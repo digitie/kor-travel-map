@@ -155,10 +155,17 @@ async def test_course_load_retires_covered_segments_in_the_same_snapshot_call() 
     [call] = client.snapshot_calls
     assert call["source_entity_type"] == MOUNTAIN_TRAIL_COURSE_ENTITY_TYPE
     assert call["retire_absent_from_snapshot"] is True
-    assert call["superseded"] == SupersededSourceEntities(
-        source_entity_type=MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
-        source_entity_ids=frozenset({"unit-course:1", "unit-course:2", "unit-course:3"}),
-    )
+    superseded = call["superseded"]
+    assert isinstance(superseded, SupersededSourceEntities)
+    assert superseded.source_entity_type == MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE
+    # 코스마다 자기 구간을 들고 간다 — drop된 코스의 구간을 뺄 수 있는 단위다.
+    assert sorted(map(sorted, superseded.by_superseding_entity_id.values())) == [
+        ["unit-course:1", "unit-course:2"],
+        ["unit-course:3"],
+    ]
+    assert set(superseded.by_superseding_entity_id) == {
+        bundle.source_record.source_entity_id for bundle in call["bundles"]
+    }
     assert len(call["bundles"]) == 2
     # run이 child 완료 seal에 넘기는 값은 은퇴까지 끝난 그 호출의 seal이다.
     assert result.load.curation_input_member_count == 7

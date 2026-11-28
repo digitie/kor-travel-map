@@ -153,3 +153,14 @@ migration 없음. 이미지 배포 뒤 `feature_route_krforest_mountain_trails_j
 `segment_routes_retired`)다. sync 성공 기록은 다른 적재 asset과 같이 child 완료 seal 전에 남는다 — load commit
 사실의 기록이고, seal 실패가 load commit을 되돌리지 않는다는 기존 계약(`tests/integration/test_heritage_collector_tracking.py`)을
 따른다.
+
+은퇴 대상은 **실제로 적재된** 코스의 구간뿐이다. `SupersededSourceEntities`는 코스 entity id → 구간 id 쌍으로 들고 가고,
+주소 검증 drop(운영 권장 `KOR_TRAVEL_MAP_DAGSTER_ADDRESS_VALIDATION=drop`)으로 싣지 못한 코스는 적재 경로가 빼고 넘긴다 —
+그 구간은 대신할 코스가 없으니 손대지 않는다(결정 1과 같다).
+
+대가·운영 지침: 대량 은퇴 run(원천 갱신·재생성 뒤 첫 run, 산림청 약 57k 은퇴)은 코스 적재와 은퇴를 한 transaction으로
+돌므로 전역 `feature-curation-write` fence를 끊김 없이 약 33분 쥔다. 그 앞 약 18분 사이 도착한 다른 적재는 fence 대기
+상한(기본 900초) 뒤 `55P03`으로 실패한다(이 개정 전에는 약 5분 창). 그래서 그 첫 run은 다른 적재가 비는 시간에 돌리거나,
+그 동안만 `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS`를 올린다. 이 run이 실패하면 코스까지 rollback되므로
+재시도는 역지오(코스 출발점 약 14.4k건)부터 다시 한다. 행 단위 은퇴를 집합 단위로 바꿔 보유 시간을 줄이는 일은
+`T-HIKE-COURSE-FOLLOWUP`(a)다.

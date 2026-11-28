@@ -478,7 +478,12 @@ async def load_feature_bundles_for_dagster(
                 retained_source_entity_ids=dropped_source_entity_ids,
                 geo=geo_load,
                 # 같은 transaction에서 seal 전에 은퇴시킨다 — 따로 commit하면 seal이 어긋난다.
-                superseded=superseded,
+                # drop으로 싣지 못한 코스의 구간은 대신할 코스가 없으니 빼고 넘긴다(ADR-128).
+                superseded=(
+                    None
+                    if superseded is None
+                    else superseded.without(dropped_source_entity_ids)
+                ),
             )
         else:
             load = await client.load_feature_bundles(

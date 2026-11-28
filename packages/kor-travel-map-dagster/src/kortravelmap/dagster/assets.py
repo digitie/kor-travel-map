@@ -785,7 +785,7 @@ async def run_feature_geometry_knps_records(
             retire_absent_from_snapshot=True,
             superseded=SupersededSourceEntities(
                 source_entity_type=KNPS_TRAIL_SEGMENT_ENTITY_TYPE,
-                source_entity_ids=frozenset(covered),
+                by_superseding_entity_id=_course_segment_map(course_bundles),
             ),
             record_sync_state=False,
             geo_applied=GeoApplied(reverse=True, geocode=False),
@@ -960,7 +960,7 @@ async def run_feature_route_krforest_mountain_trails(
         retire_absent_from_snapshot=True,
         superseded=SupersededSourceEntities(
             source_entity_type=MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
-            source_entity_ids=frozenset(covered),
+            by_superseding_entity_id=_course_segment_map(bundles),
         ),
         record_sync_state=False,
         geo_applied=GeoApplied(reverse=True, geocode=False),
@@ -980,14 +980,28 @@ COURSE_SEGMENT_COVERAGE_MIN: Final[float] = 0.5
 """코스가 덮은 원천 구간 비율의 하한. 이보다 낮으면 원천 모양이 바뀐 것으로 보고 멈춘다."""
 
 
-def _course_segment_ids(bundles: Sequence[Any]) -> set[str]:
-    """코스 bundle들이 계보로 가진 원천 구간 id(``payload.segment_source_ids``)의 합집합."""
-    covered: set[str] = set()
+def _course_segment_map(bundles: Sequence[Any]) -> dict[str, frozenset[str]]:
+    """코스 entity id → 그 코스가 계보로 가진 원천 구간 id(``payload.segment_source_ids``).
+
+    은퇴를 코스 단위로 들고 가야 주소 검증 drop으로 싣지 못한 코스의 구간을 빼고 은퇴시킬 수 있다
+    (:class:`~kortravelmap.infra.feature_repo.SupersededSourceEntities`).
+    """
+    segments: dict[str, frozenset[str]] = {}
     for bundle in bundles:
         detail = getattr(bundle.feature, "detail", None)
         payload = getattr(detail, "payload", None)
         if isinstance(payload, dict):
-            covered.update(str(value) for value in payload.get("segment_source_ids", ()))
+            segments[str(bundle.source_record.source_entity_id)] = frozenset(
+                str(value) for value in payload.get("segment_source_ids", ())
+            )
+    return segments
+
+
+def _course_segment_ids(bundles: Sequence[Any]) -> set[str]:
+    """코스 bundle들이 계보로 가진 원천 구간 id의 합집합."""
+    covered: set[str] = set()
+    for segments in _course_segment_map(bundles).values():
+        covered |= segments
     return covered
 
 
