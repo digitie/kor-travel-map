@@ -4,7 +4,7 @@
 - 날짜: 2026-11-27
 - 결정자: Claude(설계·구현), 소유자 승인("권장안 대로" — 상세 콘텐츠 소스 조사 보고서 §5의 3·4·5순위)
 - 관계: ADR-018(자유 dict 금지)을 `facility_info` 안의 방문 안내까지 넓힌다. ADR-006(provider public client 직접
-  사용)·ADR-044(provider 로컬 우선)를 그대로 따른다. migration 없음.
+  사용)·ADR-044(provider 로컬 우선)를 그대로 따른다. migration 없음(2026-11-29 개정은 `460` — 아래 개정 절).
 
 ## 컨텍스트
 
@@ -92,3 +92,31 @@
   활용신청이 있어야 한다(없으면 첫 호출에서 그 op만 멈춘다).
 - 후속: 국가유산 `imageNuri` 코드표 확인 + `python-krheritage-api` typed `images()`; TourAPI 운영계정 증설 뒤 예산 상향;
   기존 국가유산 대표 이미지(`file_sources`, 라이선스 없음)의 표시 정책.
+
+## 개정 2026-11-29 — 잘림 표시·override 원천 소유·신선도 (후속 3건, `T-VISITOR-INFO-FOLLOWUP`)
+
+1. **잘림은 모델 한 곳에서 자르고 표시한다.** 종전에는 provider 다섯 곳(`clean_text(limit=…)`·국가유산·축제 `[:8000]`)이
+   몰래 잘라 소비자가 "더 보기"·원문 링크를 판단할 수 없었다. 이제 `clean_text`·provider는 자르지 않고
+   `PlaceVisitorInfo`(wrap validator)가 상한(소개문 8,000자·그 밖 2,000자, 중첩 묶음 포함)에서 잘라
+   `truncated_fields: list[VisitorInfoTextField]`(칸 이름, 중첩은 `images`·`accessibility`·`pet_policy`)에 남긴다. 상한을
+   넘는 원문이 있어도 run은 멈추지 않는다(종전과 같음). 원문은 `raw_data`에 그대로다. 자르지 않았으면 저장 모양이 종전과
+   같다(`exclude_defaults`). 대안 — 문장 끝에 "…" 표식: 원문을 바꾸고 소비자가 문자열을 해석해야 해 버렸다. 축제 투영 판
+   `event-visitor-info-v2`(ETag).
+2. **`visitor_info`는 원천 소유다 — override가 덮지도 굳히지도 않는다.** 결과 절의 "운영자가 `facility_info`를 고친 feature는
+   방문 안내가 굳는다"를 고쳤다. 관리자 detail 수정은 subtype 열 전부를 override로 남겨 `business_hours`만 고쳐도 굳었다.
+   migration `460_visitor_info_provider_owned`: `apply_provider_feature_field_patch`는 `place.facility_info` override가 있어도
+   `visitor_info` 키만 원천 값으로 바꾸고(원천이 빼면 지운다), `author_feature_field_overrides`는 운영자 값에서
+   `visitor_info`를 떼고 현재 값을 둔다. Python 경계(`_override_payload_for_change`)는 `detail.facility_info.visitor_info`가 든
+   operator 입력을 422로 **거부**한다(조용히 버리면 반영된 줄 안다). 근거: 방문 안내는 원천 기관 출처를 단 원문이라 운영자
+   편집 대상이 아니다. 하위 키 override(`place.facility_info.visitor_info` field path)는 registry·materializer 전체를 바꾸는데
+   얻는 것이 없어 택하지 않았다 — 운영자가 틀린 원천 안내를 숨겨야 하는 요구가 생기면 그때 별도 결정이다. 철회는 종전대로
+   base 전체. 이미 굳은 행은 그 원천의 다음 갱신 패치에서 풀린다(원천 payload가 같아 패치가 없으면 그대로 — 확인 질의는
+   acceptance `T-VISITOR-INFO-FOLLOWUP`).
+3. **신선도는 노출하고, 만료는 근거 소멸로만 한다.** `raw_data.tourapi_detail_ops[op].fetched_on`(받은 KST 날짜 — 새로 받는
+   op만; 옛 묶음에 채워 넣지 않아 옛 원본 hash 불변)을 남기고, `PlaceVisitorInfo.freshness: list[VisitorInfoFreshness]`
+   (`section` = op, `fetched_on`, `source_modified_at` = 받을 때 목록 수정 시각, `outdated` = 지금 목록 수정 시각과 다름)를
+   낸다. 나이 기반 만료는 두지 않는다 — 목록 수정 시각이 같으면 원천 값과 같고, 다르면 그 op이 우선 다시 받힌다(§6). 낡은
+   값을 지우면 맞는 안내까지 사라진다(§6 그대로). 대신 **서비스 목록에서 빠진 관광지의 무장애·반려동물 저장값은 버린다**
+   (§6 "후속: 빠지면 숨김"): 목록을 온전히 받은 run에서만, 목록이 비었으면 버리지 않는다. replay·목록 실패 run은 그대로다.
+   run 로그에 op별 "목록 이탈로 버림" 수. `freshness` 추가로 상세 op을 받은 관광지 feature가 다음 run에 한 번 갱신된다.
+   공개 계약 변경은 전부 additive(`truncated_fields`·`freshness`, 스키마 `VisitorInfoFreshness`) — user·admin OpenAPI 재고정.

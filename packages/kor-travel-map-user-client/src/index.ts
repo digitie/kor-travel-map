@@ -48,6 +48,8 @@ export type ContentLicense = Schemas["ContentLicense"];
 export type PlaceFee = Schemas["PlaceFee"];
 export type AccessibilityNote = Schemas["AccessibilityNote"];
 export type PetPolicy = Schemas["PetPolicy"];
+// 2026-11-29 — 묶음별 받은 날·낡음(TourAPI 상세). 잘린 칸은 `PlaceVisitorInfo.truncated_fields`.
+export type VisitorInfoFreshness = Schemas["VisitorInfoFreshness"];
 export type ProviderLastSyncResponse = Schemas["ProviderLastSyncResponse"];
 export type ProvidersFreshnessResponse = Schemas["ProvidersFreshnessResponse"];
 export type BeachPublicView = Schemas["BeachPublicView"];

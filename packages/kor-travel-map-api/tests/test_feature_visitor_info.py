@@ -77,3 +77,38 @@ def test_tourapi_festival_payload_becomes_typed_visitor_info() -> None:
     assert info.images[0].license.kogl_type == 3
     # 다른 원천 event payload는 보지 않는다.
     assert features._split_visitor_info("event", detail, {"content": "x"})[1] is None
+
+
+def test_festival_long_content_is_marked_truncated() -> None:
+    payload = {"content": "축" * 9000, "attribution": "한국관광공사"}
+    _, info = features._split_visitor_info("event", {}, payload)
+    assert info is not None
+    assert len(info.description or "") == 8000
+    assert info.truncated_fields == ["description"]
+
+
+def test_stored_marks_and_freshness_reach_the_public_field() -> None:
+    stored = {
+        **_INFO,
+        "truncated_fields": ["usage_hours"],
+        "freshness": [
+            {
+                "section": "intro",
+                "fetched_on": "2026-11-29",
+                "source_modified_at": "2026-11-01T10:00:00+09:00",
+                "outdated": True,
+            }
+        ],
+    }
+    _, info = features._split_visitor_info("place", {"facility_info": {"visitor_info": stored}})
+    assert info is not None
+    dumped = info.model_dump(mode="json")
+    assert dumped["truncated_fields"] == ["usage_hours"]
+    assert dumped["freshness"] == [
+        {
+            "section": "intro",
+            "fetched_on": "2026-11-29",
+            "source_modified_at": "2026-11-01T10:00:00+09:00",
+            "outdated": True,
+        }
+    ]

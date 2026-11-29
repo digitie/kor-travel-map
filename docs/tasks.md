@@ -260,6 +260,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   원천 거리 0.4~12 km 구간이 공원 전체를 훑는 단일 선(9~383 km)이다. 원천 CSV 결함인지 `python-knps-api` 파싱 결함인지
   가린다. ADR-128 가드가 코스 선에서 빼고 있다.
 
+- [ ] T-VISITOR-INFO-FOLLOWUP — **방문 안내(ADR-126) 후속 3건 배포 확인 — 잘림 표시·override 원천 소유·신선도**
+
+  migration 460·`truncated_fields`·`freshness`·서비스 목록 이탈 버림을 배포한 뒤 prod 읽기 전용으로 확인하고, 이미 굳은
+  override 행이 남는지 본다. PinVi "더 보기"·신선도 표시는 PinVi 저장소 일이다. 해제 조건은 acceptance.
+
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전

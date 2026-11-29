@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeAlias, cast
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from kortravelmap.dto.visitor_info import VISITOR_INFO_KEY
 from kortravelmap.infra.feature_identity import (
     FeatureIdentityInvariantError,
     candidate_feature_uuid,
@@ -3438,6 +3439,15 @@ def _override_payload_for_change(
                 raise ValueError(
                     "operator가 provider-owned detail field를 바꿀 수 없습니다: "
                     + ", ".join(forbidden)
+                )
+            facility_input = detail_input.get("facility_info")
+            if isinstance(facility_input, Mapping) and VISITOR_INFO_KEY in facility_input:
+                # ADR-126(460): 방문 안내는 원천 문장·원천 기관 출처다. operator override가 덮지
+                # 않고, DB도 operator 값의 이 키를 버리고 현재 값을 둔다 — 조용히 버리지 않고
+                # 거부한다(보낸 값이 반영된 줄 알게 두지 않는다).
+                raise ValueError(
+                    "operator가 provider-owned detail field를 바꿀 수 없습니다: "
+                    f"facility_info.{VISITOR_INFO_KEY}"
                 )
         params = subtype_params(
             feature_id=feature_id,

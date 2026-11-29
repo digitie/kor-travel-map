@@ -9587,7 +9587,7 @@ export interface components {
             urls: {
                 [key: string]: unknown;
             };
-            /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
+            /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다("더 보기"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
             visitor_info?: components["schemas"]["PlaceVisitorInfo"] | null;
         };
         /**
@@ -13496,9 +13496,10 @@ export interface components {
          * PlaceVisitorInfo
          * @description place 방문 안내 — 원천 문장 그대로의 typed 묶음.
          *
-         *     소비자 규칙: 모르는 ``source``·``group``·``audience`` 값과 모르는 필드는 무시한다(원천이 늘면
-         *     값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지 말고
-         *     ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.
+         *     소비자 규칙: 모르는 ``source``·``group``·``audience``·``section`` 값과 모르는 필드는 무시한다
+         *     (원천이 늘면 값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지
+         *     말고 ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.
+         *     ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다 — "더 보기"는 원천 링크로 보낸다.
          */
         PlaceVisitorInfo: {
             /** Accessibility */
@@ -13540,6 +13541,11 @@ export interface components {
             fee_text?: string | null;
             /** Fees */
             fees?: components["schemas"]["PlaceFee"][];
+            /**
+             * Freshness
+             * @description 따로 받는 묶음(TourAPI 상세)별 받은 날·원천 수정 시각·낡음. 받은 묶음만 있다 — 다른 원천은 비어 있다.
+             */
+            freshness?: components["schemas"]["VisitorInfoFreshness"][];
             /** Images */
             images?: components["schemas"]["PlaceImage"][];
             /**
@@ -13588,6 +13594,11 @@ export interface components {
              * @description 교통 안내 원문.
              */
             transport?: string | null;
+            /**
+             * Truncated Fields
+             * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·accessibility·pet_policy)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없다.
+             */
+            truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "accessibility" | "pet_policy")[];
             /**
              * Usage Hours
              * @description 이용·관람 시간 원문.
@@ -15468,6 +15479,37 @@ export interface components {
             openapi_version: string;
             /** Version */
             version: string;
+        };
+        /**
+         * VisitorInfoFreshness
+         * @description 따로 받는 안내 묶음 하나의 신선도 — 언제 받았고, 그 뒤 원천이 바뀌었는가.
+         *
+         *     TourAPI 상세는 오퍼레이션마다 하루 예산 안에서 점진적으로 받는다(ADR-126 §6). 그래서 같은
+         *     장소의 묶음마다 받은 날이 다르고, 원천이 바뀐 뒤 다시 받기 전까지는 옛 값이 보인다. 나이만으로
+         *     값을 지우지 않는다 — 원천 수정 시각이 같으면 원천 값과 같기 때문이다(ADR-126 개정 2026-11-29).
+         */
+        VisitorInfoFreshness: {
+            /**
+             * Fetched On
+             * @description Map이 원천에서 이 묶음을 받은 날(KST). 2026-11-29 전에 받은 값은 null.
+             */
+            fetched_on?: string | null;
+            /**
+             * Outdated
+             * @description 받은 뒤 원천 목록의 수정 시각이 바뀌었다 — 다시 받을 때까지(하루 예산 대기) 옛 값이 보인다. 목록 수정 시각은 어느 필드를 고쳐도 바뀌므로 이 묶음이 실제로 달라졌다는 뜻은 아니다.
+             * @default false
+             */
+            outdated: boolean;
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "intro" | "images" | "accessibility" | "pet";
+            /**
+             * Source Modified At
+             * @description 받을 때 원천 목록의 수정 시각(원천이 준 값).
+             */
+            source_modified_at?: string | null;
         };
         /** WeatherBatchData */
         WeatherBatchData: {

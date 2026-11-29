@@ -417,6 +417,9 @@ class FeatureDetailResponse(_PublicDisplayName):
             "이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·"
             "무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 "
             "false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. "
+            "``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다(\"더 보기\"는 원천으로). "
+            "``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. "
+            "운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). "
             "``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
         ),
     )
@@ -1043,7 +1046,8 @@ def _with_trip_card_route(
 
 
 #: event 읽기 투영(축제 visitor_info) 판. 투영 규칙이 바뀌면 올린다 — ETag가 바뀐다.
-_EVENT_VISITOR_INFO_PROJECTION: Final = "event-visitor-info-v1"
+#: v2(2026-11-29): 소개문 상한 초과를 ``truncated_fields``로 표시한다.
+_EVENT_VISITOR_INFO_PROJECTION: Final = "event-visitor-info-v2"
 
 
 def _event_projection_digest(digest: str | None) -> str:

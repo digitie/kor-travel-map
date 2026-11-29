@@ -1779,6 +1779,8 @@ async def _tourapi_detail_ops(
     )
     for op in TOURAPI_DETAIL_OPS:
         member_note = f" · 서비스 목록 {len(members[op])}" if op in members else ""
+        if plan.retired[op]:
+            member_note += f" · 목록 이탈로 버림 {plan.retired[op]}"
         context.log.info(
             f"TourAPI 상세 {op}: 요청 {len(plan.fetch[op])} · "
             f"수신 {len(fetched.get(op, {}))} · 예산 밖 {plan.deferred[op]} · "
@@ -1790,7 +1792,9 @@ async def _tourapi_detail_ops(
         )
         for record in records
     }
-    return merge_tourapi_detail_ops(plan, fetched, modified_times)
+    return merge_tourapi_detail_ops(
+        plan, fetched, modified_times, fetched_on=datetime.now(_KST).date()
+    )
 
 
 def _iso_or_none(value: Any) -> str | None:

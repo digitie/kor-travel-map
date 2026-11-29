@@ -50,7 +50,7 @@ from kortravelmap.core.address import (
 from kortravelmap.core.events import has_required_event_details
 from kortravelmap.core.ids import make_feature_id, make_payload_hash, make_source_record_key
 from kortravelmap.core.providers import normalize_provider_name
-from kortravelmap.core.visitor_text import DESCRIPTION_MAX, http_url
+from kortravelmap.core.visitor_text import http_url
 from kortravelmap.dto import (
     Address,
     EventDetail,
@@ -134,10 +134,11 @@ _KOGL_TYPE_BY_LABEL: Final[dict[str, int]] = {
 
 def _payload_text(value: object) -> str | None:
     """payload ``content``는 이미 정리된 본문(``_plain_text``)이다 — 다시 정리하면 entity로 와 있던
-    ``<…>`` 본문이 지워진다. 앞뒤 공백만 걷고 상한에서 자른다."""
+    ``<…>`` 본문이 지워진다. 앞뒤 공백만 걷는다(상한은 :class:`PlaceVisitorInfo`가 자르고
+    표시한다)."""
     if not isinstance(value, str):
         return None
-    return value.strip()[:DESCRIPTION_MAX] or None
+    return value.strip() or None
 
 
 def festival_visitor_info(payload: Mapping[str, Any]) -> PlaceVisitorInfo | None:

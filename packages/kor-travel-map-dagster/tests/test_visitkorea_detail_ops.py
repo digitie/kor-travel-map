@@ -261,7 +261,13 @@ async def test_asset_prioritises_scored_rows_and_keeps_stored(requested: list[An
         {"intro": ["c"], "images": ["c"], "pet": ["c"], "accessibility": ["c"]}
     ]
     assert details["a"]["intro"]["data"] == {"usetime": "저장"}
-    assert details["c"]["intro"] == {"modified_time": _T.isoformat(), "data": {"usetime": "새"}}
+    # 새로 받은 op에는 받은 KST 날짜가 붙는다(visitor_info.freshness). 저장 op은 그대로다.
+    assert details["c"]["intro"] == {
+        "modified_time": _T.isoformat(),
+        "data": {"usetime": "새"},
+        "fetched_on": datetime.now(timezone(timedelta(hours=9))).date().isoformat(),
+    }
+    assert "fetched_on" not in details["a"]["intro"]
     assert "b" not in details  # 예산 밖
 
 

@@ -1,3 +1,9 @@
+## 2026-11-29 — 방문 안내(ADR-126) 후속 3건(잘림 표시·override 원천 소유·신선도)
+
+- 공개 `visitor_info`에 additive `truncated_fields`·`freshness`. override가 `visitor_info`를 덮거나 굳히지 않는다(migration
+  `460_visitor_info_provider_owned`, operator 입력은 422). 서비스 목록에서 빠진 무장애·반려동물 값은 버린다.
+- 다음: 머지·배포(alembic 460 자동 적용) 뒤 `T-VISITOR-INFO-FOLLOWUP` 확인. PinVi user 재vendor 때 "더 보기"·신선도 표시.
+
 ## 2026-11-28 — 등산 코스 적재·구간 은퇴 한 transaction(#1573, 완료 seal 불일치 수정)
 
 - 코스 run이 구간 은퇴가 있으면 child 완료 seal에서 실패하던 것을 고쳤다(은퇴를 적재 transaction 안, seal 전으로). drop된

@@ -2548,6 +2548,17 @@ ADR-128 운영 반영:
 
 - [ ] 결함 8구간 원인(원천/파서) 판정, 파서면 핀 갱신·재적재로 8코스 생성.
 
+## T-VISITOR-INFO-FOLLOWUP
+
+ADR-126 개정 2026-11-29(구현 PR — journal 같은 날). 코드·migration은 머지로 끝났고 여기는 배포 뒤 확인이다.
+
+- [ ] alembic head가 `460_visitor_info_provider_owned`이고 두 루틴 본문에 `460 ADR-126` 줄이 있다.
+- [ ] 관광지 run 로그에 op별 "목록 이탈로 버림"이 찍히고(0 포함), 다음 run 뒤 상세 op을 받은 feature의
+  `visitor_info.freshness`가 채워진다(새로 받은 op은 `fetched_on` 있음).
+- [ ] prod 읽기 전용: `place.facility_info` active override가 있는 feature 중 `visitor_info`가 원천 base 값과 다른 행 수를
+  센다. 0이 아니면 원천 갱신 패치가 오지 않은 행이다 — 소유자와 재패치(그 dataset 재적재) 여부를 정한다.
+- [ ] 소개문이 8,000자를 넘는 장소에서 공개 상세 `truncated_fields`에 `description`이 있다(국가유산·박물관·관광지 중 하나).
+
 ## T-WRITER-DRAIN-RESTORE
 
 소유자 결정 2026-11-27: 백로그에만 두고 지금은 고치지 않는다(관련 PR #1558, journal 2026-11-25·11-27).

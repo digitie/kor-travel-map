@@ -12,16 +12,31 @@ jsonb다) — ADR-126.
   이미지는 **담지 않는다**(fail-closed). 공공누리 제3·4유형은 변경 금지라
   ``derivatives_allowed=False``다 — 표시하는 쪽은 크롭·필터·썸네일 재생성을 하지 않는다.
 - 출처(``attribution``)는 원천 기관명이다. 화면은 이것을 그대로 표시한다.
+- **상한을 넘는 원문은 이 모델이 자르고, 자른 자리를 ``truncated_fields``에 남긴다.** 자르는
+  곳이 여기 하나라 provider마다 몰래 자르는 일이 없다 — 소비자는 그 목록으로 "더 보기"·원문
+  링크를 판단한다(ADR-126 개정 2026-11-29).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, ClassVar, Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    ValidationError,
+    model_validator,
+)
 
 __all__ = [
+    "DESCRIPTION_MAX",
+    "SHORT_TEXT_MAX",
     "VISITOR_INFO_KEY",
     "AccessibilityGroup",
     "AccessibilityNote",
@@ -31,15 +46,65 @@ __all__ = [
     "PlaceFee",
     "PlaceImage",
     "PlaceVisitorInfo",
+    "VisitorInfoFreshness",
+    "VisitorInfoSection",
     "VisitorInfoSource",
+    "VisitorInfoTextField",
     "kogl_license",
 ]
 
 VISITOR_INFO_KEY = "visitor_info"
 """``PlaceDetail.facility_info`` 안에서 이 모델이 사는 키."""
 
-_Text = Annotated[str, Field(min_length=1, max_length=8000)]
-_ShortText = Annotated[str, Field(min_length=1, max_length=2000)]
+DESCRIPTION_MAX: Final = 8000
+"""소개문(``description``) 상한(글자)."""
+SHORT_TEXT_MAX: Final = 2000
+"""그 밖의 원문 한 칸 상한(글자)."""
+
+_Text = Annotated[str, Field(min_length=1, max_length=DESCRIPTION_MAX)]
+_ShortText = Annotated[str, Field(min_length=1, max_length=SHORT_TEXT_MAX)]
+
+
+def _cut_long_text(data: Any, fields: tuple[str, ...], limit: int) -> tuple[Any, list[str]]:
+    """``data``(dict 입력)의 ``fields`` 중 ``limit``을 넘는 문자열을 자른다 → (새 입력, 자른 칸).
+
+    모델 인스턴스·dict 아닌 입력은 그대로 둔다(이미 검증됐다).
+    """
+    if not isinstance(data, Mapping):
+        return data, []
+    cut = [
+        name
+        for name in fields
+        if isinstance(data.get(name), str) and len(data[name]) > limit
+    ]
+    if not cut:
+        return data, []
+    return {**data, **{name: data[name][:limit] for name in cut}}, cut
+
+
+class _CutsLongText(BaseModel):
+    """상한을 넘는 원문을 잘라 받고, 잘랐는지를 비공개로 기억하는 중첩 모델 바탕.
+
+    중첩 모델(이미지 이름·무장애 문구·반려동물 문구)은 provider가 직접 만든다. 자른 사실은
+    부모 :class:`PlaceVisitorInfo`가 읽어 ``truncated_fields``에 그 묶음 이름으로 남긴다.
+    """
+
+    _LONG_TEXT_FIELDS: ClassVar[tuple[str, ...]] = ()
+    _truncated: bool = PrivateAttr(default=False)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _cut_over_limit(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        data, cut = _cut_long_text(data, cls._LONG_TEXT_FIELDS, SHORT_TEXT_MAX)
+        model = handler(data)
+        if cut:
+            model._truncated = True
+        return model
+
+    @property
+    def was_truncated(self) -> bool:
+        """이 객체를 만들 때 상한을 넘는 원문을 잘랐는가(저장값에서 되읽으면 ``False``)."""
+        return self._truncated
 _Url = Annotated[str, Field(min_length=8, max_length=2048, pattern=r"^https?://\S+$")]
 
 VisitorInfoSource = Literal[
@@ -96,10 +161,11 @@ def kogl_license(kogl_type: int, *, attribution: str) -> ContentLicense:
     )
 
 
-class PlaceImage(BaseModel):
+class PlaceImage(_CutsLongText):
     """원본 참조 이미지 1장(가공 없음)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+    _LONG_TEXT_FIELDS: ClassVar[tuple[str, ...]] = ("caption",)
 
     url: _Url = Field(description="원본 이미지 URL(원천이 준 그대로).")
     thumbnail_url: _Url | None = Field(
@@ -127,10 +193,11 @@ AccessibilityGroup = Literal["physical", "visual", "hearing", "infant_family"]
 """무장애 분류 — 지체(physical)·시각(visual)·청각(hearing)·영유아 가족(infant_family)."""
 
 
-class AccessibilityNote(BaseModel):
+class AccessibilityNote(_CutsLongText):
     """무장애 안내 1항목(TourAPI ``detailWithTour2`` 한 필드)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+    _LONG_TEXT_FIELDS: ClassVar[tuple[str, ...]] = ("label", "text")
 
     group: AccessibilityGroup
     facility: Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z_]+$")]
@@ -138,10 +205,16 @@ class AccessibilityNote(BaseModel):
     text: _ShortText
 
 
-class PetPolicy(BaseModel):
+class PetPolicy(_CutsLongText):
     """반려동물 동반 안내(TourAPI ``detailPetTour2``)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+    _LONG_TEXT_FIELDS: ClassVar[tuple[str, ...]] = (
+        "companion_type",
+        "allowed_pets",
+        "requirements",
+        "notes",
+    )
 
     companion_type: _ShortText | None = Field(default=None, description="동반 구분.")
     allowed_pets: _ShortText | None = Field(default=None, description="동반 가능 동물.")
@@ -155,12 +228,107 @@ class PetPolicy(BaseModel):
         return self
 
 
+VisitorInfoTextField = Literal[
+    "description",
+    "usage_hours",
+    "rest_days",
+    "parking",
+    "parking_fee",
+    "fee_text",
+    "discount",
+    "reservation",
+    "inquiry",
+    "transport",
+    "facilities",
+    "capacity",
+    "pet_note",
+    "images",
+    "accessibility",
+    "pet_policy",
+]
+"""잘림 표시 대상 — 원문 한 칸(이름 그대로) 또는 중첩 묶음(``images``·``accessibility``·
+``pet_policy`` — 그 안 어느 원문이 잘렸다)."""
+
+_SHORT_TEXT_FIELDS: Final[tuple[str, ...]] = (
+    "usage_hours",
+    "rest_days",
+    "parking",
+    "parking_fee",
+    "fee_text",
+    "discount",
+    "reservation",
+    "inquiry",
+    "transport",
+    "facilities",
+    "capacity",
+    "pet_note",
+)
+_FIELD_ORDER: Final[tuple[str, ...]] = (
+    "description",
+    *_SHORT_TEXT_FIELDS,
+    "images",
+    "accessibility",
+    "pet_policy",
+)
+
+def _as_model(model_cls: type[_CutsLongText], item: object) -> object:
+    """중첩 dict 입력을 먼저 그 모델로 만든다(자른 사실을 읽으려고). 그 밖은 그대로 둔다 —
+    모양이 틀리면 부모 검증이 같은 오류를 낸다."""
+    if isinstance(item, Mapping):
+        try:
+            return model_cls.model_validate(item)
+        except ValidationError:
+            return item
+    return item
+
+
+VisitorInfoSection = Literal["intro", "images", "accessibility", "pet"]
+"""원천에서 따로 받는 안내 묶음(TourAPI 상세 오퍼레이션).
+
+- ``intro`` — 소개정보(``detailIntro2``): ``usage_hours``·``rest_days``·``parking``·``parking_fee``·
+  ``fee_text``·``discount``·``reservation``·``inquiry``·``pet_note``.
+- ``images`` — 추가 이미지(``detailImage2``). 대표 이미지(``images[0]``, 목록 값)는 목록과 함께 매
+  적재 갱신된다.
+- ``accessibility`` — 무장애(``KorWithService2/detailWithTour2``).
+- ``pet`` — 반려동물(``KorPetTourService2/detailPetTour2``) → ``pet_policy``.
+"""
+
+
+class VisitorInfoFreshness(BaseModel):
+    """따로 받는 안내 묶음 하나의 신선도 — 언제 받았고, 그 뒤 원천이 바뀌었는가.
+
+    TourAPI 상세는 오퍼레이션마다 하루 예산 안에서 점진적으로 받는다(ADR-126 §6). 그래서 같은
+    장소의 묶음마다 받은 날이 다르고, 원천이 바뀐 뒤 다시 받기 전까지는 옛 값이 보인다. 나이만으로
+    값을 지우지 않는다 — 원천 수정 시각이 같으면 원천 값과 같기 때문이다(ADR-126 개정 2026-11-29).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    section: VisitorInfoSection
+    fetched_on: date | None = Field(
+        default=None,
+        description="Map이 원천에서 이 묶음을 받은 날(KST). 2026-11-29 전에 받은 값은 null.",
+    )
+    source_modified_at: AwareDatetime | None = Field(
+        default=None, description="받을 때 원천 목록의 수정 시각(원천이 준 값)."
+    )
+    outdated: bool = Field(
+        default=False,
+        description=(
+            "받은 뒤 원천 목록의 수정 시각이 바뀌었다 — 다시 받을 때까지(하루 예산 대기) 옛 값이 "
+            "보인다. 목록 수정 시각은 어느 필드를 고쳐도 바뀌므로 이 묶음이 실제로 달라졌다는 "
+            "뜻은 아니다."
+        ),
+    )
+
+
 class PlaceVisitorInfo(BaseModel):
     """place 방문 안내 — 원천 문장 그대로의 typed 묶음.
 
-    소비자 규칙: 모르는 ``source``·``group``·``audience`` 값과 모르는 필드는 무시한다(원천이 늘면
-    값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지 말고
-    ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.
+    소비자 규칙: 모르는 ``source``·``group``·``audience``·``section`` 값과 모르는 필드는 무시한다
+    (원천이 늘면 값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지
+    말고 ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.
+    ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다 — "더 보기"는 원천 링크로 보낸다.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -190,11 +358,68 @@ class PlaceVisitorInfo(BaseModel):
     images: list[PlaceImage] = Field(default_factory=list, max_length=30)
     accessibility: list[AccessibilityNote] = Field(default_factory=list, max_length=40)
     pet_policy: PetPolicy | None = None
+    truncated_fields: list[VisitorInfoTextField] = Field(
+        default_factory=list,
+        max_length=len(_FIELD_ORDER),
+        description=(
+            "원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름"
+            "(images·accessibility·pet_policy)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 "
+            "자른 것이 없다."
+        ),
+    )
+    freshness: list[VisitorInfoFreshness] = Field(
+        default_factory=list,
+        max_length=4,
+        description=(
+            "따로 받는 묶음(TourAPI 상세)별 받은 날·원천 수정 시각·낡음. 받은 묶음만 있다 — "
+            "다른 원천은 비어 있다."
+        ),
+    )
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _cut_and_mark(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """상한을 넘는 원문을 자르고 자른 칸을 ``truncated_fields``에 더한다(유일한 자르는 곳).
+
+        중첩 묶음은 그 모델이 자르고(:class:`_CutsLongText`) 여기서 묶음 이름으로 모은다. 저장값을
+        되읽을 때는 저장된 ``truncated_fields``가 그대로 온다.
+        """
+        if not isinstance(data, Mapping):
+            return handler(data)
+        data, cut = _cut_long_text(data, ("description",), DESCRIPTION_MAX)
+        data, cut_short = _cut_long_text(data, _SHORT_TEXT_FIELDS, SHORT_TEXT_MAX)
+        marked: set[str] = {*cut, *cut_short}
+        unknown: list[object] = []
+        stored = data.get("truncated_fields")
+        if isinstance(stored, list | tuple):
+            for value in stored:
+                if isinstance(value, str) and value in _FIELD_ORDER:
+                    marked.add(value)
+                else:
+                    unknown.append(value)  # 그대로 넘겨 Literal 검증이 거부하게 한다
+        elif stored is not None:
+            unknown.append(stored)
+        nested: dict[str, Any] = {}
+        for name, model_cls in (("images", PlaceImage), ("accessibility", AccessibilityNote)):
+            items = data.get(name)
+            if isinstance(items, list | tuple):
+                built = [_as_model(model_cls, item) for item in items]
+                nested[name] = built
+                if any(isinstance(item, _CutsLongText) and item.was_truncated for item in built):
+                    marked.add(name)
+        pet = data.get("pet_policy")
+        if pet is not None:
+            nested["pet_policy"] = pet = _as_model(PetPolicy, pet)
+            if isinstance(pet, _CutsLongText) and pet.was_truncated:
+                marked.add("pet_policy")
+        ordered: list[object] = [name for name in _FIELD_ORDER if name in marked]
+        return handler({**data, **nested, "truncated_fields": [*ordered, *unknown]})
 
     def is_empty(self) -> bool:
-        """출처 말고는 아무 안내도 없는가(저장하지 않을 대상)."""
+        """출처 말고는 아무 안내도 없는가(저장하지 않을 대상). 잘림·신선도 표시는 안내가 아니다."""
         return all(
             value is None or value == []
             for name, value in self
-            if name not in {"source", "attribution", "reference_date"}
+            if name
+            not in {"source", "attribution", "reference_date", "truncated_fields", "freshness"}
         )

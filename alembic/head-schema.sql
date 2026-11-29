@@ -1244,6 +1244,13 @@ BEGIN
             WHEN p_values ? 'place.facility_info'
              AND NOT feature.has_active_feature_override(p_feature_id, 'place.facility_info')
             THEN p_values -> 'place.facility_info'
+            -- 460 ADR-126: visitor_info는 원천 소유 — override가 있어도 이 키만 원천 값.
+            WHEN p_values ? 'place.facility_info'
+            THEN (place.facility_info - 'visitor_info')
+                 || CASE WHEN (p_values -> 'place.facility_info') ? 'visitor_info'
+                         THEN jsonb_build_object(
+                             'visitor_info', p_values -> 'place.facility_info' -> 'visitor_info')
+                         ELSE '{}'::jsonb END
             ELSE place.facility_info
         END,
             reviews_link = CASE
@@ -2422,8 +2429,13 @@ BEGIN
             ELSE place.business_hours
         END,
             facility_info = CASE
+            -- 460 ADR-126: visitor_info는 원천 소유다. 운영자 값에서 떼고 현재 값을 둔다.
             WHEN p_values ? 'place.facility_info'
-            THEN p_values -> 'place.facility_info'
+            THEN ((p_values -> 'place.facility_info') - 'visitor_info')
+                 || CASE WHEN place.facility_info ? 'visitor_info'
+                         THEN jsonb_build_object(
+                             'visitor_info', place.facility_info -> 'visitor_info')
+                         ELSE '{}'::jsonb END
             ELSE place.facility_info
         END,
             reviews_link = CASE
