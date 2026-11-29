@@ -32,7 +32,7 @@ from dagster import (
     op,
 )
 
-from .run_priority import RUN_PRIORITY_TAG, run_priority_tags
+from .run_priority import run_priority_tags, step_priority_tags
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 
@@ -553,8 +553,9 @@ async def refresh_dedup_candidates_op(
 
     # 마지막 시도에서는 실패한 scope를 기록하고 나머지 scope를 계속 돈 뒤 정상 반환한다 —
     # 한 쌍의 결정적 실패가 나머지 쌍과 뒤의 검색 인지도 op까지 막지 않게 한다(정합성 보고는
-    # 이미 독립 branch로 먼저 돈다). run 실패 신호는 `check_dedup_refresh_outcome`이 낸다. 그 전 시도는 첫 오류에서 그대로
-    # 올려 retry policy가 다시 돌린다(큐 upsert는 멱등이라 처음부터 다시 돌아도 같다).
+    # 이미 독립 branch로 먼저 돈다). run 실패 신호는 `check_dedup_refresh_outcome`이 낸다.
+    # 그 전 시도는 첫 오류에서 그대로 올려 retry policy가 다시 돌린다(큐 upsert는 멱등이라
+    # 처음부터 다시 돌아도 같다).
     final_attempt = _is_final_attempt(context)
     failures: list[dict[str, object]] = []
 
@@ -662,7 +663,7 @@ CONSISTENCY_CHECK_STEP_PRIORITY: Final[int] = 10
     required_resource_keys={"kor_travel_map_client"},
     config_schema=_CONSISTENCY_CONFIG_SCHEMA,
     retry_policy=MAINTENANCE_RETRY_POLICY,
-    tags={RUN_PRIORITY_TAG: str(CONSISTENCY_CHECK_STEP_PRIORITY)},
+    tags=step_priority_tags(CONSISTENCY_CHECK_STEP_PRIORITY),
 )
 async def run_consistency_check_op(
     context: OpExecutionContext,

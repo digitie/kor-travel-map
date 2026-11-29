@@ -502,7 +502,7 @@ def test_consistency_check_is_an_independent_first_branch() -> None:
     deps = job_def.graph.dependencies
     by_node = {invocation.name: inputs for invocation, inputs in deps.items()}
     assert by_node.get("run_consistency_check", {}) == {}
-    assert not job_def.graph.node_def_named("run_consistency_check").input_defs
+    assert not job_def.graph.node_named("run_consistency_check").definition.input_defs
     # dedup 출력에 기대는 것은 검색 인지도와 판정 op뿐이다.
     dependents = {
         node
@@ -511,7 +511,8 @@ def test_consistency_check_is_an_independent_first_branch() -> None:
         if getattr(dep, "node", None) == "refresh_dedup_candidates"
     }
     assert dependents == {"refresh_search_prominence", "check_dedup_refresh_outcome"}
-    assert job_def.graph.node_def_named("run_consistency_check").tags["dagster/priority"] == str(
+    report_def = job_def.graph.node_named("run_consistency_check").definition
+    assert report_def.tags["dagster/priority"] == str(
         maintenance_mod.CONSISTENCY_CHECK_STEP_PRIORITY
     )
     assert int(maintenance_mod.CONSISTENCY_CHECK_STEP_PRIORITY) > 0

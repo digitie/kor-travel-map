@@ -43,6 +43,7 @@ __all__ = [
     "RUN_PRIORITY_TAG",
     "RUN_PRIORITY_VALUES",
     "run_priority_tags",
+    "step_priority_tags",
 ]
 
 RUN_PRIORITY_TAG: Final[str] = "dagster/priority"
@@ -141,4 +142,17 @@ def run_priority_tags(job_name: str) -> dict[str, str]:
             f"{job_name!r}의 run 큐 우선순위가 run_priority.JOB_RUN_PRIORITIES에 없다 — "
             "주기를 보고 0·5·10 중 하나로 분류해 넣는다."
         ) from None
+    return {RUN_PRIORITY_TAG: str(priority)}
+
+
+def step_priority_tags(priority: int) -> dict[str, str]:
+    """op 정의 tag에 펼쳐 넣을 **run 안 step 순서** 우선순위(클수록 먼저).
+
+    같은 ``dagster/priority`` key를 op에 달면 Dagster executor가 준비된 step 중 높은 것을 먼저
+    고른다(``max_concurrent=1`` run에서 순서가 된다). run 큐 우선순위(``run_priority_tags``)와
+    섞이지 않는다 — op tag는 run tag에 합쳐지지 않는다. key 철자를 이 모듈 밖에 두지 않으려고
+    여기서만 만든다.
+    """
+    if isinstance(priority, bool) or not isinstance(priority, int):
+        raise TypeError("step 우선순위는 정수여야 한다")
     return {RUN_PRIORITY_TAG: str(priority)}
