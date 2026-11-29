@@ -9,11 +9,16 @@
 - 원인 2: `run_consistency_check`(·`refresh_search_prominence`)가 `refresh_dedup_candidates` 출력에 의존해, 그 op가 재시도를
   다 쓰면 의존성 실패로 건너뛰어졌다.
 - 수정: client가 읽기 transaction → (연결 없이) 비교 → 쓰기 transaction으로 나눈다. 쓰기 직전 활성·공개·유효가 아닌
-  Feature가 든 후보는 버린다(`stale_dropped`, `list_dedup_eligible_feature_ids`). Dagster op는 마지막 시도에서 scope 실패를
-  기록하고 나머지 scope를 계속 돈 뒤 정상 반환하고, 새 `check_dedup_refresh_outcome` op가 run을 FAILURE로 만든다(보고는 쓰이고
-  실패 신호는 남는다). 선형 겹침 쌍은 계산이 SQL 안이라 그대로 둔다.
-- 시험: 단위(사건 순서 — 비교 시 열린 transaction 0, stale 후보 제외, 후보 없으면 쓰기 transaction 없음), dagster 단위(마지막
-  시도 계속·보고 실행·판정 op 실패, 앞 시도는 재raise), integration(비교 중 pool 대여 0·쓰기 직전 숨긴 Feature 후보 버림).
+  Feature가 든 후보는 버린다(`stale_dropped`, `list_dedup_eligible_feature_ids` — 읽기 SQL의 Feature 자격 조건과 같고 scope
+  조건은 다시 보지 않는다). `run_consistency_check`는 dedup 출력 의존을 끊고 step 우선순위로 run의 첫 step이 된다(F4는 이번
+  refresh 전 큐 상태). refresh op는 마지막 시도에서 scope 실패를 기록하고 나머지 scope를 계속 돈 뒤 정상 반환하고, 새
+  `check_dedup_refresh_outcome` op가 run을 FAILURE로 만든다. 선형 겹침 쌍은 계산이 SQL 안이라 그대로 둔다.
+- 적대 리뷰 반영: 결정적 실패 때 refresh 4시도가 약 2시간 반이라 보고를 그 뒤에 두면 3시간 상한에 잘릴 수 있어 독립 첫
+  branch로 옮겼다. 보고 행에 dedup 상태를 남기는 일은 스키마 변경이라 `T-CONSISTENCY-DEDUP-STATUS`, 배포 확인은
+  `T-DEDUP-REFRESH-DEPLOY`.
+- 시험: 단위(사건 순서 — 비교 시 열린 transaction 0, stale 후보 제외, 후보 없으면 쓰기 transaction 없음), dagster 단위(그래프
+  구조 — 보고 op 입력 0·첫 실행, 마지막 시도 계속·판정 op 실패, 앞 시도는 재raise), integration(비교 중 pool 대여 0·쓰기 직전
+  숨긴 Feature 후보 버림).
 
 ## 2026-11-29 — TourAPI detailImage2 전량 실패(subImageYN)·상세 장부 건별 예약
 

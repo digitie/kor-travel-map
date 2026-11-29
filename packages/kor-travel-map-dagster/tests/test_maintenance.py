@@ -49,6 +49,7 @@ class _Client:
         self.notice_purge_calls: list[str] = []
         self.finding_purge_calls: list[str] = []
         self.snapshot_gc_calls: list[dict[str, object]] = []
+        self.order: list[str] = []
 
     async def drain_expired_cache_target_snapshots(
         self, **kwargs: object
@@ -111,6 +112,7 @@ class _Client:
         include_auto_merge: bool = True,
         **options: object,
     ) -> DedupRefreshResult:
+        self.order.append("pair")
         self.pairs.append((left_scope, right_scope, include_auto_merge))
         self.pair_options.append(options)
         return _refresh_result("pair", left_scope, right_scope)
@@ -143,6 +145,7 @@ class _Client:
         sample_limit: int = 20,
         dedup_pending_threshold: int = 1000,
     ) -> ConsistencyReport:
+        self.order.append("consistency")
         self.consistency_calls.append(
             {
                 "batch_id": batch_id,
@@ -264,7 +267,7 @@ def test_consistency_dedup_refresh_job_executes_configured_scopes() -> None:
 
     consistency_output = result.output_for_node("run_consistency_check")
     assert consistency_output["severity_max"] == "WARN"
-    assert consistency_output["dedup_queue_inserted"] == 2
+    assert "dedup_queue_inserted" not in consistency_output
     assert client.finding_purge_calls == ["120 days"]
     assert result.output_for_node("purge_resolved_integrity_findings") == {
         "purged": 11,
@@ -459,8 +462,6 @@ def test_dedup_refresh_final_attempt_still_writes_consistency_report(
     assert {failure["error_type"] for failure in failures} == {"ConnectionError"}
     # 정합성 보고·검색 인지도는 돌았다.
     assert len(client.consistency_calls) == 1
-    consistency_output = result.output_for_node("run_consistency_check")
-    assert consistency_output["dedup_failed_scope_count"] == len(failures)
     assert client.prominence_calls == 1
     # run 실패 신호는 판정 op가 낸다.
     failed_steps = {
@@ -489,6 +490,37 @@ def test_final_attempt_follows_retry_policy() -> None:
     final = cast(Any, maintenance_mod)._is_final_attempt  # noqa: SLF001
     assert not final(SimpleNamespace(retry_number=budget - 1))
     assert final(SimpleNamespace(retry_number=budget))
+
+
+def test_consistency_check_is_an_independent_first_branch() -> None:
+    """정합성 보고는 dedup refresh에 의존하지 않고 같은 run에서 맨 먼저 돈다(2026-11-29).
+
+    refresh가 결정적으로 실패하면 4시도·재시도 지연으로 2시간 반 가까이 걸린다. 보고가 그 뒤에
+    있으면 run 시간 상한(3시간)에 잘릴 수 있다.
+    """
+    job_def = consistency_dedup_refresh_job
+    deps = job_def.graph.dependencies
+    by_node = {invocation.name: inputs for invocation, inputs in deps.items()}
+    assert by_node.get("run_consistency_check", {}) == {}
+    assert not job_def.graph.node_def_named("run_consistency_check").input_defs
+    # dedup 출력에 기대는 것은 검색 인지도와 판정 op뿐이다.
+    dependents = {
+        node
+        for node, inputs in by_node.items()
+        for dep in inputs.values()
+        if getattr(dep, "node", None) == "refresh_dedup_candidates"
+    }
+    assert dependents == {"refresh_search_prominence", "check_dedup_refresh_outcome"}
+    assert job_def.graph.node_def_named("run_consistency_check").tags["dagster/priority"] == str(
+        maintenance_mod.CONSISTENCY_CHECK_STEP_PRIORITY
+    )
+    assert int(maintenance_mod.CONSISTENCY_CHECK_STEP_PRIORITY) > 0
+
+    client = _Client()
+    result = job_def.execute_in_process(resources={"kor_travel_map_client": client})
+    assert result.success
+    assert client.order[0] == "consistency"
+    assert client.order.count("consistency") == 1
 
 
 async def _invoke_refresh(context: Any) -> object:

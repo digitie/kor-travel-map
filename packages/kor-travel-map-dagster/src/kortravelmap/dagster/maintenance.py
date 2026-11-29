@@ -32,7 +32,7 @@ from dagster import (
     op,
 )
 
-from .run_priority import run_priority_tags
+from .run_priority import RUN_PRIORITY_TAG, run_priority_tags
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 
@@ -552,9 +552,8 @@ async def refresh_dedup_candidates_op(
         ) from exc
 
     # 마지막 시도에서는 실패한 scope를 기록하고 나머지 scope를 계속 돈 뒤 정상 반환한다 —
-    # 그래야 뒤의 정합성 보고·검색 인지도 op가 돈다(2026-11-24~28: 이 op가 재시도를 다 쓰고
-    # 실패하자 `run_consistency_check`가 의존성 실패로 건너뛰어져 정합성 보고가 5일 끊겼다).
-    # run 실패 신호는 `check_dedup_refresh_outcome`이 낸다. 그 전 시도는 첫 오류에서 그대로
+    # 한 쌍의 결정적 실패가 나머지 쌍과 뒤의 검색 인지도 op까지 막지 않게 한다(정합성 보고는
+    # 이미 독립 branch로 먼저 돈다). run 실패 신호는 `check_dedup_refresh_outcome`이 낸다. 그 전 시도는 첫 오류에서 그대로
     # 올려 retry policy가 다시 돌린다(큐 upsert는 멱등이라 처음부터 다시 돌아도 같다).
     final_attempt = _is_final_attempt(context)
     failures: list[dict[str, object]] = []
@@ -650,17 +649,30 @@ def check_dedup_refresh_outcome_op(
     )
 
 
+CONSISTENCY_CHECK_STEP_PRIORITY: Final[int] = 10
+"""``run_consistency_check`` step 우선순위(run 안 step 순서, 클수록 먼저).
+
+이 job은 ``max_concurrent=1``이라 준비된 step이 한 번에 하나씩 돈다. 정합성 보고는 dedup refresh
+입력에 기대지 않으므로(2026-11-29) 맨 먼저 돌려, refresh가 재시도를 다 쓰며 길어져도 run 시간
+상한(3시간) 안에 보고가 쌓이게 한다."""
+
+
 @op(
     name="run_consistency_check",
     required_resource_keys={"kor_travel_map_client"},
     config_schema=_CONSISTENCY_CONFIG_SCHEMA,
     retry_policy=MAINTENANCE_RETRY_POLICY,
+    tags={RUN_PRIORITY_TAG: str(CONSISTENCY_CHECK_STEP_PRIORITY)},
 )
 async def run_consistency_check_op(
     context: OpExecutionContext,
-    dedup_refresh: dict[str, object],
 ) -> dict[str, object]:
-    """dedup refresh 뒤 F1~F4 consistency report를 실행한다."""
+    """F1~F10 consistency report를 실행한다 — dedup refresh 성패와 **독립**이다.
+
+    2026-11-24~28: 이 op가 ``refresh_dedup_candidates`` 출력에 의존해, refresh가 재시도를 다
+    쓰자 의존성 실패로 건너뛰어져 ``ops.feature_consistency_reports``가 5일 비었다. 이제 같은
+    run의 첫 step으로 돈다. 그래서 F4(dedup pending backlog)는 **이번 refresh 전** 큐 상태다.
+    """
     client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
     config = cast(Mapping[str, object], context.op_config)
     report = await client.run_consistency_report(
@@ -671,7 +683,7 @@ async def run_consistency_check_op(
             default=DEDUP_PENDING_WARN_THRESHOLD,
         ),
     )
-    metadata = _consistency_metadata(report, dedup_refresh=dedup_refresh)
+    metadata = _consistency_metadata(report)
     context.add_output_metadata(metadata)
     return metadata
 
@@ -983,14 +995,16 @@ async def drain_expired_cache_target_snapshots_op(
         **run_priority_tags("consistency_dedup_refresh"),
     },
     description=(
-        "DB 기준 dedup 후보 큐를 갱신한 뒤 F1~F4 consistency report를 저장하고 검색 인지도를 "
-        "다시 계산하며, 보존 기간이 지난 notice와 resolved integrity finding을 정리한다."
+        "F1~F10 consistency report를 먼저 저장하고(dedup과 독립), DB 기준 dedup 후보 큐를 갱신한 "
+        "뒤 검색 인지도를 다시 계산하며, 보존 기간이 지난 notice와 resolved integrity finding을 "
+        "정리한다."
     ),
 )
 def consistency_dedup_refresh_job() -> None:
     """운영자가 Dagster UI/API에서 실행하는 consistency/dedup refresh job."""
+    # 정합성 보고는 dedup 결과와 독립 branch다 — step 우선순위로 맨 먼저 돈다(2026-11-29).
+    run_consistency_check_op()
     dedup_refresh = refresh_dedup_candidates_op()
-    run_consistency_check_op(dedup_refresh)
     refresh_search_prominence_op(dedup_refresh)
     check_dedup_refresh_outcome_op(dedup_refresh)
     purge_expired_notices_op()
@@ -1575,20 +1589,13 @@ def _dedup_metadata(
     }
 
 
-def _consistency_metadata(
-    report: "ConsistencyReport",
-    *,
-    dedup_refresh: dict[str, object],
-) -> dict[str, object]:
+def _consistency_metadata(report: "ConsistencyReport") -> dict[str, object]:
+    # dedup 큐 수치는 `refresh_dedup_candidates` step metadata가 소유한다 — 보고는 그 step보다
+    # 먼저 돌기 때문이다(2026-11-29).
     return {
         "batch_id": report.batch_id,
         "severity_max": report.severity_max,
         "total_violations": int(report.summary.get("total_violations", 0)),
         "cases_evaluated": int(report.summary.get("cases_evaluated", 0)),
         "case_counts": dict(report.summary.get("by_code", {})),
-        "dedup_candidates_total": dedup_refresh.get("candidates_total", 0),
-        "dedup_queue_inserted": dedup_refresh.get("queue_inserted", 0),
-        "dedup_queue_updated": dedup_refresh.get("queue_updated", 0),
-        "dedup_queue_skipped": dedup_refresh.get("queue_skipped", 0),
-        "dedup_failed_scope_count": dedup_refresh.get("failed_scope_count", 0),
     }

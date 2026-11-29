@@ -277,3 +277,12 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전
   상태(코드 기본 RUNNING이면 `reset*`)·cursor를 복원하지 않는다. 소유자 결정(2026-11-27)으로 백로그에만 둔다. 해제 조건은 acceptance.
+
+- [ ] T-DEDUP-REFRESH-DEPLOY — **dedup refresh 연결 분리·정합성 보고 독립 branch(#1577) 배포 뒤 확인**
+
+  n150 배포 뒤 `consistency_dedup_refresh` 수동 실행 1회로 refresh 성공·보고 행 생성·run 시간을 확인한다. 해제 조건은 acceptance.
+
+- [ ] T-CONSISTENCY-DEDUP-STATUS — **정합성 보고 행에 dedup refresh 상태 남기기**
+
+  보고가 dedup보다 먼저 도는 지금 `ops.feature_consistency_reports` 행만 보는 사람은 refresh 부분 실패를 못 본다. 직전 refresh
+  결과를 저장할 자리(새 표 또는 기존 행 갱신)가 필요해 스키마 변경을 따로 설계한다. 해제 조건은 acceptance.
