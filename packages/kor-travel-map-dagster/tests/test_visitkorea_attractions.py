@@ -15,7 +15,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
-from dagster import Failure
+from dagster import DagsterInstance, Failure
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.providers.visitkorea_attractions import (
     VisitKoreaAttractionItem,
@@ -297,25 +297,14 @@ class _StoredClient:
         return self.stored, len(self.stored)
 
 
-class _Kv:
-    """Dagster ``run_storage`` KV 대역 — 상세 호출 장부(ADR-126)가 있어야 상세를 받는다."""
-
-    def __init__(self) -> None:
-        self.values: dict[str, str] = {}
-
-    def kvs_get(self, keys: set[str]) -> dict[str, str]:
-        return {key: self.values[key] for key in keys if key in self.values}
-
-    def kvs_set(self, pairs: dict[str, str]) -> None:
-        self.values.update(pairs)
-
-
 def _context(client: object, *, retry_number: int = 0, ledger: bool = True) -> Any:
+    # 상세 호출 장부(ADR-126)는 실제 ephemeral Dagster instance KV다 — 대역이 실물에 없는 API
+    # 이름(``kvs_get``)을 가져 prod 회귀를 숨긴 적이 있다(2026-11-29).
     return SimpleNamespace(
         resources=SimpleNamespace(kor_travel_map_client=client),
         log=SimpleNamespace(info=lambda *_a, **_k: None, warning=lambda *_a, **_k: None),
         retry_number=retry_number,
-        instance=SimpleNamespace(run_storage=_Kv()) if ledger else None,
+        instance=DagsterInstance.ephemeral() if ledger else None,
     )
 
 
@@ -360,17 +349,25 @@ async def test_attach_reuses_stored_detail_and_fetches_the_rest_within_budget(
 
 
 async def test_a_retried_step_does_not_spend_the_detail_budget_again(
-    requested: list[str],
+    requested: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = _StoredClient([])
     records = [_tour_item("a"), _tour_item("b")]
+    ledger_opens: list[object] = []
+    real_of = assets._DetailCallLedger.of
 
-    attached = await assets._attach_attraction_details(
-        _context(client, retry_number=1), records
-    )
+    def _spy(context: Any) -> Any:
+        ledger_opens.append(context)
+        return real_of(context)
+
+    monkeypatch.setattr(assets._DetailCallLedger, "of", _spy)
+    context = _context(client, retry_number=1)
+
+    attached = await assets._attach_attraction_details(context, records)
 
     assert requested == []
     assert [r.overview for r in attached] == [None, None]
+    assert ledger_opens == []  # 예산 0이면 장부를 읽지도 않는다(리뷰 권장)
 
 
 # -- 역지오코딩 결손 상한(drop 모드가 은퇴로 번지지 않게) --------------------------------------

@@ -1,3 +1,28 @@
+## 2026-11-29 — TourAPI 상세 하루 장부가 실제 Dagster instance에서 동작하지 않던 회귀(ADR-126)
+
+- 증상(prod, #1565 배포 뒤): 관광지·축제 상세를 한 건도 받지 않았다 — "호출 장부(instance KV)가 없어 받지 않는다",
+  관광지 요청 0·예산 밖 16,371, 상세 op 넷도 요청 0. 배포 전에는 `detailCommon2`를 하루 600건씩 받았다. `kvs` 표에 장부 키 0개.
+- 원인: `_DetailCallLedger.of`가 `run_storage.kvs_get`/`kvs_set`을 duck-typing으로 찾았다. Dagster 1.13.24에는 그 이름이 없고
+  `DaemonCursorStorage.get_cursor_values`/`set_cursor_values`뿐이다(python:3.13 컨테이너 `inspect`로 확인). 그래서 늘
+  "장부 없음" → fail-closed. 시험은 실물에 없는 `kvs_get`을 가진 가짜 KV를 써서 못 잡았다.
+- 수정: 실물 `DagsterInstance`일 때만 `instance.daemon_cursor_storage`로 장부를 쓴다(타입이 붙어 이름이 바뀌면 mypy가 잡고,
+  런타임에는 조용히 0건이 아니라 run 실패). 큐 runner의 직접 context(instance 없음)만 "장부 없음"이다.
+- 원자성: `set_cursor_values`는 Postgres `ON CONFLICT DO UPDATE` upsert(덮어쓰기)라 예약은 read-modify-write다. 장부를 쓰는
+  두 asset이 같은 `GEO_HEAVY_POOL`(limit 1·run 단위)이라 겹치지 않는다 — Map DB 원자 장부(migration·client 표면)는 pool이 이미
+  배제한 경합을 위한 것이라 들이지 않았다. pool 공유는 시험으로 고정, pool 밖 caller가 생기면 옮긴다(ADR-126 개정 줄).
+- 시험: 세 시험 파일의 가짜 KV를 실제 ephemeral instance로, 장부 왕복을 in-memory·sqlite instance로, duck-typed instance 무시,
+  두 asset의 pool 공유. 같은 duck-typing 패턴(`mois_chunked_load`의 `get_run_record_by_id`·`get_runs`·`add_run_tags` 등)은
+  1.13.24에 실존함을 확인 — 고칠 곳 없음.
+- 적대 리뷰 2인: 머지 막는 결함 없음. 권장 반영 — `_attach_attraction_details`는 예산 0(step 재시도 등)이면 장부를 읽지 않고,
+  ADR-126 개정에 같은 run 동시 materialize 경합·장부 행 무정리를 적었다.
+- 배포 후 확인: (1) 다음 관광지 run 로그 `TourAPI 관광지 상세: 재사용 … · 요청 N · … · 예산 B`(N > 0, B ≤ 850)와
+  `TourAPI 상세 {intro,images,pet,accessibility}: 요청 N · … · 예산 x/900`, 축제 run `TourAPI 축제 상세: … 요청 N`(≤ 50).
+  "Dagster instance가 없는 실행이라 호출 장부가 없다"는 schedule run에 나오면 안 된다. (2) Dagster storage DB에서
+  `SELECT key, value FROM kvs WHERE key LIKE 'kor_travel_map/tourapi_detail_calls/%' ORDER BY key;` — 오늘 KST 날짜 행이
+  `common`·op마다 생기고 값이 그날 요청 합과 같다(같은 날 재실행은 남은 몫만 더한다). (3) 예약 RMW의 전제인 pool 상한:
+  `SELECT concurrency_key, "limit", using_default_limit FROM concurrency_limits WHERE concurrency_key =
+  'kor_travel_map.kor_travel_geo';`가 `limit = 1`(보통 `using_default_limit = true`, `default_limit: 1`)인지 확인한다.
+
 ## 2026-11-29 — resume 2026-10-01~16 완료 절 34개 아카이브 분리(220 KiB 상한 여유 회복)
 
 - `docs/resume.md`가 221,974 B로 상한(225,280 B, `docs/tasks-rule.md` §8)까지 약 3.3 KB만 남아, 2026-10-01~16의 완전한 절

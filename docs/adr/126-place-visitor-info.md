@@ -59,6 +59,17 @@
      예약하므로 재실행·수동 launch·적재 실패 run도 센다. 장부가 없는 실행(큐 runner의 직접 context)은 상세를 받지 않는다
      (fail-closed — 상세는 schedule run이 채운다). `detailCommon2`(관광지 850·축제 50, 하루 900)도 같은 장부다.
      하루 상한·run 예산은 전부 env(빈 값 = 코드 기본값)라 운영계정 증설은 설정 변경뿐이다.
+   - **개정(2026-11-29, prod 회귀).** 장부 저장소는 `DagsterInstance.daemon_cursor_storage`의
+     `get_cursor_values`/`set_cursor_values`다(Dagster 1.13.24 실측 — `kvs_get`/`kvs_set`은 없다). 첫 구현은 없는 이름을
+     duck-typing으로 찾아 실제 instance에서 늘 "장부 없음"이 됐고, 배포 뒤 상세를 한 건도 받지 않았다. 이제 실물
+     `DagsterInstance`일 때만 장부를 쓰고 타입이 붙은 API로 부른다(이름이 바뀌면 mypy, 그래도 새면 run 실패). 시험은 가짜 KV가
+     아니라 실제 ephemeral·sqlite instance로 왕복한다. `set_cursor_values`는 upsert이고 원자적 증가가 없어 예약은
+     read-modify-write다 — 장부를 쓰는 관광지·축제 asset이 같은 pool(`GEO_HEAVY_POOL`, `default_limit: 1`·`granularity: run`,
+     Manager 공용 yaml도 같다 — ADR-112)이라 직렬로만 돈다(시험이 pool 공유를 고정). pool 밖 caller를 더하면 Map DB 원자
+     장부(`used = used + n`)로 옮긴다. 남은 한계: pool은 run 단위라 **같은 run에서 두 asset을 함께 materialize**하면(schedule
+     job은 asset마다 따로라 수동 선택 launch뿐) step 병렬로 `common` 장부를 같이 읽어 그 run은 하루 상한을 최대 축제 몫(+50)
+     넘길 수 있고, 늦게 쓴 쪽이 먼저 쓴 예약을 덮어 그날 남은 run의 상한 판단도 그만큼 느슨해진다(원천 `rate_limit`이 최후
+     방어선). 장부 행(`kvs`, 날짜×op 하루 5행)은 정리하지 않는다 — cursor API에 삭제가 없고 연 2천 행 미만이다.
    - 무장애·반려동물은 그 서비스 `areaBasedList2`(별도 오퍼레이션, 제목순) 목록에 든 contentid만 묻고 상세도 같은 서비스
      (`KorWithService2/detailWithTour2`·`KorPetTourService2/detailPetTour2`)에서 받는다 — 각 서비스 활용신청이 따로 필요하다. contentid가 국문 서비스와
      같다는 전제는 배포 뒤 표본으로 확인한다. 목록 실패면 그 op만 이번 run 쉰다.
