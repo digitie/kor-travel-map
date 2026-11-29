@@ -110,11 +110,12 @@
 
 ## 결과
 
-- 구간 은퇴 전이의 reason code는 기존 `retired_source_entity_ids` 경로의 `provider_tombstone`이다. 여기서의 뜻은 "원천이
-  지웠다"가 아니라 "코스가 대신한다"이다 — 감사 기록을 읽을 때 이 ADR을 근거로 본다(전용 reason code는 후속 후보).
-- 코스가 덮지 못한 구간(산 코드 없음 등)은 은퇴도 갱신도 되지 않는다. 원천에서 그 행이 사라져도 남는다 — 덮은/원천
-  구간 수는 sync cursor(`course_segments_covered`·`course_segments_source`)에 남으므로 차이를 운영에서 본다(후속:
-  덮지 못한 구간 id로 absent 은퇴를 한 번 더).
+- 구간 은퇴 전이의 reason code는 모든 provider 은퇴와 같은 `provider_retire`다(2026-11-29 정정 — 처음 적은
+  `provider_tombstone`은 호출 인자일 뿐 기록되지 않는다). 여기서의 뜻은 "원천이 지웠다"가 아니라 "코스가 대신한다"이다 —
+  감사 기록을 읽을 때 이 ADR을 근거로 본다(전용 reason code는 후속 후보).
+- 코스가 덮지 못한 구간(산 코드 없음 등)은 은퇴도 갱신도 되지 않는다. 덮은/원천 구간 수는 sync
+  cursor(`course_segments_covered`·`course_segments_source`)에 남으므로 차이를 운영에서 본다. ~~원천에서 그 행이
+  사라져도 남는다~~ → 2026-11-29 개정: 원천에서 사라진 안 덮인 구간은 부재 은퇴한다(아래 개정 절).
 - KNPS 출발·도착 이름은 "순위 후보 중 어느 하나와 맞았을 때" 붙는다. 1순위 후보가 지선 제거로 사라져 2순위(샛길 끝)에서
   출발하면 이름이 샛길 끝에 붙을 수 있다 — 노고단고개~천왕봉처럼 1순위가 지선 토막인 정상 사례를 살리려는 선택이다.
 
@@ -164,3 +165,40 @@ migration 없음. 이미지 배포 뒤 `feature_route_krforest_mountain_trails_j
 그 동안만 `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS`를 올린다. 이 run이 실패하면 코스까지 rollback되므로
 재시도는 역지오(코스 출발점 약 14.4k건)부터 다시 한다. 행 단위 은퇴를 집합 단위로 바꿔 보유 시간을 줄이는 일은
 `T-HIKE-COURSE-FOLLOWUP`(a)다.
+
+## 개정 (2026-11-29) — 은퇴 경로 후속(T-HIKE-COURSE-FOLLOWUP)
+
+1. **은퇴는 집합 단위다.** `_retire_provider_candidates`가 행마다 상태·proof 읽기·savepoint·`CALL`을 따로 왕복하던 것을
+   묶음(1,000건)마다 상태+proof 한 문장, 같은 `feature.transition_feature_state` procedure의 `executemany`(한
+   pipeline), savepoint 하나로 바꿨다. procedure·trigger는 그대로라 전이 기록·provenance·`row_revision` +1·evidence 잠금
+   순서가 행 단위와 같다(통합 시험이 열 단위로 대조). 묶음 경합(40001/40P01)이면 그 묶음만 예전 행 단위 경로로 물러난다.
+   migration은 없다 — 집합 `UPDATE` 하나로 바꾸려면 감사 trigger가 행마다 다른 provenance(GUC 한 개)를 받을 수 없어
+   보안 경계(state procedure/audit writer)를 고쳐야 하므로 하지 않았다. 대량 은퇴 run의 fence 보유 시간 실측은
+   journal 2026-11-29.
+2. **병합 master는 아직 주장하는 원천이 있는 동안만 남긴다.** 구간·폐업·tombstone 은퇴(`_INACTIVATE_BY_ENTITY_IDS_SQL`)도
+   부재 은퇴와 같이, **철회되지 않은** 다른 primary가 남은 Feature는 내리지 않는다(ADR-121 결정 4의 규칙을 하나로 — MOIS
+   승격 제외 철회의 별도 SQL을 지웠다). "primary 연결이 있다"만 보면 연결은 은퇴해도 남으므로 시차를 둔 철회(재인허가 병합의
+   옛·새 인허가 차례 폐업, 다른 dataset 두 원천의 차례 철회, chunk 분할 철회)에서 master가 영구히 남는다 — 그래서 철회를
+   entity에 영속한다(alembic 461 `provider_sync.source_entities.withdrawn_at`·`withdrawal_reason`). 모든 provider 철회 경로가
+   기록한다. 해제는 **철회보다 늦은 관측**만 한다 — entity upsert(관측 시각 = `imported_at`; source replay는 head의 옛
+   관측 시각을 되돌려 쓰므로 풀지 않는다)·미변경 재관측(`observed_at`). 부재 철회(`provider_snapshot_absent`)는 다음
+   authoritative snapshot의 키(적재 못 한 `retained` 포함)에 있으면 풀린다 — 명시 철회는 snapshot 존재로 풀지 않는다.
+   보호 판정은 **활성 dataset**의 entity만 센다(비활성 dataset은 쓰기 trigger로 철회를 기록할 수 없어 세면 영원히 지킨다).
+   남긴 Feature는 지키는 entity와 함께 로그로 남긴다(이번 호출의 entity key만 PK로 조회). 의미가 바뀐 경로는 by-ids 은퇴를
+   쓰는 MOIS CLI Step C·concierge reject/tombstone·krheritage legacy·등산 구간 대체·여러 scope가 공유하는 notice Feature
+   (예전에는 다른 primary가 있어도 내렸다)와, **MOIS bulk의 chunk 분할 철회**다 — 같은 run의 다른 chunk에서 철회된
+   co-primary 둘이 서로 지켜 남던 master가 이제 내려간다(의도한 변화). MOIS bulk 단일 chunk 안의 철회
+   (`license_record_is_promotable`→`_split_withdrawn`)는 원래 sole-source 판정이라 같다.
+   **롤백 없음(forward 수정만)**: runtime preflight(`infra/db.py`)가 적용 head == `application_schema_head()`를 요구하므로
+   461 이전 이미지는 461 DB에서 기동을 거부한다 — 코드 롤백이 아니라 forward 수정으로 고친다. (d)로 은퇴한 구간과 이
+   규칙으로 남긴 master는 원천 재적재(provider reingest)나 관리자 `PATCH /state`로 바로잡는다.
+   **첫 부재 run 비용**: 461 뒤 각 dataset의 첫 부재 은퇴 run은 과거에 이미 사라진 entity까지 한 번에 철회로 기록한다(사실상
+   백필 — 그 dataset의 부재 entity 수만큼 `source_entities` UPDATE, 이후 run은 새 부재분만).
+3. **빈 원천은 은퇴 전에 멈춘다.** 원천 0행이면 커버리지 비율 가드(0의 50%는 0)를 지나쳐 코스·구간 부재 은퇴가
+   dataset 전체를 내릴 수 있었다 — 적재 전에 `Failure`. 급감(0이 아닌 일부만 옴)은 기존 50% 커버리지 가드와 원천이
+   zip 전량 파싱이라는 점에 맡겼다. 직전 성공 run 대비 하한 가드는 정당한 감소의 해제 경로와 함께 설계해야 해서 이
+   개정에 넣지 않고 후속 `T-HIKE-SOURCE-SHRINK`로 둔다(중첩 zip이 깨지면 그 파일이 조용히 빠지는 사례가 그 동기다).
+4. **원천에서 사라진 안 덮인 구간은 은퇴한다.** 결정 1은 "코스를 만들지 못한 구간은 손대지 않는다"였다 — 그
+   뜻은 "원천에 남은 구간을 코스 없이 지우지 않는다"이지 "원천에서 사라진 구간을 영원히 공개한다"가 아니다. 코스 적재가
+   같은 transaction에서 구간 type에 부재 은퇴를 한 번 더 한다(snapshot = 이번 원천의 구간 id 전부 + 코스가 덮은 id).
+   원천에 남은 안 덮인 구간과 주소 drop된 코스의 구간은 원천에 있으므로 그대로다. 은퇴 수는 `superseded_retired`에 합친다.

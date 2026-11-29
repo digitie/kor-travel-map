@@ -103,6 +103,7 @@ __all__ = [
     "dulle_trails_to_bundles",
     "forest_trails_to_bundles",
     "mountain_trail_courses_to_bundles",
+    "mountain_trail_segment_source_ids",
     "mountain_trails_to_bundles",
     "recreation_forests_to_bundles",
     # 상수
@@ -699,6 +700,30 @@ async def mountain_trails_to_bundles(
         fetched_at=fetched_at,
         reverse_geocoder=reverse_geocoder,
     )
+
+
+def mountain_trail_segment_source_ids(items: Iterable[ForestTrailItem]) -> frozenset[str]:
+    """원천 snapshot에 있는 등산로 구간 entity id 전부 — 코스에 묶였든 아니든(ADR-128).
+
+    예전 구간 route 변환(:func:`_forest_route_to_bundle`)이 쓰던 id와 같다: provider ``source_id``가
+    있으면 그것, 없으면 이름·geometry의 결정적 fallback. id를 정할 수 없는 행(provider id가 없고
+    이름이나 geometry도 없는 행)은 예전에도 Feature가 되지 않았으므로 빠져도 된다. 이 집합 밖의
+    구간 Feature는 원천에서 사라진 것이라 코스 적재가 부재 은퇴한다(T-HIKE-COURSE-FOLLOWUP d).
+    """
+    ids: set[str] = set()
+    for item in items:
+        provider_id = getattr(item, "source_id", None)
+        if isinstance(provider_id, str):
+            normalized = normalize_korean_text(provider_id)
+            if normalized is not None:
+                ids.add(normalized)
+                continue
+        name = normalize_korean_text(item.name)
+        geometry_result = _forest_route_geometry(item) if name is not None else None
+        if name is None or geometry_result is None:
+            continue
+        ids.add(_forest_route_source_id(item, name=name, canonical_wkt=geometry_result[0]))
+    return frozenset(ids)
 
 
 async def dulle_trails_to_bundles(

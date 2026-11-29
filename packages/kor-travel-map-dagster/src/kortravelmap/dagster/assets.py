@@ -101,6 +101,7 @@ from kortravelmap.providers.krforest import (
     arboretums_to_bundles,
     dulle_trails_to_bundles,
     mountain_trail_courses_to_bundles,
+    mountain_trail_segment_source_ids,
     recreation_forests_to_bundles,
 )
 from kortravelmap.providers.krforest_safety import (
@@ -796,6 +797,9 @@ async def run_feature_geometry_knps_records(
             superseded=SupersededSourceEntities(
                 source_entity_type=KNPS_TRAIL_SEGMENT_ENTITY_TYPE,
                 by_superseding_entity_id=_course_segment_map(course_bundles),
+                present_source_entity_ids=(
+                    frozenset(str(record.source_id) for record in records) | covered
+                ),
             ),
             record_sync_state=False,
             geo_applied=GeoApplied(reverse=True, geocode=False),
@@ -971,6 +975,7 @@ async def run_feature_route_krforest_mountain_trails(
         superseded=SupersededSourceEntities(
             source_entity_type=MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
             by_superseding_entity_id=_course_segment_map(bundles),
+            present_source_entity_ids=mountain_trail_segment_source_ids(records) | covered,
         ),
         record_sync_state=False,
         geo_applied=GeoApplied(reverse=True, geocode=False),
@@ -1028,8 +1033,20 @@ def _covered_course_segments(
     은퇴 대상은 **이 집합만**이다 — 코스가 만들어지지 않은 구간(산 코드·코스명 없음, geometry
     결함 구간뿐인 묶음)은 손대지 않아 원천 일부가 바뀌어도 지도에서 길이 통째로 사라지지 않는다.
     """
+    if source_segment_count == 0:
+        # 빈 원천은 "길이 다 사라졌다"가 아니라 "받기·파싱이 무너졌다"일 수 있다
+        # (헤더·인코딩·빈 zip). 커버리지 비율로는 걸리지 않으므로(0의 50%는 0) 따로 멈춘다 —
+        # 그대로 가면 코스 부재 은퇴와 구간 부재 은퇴가 dataset 전체를 내린다
+        # (T-HIKE-COURSE-FOLLOWUP c, KNPS area 빈 snapshot 가드와 같은 판단).
+        raise Failure(
+            description=(
+                f"{provider}/{dataset_key}: 원천 구간 0행 — 빈 snapshot으로 코스·구간을 은퇴시키지 "
+                "않는다. 원천 받기·파싱을 확인할 것(적재하지 않음)."
+            ),
+            metadata={"source_records": 0},
+        )
     covered = _course_segment_ids(course_bundles)
-    if source_segment_count and len(covered) < COURSE_SEGMENT_COVERAGE_MIN * source_segment_count:
+    if len(covered) < COURSE_SEGMENT_COVERAGE_MIN * source_segment_count:
         raise Failure(
             description=(
                 f"{provider}/{dataset_key}: 코스가 원천 구간 {source_segment_count}건 중 "

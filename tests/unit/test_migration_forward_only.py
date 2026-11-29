@@ -57,6 +57,7 @@ FORWARD_ONLY_REVISIONS = (
     "458_live_topic_commit_bump",
     "459_feature_primary_sources",
     "460_visitor_info_provider_owned",
+    "461_source_entity_withdrawal",
 )
 
 

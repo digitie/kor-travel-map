@@ -2589,6 +2589,16 @@ class SourceEntityRow(Base):
             "first_seen_at <= last_seen_at",
             name=conv("ck_source_entities_seen_order"),
         ),
+        # 461(T-HIKE-COURSE-FOLLOWUP b) — 마지막 철회 시각·사유. 다시 관측되면 둘 다 NULL.
+        CheckConstraint(
+            "(withdrawn_at IS NULL) = (withdrawal_reason IS NULL)",
+            name=conv("ck_source_entities_withdrawal_shape"),
+        ),
+        CheckConstraint(
+            "withdrawal_reason IN ('provider_tombstone', 'provider_withdrawn', "
+            "'provider_superseded', 'provider_snapshot_absent')",
+            name=conv("ck_source_entities_withdrawal_reason"),
+        ),
         Index(
             "idx_source_entities_provider_dataset",
             "provider_dataset_id",
@@ -2609,6 +2619,8 @@ class SourceEntityRow(Base):
     source_entity_id: Mapped[str] = mapped_column(Text, nullable=False)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    withdrawal_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class NoticeLifecycleScopeRow(Base):

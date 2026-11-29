@@ -164,7 +164,9 @@ FOR UPDATE
 # 부재가 master를 내릴 수 있다. **다른 provider의 primary는 그대로 옮긴다** — MOIS 승자 판정
 # (``_ACTIVE_PRIMARY_ENTITIES_SQL``)·폐업 퇴역(``_INACTIVATE_BY_ENTITY_IDS_SQL``)이 primary link로
 # "지도에 있는 원천"을 세므로 강등하면 병합된 MOIS 원천이 지도에서 사라진 것으로 보인다(2026-11-10
-# 적대 리뷰). 하위 질의는 UPDATE 이전 snapshot을 보므로 "master가 원래 가진 primary"만 센다.
+# 적대 리뷰). 폐업 퇴역은 master의 primary가 **모두** 폐업 대상일 때만 master를 내린다
+# (T-HIKE-COURSE-FOLLOWUP b). 하위 질의는 UPDATE 이전 snapshot을 보므로 "master가 원래 가진
+# primary"만 센다.
 _MOVE_LINKS_SQL: Final[str] = """
 UPDATE provider_sync.source_links AS moving
 SET feature_id = CAST(CAST(:master AS text) AS uuid),
