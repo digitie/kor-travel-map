@@ -1,7 +1,16 @@
+## 2026-11-29 — TourAPI detailImage2 전량 실패 수정·상세 장부 건별 예약(PR 리뷰 대기)
+
+- prod 관광지 run 201d7f7f에서 `detailImage2` 900건이 전부 실패했다 — provider가 v2에서 제거된 `subImageYN`을 보내
+  게이트웨이가 평면 `resultCode=10 INVALID_REQUEST_PARAMETER_ERROR(subImageYN)`로 거절. provider PR(python-visitkorea-api
+  #24)이 파라미터를 빼고 평면 오류를 분류하며, Map은 핀을 그 커밋으로 올리고 상세 장부를 호출 직전 건별 예약으로 바꿨다(멈춘
+  op의 미사용 예산이 그날 남는다). 다음: provider PR 머지 → 머지 SHA로 Map 핀 재고정 → 배포 뒤 관광지 run 로그
+  `TourAPI 상세 images: 요청 N · 수신 M`(M > 0) 확인. `detailPetTour2` 403은 별건(활용신청 대기).
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(T-HIKE-COURSE-FOLLOWUP)
 
 - 은퇴 집합 단위화·철회 영속(alembic 461)과 병합 master 보호·빈 원천 가드·사라진 안 덮인 구간 은퇴·KNPS seal 시험. 다음:
   머지·배포(461) 뒤 `T-HIKE-SOURCE-SHRINK`·`T-HIKE-EMPTY-RUNBOOK`. journal 같은 날.
+
 
 ## 2026-11-29 — TourAPI 공공누리 제0유형·축제 제2·4·0유형 이미지 담기(PinVi ADR-080 짝)
 
@@ -9,6 +18,7 @@
   PinVi(제0유형 표시, 제2·4는 비상업 동안 env로 표시). OpenAPI·migration 없음.
 - 축제 ETag 투영 판 `event-visitor-info-v3`(배포 뒤 축제 상세 ETag가 한 번 바뀐다 — 304 옛 응답 방지). TourAPI가 `Type0`을
   실제로 내는지는 미확인(내면 제0유형으로 담는다).
+
 
 ## 2026-11-29 — 방문 안내(ADR-126) 후속 3건(잘림 표시·override 원천 소유·신선도)
 

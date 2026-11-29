@@ -144,6 +144,25 @@ async def test_a_quota_stop_on_one_op_does_not_stop_the_others(fake: type[_FakeC
     assert intro_calls == [("intro", "1"), ("intro", "2")]
 
 
+async def test_before_call_counts_only_calls_actually_sent(fake: type[_FakeClient]) -> None:
+    # 실패한 호출은 쿼터를 썼으니 센다. 연속 실패로 멈춘 뒤의 항목은 부르지 않으니 세지 않는다.
+    ids = [str(n) for n in range(30)]
+    fake.errors = {("images", cid): "request" for cid in ids}
+    fake.errors[("intro", "2")] = "rate_limit"
+    sent: list[str] = []
+
+    result = await fetch_visitkorea_detail_ops(
+        _SETTINGS,
+        {"intro": _req("1", "2", "3"), "images": _req(*ids)},
+        before_call=sent.append,
+    )
+
+    assert result == {"intro": {"1": {"usetime": "상시 1"}}, "images": {}}
+    assert sent.count("intro") == 2  # 한도 응답까지 두 건 — "3"은 부르지 않았다
+    assert sent.count("images") == 20  # 연속 20회 실패로 멈췄다 — 나머지 10건은 예약 안 함
+    assert len([c for c in _FakeClient.instances[0].calls if c[0] == "images"]) == 20
+
+
 async def test_no_requests_open_no_client(fake: type[_FakeClient]) -> None:
     assert await fetch_visitkorea_detail_ops(_SETTINGS, {"intro": ()}) == {}
     assert fake.instances == []
@@ -215,18 +234,30 @@ def _context(
 
 
 MEMBERS: dict[str, frozenset[str] | None] = {}
+#: op → 그 op에서 실제로 보낸 뒤 멈출 호출 수(연속 실패·한도 응답 흉내). 없으면 전부 보낸다.
+STOP_AFTER: dict[str, int] = {}
 
 
 @pytest.fixture
 def requested(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     seen: list[Any] = []
 
-    async def _fetch(settings: Any, requests: Any) -> dict[str, dict[str, Any]]:
+    async def _fetch(
+        settings: Any, requests: Any, *, before_call: Any = None
+    ) -> dict[str, dict[str, Any]]:
         del settings
         seen.append({op: [r.content_id for r in reqs] for op, reqs in requests.items()})
-        return {
-            op: {r.content_id: {"usetime": "새"} for r in reqs} for op, reqs in requests.items()
-        }
+        result: dict[str, dict[str, Any]] = {}
+        for op, reqs in requests.items():
+            sent = reqs[: STOP_AFTER.get(op, len(reqs))]
+            for _ in sent:
+                if before_call is not None:
+                    before_call(op)  # 실물처럼 호출 직전마다 장부에 한 건
+            # 멈춘 op은 받은 것이 없다(실패한 호출도 예약은 남는다).
+            result[op] = (
+                {} if op in STOP_AFTER else {r.content_id: {"usetime": "새"} for r in sent}
+            )
+        return result
 
     async def _members(settings: Any, service: str) -> frozenset[str] | None:
         del settings
@@ -235,6 +266,7 @@ def requested(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.setattr(assets, "fetch_visitkorea_detail_ops", _fetch)
     monkeypatch.setattr(assets, "fetch_visitkorea_service_members", _members)
     MEMBERS.clear()
+    STOP_AFTER.clear()
     MEMBERS.update({"with": frozenset({"a", "b", "c"}), "pet": frozenset({"a", "b", "c"})})
     for name in ("INTRO", "IMAGE", "PET", "ACCESSIBILITY"):
         monkeypatch.setenv(f"KOR_TRAVEL_MAP_VISITKOREA_DETAIL_{name}_DAILY_BUDGET", "1")
@@ -299,6 +331,31 @@ async def test_daily_ledger_caps_the_second_run_of_the_same_day(requested: list[
     await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
     assert requested == [{"intro": ["a"], "images": ["a"], "pet": ["a"], "accessibility": ["a"]}]
     assert _ledger_values(instance) == dict.fromkeys(assets.TOURAPI_DETAIL_OPS, "1")
+
+
+async def test_a_stopped_op_returns_its_unused_budget(
+    requested: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 회귀(2026-11-29 prod run 201d7f7f): detailImage2가 연속 20회 실패로 멈췄는데 run 시작 때
+    # 계획 900건을 한꺼번에 예약해 그날 예산을 다 태웠다. 이제 실제로 보낸 호출만 센다.
+    for name in ("INTRO", "IMAGE"):
+        monkeypatch.setenv(f"KOR_TRAVEL_MAP_VISITKOREA_DETAIL_{name}_DAILY_BUDGET", "3")
+    STOP_AFTER["images"] = 1
+    instance = DagsterInstance.ephemeral()
+    client = _Client([], scores={})
+    records = [_tour_item(cid) for cid in ("a", "b", "c")]
+
+    await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
+
+    ledger = _ledger_values(instance)
+    assert ledger["intro"] == "3"  # 다 보냈다
+    assert ledger["images"] == "1"  # 1건 보내고 멈췄다 — 남은 2건은 예약되지 않는다
+    # 같은 날 다음 run은 images의 남은 몫(2)을 다시 쓸 수 있다.
+    STOP_AFTER.clear()
+    await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
+    assert requested[-1]["images"] == ["a", "b"]
+    assert requested[-1]["intro"] == []
+    assert _ledger_values(instance)["images"] == "3"
 
 
 async def test_member_list_failure_skips_only_that_op(requested: list[Any]) -> None:

@@ -222,7 +222,9 @@ async def queue_db(pg_container: object) -> AsyncIterator[tuple[AsyncEngine, Asy
         await _admin_execute(raw_dsn, f'DROP DATABASE "{database}" WITH (FORCE)')
 
 
-async def _no_tourapi_details(_settings: object, _content_ids: object) -> dict[str, Any]:
+async def _no_tourapi_details(
+    _settings: object, _content_ids: object, **_kwargs: object
+) -> dict[str, Any]:
     return {}
 
 

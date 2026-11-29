@@ -69,8 +69,13 @@ def _context(client: object, *, retry_number: int = 0, ledger: bool = True) -> A
 def requested(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
 
-    async def _details(settings: Any, content_ids: Any) -> dict[str, tuple[str, str]]:
+    async def _details(
+        settings: Any, content_ids: Any, *, before_call: Any = None
+    ) -> dict[str, tuple[str, str]]:
         del settings
+        for _ in content_ids:
+            if before_call is not None:
+                before_call()
         seen.extend(content_ids)
         return {cid: (f"새 설명 {cid}", "") for cid in content_ids}
 

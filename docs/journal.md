@@ -1,3 +1,22 @@
+## 2026-11-29 — TourAPI detailImage2 전량 실패(subImageYN)·상세 장부 건별 예약
+
+- 증상(prod, 배포 07af97d9, 관광지 run 201d7f7f): `detailImage2`가 전부 `TourApiParseError('TourAPI response did not contain
+  response.header')`(예: contentid=126508) → "연속 20회 실패 — 받은 0건까지만 쓴다", 로그 `images: 요청 900 · 수신 0 · 예산 900/900`.
+  같은 run의 `detailIntro2`(898/900)·`detailWithTour2`(900/900)는 정상, `detailPetTour2` 403은 서비스키 미등록(별건).
+- 원인(실측): n150 Map dagster code-server 컨테이너에서 provider 151ef90과 같은 파라미터로 1회 진단 호출 → HTTP 200,
+  `{"responseTime":…,"resultCode":"10","resultMsg":"INVALID_REQUEST_PARAMETER_ERROR(subImageYN)"}`. provider `detail_images()`가
+  TourAPI 4.0 v2에서 제거된 `subImageYN`을 기본으로 보냈고, v2 게이트웨이는 파라미터 오류를 `response.header` 봉투가 아닌
+  최상위 평면 봉투로 돌려주는데 provider가 그 모양을 parse 오류로 뭉갰다.
+- 수정(provider, python-visitkorea-api #24): `sub_image_yn` 인자 제거(`imageYN`만), v2 `detailImage2` operation schema에서
+  `sub_image_yn` 제거, 평면 봉투를 결과 코드 표로 분류(10/11 request, 20/30 auth, 22 rate_limit, 01/02/04/05/99 server, 03 빈 페이지).
+  Map: 핀 `151ef90` → `2e485ef`(provider PR 브랜치 커밋 — 머지 방식이 SHA를 바꾸면 머지 SHA로 재고정), surface manifest 재생성.
+- 예산 낭비: `_tourapi_detail_ops`·`_attach_attraction_details`가 계획 전체를 run 시작 때 `reserve(op, len(plan))`로 한꺼번에
+  예약해, 20건 만에 멈춘 images가 그날 900을 다 태웠다. fetcher에 `before_call` 훅을 두고 원천 호출 직전마다 장부에 한 건씩
+  예약한다 — 호출했으나 실패한 건(쿼터 소모)은 남고, 멈춘 뒤 부르지 않은 몫은 예약되지 않아 같은 날 다음 run이 쓴다.
+- 시험: provider — 실측 평면 봉투 fixture, 코드별 분류, 평면 03·평면 성공, `subImageYN` 미송신, schema. Map — fetcher
+  `before_call`이 실제 송신 수만 셈(한도 응답 2건·연속 실패 20건), 멈춘 op의 미사용 예산이 장부에 남지 않고 다음 run이 씀,
+  `detailCommon2` 경로도 건별.
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속 5건(T-HIKE-COURSE-FOLLOWUP)
 
 - 재리뷰 반영(2인): 철회 해제는 철회보다 늦은 관측만(source replay·옛 snapshot은 풀지 않음, D1·D3), 부재 철회는 다음
@@ -22,6 +41,7 @@
   않는다 — 원천 재적재(provider reingest)나 관리자 `PATCH /state`로 복구. 적대 리뷰 2인: (b) 시차 철회 결함(중간) 반영,
   같은 묶음 앞 행이 뒤 행 revision을 바꾸는 fallback 실제 DB 시험 추가. 후속 `T-HIKE-SOURCE-SHRINK`·`T-HIKE-EMPTY-RUNBOOK`.
 
+
 ## 2026-11-29 — TourAPI 공공누리 제0유형 매핑 + 축제 이미지 제2·4·0유형(PinVi ADR-080 짝)
 
 - 배경: PinVi 소유자 결정(2026-11-29 "상용서비스 예정없고, 0유형 허용") — PinVi가 제0·2·4유형 이미지를 표시한다(PinVi
@@ -43,6 +63,7 @@
   안다). 매핑은 fail-closed라 무해해 유지한다 — 원천이 `Type0`을 내면 제0유형으로 담고 PinVi가 표시한다.
 - 대소문자: Map은 원천 코드를 대소문자 그대로(`Type2`만) 읽고 `type2`는 버린다. PinVi 옛 평면 키 경로는 소문자로 접어
   읽는다(`type2`도 2) — Map이 싣는 값은 늘 `TypeN`이라 실제 차이는 없다.
+
 
 ## 2026-11-29 — 방문 안내(ADR-126) 후속 3건: 잘림 표시·override 원천 소유·신선도
 

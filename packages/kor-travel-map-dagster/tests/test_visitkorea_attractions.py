@@ -239,11 +239,16 @@ async def test_details_are_fetched_counted_and_closed(fake: type[_FakeClient]) -
 
 async def test_details_stop_at_the_daily_limit(fake: type[_FakeClient]) -> None:
     fake.detail_errors = {"2": "rate_limit"}
+    reserved: list[None] = []
 
-    details = await fetch_visitkorea_attraction_details(_SETTINGS, ["1", "2", "3"])
+    details = await fetch_visitkorea_attraction_details(
+        _SETTINGS, ["1", "2", "3"], before_call=lambda: reserved.append(None)
+    )
 
     assert details == {"1": ("설명 1", "")}
     assert fake.instances[0].detail_calls == ["1", "2"]  # 한도 뒤로는 부르지 않는다
+    # 실제로 보낸 두 건만 예약한다(한도 응답도 보낸 호출이다) — 부르지 않은 "3"은 남긴다.
+    assert len(reserved) == 2
 
 
 async def test_no_detail_upstream_is_stored_as_received_empty(fake: type[_FakeClient]) -> None:
@@ -312,8 +317,13 @@ def _context(client: object, *, retry_number: int = 0, ledger: bool = True) -> A
 def requested(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
 
-    async def _details(settings: Any, content_ids: Any) -> dict[str, tuple[str, str]]:
+    async def _details(
+        settings: Any, content_ids: Any, *, before_call: Any = None
+    ) -> dict[str, tuple[str, str]]:
         del settings
+        for _ in content_ids:
+            if before_call is not None:
+                before_call()  # 실물처럼 호출 직전마다 장부에 한 건
         seen.extend(content_ids)
         return {cid: (f"새 설명 {cid}", "") for cid in content_ids}
 
@@ -368,6 +378,31 @@ async def test_a_retried_step_does_not_spend_the_detail_budget_again(
     assert requested == []
     assert [r.overview for r in attached] == [None, None]
     assert ledger_opens == []  # 예산 0이면 장부를 읽지도 않는다(리뷰 권장)
+
+
+async def test_common_ledger_counts_each_call_not_the_whole_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 상세가 연속 실패로 멈추면 부르지 않은 몫은 장부에 남지 않는다(2026-11-29 prod 회귀 —
+    # 계획 전체를 run 시작 때 예약해 하루 예산을 태웠다).
+    async def _stops_after_one(
+        settings: Any, content_ids: Any, *, before_call: Any = None
+    ) -> dict[str, tuple[str, str]]:
+        del settings, content_ids
+        assert before_call is not None
+        before_call()  # 한 건만 보내고 멈춘다
+        return {}
+
+    monkeypatch.setattr(assets, "fetch_visitkorea_attraction_details", _stops_after_one)
+    monkeypatch.setattr(assets, "VISITKOREA_ATTRACTION_DETAIL_BUDGET", 3)
+    context = _context(_StoredClient([]))
+    records = [_tour_item(cid) for cid in ("a", "b", "c")]
+
+    await assets._attach_attraction_details(context, records)
+
+    ledger = assets._DetailCallLedger.of(context)
+    assert ledger is not None
+    assert ledger.used("common") == 1
 
 
 # -- 역지오코딩 결손 상한(drop 모드가 은퇴로 번지지 않게) --------------------------------------
