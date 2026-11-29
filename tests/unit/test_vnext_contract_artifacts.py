@@ -84,8 +84,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # admin `/v1/ops/rest-area-food/review` 1건, user 불변).
     # 2026-11-27 — 공개 containing-areas 2 operation·상세 area_kind/route_type(user·admin 재고정).
     # 2026-11-27 ADR-128 — route 요약 additive(user·service·admin baseline 재고정).
+    # 2026-11-29 ADR-126 후속 — visitor_info truncated_fields·freshness(user·admin 재고정).
     "openapi-diff-v1.json": (
-        "d130cca794f43fe1d49053850c30e69f9bb2eaf0b7c6605f229e968131269843"
+        "e6075a54fb32680c75680f450591aad9e9eb8f53f4347d642e52e65c1c731b2f"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -105,8 +106,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # T-VN-40·T-VN-41 둘 다 — 41의 map_service도 현재 service spec이어야 한다.
     # 2026-11-27 ADR-127 — pending receipt의 service·full-admin sha 재핀(먹거리 필드·검토 API).
     # 2026-11-27 — containing-areas로 user·full 지문 갱신(pending 유지).
+    # 2026-11-29 ADR-126 후속 — visitor_info 잘림·신선도로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "4ac7433fc6d3a519a731cadd2f3f51864e76976b1788bc760c02ad100ec45a71"
+        "0b33dea0a1b6a991768d5de50789099b436d2d4758123e958c17c6b8c4b79682"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

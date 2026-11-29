@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-11-29 — 방문 안내 후속: 잘림 표시·신선도·override 원천 소유(ADR-126 개정)
+
+- 공개 `visitor_info`에 additive `truncated_fields`(상한 8,000/2,000자에서 잘린 칸 — "더 보기"·원문 링크 판단용)와
+  `freshness`(TourAPI 상세 묶음별 받은 날·원천 수정 시각·`outdated`)를 더했다.
+- 운영자 override가 `facility_info.visitor_info`를 덮거나 굳히지 않는다(migration `460_visitor_info_provider_owned`).
+  관리자 detail 입력에 `facility_info.visitor_info`가 있으면 422.
+- TourAPI 무장애·반려동물 서비스 목록에서 빠진 관광지의 옛 값은 다음 run에 지운다.
+
 ## 2026-11-27 — TourAPI 상세 op 점진 백필(ADR-126 2/2)
 
 - TourAPI 관광지 run이 `detailIntro2`·`detailImage2`·`detailPetTour2`·무장애 `detailWithTour2`를 op별 하루 예산

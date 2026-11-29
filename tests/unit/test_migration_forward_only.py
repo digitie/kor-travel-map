@@ -56,6 +56,7 @@ FORWARD_ONLY_REVISIONS = (
     "457_event_clock_slots",
     "458_live_topic_commit_bump",
     "459_feature_primary_sources",
+    "460_visitor_info_provider_owned",
 )
 
 

@@ -339,6 +339,12 @@
         "458_live_topic_commit_bump"
       ],
       "revision": "459_feature_primary_sources"
+    },
+    {
+      "down_revision": [
+        "459_feature_primary_sources"
+      ],
+      "revision": "460_visitor_info_provider_owned"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

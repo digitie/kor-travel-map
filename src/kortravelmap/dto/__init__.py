@@ -99,7 +99,10 @@ from .visitor_info import (
     PlaceFee,
     PlaceImage,
     PlaceVisitorInfo,
+    VisitorInfoFreshness,
+    VisitorInfoSection,
     VisitorInfoSource,
+    VisitorInfoTextField,
     kogl_license,
 )
 from .weather import WeatherValue
@@ -133,7 +136,10 @@ __all__ = [
     "PlaceFee",
     "PlaceImage",
     "PlaceVisitorInfo",
+    "VisitorInfoFreshness",
+    "VisitorInfoSection",
     "VisitorInfoSource",
+    "VisitorInfoTextField",
     "kogl_license",
     "EventDetail",
     "NoticeDetail",

@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from kortravelmap.dto import (
     ContentLicense,
+    PetPolicy,
     PlaceDetail,
     PlaceImage,
     PlaceVisitorInfo,
@@ -162,3 +163,87 @@ def test_heritage_without_content_has_no_visitor_info() -> None:
     )[0]
     assert "visitor_info" not in bundle.feature.detail.facility_info  # type: ignore[union-attr]
     assert "content" not in bundle.source_record.raw_data  # 옛 payload hash 유지
+
+
+def test_heritage_long_description_is_marked_truncated() -> None:
+    item = _Heritage(_HeritageKey(), content="가" * 9000)
+    bundle = asyncio.run(heritage_items_to_bundles([item], fetched_at=_FETCHED))[0]
+    info = bundle.feature.detail.facility_info["visitor_info"]  # type: ignore[union-attr]
+    assert len(info["description"]) == 8000
+    assert info["truncated_fields"] == ["description"]
+    # 원천 원문은 raw에 그대로 남는다(잘림은 표시 계약일 뿐).
+    assert bundle.source_record.raw_data["content"] == item.content
+
+
+# -- 잘림 표시(2026-11-29) --------------------------------------------------
+
+
+def test_model_cuts_over_limit_text_and_marks_fields_in_declared_order() -> None:
+    info = PlaceVisitorInfo(
+        source="tourapi",
+        attribution="한국관광공사",
+        pet_policy=PetPolicy(notes="x" * 2001),
+        images=[
+            PlaceImage(
+                url="http://tong.visitkorea.or.kr/a.jpg",
+                caption="c" * 2001,
+                license=kogl_license(1, attribution="한국관광공사"),
+            )
+        ],
+        usage_hours="u" * 2001,
+        description="d" * 8001,
+    )
+    assert info.truncated_fields == ["description", "usage_hours", "images", "pet_policy"]
+    assert (len(info.description or ""), len(info.usage_hours or "")) == (8000, 2000)
+    assert info.pet_policy is not None
+    assert len(info.pet_policy.notes or "") == 2000
+
+
+def test_text_at_the_limit_is_not_marked() -> None:
+    info = PlaceVisitorInfo(source="tourapi", attribution="한국관광공사", description="d" * 8000)
+    assert info.truncated_fields == []
+
+
+def test_truncated_fields_survive_jsonb_round_trip_and_stay_out_when_empty() -> None:
+    long = PlaceVisitorInfo(source="krheritage", attribution="국가유산청", description="d" * 8001)
+    stored = PlaceDetail(feature_id="f", facility_info={"visitor_info": long}).facility_info
+    assert stored["visitor_info"]["truncated_fields"] == ["description"]
+    again = PlaceVisitorInfo.model_validate(stored["visitor_info"])
+    assert again.truncated_fields == ["description"]
+    # 자른 것이 없으면 저장 모양은 이 기능 전과 같다(exclude_defaults).
+    short = PlaceVisitorInfo(source="krheritage", attribution="국가유산청", description="d")
+    stored = PlaceDetail(feature_id="f", facility_info={"visitor_info": short}).facility_info
+    assert "truncated_fields" not in stored["visitor_info"]
+    assert "freshness" not in stored["visitor_info"]
+
+
+def test_nested_dict_input_is_cut_and_marked() -> None:
+    info = PlaceVisitorInfo.model_validate(
+        {
+            "source": "tourapi",
+            "attribution": "한국관광공사",
+            "accessibility": [
+                {"group": "physical", "facility": "parking", "label": "주차", "text": "t" * 2001}
+            ],
+        }
+    )
+    assert info.truncated_fields == ["accessibility"]
+    assert len(info.accessibility[0].text) == 2000
+
+
+def test_unknown_truncated_field_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        PlaceVisitorInfo.model_validate(
+            {"source": "tourapi", "attribution": "a", "description": "d", "truncated_fields": ["x"]}
+        )
+
+
+def test_marks_alone_are_empty_visitor_info() -> None:
+    info = PlaceVisitorInfo.model_validate(
+        {
+            "source": "tourapi",
+            "attribution": "a",
+            "freshness": [{"section": "pet", "outdated": True}],
+        }
+    )
+    assert info.is_empty()

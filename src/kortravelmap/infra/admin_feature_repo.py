@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeAlias, cast
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from kortravelmap.dto.visitor_info import VISITOR_INFO_KEY
 from kortravelmap.infra.feature_identity import (
     FeatureIdentityInvariantError,
     candidate_feature_uuid,
@@ -2861,6 +2862,21 @@ def _canonical_uuid7_or_invariant(value: object, *, field: str) -> str:
     return str(parsed)
 
 
+def _reject_operator_visitor_info(facility_info: object) -> None:
+    """operator가 보낸 ``facility_info``에 ``visitor_info``가 있으면 거부한다(ADR-126, 460).
+
+    방문 안내는 원천 문장·원천 기관 출처다. DB author 분기도 그 키를 버리고 현재 값을 두므로
+    조용히 받으면 보낸 값이 반영된 줄 안다 — 경계에서 422로 거부한다. PATCH·수동 생성·
+    ``POST …/field-overrides`` 세 경로가 모두 :func:`author_admin_feature_field_overrides`를
+    지나므로 여기 한 곳이 정본이다(PATCH·생성은 subtype 쓰기 전에 한 번 더 본다).
+    """
+    if isinstance(facility_info, Mapping) and VISITOR_INFO_KEY in facility_info:
+        raise ValueError(
+            "operator가 provider-owned detail field를 바꿀 수 없습니다: "
+            f"facility_info.{VISITOR_INFO_KEY}"
+        )
+
+
 async def author_admin_feature_field_overrides(
     session: AsyncSession,
     feature_id: str,
@@ -2879,6 +2895,7 @@ async def author_admin_feature_field_overrides(
         raise ValueError("field override에는 open domain command receipt가 필요합니다.")
     if not values and not geometry_wkt:
         raise ValueError("field override에는 적어도 하나의 field 값이 필요합니다.")
+    _reject_operator_visitor_info(values.get("place.facility_info"))
     if set(values) & set(geometry_wkt):
         raise ValueError("scalar와 geometry field path는 겹칠 수 없습니다.")
     try:
@@ -3439,6 +3456,7 @@ def _override_payload_for_change(
                     "operator가 provider-owned detail field를 바꿀 수 없습니다: "
                     + ", ".join(forbidden)
                 )
+            _reject_operator_visitor_info(detail_input.get("facility_info"))
         params = subtype_params(
             feature_id=feature_id,
             kind=kind,

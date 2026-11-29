@@ -1,3 +1,29 @@
+## 2026-11-29 — 방문 안내(ADR-126) 후속 3건: 잘림 표시·override 원천 소유·신선도
+
+- 잘림: provider 다섯 곳이 상한(8,000/2,000자)에서 몰래 잘랐다(`clean_text(limit=)`·국가유산·축제 슬라이스). 이제
+  `clean_text`·provider는 자르지 않고 `PlaceVisitorInfo` wrap validator가 자르며 `truncated_fields`(칸 이름, 중첩은 묶음 이름)를
+  남긴다. 중첩 모델은 비공개 표시(`was_truncated`)로 부모에 알린다. pydantic은 `__init__` 경로에서 wrap validator가 다른
+  인스턴스를 돌려주는 것을 막으므로(경고 뒤 무시) 부모가 중첩 dict를 먼저 모델로 만들어 표시를 읽는다. 축제 투영 판 v2.
+- override 고착: `place.facility_info` override 단위가 열 전체라 관리자 detail 수정(subtype 열 전부를 override로 남김) 한
+  번에 방문 안내가 영원히 굳었다(ADR-126 결과에 적힌 성질). migration `460`이 두 루틴의 `facility_info` 대입 한 곳씩을
+  바꿨다(459 본문 SHA 고정, 바늘 하나) — provider patch는 override가 있어도 `visitor_info`만 원천 값, override 작성은 운영자
+  값의 `visitor_info`를 버리고 현재 값 유지. Python 경계는 operator 입력의 `visitor_info`를 422로 거부. 426 본문을 고정하던
+  integration 시험 둘은 460 바늘을 얹어 비교(`tests/integration/_rev460.py`), author 본문 SHA 재고정.
+- 신선도: 새로 받은 op에 `fetched_on`(KST)을 남기고 `freshness`(받은 날·받을 때 목록 수정 시각·지금과 다름)를 낸다. 나이
+  만료는 두지 않는다(수정 시각이 같으면 원천과 같다). 서비스 목록에서 빠진 관광지의 무장애·반려동물 저장값은 버린다(목록을
+  온전히 받은 run만, 빈 목록이면 버리지 않음).
+- 계약: additive `truncated_fields`·`freshness`·`VisitorInfoFreshness` — user·admin OpenAPI·admin/user-client types 재생성,
+  openapi-diff·consumer-rollout(T-VN-40 pending) 지문 재고정. head-schema·migration graph 재생성.
+- 시험: unit(모델 자르기·표시·왕복·빈 판정, provider 잘림·신선도·목록 이탈, operator 거부), API(축제 잘림·저장 표시 노출),
+  dagster(`fetched_on`), integration `test_visitor_info_provider_owned.py`(override 뒤 원천 갱신·삭제·DB 우회 입력·철회).
+- 배포 뒤 확인은 `T-VISITOR-INFO-FOLLOWUP`.
+- 적대 리뷰 2인 반영: (D1) 422가 PATCH에만 있어 `POST …/field-overrides`는 200이었고 `ops.feature_overrides.override_value`에
+  운영자 `visitor_info`가 남았다 → 검사를 `author_admin_feature_field_overrides`(세 경로 공통)로 올리고, 460 author 분기도
+  루프 전에 `p_values`의 그 키를 떼어 원장에 남지 않게(이중 방어). 공개 라우트 둘의 422 integration 시험. (문서) payload
+  hash는 raw_data뿐이라 기존 행은 원천 변경·상세 재수신 전까지 `freshness`·`truncated_fields`가 비어 있다 — ADR·acceptance·
+  공개 설명 정정. (배포 순서) Map 머지 → PinVi user+admin(pair) 재vendor → 회전. (잔여) 서비스 목록 완전성 빈틈은
+  acceptance 항목. 460 timeout은 435·458 관례(min(기존, 상한), 끝에 복원)로.
+
 ## 2026-11-29 — TourAPI 상세 하루 장부가 실제 Dagster instance에서 동작하지 않던 회귀(ADR-126)
 
 - 증상(prod, #1565 배포 뒤): 관광지·축제 상세를 한 건도 받지 않았다 — "호출 장부(instance KV)가 없어 받지 않는다",

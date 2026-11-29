@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -105,18 +105,27 @@ def test_plan_skips_intro_without_content_type() -> None:
 
 def test_merge_overlays_fetched_with_current_modified_time() -> None:
     plan = TourApiDetailOpsPlan(
-        stored={"100": _ops(intro={"usetime": "old"})}, fetch={}, deferred={}
+        stored={"100": _ops(intro={"usetime": "old"}, images=[])},
+        fetch={},
+        deferred={},
+        retired={},
     )
     merged = merge_tourapi_detail_ops(
         plan,
         {"intro": {"100": {"usetime": "new"}}, "pet": {"200": {}}},
         {"100": "2026-11-01T00:00:00+09:00", "200": None},
+        fetched_on=date(2026, 11, 29),
     )
     assert merged["100"]["intro"] == {
         "modified_time": "2026-11-01T00:00:00+09:00",
         "data": {"usetime": "new"},
+        "fetched_on": "2026-11-29",
     }
-    assert merged["200"] == {"pet": {"modified_time": None, "data": {}}}
+    # 이번에 받지 않은 저장 op은 손대지 않는다(받은 날을 지어내지 않는다 — 옛 원본 hash 유지).
+    assert merged["100"]["images"] == {"modified_time": _MODIFIED_ISO, "data": []}
+    assert merged["200"] == {
+        "pet": {"modified_time": None, "data": {}, "fetched_on": "2026-11-29"}
+    }
 
 
 def test_visitor_info_from_ops_keeps_source_text_and_licensed_images() -> None:
@@ -230,7 +239,90 @@ def test_attraction_bundle_carries_ops_in_raw_and_visitor_info() -> None:
     plain = asyncio.run(tourapi_attractions_to_bundles([_Item("100")], fetched_at=_FETCHED))[0]
     assert with_details.source_record.raw_data[TOURAPI_DETAIL_RAW_KEY] == ops
     info = with_details.feature.detail.facility_info["visitor_info"]  # type: ignore[union-attr]
-    assert info == {"source": "tourapi", "attribution": "한국관광공사", "usage_hours": "상시"}
+    assert info == {
+        "source": "tourapi",
+        "attribution": "한국관광공사",
+        "usage_hours": "상시",
+        "freshness": [
+            {"section": "intro", "source_modified_at": _MODIFIED_ISO},
+            {"section": "images", "source_modified_at": _MODIFIED_ISO},
+        ],
+    }
     # 상세 없는 행은 raw_data·facility_info가 이 기능 전과 같다(payload hash 불변).
     assert TOURAPI_DETAIL_RAW_KEY not in plain.source_record.raw_data
     assert "visitor_info" not in plain.feature.detail.facility_info  # type: ignore[union-attr]
+
+
+# -- 2026-11-29 후속: 잘림 표시·신선도·서비스 목록 이탈 --------------------------------
+
+
+def test_overview_over_limit_is_cut_by_the_model_and_marked() -> None:
+    """provider는 자르지 않는다 — 모델이 상한에서 자르고 ``truncated_fields``에 남긴다."""
+    info = tourapi_visitor_info(
+        _ops(accessibility={"wheelchair": "가" * 2500}), overview="부" * 8100
+    )
+    assert info is not None
+    assert len(info.description or "") == 8000
+    assert len(info.accessibility[0].text) == 2000
+    assert info.truncated_fields == ["description", "accessibility"]
+
+
+def test_short_text_is_not_marked() -> None:
+    info = tourapi_visitor_info(_ops(intro={"usetime": "상시"}), overview="짧은 소개")
+    assert info is not None
+    assert info.truncated_fields == []
+
+
+def test_freshness_marks_outdated_ops_and_keeps_fetched_on() -> None:
+    newer = datetime(2026, 11, 20, 9, 0, tzinfo=KST)
+    ops = {
+        "intro": {
+            "modified_time": _MODIFIED_ISO,
+            "data": {"usetime": "상시"},
+            "fetched_on": "2026-11-28",
+        },
+        "accessibility": {"modified_time": newer.isoformat(), "data": {"wheelchair": "대여"}},
+    }
+    info = tourapi_visitor_info(ops, modified_time=newer)
+    assert info is not None
+    by_section = {item.section: item for item in info.freshness}
+    assert set(by_section) == {"intro", "accessibility"}
+    # 받은 뒤 목록 수정 시각이 바뀌었다 → outdated(값은 그대로 보인다).
+    assert by_section["intro"].outdated is True
+    assert by_section["intro"].fetched_on == date(2026, 11, 28)
+    assert by_section["intro"].source_modified_at == _MODIFIED
+    assert info.usage_hours == "상시"
+    # 지금 목록과 같으면 낡지 않았다. 받은 날을 모르면(2026-11-29 전) null.
+    assert by_section["accessibility"].outdated is False
+    assert by_section["accessibility"].fetched_on is None
+
+
+def test_freshness_alone_is_not_visitor_info() -> None:
+    assert tourapi_visitor_info(_ops(pet={}, accessibility={}), modified_time=_MODIFIED) is None
+
+
+def test_plan_retires_member_ops_for_content_dropped_from_service_list() -> None:
+    stored = {
+        cid: {TOURAPI_DETAIL_RAW_KEY: _ops(accessibility={"wheelchair": "대여"}, pet={"a": "b"})}
+        for cid in ("100", "200")
+    }
+    plan = plan_tourapi_detail_ops(
+        [_Item("100"), _Item("200")],
+        stored,
+        budgets=_BUDGETS,
+        members={"accessibility": frozenset({"200"})},
+    )
+    # 100은 무장애 목록에서 빠졌다 → 무장애 저장값을 버린다. 반려동물 목록은 못 받았다 → 둔다.
+    assert set(plan.stored["100"]) == {"pet"}
+    assert set(plan.stored["200"]) == {"accessibility", "pet"}
+    assert plan.retired["accessibility"] == 1
+    assert plan.retired["pet"] == 0
+
+
+def test_plan_does_not_retire_on_empty_service_list() -> None:
+    stored = {"100": {TOURAPI_DETAIL_RAW_KEY: _ops(accessibility={"wheelchair": "대여"})}}
+    plan = plan_tourapi_detail_ops(
+        [_Item("100")], stored, budgets=_BUDGETS, members={"accessibility": frozenset()}
+    )
+    assert set(plan.stored["100"]) == {"accessibility"}
+    assert plan.retired["accessibility"] == 0

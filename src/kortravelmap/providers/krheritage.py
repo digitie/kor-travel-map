@@ -64,7 +64,6 @@ from kortravelmap.core.venue_match import (
     sigungu_root,
     split_venue_names,
 )
-from kortravelmap.core.visitor_text import DESCRIPTION_MAX
 from kortravelmap.dto import (
     VISITOR_INFO_KEY,
     Address,
@@ -567,13 +566,12 @@ HERITAGE_ATTRIBUTION: Final[str] = "국가유산청, www.khs.go.kr"
 def _heritage_description(content: object) -> str | None:
     """provider가 이미 정리한 설명문(``clean_html_text`` — 태그 제거 후 entity 해제)을 그대로 쓴다.
 
-    다시 태그 정리를 거치면 ``<삼국유사>`` 같은 본문 꺾쇠가 지워진다. 앞뒤 공백만 걷고 상한에서
-    자른다.
+    다시 태그 정리를 거치면 ``<삼국유사>`` 같은 본문 꺾쇠가 지워진다. 앞뒤 공백만 걷는다 — 상한을
+    넘으면 :class:`PlaceVisitorInfo`가 잘라 ``truncated_fields``에 남긴다.
     """
     if not isinstance(content, str):
         return None
-    text = content.strip()
-    return text[:DESCRIPTION_MAX] or None
+    return content.strip() or None
 
 
 def _heritage_visitor_info(item: KrHeritageItem) -> PlaceVisitorInfo:

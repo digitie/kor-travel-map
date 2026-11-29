@@ -2548,6 +2548,23 @@ ADR-128 운영 반영:
 
 - [ ] 결함 8구간 원인(원천/파서) 판정, 파서면 핀 갱신·재적재로 8코스 생성.
 
+## T-VISITOR-INFO-FOLLOWUP
+
+ADR-126 개정 2026-11-29(구현 PR — journal 같은 날). 코드·migration은 머지로 끝났고 여기는 배포 뒤 확인이다.
+
+- [ ] alembic head가 `460_visitor_info_provider_owned`이고 두 루틴 본문에 `460 ADR-126` 줄이 있다.
+- [ ] 관광지 run 로그의 op별 요약이 나오고("목록 이탈로 버림"은 0이 아닐 때만), **이번 run에서 상세 op을 받은
+  관광지**의 `visitor_info.freshness`가 채워진다(새로 받은 op은 `fetched_on` 있음). 기존 행은 원천 변경·상세 재수신
+  전까지 비어 있는 것이 정상이다(payload hash = raw_data뿐, 관광지는 재투영 대상 아님 — ADR-126 개정 절).
+- [ ] prod 읽기 전용: `place.facility_info` active override가 있는 feature 중 `visitor_info`가 원천 base 값과 다른 행 수를
+  센다. 0이 아니면 원천 갱신 패치가 오지 않은 행이다 — 소유자와 재패치(그 dataset 재적재) 여부를 정한다.
+- [ ] 소개문이 8,000자를 넘는 **축제 또는 이번 run에서 상세를 받은 관광지**에서 공개 상세 `truncated_fields`에
+  `description`이 있다(축제는 읽기 투영이라 배포 즉시, 관광지는 다시 쓰인 행만).
+- [ ] (잔여 위험, 리뷰 2026-11-29) 서비스 목록 완전성 판정 빈틈을 닫는다 — `fetch_visitkorea_service_members`는
+  `total_count` 0인데 부분 행이 오면 완전한 목록으로 받고, 제목순 순회 중 행이 삭제되면 쪽이 밀려 빠진 contentid를
+  "목록 이탈"로 읽을 수 있다(이번 PR부터 그 op 저장값을 버린다). 선언 건수 0·부분 행이면 실패로, 순회 전후 건수가
+  다르면 버림을 쉬는 가드와 시험.
+
 ## T-WRITER-DRAIN-RESTORE
 
 소유자 결정 2026-11-27: 백로그에만 두고 지금은 고치지 않는다(관련 PR #1558, journal 2026-11-25·11-27).

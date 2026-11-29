@@ -64,7 +64,7 @@ from kortravelmap.core.ids import (
     make_source_record_key,
 )
 from kortravelmap.core.providers import normalize_provider_name
-from kortravelmap.core.visitor_text import DESCRIPTION_MAX, clean_text
+from kortravelmap.core.visitor_text import clean_text
 from kortravelmap.dto import (
     VISITOR_INFO_KEY,
     Address,
@@ -307,7 +307,7 @@ def _museum_visitor_info(
         source="datagokr_museum",
         attribution=_MUSEUM_ATTRIBUTION,
         reference_date=reference_date,
-        description=clean_text(intro, limit=DESCRIPTION_MAX),
+        description=clean_text(intro),
         usage_hours=" · ".join(hours) or None,
         rest_days=clean_text(rest_days),
         fee_text=clean_text(fee_text),

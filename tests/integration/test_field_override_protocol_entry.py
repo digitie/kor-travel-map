@@ -49,8 +49,9 @@ _CALLS = {
         NULL,NULL,NULL,NULL)""",
 }
 _ORIGINAL_BODY = {
+    # 460(ADR-126): operator 값의 visitor_info를 루프 전에 떼고(원장 포함) 대입에서 현재 값을 둔다.
     "author_feature_field_overrides": (
-        "5f8361fab39f188f0a36afd1c74c23cea9e0dc81479cdd80f4aec8742a7fd8f3"
+        "964770ae7f53ee62c1a6722997186c8e138ad43ae2bd16b0f09179c707580f5c"
     ),
     "revoke_feature_field_overrides": (
         "c1f346b4baa68c1a069006a09e694dd97473016de1519afd069ea99b6e770bb8"

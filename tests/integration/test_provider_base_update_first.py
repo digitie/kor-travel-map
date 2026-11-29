@@ -25,6 +25,7 @@ from tests.integration._owned_pg import (
 from tests.integration._owned_pg import (
     scalar_engines as scalar_engines,
 )
+from tests.integration._rev460 import with_460_patch_edit
 from tests.integration.test_tvn36_override_lineage_spine import (
     _constraint_name,
     _open_domain_command,
@@ -32,7 +33,8 @@ from tests.integration.test_tvn36_override_lineage_spine import (
 
 pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
-_EXPECTED_BODY = (
+# 460(ADR-126)이 facility_info 대입 한 곳을 바꿨다 — 426 본문 위에 그 바늘을 얹는다.
+_EXPECTED_BODY = with_460_patch_edit(
     (_ROOT / "alembic/versions/_426_provider_patch_protocol_entry.sql").read_text().split("$$")[1]
 )
 _LINE = "MULTILINESTRING((127 37.5,127.01 37.51))"

@@ -193,6 +193,44 @@ def test_user_override_payload_rejects_provider_owned_detail_and_keeps_null_coor
     assert geometry_wkt == {"core.coord": None}
 
 
+@pytest.mark.parametrize("include_required_create_fields", [False, True])
+def test_override_payload_rejects_operator_visitor_info(
+    include_required_create_fields: bool,
+) -> None:
+    """방문 안내는 원천 소유다(ADR-126, 460) — operator 입력은 조용히 버리지 않고 거부한다."""
+    payload: dict[str, object] = {
+        "detail": {
+            "facility_info": {
+                "note": "운영자",
+                "visitor_info": {"source": "tourapi", "attribution": "한국관광공사"},
+            }
+        }
+    }
+    if include_required_create_fields:
+        payload |= {
+            "name": "사용자 장소",
+            "category": "01070300",
+            "marker_icon": "marker",
+            "marker_color": "P-02",
+        }
+    with pytest.raises(ValueError, match="facility_info.visitor_info"):
+        repo._override_payload_for_change(
+            feature_id="feature-visitor-info",
+            feature_uuid="00000000-0000-4000-8000-000000000101",
+            kind="place",
+            payload=payload,
+            include_required_create_fields=include_required_create_fields,
+        )
+    values, _ = repo._override_payload_for_change(
+        feature_id="feature-visitor-info",
+        feature_uuid="00000000-0000-4000-8000-000000000101",
+        kind="place",
+        payload={"detail": {"facility_info": {"note": "운영자"}}},
+        include_required_create_fields=False,
+    )
+    assert values["place.facility_info"] == {"note": "운영자"}
+
+
 def test_create_override_payload_does_not_claim_omitted_subtype_defaults() -> None:
     """detail 없는 admin 생성은 subtype 기본값을 operator intent로 만들지 않는다."""
 
