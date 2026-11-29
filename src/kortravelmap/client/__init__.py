@@ -124,6 +124,7 @@ from kortravelmap.infra.db import (
 )
 from kortravelmap.infra.dedup_refresh_repo import (
     DedupRefreshScope,
+    list_dedup_eligible_feature_ids,
     list_dedup_refresh_features,
     list_route_overlap_pairs,
 )
@@ -465,6 +466,8 @@ class DedupRefreshResult:
     right_count: int
     candidates: list[DedupCandidate]
     queue: DedupQueueResult
+    stale_dropped: int = 0
+    """비교 뒤 쓰기 직전 다시 보니 비활성·삭제돼 큐에 올리지 않은 후보 수(2026-11-29)."""
 
     def as_metadata(self) -> dict[str, object]:
         """Dagster metadata로 바로 기록할 수 있는 summary."""
@@ -480,6 +483,7 @@ class DedupRefreshResult:
             "queue_inserted": self.queue.inserted,
             "queue_updated": self.queue.updated,
             "queue_skipped": self.queue.skipped,
+            "stale_dropped": self.stale_dropped,
         }
         return metadata
 
@@ -2671,6 +2675,12 @@ class AsyncKorTravelMapClient:
 
         ``max_distance_m``가 있으면 오른쪽은 왼쪽 feature 반경 안만 DB에서 읽고, 비교도 그
         반경 안 쌍만 한다(#1468). ``match``는 ``core.dedup.DedupMatch``.
+
+        transaction은 **읽기·쓰기 둘로 나눈다** — 그 사이의 비교(``find_dedup_candidates``,
+        순수 Python O(left×right))는 연결을 잡지 않는다. 한 transaction에 묶으면 비교가
+        서버 ``idle_in_transaction_session_timeout``(n150 10분)을 넘는 순간 서버가 연결을
+        끊고 다음 문장이 ``ConnectionDoesNotExistError``로 죽는다(2026-11-24~28 5일 연속
+        실패). 쓰기 쪽 정합성은 :meth:`_enqueue_refreshed_candidates`가 지킨다.
         """
         async with self._session_factory() as session, session.begin():
             left = await list_dedup_refresh_features(session, left_scope)
@@ -2683,18 +2693,14 @@ class AsyncKorTravelMapClient:
                     near_feature_ids=[feature.feature_id for feature in left],
                     near_radius_m=max_distance_m,
                 )
-            candidates = find_dedup_candidates(
-                left,
-                right,
-                include_auto_merge=include_auto_merge,
-                max_distance_m=max_distance_m,
-                match=match,
-            )
-            queue = (
-                await enqueue_dedup_candidates(session, candidates)
-                if candidates
-                else DedupQueueResult()
-            )
+        candidates = find_dedup_candidates(
+            left,
+            right,
+            include_auto_merge=include_auto_merge,
+            max_distance_m=max_distance_m,
+            match=match,
+        )
+        queue, stale_dropped = await self._enqueue_refreshed_candidates(candidates)
         return DedupRefreshResult(
             mode="pair",
             left_scope=left_scope,
@@ -2703,7 +2709,40 @@ class AsyncKorTravelMapClient:
             right_count=len(right),
             candidates=candidates,
             queue=queue,
+            stale_dropped=stale_dropped,
         )
+
+    async def _enqueue_refreshed_candidates(
+        self, candidates: Sequence[DedupCandidate]
+    ) -> tuple[DedupQueueResult, int]:
+        """읽기 transaction 밖에서 만든 refresh 후보를 **새 transaction 하나**로 큐에 올린다.
+
+        반환은 ``(큐 결과, 버린 후보 수)``. 정합성 근거:
+
+        - 읽기와 쓰기가 한 transaction이던 때도 격리 수준은 READ COMMITTED였다 — 문장마다
+          새 스냅샷이라 "읽은 Feature가 쓸 때도 그대로"는 원래 보장되지 않았다. 나눠도 잃는
+          보장은 없다.
+        - 그 사이 비활성·삭제된 Feature가 든 후보는 쓰기 직전 다시 보고 버린다(``stale``). 전에는
+          삭제된 Feature를 만나면 정본 키 해석이 실패해 그 쌍 전체가 롤백됐다.
+        - 쓰기는 이 transaction 하나라 한 쌍의 후보는 전부 들어가거나 전부 안 들어간다.
+          upsert는 멱등이고(검토 끝난 행은 건드리지 않는다) 재시도는 같은 결과로 수렴한다.
+        """
+        if not candidates:
+            return DedupQueueResult(), 0
+        async with self._session_factory() as session, session.begin():
+            eligible = await list_dedup_eligible_feature_ids(
+                session,
+                [ref for c in candidates for ref in (c.feature_id_a, c.feature_id_b)],
+            )
+            kept = [
+                c
+                for c in candidates
+                if c.feature_id_a in eligible and c.feature_id_b in eligible
+            ]
+            queue = (
+                await enqueue_dedup_candidates(session, kept) if kept else DedupQueueResult()
+            )
+        return queue, len(candidates) - len(kept)
 
     async def refresh_route_overlap_dedup_candidates(
         self,
@@ -2753,15 +2792,14 @@ class AsyncKorTravelMapClient:
         *,
         include_auto_merge: bool = True,
     ) -> DedupRefreshResult:
-        """DB에 적재된 단일 provider/dataset scope 내부 중복 후보를 재계산한다."""
+        """DB에 적재된 단일 provider/dataset scope 내부 중복 후보를 재계산한다.
+
+        쌍 refresh와 같이 읽기·비교·쓰기를 나눈다(비교 동안 transaction을 잡지 않는다).
+        """
         async with self._session_factory() as session, session.begin():
             features = await list_dedup_refresh_features(session, scope)
-            candidates = find_sibling_candidates(features, include_auto_merge=include_auto_merge)
-            queue = (
-                await enqueue_dedup_candidates(session, candidates)
-                if candidates
-                else DedupQueueResult()
-            )
+        candidates = find_sibling_candidates(features, include_auto_merge=include_auto_merge)
+        queue, stale_dropped = await self._enqueue_refreshed_candidates(candidates)
         return DedupRefreshResult(
             mode="sibling",
             left_scope=scope,
@@ -2770,6 +2808,7 @@ class AsyncKorTravelMapClient:
             right_count=0,
             candidates=candidates,
             queue=queue,
+            stale_dropped=stale_dropped,
         )
 
     async def run_consistency_report(

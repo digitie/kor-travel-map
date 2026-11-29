@@ -2602,3 +2602,17 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
   `ktm-cache-target-writer-drain/v1` 개정 포함).
 - [ ] restore 뒤 instigator마다 상태·저장 행 유무·sensor cursor가 pause 전과 같음을 시험이 보인다(코드 기본
   RUNNING·명시 RUNNING 두 경우).
+
+## T-DEDUP-REFRESH-DEPLOY
+
+배포 뒤 운영자가 `consistency_dedup_refresh`를 한 번 수동 실행해(또는 다음 05:45 KST schedule run) 아래를 기록한다.
+
+- [ ] `refresh_dedup_candidates` SUCCESS(시도 1회), metadata `failed_scope_count=0`, `stale_dropped` 값 기록.
+- [ ] `run_consistency_check`가 run의 첫 step이고 `ops.feature_consistency_reports`에 새 행이 생겼으며 `summary.by_code`에
+  F1~F10이 모두 있다. 그 step 소요 시간을 기록한다(F10은 prod 첫 실행).
+- [ ] run 전체 시간이 3시간(`MAX_RUNTIME_SECONDS_TAG` 10800) 미만이고 Postgres 로그에 idle-in-transaction 종료가 없다.
+
+## T-CONSISTENCY-DEDUP-STATUS
+
+- [ ] 직전 dedup refresh 결과(성공/부분 실패 scope 수·시각·run id)를 DB에 남기고, 정합성 보고 행(`summary` 또는 전용 필드)에서
+  그 상태를 읽을 수 있다. 시험이 부분 실패 run 뒤의 보고 행에 실패 scope 수가 보임을 보인다.

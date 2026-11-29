@@ -28,6 +28,7 @@ __all__ = [
     "DEDUP_REFRESH_DEFAULT_LIMIT",
     "DedupRefreshFeature",
     "DedupRefreshScope",
+    "list_dedup_eligible_feature_ids",
     "list_dedup_refresh_features",
     "list_route_overlap_pairs",
 ]
@@ -253,6 +254,46 @@ async def list_dedup_refresh_features(
         )
     ).mappings().all()
     return [_row_to_feature(row) for row in rows]
+
+
+_DEDUP_ELIGIBLE_IDS_SQL: Final[str] = """
+SELECT CAST(f.feature_id AS text) AS feature_id
+FROM feature.features AS f
+WHERE f.feature_id = ANY(CAST(:feature_ids AS uuid[]))
+  AND f.lifecycle_state = 'active'
+  AND f.publication_state = 'published'
+  AND f.quality_state = 'valid'
+  AND f.coord IS NOT NULL
+  -- primary source가 있어야 한다(읽기 SQL의 `source_links ... source_role='primary'` JOIN).
+  AND EXISTS (
+    SELECT 1 FROM provider_sync.source_links AS sl
+    WHERE sl.feature_id = f.feature_id AND sl.source_role = 'primary'
+  )
+"""
+"""쓰기 직전 재확인 술어 — 읽기 SQL(`_LIST_DEDUP_FEATURES_TEMPLATE`)의 **Feature 자격** 조건과 같다
+(3축 상태·좌표·primary source). scope 조건(provider·dataset·kind·category·cursor·반경)은 다시 보지
+않는다: 그것은 "이 refresh가 무엇을 비교할지"를 고른 조건이지 "이 쌍이 큐에 올라갈 자격"이 아니다.
+그 사이 Feature의 범주나 대표 원천이 바뀌어도 두 Feature는 여전히 공개 중인 중복 후보이고, 큐 행은
+pending upsert라 다음 refresh가 같은 쌍을 다시 판정한다. 선형 겹침 쌍은 이 경로를 쓰지 않는다."""
+
+
+async def list_dedup_eligible_feature_ids(
+    session: AsyncSession, feature_ids: Sequence[str]
+) -> set[str]:
+    """``feature_ids`` 중 **지금도** dedup 대상(활성·공개·유효) Feature의 id 집합.
+
+    dedup refresh는 읽기 transaction과 쓰기 transaction을 나눈다(2026-11-29 — 그 사이
+    Python 비교가 ``idle_in_transaction_session_timeout``보다 길다). 쓰기 직전 이 조회로
+    그 사이 자격을 잃은 Feature가 든 후보를 걸러 낸다. 술어 범위는 ``_DEDUP_ELIGIBLE_IDS_SQL``
+    설명을 본다. 입력은 그 조회가 낸 정본 uuid 표기다.
+    """
+    unique = sorted(set(feature_ids))
+    if not unique:
+        return set()
+    rows = (
+        await session.execute(text(_DEDUP_ELIGIBLE_IDS_SQL), {"feature_ids": unique})
+    ).scalars().all()
+    return {str(row) for row in rows}
 
 
 _ROUTE_OVERLAP_SQL: Final[str] = """

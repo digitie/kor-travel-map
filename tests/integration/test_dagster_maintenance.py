@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.infra.dedup_refresh_repo import DedupRefreshScope
+from kortravelmap.infra.dedup_repo import DedupQueueResult
 from kortravelmap.infra.models import (
     FeatureRow,
     SourceEntityHeadRow,
@@ -116,6 +117,79 @@ async def test_consistency_dedup_refresh_client_updates_queue_and_report(
 
     assert int(queue_count) == 1
     assert int(report_count) == 1
+
+
+async def test_dedup_refresh_compares_without_holding_a_connection_and_drops_stale(
+    migrated_engine: AsyncEngine,
+    map_client: AsyncKorTravelMapClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """비교 동안 연결을 쥐지 않고, 그 사이 비활성화된 Feature가 든 후보는 버린다(2026-11-29).
+
+    n150 ``idle_in_transaction_session_timeout=10min`` 아래 비교가 10분을 넘으면 한
+    transaction으로 묶인 refresh는 연결이 끊겨 죽었다(2026-11-24~28).
+    """
+    await _seed_feature_with_source(
+        migrated_engine,
+        label="stale-knps-temple",
+        source_record_key="sr-stale-knps-temple",
+        provider="knps",
+        dataset_key="knps_visitor_centers",
+        name="불국사",
+    )
+    await _seed_feature_with_source(
+        migrated_engine,
+        label="stale-heritage-temple",
+        source_record_key="sr-stale-heritage-temple",
+        provider="krheritage",
+        dataset_key="krheritage_heritage_features",
+        name="불국사",
+    )
+    import kortravelmap.client as client_mod
+
+    real_compare = client_mod.find_dedup_candidates
+    checked_out_before = migrated_engine.pool.checkedout()  # type: ignore[attr-defined]
+    observed: dict[str, int] = {}
+
+    def _compare_then_deactivate(*args: object, **kwargs: object) -> object:
+        observed["checked_out"] = migrated_engine.pool.checkedout()  # type: ignore[attr-defined]
+        return real_compare(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(client_mod, "find_dedup_candidates", _compare_then_deactivate)
+
+    # 비교와 쓰기 사이를 흉내 낸다 — 적격 조회 직전에 한쪽 Feature를 숨긴다.
+    real_eligible = client_mod.list_dedup_eligible_feature_ids
+
+    async def _hide_then_check(session: AsyncSession, feature_ids: list[str]) -> set[str]:
+        async with AsyncSession(migrated_engine) as other, other.begin():
+            await other.execute(
+                text(
+                    "UPDATE feature.features SET publication_state = 'suppressed' "
+                    "WHERE feature_id = CAST(:fid AS uuid)"
+                ),
+                {"fid": str(feature_uuid("stale-heritage-temple"))},
+            )
+        return await real_eligible(session, feature_ids)
+
+    monkeypatch.setattr(client_mod, "list_dedup_eligible_feature_ids", _hide_then_check)
+
+    dedup = await map_client.refresh_dedup_candidates_for_scope_pair(
+        DedupRefreshScope(provider="knps", dataset_key="knps_visitor_centers", limit=20),
+        DedupRefreshScope(
+            provider="krheritage", dataset_key="krheritage_heritage_features", limit=20
+        ),
+    )
+
+    # 비교하는 동안 이 client는 연결을 하나도 빌려 가지 않았다(transaction 없음).
+    assert observed["checked_out"] == checked_out_before
+    assert len(dedup.candidates) == 1
+    assert dedup.stale_dropped == 1
+    assert dedup.queue == DedupQueueResult()
+    async with AsyncSession(migrated_engine) as session:
+        queue_count = (
+            await session.execute(text("SELECT count(*) FROM ops.dedup_review_queue"))
+        ).scalar_one()
+    assert int(queue_count) == 0
 
 
 async def _dataset_id(session: AsyncSession, *, provider: str, dataset_key: str) -> int:
