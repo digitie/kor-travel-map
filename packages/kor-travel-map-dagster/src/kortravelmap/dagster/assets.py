@@ -171,7 +171,15 @@ from kortravelmap.providers.visitkorea_attractions import (
 )
 from kortravelmap.settings import KorTravelMapSettings
 
-from dagster import AssetExecutionContext, Backoff, Failure, Jitter, RetryPolicy, asset
+from dagster import (
+    AssetExecutionContext,
+    Backoff,
+    DagsterInstance,
+    Failure,
+    Jitter,
+    RetryPolicy,
+    asset,
+)
 
 from .etl import (
     _DATASET_LOSS_DROP_RATIO,
@@ -203,6 +211,8 @@ from .source_replay import (
 
 if TYPE_CHECKING:
     from kortravelmap.client import AsyncKorTravelMapClient
+
+    from dagster._core.storage.daemon_cursor import DaemonCursorStorage
 
     from .resources import GeoDatasetHandle
 
@@ -1535,29 +1545,40 @@ class _DetailCallLedger:
 
     run 예산만으로는 하루 한도를 지킬 수 없다 — 큐 runner·실패 재실행·수동 launch가 같은 날 다시
     돌고, 받은 상세는 적재가 커밋돼야 남아서 실패한 run의 호출도 한도를 쓴다. 그래서 호출 **전에**
-    그날 장부에 예약한다(실패해도 센다 — 보수적). 동시에 두 run이 돌면 예약이 겹칠 수 있다
-    (관광지 job은 하루 한 번 schedule이라 드물다) — 그때도 원천 한도 응답(``rate_limit``)에서
-    그 op만 멈춘다.
+    그날 장부에 예약한다(실패해도 센다 — 보수적).
+
+    저장소는 ``DagsterInstance.daemon_cursor_storage``(``get_cursor_values``·
+    ``set_cursor_values``)다 — Dagster가 daemon cursor에 쓰는 instance KV(``kvs`` 표)이고 instance가
+    이름으로 내주는 접근자다. 1.13.24에는 ``kvs_get``·``kvs_set``이 **없다**: 그 이름을 duck-typing
+    으로 찾던 첫 구현은 실제 instance에서 늘 "장부 없음"이 돼 상세를 한 건도 받지 않았다(2026-11-29
+    prod 회귀). 그래서 접근은 타입이 붙은 실제 API로만 한다 — 이름이 바뀌면 ``mypy --strict``가,
+    그래도 새면 run이 ``AttributeError``로 시끄럽게 실패한다(조용히 0건으로 내려앉지 않는다).
+
+    ``set_cursor_values``는 upsert(덮어쓰기)이고 원자적 증가가 없다 — :meth:`reserve`는
+    read-modify-write다. 장부를 쓰는 두 asset(관광지·축제)은 같은 pool(:data:`GEO_HEAVY_POOL`,
+    ``default_limit: 1``·``granularity: run``)이라 run끼리 겹치지 않으므로 이 RMW는 직렬로만 돈다.
+    pool 밖에서 장부를 쓰는 caller를 더하려면 원자적 장부(Map DB 표 ``used = used + n``)로 옮겨야
+    한다. 그래도 새면 원천 한도 응답(``rate_limit``)에서 그 op만 멈춘다.
     """
 
-    def __init__(self, storage: Any, day: str) -> None:
+    def __init__(self, storage: "DaemonCursorStorage", day: str) -> None:
         self._storage = storage
         self._day = day
 
     @classmethod
     def of(cls, context: AssetExecutionContext) -> "_DetailCallLedger | None":
-        storage = getattr(getattr(context, "instance", None), "run_storage", None)
-        get = getattr(storage, "kvs_get", None)
-        put = getattr(storage, "kvs_set", None)
-        if not (callable(get) and callable(put)):
+        """실제 Dagster instance가 있으면 장부, 없으면(큐 runner의 직접 context) ``None``."""
+        instance = getattr(context, "instance", None)
+        if not isinstance(instance, DagsterInstance):
             return None
-        return cls(storage, datetime.now(_KST).date().isoformat())
+        return cls(instance.daemon_cursor_storage, datetime.now(_KST).date().isoformat())
 
     def _key(self, op: str) -> str:
         return f"{_DETAIL_LEDGER_PREFIX}/{op}/{self._day}"
 
     def used(self, op: str) -> int:
-        raw = self._storage.kvs_get({self._key(op)}).get(self._key(op))
+        key = self._key(op)
+        raw = self._storage.get_cursor_values({key}).get(key)
         try:
             return max(int(raw), 0) if raw is not None else 0
         except (TypeError, ValueError):
@@ -1567,7 +1588,7 @@ class _DetailCallLedger:
         return max(min(run_budget, daily - self.used(op)), 0)
 
     def reserve(self, op: str, count: int) -> None:
-        self._storage.kvs_set({self._key(op): str(self.used(op) + count)})
+        self._storage.set_cursor_values({self._key(op): str(self.used(op) + count)})
 
 
 async def _read_stored_raw(
@@ -1622,18 +1643,20 @@ async def _attach_attraction_details(
     if budget is None:
         budget = _detail_common_run_budget(settings, dataset_key)
     budget = budget if _retry_number(context) == 0 else 0
-    ledger = _DetailCallLedger.of(context)
+    # 예산 0(step 재시도·예산 0 설정)이면 장부를 읽지도 않는다 — 상세 op 경로와 같다.
+    ledger = _DetailCallLedger.of(context) if budget > 0 else None
     daily = _setting_or(
         settings.visitkorea_detail_common_daily_budget, VISITKOREA_DETAIL_DAILY_BUDGET
     )
-    if ledger is None:
+    if ledger is not None:
+        budget = ledger.remaining("common", daily, budget)
+    elif budget > 0:
         # 장부가 없는 실행(큐 runner의 직접 context 등)은 하루 한도를 지킬 수 없다 — 받지 않는다
         # (fail-closed). 상세는 schedule run이 장부 안에서 채운다.
-        if budget > 0:
-            context.log.warning(f"{label} 상세: 호출 장부(instance KV)가 없어 받지 않는다.")
+        context.log.warning(
+            f"{label} 상세: Dagster instance가 없는 실행이라 호출 장부가 없다 — 받지 않는다."
+        )
         budget = 0
-    else:
-        budget = ledger.remaining("common", daily, budget)
     plan = plan_attraction_details(records, stored, budget=budget)
     if ledger is not None and plan.fetch:
         ledger.reserve("common", len(plan.fetch))
@@ -1694,7 +1717,7 @@ async def _tourapi_detail_ops(
 
     - replay와 step 재시도는 받지 않는다(예산 0) — 저장값만 이어 쓴다.
     - 하루 상한은 KST 날짜별 장부로 run을 넘어 지킨다(:class:`_DetailCallLedger`). 장부가 없으면
-      (instance KV 없음 — 큐 runner의 직접 context) 받지 않는다(fail-closed).
+      (Dagster instance 없음 — 큐 runner의 직접 context) 받지 않는다(fail-closed).
     - 무장애·반려동물은 그 서비스 목록에 있는 contentid만 묻는다. 목록을 못 받으면 그 op은
       이번 run에 받지 않는다(서비스 활용신청이 없으면 목록부터 실패한다).
     - 우선순위 점수는 client가 읽는다(큐레이션 포함 + 검색 인지도). 못 읽으면 우선순위 없이
@@ -1713,7 +1736,10 @@ async def _tourapi_detail_ops(
         budgets = {op: ledger.remaining(op, daily[op], budgets[op]) for op in TOURAPI_DETAIL_OPS}
     elif any(budgets.values()):
         # 큐 runner의 직접 context 등 — 하루 한도를 지킬 수 없으니 받지 않는다(fail-closed).
-        context.log.warning("TourAPI 상세 장부(instance KV)가 없어 상세 op을 받지 않는다.")
+        context.log.warning(
+            "TourAPI 상세: Dagster instance가 없는 실행이라 호출 장부가 없다 — "
+            "상세 op을 받지 않는다."
+        )
         budgets = dict.fromkeys(TOURAPI_DETAIL_OPS, 0)
     members: dict[TourApiDetailOp, frozenset[str]] = {}
     for op, service in _MEMBER_SERVICE_BY_OP.items():

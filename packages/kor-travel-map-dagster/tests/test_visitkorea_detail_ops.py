@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
+from dagster import DagsterInstance
 from kortravelmap.providers.visitkorea_attractions import (
     TOURAPI_DETAIL_RAW_KEY,
     TourApiDetailRequest,
@@ -183,30 +185,32 @@ class _Client:
         return self.scores
 
 
-class _Kv:
-    """Dagster ``run_storage``의 ``kvs_get``·``kvs_set`` 대역."""
-
-    def __init__(self) -> None:
-        self.values: dict[str, str] = {}
-
-    def kvs_get(self, keys: set[str]) -> dict[str, str]:
-        return {key: self.values[key] for key in keys if key in self.values}
-
-    def kvs_set(self, pairs: dict[str, str]) -> None:
-        self.values.update(pairs)
+def _ledger_values(instance: DagsterInstance) -> dict[str, str]:
+    """실제 instance KV에 남은 그날 장부 값(op → 예약 수)."""
+    day = datetime.now(KST).date().isoformat()
+    keys = {f"{assets._DETAIL_LEDGER_PREFIX}/{op}/{day}" for op in assets.TOURAPI_DETAIL_OPS}
+    stored = instance.daemon_cursor_storage.get_cursor_values(keys)
+    return {key.split("/")[-2]: value for key, value in stored.items()}
 
 
 def _context(
-    client: object, *, retry_number: int = 0, kv: _Kv | None = None, ledger: bool = True
+    client: object,
+    *,
+    retry_number: int = 0,
+    instance: DagsterInstance | None = None,
+    ledger: bool = True,
 ) -> Any:
+    # 장부는 대역이 아니라 실제 ephemeral Dagster instance다 — 가짜 KV가 실물에 없는 API 이름을
+    # 가져 회귀를 숨긴 적이 있다(2026-11-29, ``kvs_get``).
     warnings: list[str] = []
-    instance = SimpleNamespace(run_storage=kv or _Kv()) if ledger else None
+    if ledger and instance is None:
+        instance = DagsterInstance.ephemeral()
     return SimpleNamespace(
         resources=SimpleNamespace(kor_travel_map_client=client),
         log=SimpleNamespace(info=lambda *_a, **_k: None, warning=warnings.append),
         retry_number=retry_number,
         warnings=warnings,
-        instance=instance,
+        instance=instance if ledger else None,
     )
 
 
@@ -281,14 +285,14 @@ async def test_unreadable_priority_falls_back_without_failing(requested: list[An
 
 
 async def test_daily_ledger_caps_the_second_run_of_the_same_day(requested: list[Any]) -> None:
-    kv = _Kv()
+    instance = DagsterInstance.ephemeral()
     client = _Client([], scores={})
     records = [_tour_item(cid) for cid in ("a", "b")]
-    await assets._tourapi_detail_ops(_context(client, kv=kv), records, replay=False)
+    await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
     # 첫 run이 하루 상한(1)을 다 썼다 — 같은 날 재실행·큐 runner는 아무것도 받지 않는다.
-    await assets._tourapi_detail_ops(_context(client, kv=kv), records, replay=False)
+    await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
     assert requested == [{"intro": ["a"], "images": ["a"], "pet": ["a"], "accessibility": ["a"]}]
-    assert sorted(v for v in kv.values.values()) == ["1", "1", "1", "1"]
+    assert _ledger_values(instance) == dict.fromkeys(assets.TOURAPI_DETAIL_OPS, "1")
 
 
 async def test_member_list_failure_skips_only_that_op(requested: list[Any]) -> None:
@@ -339,3 +343,55 @@ async def test_context_without_ledger_fetches_nothing(requested: list[Any]) -> N
     await assets._tourapi_detail_ops(context, [_tour_item("a")], replay=False)
     assert requested == []
     assert any("장부" in warning for warning in context.warnings)
+
+
+def _ledger_round_trip(instance: DagsterInstance) -> None:
+    from dagster import build_asset_context
+
+    ledger = assets._DetailCallLedger.of(build_asset_context(instance=instance))
+    assert ledger is not None
+    assert ledger.used("intro") == 0
+    assert ledger.remaining("intro", daily=10, run_budget=8) == 8
+    ledger.reserve("intro", 3)
+    ledger.reserve("intro", 4)  # 두 번째 예약은 덮어쓰지 않고 더한다(upsert 위 RMW)
+    assert ledger.used("intro") == 7
+    assert ledger.remaining("intro", daily=10, run_budget=8) == 3
+    assert ledger.used("images") == 0  # op마다 따로 센다
+    # 다른 run(새 장부 객체)도 같은 instance KV에서 같은 값을 본다.
+    again = assets._DetailCallLedger.of(build_asset_context(instance=instance))
+    assert again is not None
+    assert again.used("intro") == 7
+
+
+def test_ledger_round_trips_on_a_real_in_memory_instance() -> None:
+    # 회귀(2026-11-29 prod): 1.13.24 run storage에는 ``kvs_get``이 없어 장부가 늘 "없음"이었다.
+    _ledger_round_trip(DagsterInstance.ephemeral())
+
+
+def test_ledger_round_trips_on_a_real_sqlite_instance(tmp_path: Path) -> None:
+    # prod는 Postgres run storage지만 같은 ``DaemonCursorStorage`` 계약(upsert)이다.
+    with DagsterInstance.local_temp(str(tmp_path)) as instance:
+        _ledger_round_trip(instance)
+
+
+def test_ledger_ignores_a_duck_typed_instance() -> None:
+    # 실물이 아닌 instance는 장부로 쓰지 않는다 — 대역 KV가 실물 API를 흉내내 회귀를 숨기지 못한다.
+    fake = SimpleNamespace(
+        daemon_cursor_storage=SimpleNamespace(get_cursor_values=dict, set_cursor_values=dict)
+    )
+    context: Any = SimpleNamespace(instance=fake)
+    assert assets._DetailCallLedger.of(context) is None
+
+
+def test_ledger_writers_share_one_single_run_pool() -> None:
+    # ``reserve``는 read-modify-write다(``set_cursor_values``는 upsert, 원자적 증가 없음).
+    # 장부를 쓰는 두 asset이 같은 pool(``default_limit: 1``·``granularity: run``)이어야
+    # 예약이 겹치지 않는다.
+    pools = {
+        asset_def.op.pool
+        for asset_def in (
+            assets.feature_place_visitkorea_tourist_attractions,
+            assets.feature_event_visitkorea_festivals,
+        )
+    }
+    assert pools == {assets.GEO_HEAVY_POOL}
