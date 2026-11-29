@@ -1,3 +1,30 @@
+## 2026-11-29 — TourAPI detailImage2 전량 실패(subImageYN)·상세 장부 건별 예약
+
+- 증상(prod, 배포 07af97d9, 관광지 run 201d7f7f): `detailImage2`가 전부 `TourApiParseError('TourAPI response did not contain
+  response.header')`(예: contentid=126508) → "연속 20회 실패 — 받은 0건까지만 쓴다", 로그 `images: 요청 900 · 수신 0 · 예산 900/900`.
+  같은 run의 `detailIntro2`(898/900)·`detailWithTour2`(900/900)는 정상, `detailPetTour2` 403은 서비스키 미등록(별건).
+- 원인(실측): n150 Map dagster code-server 컨테이너에서 provider 151ef90과 같은 파라미터로 1회 진단 호출 → HTTP 200,
+  `{"responseTime":…,"resultCode":"10","resultMsg":"INVALID_REQUEST_PARAMETER_ERROR(subImageYN)"}`. provider `detail_images()`가
+  TourAPI 4.0 v2에서 제거된 `subImageYN`을 기본으로 보냈고, v2 게이트웨이는 파라미터 오류를 `response.header` 봉투가 아닌
+  최상위 평면 봉투로 돌려주는데 provider가 그 모양을 parse 오류로 뭉갰다.
+- 수정(provider, python-visitkorea-api #24): `sub_image_yn` 인자 제거(`imageYN`만), v2 `detailImage2` operation schema에서
+  `sub_image_yn` 제거, 평면 봉투를 결과 코드 표로 분류(10/11 request, 20/30 auth, 22 rate_limit, 01/02/04/05/99 server, 03 빈 페이지).
+  Map: 핀 `151ef90` → `2e485ef`(provider PR 브랜치 커밋 — 머지 방식이 SHA를 바꾸면 머지 SHA로 재고정), surface manifest 재생성.
+- 예산 낭비: `_tourapi_detail_ops`·`_attach_attraction_details`가 계획 전체를 run 시작 때 `reserve(op, len(plan))`로 한꺼번에
+  예약해, 20건 만에 멈춘 images가 그날 900을 다 태웠다. fetcher에 `before_call` 훅을 두고 원천 호출 직전마다 장부에 한 건씩
+  예약한다 — 호출했으나 실패한 건(쿼터 소모)은 남고, 멈춘 뒤 부르지 않은 몫은 예약되지 않아 같은 날 다음 run이 쓴다.
+- 시험: provider — 실측 평면 봉투 fixture, 코드별 분류, 평면 03·평면 성공, `subImageYN` 미송신, schema. Map — fetcher
+  `before_call`이 실제 송신 수만 셈(한도 응답 2건·연속 실패 20건), 멈춘 op의 미사용 예산이 장부에 남지 않고 다음 run이 씀,
+  `detailCommon2` 경로도 건별.
+- 적대 리뷰 2인 반영: 훅(장부 쓰기) 실패는 그 op을 멈추고 받은 데까지 돌려준다(fail-closed, 받은 상세는 버리지 않음).
+  provider 실제 예외(평면 10→request, 30→auth, 22→rate_limit)를 Map 정지 로직에 통과시키는 시험. provider 후속 커밋
+  `372b507`(웰니스 `detailImage` 포함 명시 표, hub 선거부, 정수 결과 코드, 33→auth)로 핀 재고정.
+- 분류 변경의 부수 효과(의도): provider가 01·02·05와 평면 04·99를 `server`로 분류하므로 Map 목록 호출에서 이들이
+  일시 오류(`TRANSIENT_FAILURE_KINDS`)로 run 안 재시도된다. 평면 22는 `rate_limit`이라 상세 op을 즉시 멈춘다.
+- 고친 호출 실측: n150 code-server에서 `subImageYN` 없이 contentid=126508 1회 — `resultCode=0000`, item 10건, provider
+  파싱 10건. 배포 확인: 2026-11-29 KST 장부 images=900은 이미 소진돼 당일 run은 `images: 요청 0`이 정상, 2026-11-30 04:45
+  run부터 `수신 M > 0`.
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속 5건(T-HIKE-COURSE-FOLLOWUP)
 
 - 재리뷰 반영(2인): 철회 해제는 철회보다 늦은 관측만(source replay·옛 snapshot은 풀지 않음, D1·D3), 부재 철회는 다음
@@ -449,7 +476,6 @@
   일회성 probe를 바탕으로, 옆 칸 누수 판정과 실제 클릭을 더해 정식 시험으로 만들었다. n150 `~/gate-slot.sh` mocked 실행 결과는 PR 댓글.
 - OpenAPI·마이그레이션 변경 없음. 배포하지 않았다(부모 통합 회전).
 
-
 ## 2026-11-24 — 상태 적재 job: 상류 미준비는 건너뜀·나이로 판정, weather export 읽기 줄 세우기 (감사 §4 #9)
 
 - 근거: 감사 보고서 §1.3 P1·P2·§3 + n150 Dagster(읽기 전용) 재측정. Map 실패 run 389건 중 상한 초과 124건(`weather_state_current`
@@ -633,7 +659,6 @@
 - 반영하지 않은 것: migration 456 lock 실패는 코드 결함이 아니라 회전 절차라 `resume.md` 다음 단계에 순서를 적었다.
   COMMIT 응답 유실 뒤 후처리를 다시 내는 reconciler는 만들지 않았다(위).
 
-
 ## 2026-11-24 — live topic revision을 commit 직전에 올림·10-22 큐 상황 전체 재현(alembic 458)
 
 - 재현(`tests/integration/test_queue_concurrency_1022.py`, 모듈 전용 DB): 긴 큐 적재(KNPS 탐방로 실제 asset — runner 맨
@@ -654,7 +679,6 @@
   completeness 검사(쓰기 행 수만큼) 내내 topic 행을 쥐던 것(리뷰 실측 3초 검사). 시험 추가: deferred 순서(재넣기 제거 변이에서
   빨강), 실제 `get_dataset_projection_revision` receipt 인과, transaction당 topic +1·표식 누수 0. 표식 표 권한은 SELECT·INSERT·DELETE.
 - 남은 것: 큰 첫 적재의 쓰기 단계가 fence 900초 상한을 넘을 수 있다(ADR-113 재검토 조건, 별도).
-
 
 ## 2026-11-24 — Map Dagster 전체 freeze 도구·미기동 schedule 6개 활성 반영(수집 실패 감사 §4 #10·#11)
 
@@ -708,7 +732,6 @@
 - 남은 것: `ops.ops_live_topic_revisions`(provider_sync·dataset_projection·dagster_schedules)도 같은 singleton 꼴이지만
   432 snapshot 잠금 순서와 ADR-065 causal receipt에 묶여 있어 이번에 바꾸지 않았다. 큐 경로에서는 cache target 요청의
   `poi_cache_targets` 갱신이 그 행을 잡는다.
-
 
 ## 2026-11-24 — 큐 요청 일시 실패 재발행·상한과 실패 원인 기록(감사 §4 #15·§1.3 P1, alembic 456)
 
@@ -779,7 +802,6 @@
   미완으로 꺼져 있다). 단건 호출(knps·산림청 SHP)은 step 재시도로 충분해 두었다.
 - 시험: `packages/kor-travel-map-dagster/tests/test_provider_call_retry.py`(분류 표·Retry-After·jitter·예산 공유·
   fetcher 9곳·실물 datagokr/krheritage/mois 예외 계약). OpenAPI·migration 없음.
-
 
 ## 2026-11-23 — R4 전환 계획 제외 옵션: 정밀도 미달 쌍을 계획 파일을 고치지 않고 뺀다
 
@@ -1581,7 +1603,6 @@ n150 슬롯2에서 기존 cache를 재사용해 명시 file 설치/실제 UI94+t
 | [`journal-2026-05a.md`](archive/journal-2026-05a.md) | 2026-05-24 ~ 2026-05-31 | 90건   | 218 KB |
 | [`journal-2026-05b.md`](archive/journal-2026-05b.md) | 2026-05-24 ~ 2026-05-24 | 3건    | 7 KB   |
 
-
 ### Rest432 후속: 실제 원자성 및 공식 스키마
 
 - 실제 원자성11개 PASS: 오류·취소 전체 rollback/동일 plan 복구/성공 commit 응답경계 SDK0.
@@ -1590,14 +1611,12 @@ n150 슬롯2에서 기존 cache를 재사용해 명시 file 설치/실제 UI94+t
 - 별도 fresh 공식 schema432 생성·재비교1P27.459초, dump a55cf046. 예상2추가/5변경만이며
   역치환은 기존431 전체 bytes exact다. startup ACL/metadata 및 최종 CI/live·배포는 진행 중이다.
 
-
 ### 2026-11-04 — #1448 중간 구현
 - #643/#1444 최신 본문·댓글을 다시 읽었다. 추가 변경 없음. WSL 검증·머지만 수행한다.
 - python-mcst-api PR #20 merge SHA로 consumer pin을 갱신했다.
 - MCST 적재 직후 dataset별 causal seal을 완료하고, 재시도에서 done member는 재적재하지 않는다.
 - fetch/load 실패를 dataset별로 모으고 성공 member에는 실패 attempt를 쓰지 않는다.
 - WSL MCST 단위 22건·변경 source mypy 통과. 실제 PG·UI·두 독립 리뷰·최종 CI는 진행 중이다.
-
 
 ### 2026-11-04 — #1448 선택 경계·실제 PG/UI 보완
 - 두 독립 예비 적대 리뷰의 범위 밖 적재(P1), 비선택·비활성 필수 resolve, 일시 DB/SDK 네트워크 재시도, SDK 코드명, UI 원인 누락을 수정했다.
@@ -1610,11 +1629,9 @@ n150 슬롯2에서 기존 cache를 재사용해 명시 file 설치/실제 UI94+t
 - WSL 폐쇄 포트가 reject 대신 drop되는 경우를 허용하도록 fail-closed 테스트의 psycopg OperationalError 하위 ConnectionTimeout 표기를 보완했다. 제품 연결 정책은 그대로다.
 - 전체 API 1,600건·main unit/lint 3,643건·frontend 418건, frontend type/lint를 통과했다. 이후 최종 head의 전체 CI·두 독립 재리뷰를 진행한다.
 
-
 ### 2026-11-04 — #1448 최종 타입 경계 보완
 - CI strict API mypy에서 조건부 kwargs의 bool dict 추론 오류를 확인했다. 같은 조건을 명시적 bool 인자로 전달하도록 보완했다.
 - API 72개·Dagster 38개 파일 strict mypy 및 pipeline API 162개를 다시 통과했다. 최종 CI는 새 head에서 확인한다.
-
 
 ### 2026-11-04 — #1448 최종 적대 리뷰 보완
 - 앞선 영구 수집 실패와 후속 완료 기록의 일시 실패를 함께 보존한다. 아직 loop에 도달하지 않은 fetch 실패도 집계하며 영구 실패가 하나라도 있으면 전체 재시도는 닫힌다.

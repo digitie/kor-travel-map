@@ -260,7 +260,9 @@ async def _bundle(
     return (await festival_bundles([item], fetched_at=_FETCHED))[0]
 
 
-async def _no_tourapi_details(_settings: object, _content_ids: object) -> dict[str, Any]:
+async def _no_tourapi_details(
+    _settings: object, _content_ids: object, **_kwargs: object
+) -> dict[str, Any]:
     """TourAPI 상세(``detailCommon2``) 대역 — 통합 테스트는 원천을 부르지 않는다."""
     return {}
 

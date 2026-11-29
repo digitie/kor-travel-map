@@ -1,3 +1,11 @@
+## 2026-11-29 — TourAPI detailImage2 전량 실패 수정·상세 장부 건별 예약(PR 리뷰 대기)
+
+- prod 관광지 run 201d7f7f에서 `detailImage2` 900건이 전부 실패했다 — provider가 v2에서 제거된 `subImageYN`을 보내
+  게이트웨이가 평면 `resultCode=10 INVALID_REQUEST_PARAMETER_ERROR(subImageYN)`로 거절. provider PR(python-visitkorea-api
+  #24)이 파라미터를 빼고 평면 오류를 분류하며, Map은 핀을 그 커밋으로 올리고 상세 장부를 호출 직전 건별 예약으로 바꿨다(멈춘
+  op의 미사용 예산이 그날 남는다). 다음: provider PR 머지 → 머지 SHA로 Map 핀 재고정 → 배포 뒤 관광지 run 로그
+  `TourAPI 상세 images: 요청 N · 수신 M`(M > 0) 확인. `detailPetTour2` 403은 별건(활용신청 대기).
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(T-HIKE-COURSE-FOLLOWUP)
 
 - 은퇴 집합 단위화·철회 영속(alembic 461)과 병합 master 보호·빈 원천 가드·사라진 안 덮인 구간 은퇴·KNPS seal 시험. 다음:
@@ -159,7 +167,6 @@
   cache target `poi_cache_targets` 갱신은 alembic 458(#1548) 전까지 live topic 행을 기다릴 수 있다 — 후처리 시도
   마감(ADR-112 규칙으로 `lock_timeout` 4초)이 그 대기를 끊는다.
 
-
 ## 2026-11-24 — live topic revision commit 직전 증가(alembic 458)·10-22 큐 상황 재현
 
 - 긴 큐 적재가 topic 원본(주소 finding·override finding·sync state)을 써도 `ops_live_topic_revisions` 행을 commit 직전까지만
@@ -175,7 +182,6 @@
 - 다음: n150 호스트에 설치(`~/dagster-freeze.py`), 호스트 회전 스크립트의 `freeze.py stop|start`를
   `dagster-freeze.py freeze|unfreeze --snapshot`으로 교체하거나 R4 8단계 회전에서 freeze를 뺀다(부모, R4 runbook §2.2). 주유소 place schedule은 transport 유가 수정 배포 뒤
   첫 run 결과 확인.
-
 
 ## 2026-11-24 — import job event clock slot화(alembic 457)
 
@@ -198,7 +204,6 @@
   단위로 일시 오류(5xx·timeout·연결)만 한 번 더 부른다(jitter, `Retry-After` 존중, run 예산 공유). datagokr·krheritage·
   mois의 결과 코드 22를 일일 쿼터로 분류. OpenAPI·migration 없음.
 - 다음: n150 회전(dagster code-server 이미지) 뒤 Dagster 로그의 `upstream retry …` 경고 빈도와 step 재시도 감소 확인.
-
 
 ## 2026-11-23 — R4 전환 계획 제외 옵션(`--exclude <dataset>:<action>`)
 
@@ -783,7 +788,6 @@ n150 슬롯2에서 기존 cache를 재사용해 명시 file 설치/실제 UI94+t
 - 초안 #1446에서 Map #1440의 가까운 빈 요약 후보가 다음 위치의 과거 실값을 가리는 경로를 보완한다. 표본·출처·실제 값이 모두 있어야 선택되며 0/false는 유효하다. 선택된 위치의 전체 구간·부분 상태·출처·신선도·전날 비교를 보존한다.
 - 실제 Valkey의 수정 전 3개 단언 실패·수정 후 전체 9개 통과를 확인했다. 두 독립 적대적 리뷰와 WSL 전체 관련 검사·CI를 완료한 뒤 병합한다.
 - Pinvi #642의 카드 stale 전파·배지는 소비자 PR로 이어간다. 운영 설정과 보관 데이터는 이 작업에서 조회·변경하지 않는다. 최종 운영 검증은 사용자 지시에 따라 Claude Code 담당이다.
-
 
 **작업**: 한국어 관리자 Feature 검색에 이름·주소·ID만 검색하는 명시적 범위를 추가하고,
 중복 검토 목록을 기존 ops read principal로 조회할 명시적 읽기 경계를 제공한다.
@@ -1384,7 +1388,6 @@ T FULL의 P2 HOLD는 Root/T closure와 구분해 기록하며 최신 합성의 �
 새 migration/SD3·decoder 및 최소 typed ACL/startup signature를 준비했다.
 정적144/52 PASS, 기존427/430·golden 불변. SQL 두 리뷰/실제 lab·215 fit·준비/평가/수집 연결은 미완이다.
 
-
 명시 Rest Geo domain/정확 입력형과 순수106PASS를 확인했다. SQL·reader·215 fit·운영은 미완이다. [source 범위](reports/2026-10-25-rest-area-evidence-reader.md).
 
 ## 2026-10-25 — 휴게소431 명시 profile 설계·계량 경계
@@ -1437,7 +1440,6 @@ Rest 전용 유한 profile과 RR chunk 비교·주간 GC/quota·작은 구현 �
   기존 BFF/write 권한은 유지하며 운영 provision·배포는 미완이다.
   [계약·검증 범위](reports/2026-10-25-pinvi-admin-feature-read-scope.md).
 
-
 ## 2026-10-25 — 430 복구 후보 실제 UI와 CI 비교 기준 정정
 
 ## 2026-10-25 — 430 전체 PG gate 첫 원인 수정 준비
@@ -1445,7 +1447,6 @@ Rest 전용 유한 profile과 RR chunk 비교·주간 GC/quota·작은 구현 �
 7f40 glibc118FAIL/30ERROR 원문 보존. unchanged foreign winner의 불필요 INSERT와
 정확 관리자 cleanup/RC·bounded/reset fixture를 수정 준비했다.25unit PASS/63collect,
 새SQL 두 리뷰·실제 paired/전체 PG 재수용은 미완이며 운영 배포는 보류다.
-
 
 최종1093 API/schema430·동등351입력의7839 production UI로 실제 로그인/취소·replay/DB1attempt/WS17frame/logout 14판정 PASS와 소유 자원 정리를 확인했다. 1093 CI의 과거429 역비교1FAIL을 고정 fixture로 바로잡고 전체 unit4180 PASS/6SKIP을 확인했다. 제품·SQL·권한 변경0, 원 실패 보존이다. 최종 CI·운영 배포·실제 두 dataset 동시 쓰기와 Common 후속은 미완이다. [실제 증거와 범위](reports/2026-10-25-snapshot-recovery-final-candidate-ui.md).
 
@@ -1557,7 +1558,6 @@ journal의 10월1~12일28절을 [10c](archive/journal-2026-10c.md)로 보존하�
 ## 2026-10-25 — Heritage bounded evidence reader 입력 계약(부분)
 
 - 422 source 두 리뷰 뒤 SDK/권한/입력/snapshot20 PASS(15.11초)와 별도 새raw부정3 PASS(14.29초), 공식 fresh oracle1 PASS(14.68초)를 확인했다. 초기 실패는 보존하며 단일최종23 실행으로 세지 않는다. 추가 의미부정·메모리/비용·schema API startup/SH 운영은 미완이다. [근거·범위](reports/2026-10-25-heritage-bounded-evidence-reader.md).
-
 
 ## 2026-10-25 — SH 운영 후보 크기 실측
 
@@ -2191,7 +2191,6 @@ PR1340: 실제 SYN DROP/native retry 기본값으로 FAILURE308.365초(<1440), �
 
 [완전한 원문](archive/resume-2026-09b.md)은 읽기 크기 상한에 따라 분리했다.
 
-
 ## 2026-09-11 — T-VN-39 재키가 착지했다 (#1197, `e8c66c47`)
 
 [완전한 원문](archive/resume-2026-09b.md)은 읽기 크기 상한에 따라 분리했다.
@@ -2200,11 +2199,9 @@ PR1340: 실제 SYN DROP/native retry 기본값으로 FAILURE308.365초(<1440), �
 
 [완전한 원문](archive/resume-2026-09b.md)은 읽기 크기 상한에 따라 분리했다.
 
-
 ## 2026-09-08 (2) — purge를 열고, TRUNCATE fence와 소비 기록을 닫았다
 
 [완전한 원문](archive/resume-2026-09b.md)은 읽기 크기 상한에 따라 분리했다.
-
 
 ## 2026-09-08 — T-VN-M05 완주. 열린 항목은 여섯이고 소유자 판정은 셋이다
 

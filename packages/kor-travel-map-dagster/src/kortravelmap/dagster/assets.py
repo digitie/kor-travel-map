@@ -11,6 +11,7 @@ from collections.abc import (
     Sequence,
 )
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, TypedDict, cast
 
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
@@ -1561,8 +1562,11 @@ class _DetailCallLedger:
     """TourAPI 상세 오퍼레이션의 KST 날짜별 호출 장부(Dagster instance KV, ADR-126).
 
     run 예산만으로는 하루 한도를 지킬 수 없다 — 큐 runner·실패 재실행·수동 launch가 같은 날 다시
-    돌고, 받은 상세는 적재가 커밋돼야 남아서 실패한 run의 호출도 한도를 쓴다. 그래서 호출 **전에**
-    그날 장부에 예약한다(실패해도 센다 — 보수적).
+    돌고, 받은 상세는 적재가 커밋돼야 남아서 실패한 run의 호출도 한도를 쓴다. 그래서 원천 호출
+    **직전마다 한 건씩** 그날 장부에 예약한다(fetcher의 ``before_call``). 호출했으나 실패한 건도
+    쿼터를 썼으니 남고, 연속 실패·한도 응답으로 op을 멈추면 부르지 않은 몫은 예약되지 않는다.
+    run 시작 때 계획 전체를 한꺼번에 예약하던 첫 구현은 detailImage2가 20건 만에 멈춘 run에서 그날
+    예산 900을 다 태웠다(2026-11-29 prod run 201d7f7f).
 
     저장소는 ``DagsterInstance.daemon_cursor_storage``(``get_cursor_values``·
     ``set_cursor_values``)다 — Dagster가 daemon cursor에 쓰는 instance KV(``kvs`` 표)이고 instance가
@@ -1572,7 +1576,8 @@ class _DetailCallLedger:
     그래도 새면 run이 ``AttributeError``로 시끄럽게 실패한다(조용히 0건으로 내려앉지 않는다).
 
     ``set_cursor_values``는 upsert(덮어쓰기)이고 원자적 증가가 없다 — :meth:`reserve`는
-    read-modify-write다. 장부를 쓰는 두 asset(관광지·축제)은 같은 pool(:data:`GEO_HEAVY_POOL`,
+    read-modify-write다(호출마다 한 번 — 원천 호출 한 건보다 훨씬 싸다). 장부를 쓰는 두
+    asset(관광지·축제)은 같은 pool(:data:`GEO_HEAVY_POOL`,
     ``default_limit: 1``·``granularity: run``)이라 run끼리 겹치지 않으므로 이 RMW는 직렬로만 돈다.
     pool 밖에서 장부를 쓰는 caller를 더하려면 원자적 장부(Map DB 표 ``used = used + n``)로 옮겨야
     한다. 그래도 새면 원천 한도 응답(``rate_limit``)에서 그 op만 멈춘다.
@@ -1606,6 +1611,14 @@ class _DetailCallLedger:
 
     def reserve(self, op: str, count: int) -> None:
         self._storage.set_cursor_values({self._key(op): str(self.used(op) + count)})
+
+    def reserve_one(self, op: str) -> None:
+        """원천 호출 직전 훅 — ``op``에 한 건을 예약한다(fetcher ``before_call``)."""
+        self.reserve(op, 1)
+
+    def reserver(self, op: str) -> Callable[[], None]:
+        """``op`` 고정 호출 직전 훅(``detailCommon2``처럼 op 인자가 없는 fetcher용)."""
+        return partial(self.reserve_one, op)
 
 
 async def _read_stored_raw(
@@ -1675,10 +1688,12 @@ async def _attach_attraction_details(
         )
         budget = 0
     plan = plan_attraction_details(records, stored, budget=budget)
-    if ledger is not None and plan.fetch:
-        ledger.reserve("common", len(plan.fetch))
     fetched: Mapping[str, tuple[str, str]] = (
-        await fetch_visitkorea_attraction_details(KorTravelMapSettings(), plan.fetch)
+        await fetch_visitkorea_attraction_details(
+            KorTravelMapSettings(),
+            plan.fetch,
+            before_call=ledger.reserver("common") if ledger is not None else None,
+        )
         if plan.fetch
         else {}
     )
@@ -1785,12 +1800,12 @@ async def _tourapi_detail_ops(
     plan = plan_tourapi_detail_ops(
         records, stored, budgets=budgets, priority=priority, members=members
     )
-    if ledger is not None:
-        for op in TOURAPI_DETAIL_OPS:
-            if plan.fetch[op]:
-                ledger.reserve(op, len(plan.fetch[op]))
     fetched: Mapping[TourApiDetailOp, Mapping[str, Any]] = (
-        await fetch_visitkorea_detail_ops(settings, plan.fetch)
+        await fetch_visitkorea_detail_ops(
+            settings,
+            plan.fetch,
+            before_call=ledger.reserve_one if ledger is not None else None,
+        )
         if any(plan.fetch.values())
         else {}
     )

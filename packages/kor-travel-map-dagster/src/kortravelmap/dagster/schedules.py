@@ -382,7 +382,9 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_visitkorea_tourist_attractions,
         job_name="feature_place_visitkorea_tourist_attractions_job",
         schedule_name="feature_place_visitkorea_tourist_attractions_daily_schedule",
-        # 목록은 매일 바뀌고(수정·신규), 상세는 run마다 600건씩 채운다(#1459).
+        # 목록은 매일 바뀌고(수정·신규), 상세는 `detailCommon2` run 예산 850건과
+        # 상세 op(소개·이미지·반려동물·무장애)별 하루 900건씩 채운다(#1459·ADR-126,
+        # KST 날짜 장부로 건별 예약).
         cron_schedule="45 4 * * *",
         description="TourAPI 관광지·문화시설·레포츠(12·14·28) place Feature 매일 적재.",
     ),
@@ -413,7 +415,7 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         job_name="feature_event_visitkorea_festivals_job",
         schedule_name="feature_event_visitkorea_festivals_daily_schedule",
         # 유일한 축제 원천(2026-11-10). 축제는 시기에 민감해 매일 받는다. 같은 ``detailCommon2``
-        # 한도는 run 예산의 합(관광지 600 + 축제 300 ≤ 900)이 지킨다 — 실행 순서와는 무관하다.
+        # 한도는 run 예산(관광지 850 + 축제 50)과 하루 900 장부가 지킨다 — 실행 순서와는 무관하다.
         cron_schedule="35 4 * * *",
         description="TourAPI 축제·공연·행사(15) event Feature 매일 적재.",
     ),

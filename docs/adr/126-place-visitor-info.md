@@ -11,7 +11,8 @@
 - PinVi 상세 카드에 이용시간·휴무·주차·요금·이미지·무장애·반려동물이 없다. 원천은 이미 있다.
   - TourAPI(KorService2) `detailIntro2`(유형마다 접미사가 다른 이용시간·휴무·주차·요금 필드), `detailImage2`(추가
     이미지 + 공공누리 유형 `cpyrhtDivCd`), `detailPetTour2`(반려동물), 무장애 `KorWithService2/detailWithTour2`.
-    `python-visitkorea-api`가 전부 감싼다(핀 `151ef90`).
+    `python-visitkorea-api`가 전부 감싼다(핀 `151ef90` → 2026-11-29 `372b507`: `detailImage2`가 v2에서 제거된
+    `subImageYN`을 보내 전량 `resultCode=10`이던 것을 고친 판, python-visitkorea-api#24).
   - 국가유산청 `SearchKindOpenapiDt`의 설명문 `content` — Map은 이미 이 상세를 건마다 부르면서 `content`를 버렸다.
   - 박물관·미술관 표준데이터의 관람시간·휴관·관람료·소개·교통, 휴양림 표준데이터의 입장료·주요시설·수용인원·숙박 —
     변환기가 버렸다.

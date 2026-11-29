@@ -8,6 +8,7 @@ fetcher 테스트는 ``visitkorea`` 모듈 대역을 심는다. 대역 메서드
 
 from __future__ import annotations
 
+import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -144,6 +145,46 @@ async def test_a_quota_stop_on_one_op_does_not_stop_the_others(fake: type[_FakeC
     assert intro_calls == [("intro", "1"), ("intro", "2")]
 
 
+async def test_before_call_counts_only_calls_actually_sent(fake: type[_FakeClient]) -> None:
+    # 실패한 호출은 쿼터를 썼으니 센다. 연속 실패로 멈춘 뒤의 항목은 부르지 않으니 세지 않는다.
+    ids = [str(n) for n in range(30)]
+    fake.errors = {("images", cid): "request" for cid in ids}
+    fake.errors[("intro", "2")] = "rate_limit"
+    sent: list[str] = []
+
+    result = await fetch_visitkorea_detail_ops(
+        _SETTINGS,
+        {"intro": _req("1", "2", "3"), "images": _req(*ids)},
+        before_call=sent.append,
+    )
+
+    assert result == {"intro": {"1": {"usetime": "상시 1"}}, "images": {}}
+    assert sent.count("intro") == 2  # 한도 응답까지 두 건 — "3"은 부르지 않았다
+    assert sent.count("images") == 20  # 연속 20회 실패로 멈췄다 — 나머지 10건은 예약 안 함
+    assert len([c for c in _FakeClient.instances[0].calls if c[0] == "images"]) == 20
+
+
+async def test_ledger_hook_failure_stops_the_op_and_keeps_what_was_received(
+    fake: type[_FakeClient],
+) -> None:
+    # 장부(KV) 쓰기가 깨지면 한도를 지킬 수 없다 — 더 부르지 않되 이미 받은 상세는 버리지 않는다.
+    hook_calls: list[str] = []
+
+    def _hook(op: str) -> None:
+        hook_calls.append(op)
+        if op == "intro" and hook_calls.count("intro") == 2:
+            raise RuntimeError("kvs down")
+
+    result = await fetch_visitkorea_detail_ops(
+        _SETTINGS, {"intro": _req("1", "2", "3"), "images": _req("1")}, before_call=_hook
+    )
+
+    assert result["intro"] == {"1": {"usetime": "상시 1"}}  # 첫 건은 남는다
+    intro_calls = [c for c in _FakeClient.instances[0].calls if c[0] == "intro"]
+    assert intro_calls == [("intro", "1")]  # 예약 실패 뒤로는 부르지 않는다
+    assert set(result["images"]) == {"1"}  # 다른 op은 제 장부 예약이 되면 계속한다
+
+
 async def test_no_requests_open_no_client(fake: type[_FakeClient]) -> None:
     assert await fetch_visitkorea_detail_ops(_SETTINGS, {"intro": ()}) == {}
     assert fake.instances == []
@@ -215,18 +256,30 @@ def _context(
 
 
 MEMBERS: dict[str, frozenset[str] | None] = {}
+#: op → 그 op에서 실제로 보낸 뒤 멈출 호출 수(연속 실패·한도 응답 흉내). 없으면 전부 보낸다.
+STOP_AFTER: dict[str, int] = {}
 
 
 @pytest.fixture
 def requested(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     seen: list[Any] = []
 
-    async def _fetch(settings: Any, requests: Any) -> dict[str, dict[str, Any]]:
+    async def _fetch(
+        settings: Any, requests: Any, *, before_call: Any = None
+    ) -> dict[str, dict[str, Any]]:
         del settings
         seen.append({op: [r.content_id for r in reqs] for op, reqs in requests.items()})
-        return {
-            op: {r.content_id: {"usetime": "새"} for r in reqs} for op, reqs in requests.items()
-        }
+        result: dict[str, dict[str, Any]] = {}
+        for op, reqs in requests.items():
+            sent = reqs[: STOP_AFTER.get(op, len(reqs))]
+            for _ in sent:
+                if before_call is not None:
+                    before_call(op)  # 실물처럼 호출 직전마다 장부에 한 건
+            # 멈춘 op은 받은 것이 없다(실패한 호출도 예약은 남는다).
+            result[op] = (
+                {} if op in STOP_AFTER else {r.content_id: {"usetime": "새"} for r in sent}
+            )
+        return result
 
     async def _members(settings: Any, service: str) -> frozenset[str] | None:
         del settings
@@ -235,6 +288,7 @@ def requested(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.setattr(assets, "fetch_visitkorea_detail_ops", _fetch)
     monkeypatch.setattr(assets, "fetch_visitkorea_service_members", _members)
     MEMBERS.clear()
+    STOP_AFTER.clear()
     MEMBERS.update({"with": frozenset({"a", "b", "c"}), "pet": frozenset({"a", "b", "c"})})
     for name in ("INTRO", "IMAGE", "PET", "ACCESSIBILITY"):
         monkeypatch.setenv(f"KOR_TRAVEL_MAP_VISITKOREA_DETAIL_{name}_DAILY_BUDGET", "1")
@@ -299,6 +353,31 @@ async def test_daily_ledger_caps_the_second_run_of_the_same_day(requested: list[
     await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
     assert requested == [{"intro": ["a"], "images": ["a"], "pet": ["a"], "accessibility": ["a"]}]
     assert _ledger_values(instance) == dict.fromkeys(assets.TOURAPI_DETAIL_OPS, "1")
+
+
+async def test_a_stopped_op_returns_its_unused_budget(
+    requested: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 회귀(2026-11-29 prod run 201d7f7f): detailImage2가 연속 20회 실패로 멈췄는데 run 시작 때
+    # 계획 900건을 한꺼번에 예약해 그날 예산을 다 태웠다. 이제 실제로 보낸 호출만 센다.
+    for name in ("INTRO", "IMAGE"):
+        monkeypatch.setenv(f"KOR_TRAVEL_MAP_VISITKOREA_DETAIL_{name}_DAILY_BUDGET", "3")
+    STOP_AFTER["images"] = 1
+    instance = DagsterInstance.ephemeral()
+    client = _Client([], scores={})
+    records = [_tour_item(cid) for cid in ("a", "b", "c")]
+
+    await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
+
+    ledger = _ledger_values(instance)
+    assert ledger["intro"] == "3"  # 다 보냈다
+    assert ledger["images"] == "1"  # 1건 보내고 멈췄다 — 남은 2건은 예약되지 않는다
+    # 같은 날 다음 run은 images의 남은 몫(2)을 다시 쓸 수 있다.
+    STOP_AFTER.clear()
+    await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
+    assert requested[-1]["images"] == ["a", "b"]
+    assert requested[-1]["intro"] == []
+    assert _ledger_values(instance)["images"] == "3"
 
 
 async def test_member_list_failure_skips_only_that_op(requested: list[Any]) -> None:
@@ -401,3 +480,74 @@ def test_ledger_writers_share_one_single_run_pool() -> None:
         )
     }
     assert pools == {assets.GEO_HEAVY_POOL}
+
+
+# -- 실제 provider 예외가 정지 로직을 지나는가 ----------------------------------------------------
+
+
+class _GatewaySession:
+    """실제 provider client에 꽂는 HTTP 대역 — 오퍼레이션별 평면 게이트웨이 오류를 돌려준다.
+
+    응답 모양은 2026-11-29 prod 실측(KorService2/detailImage2 + subImageYN)과 같다:
+    HTTP 200 + ``{"responseTime", "resultCode", "resultMsg"}``(``response.header`` 없음).
+    """
+
+    def __init__(self, codes: dict[str, tuple[str, str]]) -> None:
+        self.codes = codes
+        self.calls: list[str] = []
+
+    async def get(self, url: str, **kwargs: Any) -> Any:  # 실물 호출: get(url, params=, timeout=)
+        del kwargs
+        operation = url.rsplit("/", 1)[-1]
+        self.calls.append(operation)
+        code, message = self.codes[operation]
+        payload = {
+            "responseTime": "2026-11-29T15:10:29.695",
+            "resultCode": code,
+            "resultMsg": message,
+        }
+        return SimpleNamespace(status_code=200, text=json.dumps(payload), json=lambda: payload)
+
+
+async def test_real_provider_flat_gateway_errors_drive_the_stop_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    visitkorea = pytest.importorskip("visitkorea")
+    session = _GatewaySession(
+        {
+            # 평면 10(request) — 항목 실패, 연속 20회에서 그 op만 멈춘다.
+            "detailImage2": ("10", "INVALID_REQUEST_PARAMETER_ERROR(subImageYN)"),
+            # 평면 30(auth) — 첫 건에서 그 op을 멈춘다.
+            "detailIntro2": ("30", "SERVICE_KEY_IS_NOT_REGISTERED_ERROR"),
+            # 평면 22(rate_limit) — 첫 건에서 그 op을 멈춘다.
+            "detailWithTour2": ("22", "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR"),
+        }
+    )
+    real_client, real_hub = visitkorea.KrTourApiClient, visitkorea.TourApiHubClient
+    # 실물 client·hub에 HTTP 대역만 꽂는다(TPS 상한은 시험 시간을 위해 넉넉히).
+    monkeypatch.setattr(
+        visitkorea,
+        "KrTourApiClient",
+        lambda service_key: real_client(service_key, session=session, max_rps=1000.0),
+    )
+    monkeypatch.setattr(
+        visitkorea,
+        "TourApiHubClient",
+        lambda service_key: real_hub(service_key, session=session, max_rps=1000.0),
+    )
+    ids = [str(n) for n in range(25)]
+    sent: list[str] = []
+
+    result = await fetch_visitkorea_detail_ops(
+        _SETTINGS,
+        {"images": _req(*ids), "intro": _req(*ids), "accessibility": _req(*ids)},
+        before_call=sent.append,
+    )
+
+    assert result == {"images": {}, "intro": {}, "accessibility": {}}
+    assert session.calls.count("detailImage2") == 20
+    assert session.calls.count("detailIntro2") == 1
+    assert session.calls.count("detailWithTour2") == 1
+    assert sent.count("images") == 20
+    assert sent.count("intro") == 1
+    assert sent.count("accessibility") == 1

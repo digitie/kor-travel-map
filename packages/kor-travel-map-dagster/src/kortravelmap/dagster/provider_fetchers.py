@@ -2689,7 +2689,10 @@ async def fetch_visitkorea_tourist_attractions(
 
 
 async def fetch_visitkorea_attraction_details(
-    settings: KorTravelMapSettings, content_ids: Sequence[str]
+    settings: KorTravelMapSettings,
+    content_ids: Sequence[str],
+    *,
+    before_call: Callable[[], None] | None = None,
 ) -> dict[str, tuple[str, str]]:
     """contentid별 ``detailCommon2`` ``(overview, homepage)`` — 받지 못한 항목은 결과에 없다.
 
@@ -2699,6 +2702,11 @@ async def fetch_visitkorea_attraction_details(
     run이 다시 묻지 않는다. 일일 한도·속도 제한·인증 실패를 만나면 그 자리에서 멈추고 받은 데까지
     돌려준다(적재는 상세 없이 계속한다). 그 밖의 실패는 항목만 건너뛰고, 연속
     :data:`_VISITKOREA_DETAIL_MAX_CONSECUTIVE_FAILURES`번이면 멈춘다.
+
+    ``before_call``은 원천 호출 **직전마다** 한 번 불린다 — asset이 하루 장부에 한 건씩 예약한다.
+    멈춘 뒤 남은 항목은 부르지 않으므로 예약도 남지 않는다(실제로 보낸 호출만 한도를 쓴다).
+    훅(장부 쓰기)이 실패하면 한도를 지킬 수 없으니 더 부르지 않고 받은 데까지 돌려준다
+    (fail-closed — 이미 받은 상세는 버리지 않는다).
     """
     if not content_ids:
         return {}
@@ -2709,6 +2717,17 @@ async def fetch_visitkorea_attraction_details(
     failures = 0
     try:
         for content_id in content_ids:
+            if before_call is not None:
+                try:
+                    before_call()
+                except Exception as exc:  # noqa: BLE001 — 장부 저장소 장애. 받은 상세는 지킨다.
+                    _LOGGER.warning(
+                        "TourAPI detailCommon2 장부 예약 실패 — 더 부르지 않고 "
+                        "받은 %d건까지만 쓴다: %r",
+                        len(details),
+                        exc,
+                    )
+                    break
             note_upstream_request()
             try:
                 detail = await client.detail_common(content_id)
@@ -2795,6 +2814,8 @@ async def _visitkorea_detail_op_call(
 async def fetch_visitkorea_detail_ops(
     settings: KorTravelMapSettings,
     requests: Mapping[TourApiDetailOp, Sequence[TourApiDetailRequest]],
+    *,
+    before_call: Callable[[TourApiDetailOp], None] | None = None,
 ) -> dict[TourApiDetailOp, dict[str, Any]]:
     """op별 상세(소개·이미지·반려동물·무장애)를 받는다 → ``{op: {contentid: data}}``(ADR-126).
 
@@ -2804,6 +2825,12 @@ async def fetch_visitkorea_detail_ops(
     다시 묻지 않는다. data.go.kr 한도는 **오퍼레이션마다** 걸리므로 한 op이 한도·인증 실패로
     멈춰도 다른 op은 계속한다. 그 밖의 실패는 항목만 건너뛰고, 연속
     :data:`_VISITKOREA_DETAIL_MAX_CONSECUTIVE_FAILURES`번이면 그 op을 멈춘다.
+
+    ``before_call(op)``은 원천 호출 **직전마다** 한 번 불린다 — asset이 그 op의 하루 장부에 한
+    건씩 예약한다. 호출했으나 실패한 건은 쿼터를 썼으므로 예약이 남고, 멈춘 뒤 부르지 않은 몫은
+    예약되지 않는다(2026-11-29 prod: detailImage2가 연속 20회 실패로 멈췄는데 run 시작 때 900건을
+    한꺼번에 예약해 그날 예산을 다 태웠다). 훅(장부 쓰기)이 실패하면 그 op은 더 부르지 않고 받은
+    데까지 돌려준다(fail-closed — 이미 받은 상세는 버리지 않는다).
     """
     if not any(requests.values()):
         return {}
@@ -2818,6 +2845,17 @@ async def fetch_visitkorea_detail_ops(
             received: dict[str, Any] = {}
             failures = 0
             for request in op_requests:
+                if before_call is not None:
+                    try:
+                        before_call(op)
+                    except Exception as exc:  # noqa: BLE001 — 장부 저장소 장애. 받은 상세는 지킨다.
+                        _LOGGER.warning(
+                            "TourAPI %s 장부 예약 실패 — 더 부르지 않고 받은 %d건까지만 쓴다: %r",
+                            label,
+                            len(received),
+                            exc,
+                        )
+                        break
                 note_upstream_request()
                 try:
                     data = await _visitkorea_detail_op_call(op, request, client, hub)
