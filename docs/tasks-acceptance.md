@@ -2542,6 +2542,19 @@ ADR-128 운영 반영:
 - [x] (d) 코스에 묶이지 않은 구간은 원천에서 사라져도 은퇴되지 않는다 — 덮지 못한 구간 id로 부재 은퇴를 한 번 더.
 - [x] (e) knps 경로(`knps_trails`) 구간 은퇴>0 run의 tracked finish·seal integration 시험.
 
+## T-HIKE-WITHDRAWAL-VERIFY
+
+#1575(alembic 461) 배포 뒤 읽기 전용으로 잰다. 461 뒤 각 dataset의 첫 부재 run은 과거 부재 entity를 일괄 철회로 기록한다
+(사실상 백필 — 그 run만 UPDATE가 많다).
+
+- [ ] (A) `withdrawal_reason`별 철회 entity 수를 첫 run 전후로 잰다(`SELECT pd.dataset_key, se.withdrawal_reason, count(*)
+  FROM provider_sync.source_entities se JOIN provider_sync.provider_datasets pd USING (provider_dataset_id) GROUP BY 1,2`).
+- [ ] (B) 모순 0: active Feature인데 활성 dataset primary가 전부 철회된 것(활성 lifecycle override 제외)이 0건.
+- [ ] (C) `pg_stat_user_tables`의 `source_entities` `n_dead_tup`·`n_tup_hot_upd`를 첫 run 전후로 비교(autovacuum 따라잡음).
+- [ ] (D) MOIS 재개형 run 시간·chunk당 은퇴 시간을 배포 전 run과 비교(악화 없음).
+- [ ] (E) 코스 run(krforest·knps)의 `superseded_retired`(sync cursor `segment_routes_retired`)를 기록한다.
+- [ ] (F) 대량 은퇴 run이 생기면 그 run 로그의 fence 보유 시간을 기록한다.
+
 ## T-HIKE-SOURCE-SHRINK
 
 - [ ] 등산 코스 run이 원천 구간 수가 직전 성공 run(`course_segments_source`)의 하한 비율 미만이면 적재 전에 멈추고, 정당한

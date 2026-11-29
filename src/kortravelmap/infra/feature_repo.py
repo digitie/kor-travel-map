@@ -504,9 +504,17 @@ ON CONFLICT (source_entity_key) DO UPDATE SET
         provider_sync.source_entities.last_seen_at,
         EXCLUDED.last_seen_at
     ),
-    -- 원천에 다시 나타났다 — 철회를 푼다(461, T-HIKE-COURSE-FOLLOWUP b).
-    withdrawn_at = NULL,
-    withdrawal_reason = NULL
+    -- 원천에 다시 나타났다 — 철회를 푼다(461, T-HIKE-COURSE-FOLLOWUP b). 단 철회보다 오래된
+    -- 관측(source replay는 head의 옛 observed_at을 되돌려 쓴다·늦게 도착한 옛 snapshot)은 풀지
+    -- 않는다. 관측 시각 = record.imported_at(적재 시각, replay는 옛 관측 시각).
+    withdrawn_at = CASE
+        WHEN EXCLUDED.last_seen_at >= provider_sync.source_entities.withdrawn_at THEN NULL
+        ELSE provider_sync.source_entities.withdrawn_at
+    END,
+    withdrawal_reason = CASE
+        WHEN EXCLUDED.last_seen_at >= provider_sync.source_entities.withdrawn_at THEN NULL
+        ELSE provider_sync.source_entities.withdrawal_reason
+    END
 """
 
 # source_records는 immutable raw snapshot이다. 재관측은 head만 갱신한다(ADR-087).
@@ -3101,14 +3109,19 @@ _NEARBY_COORD_DISTANCE_SQL: Final[str] = _NEARBY_COORD_SQL_BY_SORT["distance"]
 #: 이 Feature를 아직 주장하는 다른 primary — 철회(461 ``withdrawn_at``)되지 않은 원천만 센다.
 #: 연결은 은퇴해도 남으므로 "연결이 있다"만 보면 먼저 철회된 원천이 나중 철회를 영영 막는다
 #: (T-HIKE-COURSE-FOLLOWUP b — 재인허가 병합·다른 dataset 순차 철회·chunk 분할 철회).
+#: 비활성 dataset의 entity는 세지 않는다 — 그 dataset은 철회를 기록할 수 없으므로(쓰기 trigger)
+#: 세면 영원히 master를 지킨다.
 _PRIMARY_STILL_CLAIMED_SQL: Final[str] = """SELECT 1
     FROM provider_sync.source_links AS other
     JOIN provider_sync.source_entities AS other_entity
       ON other_entity.source_entity_key = other.source_entity_key
+    JOIN provider_sync.provider_datasets AS other_dataset
+      ON other_dataset.provider_dataset_id = other_entity.provider_dataset_id
     WHERE other.feature_id = f.feature_id
       AND other.source_role = 'primary'
       AND other.source_entity_key <> sl.source_entity_key
-      AND other_entity.withdrawn_at IS NULL"""
+      AND other_entity.withdrawn_at IS NULL
+      AND other_dataset.is_active"""
 
 _SOFT_DELETE_NOT_IN_SNAPSHOT_SQL: Final[str] = f"""
 SELECT DISTINCT f.feature_id, pd.provider_dataset_id
@@ -3215,17 +3228,37 @@ WHERE dataset.provider_dataset_id = entity.provider_dataset_id
   AND entity.source_entity_type = :source_entity_type
   AND NOT (entity.source_entity_id = ANY(CAST(:keys AS text[])))
   AND entity.withdrawn_at IS NULL
+RETURNING entity.source_entity_key
+"""
+
+#: 이번 authoritative snapshot에 **있는** entity(적재된 것 + 주소 검증 drop 등으로 싣지 못한
+#: ``retained``)의 부재 철회를 푼다 — 적재되지 않은 행은 upsert를 지나지 않아 풀리지 않는다
+#: (#1575 재리뷰 D2). 명시 철회(tombstone·폐업·승격 제외·코스 대체)는 snapshot 존재로 풀지 않는다
+#: — 그것은 다시 적재(관측)될 때만 풀린다.
+_CLEAR_ABSENT_WITHDRAWAL_PRESENT_SQL: Final[str] = """
+UPDATE provider_sync.source_entities AS entity
+SET withdrawn_at = NULL,
+    withdrawal_reason = NULL
+FROM provider_sync.provider_datasets AS dataset
+WHERE dataset.provider_dataset_id = entity.provider_dataset_id
+  AND dataset.provider = :provider
+  AND dataset.dataset_key = :dataset_key
+  AND dataset.is_active
+  AND entity.source_entity_type = :source_entity_type
+  AND entity.source_entity_id = ANY(CAST(:keys AS text[]))
+  AND entity.withdrawal_reason = 'provider_snapshot_absent'
 """
 
 #: 남김 판정의 근거 — 이 scope의 철회된 entity를 primary로 가졌지만 아직 active인 Feature와,
 #: 그것을 지키는(철회되지 않은) 다른 primary entity. 로그로 남긴다(표본 20건 + 총수).
+#: 이번 호출의 entity key만 PK로 본다 — 명시 철회는 대상 key, 부재는 이번에 철회로 기록한 key
+#: (dataset 전체를 훑지 않는다, #1575 재리뷰).
 _KEPT_BY_CLAIMING_PRIMARY_SQL: Final[str] = """
 SELECT CAST(f.feature_id AS text) AS feature_id,
        array_agg(DISTINCT other.source_entity_key ORDER BY other.source_entity_key)
            AS claimed_by,
        count(*) OVER () AS kept_total
 FROM provider_sync.source_entities AS se
-JOIN provider_sync.provider_datasets AS pd ON pd.provider_dataset_id = se.provider_dataset_id
 JOIN provider_sync.source_links AS sl
   ON sl.source_entity_key = se.source_entity_key AND sl.source_role = 'primary'
 JOIN feature.features AS f ON f.feature_id = sl.feature_id
@@ -3236,12 +3269,12 @@ JOIN provider_sync.source_links AS other
 JOIN provider_sync.source_entities AS other_entity
   ON other_entity.source_entity_key = other.source_entity_key
  AND other_entity.withdrawn_at IS NULL
+JOIN provider_sync.provider_datasets AS other_dataset
+  ON other_dataset.provider_dataset_id = other_entity.provider_dataset_id
+ AND other_dataset.is_active
 WHERE f.lifecycle_state = 'active'
-  AND pd.provider = :provider
-  AND pd.dataset_key = :dataset_key
-  AND se.source_entity_type = :source_entity_type
-  AND se.withdrawal_reason IS NOT NULL
-  AND (se.source_entity_id = ANY(CAST(:keys AS text[]))) = CAST(:match_keys AS boolean)
+  AND se.source_entity_key = ANY(CAST(:entity_keys AS text[]))
+  AND se.withdrawn_at IS NOT NULL
 GROUP BY f.feature_id
 ORDER BY f.feature_id
 LIMIT 20
@@ -3254,24 +3287,17 @@ async def _log_kept_by_claiming_primary(
     provider: str,
     dataset_key: str,
     source_entity_type: str,
-    keys: Sequence[str],
-    match_keys: bool,
+    entity_keys: Sequence[str],
 ) -> None:
     """철회됐지만 다른 원천이 아직 주장해 남긴 Feature를 근거(지키는 entity)와 함께 로그로 남긴다.
 
-    ``match_keys``가 참이면 ``keys``에 든 entity(명시 철회), 거짓이면 ``keys`` 밖 entity(부재)를
-    본다.
+    ``entity_keys``는 이번 호출이 다룬 entity의 ``source_entity_key``다(PK 조회).
     """
+    if not entity_keys:
+        return
     rows = (
         await session.execute(
-            text(_KEPT_BY_CLAIMING_PRIMARY_SQL),
-            {
-                "provider": provider,
-                "dataset_key": dataset_key,
-                "source_entity_type": source_entity_type,
-                "keys": list(keys),
-                "match_keys": match_keys,
-            },
+            text(_KEPT_BY_CLAIMING_PRIMARY_SQL), {"entity_keys": list(entity_keys)}
         )
     ).mappings().all()
     if rows:
@@ -5325,14 +5351,21 @@ _REOBSERVE_UNCHANGED_SQL: Final[str] = (
 ), entities AS (
     UPDATE provider_sync.source_entities AS entity
     SET last_seen_at = GREATEST(entity.last_seen_at, CAST(:observed_at AS timestamptz)),
-        -- 다시 관측됐다 — 철회를 푼다(461). 철회된 entity는 시각이 같아도 쓴다.
-        withdrawn_at = NULL,
-        withdrawal_reason = NULL
+        -- 다시 관측됐다 — 철회보다 늦은 관측이면 철회를 푼다(461). 철회된 entity는 시각이 같아도
+        -- 쓴다.
+        withdrawn_at = CASE
+            WHEN CAST(:observed_at AS timestamptz) >= entity.withdrawn_at THEN NULL
+            ELSE entity.withdrawn_at
+        END,
+        withdrawal_reason = CASE
+            WHEN CAST(:observed_at AS timestamptz) >= entity.withdrawn_at THEN NULL
+            ELSE entity.withdrawal_reason
+        END
     FROM unchanged
     WHERE entity.source_entity_key = unchanged.source_entity_key
       AND (
           entity.last_seen_at < CAST(:observed_at AS timestamptz)
-          OR entity.withdrawn_at IS NOT NULL
+          OR entity.withdrawn_at <= CAST(:observed_at AS timestamptz)
       )
     RETURNING entity.source_entity_key
 )
@@ -5484,8 +5517,15 @@ async def retire_features_absent_from_snapshot(
         "source_entity_type": source_entity_type,
         "keys": sorted(snapshot_source_entity_ids),
     }
-    # 부재 entity를 먼저 철회로 기록한다 — 보호 판정이 "아직 주장하는 primary"만 센다(461).
-    await session.execute(text(_MARK_WITHDRAWN_ABSENT_SQL), params)
+    # snapshot에 있는(적재 못 한 retained 포함) entity의 부재 철회를 먼저 풀고, 부재 entity를
+    # 철회로 기록한다 — 보호 판정이 "아직 주장하는 primary"만 센다(461).
+    await session.execute(text(_CLEAR_ABSENT_WITHDRAWAL_PRESENT_SQL), params)
+    newly_withdrawn = [
+        str(key)
+        for key in (
+            await session.execute(text(_MARK_WITHDRAWN_ABSENT_SQL), params)
+        ).scalars()
+    ]
     candidates = (
         await session.execute(text(_SOFT_DELETE_NOT_IN_SNAPSHOT_SQL), params)
     ).mappings().all()
@@ -5499,8 +5539,7 @@ async def retire_features_absent_from_snapshot(
         provider=provider,
         dataset_key=dataset_key,
         source_entity_type=source_entity_type,
-        keys=sorted(snapshot_source_entity_ids),
-        match_keys=False,
+        entity_keys=newly_withdrawn,
     )
     return retired
 
@@ -5567,8 +5606,15 @@ async def retire_features_by_source_entity_ids(
         provider=provider,
         dataset_key=dataset_key,
         source_entity_type=source_entity_type,
-        keys=sorted(source_entity_ids),
-        match_keys=True,
+        entity_keys=[
+            _make_source_entity_key(
+                provider=provider,
+                dataset_key=dataset_key,
+                source_entity_type=source_entity_type,
+                source_entity_id=entity_id,
+            )
+            for entity_id in sorted(source_entity_ids)
+        ],
     )
     return retired
 

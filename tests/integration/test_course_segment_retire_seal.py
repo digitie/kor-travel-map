@@ -452,3 +452,42 @@ async def test_knps_course_run_that_retires_segments_seals_the_final_state(
     assert sync_rows[0]["cursor"]["segment_routes_retired"] == 4
     assert sync_rows[0]["cursor"]["course_segments_covered"] == 3
     assert runtime.pool.checkedout() == 0
+
+
+async def test_mois_chunked_loader_retires_co_primaries_across_chunks(collector_client):
+    """MOIS 재개형 적재기(chunk마다 한 transaction)가 두 chunk에서 co-primary를 차례로 철회한다.
+
+    앞 chunk의 철회가 commit돼 영속되므로 뒤 chunk에서 master가 내려간다(#1575 이전부터의 결함,
+    재리뷰). commit이 필요해 이 모듈의 전용 DB에서 돈다(공용 DB에 남기면 MOIS 시험의 행 수가
+    깨진다).
+    """
+    from kortravelmap.dto import kst_now
+    from kortravelmap.providers.mois import license_source_entity_id
+    from tests.integration.test_mois_resumable_load_repo import _KW, _lifecycle
+    from tests.integration.test_provider_retire_batch import _merged_master
+
+    admin, runtime, client = collector_client
+    async with AsyncSession(admin) as session, session.begin():
+        master, old_entity, new_entity, records = await _merged_master(
+            session, f"chunks-{uuid4().hex[:8]}"
+        )
+    assert {license_source_entity_id(record) for record in records} == {old_entity, new_entity}
+    kw = {
+        "provider": _KW["provider"],
+        "dataset_key": _KW["dataset_key"],
+        "source_entity_type": _KW["source_entity_type"],
+        "reobserved_payload_hashes": {},
+        "observed_at": kst_now(),
+    }
+
+    first = await client.load_feature_bundles_reobserving(
+        [], withdrawn_source_entity_ids=[old_entity], **kw
+    )
+    second = await client.load_feature_bundles_reobserving(
+        [], withdrawn_source_entity_ids=[new_entity], **kw
+    )
+
+    assert (first.withdrawn_retired, second.withdrawn_retired) == (0, 1)
+    async with AsyncSession(admin) as session:
+        assert await _lifecycle(session, master) == "retired"
+    assert runtime.pool.checkedout() == 0

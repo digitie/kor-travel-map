@@ -15,7 +15,9 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
@@ -26,12 +28,14 @@ from kortravelmap.infra import feature_repo
 from kortravelmap.infra.feature_repo import (
     ProviderFeatureState,
     load_bundles,
+    reobserve_unchanged_source_entities,
     retire_features_absent_from_snapshot,
     retire_features_by_source_entity_ids,
 )
 from kortravelmap.infra.merge_repo import apply_feature_merge
 from kortravelmap.providers.mois import (
     DATASET_KEY_HISTORY,
+    license_record_payload_hash,
     license_records_to_bundles,
     license_source_entity_id,
 )
@@ -528,3 +532,125 @@ async def test_batch_falls_back_when_an_earlier_call_moves_a_later_revision(
             if row["to_lifecycle_state"] == "retired"
         ]
         assert len(retire_rows) == 1
+
+
+async def _kept_master_with_withdrawn_old(
+    session: AsyncSession, tag: str
+) -> tuple[str, str, str, list[_Record]]:
+    """옛 인허가 A가 폐업 철회됐지만 새 B가 지켜 남은 병합 master."""
+    master, old_entity, new_entity, records = await _merged_master(session, tag)
+    assert (
+        await retire_features_by_source_entity_ids(
+            session, source_entity_ids={old_entity}, **_KW
+        )
+        == 0
+    )
+    assert (await _withdrawal(session, old_entity))[0] is not None
+    return master, old_entity, new_entity, records
+
+
+async def test_reobservation_clears_only_a_newer_observation(
+    migrated_session: AsyncSession,
+) -> None:
+    """재관측(MOIS 미변경 경로)도 철회를 푼다 — 단 철회보다 늦은 관측일 때만(재리뷰 D3)."""
+    _, old_entity, _, records = await _kept_master_with_withdrawn_old(migrated_session, "reobs")
+    withdrawn_at, _reason = await _withdrawal(migrated_session, old_entity)
+    hashes = {old_entity: license_record_payload_hash(records[0])}
+
+    await reobserve_unchanged_source_entities(
+        migrated_session,
+        payload_hashes=hashes,
+        observed_at=withdrawn_at - timedelta(hours=1),
+        **_KW,
+    )
+    assert (await _withdrawal(migrated_session, old_entity))[0] == withdrawn_at
+
+    await reobserve_unchanged_source_entities(
+        migrated_session,
+        payload_hashes=hashes,
+        observed_at=withdrawn_at + timedelta(hours=1),
+        **_KW,
+    )
+    assert await _withdrawal(migrated_session, old_entity) == (None, None)
+
+
+async def test_replayed_or_stale_observation_does_not_clear(
+    migrated_session: AsyncSession,
+) -> None:
+    """source replay는 head의 옛 관측 시각을 되돌려 쓴다 — 그 적재는 철회를 풀지 않는다(D1·D3)."""
+    _, old_entity, _, records = await _kept_master_with_withdrawn_old(migrated_session, "replay")
+    withdrawn_at, reason = await _withdrawal(migrated_session, old_entity)
+    [bundle] = await license_records_to_bundles(
+        [records[0]], fetched_at=kst_now(), dataset_key=_KW["dataset_key"]
+    )
+    stale = bundle.model_copy(
+        update={
+            "source_record": bundle.source_record.model_copy(
+                update={"imported_at": withdrawn_at - timedelta(days=1)}
+            )
+        }
+    )
+
+    await load_bundles(migrated_session, [stale])
+
+    assert await _withdrawal(migrated_session, old_entity) == (withdrawn_at, reason)
+
+
+async def test_snapshot_presence_clears_an_absence_withdrawal_without_loading(
+    migrated_session: AsyncSession,
+) -> None:
+    """적재되지 않은 snapshot 행(주소 drop retained 등)도 부재 철회가 풀린다(재리뷰 D2).
+
+    B가 부재로 철회된 뒤, 다음 snapshot에 B는 있지만(적재 못 함 → keys로만 옴) A가 빠지면 B가
+    아직 master를 주장한다 — 예전에는 snapshot 키의 다른 primary가 지켰던 경우다.
+    """
+    master, old_entity, new_entity, _ = await _merged_master(migrated_session, "retained")
+    await retire_features_absent_from_snapshot(
+        migrated_session, snapshot_source_entity_ids={old_entity}, **_KW
+    )
+    assert (await _withdrawal(migrated_session, new_entity))[1] == "provider_snapshot_absent"
+    assert await _lifecycle(migrated_session, master) == "active"
+
+    await retire_features_absent_from_snapshot(
+        migrated_session, snapshot_source_entity_ids={new_entity}, **_KW
+    )
+
+    assert await _withdrawal(migrated_session, new_entity) == (None, None)
+    assert await _lifecycle(migrated_session, master) == "active"
+
+
+async def test_inactive_dataset_primary_does_not_keep_the_master(
+    migrated_session: AsyncSession,
+) -> None:
+    """비활성 dataset entity는 철회를 기록할 수 없다 — 보호 판정에서 세지 않는다(재리뷰 R1)."""
+    bulk = _records("inactive-bulk", 1)
+    await _load(migrated_session, bulk)
+    history = [_Record(service_slug="bakeries", mng_no=f"batch-inactive-history-{uuid4().hex}")]
+    await load_bundles(
+        migrated_session,
+        await license_records_to_bundles(
+            history, fetched_at=kst_now(), dataset_key=DATASET_KEY_HISTORY
+        ),
+    )
+    bulk_entity = license_source_entity_id(bulk[0])
+    master = await _feature_of(migrated_session, bulk_entity)
+    await apply_feature_merge(
+        migrated_session,
+        master_id=master,
+        loser_id=await _feature_of(migrated_session, license_source_entity_id(history[0])),
+    )
+    await migrated_session.execute(
+        text(
+            "UPDATE provider_sync.provider_datasets SET is_active = false "
+            "WHERE provider = :provider AND dataset_key = :dataset_key"
+        ),
+        {"provider": _KW["provider"], "dataset_key": DATASET_KEY_HISTORY},
+    )
+
+    assert (
+        await retire_features_by_source_entity_ids(
+            migrated_session, source_entity_ids={bulk_entity}, **_KW
+        )
+        == 1
+    )
+    assert await _lifecycle(migrated_session, master) == "retired"

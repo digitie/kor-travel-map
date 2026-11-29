@@ -1,5 +1,10 @@
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속 5건(T-HIKE-COURSE-FOLLOWUP)
 
+- 재리뷰 반영(2인): 철회 해제는 철회보다 늦은 관측만(source replay·옛 snapshot은 풀지 않음, D1·D3), 부재 철회는 다음
+  snapshot 키(적재 못 한 retained 포함)에 있으면 해제(D2), 보호 판정은 활성 dataset만(R1), 남김 근거 로그는 이번 호출의
+  entity key만 PK 조회(dataset 전체 스캔 제거). 461 잠금 서술(한 transaction이라 ACCESS EXCLUSIVE 유지)·롤백 불가
+  (runtime preflight head 일치)·MOIS chunk 분할 의미 변화 정정. 배포 확인은 `T-HIKE-WITHDRAWAL-VERIFY`.
+
 - (a) provider 은퇴를 집합 단위로: 묶음(1,000)마다 상태+proof 한 문장, 같은 `transition_feature_state`를 `executemany`,
   savepoint 하나. procedure·trigger 그대로라 전이 기록·provenance·`row_revision`이 행 단위와 같다(통합 시험이 같은
   transaction의 행 단위 결과와 열 단위 대조). 묶음 40001/40P01이면 그 묶음만 행 단위로 물러난다. 로컬 pg18 컨테이너 MOIS 3,000건 은퇴: 행 단위 52.3 s → 집합 5.1 s(약 10배, 같은 transaction·같은

@@ -13,8 +13,9 @@ primary가 남은 Feature(병합 master)는 내리지 않는다"(ADR-121 결정 
 무엇을 하는가. entity마다 "마지막으로 철회된 시각과 사유"를 둔다. 모든 provider 철회 경로
 (``retire_features_by_source_entity_ids``·``retire_features_absent_from_snapshot``·
 ``retire_features_withdrawn_by_provider`` — 폐업·tombstone·승격 제외·코스 대체·snapshot 부재)가
-대상 entity에 기록하고, 원천에 다시 나타나면(적재의 entity upsert·재관측) 지운다. 보호 판정은
-"철회되지 않은 다른 primary"만 센다.
+대상 entity에 기록하고, 원천에 다시 나타나면(적재의 entity upsert·재관측 — 철회보다 늦은 관측일
+때만, 부재 철회는 snapshot에 다시 있으면) 지운다. 보호 판정은 "활성 dataset의 철회되지 않은 다른
+primary"만 센다.
 
 - ``withdrawn_at timestamptz``·``withdrawal_reason text`` — 둘 다 NULL이거나 둘 다 값(``ck_source_entities_withdrawal_shape``).
 - 사유는 닫힌 집합(``ck_source_entities_withdrawal_reason``): ``provider_tombstone``·
@@ -22,10 +23,13 @@ primary가 남은 Feature(병합 master)는 내리지 않는다"(ADR-121 결정 
 - 기존 행은 NULL — 이 revision 이전의 철회는 기록이 없다. 이미 시차로 남은 master는 다음 철회(또는
   부재 snapshot)가 그 원천을 다시 철회할 때 함께 정리된다.
 
-잠금·시간. 열 둘(기본값 없음)과 CHECK 둘을 ``NOT VALID``로 더한 뒤 ``VALIDATE``한다. 열 추가와
-``NOT VALID`` 제약은 catalog만 바꾸며 ``ACCESS EXCLUSIVE``를 잠깐 쥔다(``lock_timeout`` 5초 — 진행
-중인 적재가 있으면 실패하고 통째로 되돌아간다, 다시 돌린다). ``VALIDATE``는 ``SHARE UPDATE
-EXCLUSIVE``로 표를 한 번 훑는다(읽기·쓰기를 막지 않는다).
+잠금·시간. 열 둘(기본값 없음 — 표를 다시 쓰지 않는다)과 CHECK 둘을 더한다. alembic env가 upgrade
+전체를 **한 transaction**으로 돌리므로 ``ALTER TABLE``이 잡은 ``ACCESS EXCLUSIVE``는 commit까지
+유지된다 — 그 사이 ``VALIDATE``가 표를 한 번 훑는 동안(새 열이 전부 NULL이라 검사는 가볍다) 읽기·
+쓰기 모두 기다린다. 그래서 잠금 대기는 ``lock_timeout`` 5초로 묶고(진행 중인 적재가 있으면 실패하고
+통째로 되돌아간다 — 다시 돌린다), 전체는 ``statement_timeout`` 300초 상한이다. ``NOT VALID``→
+``VALIDATE`` 분리는 이 transaction 안에서 잠금 이득이 없지만 두 단계를 나눠 둬 나중에 표가 커졌을 때
+같은 문장을 별도 revision으로 옮기기 쉽게 한다.
 
 runtime 권한은 새로 줄 것이 없다 — ``provider_sync``는 표 단위 DML 권한이라 새 열도 같다
 (``runtime_privileges._ORDINARY_SCHEMA_PRIVILEGES``).
