@@ -1,3 +1,13 @@
+## 2026-11-29 — tasks-acceptance 닫힌 절 10개 아카이브 분리(220 KiB 상한 여유 회복)
+
+- `docs/tasks-acceptance.md`가 221,853 B로 상한(225,280 B, `docs/tasks-rule.md` §8)까지 약 3.4 KB만 남아, 닫힌 절 10개
+  (`T-VN-KREX-TPS-FANOUT`·`T-VN-39-ECHO`·`T-VN-M05-EXECUTION-IDENTITY-V6`·`T-VN-M05-MAP-HEALTH-TRANSPORT`·
+  `T-VN-M05-ROLE-CATALOG-RESET`·`T-GR-07`·`T-GR-08`·`T-TEST-PLANNER-INDEX`·`T-RECONCILE-RETRY`·`T-READ-12`)를
+  `scripts/archive_task_ledger_section.py --apply`로 `docs/archive/`에 옮겼다. 매 이동 체크박스 다중집합 보존 검산 통과,
+  221,853 → 203,303 B(여유 약 21.5 KB).
+- 도구가 상대 링크로 거절한 닫힌 절(`T-VN-41F1D-D2`·`T-VN-H34`·`T-MAP-02`·`T-READ-01`·`T-READ-02`)과 fence 경계로 STOP인
+  절은 두었다. journal(196,673 B)은 여유 28 KB라 분리하지 않았다.
+
 ## 2026-11-28 — 등산 코스 적재와 구간 은퇴를 한 transaction으로(완료 seal 불일치 수정)
 
 - 증상: ADR-128(#1569) 뒤 `feature_route_krforest_mountain_trails_job`·`feature_geometry_knps_records`(knps_trails)가 구간
