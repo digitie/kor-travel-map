@@ -1,3 +1,20 @@
+## 2026-11-29 — dedup refresh가 비교 동안 transaction을 쥐지 않게·정합성 보고가 dedup 실패에 끊기지 않게
+
+- 증상: `consistency_dedup_refresh`가 11-24~28 5일 연속 FAILURE(`refresh_dedup_candidates` 4시도 모두 약 34분째
+  `ConnectionDoesNotExistError`). 같은 5일 `ops.feature_consistency_reports`가 한 행도 안 쌓였다(마지막 11-23, F10 도입
+  #1563 뒤 보고 0건).
+- 원인 1: 쌍·sibling refresh가 읽기 → 순수 Python 비교(O(left×right)) → 큐 upsert를 **한 transaction**에 묶었다. 공용
+  Postgres가 11-24 04:40Z 재기동하며 `idle_in_transaction_session_timeout=10min`(command line)이 걸렸고, 10분 넘는 비교
+  동안 서버가 연결을 끊어 다음 문장(정본 키 해석 uuid `ANY` 조회)이 죽었다. schedule은 RUNNING, tick 정상.
+- 원인 2: `run_consistency_check`(·`refresh_search_prominence`)가 `refresh_dedup_candidates` 출력에 의존해, 그 op가 재시도를
+  다 쓰면 의존성 실패로 건너뛰어졌다.
+- 수정: client가 읽기 transaction → (연결 없이) 비교 → 쓰기 transaction으로 나눈다. 쓰기 직전 활성·공개·유효가 아닌
+  Feature가 든 후보는 버린다(`stale_dropped`, `list_dedup_eligible_feature_ids`). Dagster op는 마지막 시도에서 scope 실패를
+  기록하고 나머지 scope를 계속 돈 뒤 정상 반환하고, 새 `check_dedup_refresh_outcome` op가 run을 FAILURE로 만든다(보고는 쓰이고
+  실패 신호는 남는다). 선형 겹침 쌍은 계산이 SQL 안이라 그대로 둔다.
+- 시험: 단위(사건 순서 — 비교 시 열린 transaction 0, stale 후보 제외, 후보 없으면 쓰기 transaction 없음), dagster 단위(마지막
+  시도 계속·보고 실행·판정 op 실패, 앞 시도는 재raise), integration(비교 중 pool 대여 0·쓰기 직전 숨긴 Feature 후보 버림).
+
 ## 2026-11-29 — TourAPI detailImage2 전량 실패(subImageYN)·상세 장부 건별 예약
 
 - 증상(prod, 배포 07af97d9, 관광지 run 201d7f7f): `detailImage2`가 전부 `TourApiParseError('TourAPI response did not contain
@@ -139,6 +156,7 @@
   221,853 → 203,303 B(여유 약 21.5 KB).
 - 도구가 상대 링크로 거절한 닫힌 절(`T-VN-41F1D-D2`·`T-VN-H34`·`T-MAP-02`·`T-READ-01`·`T-READ-02`)과 fence 경계로 STOP인
   절은 두었다. journal(196,673 B)은 여유 28 KB라 분리하지 않았다.
+||||||| parent of 44d247da7 (fix(dagster): dedup refresh가 비교 동안 transaction을 쥐지 않게·정합성 보고가 dedup 실패에 끊기지 않게)
 
 ## 2026-11-28 — 등산 코스 적재와 구간 은퇴를 한 transaction으로(완료 seal 불일치 수정)
 

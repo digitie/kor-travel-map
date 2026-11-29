@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
-from dagster import Failure
+from dagster import Failure, build_op_context
 from kortravelmap.client import (
     CacheTargetSnapshotGcDrainResult,
     DedupRefreshResult,
@@ -407,6 +408,91 @@ def test_consistency_dedup_refresh_ops_have_retry_policy() -> None:
         retry_by_name["purge_resolved_integrity_findings"]
         == MAINTENANCE_RETRY_POLICY
     )
+    # 판정만 하는 op — 재시도해도 결과가 같다.
+    assert retry_by_name["check_dedup_refresh_outcome"] is None
+
+
+class _FailingPairClient(_Client):
+    """``python-krheritage-api`` 쪽 쌍만 실패하는 client(연결 끊김 흉내)."""
+
+    async def refresh_dedup_candidates_for_scope_pair(
+        self,
+        left_scope: DedupRefreshScope,
+        right_scope: DedupRefreshScope,
+        *,
+        include_auto_merge: bool = True,
+        **options: object,
+    ) -> DedupRefreshResult:
+        if right_scope.provider == "python-krheritage-api":
+            self.pairs.append((left_scope, right_scope, include_auto_merge))
+            raise ConnectionError("connection was closed in the middle of operation")
+        return await super().refresh_dedup_candidates_for_scope_pair(
+            left_scope, right_scope, include_auto_merge=include_auto_merge, **options
+        )
+
+
+def test_dedup_refresh_final_attempt_still_writes_consistency_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """마지막 시도의 scope 실패는 기록하고 계속 — 정합성 보고는 쓰이고 run은 실패한다.
+
+    2026-11-24~28: ``refresh_dedup_candidates``가 재시도를 다 쓰고 실패하자 뒤의
+    ``run_consistency_check``가 의존성 실패로 건너뛰어져 ``ops.feature_consistency_reports``가
+    5일 동안 한 행도 쌓이지 않았다.
+    """
+    monkeypatch.setattr(maintenance_mod, "_is_final_attempt", lambda _context: True)
+    client = _FailingPairClient()
+
+    result = consistency_dedup_refresh_job.execute_in_process(
+        resources={"kor_travel_map_client": client},
+        raise_on_error=False,
+    )
+
+    assert not result.success
+    # 실패한 쌍 뒤의 쌍도 모두 시도했다.
+    assert len(client.pairs) + len(client.route_overlaps) == len(DEFAULT_DEDUP_SCOPE_PAIRS)
+    dedup_output = result.output_for_node("refresh_dedup_candidates")
+    failures = cast(list[dict[str, Any]], dedup_output["failures"])
+    failed_rights = {failure["right_scope"]["provider"] for failure in failures}
+    assert failed_rights == {"python-krheritage-api"}
+    assert dedup_output["failed_scope_count"] == len(failures) > 0
+    assert {failure["error_type"] for failure in failures} == {"ConnectionError"}
+    # 정합성 보고·검색 인지도는 돌았다.
+    assert len(client.consistency_calls) == 1
+    consistency_output = result.output_for_node("run_consistency_check")
+    assert consistency_output["dedup_failed_scope_count"] == len(failures)
+    assert client.prominence_calls == 1
+    # run 실패 신호는 판정 op가 낸다.
+    failed_steps = {
+        event.step_key for event in result.all_events if event.event_type_value == "STEP_FAILURE"
+    }
+    assert failed_steps == {"check_dedup_refresh_outcome"}
+
+
+def test_dedup_refresh_non_final_attempt_reraises_for_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """마지막 시도가 아니면 첫 오류를 그대로 올린다 — retry policy가 다시 돌린다."""
+    monkeypatch.setattr(maintenance_mod, "_is_final_attempt", lambda _context: False)
+    client = _FailingPairClient()
+    context = build_op_context(resources={"kor_travel_map_client": client}, op_config={})
+
+    with pytest.raises(ConnectionError):
+        asyncio.run(_invoke_refresh(context))
+    # 첫 쌍(KNPS ↔ 국가유산)에서 멈췄다.
+    assert len(client.pairs) == 1
+    assert client.consistency_calls == []
+
+
+def test_final_attempt_follows_retry_policy() -> None:
+    budget = MAINTENANCE_RETRY_POLICY.max_retries
+    final = cast(Any, maintenance_mod)._is_final_attempt  # noqa: SLF001
+    assert not final(SimpleNamespace(retry_number=budget - 1))
+    assert final(SimpleNamespace(retry_number=budget))
+
+
+async def _invoke_refresh(context: Any) -> object:
+    return await maintenance_mod.refresh_dedup_candidates_op(context)  # type: ignore[misc]
 
 
 def test_cache_target_snapshot_gc_job_reports_metadata_and_has_retry_policy(

@@ -28,6 +28,7 @@ __all__ = [
     "DEDUP_REFRESH_DEFAULT_LIMIT",
     "DedupRefreshFeature",
     "DedupRefreshScope",
+    "list_dedup_eligible_feature_ids",
     "list_dedup_refresh_features",
     "list_route_overlap_pairs",
 ]
@@ -253,6 +254,35 @@ async def list_dedup_refresh_features(
         )
     ).mappings().all()
     return [_row_to_feature(row) for row in rows]
+
+
+_DEDUP_ELIGIBLE_IDS_SQL: Final[str] = """
+SELECT CAST(f.feature_id AS text) AS feature_id
+FROM feature.features AS f
+WHERE f.feature_id = ANY(CAST(:feature_ids AS uuid[]))
+  AND f.lifecycle_state = 'active'
+  AND f.publication_state = 'published'
+  AND f.quality_state = 'valid'
+"""
+
+
+async def list_dedup_eligible_feature_ids(
+    session: AsyncSession, feature_ids: Sequence[str]
+) -> set[str]:
+    """``feature_ids`` 중 **지금도** dedup 대상(활성·공개·유효) Feature의 id 집합.
+
+    dedup refresh는 읽기 transaction과 쓰기 transaction을 나눈다(2026-11-29 — 그 사이
+    Python 비교가 ``idle_in_transaction_session_timeout``보다 길다). 쓰기 직전 이 조회로
+    그 사이 비활성·삭제된 Feature가 든 후보를 걸러 낸다. 상태 술어는
+    ``list_dedup_refresh_features``와 같은 3축이다. 입력은 그 조회가 낸 정본 uuid 표기다.
+    """
+    unique = sorted(set(feature_ids))
+    if not unique:
+        return set()
+    rows = (
+        await session.execute(text(_DEDUP_ELIGIBLE_IDS_SQL), {"feature_ids": unique})
+    ).scalars().all()
+    return {str(row) for row in rows}
 
 
 _ROUTE_OVERLAP_SQL: Final[str] = """
