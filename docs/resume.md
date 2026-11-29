@@ -1,3 +1,8 @@
+## 2026-11-29 — TourAPI 공공누리 제0유형·축제 제2·4·0유형 이미지 담기(PinVi ADR-080 짝)
+
+- `tourapi_kogl_type()`을 관광지·축제가 함께 쓴다. 축제는 재적재 없이, 관광지 제0유형은 다음 관광지 run부터. 표시 판단은
+  PinVi(제0유형 표시, 제2·4는 비상업 동안 env로 표시). OpenAPI·migration 없음.
+
 ## 2026-11-29 — 방문 안내(ADR-126) 후속 3건(잘림 표시·override 원천 소유·신선도)
 
 - 공개 `visitor_info`에 additive `truncated_fields`·`freshness`. override가 `visitor_info`를 덮거나 굳히지 않는다(migration

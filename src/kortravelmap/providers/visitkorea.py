@@ -81,6 +81,7 @@ from kortravelmap.providers.visitkorea_attractions import (
     _sigungu_from_ldong,
     _split_address,
     _zipcode,
+    tourapi_kogl_type,
 )
 
 __all__ = [
@@ -152,7 +153,12 @@ def festival_visitor_info(payload: Mapping[str, Any]) -> PlaceVisitorInfo | None
         return None
     images: list[PlaceImage] = []
     url = http_url(payload.get("image_url"))
-    kogl = _KOGL_TYPE_BY_LABEL.get(str(payload.get("license") or ""))
+    # 저장된 ``license``는 이름을 아는 유형(1·3)이면 그 이름,
+    # 나머지(0·2·4)는 원천 코드 그대로다.
+    license_value = str(payload.get("license") or "")
+    kogl = _KOGL_TYPE_BY_LABEL.get(license_value)
+    if kogl is None:
+        kogl = tourapi_kogl_type(license_value)
     if url is not None and kogl is not None:
         images.append(
             PlaceImage(

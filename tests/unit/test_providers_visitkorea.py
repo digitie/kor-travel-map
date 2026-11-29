@@ -261,3 +261,44 @@ def test_the_window_starts_on_the_first_of_the_month_a_year_back(today: date, st
     # 실측: 20251101로 879건, 그 전에 시작해 진행 중인 2건 포함). 공개 축제 API는 앞뒤 한 달을
     # 함께 세므로 한 해 전 그달 1일부터 받는다.
     assert vk.festival_window_start(today) == start
+
+
+@pytest.mark.parametrize(
+    ("license_value", "kogl"),
+    [
+        ("공공누리 제1유형(출처표시)", 1),
+        ("공공누리 제3유형(출처표시·변경금지)", 3),
+        # 이름을 모르는 유형은 원천 코드 그대로 저장돼 있다 — 코드로 읽는다.
+        # (제0유형은 2026-01-28 신설 자유이용)
+        ("Type0", 0),
+        ("Type2", 2),
+        ("Type4", 4),
+    ],
+)
+def test_festival_visitor_info_reads_every_kogl_type(license_value: str, kogl: int) -> None:
+    info = vk.festival_visitor_info(
+        {
+            "attribution": "한국관광공사",
+            "image_url": "http://tong.visitkorea.or.kr/f.jpg",
+            "license": license_value,
+        }
+    )
+    assert info is not None
+    (image,) = info.images
+    assert image.license.kogl_type == kogl
+    assert image.license.commercial_allowed is (kogl in (0, 1, 3))
+    assert image.license.derivatives_allowed is (kogl in (0, 1, 2))
+
+
+@pytest.mark.parametrize("license_value", [None, "", "Type5", "type2", "공공누리 제2유형"])
+def test_festival_visitor_info_drops_unknown_license_image(license_value: str | None) -> None:
+    info = vk.festival_visitor_info(
+        {
+            "attribution": "한국관광공사",
+            "image_url": "http://tong.visitkorea.or.kr/f.jpg",
+            "license": license_value,
+            "content": "축제 소개",
+        }
+    )
+    assert info is not None
+    assert info.images == []
