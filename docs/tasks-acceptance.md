@@ -2758,6 +2758,18 @@ ADR-128 운영 반영:
 - [ ] 코스 거리·소요시간 채움 100%, 산림청 난이도 99% 이상.
 - [ ] 공개 검색 "노고단고개"의 `route.start` 경도 127.53 부근, PinVi 일정 추가 POI 좌표 = `route.start`.
 
+## T-HIKE-COURSE-FOLLOWUP
+
+#1573(코스 적재·구간 은퇴 한 transaction) 적대 리뷰가 남긴 후속. 대량 은퇴 run의 fence 보유 시간은 ADR-128 개정 절.
+
+- [ ] (a) `retire_features_by_source_entity_ids` 행 단위 은퇴(57k 왕복+savepoint)를 집합 단위 SQL로 — 같은 결과·전이
+  기록, prod 규모 transaction 시간 실측 단축.
+- [ ] (b) `_INACTIVATE_BY_ENTITY_IDS_SQL`에 병합 master 보호(다른 primary가 있는 Feature는 제외, NOT EXISTS) — 시험 포함.
+- [ ] (c) krforest 원천 0행이면 커버리지 가드(`source_segment_count` 0)를 우회해 코스 전체가 부재 은퇴될 수 있다 — 빈
+  snapshot은 은퇴 전에 실패.
+- [ ] (d) 코스에 묶이지 않은 구간은 원천에서 사라져도 은퇴되지 않는다 — 덮지 못한 구간 id로 부재 은퇴를 한 번 더.
+- [ ] (e) knps 경로(`knps_trails`) 구간 은퇴>0 run의 tracked finish·seal integration 시험.
+
 ## T-HIKE-SOURCES
 
 - [ ] 데이터셋별 필드·겹침 실측으로 적재 여부를 소유자와 정했고 정한 것은 머지됐다.

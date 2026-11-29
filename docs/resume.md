@@ -1,3 +1,9 @@
+## 2026-11-28 — 등산 코스 적재·구간 은퇴 한 transaction(#1573, 완료 seal 불일치 수정)
+
+- 코스 run이 구간 은퇴가 있으면 child 완료 seal에서 실패하던 것을 고쳤다(은퇴를 적재 transaction 안, seal 전으로). drop된
+  코스의 구간은 은퇴하지 않는다. 다음: 머지·이미지 회전 뒤 `T-HIKE-COURSE` 재적재 — 첫 run은 다른 적재가 빈 시간에(fence
+  약 33분, ADR-128 개정 절). 후속 `T-HIKE-COURSE-FOLLOWUP`.
+
 ## 2026-11-27 — 소유자 결정 4건(문서만)
 
 - writer-drain restore의 `start*` 결함(2026-11-25 열린 결정)은 고치지 않고 `T-WRITER-DRAIN-RESTORE` 백로그로. 공용 PG role
