@@ -44,6 +44,8 @@
 - 시험(실제 PG): 원천 하나 불변·비대표 관측이 base를 바꾸지 않고 보조 관측(visitor_info 포함, field 병합)·대표 연결 삭제 →
   commit 재투영·철회 → 살아 있는 원천으로, 해제 → 되돌림(#1575)·fan-out(loser claim → master, 대표면 base)·병합(더 오래된
   loser 원천 → base가 loser 값, master 값은 보조)·migration 461→462 섞인 master 정리.
+- 전체 integration(로컬 1,920건)에서 notice 재조정 4건이 깨졌다 — 공유 notice Feature의 `valid_end_time`을 그 scope 원천
+  명의로 써서 비대표면 보조 관측으로 빠졌다. 종료 시각은 모든 계보로 계산한 Feature 수준 결과라 대표 원천 명의로 쓴다.
 - 남은 것: 대표의 dataset이 비활성이면 base가 굳는다(규칙에 dataset 활성 미반영). 비대표 원천의 좌표 보강
   (`coord_backfill`)은 보조 관측만 갱신한다.
 - rebase(2026-11-30, `770cef68` 위 — #1577·#1581·#1582·#1590): 충돌은 문서뿐(ADR-126 개정 절 순서·CHANGELOG·journal·

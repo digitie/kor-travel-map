@@ -4209,6 +4209,44 @@ async def _provider_source_membership_for_feature(
     )
 
 
+#: Feature의 대표 원천(ADR-125)과 그 현재 record — base를 쓸 수 있는 유일한 명의(ADR-133).
+_REPRESENTATIVE_MEMBERSHIP_SQL: Final[str] = """
+SELECT ps.provider_dataset_id, ps.source_entity_key, head.current_source_record_key
+FROM feature.feature_primary_sources AS ps
+JOIN provider_sync.source_entity_heads AS head
+  ON head.source_entity_key = ps.source_entity_key
+JOIN provider_sync.provider_datasets AS dataset
+  ON dataset.provider_dataset_id = ps.provider_dataset_id
+WHERE ps.feature_id = CAST(:feature_id AS uuid)
+  AND dataset.is_active
+"""
+
+
+async def _base_writer_membership_for_feature(
+    session: AsyncSession,
+    *,
+    feature_id: str,
+    provider_dataset_id: int,
+) -> tuple[int, _ProviderSourceMembership]:
+    """Feature 수준 결과(예: notice 종료 시각)를 base에 쓸 명의 — 대표 원천, 없으면 이 dataset.
+
+    대표가 없거나(primary 0) 대표 dataset이 비활성이면 종전처럼 ``provider_dataset_id``의 현재
+    primary 연결을 쓴다(비활성 dataset은 procedure 증거 잠금이 거부한다).
+    """
+
+    row = (
+        await session.execute(text(_REPRESENTATIVE_MEMBERSHIP_SQL), {"feature_id": feature_id})
+    ).mappings().one_or_none()
+    if row is not None and row["source_entity_key"] is not None:
+        return int(row["provider_dataset_id"]), _ProviderSourceMembership(
+            source_entity_key=str(row["source_entity_key"]),
+            source_record_key=str(row["current_source_record_key"]),
+        )
+    return provider_dataset_id, await _provider_source_membership_for_feature(
+        session, feature_id=feature_id, provider_dataset_id=provider_dataset_id
+    )
+
+
 async def resolve_active_provider_dataset_id(
     session: AsyncSession, *, provider: str, dataset_key: str, lock: bool = False
 ) -> int:
@@ -7069,7 +7107,10 @@ async def _reconcile_persisted_notice_scope(
                 current = await _feature_load_state(session, str(row["feature_id"]))
                 if not current.exists or current.row_revision is None:
                     raise RuntimeError("notice lifecycle outcome lost its Feature")
-                membership = await _provider_source_membership_for_feature(
+                # 종료 시각은 모든 계보로 계산한 Feature 수준 결과다 — 이 scope의 원천이 아니라
+                # 대표 원천 명의로 쓴다. 비대표 명의면 procedure가 base 대신 보조 관측에 둔다
+                # (ADR-133 결정 1).
+                writer_dataset_id, membership = await _base_writer_membership_for_feature(
                     session,
                     feature_id=str(row["feature_id"]),
                     provider_dataset_id=int(row["provider_dataset_id"]),
@@ -7077,7 +7118,7 @@ async def _reconcile_persisted_notice_scope(
                 await _apply_provider_field_values(
                     session,
                     feature_id=str(row["feature_id"]),
-                    provider_dataset_id=int(row["provider_dataset_id"]),
+                    provider_dataset_id=writer_dataset_id,
                     source_membership=membership,
                     expected_row_revision=current.row_revision,
                     values=json.dumps(

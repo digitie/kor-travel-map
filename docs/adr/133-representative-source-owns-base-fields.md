@@ -31,7 +31,9 @@
    procedure가 source evidence·Feature 행 잠금·revision 확인 뒤 대표를 한 번 읽어(PK 조회) 다른 원천이면 base·effective를
    건드리지 않고 끝낸다(`o_applied_field_count = 0`, `row_revision` 그대로 — ETag 불변). source record·head·link·sync
    상태·철회 해제(#1575)는 종전대로 전진한다(procedure 밖의 적재 단계). 대표가 없는 Feature(primary 0)는 종전대로 쓴다.
-   원천 하나인 Feature(전부의 99.8%)는 대표 = 그 원천이라 동작이 같다.
+   원천 하나인 Feature(전부의 99.8%)는 대표 = 그 원천이라 동작이 같다. 원천 관측이 아니라 Feature 수준에서 계산한
+   결과(notice 재조정의 `notice.valid_end_time` — 모든 계보로 계산)는 대표 원천 명의로 쓴다
+   (`feature_repo._base_writer_membership_for_feature`; 대표 dataset이 비활성이면 종전처럼 그 scope 원천).
 2. **비대표 원천의 관측은 원천별로 보존한다** — 표 `feature.feature_secondary_source_fields(feature_id, source_entity_key)`:
    provider patch payload 그대로(`field_values`·`geometry_wkt`), field 단위 병합(base ledger와 같은 의미), record·hash·관측
    시각. FK는 연결(`source_links` PK)에 `ON DELETE CASCADE ON UPDATE CASCADE` — 연결이 끊기면 지워지고 병합이 연결을
