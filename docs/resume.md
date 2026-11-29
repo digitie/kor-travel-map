@@ -6,6 +6,13 @@
   **회전보다 먼저** 머지(런타임은 순서 무관이지만 #1590 이후 Map과 재vendor 전 PinVi 조합은 rotation-preflight 실패). 후속
   `T-PET-SHIM-REMOVE`(prod 0건 확인 뒤 읽기 shim 제거), Manager PET env 배선 정리(외부 추적).
 
+## 2026-11-29 — 다중 원천 Feature base = 대표 원천만(ADR-133, alembic 462)
+
+- base는 대표 원천만 쓰고 다른 원천 관측은 `feature.feature_secondary_source_fields`(방문 안내 포함). 규칙에 철회 반영,
+  대표 교체 시 재투영(대기열 → P writer가 비움), 병합 원천 관측 fan-out. 다음: 머지·배포(462 자동 적용) 뒤 ADR-133 "확인" 질의 0건 →
+  accepted, `T-SECONDARY-VISITOR-INFO`(#1587 뒤). 2026-11-30 `770cef68` 위로 rebase(문서 충돌만, 번호·지문 불변). 이 PR이
+  2차 배포(#1583~#1588)의 선행이라 462를 쥔다 — #1584·#1587·#1588의 462(·#1585 463·#1586 464)는 이 PR 머지 뒤 재번호.
+
 ## 2026-11-29 — 국가유산 이미지: 유형 미확인 목록(ADR-126 개정, 내부 테스트 단계)
 
 - `visitor_info.unverified_images`(공공누리 유형 미확인, `imageNuri` 원값)를 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`

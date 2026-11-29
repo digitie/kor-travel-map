@@ -2604,6 +2604,25 @@ ADR-126 개정 2026-11-30(소유자 결정 — TourAPI `KorPetTourService2` 미�
   (`test_retired_pet_traces_in_stored_visitor_info_are_dropped_on_read`)을 지운다. 0건이 아니면 shim을 유지하고 원인
   (재적재되지 않은 행)을 적는다.
 
+## T-REPSRC-VERIFY
+
+ADR-133(구현 PR — journal 2026-11-29). 배포(462 자동 적용) 뒤 읽기 전용으로 잰다.
+
+- [ ] alembic head가 `462_representative_base_writes`이고 provider patch 본문에 `462 ADR-133` 줄이 있다.
+- [ ] `feature.feature_secondary_source_fields` 행 수가 배포 전 비대표 primary 연결(prod 819) 중 base 값이 있던 원천 수와
+  맞는다(없던 것은 다음 적재에서 채워진다).
+- [ ] ADR-133 "확인"의 첫 질의(base에 대표가 아닌 연결 원천 값) 0건 — 배포 전 1건(해수욕장 대표·TourAPI base)이 재투영됐다.
+- [ ] 다중 원천 dataset(박물관 표준·국가유산·TourAPI 관광지)의 다음 run 뒤 보조 관측 `updated_at`이 전진하고 master의
+  `row_revision`은 비대표 원천 변경만으로는 오르지 않는다.
+- [ ] F10(대표 원천 drift) 0건 유지, 철회 원천이 대표인 Feature 0건(활성 primary가 남은 경우).
+
+## T-SECONDARY-VISITOR-INFO
+
+- [ ] #1587 `visitor_info_supplements` 계약에 provider 원천 항목(원천 dataset·`attribution`·방문 안내 원문, 이미지 공공누리
+  유형 그대로)을 더하고, ETag에 보조 관측의 `updated_at` digest를 섞는다.
+- [ ] 대표 원천과 같은 원천·연결이 끊긴 원천·철회된 원천은 싣지 않는다(시험).
+- [ ] user·admin OpenAPI·PinVi 재vendor 순서를 resume에 적는다.
+
 ## T-WRITER-DRAIN-RESTORE
 
 소유자 결정 2026-11-27: 백로그에만 두고 지금은 고치지 않는다(관련 PR #1558, journal 2026-11-25·11-27).

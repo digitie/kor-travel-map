@@ -280,6 +280,14 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   prod 읽기 전용으로 관광지 `raw_data`의 `pet` 상세 묶음과 `visitor_info.pet_policy`가 0건임을 확인한 뒤
   `PlaceVisitorInfo`의 `_without_retired_pet`과 그 시험을 지운다. 해제 조건은 acceptance.
 
+- [ ] T-REPSRC-VERIFY — **대표 원천만 base를 쓴다(ADR-133, alembic 462) 배포 뒤 확인**
+
+  462 정리 결과(보조 관측 수·섞인 base 0)와 다음 적재의 fan-out·재투영을 prod 읽기 전용으로 확인한다. 조건은 acceptance.
+
+- [ ] T-SECONDARY-VISITOR-INFO — **보조 원천의 방문 안내를 공개 `visitor_info_supplements`에 싣기(ADR-133 결정 3)**
+
+  #1587(위키백과 보조 안내) 계약이 머지된 뒤 비대표 primary 원천의 `visitor_info`를 같은 목록에 더한다. 조건은 acceptance.
+
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전

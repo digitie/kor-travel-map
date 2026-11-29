@@ -21,6 +21,37 @@
   `_without_retired_pet`은 유지하고 제거를 `T-PET-SHIM-REMOVE`로 등록(prod `source_records.raw_data->'tourapi_detail_ops' ?
   'pet'`·`visitor_info ? 'pet_policy'` 0건 확인 뒤). Manager PET env 정리는 외부 추적.
 
+## 2026-11-29 — 다중 원천 Feature의 base는 대표 원천만 쓴다(ADR-133, alembic 462)
+
+- 결함(리뷰 확인): `apply_provider_feature_field_patch`가 base ledger를 field마다 마지막 쓰기 승리로 갱신했다 — 대표 원천
+  (ADR-125)·master 여부를 보지 않았다. 460은 override↔원천 `visitor_info`만 정했다.
+- prod 읽기 전용 실측(n150, 2026-11-29): 다중 primary Feature 817(박물관 표준 341·국가유산 283·표준 관광지 141·MOIS 51·
+  해수욕장 1), 비대표 primary 연결 819. **비대표 claim이 그 Feature를 가리키는 것 1개**(해수욕장 대표 Feature에 TourAPI
+  관광지 claim — base 전부가 TourAPI 값, 결함이 실제로 일어난 1건). 818개는 claim이 병합 loser(728 retired·suppressed,
+  loser에 연결이 다시 생겨 관측이 loser에만 쌓임) 또는 연결 없는 claim(90) — 병합된 원천의 갱신은 master에 닿지 않았다.
+  claim은 INSERT 전용이라 병합이 연결만 옮긴다.
+- 설계(ADR-133): ① procedure gate — 대표가 따로 있으면 base·effective 대신 원천별 보조 관측
+  `feature.feature_secondary_source_fields`에 병합(`o_applied_field_count = 0`, revision 불변). 대표 경로는 먼저 밀려나는
+  원천의 base 값을 보조 관측으로 옮긴다. ② 규칙에 철회(461)를 더함 — 철회되지 않은 primary 먼저, `withdrawn_at` 유무 변화는
+  행 trigger. ③ 대표 교체 시 행 trigger가 재투영 대기열에 넣고 P를 쥔 writer(적재·재관측·은퇴·병합)가 끝에서 비움(보조 관측 →
+  없으면 그 원천이 base를 쓴 다른 같은 kind Feature; record가 head·dataset 활성일 때만). 처음엔 deferred constraint
+  trigger로 commit 직전에 했으나 전역 잠금 순서 lint가 "행 잠금 뒤 P"를 잡았다 — P 없는 경로면 실제 교착 순서라 대기열로
+  바꿨다. ④ Python fan-out — claim Feature에 쓴 관측을 그 원천이 primary로
+  붙은 다른 Feature에도 보낸다(병합 master가 관측을 받음). ⑤ 462 배포 정리(비대표 보조 관측 채우기·철회 대표 재계산·섞인
+  base 재투영). 보조 방문 안내 공개는 #1587 `visitor_info_supplements` 머지 뒤 후속 `T-SECONDARY-VISITOR-INFO`.
+- migration 462(`apply_provider_feature_field_patch` 461 head 본문 SHA 고정 바늘 둘·timeout min(prior,cap)·새 함수 PUBLIC
+  실행권 회수·state owner 권한 부여·trigger 5초 잠금). 426 본문 고정 시험 둘은 `_rev462.py`로 바늘을 얹는다.
+- 시험(실제 PG): 원천 하나 불변·비대표 관측이 base를 바꾸지 않고 보조 관측(visitor_info 포함, field 병합)·대표 연결 삭제 →
+  commit 재투영·철회 → 살아 있는 원천으로, 해제 → 되돌림(#1575)·fan-out(loser claim → master, 대표면 base)·병합(더 오래된
+  loser 원천 → base가 loser 값, master 값은 보조)·migration 461→462 섞인 master 정리.
+- 남은 것: 대표의 dataset이 비활성이면 base가 굳는다(규칙에 dataset 활성 미반영). 비대표 원천의 좌표 보강
+  (`coord_backfill`)은 보조 관측만 갱신한다.
+- rebase(2026-11-30, `770cef68` 위 — #1577·#1581·#1582·#1590): 충돌은 문서뿐(ADR-126 개정 절 순서·CHANGELOG·journal·
+  resume·tasks). 코드·462 본문은 그대로 — main head가 461이라 번호·`down_revision` 불변, 계약 지문(OpenAPI·openapi-diff·
+  consumer-rollout) 변화 없음. ADR-133 본문의 "ADR-129(#1587)"는 열린 PR 번호가 정해진 뒤의 ADR-131(위키백과)·
+  ADR-130(관광사진 #1584)으로 바로잡았다. 지운 `pet_policy`가 옛 비대표 관측(payload 그대로)에 남아도 공개 경로가 없고,
+  후속 공개 때 `PlaceVisitorInfo`로 읽으면 #1590 읽기 shim이 버린다.
+
 ## 2026-11-29 — 국가유산 장소 이미지: 공공누리 유형 미확인 목록(ADR-126 개정, 내부 테스트 단계)
 
 - 소유자 결정(원문 "테스트용이니 이미지까지 담아"): `imageNuri` 코드표가 확인되지 않았지만 내부 테스트 단계 한정으로

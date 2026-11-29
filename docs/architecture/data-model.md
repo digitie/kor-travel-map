@@ -835,6 +835,27 @@ primary가 여럿일 수 있으므로 목록·정렬·필터가 쓸 **대표 원
   `SECURITY DEFINER`). 애플리케이션은 쓰지 않는다(런타임 권한 SELECT).
 - 읽는 곳: 관리자 목록(`sort=provider`·`provider_dataset_id`·표시), 공개 nearby
   (`primary_provider`·`providers`), dedup 검토 목록. 정합성 검사 F10이 사본과 view를 대조한다.
+- 462(ADR-133) 개정: 규칙이 **철회되지 않은** primary를 먼저 본다(`source_entities.withdrawn_at IS NULL`, 모두 철회면
+  종전). 철회 유무 변화는 `source_entities` 행 trigger가 반영한다. 대표 원천은 Feature base field를 쓰는 유일한 원천이다(3.2).
+
+### 3.2 base 쓰기 권한과 보조 관측 `feature.feature_secondary_source_fields` (ADR-133, alembic 462)
+
+- `feature.apply_provider_feature_field_patch`는 쓰는 원천이 3.1의 대표가 아니면 base ledger·effective 열을 건드리지
+  않고(`o_applied_field_count = 0`, `row_revision` 그대로) 관측을 이 표에 병합한다. 대표(또는 primary가 없는 Feature)면
+  종전대로 쓰되, 먼저 base를 가진 다른 연결 원천의 값을 이 표로 옮긴다.
+- 표: `(feature_id, source_entity_key)` PK, `provider_dataset_id`, `source_record_key`, `source_raw_payload_hash`,
+  `field_values jsonb`·`geometry_wkt jsonb`(provider patch payload 모양, field 단위 병합), `observed_at`, `updated_at`.
+  FK `(feature_id, source_entity_key) → source_links` `ON DELETE CASCADE ON UPDATE CASCADE`(연결이 끊기면 지워지고 병합이
+  연결을 옮기면 따라간다). 쓰기는 DB procedure뿐, 런타임 권한 SELECT.
+- 보조 원천의 방문 안내: `field_values -> 'place.facility_info' -> 'visitor_info'`(공개 노출은 후속
+  `T-SECONDARY-VISITOR-INFO`).
+- 대표가 바뀌면(병합·연결 삭제·철회) 행 trigger `trg_feature_primary_sources_queue_reprojection`이 Feature를
+  `feature.feature_base_reprojection_queue(feature_id PK, queued_at)`에 넣고, P를 쥔 writer(적재·재관측·은퇴·병합)가 끝에서
+  `CALL feature.drain_feature_base_reprojection(limit, NULL)`(`feature_repo.drain_base_reprojection`)로 비운다 — 새 대표의
+  관측(이 표, 없으면 그 원천이 base를 쓴 다른 같은 kind Feature)을 base에 다시 투영한다. 관측 record가 현재 head이고
+  dataset이 활성일 때만.
+- 적재(`feature_repo._fan_out_provider_field_values`)는 claim Feature에 쓴 관측을 그 원천이 primary로 붙은 다른 같은 kind
+  Feature에도 보낸다 — 병합은 연결만 옮기고 claim은 loser에 남기 때문이다.
 
 ## 4. `provider_sync.provider_sync_state`
 

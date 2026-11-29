@@ -9,6 +9,17 @@
   값 `pet`을 지웠다(`freshness` 최대 3). 반려동물 동반 여부 한 줄 `pet_note`(소개정보)는 그대로다. 옛 저장값은 읽을 때
   버리고 다음 관광지 적재가 지운다. migration 없음.
 
+## 2026-11-29 — 다중 원천 Feature의 base는 대표 원천만 쓴다(ADR-133, alembic 462)
+
+- 병합 등으로 primary 원천이 둘 이상인 Feature에서 이름·좌표·주소·`place_kind`·`facility_info`(방문 안내)·`urls`가 원천
+  적재 순서에 따라 뒤집히던 결함을 고쳤다. base는 대표 원천(ADR-125)만 쓰고, 다른 원천의 관측(방문 안내 포함)은 원천별
+  보조 관측 `feature.feature_secondary_source_fields`에 남는다. 원천 하나인 Feature는 동작이 같다.
+- 대표 규칙이 철회되지 않은 primary를 먼저 본다(#1575 철회와 맞춤). 대표가 바뀌면(병합·연결 삭제·철회·철회 해제) 같은
+  적재·병합·은퇴 transaction 끝에서 새 대표의 값으로 다시 투영한다.
+- 병합된 원천을 다시 적재하면 그 관측이 loser뿐 아니라 master에도 간다(master의 대표면 base, 아니면 보조 관측).
+- 배포(462)가 기존 다중 원천 Feature(prod 817)의 보조 관측을 채우고 base가 섞인 Feature(prod 1)를 다시 투영한다.
+  공개 API·OpenAPI 변경 없음.
+
 ## 2026-11-29 — 국가유산 장소 이미지(유형 미확인, 내부 테스트 단계 — ADR-126 개정)
 
 - 공개 상세 `visitor_info`에 선택 목록 `unverified_images`(`UnverifiedPlaceImage` — 원본 URL·이름·출처·국가유산

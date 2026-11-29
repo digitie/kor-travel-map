@@ -3788,7 +3788,7 @@ async def _apply_provider_feature_field_patch(
     values, geometry_wkt = _provider_field_patch_payload(
         feature, feature_uuid=feature_uuid, parent_feature_id=parent_feature_id
     )
-    return await _apply_provider_field_values(
+    row_revision = await _apply_provider_field_values(
         session,
         # T-VN-39: 프로시저는 `CAST(:feature_id AS uuid)`로 받는다. `feature.feature_id`는
         # provider 라이브러리가 유도한 legacy `f_*`라 여기서 22P02다 — **정본 키는 이미
@@ -3801,6 +3801,96 @@ async def _apply_provider_feature_field_patch(
         values=values,
         geometry_wkt=geometry_wkt,
     )
+    await _fan_out_provider_field_values(
+        session,
+        claim_feature_id=feature_uuid,
+        feature_kind=feature.kind.value,
+        provider_dataset_id=provider_dataset_id,
+        source_membership=source_membership,
+        values=values,
+        geometry_wkt=geometry_wkt,
+    )
+    return row_revision
+
+
+_DRAIN_BASE_REPROJECTION_SQL: Final[str] = """
+CALL feature.drain_feature_base_reprojection(CAST(:limit AS integer), NULL)
+"""
+
+#: 한 번에 비우는 대기 Feature 수. 대표 교체는 병합·철회·연결 삭제뿐이라 보통 0~몇 건이다.
+_DRAIN_BASE_REPROJECTION_LIMIT: Final[int] = 10000
+
+
+async def drain_base_reprojection(session: AsyncSession) -> int:
+    """대표 원천이 바뀐 Feature의 base를 새 대표의 관측으로 다시 투영한다(ADR-133 결정 5).
+
+    대표가 바뀌면 DB 행 trigger가 Feature를 대기열(``feature.feature_base_reprojection_queue``)에
+    넣는다. 재투영은 protocol gate P를 맨 먼저 잡아야 해서 trigger가 아니라 P를 쥔 writer
+    (적재·병합·은퇴)가 transaction 끝에서 이것으로 한다. 다른 경로(관리자 SQL procedure 등)가 쌓은
+    것도 함께 비운다. 대기열이 비었으면 PK 색인 조회 한 번이다. commit은 호출자 책임.
+    """
+
+    await lock_feature_curation_write(session)
+    row = (
+        await session.execute(
+            text(_DRAIN_BASE_REPROJECTION_SQL), {"limit": _DRAIN_BASE_REPROJECTION_LIMIT}
+        )
+    ).mappings().one()
+    return int(row["o_reprojected"])
+
+
+#: 이 원천이 primary로 붙은 **다른** Feature(같은 kind). 병합은 연결만 master로 옮기고 claim은
+#: loser에 남긴다(claim은 INSERT 전용) — 그래서 병합된 원천의 관측은 claim이 가리키는 loser에만
+#: 닿고 master에는 닿지 않았다(prod 2026-11-29: 비대표 primary 819건 중 818건). ADR-133 결정 5.
+_OTHER_PRIMARY_FEATURES_SQL: Final[str] = """
+SELECT CAST(link.feature_id AS text) AS feature_id, f.row_revision
+FROM provider_sync.source_links AS link
+JOIN feature.features AS f ON f.feature_id = link.feature_id
+WHERE link.source_entity_key = :source_entity_key
+  AND link.source_role = 'primary'
+  AND link.feature_id <> CAST(:feature_id AS uuid)
+  AND f.kind = :feature_kind
+ORDER BY link.feature_id
+"""
+
+
+async def _fan_out_provider_field_values(
+    session: AsyncSession,
+    *,
+    claim_feature_id: str,
+    feature_kind: str,
+    provider_dataset_id: int,
+    source_membership: _ProviderSourceMembership,
+    values: str,
+    geometry_wkt: str,
+) -> None:
+    """같은 관측을 이 원천이 primary로 붙은 다른 Feature에도 보낸다(ADR-133 결정 5).
+
+    받는 쪽에서 무엇이 되는지는 procedure가 정한다 — 그 Feature의 대표 원천이면 base·effective,
+    아니면 원천별 보조 관측(``feature.feature_secondary_source_fields``). 원천이 Feature 하나에만
+    붙은 보통의 경우(전부의 99.8%)는 색인 조회 한 번으로 끝난다.
+    """
+
+    targets = (
+        await session.execute(
+            text(_OTHER_PRIMARY_FEATURES_SQL),
+            {
+                "source_entity_key": source_membership.source_entity_key,
+                "feature_id": claim_feature_id,
+                "feature_kind": feature_kind,
+            },
+        )
+    ).mappings().all()
+    for target in targets:
+        await _apply_provider_field_values(
+            session,
+            feature_id=str(target["feature_id"]),
+            provider_dataset_id=provider_dataset_id,
+            source_membership=source_membership,
+            expected_row_revision=int(target["row_revision"]),
+            values=values,
+            geometry_wkt=geometry_wkt,
+        )
 
 
 async def _apply_provider_field_values(
@@ -5260,6 +5350,8 @@ async def load_bundles(
             outcomes=chunk.stamps,
         )
         total = total.merge(FeatureLoadResult(geo_stamps_written=stamped))
+    if materialized:
+        await drain_base_reprojection(session)
     return total
 
 
@@ -5478,6 +5570,8 @@ async def reobserve_unchanged_source_entities(
             f"{len(missing)}개 원천 entity가 확인 뒤에 바뀌었다 "
             f"(예: {sorted(missing)[:3]}) — 이 chunk를 되돌리고 다음 실행이 다시 확인한다."
         )
+    # 재관측이 철회를 풀면 대표가 바뀔 수 있다(ADR-133 결정 4·5).
+    await drain_base_reprojection(session)
     return int(rows[0].heads_touched) if rows else 0
 
 
@@ -5541,6 +5635,7 @@ async def retire_features_absent_from_snapshot(
         source_entity_type=source_entity_type,
         entity_keys=newly_withdrawn,
     )
+    await drain_base_reprojection(session)
     return retired
 
 
@@ -5616,6 +5711,7 @@ async def retire_features_by_source_entity_ids(
             for entity_id in sorted(source_entity_ids)
         ],
     )
+    await drain_base_reprojection(session)
     return retired
 
 

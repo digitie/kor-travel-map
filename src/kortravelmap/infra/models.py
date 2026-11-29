@@ -2089,6 +2089,67 @@ class FeaturePrimarySourceRow(Base):
     provider: Mapped[str | None] = mapped_column(Text)
 
 
+class FeatureSecondarySourceFieldsRow(Base):
+    """``feature.feature_secondary_source_fields`` — 비대표 원천의 마지막 field 관측(462, ADR-133).
+
+    Feature의 base field는 대표 원천(:class:`FeaturePrimarySourceRow`)만 쓴다. 같은 Feature에
+    붙은 다른 원천의 관측은 provider patch payload 모양 그대로(field 단위 병합) 여기 남는다 —
+    보조 원천의 ``visitor_info``(``field_values -> 'place.facility_info' -> 'visitor_info'``)와
+    대표가 바뀔 때의 재투영 원천이다. 쓰기는 DB procedure·trigger뿐이다(런타임 권한은 SELECT).
+    연결(``source_links`` PK)이 사라지면 같이 지워지고, 병합이 연결을 옮기면 따라간다.
+    """
+
+    __tablename__ = "feature_secondary_source_fields"
+    __table_args__ = (
+        CheckConstraint(
+            "jsonb_typeof(field_values) = 'object' "
+            "AND jsonb_typeof(geometry_wkt) = 'object' "
+            "AND btrim(source_raw_payload_hash) <> ''",
+            name=conv("ck_feature_secondary_source_fields_shape"),
+        ),
+        ForeignKeyConstraint(
+            ["feature_id", "source_entity_key"],
+            [
+                "provider_sync.source_links.feature_id",
+                "provider_sync.source_links.source_entity_key",
+            ],
+            name=conv("fk_feature_secondary_source_fields_link"),
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    source_entity_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    provider_dataset_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_record_key: Mapped[str] = mapped_column(Text, nullable=False)
+    source_raw_payload_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    field_values: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    geometry_wkt: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class FeatureBaseReprojectionQueueRow(Base):
+    """``feature.feature_base_reprojection_queue`` — 대표 원천이 바뀐 Feature(462, ADR-133).
+
+    ``feature_primary_sources``의 대표가 다른 원천으로 바뀌면 DB 행 trigger가 넣고, protocol gate
+    P를 쥔 writer가 ``feature.drain_feature_base_reprojection``으로 비우며 base를 새 대표의 관측으로
+    다시 투영한다. 런타임 권한은 없다(procedure만).
+    """
+
+    __tablename__ = "feature_base_reprojection_queue"
+    __table_args__ = ({"schema": "feature"},)
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class PlaceAttributeRow(Base):
     """``feature.place_attributes`` — 공개 장소 속성 catalog(ADR-121, migration 446).
 

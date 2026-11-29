@@ -22,6 +22,7 @@ from tests.integration._owned_pg import (
     scalar_engines as scalar_engines,
 )
 from tests.integration._rev460 import with_460_patch_edit
+from tests.integration._rev462 import with_462_patch_edit
 from tests.integration.test_provider_base_update_first import _base, _patch, _seed, _snapshot
 from tests.integration.test_tvn36_override_lineage_spine import _constraint_name
 
@@ -29,9 +30,14 @@ pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 _PROTOCOL_CLASS = 1369104691
 _PROTOCOL_OBJECT = 115
-# 460(ADR-126)이 facility_info 대입 한 곳을 바꿨다 — 426 본문 위에 그 바늘을 얹는다.
-_EXPECTED_BODY = with_460_patch_edit(
-    (_ROOT / "alembic/versions/_426_provider_patch_protocol_entry.sql").read_text().split("$$")[1]
+# 460(ADR-126)이 facility_info 대입 한 곳을, 462(ADR-133)가 대표 원천 gate를 더했다 — 426
+# 본문 위에 그 바늘들을 차례로 얹는다.
+_EXPECTED_BODY = with_462_patch_edit(
+    with_460_patch_edit(
+        (_ROOT / "alembic/versions/_426_provider_patch_protocol_entry.sql")
+        .read_text()
+        .split("$$")[1]
+    )
 )
 
 

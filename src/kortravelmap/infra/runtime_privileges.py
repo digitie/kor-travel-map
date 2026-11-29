@@ -78,6 +78,8 @@ _FEATURE_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "feature_cluster_points": ("SELECT",),
     # 459(ADR-125): Feature 대표 원천. DB trigger만 쓰고 관리자 목록·nearby가 읽는다.
     "feature_primary_sources": ("SELECT",),
+    # 462(ADR-133): 대표가 아닌 원천의 field 관측. DB procedure·trigger만 쓰고 정합성 검사가 읽는다.
+    "feature_secondary_source_fields": ("SELECT",),
     # 446(ADR-121): 장소 속성 catalog는 migration이 심고 공개 API는 읽기만 한다.
     "place_attributes": ("SELECT",),
     "dataset_place_attributes": ("SELECT",),
@@ -344,6 +346,8 @@ _PROTECTED_FEATURE_TABLES = frozenset(
         "feature_creation_origins",
         "features",
         "feature_base_field_values",
+        # 462(ADR-133): 대표 교체 재투영 대기열. trigger가 넣고 drain procedure만 비운다.
+        "feature_base_reprojection_queue",
         "provider_field_shadow_policies",
         "provider_field_shadow_candidates",
         "feature_state_transitions",
@@ -476,6 +480,10 @@ _STATE_OWNER_FUNCTION_ACL = (
     "GRANT EXECUTE ON PROCEDURE feature.revoke_feature_field_overrides(...) TO ktm_feature_runtime",
     "GRANT EXECUTE ON PROCEDURE feature.transition_admin_feature_state(...) TO ktm_feature_runtime",
     "GRANT EXECUTE ON PROCEDURE feature.reactivate_admin_feature_state(...) TO ktm_feature_runtime",
+    # 462(ADR-133): 대표가 바뀐 Feature의 base 재투영 대기열을 P를 쥔 writer가 비운다.
+    "REVOKE ALL ON PROCEDURE feature.drain_feature_base_reprojection(...) FROM PUBLIC",
+    "GRANT EXECUTE ON PROCEDURE feature.drain_feature_base_reprojection(...) "
+    "TO ktm_feature_runtime",
 )
 
 _AUDIT_WRITER_FUNCTION_ACL = (
@@ -956,6 +964,7 @@ _OPTIONAL_ROUTINES: Mapping[str, str] = {
     "feature.record_provider_field_candidates": "410_provider_field_shadow",
     "ops.lock_scoped_feature_write_protocol": "411_scoped_feature_write_kernel",
     "feature.record_mcst_theme_transition_event": "448_mcst_theme_transition",
+    "feature.drain_feature_base_reprojection": "462_representative_base_writes",
 }
 
 #: 인벤토리가 지목하는 루틴 전부. `db.py`의 head 전용 preflight 목록과 달리 이것은

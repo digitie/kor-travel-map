@@ -188,6 +188,16 @@
    버렸다 — 이름 → 코드 순으로 읽는다. 읽기 투영이라 재적재 없이 반영되므로 축제 투영 판을 `event-visitor-info-v3`(ETag)로
    올렸다. 관광지 제0유형은 적재 때 만들어지므로 다음 관광지 run부터.
 
+## 개정 2026-11-29 — 원천↔원천: 대표 원천의 방문 안내가 base, 다른 원천의 것은 보조(ADR-133, alembic 462)
+
+- 개정 2026-11-29(후속 3건)의 2는 override↔원천만 정했다. 한 place에 primary 원천이 둘 이상이면 각 원천의 provider patch가 `facility_info`
+  (그 안의 `visitor_info`)를 적재 순서대로 덮었다. 이제 base(`facility_info.visitor_info` 포함)는 대표 원천(ADR-125)만
+  쓰고, 다른 원천의 `visitor_info`는 원천별 보조 관측 `feature.feature_secondary_source_fields`의
+  `field_values -> 'place.facility_info' -> 'visitor_info'`로 남는다(ADR-133 결정 2·3). 공개 노출은 ADR-131(#1587)의
+  `visitor_info_supplements` 계약에 provider 원천 항목을 더하는 후속(`T-SECONDARY-VISITOR-INFO`)이다.
+- 아래 개정 2026-11-30(반려동물 op 제거)과 독립이다 — 보조 관측은 provider patch payload 그대로라, 지운 `pet_policy`가
+  옛 비대표 관측에 남아 있어도 공개 경로가 없고, 후속 공개 때 `PlaceVisitorInfo`로 읽으면 같은 읽기 shim이 버린다.
+
 ## 개정 2026-11-30 — TourAPI 반려동물(`KorPetTourService2`) op 제거 (소유자 결정)
 
 1. **결정.** 소유자가 TourAPI 반려동물 동반여행 서비스(`KorPetTourService2` — 서비스 목록 `areaBasedList2` +

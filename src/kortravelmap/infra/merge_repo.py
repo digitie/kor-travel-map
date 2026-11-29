@@ -38,7 +38,10 @@ from kortravelmap.core.events import compare_event_occurrences
 from kortravelmap.core.scoring import MasterCandidate, select_master, source_priority
 from kortravelmap.dto import EventDetail
 from kortravelmap.infra.curation_link_basis import trusted_basis_sql
-from kortravelmap.infra.feature_repo import lock_feature_curation_write
+from kortravelmap.infra.feature_repo import (
+    drain_base_reprojection,
+    lock_feature_curation_write,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -1093,6 +1096,8 @@ async def apply_feature_merge(
             {"review_id": review_id, "merged_by": merged_by, "reason": reason},
         )
         queue_updated = bool(result.fetchall())
+    # loser 연결이 더 오래됐으면 master의 대표가 loser 원천이 된다 — base도 따라간다(ADR-133).
+    await drain_base_reprojection(session)
     return MergeOutcome(
         master_feature_id=master_id,
         loser_feature_id=loser_id,
