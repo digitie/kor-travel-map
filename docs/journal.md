@@ -161,7 +161,6 @@
   221,853 → 203,303 B(여유 약 21.5 KB).
 - 도구가 상대 링크로 거절한 닫힌 절(`T-VN-41F1D-D2`·`T-VN-H34`·`T-MAP-02`·`T-READ-01`·`T-READ-02`)과 fence 경계로 STOP인
   절은 두었다. journal(196,673 B)은 여유 28 KB라 분리하지 않았다.
-||||||| parent of 44d247da7 (fix(dagster): dedup refresh가 비교 동안 transaction을 쥐지 않게·정합성 보고가 dedup 실패에 끊기지 않게)
 
 ## 2026-11-28 — 등산 코스 적재와 구간 은퇴를 한 transaction으로(완료 seal 불일치 수정)
 
