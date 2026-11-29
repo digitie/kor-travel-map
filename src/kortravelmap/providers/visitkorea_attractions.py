@@ -32,9 +32,9 @@
 라이선스
 --------
 
-TourAPI 콘텐츠는 항목마다 공공누리 유형(``cpyrhtDivCd``: Type1 출처표시 / Type3 출처표시·변경금지)을
-갖는다. 이미지·설명은 원본 그대로만 참조하고(가공 없음), 출처(한국관광공사)와 유형을
-``facility_info``에 남긴다.
+TourAPI 콘텐츠는 항목마다 공공누리 유형(``cpyrhtDivCd``: Type1 출처표시 /
+Type3 출처표시·변경금지 등 ``Type0``~``Type4``)을 갖는다. 이미지·설명은 원본
+그대로만 참조하고(가공 없음), 출처(한국관광공사)와 유형을 ``facility_info``에 남긴다.
 """
 
 from __future__ import annotations
@@ -494,7 +494,24 @@ TOURAPI_PET_FIELDS: Final[dict[str, str]] = {
 TOURAPI_MAX_IMAGES: Final[int] = 20
 """한 관광지에 남기는 추가 이미지 상한(원천 순서 앞에서부터)."""
 
-_KOGL_TYPE_BY_CODE: Final[dict[str, int]] = {"Type1": 1, "Type2": 2, "Type3": 3, "Type4": 4}
+_KOGL_TYPE_BY_CODE: Final[dict[str, int]] = {
+    "Type0": 0,
+    "Type1": 1,
+    "Type2": 2,
+    "Type3": 3,
+    "Type4": 4,
+}
+"""TourAPI ``cpyrhtDivCd`` → 공공누리 유형.
+
+제0유형(자유이용)은 2026-01-28 공공누리 개편으로 생긴 유형이다. 원천이 그 코드를
+내면 담는다(이용 조건은 ``kogl_license``가 유형에서 정한다). 표시 여부는 소비자
+몫이다(PinVi ADR-080). 여기 없는 코드는 담지 않는다(fail-closed).
+"""
+
+
+def tourapi_kogl_type(code: object) -> int | None:
+    """TourAPI 공공누리 코드(``Type0``~``Type4``) → 유형. 모르는 값이면 ``None``."""
+    return _KOGL_TYPE_BY_CODE.get(str(code or "").strip())
 
 _CONTENT_TYPE_RANK: Final[dict[str, int]] = {"12": 0, "14": 1, "28": 2}
 """같은 우선 등급 안에서 관광지(12) → 문화시설(14) → 레포츠(28) 순으로 상세를 받는다."""
@@ -647,7 +664,7 @@ def _tourapi_images(
     images: list[PlaceImage] = []
     seen: set[str] = set()
     primary_url = http_url(primary)
-    primary_kogl = _KOGL_TYPE_BY_CODE.get((license_code or "").strip())
+    primary_kogl = tourapi_kogl_type(license_code)
     if primary_url is not None and primary_kogl is not None:
         seen.add(primary_url)
         images.append(
@@ -663,7 +680,7 @@ def _tourapi_images(
         if not isinstance(row, Mapping) or len(images) >= TOURAPI_MAX_IMAGES:
             continue
         url = http_url(row.get("originimgurl"))
-        kogl = _KOGL_TYPE_BY_CODE.get(str(row.get("cpyrhtDivCd") or "").strip())
+        kogl = tourapi_kogl_type(row.get("cpyrhtDivCd"))
         if url is None or kogl is None or url in seen:
             continue  # 이용 조건을 모르는 이미지는 담지 않는다(fail-closed)
         seen.add(url)

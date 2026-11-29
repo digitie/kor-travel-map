@@ -64,6 +64,22 @@ def _event_etag(revision: int) -> str:
 _EVENT_ETAG_7 = _event_etag(7)
 
 
+def test_event_projection_version_is_pinned() -> None:
+    """축제 visitor_info 투영 판은 고정값이다 — 투영 규칙을 바꾸면 판과 이 시험을 함께 올린다.
+
+    ``_event_etag``는 기대값을 같은 상수로 계산하므로 판을 올리지 않아도 통과한다. 이 시험이
+    "투영은 바꿨는데 판은 그대로(배포 뒤 304로 옛 응답 유지)"를 잡는다(v3: 공공누리 0·2·4 이미지).
+    """
+    import hashlib
+
+    from kortravelmap.api.routers import features as features_mod
+
+    assert features_mod._EVENT_VISITOR_INFO_PROJECTION == "event-visitor-info-v3"
+    expected = hashlib.sha256(b"|event-visitor-info-v3").hexdigest()[:16]
+    assert features_mod._event_projection_digest(None) == expected
+    assert f'"7-{expected}"' == _EVENT_ETAG_7
+
+
 def _expected_uuid(feature_id: str) -> str:
     """mock resolver가 돌려줄 결정적 uuid — **테스트 편의 규약**이지 계약이 아니다.
 

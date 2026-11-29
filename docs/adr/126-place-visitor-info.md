@@ -128,3 +128,15 @@
    채우려면 해당 dataset을 강제 재투영(저장 raw로 bundle을 다시 만들어 hash와 무관하게 쓰기)하는 경로가 필요한데, 지금
    그런 경로는 축제·일부 dataset에만 있다 — 필요해지면 별도 결정으로 제안한다(이 개정 범위 밖).
    공개 계약 변경은 전부 additive(`truncated_fields`·`freshness`, 스키마 `VisitorInfoFreshness`) — user·admin OpenAPI 재고정.
+
+## 개정 2026-11-29 — TourAPI 공공누리 제0유형 매핑·축제 이미지 제0·2·4유형 (PinVi ADR-080 짝)
+
+1. TourAPI `cpyrhtDivCd` → 공공누리 유형 매핑을 `Type0`~`Type4`로 넓혔다(`visitkorea_attractions.tourapi_kogl_type`, 관광지·축제
+   공용). 그 밖의 값은 종전처럼 담지 않는다(fail-closed). 대소문자는 원천 그대로만(`Type2`, `type2`는 버림) — PinVi 옛 평면 키
+   경로는 소문자로 접지만 Map이 싣는 값은 늘 `TypeN`이라 차이가 없다.
+2. **TourAPI가 실제로 `Type0`을 내는지는 확인하지 못했다**(python-visitkorea-api `display.py`도 Type1~4만 안다). 제0유형은
+   2026-01-28 공공누리 개편으로 생긴 유형이라 매핑만 미리 둔다 — 원천이 `Type0`을 내면 제0유형(변경·상업 허용)으로 담고,
+   표시는 소비자(PinVi ADR-080)가 정한다.
+3. 축제 `visitor_info`는 저장 `license`를 이름(1·3)으로만 읽어 원천 코드 그대로 저장된 `Type0`·`Type2`·`Type4` 대표 이미지를
+   버렸다 — 이름 → 코드 순으로 읽는다. 읽기 투영이라 재적재 없이 반영되므로 축제 투영 판을 `event-visitor-info-v3`(ETag)로
+   올렸다. 관광지 제0유형은 적재 때 만들어지므로 다음 관광지 run부터.

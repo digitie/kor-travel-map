@@ -1,3 +1,25 @@
+## 2026-11-29 — TourAPI 공공누리 제0유형 매핑 + 축제 이미지 제2·4·0유형(PinVi ADR-080 짝)
+
+- 배경: PinVi 소유자 결정(2026-11-29 "상용서비스 예정없고, 0유형 허용") — PinVi가 제0·2·4유형 이미지를 표시한다(PinVi
+  ADR-080, 상용화하면 2·4를 env로 다시 숨김). 표시 판단은 PinVi 몫이고 Map은 유형을 정확히 담기만 한다.
+- 확인: `dto/visitor_info.py` `ContentLicense`·`kogl_license`는 0~4 모두 허용(변경·상업 허용 값은 유형에서 결정).
+  관광지(`visitkorea_attractions._tourapi_images`)는 `Type1~4`를 담았지만 `Type0`(2026-01-28 공공누리 개편 신설)을 버렸고,
+  축제(`visitkorea.festival_visitor_info`)는 저장 `license`를 이름(1·3)으로만 읽어 원천 코드 그대로 저장된 `Type2`·`Type4`·
+  `Type0` 이미지를 버렸다.
+- 수정: `tourapi_kogl_type()`(`Type0`~`Type4`, 그 밖은 fail-closed)을 관광지·축제가 함께 쓴다. 축제는 이름 → 코드 순으로
+  읽는다(읽기 투영이라 재적재 없이 반영). 관광지 제0유형은 `visitor_info`가 적재 때 만들어지므로 다음 관광지 run부터.
+  저장 모양·OpenAPI·migration 변경 없음. python-visitkorea-api `copyright_display_info`는 아직 Type1~4만 안다(Type0은
+  "unknown"으로 보존) — Map은 그 표시 helper를 쓰지 않아 영향 없다.
+- 시험: unit `test_tourapi_detail_ops`(Type0·2·4 담고 Type5 버림, 허용 값), `test_providers_visitkorea`(축제 이름·코드 5유형,
+  모르는 값 버림).
+- 축제 ETag 판: 축제 `visitor_info`는 읽기 투영이라 이미지 0·2·4가 더해지면 같은 `row_revision`에서 응답이 바뀐다 —
+  `_EVENT_VISITOR_INFO_PROJECTION`을 `event-visitor-info-v3`으로 올렸다(#1580 v2 위). 판 문자열과 digest를 고정하는
+  `test_event_projection_version_is_pinned`를 더했다(`_event_etag` helper는 같은 상수로 기대값을 계산해 판 미변경을 못 잡는다).
+- Type0 근거 한계: **TourAPI가 실제로 `Type0`을 내는지는 확인하지 못했다**(python-visitkorea-api `display.py`도 Type1~4만
+  안다). 매핑은 fail-closed라 무해해 유지한다 — 원천이 `Type0`을 내면 제0유형으로 담고 PinVi가 표시한다.
+- 대소문자: Map은 원천 코드를 대소문자 그대로(`Type2`만) 읽고 `type2`는 버린다. PinVi 옛 평면 키 경로는 소문자로 접어
+  읽는다(`type2`도 2) — Map이 싣는 값은 늘 `TypeN`이라 실제 차이는 없다.
+
 ## 2026-11-29 — 방문 안내(ADR-126) 후속 3건: 잘림 표시·override 원천 소유·신선도
 
 - 잘림: provider 다섯 곳이 상한(8,000/2,000자)에서 몰래 잘랐다(`clean_text(limit=)`·국가유산·축제 슬라이스). 이제

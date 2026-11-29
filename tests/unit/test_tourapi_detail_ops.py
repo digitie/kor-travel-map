@@ -211,6 +211,25 @@ def test_overview_and_primary_image_join_visitor_info_first() -> None:
     assert info.images[0].caption is None
 
 
+def test_every_kogl_type_code_is_kept_with_its_terms() -> None:
+    """``Type0``(2026-01-28 신설 자유이용)~``Type4``를 담는다.
+
+    표시 여부는 소비자 몫이다(PinVi ADR-080).
+    """
+    ops = _ops(
+        images=[
+            {"originimgurl": f"http://tong.visitkorea.or.kr/{code}.jpg", "cpyrhtDivCd": code}
+            for code in ("Type0", "Type2", "Type4", "Type5")
+        ]
+    )
+    info = tourapi_visitor_info(ops)
+    assert info is not None
+    assert [
+        (i.license.kogl_type, i.license.commercial_allowed, i.license.derivatives_allowed)
+        for i in info.images
+    ] == [(0, True, True), (2, False, True), (4, False, False)]
+
+
 def test_primary_image_with_unknown_license_is_dropped() -> None:
     info = tourapi_visitor_info(
         None, primary_image="http://tong.visitkorea.or.kr/p.jpg", license_code=None

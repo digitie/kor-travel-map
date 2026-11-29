@@ -1047,7 +1047,8 @@ def _with_trip_card_route(
 
 #: event 읽기 투영(축제 visitor_info) 판. 투영 규칙이 바뀌면 올린다 — ETag가 바뀐다.
 #: v2(2026-11-29): 소개문 상한 초과를 ``truncated_fields``로 표시한다.
-_EVENT_VISITOR_INFO_PROJECTION: Final = "event-visitor-info-v2"
+#: v3(2026-11-29): 대표 이미지를 공공누리 제0·2·4유형 코드로도 읽는다(종전 1·3 이름만).
+_EVENT_VISITOR_INFO_PROJECTION: Final = "event-visitor-info-v3"
 
 
 def _event_projection_digest(digest: str | None) -> str:
