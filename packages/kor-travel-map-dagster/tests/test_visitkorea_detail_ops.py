@@ -8,6 +8,7 @@ fetcher 테스트는 ``visitkorea`` 모듈 대역을 심는다. 대역 메서드
 
 from __future__ import annotations
 
+import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -161,6 +162,27 @@ async def test_before_call_counts_only_calls_actually_sent(fake: type[_FakeClien
     assert sent.count("intro") == 2  # 한도 응답까지 두 건 — "3"은 부르지 않았다
     assert sent.count("images") == 20  # 연속 20회 실패로 멈췄다 — 나머지 10건은 예약 안 함
     assert len([c for c in _FakeClient.instances[0].calls if c[0] == "images"]) == 20
+
+
+async def test_ledger_hook_failure_stops_the_op_and_keeps_what_was_received(
+    fake: type[_FakeClient],
+) -> None:
+    # 장부(KV) 쓰기가 깨지면 한도를 지킬 수 없다 — 더 부르지 않되 이미 받은 상세는 버리지 않는다.
+    hook_calls: list[str] = []
+
+    def _hook(op: str) -> None:
+        hook_calls.append(op)
+        if op == "intro" and hook_calls.count("intro") == 2:
+            raise RuntimeError("kvs down")
+
+    result = await fetch_visitkorea_detail_ops(
+        _SETTINGS, {"intro": _req("1", "2", "3"), "images": _req("1")}, before_call=_hook
+    )
+
+    assert result["intro"] == {"1": {"usetime": "상시 1"}}  # 첫 건은 남는다
+    intro_calls = [c for c in _FakeClient.instances[0].calls if c[0] == "intro"]
+    assert intro_calls == [("intro", "1")]  # 예약 실패 뒤로는 부르지 않는다
+    assert set(result["images"]) == {"1"}  # 다른 op은 제 장부 예약이 되면 계속한다
 
 
 async def test_no_requests_open_no_client(fake: type[_FakeClient]) -> None:
@@ -458,3 +480,74 @@ def test_ledger_writers_share_one_single_run_pool() -> None:
         )
     }
     assert pools == {assets.GEO_HEAVY_POOL}
+
+
+# -- 실제 provider 예외가 정지 로직을 지나는가 ----------------------------------------------------
+
+
+class _GatewaySession:
+    """실제 provider client에 꽂는 HTTP 대역 — 오퍼레이션별 평면 게이트웨이 오류를 돌려준다.
+
+    응답 모양은 2026-11-29 prod 실측(KorService2/detailImage2 + subImageYN)과 같다:
+    HTTP 200 + ``{"responseTime", "resultCode", "resultMsg"}``(``response.header`` 없음).
+    """
+
+    def __init__(self, codes: dict[str, tuple[str, str]]) -> None:
+        self.codes = codes
+        self.calls: list[str] = []
+
+    async def get(self, url: str, **kwargs: Any) -> Any:  # 실물 호출: get(url, params=, timeout=)
+        del kwargs
+        operation = url.rsplit("/", 1)[-1]
+        self.calls.append(operation)
+        code, message = self.codes[operation]
+        payload = {
+            "responseTime": "2026-11-29T15:10:29.695",
+            "resultCode": code,
+            "resultMsg": message,
+        }
+        return SimpleNamespace(status_code=200, text=json.dumps(payload), json=lambda: payload)
+
+
+async def test_real_provider_flat_gateway_errors_drive_the_stop_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    visitkorea = pytest.importorskip("visitkorea")
+    session = _GatewaySession(
+        {
+            # 평면 10(request) — 항목 실패, 연속 20회에서 그 op만 멈춘다.
+            "detailImage2": ("10", "INVALID_REQUEST_PARAMETER_ERROR(subImageYN)"),
+            # 평면 30(auth) — 첫 건에서 그 op을 멈춘다.
+            "detailIntro2": ("30", "SERVICE_KEY_IS_NOT_REGISTERED_ERROR"),
+            # 평면 22(rate_limit) — 첫 건에서 그 op을 멈춘다.
+            "detailWithTour2": ("22", "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR"),
+        }
+    )
+    real_client, real_hub = visitkorea.KrTourApiClient, visitkorea.TourApiHubClient
+    # 실물 client·hub에 HTTP 대역만 꽂는다(TPS 상한은 시험 시간을 위해 넉넉히).
+    monkeypatch.setattr(
+        visitkorea,
+        "KrTourApiClient",
+        lambda service_key: real_client(service_key, session=session, max_rps=1000.0),
+    )
+    monkeypatch.setattr(
+        visitkorea,
+        "TourApiHubClient",
+        lambda service_key: real_hub(service_key, session=session, max_rps=1000.0),
+    )
+    ids = [str(n) for n in range(25)]
+    sent: list[str] = []
+
+    result = await fetch_visitkorea_detail_ops(
+        _SETTINGS,
+        {"images": _req(*ids), "intro": _req(*ids), "accessibility": _req(*ids)},
+        before_call=sent.append,
+    )
+
+    assert result == {"images": {}, "intro": {}, "accessibility": {}}
+    assert session.calls.count("detailImage2") == 20
+    assert session.calls.count("detailIntro2") == 1
+    assert session.calls.count("detailWithTour2") == 1
+    assert sent.count("images") == 20
+    assert sent.count("intro") == 1
+    assert sent.count("accessibility") == 1

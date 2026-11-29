@@ -251,6 +251,25 @@ async def test_details_stop_at_the_daily_limit(fake: type[_FakeClient]) -> None:
     assert len(reserved) == 2
 
 
+async def test_ledger_hook_failure_stops_details_and_keeps_received(
+    fake: type[_FakeClient],
+) -> None:
+    calls = 0
+
+    def _hook() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("kvs down")
+
+    details = await fetch_visitkorea_attraction_details(
+        _SETTINGS, ["1", "2", "3"], before_call=_hook
+    )
+
+    assert details == {"1": ("설명 1", "")}  # 받은 것은 지킨다
+    assert fake.instances[0].detail_calls == ["1"]  # 예약 실패 뒤로는 부르지 않는다
+
+
 async def test_no_detail_upstream_is_stored_as_received_empty(fake: type[_FakeClient]) -> None:
     # 원천에 상세가 없다는 답은 "받았다"로 남겨야 매 run 예산을 다시 쓰지 않는다.
     fake.detail_errors = {"2": "no_data", "3": "server"}
