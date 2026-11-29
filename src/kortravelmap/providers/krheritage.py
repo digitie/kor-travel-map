@@ -606,7 +606,7 @@ def _stripped(value: object) -> str | None:
 
 
 def _source_license_code(value: object) -> str | None:
-    """``imageNuri`` 원값. 64자를 넘는 값은 코드가 아니므로 자르지 않고 비운다(원값은 raw에 남는다)."""
+    """``imageNuri`` 원값. 64자를 넘는 값은 코드가 아니라 자르지 않고 비운다(원값은 raw에)."""
     code = _stripped(value)
     return code if code is not None and len(code) <= _IMAGE_CODE_MAX else None
 
@@ -739,11 +739,11 @@ async def _heritage_item_to_bundle(
     content = getattr(item, "content", None)
     if content is not None:  # 없으면 키를 두지 않는다(옛 payload hash 유지)
         raw_data["content"] = content
-    # 이미지를 담는 적재(설정 on — fetcher가 장소마다 이미지 목록을 받았다)는 받은 목록을 빈 목록까지
-    # 기록한다. provider ``HeritageDetail.images`` 기본값도 빈 tuple이라 "받았는데 비었다"와 "받지
-    # 않았다"는 값으로 가를 수 없다 — 그래서 기록 여부를 설정에 묶는다. 켜고 끈 상태가 payload hash에
-    # 실려, 대표 이미지만 있는 장소도 켤 때 다시 쓰이고 끌 때 저장값에서 지워진다. 끈 적재는 키가
-    # 없다(옛 payload hash).
+    # 이미지를 담는 적재(설정 on — fetcher가 장소마다 목록을 받았다)는 받은 목록을 빈 목록까지
+    # 기록한다. provider ``HeritageDetail.images`` 기본값도 빈 tuple이라 "받았는데 비었다"와
+    # "받지 않았다"를 값으로 가를 수 없다 — 그래서 기록 여부를 설정에 묶는다. 켜고 끈 상태가
+    # payload hash에 실려, 대표 이미지만 있는 장소도 켤 때 다시 쓰이고 끌 때 저장값에서
+    # 지워진다. 끈 적재는 키가 없다(옛 payload hash).
     if include_unverified_images:
         raw_data["images"] = _heritage_image_raw(item)
     if raw_boundary_wkt is not None:

@@ -1089,9 +1089,9 @@ def _public_visitor_info(info: PlaceVisitorInfo) -> PlaceVisitorInfo | None:
 
     공개 ``GET /v1/features/{id}``만 이 투영을 거친다. 관리자·service-admin 상세(``admin_features``
     ``_detail_response``·``service_admin_features_detail``)는 인증된 운영자 화면이라 저장값
-    (``detail.facility_info.visitor_info``)을 그대로 보인다 — 끈 뒤 저장값이 실제로 지워졌는지 확인하는
-    자리이기도 하다(ADR-126 개정의 예외). Map은 이미지 호스트를 제한하지 않는다 — 표시 호스트 허용은
-    소비자(PinVi) 몫이다.
+    (``detail.facility_info.visitor_info``)을 그대로 보인다 — 끈 뒤 저장값이 실제로 지워졌는지
+    확인하는 자리이기도 하다(ADR-126 개정의 예외). Map은 이미지 호스트를 제한하지 않는다 —
+    표시 호스트 허용은 소비자(PinVi) 몫이다.
     """
     if not info.unverified_images or _unverified_images_allowed():
         return info

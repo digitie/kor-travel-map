@@ -1346,11 +1346,11 @@ async def _iter_krheritage_details(
 
     ``with_images``가 참이면 상세마다 이미지 목록(``search.images`` — ``SearchImageOpenapi``, 정확히
     HTTP 1건)을 더 받아 ``HeritageDetail.images``에 붙인다(ADR-126 개정 2026-11-29, 설정
-    ``allow_unverified_heritage_images``). 이미지 호출도 상세처럼 재시도 경계·계수를 지나지만 재시도까지
-    실패하면 **경고를 남기고 그 장소만 이미지 없이** 내보낸다(종목마다 실패 수 요약 경고). 내부
-    테스트용 이미지 하나가 설명문·좌표·주소를 포함한 국가유산 적재 전체를 멈추게 하지 않으려는
-    선택이다(ADR-126 개정). 그 장소는 이번 적재에서 빈 이미지 목록으로 기록되고 다음 적재가 다시
-    받는다.
+    ``allow_unverified_heritage_images``). 이미지 호출도 상세처럼 재시도 경계·계수를 지나지만
+    재시도까지 실패하면 **경고를 남기고 그 장소만 이미지 없이** 내보낸다(종목마다 실패 수 요약
+    경고). 내부 테스트용 이미지 하나가 설명문·좌표·주소를 포함한 국가유산 적재 전체를
+    멈추게 하지 않으려는 선택이다(ADR-126 개정). 그 장소는 이번 적재에서 빈 이미지 목록으로
+    기록되고 다음 적재가 다시 받는다.
     """
 
     call_budget = budget if budget is not None else upstream_retry.RetryBudget()

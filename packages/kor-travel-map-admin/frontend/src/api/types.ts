@@ -9587,7 +9587,7 @@ export interface components {
             urls: {
                 [key: string]: unknown;
             };
-            /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다("더 보기"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
+            /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다("더 보기"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — 운영 설정으로 끄면 비어 나온다)다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
             visitor_info?: components["schemas"]["PlaceVisitorInfo"] | null;
         };
         /**
@@ -13500,6 +13500,7 @@ export interface components {
          *     (원천이 늘면 값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지
          *     말고 ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.
          *     ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다 — "더 보기"는 원천 링크로 보낸다.
+         *     ``unverified_images``는 이용 조건 미확인이라 명시적으로 켠 소비자만 그린다.
          */
         PlaceVisitorInfo: {
             /** Accessibility */
@@ -13598,7 +13599,12 @@ export interface components {
              * Truncated Fields
              * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·accessibility·pet_policy)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).
              */
-            truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "accessibility" | "pet_policy")[];
+            truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "unverified_images" | "accessibility" | "pet_policy")[];
+            /**
+             * Unverified Images
+             * @description 이용 조건(공공누리 유형) 미확인 원본 이미지 — 내부 테스트 단계 한정(ADR-126 개정 2026-11-29). 정식 공개 전 운영 설정 ``KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES=false``로 끈다. 표시하는 소비자는 명시적으로 켜고, 출처(``attribution``)를 붙이고, 변경 없이 원본 비율로 그린다. 모르는 소비자는 무시한다. 순서는 원천 순서(대표 이미지가 있으면 맨 앞)다.
+             */
+            unverified_images?: components["schemas"]["UnverifiedPlaceImage"][];
             /**
              * Usage Hours
              * @description 이용·관람 시간 원문.
@@ -15468,6 +15474,56 @@ export interface components {
             name: string;
             /** Natural Key */
             natural_key: string;
+        };
+        /**
+         * UnverifiedPlaceImage
+         * @description 이용 조건(공공누리 유형)을 **확인하지 못한** 원본 참조 이미지 1장 — 내부 테스트 단계 한정.
+         *
+         *     ``PlaceImage``와 따로 둔다. ``PlaceImage.license``는 "유형이 확인됐다"는
+         *     불변식이고, 그 목록을 읽는 소비자는 이 불변식에 기대 그대로 그린다. 유형 미확인
+         *     이미지를 같은 목록에 섞으면 그 불변식이 깨지고, 새 상태를 모르는 소비자가 확인된
+         *     이미지처럼 그릴 수 있다. 따로 두면 모르는 소비자는 필드를 무시해 아무것도 그리지
+         *     않는다(fail-closed). 국가유산청 ``imageNuri`` 코드표가 확인되면 이 목록을 비우고
+         *     ``images``(확인된 ``ContentLicense``)로 옮긴다 — ADR-126 개정(2026-11-29).
+         *
+         *     조건을 모르므로 가장 엄격한 쪽(공공누리 제4유형과 같은 변경금지·상업적
+         *     이용금지)으로 다룬다.
+         */
+        UnverifiedPlaceImage: {
+            /**
+             * Attribution
+             * @description 출처 표시 문구(원천 기관명). 화면에 반드시 붙인다.
+             */
+            attribution: string;
+            /**
+             * Caption
+             * @description 원천 이미지 이름(없으면 null — 화면이 장소명으로 대체한다).
+             */
+            caption?: string | null;
+            /**
+             * Commercial Allowed
+             * @description 늘 false — 조건을 모르므로 상업적 이용을 허용하지 않는다.
+             * @default false
+             * @constant
+             */
+            commercial_allowed: false;
+            /**
+             * Derivatives Allowed
+             * @description 늘 false — 크롭·필터·재인코딩 없이 원본 비율로만 표시한다.
+             * @default false
+             * @constant
+             */
+            derivatives_allowed: false;
+            /**
+             * Source License Code
+             * @description 원천이 준 이용 조건 코드 원값(국가유산 ``imageNuri`` — ``A/F``·``B/F``…). 공공누리 유형과의 대응은 확인되지 않았다 — 해석하지 않는다.
+             */
+            source_license_code?: string | null;
+            /**
+             * Url
+             * @description 원본 이미지 URL(원천이 준 그대로). Map은 복사·썸네일을 만들지 않는다.
+             */
+            url: string;
         };
         /** VersionData */
         VersionData: {

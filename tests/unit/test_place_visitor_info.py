@@ -357,7 +357,8 @@ def test_representative_image_alone_is_kept_without_code() -> None:
 
 
 def test_switch_changes_payload_hash_even_without_listed_images() -> None:
-    """켜고 끈 상태가 payload hash에 실린다 — 끄면 저장값에서도 지워지고, 켜면 대표 이미지만 있어도 채워진다."""
+    """켜고 끈 상태가 payload hash에 실린다 — 끄면 저장값에서 지워지고, 켜면 대표 이미지만
+    있어도 채워진다."""
     item = _HeritageWithImages(_HeritageKey(), image_url=f"{_KHS}x.jpg")
     off = asyncio.run(heritage_items_to_bundles([item], fetched_at=_FETCHED))[0]
     on = asyncio.run(
