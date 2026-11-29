@@ -86,7 +86,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-27 ADR-128 — route 요약 additive(user·service·admin baseline 재고정).
     # 2026-11-29 ADR-126 후속 — visitor_info truncated_fields·freshness(user·admin 재고정).
     "openapi-diff-v1.json": (
-        "f5d0ac17d9e5e9f52d5b81b42e865837ae156fb3185b389adb61f3839027d258"
+        "e6075a54fb32680c75680f450591aad9e9eb8f53f4347d642e52e65c1c731b2f"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -108,7 +108,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-27 — containing-areas로 user·full 지문 갱신(pending 유지).
     # 2026-11-29 ADR-126 후속 — visitor_info 잘림·신선도로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "8b94a3c5cac3f6255b8ddffcfbadc714eff647eabaaf8fdd48d28a27a86ee618"
+        "0b33dea0a1b6a991768d5de50789099b436d2d4758123e958c17c6b8c4b79682"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

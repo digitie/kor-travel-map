@@ -2239,6 +2239,12 @@ BEGIN
         RAISE EXCEPTION 'feature % revision changed', p_feature_id USING ERRCODE = '40001';
     END IF;
 
+    -- 460 ADR-126: 운영자 값의 visitor_info는 override 원장(override_value)에도 남기지 않는다.
+    IF jsonb_typeof(p_values -> 'place.facility_info') = 'object' THEN
+        p_values := jsonb_set(
+            p_values, ARRAY['place.facility_info'],
+            (p_values -> 'place.facility_info') - 'visitor_info');
+    END IF;
     FOR v_field_path, v_value IN SELECT key, value FROM jsonb_each(p_values) LOOP
         SELECT * INTO v_registry FROM ops.feature_override_field_paths
         WHERE field_path = v_field_path;

@@ -132,10 +132,10 @@ assert _VISITOR_INFO_SPEC is not None
 assert _VISITOR_INFO_SPEC.loader is not None
 VISITOR_INFO = importlib.util.module_from_spec(_VISITOR_INFO_SPEC)
 _VISITOR_INFO_SPEC.loader.exec_module(VISITOR_INFO)
-#: 460(ADR-126)이 바꾼 바늘 — 루틴 이름 → (옛, 새).
+#: 460(ADR-126)이 바꾼 바늘 — 루틴 이름 → ((옛, 새), ...).
 _EDITED_BY_460 = {
-    signature.split("(", 1)[0]: (old, new)
-    for signature, (_sha, old, new) in VISITOR_INFO._ROUTINES.items()
+    signature.split("(", 1)[0]: edits
+    for signature, (_sha, edits) in VISITOR_INFO._ROUTINES.items()
 }
 
 
@@ -150,8 +150,7 @@ def test_head_is_exactly_revision_432_plus_the_reviewed_edits(name: str) -> None
         assert not re.search(rf"CREATE (?:FUNCTION|PROCEDURE) {re.escape(name)}\(", HEAD), name
         return
     body = _head_body(name)
-    if name in _EDITED_BY_460:  # 435 뒤의 460 편집을 먼저 되돌린다
-        old, new = _EDITED_BY_460[name]
+    for old, new in reversed(_EDITED_BY_460.get(name, ())):  # 435 뒤의 460 편집을 먼저 되돌린다
         assert body.count(new) == 1, (name, new[:60])
         body = body.replace(new, old, 1)
     retired = RETIREMENT._ROUTINES.get(name)

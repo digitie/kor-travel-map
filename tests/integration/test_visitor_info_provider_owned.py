@@ -12,12 +12,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from uuid import uuid4
 
+import httpx
 import pytest
+from kortravelmap.api import db as api_db
+from kortravelmap.api.app import create_app
+from kortravelmap.api.http_revision import revision_etag
+from kortravelmap.api.settings import ApiSettings
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kortravelmap.infra import admin_feature_repo
 from kortravelmap.infra.admin_feature_repo import (
     author_admin_feature_field_overrides,
     revoke_admin_feature_field_overrides,
@@ -64,6 +72,27 @@ async def _author(session: AsyncSession, seed: dict[str, object], facility: obje
     )
 
 
+async def _author_bypassing_python(
+    session: AsyncSession, seed: dict[str, object], facility: object
+) -> None:
+    """Python 경계(422)를 건너뛰고 DB procedure를 직접 부른다 — DB 방어선만 본다."""
+    command = await _open_domain_command(
+        session, actor=_ACTOR, operation="admin.feature.override.author"
+    )
+    await session.execute(
+        text(admin_feature_repo._AUTHOR_ADMIN_FEATURE_FIELD_OVERRIDES_SQL),
+        {
+            "feature_id": str(seed["feature"]),
+            "expected_row_revision": await _revision(session, seed),
+            "principal": _ACTOR,
+            "reason_code": "operator_correction",
+            "command_id": command,
+            "values": json.dumps({"place.facility_info": facility}, ensure_ascii=False),
+            "geometry_wkt": "{}",
+        },
+    )
+
+
 async def test_override_neither_freezes_nor_overwrites_visitor_info(scalar_engines) -> None:  # type: ignore[no-untyped-def]
     admin, runtime = scalar_engines
     seed = await _seed(admin, "place")
@@ -87,8 +116,17 @@ async def test_override_neither_freezes_nor_overwrites_visitor_info(scalar_engin
         await _gate(session)
         await _patch(session, seed, {"place.facility_info": {"note": "원천4", "visitor_info": _V1}})
         # Python 경계를 우회해 DB에 방문 안내를 보내도 운영자 값은 버려지고 현재 값이 남는다.
-        await _author(session, seed, {"note": "운영자2", "visitor_info": _V2})
+        await _author_bypassing_python(session, seed, {"note": "운영자2", "visitor_info": _V2})
         assert await _facility(session, seed) == {"note": "운영자2", "visitor_info": _V1}
+        # override 원장(감사·Overrides 표)에도 운영자 visitor_info가 남지 않는다.
+        assert await session.scalar(
+            text(
+                "SELECT override_value FROM ops.feature_overrides "
+                "WHERE feature_id=CAST(:feature AS uuid) AND field_path='place.facility_info' "
+                "AND status='active'"
+            ),
+            seed,
+        ) == {"note": "운영자2"}
         stored = await session.scalar(
             text(
                 "SELECT value_json FROM feature.feature_base_field_values "
@@ -124,3 +162,63 @@ async def test_patch_without_override_still_writes_whole_column(scalar_engines) 
         assert await _facility(session, seed) == {"note": "원천", "visitor_info": _V1}
         await _patch(session, seed, {"place.facility_info": {}})
         assert json.dumps(await _facility(session, seed)) == "{}"
+
+
+_PROXY = "visitor-460-local-proxy-credential-0000000000000"
+
+
+@pytest.mark.parametrize("route", ["field-overrides", "patch"])
+async def test_admin_routes_reject_operator_visitor_info_with_422(  # type: ignore[no-untyped-def]
+    scalar_engines, route
+) -> None:
+    """공개 관리자 라우트 둘(POST …/field-overrides·PATCH) 모두 422이고 원장·값이 그대로다."""
+    admin, runtime = scalar_engines
+    seed = await _seed(admin, "place")
+    async with AsyncSession(runtime) as session, session.begin():
+        await _gate(session)
+        await _patch(session, seed, {"place.facility_info": {"note": "원천", "visitor_info": _V1}})
+        revision = await _revision(session, seed)
+    app = create_app(
+        ApiSettings(
+            admin_proxy_secret=_PROXY,
+            admin_manual_feature_create_enabled=True,
+            admin_feature_create_token_sha256=hashlib.sha256(b"visitor-460").hexdigest(),
+            public_api_key_required=False,
+            vworld_api_key=None,
+        )
+    )
+
+    async def session_dependency():  # type: ignore[no-untyped-def]
+        async with AsyncSession(runtime) as session:
+            yield session
+
+    app.dependency_overrides[api_db.get_session] = session_dependency
+    headers = {
+        "X-Kor-Travel-Map-Admin-Proxy-Secret": _PROXY,
+        "X-Kor-Travel-Map-Actor": _ACTOR,
+        "Idempotency-Key": str(uuid4()),
+        "If-Match": revision_etag(revision),
+    }
+    facility = {"note": "운영자", "visitor_info": _V2}
+    url = "/v1/admin/features/" + str(seed["feature"])
+    if route == "patch":
+        method, body = "PATCH", {"reason": "visitor-460", "detail": {"facility_info": facility}}
+    else:
+        method = "POST"
+        url += "/field-overrides"
+        body = {"reason_code": "visitor-460", "values": {"place.facility_info": facility}}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app, raise_app_exceptions=False), base_url="http://test"
+    ) as client:
+        response = await client.request(method, url, headers=headers, json=body)
+    assert response.status_code == 422, response.text
+    assert "facility_info.visitor_info" in response.text
+    async with AsyncSession(admin) as session:
+        assert await _facility(session, seed) == {"note": "원천", "visitor_info": _V1}
+        assert await session.scalar(
+            text(
+                "SELECT count(*) FROM ops.feature_overrides "
+                "WHERE feature_id=CAST(:feature AS uuid)"
+            ),
+            seed,
+        ) == 0

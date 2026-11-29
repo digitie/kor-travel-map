@@ -106,7 +106,8 @@
    방문 안내가 굳는다"를 고쳤다. 관리자 detail 수정은 subtype 열 전부를 override로 남겨 `business_hours`만 고쳐도 굳었다.
    migration `460_visitor_info_provider_owned`: `apply_provider_feature_field_patch`는 `place.facility_info` override가 있어도
    `visitor_info` 키만 원천 값으로 바꾸고(원천이 빼면 지운다), `author_feature_field_overrides`는 운영자 값에서
-   `visitor_info`를 떼고 현재 값을 둔다. Python 경계(`_override_payload_for_change`)는 `detail.facility_info.visitor_info`가 든
+   `visitor_info`를 떼고 현재 값을 둔다(override 원장 `override_value`에도 남기지 않는다). Python 경계
+   (`author_admin_feature_field_overrides` — PATCH·수동 생성·`POST …/field-overrides` 공통)는 `facility_info.visitor_info`가 든
    operator 입력을 422로 **거부**한다(조용히 버리면 반영된 줄 안다). 근거: 방문 안내는 원천 기관 출처를 단 원문이라 운영자
    편집 대상이 아니다. 하위 키 override(`place.facility_info.visitor_info` field path)는 registry·materializer 전체를 바꾸는데
    얻는 것이 없어 택하지 않았다 — 운영자가 틀린 원천 안내를 숨겨야 하는 요구가 생기면 그때 별도 결정이다. 철회는 종전대로
@@ -118,5 +119,12 @@
    낸다. 나이 기반 만료는 두지 않는다 — 목록 수정 시각이 같으면 원천 값과 같고, 다르면 그 op이 우선 다시 받힌다(§6). 낡은
    값을 지우면 맞는 안내까지 사라진다(§6 그대로). 대신 **서비스 목록에서 빠진 관광지의 무장애·반려동물 저장값은 버린다**
    (§6 "후속: 빠지면 숨김"): 목록을 온전히 받은 run에서만, 목록이 비었으면 버리지 않는다. replay·목록 실패 run은 그대로다.
-   run 로그에 op별 "목록 이탈로 버림" 수. `freshness` 추가로 상세 op을 받은 관광지 feature가 다음 run에 한 번 갱신된다.
+   run 로그에 op별 "목록 이탈로 버림" 수(0이 아닐 때).
+   **기존 행은 바로 채워지지 않는다**(리뷰 정정): 관광지 payload hash는 `raw_data`만으로 계산되고 기존 행은 hash가
+   바뀔 때만 다시 쓰이며 관광지는 재투영 대상이 아니다. 그래서 `freshness`·`truncated_fields`는 그 행의 원천이 바뀌거나
+   상세 op을 새로 받거나(새 `fetched_on`이 raw를 바꾼다) 목록 이탈로 값을 버릴 때 처음 나타난다. 국가유산·박물관·휴양림
+   기존 행의 `truncated_fields`도 원천이 바뀔 때까지 비어 있다. 공개 계약 설명에 "`freshness`가 비어 있음 = 받은 적
+   없음 또는 배포 전에 받음", "`truncated_fields`가 비어 있음 = 자른 것이 없거나 배포 전 저장 행"을 적었다. 한 번에
+   채우려면 해당 dataset을 강제 재투영(저장 raw로 bundle을 다시 만들어 hash와 무관하게 쓰기)하는 경로가 필요한데, 지금
+   그런 경로는 축제·일부 dataset에만 있다 — 필요해지면 별도 결정으로 제안한다(이 개정 범위 밖).
    공개 계약 변경은 전부 additive(`truncated_fields`·`freshness`, 스키마 `VisitorInfoFreshness`) — user·admin OpenAPI 재고정.

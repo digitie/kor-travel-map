@@ -263,7 +263,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-VISITOR-INFO-FOLLOWUP — **방문 안내(ADR-126) 후속 3건 배포 확인 — 잘림 표시·override 원천 소유·신선도**
 
   migration 460·`truncated_fields`·`freshness`·서비스 목록 이탈 버림을 배포한 뒤 prod 읽기 전용으로 확인하고, 이미 굳은
-  override 행이 남는지 본다. PinVi "더 보기"·신선도 표시는 PinVi 저장소 일이다. 해제 조건은 acceptance.
+  override 행이 남는지 본다. 잔여: 서비스 목록 완전성 판정 빈틈(선언 0+부분 행·순회 중 삭제). 해제 조건은 acceptance.
 
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 

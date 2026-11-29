@@ -15,9 +15,10 @@ subtype 열 전부를 override로 남기므로(``_override_payload_for_change``)
 
 - ``apply_provider_feature_field_patch``: ``place.facility_info`` override가 있어도 ``visitor_info``
   키만은 원천 값으로 바꾼다(원천이 키를 빼면 지운다). 나머지 키는 종전대로 운영자 값이다.
-- ``author_feature_field_overrides``: 운영자 값에서 ``visitor_info``를 떼고 현재 값을 그대로 둔다.
-  Python 경계(``_override_payload_for_change``)는 ``visitor_info``가 든 operator 입력을 먼저
-  거부한다(422) — DB 쪽은 그 우회까지 막는 방어선이다.
+- ``author_feature_field_overrides``: 운영자 값에서 ``visitor_info``를 떼고(override 원장
+  ``override_value``에도 남기지 않는다) 현재 값을 그대로 둔다. Python 경계
+  (``author_admin_feature_field_overrides`` — PATCH·생성·``POST …/field-overrides`` 공통)는
+  ``visitor_info``가 든 operator 입력을 먼저 거부한다(422) — DB 쪽은 그 우회까지 막는 방어선이다.
 - ``revoke_feature_field_overrides``는 그대로다(원천 base 값 전체로 되돌린다 — 이미 맞다).
 
 데이터는 고치지 않는다. 이미 굳은 행은 그 원천의 다음 갱신 패치에서 풀린다(원천 payload가 같아
@@ -77,17 +78,28 @@ _AUTHOR_NEW: Final = """            facility_info = CASE
             ELSE place.facility_info
         END,"""
 
-#: 459 head의 본문 SHA-256. 다르면 아무것도 바꾸지 않고 멈춘다.
-_ROUTINES: Final[dict[str, tuple[str, str, str]]] = {
+_AUTHOR_LOOP_OLD: Final = """
+    FOR v_field_path, v_value IN SELECT key, value FROM jsonb_each(p_values) LOOP
+"""
+_AUTHOR_LOOP_NEW: Final = """
+    -- 460 ADR-126: 운영자 값의 visitor_info는 override 원장(override_value)에도 남기지 않는다.
+    IF jsonb_typeof(p_values -> 'place.facility_info') = 'object' THEN
+        p_values := jsonb_set(
+            p_values, ARRAY['place.facility_info'],
+            (p_values -> 'place.facility_info') - 'visitor_info');
+    END IF;
+    FOR v_field_path, v_value IN SELECT key, value FROM jsonb_each(p_values) LOOP
+"""
+
+#: 459 head의 본문 SHA-256과 바늘(옛, 새) 목록. 다르면 아무것도 바꾸지 않고 멈춘다.
+_ROUTINES: Final[dict[str, tuple[str, tuple[tuple[str, str], ...]]]] = {
     "feature.apply_provider_feature_field_patch(uuid,bigint,text,text,bigint,jsonb,jsonb)": (
         "771091f276613a690c5d16f4b0b7cacf635941dd50e30e9edabd7516efcc98be",
-        _PATCH_OLD,
-        _PATCH_NEW,
+        ((_PATCH_OLD, _PATCH_NEW),),
     ),
     "feature.author_feature_field_overrides(uuid,bigint,text,text,bigint,jsonb,jsonb)": (
         "c37ec5cb0782afe229cbe791e0e53032fb2ebf711341f0b1ae849888bde13e30",
-        _AUTHOR_OLD,
-        _AUTHOR_NEW,
+        ((_AUTHOR_LOOP_OLD, _AUTHOR_LOOP_NEW), (_AUTHOR_OLD, _AUTHOR_NEW)),
     ),
 }
 
@@ -188,12 +200,14 @@ _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
 
 
 def _edited(signature: str, body: str) -> str:
-    expected_sha, old, new = _ROUTINES[signature]
+    expected_sha, edits = _ROUTINES[signature]
     if hashlib.sha256(body.encode()).hexdigest() != expected_sha:
         raise RuntimeError("459 body changed: " + signature)
-    if body.count(old) != 1:
-        raise RuntimeError("460 edit anchor is not unique: " + signature)
-    return body.replace(old, new, 1)
+    for old, new in edits:
+        if body.count(old) != 1:
+            raise RuntimeError("460 edit anchor is not unique: " + signature)
+        body = body.replace(old, new, 1)
+    return body
 
 
 def _catalog(bind: Any, signature: str) -> Any:
@@ -203,9 +217,31 @@ def _catalog(bind: Any, signature: str) -> Any:
     return row
 
 
+_LOCK_TIMEOUT_CAP_MS: Final = 1000
+_STATEMENT_TIMEOUT_CAP_MS: Final = 30000
+
+
 def upgrade() -> None:
     bind = op.get_bind()
-    bind.execute(text("SELECT set_config('lock_timeout','5000',true)"))
+    # 435·458과 같은 관례: 기존 값과 상한 중 작은 값(0 = 무제한이면 상한)으로 줄이고 끝에 되돌린다.
+    settings = {
+        str(name): str(value)
+        for name, value in bind.execute(
+            text(
+                "SELECT name,setting FROM pg_settings "
+                "WHERE name IN ('lock_timeout','statement_timeout')"
+            )
+        ).all()
+    }
+    for name, cap in (
+        ("lock_timeout", _LOCK_TIMEOUT_CAP_MS),
+        ("statement_timeout", _STATEMENT_TIMEOUT_CAP_MS),
+    ):
+        prior = int(settings[name])
+        bind.execute(
+            text("SELECT set_config(:name,:value,true)"),
+            {"name": name, "value": str(min(prior, cap) if prior else cap)},
+        )
     bind.execute(text("SET ROLE " + _SCHEMA_OWNER))
     planned: list[tuple[str, Any, str]] = []
     for signature in _ROUTINES:
@@ -242,6 +278,8 @@ def upgrade() -> None:
             raise RuntimeError("460 replacement body differs from its plan: " + signature)
     if granted:
         bind.execute(text("REVOKE CREATE ON SCHEMA feature FROM " + _STATE_OWNER))
+    for name, value in settings.items():
+        bind.execute(text("SELECT set_config(:name,:value,true)"), {"name": name, "value": value})
     for statement in _UPGRADE_STATEMENTS:
         bind.execute(text(statement))
 

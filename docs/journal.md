@@ -17,6 +17,12 @@
 - 시험: unit(모델 자르기·표시·왕복·빈 판정, provider 잘림·신선도·목록 이탈, operator 거부), API(축제 잘림·저장 표시 노출),
   dagster(`fetched_on`), integration `test_visitor_info_provider_owned.py`(override 뒤 원천 갱신·삭제·DB 우회 입력·철회).
 - 배포 뒤 확인은 `T-VISITOR-INFO-FOLLOWUP`.
+- 적대 리뷰 2인 반영: (D1) 422가 PATCH에만 있어 `POST …/field-overrides`는 200이었고 `ops.feature_overrides.override_value`에
+  운영자 `visitor_info`가 남았다 → 검사를 `author_admin_feature_field_overrides`(세 경로 공통)로 올리고, 460 author 분기도
+  루프 전에 `p_values`의 그 키를 떼어 원장에 남지 않게(이중 방어). 공개 라우트 둘의 422 integration 시험. (문서) payload
+  hash는 raw_data뿐이라 기존 행은 원천 변경·상세 재수신 전까지 `freshness`·`truncated_fields`가 비어 있다 — ADR·acceptance·
+  공개 설명 정정. (배포 순서) Map 머지 → PinVi user+admin(pair) 재vendor → 회전. (잔여) 서비스 목록 완전성 빈틈은
+  acceptance 항목. 460 timeout은 435·458 관례(min(기존, 상한), 끝에 복원)로.
 
 ## 2026-11-29 — TourAPI 상세 하루 장부가 실제 Dagster instance에서 동작하지 않던 회귀(ADR-126)
 

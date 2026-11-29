@@ -1483,7 +1483,7 @@ export interface components {
             fees?: components["schemas"]["PlaceFee"][];
             /**
              * Freshness
-             * @description 따로 받는 묶음(TourAPI 상세)별 받은 날·원천 수정 시각·낡음. 받은 묶음만 있다 — 다른 원천은 비어 있다.
+             * @description 따로 받는 묶음(TourAPI 상세)별 받은 날·원천 수정 시각·낡음. 받은 묶음만 있다 — 다른 원천은 비어 있다. 비어 있음 = 받은 적 없음 또는 2026-11-29 배포 전에 받은 뒤 그 행이 다시 쓰이지 않음(신선함을 뜻하지 않는다).
              */
             freshness?: components["schemas"]["VisitorInfoFreshness"][];
             /** Images */
@@ -1536,7 +1536,7 @@ export interface components {
             transport?: string | null;
             /**
              * Truncated Fields
-             * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·accessibility·pet_policy)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없다.
+             * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·accessibility·pet_policy)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).
              */
             truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "accessibility" | "pet_policy")[];
             /**
