@@ -321,6 +321,7 @@ async def test_drop_mode_course_keeps_its_segments_out_of_superseded(
             "course-1": frozenset({"seg-c", "seg-d"}),
             "course-2": frozenset({"seg-e"}),
         },
+        present_source_entity_ids=frozenset({"seg-a", "seg-b", "seg-c", "seg-d", "seg-e", "seg-f"}),
     )
 
     await load_feature_bundles_for_dagster(
@@ -342,6 +343,9 @@ async def test_drop_mode_course_keeps_its_segments_out_of_superseded(
     assert isinstance(sent, SupersededSourceEntities)
     assert sent.source_entity_type == "knps_facility"
     assert sent.source_entity_ids == frozenset({"seg-a", "seg-b", "seg-e"})
+    # 원천에 있는 구간 집합은 drop과 무관하다 — drop된 코스의 구간(seg-c·d)은 원천에 있으니
+    # 부재 은퇴(T-HIKE-COURSE-FOLLOWUP d)에서도 남는다.
+    assert sent.present_source_entity_ids == superseded.present_source_entity_ids
 
 
 async def test_superseded_requires_authoritative_absent_retirement() -> None:

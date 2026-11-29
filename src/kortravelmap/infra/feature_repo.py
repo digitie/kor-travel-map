@@ -503,7 +503,10 @@ ON CONFLICT (source_entity_key) DO UPDATE SET
     last_seen_at = GREATEST(
         provider_sync.source_entities.last_seen_at,
         EXCLUDED.last_seen_at
-    )
+    ),
+    -- 원천에 다시 나타났다 — 철회를 푼다(461, T-HIKE-COURSE-FOLLOWUP b).
+    withdrawn_at = NULL,
+    withdrawal_reason = NULL
 """
 
 # source_records는 immutable raw snapshot이다. 재관측은 head만 갱신한다(ADR-087).
@@ -3095,7 +3098,19 @@ _NEARBY_COORD_DISTANCE_SQL: Final[str] = _NEARBY_COORD_SQL_BY_SORT["distance"]
 # ADR-017 — place는 무기한 유지). 이미 retired이면 건너뛴다.
 # source entity→dataset natural identity join을 사용한다. ``:keys`` 빈 배열이면 전체
 # 비활성화(snapshot이 비었음을 의미).
-_SOFT_DELETE_NOT_IN_SNAPSHOT_SQL: Final[str] = """
+#: 이 Feature를 아직 주장하는 다른 primary — 철회(461 ``withdrawn_at``)되지 않은 원천만 센다.
+#: 연결은 은퇴해도 남으므로 "연결이 있다"만 보면 먼저 철회된 원천이 나중 철회를 영영 막는다
+#: (T-HIKE-COURSE-FOLLOWUP b — 재인허가 병합·다른 dataset 순차 철회·chunk 분할 철회).
+_PRIMARY_STILL_CLAIMED_SQL: Final[str] = """SELECT 1
+    FROM provider_sync.source_links AS other
+    JOIN provider_sync.source_entities AS other_entity
+      ON other_entity.source_entity_key = other.source_entity_key
+    WHERE other.feature_id = f.feature_id
+      AND other.source_role = 'primary'
+      AND other.source_entity_key <> sl.source_entity_key
+      AND other_entity.withdrawn_at IS NULL"""
+
+_SOFT_DELETE_NOT_IN_SNAPSHOT_SQL: Final[str] = f"""
 SELECT DISTINCT f.feature_id, pd.provider_dataset_id
 FROM feature.features AS f
 JOIN provider_sync.source_links AS sl ON sl.feature_id = f.feature_id
@@ -3107,31 +3122,28 @@ WHERE f.lifecycle_state = 'active'
   AND pd.dataset_key = :dataset_key
   AND se.source_entity_type = :source_entity_type
   AND NOT (se.source_entity_id = ANY(CAST(:keys AS text[])))
-  -- ADR-121 결정 4: 이번 부재 대상 밖의 primary source가 하나라도 남은 Feature는 이 원천의
-  -- 부재로 내리지 않는다(병합으로 primary가 둘이 된 기존 Feature 포함). 같은 dataset의 다른
-  -- entity라도 snapshot에 있으면 남기고, 둘 다 빠지면 내린다(_WITHDRAWN_SOLE_SOURCE_SQL과 같은 꼴).
+  -- ADR-121 결정 4: 아직 Feature를 주장하는(철회되지 않은) 다른 primary가 남은 Feature는
+  -- 이 원천의 부재로 내리지 않는다. 부재 entity는 이 문장 앞에서 철회로 기록된다
+  -- (_MARK_WITHDRAWN_ABSENT_SQL) — 그래서 같은 dataset의 다른 entity라도 snapshot에 있으면
+  -- 남기고, 둘 다 빠졌거나 다른 원천이 **먼저** 철회됐으면 내린다(_PRIMARY_STILL_CLAIMED_SQL).
   AND NOT EXISTS (
-    SELECT 1
-    FROM provider_sync.source_links AS other_link
-    JOIN provider_sync.source_entities AS other_entity
-      ON other_entity.source_entity_key = other_link.source_entity_key
-    WHERE other_link.feature_id = f.feature_id
-      AND other_link.source_role = 'primary'
-      AND other_link.source_entity_key <> sl.source_entity_key
-      AND NOT (
-          other_entity.provider_dataset_id = pd.provider_dataset_id
-          AND other_entity.source_entity_type = :source_entity_type
-          AND NOT (other_entity.source_entity_id = ANY(CAST(:keys AS text[])))
-      )
+    {_PRIMARY_STILL_CLAIMED_SQL}
   )
 """
 
 
 # Step C 폐업/취소 — snapshot 부재 retirement의 inverse. 주어진 source_entity_id
 # 집합에 **속하는** primary-source feature를 retired/suppressed로 전이(폐업/취소된
-# 인허가). ADR-017 — place는 무기한 유지, 이미 retired이면 건너뛴다.
-# ``:keys`` 빈 배열이면 아무 것도 비활성화하지 않는다(폐업 목록이 비었음).
-_INACTIVATE_BY_ENTITY_IDS_SQL: Final[str] = """
+# 인허가·tombstone·철회·코스가 대신한 구간). ADR-017 — place는 무기한 유지, 이미
+# retired이면 건너뛴다. ``:keys`` 빈 배열이면 아무 것도 비활성화하지 않는다.
+#
+# 부재 은퇴(_SOFT_DELETE_NOT_IN_SNAPSHOT_SQL, ADR-121 결정 4)와 같은 규칙: 아직 Feature를
+# 주장하는(철회되지 않은) 다른 primary가 남은 Feature(병합 master)는 내리지 않는다 — 한 원천의
+# 철회가 다른 원천이 아직 주장하는 Feature를 지우지 않는다(T-HIKE-COURSE-FOLLOWUP b). 대상 entity는
+# 이 문장 앞에서 철회로 기록되므로(_MARK_WITHDRAWN_BY_IDS_SQL) 대상 primary가 모두 빠졌거나 다른
+# primary가 먼저 철회됐으면 내린다.
+# MOIS 승격 제외 철회(retire_features_withdrawn_by_provider)도 이 문장을 쓴다(정본 하나).
+_INACTIVATE_BY_ENTITY_IDS_SQL: Final[str] = f"""
 SELECT DISTINCT f.feature_id, pd.provider_dataset_id
 FROM feature.features AS f
 JOIN provider_sync.source_links AS sl ON sl.feature_id = f.feature_id
@@ -3143,6 +3155,9 @@ WHERE f.lifecycle_state = 'active'
   AND pd.dataset_key = :dataset_key
   AND se.source_entity_type = :source_entity_type
   AND se.source_entity_id = ANY(CAST(:keys AS text[]))
+  AND NOT EXISTS (
+    {_PRIMARY_STILL_CLAIMED_SQL}
+  )
 """
 
 
@@ -3171,6 +3186,103 @@ WHERE f.lifecycle_state = 'active'
   AND pd.dataset_key = :dataset_key
   AND se.source_entity_type = :source_entity_type
 """
+
+
+#: 철회 기록(461). 이미 철회된 entity는 처음 시각·사유를 지킨다(매 run 다시 쓰지 않는다).
+_MARK_WITHDRAWN_BY_IDS_SQL: Final[str] = """
+UPDATE provider_sync.source_entities AS entity
+SET withdrawn_at = clock_timestamp(),
+    withdrawal_reason = CAST(:reason AS text)
+FROM provider_sync.provider_datasets AS dataset
+WHERE dataset.provider_dataset_id = entity.provider_dataset_id
+  AND dataset.provider = :provider
+  AND dataset.dataset_key = :dataset_key
+  AND dataset.is_active
+  AND entity.source_entity_type = :source_entity_type
+  AND entity.source_entity_id = ANY(CAST(:keys AS text[]))
+  AND entity.withdrawn_at IS NULL
+"""
+
+_MARK_WITHDRAWN_ABSENT_SQL: Final[str] = """
+UPDATE provider_sync.source_entities AS entity
+SET withdrawn_at = clock_timestamp(),
+    withdrawal_reason = 'provider_snapshot_absent'
+FROM provider_sync.provider_datasets AS dataset
+WHERE dataset.provider_dataset_id = entity.provider_dataset_id
+  AND dataset.provider = :provider
+  AND dataset.dataset_key = :dataset_key
+  AND dataset.is_active
+  AND entity.source_entity_type = :source_entity_type
+  AND NOT (entity.source_entity_id = ANY(CAST(:keys AS text[])))
+  AND entity.withdrawn_at IS NULL
+"""
+
+#: 남김 판정의 근거 — 이 scope의 철회된 entity를 primary로 가졌지만 아직 active인 Feature와,
+#: 그것을 지키는(철회되지 않은) 다른 primary entity. 로그로 남긴다(표본 20건 + 총수).
+_KEPT_BY_CLAIMING_PRIMARY_SQL: Final[str] = """
+SELECT CAST(f.feature_id AS text) AS feature_id,
+       array_agg(DISTINCT other.source_entity_key ORDER BY other.source_entity_key)
+           AS claimed_by,
+       count(*) OVER () AS kept_total
+FROM provider_sync.source_entities AS se
+JOIN provider_sync.provider_datasets AS pd ON pd.provider_dataset_id = se.provider_dataset_id
+JOIN provider_sync.source_links AS sl
+  ON sl.source_entity_key = se.source_entity_key AND sl.source_role = 'primary'
+JOIN feature.features AS f ON f.feature_id = sl.feature_id
+JOIN provider_sync.source_links AS other
+  ON other.feature_id = f.feature_id
+ AND other.source_role = 'primary'
+ AND other.source_entity_key <> sl.source_entity_key
+JOIN provider_sync.source_entities AS other_entity
+  ON other_entity.source_entity_key = other.source_entity_key
+ AND other_entity.withdrawn_at IS NULL
+WHERE f.lifecycle_state = 'active'
+  AND pd.provider = :provider
+  AND pd.dataset_key = :dataset_key
+  AND se.source_entity_type = :source_entity_type
+  AND se.withdrawal_reason IS NOT NULL
+  AND (se.source_entity_id = ANY(CAST(:keys AS text[]))) = CAST(:match_keys AS boolean)
+GROUP BY f.feature_id
+ORDER BY f.feature_id
+LIMIT 20
+"""
+
+
+async def _log_kept_by_claiming_primary(
+    session: AsyncSession,
+    *,
+    provider: str,
+    dataset_key: str,
+    source_entity_type: str,
+    keys: Sequence[str],
+    match_keys: bool,
+) -> None:
+    """철회됐지만 다른 원천이 아직 주장해 남긴 Feature를 근거(지키는 entity)와 함께 로그로 남긴다.
+
+    ``match_keys``가 참이면 ``keys``에 든 entity(명시 철회), 거짓이면 ``keys`` 밖 entity(부재)를
+    본다.
+    """
+    rows = (
+        await session.execute(
+            text(_KEPT_BY_CLAIMING_PRIMARY_SQL),
+            {
+                "provider": provider,
+                "dataset_key": dataset_key,
+                "source_entity_type": source_entity_type,
+                "keys": list(keys),
+                "match_keys": match_keys,
+            },
+        )
+    ).mappings().all()
+    if rows:
+        _LOG.info(
+            "%s/%s(%s): 철회됐지만 다른 primary가 아직 주장해 남긴 Feature %d건(표본 %s)",
+            provider,
+            dataset_key,
+            source_entity_type,
+            int(rows[0]["kept_total"]),
+            [(row["feature_id"], list(row["claimed_by"])) for row in rows],
+        )
 
 
 @dataclass(frozen=True)
@@ -3254,10 +3366,24 @@ class SupersededSourceEntities:
     은퇴 대상은 **실제로 적재된** 대신하는 쪽의 것만이다 — 주소 검증 drop으로 싣지 못한 코스의
     구간까지 내리면 그 구간은 대신할 코스 없이 사라진다(ADR-128 "코스를 만들지 못한 구간은 손대지
     않는다"). 그래서 쌍 단위로 들고 다니고 :meth:`without`으로 버린 쪽을 뺀다.
+
+    ``present_source_entity_ids``는 이번 원천 snapshot에 **있는** 대신받는 쪽 id 전부(덮인 것·
+    안 덮인 것 모두)다. 주어지면 그 밖의 대신받는 type Feature — 어느 코스에도 묶이지 않았는데
+    원천에서도 사라진 구간 — 를 같은 transaction에서 부재 은퇴한다(T-HIKE-COURSE-FOLLOWUP d).
+    원천에 남은 안 덮인 구간과 drop된 코스의 구간은 원천에 있으므로 그대로다. 빈 집합은 "원천이
+    비었다"이므로 받지 않는다(호출자 가드가 먼저 멈춰야 한다).
     """
 
     source_entity_type: str
     by_superseding_entity_id: Mapping[str, frozenset[str]]
+    present_source_entity_ids: frozenset[str] | None = None
+
+    def __post_init__(self) -> None:
+        if self.present_source_entity_ids is not None and not self.present_source_entity_ids:
+            raise ValueError(
+                "present_source_entity_ids가 비면 대신받는 type 전체가 부재 은퇴된다 — 빈 원천은 "
+                "적재 전에 멈춰야 한다"
+            )
 
     @property
     def source_entity_ids(self) -> frozenset[str]:
@@ -3277,6 +3403,7 @@ class SupersededSourceEntities:
                 for key, value in self.by_superseding_entity_id.items()
                 if key not in dropped
             },
+            present_source_entity_ids=self.present_source_entity_ids,
         )
 
 
@@ -4354,29 +4481,155 @@ async def _transition_provider_lifecycle_from_state(
     return True
 
 
+#: 한 savepoint·한 pipeline(``executemany``)으로 보내는 provider 은퇴 수(T-HIKE-COURSE-FOLLOWUP a).
+_PROVIDER_RETIRE_BATCH_SIZE: Final[int] = 1000
+
+#: 은퇴 후보의 현재 상태와 procedure proof(현재 primary source membership)를 **한 문장**으로 읽는다.
+#: 행마다 :func:`_feature_load_state` + :func:`_provider_source_membership_for_feature`를
+#: 부르던 것과 같은 값이다 — proof는 같은 정렬(``observed_at DESC, imported_at DESC, key``)의
+#: 첫 행이다.
+_PROVIDER_RETIRE_STATE_SQL: Final[str] = """
+SELECT
+    CAST(wanted.feature_id AS text) AS feature_id,
+    wanted.provider_dataset_id,
+    f.lifecycle_state,
+    f.quality_state,
+    f.row_revision,
+    proof.source_entity_key,
+    proof.source_record_key
+FROM unnest(
+    CAST(:feature_ids AS uuid[]), CAST(:provider_dataset_ids AS bigint[])
+) WITH ORDINALITY AS wanted(feature_id, provider_dataset_id, ord)
+JOIN feature.features AS f ON f.feature_id = wanted.feature_id
+LEFT JOIN LATERAL (
+    SELECT entity.source_entity_key, record.source_record_key
+    FROM provider_sync.source_links AS link
+    JOIN provider_sync.source_entities AS entity
+      ON entity.source_entity_key = link.source_entity_key
+    JOIN provider_sync.source_entity_heads AS head
+      ON head.source_entity_key = entity.source_entity_key
+    JOIN provider_sync.source_records AS record
+      ON record.source_record_key = head.current_source_record_key
+    WHERE link.feature_id = wanted.feature_id
+      AND link.source_role = 'primary'
+      AND entity.provider_dataset_id = wanted.provider_dataset_id
+    ORDER BY head.observed_at DESC, record.imported_at DESC,
+             entity.source_entity_key, record.source_record_key
+    LIMIT 1
+) AS proof ON true
+ORDER BY wanted.ord
+"""
+
+_RETRYABLE_TRANSITION_SQLSTATES: Final[frozenset[str]] = frozenset({"40001", "40P01"})
+
+
 async def _retire_provider_candidates(
     session: AsyncSession,
     rows: Sequence[RowMapping],
     *,
     reason_code: str,
 ) -> int:
-    """candidate SELECT 결과를 provider retirement procedure로 전환한다."""
-    retired = 0
+    """candidate SELECT 결과를 provider retirement procedure로 전환한다.
+
+    **집합 단위**다(T-HIKE-COURSE-FOLLOWUP a). 예전에는 행마다 상태 읽기·proof 읽기·savepoint·
+    ``CALL``을 따로 왕복해 등산 구간 57k 은퇴가 약 13분 fence를 쥐었다. 이제 묶음마다
+    상태+proof를 한 문장으로 읽고, 같은 ``feature.transition_feature_state`` procedure를
+    ``executemany``(한 pipeline)로 보내고, savepoint는 묶음에 하나다.
+
+    계약은 그대로다 — 같은 procedure가 행마다 source evidence 잠금(같은 순서)·expected
+    ``row_revision`` 검증·상태 전이 기록(``feature_state_transitions``, trigger)·``row_revision``
+    전진을 한다. 묶음 안의 한 행이라도 revision이 바뀌었거나(40001) deadlock(40P01)이면 묶음
+    savepoint를 되감고 그 묶음만 예전 행 단위 경로(현재 상태를 다시 읽고 한 번 재시도)로 돈다.
+    proof가 없는 active 후보는 예전처럼 fail-close(``RuntimeError``)다.
+    """
+    del reason_code  # 전이 reason은 procedure 경로가 정한다(``provider_retire``) — 예전과 같다.
     desired_state = ProviderFeatureState(
         lifecycle_state="retired",
         publication_state="suppressed",
         quality_state="valid",
     )
+    # 같은 Feature가 두 번 오면 두 번째는 이미 은퇴한 뒤라 no-op이었다 — 첫 것만 남긴다.
+    candidates: dict[str, int] = {}
     for row in rows:
-        changed = await _transition_provider_lifecycle_if_needed(
-            session,
-            feature_id=str(row["feature_id"]),
-            desired_state=desired_state,
-            provider_dataset_id=int(row["provider_dataset_id"]),
-            source_membership=None,
-        )
-        retired += int(changed)
+        candidates.setdefault(str(row["feature_id"]), int(row["provider_dataset_id"]))
+    items = list(candidates.items())
+    retired = 0
+    for start in range(0, len(items), _PROVIDER_RETIRE_BATCH_SIZE):
+        chunk = items[start : start + _PROVIDER_RETIRE_BATCH_SIZE]
+        retired += await _retire_provider_chunk(session, chunk, desired_state=desired_state)
     return retired
+
+
+async def _retire_provider_chunk(
+    session: AsyncSession,
+    chunk: Sequence[tuple[str, int]],
+    *,
+    desired_state: ProviderFeatureState,
+) -> int:
+    """한 묶음을 한 savepoint 안에서 은퇴시킨다. 재시도 가능한 경합이면 행 단위로 물러난다."""
+    states = (
+        await session.execute(
+            text(_PROVIDER_RETIRE_STATE_SQL),
+            {
+                "feature_ids": [feature_id for feature_id, _ in chunk],
+                "provider_dataset_ids": [dataset_id for _, dataset_id in chunk],
+            },
+        )
+    ).mappings().all()
+    params: list[dict[str, Any]] = []
+    for state in states:
+        if state["lifecycle_state"] != "active":
+            continue  # 이미 retired — 행 단위 경로도 no-op이었다.
+        if state["source_entity_key"] is None or state["source_record_key"] is None:
+            raise RuntimeError(
+                "provider state transition requires a current primary source membership: "
+                f"feature={state['feature_id']!r}, dataset_id={state['provider_dataset_id']}"
+            )
+        params.append(
+            {
+                "feature_id": str(state["feature_id"]),
+                "lifecycle_state": desired_state.lifecycle_state,
+                "publication_state": desired_state.publication_state,
+                "quality_state": state["quality_state"],
+                "expected_row_revision": int(state["row_revision"]),
+                "state_context": _provider_state_context(
+                    provider_dataset_id=int(state["provider_dataset_id"]),
+                    reason_code=_PROVIDER_RETIRE_REASON_CODE,
+                    source_membership=_ProviderSourceMembership(
+                        source_entity_key=str(state["source_entity_key"]),
+                        source_record_key=str(state["source_record_key"]),
+                    ),
+                ),
+            }
+        )
+    if not params:
+        return 0
+    try:
+        async with session.begin_nested():
+            await _execute_provider_retire_batch(session, params)
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) not in _RETRYABLE_TRANSITION_SQLSTATES:
+            raise
+        retired = 0
+        for feature_id, provider_dataset_id in chunk:
+            retired += int(
+                await _transition_provider_lifecycle_if_needed(
+                    session,
+                    feature_id=feature_id,
+                    desired_state=desired_state,
+                    provider_dataset_id=provider_dataset_id,
+                    source_membership=None,
+                )
+            )
+        return retired
+    return len(params)
+
+
+async def _execute_provider_retire_batch(
+    session: AsyncSession, params: Sequence[Mapping[str, Any]]
+) -> None:
+    """같은 transition procedure를 묶음 하나로 보낸다(asyncpg ``executemany`` — 한 pipeline)."""
+    await session.execute(text(_TRANSITION_FEATURE_STATE_SQL), list(params))
 
 
 async def resolve_primary_features_for_entity(
@@ -5071,10 +5324,16 @@ _REOBSERVE_UNCHANGED_SQL: Final[str] = (
     RETURNING head.source_entity_key
 ), entities AS (
     UPDATE provider_sync.source_entities AS entity
-    SET last_seen_at = CAST(:observed_at AS timestamptz)
+    SET last_seen_at = GREATEST(entity.last_seen_at, CAST(:observed_at AS timestamptz)),
+        -- 다시 관측됐다 — 철회를 푼다(461). 철회된 entity는 시각이 같아도 쓴다.
+        withdrawn_at = NULL,
+        withdrawal_reason = NULL
     FROM unchanged
     WHERE entity.source_entity_key = unchanged.source_entity_key
-      AND entity.last_seen_at < CAST(:observed_at AS timestamptz)
+      AND (
+          entity.last_seen_at < CAST(:observed_at AS timestamptz)
+          OR entity.withdrawn_at IS NOT NULL
+      )
     RETURNING entity.source_entity_key
 )
 SELECT
@@ -5219,22 +5478,31 @@ async def retire_features_absent_from_snapshot(
         retired 전이된 feature 수.
     """
     await lock_feature_curation_write(session)
+    params = {
+        "provider": provider,
+        "dataset_key": dataset_key,
+        "source_entity_type": source_entity_type,
+        "keys": sorted(snapshot_source_entity_ids),
+    }
+    # 부재 entity를 먼저 철회로 기록한다 — 보호 판정이 "아직 주장하는 primary"만 센다(461).
+    await session.execute(text(_MARK_WITHDRAWN_ABSENT_SQL), params)
     candidates = (
-        await session.execute(
-            text(_SOFT_DELETE_NOT_IN_SNAPSHOT_SQL),
-            {
-                "provider": provider,
-                "dataset_key": dataset_key,
-                "source_entity_type": source_entity_type,
-                "keys": sorted(snapshot_source_entity_ids),
-            },
-        )
+        await session.execute(text(_SOFT_DELETE_NOT_IN_SNAPSHOT_SQL), params)
     ).mappings().all()
-    return await _retire_provider_candidates(
+    retired = await _retire_provider_candidates(
         session,
         candidates,
         reason_code="provider_snapshot_absent",
     )
+    await _log_kept_by_claiming_primary(
+        session,
+        provider=provider,
+        dataset_key=dataset_key,
+        source_entity_type=source_entity_type,
+        keys=sorted(snapshot_source_entity_ids),
+        match_keys=False,
+    )
+    return retired
 
 
 async def retire_features_by_source_entity_ids(
@@ -5244,6 +5512,7 @@ async def retire_features_by_source_entity_ids(
     dataset_key: str,
     source_entity_type: str,
     source_entity_ids: set[str],
+    withdrawal_reason: str = "provider_tombstone",
 ) -> int:
     """주어진 ``source_entity_id`` 집합에 **속하는** primary-source feature를 retired 전이.
 
@@ -5252,6 +5521,12 @@ async def retire_features_by_source_entity_ids(
     (ADR-017 — place는 무기한 유지). snapshot 부재 retirement의
     inverse (snapshot 부재분이 아니라 명시 폐업분)다. 이미 retired인 feature·집합
     밖 feature는 건드리지 않는다. 빈 집합이면 no-op(0). commit은 호출자 책임.
+
+    대상 entity는 먼저 철회로 기록된다(461 ``withdrawn_at``·``withdrawal_reason`` — 다시 적재되면
+    풀린다). 아직 Feature를 주장하는(철회되지 않은) 다른 primary를 가진 Feature(병합 master)는
+    내리지 않는다 — 부재 은퇴와 같은 규칙이다(ADR-121 결정 4, T-HIKE-COURSE-FOLLOWUP b). 다른
+    primary가 같은 호출이든 앞선 호출이든 이미 철회됐으면 내린다. 남긴 Feature는 근거와 함께
+    로그로 남긴다.
 
     Parameters
     ----------
@@ -5270,54 +5545,32 @@ async def retire_features_by_source_entity_ids(
     await lock_feature_curation_write(session)
     if not source_entity_ids:
         return 0
+    params = {
+        "provider": provider,
+        "dataset_key": dataset_key,
+        "source_entity_type": source_entity_type,
+        "keys": sorted(source_entity_ids),
+    }
+    await session.execute(
+        text(_MARK_WITHDRAWN_BY_IDS_SQL), {**params, "reason": withdrawal_reason}
+    )
     candidates = (
-        await session.execute(
-            text(_INACTIVATE_BY_ENTITY_IDS_SQL),
-            {
-                "provider": provider,
-                "dataset_key": dataset_key,
-                "source_entity_type": source_entity_type,
-                "keys": sorted(source_entity_ids),
-            },
-        )
+        await session.execute(text(_INACTIVATE_BY_ENTITY_IDS_SQL), params)
     ).mappings().all()
-    return await _retire_provider_candidates(
+    retired = await _retire_provider_candidates(
         session,
         candidates,
-        reason_code="provider_tombstone",
+        reason_code=withdrawal_reason,
     )
-
-
-_WITHDRAWN_SOLE_SOURCE_SQL: Final[str] = """
-SELECT DISTINCT f.feature_id, pd.provider_dataset_id
-FROM feature.features AS f
-JOIN provider_sync.source_links AS sl ON sl.feature_id = f.feature_id
-JOIN provider_sync.source_entities AS se ON se.source_entity_key = sl.source_entity_key
-JOIN provider_sync.provider_datasets AS pd ON pd.provider_dataset_id = se.provider_dataset_id
-WHERE f.lifecycle_state = 'active'
-  AND sl.source_role = 'primary'
-  AND pd.provider = :provider
-  AND pd.dataset_key = :dataset_key
-  AND se.source_entity_type = :source_entity_type
-  AND se.source_entity_id = ANY(CAST(:keys AS text[]))
-  -- 병합 master처럼 철회 대상 밖의 primary source가 하나라도 있으면 그 Feature는 남긴다.
-  AND NOT EXISTS (
-      SELECT 1
-      FROM provider_sync.source_links AS other
-      JOIN provider_sync.source_entities AS ose
-        ON ose.source_entity_key = other.source_entity_key
-      JOIN provider_sync.provider_datasets AS opd
-        ON opd.provider_dataset_id = ose.provider_dataset_id
-      WHERE other.feature_id = f.feature_id
-        AND other.source_role = 'primary'
-        AND NOT (
-            opd.provider = :provider
-            AND opd.dataset_key = :dataset_key
-            AND ose.source_entity_type = :source_entity_type
-            AND ose.source_entity_id = ANY(CAST(:keys AS text[]))
-        )
-  )
-"""
+    await _log_kept_by_claiming_primary(
+        session,
+        provider=provider,
+        dataset_key=dataset_key,
+        source_entity_type=source_entity_type,
+        keys=sorted(source_entity_ids),
+        match_keys=True,
+    )
+    return retired
 
 
 _ACTIVE_PRIMARY_ENTITIES_SQL: Final[str] = """
@@ -5374,29 +5627,18 @@ async def retire_features_withdrawn_by_provider(
 
     원천에는 영업중으로 남아 있지만 이 저장소가 승격하지 않게 된 record다 — MOIS의 승격 제외
     업태(여행업)와 앞 업종의 같은 시설에 가려진 숙박 record(``providers.mois.LicenseShadowIndex``).
-    :func:`retire_features_by_source_entity_ids`(폐업 통지)와 달리 **그 entity만이 primary
-    source인** Feature만 내린다 — 관리자가 병합해 다른 primary source를 함께 가진 master는
+    :func:`retire_features_by_source_entity_ids`와 같은 문장이다 — **그 집합만이 primary
+    source인** Feature만 내리고, 관리자가 병합해 다른 primary source를 함께 가진 master는
     남는다. active lifecycle override가 있는 Feature는 procedure가 건너뛴다(관리자 결정 보존).
     빈 집합이면 no-op(0). commit은 호출자 책임.
     """
-    await lock_feature_curation_write(session)
-    if not source_entity_ids:
-        return 0
-    candidates = (
-        await session.execute(
-            text(_WITHDRAWN_SOLE_SOURCE_SQL),
-            {
-                "provider": provider,
-                "dataset_key": dataset_key,
-                "source_entity_type": source_entity_type,
-                "keys": sorted(set(source_entity_ids)),
-            },
-        )
-    ).mappings().all()
-    return await _retire_provider_candidates(
+    return await retire_features_by_source_entity_ids(
         session,
-        candidates,
-        reason_code="provider_tombstone",
+        provider=provider,
+        dataset_key=dataset_key,
+        source_entity_type=source_entity_type,
+        source_entity_ids=set(source_entity_ids),
+        withdrawal_reason="provider_withdrawn",
     )
 
 

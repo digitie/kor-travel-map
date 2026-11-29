@@ -2532,13 +2532,24 @@ ADR-128 운영 반영:
 
 #1573(코스 적재·구간 은퇴 한 transaction) 적대 리뷰가 남긴 후속. 대량 은퇴 run의 fence 보유 시간은 ADR-128 개정 절.
 
-- [ ] (a) `retire_features_by_source_entity_ids` 행 단위 은퇴(57k 왕복+savepoint)를 집합 단위 SQL로 — 같은 결과·전이
-  기록, prod 규모 transaction 시간 실측 단축.
-- [ ] (b) `_INACTIVATE_BY_ENTITY_IDS_SQL`에 병합 master 보호(다른 primary가 있는 Feature는 제외, NOT EXISTS) — 시험 포함.
-- [ ] (c) krforest 원천 0행이면 커버리지 가드(`source_segment_count` 0)를 우회해 코스 전체가 부재 은퇴될 수 있다 — 빈
+- [x] (a) `retire_features_by_source_entity_ids` 행 단위 은퇴(57k 왕복+savepoint)를 집합 단위 SQL로 — 같은 결과·전이
+  기록, transaction 시간 실측 단축. #1575: 로컬 실측 3,000건 52.3 s → 5.1 s로 닫는다(prod 구간은 이미 거의 retired라 다음
+  run으로 잴 수 없다 — 대량 은퇴 run이 생기면 그 run 로그의 fence 보유 시간을 본다).
+- [x] (b) `_INACTIVATE_BY_ENTITY_IDS_SQL`에 병합 master 보호 — 아직 주장하는(철회되지 않은, 461 `withdrawn_at`) 다른
+  primary만 센다. 순차 철회 두 시나리오·chunk 분할·재출현 해제 시험 포함.
+- [x] (c) krforest 원천 0행이면 커버리지 가드(`source_segment_count` 0)를 우회해 코스 전체가 부재 은퇴될 수 있다 — 빈
   snapshot은 은퇴 전에 실패.
-- [ ] (d) 코스에 묶이지 않은 구간은 원천에서 사라져도 은퇴되지 않는다 — 덮지 못한 구간 id로 부재 은퇴를 한 번 더.
-- [ ] (e) knps 경로(`knps_trails`) 구간 은퇴>0 run의 tracked finish·seal integration 시험.
+- [x] (d) 코스에 묶이지 않은 구간은 원천에서 사라져도 은퇴되지 않는다 — 덮지 못한 구간 id로 부재 은퇴를 한 번 더.
+- [x] (e) knps 경로(`knps_trails`) 구간 은퇴>0 run의 tracked finish·seal integration 시험.
+
+## T-HIKE-SOURCE-SHRINK
+
+- [ ] 등산 코스 run이 원천 구간 수가 직전 성공 run(`course_segments_source`)의 하한 비율 미만이면 적재 전에 멈추고, 정당한
+  감소를 한 번 받아들이는 해제 경로(run config)가 있다. 중첩 zip 깨짐 재현 시험.
+
+## T-HIKE-EMPTY-RUNBOOK
+
+- [ ] runbook에 "원천 구간 0행" Failure의 확인(원천 다운로드·zip·파서 로그)·재시도 절차 한 줄이 있다.
 
 ## T-HIKE-SOURCES
 

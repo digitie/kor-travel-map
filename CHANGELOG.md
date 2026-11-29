@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-11-29 — provider 철회 영속과 등산 코스 은퇴 후속(alembic 461, ADR-128 개정)
+
+- `provider_sync.source_entities`에 `withdrawn_at`·`withdrawal_reason`(461, forward-only). provider 철회(폐업·tombstone·승격
+  제외·코스 대체·snapshot 부재)가 entity에 기록되고 다시 적재되면 풀린다. 병합 master는 **철회되지 않은** 다른 primary가
+  있을 때만 남는다 — 시차를 둔 철회에서도 결국 내려간다.
+- provider 은퇴가 집합 단위(묶음 1,000, 같은 state procedure의 `executemany`)라 대량 은퇴 transaction이 약 10배 짧다.
+- 등산 코스 run: 원천 0행이면 적재 전 실패, 코스에 안 묶인 구간도 원천에서 사라지면 은퇴.
+
 ## 2026-11-29 — 방문 안내 후속: 잘림 표시·신선도·override 원천 소유(ADR-126 개정)
 
 - 공개 `visitor_info`에 additive `truncated_fields`(상한 8,000/2,000자에서 잘린 칸 — "더 보기"·원문 링크 판단용)와

@@ -610,6 +610,9 @@ CREATE TABLE provider_sync.source_entities (
   current_source_record_key TEXT,
   first_seen_at TIMESTAMPTZ NOT NULL,
   last_seen_at TIMESTAMPTZ NOT NULL,
+  -- 461: 마지막 provider 철회(폐업·tombstone·승격 제외·코스 대체·snapshot 부재). 다시 적재·재관측되면 NULL.
+  withdrawn_at TIMESTAMPTZ,
+  withdrawal_reason TEXT, -- provider_tombstone|provider_withdrawn|provider_superseded|provider_snapshot_absent
 
   CONSTRAINT uq_source_entities_identity UNIQUE (
     provider, dataset_key, source_entity_type, source_entity_id
@@ -617,6 +620,9 @@ CREATE TABLE provider_sync.source_entities (
   CONSTRAINT ck_source_entities_seen_order CHECK (first_seen_at <= last_seen_at)
 );
 ```
+
+은퇴 SQL의 병합 master 보호는 `withdrawn_at IS NULL`인 다른 primary만 "아직 주장하는 원천"으로 센다(ADR-128 2026-11-29
+개정 2) — 연결은 은퇴해도 남으므로 연결 존재만으로는 시차 철회에서 master가 영구히 남는다.
 
 `current_source_record_key`는 아래 `(source_entity_key, source_record_key)` 복합
 외래키를 통해 반드시 같은 entity의 record만 가리킨다. 두 테이블의 상호 참조는

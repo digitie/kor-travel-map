@@ -500,6 +500,47 @@ async def _is_retired(session: AsyncSession, feature_id: str) -> bool:
     return (await _feature_state(session, feature_id))[0] != "active"
 
 
+async def _provider_retire_shared_feature(
+    session: AsyncSession,
+    *,
+    provider: str,
+    dataset_key: str,
+    source_entity_type: str,
+    source_entity_id: str,
+) -> bool:
+    """이 scope의 primary entity가 가리키는 **공유** Feature를 provider retire 전이로 내린다.
+
+    과거 scope-local close/dedup 잔존(다른 scope의 primary가 남은 Feature가 retired)을 재현한다.
+    폐업·tombstone 경로(``retire_features_by_source_entity_ids``)는 2026-11-29부터 대상 밖 primary가
+    남은 Feature를 내리지 않으므로(T-HIKE-COURSE-FOLLOWUP b) 같은 provider retire 전이
+    (``provider_retire`` 기록)를 직접 만든다 — 재적재가 되돌릴 근거가 그대로 남는다.
+    """
+    dataset_id = await feature_repo.resolve_active_provider_dataset_id(
+        session, provider=provider, dataset_key=dataset_key
+    )
+    feature_id = (
+        await session.execute(
+            text(
+                "SELECT DISTINCT link.feature_id::text FROM provider_sync.source_links AS link "
+                "JOIN provider_sync.source_entities AS entity "
+                "  ON entity.source_entity_key = link.source_entity_key "
+                "WHERE link.source_role = 'primary' AND entity.provider_dataset_id = :dataset "
+                "  AND entity.source_entity_type = :type AND entity.source_entity_id = :id"
+            ),
+            {"dataset": dataset_id, "type": source_entity_type, "id": source_entity_id},
+        )
+    ).scalar_one()
+    return await feature_repo._transition_provider_lifecycle_if_needed(
+        session,
+        feature_id=str(feature_id),
+        desired_state=feature_repo.ProviderFeatureState(
+            lifecycle_state="retired", publication_state="suppressed", quality_state="valid"
+        ),
+        provider_dataset_id=dataset_id,
+        source_membership=None,
+    )
+
+
 async def _snapshot_state(
     session: AsyncSession,
     *,
@@ -1025,16 +1066,13 @@ async def test_reconcile_preserves_cross_provider_dataset_winners(
     # 마지막으로 바꾼 전이가 ``provider_retire``일 때만 복구), 증거 없는 억제는
     # 운영자 판단으로 읽혀 reopen 후에도 suppressed로 굳는다. 여기서 재현하려는
     # 것은 provider dedup이 남긴 잔존이므로 provider retire 경로 그대로 만든다 —
-    # 같은 KREX scope의 primary entity를 폐업 처리하면 된다.
-    assert (
-        await feature_repo.retire_features_by_source_entity_ids(
-            migrated_session,
-            provider=_KREX,
-            dataset_key=_KREX_DS,
-            source_entity_type=_KREX_ET,
-            source_entity_ids={f"legacy::{delete_lineage}"},
-        )
-        == 1
+    # 같은 KREX scope의 primary 쪽에서 provider retire 전이를 만든다.
+    assert await _provider_retire_shared_feature(
+        migrated_session,
+        provider=_KREX,
+        dataset_key=_KREX_DS,
+        source_entity_type=_KREX_ET,
+        source_entity_id=f"legacy::{delete_lineage}",
     )
     await migrated_session.execute(
         text(
@@ -1924,16 +1962,13 @@ async def test_event_lifecycle_resolves_open_finite_unknown_and_reactivation(
     # ``lifecycle_state='retired'``지만, 컬럼을 직접 쓰면 억제의 주체가 기록되지
     # 않아 provider 재적재가 publication을 되돌릴 근거를 잃는다(위
     # ``test_reconcile_preserves_cross_provider_dataset_winners`` 주석 참고).
-    # 그래서 이 scope의 계보 entity를 provider retire 경로로 폐업시킨다.
-    assert (
-        await feature_repo.retire_features_by_source_entity_ids(
-            migrated_session,
-            provider=provider,
-            dataset_key=dataset_key,
-            source_entity_type=source_entity_type,
-            source_entity_ids={lineage_key},
-        )
-        == 1
+    # 그래서 이 scope의 계보 entity 쪽에서 provider retire 전이를 만든다.
+    assert await _provider_retire_shared_feature(
+        migrated_session,
+        provider=provider,
+        dataset_key=dataset_key,
+        source_entity_type=source_entity_type,
+        source_entity_id=lineage_key,
     )
     await migrated_session.execute(
         text(

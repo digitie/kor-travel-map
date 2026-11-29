@@ -1603,6 +1603,8 @@ class AsyncKorTravelMapClient:
         ``superseded``는 이 snapshot이 대신하는 같은 dataset의 다른 원천 단위다(등산 코스가 덮은
         구간 route, ADR-128). retirement mode와 별개로 **같은 transaction**에서 seal을 잡기 전에
         retired로 내린다 — 반환 tuple의 은퇴 수가 아니라 결과의 ``superseded_retired``로 센다.
+        ``superseded.present_source_entity_ids``가 있으면 그 밖의 대신받는 type Feature(원천에서
+        사라진 안 덮인 구간)도 같은 자리에서 부재 은퇴하고 같은 수에 더한다.
         따로 commit하면 이 transaction의 seal 기대값이 은퇴 전 상태를 가리켜 child 완료 seal이
         ``provider load input changed before child completion``으로 어긋나고, 은퇴가 실패하면
         코스와 구간이 함께 공개되는 중간 상태가 commit된다.
@@ -1649,17 +1651,25 @@ class AsyncKorTravelMapClient:
                     source_entity_type=source_entity_type,
                 )
             if superseded is not None:
-                result = result.merge(
-                    FeatureLoadResult(
-                        superseded_retired=await retire_features_by_source_entity_ids(
-                            session,
-                            provider=provider,
-                            dataset_key=dataset_key,
-                            source_entity_type=superseded.source_entity_type,
-                            source_entity_ids=set(superseded.source_entity_ids),
-                        )
-                    )
+                superseded_retired = await retire_features_by_source_entity_ids(
+                    session,
+                    provider=provider,
+                    dataset_key=dataset_key,
+                    source_entity_type=superseded.source_entity_type,
+                    source_entity_ids=set(superseded.source_entity_ids),
+                    withdrawal_reason="provider_superseded",
                 )
+                if superseded.present_source_entity_ids is not None:
+                    # 어느 코스에도 묶이지 않았는데 원천에서도 사라진 구간
+                    # (T-HIKE-COURSE-FOLLOWUP d).
+                    superseded_retired += await retire_features_absent_from_snapshot(
+                        session,
+                        provider=provider,
+                        dataset_key=dataset_key,
+                        source_entity_type=superseded.source_entity_type,
+                        snapshot_source_entity_ids=set(superseded.present_source_entity_ids),
+                    )
+                result = result.merge(FeatureLoadResult(superseded_retired=superseded_retired))
             # seal은 이 transaction의 마지막 쓰기 뒤에 잡는다 — 은퇴까지 반영한 최종 상태다.
             result = result.merge(
                 await capture_provider_curation_input(

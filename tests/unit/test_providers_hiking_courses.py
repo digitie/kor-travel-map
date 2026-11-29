@@ -20,6 +20,7 @@ from kortravelmap.providers.krforest import (
     MOUNTAIN_TRAIL_COURSE_ENTITY_TYPE,
     forest_trails_to_bundles,
     mountain_trail_courses_to_bundles,
+    mountain_trail_segment_source_ids,
 )
 
 KST = timezone(timedelta(hours=9))
@@ -161,6 +162,27 @@ def test_mountain_trail_segment_route_carries_source_fields() -> None:
     assert detail.expected_duration_minutes == 20
     assert detail.difficulty == "moderate"
     assert detail.payload["descent_minutes"] == 11
+
+
+@pytest.mark.unit
+def test_present_segment_ids_match_the_old_segment_route_ids() -> None:
+    """부재 은퇴의 "원천에 있음" 집합은 예전 구간 route의 entity id와 같은 규칙이다.
+
+    T-HIKE-COURSE-FOLLOWUP d. provider id가 없는 구 pin 행은 이름·geometry fallback id —
+    구간 route 변환과 같은 값이어야 원천에 남은 구간을 사라진 것으로 보지 않는다. id를 정할 수
+    없는 행(이름 없음)은 예전에도 Feature가 아니었다.
+    """
+    no_provider_id = _Trail(**{**_W2.__dict__, "source_id": None})
+    unnamed = _Trail(**{**_W2.__dict__, "source_id": None, "name": None})
+    (legacy_bundle,) = asyncio.run(
+        forest_trails_to_bundles(
+            [no_provider_id], dataset_key=DATASET_KEY_MOUNTAIN_TRAILS, fetched_at=_NOW
+        )
+    )
+
+    present = mountain_trail_segment_source_ids([_W1, no_provider_id, unnamed])
+
+    assert present == {_W1.source_id, legacy_bundle.source_record.source_entity_id}
 
 
 @dataclass(frozen=True)

@@ -1,3 +1,22 @@
+## 2026-11-29 — 등산 코스 은퇴 경로 후속 5건(T-HIKE-COURSE-FOLLOWUP)
+
+- (a) provider 은퇴를 집합 단위로: 묶음(1,000)마다 상태+proof 한 문장, 같은 `transition_feature_state`를 `executemany`,
+  savepoint 하나. procedure·trigger 그대로라 전이 기록·provenance·`row_revision`이 행 단위와 같다(통합 시험이 같은
+  transaction의 행 단위 결과와 열 단위 대조). 묶음 40001/40P01이면 그 묶음만 행 단위로 물러난다. 로컬 pg18 컨테이너 MOIS 3,000건 은퇴: 행 단위 52.3 s → 집합 5.1 s(약 10배, 같은 transaction·같은
+  DB). prod 57k 약 13분이면 1분대 추정 — 재적재 run 로그로 확인한다.
+- (b) 병합 master 보호: 은퇴 SQL은 **아직 주장하는(철회되지 않은)** 다른 primary가 남은 Feature를 내리지 않는다.
+  철회를 entity에 영속(alembic 461 `source_entities.withdrawn_at`·`withdrawal_reason`, 모든 철회 경로가 기록, 다시 적재·
+  재관측되면 해제)해 철회가 시차를 두고 와도(재인허가 병합·다른 dataset 순차·chunk 분할) master가 결국 내려간다. 남긴
+  Feature는 지키는 entity와 함께 로그. 의미가 바뀐 경로: by-ids 은퇴를 쓰는 MOIS CLI Step C·concierge reject/tombstone·
+  krheritage legacy·등산 구간 대체·여러 scope가 공유하는 notice Feature(예전엔 다른 primary가 있어도 내렸다). prod MOIS
+  bulk 폐업(`license_record_is_promotable`→`_split_withdrawn`)은 원래 sole-source 판정이라 의미가 같다(적대 리뷰 정정).
+- (c) 원천 0행이면 적재 전 `Failure`(커버리지 가드가 0에서 지나쳤다). 급감 가드는 두지 않음(ADR-128 개정 절).
+- (d) 코스에 안 묶인 구간도 원천에서 사라지면 같은 transaction에서 부재 은퇴(`present_source_entity_ids`).
+- (e) KNPS `knps_trails` 은퇴>0 run의 tracked finish·seal 통합 시험.
+- ADR-128 개정(2026-11-29), alembic 461. 롤백 주의: (d)로 은퇴한 구간·(b)로 남긴 master는 코드 롤백으로 되돌아가지
+  않는다 — 원천 재적재(provider reingest)나 관리자 `PATCH /state`로 복구. 적대 리뷰 2인: (b) 시차 철회 결함(중간) 반영,
+  같은 묶음 앞 행이 뒤 행 revision을 바꾸는 fallback 실제 DB 시험 추가. 후속 `T-HIKE-SOURCE-SHRINK`·`T-HIKE-EMPTY-RUNBOOK`.
+
 ## 2026-11-29 — TourAPI 공공누리 제0유형 매핑 + 축제 이미지 제2·4·0유형(PinVi ADR-080 짝)
 
 - 배경: PinVi 소유자 결정(2026-11-29 "상용서비스 예정없고, 0유형 허용") — PinVi가 제0·2·4유형 이미지를 표시한다(PinVi

@@ -245,10 +245,14 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   Map 이미지 회전 뒤 산림청 등산로·KNPS 탐방로 job을 한 번씩 돌려 구간 57,664건을 코스 약 14,438건으로 바꾼다.
   해제 조건은 acceptance.
 
-- [ ] T-HIKE-COURSE-FOLLOWUP — **등산 코스 은퇴 경로 후속 5건(#1573 적대 리뷰)**
+- [ ] T-HIKE-SOURCE-SHRINK — **등산 원천 행 수 급감 가드(직전 성공 run 대비 하한)**
 
-  구간 은퇴를 집합 단위로(transaction 단축), 은퇴 SQL에 병합 master 보호, 원천 0행 커버리지 가드 우회, 코스에 안 묶인
-  구간의 원천 소멸 은퇴, knps 은퇴>0 seal integration 시험. 항목별 조건은 acceptance.
+  중첩 zip이 깨지면 krforest `spatial.py`가 그 파일을 조용히 건너뛰어 원천이 일부만 온다. 50% 커버리지 가드는 이를 못
+  잡는다. 직전 성공 run의 `course_segments_source` 대비 하한과 해제 경로를 둔다. 조건은 acceptance.
+
+- [ ] T-HIKE-EMPTY-RUNBOOK — **등산 코스 run "원천 구간 0행" Failure 운영자 조치 runbook 한 줄**
+
+  #1575 (c) 가드가 run을 멈췄을 때 무엇을 확인·재시도하는지 runbook에 적는다. 조건은 acceptance.
 
 - [ ] T-HIKE-SOURCES — **산림청 코스·숲길 원천(거리·소요시간·난이도 보유) 추가 적재 검토**
 

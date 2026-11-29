@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from dagster import build_asset_context
+from dagster import Failure, build_asset_context
 from kortravelmap.client import IntegrityFindingSyncResult
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
 from kortravelmap.dto import Address, Coordinate
@@ -132,14 +132,14 @@ async def _reverse(coord: Coordinate) -> Address:
     )
 
 
-def _context(client: _FakeClient) -> Any:
+def _context(client: _FakeClient, records: list[_Trail] | None = None) -> Any:
     return build_asset_context(
         resources={
             "kor_travel_map_client": client,
             "reverse_geocoder": _reverse,
             "fetched_at": None,
             "strict_address": True,
-            "krforest_mountain_trails": list(_RECORDS),
+            "krforest_mountain_trails": list(_RECORDS if records is None else records),
             "feature_update_membership": _MEMBERSHIP,
         }
     )
@@ -167,6 +167,12 @@ async def test_course_load_retires_covered_segments_in_the_same_snapshot_call() 
         bundle.source_record.source_entity_id for bundle in call["bundles"]
     }
     assert len(call["bundles"]) == 2
+    # 원천에 있는 구간 전부 — 이 밖의 구간 Feature는 원천에서 사라진 것이라 부재 은퇴한다.
+    assert superseded.present_source_entity_ids == {
+        "unit-course:1",
+        "unit-course:2",
+        "unit-course:3",
+    }
     # run이 child 완료 seal에 넘기는 값은 은퇴까지 끝난 그 호출의 seal이다.
     assert result.load.curation_input_member_count == 7
     assert result.load.curation_input_set_hash == "sealed-after-retirement"
@@ -188,4 +194,44 @@ async def test_failed_snapshot_records_no_sync_success() -> None:
         await run_feature_route_krforest_mountain_trails(_context(client))
 
     assert client.events == ["snapshot"]
+    assert client.sync_cursors == []
+
+
+async def test_uncovered_segment_stays_in_the_present_set() -> None:
+    """산 코드가 없어 코스에 묶이지 않은 구간도 원천에 있으면 present다 — 부재 은퇴하지 않는다."""
+    orphan = _trail(4, [(127.300, 37.5), (127.310, 37.5)], segment_name="외딴구간")
+    orphan = _Trail(
+        name=orphan.name,
+        source_id="unit-course:orphan",
+        source_file=orphan.source_file,
+        layer_name=orphan.layer_name,
+        geometry_type=orphan.geometry_type,
+        geometry=orphan.geometry,
+        bbox=orphan.bbox,
+        raw={key: value for key, value in orphan.raw.items() if key != "MNTN_CODE"},
+    )
+    client = _FakeClient()
+
+    await run_feature_route_krforest_mountain_trails(_context(client, [*_RECORDS, orphan]))
+
+    [call] = client.snapshot_calls
+    superseded = call["superseded"]
+    assert "unit-course:orphan" not in superseded.source_entity_ids  # 코스가 대신하지 않는다
+    assert "unit-course:orphan" in superseded.present_source_entity_ids  # 원천에는 있다
+    [cursor] = client.sync_cursors
+    assert cursor["course_segments_covered"] == 3
+    assert cursor["course_segments_source"] == 4
+
+
+async def test_empty_source_fails_before_any_load() -> None:
+    """원천 0행은 커버리지 비율(0의 50%)을 지나치므로 따로 멈춘다(T-HIKE-COURSE-FOLLOWUP c).
+
+    그대로 가면 빈 코스 snapshot의 부재 은퇴가 코스 전부를, 구간 부재 은퇴가 구간 전부를 내린다.
+    """
+    client = _FakeClient()
+
+    with pytest.raises(Failure, match="0행"):
+        await run_feature_route_krforest_mountain_trails(_context(client, []))
+
+    assert client.events == []
     assert client.sync_cursors == []

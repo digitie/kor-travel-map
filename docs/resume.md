@@ -1,3 +1,8 @@
+## 2026-11-29 — 등산 코스 은퇴 경로 후속(T-HIKE-COURSE-FOLLOWUP)
+
+- 은퇴 집합 단위화·철회 영속(alembic 461)과 병합 master 보호·빈 원천 가드·사라진 안 덮인 구간 은퇴·KNPS seal 시험. 다음:
+  머지·배포(461) 뒤 `T-HIKE-SOURCE-SHRINK`·`T-HIKE-EMPTY-RUNBOOK`. journal 같은 날.
+
 ## 2026-11-29 — TourAPI 공공누리 제0유형·축제 제2·4·0유형 이미지 담기(PinVi ADR-080 짝)
 
 - `tourapi_kogl_type()`을 관광지·축제가 함께 쓴다. 축제는 재적재 없이, 관광지 제0유형은 다음 관광지 run부터. 표시 판단은
