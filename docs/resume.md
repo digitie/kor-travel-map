@@ -2,6 +2,8 @@
 
 - `tourapi_kogl_type()`을 관광지·축제가 함께 쓴다. 축제는 재적재 없이, 관광지 제0유형은 다음 관광지 run부터. 표시 판단은
   PinVi(제0유형 표시, 제2·4는 비상업 동안 env로 표시). OpenAPI·migration 없음.
+- 축제 ETag 투영 판 `event-visitor-info-v3`(배포 뒤 축제 상세 ETag가 한 번 바뀐다 — 304 옛 응답 방지). TourAPI가 `Type0`을
+  실제로 내는지는 미확인(내면 제0유형으로 담는다).
 
 ## 2026-11-29 — 방문 안내(ADR-126) 후속 3건(잘림 표시·override 원천 소유·신선도)
 

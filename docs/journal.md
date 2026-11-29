@@ -12,6 +12,13 @@
   "unknown"으로 보존) — Map은 그 표시 helper를 쓰지 않아 영향 없다.
 - 시험: unit `test_tourapi_detail_ops`(Type0·2·4 담고 Type5 버림, 허용 값), `test_providers_visitkorea`(축제 이름·코드 5유형,
   모르는 값 버림).
+- 축제 ETag 판: 축제 `visitor_info`는 읽기 투영이라 이미지 0·2·4가 더해지면 같은 `row_revision`에서 응답이 바뀐다 —
+  `_EVENT_VISITOR_INFO_PROJECTION`을 `event-visitor-info-v3`으로 올렸다(#1580 v2 위). 판 문자열과 digest를 고정하는
+  `test_event_projection_version_is_pinned`를 더했다(`_event_etag` helper는 같은 상수로 기대값을 계산해 판 미변경을 못 잡는다).
+- Type0 근거 한계: **TourAPI가 실제로 `Type0`을 내는지는 확인하지 못했다**(python-visitkorea-api `display.py`도 Type1~4만
+  안다). 매핑은 fail-closed라 무해해 유지한다 — 원천이 `Type0`을 내면 제0유형으로 담고 PinVi가 표시한다.
+- 대소문자: Map은 원천 코드를 대소문자 그대로(`Type2`만) 읽고 `type2`는 버린다. PinVi 옛 평면 키 경로는 소문자로 접어
+  읽는다(`type2`도 2) — Map이 싣는 값은 늘 `TypeN`이라 실제 차이는 없다.
 
 ## 2026-11-29 — 방문 안내(ADR-126) 후속 3건: 잘림 표시·override 원천 소유·신선도
 
