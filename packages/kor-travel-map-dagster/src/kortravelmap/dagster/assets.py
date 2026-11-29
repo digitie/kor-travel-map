@@ -484,6 +484,9 @@ async def run_feature_place_krheritage_items(
         fetched_at=fetched_at,
         reverse_geocoder=_reverse_geocoder(context),
         address_geocoder=_address_geocoder(context),
+        # 유형 미확인 이미지(ADR-126 개정 2026-11-29, 내부 테스트 단계 한정). 끄면 이번 적재가
+        # 저장값의 ``unverified_images``도 지운다(facility_info를 새로 쓴다).
+        include_unverified_images=KorTravelMapSettings().allow_unverified_heritage_images,
     )
     client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
     retired = 0

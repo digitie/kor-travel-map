@@ -1292,14 +1292,18 @@ async def fetch_krheritage_items(
         code.strip() for code in settings.krheritage_kind_codes.split(",") if code.strip()
     ]
     max_items = settings.krheritage_max_items_per_run
+    with_images = settings.allow_unverified_heritage_images
     client = krheritage.HeritageClient()
     # detail이 record당 1건이라 호출 수는 상한(`max_items`)이 지배한다 — 목록 페이지는 그 1%다.
-    budget = provider_call_retry_budget(settings, expected_calls=max_items)
+    # 이미지 목록을 받으면(ADR-126 개정 2026-11-29) record당 1건이 더 붙는다.
+    budget = provider_call_retry_budget(
+        settings, expected_calls=max_items * (2 if with_images else 1)
+    )
     seen = 0
     try:
         for kind_code in kind_codes:
             async for record in _iter_krheritage_details(
-                client, kind_code=kind_code, budget=budget
+                client, kind_code=kind_code, budget=budget, with_images=with_images
             ):
                 yield record
                 seen += 1
@@ -1317,6 +1321,7 @@ async def _iter_krheritage_details(
     *,
     kind_code: str,
     budget: upstream_retry.RetryBudget | None = None,
+    with_images: bool = False,
 ) -> AsyncIterator[Any]:
     """국가유산 종목코드 하나의 상세(detail) record를 전부 yield한다.
 
@@ -1338,9 +1343,18 @@ async def _iter_krheritage_details(
     목록 페이지와 상세 하나하나가 호출 단위 재시도 경계(:func:`provider_call_with_retry`)를 지난다 —
     상세 4,000건 중 하나의 5xx가 종목 전체를 처음부터 다시 돌게 하지 않는다. ``budget``을
     주지 않으면(시험) 하한 예산을 쓴다.
+
+    ``with_images``가 참이면 상세마다 이미지 목록(``search.images`` — ``SearchImageOpenapi``, 정확히
+    HTTP 1건)을 더 받아 ``HeritageDetail.images``에 붙인다(ADR-126 개정 2026-11-29, 설정
+    ``allow_unverified_heritage_images``). 이미지 호출도 상세처럼 재시도 경계·계수를 지나지만 재시도까지
+    실패하면 **경고를 남기고 그 장소만 이미지 없이** 내보낸다(종목마다 실패 수 요약 경고). 내부
+    테스트용 이미지 하나가 설명문·좌표·주소를 포함한 국가유산 적재 전체를 멈추게 하지 않으려는
+    선택이다(ADR-126 개정). 그 장소는 이번 적재에서 빈 이미지 목록으로 기록되고 다음 적재가 다시
+    받는다.
     """
 
     call_budget = budget if budget is not None else upstream_retry.RetryBudget()
+    image_failures = 0
 
     async def _page(page_no: int) -> ProviderPage:
         result = await provider_call_with_retry(
@@ -1378,13 +1392,47 @@ async def _iter_krheritage_details(
         # 페이지만 세면 실린 수가 실제의 ~1%가 된다 - run 하나가 목록 ~45건,
         # detail ~4,000건이다. 첫 시도는 여기서, 재시도는 `count_retries`가 센다.
         note_upstream_request()
-        yield await provider_call_with_retry(
+        detail = await provider_call_with_retry(
             partial(client.search.details, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
             label=(
                 f"krheritage search.details {key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
             ),
             budget=call_budget,
             count_retries=True,
+        )
+        if with_images:
+            # `images`도 record당 정확히 1 HTTP다(provider `SearchService.images`).
+            note_upstream_request()
+            try:
+                images = await provider_call_with_retry(
+                    partial(client.search.images, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
+                    label=(
+                        "krheritage search.images "
+                        f"{key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
+                    ),
+                    budget=call_budget,
+                    count_retries=True,
+                )
+            except Exception as exc:  # 테스트용 이미지가 핵심 적재를 막지 않는다(ADR-126 개정)
+                image_failures += 1
+                _LOGGER.warning(
+                    "krheritage: 이미지 목록을 받지 못해 이 장소는 이미지 없이 적재한다 "
+                    "(kdcd=%s asno=%s ctcd=%s, %s: %s)",
+                    key.ccba_kdcd,
+                    key.ccba_asno,
+                    key.ccba_ctcd,
+                    type(exc).__name__,
+                    exc,
+                )
+                images = ()
+            detail = detail.model_copy(update={"images": tuple(images)})
+        yield detail
+    if image_failures:
+        _LOGGER.warning(
+            "krheritage kdcd=%s: 이미지 목록 실패 %d건 — 그 장소들은 이번 적재에서 이미지 없이 "
+            "기록됐다(다음 적재가 다시 받는다)",
+            kind_code,
+            image_failures,
         )
 
 

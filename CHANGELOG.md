@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-11-29 — 국가유산 장소 이미지(유형 미확인, 내부 테스트 단계 — ADR-126 개정)
+
+- 공개 상세 `visitor_info`에 선택 목록 `unverified_images`(`UnverifiedPlaceImage` — 원본 URL·이름·출처·국가유산
+  `imageNuri` 원값, 변경·상업 이용 불가 상수)를 더했다. 공공누리 유형이 확인된 `images`와는 섞지 않는다.
+- 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`(기본 true): 끄면 공개 상세가 즉시 빈 목록을 내고 다음 국가유산
+  적재가 저장값에서도 지운다. 켜져 있으면 적재가 장소마다 이미지 목록 API를 1콜 더 부른다.
+- python-krheritage-api 핀 `e1b346f7` → `1dd6702d`(provider PR#13, 0.1.2 — typed `search.images()`).
+
 ## 2026-11-29 — provider 철회 영속과 등산 코스 은퇴 후속(alembic 461, ADR-128 개정)
 
 - `provider_sync.source_entities`에 `withdrawn_at`·`withdrawal_reason`(461, forward-only). provider 철회(폐업·tombstone·승격

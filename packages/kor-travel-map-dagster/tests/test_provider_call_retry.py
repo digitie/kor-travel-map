@@ -545,7 +545,12 @@ async def test_krheritage_items_retries_a_single_detail(
     monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
 ) -> None:
     client_type = _install_krheritage(monkeypatch, detail_errors=[httpx.ReadTimeout("slow")])
-    records = await _collect(fetch_krheritage_items(_settings(krheritage_kind_codes="11")))
+    # 이미지 목록(ADR-126 개정)은 끄고 상세 재시도만 본다(이미지 호출은 test_provider_fetchers).
+    records = await _collect(
+        fetch_krheritage_items(
+            _settings(krheritage_kind_codes="11", allow_unverified_heritage_images=False)
+        )
+    )
 
     assert records == ["11/0000/11", "11/0001/11", "11/0002/11"]
     assert client_type.instances[0].detail_calls == 4

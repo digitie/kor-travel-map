@@ -1,3 +1,10 @@
+## 2026-11-29 — 국가유산 이미지: 유형 미확인 목록(ADR-126 개정, 내부 테스트 단계)
+
+- `visitor_info.unverified_images`(공공누리 유형 미확인, `imageNuri` 원값)를 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`
+  (기본 true)로만 담고 낸다. provider PR#13(0.1.2) `search.images()` 핀. migration 없음, OpenAPI·types·지문 재고정.
+- 다음: provider PR#13 머지 → Map 머지·배포 → `feature_place_krheritage_items_job` 재적재(약 4,291건 재기록) → PinVi 재vendor·
+  표시 PR. 정식 공개 전 국가유산청 회신이 없으면 env false(api·dagster 둘 다 — Manager compose 배선 필요).
+
 ## 2026-11-29 — TourAPI detailImage2 전량 실패 수정·상세 장부 건별 예약(PR 리뷰 대기)
 
 - prod 관광지 run 201d7f7f에서 `detailImage2` 900건이 전부 실패했다 — provider가 v2에서 제거된 `subImageYN`을 보내
