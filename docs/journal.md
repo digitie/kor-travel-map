@@ -1,3 +1,18 @@
+## 2026-11-30 — 두루누비(#1586) 적대 리뷰 2건 반영
+
+- [High] GPX 일시 실패·선/원천 거리 모순으로 bundle을 못 만든 코스가 snapshot에서 빠져 은퇴하던 결함: fetcher가 실패 코스도
+  선 없이(`gpx_failed`) 내고, asset이 "원천 목록 − 적재"를 `retained_source_entity_ids`로 넘긴다(main의 주소 검증 drop과 같은
+  장치, #1584 공용 배선). 반대 동작을 고정하던 `test_gpx_failures_within_ten_percent_drop_only_those_courses`를 고쳤다.
+- [Medium] 목록 원문 `totalCount` 필수(provider는 없으면 받은 행 수로 채운다)·부재 은퇴 급감 가드(직전 대비 20%).
+- [Med-Low] GPX 파일마다 `asyncio.wait_for` 60초, job run 상한 1시간 — `FeatureLoadScheduleSpec.hard_runtime_seconds`(새 칸).
+  `max_runtime_seconds`는 "freshness 민감 = pool 밖" 분류이기도 해서(`test_geo_heavy_assets_declare_the_pool`) pool 안 적재의
+  짧은 상한을 따로 둔다.
+- [Low] cron `45 4 6 * *`(관광지 매일 적재와 같은 분) → `35 5 6 * *`. `crsTotlRqrmHour` 분/km 가드(걷기 5~60·자전거 1~20, 밖이면
+  싣지 않고 `payload.source_duration_rejected`). kill switch·장부 소진·403·쿼터·급감은 `allow_retries=False`.
+- provider 핀 `ec5df89`(PR#25 브랜치 head — main 핀 `372b507`의 PR#24 `detailImage2` 수정을 되돌리는 회귀) → `4074e2b`(PR#25 머지
+  커밋, PR#24 포함). pyproject·ci.yml·provider 표면 manifest·provider-contract.
+- migration은 #1585 뒤 임시 465(최종 467은 #1588·#1587 머지 뒤).
+
 ## 2026-11-30 — TourAPI 고캠핑(#1585) 적대 리뷰 2건 반영
 
 - [Medium] dedup 범주 하위코드 어긋남: 고캠핑은 업종이 섞이면 `03060000`, MOIS 야영장업·KNPS 야영장은 `03060100` — 정확
@@ -334,8 +349,8 @@
   정한다(선이 한 줄일 때만) — 같은 `walking_course`가 다른 원천에서 방향 없이 올 수 있어서. 소요시간이 없으면 추정하지
   않는다(18분/km는 자전거에 틀린다). 선 길이가 원천 거리와 모순되면 ADR-128 결정 6 가드로 뺀다.
 - 하루 장부: 목록 2호출만 예약(GPX는 data.go.kr가 아니라 세지 않음). 큐 runner는 장부가 없어 목록당 3쪽 상한으로만 묶인다.
-- migration `464_tourapi_durunubi_dataset`(카탈로그 행만) — 고캠핑(463) 뒤. ADR-130 세 PR은
-  번호 충돌을 피하려고 관광사진(462) → 고캠핑(463) → 두루누비(464) 한 체인으로 쌓았다.
+- migration `465_tourapi_durunubi_dataset`(카탈로그 행만) — 고캠핑(463) 뒤. ADR-130 세 PR은
+  번호 충돌을 피하려고 관광사진 → 고캠핑 → 두루누비 한 체인으로 쌓았다(번호는 머지 순서로 정한다).
 - 공개 표면: `RouteSummaryOut` 설명만 바뀐다(필드·enum 변화 없음). 코스 소개문은 route payload라 공개되지 않는다(후속).
 
 ## 2026-11-29 — TourAPI 고캠핑 캠핑장 place dataset(ADR-130 결정 10~12)

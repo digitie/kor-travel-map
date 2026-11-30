@@ -45,6 +45,12 @@
   `…_USER_AGENT`(이메일 금지). 이미지 constraints에 `httpx`·`tenacity`·`click` 정확 핀.
 - 운영 절차 `docs/runbooks/wikipedia-supplements.md`(수동 실행·표본 감사·차단 SQL·끄기).
 
+## 2026-11-30 — 두루누비 리뷰 반영(ADR-130)
+
+- GPX 일시 실패·거리 모순으로 이번에 못 만든 두루누비 코스는 은퇴하지 않고 유지한다. 목록 `totalCount` 필수·급감 가드.
+- schedule 매월 6일 05:35 KST(관광지 적재와 분 분리)·run 상한 1시간, 비현실적 소요시간은 싣지 않는다.
+- `python-visitkorea-api` 핀 `4074e2b`(PR#25 머지 커밋).
+
 ## 2026-11-30 — TourAPI 고캠핑 리뷰 반영(ADR-130)
 
 - 고캠핑 휴장 캠핑장은 은퇴하지 않고 영업 상태(`facility_info.manage_status`)·휴무 안내("현재 휴장")로 남는다.

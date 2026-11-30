@@ -1,7 +1,7 @@
 """두루누비 걷기·자전거 코스 dataset을 provider 카탈로그에 넣는다(ADR-130 결정 13).
 
-Revision ID: 464_tourapi_durunubi_dataset
-Revises: 463_tourapi_gocamping_dataset
+Revision ID: 465_tourapi_durunubi_dataset
+Revises: 464_tourapi_gocamping_dataset
 
 왜 필요한가. 한국관광공사 두루누비 정보 서비스(``Durunubi``, 공공데이터포털 15101974)의 걷기길·
 자전거길 코스(``courseList`` 175건 + 코스별 GPX)를 route Feature로 싣는다. **실행 가능 집합의
@@ -9,8 +9,9 @@ Revises: 463_tourapi_gocamping_dataset
 ``POST /ops/pipeline/requests``가 그 dataset을 모른다. 그래서 dataset·operation·scope 행을 여기서
 넣는다(441과 같은 모양).
 
-번호. 같은 ADR-130의 관광사진(462, #1584) → 고캠핑(463, #1585) → 두루누비(464) 순으로 한 체인에
-쌓는다(세 PR이 같은 시기라 번호 충돌을 피하려고 직렬로 머지한다).
+번호. 같은 ADR-130의 관광사진(``place_gallery_images``, #1584) → 고캠핑(``tourapi_gocamping_dataset``, #1585)
+→ 두루누비 순으로 한 체인에 쌓는다. 번호는 병행 PR 머지 순서로 정해진다(재번호 때 ``revision``·
+``down_revision``·receipt head CHECK만 맞춘다).
 
 무엇을 하는가(실행 순서 = ``_UPGRADE_STATEMENTS``)
 --------------------------------------------------
@@ -36,8 +37,8 @@ from alembic import op
 
 # ruff: noqa: E501
 
-revision: str = "464_tourapi_durunubi_dataset"
-down_revision: str | Sequence[str] | None = "463_tourapi_gocamping_dataset"
+revision: str = "465_tourapi_durunubi_dataset"
+down_revision: str | Sequence[str] | None = "464_tourapi_gocamping_dataset"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -155,9 +156,10 @@ ALTER TABLE ops.application_schema_operation_receipts
         '459_feature_primary_sources',
         '460_visitor_info_provider_owned',
         '461_source_entity_withdrawal',
-        '462_place_gallery_images',
-        '463_tourapi_gocamping_dataset',
-        '464_tourapi_durunubi_dataset'
+        '462_representative_base_writes',
+        '463_place_gallery_images',
+        '464_tourapi_gocamping_dataset',
+        '465_tourapi_durunubi_dataset'
     ))
 """
 
@@ -177,7 +179,7 @@ def upgrade() -> None:
     existing = bind.execute(text(_DATASET_SQL)).first()
     if existing is not None:
         raise RuntimeError(
-            f"464_tourapi_durunubi_dataset: {PROVIDER}/{DATASET_KEY}가 이미 있다 "
+            f"{revision}: {PROVIDER}/{DATASET_KEY}가 이미 있다 "
             f"(provider_dataset_id={existing[0]}) — 일부만 적용된 DB다. 사람이 확인한 뒤 다시 돌린다."
         )
     settings = {
@@ -203,4 +205,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise RuntimeError("464_tourapi_durunubi_dataset is forward-only")
+    raise RuntimeError(f"{revision} is forward-only")

@@ -292,11 +292,6 @@
       "date": "2026-11-29",
       "task": "ADR-130 두루누비 걷기·자전거 코스",
       "change": "baseline sha256 재고정(user·service·admin). `RouteSummaryOut`의 `route_type`·`duration_basis`·`shape`·`start` **설명 문자열만** 바뀌었다 — 새 route_type 값 `walking_course`·`cycling_course`(두루누비)와 그 출발/도착 규칙을 적었다. 필드·스키마·enum 불변. PinVi user·service exact 재vendor 대상이다."
-    },
-    {
-      "date": "2026-11-29",
-      "task": "ADR-130 두루누비 걷기·자전거 코스",
-      "change": "baseline sha256 재고정(user·service·admin). `RouteSummaryOut`의 `route_type`·`duration_basis`·`shape`·`start` **설명 문자열만** 바뀌었다 — 새 route_type 값 `walking_course`·`cycling_course`(두루누비)와 그 출발/도착 규칙을 적었다. 필드·스키마·enum 불변. PinVi user·service exact 재vendor 대상이다."
     }
   ],
   "surfaces": {
