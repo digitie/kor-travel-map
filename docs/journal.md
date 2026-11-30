@@ -1,3 +1,26 @@
+## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
+
+- 소유자 결정: TourAPI 반려동물 동반여행(`KorPetTourService2` 목록 `areaBasedList2`·상세 `detailPetTour2`)을 쓰지 않는다
+  (활용신청 안 함). prod 관광지 run이 매번 목록 403 `SERVICE_KEY_IS_NOT_REGISTERED_ERROR`로 "이번 run은 pet를 받지 않는다"였다.
+- 설계: 예산 0이 아니라 경로째 제거 — op Literal·`TOURAPI_DETAIL_OPS`·`TOURAPI_PET_FIELDS`·`_tourapi_pet`·fetcher 분기·
+  목록 호출(`_MEMBER_SERVICE_BY_OP`)·설정 `visitkorea_detail_pet_daily_budget`. 공개 계약은 "필드 유지(항상 비어 있음,
+  deprecated)" 대신 **제거**를 택했다: 값이 다시 생길 경로를 소유자가 닫았고 서비스 전 단계라 파괴적 변경이 허용되며
+  (단일 정본·단순성), prod 저장값이 없고, PinVi 런타임은 키 부재를 `None`으로 읽어 **런타임은** 배포 순서와 무관하게
+  깨지지 않는다(회전 순서는 아래 PinVi 줄).
+  `pet_note`(소개정보 한 줄)는 다른 op이라 남는다. 근거·비교는 ADR-126 개정 2026-11-30.
+- 옛 저장값: `raw_data` 상세 묶음은 아는 op만 잇고 싣는다(다음 관광지 적재에서 hash가 바뀌어 다시 쓰인다 — 원천 소유).
+  저장 `visitor_info`의 `pet_policy`·`freshness` `pet`·잘림 `pet_policy`는 모델이 읽을 때 버린다(`extra="forbid"`라 남기면
+  공개 상세의 방문 안내 전체가 `null`). migration 없음.
+- 계약: OpenAPI user·admin 재생성(service 불변), admin·user-client types, user-client alias `PetPolicy` 제거, openapi-diff
+  (schema·enum 변경 줄)·consumer-rollout pending 지문 재고정. Manager compose에 `KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET`
+  배선이 남아 있다(`.env.example`·`docker-compose.yml` dagster code-server) — 무시되지만 Manager 쪽 정리 대상.
+- PinVi 짝 PR #825: `VisitGuide.pet_policy`·반려동물 배지·소비 필드 핀(`_CONSUMED_FIELD_CONTRACTS`) 제거(M05 pair 계약은
+  그대로, `pet_note` 표 줄 유지). 회전 순서: Map 머지 → PinVi user·admin exact 재vendor PR 머지(다른 Map PR들과 한 회차) →
+  회전. #1590 이후 Map과 재vendor 전 PinVi 조합은 rotation-preflight에서 실패한다.
+- 리뷰 후속(같은 PR): openapi-diff에 `truncated_fields` maxItems 17 → 16을 적고 지문 재고정. 읽기 shim
+  `_without_retired_pet`은 유지하고 제거를 `T-PET-SHIM-REMOVE`로 등록(prod `source_records.raw_data->'tourapi_detail_ops' ?
+  'pet'`·`visitor_info ? 'pet_policy'` 0건 확인 뒤). Manager PET env 정리는 외부 추적.
+
 ## 2026-11-29 — 국가유산 장소 이미지: 공공누리 유형 미확인 목록(ADR-126 개정, 내부 테스트 단계)
 
 - 소유자 결정(원문 "테스트용이니 이미지까지 담아"): `imageNuri` 코드표가 확인되지 않았지만 내부 테스트 단계 한정으로

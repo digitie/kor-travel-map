@@ -1254,7 +1254,7 @@
                 "type": "null"
               }
             ],
-            "description": "방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다(\"더 보기\"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — 운영 설정으로 끄면 비어 나온다)다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
+            "description": "방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물 동반 여부 한 줄(``pet_note``). 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다(\"더 보기\"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — 운영 설정으로 끄면 비어 나온다)다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
           }
         },
         "required": [
@@ -2197,70 +2197,6 @@
         "title": "PageMeta",
         "type": "object"
       },
-      "PetPolicy": {
-        "additionalProperties": false,
-        "description": "반려동물 동반 안내(TourAPI ``detailPetTour2``).",
-        "properties": {
-          "allowed_pets": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "동반 가능 동물.",
-            "title": "Allowed Pets"
-          },
-          "companion_type": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "동반 구분.",
-            "title": "Companion Type"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "기타 동반 정보.",
-            "title": "Notes"
-          },
-          "requirements": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "동반 시 필요 사항.",
-            "title": "Requirements"
-          }
-        },
-        "title": "PetPolicy",
-        "type": "object"
-      },
       "PlaceAttributeSummary": {
         "additionalProperties": false,
         "description": "공개 장소 속성 catalog 1건.",
@@ -2408,7 +2344,7 @@
       },
       "PlaceVisitorInfo": {
         "additionalProperties": false,
-        "description": "place 방문 안내 — 원천 문장 그대로의 typed 묶음.\n\n소비자 규칙: 모르는 ``source``·``group``·``audience``·``section`` 값과 모르는 필드는 무시한다\n(원천이 늘면 값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지\n말고 ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.\n``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다 — \"더 보기\"는 원천 링크로 보낸다.\n``unverified_images``는 이용 조건 미확인이라 명시적으로 켠 소비자만 그린다.",
+        "description": "place 방문 안내 — 원천 문장 그대로의 typed 묶음.\n\n소비자 규칙: 모르는 ``source``·``group``·``audience``·``section`` 값과 모르는 필드는 무시한다\n(원천이 늘면 값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지\n말고 ``accessibility``가 비어 있지 않음으로 판단한다(반려동물 배지는 없다 —\n``pet_note``는 해석하지 않는 원문 한 줄이다).\n``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다 — \"더 보기\"는 원천 링크로 보낸다.\n``unverified_images``는 이용 조건 미확인이라 명시적으로 켠 소비자만 그린다.",
         "properties": {
           "accessibility": {
             "items": {
@@ -2520,7 +2456,7 @@
             "items": {
               "$ref": "#/components/schemas/VisitorInfoFreshness"
             },
-            "maxItems": 4,
+            "maxItems": 3,
             "title": "Freshness",
             "type": "array"
           },
@@ -2588,16 +2524,6 @@
             "description": "반려동물 동반 여부 원문(소개정보 한 줄, 해석하지 않는다).",
             "title": "Pet Note"
           },
-          "pet_policy": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PetPolicy"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "reference_date": {
             "anyOf": [
               {
@@ -2664,7 +2590,7 @@
             "title": "Transport"
           },
           "truncated_fields": {
-            "description": "원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·accessibility·pet_policy)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).",
+            "description": "원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·unverified_images·accessibility)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).",
             "items": {
               "enum": [
                 "description",
@@ -2682,12 +2608,11 @@
                 "pet_note",
                 "images",
                 "unverified_images",
-                "accessibility",
-                "pet_policy"
+                "accessibility"
               ],
               "type": "string"
             },
-            "maxItems": 17,
+            "maxItems": 16,
             "title": "Truncated Fields",
             "type": "array"
           },
@@ -4308,8 +4233,7 @@
             "enum": [
               "intro",
               "images",
-              "accessibility",
-              "pet"
+              "accessibility"
             ],
             "title": "Section",
             "type": "string"

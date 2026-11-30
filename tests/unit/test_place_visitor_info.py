@@ -16,11 +16,12 @@ import pytest
 from pydantic import ValidationError
 
 from kortravelmap.dto import (
+    AccessibilityNote,
     ContentLicense,
-    PetPolicy,
     PlaceDetail,
     PlaceImage,
     PlaceVisitorInfo,
+    VisitorInfoFreshness,
     kogl_license,
 )
 from kortravelmap.providers.krheritage import heritage_items_to_bundles
@@ -183,7 +184,9 @@ def test_model_cuts_over_limit_text_and_marks_fields_in_declared_order() -> None
     info = PlaceVisitorInfo(
         source="tourapi",
         attribution="한국관광공사",
-        pet_policy=PetPolicy(notes="x" * 2001),
+        accessibility=[
+            AccessibilityNote(group="physical", facility="parking", label="주차", text="x" * 2001)
+        ],
         images=[
             PlaceImage(
                 url="http://tong.visitkorea.or.kr/a.jpg",
@@ -194,10 +197,9 @@ def test_model_cuts_over_limit_text_and_marks_fields_in_declared_order() -> None
         usage_hours="u" * 2001,
         description="d" * 8001,
     )
-    assert info.truncated_fields == ["description", "usage_hours", "images", "pet_policy"]
+    assert info.truncated_fields == ["description", "usage_hours", "images", "accessibility"]
     assert (len(info.description or ""), len(info.usage_hours or "")) == (8000, 2000)
-    assert info.pet_policy is not None
-    assert len(info.pet_policy.notes or "") == 2000
+    assert len(info.accessibility[0].text) == 2000
 
 
 def test_text_at_the_limit_is_not_marked() -> None:
@@ -244,10 +246,44 @@ def test_marks_alone_are_empty_visitor_info() -> None:
         {
             "source": "tourapi",
             "attribution": "a",
-            "freshness": [{"section": "pet", "outdated": True}],
+            "freshness": [{"section": "images", "outdated": True}],
         }
     )
     assert info.is_empty()
+
+
+def test_retired_pet_traces_in_stored_visitor_info_are_dropped_on_read() -> None:
+    """반려동물 묶음 제거(소유자 결정 2026-11-30) 전 저장값을 읽어도 방문 안내 전체가 깨지지 않는다.
+
+    ``pet_policy``·``freshness`` ``pet``·잘림 ``pet_policy``만 버리고 나머지는 그대로다
+    (``extra=forbid``라 남겨 두면 검증에서 방문 안내 전체가 떨어진다).
+    저장값은 다음 재투영이 지운다.
+    """
+    stored = {
+        "source": "tourapi",
+        "attribution": "한국관광공사",
+        "usage_hours": "상시",
+        "pet_note": "가능",
+        "pet_policy": {"companion_type": "일부구역 동반가능"},
+        "truncated_fields": ["usage_hours", "pet_policy"],
+        "freshness": [{"section": "intro"}, {"section": "pet", "outdated": True}],
+    }
+    info = PlaceVisitorInfo.model_validate(stored)
+    assert info.model_dump(mode="json", exclude_defaults=True) == {
+        "source": "tourapi",
+        "attribution": "한국관광공사",
+        "usage_hours": "상시",
+        "pet_note": "가능",
+        "truncated_fields": ["usage_hours"],
+        "freshness": [{"section": "intro"}],
+    }
+    again = PlaceDetail(feature_id="f", facility_info={"visitor_info": stored}).facility_info
+    assert "pet_policy" not in again["visitor_info"]
+
+
+def test_pet_section_is_not_a_visitor_info_section() -> None:
+    with pytest.raises(ValidationError):
+        VisitorInfoFreshness(section="pet")  # type: ignore[arg-type]
 # -- 국가유산 유형 미확인 이미지 (ADR-126 개정 2026-11-29, 내부 테스트 단계) ------------
 
 

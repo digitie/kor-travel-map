@@ -94,7 +94,7 @@ system
 | dataset_key | provider | 의미 |
 |------------|----------|------|
 | `visitkorea_festivals` | python-visitkorea-api | 축제/행사 1차 event(유일한 축제 원천, 2026-11-10) |
-| `visitkorea_tourist_attractions` | python-visitkorea-api | 관광지·문화시설·레포츠(contentTypeId 12·14·28) 1차 place, 자연키 contentid, 상세는 `detailCommon2` run 예산 850·상세 op(소개·이미지·반려동물·무장애)별 하루 900, KST 날짜 장부로 건별 예약(#1459·ADR-126, `docs/etl/visitkorea-tourist-attraction-etl.md`) |
+| `visitkorea_tourist_attractions` | python-visitkorea-api | 관광지·문화시설·레포츠(contentTypeId 12·14·28) 1차 place, 자연키 contentid, 상세는 `detailCommon2` run 예산 850·상세 op(소개·이미지·무장애 — 반려동물은 2026-11-30 제거)별 하루 900, KST 날짜 장부로 건별 예약(#1459·ADR-126, `docs/etl/visitkorea-tourist-attraction-etl.md`) |
 | `mois_license_features_bulk` | python-mois-api | 인허가 영업중 snapshot (place 승격) |
 | `mois_license_features_history` | python-mois-api | 이력조회 기반 incremental |
 | `mois_license_features_closed` | python-mois-api | 폐업/취소 처리 |

@@ -1,3 +1,11 @@
+## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
+
+- `KorPetTourService2`(목록·`detailPetTour2`) 경로·설정 `…_DETAIL_PET_DAILY_BUDGET`·공개 `pet_policy`/`PetPolicy` 제거(파괴적,
+  `pet_note` 유지). 옛 저장값은 읽을 때 버리고 다음 관광지 적재가 지운다. migration 없음, OpenAPI·types·지문 재고정.
+- 다음: Map 머지 → PinVi 짝 PR #825(배지·소비 필드 핀 제거 — M05 pair 계약은 그대로) 머지 → user·admin exact 재vendor PR을
+  **회전보다 먼저** 머지(런타임은 순서 무관이지만 #1590 이후 Map과 재vendor 전 PinVi 조합은 rotation-preflight 실패). 후속
+  `T-PET-SHIM-REMOVE`(prod 0건 확인 뒤 읽기 shim 제거), Manager PET env 배선 정리(외부 추적).
+
 ## 2026-11-29 — 국가유산 이미지: 유형 미확인 목록(ADR-126 개정, 내부 테스트 단계)
 
 - `visitor_info.unverified_images`(공공누리 유형 미확인, `imageNuri` 원값)를 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`
@@ -11,7 +19,8 @@
   게이트웨이가 평면 `resultCode=10 INVALID_REQUEST_PARAMETER_ERROR(subImageYN)`로 거절. provider PR(python-visitkorea-api
   #24)이 파라미터를 빼고 평면 오류를 분류하며, Map은 핀을 그 커밋으로 올리고 상세 장부를 호출 직전 건별 예약으로 바꿨다(멈춘
   op의 미사용 예산이 그날 남는다). 다음: provider PR 머지 → 머지 SHA로 Map 핀 재고정 → 배포 뒤 관광지 run 로그
-  `TourAPI 상세 images: 요청 N · 수신 M`(M > 0) 확인. `detailPetTour2` 403은 별건(활용신청 대기).
+  `TourAPI 상세 images: 요청 N · 수신 M`(M > 0) 확인. `detailPetTour2` 403은 별건 — 2026-11-30 소유자 결정으로 반려동물
+  서비스를 쓰지 않는다(op 제거, 위 항목).
 
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(T-HIKE-COURSE-FOLLOWUP)
 
@@ -52,9 +61,11 @@
   큐레이션+인지도 → 낡음 → 관광타입. migration 없음.
 - `detailCommon2` 예산 관광지 850·축제 50·하루 900, op 넷 하루 900 — 전부 env(빈 값=기본)로 덮고 KST 날짜 장부로 run을 넘어 지킨다.
   무장애·반려동물은 서비스 목록 contentid만(각 서비스 `KorWithService2`·`KorPetTourService2` 활용신청 필요 — 없으면 그 op은
-  매 run 경고 후 0건). 큐 runner 경로는 장부가 없어 상세를 받지 않는다. 축제 소개·이미지도 `visitor_info`.
-- 다음: 배포 뒤 관광지 run 로그의 op별 "요청·수신·예산 밖"으로 채움 속도 실측(개발계정 op당 ≈21일), 무장애·반려동물 서비스
-  활용신청 여부 확인(없으면 그 op은 첫 호출에서 멈춘다 — 로그 "중단(auth)"), 운영계정 증설 뒤 env 상향.
+  매 run 경고 후 0건; 반려동물은 2026-11-30 소유자 결정으로 제거). 큐 runner 경로는 장부가 없어 상세를 받지 않는다. 축제
+  소개·이미지도 `visitor_info`.
+- 다음: 배포 뒤 관광지 run 로그의 op별 "요청·수신·예산 밖"으로 채움 속도 실측(개발계정 op당 ≈21일), 무장애 서비스
+  활용신청 여부 확인(없으면 그 op은 첫 호출에서 멈춘다 — 로그 "중단(auth)"; 반려동물 서비스는 2026-11-30 소유자 결정으로
+  쓰지 않는다 — 확인 불필요), 운영계정 증설 뒤 env 상향.
 
 ## 2026-11-27 — place 방문 안내(ADR-126) PR 1/2: typed 모델·국가유산 설명문·박물관·휴양림 필드·공개 API
 

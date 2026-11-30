@@ -17,8 +17,10 @@ acceptance 본문을 중복하고 있었고, 그 중복본 안에 **낡은 식�
 
 **외부 저장소 항목**은 규약 §6에 따라 여기 세지 않고 "외부 추적"으로만 둔다.
 읽기 성능 계획의 PinVi·Manager·weather·transport 작업(`T-READ-PIN-*`·`T-READ-MGR-*`·`T-READ-WEA-*`·`T-READ-TRN-*`, 22개)은
-[계획](reports/2026-11-17-read-performance-plan.md) §8이 정본이다. 그 밖에는 둘이다 — Manager compose의 `KOR_TRAVEL_MAP_KMA_*` env 제거(ADR-104/105 뒤 Map이 읽지
-않는 키다. 2026-10-13 Manager 저장소에서 진행 중이며 정본은 그 저장소의 PR이다)와
+[계획](reports/2026-11-17-read-performance-plan.md) §8이 정본이다. 그 밖에는 셋이다 — Manager compose의 `KOR_TRAVEL_MAP_KMA_*` env 제거(ADR-104/105 뒤 Map이 읽지
+않는 키다. 2026-10-13 Manager 저장소에서 진행 중이며 정본은 그 저장소의 PR이다), Manager compose의
+`KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET` 배선 제거(`.env.example`·`docker-compose.yml` dagster code-server —
+ADR-126 개정 2026-11-30 뒤 Map이 읽지 않는 키, 설정 `extra="ignore"`라 무해)와
 `GM-17`(Manager production compose required-set 완화). 소유자 지시로
 **열린 항목 중 가장 마지막**이고, 착수 전 오너와 범위 재확인이 조건이다. 정본은
 `kor-travel-docker-manager` 저장소의 `docs/general-mgmt-audit.md`와 `docs/tasks.md`다.
@@ -272,6 +274,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   migration 460·`truncated_fields`·`freshness`·서비스 목록 이탈 버림을 배포한 뒤 prod 읽기 전용으로 확인하고, 이미 굳은
   override 행이 남는지 본다. 잔여: 서비스 목록 완전성 판정 빈틈(선언 0+부분 행·순회 중 삭제). 해제 조건은 acceptance.
+
+- [ ] T-PET-SHIM-REMOVE — **TourAPI 반려동물 op 제거(ADR-126 개정 2026-11-30)의 읽기 shim 제거**
+
+  prod 읽기 전용으로 관광지 `raw_data`의 `pet` 상세 묶음과 `visitor_info.pet_policy`가 0건임을 확인한 뒤
+  `PlaceVisitorInfo`의 `_without_retired_pet`과 그 시험을 지운다. 해제 조건은 acceptance.
 
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 

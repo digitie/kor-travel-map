@@ -69,7 +69,6 @@ from kortravelmap.dto import (
     FeatureBundle,
     FeatureFileSource,
     FeatureKind,
-    PetPolicy,
     PlaceDetail,
     PlaceImage,
     PlaceVisitorInfo,
@@ -100,7 +99,6 @@ __all__ = [
     "TOURAPI_DETAIL_RAW_KEY",
     "TOURAPI_INTRO_RAW_KEYS",
     "TOURAPI_MAX_IMAGES",
-    "TOURAPI_PET_FIELDS",
     "attraction_category",
     "plan_attraction_details",
     "tourapi_attractions_to_bundles",
@@ -417,13 +415,17 @@ def plan_attraction_details(
     )
 
 
-# -- 소개·이미지·반려동물·무장애 상세(ADR-126) --------------------------------
+# -- 소개·이미지·무장애 상세(ADR-126) ----------------------------------------
 
-TourApiDetailOp = Literal["intro", "images", "pet", "accessibility"]
-"""상세 오퍼레이션 — ``detailIntro2``·``detailImage2``·``detailPetTour2``·
-``KorWithService2/detailWithTour2``. data.go.kr 한도는 **오퍼레이션마다** 따로 걸린다."""
+TourApiDetailOp = Literal["intro", "images", "accessibility"]
+"""상세 오퍼레이션 — ``detailIntro2``·``detailImage2``·``KorWithService2/detailWithTour2``.
+data.go.kr 한도는 **오퍼레이션마다** 따로 걸린다.
 
-TOURAPI_DETAIL_OPS: Final[tuple[TourApiDetailOp, ...]] = ("intro", "images", "pet", "accessibility")
+반려동물(``KorPetTourService2/detailPetTour2``)은 받지 않는다 — 소유자 결정(2026-11-30, ADR-126
+개정): 그 서비스를 활용신청하지 않는다. 옛 저장 묶음 ``pet``은 :func:`_stored_ops`가 버린다(다음
+적재가 ``raw_data``에서 지운다)."""
+
+TOURAPI_DETAIL_OPS: Final[tuple[TourApiDetailOp, ...]] = ("intro", "images", "accessibility")
 
 TOURAPI_DETAIL_RAW_KEY: Final[str] = "tourapi_detail_ops"
 """``raw_data`` 안 상세 묶음 키.
@@ -483,14 +485,6 @@ TOURAPI_ACCESSIBILITY_FIELDS: Final[dict[str, tuple[AccessibilityGroup, str]]] =
     "infantsfamilyetc": ("infant_family", "영유아 가족 기타"),
 }
 
-#: 반려동물(``detailPetTour2``) 원천 키 → :class:`PetPolicy` 필드.
-TOURAPI_PET_FIELDS: Final[dict[str, str]] = {
-    "acmpyTypeCd": "companion_type",
-    "acmpyPsblCpam": "allowed_pets",
-    "acmpyNeedMtr": "requirements",
-    "etcAcmpyInfo": "notes",
-}
-
 TOURAPI_MAX_IMAGES: Final[int] = 20
 """한 관광지에 남기는 추가 이미지 상한(원천 순서 앞에서부터)."""
 
@@ -532,7 +526,7 @@ class TourApiDetailOpsPlan:
     ``stored``: contentid → 이어 쓸 op 묶음(낡은 것도 포함 — 낡은 것은 ``fetch``에도 오른다).
     ``fetch``: op → 이번에 받을 요청(예산 안, 우선순위 순).
     ``deferred``: op → 예산 밖이라 다음 run으로 미룬 수.
-    ``retired``: op → 서비스 목록에서 빠져 저장값을 버린 수(무장애·반려동물).
+    ``retired``: op → 서비스 목록에서 빠져 저장값을 버린 수(무장애).
     """
 
     stored: Mapping[str, Mapping[str, Any]]
@@ -567,13 +561,13 @@ def plan_tourapi_detail_ops(
       인지도, ``read_detail_priority_scores``)가 높은 것이 먼저, 같은 점수 안에서 낡은 것(저장값
       있음)이 없는 것보다 먼저, 관광지(12) → 문화시설(14) → 레포츠(28), 마지막으로 contentid
       순(결정적).
-    - ``members``에 op이 있으면 그 집합(서비스 목록 — 무장애·반려동물)에 든 contentid만 묻는다.
+    - ``members``에 op이 있으면 그 집합(서비스 목록 — 무장애)에 든 contentid만 묻는다.
       나머지는 묻지 않고 다음 run이 다시 본다(목록에 새로 들면 그때 받는다).
     - 낡은 op 값은 다시 받을 때까지 **그대로 보인다**(그 op의 ``modified_time``이 옛 값이라 다음
       run이 계속 다시 고른다). 목록 수정 시각은 아무 필드의 편집에도 바뀌므로, 받기 전에 지우면
       맞는 안내까지 사라진다. 낡음은 ``visitor_info.freshness``로 드러난다.
     - 서비스 목록(``members``)을 받았는데 그 관광지가 **목록에서 빠졌으면** 그 op 저장값을 버린다 —
-      원천 서비스가 더는 그 안내를 싣지 않는다(무장애·반려동물 근거 소멸, ADR-126 개정 2026-11-29).
+      원천 서비스가 더는 그 안내를 싣지 않는다(무장애 근거 소멸, ADR-126 개정 2026-11-29).
       목록이 비었으면 버리지 않는다(장애·빈 응답을 "전부 빠짐"으로 읽지 않는다). 목록을 못 받은
       run(``members``에 op 없음)·replay도 버리지 않는다.
     """
@@ -706,15 +700,6 @@ def _tourapi_accessibility(data: object) -> list[AccessibilityNote]:
     return notes
 
 
-def _tourapi_pet(data: object) -> PetPolicy | None:
-    if not isinstance(data, Mapping):
-        return None
-    values = {field: clean_text(data.get(key)) for key, field in TOURAPI_PET_FIELDS.items()}
-    if not any(values.values()):
-        return None
-    return PetPolicy.model_validate(values)
-
-
 def _op_data(ops: Mapping[str, Any], op: str) -> object:
     entry = ops.get(op)
     return entry.get("data") if isinstance(entry, Mapping) else None
@@ -804,7 +789,6 @@ def tourapi_visitor_info(
             license_code=license_code,
         ),
         accessibility=_tourapi_accessibility(_op_data(ops, "accessibility")),
-        pet_policy=_tourapi_pet(_op_data(ops, "pet")),
         freshness=_tourapi_freshness(ops, modified_time),
     )
     return None if info.is_empty() else info
@@ -950,6 +934,8 @@ async def _attraction_to_bundle(
         "overview": item.overview,
         "homepage": item.homepage,
     }
+    # 아는 op만 남긴다 — 쓰지 않게 된 op(``pet``, 2026-11-30)의 옛 저장값은 여기서 떨어진다.
+    detail_ops = _stored_ops({TOURAPI_DETAIL_RAW_KEY: detail_ops}) if detail_ops else {}
     if detail_ops:
         # 상세 묶음이 없는 행은 키를 두지 않는다 — 그 행의 payload hash가 이 기능 전과 같다.
         raw_data[TOURAPI_DETAIL_RAW_KEY] = {op: detail_ops[op] for op in sorted(detail_ops)}

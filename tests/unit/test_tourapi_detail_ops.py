@@ -28,7 +28,7 @@ KST = timezone(timedelta(hours=9))
 _FETCHED = datetime(2026, 11, 27, 4, 0, tzinfo=KST)
 _MODIFIED = datetime(2026, 3, 2, 10, 0, 1, tzinfo=KST)
 _MODIFIED_ISO = _MODIFIED.isoformat()
-_BUDGETS: dict[Any, int] = {"intro": 2, "images": 2, "pet": 2, "accessibility": 2}
+_BUDGETS: dict[Any, int] = {"intro": 2, "images": 2, "accessibility": 2}
 
 
 
@@ -112,7 +112,7 @@ def test_merge_overlays_fetched_with_current_modified_time() -> None:
     )
     merged = merge_tourapi_detail_ops(
         plan,
-        {"intro": {"100": {"usetime": "new"}}, "pet": {"200": {}}},
+        {"intro": {"100": {"usetime": "new"}}, "accessibility": {"200": {}}},
         {"100": "2026-11-01T00:00:00+09:00", "200": None},
         fetched_on=date(2026, 11, 29),
     )
@@ -124,7 +124,7 @@ def test_merge_overlays_fetched_with_current_modified_time() -> None:
     # 이번에 받지 않은 저장 op은 손대지 않는다(받은 날을 지어내지 않는다 — 옛 원본 hash 유지).
     assert merged["100"]["images"] == {"modified_time": _MODIFIED_ISO, "data": []}
     assert merged["200"] == {
-        "pet": {"modified_time": None, "data": {}, "fetched_on": "2026-11-29"}
+        "accessibility": {"modified_time": None, "data": {}, "fetched_on": "2026-11-29"}
     }
 
 
@@ -148,6 +148,7 @@ def test_visitor_info_from_ops_keeps_source_text_and_licensed_images() -> None:
             {"originimgurl": "http://tong.visitkorea.or.kr/b.jpg", "cpyrhtDivCd": ""},
             {"originimgurl": "javascript:alert(1)", "cpyrhtDivCd": "Type1"},
         ],
+        # 쓰지 않게 된 반려동물 op(2026-11-30)의 옛 저장값 — 방문 안내로 투영하지 않는다.
         pet={"acmpyTypeCd": "일부구역 동반가능", "acmpyPsblCpam": "소형견"},
         accessibility={"wheelchair": "대여 가능(2대)", "stroller": "", "helpdog": "동반 가능"},
     )
@@ -175,7 +176,8 @@ def test_visitor_info_from_ops_keeps_source_text_and_licensed_images() -> None:
             },
         }
     ]
-    assert dumped["pet_policy"] == {"companion_type": "일부구역 동반가능", "allowed_pets": "소형견"}
+    assert "pet_policy" not in dumped
+    assert {item["section"] for item in dumped["freshness"]} == {"intro", "images", "accessibility"}
     assert [(n["group"], n["facility"]) for n in dumped["accessibility"]] == [
         ("physical", "wheelchair"),
         ("visual", "helpdog"),
@@ -183,7 +185,7 @@ def test_visitor_info_from_ops_keeps_source_text_and_licensed_images() -> None:
 
 
 def test_visitor_info_none_when_ops_are_all_empty() -> None:
-    assert tourapi_visitor_info(_ops(intro={}, images=[], pet={})) is None
+    assert tourapi_visitor_info(_ops(intro={}, images=[], accessibility={})) is None
     assert tourapi_visitor_info(None) is None
 
 
@@ -243,10 +245,10 @@ def test_plan_asks_member_ops_only_for_listed_content() -> None:
         items,
         {},
         budgets=_BUDGETS,
-        members={"accessibility": frozenset({"200"}), "pet": frozenset()},
+        members={"accessibility": frozenset({"200"})},
     )
     assert [r.content_id for r in plan.fetch["accessibility"]] == ["200"]
-    assert plan.fetch["pet"] == ()
+    assert "pet" not in plan.fetch  # 반려동물 op은 없다(2026-11-30)
     assert [r.content_id for r in plan.fetch["intro"]] == ["100", "200"]
 
 
@@ -317,12 +319,12 @@ def test_freshness_marks_outdated_ops_and_keeps_fetched_on() -> None:
 
 
 def test_freshness_alone_is_not_visitor_info() -> None:
-    assert tourapi_visitor_info(_ops(pet={}, accessibility={}), modified_time=_MODIFIED) is None
+    assert tourapi_visitor_info(_ops(intro={}, accessibility={}), modified_time=_MODIFIED) is None
 
 
 def test_plan_retires_member_ops_for_content_dropped_from_service_list() -> None:
     stored = {
-        cid: {TOURAPI_DETAIL_RAW_KEY: _ops(accessibility={"wheelchair": "대여"}, pet={"a": "b"})}
+        cid: {TOURAPI_DETAIL_RAW_KEY: _ops(accessibility={"wheelchair": "대여"}, intro={"a": "b"})}
         for cid in ("100", "200")
     }
     plan = plan_tourapi_detail_ops(
@@ -331,11 +333,11 @@ def test_plan_retires_member_ops_for_content_dropped_from_service_list() -> None
         budgets=_BUDGETS,
         members={"accessibility": frozenset({"200"})},
     )
-    # 100은 무장애 목록에서 빠졌다 → 무장애 저장값을 버린다. 반려동물 목록은 못 받았다 → 둔다.
-    assert set(plan.stored["100"]) == {"pet"}
-    assert set(plan.stored["200"]) == {"accessibility", "pet"}
+    # 100은 무장애 목록에서 빠졌다 → 무장애 저장값을 버린다. 목록 없는 op(소개)은 둔다.
+    assert set(plan.stored["100"]) == {"intro"}
+    assert set(plan.stored["200"]) == {"accessibility", "intro"}
     assert plan.retired["accessibility"] == 1
-    assert plan.retired["pet"] == 0
+    assert plan.retired["intro"] == 0
 
 
 def test_plan_does_not_retire_on_empty_service_list() -> None:
@@ -345,3 +347,35 @@ def test_plan_does_not_retire_on_empty_service_list() -> None:
     )
     assert set(plan.stored["100"]) == {"accessibility"}
     assert plan.retired["accessibility"] == 0
+
+
+# -- 2026-11-30: 반려동물 op 제거(소유자 결정, ADR-126 개정) ------------------------------
+
+
+def test_legacy_pet_op_is_dropped_from_plan_and_raw_data() -> None:
+    """옛 ``pet`` 저장값은 계획에서 빠지고, 다음 적재의 ``raw_data``에서도 사라진다(원천 소유)."""
+    legacy = _ops(intro={"usetime": "상시"}, pet={"acmpyTypeCd": "동반가능"})
+    plan = plan_tourapi_detail_ops(
+        [_Item("100")], {"100": {TOURAPI_DETAIL_RAW_KEY: legacy}}, budgets=_BUDGETS
+    )
+    assert set(plan.stored["100"]) == {"intro"}
+    assert set(plan.fetch) == {"intro", "images", "accessibility"}
+    # 계획을 거치지 않고 넘어와도 묶음에는 아는 op만 남는다.
+    bundle = asyncio.run(
+        tourapi_attractions_to_bundles([_Item("100")], fetched_at=_FETCHED, details={"100": legacy})
+    )[0]
+    assert set(bundle.source_record.raw_data[TOURAPI_DETAIL_RAW_KEY]) == {"intro"}
+    info = bundle.feature.detail.facility_info["visitor_info"]  # type: ignore[union-attr]
+    assert "pet_policy" not in info
+    assert [item["section"] for item in info["freshness"]] == ["intro"]
+
+
+def test_only_pet_op_stored_leaves_no_detail_key() -> None:
+    """반려동물 묶음만 있던 행은 상세 키가 사라진다(이 기능 전 payload와 같아진다)."""
+    bundle = asyncio.run(
+        tourapi_attractions_to_bundles(
+            [_Item("100")], fetched_at=_FETCHED, details={"100": _ops(pet={"acmpyTypeCd": "x"})}
+        )
+    )[0]
+    assert TOURAPI_DETAIL_RAW_KEY not in bundle.source_record.raw_data
+    assert "visitor_info" not in bundle.feature.detail.facility_info  # type: ignore[union-attr]

@@ -9587,7 +9587,7 @@ export interface components {
             urls: {
                 [key: string]: unknown;
             };
-            /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다("더 보기"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — 운영 설정으로 끄면 비어 나온다)다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
+            /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물 동반 여부 한 줄(``pet_note``). 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다("더 보기"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — 운영 설정으로 끄면 비어 나온다)다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
             visitor_info?: components["schemas"]["PlaceVisitorInfo"] | null;
         };
         /**
@@ -12532,32 +12532,6 @@ export interface components {
             rest_area: components["schemas"]["RestAreaFoodState"];
         };
         /**
-         * PetPolicy
-         * @description 반려동물 동반 안내(TourAPI ``detailPetTour2``).
-         */
-        PetPolicy: {
-            /**
-             * Allowed Pets
-             * @description 동반 가능 동물.
-             */
-            allowed_pets?: string | null;
-            /**
-             * Companion Type
-             * @description 동반 구분.
-             */
-            companion_type?: string | null;
-            /**
-             * Notes
-             * @description 기타 동반 정보.
-             */
-            notes?: string | null;
-            /**
-             * Requirements
-             * @description 동반 시 필요 사항.
-             */
-            requirements?: string | null;
-        };
-        /**
          * PipelineCancellationDetailRecord
          * @description POST 결과와 GET detail이 공유하는 reload 가능한 cancellation 표현.
          */
@@ -13498,7 +13472,8 @@ export interface components {
          *
          *     소비자 규칙: 모르는 ``source``·``group``·``audience``·``section`` 값과 모르는 필드는 무시한다
          *     (원천이 늘면 값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지
-         *     말고 ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.
+         *     말고 ``accessibility``가 비어 있지 않음으로 판단한다(반려동물 배지는 없다 —
+         *     ``pet_note``는 해석하지 않는 원문 한 줄이다).
          *     ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다 — "더 보기"는 원천 링크로 보낸다.
          *     ``unverified_images``는 이용 조건 미확인이라 명시적으로 켠 소비자만 그린다.
          */
@@ -13569,7 +13544,6 @@ export interface components {
              * @description 반려동물 동반 여부 원문(소개정보 한 줄, 해석하지 않는다).
              */
             pet_note?: string | null;
-            pet_policy?: components["schemas"]["PetPolicy"] | null;
             /**
              * Reference Date
              * @description 원천 기준일(있을 때).
@@ -13597,9 +13571,9 @@ export interface components {
             transport?: string | null;
             /**
              * Truncated Fields
-             * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·accessibility·pet_policy)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).
+             * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·unverified_images·accessibility)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).
              */
-            truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "unverified_images" | "accessibility" | "pet_policy")[];
+            truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "unverified_images" | "accessibility")[];
             /**
              * Unverified Images
              * @description 이용 조건(공공누리 유형) 미확인 원본 이미지 — 내부 테스트 단계 한정(ADR-126 개정 2026-11-29). 정식 공개 전 운영 설정 ``KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES=false``로 끈다. 표시하는 소비자는 명시적으로 켜고, 출처(``attribution``)를 붙이고, 변경 없이 원본 비율로 그린다. 모르는 소비자는 무시한다. 순서는 원천 순서(대표 이미지가 있으면 맨 앞)다.
@@ -15560,7 +15534,7 @@ export interface components {
              * Section
              * @enum {string}
              */
-            section: "intro" | "images" | "accessibility" | "pet";
+            section: "intro" | "images" | "accessibility";
             /**
              * Source Modified At
              * @description 받을 때 원천 목록의 수정 시각(원천이 준 값).
