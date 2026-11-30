@@ -151,8 +151,9 @@ test.describe("TourAPI 관광사진 — 공개 상세 투영", () => {
     }>;
     const info = body.data.visitor_info;
     expect(info?.source).toBe("tourapi_photo_gallery");
-    expect(info?.images.length).toBeGreaterThan(0);
-    const image = info?.images[0];
+    const images = info?.images ?? [];
+    expect(images.length).toBeGreaterThan(0);
+    const image = images[0];
     expect(image?.url).toMatch(/^https:\/\/tong\.visitkorea\.or\.kr\//);
     expect(image?.license.kogl_type).toBe(1);
     expect(image?.license.attribution).toMatch(/^한국관광공사/);
