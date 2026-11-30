@@ -1,3 +1,25 @@
+## 2026-11-30 — TourAPI 부가 서비스 1/3(관광사진·공용 기반) 적대 리뷰 2건 반영(#1584)
+
+- rebase: #1590(반려동물 op 제거) 뒤로 — `settings.py` 예산 validator 목록에 pet 없음 확인, 생성물(OpenAPI·types·지문)은
+  손 병합 없이 재생성. migration 번호는 머지 순서(#1589 → #1588 → #1587 → 이 PR)로 앞 PR 머지 뒤 정한다 — 본문·문서는
+  revision을 이름(`place_gallery_images`)으로 부르고, receipt head CHECK는 직전 집합 + `revision`으로 만든다.
+- [High] 매칭 후보 분류 제한: 후보 CTE가 분류 `01`(관광)·`0303`(자연휴양림)만 본다 — 같은 이름 MOIS 음식점·숙박업소가
+  300 m 안 "같은 장소"로 관광사진을 받던 결함. 실 DB 시험(계곡 + 바로 옆 음식점·모텔·펜션 → 계곡에만, 음식점 제목은
+  후보 없음, 휴양림은 붙음).
+- [Medium] 잘린 목록: 원문 `totalCount` 필수(`tourapi_declared_total_count` — provider는 없으면 받은 행 수로 채운다).
+  급감 가드 `core.snapshot_shrink`(직전 20건 이상에서 20% 넘게 줄면 거부): 관광사진은 표 교체 직전 지금 행 수 대비, 고캠핑·
+  두루누비가 쓸 부재 은퇴 가드는 `load_authoritative_feature_snapshot(absent_retire_guard=…)`(같은 transaction 되감기).
+  override는 run tag `kor_travel_map.allow_snapshot_shrink=true`.
+- [Medium] 읽기 kill switch: api env `KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED`(기본 true) — 끄면 공개 상세가 표를
+  읽지 않고 갤러리를 빼며 place ETag에 `gallery-images-off-v1` 판(국가유산 유형 미확인 이미지와 같은 패턴). Manager 배선은
+  별도.
+- [Low-Med] 후보 CTE를 분류·이름 접기 키로 거른 뒤 구체화(공개 place 전부 구체화 → 디스크 spill 방지).
+- [Low] 같은 사진 접기: TourAPI CMS `cms/resource/<nn>/<id>_imageN_M.*`·`cms2/website/<nn>/<id>.*`를 CMS id로 접는다
+  (place 안 갤러리끼리·원천 이미지와 갤러리 사이). 그 밖은 scheme·호스트 대소문자만 무시.
+- [Low] 재시도로 낫지 않는 실패(kill switch·장부 소진·403/인증·쿼터·급감)는 `Failure(allow_retries=False)` —
+  `tourapi_extra_service_failure` 공용(고캠핑·두루누비 PR도 쓴다).
+- 공용 배선: `_load`·`load_feature_bundles_for_dagster`에 `retained_source_entity_ids`(원천에 있었지만 이번에 bundle로 만들지
+  못한 entity — 부재 은퇴 제외)·`absent_retire_guard`.
 ## 2026-11-30 — 표준데이터 도시공원·체험마을(ADR-132, #1588) 적대 리뷰 2인 반영·464 재번호
 
 - 첫 판(2026-11-29): 공개 파일 길에 도시공원·체험마을 dataset을 더하고 관광지 지정 속성을 싣는 PR. provider

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 from dagster import DagsterInstance, Failure, build_asset_context
+from kortravelmap.core.snapshot_shrink import DEFAULT_SNAPSHOT_SHRINK_GUARD, SnapshotShrinkRefused
 from kortravelmap.settings import KorTravelMapSettings
 
 from kortravelmap.dagster import assets
@@ -73,5 +74,67 @@ def test_kill_switch_defaults_on_and_stops_before_calling(
 ) -> None:
     assets.require_tourapi_extra_service_enabled(KorTravelMapSettings(), service)
     monkeypatch.setenv(f"KOR_TRAVEL_MAP_TOURAPI_{service.upper()}_ENABLED", "false")
-    with pytest.raises(Failure, match="ENABLED=false"):
+    with pytest.raises(Failure, match="ENABLED=false") as raised:
         assets.require_tourapi_extra_service_enabled(KorTravelMapSettings(), service)
+    assert raised.value.allow_retries is False  # 설정은 run 안에서 바뀌지 않는다
+
+
+class _AuthError(Exception):
+    failure_kind = "auth"
+
+
+class _Forbidden(Exception):
+    status_code = 403
+
+
+class _Throttled(Exception):
+    failure_kind = "rate_limit"
+    status_code = 429  # 초·분 단위 throttle — 재시도로 풀린다
+
+
+@pytest.mark.parametrize(
+    ("exc", "reason"),
+    [
+        (assets.TourApiDailyBudgetExhausted("spent"), "daily_budget_exhausted"),
+        (SnapshotShrinkRefused("drop", previous=100, current=10), "snapshot_shrink"),
+        (_AuthError("SERVICE_KEY_IS_NOT_REGISTERED_ERROR"), "auth"),
+        (_Forbidden("403"), "auth"),
+    ],
+)
+def test_terminal_failures_disable_step_retries(exc: Exception, reason: str) -> None:
+    failure = assets.tourapi_extra_service_failure("gocamping", exc, action="목록 실패")
+    assert failure.allow_retries is False
+    assert failure.metadata["terminal_reason"].value == reason
+    assert failure.metadata["tourapi_service"].value == "gocamping"
+
+
+def test_wrapped_auth_cause_is_found_through_the_chain() -> None:
+    try:
+        try:
+            raise _AuthError("auth")
+        except _AuthError as inner:
+            raise RuntimeError("fetch failed") from inner
+    except RuntimeError as outer:
+        failure = assets.tourapi_extra_service_failure("durunubi", outer, action="목록 실패")
+    assert failure.allow_retries is False
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("incomplete"), _Throttled("429")])
+def test_transient_failures_keep_step_retries(exc: Exception) -> None:
+    failure = assets.tourapi_extra_service_failure("photo_gallery", exc, action="목록 실패")
+    assert failure.allow_retries is True
+    assert "terminal_reason" not in failure.metadata
+
+
+def test_snapshot_guard_is_default_unless_the_run_tag_overrides() -> None:
+    plain = build_asset_context()
+    assert assets.tourapi_extra_snapshot_guard(plain) is DEFAULT_SNAPSHOT_SHRINK_GUARD
+    tagged = SimpleNamespace(
+        run=SimpleNamespace(tags={assets.SNAPSHOT_SHRINK_OVERRIDE_TAG: "true"}),
+        log=plain.log,
+    )
+    assert assets.tourapi_extra_snapshot_guard(tagged) is None  # type: ignore[arg-type]
+    other = SimpleNamespace(
+        run=SimpleNamespace(tags={assets.SNAPSHOT_SHRINK_OVERRIDE_TAG: "yes"}), log=plain.log
+    )
+    assert assets.tourapi_extra_snapshot_guard(other) is DEFAULT_SNAPSHOT_SHRINK_GUARD  # type: ignore[arg-type]

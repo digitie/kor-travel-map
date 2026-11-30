@@ -2169,7 +2169,9 @@ class PlaceWikipediaBlockRow(Base):
 
 
 class PlaceGalleryImageRow(Base):
-    """``feature.place_gallery_images`` — 관광사진 장소 이미지(migration 462, ADR-130).
+    """``feature.place_gallery_images`` — 관광사진 장소 이미지(ADR-130).
+
+    migration은 ``place_gallery_images`` revision이다(번호는 머지 순서로 정해진다).
 
     한국관광공사 관광사진 갤러리 사진 ↔ 공개 place 매칭 결과다. Feature 밖 파생 표라 원천 소유
     ``visitor_info``를 건드리지 않고, 공개 상세가 읽을 때 ``visitor_info.images`` 뒤에 잇는다.

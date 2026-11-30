@@ -9,12 +9,19 @@ Feature를 만들지 않는다. 갤러리 목록 전량(``galleryList1``, 제목
   멈춘다(표는 그대로).
 - data.go.kr 호출은 직전마다 그날 장부(op ``photo_gallery``)에 한 건씩 예약한다. 장부가 없는 실행은
   fetcher 페이지 상한만으로 묶인다(ADR-130 결정 1).
-- 목록이 불완전하거나 장부가 바닥나면 표를 바꾸지 않고 실패한다.
+- 목록이 불완전하거나(``totalCount`` 없음 포함) 장부가 바닥나면 표를 바꾸지 않고 실패한다.
+- 매칭 결과가 지금 표보다 20% 넘게 줄면 표를 바꾸지 않고 실패한다(급감 가드 — 원천 감소를 확인한
+  run 한 번만 run tag ``kor_travel_map.allow_snapshot_shrink=true``로 넘긴다).
+- 장부 소진·인증 실패(403)·쿼터·급감·kill switch는 step 재시도 없이 실패한다
+  (``allow_retries=False``).
 - 장부 read-modify-write를 직렬로 돌리려고 다른 장부 사용 asset과 같은 ``GEO_HEAVY_POOL``이다.
+- 공개 노출은 api 쪽 ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED``가 따로 끈다
+  (표는 그대로).
 """
 
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from kortravelmap.core.snapshot_shrink import SnapshotShrinkRefused
 from kortravelmap.providers.tourapi_photo_gallery import gallery_photos_from_rows
 from kortravelmap.settings import KorTravelMapSettings
 
@@ -32,12 +39,13 @@ from dagster import (
 
 from .assets import (
     GEO_HEAVY_POOL,
-    TourApiDailyBudgetExhausted,
     require_tourapi_extra_service_enabled,
     tourapi_extra_service_daily_budget,
+    tourapi_extra_service_failure,
+    tourapi_extra_snapshot_guard,
     tourapi_list_call_guard,
 )
-from .provider_fetchers import TourApiPhotoGalleryIncomplete, fetch_tourapi_photo_gallery_rows
+from .provider_fetchers import fetch_tourapi_photo_gallery_rows
 from .run_priority import run_priority_tags
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
@@ -79,16 +87,27 @@ async def run_tourapi_photo_gallery_images(context: AssetExecutionContext) -> di
     try:
         with counting_upstream_requests() as upstream:
             rows = await fetch_tourapi_photo_gallery_rows(settings, before_call=guard)
-    except (TourApiDailyBudgetExhausted, TourApiPhotoGalleryIncomplete) as exc:
-        raise Failure(
-            description=f"관광사진 목록을 끝까지 받지 못했다 — 표를 바꾸지 않는다: {exc}"
+    except Exception as exc:
+        # 장부 소진·인증(403)·쿼터는 재시도 없이, 불완전 목록·일시 장애는 재시도를 남긴다.
+        raise tourapi_extra_service_failure(
+            "photo_gallery", exc, action="목록을 끝까지 받지 못했다 — 표를 바꾸지 않는다"
         ) from exc
     photos = gallery_photos_from_rows(rows)
     if not photos:
-        raise Failure(description="관광사진 목록이 0건이다 — 표를 비우지 않도록 멈춘다.")
+        raise Failure(
+            description="관광사진 목록이 0건이다 — 표를 비우지 않도록 멈춘다.",
+            allow_retries=False,
+        )
     resources = cast(Any, context.resources)
     client = cast("AsyncKorTravelMapClient", resources.kor_travel_map_client)
-    result = await client.refresh_place_gallery_images(photos)
+    try:
+        result = await client.refresh_place_gallery_images(
+            photos, allow_shrink=tourapi_extra_snapshot_guard(context) is None
+        )
+    except SnapshotShrinkRefused as exc:
+        raise tourapi_extra_service_failure(
+            "photo_gallery", exc, action="매칭 결과가 지금 표보다 크게 줄었다 — 표를 바꾸지 않는다"
+        ) from exc
     metadata: dict[str, Any] = {
         "rows": len(rows),
         "upstream_requests": upstream[0],

@@ -1,8 +1,9 @@
 """공개 상세의 관광사진 장소 이미지 투영과 ETag(ADR-130 결정 8).
 
 갤러리 이미지는 Feature 밖 표에서 읽어 ``visitor_info.images`` 뒤에 잇는다. row_revision 없이
-바뀌므로
-갤러리가 있을 때만 ETag에 갤러리 digest를 섞는다.
+바뀌므로 갤러리가 있을 때만 ETag에 갤러리 digest를 섞는다. 읽기 kill switch
+(``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED=false``)는 표를 읽지 않고 감춘
+본문을 투영 판으로 ETag에 남긴다(국가유산 유형 미확인 이미지와 같은 패턴).
 """
 
 from __future__ import annotations
@@ -83,6 +84,15 @@ def _row(kind: str = "place", facility_info: dict[str, Any] | None = None) -> di
 
 async def _fake_session() -> AsyncIterator[Any]:
     yield object()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_gallery_switch(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    # 설정은 프로세스에 한 번 읽는다(functools.cache) — 시험마다 env를 다시 읽게 비운다.
+    monkeypatch.delenv("KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED", raising=False)
+    features._gallery_images_public.cache_clear()
+    yield
+    features._gallery_images_public.cache_clear()
 
 
 @pytest.fixture
@@ -215,3 +225,49 @@ def test_gallery_digest_changes_with_content() -> None:
     assert place_gallery_digest(moved) != first
     assert place_gallery_digest([]) is None
     assert features._gallery_digest("abc", None) == "abc"
+
+
+def test_public_kill_switch_hides_gallery_without_reading_the_table(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch(monkeypatch, _row(facility_info={"visitor_info": _SOURCE_INFO}), _GALLERY)
+    shown = client.get("/v1/features/f1")
+    shown_etag = shown.headers["ETag"]
+    assert len(shown.json()["data"]["visitor_info"]["images"]) == 2
+
+    monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED", "false")
+    features._gallery_images_public.cache_clear()
+    reads = _patch(monkeypatch, _row(facility_info={"visitor_info": _SOURCE_INFO}), _GALLERY)
+    hidden = client.get("/v1/features/f1")
+    assert hidden.status_code == 200, hidden.text
+    assert reads == []  # 표를 읽지도 않는다
+    info = hidden.json()["data"]["visitor_info"]
+    assert info["source"] == "tourapi"  # 원천 안내는 그대로
+    assert [image["url"] for image in info["images"]] == ["http://tong.visitkorea.or.kr/a.jpg"]
+    # 감춘 본문은 투영 판으로 ETag가 바뀐다 — 켜져 있던 때의 캐시(304)가 갤러리 본문을
+    # 붙잡지 않는다.
+    expected = features._gallery_off_digest(None)
+    assert hidden.headers["ETag"] == f'"7-{expected}"'
+    assert hidden.headers["ETag"] != shown_etag
+    stale = client.get("/v1/features/f1", headers={"If-None-Match": shown_etag})
+    assert stale.status_code == 200
+    fresh = client.get("/v1/features/f1", headers={"If-None-Match": hidden.headers["ETag"]})
+    assert fresh.status_code == 304
+
+
+def test_public_kill_switch_drops_gallery_only_info(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED", "false")
+    _patch(monkeypatch, _row(), _GALLERY)
+    assert client.get("/v1/features/f1").json()["data"]["visitor_info"] is None
+
+
+def test_public_kill_switch_does_not_touch_non_place_etags(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch(monkeypatch, _row(kind="event"), _GALLERY)
+    before = client.get("/v1/features/f1").headers["ETag"]
+    monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED", "false")
+    features._gallery_images_public.cache_clear()
+    assert client.get("/v1/features/f1").headers["ETag"] == before

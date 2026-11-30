@@ -64,8 +64,11 @@
 
 ## 2026-11-29 — TourAPI 부가 서비스(ADR-130) 1/3: 관광사진 → 장소 이미지 보강(PR 머지 대기)
 
-- `feature.place_gallery_images`(migration 462) + 공개 상세 `visitor_info.images` 뒤 투영. 고캠핑(463)·두루누비(464)는
-  별도 PR(같은 공용 기반 위). 462는 461(#1575) 뒤 — 463·464는 머지 순서대로 재체인.
+- `feature.place_gallery_images` + 공개 상세 `visitor_info.images` 뒤 투영. 고캠핑·두루누비는 별도 PR(같은 공용 기반 위).
+  migration 번호는 머지 순서(#1589 → #1588 → #1587 → #1584 → #1585 → #1586)로 정한다 — 앞 PR 머지 뒤 재번호.
+- 적대 리뷰 2건 반영(2026-11-30): 후보 관광 분류 제한(음식·숙박 업소 제외), 원문 `totalCount` 필수·급감 가드(20%),
+  읽기 kill switch `KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED`(api, Manager 배선 대상), CMS 경로 중복 접기,
+  장부 소진·403·kill switch는 `allow_retries=False`.
 - **배포 뒤**: `tourapi_photo_gallery_images_job` 수동 1회 → metadata(`matched_*`·`skipped_*`)·표본 확인
   (`docs/etl/tourapi-photo-gallery-etl.md`) → 이상 없으면 주간 schedule 켬. user·admin OpenAPI digest 변경 → PinVi
   user+admin 재vendor 대상(enum `tourapi_photo_gallery`).

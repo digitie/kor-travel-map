@@ -7,10 +7,13 @@ from typing import Any
 import pytest
 
 from kortravelmap.core.gallery_match import (
+    GALLERY_CANDIDATE_CATEGORY_PREFIXES,
     GALLERY_MATCH_RULE,
     GALLERY_MAX_IMAGES_PER_FEATURE,
     GalleryCandidate,
     GalleryPhoto,
+    gallery_candidate_category_patterns,
+    image_identity_key,
     match_gallery_photos,
 )
 
@@ -184,3 +187,59 @@ def test_result_does_not_depend_on_input_order() -> None:
 def test_title_keys_must_align_with_photos() -> None:
     with pytest.raises(ValueError, match="길이"):
         match_gallery_photos([_photo("1")], [], {})
+
+
+def test_candidate_categories_are_tourism_and_recreation_forest_only() -> None:
+    # 규칙 0: 음식(02)·휴양림 밖 숙박(03)·온천(04)은 후보가 아니다 — DB가 이 패턴으로 거른다.
+    assert GALLERY_CANDIDATE_CATEGORY_PREFIXES == ("01", "0303")
+    assert gallery_candidate_category_patterns() == ["01%", "0303%"]
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        # 같은 CMS id — 갤러리(cms2/website)와 TourAPI 장소 이미지(cms/resource 원본·썸네일)
+        (
+            "https://tong.visitkorea.or.kr/cms2/website/63/2541463.jpg",
+            "http://tong.visitkorea.or.kr/cms/resource/63/2541463_image2_1.jpg",
+        ),
+        (
+            "http://tong.visitkorea.or.kr/cms/resource/63/2541463_image2_1.jpg",
+            "http://tong.visitkorea.or.kr/cms/resource/63/2541463_image3_1.jpg",
+        ),
+        # scheme·호스트 대소문자만 다른 같은 URL
+        ("http://Example.org/a/b.jpg", "https://example.org/a/b.jpg"),
+    ],
+)
+def test_image_identity_key_folds_the_same_photo(left: str, right: str) -> None:
+    assert image_identity_key(left) == image_identity_key(right)
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        (
+            "https://tong.visitkorea.or.kr/cms2/website/63/2541463.jpg",
+            "https://tong.visitkorea.or.kr/cms2/website/64/2541464.jpg",
+        ),
+        # 다른 호스트의 같은 파일 이름은 접지 않는다(CMS id 규칙은 TourAPI CMS에만)
+        (
+            "https://tong.visitkorea.or.kr/cms2/website/63/2541463.jpg",
+            "https://other.example/cms2/website/63/2541463.jpg",
+        ),
+        ("https://example.org/a.jpg?w=1", "https://example.org/a.jpg?w=2"),
+    ],
+)
+def test_image_identity_key_keeps_different_photos_apart(left: str, right: str) -> None:
+    assert image_identity_key(left) != image_identity_key(right)
+
+
+def test_per_feature_dedup_folds_cms_path_variants_of_one_photo() -> None:
+    first = _photo("a", month="202001", url="https://tong.visitkorea.or.kr/cms2/website/63/77.jpg")
+    same = _photo(
+        "b", month="201901", url="http://tong.visitkorea.or.kr/cms/resource/63/77_image2_1.jpg"
+    )
+    result = match_gallery_photos(
+        [first, same], ["정림사지박물관"] * 2, {0: [_place("f-1")], 1: [_place("f-1")]}
+    )
+    assert [m.photo.content_id for m in result.matches] == ["a"]  # 최신 촬영월 하나만

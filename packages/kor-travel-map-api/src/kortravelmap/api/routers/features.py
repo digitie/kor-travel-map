@@ -1127,6 +1127,28 @@ def _public_visitor_info(info: PlaceVisitorInfo) -> PlaceVisitorInfo | None:
         }
     )
     return None if stripped.is_empty() else stripped
+
+
+#: 관광사진 갤러리 이미지를 공개에서 뺀 읽기 투영 판(ADR-130 결정 8 읽기 kill switch) — 저장 표는
+#: 그대로인데 본문이 바뀌므로 place ETag에 섞는다(국가유산 유형 미확인 이미지 감춤과 같은 패턴).
+_GALLERY_OFF_PROJECTION: Final = "gallery-images-off-v1"
+
+
+@functools.cache
+def _gallery_images_public() -> bool:
+    """``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED``(ADR-130 결정 8).
+
+    컨테이너 env는 기동 뒤 바뀌지 않으므로 프로세스에 한 번 읽는다. 끄면 공개 상세가 갤러리 표를
+    읽지 않고(저장값은 그대로, dagster kill switch와 별개) 바로 원천 이미지만 낸다.
+    """
+    return KorTravelMapSettings().tourapi_photo_gallery_public_enabled
+
+
+def _gallery_off_digest(digest: str | None) -> str:
+    """속성·투영 digest(없으면 빈 값)에 '관광사진 감춤' 투영 판을 섞은 16자 hex."""
+    return hashlib.sha256(f"{digest or ''}|{_GALLERY_OFF_PROJECTION}".encode()).hexdigest()[:16]
+
+
 def _gallery_digest(digest: str | None, gallery_digest: str | None) -> str | None:
     """속성·투영 digest에 관광사진 digest를 섞은 16자 hex(갤러리가 없으면 입력 그대로)."""
     if gallery_digest is None:
@@ -1963,10 +1985,14 @@ async def get_feature(
         digest = _supplement_digest(digest, wikipedia.digest)
     gallery: list[place_gallery_repo.PlaceGalleryImage] = []
     if row["kind"] == "place":
-        # 관광사진 이미지는 Feature 밖 표에서 row_revision 없이 바뀐다 — 있을 때만 digest를 섞는다
-        # (없으면 ETag가 종전과 같다, ADR-130 결정 8).
-        gallery = await place_gallery_repo.list_place_gallery_images(session, canonical_id)
-        digest = _gallery_digest(digest, place_gallery_repo.place_gallery_digest(gallery))
+        if _gallery_images_public():
+            # 관광사진 이미지는 Feature 밖 표에서 row_revision 없이 바뀐다 — 있을 때만 digest를
+            # 섞는다(없으면 ETag가 종전과 같다, ADR-130 결정 8).
+            gallery = await place_gallery_repo.list_place_gallery_images(session, canonical_id)
+            digest = _gallery_digest(digest, place_gallery_repo.place_gallery_digest(gallery))
+        else:
+            # 읽기 kill switch — 표를 읽지 않고, 감춘 본문을 투영 판으로 ETag에 남긴다.
+            digest = _gallery_off_digest(digest)
     etag = revision_digest_etag(revision, digest)
     if expected == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})

@@ -1,9 +1,11 @@
-"""관광사진 장소 이미지 표(migration 462) 갱신·읽기 통합 테스트(ADR-130).
+"""관광사진 장소 이미지 표(migration ``place_gallery_images``) 갱신·읽기 통합 테스트(ADR-130).
 
 - 제목 접기 키(검색과 같은 SQL — 공백·끝 괄호 무시)가 이름과 같은 공개 place만 후보다.
 - 지역이 맞고 모호하지 않을 때만 붙고, 갱신은 표를 통째로 바꾼다(두 번째 갱신에 빠진 사진은
   지워진다).
 - 비공개 place는 후보가 아니다.
+- 관광 분류(``01``·``0303`` 휴양림)만 후보다 — 같은 이름의 MOIS 음식점·숙박업소는 후보가 아니다.
+- 매칭 결과가 지금 표보다 크게 줄면 표를 바꾸지 않는다(급감 가드).
 
 DB는 세션 내내 공유되므로 이름은 이 파일 고유("갤접검…")로 짓고, 단언은 심은 행끼리만 본다.
 """
@@ -18,6 +20,7 @@ import pytest
 from sqlalchemy import text
 
 from kortravelmap.core.gallery_match import GalleryPhoto
+from kortravelmap.core.snapshot_shrink import SnapshotShrinkGuard, SnapshotShrinkRefused
 from kortravelmap.infra.place_gallery_repo import (
     list_place_gallery_images,
     refresh_place_gallery_images,
@@ -47,6 +50,7 @@ async def _place(
     lon: float,
     lat: float,
     publication_state: str = "published",
+    category: str = "01040100",
 ) -> str:
     feature_id = _uuid(label)
     await session.execute(
@@ -57,7 +61,7 @@ async def _place(
                 lifecycle_state, publication_state, quality_state
             )
             VALUES (
-                CAST(:feature_id AS uuid), 'place', :name, '01040100',
+                CAST(:feature_id AS uuid), 'place', :name, :category,
                 x_extension.ST_SetSRID(
                     x_extension.ST_MakePoint(
                         CAST(:lon AS double precision), CAST(:lat AS double precision)
@@ -77,6 +81,7 @@ async def _place(
                 {"sido_name": sido, "sigungu_name": sigungu}, ensure_ascii=False
             ),
             "publication_state": publication_state,
+            "category": category,
         },
     )
     await seed_feature_subtype(session, feature_id=feature_id, kind="place")
@@ -170,3 +175,98 @@ async def test_refresh_matches_by_fold_key_and_region_and_replaces_the_table(
     )
     assert second.deleted >= 1
     assert await _rows(migrated_session, museum) == [("g5", 0, "gallery-title-region-v1")]
+
+
+async def test_only_tourism_categories_are_candidates_not_restaurants_or_lodging(
+    migrated_session: AsyncSession,
+) -> None:
+    # 같은 이름·같은 지역·바로 옆(50 m)에 MOIS 음식점·모텔·펜션이 있어도 관광지에만 붙는다 —
+    # 분류 제한이 없으면 셋 다 후보가 되어 300 m 안 "같은 장소"로 함께 붙는다(적대 리뷰 2026-11-30).
+    spot = await _place(
+        migrated_session, "cat-spot", name="갤분류 계곡", sido="강원특별자치도",
+        sigungu="인제군", lon=128.1700, lat=38.0690, category="01020100",
+    )
+    restaurant = await _place(
+        migrated_session, "cat-food", name="갤분류 계곡", sido="강원특별자치도",
+        sigungu="인제군", lon=128.1704, lat=38.0692, category="02010100",
+    )
+    motel = await _place(
+        migrated_session, "cat-motel", name="갤분류 계곡", sido="강원특별자치도",
+        sigungu="인제군", lon=128.1702, lat=38.0688, category="03040100",
+    )
+    pension = await _place(
+        migrated_session, "cat-pension", name="갤분류 계곡", sido="강원특별자치도",
+        sigungu="인제군", lon=128.1698, lat=38.0691, category="03050100",
+    )
+    # 음식점만 있는 이름은 후보가 없다.
+    food_only = await _place(
+        migrated_session, "cat-food-only", name="갤분류 식당", sido="강원특별자치도",
+        sigungu="인제군", lon=128.18, lat=38.07, category="02010100",
+    )
+    # 자연휴양림(0303)은 숙박 Tier 1이어도 관광 장소다.
+    forest = await _place(
+        migrated_session, "cat-forest", name="갤분류 자연휴양림", sido="강원특별자치도",
+        sigungu="인제군", lon=128.2, lat=38.1, category="03030100",
+    )
+    await migrated_session.flush()
+
+    result = await refresh_place_gallery_images(
+        migrated_session,
+        [
+            _photo("c1", "갤분류 계곡", "강원 인제군"),
+            _photo("c2", "갤분류 식당", "강원 인제군"),
+            _photo("c3", "갤분류자연휴양림", "강원특별자치도 인제군"),
+        ],
+        shrink_guard=None,
+    )
+    assert await _rows(migrated_session, spot) == [("c1", 0, "gallery-title-region-v1")]
+    assert await _rows(migrated_session, restaurant) == []
+    assert await _rows(migrated_session, motel) == []
+    assert await _rows(migrated_session, pension) == []
+    assert await _rows(migrated_session, food_only) == []
+    assert await _rows(migrated_session, forest) == [("c3", 0, "gallery-title-region-v1")]
+    assert result.skipped.get("no_candidate", 0) >= 1  # 식당 제목
+    evidence = (
+        await migrated_session.execute(
+            text(
+                "SELECT match_evidence FROM feature.place_gallery_images "
+                "WHERE feature_id = CAST(:id AS uuid)"
+            ),
+            {"id": spot},
+        )
+    ).scalar_one()
+    assert evidence["candidates_by_name"] == 1  # 업소 셋은 DB 후보에서 이미 빠졌다
+
+
+async def test_sharp_drop_refuses_the_replacement_and_keeps_the_table(
+    migrated_session: AsyncSession,
+) -> None:
+    labels = [f"shrink-{i}" for i in range(4)]
+    places = [
+        await _place(
+            migrated_session, label, name=f"갤급감 명소{i}", sido="전라남도",
+            sigungu="순천시", lon=127.4 + i * 0.05, lat=34.9, category="01020100",
+        )
+        for i, label in enumerate(labels)
+    ]
+    await migrated_session.flush()
+    photos = [_photo(f"s{i}", f"갤급감 명소{i}", "전남 순천시") for i in range(4)]
+    guard = SnapshotShrinkGuard(max_drop_ratio=0.2, baseline_min=1)
+    # 표를 이 파일 행 4개로 맞춘다(다른 시험이 남긴 행은 첫 교체가 지운다).
+    await refresh_place_gallery_images(migrated_session, photos, shrink_guard=None)
+    assert [len(await _rows(migrated_session, fid)) for fid in places] == [1, 1, 1, 1]
+
+    # 넷 중 둘만 남는 목록(50% 감소) → 지우지 않고 멈춘다.
+    with pytest.raises(SnapshotShrinkRefused) as raised:
+        await refresh_place_gallery_images(migrated_session, photos[:2], shrink_guard=guard)
+    assert (raised.value.previous, raised.value.current) == (4, 2)
+    assert [len(await _rows(migrated_session, fid)) for fid in places] == [1, 1, 1, 1]
+
+    # 넷 중 하나 감소(25%)도 20% 넘게 줄었다 → 멈춘다. 운영자 override(가드 없음)면 바뀐다.
+    with pytest.raises(SnapshotShrinkRefused):
+        await refresh_place_gallery_images(migrated_session, photos[:3], shrink_guard=guard)
+    replaced = await refresh_place_gallery_images(
+        migrated_session, photos[:3], shrink_guard=None
+    )
+    assert replaced.inserted == 3
+    assert [len(await _rows(migrated_session, fid)) for fid in places] == [1, 1, 1, 0]

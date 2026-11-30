@@ -138,3 +138,22 @@ def test_total_images_are_capped_at_thirty() -> None:
     assert merged is not None
     assert len(merged.images) == 30
     assert merged.images[-1].url == "https://g/1.jpg"
+
+
+def test_gallery_copy_of_a_source_image_under_another_cms_path_is_dropped() -> None:
+    # 같은 사진이 TourAPI 장소 이미지(cms/resource)와 갤러리(cms2/website)로 실린다 —
+    # 원천 것이 남는다.
+    source = "http://tong.visitkorea.or.kr/cms/resource/63/2541463_image2_1.jpg"
+    info = PlaceVisitorInfo(source="tourapi", attribution="한국관광공사", images=[_image(source)])
+    merged = with_gallery_images(
+        info,
+        [
+            _image("https://tong.visitkorea.or.kr/cms2/website/63/2541463.jpg"),
+            _image("https://tong.visitkorea.or.kr/cms2/website/64/2541464.jpg"),
+        ],
+    )
+    assert merged is not None
+    assert [image.url for image in merged.images] == [
+        source,
+        "https://tong.visitkorea.or.kr/cms2/website/64/2541464.jpg",
+    ]

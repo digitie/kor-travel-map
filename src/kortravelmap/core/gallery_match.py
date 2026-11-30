@@ -9,6 +9,11 @@
 
 규칙(전부 만족할 때만 붙인다)
 
+0. 후보 place의 분류가 관광지 계열(:data:`GALLERY_CANDIDATE_CATEGORY_PREFIXES` — Tier 1
+   ``01`` 관광과 ``0303`` 자연휴양림)이다. 음식점(``02``)·숙박 업소(휴양림 밖 ``03``)·생활편의
+   등은 후보가 아니다 —
+   MOIS 인허가 음식점·숙박업소가 관광지와 같은 이름을 흔히 쓰고("OO계곡"·"OO해변"), 그런 업소에
+   관광사진을 붙이면 장소 안내가 틀린다(DB가 후보를 고를 때 거른다).
 1. 제목 접기 키 = place 이름 접기 키(정확히 같음 — DB가 고른 후보가 이미 그렇다).
 2. 촬영장소에 시도가 있다(없으면 담지 않는다). 그 시도 = place 주소 시도. 촬영장소에 시군구가
    있으면 그것도 같다("수원시"는 "수원시 팔달구"와 맞는다).
@@ -16,21 +21,27 @@
    (원천별로 따로 실린 같은 장소). 그보다 멀면 모호다.
 4. 키워드에 인물 낱말(:data:`GALLERY_PERSON_KEYWORDS`)이 없다 — 이용 제한(인격권)상 인물이 주제인
    사진은 장소 안내에 쓰지 않는다.
+
+place 하나에 붙이는 사진은 :func:`image_identity_key`로 같은 사진을 한 번만 센다(같은 사진이 TourAPI
+CMS의 ``cms/resource``·``cms2/website`` 두 경로로 실린다).
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final, Literal
+from urllib.parse import urlsplit
 
 from kortravelmap.core.address import normalize_korean_text
 from kortravelmap.core.curation_address import parse_address_hint
 
 __all__ = [
+    "GALLERY_CANDIDATE_CATEGORY_PREFIXES",
     "GALLERY_MATCH_RULE",
     "GALLERY_MAX_IMAGES_PER_FEATURE",
     "GALLERY_PERSON_KEYWORDS",
@@ -40,11 +51,21 @@ __all__ = [
     "GalleryMatchResult",
     "GalleryPhoto",
     "GallerySkipReason",
+    "gallery_candidate_category_patterns",
+    "image_identity_key",
     "match_gallery_photos",
 ]
 
 GALLERY_MATCH_RULE: Final = "gallery-title-region-v1"
-"""매칭 규칙 판 — 규칙이 바뀌면 올린다(저장 행의 ``match_rule``)."""
+"""매칭 규칙 판 — 규칙이 바뀌면 올린다(저장 행의 ``match_rule``). 규칙 0(분류)은 첫 배포 전에 v1에
+더했다(배포된 v1 행이 없다)."""
+
+GALLERY_CANDIDATE_CATEGORY_PREFIXES: Final[tuple[str, ...]] = ("01", "0303")
+"""후보로 보는 place 분류 코드 앞자리(규칙 0) — Tier 1 ``01`` 관광 전체와 ``0303`` 자연휴양림.
+
+빠지는 것: ``02`` 음식, 휴양림 밖 ``03`` 숙박(호텔·모텔·펜션·게스트하우스·리조트·캠핑장·
+대피소 — 인허가 업소가 대부분이다), ``04`` 온천·사우나(TourAPI ``EX050100``이 사우나 업소를
+함께 싣는다), ``05``~``07``."""
 
 GALLERY_SAME_PLACE_RADIUS_M: Final = 300.0
 """같은 이름·지역 후보가 여럿일 때 "같은 장소"로 보는 최대 거리(모든 쌍)."""
@@ -172,6 +193,41 @@ def _spread_m(candidates: Sequence[GalleryCandidate]) -> float | None:
     return worst
 
 
+def gallery_candidate_category_patterns() -> list[str]:
+    """SQL ``LIKE ANY`` 패턴(분류 코드는 숫자뿐이라 escape가 필요 없다)."""
+    for prefix in GALLERY_CANDIDATE_CATEGORY_PREFIXES:
+        if not prefix.isdigit():
+            raise ValueError(f"분류 앞자리는 숫자여야 한다: {prefix!r}")
+    return [f"{prefix}%" for prefix in GALLERY_CANDIDATE_CATEGORY_PREFIXES]
+
+
+#: TourAPI 이미지 CMS 호스트 — 같은 사진이 경로만 달리 실린다.
+_TOURAPI_IMAGE_HOSTS: Final[frozenset[str]] = frozenset({"tong.visitkorea.or.kr"})
+#: ``/cms/resource/<끝 두 자리>/<id>_image<n>_<m>.<ext>``(TourAPI 장소 이미지·썸네일)와
+#: ``/cms2/website/<끝 두 자리>/<id>.<ext>``(관광사진 갤러리)는 같은 CMS id를 쓴다.
+_TOURAPI_IMAGE_PATH: Final = re.compile(
+    r"^/cms2?/(?:resource|website)/\d+/(?P<id>\d+)(?:_image\d+_\d+)?\.[A-Za-z0-9]+$"
+)
+
+
+def image_identity_key(url: str) -> str:
+    """같은 사진을 가리키는 URL을 하나로 접는 키(가능한 범위만).
+
+    - TourAPI CMS(``tong.visitkorea.or.kr``)의 ``cms/resource``·``cms2/website`` 경로는 파일 이름의
+      CMS id로 접는다(원본 ``_image2_1``·썸네일 ``_image3_1``도 같은 사진이다).
+    - 그 밖은 scheme(http/https)·호스트 대소문자만 무시하고 경로·query를 그대로 쓴다 — 내용 해시는
+      이미지를 받아야 하므로 하지 않는다(원본 URL 참조만, ADR-130 결정 8).
+    """
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if host in _TOURAPI_IMAGE_HOSTS:
+        matched = _TOURAPI_IMAGE_PATH.fullmatch(parts.path)
+        if matched is not None:
+            return f"{host}#cms:{matched.group('id')}"
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{host}{parts.path}{query}"
+
+
 def _has_person_keyword(photo: GalleryPhoto) -> bool:
     return any(
         (normalize_korean_text(keyword) or "") in GALLERY_PERSON_KEYWORDS
@@ -248,12 +304,13 @@ def match_gallery_photos(
     matches: list[GalleryImageMatch] = []
     for feature_id in sorted(per_feature):
         rows = sorted(per_feature[feature_id], key=lambda pair: _sort_key(pair[0]), reverse=True)
-        seen_urls: set[str] = set()
+        seen_images: set[str] = set()
         position = 0
         for photo, evidence in rows:
-            if photo.image_url in seen_urls:
+            identity = image_identity_key(photo.image_url)
+            if identity in seen_images:
                 continue
-            seen_urls.add(photo.image_url)
+            seen_images.add(identity)
             matches.append(
                 GalleryImageMatch(
                     feature_id=feature_id, photo=photo, position=position, evidence=evidence

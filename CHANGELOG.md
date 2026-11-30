@@ -44,6 +44,11 @@
   `…_UNMATCHED_RECHECK_DAYS`(180)·`…_REQUEST_INTERVAL_SECONDS`(0.5, 하한 0.2)·`…_REVISION_SETTLE_HOURS`(48)·
   `…_USER_AGENT`(이메일 금지). 이미지 constraints에 `httpx`·`tenacity`·`click` 정확 핀.
 - 운영 절차 `docs/runbooks/wikipedia-supplements.md`(수동 실행·표본 감사·차단 SQL·끄기).
+## 2026-11-30 — TourAPI 관광사진 리뷰 반영(ADR-130)
+
+- 관광사진 매칭 후보를 관광 분류(`01`·`0303`)로 좁혔다 — 같은 이름 음식점·숙박업소에 사진이 붙지 않는다.
+- 공개 상세 읽기 kill switch `KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED`(api, 기본 true, 끄면 ETag도 바뀐다).
+- 목록 원문 `totalCount` 필수·급감 가드(20%)·같은 사진(CMS 경로 차이) 접기. 재시도로 낫지 않는 실패는 step 재시도 없음.
 
 ## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
 

@@ -47,12 +47,23 @@
      두루누비 2호출, 1,000행 페이지)이라 fetcher의 **run 페이지 상한**이 그 run을 묶는다. 큐 run은 사람이 낸
      요청이라 하루 몇 번이다. 장부 밖 호출은 그날 장부에 남지 않는다(알려진 한계 — 원천 `rate_limit` 응답이 최후
      방어선이고, 그 run은 목록이 끝까지 오지 않아 적재 없이 실패한다).
-2. **kill switch는 서비스마다 env, 기본 켜짐**(`KOR_TRAVEL_MAP_TOURAPI_{…}_ENABLED`). 끄면 asset이 원천을 부르기
-   전에 `Failure`로 멈춘다 — "빈 목록 적재"는 은퇴를 일으키므로 건너뛰기가 아니라 실패다. 저장값은 그대로 남는다.
+2. **kill switch는 서비스마다 env, 기본 켜짐**(`KOR_TRAVEL_MAP_TOURAPI_{…}_ENABLED`, dagster). 끄면 asset이 원천을
+   부르기 전에 `Failure`로 멈춘다 — "빈 목록 적재"는 은퇴를 일으키므로 건너뛰기가 아니라 실패다. 저장값은 그대로 남는다.
    schedule은 다른 Feature 적재처럼 `STOPPED`로 생기고 운영자가 켠다.
+   - **재시도로 낫지 않는 실패는 step 재시도를 끈다**(`Failure(allow_retries=False)`, 2026-11-30 리뷰): kill switch 꺼짐,
+     그날 장부 소진, 인증 실패(활용신청 없는 서비스키 403·결과 코드 30), 일일 쿼터 소진, 급감 가드(결정 3). 같은 run의
+     재시도 3회는 같은 이유로 다시 멈추거나 그날 한도만 더 쓴다. 불완전 목록·일시 장애는 재시도를 남긴다.
 3. **목록이 불완전하면 아무것도 쓰지 않는다.** 페이지마다 `totalCount`가 같고 고유 id 수가 선언 수와 같을 때만
    snapshot으로 본다(TourAPI 관광지 `VisitKoreaAttractionSnapshotIncomplete`와 같은 기준). 장부 소진·한도·인증
    실패·불완전은 run 실패이고 은퇴·교체를 하지 않는다.
+   - **`totalCount`는 원문에서 읽고 필수다**(2026-11-30 리뷰). provider `Page.total_count`는 원문에 `totalCount`가
+     없으면 받은 행 수로 채워서, 그것을 믿으면 잘린 한 쪽이 "선언 수와 같은 완전한 목록"이 된다
+     (`tourapi_declared_total_count`).
+   - **급감 가드.** 선언 수까지 함께 줄어든 목록(원천 쪽 장애)은 위 검사로 못 잡는다. 그래서 교체·은퇴 직전 같은
+     transaction에서 직전 집합 대비 남는 수를 보고, **20% 넘게 줄면**(직전 20건 이상일 때) 아무것도 쓰지 않고 실패한다
+     (`core.snapshot_shrink`): 관광사진은 지금 표의 행 수 대비 새 매칭 행 수, 고캠핑·두루누비는 부재 은퇴 수 대비
+     (`load_authoritative_feature_snapshot(absent_retire_guard=…)` — 예외가 적재까지 되감는다). 원천이 진짜로 줄었으면
+     운영자가 그 run 한 번만 run tag `kor_travel_map.allow_snapshot_shrink=true`로 넘긴다.
 4. 고캠핑·두루누비는 다른 Feature 적재와 같은 snapshot 경로(`retire_absent_from_snapshot`, curation seal,
    dataset 카탈로그 행은 migration)다. 관광사진은 Feature를 만들지 않는다(아래).
 
@@ -62,6 +73,11 @@
    장소 `contentid`와 잇는 필드가 응답에 없다(매뉴얼·실호출 모두). 그래서 텍스트로 매칭하고, 오매칭을 막으려고
    **모호하면 담지 않는다**(fail-closed).
 6. **매칭 규칙 `gallery-title-region-v1`**(전부 만족할 때만):
+   - **후보는 관광 분류 place뿐이다**(2026-11-30 리뷰, 첫 배포 전이라 같은 판에 더했다): 분류 코드가 Tier 1 `01`(관광)이거나
+     `0303`(자연휴양림)인 공개 place만 후보다. 음식점(`02`)·휴양림 밖 숙박(`03` — 호텔·모텔·펜션·게스트하우스·리조트·
+     캠핑장·대피소)·온천/사우나(`04`)·생활편의는 후보가 아니다. MOIS 인허가 음식점·숙박업소가 관광지와 같은 이름을 흔히
+     쓰고("OO계곡"·"OO해변"), 분류 제한이 없으면 300 m 안 업소가 "같은 장소"로 함께 사진을 받는다. 후보 CTE는 분류·이름
+     접기 키로 **거른 뒤에** 구체화한다(공개 place 전부를 구체화하면 디스크로 넘친다).
    - 갤러리 제목(`galTitle`)의 접기 키(검색과 같은 키 — 공백·대소문자·NFC·끝 괄호)가 공개 place 이름의 접기 키와
      **같다**(부분 일치·키워드 일치는 쓰지 않는다 — "경복궁 봄"은 "경복궁"에 붙지 않는다).
    - 촬영장소(`galPhotographyLocation`)가 시도를 담고(없으면 담지 않는다), 그 시도가 place 주소의 시도와 같다.
@@ -72,15 +88,23 @@
      사진은 위험하다): 키워드(`galSearchKeyword`)에 인물 낱말(`인물`·`사람`·`모델`·`남성`·`여성`·`어린이`·`아이`·
      `가족`·`연인`·`커플`)이 있으면 뺀다. 기업 CI/BI는 우리가 쓰지 않는다(장소 안내 표시뿐).
    - 근거(갤러리 원문 행 전체, 접기 키, 파싱한 지역, 후보 수·거리)를 행마다 `match_evidence`로 남긴다.
-7. **저장은 Feature 밖 파생 표** `feature.place_gallery_images`(migration 462) — 원천 소유인 `visitor_info`를
+7. **저장은 Feature 밖 파생 표** `feature.place_gallery_images`(migration `place_gallery_images`) — 원천 소유인 `visitor_info`를
    건드리지 않는다(ADR-126 개정 2: `visitor_info`는 그 place의 primary 원천 소유). 갱신은 한 transaction의 전량
-   교체이고 목록이 완전할 때만 한다. `feature.features` FK는 두지 않는다(검색 인지도 표와 같다 — 은퇴한 Feature의
+   교체이고 목록이 완전할 때만 한다. 새 행이 지금 표보다 20% 넘게 줄면 지우지 않는다(결정 3 급감 가드). `feature.features` FK는 두지 않는다(검색 인지도 표와 같다 — 은퇴한 Feature의
    행은 공개 읽기에서 보이지 않고 다음 갱신이 지운다).
 8. **공개 읽기에서 `visitor_info.images` 뒤에 붙인다.** `GET /v1/features/{id}`가 그 place의 저장 이미지(TourAPI
    등 원천 이미지) **뒤에** 갤러리 사진을 잇는다(같은 URL은 한 번, 합계 30장 상한). place에 `visitor_info`가 없으면
    `source="tourapi_photo_gallery"`인 안내를 만들어 이미지만 담는다. 이미지마다 `license` = 공공누리 제1유형,
    `attribution` = `한국관광공사 (촬영자)`(촬영자 원문이 없으면 `한국관광공사`), `caption` = 갤러리 제목. 원본 URL
    (`galWebImageUrl`)만 참조하고 복사·썸네일 생성은 없다. 갤러리 행이 있는 place만 ETag에 갤러리 digest를 섞는다.
+   - **같은 사진은 한 번.** 같은 사진이 TourAPI CMS의 `cms/resource/<nn>/<id>_image2_1.jpg`(장소 이미지)와
+     `cms2/website/<nn>/<id>.jpg`(갤러리)로 경로만 달리 실린다 — 호스트 `tong.visitkorea.or.kr`의 이 두 경로는 CMS
+     `<id>`로 접고(원천 이미지가 먼저 남는다), 그 밖은 scheme·호스트 대소문자만 무시한 URL로 접는다(`image_identity_key`).
+     내용 해시는 이미지를 받아야 해서 하지 않는다.
+   - **읽기 kill switch**(2026-11-30 리뷰): api env `KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED`(기본 true).
+     false면 공개 상세가 표를 읽지 않고 즉시 갤러리 이미지를 빼며, place ETag에 투영 판(`gallery-images-off-v1`)을
+     섞는다 — 국가유산 유형 미확인 이미지 감춤(ADR-126 개정)과 같은 패턴. 저장 표는 그대로이고 dagster kill switch(결정
+     2)와 독립이다(적재를 멈추는 것과 공개를 끄는 것은 다른 결정이다). 관리자 화면은 갤러리를 싣지 않는다.
 9. **목록 하나만 받는다.** `galleryList1`(제목별 대표 사진, 6,115건 = 1,000행 7호출)만 쓴다. 제목별 추가 사진
    (`galleryDetailList1`)은 제목마다 1호출이라 하루 한도에 맞지 않는다(후속). 주 1회.
 

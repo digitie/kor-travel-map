@@ -22,7 +22,9 @@ place의 primary 원천 소유라 건드리지 않는다(ADR-126 개정 2). 공�
   다음 갱신이 지운다).
 - receipt head CHECK에 이 revision을 더한다.
 
-번호. 461(``461_source_entity_withdrawal``, PR #1575) 뒤에 선다(2026-11-29 rebase로 재체인).
+번호. 머지 순서대로 main head 뒤에 선다 — 번호는 병행 PR 머지 순서로 바뀔 수 있어 본문·문서는 이 revision을
+이름(``place_gallery_images``)으로 부른다. 재번호 때 맞출 것은 파일 이름·``revision``·``down_revision``·
+:data:`_PRIOR_RECEIPT_HEADS`뿐이다.
 
 채우기. 이 migration은 표만 만든다. Dagster ``tourapi_photo_gallery_images_job``(주 1회, 기본
 STOPPED)이 채운다 — 비어 있으면 공개 응답은 이 revision 전과 같다.
@@ -80,86 +82,98 @@ _OWNER_GALLERY_SQL: Final[str] = (
     "ALTER TABLE feature.place_gallery_images OWNER TO " + _SCHEMA_OWNER
 )
 
-_RECEIPT_HEAD_CHECK_SQL: Final[str] = """
+#: receipt head CHECK 허용 집합 = 직전 revision(``down_revision``)의 허용 집합 + 이 revision.
+#: 재번호(머지 순서 조정) 때는 ``revision``·``down_revision``과 이 직전 집합만 맞춘다 — 마지막 원소는
+#: ``revision``에서 따라온다(``tests/lint/test_receipt_head_check_covers_the_graph_head.py``가 graph의
+#: 모든 revision을 요구한다).
+_PRIOR_RECEIPT_HEADS: Final[tuple[str, ...]] = (
+    "300",
+    "301_m03_import_children",
+    "302_m03_child_issuance",
+    "303_m05_payload_hash_domain",
+    "304_m05_detector_manuals",
+    "305_m05_relitigation_fence",
+    "306_m02_manual_feature_purge",
+    "307_m02_truncate_fence",
+    "308_t39_provider_identities",
+    "309_t39_feature_id_rekey",
+    "310_seoul_source_move",
+    "311_seal_member_digest",
+    "312_route_geometry_sidecar",
+    "313_single_service_role",
+    "400",
+    "401_retire_map_kma_refresh",
+    "402_remove_map_weather_data",
+    "403_drop_kma_notice_lineage",
+    "404_transport_provider_identity",
+    "405_mois_freshness_sla",
+    "406_feature_write_gate",
+    "407_feature_geocode_stamps",
+    "408_kor_travel_geo_releases",
+    "409_geo_release_item_reasons",
+    "410_provider_field_shadow",
+    "411_scoped_feature_write_kernel",
+    "412_provider_scalar_projection",
+    "413_legacy_sql_protocol_entry",
+    "414_manual_dedup_protocol",
+    "415_state_lifecycle_protocol",
+    "416_field_override_protocol",
+    "417_protocol_ex_reentry",
+    "418_creation_protocol",
+    "419_retire_pg_transport_values",
+    "420_exclusive_provider_refresh",
+    "421_stamp_writer_boundary",
+    "422_heritage_evidence_reader",
+    "423_exclusive_context_select",
+    "424_tracking_protocol_prefix",
+    "425_provider_base_update_first",
+    "426_provider_patch_protocol",
+    "427_transport_airport_reader",
+    "428_bounded_curation_capture",
+    "429_strict_sh_data_guards",
+    "430_provider_snapshot_recovery",
+    "431_transport_rest_reader",
+    "432_rest_snapshot_atomic",
+    "433_snapshot_ready_plan_reset",
+    "434_protocol_entry_narrowing",
+    "435_retire_sh_snapshot_path",
+    "436_feature_search_aliases",
+    "437_feature_command_fingerprints",
+    "438_transport_reference_places",
+    "439_traditional_market_dataset",
+    "441_tourapi_attraction_dataset",
+    "442_mois_brand_search_aliases",
+    "444_trip_search_aliases",
+    "446_mcst_place_attributes",
+    "447_admin_search_trgm_indexes",
+    "448_mcst_theme_transition",
+    "449_tourapi_festivals_primary",
+    "450_incheon_airport_search_alias",
+    "451_feature_search_prominence",
+    "452_lotte_hotel_search_alias",
+    "453_features_autovacuum",
+    "454_route_cluster_markers",
+    "455_feature_cluster_points",
+    "456_feature_update_retry",
+    "457_event_clock_slots",
+    "458_live_topic_commit_bump",
+    "459_feature_primary_sources",
+    "460_visitor_info_provider_owned",
+    "461_source_entity_withdrawal",
+)
+_RECEIPT_HEADS: Final[tuple[str, ...]] = (*_PRIOR_RECEIPT_HEADS, revision)
+
+_RECEIPT_HEAD_CHECK_SQL: Final[str] = (
+    """
 ALTER TABLE ops.application_schema_operation_receipts
     DROP CONSTRAINT ck_application_schema_operation_receipts_head,
     ADD CONSTRAINT ck_application_schema_operation_receipts_head CHECK(destination_head IN (
-        '300',
-        '301_m03_import_children',
-        '302_m03_child_issuance',
-        '303_m05_payload_hash_domain',
-        '304_m05_detector_manuals',
-        '305_m05_relitigation_fence',
-        '306_m02_manual_feature_purge',
-        '307_m02_truncate_fence',
-        '308_t39_provider_identities',
-        '309_t39_feature_id_rekey',
-        '310_seoul_source_move',
-        '311_seal_member_digest',
-        '312_route_geometry_sidecar',
-        '313_single_service_role',
-        '400',
-        '401_retire_map_kma_refresh',
-        '402_remove_map_weather_data',
-        '403_drop_kma_notice_lineage',
-        '404_transport_provider_identity',
-        '405_mois_freshness_sla',
-        '406_feature_write_gate',
-        '407_feature_geocode_stamps',
-        '408_kor_travel_geo_releases',
-        '409_geo_release_item_reasons',
-        '410_provider_field_shadow',
-        '411_scoped_feature_write_kernel',
-        '412_provider_scalar_projection',
-        '413_legacy_sql_protocol_entry',
-        '414_manual_dedup_protocol',
-        '415_state_lifecycle_protocol',
-        '416_field_override_protocol',
-        '417_protocol_ex_reentry',
-        '418_creation_protocol',
-        '419_retire_pg_transport_values',
-        '420_exclusive_provider_refresh',
-        '421_stamp_writer_boundary',
-        '422_heritage_evidence_reader',
-        '423_exclusive_context_select',
-        '424_tracking_protocol_prefix',
-        '425_provider_base_update_first',
-        '426_provider_patch_protocol',
-        '427_transport_airport_reader',
-        '428_bounded_curation_capture',
-        '429_strict_sh_data_guards',
-        '430_provider_snapshot_recovery',
-        '431_transport_rest_reader',
-        '432_rest_snapshot_atomic',
-        '433_snapshot_ready_plan_reset',
-        '434_protocol_entry_narrowing',
-        '435_retire_sh_snapshot_path',
-        '436_feature_search_aliases',
-        '437_feature_command_fingerprints',
-        '438_transport_reference_places',
-        '439_traditional_market_dataset',
-        '441_tourapi_attraction_dataset',
-        '442_mois_brand_search_aliases',
-        '444_trip_search_aliases',
-        '446_mcst_place_attributes',
-        '447_admin_search_trgm_indexes',
-        '448_mcst_theme_transition',
-        '449_tourapi_festivals_primary',
-        '450_incheon_airport_search_alias',
-        '451_feature_search_prominence',
-        '452_lotte_hotel_search_alias',
-        '453_features_autovacuum',
-        '454_route_cluster_markers',
-        '455_feature_cluster_points',
-        '456_feature_update_retry',
-        '457_event_clock_slots',
-        '458_live_topic_commit_bump',
-        '459_feature_primary_sources',
-        '460_visitor_info_provider_owned',
-        '461_source_entity_withdrawal',
-        '462_place_gallery_images'
+"""
+    + ",\n".join(f"        '{head}'" for head in _RECEIPT_HEADS)
+    + """
     ))
 """
+)
 
 
 #: 실행 순서대로의 upgrade 문장. 창은 소유자 롤로 열고 같은 롤로 끝난다(451과 같다).
@@ -173,7 +187,7 @@ _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
 
 
 def upgrade() -> None:
-    """관광사진 장소 이미지 표를 만들고 receipt head CHECK에 462를 더한다(채우기는 Dagster job)."""
+    """관광사진 장소 이미지 표를 만들고 receipt head CHECK에 이 revision을 더한다(채우기는 Dagster job)."""
     bind = op.get_bind()
     settings = {
         str(name): str(value)
@@ -200,5 +214,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     """되돌리지 않는다 — 갤러리 표는 forward revision으로만 걷는다."""
     raise RuntimeError(
-        "462_place_gallery_images is forward-only: 갤러리 표는 forward revision으로만 걷는다."
+        f"{revision} is forward-only: 갤러리 표는 forward revision으로만 걷는다."
     )

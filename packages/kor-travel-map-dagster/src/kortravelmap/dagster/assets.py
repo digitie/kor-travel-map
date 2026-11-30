@@ -6,6 +6,7 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Collection,
     Iterable,
     Mapping,
     Sequence,
@@ -15,6 +16,11 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, TypedDict, cast
 
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
+from kortravelmap.core.snapshot_shrink import (
+    DEFAULT_SNAPSHOT_SHRINK_GUARD,
+    SnapshotShrinkGuard,
+    SnapshotShrinkRefused,
+)
 from kortravelmap.core.venue_match import (
     VenueCandidate,
     VenueMatch,
@@ -213,6 +219,7 @@ from .provider_fetchers import (
     fetch_visitkorea_detail_ops,
     fetch_visitkorea_service_members,
 )
+from .quota_exhaustion import quota_exhaustion_cause
 from .source_replay import (
     apply_replay_provenance,
     ensure_replay_complete,
@@ -1674,12 +1681,96 @@ def require_tourapi_extra_service_enabled(
         "durunubi": settings.tourapi_durunubi_enabled,
     }[service]
     if not enabled:
+        # 설정은 run 안에서 바뀌지 않는다 — step 재시도는 같은 자리에서 같은 이유로 멈출 뿐이다.
         raise Failure(
             description=(
                 f"TourAPI {service}: KOR_TRAVEL_MAP_TOURAPI_{service.upper()}_ENABLED=false — "
                 "원천을 부르지 않고 멈춘다(저장값은 그대로)."
-            )
+            ),
+            metadata={"tourapi_service": service, "terminal_reason": "kill_switch"},
+            allow_retries=False,
         )
+
+
+#: 운영자가 원천 감소를 확인한 run 한 번만 급감 가드(ADR-130 결정 3)를 끄는 run tag — 값 ``true``.
+SNAPSHOT_SHRINK_OVERRIDE_TAG: Final = "kor_travel_map.allow_snapshot_shrink"
+
+#: 재시도로 풀리지 않는 인증 실패 HTTP 상태(활용신청이 없는 서비스키는 403 또는 결과 코드 30).
+_TERMINAL_AUTH_HTTP_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
+
+
+def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
+    """이 run에 :data:`SNAPSHOT_SHRINK_OVERRIDE_TAG` = ``true``가 붙어 있는가.
+
+    큐 runner의 직접 context에는 run이 없다 — 늘 ``False``다.
+    """
+    try:
+        tags = context.run.tags
+    except Exception:  # noqa: BLE001 — 큐 runner의 직접 context에는 run이 없다
+        return False
+    if not isinstance(tags, Mapping):
+        return False
+    return str(tags.get(SNAPSHOT_SHRINK_OVERRIDE_TAG, "")).strip().lower() == "true"
+
+
+def tourapi_extra_snapshot_guard(context: AssetExecutionContext) -> SnapshotShrinkGuard | None:
+    """부가 서비스 snapshot의 급감 가드 — override tag가 있으면 ``None``(그 run만 넘긴다)."""
+    if snapshot_shrink_override(context):
+        context.log.warning(
+            f"run tag {SNAPSHOT_SHRINK_OVERRIDE_TAG}=true — 이번 run은 급감 가드를 넘긴다"
+            "(원천이 진짜로 줄었을 때만)."
+        )
+        return None
+    return DEFAULT_SNAPSHOT_SHRINK_GUARD
+
+
+def _tourapi_auth_failure(exc: BaseException) -> BaseException | None:
+    """예외 연쇄에서 인증 실패(활용신청 없음·키 오류 — ``failure_kind="auth"`` 또는 401/403)."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if getattr(current, "failure_kind", None) == "auth":
+            return current
+        if getattr(current, "status_code", None) in _TERMINAL_AUTH_HTTP_STATUSES:
+            return current
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def tourapi_extra_service_failure(
+    service: TourApiExtraService, exc: BaseException, *, action: str
+) -> Failure:
+    """부가 서비스 실패 → :class:`dagster.Failure`(ADR-130 결정 3).
+
+    같은 run 안에서 다시 해도 풀리지 않는 것은 ``allow_retries=False``다 — 그날 장부 소진, 인증 실패
+    (활용신청 없음 403·결과 코드 30), 일일 쿼터 소진, 급감 가드. step 재시도 3회는 같은 이유로 다시
+    멈추거나 그날 한도만 더 쓴다. 그 밖(불완전 목록·일시 장애)은 재시도를 남긴다.
+    """
+    reason: str | None = None
+    if isinstance(exc, TourApiDailyBudgetExhausted):
+        reason = "daily_budget_exhausted"
+    elif isinstance(exc, SnapshotShrinkRefused):
+        reason = "snapshot_shrink"
+    elif _tourapi_auth_failure(exc) is not None:
+        reason = "auth"
+    elif quota_exhaustion_cause(exc) is not None:
+        reason = "quota"
+    metadata: dict[str, str] = {
+        "tourapi_service": service,
+        "provider_error": type(exc).__name__,
+    }
+    if reason is not None:
+        metadata["terminal_reason"] = reason
+    if isinstance(exc, SnapshotShrinkRefused):
+        metadata["shrink_previous"] = str(exc.previous)
+        metadata["shrink_current"] = str(exc.current)
+        metadata["shrink_override_tag"] = SNAPSHOT_SHRINK_OVERRIDE_TAG
+    return Failure(
+        description=f"TourAPI {service}: {action} — {type(exc).__name__}: {exc}",
+        metadata=metadata,
+        allow_retries=reason is None,
+    )
 
 
 def tourapi_list_call_guard(
@@ -2603,6 +2694,8 @@ async def _load(
     source_entity_type: str | None = None,
     retire_absent_from_snapshot: bool = False,
     superseded: SupersededSourceEntities | None = None,
+    retained_source_entity_ids: Collection[str] = (),
+    absent_retire_guard: SnapshotShrinkGuard | None = None,
     record_sync_state: bool = True,
     load_all: Callable[[Sequence[Any], GeoLoadContext | None], Awaitable[FeatureLoadResult]]
     | None = None,
@@ -2629,6 +2722,8 @@ async def _load(
         source_entity_type=source_entity_type,
         retire_absent_from_snapshot=retire_absent_from_snapshot,
         superseded=superseded,
+        retained_source_entity_ids=retained_source_entity_ids,
+        absent_retire_guard=absent_retire_guard,
         load_all=load_all,
         empty_reverse_ratio=_dataset_empty_reverse_ratio(address_failure_mode),
         **(await _geo_run_inputs(context, geo_applied)),

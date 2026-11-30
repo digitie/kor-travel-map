@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from dagster import DagsterInstance, Failure, build_asset_context
+from kortravelmap.core.snapshot_shrink import SnapshotShrinkRefused
 from kortravelmap.infra.place_gallery_repo import PlaceGalleryRefreshResult
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import SecretStr
@@ -43,9 +44,15 @@ def _row(content_id: str, title: str = "정림사지박물관") -> dict[str, str
 
 
 class _FakeHub:
-    pages: list[tuple[int, list[dict[str, str]]]] = []
+    """``Page``처럼 ``raw``(원문 body)에 ``totalCount``를 싣는다 — ``None``이면 원문에 없다.
+
+    provider는 원문에 ``totalCount``가 없으면 ``total_count``를 받은 행 수로 채운다(실물과 같게).
+    """
+
+    pages: list[tuple[int | None, list[dict[str, str]]]] = []
     calls: list[tuple[str, str, dict[str, Any], int, int]] = []
     closed = 0
+    error: BaseException | None = None
 
     def __init__(self, service_key: str | None = None, **_: Any) -> None:
         assert service_key == "service-key"
@@ -60,11 +67,23 @@ class _FakeHub:
         num_of_rows: int,
     ) -> Any:
         type(self).calls.append((service, operation, dict(params), page_no, num_of_rows))
+        if type(self).error is not None:
+            raise type(self).error
         total, rows = type(self).pages[page_no - 1]
-        return SimpleNamespace(items=tuple(rows), total_count=total)
+        raw: dict[str, Any] = {} if total is None else {"totalCount": str(total)}
+        return SimpleNamespace(
+            items=tuple(rows), total_count=len(rows) if total is None else total, raw=raw
+        )
 
     async def aclose(self) -> None:
         type(self).closed += 1
+
+
+class _AuthError(Exception):
+    """visitkorea ``TourApiAuthError``처럼 ``failure_kind``·``status_code``를 싣는다."""
+
+    failure_kind = "auth"
+    status_code = 403
 
 
 @pytest.fixture
@@ -72,6 +91,7 @@ def hub(monkeypatch: pytest.MonkeyPatch) -> type[_FakeHub]:
     _FakeHub.pages = []
     _FakeHub.calls = []
     _FakeHub.closed = 0
+    _FakeHub.error = None
     module = ModuleType("visitkorea")
     module.__dict__["TourApiHubClient"] = _FakeHub
     monkeypatch.setitem(sys.modules, "visitkorea", module)
@@ -134,6 +154,14 @@ async def test_total_count_drift_is_incomplete(
         await fetch_tourapi_photo_gallery_rows(_SETTINGS)
 
 
+async def test_missing_raw_total_count_is_incomplete(hub: type[_FakeHub]) -> None:
+    # provider는 totalCount가 없으면 받은 행 수(2)로 채운다 — 그것을 믿으면 잘린 한 쪽이
+    # 완전해 보인다.
+    hub.pages = [(None, [_row("1"), _row("2")])]
+    with pytest.raises(TourApiPhotoGalleryIncomplete, match="totalCount가 없다"):
+        await fetch_tourapi_photo_gallery_rows(_SETTINGS)
+
+
 async def test_fewer_unique_ids_than_declared_is_incomplete(hub: type[_FakeHub]) -> None:
     hub.pages = [(3, [_row("1"), _row("1"), _row("2")])]
     with pytest.raises(TourApiPhotoGalleryIncomplete, match="고유 2건"):
@@ -154,10 +182,17 @@ async def test_page_cap_bounds_a_run_without_a_ledger(
 
 
 class _Client:
-    def __init__(self) -> None:
+    def __init__(self, *, refuse: bool = False) -> None:
         self.photos: list[Any] | None = None
+        self.allow_shrink: bool | None = None
+        self.refuse = refuse
 
-    async def refresh_place_gallery_images(self, photos: list[Any]) -> PlaceGalleryRefreshResult:
+    async def refresh_place_gallery_images(
+        self, photos: list[Any], *, allow_shrink: bool = False
+    ) -> PlaceGalleryRefreshResult:
+        self.allow_shrink = allow_shrink
+        if self.refuse and not allow_shrink:
+            raise SnapshotShrinkRefused("급감", previous=100, current=10)
         self.photos = list(photos)
         return PlaceGalleryRefreshResult(
             photos=len(photos),
@@ -169,8 +204,17 @@ class _Client:
         )
 
 
-def _context(client: _Client, instance: DagsterInstance) -> Any:
-    return build_asset_context(resources={"kor_travel_map_client": client}, instance=instance)
+def _context(client: _Client, instance: DagsterInstance, **run_tags: str) -> Any:
+    context = build_asset_context(resources={"kor_travel_map_client": client}, instance=instance)
+    if run_tags:
+        # build_asset_context는 run을 만들지 않는다 — run tag만 읽히게 덧씌운다.
+        return SimpleNamespace(
+            resources=context.resources,
+            instance=context.instance,
+            log=context.log,
+            run=SimpleNamespace(tags=run_tags),
+        )
+    return context
 
 
 async def test_asset_reserves_ledger_and_replaces_the_table(
@@ -198,10 +242,11 @@ async def test_asset_kill_switch_stops_before_any_call(
     monkeypatch.setenv("KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY", "service-key")
     monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_ENABLED", "false")
     client = _Client()
-    with pytest.raises(Failure, match="ENABLED=false"):
+    with pytest.raises(Failure, match="ENABLED=false") as raised:
         await tourapi_photo_gallery.run_tourapi_photo_gallery_images(
             _context(client, DagsterInstance.ephemeral())
         )
+    assert raised.value.allow_retries is False  # 설정은 run 안에서 바뀌지 않는다
     assert hub.calls == []
     assert client.photos is None
 
@@ -213,12 +258,72 @@ async def test_asset_spent_day_fails_without_touching_the_table(
     monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_DAILY_BUDGET", "0")
     hub.pages = [(1, [_row("1")])]
     client = _Client()
-    with pytest.raises(Failure, match="표를 바꾸지 않는다"):
+    with pytest.raises(Failure, match="표를 바꾸지 않는다") as raised:
         await tourapi_photo_gallery.run_tourapi_photo_gallery_images(
             _context(client, DagsterInstance.ephemeral())
         )
+    assert raised.value.allow_retries is False
+    assert raised.value.metadata["terminal_reason"].value == "daily_budget_exhausted"
     assert hub.calls == []
     assert client.photos is None
+
+
+async def test_asset_auth_failure_is_not_retried(
+    hub: type[_FakeHub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 활용신청이 없는 서비스키는 403 — 같은 날 몇 번을 다시 해도 같다.
+    monkeypatch.setenv("KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY", "service-key")
+    hub.error = _AuthError("SERVICE_KEY_IS_NOT_REGISTERED_ERROR")
+    client = _Client()
+    with pytest.raises(Failure) as raised:
+        await tourapi_photo_gallery.run_tourapi_photo_gallery_images(
+            _context(client, DagsterInstance.ephemeral())
+        )
+    assert raised.value.allow_retries is False
+    assert raised.value.metadata["terminal_reason"].value == "auth"
+    assert client.photos is None
+
+
+async def test_asset_incomplete_list_keeps_step_retries(
+    hub: type[_FakeHub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY", "service-key")
+    hub.pages = [(None, [_row("1")])]
+    client = _Client()
+    with pytest.raises(Failure, match="totalCount") as raised:
+        await tourapi_photo_gallery.run_tourapi_photo_gallery_images(
+            _context(client, DagsterInstance.ephemeral())
+        )
+    assert raised.value.allow_retries is True  # 일시적일 수 있다
+    assert client.photos is None
+
+
+async def test_asset_shrink_refusal_fails_without_retry_and_tag_overrides(
+    hub: type[_FakeHub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY", "service-key")
+    hub.pages = [(1, [_row("1")])]
+    client = _Client(refuse=True)
+    with pytest.raises(Failure, match="크게 줄었다") as raised:
+        await tourapi_photo_gallery.run_tourapi_photo_gallery_images(
+            _context(client, DagsterInstance.ephemeral())
+        )
+    assert raised.value.allow_retries is False
+    assert raised.value.metadata["terminal_reason"].value == "snapshot_shrink"
+    assert client.allow_shrink is False
+    assert client.photos is None
+
+    # 운영자가 원천 감소를 확인한 run 한 번만 tag로 넘긴다.
+    hub.calls = []
+    metadata = await tourapi_photo_gallery.run_tourapi_photo_gallery_images(
+        _context(
+            client,
+            DagsterInstance.ephemeral(),
+            **{assets.SNAPSHOT_SHRINK_OVERRIDE_TAG: "true"},
+        )
+    )
+    assert client.allow_shrink is True
+    assert metadata["inserted"] == 1
 
 
 async def test_asset_refuses_an_empty_list(

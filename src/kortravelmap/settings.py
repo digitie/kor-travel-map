@@ -515,8 +515,20 @@ class KorTravelMapSettings(BaseSettings):
         default=True,
         description=(
             "관광사진(``PhotoGalleryService1``) 장소 이미지 보강 kill switch(ADR-130). false면 그 "
-            "asset이 원천을 부르지 않고 멈춘다(저장된 매칭은 그대로). "
-            "env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_ENABLED``."
+            "asset이 원천을 부르지 않고 멈춘다(저장된 매칭은 그대로 — 공개 노출은 "
+            "``tourapi_photo_gallery_public_enabled``가 따로 끈다). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_ENABLED``(dagster)."
+        ),
+    )
+    tourapi_photo_gallery_public_enabled: bool = Field(
+        default=True,
+        description=(
+            "공개 상세(``GET /v1/features/{id}``)가 관광사진 갤러리 이미지를 "
+            "``visitor_info.images`` 뒤에 잇는가(ADR-130 결정 8 읽기 kill switch). false면 "
+            "저장 표(``place_gallery_images``)는 그대로 두고 공개 상세만 즉시 갤러리 이미지를 "
+            "빼며 place ETag에 투영 판을 섞는다(국가유산 유형 미확인 이미지와 같은 패턴). "
+            "관리자 화면은 영향 없음. "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED``(api)."
         ),
     )
     tourapi_gocamping_enabled: bool = Field(

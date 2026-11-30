@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Final
 
 from kortravelmap.core.address import normalize_korean_text
-from kortravelmap.core.gallery_match import GalleryPhoto
+from kortravelmap.core.gallery_match import GalleryPhoto, image_identity_key
 from kortravelmap.dto.visitor_info import PlaceImage, PlaceVisitorInfo, kogl_license
 
 __all__ = [
@@ -126,20 +126,24 @@ def with_gallery_images(
 ) -> PlaceVisitorInfo | None:
     """원천 방문 안내의 이미지 **뒤에** 갤러리 이미지를 잇는다(ADR-130 결정 8).
 
-    같은 URL은 한 번만, 합계 30장(모델 상한)까지. 원천 안내가 없으면 갤러리 이미지만 담은 안내를
-    만든다(``source="tourapi_photo_gallery"``). 갤러리 이미지가 없으면 입력을 그대로 돌려준다.
+    같은 사진은 한 번만(:func:`~kortravelmap.core.gallery_match.image_identity_key` — TourAPI
+    CMS의 ``cms/resource``·``cms2/website`` 경로가 달라도 같은 CMS id면 같은 사진, 원천
+    이미지가 먼저 남는다), 합계 30장(모델 상한)까지. 원천 안내가 없으면 갤러리 이미지만 담은
+    안내를 만든다(``source="tourapi_photo_gallery"``). 갤러리 이미지가 없으면 입력을 그대로
+    돌려준다.
     """
     if not images:
         return info
     existing = list(info.images) if info is not None else []
-    seen = {image.url for image in existing}
+    seen = {image_identity_key(image.url) for image in existing}
     merged = list(existing)
     for image in images:
         if len(merged) >= _MAX_IMAGES:
             break
-        if image.url in seen:
+        identity = image_identity_key(image.url)
+        if identity in seen:
             continue
-        seen.add(image.url)
+        seen.add(identity)
         merged.append(image)
     if info is None:
         return PlaceVisitorInfo(
