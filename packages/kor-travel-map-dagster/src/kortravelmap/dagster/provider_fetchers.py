@@ -166,6 +166,8 @@ __all__ = [
     "fetch_visitkorea_detail_ops",
     "fetch_visitkorea_service_members",
     "fetch_visitkorea_tourist_attractions",
+    "fetch_tourapi_photo_gallery_rows",
+    "TourApiPhotoGalleryIncomplete",
     "VisitKoreaAttractionSnapshotIncomplete",
     "VisitKoreaFestivalSnapshotIncomplete",
 ]
@@ -3079,3 +3081,74 @@ async def fetch_visitkorea_service_members(
         )
         return None
     return frozenset(members)
+
+
+#: 관광사진 목록 페이지 크기와 run 상한(ADR-130). 2026-11-29 실호출 6,115건 = 7쪽. 상한은 장부가
+#: 없는 실행(큐 runner)에서도 run 한 번의 호출을 묶는다.
+TOURAPI_PHOTO_GALLERY_PAGE_SIZE: Final = 1000
+TOURAPI_PHOTO_GALLERY_MAX_PAGES: Final = 12
+
+
+class TourApiPhotoGalleryIncomplete(RuntimeError):
+    """관광사진 목록이 끝까지 오지 않았다 — 표를 바꾸지 않는다(빠진 사진이 지워지므로)."""
+
+
+async def fetch_tourapi_photo_gallery_rows(
+    settings: KorTravelMapSettings,
+    *,
+    before_call: Callable[[], None] | None = None,
+) -> list[dict[str, Any]]:
+    """관광사진 ``galleryList1``(제목별 대표 사진) 전량의 원문 행(ADR-130).
+
+    ``before_call``은 data.go.kr 호출 **직전마다** 불린다 — asset이 그날 장부에 한 건씩 예약하고,
+    남은 몫이 없으면 예외로 멈춘다(부르지 않은 호출은 예약되지 않는다). 정렬은 제목순(``B``)이다 —
+    수정순(``C``)은 순회 중 수정으로 행이 밀린다.
+
+    다음이면 :class:`TourApiPhotoGalleryIncomplete`다(표를 바꾸지 않는다): 페이지마다 받은
+    ``totalCount``가 다르다, 고유 ``galContentId`` 수가 선언 수와 다르다, run 상한
+    (:data:`TOURAPI_PHOTO_GALLERY_MAX_PAGES`)을 넘는다.
+    """
+    api_key = _visitkorea_service_key(settings, "photo gallery")
+    visitkorea = cast(Any, importlib.import_module("visitkorea"))
+    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    declared: int | None = None
+    try:
+        for page_no in range(1, TOURAPI_PHOTO_GALLERY_MAX_PAGES + 1):
+            if before_call is not None:
+                before_call()
+            note_upstream_request()
+            page = await hub.call(
+                "photo_gallery",
+                "galleryList1",
+                {"arrange": "B"},
+                page_no=page_no,
+                num_of_rows=TOURAPI_PHOTO_GALLERY_PAGE_SIZE,
+            )
+            total = int(getattr(page, "total_count", 0) or 0)
+            if declared is None:
+                declared = total
+            elif total != declared:
+                raise TourApiPhotoGalleryIncomplete(
+                    f"관광사진 목록 totalCount가 순회 중 바뀌었다({declared} → {total})"
+                )
+            page_rows = [dict(row) for row in page.items]
+            for row in page_rows:
+                content_id = str(row.get("galContentId") or "").strip()
+                if content_id and content_id not in seen:
+                    seen.add(content_id)
+                    rows.append(row)
+            if len(page_rows) < TOURAPI_PHOTO_GALLERY_PAGE_SIZE or len(seen) >= declared:
+                break
+        else:
+            raise TourApiPhotoGalleryIncomplete(
+                f"관광사진 목록이 {TOURAPI_PHOTO_GALLERY_MAX_PAGES}쪽을 넘는다 — run 상한"
+            )
+    finally:
+        await hub.aclose()
+    if declared is None or len(seen) != declared:
+        raise TourApiPhotoGalleryIncomplete(
+            f"관광사진 목록 선언 {declared}건 중 고유 {len(seen)}건 — 불완전"
+        )
+    return rows

@@ -463,8 +463,14 @@ def _patch_detail(
         assert public_only is True
         return attributes
 
+    async def _gallery(_session: Any, _feature_id: str) -> list[Any]:
+        return []
+
     monkeypatch.setattr(feature_identity, "resolve_feature_identity", _resolve)
     monkeypatch.setattr(features_mod.feature_repo, "get_public_feature_row", _row)
+    monkeypatch.setattr(
+        features_mod.place_gallery_repo, "list_place_gallery_images", _gallery
+    )
     monkeypatch.setattr(
         features_mod.curation_repo, "list_curation_items_by_feature_ids", _curations
     )

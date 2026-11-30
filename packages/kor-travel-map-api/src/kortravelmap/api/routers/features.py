@@ -46,12 +46,14 @@ from kortravelmap.core.exceptions import (
 from kortravelmap.core.sync_scope import MAX_EXTERNAL_SYSTEM_NAME_LENGTH
 from kortravelmap.dto import VISITOR_INFO_KEY, PlaceVisitorInfo, PlaceVisitorSupplement
 from kortravelmap.dto.area import AreaKind
+from kortravelmap.dto.visitor_info import PlaceImage
 from kortravelmap.infra import (
     curation_repo,
     feature_identity,
     feature_repo,
     observation_repo,
     place_attribute_repo,
+    place_gallery_repo,
     price_repo,
     route_summary_repo,
     wikipedia_repo,
@@ -63,6 +65,7 @@ from kortravelmap.infra.poi_cache_target_repo import (
 )
 from kortravelmap.infra.public_read_budget import apply_public_read_budget
 from kortravelmap.infra.sqlstate import sqlstate_of
+from kortravelmap.providers.tourapi_photo_gallery import gallery_place_image, with_gallery_images
 from kortravelmap.providers.visitkorea import festival_visitor_info
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import (
@@ -1124,6 +1127,35 @@ def _public_visitor_info(info: PlaceVisitorInfo) -> PlaceVisitorInfo | None:
         }
     )
     return None if stripped.is_empty() else stripped
+def _gallery_digest(digest: str | None, gallery_digest: str | None) -> str | None:
+    """속성·투영 digest에 관광사진 digest를 섞은 16자 hex(갤러리가 없으면 입력 그대로)."""
+    if gallery_digest is None:
+        return digest
+    return hashlib.sha256(f"{digest or ''}|gallery:{gallery_digest}".encode()).hexdigest()[:16]
+
+
+def _visitor_info_with_gallery(
+    info: PlaceVisitorInfo | None, gallery: Sequence[place_gallery_repo.PlaceGalleryImage]
+) -> PlaceVisitorInfo | None:
+    """원천 방문 안내 이미지 뒤에 관광사진 이미지를 잇는다(ADR-130 결정 8).
+
+    저장 행이 모델에 맞지 않으면(쓰기 경로가 정본이라 없어야 한다) 그 행만 빼고 경고한다 — 공개
+    응답을 500으로 깨지 않는다.
+    """
+    images: list[PlaceImage] = []
+    for item in gallery:
+        try:
+            images.append(
+                gallery_place_image(
+                    image_url=item.image_url, title=item.title, photographer=item.photographer
+                )
+            )
+        except ValidationError:
+            _LOGGER.warning(
+                "관광사진 저장 행이 모델에 맞지 않아 뺀다: gallery_content_id=%s",
+                item.gallery_content_id,
+            )
+    return with_gallery_images(info, images)
 
 
 def _wikipedia_enabled(request: Request) -> bool:
@@ -1929,14 +1961,22 @@ async def get_feature(
     )
     if wikipedia is not None:
         digest = _supplement_digest(digest, wikipedia.digest)
+    gallery: list[place_gallery_repo.PlaceGalleryImage] = []
+    if row["kind"] == "place":
+        # 관광사진 이미지는 Feature 밖 표에서 row_revision 없이 바뀐다 — 있을 때만 digest를 섞는다
+        # (없으면 ETag가 종전과 같다, ADR-130 결정 8).
+        gallery = await place_gallery_repo.list_place_gallery_images(session, canonical_id)
+        digest = _gallery_digest(digest, place_gallery_repo.place_gallery_digest(gallery))
     etag = revision_digest_etag(revision, digest)
     if expected == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})
     curations = await curation_repo.list_curation_items_by_feature_ids(
         session, feature_ids=[canonical_id], public_only=True
     )
-    detail = _detail_from_row(row).model_copy(
+    base_detail = _detail_from_row(row)
+    detail = base_detail.model_copy(
         update={
+            "visitor_info": _visitor_info_with_gallery(base_detail.visitor_info, gallery),
             "feature_uuid": identity.feature_uuid,
             "curations": [
                 _curation_item_view(item) for item in curations.get(canonical_id, ())

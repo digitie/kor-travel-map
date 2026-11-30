@@ -12,7 +12,7 @@ from collections.abc import (
 )
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, TypedDict, cast
 
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
 from kortravelmap.core.venue_match import (
@@ -1632,6 +1632,78 @@ class _DetailCallLedger:
     def reserver(self, op: str) -> Callable[[], None]:
         """``op`` 고정 호출 직전 훅(``detailCommon2``처럼 op 인자가 없는 fetcher용)."""
         return partial(self.reserve_one, op)
+
+
+#: TourAPI 부가 서비스(ADR-130) — 서비스 key가 그대로 장부 op 이름이다
+#: (``kor_travel_map/tourapi_detail_calls/<서비스>/<KST 날짜>``). 서비스마다 활용신청·한도가 따로다.
+TourApiExtraService = Literal["photo_gallery", "gocamping", "durunubi"]
+
+#: 부가 서비스 하루 상한 기본값 — 서비스마다 개발계정 1,000 − 수동 조회 100(상세 op과 같은 셈).
+TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET: Final = 900
+
+
+class TourApiDailyBudgetExhausted(RuntimeError):
+    """그날(KST) 장부에 남은 몫이 없어 TourAPI 부가 서비스를 부르지 않았다(ADR-130).
+
+    목록이 끝까지 오지 않은 것이므로 호출자는 적재·은퇴·저장 갱신을 하지 않는다(fail-closed).
+    """
+
+
+def tourapi_extra_service_daily_budget(
+    settings: KorTravelMapSettings, service: TourApiExtraService
+) -> int:
+    """서비스 하루 상한(설정값, 없으면 :data:`TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET`)."""
+    configured = {
+        "photo_gallery": settings.tourapi_photo_gallery_daily_budget,
+        "gocamping": settings.tourapi_gocamping_daily_budget,
+        "durunubi": settings.tourapi_durunubi_daily_budget,
+    }[service]
+    return _setting_or(configured, TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET)
+
+
+def require_tourapi_extra_service_enabled(
+    settings: KorTravelMapSettings, service: TourApiExtraService
+) -> None:
+    """kill switch(``KOR_TRAVEL_MAP_TOURAPI_<서비스>_ENABLED``)가 꺼져 있으면 부르기 전에 멈춘다.
+
+    빈 snapshot으로 적재하면 은퇴가 일어나므로 "건너뜀"이 아니라 실패로 끝낸다 — 저장값은 그대로다.
+    """
+    enabled = {
+        "photo_gallery": settings.tourapi_photo_gallery_enabled,
+        "gocamping": settings.tourapi_gocamping_enabled,
+        "durunubi": settings.tourapi_durunubi_enabled,
+    }[service]
+    if not enabled:
+        raise Failure(
+            description=(
+                f"TourAPI {service}: KOR_TRAVEL_MAP_TOURAPI_{service.upper()}_ENABLED=false — "
+                "원천을 부르지 않고 멈춘다(저장값은 그대로)."
+            )
+        )
+
+
+def tourapi_list_call_guard(
+    context: AssetExecutionContext, service: TourApiExtraService, *, daily: int
+) -> Callable[[], None] | None:
+    """원천 호출 **직전마다** 그날 장부에 한 건을 예약하는 훅(ADR-130, ADR-126 장부와 같은 KV).
+
+    남은 몫이 없으면 :class:`TourApiDailyBudgetExhausted`를 던진다 — 부르지 않은 호출은 예약하지
+    않는다. 장부가 없는 실행(큐 runner의 직접 context)이면 ``None``이다: 부가 서비스는 run 한 번에
+    목록 몇 쪽뿐이라 fetcher의 페이지 상한이 그 run을 묶는다(상세 op처럼 수백 건이 아니다).
+    장부를 쓰는 asset은 모두 :data:`GEO_HEAVY_POOL`이라 read-modify-write가 직렬로만 돈다.
+    """
+    ledger = _DetailCallLedger.of(context)
+    if ledger is None:
+        return None
+
+    def _guard() -> None:
+        if ledger.remaining(service, daily, daily) <= 0:
+            raise TourApiDailyBudgetExhausted(
+                f"TourAPI {service}: 오늘(KST) 하루 상한 {daily}건을 다 썼다 — 내일 다시 돈다."
+            )
+        ledger.reserve(service, 1)
+
+    return _guard
 
 
 async def _read_stored_raw(

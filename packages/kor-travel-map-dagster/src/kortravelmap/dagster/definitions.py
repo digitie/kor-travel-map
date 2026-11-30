@@ -50,6 +50,11 @@ from .run_heartbeat import RUN_HEARTBEAT_JOBS
 from .schedule_overrides import load_schedule_cron_overrides
 from .schedules import FEATURE_LOAD_JOBS, FEATURE_LOAD_SCHEDULES
 from .sensors import FEATURE_UPDATE_JOBS, FEATURE_UPDATE_SENSORS
+from .tourapi_photo_gallery import (
+    TOURAPI_PHOTO_GALLERY_ASSETS,
+    TOURAPI_PHOTO_GALLERY_JOBS,
+    TOURAPI_PHOTO_GALLERY_SCHEDULES,
+)
 from .transport_state import TRANSPORT_STATE_JOBS, TRANSPORT_STATE_SCHEDULES
 from .weather_state import WEATHER_STATE_JOBS, WEATHER_STATE_SCHEDULES
 from .wikipedia import WIKIPEDIA_JOBS, WIKIPEDIA_SCHEDULES
@@ -193,6 +198,7 @@ defs = Definitions(
     assets=[
         *FEATURE_LOAD_ASSETS,
         *MCST_FEATURE_ASSETS,
+        *TOURAPI_PHOTO_GALLERY_ASSETS,
     ],
     jobs=cast(
         "Any",
@@ -210,6 +216,7 @@ defs = Definitions(
             *TRANSPORT_STATE_JOBS,
             *WEATHER_STATE_JOBS,
             *WIKIPEDIA_JOBS,
+            *TOURAPI_PHOTO_GALLERY_JOBS,
         ],
     ),
     schedules=[
@@ -221,6 +228,7 @@ defs = Definitions(
         *TRANSPORT_STATE_SCHEDULES,
         *WEATHER_STATE_SCHEDULES,
         *WIKIPEDIA_SCHEDULES,
+        *TOURAPI_PHOTO_GALLERY_SCHEDULES,
     ],
     sensors=[
         *FEATURE_UPDATE_SENSORS,

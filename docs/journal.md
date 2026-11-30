@@ -276,6 +276,29 @@
   파싱 10건. 배포 확인: 2026-11-29 KST 장부 images=900은 이미 소진돼 당일 run은 `images: 요청 0`이 정상, 2026-11-30 04:45
   run부터 `수신 M > 0`.
 
+## 2026-11-29 — TourAPI 부가 서비스(ADR-130) 1/3: 관광사진 → 장소 이미지 보강
+
+- 배경: 소유자가 TourAPI 부가 서비스 셋(관광사진·고캠핑·두루누비)을 같은 data.go.kr 키에 활용신청했다. n150 Map
+  code-server 안에서 서비스별 1회 진단 호출(키·URL 미출력): 셋 다 `resultCode 0000`, 관광사진 `galleryList1` 6,115·고캠핑
+  `basedList` 3,133·두루누비 `courseList` 175. 값은 전부 문자열, 필드는 매뉴얼(관광사진 v4.2)과 같다. 두루누비 소요시간은
+  `crsTotlRqrmHour`라 provider typed 모델(`crsTotlRti`)이 틀렸다(두루누비 PR에서 라이브러리 수정).
+- 라이선스: 포털 본문이 관광사진을 "공공누리 1유형"이라 밝힌다(응답에는 이미지별 필드 없음). 고캠핑·두루누비는 메타데이터
+  "이용허락범위 제한 없음"뿐이고 이미지 이용 조건이 없다 → 고캠핑 이미지는 fail-closed.
+- 연결 필드 없음: `galContentId`는 갤러리 자체 id, `galContentTypeId`는 늘 17 — TourAPI 장소 contentid와 잇는 필드가 없다.
+  그래서 제목 접기 키(검색과 같은 SQL) + 촬영장소 시도·시군구 + 모호성(후보 여럿이면 모두 300 m 안일 때만) + 인물 낱말
+  제외로 매칭하고 근거 원문을 `match_evidence`에 남긴다(`gallery-title-region-v1`).
+- 저장: Feature 밖 파생 표 `feature.place_gallery_images`(migration 462, `feature_search_prominence`와 같은 모양 — FK 없음,
+  런타임 권한은 조정기). 원천 소유 `visitor_info`(ADR-126 개정 2)를 건드리지 않고 공개 상세가 `visitor_info.images` 뒤에
+  잇는다. 원천 안내가 없으면 `source="tourapi_photo_gallery"` 안내를 만든다(OpenAPI enum 1값 추가). 갤러리가 있는 place만
+  ETag에 갤러리 digest.
+- 공용 기반(고캠핑·두루누비 PR이 같이 쓴다): ADR-130, 서비스별 kill switch(`KOR_TRAVEL_MAP_TOURAPI_*_ENABLED`)·하루 상한
+  (`*_DAILY_BUDGET`, 기본 900), `tourapi_list_call_guard`(원천 호출 직전마다 ADR-126 장부에 1건 예약, #1581 건별 예약과 같은
+  셈). 장부가 없는 큐 runner 실행은 막지 않고 fetcher run 페이지 상한으로 묶는다(목록 몇 쪽뿐이라 — ADR-130 결정 1).
+- migration 번호: 462는 #1575의 461 뒤에 선다(2026-11-29 rebase로 재체인).
+- 시험: unit(매칭 경계 — 지역·시군구·모호·좌표 없음·인물·상한·순서 무관, 행 파싱·출처·투영), API(투영·ETag·비-place
+  미조회·깨진 저장 행), dagster(장부 실물 instance 왕복·소진 시 미호출·불완전·run 상한·kill switch·0건), integration
+  (접기 키·지역·비공개 제외·전량 교체·근거 원문), alembic head-schema·migration graph 재생성.
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속 5건(T-HIKE-COURSE-FOLLOWUP)
 
 - 재리뷰 반영(2인): 철회 해제는 철회보다 늦은 관측만(source replay·옛 snapshot은 풀지 않음, D1·D3), 부재 철회는 다음

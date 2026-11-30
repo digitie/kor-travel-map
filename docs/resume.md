@@ -62,6 +62,14 @@
   `TourAPI 상세 images: 요청 N · 수신 M`(M > 0) 확인. `detailPetTour2` 403은 별건 — 2026-11-30 소유자 결정으로 반려동물
   서비스를 쓰지 않는다(op 제거, 위 항목).
 
+## 2026-11-29 — TourAPI 부가 서비스(ADR-130) 1/3: 관광사진 → 장소 이미지 보강(PR 머지 대기)
+
+- `feature.place_gallery_images`(migration 462) + 공개 상세 `visitor_info.images` 뒤 투영. 고캠핑(463)·두루누비(464)는
+  별도 PR(같은 공용 기반 위). 462는 461(#1575) 뒤 — 463·464는 머지 순서대로 재체인.
+- **배포 뒤**: `tourapi_photo_gallery_images_job` 수동 1회 → metadata(`matched_*`·`skipped_*`)·표본 확인
+  (`docs/etl/tourapi-photo-gallery-etl.md`) → 이상 없으면 주간 schedule 켬. user·admin OpenAPI digest 변경 → PinVi
+  user+admin 재vendor 대상(enum `tourapi_photo_gallery`).
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(T-HIKE-COURSE-FOLLOWUP)
 
 - 은퇴 집합 단위화·철회 영속(alembic 461)과 병합 master 보호·빈 원천 가드·사라진 안 덮인 구간 은퇴·KNPS seal 시험. 다음:

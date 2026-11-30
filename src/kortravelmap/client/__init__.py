@@ -66,6 +66,7 @@ from kortravelmap.core.feature_operation import (
     ProviderDatasetOperationKey,
     ProviderDatasetOperationMembership,
 )
+from kortravelmap.core.gallery_match import GalleryPhoto
 from kortravelmap.core.providers import normalize_provider_name
 from kortravelmap.core.sync_scope import DATASET_WIDE_SYNC_SCOPE
 from kortravelmap.core.venue_match import VenueCandidate
@@ -296,6 +297,10 @@ from kortravelmap.infra.integrity_violation_repo import (
 )
 from kortravelmap.infra.jobs_repo import ImportJobDatasetTarget, ImportJobEvent
 from kortravelmap.infra.merge_repo import MergeOutcome, merge_from_review
+from kortravelmap.infra.place_gallery_repo import (
+    PlaceGalleryRefreshResult,
+    refresh_place_gallery_images,
+)
 from kortravelmap.infra.price_repo import PriceFeatureLoadResult
 from kortravelmap.infra.price_repo import (
     load_price_values as repo_load_price_values,
@@ -1917,6 +1922,16 @@ class AsyncKorTravelMapClient:
         """kill switch — 위키백과 판정·요약 행을 전부 지운다 → 지운 수."""
         async with self._session_factory() as session, session.begin():
             return await purge_wikipedia_matches(session)
+    async def refresh_place_gallery_images(
+        self, photos: Sequence[GalleryPhoto]
+    ) -> PlaceGalleryRefreshResult:
+        """관광사진 갤러리 목록 전량으로 place 매칭을 다시 해 표를 통째로 바꾼다. 한 transaction.
+
+        ``feature.place_gallery_images``만 쓴다(Feature 표·원천 소유 ``visitor_info``는 읽기만,
+        ADR-130). 목록이 완전할 때만 부른다 — 불완전한 목록으로 부르면 빠진 사진이 지워진다.
+        """
+        async with self._session_factory() as session, session.begin():
+            return await refresh_place_gallery_images(session, photos)
 
     async def load_enrichment_links(
         self, enrichments: Iterable[tuple[SourceRecord, SourceLink]]

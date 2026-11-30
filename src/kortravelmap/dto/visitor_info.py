@@ -118,10 +118,16 @@ VisitorInfoSource = Literal[
     "datagokr_museum",
     "krforest_recreation_forest",
     "mof_beach",
+    "tourapi_photo_gallery",
 ]
 """방문 안내를 만든 원천(한 place에 한 원천 — primary provider).
 
-``mof_beach`` — 해양수산부 해수욕장정보(data.go.kr 15058519, ADR-129)."""
+``mof_beach`` — 해양수산부 해수욕장정보(data.go.kr 15058519, ADR-129).
+
+``tourapi_photo_gallery``는 저장값이 아니라 공개 읽기 투영이다 — 원천 방문 안내가 없는 place에
+관광사진 갤러리 이미지만 붙일 때 쓴다(ADR-130 결정 8). 원천 안내가 있으면 그 원천 이름이 그대로이고
+갤러리 이미지는 이미지마다 ``license.attribution``으로 출처를 단다.
+"""
 
 _KOGL_LABEL: dict[int, str] = {
     0: "공공누리 제0유형(조건 없음)",

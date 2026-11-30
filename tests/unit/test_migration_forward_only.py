@@ -61,6 +61,7 @@ FORWARD_ONLY_REVISIONS = (
     "462_representative_base_writes",
     "463_place_wikipedia_matches",
     "464_park_village_datasets",
+    "462_place_gallery_images",
 )
 
 
