@@ -45,7 +45,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -182,6 +182,20 @@ class _TouristAttraction:
     phone_number: str | None
     instt_code: str | None
     raw: Any = None
+    # 지정 관광지 속성(ADR-132) — 없으면 None.
+    ar: float | None = None
+    cnvnnc_fclty: str | None = None
+    stayng_info: str | None = None
+    mvm_amsmt_fclty: str | None = None
+    recrt_cltur_fclty: str | None = None
+    hospitality_fclty: str | None = None
+    sport_fclty: str | None = None
+    appn_date: date | None = None
+    aceptnc_co: int | None = None
+    prkplce_co: int | None = None
+    trrsrt_intrcn: str | None = None
+    institution_nm: str | None = None
+    reference_date: date | None = None
 
 
 @dataclass(frozen=True)

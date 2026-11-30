@@ -355,6 +355,79 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         "buffer_m": 30,
         "min_overlap_ratio": 0.5,
     },
+    # 도시공원 표준데이터(ADR-132, 적재 6천 — 어린이·소·묘지공원 제외) ↔ TourAPI 관광지
+    # 공원(01050200, "VE03 도시공원" 등). 큰 공원(호수공원·근린공원)이 양쪽에 있다. 오른쪽이
+    # 커서 반경으로 끊고, 이름이 같은데 지오코딩 차이로 점수가 모자란 쌍도 올린다.
+    # 병합하면 남는 Feature(master)는 원천 우선순위(표준데이터 35 > TourAPI 30)로 고르지만,
+    # base field를 쓰는 **대표 원천**은 ADR-133의 "가장 먼저 붙은 살아 있는 primary"다 —
+    # TourAPI 공원이 먼저 적재돼 있으므로 TourAPI가 대표가 되고, 표준데이터의 이름·좌표·
+    # ``facility_info``(``park_se``·면적·시설)는 보조 관측(``feature_secondary_source_fields``)
+    # 으로 간다. 왼쪽이 도시공원이다 — TourAPI가 왼쪽인 쌍은 ``_tourapi_pair``(범주 묶음·
+    # 상한 40,000) 규약이다.
+    {
+        "left": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_city_parks",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "python-visitkorea-api",
+            "dataset_key": "visitkorea_tourist_attractions",
+            "categories": [PlaceCategoryCode.TOURISM_NATURE_PARK.value],
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
+    # 관광지 표준데이터(지정 관광지, 수변공원·호수공원 등) ↔ 도시공원 표준데이터(ADR-132). 같은
+    # provider의 다른 dataset이라 우선순위가 같다 — master는 좌표 → updated_at 순으로 정한다.
+    {
+        "left": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_tourist_attractions",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_city_parks",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
+    # 농어촌체험휴양마을 표준데이터(ADR-132, 1,261) ↔ TourAPI 관광지 — TourAPI는 같은 체험마을을
+    # 체험 관광지로 싣는다(범주가 서로 달라 점수 상한 0.80). 반경 300 m 안에서 점수 또는 같은 이름.
+    # 병합 master는 원천 우선순위(35 > 30)지만 base field는 ADR-133 대표(먼저 붙은 TourAPI)가 쓰고,
+    # 체험마을 표준데이터 값은 보조 관측으로 간다(도시공원 쌍과 같다).
+    {
+        "left": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_rural_experience_villages",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "python-visitkorea-api",
+            "dataset_key": "visitkorea_tourist_attractions",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
+    # 체험마을 ↔ 관광지 표준데이터 — 관광지로 지정된 체험마을이 양쪽에 있을 수 있다.
+    {
+        "left": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_rural_experience_villages",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_tourist_attractions",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
     # 역·휴게소·공항·여객선터미널(transport, ADR-120) ↔ concierge 영상 후보 — 영상 후보는 같은
     # 역을 관광 일반(01000000)으로 수백 m 어긋나게 찍는다(2026-11-10 운영: 부산역 약 700 m,
     # 강릉역 약 350 m). 범주가 달라 점수로는 28 m 밖에서 0.65에 못 미치므로 이름이 같을 때만 올린다.
@@ -511,8 +584,35 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
 본 tuple에 추가한다(ADR-034 9단계).
 """
 
-DEFAULT_DEDUP_SIBLING_SCOPES: Final[tuple[Mapping[str, object], ...]] = ()
-"""op_config가 비었을 때 적용하는 기본 within-provider sibling dedup scope (현재 없음)."""
+_SAME_DATASET_RADIUS_M: Final = 50
+"""같은 dataset 안 중복 — 이름이 같고 이 거리 안이면 검토 큐(ADR-132 리뷰 반영)."""
+
+DEFAULT_DEDUP_SIBLING_SCOPES: Final[tuple[Mapping[str, object], ...]] = (
+    # 도시공원 표준데이터 안 중복(ADR-132) — 같은 공원을 두 기관이 서로 다른 관리번호로
+    # 싣거나(자연키가 갈린다) 한 기관이 번호만 바꿔 다시 실은 행. 2026-11-30 실측: 적재 대상
+    # 6,009행 중 이름이 같고 50 m 안인데 키가 다른 쌍 49(부산 기장군 "중앙공원"
+    # ``26710-00015``·``-00017`` 0 m 등). 자동 병합은 없다.
+    {
+        "provider": "data.go.kr-standard",
+        "dataset_key": "datagokr_city_parks",
+        "limit": _SCOPE_LIMIT,
+        "max_distance_m": _SAME_DATASET_RADIUS_M,
+        "match": "same_name",
+    },
+    # 체험마을 표준데이터 안 중복 — 2026-11-30 실측 0쌍. 두 기관(농어촌공사·어촌어항공단)이
+    # 같은 마을을 따로 실을 때를 대비한다.
+    {
+        "provider": "data.go.kr-standard",
+        "dataset_key": "datagokr_rural_experience_villages",
+        "limit": _SCOPE_LIMIT,
+        "max_distance_m": _SAME_DATASET_RADIUS_M,
+        "match": "same_name",
+    },
+)
+"""op_config가 비었을 때 적용하는 기본 within-dataset sibling dedup scope.
+
+scope mapping에 ``max_distance_m``·``match``를 두면 격자 blocking·같은 이름 규칙으로 돈다(쌍 규칙과
+같은 키·같은 검증). 둘 다 없으면 종전 전수 비교(score)다."""
 
 
 @op(
@@ -545,6 +645,7 @@ async def refresh_dedup_candidates_op(
     # 돌리지 않고 재시도 없이 멈춘다.
     try:
         rules = [_pair_rule(pair) for pair in pairs]
+        sibling_rules = [_sibling_rule(scope) for scope in sibling_scopes]
     except (TypeError, ValueError) as exc:
         raise Failure(
             description=f"dedup refresh pair 규칙 config가 잘못됐습니다: {exc}",
@@ -582,12 +683,14 @@ async def refresh_dedup_candidates_op(
             context.log.error("dedup refresh pair 실패(마지막 시도, 계속): %s", failures[-1])
 
     sibling_results: list[DedupRefreshResult] = []
-    for scope_config in sibling_scopes:
+    for scope_config, (_match, sibling_options) in zip(
+        sibling_scopes, sibling_rules, strict=True
+    ):
         scope = _scope_from_config(scope_config, default_limit=default_limit)
         try:
             sibling_results.append(
                 await client.refresh_sibling_dedup_candidates(
-                    scope, include_auto_merge=include_auto_merge
+                    scope, include_auto_merge=include_auto_merge, **sibling_options
                 )
             )
         except Exception as exc:
@@ -1134,6 +1237,20 @@ def _pair_rule(pair: Mapping[str, object]) -> tuple[str, dict[str, Any]]:
         if "max_distance_m" not in options:
             raise ValueError(f"pair.match={match!r}에는 max_distance_m이 필요함")
         options["match"] = match
+    return match, options
+
+
+def _sibling_rule(scope: Mapping[str, object]) -> tuple[str, dict[str, Any]]:
+    """sibling scope config → ``(match, client 키워드 인자)``.
+
+    scope 자체 키(provider·dataset_key·…)와 함께 ``max_distance_m``·``match``만 읽는다 —
+    쌍 규칙과 같은 검증(``score``가 아니면 거리 필수)을 쓴다. ``route_overlap``은 sibling에
+    없다.
+    """
+    rule = {key: scope[key] for key in ("match", "max_distance_m") if key in scope}
+    match, options = _pair_rule(rule)
+    if match == "route_overlap":
+        raise ValueError("sibling scope에는 route_overlap을 쓸 수 없음")
     return match, options
 
 

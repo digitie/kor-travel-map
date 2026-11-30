@@ -15,6 +15,7 @@ lazy import**한다 — 본 모듈 import만으로 provider 패키지를 hard-re
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib
 import json
 import logging
@@ -144,6 +145,9 @@ __all__ = [
     "fetch_standard_parking_lots",
     "fetch_standard_special_streets",
     "fetch_standard_traditional_markets",
+    "fetch_standard_city_parks",
+    "fetch_standard_rural_experience_villages",
+    "without_representative_name",
     "StandardFileSnapshotIncomplete",
     "fetch_standard_tourist_attractions",
     "fetch_kor_travel_concierge_youtube_features",
@@ -1952,6 +1956,86 @@ async def fetch_standard_traditional_markets(
         await client.aclose()
     for record in records:
         yield record
+
+
+async def fetch_standard_city_parks(
+    settings: KorTravelMapSettings,
+) -> AsyncIterator[Any]:
+    """전국도시공원정보표준데이터(15012890) 공개 파일을 서비스키 없이 stream한다(ADR-132).
+
+    Open API(``tn_pubr_public_cty_park_info_api``)는 운영 키가 활용신청되지 않았다 — 포털 공개
+    파일은 키를 받지 않는다(2026-11-29 실측 18,376행, 2페이지). 행 선택(제외 공원구분·시험 행·같은
+    키 중복)은 변환(:func:`~kortravelmap.providers.standard_data.select_city_park_rows`)이 snapshot
+    전체를 보고 한다 — asset이 전량을 한 번에 넘긴다. 순서는 원문 정렬로 고정한다.
+    """
+    # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
+    datagokr = cast(Any, importlib.import_module("datagokr"))
+    client = datagokr.DataGoKrClient()
+    try:
+        records = await _read_datagokr_standard_file(
+            settings, client.city_park, label="datagokr city_park file"
+        )
+    finally:
+        await client.aclose()
+    for record in _in_canonical_order(records):
+        yield record
+
+
+async def fetch_standard_rural_experience_villages(
+    settings: KorTravelMapSettings,
+) -> AsyncIterator[Any]:
+    """전국농어촌체험휴양마을표준데이터(15013113) 공개 파일을 서비스키 없이 stream한다(ADR-132).
+
+    Open API(``tn_pubr_public_frhl_exprn_vilage_api``)는 운영 키가 활용신청되지 않았다 — 포털
+    공개 파일은 키를 받지 않는다(2026-11-29 실측 1,261행). 순서는 원문 정렬로 고정한다.
+
+    **대표자명(``RPRSNTV_NM``, 개인 이름)은 여기서 지운다** — 모델 필드와 원문 ``raw`` 둘 다.
+    변환은 그 필드를 읽지 않고 raw에도 싣지 않지만, 이 경계 뒤(정렬 지문·로그·replay·디버그
+    덤프)로 개인정보가 흘러가지 않게 받은 자리에서 끊는다(ADR-132 리뷰 반영).
+    """
+    # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
+    datagokr = cast(Any, importlib.import_module("datagokr"))
+    client = datagokr.DataGoKrClient()
+    try:
+        records = await _read_datagokr_standard_file(
+            settings,
+            client.rural_experience_village,
+            label="datagokr rural_experience_village file",
+        )
+    finally:
+        await client.aclose()
+    for record in _in_canonical_order([without_representative_name(r) for r in records]):
+        yield record
+
+
+_REPRESENTATIVE_NAME_FIELD: Final = "rprsntv_nm"
+_REPRESENTATIVE_NAME_RAW_KEYS: Final = frozenset({"RPRSNTV_NM", "rprsntvNm", "rprsntv_nm"})
+
+
+def without_representative_name(record: Any) -> Any:
+    """체험마을 record에서 대표자명(개인 이름)을 지운 사본 — 모델 필드는 ``None``, ``raw``는
+    키째 뺀다.
+
+    provider 모델(pydantic)은 ``model_copy``로, dataclass(시험 대역)는 ``dataclasses.replace``로
+    만든다. 지울 것이 없으면 받은 객체를 그대로 돌려준다.
+    """
+    raw = getattr(record, "raw", None)
+    has_field = getattr(record, _REPRESENTATIVE_NAME_FIELD, None) is not None
+    has_raw = isinstance(raw, Mapping) and bool(_REPRESENTATIVE_NAME_RAW_KEYS & set(raw))
+    if not (has_field or has_raw):
+        return record
+    update: dict[str, Any] = {}
+    if has_field:
+        update[_REPRESENTATIVE_NAME_FIELD] = None
+    if has_raw:
+        source = cast(Mapping[str, Any], raw)
+        update["raw"] = {
+            key: value for key, value in source.items() if key not in _REPRESENTATIVE_NAME_RAW_KEYS
+        }
+    copy = getattr(record, "model_copy", None)
+    if callable(copy):
+        return copy(update=update)
+    return dataclasses.replace(record, **update)
 
 
 #: 서울 열린데이터광장 OpenAPI base. **https가 없다** — 8088 포트는 TLS를 받지

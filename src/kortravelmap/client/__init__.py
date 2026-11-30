@@ -2835,14 +2835,23 @@ class AsyncKorTravelMapClient:
         scope: DedupRefreshScope,
         *,
         include_auto_merge: bool = True,
+        max_distance_m: float | None = None,
+        match: DedupMatch = "score",
     ) -> DedupRefreshResult:
         """DB에 적재된 단일 provider/dataset scope 내부 중복 후보를 재계산한다.
 
         쌍 refresh와 같이 읽기·비교·쓰기를 나눈다(비교 동안 transaction을 잡지 않는다).
+        ``max_distance_m``·``match``는 쌍 refresh와 같은 뜻이다 — 같은 dataset 안 "이름이 같고 50 m
+        안" 같은 규칙(ADR-132 도시공원·체험마을)을 격자 blocking으로 돈다.
         """
         async with self._session_factory() as session, session.begin():
             features = await list_dedup_refresh_features(session, scope)
-        candidates = find_sibling_candidates(features, include_auto_merge=include_auto_merge)
+        candidates = find_sibling_candidates(
+            features,
+            include_auto_merge=include_auto_merge,
+            max_distance_m=max_distance_m,
+            match=match,
+        )
         queue, stale_dropped = await self._enqueue_refreshed_candidates(candidates)
         return DedupRefreshResult(
             mode="sibling",

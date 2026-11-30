@@ -60,6 +60,7 @@ FORWARD_ONLY_REVISIONS = (
     "461_source_entity_withdrawal",
     "462_representative_base_writes",
     "463_place_wikipedia_matches",
+    "464_park_village_datasets",
 )
 
 

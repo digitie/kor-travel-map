@@ -45,6 +45,7 @@ class _Client:
             tuple[DedupRefreshScope, DedupRefreshScope, float, float]
         ] = []
         self.siblings: list[tuple[DedupRefreshScope, bool]] = []
+        self.sibling_options: list[dict[str, object]] = []
         self.consistency_calls: list[dict[str, Any]] = []
         self.notice_purge_calls: list[str] = []
         self.finding_purge_calls: list[str] = []
@@ -133,8 +134,10 @@ class _Client:
         scope: DedupRefreshScope,
         *,
         include_auto_merge: bool = True,
+        **options: object,
     ) -> DedupRefreshResult:
         self.siblings.append((scope, include_auto_merge))
+        self.sibling_options.append(options)
         return _refresh_result("sibling", scope, None)
 
     async def run_consistency_report(
@@ -380,11 +383,19 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
     assert lodging_pairs == {
         ("python-mois-api", ("03010000", "03010100", "03020100", "03020200")),
     }
-    assert client.siblings == []
+    # 같은 dataset 안 중복(ADR-132) — 도시공원·체험마을, 이름이 같고 50 m 안(격자 blocking).
+    assert [(scope.provider, scope.dataset_key) for scope, _auto in client.siblings] == [
+        ("data.go.kr-standard", "datagokr_city_parks"),
+        ("data.go.kr-standard", "datagokr_rural_experience_villages"),
+    ]
+    assert client.sibling_options == [
+        {"max_distance_m": 50.0, "match": "same_name"},
+        {"max_distance_m": 50.0, "match": "same_name"},
+    ]
 
     dedup_output = result.output_for_node("refresh_dedup_candidates")
     assert dedup_output["pair_scope_count"] == len(DEFAULT_DEDUP_SCOPE_PAIRS)
-    assert dedup_output["sibling_scope_count"] == 0
+    assert dedup_output["sibling_scope_count"] == 2
 
     # notice purge op(#632)도 같은 job에서 기본 보존 기간으로 실행된다.
     assert client.notice_purge_calls == ["1 year"]
@@ -1088,6 +1099,47 @@ def _default_pair_calls() -> tuple[_Client, dict[_PairKey, dict[str, object]]]:
             1000.0,
             "same_name",
         ),
+        # 도시공원·체험마을 표준데이터(ADR-132) ↔ TourAPI·관광지 표준데이터 — 300 m 반경.
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_city_parks",
+                "python-visitkorea-api",
+                "visitkorea_tourist_attractions",
+            ),
+            300.0,
+            "score_or_same_name",
+        ),
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_tourist_attractions",
+                "data.go.kr-standard",
+                "datagokr_city_parks",
+            ),
+            300.0,
+            "score_or_same_name",
+        ),
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_rural_experience_villages",
+                "python-visitkorea-api",
+                "visitkorea_tourist_attractions",
+            ),
+            300.0,
+            "score_or_same_name",
+        ),
+        (
+            (
+                "data.go.kr-standard",
+                "datagokr_rural_experience_villages",
+                "data.go.kr-standard",
+                "datagokr_tourist_attractions",
+            ),
+            300.0,
+            "score_or_same_name",
+        ),
     ],
 )
 def test_default_pairs_include_1468_source_overlap_rules(
@@ -1160,7 +1212,8 @@ def test_existing_pairs_keep_their_call_shape() -> None:
     assert "max_distance_m" not in knps_heritage
     assert "match" not in knps_heritage
     # 2026-11-10 3 → 4: TourAPI 축제 ↔ 국가유산 행사(1 km, score_or_same_name).
-    assert sum(1 for options in client.pair_options if options) == 4
+    # 2026-11-29 4 → 8: 도시공원·체험마을 표준데이터 쌍 넷(300 m, ADR-132).
+    assert sum(1 for options in client.pair_options if options) == 8
 
 
 def test_default_trail_rule_uses_route_overlap_with_knps_authoritative() -> None:
@@ -1245,3 +1298,19 @@ def test_configured_pair_rejects_invalid_rule(pair_extra: dict[str, object]) -> 
     assert not result.success
     assert client.pairs == []
     assert client.route_overlaps == []
+
+def test_default_city_park_tourapi_pair_scopes_park_code() -> None:
+    # TourAPI 관광지 1만 9천 전체가 아니라 공원 범주만 1만 8천 도시공원과 견준다(ADR-132).
+    _client, by_key = _default_pair_calls()
+    call = by_key[
+        (
+            "data.go.kr-standard",
+            "datagokr_city_parks",
+            "python-visitkorea-api",
+            "visitkorea_tourist_attractions",
+        )
+    ]
+    left = cast(DedupRefreshScope, call["left"])
+    right = cast(DedupRefreshScope, call["right"])
+    assert right.categories == ("01050200",)
+    assert left.limit >= 20_000

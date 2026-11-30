@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-11-30 — 전국 표준데이터 공개 파일: 도시공원·농어촌체험휴양마을 place, 관광지 지정 속성(ADR-132)
+
+- 도시공원(15012890)과 농어촌체험휴양마을(15013113)을 포털 공개 파일(서비스키 없음)로 받아 place로 싣는다 —
+  `feature_place_standard_city_parks`(공원 `01050200`)·`feature_place_standard_rural_experience_villages`(새 분류
+  `01080600` 농어촌체험마을). migration `464_park_village_datasets`(#1587 `463_place_wikipedia_matches` 위)가
+  dataset·operation·scope를 카탈로그에 넣는다. schedule은 월 1회(기본 STOPPED).
+- **도시공원은 어린이공원·소공원·묘지공원을 싣지 않는다**(소유자 결정 2026-11-30 — 18,376행 중 6,009행 적재).
+- 두 dataset 모두 snapshot 부재 은퇴 + **은퇴 가드**(직전 활성 대비 부재 10% 초과·제공기관 통째 부재면 은퇴·적재 없이
+  멈춤)와 좌표 결측 가드(정지오코딩 수요 max(50, 5%)). 대표점 좌표(키 3개 이상 공유)는 주소 좌표로, 못 바꾸면 정밀도
+  3자리. 시험 행(규칙)·대표자명(개인정보)은 저장하지 않는다. 체험마을 홈페이지는 `urls.homepage`(http(s)만).
+- 체험마을 자연키는 그 행만 보고 정한다(여러 시도에 있는 시군구명은 늘 `::시도 계열`, 세종 `없음` 정규화).
+- 같은 dataset 안 중복(이름이 같고 50 m 안) dedup sibling scope. sibling refresh가 `max_distance_m`·`match`를 받는다.
+- 관광지 표준데이터가 면적·수용인원·주차가능수(0은 "모름")·지정일자·시설 원문·소개를 `facility_info`에 싣는다.
+- env: kill switch `KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED`·`KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED`
+  (기본 true), 은퇴 가드 상한 `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`(기본 0.10). provider `python-datagokr-api`
+  `52d108a`(PR#26 머지). 전국체육시설표준데이터(15096288)는 공개 파일이 없어 넣지 않는다. 공개 OpenAPI 변경 없음.
+
 ## 2026-11-30 — 해양수산부 해수욕장 안내(ADR-129)
 
 - 공개 `visitor_info`에 해수욕장 묶음 `beach`(특징·폭·총연장·관련 사이트 이름·URL·비상연락처 원문, 출처 "해양수산부",

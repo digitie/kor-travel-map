@@ -1,7 +1,9 @@
-"""전통시장·특화거리 asset 배선 — 공개 파일 snapshot의 은퇴 적재와 빈 snapshot 차단(#1459).
+"""공개 파일 snapshot 은퇴 적재와 가드 — 전통시장·특화거리·도시공원·체험마을(#1459, ADR-132).
 
-두 asset은 snapshot에 없는 장소를 **은퇴**시킨다. 그래서 (1) 정상 run은 은퇴·봉인 플래그로
+네 asset은 snapshot에 없는 장소를 **은퇴**시킨다. 그래서 (1) 정상 run은 은퇴·봉인 플래그로
 ``_load``를 부르고, (2) 원천 0행이나 변환 0건이면 ``_load``에 닿기 전에 실패해야 한다.
+도시공원·체험마을은 (3) 직전 활성 대비 급감·제공기관 통째 부재와 (4) 좌표 결측 폭주에서도
+``_load`` 전에 멈춘다.
 """
 
 from __future__ import annotations
@@ -60,19 +62,107 @@ class _Market:
     raw: Any = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class _Village:
+    exprn_vilage_nm: str | None = "문경오미자권역마을"
+    ctprvn_nm: str | None = "경상북도"
+    signgu_nm: str | None = "문경시"
+    exprn_se: str | None = None
+    exprn_cn: str | None = None
+    hold_fclty: str | None = None
+    exprn_ar: float | None = None
+    exprn_pic_url: str | None = None
+    rdnmadr: str | None = "경상북도 문경시 동로면 노은1길 26"
+    lnmadr: str | None = None
+    phone_number: str | None = None
+    appn_date: date | None = None
+    homepage_url: str | None = None
+    institution_nm: str | None = None
+    latitude: float | None = 36.7698
+    longitude: float | None = 128.3167
+    reference_date: date | None = None
+    instt_code: str | None = None
+    instt_nm: str | None = None
+    raw: Any = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _Park:
+    manage_no: str | None = "11170-00001"
+    park_nm: str | None = "효창공원"
+    park_se: str | None = "근린공원"
+    rdnmadr: str | None = None
+    lnmadr: str | None = "서울특별시 용산구 효창동 255"
+    latitude: float | None = 37.544278
+    longitude: float | None = 126.959255
+    park_ar: float | None = None
+    mvm_fclty: str | None = None
+    amsmt_fclty: str | None = None
+    cnvnnc_fclty: str | None = None
+    cltr_fclty: str | None = None
+    etc_fclty: str | None = None
+    appn_ntfc_date: date | None = None
+    institution_nm: str | None = None
+    phone_number: str | None = None
+    reference_date: date | None = None
+    instt_code: str | None = "3020000"
+    instt_nm: str | None = None
+    raw: Any = field(default_factory=dict)
+
+
 _CASES = [
     ("standard_special_streets", "run_feature_place_standard_special_streets", _Street(),
      replace(_Street(), stret_nm=" "), "special_street", "standard_special_streets"),
     ("standard_traditional_markets", "run_feature_place_standard_traditional_markets",
      _Market(), replace(_Market(), mrkt_nm=""), "traditional_market",
      "datagokr_traditional_markets"),
+    # 농어촌체험휴양마을(ADR-132) — 지정 해제된 마을은 다음 적재에서 은퇴한다.
+    ("standard_rural_experience_villages",
+     "run_feature_place_standard_rural_experience_villages", _Village(),
+     replace(_Village(), exprn_vilage_nm=""), "rural_experience_village",
+     "datagokr_rural_experience_villages"),
+    # 도시공원(ADR-132 리뷰 반영) — fetcher가 전량을 들고 있으므로 TourAPI처럼 부재 은퇴한다.
+    ("standard_city_parks", "run_feature_place_standard_city_parks", _Park(),
+     replace(_Park(), park_nm=""), "city_park", "datagokr_city_parks"),
 ]
 
 
-def _context(resource: str, records: list[Any]) -> Any:
+@dataclass(frozen=True)
+class _Current:
+    source_entity_id: str
+    raw_data: dict[str, Any]
+
+
+class _Client:
+    """직전 활성 원본만 돌려주는 client 대역(은퇴 가드가 읽는다)."""
+
+    def __init__(self, current: list[_Current] | None = None) -> None:
+        self.current = current or []
+        self.reads: list[tuple[str, str]] = []
+
+    async def read_current_source_records(
+        self, *, provider: str, dataset_key: str
+    ) -> tuple[list[_Current], int]:
+        self.reads.append((provider, dataset_key))
+        return self.current, len(self.current)
+
+
+def _context(
+    resource: str,
+    records: list[Any],
+    *,
+    client: _Client | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> Any:
+    sink = metadata if metadata is not None else {}
     return cast(Any, SimpleNamespace(
-        resources=SimpleNamespace(**{resource: records, "fetched_at": _FETCHED}),
+        resources=SimpleNamespace(**{
+            resource: records,
+            "fetched_at": _FETCHED,
+            "kor_travel_map_client": client or _Client(),
+        }),
         log=SimpleNamespace(info=lambda *_: None, warning=lambda *_: None),
+        add_output_metadata=sink.update,
     ))
 
 
@@ -113,3 +203,161 @@ async def test_empty_snapshot_or_empty_conversion_never_reaches_the_load(
     records = [] if which == "empty" else [blank, blank]
     with pytest.raises(Failure):
         await getattr(assets, run)(_context(resource, records))
+
+
+@pytest.mark.parametrize(
+    ("env", "run", "resource"),
+    [
+        (
+            "KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED",
+            "run_feature_place_standard_city_parks",
+            "standard_city_parks",
+        ),
+        (
+            "KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED",
+            "run_feature_place_standard_rural_experience_villages",
+            "standard_rural_experience_villages",
+        ),
+    ],
+)
+async def test_kill_switch_stops_before_fetch_without_retry(
+    monkeypatch: pytest.MonkeyPatch, env: str, run: str, resource: str
+) -> None:
+    """kill switch(기본 true)를 끄면 원천을 받기 전에 재시도 없이 멈춘다(ADR-132)."""
+    monkeypatch.setenv(env, "false")
+
+    class _Untouchable:
+        def __getattr__(self, name: str) -> Any:
+            raise AssertionError(f"꺼진 원천을 읽었다: {name}")
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        raise AssertionError("꺼진 원천을 적재했다")
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    context = cast(Any, SimpleNamespace(resources=_Untouchable(), log=SimpleNamespace()))
+    with pytest.raises(Failure) as raised:
+        await getattr(assets, run)(context)
+    assert raised.value.allow_retries is False
+    assert env in str(raised.value.description)
+
+
+async def test_city_parks_skip_excluded_kinds_and_record_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """어린이·소·묘지공원은 싣지 않고(소유자 결정 2026-11-30) 거른 수를 metadata에 남긴다."""
+    monkeypatch.delenv("KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED", raising=False)
+    rows = [
+        _Park(),
+        replace(_Park(), manage_no="11170-00002", park_nm="한강로어린이공원", park_se="어린이공원"),
+        replace(_Park(), manage_no="11170-00003", park_nm="솔밭소공원", park_se="소공원"),
+        replace(_Park(), manage_no="11170-00004", park_nm="테스트공원"),
+    ]
+    seen: dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        seen.update(kwargs)
+        return "loaded"
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    result = await assets.run_feature_place_standard_city_parks(
+        _context("standard_city_parks", rows, metadata=metadata)
+    )
+    assert result == "loaded"
+    assert [b.source_record.source_entity_id for b in seen["bundles"]] == ["11170-00001::효창공원"]
+    assert metadata["standard_rows_excluded_by_kind"] == {"소공원": 1, "어린이공원": 1}
+    assert metadata["standard_test_rows_filtered"] == 1
+    assert metadata["retire_guard_previous_active"] == 0
+
+
+def _villages(institution: str, count: int) -> list[_Village]:
+    return [
+        replace(
+            _Village(),
+            exprn_vilage_nm=f"마을{institution}{index}",
+            instt_code=institution,
+            latitude=36.0 + index / 1000,
+        )
+        for index in range(count)
+    ]
+
+
+def _current(rows: list[_Village]) -> list[_Current]:
+    return [
+        _Current(f"{row.exprn_vilage_nm}::{row.signgu_nm}", {"instt_code": row.instt_code})
+        for row in rows
+    ]
+
+
+async def test_village_retirement_stops_when_an_institution_vanishes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """두 기관 파일의 합집합에서 한 기관(어촌어항공단)이 통째로 빠지면 은퇴 없이 멈춘다."""
+    monkeypatch.delenv("KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO", raising=False)
+    farm = _villages("B552149", 100)
+    fishing = _villages("B553968", 8)
+    client = _Client(_current(farm + fishing))
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        raise AssertionError("은퇴 적재에 닿으면 안 된다")
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    with pytest.raises(Failure) as raised:
+        await assets.run_feature_place_standard_rural_experience_villages(
+            _context("standard_rural_experience_villages", farm, client=client)
+        )
+    assert raised.value.allow_retries is False
+    assert "B553968" in str(raised.value.description)
+    assert client.reads == [("data.go.kr-standard", "datagokr_rural_experience_villages")]
+
+
+@pytest.mark.parametrize(
+    ("dropped", "ratio_env", "allowed"),
+    [(5, None, True), (11, None, False), (11, "0.2", True), (60, "1.0", True)],
+)
+async def test_village_retirement_absent_ratio_cap(
+    monkeypatch: pytest.MonkeyPatch, dropped: int, ratio_env: str | None, allowed: bool
+) -> None:
+    """직전 활성 대비 부재 비율 상한(기본 10%) — 넘으면 멈추고, env로 그 run만 올린다(1.0 = 끔)."""
+    if ratio_env is None:
+        monkeypatch.delenv("KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO", raising=False)
+    else:
+        monkeypatch.setenv("KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO", ratio_env)
+    rows = _villages("B552149", 100)
+    client = _Client(_current(rows))
+    seen: dict[str, Any] = {}
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        seen.update(kwargs)
+        return "loaded"
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    context = _context("standard_rural_experience_villages", rows[dropped:], client=client)
+    if allowed:
+        result = await assets.run_feature_place_standard_rural_experience_villages(context)
+        assert result == "loaded"
+        assert seen["retire_absent_from_snapshot"] is True
+    else:
+        with pytest.raises(Failure, match="11.0%"):
+            await assets.run_feature_place_standard_rural_experience_villages(context)
+        assert not seen
+
+
+async def test_missing_coordinates_stop_before_geocoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """원천 좌표 형식이 바뀌어 모든 행이 결측이면 정지오코딩을 부르기 전에 멈춘다."""
+    rows = [
+        replace(_Park(), manage_no=f"11170-{index:05d}", park_nm=f"공원{index}", latitude=None)
+        for index in range(60)
+    ]
+    called: list[object] = []
+
+    async def _fail(*args: object, **kwargs: object) -> object:
+        called.append(args)
+        raise AssertionError("변환·적재에 닿으면 안 된다")
+
+    monkeypatch.setattr(assets, "_transform_reusing_geo", _fail)
+    monkeypatch.setattr(assets, "_load", _fail)
+    with pytest.raises(Failure, match="정지오코딩") as raised:
+        await assets.run_feature_place_standard_city_parks(_context("standard_city_parks", rows))
+    assert raised.value.allow_retries is False
+    assert not called

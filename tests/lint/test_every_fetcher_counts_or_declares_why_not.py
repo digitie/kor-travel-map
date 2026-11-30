@@ -119,6 +119,8 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_standard_special_streets",
         "fetch_standard_tourist_attractions",
         "fetch_standard_traditional_markets",
+        "fetch_standard_city_parks",
+        "fetch_standard_rural_experience_villages",
         "fetch_visitkorea_attraction_details",
         "fetch_visitkorea_detail_ops",
         "fetch_visitkorea_festivals",
@@ -210,7 +212,9 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: ADR-131) — 시도마다 센다.
 #: 2026-11-30 38 → 39: 위키백과 문서 판 상태(`fetch_wikipedia_revision_status`, ADR-131
 #: 신선도 확인) — 시도마다 센다.
-_EXPECTED_FULLY_COUNTED: int = 39
+#: 2026-11-30 39 → 41: 도시공원·농어촌체험휴양마을 표준데이터 공개 파일(ADR-132) — 공용
+#: `_iter_datagokr_standard_file`이 header·페이지마다 센다.
+_EXPECTED_FULLY_COUNTED: int = 41
 
 
 def _module_trees() -> dict[str, ast.Module]:

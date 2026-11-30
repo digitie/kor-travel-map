@@ -61,8 +61,10 @@ from kortravelmap.providers.opinet import (
     stations_to_bundles,
 )
 from kortravelmap.providers.standard_data import (
+    city_parks_to_bundles,
     museums_to_bundles,
     parking_lots_to_bundles,
+    rural_experience_villages_to_bundles,
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
 )
@@ -605,6 +607,20 @@ class _Tourist:
     phone_number: str | None
     instt_code: str | None
     raw: Any = None
+    # 지정 관광지 속성(ADR-132) — 없으면 None.
+    ar: float | None = None
+    cnvnnc_fclty: str | None = None
+    stayng_info: str | None = None
+    mvm_amsmt_fclty: str | None = None
+    recrt_cltur_fclty: str | None = None
+    hospitality_fclty: str | None = None
+    sport_fclty: str | None = None
+    appn_date: date | None = None
+    aceptnc_co: int | None = None
+    prkplce_co: int | None = None
+    trrsrt_intrcn: str | None = None
+    institution_nm: str | None = None
+    reference_date: date | None = None
 
 
 def _tourist_fixture() -> Sequence[_Tourist]:
@@ -624,6 +640,120 @@ def _tourist_fixture() -> Sequence[_Tourist]:
 
 async def _convert_tourist(items: Sequence[Any]) -> list[Any]:
     bundles = await tourist_attractions_to_bundles(items, fetched_at=_now())
+    return [b.model_dump(mode="json") for b in bundles]
+
+
+@dataclass(frozen=True)
+class _CityPark:
+    """`PublicCityParkItem` Protocol 준수 (provider `PublicCityPark`)."""
+
+    manage_no: str | None
+    park_nm: str | None
+    park_se: str | None
+    rdnmadr: str | None
+    lnmadr: str | None
+    latitude: float | None
+    longitude: float | None
+    park_ar: float | None
+    mvm_fclty: str | None
+    amsmt_fclty: str | None
+    cnvnnc_fclty: str | None
+    cltr_fclty: str | None
+    etc_fclty: str | None
+    appn_ntfc_date: date | None
+    institution_nm: str | None
+    phone_number: str | None
+    reference_date: date | None
+    instt_code: str | None
+    instt_nm: str | None
+    raw: Any = None
+
+
+def _city_park_fixture() -> Sequence[_CityPark]:
+    return [
+        _CityPark(
+            manage_no="11170-00001",
+            park_nm="효창공원",
+            park_se="근린공원",
+            rdnmadr="서울특별시 용산구 효창원로 177-18",
+            lnmadr="서울특별시 용산구 효창동 255",
+            latitude=37.544278,
+            longitude=126.959255,
+            park_ar=171277.0,
+            mvm_fclty="배드민턴장+체력단련시설",
+            amsmt_fclty="조합놀이대+그네",
+            cnvnnc_fclty="화장실+음수대",
+            cltr_fclty="백범기념관",
+            etc_fclty=None,
+            appn_ntfc_date=date(1940, 3, 12),
+            institution_nm="서울특별시 용산구청",
+            phone_number="02-2199-7594",
+            reference_date=date(2026, 9, 22),
+            instt_code="3020000",
+            instt_nm="서울특별시 용산구",
+        ),
+    ]
+
+
+async def _convert_city_parks(items: Sequence[Any]) -> list[Any]:
+    bundles = await city_parks_to_bundles(items, fetched_at=_now())
+    return [b.model_dump(mode="json") for b in bundles]
+
+
+@dataclass(frozen=True)
+class _RuralVillage:
+    """`PublicRuralExperienceVillageItem` Protocol 준수(provider 모델과 같은 필드)."""
+
+    exprn_vilage_nm: str | None
+    ctprvn_nm: str | None
+    signgu_nm: str | None
+    exprn_se: str | None
+    exprn_cn: str | None
+    hold_fclty: str | None
+    exprn_ar: float | None
+    exprn_pic_url: str | None
+    rdnmadr: str | None
+    lnmadr: str | None
+    phone_number: str | None
+    appn_date: date | None
+    homepage_url: str | None
+    institution_nm: str | None
+    latitude: float | None
+    longitude: float | None
+    reference_date: date | None
+    instt_code: str | None
+    instt_nm: str | None
+    raw: Any = None
+
+
+def _rural_village_fixture() -> Sequence[_RuralVillage]:
+    return [
+        _RuralVillage(
+            exprn_vilage_nm="문경오미자권역마을",
+            ctprvn_nm="경상북도",
+            signgu_nm="문경시",
+            exprn_se="만들기체험+기타(영농체험+먹거리체험)",
+            exprn_cn="오미자청만들기+오미자따기+도예체험",
+            hold_fclty=None,
+            exprn_ar=None,
+            exprn_pic_url=None,
+            rdnmadr="경상북도 문경시 동로면 노은1길 26",
+            lnmadr=None,
+            phone_number=None,
+            appn_date=date(2017, 10, 24),
+            homepage_url=None,
+            institution_nm="경상북도 문경시청",
+            latitude=36.76980968,
+            longitude=128.3167245,
+            reference_date=date(2026, 9, 22),
+            instt_code="B552149",
+            instt_nm="한국농어촌공사",
+        ),
+    ]
+
+
+async def _convert_rural_villages(items: Sequence[Any]) -> list[Any]:
+    bundles = await rural_experience_villages_to_bundles(items, fetched_at=_now())
     return [b.model_dump(mode="json") for b in bundles]
 
 
@@ -1058,6 +1188,22 @@ FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
         description="전국전통시장표준데이터 → 전통시장 place Feature (#1459).",
         build_fixture=_traditional_market_fixture,
         convert=_convert_traditional_markets,
+    ),
+    EtlFixtureEntry(
+        provider="data.go.kr-standard",
+        dataset="datagokr_city_parks",
+        variant="FeatureBundle",
+        description="전국도시공원정보표준데이터 → 공원 place Feature (ADR-132).",
+        build_fixture=_city_park_fixture,
+        convert=_convert_city_parks,
+    ),
+    EtlFixtureEntry(
+        provider="data.go.kr-standard",
+        dataset="datagokr_rural_experience_villages",
+        variant="FeatureBundle",
+        description="전국농어촌체험휴양마을표준데이터 → 체험마을 place Feature (ADR-132).",
+        build_fixture=_rural_village_fixture,
+        convert=_convert_rural_villages,
     ),
     EtlFixtureEntry(
         provider="python-visitkorea-api",

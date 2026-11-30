@@ -38,8 +38,10 @@ from kortravelmap.providers.knps import (
     KNPS_POINT_DATASET_KEYS,
 )
 from kortravelmap.providers.standard_data import (
+    DATASET_KEY_CITY_PARKS,
     DATASET_KEY_MUSEUMS,
     DATASET_KEY_PARKING_LOTS,
+    DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
     DATASET_KEY_SPECIAL_STREETS,
     DATASET_KEY_TOURIST_ATTRACTIONS,
     DATASET_KEY_TRADITIONAL_MARKETS,
@@ -76,8 +78,10 @@ from .provider_fetchers import (
     fetch_krheritage_items,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
+    fetch_standard_city_parks,
     fetch_standard_museums,
     fetch_standard_parking_lots,
+    fetch_standard_rural_experience_villages,
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
@@ -305,6 +309,21 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         provider_package="python-datagokr-api",
         dataset_key="datagokr_traditional_markets",
         note="전국전통시장표준데이터(15012894) 포털 공개 파일 — 서비스키 불필요.",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="standard_city_parks",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_city_parks",
+        note="전국도시공원정보표준데이터(15012890) 포털 공개 파일 — 서비스키 불필요(ADR-132).",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="standard_rural_experience_villages",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_rural_experience_villages",
+        note=(
+            "전국농어촌체험휴양마을표준데이터(15013113) 포털 공개 파일 — 서비스키 "
+            "불필요(ADR-132)."
+        ),
     ),
     ProviderRecordResourceSpec(
         resource_key="datagokr_file_data_records",
@@ -597,6 +616,10 @@ REPLAY_FROM_RAW: dict[str, Callable[[dict[str, Any]], Any]] = {
     "standard_parking_lots": datagokr_model_from_raw("PublicParkingLot"),
     "standard_special_streets": datagokr_model_from_raw("PublicSpecialStreet"),
     "standard_traditional_markets": datagokr_model_from_raw("PublicTraditionalMarket"),
+    "standard_city_parks": datagokr_model_from_raw("PublicCityPark"),
+    "standard_rural_experience_villages": datagokr_model_from_raw(
+        "PublicRuralExperienceVillage"
+    ),
     "datagokr_file_data_records": raw_mapping_from_raw,
     "visitkorea_tourist_attractions": visitkorea_tour_item_from_raw,
     "visitkorea_festivals": visitkorea_tour_item_from_raw,
@@ -958,6 +981,31 @@ PROVIDER_RECORD_RESOURCE_DEFINITIONS["standard_traditional_markets"] = (
         replay=ReplaySource(
             STANDARD_DATA_PROVIDER_NAME,
             DATASET_KEY_TRADITIONAL_MARKETS,
+        ),
+    )
+)
+
+_STANDARD_CITY_PARKS_SPEC: ProviderRecordResourceSpec = next(
+    spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "standard_city_parks"
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["standard_city_parks"] = build_provider_record_live_resource(
+    _STANDARD_CITY_PARKS_SPEC,
+    fetch_standard_city_parks,
+    replay=ReplaySource(STANDARD_DATA_PROVIDER_NAME, DATASET_KEY_CITY_PARKS),
+)
+
+_STANDARD_RURAL_EXPERIENCE_VILLAGES_SPEC: ProviderRecordResourceSpec = next(
+    spec
+    for spec in PROVIDER_RECORD_RESOURCE_SPECS
+    if spec.resource_key == "standard_rural_experience_villages"
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["standard_rural_experience_villages"] = (
+    build_provider_record_live_resource(
+        _STANDARD_RURAL_EXPERIENCE_VILLAGES_SPEC,
+        fetch_standard_rural_experience_villages,
+        replay=ReplaySource(
+            STANDARD_DATA_PROVIDER_NAME,
+            DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
         ),
     )
 )

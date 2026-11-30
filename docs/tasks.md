@@ -313,7 +313,21 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   병합 뒤 base는 ADR-133 대표(먼저 붙은 primary)가 써서, TourAPI가 먼저면 공개 해수욕장 목록에서 빠진다. 대표·목록
   판정을 소유자와 정한다. **그 전에는 해수욕장 쌍을 병합하지 않는다**(`docs/runbooks/beach-merge-hold.md`). 해제
+
+- [ ] T-STD-PARK-VILLAGE-DEPLOY — **표준데이터 도시공원·체험마을(ADR-132, migration 464) 배포 뒤 첫 적재 확인**
+
+  두 job을 수동 1회 돌려 행 수·은퇴 가드 값·대표점 정지오코딩·dedup 큐를 기록하고 schedule을 켤지 소유자가 정한다. 조건은
+  acceptance.
+
+- [ ] T-STD-TYPED-DETAIL — **도시공원·체험마을 `facility_info` 평면 키를 typed 모델로 옮기기(ADR-132 결정 6)**
+
+  보조 방문 안내 공개 계약(`T-SECONDARY-VISITOR-INFO`)이 정해진 뒤 공원구분·면적·시설·체험 프로그램 원문을 typed로 옮긴다.
   조건은 acceptance.
+
+- [ ] T-STD-REVIEW-LOWS — **표준데이터 공개 파일(ADR-132) 리뷰 잔여 Low 4건**
+
+  철회 entity 재부재 판정, 기관 부재 검사 해제 조건, 먼 거리 분할 키의 index 의존, 시군구 개칭 re-key. 리뷰 판정은 머지
+  가능 — 후속으로만 등록한다. 조건은 acceptance.
 
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 

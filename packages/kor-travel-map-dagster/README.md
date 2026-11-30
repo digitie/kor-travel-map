@@ -87,6 +87,8 @@ provider record resource:
 - `standard_tourist_attractions`
 - `standard_parking_lots`
 - `standard_traditional_markets`
+- `standard_city_parks`
+- `standard_rural_experience_villages`
 - `khoa_beaches`
 - `visitkorea_festivals`
 - `visitkorea_tourist_attractions`
@@ -121,6 +123,8 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | `standard_tourist_attractions` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
 | `standard_parking_lots` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
 | `standard_traditional_markets` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
+| `standard_city_parks` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요; kill switch `KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED`, 은퇴 가드 상한 `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`) | — |
+| `standard_rural_experience_villages` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요; kill switch `KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED`, 은퇴 가드 상한 같음) | — |
 | `standard_special_streets` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
 | `khoa_beaches` | `python-khoa-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `visitkorea_festivals` | `python-visitkorea-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |

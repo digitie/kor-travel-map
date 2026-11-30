@@ -101,6 +101,8 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_place_standard_parking_lots_job": BATCH_PRIORITY,  # 매월
     "feature_place_standard_special_streets_job": BATCH_PRIORITY,  # 매월
     "feature_place_standard_traditional_markets_job": BATCH_PRIORITY,  # 매월
+    "feature_place_standard_city_parks_job": BATCH_PRIORITY,  # 매월
+    "feature_place_standard_rural_experience_villages_job": BATCH_PRIORITY,  # 매월
     "feature_place_datagokr_seoul_bookstores_job": BATCH_PRIORITY,  # 매월
     "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_job": BATCH_PRIORITY,
     "feature_place_datagokr_ansan_world_restaurants_job": BATCH_PRIORITY,  # 매월
