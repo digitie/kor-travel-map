@@ -369,6 +369,12 @@
         "463_place_wikipedia_matches"
       ],
       "revision": "464_park_village_datasets"
+    },
+    {
+      "down_revision": [
+        "464_park_village_datasets"
+      ],
+      "revision": "465_place_gallery_images"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

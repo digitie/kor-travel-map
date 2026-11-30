@@ -1,7 +1,7 @@
 """관광사진 장소 이미지 표를 만든다 — ADR-130 관광사진(TourAPI ``PhotoGalleryService1``).
 
-Revision ID: 463_place_gallery_images
-Revises: 462_representative_base_writes
+Revision ID: 465_place_gallery_images
+Revises: 464_park_village_datasets
 
 왜 필요한가. 한국관광공사 관광사진 갤러리(공공누리 제1유형)로 이미지가 없는 장소를 보강한다. 갤러리
 응답에는 TourAPI 장소 ``contentid``와 잇는 필드가 없어 제목·촬영장소 텍스트로 매칭하고(ADR-130
@@ -47,8 +47,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision: str = "463_place_gallery_images"
-down_revision: str | Sequence[str] | None = "462_representative_base_writes"
+revision: str = "465_place_gallery_images"
+down_revision: str | Sequence[str] | None = "464_park_village_datasets"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -161,6 +161,8 @@ _PRIOR_RECEIPT_HEADS: Final[tuple[str, ...]] = (
     "460_visitor_info_provider_owned",
     "461_source_entity_withdrawal",
     "462_representative_base_writes",
+    "463_place_wikipedia_matches",
+    "464_park_village_datasets",
 )
 _RECEIPT_HEADS: Final[tuple[str, ...]] = (*_PRIOR_RECEIPT_HEADS, revision)
 

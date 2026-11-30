@@ -26893,7 +26893,8 @@
               "krheritage",
               "datagokr_museum",
               "krforest_recreation_forest",
-              "mof_beach"
+              "mof_beach",
+              "tourapi_photo_gallery"
             ],
             "title": "Source",
             "type": "string"

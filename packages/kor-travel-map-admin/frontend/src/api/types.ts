@@ -13618,7 +13618,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "tourapi" | "krheritage" | "datagokr_museum" | "krforest_recreation_forest" | "mof_beach";
+            source: "tourapi" | "krheritage" | "datagokr_museum" | "krforest_recreation_forest" | "mof_beach" | "tourapi_photo_gallery";
             /**
              * Transport
              * @description 교통 안내 원문.

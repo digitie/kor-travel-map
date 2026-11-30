@@ -20,6 +20,10 @@
   `tourapi_extra_service_failure` 공용(고캠핑·두루누비 PR도 쓴다).
 - 공용 배선: `_load`·`load_feature_bundles_for_dagster`에 `retained_source_entity_ids`(원천에 있었지만 이번에 bundle로 만들지
   못한 entity — 부재 은퇴 제외)·`absent_retire_guard`.
+- 최종 재번호(2026-12-01, #1588 머지 `cfa32dfc` 뒤): `465_place_gallery_images`(`down_revision =
+  464_park_village_datasets`), receipt head CHECK에 460~465 모두. head-schema·graph·forward-only·OpenAPI·types·계약
+  지문은 main 위에서 다시 생성(손 병합 없음). #1587·#1588 머지로 fetcher 계수 기대값 41 → 42.
+
 ## 2026-11-30 — 표준데이터 도시공원·체험마을(ADR-132, #1588) 적대 리뷰 2인 반영·464 재번호
 
 - 첫 판(2026-11-29): 공개 파일 길에 도시공원·체험마을 dataset을 더하고 관광지 지정 속성을 싣는 PR. provider
@@ -309,14 +313,14 @@
 - 연결 필드 없음: `galContentId`는 갤러리 자체 id, `galContentTypeId`는 늘 17 — TourAPI 장소 contentid와 잇는 필드가 없다.
   그래서 제목 접기 키(검색과 같은 SQL) + 촬영장소 시도·시군구 + 모호성(후보 여럿이면 모두 300 m 안일 때만) + 인물 낱말
   제외로 매칭하고 근거 원문을 `match_evidence`에 남긴다(`gallery-title-region-v1`).
-- 저장: Feature 밖 파생 표 `feature.place_gallery_images`(migration 462, `feature_search_prominence`와 같은 모양 — FK 없음,
+- 저장: Feature 밖 파생 표 `feature.place_gallery_images`(migration 465 — 최종 번호, `feature_search_prominence`와 같은 모양 — FK 없음,
   런타임 권한은 조정기). 원천 소유 `visitor_info`(ADR-126 개정 2)를 건드리지 않고 공개 상세가 `visitor_info.images` 뒤에
   잇는다. 원천 안내가 없으면 `source="tourapi_photo_gallery"` 안내를 만든다(OpenAPI enum 1값 추가). 갤러리가 있는 place만
   ETag에 갤러리 digest.
 - 공용 기반(고캠핑·두루누비 PR이 같이 쓴다): ADR-130, 서비스별 kill switch(`KOR_TRAVEL_MAP_TOURAPI_*_ENABLED`)·하루 상한
   (`*_DAILY_BUDGET`, 기본 900), `tourapi_list_call_guard`(원천 호출 직전마다 ADR-126 장부에 1건 예약, #1581 건별 예약과 같은
   셈). 장부가 없는 큐 runner 실행은 막지 않고 fetcher run 페이지 상한으로 묶는다(목록 몇 쪽뿐이라 — ADR-130 결정 1).
-- migration 번호: 462는 #1575의 461 뒤에 선다(2026-11-29 rebase로 재체인).
+- migration 번호: 처음 462(#1575의 461 뒤)였고, 2026-12-01 최종 465(#1589 462·#1587 463·#1588 464 뒤)로 재체인.
 - 시험: unit(매칭 경계 — 지역·시군구·모호·좌표 없음·인물·상한·순서 무관, 행 파싱·출처·투영), API(투영·ETag·비-place
   미조회·깨진 저장 행), dagster(장부 실물 instance 왕복·소진 시 미호출·불완전·run 상한·kill switch·0건), integration
   (접기 키·지역·비공개 제외·전량 교체·근거 원문), alembic head-schema·migration graph 재생성.
