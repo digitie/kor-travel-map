@@ -1543,6 +1543,13 @@ CREATE TABLE ops.dedup_review_queue (
   reviewed_by        TEXT,
   reviewed_at        TIMESTAMPTZ,
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  scored_at          TIMESTAMPTZ,  -- alembic 468: 점수를 현재 데이터로 마지막으로 계산한 시각
+  eligibility        TEXT,         -- alembic 468: eligible | below_threshold | auto_merge_band_excluded | feature_ineligible
+  match_rule         TEXT,         -- alembic 468: score | same_name | score_or_same_name | route_overlap
+  max_distance_m     DOUBLE PRECISION, -- alembic 468: 올린 scope의 반경(m), 없으면 NULL
+  include_auto_merge BOOLEAN,      -- alembic 468: 자동 병합 밴드(85점 이상)도 큐에 올렸는가
+  peak_total_score   NUMERIC(5,2), -- alembic 468: pending 동안 받은 가장 높은 total_score(회귀 흔적)
+  peak_scored_at     TIMESTAMPTZ,  -- alembic 468: 그 최고점을 처음 쓴 시각(NULL = 468 이전 점수)
   CONSTRAINT uq_dedup_pair UNIQUE (feature_id_a, feature_id_b),
   CONSTRAINT ck_dedup_pair_order CHECK (feature_id_a < feature_id_b),
   CONSTRAINT ck_dedup_status CHECK (status IN ('pending','accepted','rejected','merged','ignored')),
@@ -1551,6 +1558,22 @@ CREATE TABLE ops.dedup_review_queue (
     name_score BETWEEN 0 AND 100 AND
     spatial_score BETWEEN 0 AND 100 AND
     category_score BETWEEN 0 AND 100
+  ),
+  CONSTRAINT ck_dedup_eligibility CHECK (
+    eligibility IN ('eligible','below_threshold','auto_merge_band_excluded','feature_ineligible')
+  ),
+  CONSTRAINT ck_dedup_admission_rule CHECK (    -- 규칙 없음 | 선형 겹침 | 점 규칙(이름 규칙은 반경 필수)
+    (match_rule IS NULL AND max_distance_m IS NULL AND include_auto_merge IS NULL)
+    OR (match_rule = 'route_overlap' AND max_distance_m IS NULL AND include_auto_merge IS NULL)
+    OR (match_rule = 'score' AND include_auto_merge IS NOT NULL
+        AND (max_distance_m IS NULL OR max_distance_m > 0))
+    OR (match_rule IN ('same_name','score_or_same_name')
+        AND include_auto_merge IS NOT NULL AND max_distance_m > 0)
+  ),
+  CONSTRAINT ck_dedup_peak_score CHECK (          -- 둘 다 NULL = 추적 전, 최고점 ≥ 지금 점수
+    (peak_total_score IS NULL AND peak_scored_at IS NULL)
+    OR (peak_total_score IS NOT NULL
+        AND peak_total_score BETWEEN 0 AND 100 AND peak_total_score >= total_score)
   )
 );
 
@@ -1559,6 +1582,56 @@ CREATE INDEX idx_dedup_status_score ON ops.dedup_review_queue (status, total_sco
 
 `feature_id_a`/`feature_id_b`는 항상 lexicographic canonical 방향으로 저장한다.
 `dedup_repo`는 upsert 전에 pair를 정렬하고, self-pair는 검토 큐에 넣지 않는다.
+
+**점수 기준 시각과 적격성 (2026-11-30, alembic 468).** refresh upsert는 **다시 내보낸**
+쌍만 갱신한다. 범주가 바뀌어 refresh scope 밖으로 나갔거나 원천이 고쳐져 점수가 떨어진 쌍은 내보내지지
+않아 처음 매긴 점수로 남았다(2026-11-30 F7 34건 — 북카페 쌍이 99.9점으로 관리자 목록 맨 위). 그런 pending
+행은 **자동으로 닫지 않는다** — 관리자 검토 기록을 지우지 않고, 일시적 데이터 변화(원천 한 번 흔들림·scope
+실패)로 닫혔다가 다시 열리는 flap을 막는다. 대신:
+
+- **진입 규칙을 행에 남긴다.** upsert는 후보를 올린 scope의 규칙(`core.dedup.DedupAdmissionRule`) —
+  `match_rule`(점수·같은 이름·점수 또는 같은 이름·선형 겹침), `max_distance_m`(반경), `include_auto_merge`
+  (85점 이상도 올리는가) — 을 같이 쓴다. 재채점은 `decision_reason`(제안 기록)이 아니라 이 열을 규칙으로 읽는다.
+  refresh와 재채점이 다른 것은 **scope**(어느 provider·dataset·범주 쌍인가) 하나다 — scope 밖으로 나간 쌍도 두
+  Feature가 dedup 대상이면 관리자가 판정할 후보라 닫지 않는다.
+- 점수를 쓸 때마다 `scored_at`(그 점수를 현재 데이터로 계산한 시각)과 `eligibility`(그때 그 행의 진입 규칙을
+  만족했는가)를 같이 쓴다. upsert는 방금 규칙을 통과한 후보라 `eligible`(선형 겹침은 `NULL`)이다. 직전 점수가
+  아니라 pending 동안 받은 **최고점**을 `peak_total_score`에, 그 최고점을 처음 쓴 시각을 `peak_scored_at`에 남긴다
+  (upsert·재채점이 `GREATEST`로만 올린다). "직전 점수"는 0.01 변화에도 덮여 큰 하락의 흔적을 잃고, 하락 문턱으로만
+  덮으면 여러 날에 걸친 작은 하락의 누적을 놓친다 — 최고점은 둘 다 남는다(#1591 리뷰 N1). 468은 pending 행의
+  최고점을 그때 점수로 채우고 시각은 NULL로 둔다.
+- `consistency_dedup_refresh` job의 `rescore_stale_dedup_reviews` op가 refresh 뒤 `scored_at`이 refresh
+  시작 전인 pending 행을 현재 데이터로 다시 매긴다(`core.dedup.reassess_queued_pair` — 후보 생성과 같은 식·같은
+  `match`·같은 반경(haversine 다시 잼)·같은 `include_auto_merge`). 경계는 refresh op가 시작할 때 읽은 **DB 시각**
+  (`SELECT now()`)이라 작업 서버 시계와 무관하고 여유가 필요 없다. 500행씩 읽기 transaction → 연결 없이 채점 →
+  쓰기 transaction이고, 쓰기는 아직 pending이고 그 사이 더 새 점수가 쓰이지 않은 행만 바꾼다. 2026-11-30 prod
+  실측 pending 9,115행 — 묶음 읽기 약 0.34초 × 19, 행 잠금만 잡는다.
+- `eligibility`: `eligible`(규칙 만족 — `decision_reason`도 지금 규칙의 제안으로, 예: `auto_merge` →
+  `manual_review`), `below_threshold`(두 Feature는 dedup 대상인데 지금 데이터로는 그 행의 규칙 미달 — 점수
+  문턱·같은 이름·반경·종류·행사 회차 중 하나; `decision_reason`은 마지막으로 올라온 규칙의
+  기록이라 그대로 둔다), `feature_ineligible`(한쪽 이상이 dedup 대상 자격 — 활성·공개·유효·primary source,
+  점 규칙은 좌표까지 — 을 잃음), `NULL`(판정 안 함).
+- **`NULL`이 되는 두 경우.** ① 선형 겹침(`route_overlap`) 행 — 점 두 개로는 다시 볼 수 없어 upsert·재채점
+  모두 `NULL`이고, 자격도 대표점 없이 본다. ② 진입 규칙 기록이 없는 행(468 이전 점수 — 468은 선형 겹침만
+  `decision_reason`에서 확정해 채우고 나머지는 반경·밴드를 알 수 없어 `NULL`로 둔다): 가장 너그러운 규칙(점수
+  또는 같은 이름, 반경 없음, 자동 병합 포함)으로 보고 그것도 못 넘으면 `below_threshold`, 넘으면 적격이라
+  단정하지 않고 `NULL`이다. refresh가 그 쌍을 다시 내보내면 upsert가 규칙을 채운다.
+- `auto_merge_band_excluded` — 점수가 자동 병합 밴드(85점 이상)로 올랐는데 그 행의 규칙이 그 밴드를 큐에
+  올리지 않는다(`include_auto_merge=false`). 미달이 아니라 **강한 중복**이라 `below_threshold`("대개 거절")와
+  가른다(#1591 리뷰 N3). 밴드만 넣으면 `auto_merge` 후보가 될 때만 이 값이고, 반경 밖 등 다른 이유로도 미달이면
+  `below_threshold`다. `decision_reason`은 그대로 둔다.
+- 재채점 op 출력 metadata `regressions`는 그 run의 두 쓰기 경로 — refresh upsert(다시 내보낸 쌍, upsert가 같은
+  문장의 갱신 전 점수를 돌려준다)와 재채점 — 에서 10점(`core.dedup.DEDUP_SCORE_REGRESSION_POINTS`, F7과 같은 문턱)
+  이상 떨어진 쓰기를 하락 폭 순 **상위 100건**만 싣고(`review_id`·`from`·`to`·`drop`·`path`),
+  `regression_count`·`regression_count_by_path`는 전체를 센다. F7이 하루 차분 지표가 된 뒤의 지속 흔적이다(아래
+  F7 개정).
+- 관리자 목록(`GET /v1/admin/features/dedup-reviews`)은 `scored_at`·`eligibility`를 내고 `eligibility` 반복
+  필터(판정 값 + `unjudged` = NULL)를 받는다. 상세는 진입 규칙·최고점·그 시각도 낸다. 관리자 UI는 후보
+  규칙 미달·dedup 대상 아님만 배지로 구분하고 채점 판정 필터를 둔다. 운영 절차는
+  `docs/runbooks/dedup-review-rescore.md`.
+- **468 잠금.** 열 추가·CHECK(`NOT VALID` 없이 — 표가 약 1만 행이다)·선형 겹침 규칙 채움이 한 transaction에서
+  ACCESS EXCLUSIVE를 잡는다. `lock_timeout` 5초·`statement_timeout` 30초로 묶고, 정합성 보고 transaction이 큐를
+  읽는 `consistency_dedup_refresh` 창(05:45 KST~)을 피해 배포한다.
 
 ### 9.3 `ops.feature_overrides`
 
@@ -3212,3 +3285,36 @@ purge는 Dagster asset에 위임한다(purge SQL 표준 예시는 §10, `infra/p
   swap 차단(`docs/architecture/dagster-boundary.md §12`). 스키마는 Phase 1에서 이미
   박혀 있어 Phase 2 추가는 케이스 행 추가뿐이다. 게이트를 켜는 PR은 dry-run report
   첨부 후 점진 enable한다(첫 batch가 F4~F8로 일제히 fail할 수 있음).
+- **2026-11-30 개정 — F1·F4·F7 정의.** prod 보고(11-23~30)가 F1 343(ERROR)·F7 34·F4 8,9xx를 냈는데 F1은
+  전부, F7·F4는 일부가 오탐이었다. F1이 ERROR로 늘 켜져 있어 `full_load_batch_consistency_gate`
+  (`severity_max == ERROR` → `mv_refresh` 차단)가 언제나 막혔고 다른 ERROR 신호가 묻혔다.
+  - **F1** = 활성 dataset의 source entity 중 `source_links`에도, 설계상 link 없이 닿는 계보에도 닿지 않는
+    것. 계보 면제는 정확한 조건으로만 한다 — ① 비활성 dataset(`provider_datasets.is_active = false`)은 더
+    적재하지 않으며 남은 entity는 이력이다(prod 340건 = `visitkorea_festival_events` 축제 보강 후보, alembic
+    449가 ignored로 닫고 이력으로 둠; 다시 활성화하면 F1에 다시 보인다) ② **가격 응답** entity
+    (`source_entity_type = 'price_response'`)를 `feature.feature_price_values.source_entity_key`가 가리킬 때 —
+    `price_repo`는 source link를 쓰지 않고 값 행이 계보를 가리킨다(prod 3건); 다른 종류의 entity는 값 행이
+    가리켜도 link가 있어야 한다 ③ `ops.enrichment_review_queue`가 **accept 전**(`status <> 'accepted'`) 쥔
+    entity — 보강 link는 accept transaction이 만든다. accepted인데 link가 없으면 누수다 ④ MCST 테마 붙임
+    (ADR-121) apply 판정(`provider_sync.theme_attach_decisions`)이 link를 약속하지 않은 entity — `ambiguous`·
+    `unresolved` 판정이거나 판정이 없는 entity(apply가 snapshot에서 빠진 행의 판정·link를 지운다). 단 그
+    dataset의 마지막 판정 시각 **뒤에** 관측된 entity(apply를 끈 뒤 현행 적재가 본 행)는 면제하지 않는다.
+    apply가 빈 snapshot으로 판정을 전부 지우면 경계가 사라져 그 dataset의 옛 미약속 entity가 F1에 돌아온다 —
+    후속 `T-F1-THEME-EMPTY-SNAPSHOT`.
+    그 밖의 연결 없는 entity는 여전히 ERROR — 위 계보가 아닌 link 누수다. 다만 새 계보(다른 보강 큐 등)가
+    link 없이 entity를 쥐게 되면 그것도 F1에 보이므로 이 정의를 함께 고친다. prod 재계산 F1 = 0, 질의 약
+    0.2초. 가격 면제는 `feature_price_values.source_entity_key` 인덱스 없이 돈다(후속
+    `T-F1-PRICE-ENTITY-INDEX`).
+  - **F4·F7** = 두 Feature가 **모두 dedup 대상**인 pending 쌍만 센다. 자격 술어는 refresh 쓰기 직전 재확인
+    (#1577)과 같은 `dedup_refresh_repo.dedup_eligible_feature_sql`(활성·공개·유효·primary source, 점 규칙은
+    좌표까지) 하나다 — F4는 행의 진입 규칙을 따라 선형 겹침 행은 대표점 없이 본다(refresh 읽기·재채점과 같은
+    자격). 비활성 Feature를 가리키는 pending 행(prod 1,537행)은 refresh가 다시 보지 않으므로 백로그도 회귀도
+    아니다.
+    F4 metadata는 판정 대상 `pending_count` 외에 `pending_all_count`(전체 pending)·`below_threshold_count`
+    (재채점이 후보 규칙 미달로 표시한 수)를 둔다.
+  - **F7 baseline** = 마지막 채점 점수(§9.2 `scored_at`). **F7은 하루 차분 지표다** — refresh 뒤 upsert와
+    재채점이 pending 행 전부의 baseline을 매일 다시 깔므로, F7은 "마지막 refresh 뒤 데이터 변화로 생긴 회귀"만
+    본다(그 전에는 "큐에 처음 오른 뒤 누적 하락"이었고 낡은 baseline이 영원히 남았다). 다음 날 사라진 회귀의
+    지속 흔적은 큐 행의 `peak_total_score`·`peak_scored_at`(최고점 — 누적 하락)과 재채점 op metadata `regressions`(10점 이상
+    하락 행 전부)다. F7 행 선택은 좌표를 요구하는 자격 술어를 그대로 쓴다(점수 재계산이 좌표를 쓴다). 정합성
+    보고는 job의 첫 step이라 그날 refresh **전** 상태다.

@@ -12,10 +12,16 @@ from decimal import Decimal
 import pytest
 
 from kortravelmap.core.dedup import (
+    ROUTE_OVERLAP_REASON_PREFIX,
+    ROUTE_OVERLAP_RULE,
+    SAME_NAME_REASON,
+    DedupAdmissionRule,
     DedupCandidate,
     DedupInput,
     find_dedup_candidates,
     find_sibling_candidates,
+    reassess_queued_pair,
+    route_overlap_candidate,
 )
 from kortravelmap.core.scoring import DedupDecision
 from kortravelmap.dto.coordinate import Coordinate
@@ -369,3 +375,161 @@ def test_event_occurrence_precedes_identical_name_and_location(
         assert [c.decision for c in found] == ([expected] if expected else [])
         if expected == "manual_review":
             assert len(find_dedup_candidates([left], [right], include_auto_merge=False)) == 1
+
+
+# ── 큐 행 재채점(2026-11-30) — refresh가 다시 내보내지 않은 pending 행 ───────────
+
+_BOOK = "02020000"
+_ATTR = "01040000"
+_SCORE = DedupAdmissionRule()
+
+
+def test_reassess_category_change_drops_to_manual_review_band() -> None:
+    """범주가 바뀐 북카페 쌍 — 99.96(auto_merge)이던 행이 80점, 수동 검토 제안이 된다."""
+    a = _Stub("a", "최인아책방", _c("127.0285", "37.5240"), _BOOK)
+    b = _Stub("b", "최인아책방", _c("127.0285", "37.5240"), _ATTR)
+    got = reassess_queued_pair(a, b, rule=_SCORE)
+    assert got.score == pytest.approx(0.80)
+    assert got.category_score == 0.0
+    assert got.verdict == "eligible"
+    assert got.decision_reason == DedupDecision.MANUAL_REVIEW
+
+
+def test_reassess_below_threshold_keeps_no_suggestion() -> None:
+    """같은 이름의 먼 서점(범주도 다름) — 45점, 규칙 미달. 제안은 비워 기존 값을 두게 한다."""
+    a = _Stub("a", "다시서점", _c("127.0285", "37.5240"), _BOOK)
+    b = _Stub("b", "다시서점", _c("129.0756", "35.1796"), _ATTR)
+    got = reassess_queued_pair(a, b, rule=_SCORE)
+    assert got.score == pytest.approx(0.45)
+    assert got.verdict == "below_threshold"
+    assert got.decision_reason is None
+
+
+def test_reassess_reapplies_radius_even_when_score_passes() -> None:
+    """반경 규칙 쌍이 반경 밖으로 나가면 점수가 0.65를 넘어도 미달이다(리뷰 D2).
+
+    같은 범주·같은 이름이면 거리와 무관하게 0.65(0.45 + 0.20)라 #1468이 반경으로 끊은 쌍이다.
+    """
+    a = _Stub("a", "달궁야영장", _c("127.0285", "37.5240"), "03060000")
+    b = _Stub("b", "달궁야영장", _c("127.0285", "37.52794"), "03060000")  # 약 438 m
+    inside = DedupAdmissionRule(match="score_or_same_name", max_distance_m=500.0)
+    outside = DedupAdmissionRule(match="score_or_same_name", max_distance_m=300.0)
+    assert reassess_queued_pair(a, b, rule=inside).verdict == "eligible"
+    got = reassess_queued_pair(a, b, rule=outside)
+    assert got.score >= 0.65
+    assert got.verdict == "below_threshold"
+
+
+def test_reassess_radius_rule_needs_both_coordinates() -> None:
+    a = _Stub("a", "달궁야영장", _c("127.0285", "37.5240"), "03060000")
+    b = _Stub("b", "달궁야영장", None, "03060000")
+    rule = DedupAdmissionRule(match="score", max_distance_m=300.0)
+    assert reassess_queued_pair(a, b, rule=rule).verdict == "below_threshold"
+
+
+def test_reassess_same_name_rule_measures_radius_again() -> None:
+    """이름 규칙 행은 반경 안에서만 이름 규칙을 다시 적용한다(리뷰 M2)."""
+    a = _Stub("a", "다시서점", _c("127.0285", "37.5240"), _BOOK)
+    near = _Stub("b", "다시서점", _c("127.0285", "37.5294"), _ATTR)  # 약 600 m
+    far = _Stub("c", "다시서점", _c("127.0285", "37.5348"), _ATTR)  # 약 1,200 m
+    rule = DedupAdmissionRule(match="same_name", max_distance_m=1000.0)
+    got = reassess_queued_pair(a, near, rule=rule)
+    assert got.score < 0.65
+    assert (got.verdict, got.decision_reason) == ("eligible", SAME_NAME_REASON)
+    assert reassess_queued_pair(a, far, rule=rule).verdict == "below_threshold"
+    # 같은 이름 전용 규칙은 이름이 달라지면 점수와 무관하게 미달이다.
+    renamed = _Stub("d", "다시책방", _c("127.0285", "37.5240"), _BOOK)
+    assert reassess_queued_pair(a, renamed, rule=rule).verdict == "below_threshold"
+    # 점수 규칙 행에는 이름 규칙을 새로 열어 주지 않는다.
+    assert reassess_queued_pair(a, near, rule=_SCORE).verdict == "below_threshold"
+
+
+def test_reassess_reapplies_include_auto_merge() -> None:
+    """``include_auto_merge=False`` scope는 자동 병합 밴드 쌍을 올리지 않는다 — 재채점도 같다.
+
+    다만 그것은 미달이 아니라 강한 중복이다 — ``below_threshold``("대개 거절")와 갈라
+    ``auto_merge_band_excluded``로 낸다(#1591 N3). 제안은 비운다(그 규칙의 후보가 아니다).
+    """
+    a = _Stub("a", "불국사", _c("129.3320", "35.7900"), _TEMPLE_CAT)
+    b = _Stub("b", "불국사", _c("129.3320", "35.7900"), _TEMPLE_CAT)
+    assert reassess_queued_pair(a, b, rule=_SCORE).verdict == "eligible"
+    no_auto = DedupAdmissionRule(include_auto_merge=False)
+    got = reassess_queued_pair(a, b, rule=no_auto)
+    assert got.verdict == "auto_merge_band_excluded"
+    assert got.decision_reason is None
+
+
+def test_reassess_auto_merge_band_needs_the_rule_otherwise_met() -> None:
+    """밴드 제외 판정은 밴드만 빼면 규칙을 만족할 때뿐이다 — 반경 밖이면 그냥 미달이다."""
+    a = _Stub("a", "불국사", _c("129.3320", "35.7900"), _TEMPLE_CAT)
+    b = _Stub("b", "불국사", _c("129.3320", "35.7990"), _TEMPLE_CAT)  # 약 1 km
+    near_only = DedupAdmissionRule(max_distance_m=300.0, include_auto_merge=False)
+    assert reassess_queued_pair(a, b, rule=near_only).verdict == "below_threshold"
+    # 수동 검토 밴드 점수면 밴드 제외 규칙에서도 적격이다.
+    c = _Stub("c", "불국사", _c("129.3320", "35.7909"), _TEMPLE_CAT)  # 약 100 m
+    band = DedupAdmissionRule(include_auto_merge=False)
+    got = reassess_queued_pair(a, c, rule=band)
+    assert 0.65 <= got.score < 0.85
+    assert got.verdict == "eligible"
+
+
+def test_reassess_route_overlap_rule_is_not_judged() -> None:
+    """선형 겹침 후보는 선 geometry로 올라왔다 — 점 두 개로는 판정하지 않는다(점수는 매긴다)."""
+    a = _Stub("a", "천왕봉 등산로", _c("127.7300", "35.3370"), "01020000", kind="route")
+    b = _Stub("b", "천왕봉 탐방로", _c("127.7300", "35.3370"), "01020000", kind="route")
+    queued = route_overlap_candidate(a, b, overlap_ratio=0.87)
+    assert queued.reason is not None
+    assert queued.reason.startswith(ROUTE_OVERLAP_REASON_PREFIX)
+    got = reassess_queued_pair(a, b, rule=ROUTE_OVERLAP_RULE)
+    assert got.verdict is None
+    assert got.decision_reason is None
+    assert got.score == queued.score
+
+
+def test_reassess_without_recorded_rule_only_flags_certain_misses() -> None:
+    """진입 규칙 기록이 없는 행(468 이전): 가장 너그러운 해석에서도 미달일 때만 미달이다."""
+    a = _Stub("a", "가나다 서점", _c("127.0285", "37.5240"), _BOOK)
+    unrelated = _Stub("b", "XYZ 카페", _c("129.0756", "35.1796"), _ATTR)
+    assert reassess_queued_pair(a, unrelated, rule=None).verdict == "below_threshold"
+    same = _Stub("c", "가나다 서점", _c("127.0285", "37.5240"), _ATTR)
+    got = reassess_queued_pair(a, same, rule=None)
+    assert got.verdict is None  # 반경·밴드를 몰라 적격이라 단정하지 않는다
+    assert got.decision_reason is None
+
+
+def test_reassess_kind_change_is_ineligible() -> None:
+    a = _Stub("a", "불국사", _c("129.3320", "35.7900"), _TEMPLE_CAT)
+    b = _Stub("b", "불국사", _c("129.3320", "35.7900"), _TEMPLE_CAT, kind="event")
+    got = reassess_queued_pair(a, b, rule=_SCORE)
+    assert got.score == pytest.approx(1.0)
+    assert got.verdict == "below_threshold"
+
+
+def test_reassess_matches_candidate_scoring() -> None:
+    """재채점 점수는 후보 생성과 같은 식·같은 반올림이다(F7이 같은 식으로 비교한다)."""
+    a = _Stub("a", "해인사 장경판전", _c("128.0980", "35.8010"), _TEMPLE_CAT)
+    b = _Stub("b", "해인사", _c("128.0985", "35.8012"), _TEMPLE_CAT)
+    [cand] = find_dedup_candidates([a], [b])
+    got = reassess_queued_pair(a, b, rule=_SCORE)
+    assert (got.score, got.name_score, got.spatial_score, got.category_score) == (
+        cand.score,
+        cand.name_score,
+        cand.spatial_score,
+        cand.category_score,
+    )
+    assert got.verdict == "eligible"
+    assert got.decision_reason == cand.decision
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"match": "same_name"},  # 이름 규칙은 반경이 필요하다
+        {"match": "score", "max_distance_m": 0.0},
+        {"match": "route_overlap", "max_distance_m": 300.0},
+        {"match": "nearby"},
+    ],
+)
+def test_admission_rule_rejects_shapes_the_queue_check_rejects(kwargs: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="dedup 진입 규칙 아님|max_distance_m|반경"):
+        DedupAdmissionRule(**kwargs)  # type: ignore[arg-type]

@@ -24,8 +24,15 @@ export type DedupStatus = Exclude<
 >;
 export type DedupDecision =
   DedupSchemas["DedupReviewDecisionRequest"]["decision"];
+/** 목록 적격성 필터 값 — `unjudged`는 판정 안 한 행(eligibility null)이다(alembic 468). */
+export type DedupEligibilityFilter = Exclude<
+  NonNullable<DedupReviewListQuery["eligibility"]>[number],
+  null | undefined
+>;
 export type DedupFeatureRecord = DedupSchemas["DedupFeatureRecord"];
 export type DedupReviewRecord = DedupSchemas["DedupReviewRecord"];
+/** 큐 행의 마지막 채점 판정(후보 규칙 미달 구분, alembic 468). */
+export type DedupEligibility = NonNullable<DedupReviewRecord["eligibility"]>;
 export type DedupReviewListResponse =
   DedupSchemas["DedupReviewListResponse"];
 export type DedupReviewDetailResponse =
@@ -34,6 +41,7 @@ export type DedupReviewListParams = Omit<
   DedupReviewListQuery,
   | "category"
   | "dataset_key"
+  | "eligibility"
   | "kind"
   | "provider"
   | "q"
@@ -41,6 +49,7 @@ export type DedupReviewListParams = Omit<
 > & {
   category?: string[];
   dataset_key?: string[];
+  eligibility?: DedupEligibilityFilter[];
   kind?: string[];
   provider?: string[];
   q?: string;
@@ -62,6 +71,7 @@ function fetchDedupReviews(
       dataset_key: params.dataset_key,
       kind: params.kind,
       category: params.category,
+      eligibility: params.eligibility,
       min_score: params.min_score,
       max_score: params.max_score,
       q: params.q,

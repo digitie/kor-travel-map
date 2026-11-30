@@ -64,6 +64,23 @@ class _FakeResult:
     def all(self) -> list[Any]:
         return self._rows
 
+    def one(self) -> Any:
+        assert len(self._rows) == 1
+        return self._rows[0]
+
+
+def _f4_counts(pending: int, *, total: int | None = None, below: int = 0) -> _FakeResult:
+    """F4 집계 한 행 — 판정 대상(두 Feature 모두 dedup 대상)·전체 pending·문턱 미달."""
+    return _FakeResult(
+        rows=[
+            {
+                "pending_count": pending,
+                "pending_all_count": pending if total is None else total,
+                "below_threshold_count": below,
+            }
+        ]
+    )
+
 
 class _FakeSession:
     def __init__(self, results: list[_FakeResult]) -> None:
@@ -73,6 +90,62 @@ class _FakeSession:
     async def execute(self, statement: Any, params: Any = None) -> _FakeResult:
         self.calls.append((statement, params))
         return self._results.pop(0)
+
+
+def test_dedup_counts_share_the_refresh_eligibility_predicate() -> None:
+    """F4·F7·재채점·refresh 쓰기 직전 재확인이 **한** 술어를 쓴다(2026-11-30).
+
+    한 곳만 바뀌면 "refresh가 후보로 보는 쌍"과 "보고가 세는 쌍"이 다시 갈라진다 — 그 틈으로
+    비활성 Feature를 가리키는 pending 1,537행이 F4·F7에 섞였다.
+    """
+    from kortravelmap.infra import consistency, dedup_refresh_repo, dedup_repo
+    from kortravelmap.infra.dedup_refresh_repo import dedup_eligible_feature_sql
+
+    for alias in ("fa", "fb"):
+        predicate = dedup_eligible_feature_sql(alias)
+        without_coord = dedup_eligible_feature_sql(alias, require_coord=False)
+        # F4는 행의 진입 규칙을 따른다 — 선형 겹침은 대표점 없이도 dedup 대상이다.
+        assert without_coord in consistency._F4_PENDING_COUNT_SQL
+        assert without_coord in consistency._F4_PENDING_SAMPLE_SQL
+        assert predicate in consistency._F7_DEDUP_SCORE_ROWS_SQL
+        assert predicate in dedup_repo._STALE_DEDUP_REVIEWS_SQL
+        assert without_coord in dedup_repo._STALE_DEDUP_REVIEWS_SQL
+    route_rule = (
+        "q.match_rule = 'route_overlap' OR (fa.coord IS NOT NULL AND fb.coord IS NOT NULL)"
+    )
+    assert route_rule in consistency._F4_PENDING_COUNT_SQL
+    assert dedup_eligible_feature_sql("f") in dedup_refresh_repo._DEDUP_ELIGIBLE_IDS_SQL
+    predicate = dedup_eligible_feature_sql("f")
+    for clause in (
+        "f.lifecycle_state = 'active'",
+        "f.publication_state = 'published'",
+        "f.quality_state = 'valid'",
+        "f.coord IS NOT NULL",
+        "source_role = 'primary'",
+    ):
+        assert clause in predicate
+    with pytest.raises(ValueError, match="identifier"):
+        dedup_eligible_feature_sql("f; DROP TABLE x")
+
+
+def test_f1_counts_only_active_dataset_entities_without_any_lineage() -> None:
+    """F1 정의(2026-11-30): 설계상 link 없는 계보를 정확한 조건으로만 연결로 본다(리뷰 D4~D6)."""
+    f1 = next(case for case in CONSISTENCY_CASES if case.code == "F1")
+    for clause in (
+        "pd.is_active",
+        "provider_sync.source_links",
+        # 가격 값 계보는 가격 응답 entity만(다른 종류는 link가 있어야 한다).
+        "se.source_entity_type = 'price_response'",
+        "feature.feature_price_values",
+        # 보강 검토 큐는 accept 전만(accept transaction이 link를 만든다).
+        "erq.status <> 'accepted'",
+        # MCST 테마 붙임 apply 판정이 link를 약속하지 않은 entity만, 마지막 판정 전 관측만.
+        "provider_sync.theme_attach_decisions",
+        "tad.state NOT IN ('ambiguous', 'unresolved')",
+        "se.last_seen_at <= COALESCE(",
+    ):
+        assert clause in f1.sql, clause
+    assert f1.severity == "ERROR"
 
 
 def test_static_cases_declares_f1_f2_f2g_f3_f6_all_error() -> None:
@@ -193,15 +266,20 @@ def test_build_report_error_outranks_warn() -> None:
 
 @pytest.mark.asyncio
 async def test_check_f4_dedup_backlog_warns_over_threshold() -> None:
-    session = _FakeSession([_FakeResult(scalar=3), _FakeResult(rows=["rk-high", "rk-low"])])
+    session = _FakeSession(
+        [_f4_counts(3, total=5, below=1), _FakeResult(rows=["rk-high", "rk-low"])]
+    )
 
     result = await _check_f4_dedup_backlog(session, threshold=2, sample_limit=2)  # type: ignore[arg-type]
 
     assert result.code == "F4"
     assert result.severity == "WARN"
     assert result.count == 1
+    # 임계 비교는 두 Feature가 모두 dedup 대상인 쌍(3)으로 한다 — 전체 5는 metadata다.
     assert result.metadata == {
         "pending_count": 3,
+        "pending_all_count": 5,
+        "below_threshold_count": 1,
         "threshold": 2,
         "over_threshold": True,
     }
@@ -211,7 +289,7 @@ async def test_check_f4_dedup_backlog_warns_over_threshold() -> None:
 
 @pytest.mark.asyncio
 async def test_check_f4_dedup_backlog_ok_below_threshold_skips_sample_query() -> None:
-    session = _FakeSession([_FakeResult(scalar=1)])
+    session = _FakeSession([_f4_counts(1, total=9)])
 
     result = await _check_f4_dedup_backlog(session, threshold=2, sample_limit=2)  # type: ignore[arg-type]
 
@@ -219,6 +297,8 @@ async def test_check_f4_dedup_backlog_ok_below_threshold_skips_sample_query() ->
     assert result.count == 0
     assert result.metadata == {
         "pending_count": 1,
+        "pending_all_count": 9,
+        "below_threshold_count": 0,
         "threshold": 2,
         "over_threshold": False,
     }
@@ -465,7 +545,7 @@ async def test_run_consistency_checks_evaluates_dynamic_cases_and_persists() -> 
             _FakeResult(scalar=0),  # F3 count
             _FakeResult(scalar=0),  # F6 count
             _FakeResult(scalar=0),  # F10 count (대표 원천 사본 drift)
-            _FakeResult(scalar=2),  # F4 pending count
+            _f4_counts(2),  # F4 pending count
             _FakeResult(rows=["rk-pending-1", "rk-pending-2"]),  # F4 samples
             _FakeResult(scalar=1),  # F5 stale count
             _FakeResult(rows=["provider:dataset:scope"]),  # F5 samples
@@ -528,6 +608,8 @@ async def test_run_consistency_checks_evaluates_dynamic_cases_and_persists() -> 
     }
     assert report.summary["case_metadata"]["F4"] == {
         "pending_count": 2,
+        "pending_all_count": 2,
+        "below_threshold_count": 0,
         "threshold": 1,
         "over_threshold": True,
     }

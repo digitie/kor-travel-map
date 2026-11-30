@@ -318,11 +318,18 @@ async def test_clean_data_reports_ok(migrated_session: AsyncSession) -> None:
 
 
 async def _seed_pending_dedup(session: AsyncSession, n: int) -> None:
-    """정상 feature 2건 + pending dedup_review_queue n쌍 적재(서로 다른 pair)."""
-    await _add_clean_place(session, _fixture_feature_uuid("f4-a"))
-    await _add_clean_place(session, _fixture_feature_uuid("f4-b"))
+    """dedup 대상 feature(primary source 보유) + pending dedup_review_queue n쌍 적재.
+
+    F4는 두 Feature가 모두 dedup 대상인 쌍만 센다(2026-11-30, refresh 쓰기 직전 재확인과 같은
+    술어) — primary source가 없는 Feature는 refresh가 후보로 읽지 않으므로 seed가 갖춰 둔다.
+    """
+    await _seed_feature_with_primary_source(
+        session, feature_id=_fixture_feature_uuid("f4-a"), provider="f4-provider"
+    )
     for i in range(n):
-        await _add_clean_place(session, _fixture_feature_uuid(f"f4-x{i}"))
+        await _seed_feature_with_primary_source(
+            session, feature_id=_fixture_feature_uuid(f"f4-x{i}"), provider="f4-provider"
+        )
     await session.flush()
     for i in range(n):
         pair_a, pair_b = _ordered_feature_pair("f4-a", f"f4-x{i}")
@@ -363,6 +370,8 @@ async def test_f4_warn_over_threshold(migrated_session: AsyncSession) -> None:
     assert f4.count == 1  # 5 > 2 → 임계 초과 이벤트 1건
     assert f4.metadata == {
         "pending_count": 5,
+        "pending_all_count": 5,
+        "below_threshold_count": 0,
         "threshold": 2,
         "over_threshold": True,
     }
@@ -393,6 +402,422 @@ async def test_f4_warn_does_not_block_errors(migrated_session: AsyncSession) -> 
     assert by_code["F4"].metadata["pending_count"] == 3
     assert by_code["F1"].count >= 1
     assert report.severity_max == "ERROR"
+
+
+async def test_f4_counts_only_pairs_of_dedup_eligible_features(
+    migrated_session: AsyncSession,
+) -> None:
+    """은퇴한 Feature가 든 pending 쌍은 백로그가 아니다 — 전체 수와 문턱 미달 수는 metadata에 둔다.
+
+    2026-11-30 prod: pending 9,115행 중 1,537행이 비활성 Feature를 가리켰다. refresh는 그 쌍을
+    다시 보지 않으므로(쓰기 직전 재확인 술어) 보고도 같은 술어로 센다.
+    """
+    await _seed_pending_dedup(migrated_session, 3)
+    retired = _fixture_feature_uuid("f4-x0")
+    await migrated_session.execute(
+        text(
+            "UPDATE feature.features SET lifecycle_state = 'retired', "
+            "publication_state = 'suppressed' WHERE feature_id = CAST(:fid AS uuid)"
+        ),
+        {"fid": retired},
+    )
+    # 남은 두 쌍 중 하나는 지난 재채점이 문턱 미달로 표시했다.
+    below_a, below_b = _ordered_feature_pair("f4-a", "f4-x1")
+    await migrated_session.execute(
+        text(
+            "UPDATE ops.dedup_review_queue SET eligibility = 'below_threshold', "
+            "scored_at = now() WHERE feature_id_a = CAST(:fa AS uuid) "
+            "AND feature_id_b = CAST(:fb AS uuid)"
+        ),
+        {"fa": below_a, "fb": below_b},
+    )
+    await migrated_session.flush()
+
+    report = await run_consistency_checks(
+        migrated_session, persist=False, dedup_pending_threshold=1
+    )
+
+    f4 = {c.code: c for c in report.cases}["F4"]
+    assert f4.metadata == {
+        "pending_count": 2,
+        "pending_all_count": 3,
+        "below_threshold_count": 1,
+        "threshold": 1,
+        "over_threshold": True,
+    }
+    retired_review = (
+        await migrated_session.execute(
+            text(
+                "SELECT review_id::text FROM ops.dedup_review_queue "
+                "WHERE CAST(:fid AS uuid) IN (feature_id_a, feature_id_b)"
+            ),
+            {"fid": retired},
+        )
+    ).scalar_one()
+    assert len(f4.sample_ids) == 2
+    assert retired_review not in f4.sample_ids
+
+
+# ── F1: 연결로 보는 계보 (2026-11-30 정의 개정) ──────────────────────────────
+
+
+async def _set_dataset_active(
+    session: AsyncSession, *, provider: str, dataset_key: str, active: bool
+) -> None:
+    await session.execute(
+        text(
+            "UPDATE provider_sync.provider_datasets SET is_active = :active "
+            "WHERE provider = :provider AND dataset_key = :dataset_key"
+        ),
+        {"active": active, "provider": provider, "dataset_key": dataset_key},
+    )
+    await session.flush()
+
+
+async def test_f1_skips_inactive_dataset_price_and_enrichment_lineage(
+    migrated_session: AsyncSession,
+) -> None:
+    """설계상 source link가 아닌 계보 셋은 고아가 아니다 — 진짜 고아만 ERROR로 남는다.
+
+    prod 2026-11-30 F1 343건 = 비활성 축제 보강 dataset 340건(보강 검토 후보, alembic 449가
+    이력으로 둠) + 가격 응답 3건(가격 값 행이 계보). 전부 오탐이라 batch 게이트가 늘 막혀 있었다.
+    """
+    # 1) 비활성 dataset의 entity — 쓰는 동안은 활성이어야 한다(dataset 활성 쓰기 trigger).
+    await _seed_orphan_source_entity(
+        migrated_session,
+        entity_key="f1-inactive-dataset",
+        provider="f1-retired-provider",
+        dataset_key="f1_retired_dataset",
+        entity_type="festival_enrichment",
+        entity_id="INACTIVE-1",
+    )
+    await _set_dataset_active(
+        migrated_session,
+        provider="f1-retired-provider",
+        dataset_key="f1_retired_dataset",
+        active=False,
+    )
+
+    # 2) 가격 값 계보 — 값 행의 source_entity_key가 가리킨다(source link는 없다).
+    price_feature = _fixture_feature_uuid("f1-price-target")
+    await _add_clean_place(migrated_session, price_feature)
+    await _seed_source_entity_record(
+        migrated_session,
+        entity_key="f1-price-response",
+        record_key="f1-price-record",
+        provider="f1-price-provider",
+        dataset_key="f1_fuel_prices",
+        entity_type="price_response",
+        entity_id="PRICE-1",
+        raw_payload_seed="f1price",
+    )
+    await migrated_session.execute(
+        text(
+            """
+            INSERT INTO feature.feature_price_values (
+                price_value_key, feature_id, provider_dataset_id, price_domain,
+                product_key, observed_at, known_at, value_number,
+                source_entity_key, source_record_key
+            )
+            SELECT 'f1-price-value-1', CAST(:feature_id AS uuid), se.provider_dataset_id,
+                   'fuel', 'gasoline', :fetched, :fetched, 1700,
+                   se.source_entity_key, 'f1-price-record'
+            FROM provider_sync.source_entities AS se
+            WHERE se.source_entity_key = 'f1-price-response'
+            """
+        ),
+        {"feature_id": price_feature, "fetched": _FETCHED},
+    )
+
+    # 3) 보강 검토 큐가 쥔 entity — 보강 link는 accept 때만 생긴다(상태 무관하게 연결로 본다).
+    enrichment_target = _fixture_feature_uuid("f1-enrichment-target")
+    await _add_clean_place(migrated_session, enrichment_target)
+    await _seed_source_entity_record(
+        migrated_session,
+        entity_key="f1-enrichment-candidate",
+        record_key="f1-enrichment-record",
+        provider="f1-enrichment-provider",
+        dataset_key="f1_festival_enrichment",
+        entity_type="festival_enrichment",
+        entity_id="ENRICH-1",
+        raw_payload_seed="f1enrich",
+    )
+    await migrated_session.execute(
+        text(
+            """
+            INSERT INTO ops.enrichment_review_queue (
+                target_feature_id, source_name, target_name, name_score, status,
+                source_entity_key, source_record_key
+            ) VALUES (
+                CAST(:target AS uuid), '보강 축제', '정상 장소', 72, 'ignored',
+                'f1-enrichment-candidate', 'f1-enrichment-record'
+            )
+            """
+        ),
+        {"target": enrichment_target},
+    )
+
+    # 4) 진짜 고아 — 활성 dataset인데 어디에도 닿지 않는다.
+    await _seed_orphan_source_entity(
+        migrated_session,
+        entity_key="f1-real-orphan",
+        provider="f1-live-provider",
+        dataset_key="f1_live_dataset",
+        entity_type="place",
+        entity_id="ORPHAN-REAL",
+    )
+    await migrated_session.flush()
+
+    report = await run_consistency_checks(migrated_session, persist=False)
+
+    f1 = {c.code: c for c in report.cases}["F1"]
+    assert f1.sample_ids == ["f1-real-orphan"]
+    assert f1.count == 1
+    assert report.severity_max == "ERROR"
+
+    # 진짜 고아가 없어지면 F1은 OK다 — 세 계보만 남은 상태가 batch 게이트를 막지 않는다.
+    await migrated_session.execute(
+        text(
+            "DELETE FROM provider_sync.source_entities "
+            "WHERE source_entity_key = 'f1-real-orphan'"
+        )
+    )
+    await migrated_session.flush()
+    report = await run_consistency_checks(migrated_session, persist=False)
+    assert {c.code: c for c in report.cases}["F1"].count == 0
+
+
+async def _f1_ids(session: AsyncSession) -> set[str]:
+    report = await run_consistency_checks(session, persist=False, sample_limit=50)
+    return set({c.code: c for c in report.cases}["F1"].sample_ids)
+
+
+async def test_f1_exemptions_are_exact(migrated_session: AsyncSession) -> None:
+    """면제는 계보를 정확히 짚는다 — 그 계보처럼 보이는 진짜 누수는 여전히 ERROR다(리뷰 D4~D6).
+
+    - 보강 검토 큐: accepted인데 link가 없으면 누수(accept transaction이 link를 만든다).
+    - 가격 값: ``price_response``가 아닌 entity를 값 행이 가리켜도 link가 있어야 한다.
+    - 비활성 dataset: 다시 활성화하면 그 entity가 F1에 다시 보인다.
+    """
+    target = _fixture_feature_uuid("f1x-target")
+    await _add_clean_place(migrated_session, target)
+    for key, status in (("f1x-enrich-pending", "pending"), ("f1x-enrich-accepted", "accepted")):
+        await _seed_source_entity_record(
+            migrated_session,
+            entity_key=key,
+            record_key=f"{key}-record",
+            provider="f1x-enrichment",
+            dataset_key="f1x_enrichment",
+            entity_type="festival_enrichment",
+            entity_id=key,
+            raw_payload_seed=key,
+        )
+        await migrated_session.execute(
+            text(
+                "INSERT INTO ops.enrichment_review_queue (target_feature_id, source_name, "
+                " target_name, name_score, status, source_entity_key, source_record_key) "
+                "VALUES (CAST(:target AS uuid), '축제', '장소', 70, :status, :key, :record)"
+            ),
+            {"target": target, "status": status, "key": key, "record": f"{key}-record"},
+        )
+    # 가격 값 행이 가리키지만 price_response가 아닌 entity(장소 원천) — link 누수다.
+    await _seed_source_entity_record(
+        migrated_session,
+        entity_key="f1x-price-place",
+        record_key="f1x-price-place-record",
+        provider="f1x-price",
+        dataset_key="f1x_fuel",
+        entity_type="fuel_station",
+        entity_id="STATION-1",
+        raw_payload_seed="f1xplace",
+    )
+    await migrated_session.execute(
+        text(
+            """
+            INSERT INTO feature.feature_price_values (
+                price_value_key, feature_id, provider_dataset_id, price_domain, product_key,
+                observed_at, known_at, value_number, source_entity_key, source_record_key
+            )
+            SELECT 'f1x-price-value', CAST(:feature_id AS uuid), se.provider_dataset_id,
+                   'fuel', 'gasoline', :fetched, :fetched, 1700, se.source_entity_key,
+                   'f1x-price-place-record'
+            FROM provider_sync.source_entities AS se
+            WHERE se.source_entity_key = 'f1x-price-place'
+            """
+        ),
+        {"feature_id": target, "fetched": _FETCHED},
+    )
+    await _seed_orphan_source_entity(
+        migrated_session,
+        entity_key="f1x-reactivated",
+        provider="f1x-paused",
+        dataset_key="f1x_paused",
+        entity_type="place",
+        entity_id="PAUSED-1",
+    )
+    await _set_dataset_active(
+        migrated_session, provider="f1x-paused", dataset_key="f1x_paused", active=False
+    )
+    await migrated_session.flush()
+
+    ids = await _f1_ids(migrated_session)
+    assert "f1x-enrich-pending" not in ids
+    assert "f1x-enrich-accepted" in ids
+    assert "f1x-price-place" in ids
+    assert "f1x-reactivated" not in ids
+
+    await _set_dataset_active(
+        migrated_session, provider="f1x-paused", dataset_key="f1x_paused", active=True
+    )
+    assert "f1x-reactivated" in await _f1_ids(migrated_session)
+
+
+async def test_f1_exempts_theme_attach_lineage_only_where_apply_promised_no_link(
+    migrated_session: AsyncSession,
+) -> None:
+    """MCST 테마 붙임(ADR-121) apply의 link 없는 entity — 판정이 link를 약속하지 않은 것만 면제.
+
+    ``mcst_theme_attach_mode=apply``를 켜면 ambiguous·unresolved와 snapshot 부재 entity가 link 없이
+    남는다. 그것이 F1을 다시 켜면 batch 게이트가 또 막힌다(리뷰 D4).
+    """
+    dataset_id = await _dataset_id(
+        migrated_session, provider="python-mcst-api", dataset_key="f1x_mcst_theme"
+    )
+    for entity_id in ("AMB-1", "UNRES-1", "ABSENT-1", "CREATED-1", "LATER-1"):
+        await _seed_orphan_source_entity(
+            migrated_session,
+            entity_key=f"f1x-theme-{entity_id}",
+            provider="python-mcst-api",
+            dataset_key="f1x_mcst_theme",
+            entity_type="place",
+            entity_id=entity_id,
+        )
+    created_target = _fixture_feature_uuid("f1x-theme-created-target")
+    await _add_clean_place(migrated_session, created_target)
+    decided_at = _FETCHED + timedelta(hours=1)
+    for natural_key, state, target in (
+        ("AMB-1", "ambiguous", None),
+        ("UNRES-1", "unresolved", None),
+        ("CREATED-1", "created", created_target),
+    ):
+        await migrated_session.execute(
+            text(
+                "INSERT INTO provider_sync.theme_attach_decisions (provider_dataset_id, "
+                " natural_key, state, target_feature_id, rule_version, decided_at) "
+                "VALUES (:dataset_id, :natural_key, :state, CAST(:target AS uuid), 'test', "
+                " :decided_at)"
+            ),
+            {
+                "dataset_id": dataset_id,
+                "natural_key": natural_key,
+                "state": state,
+                "target": target,
+                "decided_at": decided_at,
+            },
+        )
+    # 마지막 apply 판정보다 뒤에 관측된 entity(apply를 끈 뒤 현행 적재가 본 행) — 면제하지 않는다.
+    await migrated_session.execute(
+        text(
+            "UPDATE provider_sync.source_entities SET last_seen_at = :later "
+            "WHERE source_entity_key = 'f1x-theme-LATER-1'"
+        ),
+        {"later": decided_at + timedelta(hours=1)},
+    )
+    await migrated_session.flush()
+
+    ids = await _f1_ids(migrated_session)
+    assert {"f1x-theme-AMB-1", "f1x-theme-UNRES-1", "f1x-theme-ABSENT-1"}.isdisjoint(ids)
+    # 판정이 link를 약속했는데(created) link가 없다 — 누수.
+    assert "f1x-theme-CREATED-1" in ids
+    assert "f1x-theme-LATER-1" in ids
+
+
+@pytest.mark.parametrize(
+    ("label", "update_sql"),
+    [
+        ("suppressed", "UPDATE feature.features SET publication_state = 'suppressed' {where}"),
+        ("quarantined", "UPDATE feature.features SET quality_state = 'quarantined' {where}"),
+        ("no-coord", "UPDATE feature.features SET coord = NULL {where}"),
+        (
+            "no-primary",
+            "DELETE FROM provider_sync.source_links "
+            "WHERE feature_id = CAST(:fid AS uuid) AND source_role = 'primary'",
+        ),
+    ],
+)
+async def test_f4_f7_predicate_excludes_each_eligibility_axis(
+    migrated_session: AsyncSession, label: str, update_sql: str
+) -> None:
+    """dedup 대상 자격의 축(공개·유효·좌표·primary source)마다 F4·F7이 그 쌍을 뺀다(리뷰 D11)."""
+    await _seed_feature_with_primary_source(
+        migrated_session,
+        feature_id=_fixture_feature_uuid(f"axis-{label}-a"),
+        provider="provider-a",
+        name="가나다",
+        category="CAT.A",
+    )
+    await _seed_feature_with_primary_source(
+        migrated_session,
+        feature_id=_fixture_feature_uuid(f"axis-{label}-b"),
+        provider="provider-b",
+        name="XYZ",
+        category="CAT.B",
+    )
+    pair_a, pair_b = _ordered_feature_pair(f"axis-{label}-a", f"axis-{label}-b")
+    await _seed_dedup_review(
+        migrated_session, feature_id_a=pair_a, feature_id_b=pair_b, total_score=95.0
+    )
+    report = await run_consistency_checks(migrated_session, persist=False)
+    before = {c.code: c for c in report.cases}
+    assert before["F7"].count == 1
+    assert before["F4"].metadata["pending_count"] == 1
+
+    await migrated_session.execute(
+        text(update_sql.format(where="WHERE feature_id = CAST(:fid AS uuid)")),
+        {"fid": _fixture_feature_uuid(f"axis-{label}-b")},
+    )
+    await migrated_session.flush()
+
+    report = await run_consistency_checks(migrated_session, persist=False)
+    after = {c.code: c for c in report.cases}
+    assert after["F7"].count == 0
+    assert after["F4"].metadata["pending_count"] == 0
+    assert after["F4"].metadata["pending_all_count"] == 1
+
+
+async def test_f4_counts_route_overlap_pairs_without_representative_point(
+    migrated_session: AsyncSession,
+) -> None:
+    """선형 겹침 규칙 행은 대표점 없이도 dedup 대상이다(리뷰 D10)."""
+    for label in ("route-a", "route-b"):
+        await _seed_feature_with_primary_source(
+            migrated_session,
+            feature_id=_fixture_feature_uuid(label),
+            provider=f"provider-{label}",
+            name="천왕봉 등산로",
+            category="CAT.R",
+        )
+    await migrated_session.execute(
+        text("UPDATE feature.features SET coord = NULL WHERE feature_id = CAST(:fid AS uuid)"),
+        {"fid": _fixture_feature_uuid("route-a")},
+    )
+    pair_a, pair_b = _ordered_feature_pair("route-a", "route-b")
+    review_id = await _seed_dedup_review(
+        migrated_session, feature_id_a=pair_a, feature_id_b=pair_b, total_score=70.0
+    )
+    f4 = {c.code: c for c in (await run_consistency_checks(migrated_session, persist=False)).cases}
+    assert f4["F4"].metadata["pending_count"] == 0  # 점 규칙(기록 없음)이면 좌표가 필요하다
+
+    await migrated_session.execute(
+        text(
+            "UPDATE ops.dedup_review_queue SET match_rule = 'route_overlap' "
+            "WHERE review_id = CAST(:rid AS uuid)"
+        ),
+        {"rid": review_id},
+    )
+    await migrated_session.flush()
+    f4 = {c.code: c for c in (await run_consistency_checks(migrated_session, persist=False)).cases}
+    assert f4["F4"].metadata["pending_count"] == 1
 
 
 # ── F5: provider last_success SLA WARN (ADR-033 Phase 2) ─────────────────
@@ -697,6 +1122,47 @@ async def test_f7_warns_when_current_cross_provider_score_regresses_from_baselin
         f"{regressed_key}:{regressed_a}:{regressed_b}:95.00->"
     )
     assert report.severity_max == "WARN"
+
+
+async def test_f7_skips_pairs_with_a_non_dedup_eligible_feature(
+    migrated_session: AsyncSession,
+) -> None:
+    """은퇴한 Feature가 든 쌍의 점수 하락은 회귀가 아니다(F4와 같은 술어).
+
+    refresh는 그 쌍을 다시 보지 않는다 — 2026-11-30 prod F7 32건 중 1건이 그 꼴이었다.
+    """
+    await _seed_feature_with_primary_source(
+        migrated_session,
+        feature_id=_fixture_feature_uuid("f7-retired-a"),
+        provider="provider-a",
+        name="가나다",
+        category="CAT.A",
+    )
+    await _seed_feature_with_primary_source(
+        migrated_session,
+        feature_id=_fixture_feature_uuid("f7-retired-b"),
+        provider="provider-b",
+        name="XYZ",
+        category="CAT.B",
+    )
+    pair_a, pair_b = _ordered_feature_pair("f7-retired-a", "f7-retired-b")
+    await _seed_dedup_review(
+        migrated_session, feature_id_a=pair_a, feature_id_b=pair_b, total_score=95.0
+    )
+    report = await run_consistency_checks(migrated_session, persist=False)
+    assert {c.code: c for c in report.cases}["F7"].count == 1
+
+    await migrated_session.execute(
+        text(
+            "UPDATE feature.features SET lifecycle_state = 'retired', "
+            "publication_state = 'suppressed' WHERE feature_id = CAST(:fid AS uuid)"
+        ),
+        {"fid": _fixture_feature_uuid("f7-retired-b")},
+    )
+    await migrated_session.flush()
+
+    report = await run_consistency_checks(migrated_session, persist=False)
+    assert {c.code: c for c in report.cases}["F7"].count == 0
 
 
 async def test_f7_allows_current_score_within_baseline_delta(

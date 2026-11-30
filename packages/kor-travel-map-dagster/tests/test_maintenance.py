@@ -12,9 +12,13 @@ from unittest.mock import Mock
 import pytest
 from dagster import Failure, build_op_context
 from kortravelmap.client import (
+    DEDUP_REGRESSION_METADATA_LIMIT,
     CacheTargetSnapshotGcDrainResult,
     DedupRefreshResult,
+    DedupRescoreResult,
+    DedupScoreRegression,
     IntegrityFindingSyncResult,
+    dedup_regression_metadata,
 )
 from kortravelmap.core.dedup import DedupCandidate
 from kortravelmap.infra.consistency import CaseResult, ConsistencyReport
@@ -30,6 +34,9 @@ from kortravelmap.dagster.maintenance import (
     consistency_dedup_refresh_job,
     drain_expired_cache_target_snapshots_op,
 )
+
+_DB_NOW = datetime(2026, 11, 30, 20, 45, 1, tzinfo=UTC)
+"""fake client의 DB 시각 — 앱 시계(``datetime.now``)와 일부러 다르다."""
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:Parameter `owners` of initializer `SensorDefinition.__init__`"
@@ -104,6 +111,33 @@ class _Client:
     async def refresh_search_prominence(self) -> SearchProminenceRefreshResult:
         self.prominence_calls = getattr(self, "prominence_calls", 0) + 1
         return SearchProminenceRefreshResult(computed=340_000, changed=12, deleted=3)
+
+    async def current_database_time(self) -> datetime:
+        """DB 시계 — 재채점 경계는 앱 시계가 아니라 이것이다(리뷰 D7)."""
+        self.order.append("db_clock")
+        return _DB_NOW
+
+    async def rescore_stale_dedup_reviews(
+        self, *, scored_before: datetime, batch_size: int = 500
+    ) -> DedupRescoreResult:
+        self.order.append("rescore")
+        self.rescore_calls = [
+            *getattr(self, "rescore_calls", []),
+            {"scored_before": scored_before, "batch_size": batch_size},
+        ]
+        return DedupRescoreResult(
+            scored_before=scored_before,
+            examined=4,
+            updated=3,
+            batches=1,
+            by_eligibility={"eligible": 2, "below_threshold": 1, "feature_ineligible": 1},
+            dropped=2,
+            regressions=(
+                DedupScoreRegression(
+                    review_id="rk-drop", score_before=99.96, score_after=79.96, path="rescore"
+                ),
+            ),
+        )
 
     async def refresh_dedup_candidates_for_scope_pair(
         self,
@@ -268,6 +302,37 @@ def test_consistency_dedup_refresh_job_executes_configured_scopes() -> None:
     assert dedup_output["sibling_scope_count"] == 1
     assert dedup_output["queue_inserted"] == 2
 
+    # 다시 내보내지 않은 pending 행 재채점(2026-11-30) — refresh가 시작할 때 읽은 **DB 시각**이
+    # 경계다(리뷰 D7 — scored_at이 DB now()라 앱 시계와 섞지 않는다). refresh가 끝난 뒤 한 번 돈다.
+    assert dedup_output["refresh_started_at"] == _DB_NOW.isoformat()
+    # 다시 내보낸 쌍의 점수 하락도 남는다(#1591 N1).
+    assert dedup_output["regression_count"] == 1
+    assert dedup_output["regressions"] == [
+        {"review_id": "rk-up", "from": 95.0, "to": 70.0, "drop": 25.0, "path": "upsert"},
+    ]
+    assert client.order.index("db_clock") < client.order.index("pair")
+    assert client.rescore_calls == [{"scored_before": _DB_NOW, "batch_size": 500}]
+    assert client.order.index("rescore") > max(
+        index for index, step in enumerate(client.order) if step == "pair"
+    )
+    assert result.output_for_node("rescore_stale_dedup_reviews") == {
+        "scored_before": _DB_NOW.isoformat(),
+        "examined": 4,
+        "updated": 3,
+        "skipped": 1,
+        "batches": 1,
+        "by_eligibility": {"eligible": 2, "below_threshold": 1, "feature_ineligible": 1},
+        "dropped": 2,
+        # 이 run의 10점 이상 하락 — refresh upsert와 재채점 두 경로를 하락 폭 순으로 모은다
+        # (F7은 하루 차분이라 이것이 지속 흔적이다, 리뷰 D3·N1).
+        "regression_count": 2,
+        "regressions": [
+            {"review_id": "rk-up", "from": 95.0, "to": 70.0, "drop": 25.0, "path": "upsert"},
+            {"review_id": "rk-drop", "from": 99.96, "to": 79.96, "drop": 20.0, "path": "rescore"},
+        ],
+        "regression_count_by_path": {"upsert": 1, "rescore": 1},
+    }
+
     consistency_output = result.output_for_node("run_consistency_check")
     assert consistency_output["severity_max"] == "WARN"
     assert "dedup_queue_inserted" not in consistency_output
@@ -415,6 +480,8 @@ def test_consistency_dedup_refresh_ops_have_retry_policy() -> None:
     }
 
     assert retry_by_name["refresh_dedup_candidates"] == MAINTENANCE_RETRY_POLICY
+    # 묶음마다 commit하고 다시 읽을 때 이미 쓴 행은 빠지므로 재시도는 남은 행부터 잇는다.
+    assert retry_by_name["rescore_stale_dedup_reviews"] == MAINTENANCE_RETRY_POLICY
     assert retry_by_name["run_consistency_check"] == MAINTENANCE_RETRY_POLICY
     assert retry_by_name["refresh_search_prominence"] == MAINTENANCE_RETRY_POLICY
     assert retry_by_name["purge_expired_notices"] == MAINTENANCE_RETRY_POLICY
@@ -474,6 +541,8 @@ def test_dedup_refresh_final_attempt_still_writes_consistency_report(
     # 정합성 보고·검색 인지도는 돌았다.
     assert len(client.consistency_calls) == 1
     assert client.prominence_calls == 1
+    # 실패한 쌍의 pending 행도 다시 내보내지 않은 행이다 — 재채점은 돈다.
+    assert len(client.rescore_calls) == 1
     # run 실패 신호는 판정 op가 낸다.
     failed_steps = {
         event.step_key for event in result.all_events if event.event_type_value == "STEP_FAILURE"
@@ -514,14 +583,18 @@ def test_consistency_check_is_an_independent_first_branch() -> None:
     by_node = {invocation.name: inputs for invocation, inputs in deps.items()}
     assert by_node.get("run_consistency_check", {}) == {}
     assert not job_def.graph.node_named("run_consistency_check").definition.input_defs
-    # dedup 출력에 기대는 것은 검색 인지도와 판정 op뿐이다.
+    # dedup 출력에 기대는 것은 재채점·검색 인지도·판정 op뿐이다.
     dependents = {
         node
         for node, inputs in by_node.items()
         for dep in inputs.values()
         if getattr(dep, "node", None) == "refresh_dedup_candidates"
     }
-    assert dependents == {"refresh_search_prominence", "check_dedup_refresh_outcome"}
+    assert dependents == {
+        "rescore_stale_dedup_reviews",
+        "refresh_search_prominence",
+        "check_dedup_refresh_outcome",
+    }
     report_def = job_def.graph.node_named("run_consistency_check").definition
     assert report_def.tags["dagster/priority"] == str(
         maintenance_mod.CONSISTENCY_CHECK_STEP_PRIORITY
@@ -537,6 +610,80 @@ def test_consistency_check_is_an_independent_first_branch() -> None:
 
 async def _invoke_refresh(context: Any) -> object:
     return await maintenance_mod.refresh_dedup_candidates_op(context)  # type: ignore[misc]
+
+
+async def _invoke_rescore(context: Any, dedup_refresh: dict[str, object]) -> object:
+    return await maintenance_mod.rescore_stale_dedup_reviews_op(  # type: ignore[misc]
+        context, dedup_refresh
+    )
+
+
+def test_rescore_uses_configured_batch_size_and_refresh_start() -> None:
+    client = _Client()
+    context = build_op_context(
+        resources={"kor_travel_map_client": client}, op_config={"batch_size": 200}
+    )
+    started = datetime(2026, 11, 30, 18, 0, tzinfo=UTC)
+
+    output = asyncio.run(_invoke_rescore(context, {"refresh_started_at": started.isoformat()}))
+
+    assert client.rescore_calls == [{"scored_before": started, "batch_size": 200}]
+    assert cast(dict[str, object], output)["updated"] == 3
+
+
+def test_rescore_caps_regressions_to_the_largest_drops_and_counts_all() -> None:
+    """op metadata는 하락 폭 상위 100건만, ``regression_count``는 전체를 센다(#1591 리뷰)."""
+    client = _Client()
+    context = build_op_context(resources={"kor_travel_map_client": client})
+    upsert = [
+        DedupScoreRegression(f"rk-up-{index:03d}", 100.0, round(90.0 - index * 0.1, 2), "upsert")
+        for index in range(150)
+    ]
+    refresh_output: dict[str, object] = {
+        "refresh_started_at": "2026-11-30T18:00:00+00:00",
+        **dedup_regression_metadata(upsert),
+    }
+    assert refresh_output["regression_count"] == 150
+    assert len(cast(list[object], refresh_output["regressions"])) == DEDUP_REGRESSION_METADATA_LIMIT
+
+    output = cast(dict[str, object], asyncio.run(_invoke_rescore(context, refresh_output)))
+
+    assert output["regression_count"] == 151
+    assert output["regression_count_by_path"] == {"upsert": 150, "rescore": 1}
+    kept = cast(list[dict[str, object]], output["regressions"])
+    assert len(kept) == DEDUP_REGRESSION_METADATA_LIMIT
+    # 합친 상위 100건 — 가장 큰 하락(upsert 24.9점)부터, 재채점 20점은 그 사이에 든다.
+    assert kept[0] == {
+        "review_id": "rk-up-149", "from": 100.0, "to": 75.1, "drop": 24.9, "path": "upsert",
+    }
+    drops = [cast(float, item["drop"]) for item in kept]
+    assert drops == sorted(drops, reverse=True)
+    rescored = {"review_id": "rk-drop", "from": 99.96, "to": 79.96, "drop": 20.0, "path": "rescore"}
+    assert rescored in kept
+
+
+def test_rescore_refuses_refresh_output_without_start_time() -> None:
+    """경계 시각 없이 돌면 무엇이 "다시 내보내지 않은 행"인지 정할 수 없다 — 재시도 없이 멈춘다."""
+    client = _Client()
+    context = build_op_context(resources={"kor_travel_map_client": client}, op_config={})
+
+    with pytest.raises(Failure, match="refresh_started_at"):
+        asyncio.run(_invoke_rescore(context, {"pair_scope_count": 1}))
+    assert getattr(client, "rescore_calls", []) == []
+
+
+def test_rescore_rejects_non_positive_batch_size_without_retry() -> None:
+    client = _Client()
+    context = build_op_context(
+        resources={"kor_travel_map_client": client}, op_config={"batch_size": 0}
+    )
+
+    with pytest.raises(Failure, match="batch_size") as raised:
+        asyncio.run(
+            _invoke_rescore(context, {"refresh_started_at": "2026-11-30T18:00:00+00:00"})
+        )
+    assert raised.value.allow_retries is False
+    assert getattr(client, "rescore_calls", []) == []
 
 
 def test_cache_target_snapshot_gc_job_reports_metadata_and_has_retry_policy(
@@ -1041,7 +1188,14 @@ def _refresh_result(
                 category_score=1.0,
             )
         ],
-        queue=DedupQueueResult(candidates_total=1, inserted=1),
+        queue=DedupQueueResult(
+            candidates_total=1,
+            inserted=1,
+            # sibling refresh가 다시 내보낸 쌍 하나의 점수가 떨어졌다(#1591 N1 — upsert 경로 하락).
+            regressions=(
+                (DedupScoreRegression("rk-up", 95.0, 70.0, "upsert"),) if mode == "sibling" else ()
+            ),
+        ),
     )
 
 

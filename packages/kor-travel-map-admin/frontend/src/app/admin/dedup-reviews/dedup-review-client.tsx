@@ -25,6 +25,8 @@ import {
 
 import {
   type DedupDecision,
+  type DedupEligibility,
+  type DedupEligibilityFilter,
   type DedupFeatureRecord,
   type DedupReviewDetailResponse,
   type DedupReviewRecord,
@@ -62,7 +64,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { NativeSelectOption } from "@/components/ui/native-select-option";
 import { VWorldMapView, VWorldMarker } from "@/components/vworld-map-view";
 import { NULL_GLYPH, formatDateTime, shortId } from "@/lib/format";
-import { statusLabel } from "@/lib/status-label";
+import { statusLabel, type StatusTone } from "@/lib/status-label";
 
 const statuses: Array<DedupStatus | "all"> = [
   "pending",
@@ -98,7 +100,45 @@ const SCORE_FILTERS = [
   { value: "low", label: "< 70", max: 70 },
 ] as const;
 
+/**
+ * 큐 행의 마지막 채점 판정 — refresh가 다시 내보내지 않은 pending 쌍은 닫지 않고 매일 현재
+ * 데이터로 같은 진입 규칙(점수 문턱·이름·반경·자동 병합 밴드)으로 다시 매긴다(2026-11-30).
+ * 라벨은 판정 범위 그대로다: "후보 규칙 미달"은 점수 문턱만이 아니라 이름·반경·종류·행사 회차를
+ * 포함하고, "자동 병합 점수대"는 점수가 85점 이상으로 올라 그 규칙(수동 검토 밴드만 큐)에서 벗어난
+ * 강한 중복이며(미달과 섞으면 거절로 오도한다, #1591 N3), "dedup 대상 아님"은 비활성·비공개·격리·
+ * 좌표·대표 원천 결측을 포함한다. enum은 raw로 렌더하지 않는다(design.md §Copy).
+ */
+const ELIGIBILITY_LABELS: Record<DedupEligibility, string> = {
+  eligible: "적격",
+  below_threshold: "후보 규칙 미달",
+  auto_merge_band_excluded: "자동 병합 점수대",
+  feature_ineligible: "dedup 대상 아님",
+};
+const UNJUDGED_LABEL = "미판정";
+const ELIGIBILITY_TONES: Record<DedupEligibility, StatusTone> = {
+  eligible: "success",
+  below_threshold: "warning",
+  auto_merge_band_excluded: "info",
+  feature_ineligible: "neutral",
+};
+const ELIGIBILITY_FILTERS = [
+  "all",
+  "below_threshold",
+  "auto_merge_band_excluded",
+  "feature_ineligible",
+  "eligible",
+  "unjudged",
+] as const satisfies ReadonlyArray<DedupEligibilityFilter | "all">;
+/** 진입 규칙 라벨(`match_rule`) — 상세 비교에서만 보인다. */
+const MATCH_RULE_LABELS: Record<string, string> = {
+  score: "점수",
+  same_name: "같은 이름",
+  score_or_same_name: "점수 또는 같은 이름",
+  route_overlap: "선형 겹침",
+};
+
 type DedupKindFilter = (typeof DEDUP_KINDS)[number] | "all";
+type EligibilityFilter = (typeof ELIGIBILITY_FILTERS)[number];
 type ScoreFilter = (typeof SCORE_FILTERS)[number]["value"];
 type MapPoint = [number, number];
 
@@ -204,6 +244,62 @@ type DetailFeature = DedupReviewDetail["feature_a"];
 
 function statusOptionLabel(value: DedupStatus | "all"): string {
   return value === "all" ? "전체" : statusLabel(value);
+}
+
+function eligibilityOptionLabel(value: EligibilityFilter): string {
+  if (value === "all") return "전체";
+  if (value === "unjudged") return UNJUDGED_LABEL;
+  return ELIGIBILITY_LABELS[value];
+}
+
+function matchRuleLabel(
+  rule: string | null | undefined,
+  maxDistanceM: number | null | undefined,
+): string {
+  if (!rule) return "기록 전";
+  const label = MATCH_RULE_LABELS[rule] ?? rule;
+  return typeof maxDistanceM === "number"
+    ? `${label} · 반경 ${formatDistance(maxDistanceM)}`
+    : label;
+}
+
+/**
+ * pending 동안 받은 최고 점수(회귀 흔적). 시각이 없으면 468 이전 점수에서 시작한 최고점이다.
+ */
+function peakScoreLabel(
+  peak: number | null | undefined,
+  peakAt: string | null | undefined,
+): string {
+  if (typeof peak !== "number") return NULL_GLYPH;
+  return peakAt
+    ? `${formatScore(peak)} (${formatDateTime(peakAt)})`
+    : `${formatScore(peak)} (시각 기록 전)`;
+}
+
+/**
+ * 마지막 채점 판정 배지. 판정 안 한 행(null)은 아무것도 그리지 않는다. 목록은 `exceptionsOnly`로
+ * 적격이 아닌 행만 표시한다 — 대부분이 적격이라 그 배지는 소음이고, 문턱 미달이 묻힌다.
+ */
+function EligibilityBadge({
+  className,
+  eligibility,
+  exceptionsOnly = false,
+}: {
+  className?: string;
+  eligibility: DedupEligibility | null | undefined;
+  exceptionsOnly?: boolean;
+}) {
+  if (!eligibility) return null;
+  if (exceptionsOnly && eligibility === "eligible") return null;
+  return (
+    <StatusBadge
+      className={className}
+      data-eligibility={eligibility}
+      label={ELIGIBILITY_LABELS[eligibility]}
+      status={eligibility}
+      tone={ELIGIBILITY_TONES[eligibility]}
+    />
+  );
 }
 
 function CompareColumn({
@@ -350,6 +446,28 @@ function DedupDetailDialog({
               value: formatScore(detail.category_score),
             },
             { label: "거리", value: formatDistance(detail.distance_m) },
+            {
+              label: "마지막 채점 시각",
+              value: detail.scored_at
+                ? formatDateTime(detail.scored_at)
+                : NULL_GLYPH,
+            },
+            {
+              label: "마지막 채점 판정",
+              value: detail.eligibility ? (
+                <EligibilityBadge eligibility={detail.eligibility} />
+              ) : (
+                UNJUDGED_LABEL
+              ),
+            },
+            {
+              label: "진입 규칙",
+              value: matchRuleLabel(detail.match_rule, detail.max_distance_m),
+            },
+            {
+              label: "최고 점수",
+              value: peakScoreLabel(detail.peak_total_score, detail.peak_scored_at),
+            },
           ]}
         />
         {hasMap ? (
@@ -459,6 +577,7 @@ interface DedupReviewFilters {
   datasetKeys: string[];
   categories: string[];
   scoreFilter: ScoreFilter;
+  eligibility: EligibilityFilter;
   pageSize: (typeof PAGE_SIZE_OPTIONS)[number];
 }
 
@@ -491,6 +610,7 @@ const INITIAL_DEDUP_REVIEW_STATE: DedupReviewState = {
   datasetKeys: [],
   categories: [],
   scoreFilter: "all",
+  eligibility: "all",
   pageSize: 100,
   mergeKey: null,
   detailReviewId: null,
@@ -670,6 +790,21 @@ function DedupReviewFiltersPanel({
           ))}
         </NativeSelect>
       </FilterField>
+      <FilterField label="채점 판정">
+        <NativeSelect
+          aria-label="채점 판정"
+          value={filters.eligibility}
+          onChange={(event) =>
+            onChange({ eligibility: event.target.value as EligibilityFilter })
+          }
+        >
+          {ELIGIBILITY_FILTERS.map((item) => (
+            <NativeSelectOption key={item} value={item}>
+              {eligibilityOptionLabel(item)}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </FilterField>
       <FilterField label="페이지 크기">
         <NativeSelect
           aria-label="dedup page size"
@@ -800,6 +935,12 @@ function useDedupReviewColumns({
             </div>
             <div>name {formatScore(row.original.name_score)}</div>
             <div>distance {formatScore(row.original.spatial_score)}</div>
+            {/* 채점 시각은 매일 갱신돼 행마다 같은 날짜라 소음이다 — 상세 비교에만 둔다. */}
+            <EligibilityBadge
+              className="self-start"
+              eligibility={row.original.eligibility}
+              exceptionsOnly
+            />
           </div>
         ),
       },
@@ -1109,6 +1250,8 @@ export function DedupReviewClient() {
       dataset_key:
         deferredDatasetKeys.length > 0 ? deferredDatasetKeys : undefined,
       category: deferredCategories.length > 0 ? deferredCategories : undefined,
+      eligibility:
+        state.eligibility === "all" ? undefined : [state.eligibility],
       min_score: bounds.min,
       max_score: bounds.max,
       q: deferredQ.length > 0 ? deferredQ : undefined,
@@ -1123,6 +1266,7 @@ export function DedupReviewClient() {
       deferredProviders,
       deferredQ,
       state.cursor,
+      state.eligibility,
       state.kind,
       state.pageSize,
       state.status,

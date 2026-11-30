@@ -27,6 +27,7 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 | [invalid-index-recovery.md](./invalid-index-recovery.md) | `CREATE INDEX CONCURRENTLY` 실패로 남는 INVALID index(`indisvalid=false`) 탐지·drop·재빌드 (T-VN-H05) |
 | [wikipedia-supplements.md](./wikipedia-supplements.md) | 위키백과 보조 안내(ADR-131) — 수동 실행·표본 감사·관리자 차단 SQL·kill switch·schedule 켜기 조건 |
 | [cache-target-generation-outbox.md](./cache-target-generation-outbox.md) | ADR-081 cache target restore fence, pull/ACK/NACK, dead replay, fixed snapshot Merkle와 paired live 절차 |
+| [dedup-review-rescore.md](./dedup-review-rescore.md) | dedup 검토 큐 재채점(alembic 468)·정합성 F1/F4/F7 2026-11-30 정의 — 채점 판정 배지·필터·진입 규칙, 배포 뒤 기대값, 기존 F7 32건 처리 지침(북카페 병합·다시서점·더샵갤러리 거절), 점검 질의 |
 | [representative-source-base.md](./representative-source-base.md) | ADR-133 다중 원천 Feature — "왜 이 field가 안 바뀌나": 대표 판정·base 출처·보조 관측·재투영 대기열(실패·보류)·notice 종료 시각 미반영 추적 질의 |
 | [h35-prod-migration-cutover.md](./h35-prod-migration-cutover.md) | H35의 **폐기된** `0063→0078` prod cutover 이력과 typed helper receipt 경계; helper 회귀 리허설은 현재 head `0079`까지 추적 (**prod 실행 금지**) |
 | [../backup-restore.md](../backup-restore.md) | 독립 app backup artifact 보존·감사 정책. 대상: `kor_travel_map` + `kor_travel_map_dagster` + RustFS; 복원은 비지원 |

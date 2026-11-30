@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## 2026-11-30 — 정합성 F1·F4·F7 정의 개정, dedup 검토 큐 재채점(alembic 468)
+
+- **F1**(ERROR)이 설계상 source link 없이 닿는 계보를 정확한 조건으로만 뺀다 — 비활성 dataset의 entity, 가격 값 행이 가리키는
+  가격 **응답** entity(`price_response`), 보강 검토 큐가 **accept 전** 쥔 entity, MCST 테마 붙임(ADR-121) apply 판정이 link를
+  약속하지 않은 entity(ambiguous·unresolved·snapshot 부재). prod 343건이 전부 그것이었고 batch 정합성 게이트를 늘 막고
+  있었다. 그 밖의 연결 없는 entity(accepted인데 link 없음 포함)는 여전히 ERROR.
+- **F4·F7**(WARN)이 두 Feature가 모두 dedup 대상(활성·공개·유효·대표 원천, 점 규칙은 좌표까지)인 쌍만 센다 — refresh가 쓰기
+  직전 확인하는 술어와 같다. F4 metadata에 `pending_all_count`·`below_threshold_count`. **F7은 하루 차분 지표**가 된다.
+- dedup refresh 뒤 **다시 내보내지 않은 pending 후보를 그 행의 진입 규칙으로 다시 매긴다**(새 Dagster op
+  `rescore_stale_dedup_reviews`, 경계는 refresh 시작 DB 시각). 행을 닫지 않는다 — 점수·`eligibility`(`eligible`·
+  `below_threshold`·`feature_ineligible`, NULL = 판정 안 함)·`scored_at`만 갱신하고 판정은 관리자가 한다. 반경은 다시 재고
+  자동 병합 밴드도 다시 적용한다 — 밴드를 빼는 규칙 행이 85점 이상으로 오르면 미달이 아니라 `auto_merge_band_excluded`
+  (강한 중복). 범주가 바뀐 쌍이 처음 점수로 남던 결함(F7 회귀·관리자 목록 상단 고착)을 고친다. 재채점 op metadata
+  `regressions`에 refresh upsert·재채점의 10점 이상 하락을 하락 폭 상위 100건 남기고 `regression_count`는 전체를 센다.
+- `ops.dedup_review_queue`에 `scored_at`·`eligibility`·진입 규칙(`match_rule`·`max_distance_m`·`include_auto_merge`)·회귀 흔적
+  (`peak_total_score`·`peak_scored_at` — pending 동안의 최고점) 열과 CHECK 3개 — migration 468(`467_tourapi_durunubi_dataset` 뒤,
+  `lock_timeout` 5초). 선형 겹침 행만 `decision_reason`에서 규칙을 채우고(pending 최고점은 그때 점수) 나머지는 NULL로 둔다 — refresh가 다시 내보낼 때
+  채운다. `consistency_dedup_refresh` 창(05:45 KST~)을 피해 배포.
+- 관리자 API `GET /v1/admin/features/dedup-reviews`(·`/v1/ops/dedup-reviews`)가 `scored_at`·`eligibility`를 내고 `eligibility`
+  반복 필터(판정 값 + `unjudged`)를 받는다. 상세는 진입 규칙·최고점·그 시각도 낸다. admin OpenAPI만 바뀐다(공개 user·
+  service 계약 불변) — **PinVi admin exact 재vendor가 필요하고**, PinVi `_CONSUMED_ENDPOINTS`의 `GET /v1/ops/dedup-reviews`
+  parameter 집합에 `eligibility`를 더해야 한다. 관리자 UI에 후보 규칙 미달·자동 병합 점수대·dedup 대상 아님 배지, 채점 판정
+  필터(미판정 포함), 상세의 채점 시각·판정·진입 규칙·최고 점수. 운영 절차 `docs/runbooks/dedup-review-rescore.md`.
+
 ## 2026-11-30 — 전국 표준데이터 공개 파일: 도시공원·농어촌체험휴양마을 place, 관광지 지정 속성(ADR-132)
 
 - 도시공원(15012890)과 농어촌체험휴양마을(15013113)을 포털 공개 파일(서비스키 없음)로 받아 place로 싣는다 —

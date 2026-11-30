@@ -95,7 +95,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-130 — 고캠핑 source enum 추가(user·admin 재고정).
     # 2026-11-29 ADR-130 — 고캠핑 source enum 추가(user·admin 재고정).
     "openapi-diff-v1.json": (
-        "a8308639fcaf7902e7d5b2fe78a1614ee619f6c33d48057c8fc1703142a60a17"
+        "4d5710b1eb78629c3559ac73d64cb02f620a7eeaa096b90c3fa67a1b2baed209"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -125,7 +125,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-130 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
     # 2026-11-29 ADR-130 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "22d819ef93c8f3ad2ddc4fa0634c6305a9d09ba1afd621146109c58aea5897ad"
+        "8b188678c4056dd7d088b69cd4f55c30d4af7594bc2323a6bd913289cfb89af0"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

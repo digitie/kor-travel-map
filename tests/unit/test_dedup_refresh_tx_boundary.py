@@ -10,13 +10,13 @@ transaction이 끝난 뒤, 쓰기 transaction이 열리기 전에 돈다. 쓰기
 
 from __future__ import annotations
 
-from types import TracebackType
+from types import SimpleNamespace, TracebackType
 from typing import Any
 
 import pytest
 
 from kortravelmap.client import AsyncKorTravelMapClient
-from kortravelmap.core.dedup import DedupCandidate
+from kortravelmap.core.dedup import DedupAdmissionRule, DedupCandidate
 from kortravelmap.infra.dedup_refresh_repo import DedupRefreshScope
 from kortravelmap.infra.dedup_repo import DedupQueueResult
 
@@ -25,6 +25,8 @@ class _Recorder:
     def __init__(self) -> None:
         self.events: list[str] = []
         self.open_tx = 0
+        # 쓰기에 넘긴 진입 규칙(2026-11-30 — 재채점이 같은 규칙을 다시 적용한다).
+        self.rules: list[DedupAdmissionRule] = []
 
 
 def _client(recorder: _Recorder) -> AsyncKorTravelMapClient:
@@ -80,10 +82,10 @@ def _patch(
 ) -> list[list[DedupCandidate]]:
     enqueued: list[list[DedupCandidate]] = []
 
-    async def _fake_list(session: Any, scope: DedupRefreshScope, **kwargs: Any) -> list[str]:
+    async def _fake_list(session: Any, scope: DedupRefreshScope, **kwargs: Any) -> list[Any]:
         assert recorder.open_tx == 1
         recorder.events.append(f"read:{scope.provider}")
-        return [scope.provider]
+        return [SimpleNamespace(feature_id=scope.provider)]
 
     def _fake_compare(*args: Any, **kwargs: Any) -> list[DedupCandidate]:
         # 비교 동안 열린 transaction이 없어야 한다 — 이것이 이 수정의 핵심이다.
@@ -96,10 +98,13 @@ def _patch(
         recorder.events.append("eligible")
         return {ref for ref in feature_ids if ref in eligible}
 
-    async def _fake_enqueue(session: Any, kept: list[DedupCandidate]) -> DedupQueueResult:
+    async def _fake_enqueue(
+        session: Any, kept: list[DedupCandidate], *, rule: DedupAdmissionRule
+    ) -> DedupQueueResult:
         assert recorder.open_tx == 1
         recorder.events.append(f"enqueue:{len(kept)}")
         enqueued.append(list(kept))
+        recorder.rules.append(rule)
         return DedupQueueResult(candidates_total=len(kept), inserted=len(kept))
 
     monkeypatch.setattr("kortravelmap.client.list_dedup_refresh_features", _fake_list)
@@ -133,6 +138,35 @@ async def test_pair_refresh_compares_outside_any_transaction(
     assert result.queue.inserted == 2
     assert result.stale_dropped == 0
     assert [c.feature_id_a for c in enqueued[0]] == ["a1", "a2"]
+    # 기본 쌍(점수·반경 없음·자동 병합 포함)의 규칙이 쓰기로 간다.
+    assert recorder.rules == [DedupAdmissionRule()]
+
+
+async def test_pair_refresh_hands_its_scope_rule_to_the_queue_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """반경·판정 방식·자동 병합 밴드는 큐 행에 남아 재채점이 그대로 다시 적용한다(리뷰 D2)."""
+    recorder = _Recorder()
+    _patch(
+        monkeypatch,
+        recorder,
+        candidates=[_candidate("a1", "b1")],
+        eligible={"a1", "b1"},
+    )
+
+    await _client(recorder).refresh_dedup_candidates_for_scope_pair(
+        DedupRefreshScope(provider="left"),
+        DedupRefreshScope(provider="right"),
+        include_auto_merge=False,
+        max_distance_m=300.0,
+        match="score_or_same_name",
+    )
+
+    assert recorder.rules == [
+        DedupAdmissionRule(
+            match="score_or_same_name", max_distance_m=300.0, include_auto_merge=False
+        )
+    ]
 
 
 async def test_pair_refresh_drops_candidates_whose_feature_went_away(

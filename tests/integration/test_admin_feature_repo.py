@@ -687,3 +687,61 @@ async def test_retired_feature_publication_patch_is_a_conflict_not_a_500(
             action="patch",
             publication_state="published",
         )
+
+
+async def test_list_dedup_reviews_filters_by_eligibility_including_unjudged(
+    migrated_session: AsyncSession,
+) -> None:
+    """채점 판정 필터를 실 PostgreSQL로 — 판정 값과 ``unjudged``(NULL)가 각각 그 행만 고른다.
+
+    빠른 count(확장 없음)와 목록 SQL이 같은 술어를 쓴다(2026-11-30, 리뷰 L6).
+    """
+    session = migrated_session
+    for feature_id, label in (
+        (_F_PAGE_A, "elig-filter-a"),
+        (_F_PAGE_B, "elig-filter-b"),
+        (_F_PAGE_C, "elig-filter-c"),
+        (_F_PAGE_D, "elig-filter-d"),
+        (_F_PAGE_E, "elig-filter-e"),
+    ):
+        session.add(_feature_row(feature_id, name=label))
+    await session.flush()
+    expected = {
+        "00000000-0000-0000-0000-0000000e0001": (_F_PAGE_B, "eligible"),
+        "00000000-0000-0000-0000-0000000e0002": (_F_PAGE_C, "below_threshold"),
+        "00000000-0000-0000-0000-0000000e0003": (_F_PAGE_D, "feature_ineligible"),
+        "00000000-0000-0000-0000-0000000e0004": (_F_PAGE_E, None),
+    }
+    session.add_all(
+        DedupReviewQueueRow(
+            review_id=review_id,
+            feature_id_a=_F_PAGE_A,
+            feature_id_b=feature_b,
+            total_score=Decimal("70.00"),
+            name_score=70,
+            spatial_score=70,
+            category_score=70,
+            eligibility=eligibility,
+        )
+        for review_id, (feature_b, eligibility) in expected.items()
+    )
+    await session.flush()
+
+    for wanted in ("eligible", "below_threshold", "feature_ineligible"):
+        page = await list_dedup_reviews(session, eligibilities=[wanted])
+        assert [item.eligibility for item in page.items] == [wanted]
+        assert page.total_count == 1
+    unjudged = await list_dedup_reviews(session, eligibilities=["unjudged"])
+    assert [item.review_id for item in unjudged.items] == [
+        "00000000-0000-0000-0000-0000000e0004"
+    ]
+    assert unjudged.total_count == 1
+    both = await list_dedup_reviews(session, eligibilities=["below_threshold", "unjudged"])
+    assert both.total_count == 2
+    assert {item.eligibility for item in both.items} == {"below_threshold", None}
+    # 확장 필터(provider 등)가 붙은 count SQL도 같은 술어다.
+    expanded = await list_dedup_reviews(
+        session, eligibilities=["unjudged"], q="elig-filter"
+    )
+    assert expanded.total_count == 1
+    assert (await list_dedup_reviews(session)).total_count == 4

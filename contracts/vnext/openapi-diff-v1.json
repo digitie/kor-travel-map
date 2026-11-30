@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "9594a8c3dd87ca3ab9a2dd0d77ccd41dceb20511f5097008dca1f7292fe18a45"
+      "sha256": "1dc759ad0405ab047f607c22ad71408bd1a7b81438346556aeff7d2f48fdbed0"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -278,7 +278,6 @@
       "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `mof_beach`, additive 선택 필드 `beach`(`BeachProfile` — 특징·폭·총연장(미터)·관련 사이트 이름·URL·비상연락처 원문)와 스키마 1개(`BeachProfile`)를 더하고 `truncated_fields` enum에 `beach`를 더했다(maxItems 16 → 17). 공개 `BeachPublicView`에 nullable `related_site_name`·`related_site_url`을 더했다. 기존 필드·의미 불변(공개 해수욕장 view는 대표가 해양수산부면 원문 대체 조회를 하지 않아 \"없음\"·0이 더는 나오지 않는다 — 값 변화). PinVi user·admin(pair) exact 재vendor 대상이고 회전보다 먼저 머지한다(#1590 이후 재vendor 전 PinVi와의 pinned pair 회전은 rotation-preflight 실패)."
     },
     {
-      "date": "2026-11-30",
       "date": "2026-11-29",
       "task": "ADR-130 관광사진 장소 이미지",
       "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `tourapi_photo_gallery`를 더했다(원천 방문 안내가 없는 place에 관광사진 갤러리 이미지만 붙일 때의 읽기 투영). `GET /v1/features/{feature_id}`의 `visitor_info.images`는 원천 이미지 뒤에 관광사진 갤러리 이미지(공공누리 제1유형, 출처 `한국관광공사 (촬영자)`)가 붙을 수 있고, 그런 place만 ETag에 갤러리 digest가 섞인다. 기존 필드·경로 불변. PinVi user+admin 재vendor 대상이다(모르는 enum 값은 무시 — ADR-126 결정 1)."
@@ -292,6 +291,11 @@
       "date": "2026-11-29",
       "task": "ADR-130 두루누비 걷기·자전거 코스",
       "change": "baseline sha256 재고정(user·service·admin). `RouteSummaryOut`의 `route_type`·`duration_basis`·`shape`·`start` **설명 문자열만** 바뀌었다 — 새 route_type 값 `walking_course`·`cycling_course`(두루누비)와 그 출발/도착 규칙을 적었다. 필드·스키마·enum 불변. PinVi user·service exact 재vendor 대상이다."
+    },
+    {
+      "date": "2026-11-30",
+      "task": "정합성 F1·F7 오탐·dedup 큐 재채점(alembic 468)",
+      "change": "admin baseline sha256 재고정(user·service 불변). `DedupReviewRecord`·`DedupReviewDetailData`에 선택 필드 `scored_at`(점수를 현재 데이터로 마지막으로 계산한 시각)·`eligibility`(`eligible`·`below_threshold`·`auto_merge_band_excluded`·`feature_ineligible`, null = 판정 안 함)를, `DedupReviewDetailData`에는 진입 규칙 `match_rule`·`max_distance_m`과 회귀 흔적 `peak_total_score`·`peak_scored_at`(pending 동안의 최고점)을 더하고, `GET /v1/admin/features/dedup-reviews`·`GET /v1/ops/dedup-reviews`에 선택 반복 query `eligibility`(판정 값 + `unjudged`)를 더했다. refresh가 다시 내보내지 않은 pending 후보를 닫지 않고 같은 진입 규칙으로 다시 매긴 결과다. 기존 필드·기본 동작 불변(필터 미지정이면 종전과 같은 목록). PinVi admin exact 재vendor 대상이며 PinVi `_CONSUMED_ENDPOINTS`의 `GET /v1/ops/dedup-reviews` parameter 집합에 `eligibility`를 더해야 한다."
     }
   ],
   "surfaces": {
@@ -794,7 +798,7 @@
         "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 28,
+        "schema_changes": 31,
         "deferred": 2
       },
       "added": [
@@ -1256,6 +1260,21 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "PlaceVisitorInfo.beach(BeachProfile | null) + source enum `mof_beach` + truncated_fields enum `beach`(maxItems 16 → 17) — 해양수산부 해수욕장 안내 원문(beach는 source=mof_beach일 때만)",
           "basis": "ADR-129: additive 필드·enum 값 — 기존 필드 의미 불변, 모르는 값·필드는 무시(소비자 규칙)"
+        },
+        {
+          "operation": "GET /v1/admin/features/dedup-reviews",
+          "detail": "DedupReviewRecord.scored_at(date-time | null)·eligibility(enum | null) 추가, 선택 반복 query eligibility(판정 값 + unjudged)",
+          "basis": "2026-11-30 dedup 큐 재채점(alembic 468): additive 필드·query — 미지정이면 종전 목록, 모르는 소비자는 무시"
+        },
+        {
+          "operation": "GET /v1/admin/features/dedup-reviews/{review_id}",
+          "detail": "DedupReviewDetailData.scored_at·eligibility·match_rule·max_distance_m·peak_total_score·peak_scored_at 추가",
+          "basis": "2026-11-30 dedup 큐 재채점(alembic 468): additive 필드"
+        },
+        {
+          "operation": "GET /v1/ops/dedup-reviews",
+          "detail": "DedupReviewRecord.scored_at·eligibility 추가, 선택 반복 query eligibility(판정 값 + unjudged, 관리자 목록과 같은 handler)",
+          "basis": "2026-11-30 dedup 큐 재채점(alembic 468): additive 필드·query"
         }
       ],
       "deferred": [

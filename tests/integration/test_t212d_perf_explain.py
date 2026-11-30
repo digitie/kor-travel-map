@@ -1364,6 +1364,7 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
             "dataset_keys": None,
             "kinds": None,
             "categories": None,
+            "eligibilities": None,
             "min_score": None,
             "max_score": None,
             "q_like": None,
@@ -1373,6 +1374,27 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
         },
     )
     _assert_uses_index(dedup, "idx_dedup_status_score")
+
+    # 2026-11-30 재채점 적격성 필터 — 큐 표의 열이라 같은 인덱스로 좁힌 pending 안에서 거른다.
+    dedup_eligibility = await _explain_json(
+        migrated_session,
+        _DEDUP_REVIEW_SQL,
+        {
+            "statuses": ["pending"],
+            "providers": None,
+            "dataset_keys": None,
+            "kinds": None,
+            "categories": None,
+            "eligibilities": ["below_threshold"],
+            "min_score": None,
+            "max_score": None,
+            "q_like": None,
+            "limit_plus_one": 51,
+            "cursor_review_id": None,
+            "cursor_score": None,
+        },
+    )
+    _assert_uses_index(dedup_eligibility, "idx_dedup_status_score")
 
     # 적대 리뷰 P3-2: null cursor는 keyset 술어가 constant-TRUE로 short-circuit돼
     # no-cursor plan과 동일하다. active(비-null) cursor로도 (status,score,id) 복합
@@ -1386,6 +1408,7 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
             "dataset_keys": None,
             "kinds": None,
             "categories": None,
+            "eligibilities": None,
             "min_score": None,
             "max_score": None,
             "q_like": None,
@@ -1402,6 +1425,7 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
         admin_feature_repo._DEDUP_REVIEW_FAST_COUNT_SQL,  # noqa: PLC2701
         {
             "statuses": ["pending"],
+            "eligibilities": None,
             "min_score": None,
             "max_score": None,
         },

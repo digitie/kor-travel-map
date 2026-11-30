@@ -136,6 +136,8 @@ def _dedup_row(review_id: str = _REVIEW_KEY_1) -> dict[str, Any]:
         "reviewed_by": None,
         "reviewed_at": None,
         "created_at": _NOW,
+        "scored_at": _NOW,
+        "eligibility": "below_threshold",
     }
 
 
@@ -1257,6 +1259,9 @@ def test_dedup_row_mapping() -> None:
     assert item.feature_b.feature_uuid is None
     assert item.feature_b.lon is None
     assert item.distance_m is None
+    # alembic 468 — 재채점 판정과 점수 기준 시각(관리자 목록이 문턱 미달을 구분한다).
+    assert item.eligibility == "below_threshold"
+    assert item.scored_at == _NOW
 
 
 @pytest.mark.asyncio
@@ -1313,12 +1318,17 @@ async def test_list_dedup_reviews_uses_fast_count_without_expansion_filters() ->
     page = await repo.list_dedup_reviews(
         session,  # type: ignore[arg-type]
         min_score=80,
+        eligibilities=["below_threshold"],
         page_size=1,
     )
 
     assert page.total_count == 1
+    # 적격성은 큐 표의 열이라 확장 없는 빠른 count에서 거른다.
     assert session.calls[0]["statement"] == repo._DEDUP_REVIEW_FAST_COUNT_SQL
     assert "JOIN feature.features" not in session.calls[0]["statement"]
+    assert "q.eligibility = ANY" in session.calls[0]["statement"]
+    assert session.calls[0]["params"]["eligibilities"] == ["below_threshold"]
+    assert session.calls[1]["params"]["eligibilities"] == ["below_threshold"]
 
 
 @pytest.mark.asyncio

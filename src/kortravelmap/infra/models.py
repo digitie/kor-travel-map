@@ -4596,6 +4596,31 @@ class DedupReviewQueueRow(Base):
             "category_score BETWEEN 0 AND 100",
             name="ck_dedup_scores",
         ),
+        # alembic 468 — 재채점 판정(``infra.dedup_repo.DedupEligibility``). NULL = 판정 안 함.
+        CheckConstraint(
+            "eligibility IN "
+            "('eligible','below_threshold','auto_merge_band_excluded','feature_ineligible')",
+            name="ck_dedup_eligibility",
+        ),
+        # alembic 468 — 진입 규칙(``core.dedup.DedupAdmissionRule``). 셋 다 NULL = 기록 전 행.
+        CheckConstraint(
+            "(match_rule IS NULL AND max_distance_m IS NULL AND include_auto_merge IS NULL) "
+            "OR (match_rule = 'route_overlap' AND max_distance_m IS NULL "
+            "AND include_auto_merge IS NULL) "
+            "OR (match_rule = 'score' AND include_auto_merge IS NOT NULL "
+            "AND (max_distance_m IS NULL OR max_distance_m > 0)) "
+            "OR (match_rule IN ('same_name','score_or_same_name') "
+            "AND include_auto_merge IS NOT NULL AND max_distance_m > 0)",
+            name="ck_dedup_admission_rule",
+        ),
+        # alembic 468 — 최고점(upsert·재채점이 GREATEST로만 올린다). 둘 다 NULL = 추적 전 행,
+        # 최고점만 있고 시각이 NULL = 468 이전 점수에서 시작한 최고점.
+        CheckConstraint(
+            "(peak_total_score IS NULL AND peak_scored_at IS NULL) "
+            "OR (peak_total_score IS NOT NULL "
+            "AND peak_total_score BETWEEN 0 AND 100 AND peak_total_score >= total_score)",
+            name="ck_dedup_peak_score",
+        ),
         Index(
             "idx_dedup_status_score",
             "status",
@@ -4637,6 +4662,17 @@ class DedupReviewQueueRow(Base):
         nullable=False,
         server_default=text("now()"),
     )
+    # alembic 468 (2026-11-30) — 점수 기준 시각과 그때의 큐 진입 규칙 판정. refresh upsert와
+    # refresh 뒤 재채점(다시 내보내지 않은 pending 행)이 점수와 함께 쓴다. NULL = 열 도입 전 점수.
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    eligibility: Mapped[str | None] = mapped_column(Text)
+    # 진입 규칙 — upsert가 쓰고 재채점이 다시 적용한다. NULL = 기록 전(468 이전) 행.
+    match_rule: Mapped[str | None] = mapped_column(Text)
+    max_distance_m: Mapped[float | None] = mapped_column(Double)
+    include_auto_merge: Mapped[bool | None] = mapped_column(Boolean)
+    # 회귀 흔적 — pending 동안 받은 가장 높은 점수와 그 점수를 처음 쓴 시각(upsert·재채점 공통).
+    peak_total_score: Mapped[Any] = mapped_column(Numeric(5, 2), nullable=True)
+    peak_scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # =============================================================================
