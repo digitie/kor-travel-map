@@ -2750,7 +2750,7 @@ test.describe("/ops/datasets 페이지 ② (T-ADM-C4)", () => {
   test("표준데이터 공개 파일(ADR-132) — 도시공원·농어촌체험휴양마을 행과 상세 라벨", async ({
     page,
   }) => {
-    // alembic 463이 시드하는 두 dataset(공급자 data.go.kr-standard, 표시 이름은 provider_datasets
+    // alembic 464가 시드하는 두 dataset(공급자 data.go.kr-standard, 표시 이름은 provider_datasets
     // display_name = 카탈로그 label). 첫 적재 전이라 미실행, dataset 단위 갱신만 한다.
     const provider = "data.go.kr-standard";
     const datasets = [

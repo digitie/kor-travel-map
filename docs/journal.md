@@ -32,8 +32,11 @@
 - 시험: unit(공원 필터·키·분리·대표점·0 값·시험 행·마을 키·홈페이지·대표자명), dagster(가드·필터 metadata·fetcher 차단),
   실제 DB(`tests/integration/test_standard_parks_villages_load.py` — 마을 기관 통째 부재·부재 비율 거부 후 무변화, 작은
   부재만 은퇴, 공원 필터·재분류 은퇴, 키 안정, 시험 행·대표자명 DB 부재).
-- admin e2e(CI job 없음 — WSL 컨테이너에서 빌드한 frontend에 Playwright 1.65 파일 단위): `ops-datasets`에 463 시드 두
+- admin e2e(CI job 없음 — WSL 컨테이너에서 빌드한 frontend에 Playwright 1.65 파일 단위): `ops-datasets`에 464 시드 두
   dataset(도시공원·농어촌체험휴양마을) 그리드 행·상세 라벨 시나리오를 더했다. ops-datasets 49·ops-pipeline 76 통과.
+- 2차 리뷰 2인 "머지 가능". 잔여 Low 4건(철회 entity 재부재, 기관 부재 검사 해제 조건, 먼 거리 분할 키 index 의존, 시군구
+  개칭 re-key)은 `T-STD-REVIEW-LOWS`로 등록만. 그중 실패 문구는 바로 고쳤다 — 기관 부재로 멈출 때 "비율 상한을 올려도
+  풀리지 않고 `…_RETIRE_MAX_ABSENT_RATIO=1.0`일 때만 꺼진다"를 말한다(dagster 단위 시험). #1583 머지 뒤 main 위 리베이스.
 
 ## 2026-11-30 — 해양수산부 해수욕장 안내(ADR-129, #1583): 버리던 필드를 typed로, 리뷰 2인 반영
 

@@ -141,18 +141,25 @@ def refuse_unsafe_retirement(check: RetirementCheck, *, label: str, env_name: st
     if check.safe:
         return
     reasons: list[str] = []
+    remedies: list[str] = []
     if check.absent_ratio > check.max_absent_ratio:
         reasons.append(
             f"직전 활성 {check.previous_active}건 중 {check.absent}건"
             f"({check.absent_ratio:.1%})이 이번 snapshot에 없다(상한 {check.max_absent_ratio:.0%})"
         )
+        remedies.append(f"원천이 정말 줄었음을 확인했으면 {env_name}을 그 run 한 번만 올린다")
     if check.missing_groups:
         missing = ", ".join(check.missing_groups)
         reasons.append(f"활성 장소가 있던 제공기관이 통째로 빠졌다: {missing}")
+        # 기관 부재 검사는 비율 상한과 별개다 — 상한을 올려도 풀리지 않는다(리뷰 Low).
+        remedies.append(
+            f"기관 부재 검사는 비율 상한을 올려도 풀리지 않고 {env_name}=1.0(가드 전체 끔)일 "
+            "때만 꺼진다 — 그 기관이 정말 빠졌음을 확인한 run에서만 1.0으로 둔다"
+        )
     raise Failure(
         description=(
             f"{label}: " + "; ".join(reasons) + " — 원천 파일 병합 누락으로 보고 은퇴·적재 없이 "
-            f"멈춘다. 원천이 정말 줄었음을 확인했으면 {env_name}을 그 run 한 번만 올린다."
+            "멈춘다. " + "; ".join(remedies) + "."
         ),
         metadata=_failure_metadata(check.as_metadata()),
         allow_retries=False,

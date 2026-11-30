@@ -55,6 +55,27 @@ def test_ratio_one_disables_both_checks(ratio: float, safe: bool) -> None:
     assert check.safe is safe
 
 
+def test_vanished_institution_message_says_only_ratio_one_disables_it() -> None:
+    """리뷰 Low: 비율 상한을 올려도 기관 부재 검사는 풀리지 않는다 — 실패 문구가 그것을 말한다."""
+    from dagster import Failure
+
+    from kortravelmap.dagster.standard_snapshot_guards import refuse_unsafe_retirement
+
+    previous = _previous({"A": 1111, "B": 150})
+    present = [key for key, group in previous.items() if group == "A"]
+    # 상한을 0.5로 올려도(부재 11.9% < 50%) 기관 B 통째 부재로 여전히 멈춘다.
+    check = check_snapshot_retirement(previous, present, ["A"], max_absent_ratio=0.5)
+    assert not check.safe
+    with pytest.raises(Failure) as raised:
+        refuse_unsafe_retirement(check, label="체험마을", env_name="ENV_RATIO")
+    description = str(raised.value.description)
+    assert "통째로 빠졌다: B" in description
+    assert "ENV_RATIO=1.0" in description
+    assert "때만 꺼진다" in description
+    # 비율은 넘지 않았으므로 "비율을 올리라"는 안내는 없다.
+    assert "그 run 한 번만 올린다" not in description
+
+
 def test_institution_prefers_code_then_name() -> None:
     both = {"instt_code": "B552149", "instt_nm": "한국농어촌공사"}
     assert standard_institution_of(both) == "B552149"

@@ -324,6 +324,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   보조 방문 안내 공개 계약(`T-SECONDARY-VISITOR-INFO`)이 정해진 뒤 공원구분·면적·시설·체험 프로그램 원문을 typed로 옮긴다.
   조건은 acceptance.
 
+- [ ] T-STD-REVIEW-LOWS — **표준데이터 공개 파일(ADR-132) 리뷰 잔여 Low 4건**
+
+  철회 entity 재부재 판정, 기관 부재 검사 해제 조건, 먼 거리 분할 키의 index 의존, 시군구 개칭 re-key. 리뷰 판정은 머지
+  가능 — 후속으로만 등록한다. 조건은 acceptance.
+
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전
