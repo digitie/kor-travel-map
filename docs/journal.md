@@ -10,6 +10,9 @@
 - #1590 위 리베이스: `PetPolicy` 루프 제거·`beach` 루프 유지, OpenAPI·types·지문은 main 위 재생성(maxItems 16 → 17).
 - DB 시험 `test_mof_beach_representative_source.py`(비대표 → 보조 관측만, 대표 → loser claim fan-out으로 master 이름) —
   #1589(ADR-133) 머지 뒤 main 위로 다시 리베이스해 실제 PG에서 돈다.
+- admin e2e(CI job 없음 — WSL 컨테이너에서 빌드한 frontend에 Playwright 1.65 파일 단위 실행): `feature-detail`에 해양수산부
+  해수욕장 상세(일반 패널 + raw `detail`의 `visitor_info.beach`, 재생성 스키마 바인딩) 시나리오를 더했다. feature-detail 6·
+  feature-detail-sections 7·features-new 5·dedup-reviews-actions 17·ops-datasets 48 통과.
 
 ## 2026-11-30 — 위키백과 보조 안내(ADR-131) 적대 리뷰 2인 반영·#1589 위 rebase (#1587)
 
