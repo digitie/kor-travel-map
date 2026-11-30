@@ -8,10 +8,13 @@
 
 ## 2026-11-29 — 다중 원천 Feature base = 대표 원천만(ADR-133, alembic 462)
 
-- base는 대표 원천만 쓰고 다른 원천 관측은 `feature.feature_secondary_source_fields`(방문 안내 포함). 규칙에 철회 반영,
-  대표 교체 시 재투영(대기열 → P writer가 비움), 병합 원천 관측 fan-out. 다음: 머지·배포(462 자동 적용) 뒤 ADR-133 "확인" 질의 0건 →
-  accepted, `T-SECONDARY-VISITOR-INFO`(#1587 뒤). 2026-11-30 `770cef68` 위로 rebase(문서 충돌만, 번호·지문 불변). 이 PR이
-  2차 배포(#1583~#1588)의 선행이라 462를 쥔다 — #1584·#1587·#1588의 462(·#1585 463·#1586 464)는 이 PR 머지 뒤 재번호.
+- base는 대표 원천만 쓰고 다른 원천 관측은 `feature.feature_secondary_source_fields`(방문 안내 포함). 규칙에 철회·dataset
+  비활성 반영, 대표 교체 시 재투영(대기열 → P writer가 비움, 항목마다 실패 격리·5회 보류), 병합 원천 관측 fan-out.
+  2026-11-30 `770cef68` 위로 rebase 뒤 적대 리뷰 2인 반영(journal 같은 날).
+- 다음: 머지 → 배포는 **Manager migration one-shot + full writer drain**(462 자동 적용 아님 — ADR-133 배포 절) → 로그
+  `NOTICE … 남긴 섞인 Feature 1` 확인 → `T-REPSRC-VERIFY`("확인" 첫 질의는 #1583 해수욕장 적재 전 1, 뒤 0) → accepted.
+  `T-SECONDARY-VISITOR-INFO`(#1587 뒤). 이 PR이 2차 배포(#1583~#1588)의 선행이라 462를 쥔다 — 재번호 순서는 #1583(migration
+  없음) → #1588 463 → #1587 464 → #1584·#1585·#1586 465·466·467(receipt head CHECK에 앞선 head 전부, journal 225,280 B 확인).
 
 ## 2026-11-29 — 국가유산 이미지: 유형 미확인 목록(ADR-126 개정, 내부 테스트 단계)
 

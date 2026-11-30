@@ -201,11 +201,13 @@ table 비교뿐이다. 한 문장 bulk(44.2만 행 INSERT)는 trigger 유무 차
 
 ## 개정 2026-11-29 — 철회되지 않은 primary를 먼저, 그리고 base 쓰기 권한(ADR-133, alembic 462)
 
-- 규칙: `ORDER BY sl.feature_id, (se.withdrawn_at IS NOT NULL), sl.created_at, sl.source_entity_key COLLATE "C"` — 철회되지
-  않은 primary 중 가장 먼저 붙은 것, 모두 철회됐으면 종전과 같다. 규칙이 기대는 값에 `source_entities.withdrawn_at`의
-  **유무**가 더해졌다. 그 유무가 바뀌면 `trg_source_entities_primary_source_withdrawal`(행 trigger, `ENABLE ALWAYS`)이 그
-  원천의 primary Feature를 `refresh_feature_primary_sources`로 다시 계산한다. 결정 1의 "관측 시각·record는 보지 않는다"는
-  그대로다.
+- 규칙: `ORDER BY sl.feature_id, (se.withdrawn_at IS NOT NULL OR NOT pd.is_active), sl.created_at, sl.source_entity_key
+  COLLATE "C"` — 살아 있는(철회되지 않았고 dataset이 활성 — 461 master 보호와 같은 판정) primary 중 가장 먼저 붙은 것, 모두
+  살아 있지 않으면 종전과 같다. 규칙이 기대는 값에 `source_entities.withdrawn_at`의 **유무**와 `provider_datasets.is_active`가
+  더해졌다. 그 값이 바뀌면 `trg_source_entities_primary_source_withdrawal`·`trg_provider_datasets_primary_source_activity`(행
+  trigger, `ENABLE ALWAYS`)가 그 원천(dataset)이 primary로 붙은, primary가 둘 이상인 Feature를
+  `refresh_feature_primary_sources`로 다시 계산한다(primary 하나면 결과가 같다). 결정 1의 "관측 시각·record는 보지
+  않는다"는 그대로다.
 - 대표 원천은 이제 목록·정렬 표시만이 아니라 **Feature base field를 쓰는 유일한 원천**이다(ADR-133 결정 1). 대표가 바뀌면
   재투영 대기열을 거쳐 P를 쥔 writer가 새 대표의 관측으로 base를 다시 투영한다(ADR-133 결정 5). 결정 1의 병합 문단("loser 연결이 더 오래됐으면
   병합 직후 대표가 loser 원천이 된다")은 이제 base도 loser 원천 값이 된다는 뜻이다.

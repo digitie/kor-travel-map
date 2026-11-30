@@ -11,6 +11,11 @@ procedure를 원천마다 부른다.
   옮긴다. 철회가 풀리면 되돌아간다.
 - 적재 fan-out: claim Feature에 쓴 관측이 그 원천이 primary로 붙은 다른 Feature에도 간다(대표면
   base, 아니면 보조 관측).
+- (리뷰 M1) drain은 항목마다 실패를 격리한다 — 지워진 parent를 가리키는 관측·registry에서 퇴역한
+  path가 그 항목만 대기열에 남기고(``attempts``·``last_error``) writer transaction은 계속된다.
+  비대표 관측도 registry 검증을 먼저 통과해야 보조 관측에 남는다.
+- (리뷰 M2) 대표 규칙은 dataset이 비활성인 primary를 뒤로 미룬다(461 master 보호와 같다). notice
+  종료 시각은 살아 있는 대표 명의로 base에 닿고, 닿지 못하면 보고한다.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from kortravelmap.core.ids import make_payload_hash, make_source_record_key
@@ -255,7 +261,8 @@ async def test_unlinking_the_representative_reprojects_at_commit(scalar_engines)
             ),
             a,
         ) == 1
-        assert await feature_repo.drain_base_reprojection(session) == 1
+        drained = await feature_repo.drain_base_reprojection(session)
+        assert (drained.reprojected, drained.skipped, drained.failed) == (1, 0, 0)
     state = await _state(admin, a["feature"])
     assert state["representative"] == b["entity"]
     assert state["name"] == "국립중앙박물관(관광공사)"
@@ -415,3 +422,236 @@ async def test_merge_with_an_older_loser_source_reprojects_from_the_loser(scalar
     assert merged["secondary"][master["entity"]]["field_values"]["place.facility_info"][
         "visitor_info"
     ] == _VA
+
+
+async def _unlink(session: AsyncSession, source: dict[str, Any]) -> None:
+    await session.execute(
+        text(
+            "DELETE FROM provider_sync.source_links "
+            "WHERE feature_id = CAST(:feature AS uuid) AND source_entity_key = :entity"
+        ),
+        source,
+    )
+
+
+async def _queue_row(session: AsyncSession, feature_id: str) -> dict[str, Any] | None:
+    row = (
+        await session.execute(
+            text(
+                "SELECT attempts, last_error, last_failed_at IS NOT NULL AS failed_at "
+                "FROM feature.feature_base_reprojection_queue "
+                "WHERE feature_id = CAST(:feature AS uuid)"
+            ),
+            {"feature": feature_id},
+        )
+    ).mappings().one_or_none()
+    return None if row is None else dict(row)
+
+
+async def test_drain_isolates_a_poisoned_item_and_keeps_the_writer(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """없는 parent를 가리키는 관측(FK 위반) — 그 항목만 대기열에 남고 writer는 계속된다."""
+    admin, runtime = scalar_engines
+    poisoned_a, poisoned_b = await _two_source_feature(admin)
+    healthy_a, healthy_b = await _two_source_feature(admin)
+    # B의 관측이 이제는 없는 parent를 가리킨다(병합·purge로 사라진 부모의 모양).
+    await _patch_in_tx(
+        runtime, poisoned_b, {**_B_VALUES, "core.parent_feature_id": str(uuid4())}, _B_COORD
+    )
+    await _patch_in_tx(runtime, healthy_b, _B_VALUES, _B_COORD)
+
+    async with AsyncSession(admin) as session, session.begin():
+        await _gate(session)
+        await _unlink(session, poisoned_a)
+        await _unlink(session, healthy_a)
+        drained = await feature_repo.drain_base_reprojection(session)
+        assert (drained.reprojected, drained.skipped, drained.failed) == (1, 0, 1)
+        held = await _queue_row(session, poisoned_a["feature"])
+        assert held is not None
+        assert held["attempts"] == 1
+        assert held["failed_at"]
+        assert str(held["last_error"]).startswith("23503 ")
+        assert await _queue_row(session, healthy_a["feature"]) is None
+        # writer transaction은 살아 있다 — 이어지는 쓰기와 commit이 된다.
+        await session.execute(text("SELECT 1"))
+    poisoned = await _state(admin, poisoned_a["feature"])
+    # 실패한 항목의 변경은 되돌려졌다 — base는 옛 대표 A의 값 그대로, 대표만 B.
+    assert poisoned["representative"] == poisoned_b["entity"]
+    assert poisoned["name"] == "국립중앙박물관"
+    healthy = await _state(admin, healthy_a["feature"])
+    assert healthy["name"] == "국립중앙박물관(관광공사)"
+    assert healthy["base_owners"] == [healthy_b["entity"]]
+
+    # 같은 항목은 다음 drain이 다시 시도하고(5회 미만), 실패가 쌓인다.
+    async with AsyncSession(admin) as session, session.begin():
+        drained = await feature_repo.drain_base_reprojection(session)
+        assert (drained.reprojected, drained.failed) == (0, 1)
+        held = await _queue_row(session, poisoned_a["feature"])
+        assert held is not None
+        assert held["attempts"] == 2
+        # 같은 모듈 DB를 쓰는 다음 시험이 이 항목을 세지 않게 치운다(운영에서는 원인을 고친다).
+        await session.execute(
+            text(
+                "DELETE FROM feature.feature_base_reprojection_queue "
+                "WHERE feature_id = CAST(:feature AS uuid)"
+            ),
+            poisoned_a,
+        )
+
+
+async def test_drain_holds_an_item_whose_path_was_retired_then_retries(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """registry에서 퇴역한 path를 담은 관측 — 실패로 남고, 고쳐지면 다음 drain이 재투영한다."""
+    admin, runtime = scalar_engines
+    a, b = await _two_source_feature(admin)
+    await _patch_in_tx(runtime, b, _B_VALUES, _B_COORD)
+    async with AsyncSession(admin) as session, session.begin():
+        await _gate(session)
+        await session.execute(
+            text(
+                "UPDATE ops.feature_override_field_paths SET provider_writable = false "
+                "WHERE field_path = 'place.phones'"
+            )
+        )
+        await _unlink(session, a)
+        drained = await feature_repo.drain_base_reprojection(session)
+        assert (drained.reprojected, drained.failed) == (0, 1)
+        held = await _queue_row(session, a["feature"])
+        assert held is not None
+        assert "provider cannot write field path place.phones" in str(held["last_error"])
+        # registry가 돌아오면(같은 transaction) 다음 drain이 다시 시도해 재투영한다.
+        await session.execute(
+            text(
+                "UPDATE ops.feature_override_field_paths SET provider_writable = true "
+                "WHERE field_path = 'place.phones'"
+            )
+        )
+        drained = await feature_repo.drain_base_reprojection(session)
+        assert (drained.reprojected, drained.failed) == (1, 0)
+        assert await _queue_row(session, a["feature"]) is None
+    state = await _state(admin, a["feature"])
+    assert state["name"] == "국립중앙박물관(관광공사)"
+    assert state["phones"] == ["02-0000-0002"]
+
+
+async def test_non_representative_observation_is_validated_first(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """registry에 없는 path는 비대표 관측이라도 거부한다 — 보조 관측에 조용히 쌓이지 않는다."""
+    admin, runtime = scalar_engines
+    a, b = await _two_source_feature(admin)
+    with pytest.raises(DBAPIError, match="ck_feature_provider_field_path|provider cannot write"):
+        await _patch_in_tx(runtime, b, {**_B_VALUES, "core.not_a_registered_path": "x"}, {})
+    with pytest.raises(DBAPIError, match="ck_feature_provider_field_path|provider cannot write"):
+        await _patch_in_tx(runtime, b, {"core.name": "B"}, {"core.coord": ""})
+    assert (await _state(admin, a["feature"]))["secondary"] == {}
+
+
+async def _set_dataset_active(engine: AsyncEngine, source: dict[str, Any], active: bool) -> None:
+    async with AsyncSession(engine) as session, session.begin():
+        await _gate(session)
+        await session.execute(
+            text(
+                "UPDATE provider_sync.provider_datasets SET is_active = :active "
+                "WHERE provider_dataset_id = :dataset"
+            ),
+            {"active": active, "dataset": source["dataset"]},
+        )
+        await feature_repo.drain_base_reprojection(session)
+
+
+async def test_inactive_representative_dataset_yields_to_a_live_source(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """리뷰 M2: 대표 dataset이 비활성이면 살아 있는 원천이 대표다 — 다시 켜면 돌아온다."""
+    admin, runtime = scalar_engines
+    a, b = await _two_source_feature(admin)
+    await _patch_in_tx(runtime, b, _B_VALUES, _B_COORD)
+
+    await _set_dataset_active(admin, a, False)
+    inactive = await _state(admin, a["feature"])
+    assert inactive["representative"] == b["entity"]
+    assert inactive["name"] == "국립중앙박물관(관광공사)"
+    assert inactive["base_owners"] == [b["entity"]]
+    assert inactive["secondary"][a["entity"]]["field_values"]["core.name"] == "국립중앙박물관"
+
+    await _set_dataset_active(admin, a, True)
+    restored = await _state(admin, a["feature"])
+    assert restored["representative"] == a["entity"]
+    assert restored["name"] == "국립중앙박물관"
+    assert restored["base_owners"] == [a["entity"]]
+
+
+async def _notice_end(engine: AsyncEngine, feature_id: str) -> Any:
+    async with AsyncSession(engine) as session:
+        return (
+            await session.execute(
+                text(
+                    "SELECT n.valid_end_time, b.source_entity_key "
+                    "FROM feature.feature_notices n "
+                    "LEFT JOIN feature.feature_base_field_values b "
+                    "  ON b.feature_id = n.feature_id AND b.field_path = 'notice.valid_end_time' "
+                    "WHERE n.feature_id = CAST(:feature AS uuid)"
+                ),
+                {"feature": feature_id},
+            )
+        ).mappings().one()
+
+
+async def _write_end(
+    engine: AsyncEngine, seed: dict[str, Any], scope: dict[str, Any], when: Any
+) -> bool:
+    async with AsyncSession(engine) as session, session.begin():
+        await _gate(session)
+        revision = await session.scalar(
+            text(
+                "SELECT row_revision FROM feature.features "
+                "WHERE feature_id = CAST(:feature AS uuid)"
+            ),
+            seed,
+        )
+        return await feature_repo._write_notice_end_time(
+            session,
+            feature_id=seed["feature"],
+            provider_dataset_id=scope["dataset"],
+            expected_row_revision=int(revision),
+            end_time=when,
+        )
+
+
+async def test_notice_end_time_reaches_base_through_the_live_representative(scalar_engines) -> None:  # type: ignore[no-untyped-def]
+    """리뷰 M2: 종료 시각은 살아 있는 대표 명의로 base에 닿고, 닿지 못하면 False(보고)다."""
+    from datetime import UTC, datetime
+
+    admin, runtime = scalar_engines
+    a = await _seed(admin, "notice")
+    b = await _add_source(admin, a, offset="1 day")
+    await _set_dataset_active(admin, a, False)
+
+    first = datetime(2026, 12, 1, tzinfo=UTC)
+    # scope는 비활성 A의 dataset이지만 대표(B)의 명의로 쓴다.
+    assert await _write_end(runtime, a, a, first) is True
+    ended = await _notice_end(admin, a["feature"])
+    assert ended["valid_end_time"] == first
+    assert ended["source_entity_key"] == b["entity"]
+
+    # 살아 있는 primary가 없으면(B도 철회) 대표는 가장 먼저 붙은 A(비활성)다 — scope 명의 B는
+    # 대표가 아니라 보조 관측으로 간다. 오류로 끝내지 않고 False로 보고한다.
+    async with AsyncSession(admin) as session, session.begin():
+        await session.execute(
+            text(
+                "UPDATE provider_sync.source_entities SET withdrawn_at = clock_timestamp(), "
+                "withdrawal_reason = 'provider_withdrawn' WHERE source_entity_key = :entity"
+            ),
+            b,
+        )
+        await feature_repo.drain_base_reprojection(session)
+    assert (await _state_notice_representative(admin, a["feature"])) == a["entity"]
+    second = datetime(2026, 12, 2, tzinfo=UTC)
+    assert await _write_end(runtime, a, b, second) is False
+    assert (await _notice_end(admin, a["feature"]))["valid_end_time"] == first
+
+
+async def _state_notice_representative(engine: AsyncEngine, feature_id: str) -> Any:
+    async with AsyncSession(engine) as session:
+        return await session.scalar(
+            text(
+                "SELECT source_entity_key FROM feature.feature_primary_sources "
+                "WHERE feature_id = CAST(:feature AS uuid)"
+            ),
+            {"feature": feature_id},
+        )

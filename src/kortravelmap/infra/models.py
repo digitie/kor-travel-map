@@ -2138,16 +2138,28 @@ class FeatureBaseReprojectionQueueRow(Base):
 
     ``feature_primary_sources``의 대표가 다른 원천으로 바뀌면 DB 행 trigger가 넣고, protocol gate
     P를 쥔 writer가 ``feature.drain_feature_base_reprojection``으로 비우며 base를 새 대표의 관측으로
-    다시 투영한다. 런타임 권한은 없다(procedure만).
+    다시 투영한다. 항목마다 서브트랜잭션이라 실패한 항목은 ``attempts``·``last_error``·
+    ``last_failed_at``을 남기고 남는다(5회면 보류, 하루 뒤 재시도). 런타임 권한은 없다(procedure만).
     """
 
     __tablename__ = "feature_base_reprojection_queue"
-    __table_args__ = ({"schema": "feature"},)
+    __table_args__ = (
+        CheckConstraint(
+            "attempts >= 0 "
+            "AND (attempts = 0) = (last_failed_at IS NULL) "
+            "AND (last_failed_at IS NULL) = (last_error IS NULL)",
+            name=conv("ck_feature_base_reprojection_queue_failure"),
+        ),
+        {"schema": "feature"},
+    )
 
     feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
     queued_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PlaceAttributeRow(Base):

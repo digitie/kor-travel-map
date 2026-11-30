@@ -2606,15 +2606,21 @@ ADR-126 개정 2026-11-30(소유자 결정 — TourAPI `KorPetTourService2` 미�
 
 ## T-REPSRC-VERIFY
 
-ADR-133(구현 PR — journal 2026-11-29). 배포(462 자동 적용) 뒤 읽기 전용으로 잰다.
+ADR-133(구현 PR — journal 2026-11-29·11-30). 462는 자동 적용이 아니다 — Manager의 Map migration one-shot이 full writer
+drain 아래에서 돌린다(ADR-133 배포 절). 그 뒤 읽기 전용으로 잰다.
 
-- [ ] alembic head가 `462_representative_base_writes`이고 provider patch 본문에 `462 ADR-133` 줄이 있다.
+- [ ] alembic head가 `462_representative_base_writes`이고 provider patch 본문에 `462 ADR-133` 줄이 둘(registry 선검증·대표
+  gate) 있다. migration 로그에 `NOTICE 462 ADR-133: 대표 관측이 없어 남긴 섞인 Feature 1, 실패해 대기열에 남긴 Feature 0`.
 - [ ] `feature.feature_secondary_source_fields` 행 수가 배포 전 비대표 primary 연결(prod 819) 중 base 값이 있던 원천 수와
   맞는다(없던 것은 다음 적재에서 채워진다).
-- [ ] ADR-133 "확인"의 첫 질의(base에 대표가 아닌 연결 원천 값) 0건 — 배포 전 1건(해수욕장 대표·TourAPI base)이 재투영됐다.
-- [ ] 다중 원천 dataset(박물관 표준·국가유산·TourAPI 관광지)의 다음 run 뒤 보조 관측 `updated_at`이 전진하고 master의
-  `row_revision`은 비대표 원천 변경만으로는 오르지 않는다.
-- [ ] F10(대표 원천 drift) 0건 유지, 철회 원천이 대표인 Feature 0건(활성 primary가 남은 경우).
+- [ ] ADR-133 "확인"의 첫 질의(base에 대표가 아닌 연결 원천 값)가 배포 직후 **1건**(해수욕장 대표·TourAPI base — 대표
+  관측이 어디에도 없어 462가 고치지 못한다)이고, #1583 해수욕장 적재 run 뒤 **0건**이다. 0이 아니면 runbook
+  `representative-source-base.md` 2로 남은 Feature를 본다.
+- [ ] `feature.feature_base_reprojection_queue` 0행(실패·보류 행이 있으면 `last_error`를 적고 원인을 고친다).
+- [ ] 다중 원천 dataset(박물관 표준·국가유산·TourAPI 관광지)의 다음 run metadata에 `secondary_observed`가 나오고 보조 관측
+  `updated_at`이 전진하며, master의 `row_revision`은 비대표 원천 변경만으로는 오르지 않는다. `base_reprojection_failed` 0.
+- [ ] F10(대표 원천 drift) 0건 유지, 철회됐거나 비활성 dataset의 원천이 대표인 다중 primary Feature 0건(살아 있는
+  primary가 남은 경우).
 
 ## T-SECONDARY-VISITOR-INFO
 
@@ -2622,6 +2628,37 @@ ADR-133(구현 PR — journal 2026-11-29). 배포(462 자동 적용) 뒤 읽기 
   유형 그대로)을 더하고, ETag에 보조 관측의 `updated_at` digest를 섞는다.
 - [ ] 대표 원천과 같은 원천·연결이 끊긴 원천·철회된 원천은 싣지 않는다(시험).
 - [ ] user·admin OpenAPI·PinVi 재vendor 순서를 resume에 적는다.
+
+## T-REPSRC-F11
+
+ADR-133 적대 리뷰(2026-11-30) 후속 — 등록만.
+
+- [ ] 정합성 job에 F11(ADR-133 "확인" 첫 질의 — base에 대표가 아닌 연결 원천 값이 남은 Feature 수)을 더하고 보고 행에
+  남긴다. 표본 feature_id를 함께 남긴다.
+- [ ] 다중 primary Feature만 보도록 범위를 좁혀 정합성 job 시간 안에 든다(실측).
+
+## T-REPSRC-QUEUE-AGE
+
+ADR-133 적대 리뷰(2026-11-30) 후속 — 등록만.
+
+- [ ] `feature.feature_base_reprojection_queue`의 가장 오래된 `queued_at`과 `attempts >= 5`(보류) 행 수를 주기적으로 읽어
+  상한을 넘으면 경보한다(운영 경보 경로는 기존 maintenance 경보와 같게).
+- [ ] 시험: 오래된 행·보류 행에서 경보, 빈 대기열에서 무경보.
+
+## T-REPSRC-ADMIN-PROVENANCE
+
+ADR-133 적대 리뷰(2026-11-30) 후속 — 등록만.
+
+- [ ] 관리자 Feature 상세에 field별 base 출처(원천·record·관측 시각·대표 여부)와 보조 관측 원천 목록을 낸다(admin OpenAPI
+  additive, 공개 API는 그대로).
+- [ ] runbook `representative-source-base.md` 2·3의 SQL과 같은 결과임을 시험으로 고정한다.
+
+## T-REPSRC-FANOUT-BATCH
+
+ADR-133 적대 리뷰(2026-11-30) 후속 — 등록만.
+
+- [ ] 적재 chunk 하나의 fan-out 대상 조회를 한 문장으로 묶고(바뀐 원천 키 배열), 대상이 없으면 왕복 0을 지킨다.
+- [ ] 다중 primary가 많은 dataset(박물관 표준) run에서 왕복 수·시간 전후를 잰다.
 
 ## T-WRITER-DRAIN-RESTORE
 

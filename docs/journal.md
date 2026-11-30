@@ -1,3 +1,41 @@
+## 2026-11-30 — ADR-133(#1589) 적대 리뷰 2인 반영 — drain poison pill·비활성 대표·배포 잠금·섞인 1건
+
+- 판정 "조건부 머지 가능"·"고친 뒤 머지". 머지 전 필수 7건 + Low 2건을 같은 브랜치에 반영, 후속 4건은 등록만.
+- M1/D2 poison pill: drain이 항목 하나의 예외로 writer transaction 전체를 되돌려 이후 모든 적재·병합이 같은 항목에서
+  실패할 수 있었다. 항목마다 `BEGIN … EXCEPTION WHEN OTHERS` 서브트랜잭션, 실패는 대기 행에 `attempts`·`last_error`
+  (SQLSTATE+메시지)·`last_failed_at`(CHECK로 셋이 함께), 5회면 보류·하루 뒤 재시도. 취소(statement timeout)는 잡지 않는다.
+  재투영은 P(재진입) → Feature 행 `FOR UPDATE` → revision 읽기. procedure OUT이 `o_reprojected·o_skipped·o_failed`로 늘었다.
+  queue trigger는 `DO NOTHING` 그대로 — 잠긴 행을 갱신하려 기다리면 trigger를 부른 쓰기와 drain이 서로 기다린다.
+  provider patch gate 앞에 registry 검증(쓰기 루프와 같은 조건·오류)을 넣어 비대표의 잘못된 payload가 보조 관측에 쌓이지
+  않게 했다. 실제 PG 시험: 없는 parent를 가리키는 관측(23503)·registry에서 퇴역한 path(23514)가 그 항목만 남기고 같은 drain의
+  다른 항목은 재투영·writer commit 정상, 고친 뒤 재시도 성공, 비대표 관측의 미등록 path 거부.
+- M2 비활성 대표: 규칙 정렬을 `(withdrawn_at IS NOT NULL OR NOT is_active)`로(461 master 보호와 같은 판정),
+  `provider_datasets` `AFTER UPDATE OF is_active` trigger 추가. notice 종료 시각은 `_write_notice_end_time`으로 분리해 보조
+  관측으로 가면 WARNING + `NoticeReconcileResult.end_time_unapplied`(오류로 끝내면 scope의 모든 notice 적재가 매번 되돌아가
+  poison이 된다 — 보고를 택했다). 시험: 비활성 → 살아 있는 원천이 대표·재투영, 재활성 → 복귀; 종료 시각이 살아 있는 대표
+  명의로 base에 닿음; 살아 있는 primary가 없을 때 False 보고.
+- D1/L1 배포 문서·잠금: docstring의 "뜨거운 표 잠금 없음"은 틀렸다(FK가 `source_links` SHARE ROW EXCLUSIVE, view 교체가
+  ACCESS EXCLUSIVE, P advisory, trigger 단계 SHARE ROW EXCLUSIVE). 실제 순서로 다시 썼고, P를 migration 맨 앞에서 잡고, 459와
+  같은 "잠금 뒤 따라잡기"(정리 셋 재실행)를 넣었다. `lock_timeout` 1 s → 5 s: SHARE ROW EXCLUSIVE는 autovacuum의 SHARE UPDATE
+  EXCLUSIVE와 충돌하고, 일반 autovacuum은 기다리는 쪽의 교착 검사(`deadlock_timeout` 1 s) 때 취소되는데 1 s 상한은 그 검사와
+  같은 시각이라 취소 대신 실패할 수 있다. ADR-133에 "배포" 절(Manager one-shot·full writer drain·anti-wraparound 확인·기대
+  NOTICE). resume·acceptance의 "462 자동 적용"을 정정했다.
+- D3/L3 섞인 1건: 판정식에 `source_links` join(ADR "확인" 첫 질의와 같게)·다중 primary 한정. 정리는 섞인 Feature를 대기열에
+  넣고 같은 drain으로(실패 격리). prod 1건(해수욕장)은 대표 원천의 base 행을 TourAPI가 전부 덮었고 다른 Feature에도 없어
+  donor가 없다 — record 원문에서 field를 다시 만드는 것은 Python 변환이라 SQL로 불가. `NOTICE`로 수를 남기고 CHANGELOG·
+  acceptance의 "다시 투영한다/0건"을 "배포 직후 1, #1583 적재 뒤 0"으로 고쳤다. 같은 위상의 migration 시험 추가(462 뒤 base
+  그대로·B는 보조 관측, A의 다음 patch가 base를 A로·B 보존).
+- D6: runtime drain EXECUTE를 migration에서 직접 GRANT(457·458과 같은 이유 — 조정기 전 42501).
+- D4 관측: `FeatureLoadResult`·Dagster metadata에 `secondary_observed`(보조 관측으로 간 쓰기 — `features_updated`에서 뺌)·
+  `base_reprojected`·`base_reprojection_skipped`·`base_reprojection_failed`. drain 호출부 5곳은 caller 이름으로 로그(실패면
+  WARNING). runbook `docs/runbooks/representative-source-base.md`("왜 이 field가 안 바뀌나").
+- 계약 문구: CHANGELOG "공개 API·OpenAPI 변경 없음" → "스키마 불변, 응답 값 변경 있음"(대표 값·철회/비활성 교체·병합 때
+  master 값 변화). PinVi 재vendor 불필요.
+- L2: 비대표로 보조 관측에 간 행(stale 분기 포함)은 지오코딩 스탬프·override geo finding을 남기지 않는다. L4/D5: 철회·dataset
+  trigger, 정리의 대표 재계산·섞인 base 판정을 primary 2개 이상 Feature로 좁혔다(채우기는 이미 그랬다).
+- 후속 등록: `T-REPSRC-F11`·`T-REPSRC-QUEUE-AGE`·`T-REPSRC-ADMIN-PROVENANCE`·`T-REPSRC-FANOUT-BATCH`. 2차 PR rebase 순서는
+  PR 본문 끝(#1583 → #1588 463 → #1587 464 → #1584·#1585·#1586 465~467).
+
 ## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
 
 - 소유자 결정: TourAPI 반려동물 동반여행(`KorPetTourService2` 목록 `areaBasedList2`·상세 `detailPetTour2`)을 쓰지 않는다

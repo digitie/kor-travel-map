@@ -978,6 +978,41 @@ BEGIN
         RAISE EXCEPTION 'feature % revision changed', p_feature_id USING ERRCODE = '40001';
     END IF;
     v_base_revision := v_feature.row_revision + 1;
+    -- 462 ADR-133: registry 검증을 먼저 한다 — 아래 쓰기 루프와 같은 조건·같은 오류다. 대표가
+    -- 아닌 원천의 관측도 이것을 통과해야 보조 관측에 남는다(잘못된 payload가 조용히 쌓이지 않게).
+    SELECT supplied.key INTO v_field_path
+      FROM jsonb_object_keys(p_values) AS supplied(key)
+      LEFT JOIN ops.feature_override_field_paths AS registry
+        ON registry.field_path = supplied.key
+     WHERE registry.field_path IS NULL
+        OR NOT registry.provider_writable
+        OR registry.value_kind = 'geometry'
+        OR (registry.feature_kind <> '*' AND registry.feature_kind <> v_feature.kind)
+     ORDER BY supplied.key
+     LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION 'provider cannot write field path %', v_field_path
+            USING ERRCODE = '23514', CONSTRAINT = 'ck_feature_provider_field_path';
+    END IF;
+    SELECT supplied.key INTO v_field_path
+      FROM jsonb_each(p_geometry_wkt) AS supplied(key, value)
+      LEFT JOIN ops.feature_override_field_paths AS registry
+        ON registry.field_path = supplied.key
+     WHERE registry.field_path IS NULL
+        OR NOT registry.provider_writable
+        OR registry.value_kind <> 'geometry'
+        OR (registry.feature_kind <> '*' AND registry.feature_kind <> v_feature.kind)
+        OR (supplied.value = 'null'::jsonb AND NOT registry.allows_null)
+        OR (supplied.value <> 'null'::jsonb AND (
+             jsonb_typeof(supplied.value) <> 'string'
+             OR coalesce(btrim(supplied.value #>> '{}'), '') = ''
+        ))
+     ORDER BY supplied.key
+     LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION 'provider cannot write geometry field path %', v_field_path
+            USING ERRCODE = '23514', CONSTRAINT = 'ck_feature_provider_field_path';
+    END IF;
     -- 462 ADR-133: base는 대표 원천만 쓴다. 다른 원천의 관측은 원천별 보조 관측으로 둔다.
     SELECT ps.source_entity_key INTO v_representative
       FROM feature.feature_primary_sources AS ps
@@ -4775,41 +4810,58 @@ ALTER FUNCTION feature.derive_subtype_public_ready() OWNER TO ktm_feature_state_
 -- Name: drain_feature_base_reprojection(integer); Type: PROCEDURE; Schema: feature; Owner: ktm_feature_state_procedure_owner
 --
 
-CREATE PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer)
+CREATE PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
 DECLARE
     v_ids uuid[];
     v_id uuid;
+    v_done boolean;
+    v_state text;
+    v_message text;
 BEGIN
     PERFORM ops.lock_scoped_feature_write_protocol(true);
     o_reprojected := 0;
+    o_skipped := 0;
+    o_failed := 0;
     IF p_limit IS NULL OR p_limit < 1 THEN
         RAISE EXCEPTION 'reprojection drain limit must be positive' USING ERRCODE = '23514';
     END IF;
     v_ids := ARRAY(
         SELECT queued.feature_id
           FROM feature.feature_base_reprojection_queue AS queued
+         WHERE queued.attempts < 5
+            OR queued.last_failed_at < clock_timestamp() - interval '1 day'
          ORDER BY queued.feature_id
          LIMIT p_limit
            FOR UPDATE SKIP LOCKED
     );
-    IF cardinality(v_ids) = 0 THEN
-        RETURN;
-    END IF;
-    DELETE FROM feature.feature_base_reprojection_queue AS queued
-     WHERE queued.feature_id = ANY(v_ids);
     FOREACH v_id IN ARRAY v_ids LOOP
-        IF feature.reproject_feature_base_from_representative(v_id) THEN
-            o_reprojected := o_reprojected + 1;
-        END IF;
+        BEGIN
+            v_done := feature.reproject_feature_base_from_representative(v_id);
+            DELETE FROM feature.feature_base_reprojection_queue AS queued
+             WHERE queued.feature_id = v_id;
+            IF v_done THEN
+                o_reprojected := o_reprojected + 1;
+            ELSE
+                o_skipped := o_skipped + 1;
+            END IF;
+        EXCEPTION WHEN OTHERS THEN
+            GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_message = MESSAGE_TEXT;
+            UPDATE feature.feature_base_reprojection_queue AS queued
+               SET attempts = queued.attempts + 1,
+                   last_error = left(v_state || ' ' || coalesce(v_message, ''), 2000),
+                   last_failed_at = clock_timestamp()
+             WHERE queued.feature_id = v_id;
+            o_failed := o_failed + 1;
+        END;
     END LOOP;
 END;
 $$;
 
 
-ALTER PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer) OWNER TO ktm_feature_state_procedure_owner;
+ALTER PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer) OWNER TO ktm_feature_state_procedure_owner;
 
 --
 -- Name: feature_uuid_from_legacy(text); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
@@ -9658,16 +9710,18 @@ DECLARE
     v_row_revision bigint;
     v_applied integer;
 BEGIN
+    PERFORM ops.lock_scoped_feature_write_protocol(true);
+    SELECT f.kind, f.row_revision INTO v_kind, v_revision
+      FROM feature.features AS f
+     WHERE f.feature_id = p_feature_id
+       FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
     SELECT ps.source_entity_key, ps.provider_dataset_id INTO v_representative, v_dataset
       FROM feature.feature_primary_sources AS ps
      WHERE ps.feature_id = p_feature_id;
     IF v_representative IS NULL THEN
-        RETURN false;
-    END IF;
-    SELECT f.kind, f.row_revision INTO v_kind, v_revision
-      FROM feature.features AS f
-     WHERE f.feature_id = p_feature_id;
-    IF NOT FOUND THEN
         RETURN false;
     END IF;
     SELECT secondary.source_record_key, secondary.field_values, secondary.geometry_wkt
@@ -11330,6 +11384,39 @@ $$;
 ALTER FUNCTION feature.sync_feature_primary_source_core() OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: sync_feature_primary_source_dataset_activity(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION feature.sync_feature_primary_source_dataset_activity() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    v_feature_ids uuid[];
+BEGIN
+    SELECT array_agg(DISTINCT link.feature_id ORDER BY link.feature_id) INTO v_feature_ids
+      FROM provider_sync.source_entities AS entity
+      JOIN provider_sync.source_links AS link
+        ON link.source_entity_key = entity.source_entity_key
+       AND link.source_role = 'primary'
+     WHERE entity.provider_dataset_id = NEW.provider_dataset_id
+       AND EXISTS (
+           SELECT 1 FROM provider_sync.source_links AS other
+            WHERE other.feature_id = link.feature_id
+              AND other.source_role = 'primary'
+              AND other.source_entity_key <> link.source_entity_key
+       );
+    IF v_feature_ids IS NOT NULL THEN
+        PERFORM feature.refresh_feature_primary_sources(v_feature_ids);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION feature.sync_feature_primary_source_dataset_activity() OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: sync_feature_primary_source_links(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -11390,7 +11477,13 @@ BEGIN
     SELECT array_agg(DISTINCT link.feature_id ORDER BY link.feature_id) INTO v_feature_ids
       FROM provider_sync.source_links AS link
      WHERE link.source_entity_key = NEW.source_entity_key
-       AND link.source_role = 'primary';
+       AND link.source_role = 'primary'
+       AND EXISTS (
+           SELECT 1 FROM provider_sync.source_links AS other
+            WHERE other.feature_id = link.feature_id
+              AND other.source_role = 'primary'
+              AND other.source_entity_key <> link.source_entity_key
+       );
     IF v_feature_ids IS NOT NULL THEN
         PERFORM feature.refresh_feature_primary_sources(v_feature_ids);
     END IF;
@@ -16808,7 +16901,11 @@ ALTER TABLE feature.feature_base_field_values OWNER TO ktm_feature_schema_owner;
 
 CREATE TABLE feature.feature_base_reprojection_queue (
     feature_id uuid NOT NULL,
-    queued_at timestamp with time zone DEFAULT now() NOT NULL
+    queued_at timestamp with time zone DEFAULT now() NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    last_failed_at timestamp with time zone,
+    CONSTRAINT ck_feature_base_reprojection_queue_failure CHECK (((attempts >= 0) AND ((attempts = 0) = (last_failed_at IS NULL)) AND ((last_failed_at IS NULL) = (last_error IS NULL))))
 );
 
 
@@ -17056,7 +17153,7 @@ CREATE VIEW feature.feature_primary_source_rule AS
      JOIN provider_sync.source_entities se ON ((se.source_entity_key = sl.source_entity_key)))
      JOIN provider_sync.provider_datasets pd ON ((pd.provider_dataset_id = se.provider_dataset_id)))
   WHERE ((sl.source_role)::text = 'primary'::text)
-  ORDER BY sl.feature_id, (se.withdrawn_at IS NOT NULL), sl.created_at, (sl.source_entity_key COLLATE "C");
+  ORDER BY sl.feature_id, ((se.withdrawn_at IS NOT NULL) OR (NOT pd.is_active)), sl.created_at, (sl.source_entity_key COLLATE "C");
 
 
 ALTER VIEW feature.feature_primary_source_rule OWNER TO ktm_feature_schema_owner;
@@ -24734,6 +24831,15 @@ CREATE TRIGGER trg_provider_dataset_touch BEFORE UPDATE ON provider_sync.provide
 
 
 --
+-- Name: provider_datasets trg_provider_datasets_primary_source_activity; Type: TRIGGER; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_provider_datasets_primary_source_activity AFTER UPDATE OF is_active ON provider_sync.provider_datasets FOR EACH ROW WHEN ((old.is_active IS DISTINCT FROM new.is_active)) EXECUTE FUNCTION feature.sync_feature_primary_source_dataset_activity();
+
+ALTER TABLE provider_sync.provider_datasets ENABLE ALWAYS TRIGGER trg_provider_datasets_primary_source_activity;
+
+
+--
 -- Name: provider_sync_state trg_provider_sync_state_active_dataset_write; Type: TRIGGER; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -27027,10 +27133,11 @@ GRANT ALL ON FUNCTION feature.current_theme_candidate_snapshot(p_rule_id uuid, p
 
 
 --
--- Name: PROCEDURE drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer); Type: ACL; Schema: feature; Owner: ktm_feature_state_procedure_owner
+-- Name: PROCEDURE drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer); Type: ACL; Schema: feature; Owner: ktm_feature_state_procedure_owner
 --
 
-REVOKE ALL ON PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer) FROM PUBLIC;
+REVOKE ALL ON PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer) FROM PUBLIC;
+GRANT ALL ON PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer) TO ktm_feature_runtime;
 
 
 --
@@ -27467,6 +27574,13 @@ REVOKE ALL ON FUNCTION feature.sync_feature_cluster_point_geometry() FROM PUBLIC
 --
 
 REVOKE ALL ON FUNCTION feature.sync_feature_primary_source_core() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION sync_feature_primary_source_dataset_activity(); Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION feature.sync_feature_primary_source_dataset_activity() FROM PUBLIC;
 
 
 --

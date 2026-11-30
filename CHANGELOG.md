@@ -14,11 +14,22 @@
 - 병합 등으로 primary 원천이 둘 이상인 Feature에서 이름·좌표·주소·`place_kind`·`facility_info`(방문 안내)·`urls`가 원천
   적재 순서에 따라 뒤집히던 결함을 고쳤다. base는 대표 원천(ADR-125)만 쓰고, 다른 원천의 관측(방문 안내 포함)은 원천별
   보조 관측 `feature.feature_secondary_source_fields`에 남는다. 원천 하나인 Feature는 동작이 같다.
-- 대표 규칙이 철회되지 않은 primary를 먼저 본다(#1575 철회와 맞춤). 대표가 바뀌면(병합·연결 삭제·철회·철회 해제) 같은
-  적재·병합·은퇴 transaction 끝에서 새 대표의 값으로 다시 투영한다.
+- 대표 규칙이 철회되지 않았고 dataset이 활성인 primary를 먼저 본다(#1575 철회·461 master 보호와 같은 판정). 대표가
+  바뀌면(병합·연결 삭제·철회·철회 해제·dataset 비활성/재활성) 같은 적재·병합·은퇴 transaction 끝에서 새 대표의 값으로
+  다시 투영한다. 재투영은 항목마다 실패를 격리한다 — 실패한 Feature는 대기열에 `attempts`·`last_error`를 남기고
+  적재는 계속된다(5회 실패하면 보류, 하루 뒤 재시도).
 - 병합된 원천을 다시 적재하면 그 관측이 loser뿐 아니라 master에도 간다(master의 대표면 base, 아니면 보조 관측).
-- 배포(462)가 기존 다중 원천 Feature(prod 817)의 보조 관측을 채우고 base가 섞인 Feature(prod 1)를 다시 투영한다.
-  공개 API·OpenAPI 변경 없음.
+- 비대표 원천의 관측도 registry 검증을 먼저 통과해야 보조 관측에 남는다.
+- 적재 결과·Dagster metadata에 `secondary_observed`(보조 관측으로 간 쓰기 — `features_updated`에서 뺐다)와
+  `base_reprojected`·`base_reprojection_skipped`·`base_reprojection_failed`. 비대표 원천의 행에는 지오코딩 스탬프를 남기지
+  않는다. 추적 질의 `docs/runbooks/representative-source-base.md`.
+- 배포(462 — Manager migration one-shot, full writer drain 필수)가 기존 다중 원천 Feature(prod 817)의 보조 관측을 채우고
+  base가 섞인 Feature를 다시 투영한다. prod의 섞인 1건(해수욕장)은 대표 원천의 관측이 어디에도 없어 고치지 못하고
+  `NOTICE`로 남긴다 — #1583 해수욕장 적재가 그 base를 대표 값으로 쓴다.
+- **공개 계약: 스키마 불변, 응답 값 변경 있음.** OpenAPI·필드 모양은 그대로다. 다중 원천 Feature의 이름·좌표·주소·분류·
+  방문 안내·urls가 "마지막에 쓴 원천" 대신 대표 원천 값이 되고(ETag도 바뀐다), 대표 원천이 철회되거나 dataset이
+  비활성이 되면 다른 살아 있는 원천 값으로, 병합에서 loser 연결이 더 오래됐으면 master 값이 loser 원천 값으로 바뀔 수
+  있다. PinVi 재vendor는 필요 없다.
 
 ## 2026-11-29 — 국가유산 장소 이미지(유형 미확인, 내부 테스트 단계 — ADR-126 개정)
 

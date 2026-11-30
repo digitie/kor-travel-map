@@ -232,5 +232,86 @@ async def test_462_reprojects_a_mixed_master_and_keeps_the_secondary(
             "WHERE feature_id=$1::uuid",
             claim_of_a,
         ) == 0
+        # 정리 drain이 대기열을 비웠다(실패 항목 없음).
+        assert await connection.fetchval(
+            "SELECT count(*) FROM feature.feature_base_reprojection_queue"
+        ) == 0
+    finally:
+        await connection.close()
+
+
+async def test_462_leaves_a_mixed_master_without_any_representative_observation(
+    db_at_461: tuple[Config, str],
+) -> None:
+    """prod 2026-11-29 1건의 위상 — 대표 원천의 base를 비대표가 전부 덮었고 다른 Feature에도 없다.
+
+    462는 대표의 관측을 어디서도 찾지 못해 base를 그대로 둔다(NOTICE로 건수만 남긴다). 비대표의
+    값은 보조 관측으로 채워 두므로, 대표 원천의 다음 적재가 base를 쓰면 섞임이 풀리고 비대표 값은
+    잃지 않는다.
+    """
+    config, superuser_dsn = db_at_461
+    connection = await _connect(superuser_dsn)
+    try:
+        async with connection.transaction():
+            a = await _source(connection, "a")
+            b = await _source(connection, "b")
+        master = await _feature(connection)
+        await _link(connection, master, a, 0)
+        await _link(connection, master, b, 1)
+        a_values = {"core.name": "해수욕장", "place.facility_info": {"visitor_info": {"x": "A"}}}
+        b_values = {
+            "core.name": "해수욕장(관광지)",
+            "place.facility_info": {"visitor_info": {"x": "B"}},
+        }
+        async with connection.transaction():
+            await _patch(connection, master, a, a_values)
+            # 461: gate가 없어 비대표 B가 대표 A의 base 행을 전부 덮는다.
+            await _patch(connection, master, b, b_values)
+
+        with alembic_schema_owner_role():
+            await asyncio.to_thread(command.upgrade, config, _AFTER)
+
+        # 대표 A의 관측이 어디에도 없다 — base는 B 값 그대로(고치지 못한 1건).
+        assert await connection.fetchval(
+            "SELECT name FROM feature.features WHERE feature_id=$1::uuid", master
+        ) == "해수욕장(관광지)"
+        assert await connection.fetchval(
+            "SELECT source_entity_key FROM feature.feature_primary_sources "
+            "WHERE feature_id=$1::uuid",
+            master,
+        ) == a["entity"]
+        kept = await connection.fetchrow(
+            "SELECT field_values FROM feature.feature_secondary_source_fields "
+            "WHERE feature_id=$1::uuid AND source_entity_key=$2",
+            master,
+            b["entity"],
+        )
+        assert kept is not None
+        assert json.loads(kept["field_values"]) == b_values
+        # 건너뛴 항목은 대기열에 남기지 않는다(다음 대표 관측이 쓴다).
+        assert await connection.fetchval(
+            "SELECT count(*) FROM feature.feature_base_reprojection_queue"
+        ) == 0
+
+        # 대표 A의 다음 적재(prod: #1583 해수욕장 변환 변경 뒤 첫 run)가 base를 쓴다.
+        async with connection.transaction():
+            await _patch(connection, master, a, a_values)
+        assert await connection.fetchval(
+            "SELECT name FROM feature.features WHERE feature_id=$1::uuid", master
+        ) == "해수욕장"
+        owners = await connection.fetch(
+            "SELECT DISTINCT source_entity_key FROM feature.feature_base_field_values "
+            "WHERE feature_id=$1::uuid",
+            master,
+        )
+        assert [row["source_entity_key"] for row in owners] == [a["entity"]]
+        kept = await connection.fetchrow(
+            "SELECT field_values FROM feature.feature_secondary_source_fields "
+            "WHERE feature_id=$1::uuid AND source_entity_key=$2",
+            master,
+            b["entity"],
+        )
+        assert kept is not None
+        assert json.loads(kept["field_values"]) == b_values
     finally:
         await connection.close()

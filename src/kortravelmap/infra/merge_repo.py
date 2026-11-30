@@ -1097,7 +1097,8 @@ async def apply_feature_merge(
         )
         queue_updated = bool(result.fetchall())
     # loser 연결이 더 오래됐으면 master의 대표가 loser 원천이 된다 — base도 따라간다(ADR-133).
-    await drain_base_reprojection(session)
+    # 결과(재투영·건너뜀·실패 수)는 drain이 로그로 남긴다.
+    await drain_base_reprojection(session, caller="apply_feature_merge")
     return MergeOutcome(
         master_feature_id=master_id,
         loser_feature_id=loser_id,

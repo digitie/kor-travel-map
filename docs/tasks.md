@@ -288,6 +288,22 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   #1587(위키백과 보조 안내) 계약이 머지된 뒤 비대표 primary 원천의 `visitor_info`를 같은 목록에 더한다. 조건은 acceptance.
 
+- [ ] T-REPSRC-F11 — **정합성 검사 F11: base에 대표가 아닌 연결 원천 값(ADR-133 "확인" 첫 질의)**
+
+  ADR-133 리뷰 후속(등록만). 정합성 job에 넣어 0이 아닌 날을 보고한다. 조건은 acceptance.
+
+- [ ] T-REPSRC-QUEUE-AGE — **재투영 대기열 나이·보류 행 감시(ADR-133)**
+
+  ADR-133 리뷰 후속(등록만). 오래 남은 행·`attempts` 5 이상 보류 행을 경보로 낸다. 조건은 acceptance.
+
+- [ ] T-REPSRC-ADMIN-PROVENANCE — **관리자 API에 field별 base 출처(대표 원천·보조 관측) 노출(ADR-133)**
+
+  ADR-133 리뷰 후속(등록만). 지금은 runbook `representative-source-base.md`의 SQL로만 본다. 조건은 acceptance.
+
+- [ ] T-REPSRC-FANOUT-BATCH — **ADR-133 fan-out 왕복을 chunk 단위로 묶기**
+
+  ADR-133 리뷰 후속(등록만). 지금은 바뀐 행마다 색인 조회 한 번 + 대상마다 procedure 한 번이다. 조건은 acceptance.
+
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전
