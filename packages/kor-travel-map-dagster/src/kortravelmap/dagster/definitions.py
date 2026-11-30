@@ -99,6 +99,7 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "transport_airports",
     "visitkorea_festivals",
     "visitkorea_tourist_attractions",
+    "tourapi_gocamping",
     "kor_travel_concierge_youtube_features",
     "provider_upstream_retry_budget_minimum",
     "provider_upstream_retry_budget_percent",

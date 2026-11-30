@@ -161,6 +161,8 @@ __all__ = [
     "fetch_transport_rest_area_fuel_prices",
     "fetch_transport_rest_areas",
     "fetch_transport_rest_areas_linked",
+    "fetch_tourapi_gocamping_sites",
+    "TourApiGoCampingSnapshotIncomplete",
     "fetch_visitkorea_festivals",
     "fetch_visitkorea_attraction_details",
     "fetch_visitkorea_detail_ops",
@@ -3178,3 +3180,98 @@ async def fetch_tourapi_photo_gallery_rows(
             f"관광사진 목록 선언 {declared}건 중 고유 {len(seen)}건 — 불완전"
         )
     return rows
+#: 고캠핑 ``basedList`` 페이지 크기·run 페이지 상한(ADR-129). 2026-11-29 운영 키 3,133건 = 4호출.
+#: 상한은 그 두 배다 — 장부가 없는 실행(큐 runner)은 이 상한이 run을 묶는다(ADR-129 결정 1).
+TOURAPI_GOCAMPING_PAGE_SIZE: Final = 1000
+TOURAPI_GOCAMPING_MAX_PAGES: Final = 8
+
+
+class TourApiGoCampingSnapshotIncomplete(RuntimeError):
+    """고캠핑 목록이 완전하지 않다(선언보다 짧거나 순회 중 바뀌었다) — 은퇴 적재 전에 멈춘다."""
+
+
+async def fetch_tourapi_gocamping_sites(
+    settings: KorTravelMapSettings,
+    *,
+    before_call: Callable[[], None] | None = None,
+) -> AsyncIterator[Mapping[str, Any]]:
+    """TourAPI 고캠핑 ``basedList`` 전량의 원문 행(ADR-129 결정 10).
+
+    data.go.kr 서비스키에 "한국관광공사_고캠핑 정보 조회서비스_GW"(15101933)가 활용신청돼 있어야
+    한다. ``TourApiHubClient.call("gocamping", "basedList", …)``의 원문 행 dict를 그대로 낸다(값은
+    문자열). ``before_call``은 원천 호출 **직전마다**(재시도 포함) 불린다 — asset이 하루 장부에 한
+    건씩 예약하고, 남은 몫이 없으면 예외로 호출을 막는다(``assets.tourapi_list_call_guard``).
+
+    이 dataset은 목록에 없는 캠핑장을 은퇴시키므로 목록이 완전해야 한다. 다음이면
+    :class:`TourApiGoCampingSnapshotIncomplete`로 실패한다.
+
+    - 응답에 ``totalCount``가 없다(선언 없이 완전성을 말할 수 없다).
+    - 페이지마다 받은 ``totalCount``가 한 번이라도 다르다(순회 중 등록·삭제로 목록이 밀렸다).
+    - 목록이 비었거나 고유 ``contentId`` 수가 선언 건수보다 적다.
+    """
+    api_key = _visitkorea_service_key(settings, "gocamping")
+    visitkorea = cast(Any, importlib.import_module("visitkorea"))
+    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    budget = provider_call_retry_budget(settings, expected_calls=TOURAPI_GOCAMPING_MAX_PAGES)
+    declared: list[int] = []
+    seen: set[str] = set()
+
+    async def _call(page_no: int) -> Any:
+        if before_call is not None:
+            before_call()
+        return await hub.call(
+            "gocamping",
+            "basedList",
+            page_no=page_no,
+            num_of_rows=TOURAPI_GOCAMPING_PAGE_SIZE,
+        )
+
+    async def _page(page_no: int) -> ProviderPage:
+        page = await provider_call_with_retry(
+            partial(_call, page_no),
+            label=f"tourapi gocamping basedList p{page_no}",
+            budget=budget,
+            count_retries=True,
+        )
+        raw = getattr(page, "raw", None)
+        if not isinstance(raw, Mapping) or raw.get("totalCount") in (None, ""):
+            # provider는 totalCount가 없으면 받은 행 수로 채운다 — 선언이 없으면 완전성을 모른다.
+            raise TourApiGoCampingSnapshotIncomplete("TourAPI 고캠핑: 응답에 totalCount가 없다.")
+        declared.append(int(page.total_count))
+        return ProviderPage(
+            items=list(page.items), total_count=page.total_count, fingerprint=raw
+        )
+
+    try:
+        async for row in aiter_paginated_items(
+            _page,
+            num_of_rows=TOURAPI_GOCAMPING_PAGE_SIZE,
+            label="tourapi gocamping basedList",
+            absolute_max_pages=TOURAPI_GOCAMPING_MAX_PAGES,
+            warn=_LOGGER.warning,
+        ):
+            if not isinstance(row, Mapping):
+                raise TourApiGoCampingSnapshotIncomplete(
+                    f"TourAPI 고캠핑: 행 모양이 dict가 아니다({type(row).__name__})."
+                )
+            content_id = str(row.get("contentId") or "").strip()
+            if content_id:
+                seen.add(content_id)
+            yield row
+    finally:
+        await hub.aclose()
+    if len(set(declared)) > 1:
+        raise TourApiGoCampingSnapshotIncomplete(
+            f"TourAPI 고캠핑: 순회 중 선언 건수가 바뀌었다({min(declared)}~{max(declared)}) — "
+            "밀린 목록으로 은퇴시키지 않는다."
+        )
+    expected = max(declared, default=0)
+    if expected == 0 or not seen:
+        raise TourApiGoCampingSnapshotIncomplete(
+            "TourAPI 고캠핑: 목록이 비었다 — 전체를 은퇴시키지 않는다(활용신청·원천 상태 확인)."
+        )
+    if len(seen) < expected:
+        raise TourApiGoCampingSnapshotIncomplete(
+            f"TourAPI 고캠핑: 선언 {expected}건 중 고유 {len(seen)}건만 받았다 — 부분 snapshot으로 "
+            "은퇴시키지 않는다."
+        )

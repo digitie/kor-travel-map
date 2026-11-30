@@ -60,6 +60,7 @@ from .assets import (
     run_feature_place_standard_special_streets,
     run_feature_place_standard_tourist_attractions,
     run_feature_place_standard_traditional_markets,
+    run_feature_place_tourapi_gocamping,
     run_feature_place_transport_airports,
     run_feature_place_transport_ferry_ports,
     run_feature_place_transport_fuel_stations,
@@ -94,6 +95,7 @@ from .provider_fetchers import (
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
+    fetch_tourapi_gocamping_sites,
     fetch_transport_airports,
     fetch_transport_ferry_ports,
     fetch_transport_fuel_stations,
@@ -881,6 +883,12 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
             "visitkorea_tourist_attractions", fetch_visitkorea_tourist_attractions
         ),
         asset_key="feature_place_visitkorea_tourist_attractions",
+    ),
+    *_operation_specs(
+        "feature_place_tourapi_gocamping_job",
+        run=run_feature_place_tourapi_gocamping,
+        resources=_records("tourapi_gocamping", fetch_tourapi_gocamping_sites),
+        asset_key="feature_place_tourapi_gocamping",
     ),
     *_operation_specs(
         "feature_place_datagokr_seoul_bookstores_job",

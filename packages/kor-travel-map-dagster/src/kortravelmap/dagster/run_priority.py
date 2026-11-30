@@ -82,6 +82,7 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_notice_krforest_landslide_forecast_issues_job": HOURLY_PRIORITY,  # 하루 6회
     "feature_event_visitkorea_festivals_job": BATCH_PRIORITY,  # 매일
     "feature_place_visitkorea_tourist_attractions_job": BATCH_PRIORITY,  # 매일
+    "feature_place_tourapi_gocamping_job": BATCH_PRIORITY,  # 매주
     "feature_place_transport_fuel_stations_job": BATCH_PRIORITY,  # 매주
     "feature_place_transport_rest_areas_job": BATCH_PRIORITY,  # 매주
     "feature_place_transport_rail_stations_job": BATCH_PRIORITY,  # 매주

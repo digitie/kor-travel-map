@@ -25,6 +25,7 @@ DAGSTER_ASSET_KOREAN_LABELS: Final[dict[str, str]] = {
     "feature_place_standard_city_parks": "도시공원",
     "feature_place_standard_rural_experience_villages": "농어촌체험휴양마을",
     "feature_place_visitkorea_tourist_attractions": "관광지·문화·레포츠(TourAPI)",
+    "feature_place_tourapi_gocamping": "캠핑장(고캠핑)",
     "feature_place_datagokr_file_data": "공공 파일 장소",
     "feature_place_khoa_beaches": "해수욕장",
     "feature_place_transport_airports": "공항",

@@ -239,6 +239,7 @@ _LIVE_PROVIDER_RESOURCE_KEYS = {
     "transport_airports",
     "visitkorea_festivals",
     "visitkorea_tourist_attractions",
+    "tourapi_gocamping",
     "kor_travel_concierge_youtube_features",
     "mcst_culture_records",
 }

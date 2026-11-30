@@ -48,6 +48,7 @@ from .assets import (
     feature_place_standard_special_streets,
     feature_place_standard_tourist_attractions,
     feature_place_standard_traditional_markets,
+    feature_place_tourapi_gocamping,
     feature_place_transport_airports,
     feature_place_transport_ferry_ports,
     feature_place_transport_fuel_stations,
@@ -405,6 +406,14 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         # KST 날짜 장부로 건별 예약).
         cron_schedule="45 4 * * *",
         description="TourAPI 관광지·문화시설·레포츠(12·14·28) place Feature 매일 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_tourapi_gocamping,
+        job_name="feature_place_tourapi_gocamping_job",
+        schedule_name="feature_place_tourapi_gocamping_weekly_schedule",
+        # 캠핑장 목록은 천천히 바뀐다 — 주 1회(월 05:15 KST). 목록 4호출(ADR-129 결정 10).
+        cron_schedule="15 5 * * 1",
+        description="TourAPI 고캠핑 캠핑장 place Feature 주 1회 적재(ADR-129).",
     ),
     *_datagokr_file_data_schedule_specs(),
     FeatureLoadScheduleSpec(

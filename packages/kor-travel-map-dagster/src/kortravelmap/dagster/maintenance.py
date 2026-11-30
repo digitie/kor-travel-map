@@ -259,6 +259,21 @@ _TOURAPI_SCOPE_LIMIT: Final = 40000
 이름을 보지 않는다)와 이름 정규화 캐시가 묶는다."""
 
 
+_TOURAPI_GOCAMPING: Final[Mapping[str, object]] = {
+    "provider": "python-visitkorea-api",
+    "dataset_key": "tourapi_gocamping",
+}
+
+
+def _gocamping_pair(right: Mapping[str, object]) -> Mapping[str, object]:
+    """고캠핑(ADR-129 결정 12) ↔ 같은 캠핑장 범주(0306)를 싣는 원천. 고캠핑은 전부 0306이라 왼쪽은
+    dataset만으로 좁힌다(3천여 건)."""
+    return {
+        "left": {**_TOURAPI_GOCAMPING, "limit": _TOURAPI_SCOPE_LIMIT},
+        "right": {**right, "limit": _TOURAPI_SCOPE_LIMIT},
+    }
+
+
 def _tourapi_pair(
     left_categories: Sequence[str] | None, right: Mapping[str, object]
 ) -> Mapping[str, object]:
@@ -563,6 +578,13 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         _TOURAPI_CAMPGROUND,
         {"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND},
     ),
+    # 고캠핑 캠핑장(ADR-129 결정 12) ↔ 야영장업 인허가(MOIS)·MCST 레저 캠핑·KNPS 야영장·TourAPI
+    # 레포츠 캠핑장. master는 원천 우선순위대로(MOIS 50 > KNPS 45 > TourAPI 30 > MCST 20) — 고캠핑은
+    # provider 기본(30)이라 야영장업 인허가 원장이 이긴다.
+    _gocamping_pair({"provider": "python-mois-api", "categories": _TOURAPI_CAMPGROUND}),
+    _gocamping_pair({"provider": "python-mcst-api", "categories": _TOURAPI_CAMPGROUND}),
+    _gocamping_pair({"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND}),
+    _gocamping_pair({**_TOURAPI_ATTRACTIONS, "categories": _TOURAPI_CAMPGROUND}),
     # 문체부 파일데이터(MCST)가 관광 일반(01000000)으로 싣는 호텔·리조트 ↔ MOIS 숙박 인허가
     # (2026-11-09 감사: "JW 메리어트 호텔 서울"·"켄싱턴호텔 설악"이 MCST 01000000으로 따로 있다).
     # 이 pair는 **검토 큐에 올릴 뿐이다** — 병합은 관리자가 한다. 숙박 분류가 남도록 master는

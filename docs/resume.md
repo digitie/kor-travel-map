@@ -27,6 +27,12 @@
 - 배포 뒤: Manager 배선(Map api·code-server `KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED`, PinVi api `PINVI_WIKIPEDIA_ENABLED`) →
   Dagster `place_wikipedia_supplements` 수동 실행(소량) → 표본 감사(`docs/runbooks/wikipedia-supplements.md` §2) → 오매칭은
   차단 SQL(§3) → 감사가 끝나면 처리량 기본값 재결정·schedule 켜기.
+## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-129, migration 463)
+
+- dataset `tourapi_gocamping` 주 1회(월 05:15, schedule STOPPED로 생김). 이미지 없음(이용 조건 미확인). 장부 `gocamping`,
+  kill switch `KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED`. 다음: 머지 순서대로 migration 재체인(460 뒤 461/462/463) → 회전
+  → `feature_place_tourapi_gocamping_job` 수동 1회(4호출, 운영 중 약 3천 곳) → 로그 "원천 N행 → 운영 중 M곳" 확인 →
+  schedule 켜기 → dedup refresh 뒤 MOIS 야영장업 쌍 검토 큐 확인. `visitor_info.source="gocamping"`은 PinVi 재vendor 대상.
 
 ## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
 

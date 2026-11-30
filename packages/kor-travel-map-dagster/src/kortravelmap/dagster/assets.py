@@ -167,6 +167,11 @@ from kortravelmap.providers.standard_data import (
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
 )
+from kortravelmap.providers.tourapi_gocamping import (
+    DATASET_KEY_TOURAPI_GOCAMPING,
+    GOCAMPING_ENTITY_TYPE,
+    gocamping_sites_to_bundles,
+)
 from kortravelmap.providers.transport_reference_places import (
     ferry_ports_to_bundles,
     rail_stations_to_bundles,
@@ -215,6 +220,7 @@ from .feature_operation_tracking import (
 from .geo_reuse import transform_reusing_stored_geo
 from .mois_chunked_load import MoisLoadPlan, load_mois_license_records_chunked
 from .provider_fetchers import (
+    fetch_tourapi_gocamping_sites,
     fetch_visitkorea_attraction_details,
     fetch_visitkorea_detail_ops,
     fetch_visitkorea_service_members,
@@ -2282,6 +2288,92 @@ async def feature_place_standard_rural_experience_villages(
     )
 
 
+#: 고캠핑의 법정동 미해석 허용 상한 — ``max(이 수, 전체의 1%)``. 캠핑장은 3천여 곳이고 산·해안
+#: 경계에 많아 관광지(30)보다 좁게 둔다. 버린(drop) 행은 snapshot에서 빠져 은퇴한다.
+TOURAPI_GOCAMPING_UNRESOLVED_FLOOR: Final = 15
+
+
+async def run_feature_place_tourapi_gocamping(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    """TourAPI 고캠핑 캠핑장 목록을 place Feature로 적재한다(ADR-129 결정 10~12).
+
+    - kill switch(``KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED``)가 꺼져 있으면 원천을 부르기 전에
+      멈춘다.
+    - Dagster instance가 있는 실행(schedule·수동 launch)은 asset이 직접 받는다 — 원천 호출 직전마다
+      하루 장부(``gocamping``)에 한 건씩 예약하고, 남은 몫이 없으면 부르지 않고 실패한다. 장부가
+      없는 실행(큐 runner의 직접 context)은 records resource로 받고 fetcher 페이지 상한이 묶는다.
+    - 목록 전량을 한 snapshot으로 ``retire_absent_from_snapshot`` 적재한다. 목록이 불완전하면
+      fetcher가 실패시키고(적재·은퇴 없음), 0행·변환 0건도 은퇴 전에 멈춘다.
+    """
+    settings = KorTravelMapSettings()
+    require_tourapi_extra_service_enabled(settings, "gocamping")
+    fetched_at = await _fetched_at(context)
+    guard = tourapi_list_call_guard(
+        context,
+        "gocamping",
+        daily=tourapi_extra_service_daily_budget(settings, "gocamping"),
+    )
+    try:
+        if guard is not None:
+            records: list[Any] = [
+                row async for row in fetch_tourapi_gocamping_sites(settings, before_call=guard)
+            ]
+        else:
+            context.log.warning(
+                "TourAPI 고캠핑: Dagster instance가 없는 실행이라 하루 장부가 없다 — fetcher "
+                "페이지 상한만으로 묶는다(ADR-129 결정 1)."
+            )
+            records = await _record_list(context, "tourapi_gocamping")
+    except TourApiDailyBudgetExhausted as exc:
+        raise Failure(description=str(exc)) from exc
+    if not records:
+        raise Failure(
+            description=(
+                "TourAPI 고캠핑 목록이 0행이다 — 기존 캠핑장을 전부 은퇴시키지 않도록 적재를 "
+                "멈춘다(서비스키 활용신청·원천 상태를 확인할 것)."
+            )
+        )
+    bundles = await _transform_reusing_geo(
+        context,
+        gocamping_sites_to_bundles,
+        records,
+        fetched_at=fetched_at,
+        reverse_geocoder=_reverse_geocoder(context),
+    )
+    _refuse_empty_conversion(bundles, records, replay=False, label="TourAPI 고캠핑")
+    _ensure_geo_resolved_enough(
+        bundles, label="TourAPI 고캠핑", floor=TOURAPI_GOCAMPING_UNRESOLVED_FLOOR
+    )
+    context.log.info(f"TourAPI 고캠핑: 원천 {len(records)}행 → 운영 중 {len(bundles)}곳")
+    return await _load(
+        context,
+        provider=VISITKOREA_PROVIDER_NAME,
+        dataset_key=DATASET_KEY_TOURAPI_GOCAMPING,
+        bundles=bundles,
+        authoritative_snapshot_complete=True,
+        source_entity_type=GOCAMPING_ENTITY_TYPE,
+        retire_absent_from_snapshot=True,
+        record_sync_state=True,
+        geo_applied=GeoApplied(reverse=True, geocode=False),
+        # 법정동을 못 낸 몇 곳(해안·경계) 때문에 run 전체를 되감지 않는다 — 그 수는 위
+        # ``_ensure_geo_resolved_enough``가 먼저 묶는다(관광지와 같은 선택).
+        address_failure_mode="drop",
+    )
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"tourapi_gocamping"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_tourapi_gocamping(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_tourapi_gocamping)
+
+
 async def run_feature_place_datagokr_file_data(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
@@ -2597,6 +2689,7 @@ FEATURE_LOAD_ASSETS: Final = [
     feature_place_standard_city_parks,
     feature_place_standard_rural_experience_villages,
     feature_place_visitkorea_tourist_attractions,
+    feature_place_tourapi_gocamping,
     feature_place_datagokr_file_data,
     feature_place_khoa_beaches,
     feature_place_transport_airports,

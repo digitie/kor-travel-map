@@ -282,6 +282,11 @@
       "date": "2026-11-29",
       "task": "ADR-130 관광사진 장소 이미지",
       "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `tourapi_photo_gallery`를 더했다(원천 방문 안내가 없는 place에 관광사진 갤러리 이미지만 붙일 때의 읽기 투영). `GET /v1/features/{feature_id}`의 `visitor_info.images`는 원천 이미지 뒤에 관광사진 갤러리 이미지(공공누리 제1유형, 출처 `한국관광공사 (촬영자)`)가 붙을 수 있고, 그런 place만 ETag에 갤러리 digest가 섞인다. 기존 필드·경로 불변. PinVi user+admin 재vendor 대상이다(모르는 enum 값은 무시 — ADR-126 결정 1)."
+    },
+    {
+      "date": "2026-11-29",
+      "task": "ADR-129 고캠핑 캠핑장 place",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `gocamping`을 더했다(고캠핑 캠핑장 place의 방문 안내 — 이미지 없음, 이용 조건 미확인 fail-closed). 기존 필드·경로 불변. PinVi user+admin 재vendor 대상이다(모르는 enum 값은 무시 — ADR-126 결정 1)."
     }
   ],
   "surfaces": {
@@ -458,6 +463,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "PlaceVisitorInfo.source enum += tourapi_photo_gallery — visitor_info.images 뒤에 관광사진 갤러리 이미지 투영, 갤러리가 있는 place만 ETag digest",
           "basis": "ADR-130 결정 8: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.source enum += gocamping — 고캠핑 캠핑장 place 방문 안내(이미지 없음)",
+          "basis": "ADR-129 결정 11: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
         }
       ],
       "status_changes": [
@@ -1025,6 +1035,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "PlaceVisitorInfo.source enum += tourapi_photo_gallery — visitor_info.images 뒤에 관광사진 갤러리 이미지 투영, 갤러리가 있는 place만 ETag digest",
           "basis": "ADR-130 결정 8: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.source enum += gocamping — 고캠핑 캠핑장 place 방문 안내(이미지 없음)",
+          "basis": "ADR-129 결정 11: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
         }
       ],
       "status_changes": [

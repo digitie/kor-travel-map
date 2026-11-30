@@ -85,6 +85,7 @@ from .provider_fetchers import (
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
+    fetch_tourapi_gocamping_sites,
     fetch_transport_airports,
     fetch_transport_ferry_ports,
     fetch_transport_fuel_stations,
@@ -363,6 +364,17 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         setting_names=("data_go_kr_service_key",),
         source_env_names=("DATA_GO_KR_SERVICE_KEY",),
         note="TourAPI 관광지·문화시설·레포츠(12·14·28) 1차 place — 상세는 예산 안에서 받는다.",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="tourapi_gocamping",
+        provider_package="python-visitkorea-api",
+        dataset_key="tourapi_gocamping",
+        setting_names=("data_go_kr_service_key",),
+        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
+        note=(
+            "TourAPI 고캠핑(GoCamping basedList) 캠핑장 place(ADR-129). Dagster run은 asset이 "
+            "하루 장부와 함께 직접 받고, 이 resource는 장부 없는 큐 runner 실행에서 쓴다."
+        ),
     ),
     ProviderRecordResourceSpec(
         resource_key="kor_travel_concierge_youtube_features",
@@ -1100,6 +1112,14 @@ PROVIDER_RECORD_RESOURCE_DEFINITIONS["visitkorea_tourist_attractions"] = (
         fetch_visitkorea_tourist_attractions,
         replay=ReplaySource(VISITKOREA_PROVIDER_NAME, DATASET_KEY_VISITKOREA_ATTRACTIONS),
     )
+)
+
+_TOURAPI_GOCAMPING_SPEC: ProviderRecordResourceSpec = next(
+    spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "tourapi_gocamping"
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["tourapi_gocamping"] = build_provider_record_live_resource(
+    _TOURAPI_GOCAMPING_SPEC,
+    fetch_tourapi_gocamping_sites,
 )
 
 _KOR_TRAVEL_CONCIERGE_YOUTUBE_FEATURES_SPEC: ProviderRecordResourceSpec = next(

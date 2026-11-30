@@ -89,6 +89,13 @@
   적재가 저장값에서도 지운다. 켜져 있으면 적재가 장소마다 이미지 목록 API를 1콜 더 부른다.
 - python-krheritage-api 핀 `e1b346f7` → `1dd6702d`(provider PR#13, 0.1.2 — typed `search.images()`).
 
+## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-129)
+
+- 새 dataset `tourapi_gocamping`(migration `463_tourapi_gocamping_dataset`): 고캠핑 운영 중 캠핑장을 0306 분류 place로
+  주 1회 적재한다. 방문 안내(`visitor_info.source="gocamping"` — additive enum)에 소개·운영기간·부대시설·사이트 수·예약·
+  애완동물 출입을 싣고 이미지는 싣지 않는다(이용 조건 미확인).
+- env `KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED`(기본 true)·`_DAILY_BUDGET`(기본 900, KST 날짜별 장부).
+
 ## 2026-11-29 — TourAPI 관광사진으로 장소 이미지 보강(ADR-130)
 
 - 한국관광공사 관광사진 갤러리(공공누리 제1유형)의 제목별 대표 사진을 공개 place에 제목·촬영장소로 매칭해(모호하면 담지

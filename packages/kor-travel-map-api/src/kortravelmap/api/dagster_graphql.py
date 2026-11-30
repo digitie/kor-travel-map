@@ -101,6 +101,7 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "feature_place_standard_city_parks_monthly_schedule": "50 5 5 * *",
     "feature_place_standard_rural_experience_villages_monthly_schedule": "55 5 5 * *",
     "feature_place_visitkorea_tourist_attractions_daily_schedule": "45 4 * * *",
+    "feature_place_tourapi_gocamping_weekly_schedule": "15 5 * * 1",
     "feature_place_datagokr_seoul_bookstores_monthly_schedule": "52 4 4 * *",
     "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_monthly_schedule": "53 4 4 * *",
     "feature_place_datagokr_ansan_world_restaurants_monthly_schedule": "54 4 4 * *",

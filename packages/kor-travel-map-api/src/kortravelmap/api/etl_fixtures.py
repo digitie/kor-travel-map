@@ -68,6 +68,7 @@ from kortravelmap.providers.standard_data import (
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
 )
+from kortravelmap.providers.tourapi_gocamping import gocamping_sites_to_bundles
 from kortravelmap.providers.transport_reference_places import (
     ferry_ports_to_bundles,
     rail_stations_to_bundles,
@@ -911,6 +912,50 @@ async def _convert_tourapi_attractions(items: Sequence[Any]) -> list[Any]:
     return [b.model_dump(mode="json") for b in bundles]
 
 
+def _gocamping_fixture() -> Sequence[dict[str, str]]:
+    """고캠핑 ``basedList`` 원문 행(값은 문자열 — 2026-11-29 실호출 모양, 매뉴얼 표본 값)."""
+    return [
+        {
+            "contentId": "4",
+            "facltNm": "(주)디노담양힐링파크 지점",
+            "lineIntro": "담양 힐링파크에서 일상 속 쌓인 스트레스를 풀어보자",
+            "intro": "담양군 봉산면 기곡리에 위치한 힐링파크 담양점은 물놀이시설이 잘 갖추어졌다.",
+            "manageSttus": "운영",
+            "induty": "일반야영장,카라반,글램핑",
+            "lctCl": "호수",
+            "doNm": "전라남도",
+            "sigunguNm": "담양군",
+            "zipcode": "57371",
+            "addr1": "전남 담양군 봉산면 탄금길 9-26",
+            "addr2": "",
+            "mapX": "126.9609528",
+            "mapY": "35.2714369",
+            "tel": "061-383-5155",
+            "homepage": "https://healingpark.modoo.at/",
+            "resveUrl": "https://healingpark.modoo.at/",
+            "resveCl": "전화",
+            "gnrlSiteCo": "2",
+            "autoSiteCo": "0",
+            "glampSiteCo": "22",
+            "caravSiteCo": "2",
+            "indvdlCaravSiteCo": "0",
+            "operPdCl": "봄,여름,가을,겨울",
+            "operDeCl": "평일+주말",
+            "sbrsCl": "전기,무선인터넷,장작판매",
+            "posblFcltyCl": "운동장,강/물놀이,농어촌체험시설",
+            "animalCmgCl": "불가능",
+            "firstImageUrl": "https://gocamping.or.kr/upload/camp/4/thumb/thumb_720_4548.jpg",
+            "createdtime": "2022-08-01 23:17:22",
+            "modifiedtime": "2022-08-01 23:17:22",
+        },
+    ]
+
+
+async def _convert_gocamping(items: Sequence[Any]) -> list[Any]:
+    bundles = await gocamping_sites_to_bundles(items, fetched_at=_now())
+    return [b.model_dump(mode="json") for b in bundles]
+
+
 @dataclass(frozen=True)
 class _Beach:
     """`OceanBeachInfoItem` Protocol 준수 (provider `OceanBeachInfo`)."""
@@ -1212,6 +1257,14 @@ FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
         description="TourAPI 관광지·문화시설·레포츠(12·14·28) → place Feature (#1459).",
         build_fixture=_tourapi_attraction_fixture,
         convert=_convert_tourapi_attractions,
+    ),
+    EtlFixtureEntry(
+        provider="python-visitkorea-api",
+        dataset="tourapi_gocamping",
+        variant="FeatureBundle",
+        description="TourAPI 고캠핑 캠핑장 → place Feature (ADR-129, 이미지 없음).",
+        build_fixture=_gocamping_fixture,
+        convert=_convert_gocamping,
     ),
     EtlFixtureEntry(
         provider="python-visitkorea-api",
