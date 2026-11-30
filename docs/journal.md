@@ -12,6 +12,12 @@
 - provider 핀 `ec5df89`(PR#25 브랜치 head — main 핀 `372b507`의 PR#24 `detailImage2` 수정을 되돌리는 회귀) → `4074e2b`(PR#25 머지
   커밋, PR#24 포함). pyproject·ci.yml·provider 표면 manifest·provider-contract.
 - migration은 #1585 뒤 임시 465(최종 467은 #1588·#1587 머지 뒤).
+- admin e2e(live, 소유자 지시 2026-11-30): 세 PR의 admin frontend 변경은 재생성 `src/api/types.ts`뿐이다(소스 변경 없음).
+  WSL 격리 스택(PostGIS 2g·head 465 + 고캠핑·두루누비 fixture·관광사진 시드, API local-dev, UI 이미지 1.5g)에서 Playwright
+  v1.64.1 컨테이너(3g, worker 1)로 파일별 실행: 새 `tourapi-extra-services.live.spec.ts` 7/7(데이터셋 그리드 두 행, 고캠핑·두루누비
+  fixture 미리보기, 두루누비 Route 패널 `walking_course`·`cycling_course`, 휴장 캠핑장 active·`manage_status`, 공개 상세 관광사진
+  제1유형·같은 이름 음식점 제외), `features-detail.live` 49 passed·210 skipped(표본 kind 없음), `features-list.live` 323 passed·
+  8 failed(페이지 넘김 — 시드 8건뿐이라 '다음'이 비활성, prod 1.09M 전제의 데이터 부족).
 
 ## 2026-11-30 — TourAPI 고캠핑(#1585) 적대 리뷰 2건 반영
 
