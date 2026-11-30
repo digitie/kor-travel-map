@@ -92,7 +92,7 @@
 ## 2026-11-29 — TourAPI 관광사진으로 장소 이미지 보강(ADR-130)
 
 - 한국관광공사 관광사진 갤러리(공공누리 제1유형)의 제목별 대표 사진을 공개 place에 제목·촬영장소로 매칭해(모호하면 담지
-  않음) `feature.place_gallery_images`(migration 462)에 둔다. 공개 `GET /v1/features/{id}`의 `visitor_info.images`가 원천
+  않음) `feature.place_gallery_images`(migration `place_gallery_images`)에 둔다. 공개 `GET /v1/features/{id}`의 `visitor_info.images`가 원천
   이미지 뒤에 갤러리 사진(출처 `한국관광공사 (촬영자)`)을 잇는다. 원천 안내가 없는 place는 `source="tourapi_photo_gallery"`.
 - Dagster `tourapi_photo_gallery_images_job`(주 1회, 기본 STOPPED). kill switch·하루 상한 env
   `KOR_TRAVEL_MAP_TOURAPI_{PHOTO_GALLERY,GOCAMPING,DURUNUBI}_{ENABLED,DAILY_BUDGET}`.
