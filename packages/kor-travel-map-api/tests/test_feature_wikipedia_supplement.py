@@ -85,7 +85,12 @@ def _client(monkeypatch: pytest.MonkeyPatch, *, kind: str = "place") -> Iterator
     async def _attributes(_session: Any, _feature_id: str, *, public_only: bool) -> tuple[()]:
         return ()
 
+    async def _gallery(_session: Any, _feature_id: str) -> list[Any]:
+        # 관광사진 갤러리 표(ADR-130)도 place 상세가 읽는다 — 이 시험은 갤러리 없음으로 둔다.
+        return []
+
     monkeypatch.setattr(features_mod.feature_repo, "get_public_feature_row", _feature_row)
+    monkeypatch.setattr(features_mod.place_gallery_repo, "list_place_gallery_images", _gallery)
     monkeypatch.setattr(
         features_mod.curation_repo, "list_curation_items_by_feature_ids", _curations
     )

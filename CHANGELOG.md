@@ -44,6 +44,11 @@
   `…_UNMATCHED_RECHECK_DAYS`(180)·`…_REQUEST_INTERVAL_SECONDS`(0.5, 하한 0.2)·`…_REVISION_SETTLE_HOURS`(48)·
   `…_USER_AGENT`(이메일 금지). 이미지 constraints에 `httpx`·`tenacity`·`click` 정확 핀.
 - 운영 절차 `docs/runbooks/wikipedia-supplements.md`(수동 실행·표본 감사·차단 SQL·끄기).
+## 2026-11-30 — TourAPI 관광사진 리뷰 반영(ADR-130)
+
+- 관광사진 매칭 후보를 관광 분류(`01`·`0303`)로 좁혔다 — 같은 이름 음식점·숙박업소에 사진이 붙지 않는다.
+- 공개 상세 읽기 kill switch `KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED`(api, 기본 true, 끄면 ETag도 바뀐다).
+- 목록 원문 `totalCount` 필수·급감 가드(20%)·같은 사진(CMS 경로 차이) 접기. 재시도로 낫지 않는 실패는 step 재시도 없음.
 
 ## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
 
@@ -83,6 +88,14 @@
 - 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`(기본 true): 끄면 공개 상세가 즉시 빈 목록을 내고 다음 국가유산
   적재가 저장값에서도 지운다. 켜져 있으면 적재가 장소마다 이미지 목록 API를 1콜 더 부른다.
 - python-krheritage-api 핀 `e1b346f7` → `1dd6702d`(provider PR#13, 0.1.2 — typed `search.images()`).
+
+## 2026-11-29 — TourAPI 관광사진으로 장소 이미지 보강(ADR-130)
+
+- 한국관광공사 관광사진 갤러리(공공누리 제1유형)의 제목별 대표 사진을 공개 place에 제목·촬영장소로 매칭해(모호하면 담지
+  않음) `feature.place_gallery_images`(migration `place_gallery_images`)에 둔다. 공개 `GET /v1/features/{id}`의 `visitor_info.images`가 원천
+  이미지 뒤에 갤러리 사진(출처 `한국관광공사 (촬영자)`)을 잇는다. 원천 안내가 없는 place는 `source="tourapi_photo_gallery"`.
+- Dagster `tourapi_photo_gallery_images_job`(주 1회, 기본 STOPPED). kill switch·하루 상한 env
+  `KOR_TRAVEL_MAP_TOURAPI_{PHOTO_GALLERY,GOCAMPING,DURUNUBI}_{ENABLED,DAILY_BUDGET}`.
 
 ## 2026-11-29 — provider 철회 영속과 등산 코스 은퇴 후속(alembic 461, ADR-128 개정)
 

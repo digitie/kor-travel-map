@@ -2168,6 +2168,54 @@ class PlaceWikipediaBlockRow(Base):
     )
 
 
+class PlaceGalleryImageRow(Base):
+    """``feature.place_gallery_images`` — 관광사진 장소 이미지(ADR-130).
+
+    migration은 ``place_gallery_images`` revision이다(번호는 머지 순서로 정해진다).
+
+    한국관광공사 관광사진 갤러리 사진 ↔ 공개 place 매칭 결과다. Feature 밖 파생 표라 원천 소유
+    ``visitor_info``를 건드리지 않고, 공개 상세가 읽을 때 ``visitor_info.images`` 뒤에 잇는다.
+    갱신은 ``infra.place_gallery_repo.replace_place_gallery_images``(전량 교체)가 한다.
+    ``feature.features`` FK는 두지 않는다(검색 인지도 표와 같다).
+    """
+
+    __tablename__ = "place_gallery_images"
+    __table_args__ = (
+        CheckConstraint(
+            "position BETWEEN 0 AND 29",
+            name=conv("ck_place_gallery_images_position"),
+        ),
+        CheckConstraint(
+            "image_url ~ '^https?://'",
+            name=conv("ck_place_gallery_images_url"),
+        ),
+        CheckConstraint(
+            "photography_month IS NULL OR photography_month ~ '^[0-9]{6}$'",
+            name=conv("ck_place_gallery_images_month"),
+        ),
+        CheckConstraint(
+            "jsonb_typeof(match_evidence) = 'object'",
+            name=conv("ck_place_gallery_images_evidence"),
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    gallery_content_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    image_url: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    photographer: Mapped[str | None] = mapped_column(Text)
+    photography_month: Mapped[str | None] = mapped_column(Text)
+    photography_location: Mapped[str | None] = mapped_column(Text)
+    source_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    match_rule: Mapped[str] = mapped_column(Text, nullable=False)
+    match_evidence: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    refreshed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class FeatureClusterPointRow(Base):
     """``feature.feature_cluster_points`` — 저배율 집계 전용 좁은 표(migration 455, T-READ-10).
 

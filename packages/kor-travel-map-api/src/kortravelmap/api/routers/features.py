@@ -46,12 +46,14 @@ from kortravelmap.core.exceptions import (
 from kortravelmap.core.sync_scope import MAX_EXTERNAL_SYSTEM_NAME_LENGTH
 from kortravelmap.dto import VISITOR_INFO_KEY, PlaceVisitorInfo, PlaceVisitorSupplement
 from kortravelmap.dto.area import AreaKind
+from kortravelmap.dto.visitor_info import PlaceImage
 from kortravelmap.infra import (
     curation_repo,
     feature_identity,
     feature_repo,
     observation_repo,
     place_attribute_repo,
+    place_gallery_repo,
     price_repo,
     route_summary_repo,
     wikipedia_repo,
@@ -63,6 +65,7 @@ from kortravelmap.infra.poi_cache_target_repo import (
 )
 from kortravelmap.infra.public_read_budget import apply_public_read_budget
 from kortravelmap.infra.sqlstate import sqlstate_of
+from kortravelmap.providers.tourapi_photo_gallery import gallery_place_image, with_gallery_images
 from kortravelmap.providers.visitkorea import festival_visitor_info
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import (
@@ -1126,6 +1129,57 @@ def _public_visitor_info(info: PlaceVisitorInfo) -> PlaceVisitorInfo | None:
     return None if stripped.is_empty() else stripped
 
 
+#: 관광사진 갤러리 이미지를 공개에서 뺀 읽기 투영 판(ADR-130 결정 8 읽기 kill switch) — 저장 표는
+#: 그대로인데 본문이 바뀌므로 place ETag에 섞는다(국가유산 유형 미확인 이미지 감춤과 같은 패턴).
+_GALLERY_OFF_PROJECTION: Final = "gallery-images-off-v1"
+
+
+@functools.cache
+def _gallery_images_public() -> bool:
+    """``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED``(ADR-130 결정 8).
+
+    컨테이너 env는 기동 뒤 바뀌지 않으므로 프로세스에 한 번 읽는다. 끄면 공개 상세가 갤러리 표를
+    읽지 않고(저장값은 그대로, dagster kill switch와 별개) 바로 원천 이미지만 낸다.
+    """
+    return KorTravelMapSettings().tourapi_photo_gallery_public_enabled
+
+
+def _gallery_off_digest(digest: str | None) -> str:
+    """속성·투영 digest(없으면 빈 값)에 '관광사진 감춤' 투영 판을 섞은 16자 hex."""
+    return hashlib.sha256(f"{digest or ''}|{_GALLERY_OFF_PROJECTION}".encode()).hexdigest()[:16]
+
+
+def _gallery_digest(digest: str | None, gallery_digest: str | None) -> str | None:
+    """속성·투영 digest에 관광사진 digest를 섞은 16자 hex(갤러리가 없으면 입력 그대로)."""
+    if gallery_digest is None:
+        return digest
+    return hashlib.sha256(f"{digest or ''}|gallery:{gallery_digest}".encode()).hexdigest()[:16]
+
+
+def _visitor_info_with_gallery(
+    info: PlaceVisitorInfo | None, gallery: Sequence[place_gallery_repo.PlaceGalleryImage]
+) -> PlaceVisitorInfo | None:
+    """원천 방문 안내 이미지 뒤에 관광사진 이미지를 잇는다(ADR-130 결정 8).
+
+    저장 행이 모델에 맞지 않으면(쓰기 경로가 정본이라 없어야 한다) 그 행만 빼고 경고한다 — 공개
+    응답을 500으로 깨지 않는다.
+    """
+    images: list[PlaceImage] = []
+    for item in gallery:
+        try:
+            images.append(
+                gallery_place_image(
+                    image_url=item.image_url, title=item.title, photographer=item.photographer
+                )
+            )
+        except ValidationError:
+            _LOGGER.warning(
+                "관광사진 저장 행이 모델에 맞지 않아 뺀다: gallery_content_id=%s",
+                item.gallery_content_id,
+            )
+    return with_gallery_images(info, images)
+
+
 def _wikipedia_enabled(request: Request) -> bool:
     """ADR-131 kill switch. lifespan이 읽어 둔 값, 없으면(시험 등) 설정을 직접 읽는다."""
     enabled = getattr(request.app.state, "wikipedia_enabled", None)
@@ -1929,14 +1983,26 @@ async def get_feature(
     )
     if wikipedia is not None:
         digest = _supplement_digest(digest, wikipedia.digest)
+    gallery: list[place_gallery_repo.PlaceGalleryImage] = []
+    if row["kind"] == "place":
+        if _gallery_images_public():
+            # 관광사진 이미지는 Feature 밖 표에서 row_revision 없이 바뀐다 — 있을 때만 digest를
+            # 섞는다(없으면 ETag가 종전과 같다, ADR-130 결정 8).
+            gallery = await place_gallery_repo.list_place_gallery_images(session, canonical_id)
+            digest = _gallery_digest(digest, place_gallery_repo.place_gallery_digest(gallery))
+        else:
+            # 읽기 kill switch — 표를 읽지 않고, 감춘 본문을 투영 판으로 ETag에 남긴다.
+            digest = _gallery_off_digest(digest)
     etag = revision_digest_etag(revision, digest)
     if expected == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})
     curations = await curation_repo.list_curation_items_by_feature_ids(
         session, feature_ids=[canonical_id], public_only=True
     )
-    detail = _detail_from_row(row).model_copy(
+    base_detail = _detail_from_row(row)
+    detail = base_detail.model_copy(
         update={
+            "visitor_info": _visitor_info_with_gallery(base_detail.visitor_info, gallery),
             "feature_uuid": identity.feature_uuid,
             "curations": [
                 _curation_item_view(item) for item in curations.get(canonical_id, ())

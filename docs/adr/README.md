@@ -7,6 +7,7 @@
 - [ADR-129 — 해양수산부 해수욕장 원천은 이미 붙어 있다: 버리던 안내를 typed 방문 안내로 싣고, 표시 이름만 바로잡는다](129-mof-beach-visitor-info.md) — proposed, 2026-11-29 (migration 없음; `visitor_info.beach`·`source=mof_beach`; 공개 해수욕장 view 채움; 새 provider·kill switch 없음).
 
 - [ADR-131 — 위키백과 소개는 원천 방문 안내를 덮지 않는 "보조 안내"로, 장소↔문서 매칭은 fail-closed 규칙으로 싣는다](131-wikipedia-visitor-info-supplement.md) — proposed, 2026-11-29·개정 2026-11-30 (내부 테스트 단계·정식 공개 전 재검토; alembic 463(임시); 식별자·정확 일치만 공개, QID 충돌 강도, 관리자 차단 목록, 매 run 신선도; `visitor_info_supplements` `source` 판별 union — ADR-133 결정 3과 같은 목록; CC BY-SA 4.0 `TextContentLicense`).
+- [ADR-130 — TourAPI 부가 서비스 3종(관광사진·고캠핑·두루누비)을 원천으로 붙인다](130-tourapi-extra-services.md) — proposed, 2026-11-29 (서비스별 PR; 공용 하루 장부·kill switch; 관광사진은 Feature 밖 파생 표 `place_gallery_images`와 공개 읽기 투영(읽기 kill switch·급감 가드); 고캠핑 place dataset(이미지 fail-closed); 두루누비 코스 route(ADR-128 코스 모델); migration 번호는 머지 순서로 정한다).
 
 - [ADR-128 — 등산로는 원천 구간이 아니라 구간을 이은 "등산 코스"를 Feature로 싣는다](128-hiking-courses-from-trail-segments.md) — proposed, 2026-11-27 (migration 없음; 구간 은퇴; 공개 `route` 요약; KNPS geometry 결함 가드).
 

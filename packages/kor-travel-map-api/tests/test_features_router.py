@@ -137,6 +137,14 @@ def _patch_feature_attributes(
         _attributes,
     )
 
+    # 관광사진 장소 이미지(ADR-130)도 304 판정 전에 읽는다 — 기본은 없음.
+    async def _gallery(_session: Any, _feature_id: str) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(
+        features_mod.place_gallery_repo, "list_place_gallery_images", _gallery
+    )
+
 
 @pytest.mark.unit
 def test_features_routes_mounted_in_openapi(client: TestClient) -> None:

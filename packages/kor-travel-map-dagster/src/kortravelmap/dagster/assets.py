@@ -6,15 +6,21 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Collection,
     Iterable,
     Mapping,
     Sequence,
 )
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, TypedDict, cast
 
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
+from kortravelmap.core.snapshot_shrink import (
+    DEFAULT_SNAPSHOT_SHRINK_GUARD,
+    SnapshotShrinkGuard,
+    SnapshotShrinkRefused,
+)
 from kortravelmap.core.venue_match import (
     VenueCandidate,
     VenueMatch,
@@ -213,6 +219,7 @@ from .provider_fetchers import (
     fetch_visitkorea_detail_ops,
     fetch_visitkorea_service_members,
 )
+from .quota_exhaustion import quota_exhaustion_cause
 from .source_replay import (
     apply_replay_provenance,
     ensure_replay_complete,
@@ -1634,6 +1641,162 @@ class _DetailCallLedger:
         return partial(self.reserve_one, op)
 
 
+#: TourAPI 부가 서비스(ADR-130) — 서비스 key가 그대로 장부 op 이름이다
+#: (``kor_travel_map/tourapi_detail_calls/<서비스>/<KST 날짜>``). 서비스마다 활용신청·한도가 따로다.
+TourApiExtraService = Literal["photo_gallery", "gocamping", "durunubi"]
+
+#: 부가 서비스 하루 상한 기본값 — 서비스마다 개발계정 1,000 − 수동 조회 100(상세 op과 같은 셈).
+TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET: Final = 900
+
+
+class TourApiDailyBudgetExhausted(RuntimeError):
+    """그날(KST) 장부에 남은 몫이 없어 TourAPI 부가 서비스를 부르지 않았다(ADR-130).
+
+    목록이 끝까지 오지 않은 것이므로 호출자는 적재·은퇴·저장 갱신을 하지 않는다(fail-closed).
+    """
+
+
+def tourapi_extra_service_daily_budget(
+    settings: KorTravelMapSettings, service: TourApiExtraService
+) -> int:
+    """서비스 하루 상한(설정값, 없으면 :data:`TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET`)."""
+    configured = {
+        "photo_gallery": settings.tourapi_photo_gallery_daily_budget,
+        "gocamping": settings.tourapi_gocamping_daily_budget,
+        "durunubi": settings.tourapi_durunubi_daily_budget,
+    }[service]
+    return _setting_or(configured, TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET)
+
+
+def require_tourapi_extra_service_enabled(
+    settings: KorTravelMapSettings, service: TourApiExtraService
+) -> None:
+    """kill switch(``KOR_TRAVEL_MAP_TOURAPI_<서비스>_ENABLED``)가 꺼져 있으면 부르기 전에 멈춘다.
+
+    빈 snapshot으로 적재하면 은퇴가 일어나므로 "건너뜀"이 아니라 실패로 끝낸다 — 저장값은 그대로다.
+    """
+    enabled = {
+        "photo_gallery": settings.tourapi_photo_gallery_enabled,
+        "gocamping": settings.tourapi_gocamping_enabled,
+        "durunubi": settings.tourapi_durunubi_enabled,
+    }[service]
+    if not enabled:
+        # 설정은 run 안에서 바뀌지 않는다 — step 재시도는 같은 자리에서 같은 이유로 멈출 뿐이다.
+        raise Failure(
+            description=(
+                f"TourAPI {service}: KOR_TRAVEL_MAP_TOURAPI_{service.upper()}_ENABLED=false — "
+                "원천을 부르지 않고 멈춘다(저장값은 그대로)."
+            ),
+            metadata={"tourapi_service": service, "terminal_reason": "kill_switch"},
+            allow_retries=False,
+        )
+
+
+#: 운영자가 원천 감소를 확인한 run 한 번만 급감 가드(ADR-130 결정 3)를 끄는 run tag — 값 ``true``.
+SNAPSHOT_SHRINK_OVERRIDE_TAG: Final = "kor_travel_map.allow_snapshot_shrink"
+
+#: 재시도로 풀리지 않는 인증 실패 HTTP 상태(활용신청이 없는 서비스키는 403 또는 결과 코드 30).
+_TERMINAL_AUTH_HTTP_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
+
+
+def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
+    """이 run에 :data:`SNAPSHOT_SHRINK_OVERRIDE_TAG` = ``true``가 붙어 있는가.
+
+    큐 runner의 직접 context에는 run이 없다 — 늘 ``False``다.
+    """
+    try:
+        tags = context.run.tags
+    except Exception:  # noqa: BLE001 — 큐 runner의 직접 context에는 run이 없다
+        return False
+    if not isinstance(tags, Mapping):
+        return False
+    return str(tags.get(SNAPSHOT_SHRINK_OVERRIDE_TAG, "")).strip().lower() == "true"
+
+
+def tourapi_extra_snapshot_guard(context: AssetExecutionContext) -> SnapshotShrinkGuard | None:
+    """부가 서비스 snapshot의 급감 가드 — override tag가 있으면 ``None``(그 run만 넘긴다)."""
+    if snapshot_shrink_override(context):
+        context.log.warning(
+            f"run tag {SNAPSHOT_SHRINK_OVERRIDE_TAG}=true — 이번 run은 급감 가드를 넘긴다"
+            "(원천이 진짜로 줄었을 때만)."
+        )
+        return None
+    return DEFAULT_SNAPSHOT_SHRINK_GUARD
+
+
+def _tourapi_auth_failure(exc: BaseException) -> BaseException | None:
+    """예외 연쇄에서 인증 실패(활용신청 없음·키 오류 — ``failure_kind="auth"`` 또는 401/403)."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if getattr(current, "failure_kind", None) == "auth":
+            return current
+        if getattr(current, "status_code", None) in _TERMINAL_AUTH_HTTP_STATUSES:
+            return current
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def tourapi_extra_service_failure(
+    service: TourApiExtraService, exc: BaseException, *, action: str
+) -> Failure:
+    """부가 서비스 실패 → :class:`dagster.Failure`(ADR-130 결정 3).
+
+    같은 run 안에서 다시 해도 풀리지 않는 것은 ``allow_retries=False``다 — 그날 장부 소진, 인증 실패
+    (활용신청 없음 403·결과 코드 30), 일일 쿼터 소진, 급감 가드. step 재시도 3회는 같은 이유로 다시
+    멈추거나 그날 한도만 더 쓴다. 그 밖(불완전 목록·일시 장애)은 재시도를 남긴다.
+    """
+    reason: str | None = None
+    if isinstance(exc, TourApiDailyBudgetExhausted):
+        reason = "daily_budget_exhausted"
+    elif isinstance(exc, SnapshotShrinkRefused):
+        reason = "snapshot_shrink"
+    elif _tourapi_auth_failure(exc) is not None:
+        reason = "auth"
+    elif quota_exhaustion_cause(exc) is not None:
+        reason = "quota"
+    metadata: dict[str, str] = {
+        "tourapi_service": service,
+        "provider_error": type(exc).__name__,
+    }
+    if reason is not None:
+        metadata["terminal_reason"] = reason
+    if isinstance(exc, SnapshotShrinkRefused):
+        metadata["shrink_previous"] = str(exc.previous)
+        metadata["shrink_current"] = str(exc.current)
+        metadata["shrink_override_tag"] = SNAPSHOT_SHRINK_OVERRIDE_TAG
+    return Failure(
+        description=f"TourAPI {service}: {action} — {type(exc).__name__}: {exc}",
+        metadata=metadata,
+        allow_retries=reason is None,
+    )
+
+
+def tourapi_list_call_guard(
+    context: AssetExecutionContext, service: TourApiExtraService, *, daily: int
+) -> Callable[[], None] | None:
+    """원천 호출 **직전마다** 그날 장부에 한 건을 예약하는 훅(ADR-130, ADR-126 장부와 같은 KV).
+
+    남은 몫이 없으면 :class:`TourApiDailyBudgetExhausted`를 던진다 — 부르지 않은 호출은 예약하지
+    않는다. 장부가 없는 실행(큐 runner의 직접 context)이면 ``None``이다: 부가 서비스는 run 한 번에
+    목록 몇 쪽뿐이라 fetcher의 페이지 상한이 그 run을 묶는다(상세 op처럼 수백 건이 아니다).
+    장부를 쓰는 asset은 모두 :data:`GEO_HEAVY_POOL`이라 read-modify-write가 직렬로만 돈다.
+    """
+    ledger = _DetailCallLedger.of(context)
+    if ledger is None:
+        return None
+
+    def _guard() -> None:
+        if ledger.remaining(service, daily, daily) <= 0:
+            raise TourApiDailyBudgetExhausted(
+                f"TourAPI {service}: 오늘(KST) 하루 상한 {daily}건을 다 썼다 — 내일 다시 돈다."
+            )
+        ledger.reserve(service, 1)
+
+    return _guard
+
+
 async def _read_stored_raw(
     context: AssetExecutionContext, dataset_key: str
 ) -> dict[str, Mapping[str, Any]]:
@@ -2531,6 +2694,8 @@ async def _load(
     source_entity_type: str | None = None,
     retire_absent_from_snapshot: bool = False,
     superseded: SupersededSourceEntities | None = None,
+    retained_source_entity_ids: Collection[str] = (),
+    absent_retire_guard: SnapshotShrinkGuard | None = None,
     record_sync_state: bool = True,
     load_all: Callable[[Sequence[Any], GeoLoadContext | None], Awaitable[FeatureLoadResult]]
     | None = None,
@@ -2557,6 +2722,8 @@ async def _load(
         source_entity_type=source_entity_type,
         retire_absent_from_snapshot=retire_absent_from_snapshot,
         superseded=superseded,
+        retained_source_entity_ids=retained_source_entity_ids,
+        absent_retire_guard=absent_retire_guard,
         load_all=load_all,
         empty_reverse_ratio=_dataset_empty_reverse_ratio(address_failure_mode),
         **(await _geo_run_inputs(context, geo_applied)),

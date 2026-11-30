@@ -126,6 +126,8 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_visitkorea_festivals",
         "fetch_visitkorea_service_members",
         "fetch_visitkorea_tourist_attractions",
+        # ADR-130 관광사진 목록 — 페이지마다 `note_upstream_request()`.
+        "fetch_tourapi_photo_gallery_rows",
         # ADR-114 2단계 — weather Map export(W1·W2·W3·W5)를 Valkey 상태로 받는 fetcher. 시도마다
         # `_weather_request_once`가 센다.
         # ADR-131 — 위키백과 보조 안내의 Wikidata `wbgetentities`와 MediaWiki 판 상태
@@ -214,7 +216,9 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 신선도 확인) — 시도마다 센다.
 #: 2026-11-30 39 → 41: 도시공원·농어촌체험휴양마을 표준데이터 공개 파일(ADR-132) — 공용
 #: `_iter_datagokr_standard_file`이 header·페이지마다 센다.
-_EXPECTED_FULLY_COUNTED: int = 41
+#: 2026-11-29 41 → 42: TourAPI 관광사진 목록(`fetch_tourapi_photo_gallery_rows`, ADR-130) —
+#: 페이지마다 센다.
+_EXPECTED_FULLY_COUNTED: int = 42
 
 
 def _module_trees() -> dict[str, ast.Module]:

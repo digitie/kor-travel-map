@@ -66,7 +66,12 @@ from kortravelmap.core.feature_operation import (
     ProviderDatasetOperationKey,
     ProviderDatasetOperationMembership,
 )
+from kortravelmap.core.gallery_match import GalleryPhoto
 from kortravelmap.core.providers import normalize_provider_name
+from kortravelmap.core.snapshot_shrink import (
+    DEFAULT_SNAPSHOT_SHRINK_GUARD,
+    SnapshotShrinkGuard,
+)
 from kortravelmap.core.sync_scope import DATASET_WIDE_SYNC_SCOPE
 from kortravelmap.core.venue_match import VenueCandidate
 from kortravelmap.enrichment import (
@@ -296,6 +301,10 @@ from kortravelmap.infra.integrity_violation_repo import (
 )
 from kortravelmap.infra.jobs_repo import ImportJobDatasetTarget, ImportJobEvent
 from kortravelmap.infra.merge_repo import MergeOutcome, merge_from_review
+from kortravelmap.infra.place_gallery_repo import (
+    PlaceGalleryRefreshResult,
+    refresh_place_gallery_images,
+)
 from kortravelmap.infra.price_repo import PriceFeatureLoadResult
 from kortravelmap.infra.price_repo import (
     load_price_values as repo_load_price_values,
@@ -1610,12 +1619,18 @@ class AsyncKorTravelMapClient:
         retained_source_entity_ids: Collection[str] = (),
         geo: GeoLoadContext | None = None,
         superseded: SupersededSourceEntities | None = None,
+        absent_retire_guard: SnapshotShrinkGuard | None = None,
     ) -> tuple[FeatureLoadResult, int]:
         """적재·provider lifecycle·curation seal을 한 causal transaction으로 닫는다.
 
         ``retained_source_entity_ids``는 snapshot에 있었지만 이번에 싣지 못한(주소 검증 drop)
         entity다 — ``retire_absent_from_snapshot``에서 부재로 보지 않는다(drop → 은퇴 → 다음 run
         재활성 flap을 막는다).
+
+        ``absent_retire_guard``(``retire_absent_from_snapshot``에서만)는 부재 은퇴가 직전 집합
+        (은퇴 수 + snapshot·유지 entity 수)보다 크게 줄이면
+        :class:`~kortravelmap.core.snapshot_shrink.SnapshotShrinkRefused`를 던져 이 transaction
+        전체(적재 포함)를 되감는다 — 잘린 원천 목록이 대량 은퇴로 이어지지 않게(ADR-130 결정 3).
 
         ``superseded``는 이 snapshot이 대신하는 같은 dataset의 다른 원천 단위다(등산 코스가 덮은
         구간 route, ADR-128). retirement mode와 별개로 **같은 transaction**에서 seal을 잡기 전에
@@ -1636,6 +1651,8 @@ class AsyncKorTravelMapClient:
         if superseded is not None and superseded.source_entity_type == source_entity_type:
             # 같은 단위를 "대신한다"고 내리면 방금 실은 행을 은퇴시킬 수 있다.
             raise ValueError("superseded source_entity_type은 적재 단위와 달라야 합니다")
+        if absent_retire_guard is not None and not retire_absent_from_snapshot:
+            raise ValueError("absent_retire_guard는 retire_absent_from_snapshot에서만 쓴다")
         materialized: Sequence[FeatureBundle] = list(bundles)
         async with self._feature_load_transaction() as session:
             result = await load_bundles(session, materialized, geo=geo)
@@ -1649,17 +1666,21 @@ class AsyncKorTravelMapClient:
                     source_entity_ids=retired_source_entity_ids,
                 )
             elif retire_absent_from_snapshot:
+                present = {
+                    bundle.source_record.source_entity_id for bundle in materialized
+                } | set(retained_source_entity_ids)
                 retired = await retire_features_absent_from_snapshot(
                     session,
                     provider=provider,
                     dataset_key=dataset_key,
                     source_entity_type=source_entity_type,
-                    snapshot_source_entity_ids={
-                        bundle.source_record.source_entity_id
-                        for bundle in materialized
-                    }
-                    | set(retained_source_entity_ids),
+                    snapshot_source_entity_ids=present,
                 )
+                if absent_retire_guard is not None:
+                    # 예외가 이 블록을 빠져나가면 적재까지 함께 되감긴다(아무것도 쓰지 않는다).
+                    absent_retire_guard.check(
+                        previous=retired + len(present), current=len(present)
+                    )
             elif retire_geometryless_areas:
                 retired = await retire_geometryless_area_features_by_source(
                     session,
@@ -1917,6 +1938,23 @@ class AsyncKorTravelMapClient:
         """kill switch — 위키백과 판정·요약 행을 전부 지운다 → 지운 수."""
         async with self._session_factory() as session, session.begin():
             return await purge_wikipedia_matches(session)
+    async def refresh_place_gallery_images(
+        self, photos: Sequence[GalleryPhoto], *, allow_shrink: bool = False
+    ) -> PlaceGalleryRefreshResult:
+        """관광사진 갤러리 목록 전량으로 place 매칭을 다시 해 표를 통째로 바꾼다. 한 transaction.
+
+        ``feature.place_gallery_images``만 쓴다(Feature 표·원천 소유 ``visitor_info``는 읽기만,
+        ADR-130). 목록이 완전할 때만 부른다 — 불완전한 목록으로 부르면 빠진 사진이 지워진다.
+        새 행이 지금 표보다 크게 줄면 :class:`~kortravelmap.core.snapshot_shrink.
+        SnapshotShrinkRefused`로 되감는다. ``allow_shrink``는 운영자가 원천 감소를 확인한
+        run만 쓴다.
+        """
+        async with self._session_factory() as session, session.begin():
+            return await refresh_place_gallery_images(
+                session,
+                photos,
+                shrink_guard=None if allow_shrink else DEFAULT_SNAPSHOT_SHRINK_GUARD,
+            )
 
     async def load_enrichment_links(
         self, enrichments: Iterable[tuple[SourceRecord, SourceLink]]

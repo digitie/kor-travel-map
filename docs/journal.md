@@ -1,3 +1,29 @@
+## 2026-11-30 — TourAPI 부가 서비스 1/3(관광사진·공용 기반) 적대 리뷰 2건 반영(#1584)
+
+- rebase: #1590(반려동물 op 제거) 뒤로 — `settings.py` 예산 validator 목록에 pet 없음 확인, 생성물(OpenAPI·types·지문)은
+  손 병합 없이 재생성. migration 번호는 머지 순서(#1589 → #1588 → #1587 → 이 PR)로 앞 PR 머지 뒤 정한다 — 본문·문서는
+  revision을 이름(`place_gallery_images`)으로 부르고, receipt head CHECK는 직전 집합 + `revision`으로 만든다.
+- [High] 매칭 후보 분류 제한: 후보 CTE가 분류 `01`(관광)·`0303`(자연휴양림)만 본다 — 같은 이름 MOIS 음식점·숙박업소가
+  300 m 안 "같은 장소"로 관광사진을 받던 결함. 실 DB 시험(계곡 + 바로 옆 음식점·모텔·펜션 → 계곡에만, 음식점 제목은
+  후보 없음, 휴양림은 붙음).
+- [Medium] 잘린 목록: 원문 `totalCount` 필수(`tourapi_declared_total_count` — provider는 없으면 받은 행 수로 채운다).
+  급감 가드 `core.snapshot_shrink`(직전 20건 이상에서 20% 넘게 줄면 거부): 관광사진은 표 교체 직전 지금 행 수 대비, 고캠핑·
+  두루누비가 쓸 부재 은퇴 가드는 `load_authoritative_feature_snapshot(absent_retire_guard=…)`(같은 transaction 되감기).
+  override는 run tag `kor_travel_map.allow_snapshot_shrink=true`.
+- [Medium] 읽기 kill switch: api env `KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED`(기본 true) — 끄면 공개 상세가 표를
+  읽지 않고 갤러리를 빼며 place ETag에 `gallery-images-off-v1` 판(국가유산 유형 미확인 이미지와 같은 패턴). Manager 배선은
+  별도.
+- [Low-Med] 후보 CTE를 분류·이름 접기 키로 거른 뒤 구체화(공개 place 전부 구체화 → 디스크 spill 방지).
+- [Low] 같은 사진 접기: TourAPI CMS `cms/resource/<nn>/<id>_imageN_M.*`·`cms2/website/<nn>/<id>.*`를 CMS id로 접는다
+  (place 안 갤러리끼리·원천 이미지와 갤러리 사이). 그 밖은 scheme·호스트 대소문자만 무시.
+- [Low] 재시도로 낫지 않는 실패(kill switch·장부 소진·403/인증·쿼터·급감)는 `Failure(allow_retries=False)` —
+  `tourapi_extra_service_failure` 공용(고캠핑·두루누비 PR도 쓴다).
+- 공용 배선: `_load`·`load_feature_bundles_for_dagster`에 `retained_source_entity_ids`(원천에 있었지만 이번에 bundle로 만들지
+  못한 entity — 부재 은퇴 제외)·`absent_retire_guard`.
+- 최종 재번호(2026-12-01, #1588 머지 `cfa32dfc` 뒤): `465_place_gallery_images`(`down_revision =
+  464_park_village_datasets`), receipt head CHECK에 460~465 모두. head-schema·graph·forward-only·OpenAPI·types·계약
+  지문은 main 위에서 다시 생성(손 병합 없음). #1587·#1588 머지로 fetcher 계수 기대값 41 → 42.
+
 ## 2026-11-30 — 표준데이터 도시공원·체험마을(ADR-132, #1588) 적대 리뷰 2인 반영·464 재번호
 
 - 첫 판(2026-11-29): 공개 파일 길에 도시공원·체험마을 dataset을 더하고 관광지 지정 속성을 싣는 PR. provider
@@ -275,6 +301,29 @@
 - 고친 호출 실측: n150 code-server에서 `subImageYN` 없이 contentid=126508 1회 — `resultCode=0000`, item 10건, provider
   파싱 10건. 배포 확인: 2026-11-29 KST 장부 images=900은 이미 소진돼 당일 run은 `images: 요청 0`이 정상, 2026-11-30 04:45
   run부터 `수신 M > 0`.
+
+## 2026-11-29 — TourAPI 부가 서비스(ADR-130) 1/3: 관광사진 → 장소 이미지 보강
+
+- 배경: 소유자가 TourAPI 부가 서비스 셋(관광사진·고캠핑·두루누비)을 같은 data.go.kr 키에 활용신청했다. n150 Map
+  code-server 안에서 서비스별 1회 진단 호출(키·URL 미출력): 셋 다 `resultCode 0000`, 관광사진 `galleryList1` 6,115·고캠핑
+  `basedList` 3,133·두루누비 `courseList` 175. 값은 전부 문자열, 필드는 매뉴얼(관광사진 v4.2)과 같다. 두루누비 소요시간은
+  `crsTotlRqrmHour`라 provider typed 모델(`crsTotlRti`)이 틀렸다(두루누비 PR에서 라이브러리 수정).
+- 라이선스: 포털 본문이 관광사진을 "공공누리 1유형"이라 밝힌다(응답에는 이미지별 필드 없음). 고캠핑·두루누비는 메타데이터
+  "이용허락범위 제한 없음"뿐이고 이미지 이용 조건이 없다 → 고캠핑 이미지는 fail-closed.
+- 연결 필드 없음: `galContentId`는 갤러리 자체 id, `galContentTypeId`는 늘 17 — TourAPI 장소 contentid와 잇는 필드가 없다.
+  그래서 제목 접기 키(검색과 같은 SQL) + 촬영장소 시도·시군구 + 모호성(후보 여럿이면 모두 300 m 안일 때만) + 인물 낱말
+  제외로 매칭하고 근거 원문을 `match_evidence`에 남긴다(`gallery-title-region-v1`).
+- 저장: Feature 밖 파생 표 `feature.place_gallery_images`(migration 465 — 최종 번호, `feature_search_prominence`와 같은 모양 — FK 없음,
+  런타임 권한은 조정기). 원천 소유 `visitor_info`(ADR-126 개정 2)를 건드리지 않고 공개 상세가 `visitor_info.images` 뒤에
+  잇는다. 원천 안내가 없으면 `source="tourapi_photo_gallery"` 안내를 만든다(OpenAPI enum 1값 추가). 갤러리가 있는 place만
+  ETag에 갤러리 digest.
+- 공용 기반(고캠핑·두루누비 PR이 같이 쓴다): ADR-130, 서비스별 kill switch(`KOR_TRAVEL_MAP_TOURAPI_*_ENABLED`)·하루 상한
+  (`*_DAILY_BUDGET`, 기본 900), `tourapi_list_call_guard`(원천 호출 직전마다 ADR-126 장부에 1건 예약, #1581 건별 예약과 같은
+  셈). 장부가 없는 큐 runner 실행은 막지 않고 fetcher run 페이지 상한으로 묶는다(목록 몇 쪽뿐이라 — ADR-130 결정 1).
+- migration 번호: 처음 462(#1575의 461 뒤)였고, 2026-12-01 최종 465(#1589 462·#1587 463·#1588 464 뒤)로 재체인.
+- 시험: unit(매칭 경계 — 지역·시군구·모호·좌표 없음·인물·상한·순서 무관, 행 파싱·출처·투영), API(투영·ETag·비-place
+  미조회·깨진 저장 행), dagster(장부 실물 instance 왕복·소진 시 미호출·불완전·run 상한·kill switch·0건), integration
+  (접기 키·지역·비공개 제외·전량 교체·근거 원문), alembic head-schema·migration graph 재생성.
 
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속 5건(T-HIKE-COURSE-FOLLOWUP)
 

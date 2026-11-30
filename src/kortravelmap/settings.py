@@ -510,6 +510,74 @@ class KorTravelMapSettings(BaseSettings):
             "문자열 포함) 코드 기본값."
         ),
     )
+    # ── TourAPI 부가 서비스(ADR-130) — 서비스마다 활용신청·하루 한도(개발계정 1,000)가 따로다 ──
+    tourapi_photo_gallery_enabled: bool = Field(
+        default=True,
+        description=(
+            "관광사진(``PhotoGalleryService1``) 장소 이미지 보강 kill switch(ADR-130). false면 그 "
+            "asset이 원천을 부르지 않고 멈춘다(저장된 매칭은 그대로 — 공개 노출은 "
+            "``tourapi_photo_gallery_public_enabled``가 따로 끈다). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_ENABLED``(dagster)."
+        ),
+    )
+    tourapi_photo_gallery_public_enabled: bool = Field(
+        default=True,
+        description=(
+            "공개 상세(``GET /v1/features/{id}``)가 관광사진 갤러리 이미지를 "
+            "``visitor_info.images`` 뒤에 잇는가(ADR-130 결정 8 읽기 kill switch). false면 "
+            "저장 표(``place_gallery_images``)는 그대로 두고 공개 상세만 즉시 갤러리 이미지를 "
+            "빼며 place ETag에 투영 판을 섞는다(국가유산 유형 미확인 이미지와 같은 패턴). "
+            "관리자 화면은 영향 없음. "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED``(api)."
+        ),
+    )
+    tourapi_gocamping_enabled: bool = Field(
+        default=True,
+        description=(
+            "고캠핑(``GoCamping``) 캠핑장 place 적재 kill switch(ADR-130). false면 그 asset이 "
+            "원천을 부르지 않고 멈춘다(적재·은퇴 없음). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED``."
+        ),
+    )
+    tourapi_durunubi_enabled: bool = Field(
+        default=True,
+        description=(
+            "두루누비(``Durunubi``) 걷기·자전거 코스 route 적재 kill switch(ADR-130). false면 그 "
+            "asset이 원천을 부르지 않고 멈춘다(적재·은퇴 없음). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_DURUNUBI_ENABLED``."
+        ),
+    )
+    tourapi_photo_gallery_daily_budget: int | None = Field(
+        default=None,
+        ge=0,
+        le=1_000_000,
+        description=(
+            "관광사진 서비스 하루 호출 상한(ADR-130, 기본 900 = 개발계정 1,000 − 수동 조회 100). "
+            "KST 날짜별 장부로 묶인다. env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_DAILY_BUDGET`` — "
+            "비우면(빈 문자열 포함) 코드 기본값."
+        ),
+    )
+    tourapi_gocamping_daily_budget: int | None = Field(
+        default=None,
+        ge=0,
+        le=1_000_000,
+        description=(
+            "고캠핑 서비스 하루 호출 상한(ADR-130, 기본 900). KST 날짜별 장부로 묶인다. "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_DAILY_BUDGET`` — 비우면(빈 문자열 포함) 코드 "
+            "기본값."
+        ),
+    )
+    tourapi_durunubi_daily_budget: int | None = Field(
+        default=None,
+        ge=0,
+        le=1_000_000,
+        description=(
+            "두루누비 서비스 하루 호출 상한(ADR-130, 기본 900). KST 날짜별 장부로 묶인다(GPX 파일 "
+            "내려받기는 data.go.kr 호출이 아니라 세지 않는다). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_DURUNUBI_DAILY_BUDGET`` — 비우면(빈 문자열 포함) 코드 "
+            "기본값."
+        ),
+    )
 
     @field_validator(
         "visitkorea_detail_common_daily_budget",
@@ -518,6 +586,9 @@ class KorTravelMapSettings(BaseSettings):
         "visitkorea_detail_intro_daily_budget",
         "visitkorea_detail_image_daily_budget",
         "visitkorea_detail_accessibility_daily_budget",
+        "tourapi_photo_gallery_daily_budget",
+        "tourapi_gocamping_daily_budget",
+        "tourapi_durunubi_daily_budget",
         mode="before",
     )
     @classmethod

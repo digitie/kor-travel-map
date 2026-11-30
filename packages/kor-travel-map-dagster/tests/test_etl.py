@@ -261,6 +261,8 @@ async def test_authoritative_snapshot_can_retire_absent_source_entities(
             "source_entity_type": "mountain_trail_segment",
             "retire_absent_from_snapshot": True,
             "retained_source_entity_ids": frozenset(),
+            # 급감 가드는 부가 서비스 적재만 건다(ADR-130 결정 3) — 기존 dataset은 None.
+            "absent_retire_guard": None,
             # geo를 배선하지 않은 호출(geo_applied 없음)은 geo 입력이 없다(ADR-109 T-GR-03).
             "geo": None,
             "superseded": None,

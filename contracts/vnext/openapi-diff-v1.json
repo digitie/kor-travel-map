@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "85cf3895895434c86e82672b56a51177860e29c13f886841585d092f51ee3b24"
+      "sha256": "d9d6c47fd25094c2f8fd456c7fcb31d712e526dc46aa33b51f4f7ed99d98af40"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "28ea1c1f5b8a14425a4dac484f67225d25ed578d287ef135ab1472b0869304a6"
+      "sha256": "b6833e91e649ae04cf2b0c050234f425682607e30d50dfb1d4a4718533e79969"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -276,6 +276,12 @@
       "date": "2026-11-30",
       "task": "ADR-129 해양수산부 해수욕장 안내",
       "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `mof_beach`, additive 선택 필드 `beach`(`BeachProfile` — 특징·폭·총연장(미터)·관련 사이트 이름·URL·비상연락처 원문)와 스키마 1개(`BeachProfile`)를 더하고 `truncated_fields` enum에 `beach`를 더했다(maxItems 16 → 17). 공개 `BeachPublicView`에 nullable `related_site_name`·`related_site_url`을 더했다. 기존 필드·의미 불변(공개 해수욕장 view는 대표가 해양수산부면 원문 대체 조회를 하지 않아 \"없음\"·0이 더는 나오지 않는다 — 값 변화). PinVi user·admin(pair) exact 재vendor 대상이고 회전보다 먼저 머지한다(#1590 이후 재vendor 전 PinVi와의 pinned pair 회전은 rotation-preflight 실패)."
+    },
+    {
+      "date": "2026-11-30",
+      "date": "2026-11-29",
+      "task": "ADR-130 관광사진 장소 이미지",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `tourapi_photo_gallery`를 더했다(원천 방문 안내가 없는 place에 관광사진 갤러리 이미지만 붙일 때의 읽기 투영). `GET /v1/features/{feature_id}`의 `visitor_info.images`는 원천 이미지 뒤에 관광사진 갤러리 이미지(공공누리 제1유형, 출처 `한국관광공사 (촬영자)`)가 붙을 수 있고, 그런 place만 ETag에 갤러리 digest가 섞인다. 기존 필드·경로 불변. PinVi user+admin 재vendor 대상이다(모르는 enum 값은 무시 — ADR-126 결정 1)."
     }
   ],
   "surfaces": {
@@ -284,7 +290,7 @@
         "added": 3,
         "removed": 15,
         "renamed": 2,
-        "enum_changes": 9,
+        "enum_changes": 10,
         "status_changes": 1,
         "error_changes": 0,
         "schema_changes": 16,
@@ -447,6 +453,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "VisitorInfoTextField(truncated_fields) enum에서 `pet_policy`, VisitorInfoSection(freshness[].section) enum에서 `pet` 제거",
           "basis": "ADR-126 개정(2026-11-30 소유자 결정): 반려동물 묶음 제거와 같은 변경 — 모르는 값 무시 규칙과 무관한 값 축소"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.source enum += tourapi_photo_gallery — visitor_info.images 뒤에 관광사진 갤러리 이미지 투영, 갤러리가 있는 place만 ETag digest",
+          "basis": "ADR-130 결정 8: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
         }
       ],
       "status_changes": [
@@ -765,7 +776,7 @@
         "added": 22,
         "removed": 12,
         "renamed": 0,
-        "enum_changes": 5,
+        "enum_changes": 6,
         "status_changes": 6,
         "error_changes": 7,
         "schema_changes": 28,
@@ -1009,6 +1020,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "VisitorInfoTextField(truncated_fields) enum에서 `pet_policy`, VisitorInfoSection(freshness[].section) enum에서 `pet` 제거",
           "basis": "ADR-126 개정(2026-11-30 소유자 결정): 반려동물 묶음 제거와 같은 변경 — 모르는 값 무시 규칙과 무관한 값 축소"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.source enum += tourapi_photo_gallery — visitor_info.images 뒤에 관광사진 갤러리 이미지 투영, 갤러리가 있는 place만 ETag digest",
+          "basis": "ADR-130 결정 8: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
         }
       ],
       "status_changes": [
