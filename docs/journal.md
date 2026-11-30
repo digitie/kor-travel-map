@@ -1,3 +1,40 @@
+## 2026-11-30 — 표준데이터 도시공원·체험마을(ADR-132, #1588) 적대 리뷰 2인 반영·464 재번호
+
+- 첫 판(2026-11-29): 공개 파일 길에 도시공원·체험마을 dataset을 더하고 관광지 지정 속성을 싣는 PR. provider
+  `python-datagokr-api` PR#26(머지 `52d108a`, PR head `c62a335`과 트리 동일 — 핀 넷 갱신). 체육시설 15096288은 공개
+  파일이 없어 넣지 않음.
+- 소유자 결정(2026-11-30): 어린이공원·소공원·묘지공원 제외. 실데이터(포털 2026-11-30, 18,376행) 공원구분 16값 중
+  제외 셋 12,367행, 적재 6,009행(근린 4,019·기타 632+`기타(…)` 4·문화 482·수변 395·체육 263·역사 200·도시농업 8·
+  복합 3·가로 3). 표는 ADR-132 결정 2.
+- [높음] 체험마을 은퇴 급감 가드 없음 → 공용 가드(`standard_snapshot_guards`): DB 직전 활성 원본과 비교해 부재 10%
+  초과 또는 직전 활성 5개 이상 기관(기관코드, 없으면 `INSTT_NM`)의 통째 부재면 은퇴·적재 없이 `Failure(allow_retries=
+  False)`. 기관 이름이 바뀌어도 entity가 남으면 빠진 것이 아니다. 상한 env `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`.
+- [중상] 도시공원: 은퇴 추가(fetcher가 전량을 들고 있고 TourAPI 1.9만도 은퇴 — batch 적재를 전량 `_load`로). 자연키는
+  후보를 실데이터로 쟀다: 관리번호 단독 오병합 75키, 기관코드+번호 오병합 11·분열 234쌍, 이름 줄기 오병합 1 →
+  `관리번호::공원명` 유지(오병합 0·분열 2), 이름은 NFKC 한글·영숫자만으로 표기 차이를 지운다. 같은 키 500 m 초과는
+  `::지번`으로 가른다(전체 6키, 적재 대상 0).
+- [중간] 체험마을 키가 다른 행 존재에 따라 바뀜 → 고정 목록(중구·동구·서구·남구·북구·강서구·고성군)이면 늘
+  `::시도 계열`(`sido_family`, 시도 개편에 불변), 세종 `없음` → `::세종`.
+- [중간] 같은 좌표 공유: 키 3개 이상이 나누는 좌표는 대표점(공원 40곳·142행, 기장 정관·평택 청북 등 지번이 다른 공원
+  다섯이 한 점) → 주소 정지오코딩, 못 바꾸면 `coord_precision_digits=3`. 2행(236쌍)은 같은 공원 중복이 많아 제외.
+- [중간] ADR-133 문구: "master는 표준데이터(35 > 30)" → 병합 master는 우선순위로 고르지만 base는 먼저 붙은 TourAPI가
+  대표로 쓰고 `park_se` 등은 보조 관측(maintenance·ADR).
+- [낮음~중간] 같은 dataset 중복(이름 같고 50 m) sibling scope(공원 49쌍) — sibling refresh에 격자 blocking·match. 0 값
+  (면적·수용·주차)은 "모름". 체험마을 홈페이지는 `http_url` → `urls.homepage`(평면 키 제거), 나머지 평면 키의 typed
+  이전은 `T-STD-TYPED-DETAIL`(보조 관측 공개 계약 뒤). 이용허락범위 "제한 없음"·공공누리 표시 없음(포털 화면 확인).
+  시험 행은 규칙(법인 표기·업종 접미사·`테스트` 문구)으로 거르고 수를 metadata에(실측 "미디어코어시스템즈" 1행).
+  대표자명은 fetcher가 모델 필드·원문 raw에서 지운다(`without_representative_name`).
+- [운영] 좌표 결측 가드(정지오코딩 수요 max(50, 5%)). 새 env는 은퇴 가드 상한 하나(kill switch 둘은 첫 판) — Manager
+  배선은 별도.
+- 머지 순서(#1589 ADR-133 462 → #1587 위키백과 463)에 따라 migration `462_park_village_datasets` →
+  **`464_park_village_datasets`**(`down_revision = 463_place_wikipedia_matches`, receipt CHECK에 462·463·464 모두),
+  head-schema·graph·forward-only 재생성. #1587 머지로 fetcher 계수 기대값 39 → 41.
+- 시험: unit(공원 필터·키·분리·대표점·0 값·시험 행·마을 키·홈페이지·대표자명), dagster(가드·필터 metadata·fetcher 차단),
+  실제 DB(`tests/integration/test_standard_parks_villages_load.py` — 마을 기관 통째 부재·부재 비율 거부 후 무변화, 작은
+  부재만 은퇴, 공원 필터·재분류 은퇴, 키 안정, 시험 행·대표자명 DB 부재).
+- admin e2e(CI job 없음 — WSL 컨테이너에서 빌드한 frontend에 Playwright 1.65 파일 단위): `ops-datasets`에 463 시드 두
+  dataset(도시공원·농어촌체험휴양마을) 그리드 행·상세 라벨 시나리오를 더했다. ops-datasets 49·ops-pipeline 76 통과.
+
 ## 2026-11-30 — 해양수산부 해수욕장 안내(ADR-129, #1583): 버리던 필드를 typed로, 리뷰 2인 반영
 
 - 원천은 이미 붙어 있었다(`khoa_beaches`, 월간, prod 275건). 폭·총연장(포털 명세 단위 m)·특징·관련 사이트·비상연락처를

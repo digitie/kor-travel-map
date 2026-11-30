@@ -821,6 +821,38 @@ class KorTravelMapSettings(BaseSettings):
             "``KOR_TRAVEL_MAP_VALKEY_SOCKET_TIMEOUT_SECONDS``."
         ),
     )
+    # ── 표준데이터 공개 파일 신규 원천 kill switch(ADR-132) ──
+    # 기본은 켜짐이다. 끄면 그 적재 asset이 원천을 받기 전에 재시도 없는 실패로 멈춘다 — 기존
+    # Feature는 그대로 남는다(은퇴하지 않는다). 다시 켜면 다음 적재가 이어 받는다.
+    standard_city_parks_enabled: bool = Field(
+        default=True,
+        description=(
+            "전국도시공원정보표준데이터(15012890) 적재 kill switch. False면 "
+            "``feature_place_standard_city_parks`` asset이 원천을 받기 전에 멈춘다(기존 "
+            "Feature 보존). env ``KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED``."
+        ),
+    )
+    standard_rural_experience_villages_enabled: bool = Field(
+        default=True,
+        description=(
+            "전국농어촌체험휴양마을표준데이터(15013113) 적재 kill switch. False면 "
+            "``feature_place_standard_rural_experience_villages`` asset이 원천을 받기 전에 "
+            "멈춘다(기존 Feature 보존). env "
+            "``KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED``."
+        ),
+    )
+    standard_retire_max_absent_ratio: float = Field(
+        default=0.10,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "도시공원·체험마을 공개 파일 은퇴 가드(ADR-132). 직전에 활성이던 원천 entity "
+            "중 이번 snapshot에 없는 비율이 이 값을 넘거나, 활성 entity가 있던 제공기관"
+            "(``INSTT_NM``)이 통째로 빠지면 은퇴·적재 없이 멈춘다(fail-closed). 원천이 정말 "
+            "줄었음을 확인한 run 한 번만 올리고 되돌린다(1.0이면 두 검사 모두 끈다). env "
+            "``KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO``."
+        ),
+    )
     transport_price_history_enabled: bool = Field(
         default=False,
         description=(

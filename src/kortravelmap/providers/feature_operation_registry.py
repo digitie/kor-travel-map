@@ -109,6 +109,11 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
         "feature_place_standard_traditional_markets_job",
         "feature_place_standard_traditional_markets",
     ),
+    _handler("feature_place_standard_city_parks_job", "feature_place_standard_city_parks"),
+    _handler(
+        "feature_place_standard_rural_experience_villages_job",
+        "feature_place_standard_rural_experience_villages",
+    ),
     _handler(
         "feature_place_visitkorea_tourist_attractions_job",
         "feature_place_visitkorea_tourist_attractions",

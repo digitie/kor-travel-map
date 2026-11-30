@@ -342,14 +342,15 @@ def find_sibling_candidates(
     features: Iterable[DedupInput],
     *,
     include_auto_merge: bool = True,
+    max_distance_m: float | None = None,
+    match: DedupMatch = "score",
 ) -> list[DedupCandidate]:
-    """**같은 집합 내** 중복 후보 (within-set pairwise) — MOIS 자기 sibling.
+    """**같은 집합 내** 중복 후보 (within-set pairwise) — MOIS 자기 sibling·같은 dataset 안 중복.
 
-    하나의 provider/dataset 안에서 같은 실세계 사업장이 2개 슬러그로 중복 등록된
-    경우(예: MOIS ``general_restaurants`` ↔ ``tourist_restaurants``)를 찾는다.
-    ``find_dedup_candidates``가 두 집합 cross-product인 것과 달리, 본 함수는 한
-    집합의 **고유 쌍**(i < j)만 score한다 — self-pair(같은 feature_id)와 대칭
-    중복(b,a)을 제외.
+    하나의 provider/dataset 안에서 같은 실세계 장소가 두 행으로 등록된 경우(예: MOIS
+    ``general_restaurants`` ↔ ``tourist_restaurants``, 표준데이터 도시공원을 두 기관이 다른 번호로
+    실은 행)를 찾는다. ``find_dedup_candidates``가 두 집합 cross-product인 것과 달리, 본 함수는 한
+    집합의 **고유 쌍**만 score한다 — self-pair(같은 feature_id)와 대칭 중복(b,a)을 제외.
 
     Parameters
     ----------
@@ -358,6 +359,11 @@ def find_sibling_candidates(
         ``feature_id``가 중복으로 들어와도 self-pair는 건너뛴다.
     include_auto_merge
         ``auto_merge`` 후보 포함 여부 (기본 True).
+    max_distance_m
+        주어지면 이 거리(m) 안인 쌍만 본다(좌표 격자 blocking — 수천 건 dataset을 O(n²)으로 돌지
+        않는다). 좌표가 없는 feature는 이때 비교하지 않는다. ``match``가 ``score``가 아니면 필수다.
+    match
+        ``DedupMatch`` — :func:`find_dedup_candidates`와 같다.
 
     Returns
     -------
@@ -366,19 +372,38 @@ def find_sibling_candidates(
 
     Notes
     -----
-    O(n²/2). 대규모 dataset은 후속에 blocking(시군구/grid)으로 후보 축소
-    (``find_dedup_candidates`` Notes와 동일).
+    ``max_distance_m``가 없으면 O(n²/2).
     """
+    if match not in DEDUP_MATCH_MODES:
+        raise ValueError(f"dedup match 방식 아님: {match!r}")
+    if max_distance_m is not None and not max_distance_m > 0:
+        raise ValueError("max_distance_m은 0보다 커야 한다")
+    if match != "score" and max_distance_m is None:
+        raise ValueError(f"match={match!r}에는 max_distance_m이 필요하다")
     items = list(features)
     candidates: list[DedupCandidate] = []
-    for i in range(len(items)):
-        a = items[i]
-        for j in range(i + 1, len(items)):
-            b = items[j]
-            if a.feature_id == b.feature_id:
-                continue  # self-pair (중복 입력) 제외
-            cand = _score_candidate(a, b, include_auto_merge=include_auto_merge)
-            if cand is not None:
-                candidates.append(cand)
+    if max_distance_m is None:
+        for i in range(len(items)):
+            a = items[i]
+            for j in range(i + 1, len(items)):
+                b = items[j]
+                if a.feature_id == b.feature_id:
+                    continue  # self-pair (중복 입력) 제외
+                cand = _score_candidate(a, b, include_auto_merge=include_auto_merge, match=match)
+                if cand is not None:
+                    candidates.append(cand)
+    else:
+        order = {id(item): index for index, item in enumerate(items)}
+        grid = _CoordGrid(items, max_distance_m)
+        for a in items:
+            if a.coord is None:
+                continue
+            for b in grid.near(a.coord):
+                # 고유 쌍만 — 입력 순서가 앞선 쪽이 a다(대칭 중복·self-pair 제외).
+                if order[id(b)] <= order[id(a)] or a.feature_id == b.feature_id:
+                    continue
+                cand = _score_candidate(a, b, include_auto_merge=include_auto_merge, match=match)
+                if cand is not None:
+                    candidates.append(cand)
     candidates.sort(key=lambda c: c.score, reverse=True)
     return candidates

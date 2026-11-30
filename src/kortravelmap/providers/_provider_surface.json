@@ -196,6 +196,34 @@
             "total_pages"
           ]
         },
+        "datagokr.models.PublicCityPark": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "amsmt_fclty",
+            "appn_ntfc_date",
+            "cltr_fclty",
+            "cnvnnc_fclty",
+            "etc_fclty",
+            "institution_nm",
+            "instt_code",
+            "instt_nm",
+            "latitude",
+            "lnmadr",
+            "longitude",
+            "manage_no",
+            "model_config",
+            "mvm_fclty",
+            "park_ar",
+            "park_nm",
+            "park_se",
+            "phone_number",
+            "raw",
+            "rdnmadr",
+            "reference_date"
+          ]
+        },
         "datagokr.models.PublicCulturalFestival": {
           "external_bases": [
             "BaseModel"
@@ -310,6 +338,35 @@
             "weekday_oper_open_hhmm"
           ]
         },
+        "datagokr.models.PublicRuralExperienceVillage": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "appn_date",
+            "ctprvn_nm",
+            "exprn_ar",
+            "exprn_cn",
+            "exprn_pic_url",
+            "exprn_se",
+            "exprn_vilage_nm",
+            "hold_fclty",
+            "homepage_url",
+            "institution_nm",
+            "instt_code",
+            "instt_nm",
+            "latitude",
+            "lnmadr",
+            "longitude",
+            "model_config",
+            "phone_number",
+            "raw",
+            "rdnmadr",
+            "reference_date",
+            "rprsntv_nm",
+            "signgu_nm"
+          ]
+        },
         "datagokr.models.PublicSpecialStreet": {
           "external_bases": [
             "BaseModel"
@@ -345,6 +402,7 @@
             "hospitality_fclty",
             "institution_nm",
             "instt_code",
+            "instt_nm",
             "latitude",
             "lnmadr",
             "longitude",
@@ -622,6 +680,18 @@
             "total_pages"
           ]
         },
+        "datagokr.services.standard.CityParkService": {
+          "external_bases": [
+            "Generic"
+          ],
+          "members": [
+            "iter_all",
+            "iter_file_all",
+            "iter_file_pages",
+            "iter_pages",
+            "list"
+          ]
+        },
         "datagokr.services.standard.CulturalFestivalService": {
           "external_bases": [
             "Generic"
@@ -645,6 +715,18 @@
           ]
         },
         "datagokr.services.standard.ParkingLotService": {
+          "external_bases": [
+            "Generic"
+          ],
+          "members": [
+            "iter_all",
+            "iter_file_all",
+            "iter_file_pages",
+            "iter_pages",
+            "list"
+          ]
+        },
+        "datagokr.services.standard.RuralExperienceVillageService": {
           "external_bases": [
             "Generic"
           ],
@@ -749,7 +831,7 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "615093261b4964eac4f522af174f8450b9b7c59d"
+      "pinned_sha": "52d108ab3aaa2fbcd459ab64989cca86dd0ae6a0"
     },
     "python-khoa-api": {
       "classes": {

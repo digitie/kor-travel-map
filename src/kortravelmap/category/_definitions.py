@@ -22,6 +22,9 @@ sync)를 **ADR-023**에 따라 본 라이브러리(``kortravelmap.category``)로
 여객선이 닿는 항구·여객터미널을 이름으로 찾게 하려고(ADR-120, kor-travel-transport
 항구 기준정보) ``TRANSPORT_FERRY_TERMINAL = "06060000"``을 추가한다.
 
+농어촌체험휴양마을(전국농어촌체험휴양마을표준데이터, ADR-132)을 체험 활동지로 찾게 하려고
+``TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE = "01080600"``을 추가한다.
+
 place category code는 ``AABBCCDD`` 형식이다.
 
 * ``AA``: Tier 1
@@ -134,6 +137,7 @@ class PlaceCategoryCode(StrEnum):
     TOURISM_ACTIVITY_CRUISE = "01080300"
     TOURISM_ACTIVITY_LEISURE_SPORTS = "01080400"
     TOURISM_ACTIVITY_TREKKING = "01080500"
+    TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE = "01080600"
     TOURISM_EVENT = "01090000"
     FOOD = "02000000"
     FOOD_RESTAURANT = "02010000"
@@ -973,6 +977,16 @@ PLACE_CATEGORY_DEFINITIONS: Final[tuple[PlaceCategory, ...]] = tuple(
                 3,
                 PlaceCategoryCode.TOURISM_ACTIVITY,
                 85,
+            ),
+            _category(
+                PlaceCategoryCode.TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE,
+                "관광",
+                "액티비티",
+                "농어촌체험마을",
+                None,
+                3,
+                PlaceCategoryCode.TOURISM_ACTIVITY,
+                86,
             ),
             _category(
                 PlaceCategoryCode.TOURISM_EVENT,
@@ -1888,6 +1902,7 @@ PLACE_CATEGORY_MAPBOX_MAKI_ICONS: Final[dict[str, str]] = {
     PlaceCategoryCode.TOURISM_ACTIVITY_CRUISE.value: "ferry",
     PlaceCategoryCode.TOURISM_ACTIVITY_LEISURE_SPORTS.value: "pitch",
     PlaceCategoryCode.TOURISM_ACTIVITY_TREKKING.value: "park",
+    PlaceCategoryCode.TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE.value: "village",
     PlaceCategoryCode.TOURISM_EVENT.value: "star",
     PlaceCategoryCode.FOOD.value: "restaurant",
     PlaceCategoryCode.FOOD_RESTAURANT.value: "restaurant",

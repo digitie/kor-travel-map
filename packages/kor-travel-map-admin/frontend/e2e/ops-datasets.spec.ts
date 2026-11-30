@@ -2747,6 +2747,103 @@ test.describe("/ops/datasets 페이지 ② (T-ADM-C4)", () => {
     await expect(page.getByRole("tab", { name: "상태·이력" })).toBeVisible();
   });
 
+  test("표준데이터 공개 파일(ADR-132) — 도시공원·농어촌체험휴양마을 행과 상세 라벨", async ({
+    page,
+  }) => {
+    // alembic 463이 시드하는 두 dataset(공급자 data.go.kr-standard, 표시 이름은 provider_datasets
+    // display_name = 카탈로그 label). 첫 적재 전이라 미실행, dataset 단위 갱신만 한다.
+    const provider = "data.go.kr-standard";
+    const datasets = [
+      {
+        id: 9101,
+        key: "datagokr_city_parks",
+        job: "feature_place_standard_city_parks_job",
+        label: "전국도시공원정보표준데이터",
+      },
+      {
+        id: 9102,
+        key: "datagokr_rural_experience_villages",
+        job: "feature_place_standard_rural_experience_villages_job",
+        label: "전국농어촌체험휴양마을표준데이터",
+      },
+    ];
+    const datasetWideOnly = {
+      allowed_sync_scopes: [],
+      default_sync_scope: "dataset_wide",
+      effect: "dataset_wide",
+      reason: "이 dataset은 전체 dataset 단위로만 갱신합니다.",
+      selector: "none",
+      supported: false,
+    } satisfies OpsDatasetCatalogInfo["scope_refresh"];
+    const catalogFor = (label: string) =>
+      makeCatalog({
+        feature_kind: "place",
+        provider_state_default_scope: "default",
+        label,
+        scope_refresh: datasetWideOnly,
+      });
+    const items = datasets.map((dataset) =>
+      makeGridRow({
+        provider_dataset_id: dataset.id,
+        provider,
+        dataset_key: dataset.key,
+        sync_scope: "dataset_wide",
+        operation_key: dataset.job,
+        status: "never_run",
+        last_success_at: null,
+        catalog: catalogFor(dataset.label),
+      }),
+    );
+    const details = Object.fromEntries(
+      datasets.map((dataset) => [
+        `${provider}/${dataset.key}`,
+        makeDetail({
+          provider_dataset_id: dataset.id,
+          provider,
+          dataset_key: dataset.key,
+          catalog: catalogFor(dataset.label),
+          scopes: [
+            {
+              sync_scope: "dataset_wide",
+              operation_key: dataset.job,
+              status: "never_run",
+              cursor: {},
+              last_success_at: null,
+              last_failure_at: null,
+              eligible_after: null,
+              freshness: makeFreshness(),
+              consecutive_failures: 0,
+            },
+          ],
+        }),
+      ]),
+    );
+    await mockOpsDatasets(page, { items, details });
+    await mockPipelineRequests(page);
+
+    await page.goto("/ops/datasets");
+
+    const summary = page.getByRole("region", { name: "데이터셋 상태 요약" });
+    for (const text of ["제공자 1", "행 2", "미실행 2"]) {
+      await expect(summary.getByText(text, { exact: true })).toBeVisible();
+    }
+    const grid = page.getByRole("table", { name: "데이터셋 그리드" });
+    for (const dataset of datasets) {
+      const row = grid.getByRole("row", { name: new RegExp(dataset.key) });
+      await expect(row).toContainText(dataset.job);
+      await expect(row).toContainText("미실행");
+    }
+
+    await page
+      .getByRole("button", {
+        name: `${provider} datagokr_city_parks dataset_wide feature_place_standard_city_parks_job 상세 열기`,
+      })
+      .click();
+    await expect(page).toHaveURL(/provider_dataset_id=9101/);
+    await expect(page.getByText("데이터셋 상세")).toBeVisible();
+    await expect(page.getByText("전국도시공원정보표준데이터")).toBeVisible();
+  });
+
   test("legacy 자연키 딥링크는 canonical ID로 대체하지 않고 차단한다", async ({
     page,
   }) => {

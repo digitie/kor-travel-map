@@ -140,14 +140,23 @@ from kortravelmap.providers.opinet import (
     stations_to_bundles,
 )
 from kortravelmap.providers.standard_data import (
+    CITY_PARK_ENTITY_TYPE,
+    DATASET_KEY_CITY_PARKS,
     DATASET_KEY_MUSEUMS,
     DATASET_KEY_PARKING_LOTS,
+    DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
     DATASET_KEY_SPECIAL_STREETS,
     DATASET_KEY_TOURIST_ATTRACTIONS,
     DATASET_KEY_TRADITIONAL_MARKETS,
+    RURAL_EXPERIENCE_VILLAGE_ENTITY_TYPE,
     STANDARD_DATA_PROVIDER_NAME,
+    StandardRowSelection,
+    city_parks_to_bundles,
     museums_to_bundles,
     parking_lots_to_bundles,
+    rural_experience_villages_to_bundles,
+    select_city_park_rows,
+    select_rural_experience_village_rows,
     special_streets_to_bundles,
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
@@ -210,6 +219,7 @@ from .source_replay import (
     is_replay,
     prefetch_replay,
 )
+from .standard_snapshot_guards import guard_snapshot_retirement, refuse_geocode_storm
 
 if TYPE_CHECKING:
     from kortravelmap.client import AsyncKorTravelMapClient
@@ -1930,6 +1940,185 @@ async def feature_place_visitkorea_tourist_attractions(
     )
 
 
+def _refuse_when_disabled(*, enabled: bool, env_name: str, label: str) -> None:
+    """kill switch(ADR-132)가 꺼져 있으면 원천을 받기 전에 재시도 없이 멈춘다.
+
+    기존 Feature는 건드리지 않는다(은퇴도 봉인도 없다). 재시도하지 않는다 — 설정이 바뀌기 전에는
+    같은 결과다.
+    """
+    if not enabled:
+        raise Failure(
+            description=(
+                f"{label} 적재가 꺼져 있다({env_name}=false) — 원천을 받지 않고 멈춘다. "
+                "기존 Feature는 그대로다."
+            ),
+            allow_retries=False,
+        )
+
+
+_STANDARD_RETIRE_RATIO_ENV: Final = "KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO"
+
+
+async def _load_standard_snapshot_with_retirement(
+    context: AssetExecutionContext,
+    *,
+    resource_key: str,
+    dataset_key: str,
+    source_entity_type: str,
+    transform: Callable[..., Awaitable[list[Any]]],
+    select: Callable[[Sequence[Any]], StandardRowSelection[Any]],
+    label: str,
+) -> DagsterFeatureLoadResult:
+    """표준데이터 공개 파일 snapshot 전량 → 은퇴 적재(도시공원·체험마을, ADR-132 리뷰 반영).
+
+    순서가 가드다.
+
+    1. 0행이면 멈춘다.
+    2. 행 선택(제외 공원구분·시험 행·중복)과 정지오코딩 수요를 먼저 재고, 좌표 결측·대표점이
+       상한을 넘으면 geo를 부르기 전에 멈춘다.
+    3. 변환이 0건이면 멈춘다.
+    4. 직전 활성 entity와 비교해 부재 비율·제공기관 통째 부재가 상한을 넘으면 은퇴·적재 없이
+       멈춘다.
+    5. 한 transaction으로 적재·부재 은퇴·봉인.
+
+    replay는 원천을 관측하지 않은 run이라 2·4를 건너뛰고 은퇴·봉인·sync 성공 기록을 하지 않는다.
+    거른 수와 가드 값은 asset metadata에 남긴다.
+    """
+    source = await _resource_value(context, resource_key)
+    await prefetch_replay(source)
+    replay = is_replay(source)
+    fetched_at = await _fetched_at(context)
+    records = await _record_list(context, resource_key)
+    if not records and not replay:
+        raise Failure(
+            description=(
+                f"{label} snapshot이 0행이다 — 기존 장소를 전부 은퇴시키지 않도록 적재를 멈춘다"
+                "(포털 공개 파일 상태를 확인할 것)."
+            )
+        )
+    selection = select(records)
+    if not replay:
+        refuse_geocode_storm(selection, label=label)
+    bundles = apply_replay_provenance(
+        source,
+        await _transform_reusing_geo(
+            context,
+            transform,
+            records,
+            fetched_at=fetched_at,
+            reverse_geocoder=_reverse_geocoder(context),
+            address_geocoder=_address_geocoder(context),
+        ),
+    )
+    ensure_replay_complete(source)
+    _refuse_empty_conversion(bundles, records, replay=replay, label=label)
+    metadata: dict[str, object] = dict(selection.as_metadata())
+    if not replay:
+        check = await guard_snapshot_retirement(
+            _resource_object(context, "kor_travel_map_client", default=None),
+            provider=STANDARD_DATA_PROVIDER_NAME,
+            dataset_key=dataset_key,
+            bundles=bundles,
+            max_absent_ratio=KorTravelMapSettings().standard_retire_max_absent_ratio,
+            label=label,
+            env_name=_STANDARD_RETIRE_RATIO_ENV,
+        )
+        metadata.update(check.as_metadata())
+    # silent cap 금지 — 거른 행(공원구분·시험 행·중복)과 가드 값을 드러낸다. 초크포인트를 지나야
+    # 분자도 함께 실린다.
+    _add_output_metadata(context, metadata)
+    return await _load(
+        context,
+        provider=STANDARD_DATA_PROVIDER_NAME,
+        dataset_key=dataset_key,
+        bundles=bundles,
+        authoritative_snapshot_complete=not replay,
+        source_entity_type=source_entity_type,
+        retire_absent_from_snapshot=not replay,
+        record_sync_state=not replay,
+        geo_applied=GeoApplied(reverse=True, geocode=False),
+    )
+
+
+async def run_feature_place_standard_city_parks(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    """전국도시공원정보표준데이터 record를 공원 place Feature로 적재한다(ADR-132).
+
+    원천은 포털 공개 파일 전량(18,376행, 서비스키 불필요)이다. 어린이공원·소공원·묘지공원은
+    싣지 않는다(소유자 결정 2026-11-30 — 6,009행이 남는다). fetcher가 이미 전량을 들고 있으므로
+    TourAPI 관광지(1만 9천)와 같이 snapshot 전량을 한 번에 넘겨 **부재 은퇴**까지 한
+    transaction으로 적재한다 — 폐지·지정 해제된 공원과 제외 공원구분으로 바뀐 공원이 내려간다.
+    은퇴 가드·좌표 결측 가드는 :func:`_load_standard_snapshot_with_retirement`.
+    """
+    _refuse_when_disabled(
+        enabled=KorTravelMapSettings().standard_city_parks_enabled,
+        env_name="KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED",
+        label="전국도시공원정보표준데이터",
+    )
+    return await _load_standard_snapshot_with_retirement(
+        context,
+        resource_key="standard_city_parks",
+        dataset_key=DATASET_KEY_CITY_PARKS,
+        source_entity_type=CITY_PARK_ENTITY_TYPE,
+        transform=city_parks_to_bundles,
+        select=select_city_park_rows,
+        label="전국도시공원정보표준데이터",
+    )
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"standard_city_parks"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_standard_city_parks(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_standard_city_parks)
+
+
+async def run_feature_place_standard_rural_experience_villages(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    """전국농어촌체험휴양마을표준데이터 record를 체험마을 place Feature로 적재한다(ADR-132).
+
+    원천은 포털 공개 파일 전량(1,261행, 서비스키 불필요 — 한국농어촌공사·한국어촌어항공단 두 기관
+    파일의 합집합)이다. 전통시장과 같이 snapshot 전량을 한 번에 ``retire_absent_from_snapshot``으로
+    적재한다 — 다음 적재에 없는 마을(지정 해제)은 은퇴한다. 한 기관 파일이 병합에서 빠지면 그 기관의
+    마을이 통째로 내려가므로 은퇴 가드(기관별 존재·부재 비율 상한)가 그 전에 멈춘다.
+    """
+    _refuse_when_disabled(
+        enabled=KorTravelMapSettings().standard_rural_experience_villages_enabled,
+        env_name="KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED",
+        label="전국농어촌체험휴양마을표준데이터",
+    )
+    return await _load_standard_snapshot_with_retirement(
+        context,
+        resource_key="standard_rural_experience_villages",
+        dataset_key=DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
+        source_entity_type=RURAL_EXPERIENCE_VILLAGE_ENTITY_TYPE,
+        transform=rural_experience_villages_to_bundles,
+        select=select_rural_experience_village_rows,
+        label="전국농어촌체험휴양마을표준데이터",
+    )
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"standard_rural_experience_villages"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_standard_rural_experience_villages(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(
+        context, run_feature_place_standard_rural_experience_villages
+    )
+
+
 async def run_feature_place_datagokr_file_data(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
@@ -2242,6 +2431,8 @@ FEATURE_LOAD_ASSETS: Final = [
     feature_place_standard_parking_lots,
     feature_place_standard_special_streets,
     feature_place_standard_traditional_markets,
+    feature_place_standard_city_parks,
+    feature_place_standard_rural_experience_villages,
     feature_place_visitkorea_tourist_attractions,
     feature_place_datagokr_file_data,
     feature_place_khoa_beaches,

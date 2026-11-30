@@ -115,6 +115,8 @@ system
 | `datagokr_ansan_world_restaurants` | python-datagokr-api | 안산 세계맛집(다문화 세계음식점) fileData |
 | `datagokr_jeju_local_restaurants` | python-datagokr-api | 제주 향토음식점 지정 현황 fileData |
 | `standard_special_streets` | data.go.kr-standard | 전국지역특화거리표준데이터(15017322) 포털 공개 파일(서비스키 불필요, 2026-11-09 §7.7). 개별 POI보다 area/anchor source이며 현재는 `theme_area_anchor` place로 보존 |
+| `datagokr_city_parks` | data.go.kr-standard | 전국도시공원정보표준데이터(15012890) 포털 공개 파일(서비스키 불필요). 공원 place `01050200`, 어린이·소·묘지공원 제외(소유자 결정 2026-11-30, 6,009행), 자연키 `관리번호::공원명`(관리번호가 유일하지 않다), 같은 키는 기준일 최신 행(500 m 넘으면 가름). snapshot 부재 은퇴 + 은퇴 가드(ADR-132, `docs/etl/standard-data-feature-etl.md` §7.8) |
+| `datagokr_rural_experience_villages` | data.go.kr-standard | 전국농어촌체험휴양마을표준데이터(15013113) 포털 공개 파일(서비스키 불필요). 체험마을 place `01080600`, 자연키 `마을명::시군구명`(여러 시도에 있는 시군구명은 `::시도 계열`), snapshot 부재 은퇴 + 은퇴 가드(기관별 존재·부재 10%). 대표자명은 fetcher가 지우고 싣지 않는다(ADR-132, 같은 문서 §7.9) |
 | `datagokr_traditional_markets` | data.go.kr-standard | 전국전통시장표준데이터(15012894) 포털 공개 파일(서비스키 불필요, `iter_file_pages`). 전통시장 place `05070000`, 자연키 `시장명::시도시군구`(동명 충돌 시 전체 주소). Open API는 운영 키 403이라 쓰지 않는다(#1459, `docs/etl/standard-data-feature-etl.md` §7.6) |
 | `khoa_beaches` | python-khoa-api | 해수욕장 정보. 이 문자열은 source_type/feature_id/source_record_key에 baked → 변경 시 기존 행 re-key 필요 (실제 코드 `khoa.py:64`) |
 | `krforest_recreation_forests` | python-krforest-api | 휴양림 (구현, `krforest.py:91`) |
@@ -194,7 +196,7 @@ fileData/특화거리 source는 `feature.curated_source_rules`의 기본 후보�
 | python-knps-api | place, route, area, weather | primary | 월/분기/연 (파일 데이터) | keyless file-only. 국립공원 경계·탐방로·선형시설·시설·위험지역·특별보호구역·문화자원·대피소 (`docs/etl/knps-feature-etl.md`, ADR-028 amendment) |
 | python-krheritage-api | place, area, event | primary | 주 (place/area), 일 (event) | media → RustFS |
 | python-kasi-api | (calendar) | (system) | 주 1회 | 공휴일/달력 (PinVi utility) |
-| python-datagokr-api (data.go.kr-standard/fileData) | event, place, route | primary | 표준데이터별 / fileData별 | 표준데이터 6종 + curated fileData 4종. 본 lib에서 직접 사용 (ADR-042/T-223b) — 위 첫 행 참조 |
+| python-datagokr-api (data.go.kr-standard/fileData) | event, place, route | primary | 표준데이터별 / fileData별 | 표준데이터 8종(공개 파일 7) + curated fileData 4종. 본 lib에서 직접 사용 (ADR-042/T-223b) — 위 첫 행 참조 |
 | python-mcst-api | place | primary | 주 (파일데이터 CSV) | keyless 파일 다운로드(#395). 세계음식점/서점류/레저·캠핑/미디어 촬영지/골프장 등 13 dataset — MOIS dedup pair는 실데이터 확인 후 (`docs/etl/mcst-feature-etl.md` §7) |
 | kakao-local-api | place | enrichment | on-demand | 전화번호 보강 |
 | naver-search-api | place | enrichment | on-demand | 전화번호 보강 |
@@ -464,7 +466,7 @@ def test_no_provider_wrapper_classes():
 |----------|--------------|-----------------|---------|------|
 | python-kraddr-base | **제거** | — | — | ADR-041 (PR#37) 흡수 완료. archive 후보 |
 | kor-travel-geo | REST 서비스(직접 의존 없음) | `KorTravelGeoRestClient` + `ReverseGeocoder`/`AddressGeocoder` 콜러블 | PR#90/#123 | on-demand geocoder. 최신 로컬 FastAPI 포트 `12501` 기준 |
-| python-datagokr-api | `@6150932` | `CulturalFestivalItem` (PR#34, #374 재정렬) + `PublicSpecialStreetItem` + `PublicTraditionalMarketItem`(#1459) + fileData raw 변환 | PR#34, provider PR#10 | ADR-042 1차 축제 source. `26a5be3`: 주차장 시간 필드 분수값 float(provider #6, T-212e). `1967fb6`: 주차장 요금/수치 int 필드 관용 파싱. `48e458b`: T-223b fileData 4종 + 전국지역특화거리 service/model. `b8f1254`: 공용 pagination 헬퍼 추출 — **종료 조건에서 `reached_known_end` 가드가 빠지고 행 단위 `except ValidationError: continue`가 들어와** 기형 행 하나가 목록을 조용히 끊을 수 있었다. `fd099b2` **상향(2026-09-11, PR#16)**: 짧은 페이지 종료를 declared total로 조건화해 그 퇴화를 닫았다(total이 없으면 멈추지 않고 빈 페이지를 기다린다). Map의 `_iter_datagokr_standard` 우회는 **그대로 둔다** — 방어는 중복이어도 좋다 |
+| python-datagokr-api | `@52d108a` | `CulturalFestivalItem` (PR#34, #374 재정렬) + `PublicSpecialStreetItem` + `PublicTraditionalMarketItem`(#1459) + `PublicCityParkItem`·`PublicRuralExperienceVillageItem`(ADR-132) + fileData raw 변환 | PR#34, provider PR#10·PR#26 | ADR-042 1차 축제 source. `52d108a`(PR#26 merge commit, PR head `c62a335`과 트리 동일): 도시공원·농어촌체험휴양마을 공개 파일, 관광지 자유 표기 관대화. `26a5be3`: 주차장 시간 필드 분수값 float(provider #6, T-212e). `1967fb6`: 주차장 요금/수치 int 필드 관용 파싱. `48e458b`: T-223b fileData 4종 + 전국지역특화거리 service/model. `b8f1254`: 공용 pagination 헬퍼 추출 — **종료 조건에서 `reached_known_end` 가드가 빠지고 행 단위 `except ValidationError: continue`가 들어와** 기형 행 하나가 목록을 조용히 끊을 수 있었다. `fd099b2` **상향(2026-09-11, PR#16)**: 짧은 페이지 종료를 declared total로 조건화해 그 퇴화를 닫았다(total이 없으면 멈추지 않고 빈 페이지를 기다린다). Map의 `_iter_datagokr_standard` 우회는 **그대로 둔다** — 방어는 중복이어도 좋다 |
 | python-kma-api | **제거** | — | — | ADR-104/105(2026-10-01). Map은 KMA를 부르지도 읽지도 않는다 — kor-travel-weather가 소유한다. Dagster 경로(ADR-104)·변환 Protocol·weather 적재(ADR-105)가 사라진 뒤 핀 `@4ac9a32`와 표면 manifest 항목도 걷어냈다. 이력은 git과 ADR-010/104/105 |
 | python-airkorea-api | **제거** | — | — | ADR-105(2026-10-01). 대기질은 kor-travel-weather가 소유한다. 핀 `@fc5c009`와 표면 manifest 항목을 걷어냈다 |
 | python-khoa-api | `@38a2b74` | (후속 PR) | PR#8 | 해수욕장·해양 지수. snake_case live row 파싱 정정(khoa#5/PR#6, #378 pin bump). `3314f68`: **asyncio 전용 전환(provider PR#13)** — sync `oceans_beach_info()`/`close()` 제거. Map `fetch_khoa_beaches`가 async generator로 이동하고 `aoceans_beach_info`/`aclose`를 쓴다. `20c7207`: `serviceKey`를 보내는 ODMI·해수욕장정보 기본 URL을 HTTPS로 전환(provider PR#8, T-VN-H45 후속). C03에서 46개 ODMI catalog에 notice event/model이 없음을 확인해 coastal notice 계획 폐기 |

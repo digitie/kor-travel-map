@@ -188,7 +188,7 @@ provider는 `kma`(기상특보)·`airkorea`(대기질 측정소)·`krex`(교통 
     01.04.06 지방문화원 (..._CULTURE_CENTER) [maki: town-hall]
   01.05 자연명소 (TOURISM_NATURE) [maki: natural]
     01.05.01 해수욕장 (TOURISM_NATURE_BEACH) [maki: beach]    ← KHOA 해수욕장 (코드 01050100, DA-D-07)
-    01.05.02 공원·광장 (TOURISM_NATURE_PARK) [maki: park]
+    01.05.02 공원·광장 (TOURISM_NATURE_PARK) [maki: park]    ← 표준데이터 city_parks (ADR-132)
     01.05.03 전망대 (TOURISM_NATURE_OBSERVATORY) [maki: viewpoint]
     01.05.04 등대 (TOURISM_NATURE_LIGHTHOUSE) [maki: lighthouse]
   01.06 관광안내 (TOURISM_INFORMATION) [maki: information]
@@ -206,6 +206,7 @@ provider는 `kma`(기상특보)·`airkorea`(대기질 측정소)·`krex`(교통 
     01.08.03 관광유람선 (..._CRUISE) [maki: ferry]
     01.08.04 레저스포츠 (..._LEISURE_SPORTS) [maki: pitch]
     01.08.05 트레킹·둘레길 (..._TREKKING) [maki: park]
+    01.08.06 농어촌체험마을 (..._RURAL_EXPERIENCE_VILLAGE) [maki: village]    ← 표준데이터 rural_experience_villages (§12, ADR-132)
 
   01.09 축제·행사 (TOURISM_EVENT) [maki: star]
 
@@ -314,9 +315,9 @@ tuple에서 자동 생성된다 (ADR-023으로 본 라이브러리로 이전, PR
 | 0 (sentinel) | 1 | `UNCLASSIFIED` |
 | 1 (Tier 1 대분류) | 7 | `01 TOURISM` ~ `07 MEDICAL` — `00 UNCLASSIFIED`는 depth 0 sentinel로 분리 |
 | 2 (Tier 2 중분류) | 37 | 원본 33 + ADR-027 `03.08 LODGING_MOUNTAIN_SHELTER` + 축제·행사 + `06.06 여객선터미널` + `05.07 전통시장`(§12) |
-| 3 (Tier 3 소분류) | 74 | 기존 73 + `01.05.04 등대` |
+| 3 (Tier 3 소분류) | 75 | 기존 73 + `01.05.04 등대` + `01.08.06 농어촌체험마을`(§12) |
 | 4 (Tier 4 세분류) | 29 | ADR-027에서 추가 없음 |
-| **합계** | **148** | 기존 145 + 축제·행사 신규 1 + 여객선터미널 신규 1 + 전통시장 신규 1 |
+| **합계** | **149** | 기존 145 + 축제·행사 신규 1 + 여객선터미널 신규 1 + 전통시장 신규 1 + 농어촌체험마을 신규 1 |
 
 `PlaceCategoryTier1Code` enum은 `00 UNCLASSIFIED` 포함 **8개** (depth 0 +
 depth 1 = 1 + 7). Tier 1 enum 자체는 ADR-027에서 변경 없음.
@@ -362,7 +363,8 @@ depth 1 = 1 + 7). Tier 1 enum 자체는 ADR-027에서 변경 없음.
 | `convenience` | 2 | 편의 부모, 편의점 |
 | `ferry` | 2 | 관광유람선, 여객선터미널 |
 | `shop` | 2 | 슈퍼마켓, 전통시장 |
-| 기타 (1씩) | 27 | swimming, aquarium, mountain, water, viewpoint, cinema, library, town-hall, religious-buddhist, castle, village, golf, pitch, restaurant-sushi, bar, bank, grocery, clothing-store, toilet, car, parking, fuel, rail-metro, taxi, airport, doctor, dentist, marker |
+| `village` | 2 | 한옥·민속마을, 농어촌체험마을 |
+| 기타 (1씩) | 26 | swimming, aquarium, mountain, water, viewpoint, cinema, library, town-hall, religious-buddhist, castle, golf, pitch, restaurant-sushi, bar, bank, grocery, clothing-store, toilet, car, parking, fuel, rail-metro, taxi, airport, doctor, dentist, marker |
 
 `PLACE_CATEGORY_MAPBOX_MAKI_ICON_VALUES`는 정렬된 unique icon name tuple
 (`("airport", "amusement-park", "aquarium", ...)` 형태).
@@ -387,6 +389,8 @@ depth 1 = 1 + 7). Tier 1 enum 자체는 ADR-027에서 변경 없음.
 | `data.go.kr-standard` (박물관) | `01040101` ~ `01040103` | standard-data-feature-etl.md |
 | `data.go.kr-standard` (주차장) | `06010000` TRANSPORT_PARKING | standard-data-feature-etl.md |
 | `data.go.kr-standard` (전통시장) | `05070000` CONVENIENCE_TRADITIONAL_MARKET | standard-data-feature-etl.md §7.6 |
+| `data.go.kr-standard` (도시공원) | `01050200` TOURISM_NATURE_PARK | standard-data-feature-etl.md §7.8 |
+| `data.go.kr-standard` (농어촌체험휴양마을) | `01080600` TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE | standard-data-feature-etl.md §7.9 |
 | `data.go.kr-standard` (관광지) | `01000000` 트리 다양 (provider 매핑별) | standard-data-feature-etl.md |
 | `python-visitkorea-api` (관광지·문화시설·레포츠, contentTypeId 12·14·28) | 신 분류 `lclsSystm1~3` → `0102`·`0103`·`0104`·`0105`·`0107`·`0108`·`0303`·`0306` 등 | visitkorea-tourist-attraction-etl.md §3·§3.1 |
 | `data.go.kr-standard` (관광길) | route — `RouteDetail.route_type`으로 분류, category는 보조 | standard-data-feature-etl.md |
@@ -564,3 +568,15 @@ ADR README가 도메인 taxonomy를 topic 문서 소관으로 정했다(구 ADR-
   그 경우는 dedup pair(관광지 ↔ 전통시장)가 이름·거리로 잡는다.
 - **영향.** Tier 2 한 행 추가라 Tier 1 enum·maki 집합(`shop` 기존)·다른 ETL 매핑이 바뀌지 않는다.
   `/v1/categories` 목록이 148행이 된다(스키마 변경 없음).
+
+### 농어촌체험마을 PlaceCategory 신설 — `01.08.06 TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE` (2026-11-29, ADR-132)
+
+전국농어촌체험휴양마을표준데이터(15013113)를 place로 적재하며 **`01.08 액티비티` 하위 Tier 3
+`01.08.06 농어촌체험마을`**(maki `village`) 한 행을 더했다.
+
+- **왜 새 코드인가.** 체험휴양마을은 마을 단위 체험 프로그램(영농·갯벌·만들기)을 운영하는 지정지다.
+  `01.01.04 체험형 테마파크`는 단일 시설 사업장이고, `01.07.04 한옥·민속마을`은 국가유산이며,
+  `03.05.02 농어촌민박`은 숙박 인허가다 — 어느 것에 넣어도 검색·필터에서 다른 것이 된다.
+- **왜 `01.08 액티비티` 아래인가.** 방문 목적이 체험 활동이다(레저스포츠·트레킹과 같은 축).
+- **영향.** Tier 3 한 행 추가 — Tier 1·2 enum과 maki 집합(`village` 기존)은 그대로다. `/v1/categories`
+  목록이 149행이 된다(스키마 변경 없음).

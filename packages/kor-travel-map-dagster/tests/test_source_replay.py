@@ -36,8 +36,10 @@ from kortravelmap.infra.source_replay_repo import CurrentSourceRecord
 from kortravelmap.providers.datagokr_file_data import file_data_rows_to_bundles
 from kortravelmap.providers.mois import license_record_to_bundle
 from kortravelmap.providers.standard_data import (
+    city_parks_to_bundles,
     museums_to_bundles,
     parking_lots_to_bundles,
+    rural_experience_villages_to_bundles,
     special_streets_to_bundles,
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
@@ -298,6 +300,91 @@ _GOLDEN: dict[str, list[tuple[_Convert, list[Any]]]] = {
                         "rdnmadr": "전북특별차치도 익산시 함열읍 2길 8",
                         "lnmadr": "전북특별차치도 익산시 와리 565-26",
                         "storNumber": "약 50",
+                    },
+                ),
+            ],
+        )
+    ],
+    # 도시공원·농어촌체험휴양마을(ADR-132) — 공개 파일 실제 행(대표자명 제외).
+    "standard_city_parks": [
+        (
+            _standard(city_parks_to_bundles),
+            [
+                _datagokr(
+                    "PublicCityPark",
+                    {
+                        "manageNo": "11170-00001",
+                        "parkNm": "효창공원",
+                        "parkSe": "근린공원",
+                        "rdnmadr": "서울특별시 용산구 효창원로 177-18",
+                        "lnmadr": "서울특별시 용산구 효창동 255",
+                        "latitude": "37.544278",
+                        "longitude": "126.959255",
+                        "parkAr": "171277",
+                        "mvmFclty": "배드민턴장+체력단련시설",
+                        "amsmtFclty": "조합놀이대+그네 등",
+                        "cnvnncFclty": "화장실",
+                        "cltrFclty": "백범기념관",
+                        "etcFclty": "",
+                        "appnNtfcDate": "1940-03-12",
+                        "institutionNm": "서울특별시 용산구청",
+                        "phoneNumber": "02-2199-7594",
+                        "referenceDate": "2026-09-22",
+                        "instt_code": "3020000",
+                    },
+                ),
+                _datagokr(
+                    "PublicCityPark",
+                    {
+                        "manageNo": "30140-00038",
+                        "parkNm": "부사1",
+                        "parkSe": "소공원",
+                        "lnmadr": "대전광역시 중구 부사동 575-8",
+                        "latitude": "36.31208001",
+                        "longitude": "127.4305306",
+                        "parkAr": "미상",
+                        "appnNtfcDate": "",
+                    },
+                ),
+            ],
+        )
+    ],
+    "standard_rural_experience_villages": [
+        (
+            _standard(rural_experience_villages_to_bundles),
+            [
+                _datagokr(
+                    "PublicRuralExperienceVillage",
+                    {
+                        "exprnVilageNm": "양구마을어촌체험휴양마을",
+                        "ctprvnNm": "전남광주통합특별시",
+                        "signguNm": "해남군",
+                        "exprnSe": "어촌생활체험+만들기체험",
+                        "exprnCn": "갯벌체험(조개잡이)",
+                        "holdFclty": "갯벌체험장+해수욕장",
+                        "exprnAr": "",
+                        "exprnPicUrl": "https://www.seantour.kr/vill/x.jpg",
+                        "rdnmadr": "전남광주통합특별시 해남군 송지면 양구미길 20",
+                        "phoneNumber": "061-533-5088",
+                        "appnDate": "2013-08-13",
+                        "homepageUrl": "https://cms.seantour.com/JN022/index.do",
+                        "institutionNm": "한국어촌어항공단",
+                        "latitude": "34.32146096",
+                        "longitude": "126.5806798",
+                        "referenceDate": "2026-09-08",
+                        "instt_code": "B553968",
+                    },
+                ),
+                _datagokr(
+                    "PublicRuralExperienceVillage",
+                    {
+                        "exprnVilageNm": "문경오미자권역마을",
+                        "ctprvnNm": "경상북도",
+                        "signguNm": "문경시",
+                        "exprnAr": "425000",
+                        "rdnmadr": "경상북도 문경시 동로면 노은1길 26",
+                        "latitude": "36.76980968",
+                        "longitude": "128.3167245",
                     },
                 ),
             ],

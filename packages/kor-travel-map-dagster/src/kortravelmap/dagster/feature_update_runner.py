@@ -53,8 +53,10 @@ from .assets import (
     run_feature_place_krforest_recreation_forests,
     run_feature_place_krheritage_items,
     run_feature_place_mois_licenses,
+    run_feature_place_standard_city_parks,
     run_feature_place_standard_museums,
     run_feature_place_standard_parking_lots,
+    run_feature_place_standard_rural_experience_villages,
     run_feature_place_standard_special_streets,
     run_feature_place_standard_tourist_attractions,
     run_feature_place_standard_traditional_markets,
@@ -85,8 +87,10 @@ from .provider_fetchers import (
     fetch_krheritage_items,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
+    fetch_standard_city_parks,
     fetch_standard_museums,
     fetch_standard_parking_lots,
+    fetch_standard_rural_experience_villages,
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
@@ -855,6 +859,20 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         run=run_feature_place_standard_traditional_markets,
         resources=_records("standard_traditional_markets", fetch_standard_traditional_markets),
         asset_key="feature_place_standard_traditional_markets",
+    ),
+    *_operation_specs(
+        "feature_place_standard_city_parks_job",
+        run=run_feature_place_standard_city_parks,
+        resources=_records("standard_city_parks", fetch_standard_city_parks),
+        asset_key="feature_place_standard_city_parks",
+    ),
+    *_operation_specs(
+        "feature_place_standard_rural_experience_villages_job",
+        run=run_feature_place_standard_rural_experience_villages,
+        resources=_records(
+            "standard_rural_experience_villages", fetch_standard_rural_experience_villages
+        ),
+        asset_key="feature_place_standard_rural_experience_villages",
     ),
     *_operation_specs(
         "feature_place_visitkorea_tourist_attractions_job",

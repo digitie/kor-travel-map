@@ -1,3 +1,12 @@
+## 2026-11-30 — 표준데이터 도시공원·체험마을(ADR-132, #1588 — 리뷰 반영, migration 464)
+
+- 상태: provider `python-datagokr-api` `52d108a`(PR#26 머지) + Map PR(migration `464_park_village_datasets`, 분류
+  `01080600`). 공원은 어린이·소·묘지 제외(6,009행), 두 dataset 부재 은퇴 + 은퇴 가드·좌표 결측 가드. env: kill switch 둘
+  + `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`(Manager 배선은 끌·올릴 때만 필요).
+- 다음: 머지 → 배포(464는 Manager migration one-shot) → `feature_place_standard_city_parks_job`·
+  `feature_place_standard_rural_experience_villages_job` 수동 1회 → `T-STD-PARK-VILLAGE-DEPLOY` 확인(행 수 6,009·1,260,
+  `retire_guard_*`, 대표점 수, dedup 큐) → schedule 켤지 소유자 결정. 후속 `T-STD-TYPED-DETAIL`.
+
 ## 2026-11-30 — 해양수산부 해수욕장 안내(ADR-129, PR #1583 — #1589 ADR-133 머지 뒤, 리뷰 2인 반영)
 
 - 원천은 이미 연결돼 있었다(`khoa_beaches`, 월간). 버리던 폭·총연장(미터)·특징·관련 사이트·비상연락처를 `visitor_info.beach`

@@ -65,6 +65,15 @@ _CONVERTERS: dict[str, _Converter] = {
         "item",
         "datagokr.models.PublicTraditionalMarket",
     ),
+    "standard_city_parks": _Converter(
+        "standard_data", "_city_park_to_bundle", "item", "datagokr.models.PublicCityPark"
+    ),
+    "standard_rural_experience_villages": _Converter(
+        "standard_data",
+        "_rural_village_to_bundle",
+        "item",
+        "datagokr.models.PublicRuralExperienceVillage",
+    ),
     "visitkorea_tourist_attractions": _Converter(
         "visitkorea_attractions", "_attraction_to_bundle", "item", "visitkorea.models.TourItem"
     ),

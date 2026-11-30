@@ -12,6 +12,8 @@
 | ``datagokr_tourism_points`` | ``place`` | ``tourism_points_to_bundles`` | 5 |
 | ``standard_special_streets`` | ``place`` | ``special_streets_to_bundles`` | T-223b |
 | ``datagokr_traditional_markets`` | ``place`` | ``traditional_markets_to_bundles`` | #1459 |
+| ``datagokr_city_parks`` | ``place`` | ``city_parks_to_bundles`` | ADR-132 |
+| ``datagokr_rural_experience_villages`` | ``place`` | ``…villages_to_bundles`` | ADR-132 |
 
 ADR 참조
 --------
@@ -40,11 +42,14 @@ bjd_code에 의존하므로(ADR-009) 변환 함수는 **async**이고 feature_id
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Iterable
+import unicodedata
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import Any, Final, Generic, Protocol, TypeVar, runtime_checkable
 
 from pydantic import ValidationError
 
@@ -64,7 +69,9 @@ from kortravelmap.core.ids import (
     make_source_record_key,
 )
 from kortravelmap.core.providers import normalize_provider_name
-from kortravelmap.core.visitor_text import clean_text
+from kortravelmap.core.scoring import haversine_meters
+from kortravelmap.core.venue_match import sido_family
+from kortravelmap.core.visitor_text import clean_text, http_url
 from kortravelmap.dto import (
     VISITOR_INFO_KEY,
     Address,
@@ -72,6 +79,7 @@ from kortravelmap.dto import (
     Feature,
     FeatureBundle,
     FeatureKind,
+    FeatureUrls,
     PlaceDetail,
     PlaceFee,
     PlaceVisitorInfo,
@@ -89,13 +97,24 @@ from kortravelmap.geocoding import (
 )
 
 __all__ = [
+    "PublicCityParkItem",
     "PublicMuseumArtItem",
     "PublicParkingLotItem",
+    "PublicRuralExperienceVillageItem",
     "PublicSpecialStreetItem",
     "PublicTouristAttractionItem",
     "PublicTraditionalMarketItem",
+    "StandardRowSelection",
+    "city_park_kind_excluded",
+    "city_park_natural_key",
+    "city_parks_to_bundles",
     "museums_to_bundles",
     "parking_lots_to_bundles",
+    "rural_experience_village_natural_key",
+    "rural_experience_villages_to_bundles",
+    "select_city_park_rows",
+    "select_rural_experience_village_rows",
+    "standard_test_row_reason",
     "special_streets_to_bundles",
     "tourist_attractions_to_bundles",
     "traditional_market_natural_key",
@@ -117,7 +136,20 @@ __all__ = [
     "DATASET_KEY_TRADITIONAL_MARKETS",
     "TRADITIONAL_MARKET_CATEGORY",
     "TRADITIONAL_MARKET_MARKER_COLOR",
+    "DATASET_KEY_CITY_PARKS",
+    "CITY_PARK_CATEGORY",
+    "CITY_PARK_ENTITY_TYPE",
+    "CITY_PARK_EXCLUDED_KINDS",
+    "CITY_PARK_MARKER_COLOR",
+    "DATASET_KEY_RURAL_EXPERIENCE_VILLAGES",
+    "AMBIGUOUS_SIGUNGU_NAMES",
+    "RURAL_EXPERIENCE_VILLAGE_CATEGORY",
+    "RURAL_EXPERIENCE_VILLAGE_ENTITY_TYPE",
+    "RURAL_EXPERIENCE_VILLAGE_MARKER_COLOR",
+    "SHARED_COORDINATE_MIN_ROWS",
 ]
+
+_ItemT = TypeVar("_ItemT")
 
 
 # -- 상수 -----------------------------------------------------------------
@@ -532,12 +564,15 @@ async def _standard_place_to_bundle(
     address_resolver: AddressResolver | None,
     address_geocoder: AddressGeocoder | None = None,
     fallback_coord: Coordinate | None = None,
+    coord_precision_digits: int | None = None,
+    urls: FeatureUrls | None = None,
 ) -> FeatureBundle:
     """data.go.kr 표준데이터 place 1건 → ``FeatureBundle`` 공용 조립(관광지/주차장).
 
     ``fallback_coord``는 원천 좌표가 없거나 무효일 때만 쓰는 좌표다(전통시장의 주소
     정지오코딩 결과). 원천 좌표가 유효하면 무시한다. 그래도 좌표가 없으면 ``address_geocoder``로
-    주소 좌표를 찾는다(#1459 §4).
+    주소 좌표를 찾는다(#1459 §4). ``coord_precision_digits``는 좌표가 대표점일 때만 준다(도시공원·
+    체험마을 — 기본 6). ``urls``는 원천 홈페이지(http(s)만).
     """
     coord = await geocode_missing_coordinate(
         _coordinate_or_none(longitude, latitude) or fallback_coord,
@@ -591,10 +626,12 @@ async def _standard_place_to_bundle(
         kind=FeatureKind.PLACE,
         name=normalize_korean_text(name) or name,
         coord=coord,
+        coord_precision_digits=coord_precision_digits if coord is not None else None,
         address=address,
         category=category,
         marker_icon=mapbox_maki_icon_or_none(category) or default_icon,
         marker_color=marker_color,
+        urls=urls or FeatureUrls(),
         detail=PlaceDetail(
             feature_id=feature_id,
             place_kind=place_kind,
@@ -647,7 +684,68 @@ class PublicTouristAttractionItem(Protocol):
     longitude: float | None
     phone_number: str | None
     instt_code: str | None
+    # -- 지정 관광지 속성(ADR-132 — ``facility_info``) --
+    ar: float | None
+    """면적(㎡)."""
+    cnvnnc_fclty: str | None
+    """공공편익시설정보."""
+    stayng_info: str | None
+    """숙박시설정보."""
+    mvm_amsmt_fclty: str | None
+    """운동및오락시설정보."""
+    recrt_cltur_fclty: str | None
+    """휴양및문화시설정보."""
+    hospitality_fclty: str | None
+    """접객시설정보."""
+    sport_fclty: str | None
+    """지원시설정보(원천 컬럼 이름이 ``SPORT_FCLTY``다)."""
+    appn_date: date | None
+    """지정일자."""
+    aceptnc_co: int | None
+    """수용인원수."""
+    prkplce_co: int | None
+    """주차가능수."""
+    trrsrt_intrcn: str | None
+    """관광지소개."""
+    institution_nm: str | None
+    """관리기관명."""
+    reference_date: date | None
     raw: Any
+
+
+#: ADR-132 때 관광지 raw에 더한 키 — 값이 없으면 raw에서 뺀다(옛 원본 replay hash 유지).
+_TOURIST_EXTRA_RAW_KEYS: Final[tuple[str, ...]] = (
+    "ar",
+    "cnvnnc_fclty",
+    "stayng_info",
+    "mvm_amsmt_fclty",
+    "recrt_cltur_fclty",
+    "hospitality_fclty",
+    "sport_fclty",
+    "appn_date",
+    "aceptnc_co",
+    "prkplce_co",
+    "trrsrt_intrcn",
+    "institution_nm",
+    "reference_date",
+)
+
+#: 지자체가 "값 없음" 대신 적는 자리표시(관광지 897행 중 ``Y`` 12·``N`` 12·``해당없음``·``없음``).
+_PLACEHOLDER_TEXTS: Final[frozenset[str]] = frozenset(
+    {"Y", "N", "y", "n", "-", "없음", "해당없음", "해당 없음", "미해당", "0"}
+)
+
+
+def _meaningful_text(value: str | None) -> str | None:
+    """원문 그대로 — 단 자리표시(``Y``·``N``·``없음`` …)는 값이 없는 것으로 본다."""
+    text = normalize_korean_text(value)
+    if text is None or text in _PLACEHOLDER_TEXTS:
+        return None
+    return text
+
+
+def _iso_date(value: date | None) -> str | None:
+    return value.isoformat() if value is not None else None
 
 
 async def _tourist_to_bundle(
@@ -673,7 +771,26 @@ async def _tourist_to_bundle(
         "longitude": str(item.longitude) if item.longitude is not None else None,
         "phone_number": item.phone_number,
         "instt_code": item.instt_code,
+        # 지정 관광지 속성(ADR-132) — 모델 필드 이름 그대로(replay가 되살린다).
+        "ar": item.ar,
+        "cnvnnc_fclty": item.cnvnnc_fclty,
+        "stayng_info": item.stayng_info,
+        "mvm_amsmt_fclty": item.mvm_amsmt_fclty,
+        "recrt_cltur_fclty": item.recrt_cltur_fclty,
+        "hospitality_fclty": item.hospitality_fclty,
+        "sport_fclty": item.sport_fclty,
+        "appn_date": _iso_date(item.appn_date),
+        "aceptnc_co": item.aceptnc_co,
+        "prkplce_co": item.prkplce_co,
+        "trrsrt_intrcn": item.trrsrt_intrcn,
+        "institution_nm": item.institution_nm,
+        "reference_date": _iso_date(item.reference_date),
     }
+    # 값 없는 새 키는 raw에 두지 않는다 — 이 키가 생기기 전 저장된 원본을 replay해도 같은 payload
+    # hash가 나와야 한다(``ReplayPayloadDrift`` 방지, 박물관 ADR-126과 같은 규칙).
+    for key in _TOURIST_EXTRA_RAW_KEYS:
+        if raw_data[key] is None:
+            del raw_data[key]
     return await _standard_place_to_bundle(
         name=name,
         natural_key=natural_key,
@@ -686,7 +803,23 @@ async def _tourist_to_bundle(
         latitude=item.latitude,
         longitude=item.longitude,
         phone_raw=item.phone_number,
-        facility_info={"trrsrt_se": normalize_korean_text(item.trrsrt_se)},
+        facility_info={
+            "trrsrt_se": normalize_korean_text(item.trrsrt_se),
+            "trrsrt_intrcn": _meaningful_text(item.trrsrt_intrcn),
+            # 0·음수는 "모름"(지자체가 빈칸 대신 0을 적는다 — 원문은 raw).
+            "ar": _positive_or_none(item.ar),
+            "aceptnc_co": _positive_or_none(item.aceptnc_co),
+            "prkplce_co": _positive_or_none(item.prkplce_co),
+            "appn_date": _iso_date(item.appn_date),
+            "cnvnnc_fclty": _meaningful_text(item.cnvnnc_fclty),
+            "stayng_info": _meaningful_text(item.stayng_info),
+            "mvm_amsmt_fclty": _meaningful_text(item.mvm_amsmt_fclty),
+            "recrt_cltur_fclty": _meaningful_text(item.recrt_cltur_fclty),
+            "hospitality_fclty": _meaningful_text(item.hospitality_fclty),
+            "sport_fclty": _meaningful_text(item.sport_fclty),
+            "institution_nm": normalize_korean_text(item.institution_nm),
+            "reference_date": _iso_date(item.reference_date),
+        },
         raw_data=raw_data,
         default_icon=_DEFAULT_TOURIST_ICON,
         marker_color=TOURIST_MARKER_COLOR,
@@ -1198,3 +1331,765 @@ async def traditional_markets_to_bundles(
         if kept is None or digest < kept.source_record.raw_payload_hash:
             chosen[key] = bundle
     return [b for b in built if chosen[b.source_record.source_entity_id] is b]
+
+
+# -- 공원·체험마을 공용 — 시험 행·좌표 대표점·선택 결과 (ADR-132 리뷰 반영) -------------
+
+_TEST_MARKER_RE: Final = re.compile(
+    r"테스트|샘플|시험\s*데이터|(?<![a-z])(?:test|sample|dummy)(?![a-z])", re.IGNORECASE
+)
+"""시험 행 표지 — 이름·프로그램·시설 원문 어디든. 2026-11-30 체험마을 파일의 "미디어코어시스템즈"
+행(체험프로그램 ``체험프로그램+테스트``, 서울 종로구로 등록된 화성시 업체 주소)이 실측 예다."""
+_COMPANY_NAME_RE: Final = re.compile(
+    r"(?:주식회사|\(주\)|㈜)|(?:시스템즈|시스템|솔루션|소프트웨어|소프트|테크놀로지)$"
+)
+"""업체명 모양 — 법인 표기는 이름 어디든, 업종 접미사는 이름 끝. 공원·마을 이름에는 없다(2026-11-30
+실측: 도시공원 18,376행·체험마을 1,261행 중 걸리는 것은 위 1행뿐)."""
+
+
+def standard_test_row_reason(name: str | None, *texts: str | None) -> str | None:
+    """표준데이터 한 행이 시험·업체 등록 행인가 → 사유(아니면 ``None``).
+
+    지자체·기관이 시스템 점검용으로 넣은 행이 공개 파일에 섞여 온다. 규칙으로 거르고 거른 수는
+    asset metadata(``standard_test_rows_filtered``)에 남긴다 — 행 이름을 하드코딩하지 않는다.
+    """
+    compact_name = _compact(normalize_korean_text(name))
+    if _COMPANY_NAME_RE.search(compact_name):
+        return "company_name"
+    for text in (name, *texts):
+        if text and _TEST_MARKER_RE.search(text):
+            return "test_marker"
+    return None
+
+
+SHARED_COORDINATE_MIN_ROWS: Final = 3
+"""원천 좌표 하나를 이만큼(서로 다른 자연키) 나눠 쓰면 그 좌표는 장소 좌표가 아니라 대표점이다.
+
+2026-11-30 실측(적재 대상 도시공원 6,009행): 좌표 하나에 3행 이상 몰린 곳 40곳·142행 —
+기장군 정관읍 공원 다섯(지번 674·726·756·758·771)이 한 점, 평택 청북지구 근린공원
+다섯(지번 1096~1173)이 한 점처럼 지번이 다른 공원이 택지개발 지구 대표점을 함께 쓴다.
+2행(236쌍)은 같은 공원을 두 기관이 싣거나 한 필지의 공원 둘이라 대표점으로 보지 않는다."""
+SHARED_COORDINATE_PRECISION_DIGITS: Final = 3
+"""대표점을 주소로도 못 바꿀 때 남기는 좌표 정밀도(소수 3자리 ≈ 100 m) —
+``Feature.coord_precision_digits``."""
+
+
+def _coord_key(coord: Coordinate | None) -> tuple[Decimal, Decimal] | None:
+    return None if coord is None else (coord.lon, coord.lat)
+
+
+@dataclass(frozen=True)
+class StandardRowSelection(Generic[_ItemT]):
+    """표준데이터 snapshot에서 변환할 행과 거른 사유별 수.
+
+    ``rows``는 ``(행, 자연키)``를 입력 순서로 둔다. asset은 수를 metadata로 남기고 가드(좌표 결측
+    비율)에 쓴다 — 변환 함수도 같은 선택을 다시 돌린다(같은 입력이면 같은 결과).
+    """
+
+    rows: tuple[tuple[_ItemT, str], ...]
+    excluded_kinds: Mapping[str, int] = field(default_factory=dict)
+    test_rows: int = 0
+    test_row_names: tuple[str, ...] = ()
+    unlocatable: int = 0
+    duplicates: int = 0
+    split_keys: int = 0
+    missing_coordinates: int = 0
+    shared_coordinates: frozenset[tuple[Decimal, Decimal]] = frozenset()
+    shared_coordinate_rows: int = 0
+
+    def as_metadata(self) -> dict[str, object]:
+        return {
+            "standard_rows_selected": len(self.rows),
+            "standard_rows_excluded_by_kind": dict(sorted(self.excluded_kinds.items())),
+            "standard_rows_excluded_total": sum(self.excluded_kinds.values()),
+            "standard_test_rows_filtered": self.test_rows,
+            "standard_test_row_names": list(self.test_row_names[:10]),
+            "standard_rows_unlocatable": self.unlocatable,
+            "standard_rows_duplicate_key": self.duplicates,
+            "standard_keys_split_far_apart": self.split_keys,
+            "standard_rows_missing_coordinate": self.missing_coordinates,
+            "standard_rows_shared_coordinate": self.shared_coordinate_rows,
+        }
+
+
+def _shared_coordinates(
+    rows: Iterable[tuple[Coordinate | None, str]],
+) -> frozenset[tuple[Decimal, Decimal]]:
+    """서로 다른 자연키 :data:`SHARED_COORDINATE_MIN_ROWS`개 이상이 나눠 쓰는 원천 좌표."""
+    keys: dict[tuple[Decimal, Decimal], set[str]] = {}
+    for coord, natural_key in rows:
+        point = _coord_key(coord)
+        if point is not None:
+            keys.setdefault(point, set()).add(natural_key)
+    return frozenset(
+        point for point, members in keys.items() if len(members) >= SHARED_COORDINATE_MIN_ROWS
+    )
+
+
+async def _standard_row_coordinate(
+    *,
+    source_coord: Coordinate | None,
+    shared: frozenset[tuple[Decimal, Decimal]],
+    road_text: str | None,
+    legal_text: str | None,
+    address_geocoder: AddressGeocoder | None,
+) -> tuple[Coordinate | None, str | None, int | None]:
+    """원천 좌표 → (쓸 좌표, ``coord_source``, ``coord_precision_digits``).
+
+    - 원천 좌표가 없거나 무효 → 주소 정지오코딩(``geocode``). 못 찾으면 좌표 없음(주소로 적재).
+    - 원천 좌표가 대표점(:func:`_shared_coordinates`) → 주소 정지오코딩(``geocode_shared_source``).
+      못 찾으면 원천 좌표를 두되 정밀도를 3자리로 낮춘다(``shared_source``) — 지어낸 좌표를 내지
+      않고, 대표점이라는 사실을 정밀도로 드러낸다.
+    - 그 밖 → 원천 좌표 그대로(``coord_source`` 없음, 정밀도 기본 6).
+    """
+    address = Address(road=road_text, legal=legal_text)
+    if source_coord is None:
+        found = await geocode_missing_coordinate(None, address, address_geocoder)
+        return found, ("geocode" if found is not None else None), None
+    if _coord_key(source_coord) in shared:
+        found = await geocode_missing_coordinate(None, address, address_geocoder)
+        if found is not None:
+            return found, "geocode_shared_source", None
+        return source_coord, "shared_source", SHARED_COORDINATE_PRECISION_DIGITS
+    return source_coord, None, None
+
+
+def _positive_or_none(value: float | int | None) -> float | int | None:
+    """원천 수량(면적·수용인원·주차면수) — 0·음수는 "모름"이다(0명 수용·0㎡ 공원은 없다).
+
+    2026-11-30 실측: 적재 대상 도시공원 면적 0이 6행. 원문은 raw에 그대로 남는다.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    return value if value > 0 else None
+
+
+def _homepage_urls(value: str | None) -> FeatureUrls:
+    """홈페이지 원문 → ``Feature.urls`` — http(s) URL만(``www.…`` 같은 scheme 없는 표기는 버린다).
+
+    2026-11-30 실측: 체험마을 홈페이지 126행 중 scheme 없는 것 2행(``www.가경주체험마을.com``)."""
+    url = http_url(value)
+    if url is None:
+        return FeatureUrls()
+    try:
+        return FeatureUrls.model_validate({"homepage": url})
+    except ValidationError:
+        return FeatureUrls()
+
+
+# -- 도시공원 (place, 전국도시공원정보표준데이터 15012890, ADR-132) ---------------
+
+DATASET_KEY_CITY_PARKS: Final[str] = "datagokr_city_parks"
+"""``source_records.dataset_key`` — 전국도시공원정보표준데이터."""
+
+_CITY_PARK_ENTITY_TYPE: Final[str] = "city_park"
+CITY_PARK_ENTITY_TYPE: Final[str] = _CITY_PARK_ENTITY_TYPE
+"""``source_records.source_entity_type`` — 은퇴 적재가 쓴다."""
+CITY_PARK_CATEGORY: Final[str] = PlaceCategoryCode.TOURISM_NATURE_PARK.value
+"""``Feature.category`` — 공원·광장 01050200. 세부 공원구분(근린·문화·수변 …)은
+``facility_info.park_se``."""
+CITY_PARK_PLACE_KIND: Final[str] = "city_park"
+CITY_PARK_MARKER_COLOR: Final[str] = "P-05"
+_DEFAULT_CITY_PARK_ICON: Final[str] = "park"
+CITY_PARK_EXCLUDED_KINDS: Final[frozenset[str]] = frozenset({"어린이공원", "소공원", "묘지공원"})
+"""적재하지 않는 공원구분(``PARK_SE``, 공백 제거 비교) — 소유자 결정 2026-11-30(ADR-132 개정).
+
+어린이공원(9,271)·소공원(3,057)은 생활권 소규모 공원이라 관광 지도의 공원(01050200) 밀도만 키우고,
+묘지공원(39)은 관광 대상이 아니다. 그 밖(근린·문화·수변·체육·역사·도시농업·가로·``기타``와
+``기타(…)``·복합 표기 ``문화공원수변공원``)은 싣는다 — 「도시공원 및 녹지 등에 관한 법률」 제15조의
+주제공원·조례 공원이 ``기타``로 온다. 2026-11-30 공개 파일 18,376행 중 6,009행이 남는다."""
+CITY_PARK_SPLIT_DISTANCE_M: Final = 500.0
+"""같은 자연키의 행이 이보다 멀면 다른 공원이다 — 키를 주소로 가른다(2026-11-30 전체 행에서 6키:
+성남 ``41135-00006::탑골공원`` 근린 ↔ 어린이 1.4 km 등. 적재 대상만 보면 0키)."""
+
+
+@runtime_checkable
+class PublicCityParkItem(Protocol):
+    """전국도시공원정보표준데이터 1 row 입력 shape (``PublicCityPark``)."""
+
+    manage_no: str | None
+    """관리번호(``시군구코드-순번``) — 유일하지 않다(:func:`city_park_natural_key`)."""
+    park_nm: str | None
+    park_se: str | None
+    rdnmadr: str | None
+    lnmadr: str | None
+    latitude: float | None
+    longitude: float | None
+    park_ar: float | None
+    mvm_fclty: str | None
+    amsmt_fclty: str | None
+    cnvnnc_fclty: str | None
+    cltr_fclty: str | None
+    etc_fclty: str | None
+    appn_ntfc_date: date | None
+    institution_nm: str | None
+    phone_number: str | None
+    reference_date: date | None
+    instt_code: str | None
+    instt_nm: str | None
+    """제공기관명(공개 파일 ``INSTT_NM``)."""
+    raw: Any
+
+
+_KEY_TEXT_RE: Final = re.compile(r"[^0-9A-Za-z가-힣]")
+
+
+def _key_text(value: str | None) -> str:
+    """자연키 조각 — NFKC 뒤 한글·영숫자만(공백·구두점·괄호 기호를 뗀다).
+
+    "랜드마크시티 3호 근린공원"·"공원-112"·"(산단)1호"처럼 기관마다 띄어쓰기·구두점만 다른 표기가
+    키를 가르지 않게 한다. 글자·숫자가 다르면 다른 키다.
+    """
+    return _KEY_TEXT_RE.sub("", unicodedata.normalize("NFKC", value or ""))
+
+
+def city_park_natural_key(
+    manage_no: str | None,
+    name: str,
+    road_text: str | None,
+    legal_text: str | None,
+    *,
+    coord: Coordinate | None = None,
+) -> str:
+    """도시공원 자연키 — ``관리번호::공원명``(공원명은 :func:`_key_text`).
+
+    관리번호만으로는 같은 공원이 아니다(2026-11-30 적재 대상 6,009행 실측 비교):
+
+    - ``관리번호`` 단독: 서로 500 m 넘게 떨어진 공원이 한 키로 묶이는 키 75개
+      (인천시설공단 ↔ 서구·연수구 ``28185-00010``~, 부산 동구 ``26170-00001`` …).
+    - ``제공기관코드::관리번호``: 그래도 11개가 묶이고(한 기관이 번호를 여러 공원에 쓴다),
+      같은 공원을 옛·새 기관(광주광역시 ↔ 전남광주통합특별시)이 함께 싣는 234쌍이 두
+      Feature로 갈린다.
+    - ``관리번호::공원명``(이것): 잘못 묶이는 키 0, 갈리는 쌍 2(이름 표기가 다른 같은 공원).
+
+    그래서 이름을 키에 남기되 표기(띄어쓰기·구두점) 차이에는 흔들리지 않게 했다. 공원 이름이 바뀌면
+    은퇴·재생성된다(ADR-132 위험 4) — 대량 개명은 은퇴 가드(부재 10%)가 멈춘다. 번호가 없으면
+    ``공원명::지번(없으면 도로명)``, 주소도 없으면 좌표(소수 4자리).
+    """
+    key_name = _key_text(name)
+    if manage_no and manage_no.strip():
+        return "::".join([manage_no.strip(), key_name])
+    address = _compact(legal_text or road_text)
+    if not address and coord is not None:
+        address = f"{coord.lat:.4f},{coord.lon:.4f}"
+    return "::".join([key_name, address])
+
+
+def city_park_kind_excluded(park_se: str | None) -> bool:
+    """이 공원구분은 적재하지 않는가(:data:`CITY_PARK_EXCLUDED_KINDS`)."""
+    return _compact(park_se) in CITY_PARK_EXCLUDED_KINDS
+
+
+def _city_park_rank(item: PublicCityParkItem) -> tuple[str, str]:
+    """(데이터기준일자 ISO, 원문 정렬 JSON) — 기준일은 클수록, 원문은 작을수록 남는다."""
+    reference = _iso_date(item.reference_date) or ""
+    digest = json.dumps(item.raw, sort_keys=True, ensure_ascii=False, default=str)
+    return reference, digest
+
+
+def _pick_city_park(
+    members: list[tuple[int, PublicCityParkItem]],
+) -> tuple[int, PublicCityParkItem]:
+    """같은 키 행 중 하나 — 기준일이 가장 늦은 행(현재 관리기관의 최신 등록분), 같으면 원문 정렬
+    JSON이 가장 작은 행. 파일 순서와 무관하다."""
+    best = members[0]
+    best_rank = _city_park_rank(best[1])
+    for pair in members[1:]:
+        rank = _city_park_rank(pair[1])
+        if rank[0] > best_rank[0] or (rank[0] == best_rank[0] and rank[1] < best_rank[1]):
+            best, best_rank = pair, rank
+    return best
+
+
+def _far_apart_groups(
+    members: list[tuple[int, PublicCityParkItem]],
+) -> list[list[tuple[int, PublicCityParkItem]]]:
+    """같은 키 행을 거리(단일 연결, :data:`CITY_PARK_SPLIT_DISTANCE_M`)로 묶는다.
+
+    좌표가 없는 행은 첫 묶음에 붙는다 — 좌표만이 "다른 공원"의 근거다.
+    """
+    groups: list[list[tuple[int, PublicCityParkItem, Coordinate]]] = []
+    coordless: list[tuple[int, PublicCityParkItem]] = []
+    for index, item in members:
+        coord = _coordinate_or_none(item.longitude, item.latitude)
+        if coord is None:
+            coordless.append((index, item))
+            continue
+        near = [
+            group
+            for group in groups
+            if any(
+                haversine_meters(coord, other) <= CITY_PARK_SPLIT_DISTANCE_M
+                for _i, _item, other in group
+            )
+        ]
+        merged: list[tuple[int, PublicCityParkItem, Coordinate]] = [(index, item, coord)]
+        for group in near:
+            merged.extend(group)
+            groups.remove(group)
+        groups.append(merged)
+    result = [[(index, item) for index, item, _coord in group] for group in groups]
+    if not result:
+        return [coordless]
+    result.sort(key=lambda group: min(index for index, _item in group))
+    result[0].extend(coordless)
+    return result
+
+
+def select_city_park_rows(
+    items: Iterable[PublicCityParkItem],
+) -> StandardRowSelection[PublicCityParkItem]:
+    """도시공원 snapshot → 변환할 ``(행, 자연키)``와 거른 수(ADR-132 리뷰 반영).
+
+    순서: 시험 행(:func:`standard_test_row_reason`) → 제외 공원구분
+    (:data:`CITY_PARK_EXCLUDED_KINDS`) → 이름·위치 없는 행 → 같은 키 묶음. 같은 키 행이
+    :data:`CITY_PARK_SPLIT_DISTANCE_M`보다 멀면 다른 공원이라 키 뒤에 ``::공백 없는 지번
+    (없으면 도로명·좌표)``을 붙여 가르고, 가까우면 한 행만 남긴다(:func:`_pick_city_park`).
+    결과는 입력 순서다 — 파일 순서와 무관하게 같은 행·같은 키다.
+    """
+    excluded: dict[str, int] = {}
+    test_names: list[str] = []
+    unlocatable = 0
+    groups: dict[str, list[tuple[int, PublicCityParkItem]]] = {}
+    for index, item in enumerate(items):
+        if standard_test_row_reason(
+            item.park_nm, item.mvm_fclty, item.amsmt_fclty, item.cnvnnc_fclty,
+            item.cltr_fclty, item.etc_fclty,
+        ):
+            test_names.append(normalize_korean_text(item.park_nm) or "")
+            continue
+        if city_park_kind_excluded(item.park_se):
+            kind = _compact(item.park_se)
+            excluded[kind] = excluded.get(kind, 0) + 1
+            continue
+        name = normalize_korean_text(item.park_nm)
+        road_text = normalize_korean_text(item.rdnmadr)
+        legal_text = normalize_korean_text(item.lnmadr)
+        coord = _coordinate_or_none(item.longitude, item.latitude)
+        if name is None or (coord is None and road_text is None and legal_text is None):
+            unlocatable += 1
+            continue
+        key = city_park_natural_key(item.manage_no, name, road_text, legal_text, coord=coord)
+        groups.setdefault(key, []).append((index, item))
+
+    chosen: list[tuple[int, PublicCityParkItem, str]] = []
+    duplicates = 0
+    split_keys = 0
+    for key, members in groups.items():
+        parts = _far_apart_groups(members) if len(members) > 1 else [members]
+        if len(parts) > 1:
+            split_keys += 1
+        used: set[str] = set()
+        for part in parts:
+            index, item = _pick_city_park(part)
+            duplicates += len(part) - 1
+            part_key = key
+            if len(parts) > 1:
+                suffix = _compact(
+                    normalize_korean_text(item.lnmadr) or normalize_korean_text(item.rdnmadr)
+                )
+                coord = _coordinate_or_none(item.longitude, item.latitude)
+                if not suffix or suffix in used:
+                    suffix = f"{coord.lat:.4f},{coord.lon:.4f}" if coord is not None else str(index)
+                used.add(suffix)
+                part_key = f"{key}::{suffix}"
+            chosen.append((index, item, part_key))
+    chosen.sort(key=lambda entry: entry[0])
+    rows = tuple((item, key) for _index, item, key in chosen)
+    coords = [(_coordinate_or_none(item.longitude, item.latitude), key) for item, key in rows]
+    shared = _shared_coordinates(coords)
+    return StandardRowSelection(
+        rows=rows,
+        excluded_kinds=excluded,
+        test_rows=len(test_names),
+        test_row_names=tuple(test_names),
+        unlocatable=unlocatable,
+        duplicates=duplicates,
+        split_keys=split_keys,
+        missing_coordinates=sum(1 for coord, _key in coords if coord is None),
+        shared_coordinates=shared,
+        shared_coordinate_rows=sum(1 for coord, _key in coords if _coord_key(coord) in shared),
+    )
+
+
+async def _city_park_to_bundle(
+    item: PublicCityParkItem,
+    *,
+    natural_key: str,
+    shared: frozenset[tuple[Decimal, Decimal]],
+    fetched_at: datetime,
+    reverse_geocoder: ReverseGeocoder | None,
+    address_resolver: AddressResolver | None,
+    address_geocoder: AddressGeocoder | None = None,
+) -> FeatureBundle:
+    name = normalize_korean_text(item.park_nm) or ""
+    road_text = normalize_korean_text(item.rdnmadr)
+    legal_text = normalize_korean_text(item.lnmadr)
+    coord, coord_source, precision = await _standard_row_coordinate(
+        source_coord=_coordinate_or_none(item.longitude, item.latitude),
+        shared=shared,
+        road_text=road_text,
+        legal_text=legal_text,
+        address_geocoder=address_geocoder,
+    )
+    raw_data: dict[str, Any] = {
+        "manage_no": item.manage_no,
+        "park_nm": item.park_nm,
+        "park_se": item.park_se,
+        "rdnmadr": item.rdnmadr,
+        "lnmadr": item.lnmadr,
+        "latitude": str(item.latitude) if item.latitude is not None else None,
+        "longitude": str(item.longitude) if item.longitude is not None else None,
+        "park_ar": item.park_ar,
+        "mvm_fclty": item.mvm_fclty,
+        "amsmt_fclty": item.amsmt_fclty,
+        "cnvnnc_fclty": item.cnvnnc_fclty,
+        "cltr_fclty": item.cltr_fclty,
+        "etc_fclty": item.etc_fclty,
+        "appn_ntfc_date": _iso_date(item.appn_ntfc_date),
+        "institution_nm": item.institution_nm,
+        "phone_number": item.phone_number,
+        "reference_date": _iso_date(item.reference_date),
+        "instt_code": item.instt_code,
+        "instt_nm": item.instt_nm,
+    }
+    return await _standard_place_to_bundle(
+        name=name,
+        natural_key=natural_key,
+        dataset_key=DATASET_KEY_CITY_PARKS,
+        entity_type=_CITY_PARK_ENTITY_TYPE,
+        category=CITY_PARK_CATEGORY,
+        place_kind=CITY_PARK_PLACE_KIND,
+        road_text=road_text,
+        legal_text=legal_text,
+        # 좌표는 위에서 정했다(대표점·결측 보정) — 공용 조립은 그 좌표를 그대로 쓴다.
+        latitude=None,
+        longitude=None,
+        phone_raw=item.phone_number,
+        facility_info={
+            "manage_no": item.manage_no,
+            "park_se": normalize_korean_text(item.park_se),
+            "park_ar": _positive_or_none(item.park_ar),
+            "mvm_fclty": _meaningful_text(item.mvm_fclty),
+            "amsmt_fclty": _meaningful_text(item.amsmt_fclty),
+            "cnvnnc_fclty": _meaningful_text(item.cnvnnc_fclty),
+            "cltr_fclty": _meaningful_text(item.cltr_fclty),
+            "etc_fclty": _meaningful_text(item.etc_fclty),
+            "appn_ntfc_date": raw_data["appn_ntfc_date"],
+            "institution_nm": normalize_korean_text(item.institution_nm),
+            "reference_date": raw_data["reference_date"],
+            "coord_source": coord_source,
+        },
+        raw_data=raw_data,
+        default_icon=_DEFAULT_CITY_PARK_ICON,
+        marker_color=CITY_PARK_MARKER_COLOR,
+        fetched_at=fetched_at,
+        reverse_geocoder=reverse_geocoder,
+        address_resolver=address_resolver,
+        fallback_coord=coord,
+        coord_precision_digits=precision,
+    )
+
+
+async def city_parks_to_bundles(
+    items: Iterable[PublicCityParkItem],
+    *,
+    fetched_at: datetime,
+    reverse_geocoder: ReverseGeocoder | None = None,
+    address_resolver: AddressResolver | None = None,
+    address_geocoder: AddressGeocoder | None = None,
+) -> list[FeatureBundle]:
+    """전국도시공원정보표준데이터 items → 공원 place ``FeatureBundle`` (category 01050200).
+
+    - 행 선택·자연키는 :func:`select_city_park_rows` — 시험 행·제외 공원구분(어린이·소·묘지)·
+      이름이나 위치가 없는 행을 거르고, 같은 키는 한 행(멀면 키를 가른다). **이 호출에 넘긴 행
+      전체**를 본다 — asset은 snapshot 전량을 한 번에 넘긴다.
+    - 원천 좌표가 없거나 대표점(:data:`SHARED_COORDINATE_MIN_ROWS`)이면 ``address_geocoder``로
+      도로명 → 지번 순 정지오코딩(``facility_info.coord_source``), 대표점을 못 바꾸면 정밀도 3자리.
+    """
+    selection = select_city_park_rows(items)
+    geocoder = cached_reverse_geocoder(reverse_geocoder) if reverse_geocoder is not None else None
+    resolver = cached_address_resolver(address_resolver) if address_resolver is not None else None
+    return [
+        await _city_park_to_bundle(
+            item,
+            natural_key=key,
+            shared=selection.shared_coordinates,
+            fetched_at=fetched_at,
+            reverse_geocoder=geocoder,
+            address_resolver=resolver,
+            address_geocoder=address_geocoder,
+        )
+        for item, key in selection.rows
+    ]
+
+
+# -- 농어촌체험휴양마을 (place, 전국농어촌체험휴양마을표준데이터 15013113, ADR-132) ----
+
+DATASET_KEY_RURAL_EXPERIENCE_VILLAGES: Final[str] = "datagokr_rural_experience_villages"
+"""``source_records.dataset_key`` — 전국농어촌체험휴양마을표준데이터."""
+
+_RURAL_VILLAGE_ENTITY_TYPE: Final[str] = "rural_experience_village"
+RURAL_EXPERIENCE_VILLAGE_ENTITY_TYPE: Final[str] = _RURAL_VILLAGE_ENTITY_TYPE
+"""``source_records.source_entity_type`` — 은퇴 적재가 쓴다."""
+RURAL_EXPERIENCE_VILLAGE_CATEGORY: Final[str] = (
+    PlaceCategoryCode.TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE.value
+)
+"""``Feature.category`` — 관광 > 액티비티 > 농어촌체험마을 01080600."""
+RURAL_EXPERIENCE_VILLAGE_PLACE_KIND: Final[str] = "rural_experience_village"
+RURAL_EXPERIENCE_VILLAGE_MARKER_COLOR: Final[str] = "P-15"
+_DEFAULT_RURAL_VILLAGE_ICON: Final[str] = "village"
+AMBIGUOUS_SIGUNGU_NAMES: Final[frozenset[str]] = frozenset(
+    {"중구", "동구", "서구", "남구", "북구", "강서구", "고성군"}
+)
+"""두 시도 이상에 있는 시군구 이름 — 체험마을 자연키에 **늘** 시도 계열을 붙인다(행 존재와 무관).
+
+중구(서울·부산·대구·인천·대전·울산)·동구(부산·대구·인천·광주·대전·울산)·서구(부산·대구·광주·대전)·
+남구(부산·대구·광주·울산)·북구(부산·대구·광주·울산)·강서구(서울·부산)·고성군(강원·경남). 2026-11-30
+체험마을 파일에서 실제로 겹친 것은 고성군·중구·동구·북구다."""
+_SIGUNGU_PLACEHOLDERS: Final[frozenset[str]] = frozenset({"없음", "해당없음", "-", "미정"})
+"""시군구 칸의 "값 없음" 표기 — 세종특별자치시 3행이 ``없음``이다(2026-11-30)."""
+
+
+@runtime_checkable
+class PublicRuralExperienceVillageItem(Protocol):
+    """전국농어촌체험휴양마을표준데이터 1 row 입력 shape (``PublicRuralExperienceVillage``).
+
+    ``rprsntv_nm``(대표자명)은 개인 이름이라 읽지 않는다 — Feature·원천 raw 어디에도 싣지 않고,
+    Dagster fetcher가 record를 넘기기 전에 모델 필드와 원문 ``raw``에서 지운다.
+    """
+
+    exprn_vilage_nm: str | None
+    ctprvn_nm: str | None
+    signgu_nm: str | None
+    exprn_se: str | None
+    exprn_cn: str | None
+    hold_fclty: str | None
+    exprn_ar: float | None
+    exprn_pic_url: str | None
+    rdnmadr: str | None
+    lnmadr: str | None
+    phone_number: str | None
+    appn_date: date | None
+    homepage_url: str | None
+    institution_nm: str | None
+    latitude: float | None
+    longitude: float | None
+    reference_date: date | None
+    instt_code: str | None
+    instt_nm: str | None
+    """제공기관명(공개 파일 ``INSTT_NM`` — 한국농어촌공사·한국어촌어항공단)."""
+    raw: Any
+
+
+def rural_experience_village_natural_key(
+    name: str,
+    signgu_name: str | None,
+    road_text: str | None,
+    legal_text: str | None,
+    *,
+    sido_name: str | None = None,
+) -> str:
+    """체험마을 자연키 — ``마을명::시군구명``, 시군구명이 여러 시도에 있으면 ``::시도 계열``.
+
+    원천에 관리번호가 없다(``instt_code``는 한국농어촌공사·한국어촌어항공단 둘뿐). 키는 **그 행만**
+    보고 정한다 — 같은 snapshot의 다른 행이 생기거나 사라져도 바뀌지 않는다(리뷰 지적: 겹칠 때만
+    시도를 붙이던 규칙은 다른 행의 존재로 키가 바뀌었다).
+
+    - 시군구명이 :data:`AMBIGUOUS_SIGUNGU_NAMES`면 시도 **계열**
+      (:func:`~kortravelmap.core.venue_match.sido_family` — ``전라남도``·``광주광역시``·
+      ``전남광주통합특별시`` → ``전남``)을 붙인다. 행정구역 통합으로 시도 이름이 바뀌어도
+      계열은 같다.
+    - 시군구명이 없거나 ``없음``이면 세종처럼 시군구가 없는 시도는 계열(``세종``), 그 밖은
+      주소 앞 두 토큰을 쓴다.
+    """
+    signgu = _compact(signgu_name)
+    if signgu in _SIGUNGU_PLACEHOLDERS:
+        signgu = ""
+    family = _compact(sido_family(sido_name)) if sido_name else ""
+    if not signgu:
+        region = family if family == "세종" else (_market_region(road_text, legal_text) or family)
+        return "::".join([_compact(name), region])
+    parts = [_compact(name), signgu]
+    if signgu in AMBIGUOUS_SIGUNGU_NAMES and family:
+        parts.append(family)
+    return "::".join(parts)
+
+
+_VILLAGE_RANK_FIELDS: Final[tuple[str, ...]] = (
+    "exprn_vilage_nm", "ctprvn_nm", "signgu_nm", "exprn_se", "exprn_cn", "hold_fclty",
+    "exprn_ar", "exprn_pic_url", "rdnmadr", "lnmadr", "phone_number", "appn_date",
+    "homepage_url", "institution_nm", "latitude", "longitude", "reference_date",
+    "instt_code", "instt_nm",
+)
+"""같은 키 중복 행을 고르는 기준 필드 — Map이 싣는 값만(대표자명은 보지 않는다)."""
+
+
+def _village_rank(item: PublicRuralExperienceVillageItem) -> str:
+    """같은 키 행 중 남길 행의 정렬 키 — 실는 필드의 정렬 JSON(작은 것이 남는다, 파일 순서 무관)."""
+    values = {name: getattr(item, name, None) for name in _VILLAGE_RANK_FIELDS}
+    return json.dumps(values, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def select_rural_experience_village_rows(
+    items: Iterable[PublicRuralExperienceVillageItem],
+) -> StandardRowSelection[PublicRuralExperienceVillageItem]:
+    """체험마을 snapshot → 변환할 ``(행, 자연키)``와 거른 수.
+
+    시험 행(:func:`standard_test_row_reason`)과 이름·위치 없는 행을 거른다. 같은 키 행(같은 마을을
+    두 번 실은 행)은 싣는 필드의 정렬 JSON이 가장 작은 행 하나 — 파일 순서와 무관하다.
+    """
+    test_names: list[str] = []
+    unlocatable = 0
+    chosen: dict[str, tuple[int, PublicRuralExperienceVillageItem, str]] = {}
+    duplicates = 0
+    for index, item in enumerate(items):
+        if standard_test_row_reason(
+            item.exprn_vilage_nm, item.exprn_se, item.exprn_cn, item.hold_fclty
+        ):
+            test_names.append(normalize_korean_text(item.exprn_vilage_nm) or "")
+            continue
+        name = normalize_korean_text(item.exprn_vilage_nm)
+        road_text = normalize_korean_text(item.rdnmadr)
+        legal_text = normalize_korean_text(item.lnmadr)
+        coord = _coordinate_or_none(item.longitude, item.latitude)
+        if name is None or (coord is None and road_text is None and legal_text is None):
+            unlocatable += 1
+            continue
+        key = rural_experience_village_natural_key(
+            name, item.signgu_nm, road_text, legal_text, sido_name=item.ctprvn_nm
+        )
+        digest = _village_rank(item)
+        kept = chosen.get(key)
+        if kept is not None:
+            duplicates += 1
+            if kept[2] <= digest:
+                continue
+        chosen[key] = (index, item, digest)
+    ordered = sorted(
+        ((index, item, key) for key, (index, item, _digest) in chosen.items()),
+        key=lambda entry: entry[0],
+    )
+    rows = tuple((item, key) for _index, item, key in ordered)
+    coords = [(_coordinate_or_none(item.longitude, item.latitude), key) for item, key in rows]
+    shared = _shared_coordinates(coords)
+    return StandardRowSelection(
+        rows=rows,
+        test_rows=len(test_names),
+        test_row_names=tuple(test_names),
+        unlocatable=unlocatable,
+        duplicates=duplicates,
+        missing_coordinates=sum(1 for coord, _key in coords if coord is None),
+        shared_coordinates=shared,
+        shared_coordinate_rows=sum(1 for coord, _key in coords if _coord_key(coord) in shared),
+    )
+
+
+async def _rural_village_to_bundle(
+    item: PublicRuralExperienceVillageItem,
+    *,
+    natural_key: str,
+    shared: frozenset[tuple[Decimal, Decimal]],
+    fetched_at: datetime,
+    reverse_geocoder: ReverseGeocoder | None,
+    address_resolver: AddressResolver | None,
+    address_geocoder: AddressGeocoder | None,
+) -> FeatureBundle:
+    name = normalize_korean_text(item.exprn_vilage_nm) or ""
+    road_text = normalize_korean_text(item.rdnmadr)
+    legal_text = normalize_korean_text(item.lnmadr)
+    coord, coord_source, precision = await _standard_row_coordinate(
+        source_coord=_coordinate_or_none(item.longitude, item.latitude),
+        shared=shared,
+        road_text=road_text,
+        legal_text=legal_text,
+        address_geocoder=address_geocoder,
+    )
+    # 원천 raw(Map이 싣는 필드만, 모델 필드 이름 그대로 — replay가 되살린다).
+    # 대표자명(``rprsntv_nm``)은 키조차 두지 않는다.
+    raw_data: dict[str, Any] = {
+        "exprn_vilage_nm": item.exprn_vilage_nm,
+        "ctprvn_nm": item.ctprvn_nm,
+        "signgu_nm": item.signgu_nm,
+        "exprn_se": item.exprn_se,
+        "exprn_cn": item.exprn_cn,
+        "hold_fclty": item.hold_fclty,
+        "exprn_ar": item.exprn_ar,
+        "exprn_pic_url": item.exprn_pic_url,
+        "rdnmadr": item.rdnmadr,
+        "lnmadr": item.lnmadr,
+        "phone_number": item.phone_number,
+        "appn_date": _iso_date(item.appn_date),
+        "homepage_url": item.homepage_url,
+        "institution_nm": item.institution_nm,
+        "latitude": str(item.latitude) if item.latitude is not None else None,
+        "longitude": str(item.longitude) if item.longitude is not None else None,
+        "reference_date": _iso_date(item.reference_date),
+        "instt_code": item.instt_code,
+        "instt_nm": item.instt_nm,
+    }
+    return await _standard_place_to_bundle(
+        name=name,
+        natural_key=natural_key,
+        dataset_key=DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
+        entity_type=_RURAL_VILLAGE_ENTITY_TYPE,
+        category=RURAL_EXPERIENCE_VILLAGE_CATEGORY,
+        place_kind=RURAL_EXPERIENCE_VILLAGE_PLACE_KIND,
+        road_text=road_text,
+        legal_text=legal_text,
+        latitude=None,
+        longitude=None,
+        phone_raw=item.phone_number,
+        facility_info={
+            "exprn_se": _meaningful_text(item.exprn_se),
+            "exprn_cn": _meaningful_text(item.exprn_cn),
+            "hold_fclty": _meaningful_text(item.hold_fclty),
+            "exprn_ar": _positive_or_none(item.exprn_ar),
+            "appn_date": raw_data["appn_date"],
+            "institution_nm": normalize_korean_text(item.institution_nm),
+            "reference_date": raw_data["reference_date"],
+            "coord_source": coord_source,
+        },
+        raw_data=raw_data,
+        default_icon=_DEFAULT_RURAL_VILLAGE_ICON,
+        marker_color=RURAL_EXPERIENCE_VILLAGE_MARKER_COLOR,
+        fetched_at=fetched_at,
+        reverse_geocoder=reverse_geocoder,
+        address_resolver=address_resolver,
+        fallback_coord=coord,
+        coord_precision_digits=precision,
+        urls=_homepage_urls(item.homepage_url),
+    )
+
+
+async def rural_experience_villages_to_bundles(
+    items: Iterable[PublicRuralExperienceVillageItem],
+    *,
+    fetched_at: datetime,
+    reverse_geocoder: ReverseGeocoder | None = None,
+    address_resolver: AddressResolver | None = None,
+    address_geocoder: AddressGeocoder | None = None,
+) -> list[FeatureBundle]:
+    """전국농어촌체험휴양마을표준데이터 items → 체험마을 place ``FeatureBundle`` (01080600).
+
+    - 행 선택·자연키는 :func:`select_rural_experience_village_rows`(시험 행·위치 없는 행을
+      거르고 같은 키는 한 행). 자연키는 행마다 정해진다
+      (:func:`rural_experience_village_natural_key`).
+    - 홈페이지는 http(s)만 ``Feature.urls.homepage``로(``facility_info`` 평면 키가 아니다).
+    - 좌표 결측·대표점은 도시공원과 같은 규칙(:func:`_standard_row_coordinate`).
+    """
+    selection = select_rural_experience_village_rows(items)
+    geocoder = cached_reverse_geocoder(reverse_geocoder) if reverse_geocoder is not None else None
+    resolver = cached_address_resolver(address_resolver) if address_resolver is not None else None
+    return [
+        await _rural_village_to_bundle(
+            item,
+            natural_key=key,
+            shared=selection.shared_coordinates,
+            fetched_at=fetched_at,
+            reverse_geocoder=geocoder,
+            address_resolver=resolver,
+            address_geocoder=address_geocoder,
+        )
+        for item, key in selection.rows
+    ]

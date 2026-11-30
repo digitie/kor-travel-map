@@ -5,14 +5,15 @@ from __future__ import annotations
 import asyncio
 import sys
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from kortravelmap.providers.visitkorea import festival_window_start
 from kortravelmap.settings import KorTravelMapSettings
-from pydantic import SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 import kortravelmap.dagster.provider_fetchers as provider_fetchers
 from kortravelmap.dagster.feature_operation_tracking import (
@@ -31,12 +32,15 @@ from kortravelmap.dagster.provider_fetchers import (
     fetch_krheritage_events,
     fetch_krheritage_items,
     fetch_mois_license_records,
+    fetch_standard_city_parks,
     fetch_standard_museums,
     fetch_standard_parking_lots,
+    fetch_standard_rural_experience_villages,
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
     fetch_visitkorea_festivals,
+    without_representative_name,
 )
 from kortravelmap.dagster.provider_pagination import (
     ProviderPaginationOverrun,
@@ -196,6 +200,24 @@ class _FakeStandardFileService(_FakeStandardService):
 _FakeMuseumArtService = _FakeStandardService
 
 
+def _park_row(
+    manage_no: str | None, name: str, *, reference: str = "2026-09-22", raw: Any = None
+) -> Any:
+    """도시공원 fetcher가 키를 만들 수 있는 최소 행(``PublicCityPark`` 모양)."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        manage_no=manage_no,
+        park_nm=name,
+        rdnmadr=None,
+        lnmadr="서울특별시 용산구 효창동 255",
+        latitude=37.5,
+        longitude=127.0,
+        reference_date=date.fromisoformat(reference),
+        raw=raw if raw is not None else {"PARK_NM": name, "MANAGE_NO": manage_no},
+    )
+
+
 class _FakeDataGoKrClient:
     instances: list[_FakeDataGoKrClient] = []
 
@@ -207,6 +229,10 @@ class _FakeDataGoKrClient:
         self.parking = _FakeStandardFileService([object(), object(), object(), object()])
         self.special_street = _FakeStandardFileService([object(), object()])
         self.traditional_market = _FakeStandardFileService([object(), object(), object()])
+        self.city_park = _FakeStandardFileService(
+            [_park_row("1", "가공원"), _park_row("2", "나공원")]
+        )
+        self.rural_experience_village = _FakeStandardFileService([object(), object()])
         _FakeDataGoKrClient.instances.append(self)
 
     async def aclose(self) -> None:
@@ -1343,6 +1369,9 @@ def test_khoa_real_exception_contract_matches_default_retry_predicate() -> None:
         # 원천이라 함께 옮긴다 — 공개 파일 15017323·15021141.
         (fetch_standard_museums, "museum_art", 3),
         (fetch_standard_tourist_attractions, "tourist_attraction", 2),
+        # 도시공원·농어촌체험휴양마을 공개 파일(15012890·15013113, ADR-132).
+        (fetch_standard_city_parks, "city_park", 2),
+        (fetch_standard_rural_experience_villages, "rural_experience_village", 2),
     ],
 )
 def test_standard_files_are_keyless_and_close(
@@ -1440,6 +1469,8 @@ def test_standard_parking_file_duplicate_numbers_pick_one_row_deterministically(
         (fetch_standard_parking_lots, "parking"),
         (fetch_standard_museums, "museum_art"),
         (fetch_standard_tourist_attractions, "tourist_attraction"),
+        (fetch_standard_city_parks, "city_park"),
+        (fetch_standard_rural_experience_villages, "rural_experience_village"),
     ],
 )
 @pytest.mark.parametrize(("rows", "declared"), [(3, 1393), (0, 0), (0, 274)])
@@ -1462,6 +1493,92 @@ def test_standard_files_fail_on_short_or_empty_snapshot(
     with pytest.raises(StandardFileSnapshotIncomplete, match="부분 snapshot"):
         asyncio.run(_acollect(fetch(settings)))
     assert fake.instances[0].closed is True
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_standard_city_park_file_yields_every_row_in_canonical_order(
+    monkeypatch: pytest.MonkeyPatch, reverse: bool
+) -> None:
+    # 행 선택(제외 공원구분·같은 키 중복·시험 행)은 변환(select_city_park_rows)이 snapshot 전체를
+    # 보고
+    # 한다 — asset이 전량을 한 번에 넘긴다(ADR-132 리뷰 반영, 은퇴 적재). fetcher는 거르지 않고 원문
+    # 정렬 순서로만 내준다.
+    rows = [
+        _park_row("26110-00001", "용두산공원", reference="2026-06-04", raw={"I": "공사"}),
+        _park_row("26350-00001", "대천산림문화공원", raw={"I": "b"}),
+        _park_row("26110-00001", "용두산공원", reference="2026-10-22", raw={"I": "중구"}),
+    ]
+    if reverse:
+        rows.reverse()
+    fake = _install_fake_datagokr(monkeypatch)
+    original_init = fake.__init__
+
+    def _init(self: Any, **kwargs: Any) -> None:
+        original_init(self, **kwargs)
+        self.city_park = _FakeStandardFileService(list(rows))
+
+    monkeypatch.setattr(fake, "__init__", _init)
+
+    records = asyncio.run(
+        _acollect(fetch_standard_city_parks(KorTravelMapSettings(data_go_kr_service_key=None)))
+    )
+
+    assert [r.raw["I"] for r in records] == ["b", "공사", "중구"]
+
+
+class _VillageModel(BaseModel):
+    """provider ``PublicRuralExperienceVillage`` 모양(대표자명·원문 raw만)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    exprn_vilage_nm: str | None = None
+    rprsntv_nm: str | None = None
+    raw: dict[str, Any] = Field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _VillageRow:
+    exprn_vilage_nm: str | None = None
+    rprsntv_nm: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+@pytest.mark.parametrize("row_type", [_VillageModel, _VillageRow])
+def test_rural_village_fetch_drops_representative_name_at_the_boundary(
+    monkeypatch: pytest.MonkeyPatch, row_type: Any
+) -> None:
+    # 대표자명(RPRSNTV_NM)은 개인 이름이다 — fetcher가 모델 필드와 원문 raw 둘 다에서 지운다
+    # (변환·정렬 지문·replay·로그 어디에도 흘러가지 않게, ADR-132 리뷰 반영).
+    rows = [
+        row_type(
+            exprn_vilage_nm="가마을",
+            rprsntv_nm="홍길동",
+            raw={"EXPRN_VILAGE_NM": "가마을", "RPRSNTV_NM": "홍길동"},
+        ),
+        row_type(exprn_vilage_nm="나마을", raw={"EXPRN_VILAGE_NM": "나마을"}),
+    ]
+    fake = _install_fake_datagokr(monkeypatch)
+    original_init = fake.__init__
+
+    def _init(self: Any, **kwargs: Any) -> None:
+        original_init(self, **kwargs)
+        self.rural_experience_village = _FakeStandardFileService(list(rows))
+
+    monkeypatch.setattr(fake, "__init__", _init)
+
+    records = asyncio.run(
+        _acollect(
+            fetch_standard_rural_experience_villages(
+                KorTravelMapSettings(data_go_kr_service_key=None)
+            )
+        )
+    )
+
+    assert [r.exprn_vilage_nm for r in records] == ["가마을", "나마을"]
+    assert all(r.rprsntv_nm is None for r in records)
+    assert all("RPRSNTV_NM" not in r.raw for r in records)
+    assert "홍길동" not in repr(records)
+    assert without_representative_name(rows[1]) is rows[1]  # 지울 것이 없으면 그대로
 
 
 async def test_krheritage_fetch_raises_when_credential_missing() -> None:

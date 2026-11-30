@@ -2718,6 +2718,33 @@ TourAPI가 먼저면 `place_kind=tourapi_attraction`으로 공개 해수욕장 �
 - [ ] 결정대로 구현하고, 병합된 해수욕장이 공개 목록에 남는 시험(병합 전·후 같은 Feature가 목록에 1건).
 - [ ] "원천명+해변" 짝(57건)처럼 이름이 갈리는 쌍을 범주·반경 규칙으로 검토 큐에 올릴지 정한다(ADR-129 결정 4).
 
+## T-STD-PARK-VILLAGE-DEPLOY
+
+ADR-132(PR #1588, migration `464_park_village_datasets`). 운영 migration은 Manager one-shot이다. 배포 뒤 운영자가
+`feature_place_standard_city_parks_job`·`feature_place_standard_rural_experience_villages_job`을 한 번씩 수동 실행한다.
+
+- [ ] 도시공원 run SUCCESS, metadata `standard_rows_selected` 약 6,000(2026-11-30 실측 6,009),
+  `standard_rows_excluded_by_kind`에 어린이공원·소공원·묘지공원만, `standard_test_rows_filtered` 기록,
+  `retire_guard_previous_active` 0(첫 적재).
+- [ ] 체험마을 run SUCCESS, `standard_rows_selected` 약 1,260, `standard_test_rows_filtered` 1(미디어코어시스템즈 —
+  원천이 지웠으면 0), 첫 적재 `retire_guard_previous_active` 0.
+- [ ] 대표점 정지오코딩: `standard_rows_shared_coordinate` 약 142, prod 읽기 전용으로 `facility_info->>'coord_source'`가
+  `shared_source`(정밀도 3자리)인 공원 수를 기록한다(주소로 못 바꾼 것).
+- [ ] `provider_sync.source_records`에 `raw_data::text ILIKE '%rprsntv%'` 0건.
+- [ ] 다음 정기·수동 run에서 `retire_guard_absent_ratio`가 10% 안이고 은퇴 수가 기록된다. 가드가 멈췄으면 원천(포털
+  기관 파일 목록)을 확인하고 env를 그 run 한 번만 올렸는지 journal에 남긴다.
+- [ ] `consistency_dedup_refresh` 뒤 같은 dataset sibling(도시공원 이름 같고 50 m) 후보 수가 약 49이고, 공원 ↔ TourAPI
+  쌍 후보 수를 기록한다. schedule 두 개를 켤지 소유자 결정을 journal에 남긴다.
+
+## T-STD-TYPED-DETAIL
+
+ADR-132 결정 6 후속(등록만).
+
+- [ ] `T-SECONDARY-VISITOR-INFO`(보조 방문 안내 공개 계약)가 정해진 뒤, 도시공원(`park_se`·면적·운동/유희/편익/교양/기타
+  시설·지정고시일)과 체험마을(체험 구분·프로그램·보유시설·면적·지정일자)의 `facility_info` 평면 키를 typed 묶음으로
+  옮기는 설계를 ADR로 정한다(공개 OpenAPI·두 types·consumer 지문·PinVi 재vendor 포함).
+- [ ] 구현 뒤 옛 평면 키를 읽던 소비자(관리자 화면·PinVi)가 없음을 확인하고 평면 키를 지운다.
+
 ## T-WRITER-DRAIN-RESTORE
 
 소유자 결정 2026-11-27: 백로그에만 두고 지금은 고치지 않는다(관련 PR #1558, journal 2026-11-25·11-27).

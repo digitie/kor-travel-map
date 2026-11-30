@@ -41,8 +41,10 @@ from .assets import (
     feature_place_krforest_recreation_forests,
     feature_place_krheritage_items,
     feature_place_mois_licenses,
+    feature_place_standard_city_parks,
     feature_place_standard_museums,
     feature_place_standard_parking_lots,
+    feature_place_standard_rural_experience_villages,
     feature_place_standard_special_streets,
     feature_place_standard_tourist_attractions,
     feature_place_standard_traditional_markets,
@@ -377,6 +379,22 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         # 원천은 연간 갱신이지만 기관별 등록분이 매월 초 전국 단위로 병합된다.
         cron_schedule="40 5 5 * *",
         description="전국전통시장표준데이터 place Feature 월 1회 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_standard_city_parks,
+        job_name="feature_place_standard_city_parks_job",
+        schedule_name="feature_place_standard_city_parks_monthly_schedule",
+        # 원천 갱신주기는 연간이지만 기관별 등록분이 매월 초 전국 단위로 병합된다(ADR-132).
+        cron_schedule="50 5 5 * *",
+        description="전국도시공원정보표준데이터 공원 place Feature 월 1회 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_standard_rural_experience_villages,
+        job_name="feature_place_standard_rural_experience_villages_job",
+        schedule_name="feature_place_standard_rural_experience_villages_monthly_schedule",
+        # 원천 갱신주기는 반기지만 포털이 매월 초 병합한다 — 월 1회면 반기 갱신을 한 달 안에 받는다.
+        cron_schedule="55 5 5 * *",
+        description="전국농어촌체험휴양마을표준데이터 체험마을 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_visitkorea_tourist_attractions,
