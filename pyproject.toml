@@ -220,6 +220,11 @@ mypy_path = "src:packages/kor-travel-map-api/src:packages/kor-travel-map-dagster
 module = ["shapely.*"]
 ignore_missing_imports = true
 
+# ADR-131: Wikipedia-API(PyPI, import `wikipediaapi`)는 `py.typed`를 싣지 않는다.
+[[tool.mypy.overrides]]
+module = ["wikipediaapi", "wikipediaapi.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [

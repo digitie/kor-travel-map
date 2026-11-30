@@ -74,6 +74,10 @@ _FEATURE_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "feature_search_aliases": ("SELECT",),
     # 451: 검색 인지도는 maintenance job(런타임)이 다시 계산해 쓰고 공개 검색이 읽는다.
     "feature_search_prominence": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+    # 463(ADR-131): 위키백과 보조 안내 판정·요약. Dagster job(런타임)이 쓰고 공개 상세가 읽는다.
+    "place_wikipedia_matches": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+    # 463(ADR-131): 관리자 차단 목록. 런타임은 읽기만 한다(넣기는 운영자 SQL — 소유자 롤).
+    "place_wikipedia_blocks": ("SELECT",),
     # 455(T-READ-10): 저배율 집계 전용 좁은 표. DB trigger만 쓰고 공개 집계는 읽는다.
     "feature_cluster_points": ("SELECT",),
     # 459(ADR-125): Feature 대표 원천. DB trigger만 쓰고 관리자 목록·nearby가 읽는다.

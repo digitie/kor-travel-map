@@ -44,7 +44,7 @@ from kortravelmap.core.exceptions import (
     FeatureSearchCursorVersionUnsupportedError,
 )
 from kortravelmap.core.sync_scope import MAX_EXTERNAL_SYSTEM_NAME_LENGTH
-from kortravelmap.dto import VISITOR_INFO_KEY, PlaceVisitorInfo
+from kortravelmap.dto import VISITOR_INFO_KEY, PlaceVisitorInfo, PlaceVisitorSupplement
 from kortravelmap.dto.area import AreaKind
 from kortravelmap.infra import (
     curation_repo,
@@ -54,6 +54,7 @@ from kortravelmap.infra import (
     place_attribute_repo,
     price_repo,
     route_summary_repo,
+    wikipedia_repo,
 )
 from kortravelmap.infra.feature_repo import CONTAINING_AREAS_MAX_LIMIT
 from kortravelmap.infra.poi_cache_target_repo import (
@@ -426,6 +427,23 @@ class FeatureDetailResponse(_PublicDisplayName):
             "``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — "
             "운영 설정으로 끄면 비어 나온다)다. "
             "``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
+        ),
+    )
+    visitor_info_supplements: list[PlaceVisitorSupplement] = Field(
+        default_factory=list,
+        max_length=10,
+        description=(
+            "원천 방문 안내(``visitor_info``)를 덮지 않는 보조 안내 목록(ADR-131·ADR-133) — "
+            "``source`` 판별 union이다. ``wikipedia``: 한국어 위키백과 문서 도입부 평문 "
+            "발췌(내부 테스트 단계 — 식별자·정확 이름 일치 판정만 싣는다), 라이선스 "
+            "``license``(CC BY-SA 4.0 — 공공누리 아님). ``provider``: 대표가 아닌 provider "
+            "원천의 방문 안내(ADR-133 결정 3 — 아직 Map이 채우지 않는다). 표시 규칙: 출처 "
+            "문구(``attribution`` — 변경 표시 포함)·**보여 준 판** 링크(``revision_url``)·"
+            "라이선스 링크(``license.url``)를 함께 보이고, 본문을 고쳐 쓰거나 "
+            "``visitor_info.description``과 한 문단으로 합치지 않는다. 원천 소개문이 있으면 "
+            "그것이 소개이고 이 안내는 별도 칸이다. 모르는 ``source``·``license.kind``의 "
+            "항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). Map의 kill switch가 "
+            "꺼지면 빈 목록이다."
         ),
     )
     urls: dict[str, Any]
@@ -1106,6 +1124,19 @@ def _public_visitor_info(info: PlaceVisitorInfo) -> PlaceVisitorInfo | None:
         }
     )
     return None if stripped.is_empty() else stripped
+
+
+def _wikipedia_enabled(request: Request) -> bool:
+    """ADR-131 kill switch. lifespan이 읽어 둔 값, 없으면(시험 등) 설정을 직접 읽는다."""
+    enabled = getattr(request.app.state, "wikipedia_enabled", None)
+    if isinstance(enabled, bool):
+        return enabled
+    return KorTravelMapSettings().wikipedia_enabled
+
+
+def _supplement_digest(digest: str | None, supplement_digest: str) -> str:
+    """속성 digest(없으면 빈 값)에 보조 안내 판 digest를 섞은 16자 hex."""
+    return hashlib.sha256(f"{digest or ''}|{supplement_digest}".encode()).hexdigest()[:16]
 
 
 def _split_visitor_info(
@@ -1889,6 +1920,15 @@ async def get_feature(
     elif row["kind"] == "place" and not _unverified_images_allowed():
         # 유형 미확인 이미지 감춤도 저장값이 아니라 읽기 투영이다(ADR-126 개정 2026-11-29).
         digest = _unverified_images_off_digest(digest)
+    # 위키백과 보조 안내는 Feature 밖 표에서 row_revision 없이 바뀐다 — 그 판을 ETag에
+    # 섞는다(ADR-131).
+    wikipedia = (
+        await wikipedia_repo.read_wikipedia_supplement(session, canonical_id)
+        if row["kind"] == "place" and _wikipedia_enabled(request)
+        else None
+    )
+    if wikipedia is not None:
+        digest = _supplement_digest(digest, wikipedia.digest)
     etag = revision_digest_etag(revision, digest)
     if expected == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})
@@ -1905,6 +1945,7 @@ async def get_feature(
                 FeatureAttributeView(code=item.code, label=item.label, group=item.group)
                 for item in attributes
             ],
+            "visitor_info_supplements": [] if wikipedia is None else [wikipedia.supplement],
         }
     )
     (detail,) = await _attach_route_summaries(session, [detail])

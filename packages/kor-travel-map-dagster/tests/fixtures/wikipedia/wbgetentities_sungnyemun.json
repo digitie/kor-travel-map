@@ -1,0 +1,292 @@
+{
+ "entities": {
+  "Q465345": {
+   "type": "item",
+   "id": "Q465345",
+   "labels": {
+    "ko": {
+     "language": "ko",
+     "value": "숭례문"
+    }
+   },
+   "aliases": {
+    "ko": [
+     {
+      "language": "ko",
+      "value": "남대문"
+     },
+     {
+      "language": "ko",
+      "value": "서울숭례문"
+     },
+     {
+      "language": "ko",
+      "value": "국보1호"
+     },
+     {
+      "language": "ko",
+      "value": "서울 숭례문"
+     },
+     {
+      "language": "ko",
+      "value": "서울 남대문"
+     },
+     {
+      "language": "ko",
+      "value": "서울남대문"
+     }
+    ]
+   },
+   "claims": {
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "30601b739e9c4bc9d0b0251caa0f9cc1c16ed38c",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 82117,
+         "id": "Q82117"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      },
+      "type": "statement",
+      "id": "Q465345$8D27481C-E719-4DB0-8C8C-245D60B1DE6E",
+      "rank": "normal"
+     }
+    ],
+    "P625": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P625",
+       "hash": "5b52dc81f0683f26a9708b2e47fee2f50ca93187",
+       "datavalue": {
+        "value": {
+         "latitude": 37.559972222222,
+         "longitude": 126.97530833333,
+         "altitude": null,
+         "precision": null,
+         "globe": "http://www.wikidata.org/entity/Q2"
+        },
+        "type": "globecoordinate"
+       },
+       "datatype": "globe-coordinate"
+      },
+      "type": "statement",
+      "id": "q465345$62A2B947-980F-40F8-9DC9-FD7685F7F3A8",
+      "rank": "normal"
+     }
+    ]
+   },
+   "sitelinks": {
+    "kowiki": {
+     "site": "kowiki",
+     "title": "숭례문",
+     "badges": []
+    }
+   }
+  },
+  "Q494687": {
+   "type": "item",
+   "id": "Q494687",
+   "labels": {
+    "ko": {
+     "language": "ko",
+     "value": "남대문시장"
+    }
+   },
+   "aliases": {
+    "ko": [
+     {
+      "language": "ko",
+      "value": "남대문 시장"
+     },
+     {
+      "language": "ko",
+      "value": "서울 남대문시장"
+     },
+     {
+      "language": "ko",
+      "value": "서울남대문시장"
+     }
+    ]
+   },
+   "claims": {
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "8c02289cbeb01a5488d9bbe625748cddf3780c78",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 132510,
+         "id": "Q132510"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      },
+      "type": "statement",
+      "id": "Q494687$dad46c48-431d-1096-d362-64ed7366612d",
+      "rank": "normal"
+     }
+    ],
+    "P625": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P625",
+       "hash": "14c855a3ba813876afd9c2c718b16c2e136942c0",
+       "datavalue": {
+        "value": {
+         "latitude": 37.559444,
+         "longitude": 126.977417,
+         "altitude": null,
+         "precision": 1e-05,
+         "globe": "http://www.wikidata.org/entity/Q2"
+        },
+        "type": "globecoordinate"
+       },
+       "datatype": "globe-coordinate"
+      },
+      "type": "statement",
+      "id": "q494687$DCCB0734-14CA-4563-95B2-3559099F5166",
+      "rank": "normal"
+     }
+    ]
+   },
+   "sitelinks": {
+    "kowiki": {
+     "site": "kowiki",
+     "title": "남대문시장",
+     "badges": []
+    }
+   }
+  },
+  "Q20415": {
+   "type": "item",
+   "id": "Q20415",
+   "labels": {
+    "ko": {
+     "language": "ko",
+     "value": "서울역"
+    }
+   },
+   "aliases": {
+    "ko": [
+     {
+      "language": "ko",
+      "value": "서울역(서부)"
+     },
+     {
+      "language": "ko",
+      "value": "지상 서울역"
+     },
+     {
+      "language": "ko",
+      "value": "서울"
+     }
+    ]
+   },
+   "claims": {
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "e195bfd296d168fe59f80508b4830d80846071aa",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 18543139,
+         "id": "Q18543139"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      },
+      "type": "statement",
+      "id": "q20415$7DD837FA-7FFF-4AFC-BFFB-309F0DB300D6",
+      "rank": "normal"
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "f91054a5e871c2cb408f68a6d697d81bc0331d27",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 22808404,
+         "id": "Q22808404"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      },
+      "type": "statement",
+      "id": "Q20415$130d709d-44c1-ab57-96dc-98b85f30e131",
+      "rank": "normal"
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "2b9d00c8d000702ee5c66b46e37b43095ccd3092",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 22808403,
+         "id": "Q22808403"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      },
+      "type": "statement",
+      "id": "Q20415$03a49042-4548-bba0-ad66-7d66b06f2b29",
+      "rank": "normal"
+     }
+    ],
+    "P625": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P625",
+       "hash": "97a4788a6e6b9997d89ad8caaeda9e02cd06397a",
+       "datavalue": {
+        "value": {
+         "latitude": 37.554722222222,
+         "longitude": 126.97083333333,
+         "altitude": null,
+         "precision": 0.00027777777777778,
+         "globe": "http://www.wikidata.org/entity/Q2"
+        },
+        "type": "globecoordinate"
+       },
+       "datatype": "globe-coordinate"
+      },
+      "type": "statement",
+      "id": "q20415$0f075237-49a8-a2eb-fcd2-1a6e517345b4",
+      "rank": "normal"
+     }
+    ]
+   },
+   "sitelinks": {
+    "kowiki": {
+     "site": "kowiki",
+     "title": "서울역",
+     "badges": []
+    }
+   }
+  }
+ },
+ "success": 1
+}

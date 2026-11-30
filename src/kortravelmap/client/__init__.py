@@ -354,6 +354,19 @@ from kortravelmap.infra.transaction_limits import (
 from kortravelmap.infra.venue_candidates_repo import (
     find_venue_candidates as repo_find_venue_candidates,
 )
+from kortravelmap.infra.wikipedia_repo import (
+    RecordOutcome,
+    WikipediaFreshnessUpdate,
+    WikipediaMatchedArticle,
+    WikipediaMatchWrite,
+    WikipediaScopePlace,
+    apply_wikipedia_freshness,
+    list_wikipedia_matched_articles,
+    list_wikipedia_scope_places,
+    prune_wikipedia_matches,
+    purge_wikipedia_matches,
+    record_wikipedia_match,
+)
 from kortravelmap.mois import DEFAULT_BATCH_SIZE as MOIS_DEFAULT_BATCH_SIZE
 from kortravelmap.mois import (
     MoisBulkJobResult,
@@ -1873,6 +1886,37 @@ class AsyncKorTravelMapClient:
         """
         async with self._session_factory() as session, session.begin():
             return await refresh_search_prominence(session)
+
+    async def list_wikipedia_scope_places(self) -> list[WikipediaScopePlace]:
+        """위키백과 보조 안내 대상 장소 전부와 저장된 판정(ADR-131). 읽기 전용."""
+        async with self._session_factory() as session, session.begin():
+            return await list_wikipedia_scope_places(session)
+
+    async def record_wikipedia_match(self, write: WikipediaMatchWrite) -> RecordOutcome:
+        """위키백과 판정 한 건을 짧은 transaction 하나로 기록한다(ADR-131 — 차단 목록·두 번 관측·
+        한 문서 = 한 장소)."""
+        async with self._session_factory() as session, session.begin():
+            return await record_wikipedia_match(session, write)
+
+    async def list_wikipedia_matched_articles(self) -> list[WikipediaMatchedArticle]:
+        """신선도 확인 대상 — ``matched`` 판정 행 전부(ADR-131 §5). 읽기 전용."""
+        async with self._session_factory() as session, session.begin():
+            return await list_wikipedia_matched_articles(session)
+
+    async def apply_wikipedia_freshness(self, update: WikipediaFreshnessUpdate) -> bool:
+        """매칭된 문서 하나의 신선도 확인 결과를 짧은 transaction 하나로 기록한다 → 바꿨는가."""
+        async with self._session_factory() as session, session.begin():
+            return await apply_wikipedia_freshness(session, update)
+
+    async def prune_wikipedia_matches(self) -> int:
+        """대상에서 빠진 장소의 위키백과 판정 행을 지운다 → 지운 수."""
+        async with self._session_factory() as session, session.begin():
+            return await prune_wikipedia_matches(session)
+
+    async def purge_wikipedia_matches(self) -> int:
+        """kill switch — 위키백과 판정·요약 행을 전부 지운다 → 지운 수."""
+        async with self._session_factory() as session, session.begin():
+            return await purge_wikipedia_matches(session)
 
     async def load_enrichment_links(
         self, enrichments: Iterable[tuple[SourceRecord, SourceLink]]

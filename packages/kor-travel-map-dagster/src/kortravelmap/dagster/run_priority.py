@@ -120,6 +120,7 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "cache_target_snapshot_gc": BATCH_PRIORITY,  # 매시지만 정리
     "managed_file_scan": BATCH_PRIORITY,  # 6시간이지만 정리
     "manual_provider_dedup_detection": BATCH_PRIORITY,  # 매일
+    "place_wikipedia_supplements": BATCH_PRIORITY,  # 매월(ADR-131, 기본 STOPPED)
     # 성공 run 뒤 sensor가 띄우는 root 완결 sweep. 산사태 notice(5)의 root도 완결하지만
     # 하는 일은 장부 정리라 0으로 둔다.
     "feature_operation_completion": BATCH_PRIORITY,

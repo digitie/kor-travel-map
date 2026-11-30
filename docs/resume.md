@@ -1,3 +1,13 @@
+## 2026-11-30 — 위키백과 보조 안내(ADR-131, 내부 테스트 단계, #1587 미머지 — 적대 리뷰 반영)
+
+- 공개 상세 additive `visitor_info_supplements`(`source` 판별 union — 위키백과 도입부 발췌 CC BY-SA 4.0·provider 원천
+  자리). migration 임시 `463_place_wikipedia_matches`(462 위) — **#1588(463) 머지 뒤 464로 재번호**(revision·
+  `down_revision`·receipt CHECK·graph·forward-only 목록·head-schema·문서 번호). user·admin·full OpenAPI 지문이 바뀐다(PinVi
+  pair 재vendor 대상, 기능상 필수 아님 — PinVi #823이 dict로 관용 파싱).
+- 배포 뒤: Manager 배선(Map api·code-server `KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED`, PinVi api `PINVI_WIKIPEDIA_ENABLED`) →
+  Dagster `place_wikipedia_supplements` 수동 실행(소량) → 표본 감사(`docs/runbooks/wikipedia-supplements.md` §2) → 오매칭은
+  차단 SQL(§3) → 감사가 끝나면 처리량 기본값 재결정·schedule 켜기.
+
 ## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
 
 - `KorPetTourService2`(목록·`detailPetTour2`) 경로·설정 `…_DETAIL_PET_DAILY_BUDGET`·공개 `pet_policy`/`PetPolicy` 제거(파괴적,
@@ -219,6 +229,7 @@
   lock timeout으로 실패 — 데이터 변화 없음, 적재 뒤 재시도). 회전 뒤 `SELECT count(*), sum(revision) FROM
   ops.import_job_event_clock_slots`가 1행 이상·합이 옛 revision(425) 이상인지, 관리자 실행 화면 live 갱신이 도는지 확인.
   회전 직전 `SELECT count(*) FROM pg_locks WHERE relation = 'ops.import_job_event_clock'::regclass AND mode = 'RowExclusiveLock'`가 0이어야 한다.
+
 ## 2026-11-24 — 큐 요청 일시 실패 재발행·상한·실패 원인 기록(감사 §4 #15, alembic 456)
 
 - 일시 DB 실패(lock timeout·serialization·deadlock·연결)와 시작 전 실패는 backoff(60초 × 2^n, jitter) 재발행, 5회 뒤 `failed`.
@@ -226,6 +237,7 @@
   operation root `dagster_run_terminal`에 실패 step·오류를 더했다. migration 456(열 둘), OpenAPI 변경 없음.
 - 다음: n150 회전(api·dagster-code-server·ui 이미지, `alembic upgrade head` 456) 뒤 실패한 큐 요청의 이벤트·`error_message`와
   `retry_count`를 확인. `import_job_event_clock` 단일 행 경합은 alembic 457(event clock slot)이 없앤다.
+
 ## 2026-11-24 — 다건 호출 provider 호출 단위 재시도·쿼터 결과 코드 분류(감사 §4 #15)
 
 - 국가유산·산림청·TourAPI·서울 책방·표준 공개 파일·concierge·MCST·MOIS LOCALDATA·KHOA가 페이지·달·상세·slug·업종

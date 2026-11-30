@@ -87,8 +87,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-126 후속 — visitor_info truncated_fields·freshness(user·admin 재고정).
     # 2026-11-29 ADR-126 개정 — unverified_images additive(user·admin baseline 재고정).
     # 2026-11-30 ADR-126 개정 — 반려동물 pet_policy·PetPolicy 제거(user·admin baseline 재고정).
+    # 2026-11-30 ADR-131 — 위키백과 보조 안내 visitor_info_supplements 판별 union(user·admin 재고정).
     "openapi-diff-v1.json": (
-        "b4b3cca8c8d11ae9839a2ff377433c473c378dda76b821301235aea778f69903"
+        "a26d43dc9c21a1116cea5919827167953174e3e45bf395631cdeff0762e83b33"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -111,8 +112,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-126 후속 — visitor_info 잘림·신선도로 user·full 지문 갱신(pending 유지).
     # 2026-11-29 ADR-126 개정 — unverified_images로 user·full 지문 갱신(pending 유지).
     # 2026-11-30 ADR-126 개정 — 반려동물 필드 제거로 user·full 지문 갱신(pending 유지).
+    # 2026-11-30 ADR-131 — 위키백과 보조 안내로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "bef1b3ed9c3e19c27d1f1bba77397e7c4c97383d3ca629e2423d4d153d72480c"
+        "4a23b4ff1ba56cba0b506fe6a534780571eea36d9b3a73c786b257edaa311ebd"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

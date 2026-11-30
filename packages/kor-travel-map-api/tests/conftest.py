@@ -118,3 +118,18 @@ def _echo_feature_identity(monkeypatch: pytest.MonkeyPatch) -> None:
         feature_identity, "resolve_feature_identities_bulk", _resolve_bulk
     )
     monkeypatch.setattr(feature_identity, "get_feature_uuid_map", _uuid_map)
+
+
+@pytest.fixture(autouse=True)
+def _no_wikipedia_supplement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """공개 상세의 위키백과 보조 안내 조회(ADR-131)를 "없음"으로 둔다 — DB 없는 단위 테스트용.
+
+    place 상세는 ETag 판정 전에 ``feature.place_wikipedia_matches``를 읽는다. 그 축을 재는
+    테스트(``test_feature_wikipedia_supplement.py``)는 자기 stub으로 덮어쓴다.
+    """
+    from kortravelmap.infra import wikipedia_repo
+
+    async def _none(_session: Any, _feature_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(wikipedia_repo, "read_wikipedia_supplement", _none)

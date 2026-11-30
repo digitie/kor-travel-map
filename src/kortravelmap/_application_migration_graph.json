@@ -357,6 +357,12 @@
         "461_source_entity_withdrawal"
       ],
       "revision": "462_representative_base_writes"
+    },
+    {
+      "down_revision": [
+        "462_representative_base_writes"
+      ],
+      "revision": "463_place_wikipedia_matches"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

@@ -829,6 +829,8 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         core_settings = KorTravelMapSettings()
+        # ADR-131 kill switch — 공개 상세가 위키백과 보조 안내를 읽을지(env는 재기동 때 반영).
+        application.state.wikipedia_enabled = core_settings.wikipedia_enabled
         if core_settings.runtime_db_preflight_required:
             from kortravelmap.api.db import get_engine
 

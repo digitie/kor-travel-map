@@ -4,6 +4,8 @@
 
 - [ADR-133 — 다중 원천 Feature의 base field는 대표 원천만 쓰고, 다른 원천의 관측은 원천별로 보존해 대표가 바뀌면 다시 투영한다](133-representative-source-owns-base-fields.md) — proposed, 2026-11-29 (alembic 462; ADR-125 규칙에 철회·dataset 비활성 추가·base 쓰기 권한; ADR-126 원천↔원천 완성; 재투영 drain 항목별 실패 격리; 배포는 Manager one-shot + full writer drain; 보조 방문 안내 공개는 #1587 뒤 후속). 2026-11-30 적대 리뷰 2인 반영.
 
+- [ADR-131 — 위키백과 소개는 원천 방문 안내를 덮지 않는 "보조 안내"로, 장소↔문서 매칭은 fail-closed 규칙으로 싣는다](131-wikipedia-visitor-info-supplement.md) — proposed, 2026-11-29·개정 2026-11-30 (내부 테스트 단계·정식 공개 전 재검토; alembic 463(임시); 식별자·정확 일치만 공개, QID 충돌 강도, 관리자 차단 목록, 매 run 신선도; `visitor_info_supplements` `source` 판별 union — ADR-133 결정 3과 같은 목록; CC BY-SA 4.0 `TextContentLicense`).
+
 - [ADR-128 — 등산로는 원천 구간이 아니라 구간을 이은 "등산 코스"를 Feature로 싣는다](128-hiking-courses-from-trail-segments.md) — proposed, 2026-11-27 (migration 없음; 구간 은퇴; 공개 `route` 요약; KNPS geometry 결함 가드).
 
 - [ADR-127 — 휴게소 먹거리는 transport가 모은 한국도로공사 데이터를 Valkey 상태로 내고, 휴게소 연결·주유소 짝은 Map 규칙이 정한다](127-rest-area-food-from-transport.md) — accepted, 2026-11-27 (소유자 승인; LLM 없음; 휴게소 215/215 연결, 주유소 짝 자동 204/242(일대일); migration 없음). ADR-125·126은 동시 PR(#1563·#1564)이 쓴다.
@@ -169,6 +171,7 @@
 | ADR-118 | DB 기준 PostgreSQL 18 + PostGIS 3.6, CI는 공용 instance digest 한 lane (proposed; ADR-007 DB major·ADR-103 CI lane 대체) | [118-postgres-18-ci-target.md](118-postgres-18-ci-target.md) |
 | ADR-122 | weather 예보 `since` 증분을 지금 Valkey 세대에 병합, 하루 한 번 전량 (proposed; ADR-114 W3 전량 대체) | [122-weather-forecast-incremental-ingest.md](122-weather-forecast-incremental-ingest.md) |
 | ADR-125 | Feature 대표 원천 = 가장 먼저 붙은 primary 연결, trigger가 유지하는 `feature_primary_sources`에서 읽는다 (proposed; alembic 459) | [125-persisted-feature-primary-source.md](125-persisted-feature-primary-source.md) |
+| ADR-131 | 위키백과 소개 = 원천 방문 안내를 덮지 않는 보조 안내(`visitor_info_supplements` `source` 판별 union, CC BY-SA 4.0), 식별자·정확 일치만 (proposed; alembic 463 임시; 내부 테스트 단계) | [131-wikipedia-visitor-info-supplement.md](131-wikipedia-visitor-info-supplement.md) |
 
 ## 새 ADR 작성 규약
 

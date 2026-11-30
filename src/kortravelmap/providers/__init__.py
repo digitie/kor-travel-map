@@ -31,6 +31,7 @@ gateway 신규 생성 금지 (ADR-006).
 | ``transport_reference_places`` | kor-travel-transport | 철도역·여객선 항구 place(ADR-120) |
 | ``visitkorea`` | python-visitkorea-api | TourAPI 축제·행사 event(유일한 축제 원천) |
 | ``visitkorea_attractions`` | python-visitkorea-api | TourAPI 관광지 place(#1459) |
+| ``wikipedia`` | Wikipedia-API(PyPI) + Wikidata | 위키백과 보조 안내 장소↔문서 매칭(ADR-131) |
 
 **표에 없는 모듈** — 변환 모듈이 아니라서 위 표에 넣지 않는다:
 

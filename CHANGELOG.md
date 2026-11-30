@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-11-30 — 위키백과 보조 안내(ADR-131, 내부 테스트 단계 — 적대 리뷰 2인 반영)
+
+- 공개 `GET /v1/features/{feature_id}`에 additive `visitor_info_supplements`(기본 `[]`) — 항목은 `source` 판별 union:
+  `WikipediaVisitorSupplement`(한국어 위키백과 문서 도입부 평문 발췌, 출처 문구에 변경 표시 "문서 도입부 발췌(평문)",
+  보여 준 판 `revision_url`·`revision_timestamp`, 링크 호스트 `ko.wikipedia.org`, 라이선스 `TextContentLicense` CC BY-SA
+  4.0 — 공공누리와 별도)와 `ProviderVisitorSupplement`(대표 아닌 provider 원천 `visitor_info` — ADR-133 결정 3, 아직 비어
+  있음). `visitor_info`는 불변.
+- 새 표 `feature.place_wikipedia_matches`(판정·요약)·`feature.place_wikipedia_blocks`(관리자 차단 목록), migration
+  `463_place_wikipedia_matches`(임시 번호). Dagster job `place_wikipedia_supplements`(pool `kor_travel_map.wikipedia`,
+  월간 schedule 기본 STOPPED). 매칭 규칙 `wikipedia-match-v2` — 식별자·정확 이름 일치만 공개, QID 충돌은 판정 강도로,
+  matched 강등은 두 번 관측. 매 run 매칭 행 전부 신선도 확인(48시간 묵은 판만, 삭제·넘겨주기 반영).
+- MediaWiki HTTP 200 `error` 본문을 예외로(httpx 응답 hook), `Retry-After`는 자르지 않고 지킨다(15분 넘으면 run 중단),
+  연속 실패 5번이면 run 중단 — 원천 오류는 저장값을 지우지 않는다.
+- 설정 `KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED`(kill switch, 기본 true)·`…_RUN_PLACE_BUDGET`(1000)·
+  `…_UNMATCHED_RECHECK_DAYS`(180)·`…_REQUEST_INTERVAL_SECONDS`(0.5, 하한 0.2)·`…_REVISION_SETTLE_HOURS`(48)·
+  `…_USER_AGENT`(이메일 금지). 이미지 constraints에 `httpx`·`tenacity`·`click` 정확 핀.
+- 운영 절차 `docs/runbooks/wikipedia-supplements.md`(수동 실행·표본 감사·차단 SQL·끄기).
+
 ## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
 
 - TourAPI 반려동물 동반여행 서비스(`KorPetTourService2` — 목록 `areaBasedList2`·상세 `detailPetTour2`)를 부르지 않는다.
@@ -180,6 +198,7 @@
 
 - `scripts/n150/dagster-freeze.py status|freeze|unfreeze --snapshot <절대 경로> [--resume] [--dry-run] [--accept-missing]`: Map code location의 RUNNING schedule·sensor 전체를 스냅샷 뒤 멈추고 Map run 0까지 기다린다(run-status sensor는 run이 빠지고 tick이 따라잡은 뒤 마지막에), 스냅샷의 RUNNING만 되돌린다. 옛 `~/freeze.py`(두 instigator만 정지)를 대신한다. R4 runbook 2·9단계가 이것을 쓴다.
 - 미기동 schedule 6개(TourAPI 관광지·표준 지역특화거리·전통시장·국가유산 item·concierge YouTube·transport 주유소)를 prod에서 켰다(소유자 결정). 코드 기본 상태는 STOPPED 그대로다.
+
 ## 2026-11-24 — import job event clock slot화(alembic 457)
 
 - `ops.import_job_event_clock`(전역 단일 행)을 `ops.import_job_event_clock_slots`로 바꿨다(alembic `457_event_clock_slots`). event를 쓴 긴 적재 transaction이 commit까지 그 행을 쥐어 다른 큐 요청·job의 event 기록이 lock timeout으로 실패하던 문제(10-22 큐 요청 8건)를 없앤다. `/v1/ops/live`의 `event_clock_revision` 값·의미는 같다(slot 합, 옛 값 이관). OpenAPI 변경 없음.
@@ -188,6 +207,7 @@
 
 - 새 열 `ops.feature_update_requests.retry_count`·`next_dispatch_at`(alembic `456_feature_update_retry`). 큐 요청이 일시 DB 오류(lock timeout·serialization·deadlock·연결 끊김)나 worker run 시작 전 실패로 멈추면 종결하지 않고 60초 × 2^n(jitter, 상한 30분) 뒤 다시 발행한다. 5회를 넘기면 `failed`. run이 도중에 죽은 경우는 재발행하지 않는다.
 - 실패한 큐 요청의 `error_message`가 가장 안쪽 원인을 덧붙이고(`… ← 원인 …`), 모든 종결·재발행이 import job event(`FEATURE_UPDATE_EXECUTION_FAILED`·`FEATURE_UPDATE_RETRY_SCHEDULED`·`FEATURE_UPDATE_RETRIES_EXHAUSTED`·`FEATURE_UPDATE_RUN_FAILED`)에 분류·실패 단계·Dagster run id를 남긴다(SQL 본문·키·비밀번호 제거). operation root의 실패 JSON에 실패 step·오류를 더했다. 관리자 실행 상세가 이 원인을 보여 준다. OpenAPI 변경 없음.
+
 ## 2026-11-24 — provider 호출 단위 재시도(감사 §4 #15)
 
 - Dagster 적재: 국가유산·산림청·TourAPI·서울 책방·표준데이터 공개 파일·concierge export·MCST·MOIS LOCALDATA·KHOA가 일시 오류(HTTP 408·425·429·5xx 일부, timeout, 연결 오류)를 그 호출 하나만 한 번 더 부른다(15초 기준 backoff + jitter, `Retry-After` 120초 초과면 재시도 안 함, run당 재시도 예산 공유). datagokr·krheritage·mois 결과 코드 `22`를 일일 쿼터로 보고 step 재시도를 끈다. API·OpenAPI·DB 변경 없음.

@@ -1998,6 +1998,176 @@ class FeatureSearchProminenceRow(Base):
     )
 
 
+class PlaceWikipediaMatchRow(Base):
+    """``feature.place_wikipedia_matches`` — 위키백과 보조 안내 매칭 판정·요약(migration 463,
+    ADR-131).
+
+    공개 place 하나에 한 행. 판정(``state``·``reason``·``match_method``·``evidence``)과 typed 요약
+    (``summary`` — ``WikipediaVisitorSupplement``)을 함께 둔다. Dagster job
+    ``place_wikipedia_supplements``가 쓰고 공개 상세가 읽는다. ``feature.features`` FK는 두지 않는다
+    (451·455와 같다).
+    """
+
+    __tablename__ = "place_wikipedia_matches"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('matched', 'ambiguous', 'unmatched')",
+            name=conv("ck_place_wikipedia_matches_state"),
+        ),
+        CheckConstraint(
+            "reason ~ '^[a-z][a-z_]{1,47}$'",
+            name=conv("ck_place_wikipedia_matches_reason"),
+        ),
+        CheckConstraint(
+            "match_method IS NULL OR match_method IN ('identifier', 'exact_name')",
+            name=conv("ck_place_wikipedia_matches_method"),
+        ),
+        CheckConstraint(
+            "wikidata_qid IS NULL OR wikidata_qid ~ '^Q[1-9][0-9]{0,11}$'",
+            name=conv("ck_place_wikipedia_matches_qid"),
+        ),
+        CheckConstraint(
+            "state <> 'matched' OR (wikidata_qid IS NOT NULL AND article_title IS NOT NULL "
+            "AND match_method IS NOT NULL)",
+            name=conv("ck_place_wikipedia_matches_matched"),
+        ),
+        CheckConstraint(
+            "CASE WHEN state = 'matched' THEN true "
+            "WHEN reason IN ('qid_taken', 'qid_conflict') THEN "
+            "state = 'ambiguous' AND wikidata_qid IS NOT NULL AND match_method IS NOT NULL "
+            "ELSE wikidata_qid IS NULL AND article_title IS NULL AND match_method IS NULL END",
+            name=conv("ck_place_wikipedia_matches_claim"),
+        ),
+        CheckConstraint(
+            "article_title IS NULL OR (article_title <> '' AND char_length(article_title) <= 255)",
+            name=conv("ck_place_wikipedia_matches_title"),
+        ),
+        CheckConstraint(
+            "place_name <> '' AND char_length(place_name) <= 2000",
+            name=conv("ck_place_wikipedia_matches_place_name"),
+        ),
+        CheckConstraint(
+            "place_fingerprint ~ '^[0-9a-f]{32}$'",
+            name=conv("ck_place_wikipedia_matches_fingerprint"),
+        ),
+        CheckConstraint(
+            "rule_version ~ '^wikipedia-match-v[1-9][0-9]{0,3}$'",
+            name=conv("ck_place_wikipedia_matches_rule"),
+        ),
+        CheckConstraint(
+            "(summary IS NULL) = (revision_id IS NULL) "
+            "AND (summary IS NULL) = (summary_fetched_at IS NULL) "
+            "AND (summary IS NULL) = (revision_timestamp IS NULL) "
+            "AND (summary IS NULL OR (state = 'matched' AND jsonb_typeof(summary) = 'object' "
+            "AND summary ->> 'source' = 'wikipedia' "
+            "AND starts_with(summary ->> 'source_url', 'https://ko.wikipedia.org/') "
+            "AND starts_with(summary ->> 'revision_url', 'https://ko.wikipedia.org/')))",
+            name=conv("ck_place_wikipedia_matches_summary"),
+        ),
+        CheckConstraint(
+            "summary IS NULL OR octet_length(summary::text) <= 65536",
+            name=conv("ck_place_wikipedia_matches_summary_size"),
+        ),
+        CheckConstraint(
+            "revision_id IS NULL OR revision_id > 0",
+            name=conv("ck_place_wikipedia_matches_revision"),
+        ),
+        CheckConstraint(
+            "jsonb_typeof(evidence) = 'object'",
+            name=conv("ck_place_wikipedia_matches_evidence"),
+        ),
+        CheckConstraint(
+            "octet_length(evidence::text) <= 65536",
+            name=conv("ck_place_wikipedia_matches_evidence_size"),
+        ),
+        CheckConstraint(
+            "state = 'matched' "
+            "OR (demotion_observed_at IS NULL AND empty_intro_observed_at IS NULL)",
+            name=conv("ck_place_wikipedia_matches_pending"),
+        ),
+        Index(
+            "uq_place_wikipedia_matches_matched_qid",
+            "wikidata_qid",
+            unique=True,
+            postgresql_where=text("state = 'matched'"),
+        ),
+        Index(
+            "ix_place_wikipedia_matches_claimed_qid",
+            "wikidata_qid",
+            postgresql_where=text("wikidata_qid IS NOT NULL"),
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    match_method: Mapped[str | None] = mapped_column(Text, nullable=True)
+    wikidata_qid: Mapped[str | None] = mapped_column(Text, nullable=True)
+    article_title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    place_name: Mapped[str] = mapped_column(Text, nullable=False)
+    place_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
+    rule_version: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    revision_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    revision_timestamp: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    summary_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    demotion_observed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    empty_intro_observed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    recheck_requested: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+
+
+class PlaceWikipediaBlockRow(Base):
+    """``feature.place_wikipedia_blocks`` — 관리자가 막은 (장소, 위키데이터 QID) 매칭(migration 463,
+    ADR-131 §4).
+
+    판정(후보에서 뺌)·기록(그 QID로 ``matched`` 금지)·공개 읽기(즉시 숨김)가 모두 지킨다. 넣기는
+    SQL이다(``docs/runbooks/wikipedia-supplements.md``). FK는 두지 않는다(판정 표와 같다).
+    """
+
+    __tablename__ = "place_wikipedia_blocks"
+    __table_args__ = (
+        CheckConstraint(
+            "wikidata_qid ~ '^Q[1-9][0-9]{0,11}$'",
+            name=conv("ck_place_wikipedia_blocks_qid"),
+        ),
+        CheckConstraint(
+            "btrim(reason) <> '' AND char_length(reason) <= 500",
+            name=conv("ck_place_wikipedia_blocks_reason"),
+        ),
+        CheckConstraint(
+            "btrim(blocked_by) <> '' AND char_length(blocked_by) <= 200",
+            name=conv("ck_place_wikipedia_blocks_by"),
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    wikidata_qid: Mapped[str] = mapped_column(Text, primary_key=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    blocked_by: Mapped[str] = mapped_column(Text, nullable=False)
+    blocked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class FeatureClusterPointRow(Base):
     """``feature.feature_cluster_points`` — 저배율 집계 전용 좁은 표(migration 455, T-READ-10).
 
