@@ -97,7 +97,7 @@
 
 ## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-130)
 
-- 새 dataset `tourapi_gocamping`(migration `464_tourapi_gocamping_dataset`): 고캠핑 운영 중 캠핑장을 0306 분류 place로
+- 새 dataset `tourapi_gocamping`(migration `466_tourapi_gocamping_dataset`): 고캠핑 운영 중 캠핑장을 0306 분류 place로
   주 1회 적재한다. 방문 안내(`visitor_info.source="gocamping"` — additive enum)에 소개·운영기간·부대시설·사이트 수·예약·
   애완동물 출입을 싣고 이미지는 싣지 않는다(이용 조건 미확인).
 - env `KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED`(기본 true)·`_DAILY_BUDGET`(기본 900, KST 날짜별 장부).

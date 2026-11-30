@@ -10,7 +10,10 @@
 - [Low] kill switch·장부 소진·403·쿼터·급감은 `Failure(allow_retries=False)`(#1584 공용 헬퍼), 부재 은퇴 급감 가드 적용.
 - 실 DB 시험(`test_tourapi_gocamping_load`): 운영 → 휴장(+업종 변경으로 분류 03060100 → 03060000) → 운영이 같은 Feature·
   active, 폐업 → 은퇴 → 복귀가 같은 Feature, 0306 dedup 쌍(범주 성분 1.0)·반경 밖 동명 제외.
-- migration은 #1584 뒤 임시 464(최종 466은 #1588·#1587 머지 뒤).
+- migration은 #1584 뒤 임시 464였고, 2026-12-01 #1588 머지(`cfa32dfc`) 뒤 최종 `466_tourapi_gocamping_dataset`
+  (`down_revision = 465_place_gallery_images`, receipt head CHECK에 460~466 모두)으로 재체인. head-schema·graph·
+  forward-only·OpenAPI·types·계약 지문은 다시 생성. 합산 기대값: provider handler 31 → 32, fetcher 계수 42 → 43, 반경
+  dedup 쌍 8 → 15(#1588 표준데이터 쌍 넷 + 캠핑장 0306 쌍 일곱).
 
 ## 2026-11-30 — TourAPI 부가 서비스 1/3(관광사진·공용 기반) 적대 리뷰 2건 반영(#1584)
 
@@ -320,8 +323,8 @@
 
 - 원천: `GoCamping/basedList` 전량(3,133 = 1,000행 4호출, 2026-11-29 n150 실호출 1회로 모양 확인 — 값은 모두 문자열,
   필드명은 매뉴얼 v4.1과 같다). `python-visitkorea-api` hub의 원문 행을 그대로 쓴다(핀 변경 없음).
-- 설계: dataset `tourapi_gocamping`(migration `464_tourapi_gocamping_dataset`, 460 뒤 — #1575의 461·관광사진 PR의 462와
-  머지 순서대로 다시 잇는다). 운영 중(`manageSttus=운영`)만 싣고, 분류는 `induty`로 0306 안에서 고른다. `visitor_info`
+- 설계: dataset `tourapi_gocamping`(migration — 첫 판 460 뒤 463, 2026-12-01 최종
+  `466_tourapi_gocamping_dataset`). 운영 중(`manageSttus=운영`)만 싣고, 분류는 `induty`로 0306 안에서 고른다. `visitor_info`
   `source="gocamping"`(소개·운영기간·휴장·부대시설·사이트 수·예약·문의·애완동물·오시는 길), **이미지 없음**(응답·포털에
   이용 조건이 없다 — fail-closed). dedup 쌍 4개(MOIS·MCST·KNPS·TourAPI 캠핑장).
 - 장부: Dagster run은 asset이 직접 받으며 호출 직전마다 `gocamping` 장부에 1건 예약(소진이면 부르지 않고 실패). 큐 runner는

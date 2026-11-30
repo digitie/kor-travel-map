@@ -2723,7 +2723,8 @@
               "datagokr_museum",
               "krforest_recreation_forest",
               "mof_beach",
-              "tourapi_photo_gallery"
+              "tourapi_photo_gallery",
+              "gocamping"
             ],
             "title": "Source",
             "type": "string"

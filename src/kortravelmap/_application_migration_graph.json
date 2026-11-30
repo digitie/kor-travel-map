@@ -375,6 +375,12 @@
         "464_park_village_datasets"
       ],
       "revision": "465_place_gallery_images"
+    },
+    {
+      "down_revision": [
+        "465_place_gallery_images"
+      ],
+      "revision": "466_tourapi_gocamping_dataset"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"
