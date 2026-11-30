@@ -254,7 +254,7 @@ async def test_courses_not_built_this_run_are_retained_not_retired(
 
     from datetime import UTC, datetime
 
-    contradicting = _course(9) | {"crsDstnc": "500"}  # 0.7 km 선이 500 km라고 한다
+    contradicting = _course(9) | {"crsDstnc": "0.01"}  # 0.7 km 선을 원천은 10 m라고 한다
     records = [
         DurunubiCourseRecord(
             course=_course(1),
