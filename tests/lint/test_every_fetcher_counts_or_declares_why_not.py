@@ -124,6 +124,8 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_visitkorea_attraction_details",
         "fetch_visitkorea_detail_ops",
         "fetch_visitkorea_festivals",
+        # ADR-130 — 고캠핑 목록. `aiter_paginated_items`가 쪽마다, 재시도는 count_retries가 센다.
+        "fetch_tourapi_gocamping_sites",
         "fetch_visitkorea_service_members",
         "fetch_visitkorea_tourist_attractions",
         # ADR-130 관광사진 목록 — 페이지마다 `note_upstream_request()`.
@@ -218,7 +220,9 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: `_iter_datagokr_standard_file`이 header·페이지마다 센다.
 #: 2026-11-29 41 → 42: TourAPI 관광사진 목록(`fetch_tourapi_photo_gallery_rows`, ADR-130) —
 #: 페이지마다 센다.
-_EXPECTED_FULLY_COUNTED: int = 42
+#: 2026-11-29 42 → 43: TourAPI 고캠핑 목록(`fetch_tourapi_gocamping_sites`, ADR-130) —
+#: `aiter_paginated_items`가 센다.
+_EXPECTED_FULLY_COUNTED: int = 43
 
 
 def _module_trees() -> dict[str, ast.Module]:

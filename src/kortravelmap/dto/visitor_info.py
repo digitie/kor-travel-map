@@ -119,6 +119,7 @@ VisitorInfoSource = Literal[
     "krforest_recreation_forest",
     "mof_beach",
     "tourapi_photo_gallery",
+    "gocamping",
 ]
 """방문 안내를 만든 원천(한 place에 한 원천 — primary provider).
 

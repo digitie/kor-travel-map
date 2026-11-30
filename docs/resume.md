@@ -28,6 +28,16 @@
   Dagster `place_wikipedia_supplements` 수동 실행(소량) → 표본 감사(`docs/runbooks/wikipedia-supplements.md` §2) → 오매칭은
   차단 SQL(§3) → 감사가 끝나면 처리량 기본값 재결정·schedule 켜기.
 
+## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-130, migration `466_tourapi_gocamping_dataset`)
+
+- dataset `tourapi_gocamping` 주 1회(월 05:15, schedule STOPPED로 생김). 이미지 없음(이용 조건 미확인). 장부 `gocamping`,
+  kill switch `KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED`. 다음: #1584(465) 머지 뒤 이 PR(466) 머지·배포 → 회전
+  → `feature_place_tourapi_gocamping_job` 수동 1회(4호출, 약 3천 곳) → 로그 "원천 N행 → 운영·휴장 M곳" 확인 →
+  schedule 켜기(ADR-133 배포 뒤) → dedup refresh 뒤 MOIS 야영장업 쌍 검토 큐 확인. `visitor_info.source="gocamping"`은 PinVi
+  재vendor 대상.
+- 리뷰 반영(2026-11-30): dedup 범주 0306 단위 비교(`core.scoring.DEDUP_CATEGORY_FAMILIES`)·캠핑장 쌍 반경 300 m, 휴장 유지
+  (`facility_info.manage_status`·`rest_days` "현재 휴장"), 재시도로 안 낫는 실패 `allow_retries=False`, 부재 은퇴 급감 가드.
+
 ## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
 
 - `KorPetTourService2`(목록·`detailPetTour2`) 경로·설정 `…_DETAIL_PET_DAILY_BUDGET`·공개 `pet_policy`/`PetPolicy` 제거(파괴적,
