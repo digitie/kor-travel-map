@@ -422,6 +422,7 @@ class _FakeHeritageSearchService:
     def __init__(self, details_by_kind: dict[str, list[object]]) -> None:
         self._details_by_kind = details_by_kind
         self.calls: list[tuple[int, str]] = []
+        self.image_calls: list[tuple[str, str, str]] = []
 
     # 실물: ``krheritage/services/search.py:29``의 ``async def list``
     # (keyword-only ``page_size``/``page``/``ccba_*``).
@@ -444,7 +445,23 @@ class _FakeHeritageSearchService:
     # (``ccba_*`` 3개 위치인자).
     async def details(self, ccba_kdcd: str, ccba_asno: str, ccba_ctcd: str) -> object:
         del ccba_ctcd
-        return self._details_by_kind[ccba_kdcd][int(ccba_asno)]
+        return _FakeHeritageDetail(self._details_by_kind[ccba_kdcd][int(ccba_asno)])
+
+    # 실물: ``krheritage/services/search.py``의 ``async def images``(0.1.2, 같은 위치인자 3개).
+    async def images(self, ccba_kdcd: str, ccba_asno: str, ccba_ctcd: str) -> tuple[object, ...]:
+        self.image_calls.append((ccba_kdcd, ccba_asno, ccba_ctcd))
+        return (f"image-{ccba_kdcd}-{ccba_asno}",)
+
+
+class _FakeHeritageDetail:
+    """상세 대역 — 실물 ``HeritageDetail``처럼 ``model_copy(update=...)``로 이미지를 붙인다."""
+
+    def __init__(self, payload: object, images: tuple[object, ...] = ()) -> None:
+        self.payload = payload
+        self.images = images
+
+    def model_copy(self, *, update: dict[str, Any]) -> _FakeHeritageDetail:
+        return _FakeHeritageDetail(self.payload, update["images"])
 
 
 class _FakeHeritageClient:
@@ -1521,6 +1538,65 @@ async def test_krheritage_items_fetch_stops_at_max_items_per_run(
     client = fake.instances[0]
     assert client.closed is True
     assert client.search.calls == [(100, "11")]
+
+
+async def test_krheritage_items_fetch_attaches_images_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """설정 기본값(소유자 결정 2026-11-29)이면 상세마다 이미지 목록을 받아 ``images``에 붙인다."""
+    fake = _install_fake_krheritage(monkeypatch, details_by_kind={"11": [object(), object()]})
+    settings = KorTravelMapSettings(krheritage_kind_codes="11")
+
+    records = [record async for record in fetch_krheritage_items(settings)]
+
+    assert [record.images for record in records] == [("image-11-0000",), ("image-11-0001",)]
+    assert fake.instances[0].search.image_calls == [("11", "0000", "11"), ("11", "0001", "11")]
+
+
+async def test_krheritage_items_fetch_keeps_loading_when_an_image_call_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """이미지 목록 실패는 경고 후 그 장소만 이미지 없이 — 국가유산 적재 전체를 멈추지 않는다."""
+    fake = _install_fake_krheritage(monkeypatch, details_by_kind={"11": [object(), object()]})
+
+    async def _broken(ccba_kdcd: str, ccba_asno: str, ccba_ctcd: str) -> tuple[object, ...]:
+        if ccba_asno == "0000":
+            raise ValueError("image endpoint broke")
+        return (f"image-{ccba_kdcd}-{ccba_asno}",)
+
+    settings = KorTravelMapSettings(krheritage_kind_codes="11")
+    records = []
+    async for record in _with_patched_images(fake, monkeypatch, _broken, settings):
+        records.append(record)
+
+    assert [record.images for record in records] == [(), ("image-11-0001",)]
+    assert "이미지 목록 실패 1건" in caplog.text
+
+
+async def _with_patched_images(
+    fake: type[_FakeHeritageClient],
+    monkeypatch: pytest.MonkeyPatch,
+    images: Any,
+    settings: KorTravelMapSettings,
+) -> AsyncIterator[Any]:
+    monkeypatch.setattr(_FakeHeritageSearchService, "images", staticmethod(images))
+    async for record in fetch_krheritage_items(settings):
+        yield record
+
+
+async def test_krheritage_items_fetch_skips_images_when_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """끄면 이미지 API를 부르지 않는다 — 상세의 ``images``는 provider 기본값(빈 tuple) 그대로다."""
+    fake = _install_fake_krheritage(monkeypatch, details_by_kind={"11": [object()]})
+    settings = KorTravelMapSettings(
+        krheritage_kind_codes="11", allow_unverified_heritage_images=False
+    )
+
+    records = [record async for record in fetch_krheritage_items(settings)]
+
+    assert [record.images for record in records] == [()]
+    assert fake.instances[0].search.image_calls == []
 
 
 async def test_krheritage_items_fetch_surfaces_a_client_without_aclose(

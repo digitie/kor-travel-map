@@ -45,6 +45,8 @@ export type FeatureAttributeView = Schemas["FeatureAttributeView"];
 export type PlaceVisitorInfo = Schemas["PlaceVisitorInfo"];
 export type PlaceImage = Schemas["PlaceImage"];
 export type ContentLicense = Schemas["ContentLicense"];
+// ADR-126 개정(2026-11-29): 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정).
+export type UnverifiedPlaceImage = Schemas["UnverifiedPlaceImage"];
 export type PlaceFee = Schemas["PlaceFee"];
 export type AccessibilityNote = Schemas["AccessibilityNote"];
 export type PetPolicy = Schemas["PetPolicy"];

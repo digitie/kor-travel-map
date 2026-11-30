@@ -80,6 +80,7 @@ from kortravelmap.dto import (
     SourceLink,
     SourceRecord,
     SourceRole,
+    UnverifiedPlaceImage,
 )
 from kortravelmap.dto.provider_field_presence import ProviderFieldPresence
 from kortravelmap.geocoding import (
@@ -195,6 +196,11 @@ class KrHeritageItem(Protocol):
 
     provider model에 raw 보존 필드가 없으므로(``HeritageDetail``은 raw 미보유)
     ``SourceRecord.raw_data``는 본 모듈이 Protocol 필드에서 구성한다.
+
+    선택 필드 ``images``(provider ``HeritageDetail.images`` — ``HeritageImage``의
+    ``sn``·``image_url``·``image_nuri``·``description``)는 Protocol 멤버가 아니라 ``getattr``로
+    읽는다. provider ``details()``는 채우지 않고, 적재(``fetch_krheritage_items``)가 설정이 켜져
+    있을 때만 이미지 목록을 받아 붙인다(ADR-126 개정 2026-11-29).
     """
 
     @property
@@ -574,17 +580,114 @@ def _heritage_description(content: object) -> str | None:
     return content.strip() or None
 
 
-def _heritage_visitor_info(item: KrHeritageItem) -> PlaceVisitorInfo:
-    """설명문 → 방문 안내(원문 그대로).
+_IMAGE_URL_MAX: Final[int] = 2048
+_IMAGE_CODE_MAX: Final[int] = 64
+_UNVERIFIED_IMAGES_MAX: Final[int] = 30
 
-    국가유산 이미지는 담지 않는다 — 이미지 API의 ``imageNuri`` 값(``B/F``·``D/F`` 등)이 어떤
-    공공누리 유형인지 국가유산청 문서로 확인하지 못했다(ADR-126, fail-closed). 관람시간·관람료는
-    이 API에 없다.
+
+def _clean_image_url(value: object) -> str | None:
+    """원천 이미지 URL — http(s)·공백 없음·길이 안이면 그대로, 아니면 None(그 이미지만 뺀다)."""
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    if not 8 <= len(url) <= _IMAGE_URL_MAX or any(ch.isspace() for ch in url):
+        return None
+    if not url.startswith(("http://", "https://")):  # PlaceImage 계열 URL 패턴과 같게(소문자)
+        return None
+    return url
+
+
+def _stripped(value: object) -> str | None:
+    """앞뒤 공백만 걷는다. 자르지 않는다 — 상한 처리는 ``PlaceVisitorInfo``가 한 곳에서 한다
+    (``truncated_fields``, ADR-126 개정 2026-11-29)."""
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
+
+
+def _source_license_code(value: object) -> str | None:
+    """``imageNuri`` 원값. 64자를 넘는 값은 코드가 아니라 자르지 않고 비운다(원값은 raw에)."""
+    code = _stripped(value)
+    return code if code is not None and len(code) <= _IMAGE_CODE_MAX else None
+
+
+def _source_images(item: KrHeritageItem) -> list[Any]:
+    """provider ``HeritageDetail.images``(``HeritageImage`` 목록, 없으면 빈 목록)."""
+    images = getattr(item, "images", None)
+    return list(images) if isinstance(images, list | tuple) else []
+
+
+def _heritage_unverified_images(item: KrHeritageItem) -> list[UnverifiedPlaceImage]:
+    """대표 이미지(``imageUrl``) + 이미지 목록 → 유형 미확인 이미지(원본 URL 참조, 순서 유지).
+
+    대표 이미지가 있으면 맨 앞이다. 목록에 같은 URL이 있으면 그 행의 이름·``imageNuri``를 쓰고,
+    목록에서는 다시 넣지 않는다. 나머지는 목록(응답 문서) 순서다. 모양이 이상한 URL은 그 이미지만
+    뺀다 — 장소 하나의 이미지 하나 때문에 적재가 깨지지 않게.
+    """
+    listed: list[tuple[str, str | None, str | None]] = []
+    for image in _source_images(item):
+        url = _clean_image_url(getattr(image, "image_url", None))
+        if url is None:
+            continue
+        listed.append(
+            (
+                url,
+                _stripped(getattr(image, "description", None)),
+                _source_license_code(getattr(image, "image_nuri", None)),
+            )
+        )
+    ordered: list[tuple[str, str | None, str | None]] = []
+    representative = _clean_image_url(getattr(item, "image_url", None))
+    if representative is not None:
+        match = next((row for row in listed if row[0] == representative), None)
+        ordered.append(match or (representative, None, None))
+    seen = {row[0] for row in ordered}
+    for row in listed:
+        if row[0] not in seen:
+            seen.add(row[0])
+            ordered.append(row)
+    return [
+        UnverifiedPlaceImage(
+            url=url,
+            caption=caption,
+            attribution=HERITAGE_ATTRIBUTION,
+            source_license_code=code,
+        )
+        for url, caption, code in ordered[:_UNVERIFIED_IMAGES_MAX]
+    ]
+
+
+def _heritage_image_raw(item: KrHeritageItem) -> list[dict[str, Any]]:
+    """이미지 목록 원값(감사용, 응답 문서 순서) — provider 필드 이름 그대로."""
+    return [
+        {
+            "sn": getattr(image, "sn", None),
+            "image_url": getattr(image, "image_url", None),
+            "image_nuri": getattr(image, "image_nuri", None),
+            "description": getattr(image, "description", None),
+        }
+        for image in _source_images(item)
+    ]
+
+
+def _heritage_visitor_info(
+    item: KrHeritageItem, *, include_unverified_images: bool
+) -> PlaceVisitorInfo:
+    """설명문(+ 설정이 켜져 있으면 유형 미확인 이미지) → 방문 안내(원문 그대로).
+
+    국가유산 이미지는 ``images``(공공누리 유형 확인)에 담지 않는다 — 이미지 API의 ``imageNuri``
+    값(``A/F``·``B/F``·``C/F``·``D/F``)이 어떤 공공누리 유형인지 국가유산청 문서로 확인하지
+    못했다(ADR-126, fail-closed). 소유자 결정(2026-11-29, 내부 테스트 단계 한정)으로
+    ``include_unverified_images``가 참일 때만 ``unverified_images``에 원천 코드 원값과 함께 담는다.
+    관람시간·관람료는 이 API에 없다.
     """
     return PlaceVisitorInfo(
         source="krheritage",
         attribution=HERITAGE_ATTRIBUTION,
         description=_heritage_description(getattr(item, "content", None)),
+        unverified_images=(
+            _heritage_unverified_images(item) if include_unverified_images else []
+        ),
     )
 
 
@@ -595,6 +698,7 @@ async def _heritage_item_to_bundle(
     reverse_geocoder: ReverseGeocoder | None,
     address_resolver: AddressResolver | None,
     address_geocoder: AddressGeocoder | None = None,
+    include_unverified_images: bool = False,
 ) -> FeatureBundle | None:
     # 명칭 없는 row는 Feature를 만들 수 없어 skip (#374 축제 패턴, #380).
     name = normalize_korean_text(item.name_ko)
@@ -635,6 +739,13 @@ async def _heritage_item_to_bundle(
     content = getattr(item, "content", None)
     if content is not None:  # 없으면 키를 두지 않는다(옛 payload hash 유지)
         raw_data["content"] = content
+    # 이미지를 담는 적재(설정 on — fetcher가 장소마다 목록을 받았다)는 받은 목록을 빈 목록까지
+    # 기록한다. provider ``HeritageDetail.images`` 기본값도 빈 tuple이라 "받았는데 비었다"와
+    # "받지 않았다"를 값으로 가를 수 없다 — 그래서 기록 여부를 설정에 묶는다. 켜고 끈 상태가
+    # payload hash에 실려, 대표 이미지만 있는 장소도 켤 때 다시 쓰이고 끌 때 저장값에서
+    # 지워진다. 끈 적재는 키가 없다(옛 payload hash).
+    if include_unverified_images:
+        raw_data["images"] = _heritage_image_raw(item)
     if raw_boundary_wkt is not None:
         raw_data["geom_wkt"] = raw_boundary_wkt
 
@@ -701,7 +812,11 @@ async def _heritage_item_to_bundle(
         detail = PlaceDetail(
             feature_id=feature_id,
             place_kind=_place_kind(item),
-            facility_info={VISITOR_INFO_KEY: _heritage_visitor_info(item)},
+            facility_info={
+                VISITOR_INFO_KEY: _heritage_visitor_info(
+                    item, include_unverified_images=include_unverified_images
+                )
+            },
             payload={**detail_payload, "manager": normalize_korean_text(item.owner)},
         )
 
@@ -759,6 +874,7 @@ async def heritage_items_to_bundles(
     reverse_geocoder: ReverseGeocoder | None = None,
     address_resolver: AddressResolver | None = None,
     address_geocoder: AddressGeocoder | None = None,
+    include_unverified_images: bool = False,
 ) -> list[FeatureBundle]:
     """국가유산 items → place/area ``FeatureBundle`` 리스트.
 
@@ -779,6 +895,13 @@ async def heritage_items_to_bundles(
     address_geocoder
         주소 → 좌표 async 정지오코더. place row의 원천 좌표가 없고 소재지가 번지까지 있을 때만
         부른다(#1459 §4). 여러 번 부르는 호출자는 ``cached_address_geocoder``로 감싸 넘긴다.
+    include_unverified_images
+        참이면 대표 이미지(``image_url``)와 이미지 목록(선택 필드 ``images``)을 공공누리 유형
+        미확인 이미지로 ``visitor_info.unverified_images``에 담는다(ADR-126 개정 2026-11-29 —
+        내부 테스트 단계 한정). 기본 거짓(fail-closed). 적재는 운영 설정
+        ``allow_unverified_heritage_images``를 넘긴다. 참이면 ``raw_data["images"]``에 받은 목록을
+        (빈 목록까지) 남겨 켜고 끈 상태가 payload hash에 실리고, 거짓이면 키가 없다(옛 hash).
+        Map은 호스트를 제한하지 않고 원천 URL을 그대로 낸다 — 표시 호스트 허용은 소비자 몫이다.
 
     Returns
     -------
@@ -805,6 +928,7 @@ async def heritage_items_to_bundles(
             reverse_geocoder=geocoder,
             address_resolver=resolver,
             address_geocoder=address_geocoder,
+            include_unverified_images=include_unverified_images,
         )
         if bundle is not None:
             bundles.append(bundle)

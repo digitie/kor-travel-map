@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "ecefd069d8f82b8808ff520e0419890bf321c0f8823c9c98edd7e82efe14b72c"
+      "sha256": "b7955c83e6c89483d2c953fe0472ac1091fc2a67536dfa252b5912fab44119e4"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "7dba026ea95e48adc0b90c4996479f3c2fbc4c14b5732a92a9778ca8a8df25f2"
+      "sha256": "6d14dba099b95d3ef5885a6402b9657d3186e1a8bfc4c5338a6c70b6e1df0597"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -256,6 +256,11 @@
       "date": "2026-11-29",
       "task": "ADR-126 방문 안내 후속(잘림 표시·신선도·override)",
       "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo`에 additive 선택 필드 `truncated_fields`(상한에서 잘린 원문 칸 — enum)와 `freshness`(`VisitorInfoFreshness[]` — TourAPI 상세 묶음별 받은 날·원천 수정 시각·낡음)와 스키마 1개(`VisitorInfoFreshness`)를 더했다. 기존 필드·의미 불변. PinVi user+admin(pair) 재vendor 대상이다. 배포 순서(선행 조건): Map 머지 → PinVi 재vendor PR(user·admin 스냅샷 + 핀 + `scripts/generate_m05_pair_contract.py --write`) 머지 → 회전(squash 커밋). 대상은 user+admin(pair) — admin·full `ecefd069…`, user `7dba026e…`."
+    },
+    {
+      "date": "2026-11-29",
+      "task": "ADR-126 개정 — 국가유산 유형 미확인 이미지(내부 테스트 단계)",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo`에 선택 목록 `unverified_images`(`UnverifiedPlaceImage` — 원본 URL·이름·출처·원천 코드 `source_license_code`(국가유산 `imageNuri` 원값)·`derivatives_allowed`/`commercial_allowed` 상수 false)와 스키마 1개를 더했고, `VisitorInfoTextField`(`truncated_fields`) enum에 `unverified_images`를 더했다. 공공누리 유형이 확인된 `images`와 섞지 않는다(그 목록의 불변식 유지 — 모르는 소비자는 새 필드를 무시해 그리지 않는다). 운영 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`(기본 true, 소유자 결정 2026-11-29)를 끄면 공개 상세가 즉시 빈 목록을 내고 place ETag에 감춤 투영 판 digest를 섞는다. 기존 경로·필드·query 불변(additive). PinVi user·admin 재vendor 대상이다."
     }
   ],
   "surfaces": {
@@ -267,7 +272,7 @@
         "enum_changes": 8,
         "status_changes": 1,
         "error_changes": 0,
-        "schema_changes": 12,
+        "schema_changes": 13,
         "deferred": 2
       },
       "added": [
@@ -492,6 +497,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.visitor_info(PlaceVisitorInfo | null) — 방문 안내 typed, detail.facility_info.visitor_info는 공개 응답에서 뺌; TourAPI 축제(event)는 payload 소개·대표 이미지 투영 + ETag 투영 판 digest",
           "basis": "ADR-126: 원천 방문 안내 typed 노출 — additive 필드, 기존 필드 의미 불변(facility_info에 visitor_info 키는 이번에 처음 생김)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.unverified_images(list[UnverifiedPlaceImage]) + truncated_fields enum `unverified_images` — 공공누리 유형 미확인 원본 이미지(국가유산, 내부 테스트 단계 한정; 설정 off면 빈 목록 + place ETag 투영 판 digest)",
+          "basis": "ADR-126 개정(2026-11-29 소유자 결정): additive 필드·enum 값 — 확인된 `images`의 의미 불변, 모르는 소비자는 무시(fail-closed)"
         }
       ],
       "deferred": [
@@ -723,7 +733,7 @@
         "enum_changes": 4,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 24,
+        "schema_changes": 25,
         "deferred": 2
       },
       "added": [
@@ -1150,6 +1160,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.visitor_info(PlaceVisitorInfo | null) — 방문 안내 typed, detail.facility_info.visitor_info는 공개 응답에서 뺌; TourAPI 축제(event)는 payload 소개·대표 이미지 투영 + ETag 투영 판 digest",
           "basis": "ADR-126: 원천 방문 안내 typed 노출 — additive 필드, 기존 필드 의미 불변(facility_info에 visitor_info 키는 이번에 처음 생김)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.unverified_images(list[UnverifiedPlaceImage]) + truncated_fields enum `unverified_images` — 공공누리 유형 미확인 원본 이미지(국가유산, 내부 테스트 단계 한정; 설정 off면 빈 목록 + place ETag 투영 판 digest)",
+          "basis": "ADR-126 개정(2026-11-29 소유자 결정): additive 필드·enum 값 — 확인된 `images`의 의미 불변, 모르는 소비자는 무시(fail-closed)"
         }
       ],
       "deferred": [

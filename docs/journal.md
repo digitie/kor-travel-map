@@ -1,3 +1,37 @@
+## 2026-11-29 — 국가유산 장소 이미지: 공공누리 유형 미확인 목록(ADR-126 개정, 내부 테스트 단계)
+
+- 소유자 결정(원문 "테스트용이니 이미지까지 담아"): `imageNuri` 코드표가 확인되지 않았지만 내부 테스트 단계 한정으로
+  국가유산 이미지를 담는다. 정식 공개 전 국가유산청 질의(코드표·원본 URL 직접 표시 허용) 회신으로 재검토, 그 전 공개 시
+  `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES=false`.
+- 설계: 확인된 `images`(`ContentLicense` 필수)와 **섞지 않고** 새 목록 `PlaceVisitorInfo.unverified_images`
+  (`UnverifiedPlaceImage` — url·caption·attribution·`source_license_code`=`imageNuri` 원값, 변경·상업 허용은 상수 false).
+  `kogl_type=None` 같은 상태를 `images`에 넣으면 그 목록의 "유형 확인" 불변식이 깨지고 새 상태를 모르는 소비자가 그대로
+  그린다. 별도 필드는 모르는 소비자가 무시한다(fail-closed가 구조로 남는다) — 공개 계약도 additive.
+- 원천: provider `python-krheritage-api` PR#13(0.1.2) typed `search.images()` — live 응답은 이미지 전부를 `<item>` 하나에
+  `sn`/`imageNuri`/`imageUrl`/`ccimDesc` 반복으로 담아 provider가 문서 순서로 행을 복원한다. fixture 녹화에 keyless 공개
+  endpoint를 1회 실호출했다(숭례문 28장; 코드 `A/F`·`B/F`·`C/F`·`D/F`; 호스트 `www.khs.go.kr`, `http` URL — https 200·
+  http→https 302). 핀 `e1b346f` → `1dd6702`, provider 표면 manifest·provider-contract §12 갱신.
+- 적재: 설정이 켜져 있으면 `fetch_krheritage_items`가 상세마다 `search.images`를 1콜 더 부르고(계수·재시도 경계 동일;
+  재시도까지 실패하면 경고 후 그 장소만 이미지 없이 — 테스트용 이미지가 국가유산 적재 전체를 막지 않게), 변환은 대표
+  이미지(`imageUrl`) 먼저 + 응답 문서 순서(중복 URL 한 번, 30장 상한)로 담는다. `file_sources` 업로드 경로는 타지 않는다
+  (원본 URL 참조만, 호스트 제한은 소비자 몫). 켜진 적재는 `raw_data["images"]`에 받은 목록을 빈 목록까지 남기고(provider
+  기본값이 빈 tuple이라 "받음/안 받음"을 설정에 묶었다 — 대표 이미지만 있는 장소도 켤 때 hash가 바뀐다), 끈 적재는 키가
+  없다(옛 payload hash). 이름 상한은 모델(`_CutsLongText`, `truncated_fields`의 `unverified_images`)이 자른다(#1580 규칙).
+  라이브러리 변환 기본값은 끔(`include_unverified_images=False`), 적재 asset이 설정을 넘긴다.
+- 반영 시점: 국가유산 적재는 월 1회(`15 2 2 * *`) — 켜기·끄기의 저장값 반영은 `feature_place_krheritage_items_job` 수동 run.
+  관리자·service-admin 상세는 저장값을 그대로 보인다(감춤은 공개 상세만, ADR 예외).
+- 끄기: api가 공개 상세에서 즉시 빈 목록을 내고(읽기 투영, place ETag에 `unverified-images-off-v1` 판), 다음 국가유산
+  적재가 저장값에서도 지운다. api·dagster 둘 다 같은 env를 받아야 한다 — Manager compose 배선은 끌 때 필요(기본 true라 켜는
+  데는 불필요).
+- 계약: OpenAPI user·admin 재생성(service 불변), admin·user-client types, user-client alias `UnverifiedPlaceImage`,
+  openapi-diff·consumer-rollout pending 지문 재고정. 배포 순서는 `docs/integration-map.md`대로 Map 머지 → PinVi user·admin
+  재vendor → pair 회전(다른 Map PR들과 한 회차).
+- 규모: 켜진 뒤 첫 국가유산 적재(`feature_place_krheritage_items_job`)는 이미지가 있는 장소 전부의 payload hash가 바뀐다
+  (장소 약 4,291건 재기록 + run당 이미지 API 약 4,300콜 — provider 기본 5 rps면 약 15분 추가).
+- 시험: unit `test_place_visitor_info`(순서·대표 이미지·잘못된 URL·30장·스위치·raw), api `test_feature_visitor_info`
+  (켜짐 공개·끔 즉시 감춤·ETag digest·기본값), dagster fetcher(기본 이미지 부착·끔 미호출·계수 1+2N), 기존 상세 계수·재시도·
+  수집 추적 시험은 이미지를 끄고 그대로.
+
 ## 2026-11-29 — dedup refresh가 비교 동안 transaction을 쥐지 않게·정합성 보고가 dedup 실패에 끊기지 않게
 
 - 증상: `consistency_dedup_refresh`가 11-24~28 5일 연속 FAILURE(`refresh_dedup_candidates` 4시도 모두 약 34분째

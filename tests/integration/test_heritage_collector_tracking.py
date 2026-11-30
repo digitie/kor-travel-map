@@ -233,7 +233,12 @@ async def test_real_heritage_asset_tracking_and_serializable_seal(
         return real
 
     monkeypatch.setattr(sdk, "HeritageClient", sdk_factory)
-    settings = KorTravelMapSettings(krheritage_kind_codes="11", krheritage_max_items_per_run=10)
+    # 이미지 목록(ADR-126 개정 2026-11-29)은 끈다 — 이 시험은 목록·상세 HTTP만 계획한다.
+    settings = KorTravelMapSettings(
+        krheritage_kind_codes="11",
+        krheritage_max_items_per_run=10,
+        allow_unverified_heritage_images=False,
+    )
     context = _tracking_context(guard, retry_number=0)
     geo = _Geo()
     context.log = logging.getLogger(__name__)

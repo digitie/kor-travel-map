@@ -528,6 +528,19 @@ class KorTravelMapSettings(BaseSettings):
             "env ``KOR_TRAVEL_MAP_KRHERITAGE_MAX_ITEMS_PER_RUN``."
         ),
     )
+    allow_unverified_heritage_images: bool = Field(
+        default=True,
+        description=(
+            "국가유산 장소 이미지를 공공누리 유형 미확인 상태로 담고 공개할지"
+            "(ADR-126 개정 2026-11-29, 소유자 결정 — **내부 테스트 단계 한정**). "
+            "켜면 적재가 이미지 목록(``SearchImageOpenapi``)을 장소마다 1콜 더 받아 "
+            "``visitor_info.unverified_images``에 담는다. 끄면 공개 상세가 즉시 그 목록을 "
+            "비우고(저장값은 그대로), 다음 국가유산 적재가 저장값에서도 지운다. "
+            "**정식 공개 전, 국가유산청 회신(``imageNuri`` 코드표·원본 URL 직접 표시 "
+            "허용)을 받기 전까지는 false로 둔다.** api·dagster 두 컨테이너가 같은 값을 "
+            "읽어야 한다. env ``KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES``."
+        ),
+    )
     mois_source_db_path: str | None = Field(
         default=None,
         description=(

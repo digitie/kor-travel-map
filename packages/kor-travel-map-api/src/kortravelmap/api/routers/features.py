@@ -26,6 +26,7 @@ ADR 참조
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 from collections.abc import Sequence
@@ -62,6 +63,7 @@ from kortravelmap.infra.poi_cache_target_repo import (
 from kortravelmap.infra.public_read_budget import apply_public_read_budget
 from kortravelmap.infra.sqlstate import sqlstate_of
 from kortravelmap.providers.visitkorea import festival_visitor_info
+from kortravelmap.settings import KorTravelMapSettings
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -420,6 +422,8 @@ class FeatureDetailResponse(_PublicDisplayName):
             "``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다(\"더 보기\"는 원천으로). "
             "``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. "
             "운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). "
+            "``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — "
+            "운영 설정으로 끄면 비어 나온다)다. "
             "``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
         ),
     )
@@ -1058,6 +1062,51 @@ def _event_projection_digest(digest: str | None) -> str:
     ).hexdigest()[:16]
 
 
+#: 유형 미확인 이미지를 공개에서 감춘 읽기 투영 판 — 설정을 끄면 저장값(row_revision)은 그대로인데
+#: 본문이 바뀌므로 ETag에 섞는다(배포 전 캐시 304가 감춘 본문을 가리지 않게).
+_UNVERIFIED_IMAGES_OFF_PROJECTION: Final = "unverified-images-off-v1"
+
+
+@functools.cache
+def _unverified_images_allowed() -> bool:
+    """``KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES``(ADR-126 개정 2026-11-29).
+
+    컨테이너 env는 기동 뒤 바뀌지 않으므로 프로세스에 한 번 읽는다. 끄면 다음 적재를 기다리지 않고
+    공개 상세에서 바로 ``unverified_images``가 빠진다(저장값은 다음 국가유산 적재가 지운다).
+    """
+    return KorTravelMapSettings().allow_unverified_heritage_images
+
+
+def _unverified_images_off_digest(digest: str | None) -> str:
+    """속성 digest(없으면 빈 값)에 '유형 미확인 이미지 감춤' 투영 판을 섞은 16자 hex."""
+    return hashlib.sha256(
+        f"{digest or ''}|{_UNVERIFIED_IMAGES_OFF_PROJECTION}".encode()
+    ).hexdigest()[:16]
+
+
+def _public_visitor_info(info: PlaceVisitorInfo) -> PlaceVisitorInfo | None:
+    """공개 투영 — 설정이 꺼져 있으면 유형 미확인 이미지를 뺀다(빼고 남는 것이 없으면 None).
+
+    공개 ``GET /v1/features/{id}``만 이 투영을 거친다. 관리자·service-admin 상세(``admin_features``
+    ``_detail_response``·``service_admin_features_detail``)는 인증된 운영자 화면이라 저장값
+    (``detail.facility_info.visitor_info``)을 그대로 보인다 — 끈 뒤 저장값이 실제로 지워졌는지
+    확인하는 자리이기도 하다(ADR-126 개정의 예외). Map은 이미지 호스트를 제한하지 않는다 —
+    표시 호스트 허용은 소비자(PinVi) 몫이다.
+    """
+    if not info.unverified_images or _unverified_images_allowed():
+        return info
+    stripped = info.model_copy(
+        update={
+            "unverified_images": [],
+            # 감춘 목록의 잘림 표시도 함께 뺀다(없는 칸을 "잘렸다"고 말하지 않게).
+            "truncated_fields": [
+                name for name in info.truncated_fields if name != "unverified_images"
+            ],
+        }
+    )
+    return None if stripped.is_empty() else stripped
+
+
 def _split_visitor_info(
     kind: str, detail: dict[str, Any], raw_payload: object = None
 ) -> tuple[dict[str, Any], PlaceVisitorInfo | None]:
@@ -1074,8 +1123,9 @@ def _split_visitor_info(
     if kind != "place" or not isinstance(facility, dict) or VISITOR_INFO_KEY not in facility:
         return detail, None
     rest = {key: value for key, value in facility.items() if key != VISITOR_INFO_KEY}
+    info: PlaceVisitorInfo | None
     try:
-        info = PlaceVisitorInfo.model_validate(facility[VISITOR_INFO_KEY])
+        info = _public_visitor_info(PlaceVisitorInfo.model_validate(facility[VISITOR_INFO_KEY]))
     except ValidationError as exc:
         _LOGGER.warning(
             "공개 상세 visitor_info가 모델에 맞지 않아 비운다: feature_id=%s errors=%d",
@@ -1835,6 +1885,9 @@ async def get_feature(
         # 축제 visitor_info는 저장값이 아니라 읽기 투영이라 row_revision 없이 생겼다 — 투영 판을
         # ETag에 섞어 배포 전 캐시(304)가 새 본문을 가리지 않게 한다(ADR-126).
         digest = _event_projection_digest(digest)
+    elif row["kind"] == "place" and not _unverified_images_allowed():
+        # 유형 미확인 이미지 감춤도 저장값이 아니라 읽기 투영이다(ADR-126 개정 2026-11-29).
+        digest = _unverified_images_off_digest(digest)
     etag = revision_digest_etag(revision, digest)
     if expected == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})

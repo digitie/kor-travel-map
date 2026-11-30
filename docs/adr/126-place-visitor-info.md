@@ -1,10 +1,10 @@
 # ADR-126 — place 방문 안내는 typed `PlaceVisitorInfo` 하나로 모으고, TourAPI 상세는 오퍼레이션별 예산으로 점진 백필한다
 
 - 상태: proposed (2026-11-27, 구현 PR과 함께. 배포 뒤 첫 백필 run의 op별 수신 수·채움률을 실측하면 accepted)
-- 날짜: 2026-11-27
+- 날짜: 2026-11-27 (개정 2026-11-29 — 잘림·override·신선도, 공공누리 0·2·4, 결정 5 국가유산 유형 미확인 이미지)
 - 결정자: Claude(설계·구현), 소유자 승인("권장안 대로" — 상세 콘텐츠 소스 조사 보고서 §5의 3·4·5순위)
 - 관계: ADR-018(자유 dict 금지)을 `facility_info` 안의 방문 안내까지 넓힌다. ADR-006(provider public client 직접
-  사용)·ADR-044(provider 로컬 우선)를 그대로 따른다. migration 없음(2026-11-29 개정은 `460` — 아래 개정 절).
+  사용)·ADR-044(provider 로컬 우선)를 그대로 따른다. migration 없음(2026-11-29 잘림·override 개정은 `460` — 아래 개정 절. 국가유산 이미지 개정은 migration 없음).
 
 ## 컨텍스트
 
@@ -43,6 +43,47 @@
    확인하지 못했다(국가유산청 보도자료 텍스트는 제1유형) — 근거 확인은 후속이고, 확인 결과가 다르면 설명문도
    같은 fail-closed로 뺀다. provider가 이미 태그를 걷고 entity를 푼 본문이라 Map은 다시 정리하지 않는다
    (다시 걸면 `<삼국유사>` 같은 꺾쇠가 지워진다).
+   - **개정(2026-11-29, 소유자 결정 — 원문 "테스트용이니 이미지까지 담아"). 내부 테스트 단계 한정으로 국가유산
+     이미지를 담는다.** 공공누리 유형은 여전히 확인되지 않았으므로 결정 4의 불변식은 바꾸지 않는다.
+     - **따로 담는다.** `PlaceVisitorInfo.unverified_images: list[UnverifiedPlaceImage]`(원본 URL·원천 이름·출처
+       "국가유산청, www.khs.go.kr"·원천 코드 원값 `source_license_code` = `imageNuri`, `derivatives_allowed`·
+       `commercial_allowed`는 상수 false). `images`(유형 확인)에 `kogl_type=None` 같은 상태로 섞지 않는다 —
+       섞으면 `images`를 읽는 소비자가 기대는 "유형 확인" 불변식이 깨지고, 새 상태를 모르는 소비자가 그대로 그릴 수
+       있다. 별도 필드면 모르는 소비자는 무시해 아무것도 그리지 않는다(fail-closed가 구조로 남는다). 공개 계약도
+       additive(새 선택 필드 + 스키마 1개)다. 조건을 모르므로 가장 엄격한 쪽(제4유형과 같은 변경금지·상업 이용금지)으로
+       다룬다. 이름(`caption`) 상한은 다른 원문처럼 모델이 한 곳에서 자르고 `truncated_fields`에 `unverified_images`로
+       남긴다(provider는 자르지 않는다 — 아래 잘림 개정과 같은 규칙).
+     - **원천.** provider `python-krheritage-api` 0.1.2(PR#13)의 typed `search.images()`(`SearchImageOpenapi`). live 응답은
+       이미지 전부를 `<item>` 하나 안에 `sn`/`imageNuri`/`imageUrl`/`ccimDesc` 반복으로 담는다(provider가 문서 순서로 행
+       복원). 2026-11-29 실측 코드는 `A/F`·`B/F`·`C/F`·`D/F`, 이미지 호스트는 `www.khs.go.kr`(`http://` URL — 같은 경로
+       `https://`가 200, `http`는 https로 302). 순서는 상세의 대표 이미지(`imageUrl`)가 있으면 맨 앞, 나머지는 **응답 문서
+       순서**(같은 URL은 한 번), 상한 30장. 원본 URL만 참조한다 — `file_sources`(객체 저장소 업로드) 경로를 타지 않고
+       Map은 복사·썸네일을 만들지 않는다. **Map은 이미지 호스트를 제한하지 않고 원천 URL을 그대로 낸다** — 표시 호스트
+       허용(https 올림 포함)은 소비자 몫이다(PinVi ADR-081: `www.khs.go.kr`). 이미지 목록 원값은 `raw_data["images"]`
+       (provider 필드 이름 그대로)에 감사·추적용으로 남는다. 코드표가 확인돼도 저장 `visitor_info`는 적재 때 만들어지므로
+       매핑을 바꾸면 국가유산 적재를 다시 돌려야 반영된다(읽기 투영이 아니다).
+     - **설정 하나로 끈다.** `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`(기본 true — 소유자 결정). 켜져 있으면
+       적재가 장소마다 이미지 목록을 1콜 더 받고(run당 약 4,300콜 추가), 변환이 `unverified_images`를 채우며
+       `raw_data["images"]`에 받은 목록을 **빈 목록까지** 남긴다. 끄면 ① 공개 상세가 저장값과 상관없이 즉시 빈 목록을
+       내고(읽기 투영 — place ETag에 `unverified-images-off-v1` 판을 섞어 304 캐시가 가리지 않게), ② 다음 국가유산 적재가
+       이미지 API를 부르지 않고 `raw_data["images"]` 키를 빼서 payload hash가 바뀌므로 `facility_info`를 새로 써 저장값에서도
+       지운다. provider `HeritageDetail.images` 기본값이 빈 tuple이라 "받았는데 비었다"와 "받지 않았다"를 값으로 가를 수
+       없어 raw 기록 여부를 이 설정에 묶었다 — 그래야 대표 이미지만 있고 목록이 빈 장소도 켤 때 hash가 바뀌어 채워지고,
+       끌 때 지워진다. 라이브러리 변환 함수의 기본값은 끔이다(`include_unverified_images=False`).
+     - **반영 시점.** 국가유산 적재는 **월 1회**(`feature_place_krheritage_items_monthly_schedule`, `15 2 2 * *`)다. 켜기
+       (첫 채움)와 끄기의 저장값 정리는 다음 정기 run까지 기다리지 않으려면 `feature_place_krheritage_items_job`을 수동으로
+       돌린다. 공개 응답의 감춤(①)은 api 재기동만으로 즉시다.
+     - **이미지 호출 실패.** 상세처럼 재시도 경계·upstream 계수를 지나지만, 재시도까지 실패하면 **경고를 남기고 그 장소만
+       이미지 없이** 적재한다(종목마다 실패 수 요약 경고). 내부 테스트용 이미지 하나가 설명문·좌표·주소를 포함한 국가유산
+       적재 전체를 멈추게 하지 않기 위해서다. 그 장소는 그 run에서 빈 목록으로 기록되고 다음 run이 다시 받는다 — 일시
+       장애가 길면 그만큼 이미지가 빠진다(로그로 드러난다).
+     - **관리자 표면 예외.** kill switch는 공개 `GET /v1/features/{id}` 투영에만 걸린다. 관리자·service-admin 상세
+       (`admin_features._detail_response`·`service_admin_features_detail`)는 인증된 운영자 화면이라 저장값
+       (`detail.facility_info.visitor_info`)을 그대로 보인다 — 끈 뒤 저장값이 지워졌는지 확인하는 자리다.
+     - **기한.** 정식 공개 전에 국가유산청 질의(① `imageNuri` 코드표 — 공공누리 유형과의 대응, ② 원본 URL 직접 표시
+       (hotlink) 허용 여부)의 회신으로 다시 판단한다. 회신 전에 정식 공개하면 이 설정을 false로 내린다(api·dagster 둘 다
+       — Manager compose 배선). 회신이 공공누리 유형을 주면 `unverified_images`를 비우고 `images`(확인된
+       `ContentLicense`)로 옮긴다.
 6. **TourAPI 상세 = 오퍼레이션별 점진 백필.**
    - op 네 개(`intro`·`images`·`pet`·`accessibility`)마다 하루 예산이 설정값이다
      (`KOR_TRAVEL_MAP_VISITKOREA_DETAIL_{INTRO,IMAGE,PET,ACCESSIBILITY}_DAILY_BUDGET`, 기본 900 = 개발계정 1,000 − 수동
@@ -91,8 +132,9 @@
   후속이다. 박물관 raw에 새로 더한 키는 값이 없으면 넣지 않는다 — 이 기능 전 저장 원본의 replay hash가 같아야
   한다. 개발계정이면 op마다 1만 8,894건 ÷ 900 ≈ 21일이 걸린다. 무장애·반려동물 서비스는 서비스키에 따로
   활용신청이 있어야 한다(없으면 첫 호출에서 그 op만 멈춘다).
-- 후속: 국가유산 `imageNuri` 코드표 확인 + `python-krheritage-api` typed `images()`; TourAPI 운영계정 증설 뒤 예산 상향;
-  기존 국가유산 대표 이미지(`file_sources`, 라이선스 없음)의 표시 정책.
+- 후속: 국가유산 `imageNuri` 코드표·원본 URL 직접 표시 허용을 국가유산청에 질의(회신 전 정식 공개 시
+  `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES=false`) — typed `images()`는 provider 0.1.2로 생겼다(2026-11-29 개정);
+  TourAPI 운영계정 증설 뒤 예산 상향; 기존 국가유산 대표 이미지(`file_sources`, 라이선스 없음)의 표시 정책.
 
 ## 개정 2026-11-29 — 잘림 표시·override 원천 소유·신선도 (후속 3건, `T-VISITOR-INFO-FOLLOWUP`)
 

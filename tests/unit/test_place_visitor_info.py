@@ -2,7 +2,8 @@
 
 - ``PlaceVisitorInfo``는 ``PlaceDetail.facility_info["visitor_info"]``에서 검증된다(자유 dict 금지).
 - 이미지는 공공누리 유형을 아는 것만 담는다(fail-closed). 3·4유형은 변경 금지다.
-- 국가유산은 설명문만 담는다(이미지 ``imageNuri`` 코드표 미확인).
+- 국가유산 이미지는 ``imageNuri`` 코드표 미확인이라 ``images``에 담지 않는다. 설정을 켰을 때만
+  ``unverified_images``(유형 미확인, 내부 테스트 단계 — ADR-126 개정 2026-11-29)에 담는다.
 """
 
 from __future__ import annotations
@@ -247,3 +248,158 @@ def test_marks_alone_are_empty_visitor_info() -> None:
         }
     )
     assert info.is_empty()
+# -- 국가유산 유형 미확인 이미지 (ADR-126 개정 2026-11-29, 내부 테스트 단계) ------------
+
+
+@dataclass(frozen=True)
+class _HeritageImage:
+    """provider ``krheritage.models.HeritageImage``(0.1.2) 모양."""
+
+    sn: int | None
+    image_url: str
+    image_nuri: str | None = None
+    description: str | None = None
+
+
+_KHS = "http://www.khs.go.kr/unisearch/images/national_treasure/"
+_IMAGES = (
+    _HeritageImage(1, f"{_KHS}2685609.jpg", "B/F", "봄 숭례문(2015)"),
+    _HeritageImage(2, f"{_KHS}2685619.jpg", "B/F", "숭례문(1882)"),
+    _HeritageImage(3, f"{_KHS}2685654.jpg", "D/F", "오전의 숭례문 전경"),
+)
+
+
+@dataclass(frozen=True)
+class _HeritageWithImages(_Heritage):
+    images: tuple[_HeritageImage, ...] = ()
+
+
+def _info(bundle: object) -> dict[str, object]:
+    return bundle.feature.detail.facility_info["visitor_info"]  # type: ignore[attr-defined,no-any-return]
+
+
+def test_unverified_images_need_the_explicit_switch() -> None:
+    """기본(라이브러리 호출)은 fail-closed — 켜지 않으면 이미지 목록이 있어도 담지 않는다."""
+    item = _HeritageWithImages(_HeritageKey(), content="본문", images=_IMAGES)
+    bundle = asyncio.run(heritage_items_to_bundles([item], fetched_at=_FETCHED))[0]
+    assert "unverified_images" not in _info(bundle)
+    assert "images" not in _info(bundle)
+    # 끈 적재는 raw에도 이미지 키가 없다 — 옛 payload hash 그대로(켜고 끈 상태가 hash에 실린다).
+    assert "images" not in bundle.source_record.raw_data
+    assert bundle.file_sources == []  # 이미지 목록은 객체 저장소 업로드 경로를 타지 않는다
+
+
+def test_unverified_images_keep_source_order_code_and_attribution() -> None:
+    item = _HeritageWithImages(_HeritageKey(), content="본문", images=_IMAGES)
+    bundle = asyncio.run(
+        heritage_items_to_bundles([item], fetched_at=_FETCHED, include_unverified_images=True)
+    )[0]
+    info = _info(bundle)
+    assert "images" not in info  # 확인된 공공누리 목록은 여전히 비어 있다
+    # 원값은 raw에 응답 문서 순서·provider 필드 이름 그대로 남는다.
+    assert [row["image_nuri"] for row in bundle.source_record.raw_data["images"]] == [
+        "B/F",
+        "B/F",
+        "D/F",
+    ]
+    assert bundle.file_sources == []
+    assert info["unverified_images"] == [
+        {
+            "url": f"{_KHS}2685609.jpg",
+            "caption": "봄 숭례문(2015)",
+            "attribution": "국가유산청, www.khs.go.kr",
+            "source_license_code": "B/F",
+        },
+        {
+            "url": f"{_KHS}2685619.jpg",
+            "caption": "숭례문(1882)",
+            "attribution": "국가유산청, www.khs.go.kr",
+            "source_license_code": "B/F",
+        },
+        {
+            "url": f"{_KHS}2685654.jpg",
+            "caption": "오전의 숭례문 전경",
+            "attribution": "국가유산청, www.khs.go.kr",
+            "source_license_code": "D/F",
+        },
+    ]
+    # 다시 읽으면 늘 변경금지·상업 이용금지(조건 미확인 = 가장 엄격).
+    stored = PlaceVisitorInfo.model_validate(info)
+    assert all(
+        not image.derivatives_allowed and not image.commercial_allowed
+        for image in stored.unverified_images
+    )
+
+
+def test_representative_image_goes_first_without_duplicate() -> None:
+    item = _HeritageWithImages(
+        _HeritageKey(), image_url=f"  {_KHS}2685654.jpg ", images=_IMAGES
+    )
+    bundle = asyncio.run(
+        heritage_items_to_bundles([item], fetched_at=_FETCHED, include_unverified_images=True)
+    )[0]
+    urls = [image["url"] for image in _info(bundle)["unverified_images"]]  # type: ignore[index,union-attr]
+    assert urls == [f"{_KHS}2685654.jpg", f"{_KHS}2685609.jpg", f"{_KHS}2685619.jpg"]
+    first = _info(bundle)["unverified_images"][0]  # type: ignore[index]
+    assert first["source_license_code"] == "D/F"  # 목록의 같은 URL 행에서 코드·이름을 가져온다
+
+
+def test_representative_image_alone_is_kept_without_code() -> None:
+    item = _HeritageWithImages(_HeritageKey(), image_url=f"{_KHS}x.jpg")
+    bundle = asyncio.run(
+        heritage_items_to_bundles([item], fetched_at=_FETCHED, include_unverified_images=True)
+    )[0]
+    assert _info(bundle)["unverified_images"] == [
+        {"url": f"{_KHS}x.jpg", "attribution": "국가유산청, www.khs.go.kr"}
+    ]
+    # 받았는데 빈 목록도 기록한다 — 켤 때 대표 이미지만 있는 장소의 hash가 바뀌어 다시 쓰인다.
+    assert bundle.source_record.raw_data["images"] == []
+
+
+def test_switch_changes_payload_hash_even_without_listed_images() -> None:
+    """켜고 끈 상태가 payload hash에 실린다 — 끄면 저장값에서 지워지고, 켜면 대표 이미지만
+    있어도 채워진다."""
+    item = _HeritageWithImages(_HeritageKey(), image_url=f"{_KHS}x.jpg")
+    off = asyncio.run(heritage_items_to_bundles([item], fetched_at=_FETCHED))[0]
+    on = asyncio.run(
+        heritage_items_to_bundles([item], fetched_at=_FETCHED, include_unverified_images=True)
+    )[0]
+    assert off.source_record.raw_payload_hash != on.source_record.raw_payload_hash
+
+
+def test_long_unverified_caption_is_cut_once_and_marked() -> None:
+    """이름 상한은 provider가 몰래 자르지 않고 모델이 잘라 ``truncated_fields``에 남긴다."""
+    long = _HeritageImage(1, f"{_KHS}a.jpg", "B/F", "가" * 2001)
+    item = _HeritageWithImages(_HeritageKey(), images=(long,))
+    bundle = asyncio.run(
+        heritage_items_to_bundles([item], fetched_at=_FETCHED, include_unverified_images=True)
+    )[0]
+    info = _info(bundle)
+    assert len(info["unverified_images"][0]["caption"]) == 2000  # type: ignore[index]
+    assert info["truncated_fields"] == ["unverified_images"]
+    assert bundle.source_record.raw_data["images"][0]["description"] == "가" * 2001
+
+
+def test_malformed_image_url_drops_only_that_image_and_caps_at_thirty() -> None:
+    bad = (
+        _HeritageImage(1, "javascript:alert(1)"),
+        _HeritageImage(2, "http://a b/c.jpg"),
+    )
+    many = tuple(_HeritageImage(i, f"{_KHS}{i}.jpg") for i in range(40))
+    item = _HeritageWithImages(_HeritageKey(), images=bad + many)
+    bundle = asyncio.run(
+        heritage_items_to_bundles([item], fetched_at=_FETCHED, include_unverified_images=True)
+    )[0]
+    urls = [image["url"] for image in _info(bundle)["unverified_images"]]  # type: ignore[index,union-attr]
+    assert urls == [f"{_KHS}{i}.jpg" for i in range(30)]
+
+
+def test_unverified_image_model_rejects_permissive_flags() -> None:
+    from kortravelmap.dto import UnverifiedPlaceImage
+
+    with pytest.raises(ValidationError):
+        UnverifiedPlaceImage.model_validate(
+            {"url": f"{_KHS}a.jpg", "attribution": "x", "derivatives_allowed": True}
+        )
+    with pytest.raises(ValidationError):
+        UnverifiedPlaceImage.model_validate({"url": "ftp://x/a.jpg", "attribution": "x"})
