@@ -1203,15 +1203,19 @@ def _campground_family_pair(call: dict[str, object]) -> bool:
     sides = [cast(DedupRefreshScope, call["left"]), cast(DedupRefreshScope, call["right"])]
     return all(
         side.dataset_key == "tourapi_gocamping"
-        or (bool(side.categories) and all(code.startswith("0306") for code in side.categories))
+        or (
+            bool(side.categories)
+            and all(code.startswith("0306") for code in side.categories)
+        )
         for side in sides
     )
 
 
 def test_default_pairs_leave_mcst_to_adr121_attach() -> None:
     # MCST 테마 목록은 ADR-121 attach 엔진이 기존 Feature에 붙인다 — #1468 C의 MCST 쌍은 없다.
-    # 예외는 캠핑장(0306) 쌍의 반경뿐이다 — 0306 단위 범주 비교(core.scoring.DEDUP_CATEGORY_FAMILIES)로
-    # 같은 범주가 된 캠핑장 쌍은 전국 동명을 끊으려고 반경을 단다(ADR-130 결정 12, 2026-11-30 리뷰).
+    # 예외는 캠핑장(0306) 쌍의 반경뿐이다 — 0306 단위 범주 비교
+    # (core.scoring.DEDUP_CATEGORY_FAMILIES)로 같은 범주가 된 캠핑장 쌍은 전국 동명을 끊으려고
+    # 반경을 단다(ADR-130 결정 12, 2026-11-30 리뷰).
     _client, by_key = _default_pair_calls()
     radius_pairs = {
         key
@@ -1222,10 +1226,12 @@ def test_default_pairs_leave_mcst_to_adr121_attach() -> None:
 
 
 def test_every_campground_pair_is_radius_blocked() -> None:
-    # 캠핑장 하위 코드는 같은 범주로 비교되므로 이름만 같으면 0.65 — 반경 없이 두면 전국 동명이 쌍이 된다.
+    # 캠핑장 하위 코드는 같은 범주로 비교되므로 이름만 같으면 0.65 — 반경 없이 두면 전국 동명이
+    # 쌍이 된다.
     _client, by_key = _default_pair_calls()
     campground = {key: call for key, call in by_key.items() if _campground_family_pair(call)}
-    assert len(campground) == 7  # TourAPI 레포츠 캠핑장 3 + 고캠핑 4(MOIS ↔ KNPS 야영장은 위 반경 시험)
+    # TourAPI 레포츠 캠핑장 3 + 고캠핑 4(MOIS ↔ KNPS 야영장은 위 반경 시험이 본다).
+    assert len(campground) == 7
     assert all(call.get("max_distance_m") == 300.0 for call in campground.values()), campground
 
 
@@ -1237,7 +1243,8 @@ def test_existing_pairs_keep_their_call_shape() -> None:
     assert "match" not in knps_heritage
     # 2026-11-10 3 → 4: TourAPI 축제 ↔ 국가유산 행사(1 km, score_or_same_name).
     # 2026-11-29 4 → 8: 도시공원·체험마을 표준데이터 쌍 넷(300 m, ADR-132).
-    # 2026-11-30 8 → 15: 캠핑장 0306 쌍 7개(TourAPI 레포츠 3·고캠핑 4)에 반경 300 m(ADR-130 결정 12).
+    # 2026-11-30 8 → 15: 캠핑장 0306 쌍 7개(TourAPI 레포츠 3·고캠핑 4)에 반경 300 m
+    # (ADR-130 결정 12).
     assert sum(1 for options in client.pair_options if options) == 15
 
 

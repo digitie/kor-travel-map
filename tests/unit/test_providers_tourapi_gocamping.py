@@ -150,7 +150,7 @@ async def test_temporarily_closed_site_stays_loaded_with_its_status() -> None:
     detail = bundle.feature.detail
     assert isinstance(detail, PlaceDetail)
     assert detail.facility_info["manage_status"] == "휴장"
-    info = detail.facility_info[VISITOR_INFO_KEY]
+    info = PlaceVisitorInfo.model_validate(detail.facility_info[VISITOR_INFO_KEY])
     assert info.rest_days == "현재 휴장 · 휴장기간 2026-12-01 ~ 2027-02-28"
     (operating,) = await gocamping_sites_to_bundles([_row()], fetched_at=_FETCHED)
     # 같은 캠핑장이 휴장 ↔ 운영을 오가도 Feature 식별(자연키)은 같다.

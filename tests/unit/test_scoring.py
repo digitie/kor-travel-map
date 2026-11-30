@@ -205,7 +205,8 @@ def test_category_sim_empty_returns_zero() -> None:
     [("03060000", "03060100"), ("03060201", "03060102"), ("03060200", "03060000")],
 )
 def test_campground_subcodes_compare_as_one_category(left: str, right: str) -> None:
-    # 고캠핑 03060000 ↔ MOIS·KNPS 03060100 — 같은 캠핑장이 원천마다 다른 하위 코드로 온다(ADR-130 결정 12).
+    # 고캠핑 03060000 ↔ MOIS·KNPS 03060100 — 같은 캠핑장이 원천마다 다른 하위 코드로 온다
+    # (ADR-130 결정 12).
     assert category_similarity({left}, {right}) == 1.0
 
 
