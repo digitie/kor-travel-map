@@ -28,6 +28,7 @@ __all__ = [
     "DEDUP_REFRESH_DEFAULT_LIMIT",
     "DedupRefreshFeature",
     "DedupRefreshScope",
+    "dedup_eligible_feature_sql",
     "list_dedup_eligible_feature_ids",
     "list_dedup_refresh_features",
     "list_route_overlap_pairs",
@@ -256,25 +257,46 @@ async def list_dedup_refresh_features(
     return [_row_to_feature(row) for row in rows]
 
 
-_DEDUP_ELIGIBLE_IDS_SQL: Final[str] = """
+def dedup_eligible_feature_sql(alias: str, *, require_coord: bool = True) -> str:
+    """Feature 행 ``alias``가 **dedup 대상 자격**을 갖는가 — SQL 술어 조각(괄호로 감쌈).
+
+    자격 = 3축 상태(활성·공개·유효) + 좌표 + primary source. 읽기 SQL
+    (``_LIST_DEDUP_FEATURES_TEMPLATE``)의 Feature 자격 조건과 같은 뜻이고, primary source는 그 SQL의
+    ``source_links ... source_role='primary'`` JOIN에 해당한다. ``require_coord=False``는 선형 겹침
+    읽기(``_ROUTE_OVERLAP_SQL`` — 대표점 대신 선 geometry를 본다)의 자격이다.
+
+    이 술어 하나를 네 곳이 같이 쓴다 — 쓰기 직전 재확인(``_DEDUP_ELIGIBLE_IDS_SQL``, #1577), 정합성
+    F4(pending 백로그)·F7(점수 회귀)이 세는 쌍, 큐 재채점의 ``feature_ineligible`` 판정(2026-11-30).
+    한 곳만 바뀌면 "refresh가 후보로 보는 쌍"과 "보고가 세는 쌍"이 다시 갈라진다 —
+    2026-11-30 F4·F7이 비활성(은퇴) Feature를 가리키는 pending 1,537행까지 세던 것이 그 꼴이었다.
+    """
+    if not alias.isidentifier():
+        raise ValueError("SQL alias must be an identifier")
+    link = f"{alias}_primary_link"
+    coord = f"AND {alias}.coord IS NOT NULL " if require_coord else ""
+    return (
+        f"({alias}.lifecycle_state = 'active' "
+        f"AND {alias}.publication_state = 'published' "
+        f"AND {alias}.quality_state = 'valid' "
+        f"{coord}"
+        f"AND EXISTS (SELECT 1 FROM provider_sync.source_links AS {link} "
+        f"WHERE {link}.feature_id = {alias}.feature_id "
+        f"AND {link}.source_role = 'primary'))"
+    )
+
+
+_DEDUP_ELIGIBLE_IDS_SQL: Final[str] = f"""
 SELECT CAST(f.feature_id AS text) AS feature_id
 FROM feature.features AS f
 WHERE f.feature_id = ANY(CAST(:feature_ids AS uuid[]))
-  AND f.lifecycle_state = 'active'
-  AND f.publication_state = 'published'
-  AND f.quality_state = 'valid'
-  AND f.coord IS NOT NULL
-  -- primary source가 있어야 한다(읽기 SQL의 `source_links ... source_role='primary'` JOIN).
-  AND EXISTS (
-    SELECT 1 FROM provider_sync.source_links AS sl
-    WHERE sl.feature_id = f.feature_id AND sl.source_role = 'primary'
-  )
+  AND {dedup_eligible_feature_sql("f")}
 """
 """쓰기 직전 재확인 술어 — 읽기 SQL(`_LIST_DEDUP_FEATURES_TEMPLATE`)의 **Feature 자격** 조건과 같다
-(3축 상태·좌표·primary source). scope 조건(provider·dataset·kind·category·cursor·반경)은 다시 보지
-않는다: 그것은 "이 refresh가 무엇을 비교할지"를 고른 조건이지 "이 쌍이 큐에 올라갈 자격"이 아니다.
-그 사이 Feature의 범주나 대표 원천이 바뀌어도 두 Feature는 여전히 공개 중인 중복 후보이고, 큐 행은
-pending upsert라 다음 refresh가 같은 쌍을 다시 판정한다. 선형 겹침 쌍은 이 경로를 쓰지 않는다."""
+(3축 상태·좌표·primary source, ``dedup_eligible_feature_sql``). scope 조건(provider·dataset·kind·
+category·cursor·반경)은 다시 보지 않는다: 그것은 "이 refresh가 무엇을 비교할지"를 고른 조건이지 "이
+쌍이 큐에 올라갈 자격"이 아니다. 그 사이 Feature의 범주나 대표 원천이 바뀌어도 두 Feature는 여전히
+공개 중인 중복 후보이고, 큐 행은 pending upsert라 다음 refresh가 같은 쌍을 다시 판정한다. 선형 겹침
+쌍은 이 경로를 쓰지 않는다."""
 
 
 async def list_dedup_eligible_feature_ids(

@@ -208,6 +208,12 @@ function detailResponse(review: DedupReviewRecord): DedupReviewDetailResponse {
       review_id: review.review_id,
       reviewed_at: review.reviewed_at,
       reviewed_by: review.reviewed_by,
+      scored_at: review.scored_at,
+      eligibility: review.eligibility,
+      match_rule: review.eligibility === null ? null : "score_or_same_name",
+      max_distance_m: review.eligibility === null ? null : 300,
+      peak_total_score: review.eligibility === null ? null : 99.9,
+      peak_scored_at: review.eligibility === null ? null : review.scored_at,
       spatial_score: review.spatial_score,
       status: review.status,
       total_score: review.total_score,
@@ -293,6 +299,8 @@ async function mockDedupReviews(
     const datasets = url.searchParams.getAll("dataset_key");
     const kinds = url.searchParams.getAll("kind");
     const categories = url.searchParams.getAll("category");
+    // 재채점 판정 필터(2026-11-30) — 서버처럼 `unjudged`가 판정 안 한 행(null)을 고른다.
+    const eligibilities = url.searchParams.getAll("eligibility");
     const minScore = Number(url.searchParams.get("min_score") ?? Number.NaN);
     const maxScore = Number(url.searchParams.get("max_score") ?? Number.NaN);
     return rowsForStatus(status).filter((review) => {
@@ -317,6 +325,8 @@ async function mockDedupReviews(
           features.some((feature) => kinds.includes(feature.kind))) &&
         (categories.length === 0 ||
           features.some((feature) => categories.includes(feature.category))) &&
+        (eligibilities.length === 0 ||
+          eligibilities.includes(review.eligibility ?? "unjudged")) &&
         (Number.isNaN(minScore) || review.total_score >= minScore) &&
         (Number.isNaN(maxScore) || review.total_score <= maxScore)
       );
@@ -667,6 +677,195 @@ test.describe("admin/dedup-reviews actions", () => {
     await expect.poll(() => handle.requests.patch).toBe(1);
     await expect(row1.getByText("완료")).toBeVisible();
     await expect(row2.getByRole("button", { name: "accept" })).toBeEnabled();
+  });
+
+  // 2026-11-30 dedup 큐 재채점 — refresh가 다시 내보내지 않은 pending 쌍은 닫지 않고 다시 매긴다.
+  // 관리자는 목록에서 후보 규칙 미달·dedup 대상 아님을 구분해야 한다(적격·미판정 행에는 배지를
+  // 달지 않고, 매일 같은 날짜인 채점 시각은 상세에만 둔다).
+  test("eligibility badges mark below-threshold and inactive rows, not eligible ones", async ({
+    page,
+  }) => {
+    const scoredAt = "2026-11-30T09:05:00.000Z";
+    const eligible = makeDedupReview({
+      eligibility: "eligible",
+      feature_a: makeDedupFeature({ name: "ELIG_eligible" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000031",
+      scored_at: scoredAt,
+      total_score: 79.96,
+    });
+    const below = makeDedupReview({
+      decision_reason: "manual_review",
+      eligibility: "below_threshold",
+      feature_a: makeDedupFeature({ name: "ELIG_below" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000032",
+      scored_at: scoredAt,
+      total_score: 45,
+    });
+    const inactive = makeDedupReview({
+      eligibility: "feature_ineligible",
+      feature_a: makeDedupFeature({ name: "ELIG_inactive" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000033",
+      scored_at: scoredAt,
+      total_score: 70,
+    });
+    const unscored = makeDedupReview({
+      eligibility: null,
+      feature_a: makeDedupFeature({ name: "ELIG_unscored" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000034",
+      scored_at: null,
+      total_score: 60,
+    });
+    const autoBand = makeDedupReview({
+      eligibility: "auto_merge_band_excluded",
+      feature_a: makeDedupFeature({ name: "ELIG_autoband" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000035",
+      scored_at: scoredAt,
+      total_score: 92,
+    });
+    await mockDedupReviews(page, {
+      byStatus: { pending: [eligible, below, inactive, unscored, autoBand] },
+    });
+
+    await page.goto("/admin/features/dedup-reviews");
+    const belowRow = page.getByRole("row", { name: /ELIG_below/ });
+    const inactiveRow = page.getByRole("row", { name: /ELIG_inactive/ });
+    const eligibleRow = page.getByRole("row", { name: /ELIG_eligible/ });
+    const unscoredRow = page.getByRole("row", { name: /ELIG_unscored/ });
+    await expect(belowRow).toBeVisible();
+
+    await expect(
+      belowRow.locator('[data-eligibility="below_threshold"]'),
+    ).toHaveText("후보 규칙 미달");
+    await expect(
+      inactiveRow.locator('[data-eligibility="feature_ineligible"]'),
+    ).toHaveText("dedup 대상 아님");
+    // 자동 병합 점수대는 미달과 다른 배지다 — 강한 중복을 거절로 오도하지 않는다(#1591 N3).
+    await expect(
+      page
+        .getByRole("row", { name: /ELIG_autoband/ })
+        .locator('[data-eligibility="auto_merge_band_excluded"]'),
+    ).toHaveText("자동 병합 점수대");
+    // 적격은 소음이라 목록에 배지를 달지 않는다 — 후보 규칙 미달이 묻히지 않게.
+    await expect(eligibleRow.locator("[data-eligibility]")).toHaveCount(0);
+    await expect(unscoredRow.locator("[data-eligibility]")).toHaveCount(0);
+    // 채점 시각은 목록 어느 행에도 없다(상세에만).
+    for (const row of [belowRow, inactiveRow, eligibleRow, unscoredRow]) {
+      await expect(row).not.toContainText("채점");
+    }
+  });
+
+  test("eligibility filter sends the eligibility param; 전체 omits it", async ({
+    page,
+  }) => {
+    const eligible = makeDedupReview({
+      eligibility: "eligible",
+      feature_a: makeDedupFeature({ name: "FILTER_eligible" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000041",
+      scored_at: MOCK_NOW,
+    });
+    const below = makeDedupReview({
+      eligibility: "below_threshold",
+      feature_a: makeDedupFeature({ name: "FILTER_below" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000042",
+      scored_at: MOCK_NOW,
+    });
+    const handle = await mockDedupReviews(page, {
+      byStatus: { pending: [eligible, below] },
+    });
+
+    await page.goto("/admin/features/dedup-reviews");
+    await expect(page.getByRole("row", { name: /FILTER_eligible/ })).toBeVisible();
+    await expect
+      .poll(() => handle.requests.lastListUrl?.searchParams.has("eligibility"))
+      .toBe(false);
+
+    // 접근 가능한 이름이 보이는 라벨과 같다(WCAG 2.5.3 label-in-name).
+    const filter = page.getByLabel("채점 판정", { exact: true });
+    // 옵션은 raw enum이 아니라 한글 라벨이다(design.md §Copy).
+    await expect(filter.locator("option")).toHaveText([
+      "전체",
+      "후보 규칙 미달",
+      "자동 병합 점수대",
+      "dedup 대상 아님",
+      "적격",
+      "미판정",
+    ]);
+    await filter.selectOption("below_threshold");
+    await expect
+      .poll(() => handle.requests.lastListUrl?.searchParams.getAll("eligibility"))
+      .toEqual(["below_threshold"]);
+    await expect(page.getByRole("row", { name: /FILTER_below/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /FILTER_eligible/ })).toHaveCount(0);
+
+    // 전체로 돌아가면 첫 조회와 같은 query key라 그 캐시(eligibility param 없는 요청)를 다시 쓴다 —
+    // 새 요청이 나가지 않으므로 마지막 URL이 아니라 화면과 첫 요청으로 확인한다.
+    await filter.selectOption("all");
+    await expect(page.getByRole("row", { name: /FILTER_eligible/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /FILTER_below/ })).toBeVisible();
+    expect(handle.requests.listUrls[0]?.searchParams.has("eligibility")).toBe(false);
+    expect(
+      handle.requests.listUrls.filter((url) => url.searchParams.has("eligibility")).map(
+        (url) => url.searchParams.getAll("eligibility"),
+      ),
+    ).toEqual([["below_threshold"]]);
+  });
+
+  test("eligibility filter 미판정 sends unjudged and lists only null rows", async ({
+    page,
+  }) => {
+    const judged = makeDedupReview({
+      eligibility: "eligible",
+      feature_a: makeDedupFeature({ name: "UNJ_judged" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000061",
+      scored_at: MOCK_NOW,
+    });
+    const unjudged = makeDedupReview({
+      eligibility: null,
+      feature_a: makeDedupFeature({ name: "UNJ_null" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000062",
+      scored_at: null,
+    });
+    const handle = await mockDedupReviews(page, {
+      byStatus: { pending: [judged, unjudged] },
+    });
+
+    await page.goto("/admin/features/dedup-reviews");
+    await expect(page.getByRole("row", { name: /UNJ_judged/ })).toBeVisible();
+    await page.getByLabel("채점 판정", { exact: true }).selectOption("unjudged");
+    await expect
+      .poll(() => handle.requests.lastListUrl?.searchParams.getAll("eligibility"))
+      .toEqual(["unjudged"]);
+    await expect(page.getByRole("row", { name: /UNJ_null/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /UNJ_judged/ })).toHaveCount(0);
+  });
+
+  test("detail dialog shows the scored time and current eligibility", async ({
+    page,
+  }) => {
+    const review = makeDedupReview({
+      eligibility: "below_threshold",
+      feature_a: makeDedupFeature({ name: "ELIG_detail" }),
+      review_id: "dedup-review-elig-aaaa-bbbb-cccc-000000000051",
+      scored_at: "2026-11-30T09:05:00.000Z",
+      total_score: 45,
+    });
+    await mockDedupReviews(page, { byStatus: { pending: [review] } });
+
+    await page.goto("/admin/features/dedup-reviews");
+    await page.getByRole("row", { name: /ELIG_detail/ }).click();
+
+    const dialog = page.getByRole("dialog", { name: "중복 상세 비교" });
+    await expect(dialog).toBeVisible();
+    const scores = dialog.getByLabel("중복 점수", { exact: true });
+    await expect(scores).toContainText("마지막 채점 시각");
+    await expect(scores).toContainText("마지막 채점 판정");
+    await expect(
+      scores.locator('[data-eligibility="below_threshold"]'),
+    ).toHaveText("후보 규칙 미달");
+    // 진입 규칙(반경 포함)과 회귀 흔적(pending 동안의 최고 점수)도 상세에서 본다.
+    await expect(scores).toContainText("점수 또는 같은 이름 · 반경 300.0m");
+    await expect(scores).toContainText("최고 점수");
+    await expect(scores).toContainText("99.9");
   });
 
   test("status filter sends the selected status param; 'all' omits it", async ({

@@ -8957,16 +8957,46 @@ export interface components {
             decision_reason?: string | null;
             /** Distance M */
             distance_m?: number | null;
+            /**
+             * Eligibility
+             * @description 마지막 채점 때 그 행의 진입 규칙(match_rule — 점수 문턱·이름 규칙·반경·자동 병합 밴드) 판정. eligible = 만족, below_threshold = 두 Feature는 dedup 대상인데 지금 데이터로는 규칙 미달(점수 문턱·이름·반경·종류·행사 회차), auto_merge_band_excluded = 점수가 자동 병합 밴드(85점 이상)로 올랐는데 그 규칙이 그 밴드를 큐에 올리지 않음(미달이 아니라 강한 중복), feature_ineligible = 한쪽 이상이 dedup 대상 자격(활성·공개·유효·대표 원천, 점 규칙은 좌표까지)을 잃음. null = 판정 안 함(선형 겹침 규칙, 진입 규칙 기록 전 행). 행을 닫지 않는다 — 판정은 관리자가 한다.
+             */
+            eligibility?: ("eligible" | "below_threshold" | "auto_merge_band_excluded" | "feature_ineligible") | null;
             feature_a: components["schemas"]["ReviewFeatureDetailRecord"];
             feature_b: components["schemas"]["ReviewFeatureDetailRecord"];
+            /**
+             * Match Rule
+             * @description 후보를 올린 진입 규칙. null = 규칙 기록 전 행(refresh가 다시 내보내면 채워진다).
+             */
+            match_rule?: ("score" | "same_name" | "score_or_same_name" | "route_overlap") | null;
+            /**
+             * Max Distance M
+             * @description 진입 규칙의 반경(m). null = 반경 없음 또는 규칙 기록 전.
+             */
+            max_distance_m?: number | null;
             /** Name Score */
             name_score: number;
+            /**
+             * Peak Scored At
+             * @description peak_total_score를 처음 쓴 시각. null = 468 이전 점수에서 시작한 최고점.
+             */
+            peak_scored_at?: string | null;
+            /**
+             * Peak Total Score
+             * @description pending 동안 받은 가장 높은 total_score(회귀 흔적 — 지금 점수와의 차가 누적 하락). null = 추적 전 행.
+             */
+            peak_total_score?: number | null;
             /** Review Id */
             review_id: string;
             /** Reviewed At */
             reviewed_at?: string | null;
             /** Reviewed By */
             reviewed_by?: string | null;
+            /**
+             * Scored At
+             * @description 점수(total_score·성분)를 현재 데이터로 마지막으로 계산한 시각. refresh가 다시 내보낸 쌍은 upsert가, 내보내지 않은 pending 쌍은 refresh 뒤 재채점이 갱신한다. null = 기록 전 점수.
+             */
+            scored_at?: string | null;
             /** Spatial Score */
             spatial_score: number;
             /** Status */
@@ -9014,6 +9044,11 @@ export interface components {
             decision_reason?: string | null;
             /** Distance M */
             distance_m?: number | null;
+            /**
+             * Eligibility
+             * @description 마지막 채점 때 그 행의 진입 규칙(match_rule — 점수 문턱·이름 규칙·반경·자동 병합 밴드) 판정. eligible = 만족, below_threshold = 두 Feature는 dedup 대상인데 지금 데이터로는 규칙 미달(점수 문턱·이름·반경·종류·행사 회차), auto_merge_band_excluded = 점수가 자동 병합 밴드(85점 이상)로 올랐는데 그 규칙이 그 밴드를 큐에 올리지 않음(미달이 아니라 강한 중복), feature_ineligible = 한쪽 이상이 dedup 대상 자격(활성·공개·유효·대표 원천, 점 규칙은 좌표까지)을 잃음. null = 판정 안 함(선형 겹침 규칙, 진입 규칙 기록 전 행). 행을 닫지 않는다 — 판정은 관리자가 한다.
+             */
+            eligibility?: ("eligible" | "below_threshold" | "auto_merge_band_excluded" | "feature_ineligible") | null;
             feature_a: components["schemas"]["DedupFeatureRecord"];
             feature_b: components["schemas"]["DedupFeatureRecord"];
             /** Name Score */
@@ -9024,6 +9059,11 @@ export interface components {
             reviewed_at?: string | null;
             /** Reviewed By */
             reviewed_by?: string | null;
+            /**
+             * Scored At
+             * @description 점수(total_score·성분)를 현재 데이터로 마지막으로 계산한 시각. refresh가 다시 내보낸 쌍은 upsert가, 내보내지 않은 pending 쌍은 refresh 뒤 재채점이 갱신한다. null = 기록 전 점수.
+             */
+            scored_at?: string | null;
             /** Spatial Score */
             spatial_score: number;
             /** Status */
@@ -18848,6 +18888,8 @@ export interface operations {
                 dataset_key?: string[] | null;
                 kind?: string[] | null;
                 category?: string[] | null;
+                /** @description 마지막 채점 판정 반복 필터(예: below_threshold = 후보 규칙 미달만). unjudged는 판정 안 한 행(eligibility null)이다. */
+                eligibility?: ("eligible" | "below_threshold" | "auto_merge_band_excluded" | "feature_ineligible" | "unjudged")[] | null;
                 min_score?: number | null;
                 max_score?: number | null;
                 q?: string | null;
@@ -23625,6 +23667,8 @@ export interface operations {
                 dataset_key?: string[] | null;
                 kind?: string[] | null;
                 category?: string[] | null;
+                /** @description 마지막 채점 판정 반복 필터(예: below_threshold = 후보 규칙 미달만). unjudged는 판정 안 한 행(eligibility null)이다. */
+                eligibility?: ("eligible" | "below_threshold" | "auto_merge_band_excluded" | "feature_ineligible" | "unjudged")[] | null;
                 min_score?: number | null;
                 max_score?: number | null;
                 q?: string | null;

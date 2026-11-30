@@ -153,6 +153,8 @@ def _review_row() -> DedupReviewRow:
         reviewed_by=None,
         reviewed_at=None,
         created_at=now,
+        scored_at=datetime(2026, 11, 30, 18, 5, tzinfo=UTC),
+        eligibility="below_threshold",
     )
 
 
@@ -243,6 +245,7 @@ def test_list_dedup_reviews_passes_filters(
     async def _list(_session: Any, **kwargs: Any) -> DedupReviewPage:
         assert kwargs["statuses"] == ["pending"]
         assert kwargs["providers"] == ["python-mois-api"]
+        assert kwargs["eligibilities"] == ["below_threshold"]
         assert kwargs["min_score"] == 80
         assert kwargs["page_size"] == 25
         assert kwargs["cursor"] == "opaque-cursor-xyz"
@@ -260,6 +263,7 @@ def test_list_dedup_reviews_passes_filters(
         params={
             "status": "pending",
             "provider": "python-mois-api",
+            "eligibility": "below_threshold",
             "min_score": "80",
             "page_size": "25",
             "cursor": "opaque-cursor-xyz",
@@ -269,6 +273,9 @@ def test_list_dedup_reviews_passes_filters(
     assert response.status_code == 200
     body = response.json()
     assert body["data"]["items"][0]["review_id"] == "review-1"
+    # 재채점 판정(2026-11-30) — 관리자 목록이 문턱 미달을 구분한다.
+    assert body["data"]["items"][0]["eligibility"] == "below_threshold"
+    assert body["data"]["items"][0]["scored_at"] == "2026-11-30T18:05:00Z"
     # T-VN-32C 값 전환 — 응답 feature 참조 표시는 UUID 정본.
     assert body["data"]["items"][0]["feature_a"]["feature_id"] == (_expected_uuid("feature-a"))
     assert body["meta"]["page"] == {
@@ -327,6 +334,42 @@ def test_get_dedup_review_detail_returns_two_feature_payloads(
     assert data["feature_a"]["detail"]["phone"] == "02-0000-0000"
     assert data["feature_a"]["sources"][0]["provider"] == "python-mois-api"
     assert data["distance_m"] == 12.5
+
+
+@pytest.mark.unit
+def test_get_dedup_review_detail_exposes_rule_peak_and_auto_merge_band(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """상세는 진입 규칙·최고점(회귀 흔적)과 ``auto_merge_band_excluded`` 판정을 낸다.
+
+    #1591 리뷰 N1·N3.
+    """
+    from dataclasses import replace
+
+    from kortravelmap.api.routers import dedup_review as router_mod
+
+    peak_at = datetime(2026, 11, 1, 6, 0, tzinfo=UTC)
+
+    async def _get(_session: Any, review_id: str) -> DedupReviewDetail | None:
+        return replace(
+            _review_detail(),
+            eligibility="auto_merge_band_excluded",
+            match_rule="score",
+            max_distance_m=None,
+            peak_total_score=99.96,
+            peak_scored_at=peak_at,
+        )
+
+    monkeypatch.setattr(router_mod, "get_dedup_review_detail", _get)
+
+    data = client.get("/v1/admin/features/dedup-reviews/review-1").json()["data"]
+
+    assert data["eligibility"] == "auto_merge_band_excluded"
+    assert (data["match_rule"], data["max_distance_m"]) == ("score", None)
+    assert data["peak_total_score"] == 99.96
+    assert data["peak_scored_at"] == "2026-11-01T06:00:00Z"
+    assert "previous_total_score" not in data
 
 
 @pytest.mark.unit

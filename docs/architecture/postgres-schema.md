@@ -172,7 +172,7 @@ rollback 조건은 ADR-075와 [`../deploy.md`](../deploy.md)를 따른다.
 | `pipeline_cancellation_members` | `(cancellation_id, job_id)` | frozen import job 결과; `job_id → ops.import_jobs(job_id) ON DELETE RESTRICT`, `operation_kind`, `requires_run_termination`으로 run-backed queued와 generic queued를 구분 |
 | `pipeline_cancellation_runs` | `(cancellation_id, dagster_run_id)` | run terminate reservation/result 정본; 0051은 authoritative nullable `engine_started_at`/`engine_finished_at`을 terminal observation과 함께 영속 |
 | `c6c_cancel_probe_fixtures` | `transaction_id UUID` | **T-VN-41F1J 목표(ADR-086)** — Map-owned C6c fixture; unique job/cancellation FK와 `armed|consumed|finalized` CHECK로 cancellation history를 보존한 lifecycle을 강제 |
-| `dedup_review_queue` | `review_id UUID` | feature_id_a < feature_id_b canonical pair UNIQUE, total_score/name/spatial/category (0-100), status, decision_reason |
+| `dedup_review_queue` | `review_id UUID` | feature_id_a < feature_id_b canonical pair UNIQUE, total_score/name/spatial/category (0-100), status, decision_reason, scored_at·eligibility(alembic 468 — 점수 기준 시각·재채점 판정, data-model §9.2) |
 | `feature_overrides` | `override_id UUID` | **구현됨(alembic 0010, ADR-045 T-207c)** — feature_id FK, field_path, source_value/override_value JSONB, prevent_provider_reactivation, status |
 | `feature_merge_history` | `merge_id UUID` | master_feature_id FK, loser_feature_id FK (둘 다 CASCADE), score, review_id FK (SET NULL), merged_by, reason, merged_at (alembic 0007, ADR-016) |
 | `integrity_observation_scopes` | `(provider, dataset_key)` | migration 0071; scope별 `latest_generation`과 `latest_authoritative_generation` monotonic close fence |
@@ -422,6 +422,7 @@ notice 조회는 미래 경고를 보존하기 위해 기존 `valid_end_time` �
 | `dedup_review_queue` | `ck_dedup_status` | pending/accepted/rejected/merged/ignored |
 | `dedup_review_queue` | `ck_dedup_pair_order` | feature_id_a < feature_id_b |
 | `dedup_review_queue` | `ck_dedup_scores` | 각 점수 0-100 |
+| `dedup_review_queue` | `ck_dedup_eligibility` | eligible/below_threshold/feature_ineligible (NULL = 판정 안 함) |
 | `feature_overrides` | `ck_overrides_status` | active/inactive/superseded |
 | `feature_overrides` | `uq_overrides_active_feature_field` | active override는 feature_id+field_path당 1건 |
 | `features` | `ck_features_coord_precision` | coord 없으면 NULL, coord 있으면 3-8 |

@@ -41,7 +41,7 @@ a11y·e2e 커버 관점에서 점검**하기 위한 체크리스트다. T-218(ad
 | `/admin/features/change-requests` | status/action/q | — | — | ✓ | ✓ | review_mode·approve/reject | ✓ `<label htmlFor>`(기존) | `admin-ops`(+음성 JSON, T-218d) |
 | `/admin/features/curated` | collection status/visibility/theme | — | ✓ | ✓ | ✓ | collection·item command·CSV import·quarantine reclassify | 필터 라벨 | `curated-features`·`curated-features-mutations`·`curation-quarantine` |
 | `/admin/issues` | q/status/severity/type/provider/dataset/bbox | — | ✓ | ✓ | ✓ | manual_override | ✓ manual-override FormField(T-218b-3) | `admin-ops`(+검증/포커스) |
-| `/admin/features/dedup-reviews` | status/kind | — | ✓ | ✓ | ✓ | accept/reject/ignore/merge | — | `admin-ops`(smoke) |
+| `/admin/features/dedup-reviews` | status/kind/provider/dataset/category/점수/채점 판정(2026-11-30 — 후보 규칙 미달·자동 병합 점수대·dedup 대상 아님 배지, 미판정 필터) | — | ✓ | ✓ | ✓ | accept/reject/ignore/merge | — | `admin-ops`(smoke)·`dedup-reviews-actions`·live `dedup-reviews-eligibility` |
 | `/admin/features/enrichment-reviews` | status/kind | — | ✓ | ✓ | ✓ | accept/reject/ignore | — | `admin-ops`(cursor) |
 | `/admin/poi-cache-targets` | external_system | — | ✓ | ✓ | ✓ | upsert/delete | ✓ FormField+검증(T-218b-1) | `admin-ops`(+검증/포커스) |
 | `/admin/offline-uploads` | status/provider/dataset | — | ✓ | ✓ | ✓ | upload→validate→load(Dagster) | ✓ FormField(T-218b-2) | `admin-ops`(mutation flow) |

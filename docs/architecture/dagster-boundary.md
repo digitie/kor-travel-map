@@ -536,7 +536,7 @@ offline upload load job은 T-208h 이후 다음 흐름을 따른다.
 | `feature_place_kor_travel_concierge_youtube_monthly_schedule` | `feature_place_kor_travel_concierge_youtube_job` | `40 3 3 * *` | kor-travel-concierge YouTube 후보 월 1회 |
 | `feature_place_mcst_culture_monthly_schedule` | `feature_place_mcst_culture_job` | `30 4 3 * *` | MCST 문화 파일데이터 13종 월 1회 |
 | `mois_localdata_source_sync_weekly_schedule` | `mois_localdata_source_sync` | `0 4 * * 1` | MOIS LOCALDATA source DB sync 주 1회 |
-| `consistency_dedup_refresh_daily_schedule` | `consistency_dedup_refresh` | `45 5 * * *` | DB 기준 dedup 후보 refresh + F1~F7 consistency report |
+| `consistency_dedup_refresh_daily_schedule` | `consistency_dedup_refresh` | `45 5 * * *` | F1~F10 consistency report(첫 step) + DB 기준 dedup 후보 refresh + 다시 내보내지 않은 pending 후보 재채점(2026-11-30, data-model §9.2) |
 
 MOIS 적재 run은 시간 상한(기본 4시간)에서 멈추고 `kor_travel_map.mois_load.outcome=budget_exhausted`를
 남긴다. `feature_place_mois_licenses_continuation_sensor`(기본 STOPPED, 5분 간격)가 마지막 run이

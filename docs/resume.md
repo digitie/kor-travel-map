@@ -1,3 +1,13 @@
+## 2026-11-30 — 정합성 F1·F7 오탐 수정·dedup 큐 재채점(alembic 468)
+
+- F1은 link 없이 닿는 계보(비활성 dataset·가격 응답·accept 전 보강 큐·MCST 테마 붙임 미약속)를 정확히 뺀다(prod 343 → 0).
+  F4·F7은 두 Feature가 모두 dedup 대상인 쌍만. refresh가 다시 내보내지 않은 pending 행은 닫지 않고 새 op
+  `rescore_stale_dedup_reviews`가 행에 남긴 진입 규칙으로 매일 다시 매긴다(관리자 UI 채점 판정 배지·필터). journal 같은 날 2건.
+- 리뷰 2차 Low(최고점 `peak_total_score`, `auto_merge_band_excluded`, 회귀 상위 100건, live e2e skip) 반영 — journal 2026-12-01.
+- 2026-12-01 2차 체인(463~467) 머지 뒤 main 위로 rebase — `down_revision = 467_tourapi_durunubi_dataset`, receipt head CHECK에
+  468까지. 다음: CI green → 머지. PinVi admin exact 재vendor(`eligibility`) 같은 회전. 배포 뒤 `T-DEDUP-RESCORE-DEPLOY`(첫 보고 F1 0·F4 약 7,580·F7 약 31, 다음 보고 F7 0~수 건) →
+  `T-DEDUP-F7-BACKLOG`(runbook `dedup-review-rescore.md` §4 — 북카페 병합, `다시서점`·`더샵갤러리` 거절).
+
 ## 2026-11-30 — 표준데이터 도시공원·체험마을(ADR-132, #1588 — 리뷰 반영, migration 464)
 
 - 상태: provider `python-datagokr-api` `52d108a`(PR#26 머지) + Map PR(migration `464_park_village_datasets`, 분류

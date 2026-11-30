@@ -2784,3 +2784,43 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 
 - [ ] 직전 dedup refresh 결과(성공/부분 실패 scope 수·시각·run id)를 DB에 남기고, 정합성 보고 행(`summary` 또는 전용 필드)에서
   그 상태를 읽을 수 있다. 시험이 부분 실패 run 뒤의 보고 행에 실패 scope 수가 보임을 보인다.
+
+## T-DEDUP-RESCORE-DEPLOY
+
+정의 정본은 data-model.md §9.2와 "feature 정합성 리포트 단계적 도입" 2026-11-30 개정, 기대값은 runbook
+`dedup-review-rescore.md` §3(2026-11-30 prod 읽기 전용 실측).
+
+- [ ] 468 migration이 2차 배포 체인(463~467) 뒤로 rebase돼(`down_revision`·receipt head CHECK에 앞선 head 전부) 머지되고,
+  `consistency_dedup_refresh` 창(05:45 KST~)을 피해 배포됐다(468 `lock_timeout` 5초).
+- [ ] PinVi admin exact 재vendor가 같은 회전에 머지됐다 — `_CONSUMED_ENDPOINTS`의 `GET /v1/ops/dedup-reviews` parameter 집합에
+  `eligibility`가 있고 vendored admin sha256이 `contracts/vnext/openapi-diff-v1.json` admin baseline과 같다.
+- [ ] 배포 뒤 첫 `consistency_dedup_refresh` run의 보고: F1 = 0(종전 343), F4 metadata `pending_count` 약 7,580·
+  `pending_all_count` 약 9,115, F7 약 31. `severity_max`가 ERROR가 아니다(F1이 다시 켜졌다면 runbook §5 질의로 원인 기록).
+- [ ] 같은 run의 `rescore_stale_dedup_reviews` SUCCESS, metadata `examined`·`updated`·`by_eligibility`·`regression_count` 기록.
+  예상(refresh가 다시 내보낸 행은 upsert가 `eligible`로 채워 재채점 대상이 아니다): `feature_ineligible` 약 1,537,
+  `below_threshold` 13 이상, `unjudged`(선형 겹침 약 120 + 다시 내보내지지 않은 규칙 기록 없는 행). 그 뒤
+  `scored_at IS NULL`인 pending 행 0.
+- [ ] 다음 run의 보고: F7이 0~수 건(그 하루 데이터 변화만), F4 `below_threshold_count` 기록.
+
+## T-DEDUP-F7-BACKLOG
+
+- [ ] runbook `dedup-review-rescore.md` §4의 32행이 전부 pending이 아니다 — 북카페 쌍(같은 이름·수 m)은 병합, `다시서점`·
+  `더샵갤러리`는 거절, 이름이 다른 쌍과 나머지 15건은 상세 비교 뒤 판정. 판정 결과(병합·거절·무시 수)를 journal에 남긴다.
+
+## T-F1-THEME-EMPTY-SNAPSHOT
+
+근거: #1591 적대 리뷰 N2 — `theme_attach_repo.py`의 snapshot 손실 가드(`_loses_too_much`)와 부재 행 정리. F1은
+`provider_sync.theme_attach_decisions`의 그 dataset 마지막 `decided_at`을 면제 경계로 쓰므로, 판정이 전부 지워지면
+경계가 `-infinity`가 되어 면제가 통째로 사라진다.
+
+- [ ] apply 모드가 **빈** snapshot(또는 dataset 전체가 빠진 snapshot)을 받으면 link 수와 무관하게 판정·link를 지우지
+  않고 실패(또는 건너뜀 + 경고)한다. 실 DB 시험이 link 20개 미만 dataset에 빈 snapshot을 넣어도 판정 행이 남고 F1이
+  0으로 유지됨을 보인다.
+- [ ] F1 면제 경계(`decided_at`, DB 시계)와 비교 대상(`source_entities.last_seen_at`)이 같은 시계에서 나오는지 확인하고,
+  앱 시계(`imported_at`)가 섞이면 DB `now()`로 맞춘다(같은 리뷰의 시계 지적). 결과를 data-model F1 절에 적는다.
+
+## T-F1-PRICE-ENTITY-INDEX
+
+- [ ] `feature.feature_price_values (source_entity_key)` 인덱스(forward migration, `CREATE INDEX CONCURRENTLY` 또는 값 표
+  크기에 맞는 잠금 근거)를 더하고, `tests/integration/test_t212d_perf_explain.py`가 F1 질의의 가격 면제 하위 계획에 그
+  인덱스가 쓰임을 보인다. prod F1 질의 시간(전·후)을 journal에 남긴다.

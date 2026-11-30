@@ -7,28 +7,37 @@ F1~F4 + Phase 2 케이스를 raw SQL(ADR-004)로 검사하고 결과를
 
 검사 케이스
 -----------
-- **F1** orphan source entity — ``source_links``가 하나도 없는
-  ``provider_sync.source_entities`` (ETL transform 누수 → Feature 미생성).
-  severity=ERROR.
+- **F1** orphan source entity — 활성 dataset의 ``provider_sync.source_entities`` 중
+  ``source_links``에도, 설계상 link 없이 닿는 계보(가격 응답의 값 행·accept 전 보강 검토 후보·
+  MCST 테마 붙임 apply 판정이 link를 약속하지 않은 entity)에도 닿지 않는 것 (ETL transform 누수 →
+  Feature 미생성). severity=ERROR. 면제 조건과 근거는 ``CONSISTENCY_CASES`` F1 주석(2026-11-30).
 - **F2** detail 누락 — detail-bearing kind(place/event/notice/route/area)인데
   ``features.detail`` JSONB가 비어 있음 (ADR-018 위배). severity=ERROR.
   (price/weather는 detail을 갖지 않음 — DETAIL_MODELS 제외.)
 - **F3** CRS drift — ``coord``가 있는데 ``coord_5179`` ≠ ST_Transform(coord,5179)
   (ADR-012 STORED generated column 신뢰 손상). severity=ERROR.
-- **F4** dedup 백로그 — ``ops.dedup_review_queue`` 미해소(pending) 수가
-  ``DEDUP_PENDING_WARN_THRESHOLD``(baseline) 초과. severity=**WARN**(observe-only,
-  적재 차단 안 함). F1~F3과 달리 행별 위반이 아니라 **임계 초과 집계** — 초과 시
-  count=1, 실제 pending 수는 ``metadata.pending_count``에 둔다. 이하면 OK.
-  (SPRINT-4 §2.3, Sprint 4b.)
+- **F4** dedup 백로그 — ``ops.dedup_review_queue`` 미해소(pending) 중 **두 Feature가 모두
+  dedup 대상**인 쌍의 수가 ``DEDUP_PENDING_WARN_THRESHOLD``(baseline) 초과. severity=**WARN**
+  (observe-only, 적재 차단 안 함). F1~F3과 달리 행별 위반이 아니라 **임계 초과 집계** — 초과 시
+  count=1, 실제 수는 ``metadata.pending_count``에 둔다. 이하면 OK. (SPRINT-4 §2.3, Sprint 4b.)
+  dedup 대상 자격은 refresh가 쓰는 술어(``dedup_refresh_repo.dedup_eligible_feature_sql``)와
+  같다 — 비활성 Feature를 가리키는 pending 행은 검토할 백로그가 아니다(2026-11-30). 전체 pending
+  수와 재채점이 규칙 미달로 표시한 수는 metadata에 따로 둔다.
 - **F5** provider last_success SLA — active provider sync cursor의 마지막 성공 시각이
   SLA를 넘겼거나 아직 성공 기록이 없으면 severity=**WARN**. 기본 SLA는 24h이고,
   ``ops.provider_refresh_policies.system_interval_seconds``가 있으면 그 값을 우선한다.
 - **F6** opening_hours 모순 — 같은 요일 안에서 ``open.time > close.time``인
   period. severity=ERROR. 다음 요일로 넘어가는 자정 통과 구간과 close 없는 24/7
   표현은 허용한다.
-- **F7** cross-provider dedup score 회귀 — unresolved cross-provider 후보의 현재
-  ``core.scoring`` 재계산 점수가 큐 저장 baseline보다 기본 10점 이상 낮아지면
-  severity=**WARN**.
+- **F7** cross-provider dedup score 회귀 — unresolved cross-provider 후보(두 Feature 모두
+  dedup 대상, F4와 같은 술어)의 현재 ``core.scoring`` 재계산 점수가 큐 저장 baseline보다 기본
+  10점 이상 낮아지면 severity=**WARN**. baseline은 마지막 채점(``scored_at``) 점수다 — refresh가
+  다시 내보낸 쌍은 upsert가, 내보내지 않은 쌍은 refresh 뒤 재채점이 매일 갱신한다(2026-11-30).
+  그래서 F7은 **하루 차분 지표**다 — "마지막 refresh 뒤 데이터 변화로 생긴 회귀"만 보고, 같은 run의
+  재채점이 baseline을 다시 깔면 다음 날부터는 0이다. 회귀의 지속 흔적은 큐 행의
+  ``peak_total_score``·``peak_scored_at``(pending 동안의 최고점 — 누적 하락)과 재채점 op metadata
+  ``regressions``(refresh upsert·재채점의 10점 이상 하락, 하락 폭 상위 100건 + 전체 수)가 남긴다
+  (2026-11-30 리뷰 D3·N1).
 - **F8** file object orphan — 객체 저장소 스냅샷(``known_file_objects``)과
   ``feature.feature_files`` 메타데이터가 서로 어긋나면 severity=**WARN**.
   ``feature_files`` 테이블이 아직 없거나 스냅샷이 제공되지 않은 방향은 검사하지
@@ -70,9 +79,11 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from kortravelmap.core.dedup import DEDUP_SCORE_REGRESSION_POINTS
 from kortravelmap.core.scoring import score_pair
 from kortravelmap.dto import Coordinate
 from kortravelmap.infra.backup import BackupArtifactError, list_backup_artifacts
+from kortravelmap.infra.dedup_refresh_repo import dedup_eligible_feature_sql
 from kortravelmap.infra.feature_subtype import (
     EXTERNAL_GEOMETRY_KINDS,
     EXTERNAL_GEOMETRY_UNION_SQL,
@@ -119,8 +130,9 @@ DEDUP_PENDING_WARN_THRESHOLD: Final[int] = 1000
 PROVIDER_LAST_SUCCESS_WARN_SECONDS: Final[int] = 24 * 60 * 60
 
 # F7 기본 허용 회귀폭 — dedup_review_queue에 저장된 baseline total_score(0~100) 대비
-# 현재 core.scoring 재계산 점수가 이 점수 이상 낮아지면 WARN으로 본다.
-DEDUP_SCORE_REGRESSION_WARN_POINTS: Final[float] = 10.0
+# 현재 core.scoring 재계산 점수가 이 점수 이상 낮아지면 WARN으로 본다. 재채점·refresh upsert의
+# ``regressions`` metadata와 같은 문턱이다(정본 ``core.dedup.DEDUP_SCORE_REGRESSION_POINTS``).
+DEDUP_SCORE_REGRESSION_WARN_POINTS: Final[float] = DEDUP_SCORE_REGRESSION_POINTS
 
 # F9 기본 SLA — 숫자 자체는 ``settings.backup_last_success_warn_hours``가 갖는다(그
 # description이 "왜 48h인가"의 정본). 여기서 숫자를 다시 적지 않는 이유는 env 기본값과
@@ -171,13 +183,69 @@ CONSISTENCY_CASES: Final[tuple[CaseSpec, ...]] = (
     CaseSpec(
         code="F1",
         severity="ERROR",
-        description="orphan source_entity (source_links 없음 — ETL transform 누수)",
+        description=(
+            "orphan source_entity (활성 dataset인데 source_links·설계상 link 없는 계보 어디에도 "
+            "닿지 않음 — ETL transform 누수)"
+        ),
+        # 2026-11-30 정의 개정(data-model.md "feature 정합성 리포트 단계적 도입" F1 절). 종전
+        # 술어("source_links 없음")는 연결이 **설계상 link가 아닌** 계보를 누수로 셌다 — prod
+        # 343건이 전부 그것이었고, ERROR라 batch 게이트(severity_max == ERROR → mv_refresh 차단)를
+        # 늘 막아 다른 ERROR 신호를 묻었다. 면제는 각 계보를 **정확히** 짚는다(리뷰 D4~D6).
+        #   1. 비활성 dataset(``provider_datasets.is_active = false``) — 더 적재하지 않는다(쓰기
+        #      trigger가 거부). 남은 entity는 이력이다(visitkorea_festival_events 340건,
+        #      alembic 449). 다시 활성화하면 F1에 다시 보인다.
+        #   2. 가격 응답 entity(``source_entity_type = 'price_response'``)를
+        #      ``feature_price_values.source_entity_key``가 가리킬 때 — 응답 하나가 값 여러 행을
+        #      소유하고 Feature에는 link가 아니라 값 행으로 닿는다. 다른 종류의 entity는 값 행이
+        #      가리켜도 link가 있어야 한다.
+        #   3. 보강 검토 큐가 **accept 전**(pending·rejected·ignored) 쥐고 있는 entity — 보강 link는
+        #      accept transaction이 만든다. accepted인데 link가 없으면 누수다.
+        #   4. MCST 테마 붙임(ADR-121) apply 모드 dataset — 그 dataset의 판정
+        #      (``theme_attach_decisions``)이 link를 약속하지 않은 entity:
+        #      ``ambiguous``·``unresolved`` 판정이거나, 판정이 아예 없는 entity(apply는 관측한
+        #      행마다 판정을 남기고 snapshot에서 빠진 행의 판정·enrichment link를 지운다 — 판정
+        #      없음 = 마지막 snapshot 부재). 판정이 link를 약속했는데(owner·created·matched·
+        #      sticky·redirected) link가 없으면 누수다. 판정의 ``natural_key``는 MCST entity의
+        #      ``source_entity_id``와 같다(``providers.mcst``). 마지막 apply 판정보다 **뒤에**
+        #      관측된 entity(``last_seen_at`` > 그 dataset 판정의 최신 ``decided_at`` — apply를
+        #      끈 뒤 현행 적재가 본 행)는 면제하지 않는다: 그때는 현행 적재가 primary link를
+        #      만들어야 한다.
+        # 그 밖의 연결 없는 entity는 여전히 ERROR다.
         sql=(
             "SELECT se.source_entity_key AS id "
             "FROM provider_sync.source_entities se "
-            "LEFT JOIN provider_sync.source_links sl "
-            "  ON sl.source_entity_key = se.source_entity_key "
-            "WHERE sl.source_entity_key IS NULL"
+            "JOIN provider_sync.provider_datasets pd "
+            "  ON pd.provider_dataset_id = se.provider_dataset_id "
+            "WHERE pd.is_active "
+            "  AND NOT EXISTS ("
+            "    SELECT 1 FROM provider_sync.source_links sl "
+            "    WHERE sl.source_entity_key = se.source_entity_key"
+            "  ) "
+            "  AND NOT ("
+            "    se.source_entity_type = 'price_response' "
+            "    AND EXISTS ("
+            "      SELECT 1 FROM feature.feature_price_values pv "
+            "      WHERE pv.source_entity_key = se.source_entity_key"
+            "    )"
+            "  ) "
+            "  AND NOT EXISTS ("
+            "    SELECT 1 FROM ops.enrichment_review_queue erq "
+            "    WHERE erq.source_entity_key = se.source_entity_key "
+            "      AND erq.status <> 'accepted'"
+            "  ) "
+            "  AND NOT ("
+            "    se.last_seen_at <= COALESCE(("
+            "      SELECT max(tad_any.decided_at) "
+            "      FROM provider_sync.theme_attach_decisions tad_any "
+            "      WHERE tad_any.provider_dataset_id = se.provider_dataset_id"
+            "    ), '-infinity'::timestamptz) "
+            "    AND NOT EXISTS ("
+            "      SELECT 1 FROM provider_sync.theme_attach_decisions tad "
+            "      WHERE tad.provider_dataset_id = se.provider_dataset_id "
+            "        AND tad.natural_key = se.source_entity_id "
+            "        AND tad.state NOT IN ('ambiguous', 'unresolved')"
+            "    )"
+            "  )"
         ),
     ),
     CaseSpec(
@@ -389,13 +457,48 @@ def build_report(batch_id: str, cases: list[CaseResult]) -> ConsistencyReport:
     )
 
 
-_F4_PENDING_COUNT_SQL: Final[str] = (
-    "SELECT count(*) FROM ops.dedup_review_queue WHERE status = 'pending'"
+#: 두 Feature가 모두 dedup 대상인 쌍 — F7이 세는 범위(refresh 쓰기 직전 재확인과 같은 술어). F7은
+#: 점수를 다시 매기므로 대표점(coord)을 요구한다.
+_DEDUP_PAIR_ELIGIBLE_SQL: Final[str] = (
+    f"{dedup_eligible_feature_sql('fa')} AND {dedup_eligible_feature_sql('fb')}"
 )
-_F4_PENDING_SAMPLE_SQL: Final[str] = (
-    "SELECT review_id FROM ops.dedup_review_queue WHERE status = 'pending' "
-    "ORDER BY total_score DESC, review_id DESC LIMIT :lim"
+
+#: F4가 세는 범위 — 행의 진입 규칙을 따른다. 선형 겹침 규칙은 refresh 읽기
+#: (``_ROUTE_OVERLAP_SQL``)처럼 대표점 대신 선 geometry로 올라오므로 coord를 요구하지 않는다
+#: (재채점의 ``feature_ineligible`` 판정과 같다).
+_DEDUP_QUEUE_PAIR_ELIGIBLE_SQL: Final[str] = (
+    f"{dedup_eligible_feature_sql('fa', require_coord=False)} AND "
+    f"{dedup_eligible_feature_sql('fb', require_coord=False)} AND "
+    # AND 사슬로 둔다 — CASE로 감싸면 planner가 선택도를 못 읽어 F4 sample이
+    # ``idx_dedup_status_score`` 순서 스캔을 버린다(T-212d EXPLAIN 게이트).
+    "(q.match_rule = 'route_overlap' OR (fa.coord IS NOT NULL AND fb.coord IS NOT NULL))"
 )
+
+_F4_PENDING_COUNT_SQL: Final[str] = f"""
+SELECT
+  count(*) FILTER (WHERE p.pair_eligible) AS pending_count,
+  count(*) AS pending_all_count,
+  count(*) FILTER (
+    WHERE p.pair_eligible AND p.eligibility = 'below_threshold'
+  ) AS below_threshold_count
+FROM (
+  SELECT q.eligibility, ({_DEDUP_QUEUE_PAIR_ELIGIBLE_SQL}) AS pair_eligible
+  FROM ops.dedup_review_queue AS q
+  JOIN feature.features AS fa ON fa.feature_id = q.feature_id_a
+  JOIN feature.features AS fb ON fb.feature_id = q.feature_id_b
+  WHERE q.status = 'pending'
+) AS p
+"""
+_F4_PENDING_SAMPLE_SQL: Final[str] = f"""
+SELECT q.review_id
+FROM ops.dedup_review_queue AS q
+JOIN feature.features AS fa ON fa.feature_id = q.feature_id_a
+JOIN feature.features AS fb ON fb.feature_id = q.feature_id_b
+WHERE q.status = 'pending'
+  AND {_DEDUP_QUEUE_PAIR_ELIGIBLE_SQL}
+ORDER BY q.total_score DESC, q.review_id DESC
+LIMIT :lim
+"""
 
 _F5_PROVIDER_LAST_SUCCESS_COUNT_SQL: Final[str] = (
     "WITH stale_provider_sync AS ("
@@ -505,6 +608,9 @@ JOIN primary_sources AS psa
 JOIN primary_sources AS psb
   ON psb.feature_id = dq.feature_id_b
 WHERE psa.provider <> psb.provider
+  -- 두 Feature가 모두 dedup 대상인 쌍만(F4와 같은 술어, 2026-11-30). 은퇴한 Feature가 든 쌍은
+  -- refresh가 다시 보지 않으므로 그 점수 하락은 회귀가 아니다.
+  AND """ + _DEDUP_PAIR_ELIGIBLE_SQL + """
 ORDER BY dq.total_score DESC, dq.review_id DESC
 """
 
@@ -531,8 +637,9 @@ ORDER BY ff.storage_backend, ff.bucket, ff.object_key, ff.file_id
 async def _check_f4_dedup_backlog(
     session: AsyncSession, *, threshold: int, sample_limit: int
 ) -> CaseResult:
-    """F4 — pending dedup 백로그가 baseline 초과 시 WARN (임계 집계 케이스)."""
-    pending = int((await session.execute(text(_F4_PENDING_COUNT_SQL))).scalar_one())
+    """F4 — 두 Feature가 모두 dedup 대상인 pending 백로그가 baseline 초과 시 WARN (임계 집계)."""
+    counts = (await session.execute(text(_F4_PENDING_COUNT_SQL))).mappings().one()
+    pending = int(counts["pending_count"])
     over = pending > threshold
     sample_ids: list[str] = []
     if over:
@@ -547,13 +654,18 @@ async def _check_f4_dedup_backlog(
         severity="WARN",
         description=(
             f"dedup_review_queue 미해소(pending) 백로그 baseline {threshold} 초과 "
-            f"(현재 {pending}, ADR-033 F4 — observe-only)"
+            f"(두 Feature 모두 dedup 대상, 현재 {pending}, ADR-033 F4 — observe-only)"
         ),
         # F4는 행별 위반이 아니라 임계 초과 이벤트다. pending 규모는 metadata에 둔다.
         count=1 if over else 0,
         sample_ids=sample_ids,
         metadata={
+            # 판정 대상 — 두 Feature가 모두 dedup 대상인 pending 쌍.
             "pending_count": pending,
+            # 비활성 Feature를 가리키는 행까지 포함한 pending 전체(관리자 UI의 pending 목록 수).
+            "pending_all_count": int(counts["pending_all_count"]),
+            # pending_count 중 마지막 재채점이 규칙 미달로 표시한 쌍(관리자가 우선 정리할 몫).
+            "below_threshold_count": int(counts["below_threshold_count"]),
             "threshold": threshold,
             "over_threshold": over,
         },
@@ -634,7 +746,7 @@ def _build_f7_dedup_score_result(
         severity="WARN",
         description=(
             "cross-provider dedup score baseline 대비 현재 score 회귀 "
-            f"({regression_points:g}점 이상 하락, ADR-033 F7)"
+            f"(두 Feature 모두 dedup 대상, {regression_points:g}점 이상 하락, ADR-033 F7)"
         ),
         count=count,
         sample_ids=sample_ids,

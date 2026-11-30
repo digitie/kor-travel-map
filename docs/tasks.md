@@ -342,3 +342,23 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   보고가 dedup보다 먼저 도는 지금 `ops.feature_consistency_reports` 행만 보는 사람은 refresh 부분 실패를 못 본다. 직전 refresh
   결과를 저장할 자리(새 표 또는 기존 행 갱신)가 필요해 스키마 변경을 따로 설계한다. 해제 조건은 acceptance.
+
+- [ ] T-DEDUP-RESCORE-DEPLOY — **정합성 F1·F4·F7 정의 개정·dedup 큐 재채점(alembic 468) 배포 뒤 확인**
+
+  배포 뒤 첫 보고와 첫 재채점 op metadata, 그 다음 보고의 F1·F4·F7을 기록한다. 468은 467 뒤에 있다(2026-12-01
+  rebase). admin OpenAPI가 바뀌어 PinVi admin exact 재vendor(`_CONSUMED_ENDPOINTS`의 ops dedup-reviews parameter에
+  `eligibility`)가 같은 회전에 필요하다. 기대값은 runbook `dedup-review-rescore.md` §3, 해제 조건은 acceptance.
+
+- [ ] T-DEDUP-F7-BACKLOG — **2026-11-30 F7 32건을 관리자 UI에서 판정(북카페 병합·다시서점·더샵갤러리 거절)**
+
+  재채점은 행을 닫지 않는다 — 판정은 관리자 몫이다. 목록과 지침은 runbook `dedup-review-rescore.md` §4, 해제 조건은 acceptance.
+
+- [ ] T-F1-THEME-EMPTY-SNAPSHOT — **MCST 테마 붙임 apply가 빈 snapshot을 받으면 판정이 전부 지워져 F1 면제가 사라진다**
+
+  enrichment link가 20개 미만인 dataset은 빈 snapshot이 `_loses_too_much`를 통과해 판정을 다 지우고, 옛
+  ambiguous·unresolved·부재 entity가 F1 ERROR로 돌아와 batch 게이트를 막는다(#1591 리뷰 N2, 등록만). 해제 조건은 acceptance.
+
+- [ ] T-F1-PRICE-ENTITY-INDEX — **F1 가격 응답 면제용 `feature.feature_price_values.source_entity_key` 인덱스**
+
+  F1의 가격 계보 면제가 `feature_price_values`를 `source_entity_key`로 찾는데 그 열에 인덱스가 없다(2026-11-30 prod F1 전체
+  약 0.2초라 지금은 등록만 — #1591 리뷰 후속). 가격 표가 커져 정합성 보고가 느려지면 집는다. 해제 조건은 acceptance.

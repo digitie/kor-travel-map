@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from time import perf_counter
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from kortravelmap.infra import feature_identity
@@ -68,6 +68,30 @@ ops_read_router = APIRouter(
 
 DedupStatus = Literal["pending", "accepted", "rejected", "merged", "ignored"]
 DedupDecision = Literal["accepted", "rejected", "merged", "ignored"]
+DedupEligibility = Literal[
+    "eligible", "below_threshold", "auto_merge_band_excluded", "feature_ineligible"
+]
+"""큐 행의 마지막 채점 판정(alembic 468, ``infra.dedup_repo.DedupEligibility``)."""
+DedupEligibilityFilter = Literal[
+    "eligible", "below_threshold", "auto_merge_band_excluded", "feature_ineligible", "unjudged"
+]
+"""목록 필터 값 — ``unjudged``는 판정 안 한 행(``eligibility`` null)이다."""
+DedupMatchRule = Literal["score", "same_name", "score_or_same_name", "route_overlap"]
+"""후보를 올린 진입 규칙(``core.dedup.DedupRuleName``)."""
+
+_SCORED_AT_DESCRIPTION = (
+    "점수(total_score·성분)를 현재 데이터로 마지막으로 계산한 시각. refresh가 다시 내보낸 쌍은 "
+    "upsert가, 내보내지 않은 pending 쌍은 refresh 뒤 재채점이 갱신한다. null = 기록 전 점수."
+)
+_ELIGIBILITY_DESCRIPTION = (
+    "마지막 채점 때 그 행의 진입 규칙(match_rule — 점수 문턱·이름 규칙·반경·자동 병합 밴드) 판정. "
+    "eligible = 만족, below_threshold = 두 Feature는 dedup 대상인데 지금 데이터로는 규칙 미달"
+    "(점수 문턱·이름·반경·종류·행사 회차), auto_merge_band_excluded = 점수가 자동 병합 밴드"
+    "(85점 이상)로 올랐는데 그 규칙이 그 밴드를 큐에 올리지 않음(미달이 아니라 강한 중복), "
+    "feature_ineligible = 한쪽 이상이 dedup 대상 자격"
+    "(활성·공개·유효·대표 원천, 점 규칙은 좌표까지)을 잃음. null = 판정 안 함(선형 겹침 규칙, 진입 "
+    "규칙 기록 전 행). 행을 닫지 않는다 — 판정은 관리자가 한다."
+)
 
 
 class DedupFeatureRecord(BaseModel):
@@ -103,6 +127,10 @@ class DedupReviewRecord(BaseModel):
     reviewed_by: str | None = None
     reviewed_at: datetime | None = None
     created_at: datetime
+    scored_at: datetime | None = Field(default=None, description=_SCORED_AT_DESCRIPTION)
+    eligibility: DedupEligibility | None = Field(
+        default=None, description=_ELIGIBILITY_DESCRIPTION
+    )
 
 
 class DedupReviewListData(BaseModel):
@@ -184,6 +212,30 @@ class DedupReviewDetailData(BaseModel):
     reviewed_by: str | None = None
     reviewed_at: datetime | None = None
     created_at: datetime
+    scored_at: datetime | None = Field(default=None, description=_SCORED_AT_DESCRIPTION)
+    eligibility: DedupEligibility | None = Field(
+        default=None, description=_ELIGIBILITY_DESCRIPTION
+    )
+    match_rule: DedupMatchRule | None = Field(
+        default=None,
+        description=(
+            "후보를 올린 진입 규칙. null = 규칙 기록 전 행(refresh가 다시 내보내면 채워진다)."
+        ),
+    )
+    max_distance_m: float | None = Field(
+        default=None, description="진입 규칙의 반경(m). null = 반경 없음 또는 규칙 기록 전."
+    )
+    peak_total_score: float | None = Field(
+        default=None,
+        description=(
+            "pending 동안 받은 가장 높은 total_score(회귀 흔적 — 지금 점수와의 차가 누적 하락). "
+            "null = 추적 전 행."
+        ),
+    )
+    peak_scored_at: datetime | None = Field(
+        default=None,
+        description="peak_total_score를 처음 쓴 시각. null = 468 이전 점수에서 시작한 최고점.",
+    )
     feature_a: ReviewFeatureDetailRecord
     feature_b: ReviewFeatureDetailRecord
 
@@ -270,7 +322,34 @@ def _record(row: DedupReviewRow) -> DedupReviewRecord:
         reviewed_by=row.reviewed_by,
         reviewed_at=row.reviewed_at,
         created_at=row.created_at,
+        scored_at=row.scored_at,
+        eligibility=_eligibility(row.eligibility),
     )
+
+
+def _eligibility(value: str | None) -> DedupEligibility | None:
+    """DB CHECK(``ck_dedup_eligibility``)가 막는 값 밖이면 계약 위반이다 — 조용히 넘기지 않는다."""
+    if value is None:
+        return None
+    if value == "eligible":
+        return "eligible"
+    if value == "below_threshold":
+        return "below_threshold"
+    if value == "auto_merge_band_excluded":
+        return "auto_merge_band_excluded"
+    if value == "feature_ineligible":
+        return "feature_ineligible"
+    raise ValueError(f"unknown dedup eligibility: {value!r}")
+
+
+def _match_rule(value: str | None) -> DedupMatchRule | None:
+    """DB CHECK(``ck_dedup_admission_rule``) 밖 값은 계약 위반이다."""
+    if value is None:
+        return None
+    for rule in get_args(DedupMatchRule):
+        if value == rule:
+            return cast("DedupMatchRule", rule)
+    raise ValueError(f"unknown dedup match rule: {value!r}")
 
 
 def _source_detail(row: ReviewSourceDetail) -> ReviewSourceDetailRecord:
@@ -314,6 +393,12 @@ def _detail(row: DedupReviewDetail) -> DedupReviewDetailData:
         reviewed_by=row.reviewed_by,
         reviewed_at=row.reviewed_at,
         created_at=row.created_at,
+        scored_at=row.scored_at,
+        eligibility=_eligibility(row.eligibility),
+        match_rule=_match_rule(row.match_rule),
+        max_distance_m=row.max_distance_m,
+        peak_total_score=row.peak_total_score,
+        peak_scored_at=row.peak_scored_at,
         feature_a=_feature_detail(row.feature_a),
         feature_b=_feature_detail(row.feature_b),
     )
@@ -364,6 +449,15 @@ async def list_reviews(
     dataset_key: Annotated[list[str] | None, Query()] = None,
     kind: Annotated[list[str] | None, Query()] = None,
     category: Annotated[list[str] | None, Query()] = None,
+    eligibility: Annotated[
+        list[DedupEligibilityFilter] | None,
+        Query(
+            description=(
+                "마지막 채점 판정 반복 필터(예: below_threshold = 후보 규칙 미달만). "
+                "unjudged는 판정 안 한 행(eligibility null)이다."
+            )
+        ),
+    ] = None,
     min_score: Annotated[float | None, Query(ge=0, le=100)] = None,
     max_score: Annotated[float | None, Query(ge=0, le=100)] = None,
     q: Annotated[str | None, Query()] = None,
@@ -379,6 +473,7 @@ async def list_reviews(
             dataset_keys=dataset_key,
             kinds=kind,
             categories=category,
+            eligibilities=eligibility,
             min_score=min_score,
             max_score=max_score,
             # T-VN-32C PR-2 (S9) — UUID 표기 검색어를 legacy 정본 키로 정규화.

@@ -52,8 +52,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.client._bundle_spool import BundleSpool
 from kortravelmap.core.dedup import (
+    ROUTE_OVERLAP_RULE,
+    DedupAdmissionRule,
     find_dedup_candidates,
     find_sibling_candidates,
+    reassess_queued_pair,
     route_overlap_candidate,
 )
 from kortravelmap.core.exceptions import IntegrityFindingPersistenceError
@@ -134,9 +137,17 @@ from kortravelmap.infra.dedup_refresh_repo import (
     list_route_overlap_pairs,
 )
 from kortravelmap.infra.dedup_repo import (
+    DedupEligibility,
     DedupQueueResult,
+    DedupRescore,
+    DedupScoreRegression,
+    StaleDedupReview,
+    apply_dedup_rescores,
     enqueue_dedup_candidates,
+    list_stale_dedup_reviews,
     pending_dedup_reviews,
+    queue_score,
+    score_regression,
 )
 from kortravelmap.infra.enrichment_review_repo import (
     EnrichmentDecisionResult,
@@ -448,7 +459,11 @@ __all__ = [
     "AsyncKorTravelMapClient",
     "BatchDagRunResult",
     "CacheTargetSnapshotGcDrainResult",
+    "DEDUP_REGRESSION_METADATA_LIMIT",
+    "DEDUP_RESCORE_BATCH_SIZE",
     "DedupRefreshResult",
+    "DedupRescoreResult",
+    "DedupScoreRegression",
     "DedupSyncResult",
     "DagsterFeatureOperationCursor",
     "DagsterFeatureOperationMutation",
@@ -505,9 +520,134 @@ class DedupRefreshResult:
             "queue_inserted": self.queue.inserted,
             "queue_updated": self.queue.updated,
             "queue_skipped": self.queue.skipped,
+            "queue_regressions": len(self.queue.regressions),
             "stale_dropped": self.stale_dropped,
         }
         return metadata
+
+
+DEDUP_RESCORE_BATCH_SIZE: Final[int] = 500
+"""재채점 한 묶음의 행 수. 읽기·쓰기 transaction이 각각 이만큼만 쥔다.
+
+2026-11-30 prod 실측: pending 9,115행, 500행 읽기 한 번 약 0.34초(두 Feature PK 조회 + 자격 술어) →
+19묶음 약 6~7초, 쓰기는 묶음마다 UPDATE 한 문장(행 잠금 500개, 수십 ms). 표 수준 잠금은
+``ROW EXCLUSIVE``뿐이라 관리자 판정·refresh upsert와 행 단위로만 만난다."""
+
+
+DEDUP_REGRESSION_METADATA_LIMIT: Final[int] = 100
+"""op metadata에 남기는 회귀 행 수 상한 — 하락 폭 큰 순. ``regression_count``는 전체를 센다.
+
+첫 배포 뒤 재채점처럼 한 번에 수백 행이 떨어질 수 있다. Dagster metadata 한 항목을 키우지 않고,
+행 단위 흔적은 큐 행의 ``peak_total_score``가 갖는다(#1591 리뷰)."""
+
+
+def dedup_regression_metadata(
+    regressions: Iterable[DedupScoreRegression],
+    *,
+    count: int | None = None,
+    limit: int = DEDUP_REGRESSION_METADATA_LIMIT,
+) -> dict[str, object]:
+    """회귀 목록 → ``regression_count``(전체)·``regressions``(하락 폭 상위 ``limit``건) metadata.
+
+    ``count``를 주면 그것을 전체 수로 쓴다 — 이미 상한으로 잘린 목록을 합칠 때(상위 ``limit``은
+    각 부분의 상위 ``limit`` 합집합 안에 있으므로 정확하다).
+    """
+    items = sorted(regressions, key=lambda item: (-item.drop, item.review_id))
+    return {
+        "regression_count": len(items) if count is None else count,
+        "regressions": [
+            {
+                "review_id": item.review_id,
+                "from": item.score_before,
+                "to": item.score_after,
+                "drop": item.drop,
+                "path": item.path,
+            }
+            for item in items[:limit]
+        ],
+    }
+
+
+def dedup_regressions_from_metadata(metadata: Mapping[str, object]) -> list[DedupScoreRegression]:
+    """``dedup_regression_metadata``가 만든 ``regressions``를 다시 읽는다(op 사이 전달용)."""
+    raw = metadata.get("regressions")
+    if not isinstance(raw, list):
+        return []
+    items: list[DedupScoreRegression] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            continue
+        before, after = entry.get("from"), entry.get("to")
+        if not isinstance(before, int | float) or not isinstance(after, int | float):
+            continue
+        items.append(
+            DedupScoreRegression(
+                review_id=str(entry.get("review_id")),
+                score_before=float(before),
+                score_after=float(after),
+                path="rescore" if entry.get("path") == "rescore" else "upsert",
+            )
+        )
+    return items
+
+
+@dataclass(frozen=True)
+class DedupRescoreResult:
+    """refresh가 다시 내보내지 않은 pending 행 재채점 결과(2026-11-30)."""
+
+    scored_before: datetime
+    examined: int = 0
+    updated: int = 0
+    batches: int = 0
+    by_eligibility: Mapping[str, int] = field(default_factory=dict)
+    """읽어서 매긴 행(``examined`` 기준)의 적격성별 수. ``unjudged``는 판정 못 함."""
+    dropped: int = 0
+    """실제로 쓴 행 중 점수가 조금이라도 떨어진 행 수."""
+    regressions: tuple[DedupScoreRegression, ...] = ()
+    """실제로 쓴 행 중 ``DEDUP_SCORE_REGRESSION_POINTS`` 이상 떨어진 행 전부.
+
+    재채점이 baseline을 다시 깔면 F7은 "그 하루의 회귀"만 본다. 그래서 어느 행이 얼마나
+    떨어졌는지는 op metadata(하락 폭 상위 ``DEDUP_REGRESSION_METADATA_LIMIT``건 + 전체 수)와 큐 행의
+    ``peak_total_score``·``peak_scored_at``이 남긴다(2026-11-30 리뷰 D3·N1).
+    """
+
+    def as_metadata(self) -> dict[str, object]:
+        """Dagster metadata로 바로 기록할 수 있는 summary."""
+        return {
+            "scored_before": self.scored_before.isoformat(),
+            "examined": self.examined,
+            "updated": self.updated,
+            # 읽은 뒤 쓰기 전에 관리자가 판정했거나 다른 경로가 새 점수를 쓴 행.
+            "skipped": self.examined - self.updated,
+            "batches": self.batches,
+            "by_eligibility": dict(self.by_eligibility),
+            "dropped": self.dropped,
+            **dedup_regression_metadata(self.regressions),
+        }
+
+
+def _rescore_stale_review(review: StaleDedupReview) -> DedupRescore:
+    """큐 행 1건 재채점 — 순수 함수(연결 없음).
+
+    두 Feature 중 하나라도 dedup 대상 자격을 잃었으면 ``feature_ineligible``이 판정을 이긴다(점수는
+    그래도 현재 값으로 매긴다 — 관리자가 보는 숫자가 낡지 않게).
+    """
+    assessment = reassess_queued_pair(review.feature_a, review.feature_b, rule=review.rule)
+    eligibility: DedupEligibility | None = (
+        "feature_ineligible" if not review.features_eligible else assessment.verdict
+    )
+    return DedupRescore(
+        review_id=review.review_id,
+        score_before=review.total_score,
+        score=assessment.score,
+        name_score=assessment.name_score,
+        spatial_score=assessment.spatial_score,
+        category_score=assessment.category_score,
+        decision_reason=(
+            assessment.decision_reason if eligibility == "eligible" else None
+        ),
+        eligibility=eligibility,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2711,7 +2851,11 @@ class AsyncKorTravelMapClient:
         if not candidates:
             return DedupSyncResult(candidates=[], queue=DedupQueueResult())
         async with self._session_factory() as session, session.begin():
-            queue = await enqueue_dedup_candidates(session, candidates)
+            queue = await enqueue_dedup_candidates(
+                session,
+                candidates,
+                rule=DedupAdmissionRule(include_auto_merge=include_auto_merge),
+            )
         return DedupSyncResult(candidates=candidates, queue=queue)
 
     async def sync_sibling_candidates(
@@ -2741,7 +2885,11 @@ class AsyncKorTravelMapClient:
         if not candidates:
             return DedupSyncResult(candidates=[], queue=DedupQueueResult())
         async with self._session_factory() as session, session.begin():
-            queue = await enqueue_dedup_candidates(session, candidates)
+            queue = await enqueue_dedup_candidates(
+                session,
+                candidates,
+                rule=DedupAdmissionRule(include_auto_merge=include_auto_merge),
+            )
         return DedupSyncResult(candidates=candidates, queue=queue)
 
     async def refresh_dedup_candidates_for_scope_pair(
@@ -2764,6 +2912,10 @@ class AsyncKorTravelMapClient:
         끊고 다음 문장이 ``ConnectionDoesNotExistError``로 죽는다(2026-11-24~28 5일 연속
         실패). 쓰기 쪽 정합성은 :meth:`_enqueue_refreshed_candidates`가 지킨다.
         """
+        # 후보를 올린 규칙 — 큐 행에 남기고 재채점이 그대로 다시 적용한다(2026-11-30 리뷰 D2).
+        rule = DedupAdmissionRule(
+            match=match, max_distance_m=max_distance_m, include_auto_merge=include_auto_merge
+        )
         async with self._session_factory() as session, session.begin():
             left = await list_dedup_refresh_features(session, left_scope)
             if max_distance_m is None:
@@ -2782,7 +2934,7 @@ class AsyncKorTravelMapClient:
             max_distance_m=max_distance_m,
             match=match,
         )
-        queue, stale_dropped = await self._enqueue_refreshed_candidates(candidates)
+        queue, stale_dropped = await self._enqueue_refreshed_candidates(candidates, rule)
         return DedupRefreshResult(
             mode="pair",
             left_scope=left_scope,
@@ -2795,7 +2947,7 @@ class AsyncKorTravelMapClient:
         )
 
     async def _enqueue_refreshed_candidates(
-        self, candidates: Sequence[DedupCandidate]
+        self, candidates: Sequence[DedupCandidate], rule: DedupAdmissionRule
     ) -> tuple[DedupQueueResult, int]:
         """읽기 transaction 밖에서 만든 refresh 후보를 **새 transaction 하나**로 큐에 올린다.
 
@@ -2822,7 +2974,9 @@ class AsyncKorTravelMapClient:
                 if c.feature_id_a in eligible and c.feature_id_b in eligible
             ]
             queue = (
-                await enqueue_dedup_candidates(session, kept) if kept else DedupQueueResult()
+                await enqueue_dedup_candidates(session, kept, rule=rule)
+                if kept
+                else DedupQueueResult()
             )
         return queue, len(candidates) - len(kept)
 
@@ -2854,7 +3008,7 @@ class AsyncKorTravelMapClient:
             ]
             candidates.sort(key=lambda c: c.score, reverse=True)
             queue = (
-                await enqueue_dedup_candidates(session, candidates)
+                await enqueue_dedup_candidates(session, candidates, rule=ROUTE_OVERLAP_RULE)
                 if candidates
                 else DedupQueueResult()
             )
@@ -2890,7 +3044,12 @@ class AsyncKorTravelMapClient:
             max_distance_m=max_distance_m,
             match=match,
         )
-        queue, stale_dropped = await self._enqueue_refreshed_candidates(candidates)
+        queue, stale_dropped = await self._enqueue_refreshed_candidates(
+            candidates,
+            DedupAdmissionRule(
+                match=match, max_distance_m=max_distance_m, include_auto_merge=include_auto_merge
+            ),
+        )
         return DedupRefreshResult(
             mode="sibling",
             left_scope=scope,
@@ -2901,6 +3060,82 @@ class AsyncKorTravelMapClient:
             queue=queue,
             stale_dropped=stale_dropped,
         )
+
+    async def rescore_stale_dedup_reviews(
+        self,
+        *,
+        scored_before: datetime,
+        batch_size: int = DEDUP_RESCORE_BATCH_SIZE,
+    ) -> DedupRescoreResult:
+        """``scored_before`` 전에 마지막으로 채점된 pending 큐 행을 현재 데이터로 다시 매긴다.
+
+        refresh upsert는 **다시 내보낸** 쌍만 갱신한다. 범주가 바뀌어 scope 밖으로 나갔거나 원천이
+        고쳐져 점수가 떨어진 쌍은 내보내지지 않으므로 낡은 점수로 남았다(2026-11-30 F7 34건 —
+        북카페 쌍이 99.9점으로 남아 있었다). refresh 뒤 이 메서드가 그런 행을 닫지 **않고**
+        점수·``eligibility``·``scored_at``을 갱신한다. 닫지 않는 이유는 둘이다 — 관리자 검토
+        기록을 지우지 않는다, 일시적 데이터 변화(원천 한 번 흔들림·scope 실패)로 닫혔다가 다시
+        열리는 flap이 없다. 관리자 UI는 ``eligibility``로 후보 규칙 미달을 구분한다.
+
+        묶음마다 읽기 transaction → (연결 없이) 채점 → 쓰기 transaction이다(refresh와 같은 규율,
+        #1577). 쓰기는 아직 pending이고 그 사이 더 새 점수가 쓰이지 않은 행만 바꾼다. 쓴 행은
+        ``scored_at``이 지금이 되어 다음 읽기에서 빠지므로, 재시도는 남은 행부터 이어 간다.
+        """
+        if batch_size <= 0:
+            raise ValueError("batch_size must be greater than 0")
+        examined = updated = batches = dropped = 0
+        by_eligibility: dict[str, int] = {}
+        regressions: list[DedupScoreRegression] = []
+        after: str | None = None
+        while True:
+            async with self._session_factory() as session, session.begin():
+                stale = await list_stale_dedup_reviews(
+                    session,
+                    scored_before=scored_before,
+                    after_review_id=after,
+                    limit=batch_size,
+                )
+            if not stale:
+                break
+            after = stale[-1].review_id
+            rescores = [_rescore_stale_review(review) for review in stale]
+            async with self._session_factory() as session, session.begin():
+                written = await apply_dedup_rescores(
+                    session, rescores, scored_before=scored_before
+                )
+            updated += len(written)
+            examined += len(rescores)
+            batches += 1
+            for rescore in rescores:
+                key = rescore.eligibility or "unjudged"
+                by_eligibility[key] = by_eligibility.get(key, 0) + 1
+                if rescore.review_id not in written:
+                    continue
+                new_score = queue_score(rescore.score)
+                if new_score < rescore.score_before:
+                    dropped += 1
+                regression = score_regression(
+                    rescore.review_id, rescore.score_before, new_score, "rescore"
+                )
+                if regression is not None:
+                    regressions.append(regression)
+            if len(stale) < batch_size:
+                break
+        return DedupRescoreResult(
+            scored_before=scored_before,
+            examined=examined,
+            updated=updated,
+            batches=batches,
+            by_eligibility=by_eligibility,
+            dropped=dropped,
+            regressions=tuple(regressions),
+        )
+
+    async def current_database_time(self) -> datetime:
+        """DB 시계의 지금(``now()``) — dedup 재채점 경계처럼 ``scored_at``(DB ``now()``)과 비교할
+        시각은 앱 시계가 아니라 이것으로 잡는다(2026-11-30 리뷰 D7)."""
+        async with self._session_factory() as session:
+            value: datetime = (await session.execute(text("SELECT now()"))).scalar_one()
+        return value
 
     async def run_consistency_report(
         self,

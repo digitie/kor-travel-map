@@ -7,6 +7,11 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from kortravelmap.category import PlaceCategoryCode
+from kortravelmap.client import (
+    DEDUP_RESCORE_BATCH_SIZE,
+    dedup_regression_metadata,
+    dedup_regressions_from_metadata,
+)
 from kortravelmap.core.dedup import DEDUP_MATCH_MODES
 from kortravelmap.infra.consistency import DEDUP_PENDING_WARN_THRESHOLD
 from kortravelmap.infra.dedup_refresh_repo import (
@@ -61,6 +66,7 @@ __all__ = [
     "purge_expired_notices_op",
     "purge_resolved_integrity_findings_op",
     "refresh_dedup_candidates_op",
+    "rescore_stale_dedup_reviews_op",
     "run_consistency_check_op",
 ]
 
@@ -111,6 +117,14 @@ _DEDUP_REFRESH_CONFIG_SCHEMA: Final[dict[str, object]] = {
         Int,
         default_value=DEDUP_REFRESH_DEFAULT_LIMIT,
         description="scope별 feature 조회 기본 상한.",
+    ),
+}
+
+_DEDUP_RESCORE_CONFIG_SCHEMA: Final[dict[str, object]] = {
+    "batch_size": Field(
+        Int,
+        default_value=DEDUP_RESCORE_BATCH_SIZE,
+        description="재채점 한 묶음(읽기·쓰기 transaction 하나)의 pending 행 수.",
     ),
 }
 
@@ -673,6 +687,10 @@ async def refresh_dedup_candidates_op(
     config = cast(Mapping[str, object], context.op_config)
     include_auto_merge = bool(config.get("include_auto_merge", True))
     default_limit = _int_config(config.get("limit"), default=DEDUP_REFRESH_DEFAULT_LIMIT)
+    # 이 시도가 큐에 쓰기 시작한 시각 — 뒤 op(`rescore_stale_dedup_reviews`)가 "이번에 다시 내보내지
+    # 않은 pending 행"을 이 시각 전 점수로 고른다(2026-11-30). `scored_at`이 DB `now()`이므로 경계도
+    # DB 시계로 잡는다 — 앱 시계는 DB와 어긋날 수 있다(리뷰 D7).
+    refresh_started_at = await client.current_database_time()
 
     pairs = _mapping_list(config.get("pairs"))
     sibling_scopes = _mapping_list(config.get("sibling_scopes"))
@@ -744,6 +762,63 @@ async def refresh_dedup_candidates_op(
     )
     metadata["failed_scope_count"] = len(failures)
     metadata["failures"] = failures
+    metadata["refresh_started_at"] = refresh_started_at.isoformat()
+    context.add_output_metadata(metadata)
+    return metadata
+
+
+@op(
+    name="rescore_stale_dedup_reviews",
+    required_resource_keys={"kor_travel_map_client"},
+    config_schema=_DEDUP_RESCORE_CONFIG_SCHEMA,
+    retry_policy=MAINTENANCE_RETRY_POLICY,
+)
+async def rescore_stale_dedup_reviews_op(
+    context: OpExecutionContext,
+    dedup_refresh: dict[str, object],
+) -> dict[str, object]:
+    """refresh가 다시 내보내지 않은 pending 큐 행을 그 행의 진입 규칙으로 다시 매긴다(2026-11-30).
+
+    닫지 않는다 — 점수·``eligibility``(후보 규칙 미달 구분)·``scored_at``만 갱신한다. 관리자 검토
+    기록을 지우지 않고, 일시적 데이터 변화로 닫혔다 다시 열리는 flap이 없다. 경계는 refresh op가
+    시작할 때 읽은 DB 시각이다. 묶음마다 commit하므로 재시도는 남은 행부터 이어 간다.
+    """
+    started = dedup_refresh.get("refresh_started_at")
+    if not isinstance(started, str):
+        raise Failure(
+            description="dedup refresh 출력에 refresh_started_at이 없습니다",
+            allow_retries=False,
+        )
+    config = cast(Mapping[str, object], context.op_config)
+    batch_size = _int_config(config.get("batch_size"), default=DEDUP_RESCORE_BATCH_SIZE)
+    if batch_size <= 0:
+        # 잘못된 config는 재시도해도 같다.
+        raise Failure(
+            description=f"재채점 batch_size는 1 이상이어야 합니다: {batch_size}",
+            allow_retries=False,
+        )
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    # 경계는 refresh가 시작할 때 읽은 DB 시각이다 — 이번 refresh가 쓴 행의 `scored_at`(쓰기
+    # transaction의 DB `now()`)은 언제나 그보다 늦다.
+    result = await client.rescore_stale_dedup_reviews(
+        scored_before=datetime.fromisoformat(started),
+        batch_size=batch_size,
+    )
+    metadata = result.as_metadata()
+    # 하락 보고는 이 run의 두 쓰기 경로를 한곳에 모은다 — refresh upsert(다시 내보낸 쌍)와 재채점
+    # (#1591 N1). 앞 op가 이미 상위 N건으로 잘랐어도 합친 상위 N건은 정확하다.
+    upsert_count = dedup_refresh.get("regression_count")
+    upsert_total = upsert_count if isinstance(upsert_count, int) else 0
+    metadata.update(
+        dedup_regression_metadata(
+            [*dedup_regressions_from_metadata(dedup_refresh), *result.regressions],
+            count=upsert_total + len(result.regressions),
+        )
+    )
+    metadata["regression_count_by_path"] = {
+        "upsert": upsert_total,
+        "rescore": len(result.regressions),
+    }
     context.add_output_metadata(metadata)
     return metadata
 
@@ -1139,8 +1214,8 @@ async def drain_expired_cache_target_snapshots_op(
     },
     description=(
         "F1~F10 consistency report를 먼저 저장하고(dedup과 독립), DB 기준 dedup 후보 큐를 갱신한 "
-        "뒤 검색 인지도를 다시 계산하며, 보존 기간이 지난 notice와 resolved integrity finding을 "
-        "정리한다."
+        "뒤 다시 내보내지 않은 pending 후보를 현재 데이터로 재채점하고, 검색 인지도를 다시 "
+        "계산하며, 보존 기간이 지난 notice와 resolved integrity finding을 정리한다."
     ),
 )
 def consistency_dedup_refresh_job() -> None:
@@ -1148,6 +1223,8 @@ def consistency_dedup_refresh_job() -> None:
     # 정합성 보고는 dedup 결과와 독립 branch다 — step 우선순위로 맨 먼저 돈다(2026-11-29).
     run_consistency_check_op()
     dedup_refresh = refresh_dedup_candidates_op()
+    # 다시 내보내지 않은 pending 행 재채점 — refresh 시작 시각이 경계다(2026-11-30).
+    rescore_stale_dedup_reviews_op(dedup_refresh)
     refresh_search_prominence_op(dedup_refresh)
     check_dedup_refresh_outcome_op(dedup_refresh)
     purge_expired_notices_op()
@@ -1742,6 +1819,10 @@ def _dedup_metadata(
         "queue_updated": sum(result.queue.updated for result in results),
         "queue_skipped": sum(result.queue.skipped for result in results),
         "stale_dropped": sum(result.stale_dropped for result in results),
+        # 다시 내보낸 쌍의 점수 하락(#1591 N1) — 재채점 op가 자기 하락과 합쳐 다시 보고한다.
+        **dedup_regression_metadata(
+            [item for result in results for item in result.queue.regressions]
+        ),
         "results": [result.as_metadata() for result in results],
     }
 
