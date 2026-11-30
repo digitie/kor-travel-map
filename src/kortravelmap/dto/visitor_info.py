@@ -316,6 +316,7 @@ def _without_retired_pet(data: Mapping[str, Any]) -> dict[str, Any]:
         cleaned["truncated_fields"] = [name for name in stored if name != _RETIRED_PET_FIELD]
     return cleaned
 
+
 def _as_model(model_cls: type[_CutsLongText], item: object) -> object:
     """중첩 dict 입력을 먼저 그 모델로 만든다(자른 사실을 읽으려고). 그 밖은 그대로 둔다 —
     모양이 틀리면 부모 검증이 같은 오류를 낸다."""

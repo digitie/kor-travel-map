@@ -265,7 +265,7 @@
     {
       "date": "2026-11-30",
       "task": "ADR-126 개정 — TourAPI 반려동물 op 제거(소유자 결정)",
-      "change": "baseline sha256 재고정(user·admin, service 불변). 소유자 결정으로 TourAPI 반려동물 동반여행 서비스(`KorPetTourService2` — `areaBasedList2`·`detailPetTour2`)를 쓰지 않는다(활용신청 안 함, prod는 매 run 403). **파괴적 제거**: `PlaceVisitorInfo.pet_policy`와 스키마 `PetPolicy`를 지웠고, `VisitorInfoTextField`(`truncated_fields`) enum에서 `pet_policy`, `VisitorInfoSection`(`freshness[].section`) enum에서 `pet`을 뺐다(`freshness` maxItems 4 → 3). `pet_note`(소개정보 한 줄)는 그대로다. prod 저장값이 없고 PinVi 런타임은 키 부재를 null로 읽는다 — 배포 순서와 무관하게 깨지지 않는다. PinVi는 짝 PR로 `VisitGuide.pet_policy`·반려동물 배지·M05 핀을 지우고 다음 user·admin exact 재vendor에 이 bytes를 포함한다."
+      "change": "baseline sha256 재고정(user·admin, service 불변). 소유자 결정으로 TourAPI 반려동물 동반여행 서비스(`KorPetTourService2` — `areaBasedList2`·`detailPetTour2`)를 쓰지 않는다(활용신청 안 함, prod는 매 run 403). **파괴적 제거**: `PlaceVisitorInfo.pet_policy`와 스키마 `PetPolicy`를 지웠고, `VisitorInfoTextField`(`truncated_fields`) enum에서 `pet_policy`, `VisitorInfoSection`(`freshness[].section`) enum에서 `pet`을 뺐다(`truncated_fields` maxItems 17 → 16, `freshness` maxItems 4 → 3). `pet_note`(소개정보 한 줄)는 그대로다. prod 저장값이 없다. 런타임은 배포 순서와 무관하다(PinVi는 키 부재를 null로 읽는다). 단 pinned pair 회전은 PinVi 재vendor PR이 먼저 머지돼야 한다 — #1590 이후 Map과 재vendor 전 PinVi 조합은 rotation-preflight에서 실패한다. PinVi는 짝 PR(#825)로 `VisitGuide.pet_policy`·반려동물 배지·소비 필드 핀(`_CONSUMED_FIELD_CONTRACTS`)을 지운다(M05 pair 계약은 그대로). 다음 user·admin exact 재vendor에 이 bytes를 포함한다."
     }
   ],
   "surfaces": {
@@ -515,8 +515,8 @@
         },
         {
           "operation": "GET /v1/features/{feature_id}",
-          "detail": "PlaceVisitorInfo.pet_policy(PetPolicy | null)와 스키마 PetPolicy 제거, freshness maxItems 4 → 3 — TourAPI 반려동물 상세(detailPetTour2)를 받지 않는다(pet_note 유지)",
-          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 원천 서비스 미사용 — 값이 한 번도 실리지 않은 필드를 지운다(파괴적, 서비스 전 단계). PinVi는 키 부재를 null로 읽고 짝 PR로 소비·핀을 지운다"
+          "detail": "PlaceVisitorInfo.pet_policy(PetPolicy | null)와 스키마 PetPolicy 제거, truncated_fields maxItems 17 → 16(enum 값 pet_policy 제거와 같은 변경), freshness maxItems 4 → 3 — TourAPI 반려동물 상세(detailPetTour2)를 받지 않는다(pet_note 유지)",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 원천 서비스 미사용 — 값이 한 번도 실리지 않은 필드를 지운다(파괴적, 서비스 전 단계). PinVi는 키 부재를 null로 읽고 짝 PR(#825)로 소비 코드·소비 필드 핀을 지운다"
         }
       ],
       "deferred": [
@@ -1188,8 +1188,8 @@
         },
         {
           "operation": "GET /v1/features/{feature_id}",
-          "detail": "PlaceVisitorInfo.pet_policy(PetPolicy | null)와 스키마 PetPolicy 제거, freshness maxItems 4 → 3 — TourAPI 반려동물 상세(detailPetTour2)를 받지 않는다(pet_note 유지)",
-          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 원천 서비스 미사용 — 값이 한 번도 실리지 않은 필드를 지운다(파괴적, 서비스 전 단계). PinVi는 키 부재를 null로 읽고 짝 PR로 소비·핀을 지운다"
+          "detail": "PlaceVisitorInfo.pet_policy(PetPolicy | null)와 스키마 PetPolicy 제거, truncated_fields maxItems 17 → 16(enum 값 pet_policy 제거와 같은 변경), freshness maxItems 4 → 3 — TourAPI 반려동물 상세(detailPetTour2)를 받지 않는다(pet_note 유지)",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 원천 서비스 미사용 — 값이 한 번도 실리지 않은 필드를 지운다(파괴적, 서비스 전 단계). PinVi는 키 부재를 null로 읽고 짝 PR(#825)로 소비 코드·소비 필드 핀을 지운다"
         }
       ],
       "deferred": [

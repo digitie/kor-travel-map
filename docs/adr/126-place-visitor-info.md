@@ -143,7 +143,8 @@
 1. **잘림은 모델 한 곳에서 자르고 표시한다.** 종전에는 provider 다섯 곳(`clean_text(limit=…)`·국가유산·축제 `[:8000]`)이
    몰래 잘라 소비자가 "더 보기"·원문 링크를 판단할 수 없었다. 이제 `clean_text`·provider는 자르지 않고
    `PlaceVisitorInfo`(wrap validator)가 상한(소개문 8,000자·그 밖 2,000자, 중첩 묶음 포함)에서 잘라
-   `truncated_fields: list[VisitorInfoTextField]`(칸 이름, 중첩은 `images`·`accessibility`·`pet_policy`)에 남긴다. 상한을
+   `truncated_fields: list[VisitorInfoTextField]`(칸 이름, 중첩은 `images`·`accessibility`·`pet_policy` — **2026-11-30 개정으로
+   `pet_policy` 제거**, 지금은 `images`·`unverified_images`·`accessibility`)에 남긴다. 상한을
    넘는 원문이 있어도 run은 멈추지 않는다(종전과 같음). 원문은 `raw_data`에 그대로다. 자르지 않았으면 저장 모양이 종전과
    같다(`exclude_defaults`). 대안 — 문장 끝에 "…" 표식: 원문을 바꾸고 소비자가 문자열을 해석해야 해 버렸다. 축제 투영 판
    `event-visitor-info-v2`(ETag).
@@ -163,6 +164,7 @@
    (`section` = op, `fetched_on`, `source_modified_at` = 받을 때 목록 수정 시각, `outdated` = 지금 목록 수정 시각과 다름)를
    낸다. 나이 기반 만료는 두지 않는다 — 목록 수정 시각이 같으면 원천 값과 같고, 다르면 그 op이 우선 다시 받힌다(§6). 낡은
    값을 지우면 맞는 안내까지 사라진다(§6 그대로). 대신 **서비스 목록에서 빠진 관광지의 무장애·반려동물 저장값은 버린다**
+   (2026-11-30 개정: 반려동물 op은 없어졌다 — 지금은 무장애만)
    (§6 "후속: 빠지면 숨김"): 목록을 온전히 받은 run에서만, 목록이 비었으면 버리지 않는다. replay·목록 실패 run은 그대로다.
    run 로그에 op별 "목록 이탈로 버림" 수(0이 아닐 때).
    **기존 행은 바로 채워지지 않는다**(리뷰 정정): 관광지 payload hash는 `raw_data`만으로 계산되고 기존 행은 hash가
@@ -205,8 +207,10 @@
      반려동물 배지·펼침 UI·핀·시험을 계속 유지한다. 값이 다시 생길 경로(활용신청)는 소유자가 닫았다 — "원천이 늘면
      값이 더해진다"는 규칙으로 언제든 additive로 되살릴 수 있으므로 지금 자리를 남길 이유가 없다.
    - *제거(택함)*: 서비스 전 단계라 파괴적 변경이 허용되고(ADR-066~075 원칙 순서 — 단일 정본·단순성), 실제 저장값이
-     없다(1). PinVi 런타임은 `visitor_info.get("pet_policy")`로 읽어 키가 없으면 `None` — Map이 먼저 배포돼도 깨지지
-     않는다. PinVi는 짝 PR로 소비 코드·M05 핀을 지우고, 다음 user·admin exact 재vendor에 이 bytes를 포함한다.
+     없다(1). PinVi 런타임은 `visitor_info.get("pet_policy")`로 읽어 키가 없으면 `None` — **런타임은** Map이 먼저 배포돼도
+     깨지지 않는다. 단 pinned pair 회전은 PinVi 재vendor PR이 먼저 머지돼야 한다(이 변경 이후 Map과 재vendor 전 PinVi
+     조합은 rotation-preflight에서 실패한다). PinVi는 짝 PR(#825)로 소비 코드와 소비 필드 핀(`_CONSUMED_FIELD_CONTRACTS`)을
+     지우고(M05 pair 계약은 그대로), 다음 user·admin exact 재vendor에 이 bytes를 포함한다.
    - `pet_note`(소개정보 `detailIntro2`의 `chkpet*` 한 줄)는 다른 op에서 오므로 **그대로** 둔다.
 4. **이미 저장된 값.** 실측상 prod에는 반려동물 값이 없다(1). 그래도 확인할 수 없는 저장값에 대비해:
    - `raw_data["tourapi_detail_ops"]["pet"]`은 `_stored_ops`가 아는 op만 잇고 `_attraction_to_bundle`도 아는 op만 `raw_data`에
@@ -214,5 +218,8 @@
    - 저장 `visitor_info`에 남았을 수 있는 `pet_policy`·`freshness` `pet`·잘림 `pet_policy`는 `PlaceVisitorInfo`가 **읽을 때
      버린다**(`extra="forbid"`라 남겨 두면 공개 상세가 방문 안내 전체를 `null`로 떨어뜨린다). 그 행도 같은 재적재에서
      새 투영으로 덮인다. migration은 없다.
-5. **PinVi 짝.** PinVi `VisitGuide.pet_policy`(`VisitPetPolicy`)·반려동물 배지(`hasPetBadge`·`petPolicyLines`)·M05
-   contract 핀(`PlaceVisitorInfo.pet_policy`·`PetPolicy`)을 지운다. `pet_note` 표 줄은 남는다.
+5. **PinVi 짝(#825).** PinVi `VisitGuide.pet_policy`(`VisitPetPolicy`)·반려동물 배지(`hasPetBadge`·`petPolicyLines`)·소비
+   필드 핀(`_CONSUMED_FIELD_CONTRACTS`의 `PlaceVisitorInfo.pet_policy`·`PetPolicy`)을 지운다. M05 pair 계약은 그대로다.
+   `pet_note` 표 줄은 남는다.
+6. **후속.** 읽기 shim(`_without_retired_pet`)은 prod 저장값 0건을 확인한 뒤 지운다(`T-PET-SHIM-REMOVE`). Manager compose의
+   `KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET` 배선 정리는 Manager 저장소 일이다(외부 추적).

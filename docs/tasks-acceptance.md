@@ -2589,6 +2589,21 @@ ADR-126 개정 2026-11-29(구현 PR — journal 같은 날). 코드·migration�
   "목록 이탈"로 읽을 수 있다(이번 PR부터 그 op 저장값을 버린다). 선언 건수 0·부분 행이면 실패로, 순회 전후 건수가
   다르면 버림을 쉬는 가드와 시험.
 
+## T-PET-SHIM-REMOVE
+
+ADR-126 개정 2026-11-30(소유자 결정 — TourAPI `KorPetTourService2` 미사용, Map #1590). `dto/visitor_info.py`의
+`_without_retired_pet`은 그 전 저장값(`pet_policy`·`freshness` `pet`·잘림 `pet_policy`)을 읽을 때 버리는 임시 shim이다.
+`extra="forbid"`라 저장값이 남은 채 shim을 지우면 공개 상세의 방문 안내 전체가 `null`이 된다.
+
+- [ ] #1590 배포 뒤 관광지 정기 run이 한 번 이상 돌았다(옛 `pet` 묶음이 있던 행은 raw가 바뀌어 다시 쓰인다).
+- [ ] prod 읽기 전용(Map API 컨테이너 DSN에서 유도한 연결): `provider_sync.source_records`에서
+  `raw_data->'tourapi_detail_ops' ? 'pet'`인 행이 0건이다(current·과거 행 모두 — replay가 옛 raw를 다시 읽는다).
+- [ ] 같은 방식으로 `feature.feature_places`에서 `facility_info->'visitor_info' ? 'pet_policy'`인 행이 0건이고,
+  `freshness`에 `section = 'pet'`이 있는 행도 0건이다.
+- [ ] 위 세 조건을 journal에 쿼리·건수와 함께 남긴 뒤 `_without_retired_pet`·`_RETIRED_PET_*`·관련 시험
+  (`test_retired_pet_traces_in_stored_visitor_info_are_dropped_on_read`)을 지운다. 0건이 아니면 shim을 유지하고 원인
+  (재적재되지 않은 행)을 적는다.
+
 ## T-WRITER-DRAIN-RESTORE
 
 소유자 결정 2026-11-27: 백로그에만 두고 지금은 고치지 않는다(관련 PR #1558, journal 2026-11-25·11-27).
