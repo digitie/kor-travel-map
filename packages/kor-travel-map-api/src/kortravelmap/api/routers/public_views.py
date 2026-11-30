@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from kortravelmap.infra import public_views_repo
+from kortravelmap.providers.khoa import DATASET_KEY_BEACHES, KHOA_PROVIDER_NAME
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,6 +64,14 @@ class BeachPublicView(BaseModel):
     beach_material: str | None = None
     emergency_contact: str | None = None
     homepage_url: str | None = None
+    related_site_name: str | None = Field(
+        default=None,
+        description="해양수산부 원천의 관련 사이트 이름 원문(해수욕장 홈페이지가 아닐 수 있다).",
+    )
+    related_site_url: str | None = Field(
+        default=None,
+        description="해양수산부 원천의 관련 사이트 URL(지자체 관광 안내 등, 원천 그대로).",
+    )
     image_url: str | None = None
     latest_water_quality: dict[str, Any] | None = None
     upcoming_index_forecasts: list[dict[str, Any]] = Field(default_factory=list)
@@ -307,15 +316,33 @@ def _validate_bbox(
         )
 
 
+def _represented_by_mof_beach(row: public_views_repo.PublicBeachRow) -> bool:
+    """대표 원천(ADR-125·133)이 해양수산부 해수욕장정보
+    (``python-khoa-api``/``khoa_beaches``)인가."""
+    return (row.source_provider, row.source_dataset_key) == (
+        KHOA_PROVIDER_NAME,
+        DATASET_KEY_BEACHES,
+    )
+
+
 def _beach_view(
     row: public_views_repo.PublicBeachRow,
 ) -> BeachPublicView:
     address = row.address
     detail = row.detail
     facility = _nested_dict(detail.get("facility_info"))
+    # ADR-129 우선순위: 평면 detail 값(운영자 override가 쓰는 자리 — ``facility_info``의
+    # ``beach_*``·``phones``) → typed ``visitor_info.beach``(원천 소유, override 대상 아님) → 대표
+    # 원천 원문. override가 원천 값에 가려지지 않게 평면 값이 먼저다. 해양수산부 변환기는 평면
+    # ``beach_kind``만 쓰고(특징과 같은 원문) 폭·길이·연락처 평면 키·phones는 쓰지 않는다.
+    beach = _nested_dict(_nested_dict(facility.get("visitor_info")).get("beach"))
     phones = detail.get("phones")
     first_phone = phones[0] if isinstance(phones, list) and phones else None
-    source_raw = row.source_raw_data
+    # 대표 원천이 해양수산부 해수욕장이면 원문 대체 조회를 하지 않는다. 그 원문은 원천 값 그대로
+    # ("없음"·0.0)이고, 쓸 수 있는 값은 변환기가 이미 거른 typed ``visitor_info.beach``에 있다 —
+    # 원문으로 다시 채우면 거른 자리표시·0이 되살아난다(ADR-129 결정 5). 다른 원천(옛 모양 원문)은
+    # 종전대로 대체 조회한다.
+    source_raw = {} if _represented_by_mof_beach(row) else row.source_raw_data
     # T-VN-32C PR-2 — 응답 feature_id 값은 UUID 정본. 목록 cursor는 repo가 치환
     # 전 legacy(updated_at+feature_id) 축으로 encode한다.
     return BeachPublicView(
@@ -331,16 +358,22 @@ def _beach_view(
         jibun_address=_text(address.get("legal")),
         marker_icon=row.marker_icon,
         marker_color=row.marker_color,
-        beach_kind=_first_text(facility.get("beach_kind"), source_raw.get("beach_kind")),
+        beach_kind=_first_text(
+            facility.get("beach_kind"),
+            beach.get("characteristics"),
+            source_raw.get("beach_kind"),
+        ),
         beach_width_m=_first_number(
             facility.get("beach_width_m"),
             facility.get("beachWid"),
+            beach.get("width_m"),
             source_raw.get("beach_width_m"),
             source_raw.get("beachWid"),
         ),
         beach_length_m=_first_number(
             facility.get("beach_length_m"),
             facility.get("beachLen"),
+            beach.get("length_m"),
             source_raw.get("beach_length_m"),
             source_raw.get("beachLen"),
         ),
@@ -353,9 +386,12 @@ def _beach_view(
         emergency_contact=_first_text(
             first_phone,
             facility.get("emergency_contact"),
+            beach.get("emergency_contact"),
             source_raw.get("emergency_contact"),
         ),
         homepage_url=_text(row.urls.get("homepage")),
+        related_site_name=_text(beach.get("related_site_name")),
+        related_site_url=_text(beach.get("related_site_url")),
         image_url=_first_text(facility.get("image_url"), source_raw.get("image_url")),
         # water quality/forecast는 아직 미구현이라 항상 비어 있다(D-9-6). 이를
         # 채우던 척하던 include_quality/include_forecast no-op 옵션은 T-VN-07에서

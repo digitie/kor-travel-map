@@ -1,8 +1,9 @@
 # ADR — Architecture Decision Records
 
-`kor-travel-map`의 누적 ADR. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-134.** (129~132는 병행 PR이 예약 중 — 해수욕장·TourAPI 부가 서비스·위키백과·표준데이터 공개 파일.)
+`kor-travel-map`의 누적 ADR. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-134.** (130~132는 병행 PR이 예약 중 — TourAPI 부가 서비스·위키백과·표준데이터 공개 파일.)
 
 - [ADR-133 — 다중 원천 Feature의 base field는 대표 원천만 쓰고, 다른 원천의 관측은 원천별로 보존해 대표가 바뀌면 다시 투영한다](133-representative-source-owns-base-fields.md) — proposed, 2026-11-29 (alembic 462; ADR-125 규칙에 철회·dataset 비활성 추가·base 쓰기 권한; ADR-126 원천↔원천 완성; 재투영 drain 항목별 실패 격리; 배포는 Manager one-shot + full writer drain; 보조 방문 안내 공개는 #1587 뒤 후속). 2026-11-30 적대 리뷰 2인 반영.
+- [ADR-129 — 해양수산부 해수욕장 원천은 이미 붙어 있다: 버리던 안내를 typed 방문 안내로 싣고, 표시 이름만 바로잡는다](129-mof-beach-visitor-info.md) — proposed, 2026-11-29 (migration 없음; `visitor_info.beach`·`source=mof_beach`; 공개 해수욕장 view 채움; 새 provider·kill switch 없음).
 
 - [ADR-131 — 위키백과 소개는 원천 방문 안내를 덮지 않는 "보조 안내"로, 장소↔문서 매칭은 fail-closed 규칙으로 싣는다](131-wikipedia-visitor-info-supplement.md) — proposed, 2026-11-29·개정 2026-11-30 (내부 테스트 단계·정식 공개 전 재검토; alembic 463(임시); 식별자·정확 일치만 공개, QID 충돌 강도, 관리자 차단 목록, 매 run 신선도; `visitor_info_supplements` `source` 판별 union — ADR-133 결정 3과 같은 목록; CC BY-SA 4.0 `TextContentLicense`).
 

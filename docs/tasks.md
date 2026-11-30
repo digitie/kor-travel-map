@@ -304,6 +304,17 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   ADR-133 리뷰 후속(등록만). 지금은 바뀐 행마다 색인 조회 한 번 + 대상마다 procedure 한 번이다. 조건은 acceptance.
 
+- [ ] T-MOF-BEACH-129 — **해양수산부 해수욕장 안내(ADR-129) 배포 확인**
+
+  ADR-133 배포 뒤 배포한다. 배포 전 확인 질의로 병합 Feature를 세고, 첫 run이 275건을 다시 써 이름·`visitor_info.beach`·공개
+  해수욕장 폭·길이·비상연락처가 채워지는지 본다. 해제 조건은 acceptance.
+
+- [ ] T-BEACH-MERGE-OWNERSHIP — **해수욕장 병합의 대표·공개 목록 소속 결정**
+
+  병합 뒤 base는 ADR-133 대표(먼저 붙은 primary)가 써서, TourAPI가 먼저면 공개 해수욕장 목록에서 빠진다. 대표·목록
+  판정을 소유자와 정한다. **그 전에는 해수욕장 쌍을 병합하지 않는다**(`docs/runbooks/beach-merge-hold.md`). 해제
+  조건은 acceptance.
+
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전

@@ -1,3 +1,16 @@
+## 2026-11-30 — 해양수산부 해수욕장 안내(ADR-129, #1583): 버리던 필드를 typed로, 리뷰 2인 반영
+
+- 원천은 이미 붙어 있었다(`khoa_beaches`, 월간, prod 275건). 폭·총연장(포털 명세 단위 m)·특징·관련 사이트·비상연락처를
+  `visitor_info.beach`(`mof_beach`)로 싣고 표시 이름에 "해수욕장"(시도 무관 — 강원 최근접 TourAPI 이름 해변 64·해수욕장 20,
+  일괄 개명 고시 없음). 변환 판 `map_projection`으로 275건 재기록, 판은 지문 시험이 강제한다.
+- 리뷰: 공개 view가 대표 원천 원문 대체 조회로 "없음"·0.0을 되살렸다 → 대표가 해양수산부면 원문을 읽지 않는다(실제 변환기
+  저장값으로 router 시험). 병합 설명 정정 — 병합 1건의 대표는 해양수산부(ADR-133 먼저 붙은 연결), base가 TourAPI 값인 것은
+  ADR-133 전 마지막 쓰기 결과이고 "TourAPI 30 > khoa 25"는 남길 행 선정뿐이다(11-29 판의 원인 서술 대체). 해수욕장 쌍 병합
+  보류 runbook, PinVi user·admin 재vendor는 회전보다 먼저.
+- #1590 위 리베이스: `PetPolicy` 루프 제거·`beach` 루프 유지, OpenAPI·types·지문은 main 위 재생성(maxItems 16 → 17).
+- DB 시험 `test_mof_beach_representative_source.py`(비대표 → 보조 관측만, 대표 → loser claim fan-out으로 master 이름) —
+  #1589(ADR-133) 머지 뒤 main 위로 다시 리베이스해 실제 PG에서 돈다.
+
 ## 2026-11-30 — 위키백과 보조 안내(ADR-131) 적대 리뷰 2인 반영·#1589 위 rebase (#1587)
 
 - 배경: 2026-11-29 첫 구현(소유자 요청 "장소 상세 정보 원천에 위키백과를 추가", "PyPI Wikipedia-API를 쓰고 새

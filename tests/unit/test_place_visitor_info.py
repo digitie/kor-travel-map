@@ -439,3 +439,61 @@ def test_unverified_image_model_rejects_permissive_flags() -> None:
         )
     with pytest.raises(ValidationError):
         UnverifiedPlaceImage.model_validate({"url": "ftp://x/a.jpg", "attribution": "x"})
+
+# -- 해수욕장 안내(ADR-129) -------------------------------------------------
+
+
+def test_beach_profile_round_trips_through_place_detail() -> None:
+    detail = PlaceDetail(
+        feature_id="f",
+        place_kind="beach",
+        facility_info={
+            "visitor_info": {
+                "source": "mof_beach",
+                "attribution": "해양수산부",
+                "beach": {"characteristics": "모래", "width_m": 20.0, "length_m": 1100.0},
+            }
+        },
+    )
+    stored = detail.facility_info["visitor_info"]
+    assert stored["beach"] == {"characteristics": "모래", "width_m": 20.0, "length_m": 1100.0}
+    assert PlaceVisitorInfo.model_validate(stored).beach is not None
+
+
+def test_beach_profile_rejects_empty_and_nonpositive_and_bad_url() -> None:
+    from kortravelmap.dto import BeachProfile
+
+    with pytest.raises(ValidationError):
+        BeachProfile()
+    with pytest.raises(ValidationError):
+        BeachProfile(width_m=0)
+    with pytest.raises(ValidationError):
+        BeachProfile(related_site_url="없음")
+
+
+def test_beach_profile_long_text_is_cut_and_marked() -> None:
+    info = PlaceVisitorInfo.model_validate(
+        {
+            "source": "mof_beach",
+            "attribution": "해양수산부",
+            "beach": {"emergency_contact": "가" * 2500},
+        }
+    )
+    assert info.beach is not None
+    assert len(info.beach.emergency_contact or "") == 2000
+    assert info.truncated_fields == ["beach"]
+
+
+def test_source_only_beach_info_is_dropped_from_facility_info() -> None:
+    detail = PlaceDetail(
+        feature_id="f",
+        facility_info={"visitor_info": {"source": "mof_beach", "attribution": "해양수산부"}},
+    )
+    assert "visitor_info" not in detail.facility_info
+
+
+def test_beach_profile_only_with_mof_source() -> None:
+    with pytest.raises(ValidationError):
+        PlaceVisitorInfo.model_validate(
+            {"source": "tourapi", "attribution": "한국관광공사", "beach": {"width_m": 10.0}}
+        )

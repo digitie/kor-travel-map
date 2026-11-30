@@ -2660,6 +2660,64 @@ ADR-133 적대 리뷰(2026-11-30) 후속 — 등록만.
 - [ ] 적재 chunk 하나의 fan-out 대상 조회를 한 문장으로 묶고(바뀐 원천 키 배열), 대상이 없으면 왕복 0을 지킨다.
 - [ ] 다중 primary가 많은 dataset(박물관 표준) run에서 왕복 수·시간 전후를 잰다.
 
+## T-MOF-BEACH-129
+
+ADR-129(PR #1583). migration 없음. **ADR-133("대표 원천만 base 쓰기") 배포 뒤에만 배포한다** — 이 PR은 해양수산부 275건을
+전부 한 번 다시 쓰고(변환 판 `map_projection`), 그 전에는 병합 Feature의 base 필드가 마지막 쓰기 승리다.
+
+- [ ] 배포 전 prod 읽기 전용 — `khoa_beaches`에 연결된 Feature 중 primary 연결이 둘 이상인 것(병합 Feature)과 그
+  base ledger 쓰기 원천:
+
+  ```sql
+  WITH k AS (
+    SELECT DISTINCT sl.feature_id
+    FROM provider_sync.source_links sl
+    JOIN provider_sync.source_entities se ON se.source_entity_key = sl.source_entity_key
+    JOIN provider_sync.provider_datasets d ON d.provider_dataset_id = se.provider_dataset_id
+    WHERE d.dataset_key = 'khoa_beaches')
+  SELECT k.feature_id, count(*) FILTER (WHERE sl.source_role = 'primary') AS primary_links,
+         array_agg(DISTINCT d.dataset_key) AS datasets, ps.provider AS representative_provider,
+         fp.place_kind
+  FROM k
+  JOIN provider_sync.source_links sl ON sl.feature_id = k.feature_id
+  JOIN provider_sync.source_entities se ON se.source_entity_key = sl.source_entity_key
+  JOIN provider_sync.provider_datasets d ON d.provider_dataset_id = se.provider_dataset_id
+  LEFT JOIN feature.feature_primary_sources ps ON ps.feature_id = k.feature_id
+  LEFT JOIN feature.feature_places fp ON fp.feature_id = k.feature_id
+  GROUP BY k.feature_id, ps.provider, fp.place_kind
+  HAVING count(*) FILTER (WHERE sl.source_role = 'primary') > 1;
+  ```
+
+  2026-11-29 기준 1건(`place_kind=tourapi_attraction`, 대표 `python-khoa-api`). ADR-133 기준(대표 = 가장 먼저 붙은 살아
+  있는 primary)으로 이 Feature의 **대표는 해양수산부이고 base는 해양수산부 값이어야 한다.** 지금 base ledger가 TourAPI 값인
+  것은 ADR-133 전 마지막 쓰기 승리의 결과다(ADR-133 "확인" 첫 질의의 1건 — 462가 대표 관측이 없어 남긴다). 이 PR 배포 뒤
+  첫 run이 그 Feature에 대표 관측을 쓰므로(해양수산부 claim은 병합 loser, fan-out이 master에 닿는다) 배포를 미루지
+  않는다. 대표가 `python-visitkorea-api`인 행이 새로 보이면 그 행은 해양수산부 관측이 보조 관측으로만 간다(base 불변 —
+  정상, `T-BEACH-MERGE-OWNERSHIP`에 기록).
+- [ ] 첫 run(월간 또는 "지금 실행" `feature_place_khoa_beaches_job`)이 해양수산부 행 275건을 다시 쓴다(run 로그 변경 수).
+- [ ] 첫 run 뒤 위 병합 Feature: `feature_primary_sources.provider = python-khoa-api`, base ledger 쓰기 원천이 해양수산부
+  entity 하나, `place_kind=beach`, 이름 "○○해수욕장", `/v1/public/beaches`에 나온다. ADR-133 "확인" 첫 질의가 0.
+- [ ] 공개 `/v1/public/beaches`: 이름에 접미사(접미 전 이름 0건), `beach_width_m`·`beach_length_m`·`emergency_contact` 채움률이
+  2026-11-29 진단 비율(강원 폭·길이 86/93, 비상연락처 91/93)과 같은 자릿수.
+- [ ] `/v1/features/{id}`의 `visitor_info.source = mof_beach`·`attribution = 해양수산부`, 비상연락처가 `detail.phones`에 없음.
+- [ ] PinVi **user·admin(pair) exact 재vendor PR이 회전보다 먼저 머지됐다**(user·admin OpenAPI additive — #1590 이후 pinned
+  pair 회전은 재vendor 전 PinVi와 rotation-preflight에서 실패한다). 다른 Map 계약 변경과 한 회차로 묶는다
+  (`consumer-rollout-v1.json` pending 유지).
+
+## T-BEACH-MERGE-OWNERSHIP
+
+ADR-129 남은 위험. 해수욕장은 해양수산부(공식 지정 목록·제원)와 TourAPI(소개·이미지·이용 안내)가 같은 장소를 따로 싣는다.
+병합하면 base는 ADR-133 대표(두 원천 중 먼저 붙은 primary)가 쓰고, 밀린 원천의 방문 안내는 보조 관측(비공개)으로만 간다 —
+TourAPI가 먼저면 `place_kind=tourapi_attraction`으로 공개 해수욕장 목록에서 빠진다. **이 항목이 닫히기 전에는 해수욕장
+쌍을 병합하지 않는다**(`docs/runbooks/beach-merge-hold.md`).
+
+- [ ] 보류 지침 동안 해수욕장 쌍 `merged`가 늘지 않았다(runbook 첫 질의 — 2026-11-29 기준 5).
+- [ ] 소유자 결정: 해수욕장 병합의 대표(먼저 붙은 원천 규칙 그대로 / 해수욕장 범주에서 해양수산부를 대표로)와 공개 해수욕장
+  목록 판정(`place_kind='beach'` 유지 / 범주 `01050100` / 해양수산부 연결 유무), 밀린 원천 방문 안내의 공개 방식
+  (`T-SECONDARY-VISITOR-INFO`와 함께).
+- [ ] 결정대로 구현하고, 병합된 해수욕장이 공개 목록에 남는 시험(병합 전·후 같은 Feature가 목록에 1건).
+- [ ] "원천명+해변" 짝(57건)처럼 이름이 갈리는 쌍을 범주·반경 규칙으로 검토 큐에 올릴지 정한다(ADR-129 결정 4).
+
 ## T-WRITER-DRAIN-RESTORE
 
 소유자 결정 2026-11-27: 백로그에만 두고 지금은 고치지 않는다(관련 PR #1558, journal 2026-11-25·11-27).
