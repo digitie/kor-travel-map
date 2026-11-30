@@ -380,6 +380,17 @@ async with AsyncKorTravelMapClient(engine=engine, file_store=store, providers={.
   (`source_role='correction'`로 명시 시에만 가능).
 - `match_method`는 `'place_phone_search'` 등 구체적으로.
 
+### 8.1 위키백과 보조 안내(ADR-131)
+
+위키백과는 enrichment link를 만들지 않는다 — Feature·source link·`visitor_info`(원천 소유)를 건드리지 않고 Feature 밖
+파생 표 `feature.place_wikipedia_matches`에 판정·요약을 둔다. 공개 client는 PyPI **Wikipedia-API**(`wikipediaapi`, git 핀이
+아니라 PyPI 판 정확 핀 — `packages/kor-travel-map-dagster/pyproject.toml`·`docker/constraints-dagster.txt`, 라이브러리가
+정확히 요구하는 `httpx`·`tenacity`·`click`도 constraints에 핀)를 `geosearch`·`extracts`에 그대로 쓴다. 라이브러리 범위 밖인
+Wikidata `wbgetentities`와 MediaWiki 판 상태(`prop=info|revisions`, 50개 묶음·판 시각)는 Dagster가 공개 Action API를
+`httpx`로 직접 부른다(새 adapter 저장소 없음 — 소유자 결정 2026-11-29). HTTP 200 `error` 본문은 응답 hook이 예외로 바꾸고,
+`Retry-After`는 자르지 않는다. 매칭 규칙 정본은 `kortravelmap.providers.wikipedia`, 규칙 판·판정 강도는
+`kortravelmap.core.wikipedia_match`.
+
 ## 9. weather provider 처리
 
 KMA를 본축으로 두고 다른 weather provider는 같은 `valid_at`의 부가 source.
@@ -466,6 +477,7 @@ def test_no_provider_wrapper_classes():
 | python-krairport-api | `@fe2143b` | (Sprint 3 PR) | — | 공항 운항·날씨 |
 | python-mois-api | `@3cdee09` | (Sprint 4 PR) | — | ADR-024 canonical name 정정. 4단계 lifecycle |
 | python-kasi-api | placeholder | (Sprint 4 PR) | — | KASI 영업주기 |
+| Wikipedia-API (PyPI) | `==0.16.0` (Dagster 패키지) | 없음 — 응답을 `providers.wikipedia` dataclass로 받는다 | ADR-131 | 위키백과 보조 안내(`geosearch`·`extracts`). MIT, 라이브러리가 정확히 요구하는 `httpx==0.28.1`·`tenacity==9.1.4`·`click==8.5.0`을 constraints에도 핀. `py.typed` 없음(mypy override). 재시도는 끄고(`max_retries=0`) Map이 `Retry-After`를 그대로 지킨다. Wikidata `wbgetentities`·판 상태 `prop=info|revisions`는 직접 호출 |
 | python-mcst-api | `@00a78df` | slug 메타표 13종 + 방언 4종 + `parse_kcisa_coordinates` (#395/T-223b) | T-220a~c → #395 재배선, provider PR#11 | CSV 파일 다운로드 주경로(keyless `FileDataClient`, provider #6/#7/#9). 적재 13 + 제외 3(기사형/통계 — `MCST_EXCLUDED_FILE_DATASETS`). `c011f6e`: 중고서점 OpenAPI/CSV 보강. asset 1종(slug별 분리 적재). `0f5a8fe`(2026-09-19): 아동서점 CSV 원천이 fileDataNo 282→484로 이동(provider PR#19). dedup pair는 실데이터 확인 후 등록 검토(`docs/etl/mcst-feature-etl.md` §7) |
 
 **상향 보류였던 핀 — 2026-09-11 해소.** 아래 두 건은 provider HEAD가 Map에 회귀를

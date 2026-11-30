@@ -17450,6 +17450,74 @@ CREATE TABLE feature.place_attributes (
 ALTER TABLE feature.place_attributes OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: place_wikipedia_blocks; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.place_wikipedia_blocks (
+    feature_id uuid NOT NULL,
+    wikidata_qid text NOT NULL,
+    reason text NOT NULL,
+    blocked_by text NOT NULL,
+    blocked_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_place_wikipedia_blocks_by CHECK (((btrim(blocked_by) <> ''::text) AND (char_length(blocked_by) <= 200))),
+    CONSTRAINT ck_place_wikipedia_blocks_qid CHECK ((wikidata_qid ~ '^Q[1-9][0-9]{0,11}$'::text)),
+    CONSTRAINT ck_place_wikipedia_blocks_reason CHECK (((btrim(reason) <> ''::text) AND (char_length(reason) <= 500)))
+);
+
+
+ALTER TABLE feature.place_wikipedia_blocks OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: place_wikipedia_matches; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.place_wikipedia_matches (
+    feature_id uuid NOT NULL,
+    state text NOT NULL,
+    reason text NOT NULL,
+    match_method text,
+    wikidata_qid text,
+    article_title text,
+    place_name text NOT NULL,
+    place_fingerprint text NOT NULL,
+    rule_version text NOT NULL,
+    evidence jsonb DEFAULT '{}'::jsonb NOT NULL,
+    summary jsonb,
+    revision_id bigint,
+    revision_timestamp timestamp with time zone,
+    decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    summary_fetched_at timestamp with time zone,
+    checked_at timestamp with time zone,
+    demotion_observed_at timestamp with time zone,
+    empty_intro_observed_at timestamp with time zone,
+    recheck_requested boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_place_wikipedia_matches_claim CHECK (
+CASE
+    WHEN (state = 'matched'::text) THEN true
+    WHEN (reason = ANY (ARRAY['qid_taken'::text, 'qid_conflict'::text])) THEN ((state = 'ambiguous'::text) AND (wikidata_qid IS NOT NULL) AND (match_method IS NOT NULL))
+    ELSE ((wikidata_qid IS NULL) AND (article_title IS NULL) AND (match_method IS NULL))
+END),
+    CONSTRAINT ck_place_wikipedia_matches_evidence CHECK ((jsonb_typeof(evidence) = 'object'::text)),
+    CONSTRAINT ck_place_wikipedia_matches_evidence_size CHECK ((octet_length((evidence)::text) <= 65536)),
+    CONSTRAINT ck_place_wikipedia_matches_fingerprint CHECK ((place_fingerprint ~ '^[0-9a-f]{32}$'::text)),
+    CONSTRAINT ck_place_wikipedia_matches_matched CHECK (((state <> 'matched'::text) OR ((wikidata_qid IS NOT NULL) AND (article_title IS NOT NULL) AND (match_method IS NOT NULL)))),
+    CONSTRAINT ck_place_wikipedia_matches_method CHECK (((match_method IS NULL) OR (match_method = ANY (ARRAY['identifier'::text, 'exact_name'::text])))),
+    CONSTRAINT ck_place_wikipedia_matches_pending CHECK (((state = 'matched'::text) OR ((demotion_observed_at IS NULL) AND (empty_intro_observed_at IS NULL)))),
+    CONSTRAINT ck_place_wikipedia_matches_place_name CHECK (((place_name <> ''::text) AND (char_length(place_name) <= 2000))),
+    CONSTRAINT ck_place_wikipedia_matches_qid CHECK (((wikidata_qid IS NULL) OR (wikidata_qid ~ '^Q[1-9][0-9]{0,11}$'::text))),
+    CONSTRAINT ck_place_wikipedia_matches_reason CHECK ((reason ~ '^[a-z][a-z_]{1,47}$'::text)),
+    CONSTRAINT ck_place_wikipedia_matches_revision CHECK (((revision_id IS NULL) OR (revision_id > 0))),
+    CONSTRAINT ck_place_wikipedia_matches_rule CHECK ((rule_version ~ '^wikipedia-match-v[1-9][0-9]{0,3}$'::text)),
+    CONSTRAINT ck_place_wikipedia_matches_state CHECK ((state = ANY (ARRAY['matched'::text, 'ambiguous'::text, 'unmatched'::text]))),
+    CONSTRAINT ck_place_wikipedia_matches_summary CHECK ((((summary IS NULL) = (revision_id IS NULL)) AND ((summary IS NULL) = (summary_fetched_at IS NULL)) AND ((summary IS NULL) = (revision_timestamp IS NULL)) AND ((summary IS NULL) OR ((state = 'matched'::text) AND (jsonb_typeof(summary) = 'object'::text) AND ((summary ->> 'source'::text) = 'wikipedia'::text) AND starts_with((summary ->> 'source_url'::text), 'https://ko.wikipedia.org/'::text) AND starts_with((summary ->> 'revision_url'::text), 'https://ko.wikipedia.org/'::text))))),
+    CONSTRAINT ck_place_wikipedia_matches_summary_size CHECK (((summary IS NULL) OR (octet_length((summary)::text) <= 65536))),
+    CONSTRAINT ck_place_wikipedia_matches_title CHECK (((article_title IS NULL) OR ((article_title <> ''::text) AND (char_length(article_title) <= 255))))
+);
+
+
+ALTER TABLE feature.place_wikipedia_matches OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: provider_field_shadow_candidates; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -17813,7 +17881,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -20546,6 +20614,22 @@ ALTER TABLE ONLY feature.place_attributes
 
 
 --
+-- Name: place_wikipedia_blocks pk_place_wikipedia_blocks; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_wikipedia_blocks
+    ADD CONSTRAINT pk_place_wikipedia_blocks PRIMARY KEY (feature_id, wikidata_qid);
+
+
+--
+-- Name: place_wikipedia_matches pk_place_wikipedia_matches; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_wikipedia_matches
+    ADD CONSTRAINT pk_place_wikipedia_matches PRIMARY KEY (feature_id);
+
+
+--
 -- Name: provider_field_shadow_candidates pk_provider_field_shadow_candidates; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -22493,6 +22577,13 @@ CREATE INDEX idx_theme_feature_candidates_state_keyset ON feature.theme_feature_
 
 
 --
+-- Name: ix_place_wikipedia_matches_claimed_qid; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_place_wikipedia_matches_claimed_qid ON feature.place_wikipedia_matches USING btree (wikidata_qid) WHERE (wikidata_qid IS NOT NULL);
+
+
+--
 -- Name: uq_curation_items_active_source_feature; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -22504,6 +22595,13 @@ CREATE UNIQUE INDEX uq_curation_items_active_source_feature ON feature.curation_
 --
 
 CREATE UNIQUE INDEX uq_manual_feature_identity_claims_exact ON feature.manual_feature_identity_claims USING btree (feature_kind, name_key, lon_e6, lat_e6) WHERE (NOT identity_released);
+
+
+--
+-- Name: uq_place_wikipedia_matches_matched_qid; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE UNIQUE INDEX uq_place_wikipedia_matches_matched_qid ON feature.place_wikipedia_matches USING btree (wikidata_qid) WHERE (state = 'matched'::text);
 
 
 --

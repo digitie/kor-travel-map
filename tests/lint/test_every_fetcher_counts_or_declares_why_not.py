@@ -126,6 +126,10 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_visitkorea_tourist_attractions",
         # ADR-114 2단계 — weather Map export(W1·W2·W3·W5)를 Valkey 상태로 받는 fetcher. 시도마다
         # `_weather_request_once`가 센다.
+        # ADR-131 — 위키백과 보조 안내의 Wikidata `wbgetentities`와 MediaWiki 판 상태
+        # (`prop=info|revisions`). 둘 다 `_WikimediaUpstream.wikimedia_call`이 시도마다 센다.
+        "fetch_wikidata_entities",
+        "fetch_wikipedia_revision_status",
         "fetch_weather_current",
         "fetch_weather_daily_summaries",
         "fetch_weather_forecasts",
@@ -202,7 +206,11 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 잇는 `fetch_transport_rest_areas_linked`. 둘 다 `_iter_transport_export`가 센다.
 #: 2026-11-27 35 → 37: TourAPI 상세 op(`fetch_visitkorea_detail_ops`, ADR-126)과 형제 서비스 목록
 #: (`fetch_visitkorea_service_members`) — 둘 다 호출마다 센다.
-_EXPECTED_FULLY_COUNTED: int = 37
+#: 2026-11-29 37 → 38: 위키백과 보조 안내의 Wikidata 조회(`fetch_wikidata_entities`,
+#: ADR-131) — 시도마다 센다.
+#: 2026-11-30 38 → 39: 위키백과 문서 판 상태(`fetch_wikipedia_revision_status`, ADR-131
+#: 신선도 확인) — 시도마다 센다.
+_EXPECTED_FULLY_COUNTED: int = 39
 
 
 def _module_trees() -> dict[str, ast.Module]:

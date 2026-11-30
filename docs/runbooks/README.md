@@ -24,6 +24,7 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 | [cross-repo-audit-checklist.md](./cross-repo-audit-checklist.md) | 분기 1회 4-repo 계약/문서 drift 점검(origin/main 실측·계약 대조·전제 신선도·결정 전파) (T-217d) — 연동 지도는 [`../integration-map.md`](../integration-map.md) |
 | [coord-5179-proj-pin.md](./coord-5179-proj-pin.md) | `feature.features.coord_5179`(STORED generated) PROJ 버전 고정·drift 검사·재계산·GiST REINDEX (T-VN-H04) |
 | [invalid-index-recovery.md](./invalid-index-recovery.md) | `CREATE INDEX CONCURRENTLY` 실패로 남는 INVALID index(`indisvalid=false`) 탐지·drop·재빌드 (T-VN-H05) |
+| [wikipedia-supplements.md](./wikipedia-supplements.md) | 위키백과 보조 안내(ADR-131) — 수동 실행·표본 감사·관리자 차단 SQL·kill switch·schedule 켜기 조건 |
 | [cache-target-generation-outbox.md](./cache-target-generation-outbox.md) | ADR-081 cache target restore fence, pull/ACK/NACK, dead replay, fixed snapshot Merkle와 paired live 절차 |
 | [representative-source-base.md](./representative-source-base.md) | ADR-133 다중 원천 Feature — "왜 이 field가 안 바뀌나": 대표 판정·base 출처·보조 관측·재투영 대기열(실패·보류)·notice 종료 시각 미반영 추적 질의 |
 | [h35-prod-migration-cutover.md](./h35-prod-migration-cutover.md) | H35의 **폐기된** `0063→0078` prod cutover 이력과 typed helper receipt 경계; helper 회귀 리허설은 현재 head `0079`까지 추적 (**prod 실행 금지**) |

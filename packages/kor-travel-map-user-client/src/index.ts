@@ -51,6 +51,15 @@ export type PlaceFee = Schemas["PlaceFee"];
 export type AccessibilityNote = Schemas["AccessibilityNote"];
 // 2026-11-29 — 묶음별 받은 날·낡음(TourAPI 상세). 잘린 칸은 `PlaceVisitorInfo.truncated_fields`.
 export type VisitorInfoFreshness = Schemas["VisitorInfoFreshness"];
+// ADR-131·ADR-133 보조 안내 — `source` 판별 union. 모르는 `source`·`license.kind`의 항목은 그 항목만
+// 표시하지 않는다. 위키백과는 CC BY-SA 4.0(공공누리 아님) — 출처 문구·보여 준 판(`revision_url`)·
+// 라이선스 링크를 함께 보인다.
+export type WikipediaVisitorSupplement = Schemas["WikipediaVisitorSupplement"];
+export type ProviderVisitorSupplement = Schemas["ProviderVisitorSupplement"];
+export type PlaceVisitorSupplement = NonNullable<
+  FeatureDetail["visitor_info_supplements"]
+>[number];
+export type TextContentLicense = Schemas["TextContentLicense"];
 export type ProviderLastSyncResponse = Schemas["ProviderLastSyncResponse"];
 export type ProvidersFreshnessResponse = Schemas["ProvidersFreshnessResponse"];
 export type BeachPublicView = Schemas["BeachPublicView"];

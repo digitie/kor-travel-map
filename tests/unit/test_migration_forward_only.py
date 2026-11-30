@@ -59,6 +59,7 @@ FORWARD_ONLY_REVISIONS = (
     "460_visitor_info_provider_owned",
     "461_source_entity_withdrawal",
     "462_representative_base_writes",
+    "463_place_wikipedia_matches",
 )
 
 

@@ -861,6 +861,25 @@ primary가 여럿일 수 있으므로 목록·정렬·필터가 쓸 **대표 원
 - 적재(`feature_repo._fan_out_provider_field_values`)는 claim Feature에 쓴 관측을 그 원천이 primary로 붙은 다른 같은 kind
   Feature에도 보낸다 — 병합은 연결만 옮기고 claim은 loser에 남기 때문이다.
 
+### 3.2 위키백과 보조 안내 `feature.place_wikipedia_matches`·`place_wikipedia_blocks` (ADR-131, alembic 463)
+
+관광 소개 원천이 대표(primary)인 공개 place 하나에 한 행 — 위키백과 문서 매칭 **판정과 요약**을 함께 둔다. Feature 쓰기
+문 밖의 파생 표다(source link·`facility_info`·`visitor_info`를 건드리지 않는다).
+
+- 열: `state`(`matched`·`ambiguous`·`unmatched`)·`reason`·`match_method`(`identifier`·`exact_name`)·`wikidata_qid`·
+  `article_title`·`place_name`(판정 때 이름)·`place_fingerprint`(이름·좌표·국가유산 키)·`rule_version`·`evidence`(후보별
+  판정 근거 jsonb, 64 KiB)·`summary`(typed `WikipediaVisitorSupplement` jsonb, 64 KiB, 링크 호스트 `ko.wikipedia.org`)·
+  `revision_id`·`revision_timestamp`·`decided_at`·`summary_fetched_at`·`checked_at`·`demotion_observed_at`·
+  `empty_intro_observed_at`(두 번 관측의 첫 관측)·`recheck_requested`.
+- 제약: `matched` ⇒ QID·제목·방법 있음, `ambiguous(qid_taken|qid_conflict)`만 노린 QID를 남김, 요약은 `matched`일 때만,
+  부분 유일 색인 `(wikidata_qid) WHERE state='matched'`(한 문서 = 한 장소). FK 없음(451·455와 같은 이유) — 대상에서 빠진
+  행은 다음 job이 지운다.
+- `feature.place_wikipedia_blocks`((feature_id, wikidata_qid) PK·`reason`·`blocked_by`·`blocked_at`): 관리자 차단 목록.
+  런타임은 읽기만, 넣기는 소유자 롤 SQL(`docs/runbooks/wikipedia-supplements.md`). kill switch·prune이 지우지 않는다.
+- 쓰는 곳: Dagster `place_wikipedia_supplements`(런타임 DML). 읽는 곳: 공개 상세 `visitor_info_supplements`(ETag
+  digest — 규칙 판·대상 범위·이름·차단 필터). kill switch(`KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED=false`)면 job이 판정 행을
+  전부 지운다.
+
 ## 4. `provider_sync.provider_sync_state`
 
 실제 구현(alembic 0002 / `infra/models.py` `ProviderSyncStateRow`):

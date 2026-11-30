@@ -9589,6 +9589,11 @@ export interface components {
             };
             /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물 동반 여부 한 줄(``pet_note``). 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다("더 보기"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — 운영 설정으로 끄면 비어 나온다)다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
             visitor_info?: components["schemas"]["PlaceVisitorInfo"] | null;
+            /**
+             * Visitor Info Supplements
+             * @description 원천 방문 안내(``visitor_info``)를 덮지 않는 보조 안내 목록(ADR-131·ADR-133) — ``source`` 판별 union이다. ``wikipedia``: 한국어 위키백과 문서 도입부 평문 발췌(내부 테스트 단계 — 식별자·정확 이름 일치 판정만 싣는다), 라이선스 ``license``(CC BY-SA 4.0 — 공공누리 아님). ``provider``: 대표가 아닌 provider 원천의 방문 안내(ADR-133 결정 3 — 아직 Map이 채우지 않는다). 표시 규칙: 출처 문구(``attribution`` — 변경 표시 포함)·**보여 준 판** 링크(``revision_url``)·라이선스 링크(``license.url``)를 함께 보이고, 본문을 고쳐 쓰거나 ``visitor_info.description``과 한 문단으로 합치지 않는다. 원천 소개문이 있으면 그것이 소개이고 이 안내는 별도 칸이다. 모르는 ``source``·``license.kind``의 항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). Map의 kill switch가 꺼지면 빈 목록이다.
+             */
+            visitor_info_supplements?: (components["schemas"]["WikipediaVisitorSupplement"] | components["schemas"]["ProviderVisitorSupplement"])[];
         };
         /**
          * FeatureIdsScope
@@ -14268,6 +14273,25 @@ export interface components {
             /** Sync Scope */
             sync_scope: string;
         };
+        /**
+         * ProviderVisitorSupplement
+         * @description 대표가 아닌 provider 원천의 방문 안내 1건(ADR-133 결정 3 — 공공누리 원천).
+         *
+         *     한 place에 원천이 여럿이면 대표 원천의 안내만 ``visitor_info``이고, 다른 원천의 안내는 기관·
+         *     출처·라이선스가 달라 한 문서로 합치지 않고 이 항목으로 따로 싣는다. 원천은
+         *     ``visitor_info.source``, 출처 문구는 ``visitor_info.attribution``(그대로 표시), 이미지 이용
+         *     조건은 이미지마다 ``ContentLicense``(공공누리)다. **아직 Map이 채우지 않는다**(후속
+         *     ``T-SECONDARY-VISITOR-INFO``) — 소비자는 모양만 읽을 수 있게 준비한다.
+         */
+        ProviderVisitorSupplement: {
+            /**
+             * @description 판별자 — 대표가 아닌 provider 원천. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            source: "provider";
+            /** @description 그 원천의 방문 안내(원천 소유 규칙·잘림 표시는 ``visitor_info``와 같다). */
+            visitor_info: components["schemas"]["PlaceVisitorInfo"];
+        };
         /** ProvidersFreshnessData */
         ProvidersFreshnessData: {
             /** Items */
@@ -15257,6 +15281,51 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /**
+         * TextContentLicense
+         * @description 보조 안내 본문의 이용 조건(공공누리 아닌 텍스트 라이선스).
+         *
+         *     CC BY-SA 4.0은 저작자 표시(``attribution_required``)와 동일조건변경허락(``share_alike``)을
+         *     요구하고, 변경·상업 이용은 허용한다. 값은 ``kind``에서 결정된다 — 서로 어긋나면 거부한다.
+         */
+        TextContentLicense: {
+            /**
+             * Attribution Required
+             * @description 저작자(출처) 표시 의무.
+             */
+            attribution_required: boolean;
+            /**
+             * Commercial Allowed
+             * @description 상업적 이용 허용.
+             */
+            commercial_allowed: boolean;
+            /**
+             * Derivatives Allowed
+             * @description 변경 허용(동일조건 아래).
+             */
+            derivatives_allowed: boolean;
+            /**
+             * Kind
+             * @description 라이선스 종류(모르는 값이면 표시하지 않는다).
+             * @constant
+             */
+            kind: "cc_by_sa_4_0";
+            /**
+             * Name
+             * @description 사람이 읽는 라이선스 이름(예: CC BY-SA 4.0).
+             */
+            name: string;
+            /**
+             * Share Alike
+             * @description 동일조건변경허락 — 고친 글도 같은 라이선스로만 배포.
+             */
+            share_alike: boolean;
+            /**
+             * Url
+             * @description 라이선스 원문 링크 — 표시할 때 반드시 함께 건다.
+             */
+            url: string;
+        };
+        /**
          * ThemeAttachDecisionListData
          * @description 판정 목록 data.
          */
@@ -15941,6 +16010,81 @@ export interface components {
         WeatherStatusResponse: {
             data: components["schemas"]["WeatherStatusData"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * WikipediaVisitorSupplement
+         * @description 보조 안내 1건 — 한국어 위키백과 문서 도입부 평문 발췌(원문 그대로)와 출처·라이선스.
+         *
+         *     소비자 규칙: 원천 ``visitor_info.description``이 있으면 그것이 소개이고 이 안내는 별도 칸으로만
+         *     보인다(한 문단으로 합치지 않는다). 출처 링크는 **보여 준 판**(``revision_url``)으로 건다.
+         *     모르는 ``license.kind``는 표시하지 않는다.
+         */
+        WikipediaVisitorSupplement: {
+            /**
+             * Attribution
+             * @description 출처 표시 문구(변경 표시 "문서 도입부 발췌(평문)" 포함) — 그대로 표시한다.
+             */
+            attribution: string;
+            /**
+             * Description
+             * @description 문서 도입부 평문 원문(요약·재작성·번역 없음). 길이는 유니코드 코드포인트 수로 센다.
+             */
+            description: string;
+            /**
+             * Language
+             * @description 문서 언어.
+             * @default ko
+             * @constant
+             */
+            language: "ko";
+            license: components["schemas"]["TextContentLicense"];
+            /**
+             * Retrieved At
+             * Format: date-time
+             * @description Map이 이 판을 받은 시각.
+             */
+            retrieved_at: string;
+            /**
+             * Revision Id
+             * @description 보여 주는 판의 개정 번호.
+             */
+            revision_id: number;
+            /**
+             * Revision Timestamp
+             * Format: date-time
+             * @description 보여 주는 판의 편집 시각(위키백과 값). Map은 정해진 시간 이상 묵은 판만 싣는다.
+             */
+            revision_timestamp: string;
+            /**
+             * Revision Url
+             * @description 보여 주는 판 영구 링크(``?oldid=``) — 출처 링크는 이것으로 건다.
+             */
+            revision_url: string;
+            /**
+             * @description 판별자 — 한국어 위키백과. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            source: "wikipedia";
+            /**
+             * Source Url
+             * @description 문서 URL(최신판, ko.wikipedia.org).
+             */
+            source_url: string;
+            /**
+             * Title
+             * @description 위키백과 문서 제목.
+             */
+            title: string;
+            /**
+             * Truncated Fields
+             * @description 상한(8,000자)에서 잘린 칸. 비어 있지 않으면 "더 보기"는 원문 링크로.
+             */
+            truncated_fields?: "description"[];
+            /**
+             * Wikidata Id
+             * @description 매칭에 쓴 Wikidata 항목 QID.
+             */
+            wikidata_id: string;
         };
     };
     responses: never;

@@ -105,6 +105,19 @@ from .visitor_info import (
     VisitorInfoTextField,
     kogl_license,
 )
+from .visitor_supplement import (
+    CC_BY_SA_4_0_URL,
+    KO_WIKIPEDIA_URL_PATTERN,
+    WIKIPEDIA_EXCERPT_NOTE,
+    PlaceVisitorSupplement,
+    ProviderVisitorSupplement,
+    TextContentLicense,
+    TextLicenseKind,
+    VisitorSupplementTextField,
+    WikipediaVisitorSupplement,
+    cc_by_sa_4_0_license,
+    wikipedia_attribution,
+)
 from .weather import WeatherValue
 
 __all__ = [
@@ -141,6 +154,18 @@ __all__ = [
     "VisitorInfoSource",
     "VisitorInfoTextField",
     "kogl_license",
+    # 보조 방문 안내 — 위키백과·대표 아닌 provider 원천 (ADR-131·ADR-133)
+    "CC_BY_SA_4_0_URL",
+    "KO_WIKIPEDIA_URL_PATTERN",
+    "WIKIPEDIA_EXCERPT_NOTE",
+    "PlaceVisitorSupplement",
+    "ProviderVisitorSupplement",
+    "TextContentLicense",
+    "TextLicenseKind",
+    "VisitorSupplementTextField",
+    "WikipediaVisitorSupplement",
+    "cc_by_sa_4_0_license",
+    "wikipedia_attribution",
     "EventDetail",
     "NoticeDetail",
     "RouteDetail",

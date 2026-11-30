@@ -22,6 +22,7 @@ Sprint 1 (본 PR#17) — minimum settings만. Provider key 등은 후속 sprint�
 
 from __future__ import annotations
 
+from importlib import metadata
 from typing import Final, Literal
 from urllib.parse import urlsplit
 
@@ -37,6 +38,19 @@ BACKUP_LAST_SUCCESS_WARN_HOURS_DEFAULT: Final[int] = 48
 
 # ``feature_load_curation_lock_wait_seconds`` 기본값 — settings 없이 만든 client도 같은 값을 쓴다.
 FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS_DEFAULT: Final[int] = 900
+
+
+WIKIMEDIA_REPOSITORY_URL: Final = "https://github.com/digitie/kor-travel-map"
+"""Wikimedia User-Agent의 연락처 — 공개 저장소 URL(개인 이메일 대신)."""
+
+
+def _default_wikimedia_user_agent() -> str:
+    """``kor-travel-map/<판> (+<공개 저장소 URL>)`` — 일반 클라이언트 이름(개인정보 없음)."""
+    try:
+        version = metadata.version("kor-travel-map")
+    except metadata.PackageNotFoundError:  # pragma: no cover — 설치 없이 소스로 돌 때
+        version = "0.2.0-dev"
+    return f"kor-travel-map/{version} (+{WIKIMEDIA_REPOSITORY_URL})"
 
 
 class KorTravelMapSettings(BaseSettings):
@@ -205,6 +219,18 @@ class KorTravelMapSettings(BaseSettings):
             "trusted-proxy 권한을 요청하지 않는다."
         ),
     )
+
+    @field_validator("wikipedia_user_agent")
+    @classmethod
+    def _wikimedia_user_agent_has_no_personal_contact(cls, value: str) -> str:
+        """User-Agent에 이메일(``@``)·제어 문자를 싣지 않는다 — 연락처는 공개 저장소 URL이다."""
+        if "@" in value:
+            raise ValueError(
+                "wikipedia_user_agent에는 이메일을 넣지 않는다(공개 저장소 URL을 쓴다)"
+            )
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+            raise ValueError("wikipedia_user_agent에 제어 문자가 있다")
+        return value.strip()
 
     @field_validator("kor_travel_geo_base_url")
     @classmethod
@@ -814,6 +840,71 @@ class KorTravelMapSettings(BaseSettings):
             "가격 추이 프록시의 transport read 상한(초). 사용자 요청 경로라 적재 fetcher(30초)보다 "
             "짧다. 연결 수립은 ``kor_travel_transport_connect_timeout_seconds``를 따른다. "
             "env ``KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_TIMEOUT_SECONDS``."
+        ),
+    )
+
+    # ── 위키백과 보조 안내(ADR-131) — 내부 테스트 단계, 정식 공개 전 재검토 ──
+    # 기본값은 "소량 수동 실행"(schedule STOPPED) 단계에 맞춘다 — 근거는 ADR-131 §7.
+    wikipedia_enabled: bool = Field(
+        default=True,
+        description=(
+            "위키백과 보조 안내 kill switch. false면 공개 상세가 즉시 "
+            "``visitor_info_supplements=[]``를 내고(읽지 않음), Dagster job "
+            "``place_wikipedia_supplements``는 외부 호출 없이 판정·요약 행을 전부 지운다(관리자 "
+            "차단 목록은 남긴다). api와 Dagster code-server가 같은 값을 읽어야 한다. env "
+            "``KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED``."
+        ),
+    )
+    wikipedia_run_place_budget: int = Field(
+        default=1000,
+        ge=1,
+        le=100_000,
+        description=(
+            "job 한 번이 새로 판정하는 장소 수 상한(우선순위: 입력 지문 바뀜 → 두 번째 관측·재판정 "
+            "요청 → 규칙 판 바뀜 → 판정 없음(원천 소개문 없는 곳 먼저) → 오래된 미매칭). 매칭된 "
+            "문서의 신선도 확인은 이 예산과 따로 매 run 전부 한다. env "
+            "``KOR_TRAVEL_MAP_WIKIPEDIA_RUN_PLACE_BUDGET``."
+        ),
+    )
+    wikipedia_unmatched_recheck_days: int = Field(
+        default=180,
+        ge=1,
+        le=3650,
+        description=(
+            "미매칭·모호 판정을 다시 판정하는 주기(일). 매칭된 장소는 주기로 재판정하지 않는다 — "
+            "입력 지문·규칙 판이 바뀌거나 재판정 요청이 있을 때만, 문서 변화는 매 run 신선도 "
+            "확인이 맡는다. env ``KOR_TRAVEL_MAP_WIKIPEDIA_UNMATCHED_RECHECK_DAYS``."
+        ),
+    )
+    wikipedia_request_interval_seconds: float = Field(
+        default=0.5,
+        ge=0.2,
+        le=10.0,
+        description=(
+            "위키백과·Wikidata 호출 사이 최소 간격(초, 직렬 호출 — Wikimedia Robot policy의 "
+            "비인증 Action API 동시성 1·초당 5건 미만). 서버가 1초 넘게 걸린 호출 뒤에는 5초를 "
+            "쉰다. env ``KOR_TRAVEL_MAP_WIKIPEDIA_REQUEST_INTERVAL_SECONDS``."
+        ),
+    )
+    wikipedia_revision_settle_hours: int = Field(
+        default=48,
+        ge=24,
+        le=72,
+        description=(
+            "이 시간보다 어린 개정판(편집)은 받지 않는다(반달리즘 회피 — 그동안 이전 요약을 "
+            "유지한다). 넘겨주기 전환도 이만큼 지난 뒤에 반영한다. env "
+            "``KOR_TRAVEL_MAP_WIKIPEDIA_REVISION_SETTLE_HOURS``."
+        ),
+    )
+    wikipedia_user_agent: str = Field(
+        default_factory=_default_wikimedia_user_agent,
+        min_length=10,
+        max_length=200,
+        description=(
+            "Wikimedia 호출 User-Agent(Wikimedia User-Agent policy). 기본값은 일반 클라이언트 "
+            "이름·판과 공개 저장소 URL이다. 이메일·개인 이름은 넣지 않는다(``@``가 있으면 "
+            "거부). Wikipedia-API가 뒤에 자기 이름을 덧붙인다. env "
+            "``KOR_TRAVEL_MAP_WIKIPEDIA_USER_AGENT``."
         ),
     )
 

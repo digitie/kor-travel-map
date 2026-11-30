@@ -1,3 +1,44 @@
+## 2026-11-30 — 위키백과 보조 안내(ADR-131) 적대 리뷰 2인 반영·#1589 위 rebase (#1587)
+
+- 배경: 2026-11-29 첫 구현(소유자 요청 "장소 상세 정보 원천에 위키백과를 추가", "PyPI Wikipedia-API를 쓰고 새
+  `python-wikimedia-api` 저장소는 만들지 않는다")에 적대 리뷰 2건. 소유자 결정 2026-11-30: 내부 테스트 단계는 소량 수동
+  실행만, schedule STOPPED, 표본 감사 뒤에 켠다. #1590·#1589(ADR-133, 462) 위로 rebase — migration은 임시로
+  `463_place_wikipedia_matches`(`down_revision=462_representative_base_writes`). #1588(463)이 먼저 머지되면 464로 재번호.
+- High — 오류 본문: 라이브러리 `geosearch`가 HTTP 200 `error` 본문을 "후보 0건"으로 읽어 matched·요약을 지웠다. httpx
+  `event_hooks`로 `/w/api.php`의 `error` 본문을 예외로 바꾸고(라이브러리·직접 호출 모두), `maxlag`·`ratelimited`·429는
+  `Retry-After`를 자르지 않고 지킨다(옛 60초 자르기 제거, 15분 넘으면 run 중단 — Robot policy). 재시도는 한곳
+  (`_WikimediaUpstream`, 라이브러리 `max_retries=0`), 연속 실패 5번이면 run 중단, 실패한 장소는 저장값 유지. matched 강등은
+  같은 입력에서 두 번 연속 관측해야 하고(`demotion_observed_at`), 빈 도입부도 두 번 관측해야 지운다. 삭제는 확정 관측이라
+  바로 지운다.
+- High — M-1 형제 문서: Jaro-Winkler 0.95가 '44호분'↔'45호분'·'동삼층석탑'↔'서삼층석탑'을 붙였다. 규칙 v2는 **정규화 후
+  정확 일치**(제목·label·alias) 또는 식별자 일치만 채택한다 — 형제를 가르는 낱말은 열린 집합이라 거부 목록은 늘 늦다.
+  괄호 꼬리 숫자·한정어가 다르면 정확 일치여도 거부(`고분 (44호분)`↔`고분 (45호분)`). 형제 차이 라벨은 감사 근거로 남긴다.
+- High — M-2 QID 충돌: 기존 보유자가 무조건 이기던 규칙을 판정 강도(식별자 > 정확)로, 같으면 둘 다
+  `ambiguous(qid_conflict)`. 충돌 행은 노린 QID를 남기고, 놓으면 상대에 재판정 요청.
+- Medium — M-3 차단 표 `place_wikipedia_blocks`(판정·기록·공개 읽기 셋이 지킴, 넣기는 runbook SQL). M-4 공개 읽기에 규칙
+  판·대상 범위 join·판정 때 이름 = 지금 이름·차단 필터, 입력 지문이 바뀐 장소를 최우선 재판정. M-5 매 run matched 전부를
+  50개씩 `prop=info|revisions`로 확인, 48시간(24~72) 안 된 판은 받지 않음, 삭제·묵은 넘겨주기는 요약 제거·재판정 요청, 받는
+  사이 판이 바뀌면 옛 요약 유지. M-6 `visitor_info_supplements` 항목을 `source` 판별 union으로
+  (`WikipediaVisitorSupplement`·`ProviderVisitorSupplement` — ADR-133 결정 3). M-7 출처 문구에 변경 표시. M-8 공개는
+  식별자·정확 일치만, 판정 방법은 공개 필드로 내지 않음(ADR-131 §2 근거).
+- 운영: constraints에 `httpx==0.28.1`·`tenacity==9.1.4`·`click==8.5.0`, pool `kor_travel_map.wikipedia`, 호출 간격 하한 0.2,
+  UA 설정값(이메일 거부), `_client`는 `finally`에서 닫음, Wikidata `Retry-After` 상한 제거, 내부 테스트 기본값(예산 1,000·
+  미매칭 재판정 180일·matched 재판정 없음), jsonb 크기 CHECK(64 KiB), `source_url` 호스트 CHECK. 공유 규칙 값은
+  `core/wikipedia_match.py`로(infra → providers 역방향 import 회피).
+- 시험: unit 매칭 48건(형제 이름·괄호 형제·별칭 정확 일치·차단·강도·판 상태 파싱·신선도 분류·호스트), Dagster 24건(오류
+  본문·maxlag 정확 대기·429 120초·15분 초과 중단·연속 실패 중단과 두 client 닫기·신선도 분기·50개 묶음·느린 응답 5초·
+  우선순위·pool), api 6건(판별 union·provider 항목), 실제 DB 12건(두 번 관측·입력 변경 즉시·QID 충돌 강도·차단·신선도·읽기
+  필터·CHECK·prune/purge, run 전체 2건 — 오류 본문 무삭제·두 번 관측 강등, 삭제·넘겨주기·판 경쟁·새 판).
+- 검증: python:3.13-slim(ruff 0.17.6·mypy --strict 3패키지·lint-imports·pytest), PostGIS 18 testcontainers, head-schema 재생성,
+  OpenAPI·admin/user-client types·계약 지문 재생성.
+
+## 2026-11-29 — 위키백과 보조 안내(ADR-131, 내부 테스트 단계) 첫 구현
+
+- 설계 중 공개 API 소량 호출(인증 없음, 일반 UA, 총 13건): Wikidata 속성 검색 4·P14061 정의 1·`wbgetclaims` 1·
+  `haswbstatement` 검색 1(0건), WDQS SPARQL 1(60초 timeout — 타일 질의 방식을 버린 근거), 숭례문 geosearch·
+  wbgetentities·info·extracts 각 1(→ Dagster 시험 fixture). 확인 사실: P14061은 항목에 거의 쓰이지 않고(숭례문 Q465345·
+  예시 Q482423 값 없음), TourAPI contentid용 Wikidata 속성은 없다 — 식별자 검색 호출은 두지 않았다.
+
 ## 2026-11-30 — ADR-133(#1589) 적대 리뷰 2인 반영 — drain poison pill·비활성 대표·배포 잠금·섞인 1건
 
 - 판정 "조건부 머지 가능"·"고친 뒤 머지". 머지 전 필수 7건 + Low 2건을 같은 브랜치에 반영, 후속 4건은 등록만.
@@ -925,6 +966,7 @@
   원인 메시지), integration `test_feature_update_transient_retry.py`(backoff·peek 숨김·상한·owner·executor 미종결·terminal
   event·sensor 경로 상한), `test_feature_update_repo.py` 재발행 API로 이관, mocked e2e `ops-pipeline.spec.ts`
   "큐 요청 실패 원인·재발행 일정". head-schema.sql·migration graph·forward-only 목록 갱신.
+
 ## 2026-11-24 — 다건 호출 provider 호출 단위 재시도·쿼터 결과 코드 분류(감사 §4 #15·§1.3 P0/P1)
 
 - 배경: `upstream_retry.py`의 설명과 달리 적용처는 KHOA 하나뿐이었다. 국가유산(행사 14달·본체 상세 ~4,000건)·

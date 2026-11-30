@@ -108,6 +108,8 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "feature_place_kor_travel_concierge_youtube_monthly_schedule": "40 3 3 * *",
     "feature_event_visitkorea_festivals_daily_schedule": "35 4 * * *",
     "feature_place_mcst_culture_monthly_schedule": "30 4 3 * *",
+    # ADR-131 — 위키백과 보조 안내(dagster `WIKIPEDIA_SCHEDULES`와 같은 값, 기본 STOPPED).
+    "place_wikipedia_supplements_monthly_schedule": "10 3 6 * *",
 }
 
 _FILE_DOWNLOAD_SCHEDULE_HINTS = {
