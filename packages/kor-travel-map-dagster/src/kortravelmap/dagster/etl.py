@@ -164,6 +164,15 @@ class DagsterFeatureLoadResult:
             metadata.update(geo_counts)
         if self.load.superseded_retired:
             metadata["superseded_retired"] = self.load.superseded_retired
+        # 대표 원천만 base를 쓴다(ADR-133) — 보조 관측으로 간 쓰기와 적재 끝 재투영 drain 결과.
+        representative_counts = {
+            "secondary_observed": self.load.secondary_observed,
+            "base_reprojected": self.load.base_reprojected,
+            "base_reprojection_skipped": self.load.base_reprojection_skipped,
+            "base_reprojection_failed": self.load.base_reprojection_failed,
+        }
+        if any(representative_counts.values()):
+            metadata.update(representative_counts)
         if not self.feature_ids_complete:
             metadata["feature_ids_truncated"] = True
         return metadata

@@ -351,6 +351,12 @@
         "460_visitor_info_provider_owned"
       ],
       "revision": "461_source_entity_withdrawal"
+    },
+    {
+      "down_revision": [
+        "461_source_entity_withdrawal"
+      ],
+      "revision": "462_representative_base_writes"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

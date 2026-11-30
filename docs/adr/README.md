@@ -1,6 +1,8 @@
 # ADR — Architecture Decision Records
 
-`kor-travel-map`의 누적 ADR. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-129.**
+`kor-travel-map`의 누적 ADR. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-134.** (129~132는 병행 PR이 예약 중 — 해수욕장·TourAPI 부가 서비스·위키백과·표준데이터 공개 파일.)
+
+- [ADR-133 — 다중 원천 Feature의 base field는 대표 원천만 쓰고, 다른 원천의 관측은 원천별로 보존해 대표가 바뀌면 다시 투영한다](133-representative-source-owns-base-fields.md) — proposed, 2026-11-29 (alembic 462; ADR-125 규칙에 철회·dataset 비활성 추가·base 쓰기 권한; ADR-126 원천↔원천 완성; 재투영 drain 항목별 실패 격리; 배포는 Manager one-shot + full writer drain; 보조 방문 안내 공개는 #1587 뒤 후속). 2026-11-30 적대 리뷰 2인 반영.
 
 - [ADR-128 — 등산로는 원천 구간이 아니라 구간을 이은 "등산 코스"를 Feature로 싣는다](128-hiking-courses-from-trail-segments.md) — proposed, 2026-11-27 (migration 없음; 구간 은퇴; 공개 `route` 요약; KNPS geometry 결함 가드).
 

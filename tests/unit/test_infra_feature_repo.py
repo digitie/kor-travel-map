@@ -287,6 +287,9 @@ async def test_existing_provider_refresh_uses_typed_field_patch(
         def one_or_none(self) -> dict[str, Any] | None:
             return self._row
 
+        def all(self) -> list[dict[str, Any]]:
+            return [] if self._row is None else [self._row]
+
     class _Result:
         def __init__(self, row: dict[str, Any] | None) -> None:
             self._row = row
@@ -330,6 +333,10 @@ async def test_existing_provider_refresh_uses_typed_field_patch(
                     }
                 )
             if "feature-curation-write" in sql:
+                return _Result(None)
+            if "link.feature_id <> CAST(:feature_id AS uuid)" in sql:
+                # ADR-133 fan-out: 이 원천이 다른 Feature에 붙지 않았다.
+                assert params["feature_id"] == self.feature_uuid
                 return _Result(None)
             raise AssertionError(f"unexpected SQL: {sql}")
 
