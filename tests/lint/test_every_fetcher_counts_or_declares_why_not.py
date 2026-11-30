@@ -121,6 +121,8 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_standard_traditional_markets",
         "fetch_standard_city_parks",
         "fetch_standard_rural_experience_villages",
+        # ADR-130 두루누비 — 목록 두 개(`_durunubi_list`)와 코스별 GPX를 호출마다 센다.
+        "fetch_tourapi_durunubi_courses",
         "fetch_visitkorea_attraction_details",
         "fetch_visitkorea_detail_ops",
         "fetch_visitkorea_festivals",
@@ -222,7 +224,9 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 페이지마다 센다.
 #: 2026-11-29 42 → 43: TourAPI 고캠핑 목록(`fetch_tourapi_gocamping_sites`, ADR-130) —
 #: `aiter_paginated_items`가 센다.
-_EXPECTED_FULLY_COUNTED: int = 43
+#: 2026-11-29 43 → 44: 두루누비 코스(`fetch_tourapi_durunubi_courses`, ADR-130) — 목록 호출과 코스별
+#: GPX 내려받기를 호출마다 센다.
+_EXPECTED_FULLY_COUNTED: int = 44
 
 
 def _module_trees() -> dict[str, ast.Module]:

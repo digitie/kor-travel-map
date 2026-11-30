@@ -3694,6 +3694,29 @@
             "handle_starttag"
           ]
         },
+        "visitkorea.durunubi.DurunubiGpxPoint": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "ele",
+            "lat",
+            "lon",
+            "model_config"
+          ]
+        },
+        "visitkorea.durunubi.DurunubiGpxTrack": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "model_config",
+            "name",
+            "point_count",
+            "segments",
+            "source_url"
+          ]
+        },
         "visitkorea.enums.AreaCode": {
           "external_bases": [
             "StrEnum"
@@ -4182,18 +4205,24 @@
             "BaseModel"
           ],
           "members": [
+            "brd_div",
             "contents",
             "course_idx",
+            "created_time",
+            "cycle",
             "distance",
             "gpx_path",
             "level",
             "model_config",
+            "modified_time",
             "name",
             "raw",
             "required_time",
             "route_idx",
             "sigun",
-            "summary"
+            "summary",
+            "tour_info",
+            "traveler_info"
           ]
         },
         "visitkorea.service_models.GoCampingItem": {
@@ -4257,6 +4286,24 @@
             "title"
           ]
         },
+        "visitkorea.service_models.PhotoGalleryItem": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "created_time",
+            "gallery_content_id",
+            "model_config",
+            "modified_time",
+            "photographer",
+            "photography_location",
+            "photography_month",
+            "raw",
+            "search_keyword",
+            "title",
+            "web_image_url"
+          ]
+        },
         "visitkorea.service_models.WellnessTourItem": {
           "external_bases": [
             "BaseModel"
@@ -4305,7 +4352,7 @@
         }
       },
       "package": "visitkorea",
-      "pinned_sha": "372b507d4b96271a1a79d6fbeac9260c0b497862"
+      "pinned_sha": "4074e2bec17986e9410bee8dfb3330e519fd38e8"
     }
   },
   "providers_without_protocols": {

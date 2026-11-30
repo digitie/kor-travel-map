@@ -69,6 +69,7 @@ from .assets import (
     run_feature_place_visitkorea_tourist_attractions,
     run_feature_route_krforest_dulle_trails,
     run_feature_route_krforest_mountain_trails,
+    run_feature_route_tourapi_durunubi_courses,
 )
 from .mcst_features import run_feature_place_mcst_culture
 from .mois_chunked_load import resolve_mois_load_plan
@@ -95,6 +96,7 @@ from .provider_fetchers import (
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
+    fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
     fetch_transport_airports,
     fetch_transport_ferry_ports,
@@ -822,6 +824,12 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         run=run_feature_route_krforest_dulle_trails,
         resources=_records("krforest_dulle_trails", fetch_krforest_dulle_trails),
         asset_key="feature_route_krforest_dulle_trails",
+    ),
+    *_operation_specs(
+        "feature_route_tourapi_durunubi_courses_job",
+        run=run_feature_route_tourapi_durunubi_courses,
+        resources=_records("tourapi_durunubi_courses", fetch_tourapi_durunubi_courses),
+        asset_key="feature_route_tourapi_durunubi_courses",
     ),
     *_operation_specs(
         "feature_notice_krforest_landslide_forecast_issues_job",

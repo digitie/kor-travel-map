@@ -74,6 +74,7 @@ from .price import PriceValue
 from .route import (
     ROUTE_TYPE_ACCESSIBLE_WALK,
     ROUTE_TYPE_CYCLING,
+    ROUTE_TYPE_CYCLING_COURSE,
     ROUTE_TYPE_DRIVE_COURSE,
     ROUTE_TYPE_FACILITY_ROAD,
     ROUTE_TYPE_FOREST_TRAIL,
@@ -202,6 +203,7 @@ __all__ = [
     "ROUTE_TYPE_FACILITY_ROAD",
     "ROUTE_TYPE_WALKING_COURSE",
     "ROUTE_TYPE_CYCLING",
+    "ROUTE_TYPE_CYCLING_COURSE",
     "ROUTE_TYPE_DRIVE_COURSE",
     "normalize_route_type",
     # Feature 본체

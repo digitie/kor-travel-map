@@ -102,7 +102,7 @@ jobs:
           # 실제 MCST 기본 factory와 native 승인형 다운로드를 MockTransport로 검사한다.
           pip install -c docker/constraints-dagster.txt "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@00a78dfdba5a1a87d87c5238ef1566621989b1ae"
           # TourAPI 관광지 replay golden(`TourItem` 실모델, #1459).
-          pip install -c docker/constraints-dagster.txt "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@372b507d4b96271a1a79d6fbeac9260c0b497862"
+          pip install -c docker/constraints-dagster.txt "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@4074e2bec17986e9410bee8dfb3330e519fd38e8"
 
       - name: Run kor-travel-map-dagster unit tests
         env:

@@ -45,6 +45,12 @@
   `…_USER_AGENT`(이메일 금지). 이미지 constraints에 `httpx`·`tenacity`·`click` 정확 핀.
 - 운영 절차 `docs/runbooks/wikipedia-supplements.md`(수동 실행·표본 감사·차단 SQL·끄기).
 
+## 2026-11-30 — 두루누비 리뷰 반영(ADR-130)
+
+- GPX 일시 실패·거리 모순으로 이번에 못 만든 두루누비 코스는 은퇴하지 않고 유지한다. 목록 `totalCount` 필수·급감 가드.
+- schedule 매월 6일 05:35 KST(관광지 적재와 분 분리)·run 상한 1시간, 비현실적 소요시간은 싣지 않는다.
+- `python-visitkorea-api` 핀 `4074e2b`(PR#25 머지 커밋).
+
 ## 2026-11-30 — TourAPI 고캠핑 리뷰 반영(ADR-130)
 
 - 고캠핑 휴장 캠핑장은 은퇴하지 않고 영업 상태(`facility_info.manage_status`)·휴무 안내("현재 휴장")로 남는다.
@@ -94,6 +100,14 @@
 - 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`(기본 true): 끄면 공개 상세가 즉시 빈 목록을 내고 다음 국가유산
   적재가 저장값에서도 지운다. 켜져 있으면 적재가 장소마다 이미지 목록 API를 1콜 더 부른다.
 - python-krheritage-api 핀 `e1b346f7` → `1dd6702d`(provider PR#13, 0.1.2 — typed `search.images()`).
+
+## 2026-11-29 — 두루누비 걷기·자전거 코스 route(ADR-130)
+
+- TourAPI 두루누비 코스(`courseList` + GPX)를 route Feature로 싣는다 — `walking_course`·`cycling_course`(신설), 거리·
+  소요시간(원천)·난이도(1/2/3)·모양(순환형)·출발/도착. dataset `tourapi_durunubi_courses`(migration `467_tourapi_durunubi_dataset`).
+- 공개 route 요약의 출발/도착은 등산 코스와 원천 방향이 있는 두루누비 코스(`payload.course_direction`)에만 낸다.
+- `python-visitkorea-api` 핀 `4074e2b`(provider PR#25 머지 커밋 — 두루누비 GPX fetch, `crsTotlRqrmHour` 수정, PR#24
+  `detailImage2` 수정 포함).
 
 ## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-130)
 

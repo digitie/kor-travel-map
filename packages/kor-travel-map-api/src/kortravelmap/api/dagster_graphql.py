@@ -90,6 +90,7 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "feature_place_krforest_arboretums_monthly_schedule": "15 4 4 * *",
     "feature_route_krforest_mountain_trails_monthly_schedule": "25 4 4 * *",
     "feature_route_krforest_dulle_trails_monthly_schedule": "35 4 4 * *",
+    "feature_route_tourapi_durunubi_courses_monthly_schedule": "45 4 6 * *",
     "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule": (
         "20 1,5,9,13,17,21 * * *"
     ),

@@ -68,6 +68,10 @@ from kortravelmap.providers.standard_data import (
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
 )
+from kortravelmap.providers.tourapi_durunubi import (
+    DurunubiCourseRecord,
+    durunubi_courses_to_bundles,
+)
 from kortravelmap.providers.tourapi_gocamping import gocamping_sites_to_bundles
 from kortravelmap.providers.transport_reference_places import (
     ferry_ports_to_bundles,
@@ -492,6 +496,56 @@ async def _convert_krforest_mountain_trails(items: Sequence[Any]) -> list[Any]:
 
 async def _convert_krforest_dulle_trails(items: Sequence[Any]) -> list[Any]:
     bundles = await dulle_trails_to_bundles(items, fetched_at=_now())
+    return [b.model_dump(mode="json") for b in bundles]
+
+
+def _tourapi_durunubi_fixture() -> Sequence[DurunubiCourseRecord]:
+    """두루누비 코스 2건(걷기 비순환·자전거 순환) — 매뉴얼 필드 이름, 값은 문자열(ADR-130)."""
+    return [
+        DurunubiCourseRecord(
+            course={
+                "routeIdx": "T_ROUTE_MNG0000000001",
+                "crsIdx": "T_CRS_MNG0000005116",
+                "crsKorNm": "남파랑길 1코스",
+                "crsDstnc": "2",
+                "crsTotlRqrmHour": "40",
+                "crsLevel": "2",
+                "crsCycle": "비순환형",
+                "brdDiv": "DNWW",
+                "sigun": "부산 남구",
+                "gpxpath": "https://www.durunubi.kr/fixture/T_CRS_MNG0000005116.gpx",
+            },
+            route={"routeIdx": "T_ROUTE_MNG0000000001", "themeNm": "남파랑길", "brdDiv": "DNWW"},
+            gpx_segments=(((129.1240, 35.1009), (129.1300, 35.1050), (129.1400, 35.1100)),),
+        ),
+        DurunubiCourseRecord(
+            course={
+                "routeIdx": "T_ROUTE_MNG0000000006",
+                "crsIdx": "T_CRS_MNG0000005461",
+                "crsKorNm": "밀양강 자전거길",
+                "crsDstnc": "3",
+                "crsTotlRqrmHour": "15",
+                "crsLevel": "1",
+                "crsCycle": "순환형",
+                "brdDiv": "DNBW",
+                "sigun": "경남 밀양시",
+                "gpxpath": "https://www.durunubi.kr/fixture/T_CRS_MNG0000005461.gpx",
+            },
+            route=None,
+            gpx_segments=(
+                (
+                    (128.7400, 35.4900),
+                    (128.7500, 35.4950),
+                    (128.7450, 35.5000),
+                    (128.7400, 35.4900),
+                ),
+            ),
+        ),
+    ]
+
+
+async def _convert_tourapi_durunubi(items: Sequence[Any]) -> list[Any]:
+    bundles = await durunubi_courses_to_bundles(items, fetched_at=_now())
     return [b.model_dump(mode="json") for b in bundles]
 
 
@@ -1193,6 +1247,14 @@ FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
         description="산림청 PBD0000031 둘레길 SHP → route Feature(C05A).",
         build_fixture=_krforest_dulle_trails_fixture,
         convert=_convert_krforest_dulle_trails,
+    ),
+    EtlFixtureEntry(
+        provider="python-visitkorea-api",
+        dataset="tourapi_durunubi_courses",
+        variant="FeatureBundle",
+        description="두루누비 걷기·자전거 코스(courseList + GPX) → route Feature (ADR-130).",
+        build_fixture=_tourapi_durunubi_fixture,
+        convert=_convert_tourapi_durunubi,
     ),
     EtlFixtureEntry(
         provider="python-krforest-api",

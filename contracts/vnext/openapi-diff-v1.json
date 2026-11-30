@@ -5,15 +5,15 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "99162095bd43b7129f3e75ba5f921fece5517660cfaa282f3a566ad98fe2c2e4"
+      "sha256": "9594a8c3dd87ca3ab9a2dd0d77ccd41dceb20511f5097008dca1f7292fe18a45"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "03b012b9b49dff0fbd0fec48e941d71b48cd2586f4e312559a512b7b4993c084"
+      "sha256": "08ed021d1fe98df7caca79d05bfe0131cdf8df22bf1cd2ca2f8518b3584a353a"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "c75e0c54f7052dbe69e5f0bbcbfdf68156551795b04dbc7440ad4ace528cde0c"
+      "sha256": "75ff85c1a4e29cffdf882113be3241943e3f5e5dfdfe4183443be6835fa75523"
     }
   },
   "revisions": [
@@ -287,6 +287,11 @@
       "date": "2026-11-29",
       "task": "ADR-130 고캠핑 캠핑장 place",
       "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `gocamping`을 더했다(고캠핑 캠핑장 place의 방문 안내 — 이미지 없음, 이용 조건 미확인 fail-closed). 기존 필드·경로 불변. PinVi user+admin 재vendor 대상이다(모르는 enum 값은 무시 — ADR-126 결정 1)."
+    },
+    {
+      "date": "2026-11-29",
+      "task": "ADR-130 두루누비 걷기·자전거 코스",
+      "change": "baseline sha256 재고정(user·service·admin). `RouteSummaryOut`의 `route_type`·`duration_basis`·`shape`·`start` **설명 문자열만** 바뀌었다 — 새 route_type 값 `walking_course`·`cycling_course`(두루누비)와 그 출발/도착 규칙을 적었다. 필드·스키마·enum 불변. PinVi user·service exact 재vendor 대상이다."
     }
   ],
   "surfaces": {

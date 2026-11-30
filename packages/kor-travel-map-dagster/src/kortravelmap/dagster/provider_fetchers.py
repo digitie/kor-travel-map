@@ -87,6 +87,7 @@ from kortravelmap.providers.kor_travel_transport import (
     require_fresh_incident_set,
 )
 from kortravelmap.providers.rest_area_food import with_rest_area_links
+from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.providers.visitkorea import festival_window_start
 from kortravelmap.providers.visitkorea_attractions import (
     TOURAPI_ACCESSIBILITY_FIELDS,
@@ -170,6 +171,8 @@ __all__ = [
     "fetch_visitkorea_tourist_attractions",
     "fetch_tourapi_photo_gallery_rows",
     "TourApiPhotoGalleryIncomplete",
+    "fetch_tourapi_durunubi_courses",
+    "DurunubiSnapshotIncomplete",
     "VisitKoreaAttractionSnapshotIncomplete",
     "VisitKoreaFestivalSnapshotIncomplete",
 ]
@@ -3275,3 +3278,159 @@ async def fetch_tourapi_gocamping_sites(
             f"TourAPI 고캠핑: 선언 {expected}건 중 고유 {len(seen)}건만 받았다 — 부분 snapshot으로 "
             "은퇴시키지 않는다."
         )
+#: 두루누비 목록 페이지 크기·상한(ADR-130). 코스 175·길 수십 건이라 한 쪽이면 끝난다 — 상한은
+#: 장부가 없는 실행(큐 runner)의 run 호출 수를 묶는 장치다(목록당 최대 이만큼).
+_DURUNUBI_PAGE_SIZE: Final = 1000
+_DURUNUBI_MAX_PAGES: Final = 3
+#: GPX를 못 받은 코스 비율이 이보다 크면 snapshot 불완전으로 멈춘다. 그 이하면 못 받은 코스는
+#: 선 없이(``gpx_failed``) 넘기고 asset이 부재 은퇴에서 뺀다(기존 코스 유지 — 2026-11-30 리뷰).
+DURUNUBI_GPX_FAILURE_RATIO_MAX: Final = 0.10
+#: GPX 동시 내려받기 수(두루누비 웹 서버 — data.go.kr 게이트웨이가 아니다).
+_DURUNUBI_GPX_CONCURRENCY: Final = 2
+#: GPX 파일 하나의 상한(초). provider 내부 timeout과 별개로 run 전체가 한 파일에 묶이지 않게
+#: 한다 — 넘으면 그 코스만 실패(유지)다.
+DURUNUBI_GPX_TIMEOUT_SECONDS: Final = 60.0
+
+
+class DurunubiSnapshotIncomplete(RuntimeError):
+    """두루누비 목록·GPX가 완전하지 않다 — 적재·은퇴 전에 멈춘다(ADR-130 공통 3·결정 14)."""
+
+
+async def _durunubi_list(
+    hub: Any,
+    operation: str,
+    id_field: str,
+    before_call: Callable[[], None] | None,
+) -> list[dict[str, Any]]:
+    """``courseList``/``routeList`` 전량.
+
+    원문 ``totalCount``가 있고(없으면 불완전 — :func:`tourapi_declared_total_count`), 페이지마다
+    같고, 고유 id 수가 선언 수와 같아야 완전하다. 호출 **직전마다** ``before_call``(하루 장부
+    예약 — 소진이면 예외).
+    """
+    rows: list[dict[str, Any]] = []
+    ids: set[str] = set()
+    declared: int | None = None
+    for page_no in range(1, _DURUNUBI_MAX_PAGES + 1):
+        if before_call is not None:
+            before_call()
+        note_upstream_request()
+        page = await hub.call(
+            "durunubi", operation, {}, page_no=page_no, num_of_rows=_DURUNUBI_PAGE_SIZE
+        )
+        items = [dict(row) for row in page.items]
+        total = tourapi_declared_total_count(
+            page, label=f"두루누비 {operation}", error=DurunubiSnapshotIncomplete
+        )
+        if declared is None:
+            declared = total
+        elif total != declared:
+            raise DurunubiSnapshotIncomplete(
+                f"두루누비 {operation}: 순회 중 totalCount가 {declared} → {total}로 바뀌었다"
+            )
+        for row in items:
+            key = str(row.get(id_field) or "").strip()
+            if key and key not in ids:
+                ids.add(key)
+                rows.append(row)
+        if len(items) < _DURUNUBI_PAGE_SIZE or len(ids) >= declared:
+            break
+    else:
+        raise DurunubiSnapshotIncomplete(
+            f"두루누비 {operation}: {_DURUNUBI_MAX_PAGES}쪽을 넘는다(선언 {declared}건)"
+        )
+    if len(ids) != declared:
+        raise DurunubiSnapshotIncomplete(
+            f"두루누비 {operation}: 선언 {declared}건 중 고유 {id_field} {len(ids)}건"
+        )
+    return rows
+
+
+def _gpx_segments(track: Any) -> tuple[tuple[tuple[float, float], ...], ...]:
+    """provider ``DurunubiGpxTrack`` → ``((lon, lat), ...)`` 세그먼트(고도는 버린다 — 2D 선)."""
+    return tuple(
+        tuple((float(point.lon), float(point.lat)) for point in segment)
+        for segment in track.segments
+    )
+
+
+async def fetch_tourapi_durunubi_courses(
+    settings: KorTravelMapSettings,
+    *,
+    before_call: Callable[[], None] | None = None,
+) -> AsyncIterator[DurunubiCourseRecord]:
+    """두루누비 코스(``courseList``) + 길(``routeList``) + 코스별 GPX → 코스 record(ADR-130).
+
+    data.go.kr 서비스키에 "한국관광공사_두루누비 정보 서비스_GW"(15101974) 활용신청이 있어야 한다.
+    목록 두 개는 data.go.kr 호출이라 ``before_call``(하루 장부 훅)을 호출마다 부른다. GPX는
+    ``python-visitkorea-api`` ``fetch_durunubi_gpx``가 두루누비 웹에서 받는다(장부에 세지 않는다,
+    파일마다 :data:`DURUNUBI_GPX_TIMEOUT_SECONDS` 상한). GPX를 못 받은 코스도 **선 없이**
+    (``gpx_failed=True``) 낸다 — 원천 목록에는 있으므로 asset이 부재 은퇴에서 빼 기존 코스를
+    유지한다. 실패 비율이 :data:`DURUNUBI_GPX_FAILURE_RATIO_MAX`를 넘으면
+    :class:`DurunubiSnapshotIncomplete`로 멈춘다. 모두 받은 뒤에 낸다.
+    """
+    api_key = _visitkorea_service_key(settings, "durunubi")
+    visitkorea = cast(Any, importlib.import_module("visitkorea"))
+    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    try:
+        courses = await _durunubi_list(hub, "courseList", "crsIdx", before_call)
+        routes = await _durunubi_list(hub, "routeList", "routeIdx", before_call)
+    finally:
+        await hub.aclose()
+    if not courses:
+        raise DurunubiSnapshotIncomplete("두루누비 courseList가 0건이다 — 못 받은 것으로 본다")
+    route_by_id = {str(row.get("routeIdx") or "").strip(): row for row in routes}
+    semaphore = asyncio.Semaphore(_DURUNUBI_GPX_CONCURRENCY)
+    failures: list[str] = []
+
+    def _failed(row: dict[str, Any], course_id: str) -> DurunubiCourseRecord:
+        failures.append(course_id)
+        return DurunubiCourseRecord(
+            course=row,
+            route=route_by_id.get(str(row.get("routeIdx") or "").strip()),
+            gpx_segments=(),
+            gpx_failed=True,
+        )
+
+    async def _one(row: dict[str, Any]) -> DurunubiCourseRecord:
+        course_id = str(row.get("crsIdx") or "").strip()
+        url = str(row.get("gpxpath") or "").strip()
+        if not url:
+            return _failed(row, course_id)
+        async with semaphore:
+            # GPX는 data.go.kr 장부에는 세지 않지만 원천 요청이므로 run 계수에는 센다.
+            note_upstream_request()
+            try:
+                track = await asyncio.wait_for(
+                    visitkorea.fetch_durunubi_gpx(url), timeout=DURUNUBI_GPX_TIMEOUT_SECONDS
+                )
+            except Exception as exc:  # noqa: BLE001 — provider 예외 계층을 import하지 않는다
+                if not failures:
+                    _LOGGER.warning(
+                        "두루누비 GPX 실패(crsIdx=%s, %s): %s",
+                        course_id,
+                        getattr(exc, "failure_kind", None),
+                        type(exc).__name__,
+                    )
+                return _failed(row, course_id)
+        return DurunubiCourseRecord(
+            course=row,
+            route=route_by_id.get(str(row.get("routeIdx") or "").strip()),
+            gpx_segments=_gpx_segments(track),
+            gpx_name=getattr(track, "name", None),
+        )
+
+    results = await asyncio.gather(*(_one(row) for row in courses))
+    if len(failures) > len(courses) * DURUNUBI_GPX_FAILURE_RATIO_MAX:
+        raise DurunubiSnapshotIncomplete(
+            f"두루누비 GPX {len(failures)}/{len(courses)}건 실패 — "
+            f"상한 {DURUNUBI_GPX_FAILURE_RATIO_MAX:.0%}을 넘는다(첫 실패 {sorted(failures)[:3]})"
+        )
+    if failures:
+        _LOGGER.warning(
+            "두루누비 GPX %d/%d건 실패 — 그 코스는 이번 run에 갱신하지 않고 유지한다",
+            len(failures),
+            len(courses),
+        )
+    for record in results:
+        yield record

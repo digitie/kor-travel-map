@@ -16,6 +16,7 @@ DAGSTER_ASSET_KOREAN_LABELS: Final[dict[str, str]] = {
     "feature_place_krforest_arboretums": "수목원",
     "feature_route_krforest_mountain_trails": "산림청 등산로",
     "feature_route_krforest_dulle_trails": "산림청 둘레길",
+    "feature_route_tourapi_durunubi_courses": "두루누비 걷기·자전거 코스(TourAPI)",
     "feature_notice_krforest_landslide_forecast_issues": "산림청 산사태 예보",
     "feature_place_standard_museums": "박물관/미술관",
     "feature_place_standard_tourist_attractions": "관광지",

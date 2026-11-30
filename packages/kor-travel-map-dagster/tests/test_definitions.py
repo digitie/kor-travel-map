@@ -240,6 +240,7 @@ _LIVE_PROVIDER_RESOURCE_KEYS = {
     "visitkorea_festivals",
     "visitkorea_tourist_attractions",
     "tourapi_gocamping",
+    "tourapi_durunubi_courses",
     "kor_travel_concierge_youtube_features",
     "mcst_culture_records",
 }

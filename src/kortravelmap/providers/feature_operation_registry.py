@@ -89,6 +89,10 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
         "feature_route_krforest_dulle_trails",
     ),
     _handler(
+        "feature_route_tourapi_durunubi_courses_job",
+        "feature_route_tourapi_durunubi_courses",
+    ),
+    _handler(
         "feature_notice_krforest_landslide_forecast_issues_job",
         "feature_notice_krforest_landslide_forecast_issues",
     ),
