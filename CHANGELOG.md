@@ -44,6 +44,12 @@
   `…_UNMATCHED_RECHECK_DAYS`(180)·`…_REQUEST_INTERVAL_SECONDS`(0.5, 하한 0.2)·`…_REVISION_SETTLE_HOURS`(48)·
   `…_USER_AGENT`(이메일 금지). 이미지 constraints에 `httpx`·`tenacity`·`click` 정확 핀.
 - 운영 절차 `docs/runbooks/wikipedia-supplements.md`(수동 실행·표본 감사·차단 SQL·끄기).
+
+## 2026-11-30 — TourAPI 고캠핑 리뷰 반영(ADR-130)
+
+- 고캠핑 휴장 캠핑장은 은퇴하지 않고 영업 상태(`facility_info.manage_status`)·휴무 안내("현재 휴장")로 남는다.
+- dedup이 캠핑장 하위 분류(0306xx)를 같은 범주로 비교한다(캠핑장 쌍은 반경 300 m).
+
 ## 2026-11-30 — TourAPI 관광사진 리뷰 반영(ADR-130)
 
 - 관광사진 매칭 후보를 관광 분류(`01`·`0303`)로 좁혔다 — 같은 이름 음식점·숙박업소에 사진이 붙지 않는다.
@@ -91,7 +97,7 @@
 
 ## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-130)
 
-- 새 dataset `tourapi_gocamping`(migration `463_tourapi_gocamping_dataset`): 고캠핑 운영 중 캠핑장을 0306 분류 place로
+- 새 dataset `tourapi_gocamping`(migration `464_tourapi_gocamping_dataset`): 고캠핑 운영 중 캠핑장을 0306 분류 place로
   주 1회 적재한다. 방문 안내(`visitor_info.source="gocamping"` — additive enum)에 소개·운영기간·부대시설·사이트 수·예약·
   애완동물 출입을 싣고 이미지는 싣지 않는다(이용 조건 미확인).
 - env `KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED`(기본 true)·`_DAILY_BUDGET`(기본 900, KST 날짜별 장부).
@@ -236,7 +242,6 @@
 - 큐 worker run: executor가 이미 `failed`로 닫은 generation은 정리 중 연결 오류가 나도 run을 실패로 끝낸다(종전에는 SUCCESS로 보이고 실패 알림이 없었다).
 - OpenAPI·migration 변경 없음.
 
-
 ## 2026-11-24 — live topic revision commit 직전 증가(alembic 458)
 
 - `ops.ops_live_topic_revisions`(provider_sync·dataset_projection·dagster_schedules)를 원본 write 시점이 아니라 그 transaction의 commit 직전에 올린다(alembic `458_live_topic_commit_bump`, 새 표 `ops.ops_live_topic_pending`). 긴 적재가 주소 finding·sync state를 쓴 뒤 commit까지 topic 행을 쥐어 PinVi POI target PUT/DELETE(503)·다른 큐 요청이 막히던 것을 없앤다. 값은 topic을 바꾼 commit당 1씩 오른다. POI target receipt(`meta.dataset_projection_revision`) 의미와 OpenAPI는 그대로다.
@@ -258,7 +263,6 @@
 ## 2026-11-24 — provider 호출 단위 재시도(감사 §4 #15)
 
 - Dagster 적재: 국가유산·산림청·TourAPI·서울 책방·표준데이터 공개 파일·concierge export·MCST·MOIS LOCALDATA·KHOA가 일시 오류(HTTP 408·425·429·5xx 일부, timeout, 연결 오류)를 그 호출 하나만 한 번 더 부른다(15초 기준 backoff + jitter, `Retry-After` 120초 초과면 재시도 안 함, run당 재시도 예산 공유). datagokr·krheritage·mois 결과 코드 `22`를 일일 쿼터로 보고 step 재시도를 끈다. API·OpenAPI·DB 변경 없음.
-
 
 ## 2026-11-23 — MCST 전환 계획 제외(`--exclude`, ADR-121 R4)
 
@@ -333,7 +337,6 @@
   Alert data-variant와 Radix data-state 검사, canonical transport/Dagster 조회 fixture를 보완했다.
 - unit427/427·lint/type/Doctor0/guard 재통과. exact 후속 checkpoint 결과를 별도로 기록한다.
 
-
 ## 2026-11-11 — common 후보6와 키 없는 지도 public mapStyle 복구
 
 - common `a14301c` / upstream `9a7a348`의 동일 tgz·원장을 설치했다. core는 1.0.1로
@@ -343,7 +346,6 @@
 - 자동완성 기존 2건과 형태 회귀 6건을 포함한 unit427/427, lint/type/build33routes/Doctor0/
   AST·원장 guard/npm tree/NextSharp 통과. n150 exact checkpoint와 최종 freeze/review/CI는 후속 gate다.
 - [후보6 검증 기록](docs/reports/common-unification-20261111.md), [산출물 출처](docs/third-party-common.md).
-
 
 ## 2026-11-11 — 관리자 common Radix/VirtualTable·지도 public API 통합 후보
 
@@ -477,7 +479,6 @@
 - 기존 actor·명령 키의 결과를 확인하고 부재인 시도를 영구 중단하는 관리자 API를 추가한다(Pinvi #668). 늦은 옛 요청이 실행되지 않으며 처리 중인 명령은 보존한다.
 - PATCH 지문이 생략 필드와 명시 NULL을 구분한다. 과거v1의 모호한 기록은 자동으로 확정하거나 다시 실행하지 않는다.
 
-
 ## 2026-11-04 — #1444 묶음 리뷰 보완
 
 - 행사 회차는 기간이 겹치지 않을 때만 다른 회차로 본다. 겹치는 기간의 날짜·장소 표기 차이는 중복 검토로 넘기고 관리자 병합을 막지 않는다.
@@ -498,7 +499,6 @@
 ## 공통 Dagster 채택 (2026-10-05)
 
 관리자 로그인·메뉴·Dagster 대시보드를 Common으로 통합하고 최근 실행 밖의 활성 job과 마지막 정상 상태를 표시한다. GraphQL 전체 timeout/본문 상한·요청별 연결, 쓰기 job runtime tags와 executor/DB 연결 제한, snapshot 8종의 100개 배치 적재를 적용했다. 관리자 summary OpenAPI/타입을 동기화했다. [가이드](docs/runbooks/common-dagster.md)를 따른다.
-
 
 본 라이브러리의 사용자 가시 변경을 기록한다. [Keep a Changelog](https://keepachangelog.com)
 형식을 따른다.
@@ -580,7 +580,6 @@
   불변식만 공용 PostGIS에서 본다(이 harness는 ADR-117에서 지웠다).
 - **FIXED (admin UI)**: 지도 cluster·geometry label·마커를 Tab과 Enter/Space로 고를 수 있다.
 - **CHANGED (CI)**: dev 의존성을 포함한 `npm audit --audit-level=high`를 다시 차단 단계로 둔다.
-
 
 ### 적재 중 관리 쓰기·장부 쓰기가 전역 protocol gate 뒤에 줄 서지 않는다 (2026-10-27, migration 434)
 
@@ -1490,7 +1489,6 @@
   route 설명에 맞췄으며 service/full spec과 admin 타입을 재생성했다. PinVi re-vendor와
   paired acceptance 전까지 관련 receipt는 `pending`으로 유지한다.
 
-
 ### T-VN-41S — snapshot admission 상한을 실측으로 맞추고 writer 무한 대기를 막는다 (2026-08-21)
 
 - **BREAKING (service API)**: `GET /v1/service/cache-target-snapshots/{system}`의 admission
@@ -1520,7 +1518,6 @@
 - `0231` — snapshot material/receipt 분리 스키마가 prod 스키마가 됐다.
 - `0232` — notice 효력 범위의 empty 상태 표현이 prod 스키마가 됐다.
 - `features` 1,008,852 / `source_records` 1,009,164 무손실, `ops` relation 71 → 72.
-
 
 ### TVN-C05 — provider catalog migration을 자연키로 옮긴다 (2026-08-21)
 
@@ -1684,7 +1681,6 @@ shim은 만들지 않는다.
 - **TEST(live)**: C7 live 스펙이 ADR-088(#966)에서 삭제된 `provider_issues` 축을 아직 검사하던
   것을 현행 계약(`dataset_issues` 단일 축 · `provider_dataset_id` 단위 max dedupe)으로 맞췄다.
   같은 삭제를 반영하지 않은 `docs/architecture/openapi-admin-contract.md`도 고쳤다.
-
 
 ### buildx runtime image source provenance (2026-08-19, T-VN-H46G)
 
@@ -5541,7 +5537,6 @@ shim은 만들지 않는다.
   - 환경변수 prefix: `KOR_TRAVEL_MAP_API_*`
   - `import-linter`에 `메인 패키지는 fastapi/uvicorn/starlette import 금지`
     계약 추가.
-
 
 - **BREAKING**: v1 코드는 `v1` 브랜치로 이동. main은 orphan으로 v2 사양 시작.
   v1 산출물은 `git checkout v1` 또는 `kor-travel-map-spec.docx` (저장소 루트

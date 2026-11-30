@@ -1,14 +1,15 @@
 """TourAPI 고캠핑 캠핑장 dataset을 provider 카탈로그에 넣는다(ADR-130 결정 10).
 
-Revision ID: 463_tourapi_gocamping_dataset
-Revises: 462_place_gallery_images
+Revision ID: 464_tourapi_gocamping_dataset
+Revises: 463_place_gallery_images
 
 왜 필요한가. 한국관광공사 "고캠핑 정보 조회서비스_GW"(공공데이터포털 15101933,
 ``GoCamping/basedList``)의 캠핑장 3천여 곳을 place Feature로 싣는다. **실행 가능 집합의 정본은 DB
 카탈로그다**(T-VN-33, ADR-088): 코드에 handler만 두면 큐와 ``POST /ops/pipeline/requests``가 그
 dataset을 모른다. 그래서 dataset·operation·scope 행을 여기서 넣는다(441과 같은 모양).
 
-번호. 462(관광사진, PR #1584) 뒤에 선다 — 461(#1575)은 main에 머지됐다(2026-11-29 재체인).
+번호. 관광사진(``place_gallery_images``, PR #1584) 뒤에 선다 — 번호는 병행 PR 머지 순서로 정해진다
+(재번호 때 ``revision``·``down_revision``·receipt head CHECK만 맞춘다).
 
 무엇을 하는가(실행 순서 = ``_UPGRADE_STATEMENTS``)
 --------------------------------------------------
@@ -34,8 +35,8 @@ from alembic import op
 
 # ruff: noqa: E501
 
-revision: str = "463_tourapi_gocamping_dataset"
-down_revision: str | Sequence[str] | None = "462_place_gallery_images"
+revision: str = "464_tourapi_gocamping_dataset"
+down_revision: str | Sequence[str] | None = "463_place_gallery_images"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -153,8 +154,9 @@ ALTER TABLE ops.application_schema_operation_receipts
         '459_feature_primary_sources',
         '460_visitor_info_provider_owned',
         '461_source_entity_withdrawal',
-        '462_place_gallery_images',
-        '463_tourapi_gocamping_dataset'
+        '462_representative_base_writes',
+        '463_place_gallery_images',
+        '464_tourapi_gocamping_dataset'
     ))
 """
 
@@ -174,7 +176,7 @@ def upgrade() -> None:
     existing = bind.execute(text(_DATASET_SQL)).first()
     if existing is not None:
         raise RuntimeError(
-            f"463_tourapi_gocamping_dataset: {PROVIDER}/{DATASET_KEY}가 이미 있다 "
+            f"{revision}: {PROVIDER}/{DATASET_KEY}가 이미 있다 "
             f"(provider_dataset_id={existing[0]}) — 일부만 적용된 DB다. 사람이 확인한 뒤 다시 돌린다."
         )
     settings = {
@@ -200,4 +202,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise RuntimeError("463_tourapi_gocamping_dataset is forward-only")
+    raise RuntimeError(f"{revision} is forward-only")
