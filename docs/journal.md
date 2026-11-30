@@ -11,9 +11,12 @@
   싣지 않고 `payload.source_duration_rejected`). kill switch·장부 소진·403·쿼터·급감은 `allow_retries=False`.
 - provider 핀 `ec5df89`(PR#25 브랜치 head — main 핀 `372b507`의 PR#24 `detailImage2` 수정을 되돌리는 회귀) → `4074e2b`(PR#25 머지
   커밋, PR#24 포함). pyproject·ci.yml·provider 표면 manifest·provider-contract.
-- migration은 #1585 뒤 임시 465(최종 467은 #1588·#1587 머지 뒤).
+- migration은 #1585 뒤 임시 465였고, 2026-12-01 #1588 머지(`cfa32dfc`) 뒤 최종 `467_tourapi_durunubi_dataset`
+  (`down_revision = 466_tourapi_gocamping_dataset`, receipt head CHECK에 460~467 모두)으로 재체인. head-schema·graph·
+  forward-only·OpenAPI·types·계약 지문은 다시 생성. 합산 기대값: provider handler 32 → 33, fetcher 계수 43 → 44.
+  재체인으로 admin frontend는 재생성 types 말고 바뀐 것이 없어 아래 e2e 결과를 그대로 쓴다.
 - admin e2e(live, 소유자 지시 2026-11-30): 세 PR의 admin frontend 변경은 재생성 `src/api/types.ts`뿐이다(소스 변경 없음).
-  WSL 격리 스택(PostGIS 2g·head 465 + 고캠핑·두루누비 fixture·관광사진 시드, API local-dev, UI 이미지 1.5g)에서 Playwright
+  WSL 격리 스택(PostGIS 2g·당시 임시 head 465 + 고캠핑·두루누비 fixture·관광사진 시드, API local-dev, UI 이미지 1.5g)에서 Playwright
   v1.64.1 컨테이너(3g, worker 1)로 파일별 실행: 새 `tourapi-extra-services.live.spec.ts` 7/7(데이터셋 그리드 두 행, 고캠핑·두루누비
   fixture 미리보기, 두루누비 Route 패널 `walking_course`·`cycling_course`, 휴장 캠핑장 active·`manage_status`, 공개 상세 관광사진
   제1유형·같은 이름 음식점 제외), `features-detail.live` 49 passed·210 skipped(표본 kind 없음), `features-list.live` 323 passed·
@@ -355,7 +358,7 @@
   정한다(선이 한 줄일 때만) — 같은 `walking_course`가 다른 원천에서 방향 없이 올 수 있어서. 소요시간이 없으면 추정하지
   않는다(18분/km는 자전거에 틀린다). 선 길이가 원천 거리와 모순되면 ADR-128 결정 6 가드로 뺀다.
 - 하루 장부: 목록 2호출만 예약(GPX는 data.go.kr가 아니라 세지 않음). 큐 runner는 장부가 없어 목록당 3쪽 상한으로만 묶인다.
-- migration `465_tourapi_durunubi_dataset`(카탈로그 행만) — 고캠핑(463) 뒤. ADR-130 세 PR은
+- migration `467_tourapi_durunubi_dataset`(카탈로그 행만, 2026-12-01 최종 번호) — 고캠핑(466) 뒤. ADR-130 세 PR은
   번호 충돌을 피하려고 관광사진 → 고캠핑 → 두루누비 한 체인으로 쌓았다(번호는 머지 순서로 정한다).
 - 공개 표면: `RouteSummaryOut` 설명만 바뀐다(필드·enum 변화 없음). 코스 소개문은 route payload라 공개되지 않는다(후속).
 

@@ -381,6 +381,12 @@
         "465_place_gallery_images"
       ],
       "revision": "466_tourapi_gocamping_dataset"
+    },
+    {
+      "down_revision": [
+        "466_tourapi_gocamping_dataset"
+      ],
+      "revision": "467_tourapi_durunubi_dataset"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

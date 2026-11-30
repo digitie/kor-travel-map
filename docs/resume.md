@@ -28,11 +28,10 @@
   Dagster `place_wikipedia_supplements` 수동 실행(소량) → 표본 감사(`docs/runbooks/wikipedia-supplements.md` §2) → 오매칭은
   차단 SQL(§3) → 감사가 끝나면 처리량 기본값 재결정·schedule 켜기.
 
-## 2026-11-29 — 두루누비 걷기·자전거 코스 route(ADR-130, migration `tourapi_durunubi_dataset`)
+## 2026-11-29 — 두루누비 걷기·자전거 코스 route(ADR-130, migration `467_tourapi_durunubi_dataset`)
 
-- `feature_route_tourapi_durunubi_courses_job`(월 1회 schedule STOPPED). 다음: 라이브러리 PR #25 머지 → 핀을 그 커밋(또는
-  #1581 detailImage2 핀과 합친 커밋)으로 → Map PR 머지 → 회전 → job 수동 1회(코스 약 175, 장부 `durunubi` 2건) → schedule 켜기.
-  migration은 관광사진(#1584) → 고캠핑(#1585) 체인 위다 — 그 순서로 머지하고 번호는 머지 뒤 정한다.
+- `feature_route_tourapi_durunubi_courses_job`(월 1회 schedule STOPPED). 다음: #1584(465) → #1585(466) → 이 PR(467) 순서로
+  머지 → 회전 → job 수동 1회(코스 약 175, 장부 `durunubi` 2건) → schedule 켜기.
 - 리뷰 반영(2026-11-30): 목록에 있지만 못 만든 코스(GPX 실패·거리 모순) 유지(`retained_source_entity_ids`), 원문 `totalCount`
   필수·급감 가드, GPX 파일 60초·run 1시간 상한, cron 05:35, 소요시간 분/km 가드, provider 핀 `4074e2b`(PR#25 머지 커밋).
 

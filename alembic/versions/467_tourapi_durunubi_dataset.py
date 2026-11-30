@@ -1,7 +1,7 @@
 """두루누비 걷기·자전거 코스 dataset을 provider 카탈로그에 넣는다(ADR-130 결정 13).
 
-Revision ID: 465_tourapi_durunubi_dataset
-Revises: 464_tourapi_gocamping_dataset
+Revision ID: 467_tourapi_durunubi_dataset
+Revises: 466_tourapi_gocamping_dataset
 
 왜 필요한가. 한국관광공사 두루누비 정보 서비스(``Durunubi``, 공공데이터포털 15101974)의 걷기길·
 자전거길 코스(``courseList`` 175건 + 코스별 GPX)를 route Feature로 싣는다. **실행 가능 집합의
@@ -37,8 +37,8 @@ from alembic import op
 
 # ruff: noqa: E501
 
-revision: str = "465_tourapi_durunubi_dataset"
-down_revision: str | Sequence[str] | None = "464_tourapi_gocamping_dataset"
+revision: str = "467_tourapi_durunubi_dataset"
+down_revision: str | Sequence[str] | None = "466_tourapi_gocamping_dataset"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -157,9 +157,11 @@ ALTER TABLE ops.application_schema_operation_receipts
         '460_visitor_info_provider_owned',
         '461_source_entity_withdrawal',
         '462_representative_base_writes',
-        '463_place_gallery_images',
-        '464_tourapi_gocamping_dataset',
-        '465_tourapi_durunubi_dataset'
+        '463_place_wikipedia_matches',
+        '464_park_village_datasets',
+        '465_place_gallery_images',
+        '466_tourapi_gocamping_dataset',
+        '467_tourapi_durunubi_dataset'
     ))
 """
 
