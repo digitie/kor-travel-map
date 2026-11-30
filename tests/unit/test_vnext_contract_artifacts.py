@@ -87,7 +87,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-126 후속 — visitor_info truncated_fields·freshness(user·admin 재고정).
     # 2026-11-29 ADR-126 개정 — unverified_images additive(user·admin baseline 재고정).
     # 2026-11-30 ADR-126 개정 — 반려동물 pet_policy·PetPolicy 제거(user·admin baseline 재고정).
-    # 2026-11-30 ADR-131 — 위키백과 보조 안내 visitor_info_supplements 판별 union(user·admin 재고정).
+    # 2026-11-30 ADR-131 — 위키백과 보조 안내 판별 union(user·admin 재고정).
     "openapi-diff-v1.json": (
         "a26d43dc9c21a1116cea5919827167953174e3e45bf395631cdeff0762e83b33"
     ),
