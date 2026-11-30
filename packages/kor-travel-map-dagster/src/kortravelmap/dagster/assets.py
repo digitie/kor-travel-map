@@ -1199,13 +1199,20 @@ async def _durunubi_course_records(context: AssetExecutionContext) -> list[Any]:
     guard = tourapi_list_call_guard(
         context, "durunubi", daily=tourapi_extra_service_daily_budget(settings, "durunubi")
     )
-    if guard is None:
-        context.log.warning(
-            "두루누비: Dagster instance가 없는 실행이라 하루 장부가 없다 — 목록 페이지 상한으로만 "
-            "묶는다."
-        )
-        return await _record_list(context, "tourapi_durunubi_courses")
-    return [record async for record in fetch_tourapi_durunubi_courses(settings, before_call=guard)]
+    try:
+        if guard is None:
+            context.log.warning(
+                "두루누비: Dagster instance가 없는 실행이라 하루 장부가 없다 — 목록 페이지 "
+                "상한으로만 묶는다."
+            )
+            return await _record_list(context, "tourapi_durunubi_courses")
+        return [
+            record async for record in fetch_tourapi_durunubi_courses(settings, before_call=guard)
+        ]
+    except Exception as exc:
+        raise tourapi_extra_service_failure(
+            "durunubi", exc, action="목록·GPX를 끝까지 받지 못했다 — 적재·은퇴하지 않는다"
+        ) from exc
 
 
 async def run_feature_route_tourapi_durunubi_courses(
@@ -1214,8 +1221,11 @@ async def run_feature_route_tourapi_durunubi_courses(
     """두루누비 걷기·자전거 코스를 route Feature로 적재한다(ADR-130 결정 13·14).
 
     kill switch가 꺼져 있으면 원천을 부르기 전에 멈춘다. 목록·GPX가 불완전하면 fetcher가 멈추고
-    (적재·은퇴 없음), 완전하면 ``retire_absent_from_snapshot``으로 적재한다 — 원천 목록에서 빠진
-    코스는 은퇴한다. 코스 출발점으로 역지오한다(산림청 코스와 같다).
+    (적재·은퇴 없음), 완전하면 ``retire_absent_from_snapshot``으로 적재한다 — **원천 목록에서
+    빠진** 코스만 은퇴한다. 목록에는 있지만 이번에 bundle로 만들지 못한 코스(GPX 일시 실패·선이
+    원천 거리와 모순)는 ``retained_source_entity_ids``로 넘겨 기존 코스를 유지한다(2026-11-30
+    리뷰). 부재 은퇴가 직전 대비 20% 넘게 줄이면 급감 가드가 적재째 되감는다. 코스 출발점으로
+    역지오한다(산림청 코스와 같다).
     """
     require_tourapi_extra_service_enabled(KorTravelMapSettings(), "durunubi")
     records = await _durunubi_course_records(context)
@@ -1232,17 +1242,33 @@ async def run_feature_route_tourapi_durunubi_courses(
         raise Failure(
             description="두루누비 코스가 0건이다 — 기존 코스를 전부 은퇴시키지 않도록 멈춘다."
         )
-    context.log.info(f"두루누비 코스: 원천 {len(records)}건 → 적재 {len(bundles)}건")
-    return await _load(
-        context,
-        provider=VISITKOREA_PROVIDER_NAME,
-        dataset_key=DATASET_KEY_TOURAPI_DURUNUBI_COURSES,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        source_entity_type=DURUNUBI_COURSE_ENTITY_TYPE,
-        retire_absent_from_snapshot=True,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
+    loaded_ids = {bundle.source_record.source_entity_id for bundle in bundles}
+    retained = {
+        course_id
+        for course_id in (str(getattr(record, "course_id", "") or "") for record in records)
+        if course_id and course_id not in loaded_ids
+    }
+    context.log.info(
+        f"두루누비 코스: 원천 {len(records)}건 → 적재 {len(bundles)}건, 유지(이번에 못 만든 코스) "
+        f"{len(retained)}건"
     )
+    try:
+        return await _load(
+            context,
+            provider=VISITKOREA_PROVIDER_NAME,
+            dataset_key=DATASET_KEY_TOURAPI_DURUNUBI_COURSES,
+            bundles=bundles,
+            authoritative_snapshot_complete=True,
+            source_entity_type=DURUNUBI_COURSE_ENTITY_TYPE,
+            retire_absent_from_snapshot=True,
+            retained_source_entity_ids=retained,
+            absent_retire_guard=tourapi_extra_snapshot_guard(context),
+            geo_applied=GeoApplied(reverse=True, geocode=False),
+        )
+    except SnapshotShrinkRefused as exc:
+        raise tourapi_extra_service_failure(
+            "durunubi", exc, action="부재 은퇴가 직전보다 크게 줄인다 — 적재째 되감았다"
+        ) from exc
 
 
 @asset(

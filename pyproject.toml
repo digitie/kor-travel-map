@@ -127,9 +127,11 @@ providers = [
   # ── visitkorea TourAPI ─────────────────────────────────────────────────
   # 관광지·문화시설·레포츠 place(#1459)와 축제·행사 event의 1차 source다. 축제는 2026-11-10부터
   # TourAPI가 유일한 원천이다(표준데이터 축제·이름 매칭 enrichment는 퇴역, migration 449).
-  # `ec5df89` 상향(2026-11-29, provider PR#25 브랜치 head): 두루누비 GPX `fetch_durunubi_gpx`
-  # (ADR-130 결정 14)·`DurunubiCourseItem.required_time` = `crsTotlRqrmHour` 수정.
-  "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@ec5df8986b1b63fe17abfcad705761d112f411e9",
+  # `4074e2b` 상향(2026-11-30, provider PR#25 머지 커밋): 두루누비 GPX `fetch_durunubi_gpx`
+  # (ADR-130 결정 14)·`DurunubiCourseItem.required_time` = `crsTotlRqrmHour` 수정. 머지 커밋은
+  # PR#24 `detailImage2` 수정(main 핀이던 `372b507`)을 포함한다 — PR 브랜치 head `ec5df89`는
+  # 그 수정 전에서 갈라져 `372b507`을 되돌리는 회귀였다.
+  "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@4074e2bec17986e9410bee8dfb3330e519fd38e8",
   #
   # ── Sprint 3 — knps / krforest_trails / krheritage ──────────────────────
   # python-knps-api: keyless file dataset client (ADR-028 + amendment 2026-05-25).

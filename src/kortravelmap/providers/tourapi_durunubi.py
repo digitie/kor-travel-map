@@ -16,7 +16,9 @@ ADR-128 코스 모델을 그대로 쓴다(코스 하나 = 원천이 정한 코�
 - 거리 = 선의 WGS84 측지 길이. 원천 ``crsDstnc``(km)는 ``payload.source_distance_m``(검증값)이다.
   선 길이가 원천 거리와 모순되면(ADR-128 결정 6 기준) 그 코스는 싣지 않는다.
 - 소요시간 = ``crsTotlRqrmHour``(분, ``duration_basis='source'``). 없으면 비워 둔다 — 걷기 기준
-  추정치(18분/km)는 자전거 코스에 맞지 않는다.
+  추정치(18분/km)는 자전거 코스에 맞지 않는다. 거리 대비 분/km가 구분별 타당 범위
+  (:data:`_MINUTES_PER_KM_RANGE` — 걷기 5~60, 자전거 1~20) 밖이면 단위 오류로 보고 싣지 않는다
+  (``payload.source_duration_rejected``에 원값을 남긴다).
 - 난이도 = ``crsLevel`` 1/2/3 → ``easy``/``moderate``/``hard``(매뉴얼이 1:하/2:중/3:상으로
   정의한다). 모양 = ``crsCycle`` 순환형 → ``loop``, 비순환형 → ``path``(원천 값이 없으면 선의
   시종점 거리로 판정하고 ``shape_basis='geometry'``).
@@ -97,6 +99,13 @@ _MARKER_COLOR: Final[str] = "P-06"
 _DIFFICULTY: Final[dict[str, str]] = {"1": "easy", "2": "moderate", "3": "hard"}
 _SHAPE: Final[dict[str, Literal["loop", "path"]]] = {"순환형": "loop", "비순환형": "path"}
 
+#: 소요시간 타당 범위(분/km) — 걷기 3~4 km/h(15~20분/km)·자전거 10~25 km/h(2.4~6분/km)를
+#: 넉넉히 감싼다. 밖이면 시간·분 단위 혼동이나 입력 오류다(2026-11-30 리뷰).
+_MINUTES_PER_KM_RANGE: Final[dict[str, tuple[float, float]]] = {
+    _WALKING: (5.0, 60.0),
+    _CYCLING: (1.0, 20.0),
+}
+
 _SEGMENT_JOIN_MAX_M: Final[float] = 50.0
 """GPX 세그먼트 사이 틈이 이보다 작으면 한 선으로 잇는다(기록기 끊김)."""
 _LOOP_CLOSE_MAX_M: Final[float] = 100.0
@@ -107,12 +116,17 @@ Point = tuple[float, float]
 
 @dataclass(frozen=True, slots=True)
 class DurunubiCourseRecord:
-    """fetcher가 모은 코스 1건 — 목록 원문 행 + 길 원문 행 + GPX 점(``(lon, lat)``)."""
+    """fetcher가 모은 코스 1건 — 목록 원문 행 + 길 원문 행 + GPX 점(``(lon, lat)``).
+
+    ``gpx_failed``면 GPX를 이번에 못 받은 코스다(선이 비어 있다) — 변환은 bundle을 만들지 않고,
+    asset은 원천 목록에 있었으므로 부재 은퇴에서 뺀다(기존 코스 유지).
+    """
 
     course: Mapping[str, Any]
     route: Mapping[str, Any] | None
     gpx_segments: tuple[tuple[Point, ...], ...]
     gpx_name: str | None = None
+    gpx_failed: bool = False
 
     @property
     def course_id(self) -> str:
@@ -183,6 +197,15 @@ def _gpx_digest(segments: Sequence[Sequence[Point]]) -> dict[str, Any]:
     }
 
 
+def _plausible_duration(minutes: int, *, division: str, distance_m: float) -> bool:
+    """원천 소요시간(분)이 거리 대비 구분별 분/km 범위 안인가(거리 0이면 판정하지 않는다)."""
+    if distance_m <= 0:
+        return True
+    low, high = _MINUTES_PER_KM_RANGE[division]
+    per_km = minutes / (distance_m / 1000.0)
+    return low <= per_km <= high
+
+
 async def _address(
     start: Point, geometry: LineString | MultiLineString, reverse_geocoder: ReverseGeocoder | None
 ) -> Address | None:
@@ -235,6 +258,11 @@ async def _course_bundle(
         shape_basis = "geometry"
     minutes = _number(record.course.get("crsTotlRqrmHour"))
     duration = max(1, round(minutes)) if minutes else None
+    duration_rejected = None
+    if duration is not None and not _plausible_duration(
+        duration, division=division, distance_m=source_distance_m or length_m
+    ):
+        duration_rejected, duration = duration, None
     level = _text(record.course.get("crsLevel"))
     route_name = _text((record.route or {}).get("themeNm"))
     raw_data: dict[str, Any] = {
@@ -278,6 +306,8 @@ async def _course_bundle(
     }
     if duration is not None:
         payload["duration_basis"] = "source"
+    if duration_rejected is not None:
+        payload["source_duration_rejected"] = duration_rejected
     if directed:
         payload["course_direction"] = DURUNUBI_COURSE_DIRECTION
     address = await _address(start, geometry, reverse_geocoder)

@@ -98,6 +98,13 @@ class FeatureLoadScheduleSpec:
     run_config: Mapping[str, Any] | None = None
     coalesce_active_runs: bool = False
     max_runtime_seconds: int | None = None
+    hard_runtime_seconds: int | None = None
+    """pool 안 적재 run의 Dagster run 상한(``dagster/max_runtime``)만 줄인다.
+
+    :attr:`max_runtime_seconds`는 "지연되면 안 되는 freshness 민감 job" 분류이기도 해서(그런 job은
+    ``GEO_HEAVY_POOL``에서 빠진다 — ``tests/lint/test_geo_heavy_assets_declare_the_pool.py``)
+    pool에 남는 적재의 짧은 상한은 이 칸으로 준다(두루누비 GPX — ADR-130 결정 14).
+    """
     execution_scopes: tuple[DeclaredExecutionScope, ...] = ()
     """이 job의 run이 실행하는 scope 선언 (비면 operation의 실행 가능 scope 전체).
 
@@ -341,8 +348,11 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_route_tourapi_durunubi_courses,
         job_name="feature_route_tourapi_durunubi_courses_job",
         schedule_name="feature_route_tourapi_durunubi_courses_monthly_schedule",
-        # 코스 175건·길 목록 2호출 + GPX 175파일(ADR-130). 원천 갱신이 드물어 월 1회.
-        cron_schedule="45 4 6 * *",
+        # 코스 175건·길 목록 2호출 + GPX 175파일(ADR-130). 원천 갱신이 드물어 월 1회. 04:45는
+        # 관광지 매일 적재와 같은 분이라 05:35로 비킨다(2026-11-30 리뷰). GPX 175파일(파일당
+        # 60초 상한, 동시 2)이 길게 늘어져도 pool을 반나절 쥐지 않게 run 상한 1시간.
+        cron_schedule="35 5 6 * *",
+        hard_runtime_seconds=3_600,
         description="두루누비 걷기·자전거 코스 route Feature 월 1회 적재(ADR-130).",
     ),
     FeatureLoadScheduleSpec(
@@ -581,15 +591,21 @@ def _execution_scope_tags(spec: FeatureLoadScheduleSpec) -> dict[str, str]:
     return {EXECUTION_SCOPES_TAG: encode_execution_scopes(spec.execution_scopes)}
 
 
+def _run_cap_seconds(spec: FeatureLoadScheduleSpec) -> int | None:
+    """run 상한 — freshness 상한이 우선, 없으면 pool 안 적재의 짧은 상한."""
+    return spec.max_runtime_seconds or spec.hard_runtime_seconds
+
+
 def _feature_load_definition_tags(spec: FeatureLoadScheduleSpec) -> dict[str, str]:
-    tags = RecoveryPolicy(max_runtime_seconds=spec.max_runtime_seconds or 21_600).tags(
+    cap = _run_cap_seconds(spec)
+    tags = RecoveryPolicy(max_runtime_seconds=cap or 21_600).tags(
         project="map", job_name=spec.job_name
     )
     tags["kor_travel_map.operation_key"] = spec.job_name
     tags.update(_execution_scope_tags(spec))
     tags.update(run_priority_tags(spec.job_name))
-    if spec.max_runtime_seconds is not None:
-        tags[MAX_RUNTIME_SECONDS_TAG] = str(spec.max_runtime_seconds)
+    if cap is not None:
+        tags[MAX_RUNTIME_SECONDS_TAG] = str(cap)
     return tags
 
 
@@ -602,8 +618,9 @@ def _feature_load_schedule_tags(
         "kor_travel_map.timezone": KST_TIMEZONE,
     }
     tags.update(_execution_scope_tags(spec))
-    if spec.max_runtime_seconds is not None:
-        tags[MAX_RUNTIME_SECONDS_TAG] = str(spec.max_runtime_seconds)
+    cap = _run_cap_seconds(spec)
+    if cap is not None:
+        tags[MAX_RUNTIME_SECONDS_TAG] = str(cap)
     return tags
 
 

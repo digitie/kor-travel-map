@@ -100,7 +100,8 @@
 - TourAPI 두루누비 코스(`courseList` + GPX)를 route Feature로 싣는다 — `walking_course`·`cycling_course`(신설), 거리·
   소요시간(원천)·난이도(1/2/3)·모양(순환형)·출발/도착. dataset `tourapi_durunubi_courses`(migration `464`).
 - 공개 route 요약의 출발/도착은 등산 코스와 원천 방향이 있는 두루누비 코스(`payload.course_direction`)에만 낸다.
-- `python-visitkorea-api` 핀 `ec5df89`(두루누비 GPX fetch, `crsTotlRqrmHour` 수정).
+- `python-visitkorea-api` 핀 `4074e2b`(provider PR#25 머지 커밋 — 두루누비 GPX fetch, `crsTotlRqrmHour` 수정, PR#24
+  `detailImage2` 수정 포함).
 
 ## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-130)
 

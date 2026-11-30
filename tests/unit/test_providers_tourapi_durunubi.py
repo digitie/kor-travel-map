@@ -191,3 +191,30 @@ async def test_reverse_geocode_falls_back_to_midpoint() -> None:
     assert bundle.feature.address.bjd_code == "2629010100"
     # 좌표는 출발점 그대로다.
     assert bundle.feature.coord == Coordinate(lon=Decimal("129.124"), lat=Decimal("35.1009"))
+
+
+@pytest.mark.parametrize(
+    ("minutes", "division"),
+    [("2", "DNWW"), ("1440", "DNWW"), ("90", "DNBW")],  # 1·720분/km 걷기, 45분/km 자전거
+)
+async def test_implausible_source_duration_is_rejected(minutes: str, division: str) -> None:
+    (bundle,) = await durunubi_courses_to_bundles(
+        [_record(crsTotlRqrmHour=minutes, brdDiv=division)], fetched_at=_AT
+    )
+    detail = bundle.feature.detail
+    assert detail.expected_duration_minutes is None
+    assert "duration_basis" not in detail.payload
+    assert detail.payload["source_duration_rejected"] == int(minutes)
+
+
+async def test_plausible_cycling_duration_is_kept() -> None:
+    (bundle,) = await durunubi_courses_to_bundles(
+        [_record(crsTotlRqrmHour="8", brdDiv="DNBW")], fetched_at=_AT
+    )
+    assert bundle.feature.detail.expected_duration_minutes == 8  # 4분/km
+    assert "source_duration_rejected" not in bundle.feature.detail.payload
+
+
+async def test_a_course_whose_gpx_failed_yields_no_bundle() -> None:
+    failed = DurunubiCourseRecord(course=_course(), route=None, gpx_segments=(), gpx_failed=True)
+    assert await durunubi_courses_to_bundles([failed], fetched_at=_AT) == []

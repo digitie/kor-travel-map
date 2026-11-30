@@ -2,18 +2,21 @@
 
 fetcher 테스트는 ``visitkorea`` 모듈 대역을 심는다. 대역 이름·인자는 실물과 같다
 (``visitkorea/hub.py``: ``TourApiHubClient.call(service, operation, params, *, page_no,
-num_of_rows)`` → ``Page``(``items``·``total_count``); ``visitkorea/durunubi.py``:
+num_of_rows)`` → ``Page``(``items``·``total_count``·``raw`` 원문 body — 원문에 ``totalCount``가
+없으면 provider는 ``total_count``를 받은 행 수로 채운다); ``visitkorea/durunubi.py``:
 ``fetch_durunubi_gpx(url)`` → ``DurunubiGpxTrack``(``name``·``segments`` of ``lon/lat/ele``)).
 """
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 from dagster import DagsterInstance, Failure
+from kortravelmap.core.snapshot_shrink import DEFAULT_SNAPSHOT_SHRINK_GUARD
 from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import SecretStr
@@ -46,6 +49,7 @@ class _Hub:
     courses: list[dict[str, Any]] = []
     routes: list[dict[str, Any]] = [{"routeIdx": "T_ROUTE_MNG0000000001", "themeNm": "남파랑길"}]
     total_override: int | None = None
+    omit_total = False
 
     def __init__(self, service_key: str | None = None, **_: Any) -> None:
         self.calls: list[tuple[str, str, int, int]] = []
@@ -66,9 +70,13 @@ class _Hub:
         rows = type(self).courses if operation == "courseList" else type(self).routes
         start = (page_no - 1) * num_of_rows
         total = type(self).total_override if operation == "courseList" else None
+        declared = total if total is not None else len(rows)
+        page_rows = tuple(rows[start : start + num_of_rows])
+        raw: dict[str, Any] = {} if type(self).omit_total else {"totalCount": str(declared)}
         return SimpleNamespace(
-            items=tuple(rows[start : start + num_of_rows]),
-            total_count=total if total is not None else len(rows),
+            items=page_rows,
+            total_count=len(page_rows) if type(self).omit_total else declared,
+            raw=raw,
         )
 
     async def aclose(self) -> None:
@@ -76,9 +84,12 @@ class _Hub:
 
 
 _GPX_FAILS: set[str] = set()
+_GPX_SLOW: set[str] = set()
 
 
 async def _fetch_gpx(url: str) -> Any:
+    if url in _GPX_SLOW:
+        await asyncio.sleep(5)
     if url in _GPX_FAILS:
         error = RuntimeError("gpx down")
         error.failure_kind = "server"  # type: ignore[attr-defined]
@@ -100,7 +111,9 @@ def fake_visitkorea(monkeypatch: pytest.MonkeyPatch) -> None:
     _Hub.instances = []
     _Hub.courses = [_course(i) for i in range(20)]
     _Hub.total_override = None
+    _Hub.omit_total = False
     _GPX_FAILS.clear()
+    _GPX_SLOW.clear()
     monkeypatch.setenv("KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY", "service-key")
     module = ModuleType("visitkorea")
     module.__dict__["TourApiHubClient"] = _Hub
@@ -138,11 +151,32 @@ async def test_budget_exhaustion_stops_before_the_next_call() -> None:
     assert hub.closed
 
 
-async def test_gpx_failures_within_ten_percent_drop_only_those_courses() -> None:
+async def test_gpx_failures_within_ten_percent_are_kept_for_retention() -> None:
+    # GPX를 못 받은 코스도 목록에는 있다 — 선 없이(gpx_failed) 넘겨 asset이 부재 은퇴에서 뺀다.
+    # (종전 동작 "그 코스만 빠진다"는 다음 적재에서 은퇴로 이어졌다 — 2026-11-30 리뷰.)
     _GPX_FAILS.update({"https://www.durunubi.kr/3.gpx", "https://www.durunubi.kr/7.gpx"})
     records = await _collect()
-    assert len(records) == 18
-    assert {r.course_id for r in records}.isdisjoint({"T_CRS_0003", "T_CRS_0007"})
+    assert len(records) == 20
+    failed = {r.course_id for r in records if r.gpx_failed}
+    assert failed == {"T_CRS_0003", "T_CRS_0007"}
+    assert all(r.gpx_segments == () for r in records if r.gpx_failed)
+
+
+async def test_a_slow_gpx_file_times_out_as_a_kept_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kortravelmap.dagster import provider_fetchers
+
+    monkeypatch.setattr(provider_fetchers, "DURUNUBI_GPX_TIMEOUT_SECONDS", 0.05)
+    _GPX_SLOW.add("https://www.durunubi.kr/5.gpx")
+    records = await _collect()
+    assert {r.course_id for r in records if r.gpx_failed} == {"T_CRS_0005"}
+
+
+async def test_a_course_list_without_total_count_is_incomplete() -> None:
+    _Hub.omit_total = True
+    with pytest.raises(DurunubiSnapshotIncomplete, match="totalCount가 없다"):
+        await _collect()
 
 
 async def test_gpx_failures_over_ten_percent_fail_the_snapshot() -> None:
@@ -198,6 +232,67 @@ async def test_asset_without_ledger_uses_the_resource_records() -> None:
 async def test_kill_switch_stops_before_any_call(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_DURUNUBI_ENABLED", "false")
     context = _context(instance=DagsterInstance.ephemeral(), resource_records=[])
-    with pytest.raises(Failure, match="ENABLED=false"):
+    with pytest.raises(Failure, match="ENABLED=false") as raised:
         await assets.run_feature_route_tourapi_durunubi_courses(context)
+    assert raised.value.allow_retries is False
     assert _Hub.instances == []
+
+
+async def test_spent_day_fails_without_step_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_DURUNUBI_DAILY_BUDGET", "0")
+    context = _context(instance=DagsterInstance.ephemeral(), resource_records=[])
+    with pytest.raises(Failure, match="하루 상한") as raised:
+        await assets._durunubi_course_records(context)
+    assert raised.value.allow_retries is False
+    assert raised.value.metadata["terminal_reason"].value == "daily_budget_exhausted"
+
+
+async def test_courses_not_built_this_run_are_retained_not_retired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GPX 실패·선/원천 거리 모순으로 bundle이 없는 코스는 ``retained_source_entity_ids``다."""
+
+    from datetime import UTC, datetime
+
+    contradicting = _course(9) | {"crsDstnc": "500"}  # 0.7 km 선이 500 km라고 한다
+    records = [
+        DurunubiCourseRecord(
+            course=_course(1),
+            route=None,
+            gpx_segments=(((129.124, 35.1009), (129.13, 35.105)),),
+        ),
+        DurunubiCourseRecord(course=_course(2), route=None, gpx_segments=(), gpx_failed=True),
+        DurunubiCourseRecord(
+            course=contradicting,
+            route=None,
+            gpx_segments=(((129.124, 35.1009), (129.13, 35.105)),),
+        ),
+    ]
+    loaded: list[dict[str, Any]] = []
+
+    async def _records(_context: Any) -> list[Any]:
+        return records
+
+    async def _fetched_at(_context: Any) -> Any:
+        return datetime(2026, 11, 30, tzinfo=UTC)
+
+    async def _transform(_context: Any, transform: Any, items: Any, /, **kwargs: Any) -> Any:
+        kwargs.pop("reverse_geocoder", None)
+        return await transform(list(items), **kwargs)
+
+    async def _load(_context: Any, **kwargs: Any) -> Any:
+        loaded.append(kwargs)
+        return "loaded"
+
+    monkeypatch.setattr(assets, "_durunubi_course_records", _records)
+    monkeypatch.setattr(assets, "_fetched_at", _fetched_at)
+    monkeypatch.setattr(assets, "_transform_reusing_geo", _transform)
+    monkeypatch.setattr(assets, "_reverse_geocoder", lambda _context: None)
+    monkeypatch.setattr(assets, "_load", _load)
+    context = _context(instance=DagsterInstance.ephemeral(), resource_records=[])
+    assert await assets.run_feature_route_tourapi_durunubi_courses(context) == "loaded"
+    (call,) = loaded
+    assert [b.source_record.source_entity_id for b in call["bundles"]] == ["T_CRS_0001"]
+    assert call["retained_source_entity_ids"] == {"T_CRS_0002", "T_CRS_0009"}
+    assert call["retire_absent_from_snapshot"] is True
+    assert call["absent_retire_guard"] is DEFAULT_SNAPSHOT_SHRINK_GUARD
