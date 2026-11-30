@@ -57,6 +57,7 @@ from .assets import (
     feature_place_visitkorea_tourist_attractions,
     feature_route_krforest_dulle_trails,
     feature_route_krforest_mountain_trails,
+    feature_route_tourapi_durunubi_courses,
 )
 from .feature_operation_tracking import (
     EXECUTION_SCOPES_TAG,
@@ -335,6 +336,14 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         schedule_name="feature_route_krforest_dulle_trails_monthly_schedule",
         cron_schedule="35 4 4 * *",
         description="산림청 둘레길 route Feature 월 1회 적재(C05A).",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_route_tourapi_durunubi_courses,
+        job_name="feature_route_tourapi_durunubi_courses_job",
+        schedule_name="feature_route_tourapi_durunubi_courses_monthly_schedule",
+        # 코스 175건·길 목록 2호출 + GPX 175파일(ADR-130). 원천 갱신이 드물어 월 1회.
+        cron_schedule="45 4 6 * *",
+        description="두루누비 걷기·자전거 코스 route Feature 월 1회 적재(ADR-130).",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_notice_krforest_landslide_forecast_issues,

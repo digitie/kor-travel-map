@@ -167,6 +167,11 @@ from kortravelmap.providers.standard_data import (
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
 )
+from kortravelmap.providers.tourapi_durunubi import (
+    DATASET_KEY_TOURAPI_DURUNUBI_COURSES,
+    DURUNUBI_COURSE_ENTITY_TYPE,
+    durunubi_courses_to_bundles,
+)
 from kortravelmap.providers.tourapi_gocamping import (
     DATASET_KEY_TOURAPI_GOCAMPING,
     GOCAMPING_ENTITY_TYPE,
@@ -220,6 +225,7 @@ from .feature_operation_tracking import (
 from .geo_reuse import transform_reusing_stored_geo
 from .mois_chunked_load import MoisLoadPlan, load_mois_license_records_chunked
 from .provider_fetchers import (
+    fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
     fetch_visitkorea_attraction_details,
     fetch_visitkorea_detail_ops,
@@ -1181,6 +1187,74 @@ async def feature_route_krforest_dulle_trails(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
     return await run_tracked_feature_asset(context, run_feature_route_krforest_dulle_trails)
+
+
+async def _durunubi_course_records(context: AssetExecutionContext) -> list[Any]:
+    """두루누비 코스 record — Dagster run이면 하루 장부 훅을 걸고 직접 받는다(ADR-130).
+
+    장부가 없는 실행(큐 runner의 직접 context)은 resource record(같은 fetcher, 훅 없음)를 쓴다 —
+    목록 두 개가 각각 :data:`~.provider_fetchers._DURUNUBI_MAX_PAGES`쪽으로 묶인다.
+    """
+    settings = KorTravelMapSettings()
+    guard = tourapi_list_call_guard(
+        context, "durunubi", daily=tourapi_extra_service_daily_budget(settings, "durunubi")
+    )
+    if guard is None:
+        context.log.warning(
+            "두루누비: Dagster instance가 없는 실행이라 하루 장부가 없다 — 목록 페이지 상한으로만 "
+            "묶는다."
+        )
+        return await _record_list(context, "tourapi_durunubi_courses")
+    return [record async for record in fetch_tourapi_durunubi_courses(settings, before_call=guard)]
+
+
+async def run_feature_route_tourapi_durunubi_courses(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    """두루누비 걷기·자전거 코스를 route Feature로 적재한다(ADR-130 결정 13·14).
+
+    kill switch가 꺼져 있으면 원천을 부르기 전에 멈춘다. 목록·GPX가 불완전하면 fetcher가 멈추고
+    (적재·은퇴 없음), 완전하면 ``retire_absent_from_snapshot``으로 적재한다 — 원천 목록에서 빠진
+    코스는 은퇴한다. 코스 출발점으로 역지오한다(산림청 코스와 같다).
+    """
+    require_tourapi_extra_service_enabled(KorTravelMapSettings(), "durunubi")
+    records = await _durunubi_course_records(context)
+    fetched_at = await _fetched_at(context)
+    bundles = await _transform_reusing_geo(
+        context,
+        durunubi_courses_to_bundles,
+        records,
+        fetched_at=fetched_at,
+        reverse_geocoder=_reverse_geocoder(context),
+    )
+    _refuse_empty_conversion(bundles, records, replay=False, label="두루누비 코스")
+    if not bundles:
+        raise Failure(
+            description="두루누비 코스가 0건이다 — 기존 코스를 전부 은퇴시키지 않도록 멈춘다."
+        )
+    context.log.info(f"두루누비 코스: 원천 {len(records)}건 → 적재 {len(bundles)}건")
+    return await _load(
+        context,
+        provider=VISITKOREA_PROVIDER_NAME,
+        dataset_key=DATASET_KEY_TOURAPI_DURUNUBI_COURSES,
+        bundles=bundles,
+        authoritative_snapshot_complete=True,
+        source_entity_type=DURUNUBI_COURSE_ENTITY_TYPE,
+        retire_absent_from_snapshot=True,
+        geo_applied=GeoApplied(reverse=True, geocode=False),
+    )
+
+
+@asset(
+    group_name="features_route",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"tourapi_durunubi_courses"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_route_tourapi_durunubi_courses(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_route_tourapi_durunubi_courses)
 
 
 async def run_feature_notice_krforest_landslide_forecast_issues(
@@ -2691,6 +2765,7 @@ FEATURE_LOAD_ASSETS: Final = [
     feature_place_krforest_arboretums,
     feature_route_krforest_mountain_trails,
     feature_route_krforest_dulle_trails,
+    feature_route_tourapi_durunubi_courses,
     feature_notice_krforest_landslide_forecast_issues,
     feature_place_standard_museums,
     feature_place_standard_tourist_attractions,

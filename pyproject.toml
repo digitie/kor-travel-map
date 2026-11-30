@@ -127,7 +127,9 @@ providers = [
   # ── visitkorea TourAPI ─────────────────────────────────────────────────
   # 관광지·문화시설·레포츠 place(#1459)와 축제·행사 event의 1차 source다. 축제는 2026-11-10부터
   # TourAPI가 유일한 원천이다(표준데이터 축제·이름 매칭 enrichment는 퇴역, migration 449).
-  "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@372b507d4b96271a1a79d6fbeac9260c0b497862",
+  # `ec5df89` 상향(2026-11-29, provider PR#25 브랜치 head): 두루누비 GPX `fetch_durunubi_gpx`
+  # (ADR-130 결정 14)·`DurunubiCourseItem.required_time` = `crsTotlRqrmHour` 수정.
+  "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@ec5df8986b1b63fe17abfcad705761d112f411e9",
   #
   # ── Sprint 3 — knps / krforest_trails / krheritage ──────────────────────
   # python-knps-api: keyless file dataset client (ADR-028 + amendment 2026-05-25).

@@ -190,7 +190,7 @@
       },
       "pinvi_snapshot_receipt": {
         "state": "pending",
-        "map_service_openapi_sha256": "c75e0c54f7052dbe69e5f0bbcbfdf68156551795b04dbc7440ad4ace528cde0c",
+        "map_service_openapi_sha256": "75ff85c1a4e29cffdf882113be3241943e3f5e5dfdfe4183443be6835fa75523",
         "pinvi_service_vendor_sha256": "e1152a058e176f4f3aaeb4bb0965434f657601639786463f873ac82c6f3018eb",
         "blocking_reason": "T-VN-41S added the reachable generic snapshot 410 and corrected the admission ceilings. PinVi #465 merged the exact service/full-admin vendor; Docker-manager v5 pinset and isolated paired acceptance remain before this pending receipt can be promoted. PR #1414의 전용 관리자 Feature GET 두 경로를 service/full-admin exact re-vendor 대상에 포함한다. 새 pair/UI·명시 provision 전에는 pending을 유지하며 원 PinVi vendor/후보 이력은 완료 증거로 재작성하지 않는다. PinVi #643 후속(2026-11-04, Map PR #1445)은 관리자 Feature search_scope와 ops 중복 검토 목록을 추가했다. 현재 Map 지문만 갱신하며 기존 PinVi vendor 지문·pending 상태를 보존한다. 후속 PinVi 재vendor·WSL 검증과 Claude Code의 최종 운영 검증 전에는 완료 receipt로 승격하지 않는다. 2026-11-18 T-READ-04는 service에 `/v1/service/transport/{fuel-stations,highway-incidents}/near-batch` POST 2 operation을 추가했다(service·full-admin bytes 변경, user 불변). 현재 Map service 지문만 갱신하며 기존 PinVi vendor 지문·pending 상태를 보존한다 — PinVi T-READ-PIN-01 ③ service exact 재vendor와 Map+PinVi 한 pair 회전 뒤에도 격리 paired 검증 전에는 승격하지 않는다. 2026-11-27 ADR-127은 service 휴게소·주유소 상세에 nullable 먹거리 필드를 추가했다(service·full-admin bytes 변경, user 불변). 현재 Map service 지문만 갱신하며 기존 PinVi vendor 지문·pending 상태를 보존한다. 2026-11-27 ADR-128: service batch `FeatureTripCard`에 additive `route` 요약(service bytes 변경) — 같은 exact service re-vendor에 포함하고 pending을 유지한다."
       }

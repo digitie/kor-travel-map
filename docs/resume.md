@@ -28,6 +28,12 @@
   Dagster `place_wikipedia_supplements` 수동 실행(소량) → 표본 감사(`docs/runbooks/wikipedia-supplements.md` §2) → 오매칭은
   차단 SQL(§3) → 감사가 끝나면 처리량 기본값 재결정·schedule 켜기.
 
+## 2026-11-29 — 두루누비 걷기·자전거 코스 route(ADR-130, migration 464)
+
+- `feature_route_tourapi_durunubi_courses_job`(월 1회 schedule STOPPED). 다음: 라이브러리 PR #25 머지 → 핀을 그 커밋(또는
+  #1581 detailImage2 핀과 합친 커밋)으로 → Map PR 머지 → 회전 → job 수동 1회(코스 약 175, 장부 `durunubi` 2건) → schedule 켜기.
+  migration 464는 관광사진(462, #1584) → 고캠핑(463, #1585) 체인 위다 — 그 순서로 머지한다.
+
 ## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-130, migration `466_tourapi_gocamping_dataset`)
 
 - dataset `tourapi_gocamping` 주 1회(월 05:15, schedule STOPPED로 생김). 이미지 없음(이용 조건 미확인). 장부 `gocamping`,

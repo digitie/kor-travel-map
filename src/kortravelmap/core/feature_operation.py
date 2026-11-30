@@ -84,6 +84,7 @@ FEATURE_LOAD_JOB_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_visitkorea_tourist_attractions_job",
         "feature_route_krforest_dulle_trails_job",
         "feature_route_krforest_mountain_trails_job",
+        "feature_route_tourapi_durunubi_courses_job",
     }
 )
 """Dagster 전용 적재 job이 있는 operation(= ``FEATURE_LOAD_SCHEDULE_SPECS``의 ``job_name`` 전부).
@@ -125,6 +126,7 @@ GEO_DEPENDENT_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_visitkorea_tourist_attractions_job",
         "feature_route_krforest_dulle_trails_job",
         "feature_route_krforest_mountain_trails_job",
+        "feature_route_tourapi_durunubi_courses_job",
     }
 )
 """geo 유도 값을 만드는 operation — asset이 ``reverse_geocoder=``/``address_resolver=``에

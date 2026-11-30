@@ -24,7 +24,10 @@ __all__ = [
     "ROUTE_TYPE_FACILITY_ROAD",
     "ROUTE_TYPE_WALKING_COURSE",
     "ROUTE_TYPE_CYCLING",
+    "ROUTE_TYPE_CYCLING_COURSE",
     "ROUTE_TYPE_DRIVE_COURSE",
+    # 진행 방향 표시
+    "COURSE_DIRECTION_SOURCE_GPX",
     # 집합
     "ROUTE_TYPES",
     # helper
@@ -44,8 +47,16 @@ ROUTE_TYPE_FOREST_TRAIL: Final[str] = "forest_trail"
 ROUTE_TYPE_TOURISM_ROAD: Final[str] = "tourism_road"
 ROUTE_TYPE_FACILITY_ROAD: Final[str] = "facility_road"
 ROUTE_TYPE_WALKING_COURSE: Final[str] = "walking_course"
+"""걷기 코스. 두루누비 걷기길(``brdDiv=DNWW``)은 원천이 정한 코스다(ADR-130)."""
 ROUTE_TYPE_CYCLING: Final[str] = "cycling"
+ROUTE_TYPE_CYCLING_COURSE: Final[str] = "cycling_course"
+"""원천이 정한 자전거 코스 — 두루누비 자전거길(``brdDiv=DNBW``, ADR-130)."""
 ROUTE_TYPE_DRIVE_COURSE: Final[str] = "drive_course"
+
+COURSE_DIRECTION_SOURCE_GPX: Final[str] = "source_gpx"
+"""``RouteDetail.payload['course_direction']`` — geometry 첫 선의 점 순서가 원천(GPX) 진행
+방향이다(두루누비, ADR-130). 공개 route 요약은 이 표시(또는 ``hiking_course``)가 있는 route에만
+출발/도착을 낸다."""
 
 ROUTE_TYPES: Final[tuple[str, ...]] = (
     ROUTE_TYPE_ROUTE,
@@ -58,6 +69,7 @@ ROUTE_TYPES: Final[tuple[str, ...]] = (
     ROUTE_TYPE_FACILITY_ROAD,
     ROUTE_TYPE_WALKING_COURSE,
     ROUTE_TYPE_CYCLING,
+    ROUTE_TYPE_CYCLING_COURSE,
     ROUTE_TYPE_DRIVE_COURSE,
 )
 

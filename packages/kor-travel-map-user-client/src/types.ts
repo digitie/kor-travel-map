@@ -2145,7 +2145,7 @@ export interface components {
             difficulty?: ("easy" | "moderate" | "hard") | null;
             /**
              * Duration Basis
-             * @description `source`=원천 소요시간 합(산림청 상행시간·KNPS 가는시간), `estimated`=원천에 없어 거리로 추정(18분/km). 화면에는 추정임을 표시할 것.
+             * @description `source`=원천 소요시간(산림청 상행시간·KNPS 가는시간 합, 두루누비 총 소요시간), `estimated`=원천에 없어 거리로 추정(18분/km). 화면에는 추정임을 표시할 것.
              */
             duration_basis?: ("source" | "estimated") | null;
             /**
@@ -2162,15 +2162,15 @@ export interface components {
             length_m?: number | null;
             /**
              * Route Type
-             * @description `hiking_course`(원천 구간을 이은 등산 코스) · `hiking_trail` · `trekking` 등.
+             * @description `hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등.
              */
             route_type: string;
             /**
              * Shape
-             * @description 등산 코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망(geometry 첫 선이 출발→도착 본선).
+             * @description 코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망(geometry 첫 선이 출발→도착 본선). 진행 방향이 정의된 코스(등산 코스, 두루누비 코스 중 선이 한 줄인 것)에만 있다.
              */
             shape?: ("path" | "loop" | "network") | null;
-            /** @description 출발점. 등산 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 좌표를 쓴다. 진행 방향이 정의되지 않은 route는 null. */
+            /** @description 출발점. 등산 코스·두루누비 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 좌표를 쓴다. 진행 방향이 정의되지 않은 route(두루누비 GPX가 끊긴 코스 포함)는 null. */
             start?: components["schemas"]["RouteEndpointOut"] | null;
         };
         /**

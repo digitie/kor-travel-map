@@ -85,6 +85,7 @@ from .provider_fetchers import (
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
+    fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
     fetch_transport_airports,
     fetch_transport_ferry_ports,
@@ -374,6 +375,17 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         note=(
             "TourAPI 고캠핑(GoCamping basedList) 캠핑장 place(ADR-130). Dagster run은 asset이 "
             "하루 장부와 함께 직접 받고, 이 resource는 장부 없는 큐 runner 실행에서 쓴다."
+        ),
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="tourapi_durunubi_courses",
+        provider_package="python-visitkorea-api",
+        dataset_key="tourapi_durunubi_courses",
+        setting_names=("data_go_kr_service_key",),
+        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
+        note=(
+            "두루누비 걷기·자전거 코스 route(ADR-130) — courseList·routeList + 코스별 GPX. "
+            "Dagster run은 asset이 하루 장부 훅을 걸고 직접 받는다(이 resource는 큐 runner용)."
         ),
     ),
     ProviderRecordResourceSpec(
@@ -1120,6 +1132,18 @@ _TOURAPI_GOCAMPING_SPEC: ProviderRecordResourceSpec = next(
 PROVIDER_RECORD_RESOURCE_DEFINITIONS["tourapi_gocamping"] = build_provider_record_live_resource(
     _TOURAPI_GOCAMPING_SPEC,
     fetch_tourapi_gocamping_sites,
+)
+
+_TOURAPI_DURUNUBI_COURSES_SPEC: ProviderRecordResourceSpec = next(
+    spec
+    for spec in PROVIDER_RECORD_RESOURCE_SPECS
+    if spec.resource_key == "tourapi_durunubi_courses"
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["tourapi_durunubi_courses"] = (
+    build_provider_record_live_resource(
+        _TOURAPI_DURUNUBI_COURSES_SPEC,
+        fetch_tourapi_durunubi_courses,
+    )
 )
 
 _KOR_TRAVEL_CONCIERGE_YOUTUBE_FEATURES_SPEC: ProviderRecordResourceSpec = next(

@@ -140,7 +140,9 @@
     (원천 `crsDstnc` km는 payload 검증값), 소요시간 = `crsTotlRqrmHour`(분, `duration_basis='source'`), 난이도 =
     `crsLevel` 1/2/3 → `easy`/`moderate`/`hard`(매뉴얼이 척도를 정의한다 — KNPS와 달리 옮길 수 있다), 모양 =
     `crsCycle`(순환형 → `loop`, 비순환형 → `path`). GPX 점 순서 = 코스 진행 방향이라 출발/도착을 공개 route 요약에
-    낸다(ADR-128 결정 9를 두 route_type으로 넓힌다).
+    낸다(ADR-128 결정 9를 넓힌다). 넓히는 기준은 route_type이 아니라 provider가 적는 `payload.course_direction=
+    'source_gpx'`다 — 같은 `walking_course`가 다른 원천에서 방향 없이 올 수 있고, GPX 세그먼트가 50 m보다 떨어져
+    여러 선으로 남은 코스도 방향을 주장하지 않는다. 소요시간이 없으면 추정하지 않는다(18분/km는 자전거에 틀리다).
 14. GPX는 `python-visitkorea-api`가 받는다(허용 호스트 `durunubi.kr`만, https, 크기 상한, GPX 1.1 파싱 → 점 목록).
     Map은 받은 점으로 선을 만들 뿐이다(ADR-006). GPX는 data.go.kr 호출이 아니라 장부에 세지 않는다. GPX를 못 받은
     코스는 그 run에서 빼고(선 없는 route는 싣지 않는다), 못 받은 수가 전체의 10%를 넘으면 snapshot 불완전으로 실패한다.

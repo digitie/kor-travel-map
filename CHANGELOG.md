@@ -95,6 +95,13 @@
   적재가 저장값에서도 지운다. 켜져 있으면 적재가 장소마다 이미지 목록 API를 1콜 더 부른다.
 - python-krheritage-api 핀 `e1b346f7` → `1dd6702d`(provider PR#13, 0.1.2 — typed `search.images()`).
 
+## 2026-11-29 — 두루누비 걷기·자전거 코스 route(ADR-130)
+
+- TourAPI 두루누비 코스(`courseList` + GPX)를 route Feature로 싣는다 — `walking_course`·`cycling_course`(신설), 거리·
+  소요시간(원천)·난이도(1/2/3)·모양(순환형)·출발/도착. dataset `tourapi_durunubi_courses`(migration `464`).
+- 공개 route 요약의 출발/도착은 등산 코스와 원천 방향이 있는 두루누비 코스(`payload.course_direction`)에만 낸다.
+- `python-visitkorea-api` 핀 `ec5df89`(두루누비 GPX fetch, `crsTotlRqrmHour` 수정).
+
 ## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-130)
 
 - 새 dataset `tourapi_gocamping`(migration `466_tourapi_gocamping_dataset`): 고캠핑 운영 중 캠핑장을 0306 분류 place로

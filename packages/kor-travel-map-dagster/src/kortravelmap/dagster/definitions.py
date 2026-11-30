@@ -85,6 +85,7 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "krforest_arboretums",
     "krforest_mountain_trails",
     "krforest_dulle_trails",
+    "tourapi_durunubi_courses",
     "krforest_landslide_forecast_issues",
     "standard_museums",
     "standard_tourist_attractions",

@@ -324,6 +324,20 @@
   파싱 10건. 배포 확인: 2026-11-29 KST 장부 images=900은 이미 소진돼 당일 run은 `images: 요청 0`이 정상, 2026-11-30 04:45
   run부터 `수신 M > 0`.
 
+## 2026-11-29 — 두루누비 걷기·자전거 코스 route(ADR-130 결정 13·14)
+
+- 원천: TourAPI `Durunubi` `courseList`(175)·`routeList` + 코스별 GPX. n150 진단 1회(응답 모양만): 필드는 매뉴얼 v4.1과 같고
+  소요시간은 `crsTotlRqrmHour`(분)다 — `python-visitkorea-api` typed 모델은 `crsTotlRti`를 읽어 늘 None이었다(라이브러리
+  PR #25에서 수정, GPX `fetch_durunubi_gpx` 추가). GPX는 `www.durunubi.kr`의 GPX 1.1 `trk/trkseg/trkpt`+`ele`.
+- 설계: ADR-128 코스 모델 재사용. route_type `walking_course`(기존 상수, 쓰던 원천 없음)·`cycling_course`(신설). 선 = GPX 점
+  순서 그대로(조립 없음), 출발점 = 첫 점. 공개 출발/도착은 route_type이 아니라 `payload.course_direction='source_gpx'`로
+  정한다(선이 한 줄일 때만) — 같은 `walking_course`가 다른 원천에서 방향 없이 올 수 있어서. 소요시간이 없으면 추정하지
+  않는다(18분/km는 자전거에 틀린다). 선 길이가 원천 거리와 모순되면 ADR-128 결정 6 가드로 뺀다.
+- 하루 장부: 목록 2호출만 예약(GPX는 data.go.kr가 아니라 세지 않음). 큐 runner는 장부가 없어 목록당 3쪽 상한으로만 묶인다.
+- migration `464_tourapi_durunubi_dataset`(카탈로그 행만) — 고캠핑(463) 뒤. ADR-130 세 PR은
+  번호 충돌을 피하려고 관광사진(462) → 고캠핑(463) → 두루누비(464) 한 체인으로 쌓았다.
+- 공개 표면: `RouteSummaryOut` 설명만 바뀐다(필드·enum 변화 없음). 코스 소개문은 route payload라 공개되지 않는다(후속).
+
 ## 2026-11-29 — TourAPI 고캠핑 캠핑장 place dataset(ADR-130 결정 10~12)
 
 - 원천: `GoCamping/basedList` 전량(3,133 = 1,000행 4호출, 2026-11-29 n150 실호출 1회로 모양 확인 — 값은 모두 문자열,

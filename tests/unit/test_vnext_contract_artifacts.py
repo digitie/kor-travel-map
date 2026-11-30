@@ -93,6 +93,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # user·admin schema_changes 1건씩.
     # 2026-11-29 ADR-130 — 관광사진 source enum 추가(user·admin 재고정).
     # 2026-11-29 ADR-130 — 고캠핑 source enum 추가(user·admin 재고정).
+    # 2026-11-29 ADR-130 — 고캠핑 source enum 추가(user·admin 재고정).
     "openapi-diff-v1.json": (
         "b019621b95c5b2377f1d36cc26de5cf881f611c24e430e75ccc86ae9da360605"
     ),
@@ -121,6 +122,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
 
     # 2026-11-30 ADR-129 — 해수욕장 안내로 user·full 지문 갱신(pending 유지).
     # 2026-11-29 ADR-130 — 관광사진 source enum으로 user·full 지문 갱신(pending 유지).
+    # 2026-11-29 ADR-130 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
     # 2026-11-29 ADR-130 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
         "bc4f7ae43f0dcec8fd476657ffbff13b9229a4660320f3ad9208e9598b3664d2"

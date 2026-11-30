@@ -224,7 +224,8 @@ class RouteSummaryOut(BaseModel):
 
     route_type: str = Field(
         description=(
-            "`hiking_course`(원천 구간을 이은 등산 코스) · `hiking_trail` · `trekking` 등."
+            "`hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`"
+            "(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등."
         )
     )
     length_m: float | None = Field(
@@ -244,7 +245,7 @@ class RouteSummaryOut(BaseModel):
     duration_basis: Literal["source", "estimated"] | None = Field(
         default=None,
         description=(
-            "`source`=원천 소요시간 합(산림청 상행시간·KNPS 가는시간), "
+            "`source`=원천 소요시간(산림청 상행시간·KNPS 가는시간 합, 두루누비 총 소요시간), "
             "`estimated`=원천에 없어 거리로 추정(18분/km). 화면에는 추정임을 표시할 것."
         ),
     )
@@ -255,15 +256,16 @@ class RouteSummaryOut(BaseModel):
     shape: Literal["path", "loop", "network"] | None = Field(
         default=None,
         description=(
-            "등산 코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망"
-            "(geometry 첫 선이 출발→도착 본선)."
+            "코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망"
+            "(geometry 첫 선이 출발→도착 본선). 진행 방향이 정의된 코스(등산 코스, 두루누비 "
+            "코스 중 선이 한 줄인 것)에만 있다."
         ),
     )
     start: RouteEndpointOut | None = Field(
         default=None,
         description=(
-            "출발점. 등산 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 좌표를 쓴다. "
-            "진행 방향이 정의되지 않은 route는 null."
+            "출발점. 등산 코스·두루누비 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 "
+            "좌표를 쓴다. 진행 방향이 정의되지 않은 route(두루누비 GPX가 끊긴 코스 포함)는 null."
         ),
     )
     end: RouteEndpointOut | None = Field(

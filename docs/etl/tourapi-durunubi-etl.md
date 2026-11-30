@@ -1,0 +1,48 @@
+# 두루누비 걷기·자전거 코스 ETL (ADR-130 결정 13·14)
+
+- 원천: 한국관광공사 두루누비 정보 서비스(`B551011/Durunubi`, 공공데이터포털 15101974). `courseList`(코스, 2026-11-29
+  175건) + `routeList`(길 — "남파랑길" 같은 길 이름·소개) + 코스별 GPX(`gpxpath`, `https://www.durunubi.kr/…`, GPX 1.1).
+- dataset: `python-visitkorea-api` / `tourapi_durunubi_courses` (migration `464_tourapi_durunubi_dataset`).
+- job/asset: `feature_route_tourapi_durunubi_courses_job` / `feature_route_tourapi_durunubi_courses`(pool `GEO_HEAVY_POOL`),
+  schedule `feature_route_tourapi_durunubi_courses_monthly_schedule`(매월 6일 04:45 KST, 기본 STOPPED).
+
+## 흐름
+
+1. kill switch `KOR_TRAVEL_MAP_TOURAPI_DURUNUBI_ENABLED`(기본 true) — false면 원천을 부르기 전에 `Failure`.
+2. 목록 2개(1,000행 페이지, 목록당 최대 3쪽). Dagster run은 호출 **직전마다** 하루 장부에 1건 예약한다
+   (`kor_travel_map/tourapi_detail_calls/durunubi/<KST 날짜>`, 상한 `KOR_TRAVEL_MAP_TOURAPI_DURUNUBI_DAILY_BUDGET`, 기본 900).
+   큐 runner(장부 없음)는 페이지 상한으로만 묶인다. 페이지마다 `totalCount`가 같고 고유 id 수 = 선언 수여야 완전하다.
+3. GPX: `visitkorea.fetch_durunubi_gpx`(https·`durunubi.kr` 호스트만, redirect 거부, 5 MiB 상한) 동시 2개. data.go.kr 호출이
+   아니라 장부에 세지 않는다. 실패한 코스는 빼고, 실패가 10%를 넘으면 run 실패(적재·은퇴 없음).
+4. 변환(`providers/tourapi_durunubi.py`): 코스 1건 = route Feature 1건.
+
+| 원천 | Map |
+|---|---|
+| `crsIdx` | natural key(`make_feature_id(bjd_code=None, kind=route, …)`), source_entity_type `durunubi_course` |
+| `crsKorNm` | 이름 |
+| `brdDiv` DNWW / DNBW | `route_type` `walking_course`(분류 01080500 트레킹·둘레길, 아이콘 park) / `cycling_course`(01080000 액티비티, bicycle) |
+| GPX `trkpt` 순서 | `geom`(2D). 세그먼트 틈 ≤ 50 m면 한 선, 아니면 MULTILINESTRING. `coord` = 첫 점(출발점) |
+| 선 측지 길이 | `total_distance_meters`. `crsDstnc`(km)는 `payload.source_distance_m`. 모순(3배와 +500 m 초과)이면 싣지 않음 |
+| `crsTotlRqrmHour`(분) | `expected_duration_minutes`, `payload.duration_basis='source'`. 없으면 비움(추정하지 않음) |
+| `crsLevel` 1/2/3 | `difficulty` easy/moderate/hard |
+| `crsCycle` 순환형/비순환형 | `payload.course_shape` loop/path(`shape_basis='source'`; 없으면 선 시종점 100 m 판정 `geometry`) |
+| (선이 한 줄일 때) | `payload.course_direction='source_gpx'` → 공개 route 요약에 출발/도착 |
+| `routeList.themeNm` | `payload.route_name` |
+| 원문 | `raw_data.course`·`raw_data.route` 원문, `raw_data.gpx`(점·세그먼트 수, bbox, 좌표 sha256, GPX 이름) — GPX 본문은 저장하지 않음 |
+
+5. 역지오: 출발점, 법정동이 없으면 선 중간점(좌표는 출발점 그대로). 적재: `retire_absent_from_snapshot` — 원천에서 빠진
+   코스는 은퇴한다.
+
+## 공개 표면
+
+- `RouteSummaryOut`(목록·상세의 `route`): `route_type`·`length_m`·`duration_minutes`·`duration_basis`·`difficulty`·`shape`·
+  `start`/`end`. 출발/도착은 `hiking_course` 또는 `payload.course_direction='source_gpx'`인 route에만 낸다
+  (`infra/route_summary_repo.py`) — route_type만으로 정하지 않는다(같은 `walking_course`가 다른 원천에서 방향 없이 올 수 있다).
+- 코스 소개(`crsSummary`·`crsContents`)·관광 포인트·여행자정보·길 소개(`linemsg`·`themedescs`)는 `raw_data`에만 있다. route
+  `payload`는 공개 표면에서 벗겨진다(T-VN-05) — 공개하려면 route용 typed 안내 필드가 필요하다(후속).
+
+## 배포 뒤
+
+1. 이미지 회전(alembic 464 자동 적용) → Dagster에서 `feature_route_tourapi_durunubi_courses_job` 수동 실행 1회.
+2. 확인: run 로그 "두루누비 코스: 원천 N건 → 적재 M건", 장부 `durunubi` 2건, 공개 `GET /v1/features?bbox=…`의 `route`
+   요약(출발/도착·소요시간·난이도). 괜찮으면 schedule을 켠다.
