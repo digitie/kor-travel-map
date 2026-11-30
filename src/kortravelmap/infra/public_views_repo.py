@@ -60,6 +60,10 @@ class PublicBeachRow:
     source_providers: tuple[str, ...]
     updated_at: datetime
     feature_uuid: str | None = None
+    source_provider: str | None = None
+    """대표 원천(ADR-125·133)의 provider — ``source_raw_data``가 누구의 원문인지."""
+    source_dataset_key: str | None = None
+    """대표 원천의 dataset key(예: ``khoa_beaches``). 대표가 없으면 ``None``."""
 
 
 @dataclass(frozen=True)
@@ -165,6 +169,13 @@ LEFT JOIN LATERAL (
 ) AS ps ON true
 """
 
+#: 대표 원천의 dataset(PK 조회). 해수욕장 view는 대표가 해양수산부 원천이면 원문 대체 조회를
+#: 하지 않는다 — 그 원문은 변환기가 거른 자리표시·0을 그대로 담는다(ADR-129 결정 5).
+_PRIMARY_SOURCE_DATASET_JOIN_SQL: Final[str] = """
+LEFT JOIN provider_sync.provider_datasets AS ps_dataset
+  ON ps_dataset.provider_dataset_id = ps_row.provider_dataset_id
+"""
+
 # 공개 여부는 ADR-067 ``feature.public_features`` projection이 정본이다 — 아래
 # SQL은 그 projection만 FROM 하고 술어를 재구현하지 않는다(T-VN-04, F-1).
 #
@@ -201,6 +212,8 @@ SELECT
     f.detail,
     f.urls,
     ps.source_raw_data,
+    ps_dataset.provider AS source_provider,
+    ps_dataset.dataset_key AS source_dataset_key,
     f.marker_icon,
     f.marker_color,
     sp.source_providers,
@@ -209,6 +222,7 @@ FROM feature.public_features AS f
 {_PUBLIC_BEACH_JOIN_SQL}
 {_SOURCE_PROVIDERS_LATERAL_SQL}
 {_PRIMARY_SOURCE_LATERAL_SQL}
+{_PRIMARY_SOURCE_DATASET_JOIN_SQL}
 WHERE {_PUBLIC_BEACH_BASE_WHERE_SQL}
   AND (
     CAST(:q_pattern AS text) IS NULL
@@ -245,6 +259,8 @@ SELECT
     f.detail,
     f.urls,
     ps.source_raw_data,
+    ps_dataset.provider AS source_provider,
+    ps_dataset.dataset_key AS source_dataset_key,
     f.marker_icon,
     f.marker_color,
     sp.source_providers,
@@ -253,6 +269,7 @@ FROM feature.public_features AS f
 {_PUBLIC_BEACH_JOIN_SQL}
 {_SOURCE_PROVIDERS_LATERAL_SQL}
 {_PRIMARY_SOURCE_LATERAL_SQL}
+{_PRIMARY_SOURCE_DATASET_JOIN_SQL}
 WHERE {_PUBLIC_BEACH_BASE_WHERE_SQL}
   AND f.feature_id = CAST(:feature_id AS uuid)
 """
@@ -557,6 +574,8 @@ def _beach_row(row: Any) -> PublicBeachRow:
         marker_color=row["marker_color"],
         source_providers=_source_providers(row["source_providers"]),
         updated_at=row["updated_at"],
+        source_provider=row.get("source_provider"),
+        source_dataset_key=row.get("source_dataset_key"),
     )
 
 

@@ -792,6 +792,11 @@ class _Beach:
     longitude: float | None
     beach_kind: str | None
     image_url: str | None
+    beach_width_m: float | None = None
+    beach_length_m: float | None = None
+    link_url: str | None = None
+    link_name: str | None = None
+    emergency_contact: str | None = None
     raw: Any = None
 
 

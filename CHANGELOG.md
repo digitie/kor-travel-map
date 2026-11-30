@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-11-30 — 해양수산부 해수욕장 안내(ADR-129)
+
+- 공개 `visitor_info`에 해수욕장 묶음 `beach`(특징·폭·총연장·관련 사이트 이름·URL·비상연락처 원문, 출처 "해양수산부",
+  `source=mof_beach`)를 더했다. 공개 `/v1/public/beaches`의 폭·길이·비상연락처가 채워지고 nullable `related_site_name`·
+  `related_site_url`이 더해졌다.
+- 해양수산부 해수욕장 표시 이름에 "해수욕장"을 붙인다("경포" → "경포해수욕장"). feature_id·자연키 불변. migration 없음.
+- 공개 해수욕장 view는 대표 원천이 해양수산부면 원문 대체 조회를 하지 않는다 — 원천의 "없음"·폭 0이 다시 나오지 않는다.
+- 운영 지침: `T-BEACH-MERGE-OWNERSHIP` 전에는 해수욕장(해양수산부↔TourAPI) dedup 쌍을 병합하지 않는다
+  (`docs/runbooks/beach-merge-hold.md`). PinVi user·admin 재vendor를 회전보다 먼저 머지한다. 배포 뒤 첫 run이 해수욕장 275건을 한 번 다시 쓴다.
+
 ## 2026-11-30 — 위키백과 보조 안내(ADR-131, 내부 테스트 단계 — 적대 리뷰 2인 반영)
 
 - 공개 `GET /v1/features/{feature_id}`에 additive `visitor_info_supplements`(기본 `[]`) — 항목은 `source` 판별 union:

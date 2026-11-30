@@ -208,6 +208,57 @@ test.describe("/features/[featureId]", () => {
     expect(weatherRequests).toEqual([]);
   });
 
+  test("해양수산부 해수욕장(ADR-129) — 일반 패널 + raw detail에 visitor_info.beach 원문", async ({
+    page,
+  }) => {
+    // admin 상세는 해수욕장 전용 패널이 없다(일반 패널) — 방문 안내는 raw `detail` JSON으로 본다.
+    // 저장 모양(`facility_info.visitor_info`)을 재생성된 OpenAPI 스키마에 바인딩해, 계약에서
+    // `beach`·`mof_beach`가 빠지면 tsc가 먼저 깨진다.
+    const visitorInfo: components["schemas"]["PlaceVisitorInfo"] = {
+      source: "mof_beach",
+      attribution: "해양수산부",
+      beach: {
+        characteristics: "모래",
+        width_m: 60,
+        length_m: 1800,
+        related_site_name: "솔향강릉",
+        related_site_url: "http://www.gn.go.kr/tour/",
+        emergency_contact: "강릉시보건소(033-660-7500)",
+      },
+      truncated_fields: [],
+    };
+    await mockFeatureDetail(page, {
+      feature: makeFeature({
+        category: "01050100",
+        detail: {
+          place_kind: "beach",
+          facility_info: { beach_kind: "모래", visitor_info: visitorInfo },
+        },
+        lat: 37.8055,
+        lon: 128.9077,
+        marker_icon: "beach",
+        marker_color: "P-07",
+        name: "경포해수욕장",
+        sido_code: "51",
+        sigungu_code: "51150",
+        urls: {},
+      }),
+    });
+    await page.goto(`/features/${FEATURE_ID}`);
+
+    const detailView = page.getByTestId("feature-detail-view");
+    await expect(
+      page.getByRole("heading", { name: "경포해수욕장" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("kind 전용 상세 화면이 아직 없는 feature"),
+    ).toBeVisible();
+    // detail disclosure는 기본으로 열려 있다 — 해수욕장 묶음 원문이 그대로 보인다.
+    await expect(detailView.getByText(/"mof_beach"/)).toBeVisible();
+    await expect(detailView.getByText(/강릉시보건소\(033-660-7500\)/)).toBeVisible();
+    await expect(detailView.getByText(/"width_m": 60/)).toBeVisible();
+  });
+
   test("404 — feature 상세 조회 실패 alert", async ({ page }) => {
     await mockFeatureDetail(page, { detailStatus: 404 });
     await page.goto(`/features/${FEATURE_ID}`);

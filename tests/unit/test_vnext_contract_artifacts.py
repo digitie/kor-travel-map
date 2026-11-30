@@ -88,8 +88,11 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-126 개정 — unverified_images additive(user·admin baseline 재고정).
     # 2026-11-30 ADR-126 개정 — 반려동물 pet_policy·PetPolicy 제거(user·admin baseline 재고정).
     # 2026-11-30 ADR-131 — 위키백과 보조 안내 판별 union(user·admin 재고정).
+
+    # 2026-11-30 ADR-129 — visitor_info.beach·mof_beach, BeachPublicView 관련 사이트(user·admin),
+    # user·admin schema_changes 1건씩.
     "openapi-diff-v1.json": (
-        "a26d43dc9c21a1116cea5919827167953174e3e45bf395631cdeff0762e83b33"
+        "52b7b5f5f4407bc4480fb4e9649e8f1da562e31d96b6d1b15e9d84370a6b5cdf"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -113,8 +116,10 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-29 ADR-126 개정 — unverified_images로 user·full 지문 갱신(pending 유지).
     # 2026-11-30 ADR-126 개정 — 반려동물 필드 제거로 user·full 지문 갱신(pending 유지).
     # 2026-11-30 ADR-131 — 위키백과 보조 안내로 user·full 지문 갱신(pending 유지).
+
+    # 2026-11-30 ADR-129 — 해수욕장 안내로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "4a23b4ff1ba56cba0b506fe6a534780571eea36d9b3a73c786b257edaa311ebd"
+        "409f5ecf3b68d62cbd896c193923c88f9ab41da8b64e272bf04a352b945769db"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

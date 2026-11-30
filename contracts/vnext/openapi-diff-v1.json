@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "e27da92869f39a43a822d582a3da9058fa380a423a9c226426c636d32f69fe65"
+      "sha256": "85cf3895895434c86e82672b56a51177860e29c13f886841585d092f51ee3b24"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "230e1ab6c564015d294a8c1615587e2e2603b4e81f1b44fd2e3b8576762a8200"
+      "sha256": "28ea1c1f5b8a14425a4dac484f67225d25ed578d287ef135ab1472b0869304a6"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -271,6 +271,11 @@
       "date": "2026-11-30",
       "task": "ADR-131 위키백과 보조 안내(내부 테스트 단계) — 적대 리뷰 반영 M-6",
       "change": "baseline sha256 재고정(user·admin, service 불변). 공개 상세에 additive 선택 필드 `visitor_info_supplements`(기본 빈 목록, 최대 10)를 더했다 — 항목은 `source` 판별 union(`oneOf` + `discriminator`)이다: `WikipediaVisitorSupplement`(`source=\"wikipedia\"`, 한국어 위키백과 문서 도입부 평문 발췌, `revision_url`·`revision_timestamp`, 링크 호스트 `ko.wikipedia.org` 패턴, 출처 문구에 변경 표시 \"문서 도입부 발췌(평문)\")와 `ProviderVisitorSupplement`(`source=\"provider\"`, `visitor_info: PlaceVisitorInfo` — ADR-133 결정 3, 아직 Map이 채우지 않는다). 텍스트 라이선스 `TextContentLicense`(CC BY-SA 4.0, 공공누리와 별도). 스키마 3개 추가, 기존 필드·의미 불변(`visitor_info`는 그대로 원천 소유). PinVi user+admin(pair) 재vendor 대상 — 기능상 필수는 아니다(PinVi #823은 dict로 관용 파싱). 대상은 admin·full `e27da928…`, user `230e1ab6…`."
+    },
+    {
+      "date": "2026-11-30",
+      "task": "ADR-129 해양수산부 해수욕장 안내",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `mof_beach`, additive 선택 필드 `beach`(`BeachProfile` — 특징·폭·총연장(미터)·관련 사이트 이름·URL·비상연락처 원문)와 스키마 1개(`BeachProfile`)를 더하고 `truncated_fields` enum에 `beach`를 더했다(maxItems 16 → 17). 공개 `BeachPublicView`에 nullable `related_site_name`·`related_site_url`을 더했다. 기존 필드·의미 불변(공개 해수욕장 view는 대표가 해양수산부면 원문 대체 조회를 하지 않아 \"없음\"·0이 더는 나오지 않는다 — 값 변화). PinVi user·admin(pair) exact 재vendor 대상이고 회전보다 먼저 머지한다(#1590 이후 재vendor 전 PinVi와의 pinned pair 회전은 rotation-preflight 실패)."
     }
   ],
   "surfaces": {
@@ -282,7 +287,7 @@
         "enum_changes": 9,
         "status_changes": 1,
         "error_changes": 0,
-        "schema_changes": 15,
+        "schema_changes": 16,
         "deferred": 2
       },
       "added": [
@@ -527,6 +532,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.visitor_info_supplements(list[WikipediaVisitorSupplement | ProviderVisitorSupplement], source 판별 union, 기본 []) — 원천 방문 안내를 덮지 않는 보조 안내(위키백과 도입부 발췌 license=TextContentLicense cc_by_sa_4_0 / 대표 아닌 provider 원천 visitor_info) + ETag에 보조 안내 판 digest",
           "basis": "ADR-131(+ADR-133 결정 3): additive 필드·스키마 3개(WikipediaVisitorSupplement·ProviderVisitorSupplement·TextContentLicense), 기존 필드 의미 불변(visitor_info 불변)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.beach(BeachProfile | null) + source enum `mof_beach` + truncated_fields enum `beach`(maxItems 16 → 17) — 해양수산부 해수욕장 안내 원문(beach는 source=mof_beach일 때만)",
+          "basis": "ADR-129: additive 필드·enum 값 — 기존 필드 의미 불변, 모르는 값·필드는 무시(소비자 규칙)"
         }
       ],
       "deferred": [
@@ -758,7 +768,7 @@
         "enum_changes": 5,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 27,
+        "schema_changes": 28,
         "deferred": 2
       },
       "added": [
@@ -1205,6 +1215,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.visitor_info_supplements(list[WikipediaVisitorSupplement | ProviderVisitorSupplement], source 판별 union, 기본 []) — 원천 방문 안내를 덮지 않는 보조 안내(위키백과 도입부 발췌 license=TextContentLicense cc_by_sa_4_0 / 대표 아닌 provider 원천 visitor_info) + ETag에 보조 안내 판 digest",
           "basis": "ADR-131(+ADR-133 결정 3): additive 필드·스키마 3개(WikipediaVisitorSupplement·ProviderVisitorSupplement·TextContentLicense), 기존 필드 의미 불변(visitor_info 불변)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.beach(BeachProfile | null) + source enum `mof_beach` + truncated_fields enum `beach`(maxItems 16 → 17) — 해양수산부 해수욕장 안내 원문(beach는 source=mof_beach일 때만)",
+          "basis": "ADR-129: additive 필드·enum 값 — 기존 필드 의미 불변, 모르는 값·필드는 무시(소비자 규칙)"
         }
       ],
       "deferred": [

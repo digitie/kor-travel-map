@@ -44,6 +44,7 @@ __all__ = [
     "VISITOR_INFO_KEY",
     "AccessibilityGroup",
     "AccessibilityNote",
+    "BeachProfile",
     "ContentLicense",
     "FeeAudience",
     "PlaceFee",
@@ -116,8 +117,11 @@ VisitorInfoSource = Literal[
     "krheritage",
     "datagokr_museum",
     "krforest_recreation_forest",
+    "mof_beach",
 ]
-"""방문 안내를 만든 원천(한 place에 한 원천 — primary provider)."""
+"""방문 안내를 만든 원천(한 place에 한 원천 — primary provider).
+
+``mof_beach`` — 해양수산부 해수욕장정보(data.go.kr 15058519, ADR-129)."""
 
 _KOGL_LABEL: dict[int, str] = {
     0: "공공누리 제0유형(조건 없음)",
@@ -250,6 +254,54 @@ class AccessibilityNote(_CutsLongText):
     text: _ShortText
 
 
+_Meters = Annotated[float, Field(gt=0, le=100_000)]
+
+
+class BeachProfile(_CutsLongText):
+    """해수욕장 안내(해양수산부 해수욕장정보 한 행 — ADR-129). 원문 그대로, 해석하지 않는다.
+
+    원천에 개장기간(개장일·폐장일) 필드는 없다 — 여기에도 없다.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    _LONG_TEXT_FIELDS: ClassVar[tuple[str, ...]] = (
+        "characteristics",
+        "related_site_name",
+        "emergency_contact",
+    )
+
+    characteristics: _ShortText | None = Field(
+        default=None, description="해변 특징 원문(원천 ``beachKnd`` — 예: \"모래\")."
+    )
+    width_m: _Meters | None = Field(default=None, description="해변 폭(m, 원천 ``beachWid``).")
+    length_m: _Meters | None = Field(
+        default=None, description="해변 총연장(m, 원천 ``beachLen``)."
+    )
+    related_site_name: _ShortText | None = Field(
+        default=None, description="관련 사이트 이름 원문(원천 ``linkNm``)."
+    )
+    related_site_url: _Url | None = Field(
+        default=None,
+        description=(
+            "관련 사이트 URL(원천 ``linkAddr`` 그대로). 해수욕장 홈페이지가 아니라 지자체 관광 "
+            "안내 등 원천이 단 연결이다 — ``urls.homepage``로 올리지 않는다."
+        ),
+    )
+    emergency_contact: _ShortText | None = Field(
+        default=None,
+        description=(
+            "해수욕장 비상연락처 원문(원천 ``linkTel`` — 예: \"OO보건지소(033-…)\"). 대표 "
+            "전화가 아니라 ``detail.phones``에 넣지 않는다."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> Self:
+        if all(value is None for _name, value in self):
+            raise ValueError("빈 해수욕장 안내는 None으로 둔다")
+        return self
+
+
 VisitorInfoTextField = Literal[
     "description",
     "usage_hours",
@@ -267,9 +319,10 @@ VisitorInfoTextField = Literal[
     "images",
     "unverified_images",
     "accessibility",
+    "beach",
 ]
 """잘림 표시 대상 — 원문 한 칸(이름 그대로) 또는 중첩 묶음(``images``·``unverified_images``·
-``accessibility`` — 그 안 어느 원문이 잘렸다)."""
+``accessibility``·``beach`` — 그 안 어느 원문이 잘렸다)."""
 
 _SHORT_TEXT_FIELDS: Final[tuple[str, ...]] = (
     "usage_hours",
@@ -291,6 +344,7 @@ _FIELD_ORDER: Final[tuple[str, ...]] = (
     "images",
     "unverified_images",
     "accessibility",
+    "beach",
 )
 
 _RETIRED_PET_FIELD: Final = "pet_policy"
@@ -419,12 +473,19 @@ class PlaceVisitorInfo(BaseModel):
         ),
     )
     accessibility: list[AccessibilityNote] = Field(default_factory=list, max_length=40)
+    beach: BeachProfile | None = Field(
+        default=None,
+        description=(
+            "해수욕장 안내(해양수산부 해수욕장정보). ``source=mof_beach``일 때만 있다(검증). 원천 "
+            "소유 — 운영자 override 대상이 아니다(ADR-126 개정)."
+        ),
+    )
     truncated_fields: list[VisitorInfoTextField] = Field(
         default_factory=list,
         max_length=len(_FIELD_ORDER),
         description=(
             "원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름"
-            "(images·unverified_images·accessibility)은 그 안 어느 원문이 잘렸다는 뜻이다. "
+            "(images·unverified_images·accessibility·beach)은 그 안 어느 원문이 잘렸다는 뜻이다. "
             "비어 있으면 "
             "자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 "
             "잘렸어도 표시가 없을 수 있다)."
@@ -477,8 +538,21 @@ class PlaceVisitorInfo(BaseModel):
                 nested[name] = built
                 if any(isinstance(item, _CutsLongText) and item.was_truncated for item in built):
                     marked.add(name)
+        for name, single_cls in (("beach", BeachProfile),):
+            single = data.get(name)
+            if single is not None:
+                nested[name] = single = _as_model(single_cls, single)
+                if isinstance(single, _CutsLongText) and single.was_truncated:
+                    marked.add(name)
         ordered: list[object] = [name for name in _FIELD_ORDER if name in marked]
         return handler({**data, **nested, "truncated_fields": [*ordered, *unknown]})
+
+    @model_validator(mode="after")
+    def _beach_only_from_mof(self) -> Self:
+        """``beach`` 묶음은 해양수산부 해수욕장 원천의 것이다(다른 원천이 채우면 출처가 틀린다)."""
+        if self.beach is not None and self.source != "mof_beach":
+            raise ValueError("beach 묶음은 source='mof_beach'일 때만 둔다")
+        return self
 
     def is_empty(self) -> bool:
         """출처 말고는 아무 안내도 없는가(저장하지 않을 대상). 잘림·신선도 표시는 안내가 아니다."""

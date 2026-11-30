@@ -555,6 +555,44 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /**
+         * BeachProfile
+         * @description 해수욕장 안내(해양수산부 해수욕장정보 한 행 — ADR-129). 원문 그대로, 해석하지 않는다.
+         *
+         *     원천에 개장기간(개장일·폐장일) 필드는 없다 — 여기에도 없다.
+         */
+        BeachProfile: {
+            /**
+             * Characteristics
+             * @description 해변 특징 원문(원천 ``beachKnd`` — 예: "모래").
+             */
+            characteristics?: string | null;
+            /**
+             * Emergency Contact
+             * @description 해수욕장 비상연락처 원문(원천 ``linkTel`` — 예: "OO보건지소(033-…)"). 대표 전화가 아니라 ``detail.phones``에 넣지 않는다.
+             */
+            emergency_contact?: string | null;
+            /**
+             * Length M
+             * @description 해변 총연장(m, 원천 ``beachLen``).
+             */
+            length_m?: number | null;
+            /**
+             * Related Site Name
+             * @description 관련 사이트 이름 원문(원천 ``linkNm``).
+             */
+            related_site_name?: string | null;
+            /**
+             * Related Site Url
+             * @description 관련 사이트 URL(원천 ``linkAddr`` 그대로). 해수욕장 홈페이지가 아니라 지자체 관광 안내 등 원천이 단 연결이다 — ``urls.homepage``로 올리지 않는다.
+             */
+            related_site_url?: string | null;
+            /**
+             * Width M
+             * @description 해변 폭(m, 원천 ``beachWid``).
+             */
+            width_m?: number | null;
+        };
+        /**
          * BeachPublicView
          * @description 해수욕장 공개 상세/목록 view.
          */
@@ -597,6 +635,16 @@ export interface components {
             marker_color?: string | null;
             /** Marker Icon */
             marker_icon?: string | null;
+            /**
+             * Related Site Name
+             * @description 해양수산부 원천의 관련 사이트 이름 원문(해수욕장 홈페이지가 아닐 수 있다).
+             */
+            related_site_name?: string | null;
+            /**
+             * Related Site Url
+             * @description 해양수산부 원천의 관련 사이트 URL(지자체 관광 안내 등, 원천 그대로).
+             */
+            related_site_url?: string | null;
             /** Road Address */
             road_address?: string | null;
             /** Sido Code */
@@ -1435,6 +1483,8 @@ export interface components {
              * @description 출처 표시 문구(원천 기관명).
              */
             attribution: string;
+            /** @description 해수욕장 안내(해양수산부 해수욕장정보). ``source=mof_beach``일 때만 있다(검증). 원천 소유 — 운영자 override 대상이 아니다(ADR-126 개정). */
+            beach?: components["schemas"]["BeachProfile"] | null;
             /**
              * Capacity
              * @description 수용 인원 원문.
@@ -1508,7 +1558,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "tourapi" | "krheritage" | "datagokr_museum" | "krforest_recreation_forest";
+            source: "tourapi" | "krheritage" | "datagokr_museum" | "krforest_recreation_forest" | "mof_beach";
             /**
              * Transport
              * @description 교통 안내 원문.
@@ -1516,9 +1566,9 @@ export interface components {
             transport?: string | null;
             /**
              * Truncated Fields
-             * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·unverified_images·accessibility)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).
+             * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·unverified_images·accessibility·beach)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).
              */
-            truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "unverified_images" | "accessibility")[];
+            truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "unverified_images" | "accessibility" | "beach")[];
             /**
              * Unverified Images
              * @description 이용 조건(공공누리 유형) 미확인 원본 이미지 — 내부 테스트 단계 한정(ADR-126 개정 2026-11-29). 정식 공개 전 운영 설정 ``KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES=false``로 끈다. 표시하는 소비자는 명시적으로 켜고, 출처(``attribution``)를 붙이고, 변경 없이 원본 비율로 그린다. 모르는 소비자는 무시한다. 순서는 원천 순서(대표 이미지가 있으면 맨 앞)다.

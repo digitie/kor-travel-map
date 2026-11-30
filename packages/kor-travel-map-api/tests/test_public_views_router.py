@@ -321,3 +321,185 @@ def test_public_festival_monthly_passes_bbox_to_repo(
         assert seen["sido_code"] == "51"
     finally:
         client.app.dependency_overrides.clear()
+
+
+def _typed_beach_row(facility_extra: dict[str, Any], phones: list[str]) -> Any:
+    from dataclasses import replace
+
+    return replace(
+        _beach_row(),
+        detail={
+            "place_kind": "beach",
+            "phones": phones,
+            "facility_info": {
+                **facility_extra,
+                "visitor_info": {
+                    "source": "mof_beach",
+                    "attribution": "해양수산부",
+                    "beach": {
+                        "characteristics": "모래",
+                        "width_m": 60.0,
+                        "length_m": 1800.0,
+                        "related_site_name": "솔향강릉",
+                        "related_site_url": "http://www.gn.go.kr/tour/",
+                        "emergency_contact": "강릉시보건소(033-660-7500)",
+                    },
+                },
+            },
+        },
+        urls={},
+        source_raw_data={},
+    )
+
+
+def test_beach_view_reads_typed_mof_beach_profile() -> None:
+    """ADR-129 — 평면 값이 없으면 typed ``visitor_info.beach``가 채운다."""
+    from kortravelmap.api.routers.public_views import _beach_view
+
+    view = _beach_view(_typed_beach_row({}, []))
+    assert view.beach_kind == "모래"
+    assert view.beach_width_m == 60.0
+    assert view.beach_length_m == 1800.0
+    assert view.emergency_contact == "강릉시보건소(033-660-7500)"
+    assert view.related_site_name == "솔향강릉"
+    assert view.related_site_url == "http://www.gn.go.kr/tour/"
+    assert view.homepage_url is None
+
+
+def test_beach_view_operator_override_beats_typed_source_values() -> None:
+    """운영자 override 자리(평면 ``facility_info``·``phones``)가 원천 묶음보다 먼저다."""
+    from kortravelmap.api.routers.public_views import _beach_view
+
+    view = _beach_view(
+        _typed_beach_row(
+            {"beach_kind": "자갈", "beach_width_m": 75, "beach_length_m": "2,000m"},
+            ["033-111-2222"],
+        )
+    )
+    assert view.beach_kind == "자갈"
+    assert view.beach_width_m == 75.0
+    assert view.beach_length_m == 2000.0
+    assert view.emergency_contact == "033-111-2222"
+    # 평면 대응이 없는 관련 사이트는 원천 값 그대로.
+    assert view.related_site_url == "http://www.gn.go.kr/tour/"
+
+
+def test_beach_view_without_profile_keeps_legacy_fallbacks() -> None:
+    from kortravelmap.api.routers.public_views import _beach_view
+
+    view = _beach_view(_beach_row())
+    assert view.beach_kind == "일반"
+    assert view.emergency_contact == "051-000-0000"
+    assert view.related_site_url is None
+
+
+def _mof_row_from_converter(**source: Any) -> public_views_repo.PublicBeachRow:
+    """해양수산부 변환기가 실제로 만든 저장값(detail)·원문(raw)으로 공개 row를 만든다."""
+    import asyncio
+    from dataclasses import dataclass, field, replace
+
+    from kortravelmap.providers.khoa import (
+        DATASET_KEY_BEACHES,
+        KHOA_PROVIDER_NAME,
+        beaches_to_bundles,
+    )
+
+    @dataclass(frozen=True)
+    class _Beach:
+        name: str = "경포"
+        sido_name: str = "강원특별자치도"
+        gugun_name: str | None = "강릉시"
+        latitude: float | None = 37.8055
+        longitude: float | None = 128.9071
+        beach_kind: str | None = None
+        image_url: str | None = None
+        beach_width_m: float | None = None
+        beach_length_m: float | None = None
+        link_url: str | None = None
+        link_name: str | None = None
+        emergency_contact: str | None = None
+        raw: Any = field(default_factory=dict)
+
+    [bundle] = asyncio.run(beaches_to_bundles([_Beach(**source)], fetched_at=_UPDATED))
+    assert bundle.feature.detail is not None
+    # 저장·조회 모양 그대로(JSON 직렬화) — 공개 projection의 ``detail``이 이 값이다.
+    stored = bundle.feature.detail.model_dump(mode="json")
+    return replace(
+        _beach_row(),
+        display_name=bundle.feature.name,
+        detail={"place_kind": stored["place_kind"], "facility_info": stored["facility_info"]},
+        urls={},
+        source_raw_data=dict(bundle.source_record.raw_data),
+        source_provider=KHOA_PROVIDER_NAME,
+        source_dataset_key=DATASET_KEY_BEACHES,
+    )
+
+
+def test_mof_beach_view_does_not_revive_placeholders_from_raw() -> None:
+    """리뷰(중간): 변환기가 거른 "없음"·0.0이 대표 원천 원문 대체 조회로 되살아나지 않는다.
+
+    원문은 원천 값 그대로 남는다(``raw_data``) — 그래서 대표가 해양수산부면 원문을 읽지 않는다.
+    """
+    from kortravelmap.api.routers.public_views import _beach_view
+
+    row = _mof_row_from_converter(
+        beach_kind="없음",
+        beach_width_m=0.0,
+        beach_length_m=0.0,
+        emergency_contact="없음",
+        link_url="없음",
+        link_name="없음",
+    )
+    # 원문에는 원천 값이 그대로 있다(고정 — 이 값이 되살아나던 경로).
+    assert row.source_raw_data["beach_kind"] == "없음"
+    assert row.source_raw_data["beach_width_m"] == 0.0
+    assert row.source_raw_data["beach_length_m"] == 0.0
+    assert row.source_raw_data["emergency_contact"] == "없음"
+    assert "visitor_info" not in row.detail["facility_info"]  # 거르고 나면 담을 것이 없다
+    view = _beach_view(row)
+    assert view.display_name == "경포해수욕장"
+    assert view.beach_kind is None
+    assert view.beach_width_m is None
+    assert view.beach_length_m is None
+    assert view.emergency_contact is None
+    assert view.related_site_name is None
+    assert view.related_site_url is None
+
+
+def test_mof_beach_view_reads_converter_values() -> None:
+    from kortravelmap.api.routers.public_views import _beach_view
+
+    view = _beach_view(
+        _mof_row_from_converter(
+            beach_kind="모래",
+            beach_width_m=60.0,
+            beach_length_m=1800.0,
+            emergency_contact="강릉시보건소(033-660-7500)",
+            link_url="http://www.gn.go.kr/tour/",
+            link_name="솔향강릉",
+        )
+    )
+    assert (view.beach_kind, view.beach_width_m, view.beach_length_m) == ("모래", 60.0, 1800.0)
+    assert view.emergency_contact == "강릉시보건소(033-660-7500)"
+    assert (view.related_site_name, view.related_site_url) == (
+        "솔향강릉",
+        "http://www.gn.go.kr/tour/",
+    )
+
+
+def test_non_mof_representative_keeps_raw_fallback() -> None:
+    """대표가 다른 원천이면(옛 모양 원문) 원문 대체 조회는 종전대로다."""
+    from dataclasses import replace
+
+    from kortravelmap.api.routers.public_views import _beach_view
+
+    row = replace(
+        _beach_row(),
+        detail={"place_kind": "beach", "facility_info": {}},
+        source_raw_data={"beachWid": "35", "emergency_contact": "051-111-1111"},
+        source_provider="python-visitkorea-api",
+        source_dataset_key="tourapi_attractions",
+    )
+    view = _beach_view(row)
+    assert view.beach_width_m == 35.0
+    assert view.emergency_contact == "051-111-1111"

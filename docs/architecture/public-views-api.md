@@ -131,15 +131,20 @@
 | `address` | object | 구조화 `Address` |
 | `road_address`, `jibun_address` | string/null | `address`에서 projection |
 | `marker_icon`, `marker_color` | string/null | feature marker |
-| `beach_kind` | string/null | `detail.facility_info.beach_kind` |
-| `beach_width_m`, `beach_length_m` | number/null | KHOA 상세 필드. 현재는 `facility_info`/primary raw payload에 값이 있을 때만 projection |
-| `beach_material` | string/null | KHOA 상세 필드. 현재는 `beach_type`/`beach_material` raw key를 projection |
-| `emergency_contact` | string/null | `detail.phones[0]` 또는 provider payload |
+| `beach_kind` | string/null | `facility_info.beach_kind`(override 자리·변환기도 같은 원문을 씀) → `visitor_info.beach.characteristics` → 대표 원천 raw `beach_kind` (ADR-129) |
+| `beach_width_m`, `beach_length_m` | number/null | 미터. `facility_info.beach_width_m`·`beach_length_m`(override 자리) → `visitor_info.beach.width_m`·`length_m` → 대표 원천 raw 키 |
+| `beach_material` | string/null | `beach_type`/`beach_material` 키(해양수산부 원천은 채우지 않는다 — 특징은 `beach_kind`) |
+| `emergency_contact` | string/null | `detail.phones[0]`·`facility_info.emergency_contact`(override 자리) → `visitor_info.beach.emergency_contact`(보건지소 등 비상연락처 원문) → raw |
+| `related_site_name`, `related_site_url` | string/null | `visitor_info.beach.related_site_*` — 원천 "관련사이트"(지자체 관광 안내 등, 홈페이지 아님). 원천 소유(override 대상 아님) |
 | `homepage_url`, `image_url` | string/null | `urls.homepage`, `detail.facility_info.image_url`, FeatureFile |
 | `latest_water_quality` | object/null | 현재 null. KHOA 수질 값 projection은 후속 marine 확정 후 채움 |
 | `upcoming_index_forecasts` | array | 현재 빈 배열. KHOA index forecast projection은 후속 확정 후 채움 |
 | `source_providers` | array[string] | SourceLink 또는 provider 요약 |
 | `updated_at` | datetime | feature updated_at |
+
+"대표 원천 raw" 단계는 대표 원천(`feature_primary_sources` → `provider_datasets`)이 해양수산부(`python-khoa-api`/
+`khoa_beaches`)면 건너뛴다 — 그 원문은 원천 값 그대로("없음"·0)이고 쓸 수 있는 값은 이미 typed 묶음에 있다(ADR-129
+결정 5). 다른 원천(옛 모양 원문)만 raw로 대체한다.
 
 해수욕장 판별 기준:
 

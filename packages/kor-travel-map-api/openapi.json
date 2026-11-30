@@ -5805,6 +5805,99 @@
         "title": "BboxScope",
         "type": "object"
       },
+      "BeachProfile": {
+        "additionalProperties": false,
+        "description": "해수욕장 안내(해양수산부 해수욕장정보 한 행 — ADR-129). 원문 그대로, 해석하지 않는다.\n\n원천에 개장기간(개장일·폐장일) 필드는 없다 — 여기에도 없다.",
+        "properties": {
+          "characteristics": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "해변 특징 원문(원천 ``beachKnd`` — 예: \"모래\").",
+            "title": "Characteristics"
+          },
+          "emergency_contact": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "해수욕장 비상연락처 원문(원천 ``linkTel`` — 예: \"OO보건지소(033-…)\"). 대표 전화가 아니라 ``detail.phones``에 넣지 않는다.",
+            "title": "Emergency Contact"
+          },
+          "length_m": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "해변 총연장(m, 원천 ``beachLen``).",
+            "title": "Length M"
+          },
+          "related_site_name": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "관련 사이트 이름 원문(원천 ``linkNm``).",
+            "title": "Related Site Name"
+          },
+          "related_site_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 8,
+                "pattern": "^https?://\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "관련 사이트 URL(원천 ``linkAddr`` 그대로). 해수욕장 홈페이지가 아니라 지자체 관광 안내 등 원천이 단 연결이다 — ``urls.homepage``로 올리지 않는다.",
+            "title": "Related Site Url"
+          },
+          "width_m": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "해변 폭(m, 원천 ``beachWid``).",
+            "title": "Width M"
+          }
+        },
+        "title": "BeachProfile",
+        "type": "object"
+      },
       "BeachPublicView": {
         "additionalProperties": false,
         "description": "해수욕장 공개 상세/목록 view.",
@@ -5976,6 +6069,30 @@
               }
             ],
             "title": "Marker Icon"
+          },
+          "related_site_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "해양수산부 원천의 관련 사이트 이름 원문(해수욕장 홈페이지가 아닐 수 있다).",
+            "title": "Related Site Name"
+          },
+          "related_site_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "해양수산부 원천의 관련 사이트 URL(지자체 관광 안내 등, 원천 그대로).",
+            "title": "Related Site Url"
           },
           "road_address": {
             "anyOf": [
@@ -26567,6 +26684,17 @@
             "title": "Attribution",
             "type": "string"
           },
+          "beach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BeachProfile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "해수욕장 안내(해양수산부 해수욕장정보). ``source=mof_beach``일 때만 있다(검증). 원천 소유 — 운영자 override 대상이 아니다(ADR-126 개정)."
+          },
           "capacity": {
             "anyOf": [
               {
@@ -26764,7 +26892,8 @@
               "tourapi",
               "krheritage",
               "datagokr_museum",
-              "krforest_recreation_forest"
+              "krforest_recreation_forest",
+              "mof_beach"
             ],
             "title": "Source",
             "type": "string"
@@ -26784,7 +26913,7 @@
             "title": "Transport"
           },
           "truncated_fields": {
-            "description": "원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·unverified_images·accessibility)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).",
+            "description": "원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·unverified_images·accessibility·beach)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).",
             "items": {
               "enum": [
                 "description",
@@ -26802,11 +26931,12 @@
                 "pet_note",
                 "images",
                 "unverified_images",
-                "accessibility"
+                "accessibility",
+                "beach"
               ],
               "type": "string"
             },
-            "maxItems": 16,
+            "maxItems": 17,
             "title": "Truncated Fields",
             "type": "array"
           },

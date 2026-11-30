@@ -1,3 +1,14 @@
+## 2026-11-30 — 해양수산부 해수욕장 안내(ADR-129, PR #1583 — #1589 ADR-133 머지 뒤, 리뷰 2인 반영)
+
+- 원천은 이미 연결돼 있었다(`khoa_beaches`, 월간). 버리던 폭·총연장(미터)·특징·관련 사이트·비상연락처를 `visitor_info.beach`
+  (`source=mof_beach`, 출처 해양수산부)로 싣고 공개 해수욕장 view를 채운다. 표시 이름 "경포"→"경포해수욕장"(feature_id 불변,
+  강원 포함 시도 무관). 리뷰 반영: 대표가 해양수산부면 공개 view가 원문 대체 조회를 하지 않는다("없음"·0 재노출 차단),
+  변환 판 지문 시험, 병합 설명을 ADR-133 기준으로 정정, 해수욕장 쌍 병합 보류 지침(`docs/runbooks/beach-merge-hold.md`).
+- 배포 순서: #1589(ADR-133, 462 — main `36abbc10`에 머지됨) 배포 → 이 PR 머지 → PinVi user·admin exact 재vendor PR 머지
+  (**회전보다 먼저**) → 회전 → `T-MOF-BEACH-129` 확인 → "지금 실행"
+  `feature_place_khoa_beaches_job`(275건 전부 한 번 다시 씀, 병합 1건은 대표 값으로 되돌아 목록 복귀). 후속
+  `T-BEACH-MERGE-OWNERSHIP`(그 전에는 해수욕장 쌍 병합 금지).
+
 ## 2026-11-30 — 위키백과 보조 안내(ADR-131, 내부 테스트 단계, #1587 미머지 — 적대 리뷰 반영)
 
 - 공개 상세 additive `visitor_info_supplements`(`source` 판별 union — 위키백과 도입부 발췌 CC BY-SA 4.0·provider 원천
