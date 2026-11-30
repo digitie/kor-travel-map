@@ -131,7 +131,11 @@ def test_score_or_same_name_keeps_both_kinds() -> None:
     left = [_Stub("knps", "백무동야영장", _at(0), "03060100")]
     right = [
         _Stub("near_scored", "백무동 자동차야영장", _at(5), _CAMP),
+        # 캠핑장 하위 코드는 0306 단위로 같은 범주다(core.scoring.DEDUP_CATEGORY_FAMILIES, ADR-130
+        # 결정 12) — 이름이 같으면 200 m여도 점수(0.45 + 0.20)로 올라온다.
         _Stub("same_far", "백무동야영장", _at(200), _CAMP),
+        # 범주가 다른(펜션) 같은 이름은 점수가 모자라 이름 일치 규칙으로만 올라온다.
+        _Stub("same_name_other_category", "백무동야영장", _at(200), "03050100"),
         _Stub("other", "뱀사골야영장", _at(200), _CAMP),
     ]
     got = {
@@ -140,9 +144,11 @@ def test_score_or_same_name_keeps_both_kinds() -> None:
             left, right, max_distance_m=300, match="score_or_same_name"
         )
     }
-    assert set(got) == {"near_scored", "same_far"}
+    assert set(got) == {"near_scored", "same_far", "same_name_other_category"}
     assert got["near_scored"].reason is None  # 점수로 올라온 쌍은 판정 그대로
-    assert got["same_far"].reason == "manual_review:same_name"
+    assert got["same_far"].reason is None
+    assert got["same_far"].category_score == 1.0
+    assert got["same_name_other_category"].reason == "manual_review:same_name"
 
 
 def test_name_match_modes_require_radius() -> None:
