@@ -1,3 +1,9 @@
+## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
+
+- `KorPetTourService2`(목록·`detailPetTour2`) 경로·설정 `…_DETAIL_PET_DAILY_BUDGET`·공개 `pet_policy`/`PetPolicy` 제거(파괴적,
+  `pet_note` 유지). 옛 저장값은 읽을 때 버리고 다음 관광지 적재가 지운다. migration 없음, OpenAPI·types·지문 재고정.
+- 다음: Map 머지 → PinVi 짝 PR(배지·핀 제거) 머지 → user·admin 재vendor. Manager compose의 PET env 배선 정리(무해, 후속).
+
 ## 2026-11-29 — 국가유산 이미지: 유형 미확인 목록(ADR-126 개정, 내부 테스트 단계)
 
 - `visitor_info.unverified_images`(공공누리 유형 미확인, `imageNuri` 원값)를 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`

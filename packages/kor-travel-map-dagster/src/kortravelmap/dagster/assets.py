@@ -1720,24 +1720,23 @@ async def _attach_attraction_details(
 def tourapi_detail_op_budgets(settings: KorTravelMapSettings) -> dict[TourApiDetailOp, int]:
     """op별 하루 상한(설정값, 없으면 :data:`TOURAPI_DETAIL_OP_DEFAULT_DAILY_BUDGET`, ADR-126).
 
-    네 op은 축제 적재가 쓰지 않으므로(축제는 ``detailCommon2``뿐) 관광지 run이 전부 쓴다. 실제 run
+    세 op은 축제 적재가 쓰지 않으므로(축제는 ``detailCommon2``뿐) 관광지 run이 전부 쓴다. 실제 run
     예산은 그날 장부의 남은 몫으로 더 줄어든다(:class:`_DetailCallLedger`).
     """
     default = TOURAPI_DETAIL_OP_DEFAULT_DAILY_BUDGET
     return {
         "intro": _setting_or(settings.visitkorea_detail_intro_daily_budget, default),
         "images": _setting_or(settings.visitkorea_detail_image_daily_budget, default),
-        "pet": _setting_or(settings.visitkorea_detail_pet_daily_budget, default),
         "accessibility": _setting_or(
             settings.visitkorea_detail_accessibility_daily_budget, default
         ),
     }
 
 
-#: 무장애·반려동물은 그 서비스에 실린 관광지만 묻는다 — 1만 9천 건을 다 물으면 대부분 빈 답이다.
+#: 무장애는 그 서비스에 실린 관광지만 묻는다 — 1만 9천 건을 다 물으면 대부분 빈 답이다.
+#: 반려동물(``KorPetTourService2``)은 쓰지 않는다(소유자 결정 2026-11-30, ADR-126 개정).
 _MEMBER_SERVICE_BY_OP: Final[dict[TourApiDetailOp, str]] = {
     "accessibility": "with",
-    "pet": "pet",
 }
 
 
@@ -1753,7 +1752,7 @@ async def _tourapi_detail_ops(
     - replay와 step 재시도는 받지 않는다(예산 0) — 저장값만 이어 쓴다.
     - 하루 상한은 KST 날짜별 장부로 run을 넘어 지킨다(:class:`_DetailCallLedger`). 장부가 없으면
       (Dagster instance 없음 — 큐 runner의 직접 context) 받지 않는다(fail-closed).
-    - 무장애·반려동물은 그 서비스 목록에 있는 contentid만 묻는다. 목록을 못 받으면 그 op은
+    - 무장애는 그 서비스 목록에 있는 contentid만 묻는다. 목록을 못 받으면 그 op은
       이번 run에 받지 않는다(서비스 활용신청이 없으면 목록부터 실패한다).
     - 우선순위 점수는 client가 읽는다(큐레이션 포함 + 검색 인지도). 못 읽으면 우선순위 없이
       관광타입·contentid 순이다.

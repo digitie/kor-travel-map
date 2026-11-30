@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "b7955c83e6c89483d2c953fe0472ac1091fc2a67536dfa252b5912fab44119e4"
+      "sha256": "a4ffdd191645442c09daa730c3a9c01713a4e98853901756c13481e7d47d325d"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "6d14dba099b95d3ef5885a6402b9657d3186e1a8bfc4c5338a6c70b6e1df0597"
+      "sha256": "00dbddd8b397ef65f4e765181cfbf3588179a965ba0a4dbf24821e10977c9778"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -261,6 +261,11 @@
       "date": "2026-11-29",
       "task": "ADR-126 개정 — 국가유산 유형 미확인 이미지(내부 테스트 단계)",
       "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo`에 선택 목록 `unverified_images`(`UnverifiedPlaceImage` — 원본 URL·이름·출처·원천 코드 `source_license_code`(국가유산 `imageNuri` 원값)·`derivatives_allowed`/`commercial_allowed` 상수 false)와 스키마 1개를 더했고, `VisitorInfoTextField`(`truncated_fields`) enum에 `unverified_images`를 더했다. 공공누리 유형이 확인된 `images`와 섞지 않는다(그 목록의 불변식 유지 — 모르는 소비자는 새 필드를 무시해 그리지 않는다). 운영 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`(기본 true, 소유자 결정 2026-11-29)를 끄면 공개 상세가 즉시 빈 목록을 내고 place ETag에 감춤 투영 판 digest를 섞는다. 기존 경로·필드·query 불변(additive). PinVi user·admin 재vendor 대상이다."
+    },
+    {
+      "date": "2026-11-30",
+      "task": "ADR-126 개정 — TourAPI 반려동물 op 제거(소유자 결정)",
+      "change": "baseline sha256 재고정(user·admin, service 불변). 소유자 결정으로 TourAPI 반려동물 동반여행 서비스(`KorPetTourService2` — `areaBasedList2`·`detailPetTour2`)를 쓰지 않는다(활용신청 안 함, prod는 매 run 403). **파괴적 제거**: `PlaceVisitorInfo.pet_policy`와 스키마 `PetPolicy`를 지웠고, `VisitorInfoTextField`(`truncated_fields`) enum에서 `pet_policy`, `VisitorInfoSection`(`freshness[].section`) enum에서 `pet`을 뺐다(`freshness` maxItems 4 → 3). `pet_note`(소개정보 한 줄)는 그대로다. prod 저장값이 없고 PinVi 런타임은 키 부재를 null로 읽는다 — 배포 순서와 무관하게 깨지지 않는다. PinVi는 짝 PR로 `VisitGuide.pet_policy`·반려동물 배지·M05 핀을 지우고 다음 user·admin exact 재vendor에 이 bytes를 포함한다."
     }
   ],
   "surfaces": {
@@ -269,10 +274,10 @@
         "added": 3,
         "removed": 15,
         "renamed": 2,
-        "enum_changes": 8,
+        "enum_changes": 9,
         "status_changes": 1,
         "error_changes": 0,
-        "schema_changes": 13,
+        "schema_changes": 14,
         "deferred": 2
       },
       "added": [
@@ -427,6 +432,11 @@
           "operation": "GET /v1/features/nearby",
           "detail": "NearbyFeatureSummary의 status enum → 직교 3축 전환",
           "basis": "ADR-067"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "VisitorInfoTextField(truncated_fields) enum에서 `pet_policy`, VisitorInfoSection(freshness[].section) enum에서 `pet` 제거",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 반려동물 묶음 제거와 같은 변경 — 모르는 값 무시 규칙과 무관한 값 축소"
         }
       ],
       "status_changes": [
@@ -502,6 +512,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "PlaceVisitorInfo.unverified_images(list[UnverifiedPlaceImage]) + truncated_fields enum `unverified_images` — 공공누리 유형 미확인 원본 이미지(국가유산, 내부 테스트 단계 한정; 설정 off면 빈 목록 + place ETag 투영 판 digest)",
           "basis": "ADR-126 개정(2026-11-29 소유자 결정): additive 필드·enum 값 — 확인된 `images`의 의미 불변, 모르는 소비자는 무시(fail-closed)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.pet_policy(PetPolicy | null)와 스키마 PetPolicy 제거, freshness maxItems 4 → 3 — TourAPI 반려동물 상세(detailPetTour2)를 받지 않는다(pet_note 유지)",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 원천 서비스 미사용 — 값이 한 번도 실리지 않은 필드를 지운다(파괴적, 서비스 전 단계). PinVi는 키 부재를 null로 읽고 짝 PR로 소비·핀을 지운다"
         }
       ],
       "deferred": [
@@ -730,10 +745,10 @@
         "added": 22,
         "removed": 12,
         "renamed": 0,
-        "enum_changes": 4,
+        "enum_changes": 5,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 25,
+        "schema_changes": 26,
         "deferred": 2
       },
       "added": [
@@ -969,6 +984,11 @@
           "operation": "GET /v1/admin/features/{feature_id}",
           "detail": "feature_id 값 UUID 전환(전 admin feature 경로 공통)",
           "basis": "ADR-068"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "VisitorInfoTextField(truncated_fields) enum에서 `pet_policy`, VisitorInfoSection(freshness[].section) enum에서 `pet` 제거",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 반려동물 묶음 제거와 같은 변경 — 모르는 값 무시 규칙과 무관한 값 축소"
         }
       ],
       "status_changes": [
@@ -1165,6 +1185,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "PlaceVisitorInfo.unverified_images(list[UnverifiedPlaceImage]) + truncated_fields enum `unverified_images` — 공공누리 유형 미확인 원본 이미지(국가유산, 내부 테스트 단계 한정; 설정 off면 빈 목록 + place ETag 투영 판 digest)",
           "basis": "ADR-126 개정(2026-11-29 소유자 결정): additive 필드·enum 값 — 확인된 `images`의 의미 불변, 모르는 소비자는 무시(fail-closed)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.pet_policy(PetPolicy | null)와 스키마 PetPolicy 제거, freshness maxItems 4 → 3 — TourAPI 반려동물 상세(detailPetTour2)를 받지 않는다(pet_note 유지)",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 원천 서비스 미사용 — 값이 한 번도 실리지 않은 필드를 지운다(파괴적, 서비스 전 단계). PinVi는 키 부재를 null로 읽고 짝 PR로 소비·핀을 지운다"
         }
       ],
       "deferred": [

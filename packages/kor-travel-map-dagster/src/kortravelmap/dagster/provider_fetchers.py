@@ -91,7 +91,6 @@ from kortravelmap.providers.visitkorea_attractions import (
     TOURAPI_ACCESSIBILITY_FIELDS,
     TOURAPI_INTRO_RAW_KEYS,
     TOURAPI_MAX_IMAGES,
-    TOURAPI_PET_FIELDS,
     TOURAPI_PLACE_CONTENT_TYPE_IDS,
     TourApiDetailOp,
     TourApiDetailRequest,
@@ -2812,7 +2811,6 @@ async def fetch_visitkorea_attraction_details(
 _VISITKOREA_DETAIL_OP_LABEL: Final[dict[str, str]] = {
     "intro": "detailIntro2",
     "images": "detailImage2",
-    "pet": "detailPetTour2",
     "accessibility": "KorWithService2/detailWithTour2",
 }
 
@@ -2846,12 +2844,6 @@ async def _visitkorea_detail_op_call(
             )
             for item in page.items
         ]
-    if op == "pet":
-        # 목록(KorPetTourService2 areaBasedList2)과 같은 서비스에서 받는다 — 활용신청·쿼터·
-        # contentid가 한 서비스로 맞는다(ADR-126).
-        page = await hub.call("pet", "detailPetTour2", {"contentId": content_id})
-        rows = list(page.items)
-        return _raw_text_fields(rows[0], TOURAPI_PET_FIELDS) if rows else {}
     if op == "accessibility":
         page = await hub.call("with", "detailWithTour2", {"contentId": content_id})
         rows = list(page.items)
@@ -2865,7 +2857,7 @@ async def fetch_visitkorea_detail_ops(
     *,
     before_call: Callable[[TourApiDetailOp], None] | None = None,
 ) -> dict[TourApiDetailOp, dict[str, Any]]:
-    """op별 상세(소개·이미지·반려동물·무장애)를 받는다 → ``{op: {contentid: data}}``(ADR-126).
+    """op별 상세(소개·이미지·무장애)를 받는다 → ``{op: {contentid: data}}``(ADR-126).
 
     asset이 op마다 예산 안에서 고른 요청만 넘긴다
     (``kortravelmap.providers.visitkorea_attractions.plan_tourapi_detail_ops``). 원천에 없다는
@@ -2947,7 +2939,7 @@ async def fetch_visitkorea_detail_ops(
     return results
 
 
-#: 서비스 목록 페이지 크기와 상한(1,000행 × 60 = 6만 — 무장애·반려동물 목록은 수천 건이다).
+#: 서비스 목록 페이지 크기와 상한(1,000행 × 60 = 6만 — 무장애 목록은 수천 건이다).
 _VISITKOREA_MEMBER_PAGE_SIZE: Final = 1000
 _VISITKOREA_MEMBER_MAX_PAGES: Final = 60
 
@@ -2955,9 +2947,9 @@ _VISITKOREA_MEMBER_MAX_PAGES: Final = 60
 async def fetch_visitkorea_service_members(
     settings: KorTravelMapSettings, service: str
 ) -> frozenset[str] | None:
-    """TourAPI 형제 서비스(무장애 ``with``·반려동물 ``pet``)의 ``areaBasedList2`` contentid 집합.
+    """TourAPI 형제 서비스(무장애 ``with``)의 ``areaBasedList2`` contentid 집합.
 
-    상세(``detailWithTour2``·``detailPetTour2``)는 그 서비스에 실린 관광지에만 값이 있다 — 먼저
+    상세(``detailWithTour2``)는 그 서비스에 실린 관광지에만 값이 있다 — 먼저
     목록으로 거른다(ADR-126). 목록은 그 서비스의 별도 오퍼레이션이라 상세 한도를 쓰지 않는다.
     contentid는 국문 서비스(KorService2)와 같은 관리번호로 본다(같은 관광공사 DB — 배포 뒤 표본으로
     확인한다). 실패(활용신청 없음·한도·장애)·불완전(선언 건수보다 적음)이면 ``None`` — 호출자는 그

@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
+
+- TourAPI 반려동물 동반여행 서비스(`KorPetTourService2` — 목록 `areaBasedList2`·상세 `detailPetTour2`)를 부르지 않는다.
+  활용신청이 없어 prod 관광지 run마다 403이던 경로다. 상세 op은 `intro`·`images`·`accessibility` 셋이다.
+- 설정 `KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET` 제거(남은 env는 무시된다).
+- **공개 계약(파괴적)**: `PlaceVisitorInfo.pet_policy`·스키마 `PetPolicy`·`truncated_fields` 값 `pet_policy`·`freshness.section`
+  값 `pet`을 지웠다(`freshness` 최대 3). 반려동물 동반 여부 한 줄 `pet_note`(소개정보)는 그대로다. 옛 저장값은 읽을 때
+  버리고 다음 관광지 적재가 지운다. migration 없음.
+
 ## 2026-11-29 — 국가유산 장소 이미지(유형 미확인, 내부 테스트 단계 — ADR-126 개정)
 
 - 공개 상세 `visitor_info`에 선택 목록 `unverified_images`(`UnverifiedPlaceImage` — 원본 URL·이름·출처·국가유산

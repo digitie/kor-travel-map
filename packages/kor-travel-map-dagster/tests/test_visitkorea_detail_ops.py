@@ -1,8 +1,8 @@
-"""TourAPI 상세 op(소개·이미지·반려동물·무장애) fetcher·asset 경로(ADR-126).
+"""TourAPI 상세 op(소개·이미지·무장애) fetcher·asset 경로(ADR-126).
 
 fetcher 테스트는 ``visitkorea`` 모듈 대역을 심는다. 대역 메서드 이름·인자는 실물과 같다
 (``visitkorea/client.py``: ``detail_intro(content_id, content_type_id)``,
-``detail_images(content_id, *, num_of_rows)``, ``detail_pet_tour(content_id)``;
+``detail_images(content_id, *, num_of_rows)``;
 ``visitkorea/hub.py``: ``TourApiHubClient.call(service, operation, params)``).
 """
 
@@ -86,9 +86,6 @@ class _FakeHub(_FakeClient):
     instances: list[_FakeClient] = []
 
     async def call(self, service: str, operation: str, params: dict[str, Any]) -> Any:
-        if (service, operation) == ("pet", "detailPetTour2"):
-            self._maybe_fail("pet", params["contentId"])
-            return SimpleNamespace(items=())  # 원천에 없음
         assert (service, operation) == ("with", "detailWithTour2")
         self._maybe_fail("accessibility", params["contentId"])
         return SimpleNamespace(items=({"wheelchair": "대여 가능", "contentid": "x"},))
@@ -117,7 +114,6 @@ async def test_each_op_keeps_only_known_fields_and_closes(fake: type[_FakeClient
             {
                 "intro": _req("1"),
                 "images": _req("1"),
-                "pet": _req("1"),
                 "accessibility": _req("1"),
             },
         )
@@ -126,10 +122,9 @@ async def test_each_op_keeps_only_known_fields_and_closes(fake: type[_FakeClient
         "images": {
             "1": [{"originimgurl": "http://tong.visitkorea.or.kr/a.jpg", "cpyrhtDivCd": "Type1"}]
         },
-        "pet": {"1": {}},
         "accessibility": {"1": {"wheelchair": "대여 가능"}},
     }
-    assert counter[0] == 4
+    assert counter[0] == 3
     assert all(client.closed for client in [*_FakeClient.instances, *_FakeHub.instances])
 
 
@@ -256,6 +251,8 @@ def _context(
 
 
 MEMBERS: dict[str, frozenset[str] | None] = {}
+#: 서비스 목록을 물은 형제 서비스 이름(순서대로).
+ASKED_SERVICES: list[str] = []
 #: op → 그 op에서 실제로 보낸 뒤 멈출 호출 수(연속 실패·한도 응답 흉내). 없으면 전부 보낸다.
 STOP_AFTER: dict[str, int] = {}
 
@@ -283,14 +280,16 @@ def requested(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
     async def _members(settings: Any, service: str) -> frozenset[str] | None:
         del settings
+        ASKED_SERVICES.append(service)
         return MEMBERS.get(service)
 
     monkeypatch.setattr(assets, "fetch_visitkorea_detail_ops", _fetch)
     monkeypatch.setattr(assets, "fetch_visitkorea_service_members", _members)
     MEMBERS.clear()
     STOP_AFTER.clear()
-    MEMBERS.update({"with": frozenset({"a", "b", "c"}), "pet": frozenset({"a", "b", "c"})})
-    for name in ("INTRO", "IMAGE", "PET", "ACCESSIBILITY"):
+    ASKED_SERVICES.clear()
+    MEMBERS.update({"with": frozenset({"a", "b", "c"})})
+    for name in ("INTRO", "IMAGE", "ACCESSIBILITY"):
         monkeypatch.setenv(f"KOR_TRAVEL_MAP_VISITKOREA_DETAIL_{name}_DAILY_BUDGET", "1")
     return seen
 
@@ -312,7 +311,7 @@ async def test_asset_prioritises_scored_rows_and_keeps_stored(requested: list[An
     details = await assets._tourapi_detail_ops(_context(client), records, replay=False)
 
     assert requested == [
-        {"intro": ["c"], "images": ["c"], "pet": ["c"], "accessibility": ["c"]}
+        {"intro": ["c"], "images": ["c"], "accessibility": ["c"]}
     ]
     assert details["a"]["intro"]["data"] == {"usetime": "저장"}
     # 새로 받은 op에는 받은 KST 날짜가 붙는다(visitor_info.freshness). 저장 op은 그대로다.
@@ -351,7 +350,7 @@ async def test_daily_ledger_caps_the_second_run_of_the_same_day(requested: list[
     await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
     # 첫 run이 하루 상한(1)을 다 썼다 — 같은 날 재실행·큐 runner는 아무것도 받지 않는다.
     await assets._tourapi_detail_ops(_context(client, instance=instance), records, replay=False)
-    assert requested == [{"intro": ["a"], "images": ["a"], "pet": ["a"], "accessibility": ["a"]}]
+    assert requested == [{"intro": ["a"], "images": ["a"], "accessibility": ["a"]}]
     assert _ledger_values(instance) == dict.fromkeys(assets.TOURAPI_DETAIL_OPS, "1")
 
 
@@ -382,12 +381,35 @@ async def test_a_stopped_op_returns_its_unused_budget(
 
 async def test_member_list_failure_skips_only_that_op(requested: list[Any]) -> None:
     MEMBERS["with"] = None
-    MEMBERS["pet"] = frozenset({"b"})
     client = _Client([], scores={})
     context = _context(client)
     await assets._tourapi_detail_ops(context, [_tour_item("a"), _tour_item("b")], replay=False)
-    assert requested == [{"intro": ["a"], "images": ["a"], "pet": ["b"], "accessibility": []}]
+    assert requested == [{"intro": ["a"], "images": ["a"], "accessibility": []}]
     assert any("with 목록" in warning for warning in context.warnings)
+
+
+async def test_pet_service_is_never_asked(
+    requested: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 소유자 결정(2026-11-30): KorPetTourService2를 쓰지 않는다 — 활용신청 없이 매 run 403을 내던
+    # 목록·상세를 부르지 않는다. 옛 env 예산이 남아 있어도 무시된다.
+    monkeypatch.setenv("KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET", "900")
+    stored = [
+        SimpleNamespace(
+            source_entity_id="a",
+            raw_data={
+                TOURAPI_DETAIL_RAW_KEY: {
+                    "pet": {"modified_time": _T.isoformat(), "data": {"acmpyTypeCd": "옛"}}
+                }
+            },
+        )
+    ]
+    context = _context(_Client(stored, scores={}))
+    details = await assets._tourapi_detail_ops(context, [_tour_item("a")], replay=False)
+    assert ASKED_SERVICES == ["with"]
+    assert all("pet" not in ops for ops in requested)
+    assert "pet" not in details.get("a", {})  # 옛 저장값은 이어 쓰지 않는다(raw_data에서 빠진다)
+    assert not any("pet" in warning for warning in context.warnings)
 
 
 async def test_missing_stored_reader_fails_closed(requested: list[Any]) -> None:
@@ -419,7 +441,7 @@ def test_budgets_come_from_settings() -> None:
         visitkorea_detail_intro_daily_budget=5000, visitkorea_detail_image_daily_budget=0
     )
     budgets = assets.tourapi_detail_op_budgets(settings)
-    assert budgets == {"intro": 5000, "images": 0, "pet": 900, "accessibility": 900}
+    assert budgets == {"intro": 5000, "images": 0, "accessibility": 900}
 
 
 async def test_context_without_ledger_fetches_nothing(requested: list[Any]) -> None:

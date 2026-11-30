@@ -417,7 +417,8 @@ class FeatureDetailResponse(_PublicDisplayName):
         description=(
             "방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — "
             "이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·"
-            "무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 "
+            "무장애·반려동물 동반 여부 한 줄(``pet_note``). 원천 문장 그대로다. "
+            "이미지의 ``license.derivatives_allowed``가 "
             "false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. "
             "``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다(\"더 보기\"는 원천으로). "
             "``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. "

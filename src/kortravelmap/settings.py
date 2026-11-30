@@ -471,17 +471,9 @@ class KorTravelMapSettings(BaseSettings):
             "코드 기본값."
         ),
     )
-    visitkorea_detail_pet_daily_budget: int | None = Field(
-        default=None,
-        ge=0,
-        le=1_000_000,
-        description=(
-            "TourAPI ``KorPetTourService2/detailPetTour2``(반려동물) 하루 호출 상한(ADR-126, 기본 "
-            "900). "
-            "env ``KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET`` — 비우면(빈 문자열 포함) "
-            "코드 기본값."
-        ),
-    )
+    # 반려동물(``KorPetTourService2/detailPetTour2``) 예산은 없다 — 그 서비스를 쓰지 않는다
+    # (소유자 결정 2026-11-30, ADR-126 개정). 남은 env
+    # ``KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET``은 ``extra="ignore"``라 무시된다.
     visitkorea_detail_accessibility_daily_budget: int | None = Field(
         default=None,
         ge=0,
@@ -499,7 +491,6 @@ class KorTravelMapSettings(BaseSettings):
         "visitkorea_detail_common_festival_budget",
         "visitkorea_detail_intro_daily_budget",
         "visitkorea_detail_image_daily_budget",
-        "visitkorea_detail_pet_daily_budget",
         "visitkorea_detail_accessibility_daily_budget",
         mode="before",
     )

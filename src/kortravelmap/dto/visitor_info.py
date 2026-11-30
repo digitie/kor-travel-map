@@ -1,4 +1,4 @@
-"""``PlaceVisitorInfo`` — place 방문 안내(이용시간·휴무·주차·요금·이미지·무장애·반려동물).
+"""``PlaceVisitorInfo`` — place 방문 안내(이용시간·휴무·주차·요금·이미지·무장애).
 
 원천마다 이름이 다른 방문 안내 필드를 **한 typed 모델**로 모은다(ADR-018 — 자유 dict 금지).
 저장 위치는 ``PlaceDetail.facility_info["visitor_info"]``이고, ``PlaceDetail``이 그 키를 이 모델로
@@ -46,7 +46,6 @@ __all__ = [
     "AccessibilityNote",
     "ContentLicense",
     "FeeAudience",
-    "PetPolicy",
     "PlaceFee",
     "PlaceImage",
     "PlaceVisitorInfo",
@@ -90,7 +89,7 @@ def _cut_long_text(data: Any, fields: tuple[str, ...], limit: int) -> tuple[Any,
 class _CutsLongText(BaseModel):
     """상한을 넘는 원문을 잘라 받고, 잘랐는지를 비공개로 기억하는 중첩 모델 바탕.
 
-    중첩 모델(이미지 이름·무장애 문구·반려동물 문구)은 provider가 직접 만든다. 자른 사실은
+    중첩 모델(이미지 이름·무장애 문구)은 provider가 직접 만든다. 자른 사실은
     부모 :class:`PlaceVisitorInfo`가 읽어 ``truncated_fields``에 그 묶음 이름으로 남긴다.
     """
 
@@ -251,29 +250,6 @@ class AccessibilityNote(_CutsLongText):
     text: _ShortText
 
 
-class PetPolicy(_CutsLongText):
-    """반려동물 동반 안내(TourAPI ``detailPetTour2``)."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    _LONG_TEXT_FIELDS: ClassVar[tuple[str, ...]] = (
-        "companion_type",
-        "allowed_pets",
-        "requirements",
-        "notes",
-    )
-
-    companion_type: _ShortText | None = Field(default=None, description="동반 구분.")
-    allowed_pets: _ShortText | None = Field(default=None, description="동반 가능 동물.")
-    requirements: _ShortText | None = Field(default=None, description="동반 시 필요 사항.")
-    notes: _ShortText | None = Field(default=None, description="기타 동반 정보.")
-
-    @model_validator(mode="after")
-    def _not_empty(self) -> Self:
-        if not any((self.companion_type, self.allowed_pets, self.requirements, self.notes)):
-            raise ValueError("빈 반려동물 안내는 None으로 둔다")
-        return self
-
-
 VisitorInfoTextField = Literal[
     "description",
     "usage_hours",
@@ -291,10 +267,9 @@ VisitorInfoTextField = Literal[
     "images",
     "unverified_images",
     "accessibility",
-    "pet_policy",
 ]
 """잘림 표시 대상 — 원문 한 칸(이름 그대로) 또는 중첩 묶음(``images``·``unverified_images``·
-``accessibility``·``pet_policy`` — 그 안 어느 원문이 잘렸다)."""
+``accessibility`` — 그 안 어느 원문이 잘렸다)."""
 
 _SHORT_TEXT_FIELDS: Final[tuple[str, ...]] = (
     "usage_hours",
@@ -316,8 +291,30 @@ _FIELD_ORDER: Final[tuple[str, ...]] = (
     "images",
     "unverified_images",
     "accessibility",
-    "pet_policy",
 )
+
+_RETIRED_PET_FIELD: Final = "pet_policy"
+_RETIRED_PET_SECTION: Final = "pet"
+"""쓰지 않게 된 TourAPI 반려동물 묶음(``KorPetTourService2/detailPetTour2``) — 소유자 결정
+2026-11-30, ADR-126 개정. 그 전에 저장된 ``visitor_info``에 남았을 수 있는 이 키·신선도 항목·잘림
+표시는 읽을 때 버린다(``extra="forbid"``라 남겨 두면 방문 안내 전체가 검증에서 떨어진다). 저장값은
+원천 소유라 다음 관광지 적재의 재투영이 지운다."""
+
+
+def _without_retired_pet(data: Mapping[str, Any]) -> dict[str, Any]:
+    """옛 반려동물 묶음 흔적(``pet_policy``·``freshness`` ``pet``·잘림 ``pet_policy``)을 뺀다."""
+    cleaned = {key: value for key, value in data.items() if key != _RETIRED_PET_FIELD}
+    freshness = cleaned.get("freshness")
+    if isinstance(freshness, list | tuple):
+        cleaned["freshness"] = [
+            item
+            for item in freshness
+            if not (isinstance(item, Mapping) and item.get("section") == _RETIRED_PET_SECTION)
+        ]
+    stored = cleaned.get("truncated_fields")
+    if isinstance(stored, list | tuple):
+        cleaned["truncated_fields"] = [name for name in stored if name != _RETIRED_PET_FIELD]
+    return cleaned
 
 def _as_model(model_cls: type[_CutsLongText], item: object) -> object:
     """중첩 dict 입력을 먼저 그 모델로 만든다(자른 사실을 읽으려고). 그 밖은 그대로 둔다 —
@@ -330,7 +327,7 @@ def _as_model(model_cls: type[_CutsLongText], item: object) -> object:
     return item
 
 
-VisitorInfoSection = Literal["intro", "images", "accessibility", "pet"]
+VisitorInfoSection = Literal["intro", "images", "accessibility"]
 """원천에서 따로 받는 안내 묶음(TourAPI 상세 오퍼레이션).
 
 - ``intro`` — 소개정보(``detailIntro2``): ``usage_hours``·``rest_days``·``parking``·``parking_fee``·
@@ -338,7 +335,9 @@ VisitorInfoSection = Literal["intro", "images", "accessibility", "pet"]
 - ``images`` — 추가 이미지(``detailImage2``). 대표 이미지(``images[0]``, 목록 값)는 목록과 함께 매
   적재 갱신된다.
 - ``accessibility`` — 무장애(``KorWithService2/detailWithTour2``).
-- ``pet`` — 반려동물(``KorPetTourService2/detailPetTour2``) → ``pet_policy``.
+
+반려동물(``KorPetTourService2/detailPetTour2``) 묶음은 없다 — 그 서비스를 쓰지 않는다(소유자 결정
+2026-11-30, ADR-126 개정). 반려동물 동반 여부는 소개정보 한 줄 ``pet_note``뿐이다.
 """
 
 
@@ -375,7 +374,8 @@ class PlaceVisitorInfo(BaseModel):
 
     소비자 규칙: 모르는 ``source``·``group``·``audience``·``section`` 값과 모르는 필드는 무시한다
     (원천이 늘면 값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지
-    말고 ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.
+    말고 ``accessibility``가 비어 있지 않음으로 판단한다(반려동물 배지는 없다 —
+    ``pet_note``는 해석하지 않는 원문 한 줄이다).
     ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다 — "더 보기"는 원천 링크로 보낸다.
     ``unverified_images``는 이용 조건 미확인이라 명시적으로 켠 소비자만 그린다.
     """
@@ -418,20 +418,20 @@ class PlaceVisitorInfo(BaseModel):
         ),
     )
     accessibility: list[AccessibilityNote] = Field(default_factory=list, max_length=40)
-    pet_policy: PetPolicy | None = None
     truncated_fields: list[VisitorInfoTextField] = Field(
         default_factory=list,
         max_length=len(_FIELD_ORDER),
         description=(
             "원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름"
-            "(images·accessibility·pet_policy)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 "
+            "(images·unverified_images·accessibility)은 그 안 어느 원문이 잘렸다는 뜻이다. "
+            "비어 있으면 "
             "자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 "
             "잘렸어도 표시가 없을 수 있다)."
         ),
     )
     freshness: list[VisitorInfoFreshness] = Field(
         default_factory=list,
-        max_length=4,
+        max_length=3,
         description=(
             "따로 받는 묶음(TourAPI 상세)별 받은 날·원천 수정 시각·낡음. 받은 묶음만 있다 — "
             "다른 원천은 비어 있다. 비어 있음 = 받은 적 없음 또는 2026-11-29 배포 전에 받은 뒤 "
@@ -449,6 +449,7 @@ class PlaceVisitorInfo(BaseModel):
         """
         if not isinstance(data, Mapping):
             return handler(data)
+        data = _without_retired_pet(data)
         data, cut = _cut_long_text(data, ("description",), DESCRIPTION_MAX)
         data, cut_short = _cut_long_text(data, _SHORT_TEXT_FIELDS, SHORT_TEXT_MAX)
         marked: set[str] = {*cut, *cut_short}
@@ -475,11 +476,6 @@ class PlaceVisitorInfo(BaseModel):
                 nested[name] = built
                 if any(isinstance(item, _CutsLongText) and item.was_truncated for item in built):
                     marked.add(name)
-        pet = data.get("pet_policy")
-        if pet is not None:
-            nested["pet_policy"] = pet = _as_model(PetPolicy, pet)
-            if isinstance(pet, _CutsLongText) and pet.was_truncated:
-                marked.add("pet_policy")
         ordered: list[object] = [name for name in _FIELD_ORDER if name in marked]
         return handler({**data, **nested, "truncated_fields": [*ordered, *unknown]})
 
