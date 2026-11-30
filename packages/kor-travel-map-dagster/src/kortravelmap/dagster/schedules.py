@@ -411,9 +411,9 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_tourapi_gocamping,
         job_name="feature_place_tourapi_gocamping_job",
         schedule_name="feature_place_tourapi_gocamping_weekly_schedule",
-        # 캠핑장 목록은 천천히 바뀐다 — 주 1회(월 05:15 KST). 목록 4호출(ADR-129 결정 10).
+        # 캠핑장 목록은 천천히 바뀐다 — 주 1회(월 05:15 KST). 목록 4호출(ADR-130 결정 10).
         cron_schedule="15 5 * * 1",
-        description="TourAPI 고캠핑 캠핑장 place Feature 주 1회 적재(ADR-129).",
+        description="TourAPI 고캠핑 캠핑장 place Feature 주 1회 적재(ADR-130).",
     ),
     *_datagokr_file_data_schedule_specs(),
     FeatureLoadScheduleSpec(

@@ -53,6 +53,8 @@ __all__ = [
     "name_similarity",
     "spatial_similarity",
     "category_similarity",
+    "DEDUP_CATEGORY_FAMILIES",
+    "dedup_category_family",
     "score_pair",
     "haversine_meters",
     # 결과 분류
@@ -209,11 +211,38 @@ def spatial_similarity(a: Coordinate | None, b: Coordinate | None) -> float:
 # -- 카테고리 유사도 ----------------------------------------------------
 
 
+DEDUP_CATEGORY_FAMILIES: Final[tuple[str, ...]] = ("0306",)
+"""dedup에서 **하위 코드를 같은 범주로 보는** 분류 앞자리(ADR-130 결정 12, 2026-11-30 리뷰).
+
+캠핑장(``0306``)은 원천마다 같은 시설을 다른 하위 코드로 싣는다 — 고캠핑은 업종이 섞이면
+``03060000``, MOIS 야영장업·KNPS 야영장은 ``03060100``(오토캠핑) 등. 정확 일치로 비교하면 같은
+캠핑장의 범주 성분이 0이 되어 점수가 0.80에서 막힌다. 그래서 이 앞자리 안의 코드는 그 앞자리의
+상위 코드(``03060000``)로 접어 비교한다. 접기는 :func:`category_similarity` 한 곳에서만 하므로
+큐 적재·F7 점수 회귀 감시·수동 dedup이 같은 식을 본다. 같은 범주 쌍은 이름만 같아도 0.65가 되므로
+dedup scope 쌍이 ``max_distance_m``으로 끊는다(``dagster/maintenance.py``)."""
+
+
+def dedup_category_family(code: str) -> str:
+    """dedup 비교용 범주 — :data:`DEDUP_CATEGORY_FAMILIES` 안의 코드는 그 상위 코드로 접는다.
+
+    >>> dedup_category_family("03060100")
+    '03060000'
+    >>> dedup_category_family("03050100")
+    '03050100'
+    """
+    for prefix in DEDUP_CATEGORY_FAMILIES:
+        if code.startswith(prefix) and len(code) == 8:
+            return prefix.ljust(8, "0")
+    return code
+
+
 def category_similarity(
     a_tags: set[str] | frozenset[str] | None,
     b_tags: set[str] | frozenset[str] | None,
 ) -> float:
     """카테고리 태그 집합 Jaccard 유사도 ∈ [0, 1].
+
+    :data:`DEDUP_CATEGORY_FAMILIES`의 하위 코드는 상위 코드로 접은 뒤 비교한다.
 
     Parameters
     ----------
@@ -228,11 +257,13 @@ def category_similarity(
     0.5
     >>> category_similarity(set(), {"01020101"})
     0.0
+    >>> category_similarity({"03060000"}, {"03060100"})
+    1.0
     """
     if not a_tags or not b_tags:
         return 0.0
-    a_set = set(a_tags)
-    b_set = set(b_tags)
+    a_set = {dedup_category_family(tag) for tag in a_tags}
+    b_set = {dedup_category_family(tag) for tag in b_tags}
     intersection = len(a_set & b_set)
     union = len(a_set | b_set)
     return intersection / union if union > 0 else 0.0

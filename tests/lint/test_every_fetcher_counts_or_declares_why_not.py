@@ -124,7 +124,7 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_visitkorea_attraction_details",
         "fetch_visitkorea_detail_ops",
         "fetch_visitkorea_festivals",
-        # ADR-129 — 고캠핑 목록. `aiter_paginated_items`가 쪽마다, 재시도는 count_retries가 센다.
+        # ADR-130 — 고캠핑 목록. `aiter_paginated_items`가 쪽마다, 재시도는 count_retries가 센다.
         "fetch_tourapi_gocamping_sites",
         "fetch_visitkorea_service_members",
         "fetch_visitkorea_tourist_attractions",

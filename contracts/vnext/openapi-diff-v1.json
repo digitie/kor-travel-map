@@ -285,7 +285,7 @@
     },
     {
       "date": "2026-11-29",
-      "task": "ADR-129 고캠핑 캠핑장 place",
+      "task": "ADR-130 고캠핑 캠핑장 place",
       "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `gocamping`을 더했다(고캠핑 캠핑장 place의 방문 안내 — 이미지 없음, 이용 조건 미확인 fail-closed). 기존 필드·경로 불변. PinVi user+admin 재vendor 대상이다(모르는 enum 값은 무시 — ADR-126 결정 1)."
     }
   ],
@@ -467,7 +467,7 @@
         {
           "operation": "GET /v1/features/{feature_id}",
           "detail": "PlaceVisitorInfo.source enum += gocamping — 고캠핑 캠핑장 place 방문 안내(이미지 없음)",
-          "basis": "ADR-129 결정 11: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
+          "basis": "ADR-130 결정 11: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
         }
       ],
       "status_changes": [
@@ -1039,7 +1039,7 @@
         {
           "operation": "GET /v1/features/{feature_id}",
           "detail": "PlaceVisitorInfo.source enum += gocamping — 고캠핑 캠핑장 place 방문 안내(이미지 없음)",
-          "basis": "ADR-129 결정 11: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
+          "basis": "ADR-130 결정 11: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
         }
       ],
       "status_changes": [

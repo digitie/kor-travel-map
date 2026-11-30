@@ -112,11 +112,24 @@
 
 10. dataset `tourapi_gocamping`(provider `python-visitkorea-api`), `basedList` 전량(3,133 = 4호출), 주 1회.
     natural key = `contentId`, 좌표 = `mapX`/`mapY`(WGS84), 분류 = `0306` 캠핑장 계열(`induty` 원문으로 세분).
-    운영 상태(`manageSttus`)가 "운영"이 아닌 행은 싣지 않는다(snapshot에서 빠지므로 이미 실린 행은 은퇴).
+    운영 상태(`manageSttus`)가 "운영"·"휴장"인 행을 싣고, 그 밖(폐업·빈 값·모르는 값)은 싣지 않는다(snapshot에서
+    빠지므로 이미 실린 행은 은퇴).
+    - **휴장은 은퇴가 아니다**(2026-11-30 리뷰 개정 — 첫 설계는 "운영"만 실었다). 근거: (1) 휴장은 원천이 "잠시 닫았다"고
+      말하는 상태이고 같은 행이 휴장기간(`hvofBgnde`·`hvofEnddle`)을 함께 준다 — 없어진 시설이 아니다. (2) 은퇴시키면
+      공개에서 사라졌다가 다시 열 때 재활성화로 돌아오는데, 그 사이 검색·큐레이션·dedup 검토가 은퇴 상태를 보고 끊긴다
+      (계절 휴장 캠핑장이 해마다 사라졌다 나타난다). (3) 휴장 정보 자체가 방문 안내다 — 은퇴하면 "지금 휴장"을 알릴 자리가
+      없다. 그래서 영업 상태 칸(`facility_info.manage_status` 원문)과 방문 안내 휴무 줄(`rest_days` 맨 앞 "현재 휴장")로
+      남긴다. Feature identity는 자연키(`contentId`) 축이라 휴장 ↔ 운영, 분류(`induty`) 변경에도 같은 Feature다.
+      폐업은 은퇴(부재)이고, 다시 운영으로 오면 같은 Feature가 되살아난다(실 DB 시험).
 11. 방문 안내(`visitor_info`, `source="gocamping"`, 출처 `한국관광공사 고캠핑`)에 소개·운영기간/운영일·휴장기간·
     부대시설·예약·문의·애완동물 출입·오시는 길·사이트 수를 원문 그대로 싣는다. **이미지는 싣지 않는다** — 응답에
     이용 조건이 없다(fail-closed, ADR-126 결정 4). 원문은 `raw_data`에 남는다.
 12. dedup은 기존 캠핑장 쌍(MOIS 야영장업·MCST 레저 캠핑·KNPS 야영장·TourAPI 레포츠 캠핑장)에 고캠핑을 더한다.
+    **범주는 0306 단위로 비교한다**(2026-11-30 리뷰): 고캠핑은 업종이 섞이면 `03060000`, MOIS·KNPS는 `03060100` 등으로
+    같은 캠핑장을 다른 하위 코드에 싣는다 — 정확 일치면 범주 성분이 0이라 점수가 0.80에서 막혔다.
+    `core.scoring.DEDUP_CATEGORY_FAMILIES`(`0306`)가 `category_similarity` 한 곳에서 접으므로 큐 적재·F7 점수 회귀 감시·
+    수동 dedup이 같은 식을 본다. 같은 범주 쌍은 이름만 같아도 0.65가 되므로 캠핑장 쌍은 모두 반경 300 m
+    (`max_distance_m`)로 끊는다(MOIS ↔ KNPS 야영장 쌍과 같은 실측 근거, TourAPI 레포츠 캠핑장 쌍 포함).
     원천 우선순위는 provider 기본(TourAPI 30)이다 — 야영장업 인허가 원장(MOIS 50)이 master다.
 
 ### 두루누비 — 걷기·자전거 코스 route dataset

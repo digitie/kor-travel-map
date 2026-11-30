@@ -1,4 +1,4 @@
-"""TourAPI 고캠핑 → 캠핑장 place 변환(ADR-129 결정 10~12).
+"""TourAPI 고캠핑 → 캠핑장 place 변환(ADR-130 결정 10~12).
 
 fixture는 매뉴얼(고캠핑 활용가이드 v4.1) 표본 값과 2026-11-29 실호출 모양(값은 모두 문자열)이다.
 """
@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from kortravelmap.dto import Address, Coordinate, PlaceVisitorInfo
+from kortravelmap.dto import Address, Coordinate, PlaceDetail, PlaceVisitorInfo
 from kortravelmap.dto.visitor_info import VISITOR_INFO_KEY
 from kortravelmap.providers.tourapi_gocamping import (
     DATASET_KEY_TOURAPI_GOCAMPING,
@@ -136,9 +136,27 @@ def test_visitor_info_falls_back_to_line_intro_and_shows_rest_period() -> None:
     assert info.reference_date is None
 
 
-@pytest.mark.parametrize("status", ["휴장", "폐업", ""])
-async def test_non_operating_sites_are_not_loaded(status: str) -> None:
+@pytest.mark.parametrize("status", ["폐업", "", "모르는 상태"])
+async def test_closed_or_unknown_sites_are_not_loaded(status: str) -> None:
     assert await gocamping_sites_to_bundles([_row(manageSttus=status)], fetched_at=_FETCHED) == []
+
+
+async def test_temporarily_closed_site_stays_loaded_with_its_status() -> None:
+    # 휴장은 은퇴가 아니다(결정 10 개정) — 영업 상태 칸과 휴무 줄로 남는다.
+    (bundle,) = await gocamping_sites_to_bundles(
+        [_row(manageSttus="휴장", hvofBgnde="2026-12-01", hvofEnddle="2027-02-28")],
+        fetched_at=_FETCHED,
+    )
+    detail = bundle.feature.detail
+    assert isinstance(detail, PlaceDetail)
+    assert detail.facility_info["manage_status"] == "휴장"
+    info = detail.facility_info[VISITOR_INFO_KEY]
+    assert info.rest_days == "현재 휴장 · 휴장기간 2026-12-01 ~ 2027-02-28"
+    (operating,) = await gocamping_sites_to_bundles([_row()], fetched_at=_FETCHED)
+    # 같은 캠핑장이 휴장 ↔ 운영을 오가도 Feature 식별(자연키)은 같다.
+    assert operating.feature.provider_natural_key == bundle.feature.provider_natural_key
+    assert isinstance(operating.feature.detail, PlaceDetail)
+    assert operating.feature.detail.facility_info["manage_status"] == "운영"
 
 
 async def test_rows_without_id_or_name_are_skipped() -> None:

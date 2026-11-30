@@ -3180,8 +3180,8 @@ async def fetch_tourapi_photo_gallery_rows(
             f"관광사진 목록 선언 {declared}건 중 고유 {len(seen)}건 — 불완전"
         )
     return rows
-#: 고캠핑 ``basedList`` 페이지 크기·run 페이지 상한(ADR-129). 2026-11-29 운영 키 3,133건 = 4호출.
-#: 상한은 그 두 배다 — 장부가 없는 실행(큐 runner)은 이 상한이 run을 묶는다(ADR-129 결정 1).
+#: 고캠핑 ``basedList`` 페이지 크기·run 페이지 상한(ADR-130). 2026-11-29 운영 키 3,133건 = 4호출.
+#: 상한은 그 두 배다 — 장부가 없는 실행(큐 runner)은 이 상한이 run을 묶는다(ADR-130 결정 1).
 TOURAPI_GOCAMPING_PAGE_SIZE: Final = 1000
 TOURAPI_GOCAMPING_MAX_PAGES: Final = 8
 
@@ -3195,7 +3195,7 @@ async def fetch_tourapi_gocamping_sites(
     *,
     before_call: Callable[[], None] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:
-    """TourAPI 고캠핑 ``basedList`` 전량의 원문 행(ADR-129 결정 10).
+    """TourAPI 고캠핑 ``basedList`` 전량의 원문 행(ADR-130 결정 10).
 
     data.go.kr 서비스키에 "한국관광공사_고캠핑 정보 조회서비스_GW"(15101933)가 활용신청돼 있어야
     한다. ``TourApiHubClient.call("gocamping", "basedList", …)``의 원문 행 dict를 그대로 낸다(값은

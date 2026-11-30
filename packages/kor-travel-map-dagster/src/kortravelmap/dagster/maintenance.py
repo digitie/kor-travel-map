@@ -266,11 +266,17 @@ _TOURAPI_GOCAMPING: Final[Mapping[str, object]] = {
 
 
 def _gocamping_pair(right: Mapping[str, object]) -> Mapping[str, object]:
-    """고캠핑(ADR-129 결정 12) ↔ 같은 캠핑장 범주(0306)를 싣는 원천. 고캠핑은 전부 0306이라 왼쪽은
-    dataset만으로 좁힌다(3천여 건)."""
+    """고캠핑(ADR-130 결정 12) ↔ 같은 캠핑장 범주(0306)를 싣는 원천.
+
+    고캠핑은 전부 0306이라 왼쪽은 dataset만으로 좁힌다(3천여 건). 범주는 0306 단위로 비교한다
+    (``core.scoring.DEDUP_CATEGORY_FAMILIES`` — 고캠핑 ``03060000``과 MOIS·KNPS ``03060100``이
+    같은 범주다). 같은 범주 쌍은 이름만 같아도 거리와 무관하게 0.65가 되어 전국 동명 캠핑장이 쌍이
+    되므로 반경(:data:`_PLACE_RADIUS_M`)으로 끊는다(MOIS ↔ KNPS 야영장 쌍과 같은 실측 근거).
+    """
     return {
         "left": {**_TOURAPI_GOCAMPING, "limit": _TOURAPI_SCOPE_LIMIT},
         "right": {**right, "limit": _TOURAPI_SCOPE_LIMIT},
+        "max_distance_m": _PLACE_RADIUS_M,
     }
 
 
@@ -566,21 +572,32 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
     # 체육시설(01080400)은 MOIS 쪽 수가 너무 많아(같은 범주 쌍은 가지치기되지 않는다) 보지 않는다.
     _tourapi_pair(_TOURAPI_GOLF, {"provider": "python-mois-api", "categories": _TOURAPI_GOLF}),
     _tourapi_pair(_TOURAPI_GOLF, {"provider": "python-mcst-api", "categories": _TOURAPI_GOLF}),
-    _tourapi_pair(
-        _TOURAPI_CAMPGROUND,
-        {"provider": "python-mois-api", "categories": _TOURAPI_CAMPGROUND},
-    ),
-    _tourapi_pair(
-        _TOURAPI_CAMPGROUND,
-        {"provider": "python-mcst-api", "categories": _TOURAPI_CAMPGROUND},
-    ),
-    _tourapi_pair(
-        _TOURAPI_CAMPGROUND,
-        {"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND},
-    ),
-    # 고캠핑 캠핑장(ADR-129 결정 12) ↔ 야영장업 인허가(MOIS)·MCST 레저 캠핑·KNPS 야영장·TourAPI
+    # 캠핑장은 0306 단위로 같은 범주라(core.scoring.DEDUP_CATEGORY_FAMILIES) 이름만 같아도 0.65가
+    # 된다 — 반경으로 끊는다(고캠핑 쌍과 같다, 2026-11-30 리뷰).
+    {
+        **_tourapi_pair(
+            _TOURAPI_CAMPGROUND,
+            {"provider": "python-mois-api", "categories": _TOURAPI_CAMPGROUND},
+        ),
+        "max_distance_m": _PLACE_RADIUS_M,
+    },
+    {
+        **_tourapi_pair(
+            _TOURAPI_CAMPGROUND,
+            {"provider": "python-mcst-api", "categories": _TOURAPI_CAMPGROUND},
+        ),
+        "max_distance_m": _PLACE_RADIUS_M,
+    },
+    {
+        **_tourapi_pair(
+            _TOURAPI_CAMPGROUND,
+            {"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND},
+        ),
+        "max_distance_m": _PLACE_RADIUS_M,
+    },
+    # 고캠핑 캠핑장(ADR-130 결정 12) ↔ 야영장업 인허가(MOIS)·MCST 레저 캠핑·KNPS 야영장·TourAPI
     # 레포츠 캠핑장. master는 원천 우선순위대로(MOIS 50 > KNPS 45 > TourAPI 30 > MCST 20) — 고캠핑은
-    # provider 기본(30)이라 야영장업 인허가 원장이 이긴다.
+    # provider 기본(30)이라 야영장업 인허가 원장이 이긴다. 범주는 0306 단위, 반경 300 m로 끊는다.
     _gocamping_pair({"provider": "python-mois-api", "categories": _TOURAPI_CAMPGROUND}),
     _gocamping_pair({"provider": "python-mcst-api", "categories": _TOURAPI_CAMPGROUND}),
     _gocamping_pair({"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND}),

@@ -302,7 +302,7 @@
   파싱 10건. 배포 확인: 2026-11-29 KST 장부 images=900은 이미 소진돼 당일 run은 `images: 요청 0`이 정상, 2026-11-30 04:45
   run부터 `수신 M > 0`.
 
-## 2026-11-29 — TourAPI 고캠핑 캠핑장 place dataset(ADR-129 결정 10~12)
+## 2026-11-29 — TourAPI 고캠핑 캠핑장 place dataset(ADR-130 결정 10~12)
 
 - 원천: `GoCamping/basedList` 전량(3,133 = 1,000행 4호출, 2026-11-29 n150 실호출 1회로 모양 확인 — 값은 모두 문자열,
   필드명은 매뉴얼 v4.1과 같다). `python-visitkorea-api` hub의 원문 행을 그대로 쓴다(핀 변경 없음).
@@ -311,7 +311,7 @@
   `source="gocamping"`(소개·운영기간·휴장·부대시설·사이트 수·예약·문의·애완동물·오시는 길), **이미지 없음**(응답·포털에
   이용 조건이 없다 — fail-closed). dedup 쌍 4개(MOIS·MCST·KNPS·TourAPI 캠핑장).
 - 장부: Dagster run은 asset이 직접 받으며 호출 직전마다 `gocamping` 장부에 1건 예약(소진이면 부르지 않고 실패). 큐 runner는
-  장부가 없어 resource로 받고 페이지 상한 8만 묶는다(ADR-129 결정 1). kill switch `KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED`.
+  장부가 없어 resource로 받고 페이지 상한 8만 묶는다(ADR-130 결정 1). kill switch `KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED`.
 - 완전성: `totalCount` 없음·순회 중 변화·빈 목록·고유 수 부족이면 `TourApiGoCampingSnapshotIncomplete`(적재·은퇴 없음).
 - 공개 계약: `VisitorInfoSource`에 `gocamping`(additive enum) — user·admin OpenAPI·두 types 재생성, 지문 재고정.
 - 시험: unit `test_providers_tourapi_gocamping`(분류 10, 운영 필터, visitor_info, 이미지 없음, 중복·좌표·역지오),

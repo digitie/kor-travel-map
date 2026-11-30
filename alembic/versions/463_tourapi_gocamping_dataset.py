@@ -1,4 +1,4 @@
-"""TourAPI 고캠핑 캠핑장 dataset을 provider 카탈로그에 넣는다(ADR-129 결정 10).
+"""TourAPI 고캠핑 캠핑장 dataset을 provider 카탈로그에 넣는다(ADR-130 결정 10).
 
 Revision ID: 463_tourapi_gocamping_dataset
 Revises: 462_place_gallery_images

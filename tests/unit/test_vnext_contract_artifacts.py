@@ -92,7 +92,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-11-30 ADR-129 — visitor_info.beach·mof_beach, BeachPublicView 관련 사이트(user·admin),
     # user·admin schema_changes 1건씩.
     # 2026-11-29 ADR-130 — 관광사진 source enum 추가(user·admin 재고정).
-    # 2026-11-29 ADR-129 — 고캠핑 source enum 추가(user·admin 재고정).
+    # 2026-11-29 ADR-130 — 고캠핑 source enum 추가(user·admin 재고정).
     "openapi-diff-v1.json": (
         "aa3d302a2b46bcbffbbe6cacc5cb55c8365253a1dc79a9c2fd03c4bb53da114f"
     ),
@@ -121,7 +121,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
 
     # 2026-11-30 ADR-129 — 해수욕장 안내로 user·full 지문 갱신(pending 유지).
     # 2026-11-29 ADR-130 — 관광사진 source enum으로 user·full 지문 갱신(pending 유지).
-    # 2026-11-29 ADR-129 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
+    # 2026-11-29 ADR-130 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
         "5a2e7752f954521fd99ab82b75b14651866253a4e2a11527612cdd43426c816b"
     ),

@@ -1,4 +1,4 @@
-"""TourAPI 고캠핑 fetcher·asset 경로(ADR-129 결정 1~3·10).
+"""TourAPI 고캠핑 fetcher·asset 경로(ADR-130 결정 1~3·10).
 
 fetcher 시험은 ``visitkorea`` 모듈 대역을 심는다. 대역 이름·인자는 실물과 같다
 (``visitkorea/hub.py``: ``TourApiHubClient(service_key=…)``,
@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from dagster import DagsterInstance, Failure, build_asset_context
+from kortravelmap.core.snapshot_shrink import DEFAULT_SNAPSHOT_SHRINK_GUARD, SnapshotShrinkRefused
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import SecretStr
 
@@ -187,7 +188,10 @@ async def test_asset_reserves_in_the_ledger_and_loads_a_retiring_snapshot(
     monkeypatch: pytest.MonkeyPatch, loaded: list[dict[str, Any]]
 ) -> None:
     instance = DagsterInstance.ephemeral()
-    _fake_fetch(monkeypatch, [_site("1"), _site("2", manageSttus="휴장")])
+    _fake_fetch(
+        monkeypatch,
+        [_site("1"), _site("2", manageSttus="휴장"), _site("3", manageSttus="폐업")],
+    )
     result = await assets.run_feature_place_tourapi_gocamping(
         build_asset_context(instance=instance)
     )
@@ -196,10 +200,12 @@ async def test_asset_reserves_in_the_ledger_and_loads_a_retiring_snapshot(
     assert call["dataset_key"] == "tourapi_gocamping"
     assert call["retire_absent_from_snapshot"] is True
     assert call["source_entity_type"] == "gocamping_site"
-    assert [b.source_record.source_entity_id for b in call["bundles"]] == ["1"]
+    assert call["absent_retire_guard"] is DEFAULT_SNAPSHOT_SHRINK_GUARD
+    # 휴장은 싣고(은퇴 아님), 폐업은 빠진다(부재 은퇴).
+    assert [b.source_record.source_entity_id for b in call["bundles"]] == ["1", "2"]
     ledger = assets._DetailCallLedger.of(build_asset_context(instance=instance))
     assert ledger is not None
-    assert ledger.used("gocamping") == 2  # 호출(대역에서는 행) 직전마다 한 건
+    assert ledger.used("gocamping") == 3  # 호출(대역에서는 행) 직전마다 한 건
 
 
 async def test_asset_stops_when_the_day_is_spent(
@@ -207,10 +213,11 @@ async def test_asset_stops_when_the_day_is_spent(
 ) -> None:
     monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_DAILY_BUDGET", "1")
     events = _fake_fetch(monkeypatch, [_site("1"), _site("2")])
-    with pytest.raises(Failure, match="하루 상한"):
+    with pytest.raises(Failure, match="하루 상한") as raised:
         await assets.run_feature_place_tourapi_gocamping(
             build_asset_context(instance=DagsterInstance.ephemeral())
         )
+    assert raised.value.allow_retries is False  # 같은 날 재시도는 같은 자리에서 멈춘다
     assert events == ["1"]
     assert loaded == []  # 부분 목록으로 은퇴시키지 않는다
 
@@ -220,12 +227,54 @@ async def test_kill_switch_stops_before_any_call(
 ) -> None:
     monkeypatch.setenv("KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED", "false")
     events = _fake_fetch(monkeypatch, [_site("1")])
-    with pytest.raises(Failure, match="ENABLED=false"):
+    with pytest.raises(Failure, match="ENABLED=false") as raised:
         await assets.run_feature_place_tourapi_gocamping(
             build_asset_context(instance=DagsterInstance.ephemeral())
         )
+    assert raised.value.allow_retries is False
     assert events == []
     assert loaded == []
+
+
+class _Forbidden(Exception):
+    """활용신청 없는 서비스키 — visitkorea ``TourApiAuthError``처럼 ``failure_kind="auth"``."""
+
+    failure_kind = "auth"
+    status_code = 403
+
+
+async def test_auth_failure_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch, loaded: list[dict[str, Any]]
+) -> None:
+    async def _fetch(_settings: Any, *, before_call: Any = None) -> AsyncIterator[dict[str, str]]:
+        raise _Forbidden("SERVICE_KEY_IS_NOT_REGISTERED_ERROR")
+        yield {}  # pragma: no cover — async generator 모양
+
+    monkeypatch.setattr(assets, "fetch_tourapi_gocamping_sites", _fetch)
+    with pytest.raises(Failure) as raised:
+        await assets.run_feature_place_tourapi_gocamping(
+            build_asset_context(instance=DagsterInstance.ephemeral())
+        )
+    assert raised.value.allow_retries is False
+    assert raised.value.metadata["terminal_reason"].value == "auth"
+    assert loaded == []
+
+
+async def test_shrink_refusal_fails_without_retry(
+    monkeypatch: pytest.MonkeyPatch, loaded: list[dict[str, Any]]
+) -> None:
+    _fake_fetch(monkeypatch, [_site("1")])
+
+    async def _refusing_load(_context: Any, **_kwargs: Any) -> Any:
+        raise SnapshotShrinkRefused("급감", previous=3133, current=1)
+
+    monkeypatch.setattr(assets, "_load", _refusing_load)
+    with pytest.raises(Failure, match="되감았다") as raised:
+        await assets.run_feature_place_tourapi_gocamping(
+            build_asset_context(instance=DagsterInstance.ephemeral())
+        )
+    assert raised.value.allow_retries is False
+    assert raised.value.metadata["terminal_reason"].value == "snapshot_shrink"
 
 
 class _Log:

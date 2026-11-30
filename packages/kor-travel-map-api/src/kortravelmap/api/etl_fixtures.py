@@ -1262,7 +1262,7 @@ FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
         provider="python-visitkorea-api",
         dataset="tourapi_gocamping",
         variant="FeatureBundle",
-        description="TourAPI 고캠핑 캠핑장 → place Feature (ADR-129, 이미지 없음).",
+        description="TourAPI 고캠핑 캠핑장 → place Feature (ADR-130, 이미지 없음).",
         build_fixture=_gocamping_fixture,
         convert=_convert_gocamping,
     ),

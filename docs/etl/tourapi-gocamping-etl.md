@@ -1,6 +1,6 @@
 # TourAPI 고캠핑 → 캠핑장 place ETL
 
-> 결정은 [ADR-129](../adr/129-tourapi-extra-services.md) 결정 1~4·10~12. 이 문서는 구현 사실만 둔다.
+> 결정은 [ADR-130](../adr/130-tourapi-extra-services.md) 결정 1~4·10~12. 이 문서는 구현 사실만 둔다.
 
 ## 원천
 
@@ -34,9 +34,9 @@
 | 이름·좌표 | `facltNm` · `mapX`(경도)/`mapY`(위도) WGS84 |
 | 주소 | `addr1`(도로명 꼴이면 도로명, 아니면 지번) + 역지오코딩 법정동, `zipcode` 5자리 |
 | 분류 | `induty`: 일반야영장 `03060000` · 자동차야영장 `03060100` · 글램핑 `03060201` · 카라반 `03060202` · 글램핑+카라반 `03060200` · 그 밖 조합/빈 값 `03060000` |
-| 적재 조건 | `manageSttus == "운영"`만(휴장·폐업은 snapshot에서 빠져 은퇴) |
+| 적재 조건 | `manageSttus`가 `운영`·`휴장`(휴장은 은퇴가 아니다 — 결정 10 개정). 폐업·빈 값·모르는 값은 snapshot에서 빠져 은퇴 |
 | `raw_data` | 원문 행 전체(`firstImageUrl` 포함) |
-| `facility_info` | `gocamping_content_id`·`induty`·`location_class`(`lctCl`)·`address_detail`·`homepage_url`·`reservation_url`·`attribution`·`modified_time` |
+| `facility_info` | `gocamping_content_id`·`manage_status`(원문 `운영`·`휴장`)·`induty`·`location_class`(`lctCl`)·`address_detail`·`homepage_url`·`reservation_url`·`attribution`·`modified_time` |
 
 `visitor_info`(`source="gocamping"`, 출처 `한국관광공사 고캠핑`, 기준일 = `modifiedtime` 날짜, 이름표만 붙인 원문):
 
@@ -44,7 +44,7 @@
 |---|---|
 | `description` | `intro`, 없으면 `lineIntro` |
 | `usage_hours` | `운영기간: {operPdCl} · 운영일: {operDeCl}` |
-| `rest_days` | `휴장기간 {hvofBgnde} ~ {hvofEnddle}` |
+| `rest_days` | 휴장이면 `현재 휴장` · `휴장기간 {hvofBgnde} ~ {hvofEnddle}` |
 | `facilities` | `부대시설: {sbrsCl}` · `부대시설 기타: {sbrsEtc}` · `주변 이용 가능 시설: {posblFcltyCl}` |
 | `capacity` | 사이트 수(일반야영장·자동차야영장·글램핑·카라반·개인 카라반, 0 제외) |
 | `reservation` | `resveCl` · `resveUrl` |
@@ -57,7 +57,13 @@
 
 - `feature_place_tourapi_gocamping`(pool `GEO_HEAVY_POOL`) → `retire_absent_from_snapshot`, 주소 검증 `drop`(법정동 미해석이
   `max(15, 1%)`을 넘으면 은퇴 전에 실패). 0행·변환 0건도 은퇴 전에 실패.
+- **급감 가드**(ADR-130 결정 3): 부재 은퇴가 직전 집합(은퇴 + snapshot)의 20%를 넘으면 적재째 되감고 실패한다. 원천이 진짜로
+  줄었으면 그 run만 run tag `kor_travel_map.allow_snapshot_shrink=true`.
+- kill switch·장부 소진·인증 실패(403)·쿼터·급감은 step 재시도 없이 실패(`allow_retries=False`).
 - job `feature_place_tourapi_gocamping_job`, schedule `feature_place_tourapi_gocamping_weekly_schedule`(월 05:15 KST,
-  `STOPPED`로 생김). dataset 카탈로그는 migration `463_tourapi_gocamping_dataset`.
+  `STOPPED`로 생김 — ADR-133 배포 뒤 첫 수동 run을 확인하고 켠다). dataset 카탈로그는 migration `tourapi_gocamping_dataset`
+  revision(번호는 머지 순서로 정해진다).
 - dedup 쌍(`dagster/maintenance.py`): 고캠핑 ↔ MOIS·MCST·KNPS 캠핑장(0306)·TourAPI 관광지 캠핑장. master는 원천
-  우선순위(MOIS 야영장업 50 > KNPS 45 > TourAPI 30 > MCST 20).
+  우선순위(MOIS 야영장업 50 > KNPS 45 > TourAPI 30 > MCST 20). 범주는 **0306 단위**로 비교한다
+  (`core.scoring.DEDUP_CATEGORY_FAMILIES` — 고캠핑 `03060000`과 MOIS·KNPS `03060100`이 같은 범주), 같은 범주라 이름만
+  같아도 0.65가 되므로 반경 300 m(`max_distance_m`)로 끊는다(TourAPI 레포츠 캠핑장 쌍도 같다).

@@ -2296,7 +2296,7 @@ TOURAPI_GOCAMPING_UNRESOLVED_FLOOR: Final = 15
 async def run_feature_place_tourapi_gocamping(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """TourAPI 고캠핑 캠핑장 목록을 place Feature로 적재한다(ADR-129 결정 10~12).
+    """TourAPI 고캠핑 캠핑장 목록을 place Feature로 적재한다(ADR-130 결정 10~12).
 
     - kill switch(``KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED``)가 꺼져 있으면 원천을 부르기 전에
       멈춘다.
@@ -2304,7 +2304,10 @@ async def run_feature_place_tourapi_gocamping(
       하루 장부(``gocamping``)에 한 건씩 예약하고, 남은 몫이 없으면 부르지 않고 실패한다. 장부가
       없는 실행(큐 runner의 직접 context)은 records resource로 받고 fetcher 페이지 상한이 묶는다.
     - 목록 전량을 한 snapshot으로 ``retire_absent_from_snapshot`` 적재한다. 목록이 불완전하면
-      fetcher가 실패시키고(적재·은퇴 없음), 0행·변환 0건도 은퇴 전에 멈춘다.
+      fetcher가 실패시키고(적재·은퇴 없음), 0행·변환 0건도 은퇴 전에 멈춘다. 부재 은퇴가 직전 대비
+      20% 넘게 줄이면 급감 가드가 적재째 되감는다(override: run tag
+      ``kor_travel_map.allow_snapshot_shrink=true``).
+    - kill switch·장부 소진·인증(403)·쿼터·급감은 step 재시도 없이 실패한다(ADR-130 결정 2).
     """
     settings = KorTravelMapSettings()
     require_tourapi_extra_service_enabled(settings, "gocamping")
@@ -2322,11 +2325,13 @@ async def run_feature_place_tourapi_gocamping(
         else:
             context.log.warning(
                 "TourAPI 고캠핑: Dagster instance가 없는 실행이라 하루 장부가 없다 — fetcher "
-                "페이지 상한만으로 묶는다(ADR-129 결정 1)."
+                "페이지 상한만으로 묶는다(ADR-130 결정 1)."
             )
             records = await _record_list(context, "tourapi_gocamping")
-    except TourApiDailyBudgetExhausted as exc:
-        raise Failure(description=str(exc)) from exc
+    except Exception as exc:
+        raise tourapi_extra_service_failure(
+            "gocamping", exc, action="목록을 끝까지 받지 못했다 — 적재·은퇴하지 않는다"
+        ) from exc
     if not records:
         raise Failure(
             description=(
@@ -2345,21 +2350,27 @@ async def run_feature_place_tourapi_gocamping(
     _ensure_geo_resolved_enough(
         bundles, label="TourAPI 고캠핑", floor=TOURAPI_GOCAMPING_UNRESOLVED_FLOOR
     )
-    context.log.info(f"TourAPI 고캠핑: 원천 {len(records)}행 → 운영 중 {len(bundles)}곳")
-    return await _load(
-        context,
-        provider=VISITKOREA_PROVIDER_NAME,
-        dataset_key=DATASET_KEY_TOURAPI_GOCAMPING,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        source_entity_type=GOCAMPING_ENTITY_TYPE,
-        retire_absent_from_snapshot=True,
-        record_sync_state=True,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-        # 법정동을 못 낸 몇 곳(해안·경계) 때문에 run 전체를 되감지 않는다 — 그 수는 위
-        # ``_ensure_geo_resolved_enough``가 먼저 묶는다(관광지와 같은 선택).
-        address_failure_mode="drop",
-    )
+    context.log.info(f"TourAPI 고캠핑: 원천 {len(records)}행 → 운영·휴장 {len(bundles)}곳")
+    try:
+        return await _load(
+            context,
+            provider=VISITKOREA_PROVIDER_NAME,
+            dataset_key=DATASET_KEY_TOURAPI_GOCAMPING,
+            bundles=bundles,
+            authoritative_snapshot_complete=True,
+            source_entity_type=GOCAMPING_ENTITY_TYPE,
+            retire_absent_from_snapshot=True,
+            absent_retire_guard=tourapi_extra_snapshot_guard(context),
+            record_sync_state=True,
+            geo_applied=GeoApplied(reverse=True, geocode=False),
+            # 법정동을 못 낸 몇 곳(해안·경계) 때문에 run 전체를 되감지 않는다 — 그 수는 위
+            # ``_ensure_geo_resolved_enough``가 먼저 묶는다(관광지와 같은 선택).
+            address_failure_mode="drop",
+        )
+    except SnapshotShrinkRefused as exc:
+        raise tourapi_extra_service_failure(
+            "gocamping", exc, action="부재 은퇴가 직전보다 크게 줄인다 — 적재째 되감았다"
+        ) from exc
 
 
 @asset(

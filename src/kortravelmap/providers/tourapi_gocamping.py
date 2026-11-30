@@ -1,4 +1,4 @@
-"""TourAPI 고캠핑(``GoCamping/basedList``) 캠핑장 → place Feature(ADR-129 결정 10~12).
+"""TourAPI 고캠핑(``GoCamping/basedList``) 캠핑장 → place Feature(ADR-130 결정 10~12).
 
 원천은 한국관광공사 "고캠핑 정보 조회서비스_GW"(공공데이터포털 15101933)다. Map은
 ``python-visitkorea-api``의 ``TourApiHubClient.call("gocamping", "basedList", …)``이 내는 **원문 행
@@ -6,13 +6,16 @@ dict**(값은 모두 문자열 — 2026-11-29 실호출)를 그대로 받는다(
 방식). 행 전체가 ``raw_data``다 — 변환기가 읽는 필드는 전부 원문 그대로 남는다.
 
 - 자연키 = ``contentId``. 좌표 = ``mapX``(경도)·``mapY``(위도) WGS84.
-- 운영 상태(``manageSttus``)가 ``운영``인 행만 싣는다 — 휴장·폐업 행은 snapshot에서 빠지므로 이미
-  실린 행은 은퇴한다(결정 10).
+- 운영 상태(``manageSttus``)가 ``운영``·``휴장``인 행을 싣는다(결정 10, 2026-11-30 리뷰 개정). 휴장은
+  "잠시 문을 닫았다"이지 "없어졌다"가 아니다 — 은퇴시키면 다시 열 때 다른 Feature 상태가 되고(검색·
+  큐레이션 참조가 끊긴다) 휴장기간 안내도 사라진다. 그래서 영업 상태 칸(``facility_info.manage_status``
+  원문)과 방문 안내 휴무 줄("현재 휴장")로 남긴다. 그 밖(폐업·빈 값·모르는 값)은 싣지 않으므로 이미
+  실린 행은 snapshot 부재로 은퇴한다.
 - 분류는 ``induty``(업종 원문, 쉼표 목록)로 ``0306`` 캠핑장 계열 안에서 고른다(아래
   :func:`gocamping_category`). 업종이 섞이면 공통 상위(캠핑장 ``03060000``)다.
 - 방문 안내(``visitor_info``, ``source="gocamping"``)는 원문 칸을 이름표만 붙여 싣는다(요약·재작성
   없음). **이미지는 싣지 않는다** — 응답·포털 어디에도 이미지 이용 조건이 없다(ADR-126 결정 4,
-  ADR-129 결정 11 fail-closed). ``firstImageUrl``은 ``raw_data``에만 남는다.
+  ADR-130 결정 11 fail-closed). ``firstImageUrl``은 ``raw_data``에만 남는다.
 """
 
 from __future__ import annotations
@@ -70,8 +73,10 @@ GOCAMPING_PLACE_KIND: Final[str] = "campground"
 GOCAMPING_MARKER_COLOR: Final[str] = "P-06"
 GOCAMPING_ATTRIBUTION: Final[str] = "한국관광공사 고캠핑"
 _DEFAULT_ICON: Final[str] = "campsite"
-#: 싣는 운영 상태(원문 그대로). 그 밖(휴장·폐업·빈 값)은 싣지 않는다.
+#: 싣는 운영 상태(원문 그대로). 그 밖(폐업·빈 값·모르는 값)은 싣지 않는다 — 부재 은퇴.
 _OPERATING: Final[str] = "운영"
+_TEMPORARILY_CLOSED: Final[str] = "휴장"
+_LOADED_STATUSES: Final[frozenset[str]] = frozenset({_OPERATING, _TEMPORARILY_CLOSED})
 
 _P = PlaceCategoryCode
 _CATEGORY_BY_INDUTY: Final[dict[str, PlaceCategoryCode]] = {
@@ -140,9 +145,10 @@ def _site_counts(row: Mapping[str, Any]) -> str | None:
 def _rest_period(row: Mapping[str, Any]) -> str | None:
     begin = _text(row, "hvofBgnde")
     end = _text(row, "hvofEnddle")
-    if not begin and not end:
-        return None
-    return f"휴장기간 {begin or ''} ~ {end or ''}".strip()
+    closed = str(row.get("manageSttus") or "").strip() == _TEMPORARILY_CLOSED
+    period = f"휴장기간 {begin or ''} ~ {end or ''}".strip() if begin or end else None
+    # 원천 운영 상태가 휴장이면 휴무 줄 맨 앞에 적는다(은퇴 대신 — 결정 10 개정).
+    return _joined("현재 휴장" if closed else None, period)
 
 
 def _modified_day(value: object) -> date | None:
@@ -222,7 +228,8 @@ async def _site_to_bundle(
     name = normalize_korean_text(str(row.get("facltNm") or "") or None)
     if not content_id or name is None:
         return None
-    if str(row.get("manageSttus") or "").strip() != _OPERATING:
+    manage_status = str(row.get("manageSttus") or "").strip()
+    if manage_status not in _LOADED_STATUSES:
         return None
     raw_data: dict[str, Any] = dict(row)
     coord = _coordinate(row)
@@ -273,6 +280,8 @@ async def _site_to_bundle(
     phone = normalize_phone_number(str(row.get("tel") or "") or None)
     facility_info: dict[str, Any] = {
         "gocamping_content_id": content_id,
+        # 영업 상태(원문 ``운영``·``휴장``) — 휴장은 은퇴가 아니다(결정 10 개정).
+        "manage_status": manage_status,
         "induty": _text(row, "induty"),
         "location_class": _text(row, "lctCl"),
         "address_detail": normalize_korean_text(str(row.get("addr2") or "") or None),

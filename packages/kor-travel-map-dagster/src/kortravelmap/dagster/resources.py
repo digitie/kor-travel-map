@@ -372,7 +372,7 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         setting_names=("data_go_kr_service_key",),
         source_env_names=("DATA_GO_KR_SERVICE_KEY",),
         note=(
-            "TourAPI 고캠핑(GoCamping basedList) 캠핑장 place(ADR-129). Dagster run은 asset이 "
+            "TourAPI 고캠핑(GoCamping basedList) 캠핑장 place(ADR-130). Dagster run은 asset이 "
             "하루 장부와 함께 직접 받고, 이 resource는 장부 없는 큐 runner 실행에서 쓴다."
         ),
     ),
