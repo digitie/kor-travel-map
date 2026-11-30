@@ -9,15 +9,21 @@
 - 신선도: 삭제 → 요약 제거·재판정 요청, 묵은 넘겨주기 → 같음, 받는 사이 새 판 → 옛 요약 유지,
   묵은 새 판 → 새 요약.
 
-run은 짧은 transaction마다 commit하므로 seed도 commit한다. 다른 시험의 행을 건드리지 않게
-client 감싸개가 판정·신선도 대상을 이 시험의 장소로 좁힌다(기록·읽기는 실제 repo 그대로).
+시험마다 연결 하나의 바깥 transaction 안에서 돈다 — seed는 소유자 롤로, run·읽기는
+``SET LOCAL SESSION AUTHORIZATION 'ktm_feature_service'``(Dagster runtime 롤, 운영 권한)
+뒤에 한다. client의 session은 그 연결에 savepoint로 붙어
+(``join_transaction_mode="create_savepoint"``) run의 짧은 transaction마다 commit해도
+바깥으로 새지 않고, 끝에 바깥 transaction을 되돌린다 — 공유 DB에 장소를 남기지
+않는다(남기면 서울 근처 bbox·근처 검색 시험이 그 장소를 본다). client 감싸개는
+판정·신선도 대상을 이 시험의 장소로 좁힌다(기록·읽기는 실제 repo 그대로).
 """
 
 from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -26,7 +32,7 @@ import httpx
 import pytest
 from kortravelmap.dagster.wikipedia import WikipediaRunResult, run_wikipedia_refresh
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.dto import KST
@@ -92,18 +98,47 @@ async def _no_sleep(_: float) -> None:
     return None
 
 
+@asynccontextmanager
+async def _rolled_back(engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
+    """연결 하나의 바깥 transaction — 끝에 되돌린다(공유 DB에 아무것도 남기지 않는다)."""
+    async with engine.connect() as connection:
+        transaction = await connection.begin()
+        try:
+            yield connection
+        finally:
+            await transaction.rollback()
+
+
+def _session(connection: AsyncConnection) -> AsyncSession:
+    return AsyncSession(
+        bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+    )
+
+
+async def _as_runtime(connection: AsyncConnection) -> None:
+    """이 transaction의 나머지를 Dagster runtime 롤(운영과 같은 권한)로 돈다."""
+    await connection.execute(text("SET LOCAL SESSION AUTHORIZATION 'ktm_feature_service'"))
+
+
+def _client(connection: AsyncConnection, engine: AsyncEngine) -> AsyncKorTravelMapClient:
+    client = AsyncKorTravelMapClient(engine)
+    # 실제 client 메서드 그대로 — session만 바깥 transaction의 savepoint로 붙인다.
+    client._session_factory = async_sessionmaker(  # type: ignore[assignment]
+        bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+    )
+    return client
+
+
 async def _run(
-    engine: AsyncEngine,
+    client: AsyncKorTravelMapClient,
     feature_ids: set[str],
     handler: Callable[[httpx.Request], httpx.Response],
     *,
     decide: bool = True,
 ) -> WikipediaRunResult:
-    client = _Scoped(
-        AsyncKorTravelMapClient(engine), feature_ids, feature_ids if decide else set()
-    )
+    scoped = _Scoped(client, feature_ids, feature_ids if decide else set())
     return await run_wikipedia_refresh(
-        client,  # type: ignore[arg-type]
+        scoped,  # type: ignore[arg-type]
         KorTravelMapSettings(wikipedia_request_interval_seconds=0.2),
         transport=httpx.MockTransport(handler),
         sleep=_no_sleep,
@@ -140,79 +175,93 @@ def _sungnyemun(
     return handler
 
 
-async def _commit(engine: AsyncEngine, statement: str, params: dict[str, Any]) -> None:
-    async with AsyncSession(engine) as session, session.begin():
-        await session.execute(text(statement), params)
+async def _row_and_read(connection: AsyncConnection, feature_id: str) -> tuple[Any, Any]:
+    async with _session(connection) as session, session.begin():
+        return (
+            await match_row(session, feature_id),
+            await read_wikipedia_supplement(session, feature_id),
+        )
 
 
 async def test_run_matches_survives_error_bodies_and_demotes_only_twice(
-    migrated_engine: AsyncEngine, dagster_runtime_engine: AsyncEngine
+    migrated_engine: AsyncEngine,
 ) -> None:
-    async with AsyncSession(migrated_engine) as session, session.begin():
-        feature_id = await seed_place(
-            session, "run-sungnyemun", name="숭례문", lon=_LON, lat=_LAT
+    async with _rolled_back(migrated_engine) as connection:
+        async with _session(connection) as session, session.begin():
+            feature_id = await seed_place(
+                session, "run-sungnyemun", name="숭례문", lon=_LON, lat=_LAT
+            )
+        await _as_runtime(connection)
+        client = _client(connection, migrated_engine)
+        ids = {feature_id}
+
+        # 1) 첫 run — 정확 일치 판정, 신선도 단계가 도입부를 싣는다.
+        first = await _run(client, ids, _sungnyemun())
+        assert (first.matched, first.summaries_set, first.failed) == (1, 1, 0)
+        row, read = await _row_and_read(connection, feature_id)
+        assert row is not None
+        assert (row["state"], row["match_method"], row["wikidata_qid"]) == (
+            "matched",
+            "exact_name",
+            "Q465345",
         )
-    ids = {feature_id}
+        assert row["revision_id"] == 42513622
+        assert read is not None
+        assert read.supplement.attribution == (
+            "위키백과 '숭례문' 문서 도입부 발췌(평문) · CC BY-SA 4.0"
+        )
 
-    # 1) 첫 run — 정확 일치 판정, 신선도 단계가 도입부를 싣는다.
-    first = await _run(dagster_runtime_engine, ids, _sungnyemun())
-    assert (first.matched, first.summaries_set, first.failed) == (1, 1, 0)
-    async with AsyncSession(dagster_runtime_engine) as session, session.begin():
-        row = await match_row(session, feature_id)
-        read = await read_wikipedia_supplement(session, feature_id)
-    assert row is not None
-    assert (row["state"], row["match_method"], row["wikidata_qid"]) == (
-        "matched",
-        "exact_name",
-        "Q465345",
-    )
-    assert row["revision_id"] == 42513622
-    assert read is not None
-    assert read.supplement.attribution == "위키백과 '숭례문' 문서 도입부 발췌(평문) · CC BY-SA 4.0"
+        # 2) 일시 오류 — HTTP 200 error 본문은 "후보 0건"·"삭제"로 읽지 않는다. 저장값 그대로.
+        await connection.execute(
+            text(
+                "UPDATE feature.place_wikipedia_matches SET recheck_requested = true "
+                "WHERE feature_id = CAST(:id AS uuid)"
+            ),
+            {"id": feature_id},
+        )
+        error = {"error": {"code": "internal_api_error_DBQueryError", "info": "시험"}}
+        second = await _run(
+            client,
+            ids,
+            _sungnyemun(
+                geosearch=httpx.Response(200, json=error),
+                revisions=httpx.Response(200, json=error),
+            ),
+        )
+        assert second.failed == 2
+        row, read = await _row_and_read(connection, feature_id)
+        assert row is not None
+        assert read is not None
+        assert (row["state"], row["has_summary"], row["recheck_requested"]) == (
+            "matched",
+            True,
+            True,
+        )
 
-    # 2) 일시 오류 — HTTP 200 error 본문은 "후보 0건"·"삭제"로 읽지 않는다. 저장값 그대로.
-    await _commit(
-        migrated_engine,
-        "UPDATE feature.place_wikipedia_matches SET recheck_requested = true "
-        "WHERE feature_id = CAST(:id AS uuid)",
-        {"id": feature_id},
-    )
-    error = {"error": {"code": "internal_api_error_DBQueryError", "info": "시험"}}
-    second = await _run(
-        dagster_runtime_engine,
-        ids,
-        _sungnyemun(
-            geosearch=httpx.Response(200, json=error),
-            revisions=httpx.Response(200, json=error),
-        ),
-    )
-    assert second.failed == 2
-    async with AsyncSession(dagster_runtime_engine) as session, session.begin():
-        row = await match_row(session, feature_id)
-        assert await read_wikipedia_supplement(session, feature_id) is not None
-    assert row is not None
-    assert (row["state"], row["has_summary"], row["recheck_requested"]) == ("matched", True, True)
+        # 3) 후보가 사라진 관측 한 번은 표시만(두 번 관측 규칙) — 공개 요약은 그대로.
+        empty = httpx.Response(200, json={"batchcomplete": "", "query": {"geosearch": []}})
+        third = await _run(client, ids, _sungnyemun(geosearch=empty))
+        assert third.demotion_pending == 1
+        row, read = await _row_and_read(connection, feature_id)
+        assert row is not None
+        assert read is not None
+        assert row["state"] == "matched"
+        assert row["demotion_observed_at"] is not None
 
-    # 3) 후보가 사라진 관측 한 번은 표시만(두 번 관측 규칙) — 공개 요약은 그대로.
-    empty = httpx.Response(200, json={"batchcomplete": "", "query": {"geosearch": []}})
-    third = await _run(dagster_runtime_engine, ids, _sungnyemun(geosearch=empty))
-    assert third.demotion_pending == 1
-    async with AsyncSession(dagster_runtime_engine) as session, session.begin():
-        row = await match_row(session, feature_id)
-        assert await read_wikipedia_supplement(session, feature_id) is not None
-    assert row is not None
-    assert row["state"] == "matched"
-    assert row["demotion_observed_at"] is not None
-
-    # 4) 두 번째 연속 관측에 내린다.
-    empty_again = httpx.Response(200, json={"batchcomplete": "", "query": {"geosearch": []}})
-    fourth = await _run(dagster_runtime_engine, ids, _sungnyemun(geosearch=empty_again))
-    assert fourth.unmatched == 1
-    async with AsyncSession(dagster_runtime_engine) as session, session.begin():
-        row = await match_row(session, feature_id)
-        assert await read_wikipedia_supplement(session, feature_id) is None
-    assert row is not None
-    assert (row["state"], row["reason"], row["has_summary"]) == ("unmatched", "no_candidate", False)
+        # 4) 두 번째 연속 관측에 내린다.
+        empty_again = httpx.Response(
+            200, json={"batchcomplete": "", "query": {"geosearch": []}}
+        )
+        fourth = await _run(client, ids, _sungnyemun(geosearch=empty_again))
+        assert fourth.unmatched == 1
+        row, read = await _row_and_read(connection, feature_id)
+        assert row is not None
+        assert read is None
+        assert (row["state"], row["reason"], row["has_summary"]) == (
+            "unmatched",
+            "no_candidate",
+            False,
+        )
 
 
 def _page(title: str, *, revid: int, timestamp: str, redirect: bool = False) -> dict[str, Any]:
@@ -230,8 +279,13 @@ def _page(title: str, *, revid: int, timestamp: str, redirect: bool = False) -> 
 
 
 async def test_freshness_deletion_redirect_and_revision_races_on_real_rows(
-    migrated_engine: AsyncEngine, dagster_runtime_engine: AsyncEngine
+    migrated_engine: AsyncEngine,
 ) -> None:
+    async with _rolled_back(migrated_engine) as connection:
+        await _freshness_scenario(connection, migrated_engine)
+
+
+async def _freshness_scenario(connection: AsyncConnection, engine: AsyncEngine) -> None:
     titles = {
         "deleted": "흥인지문위키런",
         "redirected": "돈의문위키런",
@@ -239,7 +293,7 @@ async def test_freshness_deletion_redirect_and_revision_races_on_real_rows(
         "updated": "창의문위키런",
     }
     feature_ids: dict[str, str] = {}
-    async with AsyncSession(migrated_engine) as session, session.begin():
+    async with _session(connection) as session, session.begin():
         for index, (label, title) in enumerate(titles.items()):
             name = f"{title} 장소"
             qid = f"Q9300{index + 1}"
@@ -281,12 +335,15 @@ async def test_freshness_deletion_redirect_and_revision_races_on_real_rows(
         return httpx.Response(200, json={"batchcomplete": True, "query": {"pages": pages}})
 
     # 판정은 건너뛰고(이 시험은 신선도만 본다) 매칭된 네 행의 신선도만 확인한다.
-    result = await _run(dagster_runtime_engine, set(feature_ids.values()), handler, decide=False)
+    await _as_runtime(connection)
+    result = await _run(
+        _client(connection, engine), set(feature_ids.values()), handler, decide=False
+    )
 
     assert result.summaries_cleared == 2
     assert result.changed_during_fetch == 1
     assert result.summaries_set == 1
-    async with AsyncSession(dagster_runtime_engine) as session, session.begin():
+    async with _session(connection) as session, session.begin():
         rows = {label: await match_row(session, fid) for label, fid in feature_ids.items()}
         updated = await read_wikipedia_supplement(session, feature_ids["updated"])
     for label in ("deleted", "redirected"):
