@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import event, text
 
+from kortravelmap.core.feature_match import parse_feature_match
 from kortravelmap.infra.feature_repo import (
     _CATEGORY_FEATURE_COUNTS_SQL,
     _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT,
@@ -195,6 +196,17 @@ _CLUSTER_PARAMS: dict[str, Any] = {
     "limit": 200,
 }
 
+#: ADR-134 선택자 바인드 — PinVi 기본 묶음(kind 4 전체 + kind별 주유소 ``06020000`` 제외)과 분류 하나.
+_PINVI_DEFAULT_KINDS: Final[tuple[str, ...]] = ("event", "notice", "place", "price")
+_PINVI_DEFAULT_SELECTOR_BINDS: Final[dict[str, Any]] = feature_match_binds(
+    parse_feature_match(
+        list(_PINVI_DEFAULT_KINDS), [f"{kind}:06020000" for kind in _PINVI_DEFAULT_KINDS]
+    )
+)
+_CATEGORY_SELECTOR_BINDS: Final[dict[str, Any]] = feature_match_binds(
+    parse_feature_match(["place:02010000"], ["place:06020000"])
+)
+
 _COORD_SPATIAL = ("idx_features_coord_gist", "idx_features_coord")
 #: T-READ-10 후속(alembic 455): 저배율 집계는 좁은 집계 표의 GiST를 탄다.
 _CLUSTER_SPATIAL = ("idx_feature_cluster_points_coord_gist",)
@@ -349,6 +361,37 @@ HOT_QUERIES: tuple[HotQuery, ...] = (
         {**_SEARCH_PARAMS, "attributes": ["barrier_free"]},
         expected_indexes=("idx_features_name_trgm",),
         pre_statements=("SET LOCAL pg_trgm.similarity_threshold = 0.2",),
+    ),
+    # ADR-134 선택자(설계 §5 통과 기준의 자동판) — PinVi 기본 선택자 묶음(kind 4 + kind별 주유소 제외)과
+    # 분류 선택자 하나. 선택자가 있어도 items는 좌표 GiST, 집계는 좁은 표 GiST를 타고 큰 표를 통째로
+    # 훑지 않아야 한다.
+    HotQuery(
+        "in-bounds / bbox + PinVi default selectors",
+        _FEATURES_IN_BBOX_SQL,
+        {**_BBOX_PARAMS, "kinds": None, **_PINVI_DEFAULT_SELECTOR_BINDS},
+        expected_indexes=_COORD_SPATIAL,
+    ),
+    HotQuery(
+        "in-bounds / bbox + category selector",
+        _FEATURES_IN_BBOX_SQL,
+        {**_BBOX_PARAMS, "kinds": None, **_CATEGORY_SELECTOR_BINDS},
+        expected_indexes=_COORD_SPATIAL,
+    ),
+    HotQuery(
+        "cluster rollup — sigungu + PinVi default selectors",
+        _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT["sigungu"],
+        {**_CLUSTER_PARAMS, "kinds": None, **_PINVI_DEFAULT_SELECTOR_BINDS},
+        expected_indexes=_CLUSTER_SPATIAL,
+        no_seq_scan_on=("features", "feature_cluster_points"),
+        pre_statements=(_CLUSTER_HASH_AGGREGATE_ON_SQL,),
+    ),
+    HotQuery(
+        "cluster rollup — sigungu + category selector",
+        _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT["sigungu"],
+        {**_CLUSTER_PARAMS, "kinds": None, **_CATEGORY_SELECTOR_BINDS},
+        expected_indexes=_CLUSTER_SPATIAL,
+        no_seq_scan_on=("features", "feature_cluster_points"),
+        pre_statements=(_CLUSTER_HASH_AGGREGATE_ON_SQL,),
     ),
 )
 
