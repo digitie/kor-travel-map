@@ -1,3 +1,9 @@
+## 2026-12-01 — ADR-093·117·118 상태 확정: proposed → accepted(소유자 결정)
+
+- 소유자가 "accepted로" 확정했다. 세 ADR의 상태 줄과 `docs/adr/README.md` ADR 목록 행을 accepted로 바꿨다.
+- 따라 고친 곳: ADR-007 상태 줄(DB major는 ADR-118이 대체), `docs/resume.md` 소유자 결정 대기 줄, `docs/tasks.md` T-PG18-CI 설명.
+  설계 문서(`docs/architecture/`)의 상태 줄은 머리 안내대로 옮긴 날 기준 기록이라 그대로 둔다. 과거 보고서·원장 기록도 그대로.
+
 ## 2026-12-01 — ADR-134 Map PR-1 적대 리뷰 2인 반영(A: APPROVE_WITH_CHANGES, B: REQUEST_CHANGES)
 
 - 원장 상한: `docs/tasks-acceptance.md`가 225,868 B로 상한(225,280 B)을 넘어 CI가 빨갰다. 닫힌 `T-VN-D2-RESIDUE` 절을

@@ -1,6 +1,6 @@
 # ADR-118 — DB 기준을 PostgreSQL 18 + PostGIS 3.6으로 올린다 (ADR-007·ADR-103 부분 대체)
 
-- 상태: proposed
+- 상태: accepted (2026-12-01 소유자 확정)
 - 날짜: 2026-10-28
 - 결정자: human(지시), Claude(설계·구현)
 - 관계: ADR-007, ADR-103

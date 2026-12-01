@@ -1,8 +1,8 @@
 # ADR-093: 수동 Feature의 origin과 exact identity claim을 분리한다
 
-- 상태: proposed
+- 상태: accepted (2026-12-01 소유자 확정)
 - 날짜: 2026-08-19
-- 결정자: Codex(초안), human(검토 대기)
+- 결정자: Codex(초안), human(2026-12-01 accepted)
 - 관계: ADR-066, ADR-068, ADR-074, ADR-075, ADR-083, ADR-086, ADR-090, ADR-092, ADR-097, ADR-098
 - 설계 문서: [수동 Feature의 origin과 exact identity claim — 설계 문서](../architecture/manual-feature-origin-and-identity.md) —
   세부 스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 기존 설계 문서:
