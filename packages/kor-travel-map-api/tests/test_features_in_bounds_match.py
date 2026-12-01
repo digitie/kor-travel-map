@@ -110,17 +110,30 @@ def test_selector_errors_are_problem_details(
     assert captured == {}  # repo에 닿기 전에 막는다.
 
 
-def test_max_items_after_dedup(client: TestClient, captured: dict[str, dict[str, Any]]) -> None:
+@pytest.mark.parametrize("parameter", ["match", "exclude"])
+def test_max_items_after_dedup_names_the_parameter(
+    client: TestClient, captured: dict[str, dict[str, Any]], parameter: str
+) -> None:
     from kortravelmap.category import PLACE_CATEGORY_DEFINITIONS
 
     codes = [c.code for c in PLACE_CATEGORY_DEFINITIONS if c.depth >= 1][:17]
-    body = _problem(client, match=[f"place:{code}" for code in codes])
-    assert body["details"] == {"max_items": 16, "received": 17}
+    body = _problem(client, **{parameter: [f"place:{code}" for code in codes]})
+    assert body["details"] == {"parameter": parameter, "max_items": 16, "received": 17}
     ok = client.get(
         "/v1/features/in-bounds",
-        params=_query(match=[f"place:{code}" for code in codes[:16]] * 2),
+        params=_query(**{parameter: [f"place:{code}" for code in codes[:16]] * 2}),
     )
     assert ok.status_code == 200, ok.text
+
+
+def test_overlong_selector_is_rejected_without_echo(
+    client: TestClient, captured: dict[str, dict[str, Any]]
+) -> None:
+    overlong = "place:" + "1" * 5000
+    body = _problem(client, match=overlong)
+    assert body["details"] == {"parameter": "match", "max_length": 25}
+    assert overlong not in str(body)
+    assert captured == {}
 
 
 def test_items_mode_echoes_normalized_selectors(
@@ -147,51 +160,80 @@ def test_items_mode_echoes_normalized_selectors(
     assert captured["items"]["categories"] is None
 
 
+@pytest.mark.parametrize(
+    ("params", "echo"),
+    [
+        ({"exclude": "notice"}, {"match": [], "exclude": ["notice"]}),
+        (
+            {"match": ["place:02020000", "place:02010000"], "exclude": "place:06020000"},
+            {"match": ["place:02010000", "place:02020000"], "exclude": ["place:06020000"]},
+        ),
+    ],
+    ids=["exclude-only", "match"],
+)
 def test_clusters_mode_echoes_and_passes_the_same_selectors(
-    client: TestClient, captured: dict[str, dict[str, Any]]
+    client: TestClient,
+    captured: dict[str, dict[str, Any]],
+    params: dict[str, Any],
+    echo: dict[str, list[str]],
 ) -> None:
     response = client.get(
-        "/v1/features/in-bounds",
-        params=_query(cluster_unit="sido", exclude="notice"),
+        "/v1/features/in-bounds", params=_query(cluster_unit="sido", **params)
     )
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["data"]["mode"] == "clusters"
-    assert body["meta"]["feature_match"] == {"match": [], "exclude": ["notice"]}
+    assert body["meta"]["feature_match"] == echo
     assert body["meta"]["cluster"]["cluster_unit"] == "sido"
-    assert captured["clusters"]["feature_match"].echo() == body["meta"]["feature_match"]
+    assert captured["clusters"]["feature_match"].echo() == echo
+    assert captured["clusters"]["kinds"] is None
+
+
+#: main(선택자 도입 전) 응답의 ``meta`` 키 — 선택자를 안 보낸 요청은 이 모양 그대로여야 한다.
+_MAIN_META_KEYS = {"duration_ms", "request_id", "page", "cluster"}
 
 
 @pytest.mark.parametrize("cluster_unit", [None, "sigungu"])
-def test_legacy_parameters_keep_working_without_echo(
-    client: TestClient, captured: dict[str, dict[str, Any]], cluster_unit: str | None
+@pytest.mark.parametrize(
+    "params",
+    [{"kind": ["place", "event"], "category": "02010000"}, {}],
+    ids=["legacy", "no-filter"],
+)
+def test_requests_without_selectors_keep_main_shape(
+    client: TestClient,
+    captured: dict[str, dict[str, Any]],
+    cluster_unit: str | None,
+    params: dict[str, Any],
 ) -> None:
-    params: dict[str, Any] = {"kind": ["place", "event"], "category": "02010000"}
+    """옛 파라미터 요청과 필터 없는 요청은 ``feature_match`` 키 자체가 없다(main과 같은 모양)."""
+    query = dict(params)
     if cluster_unit is not None:
-        params["cluster_unit"] = cluster_unit
-    response = client.get("/v1/features/in-bounds", params=_query(**params))
+        query["cluster_unit"] = cluster_unit
+    response = client.get("/v1/features/in-bounds", params=_query(**query))
     assert response.status_code == 200, response.text
-    assert response.json()["meta"]["feature_match"] is None
+    body = response.json()
+    assert set(body) == {"data", "meta"}
+    assert set(body["meta"]) == _MAIN_META_KEYS
+    assert "feature_match" not in response.text
     call = captured["clusters" if cluster_unit else "items"]
-    assert call["kinds"] == ["place", "event"]
-    assert call["categories"] == ["02010000"]
+    assert call["kinds"] == params.get("kind")
+    assert call["categories"] == ([params["category"]] if "category" in params else None)
     assert call["feature_match"] is None
-
-
-def test_no_filter_request_has_no_echo(
-    client: TestClient, captured: dict[str, dict[str, Any]]
-) -> None:
-    response = client.get("/v1/features/in-bounds", params=_query())
-    assert response.status_code == 200, response.text
-    assert response.json()["meta"]["feature_match"] is None
-    assert captured["items"]["feature_match"] is None
 
 
 def test_meta_echo_schema_shape() -> None:
     schema = FeatureMatchMeta.model_json_schema()
     assert set(schema["required"]) == {"match", "exclude"}
     assert schema.get("additionalProperties") is False
-    assert Meta(duration_ms=1).model_dump()["feature_match"] is None
+    # 값이 없으면 키를 내지 않는다 — 다른 None 필드(page·cluster)는 종전처럼 null로 남는다.
+    assert Meta(duration_ms=1).model_dump() == {
+        "duration_ms": 1,
+        "request_id": "",
+        "page": None,
+        "cluster": None,
+    }
+    echoed = Meta(duration_ms=1, feature_match=FeatureMatchMeta(match=["place"], exclude=[]))
+    assert echoed.model_dump(mode="json")["feature_match"] == {"match": ["place"], "exclude": []}
 
 
 def test_openapi_declares_selectors_and_422(client: TestClient) -> None:
@@ -205,4 +247,14 @@ def test_openapi_declares_selectors_and_422(client: TestClient) -> None:
             # 검증은 코드에서 한다 — Query 선언에 pattern·maxItems가 없어야 커스텀 details가 실린다.
             assert "pattern" not in str(schema)
             assert "maxItems" not in str(schema)
-    assert "422" in operation["responses"]
+    description = operation["responses"]["422"]["description"]
+    for key in (
+        "invalid_selectors",
+        "unknown_kinds",
+        "unknown_categories",
+        "max_items",
+        "max_length",
+        "parameter",
+        "conflicting_parameters",
+    ):
+        assert key in description, key

@@ -87,11 +87,14 @@ class Meta(BaseModel):
     request_id: str = Field(default="", description="X-Request-ID와 같은 요청 ID.")
     page: PageMeta | None = None
     cluster: ClusterMeta | None = None
+    # 값이 없으면 키 자체를 내지 않는다 — 선택자를 안 보낸 요청과 다른 모든 표면의 응답 bytes가
+    # 이 필드 도입 전과 같다(다른 None 필드의 직렬화는 바꾸지 않는다).
     feature_match: FeatureMatchMeta | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         description=(
-            "적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 채운다 "
-            "(현재 `GET /v1/features/in-bounds`). 그 밖에는 null."
+            "적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 있다(현재 "
+            "`GET /v1/features/in-bounds`). 그 밖에는 키 자체가 없다."
         ),
     )
 

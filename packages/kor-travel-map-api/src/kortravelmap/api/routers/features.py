@@ -1521,9 +1521,11 @@ async def list_features_in_bbox(
             "model": ProblemDetail,
             "description": (
                 "요청 값 오류 — bbox, 장소 속성, 선택자(`match`·`exclude` 문법·kind·분류 코드·"
-                "개수 상한, 옛 `kind`·`category`와 혼용). `code`는 `VALIDATION_ERROR`이고 "
-                "`details`에 사유별 키(`invalid_selectors`·`unknown_kinds`·"
-                "`unknown_categories`·`max_items`/`received`·`conflicting_parameters`)가 실린다."
+                "개수·길이 상한, 옛 `kind`·`category`와 혼용). `code`는 `VALIDATION_ERROR`이고 "
+                "`details`에 사유별 키가 실린다: `invalid_selectors`·`unknown_kinds`·"
+                "`unknown_categories`(값 목록), 개수 상한 `parameter`(`match`|`exclude`)·"
+                "`max_items`·`received`, 길이 상한(25자, 원문은 되돌리지 않는다) `parameter`·"
+                "`max_length`, 혼용 `conflicting_parameters`."
             ),
         }
     },
