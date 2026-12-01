@@ -1497,7 +1497,8 @@ def _feature_match_filter_sql(feature_alias: str) -> str:
 
     - 갈래마다 바인드 가드를 건다. 안 쓰는 갈래의 바인드는 NULL이고(빈 배열이 아니다),
       custom plan에서 상수로 접혀 갈래째 사라진다. 선택자 없는 요청은 조각 전체가 사라져
-      Filter가 조각 도입 전과 같다(``test_feature_match_explain``이 고정한다).
+      Filter가 조각 도입 전과 같다(``tests/integration/test_feature_match_in_bounds.py``의 EXPLAIN
+      시험이 고정한다).
     - 접두 검사는 컬럼을 먼저 본다 — ``category ^@ ANY(접두)`` → ``kind = ANY`` → (kind, 접두)
       짝을 정확히 판정하는 연결 문자열 검사. 대부분의 행이 앞 두 검사에서 탈락해 연결을 하지
       않는다. 구분자 ``:`` 덕분에 kind끼리 엉키지 않는다.
