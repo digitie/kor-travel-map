@@ -98,6 +98,9 @@
 ```
 
 - PinVi ↔ kor-travel-map: **HTTP만**(라이브러리 import·공유 DB 없음, ADR-045/PinVi ADR-026).
+- PinVi 탐색 지도 in-bounds 필터는 ADR-134 선택자(`match`·`exclude`, OR·제외 우선)로 옮겨 간다 — Map 응답
+  `meta.feature_match` echo를 PinVi가 집합으로 대조해 다르면 fail closed. 계약·배포 순서(PinVi 재vendor가 쌍 교체보다
+  먼저)는 [`architecture/feature-match-selectors.md`](architecture/feature-match-selectors.md).
 - PinVi admin ops의 현재 계약은 `/v1/ops/datasets`·`/v1/ops/pipeline`이다. 삭제된
   `/v1/ops/dagster/summary`·`/v1/ops/providers*`·`/v1/ops/import-jobs*`는 alias로 부활시키지
   않는다. KTM frontend 전용 BFF secret·trusted CIDR을 PinVi에 공유하거나 넓히지 않으며

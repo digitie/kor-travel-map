@@ -82,6 +82,7 @@ from kortravelmap.infra.feature_repo import (  # noqa: E402
     _search_region_params,
     _search_score_sql,
     _SearchRegionArms,
+    feature_match_binds,
     search_alias_key,
     search_bracket_like_pattern,
 )
@@ -104,6 +105,7 @@ _SEOUL_DENSE_BBOX = {
     "categories": None,
     "providers": None,
     "attributes": None,
+    **feature_match_binds(),
     "cursor_feature_id": None,
     "limit": 200,
     "price_stale_hide_days": 4,
@@ -117,6 +119,7 @@ _NATIONWIDE_LOWZOOM_BBOX = {
     "categories": None,
     "providers": None,
     "attributes": None,
+    **feature_match_binds(),
     "limit": 200,
 }
 _NEARBY_100KM = {
@@ -206,6 +209,7 @@ def _cluster_params(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
         "categories": None,
         "providers": None,
         "attributes": None,
+        **feature_match_binds(),
         "limit": _PINVI_MAX_ITEMS,
     }
 

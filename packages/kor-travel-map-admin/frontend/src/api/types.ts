@@ -9697,6 +9697,26 @@ export interface components {
             type: "feature_ids";
         };
         /**
+         * FeatureMatchMeta
+         * @description 적용한 선택자 echo(ADR-134).
+         *
+         *     요청의 ``match``·``exclude``를 **중복 제거하고 코드포인트 순으로 정렬한 원문 그대로**
+         *     담는다. 이 정규화는 계약이다 — 소비자는 보낸 선택자와 집합으로 비교해 다르면 결과를 쓰지
+         *     않는다.
+         */
+        FeatureMatchMeta: {
+            /**
+             * Exclude
+             * @description 적용한 제외 선택자(중복 제거·코드포인트 순, 원문).
+             */
+            exclude: string[];
+            /**
+             * Match
+             * @description 적용한 포함 선택자(중복 제거·코드포인트 순, 원문).
+             */
+            match: string[];
+        };
+        /**
          * FeatureObservationHistoryData
          * @description provider entity별 immutable payload history data.
          */
@@ -11400,6 +11420,8 @@ export interface components {
             cluster?: components["schemas"]["ClusterMeta"] | null;
             /** Duration Ms */
             duration_ms: number;
+            /** @description 적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 있다(현재 `GET /v1/features/in-bounds`). 그 밖에는 키 자체가 없다. */
+            feature_match?: components["schemas"]["FeatureMatchMeta"] | null;
             page?: components["schemas"]["PageMeta"] | null;
             /**
              * Request Id
@@ -22198,10 +22220,14 @@ export interface operations {
                 max_lon: number;
                 /** @description bbox 최대 위도. */
                 max_lat: number;
-                /** @description feature kind 반복 필터. */
+                /** @description feature kind 반복 필터(옛 계열 — `match`로 대체 중, ADR-134). `category`와 AND로 묶인다. `match`·`exclude`와 섞으면 422. */
                 kind?: string[] | null;
-                /** @description category code 반복 필터. */
+                /** @description category code 반복 필터(옛 계열 — 정확 일치, `match`의 `<kind>:<코드>`로 대체 중, ADR-134). `match`·`exclude`와 섞으면 422. */
                 category?: string[] | null;
+                /** @description 포함 선택자 반복 필터(ADR-134). 선택자 문법은 `<kind>` 또는 `<kind>:<8자리 분류 코드>`다. 코드는 그 분류의 **하위 분류 전체**를 뜻한다(카탈로그 `GET /v1/categories`에 있는 코드, 활성·비활성 모두; 미분류 `00000000`과 카탈로그 밖 코드는 422). 값을 다듬지 않는다(앞뒤 공백도 422). `match`끼리는 **OR**이고 `exclude`가 우선한다. 중복 제거 뒤 최대 16개. 개별 feature 응답과 클러스터 rollup에 같은 술어가 적용된다. 옛 `kind`·`category`와 한 요청에 섞으면 422다. 적용한 선택자는 응답 `meta.feature_match`에 중복 제거·코드포인트 순 정렬한 원문 그대로 되돌린다. */
+                match?: string[] | null;
+                /** @description 제외 선택자 반복 필터(ADR-134). 선택자 문법은 `<kind>` 또는 `<kind>:<8자리 분류 코드>`다. 코드는 그 분류의 **하위 분류 전체**를 뜻한다(카탈로그 `GET /v1/categories`에 있는 코드, 활성·비활성 모두; 미분류 `00000000`과 카탈로그 밖 코드는 422). 값을 다듬지 않는다(앞뒤 공백도 422). 맞는 feature는 `match`와 상관없이 빠진다(제외 우선). `match` 없이 쓰면 "모든 kind − 제외"다. 중복 제거 뒤 최대 16개. 개별 feature 응답과 클러스터 rollup에 같은 술어가 적용된다. */
+                exclude?: string[] | null;
                 /** @description primary provider(소스) 반복 필터. 개별 feature 응답과 클러스터 rollup 응답 모두에 적용된다(미지정 시 술어 단락 — bbox 인덱스 조회 무영향). */
                 provider?: string[] | null;
                 zoom?: number | null;
@@ -22228,7 +22254,7 @@ export interface operations {
                     "application/json": components["schemas"]["FeaturesInBoundsResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description 요청 값 오류 — bbox, 장소 속성, 선택자(`match`·`exclude` 문법·kind·분류 코드·개수·길이 상한, 옛 `kind`·`category`와 혼용). `code`는 `VALIDATION_ERROR`이고 `details`에 사유별 키가 실린다: `invalid_selectors`·`unknown_kinds`·`unknown_categories`(값 목록), 개수 상한 `parameter`(`match`|`exclude`)·`max_items`·`received`, 길이 상한(25자, 원문은 되돌리지 않는다) `parameter`·`max_length`, 혼용 `conflicting_parameters`. */
             422: {
                 headers: {
                     [name: string]: unknown;

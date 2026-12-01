@@ -86,11 +86,22 @@ from kortravelmap.api.db import (
     get_public_read_snapshot_session,
     get_read_snapshot_session,
 )
+from kortravelmap.api.feature_match_params import (
+    ExcludeQuery,
+    MatchQuery,
+    resolve_feature_match,
+)
 from kortravelmap.api.feature_ref import resolve_feature_ref_or_error
 from kortravelmap.api.http_revision import parse_revision_digest_header, revision_digest_etag
 from kortravelmap.api.identity_projection import response_feature_id, uuid_substituted_row
 from kortravelmap.api.place_attribute_params import AttributeQuery, resolve_attribute_filter
-from kortravelmap.api.response import ClusterUnit, Meta, ProblemDetail, make_meta
+from kortravelmap.api.response import (
+    ClusterUnit,
+    FeatureMatchMeta,
+    Meta,
+    ProblemDetail,
+    make_meta,
+)
 from kortravelmap.api.routers.curations import (
     PublicCurationItemView,
     curation_item_response_feature_id,
@@ -1505,6 +1516,19 @@ async def list_features_in_bbox(
     "/in-bounds",
     response_model=FeaturesInBoundsResponse,
     summary="bbox 안 feature 목록 (public envelope)",
+    responses={
+        422: {
+            "model": ProblemDetail,
+            "description": (
+                "요청 값 오류 — bbox, 장소 속성, 선택자(`match`·`exclude` 문법·kind·분류 코드·"
+                "개수·길이 상한, 옛 `kind`·`category`와 혼용). `code`는 `VALIDATION_ERROR`이고 "
+                "`details`에 사유별 키가 실린다: `invalid_selectors`·`unknown_kinds`·"
+                "`unknown_categories`(값 목록), 개수 상한 `parameter`(`match`|`exclude`)·"
+                "`max_items`·`received`, 길이 상한(25자, 원문은 되돌리지 않는다) `parameter`·"
+                "`max_length`, 혼용 `conflicting_parameters`."
+            ),
+        }
+    },
 )
 async def list_public_features_in_bounds(
     request: Request,
@@ -1513,11 +1537,26 @@ async def list_public_features_in_bounds(
     min_lat: Annotated[float, Query(description="bbox 최소 위도.")],
     max_lon: Annotated[float, Query(description="bbox 최대 경도.")],
     max_lat: Annotated[float, Query(description="bbox 최대 위도.")],
-    kind: Annotated[list[str] | None, Query(description="feature kind 반복 필터.")] = None,
+    kind: Annotated[
+        list[str] | None,
+        Query(
+            description=(
+                "feature kind 반복 필터(옛 계열 — `match`로 대체 중, ADR-134). `category`와 "
+                "AND로 묶인다. `match`·`exclude`와 섞으면 422."
+            ),
+        ),
+    ] = None,
     category: Annotated[
         list[str] | None,
-        Query(description="category code 반복 필터."),
+        Query(
+            description=(
+                "category code 반복 필터(옛 계열 — 정확 일치, `match`의 `<kind>:<코드>`로 대체 "
+                "중, ADR-134). `match`·`exclude`와 섞으면 422."
+            ),
+        ),
     ] = None,
+    match: MatchQuery = None,
+    exclude: ExcludeQuery = None,
     provider: Annotated[
         list[str] | None,
         Query(
@@ -1552,6 +1591,14 @@ async def list_public_features_in_bounds(
             status_code=422,
             detail="bbox min 좌표가 max보다 큽니다 (min_lon≤max_lon, min_lat≤max_lat).",
         )
+    # 선택자는 DB를 읽지 않고 검증한다(카탈로그는 코드 상수). item·cluster 두 모드가 같은
+    # 술어 조각을 쓰고(ADR-134), 적용한 선택자를 두 모드 모두 ``meta.feature_match``로 되돌린다.
+    feature_match = resolve_feature_match(
+        match, exclude, legacy_kind=kind, legacy_category=category
+    )
+    feature_match_echo = (
+        FeatureMatchMeta(**feature_match.echo()) if feature_match is not None else None
+    )
     # 장소 속성 필터는 item·cluster 두 모드에 같이 걸린다(공간 후보 universe가 같다).
     attributes = await resolve_attribute_filter(session, attribute, public=True)
     resolved_unit = _resolve_cluster_unit(cluster_unit, zoom)
@@ -1571,6 +1618,7 @@ async def list_public_features_in_bounds(
             providers=provider,
             limit=max_items + 1,
             attributes=attributes,
+            feature_match=feature_match,
         )
         truncated = len(clusters_raw) > max_items
         clusters = [ClusterSummary(**c) for c in clusters_raw[:max_items]]
@@ -1587,6 +1635,7 @@ async def list_public_features_in_bounds(
                 started_at=started_at,
                 cluster_unit=resolved_unit,
                 cluster_drill_down_unit=_CLUSTER_DRILL_DOWN[resolved_unit],
+                feature_match=feature_match_echo,
             ),
         )
     # items 모드도 max_items+1로 truncated를 판정한다. include_geometry는
@@ -1604,6 +1653,7 @@ async def list_public_features_in_bounds(
         include_geometry=include_geometry,
         price_stale_hide_days=None,
         attributes=attributes,
+        feature_match=feature_match,
     )
     truncated = len(rows) > max_items
     items = [FeatureSummary(**uuid_substituted_row(row)) for row in rows[:max_items]]
@@ -1615,7 +1665,7 @@ async def list_public_features_in_bounds(
             truncated=truncated,
             coverage=InBoundsCoverage(returned=len(items), limit=max_items),
         ),
-        meta=make_meta(request, started_at=started_at),
+        meta=make_meta(request, started_at=started_at, feature_match=feature_match_echo),
     )
 
 

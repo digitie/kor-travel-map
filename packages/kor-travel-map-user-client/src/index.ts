@@ -24,6 +24,8 @@ type Schemas = components["schemas"];
 export type Meta = Schemas["Meta"];
 export type PageMeta = Schemas["PageMeta"];
 export type ClusterMeta = Schemas["ClusterMeta"];
+// in-bounds 선택자 echo(ADR-134) — 선택자를 보낸 요청에서만 meta에 있다.
+export type FeatureMatchMeta = Schemas["FeatureMatchMeta"];
 
 export type FeatureSummary = Schemas["FeatureSummary"];
 export type FeatureDetail = Schemas["FeatureDetailResponse"];
@@ -101,6 +103,7 @@ type _InBoundsPayload = _Assert<
   _Has<FeaturesInBoundsResponse["data"], "clusters" | "items">
 >;
 type _MetaHasCluster = _Assert<_Has<Meta, "cluster">>;
+type _MetaHasFeatureMatch = _Assert<_Has<Meta, "feature_match">>;
 // /v1 경로 표면 — clean cut(ADR-048 #1). rename 시 컴파일 실패.
 type _PathsStable = _Assert<
   _Has<
@@ -145,6 +148,7 @@ export type _SurfaceAssertions = [
   _NearbyHasAttributeCodes,
   _InBoundsPayload,
   _MetaHasCluster,
+  _MetaHasFeatureMatch,
   _PathsStable,
   _NoWeatherPaths,
 ];

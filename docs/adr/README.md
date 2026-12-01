@@ -1,6 +1,6 @@
 # ADR — Architecture Decision Records
 
-`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-135.** (ADR-134는 브랜치 `feat/feature-match-selectors`가 예약)
+`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-135.**
 
 ## 규약 — ADR에 쓰는 것과 쓰지 않는 것
 
@@ -137,6 +137,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-125](125-persisted-feature-primary-source.md) | Feature 대표 원천은 "가장 먼저 붙은 primary 연결"이고, 쓰기와 같은 transaction에서 유지되는 표에서 읽는다 | proposed | [feature-primary-source.md](../architecture/feature-primary-source.md) |
 | [ADR-126](126-place-visitor-info.md) | place 방문 안내는 typed `PlaceVisitorInfo` 하나로 모은다 | proposed | [place-visitor-info.md](../architecture/place-visitor-info.md) |
 | [ADR-133](133-representative-source-owns-base-fields.md) | 다중 원천 Feature의 base field는 대표 원천만 쓰고, 다른 원천의 관측은 원천별로 보존해 대표가 바뀌면 다시 투영한다 | proposed | [representative-source-base-fields.md](../architecture/representative-source-base-fields.md) |
+| [ADR-134](134-feature-match-selectors.md) | 지도 조회 필터는 서버가 한 술어로 평가하는 선택자(match/exclude, OR)로 표현하고, 분류 코드는 하위 분류 전체를 뜻한다 | proposed | [feature-match-selectors.md](../architecture/feature-match-selectors.md) |
 
 ## 번호 색인(이관·개발 규칙·삭제)
 

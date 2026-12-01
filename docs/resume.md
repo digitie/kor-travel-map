@@ -8,6 +8,12 @@
 - 다음: 리드 검토 → PR → `gh pr merge --merge`(squash 금지 — rename 이력). 머지 전까지 새 ADR PR은 미루고, ADR-134 PR은
   머지 뒤 README "ADR 목록"에 행을 더하는 새 규약으로 맞춘다.
 
+## 2026-12-01 — ADR-134 in-bounds 선택자 `match`·`exclude` Map PR-1(브랜치 `feat/feature-match-selectors`)
+- 구현·시험·OpenAPI 3종·types 2곳·계약 지문 완료, 적대 리뷰 2인 1차 반영(짝 검사 조건부·kind 전체 제외 바인드·
+  `meta.feature_match` 키 생략·25자 상한·원장 아카이브). 미푸시 — 재검토 대기. journal 같은 날 2건.
+- 다음: 적대 리뷰 2인 → n150 측정 게이트(설계 §5, 읽기 전용 psql — 결과를 PR 본문에) → 머지 → PinVi PR-2a 재vendor 머지 →
+  쌍 교체 → 배포 확인 3종(`T-MATCH-SELECTORS-PR1`) → PinVi PR-2b. 뒤 단계는 `T-MATCH-SELECTORS-REST`.
+
 ## 2026-11-30 — 정합성 F1·F7 오탐 수정·dedup 큐 재채점(alembic 468)
 
 - F1은 link 없이 닿는 계보(비활성 dataset·가격 응답·accept 전 보강 큐·MCST 테마 붙임 미약속)를 정확히 뺀다(prod 343 → 0).

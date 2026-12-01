@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 __all__ = [
     "ClusterMeta",
     "ClusterUnit",
+    "FeatureMatchMeta",
     "Meta",
     "PageMeta",
     "ProblemDetail",
@@ -63,6 +64,20 @@ class ClusterMeta(BaseModel):
     )
 
 
+class FeatureMatchMeta(BaseModel):
+    """적용한 선택자 echo(ADR-134).
+
+    요청의 ``match``·``exclude``를 **중복 제거하고 코드포인트 순으로 정렬한 원문 그대로**
+    담는다. 이 정규화는 계약이다 — 소비자는 보낸 선택자와 집합으로 비교해 다르면 결과를 쓰지
+    않는다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    match: list[str] = Field(description="적용한 포함 선택자(중복 제거·코드포인트 순, 원문).")
+    exclude: list[str] = Field(description="적용한 제외 선택자(중복 제거·코드포인트 순, 원문).")
+
+
 class Meta(BaseModel):
     """전 REST 표면에서 공유하는 성공 응답 metadata."""
 
@@ -72,6 +87,16 @@ class Meta(BaseModel):
     request_id: str = Field(default="", description="X-Request-ID와 같은 요청 ID.")
     page: PageMeta | None = None
     cluster: ClusterMeta | None = None
+    # 값이 없으면 키 자체를 내지 않는다 — 선택자를 안 보낸 요청과 다른 모든 표면의 응답 bytes가
+    # 이 필드 도입 전과 같다(다른 None 필드의 직렬화는 바꾸지 않는다).
+    feature_match: FeatureMatchMeta | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 있다(현재 "
+            "`GET /v1/features/in-bounds`). 그 밖에는 키 자체가 없다."
+        ),
+    )
 
 
 class ProblemDetailError(BaseModel):
@@ -152,6 +177,7 @@ def make_meta(
     total: int | None = None,
     cluster_unit: ClusterUnit | None = None,
     cluster_drill_down_unit: ClusterUnit | None = None,
+    feature_match: FeatureMatchMeta | None = None,
 ) -> Meta:
     """Build common response ``meta``.
 
@@ -176,4 +202,5 @@ def make_meta(
         )
         if cluster_unit is not None
         else None,
+        feature_match=feature_match,
     )
