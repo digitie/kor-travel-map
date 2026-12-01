@@ -1,4 +1,8 @@
-# ADR-110 — geo·transport 피호출자가 odroid로 옮겨도 Map은 n150에 남아 REST만 쓴다 — 값의 자리는 Manager, 장애는 timeout(connect 분리)이다
+# geo·transport 피호출자가 odroid로 옮겨도 Map은 n150에 남아 REST만 쓴다 — 값의 자리는 Manager, 장애는 timeout(connect 분리)이다
+
+> 이 문서는 종전 **ADR-110**이다. ADR 기준(시스템 전반에 걸치고 되돌리기 어려운 아키텍처 결정)에 들지 않는 기능·원천 단위의 설계 결정이라 2026-12-01에 ADR 목록에서 이 문서로 옮겼다.
+> 본문은 원문 그대로이며 `결정 N`·`§N` 번호와 절 제목도 그대로다 — 코드·문서의 `ADR-110 …` 인용은 이 문서를 가리킨다. 본문의 "이 ADR"은 이 문서를 뜻하고, 상태 표기는 옮길 당시의 기록이다.
+> 옮겼다고 결정의 효력이 바뀌지는 않는다. 결정을 바꾸려면 이 문서를 고친다.
 
 - 상태: proposed (설계 2026-10-13, Track 2 적대 리뷰 3차 반영본 기준. Map 쪽 task는 `T-MAP-01`(이 문서, #1316
   머지)·`T-MAP-02`(connect timeout 분리, **구현됨(#1325), 배포 대기**). 호스트 플립 자체는 Manager·geo·transport 저장소의 일이다).
