@@ -1,3 +1,43 @@
+## 2026-12-01 — ADR 범위 재정리: ADR에는 중요한 설계 결정만 남긴다(ADR 목록 92 → 59)
+
+- 소유자 지시(2026-12-01): ADR에는 시스템 전반에 영향을 주고 되돌리기 어려운 아키텍처 결정만 기록하고, 세부 구현은
+  설계 문서·API 명세·runbook·PR로 보낸다 — "adr 자체를 중요한 설계 결정만 남겨". 적대 리뷰 2번을 거친 규칙서 v2(축 규칙 →
+  세 질문 → 거울 ADR, 선례 표)로 ADR 92건을 하나씩 판정했다. 묶음 10개(시범 125~133 + m1~m9)가 따로 작업했고 이 브랜치에
+  차례로 cherry-pick했다 — 묶음마다 "원문 이동"(R100만) 커밋과 "결정만 남긴 ADR·안내" 커밋이 있다.
+- 결과: KEEP 22 · SLIM 36 · SLIM-SUPERSEDED 1 · RELOCATE 33. ADR 목록 92 → 59건, `docs/adr/`의 ADR 파일 합계
+  1,001,466 → 195,357 B(README 32,122 → 32,785 B). 번호 색인 41 → 74(종전 이관 41 + 이번 33). ADR-001~133이 목록 ∪
+  색인에 정확히 한 번씩 있다.
+- 세부가 간 곳(70건): `docs/architecture/` 51 · `docs/etl/` 14 · `docs/archive/` 5(대체된 062·076·078·079·094). 원문은
+  요약·다듬기 없이 통째로 옮겼다(바뀐 것은 제목 줄·머리 안내·재기준화한 링크뿐). SLIM은 ADR을 맥락/결정/검토한 대안과
+  트레이드오프/결과 네 절로 새로 쓰고 "설계 문서" 줄로 원문을 가리킨다. **번호와 절 제목은 그대로다** — 코드·문서의
+  `ADR-NNN 결정 N`·`§N` 인용은 설계 문서의 같은 번호를, 목록에 없는 번호는 README 번호 색인이 가리키는 문서를 뜻한다.
+- 통합 때 소유자 판정 둘: **ADR-037 → KEEP**(소유자 예시의 "상태 관리 아키텍처" — 묶음이 옮긴 파일을 이동만 커밋으로
+  되돌리고 base 원문과 바이트 같게 복원). **ADR-101 → RELOCATE**(봉인 제거 결정은 ADR-102가 제목·결정으로 싣고, 남는
+  것은 migration graph를 baseline 하나로 접은 작업 방식 — slim ADR을 지우고 옮긴 문서를 relocate-live(현행 정본
+  ADR-102와 그 설계 문서)로, ADR-102 관계 줄에서 101을 뺐다). 그리고 ADR-115에 원문 §6의 읽기 일관성 규칙(여러 SELECT로
+  된 API 응답은 한 DB image를 본다)을 넷째 결정으로 더했다 — 모든 라우터를 묶는 구조 불변식인데 다른 ADR에 없다.
+- README를 새로 썼다: 규약(ADR에 쓰는 것과 쓰지 않는 것 — 축 규칙·세 질문, 세부의 자리, 번호 인용, 옮긴 결정의 효력,
+  새 ADR 틀) + ADR 목록 + 번호 색인. 다음 후보 = ADR-135(ADR-134는 진행 중인 PR이 예약). 상태 칸은 각 ADR의 상태 줄에서
+  손으로 맞췄다(생성 도구가 "머지되면 accepted" 같은 구절을 accepted로 읽었다). 이 재정리 전 색인은
+  `git show e80639d59:docs/adr/README.md`.
+- 참조 정리: 옮겨져 없어진 경로·anchor를 가리키던 링크를 재기준화했다(ADR-115 §11 anchor 셋, 096·076·079·089·101·108·
+  116·130·131 — archive·resume·tasks-done은 링크만). 새 ADR 관계 줄에서 목록을 떠난 번호를 뺐다(10건). relocate-live
+  안내가 "현행 정본"으로 가리키는 문서(mois-license §13, tourapi 세 ETL, khoa-beach, standard-data, rest-api·
+  integration-map의 ADR-119 절, dev-environment §10.9)의 머리말을 맞췄고, 옮긴 번호를 "ADR에 있다"고 적은 문장
+  (CLAUDE.md·integration-map·tasks·tasks-acceptance·wikipedia runbook의 "ADR을 개정한다" 등)을 고쳤다. 낡은 인용
+  ADR-022 → ADR-054, 이 작업 전부터 틀린 C6c fixture 번호 ADR-086 → ADR-084.
+- 지침: AGENTS.md 지시 우선순위(번호 색인에 accepted로 적힌 옮긴 결정도 같은 구속력 — 충돌하면 멈추고 묻는다)와 체크리스트,
+  agent-guide.md §3·§7(짝 문서), SKILL.md §5, data-model.md §12·category.md·provider-contract·external-apis 등의 "변경은
+  ADR 동반"을 "아키텍처 결정이면 ADR, 그 밖은 설계 문서"로. SKILL.md §4 28번은 묶음 보고서의 "개발 규칙 후보" 가운데
+  모든 PR이 지킬 16개를 옮긴 문서로 링크한다(규칙 문장은 복제하지 않음). static zero gate `_TOMBSTONE_PROSE`에 옮긴
+  063·083·092 원문의 다섯 쌍을 등록했다.
+- 검증: `verify_map.py`(합본 매니페스트 92행)의 남은 오류 6건은 모두 이번에 옮겨진 대상을 가리키도록 고친 링크다
+  (archive 079·094, 설계 문서 098·102·111 — 도구는 옛 대상과 같은 파일이기를 요구한다). `linkcheck.py --anchors`는
+  base 18줄 외 0(Windows·WSL). doc lint(python:3.13 컨테이너 `pytest tests/lint tests/unit/test_docs_archive_links.py`)와
+  `check_task_ledger_deletions.py` 통과.
+- 남은 것: 리드 검토 → PR → `gh pr merge --merge`(squash하면 rename 이력이 사라진다). 이 PR이 머지될 때까지 새 ADR PR은
+  미룬다. 묶음 보고서의 "원문에서 발견한 낡은 내용"(ADR-113·117·120 상태 줄, SKILL §4 #13·#14 등)은 고치지 않았다.
+
 ## 2026-12-01 — live e2e 정합성 드릴다운: 최신 severity WARN을 "경고"로 기대
 
 - 2차 배포 뒤 첫 `consistency_dedup_refresh`(#1591)로 F1이 343 → 0이 되어 최신 consistency report가 처음으로 `WARN`이 됐다.
