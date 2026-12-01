@@ -1,4 +1,9 @@
-# ADR-045: kor-travel-map은 Docker 독립 프로그램으로 운영하고 외부 경계는 OpenAPI
+# Docker 독립 프로그램과 OpenAPI 경계 — 설계 문서
+
+> 이 문서는 **ADR-045**의 세부 설계다. 결정과 상태는 [ADR-045](../adr/045-docker-standalone-program-tripmate-openapi.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-045 결정 N`·`ADR-045 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: kor-travel-map은 Docker 독립 프로그램으로 운영하고 외부 경계는 OpenAPI
 
 - **상태**: accepted (2026-06-01)
 - **날짜**: 2026-06-01
@@ -6,7 +11,7 @@
 - **supersedes**: ADR-003의 함수 직접 호출 운영 모델, ADR-035의 "debug-ui"
   범위 표현 일부
 - **개정**: 2026-07-27 T-VN-43 — admin form dependency 계약을 실제 source 경계로 정렬
-- **개정**: 2026-09-28 [ADR-103](103-map-databases-on-the-shared-instance.md) — n150 prod에서
+- **개정**: 2026-09-28 [ADR-103](../adr/103-map-databases-on-the-shared-instance.md) — n150 prod에서
   결정 1의 "독립 PostGIS DB"는 Manager 공용 instance 안의 전용 DATABASE다
 
 ### 컨텍스트
