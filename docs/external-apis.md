@@ -17,7 +17,7 @@ kor-travel-map API backend가 Kakao Local, NAVER Search, Google Places API를 �
   systemd `EnvironmentFile` 또는 vault 권장.
 - 평문 commit 금지. CI/CD에서는 GitHub Actions secret.
 - 로그/Sentry에 절대 노출 안 함.
-- 키 회전 시 ADR 추가 (회전 사유, 영향 범위).
+- 키 회전은 `docs/journal.md`에 회전 사유·영향 범위를 기록한다(ADR 대상이 아니다 — §6 절차).
 
 ### 1.1 ⛔ `.env`만 보면 놓친다 — 같은 비밀을 담은 다른 파일들
 
@@ -315,7 +315,7 @@ REST export는 ADR-053 예외로, kor-travel-map Dagster fetcher가 같은 timeo
 2. `.env` (또는 vault)에서 새 키로 교체
 3. 운영 노드에서 컨테이너 재시작
 4. 기존 키 무효화 (provider 콘솔)
-5. journal.md + ADR (회전 사유, 영향 범위)
+5. `docs/journal.md`에 회전 사유·영향 범위를 기록
 
 ## 7. provider 응답 변경 대응
 

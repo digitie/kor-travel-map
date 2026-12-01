@@ -2743,7 +2743,8 @@ ADR-132 결정 6 후속(등록만).
 
 - [ ] `T-SECONDARY-VISITOR-INFO`(보조 방문 안내 공개 계약)가 정해진 뒤, 도시공원(`park_se`·면적·운동/유희/편익/교양/기타
   시설·지정고시일)과 체험마을(체험 구분·프로그램·보유시설·면적·지정일자)의 `facility_info` 평면 키를 typed 묶음으로
-  옮기는 설계를 ADR로 정한다(공개 OpenAPI·두 types·consumer 지문·PinVi 재vendor 포함).
+  옮기는 설계를 설계 문서로 정한다(공개 OpenAPI·두 types·consumer 지문·PinVi 재vendor 포함). ADR 대상인지는
+  `docs/adr/README.md`의 축 규칙·세 질문으로 판단한다.
 - [ ] 구현 뒤 옛 평면 키를 읽던 소비자(관리자 화면·PinVi)가 없음을 확인하고 평면 키를 지운다.
 
 ## T-STD-REVIEW-LOWS

@@ -124,17 +124,36 @@ baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다
     수정 전 `codegraph_explore`(또는 CLI `codegraph callers`/`impact`/`callees`)로
     영향도를 먼저 평가한다. 신규 파일만 추가하고 기존 심볼 시그니처가 그대로면
     생략 가능. 절차 정본 → `docs/codegraph-worktree.md` §7.
+28. **설계 문서로 옮긴 개발 규칙을 어기지 않는다** — 2026-12-01 ADR 범위 재정리로 ADR 본문에서 설계 문서로
+    옮긴 규칙이다. 효력은 그대로이고 규칙의 정본은 링크한 문서다(여기서는 가리키기만 한다).
+    - migration은 catalog 대리키 리터럴을 쓰지 않는다 → [catalog-identity-natural-key.md](docs/architecture/catalog-identity-natural-key.md)(종전 ADR-096) 결정 1~5
+    - migration은 DB routine 시그니처를 바꾸지 않는다 → [curation-seal-fold-and-route-geometry.md](docs/architecture/curation-seal-fold-and-route-geometry.md)(종전 ADR-099) 결정 1
+    - migration은 이관할 수 없는 행을 조용히 건너뛰지 않는다 → [typed-feature-subtypes.md](docs/architecture/typed-feature-subtypes.md)(ADR-086) 결과
+    - migration PR은 application migration graph artifact를 다시 만든다 → [installed-application-schema-head-artifact.md](docs/architecture/installed-application-schema-head-artifact.md)(종전 ADR-085)
+    - 표현식 인덱스를 만드는 migration은 `ANALYZE`로 끝낸다 → [notice-lineage-key-materialization.md](docs/architecture/notice-lineage-key-materialization.md)(종전 ADR-087) 결정 4
+    - 측정 없는 성능 전용 migration을 하지 않는다 → [sh-snapshot-path-retirement.md](docs/architecture/sh-snapshot-path-retirement.md)(ADR-117) §2.4
+    - catalog를 읽는 코드는 PG major를 숫자로 박지 않는다 → [postgres-18-baseline.md](docs/architecture/postgres-18-baseline.md)(ADR-118) 결정 3
+    - 기능을 걷는 migration·재도입 방지 시험은 대상을 이름이 아니라 정체성·kind·효과로 고른다 → [kma-load-removal.md](docs/etl/kma-load-removal.md)(ADR-104) 결정 2·5, [weather-functionality-removal.md](docs/architecture/weather-functionality-removal.md)(ADR-105) 결정 4·5
+    - 다른 호스트의 서비스(geo·transport·weather)를 부르는 HTTP client는 timeout 팩토리로만 만든다 → [geo-transport-odroid-host-move.md](docs/architecture/geo-transport-odroid-host-move.md)(종전 ADR-110) 결정 3
+    - 운영 주소는 Map 문서·`.env.example`에 복제하지 않고, n150 스크립트의 DB instance 값은 API 컨테이너 DSN에서 유도한다 → 같은 문서 결정 1, [map-db-on-shared-postgres-instance.md](docs/architecture/map-db-on-shared-postgres-instance.md)(ADR-103) "이 저장소에서 바뀐 것"
+    - 새 geo 의존 operation은 `GEO_DEPENDENT_OPERATION_KEYS`에 함께 넣는다 → [geo-dataset-release-regeocoding.md](docs/etl/geo-dataset-release-regeocoding.md)(ADR-109) 결정 3
+    - 역지오코더를 넘기는 적재 asset은 공통 재사용 helper를 거친다 → [stored-geo-reuse-for-unchanged-rows.md](docs/etl/stored-geo-reuse-for-unchanged-rows.md)(종전 ADR-116) 결정 5
+    - DB 오류는 `str(exc)`가 아니라 구조화된 오류로 분류하고, Dagster sensor 안에서는 provider 호출·무거운 트랜잭션을 하지 않는다 → [reconcile-sensor-retry-alert-close.md](docs/architecture/reconcile-sensor-retry-alert-close.md)(종전 ADR-112) 결정 4·0-1
+    - REST 표면은 식별자 접미사·action sub-resource·`/v1` 경로 규약을 따른다 → [rest-api-versioning-envelope-standard.md](docs/architecture/rest-api-versioning-envelope-standard.md)(ADR-048) 결정 6~8·14
+    - ticket·proxy secret을 query string이나 browser bundle에 두지 않는다 → [admin-ops-consolidation.md](docs/architecture/admin-ops-consolidation.md)(종전 ADR-064) 결정 3
+    - Node·npm 정확 핀은 모든 자리를 같은 값으로 함께 바꾼다 → [dev-environment.md](docs/dev-environment.md) §10.9(결정 기록 [frontend-workspace-node-npm-pin.md](docs/architecture/frontend-workspace-node-npm-pin.md), 종전 ADR-124)
+    - 문서 PR의 CI 생략 지시는 구현 PR의 검증 생략 권한이 아니다 → [scoped-concurrent-feature-writes.md](docs/architecture/scoped-concurrent-feature-writes.md)(ADR-115) §8(6)
 
 ## 5. 자주 묻는 작업
 
 | 작업 | 시작 파일 |
 |------|-----------|
-| 새 provider 추가 | `dto/<provider>.py` → `core/<provider>.py` → `infra/<entity>_repo.py` → `providers/<provider>.py` → `docs/etl/<provider>-feature-etl.md` + ADR |
+| 새 provider 추가 | `dto/<provider>.py` → `core/<provider>.py` → `infra/<entity>_repo.py` → `providers/<provider>.py` → 설계 문서 `docs/etl/<provider>-feature-etl.md`. ADR은 축이 바뀔 때만(`docs/adr/README.md` 규약) |
 | 새 raw SQL 쿼리 튜닝 | `infra/*_repo.py`의 `_SQL` 상수. EXPLAIN은 통합 테스트에서 검증 |
-| 새 detail 필드 추가 | `dto/<detail>.py` Pydantic 모델 → DDL 컬럼/JSONB key → ADR |
+| 새 detail 필드 추가 | `dto/<detail>.py` Pydantic 모델 → DDL 컬럼/JSONB key → 설계 문서(`docs/architecture/`) 갱신. 데이터 모델의 축이 바뀔 때만 ADR |
 | 새 에러 코드 추가 | `core/exceptions.py` + (디버그 API라면) `api/responses.py` 매핑 |
 | 외부 API 호출 (provider) | `httpx.AsyncClient` + `tenacity` 재시도. 키는 `Settings`에서 `SecretStr`로. 호출은 provider 라이브러리에 맡김 |
-| 인덱스 변경 | Alembic migration + EXPLAIN 통합 테스트 + ADR + `docs/architecture/performance.md` 갱신 |
+| 인덱스 변경 | Alembic migration + EXPLAIN 통합 테스트 + 설계 문서 `docs/architecture/performance.md` 갱신 |
 
 ## 6. 도메인 어휘
 

@@ -80,7 +80,7 @@ knps-api PR#3 (`aa40541`)에서 OpenAPI 표면 삭제로 다음 keys는 카탈�
 - `knps_recommended_courses` — `route_type='recommended_course'`
 - `knps_park_photos` — media
 
-**대안 source (후속 ADR로 결정)**:
+**대안 source (후속 결정 — 원천 추가는 ADR이 아니라 해당 ETL 설계 문서에 쓴다)**:
 - 입산통제 / 산불경보 → `python-krforest-api` (산림청), 산림청 RSS 또는 한국
   소방청 API. KNPS 단독 source 아님.
 - 추천코스 → KNPS 웹사이트 scrape 또는 `python-visitkorea-api` 산악 카테고리.

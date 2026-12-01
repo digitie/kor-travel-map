@@ -102,7 +102,7 @@ service slug → `PlaceDetail.place_kind` + category:
 | `museums` (MOIS 분류) | `museum` | `CULTURE_MUSEUM` |
 | ... (전체 매핑은 코드 상수) |
 
-매핑되지 않는 새 slug → ADR + 매핑 추가. 모르는 slug는 적재 skip (`data_integrity_violations`에 `unknown_service_slug` 기록).
+매핑되지 않는 새 slug → 코드 상수와 이 표에 매핑을 추가한다(ADR 대상이 아니다). 모르는 slug는 적재 skip (`data_integrity_violations`에 `unknown_service_slug` 기록).
 
 ## 6. 주소·좌표
 

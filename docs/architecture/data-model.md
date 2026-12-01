@@ -3172,7 +3172,8 @@ make_price_value_key(*, feature_id: str, provider: str, price_domain: str,
 
 ## 12. 마이그레이션 가이드
 
-- 모든 schema 변경은 Alembic migration + ADR 동반.
+- schema 변경은 Alembic migration·[`postgres-schema.md`](postgres-schema.md)·설계 문서를 함께 고친다. 데이터 모델의 축이
+  바뀔 때만 ADR을 쓴다(`docs/adr/README.md` 규약).
 - 마이그레이션은 호환성보다 데이터 보존과 검증 가능한 cutover를 우선한다. 작은 additive 제약은
   `NOT VALID`→backfill→`VALIDATE`, 대형 변경은 shadow/backfill/write-fence/swap으로 수행한다.
 - 일반 online 인덱스 추가는 `CREATE INDEX CONCURRENTLY`로 하되 lock acquisition·INVALID

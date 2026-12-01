@@ -5,7 +5,8 @@
 
 > **현재 상태**: Sprint 1에서 `src/kortravelmap/category/` 이전 완료 (PR#18).
 > 본 문서는 현행 category 모듈의 계약 reference다. 신규 카테고리/마커 매핑
-> 변경은 ADR과 테스트를 함께 갱신한다.
+> 변경은 이 문서와 consumer-rollout 절차(`contracts/vnext/consumer-rollout-v1.json`)로 하고 테스트를 함께 갱신한다.
+> 분류 체계의 축이 바뀔 때만 ADR을 쓴다(`docs/adr/README.md` 규약).
 
 ## 1. 목적
 
@@ -399,7 +400,7 @@ depth 1 = 1 + 7). Tier 1 enum 자체는 ADR-027에서 변경 없음.
 | `python-airkorea-api` (대기질 측정소) | `99000000` sentinel (place 아님 — air-quality anchor) | airkorea-feature-etl.md |
 | `kor-travel-transport` (`transport_highway_incidents`, KREX 원천 — ADR-106) | `99000000` sentinel (place 아님 — notice anchor) | notice-feature-etl.md |
 
-위 매핑은 v2 1차 기준. 새 provider 추가 시 본 표 갱신 + ADR.
+위 매핑은 v2 1차 기준. 새 provider 추가 시 본 표를 갱신한다(ADR은 분류 체계의 축이 바뀔 때만).
 
 ## 5. 의존 계층 위치
 
@@ -459,7 +460,7 @@ def suggest_marker_icon(category_code: str) -> str | None:
   — `PLACE_CATEGORY_DEFINITIONS` tuple과 maki icon dict.
 - **JSON/YAML 데이터 파일은 없다** — 모두 Python 상수로 박는다 (변경 시 PR
   diff가 명확).
-- 변경은 ADR + 단위 테스트 + PR (ADR-021).
+- 변경은 이 문서 + 단위 테스트 + PR (ADR-021)로 하고, 소비자에 닿으면 consumer-rollout 절차를 따른다.
 
 ## 7. 라이선스와 derivation
 
@@ -511,7 +512,7 @@ ADR-023 결정으로 본 저장소에 이전. 변경 이력은 git log 참조.
 - `python-kraddr-base`의 `kraddr.base.categories` 모듈은 그쪽 ADR로 deprecation
   또는 그대로 유지를 결정한다 — **본 저장소 책임 아님**.
 - 본 저장소는 자체 copy를 정본으로 본다. kraddr-base에서 category 모듈이 변경
-  되어도 자동 따라가지 않는다 (변경이 의미 있으면 ADR로 평가 후 cherry-pick).
+  되어도 자동 따라가지 않는다 (변경이 의미 있으면 이 문서의 분류 변경 절차로 평가한 뒤 cherry-pick).
 
 ## 11. 향후 확장 후보
 
@@ -520,7 +521,7 @@ ADR-023 결정으로 본 저장소에 이전. 변경 이력은 git log 참조.
 - 사용자 정의 카테고리 (PinVi POI 도메인에 둘 가능성 있어 본 저장소는 표준
   카테고리만 책임).
 
-위 확장은 ADR + PR로 진행.
+위 확장은 이 문서와 consumer-rollout 절차(PR)로 진행한다. 분류 체계의 축이 바뀌면 ADR을 쓴다.
 
 ## 12. 이관된 결정 (구 ADR)
 

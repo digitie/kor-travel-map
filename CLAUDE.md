@@ -96,7 +96,7 @@ identity table은 `AGENTS.md` §식별자가 정본이다.
    `kortravelmap.api` 없음 (ADR-020).
 5. 공간 쿼리 술어에서 `ST_Transform` 금지 (인덱스 무효화, ADR-012).
 
-전체 26개 룰은 `SKILL.md` §4 (ADR-039 CLI mutex / ADR-041 PlaceCoordinate
+전체 28개 룰은 `SKILL.md` §4 (ADR-039 CLI mutex / ADR-041 PlaceCoordinate
 import 금지 / ADR-043 npm 게시 금지 포함).
 
 ## 6. 작업 후 체크리스트 (1줄)

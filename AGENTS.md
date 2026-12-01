@@ -170,6 +170,9 @@ CLI `codegraph callers`/`impact`/`callees`. 신규 파일만 추가하고 기존
 4. `docs/architecture/architecture.md`, `docs/adr/README.md`, `docs/architecture/data-model.md`,
    `docs/architecture/backend-package.md`, `docs/architecture/performance.md`, `docs/test-strategy.md`,
    `docs/agent-guide.md`, `docs/architecture/provider-contract.md`
+   — 이 가운데 accepted ADR, 그리고 `docs/adr/README.md` 번호 색인에 원래 상태가 accepted로 적힌
+   옮긴 결정은 같은 구속력을 가진다. 그것과 충돌하는 작업은 멈추고 소유자에게 묻는다(옮긴 결정은
+   superseded 표시 대신 그 문서의 개정을 PR로 승인받는다).
 5. `README.md` 및 나머지 `docs/`
 6. 기존 코드와 테스트
 7. 최소한의, 되돌릴 수 있는 가정
@@ -302,7 +305,8 @@ CLI `codegraph callers`/`impact`/`callees`. 신규 파일만 추가하고 기존
 - [ ] `docs/resume.md`의 진척도 갱신 (항상 **상단**)
       ↳ 두 문서는 2026-07-26 이후만 담는다. 과거 기록은 `docs/archive/`(읽기 전용)로 분리했으며
         분리 경계·파일명·크기 상한·재분리 규약은 `docs/tasks-rule.md` §8이 정본이다.
-- [ ] 의사결정이 있었다면 `docs/adr/README.md`에 ADR 추가
+- [ ] 아키텍처 결정(`docs/adr/README.md`의 축 규칙·세 질문에 드는 것)이면 ADR 추가. 그 밖의 설계
+      결정은 설계 문서(`docs/architecture/`·`docs/etl/`)와 PR 본문에 쓴다
 - [ ] 사용자 가시 변경이면 `CHANGELOG.md` 갱신
 - [ ] DTO/스키마 변경이면 `packages/kor-travel-map-api/scripts/export_openapi.py` 재실행
        (디버그 API 라우터 노출 시점부터 적용)
