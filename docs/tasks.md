@@ -362,3 +362,12 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   F1의 가격 계보 면제가 `feature_price_values`를 `source_entity_key`로 찾는데 그 열에 인덱스가 없다(2026-11-30 prod F1 전체
   약 0.2초라 지금은 등록만 — #1591 리뷰 후속). 가격 표가 커져 정합성 보고가 느려지면 집는다. 해제 조건은 acceptance.
+
+- [ ] T-MATCH-SELECTORS-PR1 — **in-bounds 선택자 `match`·`exclude`(ADR-134) 측정 게이트·PinVi 재vendor·쌍 교체·배포 확인**
+
+  Map PR-1(코드·시험·OpenAPI) 뒤 남은 일: n150 측정 게이트(설계 §5), PinVi PR-2a 기계적 재vendor 머지, 쌍 교체, 배포 확인
+  3종(설계 §7). 정본은 `docs/architecture/feature-match-selectors.md`, 해제 조건은 acceptance.
+
+- [ ] T-MATCH-SELECTORS-REST — **선택자를 `/features` 목록·search·nearby로 넓히고 옛 `kind`·`category`를 없앤다(Map PR-3·5·7)**
+
+  서명 keyset cursor 설계가 선행이다. 단계·종료 조건(적중 14일 연속 0건)은 설계 문서 §8, 해제 조건은 acceptance.

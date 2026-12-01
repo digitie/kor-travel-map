@@ -2826,3 +2826,25 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 - [ ] `feature.feature_price_values (source_entity_key)` 인덱스(forward migration, `CREATE INDEX CONCURRENTLY` 또는 값 표
   크기에 맞는 잠금 근거)를 더하고, `tests/integration/test_t212d_perf_explain.py`가 F1 질의의 가격 면제 하위 계획에 그
   인덱스가 쓰임을 보인다. prod F1 질의 시간(전·후)을 journal에 남긴다.
+
+## T-MATCH-SELECTORS-PR1
+
+근거: ADR-134, 설계 `docs/architecture/feature-match-selectors.md` §5·§7. 코드·시험·OpenAPI·계약 지문은 Map PR-1이 싣는다.
+
+- [ ] 측정 게이트: n150에서 main 빌드 기준선(`kind×4`)과 PR 술어로 사례 (0)·(a)~(e)를 재고 PR 본문에 싣는다 — (0)은 EXPLAIN
+  Filter 동일·p50 측정 오차 안, (a)~(e)는 cluster Gather·Parallel Seq Scan 유지·SubPlan 없음, items
+  `idx_features_coord_gist` 주도, p50 +10% 이내. 넘으면(특히 (a)) 수치와 함께 머지 전 소유자·리뷰어 판단을 받는다.
+- [ ] PinVi PR-2a(Map PR-1 머지 커밋 기준 user·service·admin exact 재vendor, `_CLIENT_QUERY_PARAMETERS` in-bounds에
+  `match`·`exclude`)가 머지되고 쌍 교체(`rotate-pinned-pair`)가 M05 preflight를 통과한다.
+- [ ] 배포 확인 3종이 운영 Map API에서 참이다: `match=bogus` → 422 `unknown_kinds`, `match=place:06020000&exclude=place:06020000`
+  → 200·`items == []`, 선택자를 보낸 응답에 `meta.feature_match`. 결과를 journal에 남긴다.
+
+## T-MATCH-SELECTORS-REST
+
+근거: ADR-134 결정 7, 설계 `docs/architecture/feature-match-selectors.md` §8.
+
+- [ ] Map PR-3: `/features` 목록 keyset cursor가 정규화 선택자를 묶어 서명되고, search(서명 cursor 버전 올림)·nearby·
+  nearby/by-target·contained-features가 같은 술어 조각을 쓴다(복제 술어 제거, admin live e2e 포함).
+- [ ] Map PR-5: 공개 조회의 옛 `kind`·`category`가 선언된 채 422 `PARAMETER_REMOVED`이고 적중 counter가 있다(PinVi nearby·search
+  이전 배포 뒤).
+- [ ] Map PR-7: 최소 1 릴리스 뒤 적중 14일 연속 0건을 근거로 옛 선언을 지운다. 각 단계 뒤 PinVi 기계적 재vendor.

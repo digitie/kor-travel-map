@@ -106,6 +106,7 @@ class PlaceCategory:
 | `get_category(code) -> PlaceCategory` | code → PlaceCategory. unknown이면 KeyError. |
 | `is_known_category_code(code) -> bool` | 알려진 코드인지 |
 | `iter_categories(*, depth=None, active_only=True) -> Iterator[PlaceCategory]` | 필터 순회 |
+| `category_subtree_prefix(code) -> str` | 하위 분류 전체의 접두(`code[:2*depth]`, `02010000` → `0201`). 카탈로그 밖·깊이 0이면 `ValueError`. 공개 지도 선택자(ADR-134, [`feature-match-selectors.md`](feature-match-selectors.md))가 "분류 = 하위 분류 전체"를 이 접두로 판정한다 — 그래서 코드의 번호 변경·삭제는 소비자 전환 절차를 따른다 |
 | `category_path(code) -> tuple[str, ...]` | `PlaceCategory.path` 단축 |
 | `category_label(code, separator=" > ") -> str` | `PlaceCategory.label` 단축 |
 | `mapbox_maki_icon_for_category(code) -> str` | maki icon name. unknown 코드면 `KeyError` (strict, `get_category` 일치) |

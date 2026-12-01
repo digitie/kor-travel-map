@@ -1,3 +1,24 @@
+## 2026-12-01 — ADR-134 in-bounds 선택자 `match`·`exclude` Map PR-1 구현(브랜치 `feat/feature-match-selectors`, 미푸시)
+
+- 설계 노트(적대 리뷰 2인 두 차례 승인)를 그대로 구현했다. 정본은 새 설계 문서
+  [`architecture/feature-match-selectors.md`](architecture/feature-match-selectors.md)와 한 쪽 ADR-134.
+- 술어 조각 `_feature_match_filter_sql`을 `_bbox_attribute_filter_sql`에 넣어 items 두 변형·cluster 네 갈래가 한 조각을 쓴다.
+  갈래별 바인드 가드·컬럼 먼저 접두 검사·NULL-safe exclude. `feature_match_binds()`(일곱 키, 기본 전부 NULL)를 직접 바인드
+  호출자 여섯 곳(설계 노트가 찾은 대로 — R3이 적은 넷 + `test_in_bounds_completeness`·`test_public_features_view`)에 펼쳤다.
+  cluster 갈래 판정은 실효 kind(옛 kind, 없으면 match kind)로.
+- 시험: unit(파서·카탈로그 순회 접두·builder 불변식 6·바인드 이름=helper 키·갈래 판정), API(422 details·두 모드 echo·혼용
+  422·옛 동작), integration(의미표 13행에서 items 두 변형 = Python 참조 구현 = 읍면동 cluster membership, ST_Intersects 호출
+  수로 point 전용 갈래, **선택자 없는 요청의 EXPLAIN 전체 = 조각을 뺀 SQL** — items 두 변형·cluster 두 판 × 옛 kind×4/없음).
+  `test_cluster_rollup_equivalence`·`test_in_bounds_completeness`를 선택자 판으로 넓혔다.
+- 로컬 CI 동등(python:3.13 컨테이너): ruff·mypy --strict(main·api)·lint-imports 통과, 관련 unit·API·integration 묶음 통과,
+  OpenAPI `--check` 통과. types 두 곳은 잠금 파일 판 openapi-typescript가 main 산출물을 바이트 그대로 재현함을 먼저 확인하고
+  재생성했다. 계약 지문(openapi-diff·consumer-rollout) 재고정.
+- 측정 게이트(설계 §5)는 아직이다 — n150 읽기 전용 psql 스크립트를 PR 본문에 첨부할 예정(빈 DB에서 실행 검증만 함:
+  (0) 계획이 main과 동일). 소비자 쪽(PinVi PR-2a 재vendor·PR-2b 칩)은 PinVi 저장소 일이다.
+- 해석으로 정한 것: 카탈로그 코드 번호 변경·삭제 절차(설계 §3의 3단계)는 설계 노트가 "설계 문서에 적는다"고만 해
+  consumer-rollout 관례로 채웠다. `docs/adr/README.md`의 "새 ADR 작성 규약" 문구(옛 6절 형식)는 별도 문서 PR이 손보는
+  중이라 이 PR에서 고치지 않았다.
+
 ## 2026-12-01 — ADR 범위 재정리: ADR에는 중요한 설계 결정만 남긴다(ADR 목록 92 → 56)
 
 - 소유자 지시(2026-12-01): ADR에는 시스템 전반에 영향을 주고 되돌리기 어려운 아키텍처 결정만 기록하고, 세부 구현은
@@ -53,6 +74,7 @@
   늘 `ERROR`라 드러나지 않음). 라벨 표에 `warn`·`warning` → "경고"를 더했다. 화면·API는 그대로.
 - 같은 실행의 나머지: `dedup-reviews-eligibility` 5 passed·1 skipped(자동 병합 점수대 행 없음 — 설계대로 경고 skip),
   `reviews` 171 passed, `features-detail` 259 passed.
+
 
 ## 2026-12-01 — #1591 리뷰 2차 Low 정리 — 최고점, 자동 병합 점수대, 회귀 상한, live e2e skip
 

@@ -360,7 +360,7 @@ GET /health        GET /version
 ```
 GET /v1/features                        # page_size+cursor (T-216b 적용 완료; 구 limit-only 폐기)
 GET /v1/features/search                 # q|bbox, page_size+cursor, meta.page.total opt-in
-GET /v1/features/in-bounds              # clusters[](cluster_key=행정코드)/items[], max_items cap
+GET /v1/features/in-bounds              # clusters[](cluster_key=행정코드)/items[], max_items cap, match/exclude 선택자(ADR-134)
 GET /v1/features/nearby                 # 반경, page_size+cursor, distance_m
 GET /v1/features/nearby/by-target       # 등록 POI cache target 주변
 GET  /v1/features/{feature_id}          # 단건 상세
@@ -1366,6 +1366,19 @@ PATCH는437 이후 필드 존재를 보존하는 지문v2를 쓴다. 기존v1 PA
 
 새 승인에는 새로운 attempt 키를 쓰되 전송 전에 영속화하고 재시도에는 같은 키/입력/actor를 사용해야 한다. 단순 부재 GET·키 재사용·임의 actor·직접 DB 조회로 이 계약을 대체하지 않는다.
 
+
+## ADR-134 지도 조회 선택자 `match`/`exclude` (2026-12-01)
+
+- `GET /v1/features/in-bounds`(item·cluster)에 반복 query `match`·`exclude`. 선택자는 `<kind>` 또는
+  `<kind>:<8자리 분류 코드>`이고 코드는 **하위 분류 전체**(접두 판정)다. `match`끼리 **OR**, `exclude` 우선, 각 16개
+  (중복 제거 뒤). item과 cluster가 **같은 술어 하나**를 쓴다.
+- 잘못된 선택자는 422 `VALIDATION_ERROR` + `details`(`invalid_selectors`·`unknown_kinds`·`unknown_categories`·
+  `max_items`/`received`). 옛 `kind`·`category`는 그대로 동작하되 한 요청에 섞으면 422 `conflicting_parameters`.
+- 응답 `meta.feature_match = {match, exclude}` — 선택자를 보낸 요청에서만, 중복 제거·코드포인트 순 원문(소비자는 집합으로
+  비교해 다르면 결과를 쓰지 않는다). `Meta`는 공유이므로 다른 operation에서는 null.
+- 계약·SQL·바인드 불변식·측정 게이트·배포 확인·옛 파라미터 전환 단계는
+  [`feature-match-selectors.md`](feature-match-selectors.md)가 정본이다. `/features` 목록·search·nearby는 아직 옛 파라미터만
+  받는다(같은 문서 §8).
 
 ## ADR-121 장소 속성 (2026-11-10)
 

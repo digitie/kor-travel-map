@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-12-01 — in-bounds 선택자 `match`·`exclude`(OR·제외 우선)와 `meta.feature_match` echo (ADR-134)
+
+- 공개 `GET /v1/features/in-bounds`(items·clusters)에 반복 query `match`·`exclude`. 선택자는 `<kind>` 또는
+  `<kind>:<8자리 분류 코드>`이고 코드는 **하위 분류 전체**다(카탈로그 깊이로 접두 판정 — 카탈로그 밖 코드로 저장된 행도
+  포함). `match`끼리 OR, `exclude`가 우선, 각 16개(중복 제거 뒤). items와 cluster가 **같은 술어 조각 하나**를 써서 묶음
+  개수와 항목 목록이 정의상 일치한다.
+- 잘못된 선택자는 빈 결과가 아니라 422 `VALIDATION_ERROR` + `details`(`invalid_selectors`·`unknown_kinds`·
+  `unknown_categories`(카탈로그 밖·`99000000`·깊이 0 `00000000`)·`max_items`/`received`). 옛 `kind`·`category`는 그대로
+  동작하고, 한 요청에 섞으면 422 `conflicting_parameters`.
+- 응답 공유 `Meta`에 선택 필드 `feature_match`(`{match, exclude}` — 중복 제거·코드포인트 순 원문, 선택자를 보낸 요청에서만).
+  user·service·full-admin OpenAPI bytes가 모두 바뀐다 — **PinVi exact 재vendor(PR-2a)가 쌍 교체보다 먼저**다.
+- 선택자를 안 보낸 요청은 SQL Filter가 오늘과 글자까지 같다(바인드 가드가 custom plan에서 접힌다 — EXPLAIN 시험). 새
+  `kortravelmap.category.category_subtree_prefix`, `kortravelmap.core.feature_match`, `feature_repo.feature_match_binds`
+  (in-bounds SQL을 직접 바인드하는 perf gate·harness·통합 시험이 펼쳐 넣는다). migration 없음.
+- 설계 `docs/architecture/feature-match-selectors.md`(계약·SQL·측정 게이트·배포 확인 3종·옛 파라미터 전환 단계).
+
 ## 2026-11-30 — 정합성 F1·F4·F7 정의 개정, dedup 검토 큐 재채점(alembic 468)
 
 - **F1**(ERROR)이 설계상 source link 없이 닿는 계보를 정확한 조건으로만 뺀다 — 비활성 dataset의 entity, 가격 값 행이 가리키는
