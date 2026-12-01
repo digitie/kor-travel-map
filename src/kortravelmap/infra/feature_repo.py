@@ -1482,10 +1482,11 @@ FEATURE_MATCH_BIND_NAMES: Final[tuple[str, ...]] = (
     "whole_kinds",
     "cat_prefixes",
     "cat_kinds",
-    "cat_keys",
+    "cat_pair_keys",
+    "excl_whole_kinds",
     "excl_prefixes",
     "excl_kinds",
-    "excl_keys",
+    "excl_pair_keys",
 )
 
 
@@ -1499,10 +1500,12 @@ def _feature_match_filter_sql(feature_alias: str) -> str:
       custom plan에서 상수로 접혀 갈래째 사라진다. 선택자 없는 요청은 조각 전체가 사라져
       Filter가 조각 도입 전과 같다(``tests/integration/test_feature_match_in_bounds.py``의 EXPLAIN
       시험이 고정한다).
-    - 접두 검사는 컬럼을 먼저 본다 — ``category ^@ ANY(접두)`` → ``kind = ANY`` → (kind, 접두)
-      짝을 정확히 판정하는 연결 문자열 검사. 대부분의 행이 앞 두 검사에서 탈락해 연결을 하지
-      않는다. 구분자 ``:`` 덕분에 kind끼리 엉키지 않는다.
-    - exclude는 ``IS NOT TRUE``라 NULL-safe다. kind 전체 제외는 접두 ``''``·key ``<kind>:``다.
+    - 분류 갈래는 컬럼 검사 둘(``category ^@ ANY(접두)``, ``kind = ANY``)로 판정한다 — 둘 다 통계가
+      있어 planner가 선택도를 제대로 잡는다. (kind, 접두) 짝 검사(``kind || ':' || category``)는
+      통계가 없어 추정을 수백 배 낮추므로, 선택자 짝 집합이 kind × 접두 곱과 **다를 때만**
+      ``*_pair_keys``를 채워 건다(PinVi 칩처럼 kind 하나짜리 분류 선택자에는 걸리지 않는다).
+    - kind 전체 제외는 ``kind <> ALL(:excl_whole_kinds)`` 한 줄이다(분류 접두 배열에 빈 문자열을
+      넣지 않는다). 분류 제외는 ``IS NOT TRUE``라 NULL-safe다.
     - 상관 subquery를 쓰지 않는다(cluster 집계의 parallel scan 유지). ``ST_Transform`` 없음.
     """
     if not feature_alias.isidentifier():
@@ -1510,24 +1513,34 @@ def _feature_match_filter_sql(feature_alias: str) -> str:
     a = feature_alias
     return f"""
   AND (
-    (CAST(:whole_kinds AS text[]) IS NULL AND CAST(:cat_keys AS text[]) IS NULL)
+    (CAST(:whole_kinds AS text[]) IS NULL AND CAST(:cat_prefixes AS text[]) IS NULL)
     OR (
       CAST(:whole_kinds AS text[]) IS NOT NULL
       AND {a}.kind = ANY (CAST(:whole_kinds AS text[]))
     )
     OR (
-      CAST(:cat_keys AS text[]) IS NOT NULL
+      CAST(:cat_prefixes AS text[]) IS NOT NULL
       AND {a}.category ^@ ANY (CAST(:cat_prefixes AS text[]))
       AND {a}.kind = ANY (CAST(:cat_kinds AS text[]))
-      AND ({a}.kind || ':' || {a}.category) ^@ ANY (CAST(:cat_keys AS text[]))
+      AND (
+        CAST(:cat_pair_keys AS text[]) IS NULL
+        OR ({a}.kind || ':' || {a}.category) ^@ ANY (CAST(:cat_pair_keys AS text[]))
+      )
     )
   )
   AND (
-    CAST(:excl_keys AS text[]) IS NULL
+    CAST(:excl_whole_kinds AS text[]) IS NULL
+    OR {a}.kind <> ALL (CAST(:excl_whole_kinds AS text[]))
+  )
+  AND (
+    CAST(:excl_prefixes AS text[]) IS NULL
     OR (
       {a}.category ^@ ANY (CAST(:excl_prefixes AS text[]))
       AND {a}.kind = ANY (CAST(:excl_kinds AS text[]))
-      AND ({a}.kind || ':' || {a}.category) ^@ ANY (CAST(:excl_keys AS text[]))
+      AND (
+        CAST(:excl_pair_keys AS text[]) IS NULL
+        OR ({a}.kind || ':' || {a}.category) ^@ ANY (CAST(:excl_pair_keys AS text[]))
+      )
     ) IS NOT TRUE
   )"""
 
@@ -1536,8 +1549,21 @@ def _sorted_or_none(values: set[str]) -> list[str] | None:
     return sorted(values) if values else None
 
 
+def _category_arm_binds(
+    pairs: set[tuple[str, str]],
+) -> tuple[list[str] | None, list[str] | None, list[str] | None]:
+    """(kind, 접두) 짝 집합 → (접두, kind, 짝 key). 짝 key는 짝 집합이 kind × 접두 곱과 다를 때만."""
+    if not pairs:
+        return None, None, None
+    kinds = {kind for kind, _ in pairs}
+    prefixes = {prefix for _, prefix in pairs}
+    exact_product = len(pairs) == len(kinds) * len(prefixes)
+    pair_keys = None if exact_product else sorted(f"{kind}:{prefix}" for kind, prefix in pairs)
+    return sorted(prefixes), sorted(kinds), pair_keys
+
+
 def feature_match_binds(feature_match: FeatureMatch | None = None) -> dict[str, list[str] | None]:
-    """선택자 조각의 바인드 일곱 개(설계 §4.1). 인자가 없으면 모두 NULL(조각 전체가 접힌다).
+    """선택자 조각의 바인드 여덟 개(설계 §4.1). 인자가 없으면 모두 NULL(조각 전체가 접힌다).
 
     in-bounds SQL을 직접 바인드하는 호출자(perf gate·harness·통합 시험)는 이 dict를 펼쳐 넣는다
     (``**feature_match_binds()``) — 조각에 바인드가 늘어도 호출자가 다시 깨지지 않게 한다.
@@ -1546,41 +1572,41 @@ def feature_match_binds(feature_match: FeatureMatch | None = None) -> dict[str, 
 
     1. 안 쓰는 갈래는 NULL이다. 빈 배열을 넣지 않는다 — 빈 배열이면 "match 없음" 가드가 거짓이
        되고 ``= ANY('{}')``도 거짓이라 모든 행이 걸러진다.
-    2. (``cat_prefixes``, ``cat_kinds``, ``cat_keys``)와 (``excl_prefixes``, ``excl_kinds``,
-       ``excl_keys``)는 묶음째 NULL이거나 묶음째 비어 있지 않다.
-    3. exclude 선택자마다 key 하나 — 분류가 있으면 ``<kind>:<접두>``, kind 전체면 ``<kind>:``.
-    4. kind 전체 제외는 ``excl_prefixes``에 ``''``도 넣는다(컬럼 먼저 검사가 통과하도록).
-    5. kind 전체 match 선택자는 ``whole_kinds``로만 간다(cat 갈래에 빈 접두를 넣지 않는다).
+    2. (``cat_prefixes``, ``cat_kinds``)와 (``excl_prefixes``, ``excl_kinds``)는 묶음째 NULL이거나
+       묶음째 비어 있지 않다. ``*_pair_keys``는 그 묶음이 있고 선택자 짝 집합이 kind × 접두 곱과
+       다를 때만 채운다(곱과 같으면 컬럼 검사 둘로 정확하다).
+    3. 모든 exclude 선택자가 바인드에 드러난다 — kind 전체면 ``excl_whole_kinds``, 분류가 있으면
+       (kind, 접두) 짝(곱 또는 ``excl_pair_keys``).
+    4. 접두 배열에 빈 문자열이 없다(kind 전체 제외는 ``excl_whole_kinds``로만 간다).
+    5. kind 전체 match 선택자는 ``whole_kinds``로만 간다.
     6. 배열은 중복 없이 코드포인트 순이다.
     """
     whole_kinds: set[str] = set()
-    cat_prefixes: set[str] = set()
-    cat_kinds: set[str] = set()
-    cat_keys: set[str] = set()
-    excl_prefixes: set[str] = set()
-    excl_kinds: set[str] = set()
-    excl_keys: set[str] = set()
+    cat_pairs: set[tuple[str, str]] = set()
+    excl_whole_kinds: set[str] = set()
+    excl_pairs: set[tuple[str, str]] = set()
     if feature_match is not None:
         for selector in feature_match.match:
             if selector.prefix is None:
                 whole_kinds.add(selector.kind)
             else:
-                cat_prefixes.add(selector.prefix)
-                cat_kinds.add(selector.kind)
-                cat_keys.add(f"{selector.kind}:{selector.prefix}")
+                cat_pairs.add((selector.kind, selector.prefix))
         for selector in feature_match.exclude:
-            prefix = selector.prefix if selector.prefix is not None else ""
-            excl_prefixes.add(prefix)
-            excl_kinds.add(selector.kind)
-            excl_keys.add(f"{selector.kind}:{prefix}")
+            if selector.prefix is None:
+                excl_whole_kinds.add(selector.kind)
+            else:
+                excl_pairs.add((selector.kind, selector.prefix))
+    cat_prefixes, cat_kinds, cat_pair_keys = _category_arm_binds(cat_pairs)
+    excl_prefixes, excl_kinds, excl_pair_keys = _category_arm_binds(excl_pairs)
     return {
         "whole_kinds": _sorted_or_none(whole_kinds),
-        "cat_prefixes": _sorted_or_none(cat_prefixes),
-        "cat_kinds": _sorted_or_none(cat_kinds),
-        "cat_keys": _sorted_or_none(cat_keys),
-        "excl_prefixes": _sorted_or_none(excl_prefixes),
-        "excl_kinds": _sorted_or_none(excl_kinds),
-        "excl_keys": _sorted_or_none(excl_keys),
+        "cat_prefixes": cat_prefixes,
+        "cat_kinds": cat_kinds,
+        "cat_pair_keys": cat_pair_keys,
+        "excl_whole_kinds": _sorted_or_none(excl_whole_kinds),
+        "excl_prefixes": excl_prefixes,
+        "excl_kinds": excl_kinds,
+        "excl_pair_keys": excl_pair_keys,
     }
 
 

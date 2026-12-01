@@ -371,3 +371,82 @@ async def test_explain_with_selectors_keeps_fragment_in_filter(
     )
     assert any("^@" in line for line in lines)
     assert not any("SubPlan" in line and "cluster_point" in line for line in lines)
+
+
+# ─── 선택도 추정 (리뷰 A Medium) ─────────────────────────────────────────────────
+# (kind, 접두) 연결 문자열 검사는 통계가 없어 planner가 행 수를 수백 배 낮게 본다 — items 경로가
+# 그 추정으로 nested loop를 골라 candidates CTE를 행마다 다시 훑었다. 칩 하나짜리 분류 선택자(kind
+# 하나)에는 연결 검사가 걸리지 않아야 하고, 추정이 실제의 10배 안에 있어야 한다.
+
+_BULK_SEED_SQL = """
+INSERT INTO feature.features (
+    feature_id, kind, name, category, coord,
+    lifecycle_state, publication_state, quality_state, updated_at,
+    sido_code, sigungu_code, legal_dong_code
+)
+SELECT
+    gen_random_uuid(),
+    CASE WHEN g % 10 = 0 THEN 'event' WHEN g % 10 = 1 THEN 'price' ELSE 'place' END,
+    'fm-bulk ' || g,
+    (ARRAY['02010100','02010000','02020100','03010000','01050100','06020000',
+           '05010000','01000000'])[1 + (g % 8)],
+    x_extension.ST_SetSRID(
+        x_extension.ST_MakePoint(127.0 + (g % 100) * 0.001, 37.0 + (g / 100) * 0.001), 4326
+    ),
+    'active', 'published', 'valid', :ts, '11', '11110', '1111010100'
+FROM generate_series(1, 4000) AS g
+"""
+
+
+async def _estimate_vs_actual(
+    session: AsyncSession, binds: dict[str, Any]
+) -> tuple[float, float]:
+    fragment = feature_repo._feature_match_filter_sql("f")
+    plan = (
+        await session.execute(
+            text(
+                "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) "
+                f"SELECT f.feature_id FROM feature.features AS f WHERE TRUE {fragment}"
+            ),
+            binds,
+        )
+    ).scalar_one()
+    node = plan[0]["Plan"]
+    return float(node["Plan Rows"]), float(node["Actual Rows"])
+
+
+@pytest.mark.parametrize(
+    ("match", "exclude"),
+    [
+        (["place:02010000"], ["place:06020000"]),
+        (["place:02020000"], None),
+        (["place:03000000"], ["place:06020000"]),
+        (["event", "place:02010000", "place:02020000"], ["event:06020000", "place:06020000"]),
+        (list(_DEFAULT_KINDS), _fuel_exclude(_DEFAULT_KINDS)),
+    ],
+)
+async def test_category_selector_estimate_is_close_to_actual(
+    migrated_session: AsyncSession, match: list[str], exclude: list[str] | None
+) -> None:
+    await migrated_session.execute(text(_BULK_SEED_SQL), {"ts": _NOW})
+    await migrated_session.execute(text("ANALYZE feature.features"))
+    binds = feature_match_binds(parse_feature_match(match, exclude))
+    assert binds["cat_pair_keys"] is None
+    assert binds["excl_pair_keys"] is None
+    estimated, actual = await _estimate_vs_actual(migrated_session, binds)
+    assert actual > 0
+    assert actual / 10 <= estimated <= actual * 10, (estimated, actual)
+
+
+async def test_pair_key_check_is_what_breaks_the_estimate(migrated_session: AsyncSession) -> None:
+    """대조군 — 같은 선택자에 연결 문자열 짝 검사를 억지로 걸면 추정이 10배 넘게 낮아진다.
+
+    위 시험이 공허하지 않음(짝 검사를 다시 상시로 걸면 잡힌다)을 보인다.
+    """
+    await migrated_session.execute(text(_BULK_SEED_SQL), {"ts": _NOW})
+    await migrated_session.execute(text("ANALYZE feature.features"))
+    binds = feature_match_binds(parse_feature_match(["place:02010000"], None))
+    estimated, actual = await _estimate_vs_actual(
+        migrated_session, {**binds, "cat_pair_keys": ["place:0201"]}
+    )
+    assert estimated < actual / 10, (estimated, actual)
