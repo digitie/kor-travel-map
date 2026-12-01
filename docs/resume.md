@@ -4,7 +4,7 @@
   `docs/etl/` 14 · `docs/archive/` 7)로 옮겼고 **번호·절 제목은 그대로**라 `ADR-NNN 결정 N`·`§N` 인용은 그 문서를 가리킨다.
   `docs/adr/README.md` = 규약 + ADR 목록 56 + 번호 색인 77. 다음 후보 ADR-135(ADR-134는 `feat/feature-match-selectors`가 예약).
   통합 때 ADR-037 KEEP·ADR-101 RELOCATE, 2차 리뷰로 판정 조정 9건·새 ADR 사실 바로잡기. journal 같은 날.
-  ADR-093·117·118은 2026-12-01 소유자가 accepted로 확정했다. 남은 상태 줄: 113·120.
+  ADR-093·117·118·113·120은 2026-12-01 소유자가 accepted로 확정했다. 남은 소유자 결정 대기 상태 줄 없음.
 - 다음: 리드 검토 → PR → `gh pr merge --merge`(squash 금지 — rename 이력). 머지 전까지 새 ADR PR은 미루고, ADR-134 PR은
   머지 뒤 README "ADR 목록"에 행을 더하는 새 규약으로 맞춘다.
 

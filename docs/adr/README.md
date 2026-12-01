@@ -210,10 +210,10 @@ ADR 목록에 없는 번호다. ADR 기준(중요한 설계 결정)에 들지 �
 | ADR-108 | MOIS 인허가 적재는 원천 내용을 재개 키로 하는 chunk commit 적재다 | [mois-resumable-chunked-load.md](../etl/mois-resumable-chunked-load.md) | proposed, 2026-10-12 |
 | ADR-110 | geo·transport 피호출자가 odroid로 옮겨도 Map은 n150에 남아 REST만 쓴다 — 값의 자리는 Manager, 장애는 timeout(connect 분리)이다 | [geo-transport-odroid-host-move.md](../architecture/geo-transport-odroid-host-move.md) | proposed, 2026-10-13 |
 | ADR-112 | reconcile sensor는 root가 생긴 run만 지나가고, 멈춤은 경과 시간으로 알리고, 정한 실패만 닫는다 | [reconcile-sensor-retry-alert-close.md](../architecture/reconcile-sensor-retry-alert-close.md) | accepted, 2026-10-21 |
-| ADR-113 | 스트리밍 snapshot 적재는 먼저 다 받아 두고, 쓰기 transaction은 그 뒤에 짧게 연다 | [snapshot-load-spool-then-write.md](../architecture/snapshot-load-spool-then-write.md) | proposed, 2026-10-22 |
+| ADR-113 | 스트리밍 snapshot 적재는 먼저 다 받아 두고, 쓰기 transaction은 그 뒤에 짧게 연다 | [snapshot-load-spool-then-write.md](../architecture/snapshot-load-spool-then-write.md) | accepted(2026-12-01 소유자 확정), 2026-10-22 |
 | ADR-116 | 비-MOIS 적재도 payload·좌표·geo 토큰이 그대로인 행은 역지오코딩하지 않고 저장값을 다시 쓴다 | [stored-geo-reuse-for-unchanged-rows.md](../etl/stored-geo-reuse-for-unchanged-rows.md) | accepted(2026-10-24 수용), 2026-10-23 |
 | ADR-119 | 미확정 Feature 명령 조정과 필드 존재를 보존하는 지문 | [feature-command-reconciliation.md](../architecture/feature-command-reconciliation.md) | proposed, 2026-11-05 |
-| ADR-120 | transport 기준정보(휴게소·철도역·항구·공항)는 검색되는 Map place로 둔다 | [transport-reference-places-etl.md](../etl/transport-reference-places-etl.md) | proposed, 2026-11-09 |
+| ADR-120 | transport 기준정보(휴게소·철도역·항구·공항)는 검색되는 Map place로 둔다 | [transport-reference-places-etl.md](../etl/transport-reference-places-etl.md) | accepted(2026-12-01 소유자 확정), 2026-11-09 |
 | ADR-122 | weather 예보는 `since` 증분을 지금 Valkey 세대에 병합하고, 하루 한 번 전량으로 다시 맞춘다 | [weather-forecast-incremental-ingest.md](../etl/weather-forecast-incremental-ingest.md) | proposed, 2026-11-10 |
 | ADR-124 | 프론트 workspace는 정확한 Node 26.13.1(최신 LTS)과 npm 12.0.1로 고정한다 | [frontend-workspace-node-npm-pin.md](../architecture/frontend-workspace-node-npm-pin.md) | accepted, 2026-11-17 |
 | ADR-127 | 휴게소 먹거리는 transport가 모은 한국도로공사 데이터를 Valkey 상태로 내고, 휴게소 연결·주유소 짝은 Map 규칙이 정한다 | [rest-area-food-etl.md](../etl/rest-area-food-etl.md) | accepted, 2026-11-27 |
