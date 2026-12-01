@@ -103,14 +103,13 @@ ADR 목록에서 빠진 번호도 다시 쓰지 않는다.
 
 ```markdown
 ## 2026-05-25 14:30 (claude)
-**작업**: ADR-020 추가 (캐시 전략 결정)
+**작업**: 캐시 전략을 설계 문서에 기록
 **변경 파일**:
-- docs/adr/README.md (ADR-020 추가)
 - docs/architecture/performance.md §9 갱신
 - docs/resume.md 진척도 갱신
 **결정**: 라이브러리 in-memory 캐시 도입하지 않음, 호출자 책임
 **발견**: PinVi는 Redis를 이미 가지고 있어 외부 캐시는 자연스럽다
-**다음**: 코드 작성 단계 진입 전 ADR-020 사용자 확인 받기
+**다음**: 코드 작성 단계 진입 전 사용자 확인 받기
 ```
 
 `작업/변경/결정/발견/다음` 5개 필드를 유지. 빈 필드는 생략 가능.
@@ -122,7 +121,7 @@ ADR 목록에서 빠진 번호도 다시 쓰지 않는다.
 
 ## 현재 상태
 현재 상태는 `docs/resume.md`와 `docs/tasks.md`를 정본으로 본다.
-ADR 001~059 모두 accepted (다음 후보 060).
+(ADR 목록과 다음 번호는 resume에 적지 않는다 — `docs/adr/README.md`가 정본이다.)
 
 ## 다음 한 작업
 ADR-045 독립 프로그램화(Docker compose + admin-first OpenAPI + 독립 Dagster).
@@ -133,9 +132,6 @@ ADR-045 독립 프로그램화(Docker compose + admin-first OpenAPI + 독립 Dag
 - [x] provider 변환, PostGIS 적재/조회, consistency report, dedup queue
 - [x] MOIS Step A~D + dedup-merge + feature_merge_history + phone enrichment
 - [ ] ADR-045 독립 프로그램화 + Sprint 5 MOIS-sibling provider
-
-## 다음 ADR 후보
-- ADR-050: 다음 신규 의사결정
 
 ## 차단 사유 / 결정 대기
 - (없음)

@@ -14,7 +14,8 @@ ADR-045 이후 PinVi ↔ kor-travel-map은 **OpenAPI 기반 HTTP**로 연결된�
 kor-travel-map DB에 직접 접근하지 않고 `kor-travel-map`을 운영 코드에서 직접 import하지
 않는다. REST/OpenAPI backend는 **별도 Python 패키지** `kor-travel-map-api`
 (`packages/kor-travel-map-api/`, ADR-055), admin UI는
-`packages/kor-travel-map-admin/frontend/`로 분리되어 있고 인증 없이 내부망에서 사용한다.
+`packages/kor-travel-map-admin/frontend/`로 분리되어 있다. admin UI는 로그인 세션과 same-origin BFF 뒤에서 쓰고, 모든 HTTP
+route는 route policy로 인증 경계를 가진다(ADR-060·066).
 
 외부 앱 POI 주변 캐시 갱신은 `external_system + target_key + 좌표 + radius_km`로
 등록한 cache target을 기준으로 한다. target key가 삭제되면 targeted update에서
@@ -84,12 +85,13 @@ baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다
     `psycopg.copy_*` 또는 `gdal.VectorTranslate(... PG_USE_COPY=YES)`로 전환.
     안전 마진은 한도의 절반(30k) 권장.
 13. **작업 큐 상태를 in-memory만 신뢰 금지** — 적재 작업은 `import_jobs` 테이블
-    영속화. lifespan startup에서 `state IN ('queued','running')` 잔존 행을
-    `failed`로 마크. `pg_try_advisory_lock` + `FOR UPDATE SKIP LOCKED`로 다중
-    워커 안전.
-14. **디버그 API/UI 패키지에 인증 추가 금지** — 내부망 전제. 외부 노출이
-    필요해지면 네트워크 계층(SSO 게이트웨이 / IP allowlist / Cloudflare
-    Tunnel)에서 보호.
+    영속화(ADR-011). lifespan startup 복구는 heartbeat가 끊긴 `running` 잔존 행만
+    `failed`로 닫고 `queued`는 건드리지 않는다(`recover_stale_running_jobs`).
+    `pg_try_advisory_lock` + `FOR UPDATE SKIP LOCKED`로 다중 워커 안전.
+14. **관리 API·UI의 인증 경계를 우회하는 경로 금지** — admin UI는 로그인 세션 +
+    same-origin BFF 뒤(ADR-060), 공개 REST는 Map 발급 key를 header로만(ADR-060), 모든
+    HTTP route는 route policy에 분류되고 분류되지 않으면 기동하지 않는다(fail-closed,
+    ADR-066).
 15. **메인 라이브러리(`kortravelmap`)에 FastAPI/Uvicorn import 금지** — ADR-020.
     HTTP 서버 코드는 `packages/kor-travel-map-api/`에만 둔다.
 16. **데이터/원천 파일을 git에 커밋 금지** — `data/`는 `.gitignore`. NTFS 보관.
@@ -125,11 +127,12 @@ baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다
     영향도를 먼저 평가한다. 신규 파일만 추가하고 기존 심볼 시그니처가 그대로면
     생략 가능. 절차 정본 → `docs/codegraph-worktree.md` §7.
 28. **설계 문서로 옮긴 개발 규칙을 어기지 않는다** — 2026-12-01 ADR 범위 재정리로 ADR 본문에서 설계 문서로
-    옮긴 규칙이다. 효력은 그대로이고 규칙의 정본은 링크한 문서다(여기서는 가리키기만 한다).
+    옮긴 규칙이다. 효력은 그대로다. 링크한 문서는 결정 원문이고, 규칙의 현행 정본은 각 문서 머리 안내가 가리키는
+    문서다(여기서는 가리키기만 한다).
     - migration은 catalog 대리키 리터럴을 쓰지 않는다 → [catalog-identity-natural-key.md](docs/architecture/catalog-identity-natural-key.md)(종전 ADR-096) 결정 1~5
-    - migration은 DB routine 시그니처를 바꾸지 않는다 → [curation-seal-fold-and-route-geometry.md](docs/architecture/curation-seal-fold-and-route-geometry.md)(종전 ADR-099) 결정 1
+    - DB routine 시그니처를 바꾸면 DROP+CREATE로 EXECUTE GRANT가 사라지므로 다시 준다 → [curation-seal-fold-and-route-geometry.md](docs/architecture/curation-seal-fold-and-route-geometry.md)(종전 ADR-099) 결정 1
     - migration은 이관할 수 없는 행을 조용히 건너뛰지 않는다 → [typed-feature-subtypes.md](docs/architecture/typed-feature-subtypes.md)(ADR-086) 결과
-    - migration PR은 application migration graph artifact를 다시 만든다 → [installed-application-schema-head-artifact.md](docs/architecture/installed-application-schema-head-artifact.md)(종전 ADR-085)
+    - migration PR은 application migration graph artifact를 다시 만든다 → [application-schema-head.md](docs/architecture/application-schema-head.md)(결정 원문: 종전 ADR-085)
     - 표현식 인덱스를 만드는 migration은 `ANALYZE`로 끝낸다 → [notice-lineage-key-materialization.md](docs/architecture/notice-lineage-key-materialization.md)(종전 ADR-087) 결정 4
     - 측정 없는 성능 전용 migration을 하지 않는다 → [sh-snapshot-path-retirement.md](docs/architecture/sh-snapshot-path-retirement.md)(ADR-117) §2.4
     - catalog를 읽는 코드는 PG major를 숫자로 박지 않는다 → [postgres-18-baseline.md](docs/architecture/postgres-18-baseline.md)(ADR-118) 결정 3
@@ -138,9 +141,9 @@ baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다
     - 운영 주소는 Map 문서·`.env.example`에 복제하지 않고, n150 스크립트의 DB instance 값은 API 컨테이너 DSN에서 유도한다 → 같은 문서 결정 1, [map-db-on-shared-postgres-instance.md](docs/architecture/map-db-on-shared-postgres-instance.md)(ADR-103) "이 저장소에서 바뀐 것"
     - 새 geo 의존 operation은 `GEO_DEPENDENT_OPERATION_KEYS`에 함께 넣는다 → [geo-dataset-release-regeocoding.md](docs/etl/geo-dataset-release-regeocoding.md)(ADR-109) 결정 3
     - 역지오코더를 넘기는 적재 asset은 공통 재사용 helper를 거친다 → [stored-geo-reuse-for-unchanged-rows.md](docs/etl/stored-geo-reuse-for-unchanged-rows.md)(종전 ADR-116) 결정 5
-    - DB 오류는 `str(exc)`가 아니라 구조화된 오류로 분류하고, Dagster sensor 안에서는 provider 호출·무거운 트랜잭션을 하지 않는다 → [reconcile-sensor-retry-alert-close.md](docs/architecture/reconcile-sensor-retry-alert-close.md)(종전 ADR-112) 결정 4·0-1
+    - reconcile sensor는 DB 오류를 `str(exc)`가 아니라 구조화된 오류(sqlstate·constraint)로 분류한다 → [reconcile-sensor-retry-alert-close.md](docs/architecture/reconcile-sensor-retry-alert-close.md)(종전 ADR-112) 결정 4
     - REST 표면은 식별자 접미사·action sub-resource·`/v1` 경로 규약을 따른다 → [rest-api-versioning-envelope-standard.md](docs/architecture/rest-api-versioning-envelope-standard.md)(ADR-048) 결정 6~8·14
-    - ticket·proxy secret을 query string이나 browser bundle에 두지 않는다 → [admin-ops-consolidation.md](docs/architecture/admin-ops-consolidation.md)(종전 ADR-064) 결정 3
+    - ticket·proxy secret을 query string이나 browser bundle에 두지 않는다 → [rest-api.md §2.6](docs/architecture/rest-api.md)(`/v1/ops/*` WebSocket ticket; 결정 원문: [admin-ops-consolidation.md](docs/architecture/admin-ops-consolidation.md) 결정 3, 종전 ADR-064)
     - Node·npm 정확 핀은 모든 자리를 같은 값으로 함께 바꾼다 → [dev-environment.md](docs/dev-environment.md) §10.9(결정 기록 [frontend-workspace-node-npm-pin.md](docs/architecture/frontend-workspace-node-npm-pin.md), 종전 ADR-124)
     - 문서 PR의 CI 생략 지시는 구현 PR의 검증 생략 권한이 아니다 → [scoped-concurrent-feature-writes.md](docs/architecture/scoped-concurrent-feature-writes.md)(ADR-115) §8(6)
 

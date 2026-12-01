@@ -65,4 +65,4 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 | import 루트 | `from kortravelmap import ...` (flat 금지) | ADR-054 |
 | 결정·기록 5종 | 코드 바꾸면 `decisions/resume/journal/tasks/SPRINT` 중 관련된 것 갱신 | agent-guide.md §2 |
 
-전체 룰은 `SKILL.md` §4(22개), `CLAUDE.md` §5(절대 금지 5개).
+전체 룰은 `SKILL.md` §4(28개), `CLAUDE.md` §5(절대 금지 5개).

@@ -641,6 +641,9 @@ wsl -e bash -lc 'cd /mnt/f/dev/<worktree>/packages/kor-travel-map-admin/frontend
 2026-11-17부터 저장소 `package.json`의 `engines.node`는 정확 `26.13.1`이고 정본은 루트 `.nvmrc`다(종전 ADR-124 — 결정 기록은
 [architecture/frontend-workspace-node-npm-pin.md](architecture/frontend-workspace-node-npm-pin.md), 핀 규칙의 현행 정본은 이 절).
 `.npmrc`가 `engine-strict=true`라 다른 Node로는 `npm ci`가 거절된다. `nvm install && nvm use`로 맞춘다.
+값을 바꿀 때 같은 값으로 함께 바꾸는 자리(결정 기록의 결정 1·3·4): 루트 `.nvmrc`, 루트·관리자 frontend `engines.node`,
+CI `node-version`, Node Docker 이미지 tag(frontend 이미지, `docker/c7-playwright.Dockerfile`이 복사하는 공식 이미지 digest),
+그리고 npm은 `packageManager`·`engines.npm`·모든 `npx --yes npm@…` 호출(Common 공통 축과 같은 값).
 아래는 그 전(범위 engines) 기록이다. WSL 기본
 node가 v20이면 **`npm audit fix` 같은 쓰기 명령이 engine 검사로 거부된다**
 (`npm error notsup`). 읽기 명령(`npm audit`, `npm run …`)은 통과해서 한동안
@@ -668,7 +671,7 @@ PinVi가 주입한 settings(`KOR_TRAVEL_MAP_*`)에 따라 동작한다.
 2. 변경 → 단위 테스트 → ruff → mypy → lint-imports
 3. PostGIS 컨테이너 띄워 통합 테스트
 4. journal.md + resume.md 갱신
-5. ADR 필요하면 추가
+5. 아키텍처 결정이면 ADR(`docs/adr/README.md` 규약), 그 밖의 설계 결정은 설계 문서
 6. git commit
 7. rsync 또는 git push (NTFS는 자동 sync 안 됨)
 ```

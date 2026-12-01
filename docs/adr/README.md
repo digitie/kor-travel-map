@@ -1,6 +1,6 @@
 # ADR — Architecture Decision Records
 
-`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-135.** (ADR-134는 진행 중인 PR이 예약)
+`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-135.** (ADR-134는 브랜치 `feat/feature-match-selectors`가 예약)
 
 ## 규약 — ADR에 쓰는 것과 쓰지 않는 것
 
@@ -45,9 +45,14 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 - **번호 인용.** 코드와 문서는 결정을 `ADR-NNN`, `ADR-NNN 결정 N`, `ADR-NNN §N`으로 인용한다. 2026-12-01 범위 재정리에서 세부를 설계 문서로
   옮기면서 **번호와 절 제목은 바꾸지 않았다**. ADR 본문에 그 번호가 없으면 그 ADR의 "설계 문서" 줄이 가리키는 문서의 같은 번호를 뜻하고,
   ADR 목록에 그 ADR이 없으면 아래 번호 색인이 가리키는 문서를 뜻한다.
-- **옮긴 결정의 효력.** ADR 목록에서 설계 문서로 옮긴 결정은 옮기기 전과 효력이 같다. 번호 색인에 원래 상태가 accepted로 적힌 결정은
-  accepted ADR과 같은 구속력을 가진다 — 그 결정과 충돌하는 작업은 멈추고 소유자에게 묻고, 결정을 바꾸려면 그 문서를 PR로 고쳐 승인받는다.
-  ADR의 설계 문서에 있는 세부 스펙은 일반 설계 문서와 같다 — 바꾸는 PR에서 함께 고치고 PR 본문에 적는다.
+- **옮긴 결정의 효력.**
+  - ADR의 설계 문서(그 ADR에서 옮긴 원문)에 있는 **번호 붙은 결정(`결정 N`·`§N`의 결정 항목)은 그 ADR과 같은 효력·상태를 가진다.**
+    설계 문서의 스펙·구현 기록 부분만 일반 설계 문서처럼, 바꾸는 PR에서 함께 고치고 PR 본문에 적는다.
+  - 번호 색인으로 옮긴 결정의 효력도 그대로다. 구속력은 옮긴 문서의 머리 안내가 가리키는 **현행 정본**에 있다(안내가 현행 정본을 따로
+    가리키지 않으면 옮긴 문서 자체가 정본이다). 결정을 바꾸려면 그 현행 정본을 PR로 고치고, 원래 상태가 accepted였던 결정은 소유자 승인을 받는다.
+    현행 정본을 따로 가리키는 "옮긴 날 기준 기록"은 고치지 않는다 — 기록과 현행 정본이 다르면 현행 정본이 이긴다.
+  - 옮긴 결정이 나중에 accepted가 되면 번호 색인의 "원래 상태·날짜" 칸에 `→ accepted(YYYY-MM-DD)`를 덧붙인다(옮긴 날 기준 기록은 고치지 않는다).
+  - 이런 결정과 충돌하는 작업은 멈추고 소유자에게 묻는다.
 - **이 규약이 앞선다.** 앞선 ADR·지침 문서에 "결정마다 ADR", "새 provider·필드·인덱스·schema 변경은 ADR 동반" 같은 문장이 남아 있어도 이 규약을 따른다.
 - 이 재정리 전의 색인(긴 설명이 붙은 최근 ADR 목록 포함)은 git 이력에 있다: `git show e80639d59:docs/adr/README.md`.
 
@@ -79,14 +84,14 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-001](001-v1-branch-preserve-main-orphan-v2.md) | v1은 `v1` 브랜치 보존, main은 orphan v2로 재시작 | accepted | — |
 | [ADR-002](002-dependency-layer-enforcement-async-only.md) | 의존 계층 강제 + async-only API | accepted | — |
 | [ADR-004](004-orm-mapping-only-raw-sql-text.md) | ORM은 매핑만, 쿼리는 raw SQL `text()` | accepted | — |
-| [ADR-005](005-debug-rest-api-no-auth-internal-only.md) | 디버그 REST API는 인증 없음, 내부망 전용 | superseded by ADR-066 | — |
+| [ADR-005](005-debug-rest-api-no-auth-internal-only.md) | 디버그 REST API는 인증 없음, 내부망 전용 | superseded by ADR-066 | [adr-005-debug-rest-api-no-auth-internal-only.md](../archive/adr-005-debug-rest-api-no-auth-internal-only.md) |
 | [ADR-007](007-dependency-stack-postgres-postgis-sqlalchemy.md) | 의존 스택 — Postgres + PostGIS + SQLAlchemy 2 async + GeoAlchemy2 + GeoPandas | accepted | — |
 | [ADR-008](008-postgis-extension-x-extension-schema.md) | PostGIS extension은 `x_extension` schema에 격리 | accepted | — |
 | [ADR-009](009-deterministic-feature-id.md) | `feature_id` 결정적 생성 (`make_feature_id`) | superseded by ADR-068 | — |
 | [ADR-011](011-import-jobs-advisory-lock-skip-locked.md) | 작업 큐는 `import_jobs` 영속화 + advisory lock + SKIP LOCKED | accepted | [import-jobs-queue.md](../architecture/import-jobs-queue.md) |
 | [ADR-015](015-object-store-s3-compatible-rustfs-first.md) | 객체 저장소는 S3 호환만 가정, RustFS 1차, MinIO/Ceph/R2 swap | accepted | — |
 | [ADR-018](018-feature-detail-no-free-dict-detail-models.md) | `Feature.detail` 자유 dict 금지 (`DETAIL_MODELS` 분기 강제) | accepted | — |
-| [ADR-020](020-debug-admin-ui-separate-python-package.md) | 디버그/admin UI는 별도 Python 패키지 (`kor-travel-map-admin`) | accepted | — |
+| [ADR-020](020-debug-admin-ui-separate-python-package.md) | 디버그/admin UI는 별도 Python 패키지 (`kor-travel-map-admin`) | accepted (부분 대체 ADR-055·066) | [api-server-separate-python-package.md](../architecture/api-server-separate-python-package.md) |
 | [ADR-037](037-admin-ui-frontend-state-tanstack-query-zustand.md) | 디버그/관리 UI frontend state 관리 — TanStack Query + Zustand | accepted | — |
 | [ADR-045](045-docker-standalone-program-tripmate-openapi.md) | kor-travel-map은 Docker 독립 프로그램으로 운영하고 외부 경계는 OpenAPI | accepted | [standalone-program-openapi-boundary.md](../architecture/standalone-program-openapi-boundary.md) |
 | [ADR-046](046-no-compat-shim-geo-rest-v2.md) | 정본 방향 전환은 호환 shim 없이 하고 주소는 kor-travel-geo REST v2로 통일 | accepted | [no-compat-shim-geo-address-canonical.md](../architecture/no-compat-shim-geo-address-canonical.md) |
@@ -99,12 +104,12 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-067](067-orthogonal-publication-state.md) | 직교 상태 모델과 단일 공개 projection | accepted | — |
 | [ADR-068](068-feature-uuid-identity.md) | Feature UUID 정본 identity와 legacy alias | accepted | — |
 | [ADR-069](069-provider-datasets-canonical.md) | DB 소유 provider dataset과 immutable lineage 정본 | accepted | — |
-| [ADR-070](070-feature-subtype-decomposition.md) | Feature core와 typed subtype 분해 | accepted | — |
+| [ADR-070](070-feature-subtype-decomposition.md) | Feature core와 typed subtype 분해 | accepted (부분 대체 ADR-086) | — |
 | [ADR-071](071-field-level-override.md) | Field-level override 단일화 | accepted | — |
-| [ADR-072](072-weather-bitemporal.md) | Weather bitemporal 사실과 current summary | superseded by ADR-104/105 | — |
+| [ADR-072](072-weather-bitemporal.md) | Weather bitemporal 사실과 current summary | superseded by ADR-104/105 | [adr-072-weather-bitemporal.md](../archive/adr-072-weather-bitemporal.md) |
 | [ADR-073](073-public-rest-contract.md) | Typed public/service/operator REST 계약 | accepted | — |
 | [ADR-074](074-write-safety.md) | Domain-owned replay, revision, outbox 쓰기 안전성 | accepted | [write-safety.md](../architecture/write-safety.md) |
-| [ADR-075](075-cutover-and-ddl-discipline.md) | 보존 우선 cutover와 DDL 규율 | accepted | — |
+| [ADR-075](075-cutover-and-ddl-discipline.md) | 보존 우선 cutover와 DDL 규율 | accepted | [cutover-and-ddl-discipline.md](../architecture/cutover-and-ddl-discipline.md) |
 | [ADR-081](081-cache-target-generation-outbox-protocol.md) | cache target generation과 pull outbox 전파 | accepted | [cache-target-generation-outbox-protocol.md](../architecture/cache-target-generation-outbox-protocol.md) |
 | [ADR-083](083-nonderived-uuid-generator-and-value-cutover.md) | 비파생 UUIDv7 정본 generator와 응답 feature_id 값 전환 | accepted | [nonderived-uuid-generator-and-value-cutover.md](../architecture/nonderived-uuid-generator-and-value-cutover.md) |
 | [ADR-086](086-typed-feature-subtypes.md) | kind별 typed subtype 분해와 배타 arc | accepted | [typed-feature-subtypes.md](../architecture/typed-feature-subtypes.md) |
@@ -112,7 +117,6 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-090](090-feature-state-final-cutover-and-audit.md) | Feature 직교 상태의 final cutover와 DB 전이 감사 | accepted (부분 대체 ADR-100) | [feature-state-final-cutover-and-audit.md](../architecture/feature-state-final-cutover-and-audit.md) |
 | [ADR-092](092-curation-canonical-membership-and-candidates.md) | 큐레이션 membership과 자동 후보를 분리해 단일 쓰기 정본으로 만든다 | accepted | [curation-membership-and-candidates.md](../architecture/curation-membership-and-candidates.md) |
 | [ADR-093](093-manual-feature-origin-and-identity.md) | 수동 Feature의 origin과 exact identity claim을 분리한다 | proposed | [manual-feature-origin-and-identity.md](../architecture/manual-feature-origin-and-identity.md) |
-| [ADR-094](094-c7-pinned-runtime-generation-attestation.md) | C7 신뢰 경계를 compatible-pair manifest v4에서 pinned runtime generation v5 + rebuild journal v7로 옮긴다 | superseded by ADR-102 | [adr-094-c7-pinned-runtime-generation-attestation.md](../archive/adr-094-c7-pinned-runtime-generation-attestation.md) |
 | [ADR-097](097-manual-provider-dedup-paired-reconciliation.md) | 수동/Provider 중복 판정과 소비자 참조 재결합을 append-only paired protocol로 둔다 | accepted | [manual-provider-dedup-reconciliation.md](../architecture/manual-provider-dedup-reconciliation.md) |
 | [ADR-098](098-provider-feature-identity-axis.md) | provider Feature identity는 `(dataset, kind, 자연키)`다 — source entity가 아니다 | accepted | [provider-feature-identity.md](../architecture/provider-feature-identity.md) |
 | [ADR-100](100-single-login-role-collapse.md) | DB LOGIN role를 3개에서 1개로 통합한다 | accepted | [db-single-login-role.md](../architecture/db-single-login-role.md) |
@@ -121,19 +125,17 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-104](104-map-does-not-load-kma.md) | Map은 KMA(기상청)를 적재하지 않는다 — KMA는 kor-travel-weather가 소유한다 | accepted | [kma-load-removal.md](../etl/kma-load-removal.md) |
 | [ADR-105](105-map-drops-weather-functionality.md) | Map에서 날씨 feature와 날씨 notice 기능을 지운다 — 정의는 남긴다 | accepted | [weather-functionality-removal.md](../architecture/weather-functionality-removal.md) |
 | [ADR-106](106-transport-data-comes-from-kor-travel-transport.md) | 주유소·유가·휴게소·고속도로 돌발·공항은 kor-travel-transport export에서 받는다 | accepted | [kor-travel-transport-export-etl.md](../etl/kor-travel-transport-export-etl.md) |
-| [ADR-107](107-common-dagster-runtime.md) | Dagster 복구·제한 전송과 관리자 UI의 Common 채택 | accepted | — |
+| [ADR-107](107-common-dagster-runtime.md) | Dagster 복구·제한 전송과 관리자 UI의 Common 채택 | accepted | [common-dagster-runtime-adoption.md](../architecture/common-dagster-runtime-adoption.md) |
 | [ADR-109](109-geo-release-regeocode.md) | geo 주소 데이터셋 릴리스는 데이터 토큰으로 감지하고, 적재 경로를 재사용해 다시 지오코딩한다 | accepted | [geo-dataset-release-regeocoding.md](../etl/geo-dataset-release-regeocoding.md) |
 | [ADR-111](111-feature-write-gate-lock.md) | Feature advisory fence는 Feature마다가 아니라 전역 gate 하나다 | accepted | [feature-write-gate-lock.md](../architecture/feature-write-gate-lock.md) |
 | [ADR-114](114-weather-transport-state-in-memory-db.md) | weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다 | proposed | [weather-transport-valkey-state.md](../architecture/weather-transport-valkey-state.md) |
 | [ADR-115](115-scoped-concurrent-feature-writes.md) | 데이터셋·지역 쓰기 범위와 Feature 병합 충돌을 분리한다 | accepted (부분 대체 ADR-117) | [scoped-concurrent-feature-writes.md](../architecture/scoped-concurrent-feature-writes.md) |
 | [ADR-117](117-retire-sh-snapshot-scalar-policy-path.md) | SH 스냅샷·스칼라 정책 경로(411~433)를 퇴역하고, P는 배타 전용 bulk gate로 남긴다 | proposed | [sh-snapshot-path-retirement.md](../architecture/sh-snapshot-path-retirement.md) |
 | [ADR-118](118-postgres-18-ci-target.md) | DB 기준을 PostgreSQL 18 + PostGIS 3.6으로 올린다 (ADR-007·ADR-103 부분 대체) | proposed | [postgres-18-baseline.md](../architecture/postgres-18-baseline.md) |
-| [ADR-120](120-transport-reference-places-in-search.md) | transport 기준정보(휴게소·철도역·항구·공항)는 검색되는 Map place로 둔다 | proposed | [transport-reference-places-etl.md](../etl/transport-reference-places-etl.md) |
 | [ADR-121](121-mcst-theme-lists-as-place-attributes.md) | MCST 테마 목록은 독립 Feature가 아니라 장소 속성이다 | accepted | [mcst-theme-lists-as-place-attributes.md](../architecture/mcst-theme-lists-as-place-attributes.md) |
-| [ADR-123](123-common-admin-ui.md) | 관리자 UI와 지도 공용 구현 채택 | accepted | — |
+| [ADR-123](123-common-admin-ui.md) | 관리자 UI와 지도 공용 구현 채택 | accepted | [common-admin-ui-adoption.md](../architecture/common-admin-ui-adoption.md) |
 | [ADR-125](125-persisted-feature-primary-source.md) | Feature 대표 원천은 "가장 먼저 붙은 primary 연결"이고, 쓰기와 같은 transaction에서 유지되는 표에서 읽는다 | proposed | [feature-primary-source.md](../architecture/feature-primary-source.md) |
 | [ADR-126](126-place-visitor-info.md) | place 방문 안내는 typed `PlaceVisitorInfo` 하나로 모은다 | proposed | [place-visitor-info.md](../architecture/place-visitor-info.md) |
-| [ADR-128](128-hiking-courses-from-trail-segments.md) | 등산로는 원천 구간이 아니라 구간을 이은 "등산 코스"를 Feature로 싣는다 | proposed | [hiking-course-etl.md](../etl/hiking-course-etl.md) |
 | [ADR-133](133-representative-source-owns-base-fields.md) | 다중 원천 Feature의 base field는 대표 원천만 쓰고, 다른 원천의 관측은 원천별로 보존해 대표가 바뀌면 다시 투영한다 | proposed | [representative-source-base-fields.md](../architecture/representative-source-base-fields.md) |
 
 ## 번호 색인(이관·개발 규칙·삭제)
@@ -199,6 +201,7 @@ ADR 목록에 없는 번호다. ADR 기준(중요한 설계 결정)에 들지 �
 | ADR-087 | notice 계보 key를 물화하고 인덱스로 찾는다 | [notice-lineage-key-materialization.md](../architecture/notice-lineage-key-materialization.md) | accepted, 2026-08-07 |
 | ADR-089 | current summary는 불변 fact를 참조하고 rebuild receipt와 분리한다 | [current-summary-fact-reference-and-rebuild-receipt.md](../architecture/current-summary-fact-reference-and-rebuild-receipt.md) | accepted, 2026-08-08 |
 | ADR-091 | Field override의 base/effective lineage 완결 | [field-override-base-effective-lineage.md](../architecture/field-override-base-effective-lineage.md) | accepted, 2026-08-10 |
+| ADR-094 | C7 신뢰 경계를 compatible-pair manifest v4에서 pinned runtime generation v5 + rebuild journal v7로 옮긴다 | [adr-094-c7-pinned-runtime-generation-attestation.md](../archive/adr-094-c7-pinned-runtime-generation-attestation.md) | superseded by ADR-102, 2026-08-20 |
 | ADR-095 | notice 발효 전 철회를 empty 효력 범위로 표현한다 | [notice-empty-validity-range.md](../architecture/notice-empty-validity-range.md) | accepted, 2026-08-21 |
 | ADR-096 | catalog identity는 자연키다 — migration은 Identity 대리키를 고정하지 않는다 | [catalog-identity-natural-key.md](../architecture/catalog-identity-natural-key.md) | accepted, 2026-08-21 |
 | ADR-099 | causal seal은 행별 digest를 접는다 — 전 행 payload를 한 배열에 모으지 않는다 | [curation-seal-fold-and-route-geometry.md](../architecture/curation-seal-fold-and-route-geometry.md) | accepted, 2026-09-19 |
@@ -209,9 +212,11 @@ ADR 목록에 없는 번호다. ADR 기준(중요한 설계 결정)에 들지 �
 | ADR-113 | 스트리밍 snapshot 적재는 먼저 다 받아 두고, 쓰기 transaction은 그 뒤에 짧게 연다 | [snapshot-load-spool-then-write.md](../architecture/snapshot-load-spool-then-write.md) | proposed, 2026-10-22 |
 | ADR-116 | 비-MOIS 적재도 payload·좌표·geo 토큰이 그대로인 행은 역지오코딩하지 않고 저장값을 다시 쓴다 | [stored-geo-reuse-for-unchanged-rows.md](../etl/stored-geo-reuse-for-unchanged-rows.md) | accepted(2026-10-24 수용), 2026-10-23 |
 | ADR-119 | 미확정 Feature 명령 조정과 필드 존재를 보존하는 지문 | [feature-command-reconciliation.md](../architecture/feature-command-reconciliation.md) | proposed, 2026-11-05 |
+| ADR-120 | transport 기준정보(휴게소·철도역·항구·공항)는 검색되는 Map place로 둔다 | [transport-reference-places-etl.md](../etl/transport-reference-places-etl.md) | proposed, 2026-11-09 |
 | ADR-122 | weather 예보는 `since` 증분을 지금 Valkey 세대에 병합하고, 하루 한 번 전량으로 다시 맞춘다 | [weather-forecast-incremental-ingest.md](../etl/weather-forecast-incremental-ingest.md) | proposed, 2026-11-10 |
 | ADR-124 | 프론트 workspace는 정확한 Node 26.13.1(최신 LTS)과 npm 12.0.1로 고정한다 | [frontend-workspace-node-npm-pin.md](../architecture/frontend-workspace-node-npm-pin.md) | accepted, 2026-11-17 |
 | ADR-127 | 휴게소 먹거리는 transport가 모은 한국도로공사 데이터를 Valkey 상태로 내고, 휴게소 연결·주유소 짝은 Map 규칙이 정한다 | [rest-area-food-etl.md](../etl/rest-area-food-etl.md) | accepted, 2026-11-27 |
+| ADR-128 | 등산로는 원천 구간이 아니라 구간을 이은 "등산 코스"를 Feature로 싣는다 | [hiking-course-etl.md](../etl/hiking-course-etl.md) | proposed, 2026-11-27 |
 | ADR-129 | 해양수산부 해수욕장 원천은 이미 붙어 있다: 버리던 안내를 typed 방문 안내로 싣고, 표시 이름만 바로잡는다 | [mof-beach-visitor-info.md](../etl/mof-beach-visitor-info.md) | proposed, 2026-11-29 |
 | ADR-130 | TourAPI 부가 서비스 3종(관광사진·고캠핑·두루누비)을 원천으로 붙인다 | [tourapi-extra-services.md](../etl/tourapi-extra-services.md) | proposed, 2026-11-29 |
 | ADR-131 | 위키백과 소개는 원천 방문 안내를 덮지 않는 "보조 안내"로, 장소↔문서 매칭은 fail-closed 규칙으로 싣는다 | [wikipedia-visitor-supplement-etl.md](../etl/wikipedia-visitor-supplement-etl.md) | proposed(내부 테스트 단계), 2026-11-29 |

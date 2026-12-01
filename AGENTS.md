@@ -170,9 +170,9 @@ CLI `codegraph callers`/`impact`/`callees`. 신규 파일만 추가하고 기존
 4. `docs/architecture/architecture.md`, `docs/adr/README.md`, `docs/architecture/data-model.md`,
    `docs/architecture/backend-package.md`, `docs/architecture/performance.md`, `docs/test-strategy.md`,
    `docs/agent-guide.md`, `docs/architecture/provider-contract.md`
-   — 이 가운데 accepted ADR, 그리고 `docs/adr/README.md` 번호 색인에 원래 상태가 accepted로 적힌
-   옮긴 결정은 같은 구속력을 가진다. 그것과 충돌하는 작업은 멈추고 소유자에게 묻는다(옮긴 결정은
-   superseded 표시 대신 그 문서의 개정을 PR로 승인받는다).
+   — 이 가운데 accepted ADR(그 ADR의 설계 문서에 있는 번호 붙은 결정 포함), 그리고 `docs/adr/README.md`
+   번호 색인에 원래 상태가 accepted로 적힌 옮긴 결정 — 이 결정의 현행 정본은 옮긴 문서의 안내가 가리키는
+   문서다. 충돌하면 멈추고 묻는다.
 5. `README.md` 및 나머지 `docs/`
 6. 기존 코드와 테스트
 7. 최소한의, 되돌릴 수 있는 가정
