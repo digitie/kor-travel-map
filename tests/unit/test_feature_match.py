@@ -123,7 +123,8 @@ def test_max_items_counts_after_dedup() -> None:
 
 @pytest.mark.parametrize("parameter", ["match", "exclude"])
 def test_overlong_values_are_rejected_without_echo(parameter: str) -> None:
-    """25자(kind 16 + ``:`` + 8자리)를 넘는 값은 문법을 보기 전에 거절하고 원문을 되돌리지 않는다."""
+    """25자(kind 16 + ``:`` + 8자리)를 넘는 값은 문법을 보기 전에 거절하고 원문을 되돌리지
+    않는다."""
     longest = "a" * 16 + ":02010000"
     assert len(longest) == MAX_FEATURE_MATCH_SELECTOR_LENGTH == 25
     # 25자까지는 길이 검사를 지나 다음 단계(kind)에서 거절된다.

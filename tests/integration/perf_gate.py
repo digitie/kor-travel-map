@@ -196,7 +196,8 @@ _CLUSTER_PARAMS: dict[str, Any] = {
     "limit": 200,
 }
 
-#: ADR-134 선택자 바인드 — PinVi 기본 묶음(kind 4 전체 + kind별 주유소 ``06020000`` 제외)과 분류 하나.
+#: ADR-134 선택자 바인드 — PinVi 기본 묶음(kind 4 전체 + kind별 주유소 ``06020000`` 제외)과
+#: 분류 하나.
 _PINVI_DEFAULT_KINDS: Final[tuple[str, ...]] = ("event", "notice", "place", "price")
 _PINVI_DEFAULT_SELECTOR_BINDS: Final[dict[str, Any]] = feature_match_binds(
     parse_feature_match(
@@ -362,9 +363,9 @@ HOT_QUERIES: tuple[HotQuery, ...] = (
         expected_indexes=("idx_features_name_trgm",),
         pre_statements=("SET LOCAL pg_trgm.similarity_threshold = 0.2",),
     ),
-    # ADR-134 선택자(설계 §5 통과 기준의 자동판) — PinVi 기본 선택자 묶음(kind 4 + kind별 주유소 제외)과
-    # 분류 선택자 하나. 선택자가 있어도 items는 좌표 GiST, 집계는 좁은 표 GiST를 타고 큰 표를 통째로
-    # 훑지 않아야 한다.
+    # ADR-134 선택자(설계 §5 통과 기준의 자동판) — PinVi 기본 선택자 묶음(kind 4 + kind별
+    # 주유소 제외)과 분류 선택자 하나. 선택자가 있어도 items는 좌표 GiST, 집계는 좁은 표 GiST를
+    # 타고 큰 표를 통째로 훑지 않아야 한다.
     HotQuery(
         "in-bounds / bbox + PinVi default selectors",
         _FEATURES_IN_BBOX_SQL,

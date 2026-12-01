@@ -1552,7 +1552,10 @@ def _sorted_or_none(values: set[str]) -> list[str] | None:
 def _category_arm_binds(
     pairs: set[tuple[str, str]],
 ) -> tuple[list[str] | None, list[str] | None, list[str] | None]:
-    """(kind, 접두) 짝 집합 → (접두, kind, 짝 key). 짝 key는 짝 집합이 kind × 접두 곱과 다를 때만."""
+    """(kind, 접두) 짝 집합 → (접두, kind, 짝 key).
+
+    짝 key는 짝 집합이 kind × 접두 곱과 다를 때만 채운다(같으면 컬럼 검사 둘로 정확하다).
+    """
     if not pairs:
         return None, None, None
     kinds = {kind for kind, _ in pairs}
