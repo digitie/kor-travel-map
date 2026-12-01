@@ -14,7 +14,10 @@ import type { components } from "../../src/api/types";
  *   fixture ETL 미리보기가 고캠핑 place(`gocamping` 안내·0306 분류)·두루누비 route
  *   (`walking_course`·`cycling_course`)를 그린다. 미리보기 POST는 fixture 변환뿐이다(DB 쓰기 없음).
  * - 적재된 두루누비 코스의 Feature 상세가 Route 패널에 route_type을 보인다.
- * - 적재된 고캠핑 캠핑장(휴장 포함)의 Feature 상세가 열리고 raw detail에 영업 상태가 있다.
+ * - 적재된 고캠핑 캠핑장(휴장 포함)의 Feature 상세가 열리고 raw detail에 영업 상태가 있다. 휴장 캠핑장은
+ *   `E2E_TOURAPI_CLOSED_FEATURE_ID`가 있으면 그 id로, 없으면 이름 검색(`q=휴장`)으로 찾는다 — 시드는 이름에
+ *   "휴장"을 넣지만 운영 캠핑장 이름에는 없고(영업 상태는 place `facility_info.manage_status`에만 있다),
+ *   admin 검색은 원천 내용을 보지 않는다. 운영에서 돌릴 때는 id를 넘긴다.
  * - 공개 `GET /v1/features/{id}`: 관광사진이 관광 분류 place의 `visitor_info.images`에
  *   공공누리 제1유형으로 붙고, 같은 이름의 음식점에는 붙지 않는다.
  *
@@ -30,6 +33,7 @@ const ENABLED = process.env.E2E_TOURAPI_EXTRA === "1";
 const API_URL = process.env.E2E_API_URL ?? "http://127.0.0.1:12701";
 const GALLERY_ID = process.env.E2E_TOURAPI_GALLERY_FEATURE_ID;
 const NAMESAKE_ID = process.env.E2E_TOURAPI_GALLERY_NAMESAKE_ID;
+const CLOSED_ID = process.env.E2E_TOURAPI_CLOSED_FEATURE_ID;
 const TIMEOUT = { timeout: 30_000 } as const;
 
 test.skip(!ENABLED, "격리 스택 전용 — E2E_TOURAPI_EXTRA=1이 필요하다.");
@@ -43,12 +47,17 @@ async function gridRow(page: Page, datasetKey: string): Promise<GridRow> {
   return row as GridRow;
 }
 
-async function featuresOf(page: Page, providerDatasetId: number): Promise<AdminFeatureItem[]> {
+async function featuresOf(
+  page: Page,
+  providerDatasetId: number,
+  extra: Record<string, string> = {},
+): Promise<AdminFeatureItem[]> {
   const params = new URLSearchParams({
     provider_dataset_id: String(providerDatasetId),
     page_size: "50",
     sort: "name",
     order: "asc",
+    ...extra,
   });
   const response = await page.request.get(`/api/proxy/v1/admin/features?${params}`);
   expect(response.status(), "GET /v1/admin/features").toBe(200);
@@ -128,9 +137,15 @@ test.describe("TourAPI 부가 서비스 — 적재된 Feature 상세", () => {
     const items = await featuresOf(page, row.provider_dataset_id);
     expect(items.length, "적재된 고캠핑 place").toBeGreaterThan(0);
     expect(items.every((item) => item.category.startsWith("0306"))).toBe(true);
-    const closed = items.find((item) => item.name.includes("휴장"));
-    expect(closed, "휴장 캠핑장도 목록에 있다(은퇴하지 않는다)").toBeTruthy();
-    await page.goto(`/features/${closed?.feature_id}`);
+    // 휴장 캠핑장은 은퇴하지 않고 active로 남아야 한다 — active만 찾는다. 운영은 id(검색은 feature
+    // 범위에서 정본 ID도 본다), 시드는 이름의 "휴장"으로 찾는다.
+    const closed = await featuresOf(page, row.provider_dataset_id, {
+      q: CLOSED_ID ?? "휴장",
+      search_scope: "feature",
+      lifecycle_state: "active",
+    });
+    expect(closed.length, "휴장 캠핑장도 active로 남는다(은퇴하지 않는다)").toBeGreaterThan(0);
+    await page.goto(`/features/${closed[0].feature_id}`);
     const detailView = page.getByTestId("feature-detail-view");
     await expect(detailView).toBeVisible(TIMEOUT);
     // Raw 섹션의 `detail` disclosure는 기본으로 열려 있다(RawDisclosure defaultOpen) — JSON 원문에
