@@ -1,13 +1,13 @@
-## 2026-12-01 — ADR 범위 재정리: ADR에는 중요한 설계 결정만 남긴다(ADR 목록 92 → 59)
+## 2026-12-01 — ADR 범위 재정리: ADR에는 중요한 설계 결정만 남긴다(ADR 목록 92 → 56)
 
 - 소유자 지시(2026-12-01): ADR에는 시스템 전반에 영향을 주고 되돌리기 어려운 아키텍처 결정만 기록하고, 세부 구현은
   설계 문서·API 명세·runbook·PR로 보낸다 — "adr 자체를 중요한 설계 결정만 남겨". 적대 리뷰 2번을 거친 규칙서 v2(축 규칙 →
   세 질문 → 거울 ADR, 선례 표)로 ADR 92건을 하나씩 판정했다. 묶음 10개(시범 125~133 + m1~m9)가 따로 작업했고 이 브랜치에
   차례로 cherry-pick했다 — 묶음마다 "원문 이동"(R100만) 커밋과 "결정만 남긴 ADR·안내" 커밋이 있다.
-- 결과: KEEP 22 · SLIM 36 · SLIM-SUPERSEDED 1 · RELOCATE 33. ADR 목록 92 → 59건, `docs/adr/`의 ADR 파일 합계
-  1,001,466 → 195,357 B(README 32,122 → 32,785 B). 번호 색인 41 → 74(종전 이관 41 + 이번 33). ADR-001~133이 목록 ∪
+- 결과(2차 리뷰 반영 뒤): KEEP 16 · SLIM 38 · SLIM-SUPERSEDED 2 · RELOCATE 36. ADR 목록 92 → 56건, `docs/adr/`의 ADR 파일
+  합계 1,001,466 → 176,820 B(README 32,122 → 33,904 B). 번호 색인 41 → 77(종전 이관 41 + 이번 36). ADR-001~133이 목록 ∪
   색인에 정확히 한 번씩 있다.
-- 세부가 간 곳(70건): `docs/architecture/` 51 · `docs/etl/` 14 · `docs/archive/` 5(대체된 062·076·078·079·094). 원문은
+- 세부가 간 곳(76건): `docs/architecture/` 55 · `docs/etl/` 14 · `docs/archive/` 7(대체된 005·062·072·076·078·079·094). 원문은
   요약·다듬기 없이 통째로 옮겼다(바뀐 것은 제목 줄·머리 안내·재기준화한 링크뿐). SLIM은 ADR을 맥락/결정/검토한 대안과
   트레이드오프/결과 네 절로 새로 쓰고 "설계 문서" 줄로 원문을 가리킨다. **번호와 절 제목은 그대로다** — 코드·문서의
   `ADR-NNN 결정 N`·`§N` 인용은 설계 문서의 같은 번호를, 목록에 없는 번호는 README 번호 색인이 가리키는 문서를 뜻한다.
@@ -29,10 +29,16 @@
 - 지침: AGENTS.md 지시 우선순위(번호 색인에 accepted로 적힌 옮긴 결정도 같은 구속력 — 충돌하면 멈추고 묻는다)와 체크리스트,
   agent-guide.md §3·§7(짝 문서), SKILL.md §5, data-model.md §12·category.md·provider-contract·external-apis 등의 "변경은
   ADR 동반"을 "아키텍처 결정이면 ADR, 그 밖은 설계 문서"로. SKILL.md §4 28번은 묶음 보고서의 "개발 규칙 후보" 가운데
-  모든 PR이 지킬 16개를 옮긴 문서로 링크한다(규칙 문장은 복제하지 않음). static zero gate `_TOMBSTONE_PROSE`에 옮긴
+  모든 PR이 지킬 17개를 옮긴 문서로 링크한다(규칙 문장은 복제하지 않음). static zero gate `_TOMBSTONE_PROSE`에 옮긴
   063·083·092 원문의 다섯 쌍을 등록했다.
-- 검증: `verify_map.py`(합본 매니페스트 92행)의 남은 오류 6건은 모두 이번에 옮겨진 대상을 가리키도록 고친 링크다
-  (archive 079·094, 설계 문서 098·102·111 — 도구는 옛 대상과 같은 파일이기를 요구한다). `linkcheck.py --anchors`는
+- 2차 적대 리뷰(판정·내용 REQUEST_CHANGES, 무결성 APPROVE_WITH_CHANGES — 원문 92건 보존) 반영: 판정 조정 SLIM 020·075·107·
+  123, SLIM-SUPERSEDED 005·072, RELOCATE 094·120·128(128의 철회 영속 결정은 ADR-133으로), 070은 상태 줄만 "부분 대체
+  ADR-086". 새 ADR의 사실 오류·누락을 원문에 맞춰 고쳤다 — 115(117 뒤 살아 있는 불변식으로 다시 쓰고 읽기 일관성의 예외·
+  단서), 126(460이 루틴 둘을 고쳤다, 관광사진 예외)·133, 074(공용 command 저장소 결정 복원), 092·125·114·048·111·121, 압축된
+  글머리표(063·081·088·097·114). 효력 문구를 PinVi와 같은 뜻으로(README 규약·AGENTS.md·SLIM 안내 첫 줄 38건), SKILL §4
+  #13·#14와 #28 포인터, dev-environment §10.9 Node·npm 자리 목록. 117·118 상태(proposed → accepted)는 소유자 결정이라 두었다.
+- 검증: `verify_map.py`(합본 매니페스트 92행)의 남은 오류 10건은 이번에 옮겨진 대상을 가리키도록 고친 링크 9건(archive
+  076·079·094, 설계 문서 098·102·111 — 도구는 옛 대상과 같은 파일이기를 요구한다)과 KEEP ADR-070의 상태 줄 변경 1건이다. `linkcheck.py --anchors`는
   base 18줄 외 0(Windows·WSL). doc lint(python:3.13 컨테이너 `pytest tests/lint tests/unit/test_docs_archive_links.py`)와
   `check_task_ledger_deletions.py` 통과.
 - 남은 것: 리드 검토 → PR → `gh pr merge --merge`(squash하면 rename 이력이 사라진다). 이 PR이 머지될 때까지 새 ADR PR은

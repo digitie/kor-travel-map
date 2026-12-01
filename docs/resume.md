@@ -1,9 +1,10 @@
-## 2026-12-01 — ADR 범위 재정리: ADR 목록 92 → 59(브랜치 `docs/adr-scope`, 리드 검토 대기)
+## 2026-12-01 — ADR 범위 재정리: ADR 목록 92 → 56(브랜치 `docs/adr-scope`, 리드 검토 대기)
 
-- 소유자 지시대로 ADR에는 중요한 설계 결정만 남겼다. 세부 70건은 원문 통째로 설계 문서(`docs/architecture/` 51 ·
-  `docs/etl/` 14 · `docs/archive/` 5)로 옮겼고 **번호·절 제목은 그대로**라 `ADR-NNN 결정 N`·`§N` 인용은 그 문서를 가리킨다.
-  `docs/adr/README.md` = 규약 + ADR 목록 59 + 번호 색인 74. 다음 후보 ADR-135(ADR-134는 `feat/feature-match-selectors`가 예약).
-  통합 때 ADR-037 KEEP·ADR-101 RELOCATE·ADR-115 넷째 결정(읽기 일관성). journal 같은 날.
+- 소유자 지시대로 ADR에는 중요한 설계 결정만 남겼다. 세부 76건은 원문 통째로 설계 문서(`docs/architecture/` 55 ·
+  `docs/etl/` 14 · `docs/archive/` 7)로 옮겼고 **번호·절 제목은 그대로**라 `ADR-NNN 결정 N`·`§N` 인용은 그 문서를 가리킨다.
+  `docs/adr/README.md` = 규약 + ADR 목록 56 + 번호 색인 77. 다음 후보 ADR-135(ADR-134는 `feat/feature-match-selectors`가 예약).
+  통합 때 ADR-037 KEEP·ADR-101 RELOCATE, 2차 리뷰로 판정 조정 9건·새 ADR 사실 바로잡기. journal 같은 날.
+  소유자 결정 대기: ADR-117·118 상태(proposed인데 구현됨), 093·113·120 상태 줄.
 - 다음: 리드 검토 → PR → `gh pr merge --merge`(squash 금지 — rename 이력). 머지 전까지 새 ADR PR은 미루고, ADR-134 PR은
   머지 뒤 README "ADR 목록"에 행을 더하는 새 규약으로 맞춘다.
 
