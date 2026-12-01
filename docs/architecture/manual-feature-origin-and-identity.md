@@ -1,4 +1,9 @@
-# ADR-093: 수동 Feature의 origin과 exact identity claim을 분리한다
+# 수동 Feature의 origin과 exact identity claim — 설계 문서
+
+> 이 문서는 **ADR-093**의 세부 설계다. 결정과 상태는 [ADR-093](../adr/093-manual-feature-origin-and-identity.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-093 결정 N`·`ADR-093 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: 수동 Feature의 origin과 exact identity claim을 분리한다
 
 - **상태**: proposed
 - **날짜**: 2026-08-19

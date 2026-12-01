@@ -1,10 +1,15 @@
-# ADR-094: C7 신뢰 경계를 compatible-pair manifest v4에서 pinned runtime generation v5 + rebuild journal v7로 옮긴다
+# C7 신뢰 경계(pinned runtime generation v5 + rebuild journal v7) — 설계 문서
 
-- 상태: superseded by [ADR-102](102-migrate-forward-deploys-and-seal-removal.md) (2026-09-26)
+> 이 문서는 대체된 **ADR-094**의 세부 기록이다. 결정의 요지와 대체 관계는 [ADR-094](../adr/094-c7-pinned-runtime-generation-attestation.md)에 있고, 이 문서는 기록용이며 더 고치지 않는다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-094 결정 N`·`ADR-094 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: C7 신뢰 경계를 compatible-pair manifest v4에서 pinned runtime generation v5 + rebuild journal v7로 옮긴다
+
+- 상태: superseded by [ADR-102](../adr/102-migrate-forward-deploys-and-seal-removal.md) (2026-09-26)
 - 날짜: 2026-08-20
 - 결정자: human, AI agent
-- 관계: [ADR-076](076-c6c-manifest-v4-map-runtime-provenance.md)을 대체한다.
-  [ADR-079](079-openapi-digest-not-pinned-in-compatible-pair.md)의 **판단은 유지**하되 그 대상
+- 관계: [ADR-076](../adr/076-c6c-manifest-v4-map-runtime-provenance.md)을 대체한다.
+  [ADR-079](../adr/079-openapi-digest-not-pinned-in-compatible-pair.md)의 **판단은 유지**하되 그 대상
   artifact가 C7 경계에서 퇴역하므로 함께 대체한다.
 
 ## 컨텍스트

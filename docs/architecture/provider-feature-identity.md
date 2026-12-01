@@ -1,13 +1,18 @@
-# ADR-098: provider Feature identity는 `(dataset, kind, 자연키)`다 — source entity가 아니다
+# provider Feature identity — 설계 문서
+
+> 이 문서는 **ADR-098**의 세부 설계다. 결정과 상태는 [ADR-098](../adr/098-provider-feature-identity-axis.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-098 결정 N`·`ADR-098 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: provider Feature identity는 `(dataset, kind, 자연키)`다 — source entity가 아니다
 
 - 상태: accepted
 - 날짜: 2026-09-09
 - 결정자: human, AI agent
-- 관계: [ADR-068](068-feature-uuid-identity.md)이 정본 PK를 UUID surrogate로
+- 관계: [ADR-068](../adr/068-feature-uuid-identity.md)이 정본 PK를 UUID surrogate로
   옮기면서 **무엇이 그 UUID를 결정하는지**는 정하지 않았다. 이 ADR이 그 빈자리를 채운다.
-  [ADR-083](083-nonderived-uuid-generator-and-value-cutover.md)의 비파생 UUIDv7 generator를 되돌리지 않는다.
-  [ADR-096](096-catalog-identity-is-the-natural-key.md)이 경고한 "대리키는 계약이 아니다"를
-  이 표에도 적용한다. [ADR-009](009-deterministic-feature-id.md)의 `make_feature_id`는 identity 결정자에서
+  [ADR-083](../adr/083-nonderived-uuid-generator-and-value-cutover.md)의 비파생 UUIDv7 generator를 되돌리지 않는다.
+  [ADR-096](../adr/096-catalog-identity-is-the-natural-key.md)이 경고한 "대리키는 계약이 아니다"를
+  이 표에도 적용한다. [ADR-009](../adr/009-deterministic-feature-id.md)의 `make_feature_id`는 identity 결정자에서
   **alias 생성기**로 역할이 바뀐다.
 
 ## 컨텍스트

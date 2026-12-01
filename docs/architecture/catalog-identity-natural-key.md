@@ -1,10 +1,14 @@
-# ADR-096: catalog identity는 자연키다 — migration은 Identity 대리키를 고정하지 않는다
+# catalog identity는 자연키다 — migration은 Identity 대리키를 고정하지 않는다
+
+> 이 문서는 종전 **ADR-096**이다. ADR 기준(시스템 전반에 걸치고 되돌리기 어려운 아키텍처 결정)에 들지 않는 기능·원천 단위의 설계 결정이라 2026-12-01에 ADR 목록에서 이 문서로 옮겼다.
+> 본문은 원문 그대로이며 `결정 N`·`§N` 번호와 절 제목도 그대로다 — 코드·문서의 `ADR-096 …` 인용은 이 문서를 가리킨다. 본문의 "이 ADR"은 이 문서를 뜻하고, 상태 표기는 옮길 당시의 기록이다.
+> 옮겼다고 결정의 효력이 바뀌지는 않는다. 결정을 바꾸려면 이 문서를 고친다.
 
 - 상태: accepted
 - 날짜: 2026-08-21
 - 결정자: human, AI agent
-- 관계: [ADR-069](069-provider-datasets-canonical.md)가 DB 소유로 세운 provider dataset의
-  **identity 해석을 명시**한다. [ADR-088](088-provider-dataset-operation-and-observation-model.md)
+- 관계: [ADR-069](../adr/069-provider-datasets-canonical.md)가 DB 소유로 세운 provider dataset의
+  **identity 해석을 명시**한다. [ADR-088](../adr/088-provider-dataset-operation-and-observation-model.md)
   의 operation·scope 적재도 같은 규칙을 따른다. 실패 사례는 `docs/journal.md` 2026-08-21 항목.
 
 ## 컨텍스트

@@ -1,9 +1,13 @@
-# ADR-099: causal seal은 행별 digest를 접는다 — 전 행 payload를 한 배열에 모으지 않는다
+# causal seal은 행별 digest를 접는다 — 전 행 payload를 한 배열에 모으지 않는다
+
+> 이 문서는 종전 **ADR-099**이다. ADR 기준(시스템 전반에 걸치고 되돌리기 어려운 아키텍처 결정)에 들지 않는 기능·원천 단위의 설계 결정이라 2026-12-01에 ADR 목록에서 이 문서로 옮겼다.
+> 본문은 원문 그대로이며 `결정 N`·`§N` 번호와 절 제목도 그대로다 — 코드·문서의 `ADR-099 …` 인용은 이 문서를 가리킨다. 본문의 "이 ADR"은 이 문서를 뜻하고, 상태 표기는 옮길 당시의 기록이다.
+> 옮겼다고 결정의 효력이 바뀌지는 않는다. 결정을 바꾸려면 이 문서를 고친다.
 
 - 상태: accepted
 - 날짜: 2026-09-19
 - 결정자: human, AI agent
-- 관계: [ADR-086](086-typed-feature-subtypes.md)이 geometry를 kind별 subtype으로
+- 관계: [ADR-086](../adr/086-typed-feature-subtypes.md)이 geometry를 kind별 subtype으로
   옮기며 세운 "geometry 필수/금지를 술어가 아니라 테이블 구조로 가른다"는 불변식을
   **되돌리지 않는다**. 이 ADR의 1단계는 스키마를 건드리지 않고, 2단계에서 route
   geometry를 보조 relation으로 옮길 때 그 불변식을 대체 fence로 보존한다.
