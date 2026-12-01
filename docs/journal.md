@@ -1,3 +1,13 @@
+## 2026-12-01 — live e2e 정합성 드릴다운: 최신 severity WARN을 "경고"로 기대
+
+- 2차 배포 뒤 첫 `consistency_dedup_refresh`(#1591)로 F1이 343 → 0이 되어 최신 consistency report가 처음으로 `WARN`이 됐다.
+  n150 읽기 전용 live 실행에서 `ops-consistency-drilldown-roundtrip.live.spec.ts`의 "Latest severity" 단언이 `WARN` 글자를 찾다가
+  실패했다(3 passed·1 failed·1 did not run). 화면은 `consistency-client.tsx`의 `severityStatus()`가 `WARN`을 `warning`으로 접어
+  (M28: enum raw 렌더 금지) `statusLabel("warning")`="경고"를 그린다 — spec의 라벨 표만 그 접기를 따라가지 못했다(지금까지 최신이
+  늘 `ERROR`라 드러나지 않음). 라벨 표에 `warn`·`warning` → "경고"를 더했다. 화면·API는 그대로.
+- 같은 실행의 나머지: `dedup-reviews-eligibility` 5 passed·1 skipped(자동 병합 점수대 행 없음 — 설계대로 경고 skip),
+  `reviews` 171 passed, `features-detail` 259 passed.
+
 ## 2026-12-01 — #1591 리뷰 2차 Low 정리 — 최고점, 자동 병합 점수대, 회귀 상한, live e2e skip
 
 - 판정 둘 다 "머지 가능(최종 rebase 후)". 머지 전 Low를 같은 브랜치에 반영. rebase(463~467 뒤)는 부모 지시 대기 — main에
