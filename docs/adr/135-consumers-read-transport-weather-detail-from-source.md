@@ -19,8 +19,10 @@
 
 1. **transport·weather가 원천인 상세 정보는 PinVi 서버가 원천 서비스의 service export(토큰 인증)에서 직접 읽는다.**
    상세 정보 = 사용자가 장소 하나를 열었을 때 그 장소에 대해 보여 주는 원천의 값·계산 결과·시계열이다.
-2. **Map은 장소 카탈로그로 남는다.** 장소의 식별·검색·지도 조회(in-bounds)·장소 카드의 기본 정보는 계속 Map이 낸다.
-   ADR-114의 지도 레이어·마커 표면(현재값 요약)도 그대로다.
+2. **Map은 장소 카탈로그와 기본 화면 값을 낸다.** 장소의 식별·검색·지도 조회(in-bounds)·장소 카드의 기본 정보는 계속 Map이 낸다.
+   **사용자가 따로 열지 않아도 늘 보이는 기본 화면**(지도 마커·가격 라벨, 장소 카드·팝업의 간단한 날씨, 날짜 옆 날씨, 주유소 시트의
+   현재가·편의시설)에 필요한 값은 원천과 겹치더라도 Map Valkey(ADR-114)에 둔다(2026-12-02 소유자). 직결로 옮기는 것은 사용자가 열어서
+   보는 깊은 상세(등급·지역 비교·분포·이력, 전체 예보 시계열·관측 상세·특보 상세, 운항·주차 통계, 시간표)뿐이다.
 3. **Map은 원천 조인 키를 공개 상세에 낸다.** transport·weather 원천 장소(주유소·공항·철도역·항구 등)는 PinVi가 원천을
    부를 수 있는 키(오피넷 ID·IATA·transport 역/항구 키 등)를 typed 필드로 싣는다. 원천 raw 전체는 싣지 않는다.
 4. 원천 서비스 주소와 토큰은 Manager가 PinVi에 배선한다. 토큰이 없으면 PinVi는 그 상세를 숨기고 장소 카드는 그대로 보인다.
@@ -39,5 +41,7 @@
 - 좋아지는 것: 상세 하나를 더할 때 원천 export와 PinVi만 바꾼다. Map은 조인 키를 한 번 내면 된다.
 - 감수하는 것: PinVi가 원천 셋(Map·transport·weather)의 계약을 따라야 한다. 원천 export 계약은 원천 저장소 문서가 정본이다
   (transport `docs/service-fuel-station-detail.md` 등).
+- weather 상세를 직결로 내려면 kor-travel-weather가 자체 Valkey와 상세 service export를 둔다(weather 저장소 ADR). Map weather는
+  기본 화면에 쓰는 데이터셋만 남기고, 상세 전용(사용자가 연 화면만 쓰는 것)은 PinVi 전환 뒤 걷어 낸다.
 - 이미 Map을 거치는 상세(주유소 상세·가격 이력 중계 `GET /v1/service/transport/fuel-stations/{id}`·`…/price-history`)는
   PinVi가 원천 직결로 옮긴 뒤 소비자가 없으면 지운다.

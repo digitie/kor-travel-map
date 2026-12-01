@@ -1,3 +1,10 @@
+## 2026-12-02 — ADR-135 보강: 기본 화면 값은 겹쳐도 Map Valkey에 둔다(소유자)
+
+- 소유자: 사용자가 열지 않아도 늘 보이는 기본 화면(지도 마커·가격 라벨, 카드·팝업의 간단한 날씨, 날짜 옆 날씨, 주유소 현재가)의 값은
+  원천과 중복이어도 Map Valkey에 남긴다. 직결은 열어 보는 깊은 상세만. weather는 자체 Valkey를 두고 상세 export를 낸다.
+- 운영 Map Valkey 실측(2026-12-02): 67.6MB/1GB(peak 115MB) — weather 38.8MB(daily_summaries 18.3·short 10.5·current 5.9),
+  transport 29.8MB(fuel_stations 28.3 중 옛 세대 8개 약 7MB가 정리되지 않고 남음).
+
 ## 2026-12-02 — ADR-135: transport·weather 원천 상세는 PinVi가 원천에서 직접 읽는다(소유자 정책)
 
 - 소유자 정책: transport·weather가 원천인 장소 상세 정보는 Map을 거치지 않고 PinVi 서버가 원천 service export에서 직접 얻는다.
