@@ -3,16 +3,17 @@
 - 상태: accepted
 - 날짜: 2026-09-26
 - 결정자: 소유자, AI agent
-- 관계: ADR-090, ADR-094, ADR-101, kor-travel-docker-manager ADR-51
+- 관계: ADR-090, ADR-094, kor-travel-docker-manager ADR-51
 - 설계 문서: [마이그레이션 전진 배포 — 설계 문서](../architecture/migrate-forward-deploys.md) — 세부 스펙·구현 기록의 정본.
   이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
 
 ## 맥락
 
-ADR-101은 "운영 중이 아니고 데이터 보존도 요구하지 않는다"에서 출발했고, 그 전제 아래서 배포마다 DB를 지우고 다시 만드는
-것은 비용이 없어 보였다. 실제로는 비용이 있다. 리셋 뒤 적재는 전부 다시 받아야 하는데 data.go.kr의 일일 한도가
-오퍼레이션마다 걸리고, 큐레이션·수동 Feature처럼 provider에서 다시 받을 수 없는 행은 리셋이 그대로 없앤다. 소유자는 리셋을
-기본값이 아니라 명시적 선택으로 두기로 했다.
+migration graph를 baseline 하나로 접은 앞선 결정([종전 ADR-101](../architecture/single-baseline-and-deploy-seal-removal.md))은
+"운영 중이 아니고 데이터 보존도 요구하지 않는다"에서 출발했고, 그 전제 아래서 배포마다 DB를 지우고 다시 만드는 것은 비용이
+없어 보였다. 실제로는 비용이 있다. 리셋 뒤 적재는 전부 다시 받아야 하는데 data.go.kr의 일일 한도가 오퍼레이션마다 걸리고,
+큐레이션·수동 Feature처럼 provider에서 다시 받을 수 없는 행은 리셋이 그대로 없앤다. 소유자는 리셋을 기본값이 아니라 명시적
+선택으로 두기로 했다.
 
 리셋은 배포 상태기계의 근원이기도 했다. Manager의 재구축 journal(여러 phase·receipt·intent와 재개 규칙)과 Map 쪽 storage
 permit·outbox는 대부분 "DB를 지우는 도중에 죽으면 어디서 재개하는가", "이 DB가 이번 회차에 만든 그 DB인가"에 답하려고
