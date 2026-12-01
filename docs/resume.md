@@ -9,7 +9,8 @@
   머지 뒤 README "ADR 목록"에 행을 더하는 새 규약으로 맞춘다.
 
 ## 2026-12-01 — ADR-134 in-bounds 선택자 `match`·`exclude` Map PR-1(브랜치 `feat/feature-match-selectors`)
-- 구현·시험·OpenAPI 3종·types 2곳·계약 지문 완료(로컬 CI 동등 통과, 미푸시 — 리뷰 대기). journal 같은 날.
+- 구현·시험·OpenAPI 3종·types 2곳·계약 지문 완료, 적대 리뷰 2인 1차 반영(짝 검사 조건부·kind 전체 제외 바인드·
+  `meta.feature_match` 키 생략·25자 상한·원장 아카이브). 미푸시 — 재검토 대기. journal 같은 날 2건.
 - 다음: 적대 리뷰 2인 → n150 측정 게이트(설계 §5, 읽기 전용 psql — 결과를 PR 본문에) → 머지 → PinVi PR-2a 재vendor 머지 →
   쌍 교체 → 배포 확인 3종(`T-MATCH-SELECTORS-PR1`) → PinVi PR-2b. 뒤 단계는 `T-MATCH-SELECTORS-REST`.
 

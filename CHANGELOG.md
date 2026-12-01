@@ -7,10 +7,15 @@
   포함). `match`끼리 OR, `exclude`가 우선, 각 16개(중복 제거 뒤). items와 cluster가 **같은 술어 조각 하나**를 써서 묶음
   개수와 항목 목록이 정의상 일치한다.
 - 잘못된 선택자는 빈 결과가 아니라 422 `VALIDATION_ERROR` + `details`(`invalid_selectors`·`unknown_kinds`·
-  `unknown_categories`(카탈로그 밖·`99000000`·깊이 0 `00000000`)·`max_items`/`received`). 옛 `kind`·`category`는 그대로
-  동작하고, 한 요청에 섞으면 422 `conflicting_parameters`.
-- 응답 공유 `Meta`에 선택 필드 `feature_match`(`{match, exclude}` — 중복 제거·코드포인트 순 원문, 선택자를 보낸 요청에서만).
-  user·service·full-admin OpenAPI bytes가 모두 바뀐다 — **PinVi exact 재vendor(PR-2a)가 쌍 교체보다 먼저**다.
+  `unknown_categories`(카탈로그 밖·`99000000`·깊이 0 `00000000`), 개수 상한 `parameter`·`max_items`·`received`, 25자 길이
+  상한 `parameter`·`max_length`(원문을 되돌리지 않는다)). 옛 `kind`·`category`는 그대로 동작하고, 한 요청에 섞으면 422
+  `conflicting_parameters`.
+- 응답 공유 `Meta`에 선택 필드 `feature_match`(`{match, exclude}` — 중복 제거·코드포인트 순 원문). 선택자를 보낸 요청에만
+  키가 있고, 그 밖의 요청·operation 응답은 bytes가 도입 전과 같다(키 생략). user·service·full-admin OpenAPI **스키마**
+  bytes가 모두 바뀐다 — **PinVi exact 재vendor(PR-2a)가 쌍 교체보다 먼저**다.
+- 분류 선택자는 컬럼 검사 둘(`category ^@`, `kind = ANY`)로 판정하고 (kind, 접두) 짝 연결 검사는 짝이 kind × 접두 곱과
+  다를 때만 건다(통계 없는 연결식이 추정을 ~200배 낮춰 items가 nested loop로 빠지던 것을 막는다). kind 전체 제외는
+  `kind <> ALL`. tier-1 perf gate에 선택자 hot query 4건.
 - 선택자를 안 보낸 요청은 SQL Filter가 오늘과 글자까지 같다(바인드 가드가 custom plan에서 접힌다 — EXPLAIN 시험). 새
   `kortravelmap.category.category_subtree_prefix`, `kortravelmap.core.feature_match`, `feature_repo.feature_match_binds`
   (in-bounds SQL을 직접 바인드하는 perf gate·harness·통합 시험이 펼쳐 넣는다). migration 없음.
