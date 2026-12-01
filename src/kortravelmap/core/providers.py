@@ -57,7 +57,8 @@ CANONICAL_PROVIDER_NAMES: Final[tuple[str, ...]] = (
 """본 라이브러리가 알고 있는 provider canonical name.
 
 신규 provider 추가 시 본 tuple에 추가 + `PROVIDER_ALIASES`에 alias 매핑 +
-ADR 작성 (`docs/adr/README.md`).
+`docs/architecture/provider-contract.md` 동기. ADR은 provider 추가가 아키텍처 결정
+(`docs/adr/README.md`의 축 규칙·세 질문)을 동반할 때만 쓴다.
 """
 
 
@@ -143,7 +144,7 @@ def normalize_provider_name(value: str) -> str:
     raise ValueError(
         f"알 수 없는 provider name: {value!r}. "
         "`CANONICAL_PROVIDER_NAMES` 또는 `PROVIDER_ALIASES`에 추가 필요. "
-        "신규 provider는 ADR 작성 + 본 모듈 + `docs/architecture/provider-contract.md` 동기."
+        "신규 provider는 본 모듈 + `docs/architecture/provider-contract.md` 동기."
     )
 
 
