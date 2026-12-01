@@ -7,7 +7,7 @@
 
 - 상태: Accepted (2026-09-26)
 - 결정자: human(소유자), AI agent
-- 관계: [ADR-094](../adr/094-c7-pinned-runtime-generation-attestation.md)를 대체한다.
+- 관계: [ADR-094](../archive/adr-094-c7-pinned-runtime-generation-attestation.md)를 대체한다.
   [ADR-101](single-baseline-and-deploy-seal-removal.md)의 전제("운영 중 아님·데이터 보존 없음")와
   "다시 접을 때" 절차를 대체한다 — baseline `400` 자체는 유지한다.
   건너편은 kor-travel-docker-manager ADR-51이다.

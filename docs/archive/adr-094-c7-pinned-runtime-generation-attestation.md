@@ -1,9 +1,8 @@
-# C7 신뢰 경계(pinned runtime generation v5 + rebuild journal v7) — 설계 문서
+# C7 신뢰 경계를 compatible-pair manifest v4에서 pinned runtime generation v5 + rebuild journal v7로 옮긴다
 
-> 이 문서는 대체된 **ADR-094**의 세부 기록이다. 결정의 요지와 대체 관계는 [ADR-094](../adr/094-c7-pinned-runtime-generation-attestation.md)에 있고, 이 문서는 기록용이며 더 고치지 않는다.
-> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-094 결정 N`·`ADR-094 §N` 인용은 이 문서의 같은 번호를 가리킨다.
-> 본문의 상태 줄은 옮긴 날 기준 기록이다.
-> 원 제목: C7 신뢰 경계를 compatible-pair manifest v4에서 pinned runtime generation v5 + rebuild journal v7로 옮긴다
+> 이 문서는 종전 **ADR-094**이다. ADR 기준(시스템 전반에 걸치고 되돌리기 어려운 아키텍처 결정)에 들지 않는 기능·원천 단위의 설계 결정이라 2026-12-01에 ADR 목록에서 이 문서로 옮겼다.
+> 본문은 원문 그대로이며 `결정 N`·`§N` 번호와 절 제목도 그대로다 — 코드·문서의 `ADR-094 …` 인용은 이 문서를 가리킨다. 본문의 "이 ADR"은 이 문서를 뜻하고, 상태 표기는 옮길 당시의 기록이다.
+> 옮겼다고 결정의 효력이 바뀌지는 않는다. 이 문서는 옮긴 날 기준 기록이며 더 고치지 않는다 — 규칙·스펙의 현행 정본은 [ADR-102](../adr/102-migrate-forward-deploys-and-seal-removal.md)이고 변경도 거기에 쓴다.
 
 - 상태: superseded by [ADR-102](../adr/102-migrate-forward-deploys-and-seal-removal.md) (2026-09-26)
 - 날짜: 2026-08-20

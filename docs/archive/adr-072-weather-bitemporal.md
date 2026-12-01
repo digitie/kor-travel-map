@@ -1,4 +1,9 @@
-# ADR-072: Weather bitemporal 사실과 current summary
+# Weather bitemporal 사실과 current summary — 설계 문서
+
+> 이 문서는 대체된 **ADR-072**의 세부 기록이다. 결정의 요지와 대체 관계는 [ADR-072](../adr/072-weather-bitemporal.md)에 있고, 이 문서는 기록용이며 더 고치지 않는다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-072 결정 N`·`ADR-072 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: Weather bitemporal 사실과 current summary
 
 - **상태**: superseded by ADR-104/105 (2026-10-01 — Map에서 날씨 기능 제거)
 - **날짜**: 2026-07-18

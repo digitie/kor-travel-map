@@ -3,7 +3,7 @@
 - 상태: proposed — 배포 뒤 확인 질의가 기대값이면 accepted
 - 날짜: 2026-11-29
 - 결정자: Claude(설계·구현)
-- 관계: ADR-125, ADR-126, ADR-128
+- 관계: ADR-125, ADR-126
 - 설계 문서: [대표 원천 base field 쓰기 — 설계 문서](../architecture/representative-source-base-fields.md) — 세부 스펙·
   구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 기존 설계 문서:
   [대표 원천 base 추적 runbook](../runbooks/representative-source-base.md)
@@ -25,10 +25,15 @@ loser에 남아, 그 원천을 다시 적재하면 관측이 loser에만 쌓이�
   판정은 DB의 provider patch procedure 안에서 한다 — 대표가 아닌 원천의 관측은 base·effective 값과 row revision을
   건드리지 않는다. 원천이 하나인 Feature는 동작이 같다.
 - **다른 원천의 관측은 원천별로 보존하고, 대표가 바뀌면 그 관측으로 base를 다시 투영한다.** 방문 안내도 같다 — 대표
-  원천의 것이 Feature의 방문 안내이고 다른 원천의 것은 보조 목록이며 한 문서로 합치지 않는다. 재투영은 trigger에서 바로
-  하지 않고 대기열에 넣어, protocol gate를 쥔 writer가 자기 transaction 끝에서 비운다.
+  원천의 것이 Feature의 방문 안내이고 다른 원천의 것은 보조 목록이며 한 문서로 합치지 않는다. 예외로 관광사진 갤러리
+  이미지는 Feature 밖 파생 표에 두고 공개 읽기에서 대표 안내의 이미지 뒤에 잇는다
+  ([tourapi-extra-services.md](../etl/tourapi-extra-services.md) 결정 8). 보조 원천의 안내를 공개로 내는 규칙은 후속에서
+  정한다. 재투영은 trigger에서 바로 하지 않고 대기열에 넣어, protocol gate를 쥔 writer가 자기 transaction 끝에서 비운다.
 - **적재는 관측을 그 원천이 primary로 붙은 다른 Feature에도 보낸다.** 병합으로 연결이 옮겨진 원천의 갱신이 master에
   닿는다 — 받는 Feature에서 대표면 base가 되고 아니면 보조 관측으로 남는다.
+- **원천의 철회는 원천 entity에 영속하고, 모든 provider 철회 경로가 그것을 기록한다.** 병합된 Feature는 철회되지 않은,
+  활성 dataset의 다른 primary가 남아 있는 동안만 남긴다. 철회는 그보다 늦은 관측만 푼다(종전 ADR-128의 2026-11-29 개정 2 —
+  [hiking-course-etl.md](../etl/hiking-course-etl.md)).
 
 ## 검토한 대안과 트레이드오프
 

@@ -4,7 +4,7 @@
 > 본문은 원문 그대로이며 `결정 N`·`§N` 번호와 절 제목도 그대로다 — 코드·문서의 `ADR-076 …` 인용은 이 문서를 가리킨다. 본문의 "이 ADR"은 이 문서를 뜻하고, 상태 표기는 옮길 당시의 기록이다.
 > 옮겼다고 결정의 효력이 바뀌지는 않는다. 이 문서는 옮긴 날 기준 기록이며 더 고치지 않는다 — 규칙·스펙의 현행 정본은 [ADR-102](../adr/102-migrate-forward-deploys-and-seal-removal.md)이고 변경도 거기에 쓴다.
 
-- 상태: superseded by [ADR-094](../adr/094-c7-pinned-runtime-generation-attestation.md)
+- 상태: superseded by [ADR-094](adr-094-c7-pinned-runtime-generation-attestation.md)
   (2026-08-20 — C7 신뢰 경계가 pinned runtime generation v5 + rebuild journal v7로 옮겨졌다)
 - 날짜: 2026-07-19
 - 결정자: human, AI agent
