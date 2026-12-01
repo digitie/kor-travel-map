@@ -1,9 +1,14 @@
-# ADR-102 — 배포는 마이그레이션 전진이다: DB를 보존하고, 배포 봉인과 attestation 체인을 걷어낸다
+# 마이그레이션 전진 배포 — 설계 문서
+
+> 이 문서는 **ADR-102**의 세부 설계다. 결정과 상태는 [ADR-102](../adr/102-migrate-forward-deploys-and-seal-removal.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-102 결정 N`·`ADR-102 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: 배포는 마이그레이션 전진이다: DB를 보존하고, 배포 봉인과 attestation 체인을 걷어낸다
 
 - 상태: Accepted (2026-09-26)
 - 결정자: human(소유자), AI agent
-- 관계: [ADR-094](094-c7-pinned-runtime-generation-attestation.md)를 대체한다.
-  [ADR-101](101-single-baseline-revision-400.md)의 전제("운영 중 아님·데이터 보존 없음")와
+- 관계: [ADR-094](../adr/094-c7-pinned-runtime-generation-attestation.md)를 대체한다.
+  [ADR-101](../adr/101-single-baseline-revision-400.md)의 전제("운영 중 아님·데이터 보존 없음")와
   "다시 접을 때" 절차를 대체한다 — baseline `400` 자체는 유지한다.
   건너편은 kor-travel-docker-manager ADR-51이다.
 

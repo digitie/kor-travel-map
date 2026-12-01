@@ -1,4 +1,9 @@
-# ADR-104: Map은 KMA(기상청)를 적재하지 않는다 — KMA는 kor-travel-weather가 소유한다
+# Map의 KMA 적재 제거 — 설계 문서
+
+> 이 문서는 **ADR-104**의 세부 설계다. 결정과 상태는 [ADR-104](../adr/104-map-does-not-load-kma.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-104 결정 N`·`ADR-104 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: Map은 KMA(기상청)를 적재하지 않는다 — KMA는 kor-travel-weather가 소유한다
 
 - 상태: accepted (2026-10-01, 소유자 결정)
 - 관련: ADR-010(weather 두 축, 이관 문서), ADR-045(Dagster code location), ADR-088(operation 카탈로그

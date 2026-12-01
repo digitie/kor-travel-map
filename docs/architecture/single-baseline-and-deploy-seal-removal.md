@@ -1,8 +1,13 @@
-# ADR-101 — `300`~`313`을 단일 baseline revision `400`으로 접고, 배포 봉인을 걷어낸다
+# 단일 baseline revision `400`과 배포 봉인 제거 — 설계 문서
+
+> 이 문서는 **ADR-101**의 세부 설계다. 결정과 상태는 [ADR-101](../adr/101-single-baseline-revision-400.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-101 결정 N`·`ADR-101 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: `300`~`313`을 단일 baseline revision `400`으로 접고, 배포 봉인을 걷어낸다
 
 - 상태: Accepted (2026-09-23)
 - 부분 대체: "운영 중 아님·데이터 보존 없음" 전제와 "다시 접을 때" 절차는
-  [ADR-102](102-migrate-forward-deploys-and-seal-removal.md)로 superseded (2026-09-26)
+  [ADR-102](../adr/102-migrate-forward-deploys-and-seal-removal.md)로 superseded (2026-09-26)
 - 관련: ADR-090(역할 분리), ADR-100(단일 LOGIN), ADR-099(curation seal)
 
 ## 결정
