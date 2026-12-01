@@ -31,6 +31,9 @@ Feature 의미 쓰기는 전역 잠금 아래에서 직렬화된다(ADR-111). �
 - **provider tracking 쓰기는 확정과 장부로 가른다.** 확정(seal·root 완결·권위 finish)은 P를 배타로 잡은 뒤 pipeline
   lineage(L)를 잡고, 장부(ensure·시도 기록·실패/취소 종결)는 L만 잡는다. L 뒤에 P를 새로 잡지 않는다. 확정이 P를 쥔
   동안에도 장부 쓰기는 P에서 기다리지 않고 L에서만 직렬화된다.
+- **API 응답이 여러 SELECT로 이루어지면 한 DB image를 본다.** 관련 조회를 한 SQL로 합치거나, 첫 SELECT 전에 연 read-only
+  REPEATABLE READ transaction이 응답 전체를 감싼다. 이미 시작된 READ COMMITTED transaction 중간에서 isolation만 올리지
+  않는다. 별도 HTTP 페이지 사이의 같은 snapshot은 약속하지 않는다.
 
 ## 검토한 대안과 트레이드오프
 
