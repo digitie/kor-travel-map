@@ -1334,7 +1334,7 @@ export interface components {
             cluster?: components["schemas"]["ClusterMeta"] | null;
             /** Duration Ms */
             duration_ms: number;
-            /** @description 적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 채운다 (현재 `GET /v1/features/in-bounds`). 그 밖에는 null. */
+            /** @description 적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 있다(현재 `GET /v1/features/in-bounds`). 그 밖에는 키 자체가 없다. */
             feature_match?: components["schemas"]["FeatureMatchMeta"] | null;
             page?: components["schemas"]["PageMeta"] | null;
             /**
@@ -2832,7 +2832,7 @@ export interface operations {
                     "application/json": components["schemas"]["FeaturesInBoundsResponse"];
                 };
             };
-            /** @description 요청 값 오류 — bbox, 장소 속성, 선택자(`match`·`exclude` 문법·kind·분류 코드·개수 상한, 옛 `kind`·`category`와 혼용). `code`는 `VALIDATION_ERROR`이고 `details`에 사유별 키(`invalid_selectors`·`unknown_kinds`·`unknown_categories`·`max_items`/`received`·`conflicting_parameters`)가 실린다. */
+            /** @description 요청 값 오류 — bbox, 장소 속성, 선택자(`match`·`exclude` 문법·kind·분류 코드·개수·길이 상한, 옛 `kind`·`category`와 혼용). `code`는 `VALIDATION_ERROR`이고 `details`에 사유별 키가 실린다: `invalid_selectors`·`unknown_kinds`·`unknown_categories`(값 목록), 개수 상한 `parameter`(`match`|`exclude`)·`max_items`·`received`, 길이 상한(25자, 원문은 되돌리지 않는다) `parameter`·`max_length`, 혼용 `conflicting_parameters`. */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -5,15 +5,15 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "8bc8e3d41d91b7b8f6743ea1b681ef2233bbe3d9672ce3389320d03ca7013f70"
+      "sha256": "13b4231b8c964812f0dbad44ecf496bde4d232f0ae52f705267506d214f6b096"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "94bef0767c06200c00abc4df01d6aa3b76f9e323e52a0a3e9f0ae8fde7b1faf9"
+      "sha256": "469b6476ffedfa6846a5832ed4bf7237289c5cee592688f1f430ebd01ab39a5b"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "6f63f10a7b59cd0cca2029fbe264100113c8a316599e292fc4774e69a4e3f2ff"
+      "sha256": "a96d7e4f4d7bca1bf489e7b3f1a5dc103f71409d01379e91736a2e0c6ade3312"
     }
   },
   "revisions": [
@@ -300,7 +300,7 @@
     {
       "date": "2026-12-01",
       "task": "ADR-134 in-bounds 선택자 match·exclude",
-      "change": "baseline sha256 재고정(user·service·admin). 공개 `GET /v1/features/in-bounds`에 선택 반복 query `match`·`exclude`(선택자 `<kind>`·`<kind>:<8자리 분류 코드>`, OR·제외 우선, 각 16, 코드에서 검증해 422 `VALIDATION_ERROR` + `details`)를 더하고 422 응답 설명과 옛 `kind`·`category` 설명(혼용 422)을 고쳤다. 공유 `Meta`에 선택 필드 `feature_match`(`FeatureMatchMeta{match, exclude}`, 기본 null)를 더해 세 표면 bytes가 모두 바뀌었다. 기존 필드·경로·옛 파라미터 동작 불변(섞기만 422). PinVi user·service·admin exact 재vendor 대상이다(Map PR-1 머지 커밋 기준 PinVi PR-2a)."
+      "change": "baseline sha256 재고정(user·service·admin). 공개 `GET /v1/features/in-bounds`에 선택 반복 query `match`·`exclude`(선택자 `<kind>`·`<kind>:<8자리 분류 코드>`, OR·제외 우선, 각 16·25자, 코드에서 검증해 422 `VALIDATION_ERROR` + `details`)를 더하고 422 응답 설명과 옛 `kind`·`category` 설명(혼용 422)을 고쳤다. 공유 `Meta`에 선택 필드 `feature_match`(`FeatureMatchMeta{match, exclude}`)를 더해 세 표면의 스키마 bytes가 바뀌었다 — 값이 없으면 키 자체를 내지 않으므로 선택자를 보내지 않은 요청과 다른 모든 operation의 **응답 값은 main과 같다**. 기존 필드·경로·옛 파라미터 동작 불변(섞기만 422). PinVi user·service·admin exact 재vendor 대상이다(Map PR-1 머지 커밋 기준 PinVi PR-2a)."
     }
   ],
   "surfaces": {
@@ -575,8 +575,8 @@
         },
         {
           "operation": "GET /v1/features/in-bounds",
-          "detail": "선택 반복 query `match`·`exclude`(ADR-134 선택자, OR·제외 우선, 분류 코드는 하위 분류 전체) + 응답 `meta.feature_match`(`FeatureMatchMeta{match, exclude}` — 선택자를 보낸 요청에서만, 중복 제거·코드포인트 순 원문) + 422 `details`(`invalid_selectors`·`unknown_kinds`·`unknown_categories`·`max_items`/`received`·`conflicting_parameters`). 옛 `kind`·`category`와 섞으면 422",
-          "basis": "ADR-134: additive query·필드 — 선택자 없는 요청은 오늘과 같다(SQL Filter 동일, EXPLAIN 시험). 공유 `Meta.feature_match`는 다른 operation에서는 항상 null"
+          "detail": "선택 반복 query `match`·`exclude`(ADR-134 선택자, OR·제외 우선, 분류 코드는 하위 분류 전체) + 응답 `meta.feature_match`(`FeatureMatchMeta{match, exclude}` — 선택자를 보낸 요청에서만 키가 있다, 중복 제거·코드포인트 순 원문) + 422 `details`(`invalid_selectors`·`unknown_kinds`·`unknown_categories`·`parameter`+`max_items`/`received`·`parameter`+`max_length`·`conflicting_parameters`). 옛 `kind`·`category`와 섞으면 422",
+          "basis": "ADR-134: additive query·필드 — 선택자 없는 요청은 응답 bytes와 SQL Filter가 오늘과 같다(API 시험·EXPLAIN 시험). 다른 operation의 응답에는 `meta.feature_match` 키가 없다"
         }
       ],
       "deferred": [
@@ -792,8 +792,8 @@
         },
         {
           "operation": "POST /v1/features/batch",
-          "detail": "공유 `Meta`에 선택 필드 `feature_match`(`FeatureMatchMeta | null`, 기본 null) — service operation에서는 채우지 않는다",
-          "basis": "ADR-134: `Meta`는 모든 표면이 공유한다 — additive, service 응답 값 불변"
+          "detail": "공유 `Meta` 스키마에 선택 필드 `feature_match`(`FeatureMatchMeta`) — service operation은 이 키를 내지 않는다",
+          "basis": "ADR-134: `Meta`는 모든 표면이 공유한다 — 스키마만 additive, service 응답 값 불변(키 생략)"
         }
       ],
       "deferred": [
@@ -1293,7 +1293,7 @@
         },
         {
           "operation": "GET /v1/features/in-bounds",
-          "detail": "user 표면과 같은 `match`·`exclude` query·`meta.feature_match`·422 `details`. 공유 `Meta.feature_match`(기본 null)는 admin operation에서는 채우지 않는다",
+          "detail": "user 표면과 같은 `match`·`exclude` query·`meta.feature_match`·422 `details`. 공유 `Meta.feature_match`는 admin operation 응답에 나타나지 않는다(키 생략)",
           "basis": "ADR-134: additive — full-admin 산출물은 공개 operation을 포함한다"
         }
       ],

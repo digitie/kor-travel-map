@@ -97,7 +97,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-01 ADR-134 — in-bounds 선택자 match·exclude와 공유 Meta.feature_match
     # (user·service·admin 재고정), schema_changes user·service·admin 1건씩.
     "openapi-diff-v1.json": (
-        "460ef80a6d8dc4014e5d198f6987b6287a996a2c960bf8a34b4d82b312a66bcc"
+        "b7ebf4071babc2de7e33473b598ebac8c259d6b4952c7c85304c63272617bc6d"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -129,7 +129,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-01 ADR-134 — in-bounds 선택자·Meta.feature_match로 user·service·full 지문 갱신
     # (pending 유지).
     "consumer-rollout-v1.json": (
-        "e8845ca966647db4be77947d7967bef4cec09da5420744b996c8ffc546a35485"
+        "a48bbc2da27fa77e007a60c3b6d9a7bd362698f48ddbd7cde7ba9e017c804534"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"
