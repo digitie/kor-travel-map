@@ -3,7 +3,7 @@
 - 상태: proposed — 마지막 이행 단계가 배포되면 accepted
 - 날짜: 2026-10-23
 - 결정자: 소유자(방향), Claude(문서)
-- 관계: ADR-105, ADR-106, ADR-109, ADR-113, ADR-120, ADR-122
+- 관계: ADR-105, ADR-106, ADR-109, ADR-120
 - 설계 문서: [weather·transport 현재·예보 상태(Valkey) — 설계 문서](../architecture/weather-transport-valkey-state.md) —
   세부 스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 코드가 인용하는 `D1`~`D7`·
   `W0`~`W8` 번호도 그 문서의 것이다.

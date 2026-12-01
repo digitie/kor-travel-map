@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-08-06
 - 결정자: human, AI agent
-- 관계: ADR-018, ADR-070, ADR-090, ADR-099, ADR-102, ADR-105
+- 관계: ADR-018, ADR-070, ADR-090, ADR-102, ADR-105
 - 설계 문서: [kind별 typed subtype 분해와 배타 arc — 설계 문서](../architecture/typed-feature-subtypes.md) — 세부 스펙·
   구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
 
@@ -29,7 +29,7 @@ DTO 계층에서 kind와 상세 모델의 일치를 강제했지만 **DB는 그 
   subtype 하나에만 있고 subtype 행이 있는 동안 core의 kind는 바뀌지 못한다.
 - **선·면 geometry의 정본은 core가 아니라 route/area 쪽에 있다. point 좌표는 subtype으로 내리지 않고 core에 둔다.**
   geometry가 필수인 kind와 없어야 하는 kind가 술어가 아니라 테이블 구조로 갈린다(route geometry는 뒤에 보조 relation으로
-  옮겼고 같은 불변식을 FK로 지킨다 — ADR-099).
+  옮겼고 같은 불변식을 FK로 지킨다 — [종전 ADR-099](../architecture/curation-seal-fold-and-route-geometry.md)).
 
 ## 검토한 대안과 트레이드오프
 

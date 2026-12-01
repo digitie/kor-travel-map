@@ -29,8 +29,8 @@ projection을 한 행에 함께 보관했다. 한편 ADR-063이 도입한 collec
   소유한다.
 - **쓰기는 이름 붙은 command로만 한다.** 후보 refresh, 승격·거절, collection import와 수동 item 변경, merge에 따른 대상
   이동은 각각 정해진 repository/DB command만 수행하고, runtime의 raw DML은 후보 lifecycle과 collection membership에 허용하지
-  않는다. writer 사이의 잠금 순서도 이 계약의 일부로 고정하며 교착 재시도는 그 순서를 대신하지 않는다 — Feature마다 잡던
-  advisory fence는 ADR-111이 전역 gate 하나로 바꿨다.
+  않는다. writer 사이의 잠금 순서도 이 계약의 일부로 고정하며 교착 재시도는 그 순서를 대신하지 않는다 — 대량 writer가
+  Feature마다 잡던 advisory fence는 ADR-111이 전역 gate 하나로 바꿨다.
 
 ## 검토한 대안과 트레이드오프
 

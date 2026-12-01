@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-10-13
 - 결정자: 소유자(설계 승인), Claude
-- 관계: kor-travel-geo ADR-069, ADR-080, ADR-081, ADR-098, ADR-106, ADR-108, ADR-116
+- 관계: kor-travel-geo ADR-069, ADR-081, ADR-098, ADR-106
 - 설계 문서: [geo 주소 데이터셋 릴리스 감지·재지오코딩 — 설계 문서](../etl/geo-dataset-release-regeocoding.md) — 세부 스펙·
   구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 기존 설계 문서:
   [코딩용 상세](../etl/address-geocoding.md), [운영 runbook](../runbooks/geo-release-regeocode.md)

@@ -3,15 +3,16 @@
 - 상태: superseded by ADR-102
 - 날짜: 2026-08-20
 - 결정자: human, AI agent
-- 관계: ADR-076, ADR-079, ADR-102
+- 관계: ADR-102
 - 설계 문서: [C7 신뢰 경계(pinned runtime generation v5 + rebuild journal v7) — 설계 문서](../archive/adr-094-c7-pinned-runtime-generation-attestation.md) —
   세부 스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
 
 ## 맥락
 
 C7 production live runner와 관리자 feature live acceptance runner의 attested input은 compatible-pair manifest(v4)였다.
-ADR-076이 그 manifest에 Map runtime image 넷의 provenance를 결박했고, ADR-079는 거기에 OpenAPI digest를 더하자는 승격
-제안을 기각했다.
+[종전 ADR-076](../archive/adr-076-c6c-manifest-v4-map-runtime-provenance.md)이 그 manifest에 Map runtime image 넷의
+provenance를 결박했고, [종전 ADR-079](../archive/adr-079-openapi-digest-not-pinned-in-compatible-pair.md)는 거기에 OpenAPI
+digest를 더하자는 승격 제안을 기각했다.
 
 그 뒤 Manager가 파괴적 재구축 transaction을 도입하면서 다른 계보의 문서 둘이 생겼다 — 고정된 runtime 세대 manifest와
 재구축 journal이다. pair manifest에 필드를 더한 것이 아니라 재구축 transaction이 소유하는 별도 산출물이다. acceptance를
@@ -41,7 +42,7 @@ ADR-076이 그 manifest에 Map runtime image 넷의 provenance를 결박했고, 
   순증이다. 정확성이 첫째라 바꿨다.
 - **v4와 새 문서를 함께 받기** — 어느 쪽이 정본인지가 실행 시점 환경변수에 따라 갈린다. 단일 정본을 위해 호환 경로를 두지
   않았다.
-- **pair manifest에 OpenAPI digest를 더하기** — ADR-079가 기각한 안이고 그 판단(OpenAPI 결박은 receipt·contract 계층이
+- **pair manifest에 OpenAPI digest를 더하기** — [종전 ADR-079](../archive/adr-079-openapi-digest-not-pinned-in-compatible-pair.md)가 기각한 안이고 그 판단(OpenAPI 결박은 receipt·contract 계층이
   소유한다)은 유지한다. 이 결정은 그 필드를 되살리지 않고 manifest 계보 자체를 바꾼다.
 
 ## 결과

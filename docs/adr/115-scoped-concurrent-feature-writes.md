@@ -3,7 +3,7 @@
 - 상태: accepted — ADR-117이 부분 대체
 - 날짜: 2026-10-23
 - 결정자: 사용자(설계 요청), Codex(설계)
-- 관계: ADR-074, ADR-091, ADR-097, ADR-098, ADR-099, ADR-108, ADR-109, ADR-111, ADR-114, ADR-117
+- 관계: ADR-074, ADR-097, ADR-098, ADR-109, ADR-111, ADR-114, ADR-117
 - 설계 문서: [데이터셋·지역 쓰기 범위와 Feature 병합 충돌 분리 — 설계 문서](../architecture/scoped-concurrent-feature-writes.md) —
   세부 스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
 

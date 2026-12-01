@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-08-06
 - 결정자: human, AI agent
-- 관계: ADR-063, ADR-069, ADR-075, ADR-096
+- 관계: ADR-063, ADR-069, ADR-075
 - 설계 문서: [provider dataset operation과 observation head — 설계 문서](../architecture/provider-dataset-operation-and-observation-model.md) —
   세부 스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
 
@@ -19,7 +19,7 @@ catalog가 여전히 (provider, dataset) 쌍의 정본으로 남고, 같은 원�
 - **실행할 수 있는 operation과 그 scope도 DB 카탈로그가 소유한다.** dataset 행은 identity·활성 상태·표시/원천 metadata와
   "무엇을 산출하는가"만 갖고, 실행은 operation 행과 scope 행으로 정규화한다. 실행 identity는 (dataset, scope, operation)
   세 값이며 sync 상태, job·요청의 member, offline upload가 그 행을 FK로 가리킨다. 코드 registry는 operation key에
-  handler를 묶을 뿐 dataset·쌍·capability의 정본이 아니다. 카탈로그 행은 migration이 넣고(식별은 자연키 — ADR-096), 켜진
+  handler를 묶을 뿐 dataset·쌍·capability의 정본이 아니다. 카탈로그 행은 migration이 넣고(식별은 자연키 — [종전 ADR-096](../architecture/catalog-identity-natural-key.md)), 켜진
   operation 집합과 handler 집합이 정확히 같은지 검증한다.
 - **비활성 dataset에는 쓰지 못하고, 그 판정은 DB가 한다.** 비활성 dataset을 가리키는 정본 child·membership의 쓰기와 소유
   이전을 공용 DB trigger가 거부하며 우회 경로를 두지 않는다.

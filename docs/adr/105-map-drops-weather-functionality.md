@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-10-01
 - 결정자: 소유자
-- 관계: ADR-088, ADR-089, ADR-102, ADR-104, ADR-114
+- 관계: ADR-088, ADR-102, ADR-104, ADR-114
 - 설계 문서: [Map의 날씨 기능 제거 — 설계 문서](../architecture/weather-functionality-removal.md) — 세부 스펙·구현 기록의 정본.
   이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
 

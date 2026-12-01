@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-11-10
 - 결정자: 소유자
-- 관계: ADR-009, ADR-048, ADR-067, ADR-092, ADR-098, ADR-111, ADR-115, ADR-116
+- 관계: ADR-009, ADR-048, ADR-067, ADR-092, ADR-098, ADR-111, ADR-115
 - 설계 문서: [MCST 테마 목록의 장소 속성화 — 설계 문서](../architecture/mcst-theme-lists-as-place-attributes.md) — 세부
   스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 기존 설계 문서:
   [장소 테마 속성 — MCST 테마 목록을 master Feature의 속성으로](../architecture/place-theme-attributes.md) — 데이터 모델·

@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-07-31
 - 결정자: 사용자 + Codex
-- 관계: ADR-065, ADR-074
+- 관계: ADR-074
 - 설계 문서: [cache target generation·pull outbox 전파 — 설계 문서](../architecture/cache-target-generation-outbox-protocol.md) —
   세부 스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 기존 설계 문서:
   [cache target generation outbox runbook](../runbooks/cache-target-generation-outbox.md)
@@ -32,7 +32,7 @@ PinVi는 DB도 배포 단위도 따로다. 두 서비스의 쓰기를 한 transa
   checksum이 양쪽에서 맞은 뒤에만 다시 켠다.
 - **PinVi는 ServiceToken 전용 service 표면으로만 쓰고 읽는다.** admin route와 admin credential을 주지 않는다. token은
   역할별로 겹치지 않는 최소 권한으로 나눈다. 과거의 "PinVi service write 금지"는 이 표면에 한해 대체하고, admin의 ETag
-  계약(ADR-065)은 그대로 둔다.
+  계약([종전 ADR-065](../architecture/poi-target-causal-receipt-conditional-delete.md))은 그대로 둔다.
 
 ## 검토한 대안과 트레이드오프
 
