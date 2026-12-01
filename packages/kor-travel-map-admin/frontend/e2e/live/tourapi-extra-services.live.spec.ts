@@ -14,7 +14,9 @@ import type { components } from "../../src/api/types";
  *   fixture ETL 미리보기가 고캠핑 place(`gocamping` 안내·0306 분류)·두루누비 route
  *   (`walking_course`·`cycling_course`)를 그린다. 미리보기 POST는 fixture 변환뿐이다(DB 쓰기 없음).
  * - 적재된 두루누비 코스의 Feature 상세가 Route 패널에 route_type을 보인다.
- * - 적재된 고캠핑 캠핑장(휴장 포함)의 Feature 상세가 열리고 raw detail에 영업 상태가 있다.
+ * - 적재된 고캠핑 캠핑장(휴장 포함)의 Feature 상세가 열리고 raw detail에 영업 상태가 있다. 휴장 캠핑장은
+ *   원천 내용 검색(`q=휴장`, `search_scope=all`)으로 찾는다 — 시드는 이름에, 운영은 원천 `manage_status`에
+ *   "휴장"이 있어서 시드·운영 어느 쪽에서도 돈다.
  * - 공개 `GET /v1/features/{id}`: 관광사진이 관광 분류 place의 `visitor_info.images`에
  *   공공누리 제1유형으로 붙고, 같은 이름의 음식점에는 붙지 않는다.
  *
@@ -43,12 +45,17 @@ async function gridRow(page: Page, datasetKey: string): Promise<GridRow> {
   return row as GridRow;
 }
 
-async function featuresOf(page: Page, providerDatasetId: number): Promise<AdminFeatureItem[]> {
+async function featuresOf(
+  page: Page,
+  providerDatasetId: number,
+  extra: Record<string, string> = {},
+): Promise<AdminFeatureItem[]> {
   const params = new URLSearchParams({
     provider_dataset_id: String(providerDatasetId),
     page_size: "50",
     sort: "name",
     order: "asc",
+    ...extra,
   });
   const response = await page.request.get(`/api/proxy/v1/admin/features?${params}`);
   expect(response.status(), "GET /v1/admin/features").toBe(200);
@@ -128,14 +135,29 @@ test.describe("TourAPI 부가 서비스 — 적재된 Feature 상세", () => {
     const items = await featuresOf(page, row.provider_dataset_id);
     expect(items.length, "적재된 고캠핑 place").toBeGreaterThan(0);
     expect(items.every((item) => item.category.startsWith("0306"))).toBe(true);
-    const closed = items.find((item) => item.name.includes("휴장"));
-    expect(closed, "휴장 캠핑장도 목록에 있다(은퇴하지 않는다)").toBeTruthy();
-    await page.goto(`/features/${closed?.feature_id}`);
-    const detailView = page.getByTestId("feature-detail-view");
-    await expect(detailView).toBeVisible(TIMEOUT);
-    // Raw 섹션의 `detail` disclosure는 기본으로 열려 있다(RawDisclosure defaultOpen) — JSON 원문에
-    // 영업 상태 칸이 보인다.
-    await expect(detailView.getByText(/"manage_status": "휴장"/).first()).toBeVisible(TIMEOUT);
+    // 휴장은 원천 내용 검색으로 찾는다(시드는 이름, 운영은 원천 manage_status). active만 본다 —
+    // 휴장 캠핑장은 은퇴하지 않고 active로 남아야 한다.
+    const candidates = await featuresOf(page, row.provider_dataset_id, {
+      q: "휴장",
+      search_scope: "all",
+      lifecycle_state: "active",
+    });
+    expect(candidates.length, "휴장 캠핑장도 active로 남는다(은퇴하지 않는다)").toBeGreaterThan(0);
+    // "동절기 휴장" 같은 안내문에도 걸릴 수 있어 원천 영업 상태가 휴장인 첫 후보를 고른다.
+    // Raw 섹션의 `detail` disclosure는 기본으로 열려 있다(RawDisclosure defaultOpen).
+    const closedStatus = /"manage_status": "휴장"/;
+    let found = false;
+    for (const candidate of candidates.slice(0, 5)) {
+      await page.goto(`/features/${candidate.feature_id}`);
+      const detailView = page.getByTestId("feature-detail-view");
+      await expect(detailView).toBeVisible(TIMEOUT);
+      await expect(detailView.getByText(/"manage_status":/).first()).toBeVisible(TIMEOUT);
+      if ((await detailView.getByText(closedStatus).count()) > 0) {
+        found = true;
+        break;
+      }
+    }
+    expect(found, "후보 5개 안에 원천 영업 상태가 휴장인 캠핑장이 있다").toBe(true);
   });
 });
 
