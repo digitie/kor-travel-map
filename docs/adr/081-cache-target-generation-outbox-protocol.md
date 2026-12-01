@@ -21,15 +21,12 @@ PinVi는 DB도 배포 단위도 따로다. 두 서비스의 쓰기를 한 transa
 
 ## 결정
 
-- **전파는 Map transaction에 묶인 outbox와 PinVi의 pull·ACK다.** target 적용·삭제, 링크 교체, refresh 상태 전이와 그
-  결과 event는 같은 Map DB transaction에서 commit된다. Map은 PinVi에 callback을 push하지 않는다 — PinVi가 service
-  stream을 pull하고, 자기 DB에 반영을 commit한 뒤에만 ACK한다(at-least-once이고 중복은 소비자가 걸러 낸다). 한 stream
-  안에서는 앞선 event를 건너뛰지 않는다.
-- **순서의 정본은 Map이 소유하는 복구 세대(restore epoch)와 PinVi가 만드는 target 세대(source generation)다.** 같은 세대
-  안의 결과 event 순서는 Map이 매긴다. 자연키별 head와 tombstone을 target row와 따로 남겨, row가 삭제·재생성돼도 낮은
-  세대나 지난 복구 세대의 명령이 상태를 바꾸지 못한다. 전달 순번은 전달과 paging에만 쓴다. 복구 세대는 Map의 restore
-  fence만 올린다 — 복구(restore)한 쪽은 복원한 상태로 쓰거나 내보내기 전에 그 명령을 부르고, 소비는 고정 snapshot의
-  checksum이 양쪽에서 맞은 뒤에만 다시 켠다.
+- **전파는 Map transaction에 묶인 outbox와 PinVi의 pull·ACK다.** Map은 PinVi에 push하지 않고, PinVi가 stream을 당겨 자기
+  DB에 반영을 commit한 뒤에만 ACK한다.
+- **순서의 정본은 Map이 소유하는 복구 세대(restore epoch)와 PinVi가 만드는 target 세대(source generation)다.** 자연키별
+  head와 tombstone을 target row와 따로 남겨, 낮은 세대나 지난 복구 세대의 명령이 상태를 바꾸지 못한다.
+- **복구한 쪽은 복원한 상태로 쓰거나 내보내기 전에 Map의 restore fence를 부르고, 소비는 양쪽 checksum이 맞은 뒤에만 다시
+  켠다.**
 - **PinVi는 ServiceToken 전용 service 표면으로만 쓰고 읽는다.** admin route와 admin credential을 주지 않는다. token은
   역할별로 겹치지 않는 최소 권한으로 나눈다. 과거의 "PinVi service write 금지"는 이 표면에 한해 대체하고, admin의 ETag
   계약([종전 ADR-065](../architecture/poi-target-causal-receipt-conditional-delete.md))은 그대로 둔다.

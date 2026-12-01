@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-09-26
 - 결정자: 소유자, AI agent
-- 관계: ADR-090, ADR-094, kor-travel-docker-manager ADR-51
+- 관계: ADR-090, kor-travel-docker-manager ADR-51
 - 설계 문서: [마이그레이션 전진 배포 — 설계 문서](../architecture/migrate-forward-deploys.md) — 세부 스펙·구현 기록의 정본.
   이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
 
@@ -31,7 +31,7 @@ attestation은 두 번째 증명이었다. Manager가 이미 모든 컨테이너
 - **migration은 forward-only다.** downgrade는 없다. baseline 위에 쌓고, 실데이터 위에서 도는 것을 전제로 쓴다(잠금 시간,
   backfill). 다시 접는 것(재스쿼시)은 이미 head에 있는 운영 DB가 새 root로 stamp될 수 있을 때만 한다.
 - **배포와 런타임은 permit·영수증·attestation으로 자기를 증명하지 않고, 관측으로 확인한다.** Dagster storage one-shot은 멱등
-  관측만 남기고, 런타임은 기동 때 자기 신원을 증명하지 않으며, 운영 검증 러너의 attestation 체인을 걷어낸다(ADR-094 대체) —
+  관측만 남기고, 런타임은 기동 때 자기 신원을 증명하지 않으며, 운영 검증 러너의 attestation 체인을 걷어낸다([종전 ADR-094](../archive/adr-094-c7-pinned-runtime-generation-attestation.md) 대체) —
   러너는 핀된 revision의 평범한 체크아웃에서 돌고 그 기능 단언이 게이트다. 남는 확인은 Manager의 이미지 대조와 one-shot 뒤의
   DB 관측, 런타임의 head 확인이다. 런타임 head 확인은 API뿐 아니라 Dagster 런타임에도 기본으로 켠다.
 

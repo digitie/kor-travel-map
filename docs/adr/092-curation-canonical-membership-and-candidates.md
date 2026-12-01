@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-08-11
 - 결정자: human + Codex
-- 관계: ADR-063, ADR-069, ADR-071, ADR-111
+- 관계: ADR-063, ADR-069, ADR-071, ADR-111, ADR-115, ADR-117
 - 설계 문서: [큐레이션 membership과 자동 후보 — 설계 문서](../architecture/curation-membership-and-candidates.md) — 세부 스펙·
   구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 기존 설계 문서:
   [큐레이션 계약](../curated-features.md)(현행 계약),
@@ -30,7 +30,8 @@ projection을 한 행에 함께 보관했다. 한편 ADR-063이 도입한 collec
 - **쓰기는 이름 붙은 command로만 한다.** 후보 refresh, 승격·거절, collection import와 수동 item 변경, merge에 따른 대상
   이동은 각각 정해진 repository/DB command만 수행하고, runtime의 raw DML은 후보 lifecycle과 collection membership에 허용하지
   않는다. writer 사이의 잠금 순서도 이 계약의 일부로 고정하며 교착 재시도는 그 순서를 대신하지 않는다 — 대량 writer가
-  Feature마다 잡던 advisory fence는 ADR-111이 전역 gate 하나로 바꿨다.
+  Feature마다 잡던 advisory fence는 ADR-111이 전역 gate 하나로 바꿨고, 큐레이션 import와 item 명령은 그 순서의 맨 앞에서
+  protocol gate를 배타로 잡는다(ADR-117).
 
 ## 검토한 대안과 트레이드오프
 

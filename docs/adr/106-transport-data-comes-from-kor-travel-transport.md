@@ -3,7 +3,7 @@
 - 상태: accepted
 - 날짜: 2026-10-02
 - 결정자: 소유자
-- 관계: ADR-088, ADR-098, ADR-102, ADR-114, ADR-120, kor-travel-transport ADR-013
+- 관계: ADR-088, ADR-098, ADR-102, ADR-114, kor-travel-transport ADR-013
 - 설계 문서: [kor-travel-transport export 적재 — 설계 문서](../etl/kor-travel-transport-export-etl.md) — 세부 스펙·구현 기록의
   정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
 
@@ -18,7 +18,7 @@ Map이 transport에서 얻을 수 있는 것은 transport API로 바꾸고, 필�
 
 - **이 데이터의 수집은 kor-travel-transport가 맡고, Map은 그 상류 provider를 직접 부르지 않는다.** 여섯 dataset을 transport의
   내부 서비스 export에서 받고, provider 정체성은 transport 서비스(내부 원천)로 바꾸되 자연키는 그대로다. 받은 값을 어디에
-  두는지는 뒤 ADR이 바꿨다 — 현재 값은 메모리 DB 상태(ADR-114), 장소는 PG place(ADR-120)다.
+  두는지는 뒤 ADR이 바꿨다 — 현재 값은 메모리 DB 상태(ADR-114), 장소는 PG place([종전 ADR-120](../etl/transport-reference-places-etl.md))다.
 - **transport export 계약은 핀하지 않고 런타임 검증으로 지킨다.** export는 Map을 위해 있으므로 Map에 필드·모양이 필요하면
   transport API를 직접 바꾼다(같은 PR 쌍, 버전·호환 층·옛 모양 shim 없음). Map은 transport OpenAPI를 vendoring하거나
   revision으로 핀하지 않는다. 응답은 엄격히 검사하는 계약 모듈이 변환 입력으로 바꾸고, 어긋나면 run을 실패시킨다 — 내부

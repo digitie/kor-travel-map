@@ -22,13 +22,12 @@ Feature가 됐다.** 2026-11-10 중복 조사에서 무장애↔가족/영유아
 
 ## 결정
 
-- **테마 목록의 행은 목록마다 독립 Feature가 되지 않는다 — 한 물리 장소에 Feature 하나다.** 속성 목록(반려동물 동반·
-  무장애·가족/영유아 등)의 행은 장소의 속성 관측이다. 맞는 master Feature(MOIS·박물관 표준·TourAPI 등)가 있으면 속성으로
-  붙고 독립 Feature를 만들지 않는다. master가 없는 행은 목록과 무관한 MCST 장소 Feature 하나가 되고, 여러 목록의 같은
-  장소는 그 Feature 하나에 모여 속성만 늘어난다. 나중에 master가 생기면 그 master로 병합된다.
-- **속성은 별도 상태를 두지 않고 원천 연결(source link)에서 유도한다.** Feature에 걸린 primary·enrichment 연결의
-  원천(dataset·entity 유형)이 속성 catalog에 묶여 있으면 그 Feature가 그 속성을 가진다. Feature 행에 속성 값을 복제하지
-  않는다 — 병합·연결 이동·퇴역이 이미 연결을 다루므로 속성은 따라온다.
+- **한 물리 장소에는 Feature 하나이고, 장소의 속성은 별도 상태 없이 원천 연결(source link)에서 유도한다.** Feature에
+  걸린 primary·enrichment 연결의 원천(dataset·entity 유형)이 속성 catalog에 묶여 있으면 그 Feature가 그 속성을 가진다.
+  Feature 행에 속성 값을 복제하지 않는다 — 병합·연결 이동·퇴역이 이미 연결을 다루므로 속성은 따라온다.
+- **MCST 테마 목록의 행은 목록마다 독립 Feature가 되지 않는다.** 속성 목록(반려동물 동반·무장애·가족/영유아 등)의 행은
+  장소의 속성 관측이다. 맞는 master Feature(MOIS·박물관 표준·TourAPI 등)가 있으면 속성으로 붙고, master가 없는 행은 목록과
+  무관한 MCST 장소 Feature 하나가 되어 여러 목록의 같은 장소가 거기 모인다. 나중에 master가 생기면 그 master로 병합된다.
 
 ## 검토한 대안과 트레이드오프
 

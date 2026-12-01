@@ -27,9 +27,8 @@
   원천 연결 이동, 일반 loser 연쇄, provider Feature 은퇴는 하지 않는다. 수동 Feature가 은퇴하는 판정은 소비자가 해야 할
   참조 조치(재결합 또는 분리)를 불변 event로 남긴다.
 - **소비자 참조의 재결합은 Map이 소비자 DB를 고치지 않고, 소비자가 event를 당겨 가 자기 transaction에서 반영한 뒤 ack하는
-  protocol로 한다.** event 계약은 특정 소비자의 이름을 식별자·역할·환경변수·경로에 넣지 않는 service 계약이다. principal마다
-  한 worker가 가장 이른 미확인 event부터 순서대로 처리하고, ack와 구독 cursor는 append-only로 남는다. 이 protocol은 paired
-  cutover다 — 첫 소비자가 같은 명세를 vendoring해 durable worker와 격리된 paired 시험을 통과한 release에서만 켠다.
+  protocol로 한다.** 이 protocol은 paired cutover로만 켠다 — 첫 소비자가 같은 명세를 vendoring해 paired 시험을 통과한
+  release에서.
 
 ## 검토한 대안과 트레이드오프
 

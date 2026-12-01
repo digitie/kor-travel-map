@@ -26,8 +26,8 @@
   하나이고, pagination·parameter·응답 식별자 명명·오류 형식도 표면마다 따로 두지 않는다. 오류는 RFC 7807 problem+json으로
   낸다.
 - **외부에 나가는 `feature_id` 값은 바뀌지 않는다.** provider 재적재·사용자 편집·버전 승급·soft delete에도 같은 값이고,
-  정체성이 바뀌는 사건은 id 변경이 아니라 새 feature와 link로 모델링한다. 정본 identity와 응답 값의 형식은
-  ADR-068·ADR-083이 정한다.
+  정체성이 바뀌는 사건은 id 변경이 아니라 새 feature와 link로 모델링한다. 단서 하나: 정본 identity를 UUID로 옮기면서
+  응답 `feature_id` 값을 계획된 cutover로 한 번 바꿨다(ADR-083). 정본 identity와 응답 값의 형식은 ADR-068·ADR-083이 정한다.
 
 ## 검토한 대안과 트레이드오프
 

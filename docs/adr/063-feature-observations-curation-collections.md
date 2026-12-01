@@ -24,16 +24,10 @@ Feature 표는 물리 장소의 현재 정본이지만, provider 원천과 큐�
 - **Feature는 물리 장소의 정본으로 두고, 좌표가 같다는 이유만으로 병합하지 않는다.** 같은 건물 안의 서로 다른
   업소처럼 같은 좌표가 정상인 경우가 있다. 논리적으로 같은 장소라는 dedup 결정이 내려졌을 때만 master Feature로
   병합한다.
-- **provider entity와 payload version을 분리한다.** entity가 원천의 식별과 수명을 갖고, payload는 그 아래에 불변
-  이력으로 쌓인다. Feature와의 연결은 entity에 건다 — 같은 entity의 payload가 바뀌어도 연결은 늘지 않으며, 한
-  Feature에 primary 관측이 여럿일 수 있다. 현재 관측은 entity마다 하나이고 과거 payload는 별도 이력 조회로 낸다.
-  entity의 식별은 DB가 소유하는 provider dataset에 묶이고(ADR-069), 현재 관측을 가리키는 head는 따로 둔다(ADR-088).
-  관측 계보는 operator 표면이 낸다(ADR-073).
-- **큐레이션은 collection과 item으로 분리한다.** collection이 테마·제목·회차·출처·공개 범위를 갖고, item이 공식 항목과
-  기존 Feature의 선택적 연결을 갖는다. 같은 Feature는 여러 collection에 제한 없이 들어가고, 공식 항목은 Feature를
-  확정하지 못해도 버리지 않고 미연결로 저장한다. Feature 응답과 큐레이션 목록은 관련된 active membership을 모두
-  싣는다(공개 표면은 공개된 것만) — 대표 하나만 남기는 선택지는 두지 않는다. collection과 item은 소비자가 읽는
-  큐레이션 membership의 유일한 정본이고, source rule이 만든 자동 후보는 별도 수명으로 분리했다(ADR-092).
+- **provider entity와 payload version을 분리한다.** entity가 원천의 식별과 수명을 갖고 payload는 그 아래에 불변 이력으로
+  쌓이며, Feature와의 연결은 entity에 건다(현재 관측 head는 ADR-088, 관측 계보의 표면은 ADR-073).
+- **큐레이션은 collection과 item으로 분리하고, 이 둘이 소비자가 읽는 큐레이션 membership의 유일한 정본이다.** collection이
+  테마·출처·공개 범위를, item이 공식 항목과 기존 Feature의 선택적 연결을 갖는다(자동 후보의 분리는 ADR-092).
 
 ## 검토한 대안과 트레이드오프
 

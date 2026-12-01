@@ -24,6 +24,8 @@ Map DB는 공용 PostgreSQL instance 안에 있다(ADR-103). Feature 약 1만 2�
   잠금 수가 데이터 크기와 무관해진다. 단건 writer는 Feature별 잠금 바로 앞에서 같은 gate를 공유로 잡는다. "Feature 잠금
   앞에는 언제나 gate"라는 규칙 하나로 두고(방금 발급한 새 Feature에도 같다) 예외 목록을 만들지 않는다. 두 writer의
   Feature 집합이 겹치면 직렬화된다는 종전 보장은 그대로다 — 단건끼리는 공유라 서로 막지 않고 Feature별 잠금이 막는다.
+  적재기는 원천 수신과 지오코딩을 이 fence를 쥔 쓰기 transaction 밖에서 끝내고, fence는 쓰는 동안만 쥔다
+  ([snapshot-load-spool-then-write.md](../architecture/snapshot-load-spool-then-write.md)).
 - **한 transaction이 잡는 전역 잠금의 순서는 하나다.** protocol gate(P) → pipeline lineage(L) → curation import →
   Feature·curation 의미 쓰기 fence → 전역 gate → Feature별 잠금 → curation catalog 쓰기 순이다. 공유로 든 gate를 같은
   transaction에서 배타로 올리지 않는다. SQL 루틴(중첩 호출과 trigger 포함)과 Python 호출이 모두 이 순서를 따르고,

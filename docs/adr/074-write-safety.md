@@ -19,6 +19,9 @@ lifecycle이 더 불명확해진다.
   키와 정규화한 요청 본문의 지문, 최초 결과를 저장하는 append-only ledger를 둔다. 같은 키에 같은 본문이 오면 최초
   결과를 그대로 돌려주고, 다른 본문이 오면 충돌로 거부한다. 같은 범위의 실행을 하나로 막는 업무 single-flight와 HTTP
   재시도의 replay는 서로 다른 책임으로 둔다.
+- **관리자 쪽 command는 공용 command 저장소 하나에 기록하고, 네트워크 재시도가 가능한 command는 빠짐없이 분류한다.**
+  공용 저장소는 호출 주체·operation·멱등 키·정규화한 요청 지문을 바뀌지 않는 claim으로, 최초 terminal 결과를
+  append-only로 남긴다. DB 안에서 끝나는 command는 업무 변경과 claim·결과를 한 transaction에 둔다.
 - **mutable resource는 단조 revision과 조건부 쓰기로 지킨다.** 쓰기는 편집을 시작할 때 본 revision을 조건으로 보내야
   하고, 조건이 없거나 낡았으면 거부한다. 소비자는 편집을 시작한 snapshot을 바뀌지 않는 편집 기준으로 보존한다 — 쓰기
   직전에 최신 revision을 다시 읽어 기준을 자동으로 바꾸지 않는다.
@@ -27,8 +30,9 @@ lifecycle이 더 불명확해진다.
 
 ## 검토한 대안과 트레이드오프
 
-- **하나의 범용 ledger로 합치기** — lifecycle이 더 불명확해진다. resource의 lifecycle에 맞는 안전장치를 domain이
-  소유해야 replay 결과와 동시성의 뜻이 분명하다. 기각.
+- **모든 재시도 안전장치를 하나의 범용 ledger로 합치기** — lifecycle이 더 불명확해진다. resource의 lifecycle에 맞는
+  안전장치(revision·outbox·세대)는 domain이 소유해야 replay 결과와 동시성의 뜻이 분명하다. 기각 — 관리자 command의 멱등
+  claim·결과를 모으는 공용 저장소는 이것과 별개로 둔다.
 - **낡은 쓰기가 거부된 뒤 자동 재시도·자동 rebasing** — 금지했다. admin UI는 작성 중인 초안과 실패한 편집 기준을
   보존하고, 운영자가 최신 snapshot을 명시적으로 다시 불러왔을 때만 편집 기준을 바꾼다.
 - **쓰기 경로에서 원격 소비자의 성공을 기다리기** — 하지 않는다. revision은 lost update를, outbox는 dual-write를 따로
