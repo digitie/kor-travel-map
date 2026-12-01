@@ -2026,6 +2026,30 @@ def is_known_category_code(code: str | PlaceCategoryCode) -> bool:
     return text_code in PLACE_CATEGORY_BY_CODE
 
 
+def category_subtree_prefix(code: str | PlaceCategoryCode) -> str:
+    """``code``와 그 하위 분류 전체가 공유하는 접두(``code[:2*depth]``)를 돌려준다(ADR-134).
+
+    ``02010000`` → ``0201``, ``01000000`` → ``01``. 저장된 분류가 이 접두로 시작하면 ``code``의
+    하위 분류다(카탈로그 밖 코드 포함 — 코드 체계 ``AABBCCDD`` 자체로 판정한다). 깊이는 카탈로그
+    에서 읽는다. 활성·비활성을 가리지 않는다.
+
+    예외:
+        ValueError: 카탈로그에 없는 코드이거나 깊이 0(``00000000`` 미분류) 코드일 때. 깊이 0의
+            "하위 분류 전체"는 정의되지 않는다.
+
+    검색 순위·지역 검색의 private ``_category_prefix`` 두 개와 깊이 1 이상에서 같은 값을 낸다
+    (``tests/unit/test_feature_match.py``가 카탈로그를 순회해 고정한다).
+    """
+
+    text_code = code.value if isinstance(code, PlaceCategoryCode) else str(code)
+    category = PLACE_CATEGORY_BY_CODE.get(text_code)
+    if category is None:
+        raise ValueError(f"unknown category code: {text_code!r}")
+    if category.depth < 1:
+        raise ValueError(f"category code has no subtree (depth 0): {text_code!r}")
+    return category.code[: 2 * category.depth]
+
+
 def mapbox_maki_icon_for_category(code: str | PlaceCategoryCode) -> str:
     """``code``에 대응하는 Mapbox Maki icon 이름을 반환한다.
 

@@ -28,6 +28,7 @@ from kortravelmap.infra import (
     feature_repo,
     public_views_repo,
 )
+from kortravelmap.infra.feature_repo import feature_match_binds
 from kortravelmap.infra.poi_cache_target_repo import upsert_poi_cache_target
 from tests.integration._subtype_seed import seed_feature_subtype
 from tests.integration.perf_gate import explain_plan, index_names
@@ -535,6 +536,7 @@ async def test_public_bbox_geometry_arms_use_ready_partial_indexes(
             "categories": None,
             "providers": None,
             "attributes": None,
+            **feature_match_binds(),
             "cursor_feature_id": None,
             "limit": 100,
             "price_stale_hide_days": 4,
@@ -562,6 +564,7 @@ async def test_public_bbox_geometry_arms_use_ready_partial_indexes(
             "categories": None,
             "providers": None,
             "attributes": None,
+            **feature_match_binds(),
             "cursor_feature_id": None,
             "limit": 100,
             "price_stale_hide_days": 4,

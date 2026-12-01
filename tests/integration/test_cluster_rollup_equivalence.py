@@ -22,7 +22,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import text
 
+from kortravelmap.core.feature_match import parse_feature_match
 from kortravelmap.infra import feature_repo
+from kortravelmap.infra.feature_repo import feature_match_binds
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -216,6 +218,15 @@ _KIND_FILTERS: tuple[list[str] | None, ...] = (
     ["place"],
 )
 
+# ADR-134 선택자 — 오라클 SQL(공개 view 별칭 ``f``)과 좁은 표(별칭 ``cluster_point``)가 같은 조각으로
+# 같은 답을 내는지 본다. 첫 판은 route를 포함해 geometry 갈래, 둘째는 point 전용 갈래를 탄다.
+# seed 분류는 ``06020000``·``02000000``(route/area/notice 포함)이다.
+_SELECTOR_FILTERS: tuple[tuple[list[str] | None, list[str] | None], ...] = (
+    (["route", "place:02000000"], None),
+    (["place", "notice"], ["place:06020000"]),
+    (None, ["area", "notice:06020000"]),
+)
+
 
 async def _seed(session: AsyncSession) -> None:
     await session.execute(text("SELECT setseed(0.1010)"))
@@ -277,7 +288,10 @@ async def _assert_same(session: AsyncSession, *, label: str) -> int:
     compared = 0
     for unit, code_col in _UNITS.items():
         for bbox in _BBOXES:
-            for kinds in _KIND_FILTERS:
+            filters = [(kinds, None) for kinds in _KIND_FILTERS] + [
+                (None, parse_feature_match(match, exclude)) for match, exclude in _SELECTOR_FILTERS
+            ]
+            for kinds, feature_match in filters:
                 params: dict[str, Any] = {
                     **bbox,
                     "kinds": kinds,
@@ -285,6 +299,7 @@ async def _assert_same(session: AsyncSession, *, label: str) -> int:
                     "categories": ["06020000"] if kinds == ["place", "route"] else None,
                     "providers": None,
                     "attributes": None,
+                    **feature_match_binds(feature_match),
                     "limit": 2000,
                 }
                 legacy = _normalized(
@@ -311,9 +326,11 @@ async def _assert_same(session: AsyncSession, *, label: str) -> int:
                         kinds=kinds,
                         categories=params["categories"],
                         limit=2000,
+                        feature_match=feature_match,
                     )
                 }
-                where = f"{label} unit={unit} bbox={bbox} kinds={kinds}"
+                selectors = feature_match.echo() if feature_match is not None else None
+                where = f"{label} unit={unit} bbox={bbox} kinds={kinds} selectors={selectors}"
                 for candidate in (current, served):
                     assert {k: v[0] for k, v in candidate.items()} == {
                         k: v[0] for k, v in legacy.items()
@@ -415,6 +432,7 @@ async def test_cluster_planner_setting_switches_to_hash_aggregate(
                 "categories": None,
                 "providers": None,
                 "attributes": None,
+                **feature_match_binds(),
                 "limit": 2000,
             },
         )
@@ -512,6 +530,7 @@ async def test_cluster_reused_prepared_statement_stays_custom_plan(
         "categories": None,
         "providers": None,
         "attributes": None,
+        **feature_match_binds(),
         "limit": 2000,
     }
     order = compiled.positiontup or []

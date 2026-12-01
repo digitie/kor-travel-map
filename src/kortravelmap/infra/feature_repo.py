@@ -87,6 +87,7 @@ from kortravelmap.core.exceptions import (
     FeatureSearchCursorTamperedError,
     FeatureSearchCursorVersionUnsupportedError,
 )
+from kortravelmap.core.feature_match import FeatureMatch
 from kortravelmap.core.providers import normalize_provider_name
 from kortravelmap.core.search_name import LATIN_BRACKET_NAME_PATTERN
 from kortravelmap.core.search_region import (
@@ -1476,13 +1477,121 @@ def place_attribute_codes_sql(feature_alias: str, *, public_only: bool = True) -
     )"""
 
 
+#: ``_feature_match_filter_sql``의 바인드 이름 전부. ``feature_match_binds``가 이 키를 모두 채운다.
+FEATURE_MATCH_BIND_NAMES: Final[tuple[str, ...]] = (
+    "whole_kinds",
+    "cat_prefixes",
+    "cat_kinds",
+    "cat_keys",
+    "excl_prefixes",
+    "excl_kinds",
+    "excl_keys",
+)
+
+
+def _feature_match_filter_sql(feature_alias: str) -> str:
+    """선택자 ``match``(OR)·``exclude``(우선) 술어 조각 (ADR-134, 설계 §4.2).
+
+    items 두 변형과 cluster 모든 갈래가 ``_bbox_attribute_filter_sql``을 거쳐 **이 조각 하나**를
+    쓴다 — 묶음 개수와 항목 목록이 같은 술어에서 나온다.
+
+    - 갈래마다 바인드 가드를 건다. 안 쓰는 갈래의 바인드는 NULL이고(빈 배열이 아니다),
+      custom plan에서 상수로 접혀 갈래째 사라진다. 선택자 없는 요청은 조각 전체가 사라져
+      Filter가 조각 도입 전과 같다(``test_feature_match_explain``이 고정한다).
+    - 접두 검사는 컬럼을 먼저 본다 — ``category ^@ ANY(접두)`` → ``kind = ANY`` → (kind, 접두)
+      짝을 정확히 판정하는 연결 문자열 검사. 대부분의 행이 앞 두 검사에서 탈락해 연결을 하지
+      않는다. 구분자 ``:`` 덕분에 kind끼리 엉키지 않는다.
+    - exclude는 ``IS NOT TRUE``라 NULL-safe다. kind 전체 제외는 접두 ``''``·key ``<kind>:``다.
+    - 상관 subquery를 쓰지 않는다(cluster 집계의 parallel scan 유지). ``ST_Transform`` 없음.
+    """
+    if not feature_alias.isidentifier():
+        raise ValueError("feature alias must be a SQL identifier")
+    a = feature_alias
+    return f"""
+  AND (
+    (CAST(:whole_kinds AS text[]) IS NULL AND CAST(:cat_keys AS text[]) IS NULL)
+    OR (
+      CAST(:whole_kinds AS text[]) IS NOT NULL
+      AND {a}.kind = ANY (CAST(:whole_kinds AS text[]))
+    )
+    OR (
+      CAST(:cat_keys AS text[]) IS NOT NULL
+      AND {a}.category ^@ ANY (CAST(:cat_prefixes AS text[]))
+      AND {a}.kind = ANY (CAST(:cat_kinds AS text[]))
+      AND ({a}.kind || ':' || {a}.category) ^@ ANY (CAST(:cat_keys AS text[]))
+    )
+  )
+  AND (
+    CAST(:excl_keys AS text[]) IS NULL
+    OR (
+      {a}.category ^@ ANY (CAST(:excl_prefixes AS text[]))
+      AND {a}.kind = ANY (CAST(:excl_kinds AS text[]))
+      AND ({a}.kind || ':' || {a}.category) ^@ ANY (CAST(:excl_keys AS text[]))
+    ) IS NOT TRUE
+  )"""
+
+
+def _sorted_or_none(values: set[str]) -> list[str] | None:
+    return sorted(values) if values else None
+
+
+def feature_match_binds(feature_match: FeatureMatch | None = None) -> dict[str, list[str] | None]:
+    """선택자 조각의 바인드 일곱 개(설계 §4.1). 인자가 없으면 모두 NULL(조각 전체가 접힌다).
+
+    in-bounds SQL을 직접 바인드하는 호출자(perf gate·harness·통합 시험)는 이 dict를 펼쳐 넣는다
+    (``**feature_match_binds()``) — 조각에 바인드가 늘어도 호출자가 다시 깨지지 않게 한다.
+
+    불변식(``tests/unit/test_feature_match.py``가 고정한다):
+
+    1. 안 쓰는 갈래는 NULL이다. 빈 배열을 넣지 않는다 — 빈 배열이면 "match 없음" 가드가 거짓이
+       되고 ``= ANY('{}')``도 거짓이라 모든 행이 걸러진다.
+    2. (``cat_prefixes``, ``cat_kinds``, ``cat_keys``)와 (``excl_prefixes``, ``excl_kinds``,
+       ``excl_keys``)는 묶음째 NULL이거나 묶음째 비어 있지 않다.
+    3. exclude 선택자마다 key 하나 — 분류가 있으면 ``<kind>:<접두>``, kind 전체면 ``<kind>:``.
+    4. kind 전체 제외는 ``excl_prefixes``에 ``''``도 넣는다(컬럼 먼저 검사가 통과하도록).
+    5. kind 전체 match 선택자는 ``whole_kinds``로만 간다(cat 갈래에 빈 접두를 넣지 않는다).
+    6. 배열은 중복 없이 코드포인트 순이다.
+    """
+    whole_kinds: set[str] = set()
+    cat_prefixes: set[str] = set()
+    cat_kinds: set[str] = set()
+    cat_keys: set[str] = set()
+    excl_prefixes: set[str] = set()
+    excl_kinds: set[str] = set()
+    excl_keys: set[str] = set()
+    if feature_match is not None:
+        for selector in feature_match.match:
+            if selector.prefix is None:
+                whole_kinds.add(selector.kind)
+            else:
+                cat_prefixes.add(selector.prefix)
+                cat_kinds.add(selector.kind)
+                cat_keys.add(f"{selector.kind}:{selector.prefix}")
+        for selector in feature_match.exclude:
+            prefix = selector.prefix if selector.prefix is not None else ""
+            excl_prefixes.add(prefix)
+            excl_kinds.add(selector.kind)
+            excl_keys.add(f"{selector.kind}:{prefix}")
+    return {
+        "whole_kinds": _sorted_or_none(whole_kinds),
+        "cat_prefixes": _sorted_or_none(cat_prefixes),
+        "cat_kinds": _sorted_or_none(cat_kinds),
+        "cat_keys": _sorted_or_none(cat_keys),
+        "excl_prefixes": _sorted_or_none(excl_prefixes),
+        "excl_kinds": _sorted_or_none(excl_kinds),
+        "excl_keys": _sorted_or_none(excl_keys),
+    }
+
+
 def _bbox_attribute_filter_sql(feature_alias: str) -> str:
-    """kind/category/provider/장소 속성 공통 필터 (items 경량/geometry + cluster 공유).
+    """kind/category/provider/장소 속성/선택자 공통 필터 (items 경량/geometry + cluster 공유).
 
     세 변형이 같은 SQL을 재사용해 이중 복제를 제거한다(ADR-073 D-9-4). NULL 배열이면
     술어가 단락(short-circuit)돼 인덱스 기반 조회에 영향이 없다. provider 필터는
     primary source(``source_role = 'primary'``) 기준 EXISTS다. 장소 속성 필터는
-    ``place_attribute_filter_sql``(ADR-121)이다.
+    ``place_attribute_filter_sql``(ADR-121)이다. 선택자(``match``/``exclude``) 조각은
+    ``_feature_match_filter_sql``(ADR-134)이고, 옛 ``:kinds``/``:categories`` 줄은 옛 파라미터가
+    사라질 때까지 남는다(한 요청에 둘을 섞지 않는다 — API가 422로 막는다).
     """
     if not feature_alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
@@ -1491,7 +1600,7 @@ def _bbox_attribute_filter_sql(feature_alias: str) -> str:
   AND (
     CAST(:categories AS text[]) IS NULL
     OR {feature_alias}.category = ANY(CAST(:categories AS text[]))
-  )
+  ){_feature_match_filter_sql(feature_alias)}
   AND (
     CAST(:providers AS text[]) IS NULL
     OR EXISTS (
@@ -1858,6 +1967,21 @@ _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT: Final[dict[str, str]] = {
 }
 _GEOMETRY_FEATURE_KINDS: Final[frozenset[str]] = frozenset({"route", "area"})
 
+
+def _cluster_needs_geometry_arm(
+    legacy_kinds: Sequence[str] | None,
+    feature_match: FeatureMatch | None,
+) -> bool:
+    """cluster SQL에 geometry 갈래를 실을지(#1455, ADR-134 §3.5).
+
+    실효 kind는 옛 ``kinds``가 있으면 그것이고, 없으면 ``match`` 선택자의 kind 집합이다
+    (``exclude``는 넓히지 않는다). 실효 kind가 제한 없음이거나 route·area를 포함할 때만 싣는다.
+    """
+    effective: Sequence[str] | frozenset[str] | None = legacy_kinds
+    if effective is None and feature_match is not None:
+        effective = feature_match.effective_kinds
+    return effective is None or not _GEOMETRY_FEATURE_KINDS.isdisjoint(effective)
+
 # T-READ-10 — 집계는 bbox 안 후보 행(전국이면 약 40만)을 행정코드로 묶어 20개 안팎의 묶음을
 # 낸다. planner는 그 묶기를 "40만 행 정렬 → GroupAggregate"로 고른다 — 정렬 비용 추정이 text
 # 비교를 실제(libc 정렬, prod ``en_US.utf8``)보다 훨씬 싸게 보기 때문이다. n150 실측(합성
@@ -1909,6 +2033,7 @@ async def cluster_features_in_bbox(
     providers: Sequence[str] | None = None,
     limit: int = 2000,
     attributes: Sequence[str] | None = None,
+    feature_match: FeatureMatch | None = None,
 ) -> list[dict[str, Any]]:
     """bbox 내 feature를 행정구역(``cluster_unit``) 단위로 rollup한다 (T-213c).
 
@@ -1919,6 +2044,11 @@ async def cluster_features_in_bbox(
     geometry가 걸친 공간이 아니라 저장된 canonical 행정코드 하나로 결정한다. 따라서
     경계를 가로지르는 feature도 선택 단위에서 정확히 한 번만 집계된다. region code가
     없는 feature는 rollup할 수 없어 제외된다(주소 미보강 등).
+
+    ``feature_match``(ADR-134)는 items(``features_in_bbox``)와 같은 선택자 조각으로 걸린다.
+    geometry 갈래는 **실효 kind**(옛 ``kinds``가 있으면 그것, 없으면 ``match`` 선택자의 kind
+    집합)가 제한 없음이거나 route·area를 포함할 때만 싣는다 — ``exclude``는 실효 kind를
+    넓히지 않는다.
     """
     if cluster_unit not in _CLUSTER_BBOX_SQL_BY_UNIT:
         raise ValueError("cluster_unit must be one of sido, sigungu, eupmyeondong")
@@ -1927,7 +2057,7 @@ async def cluster_features_in_bbox(
     normalized_kinds = _normalized_filter(kinds)
     sql_by_unit = (
         _CLUSTER_BBOX_SQL_BY_UNIT
-        if normalized_kinds is None or not _GEOMETRY_FEATURE_KINDS.isdisjoint(normalized_kinds)
+        if _cluster_needs_geometry_arm(normalized_kinds, feature_match)
         else _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT
     )
     prior = (await session.execute(text(_CLUSTER_HASH_AGGREGATE_ON_SQL))).one()
@@ -1944,6 +2074,7 @@ async def cluster_features_in_bbox(
                     "categories": _normalized_filter(categories),
                     "providers": _normalized_filter(providers),
                     "attributes": _normalized_attributes(attributes),
+                    **feature_match_binds(feature_match),
                     "limit": limit,
                 },
             )
@@ -7848,6 +7979,7 @@ async def features_in_bbox(
     include_geometry: bool = False,
     price_stale_hide_days: int | None = DEFAULT_PRICE_STALE_HIDE_DAYS,
     attributes: Sequence[str] | None = None,
+    feature_match: FeatureMatch | None = None,
 ) -> list[dict[str, Any]]:
     """bbox 안의 feature 경량 표현 list (지도/목록용). 좌표는 ``lon``/``lat`` (4326).
 
@@ -7867,7 +7999,8 @@ async def features_in_bbox(
     ``price_stale_hide_days``보다 오래된 price 관측은 ``price_summary``에서 제외한다
     (로테이션 주기 밖 옛 가격이 현재가 마커로 보이지 않게, ``None``이면 끔).
     ``attributes``는 장소 속성 코드 AND 필터다(ADR-121). 행마다 공개 속성 코드
-    ``attribute_codes``를 싣는다.
+    ``attribute_codes``를 싣는다. ``feature_match``는 선택자 ``match``(OR)·``exclude``(우선)
+    필터다(ADR-134) — cluster rollup과 같은 조각이다. ``GET /features`` 목록은 넘기지 않는다.
     """
     result = await session.execute(
         text(_FEATURES_IN_BBOX_WITH_GEOMETRY_SQL if include_geometry else _FEATURES_IN_BBOX_SQL),
@@ -7883,6 +8016,7 @@ async def features_in_bbox(
             "cursor_feature_id": _bbox_cursor_feature_id(cursor),
             "price_stale_hide_days": price_stale_hide_days,
             "attributes": _normalized_attributes(attributes),
+            **feature_match_binds(feature_match),
         },
     )
     rows = result.mappings().all()

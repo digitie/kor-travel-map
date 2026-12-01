@@ -33,6 +33,7 @@ from kortravelmap.infra.feature_repo import (
     _GET_PUBLIC_FEATURES_BY_IDS_SQL,
     _NEARBY_COORD_DISTANCE_SQL,
     _SERVICE_FEATURE_BATCH_SQL,
+    feature_match_binds,
 )
 
 if TYPE_CHECKING:
@@ -137,6 +138,7 @@ _BBOX_PARAMS: dict[str, Any] = {
     "categories": None,
     "providers": None,
     "attributes": None,
+    **feature_match_binds(),
     "cursor_feature_id": None,
     "limit": 200,
     "price_stale_hide_days": 4,
@@ -189,6 +191,7 @@ _CLUSTER_PARAMS: dict[str, Any] = {
     "categories": None,
     "providers": None,
     "attributes": None,
+    **feature_match_binds(),
     "limit": 200,
 }
 

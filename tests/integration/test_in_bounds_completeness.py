@@ -21,7 +21,9 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import text
 
+from kortravelmap.core.feature_match import parse_feature_match
 from kortravelmap.infra import feature_repo
+from kortravelmap.infra.feature_repo import feature_match_binds
 from tests.integration._feature_ids import feature_uuid
 from tests.integration._subtype_seed import seed_feature_subtype
 
@@ -325,6 +327,35 @@ async def test_clusters_share_items_exact_spatial_universe(
     assert _BBOX["min_lat"] <= clusters[0]["lat"] <= _BBOX["max_lat"]
 
 
+@pytest.mark.parametrize(
+    ("match", "exclude", "expected_labels"),
+    [
+        (["route", "area"], None, {"ib:route-cross", "ib:area-in"}),
+        (None, ["place:06020000"], {"ib:route-cross", "ib:area-in"}),
+        (["place", "area:02000000"], ["area"], {"ib:place-in"}),
+        (["place:06020000"], ["place"], set()),
+    ],
+)
+async def test_selectors_keep_items_and_clusters_on_one_universe(
+    migrated_session: AsyncSession,
+    match: list[str] | None,
+    exclude: list[str] | None,
+    expected_labels: set[str],
+) -> None:
+    """ADR-134 — 선택자가 있어도 items와 cluster는 같은 exact 공간 후보·같은 술어를 쓴다."""
+    await _seed(migrated_session)
+    feature_match = parse_feature_match(match, exclude)
+    items = await feature_repo.features_in_bbox(
+        migrated_session, **_BBOX, price_stale_hide_days=None, feature_match=feature_match
+    )
+    clusters = await feature_repo.cluster_features_in_bbox(
+        migrated_session, **_BBOX, cluster_unit="sido", feature_match=feature_match
+    )
+    expected = {feature_uuid(label) for label in expected_labels}
+    assert {str(row["feature_id"]) for row in items} == expected
+    assert sum(c["feature_count"] for c in clusters) == len(expected)
+
+
 async def test_cross_boundary_geometry_uses_stored_canonical_code_once(
     migrated_session: AsyncSession,
 ) -> None:
@@ -438,6 +469,7 @@ async def test_cluster_point_only_kinds_skip_geometry_candidates(
                 "categories": None,
                 "providers": None,
                 "attributes": None,
+                **feature_match_binds(),
                 "limit": 2001,
             },
         )
