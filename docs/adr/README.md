@@ -116,7 +116,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-088](088-provider-dataset-operation-and-observation-model.md) | DB 소유 dataset operation과 immutable observation head | accepted | [provider-dataset-operation-and-observation-model.md](../architecture/provider-dataset-operation-and-observation-model.md) |
 | [ADR-090](090-feature-state-final-cutover-and-audit.md) | Feature 직교 상태의 final cutover와 DB 전이 감사 | accepted (부분 대체 ADR-100) | [feature-state-final-cutover-and-audit.md](../architecture/feature-state-final-cutover-and-audit.md) |
 | [ADR-092](092-curation-canonical-membership-and-candidates.md) | 큐레이션 membership과 자동 후보를 분리해 단일 쓰기 정본으로 만든다 | accepted | [curation-membership-and-candidates.md](../architecture/curation-membership-and-candidates.md) |
-| [ADR-093](093-manual-feature-origin-and-identity.md) | 수동 Feature의 origin과 exact identity claim을 분리한다 | proposed | [manual-feature-origin-and-identity.md](../architecture/manual-feature-origin-and-identity.md) |
+| [ADR-093](093-manual-feature-origin-and-identity.md) | 수동 Feature의 origin과 exact identity claim을 분리한다 | accepted | [manual-feature-origin-and-identity.md](../architecture/manual-feature-origin-and-identity.md) |
 | [ADR-097](097-manual-provider-dedup-paired-reconciliation.md) | 수동/Provider 중복 판정과 소비자 참조 재결합을 append-only paired protocol로 둔다 | accepted | [manual-provider-dedup-reconciliation.md](../architecture/manual-provider-dedup-reconciliation.md) |
 | [ADR-098](098-provider-feature-identity-axis.md) | provider Feature identity는 `(dataset, kind, 자연키)`다 — source entity가 아니다 | accepted | [provider-feature-identity.md](../architecture/provider-feature-identity.md) |
 | [ADR-100](100-single-login-role-collapse.md) | DB LOGIN role를 3개에서 1개로 통합한다 | accepted | [db-single-login-role.md](../architecture/db-single-login-role.md) |
@@ -130,8 +130,8 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-111](111-feature-write-gate-lock.md) | Feature advisory fence는 Feature마다가 아니라 전역 gate 하나다 | accepted | [feature-write-gate-lock.md](../architecture/feature-write-gate-lock.md) |
 | [ADR-114](114-weather-transport-state-in-memory-db.md) | weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다 | proposed | [weather-transport-valkey-state.md](../architecture/weather-transport-valkey-state.md) |
 | [ADR-115](115-scoped-concurrent-feature-writes.md) | 데이터셋·지역 쓰기 범위와 Feature 병합 충돌을 분리한다 | accepted (부분 대체 ADR-117) | [scoped-concurrent-feature-writes.md](../architecture/scoped-concurrent-feature-writes.md) |
-| [ADR-117](117-retire-sh-snapshot-scalar-policy-path.md) | SH 스냅샷·스칼라 정책 경로(411~433)를 퇴역하고, P는 배타 전용 bulk gate로 남긴다 | proposed | [sh-snapshot-path-retirement.md](../architecture/sh-snapshot-path-retirement.md) |
-| [ADR-118](118-postgres-18-ci-target.md) | DB 기준을 PostgreSQL 18 + PostGIS 3.6으로 올린다 (ADR-007·ADR-103 부분 대체) | proposed | [postgres-18-baseline.md](../architecture/postgres-18-baseline.md) |
+| [ADR-117](117-retire-sh-snapshot-scalar-policy-path.md) | SH 스냅샷·스칼라 정책 경로(411~433)를 퇴역하고, P는 배타 전용 bulk gate로 남긴다 | accepted | [sh-snapshot-path-retirement.md](../architecture/sh-snapshot-path-retirement.md) |
+| [ADR-118](118-postgres-18-ci-target.md) | DB 기준을 PostgreSQL 18 + PostGIS 3.6으로 올린다 (ADR-007·ADR-103 부분 대체) | accepted | [postgres-18-baseline.md](../architecture/postgres-18-baseline.md) |
 | [ADR-121](121-mcst-theme-lists-as-place-attributes.md) | MCST 테마 목록은 독립 Feature가 아니라 장소 속성이다 | accepted | [mcst-theme-lists-as-place-attributes.md](../architecture/mcst-theme-lists-as-place-attributes.md) |
 | [ADR-123](123-common-admin-ui.md) | 관리자 UI와 지도 공용 구현 채택 | accepted | [common-admin-ui-adoption.md](../architecture/common-admin-ui-adoption.md) |
 | [ADR-125](125-persisted-feature-primary-source.md) | Feature 대표 원천은 "가장 먼저 붙은 primary 연결"이고, 쓰기와 같은 transaction에서 유지되는 표에서 읽는다 | proposed | [feature-primary-source.md](../architecture/feature-primary-source.md) |
