@@ -80,7 +80,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-GEOLOAD-00 — **비-MOIS 적재: payload·좌표·geo 토큰이 그대로인 행은 역지오코딩 생략**
 
-  공통 helper가 변환을 두 번 돌려 그런 행은 저장 주소 열을 답으로 쓴다. 설계는 [etl/stored-geo-reuse-for-unchanged-rows.md](etl/stored-geo-reuse-for-unchanged-rows.md)(종전 ADR-116), 해제 조건은 acceptance의 같은 ID다.
+  공통 helper가 변환을 두 번 돌려 그런 행은 저장 주소 열을 답으로 쓴다. 설계는 [종전 ADR-116](etl/stored-geo-reuse-for-unchanged-rows.md), 해제 조건은 acceptance의 같은 ID다.
 
 **동시 쓰기 설계(ADR-115)** — T-CWRITE-01~09는 ADR-117(SH 스냅샷·스칼라 정책 경로 퇴역)로 대체해 2026-10-28
 `tasks-done.md`로 이관했다. 동시 쓰기를 다시 추진하려면 실제 경합을 먼저 측정해 새 ADR로 시작한다.
