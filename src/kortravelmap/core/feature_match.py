@@ -22,6 +22,7 @@ from kortravelmap.dto import FeatureKind
 
 __all__ = [
     "MAX_FEATURE_MATCH_SELECTORS",
+    "MAX_FEATURE_MATCH_SELECTOR_LENGTH",
     "FeatureMatch",
     "FeatureMatchError",
     "FeatureSelector",
@@ -30,9 +31,11 @@ __all__ = [
 
 #: ``match``·``exclude`` 각각의 상한(중복 제거 뒤).
 MAX_FEATURE_MATCH_SELECTORS: Final[int] = 16
+#: 선택자 원문 길이 상한 — 가장 긴 문법(kind 16자 + ``:`` + 코드 8자리). 이보다 긴 값은 문법을 보기
+#: 전에 거절해 원문을 ``details``에 되돌려 주지 않는다(``place_attribute_params``와 같은 방식).
+MAX_FEATURE_MATCH_SELECTOR_LENGTH: Final[int] = 25
 
 # 값을 다듬지 않는다(앞뒤 공백도 문법 오류). ``\d``는 유니코드 숫자까지 받으므로 ``[0-9]``를 쓴다.
-# kind 길이 상한은 잘못된 값을 그대로 ``details``에 되돌려 줄 때의 크기 상한이기도 하다.
 _SELECTOR_RE: Final[re.Pattern[str]] = re.compile(r"([a-z]{1,16})(?::([0-9]{8}))?")
 _KNOWN_KINDS: Final[frozenset[str]] = frozenset(kind.value for kind in FeatureKind)
 
@@ -101,8 +104,9 @@ def parse_feature_match(
 ) -> FeatureMatch | None:
     """``match``·``exclude`` 원문을 검증·정규화한다. 둘 다 없으면 ``None``.
 
-    검사 순서: 개수(중복 제거 뒤, 각 16) → 문법 → kind → 카탈로그 코드. 실패하면 그 단계의
-    값 전부를 ``details``에 싣고 :class:`FeatureMatchError`를 낸다. 카탈로그에 있는 코드는
+    검사 순서: 개수(중복 제거 뒤, 각 16) → 길이(25자) → 문법 → kind → 카탈로그 코드. 개수·길이
+    실패는 어느 파라미터인지(``parameter``)와 상한만, 그 뒤 단계는 그 단계의 값 전부를
+    ``details``에 싣고 :class:`FeatureMatchError`를 낸다. 카탈로그에 있는 코드는
     활성·비활성을 모두 받는다. 깊이 0(``00000000``)과 카탈로그 밖 코드(``99000000`` 포함)는
     ``unknown_categories``다.
     """
@@ -110,12 +114,22 @@ def parse_feature_match(
         return None
     match_raw = _normalized(match)
     exclude_raw = _normalized(exclude)
-    for values in (match_raw, exclude_raw):
+    for parameter, values in (("match", match_raw), ("exclude", exclude_raw)):
         if len(values) > MAX_FEATURE_MATCH_SELECTORS:
             raise FeatureMatchError(
-                f"match·exclude는 각각 최대 {MAX_FEATURE_MATCH_SELECTORS}개까지 지정할 수 "
+                f"{parameter}는 최대 {MAX_FEATURE_MATCH_SELECTORS}개까지 지정할 수 "
                 "있습니다(중복 제거 뒤).",
-                details={"max_items": MAX_FEATURE_MATCH_SELECTORS, "received": len(values)},
+                details={
+                    "parameter": parameter,
+                    "max_items": MAX_FEATURE_MATCH_SELECTORS,
+                    "received": len(values),
+                },
+            )
+    for parameter, values in (("match", match_raw), ("exclude", exclude_raw)):
+        if any(len(value) > MAX_FEATURE_MATCH_SELECTOR_LENGTH for value in values):
+            raise FeatureMatchError(
+                f"{parameter} 선택자가 너무 깁니다.",
+                details={"parameter": parameter, "max_length": MAX_FEATURE_MATCH_SELECTOR_LENGTH},
             )
     every = sorted(set(match_raw) | set(exclude_raw))
     parsed: dict[str, tuple[str, str | None]] = {}

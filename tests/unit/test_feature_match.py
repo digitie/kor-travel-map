@@ -21,9 +21,11 @@ from kortravelmap.category import (
 from kortravelmap.category import _presentation as presentation
 from kortravelmap.core import search_region
 from kortravelmap.core.feature_match import (
+    MAX_FEATURE_MATCH_SELECTOR_LENGTH,
     MAX_FEATURE_MATCH_SELECTORS,
     FeatureMatch,
     FeatureMatchError,
+    FeatureSelector,
     parse_feature_match,
 )
 from kortravelmap.infra import feature_repo
@@ -104,11 +106,30 @@ def test_max_items_counts_after_dedup() -> None:
     sixteen = [f"place:{code}" for code in codes[:MAX_FEATURE_MATCH_SELECTORS]]
     assert len(_parse(match=sixteen * 3).match) == MAX_FEATURE_MATCH_SELECTORS
     seventeen = [f"place:{code}" for code in codes[: MAX_FEATURE_MATCH_SELECTORS + 1]]
-    assert _error(match=seventeen).details == {"max_items": 16, "received": 17}
-    assert _error(exclude=seventeen).details == {"max_items": 16, "received": 17}
+    assert _error(match=seventeen).details == {
+        "parameter": "match",
+        "max_items": 16,
+        "received": 17,
+    }
+    assert _error(match=sixteen, exclude=seventeen).details == {
+        "parameter": "exclude",
+        "max_items": 16,
+        "received": 17,
+    }
     # 상한은 match·exclude 각각이다.
     both = _parse(match=sixteen, exclude=sixteen)
     assert len(both.match) == len(both.exclude) == MAX_FEATURE_MATCH_SELECTORS
+
+
+@pytest.mark.parametrize("parameter", ["match", "exclude"])
+def test_overlong_values_are_rejected_without_echo(parameter: str) -> None:
+    """25자(kind 16 + ``:`` + 8자리)를 넘는 값은 문법을 보기 전에 거절하고 원문을 되돌리지 않는다."""
+    longest = "a" * 16 + ":02010000"
+    assert len(longest) == MAX_FEATURE_MATCH_SELECTOR_LENGTH == 25
+    # 25자까지는 길이 검사를 지나 다음 단계(kind)에서 거절된다.
+    assert _error(**{parameter: [longest]}).details == {"unknown_kinds": ["a" * 16]}
+    error = _error(**{parameter: ["place:" + "1" * 5000]})
+    assert error.details == {"parameter": parameter, "max_length": 25}
 
 
 def test_inactive_catalog_code_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -126,7 +147,7 @@ def test_inactive_catalog_code_is_accepted(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setitem(PLACE_CATEGORY_BY_CODE, fake.code, fake)
     parsed = _parse(match=["place:02090000"])
     assert parsed.match[0].prefix == "0209"
-    assert feature_match_binds(parsed)["cat_keys"] == ["place:0209"]
+    assert feature_match_binds(parsed)["cat_prefixes"] == ["0209"]
 
 
 # ─── 정규화·echo ─────────────────────────────────────────────────────────────────
@@ -199,8 +220,8 @@ def test_subtree_prefix_rejects_depth_zero_and_unknown_codes() -> None:
 
 # ─── 바인드 builder 불변식(설계 §4.1) ────────────────────────────────────────────
 
-_CAT_GROUP = ("cat_prefixes", "cat_kinds", "cat_keys")
-_EXCL_GROUP = ("excl_prefixes", "excl_kinds", "excl_keys")
+_CAT_GROUP = ("cat_prefixes", "cat_kinds")
+_EXCL_GROUP = ("excl_prefixes", "excl_kinds")
 
 _DEFAULT_KINDS = ["event", "notice", "place", "price"]
 _BUILDER_CASES: list[tuple[list[str] | None, list[str] | None]] = [
@@ -211,7 +232,23 @@ _BUILDER_CASES: list[tuple[list[str] | None, list[str] | None]] = [
     (["place"], ["place"]),
     (["place:01000000", "price"], ["price", "place:06020000"]),
     (["route"], None),
+    # kind 둘 × 접두 둘인데 짝은 둘뿐 — 짝 key가 필요하다.
+    (["place:02010000", "price:06040000"], ["place:03000000", "price:06020000"]),
+    # kind 전체 제외와 분류 제외가 섞인다.
+    (["place", "event"], ["notice", "place:06020000", "event"]),
 ]
+
+
+def _pairs(binds: dict[str, list[str] | None], side: str) -> set[tuple[str, str]]:
+    """바인드가 뜻하는 (kind, 접두) 짝 집합 — 짝 key가 없으면 kind × 접두 곱."""
+    prefixes = binds[f"{side}_prefixes"]
+    kinds = binds[f"{side}_kinds"]
+    if prefixes is None or kinds is None:
+        return set()
+    pair_keys = binds[f"{side}_pair_keys"]
+    if pair_keys is None:
+        return {(kind, prefix) for kind in kinds for prefix in prefixes}
+    return {(key.split(":")[0], key.split(":")[1]) for key in pair_keys}
 
 
 def test_no_selector_binds_are_all_null() -> None:
@@ -228,38 +265,114 @@ def test_builder_invariants(match: list[str] | None, exclude: list[str] | None) 
     # 1. 안 쓰는 갈래는 NULL — 빈 배열이 없다.
     for name, value in binds.items():
         assert value is None or len(value) > 0, name
-    # 2. 갈래 단위로 함께 NULL이거나 함께 비어 있지 않다.
-    for group in (_CAT_GROUP, _EXCL_GROUP):
+    # 2. 갈래 단위로 함께 NULL이거나 함께 비어 있지 않다. 짝 key는 곱과 다를 때만.
+    for side, group in (("cat", _CAT_GROUP), ("excl", _EXCL_GROUP)):
         assert len({binds[name] is None for name in group}) == 1, group
-    # 3. 모든 exclude 선택자는 key 하나를 낸다(kind 전체면 ``<kind>:``).
-    expected_excl_keys = {
-        f"{s.kind}:{s.prefix if s.prefix is not None else ''}" for s in parsed.exclude
+        pair_keys = binds[f"{side}_pair_keys"]
+        if pair_keys is not None:
+            prefixes, kinds = binds[f"{side}_prefixes"] or [], binds[f"{side}_kinds"] or []
+            assert len(pair_keys) < len(prefixes) * len(kinds)
+    # 3. 모든 exclude 선택자가 바인드에 드러난다(정확히 그 집합).
+    assert set(binds["excl_whole_kinds"] or []) == {
+        s.kind for s in parsed.exclude if s.prefix is None
     }
-    assert set(binds["excl_keys"] or []) == expected_excl_keys
-    # 4. kind 전체 제외는 excl_prefixes에 ''도 넣는다.
-    if any(s.prefix is None for s in parsed.exclude):
-        assert "" in (binds["excl_prefixes"] or [])
-    # 5. match의 kind 전체 선택자는 whole_kinds로만 — cat 갈래에 빈 접두가 없다.
+    assert _pairs(binds, "excl") == {
+        (s.kind, s.prefix) for s in parsed.exclude if s.prefix is not None
+    }
+    assert _pairs(binds, "cat") == {
+        (s.kind, s.prefix) for s in parsed.match if s.prefix is not None
+    }
+    # 4. 접두 배열에 빈 문자열이 없다(kind 전체 제외는 excl_whole_kinds로만).
+    for name in ("cat_prefixes", "excl_prefixes"):
+        assert "" not in (binds[name] or []), name
+    # 5. match의 kind 전체 선택자는 whole_kinds로만.
     assert set(binds["whole_kinds"] or []) == {s.kind for s in parsed.match if s.prefix is None}
-    assert "" not in (binds["cat_prefixes"] or [])
-    assert all(not key.endswith(":") for key in binds["cat_keys"] or [])
     # 6. 배열은 중복 없이 코드포인트 순이다.
     for name, value in binds.items():
         if value is not None:
             assert value == sorted(set(value)), name
 
 
+def _starts(value: str, prefixes: list[str] | None) -> bool:
+    return any(value.startswith(p) for p in prefixes or [])
+
+
+def _fragment_model(binds: dict[str, list[str] | None], kind: str, category: str) -> bool:
+    """``_feature_match_filter_sql``을 Python으로 옮긴 모형(SQL과 같은 갈래·가드)."""
+    whole, prefixes = binds["whole_kinds"], binds["cat_prefixes"]
+    pair = f"{kind}:{category}"
+    if whole is None and prefixes is None:
+        matched = True
+    else:
+        matched = (whole is not None and kind in whole) or (
+            prefixes is not None
+            and _starts(category, prefixes)
+            and kind in (binds["cat_kinds"] or [])
+            and (binds["cat_pair_keys"] is None or _starts(pair, binds["cat_pair_keys"]))
+        )
+    if kind in (binds["excl_whole_kinds"] or []):
+        return False
+    excluded = (
+        binds["excl_prefixes"] is not None
+        and _starts(category, binds["excl_prefixes"])
+        and kind in (binds["excl_kinds"] or [])
+        and (binds["excl_pair_keys"] is None or _starts(pair, binds["excl_pair_keys"]))
+    )
+    return matched and not excluded
+
+
+def _reference(parsed: FeatureMatch, kind: str, category: str) -> bool:
+    def hit(selectors: tuple[FeatureSelector, ...]) -> bool:
+        return any(
+            s.kind == kind and (s.prefix is None or category.startswith(s.prefix))
+            for s in selectors
+        )
+
+    return (not parsed.match or hit(parsed.match)) and not hit(parsed.exclude)
+
+
+@pytest.mark.parametrize(("match", "exclude"), _BUILDER_CASES)
+def test_binds_encode_exactly_the_selector_semantics(
+    match: list[str] | None, exclude: list[str] | None
+) -> None:
+    """바인드 모형이 선택자 의미(OR·제외 우선·하위 분류 접두)와 모든 kind × 카탈로그 코드에서 같다.
+
+    짝 key를 생략하는 최적화(짝 집합이 kind × 접두 곱일 때)가 의미를 바꾸지 않음을 함께 본다.
+    """
+    parsed = _parse(match, exclude)
+    binds = feature_match_binds(parsed)
+    categories = [c.code for c in PLACE_CATEGORY_DEFINITIONS] + ["02019900", "99000000"]
+    for kind in ("place", "event", "notice", "price", "weather", "route", "area"):
+        for category in categories:
+            expected = _reference(parsed, kind, category)
+            assert _fragment_model(binds, kind, category) == expected, (kind, category)
+
+
 def test_whole_kind_exclude_bind_shape() -> None:
-    binds = feature_match_binds(_parse(exclude=["notice"]))
-    assert binds == {
-        "whole_kinds": None,
-        "cat_prefixes": None,
-        "cat_kinds": None,
-        "cat_keys": None,
-        "excl_prefixes": [""],
-        "excl_kinds": ["notice"],
-        "excl_keys": ["notice:"],
+    assert feature_match_binds(_parse(exclude=["notice"])) == {
+        **dict.fromkeys(FEATURE_MATCH_BIND_NAMES),
+        "excl_whole_kinds": ["notice"],
     }
+    assert feature_match_binds(_parse(match=["place"], exclude=["place"])) == {
+        **dict.fromkeys(FEATURE_MATCH_BIND_NAMES),
+        "whole_kinds": ["place"],
+        "excl_whole_kinds": ["place"],
+    }
+    mixed = feature_match_binds(_parse(exclude=["notice", "place:06020000"]))
+    assert mixed["excl_whole_kinds"] == ["notice"]
+    assert mixed["excl_prefixes"] == ["0602"]
+    assert mixed["excl_kinds"] == ["place"]
+
+
+def test_pair_keys_only_when_pairs_differ_from_the_product() -> None:
+    single_kind = feature_match_binds(_parse(match=["place:02010000", "place:02020000"]))
+    assert single_kind["cat_pair_keys"] is None
+    product = feature_match_binds(
+        _parse(match=["place:02010000", "place:03000000", "price:02010000", "price:03000000"])
+    )
+    assert product["cat_pair_keys"] is None
+    sparse = feature_match_binds(_parse(match=["place:02010000", "price:06040000"]))
+    assert sparse["cat_pair_keys"] == ["place:0201", "price:0604"]
 
 
 def test_design_table_bind_values() -> None:
@@ -269,23 +382,18 @@ def test_design_table_bind_values() -> None:
         _parse(match=kinds, exclude=[f"{k}:06020000" for k in kinds])
     )
     assert default == {
+        **dict.fromkeys(FEATURE_MATCH_BIND_NAMES),
         "whole_kinds": kinds,
-        "cat_prefixes": None,
-        "cat_kinds": None,
-        "cat_keys": None,
         "excl_prefixes": ["0602"],
         "excl_kinds": kinds,
-        "excl_keys": [f"{k}:0602" for k in kinds],
     }
     food = feature_match_binds(_parse(match=["place:02010000"], exclude=["place:06020000"]))
     assert food == {
-        "whole_kinds": None,
+        **dict.fromkeys(FEATURE_MATCH_BIND_NAMES),
         "cat_prefixes": ["0201"],
         "cat_kinds": ["place"],
-        "cat_keys": ["place:0201"],
         "excl_prefixes": ["0602"],
         "excl_kinds": ["place"],
-        "excl_keys": ["place:0602"],
     }
 
 
