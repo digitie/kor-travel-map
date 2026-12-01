@@ -1,4 +1,9 @@
-# ADR-111 — Feature advisory fence는 Feature마다가 아니라 전역 gate 하나다
+# Feature 쓰기 전역 gate와 잠금 순서 — 설계 문서
+
+> 이 문서는 **ADR-111**의 세부 설계다. 결정과 상태는 [ADR-111](../adr/111-feature-write-gate-lock.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-111 결정 N`·`ADR-111 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: Feature advisory fence는 Feature마다가 아니라 전역 gate 하나다
 
 - 상태: accepted — alembic 406으로 구현·운영 중(운영 head 432). 2026-10-27 개정: §2 순서의 맨
   앞에 protocol gate(P, 411)와 pipeline lineage(L, 424)를 둔다(ADR-115 §11).
@@ -69,7 +74,7 @@ SQLSTATE 53200 `out of shared memory`로 롤백됐고, reconcile sensor가 30초
 이다. **2026-10-27 개정:** 411의 protocol gate(P)와 424의 lineage(L)가 앞에 붙었다. P는 Feature
 도메인 행 잠금보다 먼저이고, L 뒤에 P를 새로 잡지 않는다. 434부터 단건·관리 writer는 정책
 활성화 전(epoch=0)에는 P를 잡지 않고, provider tracking 장부 쓰기는 L만 잡는다 — 분류의 정본은
-[ADR-115 §11](115-scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준)이다.
+[ADR-115 §11](../adr/115-scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준)이다.
 gate는 종전 Feature 잠금이 있던 자리에 들어가므로 기존 순서를 바꾸지 않는다. 공유로 든
 gate를 같은 트랜잭션에서 배타로 올리는 경로는 없다(단건 writer는 대량 writer를 부르지 않는다).
 `finalize_provider_curation_root` → `refresh_curated_source_observation` → 관측 receipt INSERT →

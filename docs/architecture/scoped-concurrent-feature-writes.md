@@ -1,9 +1,14 @@
-# ADR-115 — 데이터셋·지역 쓰기 범위와 Feature 병합 충돌을 분리한다
+# 데이터셋·지역 쓰기 범위와 Feature 병합 충돌 분리 — 설계 문서
+
+> 이 문서는 **ADR-115**의 세부 설계다. 결정과 상태는 [ADR-115](../adr/115-scoped-concurrent-feature-writes.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-115 결정 N`·`ADR-115 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: 데이터셋·지역 쓰기 범위와 Feature 병합 충돌을 분리한다
 
 - 상태: accepted — 부분 구현. alembic 411~434(운영 head 432). 스냅샷 SH 경로와 스칼라 정책
   경로는 구현됐지만 **운영 OFF·동결**이다(DC-2 결정 대기). 현재 잠금 순서·writer 분류·동결
   조건의 정본은 §11이다. 2026-10-27 개정: §5.2(3)·§8(3)의 writer 분류(434 DC-1), §11 신설.
-- 2026-10-28: **[ADR-117](117-retire-sh-snapshot-scalar-policy-path.md)이 부분 대체한다.** alembic 435가 SH 스냅샷·
+- 2026-10-28: **[ADR-117](../adr/117-retire-sh-snapshot-scalar-policy-path.md)이 부분 대체한다.** alembic 435가 SH 스냅샷·
   스칼라 정책·scope 커널 경로(411~433)를 지우고 P를 배타 전용으로 남긴다. 대체 범위는 §3 정책 cutover, §5.1,
   §5.2(3) 공유 진입, §7 scope epoch·lease, §8 4~5단계, §9 동시 수용 기준이고, §11의 동결 조건은 퇴역으로 끝났다.
   §1·§2 불변식·§4 winner·retire·병합 규약은 문제 정의로 남는다.
@@ -19,7 +24,7 @@
 ## 1. 컨텍스트와 현재 보장
 
 이 설계의 쓰기·identity·후보·seal 프로토콜은 **PostgreSQL에 유지되는 Feature**가 범위다.
-최신 main의 [ADR-114](114-weather-transport-state-in-memory-db.md)는 Weather·Transport의
+최신 main의 [ADR-114](../adr/114-weather-transport-state-in-memory-db.md)는 Weather·Transport의
 현재/예보를 Valkey 세대 교체로 옮기는 별도 proposed 설계다. 그 경로의 키·pointer·메모리 예산은
 본 ADR이 재설계하지 않으며 PG/Valkey 간 원자적 transaction을 약속하지 않는다. 이행 전에 남아
 있는 PG Transport writer와 이후 퇴역 명령은 PG 불변식·protocol gate를 지켜야 하고, 이행 뒤에는
