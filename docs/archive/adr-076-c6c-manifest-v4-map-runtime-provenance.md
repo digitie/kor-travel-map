@@ -1,6 +1,10 @@
-# ADR-076: C6c manifest v4에 Map 네 runtime image provenance를 결박한다
+# C6c manifest v4에 Map 네 runtime image provenance를 결박한다
 
-- 상태: superseded by [ADR-094](094-c7-pinned-runtime-generation-attestation.md)
+> 이 문서는 종전 **ADR-076**이다. ADR 기준(시스템 전반에 걸치고 되돌리기 어려운 아키텍처 결정)에 들지 않는 기능·원천 단위의 설계 결정이라 2026-12-01에 ADR 목록에서 이 문서로 옮겼다.
+> 본문은 원문 그대로이며 `결정 N`·`§N` 번호와 절 제목도 그대로다 — 코드·문서의 `ADR-076 …` 인용은 이 문서를 가리킨다. 본문의 "이 ADR"은 이 문서를 뜻하고, 상태 표기는 옮길 당시의 기록이다.
+> 옮겼다고 결정의 효력이 바뀌지는 않는다. 이 문서는 옮긴 날 기준 기록이며 더 고치지 않는다 — 규칙·스펙의 현행 정본은 [ADR-102](../adr/102-migrate-forward-deploys-and-seal-removal.md)이고 변경도 거기에 쓴다.
+
+- 상태: superseded by [ADR-094](../adr/094-c7-pinned-runtime-generation-attestation.md)
   (2026-08-20 — C7 신뢰 경계가 pinned runtime generation v5 + rebuild journal v7로 옮겨졌다)
 - 날짜: 2026-07-19
 - 결정자: human, AI agent
