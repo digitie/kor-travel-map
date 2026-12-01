@@ -1,3 +1,11 @@
+## 2026-12-02 — ADR-135: transport·weather 원천 상세는 PinVi가 원천에서 직접 읽는다(소유자 정책)
+
+- 소유자 정책: transport·weather가 원천인 장소 상세 정보는 Map을 거치지 않고 PinVi 서버가 원천 service export에서 직접 얻는다.
+  Map은 장소 카탈로그·지도 표면(ADR-114 Valkey 레이어 그대로)과 원천 조인 키(오피넷 ID·IATA·transport 역/항구 키)를 낸다.
+- ADR-114 상태 줄에 부분 대체를 적고 README 목록·integration-map을 고쳤다. PinVi ADR-086이 소비자 쪽 결정이다.
+- 진행 중: transport #322(주유소 가격 분포 export), Map `feat/transport-place-key-public`(조인 키), PinVi 주유소 상세 직결.
+  옛 Map 중계 브랜치 `feat/fuel-price-distribution-proxy`는 쓰지 않는다.
+
 ## 2026-12-01 — ADR-113·120 상태 확정: proposed → accepted(소유자 결정)
 
 - ADR-120(transport 기준정보 place): 해제 조건 "첫 적재 실측"이 충족됐다 — 운영 원천 철도역 1,236·항구 137·휴게소 215·공항 15행,
