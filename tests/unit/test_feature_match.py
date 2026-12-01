@@ -1,6 +1,7 @@
 """ADR-134 선택자 ``match``/``exclude`` — 파서·정규화·접두 helper·바인드 builder 불변식.
 
-DB 없이 돈다. SQL 결과(OR·제외 우선·묶음=항목)는 ``tests/integration/test_feature_match_in_bounds.py``가 본다.
+DB 없이 돈다. SQL 결과(OR·제외 우선·묶음=항목)는
+``tests/integration/test_feature_match_in_bounds.py``가 본다.
 설계 정본은 ``docs/architecture/feature-match-selectors.md``.
 """
 
@@ -192,7 +193,7 @@ def test_subtree_prefix_rejects_depth_zero_and_unknown_codes() -> None:
     depth_zero = [c.code for c in PLACE_CATEGORY_DEFINITIONS if c.depth == 0]
     assert depth_zero
     for code in [*depth_zero, "99000000", "02019900", "bogus"]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="category code"):
             category_subtree_prefix(code)
 
 

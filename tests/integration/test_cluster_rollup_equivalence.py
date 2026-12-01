@@ -218,8 +218,9 @@ _KIND_FILTERS: tuple[list[str] | None, ...] = (
     ["place"],
 )
 
-# ADR-134 선택자 — 오라클 SQL(공개 view 별칭 ``f``)과 좁은 표(별칭 ``cluster_point``)가 같은 조각으로
-# 같은 답을 내는지 본다. 첫 판은 route를 포함해 geometry 갈래, 둘째는 point 전용 갈래를 탄다.
+# ADR-134 선택자 — 오라클 SQL(공개 view 별칭 ``f``)과 좁은 표(별칭 ``cluster_point``)가
+# 같은 조각으로 같은 답을 내는지 본다. 첫 판은 route를 포함해 geometry 갈래, 둘째는 point 전용
+# 갈래를 탄다.
 # seed 분류는 ``06020000``·``02000000``(route/area/notice 포함)이다.
 _SELECTOR_FILTERS: tuple[tuple[list[str] | None, list[str] | None], ...] = (
     (["route", "place:02000000"], None),

@@ -301,7 +301,8 @@ async def _explain_lines(
     rows = (
         await session.execute(text("EXPLAIN (VERBOSE, COSTS OFF) " + sql), params)
     ).scalars().all()
-    # 바인드 번호($n)는 바인드 수가 달라 어긋날 수 있으므로 지운다(값으로 접힌 상수는 그대로 남는다).
+    # 바인드 번호($n)는 바인드 수가 달라 어긋날 수 있으므로 지운다
+    # (값으로 접힌 상수는 그대로 남는다).
     return [re.sub(r"\$\d+", "$?", str(line)) for line in rows]
 
 
