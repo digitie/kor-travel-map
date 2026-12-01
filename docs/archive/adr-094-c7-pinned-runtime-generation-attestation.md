@@ -8,8 +8,8 @@
 - 상태: superseded by [ADR-102](../adr/102-migrate-forward-deploys-and-seal-removal.md) (2026-09-26)
 - 날짜: 2026-08-20
 - 결정자: human, AI agent
-- 관계: [ADR-076](../adr/076-c6c-manifest-v4-map-runtime-provenance.md)을 대체한다.
-  [ADR-079](../adr/079-openapi-digest-not-pinned-in-compatible-pair.md)의 **판단은 유지**하되 그 대상
+- 관계: [ADR-076](adr-076-c6c-manifest-v4-map-runtime-provenance.md)을 대체한다.
+  [ADR-079](adr-079-openapi-digest-not-pinned-in-compatible-pair.md)의 **판단은 유지**하되 그 대상
   artifact가 C7 경계에서 퇴역하므로 함께 대체한다.
 
 ## 컨텍스트

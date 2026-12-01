@@ -1,5 +1,8 @@
 # 두루누비 걷기·자전거 코스 ETL (ADR-130 결정 13·14)
 
+> 결정의 원문은 [tourapi-extra-services.md](tourapi-extra-services.md)(종전 ADR-130) 결정 13·14다 — 2026-12-01 기준 기록이라
+> 더 고치지 않는다. 두루누비 코스 적재 규칙·스펙의 현행 정본은 이 문서이고, 바꿀 때는 이 문서를 고친다.
+
 - 원천: 한국관광공사 두루누비 정보 서비스(`B551011/Durunubi`, 공공데이터포털 15101974). `courseList`(코스, 2026-11-29
   175건) + `routeList`(길 — "남파랑길" 같은 길 이름·소개) + 코스별 GPX(`gpxpath`, `https://www.durunubi.kr/…`, GPX 1.1).
 - dataset: `python-visitkorea-api` / `tourapi_durunubi_courses` (migration `tourapi_durunubi_dataset` revision — 번호는

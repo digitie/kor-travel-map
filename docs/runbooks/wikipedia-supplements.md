@@ -1,7 +1,7 @@
 # 위키백과 보조 안내 운영 (ADR-131, 내부 테스트 단계)
 
 공개 상세 `visitor_info_supplements`의 위키백과 항목을 싣는 Dagster job `place_wikipedia_supplements`의 운영 절차다.
-결정과 규칙은 [ADR-131](../adr/131-wikipedia-visitor-info-supplement.md)이 정본이다. 표는
+결정과 규칙은 [wikipedia-visitor-supplement-etl.md](../etl/wikipedia-visitor-supplement-etl.md)(종전 ADR-131)가 정본이다. 표는
 `feature.place_wikipedia_matches`(판정·요약)와 `feature.place_wikipedia_blocks`(관리자 차단 목록)다.
 
 내부 테스트 단계의 원칙(소유자 결정 2026-11-30): **schedule은 STOPPED로 두고 소량 수동 실행만 한다. 표본 감사가 끝난
@@ -99,4 +99,5 @@ SELECT * FROM feature.place_wikipedia_blocks WHERE feature_id = '<feature_id uui
 ## 5. schedule 켜기 (표본 감사 뒤)
 
 표본 감사에서 오매칭이 없거나 차단으로 다 처리됐을 때만 `place_wikipedia_supplements_monthly_schedule`을 켠다. 켜기
-전에 ADR-131 §3의 처리량 기본값(run 예산·미매칭 재판정 주기)을 다시 정하고 ADR을 개정한다.
+전에 ADR-131 §3의 처리량 기본값(run 예산·미매칭 재판정 주기)을 다시 정하고
+[wikipedia-visitor-supplement-etl.md](../etl/wikipedia-visitor-supplement-etl.md) §3을 고친다.

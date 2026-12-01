@@ -9,7 +9,7 @@
   소유한다. 다만 이 ADR의 대상인 compatible-pair manifest 자체가 C7 경계에서 퇴역했다)
 - 날짜: 2026-07-29
 - 결정자: human, AI agent
-- 관계: [ADR-076](../adr/076-c6c-manifest-v4-map-runtime-provenance.md)의 manifest v4를 **유지**한다.
+- 관계: [ADR-076](adr-076-c6c-manifest-v4-map-runtime-provenance.md)의 manifest v4를 **유지**한다.
   #812가 제안한 v5 승격(`map_openapi_sha256` 필드 추가)을 기각한 기록이다.
 
 ## 컨텍스트

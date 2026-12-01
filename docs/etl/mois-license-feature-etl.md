@@ -251,7 +251,8 @@ async def run_mois_weekly_update(
 
 > §9의 단일 transaction 흐름은 **더 이상 Dagster 경로가 아니다.** Dagster
 > `feature_place_mois_licenses`는 `kortravelmap.dagster.mois_chunked_load`로 적재한다.
-> 결정과 근거는 [ADR-108](../adr/108-mois-resumable-chunked-load.md).
+> 결정과 근거의 원문(종전 ADR-108)은 [mois-resumable-chunked-load.md](mois-resumable-chunked-load.md)에 2026-12-01 기준
+> 기록으로 있다. 재개형 적재의 현행 규칙·운영 절차는 이 절이 정본이고, 바꿀 때는 이 절을 고친다.
 
 ### 13.1 동작 요약
 

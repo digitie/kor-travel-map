@@ -638,7 +638,8 @@ wsl -e bash -lc 'cd /mnt/f/dev/<worktree>/packages/kor-travel-map-admin/frontend
 
 ## 10.9 WSL의 node는 루트 `.nvmrc`(26.13.1)와 같아야 한다
 
-2026-11-17부터 저장소 `package.json`의 `engines.node`는 정확 `26.13.1`이고 정본은 루트 `.nvmrc`다(ADR-124).
+2026-11-17부터 저장소 `package.json`의 `engines.node`는 정확 `26.13.1`이고 정본은 루트 `.nvmrc`다(종전 ADR-124 — 결정 기록은
+[architecture/frontend-workspace-node-npm-pin.md](architecture/frontend-workspace-node-npm-pin.md), 핀 규칙의 현행 정본은 이 절).
 `.npmrc`가 `engine-strict=true`라 다른 Node로는 `npm ci`가 거절된다. `nvm install && nvm use`로 맞춘다.
 아래는 그 전(범위 engines) 기록이다. WSL 기본
 node가 v20이면 **`npm audit fix` 같은 쓰기 명령이 engine 검사로 거부된다**

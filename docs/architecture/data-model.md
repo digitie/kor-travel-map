@@ -2340,7 +2340,7 @@ downgrade는 queued/running base row의 marker 또는 `in_progress`/`retryable` 
 운영 확인 후 테이블/컬럼을 제거하며, active marker를 조용히 drop해 worker를 재개시키는
 downgrade는 금지한다.
 
-#### 9.8.2a C6c cancel-probe fixture 수명주기 (T-VN-41F1J, ADR-086)
+#### 9.8.2a C6c cancel-probe fixture 수명주기 (T-VN-41F1J, ADR-084)
 
 C6c/F1D가 검증할 `running` + `dagster_run_id IS NULL` member는 provider workload에서
 우연히 얻지 않는다. Map이 fixture transaction ID마다 job을 만들고 canonical cancellation과

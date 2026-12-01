@@ -4,6 +4,10 @@
 없이 본 저장소 내부의 bounded asyncio client (`kortravelmap.standard_data`)로
 처리한다. **범용 data.go.kr gateway로 확장 X**.
 
+> 도시공원·농어촌체험휴양마을·관광지 지정 속성 설계의 원문(종전 ADR-132)은
+> [standard-data-parks-villages.md](standard-data-parks-villages.md)에 2026-12-01 기준 기록으로 있다 — 이 문서의
+> `ADR-132 결정 N`은 그 원문의 번호다. 규칙·스펙의 현행 정본은 이 문서이고, 바꿀 때는 이 문서를 고친다.
+
 ## 1. 문서 정보
 
 | 항목 | 값 |

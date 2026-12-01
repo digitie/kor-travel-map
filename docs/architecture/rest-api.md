@@ -748,7 +748,8 @@ consumer에게 보인다.
 no-progress 예산을 사용하고 종료 시 expired backlog와 total/unexpired/referenced count를 한 번만 기록한다.
 같은 관측에 snapshot relation/index bytes, dead tuple, vacuum lag와 threshold reason을 기록한다.
 실행당 기본 2백만 item은 설정 상한이며 n150 실측 처리량 보장이 아니다. 기본 STOPPED schedule은
-production enable 전에 켜고 backlog 경보를 확인한다. 상세 계약은 ADR-081이 정본이며 PinVi paired
+production enable 전에 켜고 backlog 경보를 확인한다. 상세 계약은 ADR-081의 설계 문서
+[cache-target-generation-outbox-protocol.md](cache-target-generation-outbox-protocol.md)가 정본이며 PinVi paired
 contract checksum 통과 뒤에만 enable한다.
 
 terminal reconciliation item compaction 뒤 그 receipt의 page는 retry 불가능한
@@ -1351,6 +1352,9 @@ codegraph impact 선행). raw `text()` SQL이 물리명을 써서 ORM attr만으
   base URL은 host root만 포함하고 path가 `/v1`를 명시한다고 고정.
 
 ## Feature 명령의 결과 조정 (ADR-119)
+
+> 결정의 원문(종전 ADR-119)은 [feature-command-reconciliation.md](feature-command-reconciliation.md)에 2026-12-01 기준 기록으로
+> 있다. 현행 계약은 이 절과 `integration-map.md` "Pinvi 미확정 Feature 승인 조정" 절이다.
 
 POST /v1/admin/feature-commands/reconcile은 기존 admin frontend 인증을 사용한다. operation은 admin.feature.patch 또는 admin.feature.delete, 원래 feature_id·typed payload·expected_revision(원래 strong If-Match), UUID idempotency_key, expected_actor와 access_reason(공백 제거 후5~500자)이 필수다. expected_actor는 인증 context와 같아야 하며 다른 actor의 원장을 조회하는 권한이 아니다.
 

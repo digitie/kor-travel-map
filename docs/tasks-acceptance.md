@@ -67,7 +67,8 @@
 진행 중인 작은 단위: [격리 source/typed-patch/seal runner](reports/2026-10-24-scoped-write-baseline.md).
 실제 수용 전까지 아래 acceptance는 미체크로 유지한다.
 
-선행: Weather·Transport의 진행 중 동시성 개선 완료. 설계 정본은 ADR-115다. 아직 측정하지 않은
+선행: Weather·Transport의 진행 중 동시성 개선 완료. 설계 정본은 ADR-115와 그 설계 문서
+(`architecture/scoped-concurrent-feature-writes.md`)다. 아직 측정하지 않은
 값을 목표 달성 수치로 적지 않는다.
 
 - [ ] `feature-curation-write`·`feature-write-all`·`curation-catalog-write`와 관련 session lock,
@@ -2151,8 +2152,8 @@ ADR-114 2단계(weather). 브랜치 `feat/adr114-valkey-weather`. 설계·데이
 
 - [ ] PinVi가 transport 데이터를 Map REST(`/v1/service/transport/*`)로만 읽는다(PinVi 저장소 PR). 2026-10-24: 교통 레이어는
   충족, 일반 in-bounds 기본 kind(`price`·`notice`)·장소 검색·근처는 아직 PG transport를 받는다 — ②의 해제 조건.
-- [ ] PG transport 적재 job·schedule과 기존 feature의 퇴역 방법(soft-delete·dataset 비활성)을 ADR-114에 적고, seal
-  대조가 깨지지 않는 순서로 실행했다(ADR-114 기각 대안의 두 함정). 2026-10-24 방법은 ADR-114 "결정 7 이행"에 적었다.
+- [ ] PG transport 적재 job·schedule과 기존 feature의 퇴역 방법(soft-delete·dataset 비활성)을 ADR-114 설계 문서에 적고, seal
+  대조가 깨지지 않는 순서로 실행했다(ADR-114 기각 대안의 두 함정). 2026-10-24 방법은 그 문서 "결정 7 이행"에 적었다.
 - [ ] ① 코드 PR 머지(유가·돌발 asset 제거, migration 419 통합 검사 — 퇴역·보존·preflight 둘, CI 4세션 초록) → 배포 전
   schedule 셋 정지·큐 비우기 → pair 배포 → 전이 수(약 1.4만)·대상 operation 0·in-bounds price 없음을 journal에 적는다.
 - [ ] ② 장소 셋 퇴역: PinVi in-bounds 기본 kind에서 transport 중복 제거·장소 이름 검색 대체 결정, C7 안전 schedule·갱신
@@ -2230,7 +2231,7 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 - [ ] 배포 뒤 휴게소 job 1회: active 215건의 이름이 "…휴게소"꼴이고 "강릉휴게소"·"횡성휴게소"가 1위다.
 - [ ] "양양국제공항" 검색 1위가 공항 Feature다(운영 `/v1/features/search`).
 - [ ] transport `TRANSPORT_MAP_CURRENT_ENABLED`·철도/해운 기준정보 수집 활성화(Codex) 뒤 철도역·항구 job 1회 성공, 두 weekly schedule start.
-- [ ] 첫 적재 실측(역 행 수 → Feature 수, 좌표 없는 행 수, 항구 수)을 ADR-120에 적고 accepted로 올린다.
+- [ ] 첫 적재 실측(역 행 수 → Feature 수, 좌표 없는 행 수, 항구 수)을 ADR-120 설계 문서(`etl/transport-reference-places-etl.md`)에 적고 ADR-120을 accepted로 올린다.
 - [ ] 일반·고속철도 전용 역(전주·순천·익산·여수엑스포·신경주·안동·단양)과 버스터미널(`/bus-terminals`)의 원천을 소유자와 정한다.
 
 ## T-MOIS-LODGING-FIRST

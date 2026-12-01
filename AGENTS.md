@@ -73,7 +73,7 @@ agent/skill 원문은 본 규칙의 예외다 — 원문 동기화 충실성을 
 
 ## 역할
 
-이 저장소(GitHub 이름 `kor-travel-map`, Python 패키지 `kortravelmap` — ADR-022)는 여러 한국
+이 저장소(GitHub 이름 `kor-travel-map`, Python 패키지 `kortravelmap` — ADR-054)는 여러 한국
 공공 API 라이브러리(`python-*-api`)에서 올라오는 여행 지도 데이터를 단일 `Feature`
 계약으로 정규화·저장·조회·수정·삭제할 수 있게 하는 **kor-travel-map 독립 프로그램 +
 내부 Python 라이브러리**다.

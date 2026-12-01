@@ -11,7 +11,7 @@
 - 관계: [ADR-068](../adr/068-feature-uuid-identity.md)이 정본 PK를 UUID surrogate로
   옮기면서 **무엇이 그 UUID를 결정하는지**는 정하지 않았다. 이 ADR이 그 빈자리를 채운다.
   [ADR-083](../adr/083-nonderived-uuid-generator-and-value-cutover.md)의 비파생 UUIDv7 generator를 되돌리지 않는다.
-  [ADR-096](../adr/096-catalog-identity-is-the-natural-key.md)이 경고한 "대리키는 계약이 아니다"를
+  [ADR-096](catalog-identity-natural-key.md)이 경고한 "대리키는 계약이 아니다"를
   이 표에도 적용한다. [ADR-009](../adr/009-deterministic-feature-id.md)의 `make_feature_id`는 identity 결정자에서
   **alias 생성기**로 역할이 바뀐다.
 

@@ -880,7 +880,7 @@ receipt"라는 **같은 사건 하나**에 종속된 중복 부기였다. 그 �
   돈다. 사후 단언 4가지(dataset·operation·scope 존재 / 기존 dataset 계약 일치 / operation
   `is_enabled`)를 둔다.
 
-  규칙 정본은 [ADR-096](adr/096-catalog-identity-is-the-natural-key.md).
+  규칙 정본은 [ADR-096](architecture/catalog-identity-natural-key.md).
   게이트는 `tests/integration/test_tvn_c05_catalog_migration.py`(10건)과
   `tests/lint/test_alembic_surrogate_identity_literals.py`(재발 차단).
   prod 덤프 587M 사본으로 전 구간 리허설(runtime ACL 조정 포함 exit 0) 후 배포했고,

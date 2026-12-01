@@ -5,7 +5,7 @@
 
 ## 1. 정체성
 
-이 저장소(GitHub 이름 `kor-travel-map`, Python 패키지 `kortravelmap` — ADR-022)는
+이 저장소(GitHub 이름 `kor-travel-map`, Python 패키지 `kortravelmap` — ADR-054)는
 **kor-travel-map 독립 프로그램 + 내부 Python 라이브러리**다. 한국 공공 API
 (`python-*-api`)의 결과를 단일 `Feature` 계약으로 정규화하고 독립 PostgreSQL +
 PostGIS DB에 저장한다.

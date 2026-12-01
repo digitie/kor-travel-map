@@ -1211,7 +1211,7 @@ gate 뒤에 연다, 미머지). 434는 432 정본 루틴 20개의 본문 SHA·�
 
 운영 읽기 전용 확인: flag 3종 OFF, shadow scope 미설정, epoch 0, active policy·write attempt 0,
 남은 로그 창과 DB 원장에서 LOCK_TIMEOUT 503·55P03 0건 — 결함은 잠재 상태였다.
-[ADR-115 §11](adr/115-scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준).
+[ADR-115 §11](architecture/scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준).
 
 다음 한 작업: n150 gate(lint·unit·api·dagster·integration) 통과 → PR 개설과 misc 브랜치 병합 →
 CI green → 두 독립 적대 리뷰와 수정. 머지·배포는 weather export 작업 완료 뒤 lead가 한다.

@@ -74,7 +74,7 @@ SQLSTATE 53200 `out of shared memory`로 롤백됐고, reconcile sensor가 30초
 이다. **2026-10-27 개정:** 411의 protocol gate(P)와 424의 lineage(L)가 앞에 붙었다. P는 Feature
 도메인 행 잠금보다 먼저이고, L 뒤에 P를 새로 잡지 않는다. 434부터 단건·관리 writer는 정책
 활성화 전(epoch=0)에는 P를 잡지 않고, provider tracking 장부 쓰기는 L만 잡는다 — 분류의 정본은
-[ADR-115 §11](../adr/115-scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준)이다.
+[ADR-115 §11](scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준)이다.
 gate는 종전 Feature 잠금이 있던 자리에 들어가므로 기존 순서를 바꾸지 않는다. 공유로 든
 gate를 같은 트랜잭션에서 배타로 올리는 경로는 없다(단건 writer는 대량 writer를 부르지 않는다).
 `finalize_provider_curation_root` → `refresh_curated_source_observation` → 관측 receipt INSERT →
