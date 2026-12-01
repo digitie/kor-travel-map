@@ -1,4 +1,9 @@
-# ADR-088: DB 소유 dataset operation과 immutable observation head
+# provider dataset operation과 observation head — 설계 문서
+
+> 이 문서는 **ADR-088**의 세부 설계다. 결정과 상태는 [ADR-088](../adr/088-provider-dataset-operation-and-observation-model.md)이 정본이고, 근거·대안의 전문과 세부 스펙·구현 기록은 이 문서가 정본이다.
+> 아래 본문은 ADR에 있던 원문을 그대로 옮긴 것이며(2026-12-01), `결정 N`·`§N` 번호와 절 제목은 ADR 시절 그대로다 — 코드·문서의 `ADR-088 결정 N`·`ADR-088 §N` 인용은 이 문서의 같은 번호를 가리킨다.
+> 본문의 상태 줄은 옮긴 날 기준 기록이다.
+> 원 제목: DB 소유 dataset operation과 immutable observation head
 
 - 상태: accepted
 - 날짜: 2026-08-06
