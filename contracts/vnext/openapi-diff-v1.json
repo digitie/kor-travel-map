@@ -5,15 +5,15 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "1dc759ad0405ab047f607c22ad71408bd1a7b81438346556aeff7d2f48fdbed0"
+      "sha256": "8bc8e3d41d91b7b8f6743ea1b681ef2233bbe3d9672ce3389320d03ca7013f70"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "08ed021d1fe98df7caca79d05bfe0131cdf8df22bf1cd2ca2f8518b3584a353a"
+      "sha256": "94bef0767c06200c00abc4df01d6aa3b76f9e323e52a0a3e9f0ae8fde7b1faf9"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "75ff85c1a4e29cffdf882113be3241943e3f5e5dfdfe4183443be6835fa75523"
+      "sha256": "6f63f10a7b59cd0cca2029fbe264100113c8a316599e292fc4774e69a4e3f2ff"
     }
   },
   "revisions": [
@@ -296,6 +296,11 @@
       "date": "2026-11-30",
       "task": "정합성 F1·F7 오탐·dedup 큐 재채점(alembic 468)",
       "change": "admin baseline sha256 재고정(user·service 불변). `DedupReviewRecord`·`DedupReviewDetailData`에 선택 필드 `scored_at`(점수를 현재 데이터로 마지막으로 계산한 시각)·`eligibility`(`eligible`·`below_threshold`·`auto_merge_band_excluded`·`feature_ineligible`, null = 판정 안 함)를, `DedupReviewDetailData`에는 진입 규칙 `match_rule`·`max_distance_m`과 회귀 흔적 `peak_total_score`·`peak_scored_at`(pending 동안의 최고점)을 더하고, `GET /v1/admin/features/dedup-reviews`·`GET /v1/ops/dedup-reviews`에 선택 반복 query `eligibility`(판정 값 + `unjudged`)를 더했다. refresh가 다시 내보내지 않은 pending 후보를 닫지 않고 같은 진입 규칙으로 다시 매긴 결과다. 기존 필드·기본 동작 불변(필터 미지정이면 종전과 같은 목록). PinVi admin exact 재vendor 대상이며 PinVi `_CONSUMED_ENDPOINTS`의 `GET /v1/ops/dedup-reviews` parameter 집합에 `eligibility`를 더해야 한다."
+    },
+    {
+      "date": "2026-12-01",
+      "task": "ADR-134 in-bounds 선택자 match·exclude",
+      "change": "baseline sha256 재고정(user·service·admin). 공개 `GET /v1/features/in-bounds`에 선택 반복 query `match`·`exclude`(선택자 `<kind>`·`<kind>:<8자리 분류 코드>`, OR·제외 우선, 각 16, 코드에서 검증해 422 `VALIDATION_ERROR` + `details`)를 더하고 422 응답 설명과 옛 `kind`·`category` 설명(혼용 422)을 고쳤다. 공유 `Meta`에 선택 필드 `feature_match`(`FeatureMatchMeta{match, exclude}`, 기본 null)를 더해 세 표면 bytes가 모두 바뀌었다. 기존 필드·경로·옛 파라미터 동작 불변(섞기만 422). PinVi user·service·admin exact 재vendor 대상이다(Map PR-1 머지 커밋 기준 PinVi PR-2a)."
     }
   ],
   "surfaces": {
@@ -307,7 +312,7 @@
         "enum_changes": 11,
         "status_changes": 1,
         "error_changes": 0,
-        "schema_changes": 16,
+        "schema_changes": 17,
         "deferred": 2
       },
       "added": [
@@ -567,6 +572,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "PlaceVisitorInfo.beach(BeachProfile | null) + source enum `mof_beach` + truncated_fields enum `beach`(maxItems 16 → 17) — 해양수산부 해수욕장 안내 원문(beach는 source=mof_beach일 때만)",
           "basis": "ADR-129: additive 필드·enum 값 — 기존 필드 의미 불변, 모르는 값·필드는 무시(소비자 규칙)"
+        },
+        {
+          "operation": "GET /v1/features/in-bounds",
+          "detail": "선택 반복 query `match`·`exclude`(ADR-134 선택자, OR·제외 우선, 분류 코드는 하위 분류 전체) + 응답 `meta.feature_match`(`FeatureMatchMeta{match, exclude}` — 선택자를 보낸 요청에서만, 중복 제거·코드포인트 순 원문) + 422 `details`(`invalid_selectors`·`unknown_kinds`·`unknown_categories`·`max_items`/`received`·`conflicting_parameters`). 옛 `kind`·`category`와 섞으면 422",
+          "basis": "ADR-134: additive query·필드 — 선택자 없는 요청은 오늘과 같다(SQL Filter 동일, EXPLAIN 시험). 공유 `Meta.feature_match`는 다른 operation에서는 항상 null"
         }
       ],
       "deferred": [
@@ -592,7 +602,7 @@
         "enum_changes": 1,
         "status_changes": 0,
         "error_changes": 0,
-        "schema_changes": 5,
+        "schema_changes": 6,
         "deferred": 1
       },
       "added": [
@@ -779,6 +789,11 @@
           "operation": "POST /v1/features/batch",
           "detail": "FeatureTripCard.route(RouteSummaryOut | null) — 일정 항목 표시용 kind=route 요약",
           "basis": "ADR-128: additive — PinVi trip card decoder는 추가 키를 허용한다"
+        },
+        {
+          "operation": "POST /v1/features/batch",
+          "detail": "공유 `Meta`에 선택 필드 `feature_match`(`FeatureMatchMeta | null`, 기본 null) — service operation에서는 채우지 않는다",
+          "basis": "ADR-134: `Meta`는 모든 표면이 공유한다 — additive, service 응답 값 불변"
         }
       ],
       "deferred": [
@@ -798,7 +813,7 @@
         "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 31,
+        "schema_changes": 32,
         "deferred": 2
       },
       "added": [
@@ -1275,6 +1290,11 @@
           "operation": "GET /v1/ops/dedup-reviews",
           "detail": "DedupReviewRecord.scored_at·eligibility 추가, 선택 반복 query eligibility(판정 값 + unjudged, 관리자 목록과 같은 handler)",
           "basis": "2026-11-30 dedup 큐 재채점(alembic 468): additive 필드·query"
+        },
+        {
+          "operation": "GET /v1/features/in-bounds",
+          "detail": "user 표면과 같은 `match`·`exclude` query·`meta.feature_match`·422 `details`. 공유 `Meta.feature_match`(기본 null)는 admin operation에서는 채우지 않는다",
+          "basis": "ADR-134: additive — full-admin 산출물은 공개 operation을 포함한다"
         }
       ],
       "deferred": [

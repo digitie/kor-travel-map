@@ -5471,6 +5471,34 @@
         "title": "FeatureBatchUnchangedItem",
         "type": "object"
       },
+      "FeatureMatchMeta": {
+        "additionalProperties": false,
+        "description": "적용한 선택자 echo(ADR-134).\n\n요청의 ``match``·``exclude``를 **중복 제거하고 코드포인트 순으로 정렬한 원문 그대로**\n담는다. 이 정규화는 계약이다 — 소비자는 보낸 선택자와 집합으로 비교해 다르면 결과를 쓰지\n않는다.",
+        "properties": {
+          "exclude": {
+            "description": "적용한 제외 선택자(중복 제거·코드포인트 순, 원문).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude",
+            "type": "array"
+          },
+          "match": {
+            "description": "적용한 포함 선택자(중복 제거·코드포인트 순, 원문).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Match",
+            "type": "array"
+          }
+        },
+        "required": [
+          "match",
+          "exclude"
+        ],
+        "title": "FeatureMatchMeta",
+        "type": "object"
+      },
       "FeatureReferenceReconciliationAckData": {
         "additionalProperties": false,
         "properties": {
@@ -6720,6 +6748,17 @@
           "duration_ms": {
             "title": "Duration Ms",
             "type": "integer"
+          },
+          "feature_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeatureMatchMeta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 채운다 (현재 `GET /v1/features/in-bounds`). 그 밖에는 null."
           },
           "page": {
             "anyOf": [
