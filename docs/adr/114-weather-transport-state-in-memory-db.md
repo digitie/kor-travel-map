@@ -1,6 +1,7 @@
 # ADR-114 — weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다
 
-- 상태: proposed — 마지막 이행 단계가 배포되면 accepted
+- 상태: proposed — 마지막 이행 단계가 배포되면 accepted. 결정의 "PinVi는 Map REST로만 읽는다"는 장소 상세 정보에 한해
+  ADR-135(2026-12-02, accepted)가 대체한다 — Valkey 상태와 지도 레이어·마커 표면은 그대로다.
 - 날짜: 2026-10-23
 - 결정자: 소유자(방향), Claude(문서)
 - 관계: ADR-105, ADR-106, ADR-109

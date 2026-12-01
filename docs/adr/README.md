@@ -1,6 +1,6 @@
 # ADR — Architecture Decision Records
 
-`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-135.**
+`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-136.**
 
 ## 규약 — ADR에 쓰는 것과 쓰지 않는 것
 
@@ -128,7 +128,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-107](107-common-dagster-runtime.md) | Dagster 복구·제한 전송과 관리자 UI의 Common 채택 | accepted | [common-dagster-runtime-adoption.md](../architecture/common-dagster-runtime-adoption.md) |
 | [ADR-109](109-geo-release-regeocode.md) | geo 주소 데이터셋 릴리스는 데이터 토큰으로 감지하고, 적재 경로를 재사용해 다시 지오코딩한다 | accepted | [geo-dataset-release-regeocoding.md](../etl/geo-dataset-release-regeocoding.md) |
 | [ADR-111](111-feature-write-gate-lock.md) | Feature advisory fence는 Feature마다가 아니라 전역 gate 하나다 | accepted | [feature-write-gate-lock.md](../architecture/feature-write-gate-lock.md) |
-| [ADR-114](114-weather-transport-state-in-memory-db.md) | weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다 | proposed | [weather-transport-valkey-state.md](../architecture/weather-transport-valkey-state.md) |
+| [ADR-114](114-weather-transport-state-in-memory-db.md) | weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다 | proposed (상세 정보는 ADR-135가 대체) | [weather-transport-valkey-state.md](../architecture/weather-transport-valkey-state.md) |
 | [ADR-115](115-scoped-concurrent-feature-writes.md) | 데이터셋·지역 쓰기 범위와 Feature 병합 충돌을 분리한다 | accepted (부분 대체 ADR-117) | [scoped-concurrent-feature-writes.md](../architecture/scoped-concurrent-feature-writes.md) |
 | [ADR-117](117-retire-sh-snapshot-scalar-policy-path.md) | SH 스냅샷·스칼라 정책 경로(411~433)를 퇴역하고, P는 배타 전용 bulk gate로 남긴다 | accepted | [sh-snapshot-path-retirement.md](../architecture/sh-snapshot-path-retirement.md) |
 | [ADR-118](118-postgres-18-ci-target.md) | DB 기준을 PostgreSQL 18 + PostGIS 3.6으로 올린다 (ADR-007·ADR-103 부분 대체) | accepted | [postgres-18-baseline.md](../architecture/postgres-18-baseline.md) |
@@ -138,6 +138,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-126](126-place-visitor-info.md) | place 방문 안내는 typed `PlaceVisitorInfo` 하나로 모은다 | proposed | [place-visitor-info.md](../architecture/place-visitor-info.md) |
 | [ADR-133](133-representative-source-owns-base-fields.md) | 다중 원천 Feature의 base field는 대표 원천만 쓰고, 다른 원천의 관측은 원천별로 보존해 대표가 바뀌면 다시 투영한다 | proposed | [representative-source-base-fields.md](../architecture/representative-source-base-fields.md) |
 | [ADR-134](134-feature-match-selectors.md) | 지도 조회 필터는 서버가 한 술어로 평가하는 선택자(match/exclude, OR)로 표현하고, 분류 코드는 하위 분류 전체를 뜻한다 | proposed | [feature-match-selectors.md](../architecture/feature-match-selectors.md) |
+| [ADR-135](135-consumers-read-transport-weather-detail-from-source.md) | transport·weather가 원천인 상세 정보는 PinVi가 원천 서비스에서 직접 읽는다 — Map은 장소와 조인 키를 낸다 (ADR-114 부분 대체) | accepted | — |
 
 ## 번호 색인(이관·개발 규칙·삭제)
 

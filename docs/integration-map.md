@@ -98,6 +98,8 @@
 ```
 
 - PinVi ↔ kor-travel-map: **HTTP만**(라이브러리 import·공유 DB 없음, ADR-045/PinVi ADR-026).
+- transport·weather가 원천인 **장소 상세 정보**(주유소 등급·이력, 공항 운항·주차, 역 시간표 등)는 PinVi 서버가 원천 서비스의
+  service export에서 직접 읽는다(ADR-135, PinVi ADR-086 — 2026-12-02 소유자 정책). Map은 장소 카탈로그·지도 표면과 원천 조인 키를 낸다.
 - PinVi 탐색 지도 in-bounds 필터는 ADR-134 선택자(`match`·`exclude`, OR·제외 우선)로 옮겨 간다 — Map 응답
   `meta.feature_match` echo를 PinVi가 집합으로 대조해 다르면 fail closed. 계약·배포 순서(PinVi 재vendor가 쌍 교체보다
   먼저)는 [`architecture/feature-match-selectors.md`](architecture/feature-match-selectors.md).
