@@ -1,54 +1,33 @@
 # ADR-020: 디버그/admin UI는 별도 Python 패키지 (`kor-travel-map-admin`)
 
-- **상태**: accepted (ADR-005의 위치 부분을 supersede. ADR-035 amendment에서
-  "프로덕션 admin/관리/유지보수 UI"로 운영 범위 확장 — 패키지 분리 결정은
-  유지. ADR-045에서 Docker 독립 프로그램의 API/admin UI 패키지로 운영 범위 확장)
-- **Amendment (2026-06-01, ADR-045 D-9)**: 패키지를 `kor-travel-map-admin` →
-  **`kor-travel-map-admin`** 으로 rename(Python namespace `kortravelmap_debug_ui` →
-  `kortravelmap.api`, settings env prefix `KOR_TRAVEL_MAP_DEBUG_UI_` →
-  `KOR_TRAVEL_MAP_API_`, frontend `kor-travel-map-admin-frontend`, openapi.json 경로
-  이동). 역할이 "debug UI"를 넘어 admin/API 프로그램으로 확장된 것을 이름에 반영.
-  라우터 prefix(`/debug` vs `/admin`·`/ops`·`/features`)는 그대로. 이 ADR 본문의
-  옛 이름 표기는 새 이름으로 갱신됨.
-- **날짜**: 2026-05-24
-- **결정자**: 사용자
-- **컨텍스트**: ADR-005에서 디버그 REST API를 본 라이브러리(`kortravelmap.api`)
-  안에 옵션으로 두는 것으로 설계했다. 하지만 다음 문제가 있다:
-  - 본 라이브러리(`kor-travel-map`)가 FastAPI/Uvicorn 의존을 짊어진다.
-    외부 소비자는 자체 API 계층을 가질 수 있어 본 라이브러리에서 FastAPI를
-    가져올 필요가 없다.
-  - 함수 라이브러리(ADR-003)와 HTTP 서버가 같은 패키지에 섞이면 책임 경계가
-    흐려진다.
-  - 디버그 UI를 별도 배포/실행하기 어렵다 (라이브러리 import만 해도 FastAPI
-    코드가 딸려 옴).
-  - `kor-travel-geo`는 `kor-travel-geo-ui`를 별도 Node.js 패키지로 분리 운영
-    중이다. 동일 패턴으로 일관성 확보.
-- **결정**:
-  - 디버그 REST API와 디버그 UI(있다면)를 별도 Python 패키지
-    `kor-travel-map-admin`로 분리.
-  - 본 저장소 내 `packages/kor-travel-map-admin/` 디렉토리에 패키지 소스를 둔다
-    (monorepo 레이아웃, v1 동일).
-  - 본 라이브러리(`kor-travel-map`)에서는 FastAPI/Uvicorn 의존성 제거.
-    `[api]` extra 폐기. `src/kortravelmap/`에 `api/` 폴더 두지 않음.
-  - `kor-travel-map-admin` 패키지가 `kor-travel-map`을 의존하고
-    `AsyncKorTravelMapClient`를 함수 호출로 사용한다.
-  - 디버그 REST는 인증 없음, 내부망 전용 (ADR-005 인증 정책 그대로 유지).
-- **근거**:
-  - 함수 라이브러리와 HTTP 서버의 책임 분리.
-  - 본 라이브러리 의존성 최소화 (FastAPI 등 미포함).
-  - kor-travel-geo와 동일한 모노레포 + 별도 패키지 패턴.
-  - 외부 소비자는 본 라이브러리만 import — 디버그 UI 코드/의존성에 영향받지 않음.
-- **결과 (긍정)**:
-  - 본 라이브러리 install footprint 축소.
-  - 디버그 UI 자체적으로 버전 관리 / 배포 가능.
-  - 디버그 UI에 Streamlit, Next.js bridge, 임의 frontend 도입이 본 라이브러리에
-    영향 없음.
-- **결과 (부정)**:
-  - 패키지 2개 관리 부담 (pyproject 2개).
-  - 디버그 UI는 본 라이브러리 버전을 따라가야 함 — release 동기 필요.
-- **후속**:
-  - `pyproject.toml`에서 `[api]` extra 제거.
-  - `packages/kor-travel-map-api/pyproject.toml` 신규.
-  - `docs/architecture/architecture.md`, `docs/architecture/backend-package.md`, `docs/architecture/debug-ui-package.md`
-    갱신/신규.
-  - `import-linter` 계약에서 `kortravelmap.api` 제거.
+- 상태: accepted(부분 대체 ADR-055·066)
+- 날짜: 2026-05-24
+- 결정자: 사용자
+- 관계: ADR-005, ADR-045, ADR-055, ADR-066
+- 설계 문서: [API 서버·관리 UI 별도 패키지 — 설계 문서](../architecture/api-server-separate-python-package.md) — 세부
+  스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
+
+## 맥락
+
+디버그 REST API를 메인 라이브러리 안에 옵션 라우터로 두면 라이브러리가 FastAPI·Uvicorn 의존을 짊어지고, 함수
+라이브러리와 HTTP 서버의 책임 경계가 흐려지며, UI를 따로 배포·실행하기 어렵다. 외부 소비자는 자기 API 계층을 가질 수
+있어 라이브러리에서 FastAPI를 가져올 이유가 없다. kor-travel-geo는 UI를 별도 패키지로 운영하고 있었다.
+
+## 결정
+
+- **HTTP 서버와 관리 UI는 메인 라이브러리와 별개 패키지로 둔다.** 메인 라이브러리에는 FastAPI·Uvicorn 의존과 API 하위
+  패키지를 두지 않고, 서버 패키지가 메인 라이브러리를 의존한다. 그 패키지를 REST backend와 admin frontend로 나누는 구성은
+  ADR-055가, 인증 경계는 ADR-066이 정한다.
+
+## 검토한 대안과 트레이드오프
+
+- **메인 라이브러리 안의 옵션 라우터(ADR-005의 설계)** — 라이브러리 설치에 서버 의존이 딸려 오고 책임 경계가 흐려진다.
+  버렸다.
+- 감수한 것: 패키지 둘을 관리해야 하고, 서버 쪽이 라이브러리 판을 따라가야 해 release를 맞춰야 한다.
+
+## 결과
+
+- 좋아지는 것: 라이브러리 설치 크기가 줄고, 서버·UI를 따로 버전 관리·배포할 수 있으며, UI에 무엇을 들이든 라이브러리에
+  영향이 없다. import-linter 계약이 메인 라이브러리의 FastAPI·Uvicorn import를 CI에서 막는다.
+- 감수하는 것: 위의 패키지 관리·release 동기 부담.
+- 되돌리려면: 원문에 기록이 없다.

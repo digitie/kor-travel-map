@@ -1,3 +1,13 @@
+## 2026-12-01 — ADR 범위 재정리: ADR 목록 92 → 56(브랜치 `docs/adr-scope`, 리드 검토 대기)
+
+- 소유자 지시대로 ADR에는 중요한 설계 결정만 남겼다. 세부 76건은 원문 통째로 설계 문서(`docs/architecture/` 55 ·
+  `docs/etl/` 14 · `docs/archive/` 7)로 옮겼고 **번호·절 제목은 그대로**라 `ADR-NNN 결정 N`·`§N` 인용은 그 문서를 가리킨다.
+  `docs/adr/README.md` = 규약 + ADR 목록 56 + 번호 색인 77. 다음 후보 ADR-135(ADR-134는 `feat/feature-match-selectors`가 예약).
+  통합 때 ADR-037 KEEP·ADR-101 RELOCATE, 2차 리뷰로 판정 조정 9건·새 ADR 사실 바로잡기. journal 같은 날.
+  소유자 결정 대기: ADR-117·118 상태(proposed인데 구현됨), 093·113·120 상태 줄.
+- 다음: 리드 검토 → PR → `gh pr merge --merge`(squash 금지 — rename 이력). 머지 전까지 새 ADR PR은 미루고, ADR-134 PR은
+  머지 뒤 README "ADR 목록"에 행을 더하는 새 규약으로 맞춘다.
+
 ## 2026-11-30 — 정합성 F1·F7 오탐 수정·dedup 큐 재채점(alembic 468)
 
 - F1은 link 없이 닿는 계보(비활성 dataset·가격 응답·accept 전 보강 큐·MCST 테마 붙임 미약속)를 정확히 뺀다(prod 343 → 0).
@@ -1211,7 +1221,7 @@ gate 뒤에 연다, 미머지). 434는 432 정본 루틴 20개의 본문 SHA·�
 
 운영 읽기 전용 확인: flag 3종 OFF, shadow scope 미설정, epoch 0, active policy·write attempt 0,
 남은 로그 창과 DB 원장에서 LOCK_TIMEOUT 503·55P03 0건 — 결함은 잠재 상태였다.
-[ADR-115 §11](adr/115-scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준).
+[ADR-115 §11](architecture/scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준).
 
 다음 한 작업: n150 gate(lint·unit·api·dagster·integration) 통과 → PR 개설과 misc 브랜치 병합 →
 CI green → 두 독립 적대 리뷰와 수정. 머지·배포는 weather export 작업 완료 뒤 lead가 한다.

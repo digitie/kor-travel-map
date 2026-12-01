@@ -3,6 +3,9 @@
 본 문서는 **해양수산부** 해수욕장정보(data.go.kr 15058519 — 클라이언트는 `python-khoa-api`에 있어
 dataset 이름이 `khoa_*`다, ADR-129 결정 1)를 `place` feature로 적재하는 ETL이다.
 
+> 해수욕장 안내 설계의 원문(종전 ADR-129)은 [mof-beach-visitor-info.md](mof-beach-visitor-info.md)에 2026-12-01 기준 기록으로
+> 있다 — 이 문서의 `ADR-129 결정 N`은 그 원문의 번호다. 규칙·스펙의 현행 정본은 이 문서이고, 바꿀 때는 이 문서를 고친다.
+
 ## 1. 문서 정보
 
 | 항목 | 값 |

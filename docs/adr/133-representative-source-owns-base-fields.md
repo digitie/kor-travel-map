@@ -1,178 +1,58 @@
 # ADR-133 — 다중 원천 Feature의 base field는 대표 원천만 쓰고, 다른 원천의 관측은 원천별로 보존해 대표가 바뀌면 다시 투영한다
 
-- 상태: proposed (2026-11-29, 구현 PR과 함께 — alembic `462_representative_base_writes`; 2026-11-30 적대 리뷰 2인 반영).
-  배포 뒤 아래 "확인"의 질의가 기대값(첫 질의는 #1583 적재 전 1, 뒤 0)이면 accepted.
-- 결정자: Claude(설계·구현), 리뷰에서 확인된 적재 결함(원천 간 마지막 쓰기 승리) 수정 지시.
-- 관계: ADR-125(대표 원천 = 가장 먼저 붙은 primary)를 **base 쓰기 권한**으로 넓히고 규칙에 철회(461, #1575)를 더한다.
-  ADR-126(방문 안내는 원천 소유, 460)의 "한 place에 한 원천"을 원천↔원천까지 완성한다. ADR-131(위키백과 보조 안내 #1587)·
-  ADR-130(관광사진 #1584) — Feature 밖 보조 정보 — 와 같은 "대표 안내 + 보조 목록" 모양을 provider 원천에도 쓴다.
+- 상태: proposed — 배포 뒤 확인 질의가 기대값이면 accepted
+- 날짜: 2026-11-29
+- 결정자: Claude(설계·구현)
+- 관계: ADR-125, ADR-126
+- 설계 문서: [대표 원천 base field 쓰기 — 설계 문서](../architecture/representative-source-base-fields.md) — 세부 스펙·
+  구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 기존 설계 문서:
+  [대표 원천 base 추적 runbook](../runbooks/representative-source-base.md)
 
-## 배경
+## 맥락
 
-- `feature.apply_provider_feature_field_patch`는 base ledger(`feature_base_field_values`)를 field_path마다 갱신하면서 그
-  원천이 대표인지 보지 않았다. 한 Feature에 primary 원천이 둘 이상이고 둘 다 그 Feature로 관측을 보내면 이름·좌표·주소·
-  `place_kind`·`facility_info`(그 안의 `visitor_info`)·`urls`가 적재 순서에 따라 뒤집힌다(원천 간 마지막 쓰기 승리). 460은
-  override↔원천의 `visitor_info` 소유만 정했다.
-- prod 읽기 전용 실측(2026-11-29, n150 `kor_travel_map`):
-  - primary가 둘 이상인 Feature 817건(대표 dataset: 박물관 표준데이터 341, 국가유산 283, 표준데이터 관광지 141, MOIS 51,
-    해수욕장 1). 비대표 primary 연결 819개.
-  - **비대표 원천의 claim이 그 Feature를 가리키는 것은 1개**(해수욕장 대표 Feature에 TourAPI 관광지 claim). 이 1건은 base
-    전부가 비대표 TourAPI 값이다(이름·주소·urls·phones·category·marker…, 11-29 적재가 덮음) — 결함이 실제로 일어난 모양.
-  - 나머지 818개 중 728개는 claim이 **병합 loser**(retired·suppressed)를 가리킨다. claim은 INSERT 전용이라 병합
-    (`merge_repo._MOVE_LINKS_SQL`)이 연결만 master로 옮기고 claim은 loser에 남는다. 그 원천을 다시 적재하면 loser에 연결이
-    다시 생기고 base·관측이 loser에만 쌓인다 — **master는 그 원천의 갱신(방문 안내 포함)을 받지 못한다.** 90개는 claim
-    Feature에 그 원천 연결이 없다(병합 뒤 그 원천이 다시 적재되지 않음).
-- 새 원천 PR(해수욕장 #1583, TourAPI 관광사진·고캠핑·두루누비 #1584~#1586, 위키백과 #1587, 표준데이터 #1588)이 들어오면
-  한 장소에 붙는 원천이 늘어 두 모양이 모두 커진다.
+provider 적재가 Feature의 base 값을 field마다 갱신할 때 그 원천이 대표인지 보지 않았다. 한 Feature에 primary 원천이
+둘 이상이고 둘 다 관측을 보내면 이름·좌표·주소·분류·방문 안내·URL이 적재 순서에 따라 뒤집힌다(원천 간 마지막 쓰기
+승리). 앞선 결정은 운영자 override와 원천 사이의 방문 안내 소유만 정했다.
+
+prod 읽기 전용 실측에서 primary가 둘 이상인 Feature는 수백 건이었다. 한 건은 base 전부가 비대표 원천 값으로 덮여
+있었다 — 결함이 실제로 일어난 모양이다. 대부분은 다른 모양이었다: 병합이 연결만 master로 옮기고 원천의 claim은
+loser에 남아, 그 원천을 다시 적재하면 관측이 loser에만 쌓이고 master는 그 원천의 갱신을 받지 못한다. 새 원천이
+붙을수록 두 모양이 모두 커진다.
 
 ## 결정
 
-1. **base field는 대표 원천만 쓴다.** 대표는 `feature.feature_primary_sources.source_entity_key`(ADR-125)다. provider patch
-   procedure가 source evidence·Feature 행 잠금·revision 확인 뒤 대표를 한 번 읽어(PK 조회) 다른 원천이면 base·effective를
-   건드리지 않고 끝낸다(`o_applied_field_count = 0`, `row_revision` 그대로 — ETag 불변). source record·head·link·sync
-   상태·철회 해제(#1575)는 종전대로 전진한다(procedure 밖의 적재 단계). 대표가 없는 Feature(primary 0)는 종전대로 쓴다.
-   원천 하나인 Feature(전부의 99.8%)는 대표 = 그 원천이라 동작이 같다. 대표 판정 **앞에서** registry 검증(쓰기 루프와 같은
-   조건·같은 오류 `ck_feature_provider_field_path`)을 먼저 한다 — 비대표 원천의 잘못된 payload가 보조 관측에 조용히
-   쌓였다가 대표 교체 때 터지지 않게(리뷰 M1). 원천 관측이 아니라 Feature 수준에서 계산한
-   결과(notice 재조정의 `notice.valid_end_time` — 모든 계보로 계산)는 대표 원천 명의로 쓴다
-   (`feature_repo._base_writer_membership_for_feature`; 대표 dataset이 비활성이거나 head가 없으면 그 scope 원천). 그 명의가
-   대표가 아니라 보조 관측으로 가면(살아 있는 primary가 없을 때뿐 — 4) 오류로 끝내지 않고 WARNING과
-   `NoticeReconcileResult.end_time_unapplied`로 보고한다 — scope 하나의 그런 Feature가 그 scope의 모든 notice 적재를 매번
-   되돌리지 않게(리뷰 M2).
-2. **비대표 원천의 관측은 원천별로 보존한다** — 표 `feature.feature_secondary_source_fields(feature_id, source_entity_key)`:
-   provider patch payload 그대로(`field_values`·`geometry_wkt`), field 단위 병합(base ledger와 같은 의미), record·hash·관측
-   시각. FK는 연결(`source_links` PK)에 `ON DELETE CASCADE ON UPDATE CASCADE` — 연결이 끊기면 지워지고 병합이 연결을
-   옮기면 따라간다. 쓰기는 DB procedure뿐(런타임 SELECT).
-3. **방문 안내(ADR-126)는 대표 원천의 것이 Feature의 `visitor_info`(base)이고, 다른 원천의 것은 보조 목록이다.** 보조
-   원천의 `visitor_info`는 2의 표 `field_values -> 'place.facility_info' -> 'visitor_info'`로 잃지 않는다. 원천마다 기관·
-   출처·라이선스가 다른 원문이라 한 문서로 합치지 않는다(ADR-126 "원문 그대로", ADR-131 "두 글을 한 문단으로 합치지
-   않는다"와 같다). **공개 노출은 이 PR 범위 밖**이다 — `visitor_info_supplements` 계약은 ADR-131(#1587)이 위키백과용으로
-   정의 중이라 그것이 머지된 뒤 provider 원천 항목(`source` = provider dataset, `attribution`은 그 `visitor_info`의 값 그대로,
-   공공누리 이미지는 `ContentLicense` 그대로)을 같은 목록에 더한다(후속 `T-SECONDARY-VISITOR-INFO`). 관광사진(#1584)처럼
-   이미지를 대표 안내 뒤에 잇는 규칙도 같은 후속에서 정한다.
-4. **대표 규칙에 "살아 있음"을 더한다(ADR-125 결정 1 개정).** 대표 = **철회되지 않았고 dataset이 활성인**
-   (`source_entities.withdrawn_at IS NULL AND provider_datasets.is_active`) primary를 먼저, 그 안에서 가장 먼저 붙은 것
-   (`created_at`, `source_entity_key COLLATE "C"`) — 정렬 키 `(withdrawn_at IS NOT NULL OR NOT is_active)`. 모두 살아 있지
-   않으면 종전 규칙. 근거: 461의 병합 master 보호는 "철회되지 않은 **활성 dataset의** 다른 primary"가 있으면 master를
-   남긴다 — 그때 base가 철회된(폐업·tombstone) 원천이나 비활성 dataset 원천(증거 잠금이 그 원천의 쓰기를 거부한다)의
-   값으로 굳으면 틀린 값이다. 처음 구현은 철회만 넣고 dataset 비활성은 "남은 것"으로 두었으나 리뷰(M2)가 두 판정의
-   불일치를 지적해 같은 판정으로 맞췄다. 철회 유무가 바뀌면 `source_entities` 행 trigger(`AFTER UPDATE OF withdrawn_at`,
-   `WHEN` 유무 변화 — 보통 적재의 entity upsert는 C 수준 `WHEN`에서 걸러진다)가, dataset 활성이 바뀌면
-   `provider_datasets` 행 trigger(`AFTER UPDATE OF is_active`)가 그 원천(dataset)이 primary로 붙은 **primary가 둘 이상인**
-   Feature만 다시 계산한다(primary 하나면 규칙 결과가 같다 — 리뷰 L4/D5). 관측 시각은 여전히 보지 않는다(ADR-125의
-   안정성 — 철회·dataset 비활성은 드문 사건이다).
-5. **대표가 바뀌면 다시 투영한다.** `feature_primary_sources`의 대표가 값→다른 값으로 바뀐 행에서 행 trigger가 그
-   Feature를 대기열 `feature.feature_base_reprojection_queue`에 넣고, protocol gate P를 쥔 writer(적재 `load_bundles`·
-   재관측·은퇴 둘·병합)가 같은 transaction 끝에서 `feature.drain_feature_base_reprojection`(P 먼저 → 대기 행
-   `FOR UPDATE SKIP LOCKED` → 하나씩 `reproject_feature_base_from_representative`)으로 비운다. trigger에서 바로 하지 않는
-   것은 provider patch가 P를 **맨 먼저** 잡아야 하기 때문이다(ADR-115·117, 대표를 바꾸는 쓰기는 이미 행 잠금 뒤 —
-   `tests/lint/test_feature_write_lock_order.py`가 잡는다). 관리자 SQL procedure처럼 P를 쥐지 않는 경로가 쌓은 것은 다음
-   P writer(보통 다음 적재)가 함께 비운다. **항목마다 서브트랜잭션**(`BEGIN … EXCEPTION WHEN OTHERS`)이다 — 처음 구현은
-   한 항목의 예외가 writer transaction 전체를 되돌려, 그 뒤 모든 적재·병합이 같은 항목에서 계속 실패하는 poison pill
-   이었다(리뷰 M1/D2). 이제 실패한 항목은 그 변경만 되돌리고 대기 행에 `attempts`·`last_error`(SQLSTATE + 메시지)·
-   `last_failed_at`을 남긴다. 연속 5회 실패하면 보류(dead-letter)되어 마지막 실패 뒤 하루가 지나야 다시 고른다(그 사이
-   writer가 매번 같은 실패에 서브트랜잭션을 쓰지 않게). 취소(statement timeout)는 잡지 않는다. trigger는 이미 행이 있으면
-   그대로 둔다(`DO NOTHING`) — drain이 잠근 행을 갱신하려 기다리면 trigger를 부른 쓰기가 쥔 Feature 행을 drain이 기다리는
-   교착이 된다. 재투영은 P(재진입) 뒤 Feature 행을 `FOR UPDATE`로 잠근 다음 revision을 읽는다(읽은 revision이 patch
-   전에 바뀌어 40001로 끝나지 않게). 새 대표의 관측은
-   ① 그 Feature의 보조 관측(2), 없고 base에 다른 원천 값이 있으면 ② 그 원천이 base를 쓴 다른 같은 kind Feature(base 행이
-   가장 많은 것 — 병합 뒤 claim이 남은 loser)에서 읽는다. 그 관측의 record가 지금 head이고 dataset이 활성일 때만 같은
-   procedure(대표 경로)로 쓴다 — 아니면 대기 행만 지우고 새 대표의 다음 관측이 쓴다(writer를 오류로 죽이지 않는다).
-   대표 경로의 쓰기는 먼저 **밀려나는 원천**(base를 가진 다른 연결 원천)의 base 값을 보조 관측으로 옮기고(이미 있으면
-   보조 관측이 더 새 것이라 이긴다), 이번에 쓰는 field를 대표 자신의 보조 관측에서 걷는다(대표가 되기 전 값이 나중
-   재투영에서 더 새 base를 덮지 않게). 철회가 풀리면 같은 경로로 되돌아간다.
-6. **적재는 claim Feature에 쓴 관측을 그 원천이 primary로 붙은 다른 Feature에도 보낸다(fan-out).** 병합된 원천의 관측이
-   master에 닿게 한다 — master에서 대표면 base, 아니면 보조 관측(받는 쪽 판정은 1의 procedure가 한다). 같은 kind만.
-   추가 비용은 바뀐 행(`became_current`)마다 `source_links(source_entity_key)` 색인 조회 한 번. claim을 master로 옮기는
-   방안은 아래 대안.
-7. **배포 정리(462).** 셋 모두 primary가 둘 이상인 Feature(prod 817)로 범위를 좁힌다. ① 그 비대표 원천에 대해 2의 표를
-   base ledger에서 채운다(그 원천의 base 행이 가장 많은 같은 kind Feature — 대개 loser). ② 철회됐거나 dataset이 비활성인
-   primary가 있는 Feature의 대표를 4의 규칙으로 다시 계산한다. ③ base에 대표가 아닌 **연결된** 원천 값이 섞인 Feature
-   ("확인" 첫 질의와 같은 판정)를 대기열에 넣고 5의 drain으로 다시 투영한다(항목마다 실패 격리 — 실패는 대기열에 남아
-   배포 뒤 첫 P writer가 다시 시도한다). trigger는 정리 뒤에 만들고, 그 잠금 아래에서 ①~③을 한 번 더 돈다(따라잡기,
-   459와 같다). **대표의 관측을 어디서도 찾지 못한 섞인 Feature는 고치지 못한다** — prod의 1건(해수욕장 대표 Feature)이
-   그렇다: 대표(해수욕장) 원천의 base 행을 TourAPI가 전부 덮었고, 그 원천이 base를 쓴 다른 Feature도 없다. record
-   payload(원천 원문)에서 field를 다시 만드는 것은 Python 변환이라 SQL migration이 할 수 없다. 462는 `NOTICE`로 그 수를
-   남기고 비대표 값은 보조 관측에 채워 둔다. 대표 원천의 다음 쓰기 — #1583(해수욕장 visitor_info) 배포 뒤 첫 해수욕장
-   적재는 변환이 바뀌어 payload hash가 달라지므로 그 Feature에 쓴다 — 가 base를 대표 값으로 바꾸고 섞임이 풀린다.
+- **base field는 대표 원천만 쓴다.** 대표는 철회되지 않았고 dataset이 활성인 primary 중 가장 먼저 붙은 것이다(ADR-125).
+  판정은 DB의 provider patch procedure 안에서 한다 — 대표가 아닌 원천의 관측은 base·effective 값과 row revision을
+  건드리지 않는다. 원천이 하나인 Feature는 동작이 같다.
+- **다른 원천의 관측은 원천별로 보존하고, 대표가 바뀌면 그 관측으로 base를 다시 투영한다.** 방문 안내도 같다 — 대표
+  원천의 것이 Feature의 방문 안내이고 다른 원천의 것은 보조 목록이며 한 문서로 합치지 않는다. 예외로 관광사진 갤러리
+  이미지는 Feature 밖 파생 표에 두고 공개 읽기에서 대표 안내의 이미지 뒤에 잇는다
+  ([tourapi-extra-services.md](../etl/tourapi-extra-services.md) 결정 8). 보조 원천의 안내를 공개로 내는 규칙은 후속에서
+  정한다. 재투영은 trigger에서 바로 하지 않고 대기열에 넣어, protocol gate를 쥔 writer가 자기 transaction 끝에서 비운다.
+- **적재는 관측을 그 원천이 primary로 붙은 다른 Feature에도 보낸다.** 병합으로 연결이 옮겨진 원천의 갱신이 master에
+  닿는다 — 받는 Feature에서 대표면 base가 되고 아니면 보조 관측으로 남는다.
+- **원천의 철회는 원천 entity에 영속하고, 모든 provider 철회 경로가 그것을 기록한다.** 병합된 Feature는 철회되지 않은,
+  활성 dataset의 다른 primary가 남아 있는 동안만 남긴다. 철회는 그보다 늦은 관측만 푼다(종전 ADR-128의 2026-11-29 개정 2 —
+  [hiking-course-etl.md](../etl/hiking-course-etl.md)).
 
-## 대안
+## 검토한 대안과 트레이드오프
 
-- **field마다 원천 우선순위(예: 이름은 A, 좌표는 B)**: 정책 표·materializer 전체가 필요하고(411~433 scalar policy 경로가
-  그 모양이었고 ADR-117이 퇴역시켰다) "왜 이 값인가"를 설명하기 어렵다. 단일 대표가 단순하고 ADR-125와 정본이 같다. 기각.
-- **비대표 관측을 버림(가장 단순)**: 보조 원천의 방문 안내·대표 교체 때의 값을 잃는다. 기각.
-- **보조 관측을 `facility_info` 안 키로**: provider patch가 열을 통째 바꾸므로 원천마다 지워지고, 460 루틴에 또 예외가
-  는다(ADR-131이 같은 이유로 버렸다). 기각.
-- **대표 교체 시 trigger에서 바로(또는 deferred constraint trigger로 commit 직전) 재투영**: 대표를 바꾸는 쓰기는 이미
-  Feature 도메인 행 잠금을 쥔 뒤라, P를 쥐지 않은 transaction이면 그 뒤에 P를 새로 잡는다 — P를 쥔 대량 writer와 교착할
-  수 있는 순서다(전역 잠금 순서 위반). 즉시 trigger는 병합 도중 master `row_revision`도 움직인다. 대기열 + P writer가
-  비우는 쪽이 순서를 지킨다. 기각.
-- **병합 때 loser claim을 master로 다시 묶기**: claim은 INSERT 전용(ADR-098 식별 불변)이고 loser의 lifecycle 전이·은퇴
-  판정이 claim에 기대 있다. fan-out은 식별을 바꾸지 않고 같은 효과(master가 관측을 받음)를 낸다. 후속 검토 거리로 남긴다.
+- **field마다 원천 우선순위(이름은 A, 좌표는 B)** — 정책 표와 materializer 전체가 필요하고(ADR-117이 퇴역시킨 scalar
+  policy 경로가 그 모양이었다) "왜 이 값인가"를 설명하기 어렵다. 단일 대표가 단순하고 ADR-125와 정본이 같다. 기각.
+- **비대표 관측을 버리기(가장 단순)** — 보조 원천의 방문 안내와 대표 교체 때 쓸 값을 잃는다. 기각.
+- **보조 관측을 place 상세 속성(jsonb) 안의 키로** — provider patch가 그 열을 통째로 바꾸므로 원천마다 지워지고 원천
+  소유 규칙에 예외가 는다. 기각.
+- **대표 교체 때 trigger에서 바로(또는 commit 직전에) 재투영** — 대표를 바꾸는 쓰기는 이미 Feature 행 잠금을 쥔 뒤라
+  그 뒤에 gate를 새로 잡게 된다. gate를 쥔 대량 writer와 교착할 수 있는 순서다(전역 잠금 순서 위반). 기각.
+- **병합 때 loser의 claim을 master로 다시 묶기** — claim은 쓰고 나면 고치지 않는 기록이고(ADR-098 식별 불변) loser의
+  lifecycle 전이·은퇴 판정이 claim에 기대 있다. 관측을 여러 Feature에 보내는 쪽이 식별을 바꾸지 않고 같은 효과를 낸다.
+  후속 검토 거리로 남겼다.
 
 ## 결과
 
-- 긍정: 병합 master의 이름·좌표·`place_kind`·urls·방문 안내가 적재 순서와 무관해진다(대표 하나가 정본). 보조 원천의
-  관측이 원천별로 남아 대표 교체·보조 노출에 쓸 수 있다. 병합된 원천의 갱신이 master에 닿는다. 원천 하나인 Feature는
-  같은 동작이고 추가 비용은 PK 조회 한 번(procedure)과 바뀐 행마다 색인 조회 한 번(fan-out).
-- 공개 계약: **스키마는 그대로지만 응답 값은 바뀐다.** OpenAPI·필드 모양 변경은 없다. 그러나 ① 다중 원천 Feature의
-  이름·좌표·주소·분류·`facility_info`(방문 안내)·urls가 "마지막에 쓴 원천" 대신 대표 원천의 값이 된다 — 배포 정리와 첫
-  적재 뒤 일부 Feature의 값과 ETag가 바뀐다. ② 대표가 철회되거나 dataset이 비활성이 되면 대표가 살아 있는 원천으로
-  바뀌고 base가 그 원천 값으로 다시 투영된다(4·5). ③ 병합에서 loser 연결이 더 오래됐으면 master의 값이 loser 원천 값으로
-  바뀐다(ADR-125 개정 절). 소비자(PinVi)는 값 변화만 보며 재vendor가 필요 없다.
-- 부정: 대표 교체 직후 새 대표의 관측이 head와 다르면(②의 donor가 옛 record) base는 새 대표의 다음 관측까지 옛 값이다.
-  대표의 관측을 어디서도 찾지 못한 Feature도 같다(prod 배포 시점 1건 — 7). 살아 있는 primary가 하나도 없는 Feature는
-  가장 먼저 붙은 원천이 대표로 남고 그 원천의 dataset이 비활성이면 base가 굳는다(쓸 수 있는 원천이 없다 — 은퇴 판정의
-  영역). 병합된 원천은 loser에도 계속 연결·관측이 쌓인다(기존 동작, 이 결정이 바꾸지 않음). 보류(dead-letter)된 대기
-  행은 하루에 한 번 다시 시도된다 — 원인을 고치기 전까지 그 Feature의 base는 옛 대표 값이다(관측 절의 질의로 본다).
-- 관측(리뷰 D4): 적재 결과·Dagster metadata에 `secondary_observed`(보조 관측으로 간 쓰기 — `features_updated`에 세지
-  않는다)와 `base_reprojected`·`base_reprojection_skipped`·`base_reprojection_failed`(적재 끝 drain)를 남긴다. 다른 drain
-  호출부(재관측·은퇴 둘·병합)는 처리한 것이 있으면 호출부 이름과 함께 로그(실패가 있으면 WARNING)를 남긴다. 비대표
-  원천의 행에는 지오코딩 스탬프를 남기지 않는다(대표의 주소가 그 토큰으로 다시 계산된 것이 아니다 — 리뷰 L2). "왜 이
-  field가 안 바뀌나" 추적 질의는 `docs/runbooks/representative-source-base.md`.
-- 확인(배포 뒤, 읽기 전용):
-  ```sql
-  -- base에 대표가 아닌 연결 원천 값이 남은 Feature (기대: #1583 해수욕장 적재 전 1 — 대표 관측이 없는 1건(7),
-  -- 그 뒤 0. 대표 관측이 head와 다를 때만 일시적으로 남는다)
-  SELECT count(DISTINCT b.feature_id)
-    FROM feature.feature_base_field_values b
-    JOIN feature.feature_primary_sources ps USING (feature_id)
-    JOIN provider_sync.source_links l
-      ON l.feature_id = b.feature_id AND l.source_entity_key = b.source_entity_key
-   WHERE b.source_entity_key <> ps.source_entity_key;
-  -- 보조 관측 수와 그중 방문 안내가 있는 것
-  SELECT count(*), count(*) FILTER (WHERE field_values -> 'place.facility_info' ? 'visitor_info')
-    FROM feature.feature_secondary_source_fields;
-  -- 재투영 대기열(기대 0 — 실패·보류 행이 있으면 last_error를 본다)
-  SELECT feature_id, attempts, last_error, last_failed_at, queued_at
-    FROM feature.feature_base_reprojection_queue ORDER BY queued_at;
-  ```
-- 후속(등록만): `T-SECONDARY-VISITOR-INFO`(보조 방문 안내 공개 — #1587 머지 뒤), `T-REPSRC-F11`(위 첫 질의를 정합성 검사
-  F11로), `T-REPSRC-QUEUE-AGE`(대기열 나이·보류 행 감시), `T-REPSRC-ADMIN-PROVENANCE`(관리자 API에 field별 base 출처
-  노출), `T-REPSRC-FANOUT-BATCH`(fan-out 왕복을 chunk 단위로 묶기).
-
-## 배포
-
-운영 migration은 Manager의 Map migration one-shot이 소유한다(production API entrypoint는 migration을 돌리지 않는다 —
-`docker/api-entrypoint.sh`; ADR-125 배포 절과 같다). "462 자동 적용"이 아니다. OpenAPI 변경 없음(값 변화는 위 공개 계약).
-
-- 선행 조건: **full writer drain** — Map Dagster의 적재 sensor·schedule을 멈추고 진행 중 run·큐 요청이 0인지 본다.
-  462는 P를 맨 먼저 잡으므로 진행 중인 적재·병합·은퇴가 있으면 5 s 안에 P를 얻지 못하고 통째로 되돌아간다. P를 쓰지 않는
-  관리자 단건 편집은 ⑤의 잠금 창에 걸리면 503 `LOCK_TIMEOUT`으로 끝날 수 있다(재시도 가능). `pg_stat_progress_vacuum`에 `source_links`·`source_entities`·`provider_datasets`·
-  `feature_primary_sources`의 anti-wraparound vacuum이 없는지 본다(일반 autovacuum은 잠금 대기 5 s 안에 취소된다 — 아래).
-- 단계(실제 잠금): ⓪ P(배타 advisory) — commit까지 P writer 전부가 기다린다. ① 보조 관측 표·대기열 표 생성 — FK가
-  `source_links`에 `SHARE ROW EXCLUSIVE`, 규칙 view 교체가 view에 `ACCESS EXCLUSIVE`. ② 함수·procedure 교체(본문 SHA 고정
-  바늘), runtime drain 실행권. ③ trigger 함수. ④ 정리(7의 ①~③) — 다중 primary 817건과 그 base 행만 본다. ⑤ `LOCK TABLE
-  provider_datasets, source_entities, feature_primary_sources IN SHARE ROW EXCLUSIVE`(writer와 같은 순서) → trigger 셋.
-  ⑥ 따라잡기 — ⑤의 잠금 아래에서 ④를 한 번 더(④와 ⑤ 사이 P 없이 들어온 변화를 닫는다). 전체는 정리 규모상 수 초로
-  추정한다(다중 primary 817건, 섞인 1건; `statement_timeout`은 min(기존, 300 s)).
-- `lock_timeout` 5 s(종전 1 s에서 올림): ①·⑤의 `SHARE ROW EXCLUSIVE`는 autovacuum의 `SHARE UPDATE EXCLUSIVE`와 충돌한다.
-  PostgreSQL은 일반 autovacuum이 잠금 요청을 막으면 기다리는 쪽의 교착 검사(`deadlock_timeout` 기본 1 s) 때 그 vacuum을
-  취소하는데, `lock_timeout`이 1 s면 그 검사와 같은 시각에 끝나 취소 대신 migration이 실패할 수 있다.
-- 기대 로그: 정리·따라잡기마다 "섞인 base 재투영 N건, 건너뜀 M건, 실패 K건". prod는 섞인 1건이 대표 관측이 없어 건너뛰어
-  `NOTICE 462 ADR-133: 대표 관측이 없어 남긴 섞인 Feature 1, 실패해 대기열에 남긴 Feature 0`이 나온다(정상 — 7).
-- 실패: 잠금 5 s·문장 300 s를 넘으면 migration 전체가 되돌아간다(한 transaction — 반쪽 상태 없음). drain을 확인하고 다시
-  돌린다.
-- 확인: 위 "확인" 질의, F10 0건, 첫 적재 run metadata의 `base_reprojection_failed` 0, 40P01 없음. `T-REPSRC-VERIFY`.
-- 되돌리기: forward-only. 옛 이미지는 drain procedure를 부르지 않지만 gate·trigger는 DB에 남아 계속 동작한다(대기열은
-  다음 새 이미지 writer가 비운다).
+- 좋아지는 것: 병합 master의 이름·좌표·분류·URL·방문 안내가 적재 순서와 무관해진다(대표 하나가 정본). 보조 원천의
+  관측이 원천별로 남아 대표 교체와 보조 노출에 쓸 수 있다. 병합된 원천의 갱신이 master에 닿는다.
+- 감수하는 것: 공개 스키마는 그대로지만 **응답 값은 바뀐다** — 다중 원천 Feature의 값과 ETag가 "마지막에 쓴 원천"
+  대신 대표 원천의 값이 된다(소비자는 재vendor가 필요 없다). 대표 교체 직후 새 대표의 쓸 수 있는 관측이 없으면
+  base는 새 대표의 다음 관측까지 옛 값이다. 살아 있는 primary가 하나도 없고 대표의 dataset이 비활성이면 base가 굳는다.
+- 되돌리려면: forward-only다. 배포는 운영 migration one-shot과 full writer drain이 선행 조건이다.

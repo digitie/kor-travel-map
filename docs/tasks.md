@@ -42,7 +42,7 @@ ADR-126 개정 2026-11-30 뒤 Map이 읽지 않는 키, 설정 `extra="ignore"`�
 `tasks-done.md`로 이관). 접두사 `T-GR-`는 그대로 쓴다(ADR-109 열린 결정 7 결론 — `tasks-rule.md` §3 묶음 prefix). 운영은 runbook `geo-release-regeocode.md`.
 설계 정본은 ADR-109 + `docs/etl/address-geocoding.md`, PR 묶음은 acceptance §T-GR-00.
 
-**geo·transport 호스트 odroid 이전 묶음(ADR-110 proposed, 2026-10-13, Track 2)** — 2026-10-19 T-MAP-02 현재 설치 수용은 tasks-done으로 이관했다. 아래 계획은 이력이다. `T-MAP-02`(`T-MAP-01`은 2026-10-15 이관) — 목록 위치일 뿐
+**geo·transport 호스트 odroid 이전 묶음([종전 ADR-110](architecture/geo-transport-odroid-host-move.md) proposed, 2026-10-13, Track 2)** — 2026-10-19 T-MAP-02 현재 설치 수용은 tasks-done으로 이관했다. 아래 계획은 이력이다. `T-MAP-02`(`T-MAP-01`은 2026-10-15 이관) — 목록 위치일 뿐
 의존이 아니다. 접두사 `T-MAP-`는 **임시**다(ADR-110 열린 결정 5). 호스트 플립 자체는
 외부 저장소(Manager ADR-58·geo ADR-070·transport ADR-014 — 셋 다 proposed로 머지)의 일이라 여기 세지 않는다 — 실제 이전은
 2026-10-14~15 일어났다(ADR-110 사실 갱신 절). 의존:
@@ -59,7 +59,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   정확히 재생성됨). 원인·해제 조건은 `docs/resume.md` 2026-09-20 (2) 항목 참조 —
   요약: PinVi에 실제 커밋 하나 → 새 pinset → `chain17.sh` 재실행.
 
-**weather·transport 메모리 상태(ADR-114, proposed)** — 이행 순서 3을 transport(1단계)·weather(2단계)로 나눴다. 키·교체·REST 설계 정본은 ADR-114 "구현 설계 — 1단계", 해제 조건은 acceptance의 같은 ID다.
+**weather·transport 메모리 상태(ADR-114, proposed)** — 이행 순서 3을 transport(1단계)·weather(2단계)로 나눴다. 키·교체·REST 설계 정본은 ADR-114 설계 문서([architecture/weather-transport-valkey-state.md](architecture/weather-transport-valkey-state.md))의 "구현 설계 — 1단계", 해제 조건은 acceptance의 같은 ID다.
 
 - [ ] T-STATE-01 — **transport 현재 상태 Valkey 적재·service REST(1단계)**
 
@@ -76,11 +76,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   세 단계(ADR-114 "결정 7 이행"): ① 유가·돌발 적재 종료 + 퇴역(브랜치 `feat/adr114-retire-pg-transport`, migration 419) →
   ② 장소 셋(PinVi in-bounds 기본 kind·장소 검색 대체, C7 안전 대상 이동 뒤) → ③ 물리 삭제(관찰 1주 이상·소유자 확인).
 
-**geo 부하 줄이기(소유자 결정 2026-10-23)** — 0단계는 비-MOIS 적재의 저장값 재사용이다(ADR-116, proposed).
+**geo 부하 줄이기(소유자 결정 2026-10-23)** — 0단계는 비-MOIS 적재의 저장값 재사용이다(종전 ADR-116).
 
 - [ ] T-GEOLOAD-00 — **비-MOIS 적재: payload·좌표·geo 토큰이 그대로인 행은 역지오코딩 생략**
 
-  공통 helper가 변환을 두 번 돌려 그런 행은 저장 주소 열을 답으로 쓴다. 설계는 [ADR-116](adr/116-reuse-stored-geo-for-unchanged-rows.md), 해제 조건은 acceptance의 같은 ID다.
+  공통 helper가 변환을 두 번 돌려 그런 행은 저장 주소 열을 답으로 쓴다. 설계는 [종전 ADR-116](etl/stored-geo-reuse-for-unchanged-rows.md), 해제 조건은 acceptance의 같은 ID다.
 
 **동시 쓰기 설계(ADR-115)** — T-CWRITE-01~09는 ADR-117(SH 스냅샷·스칼라 정책 경로 퇴역)로 대체해 2026-10-28
 `tasks-done.md`로 이관했다. 동시 쓰기를 다시 추진하려면 실제 경합을 먼저 측정해 새 ADR로 시작한다.

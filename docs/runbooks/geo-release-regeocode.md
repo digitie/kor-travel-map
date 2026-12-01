@@ -1,7 +1,8 @@
 # geo 릴리스 재지오코딩 운영 runbook
 
 kor-travel-geo가 새 주소 데이터셋(새 `data_token`)을 서빙하면 Map은 geo 유도 값(법정동·행정동·시군구 코드 등)을
-가진 dataset을 다시 적재해 낡은 해석을 고친다. 결정과 근거는 [ADR-109](../adr/109-geo-release-regeocode.md), 코딩용 상세(표·
+가진 dataset을 다시 적재해 낡은 해석을 고친다. 결정은 [ADR-109](../adr/109-geo-release-regeocode.md), 결정 전문과 근거는
+그 설계 문서 [`etl/geo-dataset-release-regeocoding.md`](../etl/geo-dataset-release-regeocoding.md), 코딩용 상세(표·
 판정 규칙·run_key)는 [`etl/address-geocoding.md`](../etl/address-geocoding.md)가 정본이다. 이 문서는 **운영 절차**만 갖는다.
 
 ## 1. 흐름 한 장

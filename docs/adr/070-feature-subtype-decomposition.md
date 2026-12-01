@@ -1,6 +1,6 @@
 # ADR-070: Feature core와 typed subtype 분해
 
-- **상태**: accepted
+- **상태**: accepted(부분 대체 ADR-086)
 - **날짜**: 2026-07-18
 - **결정자**: 사용자 + Codex
 - **출처**: `docs/reports/system-structure-api-schema-review-2026-07-16.md` D-6

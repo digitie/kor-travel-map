@@ -1,6 +1,7 @@
 # TourAPI 고캠핑 → 캠핑장 place ETL
 
-> 결정은 [ADR-130](../adr/130-tourapi-extra-services.md) 결정 1~4·10~12. 이 문서는 구현 사실만 둔다.
+> 결정의 원문은 [tourapi-extra-services.md](tourapi-extra-services.md)(종전 ADR-130) 결정 1~4·10~12다 — 2026-12-01 기준
+> 기록이라 더 고치지 않는다. 고캠핑 적재 규칙·스펙의 현행 정본은 이 문서이고, 바꿀 때는 이 문서를 고친다.
 
 ## 원천
 

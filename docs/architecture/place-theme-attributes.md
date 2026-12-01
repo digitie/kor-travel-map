@@ -1,7 +1,8 @@
 # 장소 테마 속성 — MCST 테마 목록을 master Feature의 속성으로
 
 > **상태**: accepted(2026-11-10, Map #1468 항목 A). 결정 요약은
-> [ADR-121](../adr/121-mcst-theme-lists-as-place-attributes.md). 소유자 결정 D1~D3은 §9.
+> [ADR-121](../adr/121-mcst-theme-lists-as-place-attributes.md)(원문 전문은
+> [mcst-theme-lists-as-place-attributes.md](mcst-theme-lists-as-place-attributes.md)). 소유자 결정 D1~D3은 §9.
 > **범위**: MCST 파일데이터 13개 목록(`providers/mcst.py`)의 Feature 생성 방식, 속성 데이터
 > 모델, 붙임(matching) 규칙, 공개 API·OpenAPI, 기존 MCST Feature 전환, PinVi 영향, rollout.
 > **범위 밖**: dedup 우선순위·schedule 재가동(#1468 B), 새 쌍 규칙(#1468 C), 국가유산

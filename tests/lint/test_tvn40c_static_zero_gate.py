@@ -63,6 +63,26 @@ _TOMBSTONE_PROSE: dict[tuple[str, str], str] = {
         "docs/runbooks/tvn40-pinvi-cutover.md",
         "/v1/curated-features",
     ): "S7 사전 확인 표의 제거된 path 목록",
+    (
+        "docs/architecture/feature-observations-curation-collections.md",
+        "feature.curated_features",
+    ): "종전 ADR-063 원문(설계 문서로 옮김, 2026-12-01)의 과거형 기록",
+    (
+        "docs/architecture/feature-observations-curation-collections.md",
+        "legacy_projection_id",
+    ): "종전 ADR-063 원문(설계 문서로 옮김, 2026-12-01)의 과거형 기록",
+    (
+        "docs/architecture/nonderived-uuid-generator-and-value-cutover.md",
+        "curated_feature_detail_snapshots",
+    ): "종전 ADR-083 원문(설계 문서로 옮김, 2026-12-01)의 과거형 기록",
+    (
+        "docs/architecture/curation-membership-and-candidates.md",
+        "feature.curated_features",
+    ): "종전 ADR-092 원문(설계 문서로 옮김, 2026-12-01)의 과거형 기록",
+    (
+        "docs/architecture/curation-membership-and-candidates.md",
+        "legacy_projection_id",
+    ): "종전 ADR-092 원문(설계 문서로 옮김, 2026-12-01)의 과거형 기록",
 }
 
 

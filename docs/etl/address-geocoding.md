@@ -1,7 +1,8 @@
 # address-geocoding.md — geo 유도 값·지오코딩 스탬프·릴리스 재지오코딩
 
 > **구현 정본(ADR-109 accepted, 2026-10-16).** `T-GR-01`~`T-GR-08`이 모두 머지됐다(#1326·#1327·#1328·#1331·#1332·#1333·
-> #1334). 결정과 근거는 [ADR-109](../adr/109-geo-release-regeocode.md)가 정본이고 이 문서는 코딩용 상세(표·판정 규칙·run_key·
+> #1334). 결정은 [ADR-109](../adr/109-geo-release-regeocode.md), 결정 1~8의 전문(상수·규칙 포함)과 근거는 그 설계 문서
+> [geo-dataset-release-regeocoding.md](geo-dataset-release-regeocoding.md)가 정본이고 이 문서는 코딩용 상세(표·판정 규칙·run_key·
 > 테스트 목록)만 갖는다 — 결정·상수를 여기서 다시 쓰지 않는다. 운영 절차는
 > [runbook `geo-release-regeocode.md`](../runbooks/geo-release-regeocode.md). geo 쪽 계약(`data_token`·응답 `dataset`)은
 > kor-travel-geo ADR-069(그 저장소, accepted).

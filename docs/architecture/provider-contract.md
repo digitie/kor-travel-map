@@ -512,7 +512,8 @@ def test_no_provider_wrapper_classes():
 5. 이 표의 sha 칸을 같이 고친다. 표와 `pyproject.toml`이 어긋난 채 방치된 적이 있다
    (knps `@5e88fb4`, airkorea `@22996a4` — 둘 다 실제 핀의 조상이었다).
 6. `docs/journal.md`에 sha 갱신 entry.
-7. 큰 schema breaking이면 ADR 작성.
+7. 큰 schema breaking은 provider ETL 설계 문서에 쓴다. Map의 공개 계약·식별자까지 바뀌면 ADR 대상인지
+   `docs/adr/README.md`의 축 규칙·세 질문으로 판단한다.
 
 운영 환경은 `pip install -e ".[providers]"`로 git URL을 fetch — `[providers]`
 extra는 optional이므로 본 라이브러리 자체 install (`pip install -e .`)에는

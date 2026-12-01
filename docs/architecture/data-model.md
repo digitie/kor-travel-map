@@ -2340,7 +2340,7 @@ downgrade는 queued/running base row의 marker 또는 `in_progress`/`retryable` 
 운영 확인 후 테이블/컬럼을 제거하며, active marker를 조용히 drop해 worker를 재개시키는
 downgrade는 금지한다.
 
-#### 9.8.2a C6c cancel-probe fixture 수명주기 (T-VN-41F1J, ADR-086)
+#### 9.8.2a C6c cancel-probe fixture 수명주기 (T-VN-41F1J, ADR-084)
 
 C6c/F1D가 검증할 `running` + `dagster_run_id IS NULL` member는 provider workload에서
 우연히 얻지 않는다. Map이 fixture transaction ID마다 job을 만들고 canonical cancellation과
@@ -3172,7 +3172,8 @@ make_price_value_key(*, feature_id: str, provider: str, price_domain: str,
 
 ## 12. 마이그레이션 가이드
 
-- 모든 schema 변경은 Alembic migration + ADR 동반.
+- schema 변경은 Alembic migration·[`postgres-schema.md`](postgres-schema.md)·설계 문서를 함께 고친다. 데이터 모델의 축이
+  바뀔 때만 ADR을 쓴다(`docs/adr/README.md` 규약).
 - 마이그레이션은 호환성보다 데이터 보존과 검증 가능한 cutover를 우선한다. 작은 additive 제약은
   `NOT VALID`→backfill→`VALIDATE`, 대형 변경은 shadow/backfill/write-fence/swap으로 수행한다.
 - 일반 online 인덱스 추가는 `CREATE INDEX CONCURRENTLY`로 하되 lock acquisition·INVALID

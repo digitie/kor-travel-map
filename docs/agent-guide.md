@@ -13,7 +13,7 @@
 4. `docs/architecture/architecture.md` 목차 — 의존 방향, 데이터 흐름
 5. `docs/resume.md` — "다음 한 작업"
 6. `docs/journal.md` 최신 3건 — 직전 컨텍스트
-7. 관련 ADR (`docs/adr/README.md` — ADR-001~059 전부 accepted, 다음 후보 060)
+7. 관련 ADR (`docs/adr/README.md` — ADR 목록·번호 색인·다음 후보 번호의 정본)
 8. 직결 docs (provider 추가면 `docs/architecture/provider-contract.md`, 현재 sprint면
    `docs/sprints/SPRINT-N.md` 등)
 9. **운영 runbook** (`docs/runbooks/`) — 에이전트 공용. 실제 작업 시작 전
@@ -52,7 +52,7 @@ codegraph 인덱스는 `codegraph sync`로 증분 동기(있다면) / `codegraph
 
 | 파일 | 역할 | 갱신 시점 |
 |------|------|----------|
-| `docs/adr/README.md` | ADR 누적 | 결정이 발생할 때마다 |
+| `docs/adr/README.md` | ADR 목록·번호 색인 | 아키텍처 결정(축 규칙·세 질문)이 생길 때 — 그 밖의 결정은 설계 문서·PR 본문 |
 | `docs/resume.md` | 진척도 + "다음 한 작업" | 작업 마무리마다 |
 | `docs/journal.md` | 작업 로그 (역시간순 append) | 작업 끝낼 때마다 |
 | `docs/tasks.md` | 백로그 — **진행/예정(`[ ]`)** + 상단 "진행 중인 작업 인덱스" | 작업 추가/시작 시 |
@@ -64,33 +64,32 @@ PR은 불완전하다.
 
 ## 3. ADR 작성 규약
 
-번호: `ADR-NNN` 연번. **현재 다음 번호 = ADR-060** (ADR-035~043 PR#33으로
-일괄 accepted 전환됨 2026-05-27, ADR-044~059는 2026-06 accepted).
+> 정본은 [`docs/adr/README.md`](adr/README.md)의 "규약 — ADR에 쓰는 것과 쓰지 않는 것"이다. 아래는 요약이다.
+
+ADR에는 시스템 전반에 영향을 주고 되돌리기 어려운 **아키텍처 결정**만 쓴다. 먼저 **축 규칙**을 본다 — 이미 다른
+ADR이 그은 경로·경계·모델 위에 dataset·원천·화면·필드·job 하나를 더하는 결정은 ADR이 아니다. 그다음 **세 질문**
+(비용: 뒤집는 비용이 큰가 / 영향 범위: 모든 적재기·writer·라우터를 구속하거나 다른 서비스가 따라야 하는가 / 논쟁과
+대안: 이 결정이 새로 그은 경계의 대안을 단점을 감수하고 골랐는가) 가운데 하나라도 "예"면 ADR을 쓰고, 셋 다
+"아니오"거나 애매하면 쓰지 않는다. **세부는 설계 문서에 쓴다** — 기능의 흐름·스펙·구현 기록은
+`docs/architecture/`·`docs/etl/`, 운영 절차는 `docs/runbooks/`, 작업 규칙은 `SKILL.md` §4, 작은 변경의 이유는
+PR 본문·커밋·주석이다. 큰 기능은 설계 문서를 먼저 쓰고 핵심 분기점 1~2개만 ADR로 뗀다.
+
+번호: `ADR-NNN` 연번. 다음 번호는 `docs/adr/README.md` 머리의 "다음 후보"가 정본이다(여기 박지 않는다).
+ADR 목록에서 빠진 번호도 다시 쓰지 않는다.
 
 ```markdown
-## ADR-NNN: <결정 요약>
+# ADR-NNN — <결정을 한 문장으로>
 
 - 상태: proposed | accepted | superseded by ADR-XXX
 - 날짜: YYYY-MM-DD
-- 결정자: <agent | human> 또는 둘 모두
+- 결정자: <누구>
+- 관계: <대체·의존하는 ADR 번호>
+- 설계 문서: <세부가 있는 문서 링크 — 없으면 줄을 뺀다>
 
-### 컨텍스트
-무엇이 문제였고 왜 결정이 필요했는지.
-
-### 결정
-무엇을 하기로 했는지. 구체적으로.
-
-### 근거
-왜 이 결정인지. 대안과의 비교.
-
-### 결과 (긍정)
-- ...
-
-### 결과 (부정)
-- ...
-
-### 후속
-- 어떤 코드/문서/테스트가 변경되어야 하는지.
+## 맥락
+## 결정
+## 검토한 대안과 트레이드오프
+## 결과
 ```
 
 결정이 뒤집힐 때:
@@ -104,14 +103,13 @@ PR은 불완전하다.
 
 ```markdown
 ## 2026-05-25 14:30 (claude)
-**작업**: ADR-020 추가 (캐시 전략 결정)
+**작업**: 캐시 전략을 설계 문서에 기록
 **변경 파일**:
-- docs/adr/README.md (ADR-020 추가)
 - docs/architecture/performance.md §9 갱신
 - docs/resume.md 진척도 갱신
 **결정**: 라이브러리 in-memory 캐시 도입하지 않음, 호출자 책임
 **발견**: PinVi는 Redis를 이미 가지고 있어 외부 캐시는 자연스럽다
-**다음**: 코드 작성 단계 진입 전 ADR-020 사용자 확인 받기
+**다음**: 코드 작성 단계 진입 전 사용자 확인 받기
 ```
 
 `작업/변경/결정/발견/다음` 5개 필드를 유지. 빈 필드는 생략 가능.
@@ -123,7 +121,7 @@ PR은 불완전하다.
 
 ## 현재 상태
 현재 상태는 `docs/resume.md`와 `docs/tasks.md`를 정본으로 본다.
-ADR 001~059 모두 accepted (다음 후보 060).
+(ADR 목록과 다음 번호는 resume에 적지 않는다 — `docs/adr/README.md`가 정본이다.)
 
 ## 다음 한 작업
 ADR-045 독립 프로그램화(Docker compose + admin-first OpenAPI + 독립 Dagster).
@@ -134,9 +132,6 @@ ADR-045 독립 프로그램화(Docker compose + admin-first OpenAPI + 독립 Dag
 - [x] provider 변환, PostGIS 적재/조회, consistency report, dedup queue
 - [x] MOIS Step A~D + dedup-merge + feature_merge_history + phone enrichment
 - [ ] ADR-045 독립 프로그램화 + Sprint 5 MOIS-sibling provider
-
-## 다음 ADR 후보
-- ADR-050: 다음 신규 의사결정
 
 ## 차단 사유 / 결정 대기
 - (없음)
@@ -150,7 +145,8 @@ task 문서(`tasks.md`/`tasks-done.md`) 작성·유지 규약은 [`docs/tasks-ru
 
 ### 7.1 ADR 추가만
 
-- [ ] `docs/adr/README.md`에 추가
+- [ ] 먼저 ADR 대상인지 `docs/adr/README.md`의 축 규칙·세 질문으로 확인한다 — 아니면 설계 문서에 쓴다
+- [ ] `docs/adr/README.md` ADR 목록에 행을 더하고 머리의 "다음 후보" 번호를 올린다
 - [ ] `docs/journal.md` 엔트리
 - [ ] `docs/resume.md` "다음 한 작업" 갱신
 
@@ -170,8 +166,8 @@ task 문서(`tasks.md`/`tasks-done.md`) 작성·유지 규약은 [`docs/tasks-ru
 - [ ] 관련 통합 테스트
 - [ ] `docs/architecture/data-model.md` 갱신 (DDL과 동기)
 - [ ] DB schema 변경 시 Alembic migration
-- [ ] ADR (어느 정도 큰 변경이면)
-- [ ] `docs/adr/README.md` + journal + resume
+- [ ] 데이터 모델의 축이 바뀌면 ADR(`docs/adr/README.md`의 축 규칙·세 질문), 그 밖에는 설계 문서
+- [ ] journal + resume
 - [ ] OpenAPI export 재실행
 
 ### 7.4 raw SQL 추가/변경
@@ -191,7 +187,7 @@ task 문서(`tasks.md`/`tasks-done.md`) 작성·유지 규약은 [`docs/tasks-ru
 - [ ] `docs/<name>-feature-etl.md` (provider별 ETL 문서 — 표준 10섹션)
 - [ ] `docs/architecture/provider-contract.md`의 provider 카탈로그 추가
 - [ ] `docs/external-apis.md`에 API 키 발급/호출 정책
-- [ ] ADR (필요 시 — 새 dataset_key, 새 source_role 등)
+- [ ] 새 dataset_key·source_role은 ETL 설계 문서에 쓴다 — ADR은 축이 바뀔 때만(`docs/adr/README.md` 규약)
 - [ ] `pyproject.toml`의 provider extra에 git URL+sha 핀
 - [ ] journal + resume
 
@@ -253,7 +249,7 @@ gh pr create --title "<scope>: <imperative summary (≤70자)>" --body "$(cat <<
 ## 문서 (Docs)
 - [ ] docs/journal.md 엔트리
 - [ ] docs/resume.md 진척도 갱신
-- [ ] ADR 추가 시 docs/adr/README.md
+- [ ] 아키텍처 결정(docs/adr/README.md의 축 규칙·세 질문)이면 ADR 추가 + README 목록. 그 밖의 설계 결정은 설계 문서·PR 본문
 - [ ] 사용자 가시 변경 시 CHANGELOG.md
 - [ ] DTO/스키마 변경 시 docs/{data-model,feature-model}.md
 - [ ] provider 추가 시 docs/<provider>-feature-etl.md
@@ -312,8 +308,8 @@ GitHub branch protection (운영자 수동 설정):
 
 기본 작업 절차:
 1. 사용자 의도 명확화 (어떤 모듈/계층/메서드인지)
-2. ADR이 필요한지 확인 (`docs/adr/README.md` 001~049 모두 accepted, 신규는
-   050+)
+2. ADR이 필요한지 확인 — `docs/adr/README.md`의 축 규칙·세 질문. 아키텍처 결정이 아니면 설계 문서
+   (`docs/architecture/`·`docs/etl/`)에 쓴다
 3. 테스트 우선 작성 (`docs/test-strategy.md` §12 우선순위)
 4. 구현 (`pytest -q`/`ruff check`/`mypy --strict`/`lint-imports` 통과)
 5. 통합 테스트 + EXPLAIN 검증 (DB 닿는 경우)
@@ -339,7 +335,8 @@ GitHub branch protection (운영자 수동 설정):
 - 코드 작성 요청이 명백히 `AGENTS.md` 규칙과 충돌하면 충돌을 명시하고 대안을
   제시.
 - 모르는 도메인 어휘가 나오면 `SKILL.md` §6 검색 → 없으면 사용자에게 질의.
-- 같은 결정이 두 번째로 흔들리면 ADR-NNN으로 박는다.
+- 같은 결정이 두 번째로 흔들리면 기록으로 고정한다 — 아키텍처 결정이면 ADR, 그 밖에는 설계 문서나
+  `SKILL.md` §4(`docs/adr/README.md` 규약).
 
 ## 11. 다른 에이전트와의 핸드오프
 
@@ -355,8 +352,8 @@ PR 핸드오프 표준 포맷은 `docs/windows-reinstall-recovery.md` 참고.
 
 ## 12. 마침
 
-이 가이드는 살아 있는 문서다. 작업하면서 빠진 룰이 발견되면 ADR과 함께 추가
-하거나 `agent-guide.md`를 직접 수정한다.
+이 가이드는 살아 있는 문서다. 작업하면서 빠진 룰이 발견되면 `agent-guide.md`나 `SKILL.md` §4를 직접
+수정한다(구조를 바꾸는 결정이면 ADR도 함께 — `docs/adr/README.md` 규약).
 
 ## 13. 이관된 결정 (구 ADR)
 

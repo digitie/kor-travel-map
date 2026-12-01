@@ -1,6 +1,7 @@
 # TourAPI 관광사진 → 장소 이미지 보강 (ADR-130 관광사진)
 
-> 결정: [ADR-130](../adr/130-tourapi-extra-services.md) 결정 1~9. 이 문서는 운영 절차·코드 위치만 둔다.
+> 결정의 원문: [tourapi-extra-services.md](tourapi-extra-services.md)(종전 ADR-130) 결정 1~9 — 2026-12-01 기준 기록이라 더
+> 고치지 않는다. 관광사진 보강 규칙·스펙의 현행 정본은 이 문서이고, 바꿀 때는 이 문서를 고친다.
 
 ## 무엇을 하는가
 
