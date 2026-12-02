@@ -2798,3 +2798,11 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 - [ ] Map PR-5: 공개 조회의 옛 `kind`·`category`가 선언된 채 422 `PARAMETER_REMOVED`이고 적중 counter가 있다(PinVi nearby·search
   이전 배포 뒤).
 - [ ] Map PR-7: 최소 1 릴리스 뒤 적중 14일 연속 0건을 근거로 옛 선언을 지운다. 각 단계 뒤 PinVi 기계적 재vendor.
+
+## T-TRANSPORT-REF-OWNED
+
+근거: ADR-135 §3, 설계 `docs/etl/transport-reference-places-etl.md` §transport 조회 키 "한계"(PR #1602 리뷰).
+
+- [ ] Python 경계(`author_admin_feature_field_overrides`·수동 생성)가 `facility_info.transport_ref`가 든 운영자 입력을 422로 거부한다.
+- [ ] forward migration이 `apply_provider_feature_field_patch`·`author_feature_field_overrides`에서 `transport_ref`를 460의
+  `visitor_info`와 같이 원천 소유로 다룬다(override가 있어도 원천 값, 운영자 값에서는 뗀다). 통합 시험이 둘을 고정한다.

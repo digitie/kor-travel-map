@@ -171,6 +171,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   ADR-120 Map 쪽은 구현했다. transport T3 export 활성화 뒤 첫 적재·검색 확인, 일반·고속철도 전용 역과 버스터미널 원천이 남았다. 해제 조건은 acceptance.
 
+- [ ] T-TRANSPORT-REF-OWNED — **`facility_info.transport_ref`를 원천 소유로(운영자 override·수동 생성이 위조 키를 공개하지 못하게)**
+
+  지금은 운영자 `place.facility_info` override나 수동 Feature가 임의 `transport_ref`를 실어 공개 상세에 낼 수 있고, override는 원천 갱신을 굳힌다. `visitor_info`(migration 460)처럼 다룬다. 해제 조건은 acceptance.
+
 - [ ] T-KNPS-DATA-GAPS — **KNPS 대피소가 원천 형식 오류로 적재되지 않는다**
 
   원천 ZIP이 CSV가 아니라 중첩 SHP다(python-knps-api#17). 보호지역·위험지역·선형시설은 #1450 Option A로 정리했다. 해제 조건은 acceptance.

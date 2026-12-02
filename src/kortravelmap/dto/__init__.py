@@ -89,6 +89,15 @@ from .route import (
     normalize_route_type,
 )
 from .source import SourceLink, SourceRecord
+from .transport_ref import (
+    TRANSPORT_REF_KEY,
+    AirportTransportRef,
+    FerryPortTransportRef,
+    PlaceTransportRef,
+    RailStationLineRef,
+    RailStationTransportRef,
+    optional_ref_text,
+)
 from .urls import FeatureUrls, RawDataRef
 from .visitor_info import (
     VISITOR_INFO_KEY,
@@ -157,6 +166,14 @@ __all__ = [
     "VisitorInfoSource",
     "VisitorInfoTextField",
     "kogl_license",
+    # transport 기준정보 place의 kor-travel-transport 조회 키
+    "TRANSPORT_REF_KEY",
+    "AirportTransportRef",
+    "FerryPortTransportRef",
+    "PlaceTransportRef",
+    "RailStationLineRef",
+    "RailStationTransportRef",
+    "optional_ref_text",
     # 보조 방문 안내 — 위키백과·대표 아닌 provider 원천 (ADR-131·ADR-133)
     "CC_BY_SA_4_0_URL",
     "KO_WIKIPEDIA_URL_PATTERN",

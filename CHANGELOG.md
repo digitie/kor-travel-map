@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2026-12-02 — 공개 상세 `transport_ref` — 공항·철도역·항구의 kor-travel-transport 조회 키
+
+- 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union, 그 밖의 place·kind는 null):
+  공항 `{kind:"airport", iata_code, icao_code}`, 철도역 `{kind:"rail_station", anchor_identity_key, lines[{identity_key,
+  source, operator_name, line_name, station_number, operator_code, line_code, station_code}]}`, 여객선 항구
+  `{kind:"ferry_port", port_key, source, port_id}`. PinVi 서버가 transport service export(항공편·주차·역 시간표)를 직접
+  부를 키다(ADR-135 §3 — 원천 조인 키를 공개 상세에 typed로). **키는 transport 원래 형식**이다 — 역 `identity_key`는 `|`를 유지한다(Map 자연키의 `::` 형식이 아니다).
+- 저장은 `PlaceDetail.facility_info["transport_ref"]`(typed 검증, DB 열 불변). 공개 상세는 그것을 떼어 최상위 필드로
+  내고 `detail.facility_info`에서는 뺀다. 원천 raw는 공개하지 않는다(좌표·mapping revision 등 제외).
+- 기존 행은 변환기가 같은 값을 raw에도 실어 payload hash가 바뀌므로 **다음 정기 적재**(역·항구 주 1회, 공항 월 1회)가
+  한 번 다시 쓴다 — migration·수동 backfill 없음. 선택 칸 `""`는 null, 문자열 상한은 transport 열(400자), 형식이 틀린
+  ICAO는 null(IATA는 엄격) — 이상한 행 하나가 적재 전체를 깨지 않는다. 운영자 입력의 원천 소유화는 후속 `T-TRANSPORT-REF-OWNED`. user·full-admin OpenAPI bytes 변경(service 불변) — PinVi user·admin
+  exact 재vendor 대상. 설계 `docs/etl/transport-reference-places-etl.md` §transport 조회 키.
+
 ## 2026-12-01 — in-bounds 선택자 `match`·`exclude`(OR·제외 우선)와 `meta.feature_match` echo (ADR-134)
 
 - 공개 `GET /v1/features/in-bounds`(items·clusters)에 반복 query `match`·`exclude`. 선택자는 `<kind>` 또는
