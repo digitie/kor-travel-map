@@ -17,7 +17,12 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from kortravelmap.infra.valkey_state import ShrinkGuard, ValkeyStateStore, make_valkey_client
+from kortravelmap.infra.valkey_state import (
+    ShrinkGuard,
+    ValkeyStateStore,
+    make_valkey_client,
+    state_key_prefix,
+)
 from kortravelmap.providers.kor_travel_weather_state import (
     DATASET_CURRENT,
     DATASET_DAILY_SUMMARIES,
@@ -739,7 +744,8 @@ async def test_delta_swap_refuses_when_its_base_generation_is_no_longer_current(
             require_base=first.meta.generation,
         )
     assert await store.current_generation("t.delta") == moved.meta.generation
-    keys = [key async for key in store.client.scan_iter(match="ktm:state:v1:t.delta:*:meta")]
+    pattern = f"{state_key_prefix('t.delta')}:t.delta:*:meta"
+    keys = [key async for key in store.client.scan_iter(match=pattern)]
     assert len(keys) == 2  # 거부된 증분은 세대 키를 남기지 않는다
 
 

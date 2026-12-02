@@ -62,6 +62,7 @@
 > | `T-RECONCILE-RETRY` (완료) | [archive/tasks-acceptance-t-reconcile-retry.md](archive/tasks-acceptance-t-reconcile-retry.md) | 약 3 KB |
 > | `T-READ-12` (완료) | [archive/tasks-acceptance-t-read-12.md](archive/tasks-acceptance-t-read-12.md) | 약 3 KB |
 > | `T-VN-D2-RESIDUE` (완료) | [archive/tasks-acceptance-d2-residue.md](archive/tasks-acceptance-d2-residue.md) | 약 3 KB |
+> | `T-VN-QUEUE-QUOTA` (완료) | [archive/tasks-acceptance-t-vn-queue-quota.md](archive/tasks-acceptance-t-vn-queue-quota.md) | 약 3 KB |
 
 ## T-CWRITE-01 — 현재 writer·trigger·성능 기준선
 
@@ -1524,38 +1525,7 @@ drift를 잡고, AC4의 manifest 결박은 HEAD에서 방금 재계산했다. �
 
 ## T-VN-QUEUE-QUOTA
 
-**급하지 않다** — 2026-09-14 prod 실측 feature materialization 0건. 배경과 근거는
-`docs/etl/upstream-quota.md` §2·§5가 정본이다.
-
-1. [x] `krheritage` — 인증키가 없어 per-key 한도가 없다.
-2. [x] `opinet` — **300/일**. 1,500은 유료 프리미엄 값이었다.
-3. [x] `krex` 일일 한도 **미공개**(포털 4개 면 확인). `mois` — 기관 자체
-   다운로드라 **없는 것이 정상**.
-4. [x] 결과를 §2 표에 출처와 함께 적었다.
-5. [x] `krex`는 **분모를 기다리지 않고 축을 바꿨다 — TPS 5**. 버스트 없음
-   (capacity=1)·재시도도 요청으로 셈·클라이언트당 적용이다.
-
-   그 브랜치는 **머지하지 않았다** — 2026-09-15 형제 라이브러리 일괄 개편이 같은
-   기본값과 검증을 upstream에 넣었고(실측 확인: 최소 간격 0.2004초, 최악 1초 창 5건,
-   `NaN`/`inf`/`bool` 거절), 중복이라 접었다. Map 쪽 프로세스 간 gate
-   (`provider_rate_gate`)는 살아남아 t44a로 배포됐다 — 라이브러리의 `rate_limiter=`
-   공유는 **한 이벤트 루프 안에서만** 성립하기 때문이다. `T-VN-KREX-TPS-FANOUT` 참고.
-6. [x] 판단 — **일일 예산 장치를 만들지 않는다.** 분모가 아니라 **분자를 재서**
-   나온 결론이다(`docs/etl/upstream-quota.md` §실측 분자, 2026-09-16).
-
-   - 전국표준데이터는 하루를 넘기려면 총건수 **166,000**이 필요한데 실측 최대가
-     **18,883**(`parking`)이다 — 한 자릿수 아래다. 정상 sweep은 19건(1.9%).
-   - visitkorea 5%, 산림청 0.6~6%, `krairport` **0건**(번들 데이터).
-   - 가장 좁은 `opinet`(300/일)은 **이미 run당 예산이 있다**. 일반 장치를 더해도
-     그 자리에 이미 있는 것을 대체할 뿐이다.
-
-   **장치 대신 구멍 셋을 닫았다** — 일반 예산보다 싸고 정확하다:
-   khoa에 페이지 절대 상한과 stall 지문(선언 총건수 하나가 틀리면 하루치를 넘길 수
-   있었다), `opinet_run_call_budget`의 `le` 300→**150**(2 run × 300 = 600이 설정
-   가능했다 — 기본값이 맞아도 설정으로 넘길 수 있으면 한도를 지키는 게 아니다).
-
-   **다시 열어야 하는 조건:** 전국표준데이터 총건수가 자릿수로 늘거나, 큐 요청이
-   일상적으로 하루 수십 건씩 들어오거나, `opinet` 무료 한도가 다시 줄면.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-vn-queue-quota.md](archive/tasks-acceptance-t-vn-queue-quota.md)로 옮겼다(2026-12-03, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-VN-D2-RESIDUE
 
@@ -2109,6 +2079,19 @@ ADR-114 2단계(weather). 브랜치 `feat/adr114-valkey-weather`. 설계·데이
 - [ ] ② 장소 셋 퇴역: PinVi in-bounds 기본 kind에서 transport 중복 제거·장소 이름 검색 대체 결정, C7 안전 schedule·갱신
   요청 대상을 공항 job 밖으로 옮긴 뒤.
 - [ ] ③ 물리 삭제(402 모양, dataset 비활성, 남은 PG 변환·notice 계보 돌발 분기 정리): ② 배포 뒤 관찰 1주 이상·소유자 확인.
+
+## T-REST-AREA-IDENTITY
+
+휴게소 키가 transport 키를 따라 한 번 바뀌는 배포(ADR-136, `docs/etl/rest-area-fuel-link.md` §5). 모두 참이면 닫는다:
+
+- PinVi가 `fuel_prices` 객체·목록을 모두 받는 판이 Map보다 먼저 운영에 있다. Map 뒤 유가 `join.status`가 `ok`다.
+- transport#324 **전**: §5 "배포 전 참조 수"를 적었다. 소유자 결정(2026-12-02): "큐레이션 목록을 새 ID로 바꾼다" —
+  재매핑(§5 4a `rest_area_identity_remap` dry-run → 적용 → 확인).
+- transport#324 뒤: 휴게소 job `identity_legacy_aliases == 215`·`identity_legacy_alias_ambiguous == 0`·
+  `identity_quarantined == 0`, 옛 상태 id 상세 200, PG 짝 215·모호 0·퇴역 215, §5 UUID 짝 1) 215·2) 0, 4a 뒤 퇴역
+  휴게소의 활성 큐레이션 항목 = 모호·짝 없음 수.
+- T-REST-AREA-IDENTITY-REBIND(선택): PG 정체 재결박 절차(migration + SECURITY DEFINER)로 옛 UUID를 새 키에 묶는다 —
+  UUID 연속을 원하면 transport#324 전에 머지, 아니면 "하지 않음"으로 닫는다.
 
 ## T-GEOLOAD-00
 

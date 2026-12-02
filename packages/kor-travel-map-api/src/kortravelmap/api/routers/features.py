@@ -482,8 +482,15 @@ class FeatureDetailResponse(_PublicDisplayName):
             "`::` 형식이 아니다)와 `source`, 항구 `port_key`(`{source}:{port_id}`). 역은 묶인 "
             "노선(좌표 있는 transport 행)마다 한 항목이고 `operator_name`·`line_name`으로 시간표를 "
             "구분해 표시한다. "
+            "고속도로 휴게소(06040101, ADR-136)는 `kind=rest_area`로 transport 휴게소 키 "
+            "`natural_key`(`name::route::direction` — Map 휴게소 키와 같다), "
+            "Map 휴게소 **상태** id "
+            "`state_feature_id`(`GET /v1/service/transport/rest-areas/{id}` — 휴게소 유가·"
+            "먹거리, 이 응답의 feature_id와 다른 네임스페이스), 0615 표준 코드 "
+            "`std_rest_code`를 낸다 — "
+            "지오 검색 없이 상태 상세로 간다. "
             "`kind` 판별 union이며 모르는 `kind`는 무시한다. 이 키가 생기기 전 적재된 행은 다음 "
-            "정기 적재(역·항구 주 1회, 공항 월 1회)까지 null일 수 있다. "
+            "정기 적재(역·항구·휴게소 주 1회, 공항 월 1회)까지 null일 수 있다. "
             "``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
         ),
     )

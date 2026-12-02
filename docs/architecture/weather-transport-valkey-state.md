@@ -151,17 +151,21 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
   이 표면의 id를 별도 네임스페이스로 다룬다. 같은 id 계산은 단위 검사가 PG 변환(`bjd_code=None` 경로)과 대조한다.
 - 같은 id가 한 집합에 둘 이상 나오면(돌발 단서가 같은 두 행, 이름·노선·방향이 같은 휴게소) **원천 순서의 첫 행**을
   남기고 나머지 수를 `meta.duplicates`에 적는다. 기대 개수는 고유 id 수다.
-- 휴게소의 transport `natural_key`가 Map 규칙(`name::route::direction`, strip→lower)과 다르면 계약 위반으로 적재를
-  실패시킨다(PG 경로와 같은 검사).
+- 휴게소의 transport `natural_key`가 Map 규칙(`name::route::direction`, strip→lower — ADR-136)과 다르면 계약 위반으로
+  적재를 실패시킨다(PG 경로와 같은 검사). 같은 키가 둘이면 그 행들만 격리한다. 원천이 노선·방향을 채워 키가 한 번
+  바뀌면 휴게소 세대는 옛 id(`이름::::`에서 나온 id)를 lookup 별칭으로 들고 상세가 옛 id로도 찾는다.
 - 좌표는 한국 주변 범위(경도 120~135, 위도 30~45) 밖이거나 (0, 0)이면 좌표 없음으로 둔다 — GEO 쓰기 하나가 범위
   밖 좌표 하나로 통째로 실패하지 않게 한다.
-- 휴게소 유가는 휴게소에 `name::route::direction` 정규화 키(`krex.fuel_price_match_key`)로 **읽을 때** 붙인다. 그
-  보조 키 표는 휴게소 유가 데이터셋의 세대에 있다(`lookup`, 같은 키는 원천 순서 첫 행). 두 export의 세대는 따로
-  돈다(유가 export가 죽어도 휴게소 위치는 갱신된다).
+- 휴게소 유가는 휴게소에 **읽을 때** 붙인다. 휴게소 값의 `fuel_link.station_codes`(한국도로공사 0615 표준 코드,
+  휴게소 job이 0615 export로 정한다)로 유가 세대의 `lookup`(표준 코드 → 유가 id)을 찾는다(ADR-136,
+  [rest-area-fuel-link.md](../etl/rest-area-fuel-link.md)). 두 export의 세대는 따로 돈다(유가 export가 죽어도 휴게소
+  위치는 갱신된다). 유가 job은 붙는 비율을 세대 meta `join`에 남기고 하한 미만이면 빨갛게 끝난다.
 
 ### D2. 키
 
-접두사 `ktm:state:v1:`(값 스키마 버전 포함). 값 모양이 바뀌면 `v2`로 올린다 — 새 버전으로 **어떤 데이터셋의**
+접두사 `ktm:state:v{N}:`(값 스키마 버전 포함). **버전은 데이터셋마다다**(2026-12-02 ADR-136 개정 —
+`infra.valkey_state.STATE_SCHEMA_VERSIONS`; 없으면 `v1`, 지금 `transport.rest_areas`·`transport.rest_area_fuel_prices`만
+`v2`). 값 모양이 바뀌면 **그 데이터셋만** 다음 번호로 올린다 — 전역으로 올리면 weather까지 모두 비어 다시 찬다 — 새 버전으로 **어떤 데이터셋의**
 교체가 성공하면 **그 데이터셋의 더 옛 버전**(`ktm:state:v{n<2}:{ds}:*`) 만료 없는 키에 grace TTL을 건다. `current`와
 교체된 세대는 만료가 없으므로 이 정리가 없으면 `noeviction` 아래 옛 버전 한 벌이 영구히 남는다. 더 새 버전은 건드리지
 않고(롤링·롤백 중 서로 만료시키지 않게), 다른 데이터셋은 자기 교체 때 거둔다(아직 새 버전으로 적재되지 않은
@@ -426,7 +430,7 @@ OpenAPI·weather 저장소의 실제 HTTP 예시(`docs/examples/map-service/`)�
 
 ### W2. 키·값
 
-D2 키 표를 그대로 쓴다(`ktm:state:v1:weather.<…>:…`). `weather.locations`의 `lookup`은 weather `location_id` →
+D2 키 표를 그대로 쓴다(`ktm:state:v1:weather.<…>:…` — weather는 `v1`). `weather.locations`의 `lookup`은 weather `location_id` →
 `feature_id`다(PinVi가 이미 가진 weather 위치 id로 찾는 배치 route용, W7). 메타에 `source_status`(W4)·`source_etag`·
 `checked_at`(W3)를 더한다 — 1단계 세대에는 이 필드가 없고 읽는 쪽은 없으면 null로 본다(키 버전을 올리지 않는다: 값
 모양이 아니라 메타 hash에 필드가 느는 것이다). 값은 `kortravelmap.dto.weather_state` Pydantic 모델의 JSON이고 REST가 같은 모델을 쓴다.

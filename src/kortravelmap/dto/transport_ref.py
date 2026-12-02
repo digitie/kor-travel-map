@@ -5,6 +5,11 @@
 운항 시간표 …)는 Map이 싣지 않는다 — 소비자(PinVi 서버)가 transport의 토큰 보호 service export를
 **직접** 부른다. 이 모델은 그때 쓸 transport 쪽 키를 typed로 준다.
 
+고속도로 휴게소 place(ADR-136)도 같은 필드를 쓴다 — ``kind="rest_area"``는 transport 휴게소
+키(= Map 휴게소 키)와 Map **휴게소 상태** id(``/v1/service/transport/rest-areas/{id}``, PG
+feature_id와 다른 네임스페이스)를 주어 소비자가 지오 검색 없이 휴게소 유가·먹거리 상세로 가게
+한다.
+
 저장 위치는 ``PlaceDetail.facility_info["transport_ref"]``이고 ``PlaceDetail``이 그 키를 이 모델로
 검증·정규화한다(DB 컬럼·protocol 함수 불변 — ``visitor_info``와 같은 방식, ADR-126). 공개 상세
 ``GET /v1/features/{feature_id}``는 이것을 ``detail.facility_info``에서 떼어 최상위 typed 필드
@@ -39,6 +44,7 @@ __all__ = [
     "PlaceTransportRef",
     "RailStationLineRef",
     "RailStationTransportRef",
+    "RestAreaTransportRef",
     "optional_ref_text",
 ]
 
@@ -181,8 +187,50 @@ class FerryPortTransportRef(BaseModel):
         return self
 
 
+class RestAreaTransportRef(BaseModel):
+    """고속도로 휴게소(06040101) — transport 휴게소 키와 Map 휴게소 상태 id(ADR-136).
+
+    PG 휴게소 place의 ``feature_id``(UUID)와 Valkey 휴게소 상태의 id(``f_global_p_…``)는 다른
+    네임스페이스다. 이 키로 소비자가 지오 검색 없이 휴게소 상태 상세
+    (``GET /v1/service/transport/rest-areas/{state_feature_id}`` — 휴게소 유가·먹거리)로 간다.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["rest_area"] = "rest_area"
+    natural_key: _Key = Field(
+        description=(
+            "transport 휴게소 키 — `/v1/service/exports/rest-areas` 항목의 `natural_key`이자 Map "
+            "휴게소 자연키(`name::route_name::direction`, 각 strip→lower — 둘은 같다, ADR-136). "
+            "원천이 노선·방향을 비워 주는 동안은 `강릉(강릉)::::` 꼴이다."
+        ),
+    )
+    state_feature_id: _Key = Field(
+        description=(
+            "Map 휴게소 상태 id — `GET /v1/service/transport/rest-areas/{id}`의 id. 같은 "
+            "`natural_key`에서 결정적으로 나온다(PG feature_id와 다르다)."
+        ),
+    )
+    std_rest_code: str | None = Field(
+        default=None,
+        pattern=r"^[0-9]{6}$",
+        description=(
+            "한국도로공사 0615 휴게소 표준 코드(ADR-127 이름 연결, 6자리). 연결하지 못했으면 null."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _key_has_three_slots(self) -> Self:
+        if self.natural_key.count("::") != 2:
+            raise ValueError("natural_key는 'name::route::direction' 꼴이어야 한다")
+        return self
+
+
 PlaceTransportRef = Annotated[
-    AirportTransportRef | RailStationTransportRef | FerryPortTransportRef,
+    AirportTransportRef
+    | RailStationTransportRef
+    | FerryPortTransportRef
+    | RestAreaTransportRef,
     Field(discriminator="kind"),
 ]
 """transport 기준정보 place의 조회 키 — ``kind`` 판별 union(소비자는 모르는 ``kind``를 무시한다)."""
