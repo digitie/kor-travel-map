@@ -62,11 +62,16 @@ TRANSIENT_FAILURE_KINDS: Final[frozenset[str]] = frozenset({"network", "server",
 #:   소진이다(``transport.py``, ``from None``이라 원인이 끊긴다). 상태가 실리면 상태 규칙이 먼저다.
 #: - ``mois.MoisServerError`` — HTTP 5xx와 결과 코드 04·99. 전송 오류는 httpx 예외가 그대로 온다.
 #: - ``mcst.McstNetworkError`` — 연결·timeout.
+#: - ``seoulgokr.SeoulHttpError`` — 네트워크 실패를 ``status_code=0``으로 던진다(``transport.py``,
+#:   키가 실린 httpx 예외를 남기지 않으려 원인을 끊는다). 0은 오류 상태(>= 400)가 아니라 상태
+#:   규칙을 지나치므로 타입으로 선언한다. 404·413 같은 상태가 실리면 상태 규칙이 먼저다.
+#:   ``SeoulRateLimitError``(429·5xx)는 상태로, ``SeoulUpstreamError``는 ``retryable``로 판정된다.
 TRANSIENT_EXCEPTION_TYPES: Final[frozenset[tuple[str, str]]] = frozenset(
     {
         ("datagokr", "TransportError"),
         ("mois", "MoisServerError"),
         ("mcst", "McstNetworkError"),
+        ("seoulgokr", "SeoulHttpError"),
     }
 )
 

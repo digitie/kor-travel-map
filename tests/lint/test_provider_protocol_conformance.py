@@ -55,6 +55,7 @@ import ast
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -68,9 +69,76 @@ PROVIDERS_DIR = REPO_ROOT / "src" / "kortravelmap" / "providers"
 MANIFEST_PATH = PROVIDERS_DIR / "_provider_surface.json"
 
 _PIN_RE = re.compile(
-    r'"(?P<dist>python-[a-z0-9-]+)(?:\[[A-Za-z0-9_, -]+\])?\s*@\s*git\+https://github\.com/digitie/'
+    r'"(?P<dist>[a-z][a-z0-9-]*)(?:\[[A-Za-z0-9_, -]+\])?\s*@\s*git\+https://github\.com/digitie/'
     r"(?P<repo>[a-z0-9-]+)\.git@(?P<sha>[0-9a-f]{40})\""
 )
+
+
+def _load_script(name: str) -> Any:
+    """``scripts/<name>.py``를 모듈로 읽는다(패키지가 아니라 경로로)."""
+
+    import importlib.util
+    import sys
+
+    qualified = f"_ktm_script_{name}"
+    loaded = sys.modules.get(qualified)
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location(
+        qualified, REPO_ROOT / "scripts" / f"{name}.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # dataclass 정의가 자기 모듈을 sys.modules에서 찾는다 — 실행 전에 등록한다.
+    sys.modules[qualified] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_root_git_dependency_is_read_as_a_pin() -> None:
+    """주석이 아닌 root ``git+`` 의존은 **전부** 핀 정규식에 걸려야 한다.
+
+    정규식이 못 읽는 모양(브랜치·태그 ref, 축약 SHA, 다른 owner, ``#subdirectory``)은 표면
+    대조·§12 표 대조·머지 여부 확인에서 **조용히 빠진다**(적대 리뷰). 그런 핀은 여기서 막는다.
+    """
+
+    unread = [
+        line.strip()
+        for line in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8").splitlines()
+        if "git+" in line and not line.lstrip().startswith("#") and _PIN_RE.search(line) is None
+    ]
+    assert not unread, (
+        "핀 정규식이 읽지 못하는 git 의존이다 — `<dist> @ git+https://github.com/digitie/"
+        f"<repo>.git@<40자 SHA>` 모양으로 핀할 것: {unread}"
+    )
+
+
+def test_pin_regexes_agree_across_gates() -> None:
+    """같은 핀을 세 곳이 읽는다 — 정규식이 갈라지면 한 게이트만 핀을 놓친다."""
+
+    patterns = {"conformance": _PIN_RE.pattern}
+    for name in ("generate_provider_surface_manifest", "check_provider_pins_merged"):
+        module = _load_script(name)
+        regex = getattr(module, "_PIN_RE", None) or module.PIN_RE
+        patterns[name] = regex.pattern
+    assert len(set(patterns.values())) == 1, patterns
+
+
+def test_merged_pin_check_reads_every_declared_pin() -> None:
+    """머지 여부 확인 스크립트가 pyproject의 핀을 빠짐없이 읽는다(네트워크 없이 파싱만)."""
+
+    module = _load_script("check_provider_pins_merged")
+    text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    read = {pin.dist: pin.sha for pin in module.read_pins(text)}
+    assert read == _declared_pins()
+    assert "seoulgokr" in read
+    commented = (
+        '  # "python-kasi-api @ git+https://github.com/digitie/python-kasi-api.git@'
+        + "a" * 40
+        + '",'
+    )
+    assert module.read_pins(commented) == []
 
 
 def _manifest() -> dict[str, object]:
@@ -300,7 +368,7 @@ def test_contract_table_pins_match_pyproject() -> None:
     declared = _declared_pins()
 
     row_re = re.compile(
-        r"^\| (?P<dist>python-[a-z0-9-]+)(?:\[[A-Za-z0-9_, -]+\])? \| `@(?P<sha>[0-9a-f]{7,40})`",
+        r"^\| (?P<dist>[a-z][a-z0-9-]*)(?:\[[A-Za-z0-9_, -]+\])? \| `@(?P<sha>[0-9a-f]{7,40})`",
         re.MULTILINE,
     )
     documented = {m.group("dist"): m.group("sha") for m in row_re.finditer(contract)}
