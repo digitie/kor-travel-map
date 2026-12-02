@@ -21,7 +21,7 @@
 - 연결 비율 관측: 유가 job이 세대 meta·run metadata에 `join_*`를 남기고 하한(settings
   `transport_state_rest_area_fuel_join_min_rate`, 기본 0.5) 미만·0건이면 그 휴게소 세대로 처음 볼 때 재시도 없는 실패.
   휴게소 세대가 없으면 `not_measured`(경보 없음). `TransportFreshness.join`(`ok`·`degraded`·`unavailable`)이 서비스
-  응답·`/v1/service/transport/status`에 보인다. 새 `transport_state_failure_sensor`가 모든 transport 상태 job 실패를
+  응답·`/v1/service/transport/status`에 보인다. 새 `failed_transport_state_run_sensor`가 모든 transport 상태 job 실패를
   로그·알림 sink(기본 없음)로 보낸다. 검토 목록에 `fuel_link_reviews`·`unlinked_fuel_prices`·`fuel_price_error`.
 - Valkey 값 스키마 버전을 **데이터셋마다** 둔다 — `transport.rest_areas`·`transport.rest_area_fuel_prices`만 `v2`,
   weather·나머지 transport는 `v1` 그대로. 되돌리기·남은 `v2` 정리 절차는 설계 문서 §5. 옛 PG 이름 키 locator

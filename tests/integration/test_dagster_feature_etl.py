@@ -564,7 +564,7 @@ async def test_rest_area_key_change_retires_the_old_feature(
         map_client,
         transport_rest_areas=[legacy, filled],  # transport CURRENT_SET_WINDOW 겹침
     )
-    assert await _rest_area_states(migrated_engine) == [
+    assert sorted(await _rest_area_states(migrated_engine)) == [
         ("강릉(강릉)::::", "retired"),
         ("강릉(강릉)::영동선::하행", "active"),
     ]

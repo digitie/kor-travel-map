@@ -1014,7 +1014,9 @@ async def _await_notification(result: Awaitable[object]) -> None:
 
 
 @run_failure_sensor(
-    name="transport_state_failure_sensor",
+    # 이름이 상태 job 접두사(transport_state_·weather_state_)로 시작하면 n150 동결 도구
+    # (scripts/n150/dagster-freeze.py is_state_job)가 상태 job으로 읽는다 — 접두사를 피한다.
+    name="failed_transport_state_run_sensor",
     monitored_jobs=list(TRANSPORT_STATE_JOBS),
     default_status=DefaultSensorStatus.RUNNING,
 )

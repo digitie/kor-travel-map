@@ -308,7 +308,7 @@ async def test_quarantined_rest_areas_load_the_rest_and_fail_the_run() -> None:
 def test_the_failure_sensor_watches_every_transport_state_job_and_notifies() -> None:
     monitored = {job.name for job in transport_state_failure_sensor._monitored_jobs}
     assert monitored == {spec.job_name for spec in TRANSPORT_STATE_SPECS}
-    assert defs.resolve_sensor_def("transport_state_failure_sensor") is not None
+    assert defs.resolve_sensor_def("failed_transport_state_run_sensor") is not None
     logged: list[Any] = []
     sent: list[Any] = []
     context = SimpleNamespace(

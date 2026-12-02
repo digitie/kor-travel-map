@@ -242,7 +242,7 @@ transport 전환 중 한 export에 같은 키의 행이 둘 나오면 그 행들
   재연결까지 계속되는 원인이 매시 빨갛지 않게 한다. 그동안 응답 `join.status`는 `degraded`(`below_min_rate`)·
   `unavailable`(`no_matches`)로 남는다. 휴게소 정체 격리(§3)도 같은 길이다.
 - **경보가 가는 곳(정직하게)**: Map에는 Telegram 같은 외부 푸시 경보가 없다. 빨간 run은 Dagster UI에 보이고, 새
-  `transport_state_failure_sensor`(모든 `transport_state_*` job 감시, 기본 RUNNING)가 실패 원인을 ERROR 로그로 남기고
+  `failed_transport_state_run_sensor`(모든 `transport_state_*` job 감시, 기본 RUNNING)가 실패 원인을 ERROR 로그로 남기고
   feature update 실패와 같은 알림 sink(resource `feature_update_failure_notifier`)로 보낸다. 그 sink는 **기본
   `None`**이라 배선하기 전까지 외부로 나가는 알림은 없다(Manager 쪽 run 감시가 있다면 그것이 본다).
 - 서비스 응답: `fuel_price_freshness.join`과 `GET /v1/service/transport/status`의 `datasets[].freshness.join`이
