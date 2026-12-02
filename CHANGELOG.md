@@ -19,6 +19,15 @@
 - **ADDED (lint)**: `scripts/check_provider_pins_merged.py` — provider 핀이 그 저장소 기본 브랜치의 조상인지
   (PR head 핀 머지 차단, lint job). 핀 정규식이 못 읽는 root `git+` 의존과 세 게이트의 정규식 불일치도 lint가 막는다.
 
+## 2026-12-02 — 위키백과 보조 안내: 원천 형식 변경 감지(Wikipedia-API 범위 재검토)
+
+- Map Dagster `place_wikipedia_supplements`가 Wikimedia 응답의 키가 사라지거나 모양이 바뀌면 조용히 후보 0건·거리 0m·"Wikidata
+  없음"으로 읽지 않는다. 어긋난 응답은 쓰지 않고, 판정·도입부 drift 뒤에도 신선도 확인(삭제·넘겨주기 정리)은 끝까지 돈 다음
+  run이 `Failure`로 끝난다(`info|revisions` drift는 신선도도 멈춤 — 예전엔 그 묶음만 건너뛰고 성공). metadata `schema_drift_*`
+  (공개 식별자 포함). 넘겨주기를 따라간 도입부는 싣지 않는다. 저장 계약·공개 응답·매칭 규칙 판 불변.
+- Wikipedia-API 0.16.0(MIT)은 그대로 쓴다. Wikidata `wbgetentities`·판 상태 `prop=info|revisions`만 직접 호출로 남는다(라이브러리
+  범위 밖 — 설계 문서 §6a).
+
 ## 2026-12-02 — 공개 상세 `transport_ref` — 공항·철도역·항구의 kor-travel-transport 조회 키
 
 - 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union, 그 밖의 place·kind는 null):

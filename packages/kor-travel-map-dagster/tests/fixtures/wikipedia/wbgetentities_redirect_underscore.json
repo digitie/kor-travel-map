@@ -1,0 +1,168 @@
+{
+ "entities": {
+  "-1": {
+   "site": "kowiki",
+   "title": "남대문",
+   "missing": ""
+  },
+  "Q19657526": {
+   "type": "item",
+   "id": "Q19657526",
+   "labels": {
+    "ko": {
+     "language": "ko",
+     "value": "태평로2가 지하배수로"
+    }
+   },
+   "aliases": {},
+   "claims": {
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "be83fa6f124e2faf6addff29f809994dcad205c0",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 210272,
+         "id": "Q210272"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      },
+      "type": "statement",
+      "id": "Q19657526$D7934F7B-3499-4E49-9089-DBDB0C109456",
+      "rank": "normal"
+     }
+    ]
+   },
+   "sitelinks": {
+    "kowiki": {
+     "site": "kowiki",
+     "title": "태평로2가 지하배수로",
+     "badges": []
+    }
+   }
+  },
+  "Q465345": {
+   "type": "item",
+   "id": "Q465345",
+   "labels": {
+    "ko": {
+     "language": "ko",
+     "value": "숭례문"
+    }
+   },
+   "aliases": {
+    "ko": [
+     {
+      "language": "ko",
+      "value": "남대문"
+     },
+     {
+      "language": "ko",
+      "value": "서울숭례문"
+     },
+     {
+      "language": "ko",
+      "value": "국보1호"
+     },
+     {
+      "language": "ko",
+      "value": "서울 숭례문"
+     },
+     {
+      "language": "ko",
+      "value": "서울 남대문"
+     },
+     {
+      "language": "ko",
+      "value": "서울남대문"
+     }
+    ]
+   },
+   "claims": {
+    "P625": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P625",
+       "hash": "5b52dc81f0683f26a9708b2e47fee2f50ca93187",
+       "datavalue": {
+        "value": {
+         "latitude": 37.559972222222,
+         "longitude": 126.97530833333,
+         "altitude": null,
+         "precision": null,
+         "globe": "http://www.wikidata.org/entity/Q2"
+        },
+        "type": "globecoordinate"
+       },
+       "datatype": "globe-coordinate"
+      },
+      "type": "statement",
+      "id": "q465345$62A2B947-980F-40F8-9DC9-FD7685F7F3A8",
+      "rank": "normal"
+     }
+    ],
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "30601b739e9c4bc9d0b0251caa0f9cc1c16ed38c",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 82117,
+         "id": "Q82117"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      },
+      "type": "statement",
+      "id": "Q465345$8D27481C-E719-4DB0-8C8C-245D60B1DE6E",
+      "rank": "normal",
+      "references": [
+       {
+        "hash": "d4bd87b862b12d99d26e86472d44f26858dee639",
+        "snaks": {
+         "P143": [
+          {
+           "snaktype": "value",
+           "property": "P143",
+           "hash": "f30cbd35620c4ea6d0633aaf0210a8916130469b",
+           "datavalue": {
+            "value": {
+             "entity-type": "item",
+             "numeric-id": 8447,
+             "id": "Q8447"
+            },
+            "type": "wikibase-entityid"
+           },
+           "datatype": "wikibase-item"
+          }
+         ]
+        },
+        "snaks-order": [
+         "P143"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "sitelinks": {
+    "kowiki": {
+     "site": "kowiki",
+     "title": "숭례문",
+     "badges": []
+    }
+   }
+  }
+ },
+ "success": 1
+}
