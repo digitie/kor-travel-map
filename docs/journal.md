@@ -5,7 +5,7 @@
   Map은 직접 HTTP·`RESULT.CODE`·`list_total_count`·행 정규화 코드를 지웠다. Map이 남긴 것은 빈 스냅샷 거절과 호출 경계 재시도다.
 - 원천 행(`SeoulBookstore.raw`)을 종전 dialect로 넘겨 feature 신원 불변. 요청 수는 httpx request hook이 센다(라이브러리 재시도 포함).
 - 행동 차이: 총계 전의 `INFO-200`·빈 페이지는 이제 실패(종전은 정상 종료로 봉인 가능), 열 누락은 run 실패, 연결 실패는 라이브러리 3회
-  뒤 Map 경계 1회 더. 배포 이름이 `seoulgokr`라 핀도 그 이름이다 — 핀 정규식 둘을 넓혔다. 핀은 PR#2 head, 머지 뒤 재핀.
+  뒤 Map 경계 1회 더. 배포 이름이 `seoulgokr`라 핀도 그 이름이다 — 핀 정규식 둘을 넓혔다. 핀은 PR#2 main 머지 커밋 `dbfa7e6`.
 - 리뷰 2인 반영: lib 내부 재시도 1(경계당 4시도), `ERROR-337` `failure_kind="quota"`, 계수 게이트 `"request"` hook만,
   핀 머지 여부 lint(`check_provider_pins_merged.py`), 못 읽는 `git+` 의존 lint, `defusedxml` 핀. 운영 606행 전수: 12열·정수·수 좌표.
 

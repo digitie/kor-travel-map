@@ -1,8 +1,8 @@
 ## 2026-12-02 — 서울 책방 원천 호출을 `seoulgokr` 라이브러리로(브랜치 `refactor/seoul-bookstore-via-lib`, PR 열림)
 
-- Map PR과 provider PR(python-seoulgokr-api #2)이 열려 있다. 머지·배포하지 않았다. journal 같은 날.
-- 다음: provider PR#2 머지 → pyproject·ci.yml·provider-contract §12의 `seoulgokr` 핀을 main 머지 SHA로 재핀 →
-  Map CI green → 머지 → 배포 뒤 `feature_place_datagokr_seoul_bookstores_job` 1회로 606건 안팎·신원 불변을 확인한다.
+- provider PR(python-seoulgokr-api #2)은 머지됐고 Map은 main 머지 커밋 `dbfa7e6`으로 핀했다. Map PR #1605는 열려 있다
+  (머지·배포 안 함). journal 같은 날.
+- 다음: Map CI green → 머지 → 배포 뒤 `feature_place_datagokr_seoul_bookstores_job` 1회로 606건 안팎·신원 불변을 확인한다.
 
 ## 2026-12-02 — 공개 상세 `transport_ref`(transport 조회 키, ADR-135 §3, PR #1602 열림)
 

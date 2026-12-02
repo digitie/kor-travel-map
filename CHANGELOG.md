@@ -8,8 +8,8 @@
 - **CHANGED (행동)**: 총계 전의 `INFO-200`·빈 페이지, 순회 중 총계 변경은 이제 run 실패다(종전에는 잘린 스냅샷을 정상
   종료로 봉인할 수 있었다). 열 누락은 `seoulgokr.SeoulBookstoreSchemaError`로 실패한다. 선언 총계 상한 초과는
   `ProviderPaginationOverrun` 대신 `SeoulBookstoreSnapshotError`.
-- **ADDED (providers extra)**: `seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@df598f4`(provider PR#2
-  head — 머지 뒤 재핀). 배포 이름이 `seoulgokr`라서 provider 핀 정규식(표면 manifest 생성기·적합성 게이트)이 `python-`
+- **ADDED (providers extra)**: `seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@dbfa7e6`(provider PR#2
+  main 머지 커밋). 배포 이름이 `seoulgokr`라서 provider 핀 정규식(표면 manifest 생성기·적합성 게이트)이 `python-`
   접두가 아닌 이름도 읽는다. CI dagster 단계가 같은 핀을 설치한다. `upstream_transient`가 `seoulgokr.SeoulHttpError`
   (연결 실패, `status_code=0`)를 일시 오류로 본다.
 - **CHANGED (리뷰 반영)**: seoulgokr config에 `max_retries=PROVIDER_CLIENT_INNER_RETRIES`(1) — 경계당 HTTP
