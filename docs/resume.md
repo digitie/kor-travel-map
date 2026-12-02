@@ -1,3 +1,9 @@
+## 2026-12-02 — 위키백과 Wikipedia-API 범위 재검토 + 형식 변경 감지(브랜치 `refactor/wikipedia-via-lib`, PR 리뷰 대기)
+
+- 라이브러리가 못 하는 두 호출(Wikidata `wbgetentities`·`prop=info|revisions`)만 직접 — 설계 `docs/etl/wikipedia-visitor-supplement-etl.md`
+  §6a. 형식 변경(`WikimediaSchemaDriftError`)은 엔드포인트별 범위(판정·extracts는 신선도 계속, `info|revisions`는 신선도 정지)
+  뒤 run `Failure`(runbook §1). PR #1603, 적대 리뷰 2인 반영 완료. 배포·머지 전. 다음: CI green → 소유자 판단으로 머지.
+
 ## 2026-12-02 — 공개 상세 `transport_ref`(transport 조회 키, ADR-135 §3, PR #1602 열림)
 
 - 구현·단위·통합 시험·OpenAPI user·admin·types 2곳·계약 지문 완료. 적대 리뷰 2인(APPROVE_WITH_CHANGES) 반영 커밋을 PR에
