@@ -175,6 +175,7 @@ _STATUE_FORMS: Final = frozenset(
 )
 
 _UNSEEN_KEYS_MAX: Final = 8
+_SUBJECT_MAX: Final = 255
 
 
 class WikimediaSchemaDriftError(ValueError):
@@ -193,22 +194,41 @@ class WikimediaSchemaDriftError(ValueError):
         missing: Sequence[str],
         unseen_keys: Iterable[str] = (),
         detail: str = "",
+        subject: str | None = None,
     ) -> None:
         self.endpoint = endpoint
         self.missing_fields = tuple(missing)
         self.unseen_keys = tuple(sorted({str(key) for key in unseen_keys}))[:_UNSEEN_KEYS_MAX]
-        fields_text = list(self.missing_fields)
-        message = f"Wikimedia 응답 형식 변경 의심({endpoint}): 없는 필드 {fields_text}"
-        if detail:
-            message += f" — {detail}"
+        self.detail = detail
+        #: 공개 식별자 — 응답에서 처음 어긋난 문서 제목·QID(값이 아니라 어느 행인지). 적재 job이
+        #: ``feature_id`` 등을 :meth:`add_context`로 더한다. 필드 값은 싣지 않는다.
+        self.context: dict[str, str] = {}
+        if subject:
+            self.context["subject"] = subject[:_SUBJECT_MAX]
+        super().__init__(endpoint)
+
+    def add_context(self, **identifiers: str | None) -> None:
+        """공개 식별자(``feature_id``·제목 등)를 더한다 — 이미 있는 키는 덮지 않는다."""
+        for key, value in identifiers.items():
+            if value and key not in self.context:
+                self.context[key] = str(value)[:_SUBJECT_MAX]
+
+    def __str__(self) -> str:
+        message = (
+            f"Wikimedia 응답 형식 변경 의심({self.endpoint}): 없는 필드 {list(self.missing_fields)}"
+        )
+        if self.detail:
+            message += f" — {self.detail}"
         if self.unseen_keys:
             message += f"; 처음 보는 키 {list(self.unseen_keys)}"
-        super().__init__(message)
+        if self.context:
+            message += "; " + ", ".join(f"{key}={value}" for key, value in self.context.items())
+        return message
 
 
 #: ``wbgetentities`` 항목(없는 문서 제외)이 보내는 필드 → 응답 키. ``props``로 청한 넷은 한국어 값이
-#: 없어도 빈 객체로 온다(``aliases: {}`` — 2026-12-02 공개 API로 확인). 그래서 응답의 모든 항목에서
-#: 키가 없으면 형식 변경이다.
+#: 없어도 빈 객체로 온다(``aliases: {}`` — 2026-12-02 공개 API로 확인). 그래서 **항목마다** 넷이
+#: 다 있어야 한다(희소 필드가 아니다).
 _WBGETENTITIES_FIELDS: Final[Mapping[str, tuple[str, ...]]] = {
     "labels": ("labels",),
     "aliases": ("aliases",),
@@ -260,23 +280,36 @@ def _check_fields(
     *,
     known: frozenset[str] = frozenset(),
     every_row: frozenset[str] = frozenset(),
+    subjects: Sequence[str | None] | None = None,
 ) -> None:
     """응답 행들의 필드 키 검사 — 행이 없으면 보지 않는다.
 
     필드의 키가 모든 행에서 없으면(일부 행에만 없으면 희소 필드다), ``every_row`` 필드는 한 행이라도
-    없으면 :class:`WikimediaSchemaDriftError`.
+    없으면 :class:`WikimediaSchemaDriftError`. ``subjects``는 행마다의 공개 식별자(제목·QID)다 —
+    처음 어긋난 행의 것을 예외에 싣는다.
     """
     if not rows:
         return
     missing: list[str] = []
+    first_bad: int | None = None
     for name, keys in fields.items():
         present = [any(key in row for key in keys) for row in rows]
         if not any(present) or (name in every_row and not all(present)):
             missing.append(name if keys == (name,) else f"{name}({'|'.join(keys)})")
+            bad = present.index(False)
+            first_bad = bad if first_bad is None else min(first_bad, bad)
     if missing:
         expected = known | {key for keys in fields.values() for key in keys}
         unseen = {key for row in rows for key in row if key not in expected}
-        raise WikimediaSchemaDriftError(endpoint, missing=missing, unseen_keys=unseen)
+        subject = None
+        if first_bad is not None:
+            if subjects is not None:
+                subject = subjects[first_bad]
+            elif isinstance(rows[first_bad].get("title"), str):
+                subject = str(rows[first_bad]["title"])
+        raise WikimediaSchemaDriftError(
+            endpoint, missing=missing, unseen_keys=unseen, subject=subject
+        )
 
 
 def _query_block(payload: object, endpoint: str) -> Mapping[str, Any]:
@@ -313,19 +346,27 @@ def check_geosearch_payload(payload: object) -> None:
     _check_fields(
         "geosearch", rows, _GEOSEARCH_FIELDS, known=_GEOSEARCH_KNOWN, every_row=_GEOSEARCH_EVERY_ROW
     )
-    if not all(isinstance(row["title"], str) and _is_number(row["dist"]) for row in rows):
-        raise WikimediaSchemaDriftError(
-            "geosearch",
-            missing=["title|dist"],
-            detail="title이 문자열이 아니거나 dist가 숫자가 아니다",
-        )
+    for row in rows:
+        if not (isinstance(row["title"], str) and _is_number(row["dist"])):
+            raise WikimediaSchemaDriftError(
+                "geosearch",
+                missing=["title|dist"],
+                detail="title이 문자열이 아니거나 dist가 숫자가 아니다",
+                subject=row["title"] if isinstance(row["title"], str) else None,
+            )
 
 
-def check_extracts_payload(payload: object) -> None:
+def check_extracts_payload(payload: object) -> tuple[str, ...]:
     """``prop=extracts``(형식판 1) 응답을 라이브러리가 읽기 전에 확인한다.
+
+    돌려주는 값은 따라간 넘겨주기의 원 제목들이다.
 
     없는 문서(``missing``)·잘못된 제목(``invalid``)은 정상 관측이다 — 라이브러리가 빈 문자열로
     돌려주고, 적재 job의 판 재확인이 삭제로 다룬다. 있는 문서에 ``extract``가 없으면 형식 변경이다.
+
+    라이브러리는 모든 질의에 ``redirects=1``을 붙인다 — 넘겨주기가 된 문서를 물으면 대상 문서의
+    도입부를 준다. 그 흔적(``query.redirects``의 ``from``)을 돌려준다; 비어 있지 않으면 적재 job은
+    싣지 않는다.
     """
     query = _query_block(payload, "extracts")
     pages = query.get("pages")
@@ -345,10 +386,27 @@ def check_extracts_payload(payload: object) -> None:
         known=_EXTRACTS_KNOWN,
         every_row=frozenset({"extract"}),
     )
-    if not all(isinstance(page["extract"], str) for page in present):
+    for page in present:
+        if not isinstance(page["extract"], str):
+            raise WikimediaSchemaDriftError(
+                "extracts",
+                missing=["extract"],
+                detail="extract가 문자열이 아니다",
+                subject=page["title"] if isinstance(page["title"], str) else None,
+            )
+    redirects = query.get("redirects")
+    if redirects is None:
+        return ()
+    if not isinstance(redirects, list) or not all(
+        isinstance(item, Mapping)
+        and isinstance(item.get("from"), str)
+        and isinstance(item.get("to"), str)
+        for item in redirects
+    ):
         raise WikimediaSchemaDriftError(
-            "extracts", missing=["extract"], detail="extract가 문자열이 아니다"
+            "extracts", missing=["redirects.from|to"], detail="redirects 모양이 다르다"
         )
+    return tuple(str(item["from"]) for item in redirects)
 
 
 @dataclass(frozen=True, slots=True)
@@ -728,8 +786,12 @@ def decide_match(
     )
 
 
-def _wb_drift(detail: str, *, missing: str) -> WikimediaSchemaDriftError:
-    return WikimediaSchemaDriftError("wbgetentities", missing=[missing], detail=detail)
+def _wb_drift(
+    detail: str, *, missing: str, subject: str | None = None
+) -> WikimediaSchemaDriftError:
+    return WikimediaSchemaDriftError(
+        "wbgetentities", missing=[missing], detail=detail, subject=subject
+    )
 
 
 def _wb_mapping(value: object, field_name: str) -> Mapping[str, Any]:
@@ -782,6 +844,60 @@ def _fold_title(title: str) -> str:
     return title.replace("_", " ")
 
 
+def _parse_entity(qid: str, entity: Mapping[str, Any]) -> WikidataEntity:
+    """항목 하나 → :class:`WikidataEntity`. 모양이 다르면 :class:`WikimediaSchemaDriftError`."""
+    sitelink = _wb_mapping(entity.get("sitelinks"), "sitelinks").get("kowiki")
+    if not isinstance(sitelink, Mapping) or not isinstance(sitelink.get("title"), str):
+        # 제목(kowiki)으로 찾은 항목이므로 kowiki sitelink는 늘 있다 — 없으면 형식 변경이다.
+        raise _wb_drift(
+            "제목으로 찾은 항목에 kowiki sitelink 제목이 없다", missing="sitelinks.kowiki.title"
+        )
+    title = str(sitelink["title"])
+    claims = _wb_mapping(entity.get("claims"), "claims")
+    p31: list[str] = []
+    for value in _claim_values(claims, "P31"):
+        if not isinstance(value, Mapping) or not isinstance(value.get("id"), str):
+            raise _wb_drift("P31 값에 id가 없다", missing="P31.id")
+        p31.append(str(value["id"]))
+    lat = lon = None
+    for value in _claim_values(claims, "P625"):
+        if not (
+            isinstance(value, Mapping)
+            and isinstance(value.get("globe"), str)
+            and _is_number(value.get("latitude"))
+            and _is_number(value.get("longitude"))
+        ):
+            raise _wb_drift("P625 값에 globe·latitude·longitude가 없다", missing="P625")
+        if str(value["globe"]).endswith("/Q2"):
+            lat, lon = float(value["latitude"]), float(value["longitude"])
+            break
+    heritage_ids: list[str] = []
+    for value in _claim_values(claims, "P14061"):
+        if not isinstance(value, str):
+            raise _wb_drift("P14061 값이 문자열이 아니다", missing="P14061")
+        heritage_ids.append(value)
+    label = _wb_mapping(_wb_mapping(entity.get("labels"), "labels").get("ko"), "labels.ko")
+    label_value = label.get("value")
+    if label and not isinstance(label_value, str):
+        raise _wb_drift("labels.ko에 value가 없다", missing="labels.ko.value")
+    alias_rows = _wb_mapping(entity.get("aliases"), "aliases").get("ko") or []
+    if not isinstance(alias_rows, list) or not all(
+        isinstance(alias, Mapping) and isinstance(alias.get("value"), str)
+        for alias in alias_rows
+    ):
+        raise _wb_drift("aliases.ko가 value 객체의 목록이 아니다", missing="aliases.ko.value")
+    return WikidataEntity(
+        qid=qid,
+        title=title,
+        label=str(label_value) if isinstance(label_value, str) else None,
+        aliases=tuple(str(alias["value"]) for alias in alias_rows),
+        p31=tuple(p31),
+        lat=lat,
+        lon=lon,
+        heritage_ids=tuple(heritage_ids),
+    )
+
+
 def parse_wbgetentities(
     payload: Mapping[str, Any], *, titles: Sequence[str]
 ) -> dict[str, WikidataEntity]:
@@ -811,73 +927,32 @@ def parse_wbgetentities(
                 accounted.add(_fold_title(str(entity["title"])))
             continue
         if not _QID.fullmatch(str(key)):
-            raise _wb_drift("항목 키가 QID 모양이 아니다", missing="(qid)")
+            raise _wb_drift("항목 키가 QID 모양이 아니다", missing="(qid)", subject=str(key))
         rows.append((str(key), entity))
     _check_fields(
         "wbgetentities",
         [entity for _, entity in rows],
         _WBGETENTITIES_FIELDS,
         known=_WBGETENTITIES_KNOWN,
+        every_row=frozenset(_WBGETENTITIES_FIELDS),
+        subjects=[qid for qid, _ in rows],
     )
     result: dict[str, WikidataEntity] = {}
     for qid, entity in rows:
-        sitelink = _wb_mapping(entity.get("sitelinks"), "sitelinks").get("kowiki")
-        if not isinstance(sitelink, Mapping) or not isinstance(sitelink.get("title"), str):
-            # 제목(kowiki)으로 찾은 항목이므로 kowiki sitelink는 늘 있다 — 없으면 형식 변경이다.
-            raise _wb_drift(
-                "제목으로 찾은 항목에 kowiki sitelink 제목이 없다", missing="sitelinks.kowiki.title"
-            )
-        title = str(sitelink["title"])
-        accounted.add(_fold_title(title))
-        claims = _wb_mapping(entity.get("claims"), "claims")
-        p31: list[str] = []
-        for value in _claim_values(claims, "P31"):
-            if not isinstance(value, Mapping) or not isinstance(value.get("id"), str):
-                raise _wb_drift("P31 값에 id가 없다", missing="P31.id")
-            p31.append(str(value["id"]))
-        lat = lon = None
-        for value in _claim_values(claims, "P625"):
-            if not (
-                isinstance(value, Mapping)
-                and isinstance(value.get("globe"), str)
-                and _is_number(value.get("latitude"))
-                and _is_number(value.get("longitude"))
-            ):
-                raise _wb_drift("P625 값에 globe·latitude·longitude가 없다", missing="P625")
-            if str(value["globe"]).endswith("/Q2"):
-                lat, lon = float(value["latitude"]), float(value["longitude"])
-                break
-        heritage_ids: list[str] = []
-        for value in _claim_values(claims, "P14061"):
-            if not isinstance(value, str):
-                raise _wb_drift("P14061 값이 문자열이 아니다", missing="P14061")
-            heritage_ids.append(value)
-        label = _wb_mapping(_wb_mapping(entity.get("labels"), "labels").get("ko"), "labels.ko")
-        label_value = label.get("value")
-        if label and not isinstance(label_value, str):
-            raise _wb_drift("labels.ko에 value가 없다", missing="labels.ko.value")
-        alias_rows = _wb_mapping(entity.get("aliases"), "aliases").get("ko") or []
-        if not isinstance(alias_rows, list) or not all(
-            isinstance(alias, Mapping) and isinstance(alias.get("value"), str)
-            for alias in alias_rows
-        ):
-            raise _wb_drift("aliases.ko가 value 객체의 목록이 아니다", missing="aliases.ko.value")
-        result[title] = WikidataEntity(
-            qid=qid,
-            title=title,
-            label=str(label_value) if isinstance(label_value, str) else None,
-            aliases=tuple(str(alias["value"]) for alias in alias_rows),
-            p31=tuple(p31),
-            lat=lat,
-            lon=lon,
-            heritage_ids=tuple(heritage_ids),
-        )
+        try:
+            parsed = _parse_entity(qid, entity)
+        except WikimediaSchemaDriftError as exc:
+            exc.add_context(subject=qid)
+            raise
+        accounted.add(_fold_title(parsed.title))
+        result[parsed.title] = parsed
     unaccounted = [title for title in titles if _fold_title(title) not in accounted]
     if unaccounted:
         raise WikimediaSchemaDriftError(
             "wbgetentities",
             missing=["entities(요청 제목)"],
             detail=f"요청 제목 {len(unaccounted)}건이 항목에도 없는 문서 표시에도 없다",
+            subject=unaccounted[0],
         )
     return result
 
@@ -978,12 +1053,17 @@ def parse_revision_status(
                 endpoint,
                 missing=["revisions.revid|timestamp"],
                 detail="revision 응답에 판 번호·시각이 없다",
+                subject=title,
             )
         if not isinstance(url, str):
-            raise WikimediaSchemaDriftError(endpoint, missing=["fullurl"], detail="문자열이 아니다")
+            raise WikimediaSchemaDriftError(
+                endpoint, missing=["fullurl"], detail="문자열이 아니다", subject=title
+            )
         redirect = page.get("redirect", False)
         if not isinstance(redirect, bool):
-            raise WikimediaSchemaDriftError(endpoint, missing=["redirect"], detail="bool이 아니다")
+            raise WikimediaSchemaDriftError(
+                endpoint, missing=["redirect"], detail="bool이 아니다", subject=title
+            )
         result[requested] = RevisionStatus(
             title=title,
             redirect=redirect,
@@ -997,6 +1077,7 @@ def parse_revision_status(
             endpoint,
             missing=["pages(요청 제목)"],
             detail=f"revision 응답에 요청 제목이 없다: {len(missing_titles)}건",
+            subject=missing_titles[0],
         )
     return result
 

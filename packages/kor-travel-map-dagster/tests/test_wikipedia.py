@@ -31,7 +31,11 @@ from kortravelmap.infra.wikipedia_repo import (
     WikipediaMatchWrite,
     WikipediaScopePlace,
 )
-from kortravelmap.providers.wikipedia import WikipediaPlace, place_fingerprint
+from kortravelmap.providers.wikipedia import (
+    WikimediaSchemaDriftError,
+    WikipediaPlace,
+    place_fingerprint,
+)
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import ValidationError
 
@@ -41,6 +45,7 @@ from kortravelmap.dagster.wikipedia import (
     PLACE_WIKIPEDIA_SCHEDULE_NAME,
     WIKIPEDIA_POOL,
     _WikimediaUpstream,
+    check_library_response,
     refresh_place_wikipedia_supplements_op,
     run_wikipedia_refresh,
     select_places,
@@ -396,6 +401,115 @@ async def test_geosearch_schema_drift_stops_the_run_instead_of_reading_zero_metr
     assert metadata["schema_drift_endpoint"].value == "geosearch"
     assert metadata["schema_drift_missing"].value == "dist"
     assert metadata["schema_drift_unseen_keys"].value == "distance"
+    # 공개 식별자(처음 어긋난 문서 제목·feature_id) — 필드 값은 없다.
+    assert metadata["schema_drift_identifiers"].value == (
+        "subject=숭례문, feature_id=00000000-0000-0000-0000-000000000001"
+    )
+    assert "28.3" not in str(caught.value)
+
+
+async def test_decision_drift_still_clears_a_deleted_article() -> None:
+    """판정 단계 형식 변경(wbgetentities)이 신선도 확인 — 삭제 문서의 요약을 지우는 유일한 곳 — 을
+    건너뛰게 하지 않는다. 판정은 멈추고, 삭제 문서는 지우고, run은 끝에서 실패한다."""
+    drifted = copy.deepcopy(_fixture("wbgetentities_sungnyemun.json"))
+    for entity in drifted["entities"].values():
+        entity["statements"] = entity.pop("claims")
+    wikimedia = _Wikimedia()
+    wikimedia.queue("wbgetentities", httpx.Response(200, json=drifted))
+    wikimedia.queue("info|revisions", httpx.Response(200, json=_revisions(missing=True)))
+    places = [_scope_place(f"00000000-0000-0000-0000-{index:012d}") for index in range(1, 4)]
+    client = _FakeClient(places, articles=[_matched_article()])
+
+    with pytest.raises(Failure, match="신선도 확인.*끝까지") as caught:
+        await _run(client, wikimedia)
+
+    assert client.writes == []  # 판정은 첫 형식 변경에서 멈췄다
+    assert [(u.action, u.reason) for u in client.updates] == [("clear", "missing")]
+    assert wikimedia.kinds() == ["geosearch", "wbgetentities", "info|revisions"]
+    metadata = caught.value.metadata
+    assert metadata["schema_drift_endpoint"].value == "wbgetentities"
+    assert metadata["schema_drift_identifiers"].value == (
+        f"subject={_QID}, feature_id=00000000-0000-0000-0000-000000000001"
+    )
+
+
+async def test_revision_status_drift_stops_freshness() -> None:
+    drifted = _revisions()
+    del drifted["query"]["pages"][0]["fullurl"]
+    wikimedia = _Wikimedia()
+    wikimedia.queue("info|revisions", httpx.Response(200, json=drifted))
+    client = _FakeClient([], articles=[_matched_article()])
+
+    with pytest.raises(Failure, match="신선도 확인도 멈췄다") as caught:
+        await _run(client, wikimedia)
+
+    assert client.updates == []
+    assert caught.value.metadata["schema_drift_identifiers"].value == f"subject={_TITLE}"
+
+
+async def test_extract_that_followed_a_redirect_is_not_loaded_and_is_drift() -> None:
+    """라이브러리는 redirects=1을 강제한다 — 판 상태가 두 번 다 "넘겨주기 아님"인데 extracts가
+    넘겨주기를 따라갔으면 싣지 않고 형식 변경으로 낸다(넘겨주기 표시를 잃지 않는다)."""
+    wikimedia = _Wikimedia()
+    wikimedia.queue(
+        "info|revisions",
+        httpx.Response(200, json=_revisions(revid=_REV + 1)),
+        httpx.Response(200, json=_revisions(revid=_REV + 1)),
+    )
+    wikimedia.queue(
+        "extracts", httpx.Response(200, json=_fixture("extracts_followed_redirect.json"))
+    )
+    client = _FakeClient([], articles=[_matched_article()])
+
+    with pytest.raises(Failure, match="넘겨주기를 따라갔다") as caught:
+        await _run(client, wikimedia)
+
+    assert client.updates == []  # 대상 문서의 도입부를 싣지 않았다
+    assert caught.value.metadata["schema_drift_missing"].value == "redirect"
+
+
+async def test_extract_that_followed_a_redirect_made_during_fetch_is_a_race_not_drift() -> None:
+    wikimedia = _Wikimedia()
+    wikimedia.queue(
+        "info|revisions",
+        httpx.Response(200, json=_revisions(revid=_REV + 1)),
+        httpx.Response(200, json=_revisions(revid=_REV + 1, redirect=True)),  # 받는 사이 넘겨주기
+    )
+    wikimedia.queue(
+        "extracts", httpx.Response(200, json=_fixture("extracts_followed_redirect.json"))
+    )
+    client = _FakeClient([], articles=[_matched_article()])
+
+    result = await _run(client, wikimedia)
+
+    assert client.updates == []
+    assert result.changed_during_fetch == 1
+
+
+def _library_response(url: str, payload: Any) -> httpx.Response:
+    return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://ko.wikipedia.org/w/api.php?action=query&prop=info&titles=x",  # 둘 다 아님
+        "https://ko.wikipedia.org/w/rest.php/v1/page/x",  # 경로가 바뀜
+    ],
+)
+async def test_library_hook_fails_closed_on_unknown_request_shape(url: str) -> None:
+    """라이브러리 요청 모양이 바뀌면 검사를 건너뛰지 않고(fail-open) 형식 변경으로 막는다."""
+    with pytest.raises(WikimediaSchemaDriftError) as caught:
+        await check_library_response(_library_response(url, {"query": {"pages": {}}}))
+
+    assert caught.value.endpoint == "library"
+
+
+async def test_library_hook_checks_known_requests() -> None:
+    geosearch = "https://ko.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=1|2"
+    await check_library_response(_library_response(geosearch, _fixture("geosearch_empty.json")))
+    with pytest.raises(WikimediaSchemaDriftError):
+        await check_library_response(_library_response(geosearch, {"query": {}}))
 
 
 async def test_wbgetentities_schema_drift_stops_the_run() -> None:

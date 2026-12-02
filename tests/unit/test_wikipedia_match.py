@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import copy
+import json
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -527,16 +529,20 @@ def test_wbgetentities_drift_when_a_requested_field_is_absent_from_every_entity(
     assert caught.value.endpoint == "wbgetentities"
     assert caught.value.missing_fields == ("claims",)
     assert caught.value.unseen_keys == ("statements",)
-    assert "남대문" not in str(caught.value)  # 값은 싣지 않는다
+    assert caught.value.context == {"subject": "Q465345"}  # 공개 식별자(QID)
+    assert "남대문" not in str(caught.value)  # 필드 값(alias)은 싣지 않는다
 
 
-def test_wbgetentities_sparse_absence_is_not_drift() -> None:
+def test_wbgetentities_requested_fields_are_required_on_every_entity() -> None:
+    """``props``로 청한 넷은 한국어 값이 없어도 ``{}``로 온다 — 한 항목에만 없어도 형식 변경이다."""
     payload = _entities_payload()
-    del payload["entities"]["Q19657526"]["aliases"]  # 한 항목에만 없다 — 희소
+    del payload["entities"]["Q19657526"]["aliases"]
 
-    entities = parse_wbgetentities(payload, titles=_ENTITY_TITLES)
+    with pytest.raises(WikimediaSchemaDriftError) as caught:
+        parse_wbgetentities(payload, titles=_ENTITY_TITLES)
 
-    assert entities["태평로2가 지하배수로"].aliases == ()
+    assert caught.value.missing_fields == ("aliases",)
+    assert caught.value.context == {"subject": "Q19657526"}
 
 
 @pytest.mark.parametrize(
@@ -558,7 +564,6 @@ def test_wbgetentities_sparse_absence_is_not_drift() -> None:
             value={"lat": 1.0, "lon": 2.0, "globe": "http://www.wikidata.org/entity/Q2"}
         ), "P625"),
         (lambda e: e.update({"bad-key": {"labels": {}}}), "(qid)"),
-        (lambda e: e.pop("-1"), "entities(요청 제목)"),
     ],
 )
 def test_wbgetentities_structural_drift_is_raised_not_skipped(mutate: Any, missing: str) -> None:
@@ -572,6 +577,52 @@ def test_wbgetentities_structural_drift_is_raised_not_skipped(mutate: Any, missi
     assert missing in caught.value.missing_fields
 
 
+#: 공개 API에서 받은 실제 응답(2026-12-02) — Map Dagster 시험과 같은 fixture를 쓴다.
+_LIVE = Path(__file__).resolve().parents[2] / (
+    "packages/kor-travel-map-dagster/tests/fixtures/wikipedia"
+)
+
+
+def _live(name: str) -> Any:
+    return json.loads((_LIVE / name).read_text(encoding="utf-8"))
+
+
+def test_wbgetentities_live_redirect_title_and_underscore_title_are_accounted() -> None:
+    """실응답: 넘겨주기 제목(남대문)은 요청 제목을 실은 ``missing`` 표시로, 밑줄 제목
+    (``태평로2가_지하배수로``)은 sitelink의 공백 제목으로 돌아온다 — 제목 대응 검사가
+    오탐하지 않는다."""
+    payload = _live("wbgetentities_redirect_underscore.json")
+    titles = ["남대문", "태평로2가_지하배수로", "숭례문"]
+
+    entities = parse_wbgetentities(payload, titles=titles)
+
+    assert set(entities) == {"숭례문", "태평로2가 지하배수로"}
+    assert entities["숭례문"].qid == "Q465345"
+
+
+def test_wbgetentities_live_response_missing_a_requested_title_is_drift() -> None:
+    payload = _live("wbgetentities_redirect_underscore.json")
+    del payload["entities"]["-1"]  # 넘겨주기 제목의 missing 표시가 사라졌다
+
+    with pytest.raises(WikimediaSchemaDriftError) as caught:
+        parse_wbgetentities(payload, titles=["남대문", "태평로2가_지하배수로", "숭례문"])
+
+    assert caught.value.missing_fields == ("entities(요청 제목)",)
+    assert caught.value.context == {"subject": "남대문"}
+
+
+def test_live_empty_geosearch_and_followed_redirect_extract() -> None:
+    check_geosearch_payload(_live("geosearch_empty.json"))  # 후보 0건은 정상
+    # 라이브러리가 강제하는 redirects=1로 넘겨주기를 따라간 extracts — 원 제목을 돌려준다.
+    assert check_extracts_payload(_live("extracts_followed_redirect.json")) == ("남대문",)
+    assert check_extracts_payload(_fixture_extract()) == ()
+
+
+def _fixture_extract() -> dict[str, Any]:
+    page = {"pageid": 14296, "ns": 0, "title": "숭례문", "extract": "본문"}
+    return {"batchcomplete": "", "query": {"pages": {"14296": page}}}
+
+
 def test_revision_status_drift_when_fullurl_is_missing() -> None:
     page = _revision_page("숭례문", 1, "2026-11-01T00:00:00Z")
     del page["fullurl"]
@@ -580,6 +631,7 @@ def test_revision_status_drift_when_fullurl_is_missing() -> None:
         parse_revision_status({"query": {"pages": [page]}}, ["숭례문"])
 
     assert caught.value.missing_fields == ("fullurl",)
+    assert caught.value.context == {"subject": "숭례문"}
 
 
 def _geosearch(*rows: dict[str, Any]) -> dict[str, Any]:

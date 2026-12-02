@@ -6,7 +6,9 @@
 - 라이브러리 `geosearch`는 없는 `dist`를 0m로 읽는다(500m 반경 통과). 응답 hook이 라이브러리보다 먼저, 파서(`wbgetentities`·
   `info|revisions`)가 "필드 → 원천 키" 표로 검사하고 `WikimediaSchemaDriftError` → run `Failure`(건너뛰지 않음, 저장값 유지).
   요청 제목 누락·kowiki sitelink 없음·claim 구조 다름도 이제 실패(예전엔 조용히 "Wikidata 없음"). 정상 응답의 값 의미 변화 없음.
-- 공개 API 읽기 3회(일반 UA)로 `aliases: {}`·넘겨주기 제목의 `missing` 표시를 확인. 시험: unit 62·dagster 27 통과.
+- 적대 리뷰 2인 반영(#1603): drift 범위를 엔드포인트별로 — 판정·extracts drift는 신선도(삭제·넘겨주기 정리)를 막지 않고 끝에서
+  `Failure`, `info|revisions`만 신선도를 멈춘다. extracts가 넘겨주기를 따라가면 싣지 않음. hook을 client별로 나눠 라이브러리 요청
+  모양이 바뀌면 fail-closed. 공개 식별자(제목·QID·feature_id)를 metadata에. 실응답 fixture 3개. 시험: unit 64·dagster 34.
 
 ## 2026-12-02 — 공개 상세 `transport_ref`: 공항·철도역·항구의 kor-travel-transport 조회 키(PR #1602, 리뷰 반영)
 
