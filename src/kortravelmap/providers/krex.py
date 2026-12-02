@@ -98,6 +98,7 @@ __all__ = [
     "traffic_notices_to_bundles",
     # 자연키·표시 규칙 (ADR-114 Valkey 상태가 PG 경로와 같은 규칙을 쓴다)
     "parse_krex_occurrence",
+    "drop_superseded_legacy_rest_areas",
     "legacy_rest_area_natural_key",
     "rest_area_state_feature_id",
     "plan_rest_area_identity_renames",
@@ -409,8 +410,42 @@ def legacy_rest_area_natural_key(natural_key: str) -> str:
     파서 수정 전 세대가 쓰던 키다. Valkey 휴게소 상태는 이 키에서 나온 옛 id를 lookup 별칭으로
     단다(옛 id로 상세를 물어도 찾는다, ADR-136).
     """
-    name = natural_key.split(_REST_AREA_KEY_SEPARATOR, 1)[0]
-    return f"{name}{_REST_AREA_KEY_SEPARATOR}{_REST_AREA_KEY_SEPARATOR}"
+    # 이름에 ``::``가 있어도 뒤의 두 칸(노선·방향)만 떼어 낸다.
+    parts = natural_key.rsplit(_REST_AREA_KEY_SEPARATOR, 2)
+    if len(parts) != 3:
+        return natural_key
+    return f"{parts[0]}{_REST_AREA_KEY_SEPARATOR}{_REST_AREA_KEY_SEPARATOR}"
+
+
+_RestAreaT = TypeVar("_RestAreaT", bound=KrexRestAreaItem)
+
+
+def drop_superseded_legacy_rest_areas(
+    items: Iterable[_RestAreaT],
+) -> tuple[list[_RestAreaT], list[_RestAreaT]]:
+    """같은 snapshot에 ``이름::::`` 행과 이름이 같은 채운 키 행이 함께 있으면 옛 행을 뺀다.
+
+    ``(남길 행, 뺀 옛 행)``(ADR-136). transport export는 마지막 성공 집합만이 아니라 3일 창
+    (``CURRENT_SET_WINDOW``) 안에 본 행을 함께 낸다 — 파서 수정 배포 뒤 약 3일은 한 휴게소가 옛 키와
+    새 키로 두 번 나온다. 둘 다 받으면 같은 이름의 두 휴게소가 0615 코드를 다퉈 먹거리·유가 연결이
+    끊기고, 옛 Feature가 퇴역하지 않는다. 채운 키가 지금 원천의 것이므로 옛 행만 뺀다(호출자가
+    ``legacy_rows_superseded``로 센다).
+    """
+    rows = list(items)
+    filled_names = {
+        legacy_rest_area_natural_key(key)
+        for key in (_rest_area_natural_key(item) for item in rows)
+        if legacy_rest_area_natural_key(key) != key
+    }
+    kept: list[_RestAreaT] = []
+    superseded: list[_RestAreaT] = []
+    for item in rows:
+        key = _rest_area_natural_key(item)
+        if key == legacy_rest_area_natural_key(key) and key in filled_names:
+            superseded.append(item)
+        else:
+            kept.append(item)
+    return kept, superseded
 
 
 def plan_rest_area_identity_renames(
@@ -436,9 +471,6 @@ def plan_rest_area_identity_renames(
     renames = {old: new[0] for old, new in by_name.items() if len(new) == 1}
     ambiguous = sorted(old for old, new in by_name.items() if len(new) > 1)
     return renames, ambiguous
-
-
-_RestAreaT = TypeVar("_RestAreaT", bound=KrexRestAreaItem)
 
 
 def split_rest_area_key_collisions(
@@ -666,6 +698,13 @@ async def rest_areas_to_bundles(
     행을 반환하므로(실측, ADR-044) 방어적으로 거른다.
     """
     _ = address_resolver  # 호환용 — 본 dataset은 주소가 없어 미사용 (위 docstring).
+    items, superseded = drop_superseded_legacy_rest_areas(items)
+    if superseded:
+        _LOGGER.info(
+            "같은 이름의 채운 키 행이 있어 옛 키(이름::::) %d행을 뺀다"
+            "(ADR-136 legacy_rows_superseded).",
+            len(superseded),
+        )
     items, quarantined = split_rest_area_key_collisions(items)
     if quarantined:
         _LOGGER.warning(

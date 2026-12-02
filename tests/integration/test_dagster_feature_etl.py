@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -489,6 +489,95 @@ async def test_rail_stations_keep_their_anchor_and_retire_what_transport_drops(
     assert await _active_rail_station_names(migrated_engine) == [
         ("서울교통공사::1호선::133::서울역", "서울역"),
     ]
+
+
+async def _rest_area_states(engine: Any) -> list[tuple[str, str]]:
+    async with AsyncSession(engine) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT i.natural_key, f.lifecycle_state "
+                    "FROM provider_sync.provider_feature_identities AS i "
+                    "JOIN provider_sync.provider_datasets AS d "
+                    "  ON d.provider_dataset_id = i.provider_dataset_id "
+                    "JOIN feature.features AS f ON f.feature_id = i.feature_id "
+                    "WHERE d.dataset_key = 'transport_rest_areas' ORDER BY 1"
+                )
+            )
+        ).all()
+    return [(str(row[0]), str(row[1])) for row in rows]
+
+
+_REST_AREA_PAIRS_SQL = """
+WITH dataset AS (
+  SELECT provider_dataset_id FROM provider_sync.provider_datasets
+   WHERE provider = 'kor-travel-transport' AND dataset_key = 'transport_rest_areas'
+), pairs AS (
+  SELECT old.feature_id AS old_uuid, new.feature_id AS new_uuid,
+         old.natural_key AS old_key, new.natural_key AS new_key
+    FROM provider_sync.provider_feature_identities AS old
+    JOIN provider_sync.provider_feature_identities AS new
+      ON new.provider_dataset_id = old.provider_dataset_id
+     AND new.feature_kind = old.feature_kind
+     AND new.natural_key <> old.natural_key
+     AND regexp_replace(new.natural_key, '::[^:]*::[^:]*$', '')
+       = regexp_replace(old.natural_key, '::[^:]*::[^:]*$', '')
+   WHERE old.provider_dataset_id = (SELECT provider_dataset_id FROM dataset)
+     AND old.feature_kind = 'place'
+     AND old.natural_key LIKE '%::::'
+     AND new.natural_key NOT LIKE '%::::'
+)
+"""
+_UNAMBIGUOUS = """
+SELECT old_uuid, min(new_uuid::text)::uuid AS new_uuid, old_key, min(new_key) AS new_key
+  FROM pairs GROUP BY old_uuid, old_key HAVING count(*) = 1
+"""
+_AMBIGUOUS = """
+SELECT old_key, array_agg(new_key) AS new_keys FROM pairs GROUP BY old_key HAVING count(*) > 1
+"""
+
+
+async def test_rest_area_key_change_retires_the_old_feature(
+    map_client: AsyncKorTravelMapClient,
+    migrated_engine: Any,
+) -> None:
+    """ADR-136: 원천이 노선·방향을 채우면 키가 ``이름::::`` → ``이름::노선::방향``으로 바뀐다.
+
+    옛 휴게소는 퇴역한다. transport 3일 창 동안 한 export에 두 꼴이 함께 와도 옛 행은 새 휴게소로
+    대체된다.
+    """
+    legacy = _RestArea(
+        name="강릉(강릉)",
+        route_name=None,
+        direction=None,
+        lat=37.758206,
+        lon=128.806648,
+        phone_number="033-648-8850",
+    )
+    await _run_asset(
+        run_feature_place_transport_rest_areas, map_client, transport_rest_areas=[legacy]
+    )
+    assert await _rest_area_states(migrated_engine) == [("강릉(강릉)::::", "active")]
+    filled = replace(legacy, route_name="영동선", direction="하행")
+    await _run_asset(
+        run_feature_place_transport_rest_areas,
+        map_client,
+        transport_rest_areas=[legacy, filled],  # transport CURRENT_SET_WINDOW 겹침
+    )
+    assert await _rest_area_states(migrated_engine) == [
+        ("강릉(강릉)::::", "retired"),
+        ("강릉(강릉)::영동선::하행", "active"),
+    ]
+    # 설계 docs/etl/rest-area-fuel-link.md §5 "UUID 짝 조회"와 같은 질의 — 모호하지 않은 짝 1,
+    # 모호 0.
+    async with AsyncSession(migrated_engine) as session:
+        unambiguous = (await session.execute(text(_REST_AREA_PAIRS_SQL + _UNAMBIGUOUS))).all()
+        ambiguous = (await session.execute(text(_REST_AREA_PAIRS_SQL + _AMBIGUOUS))).all()
+    assert [(row.old_key, row.new_key) for row in unambiguous] == [
+        ("강릉(강릉)::::", "강릉(강릉)::영동선::하행")
+    ]
+    assert unambiguous[0].old_uuid != unambiguous[0].new_uuid
+    assert ambiguous == []
 
 
 async def _active_knps_areas(engine: Any) -> list[tuple[str, str, str]]:

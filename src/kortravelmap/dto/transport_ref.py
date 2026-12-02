@@ -5,6 +5,11 @@
 운항 시간표 …)는 Map이 싣지 않는다 — 소비자(PinVi 서버)가 transport의 토큰 보호 service export를
 **직접** 부른다. 이 모델은 그때 쓸 transport 쪽 키를 typed로 준다.
 
+고속도로 휴게소 place(ADR-136)도 같은 필드를 쓴다 — ``kind="rest_area"``는 transport 휴게소
+키(= Map 휴게소 키)와 Map **휴게소 상태** id(``/v1/service/transport/rest-areas/{id}``, PG
+feature_id와 다른 네임스페이스)를 주어 소비자가 지오 검색 없이 휴게소 유가·먹거리 상세로 가게
+한다.
+
 저장 위치는 ``PlaceDetail.facility_info["transport_ref"]``이고 ``PlaceDetail``이 그 키를 이 모델로
 검증·정규화한다(DB 컬럼·protocol 함수 불변 — ``visitor_info``와 같은 방식, ADR-126). 공개 상세
 ``GET /v1/features/{feature_id}``는 이것을 ``detail.facility_info``에서 떼어 최상위 typed 필드

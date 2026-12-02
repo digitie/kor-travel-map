@@ -86,6 +86,7 @@ from kortravelmap.providers.kor_travel_transport import (
     require_current_collection,
     require_fresh_incident_set,
 )
+from kortravelmap.providers.krex import drop_superseded_legacy_rest_areas
 from kortravelmap.providers.rest_area_food import with_rest_area_links
 from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.providers.visitkorea import festival_window_start
@@ -116,6 +117,7 @@ from .upstream_transient import (
 )
 
 if TYPE_CHECKING:
+    from kortravelmap.providers.krex import KrexRestAreaItem
     from kortravelmap.settings import KorTravelMapSettings
 
 
@@ -1123,6 +1125,12 @@ async def fetch_transport_rest_areas_linked(
     areas = [
         area async for area in fetch_transport_rest_areas(settings, on_collected_at=on_collected_at)
     ]
+    # ADR-136: transport export는 3일 창 안의 옛 키(이름::::) 행을 새 키 행과 함께 낸다 — 연결 전에
+    # 옛 행을 빼야 같은 이름 둘이 0615 코드를 다투지 않는다.
+    areas, _superseded = cast(
+        "tuple[list[TransportRestArea], list[TransportRestArea]]",
+        drop_superseded_legacy_rest_areas(cast("list[KrexRestAreaItem]", areas)),
+    )
     foods = [food async for food in fetch_transport_rest_area_food(settings)]
     for area in with_rest_area_links(areas, foods):
         yield area

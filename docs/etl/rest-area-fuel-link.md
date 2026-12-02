@@ -100,18 +100,25 @@
 ## 5. 한 번의 정체 변화 (`이름::::` → `이름::노선::방향`)
 
 transport#324(krex#22 pin)가 배포되면 transport export의 휴게소 215행 키가 모두 한 번 바뀐다. transport는 새 키 행을
-넣고, 옛 `강릉(강릉)::::` 행은 마지막 성공 집합에서 빠진다. Map은 같은 키를 쓰므로 Map 쪽 정체도 한 번 바뀐다.
+넣는다. **옛 `강릉(강릉)::::` 행은 바로 빠지지 않는다** — transport export는 마지막 성공 집합이 아니라 3일 창
+(`service_exports.py` `_current_set`, `CURRENT_SET_WINDOW` = 3일) 안에 본 행을 내므로 약 3일 동안 한 휴게소가 옛 키와
+새 키로 두 번 나온다. Map은 같은 키를 쓰므로 Map 쪽 정체도 한 번 바뀐다.
+
+**겹침 처리**: PG·Valkey 적재 모두 같은 snapshot에 `이름::::` 행과 이름 칸이 같은 채운 키 행이 함께 있으면 옛 행을
+뺀다(`krex.drop_superseded_legacy_rest_areas` — PG는 0615 연결 **전**, `fetch_transport_rest_areas_linked`). 그래서
+겹친 3일 동안에도 같은 이름 둘이 0615 코드를 다투지 않아 먹거리·유가 연결이 그대로이고, 옛 Feature가 퇴역한다. 뺀 수는
+Valkey 휴게소 job run metadata `legacy_rows_superseded`와 PG 적재 로그에 남는다.
 
 ### 무엇이 휴게소 id를 가리키는가 (2026-12-02 조사)
 
 | 참조 | 무엇으로 가리키나 | 변화 뒤 |
 |---|---|---|
-| PG `feature.features`·`provider_sync.provider_feature_identities` | `(dataset, place, natural_key)` → UUID(ADR-098) | 새 키는 새 UUID로 새 Feature를 만든다. 옛 Feature는 snapshot 부재로 `retired`(사유 `provider_snapshot_absent`) — 새 primary가 없으므로 남지 않는다. |
+| PG `feature.features`·`provider_sync.provider_feature_identities` | `(dataset, place, natural_key)` → UUID(ADR-098) | 새 키는 새 UUID로 새 Feature를 만든다. 옛 Feature는 snapshot 부재로 `retired`(사유 `provider_snapshot_absent`) — 휴게소 적재가 `retire_absent_from_snapshot`(`source_entity_type=rest_area`, 철도역·항구와 같음)으로 돌기 때문이다. 급감 가드는 없다(이 데이터셋에 걸려 있지 않다) — 한 번의 키 변화 적재가 거부되지 않는다. 겹침 3일 동안도 옛 행은 빼고 적재하므로 첫 적재에서 퇴역한다. |
 | PG `feature.feature_aliases`(`f_*`) | legacy 주소 → UUID | 옛 `f_*`는 옛(퇴역) UUID를 계속 가리킨다. 새 `f_*`는 새 UUID다. |
 | PG `facility_info.ex_link`·`highway_name`·`direction` | Feature 안 값 | 새 Feature에 새로 쓰인다(0615 연결은 이름 기반이라 결과가 같다). |
 | Valkey `transport.rest_areas`·`transport.rest_area_food` | 상태 id = `make_feature_id(…, natural_key)` | id가 바뀐다. 휴게소 세대는 **옛 id를 lookup 별칭**으로 들고(`rest_area_state_item`), 상세 `GET /v1/service/transport/rest-areas/{id}`는 옛 id로도 지금 휴게소를 준다. 먹거리 세대는 같은 job 규칙으로 새 id에 다시 쓰인다(05:07 먹거리 job 전 20분 남짓은 새 휴게소 id의 먹거리가 비어 보인다). |
 | Valkey `transport.rest_area_fuel_prices` | 0615 표준 코드 lookup | 휴게소 키와 무관 — 연결은 그대로다. |
-| 공개 상세 `transport_ref` | 공항·역·항구만 | 휴게소에는 없다 — 영향 없음. |
+| 공개 상세 `transport_ref`(`kind=rest_area`) | `natural_key`·`state_feature_id` | 새 Feature는 새 키·새 상태 id를 낸다. 옛(퇴역) Feature의 값은 옛 상태 id이고, 그 id는 Valkey 별칭으로 계속 풀린다. |
 | PinVi 여행 POI | Map Feature UUID(batch 5-state `found|retired|suppressed|missing|unchanged`, PinVi `docs/api/trips.md`) | 옛 UUID는 `retired`로 해석되고 POI "깨짐" 수에 든다 — 사용자에게 종료·삭제된 장소로 보인다. |
 | 큐레이션 membership | Feature UUID | 옛(퇴역) Feature를 가리킨 채 남는다. |
 | Map 병합·redirect 장치 | — | **없다.** `feature_aliases`는 legacy `f_*` → UUID 등록부이고, `provider_feature_identities`·`feature_aliases`는 런타임 역할이 SELECT만 가진다(쓰기는 provider 생성 절차의 INSERT뿐, UPDATE·DELETE 없음). 중복 검토 병합(ADR-097)은 수동·provider 중복을 위한 것이지 정체 이전이 아니다. |
@@ -119,29 +126,61 @@ transport#324(krex#22 pin)가 배포되면 transport export의 휴게소 215행 
 ### Map이 하는 것
 
 - **Valkey 별칭**: 휴게소 상태 항목마다 `이름::::`에서 나온 옛 id를 lookup 키로 단다(`rest_area_legacy_feature_id`).
-  상세 API는 id가 없으면 별칭으로 찾는다. run metadata `identity_legacy_aliases`가 별칭 수다.
+  상세 API는 id가 없으면 별칭으로 찾는다. 옛 id가 둘 이상의 휴게소를 가리키면(같은 이름이 두 노선에) 별칭을 달지 않는다.
+  run metadata `identity_legacy_aliases`(단 별칭 수)·`identity_legacy_alias_ambiguous`(달지 않은 휴게소 수)가 남는다.
 - **PG 짝 보고**: 휴게소 place 적재가 적재 **전에** 옛 키 → 새 키 짝(`plan_rest_area_identity_renames` — 사라진
   `이름::::`과 이름 칸이 같은 새 키가 하나씩일 때만, 둘 이상이면 모호)을 WARNING으로 남긴다. 이 적재는 새 Feature
   215건(역지오코딩 포함)과 퇴역 215건을 만든다.
-- **UUID 짝 조회**(적재 뒤, 읽기 전용) — PinVi POI 재매핑에 쓴다:
+- **배포 전 참조 수**(읽기 전용) — 소유자가 재매핑·수용 여부를 정하는 근거다:
 
   ```sql
-  SELECT old.feature_id AS old_uuid, new.feature_id AS new_uuid,
-         old.natural_key AS old_key, new.natural_key AS new_key
-    FROM provider_sync.provider_feature_identities AS old
-    JOIN provider_sync.provider_feature_identities AS new
-      ON new.provider_dataset_id = old.provider_dataset_id
-     AND new.feature_kind = old.feature_kind
-     AND split_part(new.natural_key, '::', 1) = split_part(old.natural_key, '::', 1)
-     AND new.natural_key <> old.natural_key
-    JOIN provider_sync.provider_datasets AS dataset
-      ON dataset.provider_dataset_id = old.provider_dataset_id
-   WHERE dataset.provider = 'kor-travel-transport'
-     AND dataset.dataset_key = 'transport_rest_areas'
-     AND old.feature_kind = 'place'
-     AND old.natural_key LIKE '%::::';
+  -- 휴게소 place(06040101)를 가리키는 큐레이션 항목과 legacy f_* 주소
+  SELECT
+    (SELECT count(*) FROM feature.curation_items AS item
+       JOIN feature.features AS f ON f.feature_id = item.feature_id
+      WHERE f.category = '06040101' AND f.lifecycle_state = 'active') AS curation_items,
+    (SELECT count(*) FROM feature.feature_aliases AS alias
+       JOIN feature.features AS f ON f.feature_id = alias.feature_id
+      WHERE f.category = '06040101' AND f.lifecycle_state = 'active'
+        AND alias.alias_kind = 'legacy_feature_id') AS legacy_aliases,
+    (SELECT count(*) FROM feature.features
+      WHERE category = '06040101' AND lifecycle_state = 'active') AS rest_area_places;
   ```
 
+  기대: `rest_area_places = 215`. PinVi POI 수는 PinVi DB에서 같은 UUID로 센다.
+- **UUID 짝 조회**(적재 뒤, 읽기 전용) — 모호하지 않은 짝만 낸다. PinVi POI 재매핑에 쓴다:
+
+  ```sql
+  WITH dataset AS (
+    SELECT provider_dataset_id FROM provider_sync.provider_datasets
+     WHERE provider = 'kor-travel-transport' AND dataset_key = 'transport_rest_areas'
+  ), pairs AS (
+    SELECT old.feature_id AS old_uuid, new.feature_id AS new_uuid,
+           old.natural_key AS old_key, new.natural_key AS new_key
+      FROM provider_sync.provider_feature_identities AS old
+      JOIN provider_sync.provider_feature_identities AS new
+        ON new.provider_dataset_id = old.provider_dataset_id
+       AND new.feature_kind = old.feature_kind
+       AND new.natural_key <> old.natural_key
+       -- 이름 칸 = 뒤의 두 칸(노선·방향)을 뗀 앞부분(이름에 '::'가 있어도 맞는다)
+       AND regexp_replace(new.natural_key, '::[^:]*::[^:]*$', '')
+         = regexp_replace(old.natural_key, '::[^:]*::[^:]*$', '')
+     WHERE old.provider_dataset_id = (SELECT provider_dataset_id FROM dataset)
+       AND old.feature_kind = 'place'
+       AND old.natural_key LIKE '%::::'
+       AND new.natural_key NOT LIKE '%::::'
+  )
+  -- 1) 모호하지 않은 짝(옛 키 하나에 새 키 하나)
+  SELECT old_uuid, min(new_uuid::text)::uuid AS new_uuid, old_key, min(new_key) AS new_key
+    FROM pairs GROUP BY old_uuid, old_key HAVING count(*) = 1;
+  -- 2) 모호한 옛 키(같은 이름의 새 키가 둘 이상) — 같은 CTE로
+  --    SELECT old_key, array_agg(new_key) FROM pairs GROUP BY old_key HAVING count(*) > 1;
+  ```
+
+  `tests/integration/test_dagster_feature_etl.py::test_rest_area_key_change_retires_the_old_feature`가 같은 질의를 돌려
+  짝·모호 수를 확인한다(질의를 바꾸면 그 사본도 바꾼다). 기대 수: 1)은 PG 적재 로그의 짝 수(운영 215), 2)는 로그의
+  모호 수(운영 0). 둘의 합이 옛 휴게소 수와 다르면 재매핑을
+  멈추고 사람이 본다.
 - **Map이 하지 못하는 것**: PG Feature UUID를 옛 것으로 잇기(재결박). 그러려면 `provider_feature_identities`의 키를
   바꾸는 권한 있는 절차(migration + SECURITY DEFINER 함수)가 필요하다 — 후속 과제 `T-REST-AREA-IDENTITY-REBIND`로
   남긴다. 그 절차가 있으면 같은 짝으로 옛 UUID를 새 키에 다시 묶어 PinVi·큐레이션 참조가 끊기지 않는다. 소유자가 UUID
@@ -159,12 +198,14 @@ transport#324(krex#22 pin)가 배포되면 transport export의 휴게소 215행 
    검사한다). `transport_state_rest_areas` → `transport_state_rest_area_fuel_prices` 수동 1회씩 — 이 둘만 Valkey `v2`로
    새로 차고, 그 전까지 이 둘만 503이다(다른 데이터셋은 `v1` 그대로). `/v1/service/transport/status`에서 유가
    `freshness.join.status == "ok"`.
-3. **transport#324**(krex#22 pin) 배포.
+3. **배포 전 참조 수**를 위 SQL로 세어 T-REST-AREA-IDENTITY에 적고 소유자 결정(재매핑·수용·세기만)을 받는다. 그 뒤
+   **transport#324**(krex#22 pin) 배포.
 4. 상태 job: `transport_state_rest_areas` → `transport_state_rest_area_food` → `transport_state_rest_area_fuel_prices`
    수동 1회씩, 그리고 PG `feature_place_transport_rest_areas_job` 1회(주간 schedule을 기다리지 않는다).
-5. 확인: (a) 유가 `join.status == "ok"`, (b) 휴게소 job run metadata `identity_legacy_aliases == 215`(별칭이 쓰였다)·
-   `identity_quarantined == 0`, (c) 옛 상태 id 하나로 `GET /v1/service/transport/rest-areas/{옛 id}`가 200, (d) PG 적재
-   로그의 짝 215·모호 0과 위 UUID 짝 조회 215행 — 그 결과를 PinVi POI 재매핑에 넘긴다.
+5. 확인: (a) 유가 `join.status == "ok"`, (b) 휴게소 job run metadata `identity_legacy_aliases == 215`·
+   `identity_legacy_alias_ambiguous == 0`·`identity_quarantined == 0`, 겹침 3일 동안은 `legacy_rows_superseded == 215`,
+   (c) 옛 상태 id 하나로 `GET /v1/service/transport/rest-areas/{옛 id}`가 200, (d) PG 적재 로그의 짝 215·모호 0, 적재 결과의
+   퇴역 215, 위 UUID 짝 조회 1) 215행·2) 0행 — 그 결과를 소유자 결정대로 PinVi POI 재매핑에 넘긴다.
 
 transport 전환 중 한 export에 같은 키의 행이 둘 나오면 그 행들만 격리되고 run이 빨갛다(§3).
 

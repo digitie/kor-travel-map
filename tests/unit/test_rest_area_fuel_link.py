@@ -29,6 +29,8 @@ from kortravelmap.providers.kor_travel_transport_state import (
     rest_area_states,
 )
 from kortravelmap.providers.krex import (
+    drop_superseded_legacy_rest_areas,
+    legacy_rest_area_natural_key,
     plan_rest_area_identity_renames,
     rest_area_natural_key,
     rest_areas_to_bundles,
@@ -395,3 +397,105 @@ async def test_the_pg_place_points_at_the_state_item() -> None:
         == b.feature.detail.facility_info["ex_link"]["std_rest_code"]  # type: ignore[union-attr]
         for b in linked
     )
+
+
+# -- transport 3일 창의 겹침(옛 키·새 키가 한 export에, ADR-136 B2) ------------------------------
+
+
+def test_an_export_with_both_key_forms_keeps_links_and_supersedes_the_old_rows() -> None:
+    """transport는 3일 창 안의 옛 ``이름::::`` 행을 새 키 행과 함께 낸다.
+
+    옛 행만 빼고 연결은 그대로다.
+    """
+    legacy = _areas()
+    filled = _filled(legacy)
+    both = [*legacy, *filled]
+    clean = rest_area_state_build(filled, _foods())
+    overlap = rest_area_state_build(both, _foods())
+    assert [s.natural_key for s in overlap.states] == [s.natural_key for s in clean.states]
+    assert [s.fuel_link for s in overlap.states] == [s.fuel_link for s in clean.states]
+    assert overlap.quarantined == []
+    quality = overlap.quality_metadata()
+    assert quality["legacy_rows_superseded"] == len(legacy)
+    assert quality["identity_legacy_aliases"] == len(legacy)
+    assert quality["identity_legacy_alias_ambiguous"] == 0
+    # 옛 id가 새 휴게소 항목의 별칭이다.
+    before_ids = {state.feature_id for state in rest_area_states(legacy, _foods())}
+    aliases = {key for item in overlap.state_items() for key in item.lookup_keys}
+    assert aliases == before_ids
+    # 먹거리도 겹침에 흔들리지 않는다.
+    foods = [
+        replace(food, menus=(transport.TransportRestAreaFoodMenu(
+            "1", "소떡소떡", 4500, True, None, None, "all_year", None
+        ),))
+        for food in _foods()
+    ]
+    at = datetime(2026, 12, 2, tzinfo=UTC)
+    assert [
+        (s.natural_key, s.std_rest_code)
+        for s in rest_area_food_states(both, foods, collected_at=at)
+    ] == [
+        (s.natural_key, s.std_rest_code)
+        for s in rest_area_food_states(filled, foods, collected_at=at)
+    ]
+
+
+def test_the_pg_path_supersedes_before_linking_and_pairs_every_rest_area() -> None:
+    """PG 적재: 0615 연결 전에 옛 행을 빼야 같은 이름 둘이 코드를 다투지 않는다.
+
+    짝은 전부 하나씩이다.
+    """
+    legacy = _areas()
+    filled = _filled(legacy)
+    kept, superseded = drop_superseded_legacy_rest_areas(cast("Any", [*legacy, *filled]))
+    assert len(superseded) == len(legacy)
+    linked = with_rest_area_links(cast("Any", kept), _foods())
+    assert [a.ex_std_rest_code for a in linked] == [
+        a.ex_std_rest_code for a in with_rest_area_links(filled, _foods())
+    ]
+    assert any(a.ex_std_rest_code for a in linked)
+    renames, ambiguous = plan_rest_area_identity_renames(
+        [a.natural_key for a in legacy], [a.natural_key for a in kept]
+    )
+    assert len(renames) == len(legacy)
+    assert ambiguous == []
+
+
+def test_a_legacy_row_without_a_filled_twin_stays() -> None:
+    legacy = _areas()
+    filled = _filled(legacy[:1])
+    kept, superseded = drop_superseded_legacy_rest_areas(cast("Any", [*legacy, *filled]))
+    assert [a.natural_key for a in superseded] == [legacy[0].natural_key]
+    assert len(kept) == len(legacy)
+
+
+def test_the_legacy_key_survives_names_with_the_separator() -> None:
+    assert legacy_rest_area_natural_key("강릉(강릉)::영동선::하행") == "강릉(강릉)::::"
+    assert legacy_rest_area_natural_key("a::b::영동선::하행") == "a::b::::"
+    assert legacy_rest_area_natural_key("a::b::::") == "a::b::::"
+    assert legacy_rest_area_natural_key("이름만") == "이름만"
+
+
+def test_an_old_id_shared_by_two_routes_gets_no_alias() -> None:
+    """같은 이름이 두 노선에 있으면 옛 id가 둘을 가리킨다 — 별칭을 달지 않고 metadata에 센다."""
+    [first, *_] = _filled(_areas())
+    other = replace(
+        first,
+        route_name="다른선",
+        natural_key="::".join((first.name.lower(), "다른선", first.direction or "")),
+    )
+    build = rest_area_state_build([first, other], _foods())
+    assert all(item.lookup_keys == () for item in build.state_items())
+    assert build.quality_metadata()["identity_legacy_alias_ambiguous"] == 2
+    assert build.quality_metadata()["identity_legacy_aliases"] == 0
+
+
+async def test_state_feature_id_matches_for_a_legacy_key_too() -> None:
+    """원천이 노선·방향을 비워 주는 지금(``이름::::``)도 PG place의 state_feature_id가 상태 id다."""
+    areas = _areas()
+    bundles = await rest_areas_to_bundles(cast("Any", areas), fetched_at=datetime.now(UTC))
+    states = {state.natural_key: state for state in rest_area_states(areas, _foods())}
+    for bundle in bundles:
+        ref = bundle.feature.detail.facility_info["transport_ref"]  # type: ignore[union-attr]
+        assert ref["natural_key"].endswith("::::")
+        assert ref["state_feature_id"] == states[ref["natural_key"]].feature_id

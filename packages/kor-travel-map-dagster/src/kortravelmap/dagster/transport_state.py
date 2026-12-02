@@ -82,7 +82,6 @@ from kortravelmap.providers.kor_travel_transport_state import (
     rest_area_fuel_price_lookup_keys,
     rest_area_fuel_price_state,
     rest_area_state_build,
-    rest_area_state_item,
     to_state_item,
 )
 from kortravelmap.settings import KorTravelMapSettings
@@ -221,7 +220,7 @@ async def _collect_rest_areas(
     build = rest_area_state_build(areas, foods)
     if report is not None:
         report(build.quality_metadata())
-    return [rest_area_state_item(state) for state in build.states]
+    return build.state_items()
 
 
 async def _collect_rest_area_fuel_prices(

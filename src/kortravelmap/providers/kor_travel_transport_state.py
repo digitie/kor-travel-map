@@ -16,8 +16,9 @@ transport export에 VWorld 행정 블록(ADR-114 결정 6)이 실려도 id가 �
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Final, cast
@@ -66,6 +67,7 @@ from kortravelmap.providers.krex import (
     TRAFFIC_NOTICE_CATEGORY,
     TRAFFIC_NOTICE_MARKER_COLOR,
     TRAFFIC_NOTICE_MARKER_ICON,
+    drop_superseded_legacy_rest_areas,
     legacy_rest_area_natural_key,
     parse_krex_occurrence,
     rest_area_display_name,
@@ -342,17 +344,52 @@ class RestAreaStateBuild:
 
     states: list[RestAreaState]
     quarantined: list[TransportRestArea]
+    superseded: list[TransportRestArea] = field(default_factory=list)
+    """같은 이름의 채운 키 행이 있어 뺀 옛 키(``이름::::``) 행(transport 3일 창의 겹침)."""
+
+    def _legacy_counts(self) -> Counter[str]:
+        return Counter(
+            legacy for legacy in map(rest_area_legacy_feature_id, self.states) if legacy
+        )
+
+    def state_items(self) -> list[StateItem]:
+        """Valkey 항목. 옛 id 별칭은 **한 휴게소만** 가리킬 때만 단다.
+
+        같은 이름이 두 노선에 있으면 옛 id가 둘을 가리키므로 별칭을 달지 않는다(모호 — metadata
+        ``identity_legacy_alias_ambiguous``).
+        """
+        counts = self._legacy_counts()
+        items: list[StateItem] = []
+        for state in self.states:
+            legacy = rest_area_legacy_feature_id(state)
+            keys = (legacy,) if legacy and counts[legacy] == 1 else ()
+            items.append(to_state_item(state, lookup_keys=keys))
+        return items
 
     def quality_metadata(self) -> dict[str, object]:
-        """run metadata ``identity_*``. 격리가 있으면 ``identity_alert``가 참이다(경보)."""
+        """run metadata ``identity_*``·``legacy_rows_superseded``. 격리가 있으면 경보한다."""
         keys = sorted({_map_rest_area_key(area) for area in self.quarantined})
-        legacy = sum(1 for state in self.states if rest_area_legacy_feature_id(state))
+        counts = self._legacy_counts()
         return {
             "identity_quarantined": len(self.quarantined),
             "identity_quarantined_keys": ", ".join(keys)[:1000],
             "identity_alert": bool(self.quarantined),
-            "identity_legacy_aliases": legacy,
+            "identity_legacy_aliases": sum(1 for count in counts.values() if count == 1),
+            "identity_legacy_alias_ambiguous": sum(
+                count for count in counts.values() if count > 1
+            ),
+            "legacy_rows_superseded": len(self.superseded),
         }
+
+
+def _drop_superseded(
+    areas: Sequence[TransportRestArea],
+) -> tuple[list[TransportRestArea], list[TransportRestArea]]:
+    kept, superseded = drop_superseded_legacy_rest_areas(cast("Sequence[KrexRestAreaItem]", areas))
+    return (
+        cast("list[TransportRestArea]", kept),
+        cast("list[TransportRestArea]", superseded),
+    )
 
 
 def _split_collisions(
@@ -375,7 +412,8 @@ def rest_area_state_build(
     자연키(``name::route::direction``)가 겹치는 행은 모두 격리하고 나머지로 상태를 만든다 — 적재
     전체를 멈추지 않는다. transport 키가 Map 규칙과 다르면 계약 위반이다.
     """
-    kept, quarantined = _split_collisions(areas)
+    current, superseded = _drop_superseded(areas)
+    kept, quarantined = _split_collisions(current)
     pairs = [(_map_rest_area_key(area), area.name) for area in kept]
     links = link_rest_area_fuel(pairs, foods)
     return RestAreaStateBuild(
@@ -384,6 +422,7 @@ def rest_area_state_build(
             for area, (key, _) in zip(kept, pairs, strict=True)
         ],
         quarantined=quarantined,
+        superseded=superseded,
     )
 
 
@@ -414,6 +453,7 @@ def rest_area_food_states(
     본다. 메뉴가 없는 휴게소도 빠진다. 주유소 짝은 전체를 한 번에 보고 일대일로
     다듬는다(``pair_stations``).
     """
+    areas, _ = _drop_superseded(areas)
     areas, _ = _split_collisions(areas)
     states = {state.natural_key: state for state in (rest_area_state(area) for area in areas)}
     links = link_rest_areas(((_map_rest_area_key(area), area.name) for area in areas), foods)

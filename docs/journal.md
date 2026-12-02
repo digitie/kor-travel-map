@@ -5,6 +5,7 @@
 - 정체(소유자): transport와 같은 `name::route::direction`, 다르면 계약 위반, 같은 키는 격리. 파서 배포 때 한 번 바뀐다 —
   Valkey는 옛 id 별칭, PG는 재생성(재결박 장치 없음 — 짝 보고·UUID 짝 조회, 후속 REBIND). Valkey 버전은 데이터셋별.
 - 관측: 유가 job `join_*`·하한 0.5·세대마다 첫 하한 미만만 빨강·failure sensor. 설계 `docs/etl/rest-area-fuel-link.md`.
+- 재리뷰: PG 휴게소 적재에 부재 은퇴 추가(옛 키 퇴역), transport 3일 창 겹침에서 옛 `이름::::` 행 제거(연결 유지).
 
 ## 2026-12-02 — 공개 상세 `transport_ref`: 공항·철도역·항구의 kor-travel-transport 조회 키(PR #1602, 리뷰 반영)
 

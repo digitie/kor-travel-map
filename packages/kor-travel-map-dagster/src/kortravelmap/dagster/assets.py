@@ -87,6 +87,7 @@ from kortravelmap.providers.kor_travel_transport import (
 )
 from kortravelmap.providers.krairport import airports_to_bundles
 from kortravelmap.providers.krex import (
+    REST_AREA_SOURCE_ENTITY_TYPE,
     plan_rest_area_identity_renames,
     rest_areas_to_bundles,
 )
@@ -406,6 +407,12 @@ async def run_feature_place_transport_rest_areas(
         dataset_key=DATASET_KEY_REST_AREAS,
         bundles=bundles,
         authoritative_snapshot_complete=True,
+        # ADR-136: transport가 뺀 휴게소와 키가 바뀐 옛 휴게소(이름::::)는 이 완전 snapshot에
+        # 없으므로 퇴역한다(철도역·항구와 같다). 급감 가드는 두지 않는다 — 한 번의 키 변화는
+        # 옛 215를 모두 퇴역시키고 새 215를 만드는 정상 경로다(transport 쪽 0건·급감 보호는
+        # export가 한다).
+        source_entity_type=REST_AREA_SOURCE_ENTITY_TYPE,
+        retire_absent_from_snapshot=True,
         geo_applied=GeoApplied(reverse=True, geocode=False),
     )
 

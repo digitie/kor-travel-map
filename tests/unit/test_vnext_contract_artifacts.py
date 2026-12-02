@@ -103,7 +103,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # (관대한 파서 선배포)를 장부에 적었다. 소유자 정체 결정(name::route::direction)과 공개 상세
     # transport_ref RestAreaTransportRef(user·admin, schema_changes user·admin 1건씩 추가).
     "openapi-diff-v1.json": (
-        "900be8d3a8901c8db3eecda6892896a34eba00e40a22ced0bdb276e7ea157862"
+        "74809468cb495ccb380a965c8511f5a60c8daf036fc425b644b392e5b83d7f09"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
