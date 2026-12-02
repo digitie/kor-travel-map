@@ -52,6 +52,9 @@ def _shape_zip(index: int, *, crs: str, polygon: bool = False) -> bytes:
         writer.field("OBJECTID", "C", size=12)
         writer.field("KOR_NM", "C", size=100)
         writer.field("NOTE", "C", size=100)
+        # 실제 대피소 SHP는 주소 열을 싣는다. knps `7bf5a3f`부터 선언 필드(주소)의 열이 파일 전체에
+        # 없으면 형식 변경(`KnpsSchemaDriftError`)이라 합성 archive도 그 열을 갖는다(값은 비운다).
+        writer.field("ADDRESS", "C", size=100)
         if polygon:
             delta = 10 if crs != "EPSG:4326" else 0.001
             writer.poly(
@@ -66,10 +69,10 @@ def _shape_zip(index: int, *, crs: str, polygon: bool = False) -> bytes:
                 ]
             )
             # Same facility key, different geometry: must not become another place.
-            writer.record(source_id, "1", "제외할 대피소 부지 면", "POLYGON_ONLY")
+            writer.record(source_id, "1", "제외할 대피소 부지 면", "POLYGON_ONLY", "")
         else:
             writer.point(x, y)
-            writer.record(source_id, "1", name, note)
+            writer.record(source_id, "1", name, note, "")
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as output:
         for suffix, content in (
