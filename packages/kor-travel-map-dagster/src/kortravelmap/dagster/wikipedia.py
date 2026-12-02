@@ -21,6 +21,23 @@
 그래도 실패하면 그 장소(묶음)만 이번 run에서 건너뛰고 저장값은 그대로 둔다. 연속 실패가
 :data:`_MAX_CONSECUTIVE_FAILURES`번이면 원천 장애로 보고 run을 멈춘다.
 
+**원천 형식 변경(schema drift)은 건너뛰지 않고 run을 실패로 끝낸다.** 라이브러리가 읽는
+``geosearch``·``extracts`` 응답은 라이브러리 client 전용 응답 hook
+(:func:`check_library_response`)이, Map이 읽는 ``wbgetentities``·``prop=info|revisions``는
+파서가 "필드 → 원천 키" 표로 확인한다(``kortravelmap.providers.wikipedia`` — 라이브러리는
+없는 ``dist``를 거리 0m로 채운다). 어긋난 응답의 내용은 하나도 쓰지 않는다. 범위는
+엔드포인트마다 다르다 — 판정 단계(``geosearch``·``wbgetentities``)는 판정만 멈추고,
+``extracts``는 도입부 받기만 멈춘다. 둘 다 신선도 확인(삭제·넘겨주기 문서의 요약 정리 —
+그것을 하는 유일한 곳)은 계속 돈다. ``prop=info|revisions``가 어긋나면 신선도 확인도 멈춘다. 끝에서
+모은 형식 변경 전부를 Dagster ``Failure``로 낸다(엔드포인트·없는 필드·처음 보는 키·공개 식별자 —
+제목·QID·feature_id — 를 metadata로, 필드 값은 싣지 않는다).
+
+라이브러리 범위(2026-12-02, Wikipedia-API 0.16.0 재검토): 엔드포인트가
+``https://{language}.wikipedia.org/w/api.php``로 고정이라 Wikidata를 부를 수 없고,
+``prop=revisions``(판 시각)가 없으며, 모든 질의에 ``redirects=1``을 붙이고(넘겨주기를 알아볼 수
+없다) ``info``는 한 번에 제목 하나다. 그래서 두 호출만 직접 부른다 — 설계 문서
+``docs/etl/wikipedia-visitor-supplement-etl.md`` §6a.
+
 호출은 직렬이고 호출 사이 최소 간격을 지킨다(1초 넘게 걸린 호출 뒤에는 5초). User-Agent는 설정값
 (기본: 일반 클라이언트 이름 + 공개 저장소 URL, 이메일 없음)이다. kill switch
 ``KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED=false``면 외부 호출 없이 판정 행을 전부 지운다.
@@ -35,6 +52,7 @@ import math
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, fields
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 from urllib.parse import quote
@@ -56,8 +74,11 @@ from kortravelmap.providers.wikipedia import (
     GeoCandidate,
     RevisionStatus,
     WikidataEntity,
+    WikimediaSchemaDriftError,
     WikipediaPlace,
     build_wikipedia_supplement,
+    check_extracts_payload,
+    check_geosearch_payload,
     classify_freshness,
     clean_extract,
     decide_match,
@@ -94,10 +115,12 @@ __all__ = [
     "WIKIPEDIA_JOBS",
     "WIKIPEDIA_POOL",
     "WIKIPEDIA_SCHEDULES",
+    "ExtractFollowedRedirect",
     "WikimediaApiError",
     "WikimediaLagError",
     "WikimediaUpstreamError",
     "WikipediaRunResult",
+    "check_library_response",
     "fetch_wikidata_entities",
     "fetch_wikipedia_revision_status",
     "place_wikipedia_supplements_job",
@@ -185,20 +208,85 @@ def _retry_after_seconds(value: str | None, *, now: datetime | None = None) -> f
     return max(0.0, (when - (now or datetime.now(UTC))).total_seconds())
 
 
-async def raise_on_mediawiki_error(response: httpx.Response) -> None:
-    """httpx 응답 hook — MediaWiki Action API가 HTTP 200에 담은 ``error`` 본문을 예외로 바꾼다.
+class ExtractFollowedRedirect(RuntimeError):
+    """``extracts``가 넘겨주기를 따라갔다(라이브러리가 ``redirects=1``을 강제한다) — 싣지 않는다.
 
-    라이브러리(``geosearch``)는 ``error`` 본문을 "결과 0건"으로 읽는다 — 그러면 원천 지연이 매칭과
-    요약을 지운다. 그래서 응답을 받는 자리에서 막는다. ``maxlag``·``ratelimited``는
-    :class:`WikimediaLagError`(기다릴 초 포함), 그 밖은 :class:`WikimediaApiError`.
+    원 제목(``from_titles``)의 판 상태가 넘겨주기가 아니었다면 형식 변경이다 — 적재 job이
+    판 재확인으로
+    가른다(받는 사이 넘겨주기가 된 것이면 ``changed_during_fetch``).
+    """
+
+    def __init__(self, from_titles: Sequence[str]) -> None:
+        self.from_titles = tuple(from_titles)
+        super().__init__(f"extracts가 넘겨주기를 따라갔다: {len(self.from_titles)}건")
+
+
+async def _json_body(response: httpx.Response) -> tuple[bool, object]:
+    await response.aread()
+    try:
+        return True, json.loads(response.content)
+    except ValueError:
+        return False, None  # JSON이 아니면 호출부가 자기 오류(WikiInvalidJsonError 등)로 다룬다.
+
+
+async def raise_on_mediawiki_error(response: httpx.Response) -> None:
+    """직접 호출 client(Wikidata·판 상태)의 응답 hook — HTTP 200 ``error`` 본문을 예외로 바꾼다.
+
+    ``maxlag``·``ratelimited``는 :class:`WikimediaLagError`(기다릴 초 포함), 그 밖은
+    :class:`WikimediaApiError`. 응답 모양은 파서(``parse_wbgetentities``·
+    ``parse_revision_status``)가 본다.
     """
     if response.request.url.path != "/w/api.php" or response.status_code != 200:
         return
-    await response.aread()
-    try:
-        payload = json.loads(response.content)
-    except ValueError:
-        return  # JSON이 아니면 호출부가 자기 오류(WikiInvalidJsonError 등)로 다룬다.
+    parsed, payload = await _json_body(response)
+    if parsed:
+        _raise_error_body(payload, response)
+
+
+async def check_library_response(response: httpx.Response) -> None:
+    """라이브러리(Wikipedia-API) client 전용 응답 hook — 라이브러리가 읽기 전에 막는다.
+
+    - HTTP 200 ``error`` 본문 → :func:`raise_on_mediawiki_error`와 같은 예외(라이브러리는
+      "결과 0건"으로 읽는다 — 원천 지연이 매칭과 요약을 지운다).
+    - ``list=geosearch``·``prop=extracts`` 응답 → ``check_geosearch_payload``·
+      ``check_extracts_payload``(라이브러리는 없는 키를 ``0``·빈 결과로 채운다).
+      ``extracts``가 넘겨주기를 따라갔으면 :class:`ExtractFollowedRedirect`.
+    - Map이 라이브러리로 부르는 것은 그 둘뿐이다 — 경로가 ``/w/api.php``가 아니거나 둘 중 어느 것도
+      아닌 요청은 라이브러리의 요청 모양이 바뀐 것이다 → 형식 변경(fail-closed; 검사를
+      건너뛰지 않는다).
+    """
+    if response.status_code != 200:
+        return  # 라이브러리가 HTTP 오류로 다룬다.
+    request = response.request
+    if request.url.path != "/w/api.php":
+        raise WikimediaSchemaDriftError(
+            "library", missing=["/w/api.php"], detail="Wikipedia-API 요청 경로가 바뀌었다"
+        )
+    params = request.url.params
+    if params.get("list") == "geosearch" and "prop" not in params:
+        kind = "geosearch"
+    elif params.get("prop") == "extracts" and "list" not in params:
+        kind = "extracts"
+    else:
+        raise WikimediaSchemaDriftError(
+            "library",
+            missing=["list=geosearch|prop=extracts"],
+            unseen_keys=params.keys(),
+            detail="Wikipedia-API 요청 모양이 geosearch·extracts가 아니다",
+        )
+    parsed, payload = await _json_body(response)
+    if not parsed:
+        return  # 라이브러리가 WikiInvalidJsonError로 다룬다.
+    _raise_error_body(payload, response)
+    if kind == "geosearch":
+        check_geosearch_payload(payload)
+        return
+    followed = check_extracts_payload(payload)
+    if followed:
+        raise ExtractFollowedRedirect(followed)
+
+
+def _raise_error_body(payload: object, response: httpx.Response) -> None:
     if not isinstance(payload, dict) or "error" not in payload:
         return
     error = payload["error"]
@@ -336,8 +424,10 @@ async def fetch_wikidata_entities(
             functools.partial(_get_json, http, WIKIDATA_API_URL, params)
         )
         if not isinstance(payload, dict):
-            raise ValueError("wbgetentities 응답이 객체가 아니다")
-        result.update(parse_wbgetentities(payload))
+            raise WikimediaSchemaDriftError(
+                "wbgetentities", missing=["(object)"], detail="응답이 객체가 아니다"
+            )
+        result.update(parse_wbgetentities(payload, titles=batch))
     return result
 
 
@@ -365,7 +455,9 @@ async def fetch_wikipedia_revision_status(
     }
     payload = await upstream.wikimedia_call(lambda: _get_json(http, WIKIPEDIA_API_URL, params))
     if not isinstance(payload, dict):
-        raise ValueError("revision 응답이 객체가 아니다")
+        raise WikimediaSchemaDriftError(
+            "info|revisions", missing=["(object)"], detail="응답이 객체가 아니다"
+        )
     return parse_revision_status(payload, titles)
 
 
@@ -386,7 +478,12 @@ async def _geo_candidates(
     for title, page in pages.items():
         meta = page.geosearch_meta
         if meta is None:
-            continue
+            # 라이브러리 0.16.0은 geosearch 결과마다 거리 메타를 붙인다 — 없으면 라이브러리 변경.
+            raise WikimediaSchemaDriftError(
+                "geosearch",
+                missing=["geosearch_meta"],
+                detail="Wikipedia-API가 거리 메타를 주지 않았다",
+            )
         candidates.append(
             GeoCandidate(title=str(title), distance_m=float(meta.dist), lat=meta.lat, lon=meta.lon)
         )
@@ -395,12 +492,27 @@ async def _geo_candidates(
 
 async def _article_extract(
     wiki: wikipediaapi.AsyncWikipedia, upstream: _WikimediaUpstream, title: str
-) -> str:
-    """도입부 평문(``exintro``·``explaintext`` — ``ExtractFormat.WIKI``)."""
-    extract = await upstream.wikimedia_call(
-        lambda: wiki.extracts(wiki.page(title), exintro=1)
-    )
-    return extract if isinstance(extract, str) else ""
+) -> str | None:
+    """도입부 평문(``exintro``·``explaintext`` — ``ExtractFormat.WIKI``).
+
+    넘겨주기를 따라갔으면 ``None``.
+
+    없는 문서면 라이브러리가 빈 문자열을 준다 — 뒤의 판 재확인이 삭제로 다룬다(빈 도입부로
+    싣지 않는다). 라이브러리는 ``redirects=1``을 강제하므로 넘겨주기가 된 문서를 물으면 대상 문서의
+    도입부가 온다 — 응답 hook이 :class:`ExtractFollowedRedirect`로 막고, 여기서 ``None``으로
+    돌려준다.
+    """
+    try:
+        extract = await upstream.wikimedia_call(
+            lambda: wiki.extracts(wiki.page(title), exintro=1)
+        )
+    except ExtractFollowedRedirect:
+        return None
+    if not isinstance(extract, str):
+        raise WikimediaSchemaDriftError(
+            "extracts", missing=["extract"], detail="Wikipedia-API가 문자열을 주지 않았다"
+        )
+    return extract
 
 
 def _as_place(place: WikipediaScopePlace) -> WikipediaPlace:
@@ -510,6 +622,9 @@ class _FailureBudget:
         self.consecutive = 0
 
     def fail(self, what: str, exc: Exception) -> None:
+        if isinstance(exc, WikimediaSchemaDriftError):
+            # 형식 변경은 장소 하나의 일시 실패가 아니다 — 호출부가 _DriftLog로 다뤄야 한다.
+            raise exc
         self._result.failed += 1
         self.consecutive += 1
         self._log.warning(
@@ -523,6 +638,51 @@ class _FailureBudget:
                 ),
                 metadata=cast(Any, self._result.metadata() | {"requests": self._upstream.calls}),
             ) from exc
+
+
+@dataclass(slots=True)
+class _DriftLog:
+    """이번 run의 형식 변경 — 엔드포인트마다 멈추는 범위가 다르다(모듈 docstring).
+
+    판정 단계(``geosearch``·``wbgetentities``)는 판정만, ``extracts``는 도입부 받기만 멈춘다.
+    신선도 확인
+    (삭제·넘겨주기 문서의 요약 정리)은 계속 돈다. ``prop=info|revisions``는 신선도 확인도 멈춘다(그
+    예외는 호출부 밖으로 나간다). 끝에서 모은 것 전부를 ``Failure``로 낸다.
+    """
+
+    errors: list[WikimediaSchemaDriftError] = dataclass_field(default_factory=list)
+    extracts_stopped: bool = False
+
+    def record(self, exc: WikimediaSchemaDriftError, **identifiers: str | None) -> None:
+        exc.add_context(**identifiers)
+        self.errors.append(exc)
+
+    def failure(self, result: "WikipediaRunResult", requests: int) -> Failure:
+        endpoints = list(dict.fromkeys(exc.endpoint for exc in self.errors))
+        stopped_freshness = "info|revisions" in endpoints
+        description = (
+            f"Wikimedia 원천 형식 변경 {len(self.errors)}건({', '.join(endpoints)}) — "
+            "어긋난 응답의 "
+            "내용은 하나도 쓰지 않았다. 이번 run에서 그 전에 판정·갱신한 장소는 그대로 남는다. "
+            + (
+                "판 상태(info|revisions)가 어긋나 신선도 확인도 멈췄다. "
+                if stopped_freshness
+                else "신선도 확인(삭제·넘겨주기 요약 정리)은 끝까지 돌았다. "
+            )
+            + " | ".join(str(exc) for exc in self.errors)
+        )
+        metadata = result.metadata() | {
+            "requests": requests,
+            "schema_drift_count": len(self.errors),
+            "schema_drift_endpoint": ", ".join(endpoints),
+            "schema_drift_missing": " | ".join(", ".join(e.missing_fields) for e in self.errors),
+            "schema_drift_unseen_keys": " | ".join(", ".join(e.unseen_keys) for e in self.errors),
+            "schema_drift_identifiers": " | ".join(
+                ", ".join(f"{key}={value}" for key, value in e.context.items())
+                for e in self.errors
+            ),
+        }
+        return Failure(description=description, metadata=cast(Any, metadata))
 
 
 _UPSTREAM_ERRORS: Final = (
@@ -565,55 +725,69 @@ async def run_wikipedia_refresh(
         settings.wikipedia_request_interval_seconds, sleep=sleep, clock=clock
     )
     failures = _FailureBudget(result, upstream, log)
-    client_kwargs: dict[str, Any] = {
-        "timeout": _HTTP_TIMEOUT_SECONDS,
-        "event_hooks": {"response": [raise_on_mediawiki_error]},
-    }
+    drifts = _DriftLog()
+    base_kwargs: dict[str, Any] = {"timeout": _HTTP_TIMEOUT_SECONDS}
     if transport is not None:
-        client_kwargs["transport"] = transport
+        base_kwargs["transport"] = transport
+    # 라이브러리 client와 직접 호출 client는 hook이 다르다 — 라이브러리 요청은 모양까지 확인한다
+    # (geosearch·extracts 밖이면 형식 변경, fail-closed).
     wiki = wikipediaapi.AsyncWikipedia(
         user_agent=settings.wikipedia_user_agent,
         language="ko",
         extract_format=wikipediaapi.ExtractFormat.WIKI,
         extra_api_params={"maxlag": _MAXLAG_SECONDS},
         max_retries=0,  # 재시도·대기는 _WikimediaUpstream 한곳에서(Retry-After를 그대로 지킨다).
-        **client_kwargs,
+        event_hooks={"response": [check_library_response]},
+        **base_kwargs,
     )
     try:
         async with httpx.AsyncClient(
-            headers={"User-Agent": settings.wikipedia_user_agent}, **client_kwargs
+            headers={"User-Agent": settings.wikipedia_user_agent},
+            event_hooks={"response": [raise_on_mediawiki_error]},
+            **base_kwargs,
         ) as http:
             for place in selected:
                 try:
                     write = await _decide_one(wiki, http, upstream, place)
                     outcome = await client.record_wikipedia_match(write)
+                except WikimediaSchemaDriftError as exc:
+                    # 판정만 멈춘다 — 신선도 확인(삭제·넘겨주기 정리)은 아래에서 그대로 돈다.
+                    drifts.record(exc, feature_id=place.feature_id)
+                    break
                 except _UPSTREAM_ERRORS as exc:
                     failures.fail(f"판정(feature_id={place.feature_id})", exc)
                     continue
                 failures.ok()
                 _count_decision(result, write, outcome)
-            await _refresh_freshness(
-                client,
-                wiki,
-                http,
-                upstream,
-                failures,
-                result,
-                settle=timedelta(hours=settings.wikipedia_revision_settle_hours),
-                now=now,
-            )
+            try:
+                await _refresh_freshness(
+                    client,
+                    wiki,
+                    http,
+                    upstream,
+                    failures,
+                    drifts,
+                    result,
+                    settle=timedelta(hours=settings.wikipedia_revision_settle_hours),
+                    now=now,
+                )
+            except WikimediaSchemaDriftError as exc:
+                drifts.record(exc)  # 판 상태가 어긋났다 — 신선도 확인을 멈춘다.
     except _WikimediaWaitTooLong as exc:
         raise Failure(
             description=str(exc),
             metadata=cast(Any, result.metadata() | {"requests": upstream.calls}),
         ) from exc
     finally:
-        # Wikipedia-API에는 닫기 API가 없다 — 안쪽 httpx client를 닫아 연결을 남기지 않는다.
+        # Wikipedia-API에는 닫기 API가 없다 — 안쪽 httpx client(비공개 속성 ``_client``)를 닫아
+        # 연결을 남기지 않는다. 라이브러리 판을 올릴 때 이 속성을 다시 확인한다(설계 문서 §6a).
         inner = getattr(wiki, "_client", None)
         if isinstance(inner, httpx.AsyncClient):
             await inner.aclose()
         result.requests = upstream.calls
         result.waited_seconds = round(upstream.waited_seconds, 1)
+    if drifts.errors:
+        raise drifts.failure(result, upstream.calls) from drifts.errors[0]
     return result
 
 
@@ -688,18 +862,27 @@ async def _refresh_freshness(
     http: httpx.AsyncClient,
     upstream: _WikimediaUpstream,
     failures: _FailureBudget,
+    drifts: _DriftLog,
     result: WikipediaRunResult,
     *,
     settle: timedelta,
     now: Callable[[], datetime],
 ) -> None:
-    """``matched`` 행 전부를 50개씩 신선도 확인한다(ADR-131 §5)."""
+    """``matched`` 행 전부를 50개씩 신선도 확인한다(ADR-131 §5).
+
+    판 상태(``info|revisions``)의 형식 변경은 밖으로 낸다 — 신선도 확인을 멈춘다.
+    도입부(``extracts``)의
+    형식 변경은 ``drifts``에 남기고 도입부 받기만 멈춘다(삭제·넘겨주기 정리는 계속).
+    """
     articles = await client.list_wikipedia_matched_articles()
     for start in range(0, len(articles), _BATCH):
         batch = articles[start : start + _BATCH]
         titles = list(dict.fromkeys(article.article_title for article in batch))
         try:
             statuses = await fetch_wikipedia_revision_status(http, upstream, titles)
+        except WikimediaSchemaDriftError as exc:
+            exc.add_context(subject=titles[0])
+            raise
         except _UPSTREAM_ERRORS as exc:
             failures.fail(f"신선도 확인({len(titles)}건 묶음)", exc)
             continue
@@ -724,7 +907,7 @@ async def _refresh_freshness(
             else:
                 to_fetch.append((article, status))
         await _load_settled_summaries(
-            client, wiki, http, upstream, failures, result, to_fetch, now=now
+            client, wiki, http, upstream, failures, drifts, result, to_fetch, now=now
         )
 
 
@@ -734,15 +917,20 @@ async def _load_settled_summaries(
     http: httpx.AsyncClient,
     upstream: _WikimediaUpstream,
     failures: _FailureBudget,
+    drifts: _DriftLog,
     result: WikipediaRunResult,
     to_fetch: Sequence[tuple[WikipediaMatchedArticle, RevisionStatus]],
     *,
     now: Callable[[], datetime],
 ) -> None:
-    """묵은 새 판의 도입부를 받고, 그사이 판이 그대로인지 한 번 더 확인한 뒤 싣는다."""
-    if not to_fetch:
+    """묵은 새 판의 도입부를 받고, 그사이 판이 그대로인지 한 번 더 확인한 뒤 싣는다.
+
+    도입부가 넘겨주기를 따라갔으면(``None``) 싣지 않는다. 재확인에서도 넘겨주기가 아니라면 판 상태와
+    ``extracts``가 어긋난 것이다 → 형식 변경(``extracts`` 범위 — 도입부 받기를 멈춘다).
+    """
+    if not to_fetch or drifts.extracts_stopped:
         return
-    extracts: dict[str, str] = {}
+    extracts: dict[str, str | None] = {}
     for article, _status in to_fetch:
         if article.article_title in extracts:
             continue
@@ -750,6 +938,10 @@ async def _load_settled_summaries(
             extracts[article.article_title] = await _article_extract(
                 wiki, upstream, article.article_title
             )
+        except WikimediaSchemaDriftError as exc:
+            drifts.record(exc, subject=article.article_title, feature_id=article.feature_id)
+            drifts.extracts_stopped = True
+            break
         except _UPSTREAM_ERRORS as exc:
             failures.fail("도입부 받기", exc)
             continue
@@ -763,6 +955,9 @@ async def _load_settled_summaries(
         confirm = await fetch_wikipedia_revision_status(
             http, upstream, list(dict.fromkeys(article.article_title for article, _ in fetched))
         )
+    except WikimediaSchemaDriftError as exc:
+        exc.add_context(subject=fetched[0][0].article_title)
+        raise
     except _UPSTREAM_ERRORS as exc:
         failures.fail("판 재확인", exc)
         return
@@ -770,8 +965,22 @@ async def _load_settled_summaries(
     for article, status in fetched:
         again = confirm[article.article_title]
         if again.missing or again.redirect or again.revision_id != status.revision_id:
-            # 받는 사이 판이 바뀌었다 — 이번엔 싣지 않는다(저장된 요약 유지, 다음 run).
+            # 받는 사이 판이 바뀌었다(넘겨주기가 된 것 포함) — 이번엔 싣지 않는다(저장된 요약 유지).
             result.changed_during_fetch += 1
+            continue
+        extract = extracts[article.article_title]
+        if extract is None:
+            # 판 상태는 두 번 다 "넘겨주기 아님"인데 extracts는 넘겨주기를 따라갔다 — 싣지 않는다.
+            drifts.record(
+                WikimediaSchemaDriftError(
+                    "extracts",
+                    missing=["redirect"],
+                    detail="판 상태는 넘겨주기가 아닌데 extracts가 넘겨주기를 따라갔다",
+                    subject=article.article_title,
+                ),
+                feature_id=article.feature_id,
+            )
+            drifts.extracts_stopped = True
             continue
         if status.revision_id is None or status.timestamp is None:
             continue
@@ -782,7 +991,7 @@ async def _load_settled_summaries(
             revision_id=status.revision_id,
             revision_timestamp=status.timestamp,
             source_url=_source_url(status, article.article_title),
-            extract=clean_extract(extracts[article.article_title]),
+            extract=clean_extract(extract),
             retrieved_at=retrieved_at,
         )
         if supplement is None:

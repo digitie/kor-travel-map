@@ -2112,20 +2112,14 @@ ADR-114 2단계(weather). 브랜치 `feat/adr114-valkey-weather`. 설계·데이
 
 ## T-REST-AREA-IDENTITY
 
-휴게소 정체가 transport 키(`name::route::direction`)를 따라 한 번 바뀌는 배포(ADR-136, 설계
-`docs/etl/rest-area-fuel-link.md` §5). 닫는 조건 — 모두 참이면 닫는다:
+휴게소 키가 transport 키를 따라 한 번 바뀌는 배포(ADR-136, `docs/etl/rest-area-fuel-link.md` §5). 모두 참이면 닫는다:
 
-- PinVi가 휴게소 `fuel_prices`의 객체·목록을 모두 받는 판이 운영에 있다(Map 배포보다 먼저).
-- Map 배포 뒤 `/v1/service/transport/status`의 `transport.rest_area_fuel_prices` `freshness.join.status`가 `ok`다.
-- transport#324 배포 **전**: 설계 §5 "배포 전 참조 수"(휴게소 place·큐레이션 항목·legacy `f_*` 주소, PinVi POI 수)를 여기
-  적고 **소유자 결정**을 한 줄로 남겼다 — 재매핑(UUID 짝을 PinVi·큐레이션에 적용) / 수용(옛 참조는 `retired`로 둔다) /
-  세기만(수를 기록하고 나중에 정한다) 가운데 하나.
-- transport#324 배포 뒤 휴게소 job run metadata `identity_legacy_aliases == 215`·`identity_legacy_alias_ambiguous == 0`·
-  `identity_quarantined == 0`, 옛 상태 id 하나로 휴게소 상세가 200, PG 적재 로그의 짝 215·모호 0과 퇴역 215, 설계 §5 UUID
-  짝 조회 1) 215행·2) 0행, 소유자 결정대로 처리했다.
-- T-REST-AREA-IDENTITY-REBIND(선택): PG `provider_feature_identities` 키를 바꾸는 권한 있는 절차(migration + SECURITY
-  DEFINER 함수)로 옛 UUID를 새 키에 다시 묶는다. 소유자가 UUID 연속을 원하면 transport#324 전에 머지하고, 원하지
-  않으면 이 항목은 "하지 않음"으로 닫는다.
+- PinVi가 `fuel_prices` 객체·목록을 모두 받는 판이 Map보다 먼저 운영에 있다. Map 뒤 유가 `join.status`가 `ok`다.
+- transport#324 **전**: §5 "배포 전 참조 수"를 적고 소유자 결정 한 줄(재매핑 / 수용 / 세기만)을 남겼다.
+- transport#324 뒤: 휴게소 job `identity_legacy_aliases == 215`·`identity_legacy_alias_ambiguous == 0`·
+  `identity_quarantined == 0`, 옛 상태 id 상세 200, PG 짝 215·모호 0·퇴역 215, §5 UUID 짝 1) 215·2) 0, 결정대로 처리.
+- T-REST-AREA-IDENTITY-REBIND(선택): PG 정체 재결박 절차(migration + SECURITY DEFINER)로 옛 UUID를 새 키에 묶는다 —
+  UUID 연속을 원하면 transport#324 전에 머지, 아니면 "하지 않음"으로 닫는다.
 
 ## T-GEOLOAD-00
 
