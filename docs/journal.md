@@ -1,3 +1,14 @@
+## 2026-12-02 — ADR-136 휴게소 유가 연결(0615 표준 코드)·휴게소 정체(transport 키)·관측(#1604)
+
+- 원인: 휴게소↔유가가 `name::route::direction` 정확 일치라 운영 0건. 유가 `service_area_code2` = 0615 표준 코드(226/226).
+- 연결 `link_rest_area_fuel`: 휴게소 214/215·유가 222/226, 파서 전·후 동일. `fuel_prices` 목록(PinVi 파서 선배포).
+- 정체(소유자): transport와 같은 `name::route::direction`, 다르면 계약 위반, 같은 키는 격리. 파서 배포 때 한 번 바뀐다 —
+  Valkey는 옛 id 별칭, PG는 재생성(재결박 장치 없음 — 짝 보고·UUID 짝 조회, 후속 REBIND). Valkey 버전은 데이터셋별.
+- 관측: 유가 job `join_*`·하한 0.5·세대마다 첫 하한 미만만 빨강·failure sensor. 설계 `docs/etl/rest-area-fuel-link.md`.
+- 재리뷰: PG 휴게소 적재에 부재 은퇴 추가(옛 키 퇴역), transport 3일 창 겹침에서 옛 `이름::::` 행 제거(연결 유지).
+- 소유자 결정(재매핑): 큐레이션 항목을 새 휴게소로 옮기는 `kortravelmap.api.rest_area_identity_remap`(관리자 PATCH와
+  같은 장부·절차, dry-run·멱등). legacy `f_*`는 옮기지 않는다(INSERT 전용 등록부).
+
 ## 2026-12-02 — 서울 책방 원천 호출을 `seoulgokr` 라이브러리로(소유자 결정, PR 열림)
 
 - 소유자: 서울 열린데이터광장 호출은 python-seoulgokr-api를 쓴다. 라이브러리에 OA-21062(`TbSlibBookstoreInfo`)를 더했고

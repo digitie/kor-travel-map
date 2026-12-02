@@ -1,3 +1,10 @@
+## 2026-12-02 — ADR-136 휴게소 유가 연결·휴게소 정체(transport 키)·연결 비율 관측(PR #1604 열림·미머지)
+
+- 구현·시험·OpenAPI service·admin·admin types·계약 지문 완료(user 불변). 리뷰 2건 + 소유자 정체 결정(`name::route::direction`,
+  transport와 같은 키) 반영. journal 같은 날. 열린 항목 `T-REST-AREA-IDENTITY`.
+- 다음: 리뷰 재확인 → 머지 → PinVi 관대한 파서 배포 → 0615 export 확인 → Map 배포(설계 §5) → transport#324 → 상태 job·PG
+  휴게소 적재 → 별칭 215·짝 215 확인 → UUID 짝을 PinVi에. UUID 연속을 원하면 `T-REST-AREA-IDENTITY-REBIND` 먼저.
+
 ## 2026-12-02 — 서울 책방 원천 호출을 `seoulgokr` 라이브러리로(브랜치 `refactor/seoul-bookstore-via-lib`, PR 열림)
 
 - provider PR(python-seoulgokr-api #2)은 머지됐고 Map은 main 머지 커밋 `dbfa7e6`으로 핀했다. Map PR #1605는 열려 있다

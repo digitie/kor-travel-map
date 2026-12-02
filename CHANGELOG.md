@@ -1,5 +1,35 @@
 # CHANGELOG
 
+## 2026-12-02 — 휴게소 유가가 휴게소에 붙는다: 0615 표준 코드 연결·transport와 같은 휴게소 키·연결 비율 관측 (ADR-136)
+
+- 휴게소 ↔ 휴게소 유가 연결을 한국도로공사 0615 표준 코드(유가 `service_area_code2`)로 바꿨다. 휴게소 상태 job이
+  0615 export로 휴게소마다 주유소 코드를 정해 `RestAreaState.fuel_link`에 싣고, 서비스 `GET /v1/service/transport/rest-areas`
+  의 `fuel_prices`는 **목록**이다(파괴적 — 양방향 휴게소는 방향마다 한 행. PinVi가 단일 객체로 읽으므로 두 모양을 받는
+  PinVi 파서를 먼저 배포한다). `RestAreaFuelPriceState.match_key` → `std_rest_code`·`route_code`. 앞부분 일치는 주유소
+  이름이 휴게소 이름으로 시작할 때만, 0615 휴게소 이름과 같은 주유소는 빼다. 운영 실데이터: 휴게소 214/215, 유가
+  226행 중 222행(전에는 0). PG 휴게소 유가 Feature는 ADR-114 migration 419로 퇴역 상태 그대로다.
+- 휴게소 정체는 transport와 같은 `name::route::direction`(소유자 결정) — 다르면 계약 위반. 같은 키가 둘이면 격리하고
+  나머지를 적재하며 run을 빨갛게 한다. transport#324 뒤 키가 한 번 바뀐다: Valkey 휴게소 세대는 옛 id를 lookup 별칭으로
+  들고 상세가 옛 id로도 찾는다. PG는 새 Feature를 만들고 옛 것은 퇴역한다(정체 재결박 장치 없음 — 적재 전에 짝을 보고하고
+  UUID 짝 조회를 문서화, 재결박은 후속 `T-REST-AREA-IDENTITY-REBIND`). **배포는 PinVi 파서 → Map → transport#324.**
+- 키 변화 뒤 큐레이션 항목 옮기기(소유자 결정 2026-12-02): `python -m kortravelmap.api.rest_area_identity_remap`
+  (dry-run 기본, `--apply`) — 관리자 PATCH와 같은 domain command 장부·`patch_curation_item_command`로 항목마다
+  `feature_id`만 새 휴게소로 바꾼다. 모호·짝 없음은 건너뛰고 보고, 멱등.
+- PG 휴게소 적재는 snapshot 부재 은퇴로 돈다(`source_entity_type=rest_area`) — 키가 바뀐 옛 휴게소가 퇴역한다. transport
+  export의 3일 창 겹침(옛 `이름::::` 행 + 새 키 행)에서는 PG·Valkey 모두 옛 행을 빼고(`legacy_rows_superseded`) 0615 연결
+  전에 처리해 먹거리·유가 연결이 그대로다. 옛 id 별칭이 모호하면 달지 않는다(`identity_legacy_alias_ambiguous`).
+- 공개 상세 `transport_ref`에 `kind="rest_area"`(`natural_key`·`state_feature_id`·`std_rest_code`)를 더했다 — PG 휴게소
+  place에서 지오 검색 없이 휴게소 상태 상세(`/v1/service/transport/rest-areas/{state_feature_id}`)로 간다. PG id와
+  상태 id는 합치지 않는다(설계 §3).
+- 연결 비율 관측: 유가 job이 세대 meta·run metadata에 `join_*`를 남기고 하한(settings
+  `transport_state_rest_area_fuel_join_min_rate`, 기본 0.5) 미만·0건이면 그 휴게소 세대로 처음 볼 때 재시도 없는 실패.
+  휴게소 세대가 없으면 `not_measured`(경보 없음). `TransportFreshness.join`(`ok`·`degraded`·`unavailable`)이 서비스
+  응답·`/v1/service/transport/status`에 보인다. 새 `failed_transport_state_run_sensor`가 모든 transport 상태 job 실패를
+  로그·알림 sink(기본 없음)로 보낸다. 검토 목록에 `fuel_link_reviews`·`unlinked_fuel_prices`·`fuel_price_error`.
+- Valkey 값 스키마 버전을 **데이터셋마다** 둔다 — `transport.rest_areas`·`transport.rest_area_fuel_prices`만 `v2`,
+  weather·나머지 transport는 `v1` 그대로. 되돌리기·남은 `v2` 정리 절차는 설계 문서 §5. 옛 PG 이름 키 locator
+  제거. 설계 `docs/etl/rest-area-fuel-link.md`.
+
 ## 2026-12-02 — 서울 책방(OA-21062) 원천 호출을 `seoulgokr` 라이브러리로
 
 - **CHANGED (dagster)**: `fetch_seoul_open_data_bookstores`가 `seoulgokr` public client(`iter_bookstore_pages`)를 쓴다.

@@ -6,8 +6,9 @@ Map은 OpiNet 주유소·유가, 한국도로공사(KREX) 휴게소·휴게소 �
 
 - **provider 정체성**: 모든 dataset의 provider는 ``kor-travel-transport``
   (``source_kind=internal``)다. 자연키는 원천의 것을 그대로 쓴다(주유소 uni_id,
-  휴게소 ``name::route::direction``, 휴게소 코드, 돌발 사건 단서, IATA 코드) — ADR-098
-  identity ``(dataset, kind, natural_key)``의 세 번째 성분이다.
+  휴게소 코드, 돌발 사건 단서, IATA 코드) — ADR-098 identity ``(dataset, kind, natural_key)``의
+  세 번째 성분이다. 휴게소만 예외로 Map이 이름에서 파생한다(``name::::``, ADR-136 — transport
+  ``natural_key``는 transport 조회 키다).
 - **이 모듈은 REST client wrapper가 아니다**(ADR-006은 공개 provider client에 대한 규칙이다).
   HTTP는 Dagster fetcher가 한다. 여기서는 이미 받은 JSON을 **엄격히** 검사해 변환 함수
   (``providers.opinet``/``providers.krex``/``providers.krairport``)가 받는 입력 shape로 바꾼다.
@@ -582,6 +583,13 @@ class TransportRestAreaFuelPrice:
     lpg_price: int | None
     observed_at: datetime
     raw: Mapping[str, Any]
+    std_rest_code: str | None = None
+    """한국도로공사 표준 코드(원천 ``serviceAreaCode2`` = 0615 ``svarCd``).
+
+    휴게소 연결 키(ADR-136). ``service_area_code``(B 코드)는 0615와 어긋나는 행이
+    있어(2026-12-02 운영 9행) 연결에 쓰지 않는다."""
+    route_code: str | None = None
+    """한국도로공사 노선 코드(0615 ``routeCd``와 같은 체계, 예: ``0010``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -956,7 +964,16 @@ def parse_rest_area_fuel_price(item: Mapping[str, Any]) -> TransportRestAreaFuel
         lpg_price=_integer(item, "lpg_price", where),
         observed_at=_required_datetime(item, "observed_at", where),
         raw=_raw(item, where),
+        std_rest_code=_stripped(_text(item, "service_area_code2", where)),
+        route_code=_stripped(_text(item, "route_code", where)),
     )
+
+
+def _stripped(value: str | None) -> str | None:
+    """앞뒤 공백을 걷고 비면 ``None``."""
+    if value is None:
+        return None
+    return value.strip() or None
 
 
 def _parse_incident(item: Mapping[str, Any]) -> TransportHighwayIncident:

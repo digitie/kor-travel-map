@@ -41,16 +41,23 @@ from kortravelmap.providers.kor_travel_transport import (
 
 __all__ = [
     "FEATURED_MENU_LIMIT",
+    "REST_AREA_FUEL_AUTO_METHODS",
+    "REST_AREA_FUEL_EXACT_CONFIDENCE",
+    "REST_AREA_FUEL_NAME_ONLY_CONFIDENCE",
+    "REST_AREA_FUEL_PREFIX_CONFIDENCE",
     "REST_AREA_LINK_AUTO_CONFIDENCE",
     "SEASONAL_MENU_LIMIT",
     "STATION_PAIR_AUTO_CONFIDENCE",
     "STATION_PAIR_RADIUS_M",
     "MenuSummary",
+    "RestAreaFuelLink",
+    "RestAreaFuelLinkMethod",
     "RestAreaLink",
     "RestAreaPoint",
     "StationPair",
     "StationPairCandidate",
     "StationPoint",
+    "link_rest_area_fuel",
     "link_rest_areas",
     "name_key",
     "pair_station",
@@ -208,6 +215,194 @@ def with_rest_area_links(
                 ex_link_confidence=link.confidence,
             )
         out.append(area)
+    return out
+
+
+# -- 휴게소 ↔ 휴게소 주유소(0615 표준 코드 = 유가 ``serviceAreaCode2``) ---------------------------
+
+REST_AREA_FUEL_EXACT_CONFIDENCE: Final[float] = 1.0
+"""이름·행선지가 같고 0615 노선 코드가 휴게소와 같은 주유소."""
+REST_AREA_FUEL_NAME_ONLY_CONFIDENCE: Final[float] = 0.9
+"""노선 코드를 모르지만 이름 전체(행선지 포함)가 같은 주유소 하나."""
+REST_AREA_FUEL_PREFIX_CONFIDENCE: Final[float] = 0.9
+"""이름이 휴게소 이름을 앞에 품고("옥천만남" ↔ "옥천만남의광장") 노선 코드가 같은 주유소."""
+
+RestAreaFuelLinkMethod = Literal[
+    "name_route_code",
+    "name_only",
+    "name_prefix_route_code",
+    "ambiguous",
+    "route_conflict",
+    "shared_station",
+    "no_match",
+]
+REST_AREA_FUEL_AUTO_METHODS: Final[frozenset[str]] = frozenset(
+    {"name_route_code", "name_only", "name_prefix_route_code"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RestAreaFuelLink:
+    """Map 휴게소 하나의 휴게소 주유소 연결(ADR-136).
+
+    ``station_codes``는 자동으로 붙이는 0615 표준 코드(유가 export ``service_area_code2``)다. 양방향
+    휴게소("덕평"·"행담도")는 방향마다 주유소가 있어 둘 이상일 수 있다. 연결하지 않으면 비고,
+    ``candidates``에 검토 후보 코드가 남는다.
+    """
+
+    natural_key: str
+    name: str
+    method: RestAreaFuelLinkMethod
+    confidence: float
+    station_codes: tuple[str, ...] = ()
+    candidates: tuple[str, ...] = ()
+
+    @property
+    def linked(self) -> bool:
+        return bool(self.station_codes)
+
+
+@dataclass(frozen=True, slots=True)
+class _Station:
+    code: str
+    base: str
+    dest: str | None
+    route_code: str | None
+
+
+def _route_relation(area_route: str | None, station_route: str | None) -> str:
+    if area_route and station_route:
+        return "same" if area_route == station_route else "conflict"
+    return "unknown"
+
+
+def _station_extends_area_name(station_base: str, area_base: str, rest_bases: set[str]) -> bool:
+    """앞부분 단계 후보인가.
+
+    주유소 이름이 휴게소 이름으로 시작하고 더 길며, 0615 휴게소 이름이 아니다.
+    """
+    return (
+        len(area_base) >= 2
+        and station_base != area_base
+        and station_base.startswith(area_base)
+        and station_base not in rest_bases
+    )
+
+
+def link_rest_area_fuel(
+    areas: Iterable[tuple[str, str]],
+    foods: Sequence[TransportRestAreaFood],
+    rest_links: Mapping[str, RestAreaLink] | None = None,
+) -> dict[str, RestAreaFuelLink]:
+    """``(Map 자연키, 원천 이름)`` 휴게소마다 휴게소 주유소의 0615 표준 코드를 정한다(ADR-136).
+
+    유가 export(``rest-area-fuel-prices``)의 ``service_area_code2``는 0615 주유소 행의 표준 코드와
+    같다(2026-12-02 운영 226/226, 이름도 226/226 같다). 그래서 연결은 0615 안에서 한다.
+
+    1. 휴게소의 노선 코드는 ADR-127 연결(:func:`link_rest_areas`)이 고른 0615 휴게소 행의 것이다.
+    2. **정확**: 0615 주유소 중 :func:`name_key` 이름이 같고, 휴게소 이름에 행선지가 있으면 행선지도
+       같은 행. 노선 코드가 휴게소와 같은 행은 모두 붙인다(양방향 휴게소의 방향별 주유소, 같은
+       방향의 주유소·충전소). 노선 코드를 모르면 이름 전체(행선지 포함)가 같은 행이 하나일 때만
+       붙인다. 노선 코드가 다른 행은 붙이지 않는다.
+    3. **앞부분**: 정확 후보가 없고 휴게소 노선 코드를 알 때, 이름이 휴게소 이름으로 **시작하는**
+       같은 노선의 주유소("마장" → "마장복합(상)", "옥천만남" → "옥천만남의광장"). 반대 방향(주유소
+       이름이 휴게소 이름의 앞부분 — "옥천만남"에 "옥천(부산)")은 받지 않고, 이름이 0615의 다른
+       휴게소 이름과 같은 주유소("옥천")는 Map에 그 휴게소가 없어도 뺀다. 정확 단계에서 다른
+       휴게소가 가져간 코드도 뺀다.
+    4. 한 코드를 휴게소 둘 이상이 가지면 어느 쪽에도 붙이지 않는다(``shared_station``).
+
+    원천 방향 표기는 비교하지 않는다. 행선지(이름 괄호)가 두 원천 모두의 방향 표기다.
+    2026-12-02 운영 실측: 0615 상하행(``direction``)은 같은 휴게소의 휴게소 행과 주유소 행이
+    서로 다른 곳이 있고(구리(일산)·밀양영남루(울산)), 유가 export ``direction``은 226행 중
+    89행이 이름 괄호의 행선지와 다르다("부여백제(서천)주유소"가 "공주"). data.go.kr
+    ``roadRouteNm``·``roadRouteDrc``(상행/하행)도 정체·연결에 쓰지 않는다 — 비었다 채워지는
+    필드라 연결이 그 변화에 흔들리지 않게 한다.
+    """
+    area_list = list(areas)
+    links = rest_links if rest_links is not None else link_rest_areas(area_list, foods)
+    by_base: dict[str, list[_Station]] = defaultdict(list)
+    rest_bases: set[str] = set()
+    for food in foods:
+        base, dest = name_key(food.name)
+        if food.facility_class != "gas_station":
+            rest_bases.add(base)
+            continue
+        by_base[base].append(_Station(food.std_rest_code, base, dest, food.route_code))
+
+    def _area_route(key: str) -> str | None:
+        link = links.get(key)
+        return link.food.route_code if link is not None and link.linked and link.food else None
+
+    out: dict[str, RestAreaFuelLink] = {}
+    pending_prefix: list[tuple[str, str, str, str | None, str]] = []
+    for key, name in area_list:
+        base, dest = name_key(name)
+        route = _area_route(key)
+        named = [
+            station for station in by_base.get(base, [])
+            if dest is None or station.dest == dest
+        ]
+        if not named:
+            if route is not None:
+                pending_prefix.append((key, name, base, dest, route))
+            else:
+                out[key] = RestAreaFuelLink(key, name, "no_match", 0.0)
+            continue
+        relation = {station.code: _route_relation(route, station.route_code) for station in named}
+        same = sorted(station.code for station in named if relation[station.code] == "same")
+        unknown = sorted(station.code for station in named if relation[station.code] == "unknown")
+        if same:
+            out[key] = RestAreaFuelLink(
+                key, name, "name_route_code", REST_AREA_FUEL_EXACT_CONFIDENCE,
+                tuple(same), tuple(unknown),
+            )
+        elif len(unknown) == 1 and len(named) == 1 and named[0].dest == dest:
+            out[key] = RestAreaFuelLink(
+                key, name, "name_only", REST_AREA_FUEL_NAME_ONLY_CONFIDENCE, tuple(unknown)
+            )
+        elif unknown:
+            out[key] = RestAreaFuelLink(key, name, "ambiguous", 0.0, (), tuple(unknown))
+        else:
+            out[key] = RestAreaFuelLink(
+                key, name, "route_conflict", 0.0, (),
+                tuple(sorted(station.code for station in named)),
+            )
+    claimed = {code for link in out.values() for code in link.station_codes}
+    for key, name, base, dest, route in pending_prefix:
+        prefixed = sorted(
+            station.code
+            for station_base, stations in by_base.items()
+            if _station_extends_area_name(station_base, base, rest_bases)
+            for station in stations
+            if (dest is None or station.dest == dest)
+            and station.route_code == route
+            and station.code not in claimed
+        )
+        out[key] = (
+            RestAreaFuelLink(
+                key, name, "name_prefix_route_code", REST_AREA_FUEL_PREFIX_CONFIDENCE,
+                tuple(prefixed),
+            )
+            if prefixed
+            else RestAreaFuelLink(key, name, "no_match", 0.0)
+        )
+    owners: dict[str, list[str]] = defaultdict(list)
+    for link in out.values():
+        for code in link.station_codes:
+            owners[code].append(link.natural_key)
+    shared = {code for code, keys in owners.items() if len(keys) > 1}
+    if shared:
+        for key, link in list(out.items()):
+            lost = tuple(code for code in link.station_codes if code in shared)
+            if not lost:
+                continue
+            kept = tuple(code for code in link.station_codes if code not in shared)
+            candidates = tuple(sorted({*link.candidates, *lost}))
+            out[key] = (
+                replace(link, station_codes=kept, candidates=candidates)
+                if kept
+                else RestAreaFuelLink(key, link.name, "shared_station", 0.0, (), candidates)
+            )
     return out
 
 

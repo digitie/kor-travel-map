@@ -104,6 +104,36 @@ StoreDep = Annotated[ValkeyStateStore, Depends(get_state_store)]
 # -- 응답 모델 -----------------------------------------------------------------
 
 
+class TransportJoinStatus(BaseModel):
+    """휴게소 유가가 휴게소에 붙는 비율(ADR-136). 휴게소 유가 데이터셋에만 있다.
+
+    값이 신선해도(stale=false) 붙는 행이 없으면 휴게소의 ``fuel_prices``는 비어 나온다 — 그것을
+    ``ok``로 보이지 않게 따로 둔다. 판정 하한은 적재 때 세대에 함께 적힌 값이다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ok", "degraded", "unavailable"] = Field(
+        description=(
+            "ok: 하한 이상. degraded: 붙는 행이 있으나 하한 미만. unavailable: 붙는 행이 0건이거나 "
+            "아직 재지 않은 세대."
+        )
+    )
+    reason: Literal["below_min_rate", "no_matches", "not_measured"] | None = None
+    joined_dataset: Literal["transport.rest_areas"] = "transport.rest_areas"
+    total: int | None = Field(default=None, description="유가 행 수(분모).")
+    matched: int | None = Field(default=None, description="휴게소에 붙는 유가 행 수.")
+    ambiguous: int | None = Field(
+        default=None, description="후보 휴게소는 있으나 붙이지 않은(검토) 유가 행 수."
+    )
+    unmatched: int | None = Field(
+        default=None, description="붙지 않는 유가 행 수(휴게소가 없는 단독 주유소 포함)."
+    )
+    rate: float | None = Field(default=None, description="matched / total.")
+    min_rate: float | None = Field(default=None, description="경보 하한(적재 때 설정값).")
+    measured_at: AwareDatetime | None = None
+
+
 class TransportFreshness(BaseModel):
     """세대 하나의 신선도(ADR-114 D5)."""
 
@@ -119,6 +149,12 @@ class TransportFreshness(BaseModel):
     max_age_seconds: int
     stale: bool = Field(description="age_seconds > max_age_seconds. stale이어도 값은 준다.")
     item_count: int
+    join: TransportJoinStatus | None = Field(
+        default=None,
+        description=(
+            "휴게소 유가 데이터셋만: 휴게소에 붙는 비율과 판정(ADR-136). 다른 데이터셋은 null."
+        ),
+    )
 
 
 class FuelStationOut(FuelStationState):
@@ -127,8 +163,13 @@ class FuelStationOut(FuelStationState):
 
 class RestAreaOut(RestAreaState):
     distance_m: float | None = Field(default=None, description="근처 검색일 때 중심에서의 거리.")
-    fuel_prices: RestAreaFuelPriceState | None = Field(
-        default=None, description="휴게소 주유소 최신 유가(매칭이 없거나 아직 적재 전이면 null)."
+    fuel_prices: list[RestAreaFuelPriceState] = Field(
+        default_factory=list,
+        description=(
+            "이 휴게소 주유소들의 최신 유가(ADR-136). 양방향 휴게소는 방향마다 "
+            "한 행씩 둘 이상일 수 있다 — 각 행의 service_area_name 괄호가 행선지다. "
+            "연결이 없거나 유가가 아직 적재 전이면 빈 배열."
+        ),
     )
 
 
@@ -500,6 +541,29 @@ async def _state_errors() -> AsyncIterator[None]:
         raise state_unavailable(str(exc)) from exc
 
 
+def _join_status(meta: GenerationMeta) -> TransportJoinStatus:
+    join = meta.join
+    if join is None:
+        return TransportJoinStatus(status="unavailable", reason="not_measured")
+    status: Literal["ok", "degraded", "unavailable"] = "ok"
+    reason: Literal["below_min_rate", "no_matches"] | None = None
+    if join.matched == 0:
+        status, reason = "unavailable", "no_matches"
+    elif join.rate < join.min_rate:
+        status, reason = "degraded", "below_min_rate"
+    return TransportJoinStatus(
+        status=status,
+        reason=reason,
+        total=join.total,
+        matched=join.matched,
+        ambiguous=join.ambiguous,
+        unmatched=join.unmatched,
+        rate=round(join.rate, 4),
+        min_rate=join.min_rate,
+        measured_at=join.measured_at,
+    )
+
+
 def _freshness(dataset: TransportStateDataset, meta: GenerationMeta) -> TransportFreshness:
     reference = meta.source_collected_at or meta.loaded_at
     age = max(0, int((datetime.now(UTC) - reference).total_seconds()))
@@ -513,6 +577,7 @@ def _freshness(dataset: TransportStateDataset, meta: GenerationMeta) -> Transpor
         max_age_seconds=max_age,
         stale=age > max_age,
         item_count=meta.count,
+        join=_join_status(meta) if dataset is DATASET_REST_AREA_FUEL_PRICES else None,
     )
 
 
@@ -767,21 +832,54 @@ async def _detail(
     return _parse_values(model, [feature_id], raw)[0], meta
 
 
+async def _rest_area_detail(
+    store: ValkeyStateStore, feature_id: str
+) -> tuple[RestAreaOut, GenerationMeta]:
+    """휴게소 한 곳. 없으면 옛 id 별칭(lookup)으로 지금 휴게소를 찾는다(ADR-136).
+
+    원천이 노선·방향을 채운 뒤 휴게소 자연키가 한 번 ``이름::::`` → ``이름::노선::방향``으로 바뀌어
+    상태 id도 바뀐다. 세대는 옛 id를 lookup 별칭으로 들고 있어, 옛 id로 물어도 같은 휴게소를 준다
+    (응답의 ``feature_id``는 지금 id다).
+    """
+    dataset = DATASET_REST_AREAS
+    async with _state_errors():
+        meta = await store.current_meta(dataset.name)
+        raw = await store.get_values(dataset.name, meta.generation, [feature_id])
+        resolved = feature_id
+        if raw[0] is None:
+            [alias] = await store.lookup(dataset.name, meta.generation, [feature_id])
+            if alias is not None:
+                resolved = alias
+                raw = await store.get_values(dataset.name, meta.generation, [alias])
+    if raw[0] is None:
+        raise _problem(404, "NOT_FOUND", f"{dataset.name}에 {feature_id}가 없다.")
+    return _parse_values(RestAreaOut, [resolved], raw)[0], meta
+
+
 async def _attach_rest_area_prices(
     store: ValkeyStateStore, areas: list[RestAreaOut]
 ) -> tuple[list[RestAreaOut], TransportFreshness | None]:
-    """휴게소에 휴게소 유가를 붙인다(D1).
+    """휴게소에 휴게소 유가를 붙인다(D1, ADR-136).
 
-    유가 데이터셋이 없거나 읽지 못하면 휴게소는 그대로 주고 유가만 비운다(D6 — 휴게소 응답을 막지
-    않는다).
+    휴게소 값의 ``fuel_link.station_codes``(0615 표준 코드)를 유가 세대의
+    lookup(표준 코드 → 유가 id)으로 찾는다. 연결은 휴게소 적재 job이 정해 둔다 — 여기서는
+    이름을 맞추지 않는다. 유가 데이터셋이 없거나 읽지 못하면 휴게소는 그대로 주고 유가만
+    비운다(D6 — 휴게소 응답을 막지 않는다).
     """
     dataset = DATASET_REST_AREA_FUEL_PRICES
+    codes_by_area = [
+        list(area.fuel_link.station_codes) if area.fuel_link is not None else []
+        for area in areas
+    ]
+    codes = sorted({code for area_codes in codes_by_area for code in area_codes})
     try:
         meta = await store.current_meta(dataset.name)
-        keys = [area.natural_key for area in areas]
-        price_ids = await store.lookup(dataset.name, meta.generation, keys)
-        wanted = [price_id for price_id in price_ids if price_id is not None]
-        values = await store.get_values(dataset.name, meta.generation, wanted)
+        price_ids = await store.lookup(dataset.name, meta.generation, codes) if codes else []
+        id_by_code = {
+            code: price_id for code, price_id in zip(codes, price_ids, strict=True) if price_id
+        }
+        wanted = sorted(set(id_by_code.values()))
+        values = await store.get_values(dataset.name, meta.generation, wanted) if wanted else []
     except StateNotLoaded:
         return areas, None
     except StateStoreError:
@@ -795,10 +893,14 @@ async def _attach_rest_area_prices(
             prices[price_id] = RestAreaFuelPriceState.model_validate_json(value)
         except ValidationError:
             _LOGGER.warning("휴게소 유가 값 모양이 다르다: %s", price_id)
-    attached = [
-        area.model_copy(update={"fuel_prices": prices.get(price_id)}) if price_id else area
-        for area, price_id in zip(areas, price_ids, strict=True)
-    ]
+    attached: list[RestAreaOut] = []
+    for area, area_codes in zip(areas, codes_by_area, strict=True):
+        found = [
+            prices[id_by_code[code]]
+            for code in area_codes
+            if code in id_by_code and id_by_code[code] in prices
+        ]
+        attached.append(area.model_copy(update={"fuel_prices": found}) if found else area)
     return attached, _freshness(dataset, meta)
 
 
@@ -1106,7 +1208,7 @@ async def get_rest_area(
     request: Request, store: StoreDep, feature_id: FeatureIdPath
 ) -> RestAreaDetailResponse:
     started_at = perf_counter()
-    item, meta = await _detail(store, DATASET_REST_AREAS, RestAreaOut, feature_id)
+    item, meta = await _rest_area_detail(store, feature_id)
     items, price_freshness = await _attach_rest_area_prices(store, [item])
     food, food_freshness = await _rest_area_food(store, item.feature_id)
     return RestAreaDetailResponse(

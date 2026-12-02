@@ -406,8 +406,11 @@ class _RecordingCollect:
         /,
         *,
         unchanged_since: datetime | None = None,
+        report: Callable[[dict[str, Any]], None] | None = None,
     ) -> list[Any]:
         self.calls.append(unchanged_since)
+        if report is not None:
+            report({"identity_quarantined": 0, "identity_alert": False})
         if unchanged_since is not None and unchanged_since == self.first_page_success_at:
             raise TransportExportUnchanged("/v1/service/exports/fuel-stations", unchanged_since)
         on_collected_at(self.first_page_success_at)
