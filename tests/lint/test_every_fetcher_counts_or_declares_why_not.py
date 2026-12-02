@@ -226,6 +226,8 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: `aiter_paginated_items`가 센다.
 #: 2026-11-29 43 → 44: 두루누비 코스(`fetch_tourapi_durunubi_courses`, ADR-130) — 목록 호출과 코스별
 #: GPX 내려받기를 호출마다 센다.
+#: 2026-12-02 44 그대로: 서울 책방(`fetch_seoul_open_data_bookstores`)이 `seoulgokr` client로
+#: 옮겼다 — 페이지마다 세던 것을 httpx request hook(`_CALLBACK_KEYWORDS`)이 시도마다 센다.
 _EXPECTED_FULLY_COUNTED: int = 44
 
 
@@ -241,6 +243,12 @@ def _module_trees() -> dict[str, ast.Module]:
 #: 헬퍼를 넘기므로, 그 ``helper``를 부른 것으로 센다. 모듈 수준 이름(``ast.Name``)만 받는다 —
 #: attribute(``client.x``)는 receiver를 모르니 넣지 않는다.
 _CALLABLE_FORWARDERS: frozenset[str] = frozenset({"partial"})
+
+#: 이름으로 넘긴 callable을 **요청마다 부르는** keyword — ``httpx.AsyncClient(event_hooks=
+#: {"request": [hook]})``의 ``hook``은 그 client가 보내는 시도마다 불린다. 서울 책방 fetcher가
+#: provider lib 안의 재시도까지 세려고 이 길을 쓴다(라이브러리가 페이지를 안에서 돈다).
+#: 모듈 수준 이름(``ast.Name``)만 받는다.
+_CALLBACK_KEYWORDS: frozenset[str] = frozenset({"event_hooks"})
 
 
 def _called_names(node: ast.AST) -> set[str]:
@@ -266,6 +274,11 @@ def _called_names(node: ast.AST) -> set[str]:
                         names.add(forwarded.id)
             elif isinstance(func, ast.Attribute):
                 names.add(func.attr)
+            for keyword in child.keywords:
+                if keyword.arg in _CALLBACK_KEYWORDS:
+                    names.update(
+                        hook.id for hook in ast.walk(keyword.value) if isinstance(hook, ast.Name)
+                    )
         stack.extend(ast.iter_child_nodes(child))
     return names
 

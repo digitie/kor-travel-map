@@ -222,3 +222,22 @@ def test_dagster_job_installs_the_pinned_visitkorea_for_the_replay_golden() -> N
     by_name = _steps_by_name(workflow["jobs"]["unit"])
     assert len(pyproject) == 1
     assert pin.findall(by_name[name]["run"]) == pyproject
+
+
+@pytest.mark.unit
+def test_dagster_job_installs_the_pinned_seoulgokr_for_the_bookstore_fetcher() -> None:
+    """서울 책방 fetcher 테스트는 실제 ``seoulgokr`` client를 MockTransport로 돈다.
+
+    설치가 빠지면 그 테스트는 ``importorskip``으로 조용히 건너뛴다 — 그래서 CI가 pyproject와
+    **같은 핀**을 dagster 테스트 전에 설치하는지 여기서 고정한다."""
+    pin = re.compile(
+        r"seoulgokr @ git\+https://github\.com/digitie/python-seoulgokr-api\.git@[0-9a-f]{40}"
+    )
+    name = "Install python-datagokr-api (replay golden only)"
+    pyproject = pin.findall(_read("pyproject.toml"))
+    workflow = yaml.safe_load(_read(".github/workflows/ci.yml"))
+    by_name = _steps_by_name(workflow["jobs"]["unit"])
+    steps = list(by_name)
+    assert len(pyproject) == 1
+    assert pin.findall(by_name[name]["run"]) == pyproject
+    assert steps.index(name) < steps.index("Run kor-travel-map-dagster unit tests")

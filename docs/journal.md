@@ -1,3 +1,12 @@
+## 2026-12-02 — 서울 책방 원천 호출을 `seoulgokr` 라이브러리로(소유자 결정, PR 열림)
+
+- 소유자: 서울 열린데이터광장 호출은 python-seoulgokr-api를 쓴다. 라이브러리에 OA-21062(`TbSlibBookstoreInfo`)를 더했고
+  (provider PR#2: `iter_bookstore_pages`, 열 누락 `SeoulBookstoreSchemaError`, 총계 대조 `SeoulBookstoreSnapshotError`),
+  Map은 직접 HTTP·`RESULT.CODE`·`list_total_count`·행 정규화 코드를 지웠다. Map이 남긴 것은 빈 스냅샷 거절과 호출 경계 재시도다.
+- 원천 행(`SeoulBookstore.raw`)을 종전 dialect로 넘겨 feature 신원 불변. 요청 수는 httpx request hook이 센다(라이브러리 재시도 포함).
+- 행동 차이: 총계 전의 `INFO-200`·빈 페이지는 이제 실패(종전은 정상 종료로 봉인 가능), 열 누락은 run 실패, 연결 실패는 라이브러리 3회
+  뒤 Map 경계 1회 더. 배포 이름이 `seoulgokr`라 핀도 그 이름이다 — 핀 정규식 둘을 넓혔다. 핀은 PR#2 head, 머지 뒤 재핀.
+
 ## 2026-12-02 — 공개 상세 `transport_ref`: 공항·철도역·항구의 kor-travel-transport 조회 키(PR #1602, 리뷰 반영)
 
 - ADR-135 §3(Map은 원천 조인 키를 공개 상세에 낸다): transport 기준정보 place의 상세(항공편·주차·역 시간표·운항 시간표)는

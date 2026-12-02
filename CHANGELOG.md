@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-02 — 서울 책방(OA-21062) 원천 호출을 `seoulgokr` 라이브러리로
+
+- **CHANGED (dagster)**: `fetch_seoul_open_data_bookstores`가 `seoulgokr` public client(`iter_bookstore_pages`)를 쓴다.
+  Map 안의 직접 HTTP·`RESULT.CODE`·`list_total_count`·`row` 정규화 코드와 `SeoulOpenDataError`를 지웠다. 빈 스냅샷은
+  `SeoulBookstoreSnapshotEmpty`. 흘리는 행은 원천 행 그대로라 feature 신원은 바뀌지 않는다.
+- **CHANGED (행동)**: 총계 전의 `INFO-200`·빈 페이지, 순회 중 총계 변경은 이제 run 실패다(종전에는 잘린 스냅샷을 정상
+  종료로 봉인할 수 있었다). 열 누락은 `seoulgokr.SeoulBookstoreSchemaError`로 실패한다. 선언 총계 상한 초과는
+  `ProviderPaginationOverrun` 대신 `SeoulBookstoreSnapshotError`.
+- **ADDED (providers extra)**: `seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@9e168f2`(provider PR#2
+  head — 머지 뒤 재핀). 배포 이름이 `seoulgokr`라서 provider 핀 정규식(표면 manifest 생성기·적합성 게이트)이 `python-`
+  접두가 아닌 이름도 읽는다. CI dagster 단계가 같은 핀을 설치한다. `upstream_transient`가 `seoulgokr.SeoulHttpError`
+  (연결 실패, `status_code=0`)를 일시 오류로 본다.
+
 ## 2026-12-02 — 공개 상세 `transport_ref` — 공항·철도역·항구의 kor-travel-transport 조회 키
 
 - 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union, 그 밖의 place·kind는 null):

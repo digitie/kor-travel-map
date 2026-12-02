@@ -183,6 +183,14 @@ providers = [
   # 옮겨가 카탈로그의 링크가 죽어 있었다(provider PR#19). 카탈로그가 틀리면
   # 이 저장소의 변환 수정은 닿지도 못한다.
   "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@00a78dfdba5a1a87d87c5238ef1566621989b1ae",
+  #
+  # ── 서울 열린데이터광장 — 서울 책방 OA-21062(`TbSlibBookstoreInfo`) ─────────
+  # `fetch_seoul_open_data_bookstores`가 public client(`iter_bookstore_pages`)를 쓴다 —
+  # 종전 Map 안의 직접 HTTP·RESULT.CODE·list_total_count 처리를 대체한다(열 누락 drift는
+  # `SeoulBookstoreSchemaError`). `9e168f2`는 provider PR#2 **head**다 — 머지 후 main 머지
+  # SHA로 다시 핀할 것. **배포 이름이 `seoulgokr`다**(저장소 이름과 다르다) — pip는 이름이
+  # 메타데이터와 다른 직접 참조를 거절하므로 `python-seoulgokr-api @`로 쓰면 설치가 실패한다.
+  "seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@9e168f2d217f85aaaacd458cd45e9d15f17f2b75",
   # data.go.kr-standard 6종 + curated fileData 4종은 본 라이브러리 +
   # python-datagokr-api 경유 (ADR-042/T-223b).
 ]
