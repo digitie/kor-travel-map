@@ -86,6 +86,10 @@ from kortravelmap.providers.kor_travel_transport import (
     DATASET_KEY_REST_AREAS,
     KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
 )
+from kortravelmap.providers.rest_area_state_ids import (
+    REST_AREA_CATEGORY,
+    rest_area_state_feature_id,
+)
 
 __all__ = [
     # Protocols
@@ -133,8 +137,6 @@ REST_AREA_SOURCE_ENTITY_TYPE: Final[str] = _REST_AREA_ENTITY_TYPE
 """휴게소 place feature의 ``source_entity_type`` 공개 별칭 — 유가 locator 조회
 (`list_primary_place_locator`) 호출자가 private 상수에 의존하지 않게 한다(#547)."""
 
-REST_AREA_CATEGORY: Final[str] = "06040101"
-"""`PlaceCategoryCode.TRANSPORT_REST_AREA_HIGHWAY_EX` — 고속도로 휴게소."""
 
 # notice kind의 ``Feature.category``는 ADR-023 강제로 8자리 숫자. notice는
 # `NoticeDetail.notice_type`가 진짜 분류 — category는 부차적이므로 PlaceCategory
@@ -385,22 +387,6 @@ def _rest_area_natural_key(item: KrexRestAreaItem) -> str:
     """
     return _REST_AREA_KEY_SEPARATOR.join(
         (value or "").strip().lower() for value in (item.name, item.route_name, item.direction)
-    )
-
-
-def rest_area_state_feature_id(natural_key: str) -> str:
-    """Map 휴게소 **상태**(Valkey) id — ``make_feature_id(bjd_code=None, …, natural_key)``.
-
-    PG 휴게소 place의 ``feature_id``(UUID, ADR-068)와 다른 네임스페이스다(ADR-114 D1 — 상태 id는
-    행정 블록이 실려도 바뀌지 않게 ``bjd_code=None``). PG place는 이 값을 ``transport_ref``에 실어
-    소비자가 지오 검색 없이 상태 상세로 가게 한다(ADR-136).
-    """
-    return make_feature_id(
-        bjd_code=None,
-        kind=FeatureKind.PLACE.value,
-        category=REST_AREA_CATEGORY,
-        source_type=f"{KOR_TRAVEL_TRANSPORT_PROVIDER_NAME}:{DATASET_KEY_REST_AREAS}",
-        source_natural_key=natural_key,
     )
 
 
