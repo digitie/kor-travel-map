@@ -7,7 +7,9 @@
 지원 dataset (ADR-034 8단계 — MOIS-sibling):
 
 - ``krforest_recreation_forests`` (place) — ``recreation_forests_to_bundles``,
-  provider ``travel.standard_recreation_forests()``.
+  provider ``python-datagokr-api`` ``recreation_forest.iter_file_pages()``(전국휴양림표준데이터
+  15013111 포털 공개 파일, 서비스키 없음). 종전 krforest Open API 경로가 운영 키 403이라
+  옮겼다(2026-12-02). dataset key·provider 신원은 ``python-krforest-api`` 그대로다.
 - ``krforest_arboretums`` (place) — ``arboretums_to_bundles``,
   provider ``travel.recreation_forest_arboretums()`` (SHP file).
 
@@ -172,26 +174,31 @@ def _maki_for(category: str) -> str:
 
 @runtime_checkable
 class RecreationForestItem(Protocol):
-    """전국자연휴양림표준데이터 1 row 입력 shape (``StandardRecreationForest``).
+    """전국휴양림표준데이터(15013111) 공개 파일 1행 입력 shape (``PublicRecreationForest``).
 
-    ``python-krforest-api``의 ``travel.standard_recreation_forests()`` 결과 model이
-    본 Protocol을 만족한다(필드명 동일). 좌표는 WGS84 ``float``.
+    ``python-datagokr-api``의 ``DataGoKrClient.recreation_forest.iter_file_pages()`` 결과
+    model이 본 Protocol을 만족한다(필드명 동일 — 원천 컬럼 소문자). 좌표는 WGS84 ``float``.
+
+    종전에는 ``python-krforest-api``의 Open API 경로(``tn_pubr_public_rcrfrst_api``,
+    ``StandardRecreationForest``)였다. 그 API가 운영 키로 403이 되어(2026-12-02) 서비스키 없는
+    포털 공개 파일로 옮겼다. dataset key·provider 신원(``python-krforest-api``)은 레지스트리
+    신원이자 ``feature_id`` 입력이라 그대로 둔다.
     """
 
-    name: str | None
-    """휴양림명 (``Feature.name``)."""
+    rcrfrst_nm: str | None
+    """휴양림명 (``Feature.name``, 자연키)."""
 
-    sido_name: str | None
-    """시도명 (자연키 파생 보조)."""
+    ctprvn_nm: str | None
+    """시도명 (자연키)."""
 
-    forest_type: str | None
-    """휴양림 구분(국립/공립/사립 등) — ``facility_info``에 보존."""
+    rcrfrst_type: str | None
+    """휴양림구분(국유림·공유림·사유림) — ``facility_info.forest_type``에 보존."""
 
-    address: str | None
-    """소재지 주소 (``Feature.address.road``)."""
+    rdnmadr: str | None
+    """소재지도로명주소 (``Feature.address.road``). 이 dataset에는 지번주소가 없다."""
 
-    phone_number: str | None
-    """전화번호 (``PlaceDetail.phones``)."""
+    telephone_number: str | None
+    """휴양림전화번호 (``PlaceDetail.phones``)."""
 
     homepage_url: str | None
     """홈페이지 (``PlaceDetail.facility_info``)."""
@@ -202,20 +209,21 @@ class RecreationForestItem(Protocol):
     longitude: float | None
     """경도 (WGS84)."""
 
-    institution_code: str | None
-    """제공기관코드 — 안정 식별자(``source_entity_id``). 없으면 name::sido 파생."""
+    instt_code: str | None
+    """제공기관코드 — **휴양림 식별자가 아니다**(2026-12-02 실측 186행에 고유 120개, 한 코드가
+    최대 25행). 자연키로 쓰지 않고 ``raw_data.institution_code``에만 남긴다."""
 
     # -- 방문 안내(ADR-126 — ``facility_info.visitor_info``) --
-    capacity: str | None
-    """수용 인원 원문."""
-    entrance_fee: str | None
+    aceptnc_co: int | None
+    """수용인원수."""
+    admfee: str | None
     """입장료 원문."""
-    accommodation_available: str | None
-    """숙박 가능 여부 원문(``Y``/``N``)."""
-    main_facilities: str | None
-    """주요 시설 원문."""
-    reference_date: str | None
-    """데이터 기준일 원문(``YYYY-MM-DD``)."""
+    stayng_posbl_yn: str | None
+    """숙박가능여부 원문(``Y``/``N``)."""
+    main_fclty_nm: str | None
+    """주요시설명 원문."""
+    reference_date: date | None
+    """데이터기준일자."""
 
     raw: Any
     """provider 원천 dict (``SourceRecord.raw_data``의 ``provider_raw``로 보존)."""
@@ -393,7 +401,7 @@ def _build_place_bundle(
     """공통 place ``FeatureBundle`` 조립(휴양림/수목원 공용).
 
     ``admin_evidence``는 수목원(arboretums)에서만 채워진다 — 휴양림 payload에는 행정코드
-    필드 자체가 없다(원천 ``StandardRecreationForest``의 유일한 코드는 제공기관코드다).
+    필드 자체가 없다(원천 ``PublicRecreationForest``의 유일한 코드는 제공기관코드다).
     """
     payload_hash = make_payload_hash(raw_data)
     source_record_key = make_source_record_key(
@@ -1036,16 +1044,24 @@ async def mountain_trail_courses_to_bundles(
 # -- 단일 변환 ------------------------------------------------------------
 
 
-#: 휴양림 표준데이터의 방문 안내 필드 — ``raw_data``에도 이 이름 그대로 남는다(replay가
-#: ``StandardRecreationForest``로 되살린다).
-_FOREST_VISITOR_FIELDS: Final[tuple[str, ...]] = (
-    "capacity",
-    "entrance_fee",
-    "accommodation_available",
-    "main_facilities",
-    "reference_date",
-)
 _FOREST_ATTRIBUTION: Final[str] = "공공데이터포털 전국휴양림표준데이터"
+
+
+def _forest_visitor_raw(item: RecreationForestItem) -> dict[str, str]:
+    """방문 안내 원문 → ``raw_data`` 키(종전 krforest 이름 그대로 — 저장 형태를 바꾸지 않는다).
+
+    값 없는 키는 두지 않는다 — 이 기능 전 원본과 payload hash가 같게(ADR-126).
+    """
+    values = {
+        "capacity": str(item.aceptnc_co) if item.aceptnc_co is not None else None,
+        "entrance_fee": item.admfee,
+        "accommodation_available": item.stayng_posbl_yn,
+        "main_facilities": item.main_fclty_nm,
+        "reference_date": (
+            item.reference_date.isoformat() if item.reference_date is not None else None
+        ),
+    }
+    return {key: value for key, value in values.items() if value is not None}
 
 
 def _yes_no(value: str | None) -> bool | None:
@@ -1057,23 +1073,16 @@ def _yes_no(value: str | None) -> bool | None:
     return None
 
 
-def _iso_date(value: str | None) -> date | None:
-    try:
-        return date.fromisoformat((value or "").strip()[:10])
-    except ValueError:
-        return None
-
-
 def _forest_visitor_info(item: RecreationForestItem) -> PlaceVisitorInfo:
     """휴양림 표준데이터 1행 → 방문 안내(원문 그대로)."""
     return PlaceVisitorInfo(
         source="krforest_recreation_forest",
         attribution=_FOREST_ATTRIBUTION,
-        reference_date=_iso_date(item.reference_date),
-        fee_text=clean_text(item.entrance_fee),
-        facilities=clean_text(item.main_facilities),
-        capacity=clean_text(item.capacity),
-        accommodation_available=_yes_no(item.accommodation_available),
+        reference_date=item.reference_date,
+        fee_text=clean_text(item.admfee),
+        facilities=clean_text(item.main_fclty_nm),
+        capacity=str(item.aceptnc_co) if item.aceptnc_co is not None else None,
+        accommodation_available=_yes_no(item.stayng_posbl_yn),
     )
 
 
@@ -1084,34 +1093,36 @@ async def _recreation_forest_to_bundle(
     reverse_geocoder: ReverseGeocoder | None,
     address_resolver: AddressResolver | None,
 ) -> FeatureBundle:
-    name = item.name or ""
+    name = item.rcrfrst_nm or ""
     coord = _coord_of(item.latitude, item.longitude)
-    road_text = normalize_korean_text(item.address)
+    road_text = normalize_korean_text(item.rdnmadr)
     address, _reverse_geo, _reverse_attempted = await _resolve_address(
         coord=coord,
         road_text=road_text,
         reverse_geocoder=reverse_geocoder,
         address_resolver=address_resolver,
     )
-    natural_key = item.institution_code or _derived_key(name, item.sido_name)
+    # 자연키는 항상 ``휴양림명::시도명``이다. 제공기관코드(``instt_code``)는 휴양림 여러 곳이
+    # 공유하므로 키로 쓰면 서로 다른 휴양림이 한 feature로 합쳐진다. Open API 시절에도 그 값은
+    # 늘 비어 있어(파서가 ``insttCode``를 읽지 않았다) prod 183개 키가 전부 이 형태였다 —
+    # 키 규칙을 바꾸지 않고 그 사실을 고정한다.
+    natural_key = _derived_key(name, item.ctprvn_nm)
+    # raw_data 키 이름은 종전(krforest ``StandardRecreationForest``) 그대로 둔다 — 저장된
+    # source record와 같은 모양이라 값이 같으면 payload hash도 같다.
     raw_data: dict[str, Any] = {
-        "name": item.name,
-        "sido_name": item.sido_name,
-        "forest_type": item.forest_type,
-        "address": item.address,
-        "phone_number": item.phone_number,
+        "name": item.rcrfrst_nm,
+        "sido_name": item.ctprvn_nm,
+        "forest_type": item.rcrfrst_type,
+        "address": item.rdnmadr,
+        "phone_number": item.telephone_number,
         "homepage_url": item.homepage_url,
         "latitude": str(item.latitude) if item.latitude is not None else None,
         "longitude": str(item.longitude) if item.longitude is not None else None,
-        "institution_code": item.institution_code,
+        "institution_code": item.instt_code,
+        **_forest_visitor_raw(item),
     }
-    # 값 없는 방문 안내 키는 raw에 두지 않는다 — 이 기능 전 원본과 payload hash가 같게(ADR-126).
-    for field_name in _FOREST_VISITOR_FIELDS:
-        value = getattr(item, field_name, None)
-        if value is not None:
-            raw_data[field_name] = value
     facility_info: dict[str, Any] = {
-        "forest_type": normalize_korean_text(item.forest_type),
+        "forest_type": normalize_korean_text(item.rcrfrst_type),
         "homepage_url": item.homepage_url,
         VISITOR_INFO_KEY: _forest_visitor_info(item),
     }
@@ -1124,10 +1135,10 @@ async def _recreation_forest_to_bundle(
         place_kind=RECREATION_FOREST_PLACE_KIND,
         coord=coord,
         address=address,
-        phone=item.phone_number,
+        phone=item.telephone_number,
         facility_info=facility_info,
         raw_data=raw_data,
-        raw_address=item.address,
+        raw_address=item.rdnmadr,
         fetched_at=fetched_at,
     )
 
@@ -1209,8 +1220,8 @@ async def recreation_forests_to_bundles(
     """전국자연휴양림표준데이터 items → ``list[FeatureBundle]`` (place, ADR-034 8단계).
 
     각 bundle은 휴양림 place Feature(category 03030000) + SourceRecord + PRIMARY
-    SourceLink. ``feature_id``/``source_record_key``는 결정적(ADR-009). 안정키
-    ``institution_code``가 없으면 ``name::sido`` 파생키를 쓴다.
+    SourceLink. ``feature_id``/``source_record_key``는 결정적(ADR-009). 원천에 휴양림 고유
+    번호가 없어 자연키는 항상 ``휴양림명::시도명``이다(제공기관코드는 공유 값이라 쓰지 않는다).
     """
     geocoder = (
         cached_reverse_geocoder(reverse_geocoder)

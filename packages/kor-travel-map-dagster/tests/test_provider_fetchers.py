@@ -28,6 +28,7 @@ from kortravelmap.dagster.provider_fetchers import (
     fetch_knps_point_records,
     fetch_kor_travel_concierge_youtube_features,
     fetch_krforest_arboretums,
+    fetch_krforest_landslide_forecast_issues,
     fetch_krforest_recreation_forests,
     fetch_krheritage_events,
     fetch_krheritage_items,
@@ -233,6 +234,7 @@ class _FakeDataGoKrClient:
             [_park_row("1", "가공원"), _park_row("2", "나공원")]
         )
         self.rural_experience_village = _FakeStandardFileService([object(), object()])
+        self.recreation_forest = _FakeStandardFileService([object(), object()])
         _FakeDataGoKrClient.instances.append(self)
 
     async def aclose(self) -> None:
@@ -836,7 +838,7 @@ class _FakeForestTravel:
         self._page_size_override = page_size_override
         self.page_calls: list[int] = []
 
-    async def standard_recreation_forests(
+    async def landslide_forecast_issues(
         self, *, page_no: int = 1, num_of_rows: int = 10, **_kwargs: Any
     ) -> _FakeForestPage:
         self.page_calls.append(page_no)
@@ -883,6 +885,9 @@ class _FakeForestClient:
             declared_total=type(self).declared_total,
             page_size_override=type(self).page_size_override,
         )
+        # 페이지 API를 쓰는 krforest dataset은 이제 산사태 예보발령뿐이다(휴양림은 datagokr 공개
+        # 파일로 옮겼다) — 같은 대역이 ``safety`` 표면도 맡는다.
+        self.safety = self.travel
         _FakeForestClient.instances.append(self)
 
     async def aclose(self) -> None:
@@ -909,15 +914,15 @@ def _install_fake_krforest(
     return _FakeForestClient
 
 
-def test_krforest_recreation_forests_raises_when_credential_missing() -> None:
+def test_krforest_landslide_raises_when_credential_missing() -> None:
     settings = KorTravelMapSettings(data_go_kr_service_key=None)
 
-    agen = fetch_krforest_recreation_forests(settings)
+    agen = fetch_krforest_landslide_forecast_issues(settings)
     with pytest.raises(ProviderCredentialMissing):
         asyncio.run(agen.__anext__())
 
 
-def test_krforest_recreation_forests_fetch_yields_and_closes(
+def test_krforest_paged_fetch_yields_and_closes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = _install_fake_krforest(
@@ -925,7 +930,7 @@ def test_krforest_recreation_forests_fetch_yields_and_closes(
     )
     settings = KorTravelMapSettings(data_go_kr_service_key=SecretStr("forest-key"))
 
-    records = asyncio.run(_acollect(fetch_krforest_recreation_forests(settings)))
+    records = asyncio.run(_acollect(fetch_krforest_landslide_forecast_issues(settings)))
 
     assert len(records) == 2
     client = fake.instances[0]
@@ -933,7 +938,28 @@ def test_krforest_recreation_forests_fetch_yields_and_closes(
     assert client.closed is True
 
 
-def test_krforest_recreation_forests_walks_every_page() -> None:
+def test_krforest_recreation_forests_no_longer_need_a_service_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """휴양림은 datagokr 공개 파일이다 — 키가 없어도 받고, krforest client를 열지 않는다.
+
+    Open API ``tn_pubr_public_rcrfrst_api``는 Map 운영 키·krforest 라이브러리 키 둘 다 403이었다
+    (2026-12-02).
+    """
+    forest = _install_fake_krforest(monkeypatch, forests=[object()], arboretums=[])
+    fake = _install_fake_datagokr(monkeypatch)
+
+    settings = KorTravelMapSettings(data_go_kr_service_key=None)
+
+    records = asyncio.run(_acollect(fetch_krforest_recreation_forests(settings)))
+
+    assert len(records) == 2
+    assert forest.instances == []
+    assert fake.instances[0].recreation_forest.file_reads == 1
+    assert fake.instances[0].recreation_forest.pages == []
+
+
+def test_krforest_paged_fetch_walks_every_page() -> None:
     """선언 건수가 여러 페이지면 전부 걷는다 — 첫 페이지에서 멈추지 않는다."""
 
     forests = [object() for _ in range(7)]
@@ -943,7 +969,7 @@ def test_krforest_recreation_forests_walks_every_page() -> None:
             monkeypatch, forests=forests, arboretums=[], page_size_override=3
         )
         settings = KorTravelMapSettings(data_go_kr_service_key=SecretStr("forest-key"))
-        records = asyncio.run(_acollect(fetch_krforest_recreation_forests(settings)))
+        records = asyncio.run(_acollect(fetch_krforest_landslide_forecast_issues(settings)))
         assert fake.instances[0].travel.page_calls == [1, 2, 3]
         return records
 
@@ -955,7 +981,7 @@ def test_krforest_recreation_forests_walks_every_page() -> None:
     assert len(records) == 7
 
 
-def test_krforest_recreation_forests_refuses_to_walk_past_the_ceiling(
+def test_krforest_paged_fetch_refuses_to_walk_past_the_ceiling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """상한을 넘기면 **조용히 자르지 않고** 실패한다.
@@ -976,7 +1002,7 @@ def test_krforest_recreation_forests_refuses_to_walk_past_the_ceiling(
     settings = KorTravelMapSettings(data_go_kr_service_key=SecretStr("forest-key"))
 
     with pytest.raises(ProviderPaginationOverrun):
-        asyncio.run(_acollect(fetch_krforest_recreation_forests(settings)))
+        asyncio.run(_acollect(fetch_krforest_landslide_forecast_issues(settings)))
 
 
 def test_krforest_arboretums_fetch_yields_and_closes(
@@ -1372,6 +1398,8 @@ def test_khoa_real_exception_contract_matches_default_retry_predicate() -> None:
         # 도시공원·농어촌체험휴양마을 공개 파일(15012890·15013113, ADR-132).
         (fetch_standard_city_parks, "city_park", 2),
         (fetch_standard_rural_experience_villages, "rural_experience_village", 2),
+        # 휴양림 공개 파일(15013111) — Open API는 운영 키 403(2026-12-02).
+        (fetch_krforest_recreation_forests, "recreation_forest", 2),
     ],
 )
 def test_standard_files_are_keyless_and_close(
@@ -1396,6 +1424,8 @@ def test_standard_files_are_keyless_and_close(
     [
         (fetch_standard_museums, "museum_art"),
         (fetch_standard_tourist_attractions, "tourist_attraction"),
+        # 휴양림명::시도명이 같은 행이 4쌍(2026-12-02) — 나중 행이 덮으므로 순서를 고정한다.
+        (fetch_krforest_recreation_forests, "recreation_forest"),
     ],
 )
 def test_standard_museum_tourist_files_yield_in_canonical_order(
@@ -1471,6 +1501,7 @@ def test_standard_parking_file_duplicate_numbers_pick_one_row_deterministically(
         (fetch_standard_tourist_attractions, "tourist_attraction"),
         (fetch_standard_city_parks, "city_park"),
         (fetch_standard_rural_experience_villages, "rural_experience_village"),
+        (fetch_krforest_recreation_forests, "recreation_forest"),
     ],
 )
 @pytest.mark.parametrize(("rows", "declared"), [(3, 1393), (0, 0), (0, 274)])
@@ -1837,7 +1868,7 @@ def test_krforest_first_page_nodata_is_a_failure_not_an_empty_success(
     settings = KorTravelMapSettings(data_go_kr_service_key=SecretStr("forest-key"))
 
     with pytest.raises(_FakeForestNoDataError):
-        asyncio.run(_acollect(fetch_krforest_recreation_forests(settings)))
+        asyncio.run(_acollect(fetch_krforest_landslide_forecast_issues(settings)))
     assert fake.instances[0].closed is True
 
 
@@ -1852,7 +1883,7 @@ def test_krforest_nodata_after_the_first_page_is_a_normal_end(
     )
     settings = KorTravelMapSettings(data_go_kr_service_key=SecretStr("forest-key"))
 
-    records = asyncio.run(_acollect(fetch_krforest_recreation_forests(settings)))
+    records = asyncio.run(_acollect(fetch_krforest_landslide_forecast_issues(settings)))
 
     assert len(records) == 3
 
@@ -1875,3 +1906,70 @@ async def test_visitkorea_stalled_pagination_is_caught_at_the_call_site(
 
     with pytest.raises(ProviderPaginationStalled):
         await _acollect(fetch_visitkorea_festivals(settings))
+
+
+#: 2026-12-02 전국휴양림표준데이터(15013111) 공개 파일 실측 행 두 개(원문 그대로).
+_RECREATION_FOREST_FILE_ROWS: tuple[dict[str, str], ...] = (
+    {
+        "REFERENCE_DATE": "2026-11-10", "LONGITUDE": "127.742503", "RCRFRST_AR": "808043",
+        "RDNMADR": "강원특별자치도 춘천시 동산면 종자리로 224-104",
+        "TELEPHONE_NUMBER": "033-264-1156", "ADMFEE": "0",
+        "INSTITUTION_NM": "강원특별자치도 춘천시청", "INSTT_NM": "강원특별자치도 춘천시",
+        "RCRFRST_TYPE": "공유림", "STAYNG_POSBL_YN": "Y", "INSTT_CODE": "4181000",
+        "HOMEPAGE_URL": "https://www.foresttrip.go.kr/indvz/main.do?hmpgId=ID02030125",
+        "RCRFRST_NM": "춘천숲자연휴양림", "ACEPTNC_CO": "100", "LATITUDE": "37.747732",
+        "MAIN_FCLTY_NM": "숲속의집+산림휴양관+글램핑장+야영장", "CTPRVN_NM": "강원특별자치도",
+    },
+    {
+        "REFERENCE_DATE": "2026-09-15", "LONGITUDE": "126.5022987644", "RCRFRST_AR": "561867",
+        "RDNMADR": "전남광주통합특별시 함평군 대동면 학동로 1398-77", "TELEPHONE_NUMBER": "",
+        "ADMFEE": "(성수기: 3~11월)성인5000원", "INSTITUTION_NM": "함평군청 산림공원과",
+        "INSTT_NM": "전남광주통합특별시 함평군", "RCRFRST_TYPE": "국유림",
+        "STAYNG_POSBL_YN": "N", "INSTT_CODE": "5885000",
+        "HOMEPAGE_URL": "https://www.hampyeong.go.kr/ecopark/", "RCRFRST_NM": "함평자연생태공원",
+        "ACEPTNC_CO": "", "LATITUDE": "35.1356813503",
+        "MAIN_FCLTY_NM": "과학관+나비곤충표본전시관+식물관", "CTPRVN_NM": "전남광주통합특별시",
+    },
+)
+
+
+async def test_recreation_forest_file_rows_load_through_the_real_provider_model() -> None:
+    """실물 ``datagokr.models.PublicRecreationForest``가 변환 Protocol을 만족하고 값이 맞게 간다.
+
+    Open API 시절 krforest 파서는 전화(``phoneNumber``)·주요시설(``mstrFclty``)을 명세와 다른
+    이름으로 읽어 늘 비었다. 파일 컬럼(``TELEPHONE_NUMBER``·``MAIN_FCLTY_NM``)은 실제로 채워진다.
+    자연키는 휴양림명::시도명, raw_data 키 이름은 종전 그대로다.
+    """
+    models = pytest.importorskip("datagokr.models")
+    from kortravelmap.providers.krforest import (
+        RecreationForestItem,
+        recreation_forests_to_bundles,
+    )
+
+    items = [
+        models.PublicRecreationForest.model_validate(
+            {**{key.lower(): value for key, value in row.items()}, "raw": dict(row)}
+        )
+        for row in _RECREATION_FOREST_FILE_ROWS
+    ]
+    assert all(isinstance(item, RecreationForestItem) for item in items)
+
+    chuncheon, hampyeong = await recreation_forests_to_bundles(
+        items, fetched_at=datetime(2026, 12, 2, tzinfo=timezone(timedelta(0)))
+    )
+
+    assert chuncheon.source_record.source_entity_id == "춘천숲자연휴양림::강원특별자치도"
+    assert chuncheon.source_record.provider == "python-krforest-api"
+    assert chuncheon.feature.detail.phones == ["033-264-1156"]  # type: ignore[union-attr]
+    raw = chuncheon.source_record.raw_data
+    assert raw["phone_number"] == "033-264-1156"
+    assert raw["institution_code"] == "4181000"
+    assert raw["latitude"] == "37.747732"
+    assert raw["capacity"] == "100"
+    assert raw["reference_date"] == "2026-11-10"
+    info = chuncheon.feature.detail.facility_info["visitor_info"]  # type: ignore[union-attr]
+    assert info["facilities"] == "숲속의집+산림휴양관+글램핑장+야영장"
+    assert info["accommodation_available"] is True
+    assert hampyeong.feature.detail.phones == []  # type: ignore[union-attr]
+    assert "capacity" not in hampyeong.source_record.raw_data
+    assert hampyeong.source_record.raw_data["phone_number"] is None

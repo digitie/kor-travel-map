@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-02 — 휴양림을 서비스키 없는 표준데이터 공개 파일로(krforest Open API 403)
+
+- `feature_place_krforest_recreation_forests`의 원천을 krforest Open API `tn_pubr_public_rcrfrst_api`(Map 운영 키·
+  라이브러리 키 모두 403 — 적재가 매번 실패)에서 python-datagokr-api의 전국휴양림표준데이터(15013111) **포털 공개
+  파일**로 옮긴다. 서비스키 요구를 없앴다. 다른 표준데이터 공개 파일과 같은 검산·형식 변경 감지·파일 단위 재시도.
+- 신원 불변: dataset key·provider(`python-krforest-api`)·자연키 `휴양림명::시도명` 그대로라 prod 183개 중 182개 키가
+  같은 `feature_id`로 이어진다(남은 1개는 이미 이름이 바뀐 낡은 행). 제공기관코드(`INSTT_CODE`, 휴양림 여러 곳이 공유)는
+  자연키로 쓰지 않는다.
+- 값 변화: 전화(`TELEPHONE_NUMBER`)와 방문 안내(주요시설·수용인원·입장료·숙박·기준일)가 처음으로 채워진다 — 옛 파서가
+  명세와 다른 이름을 읽어 늘 비어 있었다. `raw_data` 키 이름은 종전 그대로. 자세히는 `docs/etl/forest-feature-etl.md` §2.1.
+- python-datagokr-api 핀은 PR#28 head(`bc816da`) — **main 머지 커밋으로 재핀해야 한다**. 이 핀은 PR#27(형식 변경 감지)도 들인다.
+
 ## 2026-12-02 — 위키백과 보조 안내: 원천 형식 변경 감지(Wikipedia-API 범위 재검토)
 
 - Map Dagster `place_wikipedia_supplements`가 Wikimedia 응답의 키가 사라지거나 모양이 바뀌면 조용히 후보 0건·거리 0m·"Wikidata

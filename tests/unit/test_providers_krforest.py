@@ -1,7 +1,8 @@
 """``test_providers_krforest`` — 산림청 휴양림/수목원 → FeatureBundle (T-RV-53a).
 
 범위: ``recreation_forests_to_bundles`` / ``arboretums_to_bundles`` happy path,
-좌표 nullable, 파생 자연키(institution_code 없음), place 카테고리/place_kind,
+좌표 nullable, 휴양림 자연키(항상 ``휴양림명::시도명`` — 제공기관코드는 키가 아니다),
+place 카테고리/place_kind,
 결정성, SourceLink PRIMARY, ReverseGeocoder bjd 보강.
 """
 
@@ -10,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -54,22 +55,22 @@ def forest_trails_to_bundles(items: Iterable[Any], **kwargs: Any) -> list[Featur
 
 @dataclass(frozen=True)
 class _Forest:
-    """``RecreationForestItem`` Protocol 만족 fixture."""
+    """``RecreationForestItem`` 만족 fixture(datagokr ``PublicRecreationForest`` 필드명)."""
 
-    name: str | None
-    sido_name: str | None
-    forest_type: str | None
-    address: str | None
-    phone_number: str | None
+    rcrfrst_nm: str | None
+    ctprvn_nm: str | None
+    rcrfrst_type: str | None
+    rdnmadr: str | None
+    telephone_number: str | None
     homepage_url: str | None
     latitude: float | None
     longitude: float | None
-    institution_code: str | None
-    capacity: str | None = None
-    entrance_fee: str | None = None
-    accommodation_available: str | None = None
-    main_facilities: str | None = None
-    reference_date: str | None = None
+    instt_code: str | None
+    aceptnc_co: int | None = None
+    admfee: str | None = None
+    stayng_posbl_yn: str | None = None
+    main_fclty_nm: str | None = None
+    reference_date: date | None = None
     raw: Any = field(default_factory=dict)
 
 
@@ -104,27 +105,27 @@ class _Trail:
 
 
 _FOREST_1 = _Forest(
-    name="유명산자연휴양림",
-    sido_name="경기도",
-    forest_type="국립",
-    address="경기도 가평군 설악면 유명산길 79-53",
-    phone_number="031-589-5487",
+    rcrfrst_nm="유명산자연휴양림",
+    ctprvn_nm="경기도",
+    rcrfrst_type="국유림",
+    rdnmadr="경기도 가평군 설악면 유명산길 79-53",
+    telephone_number="031-589-5487",
     homepage_url="https://www.foresttrip.go.kr",
     latitude=37.6042,
     longitude=127.4831,
-    institution_code="KFS-0001",
+    instt_code="1400000",
 )
 
 _FOREST_NO_CODE = _Forest(
-    name="대관령자연휴양림",
-    sido_name="강원특별자치도",
-    forest_type="국립",
-    address="강원특별자치도 강릉시 성산면 대관령옛길 999",
-    phone_number=None,
+    rcrfrst_nm="대관령자연휴양림",
+    ctprvn_nm="강원특별자치도",
+    rcrfrst_type="국유림",
+    rdnmadr="강원특별자치도 강릉시 성산면 대관령옛길 999",
+    telephone_number=None,
     homepage_url=None,
     latitude=None,
     longitude=None,
-    institution_code=None,  # 파생키 name::sido
+    instt_code=None,
 )
 
 _ARB_1 = _Arb(
@@ -310,7 +311,8 @@ def test_forest_route_identity_ignores_reverse_geocoder_bjd() -> None:
 def test_recreation_forest_bundle_per_item_and_order() -> None:
     bundles = recreation_forests_to_bundles([_FOREST_1, _FOREST_NO_CODE], fetched_at=_now())
     assert len(bundles) == 2
-    assert bundles[0].source_record.source_entity_id == "KFS-0001"
+    # 제공기관코드가 있어도 자연키는 휴양림명::시도명이다(prod 저장 키와 같은 규칙).
+    assert bundles[0].source_record.source_entity_id == "유명산자연휴양림::경기도"
 
 
 @pytest.mark.unit
@@ -330,7 +332,7 @@ def test_recreation_forest_feature_fields() -> None:
     assert detail.place_kind == "recreation_forest"  # type: ignore[union-attr]
     assert detail.phones == ["031-589-5487"]  # type: ignore[union-attr]
     assert (  # forest_type가 facility_info에 보존
-        detail.facility_info["forest_type"] == "국립"  # type: ignore[union-attr]
+        detail.facility_info["forest_type"] == "국유림"  # type: ignore[union-attr]
     )
     assert feature.feature_id.startswith("f_global_p_")
 
@@ -338,7 +340,7 @@ def test_recreation_forest_feature_fields() -> None:
 @pytest.mark.unit
 def test_recreation_forest_derived_key_when_no_institution_code() -> None:
     bundle = recreation_forests_to_bundles([_FOREST_NO_CODE], fetched_at=_now())[0]
-    # institution_code 없음 → name::sido 파생키.
+    # 제공기관코드 없음 → 같은 name::sido 키.
     assert bundle.source_record.source_entity_id == "대관령자연휴양림::강원특별자치도"
     assert bundle.feature.coord is None
     assert bundle.feature.feature_id.startswith("f_global_p_")
@@ -365,7 +367,12 @@ def test_source_record_provider_and_dataset() -> None:
     assert source.provider == "python-krforest-api"
     assert source.dataset_key == DATASET_KEY_RECREATION_FORESTS
     assert source.source_entity_type == "recreation_forest"
-    assert source.raw_data["institution_code"] == "KFS-0001"
+    # raw_data 키 이름은 종전(krforest) 그대로 — 제공기관코드는 값으로만 남는다.
+    assert source.raw_data["institution_code"] == "1400000"
+    assert source.raw_data["name"] == "유명산자연휴양림"
+    assert source.raw_data["sido_name"] == "경기도"
+    assert source.raw_data["phone_number"] == "031-589-5487"
+    assert source.raw_data["latitude"] == "37.6042"
 
 
 @pytest.mark.unit
@@ -581,11 +588,11 @@ def test_recreation_forest_visitor_info_keeps_fee_and_facilities() -> None:
     """입장료·주요시설·수용인원·숙박을 버리지 않는다(ADR-126)."""
     item = replace(
         _FOREST_1,
-        entrance_fee="어른 1,000원<br>청소년 600원",
-        main_facilities="숲속의집, 산책로",
-        capacity="2000",
-        accommodation_available="Y",
-        reference_date="2026-05-31",
+        admfee="어른 1,000원<br>청소년 600원",
+        main_fclty_nm="숲속의집, 산책로",
+        aceptnc_co=2000,
+        stayng_posbl_yn="Y",
+        reference_date=date(2026, 5, 31),
     )
     bundle = recreation_forests_to_bundles([item], fetched_at=_now())[0]
     info = bundle.feature.detail.facility_info["visitor_info"]  # type: ignore[union-attr]
@@ -598,8 +605,51 @@ def test_recreation_forest_visitor_info_keeps_fee_and_facilities() -> None:
         "capacity": "2000",
         "accommodation_available": True,
     }
-    # replay가 되살릴 수 있게 원천 필드 이름 그대로 raw_data에 남는다.
-    assert bundle.source_record.raw_data["entrance_fee"] == "어른 1,000원<br>청소년 600원"
+    # raw_data에는 종전 krforest 키 이름으로 원문이 남는다.
+    raw = bundle.source_record.raw_data
+    assert raw["entrance_fee"] == "어른 1,000원<br>청소년 600원"
+    assert raw["main_facilities"] == "숲속의집, 산책로"
+    assert raw["capacity"] == "2000"
+    assert raw["accommodation_available"] == "Y"
+    assert raw["reference_date"] == "2026-05-31"
+
+
+@pytest.mark.unit
+def test_recreation_forest_feature_id_inputs_match_the_stored_rule() -> None:
+    """원천을 공개 파일로 바꿔도 ``feature_id`` 입력은 그대로다.
+
+    prod 저장분(2026-12-02 읽기 전용 확인, 183개)은 provider ``python-krforest-api``·dataset
+    ``krforest_recreation_forests``·자연키 ``휴양림명::시도명``으로 만들어졌다.
+    """
+    from kortravelmap.core.ids import make_feature_id
+
+    bundle = recreation_forests_to_bundles(
+        [_FOREST_1], fetched_at=_now(), reverse_geocoder=_rg("4182031000")
+    )[0]
+    assert bundle.feature.feature_id == make_feature_id(
+        bjd_code="4182031000",
+        kind=FeatureKind.PLACE.value,
+        category=RECREATION_FOREST_CATEGORY,
+        source_type="python-krforest-api:krforest_recreation_forests",
+        source_natural_key="유명산자연휴양림::경기도",
+    )
+    assert bundle.source_record.provider == "python-krforest-api"
+
+
+@pytest.mark.unit
+def test_recreation_forests_sharing_a_provider_code_stay_separate() -> None:
+    """제공기관코드는 휴양림 여러 곳이 공유한다(2026-12-02 실측 고유 120개/186행).
+
+    그 코드를 키로 쓰면 서로 다른 휴양림이 한 feature로 합쳐진다 — 키는 이름·시도다.
+    """
+    other = replace(
+        _FOREST_1, rcrfrst_nm="중미산자연휴양림", rdnmadr="경기도 양평군 옥천면 중미산로 1152"
+    )
+    first, second = recreation_forests_to_bundles([_FOREST_1, other], fetched_at=_now())
+    assert first.source_record.raw_data["institution_code"] == "1400000"
+    assert second.source_record.raw_data["institution_code"] == "1400000"
+    assert first.feature.feature_id != second.feature.feature_id
+    assert second.source_record.source_entity_id == "중미산자연휴양림::경기도"
 
 
 @pytest.mark.unit

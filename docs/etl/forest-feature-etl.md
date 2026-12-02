@@ -32,13 +32,63 @@
 
 | dataset_key | provider client/model | feature/detail |
 |-------------|---------------------|----------------|
-| `krforest_recreation_forests` | `travel.recreation_forests()` | `place`, `place_kind="recreation_forest"` |
+| `krforest_recreation_forests` | **`python-datagokr-api`** `DataGoKrClient().recreation_forest.iter_file_pages()` / `PublicRecreationForest` — 전국휴양림표준데이터 [`15013111`](https://www.data.go.kr/data/15013111/standard.do) 포털 공개 파일(서비스키 없음). §2.1 | `place`, `place_kind="recreation_forest"` |
 | `krforest_arboretums` | `travel.arboretums()` | `place`, `place_kind="arboretum"` |
 | `krforest_mountain_trails` | `travel.forest_trail_file_features()` / `ForestSpatialFeature` (`PBD0000041`) | LineString/MultiLineString → `route` (C05A 구현) |
 | `krforest_dulle_trails` | `travel.dulle_trail_features()` / `ForestSpatialFeature` (`PBD0000031`) | LineString/MultiLineString → `route` (C05A 구현) |
 | `krforest_mountain_weather` _(C05B)_ | data.go.kr [`15084696`](https://www.data.go.kr/data/15084696/openapi.do), `1400377/mtweather/mountListSearch` | 관측소 anchor + `WeatherValue`, `observed` |
 | `krforest_wildfire_risk_forecast` _(C05C)_ | data.go.kr [`15084817`](https://www.data.go.kr/data/15084817/openapi.do), `1400377/forestPointV2` 전국/시도/시군구 | 지역 anchor + `WeatherValue`, `index` |
 | `krforest_landslide_forecast_issues` _(C05D)_ | data.go.kr [`15074798`](https://www.data.go.kr/data/15074798/openapi.do), `1400000/forecastIssueService/forecastIssueList` | 발령/해제 `notice` FeatureBundle |
+
+### 2.1 휴양림 원천 — 공개 파일 전환(2026-12-02)
+
+종전 원천은 krforest Open API `tn_pubr_public_rcrfrst_api`(`travel.standard_recreation_forests`)였다. 이 API가
+Map 운영 키·krforest 라이브러리 키 **둘 다** HTTP 403이 되어 적재가 매번 실패했고, 소유자 결정으로 같은 dataset의
+**표준데이터 공개 파일**(서비스키 없음)로 옮겼다. 다운로드는 python-datagokr-api가 맡는다 —
+`https://www.data.go.kr/download/columList.json?pk=15013111&ext=JSON`(헤더·선언 건수) →
+`https://www.data.go.kr/download/standard.json`(JSON 본문, 테이블 `tn_pubr_public_rcrfrst_svc`). 다른 표준데이터
+공개 파일과 같은 검산(선언 건수·테이블명·필수 컬럼·전후 메타데이터)과 형식 변경 감지(실측 검증된 컬럼표 — 키가 사라지면
+`SchemaDriftError`)를 쓰고, Map은 `_read_datagokr_standard_file`로 파일 단위 재시도·요청 계수를 한다.
+
+**신원은 바꾸지 않는다.** dataset key `krforest_recreation_forests`, provider `python-krforest-api`,
+source entity type `recreation_forest`, 자연키 `휴양림명::시도명`이 `feature_id` 입력이다. prod 저장분 183개(읽기 전용
+확인)의 키가 전부 이 형태였다 — Open API 파서가 `insttCode`를 읽지 않아 제공기관코드가 늘 비었기 때문이다. 파일은
+`INSTT_CODE`를 채우지만 **제공기관 코드**라(186행에 고유 120개, 한 코드가 최대 25행) 키로 쓰면 서로 다른 휴양림이
+합쳐진다. 그래서 변환은 이제 제공기관코드와 무관하게 항상 `휴양림명::시도명`을 쓴다(`raw_data.institution_code`에는 남긴다).
+
+| 종전 Open API 명세 | krforest 옛 파서가 읽던 이름 | 공개 파일 컬럼 | datagokr 필드 | Map `raw_data` 키 / 쓰임 |
+|---|---|---|---|---|
+| `rcrfrstNm` | `rcrfrstNm` | `RCRFRST_NM` | `rcrfrst_nm` | `name` / `Feature.name`, 자연키 |
+| `ctprvnNm` | `ctprvnNm` | `CTPRVN_NM` | `ctprvn_nm` | `sido_name` / 자연키 |
+| `rcrfrstType` | `rcrfrstType` | `RCRFRST_TYPE` | `rcrfrst_type` | `forest_type` / `facility_info.forest_type` |
+| `rcrfrstAr` | `rcrfrstFcltyAr` | `RCRFRST_AR` | `rcrfrst_ar` | (쓰지 않는다 — 단위 혼재) |
+| `aceptncCo` | `aceptncCo` | `ACEPTNC_CO` | `aceptnc_co`(int) | `capacity` / `visitor_info.capacity` |
+| `admfee` | `admfee` | `ADMFEE` | `admfee` | `entrance_fee` / `visitor_info.fee_text` |
+| `stayngPosblYn` | `stayngPosblYn` | `STAYNG_POSBL_YN` | `stayng_posbl_yn` | `accommodation_available` / `visitor_info.accommodation_available` |
+| `mainFcltyNm` | `mstrFclty` | `MAIN_FCLTY_NM` | `main_fclty_nm` | `main_facilities` / `visitor_info.facilities` |
+| `rdnmadr` | `rdnmadr` | `RDNMADR` | `rdnmadr` | `address` / `Feature.address.road` |
+| `institutionNm` | `institutionNm` | `INSTITUTION_NM` | `institution_nm` | (쓰지 않는다) |
+| `telephoneNumber` | `phoneNumber` | `TELEPHONE_NUMBER` | `telephone_number` | `phone_number` / `PlaceDetail.phones` |
+| `homepageUrl` | `homepageUrl` | `HOMEPAGE_URL` | `homepage_url` | `homepage_url` / `facility_info.homepage_url` |
+| `latitude`·`longitude` | 같음 | `LATITUDE`·`LONGITUDE` | float | `latitude`·`longitude`(문자열) / `Feature.coord` |
+| `referenceDate` | `referenceDate` | `REFERENCE_DATE` | `reference_date`(date) | `reference_date`(ISO) / `visitor_info.reference_date` |
+| `insttCode` | `instt_code`(불일치) | `INSTT_CODE`(행에만) | `instt_code` | `institution_code` / 자연키 아님 |
+| — | — | `INSTT_NM`(행에만) | `instt_nm` | (쓰지 않는다) |
+
+값의 의미가 바뀌는 곳(2026-12-02 파일 186행 ↔ prod 저장 183개 대조):
+
+- **전화**: prod는 183개 전부 `null`(옛 파서가 `phoneNumber`만 읽음). 파일은 184행에 `TELEPHONE_NUMBER`가 있다 —
+  `PlaceDetail.phones`가 처음으로 채워진다.
+- **방문 안내**(수용인원·입장료·숙박·주요시설·기준일): prod raw에 키가 없었다. 파일은 186행 모두 주요시설·기준일,
+  178행 수용인원을 싣는다 — `facility_info.visitor_info`가 채워진다.
+- **제공기관코드**: `raw_data.institution_code`가 `null` → 기관 코드. 자연키에는 쓰지 않는다(위).
+- 그 밖(이름·시도·구분·주소·좌표·홈페이지)은 같은 키 182개 중 181개에서 값이 같다(fetcher 순서로 남는 행 기준).
+- 같은 `휴양림명::시도명` 행이 4쌍 있다. 적재는 같은 키를 나중 행으로 덮으므로 fetcher가 원문 정렬 순서로 고정한다.
+  3쌍은 prod와 같은 행이 남고(`거제자연휴양림`은 구분 `국유림` 쪽 — 다른 행은 `공유림`), `데미샘자연휴양림::전북특별자치도`는
+  좌표가 약 0.7 m 다른 쪽 행이 남는다.
+- prod에만 있는 키 `두루웰자연휴양림::강원도`는 2026-10-22 이후 본 적 없는 낡은 행이다(이름·시도가 바뀐
+  `두루웰숲속문화촌::강원특별자치도`가 이미 있다). 이 전환과 무관하다.
+- `RCRFRST_AR`(명세 ㎡)은 19행이 1,000 미만이라 단위가 섞여 있다. Map은 면적을 적재하지 않는다.
 
 ## 3. 매핑 룰
 

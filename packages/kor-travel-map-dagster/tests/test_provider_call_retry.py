@@ -22,6 +22,7 @@ from pydantic import SecretStr
 from kortravelmap.dagster import provider_fetchers, upstream_retry
 from kortravelmap.dagster.provider_fetchers import (
     fetch_kor_travel_concierge_youtube_features,
+    fetch_krforest_landslide_forecast_issues,
     fetch_krforest_recreation_forests,
     fetch_krheritage_events,
     fetch_krheritage_items,
@@ -397,7 +398,7 @@ async def test_paginated_retries_are_counted_in_the_request_numerator(
 
     class _Client:
         def __init__(self, **_kwargs: Any) -> None:
-            self.travel = SimpleNamespace(standard_recreation_forests=_endpoint)
+            self.safety = SimpleNamespace(landslide_forecast_issues=_endpoint)
 
         async def aclose(self) -> None:
             return None
@@ -408,7 +409,7 @@ async def test_paginated_retries_are_counted_in_the_request_numerator(
     monkeypatch.setitem(sys.modules, "krforest", module)
 
     with counting_upstream_requests():
-        records = await _collect(fetch_krforest_recreation_forests(_settings()))
+        records = await _collect(fetch_krforest_landslide_forecast_issues(_settings()))
         observed = observed_upstream_requests()
 
     assert records == ["a", "b"]
@@ -580,7 +581,7 @@ async def test_krforest_retries_one_page_of_a_paged_dataset(
 
     class _Client:
         def __init__(self, **_kwargs: Any) -> None:
-            self.travel = SimpleNamespace(standard_recreation_forests=_endpoint)
+            self.safety = SimpleNamespace(landslide_forecast_issues=_endpoint)
 
         async def aclose(self) -> None:
             return None
@@ -590,7 +591,7 @@ async def test_krforest_retries_one_page_of_a_paged_dataset(
     module.__dict__["ForestNoDataError"] = type("ForestNoDataError", (Exception,), {})
     monkeypatch.setitem(sys.modules, "krforest", module)
 
-    records = await _collect(fetch_krforest_recreation_forests(_settings()))
+    records = await _collect(fetch_krforest_landslide_forecast_issues(_settings()))
 
     assert calls == [1, 2, 2]
     assert len(records) == 1002
@@ -598,8 +599,16 @@ async def test_krforest_retries_one_page_of_a_paged_dataset(
     assert len(sleeps) == 1
 
 
+@pytest.mark.parametrize(
+    ("fetch", "attr"),
+    [
+        (fetch_standard_special_streets, "special_street"),
+        # 휴양림도 같은 공개 파일 경로·같은 재시도 단위(파일 하나)다(2026-12-02).
+        (fetch_krforest_recreation_forests, "recreation_forest"),
+    ],
+)
 async def test_standard_file_is_reread_whole_without_duplicate_rows(
-    monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
+    monkeypatch: pytest.MonkeyPatch, sleeps: list[float], fetch: Any, attr: str
 ) -> None:
     class _FileService:
         def __init__(self) -> None:
@@ -616,7 +625,7 @@ async def test_standard_file_is_reread_whole_without_duplicate_rows(
 
     class _Client:
         def __init__(self, **_kwargs: Any) -> None:
-            self.special_street = service
+            setattr(self, attr, service)
 
         async def aclose(self) -> None:
             return None
@@ -625,7 +634,7 @@ async def test_standard_file_is_reread_whole_without_duplicate_rows(
     module.__dict__["DataGoKrClient"] = _Client
     monkeypatch.setitem(sys.modules, "datagokr", module)
 
-    records = await _collect(fetch_standard_special_streets(_settings()))
+    records = await _collect(fetch(_settings()))
 
     assert records == ["a", "b", "c", "d"]
     assert service.reads == 2

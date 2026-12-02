@@ -1,3 +1,11 @@
+## 2026-12-02 — 휴양림 원천을 표준데이터 공개 파일로(브랜치 `feat/krforest-recreation-file`, PR 열림 — 머지·배포 금지)
+
+- krforest Open API 403으로 실패하던 휴양림 적재를 python-datagokr-api 공개 파일(15013111)로 옮겼다. 신원·자연키 불변,
+  전화·방문 안내가 처음 채워진다. datagokr 핀은 **PR#28 head `bc816da`** — journal 같은 날, 설계 `forest-feature-etl.md` §2.1.
+- 다음: datagokr PR#28 리뷰·머지 → Map을 그 main 머지 커밋으로 재핀(pyproject·`ci.yml` datagokr 줄·
+  `generate_provider_surface_manifest.py`) → 적대 리뷰 2인 → CI green → 머지 → 배포 뒤
+  `feature_place_krforest_recreation_forests_job` 1회(또는 월 4일 schedule)로 phones·visitor_info 채움 확인.
+
 ## 2026-12-02 — 위키백과 Wikipedia-API 범위 재검토 + 형식 변경 감지(브랜치 `refactor/wikipedia-via-lib`, PR 리뷰 대기)
 
 - 라이브러리가 못 하는 두 호출(Wikidata `wbgetentities`·`prop=info|revisions`)만 직접 — 설계 `docs/etl/wikipedia-visitor-supplement-etl.md`
