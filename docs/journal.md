@@ -6,8 +6,16 @@
 - CHANGELOG 대조: Map이 쓰는 public 시그니처 변화 없음(생성자에 `schema_drift` 추가뿐). Map 호출 지점 수정 없음.
 - 결정: `warn`을 넘기지 않는다 — `warn`은 실측 필드만 바꾸고, 그것이 사라진 적재를 성공으로 내보내면 은퇴 snapshot이 깨진다.
   미검증 경로는 lib이 이미 경고만 낸다. 위험 잔여: krheritage 상세(1행 응답). 자세히 provider-contract §12.
-- 열린 문제였던 MOIS `_sync_all_slugs` 비격리를 고쳤다: 업종 실패를 잡아 기록하고 계속, 절반 이상 실패하면 그 자리에서 op 실패.
-  시험 4건(한도 표·한 업종 실패 계속·한도 도달 조기 중단·op partial/marker 없음).
+- 열린 문제였던 MOIS `_sync_all_slugs` 비격리를 고쳤다: 업종 실패를 잡아 기록하고 계속, 절반 이상 실패하면 그 자리에서 멈춤.
+- 리뷰 2인 REQUEST_CHANGES 반영: 격리는 `mois.MoisError` 계열·일시 오류만(환경 오류는 첫 업종에서 올림), 업종 실패가 있으면
+  op은 성공분 반영 뒤 `Failure(allow_retries=False)` + run tag `…failed_slugs`(precheck `disabled_reason`에 표시), Phase B 직전
+  `ensure_mois_source_db_fresh`는 하나만 실패해도 실패. feature 적재 경계에 `raise_terminal_if_provider_schema_drift`(형식 변경은
+  step 재시도 없음). CI dagster 단계가 khoa·krforest·krheritage·mois도 설치. 잔여 위험(코드 없음): krheritage 상세 1행 응답,
+  khoa 13필드 부산 표본 하나 — provider-contract §12.
+- 소유자 결정으로 krheritage 상세 격리도 넣었다: krheritage 오류·소진된 일시 오류만 잡아 그 장소를 목록 행으로 싣고
+  `detail_unavailable` 표시(snapshot에서 빼면 기존 Feature가 빠진다), 실패 > min(50, 2%)면 적재 전 `Failure(allow_retries=False)`.
+  주의: 목록 행으로 실은 장소는 그 run 동안 설명·소재지·지정일이 빈 값으로 덮인다(다음 run이 채운다) — "기존 값 유지"는
+  적재기 지원이 필요해 하지 않았다. KNPS `.prj` 확인: 대피소 425B·보호지역 143B·공원경계 435B — 빈 파일 없음.
 
 ## 2026-12-02 — 휴양림을 표준데이터 공개 파일로: krforest Open API 403(브랜치 `feat/krforest-recreation-file`)
 

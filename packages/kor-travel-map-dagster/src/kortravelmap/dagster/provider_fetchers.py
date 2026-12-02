@@ -87,6 +87,7 @@ from kortravelmap.providers.kor_travel_transport import (
     require_fresh_incident_set,
 )
 from kortravelmap.providers.krex import drop_superseded_legacy_rest_areas
+from kortravelmap.providers.krheritage import KrHeritageDetailUnavailable
 from kortravelmap.providers.rest_area_food import with_rest_area_links
 from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.providers.visitkorea import festival_window_start
@@ -1329,6 +1330,17 @@ async def fetch_krheritage_items(
     finally:
         await client.aclose()
 
+def _is_krheritage_detail_failure(exc: BaseException) -> bool:
+    """상세 하나로 가둘 실패인가 — krheritage 오류 계열과 재시도를 다 쓴 일시 오류만.
+
+    krheritage의 예외(``SchemaDriftError``·``PayloadParseError``·``ApiErrorResponse`` 등)는 모두
+    ``krheritage`` 패키지에 정의된다 — 모듈로 가른다(provider 예외 계층을 import하지 않는다).
+    """
+
+    module = type(exc).__module__.split(".", 1)[0]
+    return module == "krheritage" or is_transient_upstream_failure(exc)
+
+
 #: 국가유산 목록 요청 페이지 크기. provider ``search.list``의 기본값과 같다.
 _KRHERITAGE_PAGE_SIZE: Final[int] = 100
 
@@ -1409,14 +1421,33 @@ async def _iter_krheritage_details(
         # 페이지만 세면 실린 수가 실제의 ~1%가 된다 - run 하나가 목록 ~45건,
         # detail ~4,000건이다. 첫 시도는 여기서, 재시도는 `count_retries`가 센다.
         note_upstream_request()
-        detail = await provider_call_with_retry(
-            partial(client.search.details, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
-            label=(
-                f"krheritage search.details {key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
-            ),
-            budget=call_budget,
-            count_retries=True,
-        )
+        try:
+            detail = await provider_call_with_retry(
+                partial(client.search.details, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
+                label=(
+                    f"krheritage search.details {key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
+                ),
+                budget=call_budget,
+                count_retries=True,
+            )
+        except Exception as exc:
+            # 상세 하나의 실패(형식 변경·HTML 오류 page·재시도를 다 쓴 장애)가 국가유산 적재 전체를
+            # 멈추게 하지 않는다. 그 장소는 **빼지 않고** 목록 행으로 싣는다 — authoritative
+            # snapshot에서 빠지면 기존 Feature가 이번 적재에서 사라진다. 실패 수의 상한은 asset이
+            # 적재 전에 본다(형식 변경이면 모든 상세가 실패해 상한을 넘는다). provider 오류가
+            # 아닌 것(Map 쪽 결함·환경)은 그대로 올린다.
+            if not _is_krheritage_detail_failure(exc):
+                raise
+            _LOGGER.warning(
+                "krheritage: 상세를 받지 못해 목록 행으로 싣는다 (kdcd=%s asno=%s ctcd=%s, %s: %s)",
+                key.ccba_kdcd,
+                key.ccba_asno,
+                key.ccba_ctcd,
+                type(exc).__name__,
+                exc,
+            )
+            yield KrHeritageDetailUnavailable(summary, failure_kind=type(exc).__name__)
+            continue
         if with_images:
             # `images`도 record당 정확히 1 HTTP다(provider `SearchService.images`).
             note_upstream_request()

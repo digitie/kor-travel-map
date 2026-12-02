@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import ModuleType
 from typing import Any, cast
 
 import pytest
-from dagster import build_op_context
+from dagster import Failure, build_op_context
 from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_COVERAGE_TAG,
+    MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
     MOIS_SOURCE_SYNC_FULL_COVERAGE,
     PROMOTED_SERVICE_SLUGS,
 )
@@ -467,14 +470,21 @@ def test_ensure_partial_sync_does_not_mark_full_coverage_fresh(
 # -- 업종 격리: 한 업종의 실패(형식 변경 등)가 나머지를 멈추지 않는다 ------------------
 
 
-class _MoisSchemaDriftError(Exception):
+class _MoisError(Exception):
+    """``mois.MoisError`` 대역 — 격리 판정은 provider 예외 계열을 ``mois.MoisError``로 본다."""
+
+
+class _MoisSchemaDriftError(_MoisError):
     """``mois.MoisSchemaDriftError`` 대역 — 결정적 오류(``retryable=False``)라 재시도하지 않는다."""
 
     retryable = False
 
 
 def _install_failing_mois(
-    monkeypatch: pytest.MonkeyPatch, failing: set[str]
+    monkeypatch: pytest.MonkeyPatch,
+    failing: set[str],
+    *,
+    error: Callable[[str], BaseException] | None = None,
 ) -> list[str]:
     called: list[str] = []
 
@@ -483,10 +493,13 @@ def _install_failing_mois(
         slug = tuple(service_slugs)[0]
         called.append(slug)
         if slug in failing:
+            if error is not None:
+                raise error(slug)
             raise _MoisSchemaDriftError(f"localdata {slug}: 헤더 BPLC_NM 사라짐")
         return _FakeSyncResult((slug,))
 
     module = ModuleType("mois")
+    module.__dict__["MoisError"] = _MoisError
     module.__dict__["create_sqlite_schema"] = lambda engine, **_kw: True
     module.__dict__["LocalDataFileClient"] = _FakeFileClient
     module.__dict__["sync_localdata_source_db"] = _sync
@@ -540,11 +553,65 @@ def test_failures_reaching_half_raise_and_stop_early(
     )
     assert isinstance(caught.value.__cause__, _MoisSchemaDriftError)
     assert _FakeFileClient.instances[-1].closed is True
+    # 같은 run에서 다시 돌려도 결과가 같다 — MAINTENANCE_RETRY_POLICY가 3번 다시 받지 않게 한다.
+    assert isinstance(caught.value, Failure)
+    assert caught.value.allow_retries is False
 
 
-def test_op_with_tolerated_slug_failure_succeeds_as_partial_without_marker(
+@pytest.mark.parametrize(
+    "error",
+    [
+        lambda slug: sqlite3.OperationalError("database or disk is full"),
+        lambda slug: AttributeError("'LocalDataFileClient' object has no attribute 'x'"),
+    ],
+    ids=["sqlite-disk-full", "provider-api-mismatch"],
+)
+def test_environment_error_aborts_on_the_first_slug(
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Callable[[str], BaseException],
+) -> None:
+    from kortravelmap.dagster.mois_source_sync import MoisSourceSyncSlugFailures
+
+    called = _install_failing_mois(monkeypatch, failing={"a", "b", "c", "d"}, error=error)
+    settings = KorTravelMapSettings(mois_source_db_path=str(tmp_path / "env.sqlite"))
+
+    with pytest.raises((sqlite3.OperationalError, AttributeError)) as caught:
+        sync_mois_source_db(settings, service_slugs=["a", "b", "c", "d"])
+
+    # 환경·API 불일치는 모든 업종에서 똑같이 실패한다 — 격리하지 않고 첫 업종에서 원 예외 그대로.
+    assert called == ["a"]
+    assert not isinstance(caught.value, MoisSourceSyncSlugFailures)
+    assert type(caught.value) in {sqlite3.OperationalError, AttributeError}
+
+
+def test_ensure_path_raises_on_any_failed_slug_and_writes_no_marker(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from kortravelmap.dagster.mois_source_sync import MoisSourceSyncSlugFailures
+
+    failing = sorted(PROMOTED_SERVICE_SLUGS)[0]
+    called = _install_failing_mois(monkeypatch, failing={failing})
+    db_file = tmp_path / "ensure-partial.sqlite"
+    settings = KorTravelMapSettings(mois_source_db_path=str(db_file), mois_source_sync_ttl_hours=24)
+
+    with pytest.raises(MoisSourceSyncSlugFailures) as caught:
+        ensure_mois_source_db_fresh(settings)
+
+    # 업종 격리는 전용 op 경로의 것이다. Phase B 직전 경로는 한 업종 실패도 run 실패로 올린다 —
+    # 호출자가 summary를 보지 않으므로 조용한 성공이 되면 그 업종이 매 run 낡는다.
+    assert len(called) == len(PROMOTED_SERVICE_SLUGS)
+    assert caught.value.failed_slugs == ((failing, "_MoisSchemaDriftError"),)
+    assert caught.value.allow_retries is False
+    assert not (db_file.parent / (db_file.name + ".synced")).exists()
+    assert not (db_file.parent / (db_file.name + ".lock")).exists()
+
+
+def test_op_with_failed_slug_commits_the_rest_then_fails_without_retry(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kortravelmap.dagster.mois_source_sync import MoisSourceSyncSlugFailures
+
     failing = sorted(PROMOTED_SERVICE_SLUGS)[0]
     called = _install_failing_mois(monkeypatch, failing={failing})
     db_file = tmp_path / "op-partial.sqlite"
@@ -558,13 +625,47 @@ def test_op_with_tolerated_slug_failure_succeeds_as_partial_without_marker(
         lambda run_id, tags: run_tags.append((run_id, tags)),
     )
 
-    metadata = mois_localdata_source_sync_op(context)
+    with pytest.raises(MoisSourceSyncSlugFailures) as caught:
+        mois_localdata_source_sync_op(context)
 
+    # 성공 업종은 전부 받았다(업종 격리). 그래도 run은 실패다 — SUCCESS면 알림이 울리지 않는다.
     assert len(called) == len(PROMOTED_SERVICE_SLUGS)
-    assert metadata["failed_slug_count"] == 1
-    assert metadata["service_slug_count"] == len(PROMOTED_SERVICE_SLUGS) - 1
-    # 한 업종이라도 빠지면 전국 full coverage가 아니다 — marker를 쓰지 않아
-    # 다음 read가 다시 sync한다.
-    assert metadata["coverage"] == "partial"
-    assert run_tags == [(context.run_id, {MOIS_SOURCE_SYNC_COVERAGE_TAG: "partial"})]
+    assert caught.value.allow_retries is False
+    assert caught.value.failed_slugs == ((failing, "_MoisSchemaDriftError"),)
+    tags = {key: value for _run_id, tag in run_tags for key, value in tag.items()}
+    assert tags[MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG] == f"{failing}:_MoisSchemaDriftError"
+    assert tags[MOIS_SOURCE_SYNC_COVERAGE_TAG] == "partial"
+    # 한 업종이라도 빠지면 전국 full coverage가 아니다 — marker를 쓰지 않는다.
     assert not (db_file.parent / (db_file.name + ".synced")).exists()
+    assert not (db_file.parent / (db_file.name + ".lock")).exists()
+
+
+def test_op_tags_failed_slugs_when_the_threshold_stops_the_sync(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kortravelmap.dagster.mois_source_sync import MoisSourceSyncSlugFailures
+
+    _install_failing_mois(monkeypatch, failing={"a", "b"})
+    db_file = tmp_path / "op-stop.sqlite"
+    db_file.write_bytes(_SQLITE_HEADER)
+    monkeypatch.setenv("KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH", str(db_file))
+    context = build_op_context(
+        config={"service_slugs": ["a", "b", "c"], "org_code": None, "batch_size": 1000}
+    )
+    run_tags: list[tuple[str, dict[str, str]]] = []
+    monkeypatch.setattr(
+        context.instance,
+        "add_run_tags",
+        lambda run_id, tags: run_tags.append((run_id, tags)),
+    )
+
+    with pytest.raises(MoisSourceSyncSlugFailures) as caught:
+        mois_localdata_source_sync_op(context)
+
+    assert caught.value.allow_retries is False
+    assert run_tags == [
+        (
+            context.run_id,
+            {MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG: "a:_MoisSchemaDriftError,b:_MoisSchemaDriftError"},
+        )
+    ]

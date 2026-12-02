@@ -36,6 +36,7 @@ from typing import Any, Final, cast
 
 from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_COVERAGE_TAG,
+    MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
     MOIS_SOURCE_SYNC_FULL_COVERAGE,
     PROMOTED_SERVICE_SLUGS,
 )
@@ -48,6 +49,7 @@ from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
     Array,
     DefaultScheduleStatus,
+    Failure,
     Field,
     Int,
     Noneable,
@@ -65,6 +67,7 @@ from .provider_fetchers import (
     provider_call_retry_budget,
     provider_call_with_retry,
 )
+from .quota_exhaustion import raise_terminal_if_provider_schema_drift
 from .run_priority import run_priority_tags
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
@@ -74,6 +77,7 @@ from .upstream_requests import (
     note_upstream_request,
     observed_upstream_requests,
 )
+from .upstream_transient import is_transient_upstream_failure
 
 __all__ = [
     "MOIS_SOURCE_SYNC_CRON",
@@ -123,29 +127,79 @@ class MoisSourceSyncSummary:
         }
 
 
-class MoisSourceSyncSlugFailures(RuntimeError):
-    """업종 실패가 허용 한도(:func:`mois_slug_failure_limit`)에 닿아 Phase A sync를 실패로 끝낸다.
+class MoisSourceSyncSlugFailures(Failure):
+    """격리한 업종 실패 때문에 Phase A sync를 실패로 끝낸다 — **재시도하지 않는다**.
 
-    한도 전에 성공한 업종은 이미 소스 DB에 commit돼 있다(업종 단위 incremental).
+    세 곳에서 난다. (1) sync 도중 실패가 :func:`mois_slug_failure_limit`에 닿았다(남은 업종은 받지
+    않는다). (2) 전용 sync op: 한도 안이라도 업종이 하나라도 실패했다 — 성공 업종은 반영한 뒤 실패해
+    run 실패 알림이 울리게 하고, 실패 업종은 run tag(``MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG``)로 운영
+    화면 precheck에 보인다. (3) Phase B 직전 freshness 경로(:func:`ensure_mois_source_db_fresh`):
+    업종이 **하나라도** 실패했다 — 그 경로의 호출자는 summary를 보지 않으므로, 부분 성공을 조용한
+    성공으로 넘기면 같은 업종이 매 run 실패하면서 marker가 없어 매번 전국 sync를 다시 돈다.
+
+    격리하는 실패는 provider 오류(``MoisError`` 계열 — 형식 변경 포함)와 재시도를 다 쓴 일시
+    오류뿐이라
+    같은 run 안에서 op을 다시 돌려도 결과가 같다 — ``allow_retries=False``로
+    ``MAINTENANCE_RETRY_POLICY``의 3회 재실행(업종 수십 개 재다운로드)을 막는다. 그 전에 성공한
+    업종은 이미 소스 DB에 commit돼 있다(업종 단위 incremental).
     """
 
-    def __init__(self, failed: tuple[tuple[str, str], ...], attempted: int, total: int) -> None:
+    def __init__(
+        self,
+        failed: tuple[tuple[str, str], ...],
+        attempted: int,
+        total: int,
+        *,
+        reason: str,
+        extra_metadata: Mapping[str, str] | None = None,
+    ) -> None:
         self.failed_slugs = failed
         detail = ", ".join(f"{slug}({kind})" for slug, kind in failed)
         super().__init__(
-            f"MOIS Phase A: 업종 {total}개 중 {len(failed)}개 실패(시도 {attempted}개) — "
-            f"한도 {mois_slug_failure_limit(total)}개에 닿아 멈춘다: {detail}"
+            description=(
+                f"MOIS Phase A: 업종 {total}개 중 {len(failed)}개 실패(시도 {attempted}개) — "
+                f"{reason}: {detail}"
+            ),
+            metadata={
+                "failed_slug_count": len(failed),
+                "attempted_slug_count": attempted,
+                # 업종:예외 클래스 — 값(메시지)은 싣지 않는다.
+                "failed_slugs": ", ".join(f"{slug}:{kind}" for slug, kind in failed),
+                **(extra_metadata or {}),
+            },
+            allow_retries=False,
         )
 
 
+def _is_isolated_slug_failure(mois: Any, exc: BaseException) -> bool:
+    """업종 하나로 가둘 실패인가 — provider 오류와 재시도를 다 쓴 일시 오류만.
+
+    ``MoisError`` 계열(``MoisSchemaDriftError``·``MoisParseError``·``MoisServerError`` 등)은 그 업종
+    파일의 문제다. 그 밖(``AttributeError``·``TypeError`` 같은 provider API 불일치, SQLite
+    ``OperationalError``·``OSError`` 같은 디스크·환경 오류)은 모든 업종에서 똑같이 실패하므로 첫
+    업종에서 그대로 올린다 — 격리하면 같은 원인으로 업종 수십 개를 내려받은 뒤에야 멈춘다.
+    """
+
+    mois_error = getattr(mois, "MoisError", None)
+    if isinstance(mois_error, type) and isinstance(exc, mois_error):
+        return True
+    return is_transient_upstream_failure(exc)
+
+
 def mois_slug_failure_limit(total: int) -> int:
-    """op을 실패시키는 실패 업종 수 — 전체의 **절반 이상**(올림, 최소 1).
+    """남은 업종을 받지 않고 멈추는 실패 업종 수 — 전체의 **절반 이상**(올림, 최소 1).
+
+    실패 업종이 하나라도 있으면 전용 sync op은 결국 실패한다(성공 업종은 반영한 뒤, 재시도 없이).
+    이 한도는 "언제 그만 받을지"만 정한다.
 
     업종 하나의 원천 형식 변경(``MoisSchemaDriftError``, ``retryable=False``)이나 재시도를 다 쓴
-    장애가 나머지 업종의 갱신을 막지 않게 하되, 절반 이상이 실패하면 원천·환경 전체의 문제(디스크,
-    포털 장애, 공통 헤더 변경)로 보고 실패시킨다. 한도에 닿으면 남은 업종은 받지 않는다 — 결과가
-    이미 실패로 정해졌고, 업종 하나가 수 분짜리 다운로드라 같은 원인으로 시간만 쓴다.
-    업종 1개짜리 run은 그 하나가 실패하면 실패다.
+    장애가 나머지 업종의 갱신을 막지 않게 하되, 절반 이상이 실패하면 원천 전체의 문제(포털 장애,
+    공통 헤더 변경)로 보고 그 자리에서 멈춘다. 한도에 닿으면 남은 업종은 받지 않는다 — 결과가 이미
+    실패로
+    정해졌고, 업종 하나가 수 분짜리 다운로드라 같은 원인으로 시간만 쓴다. 업종 1개짜리 run은 그
+    하나가 실패하면 실패다. 환경 오류는 이 한도와 무관하게 첫 업종에서 올라간다
+    (:func:`_is_isolated_slug_failure`). Phase B 직전 freshness 경로는 한도 없이 하나만 실패해도
+    실패다(:func:`ensure_mois_source_db_fresh`).
     """
 
     return max(1, (total + 1) // 2)
@@ -323,11 +377,14 @@ def sync_mois_source_db(
                             count_retries=True,
                         )
                     )
-                except Exception as exc:  # noqa: BLE001 — 업종 하나가 나머지를 멈추지 않는다
+                except Exception as exc:
                     # 업종 격리: 원천 형식 변경(`MoisSchemaDriftError`)·재시도를 다 쓴 장애 하나가
                     # 남은 업종의 갱신까지 버리게 하지 않는다. 실패한 업종의 소스 DB 행은 직전
                     # sync 그대로다(미커밋 행은 session close가 버린다). 업종 수 요약은 summary
                     # metadata와 아래 한도 예외가 싣는다. 메시지에는 키가 없다(keyless 다운로드).
+                    # provider 오류·일시 오류가 아니면(환경·API 불일치) 첫 업종에서 그대로 올린다.
+                    if not _is_isolated_slug_failure(mois, exc):
+                        raise
                     failed.append((slug, type(exc).__name__))
                     _LOGGER.warning(
                         "MOIS LOCALDATA %s 실패 — 이 업종은 직전 sync 행을 유지한다 (%s: %s)",
@@ -337,7 +394,10 @@ def sync_mois_source_db(
                     )
                     if len(failed) >= failure_limit:
                         raise MoisSourceSyncSlugFailures(
-                            tuple(failed), attempted, len(slugs)
+                            tuple(failed),
+                            attempted,
+                            len(slugs),
+                            reason=f"한도 {failure_limit}개에 닿아 남은 업종을 받지 않는다",
                         ) from exc
                 _touch_sync_lock(db_path)
         finally:
@@ -545,6 +605,9 @@ def ensure_mois_source_db_fresh(
     반환한다. 그렇지 않으면 ``<db>.lock``을 잡고(동시 worker run은 1개만 sync) 다시 한 번
     freshness를 확인한 뒤 ``sync_mois_source_db``를 호출하고 ``<db>.synced`` 마커를
     갱신한다. 락을 못 잡으면(다른 run이 sync 중) sync를 생략하고 기존 DB로 진행한다.
+
+    sync가 업종 하나라도 실패하면(격리된 provider·일시 오류) :class:`MoisSourceSyncSlugFailures`로
+    실패한다 — 이 경로의 호출자는 summary를 보지 않으므로 부분 성공을 성공으로 넘기지 않는다.
     """
     db_path = settings.mois_source_db_path
     if db_path is None:
@@ -577,6 +640,16 @@ def ensure_mois_source_db_fresh(
             org_code=org_code,
             batch_size=batch_size,
         )
+        if summary.failed_slugs:
+            # 이 경로의 호출자(Phase B resource·feature-update runner)는 summary를 보지 않는다.
+            # 부분 성공을 성공으로 넘기면 실패 업종이 매 run 조용히 낡고, marker가 없어 매 run이
+            # 전국 sync를 다시 돈다 — 업종 격리는 전용 sync op에서만 허용한다.
+            raise MoisSourceSyncSlugFailures(
+                summary.failed_slugs,
+                len(summary.service_slugs) + len(summary.failed_slugs),
+                len(summary.service_slugs) + len(summary.failed_slugs),
+                reason="Phase B 직전 sync는 업종 하나의 실패도 허용하지 않는다",
+            )
         if summary.service_slugs == tuple(sorted(PROMOTED_SERVICE_SLUGS)) and org_code is None:
             _write_sync_marker(db_path)
         return summary
@@ -612,6 +685,15 @@ _MOIS_SOURCE_SYNC_CONFIG_SCHEMA: Final[dict[str, object]] = {
         description="소스 DB upsert batch 크기.",
     ),
 }
+
+
+def _tag_failed_slugs(context: OpExecutionContext, failed: tuple[tuple[str, str], ...]) -> None:
+    """실패 업종을 run tag로 남긴다 — API precheck가 ``disabled_reason``에 싣는다."""
+
+    value = ",".join(f"{slug}:{kind}" for slug, kind in failed)
+    context.instance.add_run_tags(
+        context.run_id, {MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG: value[:1000]}
+    )
 
 
 @op(
@@ -661,7 +743,14 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
                     batch_size=batch_size,
                     dagster_run_id=context.run_id,
                 )
-            except Exception:
+            except Exception as exc:
+                if isinstance(exc, MoisSourceSyncSlugFailures):
+                    # 한도에 닿아 멈춘 경우 — 운영 화면 precheck가 실패 업종과 이유를 보게 한다.
+                    _tag_failed_slugs(context, exc.failed_slugs)
+                # 형식 변경이 격리 밖에서 올라온 경우도 재시도하지 않는다. 이미 재시도를 끈
+                # `Failure`(업종 실패 한도)는 그대로 둔다 — 실패 업종 목록을 잃지 않게.
+                if not isinstance(exc, Failure):
+                    raise_terminal_if_provider_schema_drift(exc)
                 # 실패한 step은 output을 내지 않으므로 여기서 남기지 않으면
                 # 소비량이 사라진다.
                 #
@@ -683,10 +772,21 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
                 raise
             observed_requests = observed_upstream_requests()
         if summary.failed_slugs:
-            context.log.warning(
-                "MOIS Phase A: 업종 %d개 실패(한도 안이라 op은 성공, coverage=partial) — %s",
-                len(summary.failed_slugs),
-                ", ".join(f"{slug}({kind})" for slug, kind in summary.failed_slugs),
+            # 성공한 업종은 이미 소스 DB에 commit됐다. 그래도 run을 SUCCESS로 끝내면 실패 알림이
+            # 울리지 않고 그 업종이 조용히 낡는다 — 재시도 없이(같은 결과) 실패로 끝낸다.
+            _tag_failed_slugs(context, summary.failed_slugs)
+            context.instance.add_run_tags(
+                context.run_id, {MOIS_SOURCE_SYNC_COVERAGE_TAG: "partial"}
+            )
+            extra = {"synced_slug_count": str(len(summary.service_slugs))}
+            if observed_requests is not None:
+                extra[UPSTREAM_REQUESTS_METADATA_KEY] = str(observed_requests)
+            raise MoisSourceSyncSlugFailures(
+                summary.failed_slugs,
+                len(summary.service_slugs) + len(summary.failed_slugs),
+                len(summary.service_slugs) + len(summary.failed_slugs),
+                reason="성공한 업종은 반영했지만 실패 업종이 있다",
+                extra_metadata=extra,
             )
         full_coverage = (
             summary.service_slugs == tuple(sorted(PROMOTED_SERVICE_SLUGS)) and org_code is None

@@ -1,6 +1,7 @@
 """kor-travel-map 소유 provider Feature 적재 Dagster asset."""
 
 import inspect
+from collections import Counter
 from collections.abc import (
     AsyncIterable,
     AsyncIterator,
@@ -132,13 +133,14 @@ from kortravelmap.providers.krheritage import (
     EVENT_SOURCE_ENTITY_TYPE as KRHERITAGE_EVENT_ENTITY_TYPE,
 )
 from kortravelmap.providers.krheritage import (
-    PROVIDER_NAME as KRHERITAGE_PROVIDER_NAME,
-)
-from kortravelmap.providers.krheritage import (
+    HERITAGE_DETAIL_UNAVAILABLE_KEY,
     cached_venue_resolver,
     heritage_events_to_bundles,
     heritage_items_to_bundles,
     is_legacy_heritage_event_key,
+)
+from kortravelmap.providers.krheritage import (
+    PROVIDER_NAME as KRHERITAGE_PROVIDER_NAME,
 )
 from kortravelmap.providers.mois import (
     DATASET_KEY_BULK as MOIS_BULK_DATASET_KEY,
@@ -530,11 +532,70 @@ async def feature_place_transport_ferry_ports(
     return await run_tracked_feature_asset(context, run_feature_place_transport_ferry_ports)
 
 
+#: 상세 실패를 목록 행으로 싣는 상한 — 절대 수.
+KRHERITAGE_DETAIL_FAILURE_MAX: Final = 50
+#: 상세 실패를 목록 행으로 싣는 상한 — 비율(2%).
+KRHERITAGE_DETAIL_FAILURE_RATIO: Final = 0.02
+
+
+def krheritage_detail_failure_limit(total: int) -> int:
+    """목록 행으로 실어도 되는 상세 실패 수 — ``min(50, floor(2% × 전체))``.
+
+    원천 형식 변경은 **모든** 상세를 실패시키므로(``<item>`` 없는 응답이면 필드 대부분이 빠진다)
+    어느 상한이든 넘는다. 일시 장애·개별 기형 응답은 드물다 — 운영 run(상한 5,000, 실제 4,000건
+    안팎)에서 2%는 80건인데, 그만큼의 장소가 설명·소재지·지정일 없이 실리는 것은 이미 사고라
+    절대 상한 50으로 묶는다. 작은 run(시험·수동 범위)은 비율이 지배한다(100건이면 2건).
+    """
+
+    return min(KRHERITAGE_DETAIL_FAILURE_MAX, int(total * KRHERITAGE_DETAIL_FAILURE_RATIO))
+
+
+def _check_krheritage_detail_failures(
+    context: AssetExecutionContext, records: Sequence[Any]
+) -> None:
+    failed = [
+        str(kind)
+        for kind in (getattr(record, HERITAGE_DETAIL_UNAVAILABLE_KEY, None) for record in records)
+        if kind
+    ]
+    if not failed:
+        return
+    kinds = dict(sorted(Counter(failed).items()))
+    limit = krheritage_detail_failure_limit(len(records))
+    metadata: dict[str, Any] = {
+        "krheritage_detail_unavailable_count": len(failed),
+        "krheritage_detail_unavailable_kinds": ", ".join(f"{k}={v}" for k, v in kinds.items()),
+        "krheritage_detail_unavailable_limit": limit,
+    }
+    if len(failed) > limit:
+        raise Failure(
+            description=(
+                f"국가유산 상세 {len(records)}건 중 {len(failed)}건을 받지 못했다(상한 {limit}) — "
+                f"원천 형식 변경으로 보고 적재하지 않는다(재시도 없음). 실패 종류: {kinds}"
+            ),
+            metadata=metadata,
+            allow_retries=False,
+        )
+    context.log.warning(
+        f"국가유산 상세 {len(failed)}건을 받지 못해 목록 행으로 싣는다(상한 {limit}, "
+        f"raw_data `{HERITAGE_DETAIL_UNAVAILABLE_KEY}`) — 실패 종류: {kinds}"
+    )
+    _add_output_metadata(context, metadata)
+
+
 async def run_feature_place_krheritage_items(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """국가유산 item record를 place/area Feature로 적재한다."""
+    """국가유산 item record를 place/area Feature로 적재한다.
+
+    상세를 받지 못한 장소(:class:`~kortravelmap.providers.krheritage.KrHeritageDetailUnavailable`)는
+    목록 행으로 싣는다 — snapshot에서 빠지지 않는다. 그 수가 :func:`krheritage_detail_failure_limit`
+    을 넘으면 원천 형식 변경으로 보고 **적재 전에** 재시도 없이 실패한다(목록 행만인 수천 행을
+    조용히
+    싣지 않는다). 건수·실패 종류는 output metadata와 ``context.log``에 남는다.
+    """
     records = await _record_list(context, "krheritage_items")
+    _check_krheritage_detail_failures(context, records)
     fetched_at = await _fetched_at(context)
     bundles = await _transform_reusing_geo(
         context,

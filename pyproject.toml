@@ -201,7 +201,8 @@ providers = [
   # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
   # `2fccbe2`(provider PR#14 squash): LOCALDATA 헤더 15필드(인허가 194종 실측) + 날짜·시점·좌표 값 형식
   # 변경(값 있는 행 20개 이상) — `MoisSchemaDriftError`(`retryable=False`). Phase A는 업종마다 격리한다
-  # (`mois_source_sync`: 절반 이상 실패해야 op 실패). `publishers`만 미검증.
+  # (`mois_source_sync`: provider 오류만 격리, 실패 업종이 있으면 성공분 반영 뒤 재시도 없이 op 실패).
+  # `publishers`만 미검증.
   "python-mois-api @ git+https://github.com/digitie/python-mois-api.git@2fccbe27cf862ff1bdb151064b1e1e0b9c232e1b",
   # "python-kasi-api     @ git+https://github.com/digitie/python-kasi-api.git@<sha>",
   #

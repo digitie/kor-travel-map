@@ -87,7 +87,9 @@ from .upstream_retry import NONRETRYABLE_FAILURE_KINDS
 
 __all__ = [
     "QUOTA_EXCEPTION_TYPES",
+    "provider_schema_drift_cause",
     "quota_exhaustion_cause",
+    "raise_terminal_if_provider_schema_drift",
     "raise_terminal_if_quota_exhausted",
     "raise_terminal_if_transport_unrecoverable",
 ]
@@ -303,3 +305,63 @@ def raise_terminal_if_transport_unrecoverable(exc: BaseException) -> None:
         # ``__cause__``(명시적 ``raise ... from``)만 따른다. ``__context__``는 처리 중에 난
         # **다른** 실패라 그 원인이 아니다 — 따라가면 무관한 실패가 terminal이 된다.
         current = current.__cause__
+
+
+def provider_schema_drift_cause(exc: BaseException) -> BaseException | None:
+    """예외 사슬(``__cause__``·``__context__``)에서 provider 형식 변경(schema drift) 오류를 찾는다.
+
+    2026-12-03 provider 일괄 drift guard 판정이다. 다음 중 하나면 형식 변경이다.
+
+    - ``result_code == "SCHEMA_DRIFT"`` — visitkorea·mcst.
+    - 클래스 이름이 ``…SchemaDriftError``이고 ``retryable``이 ``True``가 아니다 — khoa·knps·
+      krforest·krheritage·mois·datagokr. krheritage처럼 ``retryable`` 속성이 아예 없는 lib도
+      있어 "``True``가 아님"으로 본다(라이브러리 문서가 모두 "재시도 근거가 아니다"라고 적는다).
+
+    ``__context__``도 따른다(:func:`quota_exhaustion_cause`와 같다) — fetcher가 drift를 잡고 다른
+    예외(snapshot 불완전 등)로 바꿔 던져도 원인은 같은 형식 변경이다.
+    """
+
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if getattr(current, "result_code", None) == "SCHEMA_DRIFT":
+            return current
+        if type(current).__name__.endswith("SchemaDriftError") and (
+            getattr(current, "retryable", None) is not True
+        ):
+            return current
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def raise_terminal_if_provider_schema_drift(exc: BaseException) -> None:
+    """provider 원천 형식 변경이면 step 재시도를 끈 :class:`dagster.Failure`로 바꿔 던진다.
+
+    ``FEATURE_LOAD_RETRY_POLICY``(최대 3회)는 쿼터·transport 말고는 모든 예외를 다시 돈다. 형식
+    변경은 같은 응답을 다시 받아도 같다 — 재시도는 원천 호출(과 일일 한도)만 세 배로 쓴다. 아니면
+    **아무것도 하지 않는다** — 호출자가 원 예외를 그대로 재던진다.
+    """
+
+    cause = provider_schema_drift_cause(exc)
+    if cause is None:
+        return
+    observed = observed_upstream_requests()
+    spend: dict[str, str] = (
+        {} if observed is None else {UPSTREAM_REQUESTS_METADATA_KEY: str(observed)}
+    )
+    raise Failure(
+        description=(
+            "provider 원천 형식 변경(schema drift) — 같은 응답을 다시 받아도 같으므로 "
+            "step 재시도를 끈다. 라이브러리 alias 표를 원천에 맞추고 핀을 올려야 풀린다. "
+            f"원 예외: {type(cause).__name__}: {cause}"
+        ),
+        metadata={
+            "failure_kind": "schema_drift",
+            "provider_error": type(cause).__name__,
+            "provider_module": type(cause).__module__.split(".", 1)[0],
+            "step_retries_suppressed": "true",
+            **spend,
+        },
+        allow_retries=False,
+    ) from exc

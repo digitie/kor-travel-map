@@ -257,3 +257,23 @@ def test_lint_job_refuses_provider_pins_not_merged_upstream() -> None:
     workflow = yaml.safe_load(_read(".github/workflows/lint.yml"))
     runs = [step.get("run", "") for step in workflow["jobs"]["lint"]["steps"]]
     assert any("python scripts/check_provider_pins_merged.py" in run for run in runs)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "dist", ["python-khoa-api", "python-krforest-api", "python-krheritage-api", "python-mois-api"]
+)
+def test_dagster_job_installs_the_remaining_provider_pins(dist: str) -> None:
+    """prod 이미지는 ``.[providers]`` 전부를 깐다 — CI dagster 시험도 같은 핀의 실제 lib으로 돌아야
+    drift guard 같은 lib 행동 변화가 배포 전에 드러난다(핀을 올리고 CI를 잊으면 옛 lib으로 돈다)."""
+    pin = re.compile(
+        rf"{re.escape(dist)} @ git\+https://github\.com/digitie/{re.escape(dist)}\.git@[0-9a-f]{{40}}"
+    )
+    pyproject = pin.findall(_read("pyproject.toml"))
+    workflow = yaml.safe_load(_read(".github/workflows/ci.yml"))
+    by_name = _steps_by_name(workflow["jobs"]["unit"])
+    steps = list(by_name)
+    assert len(pyproject) == 1
+    assert pin.findall(by_name[_PROVIDER_INSTALL_STEP]["run"]) == pyproject
+    dagster_tests = steps.index("Run kor-travel-map-dagster unit tests")
+    assert steps.index(_PROVIDER_INSTALL_STEP) < dagster_tests

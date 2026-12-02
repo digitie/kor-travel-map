@@ -38,7 +38,7 @@ import json
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, cast, runtime_checkable
 
 from shapely.geometry import shape as shapely_shape
 
@@ -93,6 +93,8 @@ from kortravelmap.geocoding import (
 )
 
 __all__ = [
+    "HERITAGE_DETAIL_UNAVAILABLE_KEY",
+    "KrHeritageDetailUnavailable",
     "KrHeritageItem",
     "KrHeritageItemKey",
     "KrHeritageEvent",
@@ -267,6 +269,78 @@ class KrHeritageItem(Protocol):
     def content(self) -> str | None:
         """설명문 (``content`` — provider가 HTML을 걷은 본문). place 방문 안내의 소개문(ADR-126)."""
         ...
+
+
+#: summary-only 행 표시 — ``raw_data``·상세 payload 키. 값은 상세 조회 실패 종류(예외 클래스 이름).
+HERITAGE_DETAIL_UNAVAILABLE_KEY: Final = "detail_unavailable"
+
+
+class KrHeritageDetailUnavailable:
+    """상세(``SearchKindOpenapiDt``)를 받지 못한 국가유산 — **목록 행만으로** 싣는다.
+
+    krheritage 적재는 authoritative snapshot이다. 상세 하나의 형식 변경(``<item>`` 없는 응답)·
+    HTML 오류 page·재시도를 다 쓴 장애로 그 장소를 snapshot에서 빼면 기존 Feature가 이번 적재에서
+    빠진다. 그래서 목록 행(``HeritageSummary`` — 복합키·명칭·유형·시도/시군구·관리자·좌표)으로
+    싣고, 상세 전용 필드(``location_text``·``designated_at``·``content``·``image_url``)는 비운다.
+    :data:`HERITAGE_DETAIL_UNAVAILABLE_KEY`가 ``raw_data``와 상세 payload에 실패 종류를 남겨 보이게
+    하고, payload hash가 달라 다음 run이 상세를 받으면 다시 쓴다. 실패 건수의 상한은 적재가 본다
+    (dagster ``KRHERITAGE_DETAIL_FAILURE_*``).
+    """
+
+    __slots__ = ("_summary", "detail_unavailable")
+
+    def __init__(self, summary: Any, *, failure_kind: str) -> None:
+        self._summary = summary
+        self.detail_unavailable = failure_kind
+
+    @property
+    def key(self) -> KrHeritageItemKey:
+        return cast("KrHeritageItemKey", self._summary.key)
+
+    @property
+    def name_ko(self) -> str:
+        return cast(str, self._summary.name_ko)
+
+    @property
+    def category(self) -> str | None:
+        return cast("str | None", self._summary.category)
+
+    @property
+    def region(self) -> str | None:
+        return cast("str | None", self._summary.region)
+
+    @property
+    def sigungu(self) -> str | None:
+        return cast("str | None", self._summary.sigungu)
+
+    @property
+    def longitude(self) -> Decimal | float | None:
+        return cast("Decimal | float | None", self._summary.longitude)
+
+    @property
+    def latitude(self) -> Decimal | float | None:
+        return cast("Decimal | float | None", self._summary.latitude)
+
+    @property
+    def owner(self) -> str | None:
+        return cast("str | None", self._summary.owner)
+
+    @property
+    def location_text(self) -> str | None:
+        return None
+
+    @property
+    def designated_at(self) -> str | None:
+        return None
+
+    @property
+    def image_url(self) -> str | None:
+        # 목록 응답에는 ``imageUrl``이 오지 않는다(상세 전용).
+        return None
+
+    @property
+    def content(self) -> str | None:
+        return None
 
 
 @runtime_checkable
@@ -739,6 +813,9 @@ async def _heritage_item_to_bundle(
     content = getattr(item, "content", None)
     if content is not None:  # 없으면 키를 두지 않는다(옛 payload hash 유지)
         raw_data["content"] = content
+    detail_unavailable = getattr(item, HERITAGE_DETAIL_UNAVAILABLE_KEY, None)
+    if detail_unavailable:  # 목록 행만으로 실은 장소 — 상세 조회 실패 종류(값이 아니라 클래스 이름)
+        raw_data[HERITAGE_DETAIL_UNAVAILABLE_KEY] = str(detail_unavailable)
     # 이미지를 담는 적재(설정 on — fetcher가 장소마다 목록을 받았다)는 받은 목록을 빈 목록까지
     # 기록한다. provider ``HeritageDetail.images`` 기본값도 빈 tuple이라 "받았는데 비었다"와
     # "받지 않았다"를 값으로 가를 수 없다 — 그래서 기록 여부를 설정에 묶는다. 켜고 끈 상태가
@@ -797,6 +874,8 @@ async def _heritage_item_to_bundle(
         "heritage_type": normalize_korean_text(item.category),
         "designated_date": designated.isoformat() if designated is not None else None,
     }
+    if detail_unavailable:
+        detail_payload[HERITAGE_DETAIL_UNAVAILABLE_KEY] = str(detail_unavailable)
     detail: PlaceDetail | AreaDetail
     if kind is FeatureKind.AREA:
         detail = AreaDetail(

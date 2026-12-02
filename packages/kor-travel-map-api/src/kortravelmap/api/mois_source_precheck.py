@@ -15,6 +15,7 @@ import httpx
 from fastapi import HTTPException
 from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_COVERAGE_TAG,
+    MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
     MOIS_SOURCE_SYNC_FULL_COVERAGE,
 )
 
@@ -193,6 +194,11 @@ async def fetch_mois_source_sync_precheck(
             disabled_reason = (
                 f"MOIS source sync 최신 run 상태가 {latest_run.status}입니다."
             )
+            # Phase A op은 업종 실패가 있으면 성공 업종을 반영한 뒤 실패로 끝내고 실패 업종을
+            # run tag(`slug:예외 클래스`)로 남긴다 — 어느 업종이 왜인지 운영 화면에 보인다.
+            failed_slugs = latest_run.tags.get(MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG)
+            if failed_slugs:
+                disabled_reason += f" 실패 업종(업종:오류): {failed_slugs}"
         elif not has_full_coverage:
             disabled_reason = (
                 "MOIS source sync 최신 성공은 PROMOTED 전체 업종·전국 "

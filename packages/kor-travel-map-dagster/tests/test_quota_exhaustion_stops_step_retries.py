@@ -844,3 +844,83 @@ def test_the_asset_boundary_keeps_step_retries_for_a_coded_not_current_503(
     with pytest.raises(TransportSourceNotCurrent) as caught:
         asyncio.run(run_tracked_feature_asset(_context(tracked=tracked), _raise))
     assert caught.value is cause
+
+
+# ---------------------------------------------------------------- provider 형식 변경(schema drift)
+
+
+class KnpsSchemaDriftError(RuntimeError):
+    """``knps``·``krforest`` 모양 — 클래스 이름 + ``failure_kind="schema_drift"``."""
+
+    failure_kind = "schema_drift"
+
+
+class SchemaDriftError(RuntimeError):
+    """``krheritage`` 모양 — ``retryable`` 속성이 아예 없다."""
+
+
+class _McstDrift(RuntimeError):
+    """``mcst``·``visitkorea`` 모양 — 결과 코드로 알린다."""
+
+    result_code = "SCHEMA_DRIFT"
+    retryable = False
+
+
+class _OddSchemaDriftError(RuntimeError):
+    """이름은 맞지만 lib이 재시도 가능하다고 명시한 경우 — 손대지 않는다."""
+
+    retryable = True
+
+
+@pytest.mark.parametrize("tracked", [True, False], ids=["guarded", "untracked"])
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: KnpsSchemaDriftError("header 사라짐"),
+        lambda: SchemaDriftError("tag 사라짐"),
+        lambda: _McstDrift("열 사라짐"),
+    ],
+    ids=["by-name", "by-name-no-retryable", "by-result-code"],
+)
+def test_the_asset_boundary_stops_retries_for_provider_schema_drift(
+    tracked: bool, make: Any
+) -> None:
+    """형식 변경은 같은 응답을 다시 받아도 같다 — FEATURE_LOAD_RETRY_POLICY 3회를 사지 않는다."""
+
+    cause = make()
+
+    async def _raise(_context: Any) -> None:
+        raise cause
+
+    with pytest.raises(Failure) as caught:
+        asyncio.run(run_tracked_feature_asset(_context(tracked=tracked), _raise))
+    assert caught.value.allow_retries is False
+    metadata = {key: value.value for key, value in caught.value.metadata.items()}
+    assert metadata["failure_kind"] == "schema_drift"
+    assert metadata["provider_error"] == type(cause).__name__
+
+
+@pytest.mark.parametrize("tracked", [True, False], ids=["guarded", "untracked"])
+def test_schema_drift_wrapped_by_a_fetcher_still_stops_retries(tracked: bool) -> None:
+    """fetcher가 drift를 잡고 다른 예외로 바꿔 던져도(``__context__``) 원인은 같은 형식 변경이다."""
+
+    async def _raise(_context: Any) -> None:
+        try:
+            raise _McstDrift("열 사라짐")
+        except _McstDrift:
+            raise _Wrapped("snapshot 불완전") from None
+
+    with pytest.raises(Failure) as caught:
+        asyncio.run(run_tracked_feature_asset(_context(tracked=tracked), _raise))
+    assert caught.value.allow_retries is False
+
+
+@pytest.mark.parametrize("tracked", [True, False], ids=["guarded", "untracked"])
+def test_a_drift_named_error_marked_retryable_keeps_its_retries(tracked: bool) -> None:
+    cause = _OddSchemaDriftError("?")
+
+    async def _raise(_context: Any) -> None:
+        raise cause
+
+    with pytest.raises(_OddSchemaDriftError):
+        asyncio.run(run_tracked_feature_asset(_context(tracked=tracked), _raise))
