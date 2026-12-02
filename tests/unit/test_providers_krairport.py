@@ -164,3 +164,36 @@ def test_airport_transport_ref_without_icao() -> None:
         "iata_code": "KPO",
         "icao_code": None,
     }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("icao", ["RKS", "RK-SS", "", "  ", "RKSSX"])
+def test_airport_invalid_icao_becomes_none_instead_of_failing_the_load(icao: str) -> None:
+    """ICAO는 선택 칸이다 — 형식이 틀리면 transport_ref에서 None으로 두고 적재는 계속한다."""
+    item = _Airport(
+        code="GMP",
+        name_korean="김포국제공항",
+        name_english="Gimpo International Airport",
+        icao_code=icao,
+        municipality="서울특별시",
+        coordinate=_Coord(lat=37.5587, lon=126.7906),
+    )
+    detail = airports_to_bundles([item], fetched_at=_now())[0].feature.detail
+    assert detail is not None
+    ref = detail.facility_info[TRANSPORT_REF_KEY]  # type: ignore[union-attr]
+    assert ref == {"kind": "airport", "iata_code": "GMP", "icao_code": None}
+
+
+@pytest.mark.unit
+def test_airport_icao_is_normalized_to_upper_case() -> None:
+    item = _Airport(
+        code="GMP",
+        name_korean="김포국제공항",
+        name_english="Gimpo International Airport",
+        icao_code=" rkss ",
+        municipality="서울특별시",
+        coordinate=_Coord(lat=37.5587, lon=126.7906),
+    )
+    detail = airports_to_bundles([item], fetched_at=_now())[0].feature.detail
+    assert detail is not None
+    assert detail.facility_info[TRANSPORT_REF_KEY]["icao_code"] == "RKSS"  # type: ignore[union-attr]

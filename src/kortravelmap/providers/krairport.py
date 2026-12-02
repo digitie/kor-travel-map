@@ -19,6 +19,7 @@ ADR 참조: ADR-009 / ADR-012 / ADR-019 / ADR-098 / ADR-106
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
@@ -71,6 +72,7 @@ AIRPORT_CATEGORY: Final[str] = PlaceCategoryCode.TRANSPORT_AIRPORT.value
 AIRPORT_PLACE_KIND: Final[str] = "airport"
 AIRPORT_MARKER_COLOR: Final[str] = "P-10"
 _DEFAULT_AIRPORT_ICON: Final[str] = "airport"
+_ICAO_PATTERN: Final = re.compile(r"[A-Z0-9]{4}")
 
 
 @runtime_checkable
@@ -103,6 +105,18 @@ def _coord_of(coordinate: Any) -> Coordinate | None:
     if lat is None or lon is None:
         return None
     return Coordinate(lon=Decimal(str(lon)), lat=Decimal(str(lat)))
+
+
+def _icao_or_none(value: str | None) -> str | None:
+    """ICAO 코드 정규화 — 대문자 4자(영숫자)가 아니면 ``None``.
+
+    ICAO는 선택 칸이다. 형식이 틀린 값 하나가 월간 공항 적재 전체를 실패시키지 않게 버린다(원문은
+    ``facility_info.icao_code``·raw에 그대로 남는다). IATA는 자연키라 엄격히 둔다.
+    """
+    if value is None:
+        return None
+    code = value.strip().upper()
+    return code if _ICAO_PATTERN.fullmatch(code) else None
 
 
 async def _airport_to_bundle(
@@ -140,7 +154,7 @@ async def _airport_to_bundle(
     natural_key = item.code
     transport_ref = AirportTransportRef(
         iata_code=item.code,
-        icao_code=item.icao_code.strip().upper() if item.icao_code else None,
+        icao_code=_icao_or_none(item.icao_code),
     ).model_dump(mode="json")
     raw_data: dict[str, Any] = {
         "code": item.code,

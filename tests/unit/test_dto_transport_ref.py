@@ -14,6 +14,7 @@ from kortravelmap.dto import (
     PlaceDetail,
     PlaceTransportRef,
     RailStationTransportRef,
+    optional_ref_text,
 )
 
 pytestmark = pytest.mark.unit
@@ -81,3 +82,28 @@ def test_place_detail_normalizes_and_drops_none() -> None:
 def test_place_detail_rejects_a_malformed_ref() -> None:
     with pytest.raises(ValidationError):
         PlaceDetail(feature_id="f1", facility_info={TRANSPORT_REF_KEY: {"kind": "airport"}})
+
+
+def test_optional_ref_text_maps_blank_to_none() -> None:
+    assert optional_ref_text(None) is None
+    assert optional_ref_text("") is None
+    assert optional_ref_text("   ") is None
+    assert optional_ref_text(" 1호선 ") == "1호선"
+
+
+def test_text_bounds_follow_transport_columns() -> None:
+    """상한은 transport 열(최장 identity_key String(400))에 맞춘다.
+
+    좁게 두면 이상한 행 하나가 적재 전체를 깨뜨린다.
+    """
+    line = {"identity_key": "k" * 400, "source": "kric_file", "station_number": "9" * 80,
+            "operator_code": "c" * 400}
+    ref = _ADAPTER.validate_python(
+        {"kind": "rail_station", "anchor_identity_key": "k" * 400, "lines": [line]}
+    )
+    assert isinstance(ref, RailStationTransportRef)
+    with pytest.raises(ValidationError):
+        _ADAPTER.validate_python(
+            {"kind": "rail_station", "anchor_identity_key": "k" * 401,
+             "lines": [{**line, "identity_key": "k" * 401}]}
+        )

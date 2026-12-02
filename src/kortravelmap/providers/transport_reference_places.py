@@ -70,6 +70,7 @@ from kortravelmap.dto import (
     SourceLink,
     SourceRecord,
     SourceRole,
+    optional_ref_text,
 )
 from kortravelmap.geocoding import ReverseGeocoder, cached_reverse_geocoder
 from kortravelmap.providers.kor_travel_transport import (
@@ -343,12 +344,12 @@ def _rail_transport_ref(
             RailStationLineRef(
                 identity_key=member.natural_key,
                 source=member.source,
-                operator_name=member.operator_name,
-                line_name=member.line_name,
-                station_number=member.station_number,
-                operator_code=member.operator_code,
-                line_code=member.line_code,
-                station_code=member.station_code,
+                operator_name=optional_ref_text(member.operator_name),
+                line_name=optional_ref_text(member.line_name),
+                station_number=optional_ref_text(member.station_number),
+                operator_code=optional_ref_text(member.operator_code),
+                line_code=optional_ref_text(member.line_code),
+                station_code=optional_ref_text(member.station_code),
             )
             for member in members
         ],

@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "aafb64278bf1cf1c8192fa426961f6f648a4a00bb64ead4530e9ca2d0bc40ba9"
+      "sha256": "320d1dffe5e0a1c77a4d55066907f6512aa4d0eb8baf0939d337d31b76ef88be"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "44a6f61df666413b5fa8cfbfd4bccdad8ec46ecccac25f4690ccb08cd81f5056"
+      "sha256": "1161301e8366b26c48cc57282e0a9d585b803cc6891aa2786611b13430c2a9e0"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -305,7 +305,7 @@
     {
       "date": "2026-12-02",
       "task": "transport 기준정보 place 조회 키 transport_ref",
-      "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union — `AirportTransportRef{iata_code, icao_code}`·`RailStationTransportRef{anchor_identity_key, lines[RailStationLineRef{identity_key, source, operator_name, line_name, station_number, operator_code, line_code, station_code}]}`·`FerryPortTransportRef{port_key, source, port_id}`, 기본 null)를 더했다. 공항·철도역·여객선 항구(원천 kor-travel-transport)에만 있고 키는 transport 원래 형식(역 identity_key는 `|` 유지)이다 — PinVi 서버가 transport service export(항공편·주차·역 시간표)를 직접 부를 키. `detail.facility_info.transport_ref`는 공개 응답에서 뺀다(typed 필드가 정본). 기존 필드·ETag 규칙 불변(저장값에서 유도 — row_revision이 덮는다). PinVi user·admin exact 재vendor 대상이다."
+      "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union — `AirportTransportRef{iata_code, icao_code}`·`RailStationTransportRef{anchor_identity_key, lines[RailStationLineRef{identity_key, source, operator_name, line_name, station_number, operator_code, line_code, station_code}]}`·`FerryPortTransportRef{port_key, source, port_id}`, 기본 null)를 더했다(ADR-135 §3 — Map은 원천 조인 키를 공개 상세에 typed로 낸다). 공항·철도역·여객선 항구(원천 kor-travel-transport)에만 있고 키는 transport 원래 형식(역 identity_key는 `|` 유지, `lines`는 좌표 있는 transport 행만, 문자열 상한 400자)이다 — PinVi 서버가 transport service export(항공편·주차·역 시간표)를 직접 부를 키. `detail.facility_info.transport_ref`는 공개 응답에서 뺀다(typed 필드가 정본). 기존 필드·ETag 규칙 불변(저장값에서 유도 — row_revision이 덮는다). PinVi user·admin exact 재vendor 대상이다."
     }
   ],
   "surfaces": {
@@ -586,7 +586,7 @@
         {
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref(AirportTransportRef | RailStationTransportRef | FerryPortTransportRef | null, `kind` 판별 union) — transport 기준정보 place의 kor-travel-transport 조회 키(공항 IATA·ICAO, 역 노선별 transport identity_key(`|` 유지)·source·운영기관·노선·KRIC 코드, 항구 `{source}:{port_id}`); detail.facility_info.transport_ref는 공개 응답에서 뺌",
-          "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(소유자 결정 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
+          "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(ADR-135 §3, 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
         }
       ],
       "deferred": [
@@ -1309,7 +1309,7 @@
         {
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref(AirportTransportRef | RailStationTransportRef | FerryPortTransportRef | null, `kind` 판별 union) — transport 기준정보 place의 kor-travel-transport 조회 키(공항 IATA·ICAO, 역 노선별 transport identity_key(`|` 유지)·source·운영기관·노선·KRIC 코드, 항구 `{source}:{port_id}`); detail.facility_info.transport_ref는 공개 응답에서 뺌",
-          "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(소유자 결정 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
+          "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(ADR-135 §3, 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
         }
       ],
       "deferred": [

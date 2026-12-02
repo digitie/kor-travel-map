@@ -96,6 +96,7 @@ from .transport_ref import (
     PlaceTransportRef,
     RailStationLineRef,
     RailStationTransportRef,
+    optional_ref_text,
 )
 from .urls import FeatureUrls, RawDataRef
 from .visitor_info import (
@@ -172,6 +173,7 @@ __all__ = [
     "PlaceTransportRef",
     "RailStationLineRef",
     "RailStationTransportRef",
+    "optional_ref_text",
     # 보조 방문 안내 — 위키백과·대표 아닌 provider 원천 (ADR-131·ADR-133)
     "CC_BY_SA_4_0_URL",
     "KO_WIKIPEDIA_URL_PATTERN",

@@ -39,17 +39,37 @@ __all__ = [
     "PlaceTransportRef",
     "RailStationLineRef",
     "RailStationTransportRef",
+    "optional_ref_text",
 ]
 
 TRANSPORT_REF_KEY: Final = "transport_ref"
 """``PlaceDetail.facility_info`` 안에서 :data:`PlaceTransportRef`가 사는 키."""
 
-_IDENTITY_KEY_MAX: Final = 400
-"""transport ``rail_station_references.identity_key`` 열 길이(String(400))."""
+_TEXT_MAX: Final = 400
+"""문자열 칸 하나의 상한.
 
-_Key = Annotated[str, Field(min_length=1, max_length=_IDENTITY_KEY_MAX)]
-_Name = Annotated[str, Field(min_length=1, max_length=200)]
-_Code = Annotated[str, Field(min_length=1, max_length=64)]
+transport 열 중 가장 긴 ``rail_station_references.identity_key``(String(400))에 맞춘다 — 운영기관
+String(120)·노선 String(160)·역번호 String(80)·항구 ID String(120)·KRIC 코드(Text, 실제 수 자)가
+모두 그 안이다. 상한을 transport보다 좁게 두면 이상한 행 하나가 주간 적재 전체를 실패시킨다.
+선택 칸의 빈 문자열은 변환기가 ``None``으로 바꿔 넘긴다(:func:`optional_ref_text`)."""
+
+_LINES_MAX: Final = 256
+"""역 하나에 묶이는 노선 행 상한(실제는 한 자리 수 — 묶음 규칙상 넘을 일이 없는 방어 상한)."""
+
+_Key = Annotated[str, Field(min_length=1, max_length=_TEXT_MAX)]
+_Name = _Key
+_Code = _Key
+
+
+def optional_ref_text(value: str | None) -> str | None:
+    """선택 칸 정규화 — 앞뒤 공백을 걷고, 비면 ``None``.
+
+    transport가 ``""``를 내도 적재가 깨지지 않게 한다.
+    """
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
 
 
 class AirportTransportRef(BaseModel):
@@ -118,9 +138,10 @@ class RailStationTransportRef(BaseModel):
     )
     lines: list[RailStationLineRef] = Field(
         min_length=1,
-        max_length=64,
+        max_length=_LINES_MAX,
         description=(
-            "이 역에 묶인 transport 행 전부(`identity_key` 순, 중복 없음). 시간표는 "
+            "이 역에 묶인 transport 행 가운데 **좌표가 있는 행** 전부(`identity_key` 순, 중복 "
+            "없음 — 좌표 없는 행은 역 묶음에 들지 않아 여기 없다). 시간표는 "
             "노선마다 따로이므로 소비자는 행마다 transport를 부르고 "
             "`operator_name`·`line_name`으로 구분해 표시한다."
         ),

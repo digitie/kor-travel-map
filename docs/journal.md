@@ -1,18 +1,22 @@
-## 2026-12-02 — 공개 상세 `transport_ref`: 공항·철도역·항구의 kor-travel-transport 조회 키(브랜치 `feat/transport-place-key-public`, 미푸시)
+## 2026-12-02 — 공개 상세 `transport_ref`: 공항·철도역·항구의 kor-travel-transport 조회 키(PR #1602, 리뷰 반영)
 
-- 소유자 결정: transport 기준정보 place의 상세(항공편·주차·역 시간표·운항 시간표)는 PinVi 서버가 transport service export를
-  직접 부른다. PinVi는 장소를 `GET /v1/features/{id}`(`clients/kor_travel_map.py` `get_feature`)로 받는데 그 상세에 transport
-  키가 없었다(공항은 `icao_code`뿐, 역의 노선별 key·code는 operator 전용 raw에만).
+- ADR-135 §3(Map은 원천 조인 키를 공개 상세에 낸다): transport 기준정보 place의 상세(항공편·주차·역 시간표·운항 시간표)는
+  PinVi 서버가 transport service export를 직접 부른다. PinVi는 장소를 `GET /v1/features/{id}`(`clients/kor_travel_map.py`
+  `get_feature`)로 받는데 그 상세에 transport 키가 없었다(공항은 `icao_code`뿐, 역의 노선별 key·code는 operator 전용 raw에만).
 - 공개 상세 최상위 `transport_ref`(`kind` 판별 union, `dto/transport_ref.py`): 공항 `iata_code`·`icao_code`, 역
   `anchor_identity_key` + `lines[]{identity_key(transport 형식 `|` 유지), source, operator_name, line_name, station_number,
-  KRIC operator/line/station_code}`, 항구 `port_key`(`{source}:{port_id}`)·`source`·`port_id`. 저장은
+  KRIC operator/line/station_code}`(좌표 있는 행만), 항구 `port_key`(`{source}:{port_id}`)·`source`·`port_id`. 저장은
   `facility_info["transport_ref"]`(PlaceDetail typed 검증, visitor_info 방식), 공개 상세는 떼어 최상위로(facility_info에서 뺌).
 - 기존 행: 변환기가 같은 값을 raw에도 실어 payload hash가 바뀐다 → 다음 정기 적재(역·항구 주 1회, 공항 월 1회)가 한 번 다시
   쓴다. migration·backfill 없음. 통합 시험이 "키 없는 옛 행 → 다음 적재가 재기록 → 같은 payload 재적재는 불변"을 고정.
-- 계약: OpenAPI user·full-admin 재생성(service 불변), types 2곳(openapi-typescript 7.13.0 — HEAD 산출물 바이트 재현 먼저 확인),
-  user-client 별칭·단언, openapi-diff·consumer-rollout 지문·frozen bytes. 설계 `docs/etl/transport-reference-places-etl.md`
-  §transport 조회 키, `docs/etl/krairport-feature-etl.md` §4. ADR 아님(기능 단위 설계).
-- 한계: 운영자 `place.facility_info` override는 이 키를 굳힌다(visitor_info 460과 달리 DB 패치 함수가 원천 소유로 다루지 않음).
+- 리뷰 2인(둘 다 APPROVE_WITH_CHANGES) 반영: 문자열 상한을 transport 열에 맞춤(400 — 역번호 String(80)·항구 ID String(120)·코드
+  Text), 선택 칸 `""` → None, 노선 상한 256, 형식이 틀린 ICAO는 None(IATA는 엄격). 설계 문서에 job 이름·GEO_HEAVY 대기·확인 방법,
+  `fuel_station` kind를 두지 않는 이유, 운영자 override로 위조 키가 공개될 수 있는 한계와 후속 `T-TRANSPORT-REF-OWNED`.
+  rebase 때 journal 충돌 잔재(diff3 표식)도 걷었다.
+- 계약: OpenAPI user·full-admin 재생성(service 불변), types 2곳(openapi-typescript 7.13.0), user-client 별칭·단언,
+  openapi-diff·consumer-rollout 지문·frozen bytes. 설계 `docs/etl/transport-reference-places-etl.md` §transport 조회 키,
+  `docs/etl/krairport-feature-etl.md` §4. ADR 아님(ADR-135 §3의 기능 단위 설계).
+
 ## 2026-12-02 — ADR-135 보강: 기본 화면 값은 겹쳐도 Map Valkey에 둔다(소유자)
 
 - 소유자: 사용자가 열지 않아도 늘 보이는 기본 화면(지도 마커·가격 라벨, 카드·팝업의 간단한 날씨, 날짜 옆 날씨, 주유소 현재가)의 값은
@@ -27,7 +31,6 @@
 - ADR-114 상태 줄에 부분 대체를 적고 README 목록·integration-map을 고쳤다. PinVi ADR-086이 소비자 쪽 결정이다.
 - 진행 중: transport #322(주유소 가격 분포 export), Map `feat/transport-place-key-public`(조인 키), PinVi 주유소 상세 직결.
   옛 Map 중계 브랜치 `feat/fuel-price-distribution-proxy`는 쓰지 않는다.
-||||||| parent of 860d3c68c (feat(api): 공개 상세 transport_ref — 공항·철도역·항구의 kor-travel-transport 조회 키)
 
 ## 2026-12-01 — ADR-113·120 상태 확정: proposed → accepted(소유자 결정)
 

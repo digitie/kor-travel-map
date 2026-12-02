@@ -434,3 +434,37 @@ async def test_ferry_port_transport_ref_is_the_transport_port_key() -> None:
         "port_id": "INC",
     }
     assert incheon.source_record.raw_data[TRANSPORT_REF_KEY] == ref
+
+
+async def test_station_transport_ref_maps_blank_optionals_to_none_and_accepts_long_values() -> None:
+    """transport가 선택 칸에 ``""``를 내거나 긴 값(역번호 String(80) 등)을 내도 적재가 깨지지
+    않는다."""
+    long_number = "9" * 80
+    row = _rail(
+        natural_key="운영사|1호선|X|중앙", name="중앙", operator_name="  ", line_name="",
+        station_number=long_number, operator_code="", line_code=" ", station_code="0" * 120,
+    )
+    [bundle] = await rail_stations_to_bundles([row], fetched_at=FETCHED_AT)
+    assert bundle.feature.detail is not None
+    [line] = bundle.feature.detail.facility_info[TRANSPORT_REF_KEY]["lines"]
+    assert line["operator_name"] is None
+    assert line["line_name"] is None
+    assert line["operator_code"] is None
+    assert line["line_code"] is None
+    assert line["station_number"] == long_number
+    assert line["station_code"] == "0" * 120
+
+
+async def test_ferry_port_transport_ref_accepts_a_long_port_id() -> None:
+    """항구 ID는 transport String(120)이다 — 64자를 넘어도 적재가 깨지지 않는다."""
+    port_id = "P" * 120
+    item = {
+        **_golden("ferry-ports.json")["items"][0],
+        "port_id": port_id,
+        "natural_key": f"datagokr_maritime:{port_id}",
+    }
+    [bundle] = await ferry_ports_to_bundles(
+        [transport.parse_ferry_port(item)], fetched_at=FETCHED_AT
+    )
+    assert bundle.feature.detail is not None
+    assert bundle.feature.detail.facility_info[TRANSPORT_REF_KEY]["port_id"] == port_id

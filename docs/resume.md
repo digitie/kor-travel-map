@@ -1,8 +1,10 @@
-## 2026-12-02 — 공개 상세 `transport_ref`(transport 조회 키, 브랜치 `feat/transport-place-key-public`, 미푸시)
+## 2026-12-02 — 공개 상세 `transport_ref`(transport 조회 키, ADR-135 §3, PR #1602 열림)
 
-- 구현·단위·통합 시험·OpenAPI user·admin·types 2곳·계약 지문 완료, 로컬 커밋만. journal 같은 날.
-- 다음: 적대 리뷰 2인 → PR → CI green → 머지 → PinVi user·admin exact 재vendor(회전보다 먼저) → 배포 → 다음 월요일 역·항구
-  schedule(또는 job 수동 1회)·4일 공항 schedule 뒤 `GET /v1/features/{서울역}`의 `transport_ref.lines` 확인. PinVi 소비 PR은 별도.
+- 구현·단위·통합 시험·OpenAPI user·admin·types 2곳·계약 지문 완료. 적대 리뷰 2인(APPROVE_WITH_CHANGES) 반영 커밋을 PR에
+  올렸다(상한·빈 칸·ICAO 관용, 설계 문서 rollout·한계·주유소 판단, 후속 `T-TRANSPORT-REF-OWNED`). journal 같은 날.
+- 다음: CI green → 머지 → PinVi user·admin exact 재vendor(회전보다 먼저) → 배포 → 다음 월요일 역·항구 schedule(또는
+  `feature_place_transport_{rail_stations,ferry_ports,airports}_job` 수동 1회 — GEO_HEAVY pool 대기)·4일 공항 schedule 뒤
+  `GET /v1/features/<서울역 id>`의 `transport_ref.lines` 확인. PinVi 소비 PR은 별도.
 
 ## 2026-12-01 — ADR 범위 재정리: ADR 목록 92 → 56(브랜치 `docs/adr-scope`, 리드 검토 대기)
 

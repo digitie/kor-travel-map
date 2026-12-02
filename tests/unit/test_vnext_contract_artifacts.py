@@ -99,7 +99,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-02 — 공개 상세 transport_ref(transport 조회 키, user·admin 재고정),
     # schema_changes user·admin 1건씩.
     "openapi-diff-v1.json": (
-        "d4dd7868ad323f10ef7c8e7b99e3f1fa797baa86252bb6ce9421be79820aff5c"
+        "b693c625f8c34e1330e754408e99cf0d7debb6d116b89fb5d3a89463d53a10bd"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -132,7 +132,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # (pending 유지).
     # 2026-12-02 — 공개 상세 transport_ref로 user·full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "8a116a0d5d7eba56bfd6b4a16328c1efb0647d43dbe8519177a6ffd2b48b8405"
+        "4fda323bdb08e23a0db036a6cf5895c326af63ecbf760256e1514824ab91effc"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

@@ -105,8 +105,8 @@ ADR-114는 transport의 **현재값**(유가·돌발)을 Valkey로 옮기고 PG 
 
 ## transport 조회 키 (2026-12-02 추가)
 
-소유자 결정(2026-12-02): transport 기준정보 place의 **상세 자료**(공항 항공편·주차, 역 시간표, 필요하면
-여객선 운항 시간표)는 Map이 싣지 않는다. PinVi 서버가 kor-travel-transport의 토큰 보호 service
+근거: **ADR-135 §3**(Map은 원천 조인 키를 공개 상세에 typed 필드로 낸다, 2026-12-02). transport 기준정보
+place의 **상세 자료**(공항 항공편·주차, 역 시간표, 필요하면 여객선 운항 시간표)는 Map이 싣지 않는다(ADR-135 §1). PinVi 서버가 kor-travel-transport의 토큰 보호 service
 export를 **직접** 부른다(주유소가 먼저 그렇게 간다). PinVi는 장소를 Map 공개 상세
 `GET /v1/features/{feature_id}`(PinVi `apps/api/app/clients/kor_travel_map.py` `get_feature`)로 받으므로,
 그 상세에 transport 쪽 키를 typed로 둔다.
@@ -114,7 +114,8 @@ export를 **직접** 부른다(주유소가 먼저 그렇게 간다). PinVi는 �
 - **필드**: 공개 상세 최상위 `transport_ref` — `kind` 판별 union(`kortravelmap.dto.transport_ref`).
   공항·기차역·지하철역·여객선터미널(원천 kor-travel-transport)에만 있고 그 밖은 null이다.
   - `airport`: `{kind, iata_code, icao_code}` — IATA가 transport 공항·주차 export의 키다.
-  - `rail_station`: `{kind, anchor_identity_key, lines[]}` — 역 Feature 하나에 묶인 transport 행마다
+  - `rail_station`: `{kind, anchor_identity_key, lines[]}` — 역 Feature 하나에 묶인 transport 행 가운데
+    **좌표가 있는 행**마다(좌표 없는 행은 결정 5대로 묶음에 들지 않아 `lines`에도 없다)
     `{identity_key, source, operator_name, line_name, station_number, operator_code, line_code,
     station_code}`. 시간표는 노선마다 따로라 소비자는 행마다 부르고 운영기관·노선 이름으로 구분해
     표시한다.
@@ -134,10 +135,25 @@ export를 **직접** 부른다(주유소가 먼저 그렇게 간다). PinVi는 �
   행은 payload hash가 달라 **다음 정기 적재가 한 번 다시 쓴다**(같은 payload면 적재가 Feature 본문을
   건너뛴다 — ADR-108, 결정 7의 휴게소 `display_name`과 같은 방식). 수동 backfill·migration은 없다.
   철도역·항구는 주 1회(월 04:30·04:40 KST), 공항은 월 1회(4일 05:05 KST) schedule이라 그 사이 공개
-  상세의 `transport_ref`는 null일 수 있다. 바로 채우려면 운영이 해당 job을 한 번 돌린다(선택).
-- **한계**: 운영자가 그 place의 `place.facility_info`를 override하면(관리자 detail 수정) 그 시점 값이
-  굳는다 — `visitor_info`(460)와 달리 DB 패치 함수가 이 키를 원천 소유로 다루지 않는다. 운영자가
-  transport place의 `facility_info`를 고칠 일은 드물어 이번에는 두지 않는다.
+  상세의 `transport_ref`는 null일 수 있다. 바로 채우려면 운영이 job을 한 번 돌린다(선택) —
+  `feature_place_transport_rail_stations_job`·`feature_place_transport_ferry_ports_job`·
+  `feature_place_transport_airports_job`. 세 job은 역지오코딩을 하는 적재라 `GEO_HEAVY_POOL`(인스턴스 전체에서
+  한 번에 한 run)을 쓴다 — 수동 실행도 그때 돌고 있는 대량 적재(예: MOIS 이어 달리기) 뒤에 줄 선다.
+  확인: 적재 run 성공 뒤 공개 `GET /v1/features/<서울역 feature_id>`의 `transport_ref.kind == "rail_station"`이고
+  `transport_ref.lines[].identity_key`가 `|` 형식 transport 키(1호선·경의중앙선·공항철도 …)이며, 공항(`GMP` 등)은
+  `transport_ref.iata_code`, 항구는 `transport_ref.port_key`가 있다.
+- **형식 관용**: 문자열 칸 상한은 transport 열에 맞춘 400자다(역번호 String(80)·항구 ID String(120)·KRIC 코드 Text를
+  모두 덮는다). 선택 칸의 `""`·공백은 null로 바꾼다. 공항 ICAO가 대문자 4자(영숫자)가 아니면 null로 두고 적재는
+  계속한다(원문은 `facility_info.icao_code`·raw에 남는다). IATA는 자연키라 엄격하다 — 이상한 행 하나가 주간·월간 적재
+  전체를 실패시키지 않게 하는 것이 목적이다.
+- **주유소는 kind로 두지 않는다**(판단: 추가하지 않음). PinVi 주유소 상세 직결(ADR-135)은 Map service 주유소 상세
+  (`/v1/service/transport/fuel-stations/*`, Valkey 현재 상태)의 `natural_key` = 오피넷 `uni_id`를 이미 키로 쓴다. 같은 키를
+  PG place 상세에 한 벌 더 두면 정본이 둘이 되고, 주유소 place 퇴역 여부(ADR-114 결정 7)도 아직 열려 있다.
+- **한계 — 운영자 입력이 원천 소유가 아니다**: (1) 운영자가 그 place의 `place.facility_info`를 override하면(관리자
+  detail 수정) 그 시점 값이 굳는다 — `visitor_info`(460)와 달리 DB 패치 함수가 이 키를 원천 소유로 다루지 않는다.
+  (2) 운영자가 override나 수동 Feature의 `facility_info`에 **임의의 `transport_ref`를 실으면 그대로 공개**된다(형식
+  검증만 받는다) — PinVi가 그 키로 transport를 부르므로 엉뚱한 역·공항의 상세가 보일 수 있다. 후속
+  `T-TRANSPORT-REF-OWNED`(`docs/tasks.md`)가 460처럼 원천 소유로 다룬다(경계 422 + DB 패치 함수).
 - 버스터미널(`/bus-terminals`)은 Map place가 없어 범위 밖이다.
 
 ## 기각한 대안
