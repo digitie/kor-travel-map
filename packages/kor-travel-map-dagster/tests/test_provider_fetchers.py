@@ -1908,27 +1908,48 @@ async def test_visitkorea_stalled_pagination_is_caught_at_the_call_site(
         await _acollect(fetch_visitkorea_festivals(settings))
 
 
-#: 2026-12-02 전국휴양림표준데이터(15013111) 공개 파일 실측 행 두 개(원문 그대로).
+#: 2026-12-02 전국휴양림표준데이터(15013111) 공개 파일 실측 행 두 개(키·값·순서 모두 원문 그대로).
 _RECREATION_FOREST_FILE_ROWS: tuple[dict[str, str], ...] = (
     {
-        "REFERENCE_DATE": "2026-11-10", "LONGITUDE": "127.742503", "RCRFRST_AR": "808043",
+        "REFERENCE_DATE": "2026-11-10",
+        "LONGITUDE": "127.742503",
+        "RCRFRST_AR": "808043",
         "RDNMADR": "강원특별자치도 춘천시 동산면 종자리로 224-104",
-        "TELEPHONE_NUMBER": "033-264-1156", "ADMFEE": "0",
-        "INSTITUTION_NM": "강원특별자치도 춘천시청", "INSTT_NM": "강원특별자치도 춘천시",
-        "RCRFRST_TYPE": "공유림", "STAYNG_POSBL_YN": "Y", "INSTT_CODE": "4181000",
+        "TELEPHONE_NUMBER": "033-264-1156",
+        "ADMFEE": "0",
+        "INSTITUTION_NM": "강원특별자치도 춘천시청",
+        "INSTT_NM": "강원특별자치도 춘천시",
+        "RCRFRST_TYPE": "공유림",
+        "STAYNG_POSBL_YN": "Y",
+        "INSTT_CODE": "4181000",
         "HOMEPAGE_URL": "https://www.foresttrip.go.kr/indvz/main.do?hmpgId=ID02030125",
-        "RCRFRST_NM": "춘천숲자연휴양림", "ACEPTNC_CO": "100", "LATITUDE": "37.747732",
-        "MAIN_FCLTY_NM": "숲속의집+산림휴양관+글램핑장+야영장", "CTPRVN_NM": "강원특별자치도",
+        "RCRFRST_NM": "춘천숲자연휴양림",
+        "ACEPTNC_CO": "100",
+        "LATITUDE": "37.747732",
+        "MAIN_FCLTY_NM": "숲속의집+산림휴양관+글램핑장+야영장",
+        "CTPRVN_NM": "강원특별자치도",
     },
     {
-        "REFERENCE_DATE": "2026-09-15", "LONGITUDE": "126.5022987644", "RCRFRST_AR": "561867",
-        "RDNMADR": "전남광주통합특별시 함평군 대동면 학동로 1398-77", "TELEPHONE_NUMBER": "",
-        "ADMFEE": "(성수기: 3~11월)성인5000원", "INSTITUTION_NM": "함평군청 산림공원과",
-        "INSTT_NM": "전남광주통합특별시 함평군", "RCRFRST_TYPE": "국유림",
-        "STAYNG_POSBL_YN": "N", "INSTT_CODE": "5885000",
-        "HOMEPAGE_URL": "https://www.hampyeong.go.kr/ecopark/", "RCRFRST_NM": "함평자연생태공원",
-        "ACEPTNC_CO": "", "LATITUDE": "35.1356813503",
-        "MAIN_FCLTY_NM": "과학관+나비곤충표본전시관+식물관", "CTPRVN_NM": "전남광주통합특별시",
+        "REFERENCE_DATE": "2026-09-15",
+        "LONGITUDE": "126.5022987644",
+        "RCRFRST_AR": "561867",
+        "RDNMADR": "전남광주통합특별시 함평군 대동면 학동로 1398-77",
+        "TELEPHONE_NUMBER": "",
+        "ADMFEE": (
+            "(성수기: 3~11월)성인5000원+청소년,군인4000원+어린이,노인2500원"
+            " (비수기: 12월~2월) 어른5000원+청소년,군인4000원+어린이,노인2000원"
+        ),
+        "INSTITUTION_NM": "전남광주통합특별시 함평군청 산림공원과",
+        "INSTT_NM": "전남광주통합특별시 함평군",
+        "RCRFRST_TYPE": "국유림",
+        "STAYNG_POSBL_YN": "N",
+        "INSTT_CODE": "5885000",
+        "HOMEPAGE_URL": "https://www.hampyeong.go.kr/ecopark/",
+        "RCRFRST_NM": "함평자연생태공원",
+        "ACEPTNC_CO": "",
+        "LATITUDE": "35.1356813503",
+        "MAIN_FCLTY_NM": "과학관+나비곤충표본전시관+식물관+캠핑트레일러+반달가슴곰관찰원",
+        "CTPRVN_NM": "전남광주통합특별시",
     },
 )
 
@@ -1958,7 +1979,8 @@ async def test_recreation_forest_file_rows_load_through_the_real_provider_model(
         items, fetched_at=datetime(2026, 12, 2, tzinfo=timezone(timedelta(0)))
     )
 
-    assert chuncheon.source_record.source_entity_id == "춘천숲자연휴양림::강원특별자치도"
+    assert chuncheon.feature.provider_natural_key == "춘천숲자연휴양림::강원특별자치도"
+    assert hampyeong.feature.provider_natural_key == "함평자연생태공원::전남광주통합특별시"
     assert chuncheon.source_record.provider == "python-krforest-api"
     assert chuncheon.feature.detail.phones == ["033-264-1156"]  # type: ignore[union-attr]
     raw = chuncheon.source_record.raw_data

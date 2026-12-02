@@ -868,6 +868,7 @@
           "external_bases": [],
           "members": [
             "dataset_id",
+            "optional_fields",
             "required_columns",
             "table_name"
           ]
@@ -890,7 +891,7 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "bc816da7881f5302c24b21085754cb4f0740713e"
+      "pinned_sha": "c68b3f56621075e9ee5b45e5dd04bfbd4f28f230"
     },
     "python-khoa-api": {
       "classes": {

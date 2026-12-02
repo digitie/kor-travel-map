@@ -1682,8 +1682,8 @@ async def fetch_krforest_recreation_forests(
 
     dataset key(``krforest_recreation_forests``)와 provider 신원(``python-krforest-api``)은
     레지스트리 신원이자 ``feature_id`` 입력이라 그대로 둔다 — 원천 라이브러리만 바뀐다.
-    자연키 ``휴양림명::시도명``이 같은 행이 4쌍 있다(내용이 조금씩 다르다). 적재는 같은 키를
-    나중 행으로 덮으므로 원문 정렬 순서로 고정해 run마다 같은 행이 남게 한다.
+    행 선택(경상남도 도청 재등록·같은 키 — ``select_recreation_forest_rows``)은 asset이 snapshot
+    전량을 보고 한다. 여기서는 거르지 않고 원문 정렬 순서로만 내준다.
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))

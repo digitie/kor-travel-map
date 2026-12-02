@@ -2777,6 +2777,14 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
   크기에 맞는 잠금 근거)를 더하고, `tests/integration/test_t212d_perf_explain.py`가 F1 질의의 가격 면제 하위 계획에 그
   인덱스가 쓰임을 보인다. prod F1 질의 시간(전·후)을 journal에 남긴다.
 
+## T-KRFOREST-FILE-DEPLOY
+
+근거: 설계 `docs/etl/forest-feature-etl.md` §2.1, Map #1606·datagokr #28.
+
+- [ ] Map이 datagokr PR#28 main 머지 커밋에 핀되고(pyproject·`ci.yml`·`_provider_surface.json` 재생성·provider-contract §12) CI가 green이다.
+- [ ] 배포 뒤 첫 run metadata가 도청 재등록 15·같은 키 4·`retire_guard_explained_absent` 23·`retire_guard_absent` 1이고,
+  §2.1 표의 옛 키 9개·도청 키 14개가 은퇴, 새 키 feature에 `phones`·`visitor_info`(간월·계명산은 `operating_status`)가 있다. journal에 남긴다.
+
 ## T-MATCH-SELECTORS-PR1
 
 근거: ADR-134, 설계 `docs/architecture/feature-match-selectors.md` §5·§7. 코드·시험·OpenAPI·계약 지문은 Map PR-1이 싣는다.

@@ -367,6 +367,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   F1의 가격 계보 면제가 `feature_price_values`를 `source_entity_key`로 찾는데 그 열에 인덱스가 없다(2026-11-30 prod F1 전체
   약 0.2초라 지금은 등록만 — #1591 리뷰 후속). 가격 표가 커져 정합성 보고가 느려지면 집는다. 해제 조건은 acceptance.
 
+- [ ] T-KRFOREST-FILE-DEPLOY — **휴양림 공개 파일 전환(#1606) 재핀·배포 뒤 첫 적재 확인**
+
+  datagokr PR#28 main 머지 커밋으로 재핀하고 배포한 뒤 `feature_place_krforest_recreation_forests_job` 첫 run에서 키 변경 9·도청 재등록
+  은퇴 14·설명 안 된 부재 1을 확인한다. 정본은 `docs/etl/forest-feature-etl.md` §2.1, 해제 조건은 acceptance.
+
 - [ ] T-MATCH-SELECTORS-PR1 — **in-bounds 선택자 `match`·`exclude`(ADR-134) 측정 게이트·PinVi 재vendor·쌍 교체·배포 확인**
 
   Map PR-1(코드·시험·OpenAPI) 뒤 남은 일: n150 측정 게이트(설계 §5), PinVi PR-2a 기계적 재vendor 머지, 쌍 교체, 배포 확인

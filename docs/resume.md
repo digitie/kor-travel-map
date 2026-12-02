@@ -1,10 +1,11 @@
-## 2026-12-02 — 휴양림 원천을 표준데이터 공개 파일로(브랜치 `feat/krforest-recreation-file`, PR 열림 — 머지·배포 금지)
+## 2026-12-02 — 휴양림 원천을 표준데이터 공개 파일로(브랜치 `feat/krforest-recreation-file`, PR #1606 — 머지·배포 금지)
 
-- krforest Open API 403으로 실패하던 휴양림 적재를 python-datagokr-api 공개 파일(15013111)로 옮겼다. 신원·자연키 불변,
-  전화·방문 안내가 처음 채워진다. datagokr 핀은 **PR#28 head `bc816da`** — journal 같은 날, 설계 `forest-feature-etl.md` §2.1.
-- 다음: datagokr PR#28 리뷰·머지 → Map을 그 main 머지 커밋으로 재핀(pyproject·`ci.yml` datagokr 줄·
-  `generate_provider_surface_manifest.py`) → 적대 리뷰 2인 → CI green → 머지 → 배포 뒤
-  `feature_place_krforest_recreation_forests_job` 1회(또는 월 4일 schedule)로 phones·visitor_info 채움 확인.
+- krforest Open API 403으로 실패하던 휴양림 적재를 python-datagokr-api 공개 파일(15013111)로 옮기고, 리뷰 결정대로 자연키
+  정본화(시도 지금 이름·운영 상태 분리)·도청 재등록 거름·같은 키 기준일 최신·부재 은퇴를 넣었다. 키 변경 9개. datagokr 핀은
+  **PR#28 head `c68b3f5`** — journal 같은 날, 설계 `forest-feature-etl.md` §2.1.
+- 다음: #1605 → #1604 머지 뒤 이 PR을 main 위로(아카이브 `journal-2026-11e.md`·색인·stub은 main 것을 쓰고 새 journal 항목만) →
+  datagokr #28 squash 머지 SHA로 재핀(pyproject·`ci.yml` datagokr 줄·`_provider_surface.json`을 스크립트로 재생성·provider-contract
+  §12·CHANGELOG) → CI green → 머지 → `T-KRFOREST-FILE-DEPLOY`.
 
 ## 2026-12-02 — 위키백과 Wikipedia-API 범위 재검토 + 형식 변경 감지(브랜치 `refactor/wikipedia-via-lib`, PR 리뷰 대기)
 

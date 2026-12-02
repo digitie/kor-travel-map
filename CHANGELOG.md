@@ -5,12 +5,18 @@
 - `feature_place_krforest_recreation_forests`의 원천을 krforest Open API `tn_pubr_public_rcrfrst_api`(Map 운영 키·
   라이브러리 키 모두 403 — 적재가 매번 실패)에서 python-datagokr-api의 전국휴양림표준데이터(15013111) **포털 공개
   파일**로 옮긴다. 서비스키 요구를 없앴다. 다른 표준데이터 공개 파일과 같은 검산·형식 변경 감지·파일 단위 재시도.
-- 신원 불변: dataset key·provider(`python-krforest-api`)·자연키 `휴양림명::시도명` 그대로라 prod 183개 중 182개 키가
-  같은 `feature_id`로 이어진다(남은 1개는 이미 이름이 바뀐 낡은 행). 제공기관코드(`INSTT_CODE`, 휴양림 여러 곳이 공유)는
-  자연키로 쓰지 않는다.
+- 자연키 `휴양림명::시도명`을 **정본화**한다: 시도는 지금의 공식 이름(`강원도`→`강원특별자치도`, `전라북도`→`전북특별자치도`,
+  `전라남도`·`광주광역시`→`전남광주통합특별시`, `core.venue_match.current_sido_name` — 판정은 `sido_family` 하나), 이름 끝
+  운영 상태(`(휴장)`·`(임시 미운영)`)는 떼어 `facility_info.operating_status`로. prod 183개 키 중 159개가 그대로 이어지고
+  9개가 새 키로 바뀐다(백운산은 이미 있는 키로 합쳐짐). 제공기관코드(`INSTT_CODE`, 휴양림 여러 곳이 공유)는 키가 아니다.
+- 행 선택: 경상남도 도청(6480000) 재등록 행은 시군 행이 50 m 안·같은 시설 이름이면 뺀다(실측 15행), 같은 키 행은 기준일이
+  늦은 행(도청 행은 맨 뒤). 거른 수는 run metadata.
+- 부재 은퇴를 켠다(snapshot 전량, 표준데이터 은퇴 가드 10%). 키 규칙 변경·의도한 거름으로 생긴 부재는 가드가 세지 않고
+  `retire_guard_explained_absent*`로 남긴다. 첫 run 은퇴 24(설명된 23 + 이름이 바뀐 낡은 `두루웰자연휴양림::강원도`).
 - 값 변화: 전화(`TELEPHONE_NUMBER`)와 방문 안내(주요시설·수용인원·입장료·숙박·기준일)가 처음으로 채워진다 — 옛 파서가
-  명세와 다른 이름을 읽어 늘 비어 있었다. `raw_data` 키 이름은 종전 그대로. 자세히는 `docs/etl/forest-feature-etl.md` §2.1.
-- python-datagokr-api 핀은 PR#28 head(`bc816da`) — **main 머지 커밋으로 재핀해야 한다**. 이 핀은 PR#27(형식 변경 감지)도 들인다.
+  명세와 다른 이름을 읽어 늘 비어 있었다. 입장료 없음 표기(`0`·`없음`·`무`·`0원`)는 화면에서 `무료`. `raw_data` 키 이름은
+  종전 그대로. 자세히는 `docs/etl/forest-feature-etl.md` §2.1.
+- python-datagokr-api 핀은 PR#28 head(`c68b3f5`) — **main 머지 커밋으로 재핀해야 한다**. 이 핀은 PR#27(형식 변경 감지)도 들인다.
 
 ## 2026-12-02 — 위키백과 보조 안내: 원천 형식 변경 감지(Wikipedia-API 범위 재검토)
 

@@ -11,6 +11,7 @@ import pytest
 
 from kortravelmap.core.venue_match import (
     VenueCandidate,
+    current_sido_name,
     match_venue,
     same_region,
     sido_family,
@@ -85,6 +86,28 @@ def test_split_venue_names(raw: str | None, expected: list[str]) -> None:
 )
 def test_sido_family(value: str, family: str | None) -> None:
     assert sido_family(value) == family
+
+
+@pytest.mark.parametrize(
+    ("value", "current"),
+    [
+        ("강원도", "강원특별자치도"),
+        ("강원특별자치도", "강원특별자치도"),
+        ("전라북도", "전북특별자치도"),
+        ("전라남도", "전남광주통합특별시"),
+        ("광주광역시", "전남광주통합특별시"),
+        ("전남광주통합특별시", "전남광주통합특별시"),
+        ("경상남도", "경상남도"),
+        (" 제주특별자치도 ", "제주특별자치도"),
+        ("서울", "서울특별시"),
+        ("알수없음", "알수없음"),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_current_sido_name(value: str | None, current: str | None) -> None:
+    """옛·새 시도 이름이 한 원천에 섞여 와도 자연키는 지금의 공식 이름 하나로 만든다."""
+    assert current_sido_name(value) == current
 
 
 @pytest.mark.parametrize(

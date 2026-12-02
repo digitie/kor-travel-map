@@ -105,11 +105,13 @@ from kortravelmap.providers.krforest import (
     KRFOREST_PROVIDER_NAME,
     MOUNTAIN_TRAIL_COURSE_ENTITY_TYPE,
     MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
+    RECREATION_FOREST_ENTITY_TYPE,
     arboretums_to_bundles,
     dulle_trails_to_bundles,
     mountain_trail_courses_to_bundles,
     mountain_trail_segment_source_ids,
     recreation_forests_to_bundles,
+    select_recreation_forest_rows,
 )
 from kortravelmap.providers.krforest_safety import (
     LANDSLIDE_FORECAST_DATASET_KEY as KRFOREST_LANDSLIDE_FORECAST_DATASET_KEY,
@@ -902,24 +904,59 @@ async def feature_geometry_knps_records(
 async def run_feature_place_krforest_recreation_forests(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """전국자연휴양림 record를 place Feature로 적재한다(ADR-034 8단계)."""
+    """전국휴양림표준데이터 공개 파일 snapshot 전량 → 휴양림 place, 부재 은퇴(ADR-034 8단계).
+
+    원천은 서비스키 없는 포털 공개 파일(15013111, 186행)이고 fetcher가 선언 건수와 받은 행 수가
+    같은 snapshot만 내준다. 행 선택(도청 재등록·같은 키)은 전량을 봐야 하므로 batch로 나누지 않는다.
+
+    1. 0행이면 멈춘다.
+    2. 변환(:func:`recreation_forests_to_bundles` — 선택 포함)이 0건이면 멈춘다.
+    3. 직전 활성 entity 대비 부재 비율이 상한을 넘으면 은퇴·적재 없이 멈춘다. 이번 선택이 이유를
+       아는 부재(옛 시도 이름·운영 상태 표기로 만든 옛 키, 도청 재등록으로 거른 행의 키)는 세지 않고
+       metadata ``retire_guard_explained_absent*``에 따로 남는다.
+    4. 한 transaction으로 적재·부재 은퇴·봉인 — 키가 바뀐 옛 feature와 거른 행의 feature가 내려간다.
+    """
+    label = "전국휴양림표준데이터"
     fetched_at = await _fetched_at(context)
-
-    async def _bundle_batches() -> AsyncIterator[Sequence[Any]]:
-        async for records in _record_batches(
-            context, "krforest_recreation_forests", batch_size=100
-        ):
-            yield await _transform_reusing_geo(
-                context,
-                recreation_forests_to_bundles,
-                records, fetched_at=fetched_at, reverse_geocoder=_reverse_geocoder(context)
+    records = await _record_list(context, "krforest_recreation_forests")
+    if not records:
+        raise Failure(
+            description=(
+                f"{label} snapshot이 0행이다 — 기존 휴양림을 전부 은퇴시키지 않도록 적재를 멈춘다"
+                "(포털 공개 파일 상태를 확인할 것)."
             )
-
-    return await _load_snapshot_batches(
+        )
+    selection = select_recreation_forest_rows(records)
+    bundles = await _transform_reusing_geo(
+        context,
+        recreation_forests_to_bundles,
+        records,
+        fetched_at=fetched_at,
+        reverse_geocoder=_reverse_geocoder(context),
+    )
+    _refuse_empty_conversion(bundles, records, replay=False, label=label)
+    metadata: dict[str, object] = dict(selection.as_metadata())
+    check = await guard_snapshot_retirement(
+        _resource_object(context, "kor_travel_map_client", default=None),
+        provider=KRFOREST_PROVIDER_NAME,
+        dataset_key=KRFOREST_RECREATION_FORESTS_DATASET_KEY,
+        bundles=bundles,
+        max_absent_ratio=KorTravelMapSettings().standard_retire_max_absent_ratio,
+        label=label,
+        env_name=_STANDARD_RETIRE_RATIO_ENV,
+        explains_absent=selection.explains_absent,
+    )
+    metadata.update(check.as_metadata())
+    # silent cap 금지 — 거른 행(도청 재등록·같은 키)과 가드 값을 드러낸다.
+    _add_output_metadata(context, metadata)
+    return await _load(
         context,
         provider=KRFOREST_PROVIDER_NAME,
         dataset_key=KRFOREST_RECREATION_FORESTS_DATASET_KEY,
-        batches=_bundle_batches(),
+        bundles=bundles,
+        authoritative_snapshot_complete=True,
+        source_entity_type=RECREATION_FOREST_ENTITY_TYPE,
+        retire_absent_from_snapshot=True,
         geo_applied=GeoApplied(reverse=True, geocode=False),
     )
 
