@@ -1,3 +1,14 @@
+## 2026-12-03 — provider 핀 7종 drift guard 상향 + MOIS Phase A 업종 격리(브랜치 `chore/provider-pins-drift-guards`)
+
+- 모든 python-*-api가 형식 변경 감지를 들였다(필드→별칭 표, `verified`, 모든 행 부재일 때만 실패, 미검증은 경고, 기본
+  `raise`, `retryable=False`). Map 핀 9개 중 뒤처진 7개(khoa·visitkorea·knps·krforest·krheritage·mois·mcst)를 각 저장소
+  기본 브랜치 머지 커밋으로 올렸다 — pyproject·ci.yml·표면 manifest(재생성)·provider-contract·CHANGELOG. `check_provider_pins_merged.py` 통과.
+- CHANGELOG 대조: Map이 쓰는 public 시그니처 변화 없음(생성자에 `schema_drift` 추가뿐). Map 호출 지점 수정 없음.
+- 결정: `warn`을 넘기지 않는다 — `warn`은 실측 필드만 바꾸고, 그것이 사라진 적재를 성공으로 내보내면 은퇴 snapshot이 깨진다.
+  미검증 경로는 lib이 이미 경고만 낸다. 위험 잔여: krheritage 상세(1행 응답). 자세히 provider-contract §12.
+- 열린 문제였던 MOIS `_sync_all_slugs` 비격리를 고쳤다: 업종 실패를 잡아 기록하고 계속, 절반 이상 실패하면 그 자리에서 op 실패.
+  시험 4건(한도 표·한 업종 실패 계속·한도 도달 조기 중단·op partial/marker 없음).
+
 ## 2026-12-02 — 휴양림을 표준데이터 공개 파일로: krforest Open API 403(브랜치 `feat/krforest-recreation-file`)
 
 - 소유자 결정: `feature_place_krforest_recreation_forests`는 krforest Open API `tn_pubr_public_rcrfrst_api`(Map 운영 키·

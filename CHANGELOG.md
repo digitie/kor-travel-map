@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-03 — provider 핀 7종을 형식 변경 감지(drift guard) main 머지 커밋으로
+
+- **CHANGED (provider 핀)**: khoa `38a2b74`→`008f65e`(PR#16), visitkorea `4074e2b`→`7a6f9c8`(PR#26), knps `59fb5b0`→`7bf5a3f`
+  (PR#23), krforest `70814c9`→`b9435e0`(PR#16), krheritage `1dd6702`→`cd5f90a`(PR#14), mois `3cdee09`→`2fccbe2`(PR#14), mcst
+  `00a78df`→`5eda5d5`(PR#21). 모두 provider 기본 브랜치의 squash merge 커밋. datagokr·seoulgokr는 이미 최신.
+- 행동 변화: 선언 원천 키가 응답의 **모든 행**에서 사라지면 각 lib의 `*SchemaDriftError`(`retryable=False`)로 실패한다 —
+  종전엔 그 필드가 모든 feature에서 조용히 비었다. 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(이유는
+  `docs/architecture/provider-contract.md` §12). 그 밖에: krheritage HTTP 200 HTML 오류 page는 빈 결과가 아니라 실패, knps 해석
+  못 하는 `.prj`·빈 파일은 실패, visitkorea/khoa totalCount 범위 안 빈 페이지는 실패, mois 생활편의 주소·좌표 헤더 매핑.
+- **CHANGED (dagster)**: MOIS Phase A(`sync_mois_source_db`)가 업종마다 실패를 격리한다 — 실패 업종은 경고·summary
+  `failed_slugs`(metadata `failed_slug_count`·`failed_slugs`)에 싣고 직전 sync 행을 유지한 채 다음 업종으로 간다. 실패가
+  전체의 절반 이상(`mois_slug_failure_limit`, 올림·최소 1)에 닿으면 남은 업종을 받지 않고 `MoisSourceSyncSlugFailures`로 op을
+  실패시킨다. 한 업종이라도 빠진 run은 coverage `partial`이라 전국 marker를 쓰지 않는다(다음 Phase B read가 다시 sync).
+- mcst slug 실패 사유에 `SCHEMA_DRIFT` 결과 코드를 그대로 싣는다.
+
 ## 2026-12-02 — 휴양림을 서비스키 없는 표준데이터 공개 파일로(krforest Open API 403)
 
 - `feature_place_krforest_recreation_forests`의 원천을 krforest Open API `tn_pubr_public_rcrfrst_api`(Map 운영 키·

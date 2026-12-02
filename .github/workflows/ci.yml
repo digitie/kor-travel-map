@@ -100,9 +100,9 @@ jobs:
         run: |
           pip install -c docker/constraints-dagster.txt "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@36df1618aefe3acb561fc6ddbee1dc8ac3803a22"
           # 실제 MCST 기본 factory와 native 승인형 다운로드를 MockTransport로 검사한다.
-          pip install -c docker/constraints-dagster.txt "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@00a78dfdba5a1a87d87c5238ef1566621989b1ae"
+          pip install -c docker/constraints-dagster.txt "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@5eda5d5ea147531002f48c653694eadc96e6496b"
           # TourAPI 관광지 replay golden(`TourItem` 실모델, #1459).
-          pip install -c docker/constraints-dagster.txt "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@4074e2bec17986e9410bee8dfb3330e519fd38e8"
+          pip install -c docker/constraints-dagster.txt "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@7a6f9c8a202d95dce7086c7242a1854eac0216d2"
           # 서울 책방 fetcher를 실제 seoulgokr client + MockTransport로 검사한다.
           pip install -c docker/constraints-dagster.txt "seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@dbfa7e6b365cef85d1696732c363a7659e1b3e84"
 

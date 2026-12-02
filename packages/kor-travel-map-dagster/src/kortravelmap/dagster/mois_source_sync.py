@@ -80,9 +80,11 @@ __all__ = [
     "MOIS_SOURCE_SYNC_JOBS",
     "MOIS_SOURCE_SYNC_JOB_TAGS",
     "MOIS_SOURCE_SYNC_SCHEDULES",
+    "MoisSourceSyncSlugFailures",
     "MoisSourceSyncSummary",
     "mois_localdata_source_sync_job",
     "mois_localdata_source_sync_op",
+    "mois_slug_failure_limit",
     "read_mois_source_synced_at",
     "sync_mois_source_db",
 ]
@@ -102,10 +104,14 @@ class MoisSourceSyncSummary:
     open_count: int
     closed_count: int
     unknown_status_count: int
+    failed_slugs: tuple[tuple[str, str], ...] = ()
+    """실패한 업종 ``(slug, 예외 타입 이름)`` — 허용 한도 안이라 op을 실패시키지 않은 것."""
 
     def as_metadata(self) -> dict[str, object]:
         """Dagster op output metadata로 노출할 dict."""
         return {
+            "failed_slug_count": len(self.failed_slugs),
+            "failed_slugs": [f"{slug}:{kind}" for slug, kind in self.failed_slugs],
             "db_path": self.db_path,
             "service_slug_count": len(self.service_slugs),
             "sync_kind": self.sync_kind,
@@ -115,6 +121,34 @@ class MoisSourceSyncSummary:
             "closed_count": self.closed_count,
             "unknown_status_count": self.unknown_status_count,
         }
+
+
+class MoisSourceSyncSlugFailures(RuntimeError):
+    """업종 실패가 허용 한도(:func:`mois_slug_failure_limit`)에 닿아 Phase A sync를 실패로 끝낸다.
+
+    한도 전에 성공한 업종은 이미 소스 DB에 commit돼 있다(업종 단위 incremental).
+    """
+
+    def __init__(self, failed: tuple[tuple[str, str], ...], attempted: int, total: int) -> None:
+        self.failed_slugs = failed
+        detail = ", ".join(f"{slug}({kind})" for slug, kind in failed)
+        super().__init__(
+            f"MOIS Phase A: 업종 {total}개 중 {len(failed)}개 실패(시도 {attempted}개) — "
+            f"한도 {mois_slug_failure_limit(total)}개에 닿아 멈춘다: {detail}"
+        )
+
+
+def mois_slug_failure_limit(total: int) -> int:
+    """op을 실패시키는 실패 업종 수 — 전체의 **절반 이상**(올림, 최소 1).
+
+    업종 하나의 원천 형식 변경(``MoisSchemaDriftError``, ``retryable=False``)이나 재시도를 다 쓴
+    장애가 나머지 업종의 갱신을 막지 않게 하되, 절반 이상이 실패하면 원천·환경 전체의 문제(디스크,
+    포털 장애, 공통 헤더 변경)로 보고 실패시킨다. 한도에 닿으면 남은 업종은 받지 않는다 — 결과가
+    이미 실패로 정해졌고, 업종 하나가 수 분짜리 다운로드라 같은 원인으로 시간만 쓴다.
+    업종 1개짜리 run은 그 하나가 실패하면 실패다.
+    """
+
+    return max(1, (total + 1) // 2)
 
 
 def _checkpoint_sqlite_wal(engine: Engine) -> None:
@@ -171,9 +205,13 @@ def sync_mois_source_db(
     적재는 **업종(슬러그)별로 별도 세션·commit**하고 각 슬러그 후 SQLite WAL을
     ``wal_checkpoint(TRUNCATE)``로 줄인다(#614 — 전체 업종 단일 트랜잭션이 WAL을
     무한히 키워 디스크를 채운 사고 대응). 따라서 시맨틱은 **all-or-nothing이 아니라
-    업종 단위 incremental**이다: 중간 슬러그에서 실패하면 그 이전 슬러그들은 이미
-    소스 DB에 영속되고 함수는 summary 없이 예외를 올린다. upsert는 idempotent이고 op는
-    재시도 정책을 갖는다. provider sync 결과 count는 슬러그별로 합산해
+    업종 단위 incremental**이다. **업종은 서로 격리된다**: 한 업종이 실패하면(재시도를 다 쓴
+    장애, ``MoisSchemaDriftError`` 같은 결정적 오류) 경고를 남기고 그 업종은 직전 sync 행을 둔 채
+    다음 업종으로 간다. 실패 업종은 ``summary.failed_slugs``에 실리고 ``service_slugs``에서 빠지므로
+    전국 full coverage marker는 쓰이지 않는다. 실패가 :func:`mois_slug_failure_limit`(전체의
+    절반 이상)에 닿으면 남은 업종을 받지 않고 :class:`MoisSourceSyncSlugFailures`를 올린다 — 그
+    전에 성공한 업종은 이미 영속돼 있다. upsert는 idempotent이고 op는 재시도 정책을 갖는다.
+    provider sync 결과 count는 슬러그별로 합산해
     ``MoisSourceSyncSummary``로 반환한다. engine/session/client는 ``finally``에서 정리한다.
 
     NOTE: 단일 최대 업종(예: ``general_restaurants``)은 provider가 슬러그당 1회만
@@ -213,6 +251,8 @@ def sync_mois_source_db(
     sync_kind = "localdata_full"
     sync_kinds: set[str] = set()
     synced_slugs: list[str] = []
+    failed: list[tuple[str, str]] = []
+
     async def _sync_all_slugs() -> list[Any]:
         """slug를 **한 client·한 루프**에서 순서대로 돌린다.
 
@@ -250,8 +290,9 @@ def sync_mois_source_db(
         # 다시 받는 것으로 줄인다. provider는 업종마다 배치 upsert 뒤 한 번 commit하므로 실패한
         # 시도의 미커밋 행은 session close가 버리고, 다시 받은 upsert는 멱등이다.
         budget = provider_call_retry_budget(settings, expected_calls=len(slugs))
+        failure_limit = mois_slug_failure_limit(len(slugs))
         try:
-            for slug in slugs:
+            for attempted, slug in enumerate(slugs, start=1):
 
                 async def _sync_slug(slug: str = slug) -> Any:
                     session = AsyncSession(async_engine)
@@ -273,14 +314,31 @@ def sync_mois_source_db(
                 # 하한으로 1을 센다 - 이름이 `_min`인 이유. 첫 시도는 여기서, 재시도는
                 # `count_retries`가 센다.
                 note_upstream_request()
-                results.append(
-                    await provider_call_with_retry(
-                        _sync_slug,
-                        label=f"mois LOCALDATA {slug}",
-                        budget=budget,
-                        count_retries=True,
+                try:
+                    results.append(
+                        await provider_call_with_retry(
+                            _sync_slug,
+                            label=f"mois LOCALDATA {slug}",
+                            budget=budget,
+                            count_retries=True,
+                        )
                     )
-                )
+                except Exception as exc:  # noqa: BLE001 — 업종 하나가 나머지를 멈추지 않는다
+                    # 업종 격리: 원천 형식 변경(`MoisSchemaDriftError`)·재시도를 다 쓴 장애 하나가
+                    # 남은 업종의 갱신까지 버리게 하지 않는다. 실패한 업종의 소스 DB 행은 직전
+                    # sync 그대로다(미커밋 행은 session close가 버린다). 업종 수 요약은 summary
+                    # metadata와 아래 한도 예외가 싣는다. 메시지에는 키가 없다(keyless 다운로드).
+                    failed.append((slug, type(exc).__name__))
+                    _LOGGER.warning(
+                        "MOIS LOCALDATA %s 실패 — 이 업종은 직전 sync 행을 유지한다 (%s: %s)",
+                        slug,
+                        type(exc).__name__,
+                        exc,
+                    )
+                    if len(failed) >= failure_limit:
+                        raise MoisSourceSyncSlugFailures(
+                            tuple(failed), attempted, len(slugs)
+                        ) from exc
                 _touch_sync_lock(db_path)
         finally:
             await client.aclose()
@@ -315,6 +373,7 @@ def sync_mois_source_db(
         open_count=open_count,
         closed_count=closed_count,
         unknown_status_count=unknown_status_count,
+        failed_slugs=tuple(failed),
     )
     # 파일 registry hook (H8) — sync 성공 기록. 내부에서 실패 무해화된다.
     record_mois_source_download(
@@ -322,6 +381,7 @@ def sync_mois_source_db(
         summary_meta={
             "sync_kind": summary.sync_kind,
             "slug_count": len(summary.service_slugs),
+            "failed_slug_count": len(summary.failed_slugs),
             "scanned_count": summary.scanned_count,
             "upserted_count": summary.upserted_count,
         },
@@ -622,6 +682,12 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
                     )
                 raise
             observed_requests = observed_upstream_requests()
+        if summary.failed_slugs:
+            context.log.warning(
+                "MOIS Phase A: 업종 %d개 실패(한도 안이라 op은 성공, coverage=partial) — %s",
+                len(summary.failed_slugs),
+                ", ".join(f"{slug}({kind})" for slug, kind in summary.failed_slugs),
+            )
         full_coverage = (
             summary.service_slugs == tuple(sorted(PROMOTED_SERVICE_SLUGS)) and org_code is None
         )

@@ -22,7 +22,7 @@
 
 | 항목 | 현재 |
 |---|---|
-| provider 클라이언트 | `python-khoa-api` `KhoaClient.aoceans_beach_info(sido_nm, …)` · DTO `OceanBeachInfo`. Map 핀은 `pyproject.toml`의 `38a2b74`(khoa#14 async 전용)이고, live snake_case 행·`getOceansBeachInfo` 래퍼 파싱은 그 조상 `0ccb5ed`(khoa#6, issue #5)에서 들어왔다 |
+| provider 클라이언트 | `python-khoa-api` `KhoaClient.aoceans_beach_info(sido_nm, …)` · DTO `OceanBeachInfo`. Map 핀은 `pyproject.toml`의 `008f65e`(khoa PR#16 형식 변경 감지, 그 조상 khoa#14 async 전용)이고, live snake_case 행·`getOceansBeachInfo` 래퍼 파싱은 그 조상 `0ccb5ed`(khoa#6, issue #5)에서 들어왔다 |
 | 변환 | `kortravelmap.providers.khoa.beaches_to_bundles` → place, category `01050100` 해수욕장, `place_kind=beach` |
 | dataset | `python-khoa-api` / `khoa_beaches` (source_type이 feature_id 해시 입력) |
 | Dagster | asset `feature_place_khoa_beaches`, job `feature_place_khoa_beaches_job`, schedule `…_monthly_schedule` (`55 4 4 * *` KST), 17개 시도 순회·시도당 100행 페이지·절대 30페이지 상한·호출 단위 재시도 |

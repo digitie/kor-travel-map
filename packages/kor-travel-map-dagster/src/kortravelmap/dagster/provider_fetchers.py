@@ -2228,6 +2228,8 @@ _MCST_SAFE_ERROR_CODES = frozenset({
     "FILE_METADATA_INVALID", "DOWNLOAD_CHECK_FAILED", "CAPTCHA_REQUIRED",
     "FILE_NOT_FOUND", "CSV_SCHEMA_MISMATCH", "CSV_INVALID_CONTENT",
     "AMBIGUOUS_CSV",
+    # python-mcst-api `5eda5d5`: CSV 열 alias가 통째로 사라짐(`McstSchemaDriftError`).
+    "SCHEMA_DRIFT",
 })
 
 

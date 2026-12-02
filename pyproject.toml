@@ -122,7 +122,11 @@ providers = [
   # `close()`가 사라졌다. Map의 `fetch_khoa_beaches`를 async generator로 옮기고
   # `aoceans_beach_info`/`aclose`를 쓴다. 부수 이득: 핀 상태의 sync 진입점이
   # 호출마다 만들던 throwaway 이벤트 루프(+ 공유 rate limiter 교차 사용)가 없어진다.
-  "python-khoa-api @ git+https://github.com/digitie/python-khoa-api.git@38a2b74aabc1c077ebd2e1aa5ad3b2a70ffc8dd5",
+  # 2026-12-03 drift guard 일괄 상향 — 키가 응답 **모든 행**에서 사라질 때만 실패(기본 `raise`,
+  # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
+  # `008f65e`(provider PR#16 squash): `KhoaSchemaDriftError` — `aoceans_beach_info` 13필드 실측(부산) +
+  # totalCount 범위 안 빈 페이지(envelope). PR#15(`parse_beach_index_place` 공개)도 들인다.
+  "python-khoa-api @ git+https://github.com/digitie/python-khoa-api.git@008f65ef3b9bf9bcee254c99f5227d85b1a0505d",
   # python-krforest-api는 산악기상 + Sprint 3 trails 양쪽 사용 (아래 §2.5와 동일 lib).
   #
   # ── Sprint 2 §2.3/§2.4 — opinet 유가·krex 휴게소/돌발 ─────────────────
@@ -136,7 +140,11 @@ providers = [
   # (ADR-130 결정 14)·`DurunubiCourseItem.required_time` = `crsTotlRqrmHour` 수정. 머지 커밋은
   # PR#24 `detailImage2` 수정(main 핀이던 `372b507`)을 포함한다 — PR 브랜치 head `ec5df89`는
   # 그 수정 전에서 갈라져 `372b507`을 되돌리는 회귀였다.
-  "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@4074e2bec17986e9410bee8dfb3330e519fd38e8",
+  # 2026-12-03 drift guard 일괄 상향 — 키가 응답 **모든 행**에서 사라질 때만 실패(기본 `raise`,
+  # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
+  # `7a6f9c8`(provider PR#26 squash): `TourApiSchemaDriftError` — typed 목록·상세 표, 원문 `call()`은
+  # envelope(totalCount 범위 안 빈 페이지)만. 의료관광·Odii 키 수정은 Map이 쓰지 않는 경로다.
+  "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@7a6f9c8a202d95dce7086c7242a1854eac0216d2",
   #
   # ── Sprint 3 — knps / krforest_trails / krheritage ──────────────────────
   # python-knps-api: keyless file dataset client (ADR-028 + amendment 2026-05-25).
@@ -149,13 +157,22 @@ providers = [
   # PR18: 대피소 중첩 SHP Point·전역 ID·raw geometry 지문과 손상 입력 사전 검증.
   # PR19: 대피소 현재 공식 배포본(FILE_000000003681543, 평면 SHP 22건·잘린 UTF-8 필드명).
   # PR20: 이름 앞 現/舊 표식 제거(現노고단대피소 → 노고단대피소), 원문은 raw.
-  "python-knps-api[geo] @ git+https://github.com/digitie/python-knps-api.git@59fb5b0a1d21ecff182b203ad60fb9372e771729",
+  # 2026-12-03 drift guard 일괄 상향 — 키가 응답 **모든 행**에서 사라질 때만 실패(기본 `raise`,
+  # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
+  # `7bf5a3f`(provider PR#23 squash): header 별칭 표(전부 실측) — `KnpsSchemaDriftError`, 빈 파일
+  # `failure_kind="empty"`, 해석 못 하는 `.prj`는 `failure_kind="crs"`(종전엔 투영 좌표를 그대로 냈다).
+  "python-knps-api[geo] @ git+https://github.com/digitie/python-knps-api.git@7bf5a3f91424fe0b4730cc930c273434d2677c13",
   # 70814c9 상향(2026-09-19). 표준데이터 gateway가 어느 시점부터 response
   # 래퍼(`{header, body}`)를 벗고 payload를 그대로 내려서, 산림 표준데이터
   # 3종이 파싱 단계에서 전멸했다. 좁은 가지 하나로 두 모양을 다 받는다
   # (provider PR#15). **이 핀을 올리지 않으면 라이브러리 수정이 적용되지
   # 않는다** — 적재는 여전히 0건이다.
-  "python-krforest-api @ git+https://github.com/digitie/python-krforest-api.git@70814c9f21532b931151a0a667cb94a2afa13dd8",
+  # 2026-12-03 drift guard 일괄 상향 — 키가 응답 **모든 행**에서 사라질 때만 실패(기본 `raise`,
+  # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
+  # `b9435e0`(provider PR#16 squash): `ForestSchemaDriftError` — 산사태 예보발령·등산로/둘레길 SHP는
+  # 실측, 포인트 SHP(수목원)는 미검증(경고만). 휴양림 표준데이터 필드 이름 수정은 Map이 이미 datagokr
+  # 공개 파일로 옮긴 경로라 영향 없다. data.go.kr endpoint 전부 https.
+  "python-krforest-api @ git+https://github.com/digitie/python-krforest-api.git@b9435e09863a3ad16bb0c0465a09ee720ae00530",
   # 6076b52: 목록 응답 result 레벨 복합키/좌표 병합(live detail 100% 실패 수정)
   # + 결측 key row skip (provider #5/PR#6, T-212e live 실측).
   # 8cde3af 상향(2026-09-11). 보류 사유였던 "provider iter_all이 total 권위를
@@ -172,11 +189,20 @@ providers = [
   # 그대로 따른다.
   # `1dd6702d` 상향(2026-11-29, provider PR#13, 0.1.2): typed `search.images()` +
   # `HeritageDetail.images` — 국가유산 유형 미확인 이미지(ADR-126 개정, 내부 테스트 단계).
-  "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@1dd6702d9a2cd24b5b7e7a7f4c7c877de9d20b1c",
+  # 2026-12-03 drift guard 일괄 상향 — 키가 응답 **모든 행**에서 사라질 때만 실패(기본 `raise`,
+  # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
+  # `cd5f90a`(provider PR#14 squash): 목록·상세·이미지·행사 표(전부 실측) — `SchemaDriftError`. khs.go.kr
+  # HTTP 200 HTML 오류 page가 빈 결과 대신 `PayloadParseError`다(목록이 조용히 끝나지 않는다).
+  "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@cd5f90a6351468955f02eafaff668c87510c2a0a",
   # python-krairport-api 핀은 제거했다(ADR-106) — 공항도 kor-travel-transport export에서 받는다.
   #
   # ── Sprint 4 — MOIS 인허가 4단계 (ADR-024) ────────────────────────────
-  "python-mois-api @ git+https://github.com/digitie/python-mois-api.git@3cdee09eb753edbdaf91c28a955e2c6ddd72ec17",
+  # 2026-12-03 drift guard 일괄 상향 — 키가 응답 **모든 행**에서 사라질 때만 실패(기본 `raise`,
+  # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
+  # `2fccbe2`(provider PR#14 squash): LOCALDATA 헤더 15필드(인허가 194종 실측) + 날짜·시점·좌표 값 형식
+  # 변경(값 있는 행 20개 이상) — `MoisSchemaDriftError`(`retryable=False`). Phase A는 업종마다 격리한다
+  # (`mois_source_sync`: 절반 이상 실패해야 op 실패). `publishers`만 미검증.
+  "python-mois-api @ git+https://github.com/digitie/python-mois-api.git@2fccbe27cf862ff1bdb151064b1e1e0b9c232e1b",
   # "python-kasi-api     @ git+https://github.com/digitie/python-kasi-api.git@<sha>",
   #
   # ── Sprint 5 — 박물관/미술관 / mcst enrichment / standard data ────────
@@ -187,7 +213,11 @@ providers = [
   # 0f5a8fe 상향(2026-09-19). 아동서점 CSV 원천이 fileDataNo 282에서 484로
   # 옮겨가 카탈로그의 링크가 죽어 있었다(provider PR#19). 카탈로그가 틀리면
   # 이 저장소의 변환 수정은 닿지도 못한다.
-  "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@00a78dfdba5a1a87d87c5238ef1566621989b1ae",
+  # 2026-12-03 drift guard 일괄 상향 — 키가 응답 **모든 행**에서 사라질 때만 실패(기본 `raise`,
+  # `retryable=False`), 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(provider-contract §12).
+  # `5eda5d5`(provider PR#21 squash, 기본 브랜치 `master`): CSV 열 alias 표(파일 경로 실측) —
+  # `McstSchemaDriftError`(`result_code="SCHEMA_DRIFT"`). Map fetcher는 이미 slug마다 격리한다.
+  "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@5eda5d5ea147531002f48c653694eadc96e6496b",
   #
   # ── 서울 열린데이터광장 — 서울 책방 OA-21062(`TbSlibBookstoreInfo`) ─────────
   # `fetch_seoul_open_data_bookstores`가 public client(`iter_bookstore_pages`)를 쓴다 —
