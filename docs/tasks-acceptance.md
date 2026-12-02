@@ -2110,6 +2110,19 @@ ADR-114 2단계(weather). 브랜치 `feat/adr114-valkey-weather`. 설계·데이
   요청 대상을 공항 job 밖으로 옮긴 뒤.
 - [ ] ③ 물리 삭제(402 모양, dataset 비활성, 남은 PG 변환·notice 계보 돌발 분기 정리): ② 배포 뒤 관찰 1주 이상·소유자 확인.
 
+## T-REST-AREA-IDENTITY
+
+휴게소 정체가 transport 키(`name::route::direction`)를 따라 한 번 바뀌는 배포(ADR-136, 설계
+`docs/etl/rest-area-fuel-link.md` §5). 닫는 조건 — 모두 참이면 닫는다:
+
+- PinVi가 휴게소 `fuel_prices`의 객체·목록을 모두 받는 판이 운영에 있다(Map 배포보다 먼저).
+- Map 배포 뒤 `/v1/service/transport/status`의 `transport.rest_area_fuel_prices` `freshness.join.status`가 `ok`다.
+- transport#324 배포 뒤 휴게소 job run metadata `identity_legacy_aliases == 215`·`identity_quarantined == 0`, 옛 상태
+  id 하나로 휴게소 상세가 200, PG 적재 로그의 짝 215·모호 0, 설계 §5 UUID 짝 조회 결과를 PinVi에 넘겼다.
+- T-REST-AREA-IDENTITY-REBIND(선택): PG `provider_feature_identities` 키를 바꾸는 권한 있는 절차(migration + SECURITY
+  DEFINER 함수)로 옛 UUID를 새 키에 다시 묶는다. 소유자가 UUID 연속을 원하면 transport#324 전에 머지하고, 원하지
+  않으면 이 항목은 "하지 않음"으로 닫는다.
+
 ## T-GEOLOAD-00
 
 ADR-116(geo 부하 줄이기 0단계). 브랜치 `feat/skip-geocode-unchanged`.

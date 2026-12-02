@@ -48,7 +48,6 @@ from kortravelmap.providers.kor_travel_transport import (
     DATASET_KEY_FUEL_STATIONS,
     DATASET_KEY_HIGHWAY_INCIDENTS,
     DATASET_KEY_REST_AREA_FUEL_PRICES,
-    DATASET_KEY_REST_AREAS,
     INCIDENT_SET_MAX_AGE,
     KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
     TransportAirport,
@@ -67,9 +66,11 @@ from kortravelmap.providers.krex import (
     TRAFFIC_NOTICE_CATEGORY,
     TRAFFIC_NOTICE_MARKER_COLOR,
     TRAFFIC_NOTICE_MARKER_ICON,
+    legacy_rest_area_natural_key,
     parse_krex_occurrence,
     rest_area_display_name,
     rest_area_natural_key,
+    rest_area_state_feature_id,
     safe_notice_type,
     split_rest_area_key_collisions,
     synthesize_notice_title,
@@ -123,7 +124,9 @@ __all__ = [
     "rest_area_fuel_price_state",
     "RestAreaStateBuild",
     "rest_area_state",
+    "rest_area_legacy_feature_id",
     "rest_area_state_build",
+    "rest_area_state_item",
     "rest_area_states",
     "state_coordinate",
     "to_state_item",
@@ -267,8 +270,31 @@ def fuel_station_state(station: TransportFuelStation) -> FuelStationState:
 
 
 def _map_rest_area_key(area: TransportRestArea) -> str:
-    """Map 휴게소 자연키(이름 하나, ADR-136). transport ``natural_key``와 다를 수 있다."""
+    """Map 휴게소 자연키(``name::route::direction``, ADR-136 — transport와 같은 규칙)."""
     return rest_area_natural_key(cast("KrexRestAreaItem", area))
+
+
+def _rest_area_feature_id(natural_key: str) -> str:
+    return rest_area_state_feature_id(natural_key)
+
+
+def rest_area_legacy_feature_id(state: RestAreaState) -> str | None:
+    """노선·방향이 비어 있던 동안 이 휴게소가 가졌던 상태 id(``이름::::``에서 나온 id).
+
+    자연키가 이미 그 꼴이면 ``None``(같은 id다). Valkey 휴게소 세대의 lookup 별칭으로 실려 옛 id로
+    상세를 물어도 지금 휴게소를 찾는다(ADR-136 한 번의 정체 변화).
+    """
+    legacy = legacy_rest_area_natural_key(state.natural_key)
+    return None if legacy == state.natural_key else _rest_area_feature_id(legacy)
+
+
+def rest_area_state_item(state: RestAreaState) -> StateItem:
+    """휴게소 상태 → Valkey 항목.
+
+    옛 id(:func:`rest_area_legacy_feature_id`)를 lookup 별칭으로 단다.
+    """
+    legacy = rest_area_legacy_feature_id(state)
+    return to_state_item(state, lookup_keys=(legacy,) if legacy else ())
 
 
 def _fuel_link_state(link: RestAreaFuelLink) -> RestAreaFuelLinkState:
@@ -283,18 +309,14 @@ def _fuel_link_state(link: RestAreaFuelLink) -> RestAreaFuelLinkState:
 def rest_area_state(
     area: TransportRestArea, *, fuel_link: RestAreaFuelLink | None = None
 ) -> RestAreaState:
-    """휴게소. id는 Map 자연키(이름 하나)에서 나온다.
-
-    transport ``natural_key``는 정체가 아니다(ADR-136).
-    """
+    """휴게소. transport 자연키가 Map 규칙과 다르면 계약 위반이다(PG 경로와 같은 검사, ADR-136)."""
     natural_key = _map_rest_area_key(area)
-    feature_id = make_feature_id(
-        bjd_code=None,
-        kind=FeatureKind.PLACE.value,
-        category=REST_AREA_CATEGORY,
-        source_type=_source_type(DATASET_KEY_REST_AREAS),
-        source_natural_key=natural_key,
-    )
+    if area.natural_key != natural_key:
+        raise TransportExportContractError(
+            f"rest-areas.item.natural_key: 휴게소 자연키 불일치 "
+            f"(transport={area.natural_key!r}, map={natural_key!r})."
+        )
+    feature_id = _rest_area_feature_id(natural_key)
     return RestAreaState(
         feature_id=feature_id,
         category=REST_AREA_CATEGORY,
@@ -324,10 +346,12 @@ class RestAreaStateBuild:
     def quality_metadata(self) -> dict[str, object]:
         """run metadata ``identity_*``. 격리가 있으면 ``identity_alert``가 참이다(경보)."""
         keys = sorted({_map_rest_area_key(area) for area in self.quarantined})
+        legacy = sum(1 for state in self.states if rest_area_legacy_feature_id(state))
         return {
             "identity_quarantined": len(self.quarantined),
             "identity_quarantined_keys": ", ".join(keys)[:1000],
             "identity_alert": bool(self.quarantined),
+            "identity_legacy_aliases": legacy,
         }
 
 
@@ -348,8 +372,8 @@ def rest_area_state_build(
     """휴게소 기준정보 + 0615 코드 → 휴게소 상태와 휴게소 주유소 연결(ADR-136).
 
     연결은 :func:`~kortravelmap.providers.rest_area_food.link_rest_area_fuel`이 정한다.
-    정체(정규화한 이름)가 겹치는 행은 모두 격리하고 나머지로 상태를 만든다 — 적재 전체를 멈추지
-    않는다.
+    자연키(``name::route::direction``)가 겹치는 행은 모두 격리하고 나머지로 상태를 만든다 — 적재
+    전체를 멈추지 않는다. transport 키가 Map 규칙과 다르면 계약 위반이다.
     """
     kept, quarantined = _split_collisions(areas)
     pairs = [(_map_rest_area_key(area), area.name) for area in kept]

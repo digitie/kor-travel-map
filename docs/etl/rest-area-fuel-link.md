@@ -1,6 +1,6 @@
 # 휴게소 ↔ 휴게소 유가 연결과 휴게소 정체 (ADR-136)
 
-상태: proposed (2026-12-02, Claude). 결정의 축은 [ADR-136](../adr/136-rest-area-identity-is-the-name.md)이고 이 문서는
+상태: 정체 축 accepted(2026-12-02 소유자 결정), 연결·관측 설계 proposed(Claude). 결정의 축은 [ADR-136](../adr/136-rest-area-identity-and-fuel-link.md)이고 이 문서는
 규칙·실측·배포·되돌리기·관측의 세부다. 관련: [rest-area-food-etl.md](rest-area-food-etl.md)(ADR-127, 0615 연결),
 [weather-transport-valkey-state.md](../architecture/weather-transport-valkey-state.md)(ADR-114, Valkey 상태).
 
@@ -59,20 +59,28 @@
 
 ## 3. 정체 (ADR-136)
 
-- **정체 = 정규화한 이름.** `krex.rest_area_identity_name`은 연결과 같은 `name_key` 정규화로 `이름(행선지)`를 만든다
-  (공백·가운뎃점, 끝 "휴게소", 행선지 끝 "방향"을 걷고 소문자). 저장 형식은 `이름::::`(옛 3칸 키의 노선·방향 칸을 비운
-  꼴).
-- **정규화를 고른 까닭**(소유자 리뷰 "표기 변형" 항목 — 감지만 하는 안과 비교): 운영 215곳은 이 정규화로 바뀌는
-  이름이 **0개**라 지금 feature id가 그대로다. 그리고 "덕평"·"덕평휴게소"처럼 원천 표기만 달라진 경우 정체가
-  이어진다 — 감지만 하면 표기가 바뀌는 날 Feature가 갈리고 두 정체가 같은 주유소를 다퉈(`shared_station`) 둘 다
-  유가를 잃는다. 정규화는 매칭과 같은 함수라 규칙이 둘이 되지 않는다.
-- **겹침은 격리한다.** 한 snapshot에서 정체가 겹치는 행(같은 이름이 두 노선에, 또는 한 snapshot에 표기 변형 둘)은
-  어느 쪽이 맞는지 모르므로 **모두** 빼고 나머지를 적재한다(`split_rest_area_key_collisions`). Valkey 휴게소 job은
-  run metadata `identity_quarantined`·`identity_quarantined_keys`를 남기고 재시도 없는 실패로 경보한다(값은 교체됨).
-  PG 휴게소 place 적재는 같은 함수로 빼고 WARNING 로그를 남긴다.
-- transport `natural_key`(transport 규칙 `name::route::direction`)는 transport 조회 키다. Map은 같기를 요구하지 않고
-  다르면 PG raw `transport_natural_key`에 남긴다.
+- **정체 = transport 휴게소 키**(소유자 결정 2026-12-02): `name::route_name::direction`(각 strip→lower,
+  kor-travel-transport `rest_area_identity`). 변환부(PG `rest_areas_to_bundles`·Valkey `rest_area_state`)는 transport
+  export `natural_key`가 같은지 검사하고 다르면 계약 위반으로 실패한다. 별도의 transport 키 필드는 두지 않는다.
+- 이름 정규화(공백·"휴게소" 제거)는 하지 않는다 — transport 키가 하지 않으므로 하면 두 키가 갈라진다. "덕평"과
+  "덕평휴게소"는 다른 정체다(원천이 표기를 바꾸면 노선·방향 변화와 같은 한 번의 변화가 된다).
+- **겹침은 격리한다.** 한 snapshot에서 같은 키의 행이 둘 이상이면 어느 쪽이 맞는지 모르므로 **모두** 빼고 나머지를
+  적재한다(`split_rest_area_key_collisions`). Valkey 휴게소 job은 run metadata `identity_quarantined`·
+  `identity_quarantined_keys`를 남기고 재시도 없는 실패로 경보한다(값은 교체됨). PG 휴게소 place 적재는 같은 함수로 빼고
+  WARNING 로그를 남긴다. 노선이 다른 같은 이름은 다른 키라 격리하지 않는다.
 - 표시 방향(`facility_info.direction`)은 이름 괄호의 행선지("강릉방향")가 원천 방향 필드("하행")보다 앞선다.
+- **PG place → 휴게소 상태로 가는 키**(`transport_ref`, `kind="rest_area"`, ADR-135 패턴): PG 휴게소 place는
+  `facility_info.transport_ref`에 `natural_key`(transport 키 = Map 키), `state_feature_id`(Valkey 휴게소 상태 id —
+  `GET /v1/service/transport/rest-areas/{id}`), `std_rest_code`(0615, ADR-127 연결이 있으면)를 싣고, 공개 상세
+  `GET /v1/features/{id}`가 최상위 `transport_ref`로 낸다. PinVi가 지오+이름 검색(`/transport/rest-areas/by-place`)
+  없이 휴게소 유가·먹거리 상세로 간다(PinVi #849 발견). 상태 id는 `krex.rest_area_state_feature_id` 하나가 만든다
+  (Valkey 상태와 같은 함수). 주유소 연결 코드(`station_codes`)는 싣지 않는다 — 매일 바뀌는 상태 값이라 주 1회 PG
+  적재에 두면 낡는다(상태 상세가 정본).
+- **PG id와 상태 id를 하나로 합치지 않는다.** PG `feature_id`는 서버가 발급한 UUID이고 `f_*`는 역지오코딩 bjd가 든
+  alias다(ADR-068·ADR-098). Valkey 상태 id는 `bjd_code=None`으로 행정 블록과 무관하게 결정적이다(ADR-114 D1). 합치려면
+  Valkey job이 PG UUID를 읽어야 하는데 상태 job은 PG를 읽지 않는다(ADR-114 — 상태 표면이 PG 장애에 묶이지 않게). 대신
+  위 `transport_ref`가 한 방향(PG → 상태) 연결을 결정적으로 준다. 상태 → PG 방향은 필요해지면 상태 값에 PG UUID가 아니라
+  자연키로 공개 검색을 한다.
 
 ## 4. 저장과 읽기
 
@@ -86,45 +94,87 @@
   `transport.rest_areas`(`fuel_link` 추가)와 `transport.rest_area_fuel_prices`(`match_key` → `std_rest_code`·
   `route_code`)만 `ktm:state:v2`이고, weather·주유소·먹거리·돌발·공항은 `v1` 그대로다 — 배포가 그것들을 비우지
   않는다. `retire_other_versions`는 자기 데이터셋의 옛 버전만 거둔다.
-- PG: 휴게소 place의 정체·feature id는 그대로다. 옛 이름 키 locator(`build_rest_area_place_locator`·
+- PG: 휴게소 place의 정체는 §3·§5. 옛 이름 키 locator(`build_rest_area_place_locator`·
   `rest_area_place_locator_from_rows`, #547)는 운영 호출자가 없어 걷어 냈다(§1 — PG 유가 Feature는 퇴역).
 
-## 5. 배포 순서
+## 5. 한 번의 정체 변화 (`이름::::` → `이름::노선::방향`)
 
-transport는 자기 정체를 `name::route::direction`(`rest_area_identity`)으로 유지한다. pin 갱신(transport#324) 배포
-뒤 transport는 새 키 행을 넣고, 옛 `강릉(강릉)::::` 행은 마지막 성공 집합에서 빠진다.
+transport#324(krex#22 pin)가 배포되면 transport export의 휴게소 215행 키가 모두 한 번 바뀐다. transport는 새 키 행을
+넣고, 옛 `강릉(강릉)::::` 행은 마지막 성공 집합에서 빠진다. Map은 같은 키를 쓰므로 Map 쪽 정체도 한 번 바뀐다.
 
-| 순서 | 결과 |
-|---|---|
-| transport가 Map보다 먼저 | 옛 Map이 같은 필드로 키를 계산해 215곳 모두 `…::영동선::하행`이 된다 — PG 215건 퇴역·신규(+역지오코딩), Valkey 휴게소·먹거리 id 전부 교체, 저장된 참조 단절. **금지.** |
-| **Map이 먼저(이 PR)** | Map 키는 이름만 쓰므로 transport 재배포 전·후 모두 `강릉(강릉)::::`. transport 키가 바뀌면 PG raw에 `transport_natural_key`가 생겨 payload가 한 번 다시 쓰인다(정체 불변). |
+### 무엇이 휴게소 id를 가리키는가 (2026-12-02 조사)
 
-배포 단계:
+| 참조 | 무엇으로 가리키나 | 변화 뒤 |
+|---|---|---|
+| PG `feature.features`·`provider_sync.provider_feature_identities` | `(dataset, place, natural_key)` → UUID(ADR-098) | 새 키는 새 UUID로 새 Feature를 만든다. 옛 Feature는 snapshot 부재로 `retired`(사유 `provider_snapshot_absent`) — 새 primary가 없으므로 남지 않는다. |
+| PG `feature.feature_aliases`(`f_*`) | legacy 주소 → UUID | 옛 `f_*`는 옛(퇴역) UUID를 계속 가리킨다. 새 `f_*`는 새 UUID다. |
+| PG `facility_info.ex_link`·`highway_name`·`direction` | Feature 안 값 | 새 Feature에 새로 쓰인다(0615 연결은 이름 기반이라 결과가 같다). |
+| Valkey `transport.rest_areas`·`transport.rest_area_food` | 상태 id = `make_feature_id(…, natural_key)` | id가 바뀐다. 휴게소 세대는 **옛 id를 lookup 별칭**으로 들고(`rest_area_state_item`), 상세 `GET /v1/service/transport/rest-areas/{id}`는 옛 id로도 지금 휴게소를 준다. 먹거리 세대는 같은 job 규칙으로 새 id에 다시 쓰인다(05:07 먹거리 job 전 20분 남짓은 새 휴게소 id의 먹거리가 비어 보인다). |
+| Valkey `transport.rest_area_fuel_prices` | 0615 표준 코드 lookup | 휴게소 키와 무관 — 연결은 그대로다. |
+| 공개 상세 `transport_ref` | 공항·역·항구만 | 휴게소에는 없다 — 영향 없음. |
+| PinVi 여행 POI | Map Feature UUID(batch 5-state `found|retired|suppressed|missing|unchanged`, PinVi `docs/api/trips.md`) | 옛 UUID는 `retired`로 해석되고 POI "깨짐" 수에 든다 — 사용자에게 종료·삭제된 장소로 보인다. |
+| 큐레이션 membership | Feature UUID | 옛(퇴역) Feature를 가리킨 채 남는다. |
+| Map 병합·redirect 장치 | — | **없다.** `feature_aliases`는 legacy `f_*` → UUID 등록부이고, `provider_feature_identities`·`feature_aliases`는 런타임 역할이 SELECT만 가진다(쓰기는 provider 생성 절차의 INSERT뿐, UPDATE·DELETE 없음). 중복 검토 병합(ADR-097)은 수동·provider 중복을 위한 것이지 정체 이전이 아니다. |
+
+### Map이 하는 것
+
+- **Valkey 별칭**: 휴게소 상태 항목마다 `이름::::`에서 나온 옛 id를 lookup 키로 단다(`rest_area_legacy_feature_id`).
+  상세 API는 id가 없으면 별칭으로 찾는다. run metadata `identity_legacy_aliases`가 별칭 수다.
+- **PG 짝 보고**: 휴게소 place 적재가 적재 **전에** 옛 키 → 새 키 짝(`plan_rest_area_identity_renames` — 사라진
+  `이름::::`과 이름 칸이 같은 새 키가 하나씩일 때만, 둘 이상이면 모호)을 WARNING으로 남긴다. 이 적재는 새 Feature
+  215건(역지오코딩 포함)과 퇴역 215건을 만든다.
+- **UUID 짝 조회**(적재 뒤, 읽기 전용) — PinVi POI 재매핑에 쓴다:
+
+  ```sql
+  SELECT old.feature_id AS old_uuid, new.feature_id AS new_uuid,
+         old.natural_key AS old_key, new.natural_key AS new_key
+    FROM provider_sync.provider_feature_identities AS old
+    JOIN provider_sync.provider_feature_identities AS new
+      ON new.provider_dataset_id = old.provider_dataset_id
+     AND new.feature_kind = old.feature_kind
+     AND split_part(new.natural_key, '::', 1) = split_part(old.natural_key, '::', 1)
+     AND new.natural_key <> old.natural_key
+    JOIN provider_sync.provider_datasets AS dataset
+      ON dataset.provider_dataset_id = old.provider_dataset_id
+   WHERE dataset.provider = 'kor-travel-transport'
+     AND dataset.dataset_key = 'transport_rest_areas'
+     AND old.feature_kind = 'place'
+     AND old.natural_key LIKE '%::::';
+  ```
+
+- **Map이 하지 못하는 것**: PG Feature UUID를 옛 것으로 잇기(재결박). 그러려면 `provider_feature_identities`의 키를
+  바꾸는 권한 있는 절차(migration + SECURITY DEFINER 함수)가 필요하다 — 후속 과제 `T-REST-AREA-IDENTITY-REBIND`로
+  남긴다. 그 절차가 있으면 같은 짝으로 옛 UUID를 새 키에 다시 묶어 PinVi·큐레이션 참조가 끊기지 않는다. 소유자가 UUID
+  연속을 원하면 transport#324 배포 전에 그 과제를 먼저 머지한다.
+
+### 배포 순서
 
 0. **PinVi 관대한 파서를 먼저 배포한다.** PinVi는 휴게소 `fuel_prices`를 **단일 객체**로 읽는다(pydantic
    `apps/api/app/schemas/transport.py`, zod `packages/schemas/src/transport.ts`, 모바일 `TransportLayers.tsx`, 웹
    `TransportDetailDialog.tsx`). Map이 목록을 내면 옛 PinVi는 휴게소마다 검증에 실패해 그 행을 건너뛰고 레이어가 0건
-   `ok`가 된다. 객체·목록을 모두 받는 PinVi(별도 PR)가 운영에 나간 뒤에만 1로 간다.
-1. **0615 export를 먼저 본다.** 휴게소 job이 이제 그것에 기댄다:
-   `GET <transport>/v1/service/exports/rest-area-food?limit=1`이 200이고 `collection.last_success_at`이 최근(하루 안)인지
-   확인한다. 503·404면 transport 먹거리 수집부터 고친다(그동안 휴게소 job은 빨갛고 옛 세대를 지킨다).
-2. Dagster·API 이미지를 함께 올린다.
-3. `transport_state_rest_areas`를 수동 1회 → `transport_state_rest_area_fuel_prices`를 수동 1회. 두 데이터셋만 `v2`로
-   새로 차고, 그전까지 그 둘은 API에서 503 `TRANSPORT_STATE_NOT_LOADED`다(다른 데이터셋은 그대로 `v1`). 순서를
-   바꾸면 유가 job은 휴게소 세대가 없어 `join.status=unavailable`(`not_measured`)로 끝나고 경보하지 않는다 — 휴게소
-   job 뒤 다음 유가 tick이 잰다.
-4. `GET /v1/service/transport/status`에서 `transport.rest_area_fuel_prices`의 `freshness.join.status == "ok"`를 확인한다.
-5. 그 뒤 transport#324 배포를 요청한다.
+   `ok`가 된다.
+1. **0615 export를 본다.** 휴게소 job이 이제 그것에 기댄다: `GET <transport>/v1/service/exports/rest-area-food?limit=1`이
+   200이고 `collection.last_success_at`이 하루 안인지.
+2. **Map**(Dagster·API 이미지 함께). 이 판은 `이름::::`과 `이름::노선::방향` 키를 모두 받는다(키는 transport 것을 그대로
+   검사한다). `transport_state_rest_areas` → `transport_state_rest_area_fuel_prices` 수동 1회씩 — 이 둘만 Valkey `v2`로
+   새로 차고, 그 전까지 이 둘만 503이다(다른 데이터셋은 `v1` 그대로). `/v1/service/transport/status`에서 유가
+   `freshness.join.status == "ok"`.
+3. **transport#324**(krex#22 pin) 배포.
+4. 상태 job: `transport_state_rest_areas` → `transport_state_rest_area_food` → `transport_state_rest_area_fuel_prices`
+   수동 1회씩, 그리고 PG `feature_place_transport_rest_areas_job` 1회(주간 schedule을 기다리지 않는다).
+5. 확인: (a) 유가 `join.status == "ok"`, (b) 휴게소 job run metadata `identity_legacy_aliases == 215`(별칭이 쓰였다)·
+   `identity_quarantined == 0`, (c) 옛 상태 id 하나로 `GET /v1/service/transport/rest-areas/{옛 id}`가 200, (d) PG 적재
+   로그의 짝 215·모호 0과 위 UUID 짝 조회 215행 — 그 결과를 PinVi POI 재매핑에 넘긴다.
 
-transport 전환 중 한 export에 같은 정체의 옛·새 행이 함께 나오면 그 행들만 격리되고 run이 빨갛다(§3). transport
-export는 마지막 성공 집합만 내므로 정상 경로에서는 생기지 않는다.
+transport 전환 중 한 export에 같은 키의 행이 둘 나오면 그 행들만 격리되고 run이 빨갛다(§3).
 
 ### 되돌리기
 
-- **이미지를 이전 판으로 되돌린 경우**: 옛 코드는 `transport.rest_areas`·`transport.rest_area_fuel_prices`를 `v1`에서
+- **Map 이미지를 이전 판으로 되돌린 경우**: 옛 코드는 `transport.rest_areas`·`transport.rest_area_fuel_prices`를 `v1`에서
   읽는데, 새 코드가 `v2`로 한 번이라도 교체했으면 그 둘의 `v1` 키는 grace(15분) 뒤 만료됐다. 옛 코드로
   `transport_state_rest_areas`와 `transport_state_rest_area_fuel_prices`를 수동 1회씩 돌려 `v1`을 다시 채운다(그때까지
-  두 데이터셋은 503). 다른 데이터셋은 `v1`을 계속 썼으니 할 일이 없다.
+  두 데이터셋은 503). 다른 데이터셋은 `v1`을 계속 썼으니 할 일이 없다. (transport#324 뒤라면 옛 코드도 같은 키 규칙이라
+  키 검사는 통과한다.)
 - **남은 `v2` 키 정리**: 옛 코드는 자기보다 **새** 버전을 건드리지 않고(롤링·롤백 보호), `current`와 교체된 세대 키는
   만료가 없어 `noeviction` 아래 영구히 남는다. 옛 코드로 두 job이 성공한 뒤 수동으로 지운다:
 
@@ -134,6 +184,7 @@ export는 마지막 성공 집합만 내므로 정상 경로에서는 생기지 
   ```
 
   (다시 이 판으로 올릴 때는 지우지 않아도 된다 — 새 코드가 `v2`를 새로 교체하고 `v1`을 거둔다.)
+- PG의 한 번의 정체 변화는 되돌릴 수 없다(퇴역한 옛 Feature를 되살리는 것은 사람의 결정이다).
 
 ## 6. 관측 (소유자 승인 2026-12-02)
 

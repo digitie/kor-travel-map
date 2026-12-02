@@ -832,6 +832,30 @@ async def _detail(
     return _parse_values(model, [feature_id], raw)[0], meta
 
 
+async def _rest_area_detail(
+    store: ValkeyStateStore, feature_id: str
+) -> tuple[RestAreaOut, GenerationMeta]:
+    """휴게소 한 곳. 없으면 옛 id 별칭(lookup)으로 지금 휴게소를 찾는다(ADR-136).
+
+    원천이 노선·방향을 채운 뒤 휴게소 자연키가 한 번 ``이름::::`` → ``이름::노선::방향``으로 바뀌어
+    상태 id도 바뀐다. 세대는 옛 id를 lookup 별칭으로 들고 있어, 옛 id로 물어도 같은 휴게소를 준다
+    (응답의 ``feature_id``는 지금 id다).
+    """
+    dataset = DATASET_REST_AREAS
+    async with _state_errors():
+        meta = await store.current_meta(dataset.name)
+        raw = await store.get_values(dataset.name, meta.generation, [feature_id])
+        resolved = feature_id
+        if raw[0] is None:
+            [alias] = await store.lookup(dataset.name, meta.generation, [feature_id])
+            if alias is not None:
+                resolved = alias
+                raw = await store.get_values(dataset.name, meta.generation, [alias])
+    if raw[0] is None:
+        raise _problem(404, "NOT_FOUND", f"{dataset.name}에 {feature_id}가 없다.")
+    return _parse_values(RestAreaOut, [resolved], raw)[0], meta
+
+
 async def _attach_rest_area_prices(
     store: ValkeyStateStore, areas: list[RestAreaOut]
 ) -> tuple[list[RestAreaOut], TransportFreshness | None]:
@@ -1184,7 +1208,7 @@ async def get_rest_area(
     request: Request, store: StoreDep, feature_id: FeatureIdPath
 ) -> RestAreaDetailResponse:
     started_at = perf_counter()
-    item, meta = await _detail(store, DATASET_REST_AREAS, RestAreaOut, feature_id)
+    item, meta = await _rest_area_detail(store, feature_id)
     items, price_freshness = await _attach_rest_area_prices(store, [item])
     food, food_freshness = await _rest_area_food(store, item.feature_id)
     return RestAreaDetailResponse(

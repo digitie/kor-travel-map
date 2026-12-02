@@ -96,6 +96,7 @@ from .transport_ref import (
     PlaceTransportRef,
     RailStationLineRef,
     RailStationTransportRef,
+    RestAreaTransportRef,
     optional_ref_text,
 )
 from .urls import FeatureUrls, RawDataRef
@@ -171,6 +172,7 @@ __all__ = [
     "AirportTransportRef",
     "FerryPortTransportRef",
     "PlaceTransportRef",
+    "RestAreaTransportRef",
     "RailStationLineRef",
     "RailStationTransportRef",
     "optional_ref_text",

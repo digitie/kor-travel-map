@@ -70,6 +70,8 @@ export type AirportTransportRef = Schemas["AirportTransportRef"];
 export type RailStationTransportRef = Schemas["RailStationTransportRef"];
 export type RailStationLineRef = Schemas["RailStationLineRef"];
 export type FerryPortTransportRef = Schemas["FerryPortTransportRef"];
+// 고속도로 휴게소(ADR-136) — transport 휴게소 키와 Map 휴게소 상태 id(`/v1/service/transport/rest-areas/{id}`).
+export type RestAreaTransportRef = Schemas["RestAreaTransportRef"];
 export type PlaceTransportRef = NonNullable<FeatureDetail["transport_ref"]>;
 export type ProviderLastSyncResponse = Schemas["ProviderLastSyncResponse"];
 export type ProvidersFreshnessResponse = Schemas["ProvidersFreshnessResponse"];

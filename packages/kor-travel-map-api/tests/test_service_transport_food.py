@@ -143,8 +143,11 @@ _VALUES: dict[str, dict[str, str]] = {
         ).model_dump_json(),
     },
 }
+_LEGACY_REST_DOWN = "f_global_p_rest_down_before_route_direction"
 _LOOKUP = {
     "transport.rest_area_food": {_STATION_DOWN: _REST_DOWN},
+    # ADR-136: 노선·방향이 채워지기 전 id(``이름::::``)가 지금 휴게소의 lookup 별칭이다.
+    "transport.rest_areas": {_LEGACY_REST_DOWN: _REST_DOWN},
     "transport.rest_area_fuel_prices": {"000300": _PRICE_LINKED, "000507": _PRICE_ALONE},
 }
 
@@ -331,3 +334,13 @@ def test_review_survives_a_broken_fuel_price_generation(client: TestClient) -> N
     assert data["unlinked_fuel_prices"] == []
     assert data["fuel_price_error"]
     assert data["fuel_link_reviews"]  # 연결 검토는 그대로 나온다
+
+
+def test_an_old_rest_area_id_still_finds_the_rest_area(client: TestClient) -> None:
+    """ADR-136 한 번의 정체 변화: 옛 상태 id로 물어도 지금 휴게소를 준다(id는 지금 것)."""
+    response = client.get(f"/v1/service/transport/rest-areas/{_LEGACY_REST_DOWN}")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["item"]["feature_id"] == _REST_DOWN
+    assert data["food"]["std_rest_code"] == "000101"
+    assert client.get("/v1/service/transport/rest-areas/f_global_p_unknown").status_code == 404

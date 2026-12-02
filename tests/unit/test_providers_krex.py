@@ -90,10 +90,10 @@ _RA_GYEONGJU = _RestArea(
     phone_number="054-7491234",
 )
 
-# 파생 자연키 = 정체 이름(공백·끝 "휴게소"·"방향"을 걷고 lower) + 비운 노선·방향 칸 ``::::``
-# (ADR-136, ADR-009 '|' 예약 회피).
-_NK_SEOSAN = "서산::::"
-_NK_GYEONGJU = "경주::::"
+# 파생 자연키 = name::route_name::direction (strip→lower→'::' join, ADR-009 '|' 예약 회피) —
+# kor-travel-transport 휴게소 키와 같다(ADR-136).
+_NK_SEOSAN = "서산휴게소::서해안고속도로::부산방향"
+_NK_GYEONGJU = "경주휴게소::경부고속도로::서울방향"
 
 
 @pytest.mark.unit
@@ -127,13 +127,13 @@ def test_rest_areas_skips_blank_name_record() -> None:
 
 
 @pytest.mark.unit
-def test_rest_areas_derived_natural_key_is_stable_across_route_and_direction() -> None:
-    """파생 자연키는 이름 하나(ADR-136) — 다음 snapshot에서 노선·방향·좌표가 달라져도(원천 필드가
-    비었다 채워지는 것 포함) 같은 feature_id다. 다른 휴게소는 분리된다."""
+def test_rest_areas_derived_natural_key_collision_and_stability() -> None:
+    """파생 자연키(name+route+direction)는 결정적 — strip/lower 정규화 후 같은 3필드면 다음
+    snapshot에서 좌표·전화가 달라도 같은 feature_id, 노선·방향이 다르면 다른 휴게소다(ADR-136)."""
     later = _RestArea(
         name="  서산휴게소 ",  # strip/lower 정규화 → _RA_SEOSAN과 동일 자연키.
-        route_name=None,
-        direction="하행",
+        route_name="서해안고속도로",
+        direction="부산방향",
         lat=None,
         lon=None,
         phone_number=None,
@@ -143,6 +143,11 @@ def test_rest_areas_derived_natural_key_is_stable_across_route_and_direction() -
     assert b_later.feature.feature_id == b_seosan.feature.feature_id
     assert b_later.source_record.source_entity_id == _NK_SEOSAN
     assert b_gyeongju.feature.feature_id != b_seosan.feature.feature_id
+    [b_filled] = rest_areas_to_bundles(
+        [_RestArea("서산휴게소", None, None, None, None, None)], fetched_at=_NOW
+    )
+    assert b_filled.source_record.source_entity_id == "서산휴게소::::"
+    assert b_filled.feature.feature_id != b_seosan.feature.feature_id
 
 
 @pytest.mark.unit
@@ -150,11 +155,11 @@ def test_rest_areas_with_the_same_name_in_one_snapshot_are_quarantined() -> None
     """같은 이름 둘은 한 Feature로 조용히 합치지 않는다 — 둘 다 빼고 나머지는 적재한다(ADR-136)."""
     twin = _RestArea(
         name="서산휴게소",
-        route_name="다른고속도로",
-        direction="상행",
+        route_name="서해안고속도로",
+        direction="부산방향",
         lat=None,
         lon=None,
-        phone_number=None,
+        phone_number="000",
     )
     bundles = rest_areas_to_bundles([_RA_SEOSAN, twin, _RA_GYEONGJU], fetched_at=_NOW)
     assert [b.source_record.source_entity_id for b in bundles] == [_NK_GYEONGJU]
@@ -175,7 +180,7 @@ def test_rest_area_direction_label_prefers_the_destination_in_the_name() -> None
     facility = bundle.feature.detail.facility_info  # type: ignore[union-attr]
     assert facility["direction"] == "강릉방향"
     assert facility["highway_name"] == "영동선"
-    assert bundle.source_record.source_entity_id == "강릉(강릉)::::"
+    assert bundle.source_record.source_entity_id == "강릉(강릉)::영동선::하행"
 
 
 @pytest.mark.unit
@@ -191,7 +196,7 @@ def test_rest_areas_identical_payload_same_source_record_key() -> None:
         phone_number="041-1234-5678",
     )
     [b1] = rest_areas_to_bundles([_RA_SEOSAN], fetched_at=_NOW)
-    [b2] = rest_areas_to_bundles([dup], fetched_at=_NOW)
+    [b2] = rest_areas_to_bundles([dup], fetched_at=_NOW)  # 같은 snapshot이면 격리된다
     assert b1.source_record.source_record_key == b2.source_record.source_record_key
     assert b1.feature.feature_id == b2.feature.feature_id
 

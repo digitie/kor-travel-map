@@ -24,11 +24,10 @@ ADR 참조
 
 설계 메모
 --------
-- 휴게소 기준정보에는 안정 식별자가 없어 자연키를 **정규화한 이름 하나**로 파생한다
-  (`_rest_area_natural_key`, ADR-136). 저장 형식은 옛 3칸 형식(`name::route::direction`)의 노선·방향
-  칸을 비워 둔 ``name::::``이다 — 원천이 노선·방향을 비워 주던 동안 만든 215곳의 feature id를 그대로
-  잇는다. transport ``natural_key``는 transport 쪽 조회 키일 뿐 Map 정체가 아니다(같기를 요구하지
-  않는다). 한 snapshot에 같은 정체가 둘이면 그 행들만 격리하고 나머지를 적재한다.
+- 휴게소 기준정보에는 안정 식별자가 없어 자연키를 ``name::route_name::direction``으로 파생한다
+  (`_rest_area_natural_key`, ADR-136) — kor-travel-transport의 휴게소 정체와 글자 그대로 같고,
+  두 값이 다르면 계약 위반으로 실패한다. 한 snapshot에 같은 키가 둘이면 그 행들만 격리하고
+  나머지를 적재한다.
 - 돌발 notice는 사건 단서로 자연키를 파생한다(`_traffic_notice_natural_key`): occurred_date +
   occurred_time + route_no + direction + point_name + incident_type_code. 좌표는 일부 사건에만
   있다 — 없으면 **coordless**(bjd_code 미상 → global feature_id).
@@ -75,6 +74,7 @@ from kortravelmap.dto import (
     SourceRole,
     normalize_notice_type,
 )
+from kortravelmap.dto.transport_ref import TRANSPORT_REF_KEY, RestAreaTransportRef
 from kortravelmap.geocoding import (
     AddressResolver,
     ReverseGeocoder,
@@ -86,7 +86,6 @@ from kortravelmap.providers.kor_travel_transport import (
     DATASET_KEY_REST_AREAS,
     KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
 )
-from kortravelmap.providers.rest_area_food import name_key
 
 __all__ = [
     # Protocols
@@ -99,8 +98,10 @@ __all__ = [
     "traffic_notices_to_bundles",
     # 자연키·표시 규칙 (ADR-114 Valkey 상태가 PG 경로와 같은 규칙을 쓴다)
     "parse_krex_occurrence",
+    "legacy_rest_area_natural_key",
+    "rest_area_state_feature_id",
+    "plan_rest_area_identity_renames",
     "rest_area_display_name",
-    "rest_area_identity_name",
     "rest_area_natural_key",
     "split_rest_area_key_collisions",
     "safe_notice_type",
@@ -169,15 +170,14 @@ class KrexRestAreaItem(Protocol):
 
     provider model ``krex.models.RestArea`` 정합 (ADR-024/044). 이 dataset
     (``tn_pubr_public_rest_area_api``, ``KrexClient.restarea.list_all``)은
-    **안정 식별자(uni_id)도 주소 컬럼도 없다**. 따라서 자연키는 Map이 ``name``
-    하나로 파생한다(``_rest_area_natural_key``, ADR-136).
+    **안정 식별자(uni_id)도 주소 컬럼도 없다**. 따라서 자연키는 ``name``+``route_name``+
+    ``direction``으로 파생한다(``_rest_area_natural_key`` — transport와 같은 규칙, ADR-136).
 
     파생 자연키 tradeoff (ADR-009/016/136)
-    - **충돌**: 같은 정체 이름의 휴게소 둘은 한 키가 된다 — 변환부가 두 행 모두 격리하고 나머지를
-      적재한다(``split_rest_area_key_collisions``). 2026-12-02 운영 215곳은 이름이 모두 다르다(이름
-      괄호에 행선지가 들어 있다).
-    - **rename 단절**: 휴게소명 표기가 바뀌면 키가 달라져 새 Feature가 된다. 노선·방향 표기의
-      변화(원천 필드가 비었다 채워지는 것 포함)는 정체를 바꾸지 않는다.
+    - **충돌**: 같은 name+route_name+direction의 서로 다른 휴게소는 한 키가 된다 — 변환부가 그
+      행들을 모두 격리하고 나머지를 적재한다(``split_rest_area_key_collisions``).
+    - **rename 단절**: 휴게소명/노선/방향 표기가 바뀌면 키가 달라져 새 Feature가 된다 — 원천이
+      노선·방향을 비웠다 채우는 2026-12의 한 번이 그 경우다(``plan_rest_area_identity_renames``).
     """
 
     name: str
@@ -369,37 +369,73 @@ def _rest_area_destination(name: str) -> tuple[str, str | None]:
     return match.group("base").strip(), destination or None
 
 
-_REST_AREA_KEY_LEGACY_SLOTS: Final[str] = "::::"
-"""자연키 뒤에 붙는 비운 노선·방향 칸(ADR-136). 옛 키 ``name::route::direction``에서 원천이 두 칸을
-비워 주던 동안(2026-12까지) 만든 feature id를 바꾸지 않으려고 형식만 남긴다 — 값은 늘 비어 있다."""
-
-
-def rest_area_identity_name(name: str) -> str:
-    """휴게소 정체 이름 — 연결 규칙과 같은 정규화의 ``이름(행선지)``.
-
-    정규화는 :func:`~kortravelmap.providers.rest_area_food.name_key`와 같다.
-
-    공백·가운뎃점, 끝의 "휴게소", 행선지 끝의 "방향"을 걷고 소문자로 둔다 — ``덕평``·``덕평휴게소``·
-    ``덕평 휴게소``가 한 정체다. 2026-12-02 운영 215곳은 이 정규화로 바뀌는 이름이 0개라(원천 표기가
-    이미 이 꼴) 지금 feature id가 그대로다. 걷고 나서 비면 원천 이름 그대로다.
-    """
-    base, destination = name_key(name)
-    normalized = f"{base}({destination})" if destination else base
-    return (normalized or name.strip()).lower()
+_REST_AREA_KEY_SEPARATOR: Final[str] = "::"
 
 
 def _rest_area_natural_key(item: KrexRestAreaItem) -> str:
-    """Map 휴게소 자연키 — 정체 이름 + 비운 노선·방향 칸(``강릉(강릉)::::``).
+    """휴게소 자연키 — ``name::route_name::direction``(각 strip→lower, None은 ``""``).
 
-    ADR-136: 정체는 이름 하나다(:func:`rest_area_identity_name`). data.go.kr가 노선·방향 필드명을
-    바꿔 두 칸이 비었다가(2026-12-02 운영 215곳 전부) 파서가 고쳐지면 채워진다 — 그 변화로 215곳의
-    feature id·Valkey 값·PG Feature가 한꺼번에 바뀌지 않게 노선·방향은 정체에 넣지 않는다. 이름
-    괄호에 행선지(방향)가 이미 들어 있어 이름만으로 운영 215곳이 모두 구분된다. 구분자 ``::``는
-    ADR-009 `_validate_component` 예약 문자 ``|``를 피한다. transport가 주는 ``natural_key``
-    (transport 규칙 ``name::route::direction``)는 transport 조회 키이고 이 값과 같기를 요구하지
-    않는다.
+    ADR-136(소유자 결정 2026-12-02): **kor-travel-transport의 휴게소 정체
+    (``rest_area_identity``)와 글자 그대로 같다** — transport export의 ``natural_key``와 같기를
+    변환부가 검사한다. 원천(data.go.kr)이 노선·방향을 비워 주는 동안은 ``강릉(강릉)::::``이고,
+    파서가 고쳐지면(python-krex-api#22 → transport#324) 한 번 ``강릉(강릉)::영동선::하행``으로
+    바뀐다 — 그 한 번의 정체 변화와 그 영향은 ``docs/etl/rest-area-fuel-link.md`` §5가 다룬다.
+    구분자 ``::``는 ADR-009 `_validate_component` 예약 문자 ``|``를 피한다.
     """
-    return f"{rest_area_identity_name(item.name or '')}{_REST_AREA_KEY_LEGACY_SLOTS}"
+    return _REST_AREA_KEY_SEPARATOR.join(
+        (value or "").strip().lower() for value in (item.name, item.route_name, item.direction)
+    )
+
+
+def rest_area_state_feature_id(natural_key: str) -> str:
+    """Map 휴게소 **상태**(Valkey) id — ``make_feature_id(bjd_code=None, …, natural_key)``.
+
+    PG 휴게소 place의 ``feature_id``(UUID, ADR-068)와 다른 네임스페이스다(ADR-114 D1 — 상태 id는
+    행정 블록이 실려도 바뀌지 않게 ``bjd_code=None``). PG place는 이 값을 ``transport_ref``에 실어
+    소비자가 지오 검색 없이 상태 상세로 가게 한다(ADR-136).
+    """
+    return make_feature_id(
+        bjd_code=None,
+        kind=FeatureKind.PLACE.value,
+        category=REST_AREA_CATEGORY,
+        source_type=f"{KOR_TRAVEL_TRANSPORT_PROVIDER_NAME}:{DATASET_KEY_REST_AREAS}",
+        source_natural_key=natural_key,
+    )
+
+
+def legacy_rest_area_natural_key(natural_key: str) -> str:
+    """노선·방향이 비어 있던 동안의 같은 휴게소 키(``이름::::``) — 자연키의 이름 칸 + 빈 두 칸.
+
+    파서 수정 전 세대가 쓰던 키다. Valkey 휴게소 상태는 이 키에서 나온 옛 id를 lookup 별칭으로
+    단다(옛 id로 상세를 물어도 찾는다, ADR-136).
+    """
+    name = natural_key.split(_REST_AREA_KEY_SEPARATOR, 1)[0]
+    return f"{name}{_REST_AREA_KEY_SEPARATOR}{_REST_AREA_KEY_SEPARATOR}"
+
+
+def plan_rest_area_identity_renames(
+    existing_keys: Iterable[str], incoming_keys: Iterable[str]
+) -> tuple[dict[str, str], list[str]]:
+    """한 번의 정체 변화(``이름::::`` → ``이름::노선::방향``)에서 옛 키 → 새 키 짝을 정한다.
+
+    ``(짝, 모호한 옛 키)``. 새 집합에 없는 옛 키 ``이름::::``과, 옛 집합에 없는 새 키 중 이름 칸이
+    같은 것이 **하나씩**일 때만 짝짓는다. 같은 이름의 새 키가 둘 이상이면 고르지 않고 모호로 둔다.
+    PG Feature 정체를 옮기는 장치는 Map에 없으므로(``provider_feature_identities``는 런타임이
+    고칠 수 없다) 이 짝은 **보고용**이다 — 적재 로그·run metadata와 소비자 재매핑(PinVi)이 쓴다.
+    """
+    existing = set(existing_keys)
+    incoming = set(incoming_keys)
+    vanished = {
+        key for key in existing - incoming if key == legacy_rest_area_natural_key(key)
+    }
+    by_name: dict[str, list[str]] = {}
+    for key in sorted(incoming - existing):
+        legacy = legacy_rest_area_natural_key(key)
+        if legacy != key and legacy in vanished:
+            by_name.setdefault(legacy, []).append(key)
+    renames = {old: new[0] for old, new in by_name.items() if len(new) == 1}
+    ambiguous = sorted(old for old, new in by_name.items() if len(new) > 1)
+    return renames, ambiguous
 
 
 _RestAreaT = TypeVar("_RestAreaT", bound=KrexRestAreaItem)
@@ -408,12 +444,11 @@ _RestAreaT = TypeVar("_RestAreaT", bound=KrexRestAreaItem)
 def split_rest_area_key_collisions(
     items: Iterable[_RestAreaT],
 ) -> tuple[list[_RestAreaT], list[_RestAreaT]]:
-    """한 snapshot 안에서 Map 자연키가 겹치는 행을 **모두** 격리한다(ADR-136).
+    """한 snapshot 안에서 자연키(``name::route::direction``)가 겹치는 행을 **모두** 격리한다.
 
-    ``(남길 행, 격리한 행)``. 같은 정체로 읽히는 서로 다른 행(같은 이름이 두 노선에, 또는 표기만
-    다른 같은 이름)은 어느 쪽이 맞는지 알 수 없어 조용히 합치지 않고 둘 다 뺀다 — 나머지는 그대로
-    적재된다. 격리는 호출자가 metadata·경보로 알린다. 2026-12-02 data.go.kr 원천 215행에는 겹침이
-    없다(이름·이름+노선+방향 모두 0).
+    ``(남길 행, 격리한 행)``(ADR-136). 같은 키로 읽히는 서로 다른 행은 어느 쪽이 맞는지 알 수 없어
+    조용히 합치지 않고 둘 다 뺀다 — 나머지는 그대로 적재된다. 격리는 호출자가 metadata·경보로
+    알린다. 2026-12-02 data.go.kr 원천 215행에는 겹침이 없다(이름·이름+노선+방향 모두 0).
     """
     rows = [item for item in items if (item.name or "").strip()]
     counts = Counter(_rest_area_natural_key(item) for item in rows)
@@ -482,9 +517,12 @@ async def _rest_area_item_to_bundle(
     )
 
     natural_key = _rest_area_natural_key(item)
-    # ADR-136: transport 키는 transport 쪽 조회 키다(정체가 아니다). Map 키와 다를 때만
-    # raw에 남긴다 — 같은 동안은 payload hash가 바뀌지 않는다.
-    transport_key: str | None = getattr(item, "natural_key", None)
+    supplied_key = getattr(item, "natural_key", None)
+    if supplied_key is not None and supplied_key != natural_key:
+        # transport와 Map의 자연키 규칙이 갈라지면 같은 휴게소가 두 Feature로 갈린다(ADR-136).
+        raise ValueError(
+            f"휴게소 자연키 불일치: transport={supplied_key!r}, map={natural_key!r}"
+        )
     name_normalized = normalize_korean_text(item.name) or item.name
     display_name = rest_area_display_name(name_normalized)
     # ADR-127: transport ``rest-area-food``와 이름으로 이은 한국도로공사 표준 코드·노선·상하행. 원천
@@ -523,8 +561,14 @@ async def _rest_area_item_to_bundle(
     }
     if ex_link is not None:
         raw_data["ex_link"] = ex_link
-    if transport_key is not None and transport_key != natural_key:
-        raw_data["transport_natural_key"] = transport_key
+    # ADR-136: PG place → 휴게소 상태 상세로 가는 typed 조회 키. payload에도 실어 이 키가 생기기 전
+    # 적재된 행이 다음 적재에서 한 번 다시 쓰인다(같은 payload는 적재가 건너뛴다).
+    transport_ref = RestAreaTransportRef(
+        natural_key=natural_key,
+        state_feature_id=rest_area_state_feature_id(natural_key),
+        std_rest_code=ex_code if ex_code and ex_code.isdigit() and len(ex_code) == 6 else None,
+    ).model_dump(mode="json")
+    raw_data[TRANSPORT_REF_KEY] = transport_ref
     if direction_label != item.direction:
         # 원천 이름에서 유도한 방향 표시도 hash에 넣는다 — 규칙이 바뀌면 다시 쓰인다.
         raw_data["direction_label"] = direction_label
@@ -570,6 +614,7 @@ async def _rest_area_item_to_bundle(
                 "direction": direction_label,
                 "highway_name": item.route_name or ex_route_name,
                 **({"ex_link": ex_link} if ex_link is not None else {}),
+                TRANSPORT_REF_KEY: transport_ref,
             },
         ),
     )

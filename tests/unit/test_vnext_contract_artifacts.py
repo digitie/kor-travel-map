@@ -100,9 +100,10 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # schema_changes user·admin 1건씩.
     # 2026-12-02 ADR-136 — 휴게소 유가 목록·fuel_link·TransportFreshness.join·검토 목록 연결 필드
     # (service·admin 재고정, user 불변), schema_changes service 2건·admin 3건. PinVi 단일 객체 소비
-    # (관대한 파서 선배포)를 장부에 적었다.
+    # (관대한 파서 선배포)를 장부에 적었다. 소유자 정체 결정(name::route::direction)과 공개 상세
+    # transport_ref RestAreaTransportRef(user·admin, schema_changes user·admin 1건씩 추가).
     "openapi-diff-v1.json": (
-        "5015485ef5cbee3e91c4a34562a159f9f29697c91ada1c40f120c047119ced36"
+        "900be8d3a8901c8db3eecda6892896a34eba00e40a22ced0bdb276e7ea157862"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -134,9 +135,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-01 ADR-134 — in-bounds 선택자·Meta.feature_match로 user·service·full 지문 갱신
     # (pending 유지).
     # 2026-12-02 — 공개 상세 transport_ref로 user·full 지문 갱신(pending 유지).
-    # 2026-12-02 ADR-136 — service·full 지문 갱신(T-VN-40·T-VN-41 service 핀, pending 유지).
+    # 2026-12-02 ADR-136 — user·service·full 지문 갱신(T-VN-40·T-VN-41 service 핀, pending 유지).
     "consumer-rollout-v1.json": (
-        "25ba45c3cd10973e57fc7e69237c02e02b2c714c04f0410c6aeb37473892d1ea"
+        "e6bc7d8ee67aa7f2b1363d3f7ccfa8675970011c16bc4726272c505c6649af30"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

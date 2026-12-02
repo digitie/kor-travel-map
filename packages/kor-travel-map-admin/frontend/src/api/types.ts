@@ -9689,9 +9689,9 @@ export interface components {
             sigungu_code?: string | null;
             /**
              * Transport Ref
-             * @description kor-travel-transport 조회 키(ADR-135 §3) — transport 기준정보 place(공항 06050000·기차역 06030300·지하철역 06030200·여객선터미널 06060000, 원천 kor-travel-transport)에만 있고 그 밖은 null이다. 소비자는 이 키로 transport의 service export(항공편·주차·역 시간표·운항 시간표 …)를 **직접** 부른다 — Map은 그 상세를 싣지 않는다. 키는 **transport 원래 형식**이다: 공항 `iata_code`(IATA 3자), 역 `lines[].identity_key`(transport rail-stations export `natural_key` 그대로, 구분자 `|` 유지 — Map 자연키의 `::` 형식이 아니다)와 `source`, 항구 `port_key`(`{source}:{port_id}`). 역은 묶인 노선(좌표 있는 transport 행)마다 한 항목이고 `operator_name`·`line_name`으로 시간표를 구분해 표시한다. `kind` 판별 union이며 모르는 `kind`는 무시한다. 이 키가 생기기 전 적재된 행은 다음 정기 적재(역·항구 주 1회, 공항 월 1회)까지 null일 수 있다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본).
+             * @description kor-travel-transport 조회 키(ADR-135 §3) — transport 기준정보 place(공항 06050000·기차역 06030300·지하철역 06030200·여객선터미널 06060000, 원천 kor-travel-transport)에만 있고 그 밖은 null이다. 소비자는 이 키로 transport의 service export(항공편·주차·역 시간표·운항 시간표 …)를 **직접** 부른다 — Map은 그 상세를 싣지 않는다. 키는 **transport 원래 형식**이다: 공항 `iata_code`(IATA 3자), 역 `lines[].identity_key`(transport rail-stations export `natural_key` 그대로, 구분자 `|` 유지 — Map 자연키의 `::` 형식이 아니다)와 `source`, 항구 `port_key`(`{source}:{port_id}`). 역은 묶인 노선(좌표 있는 transport 행)마다 한 항목이고 `operator_name`·`line_name`으로 시간표를 구분해 표시한다. 고속도로 휴게소(06040101, ADR-136)는 `kind=rest_area`로 transport 휴게소 키 `natural_key`(`name::route::direction` — Map 휴게소 키와 같다), Map 휴게소 **상태** id `state_feature_id`(`GET /v1/service/transport/rest-areas/{id}` — 휴게소 유가·먹거리, 이 응답의 feature_id와 다른 네임스페이스), 0615 표준 코드 `std_rest_code`를 낸다 — 지오 검색 없이 상태 상세로 간다. `kind` 판별 union이며 모르는 `kind`는 무시한다. 이 키가 생기기 전 적재된 행은 다음 정기 적재(역·항구·휴게소 주 1회, 공항 월 1회)까지 null일 수 있다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본).
              */
-            transport_ref?: (components["schemas"]["AirportTransportRef"] | components["schemas"]["RailStationTransportRef"] | components["schemas"]["FerryPortTransportRef"]) | null;
+            transport_ref?: (components["schemas"]["AirportTransportRef"] | components["schemas"]["RailStationTransportRef"] | components["schemas"]["FerryPortTransportRef"] | components["schemas"]["RestAreaTransportRef"]) | null;
             /**
              * Updated At
              * Format: date-time
@@ -15263,7 +15263,7 @@ export interface components {
             name: string;
             /**
              * Natural Key
-             * @description Map 휴게소 자연키 — 원천 이름(strip→lower) + 비운 노선·방향 칸(예: ``강릉(강릉)::::``, ADR-136). 노선·방향은 정체에 들지 않는다. transport export의 natural_key와 다를 수 있다.
+             * @description ``name::route_name::direction``(각 strip→lower) — kor-travel-transport 휴게소 키와 같다(ADR-136). 원천이 노선·방향을 비워 주는 동안은 ``강릉(강릉)::::``이다.
              */
             natural_key: string;
             /** Phone */
@@ -15294,6 +15294,36 @@ export interface components {
             method: string;
             /** Name */
             name: string;
+        };
+        /**
+         * RestAreaTransportRef
+         * @description 고속도로 휴게소(06040101) — transport 휴게소 키와 Map 휴게소 상태 id(ADR-136).
+         *
+         *     PG 휴게소 place의 ``feature_id``(UUID)와 Valkey 휴게소 상태의 id(``f_global_p_…``)는 다른
+         *     네임스페이스다. 이 키로 소비자가 지오 검색 없이 휴게소 상태 상세
+         *     (``GET /v1/service/transport/rest-areas/{state_feature_id}`` — 휴게소 유가·먹거리)로 간다.
+         */
+        RestAreaTransportRef: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rest_area";
+            /**
+             * Natural Key
+             * @description transport 휴게소 키 — `/v1/service/exports/rest-areas` 항목의 `natural_key`이자 Map 휴게소 자연키(`name::route_name::direction`, 각 strip→lower — 둘은 같다, ADR-136). 원천이 노선·방향을 비워 주는 동안은 `강릉(강릉)::::` 꼴이다.
+             */
+            natural_key: string;
+            /**
+             * State Feature Id
+             * @description Map 휴게소 상태 id — `GET /v1/service/transport/rest-areas/{id}`의 id. 같은 `natural_key`에서 결정적으로 나온다(PG feature_id와 다르다).
+             */
+            state_feature_id: string;
+            /**
+             * Std Rest Code
+             * @description 한국도로공사 0615 휴게소 표준 코드(ADR-127 이름 연결, 6자리). 연결하지 못했으면 null.
+             */
+            std_rest_code?: string | null;
         };
         /**
          * ReviewFeatureDetailRecord

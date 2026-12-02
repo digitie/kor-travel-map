@@ -14,6 +14,7 @@ from kortravelmap.dto import (
     PlaceDetail,
     PlaceTransportRef,
     RailStationTransportRef,
+    RestAreaTransportRef,
     optional_ref_text,
 )
 
@@ -107,3 +108,21 @@ def test_text_bounds_follow_transport_columns() -> None:
             {"kind": "rail_station", "anchor_identity_key": "k" * 401,
              "lines": [{**line, "identity_key": "k" * 401}]}
         )
+
+
+def test_rest_area_ref_carries_the_transport_key_and_the_state_id() -> None:
+    """ADR-136: 휴게소 place → 휴게소 상태 상세로 가는 키(지오 검색 없이)."""
+    ref = _ADAPTER.validate_python(
+        {"kind": "rest_area", "natural_key": "강릉(강릉)::영동선::하행",
+         "state_feature_id": "f_global_p_x", "std_rest_code": "000123"}
+    )
+    assert isinstance(ref, RestAreaTransportRef)
+    assert _ADAPTER.validate_python(
+        {"kind": "rest_area", "natural_key": "강릉(강릉)::::", "state_feature_id": "f"}
+    ).std_rest_code is None  # type: ignore[union-attr]
+    for bad in (
+        {"natural_key": "강릉(강릉)", "state_feature_id": "f"},
+        {"natural_key": "a::b::c", "state_feature_id": "f", "std_rest_code": "12"},
+    ):
+        with pytest.raises(ValidationError):
+            _ADAPTER.validate_python({"kind": "rest_area", **bad})

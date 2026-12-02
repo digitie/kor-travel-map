@@ -294,28 +294,29 @@ def test_fuel_price_rows_require_the_confirmation_time() -> None:
         transport.parse_fuel_station(item)
 
 
-async def test_rest_area_identity_is_the_name_and_the_transport_key_is_kept_aside() -> None:
-    """ADR-136: Map 자연키는 이름 하나(``name::::``)다. transport 키는 raw에 따로 남는다."""
+async def test_rest_area_natural_key_must_match_the_transport_key() -> None:
+    """ADR-136(소유자 결정): Map 자연키 = transport 키. 다르면 계약 위반이다."""
     items = [transport.parse_rest_area(item) for item in _golden("rest-areas.json")["items"]]
     bundles = await rest_areas_to_bundles(items, fetched_at=FETCHED_AT)
-    # 골든 이름 "행담도휴게소" → 정체 이름 "행담도"(끝 "휴게소"를 걷는다).
-    assert [bundle.feature.provider_natural_key for bundle in bundles] == ["행담도::::"]
-    assert {bundle.source_record.provider for bundle in bundles} == {"kor-travel-transport"}
-    assert [bundle.source_record.raw_data["transport_natural_key"] for bundle in bundles] == [
+    assert [bundle.feature.provider_natural_key for bundle in bundles] == [
         item.natural_key for item in items
     ]
-    other_key = transport.parse_rest_area(
+    assert {bundle.source_record.provider for bundle in bundles} == {"kor-travel-transport"}
+    assert all("transport_natural_key" not in b.source_record.raw_data for b in bundles)
+    broken = transport.parse_rest_area(
         {**_golden("rest-areas.json")["items"][0], "natural_key": "다른::키::값"}
     )
-    [moved] = await rest_areas_to_bundles([other_key], fetched_at=FETCHED_AT)
-    assert moved.feature.feature_id == bundles[0].feature.feature_id
+    with pytest.raises(ValueError, match="자연키 불일치"):
+        await rest_areas_to_bundles([broken], fetched_at=FETCHED_AT)
 
 
 async def test_rest_areas_with_the_same_name_are_quarantined() -> None:
     item = _golden("rest-areas.json")["items"][0]
     first = transport.parse_rest_area(item)
-    second = transport.parse_rest_area({**item, "route_name": "다른선", "natural_key": "x"})
-    other = transport.parse_rest_area({**item, "name": "덕평", "natural_key": "덕평::::"})
+    second = transport.parse_rest_area({**item, "phone_number": "000"})
+    other = transport.parse_rest_area(
+        {**item, "name": "덕평", "route_name": None, "direction": None, "natural_key": "덕평::::"}
+    )
     bundles = await rest_areas_to_bundles([first, second, other], fetched_at=FETCHED_AT)
     assert [bundle.feature.provider_natural_key for bundle in bundles] == ["덕평::::"]
 

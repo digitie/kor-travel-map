@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## 2026-12-02 — 휴게소 유가가 휴게소에 붙는다: 0615 표준 코드 연결·이름 정체·연결 비율 관측 (ADR-136)
+## 2026-12-02 — 휴게소 유가가 휴게소에 붙는다: 0615 표준 코드 연결·transport와 같은 휴게소 키·연결 비율 관측 (ADR-136)
 
 - 휴게소 ↔ 휴게소 유가 연결을 한국도로공사 0615 표준 코드(유가 `service_area_code2`)로 바꿨다. 휴게소 상태 job이
   0615 export로 휴게소마다 주유소 코드를 정해 `RestAreaState.fuel_link`에 싣고, 서비스 `GET /v1/service/transport/rest-areas`
@@ -8,9 +8,13 @@
   PinVi 파서를 먼저 배포한다). `RestAreaFuelPriceState.match_key` → `std_rest_code`·`route_code`. 앞부분 일치는 주유소
   이름이 휴게소 이름으로 시작할 때만, 0615 휴게소 이름과 같은 주유소는 빼다. 운영 실데이터: 휴게소 214/215, 유가
   226행 중 222행(전에는 0). PG 휴게소 유가 Feature는 ADR-114 migration 419로 퇴역 상태 그대로다.
-- 휴게소 정체는 정규화한 이름(`이름(행선지)`, 지금 feature id 불변 — 운영 215곳 중 바뀌는 이름 0). transport
-  `natural_key`와 같기를 요구하지 않는다. 정체가 겹치는 행은 격리하고 나머지를 적재하며 run을 빨갛게 한다.
-  **배포는 PinVi 관대한 파서 → Map → transport#324 순.**
+- 휴게소 정체는 transport와 같은 `name::route::direction`(소유자 결정) — 다르면 계약 위반. 같은 키가 둘이면 격리하고
+  나머지를 적재하며 run을 빨갛게 한다. transport#324 뒤 키가 한 번 바뀐다: Valkey 휴게소 세대는 옛 id를 lookup 별칭으로
+  들고 상세가 옛 id로도 찾는다. PG는 새 Feature를 만들고 옛 것은 퇴역한다(정체 재결박 장치 없음 — 적재 전에 짝을 보고하고
+  UUID 짝 조회를 문서화, 재결박은 후속 `T-REST-AREA-IDENTITY-REBIND`). **배포는 PinVi 파서 → Map → transport#324.**
+- 공개 상세 `transport_ref`에 `kind="rest_area"`(`natural_key`·`state_feature_id`·`std_rest_code`)를 더했다 — PG 휴게소
+  place에서 지오 검색 없이 휴게소 상태 상세(`/v1/service/transport/rest-areas/{state_feature_id}`)로 간다. PG id와
+  상태 id는 합치지 않는다(설계 §3).
 - 연결 비율 관측: 유가 job이 세대 meta·run metadata에 `join_*`를 남기고 하한(settings
   `transport_state_rest_area_fuel_join_min_rate`, 기본 0.5) 미만·0건이면 그 휴게소 세대로 처음 볼 때 재시도 없는 실패.
   휴게소 세대가 없으면 `not_measured`(경보 없음). `TransportFreshness.join`(`ok`·`degraded`·`unavailable`)이 서비스

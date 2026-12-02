@@ -34,7 +34,7 @@
 
 | 항목 | 값 |
 |------|----|
-| natural key | 정규화한 이름(공백·끝 "휴게소"·"방향" 제거, lower) + 비운 노선·방향 칸 `이름::::` (ADR-136 — 노선·방향은 정체가 아니다; 정체가 겹치는 행은 격리하고 나머지 적재, 이름이 바뀌면 새 Feature) |
+| natural key | `name::route_name::direction` (각 strip→lower — kor-travel-transport 휴게소 키와 같고 다르면 계약 위반, ADR-136; 같은 키가 둘이면 격리하고 나머지 적재; 원천이 노선·방향을 채우는 날 한 번 새 Feature — `rest-area-fuel-link.md` §5) |
 | FeatureKind | `place` |
 | place_kind | `rest_area` |
 | category | **`06040101`** `TRANSPORT_REST_AREA_HIGHWAY_EX` (`docs/architecture/category.md` §4) — Tier path: 교통 > 휴게소 > 고속도로휴게소 > 한국도로공사 휴게소 |

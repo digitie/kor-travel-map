@@ -53,6 +53,7 @@ from kortravelmap.providers.kor_travel_transport_state import (
     rest_area_fuel_price_lookup_keys,
     rest_area_fuel_price_state,
     rest_area_state,
+    rest_area_state_item,
     rest_area_states,
     to_state_item,
 )
@@ -812,6 +813,35 @@ async def test_join_counts_live_in_the_generation_meta_and_can_be_refreshed(
         loaded_at=NOW,
     )
     assert (await store.current_meta(DATASET_REST_AREAS.name)).join is None
+
+
+async def test_an_old_rest_area_id_resolves_after_the_one_time_key_change(
+    store: ValkeyStateStore, api: httpx.AsyncClient
+) -> None:
+    """ADR-136: 키가 ``이름::::`` → ``이름::노선::방향``으로 바뀐 뒤에도 옛 id로 찾는다."""
+    def _area(route: str | None, direction: str | None) -> TransportRestArea:
+        key = "::".join(v or "" for v in ("강릉(강릉)", route, direction))
+        return TransportRestArea(
+            natural_key=key, name="강릉(강릉)", route_name=route, direction=direction,
+            lon=128.806648, lat=37.758206, phone_number=None, has_gas_station=None,
+            has_lpg_station=None, has_ev_charger=None, raw={},
+        )
+
+    before = rest_area_state(_area(None, None))
+    after = rest_area_state(_area("영동선", "하행"))
+    assert before.feature_id != after.feature_id
+    await store.swap(
+        DATASET_REST_AREAS.name,
+        [rest_area_state_item(after)],
+        guard=LENIENT,
+        source_collected_at=None,
+        loaded_at=datetime.now(UTC),
+    )
+    old = (await api.get(f"/v1/service/transport/rest-areas/{before.feature_id}"))
+    assert old.status_code == 200, old.text
+    assert old.json()["data"]["item"]["feature_id"] == after.feature_id
+    new = (await api.get(f"/v1/service/transport/rest-areas/{after.feature_id}"))
+    assert new.json()["data"]["item"]["natural_key"] == "강릉(강릉)::영동선::하행"
 
 
 async def test_rest_price_history_falls_back_without_losing_current_prices(

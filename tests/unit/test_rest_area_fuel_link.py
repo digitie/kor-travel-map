@@ -23,14 +23,21 @@ from kortravelmap.providers.kor_travel_transport_state import (
     rest_area_fuel_join_counts,
     rest_area_fuel_price_lookup_keys,
     rest_area_fuel_price_state,
+    rest_area_legacy_feature_id,
     rest_area_state_build,
+    rest_area_state_item,
     rest_area_states,
 )
-from kortravelmap.providers.krex import rest_area_identity_name, rest_area_natural_key
+from kortravelmap.providers.krex import (
+    plan_rest_area_identity_renames,
+    rest_area_natural_key,
+    rest_areas_to_bundles,
+)
 from kortravelmap.providers.rest_area_food import (
     REST_AREA_FUEL_AUTO_METHODS,
     link_rest_area_fuel,
     link_rest_areas,
+    with_rest_area_links,
 )
 
 pytestmark = pytest.mark.unit
@@ -117,51 +124,92 @@ def test_neighbouring_stations_with_a_shared_prefix_are_not_attached() -> None:
     assert links["구리(일산)::::"].station_codes == ("000570",)
 
 
-def test_the_link_does_not_move_when_route_and_direction_are_filled() -> None:
-    """파서가 고쳐져 노선·방향이 채워지고 transport 키가 바뀌어도 정체·연결이 그대로다."""
-    areas = _areas()
-    before = rest_area_states(areas, _foods())
-    filled = [
-        replace(
+def _filled(areas: list[transport.TransportRestArea]) -> list[transport.TransportRestArea]:
+    """파서 수정 뒤(transport#324)를 흉내 낸다 — 노선·방향이 채워지고 transport 키가 따라 바뀐다.
+
+    실제 값 대신 0615 연결의 노선·상하행을 쓴다(키 모양만 중요하다).
+    """
+    links = link_rest_areas([(a.natural_key, a.name) for a in areas], _foods())
+    out = []
+    for area in areas:
+        food = links[area.natural_key].food
+        route = food.route_code if food is not None else "0000"
+        direction = {"up": "상행", "down": "하행"}.get(food.direction or "", "") if food else ""
+        out.append(replace(
             area,
-            route_name="영동선",
-            direction="하행",
-            natural_key=f"{area.name.lower()}::영동선::하행",
-        )
-        for area in areas
-    ]
-    after = rest_area_states(filled, _foods())
-    assert [state.feature_id for state in after] == [state.feature_id for state in before]
-    assert [state.natural_key for state in after] == [state.natural_key for state in before]
+            route_name=route,
+            direction=direction,
+            natural_key="::".join(v.strip().lower() for v in (area.name, route, direction)),
+        ))
+    return out
+
+
+def test_map_key_equals_the_transport_key_before_and_after_the_parser_fix() -> None:
+    """ADR-136(소유자 결정): Map 키 = transport 키(``name::route::direction``)."""
+    for area in [*_areas(), *_filled(_areas())]:
+        assert rest_area_natural_key(cast("Any", area)) == area.natural_key
+    [first, *_] = _areas()
+    with pytest.raises(transport.TransportExportContractError, match="자연키 불일치"):
+        rest_area_states([replace(first, natural_key="다른::키::값")], _foods())
+
+
+def test_the_one_time_key_change_keeps_links_and_aliases_the_old_ids() -> None:
+    """파서 수정 뒤 id는 한 번 바뀐다 — 주유소 연결은 그대로, 옛 id는 lookup 별칭으로 남는다."""
+    before = rest_area_states(_areas(), _foods())
+    after = rest_area_states(_filled(_areas()), _foods())
     assert [state.fuel_link for state in after] == [state.fuel_link for state in before]
-    assert after[0].route_name == "영동선"
-
-
-def test_food_states_use_the_map_key_not_the_transport_key() -> None:
-    areas = [
-        replace(area, natural_key=f"{area.name.lower()}::영동선::하행") for area in _areas()
+    assert all(b.feature_id != a.feature_id for b, a in zip(before, after, strict=True))
+    # 옛 세대의 id가 새 세대 항목의 lookup 별칭이다(상세 API가 옛 id로도 찾는다).
+    assert [rest_area_legacy_feature_id(state) for state in after] == [
+        state.feature_id for state in before
     ]
+    assert [rest_area_state_item(state).lookup_keys for state in after] == [
+        (state.feature_id,) for state in before
+    ]
+    # 아직 비어 있는 키에는 별칭이 없다(같은 id다).
+    assert all(rest_area_legacy_feature_id(state) is None for state in before)
+    assert after[0].route_name is not None
+
+
+def test_the_rename_plan_pairs_every_real_rest_area_once() -> None:
+    """PG Feature 정체를 옮길 장치가 없어 짝은 보고용이다 — 운영 고정 입력 16곳이 모두 하나씩 짝."""
+    old = [area.natural_key for area in _areas()]
+    new = [area.natural_key for area in _filled(_areas())]
+    renames, ambiguous = plan_rest_area_identity_renames(old, new)
+    assert renames == dict(zip(old, new, strict=True))
+    assert ambiguous == []
+    # 새 키가 이미 섞여 있거나 옛 키가 아직 오면 짝짓지 않는다.
+    assert plan_rest_area_identity_renames(old, old) == ({}, [])
+    assert plan_rest_area_identity_renames(new, new) == ({}, [])
+
+
+def test_two_new_keys_for_one_old_name_are_ambiguous() -> None:
+    renames, ambiguous = plan_rest_area_identity_renames(
+        ["덕평::::"], ["덕평::영동선::상행", "덕평::영동선::하행"]
+    )
+    assert renames == {}
+    assert ambiguous == ["덕평::::"]
+
+
+def test_food_states_use_the_map_key() -> None:
     foods = [
         replace(food, menus=(transport.TransportRestAreaFoodMenu(
             "1", "소떡소떡", 4500, True, None, None, "all_year", None
         ),))
         for food in _foods()
     ]
-    states = rest_area_food_states(areas, foods, collected_at=datetime(2026, 12, 2, tzinfo=UTC))
+    states = rest_area_food_states(
+        _filled(_areas()), foods, collected_at=datetime(2026, 12, 2, tzinfo=UTC)
+    )
     assert states
-    assert all(state.natural_key.endswith("::::") for state in states)
+    assert all(state.natural_key.count("::") == 2 for state in states)
+    assert not any(state.natural_key.endswith("::::") for state in states)
 
 
-def test_identity_keys_of_the_real_rows_do_not_move() -> None:
-    """정체 정규화(공백·"휴게소"·"방향" 제거)가 운영 이름은 하나도 바꾸지 않는다(id 불변)."""
-    for area in _areas():
-        assert rest_area_natural_key(cast("Any", area)) == f"{area.name.strip().lower()}::::"
-
-
-def test_colliding_identities_are_quarantined_and_the_rest_loads() -> None:
-    """같은 이름의 두 행은 둘 다 빼고 나머지는 적재한다 — 적재 전체를 멈추지 않는다."""
+def test_colliding_keys_are_quarantined_and_the_rest_loads() -> None:
+    """같은 키의 두 행은 둘 다 빼고 나머지는 적재한다 — 적재 전체를 멈추지 않는다."""
     areas = _areas()
-    twin = replace(areas[0], route_name="다른선", natural_key="x")
+    twin = replace(areas[0], phone_number="000-0000-0000")
     build = rest_area_state_build([*areas, twin], _foods())
     assert [area.name for area in build.quarantined] == [areas[0].name, areas[0].name]
     assert len(build.states) == len(areas) - 1
@@ -171,17 +219,17 @@ def test_colliding_identities_are_quarantined_and_the_rest_loads() -> None:
     assert rest_area_state_build(areas, _foods()).quality_metadata()["identity_alert"] is False
 
 
-def test_spelling_variants_are_one_identity() -> None:
-    """"덕평"·"덕평휴게소"·"덕평 휴게소"는 한 정체다 — 둘이 같은 snapshot에 오면 격리한다(둘이
-    다른 정체로 갈려 주유소를 다투다 둘 다 유가를 잃지 않는다)."""
-    deokpyeong = next(area for area in _areas() if area.name == "덕평")
-    variant = replace(deokpyeong, name="덕평 휴게소", natural_key="덕평 휴게소::::")
-    assert rest_area_natural_key(cast("Any", variant)) == "덕평::::"
-    assert rest_area_identity_name("행담도휴게소") == "행담도"
-    assert rest_area_identity_name("횡성휴게소(강릉방향)") == "횡성(강릉)"
-    build = rest_area_state_build([deokpyeong, variant], _foods())
-    assert build.states == []
-    assert len(build.quarantined) == 2
+def test_a_name_seen_on_two_routes_is_two_identities() -> None:
+    """노선·방향이 키에 들어가므로 같은 이름이라도 노선이 다르면 다른 휴게소다(격리하지 않는다)."""
+    [first, *_] = _filled(_areas())
+    other = replace(
+        first,
+        route_name="다른선",
+        natural_key="::".join((first.name.lower(), "다른선", first.direction or "")),
+    )
+    build = rest_area_state_build([first, other], _foods())
+    assert build.quarantined == []
+    assert len(build.states) == 2
 
 
 def test_okcheon_simulation_prefix_takes_only_names_that_extend_the_rest_area() -> None:
@@ -323,3 +371,27 @@ def test_review_candidates_count_as_ambiguous() -> None:
     )})
     join = _join_of([review])
     assert (join.matched, join.ambiguous) == (0, 1)
+
+
+async def test_the_pg_place_points_at_the_state_item() -> None:
+    """PG 휴게소 place와 Valkey 휴게소 상태는 다른 id다 — place의 transport_ref가 상태 id를 준다."""
+    areas = _filled(_areas())
+    bundles = await rest_areas_to_bundles(
+        cast("Any", with_rest_area_links(areas, _foods())), fetched_at=datetime.now(UTC)
+    )
+    states = {state.natural_key: state for state in rest_area_states(areas, _foods())}
+    for bundle in bundles:
+        ref = bundle.feature.detail.facility_info["transport_ref"]  # type: ignore[union-attr]
+        state = states[ref["natural_key"]]
+        assert ref["kind"] == "rest_area"
+        assert ref["state_feature_id"] == state.feature_id
+        # 운영 PG는 역지오코딩 bjd로 다른 f_*를 만들고 저장 id는 UUID다
+        # (이 시험은 geocoder 없이 돈다).
+        assert bundle.source_record.raw_data["transport_ref"] == ref
+    linked = [b for b in bundles if b.feature.detail.facility_info.get("ex_link")]  # type: ignore[union-attr]
+    assert linked
+    assert all(
+        b.feature.detail.facility_info["transport_ref"]["std_rest_code"]  # type: ignore[union-attr]
+        == b.feature.detail.facility_info["ex_link"]["std_rest_code"]  # type: ignore[union-attr]
+        for b in linked
+    )

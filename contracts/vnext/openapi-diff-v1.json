@@ -5,15 +5,15 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "2825bf3caa979865cae5d96ab44ea1e5070a28c038603221891efeb760ec5a42"
+      "sha256": "537ac006b1ff7b1b428c0ee36b47e052aa954eb66a661e56b8d99775d6b05614"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "1161301e8366b26c48cc57282e0a9d585b803cc6891aa2786611b13430c2a9e0"
+      "sha256": "96aa1522537ac10011edec35da18e0ce6c48f543abdeb52066be5b2bb900a9d7"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "208b3f3bfb096e1d46d454d11b42ec8b81abc15df7f9bf555488ca54353fe3dd"
+      "sha256": "1da81cc1c8daa2cba8d21f0957e83b65e1207623a00e29c1e8e46bf786ac149e"
     }
   },
   "revisions": [
@@ -310,7 +310,7 @@
     {
       "date": "2026-12-02",
       "task": "ADR-136 휴게소 유가 연결(0615 표준 코드)·휴게소 정체(이름)·연결 비율 관측",
-      "change": "baseline sha256 재고정(service·admin, user 불변). 파괴적: 서비스 휴게소 `fuel_prices`가 `RestAreaFuelPriceState | null`에서 목록 `RestAreaFuelPriceState[]`(기본 빈 배열)로 바뀌었다 — 양방향 휴게소는 방향마다 주유소가 있다. `RestAreaFuelPriceState.match_key`를 지우고 `std_rest_code`(0615 표준 코드)·`route_code`를 더했다. `RestAreaState`에 `fuel_link`(`RestAreaFuelLinkState{method, confidence, station_codes, candidates}`, 기본 null)를 더하고 `natural_key` 설명을 Map 정체 `이름::::`로 고쳤다. `TransportFreshness`에 선택 `join`(`TransportJoinStatus{status ok|degraded|unavailable, reason, joined_dataset, total, matched, ambiguous, unmatched, rate, min_rate, measured_at}`, 휴게소 유가 데이터셋만)을 더했다. admin `GET /v1/ops/rest-area-food/review` 응답에 `fuel_linked_count`·`fuel_link_reviews[FuelLinkReview]`·`fuel_price_count`·`fuel_price_error`·`unlinked_fuel_prices[UnlinkedFuelPrice]`를 더했다. 소비자: **PinVi는 휴게소 `fuel_prices`를 단일 객체로 읽는다**(pydantic `apps/api/app/schemas/transport.py`, zod `packages/schemas/src/transport.ts`, 모바일 `TransportLayers.tsx`, 웹 `TransportDetailDialog.tsx`) — 목록을 받으면 휴게소 행마다 검증에 실패해 건너뛰고 레이어가 0건 `ok`가 된다. 객체·목록을 모두 받는 PinVi 관대한 파서(별도 PR)를 **이 Map 변경보다 먼저 배포**해야 한다(설계 `docs/etl/rest-area-fuel-link.md` §5 단계 0). 그 뒤 PinVi service·admin exact 재vendor 대상이다."
+      "change": "baseline sha256 재고정(user·service·admin). 파괴적: 서비스 휴게소 `fuel_prices`가 `RestAreaFuelPriceState | null`에서 목록 `RestAreaFuelPriceState[]`(기본 빈 배열)로 바뀌었다 — 양방향 휴게소는 방향마다 주유소가 있다. `RestAreaFuelPriceState.match_key`를 지우고 `std_rest_code`(0615 표준 코드)·`route_code`를 더했다. `RestAreaState`에 `fuel_link`(`RestAreaFuelLinkState{method, confidence, station_codes, candidates}`, 기본 null)를 더하고 `natural_key` 설명을 Map 정체 `이름::::`로 고쳤다. `TransportFreshness`에 선택 `join`(`TransportJoinStatus{status ok|degraded|unavailable, reason, joined_dataset, total, matched, ambiguous, unmatched, rate, min_rate, measured_at}`, 휴게소 유가 데이터셋만)을 더했다. admin `GET /v1/ops/rest-area-food/review` 응답에 `fuel_linked_count`·`fuel_link_reviews[FuelLinkReview]`·`fuel_price_count`·`fuel_price_error`·`unlinked_fuel_prices[UnlinkedFuelPrice]`를 더했다. 소비자: **PinVi는 휴게소 `fuel_prices`를 단일 객체로 읽는다**(pydantic `apps/api/app/schemas/transport.py`, zod `packages/schemas/src/transport.ts`, 모바일 `TransportLayers.tsx`, 웹 `TransportDetailDialog.tsx`) — 목록을 받으면 휴게소 행마다 검증에 실패해 건너뛰고 레이어가 0건 `ok`가 된다. 객체·목록을 모두 받는 PinVi 관대한 파서(별도 PR)를 **이 Map 변경보다 먼저 배포**해야 한다(설계 `docs/etl/rest-area-fuel-link.md` §5 단계 0). 그 뒤 PinVi service·admin exact 재vendor 대상이다. 소유자 결정(2026-12-02)으로 휴게소 정체는 transport와 같은 `name::route::direction`이다 — `RestAreaState.natural_key` 설명을 그 규칙으로 고쳤다(service·admin). 공개 `GET /v1/features/{feature_id}`의 `transport_ref` 판별 union에 `RestAreaTransportRef{kind=rest_area, natural_key, state_feature_id, std_rest_code}`를 더했다(user·admin, additive — 모르는 `kind`는 무시하는 기존 규칙) — PG 휴게소 place에서 지오 검색 없이 휴게소 상태 상세로 간다(PinVi #849). PinVi user·admin exact 재vendor 대상이다."
     }
   ],
   "surfaces": {
@@ -322,7 +322,7 @@
         "enum_changes": 11,
         "status_changes": 1,
         "error_changes": 0,
-        "schema_changes": 18,
+        "schema_changes": 19,
         "deferred": 2
       },
       "added": [
@@ -592,6 +592,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref(AirportTransportRef | RailStationTransportRef | FerryPortTransportRef | null, `kind` 판별 union) — transport 기준정보 place의 kor-travel-transport 조회 키(공항 IATA·ICAO, 역 노선별 transport identity_key(`|` 유지)·source·운영기관·노선·KRIC 코드, 항구 `{source}:{port_id}`); detail.facility_info.transport_ref는 공개 응답에서 뺌",
           "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(ADR-135 §3, 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.transport_ref union에 RestAreaTransportRef(kind=rest_area, natural_key, state_feature_id, std_rest_code|null) 추가 — 고속도로 휴게소 place만",
+          "basis": "ADR-136·ADR-135 §3 — PG 휴게소 place → Map 휴게소 상태(/v1/service/transport/rest-areas/{state_feature_id})로 가는 typed 키(PinVi #849). additive 판별 union 멤버, 모르는 kind 무시"
         }
       ],
       "deferred": [
@@ -838,7 +843,7 @@
         "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 36,
+        "schema_changes": 37,
         "deferred": 2
       },
       "added": [
@@ -1340,6 +1345,11 @@
           "operation": "GET /v1/ops/rest-area-food/review",
           "detail": "RestAreaFoodReviewData에 fuel_linked_count·fuel_link_reviews(FuelLinkReview[])·fuel_price_count·fuel_price_error·unlinked_fuel_prices(UnlinkedFuelPrice[]) 추가",
           "basis": "ADR-136 — 휴게소 유가 연결의 검토 후보와 어느 휴게소에도 붙지 않은 유가 행을 기존 검토 표면에 보인다(additive)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.transport_ref union에 RestAreaTransportRef(kind=rest_area, natural_key, state_feature_id, std_rest_code|null) 추가 — 고속도로 휴게소 place만",
+          "basis": "ADR-136·ADR-135 §3 — PG 휴게소 place → Map 휴게소 상태(/v1/service/transport/rest-areas/{state_feature_id})로 가는 typed 키(PinVi #849). additive 판별 union 멤버, 모르는 kind 무시"
         }
       ],
       "deferred": [

@@ -151,9 +151,8 @@ class RestAreaState(_StateModel):
     name: str
     natural_key: str = Field(
         description=(
-            "Map 휴게소 자연키 — 원천 이름(strip→lower) + 비운 노선·방향 칸"
-            "(예: ``강릉(강릉)::::``, ADR-136). 노선·방향은 정체에 들지 않는다. "
-            "transport export의 natural_key와 다를 수 있다."
+            "``name::route_name::direction``(각 strip→lower) — kor-travel-transport 휴게소 "
+            "키와 같다(ADR-136). 원천이 노선·방향을 비워 주는 동안은 ``강릉(강릉)::::``이다."
         )
     )
     route_name: str | None = None

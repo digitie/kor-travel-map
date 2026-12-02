@@ -278,7 +278,7 @@ async def test_quarantined_rest_areas_load_the_rest_and_fail_the_run() -> None:
     """정체가 겹친 행은 격리되고(나머지 교체) run은 같은 경보 길(재시도 없는 실패)로 끝난다."""
     areas = [transport.parse_rest_area(row) for row in _DATA["rest-areas"]]
     foods = [transport.parse_rest_area_food(row) for row in _DATA["rest-area-food"]]
-    twin = replace(areas[0], name=f"{areas[0].name} 휴게소", natural_key="twin")
+    twin = replace(areas[0], phone_number="000-0000-0000")  # 같은 키의 두 번째 행
 
     async def _collect(
         _settings: Any, on_collected_at: Callable[[datetime], None], /, **kwargs: Any

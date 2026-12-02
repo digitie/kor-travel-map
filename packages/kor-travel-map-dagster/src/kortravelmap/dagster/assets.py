@@ -87,6 +87,7 @@ from kortravelmap.providers.kor_travel_transport import (
 )
 from kortravelmap.providers.krairport import airports_to_bundles
 from kortravelmap.providers.krex import (
+    plan_rest_area_identity_renames,
     rest_areas_to_bundles,
 )
 from kortravelmap.providers.krforest import (
@@ -369,7 +370,12 @@ async def feature_place_transport_fuel_stations(
 async def run_feature_place_transport_rest_areas(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """고속도로 휴게소(transport export)를 place Feature로 적재한다."""
+    """고속도로 휴게소(transport export)를 place Feature로 적재한다.
+
+    ADR-136: 자연키가 ``이름::::`` → ``이름::노선::방향``으로 한 번 바뀌는 적재는 옛 Feature를
+    퇴역시키고 새 Feature를 만든다(PG 정체를 옮기는 장치가 없다). 그 짝을 적재 전에 WARNING으로
+    남긴다 — 소비자(PinVi) 재매핑과 운영 확인이 쓴다(``docs/etl/rest-area-fuel-link.md`` §5).
+    """
     records = await _record_list(context, "transport_rest_areas")
     fetched_at = await _fetched_at(context)
     bundles = await _transform_reusing_geo(
@@ -379,6 +385,21 @@ async def run_feature_place_transport_rest_areas(
         fetched_at=fetched_at,
         reverse_geocoder=_reverse_geocoder(context),
     )
+    renames, ambiguous = plan_rest_area_identity_renames(
+        await _current_source_entity_ids(
+            context, KOR_TRAVEL_TRANSPORT_PROVIDER_NAME, DATASET_KEY_REST_AREAS
+        ),
+        (bundle.source_record.source_entity_id for bundle in bundles),
+    )
+    if renames or ambiguous:
+        context.log.warning(
+            "휴게소 정체 변화(ADR-136): %d곳이 새 자연키로 다시 만들어지고 옛 Feature는 퇴역한다. "
+            "모호 %d곳. 짝(옛 → 새): %s; 모호: %s",
+            len(renames),
+            len(ambiguous),
+            "; ".join(f"{old} -> {new}" for old, new in sorted(renames.items())),
+            ", ".join(ambiguous) or "-",
+        )
     return await _load(
         context,
         provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,

@@ -144,14 +144,12 @@ def test_fuel_station_value_carries_location_and_latest_prices() -> None:
     assert roundtrip == value
 
 
-def test_rest_area_identity_ignores_the_transport_key_route_and_direction() -> None:
-    """ADR-136: Map 정체는 이름 하나다 — transport 키·노선·방향이 바뀌어도 id가 그대로다."""
+def test_rest_area_natural_key_mismatch_is_a_contract_error() -> None:
+    """ADR-136: Map 키 = transport 키. 다르면 계약 위반이다."""
     area = _rest_areas()[0]
-    moved = replace(
-        area, natural_key="다른::키::값", route_name="영동선", direction="하행"
-    )
-    assert rest_area_state(moved).feature_id == rest_area_state(area).feature_id
-    assert rest_area_state(moved).natural_key == "행담도::::"  # 골든 "행담도휴게소"
+    assert rest_area_state(area).natural_key == area.natural_key
+    with pytest.raises(transport.TransportExportContractError, match="자연키"):
+        rest_area_state(replace(area, natural_key="다른::키::값"))
 
 
 def test_rest_area_price_lookup_key_is_the_0615_standard_code() -> None:
