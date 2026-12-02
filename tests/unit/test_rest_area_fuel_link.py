@@ -13,7 +13,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -23,8 +23,10 @@ from kortravelmap.providers.kor_travel_transport_state import (
     rest_area_fuel_join_counts,
     rest_area_fuel_price_lookup_keys,
     rest_area_fuel_price_state,
+    rest_area_state_build,
     rest_area_states,
 )
+from kortravelmap.providers.krex import rest_area_identity_name, rest_area_natural_key
 from kortravelmap.providers.rest_area_food import (
     REST_AREA_FUEL_AUTO_METHODS,
     link_rest_area_fuel,
@@ -98,7 +100,8 @@ def test_real_rows_attach_the_right_stations() -> None:
         # 양방향 휴게소: 방향마다 주유소. 유가가 지금 있는 행만 붙는다.
         "덕평휴게소": ["덕평(인천)주유소"],
         "행담도휴게소": ["행담도(목포)주유소"],
-        # 이름 앞부분 + 같은 노선 코드.
+        # 이름 앞부분 + 같은 노선 코드. 고정 입력에는 옥천(부산)·옥천(서울) 휴게소가 없다(리뷰어
+        # 모의) — 그 0615 주유소 "옥천(…)"은 옥천만남에 붙지 않는다.
         "마장휴게소": ["마장복합(상)주유소"],
         "옥천만남휴게소": ["옥천만남의광장주유소"],
         # 주유소가 없는 휴게소.
@@ -149,11 +152,66 @@ def test_food_states_use_the_map_key_not_the_transport_key() -> None:
     assert all(state.natural_key.endswith("::::") for state in states)
 
 
-def test_duplicate_names_are_a_contract_error() -> None:
-    [area, *_] = _areas()
-    twin = replace(area, route_name="다른선", natural_key="x")
-    with pytest.raises(transport.TransportExportContractError, match="자연키 충돌"):
-        rest_area_states([area, twin], _foods())
+def test_identity_keys_of_the_real_rows_do_not_move() -> None:
+    """정체 정규화(공백·"휴게소"·"방향" 제거)가 운영 이름은 하나도 바꾸지 않는다(id 불변)."""
+    for area in _areas():
+        assert rest_area_natural_key(cast("Any", area)) == f"{area.name.strip().lower()}::::"
+
+
+def test_colliding_identities_are_quarantined_and_the_rest_loads() -> None:
+    """같은 이름의 두 행은 둘 다 빼고 나머지는 적재한다 — 적재 전체를 멈추지 않는다."""
+    areas = _areas()
+    twin = replace(areas[0], route_name="다른선", natural_key="x")
+    build = rest_area_state_build([*areas, twin], _foods())
+    assert [area.name for area in build.quarantined] == [areas[0].name, areas[0].name]
+    assert len(build.states) == len(areas) - 1
+    quality = build.quality_metadata()
+    assert quality["identity_quarantined"] == 2
+    assert quality["identity_alert"] is True
+    assert rest_area_state_build(areas, _foods()).quality_metadata()["identity_alert"] is False
+
+
+def test_spelling_variants_are_one_identity() -> None:
+    """"덕평"·"덕평휴게소"·"덕평 휴게소"는 한 정체다 — 둘이 같은 snapshot에 오면 격리한다(둘이
+    다른 정체로 갈려 주유소를 다투다 둘 다 유가를 잃지 않는다)."""
+    deokpyeong = next(area for area in _areas() if area.name == "덕평")
+    variant = replace(deokpyeong, name="덕평 휴게소", natural_key="덕평 휴게소::::")
+    assert rest_area_natural_key(cast("Any", variant)) == "덕평::::"
+    assert rest_area_identity_name("행담도휴게소") == "행담도"
+    assert rest_area_identity_name("횡성휴게소(강릉방향)") == "횡성(강릉)"
+    build = rest_area_state_build([deokpyeong, variant], _foods())
+    assert build.states == []
+    assert len(build.quarantined) == 2
+
+
+def test_okcheon_simulation_prefix_takes_only_names_that_extend_the_rest_area() -> None:
+    """리뷰어 모의: 옥천(부산)·옥천(서울) 휴게소를 뺀다. 옥천만남은 옥천만남의광장만 받는다.
+
+    옛 규칙(양방향 앞부분)은 "옥천만남"이 "옥천"으로 시작해 옥천(부산)·옥천(서울) 주유소까지 붙였다.
+    """
+    links = link_rest_area_fuel([("옥천만남::::", "옥천만남")], _foods())
+    assert links["옥천만남::::"].method == "name_prefix_route_code"
+    assert links["옥천만남::::"].station_codes == ("000405",)
+
+
+def test_a_station_named_like_another_0615_rest_area_is_not_a_prefix_match() -> None:
+    foods = [
+        _food("60", "가나휴게소", "rest_area", "0010"),
+        _food("61", "가나다휴게소", "rest_area", "0010"),
+        _food("62", "가나다(부산)주유소", "gas_station", "0010"),
+    ]
+    # Map에 "가나다" 휴게소가 없어도 0615에 있으니 "가나"의 앞부분 후보가 아니다.
+    [link] = link_rest_area_fuel([("가나::::", "가나")], foods).values()
+    assert link.method == "no_match"
+
+
+def test_a_shorter_station_name_is_not_a_prefix_match() -> None:
+    foods = [
+        _food("70", "가나다휴게소", "rest_area", "0010"),
+        _food("71", "가나(부산)주유소", "gas_station", "0010"),
+    ]
+    [link] = link_rest_area_fuel([("가나다::::", "가나다")], foods).values()
+    assert link.method == "no_match"
 
 
 # -- 규칙 경계(합성 행) ---------------------------------------------------------------

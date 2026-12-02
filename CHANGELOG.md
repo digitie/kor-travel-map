@@ -4,16 +4,21 @@
 
 - 휴게소 ↔ 휴게소 유가 연결을 한국도로공사 0615 표준 코드(유가 `service_area_code2`)로 바꿨다. 휴게소 상태 job이
   0615 export로 휴게소마다 주유소 코드를 정해 `RestAreaState.fuel_link`에 싣고, 서비스 `GET /v1/service/transport/rest-areas`
-  의 `fuel_prices`는 **목록**이다(파괴적 — 양방향 휴게소는 방향마다 한 행). `RestAreaFuelPriceState.match_key` →
-  `std_rest_code`·`route_code`. 운영 2026-12-02 실데이터: 휴게소 214/215, 유가 226행 중 222행이 붙는다(전에는 0).
-- 휴게소 정체는 이름 하나(`name::::`, 지금 feature id 불변). transport `natural_key`와 같기를 요구하지 않는다 — 원천이
-  노선·방향을 채워도 정체가 바뀌지 않는다. 같은 이름 둘이면 적재 실패. **배포는 Map이 transport#324보다 먼저.**
+  의 `fuel_prices`는 **목록**이다(파괴적 — 양방향 휴게소는 방향마다 한 행. PinVi가 단일 객체로 읽으므로 두 모양을 받는
+  PinVi 파서를 먼저 배포한다). `RestAreaFuelPriceState.match_key` → `std_rest_code`·`route_code`. 앞부분 일치는 주유소
+  이름이 휴게소 이름으로 시작할 때만, 0615 휴게소 이름과 같은 주유소는 빼다. 운영 실데이터: 휴게소 214/215, 유가
+  226행 중 222행(전에는 0). PG 휴게소 유가 Feature는 ADR-114 migration 419로 퇴역 상태 그대로다.
+- 휴게소 정체는 정규화한 이름(`이름(행선지)`, 지금 feature id 불변 — 운영 215곳 중 바뀌는 이름 0). transport
+  `natural_key`와 같기를 요구하지 않는다. 정체가 겹치는 행은 격리하고 나머지를 적재하며 run을 빨갛게 한다.
+  **배포는 PinVi 관대한 파서 → Map → transport#324 순.**
 - 연결 비율 관측: 유가 job이 세대 meta·run metadata에 `join_*`를 남기고 하한(settings
-  `transport_state_rest_area_fuel_join_min_rate`, 기본 0.5) 미만·0건이면 재시도 없는 실패. `TransportFreshness.join`
-  (`ok`·`degraded`·`unavailable`)이 서비스 응답·`/v1/service/transport/status`에 보인다. 검토 목록
-  `GET /v1/ops/rest-area-food/review`에 `fuel_link_reviews`·`unlinked_fuel_prices`.
-- Valkey 상태 키 `ktm:state:v1` → `v2`(값 모양 변경) — 배포 뒤 상태 job을 모두 한 번 돌린다. 옛 PG 이름 키 locator
-  (`build_rest_area_place_locator`·`rest_area_place_locator_from_rows`) 제거. 설계 `docs/etl/rest-area-fuel-link.md`.
+  `transport_state_rest_area_fuel_join_min_rate`, 기본 0.5) 미만·0건이면 그 휴게소 세대로 처음 볼 때 재시도 없는 실패.
+  휴게소 세대가 없으면 `not_measured`(경보 없음). `TransportFreshness.join`(`ok`·`degraded`·`unavailable`)이 서비스
+  응답·`/v1/service/transport/status`에 보인다. 새 `transport_state_failure_sensor`가 모든 transport 상태 job 실패를
+  로그·알림 sink(기본 없음)로 보낸다. 검토 목록에 `fuel_link_reviews`·`unlinked_fuel_prices`·`fuel_price_error`.
+- Valkey 값 스키마 버전을 **데이터셋마다** 둔다 — `transport.rest_areas`·`transport.rest_area_fuel_prices`만 `v2`,
+  weather·나머지 transport는 `v1` 그대로. 되돌리기·남은 `v2` 정리 절차는 설계 문서 §5. 옛 PG 이름 키 locator
+  제거. 설계 `docs/etl/rest-area-fuel-link.md`.
 
 ## 2026-12-02 — 공개 상세 `transport_ref` — 공항·철도역·항구의 kor-travel-transport 조회 키
 

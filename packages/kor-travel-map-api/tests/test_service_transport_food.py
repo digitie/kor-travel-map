@@ -321,3 +321,13 @@ def test_the_status_surface_shows_the_join(client: TestClient) -> None:
     assert fuel["freshness"]["join"]["status"] == "unavailable"
     assert fuel["freshness"]["join"]["reason"] == "no_matches"
     assert by_name["transport.rest_areas"]["freshness"]["join"] is None
+
+
+def test_review_survives_a_broken_fuel_price_generation(client: TestClient) -> None:
+    _FakeStore.fail = {"transport.rest_area_fuel_prices": StateStoreError}
+    response = client.get("/v1/ops/rest-area-food/review")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["unlinked_fuel_prices"] == []
+    assert data["fuel_price_error"]
+    assert data["fuel_link_reviews"]  # 연결 검토는 그대로 나온다

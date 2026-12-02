@@ -162,7 +162,9 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
 
 ### D2. 키
 
-접두사 `ktm:state:v2:`(값 스키마 버전 포함 — 2026-12-02 ADR-136이 `v1`에서 올렸다). 값 모양이 바뀌면 다음 번호로 올린다 — 새 버전으로 **어떤 데이터셋의**
+접두사 `ktm:state:v{N}:`(값 스키마 버전 포함). **버전은 데이터셋마다다**(2026-12-02 ADR-136 개정 —
+`infra.valkey_state.STATE_SCHEMA_VERSIONS`; 없으면 `v1`, 지금 `transport.rest_areas`·`transport.rest_area_fuel_prices`만
+`v2`). 값 모양이 바뀌면 **그 데이터셋만** 다음 번호로 올린다 — 전역으로 올리면 weather까지 모두 비어 다시 찬다 — 새 버전으로 **어떤 데이터셋의**
 교체가 성공하면 **그 데이터셋의 더 옛 버전**(`ktm:state:v{n<2}:{ds}:*`) 만료 없는 키에 grace TTL을 건다. `current`와
 교체된 세대는 만료가 없으므로 이 정리가 없으면 `noeviction` 아래 옛 버전 한 벌이 영구히 남는다. 더 새 버전은 건드리지
 않고(롤링·롤백 중 서로 만료시키지 않게), 다른 데이터셋은 자기 교체 때 거둔다(아직 새 버전으로 적재되지 않은
@@ -427,7 +429,7 @@ OpenAPI·weather 저장소의 실제 HTTP 예시(`docs/examples/map-service/`)�
 
 ### W2. 키·값
 
-D2 키 표를 그대로 쓴다(`ktm:state:v2:weather.<…>:…`, 2026-12-02부터 v2). `weather.locations`의 `lookup`은 weather `location_id` →
+D2 키 표를 그대로 쓴다(`ktm:state:v1:weather.<…>:…` — weather는 `v1`). `weather.locations`의 `lookup`은 weather `location_id` →
 `feature_id`다(PinVi가 이미 가진 weather 위치 id로 찾는 배치 route용, W7). 메타에 `source_status`(W4)·`source_etag`·
 `checked_at`(W3)를 더한다 — 1단계 세대에는 이 필드가 없고 읽는 쪽은 없으면 null로 본다(키 버전을 올리지 않는다: 값
 모양이 아니라 메타 hash에 필드가 느는 것이다). 값은 `kortravelmap.dto.weather_state` Pydantic 모델의 JSON이고 REST가 같은 모델을 쓴다.

@@ -67,11 +67,11 @@ from kortravelmap.providers.krex import (
     TRAFFIC_NOTICE_CATEGORY,
     TRAFFIC_NOTICE_MARKER_COLOR,
     TRAFFIC_NOTICE_MARKER_ICON,
-    ensure_unique_rest_area_keys,
     parse_krex_occurrence,
     rest_area_display_name,
     rest_area_natural_key,
     safe_notice_type,
+    split_rest_area_key_collisions,
     synthesize_notice_title,
     traffic_notice_natural_key,
 )
@@ -121,7 +121,9 @@ __all__ = [
     "rest_area_fuel_join_counts",
     "rest_area_fuel_price_lookup_keys",
     "rest_area_fuel_price_state",
+    "RestAreaStateBuild",
     "rest_area_state",
+    "rest_area_state_build",
     "rest_area_states",
     "state_coordinate",
     "to_state_item",
@@ -312,28 +314,60 @@ def rest_area_state(
     )
 
 
-def _unique_rest_areas(areas: Sequence[TransportRestArea]) -> None:
-    try:
-        ensure_unique_rest_area_keys(cast("Sequence[KrexRestAreaItem]", areas))
-    except ValueError as exc:
-        raise TransportExportContractError(f"rest-areas.item.name: {exc}") from exc
+@dataclass(frozen=True, slots=True)
+class RestAreaStateBuild:
+    """휴게소 상태 한 벌과 정체가 겹쳐 격리한 원천 행(ADR-136)."""
+
+    states: list[RestAreaState]
+    quarantined: list[TransportRestArea]
+
+    def quality_metadata(self) -> dict[str, object]:
+        """run metadata ``identity_*``. 격리가 있으면 ``identity_alert``가 참이다(경보)."""
+        keys = sorted({_map_rest_area_key(area) for area in self.quarantined})
+        return {
+            "identity_quarantined": len(self.quarantined),
+            "identity_quarantined_keys": ", ".join(keys)[:1000],
+            "identity_alert": bool(self.quarantined),
+        }
+
+
+def _split_collisions(
+    areas: Sequence[TransportRestArea],
+) -> tuple[list[TransportRestArea], list[TransportRestArea]]:
+    # TransportRestArea는 krex Protocol의 shape다(mypy 구조 일치 거부 — 위 TYPE_CHECKING 주석).
+    kept, quarantined = split_rest_area_key_collisions(cast("Sequence[KrexRestAreaItem]", areas))
+    return (
+        cast("list[TransportRestArea]", kept),
+        cast("list[TransportRestArea]", quarantined),
+    )
+
+
+def rest_area_state_build(
+    areas: Sequence[TransportRestArea], foods: Sequence[TransportRestAreaFood]
+) -> RestAreaStateBuild:
+    """휴게소 기준정보 + 0615 코드 → 휴게소 상태와 휴게소 주유소 연결(ADR-136).
+
+    연결은 :func:`~kortravelmap.providers.rest_area_food.link_rest_area_fuel`이 정한다.
+    정체(정규화한 이름)가 겹치는 행은 모두 격리하고 나머지로 상태를 만든다 — 적재 전체를 멈추지
+    않는다.
+    """
+    kept, quarantined = _split_collisions(areas)
+    pairs = [(_map_rest_area_key(area), area.name) for area in kept]
+    links = link_rest_area_fuel(pairs, foods)
+    return RestAreaStateBuild(
+        states=[
+            rest_area_state(area, fuel_link=links[key])
+            for area, (key, _) in zip(kept, pairs, strict=True)
+        ],
+        quarantined=quarantined,
+    )
 
 
 def rest_area_states(
     areas: Sequence[TransportRestArea], foods: Sequence[TransportRestAreaFood]
 ) -> list[RestAreaState]:
-    """휴게소 기준정보 + 0615 코드 → 휴게소 상태와 휴게소 주유소 연결(ADR-136).
-
-    연결은 :func:`~kortravelmap.providers.rest_area_food.link_rest_area_fuel`이 정한다.
-    같은 이름이 둘이면 계약 위반이다.
-    """
-    _unique_rest_areas(areas)
-    pairs = [(_map_rest_area_key(area), area.name) for area in areas]
-    links = link_rest_area_fuel(pairs, foods)
-    return [
-        rest_area_state(area, fuel_link=links[key])
-        for area, (key, _) in zip(areas, pairs, strict=True)
-    ]
+    """:func:`rest_area_state_build`의 상태만(격리 행은 빠진다)."""
+    return rest_area_state_build(areas, foods).states
 
 
 def _menu_item(item: MenuItem) -> RestAreaMenuItemState:
@@ -356,7 +390,7 @@ def rest_area_food_states(
     본다. 메뉴가 없는 휴게소도 빠진다. 주유소 짝은 전체를 한 번에 보고 일대일로
     다듬는다(``pair_stations``).
     """
-    _unique_rest_areas(areas)
+    areas, _ = _split_collisions(areas)
     states = {state.natural_key: state for state in (rest_area_state(area) for area in areas)}
     links = link_rest_areas(((_map_rest_area_key(area), area.name) for area in areas), foods)
     out: list[RestAreaFoodState] = []
@@ -482,6 +516,7 @@ def rest_area_fuel_join_counts(
     *,
     min_rate: float,
     measured_at: datetime,
+    basis_generation: str | None = None,
 ) -> JoinCounts:
     """휴게소 유가 행이 휴게소에 얼마나 붙는가(ADR-136) — 서비스 API가 붙이는 길과 같은 판정이다.
 
@@ -511,6 +546,7 @@ def rest_area_fuel_join_counts(
         ambiguous=ambiguous,
         min_rate=min_rate,
         measured_at=measured_at,
+        basis_generation=basis_generation,
     )
 
 

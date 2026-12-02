@@ -463,6 +463,35 @@ async def test_other_schema_versions_are_retired(store: ValkeyStateStore) -> Non
     assert await _ttl(store, state_key("t.version", "current")) == -1
 
 
+async def test_a_v2_dataset_retires_only_its_own_v1_keys(store: ValkeyStateStore) -> None:
+    """ADR-136: 휴게소가 v2로 교체돼도 weather·다른 transport의 v1 키는 그대로다.
+
+    버전은 데이터셋마다다.
+    """
+    await store.client.set("ktm:state:v1:transport.rest_areas:current", "old")
+    await store.client.set("ktm:state:v1:weather.current:current", "weather-gen")
+    await store.client.set("ktm:state:v1:weather.current:weather-gen:meta", "m")
+    await store.client.set("ktm:state:v1:transport.fuel_stations:current", "fuel-gen")
+    await store.client.set("ktm:state:v1:transport.rest_area_food:current", "food-gen")
+    await store.swap(
+        DATASET_REST_AREAS.name,
+        [StateItem(id="a1", value="{}")],
+        guard=LENIENT,
+        source_collected_at=None,
+        loaded_at=NOW,
+    )
+    assert await store.retire_other_versions(DATASET_REST_AREAS.name) == 1
+    assert 0 < await _ttl(store, "ktm:state:v1:transport.rest_areas:current") <= 60
+    for untouched in (
+        "ktm:state:v1:weather.current:current",
+        "ktm:state:v1:weather.current:weather-gen:meta",
+        "ktm:state:v1:transport.fuel_stations:current",
+        "ktm:state:v1:transport.rest_area_food:current",
+    ):
+        assert await _ttl(store, untouched) == -1, untouched
+    assert await store.client.get("ktm:state:v2:transport.rest_areas:current") is not None
+
+
 # -- 실패 분류 ----------------------------------------------------------------------
 
 

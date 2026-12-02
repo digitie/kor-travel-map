@@ -1,12 +1,11 @@
-## 2026-12-02 — ADR-136 휴게소 유가 연결(0615 표준 코드)·휴게소 정체(이름)·연결 비율 관측
+## 2026-12-02 — ADR-136 휴게소 유가 연결(0615 표준 코드)·휴게소 정체(이름)·연결 비율 관측(#1604)
 
 - 원인: 휴게소↔유가가 `name::route::direction` 정확 일치라 운영 0건. 유가 `service_area_code2` = 0615 표준 코드(226/226).
-- 연결 `rest_area_food.link_rest_area_fuel`: 이름·행선지 + 0615 노선 코드, 앞부분 일치, 공유·모호는 검토. 운영 전체 실측
-  휴게소 214/215·유가 222/226(남는 4행 단독 주유소), 파서 수정 전·후 동일. 휴게소 값 `fuel_link`, 유가 lookup = 표준 코드,
-  서비스 `fuel_prices` 목록. Valkey `ktm:state:v2`. 옛 PG 이름 locator 제거.
-- 정체: Map 키 = 이름(`name::::`, 지금 id 불변), transport 키 비교 제거. **배포 Map 먼저**(transport 먼저면 215곳 교체).
-- 관측(소유자 승인): 유가 job이 붙는 비율을 meta `join`·run metadata에, 하한(`…_REST_AREA_FUEL_JOIN_MIN_RATE` 0.5) 미만·0건이면
-  빨간 run. `fuel_price_freshness.join`·`/transport/status`가 ok·degraded·unavailable. 설계 `docs/etl/rest-area-fuel-link.md`.
+- 연결 `link_rest_area_fuel`: 이름·행선지 + 0615 노선 코드, 앞부분은 주유소가 휴게소 이름으로 시작할 때만(0615 휴게소
+  이름 제외 — 옥천 모의). 운영 휴게소 214/215·유가 222/226, 파서 수정 전·후 동일. `fuel_prices` 목록(PinVi 선배포 필요).
+- 정체: 정규화한 이름 `이름::::`(운영 변화 0), 겹침은 격리. 배포 PinVi → Map → transport. Valkey 버전은 데이터셋별(v2는 2개만).
+- 관측: 유가 job `join_*`·하한 0.5, 휴게소 세대마다 첫 하한 미만만 빨강, 세대 없으면 not_measured, 실패 sensor 추가
+  (외부 알림 sink는 기본 없음). 설계 `docs/etl/rest-area-fuel-link.md`.
 
 ## 2026-12-02 — 공개 상세 `transport_ref`: 공항·철도역·항구의 kor-travel-transport 조회 키(PR #1602, 리뷰 반영)
 

@@ -151,7 +151,7 @@ def test_rest_area_identity_ignores_the_transport_key_route_and_direction() -> N
         area, natural_key="다른::키::값", route_name="영동선", direction="하행"
     )
     assert rest_area_state(moved).feature_id == rest_area_state(area).feature_id
-    assert rest_area_state(moved).natural_key == f"{area.name.strip().lower()}::::"
+    assert rest_area_state(moved).natural_key == "행담도::::"  # 골든 "행담도휴게소"
 
 
 def test_rest_area_price_lookup_key_is_the_0615_standard_code() -> None:

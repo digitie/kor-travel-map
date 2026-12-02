@@ -90,9 +90,10 @@ _RA_GYEONGJU = _RestArea(
     phone_number="054-7491234",
 )
 
-# 파생 자연키 = 이름(strip→lower) + 비운 노선·방향 칸 ``::::``(ADR-136, ADR-009 '|' 예약 회피).
-_NK_SEOSAN = "서산휴게소::::"
-_NK_GYEONGJU = "경주휴게소::::"
+# 파생 자연키 = 정체 이름(공백·끝 "휴게소"·"방향"을 걷고 lower) + 비운 노선·방향 칸 ``::::``
+# (ADR-136, ADR-009 '|' 예약 회피).
+_NK_SEOSAN = "서산::::"
+_NK_GYEONGJU = "경주::::"
 
 
 @pytest.mark.unit
@@ -145,8 +146,8 @@ def test_rest_areas_derived_natural_key_is_stable_across_route_and_direction() -
 
 
 @pytest.mark.unit
-def test_rest_areas_with_the_same_name_in_one_snapshot_fail() -> None:
-    """같은 이름 둘은 한 Feature로 조용히 합치지 않는다(ADR-136)."""
+def test_rest_areas_with_the_same_name_in_one_snapshot_are_quarantined() -> None:
+    """같은 이름 둘은 한 Feature로 조용히 합치지 않는다 — 둘 다 빼고 나머지는 적재한다(ADR-136)."""
     twin = _RestArea(
         name="서산휴게소",
         route_name="다른고속도로",
@@ -155,8 +156,8 @@ def test_rest_areas_with_the_same_name_in_one_snapshot_fail() -> None:
         lon=None,
         phone_number=None,
     )
-    with pytest.raises(ValueError, match="자연키 충돌"):
-        rest_areas_to_bundles([_RA_SEOSAN, twin], fetched_at=_NOW)
+    bundles = rest_areas_to_bundles([_RA_SEOSAN, twin, _RA_GYEONGJU], fetched_at=_NOW)
+    assert [b.source_record.source_entity_id for b in bundles] == [_NK_GYEONGJU]
 
 
 @pytest.mark.unit

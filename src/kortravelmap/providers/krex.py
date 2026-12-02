@@ -24,11 +24,11 @@ ADR 참조
 
 설계 메모
 --------
-- 휴게소 기준정보에는 안정 식별자가 없어 자연키를 **이름 하나**로 파생한다
+- 휴게소 기준정보에는 안정 식별자가 없어 자연키를 **정규화한 이름 하나**로 파생한다
   (`_rest_area_natural_key`, ADR-136). 저장 형식은 옛 3칸 형식(`name::route::direction`)의 노선·방향
   칸을 비워 둔 ``name::::``이다 — 원천이 노선·방향을 비워 주던 동안 만든 215곳의 feature id를 그대로
   잇는다. transport ``natural_key``는 transport 쪽 조회 키일 뿐 Map 정체가 아니다(같기를 요구하지
-  않는다). 한 snapshot에 같은 이름이 둘이면 계약 위반으로 실패한다.
+  않는다). 한 snapshot에 같은 정체가 둘이면 그 행들만 격리하고 나머지를 적재한다.
 - 돌발 notice는 사건 단서로 자연키를 파생한다(`_traffic_notice_natural_key`): occurred_date +
   occurred_time + route_no + direction + point_name + incident_type_code. 좌표는 일부 사건에만
   있다 — 없으면 **coordless**(bjd_code 미상 → global feature_id).
@@ -39,11 +39,13 @@ ADR 참조
 
 from __future__ import annotations
 
+import logging
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, TypeVar, runtime_checkable
 
 from kortravelmap.core.address import (
     extract_sido_code,
@@ -84,6 +86,7 @@ from kortravelmap.providers.kor_travel_transport import (
     DATASET_KEY_REST_AREAS,
     KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
 )
+from kortravelmap.providers.rest_area_food import name_key
 
 __all__ = [
     # Protocols
@@ -96,9 +99,10 @@ __all__ = [
     "traffic_notices_to_bundles",
     # 자연키·표시 규칙 (ADR-114 Valkey 상태가 PG 경로와 같은 규칙을 쓴다)
     "parse_krex_occurrence",
-    "ensure_unique_rest_area_keys",
     "rest_area_display_name",
+    "rest_area_identity_name",
     "rest_area_natural_key",
+    "split_rest_area_key_collisions",
     "safe_notice_type",
     "synthesize_notice_title",
     "traffic_notice_natural_key",
@@ -114,6 +118,8 @@ __all__ = [
     "TRAFFIC_NOTICE_MARKER_COLOR",
 ]
 
+
+_LOGGER = logging.getLogger(__name__)
 
 # -- 상수 --------------------------------------------------------------
 
@@ -167,9 +173,9 @@ class KrexRestAreaItem(Protocol):
     하나로 파생한다(``_rest_area_natural_key``, ADR-136).
 
     파생 자연키 tradeoff (ADR-009/016/136)
-    - **충돌**: 같은 이름의 휴게소 둘은 한 키가 된다 — 변환부가 계약 위반으로 실패시킨다
-      (``ensure_unique_rest_area_keys``). 2026-12-02 운영 215곳은 이름이 모두 다르다(이름 괄호에
-      행선지가 들어 있다).
+    - **충돌**: 같은 정체 이름의 휴게소 둘은 한 키가 된다 — 변환부가 두 행 모두 격리하고 나머지를
+      적재한다(``split_rest_area_key_collisions``). 2026-12-02 운영 215곳은 이름이 모두 다르다(이름
+      괄호에 행선지가 들어 있다).
     - **rename 단절**: 휴게소명 표기가 바뀌면 키가 달라져 새 Feature가 된다. 노선·방향 표기의
       변화(원천 필드가 비었다 채워지는 것 포함)는 정체를 바꾸지 않는다.
     """
@@ -368,39 +374,52 @@ _REST_AREA_KEY_LEGACY_SLOTS: Final[str] = "::::"
 비워 주던 동안(2026-12까지) 만든 feature id를 바꾸지 않으려고 형식만 남긴다 — 값은 늘 비어 있다."""
 
 
+def rest_area_identity_name(name: str) -> str:
+    """휴게소 정체 이름 — 연결 규칙과 같은 정규화의 ``이름(행선지)``.
+
+    정규화는 :func:`~kortravelmap.providers.rest_area_food.name_key`와 같다.
+
+    공백·가운뎃점, 끝의 "휴게소", 행선지 끝의 "방향"을 걷고 소문자로 둔다 — ``덕평``·``덕평휴게소``·
+    ``덕평 휴게소``가 한 정체다. 2026-12-02 운영 215곳은 이 정규화로 바뀌는 이름이 0개라(원천 표기가
+    이미 이 꼴) 지금 feature id가 그대로다. 걷고 나서 비면 원천 이름 그대로다.
+    """
+    base, destination = name_key(name)
+    normalized = f"{base}({destination})" if destination else base
+    return (normalized or name.strip()).lower()
+
+
 def _rest_area_natural_key(item: KrexRestAreaItem) -> str:
-    """Map 휴게소 자연키 — 원천 이름(strip→lower) + 비운 노선·방향 칸(``강릉(강릉)::::``).
+    """Map 휴게소 자연키 — 정체 이름 + 비운 노선·방향 칸(``강릉(강릉)::::``).
 
-    ADR-136: 정체는 이름 하나다. data.go.kr가 노선·방향 필드명을 바꿔 두 칸이
-    비었다가(2026-12-02 운영 215곳 전부) 파서가 고쳐지면 채워진다 — 그 변화로 215곳의
-    feature id·Valkey 값·PG Feature가 한꺼번에 바뀌지 않게 노선·방향은 정체에 넣지 않는다.
-    이름 괄호에 행선지(방향)가 이미 들어 있어 이름만으로 운영 215곳이 모두 구분된다.
-    구분자 ``::``는 ADR-009 `_validate_component` 예약 문자 ``|``를 피한다. transport가 주는
-    ``natural_key``(transport 규칙 ``name::route::direction``)는 transport 조회 키이고 이 값과
-    같기를 요구하지 않는다.
+    ADR-136: 정체는 이름 하나다(:func:`rest_area_identity_name`). data.go.kr가 노선·방향 필드명을
+    바꿔 두 칸이 비었다가(2026-12-02 운영 215곳 전부) 파서가 고쳐지면 채워진다 — 그 변화로 215곳의
+    feature id·Valkey 값·PG Feature가 한꺼번에 바뀌지 않게 노선·방향은 정체에 넣지 않는다. 이름
+    괄호에 행선지(방향)가 이미 들어 있어 이름만으로 운영 215곳이 모두 구분된다. 구분자 ``::``는
+    ADR-009 `_validate_component` 예약 문자 ``|``를 피한다. transport가 주는 ``natural_key``
+    (transport 규칙 ``name::route::direction``)는 transport 조회 키이고 이 값과 같기를 요구하지
+    않는다.
     """
-    return f"{(item.name or '').strip().lower()}{_REST_AREA_KEY_LEGACY_SLOTS}"
+    return f"{rest_area_identity_name(item.name or '')}{_REST_AREA_KEY_LEGACY_SLOTS}"
 
 
-def ensure_unique_rest_area_keys(items: Iterable[KrexRestAreaItem]) -> None:
-    """한 snapshot 안에서 Map 자연키(이름)가 겹치면 계약 위반으로 실패한다(ADR-136).
+_RestAreaT = TypeVar("_RestAreaT", bound=KrexRestAreaItem)
 
-    이름이 같은 서로 다른 휴게소를 조용히 한 Feature로 합치지 않는다(어느 쪽 좌표·유가가 남을지
-    원천 순서에 달린다). 운영에서 나오면 정체 규칙을 다시 정해야 하는 상황이라 사람이 본다.
+
+def split_rest_area_key_collisions(
+    items: Iterable[_RestAreaT],
+) -> tuple[list[_RestAreaT], list[_RestAreaT]]:
+    """한 snapshot 안에서 Map 자연키가 겹치는 행을 **모두** 격리한다(ADR-136).
+
+    ``(남길 행, 격리한 행)``. 같은 정체로 읽히는 서로 다른 행(같은 이름이 두 노선에, 또는 표기만
+    다른 같은 이름)은 어느 쪽이 맞는지 알 수 없어 조용히 합치지 않고 둘 다 뺀다 — 나머지는 그대로
+    적재된다. 격리는 호출자가 metadata·경보로 알린다. 2026-12-02 data.go.kr 원천 215행에는 겹침이
+    없다(이름·이름+노선+방향 모두 0).
     """
-    seen: dict[str, KrexRestAreaItem] = {}
-    for item in items:
-        if not (item.name or "").strip():
-            continue
-        key = _rest_area_natural_key(item)
-        previous = seen.get(key)
-        if previous is not None:
-            raise ValueError(
-                f"휴게소 자연키 충돌(이름이 같다): {key!r} — "
-                f"({previous.route_name!r}, {previous.direction!r}) / "
-                f"({item.route_name!r}, {item.direction!r})"
-            )
-        seen[key] = item
+    rows = [item for item in items if (item.name or "").strip()]
+    counts = Counter(_rest_area_natural_key(item) for item in rows)
+    kept = [item for item in rows if counts[_rest_area_natural_key(item)] == 1]
+    quarantined = [item for item in rows if counts[_rest_area_natural_key(item)] > 1]
+    return kept, quarantined
 
 
 def _parse_numeric(raw: str | Decimal | int | float | None) -> Decimal | None:
@@ -602,8 +621,13 @@ async def rest_areas_to_bundles(
     행을 반환하므로(실측, ADR-044) 방어적으로 거른다.
     """
     _ = address_resolver  # 호환용 — 본 dataset은 주소가 없어 미사용 (위 docstring).
-    items = list(items)
-    ensure_unique_rest_area_keys(items)
+    items, quarantined = split_rest_area_key_collisions(items)
+    if quarantined:
+        _LOGGER.warning(
+            "휴게소 자연키가 겹쳐 %d행을 적재하지 않는다(ADR-136 격리): %s",
+            len(quarantined),
+            sorted({_rest_area_natural_key(item) for item in quarantined}),
+        )
     geocoder = (
         cached_reverse_geocoder(reverse_geocoder)
         if reverse_geocoder is not None

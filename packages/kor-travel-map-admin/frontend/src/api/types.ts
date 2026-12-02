@@ -14984,6 +14984,11 @@ export interface components {
              * @description 유가 상태의 주유소 수(세대가 없으면 0).
              */
             fuel_price_count: number;
+            /**
+             * Fuel Price Error
+             * @description 유가 세대를 읽지 못했을 때 이유(그때 유가 목록은 비어 있다). 정상이면 null.
+             */
+            fuel_price_error?: string | null;
             /** Linked Count */
             linked_count: number;
             /** Rest Area Count */

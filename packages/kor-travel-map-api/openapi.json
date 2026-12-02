@@ -30301,6 +30301,18 @@
             "title": "Fuel Price Count",
             "type": "integer"
           },
+          "fuel_price_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "유가 세대를 읽지 못했을 때 이유(그때 유가 목록은 비어 있다). 정상이면 null.",
+            "title": "Fuel Price Error"
+          },
           "linked_count": {
             "title": "Linked Count",
             "type": "integer"

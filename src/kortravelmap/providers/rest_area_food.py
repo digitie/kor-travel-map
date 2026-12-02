@@ -276,6 +276,19 @@ def _route_relation(area_route: str | None, station_route: str | None) -> str:
     return "unknown"
 
 
+def _station_extends_area_name(station_base: str, area_base: str, rest_bases: set[str]) -> bool:
+    """앞부분 단계 후보인가.
+
+    주유소 이름이 휴게소 이름으로 시작하고 더 길며, 0615 휴게소 이름이 아니다.
+    """
+    return (
+        len(area_base) >= 2
+        and station_base != area_base
+        and station_base.startswith(area_base)
+        and station_base not in rest_bases
+    )
+
+
 def link_rest_area_fuel(
     areas: Iterable[tuple[str, str]],
     foods: Sequence[TransportRestAreaFood],
@@ -291,8 +304,11 @@ def link_rest_area_fuel(
        같은 행. 노선 코드가 휴게소와 같은 행은 모두 붙인다(양방향 휴게소의 방향별 주유소, 같은
        방향의 주유소·충전소). 노선 코드를 모르면 이름 전체(행선지 포함)가 같은 행이 하나일 때만
        붙인다. 노선 코드가 다른 행은 붙이지 않는다.
-    3. **앞부분**: 정확 후보가 없고 휴게소 노선 코드를 알 때, 이름이 휴게소 이름을 앞에 품는
-       같은 노선의 주유소("마장" ↔ "마장복합(상)"). 정확 단계에서 다른 휴게소가 가져간 코드는 빼다.
+    3. **앞부분**: 정확 후보가 없고 휴게소 노선 코드를 알 때, 이름이 휴게소 이름으로 **시작하는**
+       같은 노선의 주유소("마장" → "마장복합(상)", "옥천만남" → "옥천만남의광장"). 반대 방향(주유소
+       이름이 휴게소 이름의 앞부분 — "옥천만남"에 "옥천(부산)")은 받지 않고, 이름이 0615의 다른
+       휴게소 이름과 같은 주유소("옥천")는 Map에 그 휴게소가 없어도 뺀다. 정확 단계에서 다른
+       휴게소가 가져간 코드도 뺀다.
     4. 한 코드를 휴게소 둘 이상이 가지면 어느 쪽에도 붙이지 않는다(``shared_station``).
 
     원천 방향 표기는 비교하지 않는다. 행선지(이름 괄호)가 두 원천 모두의 방향 표기다.
@@ -305,10 +321,12 @@ def link_rest_area_fuel(
     area_list = list(areas)
     links = rest_links if rest_links is not None else link_rest_areas(area_list, foods)
     by_base: dict[str, list[_Station]] = defaultdict(list)
+    rest_bases: set[str] = set()
     for food in foods:
-        if food.facility_class != "gas_station":
-            continue
         base, dest = name_key(food.name)
+        if food.facility_class != "gas_station":
+            rest_bases.add(base)
+            continue
         by_base[base].append(_Station(food.std_rest_code, base, dest, food.route_code))
 
     def _area_route(key: str) -> str | None:
@@ -354,7 +372,7 @@ def link_rest_area_fuel(
         prefixed = sorted(
             station.code
             for station_base, stations in by_base.items()
-            if station_base != base and _base_related(station_base, base)
+            if _station_extends_area_name(station_base, base, rest_bases)
             for station in stations
             if (dest is None or station.dest == dest)
             and station.route_code == route

@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import logging
 from time import perf_counter
 from typing import Annotated, TypeVar
 
@@ -51,6 +52,7 @@ from kortravelmap.api.transport_state_service import get_state_store, state_unav
 __all__ = ["router"]
 
 router = APIRouter(prefix="/ops/rest-area-food", tags=["ops"])
+_LOGGER = logging.getLogger(__name__)
 
 StoreDep = Annotated[ValkeyStateStore, Depends(get_state_store)]
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -110,6 +112,10 @@ class RestAreaFoodReviewData(BaseModel):
         description="휴게소 주유소 연결을 사람이 볼 휴게소(후보가 있는데 자동으로 쓰지 않은 것)."
     )
     fuel_price_count: int = Field(description="유가 상태의 주유소 수(세대가 없으면 0).")
+    fuel_price_error: str | None = Field(
+        default=None,
+        description="유가 세대를 읽지 못했을 때 이유(그때 유가 목록은 비어 있다). 정상이면 null.",
+    )
     unlinked_fuel_prices: list[UnlinkedFuelPrice] = Field(
         description="어느 휴게소에도 자동으로 붙지 않은 유가 주유소."
     )
@@ -141,12 +147,16 @@ async def rest_area_food_review(
         raise state_unavailable(str(exc)) from exc
     except StateStoreError as exc:
         raise state_unavailable(str(exc)) from exc
+    prices: dict[str, RestAreaFuelPriceState] = {}
+    fuel_price_error: str | None = None
     try:
         prices = await _all(store, DATASET_REST_AREA_FUEL_PRICES.name, RestAreaFuelPriceState)
     except StateNotLoaded:
-        prices = {}
+        pass
     except StateStoreError as exc:
-        raise state_unavailable(str(exc)) from exc
+        # 유가 세대만 읽지 못하면 먹거리·연결 검토는 그대로 준다(유가 목록만 비고 이유를 싣는다).
+        _LOGGER.warning("휴게소 유가 세대를 읽지 못해 유가 없이 검토 목록을 준다: %s", exc)
+        fuel_price_error = str(exc)
     pairs = [
         StationPairReview(
             station_feature_id=station.feature_id,
@@ -216,6 +226,7 @@ async def rest_area_food_review(
             ),
             fuel_link_reviews=fuel_reviews,
             fuel_price_count=len(prices),
+            fuel_price_error=fuel_price_error,
             unlinked_fuel_prices=unlinked_prices,
         ),
         meta=make_meta(request, started_at=started_at),

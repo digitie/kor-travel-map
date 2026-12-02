@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -30,17 +31,22 @@ from kortravelmap.providers.kor_travel_transport_state import (
     DATASET_REST_AREAS,
     rest_area_fuel_price_lookup_keys,
     rest_area_fuel_price_state,
+    rest_area_state_build,
     rest_area_states,
     to_state_item,
 )
 from kortravelmap.settings import KorTravelMapSettings
 
+from kortravelmap.dagster.definitions import defs
 from kortravelmap.dagster.provider_fetchers import TransportExportUnchanged
 from kortravelmap.dagster.transport_state import (
     TRANSPORT_STATE_SPECS,
     TransportStateJobSpec,
     load_transport_state,
+    raise_if_identity_quarantined,
     raise_if_join_below,
+    report_transport_state_failure,
+    transport_state_failure_sensor,
 )
 
 _FIXTURE = (
@@ -82,14 +88,22 @@ def _meta(dataset: str, *, loaded_ago: timedelta = timedelta(hours=1)) -> Genera
 
 
 class _Store:
-    def __init__(self, *, areas: dict[str, str] | None, served_prices: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        areas: dict[str, str] | None,
+        served_prices: bool = False,
+        served_join: JoinCounts | None = None,
+    ) -> None:
         self.metas: dict[str, GenerationMeta] = {}
         self.items: dict[str, dict[str, str]] = {}
         if areas is not None:
             self.metas[DATASET_REST_AREAS.name] = _meta(DATASET_REST_AREAS.name)
             self.items[DATASET_REST_AREAS.name] = areas
         if served_prices:
-            self.metas[_SPEC.dataset.name] = _meta(_SPEC.dataset.name)
+            self.metas[_SPEC.dataset.name] = replace(
+                _meta(_SPEC.dataset.name), join=served_join
+            )
             self.items[_SPEC.dataset.name] = {
                 item.id: item.value for item in _price_items()
             }
@@ -172,24 +186,25 @@ async def test_a_swap_records_the_join_in_the_generation_and_the_run() -> None:
     join = store.swap_join
     assert join is not None
     assert join.total == len(_DATA["rest-area-fuel-prices"])
-    # 실제 행 19 중 붙지 않는 4: 휴게소 없는 단독 주유소 성남(구리)·구리남양주(판교), 그리고 이
-    # 고정 입력에 휴게소를 넣지 않은 밀양영남루(함양)·성주(양평).
-    assert (join.total, join.matched) == (19, 15)
+    # 실제 행 21 중 붙지 않는 6: 휴게소 없는 단독 주유소 성남(구리)·구리남양주(판교), 그리고 이
+    # 고정 입력에 휴게소를 넣지 않은 밀양영남루(함양)·성주(양평)·옥천(부산)·옥천(서울).
+    assert (join.total, join.matched) == (21, 15)
+    assert join.basis_generation == f"g-{DATASET_REST_AREAS.name}"
     assert metadata["join_matched"] == join.matched
-    assert metadata["join_unmatched"] == 4
+    assert metadata["join_unmatched"] == 6
     assert metadata["join_alert"] is False
     raise_if_join_below(metadata)  # 하한 이상이면 아무 일도 없다
 
 
-async def test_no_rest_area_generation_means_nothing_joins_and_the_run_fails() -> None:
+async def test_no_rest_area_generation_is_not_measured_and_not_an_alert() -> None:
+    """휴게소 세대가 아직 없으면 잴 수 없다 — 매시 유가 job이 하루 종일 빨갛지 않게 한다."""
     store = _Store(areas=None)
     metadata = await _load(store)
-    assert metadata["join_matched"] == 0
-    assert metadata["join_alert"] is True
-    with pytest.raises(Failure) as failed:
-        raise_if_join_below(metadata)
-    assert failed.value.allow_retries is False
-    assert "0/" in str(failed.value.description)
+    assert metadata["join_measured"] is False
+    assert metadata["join_alert"] is False
+    assert "join_matched" not in metadata
+    assert store.swap_join is None  # 세대 meta에 join이 없다 → API not_measured
+    raise_if_join_below(metadata)
 
 
 async def test_rest_areas_without_links_fail_the_run() -> None:
@@ -200,6 +215,10 @@ async def test_rest_areas_without_links_fail_the_run() -> None:
     }
     metadata = await _load(_Store(areas=unlinked))
     assert (metadata["join_matched"], metadata["join_alert"]) == (0, True)
+    with pytest.raises(Failure) as failed:
+        raise_if_join_below(metadata)
+    assert failed.value.allow_retries is False
+    assert "0/" in str(failed.value.description)
 
 
 async def test_the_threshold_is_a_setting() -> None:
@@ -217,3 +236,91 @@ async def test_an_unchanged_price_set_is_measured_again() -> None:
     assert store.touched_join is not None
     assert metadata["join_matched"] == store.touched_join.matched > 0
     assert metadata["join_alert"] is False
+
+
+def _below(basis: str) -> JoinCounts:
+    return JoinCounts(
+        total=21, matched=0, ambiguous=0, min_rate=0.5,
+        measured_at=datetime.now(UTC) - timedelta(hours=1), basis_generation=basis,
+    )
+
+
+def _unlinked_areas() -> dict[str, str]:
+    return {
+        key: json.dumps({**json.loads(value), "fuel_link": None})
+        for key, value in _area_values().items()
+    }
+
+
+async def test_a_repeated_low_rate_on_the_same_rest_area_generation_is_not_red_again() -> None:
+    """0615 재번호처럼 휴게소 세대가 바뀌기 전까지 계속되는 원인은 매시 빨갛지 않다.
+
+    처음 한 번만 경보한다.
+    """
+    same = f"g-{DATASET_REST_AREAS.name}"
+    store = _Store(areas=_unlinked_areas(), served_prices=True, served_join=_below(same))
+    metadata = await _load(store, _collect_unchanged)
+    assert metadata["join_below_min"] is True
+    assert metadata["join_alert"] is False
+    assert metadata["join_alert_suppressed"] is True
+    raise_if_join_below(metadata)
+    # 휴게소 세대가 바뀌었는데도 여전히 낮으면 다시 경보한다.
+    moved = _Store(areas=_unlinked_areas(), served_prices=True, served_join=_below("g-old"))
+    assert (await _load(moved, _collect_unchanged))["join_alert"] is True
+
+
+_REST_SPEC: TransportStateJobSpec = next(
+    spec for spec in TRANSPORT_STATE_SPECS if spec.dataset is DATASET_REST_AREAS
+)
+
+
+async def test_quarantined_rest_areas_load_the_rest_and_fail_the_run() -> None:
+    """정체가 겹친 행은 격리되고(나머지 교체) run은 같은 경보 길(재시도 없는 실패)로 끝난다."""
+    areas = [transport.parse_rest_area(row) for row in _DATA["rest-areas"]]
+    foods = [transport.parse_rest_area_food(row) for row in _DATA["rest-area-food"]]
+    twin = replace(areas[0], name=f"{areas[0].name} 휴게소", natural_key="twin")
+
+    async def _collect(
+        _settings: Any, on_collected_at: Callable[[datetime], None], /, **kwargs: Any
+    ) -> list[Any]:
+        on_collected_at(_COLLECTED)
+        build = rest_area_state_build([*areas, twin], foods)
+        kwargs["report"](build.quality_metadata())
+        return [to_state_item(state) for state in build.states]
+
+    store = _Store(areas=None)
+    metadata = await load_transport_state(
+        replace(_REST_SPEC, collect=_collect),
+        settings=KorTravelMapSettings.model_construct(),
+        run_id="run-r",
+        allow_shrink=True,
+        store=cast(ValkeyStateStore, store),
+    )
+    assert metadata["count"] == len(areas) - 1
+    assert metadata["identity_quarantined"] == 2
+    assert metadata["identity_alert"] is True
+    with pytest.raises(Failure) as failed:
+        raise_if_identity_quarantined(metadata)
+    assert failed.value.allow_retries is False
+    raise_if_identity_quarantined({"identity_alert": False})
+
+
+def test_the_failure_sensor_watches_every_transport_state_job_and_notifies() -> None:
+    monitored = {job.name for job in transport_state_failure_sensor._monitored_jobs}
+    assert monitored == {spec.job_name for spec in TRANSPORT_STATE_SPECS}
+    assert defs.resolve_sensor_def("transport_state_failure_sensor") is not None
+    logged: list[Any] = []
+    sent: list[Any] = []
+    context = SimpleNamespace(
+        dagster_run=SimpleNamespace(job_name=_SPEC.job_name, run_id="r-1"),
+        failure_event=None,
+        log=SimpleNamespace(error=lambda *args: logged.append(args)),
+    )
+    message = report_transport_state_failure(context, sent.append)
+    assert _SPEC.job_name in message
+    assert sent == [
+        {"request_id": None, "run_id": "r-1", "job_name": _SPEC.job_name, "message": message}
+    ]
+    assert logged
+    # sink가 없으면(기본 None) 로그만 남긴다.
+    assert report_transport_state_failure(context, None) == message

@@ -55,7 +55,11 @@ from .tourapi_photo_gallery import (
     TOURAPI_PHOTO_GALLERY_JOBS,
     TOURAPI_PHOTO_GALLERY_SCHEDULES,
 )
-from .transport_state import TRANSPORT_STATE_JOBS, TRANSPORT_STATE_SCHEDULES
+from .transport_state import (
+    TRANSPORT_STATE_JOBS,
+    TRANSPORT_STATE_SCHEDULES,
+    TRANSPORT_STATE_SENSORS,
+)
 from .weather_state import WEATHER_STATE_JOBS, WEATHER_STATE_SCHEDULES
 from .wikipedia import WIKIPEDIA_JOBS, WIKIPEDIA_SCHEDULES
 
@@ -235,6 +239,7 @@ defs = Definitions(
     sensors=[
         *FEATURE_UPDATE_SENSORS,
         *FEATURE_OPERATION_TRACKING_SENSORS,
+        *TRANSPORT_STATE_SENSORS,
         mois_load_continuation_sensor,
         kor_travel_geo_release_sensor,
     ],

@@ -1,8 +1,9 @@
-## 2026-12-02 — ADR-136 휴게소 유가 연결·휴게소 정체·연결 비율 관측(브랜치 `fix/rest-area-fuel-join`, PR 열림·미머지)
+## 2026-12-02 — ADR-136 휴게소 유가 연결·휴게소 정체·연결 비율 관측(PR #1604 열림·미머지, 리뷰 2건 반영)
 
-- 구현·시험·OpenAPI service·admin·admin types·계약 지문 완료(user 불변). journal 같은 날.
-- 다음: 적대 리뷰 2인 → 머지 → **Map 배포 먼저**(Valkey v2: 상태 job 전부 1회 수동, 휴게소 → 휴게소 유가 순, `/v1/service/
-  transport/status`의 유가 `join.status=ok` 확인) → transport#324(krex#22 pin) 배포 요청. PinVi service·admin 재vendor.
+- 구현·시험·OpenAPI service·admin·admin types·계약 지문 완료(user 불변). ops·정확성 리뷰 반영: 데이터셋별 Valkey 버전,
+  격리, 정규화 정체, 앞부분 규칙 강화, 경보 sensor, 되돌리기 문서. journal 같은 날.
+- 다음: 리뷰 재확인 → 머지 → **PinVi 관대한 파서 배포** → 0615 export 확인 → Map 배포(휴게소 → 휴게소 유가 job 수동 1회,
+  `/v1/service/transport/status` 유가 `join.status=ok`) → transport#324 배포 요청 → PinVi service·admin 재vendor.
 
 ## 2026-12-02 — 공개 상세 `transport_ref`(transport 조회 키, ADR-135 §3, PR #1602 열림)
 

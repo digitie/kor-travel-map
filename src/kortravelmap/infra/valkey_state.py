@@ -41,6 +41,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Any, Final, TypeVar, cast
 
 from redis.asyncio import Redis
@@ -58,6 +59,7 @@ __all__ = [
     "RECENT_COUNTS_WINDOW",
     "STATE_KEY_NAMESPACE",
     "STATE_KEY_PREFIX",
+    "STATE_SCHEMA_VERSIONS",
     "GenerationMeta",
     "JoinCounts",
     "ShrinkGuard",
@@ -75,6 +77,8 @@ __all__ = [
     "evaluate_shrink_guard",
     "make_valkey_client",
     "state_key",
+    "state_key_prefix",
+    "state_schema_version",
 ]
 
 _LOGGER = logging.getLogger(__name__)
@@ -83,11 +87,30 @@ STATE_KEY_NAMESPACE: Final[str] = "ktm:state"
 """모든 버전의 상태 키가 공유하는 이름공간. 다른 버전
 정리(:meth:`ValkeyStateStore.retire_other_versions`)의 범위."""
 
-STATE_KEY_PREFIX: Final[str] = f"{STATE_KEY_NAMESPACE}:v2"
-"""지금 버전의 키 접두사. ``v2``는 값 스키마 버전이다 — 값 모양이 바뀌면 올린다(ADR-114 D2).
+STATE_KEY_PREFIX: Final[str] = f"{STATE_KEY_NAMESPACE}:v1"
+"""기본 값 스키마 버전(``v1``)의 키 접두사. 버전은 **데이터셋마다** 정한다 —
+:data:`STATE_SCHEMA_VERSIONS`에 없는 데이터셋이 이 버전이다(ADR-114 D2, 2026-12-02 개정)."""
 
-v2(2026-12-02, ADR-136): ``RestAreaState.fuel_link`` 추가, ``RestAreaFuelPriceState.match_key`` →
-``std_rest_code``·``route_code``. 배포 순서는 ``docs/etl/rest-area-fuel-link.md`` §배포."""
+STATE_SCHEMA_VERSIONS: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        # ADR-136(2026-12-02): RestAreaState.fuel_link 추가, RestAreaFuelPriceState.match_key →
+        # std_rest_code·route_code. 배포·되돌리기는 docs/etl/rest-area-fuel-link.md §4.
+        "transport.rest_areas": 2,
+        "transport.rest_area_fuel_prices": 2,
+    }
+)
+"""값 모양이 바뀐 데이터셋의 값 스키마 버전. 값 모양이 바뀐 데이터셋**만** 올린다 — 전역으로 올리면
+모든 데이터셋(weather 포함)이 다시 채워질 때까지 비어 보인다. 버전은 내리지 않는다."""
+
+
+def state_schema_version(dataset: str) -> int:
+    """데이터셋의 값 스키마 버전(기본 1)."""
+    return STATE_SCHEMA_VERSIONS.get(dataset, 1)
+
+
+def state_key_prefix(dataset: str) -> str:
+    """데이터셋의 키 접두사 ``ktm:state:v{N}``."""
+    return f"{STATE_KEY_NAMESPACE}:v{state_schema_version(dataset)}"
 
 DEFAULT_BUILD_TTL_SECONDS: Final[int] = 7_200
 """쓰는 중인 세대 키와 적재 잠금의 TTL. 적재 하나가 이보다 오래 걸리면 교체가 거부된다."""
@@ -295,6 +318,9 @@ class JoinCounts:
     ambiguous: int
     min_rate: float
     measured_at: datetime
+    basis_generation: str | None = None
+    """잴 때 쓴 상대 데이터셋 세대(휴게소 세대). 같은 세대로 다시 잰 하한 미만은 경보를 되풀이하지
+    않는다."""
 
     @property
     def unmatched(self) -> int:
@@ -315,6 +341,7 @@ class JoinCounts:
             "join_ambiguous": str(self.ambiguous),
             "join_min_rate": repr(float(self.min_rate)),
             "join_measured_at": _iso(self.measured_at),
+            "join_basis_generation": self.basis_generation or "",
         }
 
 
@@ -383,10 +410,13 @@ class SwapResult:
 
 
 def state_key(dataset: str, *parts: str) -> str:
-    """``ktm:state:v1:{dataset}:{parts...}``. 비었거나 ``:``가 든 성분은 받지 않는다."""
+    """``ktm:state:v{N}:{dataset}:{parts...}``(N = 데이터셋 버전).
+
+    비었거나 ``:``가 든 성분은 받지 않는다.
+    """
     if not dataset or ":" in dataset or any(not part or ":" in part for part in parts):
         raise ValueError(f"상태 키 성분이 비었거나 ':'를 포함한다: {dataset!r} {parts!r}")
-    return ":".join((STATE_KEY_PREFIX, dataset, *parts))
+    return ":".join((state_key_prefix(dataset), dataset, *parts))
 
 
 def _key_version(key: str) -> int | None:
@@ -436,6 +466,7 @@ def _parse_join(fields: Mapping[str, str]) -> JoinCounts | None:
         ambiguous=int(fields["join_ambiguous"]),
         min_rate=float(fields["join_min_rate"]),
         measured_at=measured,
+        basis_generation=fields.get("join_basis_generation") or None,
     )
 
 
@@ -526,9 +557,8 @@ for i = 10, #KEYS do redis.call('EXPIRE', KEYS[i], tonumber(ARGV[3])) end
 return {1, current}
 """
 
-# KEYS[1]=current KEYS[2]=그 세대 meta. ARGV[1]=세대 ARGV[2]=checked_at(ISO).
-# 포인터가 그 세대일 때만 meta의 checked_at을 바꾼다(그 사이 교체됐으면 아무것도 하지 않는다).
 # KEYS[1]=current KEYS[2]=그 세대 meta. ARGV[1]=세대, ARGV[2..]=필드·값 쌍.
+# 포인터가 그 세대일 때만 meta 필드들을 바꾼다(잇는 비율, ADR-136).
 _TOUCH_FIELDS_SCRIPT: Final[str] = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('EXISTS', KEYS[2]) == 0 then return 0 end
@@ -536,6 +566,8 @@ for i = 2, #ARGV, 2 do redis.call('HSET', KEYS[2], ARGV[i], ARGV[i + 1]) end
 return 1
 """
 
+# KEYS[1]=current KEYS[2]=그 세대 meta. ARGV[1]=세대 ARGV[2]=checked_at(ISO).
+# 포인터가 그 세대일 때만 meta의 checked_at을 바꾼다(그 사이 교체됐으면 아무것도 하지 않는다).
 _TOUCH_SCRIPT: Final[str] = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('EXISTS', KEYS[2]) == 0 then return 0 end
@@ -1450,8 +1482,7 @@ class ValkeyStateStore:
         새 버전의 교체가 성공한 뒤에 부른다 — 옛 버전 ``current``와 교체된 세대는 만료가 없어 이
         정리가 없으면 ``noeviction`` 아래 영구히 남는다.
         """
-        own_version = _key_version(f"{STATE_KEY_PREFIX}:")
-        assert own_version is not None  # STATE_KEY_PREFIX는 ktm:state:v{N} 꼴이다.
+        own_version = state_schema_version(dataset)
         retired = 0
         async with _unavailable_on_error("옛 버전 정리"):
             pattern = f"{STATE_KEY_NAMESPACE}:v*:{dataset}:*"
