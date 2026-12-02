@@ -202,10 +202,35 @@ Valkey 휴게소 job run metadata `legacy_rows_superseded`와 PG 적재 로그�
    **transport#324**(krex#22 pin) 배포.
 4. 상태 job: `transport_state_rest_areas` → `transport_state_rest_area_food` → `transport_state_rest_area_fuel_prices`
    수동 1회씩, 그리고 PG `feature_place_transport_rest_areas_job` 1회(주간 schedule을 기다리지 않는다).
+4a. **큐레이션 항목 옮기기**(소유자 결정 2026-12-02 "큐레이션 목록을 새 ID로 바꾼다", PinVi POI 재매핑보다 먼저).
+   API 컨테이너에서(같은 `KOR_TRAVEL_MAP_PG_DSN`):
+
+   ```sh
+   python -m kortravelmap.api.rest_area_identity_remap            # dry-run: 수만 낸다
+   python -m kortravelmap.api.rest_area_identity_remap --apply    # 적용 — 출력의 after로 다시 센다
+   ```
+
+   `kortravelmap.api.rest_area_identity_remap`은 관리자 PATCH와 같은 길(domain command 장부
+   `admin.curation-item.patch` + `feature.patch_curation_item_command`)로 항목마다 `feature_id`만 바꾼다(순서·상태·
+   관계·메타데이터 그대로, link decision 감사가 남는다). dry-run 수: `found`(옛 휴게소를 가리키는 활성 항목),
+   `remappable`, `ambiguous`(모호한 짝 — 건너뛰고 목록을 낸다), `unpaired`(짝이 없는 퇴역 휴게소의 항목), `already_new`.
+   멱등이다 — 다시 돌리면 `remappable 0`이고 옛 계획을 다시 적용해도 장부 재생(`replayed`)이다. 확인(읽기 전용):
+
+   ```sql
+   SELECT count(*) FROM feature.curation_items AS item
+     JOIN feature.features AS f ON f.feature_id = item.feature_id
+    WHERE item.archived_at IS NULL AND f.category = '06040101' AND f.lifecycle_state = 'retired';
+   ```
+
+   기대: dry-run의 `ambiguous + unpaired`와 같다(운영 기대 0). 다르면 멈추고 사람이 본다.
+   `tests/integration/test_dagster_feature_etl.py::test_rest_area_key_change_remaps_curation_items`가 옮기기·dry-run·
+   멱등을 실제 절차로 확인한다. legacy `f_*` 주소(`feature_aliases`)는 옮기지 않는다 — 등록부는 INSERT 전용이고 옛
+   주소는 "그 주소가 가리켰던 Feature"의 기록이다(옛 주소로 오면 퇴역 Feature가 나온다).
 5. 확인: (a) 유가 `join.status == "ok"`, (b) 휴게소 job run metadata `identity_legacy_aliases == 215`·
    `identity_legacy_alias_ambiguous == 0`·`identity_quarantined == 0`, 겹침 3일 동안은 `legacy_rows_superseded == 215`,
    (c) 옛 상태 id 하나로 `GET /v1/service/transport/rest-areas/{옛 id}`가 200, (d) PG 적재 로그의 짝 215·모호 0, 적재 결과의
-   퇴역 215, 위 UUID 짝 조회 1) 215행·2) 0행 — 그 결과를 소유자 결정대로 PinVi POI 재매핑에 넘긴다.
+   퇴역 215, 위 UUID 짝 조회 1) 215행·2) 0행, 4a의 큐레이션 옮기기 뒤 퇴역 휴게소에 남은 활성 항목 = 모호·짝 없음 수 —
+   UUID 짝을 PinVi POI 재매핑에 넘긴다.
 
 transport 전환 중 한 export에 같은 키의 행이 둘 나오면 그 행들만 격리되고 run이 빨갛다(§3).
 

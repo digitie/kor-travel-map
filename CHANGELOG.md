@@ -12,6 +12,9 @@
   나머지를 적재하며 run을 빨갛게 한다. transport#324 뒤 키가 한 번 바뀐다: Valkey 휴게소 세대는 옛 id를 lookup 별칭으로
   들고 상세가 옛 id로도 찾는다. PG는 새 Feature를 만들고 옛 것은 퇴역한다(정체 재결박 장치 없음 — 적재 전에 짝을 보고하고
   UUID 짝 조회를 문서화, 재결박은 후속 `T-REST-AREA-IDENTITY-REBIND`). **배포는 PinVi 파서 → Map → transport#324.**
+- 키 변화 뒤 큐레이션 항목 옮기기(소유자 결정 2026-12-02): `python -m kortravelmap.api.rest_area_identity_remap`
+  (dry-run 기본, `--apply`) — 관리자 PATCH와 같은 domain command 장부·`patch_curation_item_command`로 항목마다
+  `feature_id`만 새 휴게소로 바꾼다. 모호·짝 없음은 건너뛰고 보고, 멱등.
 - PG 휴게소 적재는 snapshot 부재 은퇴로 돈다(`source_entity_type=rest_area`) — 키가 바뀐 옛 휴게소가 퇴역한다. transport
   export의 3일 창 겹침(옛 `이름::::` 행 + 새 키 행)에서는 PG·Valkey 모두 옛 행을 빼고(`legacy_rows_superseded`) 0615 연결
   전에 처리해 먹거리·유가 연결이 그대로다. 옛 id 별칭이 모호하면 달지 않는다(`identity_legacy_alias_ambiguous`).

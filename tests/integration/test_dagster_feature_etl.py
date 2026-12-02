@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.dto import Address, Coordinate
+from kortravelmap.infra.db import make_async_engine
 from kortravelmap.providers.feature_operation_registry import (
     FEATURE_OPERATION_HANDLERS,
 )
@@ -578,6 +579,162 @@ async def test_rest_area_key_change_retires_the_old_feature(
     ]
     assert unambiguous[0].old_uuid != unambiguous[0].new_uuid
     assert ambiguous == []
+
+
+_RUNTIME_PASSWORD = "tvn34-test-only-service-password"
+
+
+async def _domain_command_row(engine: Any, *, actor: str, operation: str) -> int:
+    async with engine.begin() as connection:
+        return int(
+            await connection.scalar(
+                text(
+                    "INSERT INTO ops.domain_commands (actor, operation, idempotency_key, "
+                    "request_fingerprint) VALUES (:actor, :operation, "
+                    "x_extension.gen_random_uuid(), encode(x_extension.digest(convert_to("
+                    "x_extension.gen_random_uuid()::text, 'UTF8'), 'sha256'), 'hex')) "
+                    "RETURNING command_id"
+                ),
+                {"actor": actor, "operation": operation},
+            )
+        )
+
+
+async def _curation_item_on(engine: Any, runtime: Any, feature_id: str) -> tuple[str, str]:
+    """관리자 명령 절차로 테마·컬렉션·항목(sort_order 7)을 만든다 — (collection_id, item_id)."""
+    actor = "admin:rest-area-remap-test"
+    suffix = feature_id.replace("-", "")[:12]
+
+    async def _call(operation: str, sql: str, params: dict[str, Any]) -> Any:
+        command = await _domain_command_row(engine, actor=actor, operation=operation)
+        async with runtime.begin() as connection:
+            await connection.execute(text("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"))
+            return (
+                await connection.execute(
+                    text(sql), {**params, "command_id": command, "actor": actor}
+                )
+            ).mappings().one()
+
+    theme = await _call(
+        "admin.curated-theme.create",
+        "CALL feature.create_curated_theme_command(:slug, 'Rest areas', '', 'test', "
+        "'admin_only', '{}'::jsonb, :command_id, :actor, NULL, NULL)",
+        {"slug": f"rest-theme-{suffix}"},
+    )
+    collection = await _call(
+        "admin.curation-collection.create",
+        "CALL feature.create_curation_collection_command(:key, CAST(:theme_id AS uuid), NULL, "
+        "'Rest areas', '', NULL, 'draft', 'admin_only', '{}'::jsonb, :command_id, :actor, "
+        "NULL, NULL)",
+        {"key": f"rest-{suffix}", "theme_id": str(theme["o_theme_id"])},
+    )
+    collection_id = str(collection["o_collection_id"])
+    item = await _call(
+        "admin.curation-item.create",
+        "CALL feature.create_curation_item_command(CAST(:collection_id AS uuid), "
+        "CAST(:feature_id AS uuid), NULL, 'rest-1', 'primary', NULL, NULL, 'included', 7, "
+        "'휴게 정차', NULL, 'food_stop', 'manual_review', '{\"note\": \"keep\"}'::jsonb, "
+        ":command_id, :actor, NULL, NULL, NULL)",
+        {"collection_id": collection_id, "feature_id": feature_id},
+    )
+    return collection_id, str(item["o_curation_item_id"])
+
+
+async def _rest_area_uuid(engine: Any, natural_key: str) -> str:
+    async with AsyncSession(engine) as session:
+        return str(
+            (
+                await session.execute(
+                    text(
+                        "SELECT i.feature_id::text "
+                        "FROM provider_sync.provider_feature_identities i "
+                        "JOIN provider_sync.provider_datasets d "
+                        "ON d.provider_dataset_id = i.provider_dataset_id "
+                        "WHERE d.dataset_key = 'transport_rest_areas' AND i.natural_key = :key"
+                    ),
+                    {"key": natural_key},
+                )
+            ).scalar_one()
+        )
+
+
+async def test_rest_area_key_change_remaps_curation_items(
+    map_client: AsyncKorTravelMapClient,
+    migrated_engine: Any,
+) -> None:
+    """소유자 결정(2026-12-02): 키 변화 뒤 옛 휴게소를 가리키던 큐레이션 항목을 새 휴게소로 옮긴다.
+
+    dry-run 수 → 적용 → 다시 적용(멱등). 관리자 PATCH와 같은 절차·장부를 쓴다.
+    """
+    from kortravelmap.api.rest_area_identity_remap import (
+        apply_rest_area_curation_remap,
+        plan_rest_area_curation_remap,
+    )
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    legacy = _RestArea(
+        name="강릉(강릉)", route_name=None, direction=None,
+        lat=37.758206, lon=128.806648, phone_number=None,
+    )
+    await _run_asset(
+        run_feature_place_transport_rest_areas, map_client, transport_rest_areas=[legacy]
+    )
+    old_uuid = await _rest_area_uuid(migrated_engine, "강릉(강릉)::::")
+    runtime = make_async_engine(
+        migrated_engine.url.set(
+            username="ktm_feature_service", password=_RUNTIME_PASSWORD
+        ).render_as_string(hide_password=False),
+        pool_size=1,
+    )
+    try:
+        collection_id, item_id = await _curation_item_on(migrated_engine, runtime, old_uuid)
+        await _run_asset(
+            run_feature_place_transport_rest_areas,
+            map_client,
+            transport_rest_areas=[legacy, replace(legacy, route_name="영동선", direction="하행")],
+        )
+        new_uuid = await _rest_area_uuid(migrated_engine, "강릉(강릉)::영동선::하행")
+        factory = async_sessionmaker(runtime, expire_on_commit=False)
+
+        async with factory() as session:
+            plan = await plan_rest_area_curation_remap(session)
+        assert plan.counts() == {
+            "found": 1, "remappable": 1, "ambiguous": 0, "unpaired": 0, "already_new": 0
+        }
+        assert plan.moves[0].new_feature_id == new_uuid
+        # dry-run은 쓰지 않았다.
+        async with factory() as session:
+            assert (await plan_rest_area_curation_remap(session)).counts()["remappable"] == 1
+
+        result = await apply_rest_area_curation_remap(factory, plan)
+        assert result.counts() == {"moved": 1, "replayed": 0, "skipped": 0}
+        async with AsyncSession(migrated_engine) as session:
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT feature_id::text AS feature_id, sort_order, status, "
+                        "curation_relation, item_title, metadata FROM feature.curation_items "
+                        "WHERE curation_item_id = CAST(:item_id AS uuid)"
+                    ),
+                    {"item_id": item_id},
+                )
+            ).mappings().one()
+        assert row["feature_id"] == new_uuid
+        assert (row["sort_order"], row["status"], row["curation_relation"], row["item_title"]) == (
+            7, "included", "food_stop", "휴게 정차"
+        )
+        assert row["metadata"] == {"note": "keep"}
+
+        # 멱등: 다시 계획하면 옮길 것이 없고, 옛 계획을 다시 적용해도 바뀌지 않는다.
+        async with factory() as session:
+            assert (await plan_rest_area_curation_remap(session)).counts() == {
+                "found": 0, "remappable": 0, "ambiguous": 0, "unpaired": 0, "already_new": 1
+            }
+        again = await apply_rest_area_curation_remap(factory, plan)
+        assert again.counts() == {"moved": 0, "replayed": 1, "skipped": 0}
+        assert collection_id
+    finally:
+        await runtime.dispose()
 
 
 async def _active_knps_areas(engine: Any) -> list[tuple[str, str, str]]:

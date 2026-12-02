@@ -6,6 +6,8 @@
   Valkey는 옛 id 별칭, PG는 재생성(재결박 장치 없음 — 짝 보고·UUID 짝 조회, 후속 REBIND). Valkey 버전은 데이터셋별.
 - 관측: 유가 job `join_*`·하한 0.5·세대마다 첫 하한 미만만 빨강·failure sensor. 설계 `docs/etl/rest-area-fuel-link.md`.
 - 재리뷰: PG 휴게소 적재에 부재 은퇴 추가(옛 키 퇴역), transport 3일 창 겹침에서 옛 `이름::::` 행 제거(연결 유지).
+- 소유자 결정(재매핑): 큐레이션 항목을 새 휴게소로 옮기는 `kortravelmap.api.rest_area_identity_remap`(관리자 PATCH와
+  같은 장부·절차, dry-run·멱등). legacy `f_*`는 옮기지 않는다(INSERT 전용 등록부).
 
 ## 2026-12-02 — 위키백과: Wikipedia-API 범위 재검토 + 원천 형식 변경 감지(브랜치 `refactor/wikipedia-via-lib`)
 
