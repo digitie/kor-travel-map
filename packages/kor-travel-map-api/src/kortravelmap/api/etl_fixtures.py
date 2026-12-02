@@ -293,48 +293,48 @@ async def _convert_transport_ferry_ports(items: Sequence[Any]) -> list[Any]:
 
 @dataclass(frozen=True)
 class _RecreationForest:
-    """`RecreationForestItem` Protocol 준수 (provider `StandardRecreationForest` 정합)."""
+    """`RecreationForestItem` Protocol 준수 (provider datagokr `PublicRecreationForest` 정합)."""
 
-    name: str | None
-    sido_name: str | None
-    forest_type: str | None
-    address: str | None
-    phone_number: str | None
+    rcrfrst_nm: str | None
+    ctprvn_nm: str | None
+    rcrfrst_type: str | None
+    rdnmadr: str | None
+    telephone_number: str | None
     homepage_url: str | None
     latitude: float | None
     longitude: float | None
-    institution_code: str | None
-    capacity: str | None = None
-    entrance_fee: str | None = None
-    accommodation_available: str | None = None
-    main_facilities: str | None = None
-    reference_date: str | None = None
+    instt_code: str | None
+    aceptnc_co: int | None = None
+    admfee: str | None = None
+    stayng_posbl_yn: str | None = None
+    main_fclty_nm: str | None = None
+    reference_date: date | None = None
     raw: Any = None
 
 
 def _krforest_recreation_forests_fixture() -> Sequence[_RecreationForest]:
     return [
         _RecreationForest(
-            name="유명산자연휴양림",
-            sido_name="경기도",
-            forest_type="국립",
-            address="경기도 가평군 설악면 유명산길 79-53",
-            phone_number="031-589-5487",
+            rcrfrst_nm="유명산자연휴양림",
+            ctprvn_nm="경기도",
+            rcrfrst_type="국유림",
+            rdnmadr="경기도 가평군 설악면 유명산길 79-53",
+            telephone_number="031-589-5487",
             homepage_url="https://www.foresttrip.go.kr",
             latitude=37.6042,
             longitude=127.4831,
-            institution_code="KFS-0001",
+            instt_code="1400000",
         ),
         _RecreationForest(
-            name="대관령자연휴양림",
-            sido_name="강원특별자치도",
-            forest_type="국립",
-            address="강원특별자치도 강릉시 성산면 대관령옛길 999",
-            phone_number="033-641-9990",
+            rcrfrst_nm="대관령자연휴양림",
+            ctprvn_nm="강원특별자치도",
+            rcrfrst_type="국유림",
+            rdnmadr="강원특별자치도 강릉시 성산면 대관령옛길 999",
+            telephone_number="033-641-9990",
             homepage_url=None,
             latitude=37.6810,
             longitude=128.7510,
-            institution_code="KFS-0002",
+            instt_code="1400000",
         ),
     ]
 
