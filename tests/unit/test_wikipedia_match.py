@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -31,8 +32,11 @@ from kortravelmap.providers.wikipedia import (
     MatchDecision,
     RevisionStatus,
     WikidataEntity,
+    WikimediaSchemaDriftError,
     WikipediaPlace,
     build_wikipedia_supplement,
+    check_extracts_payload,
+    check_geosearch_payload,
     classify_freshness,
     clean_extract,
     decide_match,
@@ -430,16 +434,28 @@ def _entities_payload() -> dict[str, Any]:
                     "P14061": [claim("11,00010000,11")],
                 },
             },
-            "Q999": {"sitelinks": {}, "claims": {}},
-            "-1": {"missing": ""},
+            # 한국어 label·alias가 없는 항목 — 키는 빈 객체로 온다(2026-12-02 공개 API로 확인).
+            "Q19657526": {
+                "labels": {},
+                "aliases": {},
+                "sitelinks": {"kowiki": {"site": "kowiki", "title": "태평로2가 지하배수로"}},
+                "claims": {"P31": [claim({"id": "Q1"})]},
+            },
+            # 없는 문서·넘겨주기 제목은 요청 제목을 실은 missing 표시로 온다.
+            "-1": {"site": "kowiki", "title": "남대문", "missing": ""},
         }
     }
 
 
-def test_parse_wbgetentities_reads_types_coordinates_and_identifiers() -> None:
-    entities = parse_wbgetentities(_entities_payload())
+_ENTITY_TITLES = ["숭례문", "태평로2가 지하배수로", "남대문"]
 
-    assert set(entities) == {"숭례문"}
+
+def test_parse_wbgetentities_reads_types_coordinates_and_identifiers() -> None:
+    entities = parse_wbgetentities(_entities_payload(), titles=_ENTITY_TITLES)
+
+    assert set(entities) == {"숭례문", "태평로2가 지하배수로"}
+    bare = entities["태평로2가 지하배수로"]
+    assert (bare.label, bare.aliases, bare.p31) == (None, (), ("Q1",))
     entity = entities["숭례문"]
     assert entity.qid == "Q465345"
     assert entity.p31 == ("Q82117",)  # deprecated 순위는 버린다
@@ -450,7 +466,7 @@ def test_parse_wbgetentities_reads_types_coordinates_and_identifiers() -> None:
 
 def test_parse_wbgetentities_rejects_error_shape() -> None:
     with pytest.raises(ValueError, match="entities"):
-        parse_wbgetentities({"error": {"code": "maxlag"}})
+        parse_wbgetentities({"error": {"code": "maxlag"}}, titles=["숭례문"])
 
 
 def _revision_page(title: str, revid: int, ts: str, **extra: Any) -> dict[str, Any]:
@@ -491,8 +507,127 @@ def test_parse_revision_status_reads_revision_missing_redirect_and_normalized() 
         parse_revision_status({"error": {"code": "maxlag"}}, ["숭례문"])
     with pytest.raises(ValueError, match="판 번호"):
         parse_revision_status(
-            {"query": {"pages": [{"title": "x", "pageid": 1}]}}, ["x"]
+            {"query": {"pages": [_revision_page("x", 1, "2026-11-01T00:00:00Z", revisions=[])]}},
+            ["x"],
         )
+
+
+# ── 원천 형식 변경(schema drift) — 키가 없으면 조용히 None·0·후보 0건으로 읽지 않는다 ──
+
+
+def test_wbgetentities_drift_when_a_requested_field_is_absent_from_every_entity() -> None:
+    payload = _entities_payload()
+    for key, entity in payload["entities"].items():
+        if key.startswith("Q"):
+            entity["statements"] = entity.pop("claims")  # 이름이 바뀐 경우
+
+    with pytest.raises(WikimediaSchemaDriftError) as caught:
+        parse_wbgetentities(payload, titles=_ENTITY_TITLES)
+
+    assert caught.value.endpoint == "wbgetentities"
+    assert caught.value.missing_fields == ("claims",)
+    assert caught.value.unseen_keys == ("statements",)
+    assert "남대문" not in str(caught.value)  # 값은 싣지 않는다
+
+
+def test_wbgetentities_sparse_absence_is_not_drift() -> None:
+    payload = _entities_payload()
+    del payload["entities"]["Q19657526"]["aliases"]  # 한 항목에만 없다 — 희소
+
+    entities = parse_wbgetentities(payload, titles=_ENTITY_TITLES)
+
+    assert entities["태평로2가 지하배수로"].aliases == ()
+
+
+@pytest.mark.parametrize(
+    ("mutate", "missing"),
+    [
+        (lambda e: e["Q465345"].update(sitelinks={}), "sitelinks.kowiki.title"),
+        (lambda e: e["Q465345"]["claims"]["P31"][0].pop("mainsnak"), "mainsnak.snaktype"),
+        (
+            lambda e: e["Q465345"]["claims"]["P31"][0]["mainsnak"].pop("datavalue"),
+            "datavalue.value",
+        ),
+        (
+            lambda e: e["Q465345"]["claims"]["P31"][0]["mainsnak"]["datavalue"].update(
+                value={"numeric-id": 82117}
+            ),
+            "P31.id",
+        ),
+        (lambda e: e["Q465345"]["claims"]["P625"][1]["mainsnak"]["datavalue"].update(
+            value={"lat": 1.0, "lon": 2.0, "globe": "http://www.wikidata.org/entity/Q2"}
+        ), "P625"),
+        (lambda e: e.update({"bad-key": {"labels": {}}}), "(qid)"),
+        (lambda e: e.pop("-1"), "entities(요청 제목)"),
+    ],
+)
+def test_wbgetentities_structural_drift_is_raised_not_skipped(mutate: Any, missing: str) -> None:
+    """예전에는 건너뛰어 후보가 "Wikidata 없음"·"유형 없음"으로 조용히 떨어졌다."""
+    payload = copy.deepcopy(_entities_payload())
+    mutate(payload["entities"])
+
+    with pytest.raises(WikimediaSchemaDriftError) as caught:
+        parse_wbgetentities(payload, titles=_ENTITY_TITLES)
+
+    assert missing in caught.value.missing_fields
+
+
+def test_revision_status_drift_when_fullurl_is_missing() -> None:
+    page = _revision_page("숭례문", 1, "2026-11-01T00:00:00Z")
+    del page["fullurl"]
+
+    with pytest.raises(WikimediaSchemaDriftError) as caught:
+        parse_revision_status({"query": {"pages": [page]}}, ["숭례문"])
+
+    assert caught.value.missing_fields == ("fullurl",)
+
+
+def _geosearch(*rows: dict[str, Any]) -> dict[str, Any]:
+    return {"batchcomplete": "", "query": {"geosearch": list(rows)}}
+
+
+_GEO_ROW: dict[str, Any] = {
+    "pageid": 14296, "ns": 0, "title": "숭례문", "lat": 37.5597, "lon": 126.9752,
+    "dist": 28.3, "primary": "",
+}
+
+
+def test_geosearch_payload_accepts_rows_and_empty_list() -> None:
+    check_geosearch_payload(_geosearch(_GEO_ROW, {**_GEO_ROW, "title": "남대문시장"}))
+    check_geosearch_payload(_geosearch())  # 후보 0건은 정상
+
+
+def test_geosearch_row_without_dist_is_drift_not_zero_metres() -> None:
+    """Wikipedia-API는 ``dist``가 없으면 0m로 읽는다 — 500m 반경을 통과해 남의 문서가 붙는다."""
+    renamed = {key: value for key, value in _GEO_ROW.items() if key != "dist"}
+    one_row_missing = _geosearch(_GEO_ROW, {**renamed, "distance": 10.0})
+
+    with pytest.raises(WikimediaSchemaDriftError) as caught:
+        check_geosearch_payload(one_row_missing)
+
+    assert caught.value.missing_fields == ("dist",)
+    assert caught.value.unseen_keys == ("distance",)
+    with pytest.raises(WikimediaSchemaDriftError):
+        check_geosearch_payload(_geosearch({**_GEO_ROW, "dist": "28.3"}))
+
+
+def test_geosearch_without_list_is_drift_not_zero_candidates() -> None:
+    with pytest.raises(WikimediaSchemaDriftError, match="query.geosearch"):
+        check_geosearch_payload({"batchcomplete": "", "query": {"geo": []}})
+    with pytest.raises(WikimediaSchemaDriftError, match="query"):
+        check_geosearch_payload({"batchcomplete": ""})
+
+
+def test_extracts_payload_requires_extract_on_existing_pages_only() -> None:
+    page = {"pageid": 14296, "ns": 0, "title": "숭례문", "extract": ""}
+    check_extracts_payload({"query": {"pages": {"14296": page}}})
+    check_extracts_payload({"query": {"pages": {"-1": {"ns": 0, "title": "x", "missing": ""}}}})
+    with pytest.raises(WikimediaSchemaDriftError) as caught:
+        check_extracts_payload(
+            {"query": {"pages": {"1": {"pageid": 1, "ns": 0, "title": "x", "text": "본문"}}}}
+        )
+    assert caught.value.missing_fields == ("extract",)
+    assert caught.value.unseen_keys == ("text",)
 
 
 _NOW = datetime(2026, 11, 30, 12, 0, tzinfo=KST)

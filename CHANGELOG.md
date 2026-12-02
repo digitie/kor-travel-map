@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-02 — 위키백과 보조 안내: 원천 형식 변경 감지(Wikipedia-API 범위 재검토)
+
+- Map Dagster `place_wikipedia_supplements`가 Wikimedia 응답의 키가 사라지거나 모양이 바뀌면 조용히 후보 0건·거리 0m·"Wikidata
+  없음"으로 읽지 않고 run을 `Failure`로 멈춘다(metadata `schema_drift_*`, 저장값 유지). 저장 계약·공개 응답·매칭 규칙 판 불변.
+- Wikipedia-API 0.16.0(MIT)은 그대로 쓴다. Wikidata `wbgetentities`·판 상태 `prop=info|revisions`만 직접 호출로 남는다(라이브러리
+  범위 밖 — 설계 문서 §6a).
+
 ## 2026-12-02 — 공개 상세 `transport_ref` — 공항·철도역·항구의 kor-travel-transport 조회 키
 
 - 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union, 그 밖의 place·kind는 null):

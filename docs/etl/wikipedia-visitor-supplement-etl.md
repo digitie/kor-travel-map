@@ -216,6 +216,54 @@
   상한은 `kortravelmap.core.wikipedia_match`(기록 repo와 함께 쓰므로 의존 방향의 아래층)가 정본이고, HTTP는
   `kortravelmap.dagster.wikipedia`만 한다.
 
+#### 6a. 라이브러리 범위 재검토와 형식 변경 감지 (2026-12-02 개정, 소유자 지시 "위키백과 접근은 Wikipedia-API로")
+
+**재검토 결과 — 호출별 대응.** Wikipedia-API 0.16.0(2026-09-04 판, PyPI 최신, MIT — 저장소 LICENSE `Copyright (c) 2017
+Martin Majlis`, 2026-12-02 기준 저장소 활동 중·보관 아님)을 wheel 소스로 확인했다.
+
+| Map이 받는 것 | 호출 | 처리 | 이유 |
+| --- | --- | --- | --- |
+| 좌표 후보(제목·거리·좌표) | `list=geosearch` | 라이브러리 `AsyncWikipedia.geosearch` | 라이브러리 범위 안 |
+| 도입부 평문 | `prop=extracts&exintro&explaintext` | 라이브러리 `AsyncWikipedia.extracts(page, exintro=1)` | 라이브러리 범위 안 |
+| QID·P31·P625·P14061·ko label·alias | Wikidata `wbgetentities` | **직접 호출 유지** | 라이브러리 엔드포인트가 `https://{language}.wikipedia.org/w/api.php`로 고정 — `www.wikidata.org`를 부를 수 없다 |
+| 최신 판 번호·판 시각·삭제·넘겨주기·`fullurl`(50개 묶음) | `prop=info\|revisions` | **직접 호출 유지** | 라이브러리에 `prop=revisions`가 없다(`info`의 `touched`는 판 시각이 아니다). 모든 질의에 `redirects=1`을 붙여(호출자가 뺄 수 없다) 넘겨주기가 된 문서를 대상 문서로 바꿔 읽는다 — §5의 넘겨주기 판정이 불가능해진다. `info()`는 한 번에 제목 하나(50배 호출) |
+| 문서 URL | `prop=info&inprop=url`의 `fullurl` | 위 직접 호출에 포함 | — |
+| 분류·이미지·언어 링크·검색 | — | 쓰지 않는다 | Map이 받지 않는다(Commons 이미지는 §결과 후속) |
+
+라이브러리 내부 hook(`_get`·`_construct_params`)으로 두 직접 호출을 라이브러리 client에 태우는 길은 버렸다 — 공개 API가
+아니라 판이 바뀌면 조용히 깨지고, Wikidata는 그래도 닿지 않는다. 직접 호출 둘은 같은 httpx 응답 hook·재시도·간격
+(`_WikimediaUpstream`)을 라이브러리와 함께 쓴다. **비동기**: 라이브러리가 `httpx.AsyncClient` 위의 `AsyncWikipedia`를 주므로
+스레드로 돌리지 않는다. 동시성은 1(직렬)이고 간격·`Retry-After`·느린 응답 뒤 5초는 위 그대로다. 의존 핀은 그대로다
+(`Wikipedia-API==0.16.0` — `packages/kor-travel-map-dagster/pyproject.toml`·`docker/constraints-dagster.txt`, Python
+lock 파일은 저장소에 없고 constraints가 그 역할이다).
+
+**라이브러리의 조용한 기본값.** 0.16.0의 `geosearch` 파서는 `query`·`geosearch`가 없으면 후보 0건, 행의 `dist`·`lat`·`lon`이
+없으면 `0`으로 읽는다. 거리 0m는 500m 반경을 통과하므로 원천 키 이름 하나가 바뀌면 이름만 같은 먼 문서가 매칭된다. `extracts`는 없는
+문서를 빈 문자열로 준다(판 재확인이 삭제로 다루므로 그대로 둔다).
+
+**형식 변경 감지(schema drift).** `kortravelmap.providers.wikipedia`에 "필드 → 원천 키" 표(`_*_FIELDS`)와 검사 하나
+(`_check_fields`)를 두고 `WikimediaSchemaDriftError`(`ValueError` 하위)를 낸다. 키가 없는 것과 값이 빈 것(`aliases: {}`)을
+구분한다.
+- 응답 단위: 행이 1개 이상인데 어떤 필드의 키가 **모든 행에서** 없으면 형식 변경. 일부 행에만 없으면 희소 필드로 본다.
+  판정에 바로 쓰는 필드(`geosearch`의 `title`·`dist`, `extracts`의 `extract`, 판 상태의 `title`·`fullurl`·`revisions`)는
+  **한 행이라도** 없으면 형식 변경이다.
+- 라이브러리가 읽는 `geosearch`·`extracts`는 응답 hook(`raise_on_mediawiki_error`)이 라이브러리보다 먼저 검사한다. Map이 읽는
+  `wbgetentities`·`prop=info|revisions`는 파서가 검사한다. 추가로 요청한 제목이 응답에 하나도 빠지지 않았는지
+  (`wbgetentities`는 넘겨주기·없는 제목을 `missing` 표시로 돌려준다 — 2026-12-02 공개 API 읽기 3회로 확인), 제목으로 찾은 항목에 kowiki
+  sitelink가 있는지, claim 구조(`mainsnak.snaktype`·`datavalue.value`)와 P31 `id`·P625 `latitude`/`longitude`/`globe`·P14061 문자열
+  모양, `normalized`의 `from`/`to`, `redirect`가 bool인지 본다.
+- 처음 보는 키는 그것만으로 실패시키지 않는다. 대신 예외 메시지·Dagster metadata에 이름만 싣는다(값은 싣지 않는다).
+- **실패하면 run을 멈춘다.** 형식 변경은 장소 하나의 일시 오류가 아니라서 다음 장소로 넘어가지 않고 Dagster `Failure`를 낸다
+  (`schema_drift_endpoint`·`schema_drift_missing`·`schema_drift_unseen_keys`). 저장값은 건드리지 않는다. 끄는 옵션은 두지
+  않는다 — Map 안의 한 job이라 끌 소비자가 없다.
+
+**값 의미 변화.** 정상 응답에서는 없다 — 저장 계약(`place_wikipedia_matches`·`WikipediaVisitorSupplement`)·공개 규칙·
+`rule_version`(`wikipedia-match-v2`)·도입부 형식(라이브러리 `ExtractFormat.WIKI` + `clean_extract`, 이전과 같은 경로)이 그대로다.
+달라지는 것은 비정상 응답뿐이다. 예전에는 아래처럼 조용히 넘어갔다.
+- kowiki sitelink 없는 항목·모양이 다른 claim 값은 건너뛰었다 → 이제 run 실패.
+- `fullurl`이 없으면 제목으로 URL을 만들었다 → 이제 run 실패.
+- 판 상태 모양 오류는 묶음 하나만 건너뛰었다 → 이제 run 실패.
+
 ### 7. 운영 — Dagster job·pool·schedule·kill switch·env
 
 - job `place_wikipedia_supplements`(op 하나: 정리 → 판정 → 신선도), Dagster pool **`kor_travel_map.wikipedia`**

@@ -1,3 +1,13 @@
+## 2026-12-02 — 위키백과: Wikipedia-API 범위 재검토 + 원천 형식 변경 감지(브랜치 `refactor/wikipedia-via-lib`)
+
+- 소유자 지시 "위키백과 접근은 Wikipedia-API로". 확인 결과 `geosearch`·`extracts`는 이미 `AsyncWikipedia`다(#1587). 남은 직접 호출
+  둘은 유지 — 라이브러리 0.16.0은 엔드포인트가 `{lang}.wikipedia.org`로 고정(Wikidata 불가), `prop=revisions` 없음, 모든 질의에
+  `redirects=1`(넘겨주기 판정 불가). 호출별 표·근거는 설계 문서 §6a.
+- 라이브러리 `geosearch`는 없는 `dist`를 0m로 읽는다(500m 반경 통과). 응답 hook이 라이브러리보다 먼저, 파서(`wbgetentities`·
+  `info|revisions`)가 "필드 → 원천 키" 표로 검사하고 `WikimediaSchemaDriftError` → run `Failure`(건너뛰지 않음, 저장값 유지).
+  요청 제목 누락·kowiki sitelink 없음·claim 구조 다름도 이제 실패(예전엔 조용히 "Wikidata 없음"). 정상 응답의 값 의미 변화 없음.
+- 공개 API 읽기 3회(일반 UA)로 `aliases: {}`·넘겨주기 제목의 `missing` 표시를 확인. 시험: unit 62·dagster 27 통과.
+
 ## 2026-12-02 — 공개 상세 `transport_ref`: 공항·철도역·항구의 kor-travel-transport 조회 키(PR #1602, 리뷰 반영)
 
 - ADR-135 §3(Map은 원천 조인 키를 공개 상세에 낸다): transport 기준정보 place의 상세(항공편·주차·역 시간표·운항 시간표)는

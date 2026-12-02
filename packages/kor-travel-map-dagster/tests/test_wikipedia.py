@@ -376,6 +376,57 @@ async def test_error_body_in_geosearch_is_a_failure_not_zero_candidates() -> Non
     assert [update.action for update in client.updates] == ["touch"]
 
 
+async def test_geosearch_schema_drift_stops_the_run_instead_of_reading_zero_metres() -> None:
+    """라이브러리는 ``dist``가 없으면 거리 0m로 읽는다 — 응답 hook이 먼저 형식 변경으로 막는다."""
+    drifted = copy.deepcopy(_fixture("geosearch_sungnyemun.json"))
+    for row in drifted["query"]["geosearch"]:
+        row["distance"] = row.pop("dist")
+    wikimedia = _Wikimedia()
+    wikimedia.queue("geosearch", httpx.Response(200, json=drifted))
+    places = [_scope_place(f"00000000-0000-0000-0000-{index:012d}") for index in range(1, 4)]
+    client = _FakeClient(places)
+
+    with pytest.raises(Failure, match="형식 변경") as caught:
+        await _run(client, wikimedia)
+
+    assert client.writes == []  # unmatched로 덮지 않았다
+    assert client.updates == []
+    assert wikimedia.kinds() == ["geosearch"]  # 다음 장소로 넘어가지 않는다
+    metadata = caught.value.metadata
+    assert metadata["schema_drift_endpoint"].value == "geosearch"
+    assert metadata["schema_drift_missing"].value == "dist"
+    assert metadata["schema_drift_unseen_keys"].value == "distance"
+
+
+async def test_wbgetentities_schema_drift_stops_the_run() -> None:
+    drifted = copy.deepcopy(_fixture("wbgetentities_sungnyemun.json"))
+    for entity in drifted["entities"].values():
+        entity["statements"] = entity.pop("claims")
+    wikimedia = _Wikimedia()
+    wikimedia.queue("wbgetentities", httpx.Response(200, json=drifted))
+    client = _FakeClient([_scope_place()])
+
+    with pytest.raises(Failure, match="wbgetentities"):
+        await _run(client, wikimedia)
+
+    assert client.writes == []
+
+
+async def test_extracts_schema_drift_stops_the_run_and_keeps_the_stored_summary() -> None:
+    drifted = copy.deepcopy(_fixture("extracts_sungnyemun.json"))
+    for page in drifted["query"]["pages"].values():
+        page["text"] = page.pop("extract")
+    wikimedia = _Wikimedia()
+    wikimedia.queue("info|revisions", httpx.Response(200, json=_revisions(revid=_REV + 1)))
+    wikimedia.queue("extracts", httpx.Response(200, json=drifted))
+    client = _FakeClient([], articles=[_matched_article()])
+
+    with pytest.raises(Failure, match="extracts"):
+        await _run(client, wikimedia)
+
+    assert client.updates == []  # 빈 도입부로 읽어 요약을 지우지 않는다
+
+
 async def test_maxlag_body_waits_retry_after_exactly_then_retries() -> None:
     wikimedia = _Wikimedia()
     wikimedia.queue(

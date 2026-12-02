@@ -26,6 +26,9 @@
    - run이 "연속 5번 실패"로 멈추면 원천·망 장애다 — 시간을 두고 다시 돌린다.
    - run이 "N초 기다리라고 했다"로 멈추면 Wikimedia가 15분 넘게 쉬라고 한 것이다 — 그 시간이 지난 뒤 다시 돌린다
      (더 일찍 다시 묻지 않는다 — Robot policy).
+   - run이 "Wikimedia 응답 형식 변경 의심"으로 멈추면 원천(또는 Wikipedia-API) 응답 모양이 바뀐 것이다. 다시 돌려도
+     같다 — metadata `schema_drift_endpoint`·`schema_drift_missing`·`schema_drift_unseen_keys`로 바뀐 키를 확인하고
+     코드(`kortravelmap.providers.wikipedia`의 `_*_FIELDS` 표·파서)를 고친다. 저장값은 그대로다(설계 문서 §6a).
 
 ## 2. 표본 감사
 
