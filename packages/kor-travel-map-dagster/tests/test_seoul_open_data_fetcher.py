@@ -37,6 +37,7 @@ from kortravelmap.dagster.provider_fetchers import (
     fetch_datagokr_file_data_records,
     fetch_seoul_open_data_bookstores,
 )
+from kortravelmap.dagster.quota_exhaustion import quota_exhaustion_cause
 from kortravelmap.dagster.upstream_requests import (
     counting_upstream_requests,
     observed_upstream_requests,
@@ -335,22 +336,71 @@ async def test_a_transient_5xx_is_retried_and_each_attempt_is_counted(
 async def test_a_network_failure_is_retried_at_the_map_boundary(
     monkeypatch: pytest.MonkeyPatch, map_sleeps: list[float]
 ) -> None:
-    """라이브러리는 연결 실패를 ``status_code=0``으로 던진다 — Map 경계가 일시 오류로 본다."""
+    """라이브러리는 연결 실패를 ``status_code=0``으로 던진다 — Map 경계가 일시 오류로 본다.
+
+    lib 안의 시도는 경계 호출당 **최대 2회**(1 + ``PROVIDER_CLIENT_INNER_RETRIES``)다.
+    """
 
     attempts = 0
 
     def _respond(request: httpx.Request) -> httpx.Response:
         nonlocal attempts
         attempts += 1
-        if attempts <= 3:  # 라이브러리 시도 3회(1 + max_retries 2)를 모두 소진한다
+        if attempts <= 2:  # 첫 경계 호출의 lib 시도 2회를 모두 소진한다
             raise httpx.ConnectError("refused", request=request)
         return _ok([_LIVE_ROW], 1)
 
     _install(monkeypatch, _respond)
 
     assert await _collect(_settings()) == [_LIVE_ROW]
-    assert attempts == 4
+    assert attempts == 3
     assert len(map_sleeps) == 1
+
+
+async def test_retry_layers_do_not_multiply_past_two_attempts_per_boundary_call(
+    monkeypatch: pytest.MonkeyPatch, map_sleeps: list[float]
+) -> None:
+    """lib 재시도(1) x Map 경계(2회) = 4시도. lib 기본값(2)을 쓰면 6시도로 불어난다."""
+
+    attempts = 0
+
+    def _respond(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        raise httpx.ConnectError("refused", request=request)
+
+    _install(monkeypatch, _respond)
+
+    with pytest.raises(seoulgokr.SeoulHttpError):
+        await _collect(_settings())
+
+    boundary_calls = len(map_sleeps) + 1
+    assert boundary_calls == 2
+    assert attempts == 4
+    assert attempts <= 2 * boundary_calls
+
+
+async def test_a_daily_quota_error_is_terminal_and_not_retried(
+    monkeypatch: pytest.MonkeyPatch, map_sleeps: list[float]
+) -> None:
+    """``ERROR-337``(일일 한도)은 lib이 ``failure_kind="quota"``를 붙인다.
+
+    Map의 쿼터 판정이 그것을 찾아야 Dagster step 재시도(60·120·240초)까지 꺼진다.
+    """
+
+    seen = _install(
+        monkeypatch,
+        [httpx.Response(200, json={"RESULT": {"CODE": "ERROR-337", "MESSAGE": "x"}})],
+    )
+
+    with pytest.raises(seoulgokr.SeoulUpstreamError) as excinfo:
+        await _collect(_settings())
+
+    assert excinfo.value.failure_kind == "quota"
+    assert quota_exhaustion_cause(excinfo.value) is excinfo.value
+    assert not is_transient_upstream_failure(excinfo.value)
+    assert len(seen) == 1
+    assert map_sleeps == []
 
 
 async def test_a_declared_total_over_the_ceiling_fails_loudly(

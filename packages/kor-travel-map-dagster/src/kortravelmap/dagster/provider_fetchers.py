@@ -2113,6 +2113,9 @@ async def fetch_seoul_open_data_bookstores(
         api_key=secret,
         allow_insecure_http=True,
         timeout_seconds=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
+        # 재시도 층을 곱하지 않는다 — lib 내부 1회 x Map 경계 2회 = 경계당 HTTP 4시도
+        # (다른 provider client와 같은 규약, `upstream_retry.PROVIDER_CLIENT_INNER_RETRIES`).
+        max_retries=upstream_retry.PROVIDER_CLIENT_INNER_RETRIES,
     )
     rows = await provider_call_with_retry(
         partial(_collect_seoul_bookstores, seoulgokr, config),

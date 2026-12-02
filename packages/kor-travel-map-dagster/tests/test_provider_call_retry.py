@@ -661,7 +661,7 @@ def test_seoulgokr_failures_are_classified_by_status_then_type() -> None:
     http_error = _provider_error("seoulgokr.errors", "SeoulHttpError")
     rate_limit = _provider_error("seoulgokr.errors", "SeoulRateLimitError")
     upstream = _provider_error("seoulgokr.errors", "SeoulUpstreamError")
-    drift = _provider_error("seoulgokr.parsers.bookstore", "SeoulBookstoreSchemaError")
+    drift = _provider_error("seoulgokr.errors", "SeoulBookstoreSchemaError")
 
     assert is_transient_upstream_failure(http_error("network", status_code=0))
     assert not is_transient_upstream_failure(http_error("gone", status_code=404))
