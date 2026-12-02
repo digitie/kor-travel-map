@@ -54,3 +54,6 @@ wikipedia-api==0.16.0
 httpx==0.28.1
 tenacity==9.1.4
 click==8.5.0
+# 서울 열린데이터광장 client `seoulgokr`(providers extra)의 XML 파서 — 라이브러리 선언은
+# `>=0.7,<1.0`이다. 인증 실패가 `json` 요청에도 XML로 오므로 실제 경로에서 쓰인다.
+defusedxml==0.7.1

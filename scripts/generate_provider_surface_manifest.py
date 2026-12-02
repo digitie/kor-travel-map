@@ -48,6 +48,12 @@ PROVIDER_PACKAGES: Mapping[str, str] = {
 """핀 이름 → import 패키지 이름. ``Protocol`` 결박이 있는 provider만 넣는다."""
 
 PROVIDERS_WITHOUT_PROTOCOLS: Mapping[str, str] = {
+    "seoulgokr": (
+        "서울 책방 fetcher는 typed ``SeoulBookstore``의 속성이 아니라 ``raw`` 원천 행"
+        "(``Mapping[str, Any]``)을 ``providers/datagokr_file_data.py`` dialect로 넘긴다. "
+        "결박할 ``Protocol``이 없다 — 열 누락은 라이브러리의 ``SeoulBookstoreSchemaError``가 "
+        "거절한다."
+    ),
     "python-mcst-api": (
         "``providers/mcst.py``는 typed 모델이 아니라 CSV row(``Mapping[str, Any]``)를 "
         "받는다. 결박할 ``Protocol``이 없으므로 표면 대조 대상이 아니다 — 이 경계의 "
@@ -62,7 +68,7 @@ PROVIDERS_WITHOUT_PROTOCOLS: Mapping[str, str] = {
 """
 
 _PIN_RE = re.compile(
-    r'"(?P<dist>python-[a-z0-9-]+)(?:\[[A-Za-z0-9_, -]+\])?\s*@\s*git\+https://github\.com/digitie/'
+    r'"(?P<dist>[a-z][a-z0-9-]*)(?:\[[A-Za-z0-9_, -]+\])?\s*@\s*git\+https://github\.com/digitie/'
     r"(?P<repo>[a-z0-9-]+)\.git@(?P<sha>[0-9a-f]{40})\""
 )
 

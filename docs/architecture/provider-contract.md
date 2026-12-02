@@ -111,7 +111,7 @@ system
 | `kma_mid_forecast` | python-kma-api | 중기예보 |
 | `kma_weather_alerts` | python-kma-api | 특보 |
 | `mcst_<slug>` (13종) | python-mcst-api | 파일데이터 CSV 13종(`mcst_world_restaurants_csv`/`mcst_independent_bookstores_csv`/`mcst_children_bookstores_csv`/`mcst_used_bookstores_csv`/`mcst_golf_courses_status` 등, 컬럼 방언 4종). 메타표 `providers.mcst.MCST_FILE_DATASETS`. 제외 3종(`tourism_attractions_csv`/`recommended_travel_destinations_csv`/`public_libraries` — 기사형/통계)은 `MCST_EXCLUDED_FILE_DATASETS` + `docs/etl/mcst-feature-etl.md` §3 (#395 + T-223b) |
-| `datagokr_seoul_bookstores` | python-datagokr-api(레지스트리 신원) / **원천은 서울 열린데이터광장** | 서울특별시 책방(서점) 현황정보. 2026-09-18 data.go.kr odcloud가 404 `등록되지 않은 서비스 입니다`로 사라져 **원천만** OA-21062(`TbSlibBookstoreInfo`)로 옮겼다(2026-09-19, 라이브 606건). dataset_key·provider 이름은 provider_dataset row·operation key·봉인된 300 카탈로그가 쥐고 있어 바꾸지 않는다. 키도 별개다 — `SEOUL_OPEN_DATA_API_KEY`. 분기는 `dagster.provider_fetchers._FILE_DATA_SOURCE_OVERRIDES` |
+| `datagokr_seoul_bookstores` | python-datagokr-api(레지스트리 신원) / **원천은 서울 열린데이터광장** | 서울특별시 책방(서점) 현황정보. 2026-09-18 data.go.kr odcloud가 404 `등록되지 않은 서비스 입니다`로 사라져 **원천만** OA-21062(`TbSlibBookstoreInfo`)로 옮겼다(2026-09-19, 라이브 606건). dataset_key·provider 이름은 provider_dataset row·operation key·봉인된 300 카탈로그가 쥐고 있어 바꾸지 않는다. 키도 별개다 — `SEOUL_OPEN_DATA_API_KEY`. 분기는 `dagster.provider_fetchers._FILE_DATA_SOURCE_OVERRIDES`. 2026-12-02부터 호출·파싱은 `seoulgokr` public client(`iter_bookstore_pages`)가 소유한다 — 열 누락 drift·총계 불일치·200 안의 오류 코드는 라이브러리 오류로 run을 실패시키고, Map은 원천 행(`SeoulBookstore.raw`)을 종전 dialect로 넘긴다(feature 신원 불변) |
 | `datagokr_gyeonggi_muslim_friendly_restaurants` | python-datagokr-api | 경기도 무슬림 친화 음식점 fileData |
 | `datagokr_ansan_world_restaurants` | python-datagokr-api | 안산 세계맛집(다문화 세계음식점) fileData |
 | `datagokr_jeju_local_restaurants` | python-datagokr-api | 제주 향토음식점 지정 현황 fileData |
@@ -199,6 +199,7 @@ fileData/특화거리 source는 `feature.curated_source_rules`의 기본 후보�
 | python-kasi-api | (calendar) | (system) | 주 1회 | 공휴일/달력 (PinVi utility) |
 | python-datagokr-api (data.go.kr-standard/fileData) | event, place, route | primary | 표준데이터별 / fileData별 | 표준데이터 8종(공개 파일 7) + curated fileData 4종. 본 lib에서 직접 사용 (ADR-042/T-223b) — 위 첫 행 참조 |
 | python-mcst-api | place | primary | 주 (파일데이터 CSV) | keyless 파일 다운로드(#395). 세계음식점/서점류/레저·캠핑/미디어 촬영지/골프장 등 13 dataset — MOIS dedup pair는 실데이터 확인 후 (`docs/etl/mcst-feature-etl.md` §7) |
+| seoulgokr (python-seoulgokr-api) | place | primary | 월 1회 | 서울 책방 OA-21062 하나. dataset_key·provider 신원은 `python-datagokr-api`/`datagokr_seoul_bookstores` 그대로(위 fileData 행) — 원천 호출만 이 lib |
 | kakao-local-api | place | enrichment | on-demand | 전화번호 보강 |
 | naver-search-api | place | enrichment | on-demand | 전화번호 보강 |
 | google-places-api-new | place | enrichment | on-demand | 전화번호 보강 (Text Search New) |
@@ -482,6 +483,7 @@ def test_no_provider_wrapper_classes():
 | python-kasi-api | placeholder | (Sprint 4 PR) | — | KASI 영업주기 |
 | Wikipedia-API (PyPI) | `==0.16.0` (Dagster 패키지) | 없음 — 응답을 `providers.wikipedia` dataclass로 받는다 | ADR-131 | 위키백과 보조 안내(`geosearch`·`extracts`). MIT, 라이브러리가 정확히 요구하는 `httpx==0.28.1`·`tenacity==9.1.4`·`click==8.5.0`을 constraints에도 핀. `py.typed` 없음(mypy override). 재시도는 끄고(`max_retries=0`) Map이 `Retry-After`를 그대로 지킨다. Wikidata `wbgetentities`·판 상태 `prop=info|revisions`는 직접 호출 |
 | python-mcst-api | `@00a78df` | slug 메타표 13종 + 방언 4종 + `parse_kcisa_coordinates` (#395/T-223b) | T-220a~c → #395 재배선, provider PR#11 | CSV 파일 다운로드 주경로(keyless `FileDataClient`, provider #6/#7/#9). 적재 13 + 제외 3(기사형/통계 — `MCST_EXCLUDED_FILE_DATASETS`). `c011f6e`: 중고서점 OpenAPI/CSV 보강. asset 1종(slug별 분리 적재). `0f5a8fe`(2026-09-19): 아동서점 CSV 원천이 fileDataNo 282→484로 이동(provider PR#19). dedup pair는 실데이터 확인 후 등록 검토(`docs/etl/mcst-feature-etl.md` §7) |
+| seoulgokr | `@dbfa7e6` | 없음 — 원천 행(`SeoulBookstore.raw`)을 `datagokr_file_data` dialect로 넘긴다 | provider PR#2 | 서울 열린데이터광장. 저장소 `python-seoulgokr-api`, **배포 이름 `seoulgokr`**(핀도 그 이름이다). 서울 책방 OA-21062(`TbSlibBookstoreInfo`) — `iter_bookstore_pages`가 받은 행 수로 전진하며 첫 페이지 `list_total_count`와 대조(`SeoulBookstoreSnapshotError`), 열 누락은 `SeoulBookstoreSchemaError`. `dbfa7e6`은 PR#2(#3 drift guard 위) main 머지 커밋. 8088 포트에 TLS가 없어 `allow_insecure_http=True`를 명시한다 |
 
 **상향 보류였던 핀 — 2026-09-11 해소.** 아래 두 건은 provider HEAD가 Map에 회귀를
 일으켜 의도적으로 올리지 않던 것이고, `T-VN-39-PROVIDER-PAGINATION`이 **upstream에서**
@@ -499,7 +501,10 @@ def test_no_provider_wrapper_classes():
 `krforest`·`visitkorea`는 같은 감사를 받았으나 `page.has_next_page`(total 유래 술어)로 끝내므로 안전함을 확인했다.
 
 **최신 sha 갱신 절차**:
-1. provider 저장소에서 안정 commit sha 확인 (사용자 모니터링).
+1. provider 저장소에서 안정 commit sha 확인 (사용자 모니터링). **provider 기본 브랜치에 머지된 커밋만**
+   핀한다 — PR head 핀은 lint job의 `scripts/check_provider_pins_merged.py`(`git merge-base --is-ancestor`,
+   원격 `HEAD` 기준)가 막는다. 핀은 `<dist> @ git+https://github.com/digitie/<repo>.git@<40자 SHA>` 모양이어야
+   하고, 이 모양이 아닌 root `git+` 의존은 `test_every_root_git_dependency_is_read_as_a_pin`이 막는다.
 2. `pyproject.toml` `[providers]` extra의 해당 라인 주석에 sha 박음.
 3. **`python scripts/generate_provider_surface_manifest.py`로 표면 manifest 재생성.**
    `tests/lint/test_provider_protocol_conformance.py`가 manifest 핀과 `pyproject.toml`
