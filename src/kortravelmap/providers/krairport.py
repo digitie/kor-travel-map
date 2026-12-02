@@ -8,6 +8,9 @@ Map은 krairport 라이브러리를 직접 import하지 않는다. provider 정�
 
 - 공항 → category ``TRANSPORT_AIRPORT``(06050000), place_kind ``airport``. MOIS dedup
   후보 없음.
+- ``facility_info.transport_ref``(:class:`~kortravelmap.dto.AirportTransportRef`) — 소비자가
+  transport 항공편·주차 export를 직접 부를 IATA·ICAO 코드. 공개 상세는 최상위 ``transport_ref``로
+  낸다(``docs/etl/transport-reference-places-etl.md`` §transport 조회 키).
 
 좌표는 ``Coordinate``(``.lat``/``.lon`` float) 중첩 객체로 온다. 좌표 reverse로 행정코드를 보강한다.
 
@@ -37,7 +40,9 @@ from kortravelmap.core.ids import (
 )
 from kortravelmap.core.providers import normalize_provider_name
 from kortravelmap.dto import (
+    TRANSPORT_REF_KEY,
     Address,
+    AirportTransportRef,
     Coordinate,
     Feature,
     FeatureBundle,
@@ -133,6 +138,10 @@ async def _airport_to_bundle(
     )
 
     natural_key = item.code
+    transport_ref = AirportTransportRef(
+        iata_code=item.code,
+        icao_code=item.icao_code.strip().upper() if item.icao_code else None,
+    ).model_dump(mode="json")
     raw_data: dict[str, Any] = {
         "code": item.code,
         "name_korean": item.name_korean,
@@ -141,6 +150,9 @@ async def _airport_to_bundle(
         "municipality": item.municipality,
         "latitude": str(coord.lat) if coord is not None else None,
         "longitude": str(coord.lon) if coord is not None else None,
+        # 공개한 transport 조회 키. payload에 실어 이 키가 생기기 전 적재된 행도 다음 적재가 한
+        # 번 다시 쓴다(같은 payload는 적재가 건너뛴다 — 휴게소 display_name과 같은 방식).
+        TRANSPORT_REF_KEY: transport_ref,
     }
     payload_hash = make_payload_hash(raw_data)
     source_record_key = make_source_record_key(
@@ -175,6 +187,7 @@ async def _airport_to_bundle(
                 for k, v in {
                     "icao_code": item.icao_code,
                     "name_english": item.name_english,
+                    TRANSPORT_REF_KEY: transport_ref,
                 }.items()
                 if v is not None
             },

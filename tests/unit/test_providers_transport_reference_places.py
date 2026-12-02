@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from kortravelmap.category import category_search_group
-from kortravelmap.dto import Address, Coordinate, FeatureKind
+from kortravelmap.dto import TRANSPORT_REF_KEY, Address, Coordinate, FeatureKind
 from kortravelmap.providers import kor_travel_transport as transport
 from kortravelmap.providers.transport_reference_places import (
     FERRY_PORT_CATEGORY,
@@ -333,3 +333,104 @@ async def test_duplicate_ferry_port_fails_instead_of_guessing() -> None:
     port = transport.parse_ferry_port(_golden("ferry-ports.json")["items"][0])
     with pytest.raises(ValueError, match="중복"):
         await ferry_ports_to_bundles([port, port], fetched_at=FETCHED_AT)
+
+
+# -- transport 조회 키 -----------------------------------------------------------
+
+
+async def test_station_transport_ref_keeps_transport_identity_keys_per_line() -> None:
+    """역 Feature는 묶인 노선마다 transport 원래 identity key(``|`` 유지)·이름·코드를 싣는다.
+
+    소비자(PinVi 서버)가 transport 시간표 export를 직접 부를 키다 — Map 자연키(``::``)가 아니다.
+    """
+    page = transport.parse_reference_page(_golden("rail-stations.json"), where="rail-stations")
+    stations = [transport.parse_rail_station(item) for item in page.items]
+    bundles = await rail_stations_to_bundles(stations, fetched_at=FETCHED_AT)
+    seoul = next(b for b in bundles if b.feature.name == "서울역")
+    assert seoul.feature.detail is not None
+    ref = seoul.feature.detail.facility_info[TRANSPORT_REF_KEY]
+    assert ref == {
+        "kind": "rail_station",
+        "anchor_identity_key": "서울교통공사|1호선|133|서울역",
+        "lines": [
+            {
+                "identity_key": "서울교통공사|1호선|133|서울역",
+                "source": "kric_file",
+                "operator_name": "서울교통공사",
+                "line_name": "1호선",
+                "station_number": "133",
+                "operator_code": "S1",
+                "line_code": "1",
+                "station_code": "0150",
+            },
+            {
+                "identity_key": "한국철도공사|경의중앙선|P313|서울",
+                "source": "kric_file",
+                "operator_name": "한국철도공사",
+                "line_name": "경의중앙선",
+                "station_number": "P313",
+                "operator_code": None,
+                "line_code": None,
+                "station_code": None,
+            },
+        ],
+    }
+    # Map 자연키는 anchor identity key의 ``|``를 ``::``로 바꾼 것이다.
+    assert seoul.feature.provider_natural_key == ref["anchor_identity_key"].replace("|", "::")
+    # 공개해도 되는 칸만 — 좌표·mapping revision 같은 raw 칸은 싣지 않는다.
+    assert "latitude" not in str(ref)
+    assert "mapping_revision" not in str(ref)
+    # raw에도 같은 값을 실어 이 키가 생기기 전 적재된 행의 payload hash가 바뀐다
+    # (다음 적재가 다시 쓴다).
+    assert seoul.source_record.raw_data[TRANSPORT_REF_KEY] == ref
+
+
+async def test_station_transport_ref_anchor_follows_the_existing_natural_key() -> None:
+    old = _rail(natural_key="서울교통공사|1호선|133|서울역", name="서울역",
+                latitude=37.5546, longitude=126.9706)
+    new_line = _rail(natural_key="공항철도|공항철도|A01|서울역", name="서울역",
+                     latitude=37.5536, longitude=126.9698)
+    [kept] = await rail_stations_to_bundles(
+        [old, new_line],
+        fetched_at=FETCHED_AT,
+        existing_natural_keys={"서울교통공사::1호선::133::서울역"},
+    )
+    assert kept.feature.detail is not None
+    ref = kept.feature.detail.facility_info[TRANSPORT_REF_KEY]
+    assert ref["anchor_identity_key"] == "서울교통공사|1호선|133|서울역"
+    # lines는 identity key 순이다(anchor와 무관).
+    assert [line["identity_key"] for line in ref["lines"]] == [
+        "공항철도|공항철도|A01|서울역",
+        "서울교통공사|1호선|133|서울역",
+    ]
+
+
+async def test_general_rail_portal_station_transport_ref_has_no_operator_name() -> None:
+    busan = _rail(
+        natural_key="kric_general_portal:korail:10279506", source="kric_general_portal",
+        name="부산", operator_name=None, line_name="경부선", operator_code=None,
+        line_code=None, station_code=None, latitude=35.1150906, longitude=129.0415717,
+    )
+    [bundle] = await rail_stations_to_bundles([busan], fetched_at=FETCHED_AT)
+    assert bundle.feature.detail is not None
+    [line] = bundle.feature.detail.facility_info[TRANSPORT_REF_KEY]["lines"]
+    assert line["identity_key"] == "kric_general_portal:korail:10279506"
+    assert line["source"] == "kric_general_portal"
+    assert line["operator_name"] is None
+    assert line["line_name"] == "경부선"
+
+
+async def test_ferry_port_transport_ref_is_the_transport_port_key() -> None:
+    page = transport.parse_reference_page(_golden("ferry-ports.json"), where="ferry-ports")
+    ports = [transport.parse_ferry_port(item) for item in page.items]
+    bundles = await ferry_ports_to_bundles(ports, fetched_at=FETCHED_AT)
+    incheon = bundles[1]
+    assert incheon.feature.detail is not None
+    ref = incheon.feature.detail.facility_info[TRANSPORT_REF_KEY]
+    assert ref == {
+        "kind": "ferry_port",
+        "port_key": "datagokr_maritime:INC",
+        "source": "datagokr_maritime",
+        "port_id": "INC",
+    }
+    assert incheon.source_record.raw_data[TRANSPORT_REF_KEY] == ref

@@ -5344,6 +5344,27 @@ export interface components {
             name_english: string;
         };
         /**
+         * AirportTransportRef
+         * @description 공항(06050000) — transport 공항 키는 IATA 코드다.
+         */
+        AirportTransportRef: {
+            /**
+             * Iata Code
+             * @description IATA 공항 코드(대문자 3자, 예: `GMP`) — transport `/v1/service/exports/airports`의 `code`, 주차 export의 `airport_code`. 항공편·주차 조회 키다.
+             */
+            iata_code: string;
+            /**
+             * Icao Code
+             * @description ICAO 공항 코드(대문자 4자, 예: `RKSS`). transport가 내지 않으면 null.
+             */
+            icao_code?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "airport";
+        };
+        /**
          * ApiCallLogRecord
          * @description ``ops.api_call_log`` HTTP 표현.
          */
@@ -9667,6 +9688,11 @@ export interface components {
             /** Sigungu Code */
             sigungu_code?: string | null;
             /**
+             * Transport Ref
+             * @description kor-travel-transport 조회 키 — transport 기준정보 place(공항 06050000·기차역 06030300·지하철역 06030200·여객선터미널 06060000, 원천 kor-travel-transport)에만 있고 그 밖은 null이다. 소비자는 이 키로 transport의 service export(항공편·주차·역 시간표·운항 시간표 …)를 **직접** 부른다 — Map은 그 상세를 싣지 않는다. 키는 **transport 원래 형식**이다: 공항 `iata_code`(IATA 3자), 역 `lines[].identity_key`(transport rail-stations export `natural_key` 그대로, 구분자 `|` 유지 — Map 자연키의 `::` 형식이 아니다)와 `source`, 항구 `port_key`(`{source}:{port_id}`). 역은 묶인 노선마다 한 항목이고 `operator_name`·`line_name`으로 시간표를 구분해 표시한다. `kind` 판별 union이며 모르는 `kind`는 무시한다. 이 키가 생기기 전 적재된 행은 다음 정기 적재(역·항구 주 1회, 공항 월 1회)까지 null일 수 있다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본).
+             */
+            transport_ref?: (components["schemas"]["AirportTransportRef"] | components["schemas"]["RailStationTransportRef"] | components["schemas"]["FerryPortTransportRef"]) | null;
+            /**
              * Updated At
              * Format: date-time
              */
@@ -10616,6 +10642,32 @@ export interface components {
         FeaturesNearbyResponse: {
             data: components["schemas"]["FeaturesNearbyData"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * FerryPortTransportRef
+         * @description 여객선 항구(06060000) — transport 항구 키는 ``{source}:{port_id}``다.
+         */
+        FerryPortTransportRef: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ferry_port";
+            /**
+             * Port Id
+             * @description 원천 항구 ID.
+             */
+            port_id: string;
+            /**
+             * Port Key
+             * @description transport 항구 키 — `/v1/service/exports/ferry-ports` 항목의 `natural_key` (`{source}:{port_id}`).
+             */
+            port_key: string;
+            /**
+             * Source
+             * @description transport 원천.
+             */
+            source: string;
         };
         /**
          * FestivalPublicView
@@ -14785,6 +14837,73 @@ export interface components {
         PublicVersionResponse: {
             data: components["schemas"]["VersionData"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * RailStationLineRef
+         * @description 역 묶음의 노선 1개 — transport 철도역 export의 한 행(운영기관·노선마다 한 행).
+         */
+        RailStationLineRef: {
+            /**
+             * Identity Key
+             * @description transport 철도역 identity key — `/v1/service/exports/rail-stations` 항목의 `natural_key` 그대로(구분자 `|` 유지, 예: `서울교통공사|1호선|133|서울역`). Map 자연키(`|` → `::`)가 아니다.
+             */
+            identity_key: string;
+            /**
+             * Line Code
+             * @description KRIC 노선 코드(매핑한 행만).
+             */
+            line_code?: string | null;
+            /**
+             * Line Name
+             * @description 노선 이름(표시용).
+             */
+            line_name?: string | null;
+            /**
+             * Operator Code
+             * @description KRIC 운영기관 코드(transport가 코드 매핑한 행만, 선행 0 보존).
+             */
+            operator_code?: string | null;
+            /**
+             * Operator Name
+             * @description 운영기관 이름(표시용). 일반철도 목록(`kric_general_portal`)은 비워 낸다.
+             */
+            operator_name?: string | null;
+            /**
+             * Source
+             * @description transport 원천(`kric_file`·`kric_general_portal` …). transport 행의 유일성은 `(source, identity_key)`다.
+             */
+            source: string;
+            /**
+             * Station Code
+             * @description KRIC 역 코드(매핑한 행만).
+             */
+            station_code?: string | null;
+            /**
+             * Station Number
+             * @description 원천 역번호.
+             */
+            station_number?: string | null;
+        };
+        /**
+         * RailStationTransportRef
+         * @description 철도역(06030300 기차역·06030200 지하철역) — 역 Feature 하나에 묶인 노선 전부.
+         */
+        RailStationTransportRef: {
+            /**
+             * Anchor Identity Key
+             * @description 역 Feature의 anchor 노선 identity key(transport 형식, `|` 유지). Map 자연키는 이 값의 `|`를 `::`로 바꾼 것이다. 반드시 `lines` 중 하나다.
+             */
+            anchor_identity_key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rail_station";
+            /**
+             * Lines
+             * @description 이 역에 묶인 transport 행 전부(`identity_key` 순, 중복 없음). 시간표는 노선마다 따로이므로 소비자는 행마다 transport를 부르고 `operator_name`·`line_name`으로 구분해 표시한다.
+             */
+            lines: components["schemas"]["RailStationLineRef"][];
         };
         /** RescanData */
         RescanData: {

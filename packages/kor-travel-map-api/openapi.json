@@ -5262,6 +5262,42 @@
         "title": "AirportOut",
         "type": "object"
       },
+      "AirportTransportRef": {
+        "additionalProperties": false,
+        "description": "공항(06050000) — transport 공항 키는 IATA 코드다.",
+        "properties": {
+          "iata_code": {
+            "description": "IATA 공항 코드(대문자 3자, 예: `GMP`) — transport `/v1/service/exports/airports`의 `code`, 주차 export의 `airport_code`. 항공편·주차 조회 키다.",
+            "pattern": "^[A-Z0-9]{3}$",
+            "title": "Iata Code",
+            "type": "string"
+          },
+          "icao_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ICAO 공항 코드(대문자 4자, 예: `RKSS`). transport가 내지 않으면 null.",
+            "title": "Icao Code"
+          },
+          "kind": {
+            "const": "airport",
+            "default": "airport",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "iata_code"
+        ],
+        "title": "AirportTransportRef",
+        "type": "object"
+      },
       "ApiCallLogRecord": {
         "additionalProperties": false,
         "description": "``ops.api_call_log`` HTTP 표현.",
@@ -16222,6 +16258,36 @@
             ],
             "title": "Sigungu Code"
           },
+          "transport_ref": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "airport": "#/components/schemas/AirportTransportRef",
+                    "ferry_port": "#/components/schemas/FerryPortTransportRef",
+                    "rail_station": "#/components/schemas/RailStationTransportRef"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AirportTransportRef"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RailStationTransportRef"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FerryPortTransportRef"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "kor-travel-transport 조회 키 — transport 기준정보 place(공항 06050000·기차역 06030300·지하철역 06030200·여객선터미널 06060000, 원천 kor-travel-transport)에만 있고 그 밖은 null이다. 소비자는 이 키로 transport의 service export(항공편·주차·역 시간표·운항 시간표 …)를 **직접** 부른다 — Map은 그 상세를 싣지 않는다. 키는 **transport 원래 형식**이다: 공항 `iata_code`(IATA 3자), 역 `lines[].identity_key`(transport rail-stations export `natural_key` 그대로, 구분자 `|` 유지 — Map 자연키의 `::` 형식이 아니다)와 `source`, 항구 `port_key`(`{source}:{port_id}`). 역은 묶인 노선마다 한 항목이고 `operator_name`·`line_name`으로 시간표를 구분해 표시한다. `kind` 판별 union이며 모르는 `kind`는 무시한다. 이 키가 생기기 전 적재된 행은 다음 정기 적재(역·항구 주 1회, 공항 월 1회)까지 null일 수 있다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본).",
+            "title": "Transport Ref"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -18646,6 +18712,46 @@
           "meta"
         ],
         "title": "FeaturesNearbyResponse",
+        "type": "object"
+      },
+      "FerryPortTransportRef": {
+        "additionalProperties": false,
+        "description": "여객선 항구(06060000) — transport 항구 키는 ``{source}:{port_id}``다.",
+        "properties": {
+          "kind": {
+            "const": "ferry_port",
+            "default": "ferry_port",
+            "title": "Kind",
+            "type": "string"
+          },
+          "port_id": {
+            "description": "원천 항구 ID.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Port Id",
+            "type": "string"
+          },
+          "port_key": {
+            "description": "transport 항구 키 — `/v1/service/exports/ferry-ports` 항목의 `natural_key` (`{source}:{port_id}`).",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Port Key",
+            "type": "string"
+          },
+          "source": {
+            "description": "transport 원천.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "port_key",
+          "source",
+          "port_id"
+        ],
+        "title": "FerryPortTransportRef",
         "type": "object"
       },
       "FestivalPublicView": {
@@ -29845,6 +29951,151 @@
           "meta"
         ],
         "title": "PublicVersionResponse",
+        "type": "object"
+      },
+      "RailStationLineRef": {
+        "additionalProperties": false,
+        "description": "역 묶음의 노선 1개 — transport 철도역 export의 한 행(운영기관·노선마다 한 행).",
+        "properties": {
+          "identity_key": {
+            "description": "transport 철도역 identity key — `/v1/service/exports/rail-stations` 항목의 `natural_key` 그대로(구분자 `|` 유지, 예: `서울교통공사|1호선|133|서울역`). Map 자연키(`|` → `::`)가 아니다.",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Identity Key",
+            "type": "string"
+          },
+          "line_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "KRIC 노선 코드(매핑한 행만).",
+            "title": "Line Code"
+          },
+          "line_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "노선 이름(표시용).",
+            "title": "Line Name"
+          },
+          "operator_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "KRIC 운영기관 코드(transport가 코드 매핑한 행만, 선행 0 보존).",
+            "title": "Operator Code"
+          },
+          "operator_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "운영기관 이름(표시용). 일반철도 목록(`kric_general_portal`)은 비워 낸다.",
+            "title": "Operator Name"
+          },
+          "source": {
+            "description": "transport 원천(`kric_file`·`kric_general_portal` …). transport 행의 유일성은 `(source, identity_key)`다.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "station_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "KRIC 역 코드(매핑한 행만).",
+            "title": "Station Code"
+          },
+          "station_number": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "원천 역번호.",
+            "title": "Station Number"
+          }
+        },
+        "required": [
+          "identity_key",
+          "source"
+        ],
+        "title": "RailStationLineRef",
+        "type": "object"
+      },
+      "RailStationTransportRef": {
+        "additionalProperties": false,
+        "description": "철도역(06030300 기차역·06030200 지하철역) — 역 Feature 하나에 묶인 노선 전부.",
+        "properties": {
+          "anchor_identity_key": {
+            "description": "역 Feature의 anchor 노선 identity key(transport 형식, `|` 유지). Map 자연키는 이 값의 `|`를 `::`로 바꾼 것이다. 반드시 `lines` 중 하나다.",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Anchor Identity Key",
+            "type": "string"
+          },
+          "kind": {
+            "const": "rail_station",
+            "default": "rail_station",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lines": {
+            "description": "이 역에 묶인 transport 행 전부(`identity_key` 순, 중복 없음). 시간표는 노선마다 따로이므로 소비자는 행마다 transport를 부르고 `operator_name`·`line_name`으로 구분해 표시한다.",
+            "items": {
+              "$ref": "#/components/schemas/RailStationLineRef"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "anchor_identity_key",
+          "lines"
+        ],
+        "title": "RailStationTransportRef",
         "type": "object"
       },
       "RescanData": {

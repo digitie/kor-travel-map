@@ -44,7 +44,13 @@ from kortravelmap.core.exceptions import (
     FeatureSearchCursorVersionUnsupportedError,
 )
 from kortravelmap.core.sync_scope import MAX_EXTERNAL_SYSTEM_NAME_LENGTH
-from kortravelmap.dto import VISITOR_INFO_KEY, PlaceVisitorInfo, PlaceVisitorSupplement
+from kortravelmap.dto import (
+    TRANSPORT_REF_KEY,
+    VISITOR_INFO_KEY,
+    PlaceTransportRef,
+    PlaceVisitorInfo,
+    PlaceVisitorSupplement,
+)
 from kortravelmap.dto.area import AreaKind
 from kortravelmap.dto.visitor_info import PlaceImage
 from kortravelmap.infra import (
@@ -72,6 +78,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    TypeAdapter,
     ValidationError,
     WithJsonSchema,
     model_validator,
@@ -460,6 +467,22 @@ class FeatureDetailResponse(_PublicDisplayName):
             "그것이 소개이고 이 안내는 별도 칸이다. 모르는 ``source``·``license.kind``의 "
             "항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). Map의 kill switch가 "
             "꺼지면 빈 목록이다."
+        ),
+    )
+    transport_ref: PlaceTransportRef | None = Field(
+        default=None,
+        description=(
+            "kor-travel-transport 조회 키 — transport 기준정보 place(공항 06050000·기차역 "
+            "06030300·지하철역 06030200·여객선터미널 06060000, 원천 kor-travel-transport)에만 "
+            "있고 그 밖은 null이다. 소비자는 이 키로 transport의 service export(항공편·주차·역 "
+            "시간표·운항 시간표 …)를 **직접** 부른다 — Map은 그 상세를 싣지 않는다. 키는 "
+            "**transport 원래 형식**이다: 공항 `iata_code`(IATA 3자), 역 `lines[].identity_key`"
+            "(transport rail-stations export `natural_key` 그대로, 구분자 `|` 유지 — Map 자연키의 "
+            "`::` 형식이 아니다)와 `source`, 항구 `port_key`(`{source}:{port_id}`). 역은 묶인 "
+            "노선마다 한 항목이고 `operator_name`·`line_name`으로 시간표를 구분해 표시한다. "
+            "`kind` 판별 union이며 모르는 `kind`는 무시한다. 이 키가 생기기 전 적재된 행은 다음 "
+            "정기 적재(역·항구 주 1회, 공항 월 1회)까지 null일 수 있다. "
+            "``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
         ),
     )
     urls: dict[str, Any]
@@ -1235,12 +1258,41 @@ def _split_visitor_info(
     return {**detail, "facility_info": rest}, info
 
 
+_TRANSPORT_REF_ADAPTER: Final[TypeAdapter[PlaceTransportRef]] = TypeAdapter(PlaceTransportRef)
+
+
+def _split_transport_ref(
+    kind: str, detail: dict[str, Any]
+) -> tuple[dict[str, Any], PlaceTransportRef | None]:
+    """place detail에서 transport 조회 키를 떼어 typed로 돌려준다(공개 정본은 typed 필드 하나).
+
+    저장값은 ``PlaceDetail`` 검증을 거쳐 들어왔으므로 맞지 않는 모양은 없어야 한다. 그래도 맞지
+    않으면 공개 응답을 500으로 깨지 않고 키만 비우고 경고를 남긴다(``visitor_info``와 같은 규칙).
+    """
+    facility = detail.get("facility_info")
+    if kind != "place" or not isinstance(facility, dict) or TRANSPORT_REF_KEY not in facility:
+        return detail, None
+    rest = {key: value for key, value in facility.items() if key != TRANSPORT_REF_KEY}
+    ref: PlaceTransportRef | None
+    try:
+        ref = _TRANSPORT_REF_ADAPTER.validate_python(facility[TRANSPORT_REF_KEY])
+    except ValidationError as exc:
+        _LOGGER.warning(
+            "공개 상세 transport_ref가 모델에 맞지 않아 비운다: feature_id=%s errors=%d",
+            detail.get("feature_id"),
+            exc.error_count(),
+        )
+        ref = None
+    return {**detail, "facility_info": rest}, ref
+
+
 def _detail_from_row(row: dict[str, Any]) -> FeatureDetailResponse:
     # T-VN-32C PR-2 — 응답 feature_id 값은 UUID 정본. 내부 키는 호출부가 치환
     # 전 row의 legacy 값을 쓴다.
     detail, visitor_info = _split_visitor_info(
         row["kind"], _public_detail(row["detail"]), row["detail"].get("payload")
     )
+    detail, transport_ref = _split_transport_ref(row["kind"], detail)
     return FeatureDetailResponse(
         feature_id=response_feature_id(row),
         feature_uuid=row.get("feature_uuid"),
@@ -1255,6 +1307,7 @@ def _detail_from_row(row: dict[str, Any]) -> FeatureDetailResponse:
         address=row["address"],
         detail=detail,
         visitor_info=visitor_info,
+        transport_ref=transport_ref,
         urls=row["urls"],
         legal_dong_code=row["legal_dong_code"],
         sido_code=row["sido_code"],

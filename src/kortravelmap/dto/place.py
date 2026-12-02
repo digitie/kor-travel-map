@@ -5,12 +5,15 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from pydantic import AnyUrl, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AnyUrl, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from .opening_hours import FeatureOpeningHours
+from .transport_ref import TRANSPORT_REF_KEY, PlaceTransportRef
 from .visitor_info import VISITOR_INFO_KEY, PlaceVisitorInfo
 
 __all__ = ["PlaceDetail"]
+
+_TRANSPORT_REF_ADAPTER: TypeAdapter[PlaceTransportRef] = TypeAdapter(PlaceTransportRef)
 
 
 class PlaceDetail(BaseModel):
@@ -33,7 +36,9 @@ class PlaceDetail(BaseModel):
         default_factory=dict,
         description=(
             "provider별 부가 정보 (예: 해수욕장 ``beachWid``/``beachLen``). "
-            "``visitor_info`` 키는 typed ``PlaceVisitorInfo``다(ADR-126)."
+            "``visitor_info`` 키는 typed ``PlaceVisitorInfo``다(ADR-126). "
+            "``transport_ref`` 키는 typed ``PlaceTransportRef``다(transport 기준정보 place의 "
+            "kor-travel-transport 조회 키)."
         ),
     )
     license_date: date | None = Field(
@@ -66,3 +71,21 @@ class PlaceDetail(BaseModel):
         if info.is_empty():
             return rest
         return rest | {VISITOR_INFO_KEY: info.model_dump(mode="json", exclude_defaults=True)}
+
+    @field_validator("facility_info", mode="after")
+    @classmethod
+    def _typed_transport_ref(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """``facility_info["transport_ref"]``를 :data:`PlaceTransportRef`로 검증·정규화한다.
+
+        transport 기준정보 place(공항·철도역·항구)의 kor-travel-transport 조회 키다
+        (``docs/etl/transport-reference-places-etl.md`` §transport 조회 키). 모델이든 dict든 받아
+        같은 JSON 모양으로 둔다. ``None``은 키째 뺀다. 맞지 않는 모양은 ``ValidationError``다.
+        """
+        if TRANSPORT_REF_KEY not in value:
+            return value
+        raw = value[TRANSPORT_REF_KEY]
+        rest = {key: item for key, item in value.items() if key != TRANSPORT_REF_KEY}
+        if raw is None:
+            return rest
+        ref = _TRANSPORT_REF_ADAPTER.validate_python(raw)
+        return rest | {TRANSPORT_REF_KEY: ref.model_dump(mode="json")}

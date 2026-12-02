@@ -64,6 +64,13 @@ export type PlaceVisitorSupplement = NonNullable<
 export type TextContentLicense = Schemas["TextContentLicense"];
 // ADR-129 해수욕장 안내(해양수산부 — `PlaceVisitorInfo.beach`, source `mof_beach`).
 export type BeachProfile = Schemas["BeachProfile"];
+// transport 기준정보 place(공항·철도역·항구)의 kor-travel-transport 조회 키 — `kind` 판별 union.
+// 키는 transport 원래 형식이다(역 `identity_key`는 `|` 유지 — Map 자연키 `::` 형식이 아니다).
+export type AirportTransportRef = Schemas["AirportTransportRef"];
+export type RailStationTransportRef = Schemas["RailStationTransportRef"];
+export type RailStationLineRef = Schemas["RailStationLineRef"];
+export type FerryPortTransportRef = Schemas["FerryPortTransportRef"];
+export type PlaceTransportRef = NonNullable<FeatureDetail["transport_ref"]>;
 export type ProviderLastSyncResponse = Schemas["ProviderLastSyncResponse"];
 export type ProvidersFreshnessResponse = Schemas["ProvidersFreshnessResponse"];
 export type BeachPublicView = Schemas["BeachPublicView"];
@@ -104,6 +111,11 @@ type _InBoundsPayload = _Assert<
 >;
 type _MetaHasCluster = _Assert<_Has<Meta, "cluster">>;
 type _MetaHasFeatureMatch = _Assert<_Has<Meta, "feature_match">>;
+// 공개 상세의 transport 조회 키 — 역은 노선마다 transport identity key를 싣는다.
+type _DetailHasTransportRef = _Assert<_Has<FeatureDetail, "transport_ref">>;
+type _RailLineHasIdentityKey = _Assert<
+  _Has<RailStationLineRef, "identity_key" | "source" | "line_name">
+>;
 // /v1 경로 표면 — clean cut(ADR-048 #1). rename 시 컴파일 실패.
 type _PathsStable = _Assert<
   _Has<
@@ -149,6 +161,8 @@ export type _SurfaceAssertions = [
   _InBoundsPayload,
   _MetaHasCluster,
   _MetaHasFeatureMatch,
+  _DetailHasTransportRef,
+  _RailLineHasIdentityKey,
   _PathsStable,
   _NoWeatherPaths,
 ];

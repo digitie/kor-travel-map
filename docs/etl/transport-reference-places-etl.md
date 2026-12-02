@@ -103,6 +103,43 @@ ADR-114는 transport의 **현재값**(유가·돌발)을 Valkey로 옮기고 PG 
 - Valkey 휴게소 상태(`/v1/service/transport/rest-areas`)도 같은 표시 이름을 낸다(스키마 불변).
 - 검색 cursor v3은 배포 뒤 VERSION_UNSUPPORTED다(순위 값의 뜻이 바뀌었다).
 
+## transport 조회 키 (2026-12-02 추가)
+
+소유자 결정(2026-12-02): transport 기준정보 place의 **상세 자료**(공항 항공편·주차, 역 시간표, 필요하면
+여객선 운항 시간표)는 Map이 싣지 않는다. PinVi 서버가 kor-travel-transport의 토큰 보호 service
+export를 **직접** 부른다(주유소가 먼저 그렇게 간다). PinVi는 장소를 Map 공개 상세
+`GET /v1/features/{feature_id}`(PinVi `apps/api/app/clients/kor_travel_map.py` `get_feature`)로 받으므로,
+그 상세에 transport 쪽 키를 typed로 둔다.
+
+- **필드**: 공개 상세 최상위 `transport_ref` — `kind` 판별 union(`kortravelmap.dto.transport_ref`).
+  공항·기차역·지하철역·여객선터미널(원천 kor-travel-transport)에만 있고 그 밖은 null이다.
+  - `airport`: `{kind, iata_code, icao_code}` — IATA가 transport 공항·주차 export의 키다.
+  - `rail_station`: `{kind, anchor_identity_key, lines[]}` — 역 Feature 하나에 묶인 transport 행마다
+    `{identity_key, source, operator_name, line_name, station_number, operator_code, line_code,
+    station_code}`. 시간표는 노선마다 따로라 소비자는 행마다 부르고 운영기관·노선 이름으로 구분해
+    표시한다.
+  - `ferry_port`: `{kind, port_key, source, port_id}` — `port_key` = `{source}:{port_id}`.
+- **키 형식은 transport 원래 형식이다.** 역 `identity_key`는 transport rail-stations export의
+  `natural_key`(= `rail_station_references.identity_key`) 그대로 `|`를 유지한다. Map 자연키
+  (`provider_natural_key`)는 결정 5대로 `|`를 `::`로 바꾼 것이라 transport에 보내면 안 된다. transport
+  행의 유일성은 `(source, identity_key)`라 `source`를 함께 준다. 일반철도·KTX 행(`source=kric_general_portal`,
+  키 `kric_general_portal:<역 id>`)은 transport에 역 하나의 시간표 원천이 없다(transport 철도역 상세 계약은 이 키에 404
+  `RAIL_STATION_TIMETABLE_UNSUPPORTED`를 낸다고 정한다) — 소비자는 `source`로 미리 걸러 시간표 영역을 숨길 수 있다.
+- **저장**: `PlaceDetail.facility_info["transport_ref"]`(`PlaceDetail`이 typed로 검증 — `visitor_info`와
+  같은 방식, DB 열·protocol 함수 불변). 공개 상세는 그것을 떼어 최상위 필드로 내고
+  `detail.facility_info`에서는 뺀다(정본 하나). 관리자 상세는 저장값을 그대로 보인다.
+- **raw 통째 공개 금지**: 노선별 좌표·`mapping_revision`·`code_collected_at` 등은 싣지 않는다 — raw
+  전체는 operator 전용 `/features/{id}/sources`에만 있다.
+- **기존 행**: 변환기가 같은 `transport_ref`를 raw payload에도 싣는다. 그래서 이 키가 생기기 전 적재된
+  행은 payload hash가 달라 **다음 정기 적재가 한 번 다시 쓴다**(같은 payload면 적재가 Feature 본문을
+  건너뛴다 — ADR-108, 결정 7의 휴게소 `display_name`과 같은 방식). 수동 backfill·migration은 없다.
+  철도역·항구는 주 1회(월 04:30·04:40 KST), 공항은 월 1회(4일 05:05 KST) schedule이라 그 사이 공개
+  상세의 `transport_ref`는 null일 수 있다. 바로 채우려면 운영이 해당 job을 한 번 돌린다(선택).
+- **한계**: 운영자가 그 place의 `place.facility_info`를 override하면(관리자 detail 수정) 그 시점 값이
+  굳는다 — `visitor_info`(460)와 달리 DB 패치 함수가 이 키를 원천 소유로 다루지 않는다. 운영자가
+  transport place의 `facility_info`를 고칠 일은 드물어 이번에는 두지 않는다.
+- 버스터미널(`/bus-terminals`)은 Map place가 없어 범위 밖이다.
+
 ## 기각한 대안
 
 - **Valkey 상태에 이름 검색 추가** — 검색·근처·상세가 PG와 Valkey 두 표면으로 갈린다. 장소는
