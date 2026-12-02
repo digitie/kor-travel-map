@@ -245,10 +245,13 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
     ),
     ProviderRecordResourceSpec(
         resource_key="krforest_recreation_forests",
+        # provider·dataset은 카탈로그 신원이라 그대로 둔다 — 원천 호출은 python-datagokr-api다.
         provider_package="python-krforest-api",
         dataset_key="krforest_recreation_forests",
-        setting_names=("data_go_kr_service_key",),
-        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
+        note=(
+            "전국휴양림표준데이터(15013111) 포털 공개 파일(python-datagokr-api) — 서비스키 불필요. "
+            "Open API tn_pubr_public_rcrfrst_api는 운영 키 403."
+        ),
     ),
     ProviderRecordResourceSpec(
         resource_key="krforest_arboretums",

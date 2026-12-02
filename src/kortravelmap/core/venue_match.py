@@ -36,6 +36,7 @@ __all__ = [
     "VenueCandidate",
     "VenueMatch",
     "VenueResolver",
+    "current_sido_name",
     "match_venue",
     "same_region",
     "sido_family",
@@ -99,6 +100,27 @@ _SIDO_FAMILY_PREFIXES: Final[tuple[tuple[str, str], ...]] = tuple(
         key=lambda item: -len(item[0]),
     )
 )
+#: 비교 계열 → 지금의 공식 시도 이름. 옛 이름(``강원도``·``전라북도``·``전라남도``·``광주광역시``)과
+#: 새 이름이 원천마다 섞여 오므로(2026-12-02 휴양림 표준데이터 실측 — 같은 파일에 둘 다) 자연키를
+#: 만드는 곳은 이 이름으로 맞춘다. 계열 판정은 :func:`sido_family` 하나만 쓴다.
+_CURRENT_SIDO_NAMES: Final[dict[str, str]] = {
+    "서울": "서울특별시",
+    "부산": "부산광역시",
+    "대구": "대구광역시",
+    "인천": "인천광역시",
+    "전남": "전남광주통합특별시",
+    "대전": "대전광역시",
+    "울산": "울산광역시",
+    "세종": "세종특별자치시",
+    "경기": "경기도",
+    "강원": "강원특별자치도",
+    "충북": "충청북도",
+    "충남": "충청남도",
+    "전북": "전북특별자치도",
+    "경북": "경상북도",
+    "경남": "경상남도",
+    "제주": "제주특별자치도",
+}
 _SIGUNGU_SUFFIX: Final[re.Pattern[str]] = re.compile(r"(?:특례시|시|군|구)$")
 
 
@@ -159,6 +181,15 @@ def sido_family(value: str | None) -> str | None:
         if text_value.startswith(prefix):
             return family
     return text_value
+
+
+def current_sido_name(value: str | None) -> str | None:
+    """시도 이름 → 지금의 공식 이름(``강원도`` → ``강원특별자치도``, ``전라남도``·``광주광역시`` →
+    ``전남광주통합특별시``). 계열을 모르는 이름은 NFC·좌우 공백만 정리해 그대로 둔다."""
+    family = sido_family(value)
+    if family is None:
+        return None
+    return _CURRENT_SIDO_NAMES.get(family, family)
 
 
 def sigungu_root(value: str | None) -> str | None:

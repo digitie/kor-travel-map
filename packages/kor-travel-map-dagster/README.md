@@ -114,7 +114,7 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | `mois_license_records` | `python-mois-api` | `KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH` | 없음 |
 | `knps_point_records` | `python-knps-api` | 없음 | 없음 |
 | `knps_geometry_records` | `python-knps-api` | 없음 | 없음 |
-| `krforest_recreation_forests` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
+| `krforest_recreation_forests` | `python-datagokr-api`(신원은 `python-krforest-api`) | — (포털 공개 파일 15013111, 서비스키 불필요) | — |
 | `krforest_arboretums` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `krforest_mountain_trails` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `krforest_dulle_trails` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |

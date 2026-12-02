@@ -1,3 +1,11 @@
+## 2026-12-02 — 휴양림 원천을 표준데이터 공개 파일로(브랜치 `feat/krforest-recreation-file`, PR #1606 — 머지·배포 금지)
+
+- krforest Open API 403으로 실패하던 휴양림 적재를 python-datagokr-api 공개 파일(15013111)로 옮기고, 리뷰 결정대로 자연키
+  정본화(시도 지금 이름·운영 상태 분리)·도청 재등록 거름·같은 키 기준일 최신·부재 은퇴를 넣었다. 키 변경 9개. datagokr 핀은
+  PR#28 squash merge `36df161`(main) — journal 같은 날, 설계 `forest-feature-etl.md` §2.1. main(#1605)을 병합했다(아카이브
+  `journal-2026-11e.md`는 main 것).
+- 다음: (#1604가 먼저 머지되면 main 다시 병합) → CI green → 소유자 판단으로 머지 → `T-KRFOREST-FILE-DEPLOY`.
+
 ## 2026-12-02 — ADR-136 휴게소 유가 연결·휴게소 정체(transport 키)·연결 비율 관측(PR #1604 열림·미머지)
 
 - 구현·시험·OpenAPI service·admin·admin types·계약 지문 완료(user 불변). 리뷰 2건 + 소유자 정체 결정(`name::route::direction`,

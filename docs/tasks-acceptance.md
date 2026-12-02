@@ -62,6 +62,7 @@
 > | `T-RECONCILE-RETRY` (완료) | [archive/tasks-acceptance-t-reconcile-retry.md](archive/tasks-acceptance-t-reconcile-retry.md) | 약 3 KB |
 > | `T-READ-12` (완료) | [archive/tasks-acceptance-t-read-12.md](archive/tasks-acceptance-t-read-12.md) | 약 3 KB |
 > | `T-VN-D2-RESIDUE` (완료) | [archive/tasks-acceptance-d2-residue.md](archive/tasks-acceptance-d2-residue.md) | 약 3 KB |
+> | `T-VN-QUEUE-QUOTA` (완료) | [archive/tasks-acceptance-t-vn-queue-quota.md](archive/tasks-acceptance-t-vn-queue-quota.md) | 약 3 KB |
 
 ## T-CWRITE-01 — 현재 writer·trigger·성능 기준선
 
@@ -1524,38 +1525,7 @@ drift를 잡고, AC4의 manifest 결박은 HEAD에서 방금 재계산했다. �
 
 ## T-VN-QUEUE-QUOTA
 
-**급하지 않다** — 2026-09-14 prod 실측 feature materialization 0건. 배경과 근거는
-`docs/etl/upstream-quota.md` §2·§5가 정본이다.
-
-1. [x] `krheritage` — 인증키가 없어 per-key 한도가 없다.
-2. [x] `opinet` — **300/일**. 1,500은 유료 프리미엄 값이었다.
-3. [x] `krex` 일일 한도 **미공개**(포털 4개 면 확인). `mois` — 기관 자체
-   다운로드라 **없는 것이 정상**.
-4. [x] 결과를 §2 표에 출처와 함께 적었다.
-5. [x] `krex`는 **분모를 기다리지 않고 축을 바꿨다 — TPS 5**. 버스트 없음
-   (capacity=1)·재시도도 요청으로 셈·클라이언트당 적용이다.
-
-   그 브랜치는 **머지하지 않았다** — 2026-09-15 형제 라이브러리 일괄 개편이 같은
-   기본값과 검증을 upstream에 넣었고(실측 확인: 최소 간격 0.2004초, 최악 1초 창 5건,
-   `NaN`/`inf`/`bool` 거절), 중복이라 접었다. Map 쪽 프로세스 간 gate
-   (`provider_rate_gate`)는 살아남아 t44a로 배포됐다 — 라이브러리의 `rate_limiter=`
-   공유는 **한 이벤트 루프 안에서만** 성립하기 때문이다. `T-VN-KREX-TPS-FANOUT` 참고.
-6. [x] 판단 — **일일 예산 장치를 만들지 않는다.** 분모가 아니라 **분자를 재서**
-   나온 결론이다(`docs/etl/upstream-quota.md` §실측 분자, 2026-09-16).
-
-   - 전국표준데이터는 하루를 넘기려면 총건수 **166,000**이 필요한데 실측 최대가
-     **18,883**(`parking`)이다 — 한 자릿수 아래다. 정상 sweep은 19건(1.9%).
-   - visitkorea 5%, 산림청 0.6~6%, `krairport` **0건**(번들 데이터).
-   - 가장 좁은 `opinet`(300/일)은 **이미 run당 예산이 있다**. 일반 장치를 더해도
-     그 자리에 이미 있는 것을 대체할 뿐이다.
-
-   **장치 대신 구멍 셋을 닫았다** — 일반 예산보다 싸고 정확하다:
-   khoa에 페이지 절대 상한과 stall 지문(선언 총건수 하나가 틀리면 하루치를 넘길 수
-   있었다), `opinet_run_call_budget`의 `le` 300→**150**(2 run × 300 = 600이 설정
-   가능했다 — 기본값이 맞아도 설정으로 넘길 수 있으면 한도를 지키는 게 아니다).
-
-   **다시 열어야 하는 조건:** 전국표준데이터 총건수가 자릿수로 늘거나, 큐 요청이
-   일상적으로 하루 수십 건씩 들어오거나, `opinet` 무료 한도가 다시 줄면.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-vn-queue-quota.md](archive/tasks-acceptance-t-vn-queue-quota.md)로 옮겼다(2026-12-03, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-VN-D2-RESIDUE
 
@@ -2789,6 +2759,14 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 - [ ] `feature.feature_price_values (source_entity_key)` 인덱스(forward migration, `CREATE INDEX CONCURRENTLY` 또는 값 표
   크기에 맞는 잠금 근거)를 더하고, `tests/integration/test_t212d_perf_explain.py`가 F1 질의의 가격 면제 하위 계획에 그
   인덱스가 쓰임을 보인다. prod F1 질의 시간(전·후)을 journal에 남긴다.
+
+## T-KRFOREST-FILE-DEPLOY
+
+근거: 설계 `docs/etl/forest-feature-etl.md` §2.1, Map #1606·datagokr #28.
+
+- [ ] Map이 datagokr PR#28 main 머지 커밋에 핀되고(pyproject·`ci.yml`·`_provider_surface.json` 재생성·provider-contract §12) CI가 green이다.
+- [ ] 배포 뒤 첫 run metadata가 도청 재등록 15·같은 키 4·`retire_guard_explained_absent` 23·`retire_guard_absent` 1이고,
+  §2.1 표의 옛 키 9개·도청 키 14개가 은퇴, 새 키 feature에 `phones`·`visitor_info`(간월·계명산은 `operating_status`)가 있다. journal에 남긴다.
 
 ## T-MATCH-SELECTORS-PR1
 

@@ -1680,34 +1680,29 @@ async def _iter_krforest_records(
 async def fetch_krforest_recreation_forests(
     settings: KorTravelMapSettings,
 ) -> AsyncIterator[Any]:
-    """전국자연휴양림 표준데이터 record를 krforest public client로 stream한다.
+    """전국휴양림표준데이터(15013111) 공개 파일을 서비스키 없이 stream한다.
 
-    ``settings.data_go_kr_service_key``(source ``DATA_GO_KR_SERVICE_KEY``)로
-    ``ForestClient(api_key=...)``를 열고 ``travel.standard_recreation_forests``를
-    ``iter_pages``로 페이지네이션하며 record(``StandardRecreationForest``, krtour
-    ``RecreationForestItem`` Protocol 충족)를 yield한다. krforest client는 async라
-    async generator다. 소비 종료/조기 close 시 ``finally``에서 ``aclose()``.
+    Open API(``tn_pubr_public_rcrfrst_api``, 종전 krforest ``travel.standard_recreation_forests``)는
+    Map 운영 키와 krforest 라이브러리 키 **둘 다** 403이다(2026-12-02) — 이 asset은 그 뒤로
+    매번 실패했다. 포털 공개 파일은 키 없이 전체 snapshot(실측 186행)을 준다. 행은
+    ``python-datagokr-api``의 ``PublicRecreationForest``(``RecreationForestItem`` Protocol 충족)다.
+
+    dataset key(``krforest_recreation_forests``)와 provider 신원(``python-krforest-api``)은
+    레지스트리 신원이자 ``feature_id`` 입력이라 그대로 둔다 — 원천 라이브러리만 바뀐다.
+    행 선택(경상남도 도청 재등록·같은 키 — ``select_recreation_forest_rows``)은 asset이 snapshot
+    전량을 보고 한다. 여기서는 거르지 않고 원문 정렬 순서로만 내준다.
     """
-    secret = settings.data_go_kr_service_key
-    if secret is None:
-        raise ProviderCredentialMissing(
-            "krforest recreation forests live fetch에는 "
-            "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY (source DATA_GO_KR_SERVICE_KEY)가 "
-            "필요하다."
-        )
-    api_key = secret.get_secret_value()
-
-    krforest = cast(Any, importlib.import_module("krforest"))
-    client = krforest.ForestClient(api_key=api_key)
+    # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
+    datagokr = cast(Any, importlib.import_module("datagokr"))
+    client = datagokr.DataGoKrClient()
     try:
-        async for record in _iter_krforest_records(
-            client.travel.standard_recreation_forests,
-            label="krforest travel.standard_recreation_forests",
-            budget=provider_call_retry_budget(settings, expected_calls=_KRFOREST_MAX_PAGES),
-        ):
-            yield record
+        records = await _read_datagokr_standard_file(
+            settings, client.recreation_forest, label="datagokr recreation_forest file"
+        )
     finally:
         await client.aclose()
+    for record in _in_canonical_order(records):
+        yield record
 
 
 async def fetch_krforest_arboretums(

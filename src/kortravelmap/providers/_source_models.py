@@ -34,7 +34,7 @@ PROVIDER_MODEL_BINDINGS: Final[Mapping[str, str]] = {
     "knps.KnpsGeometryRecord": "knps.models.KnpsGeoRecord",
     "knps.KnpsCsvRow": "knps.models.CsvPreviewRow",
     "knps.KnpsCsvPreview": "knps.models.CsvPreview",
-    "krforest.RecreationForestItem": "krforest.models.StandardRecreationForest",
+    "krforest.RecreationForestItem": "datagokr.models.PublicRecreationForest",
     "krforest.ForestSpatialItem": "krforest.models.ForestSpatialPoint",
     "krforest.ForestTrailItem": "krforest.models.ForestSpatialFeature",
     "krforest_safety.LandslideForecastIssueItem": "krforest.models.LandslideForecastIssue",

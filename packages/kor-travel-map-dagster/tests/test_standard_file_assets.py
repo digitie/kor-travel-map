@@ -8,8 +8,10 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -361,3 +363,166 @@ async def test_missing_coordinates_stop_before_geocoding(monkeypatch: pytest.Mon
         await assets.run_feature_place_standard_city_parks(_context("standard_city_parks", rows))
     assert raised.value.allow_retries is False
     assert not called
+
+
+# -- 휴양림(전국휴양림표준데이터 공개 파일, 2026-12-02 리뷰 결정) ---------------------------------
+
+_FOREST_FIXTURE = (
+    Path(__file__).resolve().parents[3]
+    / "tests" / "unit" / "fixtures" / "krforest_recreation_forests_20261202.json"
+)
+
+
+@dataclass(frozen=True)
+class _Forest:
+    rcrfrst_nm: str | None
+    ctprvn_nm: str | None
+    rcrfrst_type: str | None
+    rdnmadr: str | None
+    telephone_number: str | None
+    homepage_url: str | None
+    latitude: float | None
+    longitude: float | None
+    instt_code: str | None
+    aceptnc_co: int | None
+    admfee: str | None
+    stayng_posbl_yn: str | None
+    main_fclty_nm: str | None
+    reference_date: date | None
+    raw: Any
+
+
+def _forest_rows() -> list[_Forest]:
+    rows = json.loads(_FOREST_FIXTURE.read_text(encoding="utf-8"))["rows"]
+
+    def text(row: dict[str, str], key: str) -> str | None:
+        return row[key].strip() or None
+
+    return [
+        _Forest(
+            rcrfrst_nm=text(row, "RCRFRST_NM"),
+            ctprvn_nm=text(row, "CTPRVN_NM"),
+            rcrfrst_type=text(row, "RCRFRST_TYPE"),
+            rdnmadr=text(row, "RDNMADR"),
+            telephone_number=text(row, "TELEPHONE_NUMBER"),
+            homepage_url=text(row, "HOMEPAGE_URL"),
+            latitude=float(row["LATITUDE"]),
+            longitude=float(row["LONGITUDE"]),
+            instt_code=text(row, "INSTT_CODE"),
+            aceptnc_co=int(row["ACEPTNC_CO"]) if row["ACEPTNC_CO"].isdigit() else None,
+            admfee=text(row, "ADMFEE"),
+            stayng_posbl_yn=text(row, "STAYNG_POSBL_YN"),
+            main_fclty_nm=text(row, "MAIN_FCLTY_NM"),
+            reference_date=date.fromisoformat(row["REFERENCE_DATE"]),
+            raw=dict(row),
+        )
+        for row in rows
+    ]
+
+
+def _old_rule_keys(rows: list[_Forest]) -> list[_Current]:
+    """이 변경 전 적재가 만든 키 — 원천 이름·시도 그대로(prod 2026-12-02 저장분과 같은 규칙)."""
+    keys = sorted({f"{' '.join((row.rcrfrst_nm or '').split())}::{row.ctprvn_nm}" for row in rows})
+    return [_Current(key, {"institution_code": None}) for key in keys]
+
+
+async def test_recreation_forest_run_retires_absent_and_records_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """공개 파일 snapshot 전량을 한 번에 — 부재 은퇴·완전 snapshot으로 적재하고 거른 수를 남긴다."""
+    monkeypatch.delenv("KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO", raising=False)
+    rows = _forest_rows()
+    seen: dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        seen.update(kwargs)
+        return "loaded"
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    result = await assets.run_feature_place_krforest_recreation_forests(
+        _context("krforest_recreation_forests", rows, metadata=metadata)
+    )
+
+    assert result == "loaded"
+    assert seen["provider"] == "python-krforest-api"
+    assert seen["dataset_key"] == "krforest_recreation_forests"
+    assert seen["source_entity_type"] == "recreation_forest"
+    assert seen["retire_absent_from_snapshot"] is True
+    assert seen["authoritative_snapshot_complete"] is True
+    assert metadata["recreation_forest_province_refiles_dropped"] == 15
+    assert metadata["recreation_forest_duplicate_key_rows"] == 4
+    keys = [bundle.feature.provider_natural_key for bundle in seen["bundles"]]
+    assert len(keys) == len(set(keys)) == len(rows) - 15 - 4
+
+
+async def test_recreation_forest_first_run_rekeys_pass_the_retirement_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """키 규칙 변경(옛 시도 이름·운영 상태 표기)과 도청 재등록 거름이 만든 부재는 설명된 부재다.
+
+    실측 행 기준으로 옛 규칙 키의 부재가 10%를 넘지만 가드는 설명된 부재를 세지 않는다 — 적재는
+    그 옛 feature를 은퇴시킨다.
+    """
+    monkeypatch.delenv("KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO", raising=False)
+    rows = _forest_rows()
+    previous = _old_rule_keys(rows)
+    seen: dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        seen.update(kwargs)
+        return "loaded"
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    await assets.run_feature_place_krforest_recreation_forests(
+        _context(
+            "krforest_recreation_forests", rows, client=_Client(previous), metadata=metadata
+        )
+    )
+
+    present = {bundle.feature.provider_natural_key for bundle in seen["bundles"]}
+    absent = [
+        current.source_entity_id
+        for current in previous
+        if current.source_entity_id not in present
+    ]
+    assert len(absent) / len(previous) > 0.10  # 설명이 없으면 가드가 멈췄을 크기다
+    assert metadata["retire_guard_absent"] == 0
+    assert metadata["retire_guard_explained_absent"] == len(absent)
+    assert "청태산휴양림::강원도" in metadata["retire_guard_explained_absent_ids"]
+    assert "백운산자연휴양림::전라남도" in metadata["retire_guard_explained_absent_ids"]
+
+
+async def test_recreation_forest_unexplained_disappearance_still_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """설명할 수 없는 부재(원천에서 휴양림이 사라짐)가 10%를 넘으면 여전히 은퇴 없이 멈춘다."""
+    monkeypatch.delenv("KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO", raising=False)
+    rows = _forest_rows()
+    previous = _old_rule_keys(rows) + [
+        _Current(f"사라진휴양림{index}::경기도", {"institution_code": None}) for index in range(20)
+    ]
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        raise AssertionError("은퇴 적재에 닿으면 안 된다")
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    with pytest.raises(Failure) as raised:
+        await assets.run_feature_place_krforest_recreation_forests(
+            _context("krforest_recreation_forests", rows, client=_Client(previous))
+        )
+    assert raised.value.allow_retries is False
+
+
+async def test_recreation_forest_empty_snapshot_never_reaches_the_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        raise AssertionError("은퇴 적재에 닿으면 안 된다")
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    with pytest.raises(Failure):
+        await assets.run_feature_place_krforest_recreation_forests(
+            _context("krforest_recreation_forests", [])
+        )

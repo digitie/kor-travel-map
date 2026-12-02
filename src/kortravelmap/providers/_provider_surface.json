@@ -11,6 +11,21 @@
             "max_rps"
           ]
         },
+        "datagokr._schema_drift.FieldTable": {
+          "external_bases": [],
+          "members": [
+            "expected",
+            "identity",
+            "known",
+            "verified"
+          ]
+        },
+        "datagokr._schema_drift.SchemaDriftWarning": {
+          "external_bases": [
+            "UserWarning"
+          ],
+          "members": []
+        },
         "datagokr.catalog.ApiCatalogEntry": {
           "external_bases": [],
           "members": [
@@ -111,6 +126,12 @@
           "members": []
         },
         "datagokr.exceptions.ResponseParseError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "datagokr.exceptions.SchemaDriftError": {
           "external_bases": [
             "Exception"
           ],
@@ -336,6 +357,32 @@
             "spcmnt",
             "weekday_oper_colse_hhmm",
             "weekday_oper_open_hhmm"
+          ]
+        },
+        "datagokr.models.PublicRecreationForest": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "aceptnc_co",
+            "admfee",
+            "ctprvn_nm",
+            "homepage_url",
+            "institution_nm",
+            "instt_code",
+            "instt_nm",
+            "latitude",
+            "longitude",
+            "main_fclty_nm",
+            "model_config",
+            "raw",
+            "rcrfrst_ar",
+            "rcrfrst_nm",
+            "rcrfrst_type",
+            "rdnmadr",
+            "reference_date",
+            "stayng_posbl_yn",
+            "telephone_number"
           ]
         },
         "datagokr.models.PublicRuralExperienceVillage": {
@@ -726,6 +773,18 @@
             "list"
           ]
         },
+        "datagokr.services.standard.RecreationForestService": {
+          "external_bases": [
+            "Generic"
+          ],
+          "members": [
+            "iter_all",
+            "iter_file_all",
+            "iter_file_pages",
+            "iter_pages",
+            "list"
+          ]
+        },
         "datagokr.services.standard.RuralExperienceVillageService": {
           "external_bases": [
             "Generic"
@@ -809,6 +868,7 @@
           "external_bases": [],
           "members": [
             "dataset_id",
+            "optional_fields",
             "required_columns",
             "table_name"
           ]
@@ -831,7 +891,7 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "52d108ab3aaa2fbcd459ab64989cca86dd0ae6a0"
+      "pinned_sha": "36df1618aefe3acb561fc6ddbee1dc8ac3803a22"
     },
     "python-khoa-api": {
       "classes": {

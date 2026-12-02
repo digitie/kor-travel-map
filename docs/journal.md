@@ -1,3 +1,19 @@
+## 2026-12-02 — 휴양림을 표준데이터 공개 파일로: krforest Open API 403(브랜치 `feat/krforest-recreation-file`)
+
+- 소유자 결정: `feature_place_krforest_recreation_forests`는 krforest Open API `tn_pubr_public_rcrfrst_api`(Map 운영 키·
+  라이브러리 키 모두 403 — 적재가 매번 실패) 대신 전국휴양림표준데이터 15013111 **포털 공개 파일**(서비스키 없음)을 쓴다.
+  다운로드는 python-datagokr-api PR#28(`recreation_forest`, `PublicRecreationForest`, 실측 컬럼표 검증 — 식별 키 휴양림명·시도명,
+  `INSTT_*`·관리기관명·면적은 형식 변경 검사 제외)이 맡는다 — `columList.json?pk=15013111` → `standard.json`(JSON, 테이블
+  `tn_pubr_public_rcrfrst_svc`), 2026-12-02 실측 186행. krforest의 "휴양림 파일 결합"은 국립 휴양림 예약·홍보 파일이라 다른 dataset이다.
+- 리뷰 2인 결정 반영(#28·#1606): 자연키 `휴양림명::시도명`을 정본화 — 시도는 지금 공식 이름(`core.venue_match.current_sido_name`,
+  판정은 `sido_family` 하나), 운영 상태 `(휴장)`·`(임시 미운영)`은 이름에서 떼어 `facility_info.operating_status`. 경상남도 도청(6480000)
+  재등록 행은 시군 행이 50 m 안·같은 시설 이름이면 뺀다(괄호 안 이름·포함 일치까지 — 괄호만 떼는 규칙은 15쌍 중 4쌍을 놓친다),
+  같은 키는 기준일 최신(도청 맨 뒤·같으면 원문 정렬 JSON). 방화동 두 시설은 시설이 달라 둘 다 둔다. 입장료 없음 표기는 화면 `무료`.
+- 부재 은퇴를 켰다(종전엔 없었다). 가드(10%)는 키 규칙 변경·의도한 거름이 만든 부재를 세지 않는다(`explains_absent`). prod(읽기
+  전용) 183개 대비 첫 run: 이어지는 키 159, 새 키 8, 은퇴 24 = 키 변경 9 + 도청 14 + 이름이 바뀐 `두루웰자연휴양림::강원도` 1.
+  값 변화: 전화·방문 안내가 처음 채워지고, 이어지는 키 중 `거제자연휴양림`만 구분 국유림→공유림(기준일 최신 행). 설계
+  `docs/etl/forest-feature-etl.md` §2.1(키 표), 후속 `T-KRFOREST-FILE-DEPLOY`. codegraph 색인은 SQLite I/O 오류로 grep으로 봤다.
+
 ## 2026-12-02 — ADR-136 휴게소 유가 연결(0615 표준 코드)·휴게소 정체(transport 키)·관측(#1604)
 
 - 원인: 휴게소↔유가가 `name::route::direction` 정확 일치라 운영 0건. 유가 `service_area_code2` = 0615 표준 코드(226/226).
