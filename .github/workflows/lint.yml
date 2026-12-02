@@ -47,6 +47,12 @@ jobs:
         # stdlib + git만 사용 — 패키지 설치 전에도 동작하지만 setup-python 뒤에 둔다.
         run: python scripts/check_prod_redaction.py
 
+      - name: provider 핀이 provider main에 머지된 커밋인지
+        # PR head SHA로 핀한 채 머지되면 provider PR이 rebase·squash되는 순간 그 커밋이 어느
+        # 브랜치에도 없게 된다. 각 핀이 github.com/digitie/<repo> main의 조상인지 본다(공개
+        # 저장소, 커밋 그래프만 받는다). exit 2(확인 불가)도 실패로 둔다 — 조용히 넘어가지 않는다.
+        run: python scripts/check_provider_pins_merged.py
+
       - name: Install package + dev extras
         run: |
           python -m pip install --upgrade pip

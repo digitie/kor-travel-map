@@ -2,10 +2,15 @@
 
 - krforest Open API 403으로 실패하던 휴양림 적재를 python-datagokr-api 공개 파일(15013111)로 옮기고, 리뷰 결정대로 자연키
   정본화(시도 지금 이름·운영 상태 분리)·도청 재등록 거름·같은 키 기준일 최신·부재 은퇴를 넣었다. 키 변경 9개. datagokr 핀은
-  **PR#28 head `c68b3f5`** — journal 같은 날, 설계 `forest-feature-etl.md` §2.1.
-- 다음: #1605 → #1604 머지 뒤 이 PR을 main 위로(아카이브 `journal-2026-11e.md`·색인·stub은 main 것을 쓰고 새 journal 항목만) →
-  datagokr #28 squash 머지 SHA로 재핀(pyproject·`ci.yml` datagokr 줄·`_provider_surface.json`을 스크립트로 재생성·provider-contract
-  §12·CHANGELOG) → CI green → 머지 → `T-KRFOREST-FILE-DEPLOY`.
+  PR#28 squash merge `36df161`(main) — journal 같은 날, 설계 `forest-feature-etl.md` §2.1. main(#1605)을 병합했다(아카이브
+  `journal-2026-11e.md`는 main 것).
+- 다음: (#1604가 먼저 머지되면 main 다시 병합) → CI green → 소유자 판단으로 머지 → `T-KRFOREST-FILE-DEPLOY`.
+
+## 2026-12-02 — 서울 책방 원천 호출을 `seoulgokr` 라이브러리로(브랜치 `refactor/seoul-bookstore-via-lib`, PR 열림)
+
+- provider PR(python-seoulgokr-api #2)은 머지됐고 Map은 main 머지 커밋 `dbfa7e6`으로 핀했다. Map PR #1605는 열려 있다
+  (머지·배포 안 함). journal 같은 날.
+- 다음: Map CI green → 머지 → 배포 뒤 `feature_place_datagokr_seoul_bookstores_job` 1회로 606건 안팎·신원 불변을 확인한다.
 
 ## 2026-12-02 — 위키백과 Wikipedia-API 범위 재검토 + 형식 변경 감지(브랜치 `refactor/wikipedia-via-lib`, PR 리뷰 대기)
 

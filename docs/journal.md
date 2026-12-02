@@ -14,6 +14,19 @@
   값 변화: 전화·방문 안내가 처음 채워지고, 이어지는 키 중 `거제자연휴양림`만 구분 국유림→공유림(기준일 최신 행). 설계
   `docs/etl/forest-feature-etl.md` §2.1(키 표), 후속 `T-KRFOREST-FILE-DEPLOY`. codegraph 색인은 SQLite I/O 오류로 grep으로 봤다.
 
+## 2026-12-02 — 서울 책방 원천 호출을 `seoulgokr` 라이브러리로(소유자 결정, PR 열림)
+
+- 소유자: 서울 열린데이터광장 호출은 python-seoulgokr-api를 쓴다. 라이브러리에 OA-21062(`TbSlibBookstoreInfo`)를 더했고
+  (provider PR#2: `iter_bookstore_pages`, 열 누락 `SeoulBookstoreSchemaError`, 총계 대조 `SeoulBookstoreSnapshotError`),
+  Map은 직접 HTTP·`RESULT.CODE`·`list_total_count`·행 정규화 코드를 지웠다. Map이 남긴 것은 빈 스냅샷 거절과 호출 경계 재시도다.
+- 원천 행(`SeoulBookstore.raw`)을 종전 dialect로 넘겨 feature 신원 불변. 요청 수는 httpx request hook이 센다(라이브러리 재시도 포함).
+- 행동 차이: 총계 전의 `INFO-200`·빈 페이지는 이제 실패(종전은 정상 종료로 봉인 가능), 열 누락은 run 실패, 연결 실패는 라이브러리 3회
+  뒤 Map 경계 1회 더. 배포 이름이 `seoulgokr`라 핀도 그 이름이다 — 핀 정규식 둘을 넓혔다. 핀은 PR#2 main 머지 커밋 `dbfa7e6`.
+- 리뷰 2인 반영: lib 내부 재시도 1(경계당 4시도), `ERROR-337` `failure_kind="quota"`, 계수 게이트 `"request"` hook만,
+  핀 머지 여부 lint(`check_provider_pins_merged.py`), 못 읽는 `git+` 의존 lint, `defusedxml` 핀. 운영 606행 전수: 12열·정수·수 좌표.
+- main(#1603) 병합 뒤 journal이 225,280 bytes를 넘어 §8에 따라 2026-11-22~23 절 6개를 `archive/journal-2026-11e.md`로
+  원문 그대로 옮겼다(상대 링크만 재기준화 — 역변환이 원 구간과 바이트 일치함을 확인).
+
 ## 2026-12-02 — 위키백과: Wikipedia-API 범위 재검토 + 원천 형식 변경 감지(브랜치 `refactor/wikipedia-via-lib`)
 
 - 소유자 지시 "위키백과 접근은 Wikipedia-API로". 확인 결과 `geosearch`·`extracts`는 이미 `AsyncWikipedia`다(#1587). 남은 직접 호출
@@ -1648,7 +1661,7 @@
 
 | 파일 | 기간 | 엔트리 | 크기 |
 | --- | --- | --- | --- |
-| [journal-2026-11e.md](archive/journal-2026-11e.md) | 2026-11-22 ~ 2026-11-23 | 6건 | 12316 bytes |
+| [journal-2026-11e.md](archive/journal-2026-11e.md) | 2026-11-22 ~ 2026-11-23 | 6건 | 12319 bytes |
 | [journal-2026-11d.md](archive/journal-2026-11d.md) | 2026-11-19 ~ 2026-11-21 | 11건 | 25019 bytes |
 | [journal-2026-11c.md](archive/journal-2026-11c.md) | 2026-11-18 ~ 2026-11-19 | 6건 | 16482 bytes |
 | [journal-2026-11b.md](archive/journal-2026-11b.md) | 2026-11-11 ~ 2026-11-18 | 26건 | 31542 bytes |

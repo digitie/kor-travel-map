@@ -16,7 +16,26 @@
 - 값 변화: 전화(`TELEPHONE_NUMBER`)와 방문 안내(주요시설·수용인원·입장료·숙박·기준일)가 처음으로 채워진다 — 옛 파서가
   명세와 다른 이름을 읽어 늘 비어 있었다. 입장료 없음 표기(`0`·`없음`·`무`·`0원`)는 화면에서 `무료`. `raw_data` 키 이름은
   종전 그대로. 자세히는 `docs/etl/forest-feature-etl.md` §2.1.
-- python-datagokr-api 핀은 PR#28 head(`c68b3f5`) — **main 머지 커밋으로 재핀해야 한다**. 이 핀은 PR#27(형식 변경 감지)도 들인다.
+- python-datagokr-api 핀 `36df161`(provider PR#28 squash merge commit). 이 핀은 PR#27(형식 변경 감지)도 들인다.
+
+## 2026-12-02 — 서울 책방(OA-21062) 원천 호출을 `seoulgokr` 라이브러리로
+
+- **CHANGED (dagster)**: `fetch_seoul_open_data_bookstores`가 `seoulgokr` public client(`iter_bookstore_pages`)를 쓴다.
+  Map 안의 직접 HTTP·`RESULT.CODE`·`list_total_count`·`row` 정규화 코드와 `SeoulOpenDataError`를 지웠다. 빈 스냅샷은
+  `SeoulBookstoreSnapshotEmpty`. 흘리는 행은 원천 행 그대로라 feature 신원은 바뀌지 않는다.
+- **CHANGED (행동)**: 총계 전의 `INFO-200`·빈 페이지, 순회 중 총계 변경은 이제 run 실패다(종전에는 잘린 스냅샷을 정상
+  종료로 봉인할 수 있었다). 열 누락은 `seoulgokr.SeoulBookstoreSchemaError`로 실패한다. 선언 총계 상한 초과는
+  `ProviderPaginationOverrun` 대신 `SeoulBookstoreSnapshotError`.
+- **ADDED (providers extra)**: `seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@dbfa7e6`(provider PR#2
+  main 머지 커밋). 배포 이름이 `seoulgokr`라서 provider 핀 정규식(표면 manifest 생성기·적합성 게이트)이 `python-`
+  접두가 아닌 이름도 읽는다. CI dagster 단계가 같은 핀을 설치한다. `upstream_transient`가 `seoulgokr.SeoulHttpError`
+  (연결 실패, `status_code=0`)를 일시 오류로 본다.
+- **CHANGED (리뷰 반영)**: seoulgokr config에 `max_retries=PROVIDER_CLIENT_INNER_RETRIES`(1) — 경계당 HTTP
+  4시도(lib 기본 2면 6시도). `ERROR-337`은 lib이 `failure_kind="quota"`를 붙여 기존 쿼터 판정이 step 재시도를
+  끈다. 계수 게이트는 `event_hooks={"request": [모듈 최상위 함수]}`만 읽는다. `defusedxml==0.7.1` constraints 핀.
+  CI 설치 단계 이름 `Install pinned provider libraries (replay golden · provider client tests)`.
+- **ADDED (lint)**: `scripts/check_provider_pins_merged.py` — provider 핀이 그 저장소 기본 브랜치의 조상인지
+  (PR head 핀 머지 차단, lint job). 핀 정규식이 못 읽는 root `git+` 의존과 세 게이트의 정규식 불일치도 lint가 막는다.
 
 ## 2026-12-02 — 위키백과 보조 안내: 원천 형식 변경 감지(Wikipedia-API 범위 재검토)
 

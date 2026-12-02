@@ -111,7 +111,7 @@ system
 | `kma_mid_forecast` | python-kma-api | 중기예보 |
 | `kma_weather_alerts` | python-kma-api | 특보 |
 | `mcst_<slug>` (13종) | python-mcst-api | 파일데이터 CSV 13종(`mcst_world_restaurants_csv`/`mcst_independent_bookstores_csv`/`mcst_children_bookstores_csv`/`mcst_used_bookstores_csv`/`mcst_golf_courses_status` 등, 컬럼 방언 4종). 메타표 `providers.mcst.MCST_FILE_DATASETS`. 제외 3종(`tourism_attractions_csv`/`recommended_travel_destinations_csv`/`public_libraries` — 기사형/통계)은 `MCST_EXCLUDED_FILE_DATASETS` + `docs/etl/mcst-feature-etl.md` §3 (#395 + T-223b) |
-| `datagokr_seoul_bookstores` | python-datagokr-api(레지스트리 신원) / **원천은 서울 열린데이터광장** | 서울특별시 책방(서점) 현황정보. 2026-09-18 data.go.kr odcloud가 404 `등록되지 않은 서비스 입니다`로 사라져 **원천만** OA-21062(`TbSlibBookstoreInfo`)로 옮겼다(2026-09-19, 라이브 606건). dataset_key·provider 이름은 provider_dataset row·operation key·봉인된 300 카탈로그가 쥐고 있어 바꾸지 않는다. 키도 별개다 — `SEOUL_OPEN_DATA_API_KEY`. 분기는 `dagster.provider_fetchers._FILE_DATA_SOURCE_OVERRIDES` |
+| `datagokr_seoul_bookstores` | python-datagokr-api(레지스트리 신원) / **원천은 서울 열린데이터광장** | 서울특별시 책방(서점) 현황정보. 2026-09-18 data.go.kr odcloud가 404 `등록되지 않은 서비스 입니다`로 사라져 **원천만** OA-21062(`TbSlibBookstoreInfo`)로 옮겼다(2026-09-19, 라이브 606건). dataset_key·provider 이름은 provider_dataset row·operation key·봉인된 300 카탈로그가 쥐고 있어 바꾸지 않는다. 키도 별개다 — `SEOUL_OPEN_DATA_API_KEY`. 분기는 `dagster.provider_fetchers._FILE_DATA_SOURCE_OVERRIDES`. 2026-12-02부터 호출·파싱은 `seoulgokr` public client(`iter_bookstore_pages`)가 소유한다 — 열 누락 drift·총계 불일치·200 안의 오류 코드는 라이브러리 오류로 run을 실패시키고, Map은 원천 행(`SeoulBookstore.raw`)을 종전 dialect로 넘긴다(feature 신원 불변) |
 | `datagokr_gyeonggi_muslim_friendly_restaurants` | python-datagokr-api | 경기도 무슬림 친화 음식점 fileData |
 | `datagokr_ansan_world_restaurants` | python-datagokr-api | 안산 세계맛집(다문화 세계음식점) fileData |
 | `datagokr_jeju_local_restaurants` | python-datagokr-api | 제주 향토음식점 지정 현황 fileData |
@@ -199,6 +199,7 @@ fileData/특화거리 source는 `feature.curated_source_rules`의 기본 후보�
 | python-kasi-api | (calendar) | (system) | 주 1회 | 공휴일/달력 (PinVi utility) |
 | python-datagokr-api (data.go.kr-standard/fileData) | event, place, route | primary | 표준데이터별 / fileData별 | 표준데이터 9종(공개 파일 8 — 휴양림은 `krforest_recreation_forests` 신원으로 적재) + curated fileData 4종. 본 lib에서 직접 사용 (ADR-042/T-223b) — 위 첫 행 참조 |
 | python-mcst-api | place | primary | 주 (파일데이터 CSV) | keyless 파일 다운로드(#395). 세계음식점/서점류/레저·캠핑/미디어 촬영지/골프장 등 13 dataset — MOIS dedup pair는 실데이터 확인 후 (`docs/etl/mcst-feature-etl.md` §7) |
+| seoulgokr (python-seoulgokr-api) | place | primary | 월 1회 | 서울 책방 OA-21062 하나. dataset_key·provider 신원은 `python-datagokr-api`/`datagokr_seoul_bookstores` 그대로(위 fileData 행) — 원천 호출만 이 lib |
 | kakao-local-api | place | enrichment | on-demand | 전화번호 보강 |
 | naver-search-api | place | enrichment | on-demand | 전화번호 보강 |
 | google-places-api-new | place | enrichment | on-demand | 전화번호 보강 (Text Search New) |
@@ -467,7 +468,7 @@ def test_no_provider_wrapper_classes():
 |----------|--------------|-----------------|---------|------|
 | python-kraddr-base | **제거** | — | — | ADR-041 (PR#37) 흡수 완료. archive 후보 |
 | kor-travel-geo | REST 서비스(직접 의존 없음) | `KorTravelGeoRestClient` + `ReverseGeocoder`/`AddressGeocoder` 콜러블 | PR#90/#123 | on-demand geocoder. 최신 로컬 FastAPI 포트 `12501` 기준 |
-| python-datagokr-api | `@c68b3f5` | `CulturalFestivalItem` (PR#34, #374 재정렬) + `PublicSpecialStreetItem` + `PublicTraditionalMarketItem`(#1459) + `PublicCityParkItem`·`PublicRuralExperienceVillageItem`(ADR-132) + `krforest.RecreationForestItem`(→ `PublicRecreationForest`) + fileData raw 변환 | PR#34, provider PR#10·PR#26·PR#28 | ADR-042 1차 축제 source. `c68b3f5`(2026-12-02, provider PR#28 **head — main 머지 커밋으로 재핀 필수**): 전국휴양림표준데이터(15013111) 공개 파일 `recreation_forest`(식별 키 휴양림명·시도명, `INSTT_*`·관리기관명·면적은 형식 변경 검사 제외) — `krforest_recreation_forests`의 원천(Open API 403). 이 핀은 PR#27(형식 변경 감지 — 검증된 공개 파일 표는 키가 사라지면 `SchemaDriftError`)도 들인다. `52d108a`(PR#26 merge commit, PR head `c62a335`과 트리 동일): 도시공원·농어촌체험휴양마을 공개 파일, 관광지 자유 표기 관대화. `26a5be3`: 주차장 시간 필드 분수값 float(provider #6, T-212e). `1967fb6`: 주차장 요금/수치 int 필드 관용 파싱. `48e458b`: T-223b fileData 4종 + 전국지역특화거리 service/model. `b8f1254`: 공용 pagination 헬퍼 추출 — **종료 조건에서 `reached_known_end` 가드가 빠지고 행 단위 `except ValidationError: continue`가 들어와** 기형 행 하나가 목록을 조용히 끊을 수 있었다. `fd099b2` **상향(2026-09-11, PR#16)**: 짧은 페이지 종료를 declared total로 조건화해 그 퇴화를 닫았다(total이 없으면 멈추지 않고 빈 페이지를 기다린다). Map의 `_iter_datagokr_standard` 우회는 **그대로 둔다** — 방어는 중복이어도 좋다 |
+| python-datagokr-api | `@36df161` | `CulturalFestivalItem` (PR#34, #374 재정렬) + `PublicSpecialStreetItem` + `PublicTraditionalMarketItem`(#1459) + `PublicCityParkItem`·`PublicRuralExperienceVillageItem`(ADR-132) + `krforest.RecreationForestItem`(→ `PublicRecreationForest`) + fileData raw 변환 | PR#34, provider PR#10·PR#26·PR#28 | ADR-042 1차 축제 source. `36df161`(2026-12-02, provider PR#28 squash merge commit — PR head `c68b3f5`와 트리 동일): 전국휴양림표준데이터(15013111) 공개 파일 `recreation_forest`(식별 키 휴양림명·시도명, `INSTT_*`·관리기관명·면적은 형식 변경 검사 제외) — `krforest_recreation_forests`의 원천(Open API 403). 이 핀은 PR#27(형식 변경 감지 — 검증된 공개 파일 표는 키가 사라지면 `SchemaDriftError`)도 들인다. `52d108a`(PR#26 merge commit, PR head `c62a335`과 트리 동일): 도시공원·농어촌체험휴양마을 공개 파일, 관광지 자유 표기 관대화. `26a5be3`: 주차장 시간 필드 분수값 float(provider #6, T-212e). `1967fb6`: 주차장 요금/수치 int 필드 관용 파싱. `48e458b`: T-223b fileData 4종 + 전국지역특화거리 service/model. `b8f1254`: 공용 pagination 헬퍼 추출 — **종료 조건에서 `reached_known_end` 가드가 빠지고 행 단위 `except ValidationError: continue`가 들어와** 기형 행 하나가 목록을 조용히 끊을 수 있었다. `fd099b2` **상향(2026-09-11, PR#16)**: 짧은 페이지 종료를 declared total로 조건화해 그 퇴화를 닫았다(total이 없으면 멈추지 않고 빈 페이지를 기다린다). Map의 `_iter_datagokr_standard` 우회는 **그대로 둔다** — 방어는 중복이어도 좋다 |
 | python-kma-api | **제거** | — | — | ADR-104/105(2026-10-01). Map은 KMA를 부르지도 읽지도 않는다 — kor-travel-weather가 소유한다. Dagster 경로(ADR-104)·변환 Protocol·weather 적재(ADR-105)가 사라진 뒤 핀 `@4ac9a32`와 표면 manifest 항목도 걷어냈다. 이력은 git과 ADR-010/104/105 |
 | python-airkorea-api | **제거** | — | — | ADR-105(2026-10-01). 대기질은 kor-travel-weather가 소유한다. 핀 `@fc5c009`와 표면 manifest 항목을 걷어냈다 |
 | python-khoa-api | `@38a2b74` | (후속 PR) | PR#8 | 해수욕장·해양 지수. snake_case live row 파싱 정정(khoa#5/PR#6, #378 pin bump). `3314f68`: **asyncio 전용 전환(provider PR#13)** — sync `oceans_beach_info()`/`close()` 제거. Map `fetch_khoa_beaches`가 async generator로 이동하고 `aoceans_beach_info`/`aclose`를 쓴다. `20c7207`: `serviceKey`를 보내는 ODMI·해수욕장정보 기본 URL을 HTTPS로 전환(provider PR#8, T-VN-H45 후속). C03에서 46개 ODMI catalog에 notice event/model이 없음을 확인해 coastal notice 계획 폐기 |
@@ -482,6 +483,7 @@ def test_no_provider_wrapper_classes():
 | python-kasi-api | placeholder | (Sprint 4 PR) | — | KASI 영업주기 |
 | Wikipedia-API (PyPI) | `==0.16.0` (Dagster 패키지) | 없음 — 응답을 `providers.wikipedia` dataclass로 받는다 | ADR-131 | 위키백과 보조 안내(`geosearch`·`extracts`). MIT, 라이브러리가 정확히 요구하는 `httpx==0.28.1`·`tenacity==9.1.4`·`click==8.5.0`을 constraints에도 핀. `py.typed` 없음(mypy override). 재시도는 끄고(`max_retries=0`) Map이 `Retry-After`를 그대로 지킨다. Wikidata `wbgetentities`·판 상태 `prop=info|revisions`는 직접 호출 |
 | python-mcst-api | `@00a78df` | slug 메타표 13종 + 방언 4종 + `parse_kcisa_coordinates` (#395/T-223b) | T-220a~c → #395 재배선, provider PR#11 | CSV 파일 다운로드 주경로(keyless `FileDataClient`, provider #6/#7/#9). 적재 13 + 제외 3(기사형/통계 — `MCST_EXCLUDED_FILE_DATASETS`). `c011f6e`: 중고서점 OpenAPI/CSV 보강. asset 1종(slug별 분리 적재). `0f5a8fe`(2026-09-19): 아동서점 CSV 원천이 fileDataNo 282→484로 이동(provider PR#19). dedup pair는 실데이터 확인 후 등록 검토(`docs/etl/mcst-feature-etl.md` §7) |
+| seoulgokr | `@dbfa7e6` | 없음 — 원천 행(`SeoulBookstore.raw`)을 `datagokr_file_data` dialect로 넘긴다 | provider PR#2 | 서울 열린데이터광장. 저장소 `python-seoulgokr-api`, **배포 이름 `seoulgokr`**(핀도 그 이름이다). 서울 책방 OA-21062(`TbSlibBookstoreInfo`) — `iter_bookstore_pages`가 받은 행 수로 전진하며 첫 페이지 `list_total_count`와 대조(`SeoulBookstoreSnapshotError`), 열 누락은 `SeoulBookstoreSchemaError`. `dbfa7e6`은 PR#2(#3 drift guard 위) main 머지 커밋. 8088 포트에 TLS가 없어 `allow_insecure_http=True`를 명시한다 |
 
 **상향 보류였던 핀 — 2026-09-11 해소.** 아래 두 건은 provider HEAD가 Map에 회귀를
 일으켜 의도적으로 올리지 않던 것이고, `T-VN-39-PROVIDER-PAGINATION`이 **upstream에서**
@@ -499,7 +501,10 @@ def test_no_provider_wrapper_classes():
 `krforest`·`visitkorea`는 같은 감사를 받았으나 `page.has_next_page`(total 유래 술어)로 끝내므로 안전함을 확인했다.
 
 **최신 sha 갱신 절차**:
-1. provider 저장소에서 안정 commit sha 확인 (사용자 모니터링).
+1. provider 저장소에서 안정 commit sha 확인 (사용자 모니터링). **provider 기본 브랜치에 머지된 커밋만**
+   핀한다 — PR head 핀은 lint job의 `scripts/check_provider_pins_merged.py`(`git merge-base --is-ancestor`,
+   원격 `HEAD` 기준)가 막는다. 핀은 `<dist> @ git+https://github.com/digitie/<repo>.git@<40자 SHA>` 모양이어야
+   하고, 이 모양이 아닌 root `git+` 의존은 `test_every_root_git_dependency_is_read_as_a_pin`이 막는다.
 2. `pyproject.toml` `[providers]` extra의 해당 라인 주석에 sha 박음.
 3. **`python scripts/generate_provider_surface_manifest.py`로 표면 manifest 재생성.**
    `tests/lint/test_provider_protocol_conformance.py`가 manifest 핀과 `pyproject.toml`

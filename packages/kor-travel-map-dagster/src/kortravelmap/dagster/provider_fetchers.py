@@ -103,7 +103,6 @@ from sqlalchemy.orm import Session
 from . import upstream_retry
 from .provider_pagination import (
     ProviderPage,
-    ProviderPaginationOverrun,
     aiter_paginated_items,
 )
 from .quota_exhaustion import quota_exhaustion_cause
@@ -125,7 +124,7 @@ logger의 WARNING 이상을 Dagster event stream으로 결선한다."""
 
 __all__ = [
     "ProviderCredentialMissing",
-    "SeoulOpenDataError",
+    "SeoulBookstoreSnapshotEmpty",
     "provider_call_retry_budget",
     "provider_call_with_retry",
     "fetch_datagokr_file_data_records",
@@ -2040,55 +2039,57 @@ def without_representative_name(record: Any) -> Any:
     return dataclasses.replace(record, **update)
 
 
-#: 서울 열린데이터광장 OpenAPI base. **https가 없다** — 8088 포트는 TLS를 받지
-#: 않는다(2026-09-19 실측: curl 35 SSL connect error). 인증키가 경로에 실려
-#: 평문으로 나간다는 뜻이고, 그래서 이 키는 **읽기 전용 공개데이터 전용**으로만
-#: 쓴다. data.go.kr 키를 여기 재사용하지 않는 이유이기도 하다.
-_SEOUL_OPEN_DATA_BASE_URL: Final = "http://openapi.seoul.go.kr:8088"
-
-#: 서울 책방(서점) 현황정보 OA-21062의 서비스명.
-_SEOUL_BOOKSTORE_SERVICE: Final = "TbSlibBookstoreInfo"
-
-#: 한 요청의 행 수. 포털이 1000을 넘기면 ``ERROR-336``으로 거절한다.
-_SEOUL_OPEN_DATA_PAGE_SIZE: Final = 1_000
-
-#: 2026-09-19 실측 총 행 수(`list_total_count`). 상한이 이 값보다 충분히 큰지
-#: 검사가 대조한다 — 상한을 실측에 붙여 두면 원천이 조금만 늘어도 잘린다.
+#: 서울 책방 전량 순회의 선언 총계 상한. 2026-09-19 실측 총계(`list_total_count`)
+#: 606건의 30배가 넘는다 — 무한 순회·비정상 총계 차단용이지 수집량 조절 손잡이가
+#: 아니다. 총계가 이 값을 넘으면 ``seoulgokr.SeoulBookstoreSnapshotError``로 실패한다.
 _SEOUL_BOOKSTORE_DECLARED_ROWS: Final = 606
+_SEOUL_BOOKSTORE_MAX_ITEMS: Final = 20_000
 
-#: 페이지 상한. 1000행 x 20 = 20,000행으로 실측(606)의 30배가 넘는다.
-#: 상한은 무한 루프 차단용이지 수집량 조절 손잡이가 아니다.
-_SEOUL_OPEN_DATA_MAX_PAGES: Final = 20
+#: 한 요청의 행 수(포털 상한 1000, 넘기면 ``ERROR-336``). 재시도 예산 비례 기준인
+#: 예상 호출 수를 여기서 유도한다.
+_SEOUL_OPEN_DATA_PAGE_SIZE: Final = 1_000
+_SEOUL_BOOKSTORE_EXPECTED_CALLS: Final = _SEOUL_BOOKSTORE_MAX_ITEMS // _SEOUL_OPEN_DATA_PAGE_SIZE
 
-#: 정상 응답 코드와 "더 없음" 코드.
-_SEOUL_OK_CODE: Final = "INFO-000"
-_SEOUL_NO_DATA_CODE: Final = "INFO-200"
+#: 공용 client의 요청 timeout(초). 라이브러리 기본 10초는 1000행 페이지에 빠듯하다.
+_SEOUL_OPEN_DATA_TIMEOUT_SECONDS: Final = 60.0
 
 
-class SeoulOpenDataError(RuntimeError):
-    """서울 열린데이터광장이 데이터 대신 오류를 돌려줬다.
+class SeoulBookstoreSnapshotEmpty(RuntimeError):
+    """서울 책방 전량 순회가 0건으로 끝났다 — 정상 종료가 아니라 수집 실패다.
 
-    이 포털은 **오류도 HTTP 200으로 준다.** 게다가 ``json``을 요청해도 인증 실패는
-    XML(``<RESULT><CODE>INFO-100</CODE>``)로 온다(2026-09-19 실측). 상태 코드나
-    파싱 성공으로 판정하면 조용히 0건이 되므로 본문의 ``RESULT.CODE``를 본다.
-
-    HTTP 오류면 ``status_code``를 싣는다 — 호출 단위 재시도가 5xx만 다시 부르도록.
+    이 fetcher가 흘리는 행은 ``authoritative_snapshot_complete=True``로 봉인된다.
+    조용한 0건은 그 dataset의 sync cursor를 전진시켜 수집 실패를 신선한 성공으로
+    위장한다. 저장소 공통 페이지네이터의 ``first_page_end_of_pages_is_failure``와
+    같은 규칙이다. 첫 요청이 ``INFO-200``(데이터 없음)이어도 여기로 온다 — 전량이
+    사라졌거나 서비스명이 바뀐 것이다.
     """
-
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
-        super().__init__(message)
-        self.status_code = status_code
 
 
 async def fetch_seoul_open_data_bookstores(
     settings: KorTravelMapSettings,
 ) -> AsyncIterator[Any]:
-    """서울 책방(OA-21062) row를 서울 열린데이터광장에서 stream한다.
+    """서울 책방(OA-21062) row를 ``python-seoulgokr-api`` public client로 받는다.
 
     종전 원천인 data.go.kr odcloud 자동변환 API는 2026-09-18 기준
-    **404 ``등록되지 않은 서비스 입니다``**로 사라졌다(날조한 데이터셋 번호와 같은
-    응답이고 swagger 네임스페이스도 404다). 활용신청으로 되살릴 수 있는 종류가
-    아니라 원천 자체를 옮긴다.
+    **404 ``등록되지 않은 서비스 입니다``**로 사라졌다. 원천을 서울 열린데이터광장
+    ``TbSlibBookstoreInfo``로 옮겼고, 그 호출·파싱은 라이브러리가 소유한다(ADR-006 —
+    adapter 없이 client 직접 사용). 라이브러리가 지는 것:
+
+    - HTTP 200 안의 오류 코드(``ERROR-*``·``json`` 요청에 XML로 오는 인증 실패
+      ``INFO-100``) → ``SeoulUpstreamError``. 조용한 0건이 되지 않는다.
+    - 열 누락(schema drift) → ``SeoulBookstoreSchemaError``. ``None``으로 채우지 않는다.
+    - 받은 행 수로 페이지 전진, 첫 페이지 ``list_total_count``와 대조(총계 변경·조기
+      종료·초과·상한 초과) → ``SeoulBookstoreSnapshotError``.
+    - 인증키는 URL **경로**에 실린다. 예외·provenance의 URL은 라이브러리가 지운다.
+
+    Map이 지는 것은 빈 스냅샷 거절(:class:`SeoulBookstoreSnapshotEmpty`)과 호출 경계
+    재시도다. 재시도 단위는 전량 순회 하나다 — 라이브러리 순회를 중간부터 이어 받을
+    수단이 없고, 전량이 1페이지(606건)라 다시 받아도 싸다.
+
+    행은 라이브러리가 보존한 **원천 행 그대로**(``SeoulBookstore.raw``)를 흘린다.
+    자연키(``STORE_SEQ_NO``)·주소·좌표 해석은 종전대로
+    :mod:`kortravelmap.providers.datagokr_file_data` dialect가 한다 — feature 신원이
+    바뀌지 않는다.
     """
     secret = settings.seoul_open_data_api_key
     if secret is None:
@@ -2097,146 +2098,65 @@ async def fetch_seoul_open_data_bookstores(
             "(source SEOUL_OPEN_DATA_API_KEY)가 필요하다. data.go.kr 키와 **다른 "
             "포털의 키**라 DATA_GO_KR_SERVICE_KEY로는 호출되지 않는다."
         )
-    api_key = secret.get_secret_value()
-
-    start = 1
-    pages = 0
-    budget = provider_call_retry_budget(settings, expected_calls=_SEOUL_OPEN_DATA_MAX_PAGES)
-    async with httpx.AsyncClient(
-        base_url=_SEOUL_OPEN_DATA_BASE_URL, timeout=60.0
-    ) as client:
-        while True:
-            if pages >= _SEOUL_OPEN_DATA_MAX_PAGES:
-                raise ProviderPaginationOverrun(
-                    f"서울 책방 page 상한 {_SEOUL_OPEN_DATA_MAX_PAGES}를 넘겼다 "
-                    f"(수신 {start - 1}건, 선언 {_SEOUL_BOOKSTORE_DECLARED_ROWS})"
-                )
-            end = start + _SEOUL_OPEN_DATA_PAGE_SIZE - 1
-
-            async def _get_rows(start: int = start, end: int = end) -> httpx.Response:
-                response = await client.get(
-                    f"/{api_key}/json/{_SEOUL_BOOKSTORE_SERVICE}/{start}/{end}/"
-                )
-                _raise_seoul_status(response)
-                return response
-
-            # label에 경로를 넣지 않는다 — 인증키가 경로에 있다. 첫 시도는 여기서,
-            # 재시도는 `count_retries`가 센다.
-            note_upstream_request()
-            response = await provider_call_with_retry(
-                _get_rows,
-                label=f"서울 책방 rows {start}-{end}",
-                budget=budget,
-                count_retries=True,
-            )
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                # json을 요청했는데 XML이 왔다 = 인증 실패. 본문을 그대로 싣지
-                # 않는다 — 키가 경로에 있어 에코될 수 있다.
-                raise SeoulOpenDataError(
-                    "서울 열린데이터광장이 JSON이 아닌 응답을 줬다(인증 실패 시 "
-                    f"XML로 온다): {type(exc).__name__}"
-                ) from None
-            if not isinstance(payload, dict):
-                raise SeoulOpenDataError("서울 열린데이터광장 응답이 JSON object가 아니다.")
-
-            envelope = payload.get(_SEOUL_BOOKSTORE_SERVICE)
-            if not isinstance(envelope, dict):
-                # 범위를 넘기면 서비스 봉투 없이 RESULT만 온다.
-                code = _seoul_result_code(payload)
-                _stop_or_fail_seoul(code, first_page=pages == 0)
-                return
-
-            code = _seoul_result_code(envelope)
-            if code != _SEOUL_OK_CODE:
-                _stop_or_fail_seoul(code, first_page=pages == 0)
-                return
-
-            rows = _seoul_rows(envelope)
-            if not rows:
-                if pages == 0:
-                    # **첫 페이지 0건은 종료가 아니라 실패다.** 이 fetcher가 흘리는
-                    # 행은 `authoritative_snapshot_complete=True`로 봉인되므로,
-                    # 조용한 0건은 그 dataset의 sync cursor를 전진시켜 수집 실패를
-                    # 신선한 성공으로 위장한다. 저장소 공통 페이지네이터의
-                    # `first_page_end_of_pages_is_failure`와 같은 규칙이다.
-                    raise SeoulOpenDataError(
-                        "서울 책방 첫 페이지가 0건이다 — 정상 응답 코드라도 전량이 "
-                        "비었다면 수집 실패로 본다(빈 스냅샷을 권위로 봉인하면 "
-                        "수집 실패가 신선한 성공으로 보인다)."
-                    )
-                return
-            for row in rows:
-                yield row
-
-            pages += 1
-            start += len(rows)
-            total = envelope.get("list_total_count")
-            # 총계를 **신뢰하되 검증한다** — 총계가 없거나 이상하면 빈 페이지가
-            # 나올 때까지 돈다(상한이 그것을 막는다).
-            if isinstance(total, int) and start > total:
-                return
-
-
-def _raise_seoul_status(response: httpx.Response) -> None:
-    """HTTP 오류를 **키 없는** 예외로 바꾼다.
-
-    ``response.raise_for_status()``가 만드는 ``httpx.HTTPStatusError``의 메시지는
-    요청 URL 전체를 담는다. 이 포털은 인증키를 **경로**에 받으므로 그 메시지가
-    Dagster step-failure 이벤트와 compute log에 키를 평문으로 남긴다
-    (큐 경로는 ``raise ProviderDatasetRefreshFailure(...) from exc``로 체인까지
-    보존한다). 형제 라이브러리 ``python-datagokr-api``가 같은 이유로
-    ``copy_remove_param("serviceKey") + from None``을 쓴다 — 여기도 같은 규범을
-    따른다. 상태 코드만 싣고 체인을 끊는다.
-    """
-
-    if response.is_success:
-        return
-    raise SeoulOpenDataError(
-        f"서울 열린데이터광장이 HTTP {response.status_code}를 줬다 "
-        "(URL은 싣지 않는다 — 인증키가 경로에 있다).",
-        status_code=response.status_code,
+    seoulgokr = cast(Any, importlib.import_module("seoulgokr"))
+    # 키를 config에 명시로 넘긴다 — 라이브러리 ``from_env``는 data.go.kr 키 별칭까지
+    # fallback으로 읽는데, 그 키를 평문 http 경로에 싣지 않기 위해서다.
+    # **https가 없다** — 8088 포트는 TLS를 받지 않는다(2026-09-19 실측: curl 35 SSL
+    # connect error). 그래서 라이브러리 기본 차단을 여기서 명시로 푼다. 키가 평문으로
+    # 나가므로 이 키는 읽기 전용 공개데이터 전용으로만 쓴다.
+    config = seoulgokr.SeoulOpenDataConfig(
+        api_key=secret,
+        allow_insecure_http=True,
+        timeout_seconds=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
+        # 재시도 층을 곱하지 않는다 — lib 내부 1회 x Map 경계 2회 = 경계당 HTTP 4시도
+        # (다른 provider client와 같은 규약, `upstream_retry.PROVIDER_CLIENT_INNER_RETRIES`).
+        max_retries=upstream_retry.PROVIDER_CLIENT_INNER_RETRIES,
     )
-
-
-def _stop_or_fail_seoul(code: str, *, first_page: bool) -> None:
-    """``INFO-200``은 종료, 나머지는 실패. 단 **첫 페이지 0건은 실패다.**"""
-
-    if code == _SEOUL_NO_DATA_CODE and not first_page:
-        return
-    if code == _SEOUL_NO_DATA_CODE:
-        raise SeoulOpenDataError(
-            "서울 책방 첫 요청이 INFO-200(데이터 없음)이다 — 전량이 사라졌거나 "
-            "서비스명이 바뀐 것이지 정상 종료가 아니다."
+    rows = await provider_call_with_retry(
+        partial(_collect_seoul_bookstores, seoulgokr, config),
+        # label에 경로를 넣지 않는다 — 인증키가 경로에 있다.
+        label="서울 책방 전량(OA-21062)",
+        budget=provider_call_retry_budget(
+            settings, expected_calls=_SEOUL_BOOKSTORE_EXPECTED_CALLS
+        ),
+    )
+    if not rows:
+        raise SeoulBookstoreSnapshotEmpty(
+            "서울 책방 전량 순회가 0건이다 — 정상 응답 코드라도 전량이 비었다면 수집 "
+            "실패로 본다(빈 스냅샷을 권위로 봉인하면 수집 실패가 신선한 성공으로 보인다)."
         )
-    raise SeoulOpenDataError(f"서울 열린데이터광장 오류: {code}")
+    for row in rows:
+        yield row
 
 
-def _seoul_rows(envelope: Mapping[str, Any]) -> list[Any]:
-    """``row``를 리스트로 정규화한다.
+async def _note_seoul_open_data_request(_request: httpx.Request) -> None:
+    """httpx request hook — 실제로 나간 시도 하나를 센다."""
 
-    이 포털은 행이 하나일 때 list가 아니라 object 하나를 주는 서비스가 있다.
-    그 모양을 list가 아니라고 버리면 **1건짜리 응답이 0건으로 보인다** — 위의
-    첫 페이지 가드와 합쳐지면 실패로 끝나므로 조용하지는 않지만, 애초에 틀린
-    판정이다.
+    note_upstream_request()
+
+
+async def _collect_seoul_bookstores(seoulgokr: Any, config: Any) -> list[dict[str, Any]]:
+    """전량 순회 한 번 — 완주해야만 행을 돌려준다(중간 실패면 아무것도 흘리지 않는다).
+
+    요청 수는 httpx request hook(:func:`_note_seoul_open_data_request`)이 센다. 라이브러리
+    안의 재시도와 실패한 시도까지 실제로 나간 요청 하나하나가 잡힌다(페이지 수로 세면
+    재시도와 실패가 빠진다).
     """
 
-    rows = envelope.get("row")
-    if isinstance(rows, Mapping):
-        return [rows]
-    if isinstance(rows, list):
-        return rows
-    return []
-
-
-def _seoul_result_code(payload: Mapping[str, Any]) -> str:
-    result = payload.get("RESULT")
-    if isinstance(result, Mapping):
-        code = result.get("CODE")
-        if isinstance(code, str):
-            return code
-    return "UNKNOWN"
+    rows: list[dict[str, Any]] = []
+    async with (
+        httpx.AsyncClient(
+            timeout=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
+            headers={"User-Agent": config.user_agent},
+            event_hooks={"request": [_note_seoul_open_data_request]},
+        ) as http_client,
+        seoulgokr.SeoulOpenDataClient(config=config, http_client=http_client) as client,
+    ):
+        async for page in client.iter_bookstore_pages(
+            page_size=_SEOUL_OPEN_DATA_PAGE_SIZE, max_items=_SEOUL_BOOKSTORE_MAX_ITEMS
+        ):
+            rows.extend(dict(item.raw) for item in page.items)
+    return rows
 
 
 #: odcloud를 떠난 dataset → 대체 원천 fetcher.

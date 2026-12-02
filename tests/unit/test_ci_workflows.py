@@ -190,6 +190,13 @@ def test_branch_protection_runbook_tracks_t203_required_checks() -> None:
     assert "path filter를 제거" in runbook
 
 
+#: CI unit job에서 provider 라이브러리 핀을 설치하는 단계. replay golden(datagokr·visitkorea)과
+#: 실제 provider client로 도는 시험(mcst·seoulgokr)이 이 단계에 기댄다.
+_PROVIDER_INSTALL_STEP = (
+    "Install pinned provider libraries (replay golden · provider client tests)"
+)
+
+
 @pytest.mark.unit
 def test_dagster_job_installs_the_pinned_datagokr_for_the_replay_golden() -> None:
     """T-GR-08 replay golden은 provider 실모델이 있어야 돈다 — CI dagster job이 pyproject와 **같은
@@ -197,7 +204,7 @@ def test_dagster_job_installs_the_pinned_datagokr_for_the_replay_golden() -> Non
     pin = re.compile(
         r"python-datagokr-api @ git\+https://github\.com/digitie/python-datagokr-api\.git@[0-9a-f]{40}"
     )
-    name = "Install python-datagokr-api (replay golden only)"
+    name = _PROVIDER_INSTALL_STEP
     pyproject = pin.findall(_read("pyproject.toml"))
     workflow = yaml.safe_load(_read(".github/workflows/ci.yml"))
     by_name = _steps_by_name(workflow["jobs"]["unit"])
@@ -216,9 +223,37 @@ def test_dagster_job_installs_the_pinned_visitkorea_for_the_replay_golden() -> N
     pin = re.compile(
         r"python-visitkorea-api @ git\+https://github\.com/digitie/python-visitkorea-api\.git@[0-9a-f]{40}"
     )
-    name = "Install python-datagokr-api (replay golden only)"
+    name = _PROVIDER_INSTALL_STEP
     pyproject = pin.findall(_read("pyproject.toml"))
     workflow = yaml.safe_load(_read(".github/workflows/ci.yml"))
     by_name = _steps_by_name(workflow["jobs"]["unit"])
     assert len(pyproject) == 1
     assert pin.findall(by_name[name]["run"]) == pyproject
+
+
+@pytest.mark.unit
+def test_dagster_job_installs_the_pinned_seoulgokr_for_the_bookstore_fetcher() -> None:
+    """서울 책방 fetcher 테스트는 실제 ``seoulgokr`` client를 MockTransport로 돈다.
+
+    설치가 빠지면 그 테스트는 ``importorskip``으로 조용히 건너뛴다 — 그래서 CI가 pyproject와
+    **같은 핀**을 dagster 테스트 전에 설치하는지 여기서 고정한다."""
+    pin = re.compile(
+        r"seoulgokr @ git\+https://github\.com/digitie/python-seoulgokr-api\.git@[0-9a-f]{40}"
+    )
+    name = _PROVIDER_INSTALL_STEP
+    pyproject = pin.findall(_read("pyproject.toml"))
+    workflow = yaml.safe_load(_read(".github/workflows/ci.yml"))
+    by_name = _steps_by_name(workflow["jobs"]["unit"])
+    steps = list(by_name)
+    assert len(pyproject) == 1
+    assert pin.findall(by_name[name]["run"]) == pyproject
+    assert steps.index(name) < steps.index("Run kor-travel-map-dagster unit tests")
+
+
+@pytest.mark.unit
+def test_lint_job_refuses_provider_pins_not_merged_upstream() -> None:
+    """PR head SHA 핀이 머지되지 않게 lint job이 머지 여부를 확인한다."""
+
+    workflow = yaml.safe_load(_read(".github/workflows/lint.yml"))
+    runs = [step.get("run", "") for step in workflow["jobs"]["lint"]["steps"]]
+    assert any("python scripts/check_provider_pins_merged.py" in run for run in runs)

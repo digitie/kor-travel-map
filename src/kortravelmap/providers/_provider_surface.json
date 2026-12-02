@@ -891,7 +891,7 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "c68b3f56621075e9ee5b45e5dd04bfbd4f28f230"
+      "pinned_sha": "36df1618aefe3acb561fc6ddbee1dc8ac3803a22"
     },
     "python-khoa-api": {
       "classes": {
@@ -4416,7 +4416,8 @@
     }
   },
   "providers_without_protocols": {
-    "python-mcst-api": "``providers/mcst.py``는 typed 모델이 아니라 CSV row(``Mapping[str, Any]``)를 받는다. 결박할 ``Protocol``이 없으므로 표면 대조 대상이 아니다 — 이 경계의 취약점은 모델 속성이 아니라 CSV 컬럼 이름이다."
+    "python-mcst-api": "``providers/mcst.py``는 typed 모델이 아니라 CSV row(``Mapping[str, Any]``)를 받는다. 결박할 ``Protocol``이 없으므로 표면 대조 대상이 아니다 — 이 경계의 취약점은 모델 속성이 아니라 CSV 컬럼 이름이다.",
+    "seoulgokr": "서울 책방 fetcher는 typed ``SeoulBookstore``의 속성이 아니라 ``raw`` 원천 행(``Mapping[str, Any]``)을 ``providers/datagokr_file_data.py`` dialect로 넘긴다. 결박할 ``Protocol``이 없다 — 열 누락은 라이브러리의 ``SeoulBookstoreSchemaError``가 거절한다."
   },
   "version": 1
 }
