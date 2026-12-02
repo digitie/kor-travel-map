@@ -1,6 +1,6 @@
 # ADR — Architecture Decision Records
 
-`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-136.**
+`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-137.**
 
 ## 규약 — ADR에 쓰는 것과 쓰지 않는 것
 
@@ -139,6 +139,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-133](133-representative-source-owns-base-fields.md) | 다중 원천 Feature의 base field는 대표 원천만 쓰고, 다른 원천의 관측은 원천별로 보존해 대표가 바뀌면 다시 투영한다 | proposed | [representative-source-base-fields.md](../architecture/representative-source-base-fields.md) |
 | [ADR-134](134-feature-match-selectors.md) | 지도 조회 필터는 서버가 한 술어로 평가하는 선택자(match/exclude, OR)로 표현하고, 분류 코드는 하위 분류 전체를 뜻한다 | proposed | [feature-match-selectors.md](../architecture/feature-match-selectors.md) |
 | [ADR-135](135-consumers-read-transport-weather-detail-from-source.md) | transport·weather가 원천인 상세 정보는 PinVi가 원천 서비스에서 직접 읽는다 — Map은 장소와 조인 키를 낸다 (ADR-114 부분 대체) | accepted | — |
+| [ADR-136](136-rest-area-identity-is-the-name.md) | 휴게소 정체는 이름 하나이고, 휴게소 유가는 한국도로공사 표준 코드로 잇는다 | proposed | [rest-area-fuel-link.md](../etl/rest-area-fuel-link.md) |
 
 ## 번호 색인(이관·개발 규칙·삭제)
 

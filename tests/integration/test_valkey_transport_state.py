@@ -22,6 +22,7 @@ from pydantic import SecretStr
 
 from kortravelmap.infra.valkey_state import (
     STATE_KEY_NAMESPACE,
+    JoinCounts,
     ShrinkGuard,
     StateGenerationExpired,
     StateItem,
@@ -39,6 +40,7 @@ from kortravelmap.providers.kor_travel_transport import (
     TransportFuelStation,
     TransportHighwayIncident,
     TransportRestArea,
+    TransportRestAreaFood,
     TransportRestAreaFuelPrice,
 )
 from kortravelmap.providers.kor_travel_transport_state import (
@@ -48,8 +50,10 @@ from kortravelmap.providers.kor_travel_transport_state import (
     DATASET_REST_AREAS,
     fuel_station_state,
     highway_incident_state,
+    rest_area_fuel_price_lookup_keys,
     rest_area_fuel_price_state,
     rest_area_state,
+    rest_area_states,
     to_state_item,
 )
 from kortravelmap.settings import KorTravelMapSettings
@@ -444,7 +448,8 @@ async def test_other_schema_versions_are_retired(store: ValkeyStateStore) -> Non
     await store.client.set("ktm:state:v0:t.version:current", "old")
     await store.client.set("ktm:state:v0:t.version:20250101T000000Z-aa:items", "old")
     await store.client.set("ktm:state:v0:t.other:current", "old-other")
-    await store.client.set("ktm:state:v2:t.version:current", "newer")
+    # 지금 버전(STATE_KEY_PREFIX)보다 늘 새 버전이 되게 크게 잡는다.
+    await store.client.set("ktm:state:v99:t.version:current", "newer")
     await store.client.set("unrelated:key", "keep")
     await _swap(store, "t.version", _items(1))
     assert await store.retire_other_versions("t.version") == 2
@@ -454,7 +459,7 @@ async def test_other_schema_versions_are_retired(store: ValkeyStateStore) -> Non
     assert await _ttl(store, "ktm:state:v0:t.other:current") == -1
     assert await _ttl(store, "unrelated:key") == -1
     # 더 새 버전은 건드리지 않는다(롤링·롤백 중 서로 만료시키지 않게).
-    assert await _ttl(store, "ktm:state:v2:t.version:current") == -1
+    assert await _ttl(store, "ktm:state:v99:t.version:current") == -1
     assert await _ttl(store, state_key("t.version", "current")) == -1
 
 
@@ -669,21 +674,38 @@ async def test_rest_marks_stale_sets_and_reports_not_loaded(
 async def test_rest_attaches_rest_area_fuel_prices(
     store: ValkeyStateStore, api: httpx.AsyncClient
 ) -> None:
-    area = rest_area_state(
-        TransportRestArea(
-            natural_key="행담도휴게소::서해안고속도로::목포방향",
-            name="행담도휴게소",
-            route_name="서해안고속도로",
-            direction="목포방향",
-            lon=126.8,
-            lat=36.9,
-            phone_number=None,
-            has_gas_station=True,
-            has_lpg_station=False,
-            has_ev_charger=True,
-            raw={},
-        )
+    """ADR-136: 휴게소 값의 0615 코드로 유가를 찾는다. 양방향 휴게소는 방향별 주유소가 모두 붙는다.
+
+    운영 2026-12-02 실제 행(행담도 — 서해안선 0150, 목포 방향 주유소만 유가가 있다).
+    """
+    [area] = rest_area_states(
+        [
+            TransportRestArea(
+                natural_key="행담도::::",
+                name="행담도",
+                route_name=None,
+                direction=None,
+                lon=126.8,
+                lat=36.9,
+                phone_number=None,
+                has_gas_station=None,
+                has_lpg_station=None,
+                has_ev_charger=None,
+                raw={},
+            )
+        ],
+        [
+            TransportRestAreaFood("000341", "행담도휴게소", "rest_area", "up", "0150", None, ()),
+            TransportRestAreaFood(
+                "000368", "행담도(서울)주유소", "gas_station", "up", "0150", None, ()
+            ),
+            TransportRestAreaFood(
+                "000369", "행담도(목포)주유소", "gas_station", "down", "0150", None, ()
+            ),
+        ],
     )
+    assert area.fuel_link is not None
+    assert area.fuel_link.station_codes == ["000368", "000369"]
     await store.swap(
         DATASET_REST_AREAS.name,
         [to_state_item(area)],
@@ -692,15 +714,15 @@ async def test_rest_attaches_rest_area_fuel_prices(
         loaded_at=datetime.now(UTC),
     )
     no_prices = (await api.get("/v1/service/transport/rest-areas")).json()["data"]
-    assert no_prices["items"][0]["fuel_prices"] is None
+    assert no_prices["items"][0]["fuel_prices"] == []
     assert no_prices["fuel_price_freshness"] is None
     price = rest_area_fuel_price_state(
         TransportRestAreaFuelPrice(
-            service_area_code="A00001",
-            route_name="서해안고속도로",
-            direction="목포방향",
-            oil_company="SK",
-            service_area_name="행담도휴게소",
+            service_area_code="B00084",
+            route_name="서해안선",
+            direction="목포",
+            oil_company="AD",
+            service_area_name="행담도(목포)주유소",
             phone_number=None,
             address=None,
             gasoline_price=1700,
@@ -708,18 +730,59 @@ async def test_rest_attaches_rest_area_fuel_prices(
             lpg_price=None,
             observed_at=datetime.now(UTC),
             raw={},
+            std_rest_code="000369",
+            route_code="0150",
         )
     )
     await store.swap(
         DATASET_REST_AREA_FUEL_PRICES.name,
-        [to_state_item(price, lookup_keys=(price.match_key or "",))],
+        [to_state_item(price, lookup_keys=rest_area_fuel_price_lookup_keys(price))],
         guard=LENIENT,
         source_collected_at=None,
         loaded_at=datetime.now(UTC),
     )
     body = (await api.get(f"/v1/service/transport/rest-areas/{area.feature_id}")).json()["data"]
-    assert body["item"]["fuel_prices"]["gasoline_price"] == 1700
+    assert [row["gasoline_price"] for row in body["item"]["fuel_prices"]] == [1700]
+    assert body["item"]["fuel_prices"][0]["std_rest_code"] == "000369"
     assert body["fuel_price_freshness"]["dataset"] == DATASET_REST_AREA_FUEL_PRICES.name
+
+
+async def test_join_counts_live_in_the_generation_meta_and_can_be_refreshed(
+    store: ValkeyStateStore,
+) -> None:
+    """ADR-136: 잇는 비율은 세대 meta에 적히고, 교체 없이(touch_join) 다시 적을 수 있다."""
+    first = JoinCounts(total=226, matched=222, ambiguous=0, min_rate=0.5, measured_at=NOW)
+    result = await store.swap(
+        DATASET_REST_AREA_FUEL_PRICES.name,
+        [StateItem(id="p1", value="{}")],
+        guard=LENIENT,
+        source_collected_at=None,
+        loaded_at=NOW,
+        join=first,
+    )
+    meta = await store.current_meta(DATASET_REST_AREA_FUEL_PRICES.name)
+    assert meta.join == first
+    later = JoinCounts(
+        total=226, matched=0, ambiguous=3, min_rate=0.5, measured_at=NOW + timedelta(hours=1)
+    )
+    assert await store.touch_join(
+        DATASET_REST_AREA_FUEL_PRICES.name, result.meta.generation, later
+    )
+    refreshed = await store.current_meta(DATASET_REST_AREA_FUEL_PRICES.name)
+    assert refreshed.join == later
+    assert refreshed.join is not None
+    assert refreshed.join.below_min
+    # 다른 세대(교체된 뒤)에는 적지 않는다.
+    assert not await store.touch_join(DATASET_REST_AREA_FUEL_PRICES.name, "g-old", first)
+    # 재지 않는 데이터셋의 meta에는 join이 없다.
+    await store.swap(
+        DATASET_REST_AREAS.name,
+        [StateItem(id="a1", value="{}")],
+        guard=LENIENT,
+        source_collected_at=None,
+        loaded_at=NOW,
+    )
+    assert (await store.current_meta(DATASET_REST_AREAS.name)).join is None
 
 
 async def test_rest_price_history_falls_back_without_losing_current_prices(
@@ -1155,7 +1218,7 @@ async def test_one_broken_dataset_does_not_take_down_status_or_rest_areas(
     )
     areas = await api.get("/v1/service/transport/rest-areas")
     assert areas.status_code == 200, areas.text
-    assert areas.json()["data"]["items"][0]["fuel_prices"] is None
+    assert areas.json()["data"]["items"][0]["fuel_prices"] == []
     status_body = (await api.get("/v1/service/transport/status")).json()["data"]
     by_name = {d["dataset"]: d for d in status_body["datasets"]}
     assert by_name[DATASET_REST_AREAS.name]["loaded"] is True

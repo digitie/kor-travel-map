@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-02 — 휴게소 유가가 휴게소에 붙는다: 0615 표준 코드 연결·이름 정체·연결 비율 관측 (ADR-136)
+
+- 휴게소 ↔ 휴게소 유가 연결을 한국도로공사 0615 표준 코드(유가 `service_area_code2`)로 바꿨다. 휴게소 상태 job이
+  0615 export로 휴게소마다 주유소 코드를 정해 `RestAreaState.fuel_link`에 싣고, 서비스 `GET /v1/service/transport/rest-areas`
+  의 `fuel_prices`는 **목록**이다(파괴적 — 양방향 휴게소는 방향마다 한 행). `RestAreaFuelPriceState.match_key` →
+  `std_rest_code`·`route_code`. 운영 2026-12-02 실데이터: 휴게소 214/215, 유가 226행 중 222행이 붙는다(전에는 0).
+- 휴게소 정체는 이름 하나(`name::::`, 지금 feature id 불변). transport `natural_key`와 같기를 요구하지 않는다 — 원천이
+  노선·방향을 채워도 정체가 바뀌지 않는다. 같은 이름 둘이면 적재 실패. **배포는 Map이 transport#324보다 먼저.**
+- 연결 비율 관측: 유가 job이 세대 meta·run metadata에 `join_*`를 남기고 하한(settings
+  `transport_state_rest_area_fuel_join_min_rate`, 기본 0.5) 미만·0건이면 재시도 없는 실패. `TransportFreshness.join`
+  (`ok`·`degraded`·`unavailable`)이 서비스 응답·`/v1/service/transport/status`에 보인다. 검토 목록
+  `GET /v1/ops/rest-area-food/review`에 `fuel_link_reviews`·`unlinked_fuel_prices`.
+- Valkey 상태 키 `ktm:state:v1` → `v2`(값 모양 변경) — 배포 뒤 상태 job을 모두 한 번 돌린다. 옛 PG 이름 키 locator
+  (`build_rest_area_place_locator`·`rest_area_place_locator_from_rows`) 제거. 설계 `docs/etl/rest-area-fuel-link.md`.
+
 ## 2026-12-02 — 공개 상세 `transport_ref` — 공항·철도역·항구의 kor-travel-transport 조회 키
 
 - 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union, 그 밖의 place·kind는 null):

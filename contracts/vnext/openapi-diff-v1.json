@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "320d1dffe5e0a1c77a4d55066907f6512aa4d0eb8baf0939d337d31b76ef88be"
+      "sha256": "7f55d087ae937c2d55a9f5a1ac2fe38d53801cabbbce5752732a0464623167de"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -13,7 +13,7 @@
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "a96d7e4f4d7bca1bf489e7b3f1a5dc103f71409d01379e91736a2e0c6ade3312"
+      "sha256": "208b3f3bfb096e1d46d454d11b42ec8b81abc15df7f9bf555488ca54353fe3dd"
     }
   },
   "revisions": [
@@ -306,6 +306,11 @@
       "date": "2026-12-02",
       "task": "transport 기준정보 place 조회 키 transport_ref",
       "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union — `AirportTransportRef{iata_code, icao_code}`·`RailStationTransportRef{anchor_identity_key, lines[RailStationLineRef{identity_key, source, operator_name, line_name, station_number, operator_code, line_code, station_code}]}`·`FerryPortTransportRef{port_key, source, port_id}`, 기본 null)를 더했다(ADR-135 §3 — Map은 원천 조인 키를 공개 상세에 typed로 낸다). 공항·철도역·여객선 항구(원천 kor-travel-transport)에만 있고 키는 transport 원래 형식(역 identity_key는 `|` 유지, `lines`는 좌표 있는 transport 행만, 문자열 상한 400자)이다 — PinVi 서버가 transport service export(항공편·주차·역 시간표)를 직접 부를 키. `detail.facility_info.transport_ref`는 공개 응답에서 뺀다(typed 필드가 정본). 기존 필드·ETag 규칙 불변(저장값에서 유도 — row_revision이 덮는다). PinVi user·admin exact 재vendor 대상이다."
+    },
+    {
+      "date": "2026-12-02",
+      "task": "ADR-136 휴게소 유가 연결(0615 표준 코드)·휴게소 정체(이름)·연결 비율 관측",
+      "change": "baseline sha256 재고정(service·admin, user 불변). 파괴적: 서비스 휴게소 `fuel_prices`가 `RestAreaFuelPriceState | null`에서 목록 `RestAreaFuelPriceState[]`(기본 빈 배열)로 바뀌었다 — 양방향 휴게소는 방향마다 주유소가 있다. `RestAreaFuelPriceState.match_key`를 지우고 `std_rest_code`(0615 표준 코드)·`route_code`를 더했다. `RestAreaState`에 `fuel_link`(`RestAreaFuelLinkState{method, confidence, station_codes, candidates}`, 기본 null)를 더하고 `natural_key` 설명을 Map 자연키 `name::::`로 고쳤다. `TransportFreshness`에 선택 `join`(`TransportJoinStatus{status ok|degraded|unavailable, reason, joined_dataset, total, matched, ambiguous, unmatched, rate, min_rate, measured_at}`, 휴게소 유가 데이터셋만)을 더했다. admin `GET /v1/ops/rest-area-food/review` 응답에 `fuel_linked_count`·`fuel_link_reviews[FuelLinkReview]`·`fuel_price_count`·`unlinked_fuel_prices[UnlinkedFuelPrice]`를 더했다. 소비자: PinVi는 휴게소 `fuel_prices`를 아직 읽지 않는다(2026-12-02 확인) — service·admin exact 재vendor 대상이다."
     }
   ],
   "surfaces": {
@@ -612,7 +617,7 @@
         "enum_changes": 1,
         "status_changes": 0,
         "error_changes": 0,
-        "schema_changes": 6,
+        "schema_changes": 8,
         "deferred": 1
       },
       "added": [
@@ -804,6 +809,16 @@
           "operation": "POST /v1/features/batch",
           "detail": "공유 `Meta` 스키마에 선택 필드 `feature_match`(`FeatureMatchMeta`) — service operation은 이 키를 내지 않는다",
           "basis": "ADR-134: `Meta`는 모든 표면이 공유한다 — 스키마만 additive, service 응답 값 불변(키 생략)"
+        },
+        {
+          "operation": "GET /v1/service/transport/rest-areas",
+          "detail": "RestAreaOut.fuel_prices: RestAreaFuelPriceState | null → RestAreaFuelPriceState[](기본 []); RestAreaOut.fuel_link(RestAreaFuelLinkState | null) 추가; RestAreaFuelPriceState.match_key 제거·std_rest_code·route_code 추가; TransportFreshness.join(TransportJoinStatus | null) 추가",
+          "basis": "ADR-136 — 휴게소 유가는 0615 표준 코드로 잇고 양방향 휴게소는 주유소가 둘이다. 옛 이름 키 연결은 운영 0건이라 소비자가 없다(PinVi 미사용 확인). join은 붙는 행이 없을 때 ok로 보이지 않게 한다"
+        },
+        {
+          "operation": "GET /v1/service/transport/status",
+          "detail": "TransportDatasetStatus.freshness.join(TransportJoinStatus | null) — 휴게소 유가 데이터셋의 휴게소 연결 비율·판정(ok·degraded·unavailable)",
+          "basis": "ADR-136 관측(소유자 승인 2026-12-02) — additive 선택 필드, 다른 데이터셋은 null"
         }
       ],
       "deferred": [
@@ -823,7 +838,7 @@
         "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 33,
+        "schema_changes": 36,
         "deferred": 2
       },
       "added": [
@@ -1310,6 +1325,21 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref(AirportTransportRef | RailStationTransportRef | FerryPortTransportRef | null, `kind` 판별 union) — transport 기준정보 place의 kor-travel-transport 조회 키(공항 IATA·ICAO, 역 노선별 transport identity_key(`|` 유지)·source·운영기관·노선·KRIC 코드, 항구 `{source}:{port_id}`); detail.facility_info.transport_ref는 공개 응답에서 뺌",
           "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(ADR-135 §3, 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
+        },
+        {
+          "operation": "GET /v1/service/transport/rest-areas",
+          "detail": "RestAreaOut.fuel_prices: RestAreaFuelPriceState | null → RestAreaFuelPriceState[](기본 []); RestAreaOut.fuel_link(RestAreaFuelLinkState | null) 추가; RestAreaFuelPriceState.match_key 제거·std_rest_code·route_code 추가; TransportFreshness.join(TransportJoinStatus | null) 추가",
+          "basis": "ADR-136 — 휴게소 유가는 0615 표준 코드로 잇고 양방향 휴게소는 주유소가 둘이다. 옛 이름 키 연결은 운영 0건이라 소비자가 없다(PinVi 미사용 확인). join은 붙는 행이 없을 때 ok로 보이지 않게 한다"
+        },
+        {
+          "operation": "GET /v1/service/transport/status",
+          "detail": "TransportDatasetStatus.freshness.join(TransportJoinStatus | null) — 휴게소 유가 데이터셋의 휴게소 연결 비율·판정(ok·degraded·unavailable)",
+          "basis": "ADR-136 관측(소유자 승인 2026-12-02) — additive 선택 필드, 다른 데이터셋은 null"
+        },
+        {
+          "operation": "GET /v1/ops/rest-area-food/review",
+          "detail": "RestAreaFoodReviewData에 fuel_linked_count·fuel_link_reviews(FuelLinkReview[])·fuel_price_count·unlinked_fuel_prices(UnlinkedFuelPrice[]) 추가",
+          "basis": "ADR-136 — 휴게소 유가 연결의 검토 후보와 어느 휴게소에도 붙지 않은 유가 행을 기존 검토 표면에 보인다(additive)"
         }
       ],
       "deferred": [

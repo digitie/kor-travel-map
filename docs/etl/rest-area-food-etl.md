@@ -39,8 +39,9 @@ PinVi 휴게소·고속도로 주유소 상세에 음식 정보가 없다. 한�
 4. **저장 위치.**
    - 메뉴 요약·연결 결과는 Valkey 새 데이터셋 `transport.rest_area_food`(값 모델 `RestAreaFoodState`, id = 휴게소
      상태의 `feature_id`, GEO = 휴게소 좌표)다. job `transport_state_rest_area_food`(매일 05:07 KST, 다른 상태 job처럼
-     코드 기본 STOPPED)가 `rest-areas`·`rest-area-food` 두 export를 받아 교체한다. 기존 `RestAreaState` 모양은 바꾸지
-     않는다 — 바꾸면 Valkey 키 스키마 버전(`ktm:state:v1`)을 올려 모든 transport·weather 세대를 다시 채워야 한다.
+     코드 기본 STOPPED)가 `rest-areas`·`rest-area-food` 두 export를 받아 교체한다. (2026-12-02 ADR-136이 `RestAreaState`에
+     휴게소 주유소 연결 `fuel_link`를 더하며 Valkey 키 스키마를 `ktm:state:v2`로 올렸다 — 휴게소 job도 0615를 받는다.
+     먹거리 값의 `natural_key`는 Map 자연키 `name::::`다.)
    - PG 휴게소 place에는 바뀌지 않는 정체만 둔다: `facility_info.ex_link`(`std_rest_code`·`route_code`·`route_name`·
      `direction_code`·`method`·`confidence`), 비어 있던 `highway_name`(KREX 노선명)·`direction`(원천 이름의 행선지,
      "부산방향"). 자연키·feature id는 그대로다. 첫 적재에서 215곳의 payload hash가 바뀌어 한 번 다시 쓰인다.

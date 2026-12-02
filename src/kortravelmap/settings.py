@@ -1038,6 +1038,18 @@ class KorTravelMapSettings(BaseSettings):
             "env ``KOR_TRAVEL_MAP_TRANSPORT_STATE_REST_AREA_FUEL_PRICES_ALERT_AFTER_SECONDS``."
         ),
     )
+    transport_state_rest_area_fuel_join_min_rate: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "휴게소 유가 ↔ 휴게소 연결 비율의 경보 하한(ADR-136). 유가 행 중 휴게소에 붙는 행의 "
+            "비율이 이보다 낮거나 0건이면 휴게소 유가 상태 job이 빨갛게 끝나고(값은 교체한다) "
+            "서비스 응답의 join.status가 degraded·unavailable이다. 2026-12-02 운영 실측 0.98. "
+            "적재 때 세대 meta에 함께 적혀 API도 같은 기준으로 판정한다. "
+            "env ``KOR_TRAVEL_MAP_TRANSPORT_STATE_REST_AREA_FUEL_JOIN_MIN_RATE``."
+        ),
+    )
     transport_state_highway_incidents_alert_after_seconds: int = Field(
         default=20 * 60,
         ge=60,

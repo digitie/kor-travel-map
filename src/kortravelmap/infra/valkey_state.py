@@ -59,6 +59,7 @@ __all__ = [
     "STATE_KEY_NAMESPACE",
     "STATE_KEY_PREFIX",
     "GenerationMeta",
+    "JoinCounts",
     "ShrinkGuard",
     "StateGenerationExpired",
     "StateItem",
@@ -82,8 +83,11 @@ STATE_KEY_NAMESPACE: Final[str] = "ktm:state"
 """모든 버전의 상태 키가 공유하는 이름공간. 다른 버전
 정리(:meth:`ValkeyStateStore.retire_other_versions`)의 범위."""
 
-STATE_KEY_PREFIX: Final[str] = f"{STATE_KEY_NAMESPACE}:v1"
-"""지금 버전의 키 접두사. ``v1``은 값 스키마 버전이다 — 값 모양이 바뀌면 올린다(ADR-114 D2)."""
+STATE_KEY_PREFIX: Final[str] = f"{STATE_KEY_NAMESPACE}:v2"
+"""지금 버전의 키 접두사. ``v2``는 값 스키마 버전이다 — 값 모양이 바뀌면 올린다(ADR-114 D2).
+
+v2(2026-12-02, ADR-136): ``RestAreaState.fuel_link`` 추가, ``RestAreaFuelPriceState.match_key`` →
+``std_rest_code``·``route_code``. 배포 순서는 ``docs/etl/rest-area-fuel-link.md`` §배포."""
 
 DEFAULT_BUILD_TTL_SECONDS: Final[int] = 7_200
 """쓰는 중인 세대 키와 적재 잠금의 TTL. 적재 하나가 이보다 오래 걸리면 교체가 거부된다."""
@@ -278,6 +282,43 @@ class StateItem:
 
 
 @dataclass(frozen=True, slots=True)
+class JoinCounts:
+    """다른 데이터셋과 잇는 비율(ADR-136, 휴게소 유가 ↔ 휴게소). 세대 meta에 함께 적는다.
+
+    ``total``개 중 ``matched``개가 이어졌고 ``ambiguous``개는 후보가 있으나 잇지 않았다. 나머지는
+    잇지 못한 것이다. ``min_rate``는 적재 때의 경보 하한(설정)이다 — 읽는 쪽이 같은 기준으로
+    판정하게 세대에 함께 둔다.
+    """
+
+    total: int
+    matched: int
+    ambiguous: int
+    min_rate: float
+    measured_at: datetime
+
+    @property
+    def unmatched(self) -> int:
+        return max(0, self.total - self.matched - self.ambiguous)
+
+    @property
+    def rate(self) -> float:
+        return self.matched / self.total if self.total else 0.0
+
+    @property
+    def below_min(self) -> bool:
+        return self.matched == 0 or self.rate < self.min_rate
+
+    def meta_fields(self) -> dict[str, str]:
+        return {
+            "join_total": str(self.total),
+            "join_matched": str(self.matched),
+            "join_ambiguous": str(self.ambiguous),
+            "join_min_rate": repr(float(self.min_rate)),
+            "join_measured_at": _iso(self.measured_at),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class GenerationMeta:
     """세대 하나의 신선도·크기(ADR-114 D5)."""
 
@@ -317,6 +358,8 @@ class GenerationMeta:
     ``None``(ADR-122)."""
     clock_epoch: str | None = None
     """원천 publication clock epoch(weather ``meta.clock_epoch``). 바뀌면 cursor를 믿지 않는다."""
+    join: JoinCounts | None = None
+    """다른 데이터셋과 잇는 비율(휴게소 유가, ADR-136). 재지 않는 데이터셋·옛 세대는 ``None``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,6 +423,22 @@ def _text(value: Any) -> str:
     return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
 
 
+def _parse_join(fields: Mapping[str, str]) -> JoinCounts | None:
+    total = fields.get("join_total") or ""
+    if not total:
+        return None
+    measured = datetime.fromisoformat(fields["join_measured_at"])
+    if measured.utcoffset() is None:
+        raise ValueError("timezone이 없는 시각")
+    return JoinCounts(
+        total=int(total),
+        matched=int(fields["join_matched"]),
+        ambiguous=int(fields["join_ambiguous"]),
+        min_rate=float(fields["join_min_rate"]),
+        measured_at=measured,
+    )
+
+
 def _parse_meta(dataset: str, generation: str, raw: dict[Any, Any]) -> GenerationMeta:
     fields = {_text(key): _text(value) for key, value in raw.items()}
     try:
@@ -396,6 +455,7 @@ def _parse_meta(dataset: str, generation: str, raw: dict[Any, Any]) -> Generatio
         row_dups = fields.get("row_duplicates") or ""
         member_count = fields.get("member_count") or ""
         verified = fields.get("membership_verified") or ""
+        join = _parse_join(fields)
         if any(
             value is not None and value.utcoffset() is None
             for value in (loaded_at, source_at, checked_at, sync_cursor, full_synced_at)
@@ -422,6 +482,7 @@ def _parse_meta(dataset: str, generation: str, raw: dict[Any, Any]) -> Generatio
             member_count=int(member_count) if member_count else None,
             membership_verified={"1": True, "0": False}.get(verified),
             clock_epoch=fields.get("clock_epoch") or None,
+            join=join,
         )
     except (KeyError, ValueError) as exc:
         raise StateStoreUnavailable(
@@ -467,6 +528,14 @@ return {1, current}
 
 # KEYS[1]=current KEYS[2]=그 세대 meta. ARGV[1]=세대 ARGV[2]=checked_at(ISO).
 # 포인터가 그 세대일 때만 meta의 checked_at을 바꾼다(그 사이 교체됐으면 아무것도 하지 않는다).
+# KEYS[1]=current KEYS[2]=그 세대 meta. ARGV[1]=세대, ARGV[2..]=필드·값 쌍.
+_TOUCH_FIELDS_SCRIPT: Final[str] = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('EXISTS', KEYS[2]) == 0 then return 0 end
+for i = 2, #ARGV, 2 do redis.call('HSET', KEYS[2], ARGV[i], ARGV[i + 1]) end
+return 1
+"""
+
 _TOUCH_SCRIPT: Final[str] = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('EXISTS', KEYS[2]) == 0 then return 0 end
@@ -852,6 +921,26 @@ class ValkeyStateStore:
             )
         return int(touched) == 1
 
+    async def touch_join(self, dataset: str, generation: str, join: JoinCounts) -> bool:
+        """지금 세대 meta의 잇는 비율만 다시 적는다(ADR-136). 그 사이 교체됐으면 ``False``.
+
+        세대 값은 그대로다. 바뀌지 않은 유가 집합(교체 건너뜀)에서도 휴게소 연결이 바뀌면 비율이
+        바뀌므로 매 실행이 다시 잰다.
+        """
+        pairs = [part for field in join.meta_fields().items() for part in field]
+        async with _unavailable_on_error("잇는 비율 쓰기"):
+            touched = await _resolve(
+                self._client.eval(
+                    _TOUCH_FIELDS_SCRIPT,
+                    2,
+                    state_key(dataset, "current"),
+                    state_key(dataset, generation, "meta"),
+                    generation,
+                    *pairs,
+                )
+            )
+        return int(touched) == 1
+
     async def read_many(
         self, requests: Sequence[tuple[str, Sequence[str]]]
     ) -> list[DatasetRead]:
@@ -1060,6 +1149,7 @@ class ValkeyStateStore:
         members: Mapping[tuple[str, str], datetime] | None = None,
         membership_verified: bool | None = None,
         clock_epoch: str | None = None,
+        join: JoinCounts | None = None,
     ) -> SwapResult:
         """새 세대를 쓰고 포인터를 원자적으로 바꾼다(ADR-114 D3).
 
@@ -1134,6 +1224,7 @@ class ValkeyStateStore:
                     "" if membership_verified is None else "1" if membership_verified else "0"
                 ),
                 "clock_epoch": clock_epoch or "",
+                **(join.meta_fields() if join is not None else {}),
             }
 
             async def _write_meta() -> None:

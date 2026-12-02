@@ -24,9 +24,11 @@ ADR 참조
 
 설계 메모
 --------
-- 휴게소 기준정보에는 안정 식별자가 없어 자연키를 `name`+`route_name`+`direction`으로
-  파생한다(`_rest_area_natural_key`). transport가 같은 규칙으로 만든 ``natural_key``를 함께
-  주며, 두 값이 다르면 계약 위반으로 실패한다.
+- 휴게소 기준정보에는 안정 식별자가 없어 자연키를 **이름 하나**로 파생한다
+  (`_rest_area_natural_key`, ADR-136). 저장 형식은 옛 3칸 형식(`name::route::direction`)의 노선·방향
+  칸을 비워 둔 ``name::::``이다 — 원천이 노선·방향을 비워 주던 동안 만든 215곳의 feature id를 그대로
+  잇는다. transport ``natural_key``는 transport 쪽 조회 키일 뿐 Map 정체가 아니다(같기를 요구하지
+  않는다). 한 snapshot에 같은 이름이 둘이면 계약 위반으로 실패한다.
 - 돌발 notice는 사건 단서로 자연키를 파생한다(`_traffic_notice_natural_key`): occurred_date +
   occurred_time + route_no + direction + point_name + incident_type_code. 좌표는 일부 사건에만
   있다 — 없으면 **coordless**(bjd_code 미상 → global feature_id).
@@ -91,13 +93,10 @@ __all__ = [
     # 변환 함수
     "rest_areas_to_bundles",
     "rest_area_fuel_price_records_to_features_and_values",
-    "build_rest_area_place_locator",
-    "rest_area_place_locator_from_rows",
-    "RestAreaPlaceLocator",
     "traffic_notices_to_bundles",
     # 자연키·표시 규칙 (ADR-114 Valkey 상태가 PG 경로와 같은 규칙을 쓴다)
-    "fuel_price_match_key",
     "parse_krex_occurrence",
+    "ensure_unique_rest_area_keys",
     "rest_area_display_name",
     "rest_area_natural_key",
     "safe_notice_type",
@@ -164,15 +163,15 @@ class KrexRestAreaItem(Protocol):
 
     provider model ``krex.models.RestArea`` 정합 (ADR-024/044). 이 dataset
     (``tn_pubr_public_rest_area_api``, ``KrexClient.restarea.list_all``)은
-    **안정 식별자(uni_id)도 주소 컬럼도 없다**. 따라서 자연키는 krtour 측에서
-    ``name``+``route_name``+``direction`` 조합으로 파생한다
-    (``_rest_area_natural_key``).
+    **안정 식별자(uni_id)도 주소 컬럼도 없다**. 따라서 자연키는 Map이 ``name``
+    하나로 파생한다(``_rest_area_natural_key``, ADR-136).
 
-    파생 자연키 tradeoff (사용자 승인, ADR-009/016)
-    - **충돌**: 같은 name+route_name+direction을 가진 서로 다른 휴게소는 동일
-      키로 묶여 dedup된다.
-    - **rename 단절**: 휴게소명/노선/방향 표기가 바뀌면 키가 달라져 기존
-      Feature와의 dedup이 끊긴다(신규 Feature로 적재).
+    파생 자연키 tradeoff (ADR-009/016/136)
+    - **충돌**: 같은 이름의 휴게소 둘은 한 키가 된다 — 변환부가 계약 위반으로 실패시킨다
+      (``ensure_unique_rest_area_keys``). 2026-12-02 운영 215곳은 이름이 모두 다르다(이름 괄호에
+      행선지가 들어 있다).
+    - **rename 단절**: 휴게소명 표기가 바뀌면 키가 달라져 새 Feature가 된다. 노선·방향 표기의
+      변화(원천 필드가 비었다 채워지는 것 포함)는 정체를 바꾸지 않는다.
     """
 
     name: str
@@ -364,21 +363,44 @@ def _rest_area_destination(name: str) -> tuple[str, str | None]:
     return match.group("base").strip(), destination or None
 
 
-def _rest_area_natural_key(item: KrexRestAreaItem) -> str:
-    """krtour 측 파생 자연키 — ``name``+``route_name``+``direction``.
+_REST_AREA_KEY_LEGACY_SLOTS: Final[str] = "::::"
+"""자연키 뒤에 붙는 비운 노선·방향 칸(ADR-136). 옛 키 ``name::route::direction``에서 원천이 두 칸을
+비워 주던 동안(2026-12까지) 만든 feature id를 바꾸지 않으려고 형식만 남긴다 — 값은 늘 비어 있다."""
 
-    source(``tn_pubr_public_rest_area_api``)에 안정 식별자가 없어
-    (option 2, 사용자 결정) 세 필드를 normalize(strip→lower)해 ``::``로 잇는다
-    (None은 ``""``). 구분자는 mois(``{slug}::{mng_no}``)와 동일 ``::`` — ID 시스템이
-    예약한 ``|``를 피한다(ADR-009 `_validate_component`). 충돌·rename 단절 tradeoff는
-    ``KrexRestAreaItem`` docstring 참조(ADR-009/016).
+
+def _rest_area_natural_key(item: KrexRestAreaItem) -> str:
+    """Map 휴게소 자연키 — 원천 이름(strip→lower) + 비운 노선·방향 칸(``강릉(강릉)::::``).
+
+    ADR-136: 정체는 이름 하나다. data.go.kr가 노선·방향 필드명을 바꿔 두 칸이
+    비었다가(2026-12-02 운영 215곳 전부) 파서가 고쳐지면 채워진다 — 그 변화로 215곳의
+    feature id·Valkey 값·PG Feature가 한꺼번에 바뀌지 않게 노선·방향은 정체에 넣지 않는다.
+    이름 괄호에 행선지(방향)가 이미 들어 있어 이름만으로 운영 215곳이 모두 구분된다.
+    구분자 ``::``는 ADR-009 `_validate_component` 예약 문자 ``|``를 피한다. transport가 주는
+    ``natural_key``(transport 규칙 ``name::route::direction``)는 transport 조회 키이고 이 값과
+    같기를 요구하지 않는다.
     """
-    parts = (
-        (item.name or "").strip().lower(),
-        (item.route_name or "").strip().lower(),
-        (item.direction or "").strip().lower(),
-    )
-    return "::".join(parts)
+    return f"{(item.name or '').strip().lower()}{_REST_AREA_KEY_LEGACY_SLOTS}"
+
+
+def ensure_unique_rest_area_keys(items: Iterable[KrexRestAreaItem]) -> None:
+    """한 snapshot 안에서 Map 자연키(이름)가 겹치면 계약 위반으로 실패한다(ADR-136).
+
+    이름이 같은 서로 다른 휴게소를 조용히 한 Feature로 합치지 않는다(어느 쪽 좌표·유가가 남을지
+    원천 순서에 달린다). 운영에서 나오면 정체 규칙을 다시 정해야 하는 상황이라 사람이 본다.
+    """
+    seen: dict[str, KrexRestAreaItem] = {}
+    for item in items:
+        if not (item.name or "").strip():
+            continue
+        key = _rest_area_natural_key(item)
+        previous = seen.get(key)
+        if previous is not None:
+            raise ValueError(
+                f"휴게소 자연키 충돌(이름이 같다): {key!r} — "
+                f"({previous.route_name!r}, {previous.direction!r}) / "
+                f"({item.route_name!r}, {item.direction!r})"
+            )
+        seen[key] = item
 
 
 def _parse_numeric(raw: str | Decimal | int | float | None) -> Decimal | None:
@@ -441,12 +463,9 @@ async def _rest_area_item_to_bundle(
     )
 
     natural_key = _rest_area_natural_key(item)
-    supplied_key = getattr(item, "natural_key", None)
-    if supplied_key is not None and supplied_key != natural_key:
-        # transport와 Map의 자연키 규칙이 갈라지면 같은 휴게소가 두 Feature로 갈린다.
-        raise ValueError(
-            f"휴게소 자연키 불일치: transport={supplied_key!r}, map={natural_key!r}"
-        )
+    # ADR-136: transport 키는 transport 쪽 조회 키다(정체가 아니다). Map 키와 다를 때만
+    # raw에 남긴다 — 같은 동안은 payload hash가 바뀌지 않는다.
+    transport_key: str | None = getattr(item, "natural_key", None)
     name_normalized = normalize_korean_text(item.name) or item.name
     display_name = rest_area_display_name(name_normalized)
     # ADR-127: transport ``rest-area-food``와 이름으로 이은 한국도로공사 표준 코드·노선·상하행. 원천
@@ -454,8 +473,10 @@ async def _rest_area_item_to_bundle(
     ex_code: str | None = getattr(item, "ex_std_rest_code", None)
     ex_route_name: str | None = getattr(item, "ex_route_name", None)
     _, destination = _rest_area_destination(item.name)
-    direction_label = item.direction or (
-        f"{destination}{_REST_AREA_DIRECTION_LABEL}" if destination else None
+    # 이름 괄호의 행선지("강릉방향")가 원천 방향 필드("하행")보다 앞선다 — 원천 필드가
+    # 채워져도 표시가 "상행/하행"으로 바뀌지 않게 한다.
+    direction_label = (
+        f"{destination}{_REST_AREA_DIRECTION_LABEL}" if destination else item.direction
     )
     ex_link: dict[str, Any] | None = (
         {
@@ -483,6 +504,8 @@ async def _rest_area_item_to_bundle(
     }
     if ex_link is not None:
         raw_data["ex_link"] = ex_link
+    if transport_key is not None and transport_key != natural_key:
+        raw_data["transport_natural_key"] = transport_key
     if direction_label != item.direction:
         # 원천 이름에서 유도한 방향 표시도 hash에 넣는다 — 규칙이 바뀌면 다시 쓰인다.
         raw_data["direction_label"] = direction_label
@@ -579,6 +602,8 @@ async def rest_areas_to_bundles(
     행을 반환하므로(실측, ADR-044) 방어적으로 거른다.
     """
     _ = address_resolver  # 호환용 — 본 dataset은 주소가 없어 미사용 (위 docstring).
+    items = list(items)
+    ensure_unique_rest_area_keys(items)
     geocoder = (
         cached_reverse_geocoder(reverse_geocoder)
         if reverse_geocoder is not None
@@ -612,98 +637,10 @@ def _fuel_price_raw(record: KrexRestAreaFuelPriceRecord) -> dict[str, Any]:
     return dict(raw) if isinstance(raw, Mapping) else {}
 
 
-def _normalize_match_part(value: str | None) -> str:
-    """`_rest_area_natural_key`와 동일한 성분 정규화(strip→lower)."""
-    return (value or "").strip().lower()
-
-
-def _fuel_price_match_key(record: KrexRestAreaFuelPriceRecord) -> str | None:
-    """유가 record → 휴게소 place 자연키(`name::route_name::direction`) 후보.
-
-    `restarea.fuel_prices` row의 ``service_area_name``+``route_name``+``direction``을
-    place dataset(`tn_pubr_public_rest_area_api`)의 ``_rest_area_natural_key``와
-    **동일하게 정규화**해 매칭 키를 만든다(#547). 두 dataset이 공유하는 안정
-    식별자는 없지만 휴게소명·노선·방향 세 표기는 양쪽에 다 있어, 이름 매칭으로
-    유가 feature가 place feature의 좌표·계층을 상속할 수 있다.
-
-    ``service_area_name``이 비면(이름 매칭 불가) ``None``을 반환해 호출자가
-    좌표 상속을 건너뛰게 한다(coordless fallback). 충돌·rename 단절 tradeoff는
-    place 키와 동일(`KrexRestAreaItem` docstring 참조).
-    """
-    name = _normalize_match_part(record.service_area_name)
-    if not name:
-        return None
-    return "::".join(
-        (
-            name,
-            _normalize_match_part(record.route_name),
-            _normalize_match_part(record.direction),
-        )
-    )
-
-
-# 휴게소 place 매칭 카탈로그: 파생 자연키(`name::route_name::direction`) →
-# (place feature_id, place 좌표). 호출자(dagster price asset 등)가 이미 적재된
-# place feature bundle로 구성해 유가 변환에 주입한다 — provider는 geocoding 계층을
-# 호출하지 않고(레이어 규칙), 좌표는 place feature에서 상속한다(#547).
-RestAreaPlaceLocator = Mapping[str, "tuple[str, Coordinate, Address]"]
-
-
-def build_rest_area_place_locator(
-    place_bundles: Iterable[FeatureBundle],
-) -> dict[str, tuple[str, Coordinate, Address]]:
-    """휴게소 place bundle → 유가 매칭용 locator(`자연키 → (feature_id, 좌표)`).
-
-    `rest_areas_to_bundles` 결과(또는 DB에서 재구성한 동등 bundle)를 받아
-    좌표가 있는 place feature만 ``source_entity_id``(파생 자연키, `name::route_name::
-    direction`) 키로 인덱싱한다. 같은 자연키가 둘 이상이면 첫 좌표를 유지한다
-    (place 키는 이미 dedup 단위 — `KrexRestAreaItem` docstring). 이 locator를
-    `rest_area_fuel_price_records_to_features_and_values`에 넘기면 유가 feature가
-    place 좌표·`parent_feature_id`를 상속해 지도에 렌더된다(#547).
-    """
-    locator: dict[str, tuple[str, Coordinate, Address]] = {}
-    for bundle in place_bundles:
-        feature = bundle.feature
-        coord = feature.coord
-        if coord is None:
-            continue
-        key = bundle.source_record.source_entity_id
-        if not key or key in locator:
-            continue
-        locator[key] = (feature.feature_id, coord, feature.address)
-    return locator
-
-
-def rest_area_place_locator_from_rows(
-    rows: Iterable[tuple[str, str, float, float, Address]],
-) -> dict[str, tuple[str, Coordinate, Address]]:
-    """``(source_entity_id, feature_id, lon, lat, region)`` 행 → 유가 매칭용 locator(#547).
-
-    ``region``(place의 bjd·시군구·시도 코드)은 유가 feature 주소로 이어받는다 — 유가 row와
-    transport export에는 지역 코드가 없고, 유가 job은 역지오코딩하지 않는다.
-
-    `AsyncKorTravelMapClient.list_primary_place_locator`가 반환하는 DB 행
-    (이미 적재된 휴게소 place feature의 자연키·feature_id·좌표)을 받아
-    `rest_area_fuel_price_records_to_features_and_values`의 ``place_locator`` 형태
-    (`자연키 → (feature_id, Coordinate)`)로 변환한다. lon/lat은
-    `Decimal(str(...))`로 강제해(부동소수 잡음 회피) place 좌표와 동일 정밀도를
-    유지한다. 같은 자연키 중복은 첫 행을 유지한다.
-    """
-    locator: dict[str, tuple[str, Coordinate, Address]] = {}
-    for source_entity_id, feature_id, lon, lat, region in rows:
-        key = (source_entity_id or "").strip()
-        if not key or key in locator:
-            continue
-        coord = Coordinate(lon=Decimal(str(lon)), lat=Decimal(str(lat)))
-        locator[key] = (feature_id, coord, region)
-    return locator
-
-
 def _fuel_price_record_to_bundle_and_values(
     record: KrexRestAreaFuelPriceRecord,
     *,
     fetched_at: datetime,
-    place_locator: RestAreaPlaceLocator | None = None,
 ) -> tuple[FeatureBundle, list[PriceValue]] | None:
     service_area_code = str(record.service_area_code).strip()
     if not service_area_code:
@@ -768,25 +705,11 @@ def _fuel_price_record_to_bundle_and_values(
         return None
 
     road_address = normalize_korean_text(record.address)
-    # #547 — restarea.fuel_prices row에는 lon/lat가 없어 coord=None이면 모든
-    # map/bbox 쿼리(coord IS NOT NULL 요구)에서 누락된다. 휴게소명·노선·방향으로
-    # place feature를 이름 매칭(`_fuel_price_match_key`)해 좌표·계층을 상속받는다.
-    # provider는 geocoding 계층을 호출하지 않는다(레이어 규칙) — 좌표는 이미 적재된
-    # place feature가 출처(호출자가 locator로 주입). 매칭이 없으면 coordless로
-    # 남되 PriceValue는 그대로 적재된다(좌표는 후속 place 적재로 회복 가능).
+    # 유가 row에는 좌표가 없다. 휴게소와의 연결은 Valkey 상태(ADR-136,
+    # ``providers.rest_area_food.link_rest_area_fuel``)가 한다 — PG 유가 Feature는 coordless다.
     coord: Coordinate | None = None
     parent_feature_id: str | None = None
     address = Address(road=road_address)
-    if place_locator is not None:
-        match_key = _fuel_price_match_key(record)
-        if match_key is not None:
-            matched = place_locator.get(match_key)
-            if matched is not None:
-                parent_feature_id, coord, place_address = matched
-                # 지역 코드(bjd·시군구·시도)도 place에서 상속한다.
-                address = place_address.model_copy(
-                    update={"road": road_address or place_address.road}
-                )
     feature = Feature(
         feature_id=feature_id,
         provider_natural_key=service_area_code,
@@ -831,27 +754,19 @@ def rest_area_fuel_price_records_to_features_and_values(
     records: Iterable[KrexRestAreaFuelPriceRecord],
     *,
     fetched_at: datetime,
-    place_locator: RestAreaPlaceLocator | None = None,
 ) -> tuple[list[FeatureBundle], list[PriceValue]]:
     """KREX 휴게소 유가 snapshot → price Feature + ``PriceValue`` 목록.
 
-    Parameters
-    ----------
-    place_locator
-        휴게소 place 매칭 카탈로그(`build_rest_area_place_locator` 결과 또는 동등
-        ``Mapping[자연키, (feature_id, Coordinate)]``). 주어지면 유가 record를
-        휴게소명·노선·방향으로 이름 매칭해 매칭된 place feature의 **좌표**와
-        ``parent_feature_id``를 상속한다 — 좌표(lon/lat)가 없는
-        `restarea.fuel_prices` row가 지도/bbox 쿼리(coord IS NOT NULL)에 노출되도록
-        한다(#547). 매칭이 없거나 ``None``이면 유가 feature는 coordless로 남고
-        ``PriceValue``만 적재된다(좌표는 place 적재 후 재변환으로 회복 가능). provider는
-        geocoding 계층을 호출하지 않으며 좌표 출처는 호출자가 주입한 place feature다.
+    유가 Feature는 coordless다. 옛 이름 키 locator(#547, ``name::route::direction`` 정확 일치)는
+    운영에서 한 건도 맞지 않아 걷어 냈다 — 휴게소 ↔ 유가 연결의 정본은 Valkey 상태의
+    ``providers.rest_area_food.link_rest_area_fuel``이다(ADR-136). 이 변환은 Valkey 유가 상태와 같은
+    ``feature_id``를 만드는지 대조하는 데 쓴다(운영 PG 유가 적재는 ADR-114로 퇴역).
     """
     bundles: list[FeatureBundle] = []
     values: list[PriceValue] = []
     for record in records:
         converted = _fuel_price_record_to_bundle_and_values(
-            record, fetched_at=fetched_at, place_locator=place_locator
+            record, fetched_at=fetched_at
         )
         if converted is None:
             continue
@@ -1141,7 +1056,6 @@ async def traffic_notices_to_bundles(
 # Valkey 상태(``providers.kor_travel_transport_state``)는 PG 변환과 **같은 규칙**으로 자연키·
 # 제목·발생 시각을 만들어야 같은 ``feature_id``가 나온다. 규칙을 복제하지 않고 같은 함수를 쓴다.
 rest_area_natural_key = _rest_area_natural_key
-fuel_price_match_key = _fuel_price_match_key
 traffic_notice_natural_key = _traffic_notice_natural_key
 safe_notice_type = _safe_notice_type
 synthesize_notice_title = _synthesize_notice_title

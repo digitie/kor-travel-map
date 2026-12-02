@@ -2527,7 +2527,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 휴게소 먹거리 연결·주유소 짝 검토 목록 (ADR-127) */
+        /** 휴게소 먹거리 연결·주유소 짝·휴게소 유가 연결 검토 목록 (ADR-127·ADR-136) */
         get: operations["rest_area_food_review_v1_ops_rest_area_food_review_get"];
         put?: never;
         post?: never;
@@ -10733,6 +10733,27 @@ export interface components {
             /** Venue Name */
             venue_name?: string | null;
         };
+        /** FuelLinkReview */
+        FuelLinkReview: {
+            /**
+             * Candidates
+             * @description 붙이지 않은 검토 후보 0615 표준 코드.
+             */
+            candidates: string[];
+            /** Feature Id */
+            feature_id: string;
+            /** Method */
+            method: string;
+            /** Name */
+            name: string;
+            /** Natural Key */
+            natural_key: string;
+            /**
+             * Station Codes
+             * @description 자동으로 붙인 0615 표준 코드(없으면 빈 배열).
+             */
+            station_codes: string[];
+        };
         /**
          * FuelPriceState
          * @description 주유소 유종 하나의 최신 가격.
@@ -14948,6 +14969,21 @@ export interface components {
             auto_confidence: number;
             /** Automatic Count */
             automatic_count: number;
+            /**
+             * Fuel Link Reviews
+             * @description 휴게소 주유소 연결을 사람이 볼 휴게소(후보가 있는데 자동으로 쓰지 않은 것).
+             */
+            fuel_link_reviews: components["schemas"]["FuelLinkReview"][];
+            /**
+             * Fuel Linked Count
+             * @description 휴게소 주유소가 하나 이상 자동으로 붙은 휴게소 수(ADR-136).
+             */
+            fuel_linked_count: number;
+            /**
+             * Fuel Price Count
+             * @description 유가 상태의 주유소 수(세대가 없으면 0).
+             */
+            fuel_price_count: number;
             /** Linked Count */
             linked_count: number;
             /** Rest Area Count */
@@ -14959,6 +14995,11 @@ export interface components {
             station_count: number;
             /** Station Pairs */
             station_pairs: components["schemas"]["StationPairReview"][];
+            /**
+             * Unlinked Fuel Prices
+             * @description 어느 휴게소에도 자동으로 붙지 않은 유가 주유소.
+             */
+            unlinked_fuel_prices: components["schemas"]["UnlinkedFuelPrice"][];
             /** Unlinked Rest Areas */
             unlinked_rest_areas: components["schemas"]["UnlinkedRestArea"][];
         };
@@ -15058,6 +15099,34 @@ export interface components {
             std_rest_code: string;
         };
         /**
+         * RestAreaFuelLinkState
+         * @description 휴게소 하나와 휴게소 주유소(유가)의 연결.
+         *
+         *     ADR-136, ``providers.rest_area_food.link_rest_area_fuel``.
+         *
+         *     연결 키는 한국도로공사 0615 표준 코드다(유가 export ``service_area_code2``와 같다).
+         */
+        RestAreaFuelLinkState: {
+            /**
+             * Candidates
+             * @description 붙이지 않은 검토 후보 표준 코드.
+             */
+            candidates?: string[];
+            /** Confidence */
+            confidence: number;
+            /**
+             * Method
+             * @description name_route_code·name_only·name_prefix_route_code는 자동 연결이다. 나머지는 붙이지 않고 관리자 검토 목록(/v1/ops/rest-area-food/review)에 남는다.
+             * @enum {string}
+             */
+            method: "name_route_code" | "name_only" | "name_prefix_route_code" | "ambiguous" | "route_conflict" | "shared_station" | "no_match";
+            /**
+             * Station Codes
+             * @description 자동으로 붙이는 주유소 표준 코드(6자리). 양방향 휴게소는 방향마다 하나씩 둘 이상일 수 있다. 유가가 지금 없는 코드도 있다.
+             */
+            station_codes: string[];
+        };
+        /**
          * RestAreaFuelPriceState
          * @description 휴게소 주유소 1곳의 최신 유가(휴게소에 읽을 때 붙인다).
          */
@@ -15081,11 +15150,6 @@ export interface components {
             /** Lpg Price */
             lpg_price?: number | null;
             /**
-             * Match Key
-             * @description 휴게소 ``natural_key``와 같은 규칙으로 정규화한 매칭 키. 이름이 없으면 null.
-             */
-            match_key: string | null;
-            /**
              * Observed At
              * Format: date-time
              */
@@ -15094,12 +15158,22 @@ export interface components {
             oil_company?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Route Code */
+            route_code?: string | null;
             /** Route Name */
             route_name?: string | null;
-            /** Service Area Code */
+            /**
+             * Service Area Code
+             * @description 유가 원천의 휴게소 코드(B 코드). 이 값의 자연키.
+             */
             service_area_code: string;
             /** Service Area Name */
             service_area_name?: string | null;
+            /**
+             * Std Rest Code
+             * @description 한국도로공사 0615 표준 코드(원천 serviceAreaCode2). 휴게소 연결 키 — RestAreaFuelLinkState.station_codes와 맞춘다(ADR-136).
+             */
+            std_rest_code?: string | null;
             /**
              * Unit
              * @default KRW/L
@@ -15157,8 +15231,13 @@ export interface components {
             distance_m?: number | null;
             /** Feature Id */
             feature_id: string;
-            /** @description 휴게소 주유소 최신 유가(매칭이 없거나 아직 적재 전이면 null). */
-            fuel_prices?: components["schemas"]["RestAreaFuelPriceState"] | null;
+            /** @description 휴게소 주유소 연결(ADR-136). 휴게소 먹거리 export를 받지 못한 옛 값이면 null. */
+            fuel_link?: components["schemas"]["RestAreaFuelLinkState"] | null;
+            /**
+             * Fuel Prices
+             * @description 이 휴게소 주유소들의 최신 유가(ADR-136). 양방향 휴게소는 방향마다 한 행씩 둘 이상일 수 있다 — 각 행의 service_area_name 괄호가 행선지다. 연결이 없거나 유가가 아직 적재 전이면 빈 배열.
+             */
+            fuel_prices?: components["schemas"]["RestAreaFuelPriceState"][];
             /** Has Ev Charger */
             has_ev_charger?: boolean | null;
             /** Has Gas Station */
@@ -15179,7 +15258,7 @@ export interface components {
             name: string;
             /**
              * Natural Key
-             * @description ``name::route_name::direction``(strip→lower).
+             * @description Map 휴게소 자연키 — 원천 이름(strip→lower) + 비운 노선·방향 칸(예: ``강릉(강릉)::::``, ADR-136). 노선·방향은 정체에 들지 않는다. transport export의 natural_key와 다를 수 있다.
              */
             natural_key: string;
             /** Phone */
@@ -15706,6 +15785,8 @@ export interface components {
             generation: string;
             /** Item Count */
             item_count: number;
+            /** @description 휴게소 유가 데이터셋만: 휴게소에 붙는 비율과 판정(ADR-136). 다른 데이터셋은 null. */
+            join?: components["schemas"]["TransportJoinStatus"] | null;
             /**
              * Loaded At
              * Format: date-time
@@ -15725,6 +15806,61 @@ export interface components {
              */
             stale: boolean;
         };
+        /**
+         * TransportJoinStatus
+         * @description 휴게소 유가가 휴게소에 붙는 비율(ADR-136). 휴게소 유가 데이터셋에만 있다.
+         *
+         *     값이 신선해도(stale=false) 붙는 행이 없으면 휴게소의 ``fuel_prices``는 비어 나온다 — 그것을
+         *     ``ok``로 보이지 않게 따로 둔다. 판정 하한은 적재 때 세대에 함께 적힌 값이다.
+         */
+        TransportJoinStatus: {
+            /**
+             * Ambiguous
+             * @description 후보 휴게소는 있으나 붙이지 않은(검토) 유가 행 수.
+             */
+            ambiguous?: number | null;
+            /**
+             * Joined Dataset
+             * @default transport.rest_areas
+             * @constant
+             */
+            joined_dataset: "transport.rest_areas";
+            /**
+             * Matched
+             * @description 휴게소에 붙는 유가 행 수.
+             */
+            matched?: number | null;
+            /** Measured At */
+            measured_at?: string | null;
+            /**
+             * Min Rate
+             * @description 경보 하한(적재 때 설정값).
+             */
+            min_rate?: number | null;
+            /**
+             * Rate
+             * @description matched / total.
+             */
+            rate?: number | null;
+            /** Reason */
+            reason?: ("below_min_rate" | "no_matches" | "not_measured") | null;
+            /**
+             * Status
+             * @description ok: 하한 이상. degraded: 붙는 행이 있으나 하한 미만. unavailable: 붙는 행이 0건이거나 아직 재지 않은 세대.
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "unavailable";
+            /**
+             * Total
+             * @description 유가 행 수(분모).
+             */
+            total?: number | null;
+            /**
+             * Unmatched
+             * @description 붙지 않는 유가 행 수(휴게소가 없는 단독 주유소 포함).
+             */
+            unmatched?: number | null;
+        };
         /** TransportStatusData */
         TransportStatusData: {
             /** Datasets */
@@ -15739,6 +15875,19 @@ export interface components {
         TransportStatusResponse: {
             data: components["schemas"]["TransportStatusData"];
             meta: components["schemas"]["Meta"];
+        };
+        /** UnlinkedFuelPrice */
+        UnlinkedFuelPrice: {
+            /** Feature Id */
+            feature_id: string;
+            /** Route Name */
+            route_name: string | null;
+            /** Service Area Code */
+            service_area_code: string;
+            /** Service Area Name */
+            service_area_name: string | null;
+            /** Std Rest Code */
+            std_rest_code: string | null;
         };
         /** UnlinkedRestArea */
         UnlinkedRestArea: {

@@ -30,10 +30,8 @@ from kortravelmap.providers.krex import (
     REST_AREA_CATEGORY,
     REST_AREA_MARKER_ICON,
     TRAFFIC_NOTICE_CATEGORY,
-    build_rest_area_place_locator,
     rest_area_display_name,
     rest_area_fuel_price_records_to_features_and_values,
-    rest_area_place_locator_from_rows,
 )
 from kortravelmap.providers.krex import (
     rest_areas_to_bundles as _rest_areas_to_bundles_async,
@@ -92,9 +90,9 @@ _RA_GYEONGJU = _RestArea(
     phone_number="054-7491234",
 )
 
-# 파생 자연키 = name::route_name::direction (strip→lower→'::' join, ADR-009 '|' 예약 회피).
-_NK_SEOSAN = "서산휴게소::서해안고속도로::부산방향"
-_NK_GYEONGJU = "경주휴게소::경부고속도로::서울방향"
+# 파생 자연키 = 이름(strip→lower) + 비운 노선·방향 칸 ``::::``(ADR-136, ADR-009 '|' 예약 회피).
+_NK_SEOSAN = "서산휴게소::::"
+_NK_GYEONGJU = "경주휴게소::::"
 
 
 @pytest.mark.unit
@@ -128,27 +126,55 @@ def test_rest_areas_skips_blank_name_record() -> None:
 
 
 @pytest.mark.unit
-def test_rest_areas_derived_natural_key_collision_and_stability() -> None:
-    """파생 자연키(name+route+direction)는 결정적 — strip/lower 정규화 후 동일
-    3필드는 좌표·전화가 달라도 같은 feature_id로 충돌, 다른 휴게소는 분리
-    (ADR-044 승인 tradeoff)."""
-    twin = _RestArea(
+def test_rest_areas_derived_natural_key_is_stable_across_route_and_direction() -> None:
+    """파생 자연키는 이름 하나(ADR-136) — 다음 snapshot에서 노선·방향·좌표가 달라져도(원천 필드가
+    비었다 채워지는 것 포함) 같은 feature_id다. 다른 휴게소는 분리된다."""
+    later = _RestArea(
         name="  서산휴게소 ",  # strip/lower 정규화 → _RA_SEOSAN과 동일 자연키.
-        route_name="서해안고속도로",
-        direction="부산방향",
-        lat=None,  # 좌표가 달라도 자연키 기반 identity는 동일.
+        route_name=None,
+        direction="하행",
+        lat=None,
         lon=None,
         phone_number=None,
     )
-    [b_seosan, b_twin, b_gyeongju] = rest_areas_to_bundles(
-        [_RA_SEOSAN, twin, _RA_GYEONGJU], fetched_at=_NOW
-    )
-    # 동일 name+route+direction → 동일 feature_id + 동일 source_entity_id(자연키).
-    assert b_twin.feature.feature_id == b_seosan.feature.feature_id
-    assert b_twin.source_record.source_entity_id == _NK_SEOSAN
-    assert b_seosan.source_record.source_entity_id == _NK_SEOSAN
-    # 서로 다른 휴게소는 분리.
+    [b_seosan, b_gyeongju] = rest_areas_to_bundles([_RA_SEOSAN, _RA_GYEONGJU], fetched_at=_NOW)
+    [b_later] = rest_areas_to_bundles([later], fetched_at=_NOW)
+    assert b_later.feature.feature_id == b_seosan.feature.feature_id
+    assert b_later.source_record.source_entity_id == _NK_SEOSAN
     assert b_gyeongju.feature.feature_id != b_seosan.feature.feature_id
+
+
+@pytest.mark.unit
+def test_rest_areas_with_the_same_name_in_one_snapshot_fail() -> None:
+    """같은 이름 둘은 한 Feature로 조용히 합치지 않는다(ADR-136)."""
+    twin = _RestArea(
+        name="서산휴게소",
+        route_name="다른고속도로",
+        direction="상행",
+        lat=None,
+        lon=None,
+        phone_number=None,
+    )
+    with pytest.raises(ValueError, match="자연키 충돌"):
+        rest_areas_to_bundles([_RA_SEOSAN, twin], fetched_at=_NOW)
+
+
+@pytest.mark.unit
+def test_rest_area_direction_label_prefers_the_destination_in_the_name() -> None:
+    """원천 방향 필드가 "하행"으로 채워져도 표시 방향은 이름 괄호의 행선지다."""
+    filled = _RestArea(
+        name="강릉(강릉)",
+        route_name="영동선",
+        direction="하행",
+        lat=37.758206,
+        lon=128.806648,
+        phone_number=None,
+    )
+    [bundle] = rest_areas_to_bundles([filled], fetched_at=_NOW)
+    facility = bundle.feature.detail.facility_info  # type: ignore[union-attr]
+    assert facility["direction"] == "강릉방향"
+    assert facility["highway_name"] == "영동선"
+    assert bundle.source_record.source_entity_id == "강릉(강릉)::::"
 
 
 @pytest.mark.unit
@@ -163,7 +189,8 @@ def test_rest_areas_identical_payload_same_source_record_key() -> None:
         lon=126.6500,
         phone_number="041-1234-5678",
     )
-    [b1, b2] = rest_areas_to_bundles([_RA_SEOSAN, dup], fetched_at=_NOW)
+    [b1] = rest_areas_to_bundles([_RA_SEOSAN], fetched_at=_NOW)
+    [b2] = rest_areas_to_bundles([dup], fetched_at=_NOW)
     assert b1.source_record.source_record_key == b2.source_record.source_record_key
     assert b1.feature.feature_id == b2.feature.feature_id
 
@@ -300,153 +327,6 @@ def test_fuel_price_records_create_price_feature_and_values() -> None:
     assert bundle.source_record.dataset_key == REST_AREA_PRICES_DATASET_KEY
     assert [value.product_key for value in values] == ["gasoline", "diesel"]
     assert {value.feature_id for value in values} == {bundle.feature.feature_id}
-
-
-# ── #547 휴게소 유가 feature 좌표/계층 상속 (렌더 가능성 회귀) ──────────
-
-
-def _fuel_record_for(place: _RestArea, *, service_area_code: str) -> _FuelPriceRecord:
-    """place와 동일한 휴게소명/노선/방향을 갖는 유가 record (이름 매칭 대상)."""
-    return _FuelPriceRecord(
-        service_area_code=service_area_code,
-        route_name=place.route_name,
-        direction=place.direction,
-        oil_company="EX-OIL",
-        service_area_name=place.name,
-        phone_number=place.phone_number,
-        address="충남 서산시",  # row엔 주소만, lon/lat 없음.
-        gasoline_price=1710,
-        diesel_price=1599,
-        lpg_price=None,
-        raw={"serviceAreaCode": service_area_code},
-    )
-
-
-@pytest.mark.unit
-def test_fuel_price_inherits_place_coord_and_parent() -> None:
-    """#547 — place locator 매칭 시 유가 feature가 place 좌표·parent를 상속.
-
-    `restarea.fuel_prices` row엔 lon/lat가 없어 coord=None이면 모든 bbox/map
-    쿼리(coord IS NOT NULL)에서 누락된다. 휴게소명·노선·방향 이름 매칭으로
-    place 좌표를 상속하면 coord가 채워져 렌더 가능해지고, parent_feature_id로
-    place feature에 연결된다.
-    """
-    place_bundles = rest_areas_to_bundles([_RA_SEOSAN], fetched_at=_NOW)
-    place_feature = place_bundles[0].feature
-    locator = build_rest_area_place_locator(place_bundles)
-    assert _NK_SEOSAN in locator
-
-    record = _fuel_record_for(_RA_SEOSAN, service_area_code="A0001")
-    bundles, values = rest_area_fuel_price_records_to_features_and_values(
-        [record], fetched_at=_NOW, place_locator=locator
-    )
-    [bundle] = bundles
-    price_feature = bundle.feature
-    # 좌표 상속 → coord IS NOT NULL → bbox/map 쿼리에 노출(렌더 가능).
-    assert price_feature.coord is not None
-    assert price_feature.coord.lon == place_feature.coord.lon
-    assert price_feature.coord.lat == place_feature.coord.lat
-    # 계층 연결.
-    assert price_feature.parent_feature_id == place_feature.feature_id
-    # source record는 provider fuel row 원 payload만 보존하고, 상속 좌표는 Feature에만 둔다.
-    assert bundle.source_record.raw_data == {"serviceAreaCode": "A0001"}
-    # PriceValue는 그대로(좌표 상속과 무관하게 유가값 생성).
-    assert [v.product_key for v in values] == ["gasoline", "diesel"]
-
-
-@pytest.mark.unit
-def test_fuel_price_coordless_when_no_place_match() -> None:
-    """매칭 place가 없으면 coordless fallback — PriceValue는 그대로 적재.
-
-    place locator를 안 주거나(``None``) 키가 안 맞으면 기존 동작(coord=None,
-    parent 없음)을 유지한다. 유가값(PriceValue)은 좌표와 무관하게 생성되어
-    좌표는 후속 place 적재로 회복 가능하다.
-    """
-    place_bundles = rest_areas_to_bundles([_RA_GYEONGJU], fetched_at=_NOW)
-    locator = build_rest_area_place_locator(place_bundles)
-    # 서산 유가 record인데 locator엔 경주만 있음 → 매칭 실패.
-    record = _fuel_record_for(_RA_SEOSAN, service_area_code="A0001")
-
-    bundles, values = rest_area_fuel_price_records_to_features_and_values(
-        [record], fetched_at=_NOW, place_locator=locator
-    )
-    [bundle] = bundles
-    assert bundle.feature.coord is None
-    assert bundle.feature.parent_feature_id is None
-    assert [v.product_key for v in values] == ["gasoline", "diesel"]
-
-    # locator 미주입(None)이면 기존 동작과 동일(coordless).
-    bundles_none, _ = rest_area_fuel_price_records_to_features_and_values([record], fetched_at=_NOW)
-    assert bundles_none[0].feature.coord is None
-    assert bundles_none[0].feature.parent_feature_id is None
-
-
-@pytest.mark.unit
-def test_fuel_price_match_key_normalizes_like_place_key() -> None:
-    """매칭 키는 place 자연키와 동일 정규화(strip→lower) — 표기 흔들림 흡수."""
-    place_bundles = rest_areas_to_bundles([_RA_SEOSAN], fetched_at=_NOW)
-    locator = build_rest_area_place_locator(place_bundles)
-    # 대소문자/공백만 다른 휴게소명/노선/방향도 같은 키로 매칭.
-    noisy = _FuelPriceRecord(
-        service_area_code="A0001",
-        route_name=" 서해안고속도로 ",
-        direction="부산방향",
-        oil_company=None,
-        service_area_name=" 서산휴게소 ",
-        phone_number=None,
-        address="충남 서산시",
-        gasoline_price=1700,
-        diesel_price=None,
-        lpg_price=None,
-        raw={},
-    )
-    [bundle], _ = rest_area_fuel_price_records_to_features_and_values(
-        [noisy], fetched_at=_NOW, place_locator=locator
-    )
-    assert bundle.feature.coord is not None
-    assert bundle.feature.parent_feature_id == place_bundles[0].feature.feature_id
-
-
-@pytest.mark.unit
-def test_rest_area_place_locator_from_rows_builds_coordinate() -> None:
-    """DB row(`(source_entity_id, feature_id, lon, lat)`) → locator 변환.
-
-    `AsyncKorTravelMapClient.list_primary_place_locator`가 반환하는 행을
-    유가 변환 locator로 변환하고, 그 locator로 유가 feature가 좌표를 상속하는지.
-    """
-    rows = [(_NK_SEOSAN, "f_seosan_place", 126.6500, 36.7800, Address(sido_code="44"))]
-    locator = rest_area_place_locator_from_rows(rows)
-    assert _NK_SEOSAN in locator
-    feature_id, coord, region = locator[_NK_SEOSAN]
-    assert region.sido_code == "44"
-    assert feature_id == "f_seosan_place"
-    assert coord.lon == Decimal("126.65")
-    assert coord.lat == Decimal("36.78")
-
-    record = _fuel_record_for(_RA_SEOSAN, service_area_code="A0001")
-    [bundle], _ = rest_area_fuel_price_records_to_features_and_values(
-        [record], fetched_at=_NOW, place_locator=locator
-    )
-    assert bundle.feature.coord is not None
-    assert bundle.feature.coord.lon == Decimal("126.65")
-    assert bundle.feature.parent_feature_id == "f_seosan_place"
-
-
-@pytest.mark.unit
-def test_build_locator_skips_coordless_place() -> None:
-    """좌표 없는 place는 locator에서 제외(상속할 좌표가 없음)."""
-    coordless = _RestArea(
-        name="무좌표휴게소",
-        route_name="중부고속도로",
-        direction="하행",
-        lat=None,
-        lon=None,
-        phone_number=None,
-    )
-    place_bundles = rest_areas_to_bundles([coordless, _RA_SEOSAN], fetched_at=_NOW)
-    locator = build_rest_area_place_locator(place_bundles)
-    assert _NK_SEOSAN in locator
-    assert "무좌표휴게소::중부고속도로::하행" not in locator
 
 
 # ── traffic_notices → notice FeatureBundle ─────────────────────────
