@@ -12,10 +12,11 @@
   `ensure_mois_source_db_fresh`는 하나만 실패해도 실패. feature 적재 경계에 `raise_terminal_if_provider_schema_drift`(형식 변경은
   step 재시도 없음). CI dagster 단계가 khoa·krforest·krheritage·mois도 설치. 잔여 위험(코드 없음): krheritage 상세 1행 응답,
   khoa 13필드 부산 표본 하나 — provider-contract §12.
-- 소유자 결정으로 krheritage 상세 격리도 넣었다: krheritage 오류·소진된 일시 오류만 잡아 그 장소를 목록 행으로 싣고
-  `detail_unavailable` 표시(snapshot에서 빼면 기존 Feature가 빠진다), 실패 > min(50, 2%)면 적재 전 `Failure(allow_retries=False)`.
-  주의: 목록 행으로 실은 장소는 그 run 동안 설명·소재지·지정일이 빈 값으로 덮인다(다음 run이 채운다) — "기존 값 유지"는
-  적재기 지원이 필요해 하지 않았다. KNPS `.prj` 확인: 대피소 425B·보호지역 143B·공원경계 435B — 빈 파일 없음.
+- 소유자 결정으로 krheritage 상세 격리도 넣었다. 첫 판(목록 행으로 싣기)은 검증에서 결함이 나왔다 — `feature_id`에 법정동이
+  들어가 원천 좌표 없는 장소(운영 ~1,338)는 상세 소재지 없이 법정동이 달라지고 id가 바뀐다(다음 정상 run이 되돌림). 고친 판:
+  실패한 장소는 이번 run에서 싣지 않는다(적재가 부재 은퇴를 하지 않아 기존 Feature·값 유지), 빠진 수 > min(50, 2%)면 적재 전
+  실패 — 일시 장애 과반이면 재시도 유지, 형식 변경·파싱 과반이면 재시도 없음. 상세 모델 `ValidationError`도 격리.
+  KNPS `.prj` 확인: 대피소 425B·보호지역 143B·공원경계 435B — 빈 파일 없음.
 
 ## 2026-12-02 — 휴양림을 표준데이터 공개 파일로: krforest Open API 403(브랜치 `feat/krforest-recreation-file`)
 

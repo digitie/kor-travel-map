@@ -492,15 +492,14 @@ def test_no_provider_wrapper_classes():
 않는다** — `warn`이 바꾸는 것은 실측으로 확인된 필드뿐이고, 그것이 통째로 사라지면 모든 feature의 그 값이 비는 적재가
 성공으로 나가기 때문이다(은퇴 적재에서는 데이터 손실). 미검증·불안정 경로는 이미 라이브러리가 경고로만 둔다(krforest
 수목원 포인트 SHP, mois `publishers`, visitkorea 미표본 오퍼레이션). 실패의 폭은 Map 호출 지점이 정한다: mcst는 slug마다
-(`McstSlugFailure`), krheritage 상세는 장소마다(목록 행으로 싣고 `detail_unavailable` 표시 — snapshot에서 빼지 않는다, 실패가
-min(50, 2%)를 넘으면 적재 전에 재시도 없이 실패), mois Phase A는 업종마다(provider 오류만 격리, 성공 업종을 반영한 뒤 재시도 없이 op 실패 — 절반 이상이면 그 자리에서
+(`McstSlugFailure`), krheritage 상세는 장소마다(이번 run에서 싣지 않고 기존 Feature 유지 — 목록 행으로 실으면 법정동이 달라져
+`feature_id`가 바뀔 수 있다, 빠진 수가 min(50, 2%)를 넘으면 적재 전 실패 — 일시 장애가 과반이면 재시도 유지), mois Phase A는 업종마다(provider 오류만 격리, 성공 업종을 반영한 뒤 재시도 없이 op 실패 — 절반 이상이면 그 자리에서
 멈춤, Phase B 직전 경로는 하나만 실패해도 실패), visitkorea 상세·krheritage 이미지는 항목마다 격리하고, 그 밖의 snapshot
 fetcher(해수욕장·산사태·등산로·국가유산 목록/상세/행사·KNPS 파일·TourAPI 목록)는 asset 하나를 실패시킨다 — 부분
 snapshot으로 은퇴시키지 않는다는 기존 규칙과 같은 방향이다. 형식 변경 실패는 step 재시도를 사지 않는다
 (`raise_terminal_if_provider_schema_drift` — feature 적재 경계·MOIS sync op).
 krheritage 상세는 1행 응답이라 "모든 행" 완충이 없다(실측 5건 전부 같은 25키 — khs XML 템플릿) — 그래서 위의 장소 단위
-격리를 둔다. 목록 행으로 실은 장소는 그 run 동안 상세 전용 값(설명·소재지·지정일·대표 이미지)이 비고, 다음 run이 상세를
-받으면 다시 채운다. 알려진 잔여 위험(코드 변경 없음): khoa 해수욕장 13필드는 부산 표본 하나로만 실측됐다.
+격리를 둔다. 알려진 잔여 위험(코드 변경 없음): khoa 해수욕장 13필드는 부산 표본 하나로만 실측됐다.
 
 **상향 보류였던 핀 — 2026-09-11 해소.** 아래 두 건은 provider HEAD가 Map에 회귀를
 일으켜 의도적으로 올리지 않던 것이고, `T-VN-39-PROVIDER-PAGINATION`이 **upstream에서**

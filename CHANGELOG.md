@@ -21,11 +21,12 @@
   `result_code="SCHEMA_DRIFT"` 또는 `retryable`이 `True`가 아닌 `…SchemaDriftError`)을 `Failure(allow_retries=False)`로 바꾼다
   (`raise_terminal_if_provider_schema_drift`) — `FEATURE_LOAD_RETRY_POLICY` 3회 재시도가 같은 응답을 세 번 더 받지 않는다.
 - **CHANGED (CI)**: dagster 시험 전 provider 설치 단계가 khoa·krforest·krheritage·mois도 pyproject 핀으로 설치한다.
-- **CHANGED (dagster)**: 국가유산 상세 하나의 실패(krheritage 오류 계열 — 형식 변경·HTML 오류 page — 또는 재시도를 다 쓴
-  일시 오류)를 장소 하나로 가둔다. 그 장소는 snapshot에서 빼지 않고 목록 행(`KrHeritageDetailUnavailable`)으로 싣는다 —
-  상세 전용 값(설명·소재지·지정일·대표 이미지)은 비고 `raw_data`·상세 payload의 `detail_unavailable`에 실패 종류가 남는다
-  (payload hash가 달라 다음 run이 다시 쓴다). 실패가 min(50, 전체의 2%)를 넘으면 원천 형식 변경으로 보고 적재 전에 재시도
-  없이 실패한다. 건수·종류는 output metadata `krheritage_detail_unavailable_*`와 `context.log`. 그 밖의 예외는 그대로 올린다.
+- **CHANGED (dagster)**: 국가유산 상세 하나의 실패(krheritage 오류 계열 — 형식 변경·HTML 오류 page —, 상세 모델 검증
+  실패, 재시도를 다 쓴 일시 오류)를 장소 하나로 가둔다. 그 장소는 이번 run에서 **싣지 않는다** — 목록 행으로 실으면
+  `feature_id`(법정동 포함)가 바뀔 수 있다(원천 좌표 없는 장소는 상세 소재지로 법정동을 얻는다). 국가유산 적재는 부재 은퇴를
+  하지 않으므로 기존 Feature·값은 그대로 남고 다음 run이 갱신한다. 빠진 수가 min(50, 전체의 2%)를 넘으면 적재 전에 실패한다
+  — 과반이 일시 장애면 step 재시도를 남기고, 형식 변경·파싱이 과반이면 재시도 없이. 50건 미만 run은 상한 0(하나만 실패해도
+  멈춤, 의도). 건수·종류·키(최대 20)는 output metadata `krheritage_detail_unavailable_*`와 `context.log`. 그 밖의 예외는 그대로.
 - mcst slug 실패 사유에 `SCHEMA_DRIFT` 결과 코드를 그대로 싣는다.
 
 ## 2026-12-02 — 휴양림을 서비스키 없는 표준데이터 공개 파일로(krforest Open API 403)
