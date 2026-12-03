@@ -26,7 +26,6 @@ import kortravelmap.dagster.assets as assets
 import kortravelmap.dagster.provider_fetchers as provider_fetchers
 from kortravelmap.dagster.assets import krheritage_detail_failure_limit
 from kortravelmap.dagster.provider_fetchers import (
-    KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT,
     KRHERITAGE_DETAIL_FAILURE_MAX,
     KrHeritageDetailOutage,
     KrHeritageDetailUnavailable,
@@ -305,6 +304,8 @@ class _Bundle:
         self.source_record = SimpleNamespace(source_entity_id=entity_id)
 
 
+
+
 def test_enabling_absent_retirement_does_not_retire_failed_detail_items(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -312,9 +313,9 @@ def test_enabling_absent_retirement_does_not_retire_failed_detail_items(
 
     상세 실패 장소는 snapshot에 있었지만 싣지 못한 entity다. 유지 entity로 넘기지 않으면 부재
     은퇴가 일시 실패 한 번에 그 장소를 내린다(다음 정상 run이 되살리는 flap, PinVi 저장 장소 끊김).
+    운영 코드에는 부재 은퇴를 켜는 스위치가 없다 — 여기서만 client 호출의 은퇴 방식을 바꿔 본다.
     """
 
-    monkeypatch.setattr(assets, "KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT", True)
     # 저장된 장소: 이번에 실은 99건 + 상세가 실패한 0099 + 원천에서 정말 사라진 9999.
     stored = {f"11-{i:04d}-11" for i in range(100)} | {"11-9999-11"}
     retired: set[str] = set()
@@ -346,6 +347,15 @@ def test_enabling_absent_retirement_does_not_retire_failed_detail_items(
     monkeypatch.setattr("kortravelmap.client.capture_provider_curation_input", _capture)
     client = AsyncKorTravelMapClient(object())  # type: ignore[arg-type]
     client._session_factory = _Session  # type: ignore[assignment]  # noqa: SLF001
+    real_load = client.load_authoritative_feature_snapshot
+
+    async def _absent_retiring_load(bundles: Any, **kwargs: Any) -> Any:
+        # asset이 넘긴 그대로에서 은퇴 방식만 부재 은퇴로 바꾼다(유지 entity는 asset 값 그대로).
+        kwargs["retire_geometryless_areas"] = False
+        kwargs["retire_absent_from_snapshot"] = True
+        return await real_load(bundles, **kwargs)
+
+    monkeypatch.setattr(client, "load_authoritative_feature_snapshot", _absent_retiring_load)
 
     good = [_Bundle(f"11-{i:04d}-11") for i in range(99)]
     _wire(monkeypatch, [*good, _marker(99)], client=client)
@@ -368,7 +378,7 @@ def _no_boundary_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(provider_fetchers, "provider_call_with_retry", _once)
 
 
-async def test_a_whole_source_outage_stops_the_fetch_after_consecutive_failures(
+async def test_a_whole_source_outage_stops_the_fetch_at_the_absolute_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _no_boundary_retry(monkeypatch)
@@ -377,11 +387,11 @@ async def test_a_whole_source_outage_stops_the_fetch_after_consecutive_failures(
     with pytest.raises(KrHeritageDetailOutage) as caught:
         [record async for record in fetch_krheritage_items(_settings())]
 
-    # ~4,000건을 다 부르지 않고 연속 실패 문턱에서 멈춘다.
-    assert search.detail_calls == KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT
+    # ~4,000건을 다 부르지 않고 51번째 실패에서 멈춘다.
+    assert search.detail_calls == KRHERITAGE_DETAIL_FAILURE_MAX + 1
     outage = caught.value
-    assert outage.consecutive == KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT
-    assert outage.attempted == KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT
+    assert len(outage.failed) == KRHERITAGE_DETAIL_FAILURE_MAX + 1
+    assert outage.attempted == KRHERITAGE_DETAIL_FAILURE_MAX + 1
     assert all(record.transient for record in outage.failed)
 
 
@@ -402,26 +412,44 @@ async def test_scattered_failures_past_the_absolute_cap_stop_the_fetch(
 
     outage = caught.value
     assert len(outage.failed) == KRHERITAGE_DETAIL_FAILURE_MAX + 1
-    assert outage.consecutive == 1
     assert search.detail_calls == 2 * KRHERITAGE_DETAIL_FAILURE_MAX + 1
     assert not any(record.transient for record in outage.failed)
 
 
-async def test_failures_below_both_thresholds_do_not_stop_the_fetch(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "error",
+    [ConnectionError("blip"), SchemaDriftError("HTML 200 점검 page")],
+    ids=["transient-cluster", "drift-cluster"],
+)
+def test_a_cluster_of_consecutive_failures_under_the_cap_still_loads(
+    monkeypatch: pytest.MonkeyPatch, error: BaseException
 ) -> None:
+    """몰려 난 실패 30건(점검 page·짧은 망 장애)은 누적 상한 안이면 멈추지 않고 적재한다."""
+
     _no_boundary_retry(monkeypatch)
-    below = KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT - 1
     _install(
         monkeypatch,
-        lambda i: ConnectionError("blip") if i < below else None,
-        total=200,
+        lambda i: error if 1_000 <= i < 1_030 else None,
+        total=4_000,
     )
 
-    records = [record async for record in fetch_krheritage_items(_settings())]
+    async def _fetch_all() -> list[Any]:
+        return [record async for record in fetch_krheritage_items(_settings())]
 
-    assert len(records) == 200
-    assert sum(isinstance(r, KrHeritageDetailUnavailable) for r in records) == below
+    records = asyncio.run(_fetch_all())
+
+    assert len(records) == 4_000
+    assert sum(isinstance(r, KrHeritageDetailUnavailable) for r in records) == 30
+
+    client, transformed, reported, warnings = _wire(monkeypatch, records)
+    context = SimpleNamespace(
+        log=SimpleNamespace(warning=warnings.append, info=lambda *_a, **_k: None)
+    )
+    assert asyncio.run(assets.run_feature_place_krheritage_items(context)) == "loaded"
+    (call,) = client.calls
+    assert len(call["bundles"]) == 3_970
+    assert len(call["retained_source_entity_ids"]) == 30
+    assert reported[0]["krheritage_detail_unavailable_limit"] == 50
 
 
 @pytest.mark.parametrize(
@@ -435,8 +463,9 @@ def test_an_early_abort_fails_the_asset_with_the_cap_classification(
     from kortravelmap.dagster.quota_exhaustion import raise_terminal_if_provider_schema_drift
 
     kind = "ConnectError" if transient else "SchemaDriftError"
-    failed = [_marker(i, kind=kind, transient=transient) for i in range(25)]
-    outage = KrHeritageDetailOutage(failed, consecutive=25, attempted=25)
+    count = KRHERITAGE_DETAIL_FAILURE_MAX + 1
+    failed = [_marker(i, kind=kind, transient=transient) for i in range(count)]
+    outage = KrHeritageDetailOutage(failed, attempted=count)
     client, transformed, _reported, _warnings = _wire(monkeypatch, outage)
 
     with pytest.raises(Failure) as caught:
@@ -448,7 +477,10 @@ def test_an_early_abort_fails_the_asset_with_the_cap_classification(
     assert transformed == []
     assert client.calls == []
     metadata = {key: value.value for key, value in caught.value.metadata.items()}
-    assert metadata["krheritage_detail_unavailable_count"] == 25
-    assert metadata["krheritage_detail_attempted_before_abort"] == 25
+    assert metadata["krheritage_detail_unavailable_count"] == count
+    assert metadata["krheritage_detail_attempted_before_abort"] == count
+    # run의 실제 상한과 헷갈리지 않게 fetcher 문턱은 다른 이름이다.
+    assert metadata["krheritage_detail_abort_threshold"] == KRHERITAGE_DETAIL_FAILURE_MAX
+    assert "krheritage_detail_unavailable_limit" not in metadata
     # 실행 경계의 drift 판정이 일시 장애 중단을 재시도 없음으로 뒤집지 않는다(원 예외가 없다).
     raise_terminal_if_provider_schema_drift(caught.value)

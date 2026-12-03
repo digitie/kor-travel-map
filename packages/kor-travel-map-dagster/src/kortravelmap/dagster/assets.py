@@ -540,11 +540,6 @@ async def feature_place_transport_ferry_ports(
 #: 값을 써서 provider_fetchers에 둔다.
 KRHERITAGE_DETAIL_FAILURE_RATIO: Final = 0.02
 
-#: 국가유산 적재의 은퇴 방식. 지금은 부재 은퇴를 하지 않는다(``retire_geometryless_areas``만).
-#: 켜면 그 적재 하나가 은퇴 방식을 바꾼다(client는 둘 중 하나만 받는다) — 상세 실패 장소는 그때도
-#: ``retained_source_entity_ids``로 보호된다(:func:`run_feature_place_krheritage_items`).
-KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT: Final = False
-
 
 def krheritage_detail_failure_limit(total: int) -> int:
     """상세 실패로 이번 run에서 빼도 되는 장소 수 — ``min(50, floor(2% × 전체))``.
@@ -565,14 +560,13 @@ def _krheritage_detail_failure_kinds(
 
 
 def _krheritage_detail_failure_metadata(
-    failed: Sequence[KrHeritageDetailUnavailable], *, limit: int
+    failed: Sequence[KrHeritageDetailUnavailable],
 ) -> dict[str, Any]:
     kinds = _krheritage_detail_failure_kinds(failed)
     return {
         "krheritage_detail_unavailable_count": len(failed),
         "krheritage_detail_unavailable_transient_count": sum(1 for r in failed if r.transient),
         "krheritage_detail_unavailable_kinds": ", ".join(f"{k}={v}" for k, v in kinds.items()),
-        "krheritage_detail_unavailable_limit": limit,
         "krheritage_detail_unavailable_keys": [r.source_entity_id for r in failed[:20]],
     }
 
@@ -610,14 +604,13 @@ def _krheritage_detail_failure(
 def _krheritage_detail_outage_failure(outage: KrHeritageDetailOutage) -> Failure:
     """fetcher 조기 중단(원천 전체 장애)을 상한 초과와 같은 분류의 :class:`Failure`로 바꾼다."""
 
-    metadata = _krheritage_detail_failure_metadata(
-        outage.failed, limit=KRHERITAGE_DETAIL_FAILURE_MAX
-    )
+    metadata = _krheritage_detail_failure_metadata(outage.failed)
+    # run의 실제 상한(min(50, 2%))이 아니다 — 전체 수를 모른 채 멈춘 fetcher의 고정 문턱이다.
+    metadata["krheritage_detail_abort_threshold"] = KRHERITAGE_DETAIL_FAILURE_MAX
     metadata["krheritage_detail_attempted_before_abort"] = outage.attempted
-    metadata["krheritage_detail_consecutive_failures"] = outage.consecutive
     return _krheritage_detail_failure(
-        f"국가유산 상세를 {outage.attempted}건 부른 시점에 {len(outage.failed)}건(연속 "
-        f"{outage.consecutive}건)을 받지 못해 원천 장애로 보고 fetch를 멈췄다 — ",
+        f"국가유산 상세를 {outage.attempted}건 부른 시점에 {len(outage.failed)}건을 받지 못해 "
+        f"절대 상한({KRHERITAGE_DETAIL_FAILURE_MAX})을 넘었다 — fetch를 멈췄다 — ",
         outage.failed,
         metadata,
     )
@@ -637,7 +630,8 @@ def _split_krheritage_detail_failures(
         return list(records), []
     kept = [record for record in records if not isinstance(record, KrHeritageDetailUnavailable)]
     limit = krheritage_detail_failure_limit(len(records))
-    metadata = _krheritage_detail_failure_metadata(failed, limit=limit)
+    metadata = _krheritage_detail_failure_metadata(failed)
+    metadata["krheritage_detail_unavailable_limit"] = limit
     if len(failed) > limit:
         raise _krheritage_detail_failure(
             f"국가유산 상세 {len(records)}건 중 {len(failed)}건을 받지 못했다(상한 {limit}) — ",
@@ -663,7 +657,7 @@ async def run_feature_place_krheritage_items(
     **싣지 않는다** — 목록 행으로 실으면 ``feature_id``(법정동 포함)가 바뀔 수 있다. 이 적재는
     부재 은퇴를 하지 않으므로(``retire_geometryless_areas``만) 기존 Feature는 그대로 남는다. 그 수가
     :func:`krheritage_detail_failure_limit`을 넘으면 적재 전에 실패한다. 건수·종류는 output
-    metadata와 ``context.log``에 남는다. fetcher가 원천 전체 장애로 일찍 멈추면
+    metadata와 ``context.log``에 남는다. fetcher가 누적 실패 절대 상한(50) 초과로 일찍 멈추면
     (:class:`~.provider_fetchers.KrHeritageDetailOutage`) 같은 분류의 :class:`Failure`로 바꾼다.
     """
     try:
@@ -672,8 +666,11 @@ async def run_feature_place_krheritage_items(
         raise _krheritage_detail_outage_failure(outage) from outage
     records, failed = _split_krheritage_detail_failures(context, raw_records)
     # 상세 실패 장소는 snapshot에 있었지만 싣지 못한 entity다. 지금은 부재 은퇴를 하지 않아 이 값이
-    # 쓰이지 않지만, 누가 부재 은퇴를 켜면(KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT) 이 장소들이
-    # 일시 실패 한 번에 은퇴된다 — 은퇴 방식과 무관하게 항상 넘겨 그 함정을 미리 닫는다.
+    # 쓰이지 않지만, 누가 부재 은퇴를 켜면 이 장소들이 일시 실패 한 번에 은퇴된다 — 은퇴 방식과
+    # 무관하게 항상 넘겨 그 함정을 미리 닫는다. 이것만으로 부재 은퇴가 안전해지지는 않는다 — 켜려면
+    # (1) ``absent_retire_guard``(급감 가드), (2) ``krheritage_max_items_per_run`` 절단 시 은퇴 대신
+    # 실패(잘린 꼬리가 부재로 보인다), (3) 주소 검증 drop entity도 유지 집합에 넣기(``load_all``
+    # 경로는 etl이 넘기지 않는다), (4) ``retire_geometryless_areas``를 잃는 대가 처리가 먼저다.
     retained = frozenset(record.source_entity_id for record in failed)
     fetched_at = await _fetched_at(context)
     bundles = await _transform_reusing_geo(
@@ -700,8 +697,7 @@ async def run_feature_place_krheritage_items(
             provider=KRHERITAGE_PROVIDER_NAME,
             dataset_key=KRHERITAGE_DATASET_KEY,
             source_entity_type="heritage",
-            retire_geometryless_areas=not KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT,
-            retire_absent_from_snapshot=KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT,
+            retire_geometryless_areas=True,
             retained_source_entity_ids=retained,
             geo=geo,
         )
