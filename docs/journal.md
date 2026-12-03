@@ -1,3 +1,9 @@
+## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
+
+- #1431(2026-10-28) 뒤 더해진 migration 436~468이 PG16 가정을 새로 들였는지 확인했다. main `8d34cce`의 CI run
+  47134600782에서 `pytest integration (PostGIS, pg18)`(빈 DB → `alembic upgrade head` 468)이 초록이고 직전 main run 5개도
+  초록이다. 고칠 것이 없어 acceptance 남은 한 칸을 닫고 `tasks-done.md`로 옮겼다. prod는 PG 18.6·head 468(읽기 전용 확인).
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가
