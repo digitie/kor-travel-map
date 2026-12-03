@@ -39,6 +39,7 @@ from kortravelmap.infra.failure_summary import summarize_failure
 from dagster import InitResourceContext, resource
 
 from .quota_exhaustion import (
+    raise_terminal_if_provider_schema_drift,
     raise_terminal_if_quota_exhausted,
     raise_terminal_if_transport_unrecoverable,
 )
@@ -629,6 +630,7 @@ async def run_tracked_feature_asset(
                     _log_spend_on_failure(context)
                     raise_terminal_if_quota_exhausted(exc)
                     raise_terminal_if_transport_unrecoverable(exc)
+                    raise_terminal_if_provider_schema_drift(exc)
                     raise
             membership = _single_membership_for_asset(guard)
             try:
@@ -639,6 +641,7 @@ async def run_tracked_feature_asset(
                 _log_spend_on_failure(context)
                 raise_terminal_if_quota_exhausted(exc)
                 raise_terminal_if_transport_unrecoverable(exc)
+                raise_terminal_if_provider_schema_drift(exc)
                 raise
             mutation = await guard.client.finish_dagster_feature_membership(
                 dagster_run_id=guard.dagster_run_id,

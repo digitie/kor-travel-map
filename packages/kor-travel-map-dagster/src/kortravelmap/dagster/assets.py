@@ -1,6 +1,7 @@
 """kor-travel-map 소유 provider Feature 적재 Dagster asset."""
 
 import inspect
+from collections import Counter
 from collections.abc import (
     AsyncIterable,
     AsyncIterator,
@@ -229,6 +230,7 @@ from .feature_operation_tracking import (
 from .geo_reuse import transform_reusing_stored_geo
 from .mois_chunked_load import MoisLoadPlan, load_mois_license_records_chunked
 from .provider_fetchers import (
+    KrHeritageDetailUnavailable,
     fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
     fetch_visitkorea_attraction_details,
@@ -530,11 +532,88 @@ async def feature_place_transport_ferry_ports(
     return await run_tracked_feature_asset(context, run_feature_place_transport_ferry_ports)
 
 
+#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 상한 — 절대 수.
+KRHERITAGE_DETAIL_FAILURE_MAX: Final = 50
+#: 같은 상한 — 비율(2%).
+KRHERITAGE_DETAIL_FAILURE_RATIO: Final = 0.02
+
+
+def krheritage_detail_failure_limit(total: int) -> int:
+    """상세 실패로 이번 run에서 빼도 되는 장소 수 — ``min(50, floor(2% × 전체))``.
+
+    원천 형식 변경은 **모든** 상세를 실패시키므로 어느 상한이든 넘는다. 일시 장애·개별 기형
+    응답은 드물다 — 운영 run(상한 5,000, 실제 4,000건 안팎)에서 2%는 80건인데, 그만큼의 장소가
+    갱신되지 않는 것은 이미 사고라 절대 상한 50으로 묶는다. **50건 미만인 run(시험·수동 범위)은
+    상한이 0이다** — 상세 하나만 실패해도 멈춘다(의도: 작은 run은 일부를 빼고 성공할 이유가 없다).
+    """
+
+    return min(KRHERITAGE_DETAIL_FAILURE_MAX, int(total * KRHERITAGE_DETAIL_FAILURE_RATIO))
+
+
+def _split_krheritage_detail_failures(
+    context: AssetExecutionContext, records: Sequence[Any]
+) -> list[Any]:
+    """상세 실패 표식을 걸러 내고(싣지 않는다 — 기존 Feature 유지) 수·종류를 알린다.
+
+    상한을 넘으면 적재 전에 실패한다. 실패의 과반이 재시도를 다 쓴 **일시** 장애(네트워크·5xx)면
+    원천 장애로 보고 step 재시도를 남긴다(``allow_retries=True``). 그 밖(형식 변경·파싱·검증이
+    과반)은 같은 응답을 다시 받아도 같으므로 재시도 없이 실패한다.
+    """
+
+    failed = [record for record in records if isinstance(record, KrHeritageDetailUnavailable)]
+    if not failed:
+        return list(records)
+    kept = [record for record in records if not isinstance(record, KrHeritageDetailUnavailable)]
+    kinds = dict(sorted(Counter(record.failure_kind for record in failed).items()))
+    transient = sum(1 for record in failed if record.transient)
+    limit = krheritage_detail_failure_limit(len(records))
+    metadata: dict[str, Any] = {
+        "krheritage_detail_unavailable_count": len(failed),
+        "krheritage_detail_unavailable_transient_count": transient,
+        "krheritage_detail_unavailable_kinds": ", ".join(f"{k}={v}" for k, v in kinds.items()),
+        "krheritage_detail_unavailable_limit": limit,
+        "krheritage_detail_unavailable_keys": [
+            f"{r.ccba_kdcd}-{r.ccba_asno}-{r.ccba_ctcd}" for r in failed[:20]
+        ],
+    }
+    if len(failed) > limit:
+        mostly_transient = transient * 2 > len(failed)
+        raise Failure(
+            description=(
+                f"국가유산 상세 {len(records)}건 중 {len(failed)}건을 받지 못했다(상한 {limit}) — "
+                + (
+                    f"대부분({transient}건) 재시도를 다 쓴 일시 장애라 원천 장애로 보고 step "
+                    "재시도를 남긴다. "
+                    if mostly_transient
+                    else "형식 변경·파싱 실패가 대부분이라 재시도 없이 적재하지 않는다. "
+                )
+                + f"실패 종류: {kinds}"
+            ),
+            metadata=metadata,
+            allow_retries=mostly_transient,
+        )
+    context.log.warning(
+        f"국가유산 상세 {len(failed)}건을 받지 못해 이번 run에서 싣지 않는다 — 기존 Feature는 "
+        f"그대로 둔다(상한 {limit}, 일시 장애 {transient}건). 실패 종류: {kinds}"
+    )
+    _add_output_metadata(context, metadata)
+    return kept
+
+
 async def run_feature_place_krheritage_items(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """국가유산 item record를 place/area Feature로 적재한다."""
-    records = await _record_list(context, "krheritage_items")
+    """국가유산 item record를 place/area Feature로 적재한다.
+
+    상세를 받지 못한 장소(:class:`~.provider_fetchers.KrHeritageDetailUnavailable`)는 이번 run에서
+    **싣지 않는다** — 목록 행으로 실으면 ``feature_id``(법정동 포함)가 바뀔 수 있다. 이 적재는
+    부재 은퇴를 하지 않으므로(``retire_geometryless_areas``만) 기존 Feature는 그대로 남는다. 그 수가
+    :func:`krheritage_detail_failure_limit`을 넘으면 적재 전에 실패한다. 건수·종류는 output
+    metadata와 ``context.log``에 남는다.
+    """
+    records = _split_krheritage_detail_failures(
+        context, await _record_list(context, "krheritage_items")
+    )
     fetched_at = await _fetched_at(context)
     bundles = await _transform_reusing_geo(
         context,

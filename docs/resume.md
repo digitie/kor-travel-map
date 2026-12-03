@@ -1,3 +1,8 @@
+## 2026-12-03 — provider 핀 7종 drift guard 상향 + MOIS 업종 격리(브랜치 `chore/provider-pins-drift-guards` — 머지 금지, 리뷰 2인 대기)
+
+- khoa·visitkorea·knps·krforest·krheritage·mois·mcst 핀을 main 머지 커밋으로, MOIS Phase A 업종 격리(provider 오류만, 실패 업종이 있으면
+  성공분 반영 뒤 재시도 없이 op 실패), 형식 변경 step 재시도 차단, CI에 provider 4종 추가. journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지 → 다음 n150 rotation(#1604와 같은 회차).
+
 ## 2026-12-02 — 휴양림 원천을 표준데이터 공개 파일로(브랜치 `feat/krforest-recreation-file`, PR #1606 — 머지·배포 금지)
 
 - krforest Open API 403으로 실패하던 휴양림 적재를 python-datagokr-api 공개 파일(15013111)로 옮기고, 리뷰 결정대로 자연키

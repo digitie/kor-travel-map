@@ -100,11 +100,17 @@ jobs:
         run: |
           pip install -c docker/constraints-dagster.txt "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@36df1618aefe3acb561fc6ddbee1dc8ac3803a22"
           # 실제 MCST 기본 factory와 native 승인형 다운로드를 MockTransport로 검사한다.
-          pip install -c docker/constraints-dagster.txt "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@00a78dfdba5a1a87d87c5238ef1566621989b1ae"
+          pip install -c docker/constraints-dagster.txt "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@5eda5d5ea147531002f48c653694eadc96e6496b"
           # TourAPI 관광지 replay golden(`TourItem` 실모델, #1459).
-          pip install -c docker/constraints-dagster.txt "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@4074e2bec17986e9410bee8dfb3330e519fd38e8"
+          pip install -c docker/constraints-dagster.txt "python-visitkorea-api @ git+https://github.com/digitie/python-visitkorea-api.git@7a6f9c8a202d95dce7086c7242a1854eac0216d2"
           # 서울 책방 fetcher를 실제 seoulgokr client + MockTransport로 검사한다.
           pip install -c docker/constraints-dagster.txt "seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@dbfa7e6b365cef85d1696732c363a7659e1b3e84"
+          # 나머지 provider도 prod 이미지(`.[providers]`)와 같은 핀으로 — 그 lib의 형식 변경 감지(drift
+          # guard)를 Map 시험이 실제 client로 지나가게 한다(2026-12-03 일괄 상향).
+          pip install -c docker/constraints-dagster.txt "python-khoa-api @ git+https://github.com/digitie/python-khoa-api.git@008f65ef3b9bf9bcee254c99f5227d85b1a0505d"
+          pip install -c docker/constraints-dagster.txt "python-krforest-api @ git+https://github.com/digitie/python-krforest-api.git@b9435e09863a3ad16bb0c0465a09ee720ae00530"
+          pip install -c docker/constraints-dagster.txt "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@cd5f90a6351468955f02eafaff668c87510c2a0a"
+          pip install -c docker/constraints-dagster.txt "python-mois-api @ git+https://github.com/digitie/python-mois-api.git@2fccbe27cf862ff1bdb151064b1e1e0b9c232e1b"
 
       - name: Run kor-travel-map-dagster unit tests
         env:

@@ -33,6 +33,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
@@ -98,6 +99,7 @@ from kortravelmap.providers.visitkorea_attractions import (
     TourApiDetailOp,
     TourApiDetailRequest,
 )
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -1329,6 +1331,41 @@ async def fetch_krheritage_items(
     finally:
         await client.aclose()
 
+@dataclass(frozen=True, slots=True)
+class KrHeritageDetailUnavailable:
+    """상세(``SearchKindOpenapiDt``)를 받지 못한 국가유산 — **적재하지 않는 표식**이다.
+
+    목록 행만으로 싣지 않는다. ``feature_id``에 ``bjd_code``가 들어가는데(``core/ids.py``), 원천
+    좌표가 없는 장소(운영 약 1,338건, #1459)는 상세의 소재지(``ccbaLcad``)로 좌표·법정동을 얻는다
+    — 목록 행으로 실으면 법정동이 비거나 시군구 수준이 되어 ``feature_id``가 바뀌고, 다음 정상
+    run이 다시 되돌린다(PinVi 저장 장소·병합 기록이 끊긴다). 그래서 이번 run에서 그 장소를
+    **빼고** 기존 Feature를 손대지 않는다 — 국가유산 적재는 부재 은퇴를 하지 않으므로
+    (``retire_geometryless_areas``만) 빠진 장소는 그대로 남는다. asset이 이 표식을 걸러 내고 수·
+    종류를 세며, 상한을 넘으면 적재 전에 실패한다.
+    """
+
+    ccba_kdcd: str
+    ccba_asno: str
+    ccba_ctcd: str
+    failure_kind: str
+    transient: bool
+
+
+def _is_krheritage_detail_failure(exc: BaseException) -> bool:
+    """상세 하나로 가둘 실패인가 — krheritage 오류 계열·모델 검증 실패·소진된 일시 오류만.
+
+    krheritage의 예외(``SchemaDriftError``·``PayloadParseError``·``ApiErrorResponse`` 등)는 모두
+    ``krheritage`` 패키지에 정의된다 — 모듈로 가른다(provider 예외 계층을 import하지 않는다).
+    ``HeritageDetail.model_validate``의 pydantic ``ValidationError``(복합키 결측 등 그 행의 모양
+    문제)도 그 장소 하나의 실패다.
+    """
+
+    module = type(exc).__module__.split(".", 1)[0]
+    if module == "krheritage" or isinstance(exc, PydanticValidationError):
+        return True
+    return is_transient_upstream_failure(exc)
+
+
 #: 국가유산 목록 요청 페이지 크기. provider ``search.list``의 기본값과 같다.
 _KRHERITAGE_PAGE_SIZE: Final[int] = 100
 
@@ -1409,14 +1446,40 @@ async def _iter_krheritage_details(
         # 페이지만 세면 실린 수가 실제의 ~1%가 된다 - run 하나가 목록 ~45건,
         # detail ~4,000건이다. 첫 시도는 여기서, 재시도는 `count_retries`가 센다.
         note_upstream_request()
-        detail = await provider_call_with_retry(
-            partial(client.search.details, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
-            label=(
-                f"krheritage search.details {key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
-            ),
-            budget=call_budget,
-            count_retries=True,
-        )
+        try:
+            detail = await provider_call_with_retry(
+                partial(client.search.details, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
+                label=(
+                    f"krheritage search.details {key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
+                ),
+                budget=call_budget,
+                count_retries=True,
+            )
+        except Exception as exc:
+            # 상세 하나의 실패(형식 변경·HTML 오류 page·재시도를 다 쓴 장애)가 국가유산 적재 전체를
+            # 멈추게 하지 않는다. 그 장소는 이번 run에서 싣지 않는다 — 목록 행으로 실으면
+            # feature_id가 바뀔 수 있다(:class:`KrHeritageDetailUnavailable`). 실패 수의 상한은
+            # asset이 적재 전에 본다. provider 오류가 아닌 것(Map 쪽 결함·환경)은 그대로 올린다.
+            if not _is_krheritage_detail_failure(exc):
+                raise
+            _LOGGER.warning(
+                "krheritage: 상세를 받지 못해 이번 run에서 이 장소를 싣지 않는다"
+                "(기존 Feature 유지) "
+                "(kdcd=%s asno=%s ctcd=%s, %s: %s)",
+                key.ccba_kdcd,
+                key.ccba_asno,
+                key.ccba_ctcd,
+                type(exc).__name__,
+                exc,
+            )
+            yield KrHeritageDetailUnavailable(
+                ccba_kdcd=str(key.ccba_kdcd),
+                ccba_asno=str(key.ccba_asno),
+                ccba_ctcd=str(key.ccba_ctcd),
+                failure_kind=type(exc).__name__,
+                transient=is_transient_upstream_failure(exc),
+            )
+            continue
         if with_images:
             # `images`도 record당 정확히 1 HTTP다(provider `SearchService.images`).
             note_upstream_request()
@@ -2228,6 +2291,8 @@ _MCST_SAFE_ERROR_CODES = frozenset({
     "FILE_METADATA_INVALID", "DOWNLOAD_CHECK_FAILED", "CAPTCHA_REQUIRED",
     "FILE_NOT_FOUND", "CSV_SCHEMA_MISMATCH", "CSV_INVALID_CONTENT",
     "AMBIGUOUS_CSV",
+    # python-mcst-api `5eda5d5`: CSV 열 alias가 통째로 사라짐(`McstSchemaDriftError`).
+    "SCHEMA_DRIFT",
 })
 
 

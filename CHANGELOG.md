@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## 2026-12-03 — provider 핀 7종을 형식 변경 감지(drift guard) main 머지 커밋으로
+
+- **CHANGED (provider 핀)**: khoa `38a2b74`→`008f65e`(PR#16), visitkorea `4074e2b`→`7a6f9c8`(PR#26), knps `59fb5b0`→`7bf5a3f`
+  (PR#23), krforest `70814c9`→`b9435e0`(PR#16), krheritage `1dd6702`→`cd5f90a`(PR#14), mois `3cdee09`→`2fccbe2`(PR#14), mcst
+  `00a78df`→`5eda5d5`(PR#21). 모두 provider 기본 브랜치의 squash merge 커밋. datagokr·seoulgokr는 이미 최신.
+- 행동 변화: 선언 원천 키가 응답의 **모든 행**에서 사라지면 각 lib의 `*SchemaDriftError`(`retryable=False`)로 실패한다 —
+  종전엔 그 필드가 모든 feature에서 조용히 비었다. 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(이유는
+  `docs/architecture/provider-contract.md` §12). 그 밖에: krheritage HTTP 200 HTML 오류 page는 빈 결과가 아니라 실패, knps 해석
+  못 하는 `.prj`·빈 파일은 실패, visitkorea/khoa totalCount 범위 안 빈 페이지는 실패, mois 생활편의 주소·좌표 헤더 매핑.
+- **CHANGED (dagster)**: MOIS Phase A(`sync_mois_source_db`)가 업종마다 실패를 격리한다 — 격리 대상은 provider 오류
+  (`mois.MoisError` 계열, 형식 변경 포함)와 재시도를 다 쓴 일시 오류뿐이고, 그 밖(SQLite 디스크·`AttributeError` 같은
+  환경·API 불일치)은 첫 업종에서 그대로 올린다. 실패 업종은 직전 sync 행을 유지한 채 다음 업종으로 가고, 실패가 절반
+  이상(`mois_slug_failure_limit`, 올림·최소 1)에 닿으면 남은 업종을 받지 않는다.
+- **CHANGED (행동)**: 업종이 하나라도 실패하면 전용 sync op은 성공 업종을 반영한 뒤 **재시도 없이 실패**한다
+  (`MoisSourceSyncSlugFailures` = `dagster.Failure(allow_retries=False)`, metadata 실패 업종:예외 클래스). run tag
+  `kor_travel_map.mois_source_sync.failed_slugs`를 남기고 API precheck `disabled_reason`이 그것을 보여 준다. Phase B 직전
+  freshness 경로(`ensure_mois_source_db_fresh`)는 업종 하나의 실패도 실패로 올린다(호출자가 summary를 보지 않는다).
+- **CHANGED (dagster)**: feature 적재 경계(`run_tracked_feature_asset`)와 MOIS sync op이 provider 형식 변경(예외 사슬에
+  `result_code="SCHEMA_DRIFT"` 또는 `retryable`이 `True`가 아닌 `…SchemaDriftError`)을 `Failure(allow_retries=False)`로 바꾼다
+  (`raise_terminal_if_provider_schema_drift`) — `FEATURE_LOAD_RETRY_POLICY` 3회 재시도가 같은 응답을 세 번 더 받지 않는다.
+- **CHANGED (CI)**: dagster 시험 전 provider 설치 단계가 khoa·krforest·krheritage·mois도 pyproject 핀으로 설치한다.
+- **CHANGED (dagster)**: 국가유산 상세 하나의 실패(krheritage 오류 계열 — 형식 변경·HTML 오류 page —, 상세 모델 검증
+  실패, 재시도를 다 쓴 일시 오류)를 장소 하나로 가둔다. 그 장소는 이번 run에서 **싣지 않는다** — 목록 행으로 실으면
+  `feature_id`(법정동 포함)가 바뀔 수 있다(원천 좌표 없는 장소는 상세 소재지로 법정동을 얻는다). 국가유산 적재는 부재 은퇴를
+  하지 않으므로 기존 Feature·값은 그대로 남고 다음 run이 갱신한다. 빠진 수가 min(50, 전체의 2%)를 넘으면 적재 전에 실패한다
+  — 과반이 일시 장애면 step 재시도를 남기고, 형식 변경·파싱이 과반이면 재시도 없이. 50건 미만 run은 상한 0(하나만 실패해도
+  멈춤, 의도). 건수·종류·키(최대 20)는 output metadata `krheritage_detail_unavailable_*`와 `context.log`. 그 밖의 예외는 그대로.
+- mcst slug 실패 사유에 `SCHEMA_DRIFT` 결과 코드를 그대로 싣는다.
+
 ## 2026-12-02 — 휴양림을 서비스키 없는 표준데이터 공개 파일로(krforest Open API 403)
 
 - `feature_place_krforest_recreation_forests`의 원천을 krforest Open API `tn_pubr_public_rcrfrst_api`(Map 운영 키·

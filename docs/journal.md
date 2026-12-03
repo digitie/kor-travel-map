@@ -1,3 +1,23 @@
+## 2026-12-03 — provider 핀 7종 drift guard 상향 + MOIS Phase A 업종 격리(브랜치 `chore/provider-pins-drift-guards`)
+
+- 모든 python-*-api가 형식 변경 감지를 들였다(필드→별칭 표, `verified`, 모든 행 부재일 때만 실패, 미검증은 경고, 기본
+  `raise`, `retryable=False`). Map 핀 9개 중 뒤처진 7개(khoa·visitkorea·knps·krforest·krheritage·mois·mcst)를 각 저장소
+  기본 브랜치 머지 커밋으로 올렸다 — pyproject·ci.yml·표면 manifest(재생성)·provider-contract·CHANGELOG. `check_provider_pins_merged.py` 통과.
+- CHANGELOG 대조: Map이 쓰는 public 시그니처 변화 없음(생성자에 `schema_drift` 추가뿐). Map 호출 지점 수정 없음.
+- 결정: `warn`을 넘기지 않는다 — `warn`은 실측 필드만 바꾸고, 그것이 사라진 적재를 성공으로 내보내면 은퇴 snapshot이 깨진다.
+  미검증 경로는 lib이 이미 경고만 낸다. 위험 잔여: krheritage 상세(1행 응답). 자세히 provider-contract §12.
+- 열린 문제였던 MOIS `_sync_all_slugs` 비격리를 고쳤다: 업종 실패를 잡아 기록하고 계속, 절반 이상 실패하면 그 자리에서 멈춤.
+- 리뷰 2인 REQUEST_CHANGES 반영: 격리는 `mois.MoisError` 계열·일시 오류만(환경 오류는 첫 업종에서 올림), 업종 실패가 있으면
+  op은 성공분 반영 뒤 `Failure(allow_retries=False)` + run tag `…failed_slugs`(precheck `disabled_reason`에 표시), Phase B 직전
+  `ensure_mois_source_db_fresh`는 하나만 실패해도 실패. feature 적재 경계에 `raise_terminal_if_provider_schema_drift`(형식 변경은
+  step 재시도 없음). CI dagster 단계가 khoa·krforest·krheritage·mois도 설치. 잔여 위험(코드 없음): krheritage 상세 1행 응답,
+  khoa 13필드 부산 표본 하나 — provider-contract §12.
+- 소유자 결정으로 krheritage 상세 격리도 넣었다. 첫 판(목록 행으로 싣기)은 검증에서 결함이 나왔다 — `feature_id`에 법정동이
+  들어가 원천 좌표 없는 장소(운영 ~1,338)는 상세 소재지 없이 법정동이 달라지고 id가 바뀐다(다음 정상 run이 되돌림). 고친 판:
+  실패한 장소는 이번 run에서 싣지 않는다(적재가 부재 은퇴를 하지 않아 기존 Feature·값 유지), 빠진 수 > min(50, 2%)면 적재 전
+  실패 — 일시 장애 과반이면 재시도 유지, 형식 변경·파싱 과반이면 재시도 없음. 상세 모델 `ValidationError`도 격리.
+  KNPS `.prj` 확인: 대피소 425B·보호지역 143B·공원경계 435B — 빈 파일 없음.
+
 ## 2026-12-02 — 휴양림을 표준데이터 공개 파일로: krforest Open API 403(브랜치 `feat/krforest-recreation-file`)
 
 - 소유자 결정: `feature_place_krforest_recreation_forests`는 krforest Open API `tn_pubr_public_rcrfrst_api`(Map 운영 키·
