@@ -2,10 +2,15 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { AdminNavHref } from "../../src/lib/admin-nav";
 
-/** 운영 화면의 메뉴 링크를 정식 경로로 찾는다. */
+/**
+ * 운영 화면의 메뉴 링크를 정식 경로로 찾는다.
+ *
+ * `includeHidden`: rail은 `hidden lg:flex`라 768·390 폭에서 `display:none`이다. getByRole은
+ * 기본으로 숨은 요소를 빼서 nav 자체를 못 찾는다(n150 live에서 30건 실패로 확인).
+ */
 export function adminNavLink(page: Page, href: AdminNavHref): Locator {
   return page
-    .getByRole("navigation", { name: "주요 메뉴" })
+    .getByRole("navigation", { name: "주요 메뉴", includeHidden: true })
     .locator(`a[href=${JSON.stringify(href)}]`);
 }
 
