@@ -28,6 +28,12 @@
   — 과반이 일시 장애면 step 재시도를 남기고, 형식 변경·파싱이 과반이면 재시도 없이. 50건 미만 run은 상한 0(하나만 실패해도
   멈춤, 의도). 건수·종류·키(최대 20)는 output metadata `krheritage_detail_unavailable_*`와 `context.log`. 그 밖의 예외는 그대로.
 - mcst slug 실패 사유에 `SCHEMA_DRIFT` 결과 코드를 그대로 싣는다.
+- **CHANGED (dagster)**: 국가유산 상세 실패 장소의 `source_entity_id`를 적재에 **항상** `retained_source_entity_ids`로 넘긴다 —
+  지금 적재는 부재 은퇴를 하지 않지만(`KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT=False`), 켜더라도 일시 실패 장소가 은퇴되지 않는다.
+- **CHANGED (dagster)**: 국가유산 상세가 **연속 25건** 또는 **누적 50건 초과** 실패하면 fetcher가 남은 상세(~4,000건)를 부르지
+  않고 멈춘다(`KrHeritageDetailOutage`). asset은 상한 초과와 같은 분류의 `Failure`로 바꾼다 — 일시 장애 과반이면 step 재시도를
+  남기고, 형식 변경·파싱이 과반이면 재시도 없이. metadata에 `krheritage_detail_attempted_before_abort`·
+  `krheritage_detail_consecutive_failures`를 더한다.
 
 ## 2026-12-02 — 휴양림을 서비스키 없는 표준데이터 공개 파일로(krforest Open API 403)
 

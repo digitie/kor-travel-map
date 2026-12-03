@@ -230,12 +230,15 @@ from .feature_operation_tracking import (
 from .geo_reuse import transform_reusing_stored_geo
 from .mois_chunked_load import MoisLoadPlan, load_mois_license_records_chunked
 from .provider_fetchers import (
+    KRHERITAGE_DETAIL_FAILURE_MAX,
+    KrHeritageDetailOutage,
     KrHeritageDetailUnavailable,
     fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
     fetch_visitkorea_attraction_details,
     fetch_visitkorea_detail_ops,
     fetch_visitkorea_service_members,
+    krheritage_detail_failures_mostly_transient,
 )
 from .quota_exhaustion import quota_exhaustion_cause
 from .source_replay import (
@@ -532,10 +535,15 @@ async def feature_place_transport_ferry_ports(
     return await run_tracked_feature_asset(context, run_feature_place_transport_ferry_ports)
 
 
-#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 상한 — 절대 수.
-KRHERITAGE_DETAIL_FAILURE_MAX: Final = 50
-#: 같은 상한 — 비율(2%).
+#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 상한 — 비율(2%). 절대 수
+#: (:data:`~.provider_fetchers.KRHERITAGE_DETAIL_FAILURE_MAX`, 50)는 fetcher의 조기 중단도 같은
+#: 값을 써서 provider_fetchers에 둔다.
 KRHERITAGE_DETAIL_FAILURE_RATIO: Final = 0.02
+
+#: 국가유산 적재의 은퇴 방식. 지금은 부재 은퇴를 하지 않는다(``retire_geometryless_areas``만).
+#: 켜면 그 적재 하나가 은퇴 방식을 바꾼다(client는 둘 중 하나만 받는다) — 상세 실패 장소는 그때도
+#: ``retained_source_entity_ids``로 보호된다(:func:`run_feature_place_krheritage_items`).
+KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT: Final = False
 
 
 def krheritage_detail_failure_limit(total: int) -> int:
@@ -550,54 +558,100 @@ def krheritage_detail_failure_limit(total: int) -> int:
     return min(KRHERITAGE_DETAIL_FAILURE_MAX, int(total * KRHERITAGE_DETAIL_FAILURE_RATIO))
 
 
+def _krheritage_detail_failure_kinds(
+    failed: Sequence[KrHeritageDetailUnavailable],
+) -> dict[str, int]:
+    return dict(sorted(Counter(record.failure_kind for record in failed).items()))
+
+
+def _krheritage_detail_failure_metadata(
+    failed: Sequence[KrHeritageDetailUnavailable], *, limit: int
+) -> dict[str, Any]:
+    kinds = _krheritage_detail_failure_kinds(failed)
+    return {
+        "krheritage_detail_unavailable_count": len(failed),
+        "krheritage_detail_unavailable_transient_count": sum(1 for r in failed if r.transient),
+        "krheritage_detail_unavailable_kinds": ", ".join(f"{k}={v}" for k, v in kinds.items()),
+        "krheritage_detail_unavailable_limit": limit,
+        "krheritage_detail_unavailable_keys": [r.source_entity_id for r in failed[:20]],
+    }
+
+
+def _krheritage_detail_failure(
+    head: str,
+    failed: Sequence[KrHeritageDetailUnavailable],
+    metadata: dict[str, Any],
+) -> Failure:
+    """상세 실패가 너무 많을 때의 :class:`Failure` — 상한 초과와 fetcher 조기 중단이 같이 쓴다.
+
+    실패의 과반이 재시도를 다 쓴 **일시** 장애(네트워크·5xx)면 원천 장애로 보고 step 재시도를
+    남긴다(``allow_retries=True``). 그 밖(형식 변경·파싱·검증이 과반)은 같은 응답을 다시 받아도
+    같으므로 재시도 없이 실패한다.
+    """
+
+    mostly_transient = krheritage_detail_failures_mostly_transient(failed)
+    transient = sum(1 for record in failed if record.transient)
+    return Failure(
+        description=(
+            head
+            + (
+                f"대부분({transient}건) 재시도를 다 쓴 일시 장애라 원천 장애로 보고 step "
+                "재시도를 남긴다. "
+                if mostly_transient
+                else "형식 변경·파싱 실패가 대부분이라 재시도 없이 적재하지 않는다. "
+            )
+            + f"실패 종류: {_krheritage_detail_failure_kinds(failed)}"
+        ),
+        metadata=metadata,
+        allow_retries=mostly_transient,
+    )
+
+
+def _krheritage_detail_outage_failure(outage: KrHeritageDetailOutage) -> Failure:
+    """fetcher 조기 중단(원천 전체 장애)을 상한 초과와 같은 분류의 :class:`Failure`로 바꾼다."""
+
+    metadata = _krheritage_detail_failure_metadata(
+        outage.failed, limit=KRHERITAGE_DETAIL_FAILURE_MAX
+    )
+    metadata["krheritage_detail_attempted_before_abort"] = outage.attempted
+    metadata["krheritage_detail_consecutive_failures"] = outage.consecutive
+    return _krheritage_detail_failure(
+        f"국가유산 상세를 {outage.attempted}건 부른 시점에 {len(outage.failed)}건(연속 "
+        f"{outage.consecutive}건)을 받지 못해 원천 장애로 보고 fetch를 멈췄다 — ",
+        outage.failed,
+        metadata,
+    )
+
+
 def _split_krheritage_detail_failures(
     context: AssetExecutionContext, records: Sequence[Any]
-) -> list[Any]:
+) -> tuple[list[Any], list[KrHeritageDetailUnavailable]]:
     """상세 실패 표식을 걸러 내고(싣지 않는다 — 기존 Feature 유지) 수·종류를 알린다.
 
-    상한을 넘으면 적재 전에 실패한다. 실패의 과반이 재시도를 다 쓴 **일시** 장애(네트워크·5xx)면
-    원천 장애로 보고 step 재시도를 남긴다(``allow_retries=True``). 그 밖(형식 변경·파싱·검증이
-    과반)은 같은 응답을 다시 받아도 같으므로 재시도 없이 실패한다.
+    ``(적재할 record, 실패 표식)``을 돌려준다. 상한을 넘으면 적재 전에 실패한다 — 분류는
+    :func:`_krheritage_detail_failure`.
     """
 
     failed = [record for record in records if isinstance(record, KrHeritageDetailUnavailable)]
     if not failed:
-        return list(records)
+        return list(records), []
     kept = [record for record in records if not isinstance(record, KrHeritageDetailUnavailable)]
-    kinds = dict(sorted(Counter(record.failure_kind for record in failed).items()))
-    transient = sum(1 for record in failed if record.transient)
     limit = krheritage_detail_failure_limit(len(records))
-    metadata: dict[str, Any] = {
-        "krheritage_detail_unavailable_count": len(failed),
-        "krheritage_detail_unavailable_transient_count": transient,
-        "krheritage_detail_unavailable_kinds": ", ".join(f"{k}={v}" for k, v in kinds.items()),
-        "krheritage_detail_unavailable_limit": limit,
-        "krheritage_detail_unavailable_keys": [
-            f"{r.ccba_kdcd}-{r.ccba_asno}-{r.ccba_ctcd}" for r in failed[:20]
-        ],
-    }
+    metadata = _krheritage_detail_failure_metadata(failed, limit=limit)
     if len(failed) > limit:
-        mostly_transient = transient * 2 > len(failed)
-        raise Failure(
-            description=(
-                f"국가유산 상세 {len(records)}건 중 {len(failed)}건을 받지 못했다(상한 {limit}) — "
-                + (
-                    f"대부분({transient}건) 재시도를 다 쓴 일시 장애라 원천 장애로 보고 step "
-                    "재시도를 남긴다. "
-                    if mostly_transient
-                    else "형식 변경·파싱 실패가 대부분이라 재시도 없이 적재하지 않는다. "
-                )
-                + f"실패 종류: {kinds}"
-            ),
-            metadata=metadata,
-            allow_retries=mostly_transient,
+        raise _krheritage_detail_failure(
+            f"국가유산 상세 {len(records)}건 중 {len(failed)}건을 받지 못했다(상한 {limit}) — ",
+            failed,
+            metadata,
         )
     context.log.warning(
         f"국가유산 상세 {len(failed)}건을 받지 못해 이번 run에서 싣지 않는다 — 기존 Feature는 "
-        f"그대로 둔다(상한 {limit}, 일시 장애 {transient}건). 실패 종류: {kinds}"
+        f"그대로 둔다(상한 {limit}, 일시 장애 "
+        f"{metadata['krheritage_detail_unavailable_transient_count']}건). "
+        f"실패 종류: {_krheritage_detail_failure_kinds(failed)}"
     )
     _add_output_metadata(context, metadata)
-    return kept
+    return kept, failed
 
 
 async def run_feature_place_krheritage_items(
@@ -609,11 +663,18 @@ async def run_feature_place_krheritage_items(
     **싣지 않는다** — 목록 행으로 실으면 ``feature_id``(법정동 포함)가 바뀔 수 있다. 이 적재는
     부재 은퇴를 하지 않으므로(``retire_geometryless_areas``만) 기존 Feature는 그대로 남는다. 그 수가
     :func:`krheritage_detail_failure_limit`을 넘으면 적재 전에 실패한다. 건수·종류는 output
-    metadata와 ``context.log``에 남는다.
+    metadata와 ``context.log``에 남는다. fetcher가 원천 전체 장애로 일찍 멈추면
+    (:class:`~.provider_fetchers.KrHeritageDetailOutage`) 같은 분류의 :class:`Failure`로 바꾼다.
     """
-    records = _split_krheritage_detail_failures(
-        context, await _record_list(context, "krheritage_items")
-    )
+    try:
+        raw_records = await _record_list(context, "krheritage_items")
+    except KrHeritageDetailOutage as outage:
+        raise _krheritage_detail_outage_failure(outage) from outage
+    records, failed = _split_krheritage_detail_failures(context, raw_records)
+    # 상세 실패 장소는 snapshot에 있었지만 싣지 못한 entity다. 지금은 부재 은퇴를 하지 않아 이 값이
+    # 쓰이지 않지만, 누가 부재 은퇴를 켜면(KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT) 이 장소들이
+    # 일시 실패 한 번에 은퇴된다 — 은퇴 방식과 무관하게 항상 넘겨 그 함정을 미리 닫는다.
+    retained = frozenset(record.source_entity_id for record in failed)
     fetched_at = await _fetched_at(context)
     bundles = await _transform_reusing_geo(
         context,
@@ -639,7 +700,9 @@ async def run_feature_place_krheritage_items(
             provider=KRHERITAGE_PROVIDER_NAME,
             dataset_key=KRHERITAGE_DATASET_KEY,
             source_entity_type="heritage",
-            retire_geometryless_areas=True,
+            retire_geometryless_areas=not KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT,
+            retire_absent_from_snapshot=KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT,
+            retained_source_entity_ids=retained,
             geo=geo,
         )
         return load

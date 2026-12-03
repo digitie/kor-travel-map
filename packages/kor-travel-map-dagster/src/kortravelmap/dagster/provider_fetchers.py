@@ -25,6 +25,7 @@ import re
 import time
 import zlib
 from collections.abc import (
+    AsyncGenerator,
     AsyncIterator,
     Awaitable,
     Callable,
@@ -33,6 +34,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from functools import partial
@@ -143,6 +145,11 @@ __all__ = [
     "fetch_krforest_recreation_forests",
     "fetch_krheritage_events",
     "fetch_krheritage_items",
+    "KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT",
+    "KRHERITAGE_DETAIL_FAILURE_MAX",
+    "KrHeritageDetailOutage",
+    "KrHeritageDetailUnavailable",
+    "krheritage_detail_failures_mostly_transient",
     "fetch_mcst_culture_records",
     "fetch_mois_license_records",
     "fetch_standard_museums",
@@ -1319,17 +1326,96 @@ async def fetch_krheritage_items(
         settings, expected_calls=max_items * (2 if with_images else 1)
     )
     seen = 0
+    failed: list[KrHeritageDetailUnavailable] = []
+    consecutive = 0
     try:
         for kind_code in kind_codes:
-            async for record in _iter_krheritage_details(
-                client, kind_code=kind_code, budget=budget, with_images=with_images
-            ):
-                yield record
-                seen += 1
-                if seen >= max_items:
-                    return
+            async with aclosing(
+                _iter_krheritage_details(
+                    client, kind_code=kind_code, budget=budget, with_images=with_images
+                )
+            ) as details:
+                async for record in details:
+                    if isinstance(record, KrHeritageDetailUnavailable):
+                        failed.append(record)
+                        consecutive += 1
+                        # 원천 전체 장애면 남은 상세 수천 건(건마다 재시도까지)을 다 부르기 전에
+                        # 멈춘다 — asset의 상한 검사에 닿기도 전에 결론이 났다.
+                        _raise_if_krheritage_detail_outage(
+                            failed, consecutive=consecutive, attempted=seen + 1
+                        )
+                    else:
+                        consecutive = 0
+                    yield record
+                    seen += 1
+                    if seen >= max_items:
+                        return
     finally:
         await client.aclose()
+
+
+#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 절대 상한. asset 상한
+#: (``min(50, 2%)``)의 절대값이고, fetcher의 조기 중단(:class:`KrHeritageDetailOutage`)도 쓴다 —
+#: 실패가 이 수를 넘으면 어떤 run 크기에서도 asset 상한을 넘으므로 더 부를 이유가 없다.
+KRHERITAGE_DETAIL_FAILURE_MAX: Final = 50
+
+#: 상세 실패가 **연달아** 이만큼 나면 원천 전체 장애로 보고 fetch를 멈춘다.
+#:
+#: 상세 실패 하나는 이미 호출 단위 재시도(:func:`provider_call_with_retry`)를 다 쓴 뒤다. 정상
+#: run의 실패는 드물고 흩어진다(개별 기형 응답) — 상한 50/4,000(1.25%)만큼 실패가 독립으로
+#: 흩어져도 25건이 연달아 날 확률은 0.0125^25 ≈ 10^-48이라 오탐이 없다. 반대로 khs.go.kr가
+#: 통째로 내려가면 첫 25건에서 바로 멈춘다 — 종전에는 ~4,000건(건마다 재시도 포함)을 다 부른
+#: 뒤에야 asset 상한에서 실패했다. 절대 상한(50)의 절반이라 같은 판정을 그보다 먼저 내린다.
+KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT: Final = 25
+
+
+def krheritage_detail_failures_mostly_transient(
+    failed: Sequence[KrHeritageDetailUnavailable],
+) -> bool:
+    """상세 실패의 과반이 재시도를 다 쓴 **일시** 장애(네트워크·5xx)인가.
+
+    참이면 원천 장애라 step 재시도를 남긴다(``allow_retries=True``). 거짓(형식 변경·파싱·검증이
+    과반)이면 같은 응답을 다시 받아도 같으므로 재시도 없이 실패한다. asset의 상한 검사와
+    fetcher의 조기 중단이 같은 판정을 쓴다.
+    """
+
+    transient = sum(1 for record in failed if record.transient)
+    return transient * 2 > len(failed)
+
+
+class KrHeritageDetailOutage(Exception):
+    """국가유산 상세가 원천 전체 장애 수준으로 실패해 fetch를 일찍 멈췄다.
+
+    연속 실패가 :data:`KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT`에 닿거나 누적 실패가
+    :data:`KRHERITAGE_DETAIL_FAILURE_MAX`를 넘으면 던진다. asset이 받아 상한 초과와 같은 분류의
+    :class:`dagster.Failure`로 바꾼다(일시 장애 과반 → 재시도, 그 밖 → 재시도 없음).
+    """
+
+    def __init__(
+        self,
+        failed: Sequence[KrHeritageDetailUnavailable],
+        *,
+        consecutive: int,
+        attempted: int,
+    ) -> None:
+        self.failed: tuple[KrHeritageDetailUnavailable, ...] = tuple(failed)
+        self.consecutive = consecutive
+        self.attempted = attempted
+        super().__init__(
+            f"국가유산 상세 {attempted}건 중 {len(self.failed)}건 실패"
+            f"(연속 {consecutive}건) — 원천 장애로 보고 fetch를 멈춘다"
+        )
+
+
+def _raise_if_krheritage_detail_outage(
+    failed: Sequence[KrHeritageDetailUnavailable], *, consecutive: int, attempted: int
+) -> None:
+    if (
+        consecutive >= KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT
+        or len(failed) > KRHERITAGE_DETAIL_FAILURE_MAX
+    ):
+        raise KrHeritageDetailOutage(failed, consecutive=consecutive, attempted=attempted)
+
 
 @dataclass(frozen=True, slots=True)
 class KrHeritageDetailUnavailable:
@@ -1340,8 +1426,9 @@ class KrHeritageDetailUnavailable:
     — 목록 행으로 실으면 법정동이 비거나 시군구 수준이 되어 ``feature_id``가 바뀌고, 다음 정상
     run이 다시 되돌린다(PinVi 저장 장소·병합 기록이 끊긴다). 그래서 이번 run에서 그 장소를
     **빼고** 기존 Feature를 손대지 않는다 — 국가유산 적재는 부재 은퇴를 하지 않으므로
-    (``retire_geometryless_areas``만) 빠진 장소는 그대로 남는다. asset이 이 표식을 걸러 내고 수·
-    종류를 세며, 상한을 넘으면 적재 전에 실패한다.
+    (``retire_geometryless_areas``만) 빠진 장소는 그대로 남고, asset은 그래도 이 표식의
+    :attr:`source_entity_id`를 ``retained_source_entity_ids``로 넘겨 부재 은퇴를 켜더라도 은퇴되지
+    않게 한다. asset이 이 표식을 걸러 내고 수·종류를 세며, 상한을 넘으면 적재 전에 실패한다.
     """
 
     ccba_kdcd: str
@@ -1349,6 +1436,12 @@ class KrHeritageDetailUnavailable:
     ccba_ctcd: str
     failure_kind: str
     transient: bool
+
+    @property
+    def source_entity_id(self) -> str:
+        """적재 자연키 — provider ``HeritageKey.natural_key``(``kdcd-asno-ctcd``)와 같은 형식."""
+
+        return f"{self.ccba_kdcd}-{self.ccba_asno}-{self.ccba_ctcd}"
 
 
 def _is_krheritage_detail_failure(exc: BaseException) -> bool:
@@ -1376,7 +1469,7 @@ async def _iter_krheritage_details(
     kind_code: str,
     budget: upstream_retry.RetryBudget | None = None,
     with_images: bool = False,
-) -> AsyncIterator[Any]:
+) -> AsyncGenerator[Any, None]:
     """국가유산 종목코드 하나의 상세(detail) record를 전부 yield한다.
 
     provider의 ``search.iter_all_details()``를 쓰지 않는다. 그 안의

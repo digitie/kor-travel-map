@@ -1,3 +1,19 @@
+## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
+
+- #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가
+  `retire_absent_from_snapshot`을 켜면 그 장소들이 일시 실패 한 번에 은퇴된다. 이제 asset이 실패 표식의 `source_entity_id`
+  (`kdcd-asno-ctcd`, provider `natural_key`와 같은 형식)를 **은퇴 방식과 무관하게 항상** `retained_source_entity_ids`로 넘긴다.
+  은퇴 방식은 상수 `KRHERITAGE_RETIRE_ABSENT_FROM_SNAPSHOT`(False) 하나로 고른다(client는 둘 중 하나만 받는다). 시험은 그 상수를
+  켜고 **실제 client의 부재 판정**으로 상세 실패 장소가 은퇴되지 않음(원천에서 사라진 장소만 은퇴)을 본다.
+- (2) 조기 중단: khs.go.kr가 통째로 내려가면 fetcher가 ~4,000건(건마다 호출 단위 재시도)을 다 부른 뒤에야 asset 상한에서
+  실패했다. 이제 fetcher가 연속 실패 25건(`KRHERITAGE_DETAIL_CONSECUTIVE_FAILURE_ABORT`) 또는 누적 실패 > 50(절대 상한 — 넘으면
+  어떤 run 크기에서도 상한 초과)에서 `KrHeritageDetailOutage`를 던지고, asset이 상한 초과와 **같은 분류**(일시 장애 과반 →
+  `allow_retries=True`, 그 밖 → False)의 `Failure`로 바꾼다. N=25 근거: 실패 하나는 이미 재시도를 다 쓴 뒤이고, 상한 수준(1.25%)
+  실패가 독립으로 흩어지면 25연속 확률은 ~10^-48 — 오탐 없이 절대 상한의 절반에서 같은 결론을 먼저 낸다. 50 상수는 fetcher와
+  asset이 함께 쓰도록 provider_fetchers로 옮겼다. 내부 상세 generator는 `aclosing`으로 닫는다.
+- 확인: WSL venv에서 대상 시험만(격리 13·provider_fetchers·upstream 계수·호출 재시도·fetcher 계측 lint), ruff, `mypy --strict -p
+  kortravelmap.dagster` 통과. 나머지는 CI.
+
 ## 2026-12-03 — provider 핀 7종 drift guard 상향 + MOIS Phase A 업종 격리(브랜치 `chore/provider-pins-drift-guards`)
 
 - 모든 python-*-api가 형식 변경 감지를 들였다(필드→별칭 표, `verified`, 모든 행 부재일 때만 실패, 미검증은 경고, 기본
