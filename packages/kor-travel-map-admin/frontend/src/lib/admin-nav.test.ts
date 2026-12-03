@@ -54,6 +54,21 @@ describe("admin nav 정본", () => {
     );
   });
 
+  it("수집 파이프라인 메뉴는 Common 정의를 Map 경로·순서·라벨로 고정한다", () => {
+    // live e2e(`e2e/live/_admin-nav.ts`)는 메뉴 링크의 aria-label로 h1을 찾는다 — 그 값이
+    // Common 업그레이드로 조용히 바뀌지 않도록 여기서 정확한 목록을 고정한다.
+    const group = ADMIN_NAV_GROUPS.find((g) => g.group === "수집 파이프라인");
+    expect(group?.section).toBe("수집 파이프라인");
+    expect(group?.items.map(({ href, label }) => ({ href, label }))).toEqual([
+      { href: "/ops/pipeline", label: "파이프라인" },
+      { href: "/ops/datasets", label: "데이터셋" },
+      { href: "/admin/offline-uploads", label: "오프라인 업로드" },
+      { href: "/admin/poi-cache-targets", label: "POI 캐시 대상" },
+      { href: "/ops/cache-target-streams", label: "캐시 전파 스트림" },
+      { href: "/admin/ops/geo-releases", label: "geo 릴리스" },
+    ]);
+  });
+
   it("nav href는 중복이 없다", () => {
     const hrefs = ADMIN_NAV_GROUPS.flatMap((group) =>
       group.items.map((item) => item.href),
