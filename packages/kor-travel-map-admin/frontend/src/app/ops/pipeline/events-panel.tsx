@@ -316,12 +316,18 @@ export function PipelineEventsPanel({
   );
 }
 
+const DAGSTER_RUN_EVENT_PAGE_SIZE = 50;
+
 /** C3c 정본(#690) — `GET /ops/pipeline/dagster-runs/{run_id}` 소비 상세. */
 export function DagsterRunDetail({ runId }: { runId: string }) {
   const [cursorStack, setCursorStack] = useState<string[]>([]);
+  // "오류 로그만 보기"는 이벤트 페이지(cursor)를 넘겨도 유지한다 — 목록 컴포넌트는 페이지
+  // 로딩 중 언마운트되므로 상태는 여기 둔다. 다른 run으로 바뀌면 처음 상태로 돌린다.
+  const [errorFilter, setErrorFilter] = useState({ runId, errorsOnly: false });
+  const errorsOnly = errorFilter.runId === runId && errorFilter.errorsOnly;
   const after = cursorStack.at(-1) ?? null;
   const detail = usePipelineDagsterRunDetail(runId, {
-    page_size: 50,
+    page_size: DAGSTER_RUN_EVENT_PAGE_SIZE,
     after,
   });
   const data = detail.data?.data;
@@ -356,7 +362,14 @@ export function DagsterRunDetail({ runId }: { runId: string }) {
               </AlertDescription>
             </Alert>
           ) : null}
-          <DagsterRunEventList key={runId} runId={runId} events={data.events} />
+          <DagsterRunEventList
+            errorsOnly={errorsOnly}
+            events={data.events}
+            hasMore={Boolean(data.event_has_more)}
+            pageSize={DAGSTER_RUN_EVENT_PAGE_SIZE}
+            runId={runId}
+            onFilter={(next) => setErrorFilter({ runId, errorsOnly: next })}
+          />
           {data.event_has_more ? (
             /*
               P1-5: 전환 중에는 native `disabled` 대신 `loading` — 방금 누른 버튼이 탭 순서에서
@@ -397,30 +410,64 @@ export function DagsterRunDetail({ runId }: { runId: string }) {
   );
 }
 
-function DagsterRunEventList({ runId, events }: {
+type DagsterRunEvent = NonNullable<
+  NonNullable<PipelineDagsterRunDetailResponse["data"]>["events"]
+>[number];
+
+/**
+ * 오류 로그 판정. Common `isPipelineErrorEvent`(error·ERROR·CRITICAL)에 API의
+ * `_is_failure_event`(`api/dagster_graphql.py`)와 같은 "event type에 FAIL" 기준을 더한다 —
+ * `STEP_FAILURE`·`RUN_FAILURE`는 level이 ERROR가 아닐 수 있다.
+ */
+function isDagsterErrorEvent(event: DagsterRunEvent): boolean {
+  return (
+    isPipelineErrorEvent(event) ||
+    /FAIL/i.test(event.dagster_event_type ?? event.event_type)
+  );
+}
+
+function DagsterRunEventList({
+  runId,
+  events,
+  errorsOnly,
+  onFilter,
+  hasMore,
+  pageSize,
+}: {
   runId: string;
   events: NonNullable<PipelineDagsterRunDetailResponse["data"]>["events"];
+  errorsOnly: boolean;
+  onFilter: (errorsOnly: boolean) => void;
+  hasMore: boolean;
+  pageSize: number;
 }) {
-  const [errorsOnly, setErrorsOnly] = useState(false);
-  const visibleEvents = (events ?? []).filter(event => !errorsOnly || isPipelineErrorEvent(event));
+  const visibleEvents = (events ?? []).filter(
+    (event) => !errorsOnly || isDagsterErrorEvent(event),
+  );
   return (
     <>
-      <DagsterLogControls errorsOnly={errorsOnly} onFilter={setErrorsOnly} />
-      {errorsOnly && !visibleEvents.length ? (
-        <p className="text-text-secondary">이 페이지에 오류 로그가 없습니다.</p>
+      <DagsterLogControls errorsOnly={errorsOnly} onFilter={onFilter} />
+      {errorsOnly && visibleEvents.length === 0 ? (
+        <p className="text-text-secondary" role="status">
+          {hasMore
+            ? `이 페이지(${pageSize}건)에 오류 로그가 없습니다. 다음 이벤트 페이지를 확인하세요.`
+            : "이 페이지에 오류 로그가 없습니다."}
+        </p>
       ) : null}
-      <ul className="space-y-1">
-        {withOccurrenceKeys(visibleEvents, (event) =>
-          JSON.stringify([runId, event]),
-        ).map(({ key, value: event }) => (
-          <li className="flex flex-wrap items-center gap-2" key={key}>
-            <span className="font-mono text-2xs text-text-secondary">
-              {event.level ?? event.event_type}
-            </span>
-            <span className="break-all">{event.message ?? NULL_GLYPH}</span>
-          </li>
-        ))}
-      </ul>
+      {visibleEvents.length > 0 ? (
+        <ul className="space-y-1">
+          {withOccurrenceKeys(visibleEvents, (event) =>
+            JSON.stringify([runId, event]),
+          ).map(({ key, value: event }) => (
+            <li className="flex flex-wrap items-center gap-2" key={key}>
+              <span className="font-mono text-2xs text-text-secondary">
+                {event.level ?? event.event_type}
+              </span>
+              <span className="break-all">{event.message ?? NULL_GLYPH}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </>
   );
 }
