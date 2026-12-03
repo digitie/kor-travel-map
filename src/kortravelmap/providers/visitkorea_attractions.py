@@ -32,9 +32,9 @@
 라이선스
 --------
 
-TourAPI 콘텐츠는 항목마다 공공누리 유형(``cpyrhtDivCd``: Type1 출처표시 / Type3 출처표시·변경금지)을
-갖는다. 이미지·설명은 원본 그대로만 참조하고(가공 없음), 출처(한국관광공사)와 유형을
-``facility_info``에 남긴다.
+TourAPI 콘텐츠는 항목마다 공공누리 유형(``cpyrhtDivCd``: Type1 출처표시 /
+Type3 출처표시·변경금지 등 ``Type0``~``Type4``)을 갖는다. 이미지·설명은 원본
+그대로만 참조하고(가공 없음), 출처(한국관광공사)와 유형을 ``facility_info``에 남긴다.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from html import unescape
 from typing import Any, Final, Literal, Protocol, runtime_checkable
@@ -58,7 +58,7 @@ from kortravelmap.core.address import (
 )
 from kortravelmap.core.ids import make_feature_id, make_payload_hash, make_source_record_key
 from kortravelmap.core.providers import normalize_provider_name
-from kortravelmap.core.visitor_text import DESCRIPTION_MAX, clean_text, http_url
+from kortravelmap.core.visitor_text import clean_text, http_url
 from kortravelmap.dto import (
     VISITOR_INFO_KEY,
     AccessibilityGroup,
@@ -69,13 +69,13 @@ from kortravelmap.dto import (
     FeatureBundle,
     FeatureFileSource,
     FeatureKind,
-    PetPolicy,
     PlaceDetail,
     PlaceImage,
     PlaceVisitorInfo,
     SourceLink,
     SourceRecord,
     SourceRole,
+    VisitorInfoFreshness,
     kogl_license,
 )
 from kortravelmap.geocoding import (
@@ -99,7 +99,6 @@ __all__ = [
     "TOURAPI_DETAIL_RAW_KEY",
     "TOURAPI_INTRO_RAW_KEYS",
     "TOURAPI_MAX_IMAGES",
-    "TOURAPI_PET_FIELDS",
     "attraction_category",
     "plan_attraction_details",
     "tourapi_attractions_to_bundles",
@@ -416,19 +415,27 @@ def plan_attraction_details(
     )
 
 
-# -- 소개·이미지·반려동물·무장애 상세(ADR-126) --------------------------------
+# -- 소개·이미지·무장애 상세(ADR-126) ----------------------------------------
 
-TourApiDetailOp = Literal["intro", "images", "pet", "accessibility"]
-"""상세 오퍼레이션 — ``detailIntro2``·``detailImage2``·``detailPetTour2``·
-``KorWithService2/detailWithTour2``. data.go.kr 한도는 **오퍼레이션마다** 따로 걸린다."""
+TourApiDetailOp = Literal["intro", "images", "accessibility"]
+"""상세 오퍼레이션 — ``detailIntro2``·``detailImage2``·``KorWithService2/detailWithTour2``.
+data.go.kr 한도는 **오퍼레이션마다** 따로 걸린다.
 
-TOURAPI_DETAIL_OPS: Final[tuple[TourApiDetailOp, ...]] = ("intro", "images", "pet", "accessibility")
+반려동물(``KorPetTourService2/detailPetTour2``)은 받지 않는다 — 소유자 결정(2026-11-30, ADR-126
+개정): 그 서비스를 활용신청하지 않는다. 옛 저장 묶음 ``pet``은 :func:`_stored_ops`가 버린다(다음
+적재가 ``raw_data``에서 지운다)."""
+
+TOURAPI_DETAIL_OPS: Final[tuple[TourApiDetailOp, ...]] = ("intro", "images", "accessibility")
 
 TOURAPI_DETAIL_RAW_KEY: Final[str] = "tourapi_detail_ops"
-"""``raw_data`` 안 상세 묶음 키 — ``{op: {"modified_time": iso|None, "data": ...}}``.
+"""``raw_data`` 안 상세 묶음 키.
+
+``{op: {"modified_time": iso|None, "data": ..., "fetched_on": 날짜}}`` 모양이다.
 
 ``data``가 빈 dict/list면 "받았으나 원천에 없음"이다(다시 묻지 않는다). op 키가 없으면 아직 받지
-않았다. ``modified_time``은 그 op을 받을 때 목록의 수정 시각이다 — 목록 값과 다르면 낡았다."""
+않았다. ``modified_time``은 그 op을 받을 때 목록의 수정 시각이다 — 목록 값과 다르면 낡았다.
+``fetched_on``은 받은 KST 날짜(ISO)다 — 2026-11-29 전에 받은 묶음에는 없다(옛 원본 hash를 바꾸지
+않으려고 채워 넣지 않는다)."""
 
 #: 소개정보(``detailIntro2``)에서 남기는 원천 키 — 관광타입마다 접미사가 다르다.
 _INTRO_FIELDS: Final[dict[str, tuple[str, ...]]] = {
@@ -478,18 +485,27 @@ TOURAPI_ACCESSIBILITY_FIELDS: Final[dict[str, tuple[AccessibilityGroup, str]]] =
     "infantsfamilyetc": ("infant_family", "영유아 가족 기타"),
 }
 
-#: 반려동물(``detailPetTour2``) 원천 키 → :class:`PetPolicy` 필드.
-TOURAPI_PET_FIELDS: Final[dict[str, str]] = {
-    "acmpyTypeCd": "companion_type",
-    "acmpyPsblCpam": "allowed_pets",
-    "acmpyNeedMtr": "requirements",
-    "etcAcmpyInfo": "notes",
-}
-
 TOURAPI_MAX_IMAGES: Final[int] = 20
 """한 관광지에 남기는 추가 이미지 상한(원천 순서 앞에서부터)."""
 
-_KOGL_TYPE_BY_CODE: Final[dict[str, int]] = {"Type1": 1, "Type2": 2, "Type3": 3, "Type4": 4}
+_KOGL_TYPE_BY_CODE: Final[dict[str, int]] = {
+    "Type0": 0,
+    "Type1": 1,
+    "Type2": 2,
+    "Type3": 3,
+    "Type4": 4,
+}
+"""TourAPI ``cpyrhtDivCd`` → 공공누리 유형.
+
+제0유형(자유이용)은 2026-01-28 공공누리 개편으로 생긴 유형이다. 원천이 그 코드를
+내면 담는다(이용 조건은 ``kogl_license``가 유형에서 정한다). 표시 여부는 소비자
+몫이다(PinVi ADR-080). 여기 없는 코드는 담지 않는다(fail-closed).
+"""
+
+
+def tourapi_kogl_type(code: object) -> int | None:
+    """TourAPI 공공누리 코드(``Type0``~``Type4``) → 유형. 모르는 값이면 ``None``."""
+    return _KOGL_TYPE_BY_CODE.get(str(code or "").strip())
 
 _CONTENT_TYPE_RANK: Final[dict[str, int]] = {"12": 0, "14": 1, "28": 2}
 """같은 우선 등급 안에서 관광지(12) → 문화시설(14) → 레포츠(28) 순으로 상세를 받는다."""
@@ -510,11 +526,13 @@ class TourApiDetailOpsPlan:
     ``stored``: contentid → 이어 쓸 op 묶음(낡은 것도 포함 — 낡은 것은 ``fetch``에도 오른다).
     ``fetch``: op → 이번에 받을 요청(예산 안, 우선순위 순).
     ``deferred``: op → 예산 밖이라 다음 run으로 미룬 수.
+    ``retired``: op → 서비스 목록에서 빠져 저장값을 버린 수(무장애).
     """
 
     stored: Mapping[str, Mapping[str, Any]]
     fetch: Mapping[TourApiDetailOp, tuple[TourApiDetailRequest, ...]]
     deferred: Mapping[TourApiDetailOp, int]
+    retired: Mapping[TourApiDetailOp, int]
 
 
 def _stored_ops(raw: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -543,13 +561,18 @@ def plan_tourapi_detail_ops(
       인지도, ``read_detail_priority_scores``)가 높은 것이 먼저, 같은 점수 안에서 낡은 것(저장값
       있음)이 없는 것보다 먼저, 관광지(12) → 문화시설(14) → 레포츠(28), 마지막으로 contentid
       순(결정적).
-    - ``members``에 op이 있으면 그 집합(서비스 목록 — 무장애·반려동물)에 든 contentid만 묻는다.
+    - ``members``에 op이 있으면 그 집합(서비스 목록 — 무장애)에 든 contentid만 묻는다.
       나머지는 묻지 않고 다음 run이 다시 본다(목록에 새로 들면 그때 받는다).
     - 낡은 op 값은 다시 받을 때까지 **그대로 보인다**(그 op의 ``modified_time``이 옛 값이라 다음
       run이 계속 다시 고른다). 목록 수정 시각은 아무 필드의 편집에도 바뀌므로, 받기 전에 지우면
-      맞는 안내까지 사라진다.
+      맞는 안내까지 사라진다. 낡음은 ``visitor_info.freshness``로 드러난다.
+    - 서비스 목록(``members``)을 받았는데 그 관광지가 **목록에서 빠졌으면** 그 op 저장값을 버린다 —
+      원천 서비스가 더는 그 안내를 싣지 않는다(무장애 근거 소멸, ADR-126 개정 2026-11-29).
+      목록이 비었으면 버리지 않는다(장애·빈 응답을 "전부 빠짐"으로 읽지 않는다). 목록을 못 받은
+      run(``members``에 op 없음)·replay도 버리지 않는다.
     """
     keep: dict[str, dict[str, Any]] = {}
+    retired: dict[TourApiDetailOp, int] = dict.fromkeys(TOURAPI_DETAIL_OPS, 0)
     scores = priority or {}
     member_sets = members or {}
     candidates: dict[TourApiDetailOp, list[tuple[tuple[int, int, int, str], TourApiDetailRequest]]]
@@ -562,6 +585,10 @@ def plan_tourapi_detail_ops(
         seen.add(content_id)
         content_type_id = (item.content_type_id or "").strip()
         ops = _stored_ops(stored.get(content_id))
+        for member_op, listed in member_sets.items():
+            if listed and member_op in ops and content_id not in listed:
+                del ops[member_op]  # 서비스 목록에서 빠졌다 — 옛 안내를 더 싣지 않는다
+                retired[member_op] += 1
         if ops:
             keep[content_id] = ops
         current = _iso(item.modified_time)
@@ -588,21 +615,27 @@ def plan_tourapi_detail_ops(
         limit = max(budgets.get(op, 0), 0)
         fetch[op] = tuple(ordered[:limit])
         deferred[op] = max(len(ordered) - limit, 0)
-    return TourApiDetailOpsPlan(stored=keep, fetch=fetch, deferred=deferred)
+    return TourApiDetailOpsPlan(stored=keep, fetch=fetch, deferred=deferred, retired=retired)
 
 
 def merge_tourapi_detail_ops(
     plan: TourApiDetailOpsPlan,
     fetched: Mapping[TourApiDetailOp, Mapping[str, Any]],
     modified_times: Mapping[str, str | None],
+    *,
+    fetched_on: date,
 ) -> dict[str, dict[str, Any]]:
-    """저장 op 묶음 위에 이번에 받은 op 값을 얹는다 → contentid별 ``raw_data`` 상세 묶음."""
+    """저장 op 묶음 위에 이번에 받은 op 값을 얹는다 → contentid별 ``raw_data`` 상세 묶음.
+
+    ``fetched_on``은 받은 KST 날짜다 — 새로 받은 op에만 붙는다(``visitor_info.freshness``).
+    """
     merged: dict[str, dict[str, Any]] = {cid: dict(ops) for cid, ops in plan.stored.items()}
     for op, by_content in fetched.items():
         for content_id, data in by_content.items():
             merged.setdefault(content_id, {})[op] = {
                 "modified_time": modified_times.get(content_id),
                 "data": data,
+                "fetched_on": fetched_on.isoformat(),
             }
     return merged
 
@@ -625,7 +658,7 @@ def _tourapi_images(
     images: list[PlaceImage] = []
     seen: set[str] = set()
     primary_url = http_url(primary)
-    primary_kogl = _KOGL_TYPE_BY_CODE.get((license_code or "").strip())
+    primary_kogl = tourapi_kogl_type(license_code)
     if primary_url is not None and primary_kogl is not None:
         seen.add(primary_url)
         images.append(
@@ -641,7 +674,7 @@ def _tourapi_images(
         if not isinstance(row, Mapping) or len(images) >= TOURAPI_MAX_IMAGES:
             continue
         url = http_url(row.get("originimgurl"))
-        kogl = _KOGL_TYPE_BY_CODE.get(str(row.get("cpyrhtDivCd") or "").strip())
+        kogl = tourapi_kogl_type(row.get("cpyrhtDivCd"))
         if url is None or kogl is None or url in seen:
             continue  # 이용 조건을 모르는 이미지는 담지 않는다(fail-closed)
         seen.add(url)
@@ -667,18 +700,54 @@ def _tourapi_accessibility(data: object) -> list[AccessibilityNote]:
     return notes
 
 
-def _tourapi_pet(data: object) -> PetPolicy | None:
-    if not isinstance(data, Mapping):
-        return None
-    values = {field: clean_text(data.get(key)) for key, field in TOURAPI_PET_FIELDS.items()}
-    if not any(values.values()):
-        return None
-    return PetPolicy.model_validate(values)
-
-
 def _op_data(ops: Mapping[str, Any], op: str) -> object:
     entry = ops.get(op)
     return entry.get("data") if isinstance(entry, Mapping) else None
+
+
+def _aware(value: object) -> datetime | None:
+    """시각(``datetime`` 또는 ISO 문자열) → 시간대 있는 ``datetime``(그 밖은 ``None``)."""
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value:
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def _day(value: object) -> date | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _tourapi_freshness(
+    ops: Mapping[str, Any], modified_time: datetime | str | None
+) -> list[VisitorInfoFreshness]:
+    """받은 op마다 받은 날·받을 때 목록 수정 시각·지금 목록과 다른가(낡음)."""
+    current = _aware(modified_time)
+    freshness: list[VisitorInfoFreshness] = []
+    for op in TOURAPI_DETAIL_OPS:
+        entry = ops.get(op)
+        if not isinstance(entry, Mapping) or "data" not in entry:
+            continue
+        received = _aware(entry.get("modified_time"))
+        freshness.append(
+            VisitorInfoFreshness(
+                section=op,
+                fetched_on=_day(entry.get("fetched_on")),
+                source_modified_at=received,
+                outdated=current is not None and received != current,
+            )
+        )
+    return freshness
 
 
 def tourapi_visitor_info(
@@ -688,12 +757,14 @@ def tourapi_visitor_info(
     primary_image: str | None = None,
     primary_thumbnail: str | None = None,
     license_code: str | None = None,
+    modified_time: datetime | str | None = None,
 ) -> PlaceVisitorInfo | None:
     """목록·``detailCommon2``·상세 op 묶음 → 방문 안내(없으면 ``None``). 태그·공백만 정리한다.
 
     소개문(``overview``)과 대표 이미지(``firstimage``)도 여기 싣는다 — 소비자가 원천마다 다른 자리
     (``facility_info.overview``·``image_url``)를 찾지 않게(ADR-126, 정본 하나). 평면 키는 기존
-    소비자를 위해 당분간 함께 남는다.
+    소비자를 위해 당분간 함께 남는다. ``modified_time``은 지금 목록의 수정 시각이다 — 받은 op마다
+    ``freshness``(받은 날·낡음)를 붙인다.
     """
     ops = ops or {}
     raw_intro = _op_data(ops, "intro")
@@ -701,7 +772,7 @@ def tourapi_visitor_info(
     info = PlaceVisitorInfo(
         source="tourapi",
         attribution=_ATTRIBUTION,
-        description=clean_text(overview, limit=DESCRIPTION_MAX),
+        description=clean_text(overview),
         usage_hours=_first_text(intro, _INTRO_FIELDS["usage_hours"]),
         rest_days=_first_text(intro, _INTRO_FIELDS["rest_days"]),
         parking=_first_text(intro, _INTRO_FIELDS["parking"]),
@@ -718,7 +789,7 @@ def tourapi_visitor_info(
             license_code=license_code,
         ),
         accessibility=_tourapi_accessibility(_op_data(ops, "accessibility")),
-        pet_policy=_tourapi_pet(_op_data(ops, "pet")),
+        freshness=_tourapi_freshness(ops, modified_time),
     )
     return None if info.is_empty() else info
 
@@ -863,6 +934,8 @@ async def _attraction_to_bundle(
         "overview": item.overview,
         "homepage": item.homepage,
     }
+    # 아는 op만 남긴다 — 쓰지 않게 된 op(``pet``, 2026-11-30)의 옛 저장값은 여기서 떨어진다.
+    detail_ops = _stored_ops({TOURAPI_DETAIL_RAW_KEY: detail_ops}) if detail_ops else {}
     if detail_ops:
         # 상세 묶음이 없는 행은 키를 두지 않는다 — 그 행의 payload hash가 이 기능 전과 같다.
         raw_data[TOURAPI_DETAIL_RAW_KEY] = {op: detail_ops[op] for op in sorted(detail_ops)}
@@ -940,6 +1013,7 @@ async def _attraction_to_bundle(
             primary_image=item.first_image,
             primary_thumbnail=item.first_image2,
             license_code=license_code,
+            modified_time=item.modified_time,
         ),
     }
     feature = Feature(

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from dagster import Failure
+from dagster import DagsterInstance, Failure
 
 from kortravelmap.dagster import assets
 
@@ -54,25 +54,14 @@ class _StoredClient:
         return self.stored, len(self.stored)
 
 
-class _Kv:
-    """Dagster ``run_storage`` KV 대역 — 상세 호출 장부(ADR-126)가 있어야 상세를 받는다."""
-
-    def __init__(self) -> None:
-        self.values: dict[str, str] = {}
-
-    def kvs_get(self, keys: set[str]) -> dict[str, str]:
-        return {key: self.values[key] for key in keys if key in self.values}
-
-    def kvs_set(self, pairs: dict[str, str]) -> None:
-        self.values.update(pairs)
-
-
 def _context(client: object, *, retry_number: int = 0, ledger: bool = True) -> Any:
+    # 상세 호출 장부(ADR-126)는 실제 ephemeral Dagster instance KV다 — 대역이 실물에 없는 API
+    # 이름(``kvs_get``)을 가져 prod 회귀를 숨긴 적이 있다(2026-11-29).
     return SimpleNamespace(
         resources=SimpleNamespace(kor_travel_map_client=client),
         log=SimpleNamespace(info=lambda *_a, **_k: None, warning=lambda *_a, **_k: None),
         retry_number=retry_number,
-        instance=SimpleNamespace(run_storage=_Kv()) if ledger else None,
+        instance=DagsterInstance.ephemeral() if ledger else None,
     )
 
 
@@ -80,8 +69,13 @@ def _context(client: object, *, retry_number: int = 0, ledger: bool = True) -> A
 def requested(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
 
-    async def _details(settings: Any, content_ids: Any) -> dict[str, tuple[str, str]]:
+    async def _details(
+        settings: Any, content_ids: Any, *, before_call: Any = None
+    ) -> dict[str, tuple[str, str]]:
         del settings
+        for _ in content_ids:
+            if before_call is not None:
+                before_call()
         seen.extend(content_ids)
         return {cid: (f"새 설명 {cid}", "") for cid in content_ids}
 

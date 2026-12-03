@@ -6,8 +6,11 @@
 
 출발·도착 좌표는 저장 열이 아니라 geometry에서 유도한다. 등산 코스(``hiking_course``)는
 조립 때 **첫 선이 본선이고 정점 순서가 진행 방향**이 되도록 저장했으므로(``core.route_course``)
-첫 선의 첫/끝 점이 곧 출발/도착이다. 다른 route_type은 원천 디지타이징 방향이라 진행
-방향이 정의돼 있지 않아 출발·도착을 내지 않는다.
+첫 선의 첫/끝 점이 곧 출발/도착이다. 두루누비 걷기·자전거 코스(ADR-130)는 GPX 점 순서가
+진행 방향이고, 그 사실을 provider가 ``payload.course_direction='source_gpx'``로 적는다(선이 한
+줄일 때만). 그 밖의 route는 원천 디지타이징 방향이라 진행 방향이 정의돼 있지 않아 출발·도착을
+내지 않는다 — route_type만으로 정하지 않는 것은 같은 ``walking_course``가 다른 원천에서 방향
+없이 올 수 있어서다.
 
 ``duration_basis``(원천/추정)와 ``course_shape``는 ``detail.payload``에 있다. 공개 detail은
 payload를 벗기지만(T-VN-05) 이 두 값은 원천 raw가 아니라 Map이 만든 해석이라 요약으로
@@ -23,7 +26,7 @@ from typing import Any, Final
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kortravelmap.dto.route import ROUTE_TYPE_HIKING_COURSE
+from kortravelmap.dto.route import COURSE_DIRECTION_SOURCE_GPX, ROUTE_TYPE_HIKING_COURSE
 
 __all__ = [
     "PublicRouteSummary",
@@ -59,17 +62,25 @@ SELECT
     f.detail ->> 'end_name' AS end_name,
     f.detail -> 'payload' ->> 'duration_basis' AS duration_basis,
     f.detail -> 'payload' ->> 'course_shape' AS course_shape,
-    -- 출발·도착은 방향이 정의된 등산 코스에만 계산한다 — 다른 route는 geometry를 풀지 않는다.
-    CASE WHEN f.detail ->> 'route_type' = :directed_route_type THEN
+    (
+        f.detail ->> 'route_type' = :directed_route_type
+        OR f.detail -> 'payload' ->> 'course_direction' = :source_directed
+    ) AS directed,
+    -- 출발·도착은 방향이 정의된 코스에만 계산한다 — 다른 route는 geometry를 풀지 않는다.
+    CASE WHEN f.detail ->> 'route_type' = :directed_route_type
+              OR f.detail -> 'payload' ->> 'course_direction' = :source_directed THEN
         x_extension.ST_X(x_extension.ST_StartPoint(x_extension.ST_GeometryN(f.geom, 1)))
     END AS start_lon,
-    CASE WHEN f.detail ->> 'route_type' = :directed_route_type THEN
+    CASE WHEN f.detail ->> 'route_type' = :directed_route_type
+              OR f.detail -> 'payload' ->> 'course_direction' = :source_directed THEN
         x_extension.ST_Y(x_extension.ST_StartPoint(x_extension.ST_GeometryN(f.geom, 1)))
     END AS start_lat,
-    CASE WHEN f.detail ->> 'route_type' = :directed_route_type THEN
+    CASE WHEN f.detail ->> 'route_type' = :directed_route_type
+              OR f.detail -> 'payload' ->> 'course_direction' = :source_directed THEN
         x_extension.ST_X(x_extension.ST_EndPoint(x_extension.ST_GeometryN(f.geom, 1)))
     END AS end_lon,
-    CASE WHEN f.detail ->> 'route_type' = :directed_route_type THEN
+    CASE WHEN f.detail ->> 'route_type' = :directed_route_type
+              OR f.detail -> 'payload' ->> 'course_direction' = :source_directed THEN
         x_extension.ST_Y(x_extension.ST_EndPoint(x_extension.ST_GeometryN(f.geom, 1)))
     END AS end_lat
 FROM feature.public_features AS f
@@ -109,13 +120,17 @@ async def list_public_route_summaries(
     rows = (
         await session.execute(
             text(_SUMMARY_SQL),
-            {"feature_ids": ids, "directed_route_type": ROUTE_TYPE_HIKING_COURSE},
+            {
+                "feature_ids": ids,
+                "directed_route_type": ROUTE_TYPE_HIKING_COURSE,
+                "source_directed": COURSE_DIRECTION_SOURCE_GPX,
+            },
         )
     ).mappings().all()
     summaries: dict[str, PublicRouteSummary] = {}
     for row in rows:
         route_type = row["route_type"] or "route"
-        directed = route_type == ROUTE_TYPE_HIKING_COURSE
+        directed = bool(row["directed"])
         duration = _int_or_none(row["expected_duration_minutes"])
         # 출처는 provider가 payload에 적은 값만 믿는다 — 추론하지 않는다(운영자 override나
         # 새 provider의 추정값을 원천으로 잘못 표시하지 않게).

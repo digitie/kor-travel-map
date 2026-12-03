@@ -30,6 +30,12 @@
 일반철도 목록(:data:`NATIONAL_RAIL_SOURCES`)인 행이다 — 일반철도 목록은 운영기관을 비워 낸다
 (2026-11-10 prod: 부산역·강릉역·대전역 등 174역이 지하철역으로 분류됐다). 둘 다 검색 그룹 1이다.
 
+transport 조회 키: ``facility_info.transport_ref``(:mod:`kortravelmap.dto.transport_ref`)에 소비자가
+transport service export를 직접 부를 키를 transport 원래 형식으로 둔다 — 역은 묶인 노선마다
+identity key(``|`` 유지)·원천·운영기관·노선·KRIC 코드, 항구는 ``{source}:{port_id}``. 공개 상세는
+최상위 ``transport_ref``로 낸다. raw에도 같은 값을 실어 이 키가 생기기 전 적재된 행이 다음 적재에서
+한 번 다시 쓰인다.
+
 표시 이름: 역은 끝에 "역"이 없으면 붙인다("중앙" → "중앙역"). 항구는 이름이 이미 항구·터미널을
 말하지 않으면 " 여객선터미널"을 붙인다("백령도" → "백령도 여객선터미널"). 원천 이름은 raw에
 그대로 남는다.
@@ -51,15 +57,20 @@ from kortravelmap.core.address import extract_sido_code, extract_sigungu_code
 from kortravelmap.core.ids import make_feature_id, make_payload_hash, make_source_record_key
 from kortravelmap.core.providers import normalize_provider_name
 from kortravelmap.dto import (
+    TRANSPORT_REF_KEY,
     Address,
     Coordinate,
     Feature,
     FeatureBundle,
     FeatureKind,
+    FerryPortTransportRef,
     PlaceDetail,
+    RailStationLineRef,
+    RailStationTransportRef,
     SourceLink,
     SourceRecord,
     SourceRole,
+    optional_ref_text,
 )
 from kortravelmap.geocoding import ReverseGeocoder, cached_reverse_geocoder
 from kortravelmap.providers.kor_travel_transport import (
@@ -320,6 +331,31 @@ def _bundle(
     return FeatureBundle(feature=feature, source_record=source_record, source_link=source_link)
 
 
+def _rail_transport_ref(
+    anchor: TransportRailStation, members: Sequence[TransportRailStation]
+) -> dict[str, Any]:
+    """역 묶음의 transport 조회 키 — 노선마다 transport 원래 identity key(``|`` 유지)와 이름·코드.
+
+    원천 raw 행 전체가 아니라 조회·표시에 필요한 칸만 고른다(좌표·mapping revision은 싣지 않는다).
+    """
+    return RailStationTransportRef(
+        anchor_identity_key=anchor.natural_key,
+        lines=[
+            RailStationLineRef(
+                identity_key=member.natural_key,
+                source=member.source,
+                operator_name=optional_ref_text(member.operator_name),
+                line_name=optional_ref_text(member.line_name),
+                station_number=optional_ref_text(member.station_number),
+                operator_code=optional_ref_text(member.operator_code),
+                line_code=optional_ref_text(member.line_code),
+                station_code=optional_ref_text(member.station_code),
+            )
+            for member in members
+        ],
+    ).model_dump(mode="json")
+
+
 def _rail_line(item: TransportRailStation) -> dict[str, Any]:
     return {
         key: value
@@ -365,6 +401,7 @@ async def rail_stations_to_bundles(
         operators = sorted({m.operator_name for m in members if m.operator_name})
         line_names = sorted({m.line_name for m in members if m.line_name})
         display_name = rail_station_display_name(anchor.name)
+        transport_ref = _rail_transport_ref(anchor, members)
         geo = await _reverse(anchor_coord, geocoder)
         bundles.append(
             _bundle(
@@ -381,12 +418,16 @@ async def rail_stations_to_bundles(
                     "operators": operators,
                     "lines": line_names,
                     "line_count": len(members),
+                    TRANSPORT_REF_KEY: transport_ref,
                 },
                 raw_data={
                     "anchor_natural_key": anchor.natural_key,
                     "display_name": display_name,
                     "category": category,
                     "lines": lines,
+                    # 공개한 transport 조회 키 — payload에 실어 이 키가 생기기 전 적재된 역도 다음
+                    # 적재가 한 번 다시 쓴다(같은 payload는 적재가 건너뛴다).
+                    TRANSPORT_REF_KEY: transport_ref,
                 },
                 fetched_at=fetched_at,
             )
@@ -416,6 +457,9 @@ async def ferry_ports_to_bundles(
         if coord is None:
             continue
         display_name = ferry_port_display_name(item.name)
+        transport_ref = FerryPortTransportRef(
+            port_key=item.natural_key, source=item.source, port_id=item.port_id
+        ).model_dump(mode="json")
         geo = await _reverse(coord, geocoder)
         bundles.append(
             _bundle(
@@ -433,6 +477,7 @@ async def ferry_ports_to_bundles(
                     for k, v in {
                         "port_id": item.port_id,
                         "location_source": item.location_source,
+                        TRANSPORT_REF_KEY: transport_ref,
                     }.items()
                     if v is not None
                 },
@@ -445,6 +490,7 @@ async def ferry_ports_to_bundles(
                     "latitude": str(coord.lat),
                     "longitude": str(coord.lon),
                     "location_source": item.location_source,
+                    TRANSPORT_REF_KEY: transport_ref,
                 },
                 fetched_at=fetched_at,
             )

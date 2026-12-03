@@ -38,8 +38,10 @@ from kortravelmap.providers.knps import (
     KNPS_POINT_DATASET_KEYS,
 )
 from kortravelmap.providers.standard_data import (
+    DATASET_KEY_CITY_PARKS,
     DATASET_KEY_MUSEUMS,
     DATASET_KEY_PARKING_LOTS,
+    DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
     DATASET_KEY_SPECIAL_STREETS,
     DATASET_KEY_TOURIST_ATTRACTIONS,
     DATASET_KEY_TRADITIONAL_MARKETS,
@@ -76,11 +78,15 @@ from .provider_fetchers import (
     fetch_krheritage_items,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
+    fetch_standard_city_parks,
     fetch_standard_museums,
     fetch_standard_parking_lots,
+    fetch_standard_rural_experience_villages,
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
+    fetch_tourapi_durunubi_courses,
+    fetch_tourapi_gocamping_sites,
     fetch_transport_airports,
     fetch_transport_ferry_ports,
     fetch_transport_fuel_stations,
@@ -239,10 +245,13 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
     ),
     ProviderRecordResourceSpec(
         resource_key="krforest_recreation_forests",
+        # provider·dataset은 카탈로그 신원이라 그대로 둔다 — 원천 호출은 python-datagokr-api다.
         provider_package="python-krforest-api",
         dataset_key="krforest_recreation_forests",
-        setting_names=("data_go_kr_service_key",),
-        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
+        note=(
+            "전국휴양림표준데이터(15013111) 포털 공개 파일(python-datagokr-api) — 서비스키 불필요. "
+            "Open API tn_pubr_public_rcrfrst_api는 운영 키 403."
+        ),
     ),
     ProviderRecordResourceSpec(
         resource_key="krforest_arboretums",
@@ -307,6 +316,21 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         note="전국전통시장표준데이터(15012894) 포털 공개 파일 — 서비스키 불필요.",
     ),
     ProviderRecordResourceSpec(
+        resource_key="standard_city_parks",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_city_parks",
+        note="전국도시공원정보표준데이터(15012890) 포털 공개 파일 — 서비스키 불필요(ADR-132).",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="standard_rural_experience_villages",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_rural_experience_villages",
+        note=(
+            "전국농어촌체험휴양마을표준데이터(15013113) 포털 공개 파일 — 서비스키 "
+            "불필요(ADR-132)."
+        ),
+    ),
+    ProviderRecordResourceSpec(
         resource_key="datagokr_file_data_records",
         provider_package="python-datagokr-api",
         dataset_key="datagokr_file_data",
@@ -344,6 +368,28 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         setting_names=("data_go_kr_service_key",),
         source_env_names=("DATA_GO_KR_SERVICE_KEY",),
         note="TourAPI 관광지·문화시설·레포츠(12·14·28) 1차 place — 상세는 예산 안에서 받는다.",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="tourapi_gocamping",
+        provider_package="python-visitkorea-api",
+        dataset_key="tourapi_gocamping",
+        setting_names=("data_go_kr_service_key",),
+        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
+        note=(
+            "TourAPI 고캠핑(GoCamping basedList) 캠핑장 place(ADR-130). Dagster run은 asset이 "
+            "하루 장부와 함께 직접 받고, 이 resource는 장부 없는 큐 runner 실행에서 쓴다."
+        ),
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="tourapi_durunubi_courses",
+        provider_package="python-visitkorea-api",
+        dataset_key="tourapi_durunubi_courses",
+        setting_names=("data_go_kr_service_key",),
+        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
+        note=(
+            "두루누비 걷기·자전거 코스 route(ADR-130) — courseList·routeList + 코스별 GPX. "
+            "Dagster run은 asset이 하루 장부 훅을 걸고 직접 받는다(이 resource는 큐 runner용)."
+        ),
     ),
     ProviderRecordResourceSpec(
         resource_key="kor_travel_concierge_youtube_features",
@@ -597,6 +643,10 @@ REPLAY_FROM_RAW: dict[str, Callable[[dict[str, Any]], Any]] = {
     "standard_parking_lots": datagokr_model_from_raw("PublicParkingLot"),
     "standard_special_streets": datagokr_model_from_raw("PublicSpecialStreet"),
     "standard_traditional_markets": datagokr_model_from_raw("PublicTraditionalMarket"),
+    "standard_city_parks": datagokr_model_from_raw("PublicCityPark"),
+    "standard_rural_experience_villages": datagokr_model_from_raw(
+        "PublicRuralExperienceVillage"
+    ),
     "datagokr_file_data_records": raw_mapping_from_raw,
     "visitkorea_tourist_attractions": visitkorea_tour_item_from_raw,
     "visitkorea_festivals": visitkorea_tour_item_from_raw,
@@ -962,6 +1012,31 @@ PROVIDER_RECORD_RESOURCE_DEFINITIONS["standard_traditional_markets"] = (
     )
 )
 
+_STANDARD_CITY_PARKS_SPEC: ProviderRecordResourceSpec = next(
+    spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "standard_city_parks"
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["standard_city_parks"] = build_provider_record_live_resource(
+    _STANDARD_CITY_PARKS_SPEC,
+    fetch_standard_city_parks,
+    replay=ReplaySource(STANDARD_DATA_PROVIDER_NAME, DATASET_KEY_CITY_PARKS),
+)
+
+_STANDARD_RURAL_EXPERIENCE_VILLAGES_SPEC: ProviderRecordResourceSpec = next(
+    spec
+    for spec in PROVIDER_RECORD_RESOURCE_SPECS
+    if spec.resource_key == "standard_rural_experience_villages"
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["standard_rural_experience_villages"] = (
+    build_provider_record_live_resource(
+        _STANDARD_RURAL_EXPERIENCE_VILLAGES_SPEC,
+        fetch_standard_rural_experience_villages,
+        replay=ReplaySource(
+            STANDARD_DATA_PROVIDER_NAME,
+            DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
+        ),
+    )
+)
+
 _DATAGOKR_FILE_DATA_SPEC: ProviderRecordResourceSpec = next(
     spec
     for spec in PROVIDER_RECORD_RESOURCE_SPECS
@@ -1051,6 +1126,26 @@ PROVIDER_RECORD_RESOURCE_DEFINITIONS["visitkorea_tourist_attractions"] = (
         _VISITKOREA_TOURIST_ATTRACTIONS_SPEC,
         fetch_visitkorea_tourist_attractions,
         replay=ReplaySource(VISITKOREA_PROVIDER_NAME, DATASET_KEY_VISITKOREA_ATTRACTIONS),
+    )
+)
+
+_TOURAPI_GOCAMPING_SPEC: ProviderRecordResourceSpec = next(
+    spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "tourapi_gocamping"
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["tourapi_gocamping"] = build_provider_record_live_resource(
+    _TOURAPI_GOCAMPING_SPEC,
+    fetch_tourapi_gocamping_sites,
+)
+
+_TOURAPI_DURUNUBI_COURSES_SPEC: ProviderRecordResourceSpec = next(
+    spec
+    for spec in PROVIDER_RECORD_RESOURCE_SPECS
+    if spec.resource_key == "tourapi_durunubi_courses"
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["tourapi_durunubi_courses"] = (
+    build_provider_record_live_resource(
+        _TOURAPI_DURUNUBI_COURSES_SPEC,
+        fetch_tourapi_durunubi_courses,
     )
 )
 

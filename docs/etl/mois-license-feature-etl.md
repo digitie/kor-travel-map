@@ -102,7 +102,7 @@ service slug → `PlaceDetail.place_kind` + category:
 | `museums` (MOIS 분류) | `museum` | `CULTURE_MUSEUM` |
 | ... (전체 매핑은 코드 상수) |
 
-매핑되지 않는 새 slug → ADR + 매핑 추가. 모르는 slug는 적재 skip (`data_integrity_violations`에 `unknown_service_slug` 기록).
+매핑되지 않는 새 slug → 코드 상수와 이 표에 매핑을 추가한다(ADR 대상이 아니다). 모르는 slug는 적재 skip (`data_integrity_violations`에 `unknown_service_slug` 기록).
 
 ## 6. 주소·좌표
 
@@ -251,7 +251,8 @@ async def run_mois_weekly_update(
 
 > §9의 단일 transaction 흐름은 **더 이상 Dagster 경로가 아니다.** Dagster
 > `feature_place_mois_licenses`는 `kortravelmap.dagster.mois_chunked_load`로 적재한다.
-> 결정과 근거는 [ADR-108](../adr/108-mois-resumable-chunked-load.md).
+> 결정과 근거의 원문(종전 ADR-108)은 [mois-resumable-chunked-load.md](mois-resumable-chunked-load.md)에 2026-12-01 기준
+> 기록으로 있다. 재개형 적재의 현행 규칙·운영 절차는 이 절이 정본이고, 바꿀 때는 이 절을 고친다.
 
 ### 13.1 동작 요약
 

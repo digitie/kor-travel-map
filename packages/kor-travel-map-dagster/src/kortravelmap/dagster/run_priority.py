@@ -43,6 +43,7 @@ __all__ = [
     "RUN_PRIORITY_TAG",
     "RUN_PRIORITY_VALUES",
     "run_priority_tags",
+    "step_priority_tags",
 ]
 
 RUN_PRIORITY_TAG: Final[str] = "dagster/priority"
@@ -81,6 +82,7 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_notice_krforest_landslide_forecast_issues_job": HOURLY_PRIORITY,  # 하루 6회
     "feature_event_visitkorea_festivals_job": BATCH_PRIORITY,  # 매일
     "feature_place_visitkorea_tourist_attractions_job": BATCH_PRIORITY,  # 매일
+    "feature_place_tourapi_gocamping_job": BATCH_PRIORITY,  # 매주
     "feature_place_transport_fuel_stations_job": BATCH_PRIORITY,  # 매주
     "feature_place_transport_rest_areas_job": BATCH_PRIORITY,  # 매주
     "feature_place_transport_rail_stations_job": BATCH_PRIORITY,  # 매주
@@ -95,11 +97,14 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_place_krforest_arboretums_job": BATCH_PRIORITY,  # 매월
     "feature_route_krforest_mountain_trails_job": BATCH_PRIORITY,  # 매월
     "feature_route_krforest_dulle_trails_job": BATCH_PRIORITY,  # 매월
+    "feature_route_tourapi_durunubi_courses_job": BATCH_PRIORITY,  # 매월(ADR-130)
     "feature_place_standard_museums_job": BATCH_PRIORITY,  # 매월
     "feature_place_standard_tourist_attractions_job": BATCH_PRIORITY,  # 매월
     "feature_place_standard_parking_lots_job": BATCH_PRIORITY,  # 매월
     "feature_place_standard_special_streets_job": BATCH_PRIORITY,  # 매월
     "feature_place_standard_traditional_markets_job": BATCH_PRIORITY,  # 매월
+    "feature_place_standard_city_parks_job": BATCH_PRIORITY,  # 매월
+    "feature_place_standard_rural_experience_villages_job": BATCH_PRIORITY,  # 매월
     "feature_place_datagokr_seoul_bookstores_job": BATCH_PRIORITY,  # 매월
     "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_job": BATCH_PRIORITY,
     "feature_place_datagokr_ansan_world_restaurants_job": BATCH_PRIORITY,  # 매월
@@ -119,6 +124,8 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "cache_target_snapshot_gc": BATCH_PRIORITY,  # 매시지만 정리
     "managed_file_scan": BATCH_PRIORITY,  # 6시간이지만 정리
     "manual_provider_dedup_detection": BATCH_PRIORITY,  # 매일
+    "place_wikipedia_supplements": BATCH_PRIORITY,  # 매월(ADR-131, 기본 STOPPED)
+    "tourapi_photo_gallery_images_job": BATCH_PRIORITY,  # 매주(관광사진 장소 이미지, ADR-130)
     # 성공 run 뒤 sensor가 띄우는 root 완결 sweep. 산사태 notice(5)의 root도 완결하지만
     # 하는 일은 장부 정리라 0으로 둔다.
     "feature_operation_completion": BATCH_PRIORITY,
@@ -141,4 +148,17 @@ def run_priority_tags(job_name: str) -> dict[str, str]:
             f"{job_name!r}의 run 큐 우선순위가 run_priority.JOB_RUN_PRIORITIES에 없다 — "
             "주기를 보고 0·5·10 중 하나로 분류해 넣는다."
         ) from None
+    return {RUN_PRIORITY_TAG: str(priority)}
+
+
+def step_priority_tags(priority: int) -> dict[str, str]:
+    """op 정의 tag에 펼쳐 넣을 **run 안 step 순서** 우선순위(클수록 먼저).
+
+    같은 ``dagster/priority`` key를 op에 달면 Dagster executor가 준비된 step 중 높은 것을 먼저
+    고른다(``max_concurrent=1`` run에서 순서가 된다). run 큐 우선순위(``run_priority_tags``)와
+    섞이지 않는다 — op tag는 run tag에 합쳐지지 않는다. key 철자를 이 모듈 밖에 두지 않으려고
+    여기서만 만든다.
+    """
+    if isinstance(priority, bool) or not isinstance(priority, int):
+        raise TypeError("step 우선순위는 정수여야 한다")
     return {RUN_PRIORITY_TAG: str(priority)}

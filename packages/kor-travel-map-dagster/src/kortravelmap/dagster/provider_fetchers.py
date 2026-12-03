@@ -15,6 +15,7 @@ lazy import**한다 — 본 모듈 import만으로 provider 패키지를 hard-re
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib
 import json
 import logging
@@ -24,6 +25,7 @@ import re
 import time
 import zlib
 from collections.abc import (
+    AsyncGenerator,
     AsyncIterator,
     Awaitable,
     Callable,
@@ -32,6 +34,8 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+from contextlib import aclosing
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
@@ -85,24 +89,25 @@ from kortravelmap.providers.kor_travel_transport import (
     require_current_collection,
     require_fresh_incident_set,
 )
+from kortravelmap.providers.krex import drop_superseded_legacy_rest_areas
 from kortravelmap.providers.rest_area_food import with_rest_area_links
+from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.providers.visitkorea import festival_window_start
 from kortravelmap.providers.visitkorea_attractions import (
     TOURAPI_ACCESSIBILITY_FIELDS,
     TOURAPI_INTRO_RAW_KEYS,
     TOURAPI_MAX_IMAGES,
-    TOURAPI_PET_FIELDS,
     TOURAPI_PLACE_CONTENT_TYPE_IDS,
     TourApiDetailOp,
     TourApiDetailRequest,
 )
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from . import upstream_retry
 from .provider_pagination import (
     ProviderPage,
-    ProviderPaginationOverrun,
     aiter_paginated_items,
 )
 from .quota_exhaustion import quota_exhaustion_cause
@@ -115,6 +120,7 @@ from .upstream_transient import (
 )
 
 if TYPE_CHECKING:
+    from kortravelmap.providers.krex import KrexRestAreaItem
     from kortravelmap.settings import KorTravelMapSettings
 
 
@@ -124,7 +130,7 @@ logger의 WARNING 이상을 Dagster event stream으로 결선한다."""
 
 __all__ = [
     "ProviderCredentialMissing",
-    "SeoulOpenDataError",
+    "SeoulBookstoreSnapshotEmpty",
     "provider_call_retry_budget",
     "provider_call_with_retry",
     "fetch_datagokr_file_data_records",
@@ -139,12 +145,19 @@ __all__ = [
     "fetch_krforest_recreation_forests",
     "fetch_krheritage_events",
     "fetch_krheritage_items",
+    "KRHERITAGE_DETAIL_FAILURE_MAX",
+    "KrHeritageDetailOutage",
+    "KrHeritageDetailUnavailable",
+    "krheritage_detail_failures_mostly_transient",
     "fetch_mcst_culture_records",
     "fetch_mois_license_records",
     "fetch_standard_museums",
     "fetch_standard_parking_lots",
     "fetch_standard_special_streets",
     "fetch_standard_traditional_markets",
+    "fetch_standard_city_parks",
+    "fetch_standard_rural_experience_villages",
+    "without_representative_name",
     "StandardFileSnapshotIncomplete",
     "fetch_standard_tourist_attractions",
     "fetch_kor_travel_concierge_youtube_features",
@@ -158,11 +171,17 @@ __all__ = [
     "fetch_transport_rest_area_fuel_prices",
     "fetch_transport_rest_areas",
     "fetch_transport_rest_areas_linked",
+    "fetch_tourapi_gocamping_sites",
+    "TourApiGoCampingSnapshotIncomplete",
     "fetch_visitkorea_festivals",
     "fetch_visitkorea_attraction_details",
     "fetch_visitkorea_detail_ops",
     "fetch_visitkorea_service_members",
     "fetch_visitkorea_tourist_attractions",
+    "fetch_tourapi_photo_gallery_rows",
+    "TourApiPhotoGalleryIncomplete",
+    "fetch_tourapi_durunubi_courses",
+    "DurunubiSnapshotIncomplete",
     "VisitKoreaAttractionSnapshotIncomplete",
     "VisitKoreaFestivalSnapshotIncomplete",
 ]
@@ -1113,6 +1132,12 @@ async def fetch_transport_rest_areas_linked(
     areas = [
         area async for area in fetch_transport_rest_areas(settings, on_collected_at=on_collected_at)
     ]
+    # ADR-136: transport export는 3일 창 안의 옛 키(이름::::) 행을 새 키 행과 함께 낸다 — 연결 전에
+    # 옛 행을 빼야 같은 이름 둘이 0615 코드를 다투지 않는다.
+    areas, _superseded = cast(
+        "tuple[list[TransportRestArea], list[TransportRestArea]]",
+        drop_superseded_legacy_rest_areas(cast("list[KrexRestAreaItem]", areas)),
+    )
     foods = [food async for food in fetch_transport_rest_area_food(settings)]
     for area in with_rest_area_links(areas, foods):
         yield area
@@ -1292,21 +1317,125 @@ async def fetch_krheritage_items(
         code.strip() for code in settings.krheritage_kind_codes.split(",") if code.strip()
     ]
     max_items = settings.krheritage_max_items_per_run
+    with_images = settings.allow_unverified_heritage_images
     client = krheritage.HeritageClient()
     # detail이 record당 1건이라 호출 수는 상한(`max_items`)이 지배한다 — 목록 페이지는 그 1%다.
-    budget = provider_call_retry_budget(settings, expected_calls=max_items)
+    # 이미지 목록을 받으면(ADR-126 개정 2026-11-29) record당 1건이 더 붙는다.
+    budget = provider_call_retry_budget(
+        settings, expected_calls=max_items * (2 if with_images else 1)
+    )
     seen = 0
+    failed: list[KrHeritageDetailUnavailable] = []
     try:
         for kind_code in kind_codes:
-            async for record in _iter_krheritage_details(
-                client, kind_code=kind_code, budget=budget
-            ):
-                yield record
-                seen += 1
-                if seen >= max_items:
-                    return
+            async with aclosing(
+                _iter_krheritage_details(
+                    client, kind_code=kind_code, budget=budget, with_images=with_images
+                )
+            ) as details:
+                async for record in details:
+                    if isinstance(record, KrHeritageDetailUnavailable):
+                        failed.append(record)
+                        if len(failed) > KRHERITAGE_DETAIL_FAILURE_MAX:
+                            # 어떤 run 크기에서도 asset 상한을 넘었다 — 남은 상세(원천 전체
+                            # 장애면 수천 건, 건마다 재시도까지)를 부를 이유가 없다.
+                            raise KrHeritageDetailOutage(failed, attempted=seen + 1)
+                    yield record
+                    seen += 1
+                    if seen >= max_items:
+                        return
     finally:
         await client.aclose()
+
+
+#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 절대 상한. asset 상한
+#: (``min(50, 2%)``)의 절대값이고, fetcher의 조기 중단(:class:`KrHeritageDetailOutage`)도 쓴다 —
+#: 실패가 이 수를 넘으면 어떤 run 크기에서도 asset 상한을 넘으므로 더 부를 이유가 없다.
+#:
+#: 연속 실패 수로는 멈추지 않는다(리뷰 결정 2026-12-03). 실패는 몰려 난다 — 몇 초짜리 HTTP 200
+#: 점검·WAF page나 짧은 망 장애가 수십 건을 연달아 실패시켜도 누적이 상한 안이면 종전처럼 그
+#: 장소만 빼고 적재가 성공해야 한다. 연속 문턱을 두면 월 1회 run이 재시도 없이 실패하거나(형식
+#: 오류로 분류) step 재시도가 전량을 다시 받는다. 원천 전체 장애는 누적 51번째 실패에서 잡힌다.
+KRHERITAGE_DETAIL_FAILURE_MAX: Final = 50
+
+
+def krheritage_detail_failures_mostly_transient(
+    failed: Sequence[KrHeritageDetailUnavailable],
+) -> bool:
+    """상세 실패의 과반이 재시도를 다 쓴 **일시** 장애(네트워크·5xx)인가.
+
+    참이면 원천 장애라 step 재시도를 남긴다(``allow_retries=True``). 거짓(형식 변경·파싱·검증이
+    과반)이면 같은 응답을 다시 받아도 같으므로 재시도 없이 실패한다. asset의 상한 검사와
+    fetcher의 조기 중단이 같은 판정을 쓴다.
+    """
+
+    transient = sum(1 for record in failed if record.transient)
+    return transient * 2 > len(failed)
+
+
+class KrHeritageDetailOutage(Exception):
+    """국가유산 상세가 원천 전체 장애 수준으로 실패해 fetch를 일찍 멈췄다.
+
+    누적 실패가 :data:`KRHERITAGE_DETAIL_FAILURE_MAX`를 넘으면 던진다 — 그때는 어떤 run 크기에서도
+    asset 상한을 넘었다. asset이 받아 상한 초과와 같은 분류의 :class:`dagster.Failure`로 바꾼다
+    (일시 장애 과반 → 재시도, 그 밖 → 재시도 없음).
+    """
+
+    def __init__(
+        self,
+        failed: Sequence[KrHeritageDetailUnavailable],
+        *,
+        attempted: int,
+    ) -> None:
+        self.failed: tuple[KrHeritageDetailUnavailable, ...] = tuple(failed)
+        self.attempted = attempted
+        super().__init__(
+            f"국가유산 상세 {attempted}건 중 {len(self.failed)}건 실패 — 절대 상한"
+            f" {KRHERITAGE_DETAIL_FAILURE_MAX}건을 넘어 fetch를 멈춘다"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class KrHeritageDetailUnavailable:
+    """상세(``SearchKindOpenapiDt``)를 받지 못한 국가유산 — **적재하지 않는 표식**이다.
+
+    목록 행만으로 싣지 않는다. ``feature_id``에 ``bjd_code``가 들어가는데(``core/ids.py``), 원천
+    좌표가 없는 장소(운영 약 1,338건, #1459)는 상세의 소재지(``ccbaLcad``)로 좌표·법정동을 얻는다
+    — 목록 행으로 실으면 법정동이 비거나 시군구 수준이 되어 ``feature_id``가 바뀌고, 다음 정상
+    run이 다시 되돌린다(PinVi 저장 장소·병합 기록이 끊긴다). 그래서 이번 run에서 그 장소를
+    **빼고** 기존 Feature를 손대지 않는다 — 국가유산 적재는 부재 은퇴를 하지 않으므로
+    (``retire_geometryless_areas``만) 빠진 장소는 그대로 남고, asset은 그래도 이 표식의
+    :attr:`source_entity_id`를 ``retained_source_entity_ids``로 넘겨 부재 은퇴를 켜더라도 은퇴되지
+    않게 한다. asset이 이 표식을 걸러 내고 수·종류를 세며, 상한을 넘으면 적재 전에 실패한다.
+    """
+
+    ccba_kdcd: str
+    ccba_asno: str
+    ccba_ctcd: str
+    failure_kind: str
+    transient: bool
+
+    @property
+    def source_entity_id(self) -> str:
+        """적재 자연키 — provider ``HeritageKey.natural_key``(``kdcd-asno-ctcd``)와 같은 형식."""
+
+        return f"{self.ccba_kdcd}-{self.ccba_asno}-{self.ccba_ctcd}"
+
+
+def _is_krheritage_detail_failure(exc: BaseException) -> bool:
+    """상세 하나로 가둘 실패인가 — krheritage 오류 계열·모델 검증 실패·소진된 일시 오류만.
+
+    krheritage의 예외(``SchemaDriftError``·``PayloadParseError``·``ApiErrorResponse`` 등)는 모두
+    ``krheritage`` 패키지에 정의된다 — 모듈로 가른다(provider 예외 계층을 import하지 않는다).
+    ``HeritageDetail.model_validate``의 pydantic ``ValidationError``(복합키 결측 등 그 행의 모양
+    문제)도 그 장소 하나의 실패다.
+    """
+
+    module = type(exc).__module__.split(".", 1)[0]
+    if module == "krheritage" or isinstance(exc, PydanticValidationError):
+        return True
+    return is_transient_upstream_failure(exc)
+
 
 #: 국가유산 목록 요청 페이지 크기. provider ``search.list``의 기본값과 같다.
 _KRHERITAGE_PAGE_SIZE: Final[int] = 100
@@ -1317,7 +1446,8 @@ async def _iter_krheritage_details(
     *,
     kind_code: str,
     budget: upstream_retry.RetryBudget | None = None,
-) -> AsyncIterator[Any]:
+    with_images: bool = False,
+) -> AsyncGenerator[Any, None]:
     """국가유산 종목코드 하나의 상세(detail) record를 전부 yield한다.
 
     provider의 ``search.iter_all_details()``를 쓰지 않는다. 그 안의
@@ -1338,9 +1468,18 @@ async def _iter_krheritage_details(
     목록 페이지와 상세 하나하나가 호출 단위 재시도 경계(:func:`provider_call_with_retry`)를 지난다 —
     상세 4,000건 중 하나의 5xx가 종목 전체를 처음부터 다시 돌게 하지 않는다. ``budget``을
     주지 않으면(시험) 하한 예산을 쓴다.
+
+    ``with_images``가 참이면 상세마다 이미지 목록(``search.images`` — ``SearchImageOpenapi``, 정확히
+    HTTP 1건)을 더 받아 ``HeritageDetail.images``에 붙인다(ADR-126 개정 2026-11-29, 설정
+    ``allow_unverified_heritage_images``). 이미지 호출도 상세처럼 재시도 경계·계수를 지나지만
+    재시도까지 실패하면 **경고를 남기고 그 장소만 이미지 없이** 내보낸다(종목마다 실패 수 요약
+    경고). 내부 테스트용 이미지 하나가 설명문·좌표·주소를 포함한 국가유산 적재 전체를
+    멈추게 하지 않으려는 선택이다(ADR-126 개정). 그 장소는 이번 적재에서 빈 이미지 목록으로
+    기록되고 다음 적재가 다시 받는다.
     """
 
     call_budget = budget if budget is not None else upstream_retry.RetryBudget()
+    image_failures = 0
 
     async def _page(page_no: int) -> ProviderPage:
         result = await provider_call_with_retry(
@@ -1378,13 +1517,73 @@ async def _iter_krheritage_details(
         # 페이지만 세면 실린 수가 실제의 ~1%가 된다 - run 하나가 목록 ~45건,
         # detail ~4,000건이다. 첫 시도는 여기서, 재시도는 `count_retries`가 센다.
         note_upstream_request()
-        yield await provider_call_with_retry(
-            partial(client.search.details, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
-            label=(
-                f"krheritage search.details {key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
-            ),
-            budget=call_budget,
-            count_retries=True,
+        try:
+            detail = await provider_call_with_retry(
+                partial(client.search.details, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
+                label=(
+                    f"krheritage search.details {key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
+                ),
+                budget=call_budget,
+                count_retries=True,
+            )
+        except Exception as exc:
+            # 상세 하나의 실패(형식 변경·HTML 오류 page·재시도를 다 쓴 장애)가 국가유산 적재 전체를
+            # 멈추게 하지 않는다. 그 장소는 이번 run에서 싣지 않는다 — 목록 행으로 실으면
+            # feature_id가 바뀔 수 있다(:class:`KrHeritageDetailUnavailable`). 실패 수의 상한은
+            # asset이 적재 전에 본다. provider 오류가 아닌 것(Map 쪽 결함·환경)은 그대로 올린다.
+            if not _is_krheritage_detail_failure(exc):
+                raise
+            _LOGGER.warning(
+                "krheritage: 상세를 받지 못해 이번 run에서 이 장소를 싣지 않는다"
+                "(기존 Feature 유지) "
+                "(kdcd=%s asno=%s ctcd=%s, %s: %s)",
+                key.ccba_kdcd,
+                key.ccba_asno,
+                key.ccba_ctcd,
+                type(exc).__name__,
+                exc,
+            )
+            yield KrHeritageDetailUnavailable(
+                ccba_kdcd=str(key.ccba_kdcd),
+                ccba_asno=str(key.ccba_asno),
+                ccba_ctcd=str(key.ccba_ctcd),
+                failure_kind=type(exc).__name__,
+                transient=is_transient_upstream_failure(exc),
+            )
+            continue
+        if with_images:
+            # `images`도 record당 정확히 1 HTTP다(provider `SearchService.images`).
+            note_upstream_request()
+            try:
+                images = await provider_call_with_retry(
+                    partial(client.search.images, key.ccba_kdcd, key.ccba_asno, key.ccba_ctcd),
+                    label=(
+                        "krheritage search.images "
+                        f"{key.ccba_kdcd}/{key.ccba_asno}/{key.ccba_ctcd}"
+                    ),
+                    budget=call_budget,
+                    count_retries=True,
+                )
+            except Exception as exc:  # 테스트용 이미지가 핵심 적재를 막지 않는다(ADR-126 개정)
+                image_failures += 1
+                _LOGGER.warning(
+                    "krheritage: 이미지 목록을 받지 못해 이 장소는 이미지 없이 적재한다 "
+                    "(kdcd=%s asno=%s ctcd=%s, %s: %s)",
+                    key.ccba_kdcd,
+                    key.ccba_asno,
+                    key.ccba_ctcd,
+                    type(exc).__name__,
+                    exc,
+                )
+                images = ()
+            detail = detail.model_copy(update={"images": tuple(images)})
+        yield detail
+    if image_failures:
+        _LOGGER.warning(
+            "krheritage kdcd=%s: 이미지 목록 실패 %d건 — 그 장소들은 이번 적재에서 이미지 없이 "
+            "기록됐다(다음 적재가 다시 받는다)",
+            kind_code,
+            image_failures,
         )
 
 
@@ -1615,34 +1814,29 @@ async def _iter_krforest_records(
 async def fetch_krforest_recreation_forests(
     settings: KorTravelMapSettings,
 ) -> AsyncIterator[Any]:
-    """전국자연휴양림 표준데이터 record를 krforest public client로 stream한다.
+    """전국휴양림표준데이터(15013111) 공개 파일을 서비스키 없이 stream한다.
 
-    ``settings.data_go_kr_service_key``(source ``DATA_GO_KR_SERVICE_KEY``)로
-    ``ForestClient(api_key=...)``를 열고 ``travel.standard_recreation_forests``를
-    ``iter_pages``로 페이지네이션하며 record(``StandardRecreationForest``, krtour
-    ``RecreationForestItem`` Protocol 충족)를 yield한다. krforest client는 async라
-    async generator다. 소비 종료/조기 close 시 ``finally``에서 ``aclose()``.
+    Open API(``tn_pubr_public_rcrfrst_api``, 종전 krforest ``travel.standard_recreation_forests``)는
+    Map 운영 키와 krforest 라이브러리 키 **둘 다** 403이다(2026-12-02) — 이 asset은 그 뒤로
+    매번 실패했다. 포털 공개 파일은 키 없이 전체 snapshot(실측 186행)을 준다. 행은
+    ``python-datagokr-api``의 ``PublicRecreationForest``(``RecreationForestItem`` Protocol 충족)다.
+
+    dataset key(``krforest_recreation_forests``)와 provider 신원(``python-krforest-api``)은
+    레지스트리 신원이자 ``feature_id`` 입력이라 그대로 둔다 — 원천 라이브러리만 바뀐다.
+    행 선택(경상남도 도청 재등록·같은 키 — ``select_recreation_forest_rows``)은 asset이 snapshot
+    전량을 보고 한다. 여기서는 거르지 않고 원문 정렬 순서로만 내준다.
     """
-    secret = settings.data_go_kr_service_key
-    if secret is None:
-        raise ProviderCredentialMissing(
-            "krforest recreation forests live fetch에는 "
-            "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY (source DATA_GO_KR_SERVICE_KEY)가 "
-            "필요하다."
-        )
-    api_key = secret.get_secret_value()
-
-    krforest = cast(Any, importlib.import_module("krforest"))
-    client = krforest.ForestClient(api_key=api_key)
+    # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
+    datagokr = cast(Any, importlib.import_module("datagokr"))
+    client = datagokr.DataGoKrClient()
     try:
-        async for record in _iter_krforest_records(
-            client.travel.standard_recreation_forests,
-            label="krforest travel.standard_recreation_forests",
-            budget=provider_call_retry_budget(settings, expected_calls=_KRFOREST_MAX_PAGES),
-        ):
-            yield record
+        records = await _read_datagokr_standard_file(
+            settings, client.recreation_forest, label="datagokr recreation_forest file"
+        )
     finally:
         await client.aclose()
+    for record in _in_canonical_order(records):
+        yield record
 
 
 async def fetch_krforest_arboretums(
@@ -1907,55 +2101,137 @@ async def fetch_standard_traditional_markets(
         yield record
 
 
-#: 서울 열린데이터광장 OpenAPI base. **https가 없다** — 8088 포트는 TLS를 받지
-#: 않는다(2026-09-19 실측: curl 35 SSL connect error). 인증키가 경로에 실려
-#: 평문으로 나간다는 뜻이고, 그래서 이 키는 **읽기 전용 공개데이터 전용**으로만
-#: 쓴다. data.go.kr 키를 여기 재사용하지 않는 이유이기도 하다.
-_SEOUL_OPEN_DATA_BASE_URL: Final = "http://openapi.seoul.go.kr:8088"
+async def fetch_standard_city_parks(
+    settings: KorTravelMapSettings,
+) -> AsyncIterator[Any]:
+    """전국도시공원정보표준데이터(15012890) 공개 파일을 서비스키 없이 stream한다(ADR-132).
 
-#: 서울 책방(서점) 현황정보 OA-21062의 서비스명.
-_SEOUL_BOOKSTORE_SERVICE: Final = "TbSlibBookstoreInfo"
-
-#: 한 요청의 행 수. 포털이 1000을 넘기면 ``ERROR-336``으로 거절한다.
-_SEOUL_OPEN_DATA_PAGE_SIZE: Final = 1_000
-
-#: 2026-09-19 실측 총 행 수(`list_total_count`). 상한이 이 값보다 충분히 큰지
-#: 검사가 대조한다 — 상한을 실측에 붙여 두면 원천이 조금만 늘어도 잘린다.
-_SEOUL_BOOKSTORE_DECLARED_ROWS: Final = 606
-
-#: 페이지 상한. 1000행 x 20 = 20,000행으로 실측(606)의 30배가 넘는다.
-#: 상한은 무한 루프 차단용이지 수집량 조절 손잡이가 아니다.
-_SEOUL_OPEN_DATA_MAX_PAGES: Final = 20
-
-#: 정상 응답 코드와 "더 없음" 코드.
-_SEOUL_OK_CODE: Final = "INFO-000"
-_SEOUL_NO_DATA_CODE: Final = "INFO-200"
-
-
-class SeoulOpenDataError(RuntimeError):
-    """서울 열린데이터광장이 데이터 대신 오류를 돌려줬다.
-
-    이 포털은 **오류도 HTTP 200으로 준다.** 게다가 ``json``을 요청해도 인증 실패는
-    XML(``<RESULT><CODE>INFO-100</CODE>``)로 온다(2026-09-19 실측). 상태 코드나
-    파싱 성공으로 판정하면 조용히 0건이 되므로 본문의 ``RESULT.CODE``를 본다.
-
-    HTTP 오류면 ``status_code``를 싣는다 — 호출 단위 재시도가 5xx만 다시 부르도록.
+    Open API(``tn_pubr_public_cty_park_info_api``)는 운영 키가 활용신청되지 않았다 — 포털 공개
+    파일은 키를 받지 않는다(2026-11-29 실측 18,376행, 2페이지). 행 선택(제외 공원구분·시험 행·같은
+    키 중복)은 변환(:func:`~kortravelmap.providers.standard_data.select_city_park_rows`)이 snapshot
+    전체를 보고 한다 — asset이 전량을 한 번에 넘긴다. 순서는 원문 정렬로 고정한다.
     """
+    # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
+    datagokr = cast(Any, importlib.import_module("datagokr"))
+    client = datagokr.DataGoKrClient()
+    try:
+        records = await _read_datagokr_standard_file(
+            settings, client.city_park, label="datagokr city_park file"
+        )
+    finally:
+        await client.aclose()
+    for record in _in_canonical_order(records):
+        yield record
 
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
-        super().__init__(message)
-        self.status_code = status_code
+
+async def fetch_standard_rural_experience_villages(
+    settings: KorTravelMapSettings,
+) -> AsyncIterator[Any]:
+    """전국농어촌체험휴양마을표준데이터(15013113) 공개 파일을 서비스키 없이 stream한다(ADR-132).
+
+    Open API(``tn_pubr_public_frhl_exprn_vilage_api``)는 운영 키가 활용신청되지 않았다 — 포털
+    공개 파일은 키를 받지 않는다(2026-11-29 실측 1,261행). 순서는 원문 정렬로 고정한다.
+
+    **대표자명(``RPRSNTV_NM``, 개인 이름)은 여기서 지운다** — 모델 필드와 원문 ``raw`` 둘 다.
+    변환은 그 필드를 읽지 않고 raw에도 싣지 않지만, 이 경계 뒤(정렬 지문·로그·replay·디버그
+    덤프)로 개인정보가 흘러가지 않게 받은 자리에서 끊는다(ADR-132 리뷰 반영).
+    """
+    # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
+    datagokr = cast(Any, importlib.import_module("datagokr"))
+    client = datagokr.DataGoKrClient()
+    try:
+        records = await _read_datagokr_standard_file(
+            settings,
+            client.rural_experience_village,
+            label="datagokr rural_experience_village file",
+        )
+    finally:
+        await client.aclose()
+    for record in _in_canonical_order([without_representative_name(r) for r in records]):
+        yield record
+
+
+_REPRESENTATIVE_NAME_FIELD: Final = "rprsntv_nm"
+_REPRESENTATIVE_NAME_RAW_KEYS: Final = frozenset({"RPRSNTV_NM", "rprsntvNm", "rprsntv_nm"})
+
+
+def without_representative_name(record: Any) -> Any:
+    """체험마을 record에서 대표자명(개인 이름)을 지운 사본 — 모델 필드는 ``None``, ``raw``는
+    키째 뺀다.
+
+    provider 모델(pydantic)은 ``model_copy``로, dataclass(시험 대역)는 ``dataclasses.replace``로
+    만든다. 지울 것이 없으면 받은 객체를 그대로 돌려준다.
+    """
+    raw = getattr(record, "raw", None)
+    has_field = getattr(record, _REPRESENTATIVE_NAME_FIELD, None) is not None
+    has_raw = isinstance(raw, Mapping) and bool(_REPRESENTATIVE_NAME_RAW_KEYS & set(raw))
+    if not (has_field or has_raw):
+        return record
+    update: dict[str, Any] = {}
+    if has_field:
+        update[_REPRESENTATIVE_NAME_FIELD] = None
+    if has_raw:
+        source = cast(Mapping[str, Any], raw)
+        update["raw"] = {
+            key: value for key, value in source.items() if key not in _REPRESENTATIVE_NAME_RAW_KEYS
+        }
+    copy = getattr(record, "model_copy", None)
+    if callable(copy):
+        return copy(update=update)
+    return dataclasses.replace(record, **update)
+
+
+#: 서울 책방 전량 순회의 선언 총계 상한. 2026-09-19 실측 총계(`list_total_count`)
+#: 606건의 30배가 넘는다 — 무한 순회·비정상 총계 차단용이지 수집량 조절 손잡이가
+#: 아니다. 총계가 이 값을 넘으면 ``seoulgokr.SeoulBookstoreSnapshotError``로 실패한다.
+_SEOUL_BOOKSTORE_DECLARED_ROWS: Final = 606
+_SEOUL_BOOKSTORE_MAX_ITEMS: Final = 20_000
+
+#: 한 요청의 행 수(포털 상한 1000, 넘기면 ``ERROR-336``). 재시도 예산 비례 기준인
+#: 예상 호출 수를 여기서 유도한다.
+_SEOUL_OPEN_DATA_PAGE_SIZE: Final = 1_000
+_SEOUL_BOOKSTORE_EXPECTED_CALLS: Final = _SEOUL_BOOKSTORE_MAX_ITEMS // _SEOUL_OPEN_DATA_PAGE_SIZE
+
+#: 공용 client의 요청 timeout(초). 라이브러리 기본 10초는 1000행 페이지에 빠듯하다.
+_SEOUL_OPEN_DATA_TIMEOUT_SECONDS: Final = 60.0
+
+
+class SeoulBookstoreSnapshotEmpty(RuntimeError):
+    """서울 책방 전량 순회가 0건으로 끝났다 — 정상 종료가 아니라 수집 실패다.
+
+    이 fetcher가 흘리는 행은 ``authoritative_snapshot_complete=True``로 봉인된다.
+    조용한 0건은 그 dataset의 sync cursor를 전진시켜 수집 실패를 신선한 성공으로
+    위장한다. 저장소 공통 페이지네이터의 ``first_page_end_of_pages_is_failure``와
+    같은 규칙이다. 첫 요청이 ``INFO-200``(데이터 없음)이어도 여기로 온다 — 전량이
+    사라졌거나 서비스명이 바뀐 것이다.
+    """
 
 
 async def fetch_seoul_open_data_bookstores(
     settings: KorTravelMapSettings,
 ) -> AsyncIterator[Any]:
-    """서울 책방(OA-21062) row를 서울 열린데이터광장에서 stream한다.
+    """서울 책방(OA-21062) row를 ``python-seoulgokr-api`` public client로 받는다.
 
     종전 원천인 data.go.kr odcloud 자동변환 API는 2026-09-18 기준
-    **404 ``등록되지 않은 서비스 입니다``**로 사라졌다(날조한 데이터셋 번호와 같은
-    응답이고 swagger 네임스페이스도 404다). 활용신청으로 되살릴 수 있는 종류가
-    아니라 원천 자체를 옮긴다.
+    **404 ``등록되지 않은 서비스 입니다``**로 사라졌다. 원천을 서울 열린데이터광장
+    ``TbSlibBookstoreInfo``로 옮겼고, 그 호출·파싱은 라이브러리가 소유한다(ADR-006 —
+    adapter 없이 client 직접 사용). 라이브러리가 지는 것:
+
+    - HTTP 200 안의 오류 코드(``ERROR-*``·``json`` 요청에 XML로 오는 인증 실패
+      ``INFO-100``) → ``SeoulUpstreamError``. 조용한 0건이 되지 않는다.
+    - 열 누락(schema drift) → ``SeoulBookstoreSchemaError``. ``None``으로 채우지 않는다.
+    - 받은 행 수로 페이지 전진, 첫 페이지 ``list_total_count``와 대조(총계 변경·조기
+      종료·초과·상한 초과) → ``SeoulBookstoreSnapshotError``.
+    - 인증키는 URL **경로**에 실린다. 예외·provenance의 URL은 라이브러리가 지운다.
+
+    Map이 지는 것은 빈 스냅샷 거절(:class:`SeoulBookstoreSnapshotEmpty`)과 호출 경계
+    재시도다. 재시도 단위는 전량 순회 하나다 — 라이브러리 순회를 중간부터 이어 받을
+    수단이 없고, 전량이 1페이지(606건)라 다시 받아도 싸다.
+
+    행은 라이브러리가 보존한 **원천 행 그대로**(``SeoulBookstore.raw``)를 흘린다.
+    자연키(``STORE_SEQ_NO``)·주소·좌표 해석은 종전대로
+    :mod:`kortravelmap.providers.datagokr_file_data` dialect가 한다 — feature 신원이
+    바뀌지 않는다.
     """
     secret = settings.seoul_open_data_api_key
     if secret is None:
@@ -1964,146 +2240,65 @@ async def fetch_seoul_open_data_bookstores(
             "(source SEOUL_OPEN_DATA_API_KEY)가 필요하다. data.go.kr 키와 **다른 "
             "포털의 키**라 DATA_GO_KR_SERVICE_KEY로는 호출되지 않는다."
         )
-    api_key = secret.get_secret_value()
-
-    start = 1
-    pages = 0
-    budget = provider_call_retry_budget(settings, expected_calls=_SEOUL_OPEN_DATA_MAX_PAGES)
-    async with httpx.AsyncClient(
-        base_url=_SEOUL_OPEN_DATA_BASE_URL, timeout=60.0
-    ) as client:
-        while True:
-            if pages >= _SEOUL_OPEN_DATA_MAX_PAGES:
-                raise ProviderPaginationOverrun(
-                    f"서울 책방 page 상한 {_SEOUL_OPEN_DATA_MAX_PAGES}를 넘겼다 "
-                    f"(수신 {start - 1}건, 선언 {_SEOUL_BOOKSTORE_DECLARED_ROWS})"
-                )
-            end = start + _SEOUL_OPEN_DATA_PAGE_SIZE - 1
-
-            async def _get_rows(start: int = start, end: int = end) -> httpx.Response:
-                response = await client.get(
-                    f"/{api_key}/json/{_SEOUL_BOOKSTORE_SERVICE}/{start}/{end}/"
-                )
-                _raise_seoul_status(response)
-                return response
-
-            # label에 경로를 넣지 않는다 — 인증키가 경로에 있다. 첫 시도는 여기서,
-            # 재시도는 `count_retries`가 센다.
-            note_upstream_request()
-            response = await provider_call_with_retry(
-                _get_rows,
-                label=f"서울 책방 rows {start}-{end}",
-                budget=budget,
-                count_retries=True,
-            )
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                # json을 요청했는데 XML이 왔다 = 인증 실패. 본문을 그대로 싣지
-                # 않는다 — 키가 경로에 있어 에코될 수 있다.
-                raise SeoulOpenDataError(
-                    "서울 열린데이터광장이 JSON이 아닌 응답을 줬다(인증 실패 시 "
-                    f"XML로 온다): {type(exc).__name__}"
-                ) from None
-            if not isinstance(payload, dict):
-                raise SeoulOpenDataError("서울 열린데이터광장 응답이 JSON object가 아니다.")
-
-            envelope = payload.get(_SEOUL_BOOKSTORE_SERVICE)
-            if not isinstance(envelope, dict):
-                # 범위를 넘기면 서비스 봉투 없이 RESULT만 온다.
-                code = _seoul_result_code(payload)
-                _stop_or_fail_seoul(code, first_page=pages == 0)
-                return
-
-            code = _seoul_result_code(envelope)
-            if code != _SEOUL_OK_CODE:
-                _stop_or_fail_seoul(code, first_page=pages == 0)
-                return
-
-            rows = _seoul_rows(envelope)
-            if not rows:
-                if pages == 0:
-                    # **첫 페이지 0건은 종료가 아니라 실패다.** 이 fetcher가 흘리는
-                    # 행은 `authoritative_snapshot_complete=True`로 봉인되므로,
-                    # 조용한 0건은 그 dataset의 sync cursor를 전진시켜 수집 실패를
-                    # 신선한 성공으로 위장한다. 저장소 공통 페이지네이터의
-                    # `first_page_end_of_pages_is_failure`와 같은 규칙이다.
-                    raise SeoulOpenDataError(
-                        "서울 책방 첫 페이지가 0건이다 — 정상 응답 코드라도 전량이 "
-                        "비었다면 수집 실패로 본다(빈 스냅샷을 권위로 봉인하면 "
-                        "수집 실패가 신선한 성공으로 보인다)."
-                    )
-                return
-            for row in rows:
-                yield row
-
-            pages += 1
-            start += len(rows)
-            total = envelope.get("list_total_count")
-            # 총계를 **신뢰하되 검증한다** — 총계가 없거나 이상하면 빈 페이지가
-            # 나올 때까지 돈다(상한이 그것을 막는다).
-            if isinstance(total, int) and start > total:
-                return
-
-
-def _raise_seoul_status(response: httpx.Response) -> None:
-    """HTTP 오류를 **키 없는** 예외로 바꾼다.
-
-    ``response.raise_for_status()``가 만드는 ``httpx.HTTPStatusError``의 메시지는
-    요청 URL 전체를 담는다. 이 포털은 인증키를 **경로**에 받으므로 그 메시지가
-    Dagster step-failure 이벤트와 compute log에 키를 평문으로 남긴다
-    (큐 경로는 ``raise ProviderDatasetRefreshFailure(...) from exc``로 체인까지
-    보존한다). 형제 라이브러리 ``python-datagokr-api``가 같은 이유로
-    ``copy_remove_param("serviceKey") + from None``을 쓴다 — 여기도 같은 규범을
-    따른다. 상태 코드만 싣고 체인을 끊는다.
-    """
-
-    if response.is_success:
-        return
-    raise SeoulOpenDataError(
-        f"서울 열린데이터광장이 HTTP {response.status_code}를 줬다 "
-        "(URL은 싣지 않는다 — 인증키가 경로에 있다).",
-        status_code=response.status_code,
+    seoulgokr = cast(Any, importlib.import_module("seoulgokr"))
+    # 키를 config에 명시로 넘긴다 — 라이브러리 ``from_env``는 data.go.kr 키 별칭까지
+    # fallback으로 읽는데, 그 키를 평문 http 경로에 싣지 않기 위해서다.
+    # **https가 없다** — 8088 포트는 TLS를 받지 않는다(2026-09-19 실측: curl 35 SSL
+    # connect error). 그래서 라이브러리 기본 차단을 여기서 명시로 푼다. 키가 평문으로
+    # 나가므로 이 키는 읽기 전용 공개데이터 전용으로만 쓴다.
+    config = seoulgokr.SeoulOpenDataConfig(
+        api_key=secret,
+        allow_insecure_http=True,
+        timeout_seconds=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
+        # 재시도 층을 곱하지 않는다 — lib 내부 1회 x Map 경계 2회 = 경계당 HTTP 4시도
+        # (다른 provider client와 같은 규약, `upstream_retry.PROVIDER_CLIENT_INNER_RETRIES`).
+        max_retries=upstream_retry.PROVIDER_CLIENT_INNER_RETRIES,
     )
-
-
-def _stop_or_fail_seoul(code: str, *, first_page: bool) -> None:
-    """``INFO-200``은 종료, 나머지는 실패. 단 **첫 페이지 0건은 실패다.**"""
-
-    if code == _SEOUL_NO_DATA_CODE and not first_page:
-        return
-    if code == _SEOUL_NO_DATA_CODE:
-        raise SeoulOpenDataError(
-            "서울 책방 첫 요청이 INFO-200(데이터 없음)이다 — 전량이 사라졌거나 "
-            "서비스명이 바뀐 것이지 정상 종료가 아니다."
+    rows = await provider_call_with_retry(
+        partial(_collect_seoul_bookstores, seoulgokr, config),
+        # label에 경로를 넣지 않는다 — 인증키가 경로에 있다.
+        label="서울 책방 전량(OA-21062)",
+        budget=provider_call_retry_budget(
+            settings, expected_calls=_SEOUL_BOOKSTORE_EXPECTED_CALLS
+        ),
+    )
+    if not rows:
+        raise SeoulBookstoreSnapshotEmpty(
+            "서울 책방 전량 순회가 0건이다 — 정상 응답 코드라도 전량이 비었다면 수집 "
+            "실패로 본다(빈 스냅샷을 권위로 봉인하면 수집 실패가 신선한 성공으로 보인다)."
         )
-    raise SeoulOpenDataError(f"서울 열린데이터광장 오류: {code}")
+    for row in rows:
+        yield row
 
 
-def _seoul_rows(envelope: Mapping[str, Any]) -> list[Any]:
-    """``row``를 리스트로 정규화한다.
+async def _note_seoul_open_data_request(_request: httpx.Request) -> None:
+    """httpx request hook — 실제로 나간 시도 하나를 센다."""
 
-    이 포털은 행이 하나일 때 list가 아니라 object 하나를 주는 서비스가 있다.
-    그 모양을 list가 아니라고 버리면 **1건짜리 응답이 0건으로 보인다** — 위의
-    첫 페이지 가드와 합쳐지면 실패로 끝나므로 조용하지는 않지만, 애초에 틀린
-    판정이다.
+    note_upstream_request()
+
+
+async def _collect_seoul_bookstores(seoulgokr: Any, config: Any) -> list[dict[str, Any]]:
+    """전량 순회 한 번 — 완주해야만 행을 돌려준다(중간 실패면 아무것도 흘리지 않는다).
+
+    요청 수는 httpx request hook(:func:`_note_seoul_open_data_request`)이 센다. 라이브러리
+    안의 재시도와 실패한 시도까지 실제로 나간 요청 하나하나가 잡힌다(페이지 수로 세면
+    재시도와 실패가 빠진다).
     """
 
-    rows = envelope.get("row")
-    if isinstance(rows, Mapping):
-        return [rows]
-    if isinstance(rows, list):
-        return rows
-    return []
-
-
-def _seoul_result_code(payload: Mapping[str, Any]) -> str:
-    result = payload.get("RESULT")
-    if isinstance(result, Mapping):
-        code = result.get("CODE")
-        if isinstance(code, str):
-            return code
-    return "UNKNOWN"
+    rows: list[dict[str, Any]] = []
+    async with (
+        httpx.AsyncClient(
+            timeout=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
+            headers={"User-Agent": config.user_agent},
+            event_hooks={"request": [_note_seoul_open_data_request]},
+        ) as http_client,
+        seoulgokr.SeoulOpenDataClient(config=config, http_client=http_client) as client,
+    ):
+        async for page in client.iter_bookstore_pages(
+            page_size=_SEOUL_OPEN_DATA_PAGE_SIZE, max_items=_SEOUL_BOOKSTORE_MAX_ITEMS
+        ):
+            rows.extend(dict(item.raw) for item in page.items)
+    return rows
 
 
 #: odcloud를 떠난 dataset → 대체 원천 fetcher.
@@ -2167,6 +2362,8 @@ _MCST_SAFE_ERROR_CODES = frozenset({
     "FILE_METADATA_INVALID", "DOWNLOAD_CHECK_FAILED", "CAPTCHA_REQUIRED",
     "FILE_NOT_FOUND", "CSV_SCHEMA_MISMATCH", "CSV_INVALID_CONTENT",
     "AMBIGUOUS_CSV",
+    # python-mcst-api `5eda5d5`: CSV 열 alias가 통째로 사라짐(`McstSchemaDriftError`).
+    "SCHEMA_DRIFT",
 })
 
 
@@ -2689,7 +2886,10 @@ async def fetch_visitkorea_tourist_attractions(
 
 
 async def fetch_visitkorea_attraction_details(
-    settings: KorTravelMapSettings, content_ids: Sequence[str]
+    settings: KorTravelMapSettings,
+    content_ids: Sequence[str],
+    *,
+    before_call: Callable[[], None] | None = None,
 ) -> dict[str, tuple[str, str]]:
     """contentid별 ``detailCommon2`` ``(overview, homepage)`` — 받지 못한 항목은 결과에 없다.
 
@@ -2699,6 +2899,11 @@ async def fetch_visitkorea_attraction_details(
     run이 다시 묻지 않는다. 일일 한도·속도 제한·인증 실패를 만나면 그 자리에서 멈추고 받은 데까지
     돌려준다(적재는 상세 없이 계속한다). 그 밖의 실패는 항목만 건너뛰고, 연속
     :data:`_VISITKOREA_DETAIL_MAX_CONSECUTIVE_FAILURES`번이면 멈춘다.
+
+    ``before_call``은 원천 호출 **직전마다** 한 번 불린다 — asset이 하루 장부에 한 건씩 예약한다.
+    멈춘 뒤 남은 항목은 부르지 않으므로 예약도 남지 않는다(실제로 보낸 호출만 한도를 쓴다).
+    훅(장부 쓰기)이 실패하면 한도를 지킬 수 없으니 더 부르지 않고 받은 데까지 돌려준다
+    (fail-closed — 이미 받은 상세는 버리지 않는다).
     """
     if not content_ids:
         return {}
@@ -2709,6 +2914,17 @@ async def fetch_visitkorea_attraction_details(
     failures = 0
     try:
         for content_id in content_ids:
+            if before_call is not None:
+                try:
+                    before_call()
+                except Exception as exc:  # noqa: BLE001 — 장부 저장소 장애. 받은 상세는 지킨다.
+                    _LOGGER.warning(
+                        "TourAPI detailCommon2 장부 예약 실패 — 더 부르지 않고 "
+                        "받은 %d건까지만 쓴다: %r",
+                        len(details),
+                        exc,
+                    )
+                    break
             note_upstream_request()
             try:
                 detail = await client.detail_common(content_id)
@@ -2745,7 +2961,6 @@ async def fetch_visitkorea_attraction_details(
 _VISITKOREA_DETAIL_OP_LABEL: Final[dict[str, str]] = {
     "intro": "detailIntro2",
     "images": "detailImage2",
-    "pet": "detailPetTour2",
     "accessibility": "KorWithService2/detailWithTour2",
 }
 
@@ -2779,12 +2994,6 @@ async def _visitkorea_detail_op_call(
             )
             for item in page.items
         ]
-    if op == "pet":
-        # 목록(KorPetTourService2 areaBasedList2)과 같은 서비스에서 받는다 — 활용신청·쿼터·
-        # contentid가 한 서비스로 맞는다(ADR-126).
-        page = await hub.call("pet", "detailPetTour2", {"contentId": content_id})
-        rows = list(page.items)
-        return _raw_text_fields(rows[0], TOURAPI_PET_FIELDS) if rows else {}
     if op == "accessibility":
         page = await hub.call("with", "detailWithTour2", {"contentId": content_id})
         rows = list(page.items)
@@ -2795,8 +3004,10 @@ async def _visitkorea_detail_op_call(
 async def fetch_visitkorea_detail_ops(
     settings: KorTravelMapSettings,
     requests: Mapping[TourApiDetailOp, Sequence[TourApiDetailRequest]],
+    *,
+    before_call: Callable[[TourApiDetailOp], None] | None = None,
 ) -> dict[TourApiDetailOp, dict[str, Any]]:
-    """op별 상세(소개·이미지·반려동물·무장애)를 받는다 → ``{op: {contentid: data}}``(ADR-126).
+    """op별 상세(소개·이미지·무장애)를 받는다 → ``{op: {contentid: data}}``(ADR-126).
 
     asset이 op마다 예산 안에서 고른 요청만 넘긴다
     (``kortravelmap.providers.visitkorea_attractions.plan_tourapi_detail_ops``). 원천에 없다는
@@ -2804,6 +3015,12 @@ async def fetch_visitkorea_detail_ops(
     다시 묻지 않는다. data.go.kr 한도는 **오퍼레이션마다** 걸리므로 한 op이 한도·인증 실패로
     멈춰도 다른 op은 계속한다. 그 밖의 실패는 항목만 건너뛰고, 연속
     :data:`_VISITKOREA_DETAIL_MAX_CONSECUTIVE_FAILURES`번이면 그 op을 멈춘다.
+
+    ``before_call(op)``은 원천 호출 **직전마다** 한 번 불린다 — asset이 그 op의 하루 장부에 한
+    건씩 예약한다. 호출했으나 실패한 건은 쿼터를 썼으므로 예약이 남고, 멈춘 뒤 부르지 않은 몫은
+    예약되지 않는다(2026-11-29 prod: detailImage2가 연속 20회 실패로 멈췄는데 run 시작 때 900건을
+    한꺼번에 예약해 그날 예산을 다 태웠다). 훅(장부 쓰기)이 실패하면 그 op은 더 부르지 않고 받은
+    데까지 돌려준다(fail-closed — 이미 받은 상세는 버리지 않는다).
     """
     if not any(requests.values()):
         return {}
@@ -2818,6 +3035,17 @@ async def fetch_visitkorea_detail_ops(
             received: dict[str, Any] = {}
             failures = 0
             for request in op_requests:
+                if before_call is not None:
+                    try:
+                        before_call(op)
+                    except Exception as exc:  # noqa: BLE001 — 장부 저장소 장애. 받은 상세는 지킨다.
+                        _LOGGER.warning(
+                            "TourAPI %s 장부 예약 실패 — 더 부르지 않고 받은 %d건까지만 쓴다: %r",
+                            label,
+                            len(received),
+                            exc,
+                        )
+                        break
                 note_upstream_request()
                 try:
                     data = await _visitkorea_detail_op_call(op, request, client, hub)
@@ -2861,7 +3089,7 @@ async def fetch_visitkorea_detail_ops(
     return results
 
 
-#: 서비스 목록 페이지 크기와 상한(1,000행 × 60 = 6만 — 무장애·반려동물 목록은 수천 건이다).
+#: 서비스 목록 페이지 크기와 상한(1,000행 × 60 = 6만 — 무장애 목록은 수천 건이다).
 _VISITKOREA_MEMBER_PAGE_SIZE: Final = 1000
 _VISITKOREA_MEMBER_MAX_PAGES: Final = 60
 
@@ -2869,9 +3097,9 @@ _VISITKOREA_MEMBER_MAX_PAGES: Final = 60
 async def fetch_visitkorea_service_members(
     settings: KorTravelMapSettings, service: str
 ) -> frozenset[str] | None:
-    """TourAPI 형제 서비스(무장애 ``with``·반려동물 ``pet``)의 ``areaBasedList2`` contentid 집합.
+    """TourAPI 형제 서비스(무장애 ``with``)의 ``areaBasedList2`` contentid 집합.
 
-    상세(``detailWithTour2``·``detailPetTour2``)는 그 서비스에 실린 관광지에만 값이 있다 — 먼저
+    상세(``detailWithTour2``)는 그 서비스에 실린 관광지에만 값이 있다 — 먼저
     목록으로 거른다(ADR-126). 목록은 그 서비스의 별도 오퍼레이션이라 상세 한도를 쓰지 않는다.
     contentid는 국문 서비스(KorService2)와 같은 관리번호로 본다(같은 관광공사 DB — 배포 뒤 표본으로
     확인한다). 실패(활용신청 없음·한도·장애)·불완전(선언 건수보다 적음)이면 ``None`` — 호출자는 그
@@ -2917,3 +3145,351 @@ async def fetch_visitkorea_service_members(
         )
         return None
     return frozenset(members)
+
+
+#: 관광사진 목록 페이지 크기와 run 상한(ADR-130). 2026-11-29 실호출 6,115건 = 7쪽. 상한은 장부가
+#: 없는 실행(큐 runner)에서도 run 한 번의 호출을 묶는다.
+TOURAPI_PHOTO_GALLERY_PAGE_SIZE: Final = 1000
+TOURAPI_PHOTO_GALLERY_MAX_PAGES: Final = 12
+
+
+class TourApiPhotoGalleryIncomplete(RuntimeError):
+    """관광사진 목록이 끝까지 오지 않았다 — 표를 바꾸지 않는다(빠진 사진이 지워지므로)."""
+
+
+def tourapi_declared_total_count(
+    page: Any, *, label: str, error: Callable[[str], Exception]
+) -> int:
+    """TourAPI 목록 페이지의 **원문** ``totalCount``(ADR-130 결정 3).
+
+    provider ``Page.total_count``는 원문에 ``totalCount``가 없으면 받은 행 수로 채운다 — 그 값을
+    믿으면 잘린 한 쪽이 "선언 수와 같은 완전한 목록"이 된다. 그래서 raw body에서 직접 읽고, 없거나
+    음이 아닌 정수가 아니면 ``error(메시지)``를 던진다.
+    """
+    raw = getattr(page, "raw", None)
+    value = raw.get("totalCount") if isinstance(raw, Mapping) else None
+    if value is None or (isinstance(value, str) and not value.strip()):
+        raise error(f"{label}: 응답에 totalCount가 없다 — 선언 없이 완전성을 말할 수 없다.")
+    try:
+        declared = int(str(value).strip())
+    except ValueError as exc:
+        raise error(f"{label}: totalCount {value!r}가 정수가 아니다.") from exc
+    if declared < 0:
+        raise error(f"{label}: totalCount {declared}가 음수다.")
+    return declared
+
+
+async def fetch_tourapi_photo_gallery_rows(
+    settings: KorTravelMapSettings,
+    *,
+    before_call: Callable[[], None] | None = None,
+) -> list[dict[str, Any]]:
+    """관광사진 ``galleryList1``(제목별 대표 사진) 전량의 원문 행(ADR-130).
+
+    ``before_call``은 data.go.kr 호출 **직전마다** 불린다 — asset이 그날 장부에 한 건씩 예약하고,
+    남은 몫이 없으면 예외로 멈춘다(부르지 않은 호출은 예약되지 않는다). 정렬은 제목순(``B``)이다 —
+    수정순(``C``)은 순회 중 수정으로 행이 밀린다.
+
+    다음이면 :class:`TourApiPhotoGalleryIncomplete`다(표를 바꾸지 않는다): 원문에 ``totalCount``가
+    없다(:func:`tourapi_declared_total_count`), 페이지마다 받은 ``totalCount``가 다르다, 고유
+    ``galContentId`` 수가 선언 수와 다르다, run 상한
+    (:data:`TOURAPI_PHOTO_GALLERY_MAX_PAGES`)을 넘는다.
+    선언 수까지 함께 줄어든 목록은 여기서 못 잡는다 — 표 교체 직전의 급감 가드가 잡는다.
+    """
+    api_key = _visitkorea_service_key(settings, "photo gallery")
+    visitkorea = cast(Any, importlib.import_module("visitkorea"))
+    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    declared: int | None = None
+    try:
+        for page_no in range(1, TOURAPI_PHOTO_GALLERY_MAX_PAGES + 1):
+            if before_call is not None:
+                before_call()
+            note_upstream_request()
+            page = await hub.call(
+                "photo_gallery",
+                "galleryList1",
+                {"arrange": "B"},
+                page_no=page_no,
+                num_of_rows=TOURAPI_PHOTO_GALLERY_PAGE_SIZE,
+            )
+            total = tourapi_declared_total_count(
+                page, label="관광사진 galleryList1", error=TourApiPhotoGalleryIncomplete
+            )
+            if declared is None:
+                declared = total
+            elif total != declared:
+                raise TourApiPhotoGalleryIncomplete(
+                    f"관광사진 목록 totalCount가 순회 중 바뀌었다({declared} → {total})"
+                )
+            page_rows = [dict(row) for row in page.items]
+            for row in page_rows:
+                content_id = str(row.get("galContentId") or "").strip()
+                if content_id and content_id not in seen:
+                    seen.add(content_id)
+                    rows.append(row)
+            if len(page_rows) < TOURAPI_PHOTO_GALLERY_PAGE_SIZE or len(seen) >= declared:
+                break
+        else:
+            raise TourApiPhotoGalleryIncomplete(
+                f"관광사진 목록이 {TOURAPI_PHOTO_GALLERY_MAX_PAGES}쪽을 넘는다 — run 상한"
+            )
+    finally:
+        await hub.aclose()
+    if declared is None or len(seen) != declared:
+        raise TourApiPhotoGalleryIncomplete(
+            f"관광사진 목록 선언 {declared}건 중 고유 {len(seen)}건 — 불완전"
+        )
+    return rows
+#: 고캠핑 ``basedList`` 페이지 크기·run 페이지 상한(ADR-130). 2026-11-29 운영 키 3,133건 = 4호출.
+#: 상한은 그 두 배다 — 장부가 없는 실행(큐 runner)은 이 상한이 run을 묶는다(ADR-130 결정 1).
+TOURAPI_GOCAMPING_PAGE_SIZE: Final = 1000
+TOURAPI_GOCAMPING_MAX_PAGES: Final = 8
+
+
+class TourApiGoCampingSnapshotIncomplete(RuntimeError):
+    """고캠핑 목록이 완전하지 않다(선언보다 짧거나 순회 중 바뀌었다) — 은퇴 적재 전에 멈춘다."""
+
+
+async def fetch_tourapi_gocamping_sites(
+    settings: KorTravelMapSettings,
+    *,
+    before_call: Callable[[], None] | None = None,
+) -> AsyncIterator[Mapping[str, Any]]:
+    """TourAPI 고캠핑 ``basedList`` 전량의 원문 행(ADR-130 결정 10).
+
+    data.go.kr 서비스키에 "한국관광공사_고캠핑 정보 조회서비스_GW"(15101933)가 활용신청돼 있어야
+    한다. ``TourApiHubClient.call("gocamping", "basedList", …)``의 원문 행 dict를 그대로 낸다(값은
+    문자열). ``before_call``은 원천 호출 **직전마다**(재시도 포함) 불린다 — asset이 하루 장부에 한
+    건씩 예약하고, 남은 몫이 없으면 예외로 호출을 막는다(``assets.tourapi_list_call_guard``).
+
+    이 dataset은 목록에 없는 캠핑장을 은퇴시키므로 목록이 완전해야 한다. 다음이면
+    :class:`TourApiGoCampingSnapshotIncomplete`로 실패한다.
+
+    - 응답에 ``totalCount``가 없다(선언 없이 완전성을 말할 수 없다).
+    - 페이지마다 받은 ``totalCount``가 한 번이라도 다르다(순회 중 등록·삭제로 목록이 밀렸다).
+    - 목록이 비었거나 고유 ``contentId`` 수가 선언 건수보다 적다.
+    """
+    api_key = _visitkorea_service_key(settings, "gocamping")
+    visitkorea = cast(Any, importlib.import_module("visitkorea"))
+    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    budget = provider_call_retry_budget(settings, expected_calls=TOURAPI_GOCAMPING_MAX_PAGES)
+    declared: list[int] = []
+    seen: set[str] = set()
+
+    async def _call(page_no: int) -> Any:
+        if before_call is not None:
+            before_call()
+        return await hub.call(
+            "gocamping",
+            "basedList",
+            page_no=page_no,
+            num_of_rows=TOURAPI_GOCAMPING_PAGE_SIZE,
+        )
+
+    async def _page(page_no: int) -> ProviderPage:
+        page = await provider_call_with_retry(
+            partial(_call, page_no),
+            label=f"tourapi gocamping basedList p{page_no}",
+            budget=budget,
+            count_retries=True,
+        )
+        raw = getattr(page, "raw", None)
+        if not isinstance(raw, Mapping) or raw.get("totalCount") in (None, ""):
+            # provider는 totalCount가 없으면 받은 행 수로 채운다 — 선언이 없으면 완전성을 모른다.
+            raise TourApiGoCampingSnapshotIncomplete("TourAPI 고캠핑: 응답에 totalCount가 없다.")
+        declared.append(int(page.total_count))
+        return ProviderPage(
+            items=list(page.items), total_count=page.total_count, fingerprint=raw
+        )
+
+    try:
+        async for row in aiter_paginated_items(
+            _page,
+            num_of_rows=TOURAPI_GOCAMPING_PAGE_SIZE,
+            label="tourapi gocamping basedList",
+            absolute_max_pages=TOURAPI_GOCAMPING_MAX_PAGES,
+            warn=_LOGGER.warning,
+        ):
+            if not isinstance(row, Mapping):
+                raise TourApiGoCampingSnapshotIncomplete(
+                    f"TourAPI 고캠핑: 행 모양이 dict가 아니다({type(row).__name__})."
+                )
+            content_id = str(row.get("contentId") or "").strip()
+            if content_id:
+                seen.add(content_id)
+            yield row
+    finally:
+        await hub.aclose()
+    if len(set(declared)) > 1:
+        raise TourApiGoCampingSnapshotIncomplete(
+            f"TourAPI 고캠핑: 순회 중 선언 건수가 바뀌었다({min(declared)}~{max(declared)}) — "
+            "밀린 목록으로 은퇴시키지 않는다."
+        )
+    expected = max(declared, default=0)
+    if expected == 0 or not seen:
+        raise TourApiGoCampingSnapshotIncomplete(
+            "TourAPI 고캠핑: 목록이 비었다 — 전체를 은퇴시키지 않는다(활용신청·원천 상태 확인)."
+        )
+    if len(seen) < expected:
+        raise TourApiGoCampingSnapshotIncomplete(
+            f"TourAPI 고캠핑: 선언 {expected}건 중 고유 {len(seen)}건만 받았다 — 부분 snapshot으로 "
+            "은퇴시키지 않는다."
+        )
+#: 두루누비 목록 페이지 크기·상한(ADR-130). 코스 175·길 수십 건이라 한 쪽이면 끝난다 — 상한은
+#: 장부가 없는 실행(큐 runner)의 run 호출 수를 묶는 장치다(목록당 최대 이만큼).
+_DURUNUBI_PAGE_SIZE: Final = 1000
+_DURUNUBI_MAX_PAGES: Final = 3
+#: GPX를 못 받은 코스 비율이 이보다 크면 snapshot 불완전으로 멈춘다. 그 이하면 못 받은 코스는
+#: 선 없이(``gpx_failed``) 넘기고 asset이 부재 은퇴에서 뺀다(기존 코스 유지 — 2026-11-30 리뷰).
+DURUNUBI_GPX_FAILURE_RATIO_MAX: Final = 0.10
+#: GPX 동시 내려받기 수(두루누비 웹 서버 — data.go.kr 게이트웨이가 아니다).
+_DURUNUBI_GPX_CONCURRENCY: Final = 2
+#: GPX 파일 하나의 상한(초). provider 내부 timeout과 별개로 run 전체가 한 파일에 묶이지 않게
+#: 한다 — 넘으면 그 코스만 실패(유지)다.
+DURUNUBI_GPX_TIMEOUT_SECONDS: Final = 60.0
+
+
+class DurunubiSnapshotIncomplete(RuntimeError):
+    """두루누비 목록·GPX가 완전하지 않다 — 적재·은퇴 전에 멈춘다(ADR-130 공통 3·결정 14)."""
+
+
+async def _durunubi_list(
+    hub: Any,
+    operation: str,
+    id_field: str,
+    before_call: Callable[[], None] | None,
+) -> list[dict[str, Any]]:
+    """``courseList``/``routeList`` 전량.
+
+    원문 ``totalCount``가 있고(없으면 불완전 — :func:`tourapi_declared_total_count`), 페이지마다
+    같고, 고유 id 수가 선언 수와 같아야 완전하다. 호출 **직전마다** ``before_call``(하루 장부
+    예약 — 소진이면 예외).
+    """
+    rows: list[dict[str, Any]] = []
+    ids: set[str] = set()
+    declared: int | None = None
+    for page_no in range(1, _DURUNUBI_MAX_PAGES + 1):
+        if before_call is not None:
+            before_call()
+        note_upstream_request()
+        page = await hub.call(
+            "durunubi", operation, {}, page_no=page_no, num_of_rows=_DURUNUBI_PAGE_SIZE
+        )
+        items = [dict(row) for row in page.items]
+        total = tourapi_declared_total_count(
+            page, label=f"두루누비 {operation}", error=DurunubiSnapshotIncomplete
+        )
+        if declared is None:
+            declared = total
+        elif total != declared:
+            raise DurunubiSnapshotIncomplete(
+                f"두루누비 {operation}: 순회 중 totalCount가 {declared} → {total}로 바뀌었다"
+            )
+        for row in items:
+            key = str(row.get(id_field) or "").strip()
+            if key and key not in ids:
+                ids.add(key)
+                rows.append(row)
+        if len(items) < _DURUNUBI_PAGE_SIZE or len(ids) >= declared:
+            break
+    else:
+        raise DurunubiSnapshotIncomplete(
+            f"두루누비 {operation}: {_DURUNUBI_MAX_PAGES}쪽을 넘는다(선언 {declared}건)"
+        )
+    if len(ids) != declared:
+        raise DurunubiSnapshotIncomplete(
+            f"두루누비 {operation}: 선언 {declared}건 중 고유 {id_field} {len(ids)}건"
+        )
+    return rows
+
+
+def _gpx_segments(track: Any) -> tuple[tuple[tuple[float, float], ...], ...]:
+    """provider ``DurunubiGpxTrack`` → ``((lon, lat), ...)`` 세그먼트(고도는 버린다 — 2D 선)."""
+    return tuple(
+        tuple((float(point.lon), float(point.lat)) for point in segment)
+        for segment in track.segments
+    )
+
+
+async def fetch_tourapi_durunubi_courses(
+    settings: KorTravelMapSettings,
+    *,
+    before_call: Callable[[], None] | None = None,
+) -> AsyncIterator[DurunubiCourseRecord]:
+    """두루누비 코스(``courseList``) + 길(``routeList``) + 코스별 GPX → 코스 record(ADR-130).
+
+    data.go.kr 서비스키에 "한국관광공사_두루누비 정보 서비스_GW"(15101974) 활용신청이 있어야 한다.
+    목록 두 개는 data.go.kr 호출이라 ``before_call``(하루 장부 훅)을 호출마다 부른다. GPX는
+    ``python-visitkorea-api`` ``fetch_durunubi_gpx``가 두루누비 웹에서 받는다(장부에 세지 않는다,
+    파일마다 :data:`DURUNUBI_GPX_TIMEOUT_SECONDS` 상한). GPX를 못 받은 코스도 **선 없이**
+    (``gpx_failed=True``) 낸다 — 원천 목록에는 있으므로 asset이 부재 은퇴에서 빼 기존 코스를
+    유지한다. 실패 비율이 :data:`DURUNUBI_GPX_FAILURE_RATIO_MAX`를 넘으면
+    :class:`DurunubiSnapshotIncomplete`로 멈춘다. 모두 받은 뒤에 낸다.
+    """
+    api_key = _visitkorea_service_key(settings, "durunubi")
+    visitkorea = cast(Any, importlib.import_module("visitkorea"))
+    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    try:
+        courses = await _durunubi_list(hub, "courseList", "crsIdx", before_call)
+        routes = await _durunubi_list(hub, "routeList", "routeIdx", before_call)
+    finally:
+        await hub.aclose()
+    if not courses:
+        raise DurunubiSnapshotIncomplete("두루누비 courseList가 0건이다 — 못 받은 것으로 본다")
+    route_by_id = {str(row.get("routeIdx") or "").strip(): row for row in routes}
+    semaphore = asyncio.Semaphore(_DURUNUBI_GPX_CONCURRENCY)
+    failures: list[str] = []
+
+    def _failed(row: dict[str, Any], course_id: str) -> DurunubiCourseRecord:
+        failures.append(course_id)
+        return DurunubiCourseRecord(
+            course=row,
+            route=route_by_id.get(str(row.get("routeIdx") or "").strip()),
+            gpx_segments=(),
+            gpx_failed=True,
+        )
+
+    async def _one(row: dict[str, Any]) -> DurunubiCourseRecord:
+        course_id = str(row.get("crsIdx") or "").strip()
+        url = str(row.get("gpxpath") or "").strip()
+        if not url:
+            return _failed(row, course_id)
+        async with semaphore:
+            # GPX는 data.go.kr 장부에는 세지 않지만 원천 요청이므로 run 계수에는 센다.
+            note_upstream_request()
+            try:
+                track = await asyncio.wait_for(
+                    visitkorea.fetch_durunubi_gpx(url), timeout=DURUNUBI_GPX_TIMEOUT_SECONDS
+                )
+            except Exception as exc:  # noqa: BLE001 — provider 예외 계층을 import하지 않는다
+                if not failures:
+                    _LOGGER.warning(
+                        "두루누비 GPX 실패(crsIdx=%s, %s): %s",
+                        course_id,
+                        getattr(exc, "failure_kind", None),
+                        type(exc).__name__,
+                    )
+                return _failed(row, course_id)
+        return DurunubiCourseRecord(
+            course=row,
+            route=route_by_id.get(str(row.get("routeIdx") or "").strip()),
+            gpx_segments=_gpx_segments(track),
+            gpx_name=getattr(track, "name", None),
+        )
+
+    results = await asyncio.gather(*(_one(row) for row in courses))
+    if len(failures) > len(courses) * DURUNUBI_GPX_FAILURE_RATIO_MAX:
+        raise DurunubiSnapshotIncomplete(
+            f"두루누비 GPX {len(failures)}/{len(courses)}건 실패 — "
+            f"상한 {DURUNUBI_GPX_FAILURE_RATIO_MAX:.0%}을 넘는다(첫 실패 {sorted(failures)[:3]})"
+        )
+    if failures:
+        _LOGGER.warning(
+            "두루누비 GPX %d/%d건 실패 — 그 코스는 이번 run에 갱신하지 않고 유지한다",
+            len(failures),
+            len(courses),
+        )
+    for record in results:
+        yield record

@@ -5471,6 +5471,34 @@
         "title": "FeatureBatchUnchangedItem",
         "type": "object"
       },
+      "FeatureMatchMeta": {
+        "additionalProperties": false,
+        "description": "적용한 선택자 echo(ADR-134).\n\n요청의 ``match``·``exclude``를 **중복 제거하고 코드포인트 순으로 정렬한 원문 그대로**\n담는다. 이 정규화는 계약이다 — 소비자는 보낸 선택자와 집합으로 비교해 다르면 결과를 쓰지\n않는다.",
+        "properties": {
+          "exclude": {
+            "description": "적용한 제외 선택자(중복 제거·코드포인트 순, 원문).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude",
+            "type": "array"
+          },
+          "match": {
+            "description": "적용한 포함 선택자(중복 제거·코드포인트 순, 원문).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Match",
+            "type": "array"
+          }
+        },
+        "required": [
+          "match",
+          "exclude"
+        ],
+        "title": "FeatureMatchMeta",
+        "type": "object"
+      },
       "FeatureReferenceReconciliationAckData": {
         "additionalProperties": false,
         "properties": {
@@ -6721,6 +6749,17 @@
             "title": "Duration Ms",
             "type": "integer"
           },
+          "feature_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeatureMatchMeta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 있다(현재 `GET /v1/features/in-bounds`). 그 밖에는 키 자체가 없다."
+          },
           "page": {
             "anyOf": [
               {
@@ -7428,6 +7467,55 @@
         "title": "RestAreaFoodState",
         "type": "object"
       },
+      "RestAreaFuelLinkState": {
+        "additionalProperties": false,
+        "description": "휴게소 하나와 휴게소 주유소(유가)의 연결.\n\nADR-136, ``providers.rest_area_food.link_rest_area_fuel``.\n\n연결 키는 한국도로공사 0615 표준 코드다(유가 export ``service_area_code2``와 같다).",
+        "properties": {
+          "candidates": {
+            "description": "붙이지 않은 검토 후보 표준 코드.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "method": {
+            "description": "name_route_code·name_only·name_prefix_route_code는 자동 연결이다. 나머지는 붙이지 않고 관리자 검토 목록(/v1/ops/rest-area-food/review)에 남는다.",
+            "enum": [
+              "name_route_code",
+              "name_only",
+              "name_prefix_route_code",
+              "ambiguous",
+              "route_conflict",
+              "shared_station",
+              "no_match"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "station_codes": {
+            "description": "자동으로 붙이는 주유소 표준 코드(6자리). 양방향 휴게소는 방향마다 하나씩 둘 이상일 수 있다. 유가가 지금 없는 코드도 있다.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Station Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "method",
+          "confidence",
+          "station_codes"
+        ],
+        "title": "RestAreaFuelLinkState",
+        "type": "object"
+      },
       "RestAreaFuelPriceState": {
         "additionalProperties": false,
         "description": "휴게소 주유소 1곳의 최신 유가(휴게소에 읽을 때 붙인다).",
@@ -7497,18 +7585,6 @@
             ],
             "title": "Lpg Price"
           },
-          "match_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "휴게소 ``natural_key``와 같은 규칙으로 정규화한 매칭 키. 이름이 없으면 null.",
-            "title": "Match Key"
-          },
           "observed_at": {
             "format": "date-time",
             "title": "Observed At",
@@ -7536,6 +7612,17 @@
             ],
             "title": "Phone"
           },
+          "route_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Code"
+          },
           "route_name": {
             "anyOf": [
               {
@@ -7548,6 +7635,7 @@
             "title": "Route Name"
           },
           "service_area_code": {
+            "description": "유가 원천의 휴게소 코드(B 코드). 이 값의 자연키.",
             "title": "Service Area Code",
             "type": "string"
           },
@@ -7562,6 +7650,18 @@
             ],
             "title": "Service Area Name"
           },
+          "std_rest_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "한국도로공사 0615 표준 코드(원천 serviceAreaCode2). 휴게소 연결 키 — RestAreaFuelLinkState.station_codes와 맞춘다(ADR-136).",
+            "title": "Std Rest Code"
+          },
           "unit": {
             "const": "KRW/L",
             "default": "KRW/L",
@@ -7572,7 +7672,6 @@
         "required": [
           "feature_id",
           "service_area_code",
-          "match_key",
           "observed_at"
         ],
         "title": "RestAreaFuelPriceState",
@@ -7738,16 +7837,24 @@
             "title": "Feature Id",
             "type": "string"
           },
-          "fuel_prices": {
+          "fuel_link": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RestAreaFuelPriceState"
+                "$ref": "#/components/schemas/RestAreaFuelLinkState"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "휴게소 주유소 최신 유가(매칭이 없거나 아직 적재 전이면 null)."
+            "description": "휴게소 주유소 연결(ADR-136). 휴게소 먹거리 export를 받지 못한 옛 값이면 null."
+          },
+          "fuel_prices": {
+            "description": "이 휴게소 주유소들의 최신 유가(ADR-136). 양방향 휴게소는 방향마다 한 행씩 둘 이상일 수 있다 — 각 행의 service_area_name 괄호가 행선지다. 연결이 없거나 유가가 아직 적재 전이면 빈 배열.",
+            "items": {
+              "$ref": "#/components/schemas/RestAreaFuelPriceState"
+            },
+            "title": "Fuel Prices",
+            "type": "array"
           },
           "has_ev_charger": {
             "anyOf": [
@@ -7801,7 +7908,7 @@
             "type": "string"
           },
           "natural_key": {
-            "description": "``name::route_name::direction``(strip→lower).",
+            "description": "``name::route_name::direction``(각 strip→lower) — kor-travel-transport 휴게소 키와 같다(ADR-136). 원천이 노선·방향을 비워 주는 동안은 ``강릉(강릉)::::``이다.",
             "title": "Natural Key",
             "type": "string"
           },
@@ -7954,7 +8061,7 @@
                 "type": "null"
               }
             ],
-            "description": "`source`=원천 소요시간 합(산림청 상행시간·KNPS 가는시간), `estimated`=원천에 없어 거리로 추정(18분/km). 화면에는 추정임을 표시할 것.",
+            "description": "`source`=원천 소요시간(산림청 상행시간·KNPS 가는시간 합, 두루누비 총 소요시간), `estimated`=원천에 없어 거리로 추정(18분/km). 화면에는 추정임을 표시할 것.",
             "title": "Duration Basis"
           },
           "duration_minutes": {
@@ -7993,7 +8100,7 @@
             "title": "Length M"
           },
           "route_type": {
-            "description": "`hiking_course`(원천 구간을 이은 등산 코스) · `hiking_trail` · `trekking` 등.",
+            "description": "`hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등.",
             "title": "Route Type",
             "type": "string"
           },
@@ -8011,7 +8118,7 @@
                 "type": "null"
               }
             ],
-            "description": "등산 코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망(geometry 첫 선이 출발→도착 본선).",
+            "description": "코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망(geometry 첫 선이 출발→도착 본선). 진행 방향이 정의된 코스(등산 코스, 두루누비 코스 중 선이 한 줄인 것)에만 있다.",
             "title": "Shape"
           },
           "start": {
@@ -8023,7 +8130,7 @@
                 "type": "null"
               }
             ],
-            "description": "출발점. 등산 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 좌표를 쓴다. 진행 방향이 정의되지 않은 route는 null."
+            "description": "출발점. 등산 코스·두루누비 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 좌표를 쓴다. 진행 방향이 정의되지 않은 route(두루누비 GPX가 끊긴 코스 포함)는 null."
           }
         },
         "required": [
@@ -8161,6 +8268,17 @@
             "title": "Item Count",
             "type": "integer"
           },
+          "join": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransportJoinStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "휴게소 유가 데이터셋만: 휴게소에 붙는 비율과 판정(ADR-136). 다른 데이터셋은 null."
+          },
           "loaded_at": {
             "description": "Map이 이 세대로 교체한 시각.",
             "format": "date-time",
@@ -8201,6 +8319,133 @@
           "item_count"
         ],
         "title": "TransportFreshness",
+        "type": "object"
+      },
+      "TransportJoinStatus": {
+        "additionalProperties": false,
+        "description": "휴게소 유가가 휴게소에 붙는 비율(ADR-136). 휴게소 유가 데이터셋에만 있다.\n\n값이 신선해도(stale=false) 붙는 행이 없으면 휴게소의 ``fuel_prices``는 비어 나온다 — 그것을\n``ok``로 보이지 않게 따로 둔다. 판정 하한은 적재 때 세대에 함께 적힌 값이다.",
+        "properties": {
+          "ambiguous": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "후보 휴게소는 있으나 붙이지 않은(검토) 유가 행 수.",
+            "title": "Ambiguous"
+          },
+          "joined_dataset": {
+            "const": "transport.rest_areas",
+            "default": "transport.rest_areas",
+            "title": "Joined Dataset",
+            "type": "string"
+          },
+          "matched": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "휴게소에 붙는 유가 행 수.",
+            "title": "Matched"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "min_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "경보 하한(적재 때 설정값).",
+            "title": "Min Rate"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "matched / total.",
+            "title": "Rate"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "below_min_rate",
+                  "no_matches",
+                  "not_measured"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "description": "ok: 하한 이상. degraded: 붙는 행이 있으나 하한 미만. unavailable: 붙는 행이 0건이거나 아직 재지 않은 세대.",
+            "enum": [
+              "ok",
+              "degraded",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "유가 행 수(분모).",
+            "title": "Total"
+          },
+          "unmatched": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "붙지 않는 유가 행 수(휴게소가 없는 단독 주유소 포함).",
+            "title": "Unmatched"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "TransportJoinStatus",
         "type": "object"
       },
       "TransportStatusData": {

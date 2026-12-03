@@ -927,6 +927,7 @@ DECLARE
     v_geometry_wkt text;
     v_base_revision bigint;
     v_preserved_notice_start jsonb;
+    v_representative text;
 BEGIN
     PERFORM ops.lock_scoped_feature_write_protocol(true);
     IF p_expected_row_revision IS NULL OR p_expected_row_revision < 1
@@ -977,6 +978,79 @@ BEGIN
         RAISE EXCEPTION 'feature % revision changed', p_feature_id USING ERRCODE = '40001';
     END IF;
     v_base_revision := v_feature.row_revision + 1;
+    -- 462 ADR-133: registry 검증을 먼저 한다 — 아래 쓰기 루프와 같은 조건·같은 오류다. 대표가
+    -- 아닌 원천의 관측도 이것을 통과해야 보조 관측에 남는다(잘못된 payload가 조용히 쌓이지 않게).
+    SELECT supplied.key INTO v_field_path
+      FROM jsonb_object_keys(p_values) AS supplied(key)
+      LEFT JOIN ops.feature_override_field_paths AS registry
+        ON registry.field_path = supplied.key
+     WHERE registry.field_path IS NULL
+        OR NOT registry.provider_writable
+        OR registry.value_kind = 'geometry'
+        OR (registry.feature_kind <> '*' AND registry.feature_kind <> v_feature.kind)
+     ORDER BY supplied.key
+     LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION 'provider cannot write field path %', v_field_path
+            USING ERRCODE = '23514', CONSTRAINT = 'ck_feature_provider_field_path';
+    END IF;
+    SELECT supplied.key INTO v_field_path
+      FROM jsonb_each(p_geometry_wkt) AS supplied(key, value)
+      LEFT JOIN ops.feature_override_field_paths AS registry
+        ON registry.field_path = supplied.key
+     WHERE registry.field_path IS NULL
+        OR NOT registry.provider_writable
+        OR registry.value_kind <> 'geometry'
+        OR (registry.feature_kind <> '*' AND registry.feature_kind <> v_feature.kind)
+        OR (supplied.value = 'null'::jsonb AND NOT registry.allows_null)
+        OR (supplied.value <> 'null'::jsonb AND (
+             jsonb_typeof(supplied.value) <> 'string'
+             OR coalesce(btrim(supplied.value #>> '{}'), '') = ''
+        ))
+     ORDER BY supplied.key
+     LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION 'provider cannot write geometry field path %', v_field_path
+            USING ERRCODE = '23514', CONSTRAINT = 'ck_feature_provider_field_path';
+    END IF;
+    -- 462 ADR-133: base는 대표 원천만 쓴다. 다른 원천의 관측은 원천별 보조 관측으로 둔다.
+    SELECT ps.source_entity_key INTO v_representative
+      FROM feature.feature_primary_sources AS ps
+     WHERE ps.feature_id = p_feature_id;
+    IF v_representative IS NOT NULL AND v_representative <> p_source_entity_key THEN
+        INSERT INTO feature.feature_secondary_source_fields AS secondary (
+            feature_id, source_entity_key, provider_dataset_id, source_record_key,
+            source_raw_payload_hash, field_values, geometry_wkt, observed_at
+        ) VALUES (
+            p_feature_id, p_source_entity_key, p_provider_dataset_id, p_source_record_key,
+            v_source_hash, p_values, p_geometry_wkt, clock_timestamp()
+        ) ON CONFLICT (feature_id, source_entity_key) DO UPDATE
+        SET provider_dataset_id = EXCLUDED.provider_dataset_id,
+            source_record_key = EXCLUDED.source_record_key,
+            source_raw_payload_hash = EXCLUDED.source_raw_payload_hash,
+            field_values = secondary.field_values || EXCLUDED.field_values,
+            geometry_wkt = secondary.geometry_wkt || EXCLUDED.geometry_wkt,
+            observed_at = EXCLUDED.observed_at,
+            updated_at = clock_timestamp();
+        o_feature_id := p_feature_id;
+        o_row_revision := v_feature.row_revision;
+        o_applied_field_count := 0;
+        RETURN;
+    END IF;
+    -- 대표가 쓰기 전에 밀려나는 원천의 base 값을 보조 관측으로 옮기고, 이번에 쓰는 field는
+    -- 대표 자신의 보조 관측(대표가 되기 전 값)에서 걷는다 — 재투영이 더 새 값을 덮지 않게.
+    PERFORM feature.capture_displaced_base_sources(p_feature_id, p_source_entity_key);
+    UPDATE feature.feature_secondary_source_fields AS secondary
+       SET field_values = secondary.field_values - ARRAY(SELECT jsonb_object_keys(p_values)),
+           geometry_wkt = secondary.geometry_wkt - ARRAY(SELECT jsonb_object_keys(p_geometry_wkt)),
+           updated_at = clock_timestamp()
+     WHERE secondary.feature_id = p_feature_id
+       AND secondary.source_entity_key = p_source_entity_key;
+    DELETE FROM feature.feature_secondary_source_fields AS secondary
+     WHERE secondary.feature_id = p_feature_id
+       AND secondary.source_entity_key = p_source_entity_key
+       AND secondary.field_values = '{}'::jsonb
+       AND secondary.geometry_wkt = '{}'::jsonb;
     IF v_feature.kind = 'notice'
        AND p_values -> 'notice.payload' ->> 'valid_start_origin' = 'first_probe'
        AND p_values ? 'notice.valid_start_time' THEN
@@ -1244,6 +1318,13 @@ BEGIN
             WHEN p_values ? 'place.facility_info'
              AND NOT feature.has_active_feature_override(p_feature_id, 'place.facility_info')
             THEN p_values -> 'place.facility_info'
+            -- 460 ADR-126: visitor_info는 원천 소유 — override가 있어도 이 키만 원천 값.
+            WHEN p_values ? 'place.facility_info'
+            THEN (place.facility_info - 'visitor_info')
+                 || CASE WHEN (p_values -> 'place.facility_info') ? 'visitor_info'
+                         THEN jsonb_build_object(
+                             'visitor_info', p_values -> 'place.facility_info' -> 'visitor_info')
+                         ELSE '{}'::jsonb END
             ELSE place.facility_info
         END,
             reviews_link = CASE
@@ -2232,6 +2313,12 @@ BEGIN
         RAISE EXCEPTION 'feature % revision changed', p_feature_id USING ERRCODE = '40001';
     END IF;
 
+    -- 460 ADR-126: 운영자 값의 visitor_info는 override 원장(override_value)에도 남기지 않는다.
+    IF jsonb_typeof(p_values -> 'place.facility_info') = 'object' THEN
+        p_values := jsonb_set(
+            p_values, ARRAY['place.facility_info'],
+            (p_values -> 'place.facility_info') - 'visitor_info');
+    END IF;
     FOR v_field_path, v_value IN SELECT key, value FROM jsonb_each(p_values) LOOP
         SELECT * INTO v_registry FROM ops.feature_override_field_paths
         WHERE field_path = v_field_path;
@@ -2422,8 +2509,13 @@ BEGIN
             ELSE place.business_hours
         END,
             facility_info = CASE
+            -- 460 ADR-126: visitor_info는 원천 소유다. 운영자 값에서 떼고 현재 값을 둔다.
             WHEN p_values ? 'place.facility_info'
-            THEN p_values -> 'place.facility_info'
+            THEN ((p_values -> 'place.facility_info') - 'visitor_info')
+                 || CASE WHEN place.facility_info ? 'visitor_info'
+                         THEN jsonb_build_object(
+                             'visitor_info', place.facility_info -> 'visitor_info')
+                         ELSE '{}'::jsonb END
             ELSE place.facility_info
         END,
             reviews_link = CASE
@@ -2757,6 +2849,54 @@ $$;
 
 
 ALTER PROCEDURE feature.author_lifecycle_override(IN p_feature_id uuid, IN p_source_lifecycle_state text, IN p_override_lifecycle_state text, IN p_prevent_provider_reactivation boolean, IN p_reason text, IN p_principal text, IN p_expected_row_revision bigint, OUT o_row_revision bigint) OWNER TO ktm_feature_state_procedure_owner;
+
+--
+-- Name: capture_displaced_base_sources(uuid, text); Type: FUNCTION; Schema: feature; Owner: ktm_feature_state_procedure_owner
+--
+
+CREATE FUNCTION feature.capture_displaced_base_sources(p_feature_id uuid, p_writer text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    v_source text;
+    v_snapshot record;
+    v_count integer := 0;
+BEGIN
+    FOR v_source IN
+        SELECT DISTINCT base.source_entity_key
+          FROM feature.feature_base_field_values AS base
+         WHERE base.feature_id = p_feature_id
+           AND base.source_entity_key <> p_writer
+           AND EXISTS (
+               SELECT 1 FROM provider_sync.source_links AS link
+                WHERE link.feature_id = p_feature_id
+                  AND link.source_entity_key = base.source_entity_key
+           )
+         ORDER BY base.source_entity_key
+    LOOP
+        SELECT * INTO v_snapshot
+          FROM feature.provider_base_fields_of_source(p_feature_id, v_source);
+        CONTINUE WHEN v_snapshot.o_provider_dataset_id IS NULL;
+        INSERT INTO feature.feature_secondary_source_fields AS secondary (
+            feature_id, source_entity_key, provider_dataset_id, source_record_key,
+            source_raw_payload_hash, field_values, geometry_wkt, observed_at
+        ) VALUES (
+            p_feature_id, v_source, v_snapshot.o_provider_dataset_id,
+            v_snapshot.o_source_record_key, v_snapshot.o_source_raw_payload_hash,
+            v_snapshot.o_field_values, v_snapshot.o_geometry_wkt, v_snapshot.o_observed_at
+        ) ON CONFLICT (feature_id, source_entity_key) DO UPDATE
+        SET field_values = EXCLUDED.field_values || secondary.field_values,
+            geometry_wkt = EXCLUDED.geometry_wkt || secondary.geometry_wkt,
+            updated_at = clock_timestamp();
+        v_count := v_count + 1;
+    END LOOP;
+    RETURN v_count;
+END;
+$$;
+
+
+ALTER FUNCTION feature.capture_displaced_base_sources(p_feature_id uuid, p_writer text) OWNER TO ktm_feature_state_procedure_owner;
 
 --
 -- Name: claim_curation_catalog_command_effect(bigint, text, text, uuid); Type: FUNCTION; Schema: feature; Owner: ktm_curation_command_owner
@@ -4665,6 +4805,63 @@ $$;
 
 
 ALTER FUNCTION feature.derive_subtype_public_ready() OWNER TO ktm_feature_state_procedure_owner;
+
+--
+-- Name: drain_feature_base_reprojection(integer); Type: PROCEDURE; Schema: feature; Owner: ktm_feature_state_procedure_owner
+--
+
+CREATE PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    v_ids uuid[];
+    v_id uuid;
+    v_done boolean;
+    v_state text;
+    v_message text;
+BEGIN
+    PERFORM ops.lock_scoped_feature_write_protocol(true);
+    o_reprojected := 0;
+    o_skipped := 0;
+    o_failed := 0;
+    IF p_limit IS NULL OR p_limit < 1 THEN
+        RAISE EXCEPTION 'reprojection drain limit must be positive' USING ERRCODE = '23514';
+    END IF;
+    v_ids := ARRAY(
+        SELECT queued.feature_id
+          FROM feature.feature_base_reprojection_queue AS queued
+         WHERE queued.attempts < 5
+            OR queued.last_failed_at < clock_timestamp() - interval '1 day'
+         ORDER BY queued.feature_id
+         LIMIT p_limit
+           FOR UPDATE SKIP LOCKED
+    );
+    FOREACH v_id IN ARRAY v_ids LOOP
+        BEGIN
+            v_done := feature.reproject_feature_base_from_representative(v_id);
+            DELETE FROM feature.feature_base_reprojection_queue AS queued
+             WHERE queued.feature_id = v_id;
+            IF v_done THEN
+                o_reprojected := o_reprojected + 1;
+            ELSE
+                o_skipped := o_skipped + 1;
+            END IF;
+        EXCEPTION WHEN OTHERS THEN
+            GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_message = MESSAGE_TEXT;
+            UPDATE feature.feature_base_reprojection_queue AS queued
+               SET attempts = queued.attempts + 1,
+                   last_error = left(v_state || ' ' || coalesce(v_message, ''), 2000),
+                   last_failed_at = clock_timestamp()
+             WHERE queued.feature_id = v_id;
+            o_failed := o_failed + 1;
+        END;
+    END LOOP;
+END;
+$$;
+
+
+ALTER PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer) OWNER TO ktm_feature_state_procedure_owner;
 
 --
 -- Name: feature_uuid_from_legacy(text); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
@@ -7423,6 +7620,35 @@ $$;
 ALTER PROCEDURE feature.promote_theme_feature_candidate(IN p_candidate_id uuid, IN p_collection_id uuid, IN p_external_item_id text, IN p_external_component_id text, IN p_place_name text, IN p_address_hint text, IN p_item_title text, IN p_item_summary text, IN p_sort_order integer, IN p_curation_relation text, IN p_reuse_policy text, IN p_item_status text, IN p_expected_candidate_revision bigint, IN p_expected_collection_revision bigint, IN p_expected_item_revision bigint, IN p_command_id bigint, IN p_reason_code text, IN p_principal text, OUT o_candidate_id uuid, OUT o_candidate_revision bigint, OUT o_curation_item_id uuid, OUT o_curation_item_revision bigint, OUT o_transition_id bigint) OWNER TO ktm_curation_command_owner;
 
 --
+-- Name: provider_base_fields_of_source(uuid, text); Type: FUNCTION; Schema: feature; Owner: ktm_feature_state_procedure_owner
+--
+
+CREATE FUNCTION feature.provider_base_fields_of_source(p_feature_id uuid, p_source_entity_key text, OUT o_field_values jsonb, OUT o_geometry_wkt jsonb, OUT o_provider_dataset_id bigint, OUT o_source_record_key text, OUT o_source_raw_payload_hash text, OUT o_observed_at timestamp with time zone) RETURNS record
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+SELECT COALESCE(jsonb_object_agg(base.field_path, base.value_json)
+                FILTER (WHERE registry.value_kind <> 'geometry'), '{}'::jsonb),
+       COALESCE(jsonb_object_agg(
+                base.field_path,
+                CASE WHEN base.value_json = 'null'::jsonb THEN 'null'::jsonb
+                     ELSE to_jsonb(x_extension.st_astext(base.value_geometry)) END
+            ) FILTER (WHERE registry.value_kind = 'geometry'), '{}'::jsonb),
+       (array_agg(base.provider_dataset_id ORDER BY base.observed_at DESC, base.field_path))[1],
+       (array_agg(base.source_record_key ORDER BY base.observed_at DESC, base.field_path))[1],
+       (array_agg(base.source_raw_payload_hash ORDER BY base.observed_at DESC, base.field_path))[1],
+       max(base.observed_at)
+FROM feature.feature_base_field_values AS base
+JOIN ops.feature_override_field_paths AS registry USING (field_path)
+WHERE base.feature_id = p_feature_id
+  AND base.source_entity_key = p_source_entity_key
+HAVING count(*) > 0
+$$;
+
+
+ALTER FUNCTION feature.provider_base_fields_of_source(p_feature_id uuid, p_source_entity_key text, OUT o_field_values jsonb, OUT o_geometry_wkt jsonb, OUT o_provider_dataset_id bigint, OUT o_source_record_key text, OUT o_source_raw_payload_hash text, OUT o_observed_at timestamp with time zone) OWNER TO ktm_feature_state_procedure_owner;
+
+--
 -- Name: provision_feature_reference_reconciliation_subscription(text, bigint, text, bigint); Type: PROCEDURE; Schema: feature; Owner: ktm_manual_provider_dedup_procedure_owner
 --
 
@@ -7778,6 +8004,25 @@ $$;
 
 
 ALTER FUNCTION feature.qualified_relation_name(p_relation oid) OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: queue_feature_base_reprojection(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION feature.queue_feature_base_reprojection() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+    INSERT INTO feature.feature_base_reprojection_queue (feature_id)
+    VALUES (NEW.feature_id)
+    ON CONFLICT (feature_id) DO NOTHING;
+    RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION feature.queue_feature_base_reprojection() OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: reactivate_admin_feature_state(uuid, bigint, text, text, bigint, text, text); Type: PROCEDURE; Schema: feature; Owner: ktm_feature_state_procedure_owner
@@ -9445,6 +9690,103 @@ $$;
 ALTER FUNCTION feature.reject_user_feature_version_mutation() OWNER TO ktm_feature_state_procedure_owner;
 
 --
+-- Name: reproject_feature_base_from_representative(uuid); Type: FUNCTION; Schema: feature; Owner: ktm_feature_state_procedure_owner
+--
+
+CREATE FUNCTION feature.reproject_feature_base_from_representative(p_feature_id uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    v_representative text;
+    v_dataset bigint;
+    v_kind text;
+    v_revision bigint;
+    v_record text;
+    v_values jsonb;
+    v_geometry jsonb;
+    v_donor uuid;
+    v_feature_id uuid;
+    v_row_revision bigint;
+    v_applied integer;
+BEGIN
+    PERFORM ops.lock_scoped_feature_write_protocol(true);
+    SELECT f.kind, f.row_revision INTO v_kind, v_revision
+      FROM feature.features AS f
+     WHERE f.feature_id = p_feature_id
+       FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+    SELECT ps.source_entity_key, ps.provider_dataset_id INTO v_representative, v_dataset
+      FROM feature.feature_primary_sources AS ps
+     WHERE ps.feature_id = p_feature_id;
+    IF v_representative IS NULL THEN
+        RETURN false;
+    END IF;
+    SELECT secondary.source_record_key, secondary.field_values, secondary.geometry_wkt
+      INTO v_record, v_values, v_geometry
+      FROM feature.feature_secondary_source_fields AS secondary
+     WHERE secondary.feature_id = p_feature_id
+       AND secondary.source_entity_key = v_representative;
+    IF NOT FOUND THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM feature.feature_base_field_values AS base
+             WHERE base.feature_id = p_feature_id
+               AND base.source_entity_key <> v_representative
+        ) THEN
+            RETURN false;
+        END IF;
+        SELECT donor.feature_id INTO v_donor
+          FROM (
+              SELECT base.feature_id, count(*) AS field_count, max(base.observed_at) AS seen
+                FROM feature.feature_base_field_values AS base
+                JOIN feature.features AS f ON f.feature_id = base.feature_id
+               WHERE base.provider_dataset_id = v_dataset
+                 AND base.source_entity_key = v_representative
+                 AND base.feature_id <> p_feature_id
+                 AND f.kind = v_kind
+               GROUP BY base.feature_id
+          ) AS donor
+         ORDER BY donor.field_count DESC, donor.seen DESC, donor.feature_id
+         LIMIT 1;
+        IF v_donor IS NULL THEN
+            RETURN false;
+        END IF;
+        SELECT snapshot.o_source_record_key, snapshot.o_field_values, snapshot.o_geometry_wkt
+          INTO v_record, v_values, v_geometry
+          FROM feature.provider_base_fields_of_source(v_donor, v_representative) AS snapshot;
+    END IF;
+    IF v_record IS NULL
+       OR (v_values = '{}'::jsonb AND v_geometry = '{}'::jsonb) THEN
+        RETURN false;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1
+          FROM provider_sync.source_entity_heads AS head
+          JOIN provider_sync.source_entities AS entity
+            ON entity.source_entity_key = head.source_entity_key
+          JOIN provider_sync.provider_datasets AS dataset
+            ON dataset.provider_dataset_id = entity.provider_dataset_id
+         WHERE head.source_entity_key = v_representative
+           AND head.current_source_record_key = v_record
+           AND dataset.provider_dataset_id = v_dataset
+           AND dataset.is_active
+    ) THEN
+        RETURN false;
+    END IF;
+    CALL feature.apply_provider_feature_field_patch(
+        p_feature_id, v_dataset, v_representative, v_record, v_revision,
+        v_values, v_geometry, v_feature_id, v_row_revision, v_applied
+    );
+    RETURN true;
+END;
+$$;
+
+
+ALTER FUNCTION feature.reproject_feature_base_from_representative(p_feature_id uuid) OWNER TO ktm_feature_state_procedure_owner;
+
+--
 -- Name: resolve_curation_import_collection_command(text, uuid, uuid, text, text, bigint, text); Type: PROCEDURE; Schema: feature; Owner: ktm_curation_command_owner
 --
 
@@ -11042,6 +11384,39 @@ $$;
 ALTER FUNCTION feature.sync_feature_primary_source_core() OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: sync_feature_primary_source_dataset_activity(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION feature.sync_feature_primary_source_dataset_activity() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    v_feature_ids uuid[];
+BEGIN
+    SELECT array_agg(DISTINCT link.feature_id ORDER BY link.feature_id) INTO v_feature_ids
+      FROM provider_sync.source_entities AS entity
+      JOIN provider_sync.source_links AS link
+        ON link.source_entity_key = entity.source_entity_key
+       AND link.source_role = 'primary'
+     WHERE entity.provider_dataset_id = NEW.provider_dataset_id
+       AND EXISTS (
+           SELECT 1 FROM provider_sync.source_links AS other
+            WHERE other.feature_id = link.feature_id
+              AND other.source_role = 'primary'
+              AND other.source_entity_key <> link.source_entity_key
+       );
+    IF v_feature_ids IS NOT NULL THEN
+        PERFORM feature.refresh_feature_primary_sources(v_feature_ids);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION feature.sync_feature_primary_source_dataset_activity() OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: sync_feature_primary_source_links(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -11087,6 +11462,37 @@ $$;
 
 
 ALTER FUNCTION feature.sync_feature_primary_source_links() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: sync_feature_primary_source_withdrawal(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION feature.sync_feature_primary_source_withdrawal() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    v_feature_ids uuid[];
+BEGIN
+    SELECT array_agg(DISTINCT link.feature_id ORDER BY link.feature_id) INTO v_feature_ids
+      FROM provider_sync.source_links AS link
+     WHERE link.source_entity_key = NEW.source_entity_key
+       AND link.source_role = 'primary'
+       AND EXISTS (
+           SELECT 1 FROM provider_sync.source_links AS other
+            WHERE other.feature_id = link.feature_id
+              AND other.source_role = 'primary'
+              AND other.source_entity_key <> link.source_entity_key
+       );
+    IF v_feature_ids IS NOT NULL THEN
+        PERFORM feature.refresh_feature_primary_sources(v_feature_ids);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION feature.sync_feature_primary_source_withdrawal() OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: sync_subtype_public_ready(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_state_procedure_owner
@@ -16490,6 +16896,22 @@ CREATE TABLE feature.feature_base_field_values (
 ALTER TABLE feature.feature_base_field_values OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: feature_base_reprojection_queue; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.feature_base_reprojection_queue (
+    feature_id uuid NOT NULL,
+    queued_at timestamp with time zone DEFAULT now() NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    last_failed_at timestamp with time zone,
+    CONSTRAINT ck_feature_base_reprojection_queue_failure CHECK (((attempts >= 0) AND ((attempts = 0) = (last_failed_at IS NULL)) AND ((last_failed_at IS NULL) = (last_error IS NULL))))
+);
+
+
+ALTER TABLE feature.feature_base_reprojection_queue OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: feature_cluster_points; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -16690,7 +17112,11 @@ CREATE TABLE provider_sync.source_entities (
     first_seen_at timestamp with time zone NOT NULL,
     last_seen_at timestamp with time zone NOT NULL,
     provider_dataset_id bigint NOT NULL,
-    CONSTRAINT ck_source_entities_seen_order CHECK ((first_seen_at <= last_seen_at))
+    withdrawn_at timestamp with time zone,
+    withdrawal_reason text,
+    CONSTRAINT ck_source_entities_seen_order CHECK ((first_seen_at <= last_seen_at)),
+    CONSTRAINT ck_source_entities_withdrawal_reason CHECK ((withdrawal_reason = ANY (ARRAY['provider_tombstone'::text, 'provider_withdrawn'::text, 'provider_superseded'::text, 'provider_snapshot_absent'::text]))),
+    CONSTRAINT ck_source_entities_withdrawal_shape CHECK (((withdrawn_at IS NULL) = (withdrawal_reason IS NULL)))
 );
 
 
@@ -16727,7 +17153,7 @@ CREATE VIEW feature.feature_primary_source_rule AS
      JOIN provider_sync.source_entities se ON ((se.source_entity_key = sl.source_entity_key)))
      JOIN provider_sync.provider_datasets pd ON ((pd.provider_dataset_id = se.provider_dataset_id)))
   WHERE ((sl.source_role)::text = 'primary'::text)
-  ORDER BY sl.feature_id, sl.created_at, (sl.source_entity_key COLLATE "C");
+  ORDER BY sl.feature_id, ((se.withdrawn_at IS NOT NULL) OR (NOT pd.is_active)), sl.created_at, (sl.source_entity_key COLLATE "C");
 
 
 ALTER VIEW feature.feature_primary_source_rule OWNER TO ktm_feature_schema_owner;
@@ -16826,6 +17252,26 @@ CREATE TABLE feature.feature_search_prominence (
 
 
 ALTER TABLE feature.feature_search_prominence OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: feature_secondary_source_fields; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.feature_secondary_source_fields (
+    feature_id uuid NOT NULL,
+    source_entity_key text NOT NULL,
+    provider_dataset_id bigint NOT NULL,
+    source_record_key text NOT NULL,
+    source_raw_payload_hash text CONSTRAINT feature_secondary_source_field_source_raw_payload_hash_not_null NOT NULL,
+    field_values jsonb NOT NULL,
+    geometry_wkt jsonb NOT NULL,
+    observed_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_feature_secondary_source_fields_shape CHECK (((jsonb_typeof(field_values) = 'object'::text) AND (jsonb_typeof(geometry_wkt) = 'object'::text) AND (btrim(source_raw_payload_hash) <> ''::text)))
+);
+
+
+ALTER TABLE feature.feature_secondary_source_fields OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: feature_state_transitions; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
@@ -17002,6 +17448,100 @@ CREATE TABLE feature.place_attributes (
 
 
 ALTER TABLE feature.place_attributes OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: place_gallery_images; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.place_gallery_images (
+    feature_id uuid NOT NULL,
+    gallery_content_id text NOT NULL,
+    "position" smallint NOT NULL,
+    image_url text NOT NULL,
+    title text NOT NULL,
+    photographer text,
+    photography_month text,
+    photography_location text,
+    source_modified_at timestamp with time zone,
+    match_rule text NOT NULL,
+    match_evidence jsonb NOT NULL,
+    refreshed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_place_gallery_images_evidence CHECK ((jsonb_typeof(match_evidence) = 'object'::text)),
+    CONSTRAINT ck_place_gallery_images_month CHECK (((photography_month IS NULL) OR (photography_month ~ '^[0-9]{6}$'::text))),
+    CONSTRAINT ck_place_gallery_images_position CHECK ((("position" >= 0) AND ("position" <= 29))),
+    CONSTRAINT ck_place_gallery_images_url CHECK ((image_url ~ '^https?://'::text))
+);
+
+
+ALTER TABLE feature.place_gallery_images OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: place_wikipedia_blocks; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.place_wikipedia_blocks (
+    feature_id uuid NOT NULL,
+    wikidata_qid text NOT NULL,
+    reason text NOT NULL,
+    blocked_by text NOT NULL,
+    blocked_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_place_wikipedia_blocks_by CHECK (((btrim(blocked_by) <> ''::text) AND (char_length(blocked_by) <= 200))),
+    CONSTRAINT ck_place_wikipedia_blocks_qid CHECK ((wikidata_qid ~ '^Q[1-9][0-9]{0,11}$'::text)),
+    CONSTRAINT ck_place_wikipedia_blocks_reason CHECK (((btrim(reason) <> ''::text) AND (char_length(reason) <= 500)))
+);
+
+
+ALTER TABLE feature.place_wikipedia_blocks OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: place_wikipedia_matches; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.place_wikipedia_matches (
+    feature_id uuid NOT NULL,
+    state text NOT NULL,
+    reason text NOT NULL,
+    match_method text,
+    wikidata_qid text,
+    article_title text,
+    place_name text NOT NULL,
+    place_fingerprint text NOT NULL,
+    rule_version text NOT NULL,
+    evidence jsonb DEFAULT '{}'::jsonb NOT NULL,
+    summary jsonb,
+    revision_id bigint,
+    revision_timestamp timestamp with time zone,
+    decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    summary_fetched_at timestamp with time zone,
+    checked_at timestamp with time zone,
+    demotion_observed_at timestamp with time zone,
+    empty_intro_observed_at timestamp with time zone,
+    recheck_requested boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_place_wikipedia_matches_claim CHECK (
+CASE
+    WHEN (state = 'matched'::text) THEN true
+    WHEN (reason = ANY (ARRAY['qid_taken'::text, 'qid_conflict'::text])) THEN ((state = 'ambiguous'::text) AND (wikidata_qid IS NOT NULL) AND (match_method IS NOT NULL))
+    ELSE ((wikidata_qid IS NULL) AND (article_title IS NULL) AND (match_method IS NULL))
+END),
+    CONSTRAINT ck_place_wikipedia_matches_evidence CHECK ((jsonb_typeof(evidence) = 'object'::text)),
+    CONSTRAINT ck_place_wikipedia_matches_evidence_size CHECK ((octet_length((evidence)::text) <= 65536)),
+    CONSTRAINT ck_place_wikipedia_matches_fingerprint CHECK ((place_fingerprint ~ '^[0-9a-f]{32}$'::text)),
+    CONSTRAINT ck_place_wikipedia_matches_matched CHECK (((state <> 'matched'::text) OR ((wikidata_qid IS NOT NULL) AND (article_title IS NOT NULL) AND (match_method IS NOT NULL)))),
+    CONSTRAINT ck_place_wikipedia_matches_method CHECK (((match_method IS NULL) OR (match_method = ANY (ARRAY['identifier'::text, 'exact_name'::text])))),
+    CONSTRAINT ck_place_wikipedia_matches_pending CHECK (((state = 'matched'::text) OR ((demotion_observed_at IS NULL) AND (empty_intro_observed_at IS NULL)))),
+    CONSTRAINT ck_place_wikipedia_matches_place_name CHECK (((place_name <> ''::text) AND (char_length(place_name) <= 2000))),
+    CONSTRAINT ck_place_wikipedia_matches_qid CHECK (((wikidata_qid IS NULL) OR (wikidata_qid ~ '^Q[1-9][0-9]{0,11}$'::text))),
+    CONSTRAINT ck_place_wikipedia_matches_reason CHECK ((reason ~ '^[a-z][a-z_]{1,47}$'::text)),
+    CONSTRAINT ck_place_wikipedia_matches_revision CHECK (((revision_id IS NULL) OR (revision_id > 0))),
+    CONSTRAINT ck_place_wikipedia_matches_rule CHECK ((rule_version ~ '^wikipedia-match-v[1-9][0-9]{0,3}$'::text)),
+    CONSTRAINT ck_place_wikipedia_matches_state CHECK ((state = ANY (ARRAY['matched'::text, 'ambiguous'::text, 'unmatched'::text]))),
+    CONSTRAINT ck_place_wikipedia_matches_summary CHECK ((((summary IS NULL) = (revision_id IS NULL)) AND ((summary IS NULL) = (summary_fetched_at IS NULL)) AND ((summary IS NULL) = (revision_timestamp IS NULL)) AND ((summary IS NULL) OR ((state = 'matched'::text) AND (jsonb_typeof(summary) = 'object'::text) AND ((summary ->> 'source'::text) = 'wikipedia'::text) AND starts_with((summary ->> 'source_url'::text), 'https://ko.wikipedia.org/'::text) AND starts_with((summary ->> 'revision_url'::text), 'https://ko.wikipedia.org/'::text))))),
+    CONSTRAINT ck_place_wikipedia_matches_summary_size CHECK (((summary IS NULL) OR (octet_length((summary)::text) <= 65536))),
+    CONSTRAINT ck_place_wikipedia_matches_title CHECK (((article_title IS NULL) OR ((article_title <> ''::text) AND (char_length(article_title) <= 255))))
+);
+
+
+ALTER TABLE feature.place_wikipedia_matches OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: provider_field_shadow_candidates; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
@@ -17367,7 +17907,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -17982,7 +18522,17 @@ CREATE TABLE ops.dedup_review_queue (
     reviewed_by character varying,
     reviewed_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    scored_at timestamp with time zone,
+    eligibility text,
+    match_rule text,
+    max_distance_m double precision,
+    include_auto_merge boolean,
+    peak_total_score numeric(5,2),
+    peak_scored_at timestamp with time zone,
+    CONSTRAINT ck_dedup_review_queue_ck_dedup_admission_rule CHECK ((((match_rule IS NULL) AND (max_distance_m IS NULL) AND (include_auto_merge IS NULL)) OR ((match_rule = 'route_overlap'::text) AND (max_distance_m IS NULL) AND (include_auto_merge IS NULL)) OR ((match_rule = 'score'::text) AND (include_auto_merge IS NOT NULL) AND ((max_distance_m IS NULL) OR (max_distance_m > (0)::double precision))) OR ((match_rule = ANY (ARRAY['same_name'::text, 'score_or_same_name'::text])) AND (include_auto_merge IS NOT NULL) AND (max_distance_m > (0)::double precision)))),
+    CONSTRAINT ck_dedup_review_queue_ck_dedup_eligibility CHECK ((eligibility = ANY (ARRAY['eligible'::text, 'below_threshold'::text, 'auto_merge_band_excluded'::text, 'feature_ineligible'::text]))),
     CONSTRAINT ck_dedup_review_queue_ck_dedup_pair_order CHECK ((feature_id_a < feature_id_b)),
+    CONSTRAINT ck_dedup_review_queue_ck_dedup_peak_score CHECK ((((peak_total_score IS NULL) AND (peak_scored_at IS NULL)) OR ((peak_total_score IS NOT NULL) AND ((peak_total_score >= (0)::numeric) AND (peak_total_score <= (100)::numeric)) AND (peak_total_score >= total_score)))),
     CONSTRAINT ck_dedup_review_queue_ck_dedup_scores CHECK (((total_score >= (0)::numeric) AND (total_score <= (100)::numeric) AND ((name_score >= (0)::numeric) AND (name_score <= (100)::numeric)) AND ((spatial_score >= (0)::numeric) AND (spatial_score <= (100)::numeric)) AND ((category_score >= (0)::numeric) AND (category_score <= (100)::numeric)))),
     CONSTRAINT ck_dedup_review_queue_ck_dedup_status CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('accepted'::character varying)::text, ('rejected'::character varying)::text, ('merged'::character varying)::text, ('ignored'::character varying)::text])))
 );
@@ -19972,6 +20522,14 @@ ALTER TABLE ONLY feature.feature_base_field_values
 
 
 --
+-- Name: feature_base_reprojection_queue pk_feature_base_reprojection_queue; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.feature_base_reprojection_queue
+    ADD CONSTRAINT pk_feature_base_reprojection_queue PRIMARY KEY (feature_id);
+
+
+--
 -- Name: feature_cluster_points pk_feature_cluster_points; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -20060,6 +20618,14 @@ ALTER TABLE ONLY feature.feature_search_prominence
 
 
 --
+-- Name: feature_secondary_source_fields pk_feature_secondary_source_fields; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.feature_secondary_source_fields
+    ADD CONSTRAINT pk_feature_secondary_source_fields PRIMARY KEY (feature_id, source_entity_key);
+
+
+--
 -- Name: features pk_features; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -20081,6 +20647,30 @@ ALTER TABLE ONLY feature.manual_feature_identity_claims
 
 ALTER TABLE ONLY feature.place_attributes
     ADD CONSTRAINT pk_place_attributes PRIMARY KEY (attribute_code);
+
+
+--
+-- Name: place_gallery_images pk_place_gallery_images; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_gallery_images
+    ADD CONSTRAINT pk_place_gallery_images PRIMARY KEY (feature_id, gallery_content_id);
+
+
+--
+-- Name: place_wikipedia_blocks pk_place_wikipedia_blocks; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_wikipedia_blocks
+    ADD CONSTRAINT pk_place_wikipedia_blocks PRIMARY KEY (feature_id, wikidata_qid);
+
+
+--
+-- Name: place_wikipedia_matches pk_place_wikipedia_matches; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_wikipedia_matches
+    ADD CONSTRAINT pk_place_wikipedia_matches PRIMARY KEY (feature_id);
 
 
 --
@@ -22031,6 +22621,13 @@ CREATE INDEX idx_theme_feature_candidates_state_keyset ON feature.theme_feature_
 
 
 --
+-- Name: ix_place_wikipedia_matches_claimed_qid; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_place_wikipedia_matches_claimed_qid ON feature.place_wikipedia_matches USING btree (wikidata_qid) WHERE (wikidata_qid IS NOT NULL);
+
+
+--
 -- Name: uq_curation_items_active_source_feature; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -22042,6 +22639,13 @@ CREATE UNIQUE INDEX uq_curation_items_active_source_feature ON feature.curation_
 --
 
 CREATE UNIQUE INDEX uq_manual_feature_identity_claims_exact ON feature.manual_feature_identity_claims USING btree (feature_kind, name_key, lon_e6, lat_e6) WHERE (NOT identity_released);
+
+
+--
+-- Name: uq_place_wikipedia_matches_matched_qid; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE UNIQUE INDEX uq_place_wikipedia_matches_matched_qid ON feature.place_wikipedia_matches USING btree (wikidata_qid) WHERE (state = 'matched'::text);
 
 
 --
@@ -23166,6 +23770,15 @@ CREATE TRIGGER trg_feature_price_values_active_dataset_write BEFORE INSERT ON fe
 --
 
 CREATE TRIGGER trg_feature_price_values_immutable BEFORE DELETE OR UPDATE ON feature.feature_price_values FOR EACH ROW EXECUTE FUNCTION feature.reject_price_value_mutation();
+
+
+--
+-- Name: feature_primary_sources trg_feature_primary_sources_queue_reprojection; Type: TRIGGER; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_feature_primary_sources_queue_reprojection AFTER UPDATE ON feature.feature_primary_sources FOR EACH ROW WHEN (((old.source_entity_key IS NOT NULL) AND (new.source_entity_key IS NOT NULL) AND (old.source_entity_key <> new.source_entity_key))) EXECUTE FUNCTION feature.queue_feature_base_reprojection();
+
+ALTER TABLE feature.feature_primary_sources ENABLE ALWAYS TRIGGER trg_feature_primary_sources_queue_reprojection;
 
 
 --
@@ -24360,6 +24973,15 @@ CREATE TRIGGER trg_provider_dataset_touch BEFORE UPDATE ON provider_sync.provide
 
 
 --
+-- Name: provider_datasets trg_provider_datasets_primary_source_activity; Type: TRIGGER; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_provider_datasets_primary_source_activity AFTER UPDATE OF is_active ON provider_sync.provider_datasets FOR EACH ROW WHEN ((old.is_active IS DISTINCT FROM new.is_active)) EXECUTE FUNCTION feature.sync_feature_primary_source_dataset_activity();
+
+ALTER TABLE provider_sync.provider_datasets ENABLE ALWAYS TRIGGER trg_provider_datasets_primary_source_activity;
+
+
+--
 -- Name: provider_sync_state trg_provider_sync_state_active_dataset_write; Type: TRIGGER; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -24385,6 +25007,15 @@ CREATE TRIGGER trg_source_entities_active_dataset_write BEFORE INSERT OR DELETE 
 --
 
 CREATE TRIGGER trg_source_entities_identity_and_seen_at BEFORE UPDATE ON provider_sync.source_entities FOR EACH ROW EXECUTE FUNCTION provider_sync.enforce_source_entity_identity_and_seen_at();
+
+
+--
+-- Name: source_entities trg_source_entities_primary_source_withdrawal; Type: TRIGGER; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_source_entities_primary_source_withdrawal AFTER UPDATE OF withdrawn_at ON provider_sync.source_entities FOR EACH ROW WHEN (((old.withdrawn_at IS NULL) IS DISTINCT FROM (new.withdrawn_at IS NULL))) EXECUTE FUNCTION feature.sync_feature_primary_source_withdrawal();
+
+ALTER TABLE provider_sync.source_entities ENABLE ALWAYS TRIGGER trg_source_entities_primary_source_withdrawal;
 
 
 --
@@ -24839,6 +25470,14 @@ ALTER TABLE ONLY feature.feature_routes
 
 ALTER TABLE ONLY feature.feature_routes
     ADD CONSTRAINT fk_feature_routes_geometry FOREIGN KEY (feature_id) REFERENCES feature.feature_route_geometries(feature_id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: feature_secondary_source_fields fk_feature_secondary_source_fields_link; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.feature_secondary_source_fields
+    ADD CONSTRAINT fk_feature_secondary_source_fields_link FOREIGN KEY (feature_id, source_entity_key) REFERENCES provider_sync.source_links(feature_id, source_entity_key) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -26486,6 +27125,13 @@ GRANT ALL ON PROCEDURE feature.author_lifecycle_override(IN p_feature_id uuid, I
 
 
 --
+-- Name: FUNCTION capture_displaced_base_sources(p_feature_id uuid, p_writer text); Type: ACL; Schema: feature; Owner: ktm_feature_state_procedure_owner
+--
+
+REVOKE ALL ON FUNCTION feature.capture_displaced_base_sources(p_feature_id uuid, p_writer text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION claim_curation_catalog_command_effect(p_command_id bigint, p_operation text, p_resource_kind text, p_resource_id uuid); Type: ACL; Schema: feature; Owner: ktm_curation_command_owner
 --
 
@@ -26626,6 +27272,14 @@ GRANT ALL ON FUNCTION feature.current_provider_curation_input_set(p_provider_dat
 
 REVOKE ALL ON FUNCTION feature.current_theme_candidate_snapshot(p_rule_id uuid, p_source_entity_key text, p_feature_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION feature.current_theme_candidate_snapshot(p_rule_id uuid, p_source_entity_key text, p_feature_id uuid) TO ktm_feature_schema_owner;
+
+
+--
+-- Name: PROCEDURE drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer); Type: ACL; Schema: feature; Owner: ktm_feature_state_procedure_owner
+--
+
+REVOKE ALL ON PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer) FROM PUBLIC;
+GRANT ALL ON PROCEDURE feature.drain_feature_base_reprojection(IN p_limit integer, OUT o_reprojected integer, OUT o_skipped integer, OUT o_failed integer) TO ktm_feature_runtime;
 
 
 --
@@ -26791,6 +27445,14 @@ GRANT ALL ON PROCEDURE feature.promote_theme_feature_candidate(IN p_candidate_id
 
 
 --
+-- Name: FUNCTION provider_base_fields_of_source(p_feature_id uuid, p_source_entity_key text, OUT o_field_values jsonb, OUT o_geometry_wkt jsonb, OUT o_provider_dataset_id bigint, OUT o_source_record_key text, OUT o_source_raw_payload_hash text, OUT o_observed_at timestamp with time zone); Type: ACL; Schema: feature; Owner: ktm_feature_state_procedure_owner
+--
+
+REVOKE ALL ON FUNCTION feature.provider_base_fields_of_source(p_feature_id uuid, p_source_entity_key text, OUT o_field_values jsonb, OUT o_geometry_wkt jsonb, OUT o_provider_dataset_id bigint, OUT o_source_record_key text, OUT o_source_raw_payload_hash text, OUT o_observed_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION feature.provider_base_fields_of_source(p_feature_id uuid, p_source_entity_key text, OUT o_field_values jsonb, OUT o_geometry_wkt jsonb, OUT o_provider_dataset_id bigint, OUT o_source_record_key text, OUT o_source_raw_payload_hash text, OUT o_observed_at timestamp with time zone) TO ktm_feature_schema_owner;
+
+
+--
 -- Name: PROCEDURE provision_feature_reference_reconciliation_subscription(IN p_principal_id text, IN p_initial_event_sequence bigint, IN p_actor text, IN p_domain_command_id bigint, OUT o_outcome text, OUT o_initial_event_sequence bigint); Type: ACL; Schema: feature; Owner: ktm_manual_provider_dedup_procedure_owner
 --
 
@@ -26803,6 +27465,13 @@ GRANT ALL ON PROCEDURE feature.provision_feature_reference_reconciliation_subscr
 --
 
 REVOKE ALL ON PROCEDURE feature.purge_manual_feature(IN p_feature_id uuid, IN p_reason_code text, IN p_release_identity boolean, IN p_actor text, IN p_command_id bigint, OUT o_purge_id uuid, OUT o_outcome text, OUT o_captured_relation_count integer, OUT o_captured_row_count integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION queue_feature_base_reprojection(); Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION feature.queue_feature_base_reprojection() FROM PUBLIC;
 
 
 --
@@ -26943,6 +27612,14 @@ GRANT ALL ON FUNCTION feature.reject_user_feature_version_mutation() TO ktm_feat
 
 
 --
+-- Name: FUNCTION reproject_feature_base_from_representative(p_feature_id uuid); Type: ACL; Schema: feature; Owner: ktm_feature_state_procedure_owner
+--
+
+REVOKE ALL ON FUNCTION feature.reproject_feature_base_from_representative(p_feature_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION feature.reproject_feature_base_from_representative(p_feature_id uuid) TO ktm_feature_schema_owner;
+
+
+--
 -- Name: PROCEDURE resolve_curation_import_collection_command(IN p_collection_key text, IN p_theme_id uuid, IN p_source_id uuid, IN p_title text, IN p_edition_key text, IN p_command_id bigint, IN p_principal text, OUT o_collection_id uuid, OUT o_collection_revision bigint, OUT o_created boolean); Type: ACL; Schema: feature; Owner: ktm_curation_command_owner
 --
 
@@ -27042,10 +27719,24 @@ REVOKE ALL ON FUNCTION feature.sync_feature_primary_source_core() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION sync_feature_primary_source_dataset_activity(); Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION feature.sync_feature_primary_source_dataset_activity() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION sync_feature_primary_source_links(); Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
 REVOKE ALL ON FUNCTION feature.sync_feature_primary_source_links() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION sync_feature_primary_source_withdrawal(); Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION feature.sync_feature_primary_source_withdrawal() FROM PUBLIC;
 
 
 --
@@ -27854,6 +28545,13 @@ GRANT SELECT,INSERT,UPDATE ON TABLE feature.feature_base_field_values TO ktm_fea
 
 
 --
+-- Name: TABLE feature_base_reprojection_queue; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,DELETE,UPDATE ON TABLE feature.feature_base_reprojection_queue TO ktm_feature_state_procedure_owner;
+
+
+--
 -- Name: TABLE feature_creation_origins; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -28161,6 +28859,13 @@ GRANT UPDATE(source_entity_key) ON TABLE provider_sync.source_links TO ktm_featu
 
 
 --
+-- Name: TABLE feature_primary_sources; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT ON TABLE feature.feature_primary_sources TO ktm_feature_state_procedure_owner;
+
+
+--
 -- Name: TABLE feature_route_geometries; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -28316,6 +29021,13 @@ GRANT UPDATE(payload) ON TABLE feature.feature_routes TO ktm_feature_state_proce
 --
 
 GRANT SELECT(public_ready),UPDATE(public_ready) ON TABLE feature.feature_routes TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: TABLE feature_secondary_source_fields; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE feature.feature_secondary_source_fields TO ktm_feature_state_procedure_owner;
 
 
 --

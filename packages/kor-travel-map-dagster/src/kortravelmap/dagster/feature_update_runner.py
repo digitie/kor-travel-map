@@ -53,11 +53,14 @@ from .assets import (
     run_feature_place_krforest_recreation_forests,
     run_feature_place_krheritage_items,
     run_feature_place_mois_licenses,
+    run_feature_place_standard_city_parks,
     run_feature_place_standard_museums,
     run_feature_place_standard_parking_lots,
+    run_feature_place_standard_rural_experience_villages,
     run_feature_place_standard_special_streets,
     run_feature_place_standard_tourist_attractions,
     run_feature_place_standard_traditional_markets,
+    run_feature_place_tourapi_gocamping,
     run_feature_place_transport_airports,
     run_feature_place_transport_ferry_ports,
     run_feature_place_transport_fuel_stations,
@@ -66,6 +69,7 @@ from .assets import (
     run_feature_place_visitkorea_tourist_attractions,
     run_feature_route_krforest_dulle_trails,
     run_feature_route_krforest_mountain_trails,
+    run_feature_route_tourapi_durunubi_courses,
 )
 from .mcst_features import run_feature_place_mcst_culture
 from .mois_chunked_load import resolve_mois_load_plan
@@ -85,11 +89,15 @@ from .provider_fetchers import (
     fetch_krheritage_items,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
+    fetch_standard_city_parks,
     fetch_standard_museums,
     fetch_standard_parking_lots,
+    fetch_standard_rural_experience_villages,
     fetch_standard_special_streets,
     fetch_standard_tourist_attractions,
     fetch_standard_traditional_markets,
+    fetch_tourapi_durunubi_courses,
+    fetch_tourapi_gocamping_sites,
     fetch_transport_airports,
     fetch_transport_ferry_ports,
     fetch_transport_fuel_stations,
@@ -818,6 +826,12 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         asset_key="feature_route_krforest_dulle_trails",
     ),
     *_operation_specs(
+        "feature_route_tourapi_durunubi_courses_job",
+        run=run_feature_route_tourapi_durunubi_courses,
+        resources=_records("tourapi_durunubi_courses", fetch_tourapi_durunubi_courses),
+        asset_key="feature_route_tourapi_durunubi_courses",
+    ),
+    *_operation_specs(
         "feature_notice_krforest_landslide_forecast_issues_job",
         run=run_feature_notice_krforest_landslide_forecast_issues,
         resources=_records(
@@ -857,12 +871,32 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         asset_key="feature_place_standard_traditional_markets",
     ),
     *_operation_specs(
+        "feature_place_standard_city_parks_job",
+        run=run_feature_place_standard_city_parks,
+        resources=_records("standard_city_parks", fetch_standard_city_parks),
+        asset_key="feature_place_standard_city_parks",
+    ),
+    *_operation_specs(
+        "feature_place_standard_rural_experience_villages_job",
+        run=run_feature_place_standard_rural_experience_villages,
+        resources=_records(
+            "standard_rural_experience_villages", fetch_standard_rural_experience_villages
+        ),
+        asset_key="feature_place_standard_rural_experience_villages",
+    ),
+    *_operation_specs(
         "feature_place_visitkorea_tourist_attractions_job",
         run=run_feature_place_visitkorea_tourist_attractions,
         resources=_records(
             "visitkorea_tourist_attractions", fetch_visitkorea_tourist_attractions
         ),
         asset_key="feature_place_visitkorea_tourist_attractions",
+    ),
+    *_operation_specs(
+        "feature_place_tourapi_gocamping_job",
+        run=run_feature_place_tourapi_gocamping,
+        resources=_records("tourapi_gocamping", fetch_tourapi_gocamping_sites),
+        asset_key="feature_place_tourapi_gocamping",
     ),
     *_operation_specs(
         "feature_place_datagokr_seoul_bookstores_job",

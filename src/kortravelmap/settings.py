@@ -22,6 +22,7 @@ Sprint 1 (본 PR#17) — minimum settings만. Provider key 등은 후속 sprint�
 
 from __future__ import annotations
 
+from importlib import metadata
 from typing import Final, Literal
 from urllib.parse import urlsplit
 
@@ -37,6 +38,19 @@ BACKUP_LAST_SUCCESS_WARN_HOURS_DEFAULT: Final[int] = 48
 
 # ``feature_load_curation_lock_wait_seconds`` 기본값 — settings 없이 만든 client도 같은 값을 쓴다.
 FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS_DEFAULT: Final[int] = 900
+
+
+WIKIMEDIA_REPOSITORY_URL: Final = "https://github.com/digitie/kor-travel-map"
+"""Wikimedia User-Agent의 연락처 — 공개 저장소 URL(개인 이메일 대신)."""
+
+
+def _default_wikimedia_user_agent() -> str:
+    """``kor-travel-map/<판> (+<공개 저장소 URL>)`` — 일반 클라이언트 이름(개인정보 없음)."""
+    try:
+        version = metadata.version("kor-travel-map")
+    except metadata.PackageNotFoundError:  # pragma: no cover — 설치 없이 소스로 돌 때
+        version = "0.2.0-dev"
+    return f"kor-travel-map/{version} (+{WIKIMEDIA_REPOSITORY_URL})"
 
 
 class KorTravelMapSettings(BaseSettings):
@@ -177,9 +191,11 @@ class KorTravelMapSettings(BaseSettings):
             "kor-travel-geo TCP 연결 수립 timeout seconds(ADR-110 결정 3). geo는 다른 "
             "호스트(odroid)에 있어 그 호스트가 꺼지면 연결 거부(RST)가 아니라 무응답이다 — "
             "이 값이 없으면 호출마다 read 상한까지 기다린다. 기본 4초 — Linux는 SYN을 "
-            "약 1초·3초에 재전송하므로 2초면 첫 재전송 하나만 기다리고, 연결 실패는 "
-            "적재에서도 재시도하지 않아 과부하 순간의 느린 수립 한 번이 MOIS run 전체를 "
-            "실패시킨다(Manager compose가 이 env를 넘기지 않으므로 기본값이 곧 운영 값이다). "
+            "약 1초·3초에 재전송하므로 2초면 첫 재전송 하나만 기다리고, 이 상한을 다 쓴 "
+            "연결 수립(ConnectTimeout)은 적재에서도 재시도하지 않아 과부하 순간의 느린 수립 "
+            "한 번이 MOIS run 전체를 실패시킨다(상한 안에 실패로 끝난 수립 — 거부 등 "
+            "ConnectError — 은 적재에서 재시도한다). Manager compose가 이 env를 넘기지 "
+            "않으므로 기본값이 곧 운영 값이다. "
             "env ``KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_CONNECT_TIMEOUT_SECONDS``."
         ),
     )
@@ -203,6 +219,18 @@ class KorTravelMapSettings(BaseSettings):
             "trusted-proxy 권한을 요청하지 않는다."
         ),
     )
+
+    @field_validator("wikipedia_user_agent")
+    @classmethod
+    def _wikimedia_user_agent_has_no_personal_contact(cls, value: str) -> str:
+        """User-Agent에 이메일(``@``)·제어 문자를 싣지 않는다 — 연락처는 공개 저장소 URL이다."""
+        if "@" in value:
+            raise ValueError(
+                "wikipedia_user_agent에는 이메일을 넣지 않는다(공개 저장소 URL을 쓴다)"
+            )
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+            raise ValueError("wikipedia_user_agent에 제어 문자가 있다")
+        return value.strip()
 
     @field_validator("kor_travel_geo_base_url")
     @classmethod
@@ -469,17 +497,9 @@ class KorTravelMapSettings(BaseSettings):
             "코드 기본값."
         ),
     )
-    visitkorea_detail_pet_daily_budget: int | None = Field(
-        default=None,
-        ge=0,
-        le=1_000_000,
-        description=(
-            "TourAPI ``KorPetTourService2/detailPetTour2``(반려동물) 하루 호출 상한(ADR-126, 기본 "
-            "900). "
-            "env ``KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET`` — 비우면(빈 문자열 포함) "
-            "코드 기본값."
-        ),
-    )
+    # 반려동물(``KorPetTourService2/detailPetTour2``) 예산은 없다 — 그 서비스를 쓰지 않는다
+    # (소유자 결정 2026-11-30, ADR-126 개정). 남은 env
+    # ``KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET``은 ``extra="ignore"``라 무시된다.
     visitkorea_detail_accessibility_daily_budget: int | None = Field(
         default=None,
         ge=0,
@@ -490,6 +510,74 @@ class KorTravelMapSettings(BaseSettings):
             "문자열 포함) 코드 기본값."
         ),
     )
+    # ── TourAPI 부가 서비스(ADR-130) — 서비스마다 활용신청·하루 한도(개발계정 1,000)가 따로다 ──
+    tourapi_photo_gallery_enabled: bool = Field(
+        default=True,
+        description=(
+            "관광사진(``PhotoGalleryService1``) 장소 이미지 보강 kill switch(ADR-130). false면 그 "
+            "asset이 원천을 부르지 않고 멈춘다(저장된 매칭은 그대로 — 공개 노출은 "
+            "``tourapi_photo_gallery_public_enabled``가 따로 끈다). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_ENABLED``(dagster)."
+        ),
+    )
+    tourapi_photo_gallery_public_enabled: bool = Field(
+        default=True,
+        description=(
+            "공개 상세(``GET /v1/features/{id}``)가 관광사진 갤러리 이미지를 "
+            "``visitor_info.images`` 뒤에 잇는가(ADR-130 결정 8 읽기 kill switch). false면 "
+            "저장 표(``place_gallery_images``)는 그대로 두고 공개 상세만 즉시 갤러리 이미지를 "
+            "빼며 place ETag에 투영 판을 섞는다(국가유산 유형 미확인 이미지와 같은 패턴). "
+            "관리자 화면은 영향 없음. "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED``(api)."
+        ),
+    )
+    tourapi_gocamping_enabled: bool = Field(
+        default=True,
+        description=(
+            "고캠핑(``GoCamping``) 캠핑장 place 적재 kill switch(ADR-130). false면 그 asset이 "
+            "원천을 부르지 않고 멈춘다(적재·은퇴 없음). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED``."
+        ),
+    )
+    tourapi_durunubi_enabled: bool = Field(
+        default=True,
+        description=(
+            "두루누비(``Durunubi``) 걷기·자전거 코스 route 적재 kill switch(ADR-130). false면 그 "
+            "asset이 원천을 부르지 않고 멈춘다(적재·은퇴 없음). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_DURUNUBI_ENABLED``."
+        ),
+    )
+    tourapi_photo_gallery_daily_budget: int | None = Field(
+        default=None,
+        ge=0,
+        le=1_000_000,
+        description=(
+            "관광사진 서비스 하루 호출 상한(ADR-130, 기본 900 = 개발계정 1,000 − 수동 조회 100). "
+            "KST 날짜별 장부로 묶인다. env ``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_DAILY_BUDGET`` — "
+            "비우면(빈 문자열 포함) 코드 기본값."
+        ),
+    )
+    tourapi_gocamping_daily_budget: int | None = Field(
+        default=None,
+        ge=0,
+        le=1_000_000,
+        description=(
+            "고캠핑 서비스 하루 호출 상한(ADR-130, 기본 900). KST 날짜별 장부로 묶인다. "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_DAILY_BUDGET`` — 비우면(빈 문자열 포함) 코드 "
+            "기본값."
+        ),
+    )
+    tourapi_durunubi_daily_budget: int | None = Field(
+        default=None,
+        ge=0,
+        le=1_000_000,
+        description=(
+            "두루누비 서비스 하루 호출 상한(ADR-130, 기본 900). KST 날짜별 장부로 묶인다(GPX 파일 "
+            "내려받기는 data.go.kr 호출이 아니라 세지 않는다). "
+            "env ``KOR_TRAVEL_MAP_TOURAPI_DURUNUBI_DAILY_BUDGET`` — 비우면(빈 문자열 포함) 코드 "
+            "기본값."
+        ),
+    )
 
     @field_validator(
         "visitkorea_detail_common_daily_budget",
@@ -497,8 +585,10 @@ class KorTravelMapSettings(BaseSettings):
         "visitkorea_detail_common_festival_budget",
         "visitkorea_detail_intro_daily_budget",
         "visitkorea_detail_image_daily_budget",
-        "visitkorea_detail_pet_daily_budget",
         "visitkorea_detail_accessibility_daily_budget",
+        "tourapi_photo_gallery_daily_budget",
+        "tourapi_gocamping_daily_budget",
+        "tourapi_durunubi_daily_budget",
         mode="before",
     )
     @classmethod
@@ -524,6 +614,19 @@ class KorTravelMapSettings(BaseSettings):
             "국가유산 items 1 run 최대 record 수(#380) — detail이 1건당 1콜이라 "
             "과호출 방어(``mcst_max_items_per_dataset`` 패턴). "
             "env ``KOR_TRAVEL_MAP_KRHERITAGE_MAX_ITEMS_PER_RUN``."
+        ),
+    )
+    allow_unverified_heritage_images: bool = Field(
+        default=True,
+        description=(
+            "국가유산 장소 이미지를 공공누리 유형 미확인 상태로 담고 공개할지"
+            "(ADR-126 개정 2026-11-29, 소유자 결정 — **내부 테스트 단계 한정**). "
+            "켜면 적재가 이미지 목록(``SearchImageOpenapi``)을 장소마다 1콜 더 받아 "
+            "``visitor_info.unverified_images``에 담는다. 끄면 공개 상세가 즉시 그 목록을 "
+            "비우고(저장값은 그대로), 다음 국가유산 적재가 저장값에서도 지운다. "
+            "**정식 공개 전, 국가유산청 회신(``imageNuri`` 코드표·원본 URL 직접 표시 "
+            "허용)을 받기 전까지는 false로 둔다.** api·dagster 두 컨테이너가 같은 값을 "
+            "읽어야 한다. env ``KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES``."
         ),
     )
     mois_source_db_path: str | None = Field(
@@ -789,6 +892,38 @@ class KorTravelMapSettings(BaseSettings):
             "``KOR_TRAVEL_MAP_VALKEY_SOCKET_TIMEOUT_SECONDS``."
         ),
     )
+    # ── 표준데이터 공개 파일 신규 원천 kill switch(ADR-132) ──
+    # 기본은 켜짐이다. 끄면 그 적재 asset이 원천을 받기 전에 재시도 없는 실패로 멈춘다 — 기존
+    # Feature는 그대로 남는다(은퇴하지 않는다). 다시 켜면 다음 적재가 이어 받는다.
+    standard_city_parks_enabled: bool = Field(
+        default=True,
+        description=(
+            "전국도시공원정보표준데이터(15012890) 적재 kill switch. False면 "
+            "``feature_place_standard_city_parks`` asset이 원천을 받기 전에 멈춘다(기존 "
+            "Feature 보존). env ``KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED``."
+        ),
+    )
+    standard_rural_experience_villages_enabled: bool = Field(
+        default=True,
+        description=(
+            "전국농어촌체험휴양마을표준데이터(15013113) 적재 kill switch. False면 "
+            "``feature_place_standard_rural_experience_villages`` asset이 원천을 받기 전에 "
+            "멈춘다(기존 Feature 보존). env "
+            "``KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED``."
+        ),
+    )
+    standard_retire_max_absent_ratio: float = Field(
+        default=0.10,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "도시공원·체험마을 공개 파일 은퇴 가드(ADR-132). 직전에 활성이던 원천 entity "
+            "중 이번 snapshot에 없는 비율이 이 값을 넘거나, 활성 entity가 있던 제공기관"
+            "(``INSTT_NM``)이 통째로 빠지면 은퇴·적재 없이 멈춘다(fail-closed). 원천이 정말 "
+            "줄었음을 확인한 run 한 번만 올리고 되돌린다(1.0이면 두 검사 모두 끈다). env "
+            "``KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO``."
+        ),
+    )
     transport_price_history_enabled: bool = Field(
         default=False,
         description=(
@@ -808,6 +943,71 @@ class KorTravelMapSettings(BaseSettings):
             "가격 추이 프록시의 transport read 상한(초). 사용자 요청 경로라 적재 fetcher(30초)보다 "
             "짧다. 연결 수립은 ``kor_travel_transport_connect_timeout_seconds``를 따른다. "
             "env ``KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_TIMEOUT_SECONDS``."
+        ),
+    )
+
+    # ── 위키백과 보조 안내(ADR-131) — 내부 테스트 단계, 정식 공개 전 재검토 ──
+    # 기본값은 "소량 수동 실행"(schedule STOPPED) 단계에 맞춘다 — 근거는 ADR-131 §7.
+    wikipedia_enabled: bool = Field(
+        default=True,
+        description=(
+            "위키백과 보조 안내 kill switch. false면 공개 상세가 즉시 "
+            "``visitor_info_supplements=[]``를 내고(읽지 않음), Dagster job "
+            "``place_wikipedia_supplements``는 외부 호출 없이 판정·요약 행을 전부 지운다(관리자 "
+            "차단 목록은 남긴다). api와 Dagster code-server가 같은 값을 읽어야 한다. env "
+            "``KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED``."
+        ),
+    )
+    wikipedia_run_place_budget: int = Field(
+        default=1000,
+        ge=1,
+        le=100_000,
+        description=(
+            "job 한 번이 새로 판정하는 장소 수 상한(우선순위: 입력 지문 바뀜 → 두 번째 관측·재판정 "
+            "요청 → 규칙 판 바뀜 → 판정 없음(원천 소개문 없는 곳 먼저) → 오래된 미매칭). 매칭된 "
+            "문서의 신선도 확인은 이 예산과 따로 매 run 전부 한다. env "
+            "``KOR_TRAVEL_MAP_WIKIPEDIA_RUN_PLACE_BUDGET``."
+        ),
+    )
+    wikipedia_unmatched_recheck_days: int = Field(
+        default=180,
+        ge=1,
+        le=3650,
+        description=(
+            "미매칭·모호 판정을 다시 판정하는 주기(일). 매칭된 장소는 주기로 재판정하지 않는다 — "
+            "입력 지문·규칙 판이 바뀌거나 재판정 요청이 있을 때만, 문서 변화는 매 run 신선도 "
+            "확인이 맡는다. env ``KOR_TRAVEL_MAP_WIKIPEDIA_UNMATCHED_RECHECK_DAYS``."
+        ),
+    )
+    wikipedia_request_interval_seconds: float = Field(
+        default=0.5,
+        ge=0.2,
+        le=10.0,
+        description=(
+            "위키백과·Wikidata 호출 사이 최소 간격(초, 직렬 호출 — Wikimedia Robot policy의 "
+            "비인증 Action API 동시성 1·초당 5건 미만). 서버가 1초 넘게 걸린 호출 뒤에는 5초를 "
+            "쉰다. env ``KOR_TRAVEL_MAP_WIKIPEDIA_REQUEST_INTERVAL_SECONDS``."
+        ),
+    )
+    wikipedia_revision_settle_hours: int = Field(
+        default=48,
+        ge=24,
+        le=72,
+        description=(
+            "이 시간보다 어린 개정판(편집)은 받지 않는다(반달리즘 회피 — 그동안 이전 요약을 "
+            "유지한다). 넘겨주기 전환도 이만큼 지난 뒤에 반영한다. env "
+            "``KOR_TRAVEL_MAP_WIKIPEDIA_REVISION_SETTLE_HOURS``."
+        ),
+    )
+    wikipedia_user_agent: str = Field(
+        default_factory=_default_wikimedia_user_agent,
+        min_length=10,
+        max_length=200,
+        description=(
+            "Wikimedia 호출 User-Agent(Wikimedia User-Agent policy). 기본값은 일반 클라이언트 "
+            "이름·판과 공개 저장소 URL이다. 이메일·개인 이름은 넣지 않는다(``@``가 있으면 "
+            "거부). Wikipedia-API가 뒤에 자기 이름을 덧붙인다. env "
+            "``KOR_TRAVEL_MAP_WIKIPEDIA_USER_AGENT``."
         ),
     )
 
@@ -836,6 +1036,18 @@ class KorTravelMapSettings(BaseSettings):
             "휴게소 유가 상태 job 상류 경고 기준(초). 기본 9시간 = transport 휴게소 유가 수집 "
             "주기(4시간) 두 번 + 수집 소요. 상한은 읽기 stale 기준 48시간. "
             "env ``KOR_TRAVEL_MAP_TRANSPORT_STATE_REST_AREA_FUEL_PRICES_ALERT_AFTER_SECONDS``."
+        ),
+    )
+    transport_state_rest_area_fuel_join_min_rate: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "휴게소 유가 ↔ 휴게소 연결 비율의 경보 하한(ADR-136). 유가 행 중 휴게소에 붙는 행의 "
+            "비율이 이보다 낮거나 0건이면 휴게소 유가 상태 job이 빨갛게 끝나고(값은 교체한다) "
+            "서비스 응답의 join.status가 degraded·unavailable이다. 2026-12-02 운영 실측 0.98. "
+            "적재 때 세대 meta에 함께 적혀 API도 같은 기준으로 판정한다. "
+            "env ``KOR_TRAVEL_MAP_TRANSPORT_STATE_REST_AREA_FUEL_JOIN_MIN_RATE``."
         ),
     )
     transport_state_highway_incidents_alert_after_seconds: int = Field(

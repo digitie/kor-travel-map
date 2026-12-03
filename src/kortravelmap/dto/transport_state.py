@@ -25,6 +25,7 @@ __all__ = [
     "FuelStationState",
     "HighwayIncidentState",
     "RestAreaFoodState",
+    "RestAreaFuelLinkState",
     "RestAreaFuelPriceState",
     "RestAreaMenuItemState",
     "RestAreaState",
@@ -104,6 +105,41 @@ class FuelStationState(_StateModel):
     )
 
 
+class RestAreaFuelLinkState(_StateModel):
+    """휴게소 하나와 휴게소 주유소(유가)의 연결.
+
+    ADR-136, ``providers.rest_area_food.link_rest_area_fuel``.
+
+    연결 키는 한국도로공사 0615 표준 코드다(유가 export ``service_area_code2``와 같다).
+    """
+
+    method: Literal[
+        "name_route_code",
+        "name_only",
+        "name_prefix_route_code",
+        "ambiguous",
+        "route_conflict",
+        "shared_station",
+        "no_match",
+    ] = Field(
+        description=(
+            "name_route_code·name_only·name_prefix_route_code는 자동 연결이다. "
+            "나머지는 붙이지 않고 관리자 검토 목록(/v1/ops/rest-area-food/review)에 "
+            "남는다."
+        )
+    )
+    confidence: float = Field(ge=0.0, le=1.0)
+    station_codes: list[str] = Field(
+        description=(
+            "자동으로 붙이는 주유소 표준 코드(6자리). 양방향 휴게소는 방향마다 "
+            "하나씩 둘 이상일 수 있다. 유가가 지금 없는 코드도 있다."
+        )
+    )
+    candidates: list[str] = Field(
+        default_factory=list, description="붙이지 않은 검토 후보 표준 코드."
+    )
+
+
 class RestAreaState(_StateModel):
     """고속도로 휴게소 1곳."""
 
@@ -113,7 +149,12 @@ class RestAreaState(_StateModel):
     marker_icon: str
     marker_color: str
     name: str
-    natural_key: str = Field(description="``name::route_name::direction``(strip→lower).")
+    natural_key: str = Field(
+        description=(
+            "``name::route_name::direction``(각 strip→lower) — kor-travel-transport 휴게소 "
+            "키와 같다(ADR-136). 원천이 노선·방향을 비워 주는 동안은 ``강릉(강릉)::::``이다."
+        )
+    )
     route_name: str | None = None
     direction: str | None = None
     coord: StateCoordinate | None
@@ -122,6 +163,10 @@ class RestAreaState(_StateModel):
     has_gas_station: bool | None = None
     has_lpg_station: bool | None = None
     has_ev_charger: bool | None = None
+    fuel_link: RestAreaFuelLinkState | None = Field(
+        default=None,
+        description="휴게소 주유소 연결(ADR-136). 휴게소 먹거리 export를 받지 못한 옛 값이면 null.",
+    )
 
 
 class RestAreaMenuItemState(_StateModel):
@@ -201,11 +246,16 @@ class RestAreaFuelPriceState(_StateModel):
 
     feature_id: str
     kind: Literal["price"] = "price"
-    service_area_code: str
+    service_area_code: str = Field(description="유가 원천의 휴게소 코드(B 코드). 이 값의 자연키.")
     service_area_name: str | None = None
-    match_key: str | None = Field(
-        description="휴게소 ``natural_key``와 같은 규칙으로 정규화한 매칭 키. 이름이 없으면 null."
+    std_rest_code: str | None = Field(
+        default=None,
+        description=(
+            "한국도로공사 0615 표준 코드(원천 serviceAreaCode2). 휴게소 연결 키 — "
+            "RestAreaFuelLinkState.station_codes와 맞춘다(ADR-136)."
+        ),
     )
+    route_code: str | None = None
     route_name: str | None = None
     direction: str | None = None
     oil_company: str | None = None

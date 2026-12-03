@@ -44,6 +44,7 @@ from ._definitions import (
     PlaceCategoryTier1Code,
     category_label,
     category_path,
+    category_subtree_prefix,
     format_category_tree,
     get_category,
     is_known_category_code,
@@ -94,6 +95,7 @@ __all__ = [
     # helper
     "get_category",
     "is_known_category_code",
+    "category_subtree_prefix",
     "iter_categories",
     "category_path",
     "category_label",

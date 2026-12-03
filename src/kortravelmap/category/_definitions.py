@@ -22,6 +22,9 @@ sync)를 **ADR-023**에 따라 본 라이브러리(``kortravelmap.category``)로
 여객선이 닿는 항구·여객터미널을 이름으로 찾게 하려고(ADR-120, kor-travel-transport
 항구 기준정보) ``TRANSPORT_FERRY_TERMINAL = "06060000"``을 추가한다.
 
+농어촌체험휴양마을(전국농어촌체험휴양마을표준데이터, ADR-132)을 체험 활동지로 찾게 하려고
+``TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE = "01080600"``을 추가한다.
+
 place category code는 ``AABBCCDD`` 형식이다.
 
 * ``AA``: Tier 1
@@ -134,6 +137,7 @@ class PlaceCategoryCode(StrEnum):
     TOURISM_ACTIVITY_CRUISE = "01080300"
     TOURISM_ACTIVITY_LEISURE_SPORTS = "01080400"
     TOURISM_ACTIVITY_TREKKING = "01080500"
+    TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE = "01080600"
     TOURISM_EVENT = "01090000"
     FOOD = "02000000"
     FOOD_RESTAURANT = "02010000"
@@ -973,6 +977,16 @@ PLACE_CATEGORY_DEFINITIONS: Final[tuple[PlaceCategory, ...]] = tuple(
                 3,
                 PlaceCategoryCode.TOURISM_ACTIVITY,
                 85,
+            ),
+            _category(
+                PlaceCategoryCode.TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE,
+                "관광",
+                "액티비티",
+                "농어촌체험마을",
+                None,
+                3,
+                PlaceCategoryCode.TOURISM_ACTIVITY,
+                86,
             ),
             _category(
                 PlaceCategoryCode.TOURISM_EVENT,
@@ -1888,6 +1902,7 @@ PLACE_CATEGORY_MAPBOX_MAKI_ICONS: Final[dict[str, str]] = {
     PlaceCategoryCode.TOURISM_ACTIVITY_CRUISE.value: "ferry",
     PlaceCategoryCode.TOURISM_ACTIVITY_LEISURE_SPORTS.value: "pitch",
     PlaceCategoryCode.TOURISM_ACTIVITY_TREKKING.value: "park",
+    PlaceCategoryCode.TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE.value: "village",
     PlaceCategoryCode.TOURISM_EVENT.value: "star",
     PlaceCategoryCode.FOOD.value: "restaurant",
     PlaceCategoryCode.FOOD_RESTAURANT.value: "restaurant",
@@ -2009,6 +2024,30 @@ def is_known_category_code(code: str | PlaceCategoryCode) -> bool:
 
     text_code = code.value if isinstance(code, PlaceCategoryCode) else str(code)
     return text_code in PLACE_CATEGORY_BY_CODE
+
+
+def category_subtree_prefix(code: str | PlaceCategoryCode) -> str:
+    """``code``와 그 하위 분류 전체가 공유하는 접두(``code[:2*depth]``)를 돌려준다(ADR-134).
+
+    ``02010000`` → ``0201``, ``01000000`` → ``01``. 저장된 분류가 이 접두로 시작하면 ``code``의
+    하위 분류다(카탈로그 밖 코드 포함 — 코드 체계 ``AABBCCDD`` 자체로 판정한다). 깊이는 카탈로그
+    에서 읽는다. 활성·비활성을 가리지 않는다.
+
+    예외:
+        ValueError: 카탈로그에 없는 코드이거나 깊이 0(``00000000`` 미분류) 코드일 때. 깊이 0의
+            "하위 분류 전체"는 정의되지 않는다.
+
+    검색 순위·지역 검색의 private ``_category_prefix`` 두 개와 깊이 1 이상에서 같은 값을 낸다
+    (``tests/unit/test_feature_match.py``가 카탈로그를 순회해 고정한다).
+    """
+
+    text_code = code.value if isinstance(code, PlaceCategoryCode) else str(code)
+    category = PLACE_CATEGORY_BY_CODE.get(text_code)
+    if category is None:
+        raise ValueError(f"unknown category code: {text_code!r}")
+    if category.depth < 1:
+        raise ValueError(f"category code has no subtree (depth 0): {text_code!r}")
+    return category.code[: 2 * category.depth]
 
 
 def mapbox_maki_icon_for_category(code: str | PlaceCategoryCode) -> str:

@@ -47,3 +47,13 @@ psycopg2-binary==2.9.13
 asyncpg==0.31.0
 # Valkey(Redis 호환) client — ADR-114 transport·weather 상태 저장소. Map만 쓴다.
 redis==7.4.1
+# 위키백과 공개 client — ADR-131(Map Dagster만 쓴다). 이 판은 httpx·tenacity·click을 정확히(==)
+# 요구한다 — 그 셋을 여기에도 적어 CI와 이미지가 같은 버전을 설치하게 한다(라이브러리를 올릴 때
+# 그 셋도 함께 옮긴다. click은 Dagster CLI도 쓰므로 Dagster 범위 안인지 함께 본다).
+wikipedia-api==0.16.0
+httpx==0.28.1
+tenacity==9.1.4
+click==8.5.0
+# 서울 열린데이터광장 client `seoulgokr`(providers extra)의 XML 파서 — 라이브러리 선언은
+# `>=0.7,<1.0`이다. 인증 실패가 `json` 요청에도 XML로 오므로 실제 경로에서 쓰인다.
+defusedxml==0.7.1

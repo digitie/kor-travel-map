@@ -11,6 +11,21 @@
             "max_rps"
           ]
         },
+        "datagokr._schema_drift.FieldTable": {
+          "external_bases": [],
+          "members": [
+            "expected",
+            "identity",
+            "known",
+            "verified"
+          ]
+        },
+        "datagokr._schema_drift.SchemaDriftWarning": {
+          "external_bases": [
+            "UserWarning"
+          ],
+          "members": []
+        },
         "datagokr.catalog.ApiCatalogEntry": {
           "external_bases": [],
           "members": [
@@ -116,6 +131,12 @@
           ],
           "members": []
         },
+        "datagokr.exceptions.SchemaDriftError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
         "datagokr.exceptions.TransportError": {
           "external_bases": [
             "Exception"
@@ -194,6 +215,34 @@
             "page_no",
             "total_count",
             "total_pages"
+          ]
+        },
+        "datagokr.models.PublicCityPark": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "amsmt_fclty",
+            "appn_ntfc_date",
+            "cltr_fclty",
+            "cnvnnc_fclty",
+            "etc_fclty",
+            "institution_nm",
+            "instt_code",
+            "instt_nm",
+            "latitude",
+            "lnmadr",
+            "longitude",
+            "manage_no",
+            "model_config",
+            "mvm_fclty",
+            "park_ar",
+            "park_nm",
+            "park_se",
+            "phone_number",
+            "raw",
+            "rdnmadr",
+            "reference_date"
           ]
         },
         "datagokr.models.PublicCulturalFestival": {
@@ -310,6 +359,61 @@
             "weekday_oper_open_hhmm"
           ]
         },
+        "datagokr.models.PublicRecreationForest": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "aceptnc_co",
+            "admfee",
+            "ctprvn_nm",
+            "homepage_url",
+            "institution_nm",
+            "instt_code",
+            "instt_nm",
+            "latitude",
+            "longitude",
+            "main_fclty_nm",
+            "model_config",
+            "raw",
+            "rcrfrst_ar",
+            "rcrfrst_nm",
+            "rcrfrst_type",
+            "rdnmadr",
+            "reference_date",
+            "stayng_posbl_yn",
+            "telephone_number"
+          ]
+        },
+        "datagokr.models.PublicRuralExperienceVillage": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "appn_date",
+            "ctprvn_nm",
+            "exprn_ar",
+            "exprn_cn",
+            "exprn_pic_url",
+            "exprn_se",
+            "exprn_vilage_nm",
+            "hold_fclty",
+            "homepage_url",
+            "institution_nm",
+            "instt_code",
+            "instt_nm",
+            "latitude",
+            "lnmadr",
+            "longitude",
+            "model_config",
+            "phone_number",
+            "raw",
+            "rdnmadr",
+            "reference_date",
+            "rprsntv_nm",
+            "signgu_nm"
+          ]
+        },
         "datagokr.models.PublicSpecialStreet": {
           "external_bases": [
             "BaseModel"
@@ -345,6 +449,7 @@
             "hospitality_fclty",
             "institution_nm",
             "instt_code",
+            "instt_nm",
             "latitude",
             "lnmadr",
             "longitude",
@@ -622,6 +727,18 @@
             "total_pages"
           ]
         },
+        "datagokr.services.standard.CityParkService": {
+          "external_bases": [
+            "Generic"
+          ],
+          "members": [
+            "iter_all",
+            "iter_file_all",
+            "iter_file_pages",
+            "iter_pages",
+            "list"
+          ]
+        },
         "datagokr.services.standard.CulturalFestivalService": {
           "external_bases": [
             "Generic"
@@ -645,6 +762,30 @@
           ]
         },
         "datagokr.services.standard.ParkingLotService": {
+          "external_bases": [
+            "Generic"
+          ],
+          "members": [
+            "iter_all",
+            "iter_file_all",
+            "iter_file_pages",
+            "iter_pages",
+            "list"
+          ]
+        },
+        "datagokr.services.standard.RecreationForestService": {
+          "external_bases": [
+            "Generic"
+          ],
+          "members": [
+            "iter_all",
+            "iter_file_all",
+            "iter_file_pages",
+            "iter_pages",
+            "list"
+          ]
+        },
+        "datagokr.services.standard.RuralExperienceVillageService": {
           "external_bases": [
             "Generic"
           ],
@@ -727,6 +868,7 @@
           "external_bases": [],
           "members": [
             "dataset_id",
+            "optional_fields",
             "required_columns",
             "table_name"
           ]
@@ -749,10 +891,18 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "615093261b4964eac4f522af174f8450b9b7c59d"
+      "pinned_sha": "36df1618aefe3acb561fc6ddbee1dc8ac3803a22"
     },
     "python-khoa-api": {
       "classes": {
+        "khoa._drift.SourceField": {
+          "external_bases": [],
+          "members": [
+            "aliases",
+            "source",
+            "verified"
+          ]
+        },
         "khoa._http.KhoaHttp": {
           "external_bases": [],
           "members": [
@@ -893,6 +1043,18 @@
         "khoa.exceptions.KhoaRequestError": {
           "external_bases": [
             "Exception"
+          ],
+          "members": []
+        },
+        "khoa.exceptions.KhoaSchemaDriftError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
+        "khoa.exceptions.KhoaSchemaDriftWarning": {
+          "external_bases": [
+            "UserWarning"
           ],
           "members": []
         },
@@ -1271,7 +1433,7 @@
         }
       },
       "package": "khoa",
-      "pinned_sha": "38a2b74aabc1c077ebd2e1aa5ad3b2a70ffc8dd5"
+      "pinned_sha": "008f65ef3b9bf9bcee254c99f5227d85b1a0505d"
     },
     "python-knps-api": {
       "classes": {
@@ -1405,6 +1567,14 @@
             "metadata"
           ]
         },
+        "knps.exceptions.KnpsSchemaDriftError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": [
+            "metadata"
+          ]
+        },
         "knps.exceptions.KnpsServerError": {
           "external_bases": [
             "Exception"
@@ -1449,7 +1619,8 @@
             "Protocol"
           ],
           "members": [
-            "config"
+            "config",
+            "schema_drift"
           ]
         },
         "knps.models.CatalogEntry": {
@@ -1641,15 +1812,35 @@
         "knps.records.HeaderIndex": {
           "external_bases": [],
           "members": [
+            "has",
             "lookup"
+          ]
+        },
+        "knps.records.SourceField": {
+          "external_bases": [],
+          "members": [
+            "aliases",
+            "codes",
+            "names",
+            "source",
+            "verified"
           ]
         }
       },
       "package": "knps",
-      "pinned_sha": "59fb5b0a1d21ecff182b203ad60fb9372e771729"
+      "pinned_sha": "7bf5a3f91424fe0b4730cc930c273434d2677c13"
     },
     "python-krforest-api": {
       "classes": {
+        "krforest._drift.SourceField": {
+          "external_bases": [],
+          "members": [
+            "aliases",
+            "identity",
+            "source",
+            "verified"
+          ]
+        },
         "krforest._http.AsyncSessionLike": {
           "external_bases": [
             "Protocol"
@@ -1837,6 +2028,14 @@
           ]
         },
         "krforest.exceptions.ForestRequestError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": [
+            "metadata"
+          ]
+        },
+        "krforest.exceptions.ForestSchemaDriftError": {
           "external_bases": [
             "Exception"
           ],
@@ -2212,10 +2411,18 @@
         }
       },
       "package": "krforest",
-      "pinned_sha": "70814c9f21532b931151a0a667cb94a2afa13dd8"
+      "pinned_sha": "b9435e09863a3ad16bb0c0465a09ee720ae00530"
     },
     "python-krheritage-api": {
       "classes": {
+        "krheritage._drift.SourceField": {
+          "external_bases": [],
+          "members": [
+            "aliases",
+            "source",
+            "verified"
+          ]
+        },
         "krheritage._ratelimit.AsyncTokenBucket": {
           "external_bases": [],
           "members": [
@@ -2454,6 +2661,12 @@
           ],
           "members": []
         },
+        "krheritage.exceptions.SchemaDriftError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": []
+        },
         "krheritage.exceptions.TransportError": {
           "external_bases": [
             "Exception"
@@ -2558,6 +2771,7 @@
             "designated_at",
             "domain",
             "image_url",
+            "images",
             "key",
             "latitude",
             "license",
@@ -2627,6 +2841,18 @@
             "model_config",
             "raw",
             "title"
+          ]
+        },
+        "krheritage.models.media.HeritageImage": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "description",
+            "image_nuri",
+            "image_url",
+            "model_config",
+            "sn"
           ]
         },
         "krheritage.models.media.MediaImage": {
@@ -2721,6 +2947,7 @@
             "by_month",
             "iter_months",
             "list",
+            "schema_drift",
             "transport"
           ]
         },
@@ -2741,6 +2968,7 @@
           "external_bases": [],
           "members": [
             "details",
+            "images",
             "iter_all_details",
             "search"
           ]
@@ -2767,9 +2995,11 @@
             "api_key",
             "base_url",
             "details",
+            "images",
             "iter_all_details",
             "iter_pages",
             "list",
+            "schema_drift",
             "transport"
           ]
         },
@@ -2803,7 +3033,7 @@
         }
       },
       "package": "krheritage",
-      "pinned_sha": "e1b346f70dd90f68247776fe14ad39b0a90db763"
+      "pinned_sha": "cd5f90a6351468955f02eafaff668c87510c2a0a"
     },
     "python-mois-api": {
       "classes": {
@@ -2837,6 +3067,19 @@
             "acquire",
             "capacity",
             "max_rps"
+          ]
+        },
+        "mois._schema.ValueFormatTracker": {
+          "external_bases": [],
+          "members": [
+            "finish",
+            "headers",
+            "mode",
+            "observe",
+            "parsed",
+            "seen",
+            "source",
+            "verified"
           ]
         },
         "mois.client.MoisClient": {
@@ -3118,6 +3361,20 @@
           "external_bases": [
             "Exception",
             "ValueError"
+          ],
+          "members": []
+        },
+        "mois.exceptions.MoisSchemaDriftError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": [
+            "retryable"
+          ]
+        },
+        "mois.exceptions.MoisSchemaDriftWarning": {
+          "external_bases": [
+            "UserWarning"
           ],
           "members": []
         },
@@ -3475,7 +3732,7 @@
         }
       },
       "package": "mois",
-      "pinned_sha": "3cdee09eb753edbdaf91c28a955e2c6ddd72ec17"
+      "pinned_sha": "2fccbe27cf862ff1bdb151064b1e1e0b9c232e1b"
     },
     "python-visitkorea-api": {
       "classes": {
@@ -3486,6 +3743,19 @@
             "env_names",
             "key",
             "label"
+          ]
+        },
+        "visitkorea._drift.RowSchema": {
+          "external_bases": [],
+          "members": [
+            "as_unverified",
+            "fields",
+            "first",
+            "is_verified",
+            "optional",
+            "unverified",
+            "verified",
+            "with_optional"
           ]
         },
         "visitkorea._http.ResponseLike": {
@@ -3595,6 +3865,29 @@
             "handle_endtag",
             "handle_startendtag",
             "handle_starttag"
+          ]
+        },
+        "visitkorea.durunubi.DurunubiGpxPoint": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "ele",
+            "lat",
+            "lon",
+            "model_config"
+          ]
+        },
+        "visitkorea.durunubi.DurunubiGpxTrack": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "model_config",
+            "name",
+            "point_count",
+            "segments",
+            "source_url"
           ]
         },
         "visitkorea.enums.AreaCode": {
@@ -3750,6 +4043,22 @@
           "members": [
             "metadata"
           ]
+        },
+        "visitkorea.exceptions.TourApiSchemaDriftError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": [
+            "MAX_UNKNOWN_KEYS",
+            "metadata",
+            "retryable"
+          ]
+        },
+        "visitkorea.exceptions.TourApiSchemaDriftWarning": {
+          "external_bases": [
+            "UserWarning"
+          ],
+          "members": []
         },
         "visitkorea.exceptions.TourApiServerError": {
           "external_bases": [
@@ -4085,18 +4394,24 @@
             "BaseModel"
           ],
           "members": [
+            "brd_div",
             "contents",
             "course_idx",
+            "created_time",
+            "cycle",
             "distance",
             "gpx_path",
             "level",
             "model_config",
+            "modified_time",
             "name",
             "raw",
             "required_time",
             "route_idx",
             "sigun",
-            "summary"
+            "summary",
+            "tour_info",
+            "traveler_info"
           ]
         },
         "visitkorea.service_models.GoCampingItem": {
@@ -4160,6 +4475,24 @@
             "title"
           ]
         },
+        "visitkorea.service_models.PhotoGalleryItem": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "created_time",
+            "gallery_content_id",
+            "model_config",
+            "modified_time",
+            "photographer",
+            "photography_location",
+            "photography_month",
+            "raw",
+            "search_keyword",
+            "title",
+            "web_image_url"
+          ]
+        },
         "visitkorea.service_models.WellnessTourItem": {
           "external_bases": [
             "BaseModel"
@@ -4208,11 +4541,12 @@
         }
       },
       "package": "visitkorea",
-      "pinned_sha": "151ef90f07842863b986048a98a66a75d8e9d63d"
+      "pinned_sha": "7a6f9c8a202d95dce7086c7242a1854eac0216d2"
     }
   },
   "providers_without_protocols": {
-    "python-mcst-api": "``providers/mcst.py``는 typed 모델이 아니라 CSV row(``Mapping[str, Any]``)를 받는다. 결박할 ``Protocol``이 없으므로 표면 대조 대상이 아니다 — 이 경계의 취약점은 모델 속성이 아니라 CSV 컬럼 이름이다."
+    "python-mcst-api": "``providers/mcst.py``는 typed 모델이 아니라 CSV row(``Mapping[str, Any]``)를 받는다. 결박할 ``Protocol``이 없으므로 표면 대조 대상이 아니다 — 이 경계의 취약점은 모델 속성이 아니라 CSV 컬럼 이름이다.",
+    "seoulgokr": "서울 책방 fetcher는 typed ``SeoulBookstore``의 속성이 아니라 ``raw`` 원천 행(``Mapping[str, Any]``)을 ``providers/datagokr_file_data.py`` dialect로 넘긴다. 결박할 ``Protocol``이 없다 — 열 누락은 라이브러리의 ``SeoulBookstoreSchemaError``가 거절한다."
   },
   "version": 1
 }

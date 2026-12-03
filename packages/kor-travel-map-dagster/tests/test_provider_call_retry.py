@@ -22,11 +22,11 @@ from pydantic import SecretStr
 from kortravelmap.dagster import provider_fetchers, upstream_retry
 from kortravelmap.dagster.provider_fetchers import (
     fetch_kor_travel_concierge_youtube_features,
+    fetch_krforest_landslide_forecast_issues,
     fetch_krforest_recreation_forests,
     fetch_krheritage_events,
     fetch_krheritage_items,
     fetch_mcst_culture_records,
-    fetch_seoul_open_data_bookstores,
     fetch_standard_special_streets,
     provider_call_retry_budget,
 )
@@ -397,7 +397,7 @@ async def test_paginated_retries_are_counted_in_the_request_numerator(
 
     class _Client:
         def __init__(self, **_kwargs: Any) -> None:
-            self.travel = SimpleNamespace(standard_recreation_forests=_endpoint)
+            self.safety = SimpleNamespace(landslide_forecast_issues=_endpoint)
 
         async def aclose(self) -> None:
             return None
@@ -408,7 +408,7 @@ async def test_paginated_retries_are_counted_in_the_request_numerator(
     monkeypatch.setitem(sys.modules, "krforest", module)
 
     with counting_upstream_requests():
-        records = await _collect(fetch_krforest_recreation_forests(_settings()))
+        records = await _collect(fetch_krforest_landslide_forecast_issues(_settings()))
         observed = observed_upstream_requests()
 
     assert records == ["a", "b"]
@@ -545,7 +545,12 @@ async def test_krheritage_items_retries_a_single_detail(
     monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
 ) -> None:
     client_type = _install_krheritage(monkeypatch, detail_errors=[httpx.ReadTimeout("slow")])
-    records = await _collect(fetch_krheritage_items(_settings(krheritage_kind_codes="11")))
+    # 이미지 목록(ADR-126 개정)은 끄고 상세 재시도만 본다(이미지 호출은 test_provider_fetchers).
+    records = await _collect(
+        fetch_krheritage_items(
+            _settings(krheritage_kind_codes="11", allow_unverified_heritage_images=False)
+        )
+    )
 
     assert records == ["11/0000/11", "11/0001/11", "11/0002/11"]
     assert client_type.instances[0].detail_calls == 4
@@ -575,7 +580,7 @@ async def test_krforest_retries_one_page_of_a_paged_dataset(
 
     class _Client:
         def __init__(self, **_kwargs: Any) -> None:
-            self.travel = SimpleNamespace(standard_recreation_forests=_endpoint)
+            self.safety = SimpleNamespace(landslide_forecast_issues=_endpoint)
 
         async def aclose(self) -> None:
             return None
@@ -585,7 +590,7 @@ async def test_krforest_retries_one_page_of_a_paged_dataset(
     module.__dict__["ForestNoDataError"] = type("ForestNoDataError", (Exception,), {})
     monkeypatch.setitem(sys.modules, "krforest", module)
 
-    records = await _collect(fetch_krforest_recreation_forests(_settings()))
+    records = await _collect(fetch_krforest_landslide_forecast_issues(_settings()))
 
     assert calls == [1, 2, 2]
     assert len(records) == 1002
@@ -593,8 +598,16 @@ async def test_krforest_retries_one_page_of_a_paged_dataset(
     assert len(sleeps) == 1
 
 
+@pytest.mark.parametrize(
+    ("fetch", "attr"),
+    [
+        (fetch_standard_special_streets, "special_street"),
+        # 휴양림도 같은 공개 파일 경로·같은 재시도 단위(파일 하나)다(2026-12-02).
+        (fetch_krforest_recreation_forests, "recreation_forest"),
+    ],
+)
 async def test_standard_file_is_reread_whole_without_duplicate_rows(
-    monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
+    monkeypatch: pytest.MonkeyPatch, sleeps: list[float], fetch: Any, attr: str
 ) -> None:
     class _FileService:
         def __init__(self) -> None:
@@ -611,7 +624,7 @@ async def test_standard_file_is_reread_whole_without_duplicate_rows(
 
     class _Client:
         def __init__(self, **_kwargs: Any) -> None:
-            self.special_street = service
+            setattr(self, attr, service)
 
         async def aclose(self) -> None:
             return None
@@ -620,7 +633,7 @@ async def test_standard_file_is_reread_whole_without_duplicate_rows(
     module.__dict__["DataGoKrClient"] = _Client
     monkeypatch.setitem(sys.modules, "datagokr", module)
 
-    records = await _collect(fetch_standard_special_streets(_settings()))
+    records = await _collect(fetch(_settings()))
 
     assert records == ["a", "b", "c", "d"]
     assert service.reads == 2
@@ -645,44 +658,27 @@ def _mock_async_client(
     return seen
 
 
-async def test_seoul_bookstores_retry_a_503_page_without_leaking_the_key(
-    monkeypatch: pytest.MonkeyPatch, sleeps: list[float], caplog: pytest.LogCaptureFixture
-) -> None:
-    def _respond(_request: httpx.Request, count: int) -> httpx.Response:
-        if count == 1:
-            return httpx.Response(503)
-        return httpx.Response(
-            200,
-            json={
-                "TbSlibBookstoreInfo": {
-                    "list_total_count": 2,
-                    "RESULT": {"CODE": "INFO-000"},
-                    "row": [{"id": 1}, {"id": 2}],
-                }
-            },
-        )
+def test_seoulgokr_failures_are_classified_by_status_then_type() -> None:
+    """``python-seoulgokr-api`` 예외 분류 — 서울 책방 fetcher의 Map 경계 재시도 판정.
 
-    seen = _mock_async_client(monkeypatch, _respond)
-    settings = KorTravelMapSettings(seoul_open_data_api_key=SecretStr("sekret-key"))
+    전 구간(MockTransport 위 실제 client)은 ``test_seoul_open_data_fetcher.py``가 센다.
+    여기는 판정 규칙만: 연결 실패(``status_code=0``)는 타입 선언으로 일시 오류이고, 상태가
+    실리면 상태 규칙이 먼저이며, 200 안의 오류 코드는 lib의 ``retryable``을 따르고, drift·
+    스냅샷 불일치(파싱 계열)는 다시 부르지 않는다.
+    """
 
-    rows = await _collect(fetch_seoul_open_data_bookstores(settings))
+    http_error = _provider_error("seoulgokr.errors", "SeoulHttpError")
+    rate_limit = _provider_error("seoulgokr.errors", "SeoulRateLimitError")
+    upstream = _provider_error("seoulgokr.errors", "SeoulUpstreamError")
+    drift = _provider_error("seoulgokr.errors", "SeoulBookstoreSchemaError")
 
-    assert rows == [{"id": 1}, {"id": 2}]
-    assert len(seen) == 2
-    assert len(sleeps) == 1
-    assert "sekret-key" not in caplog.text
-
-
-async def test_seoul_bookstores_do_not_retry_a_404(
-    monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
-) -> None:
-    seen = _mock_async_client(monkeypatch, lambda _r, _c: httpx.Response(404))
-    settings = KorTravelMapSettings(seoul_open_data_api_key=SecretStr("k"))
-
-    with pytest.raises(provider_fetchers.SeoulOpenDataError, match="HTTP 404"):
-        await _collect(fetch_seoul_open_data_bookstores(settings))
-    assert len(seen) == 1
-    assert sleeps == []
+    assert is_transient_upstream_failure(http_error("network", status_code=0))
+    assert not is_transient_upstream_failure(http_error("gone", status_code=404))
+    assert not is_transient_upstream_failure(http_error("too big", status_code=413))
+    assert is_transient_upstream_failure(rate_limit("busy", status_code=503))
+    assert not is_transient_upstream_failure(upstream("ERROR-310", retryable=False))
+    assert is_transient_upstream_failure(upstream("ERROR-500", retryable=True))
+    assert not is_transient_upstream_failure(drift("missing ADRES"))
 
 
 async def test_concierge_export_retries_one_page(

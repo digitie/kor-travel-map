@@ -5,15 +5,15 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "324e1e749bd78d4d23dd19719172e09a83734d1b81fa78fefabc87eeecd75897"
+      "sha256": "537ac006b1ff7b1b428c0ee36b47e052aa954eb66a661e56b8d99775d6b05614"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "bcc05c775483b1da60a5275cf93fba317658f0209469c1b54330d1b92b49b63a"
+      "sha256": "96aa1522537ac10011edec35da18e0ce6c48f543abdeb52066be5b2bb900a9d7"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "c75e0c54f7052dbe69e5f0bbcbfdf68156551795b04dbc7440ad4ace528cde0c"
+      "sha256": "1da81cc1c8daa2cba8d21f0957e83b65e1207623a00e29c1e8e46bf786ac149e"
     }
   },
   "revisions": [
@@ -251,6 +251,66 @@
       "date": "2026-11-27",
       "task": "ADR-126 place 방문 안내",
       "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}` 응답에 선택 필드 `visitor_info`(`PlaceVisitorInfo` — 이용시간·휴무·주차·요금·소개·이미지별 공공누리 라이선스·무장애·반려동물)와 스키마 6개(`PlaceVisitorInfo`·`PlaceImage`·`ContentLicense`·`PlaceFee`·`AccessibilityNote`·`PetPolicy`)를 더했다. 같은 값은 `detail.facility_info`에 다시 싣지 않는다. TourAPI 축제(event)도 저장값을 바꾸지 않고 payload의 소개·대표 이미지를 같은 필드로 투영하고, event ETag에 투영 판 digest를 섞는다(2/2). PinVi user 재vendor 대상이다."
+    },
+    {
+      "date": "2026-11-29",
+      "task": "ADR-126 방문 안내 후속(잘림 표시·신선도·override)",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo`에 additive 선택 필드 `truncated_fields`(상한에서 잘린 원문 칸 — enum)와 `freshness`(`VisitorInfoFreshness[]` — TourAPI 상세 묶음별 받은 날·원천 수정 시각·낡음)와 스키마 1개(`VisitorInfoFreshness`)를 더했다. 기존 필드·의미 불변. PinVi user+admin(pair) 재vendor 대상이다. 배포 순서(선행 조건): Map 머지 → PinVi 재vendor PR(user·admin 스냅샷 + 핀 + `scripts/generate_m05_pair_contract.py --write`) 머지 → 회전(squash 커밋). 대상은 user+admin(pair) — admin·full `ecefd069…`, user `7dba026e…`."
+    },
+    {
+      "date": "2026-11-29",
+      "task": "ADR-126 개정 — 국가유산 유형 미확인 이미지(내부 테스트 단계)",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo`에 선택 목록 `unverified_images`(`UnverifiedPlaceImage` — 원본 URL·이름·출처·원천 코드 `source_license_code`(국가유산 `imageNuri` 원값)·`derivatives_allowed`/`commercial_allowed` 상수 false)와 스키마 1개를 더했고, `VisitorInfoTextField`(`truncated_fields`) enum에 `unverified_images`를 더했다. 공공누리 유형이 확인된 `images`와 섞지 않는다(그 목록의 불변식 유지 — 모르는 소비자는 새 필드를 무시해 그리지 않는다). 운영 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`(기본 true, 소유자 결정 2026-11-29)를 끄면 공개 상세가 즉시 빈 목록을 내고 place ETag에 감춤 투영 판 digest를 섞는다. 기존 경로·필드·query 불변(additive). PinVi user·admin 재vendor 대상이다."
+    },
+    {
+      "date": "2026-11-30",
+      "task": "ADR-126 개정 — TourAPI 반려동물 op 제거(소유자 결정)",
+      "change": "baseline sha256 재고정(user·admin, service 불변). 소유자 결정으로 TourAPI 반려동물 동반여행 서비스(`KorPetTourService2` — `areaBasedList2`·`detailPetTour2`)를 쓰지 않는다(활용신청 안 함, prod는 매 run 403). **파괴적 제거**: `PlaceVisitorInfo.pet_policy`와 스키마 `PetPolicy`를 지웠고, `VisitorInfoTextField`(`truncated_fields`) enum에서 `pet_policy`, `VisitorInfoSection`(`freshness[].section`) enum에서 `pet`을 뺐다(`truncated_fields` maxItems 17 → 16, `freshness` maxItems 4 → 3). `pet_note`(소개정보 한 줄)는 그대로다. prod 저장값이 없다. 런타임은 배포 순서와 무관하다(PinVi는 키 부재를 null로 읽는다). 단 pinned pair 회전은 PinVi 재vendor PR이 먼저 머지돼야 한다 — #1590 이후 Map과 재vendor 전 PinVi 조합은 rotation-preflight에서 실패한다. PinVi는 짝 PR(#825)로 `VisitGuide.pet_policy`·반려동물 배지·소비 필드 핀(`_CONSUMED_FIELD_CONTRACTS`)을 지운다(M05 pair 계약은 그대로). 다음 user·admin exact 재vendor에 이 bytes를 포함한다."
+    },
+    {
+      "date": "2026-11-30",
+      "task": "ADR-131 위키백과 보조 안내(내부 테스트 단계) — 적대 리뷰 반영 M-6",
+      "change": "baseline sha256 재고정(user·admin, service 불변). 공개 상세에 additive 선택 필드 `visitor_info_supplements`(기본 빈 목록, 최대 10)를 더했다 — 항목은 `source` 판별 union(`oneOf` + `discriminator`)이다: `WikipediaVisitorSupplement`(`source=\"wikipedia\"`, 한국어 위키백과 문서 도입부 평문 발췌, `revision_url`·`revision_timestamp`, 링크 호스트 `ko.wikipedia.org` 패턴, 출처 문구에 변경 표시 \"문서 도입부 발췌(평문)\")와 `ProviderVisitorSupplement`(`source=\"provider\"`, `visitor_info: PlaceVisitorInfo` — ADR-133 결정 3, 아직 Map이 채우지 않는다). 텍스트 라이선스 `TextContentLicense`(CC BY-SA 4.0, 공공누리와 별도). 스키마 3개 추가, 기존 필드·의미 불변(`visitor_info`는 그대로 원천 소유). PinVi user+admin(pair) 재vendor 대상 — 기능상 필수는 아니다(PinVi #823은 dict로 관용 파싱). 대상은 admin·full `e27da928…`, user `230e1ab6…`."
+    },
+    {
+      "date": "2026-11-30",
+      "task": "ADR-129 해양수산부 해수욕장 안내",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `mof_beach`, additive 선택 필드 `beach`(`BeachProfile` — 특징·폭·총연장(미터)·관련 사이트 이름·URL·비상연락처 원문)와 스키마 1개(`BeachProfile`)를 더하고 `truncated_fields` enum에 `beach`를 더했다(maxItems 16 → 17). 공개 `BeachPublicView`에 nullable `related_site_name`·`related_site_url`을 더했다. 기존 필드·의미 불변(공개 해수욕장 view는 대표가 해양수산부면 원문 대체 조회를 하지 않아 \"없음\"·0이 더는 나오지 않는다 — 값 변화). PinVi user·admin(pair) exact 재vendor 대상이고 회전보다 먼저 머지한다(#1590 이후 재vendor 전 PinVi와의 pinned pair 회전은 rotation-preflight 실패)."
+    },
+    {
+      "date": "2026-11-29",
+      "task": "ADR-130 관광사진 장소 이미지",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `tourapi_photo_gallery`를 더했다(원천 방문 안내가 없는 place에 관광사진 갤러리 이미지만 붙일 때의 읽기 투영). `GET /v1/features/{feature_id}`의 `visitor_info.images`는 원천 이미지 뒤에 관광사진 갤러리 이미지(공공누리 제1유형, 출처 `한국관광공사 (촬영자)`)가 붙을 수 있고, 그런 place만 ETag에 갤러리 digest가 섞인다. 기존 필드·경로 불변. PinVi user+admin 재vendor 대상이다(모르는 enum 값은 무시 — ADR-126 결정 1)."
+    },
+    {
+      "date": "2026-11-29",
+      "task": "ADR-130 고캠핑 캠핑장 place",
+      "change": "baseline sha256 재고정(user·admin, service 불변). `PlaceVisitorInfo.source` enum에 `gocamping`을 더했다(고캠핑 캠핑장 place의 방문 안내 — 이미지 없음, 이용 조건 미확인 fail-closed). 기존 필드·경로 불변. PinVi user+admin 재vendor 대상이다(모르는 enum 값은 무시 — ADR-126 결정 1)."
+    },
+    {
+      "date": "2026-11-29",
+      "task": "ADR-130 두루누비 걷기·자전거 코스",
+      "change": "baseline sha256 재고정(user·service·admin). `RouteSummaryOut`의 `route_type`·`duration_basis`·`shape`·`start` **설명 문자열만** 바뀌었다 — 새 route_type 값 `walking_course`·`cycling_course`(두루누비)와 그 출발/도착 규칙을 적었다. 필드·스키마·enum 불변. PinVi user·service exact 재vendor 대상이다."
+    },
+    {
+      "date": "2026-11-30",
+      "task": "정합성 F1·F7 오탐·dedup 큐 재채점(alembic 468)",
+      "change": "admin baseline sha256 재고정(user·service 불변). `DedupReviewRecord`·`DedupReviewDetailData`에 선택 필드 `scored_at`(점수를 현재 데이터로 마지막으로 계산한 시각)·`eligibility`(`eligible`·`below_threshold`·`auto_merge_band_excluded`·`feature_ineligible`, null = 판정 안 함)를, `DedupReviewDetailData`에는 진입 규칙 `match_rule`·`max_distance_m`과 회귀 흔적 `peak_total_score`·`peak_scored_at`(pending 동안의 최고점)을 더하고, `GET /v1/admin/features/dedup-reviews`·`GET /v1/ops/dedup-reviews`에 선택 반복 query `eligibility`(판정 값 + `unjudged`)를 더했다. refresh가 다시 내보내지 않은 pending 후보를 닫지 않고 같은 진입 규칙으로 다시 매긴 결과다. 기존 필드·기본 동작 불변(필터 미지정이면 종전과 같은 목록). PinVi admin exact 재vendor 대상이며 PinVi `_CONSUMED_ENDPOINTS`의 `GET /v1/ops/dedup-reviews` parameter 집합에 `eligibility`를 더해야 한다."
+    },
+    {
+      "date": "2026-12-01",
+      "task": "ADR-134 in-bounds 선택자 match·exclude",
+      "change": "baseline sha256 재고정(user·service·admin). 공개 `GET /v1/features/in-bounds`에 선택 반복 query `match`·`exclude`(선택자 `<kind>`·`<kind>:<8자리 분류 코드>`, OR·제외 우선, 각 16·25자, 코드에서 검증해 422 `VALIDATION_ERROR` + `details`)를 더하고 422 응답 설명과 옛 `kind`·`category` 설명(혼용 422)을 고쳤다. 공유 `Meta`에 선택 필드 `feature_match`(`FeatureMatchMeta{match, exclude}`)를 더해 세 표면의 스키마 bytes가 바뀌었다 — 값이 없으면 키 자체를 내지 않으므로 선택자를 보내지 않은 요청과 다른 모든 operation의 **응답 값은 main과 같다**. 기존 필드·경로·옛 파라미터 동작 불변(섞기만 422). PinVi user·service·admin exact 재vendor 대상이다(Map PR-1 머지 커밋 기준 PinVi PR-2a)."
+    },
+    {
+      "date": "2026-12-02",
+      "task": "transport 기준정보 place 조회 키 transport_ref",
+      "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union — `AirportTransportRef{iata_code, icao_code}`·`RailStationTransportRef{anchor_identity_key, lines[RailStationLineRef{identity_key, source, operator_name, line_name, station_number, operator_code, line_code, station_code}]}`·`FerryPortTransportRef{port_key, source, port_id}`, 기본 null)를 더했다(ADR-135 §3 — Map은 원천 조인 키를 공개 상세에 typed로 낸다). 공항·철도역·여객선 항구(원천 kor-travel-transport)에만 있고 키는 transport 원래 형식(역 identity_key는 `|` 유지, `lines`는 좌표 있는 transport 행만, 문자열 상한 400자)이다 — PinVi 서버가 transport service export(항공편·주차·역 시간표)를 직접 부를 키. `detail.facility_info.transport_ref`는 공개 응답에서 뺀다(typed 필드가 정본). 기존 필드·ETag 규칙 불변(저장값에서 유도 — row_revision이 덮는다). PinVi user·admin exact 재vendor 대상이다."
+    },
+    {
+      "date": "2026-12-02",
+      "task": "ADR-136 휴게소 유가 연결(0615 표준 코드)·휴게소 정체(이름)·연결 비율 관측",
+      "change": "baseline sha256 재고정(user·service·admin). 파괴적: 서비스 휴게소 `fuel_prices`가 `RestAreaFuelPriceState | null`에서 목록 `RestAreaFuelPriceState[]`(기본 빈 배열)로 바뀌었다 — 양방향 휴게소는 방향마다 주유소가 있다. `RestAreaFuelPriceState.match_key`를 지우고 `std_rest_code`(0615 표준 코드)·`route_code`를 더했다. `RestAreaState`에 `fuel_link`(`RestAreaFuelLinkState{method, confidence, station_codes, candidates}`, 기본 null)를 더했다. `TransportFreshness`에 선택 `join`(`TransportJoinStatus{status ok|degraded|unavailable, reason, joined_dataset, total, matched, ambiguous, unmatched, rate, min_rate, measured_at}`, 휴게소 유가 데이터셋만)을 더했다. admin `GET /v1/ops/rest-area-food/review` 응답에 `fuel_linked_count`·`fuel_link_reviews[FuelLinkReview]`·`fuel_price_count`·`fuel_price_error`·`unlinked_fuel_prices[UnlinkedFuelPrice]`를 더했다. 소비자: **PinVi는 휴게소 `fuel_prices`를 단일 객체로 읽는다**(pydantic `apps/api/app/schemas/transport.py`, zod `packages/schemas/src/transport.ts`, 모바일 `TransportLayers.tsx`, 웹 `TransportDetailDialog.tsx`) — 목록을 받으면 휴게소 행마다 검증에 실패해 건너뛰고 레이어가 0건 `ok`가 된다. 객체·목록을 모두 받는 PinVi 관대한 파서(별도 PR)를 **이 Map 변경보다 먼저 배포**해야 한다(설계 `docs/etl/rest-area-fuel-link.md` §5 단계 0). 그 뒤 PinVi service·admin exact 재vendor 대상이다. 소유자 결정(2026-12-02)으로 휴게소 정체는 transport와 같은 `name::route::direction`이다 — `RestAreaState.natural_key` 설명을 그 규칙으로 고쳤다(service·admin). 공개 `GET /v1/features/{feature_id}`의 `transport_ref` 판별 union에 `RestAreaTransportRef{kind=rest_area, natural_key, state_feature_id, std_rest_code}`를 더했다(user·admin, additive — 모르는 `kind`는 무시하는 기존 규칙) — PG 휴게소 place에서 지오 검색 없이 휴게소 상태 상세로 간다(PinVi #849). PinVi user·admin exact 재vendor 대상이다."
     }
   ],
   "surfaces": {
@@ -259,10 +319,10 @@
         "added": 3,
         "removed": 15,
         "renamed": 2,
-        "enum_changes": 8,
+        "enum_changes": 11,
         "status_changes": 1,
         "error_changes": 0,
-        "schema_changes": 12,
+        "schema_changes": 19,
         "deferred": 2
       },
       "added": [
@@ -417,6 +477,21 @@
           "operation": "GET /v1/features/nearby",
           "detail": "NearbyFeatureSummary의 status enum → 직교 3축 전환",
           "basis": "ADR-067"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "VisitorInfoTextField(truncated_fields) enum에서 `pet_policy`, VisitorInfoSection(freshness[].section) enum에서 `pet` 제거",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 반려동물 묶음 제거와 같은 변경 — 모르는 값 무시 규칙과 무관한 값 축소"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.source enum += tourapi_photo_gallery — visitor_info.images 뒤에 관광사진 갤러리 이미지 투영, 갤러리가 있는 place만 ETag digest",
+          "basis": "ADR-130 결정 8: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.source enum += gocamping — 고캠핑 캠핑장 place 방문 안내(이미지 없음)",
+          "basis": "ADR-130 결정 11: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
         }
       ],
       "status_changes": [
@@ -487,6 +562,41 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.visitor_info(PlaceVisitorInfo | null) — 방문 안내 typed, detail.facility_info.visitor_info는 공개 응답에서 뺌; TourAPI 축제(event)는 payload 소개·대표 이미지 투영 + ETag 투영 판 digest",
           "basis": "ADR-126: 원천 방문 안내 typed 노출 — additive 필드, 기존 필드 의미 불변(facility_info에 visitor_info 키는 이번에 처음 생김)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.unverified_images(list[UnverifiedPlaceImage]) + truncated_fields enum `unverified_images` — 공공누리 유형 미확인 원본 이미지(국가유산, 내부 테스트 단계 한정; 설정 off면 빈 목록 + place ETag 투영 판 digest)",
+          "basis": "ADR-126 개정(2026-11-29 소유자 결정): additive 필드·enum 값 — 확인된 `images`의 의미 불변, 모르는 소비자는 무시(fail-closed)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.pet_policy(PetPolicy | null)와 스키마 PetPolicy 제거, truncated_fields maxItems 17 → 16(enum 값 pet_policy 제거와 같은 변경), freshness maxItems 4 → 3 — TourAPI 반려동물 상세(detailPetTour2)를 받지 않는다(pet_note 유지)",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 원천 서비스 미사용 — 값이 한 번도 실리지 않은 필드를 지운다(파괴적, 서비스 전 단계). PinVi는 키 부재를 null로 읽고 짝 PR(#825)로 소비 코드·소비 필드 핀을 지운다"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.visitor_info_supplements(list[WikipediaVisitorSupplement | ProviderVisitorSupplement], source 판별 union, 기본 []) — 원천 방문 안내를 덮지 않는 보조 안내(위키백과 도입부 발췌 license=TextContentLicense cc_by_sa_4_0 / 대표 아닌 provider 원천 visitor_info) + ETag에 보조 안내 판 digest",
+          "basis": "ADR-131(+ADR-133 결정 3): additive 필드·스키마 3개(WikipediaVisitorSupplement·ProviderVisitorSupplement·TextContentLicense), 기존 필드 의미 불변(visitor_info 불변)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.beach(BeachProfile | null) + source enum `mof_beach` + truncated_fields enum `beach`(maxItems 16 → 17) — 해양수산부 해수욕장 안내 원문(beach는 source=mof_beach일 때만)",
+          "basis": "ADR-129: additive 필드·enum 값 — 기존 필드 의미 불변, 모르는 값·필드는 무시(소비자 규칙)"
+        },
+        {
+          "operation": "GET /v1/features/in-bounds",
+          "detail": "선택 반복 query `match`·`exclude`(ADR-134 선택자, OR·제외 우선, 분류 코드는 하위 분류 전체) + 응답 `meta.feature_match`(`FeatureMatchMeta{match, exclude}` — 선택자를 보낸 요청에서만 키가 있다, 중복 제거·코드포인트 순 원문) + 422 `details`(`invalid_selectors`·`unknown_kinds`·`unknown_categories`·`parameter`+`max_items`/`received`·`parameter`+`max_length`·`conflicting_parameters`). 옛 `kind`·`category`와 섞으면 422",
+          "basis": "ADR-134: additive query·필드 — 선택자 없는 요청은 응답 bytes와 SQL Filter가 오늘과 같다(API 시험·EXPLAIN 시험). 다른 operation의 응답에는 `meta.feature_match` 키가 없다"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.transport_ref(AirportTransportRef | RailStationTransportRef | FerryPortTransportRef | null, `kind` 판별 union) — transport 기준정보 place의 kor-travel-transport 조회 키(공항 IATA·ICAO, 역 노선별 transport identity_key(`|` 유지)·source·운영기관·노선·KRIC 코드, 항구 `{source}:{port_id}`); detail.facility_info.transport_ref는 공개 응답에서 뺌",
+          "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(ADR-135 §3, 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.transport_ref union에 RestAreaTransportRef(kind=rest_area, natural_key, state_feature_id, std_rest_code|null) 추가 — 고속도로 휴게소 place만",
+          "basis": "ADR-136·ADR-135 §3 — PG 휴게소 place → Map 휴게소 상태(/v1/service/transport/rest-areas/{state_feature_id})로 가는 typed 키(PinVi #849). additive 판별 union 멤버, 모르는 kind 무시"
         }
       ],
       "deferred": [
@@ -512,7 +622,7 @@
         "enum_changes": 1,
         "status_changes": 0,
         "error_changes": 0,
-        "schema_changes": 5,
+        "schema_changes": 8,
         "deferred": 1
       },
       "added": [
@@ -699,6 +809,21 @@
           "operation": "POST /v1/features/batch",
           "detail": "FeatureTripCard.route(RouteSummaryOut | null) — 일정 항목 표시용 kind=route 요약",
           "basis": "ADR-128: additive — PinVi trip card decoder는 추가 키를 허용한다"
+        },
+        {
+          "operation": "POST /v1/features/batch",
+          "detail": "공유 `Meta` 스키마에 선택 필드 `feature_match`(`FeatureMatchMeta`) — service operation은 이 키를 내지 않는다",
+          "basis": "ADR-134: `Meta`는 모든 표면이 공유한다 — 스키마만 additive, service 응답 값 불변(키 생략)"
+        },
+        {
+          "operation": "GET /v1/service/transport/rest-areas",
+          "detail": "RestAreaOut.fuel_prices: RestAreaFuelPriceState | null → RestAreaFuelPriceState[](기본 []); RestAreaOut.fuel_link(RestAreaFuelLinkState | null) 추가; RestAreaFuelPriceState.match_key 제거·std_rest_code·route_code 추가; TransportFreshness.join(TransportJoinStatus | null) 추가",
+          "basis": "ADR-136 — 휴게소 유가는 0615 표준 코드로 잇고 양방향 휴게소는 주유소가 둘이다. 파괴적: PinVi가 `fuel_prices`를 단일 객체로 소비한다 — 두 모양을 받는 PinVi 파서가 먼저 배포돼야 한다(설계 §5 단계 0). join은 붙는 행이 없을 때 ok로 보이지 않게 한다"
+        },
+        {
+          "operation": "GET /v1/service/transport/status",
+          "detail": "TransportDatasetStatus.freshness.join(TransportJoinStatus | null) — 휴게소 유가 데이터셋의 휴게소 연결 비율·판정(ok·degraded·unavailable)",
+          "basis": "ADR-136 관측(소유자 승인 2026-12-02) — additive 선택 필드, 다른 데이터셋은 null"
         }
       ],
       "deferred": [
@@ -715,10 +840,10 @@
         "added": 22,
         "removed": 12,
         "renamed": 0,
-        "enum_changes": 4,
+        "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 24,
+        "schema_changes": 37,
         "deferred": 2
       },
       "added": [
@@ -954,6 +1079,21 @@
           "operation": "GET /v1/admin/features/{feature_id}",
           "detail": "feature_id 값 UUID 전환(전 admin feature 경로 공통)",
           "basis": "ADR-068"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "VisitorInfoTextField(truncated_fields) enum에서 `pet_policy`, VisitorInfoSection(freshness[].section) enum에서 `pet` 제거",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 반려동물 묶음 제거와 같은 변경 — 모르는 값 무시 규칙과 무관한 값 축소"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.source enum += tourapi_photo_gallery — visitor_info.images 뒤에 관광사진 갤러리 이미지 투영, 갤러리가 있는 place만 ETag digest",
+          "basis": "ADR-130 결정 8: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.source enum += gocamping — 고캠핑 캠핑장 place 방문 안내(이미지 없음)",
+          "basis": "ADR-130 결정 11: additive enum 값 — 소비자는 모르는 값을 무시한다(ADR-126 결정 1)"
         }
       ],
       "status_changes": [
@@ -1145,6 +1285,71 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.visitor_info(PlaceVisitorInfo | null) — 방문 안내 typed, detail.facility_info.visitor_info는 공개 응답에서 뺌; TourAPI 축제(event)는 payload 소개·대표 이미지 투영 + ETag 투영 판 digest",
           "basis": "ADR-126: 원천 방문 안내 typed 노출 — additive 필드, 기존 필드 의미 불변(facility_info에 visitor_info 키는 이번에 처음 생김)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.unverified_images(list[UnverifiedPlaceImage]) + truncated_fields enum `unverified_images` — 공공누리 유형 미확인 원본 이미지(국가유산, 내부 테스트 단계 한정; 설정 off면 빈 목록 + place ETag 투영 판 digest)",
+          "basis": "ADR-126 개정(2026-11-29 소유자 결정): additive 필드·enum 값 — 확인된 `images`의 의미 불변, 모르는 소비자는 무시(fail-closed)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.pet_policy(PetPolicy | null)와 스키마 PetPolicy 제거, truncated_fields maxItems 17 → 16(enum 값 pet_policy 제거와 같은 변경), freshness maxItems 4 → 3 — TourAPI 반려동물 상세(detailPetTour2)를 받지 않는다(pet_note 유지)",
+          "basis": "ADR-126 개정(2026-11-30 소유자 결정): 원천 서비스 미사용 — 값이 한 번도 실리지 않은 필드를 지운다(파괴적, 서비스 전 단계). PinVi는 키 부재를 null로 읽고 짝 PR(#825)로 소비 코드·소비 필드 핀을 지운다"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.visitor_info_supplements(list[WikipediaVisitorSupplement | ProviderVisitorSupplement], source 판별 union, 기본 []) — 원천 방문 안내를 덮지 않는 보조 안내(위키백과 도입부 발췌 license=TextContentLicense cc_by_sa_4_0 / 대표 아닌 provider 원천 visitor_info) + ETag에 보조 안내 판 digest",
+          "basis": "ADR-131(+ADR-133 결정 3): additive 필드·스키마 3개(WikipediaVisitorSupplement·ProviderVisitorSupplement·TextContentLicense), 기존 필드 의미 불변(visitor_info 불변)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "PlaceVisitorInfo.beach(BeachProfile | null) + source enum `mof_beach` + truncated_fields enum `beach`(maxItems 16 → 17) — 해양수산부 해수욕장 안내 원문(beach는 source=mof_beach일 때만)",
+          "basis": "ADR-129: additive 필드·enum 값 — 기존 필드 의미 불변, 모르는 값·필드는 무시(소비자 규칙)"
+        },
+        {
+          "operation": "GET /v1/admin/features/dedup-reviews",
+          "detail": "DedupReviewRecord.scored_at(date-time | null)·eligibility(enum | null) 추가, 선택 반복 query eligibility(판정 값 + unjudged)",
+          "basis": "2026-11-30 dedup 큐 재채점(alembic 468): additive 필드·query — 미지정이면 종전 목록, 모르는 소비자는 무시"
+        },
+        {
+          "operation": "GET /v1/admin/features/dedup-reviews/{review_id}",
+          "detail": "DedupReviewDetailData.scored_at·eligibility·match_rule·max_distance_m·peak_total_score·peak_scored_at 추가",
+          "basis": "2026-11-30 dedup 큐 재채점(alembic 468): additive 필드"
+        },
+        {
+          "operation": "GET /v1/ops/dedup-reviews",
+          "detail": "DedupReviewRecord.scored_at·eligibility 추가, 선택 반복 query eligibility(판정 값 + unjudged, 관리자 목록과 같은 handler)",
+          "basis": "2026-11-30 dedup 큐 재채점(alembic 468): additive 필드·query"
+        },
+        {
+          "operation": "GET /v1/features/in-bounds",
+          "detail": "user 표면과 같은 `match`·`exclude` query·`meta.feature_match`·422 `details`. 공유 `Meta.feature_match`는 admin operation 응답에 나타나지 않는다(키 생략)",
+          "basis": "ADR-134: additive — full-admin 산출물은 공개 operation을 포함한다"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.transport_ref(AirportTransportRef | RailStationTransportRef | FerryPortTransportRef | null, `kind` 판별 union) — transport 기준정보 place의 kor-travel-transport 조회 키(공항 IATA·ICAO, 역 노선별 transport identity_key(`|` 유지)·source·운영기관·노선·KRIC 코드, 항구 `{source}:{port_id}`); detail.facility_info.transport_ref는 공개 응답에서 뺌",
+          "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(ADR-135 §3, 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
+        },
+        {
+          "operation": "GET /v1/service/transport/rest-areas",
+          "detail": "RestAreaOut.fuel_prices: RestAreaFuelPriceState | null → RestAreaFuelPriceState[](기본 []); RestAreaOut.fuel_link(RestAreaFuelLinkState | null) 추가; RestAreaFuelPriceState.match_key 제거·std_rest_code·route_code 추가; TransportFreshness.join(TransportJoinStatus | null) 추가",
+          "basis": "ADR-136 — 휴게소 유가는 0615 표준 코드로 잇고 양방향 휴게소는 주유소가 둘이다. 파괴적: PinVi가 `fuel_prices`를 단일 객체로 소비한다 — 두 모양을 받는 PinVi 파서가 먼저 배포돼야 한다(설계 §5 단계 0). join은 붙는 행이 없을 때 ok로 보이지 않게 한다"
+        },
+        {
+          "operation": "GET /v1/service/transport/status",
+          "detail": "TransportDatasetStatus.freshness.join(TransportJoinStatus | null) — 휴게소 유가 데이터셋의 휴게소 연결 비율·판정(ok·degraded·unavailable)",
+          "basis": "ADR-136 관측(소유자 승인 2026-12-02) — additive 선택 필드, 다른 데이터셋은 null"
+        },
+        {
+          "operation": "GET /v1/ops/rest-area-food/review",
+          "detail": "RestAreaFoodReviewData에 fuel_linked_count·fuel_link_reviews(FuelLinkReview[])·fuel_price_count·fuel_price_error·unlinked_fuel_prices(UnlinkedFuelPrice[]) 추가",
+          "basis": "ADR-136 — 휴게소 유가 연결의 검토 후보와 어느 휴게소에도 붙지 않은 유가 행을 기존 검토 표면에 보인다(additive)"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.transport_ref union에 RestAreaTransportRef(kind=rest_area, natural_key, state_feature_id, std_rest_code|null) 추가 — 고속도로 휴게소 place만",
+          "basis": "ADR-136·ADR-135 §3 — PG 휴게소 place → Map 휴게소 상태(/v1/service/transport/rest-areas/{state_feature_id})로 가는 typed 키(PinVi #849). additive 판별 union 멤버, 모르는 kind 무시"
         }
       ],
       "deferred": [

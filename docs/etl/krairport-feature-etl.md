@@ -53,14 +53,22 @@ bundles = await airports_to_bundles(
 |--------------|--------------|
 | `name_korean` | `Feature.name` 우선 (`normalize_korean_text`) |
 | `name_english` | 한글명 없을 때 `Feature.name` fallback + `PlaceDetail.facility_info["name_english"]` |
-| `code` (IATA) | natural key (`source_entity_id`) |
-| `icao_code` | `PlaceDetail.facility_info["icao_code"]` |
+| `code` (IATA) | natural key (`source_entity_id`) + `facility_info["transport_ref"].iata_code` |
+| `icao_code` | `PlaceDetail.facility_info["icao_code"]` + `facility_info["transport_ref"].icao_code` |
 | `municipality` | `Address.admin` fallback (소재 도시명) |
 | `coordinate` (provider `Coordinate`) | `Feature.coord` (`.lat`/`.lon` → `Decimal`) |
-| 전체 row | `source_records.raw_data` |
+| 전체 row | `source_records.raw_data` (+ `transport_ref` 사본) |
 
 이름 우선순위: `name_korean` → `name_english` → `code`.
 `facility_info`는 None 값을 제외하고 채운다.
+
+**transport 조회 키 (2026-12-02)**: `facility_info["transport_ref"]` =
+`AirportTransportRef{kind:"airport", iata_code, icao_code}`. PinVi 서버가 transport 항공편·주차
+export를 직접 부를 키이고, 공개 상세 `GET /v1/features/{feature_id}`는 이것을 최상위 `transport_ref`로
+낸다(`detail.facility_info`에서는 뺀다). 예: `{"kind":"airport","iata_code":"GMP","icao_code":"RKSS"}`.
+raw에도 같은 값을 실어 이 키가 생기기 전 적재된 공항 15건은 다음 월간 적재(4일 05:05 KST)가 한 번
+다시 쓴다 — 수동 backfill 없음. 계약·키 형식 정본은 `docs/etl/transport-reference-places-etl.md`
+§transport 조회 키.
 
 ## 5. natural key / feature_id
 

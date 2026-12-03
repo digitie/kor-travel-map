@@ -1,5 +1,10 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-11-29 — 등산 코스 은퇴 경로 후속(#1575)
+
+- [x] T-HIKE-COURSE-FOLLOWUP — **집합 단위 은퇴·철회 영속(461)과 병합 master 보호·빈 원천 가드·사라진 구간 은퇴·KNPS
+  seal 시험.** (a)는 로컬 실측(3,000건 52.3 s → 5.1 s)으로 닫았다. acceptance §T-HIKE-COURSE-FOLLOWUP, journal 2026-11-29.
+
 ## 2026-11-23 — 저배율 집계 generic plan 전환(T-READ-12) 운영 확인
 
 - [x] T-READ-12 — **저배율 집계가 연결 6번째 실행부터 generic plan으로 뒤집힌다.** 회전 t1122a(Map `7a44cf94`) 뒤
@@ -875,7 +880,7 @@ receipt"라는 **같은 사건 하나**에 종속된 중복 부기였다. 그 �
   돈다. 사후 단언 4가지(dataset·operation·scope 존재 / 기존 dataset 계약 일치 / operation
   `is_enabled`)를 둔다.
 
-  규칙 정본은 [ADR-096](adr/096-catalog-identity-is-the-natural-key.md).
+  규칙 정본은 [ADR-096](architecture/catalog-identity-natural-key.md).
   게이트는 `tests/integration/test_tvn_c05_catalog_migration.py`(10건)과
   `tests/lint/test_alembic_surrogate_identity_literals.py`(재발 차단).
   prod 덤프 587M 사본으로 전 구간 리허설(runtime ACL 조정 포함 exit 0) 후 배포했고,

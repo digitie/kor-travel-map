@@ -9,6 +9,7 @@ import httpx
 import pytest
 from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_COVERAGE_TAG,
+    MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
     MOIS_SOURCE_SYNC_FULL_COVERAGE,
 )
 
@@ -186,3 +187,36 @@ async def test_fetch_precheck_fails_loudly_when_the_code_location_is_missing(
 
     assert excinfo.value.code == "DAGSTER_QUERY_FAILED"
     assert "Could not find Repository" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_failed_run_reason_names_the_failed_slugs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Phase A op이 업종 실패로 끝나면 run tag의 실패 업종이 운영 화면 사유에 실린다."""
+
+    payload = _payload(status="FAILURE", coverage="partial")
+    run = payload["data"]["runsOrError"]["results"][0]
+    run["tags"].append(
+        {
+            "key": MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
+            "value": "general_restaurants:MoisSchemaDriftError",
+        }
+    )
+
+    async def _post_graphql(**_kwargs: Any) -> dict[str, Any]:
+        return payload
+
+    monkeypatch.setattr(dagster_graphql, "post_graphql", _post_graphql)
+
+    async with httpx.AsyncClient() as client:
+        result = await mois_source_precheck.fetch_mois_source_sync_precheck(
+            settings=_settings(),
+            client=client,
+            checked_at=_CHECKED_AT,
+        )
+
+    assert result.ready is False
+    assert result.disabled_reason is not None
+    assert "FAILURE" in result.disabled_reason
+    assert "general_restaurants:MoisSchemaDriftError" in result.disabled_reason

@@ -73,7 +73,7 @@ agent/skill 원문은 본 규칙의 예외다 — 원문 동기화 충실성을 
 
 ## 역할
 
-이 저장소(GitHub 이름 `kor-travel-map`, Python 패키지 `kortravelmap` — ADR-022)는 여러 한국
+이 저장소(GitHub 이름 `kor-travel-map`, Python 패키지 `kortravelmap` — ADR-054)는 여러 한국
 공공 API 라이브러리(`python-*-api`)에서 올라오는 여행 지도 데이터를 단일 `Feature`
 계약으로 정규화·저장·조회·수정·삭제할 수 있게 하는 **kor-travel-map 독립 프로그램 +
 내부 Python 라이브러리**다.
@@ -170,6 +170,9 @@ CLI `codegraph callers`/`impact`/`callees`. 신규 파일만 추가하고 기존
 4. `docs/architecture/architecture.md`, `docs/adr/README.md`, `docs/architecture/data-model.md`,
    `docs/architecture/backend-package.md`, `docs/architecture/performance.md`, `docs/test-strategy.md`,
    `docs/agent-guide.md`, `docs/architecture/provider-contract.md`
+   — 이 가운데 accepted ADR(그 ADR의 설계 문서에 있는 번호 붙은 결정 포함), 그리고 `docs/adr/README.md`
+   번호 색인에 원래 상태가 accepted로 적힌 옮긴 결정 — 이 결정의 현행 정본은 옮긴 문서의 안내가 가리키는
+   문서다. 충돌하면 멈추고 묻는다.
 5. `README.md` 및 나머지 `docs/`
 6. 기존 코드와 테스트
 7. 최소한의, 되돌릴 수 있는 가정
@@ -302,7 +305,8 @@ CLI `codegraph callers`/`impact`/`callees`. 신규 파일만 추가하고 기존
 - [ ] `docs/resume.md`의 진척도 갱신 (항상 **상단**)
       ↳ 두 문서는 2026-07-26 이후만 담는다. 과거 기록은 `docs/archive/`(읽기 전용)로 분리했으며
         분리 경계·파일명·크기 상한·재분리 규약은 `docs/tasks-rule.md` §8이 정본이다.
-- [ ] 의사결정이 있었다면 `docs/adr/README.md`에 ADR 추가
+- [ ] 아키텍처 결정(`docs/adr/README.md`의 축 규칙·세 질문에 드는 것)이면 ADR 추가. 그 밖의 설계
+      결정은 설계 문서(`docs/architecture/`·`docs/etl/`)와 PR 본문에 쓴다
 - [ ] 사용자 가시 변경이면 `CHANGELOG.md` 갱신
 - [ ] DTO/스키마 변경이면 `packages/kor-travel-map-api/scripts/export_openapi.py` 재실행
        (디버그 API 라우터 노출 시점부터 적용)

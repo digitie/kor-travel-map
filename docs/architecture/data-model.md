@@ -610,6 +610,9 @@ CREATE TABLE provider_sync.source_entities (
   current_source_record_key TEXT,
   first_seen_at TIMESTAMPTZ NOT NULL,
   last_seen_at TIMESTAMPTZ NOT NULL,
+  -- 461: 마지막 provider 철회(폐업·tombstone·승격 제외·코스 대체·snapshot 부재). 다시 적재·재관측되면 NULL.
+  withdrawn_at TIMESTAMPTZ,
+  withdrawal_reason TEXT, -- provider_tombstone|provider_withdrawn|provider_superseded|provider_snapshot_absent
 
   CONSTRAINT uq_source_entities_identity UNIQUE (
     provider, dataset_key, source_entity_type, source_entity_id
@@ -617,6 +620,9 @@ CREATE TABLE provider_sync.source_entities (
   CONSTRAINT ck_source_entities_seen_order CHECK (first_seen_at <= last_seen_at)
 );
 ```
+
+은퇴 SQL의 병합 master 보호는 `withdrawn_at IS NULL`인 다른 primary만 "아직 주장하는 원천"으로 센다(ADR-128 2026-11-29
+개정 2) — 연결은 은퇴해도 남으므로 연결 존재만으로는 시차 철회에서 master가 영구히 남는다.
 
 `current_source_record_key`는 아래 `(source_entity_key, source_record_key)` 복합
 외래키를 통해 반드시 같은 entity의 record만 가리킨다. 두 테이블의 상호 참조는
@@ -829,6 +835,50 @@ primary가 여럿일 수 있으므로 목록·정렬·필터가 쓸 **대표 원
   `SECURITY DEFINER`). 애플리케이션은 쓰지 않는다(런타임 권한 SELECT).
 - 읽는 곳: 관리자 목록(`sort=provider`·`provider_dataset_id`·표시), 공개 nearby
   (`primary_provider`·`providers`), dedup 검토 목록. 정합성 검사 F10이 사본과 view를 대조한다.
+- 462(ADR-133) 개정: 규칙이 **살아 있는**(철회되지 않았고 dataset이 활성 — `source_entities.withdrawn_at IS NULL AND
+  provider_datasets.is_active`, 461 master 보호와 같은 판정) primary를 먼저 본다(모두 살아 있지 않으면 종전). 철회 유무·dataset
+  활성 변화는 `source_entities`·`provider_datasets` 행 trigger가 primary가 둘 이상인 Feature에만 반영한다. 대표 원천은
+  Feature base field를 쓰는 유일한 원천이다(3.2).
+
+### 3.2 base 쓰기 권한과 보조 관측 `feature.feature_secondary_source_fields` (ADR-133, alembic 462)
+
+- `feature.apply_provider_feature_field_patch`는 registry 검증(쓰기 루프와 같은 조건)을 먼저 하고, 쓰는 원천이 3.1의
+  대표가 아니면 base ledger·effective 열을 건드리지 않고(`o_applied_field_count = 0`, `row_revision` 그대로) 관측을 이 표에
+  병합한다. 대표(또는 primary가 없는 Feature)면 종전대로 쓰되, 먼저 base를 가진 다른 연결 원천의 값을 이 표로 옮긴다.
+- 표: `(feature_id, source_entity_key)` PK, `provider_dataset_id`, `source_record_key`, `source_raw_payload_hash`,
+  `field_values jsonb`·`geometry_wkt jsonb`(provider patch payload 모양, field 단위 병합), `observed_at`, `updated_at`.
+  FK `(feature_id, source_entity_key) → source_links` `ON DELETE CASCADE ON UPDATE CASCADE`(연결이 끊기면 지워지고 병합이
+  연결을 옮기면 따라간다). 쓰기는 DB procedure뿐, 런타임 권한 SELECT.
+- 보조 원천의 방문 안내: `field_values -> 'place.facility_info' -> 'visitor_info'`(공개 노출은 후속
+  `T-SECONDARY-VISITOR-INFO`).
+- 대표가 바뀌면(병합·연결 삭제·철회·dataset 비활성) 행 trigger `trg_feature_primary_sources_queue_reprojection`이 Feature를
+  `feature.feature_base_reprojection_queue(feature_id PK, queued_at, attempts, last_error, last_failed_at)`에 넣고, P를 쥔
+  writer(적재·재관측·은퇴·병합)가 끝에서 `CALL feature.drain_feature_base_reprojection(limit, NULL, NULL, NULL)`
+  (`feature_repo.drain_base_reprojection` → 재투영·건너뜀·실패 수)로 비운다 — 새 대표의 관측(이 표, 없으면 그 원천이 base를
+  쓴 다른 같은 kind Feature)을 base에 다시 투영한다. 관측 record가 현재 head이고 dataset이 활성일 때만. 항목마다
+  서브트랜잭션이라 실패한 항목은 `attempts`·`last_error`·`last_failed_at`을 남기고 남는다(5회면 보류, 하루 뒤 재시도).
+  추적 질의는 `docs/runbooks/representative-source-base.md`.
+- 적재(`feature_repo._fan_out_provider_field_values`)는 claim Feature에 쓴 관측을 그 원천이 primary로 붙은 다른 같은 kind
+  Feature에도 보낸다 — 병합은 연결만 옮기고 claim은 loser에 남기 때문이다.
+
+### 3.2 위키백과 보조 안내 `feature.place_wikipedia_matches`·`place_wikipedia_blocks` (ADR-131, alembic 463)
+
+관광 소개 원천이 대표(primary)인 공개 place 하나에 한 행 — 위키백과 문서 매칭 **판정과 요약**을 함께 둔다. Feature 쓰기
+문 밖의 파생 표다(source link·`facility_info`·`visitor_info`를 건드리지 않는다).
+
+- 열: `state`(`matched`·`ambiguous`·`unmatched`)·`reason`·`match_method`(`identifier`·`exact_name`)·`wikidata_qid`·
+  `article_title`·`place_name`(판정 때 이름)·`place_fingerprint`(이름·좌표·국가유산 키)·`rule_version`·`evidence`(후보별
+  판정 근거 jsonb, 64 KiB)·`summary`(typed `WikipediaVisitorSupplement` jsonb, 64 KiB, 링크 호스트 `ko.wikipedia.org`)·
+  `revision_id`·`revision_timestamp`·`decided_at`·`summary_fetched_at`·`checked_at`·`demotion_observed_at`·
+  `empty_intro_observed_at`(두 번 관측의 첫 관측)·`recheck_requested`.
+- 제약: `matched` ⇒ QID·제목·방법 있음, `ambiguous(qid_taken|qid_conflict)`만 노린 QID를 남김, 요약은 `matched`일 때만,
+  부분 유일 색인 `(wikidata_qid) WHERE state='matched'`(한 문서 = 한 장소). FK 없음(451·455와 같은 이유) — 대상에서 빠진
+  행은 다음 job이 지운다.
+- `feature.place_wikipedia_blocks`((feature_id, wikidata_qid) PK·`reason`·`blocked_by`·`blocked_at`): 관리자 차단 목록.
+  런타임은 읽기만, 넣기는 소유자 롤 SQL(`docs/runbooks/wikipedia-supplements.md`). kill switch·prune이 지우지 않는다.
+- 쓰는 곳: Dagster `place_wikipedia_supplements`(런타임 DML). 읽는 곳: 공개 상세 `visitor_info_supplements`(ETag
+  digest — 규칙 판·대상 범위·이름·차단 필터). kill switch(`KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED=false`)면 job이 판정 행을
+  전부 지운다.
 
 ## 4. `provider_sync.provider_sync_state`
 
@@ -1493,6 +1543,13 @@ CREATE TABLE ops.dedup_review_queue (
   reviewed_by        TEXT,
   reviewed_at        TIMESTAMPTZ,
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  scored_at          TIMESTAMPTZ,  -- alembic 468: 점수를 현재 데이터로 마지막으로 계산한 시각
+  eligibility        TEXT,         -- alembic 468: eligible | below_threshold | auto_merge_band_excluded | feature_ineligible
+  match_rule         TEXT,         -- alembic 468: score | same_name | score_or_same_name | route_overlap
+  max_distance_m     DOUBLE PRECISION, -- alembic 468: 올린 scope의 반경(m), 없으면 NULL
+  include_auto_merge BOOLEAN,      -- alembic 468: 자동 병합 밴드(85점 이상)도 큐에 올렸는가
+  peak_total_score   NUMERIC(5,2), -- alembic 468: pending 동안 받은 가장 높은 total_score(회귀 흔적)
+  peak_scored_at     TIMESTAMPTZ,  -- alembic 468: 그 최고점을 처음 쓴 시각(NULL = 468 이전 점수)
   CONSTRAINT uq_dedup_pair UNIQUE (feature_id_a, feature_id_b),
   CONSTRAINT ck_dedup_pair_order CHECK (feature_id_a < feature_id_b),
   CONSTRAINT ck_dedup_status CHECK (status IN ('pending','accepted','rejected','merged','ignored')),
@@ -1501,6 +1558,22 @@ CREATE TABLE ops.dedup_review_queue (
     name_score BETWEEN 0 AND 100 AND
     spatial_score BETWEEN 0 AND 100 AND
     category_score BETWEEN 0 AND 100
+  ),
+  CONSTRAINT ck_dedup_eligibility CHECK (
+    eligibility IN ('eligible','below_threshold','auto_merge_band_excluded','feature_ineligible')
+  ),
+  CONSTRAINT ck_dedup_admission_rule CHECK (    -- 규칙 없음 | 선형 겹침 | 점 규칙(이름 규칙은 반경 필수)
+    (match_rule IS NULL AND max_distance_m IS NULL AND include_auto_merge IS NULL)
+    OR (match_rule = 'route_overlap' AND max_distance_m IS NULL AND include_auto_merge IS NULL)
+    OR (match_rule = 'score' AND include_auto_merge IS NOT NULL
+        AND (max_distance_m IS NULL OR max_distance_m > 0))
+    OR (match_rule IN ('same_name','score_or_same_name')
+        AND include_auto_merge IS NOT NULL AND max_distance_m > 0)
+  ),
+  CONSTRAINT ck_dedup_peak_score CHECK (          -- 둘 다 NULL = 추적 전, 최고점 ≥ 지금 점수
+    (peak_total_score IS NULL AND peak_scored_at IS NULL)
+    OR (peak_total_score IS NOT NULL
+        AND peak_total_score BETWEEN 0 AND 100 AND peak_total_score >= total_score)
   )
 );
 
@@ -1509,6 +1582,56 @@ CREATE INDEX idx_dedup_status_score ON ops.dedup_review_queue (status, total_sco
 
 `feature_id_a`/`feature_id_b`는 항상 lexicographic canonical 방향으로 저장한다.
 `dedup_repo`는 upsert 전에 pair를 정렬하고, self-pair는 검토 큐에 넣지 않는다.
+
+**점수 기준 시각과 적격성 (2026-11-30, alembic 468).** refresh upsert는 **다시 내보낸**
+쌍만 갱신한다. 범주가 바뀌어 refresh scope 밖으로 나갔거나 원천이 고쳐져 점수가 떨어진 쌍은 내보내지지
+않아 처음 매긴 점수로 남았다(2026-11-30 F7 34건 — 북카페 쌍이 99.9점으로 관리자 목록 맨 위). 그런 pending
+행은 **자동으로 닫지 않는다** — 관리자 검토 기록을 지우지 않고, 일시적 데이터 변화(원천 한 번 흔들림·scope
+실패)로 닫혔다가 다시 열리는 flap을 막는다. 대신:
+
+- **진입 규칙을 행에 남긴다.** upsert는 후보를 올린 scope의 규칙(`core.dedup.DedupAdmissionRule`) —
+  `match_rule`(점수·같은 이름·점수 또는 같은 이름·선형 겹침), `max_distance_m`(반경), `include_auto_merge`
+  (85점 이상도 올리는가) — 을 같이 쓴다. 재채점은 `decision_reason`(제안 기록)이 아니라 이 열을 규칙으로 읽는다.
+  refresh와 재채점이 다른 것은 **scope**(어느 provider·dataset·범주 쌍인가) 하나다 — scope 밖으로 나간 쌍도 두
+  Feature가 dedup 대상이면 관리자가 판정할 후보라 닫지 않는다.
+- 점수를 쓸 때마다 `scored_at`(그 점수를 현재 데이터로 계산한 시각)과 `eligibility`(그때 그 행의 진입 규칙을
+  만족했는가)를 같이 쓴다. upsert는 방금 규칙을 통과한 후보라 `eligible`(선형 겹침은 `NULL`)이다. 직전 점수가
+  아니라 pending 동안 받은 **최고점**을 `peak_total_score`에, 그 최고점을 처음 쓴 시각을 `peak_scored_at`에 남긴다
+  (upsert·재채점이 `GREATEST`로만 올린다). "직전 점수"는 0.01 변화에도 덮여 큰 하락의 흔적을 잃고, 하락 문턱으로만
+  덮으면 여러 날에 걸친 작은 하락의 누적을 놓친다 — 최고점은 둘 다 남는다(#1591 리뷰 N1). 468은 pending 행의
+  최고점을 그때 점수로 채우고 시각은 NULL로 둔다.
+- `consistency_dedup_refresh` job의 `rescore_stale_dedup_reviews` op가 refresh 뒤 `scored_at`이 refresh
+  시작 전인 pending 행을 현재 데이터로 다시 매긴다(`core.dedup.reassess_queued_pair` — 후보 생성과 같은 식·같은
+  `match`·같은 반경(haversine 다시 잼)·같은 `include_auto_merge`). 경계는 refresh op가 시작할 때 읽은 **DB 시각**
+  (`SELECT now()`)이라 작업 서버 시계와 무관하고 여유가 필요 없다. 500행씩 읽기 transaction → 연결 없이 채점 →
+  쓰기 transaction이고, 쓰기는 아직 pending이고 그 사이 더 새 점수가 쓰이지 않은 행만 바꾼다. 2026-11-30 prod
+  실측 pending 9,115행 — 묶음 읽기 약 0.34초 × 19, 행 잠금만 잡는다.
+- `eligibility`: `eligible`(규칙 만족 — `decision_reason`도 지금 규칙의 제안으로, 예: `auto_merge` →
+  `manual_review`), `below_threshold`(두 Feature는 dedup 대상인데 지금 데이터로는 그 행의 규칙 미달 — 점수
+  문턱·같은 이름·반경·종류·행사 회차 중 하나; `decision_reason`은 마지막으로 올라온 규칙의
+  기록이라 그대로 둔다), `feature_ineligible`(한쪽 이상이 dedup 대상 자격 — 활성·공개·유효·primary source,
+  점 규칙은 좌표까지 — 을 잃음), `NULL`(판정 안 함).
+- **`NULL`이 되는 두 경우.** ① 선형 겹침(`route_overlap`) 행 — 점 두 개로는 다시 볼 수 없어 upsert·재채점
+  모두 `NULL`이고, 자격도 대표점 없이 본다. ② 진입 규칙 기록이 없는 행(468 이전 점수 — 468은 선형 겹침만
+  `decision_reason`에서 확정해 채우고 나머지는 반경·밴드를 알 수 없어 `NULL`로 둔다): 가장 너그러운 규칙(점수
+  또는 같은 이름, 반경 없음, 자동 병합 포함)으로 보고 그것도 못 넘으면 `below_threshold`, 넘으면 적격이라
+  단정하지 않고 `NULL`이다. refresh가 그 쌍을 다시 내보내면 upsert가 규칙을 채운다.
+- `auto_merge_band_excluded` — 점수가 자동 병합 밴드(85점 이상)로 올랐는데 그 행의 규칙이 그 밴드를 큐에
+  올리지 않는다(`include_auto_merge=false`). 미달이 아니라 **강한 중복**이라 `below_threshold`("대개 거절")와
+  가른다(#1591 리뷰 N3). 밴드만 넣으면 `auto_merge` 후보가 될 때만 이 값이고, 반경 밖 등 다른 이유로도 미달이면
+  `below_threshold`다. `decision_reason`은 그대로 둔다.
+- 재채점 op 출력 metadata `regressions`는 그 run의 두 쓰기 경로 — refresh upsert(다시 내보낸 쌍, upsert가 같은
+  문장의 갱신 전 점수를 돌려준다)와 재채점 — 에서 10점(`core.dedup.DEDUP_SCORE_REGRESSION_POINTS`, F7과 같은 문턱)
+  이상 떨어진 쓰기를 하락 폭 순 **상위 100건**만 싣고(`review_id`·`from`·`to`·`drop`·`path`),
+  `regression_count`·`regression_count_by_path`는 전체를 센다. F7이 하루 차분 지표가 된 뒤의 지속 흔적이다(아래
+  F7 개정).
+- 관리자 목록(`GET /v1/admin/features/dedup-reviews`)은 `scored_at`·`eligibility`를 내고 `eligibility` 반복
+  필터(판정 값 + `unjudged` = NULL)를 받는다. 상세는 진입 규칙·최고점·그 시각도 낸다. 관리자 UI는 후보
+  규칙 미달·dedup 대상 아님만 배지로 구분하고 채점 판정 필터를 둔다. 운영 절차는
+  `docs/runbooks/dedup-review-rescore.md`.
+- **468 잠금.** 열 추가·CHECK(`NOT VALID` 없이 — 표가 약 1만 행이다)·선형 겹침 규칙 채움이 한 transaction에서
+  ACCESS EXCLUSIVE를 잡는다. `lock_timeout` 5초·`statement_timeout` 30초로 묶고, 정합성 보고 transaction이 큐를
+  읽는 `consistency_dedup_refresh` 창(05:45 KST~)을 피해 배포한다.
 
 ### 9.3 `ops.feature_overrides`
 
@@ -2217,7 +2340,7 @@ downgrade는 queued/running base row의 marker 또는 `in_progress`/`retryable` 
 운영 확인 후 테이블/컬럼을 제거하며, active marker를 조용히 drop해 worker를 재개시키는
 downgrade는 금지한다.
 
-#### 9.8.2a C6c cancel-probe fixture 수명주기 (T-VN-41F1J, ADR-086)
+#### 9.8.2a C6c cancel-probe fixture 수명주기 (T-VN-41F1J, ADR-084)
 
 C6c/F1D가 검증할 `running` + `dagster_run_id IS NULL` member는 provider workload에서
 우연히 얻지 않는다. Map이 fixture transaction ID마다 job을 만들고 canonical cancellation과
@@ -3049,7 +3172,8 @@ make_price_value_key(*, feature_id: str, provider: str, price_domain: str,
 
 ## 12. 마이그레이션 가이드
 
-- 모든 schema 변경은 Alembic migration + ADR 동반.
+- schema 변경은 Alembic migration·[`postgres-schema.md`](postgres-schema.md)·설계 문서를 함께 고친다. 데이터 모델의 축이
+  바뀔 때만 ADR을 쓴다(`docs/adr/README.md` 규약).
 - 마이그레이션은 호환성보다 데이터 보존과 검증 가능한 cutover를 우선한다. 작은 additive 제약은
   `NOT VALID`→backfill→`VALIDATE`, 대형 변경은 shadow/backfill/write-fence/swap으로 수행한다.
 - 일반 online 인덱스 추가는 `CREATE INDEX CONCURRENTLY`로 하되 lock acquisition·INVALID
@@ -3162,3 +3286,36 @@ purge는 Dagster asset에 위임한다(purge SQL 표준 예시는 §10, `infra/p
   swap 차단(`docs/architecture/dagster-boundary.md §12`). 스키마는 Phase 1에서 이미
   박혀 있어 Phase 2 추가는 케이스 행 추가뿐이다. 게이트를 켜는 PR은 dry-run report
   첨부 후 점진 enable한다(첫 batch가 F4~F8로 일제히 fail할 수 있음).
+- **2026-11-30 개정 — F1·F4·F7 정의.** prod 보고(11-23~30)가 F1 343(ERROR)·F7 34·F4 8,9xx를 냈는데 F1은
+  전부, F7·F4는 일부가 오탐이었다. F1이 ERROR로 늘 켜져 있어 `full_load_batch_consistency_gate`
+  (`severity_max == ERROR` → `mv_refresh` 차단)가 언제나 막혔고 다른 ERROR 신호가 묻혔다.
+  - **F1** = 활성 dataset의 source entity 중 `source_links`에도, 설계상 link 없이 닿는 계보에도 닿지 않는
+    것. 계보 면제는 정확한 조건으로만 한다 — ① 비활성 dataset(`provider_datasets.is_active = false`)은 더
+    적재하지 않으며 남은 entity는 이력이다(prod 340건 = `visitkorea_festival_events` 축제 보강 후보, alembic
+    449가 ignored로 닫고 이력으로 둠; 다시 활성화하면 F1에 다시 보인다) ② **가격 응답** entity
+    (`source_entity_type = 'price_response'`)를 `feature.feature_price_values.source_entity_key`가 가리킬 때 —
+    `price_repo`는 source link를 쓰지 않고 값 행이 계보를 가리킨다(prod 3건); 다른 종류의 entity는 값 행이
+    가리켜도 link가 있어야 한다 ③ `ops.enrichment_review_queue`가 **accept 전**(`status <> 'accepted'`) 쥔
+    entity — 보강 link는 accept transaction이 만든다. accepted인데 link가 없으면 누수다 ④ MCST 테마 붙임
+    (ADR-121) apply 판정(`provider_sync.theme_attach_decisions`)이 link를 약속하지 않은 entity — `ambiguous`·
+    `unresolved` 판정이거나 판정이 없는 entity(apply가 snapshot에서 빠진 행의 판정·link를 지운다). 단 그
+    dataset의 마지막 판정 시각 **뒤에** 관측된 entity(apply를 끈 뒤 현행 적재가 본 행)는 면제하지 않는다.
+    apply가 빈 snapshot으로 판정을 전부 지우면 경계가 사라져 그 dataset의 옛 미약속 entity가 F1에 돌아온다 —
+    후속 `T-F1-THEME-EMPTY-SNAPSHOT`.
+    그 밖의 연결 없는 entity는 여전히 ERROR — 위 계보가 아닌 link 누수다. 다만 새 계보(다른 보강 큐 등)가
+    link 없이 entity를 쥐게 되면 그것도 F1에 보이므로 이 정의를 함께 고친다. prod 재계산 F1 = 0, 질의 약
+    0.2초. 가격 면제는 `feature_price_values.source_entity_key` 인덱스 없이 돈다(후속
+    `T-F1-PRICE-ENTITY-INDEX`).
+  - **F4·F7** = 두 Feature가 **모두 dedup 대상**인 pending 쌍만 센다. 자격 술어는 refresh 쓰기 직전 재확인
+    (#1577)과 같은 `dedup_refresh_repo.dedup_eligible_feature_sql`(활성·공개·유효·primary source, 점 규칙은
+    좌표까지) 하나다 — F4는 행의 진입 규칙을 따라 선형 겹침 행은 대표점 없이 본다(refresh 읽기·재채점과 같은
+    자격). 비활성 Feature를 가리키는 pending 행(prod 1,537행)은 refresh가 다시 보지 않으므로 백로그도 회귀도
+    아니다.
+    F4 metadata는 판정 대상 `pending_count` 외에 `pending_all_count`(전체 pending)·`below_threshold_count`
+    (재채점이 후보 규칙 미달로 표시한 수)를 둔다.
+  - **F7 baseline** = 마지막 채점 점수(§9.2 `scored_at`). **F7은 하루 차분 지표다** — refresh 뒤 upsert와
+    재채점이 pending 행 전부의 baseline을 매일 다시 깔므로, F7은 "마지막 refresh 뒤 데이터 변화로 생긴 회귀"만
+    본다(그 전에는 "큐에 처음 오른 뒤 누적 하락"이었고 낡은 baseline이 영원히 남았다). 다음 날 사라진 회귀의
+    지속 흔적은 큐 행의 `peak_total_score`·`peak_scored_at`(최고점 — 누적 하락)과 재채점 op metadata `regressions`(10점 이상
+    하락 행 전부)다. F7 행 선택은 좌표를 요구하는 자격 술어를 그대로 쓴다(점수 재계산이 좌표를 쓴다). 정합성
+    보고는 job의 첫 step이라 그날 refresh **전** 상태다.

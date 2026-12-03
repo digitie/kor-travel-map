@@ -61,11 +61,18 @@ from kortravelmap.providers.opinet import (
     stations_to_bundles,
 )
 from kortravelmap.providers.standard_data import (
+    city_parks_to_bundles,
     museums_to_bundles,
     parking_lots_to_bundles,
+    rural_experience_villages_to_bundles,
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
 )
+from kortravelmap.providers.tourapi_durunubi import (
+    DurunubiCourseRecord,
+    durunubi_courses_to_bundles,
+)
+from kortravelmap.providers.tourapi_gocamping import gocamping_sites_to_bundles
 from kortravelmap.providers.transport_reference_places import (
     ferry_ports_to_bundles,
     rail_stations_to_bundles,
@@ -286,48 +293,48 @@ async def _convert_transport_ferry_ports(items: Sequence[Any]) -> list[Any]:
 
 @dataclass(frozen=True)
 class _RecreationForest:
-    """`RecreationForestItem` Protocol 준수 (provider `StandardRecreationForest` 정합)."""
+    """`RecreationForestItem` Protocol 준수 (provider datagokr `PublicRecreationForest` 정합)."""
 
-    name: str | None
-    sido_name: str | None
-    forest_type: str | None
-    address: str | None
-    phone_number: str | None
+    rcrfrst_nm: str | None
+    ctprvn_nm: str | None
+    rcrfrst_type: str | None
+    rdnmadr: str | None
+    telephone_number: str | None
     homepage_url: str | None
     latitude: float | None
     longitude: float | None
-    institution_code: str | None
-    capacity: str | None = None
-    entrance_fee: str | None = None
-    accommodation_available: str | None = None
-    main_facilities: str | None = None
-    reference_date: str | None = None
+    instt_code: str | None
+    aceptnc_co: int | None = None
+    admfee: str | None = None
+    stayng_posbl_yn: str | None = None
+    main_fclty_nm: str | None = None
+    reference_date: date | None = None
     raw: Any = None
 
 
 def _krforest_recreation_forests_fixture() -> Sequence[_RecreationForest]:
     return [
         _RecreationForest(
-            name="유명산자연휴양림",
-            sido_name="경기도",
-            forest_type="국립",
-            address="경기도 가평군 설악면 유명산길 79-53",
-            phone_number="031-589-5487",
+            rcrfrst_nm="유명산자연휴양림",
+            ctprvn_nm="경기도",
+            rcrfrst_type="국유림",
+            rdnmadr="경기도 가평군 설악면 유명산길 79-53",
+            telephone_number="031-589-5487",
             homepage_url="https://www.foresttrip.go.kr",
             latitude=37.6042,
             longitude=127.4831,
-            institution_code="KFS-0001",
+            instt_code="1400000",
         ),
         _RecreationForest(
-            name="대관령자연휴양림",
-            sido_name="강원특별자치도",
-            forest_type="국립",
-            address="강원특별자치도 강릉시 성산면 대관령옛길 999",
-            phone_number="033-641-9990",
+            rcrfrst_nm="대관령자연휴양림",
+            ctprvn_nm="강원특별자치도",
+            rcrfrst_type="국유림",
+            rdnmadr="강원특별자치도 강릉시 성산면 대관령옛길 999",
+            telephone_number="033-641-9990",
             homepage_url=None,
             latitude=37.6810,
             longitude=128.7510,
-            institution_code="KFS-0002",
+            instt_code="1400000",
         ),
     ]
 
@@ -492,6 +499,56 @@ async def _convert_krforest_dulle_trails(items: Sequence[Any]) -> list[Any]:
     return [b.model_dump(mode="json") for b in bundles]
 
 
+def _tourapi_durunubi_fixture() -> Sequence[DurunubiCourseRecord]:
+    """두루누비 코스 2건(걷기 비순환·자전거 순환) — 매뉴얼 필드 이름, 값은 문자열(ADR-130)."""
+    return [
+        DurunubiCourseRecord(
+            course={
+                "routeIdx": "T_ROUTE_MNG0000000001",
+                "crsIdx": "T_CRS_MNG0000005116",
+                "crsKorNm": "남파랑길 1코스",
+                "crsDstnc": "2",
+                "crsTotlRqrmHour": "40",
+                "crsLevel": "2",
+                "crsCycle": "비순환형",
+                "brdDiv": "DNWW",
+                "sigun": "부산 남구",
+                "gpxpath": "https://www.durunubi.kr/fixture/T_CRS_MNG0000005116.gpx",
+            },
+            route={"routeIdx": "T_ROUTE_MNG0000000001", "themeNm": "남파랑길", "brdDiv": "DNWW"},
+            gpx_segments=(((129.1240, 35.1009), (129.1300, 35.1050), (129.1400, 35.1100)),),
+        ),
+        DurunubiCourseRecord(
+            course={
+                "routeIdx": "T_ROUTE_MNG0000000006",
+                "crsIdx": "T_CRS_MNG0000005461",
+                "crsKorNm": "밀양강 자전거길",
+                "crsDstnc": "3",
+                "crsTotlRqrmHour": "15",
+                "crsLevel": "1",
+                "crsCycle": "순환형",
+                "brdDiv": "DNBW",
+                "sigun": "경남 밀양시",
+                "gpxpath": "https://www.durunubi.kr/fixture/T_CRS_MNG0000005461.gpx",
+            },
+            route=None,
+            gpx_segments=(
+                (
+                    (128.7400, 35.4900),
+                    (128.7500, 35.4950),
+                    (128.7450, 35.5000),
+                    (128.7400, 35.4900),
+                ),
+            ),
+        ),
+    ]
+
+
+async def _convert_tourapi_durunubi(items: Sequence[Any]) -> list[Any]:
+    bundles = await durunubi_courses_to_bundles(items, fetched_at=_now())
+    return [b.model_dump(mode="json") for b in bundles]
+
+
 @dataclass(frozen=True)
 class _LandslideIssue:
     """`LandslideForecastIssueItem` Protocol 준수 (C05D lifecycle fixture)."""
@@ -605,6 +662,20 @@ class _Tourist:
     phone_number: str | None
     instt_code: str | None
     raw: Any = None
+    # 지정 관광지 속성(ADR-132) — 없으면 None.
+    ar: float | None = None
+    cnvnnc_fclty: str | None = None
+    stayng_info: str | None = None
+    mvm_amsmt_fclty: str | None = None
+    recrt_cltur_fclty: str | None = None
+    hospitality_fclty: str | None = None
+    sport_fclty: str | None = None
+    appn_date: date | None = None
+    aceptnc_co: int | None = None
+    prkplce_co: int | None = None
+    trrsrt_intrcn: str | None = None
+    institution_nm: str | None = None
+    reference_date: date | None = None
 
 
 def _tourist_fixture() -> Sequence[_Tourist]:
@@ -624,6 +695,120 @@ def _tourist_fixture() -> Sequence[_Tourist]:
 
 async def _convert_tourist(items: Sequence[Any]) -> list[Any]:
     bundles = await tourist_attractions_to_bundles(items, fetched_at=_now())
+    return [b.model_dump(mode="json") for b in bundles]
+
+
+@dataclass(frozen=True)
+class _CityPark:
+    """`PublicCityParkItem` Protocol 준수 (provider `PublicCityPark`)."""
+
+    manage_no: str | None
+    park_nm: str | None
+    park_se: str | None
+    rdnmadr: str | None
+    lnmadr: str | None
+    latitude: float | None
+    longitude: float | None
+    park_ar: float | None
+    mvm_fclty: str | None
+    amsmt_fclty: str | None
+    cnvnnc_fclty: str | None
+    cltr_fclty: str | None
+    etc_fclty: str | None
+    appn_ntfc_date: date | None
+    institution_nm: str | None
+    phone_number: str | None
+    reference_date: date | None
+    instt_code: str | None
+    instt_nm: str | None
+    raw: Any = None
+
+
+def _city_park_fixture() -> Sequence[_CityPark]:
+    return [
+        _CityPark(
+            manage_no="11170-00001",
+            park_nm="효창공원",
+            park_se="근린공원",
+            rdnmadr="서울특별시 용산구 효창원로 177-18",
+            lnmadr="서울특별시 용산구 효창동 255",
+            latitude=37.544278,
+            longitude=126.959255,
+            park_ar=171277.0,
+            mvm_fclty="배드민턴장+체력단련시설",
+            amsmt_fclty="조합놀이대+그네",
+            cnvnnc_fclty="화장실+음수대",
+            cltr_fclty="백범기념관",
+            etc_fclty=None,
+            appn_ntfc_date=date(1940, 3, 12),
+            institution_nm="서울특별시 용산구청",
+            phone_number="02-2199-7594",
+            reference_date=date(2026, 9, 22),
+            instt_code="3020000",
+            instt_nm="서울특별시 용산구",
+        ),
+    ]
+
+
+async def _convert_city_parks(items: Sequence[Any]) -> list[Any]:
+    bundles = await city_parks_to_bundles(items, fetched_at=_now())
+    return [b.model_dump(mode="json") for b in bundles]
+
+
+@dataclass(frozen=True)
+class _RuralVillage:
+    """`PublicRuralExperienceVillageItem` Protocol 준수(provider 모델과 같은 필드)."""
+
+    exprn_vilage_nm: str | None
+    ctprvn_nm: str | None
+    signgu_nm: str | None
+    exprn_se: str | None
+    exprn_cn: str | None
+    hold_fclty: str | None
+    exprn_ar: float | None
+    exprn_pic_url: str | None
+    rdnmadr: str | None
+    lnmadr: str | None
+    phone_number: str | None
+    appn_date: date | None
+    homepage_url: str | None
+    institution_nm: str | None
+    latitude: float | None
+    longitude: float | None
+    reference_date: date | None
+    instt_code: str | None
+    instt_nm: str | None
+    raw: Any = None
+
+
+def _rural_village_fixture() -> Sequence[_RuralVillage]:
+    return [
+        _RuralVillage(
+            exprn_vilage_nm="문경오미자권역마을",
+            ctprvn_nm="경상북도",
+            signgu_nm="문경시",
+            exprn_se="만들기체험+기타(영농체험+먹거리체험)",
+            exprn_cn="오미자청만들기+오미자따기+도예체험",
+            hold_fclty=None,
+            exprn_ar=None,
+            exprn_pic_url=None,
+            rdnmadr="경상북도 문경시 동로면 노은1길 26",
+            lnmadr=None,
+            phone_number=None,
+            appn_date=date(2017, 10, 24),
+            homepage_url=None,
+            institution_nm="경상북도 문경시청",
+            latitude=36.76980968,
+            longitude=128.3167245,
+            reference_date=date(2026, 9, 22),
+            instt_code="B552149",
+            instt_nm="한국농어촌공사",
+        ),
+    ]
+
+
+async def _convert_rural_villages(items: Sequence[Any]) -> list[Any]:
+    bundles = await rural_experience_villages_to_bundles(items, fetched_at=_now())
     return [b.model_dump(mode="json") for b in bundles]
 
 
@@ -781,6 +966,50 @@ async def _convert_tourapi_attractions(items: Sequence[Any]) -> list[Any]:
     return [b.model_dump(mode="json") for b in bundles]
 
 
+def _gocamping_fixture() -> Sequence[dict[str, str]]:
+    """고캠핑 ``basedList`` 원문 행(값은 문자열 — 2026-11-29 실호출 모양, 매뉴얼 표본 값)."""
+    return [
+        {
+            "contentId": "4",
+            "facltNm": "(주)디노담양힐링파크 지점",
+            "lineIntro": "담양 힐링파크에서 일상 속 쌓인 스트레스를 풀어보자",
+            "intro": "담양군 봉산면 기곡리에 위치한 힐링파크 담양점은 물놀이시설이 잘 갖추어졌다.",
+            "manageSttus": "운영",
+            "induty": "일반야영장,카라반,글램핑",
+            "lctCl": "호수",
+            "doNm": "전라남도",
+            "sigunguNm": "담양군",
+            "zipcode": "57371",
+            "addr1": "전남 담양군 봉산면 탄금길 9-26",
+            "addr2": "",
+            "mapX": "126.9609528",
+            "mapY": "35.2714369",
+            "tel": "061-383-5155",
+            "homepage": "https://healingpark.modoo.at/",
+            "resveUrl": "https://healingpark.modoo.at/",
+            "resveCl": "전화",
+            "gnrlSiteCo": "2",
+            "autoSiteCo": "0",
+            "glampSiteCo": "22",
+            "caravSiteCo": "2",
+            "indvdlCaravSiteCo": "0",
+            "operPdCl": "봄,여름,가을,겨울",
+            "operDeCl": "평일+주말",
+            "sbrsCl": "전기,무선인터넷,장작판매",
+            "posblFcltyCl": "운동장,강/물놀이,농어촌체험시설",
+            "animalCmgCl": "불가능",
+            "firstImageUrl": "https://gocamping.or.kr/upload/camp/4/thumb/thumb_720_4548.jpg",
+            "createdtime": "2022-08-01 23:17:22",
+            "modifiedtime": "2022-08-01 23:17:22",
+        },
+    ]
+
+
+async def _convert_gocamping(items: Sequence[Any]) -> list[Any]:
+    bundles = await gocamping_sites_to_bundles(items, fetched_at=_now())
+    return [b.model_dump(mode="json") for b in bundles]
+
+
 @dataclass(frozen=True)
 class _Beach:
     """`OceanBeachInfoItem` Protocol 준수 (provider `OceanBeachInfo`)."""
@@ -792,6 +1021,11 @@ class _Beach:
     longitude: float | None
     beach_kind: str | None
     image_url: str | None
+    beach_width_m: float | None = None
+    beach_length_m: float | None = None
+    link_url: str | None = None
+    link_name: str | None = None
+    emergency_contact: str | None = None
     raw: Any = None
 
 
@@ -1015,6 +1249,14 @@ FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
         convert=_convert_krforest_dulle_trails,
     ),
     EtlFixtureEntry(
+        provider="python-visitkorea-api",
+        dataset="tourapi_durunubi_courses",
+        variant="FeatureBundle",
+        description="두루누비 걷기·자전거 코스(courseList + GPX) → route Feature (ADR-130).",
+        build_fixture=_tourapi_durunubi_fixture,
+        convert=_convert_tourapi_durunubi,
+    ),
+    EtlFixtureEntry(
         provider="python-krforest-api",
         dataset="krforest_landslide_forecast_issues",
         variant="FeatureBundle",
@@ -1055,12 +1297,36 @@ FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
         convert=_convert_traditional_markets,
     ),
     EtlFixtureEntry(
+        provider="data.go.kr-standard",
+        dataset="datagokr_city_parks",
+        variant="FeatureBundle",
+        description="전국도시공원정보표준데이터 → 공원 place Feature (ADR-132).",
+        build_fixture=_city_park_fixture,
+        convert=_convert_city_parks,
+    ),
+    EtlFixtureEntry(
+        provider="data.go.kr-standard",
+        dataset="datagokr_rural_experience_villages",
+        variant="FeatureBundle",
+        description="전국농어촌체험휴양마을표준데이터 → 체험마을 place Feature (ADR-132).",
+        build_fixture=_rural_village_fixture,
+        convert=_convert_rural_villages,
+    ),
+    EtlFixtureEntry(
         provider="python-visitkorea-api",
         dataset="visitkorea_tourist_attractions",
         variant="FeatureBundle",
         description="TourAPI 관광지·문화시설·레포츠(12·14·28) → place Feature (#1459).",
         build_fixture=_tourapi_attraction_fixture,
         convert=_convert_tourapi_attractions,
+    ),
+    EtlFixtureEntry(
+        provider="python-visitkorea-api",
+        dataset="tourapi_gocamping",
+        variant="FeatureBundle",
+        description="TourAPI 고캠핑 캠핑장 → place Feature (ADR-130, 이미지 없음).",
+        build_fixture=_gocamping_fixture,
+        convert=_convert_gocamping,
     ),
     EtlFixtureEntry(
         provider="python-visitkorea-api",

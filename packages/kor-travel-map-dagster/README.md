@@ -87,6 +87,8 @@ provider record resource:
 - `standard_tourist_attractions`
 - `standard_parking_lots`
 - `standard_traditional_markets`
+- `standard_city_parks`
+- `standard_rural_experience_villages`
 - `khoa_beaches`
 - `visitkorea_festivals`
 - `visitkorea_tourist_attractions`
@@ -112,7 +114,7 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | `mois_license_records` | `python-mois-api` | `KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH` | 없음 |
 | `knps_point_records` | `python-knps-api` | 없음 | 없음 |
 | `knps_geometry_records` | `python-knps-api` | 없음 | 없음 |
-| `krforest_recreation_forests` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
+| `krforest_recreation_forests` | `python-datagokr-api`(신원은 `python-krforest-api`) | — (포털 공개 파일 15013111, 서비스키 불필요) | — |
 | `krforest_arboretums` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `krforest_mountain_trails` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `krforest_dulle_trails` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
@@ -121,6 +123,8 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | `standard_tourist_attractions` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
 | `standard_parking_lots` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
 | `standard_traditional_markets` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
+| `standard_city_parks` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요; kill switch `KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED`, 은퇴 가드 상한 `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`) | — |
+| `standard_rural_experience_villages` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요; kill switch `KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED`, 은퇴 가드 상한 같음) | — |
 | `standard_special_streets` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
 | `khoa_beaches` | `python-khoa-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `visitkorea_festivals` | `python-visitkorea-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |

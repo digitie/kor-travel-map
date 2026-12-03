@@ -65,11 +65,15 @@ function shortId(value: string): string {
 // status-badge.tsx: <StatusBadge>가 표시 텍스트를 statusLabel(status)로 한글화한다.
 // "Latest severity" 카드는 <StatusBadge status={severity_max ?? "none"}>를 렌더하므로
 // 화면 텍스트는 한글이다. severity_max ∈ ConsistencySeverity("OK"|"WARN"|"ERROR"),
-// 카드 fallback "none". statusLabel: OK→정상 · ERROR→오류 · none→없음;
-// STATUS_LABELS에 없는 값(WARN 등)은 원문 유지. (data/API status·severity 단언은
-// 화면이 아니라 응답 계약이므로 영문 그대로 둔다.)
+// 카드 fallback "none". statusLabel: OK→정상 · ERROR→오류 · none→없음.
+// WARN은 consistency-client.tsx의 severityStatus()가 `warning`으로 접어(M28: enum raw 렌더
+// 금지) statusLabel("warning")="경고"로 렌더한다 — 이 표도 같은 접기를 따른다(2026-12-01
+// 최신 report가 처음 WARN이 되어 드러남). (data/API status·severity 단언은 화면이 아니라
+// 응답 계약이므로 영문 그대로 둔다.)
 const SEVERITY_LABELS: Record<string, string> = {
   ok: "정상",
+  warn: "경고",
+  warning: "경고",
   error: "오류",
   none: "없음",
 };

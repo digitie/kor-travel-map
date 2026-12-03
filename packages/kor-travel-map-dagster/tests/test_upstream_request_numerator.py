@@ -381,8 +381,11 @@ async def test_krheritage_items_counts_every_detail_call_not_just_the_list_pages
             self.closed = True
 
     _install(monkeypatch, "krheritage", HeritageClient=_Client)
+    # 이미지 목록(ADR-126 개정)은 끈다 — 켠 경우의 계수는 바로 아래 시험이 본다.
     settings = KorTravelMapSettings(
-        data_go_kr_service_key=SecretStr("k"), krheritage_kind_codes="11"
+        data_go_kr_service_key=SecretStr("k"),
+        krheritage_kind_codes="11",
+        allow_unverified_heritage_images=False,
     )
 
     with counting_upstream_requests():
@@ -408,6 +411,80 @@ async def test_krheritage_items_counts_every_detail_call_not_just_the_list_pages
         "fetcher가 client를 닫지 않았다 — `finally`의 정리 메서드 이름이 실물"
         "(`HeritageClient.aclose`)과 어긋나면 세션이 샌다"
     )
+
+
+async def test_krheritage_items_counts_the_image_call_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """이미지 목록을 받으면(ADR-126 개정 2026-11-29, 기본 켜짐) record당 HTTP가 2건이다.
+
+    ``images``도 실물(``krheritage/services/search.py`` ``async def images``)과 같은 위치 인자
+    3개를 받는다. 받은 이미지는 상세의 ``images``에 붙어 나간다(``model_copy``).
+    """
+
+    total_items = 5
+    image_calls: list[tuple[str, str, str]] = []
+
+    class _Detail:
+        def __init__(self, ccba_asno: str, images: tuple[object, ...] = ()) -> None:
+            self.ccba_asno = ccba_asno
+            self.images = images
+
+        def model_copy(self, *, update: dict[str, Any]) -> _Detail:
+            return _Detail(self.ccba_asno, update["images"])
+
+    class _Search:
+        async def list(
+            self,
+            *,
+            page_size: int = 100,
+            page: int = 1,
+            ccba_kdcd: str | None = None,
+            ccba_ctcd: str | None = None,
+            ccba_asno: str | None = None,
+            st_ccba_asdt: str | int | None = None,
+            st_ccba_aedt: str | int | None = None,
+            ccba_cndt: str | int | None = None,
+            ccba_mnm1: str | None = None,
+        ) -> _Page:
+            del ccba_kdcd, ccba_ctcd, ccba_asno
+            del st_ccba_asdt, st_ccba_aedt, ccba_cndt, ccba_mnm1
+            start = (page - 1) * page_size
+            window = range(start, min(start + page_size, total_items))
+            return _Page([_Summary(i) for i in window], total_items)
+
+        async def details(self, ccba_kdcd: str, ccba_asno: str, ccba_ctcd: str) -> object:
+            del ccba_kdcd, ccba_ctcd
+            return _Detail(ccba_asno)
+
+        async def images(
+            self, ccba_kdcd: str, ccba_asno: str, ccba_ctcd: str
+        ) -> tuple[object, ...]:
+            image_calls.append((ccba_kdcd, ccba_asno, ccba_ctcd))
+            return (f"img-{ccba_asno}",)
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            self.search = _Search()
+
+        async def aclose(self) -> None:
+            pass
+
+    _install(monkeypatch, "krheritage", HeritageClient=_Client)
+    settings = KorTravelMapSettings(
+        data_go_kr_service_key=SecretStr("k"), krheritage_kind_codes="11"
+    )
+    assert settings.allow_unverified_heritage_images is True  # 소유자 결정 기본값
+
+    with counting_upstream_requests():
+        records = [record async for record in fetch_krheritage_items(settings)]
+        observed = observed_upstream_requests()
+
+    assert [record.images for record in records] == [
+        (f"img-{index:04d}",) for index in range(total_items)
+    ]
+    assert image_calls[0] == ("11", "0000", "11")
+    assert observed == 1 + 2 * total_items  # 목록 1페이지 + 상세 5 + 이미지 5
 
 
 async def test_datagokr_file_data_counts_one_request_per_page(

@@ -119,13 +119,25 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_standard_special_streets",
         "fetch_standard_tourist_attractions",
         "fetch_standard_traditional_markets",
+        "fetch_standard_city_parks",
+        "fetch_standard_rural_experience_villages",
+        # ADR-130 두루누비 — 목록 두 개(`_durunubi_list`)와 코스별 GPX를 호출마다 센다.
+        "fetch_tourapi_durunubi_courses",
         "fetch_visitkorea_attraction_details",
         "fetch_visitkorea_detail_ops",
         "fetch_visitkorea_festivals",
+        # ADR-130 — 고캠핑 목록. `aiter_paginated_items`가 쪽마다, 재시도는 count_retries가 센다.
+        "fetch_tourapi_gocamping_sites",
         "fetch_visitkorea_service_members",
         "fetch_visitkorea_tourist_attractions",
+        # ADR-130 관광사진 목록 — 페이지마다 `note_upstream_request()`.
+        "fetch_tourapi_photo_gallery_rows",
         # ADR-114 2단계 — weather Map export(W1·W2·W3·W5)를 Valkey 상태로 받는 fetcher. 시도마다
         # `_weather_request_once`가 센다.
+        # ADR-131 — 위키백과 보조 안내의 Wikidata `wbgetentities`와 MediaWiki 판 상태
+        # (`prop=info|revisions`). 둘 다 `_WikimediaUpstream.wikimedia_call`이 시도마다 센다.
+        "fetch_wikidata_entities",
+        "fetch_wikipedia_revision_status",
         "fetch_weather_current",
         "fetch_weather_daily_summaries",
         "fetch_weather_forecasts",
@@ -202,7 +214,21 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 잇는 `fetch_transport_rest_areas_linked`. 둘 다 `_iter_transport_export`가 센다.
 #: 2026-11-27 35 → 37: TourAPI 상세 op(`fetch_visitkorea_detail_ops`, ADR-126)과 형제 서비스 목록
 #: (`fetch_visitkorea_service_members`) — 둘 다 호출마다 센다.
-_EXPECTED_FULLY_COUNTED: int = 37
+#: 2026-11-29 37 → 38: 위키백과 보조 안내의 Wikidata 조회(`fetch_wikidata_entities`,
+#: ADR-131) — 시도마다 센다.
+#: 2026-11-30 38 → 39: 위키백과 문서 판 상태(`fetch_wikipedia_revision_status`, ADR-131
+#: 신선도 확인) — 시도마다 센다.
+#: 2026-11-30 39 → 41: 도시공원·농어촌체험휴양마을 표준데이터 공개 파일(ADR-132) — 공용
+#: `_iter_datagokr_standard_file`이 header·페이지마다 센다.
+#: 2026-11-29 41 → 42: TourAPI 관광사진 목록(`fetch_tourapi_photo_gallery_rows`, ADR-130) —
+#: 페이지마다 센다.
+#: 2026-11-29 42 → 43: TourAPI 고캠핑 목록(`fetch_tourapi_gocamping_sites`, ADR-130) —
+#: `aiter_paginated_items`가 센다.
+#: 2026-11-29 43 → 44: 두루누비 코스(`fetch_tourapi_durunubi_courses`, ADR-130) — 목록 호출과 코스별
+#: GPX 내려받기를 호출마다 센다.
+#: 2026-12-02 44 그대로: 서울 책방(`fetch_seoul_open_data_bookstores`)이 `seoulgokr` client로
+#: 옮겼다 — 페이지마다 세던 것을 httpx request hook(`_per_request_hooks`)이 시도마다 센다.
+_EXPECTED_FULLY_COUNTED: int = 44
 
 
 def _module_trees() -> dict[str, ast.Module]:
@@ -218,8 +244,38 @@ def _module_trees() -> dict[str, ast.Module]:
 #: attribute(``client.x``)는 receiver를 모르니 넣지 않는다.
 _CALLABLE_FORWARDERS: frozenset[str] = frozenset({"partial"})
 
+#: httpx ``event_hooks``에서 **요청마다** 불리는 hook의 키 — ``httpx.AsyncClient(event_hooks=
+#: {"request": [hook]})``의 ``hook``은 그 client가 보내는 시도마다 불린다. 서울 책방 fetcher가
+#: provider lib 안의 재시도까지 세려고 이 길을 쓴다(라이브러리가 페이지를 안에서 돈다).
+#:
+#: 좁게 받는다(적대 리뷰): dict literal의 ``"request"`` 키 아래 list/tuple literal에 든
+#: **같은 모듈의 최상위 함수 이름**만이다. ``"response"`` hook은 요청이 실패하면 불리지 않고,
+#: 지역 변수·attribute·lambda는 무엇을 부르는지 정적으로 결박할 수 없다.
+_EVENT_HOOKS_KEYWORD: str = "event_hooks"
+_PER_REQUEST_HOOK_KEY: str = "request"
 
-def _called_names(node: ast.AST) -> set[str]:
+
+def _per_request_hooks(call: ast.Call, module_functions: frozenset[str]) -> set[str]:
+    """``event_hooks={"request": [f, ...]}``의 ``f`` 중 모듈 최상위 함수 이름."""
+
+    hooks: set[str] = set()
+    for keyword in call.keywords:
+        if keyword.arg != _EVENT_HOOKS_KEYWORD or not isinstance(keyword.value, ast.Dict):
+            continue
+        for key, value in zip(keyword.value.keys, keyword.value.values, strict=True):
+            if not (isinstance(key, ast.Constant) and key.value == _PER_REQUEST_HOOK_KEY):
+                continue
+            if not isinstance(value, ast.List | ast.Tuple):
+                continue
+            hooks.update(
+                element.id
+                for element in value.elts
+                if isinstance(element, ast.Name) and element.id in module_functions
+            )
+    return hooks
+
+
+def _called_names(node: ast.AST, module_functions: frozenset[str] = frozenset()) -> set[str]:
     """이 함수 본문이 부르는 이름. 중첩 함수의 호출은 세지 않는다.
 
     중첩 함수는 자기 키를 따로 갖는다 — 본문에 끌어넣으면 정의만 되고 호출되지
@@ -242,6 +298,7 @@ def _called_names(node: ast.AST) -> set[str]:
                         names.add(forwarded.id)
             elif isinstance(func, ast.Attribute):
                 names.add(func.attr)
+            names.update(_per_request_hooks(child, module_functions))
         stack.extend(ast.iter_child_nodes(child))
     return names
 
@@ -255,13 +312,18 @@ def _definitions() -> dict[tuple[str, str], set[str]]:
 
     definitions: dict[tuple[str, str], set[str]] = {}
     for module, tree in _module_trees().items():
+        module_functions = frozenset(
+            child.name
+            for child in tree.body
+            if isinstance(child, ast.AsyncFunctionDef | ast.FunctionDef)
+        )
         stack: list[tuple[ast.AST, str]] = [(tree, "")]
         while stack:
             node, prefix = stack.pop()
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, ast.AsyncFunctionDef | ast.FunctionDef):
                     qualname = f"{prefix}{child.name}"
-                    definitions[(module, qualname)] = _called_names(child)
+                    definitions[(module, qualname)] = _called_names(child, module_functions)
                     stack.append((child, f"{qualname}."))
                 elif isinstance(child, ast.ClassDef):
                     stack.append((child, f"{prefix}{child.name}."))
@@ -572,3 +634,28 @@ def test_the_exemption_floor_is_bound_to_what_is_declared() -> None:
         f"선언에서 유도한 수({derived})와 박아 둔 수({_EXPECTED_FULLY_COUNTED})가 "
         "다르다 — 목록 하나를 고치고 다른 하나를 잊었다."
     )
+
+
+def test_only_module_level_request_hooks_count_as_calls() -> None:
+    """``event_hooks`` 해석이 넓어지면 세지 않는 fetcher가 센다고 판정된다 — 좁은 모양만 받는다."""
+
+    source = """
+async def count_hook(request): ...
+async def other(request): ...
+
+def target():
+    local = count_hook
+    httpx.AsyncClient(event_hooks={"request": [count_hook, self.attr, local]})
+    httpx.AsyncClient(event_hooks={"response": [other]})
+    httpx.AsyncClient(event_hooks=hooks)
+"""
+    tree = ast.parse(source)
+    module_functions = frozenset({"count_hook", "other"})
+    target = next(
+        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "target"
+    )
+    called = _called_names(target, module_functions)
+    assert "count_hook" in called
+    assert "other" not in called  # response hook은 실패한 요청에 불리지 않는다
+    assert "local" not in called  # 지역 이름은 모듈 함수가 아니다
+    assert "attr" not in called

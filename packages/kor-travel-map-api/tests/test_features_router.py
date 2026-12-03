@@ -64,6 +64,22 @@ def _event_etag(revision: int) -> str:
 _EVENT_ETAG_7 = _event_etag(7)
 
 
+def test_event_projection_version_is_pinned() -> None:
+    """축제 visitor_info 투영 판은 고정값이다 — 투영 규칙을 바꾸면 판과 이 시험을 함께 올린다.
+
+    ``_event_etag``는 기대값을 같은 상수로 계산하므로 판을 올리지 않아도 통과한다. 이 시험이
+    "투영은 바꿨는데 판은 그대로(배포 뒤 304로 옛 응답 유지)"를 잡는다(v3: 공공누리 0·2·4 이미지).
+    """
+    import hashlib
+
+    from kortravelmap.api.routers import features as features_mod
+
+    assert features_mod._EVENT_VISITOR_INFO_PROJECTION == "event-visitor-info-v3"
+    expected = hashlib.sha256(b"|event-visitor-info-v3").hexdigest()[:16]
+    assert features_mod._event_projection_digest(None) == expected
+    assert f'"7-{expected}"' == _EVENT_ETAG_7
+
+
 def _expected_uuid(feature_id: str) -> str:
     """mock resolver가 돌려줄 결정적 uuid — **테스트 편의 규약**이지 계약이 아니다.
 
@@ -119,6 +135,14 @@ def _patch_feature_attributes(
         features_mod.place_attribute_repo,
         "list_feature_place_attributes",
         _attributes,
+    )
+
+    # 관광사진 장소 이미지(ADR-130)도 304 판정 전에 읽는다 — 기본은 없음.
+    async def _gallery(_session: Any, _feature_id: str) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(
+        features_mod.place_gallery_repo, "list_place_gallery_images", _gallery
     )
 
 
@@ -925,6 +949,113 @@ def test_get_feature_detail_exposes_typed_area_kind_and_route_type(
         assert data["area_kind"] == area_kind
         assert data["route_type"] == route_type
         assert "payload" not in data["detail"]
+    finally:
+        client.app.dependency_overrides.clear()
+
+
+_RAIL_TRANSPORT_REF: dict[str, Any] = {
+    "kind": "rail_station",
+    "anchor_identity_key": "서울교통공사|1호선|133|서울역",
+    "lines": [
+        {
+            "identity_key": "서울교통공사|1호선|133|서울역",
+            "source": "kric_file",
+            "operator_name": "서울교통공사",
+            "line_name": "1호선",
+            "station_number": "133",
+            "operator_code": "S1",
+            "line_code": "1",
+            "station_code": "0150",
+        }
+    ],
+}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("kind", "facility_info", "expected_ref", "expected_facility"),
+    [
+        (
+            "place",
+            {"operators": ["서울교통공사"], "line_count": 1, "transport_ref": _RAIL_TRANSPORT_REF},
+            _RAIL_TRANSPORT_REF,
+            {"operators": ["서울교통공사"], "line_count": 1},
+        ),
+        (
+            "place",
+            {
+                "icao_code": "RKSS",
+                "transport_ref": {"kind": "airport", "iata_code": "GMP", "icao_code": "RKSS"},
+            },
+            {"kind": "airport", "iata_code": "GMP", "icao_code": "RKSS"},
+            {"icao_code": "RKSS"},
+        ),
+        # 저장값이 모델에 맞지 않으면 500이 아니라 키만 비운다(쓰기 경로가 정본).
+        (
+            "place",
+            {"port_id": "INC", "transport_ref": {"kind": "ferry_port", "port_key": "x"}},
+            None,
+            {"port_id": "INC"},
+        ),
+        # transport 기준정보 place가 아니면 null이다.
+        ("place", {"seats": 40}, None, {"seats": 40}),
+    ],
+)
+def test_get_feature_detail_exposes_typed_transport_ref(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    facility_info: dict[str, Any],
+    expected_ref: dict[str, Any] | None,
+    expected_facility: dict[str, Any],
+) -> None:
+    """공개 상세는 ``facility_info.transport_ref``를 떼어 최상위 typed ``transport_ref``로 낸다."""
+    from kortravelmap.api.routers import features as features_mod
+
+    row = {
+        "feature_id": "f1",
+        "feature_uuid": _expected_uuid("f1"),
+        "kind": kind,
+        "name": "서울역",
+        "category": "06030300",
+        "lon": 126.9706,
+        "lat": 37.5546,
+        "address": {},
+        "detail": {"feature_id": "f1", "place_kind": "rail_station",
+                   "facility_info": facility_info},
+        "urls": {},
+        "legal_dong_code": None,
+        "sido_code": None,
+        "sigungu_code": None,
+        "marker_icon": "rail",
+        "marker_color": "P-10",
+        "row_revision": 1,
+        "updated_at": "2026-12-02T00:00:00+09:00",
+        "deleted_at": None,
+    }
+
+    async def _get_row(_session: Any, _feature_id: str) -> dict[str, Any]:
+        return row
+
+    async def _curations(_session: Any, **_kw: Any) -> dict[str, tuple[Any, ...]]:
+        return {}
+
+    _patch_resolved_identity(monkeypatch, feature_id="f1")
+    _patch_feature_attributes(monkeypatch)
+    monkeypatch.setattr(features_mod.feature_repo, "get_public_feature_row", _get_row)
+    monkeypatch.setattr(
+        features_mod.route_summary_repo, "list_public_route_summaries", _no_route_summaries
+    )
+    monkeypatch.setattr(
+        features_mod.curation_repo, "list_curation_items_by_feature_ids", _curations
+    )
+    _override_sessions(client)
+    try:
+        r = client.get("/v1/features/f1")
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]
+        assert data["transport_ref"] == expected_ref
+        assert data["detail"]["facility_info"] == expected_facility
     finally:
         client.app.dependency_overrides.clear()
 

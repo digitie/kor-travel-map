@@ -89,6 +89,10 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
         "feature_route_krforest_dulle_trails",
     ),
     _handler(
+        "feature_route_tourapi_durunubi_courses_job",
+        "feature_route_tourapi_durunubi_courses",
+    ),
+    _handler(
         "feature_notice_krforest_landslide_forecast_issues_job",
         "feature_notice_krforest_landslide_forecast_issues",
     ),
@@ -109,10 +113,16 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
         "feature_place_standard_traditional_markets_job",
         "feature_place_standard_traditional_markets",
     ),
+    _handler("feature_place_standard_city_parks_job", "feature_place_standard_city_parks"),
+    _handler(
+        "feature_place_standard_rural_experience_villages_job",
+        "feature_place_standard_rural_experience_villages",
+    ),
     _handler(
         "feature_place_visitkorea_tourist_attractions_job",
         "feature_place_visitkorea_tourist_attractions",
     ),
+    _handler("feature_place_tourapi_gocamping_job", "feature_place_tourapi_gocamping"),
     _handler("feature_place_khoa_beaches_job", "feature_place_khoa_beaches"),
     _handler("feature_place_transport_airports_job", "feature_place_transport_airports"),
     _handler(

@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeAlias, cast
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from kortravelmap.dto.visitor_info import VISITOR_INFO_KEY
 from kortravelmap.infra.feature_identity import (
     FeatureIdentityInvariantError,
     candidate_feature_uuid,
@@ -539,6 +540,10 @@ class DedupReviewRow:
     reviewed_by: str | None
     reviewed_at: datetime | None
     created_at: datetime
+    # alembic 468 (2026-11-30) — 점수 기준 시각과 그때의 큐 진입 규칙 판정. 재채점이
+    # ``below_threshold``로 표시한 행을 관리자 목록이 구분한다. NULL = 판정 안 함.
+    scored_at: datetime | None = None
+    eligibility: str | None = None
 
 
 @dataclass(frozen=True)
@@ -615,6 +620,13 @@ class DedupReviewDetail:
     created_at: datetime
     feature_a: ReviewFeatureDetail
     feature_b: ReviewFeatureDetail
+    scored_at: datetime | None = None
+    eligibility: str | None = None
+    # alembic 468 — 진입 규칙과 회귀 흔적(상세 비교에서만 보인다).
+    match_rule: str | None = None
+    max_distance_m: float | None = None
+    peak_total_score: float | None = None
+    peak_scored_at: datetime | None = None
 
 
 #: 정렬 키 식 — ``base``(키 단계)가 ``sort_key``로 내보내고, keyset·ORDER BY·cursor가 모두 이
@@ -2861,6 +2873,21 @@ def _canonical_uuid7_or_invariant(value: object, *, field: str) -> str:
     return str(parsed)
 
 
+def _reject_operator_visitor_info(facility_info: object) -> None:
+    """operator가 보낸 ``facility_info``에 ``visitor_info``가 있으면 거부한다(ADR-126, 460).
+
+    방문 안내는 원천 문장·원천 기관 출처다. DB author 분기도 그 키를 버리고 현재 값을 두므로
+    조용히 받으면 보낸 값이 반영된 줄 안다 — 경계에서 422로 거부한다. PATCH·수동 생성·
+    ``POST …/field-overrides`` 세 경로가 모두 :func:`author_admin_feature_field_overrides`를
+    지나므로 여기 한 곳이 정본이다(PATCH·생성은 subtype 쓰기 전에 한 번 더 본다).
+    """
+    if isinstance(facility_info, Mapping) and VISITOR_INFO_KEY in facility_info:
+        raise ValueError(
+            "operator가 provider-owned detail field를 바꿀 수 없습니다: "
+            f"facility_info.{VISITOR_INFO_KEY}"
+        )
+
+
 async def author_admin_feature_field_overrides(
     session: AsyncSession,
     feature_id: str,
@@ -2879,6 +2906,7 @@ async def author_admin_feature_field_overrides(
         raise ValueError("field override에는 open domain command receipt가 필요합니다.")
     if not values and not geometry_wkt:
         raise ValueError("field override에는 적어도 하나의 field 값이 필요합니다.")
+    _reject_operator_visitor_info(values.get("place.facility_info"))
     if set(values) & set(geometry_wkt):
         raise ValueError("scalar와 geometry field path는 겹칠 수 없습니다.")
     try:
@@ -3439,6 +3467,7 @@ def _override_payload_for_change(
                     "operator가 provider-owned detail field를 바꿀 수 없습니다: "
                     + ", ".join(forbidden)
                 )
+            _reject_operator_visitor_info(detail_input.get("facility_info"))
         params = subtype_params(
             feature_id=feature_id,
             kind=kind,
@@ -3531,9 +3560,16 @@ WITH reviews AS MATERIALIZED (
         q.decision_reason,
         q.reviewed_by,
         q.reviewed_at,
-        q.created_at
+        q.created_at,
+        q.scored_at,
+        q.eligibility
     FROM ops.dedup_review_queue AS q
     WHERE (CAST(:statuses AS text[]) IS NULL OR q.status = ANY(CAST(:statuses AS text[])))
+      AND (
+        CAST(:eligibilities AS text[]) IS NULL
+        OR q.eligibility = ANY(CAST(:eligibilities AS text[]))
+        OR (q.eligibility IS NULL AND 'unjudged' = ANY(CAST(:eligibilities AS text[])))
+      )
       AND (
         CAST(:min_score AS numeric) IS NULL
         OR q.total_score >= CAST(:min_score AS numeric)
@@ -3629,6 +3665,11 @@ WITH reviews AS MATERIALIZED (
     FROM ops.dedup_review_queue AS q
     WHERE (CAST(:statuses AS text[]) IS NULL OR q.status = ANY(CAST(:statuses AS text[])))
       AND (
+        CAST(:eligibilities AS text[]) IS NULL
+        OR q.eligibility = ANY(CAST(:eligibilities AS text[]))
+        OR (q.eligibility IS NULL AND 'unjudged' = ANY(CAST(:eligibilities AS text[])))
+      )
+      AND (
         CAST(:min_score AS numeric) IS NULL
         OR q.total_score >= CAST(:min_score AS numeric)
       )
@@ -3701,6 +3742,11 @@ SELECT count(*)::integer AS total_count
 FROM ops.dedup_review_queue AS q
 WHERE (CAST(:statuses AS text[]) IS NULL OR q.status = ANY(CAST(:statuses AS text[])))
   AND (
+    CAST(:eligibilities AS text[]) IS NULL
+    OR q.eligibility = ANY(CAST(:eligibilities AS text[]))
+    OR (q.eligibility IS NULL AND 'unjudged' = ANY(CAST(:eligibilities AS text[])))
+  )
+  AND (
     CAST(:min_score AS numeric) IS NULL
     OR q.total_score >= CAST(:min_score AS numeric)
   )
@@ -3725,6 +3771,12 @@ SELECT
     q.reviewed_by,
     q.reviewed_at,
     q.created_at,
+    q.scored_at,
+    q.eligibility,
+    q.match_rule,
+    q.max_distance_m,
+    q.peak_total_score,
+    q.peak_scored_at,
     CASE
         WHEN fa.coord_5179 IS NULL OR fb.coord_5179 IS NULL THEN NULL
         ELSE x_extension.ST_Distance(fa.coord_5179, fb.coord_5179)::double precision
@@ -3783,6 +3835,8 @@ def _dedup_review_row(row: Any) -> DedupReviewRow:
         reviewed_by=row["reviewed_by"],
         reviewed_at=row["reviewed_at"],
         created_at=row["created_at"],
+        scored_at=row["scored_at"],
+        eligibility=row["eligibility"],
     )
 
 
@@ -3794,6 +3848,7 @@ async def list_dedup_reviews(
     dataset_keys: Sequence[str] | None = None,
     kinds: Sequence[str] | None = None,
     categories: Sequence[str] | None = None,
+    eligibilities: Sequence[str] | None = None,
     min_score: float | None = None,
     max_score: float | None = None,
     q: str | None = None,
@@ -3817,6 +3872,7 @@ async def list_dedup_reviews(
         "dataset_keys": _normalize_values(dataset_keys),
         "kinds": _normalize_values(kinds),
         "categories": _normalize_values(categories),
+        "eligibilities": _normalize_values(eligibilities),
         "min_score": min_score,
         "max_score": max_score,
         "q_like": f"%{normalized_q}%" if normalized_q is not None else None,
@@ -3829,6 +3885,7 @@ async def list_dedup_reviews(
             "dataset_keys": params["dataset_keys"],
             "kinds": params["kinds"],
             "categories": params["categories"],
+            "eligibilities": params["eligibilities"],
             "min_score": None if min_score is None else str(min_score),
             "max_score": None if max_score is None else str(max_score),
             "q": normalized_q,
@@ -3905,6 +3962,12 @@ async def get_dedup_review_detail(
         created_at=row["created_at"],
         feature_a=feature_a,
         feature_b=feature_b,
+        scored_at=row["scored_at"],
+        eligibility=row["eligibility"],
+        match_rule=row["match_rule"],
+        max_distance_m=_float_or_none(row["max_distance_m"]),
+        peak_total_score=_float_or_none(row["peak_total_score"]),
+        peak_scored_at=row["peak_scored_at"],
     )
 
 

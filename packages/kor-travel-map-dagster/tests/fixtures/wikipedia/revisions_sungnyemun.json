@@ -1,0 +1,29 @@
+{
+ "batchcomplete": true,
+ "query": {
+  "pages": [
+   {
+    "pageid": 14296,
+    "ns": 0,
+    "title": "숭례문",
+    "contentmodel": "wikitext",
+    "pagelanguage": "ko",
+    "pagelanguagehtmlcode": "ko",
+    "pagelanguagedir": "ltr",
+    "touched": "2026-11-03T01:36:12Z",
+    "lastrevid": 42513622,
+    "length": 46518,
+    "fullurl": "https://ko.wikipedia.org/wiki/%EC%88%AD%EB%A1%80%EB%AC%B8",
+    "editurl": "https://ko.wikipedia.org/w/index.php?title=%EC%88%AD%EB%A1%80%EB%AC%B8&action=edit",
+    "canonicalurl": "https://ko.wikipedia.org/wiki/%EC%88%AD%EB%A1%80%EB%AC%B8",
+    "revisions": [
+     {
+      "revid": 42513622,
+      "parentid": 42513598,
+      "timestamp": "2026-11-03T01:36:05Z"
+     }
+    ]
+   }
+  ]
+ }
+}

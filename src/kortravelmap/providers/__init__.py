@@ -27,10 +27,15 @@ gateway 신규 생성 금지 (ADR-006).
 | ``mois`` | python-mois-api | 인허가 LOCALDATA lifecycle |
 | ``opinet`` | kor-travel-transport | 주유소·유가 |
 | ``rest_area_food`` | kor-travel-transport | 휴게소 KREX 코드 연결·메뉴 요약·주유소 짝(ADR-127) |
+| ``rest_area_state_ids`` | kor-travel-transport | 휴게소 Valkey 상태 id(ADR-136) |
 | ``standard_data`` | data.go.kr 표준데이터 | 표준데이터 5종 |
+| ``tourapi_durunubi`` | python-visitkorea-api | TourAPI 두루누비 걷기·자전거 코스 route(ADR-130) |
+| ``tourapi_gocamping`` | python-visitkorea-api | TourAPI 고캠핑 캠핑장 place(ADR-130) |
+| ``tourapi_photo_gallery`` | python-visitkorea-api | 관광사진 보조 이미지(ADR-130) |
 | ``transport_reference_places`` | kor-travel-transport | 철도역·여객선 항구 place(ADR-120) |
 | ``visitkorea`` | python-visitkorea-api | TourAPI 축제·행사 event(유일한 축제 원천) |
 | ``visitkorea_attractions`` | python-visitkorea-api | TourAPI 관광지 place(#1459) |
+| ``wikipedia`` | Wikipedia-API(PyPI) + Wikidata | 위키백과 보조 안내 장소↔문서 매칭(ADR-131) |
 
 **표에 없는 모듈** — 변환 모듈이 아니라서 위 표에 넣지 않는다:
 
@@ -219,8 +224,12 @@ from kortravelmap.providers.opinet import (
     stations_to_bundles,
 )
 from kortravelmap.providers.standard_data import (
+    CITY_PARK_CATEGORY,
+    CITY_PARK_MARKER_COLOR,
+    DATASET_KEY_CITY_PARKS,
     DATASET_KEY_MUSEUMS,
     DATASET_KEY_PARKING_LOTS,
+    DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
     DATASET_KEY_SPECIAL_STREETS,
     DATASET_KEY_TOURIST_ATTRACTIONS,
     DATASET_KEY_TRADITIONAL_MARKETS,
@@ -228,6 +237,8 @@ from kortravelmap.providers.standard_data import (
     MUSEUM_MARKER_COLOR,
     PARKING_CATEGORY,
     PARKING_MARKER_COLOR,
+    RURAL_EXPERIENCE_VILLAGE_CATEGORY,
+    RURAL_EXPERIENCE_VILLAGE_MARKER_COLOR,
     SPECIAL_STREET_CATEGORY,
     SPECIAL_STREET_MARKER_COLOR,
     STANDARD_DATA_PROVIDER_NAME,
@@ -235,16 +246,24 @@ from kortravelmap.providers.standard_data import (
     TOURIST_MARKER_COLOR,
     TRADITIONAL_MARKET_CATEGORY,
     TRADITIONAL_MARKET_MARKER_COLOR,
+    PublicCityParkItem,
     PublicMuseumArtItem,
     PublicParkingLotItem,
+    PublicRuralExperienceVillageItem,
     PublicSpecialStreetItem,
     PublicTouristAttractionItem,
     PublicTraditionalMarketItem,
+    city_parks_to_bundles,
     museums_to_bundles,
     parking_lots_to_bundles,
+    rural_experience_villages_to_bundles,
     special_streets_to_bundles,
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
+)
+from kortravelmap.providers.tourapi_gocamping import (
+    DATASET_KEY_TOURAPI_GOCAMPING,
+    gocamping_sites_to_bundles,
 )
 from kortravelmap.providers.visitkorea import (
     DATASET_KEY_VISITKOREA_FESTIVALS,
@@ -295,6 +314,17 @@ __all__ = [
     "DATASET_KEY_TRADITIONAL_MARKETS",
     "TRADITIONAL_MARKET_CATEGORY",
     "TRADITIONAL_MARKET_MARKER_COLOR",
+    # standard_data 도시공원·농어촌체험휴양마을 (ADR-132)
+    "PublicCityParkItem",
+    "city_parks_to_bundles",
+    "DATASET_KEY_CITY_PARKS",
+    "CITY_PARK_CATEGORY",
+    "CITY_PARK_MARKER_COLOR",
+    "PublicRuralExperienceVillageItem",
+    "rural_experience_villages_to_bundles",
+    "DATASET_KEY_RURAL_EXPERIENCE_VILLAGES",
+    "RURAL_EXPERIENCE_VILLAGE_CATEGORY",
+    "RURAL_EXPERIENCE_VILLAGE_MARKER_COLOR",
     # data.go.kr fileData (T-223b curated source)
     "DataGoKrFileDataRecord",
     "DataGoKrFileDataDatasetSpec",
@@ -338,6 +368,8 @@ __all__ = [
     "attraction_category",
     "tourapi_attractions_to_bundles",
     "DATASET_KEY_VISITKOREA_ATTRACTIONS",
+    "DATASET_KEY_TOURAPI_GOCAMPING",
+    "gocamping_sites_to_bundles",
     # krforest (T-RV-53, ADR-034 8단계 — 휴양림/수목원, MOIS-sibling)
     "RecreationForestItem",
     "ForestSpatialItem",

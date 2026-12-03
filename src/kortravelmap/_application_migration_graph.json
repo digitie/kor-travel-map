@@ -339,6 +339,60 @@
         "458_live_topic_commit_bump"
       ],
       "revision": "459_feature_primary_sources"
+    },
+    {
+      "down_revision": [
+        "459_feature_primary_sources"
+      ],
+      "revision": "460_visitor_info_provider_owned"
+    },
+    {
+      "down_revision": [
+        "460_visitor_info_provider_owned"
+      ],
+      "revision": "461_source_entity_withdrawal"
+    },
+    {
+      "down_revision": [
+        "461_source_entity_withdrawal"
+      ],
+      "revision": "462_representative_base_writes"
+    },
+    {
+      "down_revision": [
+        "462_representative_base_writes"
+      ],
+      "revision": "463_place_wikipedia_matches"
+    },
+    {
+      "down_revision": [
+        "463_place_wikipedia_matches"
+      ],
+      "revision": "464_park_village_datasets"
+    },
+    {
+      "down_revision": [
+        "464_park_village_datasets"
+      ],
+      "revision": "465_place_gallery_images"
+    },
+    {
+      "down_revision": [
+        "465_place_gallery_images"
+      ],
+      "revision": "466_tourapi_gocamping_dataset"
+    },
+    {
+      "down_revision": [
+        "466_tourapi_gocamping_dataset"
+      ],
+      "revision": "467_tourapi_durunubi_dataset"
+    },
+    {
+      "down_revision": [
+        "467_tourapi_durunubi_dataset"
+      ],
+      "revision": "468_dedup_review_rescore"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

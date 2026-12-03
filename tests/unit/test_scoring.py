@@ -200,6 +200,26 @@ def test_category_sim_empty_returns_zero() -> None:
     assert category_similarity(None, {"a"}) == 0.0
 
 
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [("03060000", "03060100"), ("03060201", "03060102"), ("03060200", "03060000")],
+)
+def test_campground_subcodes_compare_as_one_category(left: str, right: str) -> None:
+    # 고캠핑 03060000 ↔ MOIS·KNPS 03060100 — 같은 캠핑장이 원천마다 다른 하위 코드로 온다
+    # (ADR-130 결정 12).
+    assert category_similarity({left}, {right}) == 1.0
+
+
+def test_category_family_fold_is_only_for_campgrounds() -> None:
+    from kortravelmap.core.scoring import DEDUP_CATEGORY_FAMILIES, dedup_category_family
+
+    assert DEDUP_CATEGORY_FAMILIES == ("0306",)
+    assert dedup_category_family("03060101") == "03060000"
+    assert dedup_category_family("03050100") == "03050100"  # 펜션은 그대로
+    assert category_similarity({"03050100"}, {"03050200"}) == 0.0
+    assert category_similarity({"03060100"}, {"03050100"}) == 0.0
+
+
 # -- score_pair (종합) ----------------------------------------------------
 
 

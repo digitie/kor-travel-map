@@ -84,6 +84,8 @@ _SHARED_RUNTIME_FEATURE_PROCEDURES = frozenset(
     {
         "feature.apply_provider_feature_field_patch(uuid,bigint,text,text,bigint,jsonb,jsonb)",
         "feature.author_feature_field_overrides(uuid,bigint,text,text,bigint,jsonb,jsonb)",
+        # 462(ADR-133): 대표가 바뀐 Feature의 base 재투영 대기열 비우기.
+        "feature.drain_feature_base_reprojection(integer)",
         "feature.author_lifecycle_override(uuid,text,text,boolean,text,text,bigint)",
         "feature.reactivate_admin_feature_state(uuid,bigint,text,text,bigint,text,text)",
         "feature.record_provider_field_candidates(uuid,bigint,text,text,bigint,text,boolean,jsonb,jsonb)",

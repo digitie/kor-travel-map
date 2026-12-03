@@ -16,13 +16,20 @@ from fastapi.testclient import TestClient
 from kortravelmap.dto.transport_state import (
     FuelStationState,
     RestAreaFoodState,
+    RestAreaFuelLinkState,
+    RestAreaFuelPriceState,
     RestAreaMenuItemState,
     RestAreaState,
     RestAreaStationPairState,
     StateAddress,
     StateCoordinate,
 )
-from kortravelmap.infra.valkey_state import GenerationMeta, StateNotLoaded, StateStoreError
+from kortravelmap.infra.valkey_state import (
+    GenerationMeta,
+    JoinCounts,
+    StateNotLoaded,
+    StateStoreError,
+)
 
 from kortravelmap.api.app import create_app
 from kortravelmap.api.route_policy import ROUTE_POLICIES, RoutePolicy
@@ -39,11 +46,25 @@ _STATION_DOWN = "f_global_p_station_down"
 _STATION_LOCAL = "f_global_p_station_local"
 
 
-def _rest(feature_id: str, name: str) -> RestAreaState:
+def _rest(
+    feature_id: str, name: str, fuel_link: RestAreaFuelLinkState | None = None
+) -> RestAreaState:
     return RestAreaState(
         feature_id=feature_id, category="06040101", marker_icon="fast-food", marker_color="P-06",
         name=name, natural_key=f"{feature_id}::::", coord=StateCoordinate(lon=128.2, lat=36.4),
-        address=StateAddress(),
+        address=StateAddress(), fuel_link=fuel_link,
+    )
+
+
+_PRICE_LINKED = "f_global_r_price_linked"
+_PRICE_ALONE = "f_global_r_price_alone"
+
+
+def _price(feature_id: str, code: str, std: str, name: str) -> RestAreaFuelPriceState:
+    return RestAreaFuelPriceState(
+        feature_id=feature_id, service_area_code=code, service_area_name=name,
+        std_rest_code=std, route_code="0100", route_name="남해선", direction="부산",
+        oil_company="AD", gasoline_price=1830, diesel_price=1820, observed_at=_NOW,
     )
 
 
@@ -83,8 +104,19 @@ def _station(feature_id: str, name: str) -> FuelStationState:
 
 _VALUES: dict[str, dict[str, str]] = {
     "transport.rest_areas": {
-        _REST_DOWN: _rest(_REST_DOWN, "사천휴게소(부산방향)").model_dump_json(),
-        _REST_UP: _rest(_REST_UP, "사천휴게소(순천방향)").model_dump_json(),
+        _REST_DOWN: _rest(
+            _REST_DOWN, "사천휴게소(부산방향)",
+            RestAreaFuelLinkState(
+                method="name_route_code", confidence=1.0, station_codes=["000300"]
+            ),
+        ).model_dump_json(),
+        _REST_UP: _rest(
+            _REST_UP, "사천휴게소(순천방향)",
+            RestAreaFuelLinkState(
+                method="ambiguous", confidence=0.0, station_codes=[],
+                candidates=["000301", "000302"],
+            ),
+        ).model_dump_json(),
         _REST_FAR: _rest(_REST_FAR, "없는휴게소(서울방향)").model_dump_json(),
     },
     "transport.rest_area_food": {
@@ -102,12 +134,27 @@ _VALUES: dict[str, dict[str, str]] = {
         _STATION_DOWN: _station(_STATION_DOWN, "YM21유통 사천(하)주유소/충전소").model_dump_json(),
         _STATION_LOCAL: _station(_STATION_LOCAL, "상서현대셀프").model_dump_json(),
     },
+    "transport.rest_area_fuel_prices": {
+        _PRICE_LINKED: _price(
+            _PRICE_LINKED, "B00099", "000300", "사천(부산)주유소"
+        ).model_dump_json(),
+        _PRICE_ALONE: _price(
+            _PRICE_ALONE, "B00500", "000507", "성남(구리)주유소"
+        ).model_dump_json(),
+    },
 }
-_LOOKUP = {"transport.rest_area_food": {_STATION_DOWN: _REST_DOWN}}
+_LEGACY_REST_DOWN = "f_global_p_rest_down_before_route_direction"
+_LOOKUP = {
+    "transport.rest_area_food": {_STATION_DOWN: _REST_DOWN},
+    # ADR-136: 노선·방향이 채워지기 전 id(``이름::::``)가 지금 휴게소의 lookup 별칭이다.
+    "transport.rest_areas": {_LEGACY_REST_DOWN: _REST_DOWN},
+    "transport.rest_area_fuel_prices": {"000300": _PRICE_LINKED, "000507": _PRICE_ALONE},
+}
 
 
 class _FakeStore:
     fail: dict[str, type[Exception]] = {}
+    join: JoinCounts | None = None
 
     async def current_meta(self, dataset: str) -> GenerationMeta:
         if dataset in self.fail:
@@ -116,6 +163,7 @@ class _FakeStore:
             dataset=dataset, generation="g-1", count=len(_VALUES.get(dataset, {})), geo_count=0,
             lookup_count=0, duplicates=0, source_collected_at=_NOW, loaded_at=_NOW, run_id=None,
             guard_override=False,
+            join=self.join if dataset == "transport.rest_area_fuel_prices" else None,
         )
 
     async def get_values(self, dataset: str, generation: str, ids: list[str]) -> list[str | None]:
@@ -123,6 +171,9 @@ class _FakeStore:
 
     async def lookup(self, dataset: str, generation: str, keys: list[str]) -> list[str | None]:
         return [_LOOKUP.get(dataset, {}).get(key) for key in keys]
+
+    async def ping(self) -> None:
+        return None
 
     async def generation_items(self, dataset: str, generation: str) -> dict[str, bytes]:
         return {key: value.encode() for key, value in _VALUES.get(dataset, {}).items()}
@@ -132,6 +183,7 @@ class _FakeStore:
 def client() -> Iterator[TestClient]:
     set_state_store_for_test(None)
     _FakeStore.fail = {}
+    _FakeStore.join = None
     app = create_app(ApiSettings(public_api_key_required=False, vworld_api_key=None))
     app.dependency_overrides[get_state_store] = _FakeStore
     yield TestClient(app)
@@ -198,3 +250,97 @@ def test_review_lists_unlinked_rest_areas_and_uncertain_pairs(client: TestClient
 def test_review_is_503_when_a_dataset_is_missing(client: TestClient) -> None:
     _FakeStore.fail = {"transport.rest_area_food": StateNotLoaded}
     assert client.get("/v1/ops/rest-area-food/review").status_code == 503
+
+
+def test_rest_area_gets_the_prices_of_its_linked_stations(client: TestClient) -> None:
+    """ADR-136: 휴게소 값의 0615 코드(fuel_link.station_codes)로 유가를 찾는다."""
+    down = client.get(f"/v1/service/transport/rest-areas/{_REST_DOWN}").json()["data"]
+    assert [row["std_rest_code"] for row in down["item"]["fuel_prices"]] == ["000300"]
+    assert down["fuel_price_freshness"]["dataset"] == "transport.rest_area_fuel_prices"
+    # 모호한 연결은 붙이지 않는다(검토 후보만 남는다).
+    up = client.get(f"/v1/service/transport/rest-areas/{_REST_UP}").json()["data"]
+    assert up["item"]["fuel_prices"] == []
+    # 연결 값이 없는 옛 휴게소 값(fuel_link=null)도 그대로 읽힌다.
+    far = client.get(f"/v1/service/transport/rest-areas/{_REST_FAR}").json()["data"]
+    assert far["item"]["fuel_prices"] == []
+    assert far["item"]["fuel_link"] is None
+
+
+def test_review_lists_fuel_links_to_check_and_unlinked_prices(client: TestClient) -> None:
+    data = client.get("/v1/ops/rest-area-food/review").json()["data"]
+    assert data["fuel_linked_count"] == 1
+    assert [(row["feature_id"], row["method"], row["candidates"]) for row in data[
+        "fuel_link_reviews"
+    ]] == [(_REST_UP, "ambiguous", ["000301", "000302"])]
+    assert data["fuel_price_count"] == 2
+    assert [row["std_rest_code"] for row in data["unlinked_fuel_prices"]] == ["000507"]
+
+
+def test_review_without_a_fuel_price_generation_still_answers(client: TestClient) -> None:
+    _FakeStore.fail = {"transport.rest_area_fuel_prices": StateNotLoaded}
+    response = client.get("/v1/ops/rest-area-food/review")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["fuel_price_count"] == 0
+    assert data["unlinked_fuel_prices"] == []
+
+
+def _join(total: int, matched: int, min_rate: float = 0.5) -> JoinCounts:
+    return JoinCounts(
+        total=total, matched=matched, ambiguous=1, min_rate=min_rate, measured_at=_NOW
+    )
+
+
+@pytest.mark.parametrize(
+    ("join", "status", "reason"),
+    [
+        (_join(226, 222), "ok", None),
+        (_join(226, 100), "degraded", "below_min_rate"),
+        (_join(226, 0), "unavailable", "no_matches"),
+        (None, "unavailable", "not_measured"),
+    ],
+)
+def test_fuel_price_freshness_does_not_claim_ok_when_nothing_joins(
+    client: TestClient, join: JoinCounts | None, status: str, reason: str | None
+) -> None:
+    """ADR-136: 값이 있어도 휴게소에 붙는 행이 없으면 join.status가 ok가 아니다."""
+    _FakeStore.join = join
+    data = client.get(f"/v1/service/transport/rest-areas/{_REST_DOWN}").json()["data"]
+    freshness = data["fuel_price_freshness"]
+    assert (freshness["join"]["status"], freshness["join"]["reason"]) == (status, reason)
+    if join is not None:
+        assert freshness["join"]["matched"] == join.matched
+        assert freshness["join"]["unmatched"] == join.total - join.matched - 1
+    # 휴게소 자체의 신선도에는 join이 없다.
+    assert data["freshness"]["join"] is None
+
+
+def test_the_status_surface_shows_the_join(client: TestClient) -> None:
+    _FakeStore.join = _join(226, 0)
+    body = client.get("/v1/service/transport/status").json()["data"]
+    by_name = {row["dataset"]: row for row in body["datasets"]}
+    fuel = by_name["transport.rest_area_fuel_prices"]
+    assert fuel["loaded"] is True
+    assert fuel["freshness"]["join"]["status"] == "unavailable"
+    assert fuel["freshness"]["join"]["reason"] == "no_matches"
+    assert by_name["transport.rest_areas"]["freshness"]["join"] is None
+
+
+def test_review_survives_a_broken_fuel_price_generation(client: TestClient) -> None:
+    _FakeStore.fail = {"transport.rest_area_fuel_prices": StateStoreError}
+    response = client.get("/v1/ops/rest-area-food/review")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["unlinked_fuel_prices"] == []
+    assert data["fuel_price_error"]
+    assert data["fuel_link_reviews"]  # 연결 검토는 그대로 나온다
+
+
+def test_an_old_rest_area_id_still_finds_the_rest_area(client: TestClient) -> None:
+    """ADR-136 한 번의 정체 변화: 옛 상태 id로 물어도 지금 휴게소를 준다(id는 지금 것)."""
+    response = client.get(f"/v1/service/transport/rest-areas/{_LEGACY_REST_DOWN}")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["item"]["feature_id"] == _REST_DOWN
+    assert data["food"]["std_rest_code"] == "000101"
+    assert client.get("/v1/service/transport/rest-areas/f_global_p_unknown").status_code == 404

@@ -25,6 +25,7 @@ from kortravelmap.providers.kor_travel_transport_state import (
     airport_state,
     fuel_station_state,
     highway_incident_state,
+    rest_area_fuel_price_lookup_keys,
     rest_area_fuel_price_state,
     rest_area_state,
     state_coordinate,
@@ -144,26 +145,24 @@ def test_fuel_station_value_carries_location_and_latest_prices() -> None:
 
 
 def test_rest_area_natural_key_mismatch_is_a_contract_error() -> None:
+    """ADR-136: Map 키 = transport 키. 다르면 계약 위반이다."""
     area = _rest_areas()[0]
+    assert rest_area_state(area).natural_key == area.natural_key
     with pytest.raises(transport.TransportExportContractError, match="자연키"):
         rest_area_state(replace(area, natural_key="다른::키::값"))
 
 
-def test_rest_area_price_carries_the_match_key_of_its_rest_area() -> None:
-    area = rest_area_state(_rest_areas()[0])
-    record = _rest_area_prices()[0]
-    price = rest_area_fuel_price_state(
-        replace(
-            record,
-            service_area_name=_rest_areas()[0].name,
-            route_name=_rest_areas()[0].route_name,
-            direction=_rest_areas()[0].direction,
-        )
-    )
-    assert price.match_key == area.natural_key
-    item = to_state_item(price, lookup_keys=(price.match_key or "",))
-    assert item.lookup_keys == (area.natural_key,)
+def test_rest_area_price_lookup_key_is_the_0615_standard_code() -> None:
+    record = replace(_rest_area_prices()[0], std_rest_code="000368", route_code="0150")
+    price = rest_area_fuel_price_state(record)
+    assert price.std_rest_code == "000368"
+    assert price.route_code == "0150"
+    item = to_state_item(price, lookup_keys=rest_area_fuel_price_lookup_keys(price))
+    assert item.lookup_keys == ("000368",)
     assert item.coord is None
+    # 표준 코드가 없는 행은 휴게소에 붙지 않는다.
+    bare = rest_area_fuel_price_state(replace(record, std_rest_code=None))
+    assert rest_area_fuel_price_lookup_keys(bare) == ()
 
 
 @pytest.mark.parametrize(

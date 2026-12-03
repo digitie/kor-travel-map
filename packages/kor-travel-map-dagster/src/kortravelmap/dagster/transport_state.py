@@ -34,18 +34,26 @@
 - 요청마다 걸린 시간과 transport ``Server-Timing``(app·sql)을 ``transport_http_*``·
   ``transport_server_*`` metadata로 남긴다(:mod:`.transport_http_metrics`).
 - 다른 적재가 같은 데이터셋을 잡고 있으면(잠금) 이번 run은 아무것도 하지 않고 성공으로 끝난다.
+- **휴게소 유가는 휴게소에 붙는 비율을 잰다**(ADR-136): 교체할 때와 바뀌지 않아 건너뛸 때 모두
+  지금 휴게소 세대의 연결로 유가 행이 얼마나 붙는지 세어 세대 meta(``join``)와 run metadata
+  (``join_*``)에 남긴다. 비율이 settings ``transport_state_rest_area_fuel_join_min_rate``보다
+  낮거나 0건이면 값은 교체한 채로 재시도 없는 실패로 끝난다(:func:`raise_if_join_below`).
 """
 
 # ``from __future__ import annotations``를 쓰지 않는다 — Dagster가 op의 ``context`` 주석을
 # 실제 타입으로 검사하므로 문자열 주석이면 정의 시점에 거부한다(maintenance.py와 같다).
+import asyncio
+import inspect
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, TypeVar
 
+from kortravelmap.dto.transport_state import RestAreaFuelPriceState, RestAreaState
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
+    JoinCounts,
     StateNotLoaded,
     StateStoreError,
     StateSwapRefused,
@@ -70,22 +78,30 @@ from kortravelmap.providers.kor_travel_transport_state import (
     highway_incident_state,
     rest_area_food_state_item,
     rest_area_food_states,
+    rest_area_fuel_join_counts,
+    rest_area_fuel_price_lookup_keys,
     rest_area_fuel_price_state,
-    rest_area_state,
+    rest_area_state_build,
     to_state_item,
 )
 from kortravelmap.settings import KorTravelMapSettings
+from pydantic import ValidationError
 
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
     DefaultScheduleStatus,
+    DefaultSensorStatus,
     Failure,
     Field,
     JobDefinition,
     OpExecutionContext,
+    ResourceParam,
+    RunFailureSensorContext,
     ScheduleDefinition,
+    SkipReason,
     job,
     op,
+    run_failure_sensor,
 )
 
 from .provider_fetchers import (
@@ -98,6 +114,7 @@ from .provider_fetchers import (
     fetch_transport_rest_areas,
 )
 from .quota_exhaustion import raise_terminal_if_transport_unrecoverable
+from .run_failure_detail import failure_detail_text, run_failure_detail
 from .run_priority import run_priority_tags
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
@@ -154,6 +171,7 @@ class Collector(Protocol):
         /,
         *,
         unchanged_since: datetime | None = None,
+        report: Callable[[dict[str, Any]], None] | None = None,
     ) -> Awaitable[list[Any]]: ...
 
 
@@ -169,6 +187,7 @@ async def _collect_fuel_stations(
     /,
     *,
     unchanged_since: datetime | None = None,
+    report: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[Any]:
     return [
         to_state_item(fuel_station_state(station))
@@ -184,12 +203,24 @@ async def _collect_rest_areas(
     /,
     *,
     unchanged_since: datetime | None = None,
+    report: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[Any]:
+    """휴게소 기준정보 + 0615 코드(먹거리 export) → 휴게소 상태와 휴게소 주유소 연결(ADR-136).
+
+    세대의 원천 수집 시각은 휴게소 기준정보 export의 것이다. 먹거리 export가
+    503·404·세대 혼합이면 run이 실패한다 — 연결 없이 교체해 휴게소 유가가 사라졌다
+    돌아오는 출렁임을 만들지 않는다(PG 휴게소 적재 ``fetch_transport_rest_areas_linked``와
+    같은 판단).
+    """
     del unchanged_since  # 매일 한 번이라 건너뛰지 않는다
-    return [
-        to_state_item(rest_area_state(area))
-        async for area in fetch_transport_rest_areas(settings, on_collected_at=on_collected_at)
+    areas = [
+        area async for area in fetch_transport_rest_areas(settings, on_collected_at=on_collected_at)
     ]
+    foods = [food async for food in fetch_transport_rest_area_food(settings)]
+    build = rest_area_state_build(areas, foods)
+    if report is not None:
+        report(build.quality_metadata())
+    return build.state_items()
 
 
 async def _collect_rest_area_fuel_prices(
@@ -198,15 +229,14 @@ async def _collect_rest_area_fuel_prices(
     /,
     *,
     unchanged_since: datetime | None = None,
+    report: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[Any]:
     items = []
     async for record in fetch_transport_rest_area_fuel_prices(
         settings, on_collected_at=on_collected_at, unchanged_since=unchanged_since
     ):
         value = rest_area_fuel_price_state(record)
-        items.append(
-            to_state_item(value, lookup_keys=(value.match_key,) if value.match_key else ())
-        )
+        items.append(to_state_item(value, lookup_keys=rest_area_fuel_price_lookup_keys(value)))
     return items
 
 
@@ -216,6 +246,7 @@ async def _collect_rest_area_food(
     /,
     *,
     unchanged_since: datetime | None = None,
+    report: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[Any]:
     """휴게소 기준정보 + 먹거리 export → 휴게소마다 KREX 코드 연결·메뉴 요약(ADR-127).
 
@@ -250,6 +281,7 @@ async def _collect_highway_incidents(
     /,
     *,
     unchanged_since: datetime | None = None,
+    report: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[Any]:
     del unchanged_since  # 페이지 없는 단건이라 건너뛸 것이 없다
     return [
@@ -266,6 +298,7 @@ async def _collect_airports(
     /,
     *,
     unchanged_since: datetime | None = None,
+    report: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[Any]:
     # 공항 export에는 수집 상태(collection)가 없다 — 원천 수집 시각을 알릴 것이 없다.
     del on_collected_at, unchanged_since
@@ -292,6 +325,10 @@ class TransportStateJobSpec:
     "나이 기준 혼합"). 읽기 쪽 ``dataset.max_age``(REST ``stale``)보다 낮게 묶는다."""
     skip_unchanged: bool = False
     """첫 페이지 ``last_success_at``이 서비스 세대와 같으면 건너뛴다(:data:`FULL_WALK_INTERVAL`)."""
+    measures_rest_area_fuel_join: bool = False
+    """휴게소에 붙는 비율을 잰다(휴게소 유가 데이터셋, ADR-136)."""
+    reports_identity_quality: bool = False
+    """정체가 겹쳐 격리한 행을 metadata ``identity_*``로 알리고 있으면 경보한다(휴게소, ADR-136)."""
 
 
 TRANSPORT_STATE_SPECS: Final[tuple[TransportStateJobSpec, ...]] = (
@@ -314,7 +351,8 @@ TRANSPORT_STATE_SPECS: Final[tuple[TransportStateJobSpec, ...]] = (
         cron_schedule="47 4 * * *",
         max_runtime_seconds=900,
         collect=_collect_rest_areas,
-        description="고속도로 휴게소 → Valkey 세대 교체(매일).",
+        description="고속도로 휴게소 + 휴게소 주유소 연결(ADR-136) → Valkey 세대 교체(매일).",
+        reports_identity_quality=True,
     ),
     TransportStateJobSpec(
         dataset=DATASET_REST_AREA_FUEL_PRICES,
@@ -324,8 +362,12 @@ TRANSPORT_STATE_SPECS: Final[tuple[TransportStateJobSpec, ...]] = (
         cron_schedule="27 * * * *",
         max_runtime_seconds=900,
         collect=_collect_rest_area_fuel_prices,
-        description="휴게소 주유소 최신 유가 → Valkey 세대 교체(매시, 바뀌지 않았으면 건너뜀).",
+        description=(
+            "휴게소 주유소 최신 유가 → Valkey 세대 교체(매시, 바뀌지 않았으면 건너뜀) + "
+            "휴게소에 붙는 비율(ADR-136)."
+        ),
         skip_unchanged=True,
+        measures_rest_area_fuel_join=True,
     ),
     TransportStateJobSpec(
         dataset=DATASET_REST_AREA_FOOD,
@@ -369,16 +411,20 @@ async def collect_transport_state_items(
     settings: KorTravelMapSettings,
     *,
     unchanged_since: datetime | None = None,
+    quality: dict[str, Any] | None = None,
 ) -> tuple[list[Any], datetime | None]:
     """원천을 끝까지 받아 상태 항목과 원천 수집 시각(페이지 중 가장 이른 값)을 돌려준다.
 
     ``unchanged_since``가 첫 페이지와 같으면 :class:`TransportExportUnchanged`가 그대로 올라간다.
+    ``quality``를 주면 collector가 품질 metadata(휴게소 정체 격리, ADR-136)를 거기에 적는다.
     """
     collected: list[datetime] = []
-    if unchanged_since is None:
-        items = await spec.collect(settings, collected.append)
-    else:
-        items = await spec.collect(settings, collected.append, unchanged_since=unchanged_since)
+    kwargs: dict[str, Any] = {}
+    if unchanged_since is not None:
+        kwargs["unchanged_since"] = unchanged_since
+    if quality is not None:
+        kwargs["report"] = quality.update
+    items = await spec.collect(settings, collected.append, **kwargs)
     return items, (min(collected) if collected else None)
 
 
@@ -429,6 +475,128 @@ def _unchanged_since(meta: GenerationMeta | None, *, now: datetime) -> datetime 
 RETRY_TIME_SHARE: Final[float] = 0.25
 """상태 job 하나가 HTTP 층 재시도(실패한 시도 + 대기)에 쓸 수 있는 시간 = run 상한 × 이 비율.
 대기가 run 상한을 밀어내지 않게 한다(돌발 480초 → 120초, 휴게소 유가 900초 → 225초)."""
+
+
+_StateT = TypeVar("_StateT", RestAreaState, RestAreaFuelPriceState)
+
+
+def _parsed(model: type[_StateT], values: Iterable[str | bytes]) -> list[_StateT]:
+    out: list[_StateT] = []
+    for value in values:
+        try:
+            out.append(model.model_validate_json(value))
+        except ValidationError:
+            continue  # 모양이 다른 값은 세지 않는다(서비스 API도 붙이지 않는다)
+    return out
+
+
+async def measure_rest_area_fuel_join(
+    store: ValkeyStateStore,
+    price_values: Iterable[str | bytes],
+    settings: KorTravelMapSettings,
+) -> JoinCounts | None:
+    """유가 값들이 지금 휴게소 세대에 얼마나 붙는가(ADR-136).
+
+    휴게소 세대가 아직 없으면(첫 적재 전·버전 교체 직후) 잴 수 없다 — ``None``(``not_measured``)이고
+    경보하지 않는다. 매시 유가 job이 휴게소 job(매일)을 기다리는 동안 하루 종일 빨갛지 않게 한다.
+    """
+    try:
+        meta = await store.current_meta(DATASET_REST_AREAS.name)
+    except StateNotLoaded:
+        return None
+    area_values = (
+        await store.generation_items(DATASET_REST_AREAS.name, meta.generation)
+    ).values()
+    return rest_area_fuel_join_counts(
+        _parsed(RestAreaState, area_values),
+        _parsed(RestAreaFuelPriceState, price_values),
+        min_rate=settings.transport_state_rest_area_fuel_join_min_rate,
+        measured_at=datetime.now(UTC),
+        basis_generation=meta.generation,
+    )
+
+
+def join_alert_due(join: JoinCounts, previous: JoinCounts | None) -> bool:
+    """하한 미만을 **처음** 본 때만 경보한다.
+
+    같은 휴게소 세대로 다시 잰 하한 미만은 되풀이하지 않는다. 휴게소 세대는 하루 한 번 바뀐다.
+    그 사이 유가 job(매시)이 같은 원인(예: 0615 코드 재번호)으로 시간마다 빨갛지 않게 한다 —
+    응답의 ``join.status``는 그동안 ``degraded``·``unavailable``로 남는다.
+    직전 측정이 하한 이상이었거나, 없었거나, 다른 휴게소 세대였으면 경보한다.
+    """
+    if not join.below_min:
+        return False
+    return (
+        previous is None
+        or not previous.below_min
+        or previous.basis_generation != join.basis_generation
+    )
+
+
+def join_metadata(
+    join: JoinCounts | None, *, previous: JoinCounts | None = None
+) -> dict[str, Any]:
+    """op metadata의 ``join_*``.
+
+    ``join_alert``가 참이면 :func:`raise_if_join_below`가 실패시킨다(:func:`join_alert_due`). 재지
+    못했으면 ``join_measured=False``만 싣는다(경보 없음).
+    """
+    if join is None:
+        return {"join_measured": False, "join_alert": False}
+    alert = join_alert_due(join, previous)
+    return {
+        "join_measured": True,
+        "join_total": join.total,
+        "join_matched": join.matched,
+        "join_ambiguous": join.ambiguous,
+        "join_unmatched": join.unmatched,
+        "join_rate": round(join.rate, 4),
+        "join_min_rate": join.min_rate,
+        "join_below_min": join.below_min,
+        "join_basis_generation": join.basis_generation or "",
+        "join_alert": alert,
+        "join_alert_suppressed": join.below_min and not alert,
+    }
+
+
+def raise_if_join_below(metadata: dict[str, Any]) -> None:
+    """휴게소 유가가 휴게소에 거의 붙지 않으면 재시도 없는 실패로 끝낸다(ADR-136).
+
+    값은 이미 교체했다(유가 자체는 맞다) — 빨간 run이 Map의 경보다(``raise_if_stale``과 같은 길).
+    """
+    if not metadata.get("join_alert"):
+        return
+    raise Failure(
+        description=(
+            f"{metadata.get('dataset', '')}: 휴게소에 붙는 유가가 {metadata.get('join_matched')}/"
+            f"{metadata.get('join_total')}행(비율 {metadata.get('join_rate')})으로 하한 "
+            f"{metadata.get('join_min_rate')}보다 낮다. 휴게소 상태(transport.rest_areas)의 "
+            "fuel_link·transport 0615 export(rest-area-food)·유가 export의 service_area_code2를 "
+            "본다. 검토 목록: GET /v1/ops/rest-area-food/review."
+        ),
+        metadata={**metadata, "step_retries_suppressed": "true"},
+        allow_retries=False,
+    )
+
+
+def raise_if_identity_quarantined(metadata: dict[str, Any]) -> None:
+    """정체가 겹쳐 격리한 휴게소가 있으면 재시도 없는 실패로 끝낸다(ADR-136).
+
+    나머지 휴게소는 이미 교체했다 — 격리 행만 빠졌다. 경보 경로는 :func:`raise_if_join_below`와
+    같다.
+    """
+    if not metadata.get("identity_alert"):
+        return
+    raise Failure(
+        description=(
+            f"{metadata.get('dataset', '')}: 정체(정규화한 이름)가 겹친 휴게소 "
+            f"{metadata.get('identity_quarantined')}행을 격리했다 — "
+            f"{metadata.get('identity_quarantined_keys')}. 나머지는 교체했다. 원천 이름 표기·같은 "
+            "이름의 새 휴게소인지 보고 정체 규칙(ADR-136)을 정한다."
+        ),
+        metadata={**metadata, "step_retries_suppressed": "true"},
+        allow_retries=False,
+    )
 
 
 def alert_after_seconds(spec: TransportStateJobSpec, settings: KorTravelMapSettings) -> int:
@@ -546,6 +714,7 @@ async def load_transport_state(
                 else None
             )
             budget = RetryBudget(max_seconds=spec.max_runtime_seconds * RETRY_TIME_SHARE)
+            quality: dict[str, Any] | None = {} if spec.reports_identity_quality else None
             with (
                 counting_upstream_requests(),
                 sharing_run_retry_budget(budget),
@@ -553,7 +722,7 @@ async def load_transport_state(
             ):
                 try:
                     items, source_collected_at = await collect_transport_state_items(
-                        spec, settings, unchanged_since=unchanged_since
+                        spec, settings, unchanged_since=unchanged_since, quality=quality
                     )
                 except TransportExportUnchanged:
                     assert served is not None  # unchanged_since가 있었다
@@ -572,6 +741,20 @@ async def load_transport_state(
                             type(exc).__name__,
                         )
                         checked = False
+                    join_fields: dict[str, Any] = {}
+                    if spec.measures_rest_area_fuel_join:
+                        # 유가 집합이 그대로여도 휴게소 연결은 바뀔 수 있다 — 매번 다시 잰다.
+                        served_values = await active.generation_items(
+                            spec.dataset.name, served.generation
+                        )
+                        served_join = await measure_rest_area_fuel_join(
+                            active, served_values.values(), settings
+                        )
+                        if served_join is not None:
+                            await active.touch_join(
+                                spec.dataset.name, served.generation, served_join
+                            )
+                        join_fields = join_metadata(served_join, previous=served.join)
                     return {
                         "dataset": spec.dataset.name,
                         "skipped": "unchanged",
@@ -583,6 +766,7 @@ async def load_transport_state(
                         ),
                         "full_walk_interval_seconds": int(FULL_WALK_INTERVAL.total_seconds()),
                         "checked": checked,
+                        **join_fields,
                         **_request_metadata(),
                         **upstream_signal(
                             UPSTREAM_OK,
@@ -631,6 +815,14 @@ async def load_transport_state(
                         ),
                     }
                 requests = _request_metadata()
+            measured = spec.measures_rest_area_fuel_join
+            join = (
+                await measure_rest_area_fuel_join(
+                    active, (item.value for item in items), settings
+                )
+                if measured
+                else None
+            )
             result = await active.swap(
                 spec.dataset.name,
                 items,
@@ -640,6 +832,7 @@ async def load_transport_state(
                 run_id=run_id,
                 allow_shrink=allow_shrink,
                 full_synced_at=walk_started,
+                join=join,
             )
             try:
                 retired = await active.retire_other_versions(spec.dataset.name)
@@ -656,6 +849,12 @@ async def load_transport_state(
             "source_collected_at": _iso_or_blank(result.meta.source_collected_at),
             "guard_override": result.meta.guard_override,
             "retired_other_version_keys": retired,
+            **(
+                join_metadata(join, previous=served.join if served is not None else None)
+                if measured
+                else {}
+            ),
+            **(quality or {}),
             **requests,
             **upstream_signal(
                 UPSTREAM_OK,
@@ -747,6 +946,8 @@ def _build_job(spec: TransportStateJobSpec) -> JobDefinition:
             )
         report_upstream_signal(context, metadata)
         raise_if_stale(metadata)
+        raise_if_join_below(metadata)
+        raise_if_identity_quarantined(metadata)
         context.add_output_metadata(metadata)
         return metadata
 
@@ -780,3 +981,58 @@ TRANSPORT_STATE_SCHEDULES: Final[tuple[ScheduleDefinition, ...]] = tuple(
     for spec, job_definition in zip(TRANSPORT_STATE_SPECS, TRANSPORT_STATE_JOBS, strict=True)
 )
 """상태 적재 schedule. 운영 enable 전까지 STOPPED(ADR-114 D7)."""
+
+
+def report_transport_state_failure(context: Any, notifier: object) -> str:
+    """transport 상태 job 실패 한 건을 ERROR 로그와 알림 sink(있으면)로 보낸다. 메시지를 돌려준다.
+
+    ``context``는 run 실패 sensor context(``dagster_run``·``failure_event``·``log``)다.
+    """
+    run = context.dagster_run
+    body = failure_detail_text(run_failure_detail(getattr(context, "failure_event", None)))
+    head = f"Dagster transport state job failed: job={run.job_name} run_id={run.run_id}"
+    message = f"{head} — {body}" if body else head
+    context.log.error(message)
+    if callable(notifier):
+        payload = {
+            "request_id": None,
+            "run_id": run.run_id,
+            "job_name": run.job_name,
+            "message": message,
+        }
+        try:
+            result = notifier(payload)
+            if inspect.isawaitable(result):
+                asyncio.run(_await_notification(result))
+        except Exception as exc:  # 알림 실패가 sensor를 멈추지 않게 한다
+            context.log.error("transport 상태 실패 알림 전송 실패: %s", exc)
+    return message
+
+
+async def _await_notification(result: Awaitable[object]) -> None:
+    await result
+
+
+@run_failure_sensor(
+    # 이름이 상태 job 접두사(transport_state_·weather_state_)로 시작하면 n150 동결 도구
+    # (scripts/n150/dagster-freeze.py is_state_job)가 상태 job으로 읽는다 — 접두사를 피한다.
+    name="failed_transport_state_run_sensor",
+    monitored_jobs=list(TRANSPORT_STATE_JOBS),
+    default_status=DefaultSensorStatus.RUNNING,
+)
+def transport_state_failure_sensor(
+    context: RunFailureSensorContext,
+    feature_update_failure_notifier: ResourceParam[object],
+) -> SkipReason:
+    """transport 상태 job의 빨간 run(stale·휴게소 유가 연결 하한 미만·휴게소 정체 격리, ADR-136)을
+    알린다.
+
+    feature update worker 실패와 같은 알림 sink(resource ``feature_update_failure_notifier``)로
+    보낸다. 그 sink는 기본 ``None``이다 — 배선하기 전까지 알림은 Dagster run 실패와 이 sensor의
+    ERROR 로그뿐이다(Map에는 Telegram 같은 외부 경보가 아직 없다). 언제나 ``SkipReason``을 돌려준다.
+    """
+    return SkipReason(report_transport_state_failure(context, feature_update_failure_notifier))
+
+
+TRANSPORT_STATE_SENSORS: Final = [transport_state_failure_sensor]
+"""transport 상태 job 실패 sensor."""

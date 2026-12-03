@@ -136,6 +136,8 @@ def _dedup_row(review_id: str = _REVIEW_KEY_1) -> dict[str, Any]:
         "reviewed_by": None,
         "reviewed_at": None,
         "created_at": _NOW,
+        "scored_at": _NOW,
+        "eligibility": "below_threshold",
     }
 
 
@@ -191,6 +193,44 @@ def test_user_override_payload_rejects_provider_owned_detail_and_keeps_null_coor
     )
     assert values == {"core.coord_precision_digits": None}
     assert geometry_wkt == {"core.coord": None}
+
+
+@pytest.mark.parametrize("include_required_create_fields", [False, True])
+def test_override_payload_rejects_operator_visitor_info(
+    include_required_create_fields: bool,
+) -> None:
+    """방문 안내는 원천 소유다(ADR-126, 460) — operator 입력은 조용히 버리지 않고 거부한다."""
+    payload: dict[str, object] = {
+        "detail": {
+            "facility_info": {
+                "note": "운영자",
+                "visitor_info": {"source": "tourapi", "attribution": "한국관광공사"},
+            }
+        }
+    }
+    if include_required_create_fields:
+        payload |= {
+            "name": "사용자 장소",
+            "category": "01070300",
+            "marker_icon": "marker",
+            "marker_color": "P-02",
+        }
+    with pytest.raises(ValueError, match="facility_info.visitor_info"):
+        repo._override_payload_for_change(
+            feature_id="feature-visitor-info",
+            feature_uuid="00000000-0000-4000-8000-000000000101",
+            kind="place",
+            payload=payload,
+            include_required_create_fields=include_required_create_fields,
+        )
+    values, _ = repo._override_payload_for_change(
+        feature_id="feature-visitor-info",
+        feature_uuid="00000000-0000-4000-8000-000000000101",
+        kind="place",
+        payload={"detail": {"facility_info": {"note": "운영자"}}},
+        include_required_create_fields=False,
+    )
+    assert values["place.facility_info"] == {"note": "운영자"}
 
 
 def test_create_override_payload_does_not_claim_omitted_subtype_defaults() -> None:
@@ -1219,6 +1259,9 @@ def test_dedup_row_mapping() -> None:
     assert item.feature_b.feature_uuid is None
     assert item.feature_b.lon is None
     assert item.distance_m is None
+    # alembic 468 — 재채점 판정과 점수 기준 시각(관리자 목록이 문턱 미달을 구분한다).
+    assert item.eligibility == "below_threshold"
+    assert item.scored_at == _NOW
 
 
 @pytest.mark.asyncio
@@ -1275,12 +1318,17 @@ async def test_list_dedup_reviews_uses_fast_count_without_expansion_filters() ->
     page = await repo.list_dedup_reviews(
         session,  # type: ignore[arg-type]
         min_score=80,
+        eligibilities=["below_threshold"],
         page_size=1,
     )
 
     assert page.total_count == 1
+    # 적격성은 큐 표의 열이라 확장 없는 빠른 count에서 거른다.
     assert session.calls[0]["statement"] == repo._DEDUP_REVIEW_FAST_COUNT_SQL
     assert "JOIN feature.features" not in session.calls[0]["statement"]
+    assert "q.eligibility = ANY" in session.calls[0]["statement"]
+    assert session.calls[0]["params"]["eligibilities"] == ["below_threshold"]
+    assert session.calls[1]["params"]["eligibilities"] == ["below_threshold"]
 
 
 @pytest.mark.asyncio

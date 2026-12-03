@@ -73,14 +73,18 @@ FEATURE_LOAD_JOB_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_standard_special_streets_job",
         "feature_place_standard_tourist_attractions_job",
         "feature_place_standard_traditional_markets_job",
+        "feature_place_standard_city_parks_job",
+        "feature_place_standard_rural_experience_villages_job",
         "feature_place_transport_airports_job",
         "feature_place_transport_ferry_ports_job",
         "feature_place_transport_fuel_stations_job",
         "feature_place_transport_rail_stations_job",
         "feature_place_transport_rest_areas_job",
+        "feature_place_tourapi_gocamping_job",
         "feature_place_visitkorea_tourist_attractions_job",
         "feature_route_krforest_dulle_trails_job",
         "feature_route_krforest_mountain_trails_job",
+        "feature_route_tourapi_durunubi_courses_job",
     }
 )
 """Dagster 전용 적재 job이 있는 operation(= ``FEATURE_LOAD_SCHEDULE_SPECS``의 ``job_name`` 전부).
@@ -111,14 +115,18 @@ GEO_DEPENDENT_OPERATION_KEYS: frozenset[str] = frozenset(
         "feature_place_standard_special_streets_job",
         "feature_place_standard_tourist_attractions_job",
         "feature_place_standard_traditional_markets_job",
+        "feature_place_standard_city_parks_job",
+        "feature_place_standard_rural_experience_villages_job",
         "feature_place_transport_airports_job",
         "feature_place_transport_ferry_ports_job",
         "feature_place_transport_fuel_stations_job",
         "feature_place_transport_rail_stations_job",
         "feature_place_transport_rest_areas_job",
+        "feature_place_tourapi_gocamping_job",
         "feature_place_visitkorea_tourist_attractions_job",
         "feature_route_krforest_dulle_trails_job",
         "feature_route_krforest_mountain_trails_job",
+        "feature_route_tourapi_durunubi_courses_job",
     }
 )
 """geo 유도 값을 만드는 operation — asset이 ``reverse_geocoder=``/``address_resolver=``에
@@ -173,6 +181,10 @@ REPLAY_RECORDS_RESOURCES: dict[str, str] = {
     "feature_place_standard_parking_lots_job": "standard_parking_lots",
     "feature_place_standard_special_streets_job": "standard_special_streets",
     "feature_place_standard_traditional_markets_job": "standard_traditional_markets",
+    "feature_place_standard_city_parks_job": "standard_city_parks",
+    "feature_place_standard_rural_experience_villages_job": (
+        "standard_rural_experience_villages"
+    ),
     "feature_place_visitkorea_tourist_attractions_job": "visitkorea_tourist_attractions",
     "feature_event_visitkorea_festivals_job": "visitkorea_festivals",
     "feature_place_datagokr_seoul_bookstores_job": "datagokr_file_data_records",

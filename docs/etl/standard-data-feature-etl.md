@@ -4,6 +4,10 @@
 없이 본 저장소 내부의 bounded asyncio client (`kortravelmap.standard_data`)로
 처리한다. **범용 data.go.kr gateway로 확장 X**.
 
+> 도시공원·농어촌체험휴양마을·관광지 지정 속성 설계의 원문(종전 ADR-132)은
+> [standard-data-parks-villages.md](standard-data-parks-villages.md)에 2026-12-01 기준 기록으로 있다 — 이 문서의
+> `ADR-132 결정 N`은 그 원문의 번호다. 규칙·스펙의 현행 정본은 이 문서이고, 바꿀 때는 이 문서를 고친다.
+
 ## 1. 문서 정보
 
 | 항목 | 값 |
@@ -23,6 +27,9 @@
 | `datagokr_tourist_attractions` | `15021141` | `place` (경계 source 확인 후 `area` 후보) | **`01000000`** `TOURISM` (대분류, 세부는 trrsrt_se로 분기) | 연 1회 |
 | ~~`datagokr_cultural_festivals`~~ | `15013104` | ~~`event`~~ | **퇴역(2026-11-10, migration 449)** — 축제 원천은 TourAPI다(`docs/etl/event-feature-etl.md` §0). dataset 비활성·operation 꺼짐, 기존 Feature는 퇴역 | — |
 | `datagokr_traditional_markets` | `15012894` | `place` | **`05070000`** `CONVENIENCE_TRADITIONAL_MARKET` (§7.6) | 월 1회(원천 연간 갱신, 기관 등록분 매월 초 병합) |
+| `datagokr_city_parks` | `15012890` | `place` | **`01050200`** `TOURISM_NATURE_PARK` (§7.8, 세부 공원구분은 `facility_info.park_se`) | 월 1회(원천 연간 갱신, 기관 등록분 매월 초 병합) |
+| `datagokr_rural_experience_villages` | `15013113` | `place` | **`01080600`** `TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE` (§7.9) | 월 1회(원천 반기 갱신) |
+| ~~전국체육시설표준데이터~~ | `15096288` | — | **포털 공개 파일 없음**(헤더 `totalCount` 0, 제공형태 REST뿐, 2026-11-29) — 적재하지 않는다(ADR-132) | — |
 
 자세한 Tier 1~4 트리는 `docs/architecture/category.md` §4.
 
@@ -203,6 +210,12 @@ null에서 값으로 바뀌므로 첫 적재는 세 dataset의 source record를 
 `place_kind="tourist_site"`. category: `TOURISM_*`. 경계가 있는 일부는 향후
 `area`로 변환 후보.
 
+2026-11-29(ADR-132): 지정 관광지 속성 — 면적(`ar`)·수용인원(`aceptnc_co`)·주차가능수(`prkplce_co`)·
+지정일자(`appn_date`)·공공편익/숙박/운동오락/휴양문화/접객/지원 시설 원문·관광지소개(`trrsrt_intrcn`)·
+관리기관명·데이터기준일자를 `facility_info`에 싣는다. 지자체 자리표시(`Y`·`N`·`없음`·`해당없음`)는 값이
+없는 것으로 보고, 원문은 `raw_data`에 남는다. 새 raw 키는 값이 없으면 넣지 않는다 — 그 전에 저장된
+원본을 replay해도 payload hash가 같다. 운영시간·요금 칸이 없어 방문 안내(ADR-126)는 만들지 않는다.
+
 ### 7.5 cultural_festivals (event) — 퇴역
 
 2026-11-10 소유자 결정("datagokr 축제 소스는 아예 쓰지마")으로 쓰지 않는다. 키가 403
@@ -354,3 +367,59 @@ curl -X POST http://127.0.0.1:12701/debug/standard-data \
 선언 미달 실패)다. 자연키 `거리명::도로명(없으면 지번)`은 그대로 둔다(prod 0행이라 재키 비용이 없고,
 실데이터에 같은 키가 없다). `DISABLED_FEATURE_LOAD_SCHEDULES`에서 뺐고 schedule은 STOPPED로 생긴다.
 
+### 7.8 city_parks (place, 공개 파일 — 2026-11-29, ADR-132)
+
+원천: 15012890 전국도시공원정보표준데이터(지자체 236곳, 갱신 연간)의 포털 공개 파일 —
+`client.city_park.iter_file_pages()`(provider PR#26, 핀 `52d108a`), 서비스키 없음, 2026-11-30 실측 18,376행.
+Open API `tn_pubr_public_cty_park_info_api`는 운영 키 활용신청이 없어 쓰지 않는다. 이용허락범위 "제한 없음"
+(공공누리 유형 표시 없음).
+
+- 변환: `providers.standard_data.city_parks_to_bundles` → place `01050200`, `place_kind="city_park"`,
+  maki `park`, `P-05`. 행 선택은 `select_city_park_rows`(snapshot 전체를 본다 — asset이 전량을 한 번에 넘긴다).
+- **적재 대상(소유자 결정 2026-11-30)**: 공원구분이 어린이공원(9,271)·소공원(3,057)·묘지공원(39)인 행은
+  싣지 않는다(`CITY_PARK_EXCLUDED_KINDS`, 공백 제거 비교). 근린·기타·문화·수변·체육·역사·도시농업·
+  `문화공원수변공원`·가로공원·`기타(…)`는 싣는다 → **6,009행**. 표는 ADR-132 결정 2.
+- 자연키: `관리번호::공원명`(공원명은 NFKC 뒤 한글·영숫자만 — 띄어쓰기·구두점 차이에 흔들리지 않는다).
+  관리번호 단독은 다른 공원을 75키 합치고, 기관코드를 넣으면 같은 공원이 234쌍 갈린다(ADR-132 결정 2 표).
+  번호가 없으면 `공원명::지번(없으면 도로명)`, 주소도 없으면 좌표.
+- 같은 키의 행: 데이터기준일자가 가장 늦은 행, 같으면 원문 정렬 JSON이 가장 작은 행. **500 m보다 멀면 다른
+  공원**이라 `::지번`을 붙여 가른다(전체 6키, 적재 대상 0키).
+- 좌표: 원천 위경도. 없거나 무효(1행)면 주소 정지오코딩(`coord_source="geocode"`). 서로 다른 키 3행 이상이
+  한 좌표를 나눠 쓰면 대표점(적재 대상 40곳·142행)이라 주소 정지오코딩(`geocode_shared_source`), 주소로도
+  못 찾으면 원천 좌표에 정밀도 3자리(`coord_precision_digits=3`, `shared_source`).
+- `facility_info`: 관리번호·공원구분·면적(0 이하는 "모름"으로 뺌)·운동/유희/편익/교양/기타 시설 원문·지정고시일·
+  관리기관명·기준일자. raw에 제공기관명(`instt_nm`)을 더했다.
+- 시험 행: `standard_test_row_reason`(법인 표기·업종 접미사·`테스트`/`test` 문구) — 공원 실측 0행.
+- 적재: snapshot 전량을 한 번에 `_load(retire_absent_from_snapshot=True)` — **부재 은퇴**(폐지·지정 해제·
+  제외 공원구분으로 바뀐 공원). 가드(`standard_snapshot_guards`): 은퇴 전 부재 비율 10% 초과·직전 활성 5개
+  이상 기관의 통째 부재면 은퇴·적재 없이 멈춤, 변환 전 정지오코딩 수요(결측+대표점) max(50, 5%) 초과면 멈춤.
+  거른 수·가드 값은 metadata(`standard_rows_*`·`standard_test_rows_filtered`·`retire_guard_*`).
+- dedup: TourAPI 관광지(`01050200`만)·관광지 표준데이터와 반경 300 m `score_or_same_name` 쌍, 그리고 **같은
+  dataset 안** 이름이 같고 50 m 안인 sibling(적재 대상에서 49쌍). 병합 뒤 base는 ADR-133 대표(먼저 붙은
+  TourAPI)가 쓰고 `park_se` 등 표준데이터 값은 보조 관측이다.
+- schedule `feature_place_standard_city_parks_monthly_schedule`(`50 5 5 * *`, 기본 STOPPED).
+- kill switch `KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED`(기본 true) — false면 원천을 받기 전에 재시도 없이 실패.
+  은퇴 가드 상한 `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`(기본 0.10, 1.0 = 가드 끔).
+
+### 7.9 rural_experience_villages (place, 공개 파일 — 2026-11-29, ADR-132)
+
+원천: 15013113 전국농어촌체험휴양마을표준데이터(한국농어촌공사 1,111 + 한국어촌어항공단 150, 갱신 반기)의
+포털 공개 파일 — `client.rural_experience_village.iter_file_pages()`, 서비스키 없음, 2026-11-30 실측 1,261행.
+이용허락범위 "제한 없음"(공공누리 유형 표시 없음).
+
+- 변환: `providers.standard_data.rural_experience_villages_to_bundles` → place `01080600`(새 분류,
+  `docs/architecture/category.md`), `place_kind="rural_experience_village"`, maki `village`, `P-15`.
+- 자연키: `마을명::시군구명`, 시군구명이 여러 시도에 있으면(`중구·동구·서구·남구·북구·강서구·고성군`)
+  `::시도 계열`(`sido_family` — `전라남도`·`광주광역시`·`전남광주통합특별시` → `전남`). **그 행만 보고 정한다**
+  — 다른 행이 생겨도 키가 바뀌지 않는다. 시군구 `없음`(세종 3행)은 `마을명::세종`. 같은 키는 한 행.
+- `facility_info`: 체험프로그램 구분·내용 원문(`+` 구분)·보유시설·면적(0 이하 뺌)·지정일자·관리기관명·기준일자.
+  홈페이지는 `Feature.urls.homepage`(http(s)만, scheme 없는 2행은 버림).
+- 싣지 않는 것: 대표자명(개인 이름 — fetcher `without_representative_name`이 받은 자리에서 모델 필드·원문
+  `raw`의 키를 지우고, 변환 raw에도 키가 없다), 마을 사진 URL(공공누리 미확인 — raw에만), 시험 행(2026-11-30
+  "미디어코어시스템즈" 1행 — 규칙으로 거르고 수를 metadata에).
+- 적재: 전통시장과 같이 `retire_absent_from_snapshot=True`(지정 해제 마을 은퇴), 0행·변환 0건은 실패. 은퇴 가드는
+  도시공원과 같다 — 한 기관 파일(예: 한국어촌어항공단 150)이 병합에서 빠지면 멈춘다.
+- dedup: TourAPI 관광지·관광지 표준데이터와 반경 300 m `score_or_same_name` 쌍, 같은 dataset 안 이름이 같고
+  50 m 안인 sibling(실측 0쌍).
+- schedule `feature_place_standard_rural_experience_villages_monthly_schedule`(`55 5 5 * *`, 기본 STOPPED).
+- kill switch `KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED`(기본 true), 은퇴 가드 상한은 위와 같다.

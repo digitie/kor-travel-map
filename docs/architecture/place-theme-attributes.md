@@ -1,7 +1,8 @@
 # 장소 테마 속성 — MCST 테마 목록을 master Feature의 속성으로
 
 > **상태**: accepted(2026-11-10, Map #1468 항목 A). 결정 요약은
-> [ADR-121](../adr/121-mcst-theme-lists-as-place-attributes.md). 소유자 결정 D1~D3은 §9.
+> [ADR-121](../adr/121-mcst-theme-lists-as-place-attributes.md)(원문 전문은
+> [mcst-theme-lists-as-place-attributes.md](mcst-theme-lists-as-place-attributes.md)). 소유자 결정 D1~D3은 §9.
 > **범위**: MCST 파일데이터 13개 목록(`providers/mcst.py`)의 Feature 생성 방식, 속성 데이터
 > 모델, 붙임(matching) 규칙, 공개 API·OpenAPI, 기존 MCST Feature 전환, PinVi 영향, rollout.
 > **범위 밖**: dedup 우선순위·schedule 재가동(#1468 B), 새 쌍 규칙(#1468 C), 국가유산
@@ -266,7 +267,8 @@ action으로 내린다.
   provider의 primary까지 낮추면 MOIS 승자 판정(`_ACTIVE_PRIMARY_ENTITIES_SQL`)·폐업 퇴역이 병합된
   원천을 "지도에 없음"으로 본다(적대 리뷰 High).
 - **부재 퇴역 가드**는 "이번 부재 대상 밖의 primary"만 보호로 친다 — 같은 dataset의 다른 entity라도
-  snapshot에 있으면 남기고, 두 primary가 모두 빠지면 내린다(`_WITHDRAWN_SOLE_SOURCE_SQL`과 같은 꼴).
+  snapshot에 있으면 남기고, 두 primary가 모두 빠지면 내린다(`_INACTIVATE_BY_ENTITY_IDS_SQL`과 같은 꼴 —
+  2026-11-29부터 폐업·tombstone·철회·코스 대체 은퇴도 이 규칙, T-HIKE-COURSE-FOLLOWUP b).
 - **병합이 아닌 퇴역**(provider·관리자)을 가리키는 claim은 `owner`로 넘겨 기존 재활성 규칙(override
   fence 포함)이 판단한다. `unresolved`는 병합 이력이 있는데 생존자도 퇴역한 경우뿐이다.
 - **빈·잘린 snapshot 가드**: 지울 enrichment link가 20개 이상이고 snapshot이 비었거나 기존의 절반을

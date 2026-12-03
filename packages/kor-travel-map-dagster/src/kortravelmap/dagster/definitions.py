@@ -50,8 +50,18 @@ from .run_heartbeat import RUN_HEARTBEAT_JOBS
 from .schedule_overrides import load_schedule_cron_overrides
 from .schedules import FEATURE_LOAD_JOBS, FEATURE_LOAD_SCHEDULES
 from .sensors import FEATURE_UPDATE_JOBS, FEATURE_UPDATE_SENSORS
-from .transport_state import TRANSPORT_STATE_JOBS, TRANSPORT_STATE_SCHEDULES
+from .tourapi_photo_gallery import (
+    TOURAPI_PHOTO_GALLERY_ASSETS,
+    TOURAPI_PHOTO_GALLERY_JOBS,
+    TOURAPI_PHOTO_GALLERY_SCHEDULES,
+)
+from .transport_state import (
+    TRANSPORT_STATE_JOBS,
+    TRANSPORT_STATE_SCHEDULES,
+    TRANSPORT_STATE_SENSORS,
+)
 from .weather_state import WEATHER_STATE_JOBS, WEATHER_STATE_SCHEDULES
+from .wikipedia import WIKIPEDIA_JOBS, WIKIPEDIA_SCHEDULES
 
 REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "kor_travel_map_client",
@@ -79,18 +89,22 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "krforest_arboretums",
     "krforest_mountain_trails",
     "krforest_dulle_trails",
+    "tourapi_durunubi_courses",
     "krforest_landslide_forecast_issues",
     "standard_museums",
     "standard_tourist_attractions",
     "standard_parking_lots",
     "standard_special_streets",
     "standard_traditional_markets",
+    "standard_city_parks",
+    "standard_rural_experience_villages",
     "datagokr_file_data_records",
     "datagokr_file_data_dataset_key",
     "khoa_beaches",
     "transport_airports",
     "visitkorea_festivals",
     "visitkorea_tourist_attractions",
+    "tourapi_gocamping",
     "kor_travel_concierge_youtube_features",
     "provider_upstream_retry_budget_minimum",
     "provider_upstream_retry_budget_percent",
@@ -190,6 +204,7 @@ defs = Definitions(
     assets=[
         *FEATURE_LOAD_ASSETS,
         *MCST_FEATURE_ASSETS,
+        *TOURAPI_PHOTO_GALLERY_ASSETS,
     ],
     jobs=cast(
         "Any",
@@ -206,6 +221,8 @@ defs = Definitions(
             *FEATURE_OPERATION_COMPLETION_JOBS,
             *TRANSPORT_STATE_JOBS,
             *WEATHER_STATE_JOBS,
+            *WIKIPEDIA_JOBS,
+            *TOURAPI_PHOTO_GALLERY_JOBS,
         ],
     ),
     schedules=[
@@ -216,10 +233,13 @@ defs = Definitions(
         *FILE_REGISTRY_SCAN_SCHEDULES,
         *TRANSPORT_STATE_SCHEDULES,
         *WEATHER_STATE_SCHEDULES,
+        *WIKIPEDIA_SCHEDULES,
+        *TOURAPI_PHOTO_GALLERY_SCHEDULES,
     ],
     sensors=[
         *FEATURE_UPDATE_SENSORS,
         *FEATURE_OPERATION_TRACKING_SENSORS,
+        *TRANSPORT_STATE_SENSORS,
         mois_load_continuation_sensor,
         kor_travel_geo_release_sensor,
     ],

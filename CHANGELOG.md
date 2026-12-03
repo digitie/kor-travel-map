@@ -1,5 +1,318 @@
 # CHANGELOG
 
+## 2026-12-03 — provider 핀 7종을 형식 변경 감지(drift guard) main 머지 커밋으로
+
+- **CHANGED (provider 핀)**: khoa `38a2b74`→`008f65e`(PR#16), visitkorea `4074e2b`→`7a6f9c8`(PR#26), knps `59fb5b0`→`7bf5a3f`
+  (PR#23), krforest `70814c9`→`b9435e0`(PR#16), krheritage `1dd6702`→`cd5f90a`(PR#14), mois `3cdee09`→`2fccbe2`(PR#14), mcst
+  `00a78df`→`5eda5d5`(PR#21). 모두 provider 기본 브랜치의 squash merge 커밋. datagokr·seoulgokr는 이미 최신.
+- 행동 변화: 선언 원천 키가 응답의 **모든 행**에서 사라지면 각 lib의 `*SchemaDriftError`(`retryable=False`)로 실패한다 —
+  종전엔 그 필드가 모든 feature에서 조용히 비었다. 미검증 필드는 경고만. Map은 기본 `raise`를 그대로 쓴다(이유는
+  `docs/architecture/provider-contract.md` §12). 그 밖에: krheritage HTTP 200 HTML 오류 page는 빈 결과가 아니라 실패, knps 해석
+  못 하는 `.prj`·빈 파일은 실패, visitkorea/khoa totalCount 범위 안 빈 페이지는 실패, mois 생활편의 주소·좌표 헤더 매핑.
+- **CHANGED (dagster)**: MOIS Phase A(`sync_mois_source_db`)가 업종마다 실패를 격리한다 — 격리 대상은 provider 오류
+  (`mois.MoisError` 계열, 형식 변경 포함)와 재시도를 다 쓴 일시 오류뿐이고, 그 밖(SQLite 디스크·`AttributeError` 같은
+  환경·API 불일치)은 첫 업종에서 그대로 올린다. 실패 업종은 직전 sync 행을 유지한 채 다음 업종으로 가고, 실패가 절반
+  이상(`mois_slug_failure_limit`, 올림·최소 1)에 닿으면 남은 업종을 받지 않는다.
+- **CHANGED (행동)**: 업종이 하나라도 실패하면 전용 sync op은 성공 업종을 반영한 뒤 **재시도 없이 실패**한다
+  (`MoisSourceSyncSlugFailures` = `dagster.Failure(allow_retries=False)`, metadata 실패 업종:예외 클래스). run tag
+  `kor_travel_map.mois_source_sync.failed_slugs`를 남기고 API precheck `disabled_reason`이 그것을 보여 준다. Phase B 직전
+  freshness 경로(`ensure_mois_source_db_fresh`)는 업종 하나의 실패도 실패로 올린다(호출자가 summary를 보지 않는다).
+- **CHANGED (dagster)**: feature 적재 경계(`run_tracked_feature_asset`)와 MOIS sync op이 provider 형식 변경(예외 사슬에
+  `result_code="SCHEMA_DRIFT"` 또는 `retryable`이 `True`가 아닌 `…SchemaDriftError`)을 `Failure(allow_retries=False)`로 바꾼다
+  (`raise_terminal_if_provider_schema_drift`) — `FEATURE_LOAD_RETRY_POLICY` 3회 재시도가 같은 응답을 세 번 더 받지 않는다.
+- **CHANGED (CI)**: dagster 시험 전 provider 설치 단계가 khoa·krforest·krheritage·mois도 pyproject 핀으로 설치한다.
+- **CHANGED (dagster)**: 국가유산 상세 하나의 실패(krheritage 오류 계열 — 형식 변경·HTML 오류 page —, 상세 모델 검증
+  실패, 재시도를 다 쓴 일시 오류)를 장소 하나로 가둔다. 그 장소는 이번 run에서 **싣지 않는다** — 목록 행으로 실으면
+  `feature_id`(법정동 포함)가 바뀔 수 있다(원천 좌표 없는 장소는 상세 소재지로 법정동을 얻는다). 국가유산 적재는 부재 은퇴를
+  하지 않으므로 기존 Feature·값은 그대로 남고 다음 run이 갱신한다. 빠진 수가 min(50, 전체의 2%)를 넘으면 적재 전에 실패한다
+  — 과반이 일시 장애면 step 재시도를 남기고, 형식 변경·파싱이 과반이면 재시도 없이. 50건 미만 run은 상한 0(하나만 실패해도
+  멈춤, 의도). 건수·종류·키(최대 20)는 output metadata `krheritage_detail_unavailable_*`와 `context.log`. 그 밖의 예외는 그대로.
+- mcst slug 실패 사유에 `SCHEMA_DRIFT` 결과 코드를 그대로 싣는다.
+- **CHANGED (dagster)**: 국가유산 상세 실패 장소의 `source_entity_id`를 적재에 **항상** `retained_source_entity_ids`로 넘긴다 —
+  지금 적재는 부재 은퇴를 하지 않지만(`retire_geometryless_areas`만), 누가 켜더라도 일시 실패 장소가 은퇴되지 않는다. 부재 은퇴를
+  켜는 스위치는 두지 않는다 — 켜려면 먼저 `absent_retire_guard`, `krheritage_max_items_per_run` 절단 시 실패, 주소 검증 drop
+  entity 유지(`load_all` 경로), `retire_geometryless_areas` 상실 처리가 필요하다(코드 주석).
+- **CHANGED (dagster)**: 국가유산 상세 실패가 **누적 50건을 넘으면** fetcher가 남은 상세(~4,000건)를 부르지 않고 멈춘다
+  (`KrHeritageDetailOutage`) — 그때는 어떤 run 크기에서도 상한 초과다. asset은 상한 초과와 같은 분류의 `Failure`로 바꾼다(일시
+  장애 과반이면 step 재시도, 형식 변경·파싱 과반이면 재시도 없음). 연속 실패 수로는 멈추지 않는다 — 몰려 난 실패(점검 page·짧은
+  망 장애)가 상한 안이면 종전처럼 적재가 성공한다. metadata `krheritage_detail_abort_threshold`(50, run 상한과 별개)·
+  `krheritage_detail_attempted_before_abort`.
+
+## 2026-12-02 — 휴양림을 서비스키 없는 표준데이터 공개 파일로(krforest Open API 403)
+
+- `feature_place_krforest_recreation_forests`의 원천을 krforest Open API `tn_pubr_public_rcrfrst_api`(Map 운영 키·
+  라이브러리 키 모두 403 — 적재가 매번 실패)에서 python-datagokr-api의 전국휴양림표준데이터(15013111) **포털 공개
+  파일**로 옮긴다. 서비스키 요구를 없앴다. 다른 표준데이터 공개 파일과 같은 검산·형식 변경 감지·파일 단위 재시도.
+- 자연키 `휴양림명::시도명`을 **정본화**한다: 시도는 지금의 공식 이름(`강원도`→`강원특별자치도`, `전라북도`→`전북특별자치도`,
+  `전라남도`·`광주광역시`→`전남광주통합특별시`, `core.venue_match.current_sido_name` — 판정은 `sido_family` 하나), 이름 끝
+  운영 상태(`(휴장)`·`(임시 미운영)`)는 떼어 `facility_info.operating_status`로. prod 183개 키 중 159개가 그대로 이어지고
+  9개가 새 키로 바뀐다(백운산은 이미 있는 키로 합쳐짐). 제공기관코드(`INSTT_CODE`, 휴양림 여러 곳이 공유)는 키가 아니다.
+- 행 선택: 경상남도 도청(6480000) 재등록 행은 시군 행이 50 m 안·같은 시설 이름이면 뺀다(실측 15행), 같은 키 행은 기준일이
+  늦은 행(도청 행은 맨 뒤). 거른 수는 run metadata.
+- 부재 은퇴를 켠다(snapshot 전량, 표준데이터 은퇴 가드 10%). 키 규칙 변경·의도한 거름으로 생긴 부재는 가드가 세지 않고
+  `retire_guard_explained_absent*`로 남긴다. 첫 run 은퇴 24(설명된 23 + 이름이 바뀐 낡은 `두루웰자연휴양림::강원도`).
+- 값 변화: 전화(`TELEPHONE_NUMBER`)와 방문 안내(주요시설·수용인원·입장료·숙박·기준일)가 처음으로 채워진다 — 옛 파서가
+  명세와 다른 이름을 읽어 늘 비어 있었다. 입장료 없음 표기(`0`·`없음`·`무`·`0원`)는 화면에서 `무료`. `raw_data` 키 이름은
+  종전 그대로. 자세히는 `docs/etl/forest-feature-etl.md` §2.1.
+- python-datagokr-api 핀 `36df161`(provider PR#28 squash merge commit). 이 핀은 PR#27(형식 변경 감지)도 들인다.
+
+## 2026-12-02 — 휴게소 유가가 휴게소에 붙는다: 0615 표준 코드 연결·transport와 같은 휴게소 키·연결 비율 관측 (ADR-136)
+
+- 휴게소 ↔ 휴게소 유가 연결을 한국도로공사 0615 표준 코드(유가 `service_area_code2`)로 바꿨다. 휴게소 상태 job이
+  0615 export로 휴게소마다 주유소 코드를 정해 `RestAreaState.fuel_link`에 싣고, 서비스 `GET /v1/service/transport/rest-areas`
+  의 `fuel_prices`는 **목록**이다(파괴적 — 양방향 휴게소는 방향마다 한 행. PinVi가 단일 객체로 읽으므로 두 모양을 받는
+  PinVi 파서를 먼저 배포한다). `RestAreaFuelPriceState.match_key` → `std_rest_code`·`route_code`. 앞부분 일치는 주유소
+  이름이 휴게소 이름으로 시작할 때만, 0615 휴게소 이름과 같은 주유소는 빼다. 운영 실데이터: 휴게소 214/215, 유가
+  226행 중 222행(전에는 0). PG 휴게소 유가 Feature는 ADR-114 migration 419로 퇴역 상태 그대로다.
+- 휴게소 정체는 transport와 같은 `name::route::direction`(소유자 결정) — 다르면 계약 위반. 같은 키가 둘이면 격리하고
+  나머지를 적재하며 run을 빨갛게 한다. transport#324 뒤 키가 한 번 바뀐다: Valkey 휴게소 세대는 옛 id를 lookup 별칭으로
+  들고 상세가 옛 id로도 찾는다. PG는 새 Feature를 만들고 옛 것은 퇴역한다(정체 재결박 장치 없음 — 적재 전에 짝을 보고하고
+  UUID 짝 조회를 문서화, 재결박은 후속 `T-REST-AREA-IDENTITY-REBIND`). **배포는 PinVi 파서 → Map → transport#324.**
+- 키 변화 뒤 큐레이션 항목 옮기기(소유자 결정 2026-12-02): `python -m kortravelmap.api.rest_area_identity_remap`
+  (dry-run 기본, `--apply`) — 관리자 PATCH와 같은 domain command 장부·`patch_curation_item_command`로 항목마다
+  `feature_id`만 새 휴게소로 바꾼다. 모호·짝 없음은 건너뛰고 보고, 멱등.
+- PG 휴게소 적재는 snapshot 부재 은퇴로 돈다(`source_entity_type=rest_area`) — 키가 바뀐 옛 휴게소가 퇴역한다. transport
+  export의 3일 창 겹침(옛 `이름::::` 행 + 새 키 행)에서는 PG·Valkey 모두 옛 행을 빼고(`legacy_rows_superseded`) 0615 연결
+  전에 처리해 먹거리·유가 연결이 그대로다. 옛 id 별칭이 모호하면 달지 않는다(`identity_legacy_alias_ambiguous`).
+- 공개 상세 `transport_ref`에 `kind="rest_area"`(`natural_key`·`state_feature_id`·`std_rest_code`)를 더했다 — PG 휴게소
+  place에서 지오 검색 없이 휴게소 상태 상세(`/v1/service/transport/rest-areas/{state_feature_id}`)로 간다. PG id와
+  상태 id는 합치지 않는다(설계 §3).
+- 연결 비율 관측: 유가 job이 세대 meta·run metadata에 `join_*`를 남기고 하한(settings
+  `transport_state_rest_area_fuel_join_min_rate`, 기본 0.5) 미만·0건이면 그 휴게소 세대로 처음 볼 때 재시도 없는 실패.
+  휴게소 세대가 없으면 `not_measured`(경보 없음). `TransportFreshness.join`(`ok`·`degraded`·`unavailable`)이 서비스
+  응답·`/v1/service/transport/status`에 보인다. 새 `failed_transport_state_run_sensor`가 모든 transport 상태 job 실패를
+  로그·알림 sink(기본 없음)로 보낸다. 검토 목록에 `fuel_link_reviews`·`unlinked_fuel_prices`·`fuel_price_error`.
+- Valkey 값 스키마 버전을 **데이터셋마다** 둔다 — `transport.rest_areas`·`transport.rest_area_fuel_prices`만 `v2`,
+  weather·나머지 transport는 `v1` 그대로. 되돌리기·남은 `v2` 정리 절차는 설계 문서 §5. 옛 PG 이름 키 locator
+  제거. 설계 `docs/etl/rest-area-fuel-link.md`.
+
+## 2026-12-02 — 서울 책방(OA-21062) 원천 호출을 `seoulgokr` 라이브러리로
+
+- **CHANGED (dagster)**: `fetch_seoul_open_data_bookstores`가 `seoulgokr` public client(`iter_bookstore_pages`)를 쓴다.
+  Map 안의 직접 HTTP·`RESULT.CODE`·`list_total_count`·`row` 정규화 코드와 `SeoulOpenDataError`를 지웠다. 빈 스냅샷은
+  `SeoulBookstoreSnapshotEmpty`. 흘리는 행은 원천 행 그대로라 feature 신원은 바뀌지 않는다.
+- **CHANGED (행동)**: 총계 전의 `INFO-200`·빈 페이지, 순회 중 총계 변경은 이제 run 실패다(종전에는 잘린 스냅샷을 정상
+  종료로 봉인할 수 있었다). 열 누락은 `seoulgokr.SeoulBookstoreSchemaError`로 실패한다. 선언 총계 상한 초과는
+  `ProviderPaginationOverrun` 대신 `SeoulBookstoreSnapshotError`.
+- **ADDED (providers extra)**: `seoulgokr @ git+https://github.com/digitie/python-seoulgokr-api.git@dbfa7e6`(provider PR#2
+  main 머지 커밋). 배포 이름이 `seoulgokr`라서 provider 핀 정규식(표면 manifest 생성기·적합성 게이트)이 `python-`
+  접두가 아닌 이름도 읽는다. CI dagster 단계가 같은 핀을 설치한다. `upstream_transient`가 `seoulgokr.SeoulHttpError`
+  (연결 실패, `status_code=0`)를 일시 오류로 본다.
+- **CHANGED (리뷰 반영)**: seoulgokr config에 `max_retries=PROVIDER_CLIENT_INNER_RETRIES`(1) — 경계당 HTTP
+  4시도(lib 기본 2면 6시도). `ERROR-337`은 lib이 `failure_kind="quota"`를 붙여 기존 쿼터 판정이 step 재시도를
+  끈다. 계수 게이트는 `event_hooks={"request": [모듈 최상위 함수]}`만 읽는다. `defusedxml==0.7.1` constraints 핀.
+  CI 설치 단계 이름 `Install pinned provider libraries (replay golden · provider client tests)`.
+- **ADDED (lint)**: `scripts/check_provider_pins_merged.py` — provider 핀이 그 저장소 기본 브랜치의 조상인지
+  (PR head 핀 머지 차단, lint job). 핀 정규식이 못 읽는 root `git+` 의존과 세 게이트의 정규식 불일치도 lint가 막는다.
+
+## 2026-12-02 — 위키백과 보조 안내: 원천 형식 변경 감지(Wikipedia-API 범위 재검토)
+
+- Map Dagster `place_wikipedia_supplements`가 Wikimedia 응답의 키가 사라지거나 모양이 바뀌면 조용히 후보 0건·거리 0m·"Wikidata
+  없음"으로 읽지 않는다. 어긋난 응답은 쓰지 않고, 판정·도입부 drift 뒤에도 신선도 확인(삭제·넘겨주기 정리)은 끝까지 돈 다음
+  run이 `Failure`로 끝난다(`info|revisions` drift는 신선도도 멈춤 — 예전엔 그 묶음만 건너뛰고 성공). metadata `schema_drift_*`
+  (공개 식별자 포함). 넘겨주기를 따라간 도입부는 싣지 않는다. 저장 계약·공개 응답·매칭 규칙 판 불변.
+- Wikipedia-API 0.16.0(MIT)은 그대로 쓴다. Wikidata `wbgetentities`·판 상태 `prop=info|revisions`만 직접 호출로 남는다(라이브러리
+  범위 밖 — 설계 문서 §6a).
+
+## 2026-12-02 — 공개 상세 `transport_ref` — 공항·철도역·항구의 kor-travel-transport 조회 키
+
+- 공개 `GET /v1/features/{feature_id}`에 선택 필드 `transport_ref`(`kind` 판별 union, 그 밖의 place·kind는 null):
+  공항 `{kind:"airport", iata_code, icao_code}`, 철도역 `{kind:"rail_station", anchor_identity_key, lines[{identity_key,
+  source, operator_name, line_name, station_number, operator_code, line_code, station_code}]}`, 여객선 항구
+  `{kind:"ferry_port", port_key, source, port_id}`. PinVi 서버가 transport service export(항공편·주차·역 시간표)를 직접
+  부를 키다(ADR-135 §3 — 원천 조인 키를 공개 상세에 typed로). **키는 transport 원래 형식**이다 — 역 `identity_key`는 `|`를 유지한다(Map 자연키의 `::` 형식이 아니다).
+- 저장은 `PlaceDetail.facility_info["transport_ref"]`(typed 검증, DB 열 불변). 공개 상세는 그것을 떼어 최상위 필드로
+  내고 `detail.facility_info`에서는 뺀다. 원천 raw는 공개하지 않는다(좌표·mapping revision 등 제외).
+- 기존 행은 변환기가 같은 값을 raw에도 실어 payload hash가 바뀌므로 **다음 정기 적재**(역·항구 주 1회, 공항 월 1회)가
+  한 번 다시 쓴다 — migration·수동 backfill 없음. 선택 칸 `""`는 null, 문자열 상한은 transport 열(400자), 형식이 틀린
+  ICAO는 null(IATA는 엄격) — 이상한 행 하나가 적재 전체를 깨지 않는다. 운영자 입력의 원천 소유화는 후속 `T-TRANSPORT-REF-OWNED`. user·full-admin OpenAPI bytes 변경(service 불변) — PinVi user·admin
+  exact 재vendor 대상. 설계 `docs/etl/transport-reference-places-etl.md` §transport 조회 키.
+
+## 2026-12-01 — in-bounds 선택자 `match`·`exclude`(OR·제외 우선)와 `meta.feature_match` echo (ADR-134)
+
+- 공개 `GET /v1/features/in-bounds`(items·clusters)에 반복 query `match`·`exclude`. 선택자는 `<kind>` 또는
+  `<kind>:<8자리 분류 코드>`이고 코드는 **하위 분류 전체**다(카탈로그 깊이로 접두 판정 — 카탈로그 밖 코드로 저장된 행도
+  포함). `match`끼리 OR, `exclude`가 우선, 각 16개(중복 제거 뒤). items와 cluster가 **같은 술어 조각 하나**를 써서 묶음
+  개수와 항목 목록이 정의상 일치한다.
+- 잘못된 선택자는 빈 결과가 아니라 422 `VALIDATION_ERROR` + `details`(`invalid_selectors`·`unknown_kinds`·
+  `unknown_categories`(카탈로그 밖·`99000000`·깊이 0 `00000000`), 개수 상한 `parameter`·`max_items`·`received`, 25자 길이
+  상한 `parameter`·`max_length`(원문을 되돌리지 않는다)). 옛 `kind`·`category`는 그대로 동작하고, 한 요청에 섞으면 422
+  `conflicting_parameters`.
+- 응답 공유 `Meta`에 선택 필드 `feature_match`(`{match, exclude}` — 중복 제거·코드포인트 순 원문). 선택자를 보낸 요청에만
+  키가 있고, 그 밖의 요청·operation 응답은 bytes가 도입 전과 같다(키 생략). user·service·full-admin OpenAPI **스키마**
+  bytes가 모두 바뀐다 — **PinVi exact 재vendor(PR-2a)가 쌍 교체보다 먼저**다.
+- 분류 선택자는 컬럼 검사 둘(`category ^@`, `kind = ANY`)로 판정하고 (kind, 접두) 짝 연결 검사는 짝이 kind × 접두 곱과
+  다를 때만 건다(통계 없는 연결식이 추정을 ~200배 낮춰 items가 nested loop로 빠지던 것을 막는다). kind 전체 제외는
+  `kind <> ALL`. tier-1 perf gate에 선택자 hot query 4건.
+- 선택자를 안 보낸 요청은 SQL Filter가 오늘과 글자까지 같다(바인드 가드가 custom plan에서 접힌다 — EXPLAIN 시험). 새
+  `kortravelmap.category.category_subtree_prefix`, `kortravelmap.core.feature_match`, `feature_repo.feature_match_binds`
+  (in-bounds SQL을 직접 바인드하는 perf gate·harness·통합 시험이 펼쳐 넣는다). migration 없음.
+- 설계 `docs/architecture/feature-match-selectors.md`(계약·SQL·측정 게이트·배포 확인 3종·옛 파라미터 전환 단계).
+
+## 2026-11-30 — 정합성 F1·F4·F7 정의 개정, dedup 검토 큐 재채점(alembic 468)
+
+- **F1**(ERROR)이 설계상 source link 없이 닿는 계보를 정확한 조건으로만 뺀다 — 비활성 dataset의 entity, 가격 값 행이 가리키는
+  가격 **응답** entity(`price_response`), 보강 검토 큐가 **accept 전** 쥔 entity, MCST 테마 붙임(ADR-121) apply 판정이 link를
+  약속하지 않은 entity(ambiguous·unresolved·snapshot 부재). prod 343건이 전부 그것이었고 batch 정합성 게이트를 늘 막고
+  있었다. 그 밖의 연결 없는 entity(accepted인데 link 없음 포함)는 여전히 ERROR.
+- **F4·F7**(WARN)이 두 Feature가 모두 dedup 대상(활성·공개·유효·대표 원천, 점 규칙은 좌표까지)인 쌍만 센다 — refresh가 쓰기
+  직전 확인하는 술어와 같다. F4 metadata에 `pending_all_count`·`below_threshold_count`. **F7은 하루 차분 지표**가 된다.
+- dedup refresh 뒤 **다시 내보내지 않은 pending 후보를 그 행의 진입 규칙으로 다시 매긴다**(새 Dagster op
+  `rescore_stale_dedup_reviews`, 경계는 refresh 시작 DB 시각). 행을 닫지 않는다 — 점수·`eligibility`(`eligible`·
+  `below_threshold`·`feature_ineligible`, NULL = 판정 안 함)·`scored_at`만 갱신하고 판정은 관리자가 한다. 반경은 다시 재고
+  자동 병합 밴드도 다시 적용한다 — 밴드를 빼는 규칙 행이 85점 이상으로 오르면 미달이 아니라 `auto_merge_band_excluded`
+  (강한 중복). 범주가 바뀐 쌍이 처음 점수로 남던 결함(F7 회귀·관리자 목록 상단 고착)을 고친다. 재채점 op metadata
+  `regressions`에 refresh upsert·재채점의 10점 이상 하락을 하락 폭 상위 100건 남기고 `regression_count`는 전체를 센다.
+- `ops.dedup_review_queue`에 `scored_at`·`eligibility`·진입 규칙(`match_rule`·`max_distance_m`·`include_auto_merge`)·회귀 흔적
+  (`peak_total_score`·`peak_scored_at` — pending 동안의 최고점) 열과 CHECK 3개 — migration 468(`467_tourapi_durunubi_dataset` 뒤,
+  `lock_timeout` 5초). 선형 겹침 행만 `decision_reason`에서 규칙을 채우고(pending 최고점은 그때 점수) 나머지는 NULL로 둔다 — refresh가 다시 내보낼 때
+  채운다. `consistency_dedup_refresh` 창(05:45 KST~)을 피해 배포.
+- 관리자 API `GET /v1/admin/features/dedup-reviews`(·`/v1/ops/dedup-reviews`)가 `scored_at`·`eligibility`를 내고 `eligibility`
+  반복 필터(판정 값 + `unjudged`)를 받는다. 상세는 진입 규칙·최고점·그 시각도 낸다. admin OpenAPI만 바뀐다(공개 user·
+  service 계약 불변) — **PinVi admin exact 재vendor가 필요하고**, PinVi `_CONSUMED_ENDPOINTS`의 `GET /v1/ops/dedup-reviews`
+  parameter 집합에 `eligibility`를 더해야 한다. 관리자 UI에 후보 규칙 미달·자동 병합 점수대·dedup 대상 아님 배지, 채점 판정
+  필터(미판정 포함), 상세의 채점 시각·판정·진입 규칙·최고 점수. 운영 절차 `docs/runbooks/dedup-review-rescore.md`.
+
+## 2026-11-30 — 전국 표준데이터 공개 파일: 도시공원·농어촌체험휴양마을 place, 관광지 지정 속성(ADR-132)
+
+- 도시공원(15012890)과 농어촌체험휴양마을(15013113)을 포털 공개 파일(서비스키 없음)로 받아 place로 싣는다 —
+  `feature_place_standard_city_parks`(공원 `01050200`)·`feature_place_standard_rural_experience_villages`(새 분류
+  `01080600` 농어촌체험마을). migration `464_park_village_datasets`(#1587 `463_place_wikipedia_matches` 위)가
+  dataset·operation·scope를 카탈로그에 넣는다. schedule은 월 1회(기본 STOPPED).
+- **도시공원은 어린이공원·소공원·묘지공원을 싣지 않는다**(소유자 결정 2026-11-30 — 18,376행 중 6,009행 적재).
+- 두 dataset 모두 snapshot 부재 은퇴 + **은퇴 가드**(직전 활성 대비 부재 10% 초과·제공기관 통째 부재면 은퇴·적재 없이
+  멈춤)와 좌표 결측 가드(정지오코딩 수요 max(50, 5%)). 대표점 좌표(키 3개 이상 공유)는 주소 좌표로, 못 바꾸면 정밀도
+  3자리. 시험 행(규칙)·대표자명(개인정보)은 저장하지 않는다. 체험마을 홈페이지는 `urls.homepage`(http(s)만).
+- 체험마을 자연키는 그 행만 보고 정한다(여러 시도에 있는 시군구명은 늘 `::시도 계열`, 세종 `없음` 정규화).
+- 같은 dataset 안 중복(이름이 같고 50 m 안) dedup sibling scope. sibling refresh가 `max_distance_m`·`match`를 받는다.
+- 관광지 표준데이터가 면적·수용인원·주차가능수(0은 "모름")·지정일자·시설 원문·소개를 `facility_info`에 싣는다.
+- env: kill switch `KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED`·`KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED`
+  (기본 true), 은퇴 가드 상한 `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`(기본 0.10). provider `python-datagokr-api`
+  `52d108a`(PR#26 머지). 전국체육시설표준데이터(15096288)는 공개 파일이 없어 넣지 않는다. 공개 OpenAPI 변경 없음.
+
+## 2026-11-30 — 해양수산부 해수욕장 안내(ADR-129)
+
+- 공개 `visitor_info`에 해수욕장 묶음 `beach`(특징·폭·총연장·관련 사이트 이름·URL·비상연락처 원문, 출처 "해양수산부",
+  `source=mof_beach`)를 더했다. 공개 `/v1/public/beaches`의 폭·길이·비상연락처가 채워지고 nullable `related_site_name`·
+  `related_site_url`이 더해졌다.
+- 해양수산부 해수욕장 표시 이름에 "해수욕장"을 붙인다("경포" → "경포해수욕장"). feature_id·자연키 불변. migration 없음.
+- 공개 해수욕장 view는 대표 원천이 해양수산부면 원문 대체 조회를 하지 않는다 — 원천의 "없음"·폭 0이 다시 나오지 않는다.
+- 운영 지침: `T-BEACH-MERGE-OWNERSHIP` 전에는 해수욕장(해양수산부↔TourAPI) dedup 쌍을 병합하지 않는다
+  (`docs/runbooks/beach-merge-hold.md`). PinVi user·admin 재vendor를 회전보다 먼저 머지한다. 배포 뒤 첫 run이 해수욕장 275건을 한 번 다시 쓴다.
+
+## 2026-11-30 — 위키백과 보조 안내(ADR-131, 내부 테스트 단계 — 적대 리뷰 2인 반영)
+
+- 공개 `GET /v1/features/{feature_id}`에 additive `visitor_info_supplements`(기본 `[]`) — 항목은 `source` 판별 union:
+  `WikipediaVisitorSupplement`(한국어 위키백과 문서 도입부 평문 발췌, 출처 문구에 변경 표시 "문서 도입부 발췌(평문)",
+  보여 준 판 `revision_url`·`revision_timestamp`, 링크 호스트 `ko.wikipedia.org`, 라이선스 `TextContentLicense` CC BY-SA
+  4.0 — 공공누리와 별도)와 `ProviderVisitorSupplement`(대표 아닌 provider 원천 `visitor_info` — ADR-133 결정 3, 아직 비어
+  있음). `visitor_info`는 불변.
+- 새 표 `feature.place_wikipedia_matches`(판정·요약)·`feature.place_wikipedia_blocks`(관리자 차단 목록), migration
+  `463_place_wikipedia_matches`(임시 번호). Dagster job `place_wikipedia_supplements`(pool `kor_travel_map.wikipedia`,
+  월간 schedule 기본 STOPPED). 매칭 규칙 `wikipedia-match-v2` — 식별자·정확 이름 일치만 공개, QID 충돌은 판정 강도로,
+  matched 강등은 두 번 관측. 매 run 매칭 행 전부 신선도 확인(48시간 묵은 판만, 삭제·넘겨주기 반영).
+- MediaWiki HTTP 200 `error` 본문을 예외로(httpx 응답 hook), `Retry-After`는 자르지 않고 지킨다(15분 넘으면 run 중단),
+  연속 실패 5번이면 run 중단 — 원천 오류는 저장값을 지우지 않는다.
+- 설정 `KOR_TRAVEL_MAP_WIKIPEDIA_ENABLED`(kill switch, 기본 true)·`…_RUN_PLACE_BUDGET`(1000)·
+  `…_UNMATCHED_RECHECK_DAYS`(180)·`…_REQUEST_INTERVAL_SECONDS`(0.5, 하한 0.2)·`…_REVISION_SETTLE_HOURS`(48)·
+  `…_USER_AGENT`(이메일 금지). 이미지 constraints에 `httpx`·`tenacity`·`click` 정확 핀.
+- 운영 절차 `docs/runbooks/wikipedia-supplements.md`(수동 실행·표본 감사·차단 SQL·끄기).
+
+## 2026-11-30 — 두루누비 리뷰 반영(ADR-130)
+
+- GPX 일시 실패·거리 모순으로 이번에 못 만든 두루누비 코스는 은퇴하지 않고 유지한다. 목록 `totalCount` 필수·급감 가드.
+- schedule 매월 6일 05:35 KST(관광지 적재와 분 분리)·run 상한 1시간, 비현실적 소요시간은 싣지 않는다.
+- `python-visitkorea-api` 핀 `4074e2b`(PR#25 머지 커밋).
+
+## 2026-11-30 — TourAPI 고캠핑 리뷰 반영(ADR-130)
+
+- 고캠핑 휴장 캠핑장은 은퇴하지 않고 영업 상태(`facility_info.manage_status`)·휴무 안내("현재 휴장")로 남는다.
+- dedup이 캠핑장 하위 분류(0306xx)를 같은 범주로 비교한다(캠핑장 쌍은 반경 300 m).
+
+## 2026-11-30 — TourAPI 관광사진 리뷰 반영(ADR-130)
+
+- 관광사진 매칭 후보를 관광 분류(`01`·`0303`)로 좁혔다 — 같은 이름 음식점·숙박업소에 사진이 붙지 않는다.
+- 공개 상세 읽기 kill switch `KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED`(api, 기본 true, 끄면 ETag도 바뀐다).
+- 목록 원문 `totalCount` 필수·급감 가드(20%)·같은 사진(CMS 경로 차이) 접기. 재시도로 낫지 않는 실패는 step 재시도 없음.
+
+## 2026-11-30 — TourAPI 반려동물 op 제거(ADR-126 개정, 소유자 결정)
+
+- TourAPI 반려동물 동반여행 서비스(`KorPetTourService2` — 목록 `areaBasedList2`·상세 `detailPetTour2`)를 부르지 않는다.
+  활용신청이 없어 prod 관광지 run마다 403이던 경로다. 상세 op은 `intro`·`images`·`accessibility` 셋이다.
+- 설정 `KOR_TRAVEL_MAP_VISITKOREA_DETAIL_PET_DAILY_BUDGET` 제거(남은 env는 무시된다).
+- **공개 계약(파괴적)**: `PlaceVisitorInfo.pet_policy`·스키마 `PetPolicy`·`truncated_fields` 값 `pet_policy`·`freshness.section`
+  값 `pet`을 지웠다(`freshness` 최대 3). 반려동물 동반 여부 한 줄 `pet_note`(소개정보)는 그대로다. 옛 저장값은 읽을 때
+  버리고 다음 관광지 적재가 지운다. migration 없음.
+
+## 2026-11-29 — 다중 원천 Feature의 base는 대표 원천만 쓴다(ADR-133, alembic 462)
+
+- 병합 등으로 primary 원천이 둘 이상인 Feature에서 이름·좌표·주소·`place_kind`·`facility_info`(방문 안내)·`urls`가 원천
+  적재 순서에 따라 뒤집히던 결함을 고쳤다. base는 대표 원천(ADR-125)만 쓰고, 다른 원천의 관측(방문 안내 포함)은 원천별
+  보조 관측 `feature.feature_secondary_source_fields`에 남는다. 원천 하나인 Feature는 동작이 같다.
+- 대표 규칙이 철회되지 않았고 dataset이 활성인 primary를 먼저 본다(#1575 철회·461 master 보호와 같은 판정). 대표가
+  바뀌면(병합·연결 삭제·철회·철회 해제·dataset 비활성/재활성) 같은 적재·병합·은퇴 transaction 끝에서 새 대표의 값으로
+  다시 투영한다. 재투영은 항목마다 실패를 격리한다 — 실패한 Feature는 대기열에 `attempts`·`last_error`를 남기고
+  적재는 계속된다(5회 실패하면 보류, 하루 뒤 재시도).
+- 병합된 원천을 다시 적재하면 그 관측이 loser뿐 아니라 master에도 간다(master의 대표면 base, 아니면 보조 관측).
+- 비대표 원천의 관측도 registry 검증을 먼저 통과해야 보조 관측에 남는다.
+- 적재 결과·Dagster metadata에 `secondary_observed`(보조 관측으로 간 쓰기 — `features_updated`에서 뺐다)와
+  `base_reprojected`·`base_reprojection_skipped`·`base_reprojection_failed`. 비대표 원천의 행에는 지오코딩 스탬프를 남기지
+  않는다. 추적 질의 `docs/runbooks/representative-source-base.md`.
+- 배포(462 — Manager migration one-shot, full writer drain 필수)가 기존 다중 원천 Feature(prod 817)의 보조 관측을 채우고
+  base가 섞인 Feature를 다시 투영한다. prod의 섞인 1건(해수욕장)은 대표 원천의 관측이 어디에도 없어 고치지 못하고
+  `NOTICE`로 남긴다 — #1583 해수욕장 적재가 그 base를 대표 값으로 쓴다.
+- **공개 계약: 스키마 불변, 응답 값 변경 있음.** OpenAPI·필드 모양은 그대로다. 다중 원천 Feature의 이름·좌표·주소·분류·
+  방문 안내·urls가 "마지막에 쓴 원천" 대신 대표 원천 값이 되고(ETag도 바뀐다), 대표 원천이 철회되거나 dataset이
+  비활성이 되면 다른 살아 있는 원천 값으로, 병합에서 loser 연결이 더 오래됐으면 master 값이 loser 원천 값으로 바뀔 수
+  있다. PinVi 재vendor는 필요 없다.
+
+## 2026-11-29 — 국가유산 장소 이미지(유형 미확인, 내부 테스트 단계 — ADR-126 개정)
+
+- 공개 상세 `visitor_info`에 선택 목록 `unverified_images`(`UnverifiedPlaceImage` — 원본 URL·이름·출처·국가유산
+  `imageNuri` 원값, 변경·상업 이용 불가 상수)를 더했다. 공공누리 유형이 확인된 `images`와는 섞지 않는다.
+- 설정 `KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES`(기본 true): 끄면 공개 상세가 즉시 빈 목록을 내고 다음 국가유산
+  적재가 저장값에서도 지운다. 켜져 있으면 적재가 장소마다 이미지 목록 API를 1콜 더 부른다.
+- python-krheritage-api 핀 `e1b346f7` → `1dd6702d`(provider PR#13, 0.1.2 — typed `search.images()`).
+
+## 2026-11-29 — 두루누비 걷기·자전거 코스 route(ADR-130)
+
+- TourAPI 두루누비 코스(`courseList` + GPX)를 route Feature로 싣는다 — `walking_course`·`cycling_course`(신설), 거리·
+  소요시간(원천)·난이도(1/2/3)·모양(순환형)·출발/도착. dataset `tourapi_durunubi_courses`(migration `467_tourapi_durunubi_dataset`).
+- 공개 route 요약의 출발/도착은 등산 코스와 원천 방향이 있는 두루누비 코스(`payload.course_direction`)에만 낸다.
+- `python-visitkorea-api` 핀 `4074e2b`(provider PR#25 머지 커밋 — 두루누비 GPX fetch, `crsTotlRqrmHour` 수정, PR#24
+  `detailImage2` 수정 포함).
+
+## 2026-11-29 — TourAPI 고캠핑 캠핑장 place(ADR-130)
+
+- 새 dataset `tourapi_gocamping`(migration `466_tourapi_gocamping_dataset`): 고캠핑 운영 중 캠핑장을 0306 분류 place로
+  주 1회 적재한다. 방문 안내(`visitor_info.source="gocamping"` — additive enum)에 소개·운영기간·부대시설·사이트 수·예약·
+  애완동물 출입을 싣고 이미지는 싣지 않는다(이용 조건 미확인).
+- env `KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED`(기본 true)·`_DAILY_BUDGET`(기본 900, KST 날짜별 장부).
+
+## 2026-11-29 — TourAPI 관광사진으로 장소 이미지 보강(ADR-130)
+
+- 한국관광공사 관광사진 갤러리(공공누리 제1유형)의 제목별 대표 사진을 공개 place에 제목·촬영장소로 매칭해(모호하면 담지
+  않음) `feature.place_gallery_images`(migration `place_gallery_images`)에 둔다. 공개 `GET /v1/features/{id}`의 `visitor_info.images`가 원천
+  이미지 뒤에 갤러리 사진(출처 `한국관광공사 (촬영자)`)을 잇는다. 원천 안내가 없는 place는 `source="tourapi_photo_gallery"`.
+- Dagster `tourapi_photo_gallery_images_job`(주 1회, 기본 STOPPED). kill switch·하루 상한 env
+  `KOR_TRAVEL_MAP_TOURAPI_{PHOTO_GALLERY,GOCAMPING,DURUNUBI}_{ENABLED,DAILY_BUDGET}`.
+
+## 2026-11-29 — provider 철회 영속과 등산 코스 은퇴 후속(alembic 461, ADR-128 개정)
+
+- `provider_sync.source_entities`에 `withdrawn_at`·`withdrawal_reason`(461, forward-only). provider 철회(폐업·tombstone·승격
+  제외·코스 대체·snapshot 부재)가 entity에 기록되고 다시 적재되면 풀린다. 병합 master는 **철회되지 않은** 다른 primary가
+  있을 때만 남는다 — 시차를 둔 철회에서도 결국 내려간다.
+- provider 은퇴가 집합 단위(묶음 1,000, 같은 state procedure의 `executemany`)라 대량 은퇴 transaction이 약 10배 짧다.
+- 등산 코스 run: 원천 0행이면 적재 전 실패, 코스에 안 묶인 구간도 원천에서 사라지면 은퇴.
+
+## 2026-11-29 — 방문 안내 후속: 잘림 표시·신선도·override 원천 소유(ADR-126 개정)
+
+- 공개 `visitor_info`에 additive `truncated_fields`(상한 8,000/2,000자에서 잘린 칸 — "더 보기"·원문 링크 판단용)와
+  `freshness`(TourAPI 상세 묶음별 받은 날·원천 수정 시각·`outdated`)를 더했다.
+- 운영자 override가 `facility_info.visitor_info`를 덮거나 굳히지 않는다(migration `460_visitor_info_provider_owned`).
+  관리자 detail 입력에 `facility_info.visitor_info`가 있으면 422.
+- TourAPI 무장애·반려동물 서비스 목록에서 빠진 관광지의 옛 값은 다음 run에 지운다.
+
 ## 2026-11-28 — Common 수집 파이프라인 UI 적용
 
 수집 파이프라인의 여섯 메뉴가 Common의 메뉴 정의를 사용한다. Dagster 실행 상세에서 공용 오류 로그 필터를 사용할 수 있다.
@@ -120,7 +433,6 @@
 - 큐 worker run: executor가 이미 `failed`로 닫은 generation은 정리 중 연결 오류가 나도 run을 실패로 끝낸다(종전에는 SUCCESS로 보이고 실패 알림이 없었다).
 - OpenAPI·migration 변경 없음.
 
-
 ## 2026-11-24 — live topic revision commit 직전 증가(alembic 458)
 
 - `ops.ops_live_topic_revisions`(provider_sync·dataset_projection·dagster_schedules)를 원본 write 시점이 아니라 그 transaction의 commit 직전에 올린다(alembic `458_live_topic_commit_bump`, 새 표 `ops.ops_live_topic_pending`). 긴 적재가 주소 finding·sync state를 쓴 뒤 commit까지 topic 행을 쥐어 PinVi POI target PUT/DELETE(503)·다른 큐 요청이 막히던 것을 없앤다. 값은 topic을 바꾼 commit당 1씩 오른다. POI target receipt(`meta.dataset_projection_revision`) 의미와 OpenAPI는 그대로다.
@@ -129,6 +441,7 @@
 
 - `scripts/n150/dagster-freeze.py status|freeze|unfreeze --snapshot <절대 경로> [--resume] [--dry-run] [--accept-missing]`: Map code location의 RUNNING schedule·sensor 전체를 스냅샷 뒤 멈추고 Map run 0까지 기다린다(run-status sensor는 run이 빠지고 tick이 따라잡은 뒤 마지막에), 스냅샷의 RUNNING만 되돌린다. 옛 `~/freeze.py`(두 instigator만 정지)를 대신한다. R4 runbook 2·9단계가 이것을 쓴다.
 - 미기동 schedule 6개(TourAPI 관광지·표준 지역특화거리·전통시장·국가유산 item·concierge YouTube·transport 주유소)를 prod에서 켰다(소유자 결정). 코드 기본 상태는 STOPPED 그대로다.
+
 ## 2026-11-24 — import job event clock slot화(alembic 457)
 
 - `ops.import_job_event_clock`(전역 단일 행)을 `ops.import_job_event_clock_slots`로 바꿨다(alembic `457_event_clock_slots`). event를 쓴 긴 적재 transaction이 commit까지 그 행을 쥐어 다른 큐 요청·job의 event 기록이 lock timeout으로 실패하던 문제(10-22 큐 요청 8건)를 없앤다. `/v1/ops/live`의 `event_clock_revision` 값·의미는 같다(slot 합, 옛 값 이관). OpenAPI 변경 없음.
@@ -137,10 +450,10 @@
 
 - 새 열 `ops.feature_update_requests.retry_count`·`next_dispatch_at`(alembic `456_feature_update_retry`). 큐 요청이 일시 DB 오류(lock timeout·serialization·deadlock·연결 끊김)나 worker run 시작 전 실패로 멈추면 종결하지 않고 60초 × 2^n(jitter, 상한 30분) 뒤 다시 발행한다. 5회를 넘기면 `failed`. run이 도중에 죽은 경우는 재발행하지 않는다.
 - 실패한 큐 요청의 `error_message`가 가장 안쪽 원인을 덧붙이고(`… ← 원인 …`), 모든 종결·재발행이 import job event(`FEATURE_UPDATE_EXECUTION_FAILED`·`FEATURE_UPDATE_RETRY_SCHEDULED`·`FEATURE_UPDATE_RETRIES_EXHAUSTED`·`FEATURE_UPDATE_RUN_FAILED`)에 분류·실패 단계·Dagster run id를 남긴다(SQL 본문·키·비밀번호 제거). operation root의 실패 JSON에 실패 step·오류를 더했다. 관리자 실행 상세가 이 원인을 보여 준다. OpenAPI 변경 없음.
+
 ## 2026-11-24 — provider 호출 단위 재시도(감사 §4 #15)
 
 - Dagster 적재: 국가유산·산림청·TourAPI·서울 책방·표준데이터 공개 파일·concierge export·MCST·MOIS LOCALDATA·KHOA가 일시 오류(HTTP 408·425·429·5xx 일부, timeout, 연결 오류)를 그 호출 하나만 한 번 더 부른다(15초 기준 backoff + jitter, `Retry-After` 120초 초과면 재시도 안 함, run당 재시도 예산 공유). datagokr·krheritage·mois 결과 코드 `22`를 일일 쿼터로 보고 step 재시도를 끈다. API·OpenAPI·DB 변경 없음.
-
 
 ## 2026-11-23 — MCST 전환 계획 제외(`--exclude`, ADR-121 R4)
 
@@ -215,7 +528,6 @@
   Alert data-variant와 Radix data-state 검사, canonical transport/Dagster 조회 fixture를 보완했다.
 - unit427/427·lint/type/Doctor0/guard 재통과. exact 후속 checkpoint 결과를 별도로 기록한다.
 
-
 ## 2026-11-11 — common 후보6와 키 없는 지도 public mapStyle 복구
 
 - common `a14301c` / upstream `9a7a348`의 동일 tgz·원장을 설치했다. core는 1.0.1로
@@ -225,7 +537,6 @@
 - 자동완성 기존 2건과 형태 회귀 6건을 포함한 unit427/427, lint/type/build33routes/Doctor0/
   AST·원장 guard/npm tree/NextSharp 통과. n150 exact checkpoint와 최종 freeze/review/CI는 후속 gate다.
 - [후보6 검증 기록](docs/reports/common-unification-20261111.md), [산출물 출처](docs/third-party-common.md).
-
 
 ## 2026-11-11 — 관리자 common Radix/VirtualTable·지도 public API 통합 후보
 
@@ -359,7 +670,6 @@
 - 기존 actor·명령 키의 결과를 확인하고 부재인 시도를 영구 중단하는 관리자 API를 추가한다(Pinvi #668). 늦은 옛 요청이 실행되지 않으며 처리 중인 명령은 보존한다.
 - PATCH 지문이 생략 필드와 명시 NULL을 구분한다. 과거v1의 모호한 기록은 자동으로 확정하거나 다시 실행하지 않는다.
 
-
 ## 2026-11-04 — #1444 묶음 리뷰 보완
 
 - 행사 회차는 기간이 겹치지 않을 때만 다른 회차로 본다. 겹치는 기간의 날짜·장소 표기 차이는 중복 검토로 넘기고 관리자 병합을 막지 않는다.
@@ -380,7 +690,6 @@
 ## 공통 Dagster 채택 (2026-10-05)
 
 관리자 로그인·메뉴·Dagster 대시보드를 Common으로 통합하고 최근 실행 밖의 활성 job과 마지막 정상 상태를 표시한다. GraphQL 전체 timeout/본문 상한·요청별 연결, 쓰기 job runtime tags와 executor/DB 연결 제한, snapshot 8종의 100개 배치 적재를 적용했다. 관리자 summary OpenAPI/타입을 동기화했다. [가이드](docs/runbooks/common-dagster.md)를 따른다.
-
 
 본 라이브러리의 사용자 가시 변경을 기록한다. [Keep a Changelog](https://keepachangelog.com)
 형식을 따른다.
@@ -462,7 +771,6 @@
   불변식만 공용 PostGIS에서 본다(이 harness는 ADR-117에서 지웠다).
 - **FIXED (admin UI)**: 지도 cluster·geometry label·마커를 Tab과 Enter/Space로 고를 수 있다.
 - **CHANGED (CI)**: dev 의존성을 포함한 `npm audit --audit-level=high`를 다시 차단 단계로 둔다.
-
 
 ### 적재 중 관리 쓰기·장부 쓰기가 전역 protocol gate 뒤에 줄 서지 않는다 (2026-10-27, migration 434)
 
@@ -1372,7 +1680,6 @@
   route 설명에 맞췄으며 service/full spec과 admin 타입을 재생성했다. PinVi re-vendor와
   paired acceptance 전까지 관련 receipt는 `pending`으로 유지한다.
 
-
 ### T-VN-41S — snapshot admission 상한을 실측으로 맞추고 writer 무한 대기를 막는다 (2026-08-21)
 
 - **BREAKING (service API)**: `GET /v1/service/cache-target-snapshots/{system}`의 admission
@@ -1402,7 +1709,6 @@
 - `0231` — snapshot material/receipt 분리 스키마가 prod 스키마가 됐다.
 - `0232` — notice 효력 범위의 empty 상태 표현이 prod 스키마가 됐다.
 - `features` 1,008,852 / `source_records` 1,009,164 무손실, `ops` relation 71 → 72.
-
 
 ### TVN-C05 — provider catalog migration을 자연키로 옮긴다 (2026-08-21)
 
@@ -1566,7 +1872,6 @@ shim은 만들지 않는다.
 - **TEST(live)**: C7 live 스펙이 ADR-088(#966)에서 삭제된 `provider_issues` 축을 아직 검사하던
   것을 현행 계약(`dataset_issues` 단일 축 · `provider_dataset_id` 단위 max dedupe)으로 맞췄다.
   같은 삭제를 반영하지 않은 `docs/architecture/openapi-admin-contract.md`도 고쳤다.
-
 
 ### buildx runtime image source provenance (2026-08-19, T-VN-H46G)
 
@@ -5423,7 +5728,6 @@ shim은 만들지 않는다.
   - 환경변수 prefix: `KOR_TRAVEL_MAP_API_*`
   - `import-linter`에 `메인 패키지는 fastapi/uvicorn/starlette import 금지`
     계약 추가.
-
 
 - **BREAKING**: v1 코드는 `v1` 브랜치로 이동. main은 orphan으로 v2 사양 시작.
   v1 산출물은 `git checkout v1` 또는 `kor-travel-map-spec.docx` (저장소 루트

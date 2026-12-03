@@ -26,6 +26,7 @@ ADR 참조
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 from collections.abc import Sequence
@@ -43,16 +44,25 @@ from kortravelmap.core.exceptions import (
     FeatureSearchCursorVersionUnsupportedError,
 )
 from kortravelmap.core.sync_scope import MAX_EXTERNAL_SYSTEM_NAME_LENGTH
-from kortravelmap.dto import VISITOR_INFO_KEY, PlaceVisitorInfo
+from kortravelmap.dto import (
+    TRANSPORT_REF_KEY,
+    VISITOR_INFO_KEY,
+    PlaceTransportRef,
+    PlaceVisitorInfo,
+    PlaceVisitorSupplement,
+)
 from kortravelmap.dto.area import AreaKind
+from kortravelmap.dto.visitor_info import PlaceImage
 from kortravelmap.infra import (
     curation_repo,
     feature_identity,
     feature_repo,
     observation_repo,
     place_attribute_repo,
+    place_gallery_repo,
     price_repo,
     route_summary_repo,
+    wikipedia_repo,
 )
 from kortravelmap.infra.feature_repo import CONTAINING_AREAS_MAX_LIMIT
 from kortravelmap.infra.poi_cache_target_repo import (
@@ -61,11 +71,14 @@ from kortravelmap.infra.poi_cache_target_repo import (
 )
 from kortravelmap.infra.public_read_budget import apply_public_read_budget
 from kortravelmap.infra.sqlstate import sqlstate_of
+from kortravelmap.providers.tourapi_photo_gallery import gallery_place_image, with_gallery_images
 from kortravelmap.providers.visitkorea import festival_visitor_info
+from kortravelmap.settings import KorTravelMapSettings
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    TypeAdapter,
     ValidationError,
     WithJsonSchema,
     model_validator,
@@ -80,11 +93,22 @@ from kortravelmap.api.db import (
     get_public_read_snapshot_session,
     get_read_snapshot_session,
 )
+from kortravelmap.api.feature_match_params import (
+    ExcludeQuery,
+    MatchQuery,
+    resolve_feature_match,
+)
 from kortravelmap.api.feature_ref import resolve_feature_ref_or_error
 from kortravelmap.api.http_revision import parse_revision_digest_header, revision_digest_etag
 from kortravelmap.api.identity_projection import response_feature_id, uuid_substituted_row
 from kortravelmap.api.place_attribute_params import AttributeQuery, resolve_attribute_filter
-from kortravelmap.api.response import ClusterUnit, Meta, ProblemDetail, make_meta
+from kortravelmap.api.response import (
+    ClusterUnit,
+    FeatureMatchMeta,
+    Meta,
+    ProblemDetail,
+    make_meta,
+)
 from kortravelmap.api.routers.curations import (
     PublicCurationItemView,
     curation_item_response_feature_id,
@@ -218,7 +242,8 @@ class RouteSummaryOut(BaseModel):
 
     route_type: str = Field(
         description=(
-            "`hiking_course`(원천 구간을 이은 등산 코스) · `hiking_trail` · `trekking` 등."
+            "`hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`"
+            "(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등."
         )
     )
     length_m: float | None = Field(
@@ -238,7 +263,7 @@ class RouteSummaryOut(BaseModel):
     duration_basis: Literal["source", "estimated"] | None = Field(
         default=None,
         description=(
-            "`source`=원천 소요시간 합(산림청 상행시간·KNPS 가는시간), "
+            "`source`=원천 소요시간(산림청 상행시간·KNPS 가는시간 합, 두루누비 총 소요시간), "
             "`estimated`=원천에 없어 거리로 추정(18분/km). 화면에는 추정임을 표시할 것."
         ),
     )
@@ -249,15 +274,16 @@ class RouteSummaryOut(BaseModel):
     shape: Literal["path", "loop", "network"] | None = Field(
         default=None,
         description=(
-            "등산 코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망"
-            "(geometry 첫 선이 출발→도착 본선)."
+            "코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망"
+            "(geometry 첫 선이 출발→도착 본선). 진행 방향이 정의된 코스(등산 코스, 두루누비 "
+            "코스 중 선이 한 줄인 것)에만 있다."
         ),
     )
     start: RouteEndpointOut | None = Field(
         default=None,
         description=(
-            "출발점. 등산 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 좌표를 쓴다. "
-            "진행 방향이 정의되지 않은 route는 null."
+            "출발점. 등산 코스·두루누비 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 "
+            "좌표를 쓴다. 진행 방향이 정의되지 않은 route(두루누비 GPX가 끊긴 코스 포함)는 null."
         ),
     )
     end: RouteEndpointOut | None = Field(
@@ -415,8 +441,56 @@ class FeatureDetailResponse(_PublicDisplayName):
         description=(
             "방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — "
             "이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·"
-            "무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 "
+            "무장애·반려동물 동반 여부 한 줄(``pet_note``). 원천 문장 그대로다. "
+            "이미지의 ``license.derivatives_allowed``가 "
             "false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. "
+            "``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다(\"더 보기\"는 원천으로). "
+            "``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. "
+            "운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). "
+            "``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — "
+            "운영 설정으로 끄면 비어 나온다)다. "
+            "``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
+        ),
+    )
+    visitor_info_supplements: list[PlaceVisitorSupplement] = Field(
+        default_factory=list,
+        max_length=10,
+        description=(
+            "원천 방문 안내(``visitor_info``)를 덮지 않는 보조 안내 목록(ADR-131·ADR-133) — "
+            "``source`` 판별 union이다. ``wikipedia``: 한국어 위키백과 문서 도입부 평문 "
+            "발췌(내부 테스트 단계 — 식별자·정확 이름 일치 판정만 싣는다), 라이선스 "
+            "``license``(CC BY-SA 4.0 — 공공누리 아님). ``provider``: 대표가 아닌 provider "
+            "원천의 방문 안내(ADR-133 결정 3 — 아직 Map이 채우지 않는다). 표시 규칙: 출처 "
+            "문구(``attribution`` — 변경 표시 포함)·**보여 준 판** 링크(``revision_url``)·"
+            "라이선스 링크(``license.url``)를 함께 보이고, 본문을 고쳐 쓰거나 "
+            "``visitor_info.description``과 한 문단으로 합치지 않는다. 원천 소개문이 있으면 "
+            "그것이 소개이고 이 안내는 별도 칸이다. 모르는 ``source``·``license.kind``의 "
+            "항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). Map의 kill switch가 "
+            "꺼지면 빈 목록이다."
+        ),
+    )
+    transport_ref: PlaceTransportRef | None = Field(
+        default=None,
+        description=(
+            "kor-travel-transport 조회 키(ADR-135 §3) — "
+            "transport 기준정보 place(공항 06050000·기차역 "
+            "06030300·지하철역 06030200·여객선터미널 06060000, 원천 kor-travel-transport)에만 "
+            "있고 그 밖은 null이다. 소비자는 이 키로 transport의 service export(항공편·주차·역 "
+            "시간표·운항 시간표 …)를 **직접** 부른다 — Map은 그 상세를 싣지 않는다. 키는 "
+            "**transport 원래 형식**이다: 공항 `iata_code`(IATA 3자), 역 `lines[].identity_key`"
+            "(transport rail-stations export `natural_key` 그대로, 구분자 `|` 유지 — Map 자연키의 "
+            "`::` 형식이 아니다)와 `source`, 항구 `port_key`(`{source}:{port_id}`). 역은 묶인 "
+            "노선(좌표 있는 transport 행)마다 한 항목이고 `operator_name`·`line_name`으로 시간표를 "
+            "구분해 표시한다. "
+            "고속도로 휴게소(06040101, ADR-136)는 `kind=rest_area`로 transport 휴게소 키 "
+            "`natural_key`(`name::route::direction` — Map 휴게소 키와 같다), "
+            "Map 휴게소 **상태** id "
+            "`state_feature_id`(`GET /v1/service/transport/rest-areas/{id}` — 휴게소 유가·"
+            "먹거리, 이 응답의 feature_id와 다른 네임스페이스), 0615 표준 코드 "
+            "`std_rest_code`를 낸다 — "
+            "지오 검색 없이 상태 상세로 간다. "
+            "`kind` 판별 union이며 모르는 `kind`는 무시한다. 이 키가 생기기 전 적재된 행은 다음 "
+            "정기 적재(역·항구·휴게소 주 1회, 공항 월 1회)까지 null일 수 있다. "
             "``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본)."
         ),
     )
@@ -1043,7 +1117,9 @@ def _with_trip_card_route(
 
 
 #: event 읽기 투영(축제 visitor_info) 판. 투영 규칙이 바뀌면 올린다 — ETag가 바뀐다.
-_EVENT_VISITOR_INFO_PROJECTION: Final = "event-visitor-info-v1"
+#: v2(2026-11-29): 소개문 상한 초과를 ``truncated_fields``로 표시한다.
+#: v3(2026-11-29): 대표 이미지를 공공누리 제0·2·4유형 코드로도 읽는다(종전 1·3 이름만).
+_EVENT_VISITOR_INFO_PROJECTION: Final = "event-visitor-info-v3"
 
 
 def _event_projection_digest(digest: str | None) -> str:
@@ -1051,6 +1127,115 @@ def _event_projection_digest(digest: str | None) -> str:
     return hashlib.sha256(
         f"{digest or ''}|{_EVENT_VISITOR_INFO_PROJECTION}".encode()
     ).hexdigest()[:16]
+
+
+#: 유형 미확인 이미지를 공개에서 감춘 읽기 투영 판 — 설정을 끄면 저장값(row_revision)은 그대로인데
+#: 본문이 바뀌므로 ETag에 섞는다(배포 전 캐시 304가 감춘 본문을 가리지 않게).
+_UNVERIFIED_IMAGES_OFF_PROJECTION: Final = "unverified-images-off-v1"
+
+
+@functools.cache
+def _unverified_images_allowed() -> bool:
+    """``KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES``(ADR-126 개정 2026-11-29).
+
+    컨테이너 env는 기동 뒤 바뀌지 않으므로 프로세스에 한 번 읽는다. 끄면 다음 적재를 기다리지 않고
+    공개 상세에서 바로 ``unverified_images``가 빠진다(저장값은 다음 국가유산 적재가 지운다).
+    """
+    return KorTravelMapSettings().allow_unverified_heritage_images
+
+
+def _unverified_images_off_digest(digest: str | None) -> str:
+    """속성 digest(없으면 빈 값)에 '유형 미확인 이미지 감춤' 투영 판을 섞은 16자 hex."""
+    return hashlib.sha256(
+        f"{digest or ''}|{_UNVERIFIED_IMAGES_OFF_PROJECTION}".encode()
+    ).hexdigest()[:16]
+
+
+def _public_visitor_info(info: PlaceVisitorInfo) -> PlaceVisitorInfo | None:
+    """공개 투영 — 설정이 꺼져 있으면 유형 미확인 이미지를 뺀다(빼고 남는 것이 없으면 None).
+
+    공개 ``GET /v1/features/{id}``만 이 투영을 거친다. 관리자·service-admin 상세(``admin_features``
+    ``_detail_response``·``service_admin_features_detail``)는 인증된 운영자 화면이라 저장값
+    (``detail.facility_info.visitor_info``)을 그대로 보인다 — 끈 뒤 저장값이 실제로 지워졌는지
+    확인하는 자리이기도 하다(ADR-126 개정의 예외). Map은 이미지 호스트를 제한하지 않는다 —
+    표시 호스트 허용은 소비자(PinVi) 몫이다.
+    """
+    if not info.unverified_images or _unverified_images_allowed():
+        return info
+    stripped = info.model_copy(
+        update={
+            "unverified_images": [],
+            # 감춘 목록의 잘림 표시도 함께 뺀다(없는 칸을 "잘렸다"고 말하지 않게).
+            "truncated_fields": [
+                name for name in info.truncated_fields if name != "unverified_images"
+            ],
+        }
+    )
+    return None if stripped.is_empty() else stripped
+
+
+#: 관광사진 갤러리 이미지를 공개에서 뺀 읽기 투영 판(ADR-130 결정 8 읽기 kill switch) — 저장 표는
+#: 그대로인데 본문이 바뀌므로 place ETag에 섞는다(국가유산 유형 미확인 이미지 감춤과 같은 패턴).
+_GALLERY_OFF_PROJECTION: Final = "gallery-images-off-v1"
+
+
+@functools.cache
+def _gallery_images_public() -> bool:
+    """``KOR_TRAVEL_MAP_TOURAPI_PHOTO_GALLERY_PUBLIC_ENABLED``(ADR-130 결정 8).
+
+    컨테이너 env는 기동 뒤 바뀌지 않으므로 프로세스에 한 번 읽는다. 끄면 공개 상세가 갤러리 표를
+    읽지 않고(저장값은 그대로, dagster kill switch와 별개) 바로 원천 이미지만 낸다.
+    """
+    return KorTravelMapSettings().tourapi_photo_gallery_public_enabled
+
+
+def _gallery_off_digest(digest: str | None) -> str:
+    """속성·투영 digest(없으면 빈 값)에 '관광사진 감춤' 투영 판을 섞은 16자 hex."""
+    return hashlib.sha256(f"{digest or ''}|{_GALLERY_OFF_PROJECTION}".encode()).hexdigest()[:16]
+
+
+def _gallery_digest(digest: str | None, gallery_digest: str | None) -> str | None:
+    """속성·투영 digest에 관광사진 digest를 섞은 16자 hex(갤러리가 없으면 입력 그대로)."""
+    if gallery_digest is None:
+        return digest
+    return hashlib.sha256(f"{digest or ''}|gallery:{gallery_digest}".encode()).hexdigest()[:16]
+
+
+def _visitor_info_with_gallery(
+    info: PlaceVisitorInfo | None, gallery: Sequence[place_gallery_repo.PlaceGalleryImage]
+) -> PlaceVisitorInfo | None:
+    """원천 방문 안내 이미지 뒤에 관광사진 이미지를 잇는다(ADR-130 결정 8).
+
+    저장 행이 모델에 맞지 않으면(쓰기 경로가 정본이라 없어야 한다) 그 행만 빼고 경고한다 — 공개
+    응답을 500으로 깨지 않는다.
+    """
+    images: list[PlaceImage] = []
+    for item in gallery:
+        try:
+            images.append(
+                gallery_place_image(
+                    image_url=item.image_url, title=item.title, photographer=item.photographer
+                )
+            )
+        except ValidationError:
+            _LOGGER.warning(
+                "관광사진 저장 행이 모델에 맞지 않아 뺀다: gallery_content_id=%s",
+                item.gallery_content_id,
+            )
+    return with_gallery_images(info, images)
+
+
+def _wikipedia_enabled(request: Request) -> bool:
+    """ADR-131 kill switch. lifespan이 읽어 둔 값, 없으면(시험 등) 설정을 직접 읽는다."""
+    enabled = getattr(request.app.state, "wikipedia_enabled", None)
+    if isinstance(enabled, bool):
+        return enabled
+    return KorTravelMapSettings().wikipedia_enabled
+
+
+def _supplement_digest(digest: str | None, supplement_digest: str) -> str:
+    """속성 digest(없으면 빈 값)에 보조 안내 판 digest를 섞은 16자 hex."""
+    return hashlib.sha256(f"{digest or ''}|{supplement_digest}".encode()).hexdigest()[:16]
 
 
 def _split_visitor_info(
@@ -1069,8 +1254,9 @@ def _split_visitor_info(
     if kind != "place" or not isinstance(facility, dict) or VISITOR_INFO_KEY not in facility:
         return detail, None
     rest = {key: value for key, value in facility.items() if key != VISITOR_INFO_KEY}
+    info: PlaceVisitorInfo | None
     try:
-        info = PlaceVisitorInfo.model_validate(facility[VISITOR_INFO_KEY])
+        info = _public_visitor_info(PlaceVisitorInfo.model_validate(facility[VISITOR_INFO_KEY]))
     except ValidationError as exc:
         _LOGGER.warning(
             "공개 상세 visitor_info가 모델에 맞지 않아 비운다: feature_id=%s errors=%d",
@@ -1081,12 +1267,41 @@ def _split_visitor_info(
     return {**detail, "facility_info": rest}, info
 
 
+_TRANSPORT_REF_ADAPTER: Final[TypeAdapter[PlaceTransportRef]] = TypeAdapter(PlaceTransportRef)
+
+
+def _split_transport_ref(
+    kind: str, detail: dict[str, Any]
+) -> tuple[dict[str, Any], PlaceTransportRef | None]:
+    """place detail에서 transport 조회 키를 떼어 typed로 돌려준다(공개 정본은 typed 필드 하나).
+
+    저장값은 ``PlaceDetail`` 검증을 거쳐 들어왔으므로 맞지 않는 모양은 없어야 한다. 그래도 맞지
+    않으면 공개 응답을 500으로 깨지 않고 키만 비우고 경고를 남긴다(``visitor_info``와 같은 규칙).
+    """
+    facility = detail.get("facility_info")
+    if kind != "place" or not isinstance(facility, dict) or TRANSPORT_REF_KEY not in facility:
+        return detail, None
+    rest = {key: value for key, value in facility.items() if key != TRANSPORT_REF_KEY}
+    ref: PlaceTransportRef | None
+    try:
+        ref = _TRANSPORT_REF_ADAPTER.validate_python(facility[TRANSPORT_REF_KEY])
+    except ValidationError as exc:
+        _LOGGER.warning(
+            "공개 상세 transport_ref가 모델에 맞지 않아 비운다: feature_id=%s errors=%d",
+            detail.get("feature_id"),
+            exc.error_count(),
+        )
+        ref = None
+    return {**detail, "facility_info": rest}, ref
+
+
 def _detail_from_row(row: dict[str, Any]) -> FeatureDetailResponse:
     # T-VN-32C PR-2 — 응답 feature_id 값은 UUID 정본. 내부 키는 호출부가 치환
     # 전 row의 legacy 값을 쓴다.
     detail, visitor_info = _split_visitor_info(
         row["kind"], _public_detail(row["detail"]), row["detail"].get("payload")
     )
+    detail, transport_ref = _split_transport_ref(row["kind"], detail)
     return FeatureDetailResponse(
         feature_id=response_feature_id(row),
         feature_uuid=row.get("feature_uuid"),
@@ -1101,6 +1316,7 @@ def _detail_from_row(row: dict[str, Any]) -> FeatureDetailResponse:
         address=row["address"],
         detail=detail,
         visitor_info=visitor_info,
+        transport_ref=transport_ref,
         urls=row["urls"],
         legal_dong_code=row["legal_dong_code"],
         sido_code=row["sido_code"],
@@ -1362,6 +1578,19 @@ async def list_features_in_bbox(
     "/in-bounds",
     response_model=FeaturesInBoundsResponse,
     summary="bbox 안 feature 목록 (public envelope)",
+    responses={
+        422: {
+            "model": ProblemDetail,
+            "description": (
+                "요청 값 오류 — bbox, 장소 속성, 선택자(`match`·`exclude` 문법·kind·분류 코드·"
+                "개수·길이 상한, 옛 `kind`·`category`와 혼용). `code`는 `VALIDATION_ERROR`이고 "
+                "`details`에 사유별 키가 실린다: `invalid_selectors`·`unknown_kinds`·"
+                "`unknown_categories`(값 목록), 개수 상한 `parameter`(`match`|`exclude`)·"
+                "`max_items`·`received`, 길이 상한(25자, 원문은 되돌리지 않는다) `parameter`·"
+                "`max_length`, 혼용 `conflicting_parameters`."
+            ),
+        }
+    },
 )
 async def list_public_features_in_bounds(
     request: Request,
@@ -1370,11 +1599,26 @@ async def list_public_features_in_bounds(
     min_lat: Annotated[float, Query(description="bbox 최소 위도.")],
     max_lon: Annotated[float, Query(description="bbox 최대 경도.")],
     max_lat: Annotated[float, Query(description="bbox 최대 위도.")],
-    kind: Annotated[list[str] | None, Query(description="feature kind 반복 필터.")] = None,
+    kind: Annotated[
+        list[str] | None,
+        Query(
+            description=(
+                "feature kind 반복 필터(옛 계열 — `match`로 대체 중, ADR-134). `category`와 "
+                "AND로 묶인다. `match`·`exclude`와 섞으면 422."
+            ),
+        ),
+    ] = None,
     category: Annotated[
         list[str] | None,
-        Query(description="category code 반복 필터."),
+        Query(
+            description=(
+                "category code 반복 필터(옛 계열 — 정확 일치, `match`의 `<kind>:<코드>`로 대체 "
+                "중, ADR-134). `match`·`exclude`와 섞으면 422."
+            ),
+        ),
     ] = None,
+    match: MatchQuery = None,
+    exclude: ExcludeQuery = None,
     provider: Annotated[
         list[str] | None,
         Query(
@@ -1409,6 +1653,14 @@ async def list_public_features_in_bounds(
             status_code=422,
             detail="bbox min 좌표가 max보다 큽니다 (min_lon≤max_lon, min_lat≤max_lat).",
         )
+    # 선택자는 DB를 읽지 않고 검증한다(카탈로그는 코드 상수). item·cluster 두 모드가 같은
+    # 술어 조각을 쓰고(ADR-134), 적용한 선택자를 두 모드 모두 ``meta.feature_match``로 되돌린다.
+    feature_match = resolve_feature_match(
+        match, exclude, legacy_kind=kind, legacy_category=category
+    )
+    feature_match_echo = (
+        FeatureMatchMeta(**feature_match.echo()) if feature_match is not None else None
+    )
     # 장소 속성 필터는 item·cluster 두 모드에 같이 걸린다(공간 후보 universe가 같다).
     attributes = await resolve_attribute_filter(session, attribute, public=True)
     resolved_unit = _resolve_cluster_unit(cluster_unit, zoom)
@@ -1428,6 +1680,7 @@ async def list_public_features_in_bounds(
             providers=provider,
             limit=max_items + 1,
             attributes=attributes,
+            feature_match=feature_match,
         )
         truncated = len(clusters_raw) > max_items
         clusters = [ClusterSummary(**c) for c in clusters_raw[:max_items]]
@@ -1444,6 +1697,7 @@ async def list_public_features_in_bounds(
                 started_at=started_at,
                 cluster_unit=resolved_unit,
                 cluster_drill_down_unit=_CLUSTER_DRILL_DOWN[resolved_unit],
+                feature_match=feature_match_echo,
             ),
         )
     # items 모드도 max_items+1로 truncated를 판정한다. include_geometry는
@@ -1461,6 +1715,7 @@ async def list_public_features_in_bounds(
         include_geometry=include_geometry,
         price_stale_hide_days=None,
         attributes=attributes,
+        feature_match=feature_match,
     )
     truncated = len(rows) > max_items
     items = [FeatureSummary(**uuid_substituted_row(row)) for row in rows[:max_items]]
@@ -1472,7 +1727,7 @@ async def list_public_features_in_bounds(
             truncated=truncated,
             coverage=InBoundsCoverage(returned=len(items), limit=max_items),
         ),
-        meta=make_meta(request, started_at=started_at),
+        meta=make_meta(request, started_at=started_at, feature_match=feature_match_echo),
     )
 
 
@@ -1830,14 +2085,38 @@ async def get_feature(
         # 축제 visitor_info는 저장값이 아니라 읽기 투영이라 row_revision 없이 생겼다 — 투영 판을
         # ETag에 섞어 배포 전 캐시(304)가 새 본문을 가리지 않게 한다(ADR-126).
         digest = _event_projection_digest(digest)
+    elif row["kind"] == "place" and not _unverified_images_allowed():
+        # 유형 미확인 이미지 감춤도 저장값이 아니라 읽기 투영이다(ADR-126 개정 2026-11-29).
+        digest = _unverified_images_off_digest(digest)
+    # 위키백과 보조 안내는 Feature 밖 표에서 row_revision 없이 바뀐다 — 그 판을 ETag에
+    # 섞는다(ADR-131).
+    wikipedia = (
+        await wikipedia_repo.read_wikipedia_supplement(session, canonical_id)
+        if row["kind"] == "place" and _wikipedia_enabled(request)
+        else None
+    )
+    if wikipedia is not None:
+        digest = _supplement_digest(digest, wikipedia.digest)
+    gallery: list[place_gallery_repo.PlaceGalleryImage] = []
+    if row["kind"] == "place":
+        if _gallery_images_public():
+            # 관광사진 이미지는 Feature 밖 표에서 row_revision 없이 바뀐다 — 있을 때만 digest를
+            # 섞는다(없으면 ETag가 종전과 같다, ADR-130 결정 8).
+            gallery = await place_gallery_repo.list_place_gallery_images(session, canonical_id)
+            digest = _gallery_digest(digest, place_gallery_repo.place_gallery_digest(gallery))
+        else:
+            # 읽기 kill switch — 표를 읽지 않고, 감춘 본문을 투영 판으로 ETag에 남긴다.
+            digest = _gallery_off_digest(digest)
     etag = revision_digest_etag(revision, digest)
     if expected == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})
     curations = await curation_repo.list_curation_items_by_feature_ids(
         session, feature_ids=[canonical_id], public_only=True
     )
-    detail = _detail_from_row(row).model_copy(
+    base_detail = _detail_from_row(row)
+    detail = base_detail.model_copy(
         update={
+            "visitor_info": _visitor_info_with_gallery(base_detail.visitor_info, gallery),
             "feature_uuid": identity.feature_uuid,
             "curations": [
                 _curation_item_view(item) for item in curations.get(canonical_id, ())
@@ -1846,6 +2125,7 @@ async def get_feature(
                 FeatureAttributeView(code=item.code, label=item.label, group=item.group)
                 for item in attributes
             ],
+            "visitor_info_supplements": [] if wikipedia is None else [wikipedia.supplement],
         }
     )
     (detail,) = await _attach_route_summaries(session, [detail])

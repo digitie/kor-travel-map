@@ -5,7 +5,8 @@
 
 > **현재 상태**: Sprint 1에서 `src/kortravelmap/category/` 이전 완료 (PR#18).
 > 본 문서는 현행 category 모듈의 계약 reference다. 신규 카테고리/마커 매핑
-> 변경은 ADR과 테스트를 함께 갱신한다.
+> 변경은 이 문서와 consumer-rollout 절차(`contracts/vnext/consumer-rollout-v1.json`)로 하고 테스트를 함께 갱신한다.
+> 분류 체계의 축이 바뀔 때만 ADR을 쓴다(`docs/adr/README.md` 규약).
 
 ## 1. 목적
 
@@ -105,6 +106,7 @@ class PlaceCategory:
 | `get_category(code) -> PlaceCategory` | code → PlaceCategory. unknown이면 KeyError. |
 | `is_known_category_code(code) -> bool` | 알려진 코드인지 |
 | `iter_categories(*, depth=None, active_only=True) -> Iterator[PlaceCategory]` | 필터 순회 |
+| `category_subtree_prefix(code) -> str` | 하위 분류 전체의 접두(`code[:2*depth]`, `02010000` → `0201`). 카탈로그 밖·깊이 0이면 `ValueError`. 공개 지도 선택자(ADR-134, [`feature-match-selectors.md`](feature-match-selectors.md))가 "분류 = 하위 분류 전체"를 이 접두로 판정한다 — 그래서 코드의 번호 변경·삭제는 소비자 전환 절차를 따른다 |
 | `category_path(code) -> tuple[str, ...]` | `PlaceCategory.path` 단축 |
 | `category_label(code, separator=" > ") -> str` | `PlaceCategory.label` 단축 |
 | `mapbox_maki_icon_for_category(code) -> str` | maki icon name. unknown 코드면 `KeyError` (strict, `get_category` 일치) |
@@ -188,7 +190,7 @@ provider는 `kma`(기상특보)·`airkorea`(대기질 측정소)·`krex`(교통 
     01.04.06 지방문화원 (..._CULTURE_CENTER) [maki: town-hall]
   01.05 자연명소 (TOURISM_NATURE) [maki: natural]
     01.05.01 해수욕장 (TOURISM_NATURE_BEACH) [maki: beach]    ← KHOA 해수욕장 (코드 01050100, DA-D-07)
-    01.05.02 공원·광장 (TOURISM_NATURE_PARK) [maki: park]
+    01.05.02 공원·광장 (TOURISM_NATURE_PARK) [maki: park]    ← 표준데이터 city_parks (ADR-132)
     01.05.03 전망대 (TOURISM_NATURE_OBSERVATORY) [maki: viewpoint]
     01.05.04 등대 (TOURISM_NATURE_LIGHTHOUSE) [maki: lighthouse]
   01.06 관광안내 (TOURISM_INFORMATION) [maki: information]
@@ -206,6 +208,7 @@ provider는 `kma`(기상특보)·`airkorea`(대기질 측정소)·`krex`(교통 
     01.08.03 관광유람선 (..._CRUISE) [maki: ferry]
     01.08.04 레저스포츠 (..._LEISURE_SPORTS) [maki: pitch]
     01.08.05 트레킹·둘레길 (..._TREKKING) [maki: park]
+    01.08.06 농어촌체험마을 (..._RURAL_EXPERIENCE_VILLAGE) [maki: village]    ← 표준데이터 rural_experience_villages (§12, ADR-132)
 
   01.09 축제·행사 (TOURISM_EVENT) [maki: star]
 
@@ -314,9 +317,9 @@ tuple에서 자동 생성된다 (ADR-023으로 본 라이브러리로 이전, PR
 | 0 (sentinel) | 1 | `UNCLASSIFIED` |
 | 1 (Tier 1 대분류) | 7 | `01 TOURISM` ~ `07 MEDICAL` — `00 UNCLASSIFIED`는 depth 0 sentinel로 분리 |
 | 2 (Tier 2 중분류) | 37 | 원본 33 + ADR-027 `03.08 LODGING_MOUNTAIN_SHELTER` + 축제·행사 + `06.06 여객선터미널` + `05.07 전통시장`(§12) |
-| 3 (Tier 3 소분류) | 74 | 기존 73 + `01.05.04 등대` |
+| 3 (Tier 3 소분류) | 75 | 기존 73 + `01.05.04 등대` + `01.08.06 농어촌체험마을`(§12) |
 | 4 (Tier 4 세분류) | 29 | ADR-027에서 추가 없음 |
-| **합계** | **148** | 기존 145 + 축제·행사 신규 1 + 여객선터미널 신규 1 + 전통시장 신규 1 |
+| **합계** | **149** | 기존 145 + 축제·행사 신규 1 + 여객선터미널 신규 1 + 전통시장 신규 1 + 농어촌체험마을 신규 1 |
 
 `PlaceCategoryTier1Code` enum은 `00 UNCLASSIFIED` 포함 **8개** (depth 0 +
 depth 1 = 1 + 7). Tier 1 enum 자체는 ADR-027에서 변경 없음.
@@ -362,7 +365,8 @@ depth 1 = 1 + 7). Tier 1 enum 자체는 ADR-027에서 변경 없음.
 | `convenience` | 2 | 편의 부모, 편의점 |
 | `ferry` | 2 | 관광유람선, 여객선터미널 |
 | `shop` | 2 | 슈퍼마켓, 전통시장 |
-| 기타 (1씩) | 27 | swimming, aquarium, mountain, water, viewpoint, cinema, library, town-hall, religious-buddhist, castle, village, golf, pitch, restaurant-sushi, bar, bank, grocery, clothing-store, toilet, car, parking, fuel, rail-metro, taxi, airport, doctor, dentist, marker |
+| `village` | 2 | 한옥·민속마을, 농어촌체험마을 |
+| 기타 (1씩) | 26 | swimming, aquarium, mountain, water, viewpoint, cinema, library, town-hall, religious-buddhist, castle, golf, pitch, restaurant-sushi, bar, bank, grocery, clothing-store, toilet, car, parking, fuel, rail-metro, taxi, airport, doctor, dentist, marker |
 
 `PLACE_CATEGORY_MAPBOX_MAKI_ICON_VALUES`는 정렬된 unique icon name tuple
 (`("airport", "amusement-park", "aquarium", ...)` 형태).
@@ -387,6 +391,8 @@ depth 1 = 1 + 7). Tier 1 enum 자체는 ADR-027에서 변경 없음.
 | `data.go.kr-standard` (박물관) | `01040101` ~ `01040103` | standard-data-feature-etl.md |
 | `data.go.kr-standard` (주차장) | `06010000` TRANSPORT_PARKING | standard-data-feature-etl.md |
 | `data.go.kr-standard` (전통시장) | `05070000` CONVENIENCE_TRADITIONAL_MARKET | standard-data-feature-etl.md §7.6 |
+| `data.go.kr-standard` (도시공원) | `01050200` TOURISM_NATURE_PARK | standard-data-feature-etl.md §7.8 |
+| `data.go.kr-standard` (농어촌체험휴양마을) | `01080600` TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE | standard-data-feature-etl.md §7.9 |
 | `data.go.kr-standard` (관광지) | `01000000` 트리 다양 (provider 매핑별) | standard-data-feature-etl.md |
 | `python-visitkorea-api` (관광지·문화시설·레포츠, contentTypeId 12·14·28) | 신 분류 `lclsSystm1~3` → `0102`·`0103`·`0104`·`0105`·`0107`·`0108`·`0303`·`0306` 등 | visitkorea-tourist-attraction-etl.md §3·§3.1 |
 | `data.go.kr-standard` (관광길) | route — `RouteDetail.route_type`으로 분류, category는 보조 | standard-data-feature-etl.md |
@@ -395,7 +401,7 @@ depth 1 = 1 + 7). Tier 1 enum 자체는 ADR-027에서 변경 없음.
 | `python-airkorea-api` (대기질 측정소) | `99000000` sentinel (place 아님 — air-quality anchor) | airkorea-feature-etl.md |
 | `kor-travel-transport` (`transport_highway_incidents`, KREX 원천 — ADR-106) | `99000000` sentinel (place 아님 — notice anchor) | notice-feature-etl.md |
 
-위 매핑은 v2 1차 기준. 새 provider 추가 시 본 표 갱신 + ADR.
+위 매핑은 v2 1차 기준. 새 provider 추가 시 본 표를 갱신한다(ADR은 분류 체계의 축이 바뀔 때만).
 
 ## 5. 의존 계층 위치
 
@@ -455,7 +461,7 @@ def suggest_marker_icon(category_code: str) -> str | None:
   — `PLACE_CATEGORY_DEFINITIONS` tuple과 maki icon dict.
 - **JSON/YAML 데이터 파일은 없다** — 모두 Python 상수로 박는다 (변경 시 PR
   diff가 명확).
-- 변경은 ADR + 단위 테스트 + PR (ADR-021).
+- 변경은 이 문서 + 단위 테스트 + PR (ADR-021)로 하고, 소비자에 닿으면 consumer-rollout 절차를 따른다.
 
 ## 7. 라이선스와 derivation
 
@@ -507,7 +513,7 @@ ADR-023 결정으로 본 저장소에 이전. 변경 이력은 git log 참조.
 - `python-kraddr-base`의 `kraddr.base.categories` 모듈은 그쪽 ADR로 deprecation
   또는 그대로 유지를 결정한다 — **본 저장소 책임 아님**.
 - 본 저장소는 자체 copy를 정본으로 본다. kraddr-base에서 category 모듈이 변경
-  되어도 자동 따라가지 않는다 (변경이 의미 있으면 ADR로 평가 후 cherry-pick).
+  되어도 자동 따라가지 않는다 (변경이 의미 있으면 이 문서의 분류 변경 절차로 평가한 뒤 cherry-pick).
 
 ## 11. 향후 확장 후보
 
@@ -516,7 +522,7 @@ ADR-023 결정으로 본 저장소에 이전. 변경 이력은 git log 참조.
 - 사용자 정의 카테고리 (PinVi POI 도메인에 둘 가능성 있어 본 저장소는 표준
   카테고리만 책임).
 
-위 확장은 ADR + PR로 진행.
+위 확장은 이 문서와 consumer-rollout 절차(PR)로 진행한다. 분류 체계의 축이 바뀌면 ADR을 쓴다.
 
 ## 12. 이관된 결정 (구 ADR)
 
@@ -564,3 +570,15 @@ ADR README가 도메인 taxonomy를 topic 문서 소관으로 정했다(구 ADR-
   그 경우는 dedup pair(관광지 ↔ 전통시장)가 이름·거리로 잡는다.
 - **영향.** Tier 2 한 행 추가라 Tier 1 enum·maki 집합(`shop` 기존)·다른 ETL 매핑이 바뀌지 않는다.
   `/v1/categories` 목록이 148행이 된다(스키마 변경 없음).
+
+### 농어촌체험마을 PlaceCategory 신설 — `01.08.06 TOURISM_ACTIVITY_RURAL_EXPERIENCE_VILLAGE` (2026-11-29, ADR-132)
+
+전국농어촌체험휴양마을표준데이터(15013113)를 place로 적재하며 **`01.08 액티비티` 하위 Tier 3
+`01.08.06 농어촌체험마을`**(maki `village`) 한 행을 더했다.
+
+- **왜 새 코드인가.** 체험휴양마을은 마을 단위 체험 프로그램(영농·갯벌·만들기)을 운영하는 지정지다.
+  `01.01.04 체험형 테마파크`는 단일 시설 사업장이고, `01.07.04 한옥·민속마을`은 국가유산이며,
+  `03.05.02 농어촌민박`은 숙박 인허가다 — 어느 것에 넣어도 검색·필터에서 다른 것이 된다.
+- **왜 `01.08 액티비티` 아래인가.** 방문 목적이 체험 활동이다(레저스포츠·트레킹과 같은 축).
+- **영향.** Tier 3 한 행 추가 — Tier 1·2 enum과 maki 집합(`village` 기존)은 그대로다. `/v1/categories`
+  목록이 149행이 된다(스키마 변경 없음).

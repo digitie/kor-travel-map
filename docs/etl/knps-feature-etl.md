@@ -18,7 +18,7 @@ provider 등록) + Amendment 2026-05-25 (keyless + file-only)** 기준.
 
 | 항목 | 값 |
 |------|----|
-| provider | `python-knps-api` (`digitie/python-knps-api`, commit `59fb5b0a1d21ecff182b203ad60fb9372e771729`) |
+| provider | `python-knps-api` (`digitie/python-knps-api`, commit `7bf5a3f91424fe0b4730cc930c273434d2677c13`) |
 | import | `from knps import KnpsClient, FileDataset, FileArtifact, ...` (아래 §5) |
 | Python | `>=3.11` |
 | 인증 | **없음 (keyless)** — knps-api PR#4. data.go.kr 직접 다운로드 URL 사용. `KNPS_SERVICE_KEY` / `DATA_GO_KR_SERVICE_KEY` 사용 안 함 (ADR-028 amendment) |
@@ -80,7 +80,7 @@ knps-api PR#3 (`aa40541`)에서 OpenAPI 표면 삭제로 다음 keys는 카탈�
 - `knps_recommended_courses` — `route_type='recommended_course'`
 - `knps_park_photos` — media
 
-**대안 source (후속 ADR로 결정)**:
+**대안 source (후속 결정 — 원천 추가는 ADR이 아니라 해당 ETL 설계 문서에 쓴다)**:
 - 입산통제 / 산불경보 → `python-krforest-api` (산림청), 산림청 RSS 또는 한국
   소방청 API. KNPS 단독 source 아님.
 - 추천코스 → KNPS 웹사이트 scrape 또는 `python-visitkorea-api` 산악 카테고리.

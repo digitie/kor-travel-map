@@ -90,6 +90,7 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "feature_place_krforest_arboretums_monthly_schedule": "15 4 4 * *",
     "feature_route_krforest_mountain_trails_monthly_schedule": "25 4 4 * *",
     "feature_route_krforest_dulle_trails_monthly_schedule": "35 4 4 * *",
+    "feature_route_tourapi_durunubi_courses_monthly_schedule": "45 4 6 * *",
     "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule": (
         "20 1,5,9,13,17,21 * * *"
     ),
@@ -98,7 +99,10 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "feature_place_standard_parking_lots_monthly_schedule": "45 4 4 * *",
     "feature_place_standard_special_streets_monthly_schedule": "50 4 4 * *",
     "feature_place_standard_traditional_markets_monthly_schedule": "40 5 5 * *",
+    "feature_place_standard_city_parks_monthly_schedule": "50 5 5 * *",
+    "feature_place_standard_rural_experience_villages_monthly_schedule": "55 5 5 * *",
     "feature_place_visitkorea_tourist_attractions_daily_schedule": "45 4 * * *",
+    "feature_place_tourapi_gocamping_weekly_schedule": "15 5 * * 1",
     "feature_place_datagokr_seoul_bookstores_monthly_schedule": "52 4 4 * *",
     "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_monthly_schedule": "53 4 4 * *",
     "feature_place_datagokr_ansan_world_restaurants_monthly_schedule": "54 4 4 * *",
@@ -108,6 +112,8 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "feature_place_kor_travel_concierge_youtube_monthly_schedule": "40 3 3 * *",
     "feature_event_visitkorea_festivals_daily_schedule": "35 4 * * *",
     "feature_place_mcst_culture_monthly_schedule": "30 4 3 * *",
+    # ADR-131 — 위키백과 보조 안내(dagster `WIKIPEDIA_SCHEDULES`와 같은 값, 기본 STOPPED).
+    "place_wikipedia_supplements_monthly_schedule": "10 3 6 * *",
 }
 
 _FILE_DOWNLOAD_SCHEDULE_HINTS = {

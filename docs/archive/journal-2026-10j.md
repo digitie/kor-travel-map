@@ -318,7 +318,7 @@ gate 뒤에 연다, 미머지). 434는 432 정본 루틴 20개의 본문 SHA·�
 
 운영 읽기 전용 확인: flag 3종 OFF, shadow scope 미설정, epoch 0, active policy·write attempt 0,
 남은 로그 창과 DB 원장에서 LOCK_TIMEOUT 503·55P03 0건 — 결함은 잠재 상태였다.
-[ADR-115 §11](../adr/115-scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준).
+[ADR-115 §11](../architecture/scoped-concurrent-feature-writes.md#11-구현-상태2026-10-27-alembic-434-기준).
 문서 한도: 병합 뒤 journal이 220 KiB를 넘어 가장 오래된 2026-10-13 두 절을 [아카이브](journal-2026-10d.md)로 원문 이동했다(tasks-rule §8).
 
 ## 2026-10-27 — kor-travel-common 최신(`aa232ad5`) 반영: 브랜치 `chore/common-latest-map`

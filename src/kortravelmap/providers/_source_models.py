@@ -34,7 +34,7 @@ PROVIDER_MODEL_BINDINGS: Final[Mapping[str, str]] = {
     "knps.KnpsGeometryRecord": "knps.models.KnpsGeoRecord",
     "knps.KnpsCsvRow": "knps.models.CsvPreviewRow",
     "knps.KnpsCsvPreview": "knps.models.CsvPreview",
-    "krforest.RecreationForestItem": "krforest.models.StandardRecreationForest",
+    "krforest.RecreationForestItem": "datagokr.models.PublicRecreationForest",
     "krforest.ForestSpatialItem": "krforest.models.ForestSpatialPoint",
     "krforest.ForestTrailItem": "krforest.models.ForestSpatialFeature",
     "krforest_safety.LandslideForecastIssueItem": "krforest.models.LandslideForecastIssue",
@@ -47,6 +47,10 @@ PROVIDER_MODEL_BINDINGS: Final[Mapping[str, str]] = {
     "standard_data.PublicParkingLotItem": "datagokr.models.PublicParkingLot",
     "standard_data.PublicSpecialStreetItem": "datagokr.models.PublicSpecialStreet",
     "standard_data.PublicTraditionalMarketItem": "datagokr.models.PublicTraditionalMarket",
+    "standard_data.PublicCityParkItem": "datagokr.models.PublicCityPark",
+    "standard_data.PublicRuralExperienceVillageItem": (
+        "datagokr.models.PublicRuralExperienceVillage"
+    ),
     "visitkorea.VisitKoreaFestivalItem": "visitkorea.models.TourItem",
     "visitkorea_attractions.VisitKoreaAttractionItem": "visitkorea.models.TourItem",
 }

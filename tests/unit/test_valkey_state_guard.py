@@ -11,6 +11,7 @@ from kortravelmap.infra.valkey_state import (
     evaluate_shrink_guard,
     make_valkey_client,
     state_key,
+    state_schema_version,
 )
 from kortravelmap.providers.kor_travel_transport_state import (
     DATASET_FUEL_STATIONS,
@@ -146,3 +147,26 @@ def test_malformed_url_is_not_configured_and_does_not_echo_the_password() -> Non
     assert "cret" not in str(excinfo.value)
     assert excinfo.value.__cause__ is None
 
+
+
+def test_schema_versions_are_per_dataset() -> None:
+    """ADR-136: 값 모양이 바뀐 휴게소·휴게소 유가만 v2다.
+
+    weather·다른 transport는 v1에 남는다.
+    """
+    assert state_schema_version("transport.rest_areas") == 2
+    assert state_schema_version("transport.rest_area_fuel_prices") == 2
+    assert state_key("transport.rest_areas", "current") == (
+        "ktm:state:v2:transport.rest_areas:current"
+    )
+    for dataset in (
+        "transport.fuel_stations",
+        "transport.rest_area_food",
+        "transport.highway_incidents",
+        "transport.airports",
+        "weather.current",
+        "weather.locations",
+    ):
+        assert state_schema_version(dataset) == 1, dataset
+        assert state_key(dataset, "current") == f"{STATE_KEY_PREFIX}:{dataset}:current"
+    assert STATE_KEY_PREFIX == "ktm:state:v1"

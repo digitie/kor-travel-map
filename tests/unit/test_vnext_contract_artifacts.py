@@ -84,8 +84,26 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # admin `/v1/ops/rest-area-food/review` 1건, user 불변).
     # 2026-11-27 — 공개 containing-areas 2 operation·상세 area_kind/route_type(user·admin 재고정).
     # 2026-11-27 ADR-128 — route 요약 additive(user·service·admin baseline 재고정).
+    # 2026-11-29 ADR-126 후속 — visitor_info truncated_fields·freshness(user·admin 재고정).
+    # 2026-11-29 ADR-126 개정 — unverified_images additive(user·admin baseline 재고정).
+    # 2026-11-30 ADR-126 개정 — 반려동물 pet_policy·PetPolicy 제거(user·admin baseline 재고정).
+    # 2026-11-30 ADR-131 — 위키백과 보조 안내 판별 union(user·admin 재고정).
+
+    # 2026-11-30 ADR-129 — visitor_info.beach·mof_beach, BeachPublicView 관련 사이트(user·admin),
+    # user·admin schema_changes 1건씩.
+    # 2026-11-29 ADR-130 — 관광사진 source enum 추가(user·admin 재고정).
+    # 2026-11-29 ADR-130 — 고캠핑 source enum 추가(user·admin 재고정).
+    # 2026-11-29 ADR-130 — 고캠핑 source enum 추가(user·admin 재고정).
+    # 2026-12-01 ADR-134 — in-bounds 선택자 match·exclude와 공유 Meta.feature_match
+    # (user·service·admin 재고정), schema_changes user·service·admin 1건씩.
+    # 2026-12-02 — 공개 상세 transport_ref(transport 조회 키, user·admin 재고정),
+    # schema_changes user·admin 1건씩.
+    # 2026-12-02 ADR-136 — 휴게소 유가 목록·fuel_link·TransportFreshness.join·검토 목록 연결 필드
+    # (service·admin 재고정, user 불변), schema_changes service 2건·admin 3건. PinVi 단일 객체 소비
+    # (관대한 파서 선배포)를 장부에 적었다. 소유자 정체 결정(name::route::direction)과 공개 상세
+    # transport_ref RestAreaTransportRef(user·admin, schema_changes user·admin 1건씩 추가).
     "openapi-diff-v1.json": (
-        "d130cca794f43fe1d49053850c30e69f9bb2eaf0b7c6605f229e968131269843"
+        "74809468cb495ccb380a965c8511f5a60c8daf036fc425b644b392e5b83d7f09"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -105,8 +123,21 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # T-VN-40·T-VN-41 둘 다 — 41의 map_service도 현재 service spec이어야 한다.
     # 2026-11-27 ADR-127 — pending receipt의 service·full-admin sha 재핀(먹거리 필드·검토 API).
     # 2026-11-27 — containing-areas로 user·full 지문 갱신(pending 유지).
+    # 2026-11-29 ADR-126 후속 — visitor_info 잘림·신선도로 user·full 지문 갱신(pending 유지).
+    # 2026-11-29 ADR-126 개정 — unverified_images로 user·full 지문 갱신(pending 유지).
+    # 2026-11-30 ADR-126 개정 — 반려동물 필드 제거로 user·full 지문 갱신(pending 유지).
+    # 2026-11-30 ADR-131 — 위키백과 보조 안내로 user·full 지문 갱신(pending 유지).
+
+    # 2026-11-30 ADR-129 — 해수욕장 안내로 user·full 지문 갱신(pending 유지).
+    # 2026-11-29 ADR-130 — 관광사진 source enum으로 user·full 지문 갱신(pending 유지).
+    # 2026-11-29 ADR-130 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
+    # 2026-11-29 ADR-130 — 고캠핑 source enum으로 user·full 지문 갱신(pending 유지).
+    # 2026-12-01 ADR-134 — in-bounds 선택자·Meta.feature_match로 user·service·full 지문 갱신
+    # (pending 유지).
+    # 2026-12-02 — 공개 상세 transport_ref로 user·full 지문 갱신(pending 유지).
+    # 2026-12-02 ADR-136 — user·service·full 지문 갱신(T-VN-40·T-VN-41 service 핀, pending 유지).
     "consumer-rollout-v1.json": (
-        "4ac7433fc6d3a519a731cadd2f3f51864e76976b1788bc760c02ad100ec45a71"
+        "e6bc7d8ee67aa7f2b1363d3f7ccfa8675970011c16bc4726272c505c6649af30"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

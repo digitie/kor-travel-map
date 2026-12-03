@@ -22,7 +22,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "kor-travel-common[dagster] @ git+https://github.com/digitie/kor-travel-common.git@f1faf56365854cefcc9e1f02f51c5b9c7e6a13ae#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[dagster] @ git+https://github.com/digitie/kor-travel-common.git@aefdc8695aecc09fd73c97c083b00e6379681c07#subdirectory=packages/py/kor-travel-common",
   "kor-travel-map==0.2.0-dev",
   "dagster>=1.9,<2",
   "dagster-webserver>=1.9,<2",
@@ -30,6 +30,9 @@ dependencies = [
   "boto3>=1.34,<2",
   "botocore>=1.34,<2",
   "httpx>=0.27,<1.0",
+  # ADR-131: 위키백과 공개 client(MIT). 라이브러리가 httpx==0.28.1·tenacity==9.1.4·click==8.5.0을
+  # 정확히 고정한다 — 판을 올릴 때 그 셋이 Dagster 1.13 집합과 맞는지 constraints 설치로 확인한다.
+  "Wikipedia-API==0.16.0",
   # mois source sync가 provider에 넘기는 session은 `AsyncSession`이어야 한다
   # (provider가 `await session.run_sync(...)`를 부른다). 그 engine이
   # `sqlite+aiosqlite`다. `mois` 자신도 선언하지만 이 경로를 여기서 만들므로

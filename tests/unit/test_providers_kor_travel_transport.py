@@ -18,7 +18,6 @@ from kortravelmap.providers.krex import (
     KrexRestAreaItem,
     KrexTrafficNoticeItem,
     rest_area_fuel_price_records_to_features_and_values,
-    rest_area_place_locator_from_rows,
     rest_areas_to_bundles,
     traffic_notices_to_bundles,
 )
@@ -288,26 +287,6 @@ def test_fuel_price_feature_keeps_the_place_region_codes() -> None:
     assert bundle.feature.parent_feature_id == "place-1"
 
 
-def test_rest_area_price_feature_keeps_the_place_region_codes() -> None:
-    record = transport.parse_rest_area_fuel_price(
-        _golden("rest-area-fuel-prices.json")["items"][0]
-    )
-    region = Address(bjd_code="4427010100", sigungu_code="44270", sido_code="44")
-    locator = rest_area_place_locator_from_rows(
-        [("행담도::서해안선::목포", "place-ra", 126.78, 36.95, region)]
-    )
-    [bundle], _ = rest_area_fuel_price_records_to_features_and_values(
-        [record], fetched_at=FETCHED_AT, place_locator=locator
-    )
-    assert bundle.feature.parent_feature_id == "place-ra"
-    address = bundle.feature.address
-    assert (address.bjd_code, address.sigungu_code, address.sido_code) == (
-        "4427010100",
-        "44270",
-        "44",
-    )
-
-
 def test_fuel_price_rows_require_the_confirmation_time() -> None:
     item = json.loads(json.dumps(_golden("fuel-stations.json")["items"][0]))
     del item["prices"][0]["collected_at"]
@@ -316,17 +295,30 @@ def test_fuel_price_rows_require_the_confirmation_time() -> None:
 
 
 async def test_rest_area_natural_key_must_match_the_transport_key() -> None:
+    """ADR-136(소유자 결정): Map 자연키 = transport 키. 다르면 계약 위반이다."""
     items = [transport.parse_rest_area(item) for item in _golden("rest-areas.json")["items"]]
     bundles = await rest_areas_to_bundles(items, fetched_at=FETCHED_AT)
     assert [bundle.feature.provider_natural_key for bundle in bundles] == [
         item.natural_key for item in items
     ]
     assert {bundle.source_record.provider for bundle in bundles} == {"kor-travel-transport"}
+    assert all("transport_natural_key" not in b.source_record.raw_data for b in bundles)
     broken = transport.parse_rest_area(
         {**_golden("rest-areas.json")["items"][0], "natural_key": "다른::키::값"}
     )
     with pytest.raises(ValueError, match="자연키 불일치"):
         await rest_areas_to_bundles([broken], fetched_at=FETCHED_AT)
+
+
+async def test_rest_areas_with_the_same_name_are_quarantined() -> None:
+    item = _golden("rest-areas.json")["items"][0]
+    first = transport.parse_rest_area(item)
+    second = transport.parse_rest_area({**item, "phone_number": "000"})
+    other = transport.parse_rest_area(
+        {**item, "name": "덕평", "route_name": None, "direction": None, "natural_key": "덕평::::"}
+    )
+    bundles = await rest_areas_to_bundles([first, second, other], fetched_at=FETCHED_AT)
+    assert [bundle.feature.provider_natural_key for bundle in bundles] == ["덕평::::"]
 
 
 def test_rest_area_price_observed_at_is_the_transport_collection_time() -> None:

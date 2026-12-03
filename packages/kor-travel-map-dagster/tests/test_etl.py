@@ -9,7 +9,7 @@ import pytest
 from dagster import Failure
 from kortravelmap.client import IntegrityFindingSyncResult
 from kortravelmap.core.exceptions import IntegrityFindingPersistenceError
-from kortravelmap.infra.feature_repo import FeatureLoadResult
+from kortravelmap.infra.feature_repo import FeatureLoadResult, SupersededSourceEntities
 
 from kortravelmap.dagster.etl import (
     AddressFindingObservationReceipt,
@@ -261,8 +261,11 @@ async def test_authoritative_snapshot_can_retire_absent_source_entities(
             "source_entity_type": "mountain_trail_segment",
             "retire_absent_from_snapshot": True,
             "retained_source_entity_ids": frozenset(),
+            # 급감 가드는 부가 서비스 적재만 건다(ADR-130 결정 3) — 기존 dataset은 None.
+            "absent_retire_guard": None,
             # geo를 배선하지 않은 호출(geo_applied 없음)은 geo 입력이 없다(ADR-109 T-GR-03).
             "geo": None,
+            "superseded": None,
         }
     ]
 
@@ -297,6 +300,67 @@ async def test_drop_mode_rows_are_retained_not_retired_by_snapshot(
 
     assert len(client.snapshot_calls) == 1
     assert client.snapshot_calls[0]["retained_source_entity_ids"] == frozenset({"area-1"})
+
+
+async def test_drop_mode_course_keeps_its_segments_out_of_superseded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """drop으로 싣지 못한 코스의 구간은 은퇴 대상에서 빠진다(ADR-128, #1573 리뷰).
+
+    대신할 코스 없이 구간을 내리면 그 길이 지도에서 사라진다. 실린 코스의 구간만 넘긴다.
+    """
+    bundles = [_bundle(f"course-{index}") for index in range(3)]
+    context = _Context(run_id="drop-superseded")
+    client = _SnapshotClient()
+    monkeypatch.setattr(
+        "kortravelmap.dagster.etl.validate_feature_bundles_address",
+        lambda items: _error_summary(items, error_feature_id="course-1"),
+    )
+    superseded = SupersededSourceEntities(
+        source_entity_type="knps_facility",
+        by_superseding_entity_id={
+            "course-0": frozenset({"seg-a", "seg-b"}),
+            "course-1": frozenset({"seg-c", "seg-d"}),
+            "course-2": frozenset({"seg-e"}),
+        },
+        present_source_entity_ids=frozenset({"seg-a", "seg-b", "seg-c", "seg-d", "seg-e", "seg-f"}),
+    )
+
+    await load_feature_bundles_for_dagster(
+        context=context,  # type: ignore[arg-type]
+        client=client,  # type: ignore[arg-type]
+        bundles=bundles,  # type: ignore[arg-type]
+        provider="python-knps-api",
+        dataset_key="knps_trails",
+        strict_address="drop",
+        authoritative_snapshot_complete=True,
+        source_entity_type="knps_trail_course",
+        retire_absent_from_snapshot=True,
+        superseded=superseded,
+    )
+
+    [call] = client.snapshot_calls
+    assert call["retained_source_entity_ids"] == frozenset({"course-1"})
+    sent = call["superseded"]
+    assert isinstance(sent, SupersededSourceEntities)
+    assert sent.source_entity_type == "knps_facility"
+    assert sent.source_entity_ids == frozenset({"seg-a", "seg-b", "seg-e"})
+    # 원천에 있는 구간 집합은 drop과 무관하다 — drop된 코스의 구간(seg-c·d)은 원천에 있으니
+    # 부재 은퇴(T-HIKE-COURSE-FOLLOWUP d)에서도 남는다.
+    assert sent.present_source_entity_ids == superseded.present_source_entity_ids
+
+
+async def test_superseded_requires_authoritative_absent_retirement() -> None:
+    with pytest.raises(ValueError, match="superseded"):
+        await load_feature_bundles_for_dagster(
+            context=_Context(),  # type: ignore[arg-type]
+            client=_SnapshotClient(),  # type: ignore[arg-type]
+            bundles=[],
+            provider="python-knps-api",
+            dataset_key="knps_trails",
+            authoritative_snapshot_complete=True,
+            superseded=SupersededSourceEntities("knps_facility", {}),
+        )
 
 
 async def test_streaming_feature_batches_keep_one_atomic_loader_call(

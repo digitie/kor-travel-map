@@ -32,6 +32,7 @@ from kortravelmap.infra.feature_repo import (  # noqa: PLC2701 - EXPLAIN 대상
     _FEATURE_SEARCH_BY_SCORE_SQL,
     _FEATURES_IN_BBOX_SQL,
     _NEARBY_COORD_DISTANCE_SQL,
+    feature_match_binds,
 )
 from tests.integration.perf_gate import seed_uuid_namespace
 
@@ -921,6 +922,7 @@ async def test_t212d_feature_hot_reads_use_spatial_and_search_indexes(
             "categories": None,
             "providers": None,
             "attributes": None,
+            **feature_match_binds(),
             "cursor_feature_id": None,
             "limit": 200,
             "price_stale_hide_days": 4,
@@ -971,6 +973,7 @@ async def test_t212d_cluster_hot_reads_use_spatial_index_without_mv(
         "categories": None,
         "providers": None,
         "attributes": None,
+        **feature_match_binds(),
         "limit": 200,
     }
     for cluster_unit in ("sido", "sigungu", "eupmyeondong"):
@@ -1017,6 +1020,7 @@ async def test_t212d_geom_only_cluster_uses_subtype_gist_representatively(
             "categories": None,
             "providers": None,
             "attributes": None,
+            **feature_match_binds(),
             "limit": 200,
         },
         force_index=False,
@@ -1047,6 +1051,7 @@ async def test_t212d_cluster_provider_filter_uses_spatial_index(
         "categories": None,
         "providers": ["python-visitkorea-api"],
         "attributes": None,
+        **feature_match_binds(),
         "limit": 200,
     }
     for cluster_unit in ("sido", "sigungu", "eupmyeondong"):
@@ -1085,6 +1090,7 @@ async def test_t212d_planner_selects_representative_indexes_without_seqscan_hint
             "categories": None,
             "providers": None,
             "attributes": None,
+            **feature_match_binds(),
             "cursor_feature_id": None,
             "limit": 200,
             "price_stale_hide_days": 4,
@@ -1364,6 +1370,7 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
             "dataset_keys": None,
             "kinds": None,
             "categories": None,
+            "eligibilities": None,
             "min_score": None,
             "max_score": None,
             "q_like": None,
@@ -1373,6 +1380,27 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
         },
     )
     _assert_uses_index(dedup, "idx_dedup_status_score")
+
+    # 2026-11-30 재채점 적격성 필터 — 큐 표의 열이라 같은 인덱스로 좁힌 pending 안에서 거른다.
+    dedup_eligibility = await _explain_json(
+        migrated_session,
+        _DEDUP_REVIEW_SQL,
+        {
+            "statuses": ["pending"],
+            "providers": None,
+            "dataset_keys": None,
+            "kinds": None,
+            "categories": None,
+            "eligibilities": ["below_threshold"],
+            "min_score": None,
+            "max_score": None,
+            "q_like": None,
+            "limit_plus_one": 51,
+            "cursor_review_id": None,
+            "cursor_score": None,
+        },
+    )
+    _assert_uses_index(dedup_eligibility, "idx_dedup_status_score")
 
     # 적대 리뷰 P3-2: null cursor는 keyset 술어가 constant-TRUE로 short-circuit돼
     # no-cursor plan과 동일하다. active(비-null) cursor로도 (status,score,id) 복합
@@ -1386,6 +1414,7 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
             "dataset_keys": None,
             "kinds": None,
             "categories": None,
+            "eligibilities": None,
             "min_score": None,
             "max_score": None,
             "q_like": None,
@@ -1402,6 +1431,7 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
         admin_feature_repo._DEDUP_REVIEW_FAST_COUNT_SQL,  # noqa: PLC2701
         {
             "statuses": ["pending"],
+            "eligibilities": None,
             "min_score": None,
             "max_score": None,
         },

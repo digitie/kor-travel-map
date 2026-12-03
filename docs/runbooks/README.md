@@ -20,11 +20,15 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 | [c7-prod-live-e2e.md](./c7-prod-live-e2e.md) | C6c 뒤 n150 production 파괴적 C7 live E2E의 image/schema/job attestation, 실행, evidence, `BLOCKED.json` 복구 |
 | [admin-feature-live-acceptance.md](./admin-feature-live-acceptance.md) | #741/#785/T-VN-15 owned Feature production live lane, 핀된 SHA 체크아웃 + C7과 같은 runtime preflight(ADR-102), SIGKILL-safe supervisor·별도 recovery |
 | [geo-release-regeocode.md](./geo-release-regeocode.md) | geo 릴리스 재지오코딩(ADR-109) 운영 — 센서 켜기 전 확인, MOIS 수동 실행 후 skip, replan, replay 실패, 롤백 A→B→A |
+| [beach-merge-hold.md](./beach-merge-hold.md) | 해수욕장(해양수산부↔TourAPI) dedup 쌍 병합 보류 — `T-BEACH-MERGE-OWNERSHIP` 전까지, 병합 결과가 대표 원천(ADR-133)에 따라 갈리는 이유·확인 질의 |
 | [admin-ui-screen-checklist.md](./admin-ui-screen-checklist.md) | admin UI 16 route 화면별 점검(필터/cursor/빈·에러/kill-switch/a11y/e2e 매트릭스) + 신규 폼 추가 절차 (T-218f) |
 | [cross-repo-audit-checklist.md](./cross-repo-audit-checklist.md) | 분기 1회 4-repo 계약/문서 drift 점검(origin/main 실측·계약 대조·전제 신선도·결정 전파) (T-217d) — 연동 지도는 [`../integration-map.md`](../integration-map.md) |
 | [coord-5179-proj-pin.md](./coord-5179-proj-pin.md) | `feature.features.coord_5179`(STORED generated) PROJ 버전 고정·drift 검사·재계산·GiST REINDEX (T-VN-H04) |
 | [invalid-index-recovery.md](./invalid-index-recovery.md) | `CREATE INDEX CONCURRENTLY` 실패로 남는 INVALID index(`indisvalid=false`) 탐지·drop·재빌드 (T-VN-H05) |
+| [wikipedia-supplements.md](./wikipedia-supplements.md) | 위키백과 보조 안내(ADR-131) — 수동 실행·표본 감사·관리자 차단 SQL·kill switch·schedule 켜기 조건 |
 | [cache-target-generation-outbox.md](./cache-target-generation-outbox.md) | ADR-081 cache target restore fence, pull/ACK/NACK, dead replay, fixed snapshot Merkle와 paired live 절차 |
+| [dedup-review-rescore.md](./dedup-review-rescore.md) | dedup 검토 큐 재채점(alembic 468)·정합성 F1/F4/F7 2026-11-30 정의 — 채점 판정 배지·필터·진입 규칙, 배포 뒤 기대값, 기존 F7 32건 처리 지침(북카페 병합·다시서점·더샵갤러리 거절), 점검 질의 |
+| [representative-source-base.md](./representative-source-base.md) | ADR-133 다중 원천 Feature — "왜 이 field가 안 바뀌나": 대표 판정·base 출처·보조 관측·재투영 대기열(실패·보류)·notice 종료 시각 미반영 추적 질의 |
 | [h35-prod-migration-cutover.md](./h35-prod-migration-cutover.md) | H35의 **폐기된** `0063→0078` prod cutover 이력과 typed helper receipt 경계; helper 회귀 리허설은 현재 head `0079`까지 추적 (**prod 실행 금지**) |
 | [../backup-restore.md](../backup-restore.md) | 독립 app backup artifact 보존·감사 정책. 대상: `kor_travel_map` + `kor_travel_map_dagster` + RustFS; 복원은 비지원 |
 
@@ -58,7 +62,7 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 | `scripts/*.sh` 실행 | WSL Bash. PowerShell은 `.sh` 직접 실행 대신 WSL 위임. | dev-environment.md §2.3 |
 | 4 게이트 | `ruff check` + `mypy --strict` + `lint-imports` + `pytest -q` (DTO/admin/frontend 변경 시 OpenAPI/frontend 추가) | ADR-014/032 |
 | main 직접 push | **금지** — feature branch + PR + **CI green 후** 머지 | ADR-021/038 |
-| import 루트 | `from kortravelmap import ...` (flat 금지) | ADR-022 |
+| import 루트 | `from kortravelmap import ...` (flat 금지) | ADR-054 |
 | 결정·기록 5종 | 코드 바꾸면 `decisions/resume/journal/tasks/SPRINT` 중 관련된 것 갱신 | agent-guide.md §2 |
 
-전체 룰은 `SKILL.md` §4(22개), `CLAUDE.md` §5(절대 금지 5개).
+전체 룰은 `SKILL.md` §4(28개), `CLAUDE.md` §5(절대 금지 5개).

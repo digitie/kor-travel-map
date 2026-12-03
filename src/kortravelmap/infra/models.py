@@ -1998,6 +1998,224 @@ class FeatureSearchProminenceRow(Base):
     )
 
 
+class PlaceWikipediaMatchRow(Base):
+    """``feature.place_wikipedia_matches`` — 위키백과 보조 안내 매칭 판정·요약(migration 463,
+    ADR-131).
+
+    공개 place 하나에 한 행. 판정(``state``·``reason``·``match_method``·``evidence``)과 typed 요약
+    (``summary`` — ``WikipediaVisitorSupplement``)을 함께 둔다. Dagster job
+    ``place_wikipedia_supplements``가 쓰고 공개 상세가 읽는다. ``feature.features`` FK는 두지 않는다
+    (451·455와 같다).
+    """
+
+    __tablename__ = "place_wikipedia_matches"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('matched', 'ambiguous', 'unmatched')",
+            name=conv("ck_place_wikipedia_matches_state"),
+        ),
+        CheckConstraint(
+            "reason ~ '^[a-z][a-z_]{1,47}$'",
+            name=conv("ck_place_wikipedia_matches_reason"),
+        ),
+        CheckConstraint(
+            "match_method IS NULL OR match_method IN ('identifier', 'exact_name')",
+            name=conv("ck_place_wikipedia_matches_method"),
+        ),
+        CheckConstraint(
+            "wikidata_qid IS NULL OR wikidata_qid ~ '^Q[1-9][0-9]{0,11}$'",
+            name=conv("ck_place_wikipedia_matches_qid"),
+        ),
+        CheckConstraint(
+            "state <> 'matched' OR (wikidata_qid IS NOT NULL AND article_title IS NOT NULL "
+            "AND match_method IS NOT NULL)",
+            name=conv("ck_place_wikipedia_matches_matched"),
+        ),
+        CheckConstraint(
+            "CASE WHEN state = 'matched' THEN true "
+            "WHEN reason IN ('qid_taken', 'qid_conflict') THEN "
+            "state = 'ambiguous' AND wikidata_qid IS NOT NULL AND match_method IS NOT NULL "
+            "ELSE wikidata_qid IS NULL AND article_title IS NULL AND match_method IS NULL END",
+            name=conv("ck_place_wikipedia_matches_claim"),
+        ),
+        CheckConstraint(
+            "article_title IS NULL OR (article_title <> '' AND char_length(article_title) <= 255)",
+            name=conv("ck_place_wikipedia_matches_title"),
+        ),
+        CheckConstraint(
+            "place_name <> '' AND char_length(place_name) <= 2000",
+            name=conv("ck_place_wikipedia_matches_place_name"),
+        ),
+        CheckConstraint(
+            "place_fingerprint ~ '^[0-9a-f]{32}$'",
+            name=conv("ck_place_wikipedia_matches_fingerprint"),
+        ),
+        CheckConstraint(
+            "rule_version ~ '^wikipedia-match-v[1-9][0-9]{0,3}$'",
+            name=conv("ck_place_wikipedia_matches_rule"),
+        ),
+        CheckConstraint(
+            "(summary IS NULL) = (revision_id IS NULL) "
+            "AND (summary IS NULL) = (summary_fetched_at IS NULL) "
+            "AND (summary IS NULL) = (revision_timestamp IS NULL) "
+            "AND (summary IS NULL OR (state = 'matched' AND jsonb_typeof(summary) = 'object' "
+            "AND summary ->> 'source' = 'wikipedia' "
+            "AND starts_with(summary ->> 'source_url', 'https://ko.wikipedia.org/') "
+            "AND starts_with(summary ->> 'revision_url', 'https://ko.wikipedia.org/')))",
+            name=conv("ck_place_wikipedia_matches_summary"),
+        ),
+        CheckConstraint(
+            "summary IS NULL OR octet_length(summary::text) <= 65536",
+            name=conv("ck_place_wikipedia_matches_summary_size"),
+        ),
+        CheckConstraint(
+            "revision_id IS NULL OR revision_id > 0",
+            name=conv("ck_place_wikipedia_matches_revision"),
+        ),
+        CheckConstraint(
+            "jsonb_typeof(evidence) = 'object'",
+            name=conv("ck_place_wikipedia_matches_evidence"),
+        ),
+        CheckConstraint(
+            "octet_length(evidence::text) <= 65536",
+            name=conv("ck_place_wikipedia_matches_evidence_size"),
+        ),
+        CheckConstraint(
+            "state = 'matched' "
+            "OR (demotion_observed_at IS NULL AND empty_intro_observed_at IS NULL)",
+            name=conv("ck_place_wikipedia_matches_pending"),
+        ),
+        Index(
+            "uq_place_wikipedia_matches_matched_qid",
+            "wikidata_qid",
+            unique=True,
+            postgresql_where=text("state = 'matched'"),
+        ),
+        Index(
+            "ix_place_wikipedia_matches_claimed_qid",
+            "wikidata_qid",
+            postgresql_where=text("wikidata_qid IS NOT NULL"),
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    match_method: Mapped[str | None] = mapped_column(Text, nullable=True)
+    wikidata_qid: Mapped[str | None] = mapped_column(Text, nullable=True)
+    article_title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    place_name: Mapped[str] = mapped_column(Text, nullable=False)
+    place_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
+    rule_version: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    revision_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    revision_timestamp: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    summary_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    demotion_observed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    empty_intro_observed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    recheck_requested: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+
+
+class PlaceWikipediaBlockRow(Base):
+    """``feature.place_wikipedia_blocks`` — 관리자가 막은 (장소, 위키데이터 QID) 매칭(migration 463,
+    ADR-131 §4).
+
+    판정(후보에서 뺌)·기록(그 QID로 ``matched`` 금지)·공개 읽기(즉시 숨김)가 모두 지킨다. 넣기는
+    SQL이다(``docs/runbooks/wikipedia-supplements.md``). FK는 두지 않는다(판정 표와 같다).
+    """
+
+    __tablename__ = "place_wikipedia_blocks"
+    __table_args__ = (
+        CheckConstraint(
+            "wikidata_qid ~ '^Q[1-9][0-9]{0,11}$'",
+            name=conv("ck_place_wikipedia_blocks_qid"),
+        ),
+        CheckConstraint(
+            "btrim(reason) <> '' AND char_length(reason) <= 500",
+            name=conv("ck_place_wikipedia_blocks_reason"),
+        ),
+        CheckConstraint(
+            "btrim(blocked_by) <> '' AND char_length(blocked_by) <= 200",
+            name=conv("ck_place_wikipedia_blocks_by"),
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    wikidata_qid: Mapped[str] = mapped_column(Text, primary_key=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    blocked_by: Mapped[str] = mapped_column(Text, nullable=False)
+    blocked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class PlaceGalleryImageRow(Base):
+    """``feature.place_gallery_images`` — 관광사진 장소 이미지(ADR-130).
+
+    migration은 ``place_gallery_images`` revision이다(번호는 머지 순서로 정해진다).
+
+    한국관광공사 관광사진 갤러리 사진 ↔ 공개 place 매칭 결과다. Feature 밖 파생 표라 원천 소유
+    ``visitor_info``를 건드리지 않고, 공개 상세가 읽을 때 ``visitor_info.images`` 뒤에 잇는다.
+    갱신은 ``infra.place_gallery_repo.replace_place_gallery_images``(전량 교체)가 한다.
+    ``feature.features`` FK는 두지 않는다(검색 인지도 표와 같다).
+    """
+
+    __tablename__ = "place_gallery_images"
+    __table_args__ = (
+        CheckConstraint(
+            "position BETWEEN 0 AND 29",
+            name=conv("ck_place_gallery_images_position"),
+        ),
+        CheckConstraint(
+            "image_url ~ '^https?://'",
+            name=conv("ck_place_gallery_images_url"),
+        ),
+        CheckConstraint(
+            "photography_month IS NULL OR photography_month ~ '^[0-9]{6}$'",
+            name=conv("ck_place_gallery_images_month"),
+        ),
+        CheckConstraint(
+            "jsonb_typeof(match_evidence) = 'object'",
+            name=conv("ck_place_gallery_images_evidence"),
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    gallery_content_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    image_url: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    photographer: Mapped[str | None] = mapped_column(Text)
+    photography_month: Mapped[str | None] = mapped_column(Text)
+    photography_location: Mapped[str | None] = mapped_column(Text)
+    source_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    match_rule: Mapped[str] = mapped_column(Text, nullable=False)
+    match_evidence: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    refreshed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class FeatureClusterPointRow(Base):
     """``feature.feature_cluster_points`` — 저배율 집계 전용 좁은 표(migration 455, T-READ-10).
 
@@ -2087,6 +2305,79 @@ class FeaturePrimarySourceRow(Base):
     source_entity_key: Mapped[str | None] = mapped_column(Text)
     provider_dataset_id: Mapped[int | None] = mapped_column(BigInteger)
     provider: Mapped[str | None] = mapped_column(Text)
+
+
+class FeatureSecondarySourceFieldsRow(Base):
+    """``feature.feature_secondary_source_fields`` — 비대표 원천의 마지막 field 관측(462, ADR-133).
+
+    Feature의 base field는 대표 원천(:class:`FeaturePrimarySourceRow`)만 쓴다. 같은 Feature에
+    붙은 다른 원천의 관측은 provider patch payload 모양 그대로(field 단위 병합) 여기 남는다 —
+    보조 원천의 ``visitor_info``(``field_values -> 'place.facility_info' -> 'visitor_info'``)와
+    대표가 바뀔 때의 재투영 원천이다. 쓰기는 DB procedure·trigger뿐이다(런타임 권한은 SELECT).
+    연결(``source_links`` PK)이 사라지면 같이 지워지고, 병합이 연결을 옮기면 따라간다.
+    """
+
+    __tablename__ = "feature_secondary_source_fields"
+    __table_args__ = (
+        CheckConstraint(
+            "jsonb_typeof(field_values) = 'object' "
+            "AND jsonb_typeof(geometry_wkt) = 'object' "
+            "AND btrim(source_raw_payload_hash) <> ''",
+            name=conv("ck_feature_secondary_source_fields_shape"),
+        ),
+        ForeignKeyConstraint(
+            ["feature_id", "source_entity_key"],
+            [
+                "provider_sync.source_links.feature_id",
+                "provider_sync.source_links.source_entity_key",
+            ],
+            name=conv("fk_feature_secondary_source_fields_link"),
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    source_entity_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    provider_dataset_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_record_key: Mapped[str] = mapped_column(Text, nullable=False)
+    source_raw_payload_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    field_values: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    geometry_wkt: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class FeatureBaseReprojectionQueueRow(Base):
+    """``feature.feature_base_reprojection_queue`` — 대표 원천이 바뀐 Feature(462, ADR-133).
+
+    ``feature_primary_sources``의 대표가 다른 원천으로 바뀌면 DB 행 trigger가 넣고, protocol gate
+    P를 쥔 writer가 ``feature.drain_feature_base_reprojection``으로 비우며 base를 새 대표의 관측으로
+    다시 투영한다. 항목마다 서브트랜잭션이라 실패한 항목은 ``attempts``·``last_error``·
+    ``last_failed_at``을 남기고 남는다(5회면 보류, 하루 뒤 재시도). 런타임 권한은 없다(procedure만).
+    """
+
+    __tablename__ = "feature_base_reprojection_queue"
+    __table_args__ = (
+        CheckConstraint(
+            "attempts >= 0 "
+            "AND (attempts = 0) = (last_failed_at IS NULL) "
+            "AND (last_failed_at IS NULL) = (last_error IS NULL)",
+            name=conv("ck_feature_base_reprojection_queue_failure"),
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PlaceAttributeRow(Base):
@@ -2589,6 +2880,16 @@ class SourceEntityRow(Base):
             "first_seen_at <= last_seen_at",
             name=conv("ck_source_entities_seen_order"),
         ),
+        # 461(T-HIKE-COURSE-FOLLOWUP b) — 마지막 철회 시각·사유. 다시 관측되면 둘 다 NULL.
+        CheckConstraint(
+            "(withdrawn_at IS NULL) = (withdrawal_reason IS NULL)",
+            name=conv("ck_source_entities_withdrawal_shape"),
+        ),
+        CheckConstraint(
+            "withdrawal_reason IN ('provider_tombstone', 'provider_withdrawn', "
+            "'provider_superseded', 'provider_snapshot_absent')",
+            name=conv("ck_source_entities_withdrawal_reason"),
+        ),
         Index(
             "idx_source_entities_provider_dataset",
             "provider_dataset_id",
@@ -2609,6 +2910,8 @@ class SourceEntityRow(Base):
     source_entity_id: Mapped[str] = mapped_column(Text, nullable=False)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    withdrawal_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class NoticeLifecycleScopeRow(Base):
@@ -4293,6 +4596,31 @@ class DedupReviewQueueRow(Base):
             "category_score BETWEEN 0 AND 100",
             name="ck_dedup_scores",
         ),
+        # alembic 468 — 재채점 판정(``infra.dedup_repo.DedupEligibility``). NULL = 판정 안 함.
+        CheckConstraint(
+            "eligibility IN "
+            "('eligible','below_threshold','auto_merge_band_excluded','feature_ineligible')",
+            name="ck_dedup_eligibility",
+        ),
+        # alembic 468 — 진입 규칙(``core.dedup.DedupAdmissionRule``). 셋 다 NULL = 기록 전 행.
+        CheckConstraint(
+            "(match_rule IS NULL AND max_distance_m IS NULL AND include_auto_merge IS NULL) "
+            "OR (match_rule = 'route_overlap' AND max_distance_m IS NULL "
+            "AND include_auto_merge IS NULL) "
+            "OR (match_rule = 'score' AND include_auto_merge IS NOT NULL "
+            "AND (max_distance_m IS NULL OR max_distance_m > 0)) "
+            "OR (match_rule IN ('same_name','score_or_same_name') "
+            "AND include_auto_merge IS NOT NULL AND max_distance_m > 0)",
+            name="ck_dedup_admission_rule",
+        ),
+        # alembic 468 — 최고점(upsert·재채점이 GREATEST로만 올린다). 둘 다 NULL = 추적 전 행,
+        # 최고점만 있고 시각이 NULL = 468 이전 점수에서 시작한 최고점.
+        CheckConstraint(
+            "(peak_total_score IS NULL AND peak_scored_at IS NULL) "
+            "OR (peak_total_score IS NOT NULL "
+            "AND peak_total_score BETWEEN 0 AND 100 AND peak_total_score >= total_score)",
+            name="ck_dedup_peak_score",
+        ),
         Index(
             "idx_dedup_status_score",
             "status",
@@ -4334,6 +4662,17 @@ class DedupReviewQueueRow(Base):
         nullable=False,
         server_default=text("now()"),
     )
+    # alembic 468 (2026-11-30) — 점수 기준 시각과 그때의 큐 진입 규칙 판정. refresh upsert와
+    # refresh 뒤 재채점(다시 내보내지 않은 pending 행)이 점수와 함께 쓴다. NULL = 열 도입 전 점수.
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    eligibility: Mapped[str | None] = mapped_column(Text)
+    # 진입 규칙 — upsert가 쓰고 재채점이 다시 적용한다. NULL = 기록 전(468 이전) 행.
+    match_rule: Mapped[str | None] = mapped_column(Text)
+    max_distance_m: Mapped[float | None] = mapped_column(Double)
+    include_auto_merge: Mapped[bool | None] = mapped_column(Boolean)
+    # 회귀 흔적 — pending 동안 받은 가장 높은 점수와 그 점수를 처음 쓴 시각(upsert·재채점 공통).
+    peak_total_score: Mapped[Any] = mapped_column(Numeric(5, 2), nullable=True)
+    peak_scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # =============================================================================

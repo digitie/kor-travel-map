@@ -41,11 +41,14 @@ from .assets import (
     feature_place_krforest_recreation_forests,
     feature_place_krheritage_items,
     feature_place_mois_licenses,
+    feature_place_standard_city_parks,
     feature_place_standard_museums,
     feature_place_standard_parking_lots,
+    feature_place_standard_rural_experience_villages,
     feature_place_standard_special_streets,
     feature_place_standard_tourist_attractions,
     feature_place_standard_traditional_markets,
+    feature_place_tourapi_gocamping,
     feature_place_transport_airports,
     feature_place_transport_ferry_ports,
     feature_place_transport_fuel_stations,
@@ -54,6 +57,7 @@ from .assets import (
     feature_place_visitkorea_tourist_attractions,
     feature_route_krforest_dulle_trails,
     feature_route_krforest_mountain_trails,
+    feature_route_tourapi_durunubi_courses,
 )
 from .feature_operation_tracking import (
     EXECUTION_SCOPES_TAG,
@@ -94,6 +98,13 @@ class FeatureLoadScheduleSpec:
     run_config: Mapping[str, Any] | None = None
     coalesce_active_runs: bool = False
     max_runtime_seconds: int | None = None
+    hard_runtime_seconds: int | None = None
+    """pool 안 적재 run의 Dagster run 상한(``dagster/max_runtime``)만 줄인다.
+
+    :attr:`max_runtime_seconds`는 "지연되면 안 되는 freshness 민감 job" 분류이기도 해서(그런 job은
+    ``GEO_HEAVY_POOL``에서 빠진다 — ``tests/lint/test_geo_heavy_assets_declare_the_pool.py``)
+    pool에 남는 적재의 짧은 상한은 이 칸으로 준다(두루누비 GPX — ADR-130 결정 14).
+    """
     execution_scopes: tuple[DeclaredExecutionScope, ...] = ()
     """이 job의 run이 실행하는 scope 선언 (비면 operation의 실행 가능 scope 전체).
 
@@ -334,6 +345,17 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         description="산림청 둘레길 route Feature 월 1회 적재(C05A).",
     ),
     FeatureLoadScheduleSpec(
+        asset=feature_route_tourapi_durunubi_courses,
+        job_name="feature_route_tourapi_durunubi_courses_job",
+        schedule_name="feature_route_tourapi_durunubi_courses_monthly_schedule",
+        # 코스 175건·길 목록 2호출 + GPX 175파일(ADR-130). 원천 갱신이 드물어 월 1회. 04:45는
+        # 관광지 매일 적재와 같은 분이라 05:35로 비킨다(2026-11-30 리뷰). GPX 175파일(파일당
+        # 60초 상한, 동시 2)이 길게 늘어져도 pool을 반나절 쥐지 않게 run 상한 1시간.
+        cron_schedule="35 5 6 * *",
+        hard_runtime_seconds=3_600,
+        description="두루누비 걷기·자전거 코스 route Feature 월 1회 적재(ADR-130).",
+    ),
+    FeatureLoadScheduleSpec(
         asset=feature_notice_krforest_landslide_forecast_issues,
         job_name="feature_notice_krforest_landslide_forecast_issues_job",
         schedule_name="feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
@@ -379,12 +401,38 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         description="전국전통시장표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
+        asset=feature_place_standard_city_parks,
+        job_name="feature_place_standard_city_parks_job",
+        schedule_name="feature_place_standard_city_parks_monthly_schedule",
+        # 원천 갱신주기는 연간이지만 기관별 등록분이 매월 초 전국 단위로 병합된다(ADR-132).
+        cron_schedule="50 5 5 * *",
+        description="전국도시공원정보표준데이터 공원 place Feature 월 1회 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_standard_rural_experience_villages,
+        job_name="feature_place_standard_rural_experience_villages_job",
+        schedule_name="feature_place_standard_rural_experience_villages_monthly_schedule",
+        # 원천 갱신주기는 반기지만 포털이 매월 초 병합한다 — 월 1회면 반기 갱신을 한 달 안에 받는다.
+        cron_schedule="55 5 5 * *",
+        description="전국농어촌체험휴양마을표준데이터 체험마을 place Feature 월 1회 적재.",
+    ),
+    FeatureLoadScheduleSpec(
         asset=feature_place_visitkorea_tourist_attractions,
         job_name="feature_place_visitkorea_tourist_attractions_job",
         schedule_name="feature_place_visitkorea_tourist_attractions_daily_schedule",
-        # 목록은 매일 바뀌고(수정·신규), 상세는 run마다 600건씩 채운다(#1459).
+        # 목록은 매일 바뀌고(수정·신규), 상세는 `detailCommon2` run 예산 850건과
+        # 상세 op(소개·이미지·무장애)별 하루 900건씩 채운다(#1459·ADR-126,
+        # KST 날짜 장부로 건별 예약).
         cron_schedule="45 4 * * *",
         description="TourAPI 관광지·문화시설·레포츠(12·14·28) place Feature 매일 적재.",
+    ),
+    FeatureLoadScheduleSpec(
+        asset=feature_place_tourapi_gocamping,
+        job_name="feature_place_tourapi_gocamping_job",
+        schedule_name="feature_place_tourapi_gocamping_weekly_schedule",
+        # 캠핑장 목록은 천천히 바뀐다 — 주 1회(월 05:15 KST). 목록 4호출(ADR-130 결정 10).
+        cron_schedule="15 5 * * 1",
+        description="TourAPI 고캠핑 캠핑장 place Feature 주 1회 적재(ADR-130).",
     ),
     *_datagokr_file_data_schedule_specs(),
     FeatureLoadScheduleSpec(
@@ -413,7 +461,7 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         job_name="feature_event_visitkorea_festivals_job",
         schedule_name="feature_event_visitkorea_festivals_daily_schedule",
         # 유일한 축제 원천(2026-11-10). 축제는 시기에 민감해 매일 받는다. 같은 ``detailCommon2``
-        # 한도는 run 예산의 합(관광지 600 + 축제 300 ≤ 900)이 지킨다 — 실행 순서와는 무관하다.
+        # 한도는 run 예산(관광지 850 + 축제 50)과 하루 900 장부가 지킨다 — 실행 순서와는 무관하다.
         cron_schedule="35 4 * * *",
         description="TourAPI 축제·공연·행사(15) event Feature 매일 적재.",
     ),
@@ -543,15 +591,21 @@ def _execution_scope_tags(spec: FeatureLoadScheduleSpec) -> dict[str, str]:
     return {EXECUTION_SCOPES_TAG: encode_execution_scopes(spec.execution_scopes)}
 
 
+def _run_cap_seconds(spec: FeatureLoadScheduleSpec) -> int | None:
+    """run 상한 — freshness 상한이 우선, 없으면 pool 안 적재의 짧은 상한."""
+    return spec.max_runtime_seconds or spec.hard_runtime_seconds
+
+
 def _feature_load_definition_tags(spec: FeatureLoadScheduleSpec) -> dict[str, str]:
-    tags = RecoveryPolicy(max_runtime_seconds=spec.max_runtime_seconds or 21_600).tags(
+    cap = _run_cap_seconds(spec)
+    tags = RecoveryPolicy(max_runtime_seconds=cap or 21_600).tags(
         project="map", job_name=spec.job_name
     )
     tags["kor_travel_map.operation_key"] = spec.job_name
     tags.update(_execution_scope_tags(spec))
     tags.update(run_priority_tags(spec.job_name))
-    if spec.max_runtime_seconds is not None:
-        tags[MAX_RUNTIME_SECONDS_TAG] = str(spec.max_runtime_seconds)
+    if cap is not None:
+        tags[MAX_RUNTIME_SECONDS_TAG] = str(cap)
     return tags
 
 
@@ -564,8 +618,9 @@ def _feature_load_schedule_tags(
         "kor_travel_map.timezone": KST_TIMEZONE,
     }
     tags.update(_execution_scope_tags(spec))
-    if spec.max_runtime_seconds is not None:
-        tags[MAX_RUNTIME_SECONDS_TAG] = str(spec.max_runtime_seconds)
+    cap = _run_cap_seconds(spec)
+    if cap is not None:
+        tags[MAX_RUNTIME_SECONDS_TAG] = str(cap)
     return tags
 
 

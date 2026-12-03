@@ -2527,7 +2527,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 휴게소 먹거리 연결·주유소 짝 검토 목록 (ADR-127) */
+        /** 휴게소 먹거리 연결·주유소 짝·휴게소 유가 연결 검토 목록 (ADR-127·ADR-136) */
         get: operations["rest_area_food_review_v1_ops_rest_area_food_review_get"];
         put?: never;
         post?: never;
@@ -5344,6 +5344,27 @@ export interface components {
             name_english: string;
         };
         /**
+         * AirportTransportRef
+         * @description 공항(06050000) — transport 공항 키는 IATA 코드다.
+         */
+        AirportTransportRef: {
+            /**
+             * Iata Code
+             * @description IATA 공항 코드(대문자 3자, 예: `GMP`) — transport `/v1/service/exports/airports`의 `code`, 주차 export의 `airport_code`. 항공편·주차 조회 키다.
+             */
+            iata_code: string;
+            /**
+             * Icao Code
+             * @description ICAO 공항 코드(대문자 4자, 예: `RKSS`). transport가 내지 않으면 null.
+             */
+            icao_code?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "airport";
+        };
+        /**
          * ApiCallLogRecord
          * @description ``ops.api_call_log`` HTTP 표현.
          */
@@ -5575,6 +5596,44 @@ export interface components {
             type: "bbox";
         };
         /**
+         * BeachProfile
+         * @description 해수욕장 안내(해양수산부 해수욕장정보 한 행 — ADR-129). 원문 그대로, 해석하지 않는다.
+         *
+         *     원천에 개장기간(개장일·폐장일) 필드는 없다 — 여기에도 없다.
+         */
+        BeachProfile: {
+            /**
+             * Characteristics
+             * @description 해변 특징 원문(원천 ``beachKnd`` — 예: "모래").
+             */
+            characteristics?: string | null;
+            /**
+             * Emergency Contact
+             * @description 해수욕장 비상연락처 원문(원천 ``linkTel`` — 예: "OO보건지소(033-…)"). 대표 전화가 아니라 ``detail.phones``에 넣지 않는다.
+             */
+            emergency_contact?: string | null;
+            /**
+             * Length M
+             * @description 해변 총연장(m, 원천 ``beachLen``).
+             */
+            length_m?: number | null;
+            /**
+             * Related Site Name
+             * @description 관련 사이트 이름 원문(원천 ``linkNm``).
+             */
+            related_site_name?: string | null;
+            /**
+             * Related Site Url
+             * @description 관련 사이트 URL(원천 ``linkAddr`` 그대로). 해수욕장 홈페이지가 아니라 지자체 관광 안내 등 원천이 단 연결이다 — ``urls.homepage``로 올리지 않는다.
+             */
+            related_site_url?: string | null;
+            /**
+             * Width M
+             * @description 해변 폭(m, 원천 ``beachWid``).
+             */
+            width_m?: number | null;
+        };
+        /**
          * BeachPublicView
          * @description 해수욕장 공개 상세/목록 view.
          */
@@ -5617,6 +5676,16 @@ export interface components {
             marker_color?: string | null;
             /** Marker Icon */
             marker_icon?: string | null;
+            /**
+             * Related Site Name
+             * @description 해양수산부 원천의 관련 사이트 이름 원문(해수욕장 홈페이지가 아닐 수 있다).
+             */
+            related_site_name?: string | null;
+            /**
+             * Related Site Url
+             * @description 해양수산부 원천의 관련 사이트 URL(지자체 관광 안내 등, 원천 그대로).
+             */
+            related_site_url?: string | null;
             /** Road Address */
             road_address?: string | null;
             /** Sido Code */
@@ -8909,16 +8978,46 @@ export interface components {
             decision_reason?: string | null;
             /** Distance M */
             distance_m?: number | null;
+            /**
+             * Eligibility
+             * @description 마지막 채점 때 그 행의 진입 규칙(match_rule — 점수 문턱·이름 규칙·반경·자동 병합 밴드) 판정. eligible = 만족, below_threshold = 두 Feature는 dedup 대상인데 지금 데이터로는 규칙 미달(점수 문턱·이름·반경·종류·행사 회차), auto_merge_band_excluded = 점수가 자동 병합 밴드(85점 이상)로 올랐는데 그 규칙이 그 밴드를 큐에 올리지 않음(미달이 아니라 강한 중복), feature_ineligible = 한쪽 이상이 dedup 대상 자격(활성·공개·유효·대표 원천, 점 규칙은 좌표까지)을 잃음. null = 판정 안 함(선형 겹침 규칙, 진입 규칙 기록 전 행). 행을 닫지 않는다 — 판정은 관리자가 한다.
+             */
+            eligibility?: ("eligible" | "below_threshold" | "auto_merge_band_excluded" | "feature_ineligible") | null;
             feature_a: components["schemas"]["ReviewFeatureDetailRecord"];
             feature_b: components["schemas"]["ReviewFeatureDetailRecord"];
+            /**
+             * Match Rule
+             * @description 후보를 올린 진입 규칙. null = 규칙 기록 전 행(refresh가 다시 내보내면 채워진다).
+             */
+            match_rule?: ("score" | "same_name" | "score_or_same_name" | "route_overlap") | null;
+            /**
+             * Max Distance M
+             * @description 진입 규칙의 반경(m). null = 반경 없음 또는 규칙 기록 전.
+             */
+            max_distance_m?: number | null;
             /** Name Score */
             name_score: number;
+            /**
+             * Peak Scored At
+             * @description peak_total_score를 처음 쓴 시각. null = 468 이전 점수에서 시작한 최고점.
+             */
+            peak_scored_at?: string | null;
+            /**
+             * Peak Total Score
+             * @description pending 동안 받은 가장 높은 total_score(회귀 흔적 — 지금 점수와의 차가 누적 하락). null = 추적 전 행.
+             */
+            peak_total_score?: number | null;
             /** Review Id */
             review_id: string;
             /** Reviewed At */
             reviewed_at?: string | null;
             /** Reviewed By */
             reviewed_by?: string | null;
+            /**
+             * Scored At
+             * @description 점수(total_score·성분)를 현재 데이터로 마지막으로 계산한 시각. refresh가 다시 내보낸 쌍은 upsert가, 내보내지 않은 pending 쌍은 refresh 뒤 재채점이 갱신한다. null = 기록 전 점수.
+             */
+            scored_at?: string | null;
             /** Spatial Score */
             spatial_score: number;
             /** Status */
@@ -8966,6 +9065,11 @@ export interface components {
             decision_reason?: string | null;
             /** Distance M */
             distance_m?: number | null;
+            /**
+             * Eligibility
+             * @description 마지막 채점 때 그 행의 진입 규칙(match_rule — 점수 문턱·이름 규칙·반경·자동 병합 밴드) 판정. eligible = 만족, below_threshold = 두 Feature는 dedup 대상인데 지금 데이터로는 규칙 미달(점수 문턱·이름·반경·종류·행사 회차), auto_merge_band_excluded = 점수가 자동 병합 밴드(85점 이상)로 올랐는데 그 규칙이 그 밴드를 큐에 올리지 않음(미달이 아니라 강한 중복), feature_ineligible = 한쪽 이상이 dedup 대상 자격(활성·공개·유효·대표 원천, 점 규칙은 좌표까지)을 잃음. null = 판정 안 함(선형 겹침 규칙, 진입 규칙 기록 전 행). 행을 닫지 않는다 — 판정은 관리자가 한다.
+             */
+            eligibility?: ("eligible" | "below_threshold" | "auto_merge_band_excluded" | "feature_ineligible") | null;
             feature_a: components["schemas"]["DedupFeatureRecord"];
             feature_b: components["schemas"]["DedupFeatureRecord"];
             /** Name Score */
@@ -8976,6 +9080,11 @@ export interface components {
             reviewed_at?: string | null;
             /** Reviewed By */
             reviewed_by?: string | null;
+            /**
+             * Scored At
+             * @description 점수(total_score·성분)를 현재 데이터로 마지막으로 계산한 시각. refresh가 다시 내보낸 쌍은 upsert가, 내보내지 않은 pending 쌍은 refresh 뒤 재채점이 갱신한다. null = 기록 전 점수.
+             */
+            scored_at?: string | null;
             /** Spatial Score */
             spatial_score: number;
             /** Status */
@@ -9579,6 +9688,11 @@ export interface components {
             /** Sigungu Code */
             sigungu_code?: string | null;
             /**
+             * Transport Ref
+             * @description kor-travel-transport 조회 키(ADR-135 §3) — transport 기준정보 place(공항 06050000·기차역 06030300·지하철역 06030200·여객선터미널 06060000, 원천 kor-travel-transport)에만 있고 그 밖은 null이다. 소비자는 이 키로 transport의 service export(항공편·주차·역 시간표·운항 시간표 …)를 **직접** 부른다 — Map은 그 상세를 싣지 않는다. 키는 **transport 원래 형식**이다: 공항 `iata_code`(IATA 3자), 역 `lines[].identity_key`(transport rail-stations export `natural_key` 그대로, 구분자 `|` 유지 — Map 자연키의 `::` 형식이 아니다)와 `source`, 항구 `port_key`(`{source}:{port_id}`). 역은 묶인 노선(좌표 있는 transport 행)마다 한 항목이고 `operator_name`·`line_name`으로 시간표를 구분해 표시한다. 고속도로 휴게소(06040101, ADR-136)는 `kind=rest_area`로 transport 휴게소 키 `natural_key`(`name::route::direction` — Map 휴게소 키와 같다), Map 휴게소 **상태** id `state_feature_id`(`GET /v1/service/transport/rest-areas/{id}` — 휴게소 유가·먹거리, 이 응답의 feature_id와 다른 네임스페이스), 0615 표준 코드 `std_rest_code`를 낸다 — 지오 검색 없이 상태 상세로 간다. `kind` 판별 union이며 모르는 `kind`는 무시한다. 이 키가 생기기 전 적재된 행은 다음 정기 적재(역·항구·휴게소 주 1회, 공항 월 1회)까지 null일 수 있다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본).
+             */
+            transport_ref?: (components["schemas"]["AirportTransportRef"] | components["schemas"]["RailStationTransportRef"] | components["schemas"]["FerryPortTransportRef"] | components["schemas"]["RestAreaTransportRef"]) | null;
+            /**
              * Updated At
              * Format: date-time
              */
@@ -9587,8 +9701,13 @@ export interface components {
             urls: {
                 [key: string]: unknown;
             };
-            /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물. 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
+            /** @description 방문 안내(ADR-126) — place와 TourAPI 축제(event, 소개·대표 이미지) — 이용시간·휴무·주차·요금·소개·이미지(공공누리 유형별)·무장애·반려동물 동반 여부 한 줄(``pet_note``). 원천 문장 그대로다. 이미지의 ``license.derivatives_allowed``가 false면(공공누리 3·4유형) 크롭·필터·재인코딩 없이 원본 비율로 표시한다. ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다("더 보기"는 원천으로). ``freshness``는 TourAPI 상세 묶음별 받은 날·낡음이다. 운영자 override가 이 값을 덮거나 굳히지 않는다(원천 소유). ``unverified_images``는 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정 — 운영 설정으로 끄면 비어 나온다)다. ``detail.facility_info``에는 다시 싣지 않는다(이 필드가 정본). */
             visitor_info?: components["schemas"]["PlaceVisitorInfo"] | null;
+            /**
+             * Visitor Info Supplements
+             * @description 원천 방문 안내(``visitor_info``)를 덮지 않는 보조 안내 목록(ADR-131·ADR-133) — ``source`` 판별 union이다. ``wikipedia``: 한국어 위키백과 문서 도입부 평문 발췌(내부 테스트 단계 — 식별자·정확 이름 일치 판정만 싣는다), 라이선스 ``license``(CC BY-SA 4.0 — 공공누리 아님). ``provider``: 대표가 아닌 provider 원천의 방문 안내(ADR-133 결정 3 — 아직 Map이 채우지 않는다). 표시 규칙: 출처 문구(``attribution`` — 변경 표시 포함)·**보여 준 판** 링크(``revision_url``)·라이선스 링크(``license.url``)를 함께 보이고, 본문을 고쳐 쓰거나 ``visitor_info.description``과 한 문단으로 합치지 않는다. 원천 소개문이 있으면 그것이 소개이고 이 안내는 별도 칸이다. 모르는 ``source``·``license.kind``의 항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). Map의 kill switch가 꺼지면 빈 목록이다.
+             */
+            visitor_info_supplements?: (components["schemas"]["WikipediaVisitorSupplement"] | components["schemas"]["ProviderVisitorSupplement"])[];
         };
         /**
          * FeatureIdsScope
@@ -9602,6 +9721,26 @@ export interface components {
              * @enum {string}
              */
             type: "feature_ids";
+        };
+        /**
+         * FeatureMatchMeta
+         * @description 적용한 선택자 echo(ADR-134).
+         *
+         *     요청의 ``match``·``exclude``를 **중복 제거하고 코드포인트 순으로 정렬한 원문 그대로**
+         *     담는다. 이 정규화는 계약이다 — 소비자는 보낸 선택자와 집합으로 비교해 다르면 결과를 쓰지
+         *     않는다.
+         */
+        FeatureMatchMeta: {
+            /**
+             * Exclude
+             * @description 적용한 제외 선택자(중복 제거·코드포인트 순, 원문).
+             */
+            exclude: string[];
+            /**
+             * Match
+             * @description 적용한 포함 선택자(중복 제거·코드포인트 순, 원문).
+             */
+            match: string[];
         };
         /**
          * FeatureObservationHistoryData
@@ -10505,6 +10644,32 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /**
+         * FerryPortTransportRef
+         * @description 여객선 항구(06060000) — transport 항구 키는 ``{source}:{port_id}``다.
+         */
+        FerryPortTransportRef: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ferry_port";
+            /**
+             * Port Id
+             * @description 원천 항구 ID.
+             */
+            port_id: string;
+            /**
+             * Port Key
+             * @description transport 항구 키 — `/v1/service/exports/ferry-ports` 항목의 `natural_key` (`{source}:{port_id}`).
+             */
+            port_key: string;
+            /**
+             * Source
+             * @description transport 원천.
+             */
+            source: string;
+        };
+        /**
          * FestivalPublicView
          * @description 축제 공개 상세/목록 view.
          */
@@ -10567,6 +10732,27 @@ export interface components {
             updated_at: string;
             /** Venue Name */
             venue_name?: string | null;
+        };
+        /** FuelLinkReview */
+        FuelLinkReview: {
+            /**
+             * Candidates
+             * @description 붙이지 않은 검토 후보 0615 표준 코드.
+             */
+            candidates: string[];
+            /** Feature Id */
+            feature_id: string;
+            /** Method */
+            method: string;
+            /** Name */
+            name: string;
+            /** Natural Key */
+            natural_key: string;
+            /**
+             * Station Codes
+             * @description 자동으로 붙인 0615 표준 코드(없으면 빈 배열).
+             */
+            station_codes: string[];
         };
         /**
          * FuelPriceState
@@ -11307,6 +11493,8 @@ export interface components {
             cluster?: components["schemas"]["ClusterMeta"] | null;
             /** Duration Ms */
             duration_ms: number;
+            /** @description 적용한 선택자 echo(ADR-134). `match`나 `exclude`를 보낸 요청에서만 있다(현재 `GET /v1/features/in-bounds`). 그 밖에는 키 자체가 없다. */
+            feature_match?: components["schemas"]["FeatureMatchMeta"] | null;
             page?: components["schemas"]["PageMeta"] | null;
             /**
              * Request Id
@@ -12532,32 +12720,6 @@ export interface components {
             rest_area: components["schemas"]["RestAreaFoodState"];
         };
         /**
-         * PetPolicy
-         * @description 반려동물 동반 안내(TourAPI ``detailPetTour2``).
-         */
-        PetPolicy: {
-            /**
-             * Allowed Pets
-             * @description 동반 가능 동물.
-             */
-            allowed_pets?: string | null;
-            /**
-             * Companion Type
-             * @description 동반 구분.
-             */
-            companion_type?: string | null;
-            /**
-             * Notes
-             * @description 기타 동반 정보.
-             */
-            notes?: string | null;
-            /**
-             * Requirements
-             * @description 동반 시 필요 사항.
-             */
-            requirements?: string | null;
-        };
-        /**
          * PipelineCancellationDetailRecord
          * @description POST 결과와 GET detail이 공유하는 reload 가능한 cancellation 표현.
          */
@@ -13496,9 +13658,12 @@ export interface components {
          * PlaceVisitorInfo
          * @description place 방문 안내 — 원천 문장 그대로의 typed 묶음.
          *
-         *     소비자 규칙: 모르는 ``source``·``group``·``audience`` 값과 모르는 필드는 무시한다(원천이 늘면
-         *     값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지 말고
-         *     ``accessibility``가 비어 있지 않음 / ``pet_policy``가 있음으로 판단한다.
+         *     소비자 규칙: 모르는 ``source``·``group``·``audience``·``section`` 값과 모르는 필드는 무시한다
+         *     (원천이 늘면 값이 더해진다). 목록 필드는 비어 있으면 생략될 수 있다. 배지는 원문을 해석하지
+         *     말고 ``accessibility``가 비어 있지 않음으로 판단한다(반려동물 배지는 없다 —
+         *     ``pet_note``는 해석하지 않는 원문 한 줄이다).
+         *     ``truncated_fields``에 든 칸은 원문이 상한에서 잘렸다 — "더 보기"는 원천 링크로 보낸다.
+         *     ``unverified_images``는 이용 조건 미확인이라 명시적으로 켠 소비자만 그린다.
          */
         PlaceVisitorInfo: {
             /** Accessibility */
@@ -13513,6 +13678,8 @@ export interface components {
              * @description 출처 표시 문구(원천 기관명).
              */
             attribution: string;
+            /** @description 해수욕장 안내(해양수산부 해수욕장정보). ``source=mof_beach``일 때만 있다(검증). 원천 소유 — 운영자 override 대상이 아니다(ADR-126 개정). */
+            beach?: components["schemas"]["BeachProfile"] | null;
             /**
              * Capacity
              * @description 수용 인원 원문.
@@ -13540,6 +13707,11 @@ export interface components {
             fee_text?: string | null;
             /** Fees */
             fees?: components["schemas"]["PlaceFee"][];
+            /**
+             * Freshness
+             * @description 따로 받는 묶음(TourAPI 상세)별 받은 날·원천 수정 시각·낡음. 받은 묶음만 있다 — 다른 원천은 비어 있다. 비어 있음 = 받은 적 없음 또는 2026-11-29 배포 전에 받은 뒤 그 행이 다시 쓰이지 않음(신선함을 뜻하지 않는다).
+             */
+            freshness?: components["schemas"]["VisitorInfoFreshness"][];
             /** Images */
             images?: components["schemas"]["PlaceImage"][];
             /**
@@ -13562,7 +13734,6 @@ export interface components {
              * @description 반려동물 동반 여부 원문(소개정보 한 줄, 해석하지 않는다).
              */
             pet_note?: string | null;
-            pet_policy?: components["schemas"]["PetPolicy"] | null;
             /**
              * Reference Date
              * @description 원천 기준일(있을 때).
@@ -13582,12 +13753,22 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "tourapi" | "krheritage" | "datagokr_museum" | "krforest_recreation_forest";
+            source: "tourapi" | "krheritage" | "datagokr_museum" | "krforest_recreation_forest" | "mof_beach" | "tourapi_photo_gallery" | "gocamping";
             /**
              * Transport
              * @description 교통 안내 원문.
              */
             transport?: string | null;
+            /**
+             * Truncated Fields
+             * @description 원문이 상한(소개문 8,000자·그 밖 2,000자)에서 잘린 칸. 중첩 묶음 이름(images·unverified_images·accessibility·beach)은 그 안 어느 원문이 잘렸다는 뜻이다. 비어 있으면 자른 것이 없거나, 2026-11-29 배포 전에 저장된 뒤 원천이 바뀌지 않은 행이다(그 행은 잘렸어도 표시가 없을 수 있다).
+             */
+            truncated_fields?: ("description" | "usage_hours" | "rest_days" | "parking" | "parking_fee" | "fee_text" | "discount" | "reservation" | "inquiry" | "transport" | "facilities" | "capacity" | "pet_note" | "images" | "unverified_images" | "accessibility" | "beach")[];
+            /**
+             * Unverified Images
+             * @description 이용 조건(공공누리 유형) 미확인 원본 이미지 — 내부 테스트 단계 한정(ADR-126 개정 2026-11-29). 정식 공개 전 운영 설정 ``KOR_TRAVEL_MAP_ALLOW_UNVERIFIED_HERITAGE_IMAGES=false``로 끈다. 표시하는 소비자는 명시적으로 켜고, 출처(``attribution``)를 붙이고, 변경 없이 원본 비율로 그린다. 모르는 소비자는 무시한다. 순서는 원천 순서(대표 이미지가 있으면 맨 앞)다.
+             */
+            unverified_images?: components["schemas"]["UnverifiedPlaceImage"][];
             /**
              * Usage Hours
              * @description 이용·관람 시간 원문.
@@ -14277,6 +14458,25 @@ export interface components {
             /** Sync Scope */
             sync_scope: string;
         };
+        /**
+         * ProviderVisitorSupplement
+         * @description 대표가 아닌 provider 원천의 방문 안내 1건(ADR-133 결정 3 — 공공누리 원천).
+         *
+         *     한 place에 원천이 여럿이면 대표 원천의 안내만 ``visitor_info``이고, 다른 원천의 안내는 기관·
+         *     출처·라이선스가 달라 한 문서로 합치지 않고 이 항목으로 따로 싣는다. 원천은
+         *     ``visitor_info.source``, 출처 문구는 ``visitor_info.attribution``(그대로 표시), 이미지 이용
+         *     조건은 이미지마다 ``ContentLicense``(공공누리)다. **아직 Map이 채우지 않는다**(후속
+         *     ``T-SECONDARY-VISITOR-INFO``) — 소비자는 모양만 읽을 수 있게 준비한다.
+         */
+        ProviderVisitorSupplement: {
+            /**
+             * @description 판별자 — 대표가 아닌 provider 원천. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            source: "provider";
+            /** @description 그 원천의 방문 안내(원천 소유 규칙·잘림 표시는 ``visitor_info``와 같다). */
+            visitor_info: components["schemas"]["PlaceVisitorInfo"];
+        };
         /** ProvidersFreshnessData */
         ProvidersFreshnessData: {
             /** Items */
@@ -14659,6 +14859,73 @@ export interface components {
             data: components["schemas"]["VersionData"];
             meta: components["schemas"]["Meta"];
         };
+        /**
+         * RailStationLineRef
+         * @description 역 묶음의 노선 1개 — transport 철도역 export의 한 행(운영기관·노선마다 한 행).
+         */
+        RailStationLineRef: {
+            /**
+             * Identity Key
+             * @description transport 철도역 identity key — `/v1/service/exports/rail-stations` 항목의 `natural_key` 그대로(구분자 `|` 유지, 예: `서울교통공사|1호선|133|서울역`). Map 자연키(`|` → `::`)가 아니다.
+             */
+            identity_key: string;
+            /**
+             * Line Code
+             * @description KRIC 노선 코드(매핑한 행만).
+             */
+            line_code?: string | null;
+            /**
+             * Line Name
+             * @description 노선 이름(표시용).
+             */
+            line_name?: string | null;
+            /**
+             * Operator Code
+             * @description KRIC 운영기관 코드(transport가 코드 매핑한 행만, 선행 0 보존).
+             */
+            operator_code?: string | null;
+            /**
+             * Operator Name
+             * @description 운영기관 이름(표시용). 일반철도 목록(`kric_general_portal`)은 비워 낸다.
+             */
+            operator_name?: string | null;
+            /**
+             * Source
+             * @description transport 원천(`kric_file`·`kric_general_portal` …). transport 행의 유일성은 `(source, identity_key)`다.
+             */
+            source: string;
+            /**
+             * Station Code
+             * @description KRIC 역 코드(매핑한 행만).
+             */
+            station_code?: string | null;
+            /**
+             * Station Number
+             * @description 원천 역번호.
+             */
+            station_number?: string | null;
+        };
+        /**
+         * RailStationTransportRef
+         * @description 철도역(06030300 기차역·06030200 지하철역) — 역 Feature 하나에 묶인 노선 전부.
+         */
+        RailStationTransportRef: {
+            /**
+             * Anchor Identity Key
+             * @description 역 Feature의 anchor 노선 identity key(transport 형식, `|` 유지). Map 자연키는 이 값의 `|`를 `::`로 바꾼 것이다. 반드시 `lines` 중 하나다.
+             */
+            anchor_identity_key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rail_station";
+            /**
+             * Lines
+             * @description 이 역에 묶인 transport 행 가운데 **좌표가 있는 행** 전부(`identity_key` 순, 중복 없음 — 좌표 없는 행은 역 묶음에 들지 않아 여기 없다). 시간표는 노선마다 따로이므로 소비자는 행마다 transport를 부르고 `operator_name`·`line_name`으로 구분해 표시한다.
+             */
+            lines: components["schemas"]["RailStationLineRef"][];
+        };
         /** RescanData */
         RescanData: {
             /** Deferred Locations */
@@ -14702,6 +14969,26 @@ export interface components {
             auto_confidence: number;
             /** Automatic Count */
             automatic_count: number;
+            /**
+             * Fuel Link Reviews
+             * @description 휴게소 주유소 연결을 사람이 볼 휴게소(후보가 있는데 자동으로 쓰지 않은 것).
+             */
+            fuel_link_reviews: components["schemas"]["FuelLinkReview"][];
+            /**
+             * Fuel Linked Count
+             * @description 휴게소 주유소가 하나 이상 자동으로 붙은 휴게소 수(ADR-136).
+             */
+            fuel_linked_count: number;
+            /**
+             * Fuel Price Count
+             * @description 유가 상태의 주유소 수(세대가 없으면 0).
+             */
+            fuel_price_count: number;
+            /**
+             * Fuel Price Error
+             * @description 유가 세대를 읽지 못했을 때 이유(그때 유가 목록은 비어 있다). 정상이면 null.
+             */
+            fuel_price_error?: string | null;
             /** Linked Count */
             linked_count: number;
             /** Rest Area Count */
@@ -14713,6 +15000,11 @@ export interface components {
             station_count: number;
             /** Station Pairs */
             station_pairs: components["schemas"]["StationPairReview"][];
+            /**
+             * Unlinked Fuel Prices
+             * @description 어느 휴게소에도 자동으로 붙지 않은 유가 주유소.
+             */
+            unlinked_fuel_prices: components["schemas"]["UnlinkedFuelPrice"][];
             /** Unlinked Rest Areas */
             unlinked_rest_areas: components["schemas"]["UnlinkedRestArea"][];
         };
@@ -14812,6 +15104,34 @@ export interface components {
             std_rest_code: string;
         };
         /**
+         * RestAreaFuelLinkState
+         * @description 휴게소 하나와 휴게소 주유소(유가)의 연결.
+         *
+         *     ADR-136, ``providers.rest_area_food.link_rest_area_fuel``.
+         *
+         *     연결 키는 한국도로공사 0615 표준 코드다(유가 export ``service_area_code2``와 같다).
+         */
+        RestAreaFuelLinkState: {
+            /**
+             * Candidates
+             * @description 붙이지 않은 검토 후보 표준 코드.
+             */
+            candidates?: string[];
+            /** Confidence */
+            confidence: number;
+            /**
+             * Method
+             * @description name_route_code·name_only·name_prefix_route_code는 자동 연결이다. 나머지는 붙이지 않고 관리자 검토 목록(/v1/ops/rest-area-food/review)에 남는다.
+             * @enum {string}
+             */
+            method: "name_route_code" | "name_only" | "name_prefix_route_code" | "ambiguous" | "route_conflict" | "shared_station" | "no_match";
+            /**
+             * Station Codes
+             * @description 자동으로 붙이는 주유소 표준 코드(6자리). 양방향 휴게소는 방향마다 하나씩 둘 이상일 수 있다. 유가가 지금 없는 코드도 있다.
+             */
+            station_codes: string[];
+        };
+        /**
          * RestAreaFuelPriceState
          * @description 휴게소 주유소 1곳의 최신 유가(휴게소에 읽을 때 붙인다).
          */
@@ -14835,11 +15155,6 @@ export interface components {
             /** Lpg Price */
             lpg_price?: number | null;
             /**
-             * Match Key
-             * @description 휴게소 ``natural_key``와 같은 규칙으로 정규화한 매칭 키. 이름이 없으면 null.
-             */
-            match_key: string | null;
-            /**
              * Observed At
              * Format: date-time
              */
@@ -14848,12 +15163,22 @@ export interface components {
             oil_company?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Route Code */
+            route_code?: string | null;
             /** Route Name */
             route_name?: string | null;
-            /** Service Area Code */
+            /**
+             * Service Area Code
+             * @description 유가 원천의 휴게소 코드(B 코드). 이 값의 자연키.
+             */
             service_area_code: string;
             /** Service Area Name */
             service_area_name?: string | null;
+            /**
+             * Std Rest Code
+             * @description 한국도로공사 0615 표준 코드(원천 serviceAreaCode2). 휴게소 연결 키 — RestAreaFuelLinkState.station_codes와 맞춘다(ADR-136).
+             */
+            std_rest_code?: string | null;
             /**
              * Unit
              * @default KRW/L
@@ -14911,8 +15236,13 @@ export interface components {
             distance_m?: number | null;
             /** Feature Id */
             feature_id: string;
-            /** @description 휴게소 주유소 최신 유가(매칭이 없거나 아직 적재 전이면 null). */
-            fuel_prices?: components["schemas"]["RestAreaFuelPriceState"] | null;
+            /** @description 휴게소 주유소 연결(ADR-136). 휴게소 먹거리 export를 받지 못한 옛 값이면 null. */
+            fuel_link?: components["schemas"]["RestAreaFuelLinkState"] | null;
+            /**
+             * Fuel Prices
+             * @description 이 휴게소 주유소들의 최신 유가(ADR-136). 양방향 휴게소는 방향마다 한 행씩 둘 이상일 수 있다 — 각 행의 service_area_name 괄호가 행선지다. 연결이 없거나 유가가 아직 적재 전이면 빈 배열.
+             */
+            fuel_prices?: components["schemas"]["RestAreaFuelPriceState"][];
             /** Has Ev Charger */
             has_ev_charger?: boolean | null;
             /** Has Gas Station */
@@ -14933,7 +15263,7 @@ export interface components {
             name: string;
             /**
              * Natural Key
-             * @description ``name::route_name::direction``(strip→lower).
+             * @description ``name::route_name::direction``(각 strip→lower) — kor-travel-transport 휴게소 키와 같다(ADR-136). 원천이 노선·방향을 비워 주는 동안은 ``강릉(강릉)::::``이다.
              */
             natural_key: string;
             /** Phone */
@@ -14964,6 +15294,36 @@ export interface components {
             method: string;
             /** Name */
             name: string;
+        };
+        /**
+         * RestAreaTransportRef
+         * @description 고속도로 휴게소(06040101) — transport 휴게소 키와 Map 휴게소 상태 id(ADR-136).
+         *
+         *     PG 휴게소 place의 ``feature_id``(UUID)와 Valkey 휴게소 상태의 id(``f_global_p_…``)는 다른
+         *     네임스페이스다. 이 키로 소비자가 지오 검색 없이 휴게소 상태 상세
+         *     (``GET /v1/service/transport/rest-areas/{state_feature_id}`` — 휴게소 유가·먹거리)로 간다.
+         */
+        RestAreaTransportRef: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rest_area";
+            /**
+             * Natural Key
+             * @description transport 휴게소 키 — `/v1/service/exports/rest-areas` 항목의 `natural_key`이자 Map 휴게소 자연키(`name::route_name::direction`, 각 strip→lower — 둘은 같다, ADR-136). 원천이 노선·방향을 비워 주는 동안은 `강릉(강릉)::::` 꼴이다.
+             */
+            natural_key: string;
+            /**
+             * State Feature Id
+             * @description Map 휴게소 상태 id — `GET /v1/service/transport/rest-areas/{id}`의 id. 같은 `natural_key`에서 결정적으로 나온다(PG feature_id와 다르다).
+             */
+            state_feature_id: string;
+            /**
+             * Std Rest Code
+             * @description 한국도로공사 0615 휴게소 표준 코드(ADR-127 이름 연결, 6자리). 연결하지 못했으면 null.
+             */
+            std_rest_code?: string | null;
         };
         /**
          * ReviewFeatureDetailRecord
@@ -15099,7 +15459,7 @@ export interface components {
             difficulty?: ("easy" | "moderate" | "hard") | null;
             /**
              * Duration Basis
-             * @description `source`=원천 소요시간 합(산림청 상행시간·KNPS 가는시간), `estimated`=원천에 없어 거리로 추정(18분/km). 화면에는 추정임을 표시할 것.
+             * @description `source`=원천 소요시간(산림청 상행시간·KNPS 가는시간 합, 두루누비 총 소요시간), `estimated`=원천에 없어 거리로 추정(18분/km). 화면에는 추정임을 표시할 것.
              */
             duration_basis?: ("source" | "estimated") | null;
             /**
@@ -15116,15 +15476,15 @@ export interface components {
             length_m?: number | null;
             /**
              * Route Type
-             * @description `hiking_course`(원천 구간을 이은 등산 코스) · `hiking_trail` · `trekking` 등.
+             * @description `hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등.
              */
             route_type: string;
             /**
              * Shape
-             * @description 등산 코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망(geometry 첫 선이 출발→도착 본선).
+             * @description 코스 모양. `path`=한 줄, `loop`=원점 회귀, `network`=샛길·끊김이 남은 망(geometry 첫 선이 출발→도착 본선). 진행 방향이 정의된 코스(등산 코스, 두루누비 코스 중 선이 한 줄인 것)에만 있다.
              */
             shape?: ("path" | "loop" | "network") | null;
-            /** @description 출발점. 등산 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 좌표를 쓴다. 진행 방향이 정의되지 않은 route는 null. */
+            /** @description 출발점. 등산 코스·두루누비 코스는 feature `lon`/`lat`과 같다 — 일정에 넣을 때 이 좌표를 쓴다. 진행 방향이 정의되지 않은 route(두루누비 GPX가 끊긴 코스 포함)는 null. */
             start?: components["schemas"]["RouteEndpointOut"] | null;
         };
         /**
@@ -15264,6 +15624,51 @@ export interface components {
         SystemLogsResponse: {
             data: components["schemas"]["SystemLogsListData"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * TextContentLicense
+         * @description 보조 안내 본문의 이용 조건(공공누리 아닌 텍스트 라이선스).
+         *
+         *     CC BY-SA 4.0은 저작자 표시(``attribution_required``)와 동일조건변경허락(``share_alike``)을
+         *     요구하고, 변경·상업 이용은 허용한다. 값은 ``kind``에서 결정된다 — 서로 어긋나면 거부한다.
+         */
+        TextContentLicense: {
+            /**
+             * Attribution Required
+             * @description 저작자(출처) 표시 의무.
+             */
+            attribution_required: boolean;
+            /**
+             * Commercial Allowed
+             * @description 상업적 이용 허용.
+             */
+            commercial_allowed: boolean;
+            /**
+             * Derivatives Allowed
+             * @description 변경 허용(동일조건 아래).
+             */
+            derivatives_allowed: boolean;
+            /**
+             * Kind
+             * @description 라이선스 종류(모르는 값이면 표시하지 않는다).
+             * @constant
+             */
+            kind: "cc_by_sa_4_0";
+            /**
+             * Name
+             * @description 사람이 읽는 라이선스 이름(예: CC BY-SA 4.0).
+             */
+            name: string;
+            /**
+             * Share Alike
+             * @description 동일조건변경허락 — 고친 글도 같은 라이선스로만 배포.
+             */
+            share_alike: boolean;
+            /**
+             * Url
+             * @description 라이선스 원문 링크 — 표시할 때 반드시 함께 건다.
+             */
+            url: string;
         };
         /**
          * ThemeAttachDecisionListData
@@ -15415,6 +15820,8 @@ export interface components {
             generation: string;
             /** Item Count */
             item_count: number;
+            /** @description 휴게소 유가 데이터셋만: 휴게소에 붙는 비율과 판정(ADR-136). 다른 데이터셋은 null. */
+            join?: components["schemas"]["TransportJoinStatus"] | null;
             /**
              * Loaded At
              * Format: date-time
@@ -15434,6 +15841,61 @@ export interface components {
              */
             stale: boolean;
         };
+        /**
+         * TransportJoinStatus
+         * @description 휴게소 유가가 휴게소에 붙는 비율(ADR-136). 휴게소 유가 데이터셋에만 있다.
+         *
+         *     값이 신선해도(stale=false) 붙는 행이 없으면 휴게소의 ``fuel_prices``는 비어 나온다 — 그것을
+         *     ``ok``로 보이지 않게 따로 둔다. 판정 하한은 적재 때 세대에 함께 적힌 값이다.
+         */
+        TransportJoinStatus: {
+            /**
+             * Ambiguous
+             * @description 후보 휴게소는 있으나 붙이지 않은(검토) 유가 행 수.
+             */
+            ambiguous?: number | null;
+            /**
+             * Joined Dataset
+             * @default transport.rest_areas
+             * @constant
+             */
+            joined_dataset: "transport.rest_areas";
+            /**
+             * Matched
+             * @description 휴게소에 붙는 유가 행 수.
+             */
+            matched?: number | null;
+            /** Measured At */
+            measured_at?: string | null;
+            /**
+             * Min Rate
+             * @description 경보 하한(적재 때 설정값).
+             */
+            min_rate?: number | null;
+            /**
+             * Rate
+             * @description matched / total.
+             */
+            rate?: number | null;
+            /** Reason */
+            reason?: ("below_min_rate" | "no_matches" | "not_measured") | null;
+            /**
+             * Status
+             * @description ok: 하한 이상. degraded: 붙는 행이 있으나 하한 미만. unavailable: 붙는 행이 0건이거나 아직 재지 않은 세대.
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "unavailable";
+            /**
+             * Total
+             * @description 유가 행 수(분모).
+             */
+            total?: number | null;
+            /**
+             * Unmatched
+             * @description 붙지 않는 유가 행 수(휴게소가 없는 단독 주유소 포함).
+             */
+            unmatched?: number | null;
+        };
         /** TransportStatusData */
         TransportStatusData: {
             /** Datasets */
@@ -15449,6 +15911,19 @@ export interface components {
             data: components["schemas"]["TransportStatusData"];
             meta: components["schemas"]["Meta"];
         };
+        /** UnlinkedFuelPrice */
+        UnlinkedFuelPrice: {
+            /** Feature Id */
+            feature_id: string;
+            /** Route Name */
+            route_name: string | null;
+            /** Service Area Code */
+            service_area_code: string;
+            /** Service Area Name */
+            service_area_name: string | null;
+            /** Std Rest Code */
+            std_rest_code: string | null;
+        };
         /** UnlinkedRestArea */
         UnlinkedRestArea: {
             /** Feature Id */
@@ -15457,6 +15932,56 @@ export interface components {
             name: string;
             /** Natural Key */
             natural_key: string;
+        };
+        /**
+         * UnverifiedPlaceImage
+         * @description 이용 조건(공공누리 유형)을 **확인하지 못한** 원본 참조 이미지 1장 — 내부 테스트 단계 한정.
+         *
+         *     ``PlaceImage``와 따로 둔다. ``PlaceImage.license``는 "유형이 확인됐다"는
+         *     불변식이고, 그 목록을 읽는 소비자는 이 불변식에 기대 그대로 그린다. 유형 미확인
+         *     이미지를 같은 목록에 섞으면 그 불변식이 깨지고, 새 상태를 모르는 소비자가 확인된
+         *     이미지처럼 그릴 수 있다. 따로 두면 모르는 소비자는 필드를 무시해 아무것도 그리지
+         *     않는다(fail-closed). 국가유산청 ``imageNuri`` 코드표가 확인되면 이 목록을 비우고
+         *     ``images``(확인된 ``ContentLicense``)로 옮긴다 — ADR-126 개정(2026-11-29).
+         *
+         *     조건을 모르므로 가장 엄격한 쪽(공공누리 제4유형과 같은 변경금지·상업적
+         *     이용금지)으로 다룬다.
+         */
+        UnverifiedPlaceImage: {
+            /**
+             * Attribution
+             * @description 출처 표시 문구(원천 기관명). 화면에 반드시 붙인다.
+             */
+            attribution: string;
+            /**
+             * Caption
+             * @description 원천 이미지 이름(없으면 null — 화면이 장소명으로 대체한다).
+             */
+            caption?: string | null;
+            /**
+             * Commercial Allowed
+             * @description 늘 false — 조건을 모르므로 상업적 이용을 허용하지 않는다.
+             * @default false
+             * @constant
+             */
+            commercial_allowed: false;
+            /**
+             * Derivatives Allowed
+             * @description 늘 false — 크롭·필터·재인코딩 없이 원본 비율로만 표시한다.
+             * @default false
+             * @constant
+             */
+            derivatives_allowed: false;
+            /**
+             * Source License Code
+             * @description 원천이 준 이용 조건 코드 원값(국가유산 ``imageNuri`` — ``A/F``·``B/F``…). 공공누리 유형과의 대응은 확인되지 않았다 — 해석하지 않는다.
+             */
+            source_license_code?: string | null;
+            /**
+             * Url
+             * @description 원본 이미지 URL(원천이 준 그대로). Map은 복사·썸네일을 만들지 않는다.
+             */
+            url: string;
         };
         /** VersionData */
         VersionData: {
@@ -15468,6 +15993,37 @@ export interface components {
             openapi_version: string;
             /** Version */
             version: string;
+        };
+        /**
+         * VisitorInfoFreshness
+         * @description 따로 받는 안내 묶음 하나의 신선도 — 언제 받았고, 그 뒤 원천이 바뀌었는가.
+         *
+         *     TourAPI 상세는 오퍼레이션마다 하루 예산 안에서 점진적으로 받는다(ADR-126 §6). 그래서 같은
+         *     장소의 묶음마다 받은 날이 다르고, 원천이 바뀐 뒤 다시 받기 전까지는 옛 값이 보인다. 나이만으로
+         *     값을 지우지 않는다 — 원천 수정 시각이 같으면 원천 값과 같기 때문이다(ADR-126 개정 2026-11-29).
+         */
+        VisitorInfoFreshness: {
+            /**
+             * Fetched On
+             * @description Map이 원천에서 이 묶음을 받은 날(KST). 2026-11-29 전에 받은 값은 null.
+             */
+            fetched_on?: string | null;
+            /**
+             * Outdated
+             * @description 받은 뒤 원천 목록의 수정 시각이 바뀌었다 — 다시 받을 때까지(하루 예산 대기) 옛 값이 보인다. 목록 수정 시각은 어느 필드를 고쳐도 바뀌므로 이 묶음이 실제로 달라졌다는 뜻은 아니다.
+             * @default false
+             */
+            outdated: boolean;
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "intro" | "images" | "accessibility";
+            /**
+             * Source Modified At
+             * @description 받을 때 원천 목록의 수정 시각(원천이 준 값).
+             */
+            source_modified_at?: string | null;
         };
         /** WeatherBatchData */
         WeatherBatchData: {
@@ -15869,6 +16425,81 @@ export interface components {
         WeatherStatusResponse: {
             data: components["schemas"]["WeatherStatusData"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * WikipediaVisitorSupplement
+         * @description 보조 안내 1건 — 한국어 위키백과 문서 도입부 평문 발췌(원문 그대로)와 출처·라이선스.
+         *
+         *     소비자 규칙: 원천 ``visitor_info.description``이 있으면 그것이 소개이고 이 안내는 별도 칸으로만
+         *     보인다(한 문단으로 합치지 않는다). 출처 링크는 **보여 준 판**(``revision_url``)으로 건다.
+         *     모르는 ``license.kind``는 표시하지 않는다.
+         */
+        WikipediaVisitorSupplement: {
+            /**
+             * Attribution
+             * @description 출처 표시 문구(변경 표시 "문서 도입부 발췌(평문)" 포함) — 그대로 표시한다.
+             */
+            attribution: string;
+            /**
+             * Description
+             * @description 문서 도입부 평문 원문(요약·재작성·번역 없음). 길이는 유니코드 코드포인트 수로 센다.
+             */
+            description: string;
+            /**
+             * Language
+             * @description 문서 언어.
+             * @default ko
+             * @constant
+             */
+            language: "ko";
+            license: components["schemas"]["TextContentLicense"];
+            /**
+             * Retrieved At
+             * Format: date-time
+             * @description Map이 이 판을 받은 시각.
+             */
+            retrieved_at: string;
+            /**
+             * Revision Id
+             * @description 보여 주는 판의 개정 번호.
+             */
+            revision_id: number;
+            /**
+             * Revision Timestamp
+             * Format: date-time
+             * @description 보여 주는 판의 편집 시각(위키백과 값). Map은 정해진 시간 이상 묵은 판만 싣는다.
+             */
+            revision_timestamp: string;
+            /**
+             * Revision Url
+             * @description 보여 주는 판 영구 링크(``?oldid=``) — 출처 링크는 이것으로 건다.
+             */
+            revision_url: string;
+            /**
+             * @description 판별자 — 한국어 위키백과. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            source: "wikipedia";
+            /**
+             * Source Url
+             * @description 문서 URL(최신판, ko.wikipedia.org).
+             */
+            source_url: string;
+            /**
+             * Title
+             * @description 위키백과 문서 제목.
+             */
+            title: string;
+            /**
+             * Truncated Fields
+             * @description 상한(8,000자)에서 잘린 칸. 비어 있지 않으면 "더 보기"는 원문 링크로.
+             */
+            truncated_fields?: "description"[];
+            /**
+             * Wikidata Id
+             * @description 매칭에 쓴 Wikidata 항목 QID.
+             */
+            wikidata_id: string;
         };
     };
     responses: never;
@@ -18582,6 +19213,8 @@ export interface operations {
                 dataset_key?: string[] | null;
                 kind?: string[] | null;
                 category?: string[] | null;
+                /** @description 마지막 채점 판정 반복 필터(예: below_threshold = 후보 규칙 미달만). unjudged는 판정 안 한 행(eligibility null)이다. */
+                eligibility?: ("eligible" | "below_threshold" | "auto_merge_band_excluded" | "feature_ineligible" | "unjudged")[] | null;
                 min_score?: number | null;
                 max_score?: number | null;
                 q?: string | null;
@@ -21890,10 +22523,14 @@ export interface operations {
                 max_lon: number;
                 /** @description bbox 최대 위도. */
                 max_lat: number;
-                /** @description feature kind 반복 필터. */
+                /** @description feature kind 반복 필터(옛 계열 — `match`로 대체 중, ADR-134). `category`와 AND로 묶인다. `match`·`exclude`와 섞으면 422. */
                 kind?: string[] | null;
-                /** @description category code 반복 필터. */
+                /** @description category code 반복 필터(옛 계열 — 정확 일치, `match`의 `<kind>:<코드>`로 대체 중, ADR-134). `match`·`exclude`와 섞으면 422. */
                 category?: string[] | null;
+                /** @description 포함 선택자 반복 필터(ADR-134). 선택자 문법은 `<kind>` 또는 `<kind>:<8자리 분류 코드>`다. 코드는 그 분류의 **하위 분류 전체**를 뜻한다(카탈로그 `GET /v1/categories`에 있는 코드, 활성·비활성 모두; 미분류 `00000000`과 카탈로그 밖 코드는 422). 값을 다듬지 않는다(앞뒤 공백도 422). `match`끼리는 **OR**이고 `exclude`가 우선한다. 중복 제거 뒤 최대 16개. 개별 feature 응답과 클러스터 rollup에 같은 술어가 적용된다. 옛 `kind`·`category`와 한 요청에 섞으면 422다. 적용한 선택자는 응답 `meta.feature_match`에 중복 제거·코드포인트 순 정렬한 원문 그대로 되돌린다. */
+                match?: string[] | null;
+                /** @description 제외 선택자 반복 필터(ADR-134). 선택자 문법은 `<kind>` 또는 `<kind>:<8자리 분류 코드>`다. 코드는 그 분류의 **하위 분류 전체**를 뜻한다(카탈로그 `GET /v1/categories`에 있는 코드, 활성·비활성 모두; 미분류 `00000000`과 카탈로그 밖 코드는 422). 값을 다듬지 않는다(앞뒤 공백도 422). 맞는 feature는 `match`와 상관없이 빠진다(제외 우선). `match` 없이 쓰면 "모든 kind − 제외"다. 중복 제거 뒤 최대 16개. 개별 feature 응답과 클러스터 rollup에 같은 술어가 적용된다. */
+                exclude?: string[] | null;
                 /** @description primary provider(소스) 반복 필터. 개별 feature 응답과 클러스터 rollup 응답 모두에 적용된다(미지정 시 술어 단락 — bbox 인덱스 조회 무영향). */
                 provider?: string[] | null;
                 zoom?: number | null;
@@ -21920,7 +22557,7 @@ export interface operations {
                     "application/json": components["schemas"]["FeaturesInBoundsResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description 요청 값 오류 — bbox, 장소 속성, 선택자(`match`·`exclude` 문법·kind·분류 코드·개수·길이 상한, 옛 `kind`·`category`와 혼용). `code`는 `VALIDATION_ERROR`이고 `details`에 사유별 키가 실린다: `invalid_selectors`·`unknown_kinds`·`unknown_categories`(값 목록), 개수 상한 `parameter`(`match`|`exclude`)·`max_items`·`received`, 길이 상한(25자, 원문은 되돌리지 않는다) `parameter`·`max_length`, 혼용 `conflicting_parameters`. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -23359,6 +23996,8 @@ export interface operations {
                 dataset_key?: string[] | null;
                 kind?: string[] | null;
                 category?: string[] | null;
+                /** @description 마지막 채점 판정 반복 필터(예: below_threshold = 후보 규칙 미달만). unjudged는 판정 안 한 행(eligibility null)이다. */
+                eligibility?: ("eligible" | "below_threshold" | "auto_merge_band_excluded" | "feature_ineligible" | "unjudged")[] | null;
                 min_score?: number | null;
                 max_score?: number | null;
                 q?: string | null;

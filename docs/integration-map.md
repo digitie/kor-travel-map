@@ -98,6 +98,11 @@
 ```
 
 - PinVi ↔ kor-travel-map: **HTTP만**(라이브러리 import·공유 DB 없음, ADR-045/PinVi ADR-026).
+- transport·weather가 원천인 **장소 상세 정보**(주유소 등급·이력, 공항 운항·주차, 역 시간표 등)는 PinVi 서버가 원천 서비스의
+  service export에서 직접 읽는다(ADR-135, PinVi ADR-086 — 2026-12-02 소유자 정책). Map은 장소 카탈로그·지도 표면과 원천 조인 키를 낸다.
+- PinVi 탐색 지도 in-bounds 필터는 ADR-134 선택자(`match`·`exclude`, OR·제외 우선)로 옮겨 간다 — Map 응답
+  `meta.feature_match` echo를 PinVi가 집합으로 대조해 다르면 fail closed. 계약·배포 순서(PinVi 재vendor가 쌍 교체보다
+  먼저)는 [`architecture/feature-match-selectors.md`](architecture/feature-match-selectors.md).
 - PinVi admin ops의 현재 계약은 `/v1/ops/datasets`·`/v1/ops/pipeline`이다. 삭제된
   `/v1/ops/dagster/summary`·`/v1/ops/providers*`·`/v1/ops/import-jobs*`는 alias로 부활시키지
   않는다. KTM frontend 전용 BFF secret·trusted CIDR을 PinVi에 공유하거나 넓히지 않으며
@@ -173,7 +178,7 @@
   바뀌면 in-process로 계획을 만들고 전용 feature load job을 RunRequest로 띄운다(큐 `feature_update_requests` 아님).
   재빌드(토큰 동일)는 0건, `data_token` 없음은 Skip, 첫 토큰은 기준선. MOIS 항목은 센서가 내지 않는다(운영자 수동).
   주기·Skip 조건·전이 규칙은 ADR-109 결정 5, 운영은 [`runbooks/geo-release-regeocode.md`](runbooks/geo-release-regeocode.md).
-- **Map → geo·transport가 LAN을 건넌다(2026-10-14~15 이전 실행, ADR-110 proposed — 사실 갱신 절).** 두 피호출자는
+- **Map → geo·transport가 LAN을 건넌다(2026-10-14~15 이전 실행, [종전 ADR-110](architecture/geo-transport-odroid-host-move.md) proposed — 사실 갱신 절).** 두 피호출자는
   odroid에 있고(geo `12501`, transport API gateway `12301` — 위 transport 박스의 포트) 화살표는
   n150 → odroid LAN이며, 피호출자 다운은 RST가 아니라 **timeout**이다 — client timeout은 connect/read로 나뉜다(T-MAP-02):
   connect **4 s**(geo·transport 공통), read·write·pool geo **10 s**·transport **30 s**. 생성 지점은 팩토리
@@ -448,8 +453,9 @@ secret-free receipt SHA-256만 남긴다.
 4-role token, 일반 admin/ops schedule·cancel endpoint, 외부 GraphQL을 재사용하지 않는다.
 `restore`는 Map Dagster daemon을 재기동하기 전에 원래 running instigation만 복원·attest한다.
 정본 상태/입출력/schema/recovery와 isolated rehearsal은
-[`architecture/cache-target-writer-drain.md`](architecture/cache-target-writer-drain.md), 결정은
-ADR-082다.
+[`architecture/cache-target-writer-drain.md`](architecture/cache-target-writer-drain.md)다. 결정의 원문(종전 ADR-082)은
+[`architecture/map-owned-cache-target-writer-drain.md`](architecture/map-owned-cache-target-writer-drain.md)에 2026-12-01 기준
+기록으로 있다.
 
 ### 3.5 C6c cancel-probe Map fixture (T-VN-41F1J, ADR-084)
 
@@ -459,8 +465,9 @@ service API만 호출한다. Map은 해당 ID의 running/no-Dagster-run job과 c
 Manager는 exact `409 PIPELINE_CANCELLATION_UNSAFE`와 cancellation ID를 확인한 뒤 finalize한다.
 `404`, `502`, `503`, timeout, 다른 409는 모두 실패이고, transaction state가 `consumed`이면
 cancel을 다시 보내지 않는다. 세부 상태 전이와 API는
-[`architecture/c6c-cancel-probe-fixture.md`](architecture/c6c-cancel-probe-fixture.md) 및
-ADR-084가 정본이다.
+[`architecture/c6c-cancel-probe-fixture.md`](architecture/c6c-cancel-probe-fixture.md)가 정본이다. 결정의 원문(종전
+ADR-084)은 [`architecture/map-owned-c6c-cancel-probe-fixtures.md`](architecture/map-owned-c6c-cancel-probe-fixtures.md)에
+2026-12-01 기준 기록으로 있다.
 
 ### 3.7 `external_system:*` exact-target scope 레지스트리 (T-C7-SCOPE-REGISTRY)
 
@@ -623,6 +630,9 @@ job(ADR-109, 구현됨)이 큐 run과 겹치면 첫 chunk가 잠금 대기로 `G
 사이에 끼어들 뿐 손상이 없다(둘 다 run-scoped 토큰).
 
 ## Pinvi 미확정 Feature 승인 조정 (ADR-119 / Pinvi #668)
+
+> 결정의 원문(종전 ADR-119)은 [`architecture/feature-command-reconciliation.md`](architecture/feature-command-reconciliation.md)에
+> 2026-12-01 기준 기록으로 있다. 현행 계약은 이 절과 `architecture/rest-api.md` "Feature 명령의 결과 조정" 절이다.
 
 Map #1451은 admin Feature PATCH/DELETE 원장에 한정한 POST /v1/admin/feature-commands/reconcile을 추가한다. 원래 actor/operation/key·입력을 같은 canonical 규칙으로 비교하고 부재를 영구 중단한다. Pinvi는 저장 actor를 현재 인증 actor와 대조하고, aborted를 추측하거나 claim-only/인증 오류/계약 오류에서 dispatch를 비우지 않는다.
 

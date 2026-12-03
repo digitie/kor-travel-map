@@ -24,6 +24,8 @@ type Schemas = components["schemas"];
 export type Meta = Schemas["Meta"];
 export type PageMeta = Schemas["PageMeta"];
 export type ClusterMeta = Schemas["ClusterMeta"];
+// in-bounds 선택자 echo(ADR-134) — 선택자를 보낸 요청에서만 meta에 있다.
+export type FeatureMatchMeta = Schemas["FeatureMatchMeta"];
 
 export type FeatureSummary = Schemas["FeatureSummary"];
 export type FeatureDetail = Schemas["FeatureDetailResponse"];
@@ -41,13 +43,36 @@ export type CategorySummary = Schemas["CategorySummary"];
 export type PlaceAttributesResponse = Schemas["PlaceAttributesResponse"];
 export type PlaceAttributeSummary = Schemas["PlaceAttributeSummary"];
 export type FeatureAttributeView = Schemas["FeatureAttributeView"];
-// ADR-126 place 방문 안내(이용시간·휴무·주차·요금·이미지·무장애·반려동물).
+// ADR-126 place 방문 안내(이용시간·휴무·주차·요금·이미지·무장애·해수욕장).
 export type PlaceVisitorInfo = Schemas["PlaceVisitorInfo"];
 export type PlaceImage = Schemas["PlaceImage"];
 export type ContentLicense = Schemas["ContentLicense"];
+// ADR-126 개정(2026-11-29): 공공누리 유형 미확인 이미지(국가유산, 내부 테스트 단계 한정).
+export type UnverifiedPlaceImage = Schemas["UnverifiedPlaceImage"];
 export type PlaceFee = Schemas["PlaceFee"];
 export type AccessibilityNote = Schemas["AccessibilityNote"];
-export type PetPolicy = Schemas["PetPolicy"];
+// 2026-11-29 — 묶음별 받은 날·낡음(TourAPI 상세). 잘린 칸은 `PlaceVisitorInfo.truncated_fields`.
+export type VisitorInfoFreshness = Schemas["VisitorInfoFreshness"];
+// ADR-131·ADR-133 보조 안내 — `source` 판별 union. 모르는 `source`·`license.kind`의 항목은 그 항목만
+// 표시하지 않는다. 위키백과는 CC BY-SA 4.0(공공누리 아님) — 출처 문구·보여 준 판(`revision_url`)·
+// 라이선스 링크를 함께 보인다.
+export type WikipediaVisitorSupplement = Schemas["WikipediaVisitorSupplement"];
+export type ProviderVisitorSupplement = Schemas["ProviderVisitorSupplement"];
+export type PlaceVisitorSupplement = NonNullable<
+  FeatureDetail["visitor_info_supplements"]
+>[number];
+export type TextContentLicense = Schemas["TextContentLicense"];
+// ADR-129 해수욕장 안내(해양수산부 — `PlaceVisitorInfo.beach`, source `mof_beach`).
+export type BeachProfile = Schemas["BeachProfile"];
+// transport 기준정보 place(공항·철도역·항구)의 kor-travel-transport 조회 키 — `kind` 판별 union.
+// 키는 transport 원래 형식이다(역 `identity_key`는 `|` 유지 — Map 자연키 `::` 형식이 아니다).
+export type AirportTransportRef = Schemas["AirportTransportRef"];
+export type RailStationTransportRef = Schemas["RailStationTransportRef"];
+export type RailStationLineRef = Schemas["RailStationLineRef"];
+export type FerryPortTransportRef = Schemas["FerryPortTransportRef"];
+// 고속도로 휴게소(ADR-136) — transport 휴게소 키와 Map 휴게소 상태 id(`/v1/service/transport/rest-areas/{id}`).
+export type RestAreaTransportRef = Schemas["RestAreaTransportRef"];
+export type PlaceTransportRef = NonNullable<FeatureDetail["transport_ref"]>;
 export type ProviderLastSyncResponse = Schemas["ProviderLastSyncResponse"];
 export type ProvidersFreshnessResponse = Schemas["ProvidersFreshnessResponse"];
 export type BeachPublicView = Schemas["BeachPublicView"];
@@ -87,6 +112,12 @@ type _InBoundsPayload = _Assert<
   _Has<FeaturesInBoundsResponse["data"], "clusters" | "items">
 >;
 type _MetaHasCluster = _Assert<_Has<Meta, "cluster">>;
+type _MetaHasFeatureMatch = _Assert<_Has<Meta, "feature_match">>;
+// 공개 상세의 transport 조회 키 — 역은 노선마다 transport identity key를 싣는다.
+type _DetailHasTransportRef = _Assert<_Has<FeatureDetail, "transport_ref">>;
+type _RailLineHasIdentityKey = _Assert<
+  _Has<RailStationLineRef, "identity_key" | "source" | "line_name">
+>;
 // /v1 경로 표면 — clean cut(ADR-048 #1). rename 시 컴파일 실패.
 type _PathsStable = _Assert<
   _Has<
@@ -131,6 +162,9 @@ export type _SurfaceAssertions = [
   _NearbyHasAttributeCodes,
   _InBoundsPayload,
   _MetaHasCluster,
+  _MetaHasFeatureMatch,
+  _DetailHasTransportRef,
+  _RailLineHasIdentityKey,
   _PathsStable,
   _NoWeatherPaths,
 ];

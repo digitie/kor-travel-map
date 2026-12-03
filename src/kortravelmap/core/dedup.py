@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
 from kortravelmap.core.events import compare_event_occurrences
@@ -41,14 +41,34 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEDUP_MATCH_MODES",
+    "DEDUP_RULE_NAMES",
+    "DEDUP_SCORE_REGRESSION_POINTS",
+    "ROUTE_OVERLAP_REASON_PREFIX",
+    "ROUTE_OVERLAP_RULE",
+    "SAME_NAME_REASON",
+    "DedupAdmissionRule",
     "DedupInput",
     "DedupCandidate",
     "DedupMatch",
     "DedupPoint",
+    "DedupReassessment",
+    "DedupRuleName",
+    "DedupRuleVerdict",
     "find_dedup_candidates",
     "find_sibling_candidates",
+    "reassess_queued_pair",
     "route_overlap_candidate",
 ]
+
+DEDUP_SCORE_REGRESSION_POINTS: Final[float] = 10.0
+"""큐 점수(0~100)가 이만큼 이상 떨어지면 회귀로 본다 — 정합성 F7 WARN과 재채점·refresh upsert의
+``regressions`` metadata가 같은 문턱을 쓴다."""
+
+SAME_NAME_REASON: Final[str] = f"{DedupDecision.MANUAL_REVIEW}:same_name"
+"""점수가 모자라도 정규화 이름이 같아 올린 후보의 ``decision_reason``(#1468)."""
+
+ROUTE_OVERLAP_REASON_PREFIX: Final[str] = f"{DedupDecision.MANUAL_REVIEW}:route_overlap="
+"""선형 겹침으로 올린 후보의 ``decision_reason`` 접두어 — 뒤에 겹침 비율이 붙는다(#1468)."""
 
 DedupMatch = Literal["score", "same_name", "score_or_same_name"]
 """점 후보의 판정 방식(#1468).
@@ -165,7 +185,7 @@ def route_overlap_candidate(
         name_score=round(name_similarity(a.name, b.name), 4),
         spatial_score=round(spatial_similarity(a.coord, b.coord), 4),
         category_score=round(category_similarity({a.category}, {b.category}), 4),
-        reason=f"{DedupDecision.MANUAL_REVIEW}:route_overlap={overlap_ratio:.2f}",
+        reason=f"{ROUTE_OVERLAP_REASON_PREFIX}{overlap_ratio:.2f}",
     )
 
 
@@ -319,7 +339,7 @@ def _score_candidate(
         if not same_name:
             return None
         decision = DedupDecision.MANUAL_REVIEW
-        reason = f"{DedupDecision.MANUAL_REVIEW}:same_name"
+        reason = SAME_NAME_REASON
     if decision == DedupDecision.AUTO_MERGE and occurrence == "unknown":
         decision = DedupDecision.MANUAL_REVIEW
     if decision == DedupDecision.AUTO_MERGE and not include_auto_merge:
@@ -342,14 +362,15 @@ def find_sibling_candidates(
     features: Iterable[DedupInput],
     *,
     include_auto_merge: bool = True,
+    max_distance_m: float | None = None,
+    match: DedupMatch = "score",
 ) -> list[DedupCandidate]:
-    """**같은 집합 내** 중복 후보 (within-set pairwise) — MOIS 자기 sibling.
+    """**같은 집합 내** 중복 후보 (within-set pairwise) — MOIS 자기 sibling·같은 dataset 안 중복.
 
-    하나의 provider/dataset 안에서 같은 실세계 사업장이 2개 슬러그로 중복 등록된
-    경우(예: MOIS ``general_restaurants`` ↔ ``tourist_restaurants``)를 찾는다.
-    ``find_dedup_candidates``가 두 집합 cross-product인 것과 달리, 본 함수는 한
-    집합의 **고유 쌍**(i < j)만 score한다 — self-pair(같은 feature_id)와 대칭
-    중복(b,a)을 제외.
+    하나의 provider/dataset 안에서 같은 실세계 장소가 두 행으로 등록된 경우(예: MOIS
+    ``general_restaurants`` ↔ ``tourist_restaurants``, 표준데이터 도시공원을 두 기관이 다른 번호로
+    실은 행)를 찾는다. ``find_dedup_candidates``가 두 집합 cross-product인 것과 달리, 본 함수는 한
+    집합의 **고유 쌍**만 score한다 — self-pair(같은 feature_id)와 대칭 중복(b,a)을 제외.
 
     Parameters
     ----------
@@ -358,6 +379,11 @@ def find_sibling_candidates(
         ``feature_id``가 중복으로 들어와도 self-pair는 건너뛴다.
     include_auto_merge
         ``auto_merge`` 후보 포함 여부 (기본 True).
+    max_distance_m
+        주어지면 이 거리(m) 안인 쌍만 본다(좌표 격자 blocking — 수천 건 dataset을 O(n²)으로 돌지
+        않는다). 좌표가 없는 feature는 이때 비교하지 않는다. ``match``가 ``score``가 아니면 필수다.
+    match
+        ``DedupMatch`` — :func:`find_dedup_candidates`와 같다.
 
     Returns
     -------
@@ -366,19 +392,192 @@ def find_sibling_candidates(
 
     Notes
     -----
-    O(n²/2). 대규모 dataset은 후속에 blocking(시군구/grid)으로 후보 축소
-    (``find_dedup_candidates`` Notes와 동일).
+    ``max_distance_m``가 없으면 O(n²/2).
     """
+    if match not in DEDUP_MATCH_MODES:
+        raise ValueError(f"dedup match 방식 아님: {match!r}")
+    if max_distance_m is not None and not max_distance_m > 0:
+        raise ValueError("max_distance_m은 0보다 커야 한다")
+    if match != "score" and max_distance_m is None:
+        raise ValueError(f"match={match!r}에는 max_distance_m이 필요하다")
     items = list(features)
     candidates: list[DedupCandidate] = []
-    for i in range(len(items)):
-        a = items[i]
-        for j in range(i + 1, len(items)):
-            b = items[j]
-            if a.feature_id == b.feature_id:
-                continue  # self-pair (중복 입력) 제외
-            cand = _score_candidate(a, b, include_auto_merge=include_auto_merge)
-            if cand is not None:
-                candidates.append(cand)
+    if max_distance_m is None:
+        for i in range(len(items)):
+            a = items[i]
+            for j in range(i + 1, len(items)):
+                b = items[j]
+                if a.feature_id == b.feature_id:
+                    continue  # self-pair (중복 입력) 제외
+                cand = _score_candidate(a, b, include_auto_merge=include_auto_merge, match=match)
+                if cand is not None:
+                    candidates.append(cand)
+    else:
+        order = {id(item): index for index, item in enumerate(items)}
+        grid = _CoordGrid(items, max_distance_m)
+        for a in items:
+            if a.coord is None:
+                continue
+            for b in grid.near(a.coord):
+                # 고유 쌍만 — 입력 순서가 앞선 쪽이 a다(대칭 중복·self-pair 제외).
+                if order[id(b)] <= order[id(a)] or a.feature_id == b.feature_id:
+                    continue
+                cand = _score_candidate(a, b, include_auto_merge=include_auto_merge, match=match)
+                if cand is not None:
+                    candidates.append(cand)
     candidates.sort(key=lambda c: c.score, reverse=True)
     return candidates
+
+
+DedupRuleName = Literal["score", "same_name", "score_or_same_name", "route_overlap"]
+"""큐 행이 올라온 진입 규칙(``ops.dedup_review_queue.match_rule``, alembic 468).
+
+점 후보는 refresh 쌍 설정의 ``DedupMatch`` 그대로(``score``·``same_name``·``score_or_same_name``),
+선형 겹침 후보는 ``route_overlap``이다."""
+
+DEDUP_RULE_NAMES: Final[frozenset[str]] = frozenset(
+    {"score", "same_name", "score_or_same_name", "route_overlap"}
+)
+
+
+@dataclass(frozen=True)
+class DedupAdmissionRule:
+    """후보를 큐에 올린 scope 규칙 — upsert가 행에 남기고 재채점이 그대로 다시 적용한다.
+
+    ``match``·``max_distance_m``·``include_auto_merge``는 refresh 쌍 설정
+    (``find_dedup_candidates``의 같은 이름 인자)과 같은 뜻이다. ``route_overlap``은 선 geometry
+    규칙이라 반경·밴드 인자를 갖지 않는다(``ck_dedup_review_queue_ck_dedup_admission_rule``).
+    """
+
+    match: DedupRuleName = "score"
+    max_distance_m: float | None = None
+    include_auto_merge: bool = True
+
+    def __post_init__(self) -> None:
+        if self.match not in DEDUP_RULE_NAMES:
+            raise ValueError(f"dedup 진입 규칙 아님: {self.match!r}")
+        if self.max_distance_m is not None and not self.max_distance_m > 0:
+            raise ValueError("max_distance_m은 0보다 커야 한다")
+        if self.match == "route_overlap" and self.max_distance_m is not None:
+            raise ValueError("route_overlap 규칙은 반경을 갖지 않는다")
+        if self.match in ("same_name", "score_or_same_name") and self.max_distance_m is None:
+            # find_dedup_candidates와 같은 제약 — 반경 없는 이름 규칙은 전국 동명 쌍이 된다.
+            raise ValueError(f"match={self.match!r}에는 max_distance_m이 필요하다")
+
+
+ROUTE_OVERLAP_RULE: Final[DedupAdmissionRule] = DedupAdmissionRule(match="route_overlap")
+"""선형 겹침 후보(``route_overlap_candidate``)의 진입 규칙."""
+
+
+DedupRuleVerdict = Literal["eligible", "below_threshold", "auto_merge_band_excluded"]
+"""큐 행 1쌍이 지금 데이터로 그 행의 진입 규칙을 만족하는가(``DedupReassessment.verdict``).
+
+- ``eligible`` — 만족한다.
+- ``below_threshold`` — 미달이다: 점수 문턱 아래(이름 규칙도 없음), 이름 규칙 행인데 이름이 달라짐,
+  반경 밖(또는 반경 규칙인데 좌표가 없음), 종류가 달라짐, 행사 회차가 다름이 증명됨.
+- ``auto_merge_band_excluded`` — 점수가 자동 병합 밴드(``THRESHOLD_AUTO`` 이상)로 올랐는데 그 행의
+  규칙이 ``include_auto_merge=False``라 그 규칙으로는 큐에 오르지 않는다. 미달이 아니라 **강한
+  중복**이다 — ``below_threshold``와 섞으면 "대개 거절" 안내가 강한 중복을 거절로 이끈다(#1591 N3).
+"""
+
+
+@dataclass(frozen=True)
+class DedupReassessment:
+    """큐에 이미 있는 후보 1쌍을 **지금** 데이터로 다시 매긴 결과(2026-11-30).
+
+    점수 성분은 후보를 만들 때와 같은 식(``score_pair``·성분 함수, 소수 넷째 자리)이다.
+    ``verdict``는 그 쌍이 지금도 그 행의 진입 규칙(``DedupAdmissionRule``)을 만족하는가다
+    (``DedupRuleVerdict``). ``eligible``일 때만 ``decision_reason``이 지금 규칙의 제안이다
+    (``auto_merge``가 수동 검토 밴드로 내려왔으면 ``manual_review``) — 그 밖에는 ``None``이고
+    호출자는 큐의 기존 값을 둔다.
+
+    ``verdict``가 ``None``이면 판정할 수 없다. 선형 겹침 규칙은 선 geometry로 올라왔고 점 두 개로는
+    다시 볼 수 없다. 진입 규칙 기록이 없는 행(468 이전)은 가장 너그러운 해석에서도 미달일 때만
+    ``below_threshold``다.
+    """
+
+    score: float
+    name_score: float
+    spatial_score: float
+    category_score: float
+    verdict: DedupRuleVerdict | None
+    decision_reason: str | None
+
+
+#: 진입 규칙 기록이 없는 행(468 이전)에 쓰는 가장 너그러운 해석 — 이 해석에서도 미달이면 어떤
+#: scope 규칙에서도 미달이다(반경·밴드는 더 좁힐 뿐이다). 통과하면 판정하지 않는다(``None``).
+_PERMISSIVE_RULE: Final[DedupAdmissionRule] = DedupAdmissionRule(
+    match="score_or_same_name", max_distance_m=math.inf
+)
+
+
+def _meets_rule(a: DedupInput, b: DedupInput, rule: DedupAdmissionRule) -> DedupCandidate | None:
+    """refresh가 이 규칙으로 이 쌍을 다시 내보낼까 — 내보내면 그 후보, 아니면 ``None``."""
+    radius = rule.max_distance_m
+    # find_dedup_candidates의 반경 경로와 같다 — 좌표가 없는 Feature는 비교하지 않고, 거리는
+    # 격자 이웃 판정과 같은 haversine으로 잰다.
+    if (
+        radius is not None
+        and not math.isinf(radius)
+        and (a.coord is None or b.coord is None or haversine_meters(a.coord, b.coord) > radius)
+    ):
+        return None
+    match: DedupMatch = "score" if rule.match == "route_overlap" else rule.match
+    return _score_candidate(a, b, include_auto_merge=rule.include_auto_merge, match=match)
+
+
+def _excluded_only_by_auto_merge_band(
+    a: DedupInput, b: DedupInput, rule: DedupAdmissionRule | None
+) -> bool:
+    """규칙이 자동 병합 밴드를 빼서만 미달인가 — 밴드를 넣으면 ``auto_merge`` 후보가 된다."""
+    if rule is None or rule.include_auto_merge:
+        return False
+    widened = _meets_rule(a, b, replace(rule, include_auto_merge=True))
+    return widened is not None and widened.decision == DedupDecision.AUTO_MERGE
+
+
+def reassess_queued_pair(
+    a: DedupInput, b: DedupInput, *, rule: DedupAdmissionRule | None
+) -> DedupReassessment:
+    """큐 행 1쌍을 현재 Feature 값으로 다시 매긴다 — refresh가 다시 내보내지 않은 pending 행용.
+
+    판정은 그 행이 올라온 진입 규칙을 그대로 다시 적용한다: refresh 후보 생성
+    (``find_dedup_candidates`` → ``_score_candidate``)과 같은 ``match``·같은 반경(haversine)·같은
+    ``include_auto_merge``다. refresh와 다른 것은 **scope**(어느 provider·dataset·범주 쌍인가)
+    하나다 — 재채점은 이 쌍이 아직 그 scope 안에 있는지 보지 않는다. scope 밖으로 나간 쌍도
+    두 Feature가 여전히 dedup 대상이면 관리자가 판정할 중복 후보이기 때문이다(그래서 닫지 않는다).
+
+    ``rule``이 ``None``이면(진입 규칙 기록 전 행) ``_PERMISSIVE_RULE``로 미달만 가린다.
+    """
+    verdict: DedupRuleVerdict | None
+    suggestion: str | None = None
+    if rule is not None and rule.match == "route_overlap":
+        verdict = None
+    else:
+        candidate = _meets_rule(a, b, rule or _PERMISSIVE_RULE)
+        if candidate is not None:
+            if rule is None:
+                verdict = None
+            else:
+                verdict = "eligible"
+                suggestion = candidate.reason or candidate.decision
+        elif _excluded_only_by_auto_merge_band(a, b, rule):
+            verdict = "auto_merge_band_excluded"
+        else:
+            verdict = "below_threshold"
+    score = score_pair(
+        name_a=a.name,
+        name_b=b.name,
+        coord_a=a.coord,
+        coord_b=b.coord,
+        cat_a={a.category},
+        cat_b={b.category},
+    )
+    return DedupReassessment(
+        score=round(score, 4),
+        name_score=round(name_similarity(a.name, b.name), 4),
+        spatial_score=round(spatial_similarity(a.coord, b.coord), 4),
+        category_score=round(category_similarity({a.category}, {b.category}), 4),
+        verdict=verdict,
+        decision_reason=suggestion,
+    )

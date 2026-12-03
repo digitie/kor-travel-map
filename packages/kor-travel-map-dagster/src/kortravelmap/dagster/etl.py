@@ -39,13 +39,15 @@ if TYPE_CHECKING:
         AsyncIterator,
         Awaitable,
         Callable,
+        Collection,
         Mapping,
         Sequence,
     )
 
     from kortravelmap.client import AsyncKorTravelMapClient
+    from kortravelmap.core.snapshot_shrink import SnapshotShrinkGuard
     from kortravelmap.dto import FeatureBundle
-    from kortravelmap.infra.feature_repo import FeatureLoadResult
+    from kortravelmap.infra.feature_repo import FeatureLoadResult, SupersededSourceEntities
 
     from dagster import AssetExecutionContext
 
@@ -162,6 +164,17 @@ class DagsterFeatureLoadResult:
         }
         if any(geo_counts.values()):
             metadata.update(geo_counts)
+        if self.load.superseded_retired:
+            metadata["superseded_retired"] = self.load.superseded_retired
+        # 대표 원천만 base를 쓴다(ADR-133) — 보조 관측으로 간 쓰기와 적재 끝 재투영 drain 결과.
+        representative_counts = {
+            "secondary_observed": self.load.secondary_observed,
+            "base_reprojected": self.load.base_reprojected,
+            "base_reprojection_skipped": self.load.base_reprojection_skipped,
+            "base_reprojection_failed": self.load.base_reprojection_failed,
+        }
+        if any(representative_counts.values()):
+            metadata.update(representative_counts)
         if not self.feature_ids_complete:
             metadata["feature_ids_truncated"] = True
         return metadata
@@ -336,6 +349,9 @@ async def load_feature_bundles_for_dagster(
     authoritative_snapshot_complete: bool = False,
     source_entity_type: str | None = None,
     retire_absent_from_snapshot: bool = False,
+    superseded: SupersededSourceEntities | None = None,
+    retained_source_entity_ids: Collection[str] = (),
+    absent_retire_guard: SnapshotShrinkGuard | None = None,
     chunk_size: int = FEATURE_LOAD_CHUNK_SIZE,
     load_all: Callable[
         [Sequence[FeatureBundle], GeoLoadContext | None], Awaitable[FeatureLoadResult]
@@ -352,6 +368,10 @@ async def load_feature_bundles_for_dagster(
     ``empty_reverse_ratio``는 run 빈 답 가드의 문턱을 dataset이 바꿀 때만 준다(None이면
     settings 값). 행 단위로 법정동이 없을 수밖에 없어 drop을 고른 dataset이 쓴다(#1450).
 
+    ``retained_source_entity_ids``는 원천 snapshot에 있었지만 이번에 bundle로 만들지 못한 entity다
+    (두루누비 GPX 일시 실패 등) — 주소 검증 drop과 같이 부재 은퇴에서 뺀다(기존 Feature 유지).
+    ``absent_retire_guard``는 부재 은퇴 급감 가드다(ADR-130 결정 3, 같은 transaction에서 되감는다).
+
     ``strict_address``(모드 ``strict``/``drop``/``off``, bool 하위호환)는
     error-severity 검증 이슈 처리 정책을 정한다 — ``strict``는 run 실패,
     ``drop``은 해당 row만 제외 + 메타데이터 기록, ``off``는 전부 적재 (#376).
@@ -362,6 +382,17 @@ async def load_feature_bundles_for_dagster(
     """
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
+    if superseded is not None and not (
+        authoritative_snapshot_complete and retire_absent_from_snapshot and load_all is None
+    ):
+        # 대신하는 단위의 은퇴는 snapshot 적재·seal과 한 transaction이어야만 뜻이 있다(ADR-128).
+        raise ValueError("superseded는 authoritative snapshot 부재 은퇴 적재에서만 쓴다")
+    if (retained_source_entity_ids or absent_retire_guard is not None) and not (
+        authoritative_snapshot_complete and retire_absent_from_snapshot and load_all is None
+    ):
+        raise ValueError(
+            "retained_source_entity_ids·absent_retire_guard는 snapshot 부재 은퇴 적재에서만 쓴다"
+        )
 
     mode = _normalize_address_validation_mode(strict_address)
     source_observations = len(bundles)
@@ -467,8 +498,17 @@ async def load_feature_bundles_for_dagster(
                 dataset_key=dataset_key,
                 source_entity_type=source_entity_type,
                 retire_absent_from_snapshot=True,
-                retained_source_entity_ids=dropped_source_entity_ids,
+                retained_source_entity_ids=dropped_source_entity_ids
+                | frozenset(retained_source_entity_ids),
+                absent_retire_guard=absent_retire_guard,
                 geo=geo_load,
+                # 같은 transaction에서 seal 전에 은퇴시킨다 — 따로 commit하면 seal이 어긋난다.
+                # drop으로 싣지 못한 코스의 구간은 대신할 코스가 없으니 빼고 넘긴다(ADR-128).
+                superseded=(
+                    None
+                    if superseded is None
+                    else superseded.without(dropped_source_entity_ids)
+                ),
             )
         else:
             load = await client.load_feature_bundles(

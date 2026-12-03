@@ -1,19 +1,27 @@
 """kor-travel-map 소유 provider Feature 적재 Dagster asset."""
 
 import inspect
+from collections import Counter
 from collections.abc import (
     AsyncIterable,
     AsyncIterator,
     Awaitable,
     Callable,
+    Collection,
     Iterable,
     Mapping,
     Sequence,
 )
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Final, TypedDict, cast
+from functools import partial
+from typing import TYPE_CHECKING, Any, Final, Literal, TypedDict, cast
 
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
+from kortravelmap.core.snapshot_shrink import (
+    DEFAULT_SNAPSHOT_SHRINK_GUARD,
+    SnapshotShrinkGuard,
+    SnapshotShrinkRefused,
+)
 from kortravelmap.core.venue_match import (
     VenueCandidate,
     VenueMatch,
@@ -31,6 +39,7 @@ from kortravelmap.infra.feature_repo import (
     FeatureLoadResult,
     NoticeFeatureLoadResult,
     NoticeReconcileResult,
+    SupersededSourceEntities,
 )
 from kortravelmap.infra.integrity_violation_repo import (
     IntegrityObservationReceipt as DurableIntegrityObservationReceipt,
@@ -79,6 +88,8 @@ from kortravelmap.providers.kor_travel_transport import (
 )
 from kortravelmap.providers.krairport import airports_to_bundles
 from kortravelmap.providers.krex import (
+    REST_AREA_SOURCE_ENTITY_TYPE,
+    plan_rest_area_identity_renames,
     rest_areas_to_bundles,
 )
 from kortravelmap.providers.krforest import (
@@ -97,10 +108,13 @@ from kortravelmap.providers.krforest import (
     KRFOREST_PROVIDER_NAME,
     MOUNTAIN_TRAIL_COURSE_ENTITY_TYPE,
     MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
+    RECREATION_FOREST_ENTITY_TYPE,
     arboretums_to_bundles,
     dulle_trails_to_bundles,
     mountain_trail_courses_to_bundles,
+    mountain_trail_segment_source_ids,
     recreation_forests_to_bundles,
+    select_recreation_forest_rows,
 )
 from kortravelmap.providers.krforest_safety import (
     LANDSLIDE_FORECAST_DATASET_KEY as KRFOREST_LANDSLIDE_FORECAST_DATASET_KEY,
@@ -137,17 +151,36 @@ from kortravelmap.providers.opinet import (
     stations_to_bundles,
 )
 from kortravelmap.providers.standard_data import (
+    CITY_PARK_ENTITY_TYPE,
+    DATASET_KEY_CITY_PARKS,
     DATASET_KEY_MUSEUMS,
     DATASET_KEY_PARKING_LOTS,
+    DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
     DATASET_KEY_SPECIAL_STREETS,
     DATASET_KEY_TOURIST_ATTRACTIONS,
     DATASET_KEY_TRADITIONAL_MARKETS,
+    RURAL_EXPERIENCE_VILLAGE_ENTITY_TYPE,
     STANDARD_DATA_PROVIDER_NAME,
+    StandardRowSelection,
+    city_parks_to_bundles,
     museums_to_bundles,
     parking_lots_to_bundles,
+    rural_experience_villages_to_bundles,
+    select_city_park_rows,
+    select_rural_experience_village_rows,
     special_streets_to_bundles,
     tourist_attractions_to_bundles,
     traditional_markets_to_bundles,
+)
+from kortravelmap.providers.tourapi_durunubi import (
+    DATASET_KEY_TOURAPI_DURUNUBI_COURSES,
+    DURUNUBI_COURSE_ENTITY_TYPE,
+    durunubi_courses_to_bundles,
+)
+from kortravelmap.providers.tourapi_gocamping import (
+    DATASET_KEY_TOURAPI_GOCAMPING,
+    GOCAMPING_ENTITY_TYPE,
+    gocamping_sites_to_bundles,
 )
 from kortravelmap.providers.transport_reference_places import (
     ferry_ports_to_bundles,
@@ -170,7 +203,15 @@ from kortravelmap.providers.visitkorea_attractions import (
 )
 from kortravelmap.settings import KorTravelMapSettings
 
-from dagster import AssetExecutionContext, Backoff, Failure, Jitter, RetryPolicy, asset
+from dagster import (
+    AssetExecutionContext,
+    Backoff,
+    DagsterInstance,
+    Failure,
+    Jitter,
+    RetryPolicy,
+    asset,
+)
 
 from .etl import (
     _DATASET_LOSS_DROP_RATIO,
@@ -189,19 +230,29 @@ from .feature_operation_tracking import (
 from .geo_reuse import transform_reusing_stored_geo
 from .mois_chunked_load import MoisLoadPlan, load_mois_license_records_chunked
 from .provider_fetchers import (
+    KRHERITAGE_DETAIL_FAILURE_MAX,
+    KrHeritageDetailOutage,
+    KrHeritageDetailUnavailable,
+    fetch_tourapi_durunubi_courses,
+    fetch_tourapi_gocamping_sites,
     fetch_visitkorea_attraction_details,
     fetch_visitkorea_detail_ops,
     fetch_visitkorea_service_members,
+    krheritage_detail_failures_mostly_transient,
 )
+from .quota_exhaustion import quota_exhaustion_cause
 from .source_replay import (
     apply_replay_provenance,
     ensure_replay_complete,
     is_replay,
     prefetch_replay,
 )
+from .standard_snapshot_guards import guard_snapshot_retirement, refuse_geocode_storm
 
 if TYPE_CHECKING:
     from kortravelmap.client import AsyncKorTravelMapClient
+
+    from dagster._core.storage.daemon_cursor import DaemonCursorStorage
 
     from .resources import GeoDatasetHandle
 
@@ -327,7 +378,12 @@ async def feature_place_transport_fuel_stations(
 async def run_feature_place_transport_rest_areas(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """고속도로 휴게소(transport export)를 place Feature로 적재한다."""
+    """고속도로 휴게소(transport export)를 place Feature로 적재한다.
+
+    ADR-136: 자연키가 ``이름::::`` → ``이름::노선::방향``으로 한 번 바뀌는 적재는 옛 Feature를
+    퇴역시키고 새 Feature를 만든다(PG 정체를 옮기는 장치가 없다). 그 짝을 적재 전에 WARNING으로
+    남긴다 — 소비자(PinVi) 재매핑과 운영 확인이 쓴다(``docs/etl/rest-area-fuel-link.md`` §5).
+    """
     records = await _record_list(context, "transport_rest_areas")
     fetched_at = await _fetched_at(context)
     bundles = await _transform_reusing_geo(
@@ -337,12 +393,33 @@ async def run_feature_place_transport_rest_areas(
         fetched_at=fetched_at,
         reverse_geocoder=_reverse_geocoder(context),
     )
+    renames, ambiguous = plan_rest_area_identity_renames(
+        await _current_source_entity_ids(
+            context, KOR_TRAVEL_TRANSPORT_PROVIDER_NAME, DATASET_KEY_REST_AREAS
+        ),
+        (bundle.source_record.source_entity_id for bundle in bundles),
+    )
+    if renames or ambiguous:
+        context.log.warning(
+            "휴게소 정체 변화(ADR-136): %d곳이 새 자연키로 다시 만들어지고 옛 Feature는 퇴역한다. "
+            "모호 %d곳. 짝(옛 → 새): %s; 모호: %s",
+            len(renames),
+            len(ambiguous),
+            "; ".join(f"{old} -> {new}" for old, new in sorted(renames.items())),
+            ", ".join(ambiguous) or "-",
+        )
     return await _load(
         context,
         provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
         dataset_key=DATASET_KEY_REST_AREAS,
         bundles=bundles,
         authoritative_snapshot_complete=True,
+        # ADR-136: transport가 뺀 휴게소와 키가 바뀐 옛 휴게소(이름::::)는 이 완전 snapshot에
+        # 없으므로 퇴역한다(철도역·항구와 같다). 급감 가드는 두지 않는다 — 한 번의 키 변화는
+        # 옛 215를 모두 퇴역시키고 새 215를 만드는 정상 경로다(transport 쪽 0건·급감 보호는
+        # export가 한다).
+        source_entity_type=REST_AREA_SOURCE_ENTITY_TYPE,
+        retire_absent_from_snapshot=True,
         geo_applied=GeoApplied(reverse=True, geocode=False),
     )
 
@@ -458,11 +535,143 @@ async def feature_place_transport_ferry_ports(
     return await run_tracked_feature_asset(context, run_feature_place_transport_ferry_ports)
 
 
+#: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 상한 — 비율(2%). 절대 수
+#: (:data:`~.provider_fetchers.KRHERITAGE_DETAIL_FAILURE_MAX`, 50)는 fetcher의 조기 중단도 같은
+#: 값을 써서 provider_fetchers에 둔다.
+KRHERITAGE_DETAIL_FAILURE_RATIO: Final = 0.02
+
+
+def krheritage_detail_failure_limit(total: int) -> int:
+    """상세 실패로 이번 run에서 빼도 되는 장소 수 — ``min(50, floor(2% × 전체))``.
+
+    원천 형식 변경은 **모든** 상세를 실패시키므로 어느 상한이든 넘는다. 일시 장애·개별 기형
+    응답은 드물다 — 운영 run(상한 5,000, 실제 4,000건 안팎)에서 2%는 80건인데, 그만큼의 장소가
+    갱신되지 않는 것은 이미 사고라 절대 상한 50으로 묶는다. **50건 미만인 run(시험·수동 범위)은
+    상한이 0이다** — 상세 하나만 실패해도 멈춘다(의도: 작은 run은 일부를 빼고 성공할 이유가 없다).
+    """
+
+    return min(KRHERITAGE_DETAIL_FAILURE_MAX, int(total * KRHERITAGE_DETAIL_FAILURE_RATIO))
+
+
+def _krheritage_detail_failure_kinds(
+    failed: Sequence[KrHeritageDetailUnavailable],
+) -> dict[str, int]:
+    return dict(sorted(Counter(record.failure_kind for record in failed).items()))
+
+
+def _krheritage_detail_failure_metadata(
+    failed: Sequence[KrHeritageDetailUnavailable],
+) -> dict[str, Any]:
+    kinds = _krheritage_detail_failure_kinds(failed)
+    return {
+        "krheritage_detail_unavailable_count": len(failed),
+        "krheritage_detail_unavailable_transient_count": sum(1 for r in failed if r.transient),
+        "krheritage_detail_unavailable_kinds": ", ".join(f"{k}={v}" for k, v in kinds.items()),
+        "krheritage_detail_unavailable_keys": [r.source_entity_id for r in failed[:20]],
+    }
+
+
+def _krheritage_detail_failure(
+    head: str,
+    failed: Sequence[KrHeritageDetailUnavailable],
+    metadata: dict[str, Any],
+) -> Failure:
+    """상세 실패가 너무 많을 때의 :class:`Failure` — 상한 초과와 fetcher 조기 중단이 같이 쓴다.
+
+    실패의 과반이 재시도를 다 쓴 **일시** 장애(네트워크·5xx)면 원천 장애로 보고 step 재시도를
+    남긴다(``allow_retries=True``). 그 밖(형식 변경·파싱·검증이 과반)은 같은 응답을 다시 받아도
+    같으므로 재시도 없이 실패한다.
+    """
+
+    mostly_transient = krheritage_detail_failures_mostly_transient(failed)
+    transient = sum(1 for record in failed if record.transient)
+    return Failure(
+        description=(
+            head
+            + (
+                f"대부분({transient}건) 재시도를 다 쓴 일시 장애라 원천 장애로 보고 step "
+                "재시도를 남긴다. "
+                if mostly_transient
+                else "형식 변경·파싱 실패가 대부분이라 재시도 없이 적재하지 않는다. "
+            )
+            + f"실패 종류: {_krheritage_detail_failure_kinds(failed)}"
+        ),
+        metadata=metadata,
+        allow_retries=mostly_transient,
+    )
+
+
+def _krheritage_detail_outage_failure(outage: KrHeritageDetailOutage) -> Failure:
+    """fetcher 조기 중단(원천 전체 장애)을 상한 초과와 같은 분류의 :class:`Failure`로 바꾼다."""
+
+    metadata = _krheritage_detail_failure_metadata(outage.failed)
+    # run의 실제 상한(min(50, 2%))이 아니다 — 전체 수를 모른 채 멈춘 fetcher의 고정 문턱이다.
+    metadata["krheritage_detail_abort_threshold"] = KRHERITAGE_DETAIL_FAILURE_MAX
+    metadata["krheritage_detail_attempted_before_abort"] = outage.attempted
+    return _krheritage_detail_failure(
+        f"국가유산 상세를 {outage.attempted}건 부른 시점에 {len(outage.failed)}건을 받지 못해 "
+        f"절대 상한({KRHERITAGE_DETAIL_FAILURE_MAX})을 넘었다 — fetch를 멈췄다 — ",
+        outage.failed,
+        metadata,
+    )
+
+
+def _split_krheritage_detail_failures(
+    context: AssetExecutionContext, records: Sequence[Any]
+) -> tuple[list[Any], list[KrHeritageDetailUnavailable]]:
+    """상세 실패 표식을 걸러 내고(싣지 않는다 — 기존 Feature 유지) 수·종류를 알린다.
+
+    ``(적재할 record, 실패 표식)``을 돌려준다. 상한을 넘으면 적재 전에 실패한다 — 분류는
+    :func:`_krheritage_detail_failure`.
+    """
+
+    failed = [record for record in records if isinstance(record, KrHeritageDetailUnavailable)]
+    if not failed:
+        return list(records), []
+    kept = [record for record in records if not isinstance(record, KrHeritageDetailUnavailable)]
+    limit = krheritage_detail_failure_limit(len(records))
+    metadata = _krheritage_detail_failure_metadata(failed)
+    metadata["krheritage_detail_unavailable_limit"] = limit
+    if len(failed) > limit:
+        raise _krheritage_detail_failure(
+            f"국가유산 상세 {len(records)}건 중 {len(failed)}건을 받지 못했다(상한 {limit}) — ",
+            failed,
+            metadata,
+        )
+    context.log.warning(
+        f"국가유산 상세 {len(failed)}건을 받지 못해 이번 run에서 싣지 않는다 — 기존 Feature는 "
+        f"그대로 둔다(상한 {limit}, 일시 장애 "
+        f"{metadata['krheritage_detail_unavailable_transient_count']}건). "
+        f"실패 종류: {_krheritage_detail_failure_kinds(failed)}"
+    )
+    _add_output_metadata(context, metadata)
+    return kept, failed
+
+
 async def run_feature_place_krheritage_items(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """국가유산 item record를 place/area Feature로 적재한다."""
-    records = await _record_list(context, "krheritage_items")
+    """국가유산 item record를 place/area Feature로 적재한다.
+
+    상세를 받지 못한 장소(:class:`~.provider_fetchers.KrHeritageDetailUnavailable`)는 이번 run에서
+    **싣지 않는다** — 목록 행으로 실으면 ``feature_id``(법정동 포함)가 바뀔 수 있다. 이 적재는
+    부재 은퇴를 하지 않으므로(``retire_geometryless_areas``만) 기존 Feature는 그대로 남는다. 그 수가
+    :func:`krheritage_detail_failure_limit`을 넘으면 적재 전에 실패한다. 건수·종류는 output
+    metadata와 ``context.log``에 남는다. fetcher가 누적 실패 절대 상한(50) 초과로 일찍 멈추면
+    (:class:`~.provider_fetchers.KrHeritageDetailOutage`) 같은 분류의 :class:`Failure`로 바꾼다.
+    """
+    try:
+        raw_records = await _record_list(context, "krheritage_items")
+    except KrHeritageDetailOutage as outage:
+        raise _krheritage_detail_outage_failure(outage) from outage
+    records, failed = _split_krheritage_detail_failures(context, raw_records)
+    # 상세 실패 장소는 snapshot에 있었지만 싣지 못한 entity다. 지금은 부재 은퇴를 하지 않아 이 값이
+    # 쓰이지 않지만, 누가 부재 은퇴를 켜면 이 장소들이 일시 실패 한 번에 은퇴된다 — 은퇴 방식과
+    # 무관하게 항상 넘겨 그 함정을 미리 닫는다. 이것만으로 부재 은퇴가 안전해지지는 않는다 — 켜려면
+    # (1) ``absent_retire_guard``(급감 가드), (2) ``krheritage_max_items_per_run`` 절단 시 은퇴 대신
+    # 실패(잘린 꼬리가 부재로 보인다), (3) 주소 검증 drop entity도 유지 집합에 넣기(``load_all``
+    # 경로는 etl이 넘기지 않는다), (4) ``retire_geometryless_areas``를 잃는 대가 처리가 먼저다.
+    retained = frozenset(record.source_entity_id for record in failed)
     fetched_at = await _fetched_at(context)
     bundles = await _transform_reusing_geo(
         context,
@@ -471,6 +680,9 @@ async def run_feature_place_krheritage_items(
         fetched_at=fetched_at,
         reverse_geocoder=_reverse_geocoder(context),
         address_geocoder=_address_geocoder(context),
+        # 유형 미확인 이미지(ADR-126 개정 2026-11-29, 내부 테스트 단계 한정). 끄면 이번 적재가
+        # 저장값의 ``unverified_images``도 지운다(facility_info를 새로 쓴다).
+        include_unverified_images=KorTravelMapSettings().allow_unverified_heritage_images,
     )
     client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
     retired = 0
@@ -486,6 +698,7 @@ async def run_feature_place_krheritage_items(
             dataset_key=KRHERITAGE_DATASET_KEY,
             source_entity_type="heritage",
             retire_geometryless_areas=True,
+            retained_source_entity_ids=retained,
             geo=geo,
         )
         return load
@@ -782,15 +995,21 @@ async def run_feature_geometry_knps_records(
             authoritative_snapshot_complete=True,
             source_entity_type=KNPS_TRAIL_COURSE_ENTITY_TYPE,
             retire_absent_from_snapshot=True,
+            superseded=SupersededSourceEntities(
+                source_entity_type=KNPS_TRAIL_SEGMENT_ENTITY_TYPE,
+                by_superseding_entity_id=_course_segment_map(course_bundles),
+                present_source_entity_ids=(
+                    frozenset(str(record.source_id) for record in records) | covered
+                ),
+            ),
             record_sync_state=False,
             geo_applied=GeoApplied(reverse=True, geocode=False),
             address_failure_mode=spec.address_failure_mode,
         )
-        return await _retire_covered_segments_and_record_sync(
+        return await _record_course_sync(
             context,
             provider=KNPS_PROVIDER_NAME,
             dataset_key=dataset_key,
-            segment_entity_type=KNPS_TRAIL_SEGMENT_ENTITY_TYPE,
             covered=covered,
             source_segment_count=len(records),
             course_count=len(course_bundles),
@@ -851,24 +1070,59 @@ async def feature_geometry_knps_records(
 async def run_feature_place_krforest_recreation_forests(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """전국자연휴양림 record를 place Feature로 적재한다(ADR-034 8단계)."""
+    """전국휴양림표준데이터 공개 파일 snapshot 전량 → 휴양림 place, 부재 은퇴(ADR-034 8단계).
+
+    원천은 서비스키 없는 포털 공개 파일(15013111, 186행)이고 fetcher가 선언 건수와 받은 행 수가
+    같은 snapshot만 내준다. 행 선택(도청 재등록·같은 키)은 전량을 봐야 하므로 batch로 나누지 않는다.
+
+    1. 0행이면 멈춘다.
+    2. 변환(:func:`recreation_forests_to_bundles` — 선택 포함)이 0건이면 멈춘다.
+    3. 직전 활성 entity 대비 부재 비율이 상한을 넘으면 은퇴·적재 없이 멈춘다. 이번 선택이 이유를
+       아는 부재(옛 시도 이름·운영 상태 표기로 만든 옛 키, 도청 재등록으로 거른 행의 키)는 세지 않고
+       metadata ``retire_guard_explained_absent*``에 따로 남는다.
+    4. 한 transaction으로 적재·부재 은퇴·봉인 — 키가 바뀐 옛 feature와 거른 행의 feature가 내려간다.
+    """
+    label = "전국휴양림표준데이터"
     fetched_at = await _fetched_at(context)
-
-    async def _bundle_batches() -> AsyncIterator[Sequence[Any]]:
-        async for records in _record_batches(
-            context, "krforest_recreation_forests", batch_size=100
-        ):
-            yield await _transform_reusing_geo(
-                context,
-                recreation_forests_to_bundles,
-                records, fetched_at=fetched_at, reverse_geocoder=_reverse_geocoder(context)
+    records = await _record_list(context, "krforest_recreation_forests")
+    if not records:
+        raise Failure(
+            description=(
+                f"{label} snapshot이 0행이다 — 기존 휴양림을 전부 은퇴시키지 않도록 적재를 멈춘다"
+                "(포털 공개 파일 상태를 확인할 것)."
             )
-
-    return await _load_snapshot_batches(
+        )
+    selection = select_recreation_forest_rows(records)
+    bundles = await _transform_reusing_geo(
+        context,
+        recreation_forests_to_bundles,
+        records,
+        fetched_at=fetched_at,
+        reverse_geocoder=_reverse_geocoder(context),
+    )
+    _refuse_empty_conversion(bundles, records, replay=False, label=label)
+    metadata: dict[str, object] = dict(selection.as_metadata())
+    check = await guard_snapshot_retirement(
+        _resource_object(context, "kor_travel_map_client", default=None),
+        provider=KRFOREST_PROVIDER_NAME,
+        dataset_key=KRFOREST_RECREATION_FORESTS_DATASET_KEY,
+        bundles=bundles,
+        max_absent_ratio=KorTravelMapSettings().standard_retire_max_absent_ratio,
+        label=label,
+        env_name=_STANDARD_RETIRE_RATIO_ENV,
+        explains_absent=selection.explains_absent,
+    )
+    metadata.update(check.as_metadata())
+    # silent cap 금지 — 거른 행(도청 재등록·같은 키)과 가드 값을 드러낸다.
+    _add_output_metadata(context, metadata)
+    return await _load(
         context,
         provider=KRFOREST_PROVIDER_NAME,
         dataset_key=KRFOREST_RECREATION_FORESTS_DATASET_KEY,
-        batches=_bundle_batches(),
+        bundles=bundles,
+        authoritative_snapshot_complete=True,
+        source_entity_type=RECREATION_FOREST_ENTITY_TYPE,
+        retire_absent_from_snapshot=True,
         geo_applied=GeoApplied(reverse=True, geocode=False),
     )
 
@@ -954,14 +1208,18 @@ async def run_feature_route_krforest_mountain_trails(
         authoritative_snapshot_complete=True,
         source_entity_type=MOUNTAIN_TRAIL_COURSE_ENTITY_TYPE,
         retire_absent_from_snapshot=True,
+        superseded=SupersededSourceEntities(
+            source_entity_type=MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
+            by_superseding_entity_id=_course_segment_map(bundles),
+            present_source_entity_ids=mountain_trail_segment_source_ids(records) | covered,
+        ),
         record_sync_state=False,
         geo_applied=GeoApplied(reverse=True, geocode=False),
     )
-    return await _retire_covered_segments_and_record_sync(
+    return await _record_course_sync(
         context,
         provider=KRFOREST_PROVIDER_NAME,
         dataset_key=KRFOREST_MOUNTAIN_TRAILS_DATASET_KEY,
-        segment_entity_type=MOUNTAIN_TRAIL_SEGMENT_ENTITY_TYPE,
         covered=covered,
         source_segment_count=len(records),
         course_count=len(bundles),
@@ -973,14 +1231,28 @@ COURSE_SEGMENT_COVERAGE_MIN: Final[float] = 0.5
 """코스가 덮은 원천 구간 비율의 하한. 이보다 낮으면 원천 모양이 바뀐 것으로 보고 멈춘다."""
 
 
-def _course_segment_ids(bundles: Sequence[Any]) -> set[str]:
-    """코스 bundle들이 계보로 가진 원천 구간 id(``payload.segment_source_ids``)의 합집합."""
-    covered: set[str] = set()
+def _course_segment_map(bundles: Sequence[Any]) -> dict[str, frozenset[str]]:
+    """코스 entity id → 그 코스가 계보로 가진 원천 구간 id(``payload.segment_source_ids``).
+
+    은퇴를 코스 단위로 들고 가야 주소 검증 drop으로 싣지 못한 코스의 구간을 빼고 은퇴시킬 수 있다
+    (:class:`~kortravelmap.infra.feature_repo.SupersededSourceEntities`).
+    """
+    segments: dict[str, frozenset[str]] = {}
     for bundle in bundles:
         detail = getattr(bundle.feature, "detail", None)
         payload = getattr(detail, "payload", None)
         if isinstance(payload, dict):
-            covered.update(str(value) for value in payload.get("segment_source_ids", ()))
+            segments[str(bundle.source_record.source_entity_id)] = frozenset(
+                str(value) for value in payload.get("segment_source_ids", ())
+            )
+    return segments
+
+
+def _course_segment_ids(bundles: Sequence[Any]) -> set[str]:
+    """코스 bundle들이 계보로 가진 원천 구간 id의 합집합."""
+    covered: set[str] = set()
+    for segments in _course_segment_map(bundles).values():
+        covered |= segments
     return covered
 
 
@@ -997,8 +1269,20 @@ def _covered_course_segments(
     은퇴 대상은 **이 집합만**이다 — 코스가 만들어지지 않은 구간(산 코드·코스명 없음, geometry
     결함 구간뿐인 묶음)은 손대지 않아 원천 일부가 바뀌어도 지도에서 길이 통째로 사라지지 않는다.
     """
+    if source_segment_count == 0:
+        # 빈 원천은 "길이 다 사라졌다"가 아니라 "받기·파싱이 무너졌다"일 수 있다
+        # (헤더·인코딩·빈 zip). 커버리지 비율로는 걸리지 않으므로(0의 50%는 0) 따로 멈춘다 —
+        # 그대로 가면 코스 부재 은퇴와 구간 부재 은퇴가 dataset 전체를 내린다
+        # (T-HIKE-COURSE-FOLLOWUP c, KNPS area 빈 snapshot 가드와 같은 판단).
+        raise Failure(
+            description=(
+                f"{provider}/{dataset_key}: 원천 구간 0행 — 빈 snapshot으로 코스·구간을 은퇴시키지 "
+                "않는다. 원천 받기·파싱을 확인할 것(적재하지 않음)."
+            ),
+            metadata={"source_records": 0},
+        )
     covered = _course_segment_ids(course_bundles)
-    if source_segment_count and len(covered) < COURSE_SEGMENT_COVERAGE_MIN * source_segment_count:
+    if len(covered) < COURSE_SEGMENT_COVERAGE_MIN * source_segment_count:
         raise Failure(
             description=(
                 f"{provider}/{dataset_key}: 코스가 원천 구간 {source_segment_count}건 중 "
@@ -1016,40 +1300,33 @@ def _covered_course_segments(
     return covered
 
 
-async def _retire_covered_segments_and_record_sync(
+async def _record_course_sync(
     context: AssetExecutionContext,
     *,
     provider: str,
     dataset_key: str,
-    segment_entity_type: str,
     covered: set[str],
     source_segment_count: int,
     course_count: int,
     result: DagsterFeatureLoadResult,
 ) -> DagsterFeatureLoadResult:
-    """코스가 대신하는 구간 route를 은퇴시키고, 그 뒤에야 sync 성공을 기록한다(ADR-128).
+    """코스 적재의 sync 성공을 코스 계수와 함께 기록한다(ADR-128).
 
-    은퇴는 provider lifecycle의 정규 경로(``retired_source_entity_ids`` — ``provider_tombstone``
-    전이 기록)라 다시 돌려도 같다. 코스 적재와 은퇴는 두 transaction이므로 sync 성공 기록을
-    은퇴 뒤로 미룬다 — 은퇴가 실패하면 run도 sync 상태도 실패고 다음 run이 같은 일을 다시 한다.
+    코스가 덮은 구간 route의 은퇴는 코스 적재와 **같은 transaction**에서 seal 전에 끝났다
+    (``_load(superseded=...)`` → ``load_authoritative_feature_snapshot``). 예전에는 은퇴를 별도
+    transaction으로 돌려, 적재 transaction이 잡은 seal 기대값(은퇴 전)이 child 완료 seal(은퇴
+    후)과 어긋나 은퇴가 있는 첫 run마다 ``provider load input changed before child
+    completion``으로 실패했다. 이제 결과의 seal 값이 은퇴까지 반영한 최종 상태다.
     """
-    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
-    retired = 0
-    if covered:
-        _load_result, retired = await client.load_authoritative_feature_snapshot(
-            [],
-            provider=provider,
-            dataset_key=dataset_key,
-            source_entity_type=segment_entity_type,
-            retired_source_entity_ids=covered,
-        )
+    retired = result.load.superseded_retired
     context.log.info(
-        "%s/%s: 코스 %d건 적재 뒤 구간 route %d건 은퇴",
+        "%s/%s: 코스 %d건 적재와 같은 transaction에서 구간 route %d건 은퇴",
         provider,
         dataset_key,
         course_count,
         retired,
     )
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
     await _record_feature_sync_success(
         context,
         client,
@@ -1113,6 +1390,100 @@ async def feature_route_krforest_dulle_trails(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
     return await run_tracked_feature_asset(context, run_feature_route_krforest_dulle_trails)
+
+
+async def _durunubi_course_records(context: AssetExecutionContext) -> list[Any]:
+    """두루누비 코스 record — Dagster run이면 하루 장부 훅을 걸고 직접 받는다(ADR-130).
+
+    장부가 없는 실행(큐 runner의 직접 context)은 resource record(같은 fetcher, 훅 없음)를 쓴다 —
+    목록 두 개가 각각 :data:`~.provider_fetchers._DURUNUBI_MAX_PAGES`쪽으로 묶인다.
+    """
+    settings = KorTravelMapSettings()
+    guard = tourapi_list_call_guard(
+        context, "durunubi", daily=tourapi_extra_service_daily_budget(settings, "durunubi")
+    )
+    try:
+        if guard is None:
+            context.log.warning(
+                "두루누비: Dagster instance가 없는 실행이라 하루 장부가 없다 — 목록 페이지 "
+                "상한으로만 묶는다."
+            )
+            return await _record_list(context, "tourapi_durunubi_courses")
+        return [
+            record async for record in fetch_tourapi_durunubi_courses(settings, before_call=guard)
+        ]
+    except Exception as exc:
+        raise tourapi_extra_service_failure(
+            "durunubi", exc, action="목록·GPX를 끝까지 받지 못했다 — 적재·은퇴하지 않는다"
+        ) from exc
+
+
+async def run_feature_route_tourapi_durunubi_courses(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    """두루누비 걷기·자전거 코스를 route Feature로 적재한다(ADR-130 결정 13·14).
+
+    kill switch가 꺼져 있으면 원천을 부르기 전에 멈춘다. 목록·GPX가 불완전하면 fetcher가 멈추고
+    (적재·은퇴 없음), 완전하면 ``retire_absent_from_snapshot``으로 적재한다 — **원천 목록에서
+    빠진** 코스만 은퇴한다. 목록에는 있지만 이번에 bundle로 만들지 못한 코스(GPX 일시 실패·선이
+    원천 거리와 모순)는 ``retained_source_entity_ids``로 넘겨 기존 코스를 유지한다(2026-11-30
+    리뷰). 부재 은퇴가 직전 대비 20% 넘게 줄이면 급감 가드가 적재째 되감는다. 코스 출발점으로
+    역지오한다(산림청 코스와 같다).
+    """
+    require_tourapi_extra_service_enabled(KorTravelMapSettings(), "durunubi")
+    records = await _durunubi_course_records(context)
+    fetched_at = await _fetched_at(context)
+    bundles = await _transform_reusing_geo(
+        context,
+        durunubi_courses_to_bundles,
+        records,
+        fetched_at=fetched_at,
+        reverse_geocoder=_reverse_geocoder(context),
+    )
+    _refuse_empty_conversion(bundles, records, replay=False, label="두루누비 코스")
+    if not bundles:
+        raise Failure(
+            description="두루누비 코스가 0건이다 — 기존 코스를 전부 은퇴시키지 않도록 멈춘다."
+        )
+    loaded_ids = {bundle.source_record.source_entity_id for bundle in bundles}
+    retained = {
+        course_id
+        for course_id in (str(getattr(record, "course_id", "") or "") for record in records)
+        if course_id and course_id not in loaded_ids
+    }
+    context.log.info(
+        f"두루누비 코스: 원천 {len(records)}건 → 적재 {len(bundles)}건, 유지(이번에 못 만든 코스) "
+        f"{len(retained)}건"
+    )
+    try:
+        return await _load(
+            context,
+            provider=VISITKOREA_PROVIDER_NAME,
+            dataset_key=DATASET_KEY_TOURAPI_DURUNUBI_COURSES,
+            bundles=bundles,
+            authoritative_snapshot_complete=True,
+            source_entity_type=DURUNUBI_COURSE_ENTITY_TYPE,
+            retire_absent_from_snapshot=True,
+            retained_source_entity_ids=retained,
+            absent_retire_guard=tourapi_extra_snapshot_guard(context),
+            geo_applied=GeoApplied(reverse=True, geocode=False),
+        )
+    except SnapshotShrinkRefused as exc:
+        raise tourapi_extra_service_failure(
+            "durunubi", exc, action="부재 은퇴가 직전보다 크게 줄인다 — 적재째 되감았다"
+        ) from exc
+
+
+@asset(
+    group_name="features_route",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"tourapi_durunubi_courses"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_route_tourapi_durunubi_courses(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_route_tourapi_durunubi_courses)
 
 
 async def run_feature_notice_krforest_landslide_forecast_issues(
@@ -1520,30 +1891,45 @@ class _DetailCallLedger:
     """TourAPI 상세 오퍼레이션의 KST 날짜별 호출 장부(Dagster instance KV, ADR-126).
 
     run 예산만으로는 하루 한도를 지킬 수 없다 — 큐 runner·실패 재실행·수동 launch가 같은 날 다시
-    돌고, 받은 상세는 적재가 커밋돼야 남아서 실패한 run의 호출도 한도를 쓴다. 그래서 호출 **전에**
-    그날 장부에 예약한다(실패해도 센다 — 보수적). 동시에 두 run이 돌면 예약이 겹칠 수 있다
-    (관광지 job은 하루 한 번 schedule이라 드물다) — 그때도 원천 한도 응답(``rate_limit``)에서
-    그 op만 멈춘다.
+    돌고, 받은 상세는 적재가 커밋돼야 남아서 실패한 run의 호출도 한도를 쓴다. 그래서 원천 호출
+    **직전마다 한 건씩** 그날 장부에 예약한다(fetcher의 ``before_call``). 호출했으나 실패한 건도
+    쿼터를 썼으니 남고, 연속 실패·한도 응답으로 op을 멈추면 부르지 않은 몫은 예약되지 않는다.
+    run 시작 때 계획 전체를 한꺼번에 예약하던 첫 구현은 detailImage2가 20건 만에 멈춘 run에서 그날
+    예산 900을 다 태웠다(2026-11-29 prod run 201d7f7f).
+
+    저장소는 ``DagsterInstance.daemon_cursor_storage``(``get_cursor_values``·
+    ``set_cursor_values``)다 — Dagster가 daemon cursor에 쓰는 instance KV(``kvs`` 표)이고 instance가
+    이름으로 내주는 접근자다. 1.13.24에는 ``kvs_get``·``kvs_set``이 **없다**: 그 이름을 duck-typing
+    으로 찾던 첫 구현은 실제 instance에서 늘 "장부 없음"이 돼 상세를 한 건도 받지 않았다(2026-11-29
+    prod 회귀). 그래서 접근은 타입이 붙은 실제 API로만 한다 — 이름이 바뀌면 ``mypy --strict``가,
+    그래도 새면 run이 ``AttributeError``로 시끄럽게 실패한다(조용히 0건으로 내려앉지 않는다).
+
+    ``set_cursor_values``는 upsert(덮어쓰기)이고 원자적 증가가 없다 — :meth:`reserve`는
+    read-modify-write다(호출마다 한 번 — 원천 호출 한 건보다 훨씬 싸다). 장부를 쓰는 두
+    asset(관광지·축제)은 같은 pool(:data:`GEO_HEAVY_POOL`,
+    ``default_limit: 1``·``granularity: run``)이라 run끼리 겹치지 않으므로 이 RMW는 직렬로만 돈다.
+    pool 밖에서 장부를 쓰는 caller를 더하려면 원자적 장부(Map DB 표 ``used = used + n``)로 옮겨야
+    한다. 그래도 새면 원천 한도 응답(``rate_limit``)에서 그 op만 멈춘다.
     """
 
-    def __init__(self, storage: Any, day: str) -> None:
+    def __init__(self, storage: "DaemonCursorStorage", day: str) -> None:
         self._storage = storage
         self._day = day
 
     @classmethod
     def of(cls, context: AssetExecutionContext) -> "_DetailCallLedger | None":
-        storage = getattr(getattr(context, "instance", None), "run_storage", None)
-        get = getattr(storage, "kvs_get", None)
-        put = getattr(storage, "kvs_set", None)
-        if not (callable(get) and callable(put)):
+        """실제 Dagster instance가 있으면 장부, 없으면(큐 runner의 직접 context) ``None``."""
+        instance = getattr(context, "instance", None)
+        if not isinstance(instance, DagsterInstance):
             return None
-        return cls(storage, datetime.now(_KST).date().isoformat())
+        return cls(instance.daemon_cursor_storage, datetime.now(_KST).date().isoformat())
 
     def _key(self, op: str) -> str:
         return f"{_DETAIL_LEDGER_PREFIX}/{op}/{self._day}"
 
     def used(self, op: str) -> int:
-        raw = self._storage.kvs_get({self._key(op)}).get(self._key(op))
+        key = self._key(op)
+        raw = self._storage.get_cursor_values({key}).get(key)
         try:
             return max(int(raw), 0) if raw is not None else 0
         except (TypeError, ValueError):
@@ -1553,7 +1939,171 @@ class _DetailCallLedger:
         return max(min(run_budget, daily - self.used(op)), 0)
 
     def reserve(self, op: str, count: int) -> None:
-        self._storage.kvs_set({self._key(op): str(self.used(op) + count)})
+        self._storage.set_cursor_values({self._key(op): str(self.used(op) + count)})
+
+    def reserve_one(self, op: str) -> None:
+        """원천 호출 직전 훅 — ``op``에 한 건을 예약한다(fetcher ``before_call``)."""
+        self.reserve(op, 1)
+
+    def reserver(self, op: str) -> Callable[[], None]:
+        """``op`` 고정 호출 직전 훅(``detailCommon2``처럼 op 인자가 없는 fetcher용)."""
+        return partial(self.reserve_one, op)
+
+
+#: TourAPI 부가 서비스(ADR-130) — 서비스 key가 그대로 장부 op 이름이다
+#: (``kor_travel_map/tourapi_detail_calls/<서비스>/<KST 날짜>``). 서비스마다 활용신청·한도가 따로다.
+TourApiExtraService = Literal["photo_gallery", "gocamping", "durunubi"]
+
+#: 부가 서비스 하루 상한 기본값 — 서비스마다 개발계정 1,000 − 수동 조회 100(상세 op과 같은 셈).
+TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET: Final = 900
+
+
+class TourApiDailyBudgetExhausted(RuntimeError):
+    """그날(KST) 장부에 남은 몫이 없어 TourAPI 부가 서비스를 부르지 않았다(ADR-130).
+
+    목록이 끝까지 오지 않은 것이므로 호출자는 적재·은퇴·저장 갱신을 하지 않는다(fail-closed).
+    """
+
+
+def tourapi_extra_service_daily_budget(
+    settings: KorTravelMapSettings, service: TourApiExtraService
+) -> int:
+    """서비스 하루 상한(설정값, 없으면 :data:`TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET`)."""
+    configured = {
+        "photo_gallery": settings.tourapi_photo_gallery_daily_budget,
+        "gocamping": settings.tourapi_gocamping_daily_budget,
+        "durunubi": settings.tourapi_durunubi_daily_budget,
+    }[service]
+    return _setting_or(configured, TOURAPI_EXTRA_SERVICE_DEFAULT_DAILY_BUDGET)
+
+
+def require_tourapi_extra_service_enabled(
+    settings: KorTravelMapSettings, service: TourApiExtraService
+) -> None:
+    """kill switch(``KOR_TRAVEL_MAP_TOURAPI_<서비스>_ENABLED``)가 꺼져 있으면 부르기 전에 멈춘다.
+
+    빈 snapshot으로 적재하면 은퇴가 일어나므로 "건너뜀"이 아니라 실패로 끝낸다 — 저장값은 그대로다.
+    """
+    enabled = {
+        "photo_gallery": settings.tourapi_photo_gallery_enabled,
+        "gocamping": settings.tourapi_gocamping_enabled,
+        "durunubi": settings.tourapi_durunubi_enabled,
+    }[service]
+    if not enabled:
+        # 설정은 run 안에서 바뀌지 않는다 — step 재시도는 같은 자리에서 같은 이유로 멈출 뿐이다.
+        raise Failure(
+            description=(
+                f"TourAPI {service}: KOR_TRAVEL_MAP_TOURAPI_{service.upper()}_ENABLED=false — "
+                "원천을 부르지 않고 멈춘다(저장값은 그대로)."
+            ),
+            metadata={"tourapi_service": service, "terminal_reason": "kill_switch"},
+            allow_retries=False,
+        )
+
+
+#: 운영자가 원천 감소를 확인한 run 한 번만 급감 가드(ADR-130 결정 3)를 끄는 run tag — 값 ``true``.
+SNAPSHOT_SHRINK_OVERRIDE_TAG: Final = "kor_travel_map.allow_snapshot_shrink"
+
+#: 재시도로 풀리지 않는 인증 실패 HTTP 상태(활용신청이 없는 서비스키는 403 또는 결과 코드 30).
+_TERMINAL_AUTH_HTTP_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
+
+
+def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
+    """이 run에 :data:`SNAPSHOT_SHRINK_OVERRIDE_TAG` = ``true``가 붙어 있는가.
+
+    큐 runner의 직접 context에는 run이 없다 — 늘 ``False``다.
+    """
+    try:
+        tags = context.run.tags
+    except Exception:  # noqa: BLE001 — 큐 runner의 직접 context에는 run이 없다
+        return False
+    if not isinstance(tags, Mapping):
+        return False
+    return str(tags.get(SNAPSHOT_SHRINK_OVERRIDE_TAG, "")).strip().lower() == "true"
+
+
+def tourapi_extra_snapshot_guard(context: AssetExecutionContext) -> SnapshotShrinkGuard | None:
+    """부가 서비스 snapshot의 급감 가드 — override tag가 있으면 ``None``(그 run만 넘긴다)."""
+    if snapshot_shrink_override(context):
+        context.log.warning(
+            f"run tag {SNAPSHOT_SHRINK_OVERRIDE_TAG}=true — 이번 run은 급감 가드를 넘긴다"
+            "(원천이 진짜로 줄었을 때만)."
+        )
+        return None
+    return DEFAULT_SNAPSHOT_SHRINK_GUARD
+
+
+def _tourapi_auth_failure(exc: BaseException) -> BaseException | None:
+    """예외 연쇄에서 인증 실패(활용신청 없음·키 오류 — ``failure_kind="auth"`` 또는 401/403)."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if getattr(current, "failure_kind", None) == "auth":
+            return current
+        if getattr(current, "status_code", None) in _TERMINAL_AUTH_HTTP_STATUSES:
+            return current
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def tourapi_extra_service_failure(
+    service: TourApiExtraService, exc: BaseException, *, action: str
+) -> Failure:
+    """부가 서비스 실패 → :class:`dagster.Failure`(ADR-130 결정 3).
+
+    같은 run 안에서 다시 해도 풀리지 않는 것은 ``allow_retries=False``다 — 그날 장부 소진, 인증 실패
+    (활용신청 없음 403·결과 코드 30), 일일 쿼터 소진, 급감 가드. step 재시도 3회는 같은 이유로 다시
+    멈추거나 그날 한도만 더 쓴다. 그 밖(불완전 목록·일시 장애)은 재시도를 남긴다.
+    """
+    reason: str | None = None
+    if isinstance(exc, TourApiDailyBudgetExhausted):
+        reason = "daily_budget_exhausted"
+    elif isinstance(exc, SnapshotShrinkRefused):
+        reason = "snapshot_shrink"
+    elif _tourapi_auth_failure(exc) is not None:
+        reason = "auth"
+    elif quota_exhaustion_cause(exc) is not None:
+        reason = "quota"
+    metadata: dict[str, str] = {
+        "tourapi_service": service,
+        "provider_error": type(exc).__name__,
+    }
+    if reason is not None:
+        metadata["terminal_reason"] = reason
+    if isinstance(exc, SnapshotShrinkRefused):
+        metadata["shrink_previous"] = str(exc.previous)
+        metadata["shrink_current"] = str(exc.current)
+        metadata["shrink_override_tag"] = SNAPSHOT_SHRINK_OVERRIDE_TAG
+    return Failure(
+        description=f"TourAPI {service}: {action} — {type(exc).__name__}: {exc}",
+        metadata=metadata,
+        allow_retries=reason is None,
+    )
+
+
+def tourapi_list_call_guard(
+    context: AssetExecutionContext, service: TourApiExtraService, *, daily: int
+) -> Callable[[], None] | None:
+    """원천 호출 **직전마다** 그날 장부에 한 건을 예약하는 훅(ADR-130, ADR-126 장부와 같은 KV).
+
+    남은 몫이 없으면 :class:`TourApiDailyBudgetExhausted`를 던진다 — 부르지 않은 호출은 예약하지
+    않는다. 장부가 없는 실행(큐 runner의 직접 context)이면 ``None``이다: 부가 서비스는 run 한 번에
+    목록 몇 쪽뿐이라 fetcher의 페이지 상한이 그 run을 묶는다(상세 op처럼 수백 건이 아니다).
+    장부를 쓰는 asset은 모두 :data:`GEO_HEAVY_POOL`이라 read-modify-write가 직렬로만 돈다.
+    """
+    ledger = _DetailCallLedger.of(context)
+    if ledger is None:
+        return None
+
+    def _guard() -> None:
+        if ledger.remaining(service, daily, daily) <= 0:
+            raise TourApiDailyBudgetExhausted(
+                f"TourAPI {service}: 오늘(KST) 하루 상한 {daily}건을 다 썼다 — 내일 다시 돈다."
+            )
+        ledger.reserve(service, 1)
+
+    return _guard
 
 
 async def _read_stored_raw(
@@ -1608,23 +2158,27 @@ async def _attach_attraction_details(
     if budget is None:
         budget = _detail_common_run_budget(settings, dataset_key)
     budget = budget if _retry_number(context) == 0 else 0
-    ledger = _DetailCallLedger.of(context)
+    # 예산 0(step 재시도·예산 0 설정)이면 장부를 읽지도 않는다 — 상세 op 경로와 같다.
+    ledger = _DetailCallLedger.of(context) if budget > 0 else None
     daily = _setting_or(
         settings.visitkorea_detail_common_daily_budget, VISITKOREA_DETAIL_DAILY_BUDGET
     )
-    if ledger is None:
+    if ledger is not None:
+        budget = ledger.remaining("common", daily, budget)
+    elif budget > 0:
         # 장부가 없는 실행(큐 runner의 직접 context 등)은 하루 한도를 지킬 수 없다 — 받지 않는다
         # (fail-closed). 상세는 schedule run이 장부 안에서 채운다.
-        if budget > 0:
-            context.log.warning(f"{label} 상세: 호출 장부(instance KV)가 없어 받지 않는다.")
+        context.log.warning(
+            f"{label} 상세: Dagster instance가 없는 실행이라 호출 장부가 없다 — 받지 않는다."
+        )
         budget = 0
-    else:
-        budget = ledger.remaining("common", daily, budget)
     plan = plan_attraction_details(records, stored, budget=budget)
-    if ledger is not None and plan.fetch:
-        ledger.reserve("common", len(plan.fetch))
     fetched: Mapping[str, tuple[str, str]] = (
-        await fetch_visitkorea_attraction_details(KorTravelMapSettings(), plan.fetch)
+        await fetch_visitkorea_attraction_details(
+            KorTravelMapSettings(),
+            plan.fetch,
+            before_call=ledger.reserver("common") if ledger is not None else None,
+        )
         if plan.fetch
         else {}
     )
@@ -1648,24 +2202,23 @@ async def _attach_attraction_details(
 def tourapi_detail_op_budgets(settings: KorTravelMapSettings) -> dict[TourApiDetailOp, int]:
     """op별 하루 상한(설정값, 없으면 :data:`TOURAPI_DETAIL_OP_DEFAULT_DAILY_BUDGET`, ADR-126).
 
-    네 op은 축제 적재가 쓰지 않으므로(축제는 ``detailCommon2``뿐) 관광지 run이 전부 쓴다. 실제 run
+    세 op은 축제 적재가 쓰지 않으므로(축제는 ``detailCommon2``뿐) 관광지 run이 전부 쓴다. 실제 run
     예산은 그날 장부의 남은 몫으로 더 줄어든다(:class:`_DetailCallLedger`).
     """
     default = TOURAPI_DETAIL_OP_DEFAULT_DAILY_BUDGET
     return {
         "intro": _setting_or(settings.visitkorea_detail_intro_daily_budget, default),
         "images": _setting_or(settings.visitkorea_detail_image_daily_budget, default),
-        "pet": _setting_or(settings.visitkorea_detail_pet_daily_budget, default),
         "accessibility": _setting_or(
             settings.visitkorea_detail_accessibility_daily_budget, default
         ),
     }
 
 
-#: 무장애·반려동물은 그 서비스에 실린 관광지만 묻는다 — 1만 9천 건을 다 물으면 대부분 빈 답이다.
+#: 무장애는 그 서비스에 실린 관광지만 묻는다 — 1만 9천 건을 다 물으면 대부분 빈 답이다.
+#: 반려동물(``KorPetTourService2``)은 쓰지 않는다(소유자 결정 2026-11-30, ADR-126 개정).
 _MEMBER_SERVICE_BY_OP: Final[dict[TourApiDetailOp, str]] = {
     "accessibility": "with",
-    "pet": "pet",
 }
 
 
@@ -1680,8 +2233,8 @@ async def _tourapi_detail_ops(
 
     - replay와 step 재시도는 받지 않는다(예산 0) — 저장값만 이어 쓴다.
     - 하루 상한은 KST 날짜별 장부로 run을 넘어 지킨다(:class:`_DetailCallLedger`). 장부가 없으면
-      (instance KV 없음 — 큐 runner의 직접 context) 받지 않는다(fail-closed).
-    - 무장애·반려동물은 그 서비스 목록에 있는 contentid만 묻는다. 목록을 못 받으면 그 op은
+      (Dagster instance 없음 — 큐 runner의 직접 context) 받지 않는다(fail-closed).
+    - 무장애는 그 서비스 목록에 있는 contentid만 묻는다. 목록을 못 받으면 그 op은
       이번 run에 받지 않는다(서비스 활용신청이 없으면 목록부터 실패한다).
     - 우선순위 점수는 client가 읽는다(큐레이션 포함 + 검색 인지도). 못 읽으면 우선순위 없이
       관광타입·contentid 순이다.
@@ -1699,7 +2252,10 @@ async def _tourapi_detail_ops(
         budgets = {op: ledger.remaining(op, daily[op], budgets[op]) for op in TOURAPI_DETAIL_OPS}
     elif any(budgets.values()):
         # 큐 runner의 직접 context 등 — 하루 한도를 지킬 수 없으니 받지 않는다(fail-closed).
-        context.log.warning("TourAPI 상세 장부(instance KV)가 없어 상세 op을 받지 않는다.")
+        context.log.warning(
+            "TourAPI 상세: Dagster instance가 없는 실행이라 호출 장부가 없다 — "
+            "상세 op을 받지 않는다."
+        )
         budgets = dict.fromkeys(TOURAPI_DETAIL_OPS, 0)
     members: dict[TourApiDetailOp, frozenset[str]] = {}
     for op, service in _MEMBER_SERVICE_BY_OP.items():
@@ -1728,17 +2284,19 @@ async def _tourapi_detail_ops(
     plan = plan_tourapi_detail_ops(
         records, stored, budgets=budgets, priority=priority, members=members
     )
-    if ledger is not None:
-        for op in TOURAPI_DETAIL_OPS:
-            if plan.fetch[op]:
-                ledger.reserve(op, len(plan.fetch[op]))
     fetched: Mapping[TourApiDetailOp, Mapping[str, Any]] = (
-        await fetch_visitkorea_detail_ops(settings, plan.fetch)
+        await fetch_visitkorea_detail_ops(
+            settings,
+            plan.fetch,
+            before_call=ledger.reserve_one if ledger is not None else None,
+        )
         if any(plan.fetch.values())
         else {}
     )
     for op in TOURAPI_DETAIL_OPS:
         member_note = f" · 서비스 목록 {len(members[op])}" if op in members else ""
+        if plan.retired[op]:
+            member_note += f" · 목록 이탈로 버림 {plan.retired[op]}"
         context.log.info(
             f"TourAPI 상세 {op}: 요청 {len(plan.fetch[op])} · "
             f"수신 {len(fetched.get(op, {}))} · 예산 밖 {plan.deferred[op]} · "
@@ -1750,7 +2308,9 @@ async def _tourapi_detail_ops(
         )
         for record in records
     }
-    return merge_tourapi_detail_ops(plan, fetched, modified_times)
+    return merge_tourapi_detail_ops(
+        plan, fetched, modified_times, fetched_on=datetime.now(_KST).date()
+    )
 
 
 def _iso_or_none(value: Any) -> str | None:
@@ -1850,6 +2410,282 @@ async def feature_place_visitkorea_tourist_attractions(
     return await run_tracked_feature_asset(
         context, run_feature_place_visitkorea_tourist_attractions
     )
+
+
+def _refuse_when_disabled(*, enabled: bool, env_name: str, label: str) -> None:
+    """kill switch(ADR-132)가 꺼져 있으면 원천을 받기 전에 재시도 없이 멈춘다.
+
+    기존 Feature는 건드리지 않는다(은퇴도 봉인도 없다). 재시도하지 않는다 — 설정이 바뀌기 전에는
+    같은 결과다.
+    """
+    if not enabled:
+        raise Failure(
+            description=(
+                f"{label} 적재가 꺼져 있다({env_name}=false) — 원천을 받지 않고 멈춘다. "
+                "기존 Feature는 그대로다."
+            ),
+            allow_retries=False,
+        )
+
+
+_STANDARD_RETIRE_RATIO_ENV: Final = "KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO"
+
+
+async def _load_standard_snapshot_with_retirement(
+    context: AssetExecutionContext,
+    *,
+    resource_key: str,
+    dataset_key: str,
+    source_entity_type: str,
+    transform: Callable[..., Awaitable[list[Any]]],
+    select: Callable[[Sequence[Any]], StandardRowSelection[Any]],
+    label: str,
+) -> DagsterFeatureLoadResult:
+    """표준데이터 공개 파일 snapshot 전량 → 은퇴 적재(도시공원·체험마을, ADR-132 리뷰 반영).
+
+    순서가 가드다.
+
+    1. 0행이면 멈춘다.
+    2. 행 선택(제외 공원구분·시험 행·중복)과 정지오코딩 수요를 먼저 재고, 좌표 결측·대표점이
+       상한을 넘으면 geo를 부르기 전에 멈춘다.
+    3. 변환이 0건이면 멈춘다.
+    4. 직전 활성 entity와 비교해 부재 비율·제공기관 통째 부재가 상한을 넘으면 은퇴·적재 없이
+       멈춘다.
+    5. 한 transaction으로 적재·부재 은퇴·봉인.
+
+    replay는 원천을 관측하지 않은 run이라 2·4를 건너뛰고 은퇴·봉인·sync 성공 기록을 하지 않는다.
+    거른 수와 가드 값은 asset metadata에 남긴다.
+    """
+    source = await _resource_value(context, resource_key)
+    await prefetch_replay(source)
+    replay = is_replay(source)
+    fetched_at = await _fetched_at(context)
+    records = await _record_list(context, resource_key)
+    if not records and not replay:
+        raise Failure(
+            description=(
+                f"{label} snapshot이 0행이다 — 기존 장소를 전부 은퇴시키지 않도록 적재를 멈춘다"
+                "(포털 공개 파일 상태를 확인할 것)."
+            )
+        )
+    selection = select(records)
+    if not replay:
+        refuse_geocode_storm(selection, label=label)
+    bundles = apply_replay_provenance(
+        source,
+        await _transform_reusing_geo(
+            context,
+            transform,
+            records,
+            fetched_at=fetched_at,
+            reverse_geocoder=_reverse_geocoder(context),
+            address_geocoder=_address_geocoder(context),
+        ),
+    )
+    ensure_replay_complete(source)
+    _refuse_empty_conversion(bundles, records, replay=replay, label=label)
+    metadata: dict[str, object] = dict(selection.as_metadata())
+    if not replay:
+        check = await guard_snapshot_retirement(
+            _resource_object(context, "kor_travel_map_client", default=None),
+            provider=STANDARD_DATA_PROVIDER_NAME,
+            dataset_key=dataset_key,
+            bundles=bundles,
+            max_absent_ratio=KorTravelMapSettings().standard_retire_max_absent_ratio,
+            label=label,
+            env_name=_STANDARD_RETIRE_RATIO_ENV,
+        )
+        metadata.update(check.as_metadata())
+    # silent cap 금지 — 거른 행(공원구분·시험 행·중복)과 가드 값을 드러낸다. 초크포인트를 지나야
+    # 분자도 함께 실린다.
+    _add_output_metadata(context, metadata)
+    return await _load(
+        context,
+        provider=STANDARD_DATA_PROVIDER_NAME,
+        dataset_key=dataset_key,
+        bundles=bundles,
+        authoritative_snapshot_complete=not replay,
+        source_entity_type=source_entity_type,
+        retire_absent_from_snapshot=not replay,
+        record_sync_state=not replay,
+        geo_applied=GeoApplied(reverse=True, geocode=False),
+    )
+
+
+async def run_feature_place_standard_city_parks(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    """전국도시공원정보표준데이터 record를 공원 place Feature로 적재한다(ADR-132).
+
+    원천은 포털 공개 파일 전량(18,376행, 서비스키 불필요)이다. 어린이공원·소공원·묘지공원은
+    싣지 않는다(소유자 결정 2026-11-30 — 6,009행이 남는다). fetcher가 이미 전량을 들고 있으므로
+    TourAPI 관광지(1만 9천)와 같이 snapshot 전량을 한 번에 넘겨 **부재 은퇴**까지 한
+    transaction으로 적재한다 — 폐지·지정 해제된 공원과 제외 공원구분으로 바뀐 공원이 내려간다.
+    은퇴 가드·좌표 결측 가드는 :func:`_load_standard_snapshot_with_retirement`.
+    """
+    _refuse_when_disabled(
+        enabled=KorTravelMapSettings().standard_city_parks_enabled,
+        env_name="KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED",
+        label="전국도시공원정보표준데이터",
+    )
+    return await _load_standard_snapshot_with_retirement(
+        context,
+        resource_key="standard_city_parks",
+        dataset_key=DATASET_KEY_CITY_PARKS,
+        source_entity_type=CITY_PARK_ENTITY_TYPE,
+        transform=city_parks_to_bundles,
+        select=select_city_park_rows,
+        label="전국도시공원정보표준데이터",
+    )
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"standard_city_parks"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_standard_city_parks(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_standard_city_parks)
+
+
+async def run_feature_place_standard_rural_experience_villages(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    """전국농어촌체험휴양마을표준데이터 record를 체험마을 place Feature로 적재한다(ADR-132).
+
+    원천은 포털 공개 파일 전량(1,261행, 서비스키 불필요 — 한국농어촌공사·한국어촌어항공단 두 기관
+    파일의 합집합)이다. 전통시장과 같이 snapshot 전량을 한 번에 ``retire_absent_from_snapshot``으로
+    적재한다 — 다음 적재에 없는 마을(지정 해제)은 은퇴한다. 한 기관 파일이 병합에서 빠지면 그 기관의
+    마을이 통째로 내려가므로 은퇴 가드(기관별 존재·부재 비율 상한)가 그 전에 멈춘다.
+    """
+    _refuse_when_disabled(
+        enabled=KorTravelMapSettings().standard_rural_experience_villages_enabled,
+        env_name="KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED",
+        label="전국농어촌체험휴양마을표준데이터",
+    )
+    return await _load_standard_snapshot_with_retirement(
+        context,
+        resource_key="standard_rural_experience_villages",
+        dataset_key=DATASET_KEY_RURAL_EXPERIENCE_VILLAGES,
+        source_entity_type=RURAL_EXPERIENCE_VILLAGE_ENTITY_TYPE,
+        transform=rural_experience_villages_to_bundles,
+        select=select_rural_experience_village_rows,
+        label="전국농어촌체험휴양마을표준데이터",
+    )
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"standard_rural_experience_villages"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_standard_rural_experience_villages(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(
+        context, run_feature_place_standard_rural_experience_villages
+    )
+
+
+#: 고캠핑의 법정동 미해석 허용 상한 — ``max(이 수, 전체의 1%)``. 캠핑장은 3천여 곳이고 산·해안
+#: 경계에 많아 관광지(30)보다 좁게 둔다. 버린(drop) 행은 snapshot에서 빠져 은퇴한다.
+TOURAPI_GOCAMPING_UNRESOLVED_FLOOR: Final = 15
+
+
+async def run_feature_place_tourapi_gocamping(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    """TourAPI 고캠핑 캠핑장 목록을 place Feature로 적재한다(ADR-130 결정 10~12).
+
+    - kill switch(``KOR_TRAVEL_MAP_TOURAPI_GOCAMPING_ENABLED``)가 꺼져 있으면 원천을 부르기 전에
+      멈춘다.
+    - Dagster instance가 있는 실행(schedule·수동 launch)은 asset이 직접 받는다 — 원천 호출 직전마다
+      하루 장부(``gocamping``)에 한 건씩 예약하고, 남은 몫이 없으면 부르지 않고 실패한다. 장부가
+      없는 실행(큐 runner의 직접 context)은 records resource로 받고 fetcher 페이지 상한이 묶는다.
+    - 목록 전량을 한 snapshot으로 ``retire_absent_from_snapshot`` 적재한다. 목록이 불완전하면
+      fetcher가 실패시키고(적재·은퇴 없음), 0행·변환 0건도 은퇴 전에 멈춘다. 부재 은퇴가 직전 대비
+      20% 넘게 줄이면 급감 가드가 적재째 되감는다(override: run tag
+      ``kor_travel_map.allow_snapshot_shrink=true``).
+    - kill switch·장부 소진·인증(403)·쿼터·급감은 step 재시도 없이 실패한다(ADR-130 결정 2).
+    """
+    settings = KorTravelMapSettings()
+    require_tourapi_extra_service_enabled(settings, "gocamping")
+    fetched_at = await _fetched_at(context)
+    guard = tourapi_list_call_guard(
+        context,
+        "gocamping",
+        daily=tourapi_extra_service_daily_budget(settings, "gocamping"),
+    )
+    try:
+        if guard is not None:
+            records: list[Any] = [
+                row async for row in fetch_tourapi_gocamping_sites(settings, before_call=guard)
+            ]
+        else:
+            context.log.warning(
+                "TourAPI 고캠핑: Dagster instance가 없는 실행이라 하루 장부가 없다 — fetcher "
+                "페이지 상한만으로 묶는다(ADR-130 결정 1)."
+            )
+            records = await _record_list(context, "tourapi_gocamping")
+    except Exception as exc:
+        raise tourapi_extra_service_failure(
+            "gocamping", exc, action="목록을 끝까지 받지 못했다 — 적재·은퇴하지 않는다"
+        ) from exc
+    if not records:
+        raise Failure(
+            description=(
+                "TourAPI 고캠핑 목록이 0행이다 — 기존 캠핑장을 전부 은퇴시키지 않도록 적재를 "
+                "멈춘다(서비스키 활용신청·원천 상태를 확인할 것)."
+            )
+        )
+    bundles = await _transform_reusing_geo(
+        context,
+        gocamping_sites_to_bundles,
+        records,
+        fetched_at=fetched_at,
+        reverse_geocoder=_reverse_geocoder(context),
+    )
+    _refuse_empty_conversion(bundles, records, replay=False, label="TourAPI 고캠핑")
+    _ensure_geo_resolved_enough(
+        bundles, label="TourAPI 고캠핑", floor=TOURAPI_GOCAMPING_UNRESOLVED_FLOOR
+    )
+    context.log.info(f"TourAPI 고캠핑: 원천 {len(records)}행 → 운영·휴장 {len(bundles)}곳")
+    try:
+        return await _load(
+            context,
+            provider=VISITKOREA_PROVIDER_NAME,
+            dataset_key=DATASET_KEY_TOURAPI_GOCAMPING,
+            bundles=bundles,
+            authoritative_snapshot_complete=True,
+            source_entity_type=GOCAMPING_ENTITY_TYPE,
+            retire_absent_from_snapshot=True,
+            absent_retire_guard=tourapi_extra_snapshot_guard(context),
+            record_sync_state=True,
+            geo_applied=GeoApplied(reverse=True, geocode=False),
+            # 법정동을 못 낸 몇 곳(해안·경계) 때문에 run 전체를 되감지 않는다 — 그 수는 위
+            # ``_ensure_geo_resolved_enough``가 먼저 묶는다(관광지와 같은 선택).
+            address_failure_mode="drop",
+        )
+    except SnapshotShrinkRefused as exc:
+        raise tourapi_extra_service_failure(
+            "gocamping", exc, action="부재 은퇴가 직전보다 크게 줄인다 — 적재째 되감았다"
+        ) from exc
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"tourapi_gocamping"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_tourapi_gocamping(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_tourapi_gocamping)
 
 
 async def run_feature_place_datagokr_file_data(
@@ -2158,13 +2994,17 @@ FEATURE_LOAD_ASSETS: Final = [
     feature_place_krforest_arboretums,
     feature_route_krforest_mountain_trails,
     feature_route_krforest_dulle_trails,
+    feature_route_tourapi_durunubi_courses,
     feature_notice_krforest_landslide_forecast_issues,
     feature_place_standard_museums,
     feature_place_standard_tourist_attractions,
     feature_place_standard_parking_lots,
     feature_place_standard_special_streets,
     feature_place_standard_traditional_markets,
+    feature_place_standard_city_parks,
+    feature_place_standard_rural_experience_villages,
     feature_place_visitkorea_tourist_attractions,
+    feature_place_tourapi_gocamping,
     feature_place_datagokr_file_data,
     feature_place_khoa_beaches,
     feature_place_transport_airports,
@@ -2261,6 +3101,9 @@ async def _load(
     authoritative_snapshot_complete: bool,
     source_entity_type: str | None = None,
     retire_absent_from_snapshot: bool = False,
+    superseded: SupersededSourceEntities | None = None,
+    retained_source_entity_ids: Collection[str] = (),
+    absent_retire_guard: SnapshotShrinkGuard | None = None,
     record_sync_state: bool = True,
     load_all: Callable[[Sequence[Any], GeoLoadContext | None], Awaitable[FeatureLoadResult]]
     | None = None,
@@ -2286,6 +3129,9 @@ async def _load(
         authoritative_snapshot_complete=authoritative_snapshot_complete,
         source_entity_type=source_entity_type,
         retire_absent_from_snapshot=retire_absent_from_snapshot,
+        superseded=superseded,
+        retained_source_entity_ids=retained_source_entity_ids,
+        absent_retire_guard=absent_retire_guard,
         load_all=load_all,
         empty_reverse_ratio=_dataset_empty_reverse_ratio(address_failure_mode),
         **(await _geo_run_inputs(context, geo_applied)),

@@ -7,6 +7,11 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from kortravelmap.category import PlaceCategoryCode
+from kortravelmap.client import (
+    DEDUP_RESCORE_BATCH_SIZE,
+    dedup_regression_metadata,
+    dedup_regressions_from_metadata,
+)
 from kortravelmap.core.dedup import DEDUP_MATCH_MODES
 from kortravelmap.infra.consistency import DEDUP_PENDING_WARN_THRESHOLD
 from kortravelmap.infra.dedup_refresh_repo import (
@@ -32,7 +37,7 @@ from dagster import (
     op,
 )
 
-from .run_priority import run_priority_tags
+from .run_priority import run_priority_tags, step_priority_tags
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 
@@ -54,12 +59,14 @@ __all__ = [
     "MAINTENANCE_SCHEDULES",
     "FINDING_PURGE_DEFAULT_RETENTION",
     "NOTICE_PURGE_DEFAULT_RETENTION",
-    "consistency_dedup_refresh_job",
     "cache_target_snapshot_gc_job",
+    "check_dedup_refresh_outcome_op",
+    "consistency_dedup_refresh_job",
     "drain_expired_cache_target_snapshots_op",
     "purge_expired_notices_op",
     "purge_resolved_integrity_findings_op",
     "refresh_dedup_candidates_op",
+    "rescore_stale_dedup_reviews_op",
     "run_consistency_check_op",
 ]
 
@@ -110,6 +117,14 @@ _DEDUP_REFRESH_CONFIG_SCHEMA: Final[dict[str, object]] = {
         Int,
         default_value=DEDUP_REFRESH_DEFAULT_LIMIT,
         description="scope별 feature 조회 기본 상한.",
+    ),
+}
+
+_DEDUP_RESCORE_CONFIG_SCHEMA: Final[dict[str, object]] = {
+    "batch_size": Field(
+        Int,
+        default_value=DEDUP_RESCORE_BATCH_SIZE,
+        description="재채점 한 묶음(읽기·쓰기 transaction 하나)의 pending 행 수.",
     ),
 }
 
@@ -258,6 +273,27 @@ _TOURAPI_SCOPE_LIMIT: Final = 40000
 이름을 보지 않는다)와 이름 정규화 캐시가 묶는다."""
 
 
+_TOURAPI_GOCAMPING: Final[Mapping[str, object]] = {
+    "provider": "python-visitkorea-api",
+    "dataset_key": "tourapi_gocamping",
+}
+
+
+def _gocamping_pair(right: Mapping[str, object]) -> Mapping[str, object]:
+    """고캠핑(ADR-130 결정 12) ↔ 같은 캠핑장 범주(0306)를 싣는 원천.
+
+    고캠핑은 전부 0306이라 왼쪽은 dataset만으로 좁힌다(3천여 건). 범주는 0306 단위로 비교한다
+    (``core.scoring.DEDUP_CATEGORY_FAMILIES`` — 고캠핑 ``03060000``과 MOIS·KNPS ``03060100``이
+    같은 범주다). 같은 범주 쌍은 이름만 같아도 거리와 무관하게 0.65가 되어 전국 동명 캠핑장이 쌍이
+    되므로 반경(:data:`_PLACE_RADIUS_M`)으로 끊는다(MOIS ↔ KNPS 야영장 쌍과 같은 실측 근거).
+    """
+    return {
+        "left": {**_TOURAPI_GOCAMPING, "limit": _TOURAPI_SCOPE_LIMIT},
+        "right": {**right, "limit": _TOURAPI_SCOPE_LIMIT},
+        "max_distance_m": _PLACE_RADIUS_M,
+    }
+
+
 def _tourapi_pair(
     left_categories: Sequence[str] | None, right: Mapping[str, object]
 ) -> Mapping[str, object]:
@@ -353,6 +389,79 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         "match": "route_overlap",
         "buffer_m": 30,
         "min_overlap_ratio": 0.5,
+    },
+    # 도시공원 표준데이터(ADR-132, 적재 6천 — 어린이·소·묘지공원 제외) ↔ TourAPI 관광지
+    # 공원(01050200, "VE03 도시공원" 등). 큰 공원(호수공원·근린공원)이 양쪽에 있다. 오른쪽이
+    # 커서 반경으로 끊고, 이름이 같은데 지오코딩 차이로 점수가 모자란 쌍도 올린다.
+    # 병합하면 남는 Feature(master)는 원천 우선순위(표준데이터 35 > TourAPI 30)로 고르지만,
+    # base field를 쓰는 **대표 원천**은 ADR-133의 "가장 먼저 붙은 살아 있는 primary"다 —
+    # TourAPI 공원이 먼저 적재돼 있으므로 TourAPI가 대표가 되고, 표준데이터의 이름·좌표·
+    # ``facility_info``(``park_se``·면적·시설)는 보조 관측(``feature_secondary_source_fields``)
+    # 으로 간다. 왼쪽이 도시공원이다 — TourAPI가 왼쪽인 쌍은 ``_tourapi_pair``(범주 묶음·
+    # 상한 40,000) 규약이다.
+    {
+        "left": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_city_parks",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "python-visitkorea-api",
+            "dataset_key": "visitkorea_tourist_attractions",
+            "categories": [PlaceCategoryCode.TOURISM_NATURE_PARK.value],
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
+    # 관광지 표준데이터(지정 관광지, 수변공원·호수공원 등) ↔ 도시공원 표준데이터(ADR-132). 같은
+    # provider의 다른 dataset이라 우선순위가 같다 — master는 좌표 → updated_at 순으로 정한다.
+    {
+        "left": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_tourist_attractions",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_city_parks",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
+    # 농어촌체험휴양마을 표준데이터(ADR-132, 1,261) ↔ TourAPI 관광지 — TourAPI는 같은 체험마을을
+    # 체험 관광지로 싣는다(범주가 서로 달라 점수 상한 0.80). 반경 300 m 안에서 점수 또는 같은 이름.
+    # 병합 master는 원천 우선순위(35 > 30)지만 base field는 ADR-133 대표(먼저 붙은 TourAPI)가 쓰고,
+    # 체험마을 표준데이터 값은 보조 관측으로 간다(도시공원 쌍과 같다).
+    {
+        "left": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_rural_experience_villages",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "python-visitkorea-api",
+            "dataset_key": "visitkorea_tourist_attractions",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
+    # 체험마을 ↔ 관광지 표준데이터 — 관광지로 지정된 체험마을이 양쪽에 있을 수 있다.
+    {
+        "left": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_rural_experience_villages",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_tourist_attractions",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
     },
     # 역·휴게소·공항·여객선터미널(transport, ADR-120) ↔ concierge 영상 후보 — 영상 후보는 같은
     # 역을 관광 일반(01000000)으로 수백 m 어긋나게 찍는다(2026-11-10 운영: 부산역 약 700 m,
@@ -477,18 +586,36 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
     # 체육시설(01080400)은 MOIS 쪽 수가 너무 많아(같은 범주 쌍은 가지치기되지 않는다) 보지 않는다.
     _tourapi_pair(_TOURAPI_GOLF, {"provider": "python-mois-api", "categories": _TOURAPI_GOLF}),
     _tourapi_pair(_TOURAPI_GOLF, {"provider": "python-mcst-api", "categories": _TOURAPI_GOLF}),
-    _tourapi_pair(
-        _TOURAPI_CAMPGROUND,
-        {"provider": "python-mois-api", "categories": _TOURAPI_CAMPGROUND},
-    ),
-    _tourapi_pair(
-        _TOURAPI_CAMPGROUND,
-        {"provider": "python-mcst-api", "categories": _TOURAPI_CAMPGROUND},
-    ),
-    _tourapi_pair(
-        _TOURAPI_CAMPGROUND,
-        {"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND},
-    ),
+    # 캠핑장은 0306 단위로 같은 범주라(core.scoring.DEDUP_CATEGORY_FAMILIES) 이름만 같아도 0.65가
+    # 된다 — 반경으로 끊는다(고캠핑 쌍과 같다, 2026-11-30 리뷰).
+    {
+        **_tourapi_pair(
+            _TOURAPI_CAMPGROUND,
+            {"provider": "python-mois-api", "categories": _TOURAPI_CAMPGROUND},
+        ),
+        "max_distance_m": _PLACE_RADIUS_M,
+    },
+    {
+        **_tourapi_pair(
+            _TOURAPI_CAMPGROUND,
+            {"provider": "python-mcst-api", "categories": _TOURAPI_CAMPGROUND},
+        ),
+        "max_distance_m": _PLACE_RADIUS_M,
+    },
+    {
+        **_tourapi_pair(
+            _TOURAPI_CAMPGROUND,
+            {"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND},
+        ),
+        "max_distance_m": _PLACE_RADIUS_M,
+    },
+    # 고캠핑 캠핑장(ADR-130 결정 12) ↔ 야영장업 인허가(MOIS)·MCST 레저 캠핑·KNPS 야영장·TourAPI
+    # 레포츠 캠핑장. master는 원천 우선순위대로(MOIS 50 > KNPS 45 > TourAPI 30 > MCST 20) — 고캠핑은
+    # provider 기본(30)이라 야영장업 인허가 원장이 이긴다. 범주는 0306 단위, 반경 300 m로 끊는다.
+    _gocamping_pair({"provider": "python-mois-api", "categories": _TOURAPI_CAMPGROUND}),
+    _gocamping_pair({"provider": "python-mcst-api", "categories": _TOURAPI_CAMPGROUND}),
+    _gocamping_pair({"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND}),
+    _gocamping_pair({**_TOURAPI_ATTRACTIONS, "categories": _TOURAPI_CAMPGROUND}),
     # 문체부 파일데이터(MCST)가 관광 일반(01000000)으로 싣는 호텔·리조트 ↔ MOIS 숙박 인허가
     # (2026-11-09 감사: "JW 메리어트 호텔 서울"·"켄싱턴호텔 설악"이 MCST 01000000으로 따로 있다).
     # 이 pair는 **검토 큐에 올릴 뿐이다** — 병합은 관리자가 한다. 숙박 분류가 남도록 master는
@@ -510,8 +637,35 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
 본 tuple에 추가한다(ADR-034 9단계).
 """
 
-DEFAULT_DEDUP_SIBLING_SCOPES: Final[tuple[Mapping[str, object], ...]] = ()
-"""op_config가 비었을 때 적용하는 기본 within-provider sibling dedup scope (현재 없음)."""
+_SAME_DATASET_RADIUS_M: Final = 50
+"""같은 dataset 안 중복 — 이름이 같고 이 거리 안이면 검토 큐(ADR-132 리뷰 반영)."""
+
+DEFAULT_DEDUP_SIBLING_SCOPES: Final[tuple[Mapping[str, object], ...]] = (
+    # 도시공원 표준데이터 안 중복(ADR-132) — 같은 공원을 두 기관이 서로 다른 관리번호로
+    # 싣거나(자연키가 갈린다) 한 기관이 번호만 바꿔 다시 실은 행. 2026-11-30 실측: 적재 대상
+    # 6,009행 중 이름이 같고 50 m 안인데 키가 다른 쌍 49(부산 기장군 "중앙공원"
+    # ``26710-00015``·``-00017`` 0 m 등). 자동 병합은 없다.
+    {
+        "provider": "data.go.kr-standard",
+        "dataset_key": "datagokr_city_parks",
+        "limit": _SCOPE_LIMIT,
+        "max_distance_m": _SAME_DATASET_RADIUS_M,
+        "match": "same_name",
+    },
+    # 체험마을 표준데이터 안 중복 — 2026-11-30 실측 0쌍. 두 기관(농어촌공사·어촌어항공단)이
+    # 같은 마을을 따로 실을 때를 대비한다.
+    {
+        "provider": "data.go.kr-standard",
+        "dataset_key": "datagokr_rural_experience_villages",
+        "limit": _SCOPE_LIMIT,
+        "max_distance_m": _SAME_DATASET_RADIUS_M,
+        "match": "same_name",
+    },
+)
+"""op_config가 비었을 때 적용하는 기본 within-dataset sibling dedup scope.
+
+scope mapping에 ``max_distance_m``·``match``를 두면 격자 blocking·같은 이름 규칙으로 돈다(쌍 규칙과
+같은 키·같은 검증). 둘 다 없으면 종전 전수 비교(score)다."""
 
 
 @op(
@@ -533,6 +687,10 @@ async def refresh_dedup_candidates_op(
     config = cast(Mapping[str, object], context.op_config)
     include_auto_merge = bool(config.get("include_auto_merge", True))
     default_limit = _int_config(config.get("limit"), default=DEDUP_REFRESH_DEFAULT_LIMIT)
+    # 이 시도가 큐에 쓰기 시작한 시각 — 뒤 op(`rescore_stale_dedup_reviews`)가 "이번에 다시 내보내지
+    # 않은 pending 행"을 이 시각 전 점수로 고른다(2026-11-30). `scored_at`이 DB `now()`이므로 경계도
+    # DB 시계로 잡는다 — 앱 시계는 DB와 어긋날 수 있다(리뷰 D7).
+    refresh_started_at = await client.current_database_time()
 
     pairs = _mapping_list(config.get("pairs"))
     sibling_scopes = _mapping_list(config.get("sibling_scopes"))
@@ -544,43 +702,177 @@ async def refresh_dedup_candidates_op(
     # 돌리지 않고 재시도 없이 멈춘다.
     try:
         rules = [_pair_rule(pair) for pair in pairs]
+        sibling_rules = [_sibling_rule(scope) for scope in sibling_scopes]
     except (TypeError, ValueError) as exc:
         raise Failure(
             description=f"dedup refresh pair 규칙 config가 잘못됐습니다: {exc}",
             allow_retries=False,
         ) from exc
 
+    # 마지막 시도에서는 실패한 scope를 기록하고 나머지 scope를 계속 돈 뒤 정상 반환한다 —
+    # 한 쌍의 결정적 실패가 나머지 쌍과 뒤의 검색 인지도 op까지 막지 않게 한다(정합성 보고는
+    # 이미 독립 branch로 먼저 돈다). run 실패 신호는 `check_dedup_refresh_outcome`이 낸다.
+    # 그 전 시도는 첫 오류에서 그대로 올려 retry policy가 다시 돌린다(큐 upsert는 멱등이라
+    # 처음부터 다시 돌아도 같다).
+    final_attempt = _is_final_attempt(context)
+    failures: list[dict[str, object]] = []
+
     pair_results: list[DedupRefreshResult] = []
     for pair, (match, options) in zip(pairs, rules, strict=True):
         left = _scope_from_config(pair.get("left"), default_limit=default_limit)
         right = _scope_from_config(pair.get("right"), default_limit=default_limit)
-        if match == "route_overlap":
+        try:
+            if match == "route_overlap":
+                pair_results.append(
+                    await client.refresh_route_overlap_dedup_candidates(left, right, **options)
+                )
+                continue
+            # 기존 쌍은 예전과 같은 호출이다 — 반경·판정 방식은 쌍이 적었을 때만 넘긴다.
             pair_results.append(
-                await client.refresh_route_overlap_dedup_candidates(left, right, **options)
+                await client.refresh_dedup_candidates_for_scope_pair(
+                    left, right, include_auto_merge=include_auto_merge, **options
+                )
             )
-            continue
-        # 기존 쌍은 예전과 같은 호출이다 — 반경·판정 방식은 쌍이 적었을 때만 넘긴다.
-        pair_results.append(
-            await client.refresh_dedup_candidates_for_scope_pair(
-                left, right, include_auto_merge=include_auto_merge, **options
-            )
-        )
+        except Exception as exc:
+            if not final_attempt:
+                raise
+            failures.append(_scope_failure("pair", left, right, exc))
+            context.log.error("dedup refresh pair 실패(마지막 시도, 계속): %s", failures[-1])
 
     sibling_results: list[DedupRefreshResult] = []
-    for scope_config in sibling_scopes:
+    for scope_config, (_match, sibling_options) in zip(
+        sibling_scopes, sibling_rules, strict=True
+    ):
         scope = _scope_from_config(scope_config, default_limit=default_limit)
-        sibling_results.append(
-            await client.refresh_sibling_dedup_candidates(
-                scope, include_auto_merge=include_auto_merge
+        try:
+            sibling_results.append(
+                await client.refresh_sibling_dedup_candidates(
+                    scope, include_auto_merge=include_auto_merge, **sibling_options
+                )
             )
-        )
+        except Exception as exc:
+            if not final_attempt:
+                raise
+            failures.append(_scope_failure("sibling", scope, None, exc))
+            context.log.error("dedup refresh sibling 실패(마지막 시도, 계속): %s", failures[-1])
 
     metadata = _dedup_metadata(
         pair_results=pair_results,
         sibling_results=sibling_results,
     )
+    metadata["failed_scope_count"] = len(failures)
+    metadata["failures"] = failures
+    metadata["refresh_started_at"] = refresh_started_at.isoformat()
     context.add_output_metadata(metadata)
     return metadata
+
+
+@op(
+    name="rescore_stale_dedup_reviews",
+    required_resource_keys={"kor_travel_map_client"},
+    config_schema=_DEDUP_RESCORE_CONFIG_SCHEMA,
+    retry_policy=MAINTENANCE_RETRY_POLICY,
+)
+async def rescore_stale_dedup_reviews_op(
+    context: OpExecutionContext,
+    dedup_refresh: dict[str, object],
+) -> dict[str, object]:
+    """refresh가 다시 내보내지 않은 pending 큐 행을 그 행의 진입 규칙으로 다시 매긴다(2026-11-30).
+
+    닫지 않는다 — 점수·``eligibility``(후보 규칙 미달 구분)·``scored_at``만 갱신한다. 관리자 검토
+    기록을 지우지 않고, 일시적 데이터 변화로 닫혔다 다시 열리는 flap이 없다. 경계는 refresh op가
+    시작할 때 읽은 DB 시각이다. 묶음마다 commit하므로 재시도는 남은 행부터 이어 간다.
+    """
+    started = dedup_refresh.get("refresh_started_at")
+    if not isinstance(started, str):
+        raise Failure(
+            description="dedup refresh 출력에 refresh_started_at이 없습니다",
+            allow_retries=False,
+        )
+    config = cast(Mapping[str, object], context.op_config)
+    batch_size = _int_config(config.get("batch_size"), default=DEDUP_RESCORE_BATCH_SIZE)
+    if batch_size <= 0:
+        # 잘못된 config는 재시도해도 같다.
+        raise Failure(
+            description=f"재채점 batch_size는 1 이상이어야 합니다: {batch_size}",
+            allow_retries=False,
+        )
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    # 경계는 refresh가 시작할 때 읽은 DB 시각이다 — 이번 refresh가 쓴 행의 `scored_at`(쓰기
+    # transaction의 DB `now()`)은 언제나 그보다 늦다.
+    result = await client.rescore_stale_dedup_reviews(
+        scored_before=datetime.fromisoformat(started),
+        batch_size=batch_size,
+    )
+    metadata = result.as_metadata()
+    # 하락 보고는 이 run의 두 쓰기 경로를 한곳에 모은다 — refresh upsert(다시 내보낸 쌍)와 재채점
+    # (#1591 N1). 앞 op가 이미 상위 N건으로 잘랐어도 합친 상위 N건은 정확하다.
+    upsert_count = dedup_refresh.get("regression_count")
+    upsert_total = upsert_count if isinstance(upsert_count, int) else 0
+    metadata.update(
+        dedup_regression_metadata(
+            [*dedup_regressions_from_metadata(dedup_refresh), *result.regressions],
+            count=upsert_total + len(result.regressions),
+        )
+    )
+    metadata["regression_count_by_path"] = {
+        "upsert": upsert_total,
+        "rescore": len(result.regressions),
+    }
+    context.add_output_metadata(metadata)
+    return metadata
+
+
+def _is_final_attempt(context: OpExecutionContext) -> bool:
+    """이 시도 뒤에 retry policy가 더 돌려 주지 않는가(``retry_number``는 0부터)."""
+    return context.retry_number >= MAINTENANCE_RETRY_POLICY.max_retries
+
+
+def _scope_failure(
+    mode: str,
+    left: DedupRefreshScope,
+    right: DedupRefreshScope | None,
+    exc: Exception,
+) -> dict[str, object]:
+    return {
+        "mode": mode,
+        "left_scope": left.as_metadata(),
+        "right_scope": right.as_metadata() if right is not None else None,
+        "error_type": type(exc).__name__,
+        "error": str(exc)[:500],
+    }
+
+
+@op(
+    name="check_dedup_refresh_outcome",
+    # 판정만 한다 — 재시도해도 결과가 같다.
+)
+def check_dedup_refresh_outcome_op(
+    context: OpExecutionContext,
+    dedup_refresh: dict[str, object],
+) -> None:
+    """마지막 시도에서 실패한 dedup scope가 있으면 run을 실패로 끝낸다.
+
+    ``refresh_dedup_candidates``는 마지막 시도의 scope 실패를 삼키고 정상 반환한다(뒤 op가
+    돌게). 실패를 숨기지 않도록 이 op가 같은 run을 FAILURE로 만든다.
+    """
+    failures = dedup_refresh.get("failures") or []
+    if not isinstance(failures, list) or not failures:
+        return
+    context.log.error("dedup refresh 실패 scope %d개", len(failures))
+    raise Failure(
+        description=f"dedup refresh 실패 scope {len(failures)}개(재시도 소진)",
+        metadata={"failures": failures},
+        allow_retries=False,
+    )
+
+
+CONSISTENCY_CHECK_STEP_PRIORITY: Final[int] = 10
+"""``run_consistency_check`` step 우선순위(run 안 step 순서, 클수록 먼저).
+
+이 job은 ``max_concurrent=1``이라 준비된 step이 한 번에 하나씩 돈다. 정합성 보고는 dedup refresh
+입력에 기대지 않으므로(2026-11-29) 맨 먼저 돌려, refresh가 재시도를 다 쓰며 길어져도 run 시간
+상한(3시간) 안에 보고가 쌓이게 한다."""
 
 
 @op(
@@ -588,12 +880,17 @@ async def refresh_dedup_candidates_op(
     required_resource_keys={"kor_travel_map_client"},
     config_schema=_CONSISTENCY_CONFIG_SCHEMA,
     retry_policy=MAINTENANCE_RETRY_POLICY,
+    tags=step_priority_tags(CONSISTENCY_CHECK_STEP_PRIORITY),
 )
 async def run_consistency_check_op(
     context: OpExecutionContext,
-    dedup_refresh: dict[str, object],
 ) -> dict[str, object]:
-    """dedup refresh 뒤 F1~F4 consistency report를 실행한다."""
+    """F1~F10 consistency report를 실행한다 — dedup refresh 성패와 **독립**이다.
+
+    2026-11-24~28: 이 op가 ``refresh_dedup_candidates`` 출력에 의존해, refresh가 재시도를 다
+    쓰자 의존성 실패로 건너뛰어져 ``ops.feature_consistency_reports``가 5일 비었다. 이제 같은
+    run의 첫 step으로 돈다. 그래서 F4(dedup pending backlog)는 **이번 refresh 전** 큐 상태다.
+    """
     client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
     config = cast(Mapping[str, object], context.op_config)
     report = await client.run_consistency_report(
@@ -604,7 +901,7 @@ async def run_consistency_check_op(
             default=DEDUP_PENDING_WARN_THRESHOLD,
         ),
     )
-    metadata = _consistency_metadata(report, dedup_refresh=dedup_refresh)
+    metadata = _consistency_metadata(report)
     context.add_output_metadata(metadata)
     return metadata
 
@@ -916,15 +1213,20 @@ async def drain_expired_cache_target_snapshots_op(
         **run_priority_tags("consistency_dedup_refresh"),
     },
     description=(
-        "DB 기준 dedup 후보 큐를 갱신한 뒤 F1~F4 consistency report를 저장하고 검색 인지도를 "
-        "다시 계산하며, 보존 기간이 지난 notice와 resolved integrity finding을 정리한다."
+        "F1~F10 consistency report를 먼저 저장하고(dedup과 독립), DB 기준 dedup 후보 큐를 갱신한 "
+        "뒤 다시 내보내지 않은 pending 후보를 현재 데이터로 재채점하고, 검색 인지도를 다시 "
+        "계산하며, 보존 기간이 지난 notice와 resolved integrity finding을 정리한다."
     ),
 )
 def consistency_dedup_refresh_job() -> None:
     """운영자가 Dagster UI/API에서 실행하는 consistency/dedup refresh job."""
+    # 정합성 보고는 dedup 결과와 독립 branch다 — step 우선순위로 맨 먼저 돈다(2026-11-29).
+    run_consistency_check_op()
     dedup_refresh = refresh_dedup_candidates_op()
-    run_consistency_check_op(dedup_refresh)
+    # 다시 내보내지 않은 pending 행 재채점 — refresh 시작 시각이 경계다(2026-11-30).
+    rescore_stale_dedup_reviews_op(dedup_refresh)
     refresh_search_prominence_op(dedup_refresh)
+    check_dedup_refresh_outcome_op(dedup_refresh)
     purge_expired_notices_op()
     purge_resolved_integrity_findings_op()
 
@@ -1051,6 +1353,20 @@ def _pair_rule(pair: Mapping[str, object]) -> tuple[str, dict[str, Any]]:
         if "max_distance_m" not in options:
             raise ValueError(f"pair.match={match!r}에는 max_distance_m이 필요함")
         options["match"] = match
+    return match, options
+
+
+def _sibling_rule(scope: Mapping[str, object]) -> tuple[str, dict[str, Any]]:
+    """sibling scope config → ``(match, client 키워드 인자)``.
+
+    scope 자체 키(provider·dataset_key·…)와 함께 ``max_distance_m``·``match``만 읽는다 —
+    쌍 규칙과 같은 검증(``score``가 아니면 거리 필수)을 쓴다. ``route_overlap``은 sibling에
+    없다.
+    """
+    rule = {key: scope[key] for key in ("match", "max_distance_m") if key in scope}
+    match, options = _pair_rule(rule)
+    if match == "route_overlap":
+        raise ValueError("sibling scope에는 route_overlap을 쓸 수 없음")
     return match, options
 
 
@@ -1502,23 +1818,22 @@ def _dedup_metadata(
         "queue_inserted": sum(result.queue.inserted for result in results),
         "queue_updated": sum(result.queue.updated for result in results),
         "queue_skipped": sum(result.queue.skipped for result in results),
+        "stale_dropped": sum(result.stale_dropped for result in results),
+        # 다시 내보낸 쌍의 점수 하락(#1591 N1) — 재채점 op가 자기 하락과 합쳐 다시 보고한다.
+        **dedup_regression_metadata(
+            [item for result in results for item in result.queue.regressions]
+        ),
         "results": [result.as_metadata() for result in results],
     }
 
 
-def _consistency_metadata(
-    report: "ConsistencyReport",
-    *,
-    dedup_refresh: dict[str, object],
-) -> dict[str, object]:
+def _consistency_metadata(report: "ConsistencyReport") -> dict[str, object]:
+    # dedup 큐 수치는 `refresh_dedup_candidates` step metadata가 소유한다 — 보고는 그 step보다
+    # 먼저 돌기 때문이다(2026-11-29).
     return {
         "batch_id": report.batch_id,
         "severity_max": report.severity_max,
         "total_violations": int(report.summary.get("total_violations", 0)),
         "cases_evaluated": int(report.summary.get("cases_evaluated", 0)),
         "case_counts": dict(report.summary.get("by_code", {})),
-        "dedup_candidates_total": dedup_refresh.get("candidates_total", 0),
-        "dedup_queue_inserted": dedup_refresh.get("queue_inserted", 0),
-        "dedup_queue_updated": dedup_refresh.get("queue_updated", 0),
-        "dedup_queue_skipped": dedup_refresh.get("queue_skipped", 0),
     }

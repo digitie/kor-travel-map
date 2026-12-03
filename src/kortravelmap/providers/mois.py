@@ -116,6 +116,7 @@ __all__ = [
     "MOIS_MARKER_COLOR",
     "MOIS_DEFAULT_MARKER_ICON",
     "MOIS_SOURCE_SYNC_COVERAGE_TAG",
+    "MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG",
     "MOIS_SOURCE_SYNC_FULL_COVERAGE",
 ]
 
@@ -138,6 +139,13 @@ MOIS_DEFAULT_MARKER_ICON: Final[str] = "marker"
 
 MOIS_SOURCE_SYNC_COVERAGE_TAG: Final[str] = "kor_travel_map.mois_source_sync.coverage"
 """Dagster MOIS Phase A run이 성공적으로 실행한 범위 tag."""
+
+MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG: Final[str] = "kor_travel_map.mois_source_sync.failed_slugs"
+"""Dagster MOIS Phase A run에서 실패한 업종 tag — ``slug:예외 클래스``를 쉼표로 잇는다.
+
+op은 성공 업종을 반영한 뒤 재시도 없이 실패하고, 운영 화면 precheck(API)가 이 tag로
+어느 업종이 왜 실패했는지 보여 준다.
+"""
 
 # source_natural_key 구분자. make_feature_id/make_source_record_key는 구성요소
 # 내부 ``|``를 금지하므로 ``::`` 사용.

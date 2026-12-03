@@ -38,7 +38,10 @@ from kortravelmap.core.events import compare_event_occurrences
 from kortravelmap.core.scoring import MasterCandidate, select_master, source_priority
 from kortravelmap.dto import EventDetail
 from kortravelmap.infra.curation_link_basis import trusted_basis_sql
-from kortravelmap.infra.feature_repo import lock_feature_curation_write
+from kortravelmap.infra.feature_repo import (
+    drain_base_reprojection,
+    lock_feature_curation_write,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -164,7 +167,9 @@ FOR UPDATE
 # 부재가 master를 내릴 수 있다. **다른 provider의 primary는 그대로 옮긴다** — MOIS 승자 판정
 # (``_ACTIVE_PRIMARY_ENTITIES_SQL``)·폐업 퇴역(``_INACTIVATE_BY_ENTITY_IDS_SQL``)이 primary link로
 # "지도에 있는 원천"을 세므로 강등하면 병합된 MOIS 원천이 지도에서 사라진 것으로 보인다(2026-11-10
-# 적대 리뷰). 하위 질의는 UPDATE 이전 snapshot을 보므로 "master가 원래 가진 primary"만 센다.
+# 적대 리뷰). 폐업 퇴역은 master의 primary가 **모두** 폐업 대상일 때만 master를 내린다
+# (T-HIKE-COURSE-FOLLOWUP b). 하위 질의는 UPDATE 이전 snapshot을 보므로 "master가 원래 가진
+# primary"만 센다.
 _MOVE_LINKS_SQL: Final[str] = """
 UPDATE provider_sync.source_links AS moving
 SET feature_id = CAST(CAST(:master AS text) AS uuid),
@@ -1091,6 +1096,9 @@ async def apply_feature_merge(
             {"review_id": review_id, "merged_by": merged_by, "reason": reason},
         )
         queue_updated = bool(result.fetchall())
+    # loser 연결이 더 오래됐으면 master의 대표가 loser 원천이 된다 — base도 따라간다(ADR-133).
+    # 결과(재투영·건너뜀·실패 수)는 drain이 로그로 남긴다.
+    await drain_base_reprojection(session, caller="apply_feature_merge")
     return MergeOutcome(
         master_feature_id=master_id,
         loser_feature_id=loser_id,

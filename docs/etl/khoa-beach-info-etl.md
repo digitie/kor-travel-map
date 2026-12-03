@@ -1,6 +1,10 @@
 # khoa-beach-info-etl.md — KHOA 해수욕장정보 → place ETL
 
-본 문서는 KHOA(국립해양조사원) 해수욕장 정보를 `place` feature로 적재하는 ETL이다.
+본 문서는 **해양수산부** 해수욕장정보(data.go.kr 15058519 — 클라이언트는 `python-khoa-api`에 있어
+dataset 이름이 `khoa_*`다, ADR-129 결정 1)를 `place` feature로 적재하는 ETL이다.
+
+> 해수욕장 안내 설계의 원문(종전 ADR-129)은 [mof-beach-visitor-info.md](mof-beach-visitor-info.md)에 2026-12-01 기준 기록으로
+> 있다 — 이 문서의 `ADR-129 결정 N`은 그 원문의 번호다. 규칙·스펙의 현행 정본은 이 문서이고, 바꿀 때는 이 문서를 고친다.
 
 ## 1. 문서 정보
 
@@ -12,9 +16,9 @@
 | source_entity_type | `beach` |
 | 상세 테이블 | `feature_places` |
 | 코드 entrypoint | `kortravelmap.providers.khoa`, `kortravelmap.beaches` |
-| 갱신 주기 | 1일 1회 |
-| data.go.kr | `15058519` |
-| endpoint | `http://apis.data.go.kr/1192000/service/OceansBeachInfoService1/getOceansBeachInfo1` |
+| 갱신 주기 | 월 1회(schedule `feature_place_khoa_beaches_monthly_schedule`, 매월 4일 04:55 KST) |
+| data.go.kr | `15058519` (제공 해양수산부 해양환경정책과, 이용허락범위 제한 없음) |
+| endpoint | `https://apis.data.go.kr/1192000/service/OceansBeachInfoService1/getOceansBeachInfo1` |
 
 ## 2. 범위 / 책임
 
@@ -27,13 +31,13 @@
 
 | 항목 | 값 |
 |------|----|
-| natural key | `정점명::시도::구군` 조합 (ADR-009 `::`, `providers/khoa.py:149`) |
+| natural key | `원천 정점명::시도::구군` 조합 (ADR-009 `::`) — 표시 이름 접미사와 무관 |
+| Feature.name | `beach_display_name(정점명)` — "경포" → "경포해수욕장". "해수욕장"이 있거나 해변·비치·beach로 끝나면 그대로, 끝 괄호 앞에 접미(ADR-129 결정 4) |
 | FeatureKind | `place` |
 | category | **`01050100`** `TOURISM_NATURE_BEACH` (`providers/khoa.py` `BEACH_CATEGORY`, DA-D-07) — Tier path: 관광 > 자연명소 > 해수욕장 |
 | place_kind | `beach` |
 | marker_icon | `beach` |
 | marker_color | `P-07` (하늘색) |
-| `KHOA_OCEANS_BEACH_INFO_FULL_SCAN_INTERVAL_DAYS` | 1 |
 
 > **category 코드 (DA-D-07 확정, 2026-06-16)**: 전용 해수욕장 코드
 > `01050100 TOURISM_NATURE_BEACH`로 정렬했다(코드 `providers/khoa.py` `BEACH_CATEGORY`).
@@ -43,20 +47,32 @@
 
 ## 4. 필드 매핑
 
-| provider 필드 | DTO 저장 위치 |
+ADR-129(2026-11-29)부터. live 행 키는 snake_case(`sido_nm`·`sta_nm`·`beach_wid` …)이고 provider DTO가 둘 다 받는다.
+`visitor_info` = `facility_info["visitor_info"]`(`source="mof_beach"`, `attribution="해양수산부"`).
+
+| provider 필드 (DTO) | 저장 위치 |
 |--------------|--------------|
-| `sidoNm` | feature 이름 prefix + natural key 부분 |
-| `gugunNm` | feature 이름 + natural key 부분 |
-| `staNm` | feature 이름 본체 + natural key 부분 |
-| `lat`, `lon` | `Feature.coord` (WGS84) |
-| `beachWid` (해변 폭) | `feature_places.facility_info["beach_width_m"]` |
-| `beachLen` (해변 길이) | `facility_info["beach_length_m"]` |
-| `beachKnd` (해변 종류) | `facility_info["beach_type"]` |
-| `linkAddr` (관련 URL) | `features.urls.homepage` |
-| `linkNm` (관련 사이트명) | detail payload |
-| `linkTel` (연락처) | `PlaceDetail.phones[0]` |
-| `beachImg` (이미지 URL) | RustFS 적재 후보 (`FeatureFileSource`) |
-| 전체 row | `source_records.raw_data` |
+| `sidoNm`/`gugunNm` (`sido_name`/`gugun_name`) | 주소 fallback(`admin`·`sido_name`·`sigungu_name`) + natural key |
+| `staNm` (`name`) | natural key(원문) · `Feature.name`(표시 이름, 접미사) |
+| `lat`, `lon` | `Feature.coord` (WGS84). 없으면 좌표·bjd 없음 |
+| `beachWid` (`beach_width_m`) | `visitor_info.beach.width_m` — 미터(포털 명세 "해변폭(m)"), 0 이하·100 km 초과 → 없음 |
+| `beachLen` (`beach_length_m`) | `visitor_info.beach.length_m` — 미터(포털 명세 "해변총연장(m)"), 같은 거르기 |
+| `beachKnd` 특징 (`beach_kind`) | `visitor_info.beach.characteristics` + `facility_info["beach_kind"]`(종전) |
+| `linkAddr` (`link_url`) | `visitor_info.beach.related_site_url` (http(s)만 — "없음"은 버림). `urls.homepage` 아님 |
+| `linkNm` (`link_name`) | `visitor_info.beach.related_site_name` (URL이 있을 때만) |
+| `linkTel` 비상연락처 (`emergency_contact`) | `visitor_info.beach.emergency_contact` (보건지소 번호 — `phones` 아님) |
+| `beachImg` (`image_url`) | `facility_info["image_url"]`(종전). 공공누리 유형 미상이라 `visitor_info.images` 아님 |
+| 위 값 | `source_records.raw_data`(모델 필드 이름, 새 키는 값 있을 때만) + 변환 판 `map_projection`(`mof-beach-v1` — 모든 행 hash를 한 번 바꿔 표시 이름을 반영) |
+
+개장기간(개장일·폐장일) 필드는 원천에 없다. 특징·사이트 이름·비상연락처의 "없음"·"미상"은 값으로 싣지 않는다(raw에는 원문).
+공개 해수욕장 view는 대표 원천이 해양수산부면 raw를 다시 읽지 않는다 — raw의 "없음"·0이 되살아나지 않게(ADR-129 결정 5).
+
+변환 판(`BEACH_PROJECTION_VERSION`)은 `tests/unit/test_providers_khoa.py`의 지문 표가 강제한다: 같은 원천 값에서 변환
+결과(Feature·raw)가 바뀌면 시험이 실패하고, 판을 올리고 새 지문 줄을 더해야 통과한다(ADR-129 결정 3).
+
+표시 이름 접미("해수욕장")는 시도와 무관하다. 원천 `sido_name`은 약칭("강원")이고 "해변"/"해수욕장" 구분이 없으며,
+강원 현지 표기는 "해변"·"해수욕장"이 섞여 있어(prod 2026-11-30 최근접 TourAPI 이름 64:20) 시도별 규칙을 두지 않는다
+(ADR-129 결정 4 근거).
 
 ## 5. 주소·좌표
 
@@ -138,7 +154,7 @@ MOIS 인허가에 같은 위치 / 명칭 해수욕장이 있는 경우:
 |------|----|
 | asset 이름 | `feature_place_khoa_beaches` |
 | JOB_SPEC | `kortravelmap.providers.khoa.JOB_SPEC` (beach) |
-| suggested cron | `0 2 10 * *` (매월 10일 02:00 — 해수욕장 신규/변경 드뭄) |
+| cron | `55 4 4 * *` KST (매월 4일 — 해수욕장 신규/변경 드뭄). 켜고 끄기는 Dagster schedule 토글(별도 env 없음) |
 | group | `features_place` |
 | ConcurrencyConfig | `khoa_api: max_concurrent=1` |
 
