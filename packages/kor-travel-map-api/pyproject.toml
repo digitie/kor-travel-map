@@ -33,6 +33,10 @@ dependencies = [
   # PyPI 배포 시점에는 "kor-travel-map>=0.2,<0.3" 같은 핀으로 교체.
   "kor-travel-map",
   "fastapi>=0.115",
+  # opentelemetry-api 1.46.0(2026-12-04)이 `opentelemetry._logs`를 deprecate하며 `get_logger` 서명을
+  # 바꿔 fastapi 0.16x 내장 telemetry가 요청마다 TypeError를 낸다(모든 PR pytest red, #1636).
+  # fastapi가 고칠 때까지 천장 — 풀 때는 fastapi telemetry 경로(TestClient 요청 1건)로 확인한다.
+  "opentelemetry-api<1.46",
   "anyio>=4.6,<5",
   "python-multipart>=0.0.20",
   # starlette 1.0+ TestClient은 httpx2(httpx 2.x)를 요구 — 본 패키지는 httpx 0.x
