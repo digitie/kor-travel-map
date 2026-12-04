@@ -1,3 +1,10 @@
+## 2026-12-04 — 해수욕장 병합 대표·목록 소속(T-BEACH-MERGE-OWNERSHIP, alembic 469, PR #1617 draft — 머지·배포 금지)
+
+- 소유자 결정: 해수욕장 범주(`01050100`)는 해양수산부가 늘 대표(범주별 대표 원천 우선순위 — 일반 장치, ADR-133 결정 1 개정·
+  설계 문서 결정 8), 공개 해수욕장 목록 소속 = 해양수산부 원천 연결. 보조 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`)와 이름이
+  갈리는 해수욕장 쌍 검토 큐 규칙은 별도 PR. 순서: #1617(469) → 보조 안내 PR → dedup 규칙 PR(migration 번호는 늦게 머지되는 쪽이
+  민다). 배포 뒤 `docs/runbooks/beach-merge-hold.md` "해제" 절차로 병합 보류를 푼다(그 전에는 보류 유지).
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건

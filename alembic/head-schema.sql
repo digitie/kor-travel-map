@@ -11361,6 +11361,41 @@ $$;
 ALTER FUNCTION feature.sync_feature_cluster_point_geometry() OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: sync_feature_primary_source_category(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION feature.sync_feature_primary_source_category() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+          FROM provider_sync.source_links AS link
+          JOIN provider_sync.source_entities AS entity
+            ON entity.source_entity_key = link.source_entity_key
+          JOIN feature.representative_source_priorities AS rp
+            ON rp.provider_dataset_id = entity.provider_dataset_id
+           AND rp.category IN (OLD.category, NEW.category)
+         WHERE link.feature_id = NEW.feature_id
+           AND link.source_role = 'primary'
+           AND EXISTS (
+               SELECT 1 FROM provider_sync.source_links AS other
+                WHERE other.feature_id = link.feature_id
+                  AND other.source_role = 'primary'
+                  AND other.source_entity_key <> link.source_entity_key
+           )
+    ) THEN
+        PERFORM feature.refresh_feature_primary_sources(ARRAY[NEW.feature_id]);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION feature.sync_feature_primary_source_category() OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: sync_feature_primary_source_core(); Type: FUNCTION; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -17078,6 +17113,71 @@ CREATE TABLE feature.feature_price_values (
 ALTER TABLE feature.feature_price_values OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: features; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.features (
+    feature_id uuid NOT NULL,
+    kind character varying NOT NULL,
+    name character varying NOT NULL,
+    category character varying NOT NULL,
+    coord x_extension.geometry(Point,4326),
+    coord_5179 x_extension.geometry(Point,5179) GENERATED ALWAYS AS (
+CASE
+    WHEN (coord IS NULL) THEN NULL::x_extension.geometry
+    ELSE x_extension.st_transform(coord, 5179)
+END) STORED,
+    address jsonb DEFAULT '{}'::jsonb NOT NULL,
+    legal_dong_code character varying(10),
+    road_name_code character varying,
+    road_address_management_no character varying,
+    admin_dong_code character varying(10),
+    sido_code character varying(2),
+    sigungu_code character varying(5),
+    urls jsonb DEFAULT '{}'::jsonb NOT NULL,
+    marker_icon character varying,
+    marker_color character varying,
+    parent_feature_id uuid,
+    sibling_group_id uuid,
+    raw_refs jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    coord_precision_digits smallint,
+    row_revision bigint DEFAULT 1 NOT NULL,
+    lifecycle_state text DEFAULT 'active'::text NOT NULL,
+    publication_state text DEFAULT 'published'::text NOT NULL,
+    quality_state text DEFAULT 'valid'::text NOT NULL,
+    CONSTRAINT ck_features_ck_features_coord_pair CHECK (((coord IS NULL) OR ((x_extension.st_x(coord) >= (124.0)::double precision) AND (x_extension.st_x(coord) <= (132.0)::double precision) AND ((x_extension.st_y(coord) >= (33.0)::double precision) AND (x_extension.st_y(coord) <= (39.5)::double precision))))),
+    CONSTRAINT ck_features_ck_features_coord_precision CHECK ((((coord IS NULL) AND (coord_precision_digits IS NULL)) OR ((coord IS NOT NULL) AND ((coord_precision_digits >= 3) AND (coord_precision_digits <= 8))))),
+    CONSTRAINT ck_features_ck_features_kind CHECK (((kind)::text = ANY (ARRAY[('place'::character varying)::text, ('event'::character varying)::text, ('notice'::character varying)::text, ('price'::character varying)::text, ('weather'::character varying)::text, ('route'::character varying)::text, ('area'::character varying)::text]))),
+    CONSTRAINT ck_features_lifecycle_state CHECK ((lifecycle_state = ANY (ARRAY['active'::text, 'retired'::text]))),
+    CONSTRAINT ck_features_publication_state CHECK ((publication_state = ANY (ARRAY['draft'::text, 'published'::text, 'suppressed'::text]))),
+    CONSTRAINT ck_features_quality_state CHECK ((quality_state = ANY (ARRAY['valid'::text, 'quarantined'::text]))),
+    CONSTRAINT ck_features_row_revision CHECK ((row_revision >= 1)),
+    CONSTRAINT ck_features_state_tuple CHECK (((lifecycle_state = 'active'::text) OR (publication_state = 'suppressed'::text)))
+)
+WITH (autovacuum_vacuum_scale_factor='0.02', autovacuum_vacuum_insert_scale_factor='0.05', autovacuum_analyze_scale_factor='0.02');
+
+
+ALTER TABLE feature.features OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: representative_source_priorities; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.representative_source_priorities (
+    category text NOT NULL,
+    provider_dataset_id bigint NOT NULL,
+    priority smallint NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_representative_source_priorities_shape CHECK (((category ~ '^[0-9]{8}$'::text) AND (priority > 0) AND (btrim(reason) <> ''::text)))
+);
+
+
+ALTER TABLE feature.representative_source_priorities OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: provider_datasets; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -17149,11 +17249,14 @@ CREATE VIEW feature.feature_primary_source_rule AS
     sl.source_entity_key,
     se.provider_dataset_id,
     pd.provider
-   FROM ((provider_sync.source_links sl
+   FROM (((provider_sync.source_links sl
      JOIN provider_sync.source_entities se ON ((se.source_entity_key = sl.source_entity_key)))
      JOIN provider_sync.provider_datasets pd ON ((pd.provider_dataset_id = se.provider_dataset_id)))
+     LEFT JOIN feature.representative_source_priorities rp ON (((rp.provider_dataset_id = se.provider_dataset_id) AND (rp.category = (( SELECT f.category
+           FROM feature.features f
+          WHERE (f.feature_id = sl.feature_id)))::text))))
   WHERE ((sl.source_role)::text = 'primary'::text)
-  ORDER BY sl.feature_id, ((se.withdrawn_at IS NOT NULL) OR (NOT pd.is_active)), sl.created_at, (sl.source_entity_key COLLATE "C");
+  ORDER BY sl.feature_id, ((se.withdrawn_at IS NOT NULL) OR (NOT pd.is_active)), COALESCE((rp.priority)::integer, 0) DESC, sl.created_at, (sl.source_entity_key COLLATE "C");
 
 
 ALTER VIEW feature.feature_primary_source_rule OWNER TO ktm_feature_schema_owner;
@@ -17325,55 +17428,6 @@ ALTER TABLE feature.feature_state_transitions ALTER COLUMN transition_id ADD GEN
     CACHE 1
 );
 
-
---
--- Name: features; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-CREATE TABLE feature.features (
-    feature_id uuid NOT NULL,
-    kind character varying NOT NULL,
-    name character varying NOT NULL,
-    category character varying NOT NULL,
-    coord x_extension.geometry(Point,4326),
-    coord_5179 x_extension.geometry(Point,5179) GENERATED ALWAYS AS (
-CASE
-    WHEN (coord IS NULL) THEN NULL::x_extension.geometry
-    ELSE x_extension.st_transform(coord, 5179)
-END) STORED,
-    address jsonb DEFAULT '{}'::jsonb NOT NULL,
-    legal_dong_code character varying(10),
-    road_name_code character varying,
-    road_address_management_no character varying,
-    admin_dong_code character varying(10),
-    sido_code character varying(2),
-    sigungu_code character varying(5),
-    urls jsonb DEFAULT '{}'::jsonb NOT NULL,
-    marker_icon character varying,
-    marker_color character varying,
-    parent_feature_id uuid,
-    sibling_group_id uuid,
-    raw_refs jsonb DEFAULT '[]'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    coord_precision_digits smallint,
-    row_revision bigint DEFAULT 1 NOT NULL,
-    lifecycle_state text DEFAULT 'active'::text NOT NULL,
-    publication_state text DEFAULT 'published'::text NOT NULL,
-    quality_state text DEFAULT 'valid'::text NOT NULL,
-    CONSTRAINT ck_features_ck_features_coord_pair CHECK (((coord IS NULL) OR ((x_extension.st_x(coord) >= (124.0)::double precision) AND (x_extension.st_x(coord) <= (132.0)::double precision) AND ((x_extension.st_y(coord) >= (33.0)::double precision) AND (x_extension.st_y(coord) <= (39.5)::double precision))))),
-    CONSTRAINT ck_features_ck_features_coord_precision CHECK ((((coord IS NULL) AND (coord_precision_digits IS NULL)) OR ((coord IS NOT NULL) AND ((coord_precision_digits >= 3) AND (coord_precision_digits <= 8))))),
-    CONSTRAINT ck_features_ck_features_kind CHECK (((kind)::text = ANY (ARRAY[('place'::character varying)::text, ('event'::character varying)::text, ('notice'::character varying)::text, ('price'::character varying)::text, ('weather'::character varying)::text, ('route'::character varying)::text, ('area'::character varying)::text]))),
-    CONSTRAINT ck_features_lifecycle_state CHECK ((lifecycle_state = ANY (ARRAY['active'::text, 'retired'::text]))),
-    CONSTRAINT ck_features_publication_state CHECK ((publication_state = ANY (ARRAY['draft'::text, 'published'::text, 'suppressed'::text]))),
-    CONSTRAINT ck_features_quality_state CHECK ((quality_state = ANY (ARRAY['valid'::text, 'quarantined'::text]))),
-    CONSTRAINT ck_features_row_revision CHECK ((row_revision >= 1)),
-    CONSTRAINT ck_features_state_tuple CHECK (((lifecycle_state = 'active'::text) OR (publication_state = 'suppressed'::text)))
-)
-WITH (autovacuum_vacuum_scale_factor='0.02', autovacuum_vacuum_insert_scale_factor='0.05', autovacuum_analyze_scale_factor='0.02');
-
-
-ALTER TABLE feature.features OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: manual_feature_identity_claims; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
@@ -17907,7 +17961,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_category_rep_priority'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -20687,6 +20741,14 @@ ALTER TABLE ONLY feature.provider_field_shadow_candidates
 
 ALTER TABLE ONLY feature.provider_field_shadow_policies
     ADD CONSTRAINT pk_provider_field_shadow_policies PRIMARY KEY (policy_revision, provider_dataset_id);
+
+
+--
+-- Name: representative_source_priorities pk_representative_source_priorities; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.representative_source_priorities
+    ADD CONSTRAINT pk_representative_source_priorities PRIMARY KEY (category, provider_dataset_id);
 
 
 --
@@ -23906,6 +23968,15 @@ ALTER TABLE feature.features ENABLE ALWAYS TRIGGER trg_features_zz_primary_sourc
 
 
 --
+-- Name: features trg_features_zz_primary_source_category; Type: TRIGGER; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_features_zz_primary_source_category AFTER UPDATE OF category ON feature.features FOR EACH ROW WHEN (((old.category)::text IS DISTINCT FROM (new.category)::text)) EXECUTE FUNCTION feature.sync_feature_primary_source_category();
+
+ALTER TABLE feature.features ENABLE ALWAYS TRIGGER trg_features_zz_primary_source_category;
+
+
+--
 -- Name: features trg_features_zz_primary_source_truncate; Type: TRIGGER; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -25534,6 +25605,14 @@ ALTER TABLE ONLY feature.feature_price_values
 
 ALTER TABLE ONLY feature.provider_field_shadow_candidates
     ADD CONSTRAINT fk_provider_field_shadow_candidates_policy FOREIGN KEY (policy_revision, provider_dataset_id) REFERENCES feature.provider_field_shadow_policies(policy_revision, provider_dataset_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: representative_source_priorities fk_representative_source_priorities_dataset; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.representative_source_priorities
+    ADD CONSTRAINT fk_representative_source_priorities_dataset FOREIGN KEY (provider_dataset_id) REFERENCES provider_sync.provider_datasets(provider_dataset_id);
 
 
 --
@@ -27712,6 +27791,13 @@ REVOKE ALL ON FUNCTION feature.sync_feature_cluster_point_geometry() FROM PUBLIC
 
 
 --
+-- Name: FUNCTION sync_feature_primary_source_category(); Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION feature.sync_feature_primary_source_category() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION sync_feature_primary_source_core(); Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -28803,6 +28889,217 @@ GRANT UPDATE(payload) ON TABLE feature.feature_places TO ktm_feature_state_proce
 
 
 --
+-- Name: TABLE features; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+GRANT SELECT ON TABLE feature.features TO ktm_feature_runtime;
+GRANT SELECT ON TABLE feature.features TO ktm_curation_command_owner;
+GRANT SELECT,UPDATE ON TABLE feature.features TO ktm_manual_provider_dedup_procedure_owner;
+
+
+--
+-- Name: COLUMN features.feature_id; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT(feature_id) ON TABLE feature.features TO ktm_manual_feature_procedure_owner;
+
+
+--
+-- Name: COLUMN features.kind; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(kind) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(kind) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.name; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(name) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(name) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.category; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(category) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(category) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.coord; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(coord) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(coord) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.address; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(address) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(address) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.legal_dong_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(legal_dong_code) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(legal_dong_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.road_name_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(road_name_code) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(road_name_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.road_address_management_no; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(road_address_management_no) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(road_address_management_no) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.admin_dong_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(admin_dong_code) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(admin_dong_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.sido_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(sido_code) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(sido_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.sigungu_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(sigungu_code) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(sigungu_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.urls; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(urls) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(urls) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.marker_icon; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(marker_icon) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(marker_icon) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.marker_color; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(marker_color) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(marker_color) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.parent_feature_id; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(parent_feature_id) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(parent_feature_id) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.sibling_group_id; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(sibling_group_id) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(sibling_group_id) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.raw_refs; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(raw_refs) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(raw_refs) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.created_at; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(created_at) ON TABLE feature.features TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN features.updated_at; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(updated_at) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+GRANT UPDATE(updated_at) ON TABLE feature.features TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN features.coord_precision_digits; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(coord_precision_digits) ON TABLE feature.features TO ktm_feature_runtime;
+GRANT UPDATE(coord_precision_digits) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.row_revision; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(row_revision) ON TABLE feature.features TO ktm_curation_command_owner;
+
+
+--
+-- Name: COLUMN features.lifecycle_state; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(lifecycle_state) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.publication_state; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(publication_state) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: COLUMN features.quality_state; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(quality_state) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
+
+
+--
+-- Name: TABLE representative_source_priorities; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT ON TABLE feature.representative_source_priorities TO ktm_feature_runtime;
+
+
+--
 -- Name: TABLE provider_datasets; Type: ACL; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -29045,210 +29342,6 @@ GRANT SELECT ON TABLE feature.feature_state_transitions TO ktm_manual_provider_d
 --
 
 GRANT SELECT,USAGE ON SEQUENCE feature.feature_state_transitions_transition_id_seq TO ktm_feature_audit_writer;
-
-
---
--- Name: TABLE features; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT SELECT,INSERT ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-GRANT SELECT ON TABLE feature.features TO ktm_feature_runtime;
-GRANT SELECT ON TABLE feature.features TO ktm_curation_command_owner;
-GRANT SELECT,UPDATE ON TABLE feature.features TO ktm_manual_provider_dedup_procedure_owner;
-
-
---
--- Name: COLUMN features.feature_id; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT SELECT(feature_id) ON TABLE feature.features TO ktm_manual_feature_procedure_owner;
-
-
---
--- Name: COLUMN features.kind; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(kind) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(kind) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.name; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(name) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(name) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.category; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(category) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(category) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.coord; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(coord) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(coord) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.address; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(address) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(address) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.legal_dong_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(legal_dong_code) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(legal_dong_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.road_name_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(road_name_code) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(road_name_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.road_address_management_no; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(road_address_management_no) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(road_address_management_no) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.admin_dong_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(admin_dong_code) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(admin_dong_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.sido_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(sido_code) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(sido_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.sigungu_code; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(sigungu_code) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(sigungu_code) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.urls; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(urls) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(urls) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.marker_icon; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(marker_icon) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(marker_icon) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.marker_color; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(marker_color) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(marker_color) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.parent_feature_id; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(parent_feature_id) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(parent_feature_id) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.sibling_group_id; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(sibling_group_id) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(sibling_group_id) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.raw_refs; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(raw_refs) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(raw_refs) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.created_at; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(created_at) ON TABLE feature.features TO ktm_feature_runtime;
-
-
---
--- Name: COLUMN features.updated_at; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(updated_at) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-GRANT UPDATE(updated_at) ON TABLE feature.features TO ktm_feature_runtime;
-
-
---
--- Name: COLUMN features.coord_precision_digits; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(coord_precision_digits) ON TABLE feature.features TO ktm_feature_runtime;
-GRANT UPDATE(coord_precision_digits) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.row_revision; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(row_revision) ON TABLE feature.features TO ktm_curation_command_owner;
-
-
---
--- Name: COLUMN features.lifecycle_state; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(lifecycle_state) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.publication_state; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(publication_state) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
-
-
---
--- Name: COLUMN features.quality_state; Type: ACL; Schema: feature; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(quality_state) ON TABLE feature.features TO ktm_feature_state_procedure_owner;
 
 
 --

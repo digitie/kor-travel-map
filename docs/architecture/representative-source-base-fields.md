@@ -100,6 +100,32 @@
    payload(원천 원문)에서 field를 다시 만드는 것은 Python 변환이라 SQL migration이 할 수 없다. 462는 `NOTICE`로 그 수를
    남기고 비대표 값은 보조 관측에 채워 둔다. 대표 원천의 다음 쓰기 — #1583(해수욕장 visitor_info) 배포 뒤 첫 해수욕장
    적재는 변환이 바뀌어 payload hash가 달라지므로 그 Feature에 쓴다 — 가 base를 대표 값으로 바꾸고 섞임이 풀린다.
+8. **범주별 원천 우선순위(2026-12-04 소유자 결정, alembic `469_category_rep_priority`, `T-BEACH-MERGE-OWNERSHIP`).**
+   표 `feature.representative_source_priorities(category, provider_dataset_id, priority, reason)` — Feature의 현재
+   `category`가 그 범주면 그 dataset의 primary를 대표로 먼저 고른다(`priority` 큰 것 먼저, 없으면 0). 정렬 키는
+   `(살아 있지 않음) → 범주 우선순위 DESC → created_at → source_entity_key` — 철회됐거나 dataset이 비활성인 원천은
+   우선순위가 있어도 대표가 아니다(4와 같은 판정). 해수욕장 전용 분기가 아니라 일반 장치이고 첫 행은 해수욕장
+   `01050100` × 해양수산부 `khoa_beaches`다: 해수욕장법 지정 목록·제원의 정본이 해양수산부라 어느 원천이 먼저 붙었든
+   해양수산부가 대표다. 근거: "먼저 붙은 원천" 규칙에서는 TourAPI가 먼저 붙은 해수욕장 쌍을 병합하면 base가
+   `place_kind=tourapi_attraction`이 되고 해양수산부 제원이 보조 관측으로 밀려 공개 해수욕장 목록에서 빠졌다(병합 보류의
+   원인 — 옛 runbook `beach-merge-hold.md`).
+   - **순환하지 않는 조건**: 범주는 대표의 base 값이므로, 우선순위 행의 범주는 **그 원천이 싣는 범주**로만 둔다. 그
+     원천이 대표가 되면 범주가 그대로라 대표가 유지된다(해양수산부는 늘 `01050100` — 시험
+     `test_category_representative_priority.py`). 운영자 override로 범주를 바꾸면 우선순위가 풀리고 "먼저 붙음"으로
+     돌아간다(의도 — 운영자가 해수욕장이 아니라고 본 것).
+   - **유지**: `features` 행 trigger `trg_features_zz_primary_source_category`(`AFTER UPDATE OF category`, 값 변화)가
+     primary 둘 이상이고 그중 하나의 dataset이 옛·새 범주의 우선순위 행에 있을 때만 대표를 다시 계산한다. 대표가
+     바뀌면 5의 대기열·drain이 다시 투영한다. 우선순위 표는 migration만 쓴다(런타임 SELECT) — 행을 바꾸는 migration이
+     대표 재계산·drain을 함께 돈다(469의 정리와 같다).
+   - **공개 해수욕장 목록 소속**(같은 결정): 해양수산부 원천(`khoa_beaches`)이 primary로 붙어 있고 철회되지 않은
+     Feature다(`public_views_repo._PUBLIC_BEACH_SOURCE_PREDICATE_SQL`). `place_kind`·대표로 판정하지 않는다 — 병합 전·후
+     같은 장소가 목록에 한 번만 나온다(병합 loser는 `public_features`에 없다).
+   - **밀린 원천의 방문 안내**(TourAPI 소개·이미지·이용 안내)는 3의 보조 관측이고, 공개는 `visitor_info_supplements`의
+     `source=provider` 항목이다(`T-SECONDARY-VISITOR-INFO`).
+   - **이름이 갈리는 해수욕장 쌍**("원천명+해변" 약 57건): 범주·반경 규칙으로 검토 큐에 올린다(자동 병합 없음 —
+     ADR-129 결정 4 후속, dedup scope 설정).
+   - prod 읽기 전용(2026-12-04): 해양수산부가 붙은 다중 primary Feature는 1건이고 대표는 이미 해양수산부(먼저 붙음).
+     469 배포 정리의 기대값은 바뀐 대표 0·재투영 0이다.
 
 ## 대안
 
