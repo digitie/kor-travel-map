@@ -1,6 +1,34 @@
 ## 2026-12-04 — writer-drain restore 정확 복원(브랜치 `fix/writer-drain-restore-exact` — 머지 금지, 리뷰 2인 대기)
 
 - alembic 469·contract v2. journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지 → API 이미지 회전.
+## 2026-12-04 — 공개 키 0행은 의도된 상태로 문서화(브랜치 `docs/public-keys-service-token-only`)
+
+- 소유자 결정: prod 공개 read는 당분간 service token뿐, 공개 키는 외부 소비자가 생길 때 발급. 0행 ⇒ 공개 키 401은 ADR-060 fail-closed.
+- integration-map §3에 현황·발급 방법(admin proxy `POST /v1/admin/public-api-keys` → Manager root `.env`)을 적고, DB 이전(ADR-103
+  설계 문서)·재생성(feature-db-initialization §16, C7 rebuild)·복원(backup-restore) 체크리스트에 active 키 세기를 더했다. journal 같은 날.
+- 다음: 없음(외부 소비자가 생기면 발급).
+
+## 2026-12-04 — ADR-114 정리: accepted(범위는 ADR-135로 축소)·T-STATE 원장 재작성(PR #1614, docs-only)
+
+- ADR-114 accepted(기본 화면 값의 Valkey 상태), 설계 문서 "ADR-135 이후 범위", `T-STATE-01`·`02` 닫음, `T-STATE-03` 재작성, 새 task
+  다섯. 위의 옛 "브랜치 …" 대기 문구(10-23~10-25)는 기록이다 — 그 브랜치는 전부 squash 머지됐다. journal 같은 날.
+- 다음: `T-STATE-VALKEY-GEN-LEAK`(정확성, 먼저 — 별도 코드 PR) → PinVi 쪽 프록시 fallback 원인·trip view 직결 → 퇴역 PR → 주유소
+  B-1/B-2 소유자 결정.
+
+## 2026-12-04 — ADR-134 선택자 PR-1 닫음(`T-MATCH-SELECTORS-PR1`)
+
+- #1593·PinVi #833·#834 배포(map `36bfd323`), 배포 확인 3종 참, 게이트 (a) 1.23배는 소유자 수락. journal 같은 날.
+- 발견: prod `ops.public_api_keys` 0행(2026-09-29 DB 이전 뒤 재발급 없음) — 공개 키 요청은 모두 401. 소유자 결정: 의도된 상태(위 절).
+- 다음: `T-MATCH-SELECTORS-REST`(서명 keyset cursor 설계 선행).
+
+## 2026-12-04 — "배포 뒤 확인" 일괄 점검(prod 읽기 전용, docs PR #1623)
+
+- 닫음: `T-KRFOREST-FILE-DEPLOY`·`T-REPSRC-VERIFY`·`T-DEDUP-REFRESH-DEPLOY`·`T-DEDUP-RESCORE-DEPLOY`·`T-READ-03`·`T-READ-04`, 서울 책방
+  606건 신원 불변, 서울역 `transport_ref` 저장 확인. alembic head prod = main = 468. journal 같은 날.
+- 다음: `T-MOF-BEACH-129` 원천에서 빠진 해수욕장 2건 은퇴 경로 결정(소유자) → `T-STD-PARK-VILLAGE-DEPLOY` `앞섬마을` 시험 행 오탐
+  확인·schedule 결정 → 다음 월요일(2026-12-07 04:40 KST) 항구 run 뒤 `transport_ref` 항구 채움 확인 → 조용한 창 probe로
+  `T-READ-09`·`10`·`13` → `T-HIKE-WITHDRAWAL-VERIFY` 전 값 없이 닫을지 소유자 결정.
+
 ## 2026-12-04 — T-ADR117-RETIRE 마감(브랜치 `docs/t-adr117-retire-close`, #1609 위)
 
 - prod head 468에서 퇴역 표·index·함수 부재와 적재 초록을 읽기 전용으로 확인해 마감했다. 다음: #1609 → CI → 소유자 머지.
@@ -64,12 +92,6 @@
   ADR-093·117·118·113·120은 2026-12-01 소유자가 accepted로 확정했다. 남은 소유자 결정 대기 상태 줄 없음.
 - 다음: 리드 검토 → PR → `gh pr merge --merge`(squash 금지 — rename 이력). 머지 전까지 새 ADR PR은 미루고, ADR-134 PR은
   머지 뒤 README "ADR 목록"에 행을 더하는 새 규약으로 맞춘다.
-
-## 2026-12-01 — ADR-134 in-bounds 선택자 `match`·`exclude` Map PR-1(브랜치 `feat/feature-match-selectors`)
-- 구현·시험·OpenAPI 3종·types 2곳·계약 지문 완료, 적대 리뷰 2인 1차 반영(짝 검사 조건부·kind 전체 제외 바인드·
-  `meta.feature_match` 키 생략·25자 상한·원장 아카이브). 미푸시 — 재검토 대기. journal 같은 날 2건.
-- 다음: 적대 리뷰 2인 → n150 측정 게이트(설계 §5, 읽기 전용 psql — 결과를 PR 본문에) → 머지 → PinVi PR-2a 재vendor 머지 →
-  쌍 교체 → 배포 확인 3종(`T-MATCH-SELECTORS-PR1`) → PinVi PR-2b. 뒤 단계는 `T-MATCH-SELECTORS-REST`.
 
 ## 2026-11-30 — 정합성 F1·F7 오탐 수정·dedup 큐 재채점(alembic 468)
 

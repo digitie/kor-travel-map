@@ -130,6 +130,8 @@ C7은 다음 조건을 모두 만족해야 완료다.
    >
    > **파괴형이다.** Map application·Map Dagster·PinVi 세 DB를 재생성하고 일곱 runtime을
    > 재기동한다. 실행 시점·선행조건은 백로그 `T-VN-FINAL-REBUILD`가 소유한다.
+   > 재생성 뒤 `ops.public_api_keys`의 active 행을 센다 — 키는 새 DB로 따라오지 않는다. 외부 소비자가
+   > 있으면 admin proxy로 다시 발급한다(없으면 0이 의도된 상태, [integration-map](../integration-map.md) §3).
    >
    > 두 문서는 `require_rebuildable_mode` 아래에서만 만들어지고(ktdm
    > `KTDM_DEPLOYMENT_ENVIRONMENT=rehearsal` + `KTDM_DEPLOYMENT_LIFECYCLE=rebuildable`),
