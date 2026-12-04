@@ -134,6 +134,7 @@ __all__ = [
     "provider_call_retry_budget",
     "provider_call_with_retry",
     "fetch_datagokr_file_data_records",
+    "KhoaBeachSnapshotIncomplete",
     "fetch_khoa_beaches",
     "fetch_seoul_open_data_bookstores",
     "fetch_knps_geometry_records",
@@ -2490,6 +2491,14 @@ def _provider_retry_budget(
     return budget
 
 
+class KhoaBeachSnapshotIncomplete(RuntimeError):
+    """해양수산부 해수욕장 목록이 완전하지 않다 — 부재 은퇴 적재 전에 멈춘다(T-MOF-BEACH-129 후속).
+
+    시도 하나라도 행을 받았는데 ``totalCount`` 선언이 없거나, 받은 행이 선언보다 적으면 그 시도의
+    목록이 잘렸을 수 있다. 그 snapshot으로 은퇴하면 잘린 해수욕장이 내려간다.
+    """
+
+
 async def fetch_khoa_beaches(
     settings: KorTravelMapSettings,
 ) -> AsyncIterator[Any]:
@@ -2504,6 +2513,11 @@ async def fetch_khoa_beaches(
     asyncio 전용으로 바꾸면서 ``oceans_beach_info()``·``close()``를 포함한 sync
     진입점을 전부 없앴다. 남은 ``KhoaClient.__getattr__``는 모르는 이름을
     ``AttributeError``로 바꿔 던지므로 옛 호출은 **첫 페이지에서 즉사**한다.
+
+    **완전성(부재 은퇴의 전제).** 적재가 목록에 없는 해수욕장을 은퇴시키므로 시도마다 받은 행 수를
+    raw ``totalCount`` 선언과 맞춘다. 행을 받았는데 선언이 없거나, 받은 행이 선언보다 적으면
+    :class:`KhoaBeachSnapshotIncomplete`다(공용 페이지네이터는 경고만 낸다). 행도 선언도 없는 시도는
+    경고만 한다 — 시도가 통째로 빠지는 일은 적재의 시도 묶음 가드가 직전 활성과 비교해 잡는다.
 
     부수 이득이 하나 있다. 핀 상태의 sync 진입점은 내부적으로 ``run_async()``를
     거쳐 호출마다 ``ThreadPoolExecutor`` + 새 ``asyncio.run()``을 띄우면서도
@@ -2530,6 +2544,16 @@ async def fetch_khoa_beaches(
     num_of_rows = 100
     try:
         for sido in sido_names:
+            declared: list[int] = []
+            received = 0
+
+            async def _declared_page(
+                page_no: int, sido: str = sido, declared: list[int] = declared
+            ) -> ProviderPage:
+                page = await _page(page_no, sido)
+                if page.total_count is not None:
+                    declared.append(page.total_count)
+                return page
 
             def _page(page_no: int, sido: str = sido) -> Awaitable[ProviderPage]:
                 # `retry_upstream_awaitable`(`provider_call_with_retry`)이 이 콜러블을
@@ -2550,15 +2574,41 @@ async def fetch_khoa_beaches(
                 )
 
             async for record in aiter_paginated_items(
-                _page,
+                _declared_page,
                 num_of_rows=num_of_rows,
                 label=f"khoa oceans_beach_info {sido}",
                 absolute_max_pages=_KHOA_BEACH_MAX_PAGES,
                 warn=_LOGGER.warning,
             ):
+                received += 1
                 yield record
+            _ensure_khoa_sido_complete(sido, declared=declared, received=received)
     finally:
         await client.aclose()
+
+
+def _ensure_khoa_sido_complete(sido: str, *, declared: Sequence[int], received: int) -> None:
+    """시도 하나의 순회가 선언 건수만큼 받았는지 — 아니면 :class:`KhoaBeachSnapshotIncomplete`."""
+    if not declared:
+        if received:
+            raise KhoaBeachSnapshotIncomplete(
+                f"khoa oceans_beach_info {sido}: {received}행을 받았지만 totalCount 선언이 없다 — "
+                "완전성을 말할 수 없어 부재 은퇴 적재를 멈춘다."
+            )
+        _LOGGER.warning(
+            "khoa oceans_beach_info %s: 행도 totalCount 선언도 없다(시도 묶음 가드가 본다).", sido
+        )
+        return
+    if len(set(declared)) > 1:
+        raise KhoaBeachSnapshotIncomplete(
+            f"khoa oceans_beach_info {sido}: 페이지마다 totalCount가 다르다 "
+            f"{sorted(set(declared))} — 순회 중 목록이 바뀌었다."
+        )
+    if received < declared[0]:
+        raise KhoaBeachSnapshotIncomplete(
+            f"khoa oceans_beach_info {sido}: 선언 {declared[0]}건 중 {received}건만 받았다 — "
+            "목록이 잘렸을 수 있어 부재 은퇴 적재를 멈춘다."
+        )
 
 
 async def _khoa_beach_page(

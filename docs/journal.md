@@ -1,3 +1,14 @@
+## 2026-12-04 — 해양수산부 해수욕장 부재 은퇴 + 가드(브랜치 `fix/khoa-beach-absence-retire`, PR #1625)
+
+- T-MOF-BEACH-129 확인에서 나온 결함: prod 읽기 전용(2026-12-04) — `khoa_beaches` entity 275(전부 철회 안 됨) 중 마지막
+  run(12-03)이 관측한 것은 273. `구름포::충남::태안군`·`송지호오토캠핑장::강원::고성군`은 10-22 뒤 원천에 없는데 단독
+  primary Feature가 활성(이름 접미사 없음, `visitor_info.beach` 없음) — khoa 적재가 스트리밍 적재라 부재 은퇴가 없었다.
+- 고친 것: snapshot 전량을 한 transaction으로 `retire_absent_from_snapshot` 적재. 가드 — fetcher가 시도마다 raw `totalCount`
+  대조(`KhoaBeachSnapshotIncomplete`), 0행·변환 0건, 하한 200곳, ADR-132 부재 가드 재사용(묶음 = 시도, 한 곳뿐인 시도 포함,
+  부재 비율 10%, 이미 철회된 원천은 직전 활성에서 뺌, env `KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`로 한 run만 올림 —
+  기본보다 높으면 run마다 경고). 은퇴는 기존 경로 — 병합 해수욕장은 Feature가 남고 해양수산부 원천만 철회(ADR-133).
+- 배포 뒤 khoa job 수동 1회(KST 05:45~07:00 밖, #1626 전) — 두 곳만 은퇴, 공개 275 → 273. 확인은 acceptance
+  `T-KHOA-BEACH-RETIRE`, 세부는 `docs/etl/khoa-beach-info-etl.md` §7.1.
 ## 2026-12-04 — Valkey 옛 세대 누수 원인·수정(T-STATE-VALKEY-GEN-LEAK, 브랜치 `fix/valkey-gen-leak`)
 
 - 운영 실측(읽기 전용 SCAN·TYPE·TTL·MEMORY USAGE): `transport.fuel_stations`에 current가 아닌 세대 8개가 `items`(≈796 KB)·

@@ -2642,6 +2642,13 @@ ADR-129(PR #1583). migration 없음. **ADR-133("대표 원천만 base 쓰기") �
   pair 회전은 재vendor 전 PinVi와 rotation-preflight에서 실패한다). 다른 Map 계약 변경과 한 회차로 묶는다
   (`consumer-rollout-v1.json` pending 유지).
 
+## T-KHOA-BEACH-RETIRE
+
+PR #1625(migration 없음, 근거 `docs/etl/khoa-beach-info-etl.md` §7.1). 배포 뒤 khoa job 수동 1회(KST 05:45~07:00 밖, #1626 전).
+
+- [ ] run SUCCESS, `retire_guard_absent` 2, `송지호오토캠핑장::강원::고성군`·`구름포::충남::태안군`만 철회·retired.
+- [ ] 활성 해양수산부 entity 273, 공개 해수욕장 275 → 273. 비율 env를 올렸다면 되돌림.
+
 ## T-BEACH-MERGE-OWNERSHIP
 
 ADR-129 남은 위험. 해수욕장은 해양수산부(공식 지정 목록·제원)와 TourAPI(소개·이미지·이용 안내)가 같은 장소를 따로 싣는다.

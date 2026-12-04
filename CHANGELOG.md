@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-04 — 해양수산부 해수욕장 부재 은퇴
+
+- **FIXED (dagster)**: `feature_place_khoa_beaches`가 snapshot 전량을 한 transaction으로 적재하고 원천 목록에서 빠진 해수욕장을
+  은퇴한다(종전 스트리밍 적재는 부재 은퇴가 없어 prod에 빠진 2곳이 옛 이름으로 남았다). 가드: 시도별 `totalCount` 대조
+  (`KhoaBeachSnapshotIncomplete`), 0행·변환 0건, 하한 200곳, 부재 비율·시도 통째 부재(ADR-132 가드 재사용). 병합 해수욕장은
+  Feature가 남고 해양수산부 원천만 철회된다(ADR-133). env: `KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`(기본 0.10).
+  migration·공개 OpenAPI 변경 없음.
 ## 2026-12-04 — `feature.features`의 쓰지 않는 색인 하나를 지운다(alembic 469, T-READ-07)
 
 - **CHANGED (DB)**: alembic `469_drop_features_updated_keyset`이 공개 3축 partial `idx_features_updated_keyset`
