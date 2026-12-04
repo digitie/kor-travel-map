@@ -1,18 +1,7 @@
-## 2026-12-04 — T-READ-07 둘째 스냅샷: `idx_features_updated_keyset` 삭제(alembic 469), HOT은 구조적으로 불가(브랜치 `perf/t-read-07-second-snapshot`)
+## 2026-12-04 — T-READ-07 둘째 스냅샷 → alembic 469(`perf/t-read-07-second-snapshot`)
 
-- 둘째 스냅샷을 n150 prod에서 읽기 전용으로 찍었다(2026-12-03 23:45Z, Map API 컨테이너 DSN, READ ONLY + ROLLBACK, preflight·
-  gate-slot 통과). 창 15.0일. 공용 PG가 11-24 04:40Z에 재기동했지만 counter 감소 0·재기동 전 `last_idx_scan` 보존으로 창이
-  이어졌다고 판정. 첫 스냅샷 원본(`~/tread07-snapB-20261118T2302Z.json`)과 함께 `docs/reports/2026-12-04-read07-second-snapshot/`에 넣었다.
-- `features` 색인 18개 모두 창 안 탐색 > 0. `idx_features_updated_keyset`(79 MiB)은 10회가 모두 11-19 01:41Z 이전 — 14.9일 0회이고
-  같은 키의 비부분 `idx_features_admin_updated_keyset`이 같은 순서를 걷는다 → alembic 469가 모양 확인 뒤 지운다(lock_timeout 5초,
-  forward-only, 한 transaction이라 CONCURRENTLY 없음 — 447 선례). prewarm 목록·ORM·head 오라클·EXPLAIN 시험(tvn34·t212d) 갱신.
-- HOT 0 / 310,375: 모든 UPDATE 경로가 `updated_at = clock_timestamp()`를 쓰고 `updated_at`이 남는 admin 색인에 있다 → fillfactor 90은
-  효과가 없어 넣지 않았다. `idx_features_lower_name_keyset`(31회)은 겹치지만 기준(0회) 밖이라 남기고 다음 창에서 본다.
-- `scripts/index_usage_snapshot.py`(계획 ① — 그동안 없었다)를 넣었다. 보고서 `docs/reports/2026-12-04-read07-second-snapshot.md`.
-- 리뷰 2인(정확성 REQUEST_CHANGES minor·운영 APPROVE+문서 must-fix) 반영: lock_timeout 1 → 5초(deadlock_timeout 1초의
-  autovacuum 취소가 먼저 돌게), 보고서 §6을 실제 회전 경로(rot5x → chain-guard-pv → chain17 → Manager one-shot schema, 실패 시
-  468 유지·옛 컨테이너 복귀)로, "공개 93%" 주장을 prod 실측으로 교체 — 전체 86.7%, `updated_at` 최신 51·500행 100%,
-  관리자 목록 첫 page 469 뒤 모사 5.1~5.3 ms(지금 5.0~5.2). 처음 모사(`col || ''`)는 추정 왜곡으로 Sort 계획이 나와 버렸다.
+- 15일 창에서 `idx_features_updated_keyset`만 14.9일 탐색 0 → 삭제(같은 키 비부분 색인이 대체, prod 모사 5 ms). HOT 0은
+  `updated_at` 색인 탓이라 fillfactor 미도입. 자세히 `docs/reports/2026-12-04-read07-second-snapshot.md`.
 
 ## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
 
