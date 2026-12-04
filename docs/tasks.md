@@ -185,9 +185,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   지금은 운영자 `place.facility_info` override나 수동 Feature가 임의 `transport_ref`를 실어 공개 상세에 낼 수 있고, override는 원천 갱신을 굳힌다. `visitor_info`(migration 460)처럼 다룬다. 해제 조건은 acceptance.
 
-- [ ] T-KNPS-DATA-GAPS — **KNPS 대피소가 원천 형식 오류로 적재되지 않는다**
+- [ ] T-KNPS-DATA-GAPS — **KNPS 대피소 최종 UI 확인만 남음**(원천 형식 오류는 해소)
 
-  원천 ZIP이 CSV가 아니라 중첩 SHP다(python-knps-api#17). 보호지역·위험지역·선형시설은 #1450 Option A로 정리했다. 해제 조건은 acceptance.
+  원천 형식 오류(python-knps-api#17)는 PR18·19로 해소, prod 22건 적재·월간 schedule 정상(2026-12-04 확인). PinVi UI 확인만 남았다.
+  해제 조건은 acceptance.
 
 - [ ] T-TRIP-DATA-GAPS — **#1459 여행 시나리오 공백 잔여: 관광지 원천·검색 별칭·concierge 분류**
 

@@ -10,6 +10,11 @@
   재생성(`architecture/feature-db-initialization.md` §16, `runbooks/c7-prod-live-e2e.md` rebuild), 복원(`backup-restore.md`).
   코드·OpenAPI 변경 없음.
 
+## 2026-12-04 — KNPS 대피소 적재 상태 확인: 원천 형식 오류는 이미 해소(브랜치 `docs/knps-shelters-closeout`)
+
+- prod 읽기 전용: `knps_shelters` source entity 22 live, feature 22 active·published·valid(`03080100`·`shelter`), 월간 schedule
+  RUNNING, 2026-12-03 tick done(drift guard 핀 `7bf5a3f` 포함 이미지). 코드 결함 없음 — tasks 제목이 낡았다. 남은 것은 PinVi UI 확인.
+
 ## 2026-12-04 — ADR-114 accepted(범위는 ADR-135로 축소)·T-STATE 원장 재작성(브랜치 `docs/adr114-accepted-scope`)
 
 - 소유자 승인(결정 메모 1~2단계, 옵션 B): ADR-135는 ADR-114를 뒤엎지 않고 깊은 상세의 중계만 떼어 냈다. ADR-114 상태를
