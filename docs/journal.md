@@ -1,3 +1,7 @@
+## 2026-12-05 — T-F1-APPLY-WATERMARK: F1 MCST 면제 경계를 dataset별 apply 워터마크로(PR #1637)
+
+- `provider_sync.theme_attach_watermarks`(alembic 473), apply가 같은 transaction에서 dataset entity 최대 `last_seen_at`으로
+  갱신, F1이 그것을 읽는다 — 판정을 지워도 경계가 남는다. 설계·시험은 PR 본문. 확인: WSL 통합 18 passed(head-schema 포함).
 ## 2026-12-04 — 해수욕장 근접 dedup 규칙(#1626)
 
 - `score_or_proximity`(600 m·상호 최근접), alembic 472(main 471 뒤 재번호). 근거·수치는 `etl/mof-beach-visitor-info.md` 결정 4 후속.
