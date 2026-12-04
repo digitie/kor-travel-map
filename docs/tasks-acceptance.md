@@ -63,6 +63,10 @@
 > | `T-READ-12` (완료) | [archive/tasks-acceptance-t-read-12.md](archive/tasks-acceptance-t-read-12.md) | 약 3 KB |
 > | `T-VN-D2-RESIDUE` (완료) | [archive/tasks-acceptance-d2-residue.md](archive/tasks-acceptance-d2-residue.md) | 약 3 KB |
 > | `T-VN-QUEUE-QUOTA` (완료) | [archive/tasks-acceptance-t-vn-queue-quota.md](archive/tasks-acceptance-t-vn-queue-quota.md) | 약 3 KB |
+> | `T-REPSRC-VERIFY` (완료) | [archive/tasks-acceptance-t-repsrc-verify.md](archive/tasks-acceptance-t-repsrc-verify.md) | 약 3 KB |
+> | `T-DEDUP-REFRESH-DEPLOY` (완료) | [archive/tasks-acceptance-t-dedup-refresh-deploy.md](archive/tasks-acceptance-t-dedup-refresh-deploy.md) | 약 2 KB |
+> | `T-DEDUP-RESCORE-DEPLOY` (완료) | [archive/tasks-acceptance-t-dedup-rescore-deploy.md](archive/tasks-acceptance-t-dedup-rescore-deploy.md) | 약 3 KB |
+> | `T-KRFOREST-FILE-DEPLOY` (완료) | [archive/tasks-acceptance-t-krforest-file-deploy.md](archive/tasks-acceptance-t-krforest-file-deploy.md) | 약 2 KB |
 
 ## T-CWRITE-01 — 현재 writer·trigger·성능 기준선
 
@@ -2552,30 +2556,7 @@ ADR-126 개정 2026-11-30(소유자 결정 — TourAPI `KorPetTourService2` 미�
 
 ## T-REPSRC-VERIFY
 
-ADR-133(구현 PR — journal 2026-11-29·11-30). 462는 자동 적용이 아니다 — Manager의 Map migration one-shot이 full writer
-drain 아래에서 돌린다(ADR-133 배포 절). 그 뒤 읽기 전용으로 잰다.
-
-- [x] alembic head가 `462_representative_base_writes`이고 provider patch 본문에 `462 ADR-133` 줄이 둘(registry 선검증·대표
-  gate) 있다. migration 로그에 `NOTICE 462 ADR-133: 대표 관측이 없어 남긴 섞인 Feature 1, 실패해 대기열에 남긴 Feature 0`.
-  — 2026-12-04 prod 읽기 전용(generation `36bfd323`(Map #1608, 2026-12-03 11:34Z 기동)): head `468_dedup_review_rescore`(462 위), `apply_provider_feature_field_patch` 본문의 `462 ADR-133` 2회.
-  one-shot 로그는 다시 읽지 않았다 — 그 "남긴 1건"은 아래 셋째 항목대로 해수욕장 적재 뒤 0이다.
-- [x] `feature.feature_secondary_source_fields` 행 수가 배포 전 비대표 primary 연결(prod 819) 중 base 값이 있던 원천 수와
-  맞는다(없던 것은 다음 적재에서 채워진다).
-  — 2026-12-04 prod 읽기 전용(generation `36bfd323`(Map #1608, 2026-12-03 11:34Z 기동)): 819행(그중 방문 안내 690), 다중 primary Feature 817.
-- [x] ADR-133 "확인"의 첫 질의(base에 대표가 아닌 연결 원천 값)가 배포 직후 **1건**(해수욕장 대표·TourAPI base — 대표
-  관측이 어디에도 없어 462가 고치지 못한다)이고, #1583 해수욕장 적재 run 뒤 **0건**이다. 0이 아니면 runbook
-  `representative-source-base.md` 2로 남은 Feature를 본다.
-  — 2026-12-04 prod 읽기 전용(generation `36bfd323`(Map #1608, 2026-12-03 11:34Z 기동)): **0건**. 그 해수욕장 Feature(`01a1c43a…`)의 base 25 field 전부 대표(해양수산부) 명의.
-- [x] `feature.feature_base_reprojection_queue` 0행(실패·보류 행이 있으면 `last_error`를 적고 원인을 고친다).
-  — 2026-12-04 prod 읽기 전용(generation `36bfd323`(Map #1608, 2026-12-03 11:34Z 기동)): 0행.
-- [x] 다중 원천 dataset(박물관 표준·국가유산·TourAPI 관광지)의 다음 run metadata에 `secondary_observed`가 나오고 보조 관측
-  `updated_at`이 전진하며, master의 `row_revision`은 비대표 원천 변경만으로는 오르지 않는다. `base_reprojection_failed` 0.
-  — 2026-12-04 prod 읽기 전용(generation `36bfd323`(Map #1608, 2026-12-03 11:34Z 기동)): TourAPI 관광지 run `97be5303`(2026-12-02 19:45Z) `secondary_observed` 125·`base_reprojection_failed` 0
-  (박물관·국가유산 run은 0이라 키를 내지 않는다 — `etl.py`는 0이 아닐 때만 싣는다). 보조 관측 `updated_at` 최신 12-02 20:25Z,
-  819행 중 339행이 Feature `updated_at`보다 1분 넘게 뒤다(보조 갱신이 master를 건드리지 않음).
-- [x] F10(대표 원천 drift) 0건 유지, 철회됐거나 비활성 dataset의 원천이 대표인 다중 primary Feature 0건(살아 있는
-  primary가 남은 경우).
-  — 2026-12-04 prod 읽기 전용(generation `36bfd323`(Map #1608, 2026-12-03 11:34Z 기동)): 정합성 보고 2026-11-30~12-03 F10 모두 0, 죽은 대표 0건.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-repsrc-verify.md](archive/tasks-acceptance-t-repsrc-verify.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-SECONDARY-VISITOR-INFO
 
@@ -2729,16 +2710,7 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 
 ## T-DEDUP-REFRESH-DEPLOY
 
-배포 뒤 운영자가 `consistency_dedup_refresh`를 한 번 수동 실행해(또는 다음 05:45 KST schedule run) 아래를 기록한다.
-
-- [x] `refresh_dedup_candidates` SUCCESS(시도 1회), metadata `failed_scope_count=0`, `stale_dropped` 값 기록.
-  — 2026-12-04 prod 읽기 전용: 수동 run `54b1c83b`(2026-12-01 00:12Z)와 뒤 schedule run 셋(12-01·02·03 20:45Z) 모두 SUCCESS. `54b1c83b`: 재시도 없음(`dagster/max_retries` 0), `failed_scope_count` 0, `stale_dropped` 0,
-  후보 11,347·큐 삽입 2,901·갱신 7,477.
-- [x] `run_consistency_check`가 run의 첫 step이고 `ops.feature_consistency_reports`에 새 행이 생겼으며 `summary.by_code`에
-  F1~F10이 모두 있다. 그 step 소요 시간을 기록한다(F10은 prod 첫 실행).
-  — 2026-12-04: `54b1c83b` 첫 step `run_consistency_check` 19.8 s, 보고 `4185f9ce`의 `by_code` F1~F10·F2G 전부, F10 0.
-- [x] run 전체 시간이 3시간(`MAX_RUNTIME_SECONDS_TAG` 10800) 미만이고 Postgres 로그에 idle-in-transaction 종료가 없다.
-  — 2026-12-04: 44분(`54b1c83b`), schedule run 38~51분. 공용 PG 로그 2026-11-30 이후 `idle-in-transaction` 0줄.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-dedup-refresh-deploy.md](archive/tasks-acceptance-t-dedup-refresh-deploy.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-CONSISTENCY-DEDUP-STATUS
 
@@ -2747,29 +2719,7 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 
 ## T-DEDUP-RESCORE-DEPLOY
 
-정의 정본은 data-model.md §9.2와 "feature 정합성 리포트 단계적 도입" 2026-11-30 개정, 기대값은 runbook
-`dedup-review-rescore.md` §3(2026-11-30 prod 읽기 전용 실측).
-
-- [x] 468 migration이 2차 배포 체인(463~467) 뒤로 rebase돼(`down_revision`·receipt head CHECK에 앞선 head 전부) 머지되고,
-  `consistency_dedup_refresh` 창(05:45 KST~)을 피해 배포됐다(468 `lock_timeout` 5초).
-  — 2026-12-04 prod 읽기 전용: #1591 머지(`e80639d5`), head `468_dedup_review_rescore`. 2026-12-01 05:45 KST run(F1 343, 06:23 KST
-  끝)과 09:12 KST 수동 run(F1 0) 사이에 적용 — 창 밖.
-- [x] PinVi admin exact 재vendor가 같은 회전에 머지됐다 — `_CONSUMED_ENDPOINTS`의 `GET /v1/ops/dedup-reviews` parameter 집합에
-  `eligibility`가 있고 vendored admin sha256이 `contracts/vnext/openapi-diff-v1.json` admin baseline과 같다.
-  — 2026-12-04: 운영 PinVi 핀 `ab67456f`의 `test_kor_travel_map_ops_contract.py`에 `eligibility`, vendored admin sha256
-  `537ac006…`이 Map baseline과 같다.
-- [x] 배포 뒤 첫 `consistency_dedup_refresh` run의 보고: F1 = 0(종전 343), F4 metadata `pending_count` 약 7,580·
-  `pending_all_count` 약 9,115, F7 약 31. `severity_max`가 ERROR가 아니다(F1이 다시 켜졌다면 runbook §5 질의로 원인 기록).
-  — 2026-12-04: 보고 `4185f9ce`(run `54b1c83b`, 2026-12-01 00:12Z) F1 0, F4 `pending_count` 7,578·`pending_all_count` 9,116,
-  F7 33, `severity_max` WARN.
-- [x] 같은 run의 `rescore_stale_dedup_reviews` SUCCESS, metadata `examined`·`updated`·`by_eligibility`·`regression_count` 기록.
-  예상(refresh가 다시 내보낸 행은 upsert가 `eligible`로 채워 재채점 대상이 아니다): `feature_ineligible` 약 1,537,
-  `below_threshold` 13 이상, `unjudged`(선형 겹침 약 120 + 다시 내보내지지 않은 규칙 기록 없는 행). 그 뒤
-  `scored_at IS NULL`인 pending 행 0.
-  — 2026-12-04: `54b1c83b` SUCCESS, `examined` 1,751·`updated` 1,751·`dropped` 63, `by_eligibility` feature_ineligible 1,538·
-  below_threshold 17·unjudged 196, `regression_count` 34(rescore 33·upsert 1). 2026-12-04 pending 14,480 중 미채점 0.
-- [x] 다음 run의 보고: F7이 0~수 건(그 하루 데이터 변화만), F4 `below_threshold_count` 기록.
-  — 2026-12-04: 보고 `b328503f`(2026-12-01 20:45Z) F7 0, F4 `below_threshold_count` 17. 그 뒤 12-02 F7 1, 12-03 F7 11.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-dedup-rescore-deploy.md](archive/tasks-acceptance-t-dedup-rescore-deploy.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-DEDUP-F7-BACKLOG
 
@@ -2796,15 +2746,7 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 
 ## T-KRFOREST-FILE-DEPLOY
 
-근거: 설계 `docs/etl/forest-feature-etl.md` §2.1, Map #1606·datagokr #28.
-
-- [x] Map이 datagokr PR#28 main 머지 커밋에 핀되고(pyproject·`ci.yml`·`_provider_surface.json` 재생성·provider-contract §12) CI가 green이다.
-  — 2026-12-04: pyproject `python-datagokr-api@36df1618`, #1606 CI green 머지(`41e7a7fa`, 2026-12-02 17:15Z).
-- [x] 배포 뒤 첫 run metadata가 도청 재등록 15·같은 키 4·`retire_guard_explained_absent` 23·`retire_guard_absent` 1이고,
-  §2.1 표의 옛 키 9개·도청 키 14개가 은퇴, 새 키 feature에 `phones`·`visitor_info`(간월·계명산은 `operating_status`)가 있다. journal에 남긴다.
-  — 2026-12-04 (generation `36bfd323`(Map #1608, 2026-12-03 11:34Z 기동)): schedule run `69853324`(2026-12-03 19:05Z) SUCCESS, metadata 선택 167·도청 재등록 15·같은
-  키 4·`explained_absent` 23·`absent` 1(부재율 0.55%). 옛 키 9 + 도청 14 + 두루웰 1 = 24 전부 retired·철회
-  `provider_snapshot_absent`, 새 키 9 active·전화 1·`visitor_info`, 간월 `임시 미운영`·계명산 `휴장`. journal 2026-12-04.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-krforest-file-deploy.md](archive/tasks-acceptance-t-krforest-file-deploy.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-MATCH-SELECTORS-PR1
 
