@@ -22,9 +22,13 @@ import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, TypeVar, cast
+from typing import Any, Final, TypeVar, cast
 
-from kortravelmap.client import AsyncKorTravelMapClient
+from kortravelmap.client import (
+    AsyncKorTravelMapClient,
+    FeatureLoadRunScope,
+    feature_load_run_scope,
+)
 from kortravelmap.core.feature_operation import (
     EXECUTION_SCOPES_TAG,
     TRIGGER_KIND_VALUES,
@@ -36,7 +40,7 @@ from kortravelmap.core.feature_operation import (
 )
 from kortravelmap.infra.failure_summary import summarize_failure
 
-from dagster import InitResourceContext, resource
+from dagster import MAX_RUNTIME_SECONDS_TAG, InitResourceContext, resource
 
 from .quota_exhaustion import (
     raise_terminal_if_provider_schema_drift,
@@ -51,12 +55,40 @@ from .upstream_requests import (
     observed_upstream_requests,
 )
 from .upstream_retry import sharing_run_retry_budget
+from .upstream_signal import run_deadline
 
 _T = TypeVar("_T")
 _MISSING = object()
 _OPERATION_KEY_TAG = "kor_travel_map.operation_key"
 _TRIGGER_KIND_TAG = "kor_travel_map.trigger_kind"
 _ADMIN_MANUAL_TRIGGER_TAG = "kor_travel_map.admin_manual_trigger"
+
+FEATURE_LOAD_LOCK_WAIT_RUN_TAIL_SECONDS: Final[int] = 600
+"""fence 대기(T-LOAD-LOCK-WAIT 3안)가 run 상한 앞에 남기는 꼬리 — 적재 뒤 seal·완료·sync 기록 몫."""
+
+
+def feature_load_scope_for_run(context: Any) -> FeatureLoadRunScope:
+    """run 상한(``dagster/max_runtime`` tag)과 run 로그로 적재 경계를 만든다.
+
+    fence 줄 예산(기본 1시간)이 run 상한(job마다 다르다 — durunubi
+    3,600초, MOIS chunk run은 마지막 chunk 여유 1,800초만 남긴다)을 넘으면
+    늦은 적재는 예산 소진이 아니라 run monitor의 강제 FAILURE로 끝난다.
+    그래서 예산을 run 상한 − 꼬리 안으로 깎는다. tag가 없으면 깎지 않는다.
+    ``log``: client logger는 Dagster ``managed_python_loggers``에 없어 event
+    log에 닿지 않으므로 다시 열기 사건을 ``context.log``로도 싣는다.
+    """
+    deadline: float | None = None
+    try:
+        raw = context.run.tags.get(MAX_RUNTIME_SECONDS_TAG)
+    except Exception:  # noqa: BLE001 — 직접 호출 context에는 run이 없다
+        raw = None
+    try:
+        cap = int(raw) if raw is not None else 0
+    except (TypeError, ValueError):
+        cap = 0
+    if cap > 0:
+        deadline = run_deadline(context, cap, FEATURE_LOAD_LOCK_WAIT_RUN_TAIL_SECONDS)
+    return FeatureLoadRunScope(deadline=deadline, log=getattr(context, "log", None))
 
 
 class FeatureOperationExecutionBlocked(RuntimeError):
@@ -618,7 +650,12 @@ async def run_tracked_feature_asset(
     # I/O 없이 멈춘 step은 task 스택을 남긴다(2026-10-23 MCST 3.5시간 무이벤트,
     # :mod:`~.stall_watchdog`).
     async with stall_watchdog(getattr(context, "log", None)):
-        with counting_upstream_requests(), sharing_run_retry_budget(), observing_transport_http():
+        with (
+            counting_upstream_requests(),
+            sharing_run_retry_budget(),
+            observing_transport_http(),
+            feature_load_run_scope(feature_load_scope_for_run(context)),
+        ):
             guard = await ensure_authoritative_feature_operation_guard(
                 context,
                 boundary="public_wrapper",

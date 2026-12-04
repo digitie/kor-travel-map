@@ -68,7 +68,7 @@ it("HTTP 200 degraded 조회가 마지막 정상 실행을 지우지 않는다",
   cache.clear();
 });
 
-it("선택한 실패 run의 원인과 다음 이벤트 페이지를 기존 조회로 표시한다", async () => {
+it("선택한 실패 run의 원인과 다음 로그 페이지를 기존 조회로 표시한다", async () => {
   vi.mocked(getJson).mockResolvedValue({
     data: {
       status: "ok",
@@ -118,7 +118,7 @@ it("선택한 실패 run의 원인과 다음 이벤트 페이지를 기존 조�
   fireEvent.click(select);
   await screen.findByText("fixture failure");
   expect(screen.getByText("first event")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "다음 이벤트 페이지" }));
+  fireEvent.click(screen.getByRole("button", { name: "다음 로그 페이지" }));
   await screen.findByText("second event");
   expect(vi.mocked(usePipelineDagsterRunDetail)).toHaveBeenLastCalledWith(
     "failed-run",

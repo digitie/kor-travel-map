@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import os
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.dto import Coordinate, Feature
+from kortravelmap.dto.address import Address
 from kortravelmap.geocoding import (
     KorTravelGeoRestClient,
     cached_reverse_geocoder,
@@ -85,6 +86,7 @@ class _DedupFeature:
     category: str
     kind: str = "place"
     detail: object = None
+    address: Address = field(default_factory=Address)
 
 
 _CANONICAL_FOR_ALIAS_SQL = """

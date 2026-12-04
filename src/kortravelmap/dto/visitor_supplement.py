@@ -7,8 +7,9 @@
 - ``source="wikipedia"`` — :class:`WikipediaVisitorSupplement`. 한국어 위키백과 문서 도입부 평문
   발췌(CC BY-SA 4.0). 저장은 Feature 밖 파생 표(``feature.place_wikipedia_matches.summary``).
 - ``source="provider"`` — :class:`ProviderVisitorSupplement`. 대표가 아닌 provider 원천이 보낸
-  방문 안내(ADR-133 결정 3 — 공공누리 원천). 계약만 먼저 정했다 — Map이 채우는 것은 후속
-  ``T-SECONDARY-VISITOR-INFO``다.
+  방문 안내(ADR-133 결정 3 — 공공누리 원천). 저장은 원천별 보조 관측
+  (``feature.feature_secondary_source_fields``), 읽기는 ``infra.secondary_visitor_repo``
+  (``T-SECONDARY-VISITOR-INFO``).
 
 원칙
 ----
@@ -192,8 +193,8 @@ class ProviderVisitorSupplement(BaseModel):
     한 place에 원천이 여럿이면 대표 원천의 안내만 ``visitor_info``이고, 다른 원천의 안내는 기관·
     출처·라이선스가 달라 한 문서로 합치지 않고 이 항목으로 따로 싣는다. 원천은
     ``visitor_info.source``, 출처 문구는 ``visitor_info.attribution``(그대로 표시), 이미지 이용
-    조건은 이미지마다 ``ContentLicense``(공공누리)다. **아직 Map이 채우지 않는다**(후속
-    ``T-SECONDARY-VISITOR-INFO``) — 소비자는 모양만 읽을 수 있게 준비한다.
+    조건은 이미지마다 ``ContentLicense``(공공누리)다. Map은 그 원천이 지금도 primary로 붙어 있고
+    철회되지 않았으며 dataset이 활성일 때만 싣는다(``infra.secondary_visitor_repo``).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

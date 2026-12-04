@@ -15,7 +15,7 @@ client는 migrated_session(rollback 격리)과 달리 **commit**하므로, 각 �
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -25,6 +25,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.client import AsyncKorTravelMapClient
+from kortravelmap.dto.address import Address
 from kortravelmap.dto.coordinate import Coordinate
 from kortravelmap.infra.feature_update_repo import (
     FeatureUpdateRequest,
@@ -70,6 +71,7 @@ class _Stub:
     category: str
     kind: str = "place"
     detail: object = None
+    address: Address = field(default_factory=Address)
 
 
 def _temple(feature_id: str, name: str = "불국사") -> FeatureRow:

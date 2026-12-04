@@ -49,6 +49,10 @@ class CurrentSourceRecord:
     raw_payload_hash: str
     fetched_at: datetime
     observed_at: datetime
+    withdrawn_at: datetime | None = None
+    """원천 철회 시각(461, ADR-133). 철회된 entity가 다른 살아 있는 primary 덕에 남은 병합
+    Feature에 붙어 있으면 여기 값이 있다 — 은퇴 가드는 이미 원천에서 빠진 것으로 보고 직전
+    활성에 세지 않는다."""
 
 
 #: primary Feature가 ``active``인 entity — 읽기 SQL과 같은 술어(head 조인만 뺐다).
@@ -82,7 +86,8 @@ _CURRENT_SOURCE_RECORDS_SQL: Final = text(
         record.raw_data,
         record.raw_payload_hash,
         record.fetched_at,
-        head.observed_at
+        head.observed_at,
+        entity.withdrawn_at
     FROM provider_sync.source_entities AS entity
     JOIN provider_sync.source_entity_heads AS head
       ON head.source_entity_key = entity.source_entity_key
@@ -140,6 +145,7 @@ async def read_current_source_records(
             raw_payload_hash=str(row["raw_payload_hash"]),
             fetched_at=row["fetched_at"],
             observed_at=row["observed_at"],
+            withdrawn_at=row["withdrawn_at"],
         )
         for row in rows
     ]

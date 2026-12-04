@@ -212,6 +212,7 @@ recovery하며, 명시적 0077 downgrade는 파생 관측 테이블을 버리고
 | `idx_features_kind_category` | (kind, category) | partial active |
 | `idx_features_status_updated` | (status, updated_at) | admin |
 | `idx_features_dedup_refresh_keyset` | (updated_at DESC, feature_id DESC) | partial active+coord, dedup refresh paging |
+| `idx_features_admin_updated_keyset` | (updated_at DESC, feature_id DESC) | 비부분. 0096의 공개 partial `idx_features_updated_keyset`은 alembic 469(T-READ-07)가 지웠고 공개·dedup refresh `updated_at` 정렬도 이것이 받는다 |
 | `idx_features_legal_dong_code` | (legal_dong_code) | 행정구역 필터 |
 | `idx_features_sigungu` | (sigungu_code, kind) | partial active |
 | `idx_features_parent` | (parent_feature_id) | partial NOT NULL |

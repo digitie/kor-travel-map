@@ -966,7 +966,7 @@ function AdminFeatureFilterBar({
             aria-pressed={order === "asc"}
             size="sm"
             type="button"
-            variant={order === "asc" ? "default" : "outline"}
+            variant="outline"
             onClick={() => {
               setOrder("asc");
               resetCursor();
@@ -978,7 +978,7 @@ function AdminFeatureFilterBar({
             aria-pressed={order === "desc"}
             size="sm"
             type="button"
-            variant={order === "desc" ? "default" : "outline"}
+            variant="outline"
             onClick={() => {
               setOrder("desc");
               resetCursor();
