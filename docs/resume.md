@@ -2,6 +2,12 @@
 
 - 세대 쓰기 Lua 원자화(current면 쓰지 않음) + 잠금 직후 고아 정리. journal 같은 날. 다음: CI → 소유자 판단으로 머지 → 다음
   rotation → 감사 스크립트(#1629)로 `transport.fuel_stations` 고아 16 → 0 확인(acceptance §T-STATE-VALKEY-GEN-LEAK 셋째 조문).
+## 2026-12-04 — ADR-114 정리: accepted(범위는 ADR-135로 축소)·T-STATE 원장 재작성(PR #1614, docs-only)
+
+- ADR-114 accepted(기본 화면 값의 Valkey 상태), 설계 문서 "ADR-135 이후 범위", `T-STATE-01`·`02` 닫음, `T-STATE-03` 재작성, 새 task
+  다섯. 위의 옛 "브랜치 …" 대기 문구(10-23~10-25)는 기록이다 — 그 브랜치는 전부 squash 머지됐다. journal 같은 날.
+- 다음: `T-STATE-VALKEY-GEN-LEAK`(정확성, 먼저 — 별도 코드 PR) → PinVi 쪽 프록시 fallback 원인·trip view 직결 → 퇴역 PR → 주유소
+  B-1/B-2 소유자 결정.
 ## 2026-12-04 — ADR-134 선택자 PR-1 닫음(`T-MATCH-SELECTORS-PR1`)
 
 - #1593·PinVi #833·#834 배포(map `36bfd323`), 배포 확인 3종 참, 게이트 (a) 1.23배는 소유자 수락. journal 같은 날.
