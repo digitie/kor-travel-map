@@ -34,3 +34,7 @@ loader가 다시 쓸 때까지 비어 있음. bootstrap 동안 instance admin �
   instance 이름·port·superuser가 없다(`tests/unit/test_n150_scripts_have_no_instance_literals.py`).
 - D2 러너는 lock을 잡기 전에 fixture DSN이 API 컨테이너의 DSN과 같은 DB(host·port·DB)를
   가리키는지 대조한다 — 이동·롤백 직후 repin 없이 돈 러너가 버려진 사본을 고치지 않게 한다.
+
+### 다음에 옮길 때 확인할 것 (2026-12-04 추가)
+- [ ] 활성 공개 키를 센다 — `SELECT count(*) FROM ops.public_api_keys WHERE state = 'active'`. DB를 새로 만들면 키는 따라오지 않는다. 0이면 외부 소비자가 있는지 보고, 있으면 admin proxy로 다시 발급해 Manager root `.env`에 넣는다(없으면 0이 의도된 상태 — [integration-map](../integration-map.md) §3).
+  2026-09-29 이전 때는 이 칸이 없어 아무도 세지 않았다(2026-12-04에야 0행을 알았다).

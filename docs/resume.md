@@ -2,16 +2,24 @@
 
 - 세대 쓰기 Lua 원자화(current면 쓰지 않음) + 잠금 직후 고아 정리. journal 같은 날. 다음: CI → 소유자 판단으로 머지 → 다음
   rotation → 감사 스크립트(#1629)로 `transport.fuel_stations` 고아 16 → 0 확인(acceptance §T-STATE-VALKEY-GEN-LEAK 셋째 조문).
+## 2026-12-04 — 공개 키 0행은 의도된 상태로 문서화(브랜치 `docs/public-keys-service-token-only`)
+
+- 소유자 결정: prod 공개 read는 당분간 service token뿐, 공개 키는 외부 소비자가 생길 때 발급. 0행 ⇒ 공개 키 401은 ADR-060 fail-closed.
+- integration-map §3에 현황·발급 방법(admin proxy `POST /v1/admin/public-api-keys` → Manager root `.env`)을 적고, DB 이전(ADR-103
+  설계 문서)·재생성(feature-db-initialization §16, C7 rebuild)·복원(backup-restore) 체크리스트에 active 키 세기를 더했다. journal 같은 날.
+- 다음: 없음(외부 소비자가 생기면 발급).
+
 ## 2026-12-04 — ADR-114 정리: accepted(범위는 ADR-135로 축소)·T-STATE 원장 재작성(PR #1614, docs-only)
 
 - ADR-114 accepted(기본 화면 값의 Valkey 상태), 설계 문서 "ADR-135 이후 범위", `T-STATE-01`·`02` 닫음, `T-STATE-03` 재작성, 새 task
   다섯. 위의 옛 "브랜치 …" 대기 문구(10-23~10-25)는 기록이다 — 그 브랜치는 전부 squash 머지됐다. journal 같은 날.
 - 다음: `T-STATE-VALKEY-GEN-LEAK`(정확성, 먼저 — 별도 코드 PR) → PinVi 쪽 프록시 fallback 원인·trip view 직결 → 퇴역 PR → 주유소
   B-1/B-2 소유자 결정.
+
 ## 2026-12-04 — ADR-134 선택자 PR-1 닫음(`T-MATCH-SELECTORS-PR1`)
 
 - #1593·PinVi #833·#834 배포(map `36bfd323`), 배포 확인 3종 참, 게이트 (a) 1.23배는 소유자 수락. journal 같은 날.
-- 발견: prod `ops.public_api_keys` 0행(2026-09-29 DB 이전 뒤 재발급 없음) — 공개 키 요청은 모두 401. 처리는 소유자 결정 대기.
+- 발견: prod `ops.public_api_keys` 0행(2026-09-29 DB 이전 뒤 재발급 없음) — 공개 키 요청은 모두 401. 소유자 결정: 의도된 상태(위 절).
 - 다음: `T-MATCH-SELECTORS-REST`(서명 keyset cursor 설계 선행).
 
 ## 2026-12-04 — "배포 뒤 확인" 일괄 점검(prod 읽기 전용, docs PR #1623)
