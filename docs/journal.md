@@ -1,11 +1,20 @@
-## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, draft PR #1613)
+## 2026-12-04 — 행사 격리 자동 해제(PR #1613)
 
-- 소유자 결정(자동 해제) 구현 — 규칙·audit·확인 SQL은 provider-contract §7.1. 재투영이 품질을 양방향으로 맞춘다: 결손이면
-  `provider_event_required_details_v1` 격리, 다 채워지면 격리 진입 전이가 같은 dataset·이 사유이고 그 뒤 provider 아닌 전이가
-  없을 때만 해제. 첫 생성 격리도 이 사유로, 축제도 같은 규칙. migration 없음(사유 정본은 audit).
-- 85건 = KHA 장소 없음 82·종료일 없음 1·축제 2. KHA 자연키에 장소가 있어 장소가 채워지면 새 Feature(옛 행은 격리 잔류) —
-  해제 가능 최대 3건. 남은 소유자 판단: 옛 `provider_initial` 생성 격리 취급, 장소 없는 옛 KHA 행 정리.
-- 적대 리뷰 2인 반영(모르는 채움 필드는 null, 확인 SQL watermark·분리). 확인: WSL 통합 424 + 신규 8, ruff·mypy·lint-imports.
+- 이 사유 격리만 해제·재결손 재격리, 근거·SQL은 provider-contract §7.1, 남은 판단은 acceptance. 리뷰 2인 반영.
+
+## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
+
+- 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
+- prod 읽기 전용(08:5x KST, Map 핀 `36bfd323`, API 컨테이너 자신의 DSN, SELECT만): PG 18.6·head 468, 435 `_TABLES` 10·
+  `_INDEXES` 3·`ops.lock_single_feature_writer_protocol` 모두 부재(`lock_scoped_feature_write_protocol`은 보존 루틴),
+  api·code-server에 `*_SNAPSHOT_ENABLED` env 없음, 10-28 뒤 `provider_feature_load_run` done 333건(마지막 12-03 22:49Z).
+- 재적용 축: 부재는 435가 체인에 있어 새 DB에서도 다시 성립한다. 적재 건수는 이 배포 generation 실측이다.
+
+## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
+
+- #1431(2026-10-28) 뒤 더해진 migration 436~468이 PG16 가정을 새로 들였는지 확인했다. main `8d34cce`의 CI run
+  47134600782에서 `pytest integration (PostGIS, pg18)`(빈 DB → `alembic upgrade head` 468)이 초록이고 직전 main run 5개도
+  초록이다. 고칠 것이 없어 acceptance 남은 한 칸을 닫고 `tasks-done.md`로 옮겼다. prod는 PG 18.6·head 468(읽기 전용 확인).
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 

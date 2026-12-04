@@ -1,7 +1,15 @@
 ## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, draft PR #1613 — 머지 금지)
 
-- 이 사유 격리만 원천 보완 시 해제, 다른 사유·관리자·다중 사유 유지, 재결손 시 재격리. 설계 provider-contract §7.1, journal 같은 날.
-  다음: CI green → 리뷰 → 소유자 판단으로 머지 → 배포 뒤 §7.1 쿼리로 85건 중 해제 수 기록.
+- 이 사유 격리만 원천 보완 시 해제, 다른 사유·관리자·운영자 전이 얹힌 행 유지, 재결손 시 재격리. 설계 provider-contract §7.1.
+  다음: CI green → 소유자 판단으로 머지 → 배포 직전·다음 적재 뒤 §7.1 쿼리 0)~3) 기록(해제 가능 최대 3건).
+
+## 2026-12-04 — T-ADR117-RETIRE 마감(브랜치 `docs/t-adr117-retire-close`, #1609 위)
+
+- prod head 468에서 퇴역 표·index·함수 부재와 적재 초록을 읽기 전용으로 확인해 마감했다. 다음: #1609 → CI → 소유자 머지.
+
+## 2026-12-04 — T-PG18-CI 마감(브랜치 `docs/t-pg18-ci-close`)
+
+- main CI의 pg18 lane이 head 468에서 초록이라 acceptance 마지막 칸을 닫았다. journal 같은 날. 다음: CI → 소유자 머지.
 
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
