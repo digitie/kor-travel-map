@@ -23,6 +23,7 @@
   않는다, prod에는 두지 않는다. (2) unfreeze: 스냅샷 RUNNING이 저장 행 없이 코드 기본값 덕이었는데 회전이 기본값을
   STOPPED로 내렸으면 start 대신 reset(코드 결정 존중). (3) README: rollback 경고(이전 image면 48개·PinVi 상태 13개
   STOPPED → `start` 또는 스냅샷 회전), 회전 스크립트 전환 시점 경고 정정, 승격은 "배포 먼저, 승격은 다음 배포".
+
 ## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`)
 
 - common #106 catalog(main merge b1367d7)의 main pack(R=6aacddb, artifact 15787600427 ZIP digest·SHA256SUMS·SRI 대조 일치)을
