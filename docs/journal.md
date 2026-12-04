@@ -1,3 +1,17 @@
+## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`)
+
+- common #106 catalog(main merge b1367d7)의 main pack(R=6aacddb, artifact 15787600427 ZIP digest·SHA256SUMS·SRI 대조 일치)을
+  vendor하고 consumer guard·common-ref를 b1367d7로 올렸다. toast는 Map이 쓰지 않아 받지 않는다. lock은 두 tgz의
+  version·resolved·integrity와 ui peer(tokens 0.1.10)만 바뀐다.
+- 0.2.9는 `Button` outline·ghost의 `aria-pressed` 눌림 표시(테두리·tint 배경·2px inset 굵기 단서·hover·forced-colors)와 지도
+  칩 해제 coarse 44px다. CHANGELOG 이관 항목대로 앱이 덧댄 variant 전환을 지웠다(리뷰 P2 — 처음엔 "variant 전환은 괜찮다"고
+  두었으나 공용 `DagsterLogControls` 옆에 눌림 모양이 셋이 됐다): 파일 상태 칩(`files-client`, secondary↔outline → outline 고정,
+  켜짐 수 span은 버튼 눌림 글자색을 따른다), 정렬 방향 asc/desc(`admin-features-client`, default↔outline → outline 고정).
+  데이터셋 상세 토글(`datasets-client`)은 disclosure라 `aria-pressed`를 빼고 `aria-expanded`만 둔 ghost 고정이다(펼침 표시는
+  ghost의 `aria-expanded:bg-muted` — 두 속성 배경이 겹치지 않는다). 원시 `<button>` 행(지오코딩 후보·중복 후보)은 공용
+  Button이 아니라 그대로다.
+- Common 문구 통일: `ops/pipeline/events-panel.tsx`의 "다음/첫 이벤트 페이지" → "다음/첫 로그 페이지"(빈 상태 안내 포함).
+  Common `DagsterLogControls`의 `onNextPage`는 `loading`·`disabled`(P1-5 포커스 보존, cursor 없음)를 받지 않아 쓰지 않았다.
 ## 2026-12-04 — 보조 원천 방문 안내 공개(ADR-133 결정 3, #1627)
 
 - 대표·대표 dataset이 아닌 살아 있는 primary 원천의 `visitor_info`를 provider 항목으로. 세부는 PR·설계 결정 3.

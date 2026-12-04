@@ -1,3 +1,8 @@
+## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`, PR #1628 — 머지 보류)
+
+- common-ref b1367d7, vendor ui 0.2.9·tokens 0.1.10, 앱 variant 전환 눌림 제거(파일 칩·정렬 방향 outline 고정, 데이터셋 토글은
+  `aria-expanded`만), "다음/첫 로그 페이지" 문구 통일. journal 같은 날. 다음: CI green → 머지 순서 보류 해제 뒤 머지 → 다음
+  Map/PinVi rotation(PinVi #861 짝).
 ## 2026-12-04 — 보조 원천 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`, PR #1627 — 머지 금지)
 
 - 공개 상세 `visitor_info_supplements`에 `source=provider` 항목(대표가 아니고 대표와 같은 dataset도 아닌, 지금도 primary인,
