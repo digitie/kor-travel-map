@@ -96,7 +96,8 @@ async def test_non_representative_visitor_info_is_read_and_filtered(
     nested = await session.begin_nested()
     await session.execute(
         text(
-            "UPDATE provider_sync.source_entities SET withdrawn_at = now() "
+            "UPDATE provider_sync.source_entities "
+            "SET withdrawn_at = now(), withdrawal_reason = 'provider_tombstone' "
             "WHERE source_entity_key = :key"
         ),
         {"key": secondary},
