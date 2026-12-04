@@ -46,6 +46,7 @@ class _Beach:
 class _Current:
     source_entity_id: str
     raw_data: dict[str, Any]
+    withdrawn_at: datetime | None = None
 
 
 class _Client:
@@ -200,3 +201,58 @@ async def test_a_whole_sido_missing_stops_even_under_the_ratio(
     with pytest.raises(Failure, match="울릉") as raised:
         await assets.run_feature_place_khoa_beaches(_context(rows[:270], client=client))
     assert raised.value.allow_retries is False
+
+
+async def test_already_withdrawn_entities_are_not_counted_as_absent_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """병합 Feature에 연결만 남은 철회 entity는 직전 활성이 아니다.
+
+    세면 매 run 같은 부재가 비율에 쌓여 상한에 닿는다(리뷰 M)."""
+    monkeypatch.delenv(_RATIO_ENV, raising=False)
+    rows = _beaches(275)
+    withdrawn = [
+        _Current(c.source_entity_id, c.raw_data, withdrawn_at=_FETCHED)
+        for c in _current(rows[:40])
+    ]
+    client = _Client([*withdrawn, *_current(rows[40:])])
+    metadata: dict[str, Any] = {}
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        return "loaded"
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    # 철회된 40곳은 원천에 없다(14.5%) — 세면 10% 상한을 넘지만 세지 않으므로 통과한다.
+    result = await assets.run_feature_place_khoa_beaches(
+        _context(rows[40:], client=client, metadata=metadata)
+    )
+    assert result == "loaded"
+    assert metadata["retire_guard_previous_active"] == 235
+    assert metadata["retire_guard_absent"] == 0
+
+
+async def test_a_sido_with_a_single_beach_vanishing_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """해수욕장이 한두 곳뿐인 시도(울산 등)도 통째로 빠지면 멈춘다(min_group_active=1)."""
+    monkeypatch.delenv(_RATIO_ENV, raising=False)
+    rows = [*_beaches(270), _Beach(name="진하", sido_name="울산", gugun_name="울주군")]
+    client = _Client(_current(rows))
+    _no_load(monkeypatch)
+    with pytest.raises(Failure, match="울산"):
+        await assets.run_feature_place_khoa_beaches(_context(rows[:270], client=client))
+
+
+async def test_raised_ratio_env_warns_every_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(_RATIO_ENV, "0.5")
+    rows = _beaches(275)
+    warnings: list[str] = []
+
+    async def _fake_load(context: object, **kwargs: Any) -> str:
+        return "loaded"
+
+    monkeypatch.setattr(assets, "_load", _fake_load)
+    context = _context(rows, client=_Client(_current(rows)))
+    context.log.warning = warnings.append
+    assert await assets.run_feature_place_khoa_beaches(context) == "loaded"
+    assert any(_RATIO_ENV in message for message in warnings)

@@ -157,8 +157,10 @@ async def run_feature_place_khoa_beaches(context):
 2. **0행·변환 0건** → 실패(재시도 없음).
 3. **하한** — 변환 결과가 `KHOA_BEACH_SNAPSHOT_FLOOR`(200) 밑이면 실패(첫 적재 포함). 정말 줄었으면 하한을 PR로 낮춘다.
 4. **부재 가드**(ADR-132 `guard_snapshot_retirement` 재사용, 묶음 = 시도 `sido_name`) — 직전 활성 entity 대비 부재 비율이
-   `KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`(기본 0.10)를 넘거나, 활성 해수욕장 5곳 이상이던 시도가 통째로
-   빠지면 은퇴·적재 없이 실패(재시도 없음). 원천이 정말 줄었음을 확인한 run 한 번만 env를 올린다(1.0이면 두 검사 모두 끔).
+   `KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`(기본 0.10)를 넘거나, 활성 해수욕장이 있던 시도가(한 곳뿐이어도)
+   통째로 빠지면 은퇴·적재 없이 실패(재시도 없음). 이미 철회된 원천(병합 Feature에 연결만 남은 것)은 직전 활성에 세지 않는다
+   — 세면 같은 부재가 run마다 비율에 쌓인다. 원천이 정말 줄었음을 확인한 run 한 번만 env를 올린다(1.0이면 두 검사 모두 끔,
+   ADR-132와 같은 env 방식 — 컨테이너 env라 남으므로 기본보다 높으면 run마다 경고한다).
 5. **은퇴** — 기존 경로(`retire_features_absent_from_snapshot`): 부재 entity를 철회(`withdrawn_at`)로 기록하고, 다른 살아
    있는 primary가 없는 Feature만 retired·suppressed로 내린다. TourAPI와 병합된 해수욕장은 Feature가 남고 해양수산부
    원천만 철회된다(ADR-133 — 대표가 살아 있는 원천으로 바뀌어 다시 투영된다). 원천에 돌아오면 철회가 풀린다.

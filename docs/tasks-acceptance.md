@@ -2640,8 +2640,13 @@ ADR-129(PR #1583). migration 없음. **ADR-133("대표 원천만 base 쓰기") �
 
 ## T-KHOA-BEACH-RETIRE
 
-T-MOF-BEACH-129 확인(2026-12-04)에서 나온 결함 — 원천에서 빠진 해수욕장이 활성으로 남음. migration 없음. 배포 뒤 첫
-`feature_place_khoa_beaches_job`(월간 또는 "지금 실행")에서 확인한다.
+T-MOF-BEACH-129 확인(2026-12-04)에서 나온 결함 — 원천에서 빠진 해수욕장이 활성으로 남음. migration 없음.
+
+**배포 메모.** schedule은 월간(`55 4 4 * *` KST)이라 기다리지 않는다 — 배포 뒤 `feature_place_khoa_beaches_job`을 **수동으로
+한 번** 돌린다(KST 05:45~07:00 밖, #1626 배포 **전**). 기대: 정확히 `송지호오토캠핑장::강원::고성군`·`구름포::충남::태안군` 두 곳이
+은퇴, 공개 해수욕장 275 → 273. 묶음 배포 순서: #1625 + khoa 수동 run → #1627 → #1617 → #1626 → PinVi 재vendor +
+T-WIKIPEDIA ⑤ → 해수욕장 병합 보류 해제. 부재 비율 env(`KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`)를 올렸다면 그 run
+뒤 되돌린다(기본보다 높으면 run마다 경고가 난다).
 
 - [ ] run SUCCESS, metadata `retire_guard_previous_active` 275·`retire_guard_absent` 2(그 사이 원천이 바뀌었으면 그 수),
   가드 실패·`KhoaBeachSnapshotIncomplete` 없음.

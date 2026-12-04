@@ -2740,6 +2740,8 @@ async def feature_place_datagokr_file_data(
 KHOA_BEACH_SNAPSHOT_FLOOR: Final = 200
 
 _KHOA_BEACH_RETIRE_RATIO_ENV: Final = "KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO"
+KHOA_BEACH_DEFAULT_MAX_ABSENT_RATIO: Final = 0.10
+"""settings 기본값과 같다 — 이보다 높으면 run마다 경고한다."""
 _KHOA_BEACH_LABEL: Final = "해양수산부 해수욕장정보"
 
 
@@ -2774,7 +2776,9 @@ async def run_feature_place_khoa_beaches(
     3. 변환 결과가 하한(:data:`KHOA_BEACH_SNAPSHOT_FLOOR`) 밑이면 멈춘다.
     4. 직전 활성 entity와 비교해 부재 비율이 상한
        (``KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO``, 기본 10%)을 넘거나 활성
-       해수욕장이 있던 시도가 통째로 빠지면 은퇴·적재 없이 멈춘다.
+       해수욕장이 있던 시도가 통째로 빠지면(한 곳뿐인 시도 포함) 은퇴·적재 없이 멈춘다. 이미 철회된
+       원천(병합 Feature에 연결만 남은 것)은 직전 활성에 세지 않는다. env를 기본보다 올리면 run마다
+       경고한다.
     5. 한 transaction으로 적재·부재 은퇴·봉인. 은퇴는 기존 경로다 — 다른 살아 있는 primary가
        남은 병합 Feature는 남고 해양수산부 원천만 철회된다(ADR-133).
 
@@ -2807,15 +2811,26 @@ async def run_feature_place_khoa_beaches(
     _refuse_empty_conversion(bundles, records, replay=replay, label=_KHOA_BEACH_LABEL)
     _refuse_thin_khoa_snapshot(bundles, replay=replay)
     if not replay:
+        max_absent_ratio = KorTravelMapSettings().khoa_beach_retire_max_absent_ratio
+        if max_absent_ratio > KHOA_BEACH_DEFAULT_MAX_ABSENT_RATIO:
+            # ADR-132와 같은 env override다 — 컨테이너 env라 다음 run에도 남는다. 올린 채 잊지 않게
+            # run마다 경고한다(되돌리는 것은 운영자 몫, acceptance T-KHOA-BEACH-RETIRE).
+            context.log.warning(
+                f"{_KHOA_BEACH_RETIRE_RATIO_ENV}={max_absent_ratio} — 기본 "
+                f"{KHOA_BEACH_DEFAULT_MAX_ABSENT_RATIO}보다 높다. 원천 축소를 확인한 run 한 번만 "
+                "올리고 되돌릴 것."
+            )
         check = await guard_snapshot_retirement(
             _resource_object(context, "kor_travel_map_client", default=None),
             provider=KHOA_PROVIDER_NAME,
             dataset_key=DATASET_KEY_BEACHES,
             bundles=bundles,
-            max_absent_ratio=KorTravelMapSettings().khoa_beach_retire_max_absent_ratio,
+            max_absent_ratio=max_absent_ratio,
             label=_KHOA_BEACH_LABEL,
             env_name=_KHOA_BEACH_RETIRE_RATIO_ENV,
             group_of=khoa_beach_sido_of,
+            # 해수욕장이 몇 곳뿐인 시도(울산 등)도 통째로 빠지면 멈춘다(리뷰 L).
+            min_group_active=1,
         )
         _add_output_metadata(context, check.as_metadata())
     return await _load(

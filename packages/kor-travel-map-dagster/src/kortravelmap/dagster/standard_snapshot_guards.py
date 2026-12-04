@@ -191,6 +191,7 @@ async def guard_snapshot_retirement(
     env_name: str,
     explains_absent: Callable[[str, Collection[str]], bool] | None = None,
     group_of: Callable[[Mapping[str, Any]], str | None] = standard_institution_of,
+    min_group_active: int = RETIRE_GROUP_MIN_ACTIVE,
 ) -> RetirementCheck:
     """DB의 직전 활성 원본을 읽어 :func:`check_snapshot_retirement` → 안전하지 않으면 멈춘다.
 
@@ -201,7 +202,9 @@ async def guard_snapshot_retirement(
     적재는 그대로 은퇴시킨다. 설명하지 못한 부재만 가드가 센다.
 
     ``group_of``는 "통째로 빠지면 원천 결손"으로 볼 묶음(기본 제공기관)이다 — 해양수산부 해수욕장은
-    시도별로 페이지를 돌므로 시도(:func:`khoa_beach_sido_of`)다.
+    시도별로 페이지를 돌므로 시도(:func:`khoa_beach_sido_of`)다. ``min_group_active``는 통째 부재를
+    볼 묶음의 최소 직전 활성 수다(해수욕장은 1 — 울산처럼 몇 곳뿐인 시도도 통째로 빠지면 멈춘다).
+    철회된 entity(``withdrawn_at``)는 직전 활성에 세지 않는다.
     """
     read = getattr(client, "read_current_source_records", None)
     if not callable(read):
@@ -214,9 +217,12 @@ async def guard_snapshot_retirement(
             allow_retries=False,
         )
     current, _expected = await read(provider=provider, dataset_key=dataset_key)
+    # 이미 철회된 entity(병합 Feature가 다른 살아 있는 primary로 남아 연결만 남은 것)는 직전 활성이
+    # 아니다 — 세면 매 run 같은 부재가 비율에 쌓인다(리뷰 M).
     previous = {
         str(record.source_entity_id): group_of(record.raw_data)
         for record in current
+        if getattr(record, "withdrawn_at", None) is None
     }
     snapshot_ids = {str(bundle.source_record.source_entity_id) for bundle in bundles}
     explained = (
@@ -239,6 +245,7 @@ async def guard_snapshot_retirement(
             if (group := group_of(bundle.source_record.raw_data))
         ],
         max_absent_ratio=max_absent_ratio,
+        min_group_active=min_group_active,
     )
     if explained:
         check = replace(check, explained_absent=explained)
