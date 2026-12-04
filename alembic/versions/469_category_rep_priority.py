@@ -346,6 +346,13 @@ ALTER TABLE ops.application_schema_operation_receipts
     ))
 """
 
+#: 마무리 문장 — 상한 창 안에서 돈다(receipt CHECK는 ACCESS EXCLUSIVE — 468과 같다).
+_UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
+    "SET ROLE " + _SCHEMA_OWNER,
+    _RECEIPT_HEAD_CHECK_SQL,
+    "SET ROLE " + _SCHEMA_OWNER,
+)
+
 _LOCK_TIMEOUT_MS: Final[int] = 5000
 _STATEMENT_TIMEOUT_CAP_MS: Final[int] = 120000
 
@@ -465,8 +472,8 @@ def upgrade() -> None:
             )
         )
 
-    # receipt CHECK도 상한 창 안에서(ACCESS EXCLUSIVE — 468과 같다).
-    bind.execute(text(_RECEIPT_HEAD_CHECK_SQL))
+    for statement in _UPGRADE_STATEMENTS:
+        bind.execute(text(statement))
     for name, value in settings.items():
         bind.execute(text("SELECT set_config(:name,:value,true)"), {"name": name, "value": value})
     bind.execute(text("SET ROLE " + _SCHEMA_OWNER))
