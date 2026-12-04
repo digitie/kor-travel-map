@@ -262,11 +262,11 @@ async def run_mois_weekly_update(
 | 재개 키 | `source_entity_id`(`{slug}::{mng_no}`) + `raw_payload_hash` — 이미 같은 payload로 적재돼 있고 primary feature가 active면 변환·지오코딩 없이 재관측만 |
 | 지오코딩 | chunk 좌표를 중복 없이 모아 bounded 동시 선조회(`KOR_TRAVEL_MAP_MOIS_GEOCODE_CONCURRENCY`, 기본 2), run 수명 LRU 5만 좌표. 원천 `legal_dong_code`가 있는 행은 조회하지 않는다 |
 | run 크기 | `KOR_TRAVEL_MAP_MOIS_LOAD_RUN_BUDGET_SECONDS`(기본 14,400초)까지만 새 chunk 시작 → 정상 종료 + run tag `kor_travel_map.mois_load.outcome=budget_exhausted` |
-| 이어 달리기 | `feature_place_mois_licenses_continuation_sensor`(기본 **STOPPED**) — 마지막 run이 성공·`budget_exhausted`면 같은 run_config로 다음 run. 실패 run은 잇지 않는다 |
-| retry | 1회, 5분 뒤(재시도도 이어 간다). 재관측 충돌은 run 안에서 그 chunk만 최대 2회 다시 |
+| 이어 달리기 | `feature_place_mois_licenses_continuation_sensor`(기본 **STOPPED**) — 마지막 run이 성공·`budget_exhausted`면 같은 run_config로 다음 run. 실패 run은 잇지 않는다 — 예외는 geo 정지(`outcome=geo_unavailable`) run: 끝난 지 30분 뒤 잇고, 같은 자리(`records_seen`)에서 연속 6회 멈추면 사람 차례(`mois-resumable-chunked-load.md` §3) |
+| retry | 1회, 5분 뒤(재시도도 이어 간다). geo 정지는 step 재시도하지 않는다. 재관측 충돌은 run 안에서 그 chunk만 최대 2회 다시 |
 | 시간 기준 | run 시작(run record `start_time`) — 상한은 `min(설정, run 상한 tag - 30분)` |
 | 소실 하한 | 데이터 무효 drop을 업종 누적·관측 200행 이상에서만 판정(> 50%면 commit 전 실패). 지오코더 원인 drop은 따로 세고 다음 run이 다시 시도 |
-| geo 장애 | 최근 조회 20건 이상 중 80% 이상이 빈 답이면 고정 기준점과 마지막 좋은 좌표를 둘 다 다시 묻고, 하나라도 빈 답이면 chunk 적재 전 upstream 장애로 실패(행을 버리지 않는다). 둘 다 답하면 계속 |
+| geo 장애 | 최근 조회 20건 이상 중 80% 이상이 빈 답이면 고정 기준점과 마지막 좋은 좌표를 둘 다 다시 묻고, 하나라도 빈 답이면 chunk 적재 전 geo 정지(행을 버리지 않는다). transport 실패·5xx·408·429도 geo 정지다. 둘 다 답하면 계속 |
 | 빈 답 행 | 어느 검증 모드에서도 적재하지 않는다(off 포함) — 다음 run이 다시 시도 |
 | 역지오코딩 불가 표식 | run 끝에, degraded가 아닌 업종에서 문턱 초과가 없던 chunk의 빈 답 행만(무엇이든 degraded면 조회 50행 미만 업종도 제외) finding `mois_reverse_geocode_unresolvable`(info)로 기억한다. 같은 payload면 30일 동안 조회·적재하지 않는다(`mois_known_unresolvable`). payload가 바뀌거나 30일이 지나거나 finding을 닫으면 다시 조회하고, 풀리면 표식을 닫는다 |
 | degraded | **조회한 행** 대비 빈 답 비율이 업종 또는 run(조회 50행 이상)에서 `KOR_TRAVEL_MAP_MOIS_GEOCODE_DEGRADED_RATIO`(기본 5%) 초과, 또는 같은 업종에서 "문턱 초과 + probe 통과" 3회 → run은 실패하지 않지만 봉인·sync 성공 없음, tag `kor_travel_map.mois_load.geocode_degraded`, metadata `mois_geocode_degraded*`·`mois_geocoded_rows`·`mois_geo_probes`·`mois_geo_probe_passes` |

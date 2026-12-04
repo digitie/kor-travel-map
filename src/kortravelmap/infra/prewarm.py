@@ -28,13 +28,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # access path였는데, 3축 전환에서 상태 필터가 **인덱스 컬럼에서 partial 술어로** 옮겨갔다.
 # 0096이 같은 목록을 `WHERE lifecycle='active' AND publication='published' AND
 # quality='valid'` 부분 인덱스로 다시 만들었으므로, 그 access path의 정본은 아래
-# `idx_features_updated_keyset`이다(0096 주석대로 이름은 prewarm 설정을 위해 보존됐다).
-# 따라서 dead name을 지우기만 하면 되고 대체 항목을 새로 넣을 필요가 없다.
+# `idx_features_updated_keyset`이었다(0096 주석대로 이름은 prewarm 설정을 위해 보존됐다).
+# 469(T-READ-07)가 그 색인을 지웠다 — 2026-11-19~12-03 prod 탐색 0. 같은 키의 비부분
+# `idx_features_admin_updated_keyset`이 그 정렬을 받지만 hot read path가 아니므로(15일 64회)
+# 대체 항목을 넣지 않는다.
 DEFAULT_HOT_RELATIONS: tuple[str, ...] = (
     "feature.features",
     "feature.idx_features_coord_gist",
     "feature.idx_features_coord_5179_gist",
-    "feature.idx_features_updated_keyset",
     "feature.idx_features_name_trgm",
     "provider_sync.source_records",
     "provider_sync.source_links",

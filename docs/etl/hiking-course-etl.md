@@ -172,8 +172,10 @@ migration 없음. 이미지 배포 뒤 `feature_route_krforest_mountain_trails_j
 
 대가·운영 지침: 대량 은퇴 run(원천 갱신·재생성 뒤 첫 run, 산림청 약 57k 은퇴)은 코스 적재와 은퇴를 한 transaction으로
 돌므로 전역 `feature-curation-write` fence를 끊김 없이 약 33분 쥔다. 그 앞 약 18분 사이 도착한 다른 적재는 fence 대기
-상한(기본 900초) 뒤 `55P03`으로 실패한다(이 개정 전에는 약 5분 창). 그래서 그 첫 run은 다른 적재가 비는 시간에 돌리거나,
-그 동안만 `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS`를 올린다. 이 run이 실패하면 코스까지 rollback되므로
+상한(기본 900초) 뒤 `55P03`으로 실패했다(이 개정 전에는 약 5분 창). 2026-12-04부터는 그 대기가 끝나도 받아 둔 입력으로 쓰기만
+다시 연다(총 예산 기본 3,600초 `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS`, 설계
+`docs/architecture/snapshot-load-spool-then-write.md` 개정 2026-12-04) — 33분 보유 뒤에 줄 선 적재는 받기를 다시 하지 않고
+끝난다. 예산을 넘는 줄이 예상되면 그 첫 run은 다른 적재가 비는 시간에 돌린다. 이 run이 실패하면 코스까지 rollback되므로
 재시도는 역지오(코스 출발점 약 14.4k건)부터 다시 한다. 행 단위 은퇴를 집합 단위로 바꿔 보유 시간을 줄이는 일은
 `T-HIKE-COURSE-FOLLOWUP`(a)다.
 

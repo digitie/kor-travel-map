@@ -38,6 +38,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Final
 
 from kortravelmap.category import PLACE_CATEGORY_DEFINITIONS, PlaceCategory
@@ -50,6 +51,8 @@ __all__ = [
     "RegionSearch",
     "SearchRegionEntry",
     "build_region_token_index",
+    "category_name_words",
+    "region_name_tokens",
     "search_keyword_category_codes",
     "search_query_tokens",
     "split_region_query",
@@ -197,13 +200,46 @@ def _mode(values: Iterable[str | None]) -> str | None:
     return min(counter.items(), key=lambda item: (-item[1], item[0]))[0]
 
 
+def region_name_tokens(sido_name: str | None, sigungu_name: str | None) -> frozenset[str]:
+    """한 시군구의 시도·시군구 이름 → 그 지역을 가리키는 토큰 키 집합.
+
+    :func:`build_region_token_index`가 시군구 코드마다 만드는 토큰과 같은 규칙이다(모듈 docstring
+    "토큰 규칙"의 시도·시군구 두 줄). 하위 지역 별칭(``SUBAREA_ALIASES``)은 색인 전체의 교집합으로
+    만들므로 여기 들지 않는다. dedup의 지역명 접두 규칙(``core.dedup``)이 Feature 자기 주소의
+    시도·시군구에 대해 이것을 부른다 — 검색과 dedup이 같은 지역 이름 표를 본다.
+
+    >>> sorted(region_name_tokens("경상북도", "안동시"))
+    ['경북', '경상북', '경상북도', '안동', '안동시']
+    """
+    tokens: set[str] = set()
+
+    def _add(token: str | None) -> None:
+        if token:
+            tokens.add(_key(token))
+
+    sido = sido_name.strip() if sido_name else ""
+    sigungu = sigungu_name.strip() if sigungu_name else ""
+    if sido:
+        for word in sido.split():
+            _add(word)
+            _add(_strip_suffix(word, _SIDO_SUFFIXES))
+        for alias in SIDO_SHORT_NAMES.get(sido, ()):
+            _add(alias)
+    if sigungu:
+        for word in sigungu.split():
+            _add(word)
+            _add(_strip_suffix(word, _SIGUNGU_SUFFIXES))
+    return frozenset(tokens)
+
+
 def build_region_token_index(
     entries: Iterable[SearchRegionEntry],
 ) -> dict[str, frozenset[str]]:
     """표본 → ``{토큰 키: 시군구 코드 집합}``.
 
     같은 코드의 표본이 여럿이면 시도·시군구 이름은 각각 최빈값을 쓴다(한 행의 주소 오류가
-    색인을 흔들지 않게). 코드는 다섯 자리 숫자만 받는다.
+    색인을 흔들지 않게). 코드는 다섯 자리 숫자만 받는다. 코드 하나의 토큰은
+    :func:`region_name_tokens`다.
     """
     by_code: dict[str, list[SearchRegionEntry]] = {}
     for entry in entries:
@@ -214,27 +250,11 @@ def build_region_token_index(
 
     index: dict[str, set[str]] = {}
 
-    def _add(token: str, code: str) -> None:
-        if token:
-            index.setdefault(_key(token), set()).add(code)
-
     for code, samples in by_code.items():
         sido_name = _mode(sample.sido_name for sample in samples)
         sigungu_name = _mode(sample.sigungu_name for sample in samples)
-        if sido_name:
-            for word in sido_name.split():
-                _add(word, code)
-                stripped = _strip_suffix(word, _SIDO_SUFFIXES)
-                if stripped:
-                    _add(stripped, code)
-            for alias in SIDO_SHORT_NAMES.get(sido_name, ()):
-                _add(alias, code)
-        if sigungu_name:
-            for word in sigungu_name.split():
-                _add(word, code)
-                stripped = _strip_suffix(word, _SIGUNGU_SUFFIXES)
-                if stripped:
-                    _add(stripped, code)
+        for token in region_name_tokens(sido_name, sigungu_name):
+            index.setdefault(token, set()).add(code)
 
     for alias, (sido_token, sigungu_token) in SUBAREA_ALIASES.items():
         codes = index.get(_key(sido_token), set()) & index.get(_key(sigungu_token), set())
@@ -257,6 +277,21 @@ def _category_name_parts(category: PlaceCategory) -> tuple[str, ...]:
 
 def _category_prefix(category: PlaceCategory) -> str:
     return category.code[: 2 * category.depth] if category.depth > 0 else category.code
+
+
+@lru_cache(maxsize=1)
+def category_name_words() -> frozenset[str]:
+    """분류 체계의 노드 이름과 그 "·" 조각(공백 지운 비교 키) — "박물관"·"공원" 같은 업종 낱말.
+
+    :func:`search_keyword_category_codes`가 검색어를 분류 이름으로 읽을 때와 같은 이름이다. dedup의
+    지역명 접두 규칙은 떼고 남은 이름이 이 낱말 하나뿐이면 떼지 않는다("경기도박물관" → "박물관").
+    """
+    return frozenset(
+        part
+        for category in PLACE_CATEGORY_DEFINITIONS
+        if category.depth > 0
+        for part in _category_name_parts(category)
+    )
 
 
 def search_keyword_category_codes(keyword: str) -> tuple[str, ...]:

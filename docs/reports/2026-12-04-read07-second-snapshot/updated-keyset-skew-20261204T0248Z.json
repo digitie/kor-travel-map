@@ -1,0 +1,450 @@
+{
+ "db_now": "2026-12-04T02:49:05.920271+00:00",
+ "states": [
+  {
+   "lifecycle_state": "active",
+   "publication_state": "published",
+   "quality_state": "valid",
+   "rows": 529029,
+   "newest": "2026-12-04T00:20:25.942922+00:00"
+  },
+  {
+   "lifecycle_state": "retired",
+   "publication_state": "suppressed",
+   "quality_state": "valid",
+   "rows": 81022,
+   "newest": "2026-12-03T19:35:38.589692+00:00"
+  },
+  {
+   "lifecycle_state": "active",
+   "publication_state": "published",
+   "quality_state": "quarantined",
+   "rows": 4,
+   "newest": "2026-12-01T18:39:45.704164+00:00"
+  }
+ ],
+ "top_n": [
+  {
+   "n": 51,
+   "public_rows": 51,
+   "rows": 51,
+   "oldest_in_top": "2026-12-04T00:20:20.516615+00:00"
+  },
+  {
+   "n": 500,
+   "public_rows": 500,
+   "rows": 500,
+   "oldest_in_top": "2026-12-03T20:25:16.202332+00:00"
+  },
+  {
+   "n": 5000,
+   "public_rows": 4760,
+   "rows": 5000,
+   "oldest_in_top": "2026-12-02T20:42:04.418115+00:00"
+  },
+  {
+   "n": 50000,
+   "public_rows": 49630,
+   "rows": 50000,
+   "oldest_in_top": "2026-12-02T00:55:07.126140+00:00"
+  },
+  {
+   "n": 200000,
+   "public_rows": 196748,
+   "rows": 200000,
+   "oldest_in_top": "2026-11-28T11:00:17.637317+00:00"
+  }
+ ],
+ "admin_now": [
+  {
+   "execution_ms": 17.702,
+   "planning_ms": 1.904,
+   "shared_hit": 2286,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Only Scan",
+     "idx_features_updated_keyset",
+     51.0,
+     0
+    ],
+    [
+     "Seq Scan",
+     "feature_notices",
+     13075.0,
+     421
+    ],
+    [
+     "Index Scan",
+     "uq_features_id_kind",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_feature_primary_sources",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_provider_datasets",
+     1.0,
+     null
+    ],
+    [
+     "Sort",
+     null,
+     0.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "idx_violations_feature_seen",
+     0.0,
+     0
+    ]
+   ]
+  },
+  {
+   "execution_ms": 5.19,
+   "planning_ms": 0.89,
+   "shared_hit": 2283,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Only Scan",
+     "idx_features_updated_keyset",
+     51.0,
+     0
+    ],
+    [
+     "Seq Scan",
+     "feature_notices",
+     13075.0,
+     421
+    ],
+    [
+     "Index Scan",
+     "uq_features_id_kind",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_feature_primary_sources",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_provider_datasets",
+     1.0,
+     null
+    ],
+    [
+     "Sort",
+     null,
+     0.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "idx_violations_feature_seen",
+     0.0,
+     0
+    ]
+   ]
+  },
+  {
+   "execution_ms": 5.054,
+   "planning_ms": 0.813,
+   "shared_hit": 2283,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Only Scan",
+     "idx_features_updated_keyset",
+     51.0,
+     0
+    ],
+    [
+     "Seq Scan",
+     "feature_notices",
+     13075.0,
+     421
+    ],
+    [
+     "Index Scan",
+     "uq_features_id_kind",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_feature_primary_sources",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_provider_datasets",
+     1.0,
+     null
+    ],
+    [
+     "Sort",
+     null,
+     0.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "idx_violations_feature_seen",
+     0.0,
+     0
+    ]
+   ]
+  }
+ ],
+ "admin_without_partial": [
+  {
+   "execution_ms": 5.091,
+   "planning_ms": 0.806,
+   "shared_hit": 2280,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Scan",
+     "idx_features_admin_updated_keyset",
+     51.0,
+     0
+    ],
+    [
+     "Seq Scan",
+     "feature_notices",
+     13075.0,
+     421
+    ],
+    [
+     "Index Scan",
+     "uq_features_id_kind",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_feature_primary_sources",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_provider_datasets",
+     1.0,
+     null
+    ],
+    [
+     "Sort",
+     null,
+     0.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "idx_violations_feature_seen",
+     0.0,
+     0
+    ]
+   ]
+  },
+  {
+   "execution_ms": 5.072,
+   "planning_ms": 0.813,
+   "shared_hit": 2280,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Scan",
+     "idx_features_admin_updated_keyset",
+     51.0,
+     0
+    ],
+    [
+     "Seq Scan",
+     "feature_notices",
+     13075.0,
+     421
+    ],
+    [
+     "Index Scan",
+     "uq_features_id_kind",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_feature_primary_sources",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_provider_datasets",
+     1.0,
+     null
+    ],
+    [
+     "Sort",
+     null,
+     0.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "idx_violations_feature_seen",
+     0.0,
+     0
+    ]
+   ]
+  },
+  {
+   "execution_ms": 5.264,
+   "planning_ms": 0.817,
+   "shared_hit": 2280,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Scan",
+     "idx_features_admin_updated_keyset",
+     51.0,
+     0
+    ],
+    [
+     "Seq Scan",
+     "feature_notices",
+     13075.0,
+     421
+    ],
+    [
+     "Index Scan",
+     "uq_features_id_kind",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_feature_primary_sources",
+     1.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "pk_provider_datasets",
+     1.0,
+     null
+    ],
+    [
+     "Sort",
+     null,
+     0.0,
+     null
+    ],
+    [
+     "Index Scan",
+     "idx_violations_feature_seen",
+     0.0,
+     0
+    ]
+   ]
+  }
+ ],
+ "simple_now": [
+  {
+   "execution_ms": 0.06,
+   "planning_ms": 0.17,
+   "shared_hit": 53,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Only Scan",
+     "idx_features_updated_keyset",
+     51.0,
+     null
+    ]
+   ]
+  },
+  {
+   "execution_ms": 0.041,
+   "planning_ms": 0.123,
+   "shared_hit": 53,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Only Scan",
+     "idx_features_updated_keyset",
+     51.0,
+     null
+    ]
+   ]
+  },
+  {
+   "execution_ms": 0.037,
+   "planning_ms": 0.113,
+   "shared_hit": 53,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Only Scan",
+     "idx_features_updated_keyset",
+     51.0,
+     null
+    ]
+   ]
+  }
+ ],
+ "simple_without_partial": [
+  {
+   "execution_ms": 0.048,
+   "planning_ms": 0.088,
+   "shared_hit": 50,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Scan",
+     "idx_features_admin_updated_keyset",
+     51.0,
+     0
+    ]
+   ]
+  },
+  {
+   "execution_ms": 0.044,
+   "planning_ms": 0.084,
+   "shared_hit": 50,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Scan",
+     "idx_features_admin_updated_keyset",
+     51.0,
+     0
+    ]
+   ]
+  },
+  {
+   "execution_ms": 0.043,
+   "planning_ms": 0.081,
+   "shared_hit": 50,
+   "shared_read": 0,
+   "index_nodes": [
+    [
+     "Index Scan",
+     "idx_features_admin_updated_keyset",
+     51.0,
+     0
+    ]
+   ]
+  }
+ ]
+}
