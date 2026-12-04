@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
@@ -399,14 +400,6 @@ _MUTATION_RESPONSES: dict[tuple[str, str], tuple[str, dict[str, object], bool]] 
         },
         True,
     ),
-    ("sensor", "set_cursor"): (
-        "setSensorCursor",
-        {
-            "__typename": "Sensor",
-            "sensorState": {"status": "STOPPED", "typeSpecificData": _SENSOR_DATA},
-        },
-        False,
-    ),
 }
 
 
@@ -433,7 +426,6 @@ async def test_instigation_mutation_accepts_the_dagster_1_13_success_shape(
         instigation=_instigation(kind),
         action=action,  # type: ignore[arg-type]
         expect_running=running,
-        cursor="c-1",
     )
 
     assert mutated.running is running
@@ -452,8 +444,6 @@ async def test_instigation_mutation_accepts_the_dagster_1_13_success_shape(
             "originId": f"{kind}-origin",
             "selectorId": f"{kind}-selector",
         }
-    elif action == "set_cursor":
-        assert seen[0]["variables"] == {"selector": selector, "cursor": "c-1"}
     else:
         assert seen[0]["variables"] == {"selector": selector}
     if kind == "sensor" and action == "stop":
@@ -599,7 +589,7 @@ async def test_a_sensor_cursor_of_an_unknown_shape_is_a_protocol_error(
     assert str(excinfo.value) == "DAGSTER_PROTOCOL"
 
 
-# ── restore 결정: 원래 상태의 출처대로 reset*/start*, cursor는 켜기 전에 ───────────────
+# ── restore 결정: 출처대로 reset*/start*, 검증은 실행 여부만, cursor는 되감지 않는다 ──────
 
 
 class _NoopSession:
@@ -614,7 +604,12 @@ class _NoopSession:
 
 
 def _observed(
-    kind: str, *, running: bool, had_stored_status: bool, cursor: str | None = None
+    kind: str,
+    *,
+    running: bool,
+    had_stored_status: bool,
+    cursor: str | None = None,
+    default_running: bool = True,
 ) -> object:
     from kortravelmap.infra.writer_drain_repo import WriterDrainInstigationSnapshot
 
@@ -629,7 +624,7 @@ def _observed(
         was_running=running,
         pause_result="pending" if running else "not_required",
         restore_result="not_requested",
-        default_running=True,
+        default_running=default_running,
         had_stored_status=had_stored_status,
         observed_cursor=cursor,
     )
@@ -639,10 +634,8 @@ async def _run_restore(
     monkeypatch: pytest.MonkeyPatch,
     instigation: WriterDrainInstigation,
     observed: object,
-    *,
-    cursor_after_restore: str | None,
-) -> tuple[list[tuple[str, str | None]], list[str]]:
-    calls: list[tuple[str, str | None]] = []
+) -> tuple[list[str], list[str]]:
+    calls: list[str] = []
     marks: list[str] = []
 
     async def verify(**_kwargs: object) -> tuple[WriterDrainInstigation, ...]:
@@ -652,11 +645,9 @@ async def _run_restore(
         return (observed,)
 
     async def mutate(**kwargs: object) -> object:
-        action = str(kwargs["action"])
-        calls.append((action, kwargs.get("cursor")))  # type: ignore[arg-type]
+        calls.append(str(kwargs["action"]))
         return service._MutatedState(  # noqa: SLF001
-            running=bool(kwargs["expect_running"]),
-            cursor=cursor_after_restore if action in {"start", "reset"} else None,
+            running=bool(kwargs["expect_running"]), cursor=None
         )
 
     async def mark(_session: object, **kwargs: object) -> bool:
@@ -687,9 +678,8 @@ async def test_restore_resets_what_ran_on_the_code_default(
         monkeypatch,
         _instigation(kind, had_stored_status=False, pause_result="paused"),
         _observed(kind, running=False, had_stored_status=True),
-        cursor_after_restore=None,
     )
-    assert calls == [("reset", None)]
+    assert calls == ["reset"]
     assert marks == ["reset"]
 
 
@@ -702,68 +692,70 @@ async def test_restore_starts_what_had_an_explicit_running_state(
         monkeypatch,
         _instigation(kind, had_stored_status=True, pause_result="paused"),
         _observed(kind, running=False, had_stored_status=True),
-        cursor_after_restore=None,
     )
-    assert calls == [("start", None)]
+    assert calls == ["start"]
     assert marks == ["restored"]
 
 
 @pytest.mark.asyncio
-async def test_restore_puts_the_paused_cursor_back_before_starting(
+async def test_restore_never_rewinds_a_sensor_cursor_that_moved_during_the_drain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """stop 뒤 진행 중 tick·운영자가 옮긴 cursor를 되감으면 처리한 구간을 다시 돈다."""
+
     calls, marks = await _run_restore(
         monkeypatch,
-        _instigation("sensor", had_stored_status=True, paused_cursor="c-9", pause_result="paused"),
+        _instigation("sensor", paused_cursor="c-9", pause_result="paused"),
         _observed("sensor", running=False, had_stored_status=True, cursor="moved"),
-        cursor_after_restore="c-9",
     )
-    assert calls == [("set_cursor", "c-9"), ("start", None)]
+    assert calls == ["start"]
     assert marks == ["restored"]
 
 
 @pytest.mark.asyncio
-async def test_restore_fails_when_the_restarted_sensor_reports_another_cursor(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("had_stored_status", [True, False])
+async def test_restore_leaves_a_running_instigator_alone_whatever_its_provenance(
+    monkeypatch: pytest.MonkeyPatch, had_stored_status: bool
 ) -> None:
-    with pytest.raises(service.WriterDrainCommandError) as excinfo:
-        await _run_restore(
-            monkeypatch,
-            _instigation("sensor", paused_cursor="c-9", pause_result="paused"),
-            _observed("sensor", running=False, had_stored_status=True, cursor="c-9"),
-            cursor_after_restore="other",
-        )
-    assert str(excinfo.value) == "DAGSTER_RESTORE_MISMATCH"
+    """명시 RUNNING이 drain 중 ``reset``돼 코드 기본값으로 돌아도 막히지 않는다."""
 
-
-@pytest.mark.asyncio
-async def test_restore_leaves_a_matching_running_instigator_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
     calls, marks = await _run_restore(
         monkeypatch,
-        _instigation("sensor", had_stored_status=False, pause_result="paused"),
-        _observed("sensor", running=True, had_stored_status=False, cursor="ticked"),
-        cursor_after_restore=None,
+        _instigation("sensor", had_stored_status=True, pause_result="paused"),
+        _observed("sensor", running=True, had_stored_status=had_stored_status),
     )
     assert calls == []
     assert marks == ["already_running"]
 
 
 @pytest.mark.asyncio
-async def test_restore_resets_a_code_default_someone_restarted_explicitly(
+async def test_restore_ignores_provenance_of_an_originally_stopped_instigator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """돌고는 있지만 저장된 RUNNING 행이 생겼다(옛 restore·수동 start) — 출처까지 되돌린다."""
-
-    calls, marks = await _run_restore(
-        monkeypatch,
-        _instigation("schedule", had_stored_status=False, pause_result="paused"),
-        _observed("schedule", running=True, had_stored_status=True),
-        cursor_after_restore=None,
+    stopped = replace(
+        _instigation("schedule", had_stored_status=True),
+        was_running=False,
+        pause_result="not_required",
+        default_running=True,
     )
-    assert calls == [("reset", None)]
-    assert marks == ["reset"]
+    calls, marks = await _run_restore(
+        monkeypatch, stopped, _observed("schedule", running=False, had_stored_status=False)
+    )
+    assert calls == []
+    assert marks == []
+
+
+@pytest.mark.asyncio
+async def test_restore_stops_when_a_deploy_changed_the_code_default_during_the_drain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(service.WriterDrainCommandError) as excinfo:
+        await _run_restore(
+            monkeypatch,
+            _instigation("sensor", had_stored_status=False, pause_result="paused"),
+            _observed("sensor", running=False, had_stored_status=True, default_running=False),
+        )
+    assert str(excinfo.value) == "DAGSTER_DEFAULT_STATUS_CHANGED"
 
 
 @pytest.mark.asyncio
@@ -773,10 +765,9 @@ async def test_restore_keeps_the_v1_start_for_leases_begun_before_469(
     calls, marks = await _run_restore(
         monkeypatch,
         _instigation("sensor", had_stored_status=None, pause_result="paused"),
-        _observed("sensor", running=False, had_stored_status=True, cursor="x"),
-        cursor_after_restore="x",
+        _observed("sensor", running=False, had_stored_status=True, default_running=False),
     )
-    assert calls == [("start", None)]
+    assert calls == ["start"]
     assert marks == ["restored"]
 
 

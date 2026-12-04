@@ -6387,7 +6387,7 @@ class CacheTargetWriterDrainInstigationRow(Base):
     #: lease 시작 때 명시 저장 상태(RUNNING/STOPPED)가 있었는가(Dagster ``canReset``). 거짓이면
     #: 코드 기본값(``DECLARED_IN_CODE``)으로 돌던 것이라 restore가 ``reset*``으로 되돌린다.
     had_stored_status: Mapped[bool | None] = mapped_column(Boolean)
-    #: pause 직후(멈춘 상태) sensor cursor. restore가 다시 켜기 전에 이 값으로 맞춘다.
+    #: pause 직후(멈춘 상태) sensor cursor — 관측 기록. restore는 이 값으로 되감지 않는다.
     paused_cursor: Mapped[str | None] = mapped_column(Text)
 
 

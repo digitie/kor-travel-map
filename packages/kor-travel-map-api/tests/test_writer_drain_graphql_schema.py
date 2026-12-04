@@ -40,7 +40,6 @@ _DOCUMENT_NAMES = (
     "_START_SENSOR_MUTATION",
     "_STOP_SENSOR_MUTATION",
     "_RESET_SENSOR_MUTATION",
-    "_SET_SENSOR_CURSOR_MUTATION",
 )
 
 _INSTIGATION_KEYS = sorted(service._INSTIGATION_MUTATIONS)  # noqa: SLF001
@@ -95,13 +94,12 @@ def test_writer_drain_graphql_document_validates_against_dagster_schema(
     assert [error.message for error in errors] == []
 
 
-def test_every_kind_has_stop_start_reset_and_only_sensors_set_a_cursor() -> None:
+def test_every_kind_has_stop_start_and_reset() -> None:
     assert _INSTIGATION_KEYS == [
         ("schedule", "reset"),
         ("schedule", "start"),
         ("schedule", "stop"),
         ("sensor", "reset"),
-        ("sensor", "set_cursor"),
         ("sensor", "start"),
         ("sensor", "stop"),
     ]
@@ -162,7 +160,7 @@ def test_mutation_document_selects_what_the_success_check_reads(kind: str, actio
     }
     assert selected >= {"status"}
     if kind == "sensor":
-        # restore가 cursor를 대조·복원한다 — 응답에서 cursor를 읽지 못하면 그 확인이 없다.
+        # pause가 멈춘 순간의 cursor를 관측 기록으로 남긴다 — 응답에서 읽어야 한다.
         assert "typeSpecificData" in selected
     typename_fields = [
         selection

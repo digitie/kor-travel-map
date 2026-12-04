@@ -85,7 +85,7 @@ class WriterDrainInstigation:
     default_running: bool | None = None
     #: lease 시작 때 명시 저장 상태가 있었는가(Dagster ``canReset``). ``None``은 469 이전 행.
     had_stored_status: bool | None = None
-    #: pause 직후 sensor cursor(``pause_result``가 ``paused``·``already_stopped``일 때 유효).
+    #: pause 직후 sensor cursor(관측 기록, ``pause_result``가 ``paused``·``already_stopped``일 때).
     paused_cursor: str | None = None
 
 

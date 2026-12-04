@@ -333,6 +333,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전
   상태(코드 기본 RUNNING이면 `reset*`)·cursor를 복원하지 않는다. 수정 PR #1621(alembic 469·contract v2, 머지 대기). 해제 조건은 acceptance.
 
+- [ ] T-DAGSTER-FREEZE-ROTATION-RESET — **rotation freeze 스크립트가 `start*`로 되살려 코드 기본 STOPPED schedule 48개가 명시 RUNNING이다**
+
+  n150 `~/freeze1122d.py`·`~/freeze_all.py`는 restore를 `start*`로 해 저장 RUNNING 행을 만든다(Map RUNNING 61개 전부
+  `canReset`=true, #1621 운영 리뷰). rotation을 `scripts/n150/dagster-freeze.py`(`reset*`)로 바꾸고 그 48개를 감사한다. 해제 조건은 acceptance.
+
 - [ ] T-DEDUP-REFRESH-DEPLOY — **dedup refresh 연결 분리·정합성 보고 독립 branch(#1577) 배포 뒤 확인**
 
   n150 배포 뒤 `consistency_dedup_refresh` 수동 실행 1회로 refresh 성공·보고 행 생성·run 시간을 확인한다. 해제 조건은 acceptance.

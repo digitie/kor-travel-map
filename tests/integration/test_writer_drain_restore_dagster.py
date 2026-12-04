@@ -5,13 +5,13 @@
 writer-drain 서비스의 begin·restore를 돌리고, 상태 저장은 실제 Map DB(API runtime role)에 한다.
 
 instigator 여섯(``_writer_drain_dagster_defs``)마다 begin 전과 restore 뒤의 (실행 여부, 명시 저장
-상태 유무 = ``canReset``, sensor cursor)가 같아야 한다:
+상태 유무 = ``canReset``, sensor cursor)가 같아야 한다(drain 중 옮긴 cursor는 옮긴 값):
 
 - 코드 기본 RUNNING(저장 상태 없음) schedule·sensor — 종전 restore는 ``start*``로 저장된 RUNNING
   행을 남겼다(``canReset`` 참). 이제 ``reset*``으로 ``DECLARED_IN_CODE``에 돌아간다.
 - 명시 RUNNING schedule·sensor — ``start*``, 저장 상태 유지.
 - drain 전부터 멈춘 schedule(명시 STOPPED)·sensor(코드 기본 STOPPED) — 건드리지 않는다.
-- sensor cursor는 drain 동안 바뀌어도(운영자·늦은 tick) restore가 pause 직후 값으로 되돌린다.
+- sensor cursor는 drain 동안 바뀌면(늦은 tick·운영자) 그 값을 그대로 둔다 — 되감지 않는다.
 """
 
 from __future__ import annotations
@@ -154,6 +154,32 @@ async def _mutate(item: WriterDrainInstigationSnapshot, action: str, **kwargs: A
     )
 
 
+_SET_CURSOR = """
+mutation SetCursor($selector: SensorSelector!, $cursor: String) {
+  setSensorCursor(sensorSelector: $selector, cursor: $cursor) { __typename }
+}
+"""
+
+
+async def _set_cursor(name: str, cursor: str) -> None:
+    """daemon tick·운영자가 남기는 cursor를 흉내 낸다(writer-drain 문서가 아니다)."""
+
+    data = await service._post(  # noqa: SLF001
+        http_client=None,
+        dagster=_DAGSTER,
+        query=_SET_CURSOR,
+        variables={
+            "selector": {
+                "repositoryName": "__repository__",
+                "repositoryLocationName": _LOCATION,
+                "sensorName": name,
+            },
+            "cursor": cursor,
+        },
+    )
+    assert data["setSensorCursor"] == {"__typename": "Sensor"}
+
+
 async def _arrange_original_states() -> None:
     """운영에서 볼 법한 상태 여섯을 만든다(실제 mutation으로)."""
 
@@ -162,12 +188,8 @@ async def _arrange_original_states() -> None:
     await _mutate(states["drain_stopped_schedule"], "stop", expect_running=False)
     await _mutate(states["drain_explicit_sensor"], "start", expect_running=True)
     # daemon tick이 남기는 것과 같은 cursor — 코드 기본 sensor는 ``DECLARED_IN_CODE`` 행이 된다.
-    await _mutate(
-        states["drain_code_default_sensor"], "set_cursor", expect_running=True, cursor="c-default"
-    )
-    await _mutate(
-        states["drain_explicit_sensor"], "set_cursor", expect_running=True, cursor="c-explicit"
-    )
+    await _set_cursor("drain_code_default_sensor", "c-default")
+    await _set_cursor("drain_explicit_sensor", "c-explicit")
 
 
 def _fingerprint(
@@ -222,11 +244,8 @@ async def test_restore_returns_every_instigator_to_its_original_state_and_cursor
     assert drained["drain_code_default_sensor"][1] is True
     assert drained["drain_code_default_schedule"][1] is True
 
-    # drain 동안 cursor가 옮겨졌다(늦은 tick·운영자) — restore가 pause 직후 값으로 되돌린다.
-    paused = await _observe()
-    await _mutate(
-        paused["drain_explicit_sensor"], "set_cursor", expect_running=False, cursor="moved"
-    )
+    # drain 동안 cursor가 옮겨졌다(늦은 tick·운영자) — restore는 되감지 않는다.
+    await _set_cursor("drain_explicit_sensor", "moved")
 
     restore = await service._execute_restore(  # noqa: SLF001
         session_factory=session_factory,
@@ -235,7 +254,10 @@ async def test_restore_returns_every_instigator_to_its_original_state_and_cursor
         request=_request("restore", owner, begin.receipt_sha256, begin.lease_id),
     )
     assert restore.state == "restored"
-    assert _fingerprint(await _observe()) == before
+    assert _fingerprint(await _observe()) == {
+        **before,
+        "drain_explicit_sensor": (True, True, "moved"),
+    }
 
     async with session_factory() as session:
         rows = await get_writer_drain_instigations(session, lease_id=UUID(begin.lease_id))

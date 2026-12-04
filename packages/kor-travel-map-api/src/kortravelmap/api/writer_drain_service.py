@@ -52,8 +52,8 @@ __all__ = [
 ]
 
 #: v2(T-WRITER-DRAIN-RESTORE): snapshot digest에 원래 상태의 출처(``default_running``·
-#: ``had_stored_status``)가 들어가고, restore가 코드 기본값으로 돌던 것을 ``reset*``으로,
-#: 멈춘 sensor의 cursor를 pause 직후 값으로 되돌린다.
+#: ``had_stored_status``)가 들어가고, restore가 코드 기본값으로 돌던 것을 ``reset*``으로 되돌린다.
+#: pause 직후 sensor cursor는 관측 기록으로만 남긴다(되감지 않는다).
 CONTRACT_VERSION: Final = "ktm-cache-target-writer-drain/v2"
 _MAX_NONTERMINAL_RUNS: Final = 1_000
 _NONTERMINAL_RUN_STATUSES: Final = (
@@ -235,24 +235,7 @@ mutation KorTravelMapWriterDrainResetSensor($selector: SensorSelector!) {
 }
 """
 
-_SET_SENSOR_CURSOR_MUTATION: Final = """
-mutation KorTravelMapWriterDrainSetSensorCursor($selector: SensorSelector!, $cursor: String) {
-  setSensorCursor(sensorSelector: $selector, cursor: $cursor) {
-    __typename
-    ... on Sensor {
-      sensorState {
-        status
-        typeSpecificData { __typename ... on SensorData { lastCursor } }
-      }
-    }
-    ... on SensorNotFoundError { message }
-    ... on UnauthorizedError { message }
-    ... on PythonError { message }
-  }
-}
-"""
-
-InstigationAction = Literal["stop", "start", "reset", "set_cursor"]
+InstigationAction = Literal["stop", "start", "reset"]
 
 # (kind, action) → (mutation 문서, 응답 field, 성공 __typename, 상태 객체 key).
 _INSTIGATION_MUTATIONS: Final[
@@ -284,12 +267,6 @@ _INSTIGATION_MUTATIONS: Final[
         "instigationState",
     ),
     ("sensor", "reset"): (_RESET_SENSOR_MUTATION, "resetSensor", "Sensor", "sensorState"),
-    ("sensor", "set_cursor"): (
-        _SET_SENSOR_CURSOR_MUTATION,
-        "setSensorCursor",
-        "Sensor",
-        "sensorState",
-    ),
 }
 
 
@@ -644,7 +621,6 @@ async def _mutate_instigation(
     instigation: WriterDrainInstigation,
     action: InstigationAction,
     expect_running: bool,
-    cursor: str | None = None,
 ) -> _MutatedState:
     """한 instigator에 mutation 하나를 보내고 응답 상태가 ``expect_running``인지 본다."""
 
@@ -656,8 +632,6 @@ async def _mutate_instigation(
             "originId": instigation.origin_id,
             "selectorId": instigation.selector_id,
         }
-    elif action == "set_cursor":
-        variables = {"selector": _selector(instigation), "cursor": cursor}
     else:
         variables = {"selector": _selector(instigation)}
     data = await _post(
@@ -787,7 +761,6 @@ async def _pause_instigations(
             _require(not state.was_running, "DAGSTER_INSTIGATION_DRIFT")
             continue
         if not state.was_running:
-            # 멈춘 sensor는 tick하지 않는다 — 관측한 cursor가 pause 직후 값이다.
             async with session_factory() as session, session.begin():
                 await mark_writer_drain_instigation_paused(
                     session,
@@ -798,8 +771,8 @@ async def _pause_instigations(
                     paused_cursor=state.observed_cursor,
                 )
             continue
-        # cursor는 stop 응답(멈춘 순간의 저장 상태)에서 읽는다. 목록 조회 뒤 stop 전의 tick이
-        # cursor를 옮겼을 수 있어 목록 값은 쓰지 않는다.
+        # 관측 기록용 cursor는 stop 응답(멈춘 순간의 저장 상태)에서 읽는다. restore는 이 값으로
+        # 되감지 않는다 — 진행 중이던 tick이 stop 뒤에 cursor를 쓸 수 있다.
         stopped = await _mutate_instigation(
             http_client=http_client,
             dagster=dagster,
@@ -1054,16 +1027,15 @@ async def _finalize_drained(
     return receipt
 
 
-def _matches_original(
+def _default_changed(
     instigation: WriterDrainInstigation, observed: WriterDrainInstigationSnapshot
 ) -> bool:
-    """관측 상태가 lease 시작 때 상태와 같은가 — 실행 여부와(v2면) 저장 상태 유무까지."""
+    """drain 동안 배포가 코드 기본 상태를 바꿨는가(469 이전 행은 모른다)."""
 
-    if observed.was_running != instigation.was_running:
-        return False
-    if instigation.had_stored_status is None:
-        return True
-    return observed.had_stored_status == instigation.had_stored_status
+    return (
+        instigation.default_running is not None
+        and observed.default_running != instigation.default_running
+    )
 
 
 async def _restore_instigations(
@@ -1073,15 +1045,20 @@ async def _restore_instigations(
     dagster: dagster_graphql.DagsterUrls,
     lease: WriterDrainLease,
 ) -> None:
-    """lease가 멈춘 instigator만 lease 시작 때 상태 그대로 되돌린다(T-WRITER-DRAIN-RESTORE).
+    """lease가 멈춘 instigator만 lease 시작 때 실행 여부로 되돌린다(T-WRITER-DRAIN-RESTORE).
 
-    - 원래 멈춰 있던 것은 건드리지 않는다(상태·저장 상태 유무가 그대로인지만 본다).
-    - 저장 상태 없이 코드 기본값으로 돌던 것(``had_stored_status`` 거짓)은 ``reset*``으로
-      ``DECLARED_IN_CODE``에 돌려놓는다. ``start*``은 저장된 RUNNING 행을 남겨, 뒤에 코드 기본값을
-      STOPPED로 바꿔도 계속 돈다.
-    - 명시 저장 RUNNING이던 것은 ``start*``.
-    - sensor는 다시 켜기 **전에**(멈춘 동안이라 tick과 겨루지 않는다) cursor를 pause 직후 값으로
-      맞추고, 켠 응답의 cursor가 그 값인지 본다.
+    - 원래 멈춰 있던 것은 건드리지 않는다(멈춰 있는지만 본다).
+    - 원래 돌던 것이 이미 돌고 있으면 그대로 둔다.
+    - 멈춰 있으면, 저장 상태 없이 코드 기본값으로 돌던 것(``had_stored_status`` 거짓)은
+      ``reset*``으로 ``DECLARED_IN_CODE``에 돌려놓고(``start*``은 저장된 RUNNING 행을 남겨, 뒤에
+      코드 기본값을 STOPPED로 바꿔도 계속 돈다), 명시 저장 RUNNING이던 것은 ``start*``으로 켠다.
+      저장 상태의 출처는 **어느 mutation을 쓸지만** 정한다 — 검증은 실행 여부만 본다(drain 중
+      누가 ``reset``해도 막히지 않는다).
+    - sensor cursor는 되돌리지 않는다. stop 뒤에도 진행 중이던 tick이 cursor를 쓰고(Dagster
+      ``SensorLaunchContext``), 운영자가 일부러 옮겼을 수 있다 — 되감으면 처리한 구간을 다시 돈다.
+      pause 직후 값(``paused_cursor``)은 DB에 관측 기록으로만 남는다.
+    - 코드 기본 상태가 drain 동안 바뀌었으면(배포) ``DAGSTER_DEFAULT_STATUS_CHANGED``로 멈춘다 —
+      어느 쪽이 맞는지는 운영자가 정한다(``docs/architecture/cache-target-writer-drain.md`` §2.1).
 
     469 이전 lease 행(``had_stored_status`` ``None``)은 종전처럼 ``start*``만 한다.
     """
@@ -1095,13 +1072,19 @@ async def _restore_instigations(
         set(observed) == {(item.kind, item.selector_id) for item in instigations},
         "DAGSTER_INSTIGATION_DRIFT",
     )
+    _require(
+        not any(
+            _default_changed(item, observed[(item.kind, item.selector_id)])
+            for item in instigations
+        ),
+        "DAGSTER_DEFAULT_STATUS_CHANGED",
+    )
     for instigation in instigations:
         state = observed[(instigation.kind, instigation.selector_id)]
         if not instigation.was_running:
-            _require(_matches_original(instigation, state), "DAGSTER_INSTIGATION_DRIFT")
+            _require(not state.was_running, "DAGSTER_INSTIGATION_DRIFT")
             continue
-        if state.was_running and _matches_original(instigation, state):
-            # 켜진 sensor는 tick으로 cursor가 정당하게 움직인다 — cursor는 보지 않는다.
+        if state.was_running:
             async with session_factory() as session, session.begin():
                 await mark_writer_drain_instigation_restored(
                     session,
@@ -1111,31 +1094,14 @@ async def _restore_instigations(
                     result="already_running",
                 )
             continue
-        legacy = instigation.had_stored_status is None
-        if instigation.kind == "sensor" and not legacy and not state.was_running:
-            _require(
-                instigation.pause_result in {"paused", "already_stopped"},
-                "WRITER_DRAIN_SNAPSHOT_MISMATCH",
-            )
-            if state.observed_cursor != instigation.paused_cursor:
-                await _mutate_instigation(
-                    http_client=http_client,
-                    dagster=dagster,
-                    instigation=instigation,
-                    action="set_cursor",
-                    expect_running=False,
-                    cursor=instigation.paused_cursor,
-                )
         use_reset = instigation.had_stored_status is False
-        restored = await _mutate_instigation(
+        await _mutate_instigation(
             http_client=http_client,
             dagster=dagster,
             instigation=instigation,
             action="reset" if use_reset else "start",
             expect_running=True,
         )
-        if instigation.kind == "sensor" and not legacy and not state.was_running:
-            _require(restored.cursor == instigation.paused_cursor, "DAGSTER_RESTORE_MISMATCH")
         async with session_factory() as session, session.begin():
             await mark_writer_drain_instigation_restored(
                 session,
@@ -1164,7 +1130,7 @@ async def _assert_restored(
     )
     _require(
         all(
-            _matches_original(item, observed[(item.kind, item.selector_id)])
+            observed[(item.kind, item.selector_id)].was_running == item.was_running
             for item in instigations
         ),
         "DAGSTER_RESTORE_MISMATCH",

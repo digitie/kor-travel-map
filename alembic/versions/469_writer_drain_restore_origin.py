@@ -1,4 +1,4 @@
-"""writer-drain restore가 원래 상태의 출처·sensor cursor까지 되돌린다.
+"""writer-drain restore가 원래 상태의 출처(코드 기본값/명시 저장)까지 되돌린다.
 
 Revision ID: 469_writer_drain_restore_origin
 Revises: 468_dedup_review_rescore
@@ -12,8 +12,8 @@ restore는 pause 때 RUNNING이던 schedule·sensor를 ``startSchedule``/``start
 만들고 restore가 그것을 RUNNING 행으로 바꿔, 나중에 코드 기본값을 STOPPED로 바꿔도 계속 돈다.
 Dagster의 ``reset*``이 그 행을 ``DECLARED_IN_CODE``로 돌려놓는 정확한 역연산이다(freeze 도구
 ``scripts/n150/dagster-freeze.py``도 그렇게 한다). 그러려면 lease 시작 때 어느 쪽이었는지
-(``canReset``)와 코드 기본값(``defaultStatus``)을 남겨야 한다. sensor cursor도 pause 직후 값을
-남겨 restore 전에 대조·복원한다.
+(``canReset``)와 코드 기본값(``defaultStatus``)을 남겨야 한다. pause 직후 sensor cursor는 관측
+기록으로만 남긴다 — restore는 되감지 않는다(stop 뒤에도 진행 중이던 tick이 cursor를 쓴다).
 
 무엇을 하는가.
 
