@@ -315,6 +315,9 @@ from kortravelmap.infra.integrity_violation_repo import (
 )
 from kortravelmap.infra.jobs_repo import ImportJobDatasetTarget, ImportJobEvent
 from kortravelmap.infra.lock_wait import armed_lock_wait_expired
+from kortravelmap.infra.log_repo import (
+    record_dagster_run_failure as repo_record_dagster_run_failure,
+)
 from kortravelmap.infra.merge_repo import MergeOutcome, merge_from_review
 from kortravelmap.infra.place_gallery_repo import (
     PlaceGalleryRefreshResult,
@@ -1496,6 +1499,24 @@ class AsyncKorTravelMapClient:
                 last_failure=last_failure,
                 alerted_at=alerted_at,
                 action=action,
+            )
+
+    async def record_dagster_run_failure(
+        self,
+        *,
+        job_name: str,
+        run_id: str,
+        message: str,
+        detail: Mapping[str, Any] | None = None,
+    ) -> bool:
+        """Dagster job 실패를 ``dagster.run_failed`` 운영 로그로 남긴다(run당 한 번).
+
+        이미 그 run의 행이 있으면 ``False``.
+        """
+        async with self._session_factory() as session, session.begin():
+            await apply_transaction_limits(session)
+            return await repo_record_dagster_run_failure(
+                session, job_name=job_name, run_id=run_id, message=message, detail=detail
             )
 
     async def list_feature_operation_memberships(

@@ -180,6 +180,8 @@ def test_feature_update_job_and_sensors_registered() -> None:
         "feature_operation_failure_sensor",
         "feature_operation_canceled_sensor",
         "feature_operation_reconciliation_sensor",
+        # T-MCST-FAILURE-ALERT: MCST job 실패 → ops.system_log.
+        "mcst_job_failure_sensor",
     ):
         assert defs.resolve_sensor_def(sensor_name).name == sensor_name
 

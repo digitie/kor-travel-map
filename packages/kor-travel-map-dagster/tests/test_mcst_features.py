@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from collections.abc import AsyncIterator
 from types import ModuleType, SimpleNamespace
@@ -1052,6 +1053,108 @@ async def test_theme_attach_loss_guard_refusal_is_a_terminal_dataset_failure() -
     assert caught.value.failures["mcst_world_restaurants_csv"]["reason"] == (
         "ThemeAttachLossGuardError"
     )
+
+
+def _run_failure_event(failure: Failure) -> SimpleNamespace:
+    """Dagster ``RUN_FAILURE`` 이벤트 모양 — 첫 step 실패가 ``Failure``의 metadata를 든다."""
+    return SimpleNamespace(
+        message="Execution of run failed.",
+        event_specific_data=SimpleNamespace(
+            failure_reason=None,
+            first_step_failure_event=SimpleNamespace(
+                step_key="feature_place_mcst_culture",
+                event_specific_data=SimpleNamespace(
+                    error=SimpleNamespace(
+                        cls_name=type(failure).__name__, message=failure.description, cause=None
+                    ),
+                    user_failure_data=SimpleNamespace(metadata=failure.metadata),
+                ),
+            ),
+        ),
+    )
+
+
+class _LogSink:
+    def __init__(self) -> None:
+        self.records: list[dict[str, Any]] = []
+
+    async def record_dagster_run_failure(self, **kwargs: Any) -> bool:
+        self.records.append(kwargs)
+        return True
+
+
+async def test_loss_guard_refusal_run_leaves_an_operator_log_row() -> None:
+    """T-MCST-FAILURE-ALERT — 손실 가드 거부로 실패한 run이 운영 로그 한 행·알림을 남긴다."""
+    from kortravelmap.infra.theme_attach_repo import ThemeAttachLossGuardError
+
+    from kortravelmap.dagster.mcst_failure_sensor import (
+        MCST_JOB_NAME,
+        mcst_job_failure_sensor,
+        report_mcst_job_failure,
+    )
+
+    class _Refusing(_FakeThemeAttachClient):
+        async def load_theme_attach_bundles(
+            self, bundles: Any, **kwargs: Any
+        ) -> tuple[FeatureLoadResult, Any]:
+            raise ThemeAttachLossGuardError("빈 snapshot")
+
+    context, _client = _attach_context(
+        [McstSlugAttempt(slug="world_restaurants_csv")], "apply", _Refusing()
+    )
+    with pytest.raises(mcst_module.McstImportFailure) as caught:
+        await run_feature_place_mcst_culture(context)
+
+    sink, sent, logged = _LogSink(), [], []
+    sensor_context = SimpleNamespace(
+        dagster_run=SimpleNamespace(job_name=MCST_JOB_NAME, run_id="run-mcst-1"),
+        failure_event=_run_failure_event(caught.value),
+        log=SimpleNamespace(error=lambda *args: logged.append(args)),
+    )
+    message = await asyncio.to_thread(
+        report_mcst_job_failure, sensor_context, sink, sent.append
+    )
+
+    [record] = sink.records
+    assert record["job_name"] == MCST_JOB_NAME
+    assert record["run_id"] == "run-mcst-1"
+    assert record["message"] == message
+    detail = record["detail"]
+    assert detail["failed_datasets"] == {
+        "mcst_world_restaurants_csv": "MCST_DATASET_LOAD_FAILED:ThemeAttachLossGuardError"
+    }
+    assert detail["loss_guard_refused"] == ["mcst_world_restaurants_csv"]
+    assert "allow_theme_attach_loss" in detail["action"]
+    assert detail["error_type"] == "McstImportFailure"
+    assert "loss_guard_refused=mcst_world_restaurants_csv" in message
+    assert sent == [
+        {"request_id": None, "run_id": "run-mcst-1", "job_name": MCST_JOB_NAME, "message": message}
+    ]
+    assert logged
+    # sensor는 MCST job만 본다.
+    assert {job.name for job in mcst_job_failure_sensor._monitored_jobs} == {MCST_JOB_NAME}
+
+
+async def test_mcst_failure_report_survives_a_log_write_failure() -> None:
+    """운영 로그 쓰기가 실패해도 ERROR 로그·알림은 간다(sensor가 멈추지 않는다)."""
+    from kortravelmap.dagster.mcst_failure_sensor import report_mcst_job_failure
+
+    class _Broken:
+        async def record_dagster_run_failure(self, **kwargs: Any) -> bool:
+            raise ConnectionError("db down")
+
+    sent: list[Any] = []
+    logged: list[Any] = []
+    sensor_context = SimpleNamespace(
+        dagster_run=SimpleNamespace(job_name="feature_place_mcst_culture_job", run_id="r-2"),
+        failure_event=None,
+        log=SimpleNamespace(error=lambda *args: logged.append(args)),
+    )
+    message = await asyncio.to_thread(
+        report_mcst_job_failure, sensor_context, _Broken(), sent.append
+    )
+    assert [payload["message"] for payload in sent] == [message]
+    assert any("운영 로그 기록 실패" in str(args[0]) for args in logged)
 
 
 async def test_theme_attach_unknown_mode_fails_closed() -> None:

@@ -35,6 +35,8 @@ __all__ = [
     "ApiCallLogPage",
     "LOG_LEVELS",
     "record_system_log",
+    "record_dagster_run_failure",
+    "DAGSTER_RUN_FAILED_EVENT",
     "record_api_call",
     "list_system_logs",
     "list_api_call_logs",
@@ -253,6 +255,53 @@ async def record_system_log(
         )
     ).one()
     return _row_to_system_log(row)
+
+
+#: Dagster job 실패 운영 로그의 event 이름(``source='dagster'``, T-MCST-FAILURE-ALERT).
+DAGSTER_RUN_FAILED_EVENT: Final[str] = "dagster.run_failed"
+
+#: 같은 run의 실패 행이 이미 있으면 남기지 않는다 — sensor tick이 다시 돌아도 한 행이다.
+#: ``idx_system_log_source``(source, created_at)로 dagster 행만 훑는다.
+_DAGSTER_RUN_FAILURE_RECORDED_SQL: Final[str] = """
+SELECT EXISTS (
+    SELECT 1 FROM ops.system_log
+     WHERE source = 'dagster' AND event = :event AND detail->>'run_id' = :run_id
+)
+"""
+
+
+async def record_dagster_run_failure(
+    session: AsyncSession,
+    *,
+    job_name: str,
+    run_id: str,
+    message: str,
+    detail: Mapping[str, Any] | None = None,
+) -> bool:
+    """Dagster job run 실패를 ``ops.system_log`` error 한 행으로 남긴다(run당 한 번).
+
+    운영 로그 화면(``/ops/logs``)이 level·source로 거르고 ``q``가 message를 찾으므로 message는
+    event 이름으로 시작한다. 이미 그 run의 행이 있으면 ``False``. commit은 호출자 책임.
+    """
+    if not job_name or not run_id:
+        raise ValueError("job_name and run_id are required")
+    recorded = (
+        await session.execute(
+            text(_DAGSTER_RUN_FAILURE_RECORDED_SQL),
+            {"event": DAGSTER_RUN_FAILED_EVENT, "run_id": run_id},
+        )
+    ).scalar_one()
+    if recorded:
+        return False
+    await record_system_log(
+        session,
+        level="error",
+        source="dagster",
+        event=DAGSTER_RUN_FAILED_EVENT,
+        message=f"{DAGSTER_RUN_FAILED_EVENT}: {message}",
+        detail={**(detail or {}), "job_name": job_name, "run_id": run_id},
+    )
+    return True
 
 
 async def record_api_call(

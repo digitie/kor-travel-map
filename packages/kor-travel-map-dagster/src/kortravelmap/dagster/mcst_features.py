@@ -120,6 +120,21 @@ def _retryable_load_failure(error: Exception) -> bool:
     )
 
 
+#: :class:`McstImportFailure` metadata 키 — ``dataset_key=code:reason`` 목록(쉼표 구분).
+MCST_FAILED_DATASETS_METADATA_KEY: Final[str] = "failed_datasets"
+
+
+def format_mcst_failed_datasets(failures: Mapping[str, Mapping[str, object]]) -> str:
+    """dataset별 실패를 ``dataset_key=code:reason`` 목록으로(dataset_key 순).
+
+    원문 예외 메시지는 싣지 않는다 — 코드와 예외 타입 이름뿐이다.
+    """
+    return ", ".join(
+        f"{key}={failures[key].get('code')}:{failures[key].get('reason')}"
+        for key in sorted(failures)
+    )
+
+
 class McstImportFailure(Failure):
     """성공 dataset을 보존하며 실패한 dataset의 안전한 원인만 전달한다."""
 
@@ -142,6 +157,9 @@ class McstImportFailure(Failure):
                     if spec.dataset_key in failures
                 ),
                 "loaded_datasets": ", ".join(loaded_dataset_keys),
+                # dataset별 안전한 원인(코드·예외 타입만) — 실패 sensor가 운영 로그에 싣는다
+                # (T-MCST-FAILURE-ALERT). 손실 가드 거부는 ``ThemeAttachLossGuardError``로 보인다.
+                MCST_FAILED_DATASETS_METADATA_KEY: format_mcst_failed_datasets(failures),
                 "step_retries_suppressed": "false" if retryable else "true",
                 "retryable_failures": ", ".join(
                     slug for slug, spec in MCST_FILE_DATASETS.items()
