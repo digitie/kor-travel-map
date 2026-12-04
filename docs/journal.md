@@ -1,3 +1,24 @@
+## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, PR #1613)
+
+- 소유자 결정(자동 해제) 구현 — 규칙·audit·확인 SQL은 provider-contract §7.1. 재투영(`_repair_current_provider_projection`)이
+  품질을 양방향으로 맞춘다: 결손이면 `provider_event_required_details_v1` 격리(`causation_ref`에 `missing_fields`), 다 채워지면
+  격리 진입 전이가 같은 dataset·이 사유의 provider_sync이고 그 뒤 provider 아닌 전이가 없을 때만 해제
+  (`provider_event_required_details_released_v1`, `became_present`·원 격리 전이 id). 관리자·다른 사유·운영자 전이가 얹힌 행은 유지,
+  재결손 시 재격리. 첫 생성 격리도 이 사유로(종전 `provider_initial`), 축제(`visitkorea_festivals`)도 같은 규칙. migration 없음.
+- 85건 = KHA 장소 없음 82·종료일 없음 1·축제 2. KHA 자연키(프로그램 키)에 장소가 있어 장소가 채워지면 새 Feature가 생기고
+  옛 행은 격리로 남는다(KHA는 부재 은퇴 없음) — 해제 가능 최대 3건.
+- 소유자 결정 2건 반영(같은 날): (1) 옛 `provider_initial` 생성 격리(같은 dataset·직전 상태 없음)도 같은 사유로 해제 —
+  해제 audit에 `quarantine_reason_code`로 구분. (2) 장소 없는 옛 KHA 행사는 현재 원본 회차 행의 `seqNo::sDate::eDate` 또는
+  `subTitle::sDate::eDate`가 같은 장소 있는 active KHA 후계가 있으면 KHA 적재 transaction 안에서 은퇴
+  (`provider_event_superseded_by_venue_v1`, `successor_feature_id`·맞춘 키, 품질 그대로), 후계가 없거나 운영자 전이가 있거나
+  이번 snapshot에 다시 오면 격리 유지. 배포 직전 규칙별 대상 수는 §7.1 쿼리 1)·2b). 통합 시험 14건.
+- 재리뷰 반영: 행사명 키에 시도·시군구·주관 단체를 더했다(행사명+기간만으로 다른 지역 행사가 겹치는 키 prod 106개).
+  빈 snapshot이면 은퇴하지 않고, 주소 검증으로 빠진 행도 snapshot entity로 넘긴다(flap 방지). 기준선 정정: prod 격리 KHA
+  4건(모두 생성 시 `provider_initial`·장소 없음)·후계 0 — 다음 적재 효과는 채워지면 최대 4건 해제, 후계 은퇴 0.
+- 적대 리뷰 2인(정확성 APPROVE·운영/설계 REQUEST_CHANGES) 반영: 옛 격리 해제 때 채움 필드를 지어내지 않고 null, 확인 SQL을
+  watermark(PK 범위)·생성/재격리 분리·축제 신규 격리 사전 수로. 확인: WSL 통합 424 + 신규 8, ruff·mypy --strict·lint-imports.
+  로컬 Docker `docker0` bridge가 사라져 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구.
+
 ## 2026-12-04 — T-F1-THEME-EMPTY-SNAPSHOT 손실 가드·F1 경계 시계(PR #1620)
 
 - 설계·시험·변이 근거는 PR 본문. 리뷰 2인(정확성 조건부 승인·운영 승인) 반영: override를 dataset 단위 tag

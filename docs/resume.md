@@ -1,3 +1,10 @@
+## 2026-12-04 — 행사 필수 정보 격리 자동 해제(PR #1613 — 머지 보류, 재리뷰 대기)
+
+- 이 사유 격리(옛 `provider_initial` 생성 격리 포함)만 원천 보완 시 해제, 다른 사유·관리자·운영자 전이 얹힌 행 유지, 재결손 시
+  재격리. 장소 없는 옛 KHA 행사는 같은 회차 키의 후계가 있으면 은퇴. 설계 provider-contract §7.1.
+  prod 기준 격리 KHA 4건·후계 0 — 예상 최대 4건 해제·후계 은퇴 0.
+  다음: 재리뷰 → 코디네이터 지시로 main 동기화·머지 → 배포 직전 §7.1 쿼리 0)·1)·2)·2b), 다음 KHA·축제 적재 뒤 3) 기록.
+
 ## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot`, PR #1620 — 머지 금지, 리뷰 2인 반영)
 
 - apply의 빈·판정 급감 snapshot 거부(override = dataset 단위 run tag `kor_travel_map.allow_theme_attach_loss`)와

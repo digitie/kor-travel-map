@@ -225,6 +225,7 @@ from kortravelmap.infra.feature_repo import (
     retire_features_by_source_entity_ids,
     retire_features_withdrawn_by_provider,
     retire_geometryless_area_features_by_source,
+    retire_placeless_events_superseded_by_venue,
     supersede_stale_notice_features,
 )
 from kortravelmap.infra.feature_repo import (
@@ -1970,11 +1971,17 @@ class AsyncKorTravelMapClient:
         geo: GeoLoadContext | None = None,
         superseded: SupersededSourceEntities | None = None,
         absent_retire_guard: SnapshotShrinkGuard | None = None,
+        retire_placeless_events_superseded: bool = False,
     ) -> tuple[FeatureLoadResult, int]:
         """적재·provider lifecycle·curation seal을 한 causal transaction으로 닫는다.
 
+        ``retire_placeless_events_superseded``(KHA 행사)는 장소가 채워져 새 Feature가 된 행사의
+        장소 없는 옛 격리 Feature를 같은 transaction에서 은퇴시키고 결과의 ``superseded_retired``로
+        센다(:func:`~kortravelmap.infra.feature_repo.retire_placeless_events_superseded_by_venue`).
+
         ``retained_source_entity_ids``는 snapshot에 있었지만 이번에 싣지 못한(주소 검증 drop)
-        entity다 — ``retire_absent_from_snapshot``에서 부재로 보지 않는다(drop → 은퇴 → 다음 run
+        entity다 — ``retire_absent_from_snapshot``·``retire_placeless_events_superseded``에서 부재로
+        보지 않는다(drop → 은퇴 → 다음 run
         재활성 flap을 막는다).
 
         ``absent_retire_guard``(``retire_absent_from_snapshot``에서만)는 부재 은퇴가 직전 집합
@@ -2039,6 +2046,19 @@ class AsyncKorTravelMapClient:
                     dataset_key=dataset_key,
                     source_entity_type=source_entity_type,
                 )
+            # 빈 snapshot은 원천 장애일 수 있다 — 아무것도 은퇴시키지 않는다. 주소 검증으로 이번에
+            # 싣지 못한 entity(``retained_source_entity_ids``)도 snapshot에 있던 것이다(flap 방지).
+            if retire_placeless_events_superseded and materialized:
+                placeless_retired = await retire_placeless_events_superseded_by_venue(
+                    session,
+                    provider=provider,
+                    dataset_key=dataset_key,
+                    source_entity_type=source_entity_type,
+                    snapshot_source_entity_ids={
+                        bundle.source_record.source_entity_id for bundle in materialized
+                    } | set(retained_source_entity_ids),
+                )
+                result = result.merge(FeatureLoadResult(superseded_retired=placeless_retired))
             if superseded is not None:
                 superseded_retired = await retire_features_by_source_entity_ids(
                     session,
