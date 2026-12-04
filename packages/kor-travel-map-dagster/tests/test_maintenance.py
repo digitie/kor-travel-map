@@ -1430,8 +1430,8 @@ def test_existing_pairs_keep_their_call_shape() -> None:
     # 2026-11-30 8 → 15: 캠핑장 0306 쌍 7개(TourAPI 레포츠 3·고캠핑 4)에 반경 300 m
     # (ADR-130 결정 12).
     # 2026-12-04 15 → 16: MCST 촬영지 ↔ 국가유산(1 km, same_name, T-DEDUP-MEDIA-HERITAGE).
-    # 2026-12-04 16 → 17: TourAPI 해수욕장 ↔ 해양수산부에 500 m score_or_proximity
-    # (ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP).
+    # 2026-12-04 16 → 17: TourAPI 해수욕장 ↔ 해양수산부에 score_or_proximity — 탐색 반경 없음,
+    # 근접 반경은 규칙 상수 PROXIMITY_RADIUS_M 600 m(ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP).
     assert sum(1 for options in client.pair_options if options) == 17
 
 

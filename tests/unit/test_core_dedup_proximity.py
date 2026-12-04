@@ -20,11 +20,13 @@ from kortravelmap.core.dedup import (
     PROXIMITY_RADIUS_M,
     PROXIMITY_REASON_PREFIX,
     SAME_NAME_REASON,
+    SAME_NAME_REGION_PREFIX_REASON,
     DedupAdmissionRule,
     DedupPoint,
     find_dedup_candidates,
     find_sibling_candidates,
     reassess_queued_pair,
+    region_address,
 )
 from kortravelmap.core.scoring import THRESHOLD_MANUAL, DedupDecision, score_pair
 from kortravelmap.dto.coordinate import Coordinate
@@ -112,6 +114,34 @@ def test_same_name_below_threshold_keeps_the_same_name_reason(
     [candidate] = _proximity([_mof()], [_tour(250)])
     assert candidate.score < THRESHOLD_MANUAL
     assert candidate.reason == SAME_NAME_REASON
+
+
+def test_region_prefix_same_name_keeps_its_reason_and_skips_mutual_nearest() -> None:
+    """지역명 접두만 다른 이름("강릉 경포해변" ↔ "경포해변", 강릉시)은 이름 사유다.
+
+    근접 사유가 아니라서 상호 최근접 거름을 받지 않는다 — 더 가까운 다른 해변("강문해변")이
+    있어도 남고, 그 근접 짝은 해양수산부 쪽이 이미 이름 후보를 가졌으므로 빠진다.
+    """
+    gangneung = region_address("강원특별자치도", "강릉시")
+    mof = DedupPoint(
+        feature_id="mof", name="강릉 경포해변", coord=_at(0), category=_BEACH, kind="place",
+        address=gangneung,
+    )
+    same = DedupPoint(
+        feature_id="same", name="경포해변", coord=_at(450), category=_BEACH, kind="place",
+        address=gangneung,
+    )
+    nearer = DedupPoint(
+        feature_id="nearer", name="강문해변", coord=_at(150), category=_BEACH, kind="place",
+        address=gangneung,
+    )
+    cands = _proximity([mof], [same, nearer])
+    assert [(c.feature_id_b, c.reason) for c in cands] == [
+        ("same", SAME_NAME_REGION_PREFIX_REASON)
+    ]
+    [candidate] = cands
+    assert candidate.decision == DedupDecision.MANUAL_REVIEW
+    assert candidate.score < THRESHOLD_MANUAL
 
 
 def test_proximity_needs_mutual_nearest() -> None:

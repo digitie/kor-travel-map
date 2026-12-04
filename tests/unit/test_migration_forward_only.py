@@ -69,6 +69,7 @@ FORWARD_ONLY_REVISIONS = (
     "470_writer_drain_restore_origin",
     "471_category_rep_priority",
     "472_dedup_proximity_rule",
+    "473_theme_attach_watermark",
 )
 
 

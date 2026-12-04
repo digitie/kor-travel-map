@@ -319,10 +319,10 @@ def _loss_refusal(
     """apply가 snapshot 부재로 지우려는 양이 수집 이상으로 보이면 사유(받아들이면 ``None``).
 
     - **빈 snapshot**(관측 0행)은 지울 link·판정이 하나라도 있으면 개수와 무관하게 거부한다.
-      판정이 전부 지워지면 F1의 MCST 면제 경계(그 dataset 판정의 최신 ``decided_at``)가
-      ``-infinity``가 되어 옛 ambiguous·unresolved·부재 entity가 F1 ERROR로 돌아오고 batch
-      게이트를 막는다(T-F1-THEME-EMPTY-SNAPSHOT, #1591 리뷰 N2). 종전 link 가드는 link 20개
-      미만 dataset에서 이를 보지 않았다.
+      빈 snapshot은 수집 이상의 가장 흔한 모양이고 그 dataset의 속성 link를 통째로 지운다
+      (T-F1-THEME-EMPTY-SNAPSHOT, #1591 리뷰 N2). 종전 link 가드는 link 20개 미만 dataset에서
+      이를 보지 않았다. F1 면제 경계는 이제 판정 행이 아니라 apply 워터마크
+      (:data:`_UPSERT_WATERMARK_SQL`)라 판정을 지워도 사라지지 않는다(T-F1-APPLY-WATERMARK).
     - 비지 않은 snapshot은 link·판정 각각 :func:`_loses_too_much`(20개 이상·20% 초과)로 본다.
     """
     existing_links, absent_links = links
@@ -362,14 +362,10 @@ RETURNING natural_key
 """
 ).bindparams(bindparam("natural_keys", type_=ARRAY(Text)))
 
-#: ``decided_at``은 F1 MCST 면제의 경계다 — F1은 그 dataset 판정의 최신 ``decided_at``과
-#: ``source_entities.last_seen_at``을 비교한다. ``last_seen_at``은 적재 관측 시각
-#: (``source_records.imported_at`` = **앱 시계**)이고 ``now()``는 DB 시계(transaction 시작)라,
-#: 앱 시계가 DB보다 앞서면 방금 이 apply가 본 entity가 "판정 뒤 관측"으로 보여 면제를 잃는다.
-#: 그래서 경계를 F1이 비교하는 것과 **같은 시계**인 이 snapshot entity의 최대 ``last_seen_at``으로
-#: 잡는다(``now()``는 entity가 없을 때의 대체값뿐) — 같은 transaction에서 entity upsert가 끝난 뒤라
-#: 이 apply의 관측이 모두 경계 안에 든다(T-F1-THEME-EMPTY-SNAPSHOT 둘째 조문). 판정 행에 경계를
-#: 얹는 구조 자체의 근본 수정(dataset별 apply 워터마크)은 T-F1-APPLY-WATERMARK.
+#: ``decided_at``은 판정 시각 기록이다 — ``source_entities.last_seen_at``과 같은 시계(이
+#: snapshot entity의 최대 ``last_seen_at``, entity가 없을 때만 ``now()``)로 잡는다
+#: (T-F1-THEME-EMPTY-SNAPSHOT).
+#: F1 면제 경계는 더 이상 이 값이 아니라 :data:`_UPSERT_WATERMARK_SQL`이다(T-F1-APPLY-WATERMARK).
 _UPSERT_DECISIONS_SQL = text(
     """
 WITH boundary AS (
@@ -395,6 +391,40 @@ ON CONFLICT (provider_dataset_id, natural_key) DO UPDATE SET
     decided_at = EXCLUDED.decided_at
 """
 ).bindparams(bindparam("entity_ids", type_=ARRAY(Text)))
+
+
+#: dataset별 apply 워터마크 — F1 MCST 면제의 경계(T-F1-APPLY-WATERMARK, alembic 473). apply가
+#: 판정·link를 정리한 **뒤** 같은 transaction에서 쓴다 — commit된 apply만 경계를 옮긴다. 값은 그
+#: dataset entity 전체의 최대 ``last_seen_at``이다: apply는 dataset 잠금 아래 그 dataset의 entity를
+#: 모두 처리했다(snapshot 행은 판정, 빠진 행은 판정·link 삭제 = 부재). 그래서 이 시각 이전에 관측된
+#: entity는 모두 이 apply가 본 것이고, 뒤에 관측된 entity는 apply를 끈 뒤 현행 적재가 본 것이다.
+#: ``last_seen_at``은 적재 관측 시각(``source_records.imported_at`` = **앱 시계**)이라 경계도 같은
+#: 시계로 잡는다(DB ``now()``는 entity가 하나도 없을 때의 대체값뿐). 빈 snapshot을 override로 넘긴
+#: apply도 경계를 옮긴다 — 판정을 지운 entity가 F1에 돌아오지 않는다.
+#:
+#: 경계는 **뒤로 가지 않는다**(리뷰 N1·N2): 새 값은 기존 워터마크·entity 최대 ``last_seen_at``·그
+#: dataset 판정의 최신 ``decided_at`` 중 가장 큰 것이다. 되돌림(rollback) 뒤 옛 코드의 apply는
+#: 워터마크를 갱신하지 않고 판정만 쓰므로, 재배포 뒤 첫 apply가 그 판정 시각까지 경계를 끌어올린다.
+#: 앱 시계가 잠깐 뒤로 가도 이미 면제된 entity가 다시 F1에 보이지 않는다.
+_UPSERT_WATERMARK_SQL = text(
+    """
+INSERT INTO provider_sync.theme_attach_watermarks (provider_dataset_id, last_applied_at)
+SELECT CAST(:provider_dataset_id AS bigint),
+       COALESCE(
+           GREATEST(
+               (SELECT max(se.last_seen_at) FROM provider_sync.source_entities AS se
+                 WHERE se.provider_dataset_id = CAST(:provider_dataset_id AS bigint)),
+               (SELECT max(tad.decided_at) FROM provider_sync.theme_attach_decisions AS tad
+                 WHERE tad.provider_dataset_id = CAST(:provider_dataset_id AS bigint))
+           ),
+           now()
+       )
+ON CONFLICT (provider_dataset_id) DO UPDATE SET
+    last_applied_at = GREATEST(
+        provider_sync.theme_attach_watermarks.last_applied_at, EXCLUDED.last_applied_at
+    )
+"""
+)
 
 
 # ── 공통 판정 ────────────────────────────────────────────────────────────
@@ -738,6 +768,9 @@ async def load_theme_attach_bundles(
                 "rows": json.dumps(list(payload.values()), ensure_ascii=False, default=str),
             },
         )
+    await session.execute(
+        _UPSERT_WATERMARK_SQL, {"provider_dataset_id": provider_dataset_id}
+    )
     loaded = replace(loaded, bundles_total=len(rows))
     return loaded, ThemeAttachReport(
         mode="apply",
