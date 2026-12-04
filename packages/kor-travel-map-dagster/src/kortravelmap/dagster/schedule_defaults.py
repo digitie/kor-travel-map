@@ -8,9 +8,10 @@ RUNNING 행)를 정본으로 삼았다 — 그래서 ``reset``(저장 행 삭제
 
 이제 **코드가 정본이다.** prod에서 의도해서 돌리는 schedule은 이 목록에 이름을 두어 기본
 ``RUNNING``으로 만든다. 목록 밖의 schedule은 기본 ``STOPPED``다 — 새 schedule이 배포만으로 돌지
-않게 하는 장치는 그대로다 (첫 적재 확인 뒤 이 목록에 넣는다). 저장된 행은 drift다: 운영자가 일부러
-바꾼 예외(override)만 남기고, 회전은 ``reset``으로 코드 기본값에
-수렴한다(``scripts/n150/dagster-freeze.py`` unfreeze).
+않게 하는 장치는 그대로다 (첫 적재 확인·``start`` 뒤 **다음** 배포에서 이 목록에 넣는다 —
+같은 배포에 섞으면 code-server 로드 즉시, 회전 drain 중에도 돈다. ``scripts/n150/README.md``).
+저장된 행은 drift다: 운영자가 일부러 바꾼 예외(override)만 남기고, 회전은 ``reset``으로 코드
+기본값에 수렴한다(``scripts/n150/dagster-freeze.py`` unfreeze).
 
 목록은 2026-12-04 n150 Map location 읽기 전용 감사(Dagster GraphQL)에서 코드 기본 STOPPED·저장
 RUNNING이던 schedule 48개 전부와 기존 기본 RUNNING인 consistency/dedup refresh다. 48개 모두 의도
@@ -24,17 +25,29 @@ maintenance = 각 정의의 "운영 enable 전까지 STOPPED"의 enable 완료).
 schedule(도시공원·농촌체험마을·고캠핑·두루누비·위키백과·사진 갤러리 — 첫 적재 확인 대기),
 ``DISABLED_FEATURE_LOAD_SCHEDULES``(정의 자체가 없다).
 
-standalone·격리 live 환경에서 daemon을 띄우면 이 schedule들이 돈다(키가 없으면 실패로 끝난다). 그
-환경에서 돌리지 않으려면 띄운 뒤 ``stop``한다 — 저장된 STOPPED 행이 그 환경의 override다.
+**비운영 스택 gate**: ``KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES``가 ``stopped``이면 목록과 상관없이
+모든 schedule의 코드 기본값이 STOPPED다. 개발 스택(``scripts/run-admin-stack.sh``)은 이것을 기본으로
+켠다 — 새 dev 인스턴스(저장 행 없음)의 daemon이 49개를 바로 돌려 공유 data.go.kr·TourAPI 키의
+일일 할당량을 태우지 않게 한다. 값이 없거나 ``code``이면 위 목록대로다(prod·CI). 다른 값은 로드를
+실패시킨다 — 오타가 조용히 prod를 멈추거나 dev를 돌리지 않게. gate는 **코드 기본값만** 바꾼다:
+그 환경에서 UI·API로 ``start``한 저장 행은 그대로 돈다. prod code-server에는 이 변수를 두지 않는다.
 """
 
 from __future__ import annotations
 
+import os
 from typing import Final
 
 from dagster import DefaultScheduleStatus
 
-__all__ = ["RUNNING_BY_DEFAULT_SCHEDULES", "default_schedule_status"]
+__all__ = [
+    "DEFAULT_SCHEDULES_ENV",
+    "RUNNING_BY_DEFAULT_SCHEDULES",
+    "default_schedule_status",
+]
+
+DEFAULT_SCHEDULES_ENV: Final = "KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES"
+"""``code``(기본, 목록대로) 또는 ``stopped``(비운영 스택 — 전부 기본 STOPPED)."""
 
 RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
     {
@@ -97,8 +110,22 @@ RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
 
 
 def default_schedule_status(schedule_name: str) -> DefaultScheduleStatus:
-    """``schedule_name``의 코드 기본 상태 — 목록에 있으면 RUNNING, 없으면 STOPPED."""
+    """``schedule_name``의 코드 기본 상태 — 목록에 있으면 RUNNING, 없으면 STOPPED.
 
+    ``KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES=stopped``(비운영 스택)이면 늘 STOPPED다.
+    """
+
+    if _all_stopped():
+        return DefaultScheduleStatus.STOPPED
     if schedule_name in RUNNING_BY_DEFAULT_SCHEDULES:
         return DefaultScheduleStatus.RUNNING
     return DefaultScheduleStatus.STOPPED
+
+
+def _all_stopped() -> bool:
+    value = os.environ.get(DEFAULT_SCHEDULES_ENV, "").strip().lower()
+    if value in {"", "code"}:
+        return False
+    if value == "stopped":
+        return True
+    raise ValueError(f"{DEFAULT_SCHEDULES_ENV} must be 'code' or 'stopped', got {value!r}")

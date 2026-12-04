@@ -145,6 +145,11 @@ for name in \
   fi
 done
 
+# 개발 스택은 schedule을 코드 기본값으로 돌리지 않는다 — 새 인스턴스(저장 행 없음)의 daemon이 prod용
+# 기본 RUNNING 49개를 바로 돌려 공유 data.go.kr·TourAPI 키 할당량을 태운다. prod와 같이 돌리려면 root env에
+# KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES=code를 둔다(schedule_defaults.py).
+KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES="${KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES:-stopped}"
+
 API_SHARED_ENV=()
 FRONTEND_PROCESS_ENV=()
 DAGSTER_PROCESS_ENV=()

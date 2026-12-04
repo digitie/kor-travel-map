@@ -1026,6 +1026,46 @@ def test_status_lists_overrides_against_the_code_default(
     assert f"overrides (지금 상태 != 코드 기본값)={expected}" in out
 
 
+def test_default_demoted_running_to_stopped_between_freeze_and_unfreeze(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """drift: 스냅샷은 RUNNING인데 회전이 코드 기본값을 RUNNING→STOPPED로 내렸다.
+
+    - 스냅샷 때 저장 행이 없었다(코드 기본값 덕에 돌았다) → 되살리지 않고 reset — 코드가 내린 결정.
+      start로 되살리면 저장된 RUNNING 행이 새 기본값을 영구히 덮는다.
+    - 저장 행이 있었다(운영자가 start했다) → start로 되살리고 override로 알린다(예외 보존).
+    """
+
+    fake = _FakeDagster()
+    dedup = fake.state[(_MAP, "schedule", "consistency_dedup_refresh_daily_schedule")]
+    dedup["stored"] = False  # 코드 기본 RUNNING 덕에 돌던 schedule(reset 뒤 정상 상태)
+    success = fake.state[(_MAP, "sensor", "feature_operation_success_sensor")]
+    assert (dedup["default"], success["default"], success["stored"]) == ("RUNNING",) * 2 + (True,)
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 0
+    dedup["default"] = "STOPPED"  # 회전이 기본값을 내린 정의를 실었다
+    success["default"] = "STOPPED"
+    fake.calls.clear()
+    capsys.readouterr()
+
+    assert _unfreeze(fake, snapshot, dry_run=True) == 0
+    out = capsys.readouterr().out
+    assert "would reset (코드 기본값이 STOPPED로 내려감) schedule:consistency_dedup_refresh" in out
+    assert not [call for call in fake.calls if call.startswith(("start:", "reset:"))]
+
+    assert _unfreeze(fake, snapshot) == 0
+    assert "reset:consistency_dedup_refresh_daily_schedule" in fake.calls
+    assert "start:consistency_dedup_refresh_daily_schedule" not in fake.calls
+    assert (dedup["status"], dedup["stored"]) == ("STOPPED", False)
+    assert "start:feature_operation_success_sensor" in fake.calls
+    assert (success["status"], success["stored"]) == ("RUNNING", True)
+    out = capsys.readouterr().out
+    assert (
+        "override sensor:feature_operation_success_sensor: now=RUNNING code_default=STOPPED"
+    ) in out
+    assert "override schedule:consistency_dedup_refresh_daily_schedule" not in out
+
+
 def test_dry_runs_change_nothing(tmp_path: Path) -> None:
     fake = _FakeDagster()
     before = _map_statuses(fake)

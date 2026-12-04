@@ -14,10 +14,12 @@
 
 from __future__ import annotations
 
+import pytest
 from dagster import DefaultScheduleStatus
 
 from kortravelmap.dagster.definitions import defs
 from kortravelmap.dagster.schedule_defaults import (
+    DEFAULT_SCHEDULES_ENV,
     RUNNING_BY_DEFAULT_SCHEDULES,
     default_schedule_status,
 )
@@ -69,3 +71,27 @@ def test_pending_and_disabled_schedules_stay_stopped() -> None:
 
 def test_helper_defaults_unknown_names_to_stopped() -> None:
     assert default_schedule_status("no_such_schedule") == DefaultScheduleStatus.STOPPED
+
+
+def test_non_prod_gate_makes_every_default_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """개발 스택 gate — 새 dev 인스턴스가 공유 키 할당량을 태우지 않게 전부 기본 STOPPED."""
+
+    monkeypatch.setenv(DEFAULT_SCHEDULES_ENV, "stopped")
+    for name in RUNNING_BY_DEFAULT_SCHEDULES:
+        assert default_schedule_status(name) == DefaultScheduleStatus.STOPPED, name
+    monkeypatch.setenv(DEFAULT_SCHEDULES_ENV, " Code ")
+    for name in RUNNING_BY_DEFAULT_SCHEDULES:
+        assert default_schedule_status(name) == DefaultScheduleStatus.RUNNING, name
+    monkeypatch.delenv(DEFAULT_SCHEDULES_ENV)
+    assert default_schedule_status("consistency_dedup_refresh_daily_schedule") == (
+        DefaultScheduleStatus.RUNNING
+    )
+
+
+def test_non_prod_gate_rejects_typos(monkeypatch: pytest.MonkeyPatch) -> None:
+    """오타가 조용히 prod를 멈추거나 dev를 돌리지 않게 로드를 실패시킨다."""
+
+    monkeypatch.setenv(DEFAULT_SCHEDULES_ENV, "stoped")
+    with pytest.raises(ValueError, match=DEFAULT_SCHEDULES_ENV):
+        default_schedule_status("consistency_dedup_refresh_daily_schedule")
+
