@@ -6,6 +6,10 @@
   start 대신 reset, rollback·승격 규칙(`scripts/n150/README.md` §코드 기본값이 정본).
 - 다음: 배포 뒤 n150 `dagster-freeze.py status`로 override가 continuation sensor뿐인지 확인 → 소유자가 회전 스크립트를
   이 도구로 전환. MOIS continuation sensor 유지 여부는 소유자 결정.
+## 2026-12-04 — Map Valkey 상태 저장소 감시(브랜치 `feat/valkey-state-audit`, PR #1629 — 리뷰 2인 승인·반영 뒤 머지)
+
+- n150 읽기 전용 감사 `scripts/n150/valkey-state-audit.sh`(메모리 비율·고아 세대 키) + Manager plane watchdog `map_valkey_state`
+  (별도 Manager PR). journal 같은 날. 리뷰 반영: 데이터셋 0개는 주의(1), 응답 모양 검증 뒤 산술(아니면 2). 다음: Manager 배포 뒤 경보 확인.
 ## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`, PR #1628 — 머지 보류)
 
 - common-ref b1367d7, vendor ui 0.2.9·tokens 0.1.10, 앱 variant 전환 눌림 제거(파일 칩·정렬 방향 outline 고정, 데이터셋 토글은

@@ -24,6 +24,18 @@
   STOPPED로 내렸으면 start 대신 reset(코드 결정 존중). (3) README: rollback 경고(이전 image면 48개·PinVi 상태 13개
   STOPPED → `start` 또는 스냅샷 회전), 회전 스크립트 전환 시점 경고 정정, 승격은 "배포 먼저, 승격은 다음 배포".
 
+## 2026-12-04 — Map Valkey 상태 저장소 감시: 읽기 전용 감사 스크립트(브랜치 `feat/valkey-state-audit`)
+
+- 소유자 지시(T-STATE-VALKEY-GEN-LEAK 후속): 세대 저장소에 (a) 만료 없는 고아 세대 키 수, (c) 메모리 비율 감시. Map 쪽은
+  `scripts/n150/valkey-state-audit.sh`(+`.lua`) — `INFO memory`와 `EVAL_RO` 하나(SCAN·GET·TTL), 컨테이너는 Manager compose
+  project에서 유도, 비밀은 컨테이너 env. 종료 코드 0/1(주의)/2(측정 실패). 상시 감시·Telegram은 Manager plane watchdog
+  규칙 `map_valkey_state`(같은 Lua, Manager #679)가 한다. exporter·Prometheus 규칙은 두지 않았다 — 판정 둘에 상시 수집이
+  필요 없고 Manager watchdog이 이미 호스트 점검·경보를 한다.
+- (b) run metadata 경보는 두지 않는다: #1618 정확성 리뷰 반영으로 current 세대 만료 복구(PERSIST) 분기가 사라졌고(쓰기 Lua가
+  current에는 쓰지 않는다) 고아 정리는 잠금 직후 최선이라 실패가 남기는 것은 (a)가 센다.
+- 첫 실측(2026-12-04 n150, 읽기 전용 사본 실행): 88 MB / 1 GB(0.082), `transport.fuel_stations` 고아 16, 나머지 12개 데이터셋 0.
+- 시험: `tests/integration/test_valkey_state_audit.py`(실제 Valkey — current·previous·만료 있는 키 제외, 세대 모양만, 읽기 전용
+  강제), n150 스크립트 lint(`test_n150_scripts_have_no_instance_literals.py`가 새 스크립트도 본다).
 ## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`)
 
 - common #106 catalog(main merge b1367d7)의 main pack(R=6aacddb, artifact 15787600427 ZIP digest·SHA256SUMS·SRI 대조 일치)을
