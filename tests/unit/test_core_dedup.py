@@ -6,7 +6,7 @@ knps 사찰 ↔ krheritage temple 시나리오로 ``find_dedup_candidates`` 검�
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 import pytest
@@ -24,6 +24,7 @@ from kortravelmap.core.dedup import (
     route_overlap_candidate,
 )
 from kortravelmap.core.scoring import DedupDecision
+from kortravelmap.dto.address import Address
 from kortravelmap.dto.coordinate import Coordinate
 
 pytestmark = pytest.mark.unit
@@ -41,6 +42,7 @@ class _Stub:
     category: str
     kind: str = "place"
     detail: object = None
+    address: Address = field(default_factory=Address)
 
 
 def _c(lon: str, lat: str) -> Coordinate:

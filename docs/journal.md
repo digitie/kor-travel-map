@@ -6,6 +6,11 @@
   + 재시도 없는 Failure(표식·degraded tag 없음). sensor는 30분 뒤 잇고, 같은 자리(`records_seen`)에서 연속 6회면 멈춘다.
   시작 때 outcome `running`으로 덮는다. 설정 `mois_load_priority_slugs`(숙박 흡수 순서를 뒤집으면 거부).
 - 리뷰 2인 반영: 전진을 변환 행 수로 재면 매 run 다시 변환되는 drop 행이 상한을 무력화 → 멈춘 자리로. runbook `mois-lodging-first.md`.
+## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(PR #1612)
+
+- prod: 도산서원 ↔ 안동 도산서원(316 m·0.40)·영주소수서원 ↔ 영주 소수서원(32 m·0.635)이 큐 밖 — scope 쌍 없음·범주 0·지역명 접두.
+- 촬영지 ↔ 국가유산 쌍(1 km, `same_name`) + 자기 주소 시도·시군구 접두를 뗀 이름 키(큐에만, 점수 불변). 근거 data-model §9.2.
+  추정 새 쌍 50. 재채점 불필요.
 
 ## 2026-12-04 — prod 공개 키 0행은 의도된 상태: service token 전용으로 문서화
 
