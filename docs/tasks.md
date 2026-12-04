@@ -167,9 +167,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   `media_famous_place`(MCST)와 국가유산이 같은 장소로 두 번 나온다 — 도산서원(약 300 m), 소수서원. 거리·이름(지역명 접두
   "안동 도산서원")·분류 기준으로 dedup 후보에 오르는지 확인하고 규칙을 고친다. 해제 조건은 acceptance.
 
-- [ ] T-EVENT-QUARANTINE-RELEASE — **원천 보완 뒤 행사 품질 격리 자동 해제 여부 결정**
+- [ ] T-EVENT-QUARANTINE-RELEASE — **원천 보완 뒤 행사 품질 격리 자동 해제(결정: 자동 해제, 구현 PR #1613)**
 
-  `provider_event_required_details_v1` 격리는 원천이 기간·장소를 채워도 풀리지 않는다(#1444 리뷰). 해제 조건은 acceptance.
+  `provider_event_required_details_v1` 격리만 원천이 기간·장소를 채우면 푼다(provider-contract §7.1). 남은 것: 배포 뒤 해제 수 확인. 해제 조건은 acceptance.
 
 - [ ] T-TRANSPORT-PLACES — **transport 철도역·항구 첫 적재와 남은 교통 거점 원천**
 

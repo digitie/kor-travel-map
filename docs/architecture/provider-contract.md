@@ -371,6 +371,59 @@ async with AsyncKorTravelMapClient(engine=engine, file_store=store, providers={.
     ))
 ```
 
+### 7.1 행사 필수 정보 격리와 자동 해제 (T-EVENT-QUARANTINE-RELEASE, 2026-12-04)
+
+**결정(소유자 승인): 자동 해제.** 기간(`starts_on`·`ends_on`)이나 장소(`venue_name`)가 없는
+행사는 `provider_event_required_details_v1`로 격리한다(#1447). 나중 적재에서 원천이 그 결손을
+채우면 **이 사유로 들어간 격리만** 적재 경로가 푼다. 대상 dataset은 `krheritage_event_list`와
+`visitkorea_festivals`(`feature_repo._EVENT_QUALITY_SCOPES`)다.
+
+- **사유의 저장**: 품질 축은 `valid|quarantined` 한 값이고 사유는 append-only
+  `feature.feature_state_transitions`에만 있다(ADR-090). 그래서 "이 행의 격리 사유"는
+  **격리에 들어간 마지막 전이**(`to_quality_state='quarantined'`, 직전이 quarantined가 아님)의
+  `reason_code`다. 새 열·migration은 두지 않는다.
+- **해제 조건**(모두 참): 현재 원본 head로 재투영 중이고 lifecycle이 active, 관리자 override가 반영된
+  최종 `feature_events`에 세 필드가 다 있고, 격리 진입 전이가 `provider_sync`·이 사유·**같은
+  dataset**이며, 그 뒤 provider 아닌 주체(`admin`·`merge`·`system` 등)의 전이가 없다.
+- **유지**: 관리자 격리, 다른 사유의 격리(옛 `provider_initial` 생성 격리 포함 — 아래), 그리고
+  이 사유로 격리된 뒤 운영자가 상태를 건드린 행(다중 사유). 품질 축이 한 값이라 "이 사유만
+  지운다"는 상태를 바꾸지 않는 것이다 — 남은 판단의 주인이 풀 때까지 격리로 남는다.
+- **대칭**: 해제된 행이 다시 결손이면 같은 사유로 다시 격리한다(관리자가 `valid`로 바꾼 행도 —
+  #1447부터의 동작 그대로). 축제는 이 변경 전 기존 행 재검사가 없었고 이제 같은 규칙을 따른다.
+- **첫 생성**: 변환이 격리로 내는 행사(결손뿐)는 생성 전이도 `provider_initial`이 아니라 이
+  사유로 남긴다. 이 변경 **전** 생성된 행의 `provider_initial` 격리는 "정확히 이 사유"가 아니므로
+  자동 해제하지 않는다(필요하면 운영자 해제 — 아래 쿼리로 수를 본다).
+- **audit**: 해제는 `provider_sync` 전이(principal은 DB가 dataset에서 파생하는 `provider:…` — 사람
+  아닌 적재 주체, 근거 원본 receipt 포함), reason `provider_event_required_details_released_v1`,
+  `causation_ref`는 JSON `{"became_present": [...], "quarantine_transition_id": N,
+  "released_reason": "provider_event_required_details_v1"}`. 격리 전이의 `causation_ref`는
+  `{"missing_fields": [...]}`다(이 기록 전 격리면 `became_present`는 세 필드 전부).
+- **KHA 주의**: 국가유산 행사 자연키(프로그램 키)는 장소를 포함한다. 원천이 **장소**를 채우면 같은
+  entity가 아니라 새 Feature가 생기므로 해제가 아니라 대체다. 해제는 기간이 채워진 경우에 일어난다.
+  축제 자연키는 `content_id`라 둘 다 해제된다.
+
+**배포 뒤 확인(2026-11-04 측정 85건 중 몇 건이 풀렸나)** — 배포 직전 시각을 `:deployed_at`로 둔다:
+
+```sql
+-- 1) 배포 직전 기준: 이 사유로 격리 중인 행(배포 전 실행) / 옛 provider_initial 생성 격리 행
+WITH entry AS (
+  SELECT DISTINCT ON (t.feature_id) t.feature_id, t.transition_kind, t.reason_code
+  FROM feature.feature_state_transitions t
+  WHERE t.to_quality_state = 'quarantined'
+    AND t.from_quality_state IS DISTINCT FROM 'quarantined'
+  ORDER BY t.feature_id, t.transition_id DESC)
+SELECT e.reason_code, count(*) FROM feature.features f JOIN entry e USING (feature_id)
+WHERE f.kind = 'event' AND f.quality_state = 'quarantined'
+  AND e.reason_code IN ('provider_event_required_details_v1', 'provider_initial')
+GROUP BY 1;
+-- 2) 다음 KHA·축제 적재 뒤: 자동 해제 수와 재격리 수
+SELECT reason_code, count(DISTINCT feature_id) FROM feature.feature_state_transitions
+WHERE occurred_at >= :deployed_at
+  AND reason_code IN ('provider_event_required_details_released_v1',
+                      'provider_event_required_details_v1')
+GROUP BY 1;
+```
+
 ## 8. enrichment provider 처리
 
 `kakao-local-api`, `naver-search-api`, `google-places-api-new`는 enrichment

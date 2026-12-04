@@ -1,3 +1,8 @@
+## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, draft PR #1613 — 머지 금지)
+
+- 이 사유 격리만 원천 보완 시 해제, 다른 사유·관리자·다중 사유 유지, 재결손 시 재격리. 설계 provider-contract §7.1, journal 같은 날.
+  다음: CI green → 리뷰 → 소유자 판단으로 머지 → 배포 뒤 §7.1 쿼리로 85건 중 해제 수 기록.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건

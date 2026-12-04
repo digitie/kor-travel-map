@@ -1,3 +1,15 @@
+## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, draft PR #1613)
+
+- 소유자 결정(자동 해제) 구현. 적재 재투영(`_repair_current_provider_projection`)이 행사 품질을 양방향으로 맞춘다 — valid인데
+  기간·장소 결손이면 `provider_event_required_details_v1`로 격리(종전), quarantined인데 다 채워졌으면 **격리 진입 전이가 같은
+  dataset의 이 사유**이고 그 뒤 provider 아닌 주체의 전이가 없을 때만 해제(`provider_event_required_details_released_v1`,
+  provider_sync 전이, `causation_ref`에 채워진 필드·원 격리 전이 id). 사유 저장은 audit 정본이라 migration 없음.
+- 첫 생성 격리도 같은 사유로 남기도록 했다(종전 `provider_initial` — 해제가 알아보지 못함). 축제(`visitkorea_festivals`)도 같은
+  규칙에 넣었다(종전엔 기존 행 재검사 없음). 이 변경 전 `provider_initial` 격리는 "정확히 이 사유"가 아니라 자동 해제 안 함.
+- 발견: KHA 행사 자연키(프로그램 키)가 장소를 포함해, 원천이 장소를 채우면 해제가 아니라 새 Feature로 대체된다.
+- 확인: WSL venv 통합 시험(신규 파일 + `test_provider_projection_repair` 29건) green, ruff·mypy·lint-imports. 로컬 Docker `docker0`
+  bridge가 없어 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구했다.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가
