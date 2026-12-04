@@ -89,10 +89,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 **동시 쓰기 설계(ADR-115)** — T-CWRITE-01~09는 ADR-117(SH 스냅샷·스칼라 정책 경로 퇴역)로 대체해 2026-10-28
 `tasks-done.md`로 이관했다. 동시 쓰기를 다시 추진하려면 실제 경합을 먼저 측정해 새 ADR로 시작한다.
 
-- [ ] T-ADR117-RETIRE — **SH 스냅샷·스칼라 정책 경로(411~433) 퇴역**
-
-  prod 측정에서 경합 효익이 0이라 다음 빈 번호의 forward migration으로 지우고(#1424의 433 포함) P는 배타 전용으로 남긴다. PR #1426 머지 뒤 착수한다. 설계는 [ADR-117](adr/117-retire-sh-snapshot-scalar-policy-path.md), 해제 조건은 acceptance의 같은 ID다.
-
 - [ ] T-VN-41C — **cache-target consumer enable** — **보류**(소유자 지시 2026-09-07)
 
   relay·reconciliation 구현은 끝나 있고 남은 것은 런타임 결선과 enable인데, 현

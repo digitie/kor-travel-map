@@ -6,6 +6,10 @@
   #1617 471, #1626 472(앞 PR 착지 뒤 재번호). 배포·해제 순서: #1625 + khoa 수동 1회 → #1627 → #1617 → #1626 → PinVi
   재vendor + `T-WIKIPEDIA` ⑤ → `beach-merge-hold.md` "해제"(PinVi가 provider 보조 안내를 그리기 전에는 보류 유지).
 
+## 2026-12-04 — T-ADR117-RETIRE 마감(브랜치 `docs/t-adr117-retire-close`, #1609 위)
+
+- prod head 468에서 퇴역 표·index·함수 부재와 적재 초록을 읽기 전용으로 확인해 마감했다. 다음: #1609 → CI → 소유자 머지.
+
 ## 2026-12-04 — T-PG18-CI 마감(브랜치 `docs/t-pg18-ci-close`)
 
 - main CI의 pg18 lane이 head 468에서 초록이라 acceptance 마지막 칸을 닫았다. journal 같은 날. 다음: CI → 소유자 머지.

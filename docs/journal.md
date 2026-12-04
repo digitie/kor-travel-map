@@ -1,10 +1,14 @@
-## 2026-12-04 — 해수욕장 병합 대표·공개 목록 소속(T-BEACH-MERGE-OWNERSHIP, PR #1617)
+## 2026-12-04 — 해수욕장 병합 대표·목록 소속(PR #1617)
 
-- 소유자 결정 1·2. alembic 469(→471 예정): 범주 × dataset 대표 우선순위 표 + 규칙 정렬 `살아 있음 → 우선순위 → 먼저 붙음`.
-  해양수산부 행은 `scope='dataset'`(Feature 범주 무관 — 리뷰: 범주는 대표가 쓰는 값이라 TourAPI가 먼저 쓴 범주에 막혔다).
-  공개 해수욕장 소속 = 해양수산부 원천 연결(철회 안 됨·dataset 활성) — 병합 전·후 1건.
-- prod 읽기 전용: 공개 275 = 새 소속 275, 다중 primary 해수욕장 1건(대표 이미 해양수산부), 큐 pending 194·merged 1.
-- 보류 해제는 #1625·#1627·#1626·PinVi ⑤ 뒤(runbook).
+- 해수욕장은 해양수산부가 늘 대표(범주 우선순위 `scope='dataset'`), 공개 목록 = 해양수산부 연결. 경위는 설계 문서 결정 8.
+
+## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
+
+- 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
+- prod 읽기 전용(08:5x KST, Map 핀 `36bfd323`, API 컨테이너 자신의 DSN, SELECT만): PG 18.6·head 468, 435 `_TABLES` 10·
+  `_INDEXES` 3·`ops.lock_single_feature_writer_protocol` 모두 부재(`lock_scoped_feature_write_protocol`은 보존 루틴),
+  api·code-server에 `*_SNAPSHOT_ENABLED` env 없음, 10-28 뒤 `provider_feature_load_run` done 333건(마지막 12-03 22:49Z).
+- 재적용 축: 부재는 435가 체인에 있어 새 DB에서도 다시 성립한다. 적재 건수는 이 배포 generation 실측이다.
 
 ## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
 
