@@ -427,7 +427,7 @@ def test_every_fence_reaching_client_method_is_classified() -> None:
     for name, member in vars(AsyncKorTravelMapClient).items():
         if not inspect.isfunction(member) or not _reaches_fence(member, 4, set()):
             continue
-        if "_feature_load_transaction" in member.__code__.co_names:
+        if "_run_feature_load_write" in member.__code__.co_names:
             armed.add(name)
         else:
             unarmed.add(name)

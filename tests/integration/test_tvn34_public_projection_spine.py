@@ -33,10 +33,11 @@ _PERF_ROUTE_ORDINAL = _PERF_ROW_COUNT + 1
 _PERF_AREA_ORDINAL = _PERF_ROW_COUNT + 2
 #: 비공개(`draft`) 행 — 공개 seed와 같은 수를, 그보다 **새** `updated_at`으로 심는다
 #: (T-TEST-PLANNER-INDEX). 공개 행만 있으면 3축 술어의 선택도가 1이라 partial
-#: `idx_features_updated_keyset`과 술어 없는 admin `idx_features_admin_updated_keyset`(같은 열)의
-#: 추정 비용이 몇 % 안쪽에서 맞붙고, 앞 테스트들이 남긴 사본·dead tuple에 따라 planner가 어느 쪽이든
-#: 고른다(n150 실측). 비공개 행이 반을 차지하면 admin 경로는 그것을 거르며 걸어야 해 추정 비용이
-#: 약 두 배가 된다 — 판정이 데이터 분포로 결정된다.
+#: `idx_features_lower_name_keyset`과 술어 없는 admin
+#: `idx_features_admin_lower_name_keyset`(같은 열)의 추정 비용이 몇 % 안쪽에서 맞붙고, 앞
+#: 테스트들이 남긴 사본·dead tuple에 따라 planner가 어느 쪽이든 고른다(n150 실측). 비공개 행이
+#: 반을 차지하면 admin 경로는 그것을 거르며 걸어야 해 추정 비용이 약 두 배가 된다 — 판정이
+#: 데이터 분포로 결정된다. (`updated_at` 쌍의 partial 쪽은 469가 지웠다.)
 _PERF_HIDDEN_FIRST = _PERF_AREA_ORDINAL + 1
 _PERF_HIDDEN_LAST = _PERF_AREA_ORDINAL + _PERF_ROW_COUNT
 
@@ -590,7 +591,6 @@ async def test_public_partial_indexes_have_exact_state_predicate_and_explain_pro
                     "index_names": [
                         "idx_features_coord_gist",
                         "idx_features_kind_category",
-                        "idx_features_updated_keyset",
                         "idx_features_lower_name_keyset",
                         "idx_features_name_trgm",
                         "idx_feature_route_geometries_geom_gist",
@@ -603,7 +603,6 @@ async def test_public_partial_indexes_have_exact_state_predicate_and_explain_pro
     core_indexes = (
         "idx_features_coord_gist",
         "idx_features_kind_category",
-        "idx_features_updated_keyset",
         "idx_features_lower_name_keyset",
         "idx_features_name_trgm",
     )
@@ -700,8 +699,6 @@ async def test_public_partial_indexes_have_exact_state_predicate_and_explain_pro
         # 영원히 멈추는 대신 30초 뒤 실패로 끝나게 한다.
         await migrated_session.execute(text("SET LOCAL lock_timeout = '30s'"))
         for index_name in (
-            "idx_features_updated_keyset",
-            "idx_features_admin_updated_keyset",
             "idx_features_lower_name_keyset",
             "idx_features_admin_lower_name_keyset",
         ):
@@ -749,15 +746,6 @@ async def test_public_partial_indexes_have_exact_state_predicate_and_explain_pro
                 SELECT feature_id FROM feature.features
                 WHERE lifecycle_state = 'active' AND publication_state = 'published'
                   AND quality_state = 'valid' AND kind = 'place' AND category = '06020001'
-                """,
-            ),
-            (
-                "idx_features_updated_keyset",
-                """
-                SELECT feature_id FROM feature.features
-                WHERE lifecycle_state = 'active' AND publication_state = 'published'
-                  AND quality_state = 'valid'
-                ORDER BY updated_at DESC, feature_id DESC LIMIT 25
                 """,
             ),
             (

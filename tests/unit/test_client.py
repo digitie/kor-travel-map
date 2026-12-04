@@ -7,12 +7,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 import pytest
 
 from kortravelmap.client import AsyncKorTravelMapClient, DedupSyncResult
+from kortravelmap.dto.address import Address
 from kortravelmap.dto.coordinate import Coordinate
 from kortravelmap.infra.db import make_async_engine
 from kortravelmap.infra.dedup_repo import DedupQueueResult
@@ -32,6 +33,7 @@ class _Stub:
     category: str
     kind: str = "place"
     detail: object = None
+    address: Address = field(default_factory=Address)
 
 
 def _c(lon: str, lat: str) -> Coordinate:
