@@ -89,10 +89,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 **동시 쓰기 설계(ADR-115)** — T-CWRITE-01~09는 ADR-117(SH 스냅샷·스칼라 정책 경로 퇴역)로 대체해 2026-10-28
 `tasks-done.md`로 이관했다. 동시 쓰기를 다시 추진하려면 실제 경합을 먼저 측정해 새 ADR로 시작한다.
 
-- [ ] T-ADR117-RETIRE — **SH 스냅샷·스칼라 정책 경로(411~433) 퇴역**
-
-  prod 측정에서 경합 효익이 0이라 다음 빈 번호의 forward migration으로 지우고(#1424의 433 포함) P는 배타 전용으로 남긴다. PR #1426 머지 뒤 착수한다. 설계는 [ADR-117](adr/117-retire-sh-snapshot-scalar-policy-path.md), 해제 조건은 acceptance의 같은 ID다.
-
 - [ ] T-VN-41C — **cache-target consumer enable** — **보류**(소유자 지시 2026-09-07)
 
   relay·reconciliation 구현은 끝나 있고 남은 것은 런타임 결선과 enable인데, 현
@@ -199,11 +195,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   42종 중 12종만 적재됐다(2026-11-09). 구현은 #1466으로 머지, 숙박 적재는 11-10~11에 끝났다. 남은 것: #1615(geo 일시 장애
   뒤 이어 달리기 자동 재개·우선 업종 설정), MCST 검토 큐 MOIS master 병합, 전체 사슬 봉인. 해제 조건은 acceptance.
-
-- [ ] T-PG18-CI — **공용 PG 18 대응: CI를 PG18 lane으로 바꾸고 fresh-install catalog 가정 정리**
-
-  ADR-118(accepted 2026-12-01): CI 통합 suite를 공용 instance digest(PG18 + PostGIS 3.6) 한 lane으로 바꾸고 PG16 catalog 가정을
-  major 무관하게 고친다. PR #1431. 해제 조건은 acceptance §T-PG18-CI.
 
 - [ ] T-COMMON-PLAN-20261117 — **Common 공통화 재조사 계획의 Map 소유 task 추적** (문서 포인터)
 
