@@ -95,7 +95,7 @@ drain lease가 active(`draining`·`drained`·`restoring`)인 동안 freeze 도�
 스크립트)로 stop·start·reset을 하지 않는다 — restore는 실행 여부만 맞추므로 결과는 맞지만 저장 상태의 출처가
 lease 기록과 어긋난다.
 
-469 이전에 만든 lease 행(`default_running`·`had_stored_status` NULL)은 v1 digest 그대로 맞고 restore도 v1처럼
+470 이전에 만든 lease 행(`default_running`·`had_stored_status` NULL)은 v1 digest 그대로 맞고 restore도 v1처럼
 `start*`만 한다. 실측 시험은 `tests/integration/test_writer_drain_restore_dagster.py`(실제 Dagster instance·
 `dagster-graphql` 스키마·Map DB).
 
@@ -107,7 +107,7 @@ state이므로 event-log JSON을 한 행에 누적하지 않고 lease·instigati
 | relation | 핵심 열 | 불변식/색인 |
 | --- | --- | --- |
 | `ops.cache_target_writer_drain_leases` | opaque UUID PK, `owner_kind`, `owner_id`, `state`, `snapshot_sha256`, `receipt_sha256`, `created_at`, `updated_at`, `restored_at`, secret-free failure code | `(owner_kind, owner_id)` unique; `draining|drained|restoring`는 partial unique index로 전역 하나만 허용 |
-| `ops.cache_target_writer_drain_instigations` | `(lease_id, kind, selector_id)` PK, durable state/origin identity, `was_running`, `default_running`·`had_stored_status`(469, 원래 상태의 출처), `paused_cursor`(469, sensor 관측 기록), pause/restore 결과 | lease FK와 `(lease_id, kind, selector_id)` B-tree; raw GraphQL payload 없음 |
+| `ops.cache_target_writer_drain_instigations` | `(lease_id, kind, selector_id)` PK, durable state/origin identity, `was_running`, `default_running`·`had_stored_status`(470, 원래 상태의 출처), `paused_cursor`(470, sensor 관측 기록), pause/restore 결과 | lease FK와 `(lease_id, kind, selector_id)` B-tree; raw GraphQL payload 없음 |
 | `ops.cache_target_writer_drain_runs` | `(lease_id, dagster_run_id)` PK, initial status, cancel reservation/result, terminal status | lease FK; terminal cancel의 한 번 실행과 crash resume을 CAS로 보장 |
 
 모든 timestamp는 `TIMESTAMPTZ`, 상태는 진화 가능한 `TEXT CHECK`, snapshot/receipt digest는

@@ -759,7 +759,7 @@ async def test_restore_stops_when_a_deploy_changed_the_code_default_during_the_d
 
 
 @pytest.mark.asyncio
-async def test_restore_keeps_the_v1_start_for_leases_begun_before_469(
+async def test_restore_keeps_the_v1_start_for_leases_begun_before_470(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls, marks = await _run_restore(
@@ -772,7 +772,7 @@ async def test_restore_keeps_the_v1_start_for_leases_begun_before_469(
 
 
 def test_snapshot_digest_of_a_v1_row_is_unchanged() -> None:
-    """469 전 lease 행(출처 ``None``)은 v1 digest 그대로라 restore가 막히지 않는다."""
+    """470 전 lease 행(출처 ``None``)은 v1 digest 그대로라 restore가 막히지 않는다."""
 
     legacy = _instigation("sensor", had_stored_status=None)
     rows = [

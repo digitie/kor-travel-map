@@ -301,16 +301,8 @@ class FeatureRow(Base):
                 "AND quality_state = 'valid'"
             ),
         ),
-        Index(
-            "idx_features_updated_keyset",
-            text("updated_at DESC"),
-            text("feature_id DESC"),
-            postgresql_where=text(
-                "lifecycle_state = 'active' "
-                "AND publication_state = 'published' "
-                "AND quality_state = 'valid'"
-            ),
-        ),
+        # `idx_features_updated_keyset`(같은 키의 공개 3축 partial)은 469가 지웠다 — 15일 창
+        # 탐색 0(T-READ-07). 공개 `updated_at DESC` 정렬도 아래 admin 비부분 색인이 받는다.
         Index(
             "idx_features_lower_name_keyset",
             text("lower(name)"),
@@ -6336,7 +6328,7 @@ class CacheTargetWriterDrainInstigationRow(Base):
             "AND restore_result = 'not_requested')",
             name=conv("ck_cache_target_writer_drain_instigations_original_state"),
         ),
-        # 469(T-WRITER-DRAIN-RESTORE): 원래 상태의 출처. NULL 둘은 468 이전 lease 행이다.
+        # 470(T-WRITER-DRAIN-RESTORE): 원래 상태의 출처. NULL 둘은 470 이전 lease 행이다.
         # 저장 상태가 없던(코드 기본값) 것은 실행 여부가 코드 기본값과 같다.
         CheckConstraint(
             "(default_running IS NULL AND had_stored_status IS NULL) OR "

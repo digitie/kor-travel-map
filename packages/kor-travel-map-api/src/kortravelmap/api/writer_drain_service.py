@@ -392,7 +392,7 @@ def _snapshot_digest(
             "repository_name": item.repository_name,
             "repository_location_name": item.repository_location_name,
             "was_running": item.was_running,
-            # v2: 원래 상태의 출처. 469 이전 lease 행(``None``)은 v1 digest 그대로 맞는다.
+            # v2: 원래 상태의 출처. 470 이전 lease 행(``None``)은 v1 digest 그대로 맞는다.
             **(
                 {
                     "default_running": item.default_running,
@@ -1030,7 +1030,7 @@ async def _finalize_drained(
 def _default_changed(
     instigation: WriterDrainInstigation, observed: WriterDrainInstigationSnapshot
 ) -> bool:
-    """drain 동안 배포가 코드 기본 상태를 바꿨는가(469 이전 행은 모른다)."""
+    """drain 동안 배포가 코드 기본 상태를 바꿨는가(470 이전 행은 모른다)."""
 
     return (
         instigation.default_running is not None
@@ -1060,7 +1060,7 @@ async def _restore_instigations(
     - 코드 기본 상태가 drain 동안 바뀌었으면(배포) ``DAGSTER_DEFAULT_STATUS_CHANGED``로 멈춘다 —
       어느 쪽이 맞는지는 운영자가 정한다(``docs/architecture/cache-target-writer-drain.md`` §2.1).
 
-    469 이전 lease 행(``had_stored_status`` ``None``)은 종전처럼 ``start*``만 한다.
+    470 이전 lease 행(``had_stored_status`` ``None``)은 종전처럼 ``start*``만 한다.
     """
 
     instigations = await _verify_snapshot(session_factory=session_factory, lease=lease)

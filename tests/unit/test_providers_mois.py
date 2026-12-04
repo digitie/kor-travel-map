@@ -684,6 +684,21 @@ def test_order_service_slugs_sorts_by_priority_and_rejects_unknown() -> None:
         order_service_slugs(["billiard_halls"])
 
 
+def test_order_service_slugs_priority_goes_first_in_its_own_order() -> None:
+    from kortravelmap.providers.mois import order_service_slugs
+
+    selection = ["general_restaurants", "lodgings", "golf_courses", "bakeries"]
+    assert order_service_slugs(selection, priority=("bakeries", "golf_courses")) == (
+        "bakeries", "golf_courses", "lodgings", "general_restaurants",
+    )
+    # 선택에 없는 우선 업종은 선택을 넓히지 않는다.
+    assert order_service_slugs(["lodgings"], priority=("bakeries",)) == ("lodgings",)
+    with pytest.raises(ValueError, match="lodging"):
+        order_service_slugs(selection, priority=("lodging",))
+    with pytest.raises(ValueError, match="중복"):
+        order_service_slugs(selection, priority=("bakeries", "bakeries"))
+
+
 # -- 업태별 분류·승격 제외 (docs §6.1) -------------------------------------------
 
 

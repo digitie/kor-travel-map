@@ -1,5 +1,37 @@
 # CHANGELOG
 
+## 2026-12-04 — `feature.features`의 쓰지 않는 색인 하나를 지운다(alembic 469, T-READ-07)
+
+- **CHANGED (DB)**: alembic `469_drop_features_updated_keyset`이 공개 3축 partial `idx_features_updated_keyset`
+  (`updated_at DESC, feature_id DESC`, prod 79 MiB)을 지운다. prod 두 스냅샷(15.0일) 사이 탐색 10회가 모두 첫날이었고 그 뒤
+  14.9일 0회. 같은 키의 비부분 `idx_features_admin_updated_keyset`이 같은 순서를 걷는다. 지우기 전 두 색인의 모양을 확인하고
+  다르면 아무것도 바꾸지 않고 실패한다. `ACCESS EXCLUSIVE`·`lock_timeout` 5초(462·468과 같다), 표준 회전(rot5x freeze_all)에 실린다. forward-only.
+- **CHANGED**: `infra/prewarm.py` 기본 목록에서 그 이름을 뺐다. fillfactor는 바꾸지 않는다(HOT이 `updated_at` 색인 때문에
+  불가 — `docs/reports/2026-12-04-read07-second-snapshot.md` §4.2).
+- **ADDED**: `scripts/index_usage_snapshot.py` — `feature` schema 색인·표 통계를 읽기 전용으로 JSON에 낸다.
+
+## 2026-12-04 — provider 적재가 fence 대기 끝에 run을 잃지 않는다(T-LOAD-LOCK-WAIT 3안)
+
+- **CHANGED (client)**: provider 적재의 첫 `feature-curation-write` 대기(단건 상한 `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS`,
+  기본 900초)가 55P03으로 끝나면, rollback된 쓰기 transaction을 닫고 jitter backoff(5초부터 두 배, 천장 60초) 뒤 **이미 받아 둔
+  입력**(spool·메모리 bundle)으로 다시 연다 — fetch·역지오코딩은 되풀이하지 않는다. 그 대기 문장의 55P03만 대상이고(행 잠금·
+  검증·제약 위반은 종전처럼 한 번), 큐 경로처럼 바깥 transaction에 결합된 client도 한 번이다. 무장 적재 메서드 11개와 권위
+  membership 완료에 적용.
+- **ADDED (설정)**: `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS`(기본 3600, 0=다시 열지 않음, 최대 14400) —
+  한 적재가 fence 줄에서 쓰는 총 예산. 마지막 대기는 남은 예산으로 줄인다. 설계 `docs/architecture/snapshot-load-spool-then-write.md`
+  개정 2026-12-04.
+## 2026-12-04 — MOIS 이어 달리기가 geo 일시 장애를 넘긴다
+
+- **ADDED (core)**: `GeoRequestError.upstream_unavailable` — 시간 초과·망 오류·5xx·408·429(재전송 소진 뒤)만 참, URL·프로토콜
+  설정 결함·다른 4xx·응답 계약 오류는 거짓.
+- **CHANGED (dagster)**: MOIS 재개형 적재가 geo 불가(위 오류, 역/정지오코딩 장애 probe 실패)에서 그 chunk를 commit하지 않고
+  멈춘다. run tag `kor_travel_map.mois_load.outcome=geo_unavailable`, `Failure(allow_retries=False)`, 빈 답 표식 쓰지 않음.
+  이어 달리기 sensor는 그런 run을 끝난 지 30분 뒤 같은 run_config로 잇고(tag `…geo_retry_streak`·`…geo_retry_position`),
+  같은 자리(`…records_seen`)에서 연속 6회 멈추면 멈춘다. 적재 시작 때 outcome을 `running`으로 덮는다.
+  2026-12-02 운영 사슬이 geo 504 한 번으로 이틀 멈춘 것을 고친다.
+- **ADDED (settings)**: `mois_load_priority_slugs`(env `KOR_TRAVEL_MAP_MOIS_LOAD_PRIORITY_SLUGS`, JSON 배열) — 기본 적재 순서보다
+  먼저 걸을 MOIS 업종. plan·fetcher가 같은 `order_service_slugs(..., priority=)`를 쓰고, 숙박 중복 흡수 순서를 뒤집는 값은 거부한다. OpenAPI·migration 변경 없음.
+
 ## 2026-12-03 — provider 핀 7종을 형식 변경 감지(drift guard) main 머지 커밋으로
 
 - **CHANGED (provider 핀)**: khoa `38a2b74`→`008f65e`(PR#16), visitkorea `4074e2b`→`7a6f9c8`(PR#26), knps `59fb5b0`→`7bf5a3f`

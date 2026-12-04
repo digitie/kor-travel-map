@@ -1,7 +1,7 @@
 """writer-drain restore가 원래 상태의 출처(코드 기본값/명시 저장)까지 되돌린다.
 
-Revision ID: 469_writer_drain_restore_origin
-Revises: 468_dedup_review_rescore
+Revision ID: 470_writer_drain_restore_origin
+Revises: 469_drop_features_updated_keyset
 
 대상 표는 ``ops.cache_target_writer_drain_instigations``다.
 
@@ -23,7 +23,7 @@ Dagster의 ``reset*``이 그 행을 ``DECLARED_IN_CODE``로 돌려놓는 정확�
   행에 종전 ``start*``를 쓴다.
 - ``paused_cursor text`` + ``ck_..._paused_cursor`` — schedule은 NULL.
 - ``ck_..._results``에 restore 결과 ``reset``을 더한다.
-- receipt head CHECK에 469를 더한다.
+- receipt head CHECK에 470을 더한다.
 
 잠금·시간. 상수 없는 ``ADD COLUMN``은 표를 다시 쓰지 않는다. 표는 lease마다 instigator 수십
 행이라 CHECK 검증은 즉시 끝난다. ``ACCESS EXCLUSIVE``라 ``lock_timeout`` 5초·문장 상한
@@ -42,8 +42,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision: str = "469_writer_drain_restore_origin"
-down_revision: str | Sequence[str] | None = "468_dedup_review_rescore"
+revision: str = "470_writer_drain_restore_origin"
+down_revision: str | Sequence[str] | None = "469_drop_features_updated_keyset"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -153,7 +153,8 @@ ALTER TABLE ops.application_schema_operation_receipts
         '466_tourapi_gocamping_dataset',
         '467_tourapi_durunubi_dataset',
         '468_dedup_review_rescore',
-        '469_writer_drain_restore_origin'
+        '469_drop_features_updated_keyset',
+        '470_writer_drain_restore_origin'
     ))
 """
 
@@ -169,7 +170,7 @@ _STATEMENT_TIMEOUT_CAP_MS: Final[int] = 30000
 
 
 def upgrade() -> None:
-    """원래 상태의 출처·멈춘 cursor 열, restore 결과 ``reset``, receipt head 469를 더한다."""
+    """원래 상태의 출처·멈춘 cursor 열, restore 결과 ``reset``, receipt head 470을 더한다."""
     bind = op.get_bind()
     settings = {
         str(name): str(value)
@@ -200,5 +201,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     """되돌리지 않는다 — 열은 forward revision으로만 걷는다."""
     raise RuntimeError(
-        "469_writer_drain_restore_origin is forward-only: 열은 forward revision으로만 걷는다."
+        "470_writer_drain_restore_origin is forward-only: 열은 forward revision으로만 걷는다."
     )

@@ -3,6 +3,60 @@
 - 코드 기본값으로 돌던 것은 `reset*`, 명시 RUNNING은 `start*`(검증은 실행 여부만). cursor는 되감지 않는다(관측 기록만).
   drain 중 코드 기본값 변경은 별도 코드로 멈춤. 설계 `cache-target-writer-drain.md` §2.1.
 
+## 2026-12-04 — T-READ-07 둘째 스냅샷 → alembic 469(`perf/t-read-07-second-snapshot`)
+
+- 15일 창에서 `idx_features_updated_keyset`만 14.9일 탐색 0 → 삭제(같은 키 비부분 색인이 대체, prod 모사 5 ms). HOT 0은
+  `updated_at` 색인 탓이라 fillfactor 미도입. 자세히 `docs/reports/2026-12-04-read07-second-snapshot.md`.
+
+## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, PR #1613)
+
+- 소유자 결정(자동 해제) 구현 — 규칙·audit·확인 SQL은 provider-contract §7.1. 재투영(`_repair_current_provider_projection`)이
+  품질을 양방향으로 맞춘다: 결손이면 `provider_event_required_details_v1` 격리(`causation_ref`에 `missing_fields`), 다 채워지면
+  격리 진입 전이가 같은 dataset·이 사유의 provider_sync이고 그 뒤 provider 아닌 전이가 없을 때만 해제
+  (`provider_event_required_details_released_v1`, `became_present`·원 격리 전이 id). 관리자·다른 사유·운영자 전이가 얹힌 행은 유지,
+  재결손 시 재격리. 첫 생성 격리도 이 사유로(종전 `provider_initial`), 축제(`visitkorea_festivals`)도 같은 규칙. migration 없음.
+- 85건 = KHA 장소 없음 82·종료일 없음 1·축제 2. KHA 자연키(프로그램 키)에 장소가 있어 장소가 채워지면 새 Feature가 생기고
+  옛 행은 격리로 남는다(KHA는 부재 은퇴 없음) — 해제 가능 최대 3건.
+- 소유자 결정 2건 반영(같은 날): (1) 옛 `provider_initial` 생성 격리(같은 dataset·직전 상태 없음)도 같은 사유로 해제 —
+  해제 audit에 `quarantine_reason_code`로 구분. (2) 장소 없는 옛 KHA 행사는 현재 원본 회차 행의 `seqNo::sDate::eDate` 또는
+  `subTitle::sDate::eDate`가 같은 장소 있는 active KHA 후계가 있으면 KHA 적재 transaction 안에서 은퇴
+  (`provider_event_superseded_by_venue_v1`, `successor_feature_id`·맞춘 키, 품질 그대로), 후계가 없거나 운영자 전이가 있거나
+  이번 snapshot에 다시 오면 격리 유지. 배포 직전 규칙별 대상 수는 §7.1 쿼리 1)·2b). 통합 시험 14건.
+- 재리뷰 반영: 행사명 키에 시도·시군구·주관 단체를 더했다(행사명+기간만으로 다른 지역 행사가 겹치는 키 prod 106개).
+  빈 snapshot이면 은퇴하지 않고, 주소 검증으로 빠진 행도 snapshot entity로 넘긴다(flap 방지). 기준선 정정: prod 격리 KHA
+  4건(모두 생성 시 `provider_initial`·장소 없음)·후계 0 — 다음 적재 효과는 채워지면 최대 4건 해제, 후계 은퇴 0.
+- 적대 리뷰 2인(정확성 APPROVE·운영/설계 REQUEST_CHANGES) 반영: 옛 격리 해제 때 채움 필드를 지어내지 않고 null, 확인 SQL을
+  watermark(PK 범위)·생성/재격리 분리·축제 신규 격리 사전 수로. 확인: WSL 통합 424 + 신규 8, ruff·mypy --strict·lint-imports.
+  로컬 Docker `docker0` bridge가 사라져 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구.
+
+## 2026-12-04 — T-F1-THEME-EMPTY-SNAPSHOT 손실 가드·F1 경계 시계(PR #1620)
+
+- 설계·시험·변이 근거는 PR 본문. 리뷰 2인(정확성 조건부 승인·운영 승인) 반영: override를 dataset 단위 tag
+  `kor_travel_map.allow_theme_attach_loss`로(ADR-130 tag와 분리), `decided_at = COALESCE(최대 last_seen_at, now())`,
+  비율 0.5 → 0.2, override 사유를 run metadata에, runbook R4 §5(빈 dataset은 override 말고 먼저 비활성화), 정확한
+  경계·실제 하한 시험. 후속 등록만: `T-F1-APPLY-WATERMARK`·`T-MCST-FAILURE-ALERT`.
+## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기가 끝나면 쓰기만 다시 연다(#1611)
+
+- 등산로 33분 보유 뒤 900초 대기가 55P03 → retry가 받기부터 다시 하던 것. 무장 대기의 55P03만 표식을 남기고 받아 둔
+  입력으로 쓰기 transaction을 다시 연다(총 예산 기본 3,600초). 근거·대안 비교는 설계 개정 2026-12-04, 검사는 PR 본문.
+- 리뷰 반영(정확성·운영 APPROVE): 다시 열기 바닥 30초(엔진 상한 — 그보다 짧은 대기는 예산을 넘긴다), 다시 연 횟수 INFO,
+  FIFO 공정성 상실·호출 단위 예산 문서화, run 경계(`feature_load_run_scope`)로 예산을 run 상한 − 600초 안으로 깎고 사건을
+  `context.log`로도 싣는다. prod 사실: 55P03 실패 19건은 모두 10-22, #1348 뒤 0건. 첫 ADR-128 대량 은퇴 run 전에 배포한다.
+  후속 `T-DAGSTER-CLIENT-LOGGERS`(Manager logger).
+## 2026-12-04 — MOIS 이어 달리기: geo 불가 정지 자동 재개 + 업종 우선순위 설정(PR #1615)
+
+- 읽기 전용: 구현 본체는 #1466(11-09) 머지, 숙박만 적재는 11-10~11 끝(lodgings 31,457). 12-01 전체 사슬 4 run 뒤 12-02 run
+  `15de3f57`이 정지오코딩 504(step 재시도도 504)로 FAILURE → sensor 이틀째 SKIP. 별칭 8개는 MOIS 숙박 하나씩. MCST↔MOIS 숙박 검토 큐 68·병합 0.
+- 고침: `GeoRequestError.upstream_unavailable`(시간 초과·망 오류·5xx·408·429). geo 불가면 chunk 미commit, `outcome=geo_unavailable`
+  + 재시도 없는 Failure(표식·degraded tag 없음). sensor는 30분 뒤 잇고, 같은 자리(`records_seen`)에서 연속 6회면 멈춘다.
+  시작 때 outcome `running`으로 덮는다. 설정 `mois_load_priority_slugs`(숙박 흡수 순서를 뒤집으면 거부).
+- 리뷰 2인 반영: 전진을 변환 행 수로 재면 매 run 다시 변환되는 drop 행이 상한을 무력화 → 멈춘 자리로. runbook `mois-lodging-first.md`.
+## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(PR #1612)
+
+- prod: 도산서원 ↔ 안동 도산서원(316 m·0.40)·영주소수서원 ↔ 영주 소수서원(32 m·0.635)이 큐 밖 — scope 쌍 없음·범주 0·지역명 접두.
+- 촬영지 ↔ 국가유산 쌍(1 km, `same_name`) + 자기 주소 시도·시군구 접두를 뗀 이름 키(큐에만, 점수 불변). 근거 data-model §9.2.
+  추정 새 쌍 50. 재채점 불필요.
+
 ## 2026-12-04 — prod 공개 키 0행은 의도된 상태: service token 전용으로 문서화
 
 - 소유자 결정(2026-12-04): prod `ops.public_api_keys`가 빈 것은 의도다. 공개 read는 지금 service token뿐이고(PinVi service token,

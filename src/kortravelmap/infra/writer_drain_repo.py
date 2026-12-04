@@ -81,9 +81,9 @@ class WriterDrainInstigation:
     paused_at: datetime | None
     restore_result: str
     restored_at: datetime | None
-    #: 코드 기본 상태가 RUNNING인가. ``None``은 469 이전에 만든 lease 행이다.
+    #: 코드 기본 상태가 RUNNING인가. ``None``은 470 이전에 만든 lease 행이다.
     default_running: bool | None = None
-    #: lease 시작 때 명시 저장 상태가 있었는가(Dagster ``canReset``). ``None``은 469 이전 행.
+    #: lease 시작 때 명시 저장 상태가 있었는가(Dagster ``canReset``). ``None``은 470 이전 행.
     had_stored_status: bool | None = None
     #: pause 직후 sensor cursor(관측 기록, ``pause_result``가 ``paused``·``already_stopped``일 때).
     paused_cursor: str | None = None
