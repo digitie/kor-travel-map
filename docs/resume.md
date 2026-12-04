@@ -2,7 +2,6 @@
 
 - 운영 사슬이 12-02 geo 504로 멈춰 있다(sensor RUNNING·SKIP). 수동 재실행(빈 run_config)은 소유자 판단 — 재개형이라 끊긴 자리부터
   잇는다. 다음: CI green → 리뷰 2인 → 머지 → 배포 → `runbooks/mois-lodging-first.md` §3(MCST 검토 큐 68건 MOIS master 병합)·§4(봉인까지).
-||||||| 8d34cceff
 ## 2026-12-04 — T-ADR117-RETIRE 마감(브랜치 `docs/t-adr117-retire-close`, #1609 위)
 
 - prod head 468에서 퇴역 표·index·함수 부재와 적재 초록을 읽기 전용으로 확인해 마감했다. 다음: #1609 → CI → 소유자 머지.
