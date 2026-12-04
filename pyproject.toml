@@ -163,9 +163,9 @@ providers = [
   # `failure_kind="empty"`, 해석 못 하는 `.prj`는 `failure_kind="crs"`(종전엔 투영 좌표를 그대로 냈다).
   # provider PR#24(T-KNPS-TRAIL-GEOM): 탐방로 원천 관리번호가 4자리 공원사무소에서 유효숫자 두 자리로
   # 뭉개져(10015010001 → 10000000000) 1,277구간이 12개 선으로 이어지던 것을 구간 자연키
-  # (`seg:<사무소>:<분류>:<일련>`)로 다시 묶는다. 625 → 1,890 구간. **머지 전 PR head 핀** — squash 뒤 main
+  # (`seg:<사무소>:<분류>:<일련>`)로 — 모든 구간 id가 한 번 바뀐다. 625 → 1,890 구간. **머지 전 PR head 핀** — squash 뒤 main
   # 머지 커밋으로 다시 올린다(`check_provider_pins_merged`).
-  "python-knps-api[geo] @ git+https://github.com/digitie/python-knps-api.git@89f2255b3eb0b3a2ca18e741eef40d026bb9baf0",
+  "python-knps-api[geo] @ git+https://github.com/digitie/python-knps-api.git@ddd2fa6bac813733a49f179f75c480ba9ceaa867",
   # 70814c9 상향(2026-09-19). 표준데이터 gateway가 어느 시점부터 response
   # 래퍼(`{header, body}`)를 벗고 payload를 그대로 내려서, 산림 표준데이터
   # 3종이 파싱 단계에서 전멸했다. 좁은 가지 하나로 두 모양을 다 받는다
