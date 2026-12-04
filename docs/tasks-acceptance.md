@@ -2510,7 +2510,17 @@ ADR-128 운영 반영:
 
 ## T-KNPS-TRAIL-GEOM
 
-- [ ] 결함 8구간 원인(원천/파서) 판정, 파서면 핀 갱신·재적재로 8코스 생성.
+- [x] 결함 8구간 원인 판정(2026-12-04): **원천 결함 + 파서 가정**. 원천 `국립공원관리번호`가 4자리 공원사무소(1001~2101)
+  행에서 유효숫자 두 자리로 뭉개져(`10015010001` → `10000000000`) 13개 사무소 1,277구간이 12개 값으로 겹쳤고, provider가 같은
+  id의 vertex를 모두 한 선으로 이었다(prod 8구간 44~383 km; 나머지 4개 id는 이름 미매칭·과대로 적재 전에 빠짐).
+- [x] python-knps-api PR#24(squash `7fc183a`, 모든 구간 id → `seg:<사무소>:<분류>:<일련>`, 끊긴 vertex 조각 순서, 자연키 drift 감지) squash 머지 →
+  Map 핀을 main 머지 커밋으로(`check_provider_pins_merged` green).
+- [ ] 사전: 13개 공원(사무소 1001~2101)의 krforest↔knps `route_overlap` dedup 후보 수를 기록(코스가 늘면 후보도 는다 —
+  유지보수 run 전에 본다). geo 서비스가 살아 있어야 한다(새 코스 약 290건 역지오).
+- [ ] 배포 뒤 `feature_geometry_knps_records_job`(knps_trails, provider_dataset 큐 요청 또는 admin "지금 실행") 1회. 기대:
+  `course_segments_source`≈1,890, `segment_routes_retired`=8(prod 활성 구간 route — 나머지 4개 뭉개진 id는 처음부터 적재되지 않음),
+  코스 476(기존 186은 id 유지 — 코스 id는 구간 id와 무관), 코스의 `excluded_segment_ids` 0.
+- [ ] 그 뒤 PinVi e2e TRS-JT-002·014 재실행. 롤백은 정방향 수정만(구간 id가 바뀌므로 핀 되돌리기로 원복되지 않는다).
 
 ## T-VISITOR-INFO-FOLLOWUP
 

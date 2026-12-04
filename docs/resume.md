@@ -1,3 +1,7 @@
+## 2026-12-04 — KNPS 탐방로 구간 id 뭉개짐(브랜치 `fix/knps-trail-segment-id` — 머지 금지)
+
+- 원인·수정은 journal 같은 날. 다음: python-knps-api PR#24 squash 머지 → Map 핀을 머지 커밋으로 → CI green → 소유자 판단으로
+  머지 → 회전 뒤 `feature_geometry_knps_records_job`(knps_trails) 1회(acceptance `T-KNPS-TRAIL-GEOM`).
 ## 2026-12-04 — T-READ-07 둘째 스냅샷 + alembic 469(브랜치 `perf/t-read-07-second-snapshot`, draft PR — 머지 금지)
 
 - 판정: `idx_features_updated_keyset`만 지운다(14.9일 탐색 0, 같은 키 비부분 색인이 대체). fillfactor·HOT은 `updated_at` 색인 때문에

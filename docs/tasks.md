@@ -274,8 +274,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-KNPS-TRAIL-GEOM — **KNPS 탐방로 geometry 결함 8구간 원인 규명**
 
-  원천 거리 0.4~12 km 구간이 공원 전체를 훑는 단일 선(9~383 km)이다. 원천 CSV 결함인지 `python-knps-api` 파싱 결함인지
-  가린다. ADR-128 가드가 코스 선에서 빼고 있다.
+  원인 판정(2026-12-04): 원천 관리번호가 4자리 공원사무소에서 유효숫자 두 자리로 뭉개져 1,277구간이 12개 선으로
+  이어졌다. python-knps-api PR#24 머지 → Map 핀 → 배포 → knps_trails 재적재가 남았다. 해제 조건은 acceptance.
 
 - [ ] T-VISITOR-INFO-FOLLOWUP — **방문 안내(ADR-126) 후속 3건 배포 확인 — 잘림 표시·override 원천 소유·신선도**
 
