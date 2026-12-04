@@ -71,6 +71,11 @@
 > | `T-DEDUP-REFRESH-DEPLOY` (완료) | [archive/tasks-acceptance-t-dedup-refresh-deploy.md](archive/tasks-acceptance-t-dedup-refresh-deploy.md) | 약 2 KB |
 > | `T-DEDUP-RESCORE-DEPLOY` (완료) | [archive/tasks-acceptance-t-dedup-rescore-deploy.md](archive/tasks-acceptance-t-dedup-rescore-deploy.md) | 약 3 KB |
 > | `T-KRFOREST-FILE-DEPLOY` (완료) | [archive/tasks-acceptance-t-krforest-file-deploy.md](archive/tasks-acceptance-t-krforest-file-deploy.md) | 약 2 KB |
+> | `T-PG18-CI` (완료) | [archive/tasks-acceptance-t-pg18-ci.md](archive/tasks-acceptance-t-pg18-ci.md) | 약 2 KB |
+> | `T-ADR117-RETIRE` (완료) | [archive/tasks-acceptance-t-adr117-retire.md](archive/tasks-acceptance-t-adr117-retire.md) | 약 2 KB |
+> | `T-MATCH-SELECTORS-PR1` (완료) | [archive/tasks-acceptance-t-match-selectors-pr1.md](archive/tasks-acceptance-t-match-selectors-pr1.md) | 약 2 KB |
+> | `T-HIKE-COURSE-FOLLOWUP` (완료) | [archive/tasks-acceptance-t-hike-course-followup.md](archive/tasks-acceptance-t-hike-course-followup.md) | 약 2 KB |
+> | `T-VN-M05-ADMISSION-TERMINAL` (완료) | [archive/tasks-acceptance-t-vn-m05-admission-terminal.md](archive/tasks-acceptance-t-vn-m05-admission-terminal.md) | 약 1 KB |
 
 ## T-CWRITE-01 — 현재 writer·trigger·성능 기준선
 
@@ -1763,17 +1768,7 @@ proposed ADR-093에서 닫았고, exact checkpoint `2aa17c27`에 API·DB 전문 
 
 ## T-VN-M05-ADMISSION-TERMINAL
 
-- [x] C1. `7035b0b1`(`runtime_setup_admission`)과 `3d8d63e1`(제어면 terminal) 두 사례를
-  재실행 금지 목록과 함께 보존한다.
-- [x] C2. Manager `03a3300…`이 모든 runtime pin mutation을 active global mutation에서
-  거절하고 trusted launcher의 inherited-lock fallback만 허용한다.
-- (귀속) C3. 후속 candidate에서 admission 경계 통과가 확인됐다 — 2026-08-30 Compose
-  `!override` 보정 이후 admission을 넘어 Map subscription·PinVi runtime까지 도달했다.
-  성공 종료 receipt로의 최종 고정 의무는 그 사건을 소유한 `T-VN-M05-ACTIVATION` A3에
-  귀속했다(중복 부기 해소, 위 MAP-HEALTH-TRANSPORT B4와 같은 근거).
-
-**판정: 충족(수리 측 완료, 관측 의무는 ACTIVATION에 귀속) — 2026-08-31
-`docs/tasks-done.md`로 이관.**
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-vn-m05-admission-terminal.md](archive/tasks-acceptance-t-vn-m05-admission-terminal.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-VN-M05-ROLE-CATALOG-RESET
 
@@ -2117,37 +2112,11 @@ ADR-116(geo 부하 줄이기 0단계). 브랜치 `feat/skip-geocode-unchanged`.
 
 ## T-PG18-CI
 
-공용 PG 16→18(2026-10-27, Manager #562, pg_upgrade --link). prod Map은 업그레이드된 DB에서 정상(map-api 기동·`/health` 200,
-리허설 행 수·amcheck 일치)이지만 **빈 DB 재구축과 catalog를 들여다보는 이후 migration**은 PG18에서 검증된 적이 없다.
-
-- [x] ADR-007 개정 — ADR-118(proposed)이 기본 lane 전환을 결정했다: CI 통합 suite는 공용 instance digest
-  (`postgis/postgis:18-3.6@sha256:4a43e3c3…`, glibc) 한 lane이다. alpine 18 lane은 두지 않는다(prod가 glibc다). PR #1431.
-- [x] CI에 그 lane(`pytest integration (PostGIS, pg18)`)이 있고 초록이다. n150 CI-parity 4세션 2026-10-28 초록(통합
-  1988 PASS/23 skip), #1431 머지 때 GitHub 초록, 2026-12-03 main `8d34cce`(head 468)도 초록(journal 2026-12-04).
-- [x] 그 lane이 드러낸 PG16 가정을 고쳤다 — `400_schema_baseline` fresh guard(`attstattarget` NULL, 소유자 `MAINTAIN`,
-  contype `'n'`), catalog 해시의 contype `'n'`, `ON DELETE RESTRICT` 23001, parent420 ACL digest. `pg_database.daticulocale`
-  (PG17 `datlocale`)은 #1429에서 고쳤다.
-- [x] PG16 산출물의 major 의존을 정리했다 — `alembic/head-schema.sql`은 pg_dump 18로 재생성, target fingerprint 7축은 PG18에서
-  같은 값으로 재현(environment에 기록).
-- [x] PROJ 7.2.1 → 9.8.1(PostGIS 3.5.2 → 3.6.4) — `docs/runbooks/coord-5179-proj-pin.md` §3 drift 검사를 prod에서 읽기 전용으로
-  한 번 돌려 `drifted = 0`을 journal에 적는다(0이 아니면 §4). 2026-10-28 n150 prod(PG 18.6·PostGIS 3.6.4·PROJ 9.8.1)
-  전수 252,447행 `drifted = 0`, `max_drift_m` 1.63e-9 — §4 불필요(journal 2026-10-28).
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-pg18-ci.md](archive/tasks-acceptance-t-pg18-ci.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-ADR117-RETIRE
 
-ADR-117(SH 스냅샷·스칼라 정책 경로 퇴역). 브랜치 `feat/adr117-retire-sh-snapshot`. 착수 조건: PR #1426(434) 머지 — 2026-10-28 충족(main `7d10d559`), PG18 기준(ADR-118) 위에서 재기준.
-
-- [x] prod 읽기 전용 측정(2026-10-27): flag 3종 미설정(OFF), 활성 정책 0·epoch 0, attempt·스냅샷 표 0행, Airport·Rest
-  run은 모두 manual(schedule 0건), 427 index 3개 100 MB `idx_scan`=0. 결과는 ADR-117 §1이다.
-- [x] migration 435: 434 head 기준 보존 루틴 15개 hash 고정, #1424 433의 reset 함수·ACL 포함, prod 사전 조건 확인,
-  대상 DROP(CASCADE 없음), P 공유 모드·regime 분기 제거, 1 s/30 s 상한, `SET ROLE ktm_feature_schema_owner`로 끝남.
-  head-schema(pg_dump 18)·graph·receipts 갱신.
-- [x] Python·Dagster·CI: ADR-117 §2.1 표의 모듈·env·스크립트·시험 삭제. 공유 P 호출자 0을 lock-order lint가 센다.
-  지운 env는 설정돼 있어도 무시된다(기동 거부 같은 결박은 두지 않는다).
-- [x] n150 CI-parity 4세션·CI 초록, 적대 리뷰 2인, ADR-117 §4 시험. ADR-115 머리말·T-CWRITE-01~09 대체 이관,
-  journal·resume·CHANGELOG. 모두 #1432(2026-10-28 머지, PR 본문에 CI 9종 초록·리뷰 R1/R2 반영).
-- [x] 배포(소유자): 419 runbook 순서로 대상 schedule 정지·in-flight 0 → pair 배포 → 표·index 부재와 적재 1회 초록을 journal에 적는다.
-  2026-12-04 prod 읽기 전용(head 468): 표 10·index 3·regime 함수 부재, flag 3종 미설정, 10-28 뒤 load run 333건 done(journal 2026-12-04).
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-adr117-retire.md](archive/tasks-acceptance-t-adr117-retire.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-HERITAGE-ENRICH
 
@@ -2496,17 +2465,7 @@ ADR-128 운영 반영:
 
 ## T-HIKE-COURSE-FOLLOWUP
 
-#1573(코스 적재·구간 은퇴 한 transaction) 적대 리뷰가 남긴 후속. 대량 은퇴 run의 fence 보유 시간은 ADR-128 개정 절.
-
-- [x] (a) `retire_features_by_source_entity_ids` 행 단위 은퇴(57k 왕복+savepoint)를 집합 단위 SQL로 — 같은 결과·전이
-  기록, transaction 시간 실측 단축. #1575: 로컬 실측 3,000건 52.3 s → 5.1 s로 닫는다(prod 구간은 이미 거의 retired라 다음
-  run으로 잴 수 없다 — 대량 은퇴 run이 생기면 그 run 로그의 fence 보유 시간을 본다).
-- [x] (b) `_INACTIVATE_BY_ENTITY_IDS_SQL`에 병합 master 보호 — 아직 주장하는(철회되지 않은, 461 `withdrawn_at`) 다른
-  primary만 센다. 순차 철회 두 시나리오·chunk 분할·재출현 해제 시험 포함.
-- [x] (c) krforest 원천 0행이면 커버리지 가드(`source_segment_count` 0)를 우회해 코스 전체가 부재 은퇴될 수 있다 — 빈
-  snapshot은 은퇴 전에 실패.
-- [x] (d) 코스에 묶이지 않은 구간은 원천에서 사라져도 은퇴되지 않는다 — 덮지 못한 구간 id로 부재 은퇴를 한 번 더.
-- [x] (e) knps 경로(`knps_trails`) 구간 은퇴>0 run의 tracked finish·seal integration 시험.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-hike-course-followup.md](archive/tasks-acceptance-t-hike-course-followup.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-HIKE-WITHDRAWAL-VERIFY
 
@@ -2786,18 +2745,7 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 
 ## T-MATCH-SELECTORS-PR1
 
-근거: ADR-134, 설계 `docs/architecture/feature-match-selectors.md` §5·§7. 코드·시험·OpenAPI·계약 지문은 Map PR-1이 싣는다.
-
-- [x] 측정 게이트: n150에서 main 빌드 기준선(`kind×4`)과 PR 술어로 사례 (0)·(a)~(e)를 재고 PR 본문에 싣는다 — (0)은 EXPLAIN
-  Filter 동일·p50 측정 오차 안, (a)~(e)는 cluster Gather·Parallel Seq Scan 유지·SubPlan 없음, items
-  `idx_features_coord_gist` 주도, p50 +10% 이내. 넘으면(특히 (a)) 수치와 함께 머지 전 소유자·리뷰어 판단을 받는다.
-  #1593 본문: (0) 1.00·0.98(계획 동일), (a) 1.23 — 2026-12-04 소유자 수락(정확성 우선, 설계 §5 판정), (b)~(e) 0.57~1.05.
-- [x] PinVi PR-2a(Map PR-1 머지 커밋 기준 user·service·admin exact 재vendor, `_CLIENT_QUERY_PARAMETERS` in-bounds에
-  `match`·`exclude`)가 머지되고 쌍 교체(`rotate-pinned-pair`)가 M05 preflight를 통과한다. PinVi #833(`ff54ea04` 재vendor)·
-  #834(PR-2b), 배포 쌍 map `36bfd323`·pinvi `ab67456f`에 셋 다 포함(2026-12-04 확인).
-- [x] 배포 확인 3종이 운영 Map API에서 참이다: `match=bogus` → 422 `unknown_kinds`, `match=place:06020000&exclude=place:06020000`
-  → 200·`items == []`, 선택자를 보낸 응답에 `meta.feature_match`. 결과를 journal에 남긴다. 2026-12-04(map `36bfd323`,
-  PinVi service token — 공개 키 0행): 422 `["bogus"]`, 200·0건·echo, 선택자 응답에만 키(옛 `kind` 응답엔 없음).
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-match-selectors-pr1.md](archive/tasks-acceptance-t-match-selectors-pr1.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-MATCH-SELECTORS-REST
 
