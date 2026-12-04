@@ -1,15 +1,22 @@
-## 2026-12-04 — 촬영지 ↔ 국가유산 dedup: scope 쌍 + 지역명 접두 이름 키(브랜치 `feat/dedup-media-heritage`)
+## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(PR #1612)
 
-- prod 읽기 확인: "도산서원"(MCST 촬영지) ↔ "안동 도산서원"(국가유산) 316 m·점수 0.40, "영주소수서원" ↔ "영주 소수서원"
-  32 m·0.635 — 둘 다 큐에 없다. 원인: 그 쌍을 보는 scope 없음(ADR-121 붙임 반경 150 m 밖), 범주 0이라 점수 상한 0.80,
-  "안동 " 접두. 국가유산 ↔ TourAPI 쌍은 이미 큐에 있다. 새 쌍 추정(1 km 안 67,098쌍): 같은 이름 22 + 접두 28,
-  접두 28쌍은 모두 같은 장소.
-- 소유자 결정 반영: 기본 scope에 촬영지 ↔ 국가유산(1 km, `same_name`), 같은 이름 키에 **자기 주소 시도·시군구**의
-  접두를 뗀 이름(`region_name_tokens` — 검색 지역 해석과 같은 표). 점수는 그대로라 자동 병합 없음, reason
-  `manual_review:same_name_region_prefix`. 재채점 읽기도 주소 이름을 실어 같은 판정. 설계 data-model §9.2.
-- 배포 뒤 별도 재채점 불필요(이름 규칙이 넓어질 뿐) — 다음 05:45 refresh가 새 쌍을 올린다.
-- 리뷰 2인(정확성·운영) 반영: 접두로만 같아진 쌍은 `same_name` scope에서 자동 병합 라벨 대신 수동 검토, 분류 이름·일반명만
-  남는 접두는 떼지 않음("경기도박물관"), "안동시청"을 "시청"으로 떼지 않음, 새 쌍은 점수 규칙 없이 `same_name`(부속 유산 소음).
+- prod: 도산서원 ↔ 안동 도산서원(316 m·0.40)·영주소수서원 ↔ 영주 소수서원(32 m·0.635)이 큐 밖 — scope 쌍 없음·범주 0·지역명 접두.
+- 촬영지 ↔ 국가유산 쌍(1 km, `same_name`) + 자기 주소 시도·시군구 접두를 뗀 이름 키(큐에만, 점수 불변). 근거 data-model §9.2.
+  추정 새 쌍 50. 재채점 불필요.
+
+## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
+
+- 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
+- prod 읽기 전용(08:5x KST, Map 핀 `36bfd323`, API 컨테이너 자신의 DSN, SELECT만): PG 18.6·head 468, 435 `_TABLES` 10·
+  `_INDEXES` 3·`ops.lock_single_feature_writer_protocol` 모두 부재(`lock_scoped_feature_write_protocol`은 보존 루틴),
+  api·code-server에 `*_SNAPSHOT_ENABLED` env 없음, 10-28 뒤 `provider_feature_load_run` done 333건(마지막 12-03 22:49Z).
+- 재적용 축: 부재는 435가 체인에 있어 새 DB에서도 다시 성립한다. 적재 건수는 이 배포 generation 실측이다.
+
+## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
+
+- #1431(2026-10-28) 뒤 더해진 migration 436~468이 PG16 가정을 새로 들였는지 확인했다. main `8d34cce`의 CI run
+  47134600782에서 `pytest integration (PostGIS, pg18)`(빈 DB → `alembic upgrade head` 468)이 초록이고 직전 main run 5개도
+  초록이다. 고칠 것이 없어 acceptance 남은 한 칸을 닫고 `tasks-done.md`로 옮겼다. prod는 PG 18.6·head 468(읽기 전용 확인).
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
