@@ -77,7 +77,7 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "weather_state_forecast_external_schedule": "55 */3 * * *",
     "weather_state_daily_summaries_schedule": "5 * * * *",
     "mois_localdata_source_sync_weekly_schedule": "0 4 * * 1",
-    "feature_place_transport_fuel_stations_weekly_schedule": "5 3 * * 1",
+    "feature_place_transport_fuel_stations_weekly_schedule": "35 0 * * *",
     "feature_place_transport_rest_areas_weekly_schedule": "20 4 * * 1",
     "feature_place_transport_rail_stations_weekly_schedule": "30 4 * * 1",
     "feature_place_transport_ferry_ports_weekly_schedule": "40 4 * * 1",

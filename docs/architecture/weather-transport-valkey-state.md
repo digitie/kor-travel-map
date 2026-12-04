@@ -945,11 +945,13 @@ D3 4·6(2026-12-04 개정).
     11.8k 역지오코딩이 빠진다. 잃는 것: 주유소 **이름 검색**(Valkey에 이름 검색 없음)과 PG place에만 붙는 큐레이션·POI 연결.
   - **B-2 PG place 유지 + `transport_ref.kind="fuel_station"`(uni_id)**: 검색은 남지만 같은 주유소가 두 정본에 산다.
   - **실측(2026-12-04, 읽기 전용)**: PinVi → Map 검색 30일 17,682건 중 주유소형 검색어 0건, PG 주유소 place 열람 30일 2건,
-    PinVi DB 주유소 참조 3곳, Map 편집 자산 0 — 사전 문턱 넷 모두 밑돌아 **B-1 권고, 소유자 결정 대기**(`T-STATE-03` ②).
-    공개 출시 뒤 실제 트래픽에서 검색·참조 문턱이 넘으면 B-2로 되돌릴 근거가 된다.
+    PinVi DB 주유소 참조 3곳, Map 편집 자산 0 — 사전 문턱 넷 모두 밑돌아 B-1을 권고했었다.
+  - **닫힘(2026-12-05, 소유자): B-2 — 주유소는 PG canonical place로 남는다.** B-1이 겨냥한 비용(주 1회 75분 전량 재기록)은
+    카탈로그 payload에 섞인 가격 상태 때문이었고 payload 정규화로 푼다 — 아래 "주유소 정본 — B-2 유지" 절. `T-STATE-03` ②는
+    "하지 않음".
 - 결정 6의 VWorld 블록이 export에 실릴 때 bjd를 값 주소에 넣는 일(id는 D1대로 바뀌지 않는다)
 
-## 주유소 정본 — B-2 유지, 적재 churn은 원천 payload 정규화로 (2026-12-05, 제안 — 소유자 승인 대기)
+## 주유소 정본 — B-2 유지, 적재 churn은 원천 payload 정규화로 (2026-12-05, 소유자 승인 — PR #1635)
 
 **소유자 결정(2026-12-05)**: 주유소는 canonical place Feature로 **남는다**(B-1 기각). 검색 투영 같은 대체 경로도 두지 않는다.
 그러면 B-1이 풀려던 문제를 Feature를 지키면서 푼다.
@@ -1008,8 +1010,18 @@ hash가 매번 달라지고, 그러면 이미 있는 두 장치가 모두 꺼진
 - **문서**: ADR은 쓰지 않는다(새 축이 아니라 한 원천의 payload 규칙 — ADR README 규약). ADR-114 결정 7 ②(주유소)는 이 절로
   "PG place 유지"로 닫는다. `T-STATE-03` ②는 "하지 않음"으로 고치고 ③(퇴역 price 자식 11,820·legacy alias 물리 삭제)은 그대로다.
 
-### 남는 질문(소유자)
+### 소유자 결정(2026-12-05) — 셋 다 승인
 
-1. 적재가 싸지면 주유소 place 주기를 주 1회 → 매일로 올릴까(신규 주유소 반영 지연 최대 7일 → 1일)?
-2. 검색으로 찾은 주유소가 가격 없는 일반 카드로 열리는 결함(PinVi) — `transport_ref`에 `fuel_station`(uni_id, Valkey state id)을
-   더해 PinVi가 주유소 시트를 열게 할까? (ADR-135 결정 2 범위 안의 additive 필드 — 별도 PR)
+1. **P1 구현**(PR #1635): `providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS`·`fuel_station_catalog_raw`. 적재 metadata
+   `fuel_station_payload_{total,changed,changed_ratio}`(분자 = 새 source record 수, 새 주유소 포함).
+2. **주기 주 1회 → 매일 00:35 KST**(같은 PR). 02:15~06:15 월·주간 적재 띠와 05:45~07:00 창 밖. schedule 이름
+   `feature_place_transport_fuel_stations_weekly_schedule`은 **그대로 둔다** — 이름을 바꾸면 prod의 RUNNING instigator가 로드할
+   수 없는 행으로 남는다(`docs/runbooks/docker-app.md` "날씨 제거 배포의 전제"). 주기의 정본은 코드 cron이다. 첫 적재 1회만
+   전량(약 75분)이라 00:35~01:50이고, 다음 날부터 몇 분이다.
+3. **`transport_ref.kind="fuel_station"`**(uni_id + Valkey state id) — 별도 PR. PinVi가 검색으로 연 주유소에 가격 카드를 연다.
+
+### 배포 뒤 확인(읽기 전용)
+
+첫 적재(전량) 뒤 둘째 적재의 run metadata `fuel_station_payload_changed_ratio`가 낮은지(기대 1% 안팎 — 하루 간격), run 시간이
+몇 분인지, 그 run의 geocode stamp 수가 바뀐 행 수 수준인지 본다. ratio가 다시 1에 가까우면 원천에 새 휘발 키가 생긴 것이다 —
+`source_records` 직전 두 행의 키 차이(이 절 실측과 같은 질의)로 찾아 상수에 더한다.

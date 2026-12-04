@@ -524,7 +524,7 @@ standalone·격리 live 환경에서 daemon을 띄우면 기본 RUNNING schedule
 | schedule | asset job | cron | 비고 |
 |----------|-----------|------|------|
 | `feature_event_visitkorea_festivals_daily_schedule` | `feature_event_visitkorea_festivals_job` | `35 4 * * *` | TourAPI 축제·행사 매일(유일한 축제 원천, 2026-11-10 — 표준데이터 축제·보강 job 퇴역) |
-| `feature_place_transport_fuel_stations_weekly_schedule` | `feature_place_transport_fuel_stations_job` | `5 3 * * 1` | 주유소 place 주 1회(geo-heavy pool, transport export) |
+| `feature_place_transport_fuel_stations_weekly_schedule` | `feature_place_transport_fuel_stations_job` | `35 0 * * *` | 주유소 place 매일 00:35 KST — 이름의 weekly는 역사(geo-heavy pool, transport export, 바뀐 주유소만 — 가격·판촉 키는 payload에서 뺀다) |
 | `feature_place_transport_rest_areas_weekly_schedule` | `feature_place_transport_rest_areas_job` | `20 4 * * 1` | 휴게소 place 주 1회(transport export) |
 | `feature_route_krforest_mountain_trails_monthly_schedule` | `feature_route_krforest_mountain_trails_job` | `25 4 4 * *` | 산림청 등산로 월 1회(C05A) |
 | `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `35 4 4 * *` | 산림청 둘레길 월 1회(C05A) |

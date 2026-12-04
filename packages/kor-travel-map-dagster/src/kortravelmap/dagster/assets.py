@@ -358,7 +358,7 @@ async def run_feature_place_transport_fuel_stations(
         fetched_at=fetched_at,
         reverse_geocoder=_reverse_geocoder(context),
     )
-    return await _load(
+    result = await _load(
         context,
         provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
         dataset_key=DATASET_KEY_FUEL_STATIONS,
@@ -366,6 +366,25 @@ async def run_feature_place_transport_fuel_stations(
         authoritative_snapshot_complete=True,
         geo_applied=GeoApplied(reverse=True, geocode=False),
     )
+    _add_output_metadata(context, fuel_station_payload_change_metadata(result))
+    return result
+
+
+def fuel_station_payload_change_metadata(result: DagsterFeatureLoadResult) -> dict[str, object]:
+    """payload가 바뀐 주유소 수 / 전체 — 카탈로그 payload가 안정한지 보는 관측값.
+
+    가격·판촉 키를 payload에서 뺀 뒤(``providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS``)
+    적재마다 바뀌는 주유소는 소수다(prod 2026-12-05 실측 7주 간격 3.3%). 바뀐 payload만 새 source
+    record를 남기므로 ``source_records_inserted``가 분자다(새 주유소 포함). 이 비율이 다시 1에
+    가까워지면 원천에 새 휘발 키가 생긴 것이다.
+    """
+    total = result.load.bundles_total
+    changed = result.load.source_records_inserted
+    return {
+        "fuel_station_payload_total": total,
+        "fuel_station_payload_changed": changed,
+        "fuel_station_payload_changed_ratio": round(changed / total, 4) if total else 0.0,
+    }
 
 
 @asset(
