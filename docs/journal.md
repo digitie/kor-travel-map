@@ -3,7 +3,7 @@
 - 배포 쌍 map `36bfd323`·pinvi `ab67456f`에 #1593·PinVi #833·#834. 읽기 전용 GET(소유자 승인, service token):
   `match=bogus` → 422 `unknown_kinds ["bogus"]`, `match=place:06020000&exclude=…` → 200·0건, echo는 선택자 응답에만 있다.
 - 게이트 (a) 1.23배는 소유자 수락(설계 §5).
-- prod `ops.public_api_keys` 0행(09-29 DB 이전 뒤 미발급) — 공개 키는 401.
+- prod `ops.public_api_keys` 0행(09-29 이전 뒤 미발급), 공개 키 401.
 
 ## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
 
