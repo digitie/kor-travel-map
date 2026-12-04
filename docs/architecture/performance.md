@@ -845,7 +845,8 @@ PostGIS/testcontainers baseline으로 고정했다. 로컬 live DB 확인 결과
 ### 14.1 추가/수정 인덱스
 
 - `feature.features`
-  - `idx_features_updated_keyset(updated_at DESC, feature_id DESC)`
+  - `idx_features_updated_keyset(updated_at DESC, feature_id DESC)` — 0096이 공개 3축 partial로, 469(T-READ-07)가
+    지웠다. 같은 키의 비부분 `idx_features_admin_updated_keyset`이 받는다.
   - `idx_features_status_updated(status, updated_at DESC, feature_id DESC)`
   - `idx_features_lower_name_keyset(lower(name), feature_id)`
   - 운영시간 보유 feature keyset partial은 subtype이 갖는다 (ADR-086) —

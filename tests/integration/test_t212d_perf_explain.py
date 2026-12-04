@@ -657,8 +657,9 @@ _ENRICHMENT_REVIEW_ACCESS = (
 # 검증한다. ``idx_source_links_entity`` 하나만 있어도 다른 relation을 우연히 index로
 # 읽은 plan이 통과하던 false-pass를 막는다. 각 집합은 현재 ORM/baseline의 정본 index다.
 #
-# - features: 현재 ``idx_features_updated_keyset``(구 ``idx_features_dedup_refresh_keyset``
-#   는 0096에서 제거됨) 또는 feature_id 동등 조회용 PK/covering index
+# - features: ``updated_at`` keyset ``idx_features_admin_updated_keyset``(공개 partial
+#   ``idx_features_updated_keyset``은 469가, 그 전 ``idx_features_dedup_refresh_keyset``은 0096이
+#   지웠다) 또는 feature_id 동등 조회용 PK/covering index
 # - source_links: source_entity_key 진입, primary partial 진입, feature/entity PK 진입
 # - source_entities: dataset-driven, source_entity_key-driven, key+dataset FK bridge
 #   ``source_entities_pkey`` is the canonical PK path for the source_entity_key join.
@@ -670,7 +671,7 @@ _ENRICHMENT_REVIEW_ACCESS = (
 # 별도로 고정한다. 나머지 대량 relation은 기본 planner에서도 index path를 강제한다.
 _DEDUP_REFRESH_ACCESS_BY_RELATION = {
     "features": (
-        "idx_features_updated_keyset",
+        "idx_features_admin_updated_keyset",
         "pk_features",
         "features_pkey",
         "uq_features_id_kind",
@@ -790,7 +791,7 @@ def test_t212d_default_gate_accepts_small_source_entities_seq_scan() -> None:
             {
                 "Node Type": "Index Scan",
                 "Relation Name": "features",
-                "Index Name": "idx_features_updated_keyset",
+                "Index Name": "idx_features_admin_updated_keyset",
             },
             {
                 "Node Type": "Index Scan",
@@ -1190,8 +1191,9 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
             # 종전 ``statuses=['active']``의 3축 등가. 0095 backfill 기준으로
             # status='active'인 행은 정확히 lifecycle='active' ∧
             # publication='published' ∧ quality='valid'이고, 그것이 0096 공개
-            # partial index의 조건식과 글자 그대로 같다 — 그래서 이 조합만
-            # ``idx_features_updated_keyset``에 진입할 수 있다.
+            # partial index의 조건식과 글자 그대로 같다. 그 partial
+            # ``idx_features_updated_keyset``은 469(T-READ-07)가 지웠으므로 이 조합도
+            # 같은 키의 비부분 ``idx_features_admin_updated_keyset``으로 걷는다.
             "lifecycle_states": ["active"],
             "publication_states": ["published"],
             "quality_states": ["valid"],
@@ -1212,11 +1214,11 @@ async def test_t212d_ops_and_review_lists_use_expected_indexes(
         },
     )
     # T-VN-34(0097): status 전용 인덱스 ``idx_features_status_updated``는 컬럼과
-    # 함께 삭제됐다. 그 자리는 0096이 만든 공개 3축 partial
-    # ``idx_features_updated_keyset``(updated_at DESC, feature_id DESC)이
-    # 대신한다 — 위 파라미터가 세 축을 공개값으로 못박았으므로 동일한 keyset
-    # 진입 경로가 그대로 남는다.
-    _assert_uses_index(admin_features, "idx_features_updated_keyset")
+    # 함께 삭제됐다. 그 자리를 0096의 공개 3축 partial ``idx_features_updated_keyset``이
+    # 대신했고, 469(T-READ-07, prod 15일 탐색 0)가 그것도 지웠다. 세 축을 공개값으로
+    # 못박은 이 조합은 같은 키(updated_at DESC, feature_id DESC)의 비부분
+    # ``idx_features_admin_updated_keyset``으로 keyset 진입한다.
+    _assert_uses_index(admin_features, "idx_features_admin_updated_keyset")
 
     # 완전한 feature_id 검색은 PK 등가 fast-path로 features PK 인덱스를 탄다.
     # (ILIKE 전체 스캔 + source_records 상관 서브쿼리를 건너뜀.) 런타임처럼

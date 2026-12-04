@@ -6,7 +6,7 @@ role**로 돌린다 — 운영 적재가 그 로그인이라 superuser로는 권
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -132,11 +132,20 @@ def _spec(slug: str) -> ThemeAttachSpec:
 
 
 async def _attach(
-    session: AsyncSession, slug: str, bundles: list[FeatureBundle], mode: ThemeAttachMode
+    session: AsyncSession,
+    slug: str,
+    bundles: list[FeatureBundle],
+    mode: ThemeAttachMode,
+    *,
+    allow_snapshot_loss: bool = False,
 ) -> ThemeAttachReport:
     async with session.begin_nested(), as_dagster_runtime(session):
         _, report = await load_theme_attach_bundles(
-            session, bundles, spec=_spec(slug), mode=mode
+            session,
+            bundles,
+            spec=_spec(slug),
+            mode=mode,
+            allow_snapshot_loss=allow_snapshot_loss,
         )
     return report
 
@@ -221,8 +230,11 @@ async def test_attribute_row_attaches_to_master_without_new_feature(
     decision = await _decision(session, str(row.feature.provider_natural_key))
     assert decision == {"state": "matched", "target": master}
 
-    # 목록에서 빠지면 속성만 사라지고 master는 그대로다.
-    report = await _attach(session, "barrier_free_places_csv", [], "apply")
+    # 목록에서 빠지면 속성만 사라지고 master는 그대로다. 빈 snapshot은 손실 가드가 막으므로
+    # (T-F1-THEME-EMPTY-SNAPSHOT) 원천이 진짜로 빈 경우의 운영자 override로 지운다.
+    report = await _attach(
+        session, "barrier_free_places_csv", [], "apply", allow_snapshot_loss=True
+    )
     assert report.enrichment_links_removed == 1
     assert await _attributes(session, master) == set()
     state = (
@@ -411,3 +423,215 @@ async def test_non_merge_retired_claim_goes_back_to_owner_path(
         )
     ).scalar_one()
     assert state == "active"
+
+
+# ── T-F1-THEME-EMPTY-SNAPSHOT ────────────────────────────────────────────
+
+
+async def _dataset_entity_keys(session: AsyncSession, dataset_key: str) -> set[str]:
+    rows = (
+        await session.execute(
+            text(
+                "SELECT se.source_entity_key FROM provider_sync.source_entities se "
+                "JOIN provider_sync.provider_datasets pd "
+                "  ON pd.provider_dataset_id = se.provider_dataset_id "
+                "WHERE pd.dataset_key = :dataset_key"
+            ),
+            {"dataset_key": dataset_key},
+        )
+    ).scalars()
+    return set(rows)
+
+
+async def _f1_hits(session: AsyncSession, dataset_key: str) -> set[str]:
+    """운영 F1 SQL 그대로 — 이 dataset entity 중 F1에 걸리는 것."""
+    from kortravelmap.infra.consistency import CONSISTENCY_CASES
+
+    f1_sql = next(case.sql for case in CONSISTENCY_CASES if case.code == "F1")
+    keys = await _dataset_entity_keys(session, dataset_key)
+    rows = (
+        await session.execute(
+            text(f"SELECT f1.id FROM ({f1_sql}) AS f1 WHERE f1.id = ANY(:keys)"),
+            {"keys": sorted(keys)},
+        )
+    ).scalars()
+    return {str(row) for row in rows}
+
+
+async def _decision_count(session: AsyncSession, dataset_key: str) -> int:
+    return int(
+        (
+            await session.execute(
+                text(
+                    "SELECT count(*) FROM provider_sync.theme_attach_decisions tad "
+                    "JOIN provider_sync.provider_datasets pd "
+                    "  ON pd.provider_dataset_id = tad.provider_dataset_id "
+                    "WHERE pd.dataset_key = :dataset_key"
+                ),
+                {"dataset_key": dataset_key},
+            )
+        ).scalar_one()
+    )
+
+
+async def _seed_ambiguous_and_matched(
+    session: AsyncSession, *, base_m: float, imported_at: datetime | None = None
+) -> list[FeatureBundle]:
+    """link 1개(matched)·link 없는 판정 1개(ambiguous — F1 면제로만 버티는 entity)."""
+    await feature_repo.load_bundles(
+        session,
+        [
+            _master_bundle("빈스냅샷단독관", _offset(base_m), f"ta-empty-solo-{base_m}"),
+            _master_bundle("빈스냅샷쌍둥이관", _offset(base_m + 300), f"ta-empty-tw1-{base_m}"),
+            _master_bundle("빈스냅샷쌍둥이관", _offset(base_m + 320), f"ta-empty-tw2-{base_m}"),
+        ],
+    )
+    bundles = await _mcst_bundles(
+        "barrier_free_places_csv",
+        ("빈스냅샷단독관", _offset(base_m + 3)),
+        ("빈스냅샷쌍둥이관", _offset(base_m + 310)),
+    )
+    if imported_at is not None:
+        bundles = [
+            bundle.model_copy(
+                update={
+                    "source_record": bundle.source_record.model_copy(
+                        update={"imported_at": imported_at}
+                    )
+                }
+            )
+            for bundle in bundles
+        ]
+    return bundles
+
+
+async def test_empty_snapshot_keeps_decisions_and_the_f1_exemption(
+    migrated_session: AsyncSession,
+) -> None:
+    """link 20개 미만 dataset에 빈 snapshot — 판정이 남고 F1이 0으로 유지된다.
+
+    종전에는 link 1개라 가드를 통과해 판정이 전부 지워졌고, F1 면제 경계가 ``-infinity``가 되어
+    ambiguous entity가 F1 ERROR가 됐다. override(원천이 진짜로 빈 경우)는 그대로 지운다.
+    """
+    session = migrated_session
+    dataset_key = "mcst_barrier_free_places_csv"
+    bundles = await _seed_ambiguous_and_matched(session, base_m=6000)
+    report = await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    assert report.counts == {"matched": 1, "ambiguous": 1}
+    assert await _decision_count(session, dataset_key) == 2
+    assert await _f1_hits(session, dataset_key) == set()
+
+    from kortravelmap.infra.theme_attach_repo import ThemeAttachLossGuardError
+
+    with pytest.raises(ThemeAttachLossGuardError, match="빈 snapshot"):
+        await _attach(session, "barrier_free_places_csv", [], "apply")
+    assert await _decision_count(session, dataset_key) == 2
+    assert await _f1_hits(session, dataset_key) == set()
+    master = await _master_id(session, "ta-empty-solo-6000")
+    assert await _attributes(session, master) == {"barrier_free"}
+
+    # 운영자 override — 지운다. 판정·link가 없어진 두 entity가 F1에 보인다. 그래서 가드가 기본이고,
+    # 원천이 진짜로 빈 dataset은 override가 아니라 **먼저 비활성화**한다(F1 면제 ①, runbook).
+    report = await _attach(
+        session, "barrier_free_places_csv", [], "apply", allow_snapshot_loss=True
+    )
+    assert report.decisions_removed == 2
+    assert report.enrichment_links_removed == 1
+    assert report.loss_guard_overridden is not None
+    assert "빈 snapshot" in report.loss_guard_overridden
+    assert await _decision_count(session, dataset_key) == 0
+    assert len(await _f1_hits(session, dataset_key)) == 2
+
+
+async def test_decision_shrink_is_refused_even_with_few_links(
+    migrated_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """비지 않은 snapshot이라도 판정이 절반 넘게 빠지면(하한 이상) 거부한다 — link 수와 무관."""
+    from kortravelmap.infra import theme_attach_repo
+    from kortravelmap.infra.theme_attach_repo import ThemeAttachLossGuardError
+
+    monkeypatch.setattr(theme_attach_repo, "_MIN_GUARDED_LINKS", 2)
+    session = migrated_session
+    dataset_key = "mcst_barrier_free_places_csv"
+    bundles = await _mcst_bundles(
+        "barrier_free_places_csv",
+        *((f"급감테스트관{index}", _offset(9000 + index * 500)) for index in range(4)),
+    )
+    report = await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    assert report.counts == {"created": 4}
+    with pytest.raises(ThemeAttachLossGuardError, match="판정 4개 중 3개"):
+        await _attach(session, "barrier_free_places_csv", bundles[:1], "apply")
+    assert await _decision_count(session, dataset_key) == 4
+    report = await _attach(
+        session, "barrier_free_places_csv", bundles[:1], "apply", allow_snapshot_loss=True
+    )
+    assert report.decisions_removed == 3
+
+
+async def test_decided_at_covers_an_app_clock_ahead_of_the_db(
+    migrated_session: AsyncSession,
+) -> None:
+    """``last_seen_at``은 앱 시계(``imported_at``), 판정 시각은 DB 시계다 — 앱 시계가 앞서도
+    방금 이 apply가 본 entity는 F1 면제 경계 안에 든다(T-F1-THEME-EMPTY-SNAPSHOT 둘째 조문)."""
+    session = migrated_session
+    dataset_key = "mcst_barrier_free_places_csv"
+    db_now = (await session.execute(text("SELECT now()"))).scalar_one()
+    ahead = db_now + timedelta(hours=1)
+    bundles = await _seed_ambiguous_and_matched(session, base_m=12000, imported_at=ahead)
+    report = await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    assert report.counts == {"matched": 1, "ambiguous": 1}
+    boundary = (
+        await session.execute(
+            text(
+                "SELECT max(tad.decided_at) FROM provider_sync.theme_attach_decisions tad "
+                "JOIN provider_sync.provider_datasets pd "
+                "  ON pd.provider_dataset_id = tad.provider_dataset_id "
+                "WHERE pd.dataset_key = :dataset_key"
+            ),
+            {"dataset_key": dataset_key},
+        )
+    ).scalar_one()
+    assert boundary >= ahead
+    assert await _f1_hits(session, dataset_key) == set()
+
+
+async def test_link_shrink_is_refused_and_natural_variance_passes_at_the_real_floor(
+    migrated_session: AsyncSession,
+) -> None:
+    """실제 하한(20)·비율(0.2) 그대로 — monkeypatch 없음.
+
+    link 25개 dataset에서 5개가 빠지는 자연 변동은 받고(override 기록 없음), 21개가 빠지는
+    잘린 snapshot은 link 가드가 거부해 link·판정이 그대로 남는다.
+    """
+    from kortravelmap.infra.theme_attach_repo import ThemeAttachLossGuardError
+
+    session = migrated_session
+    dataset_key = "mcst_barrier_free_places_csv"
+    count = 25
+    await feature_repo.load_bundles(
+        session,
+        [
+            _master_bundle(f"링크급감관{index}", _offset(20000 + index * 400), f"ta-shrink-{index}")
+            for index in range(count)
+        ],
+    )
+    bundles = await _mcst_bundles(
+        "barrier_free_places_csv",
+        *((f"링크급감관{index}", _offset(20000 + index * 400 + 3)) for index in range(count)),
+    )
+    report = await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    assert report.counts == {"matched": count}
+
+    # 자연 변동: 5개(< 20) 빠짐 — 받는다.
+    report = await _attach(session, "barrier_free_places_csv", bundles[:20], "apply")
+    assert report.enrichment_links_removed == 5
+    assert report.loss_guard_overridden is None
+    assert await _decision_count(session, dataset_key) == 20
+
+    # 25개로 되돌린 뒤 4행만 남은 잘린 snapshot(21개 빠짐 ≥ 20, > 25 × 0.2) — link 가드가 거부.
+    await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    with pytest.raises(ThemeAttachLossGuardError, match="enrichment link 25개 중 21개"):
+        await _attach(session, "barrier_free_places_csv", bundles[:4], "apply")
+    assert await _decision_count(session, dataset_key) == count
+    master = await _master_id(session, "ta-shrink-24")
+    assert await _attributes(session, master) == {"barrier_free"}

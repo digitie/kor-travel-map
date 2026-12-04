@@ -80,7 +80,14 @@
    코스 선에서 뺀다(`excluded_segment_ids`, 계보에는 남음). 실측 KNPS 8구간이 원천 거리 0.4~12 km인데 공원
    전체를 지그재그로 훑는 단일 선(9~383 km, 정점 5천~1.8만)이다. 결함 구간이 다른 정상 구간과 한 코스면
    그 코스 계보에 남고(선에서는 빠짐) 함께 은퇴한다. 결함 구간뿐인 KNPS 코스 8개는 코스가 만들어지지 않으므로 그
-   구간 route는 **종전대로 남는다**(원인 규명은 `T-KNPS-TRAIL-GEOM`).
+   구간 route는 **종전대로 남는다**.
+   원인(2026-12-04, `T-KNPS-TRAIL-GEOM`): 원천 `국립공원관리번호`가 4자리 공원사무소(1001~2101) 행에서 유효숫자
+   두 자리로 뭉개져(`10015010001` → `10000000000`) 13개 사무소 1,277구간이 12개 값으로 겹쳤고, provider가 같은
+   id의 vertex를 모두 이었다. python-knps-api PR#24가 모든 구간 id를 구간 자연키(`seg:<사무소>:<분류>:<일련>`)로
+   바꾼다(625 → 1,890구간, 공원 규모 지그재그 12 → 0). 재적재하면 prod 활성 구간 route 8건(나머지 4개 뭉개진 id는
+   처음부터 적재되지 않았다)이 snapshot 부재로 은퇴하고 13개 공원의 코스가 새로 생긴다(186 → 476, 기존 코스 id 유지).
+   조각 사이가 실제로 떨어진 18구간은 원천 거리의 1.5~2배로 남는다(provider 알려진 한계) — 가드는 3배라 코스에 남고,
+   다른 원천 결함 대비로 가드는 유지한다.
 7. **식별자.** 코스 natural key = 산림청 `course::{MNTN_CODE}::{PMNTN_NM|-}::{성분 첫 PMNTN_SN}`, KNPS
    `course::{공원사무소코드}::{탐방코스(한글)}`. `make_feature_id(bjd_code=None, kind=route, …)` — 역지오 결과와
    무관하게 같은 코스는 같은 id다(산림청 구간 route와 같은 규칙). source_entity_type은 `mountain_trail_course`·
@@ -165,8 +172,10 @@ migration 없음. 이미지 배포 뒤 `feature_route_krforest_mountain_trails_j
 
 대가·운영 지침: 대량 은퇴 run(원천 갱신·재생성 뒤 첫 run, 산림청 약 57k 은퇴)은 코스 적재와 은퇴를 한 transaction으로
 돌므로 전역 `feature-curation-write` fence를 끊김 없이 약 33분 쥔다. 그 앞 약 18분 사이 도착한 다른 적재는 fence 대기
-상한(기본 900초) 뒤 `55P03`으로 실패한다(이 개정 전에는 약 5분 창). 그래서 그 첫 run은 다른 적재가 비는 시간에 돌리거나,
-그 동안만 `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS`를 올린다. 이 run이 실패하면 코스까지 rollback되므로
+상한(기본 900초) 뒤 `55P03`으로 실패했다(이 개정 전에는 약 5분 창). 2026-12-04부터는 그 대기가 끝나도 받아 둔 입력으로 쓰기만
+다시 연다(총 예산 기본 3,600초 `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS`, 설계
+`docs/architecture/snapshot-load-spool-then-write.md` 개정 2026-12-04) — 33분 보유 뒤에 줄 선 적재는 받기를 다시 하지 않고
+끝난다. 예산을 넘는 줄이 예상되면 그 첫 run은 다른 적재가 비는 시간에 돌린다. 이 run이 실패하면 코스까지 rollback되므로
 재시도는 역지오(코스 출발점 약 14.4k건)부터 다시 한다. 행 단위 은퇴를 집합 단위로 바꿔 보유 시간을 줄이는 일은
 `T-HIKE-COURSE-FOLLOWUP`(a)다.
 

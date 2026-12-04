@@ -11,6 +11,11 @@ transport(이후 weather)의 **현재 상태**를 Valkey(Redis 호환)에 데이
 - 쓰는 동안의 새 키는 build TTL을 단다 — 적재가 죽으면 아무도 가리키지 않는 키가 저절로 사라진다
   (Valkey는 ``noeviction``이라 스스로 치워야 한다). 교체 때 새 키의 TTL을 지우고 옛 세대 키에
   grace TTL을 건다. grace 동안 진행 중인 페이지 순회는 옛 세대로 끝난다.
+- **세대 키는 Lua 스크립트 하나(:data:`_WRITE_GENERATION_SCRIPT`)로만 쓴다** — 쓰기와 build TTL이
+  함께 적용되거나 둘 다 적용되지 않고, 그 세대가 이미 ``current``면(늦게 도착한 쓰기) 아무것도
+  하지 않는다. 2026-12-04 운영 실측: 끊긴 pipeline이 ``HSET items``·``ZADD ids``만 남기고 뒤의
+  ``EXPIRE``를 잃어 만료 없는 고아 세대 8개(16키, 약 7 MB)가 남아 있었다. 이미 남은 고아는
+  적재 잠금을 잡을 때마다 :meth:`ValkeyStateStore.retire_orphan_generations`가 grace TTL로 거둔다.
 - 원천이 비정상적으로 작은 집합을 주면 교체하지 않는다(:func:`evaluate_shrink_guard`) — 2026-10-23
   KREX 빈 응답이 돌발 106건을 한 번에 닫은 사고가 출처다.
 - 값은 이미 직렬화된 문자열(JSON)이다. 이 모듈은 값의 모양을 모른다(``dto.transport_state``가
@@ -35,9 +40,10 @@ import json
 import logging
 import math
 import random
+import re
 import secrets
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -115,6 +121,9 @@ def state_key_prefix(dataset: str) -> str:
 DEFAULT_BUILD_TTL_SECONDS: Final[int] = 7_200
 """쓰는 중인 세대 키와 적재 잠금의 TTL. 적재 하나가 이보다 오래 걸리면 교체가 거부된다."""
 
+ORPHAN_SWEEP_TIMEOUT_SECONDS: Final[float] = 30.0
+"""적재 잠금 직후 고아 정리의 상한. 데이터셋 키는 수십 개라 보통 1초 안이다."""
+
 DEFAULT_RETIRE_GRACE_SECONDS: Final[int] = 900
 """교체로 물러난 세대 키가 더 살아 있는 시간 — 진행 중인 읽기·페이지 순회가 끝날 시간."""
 
@@ -146,7 +155,6 @@ class _RetryBudget:
     """교체 하나의 재시도 예산(:data:`WRITE_RETRY_BUDGET_SECONDS`)."""
 
     seconds_left: float = WRITE_RETRY_BUDGET_SECONDS
-    retried: bool = False
 
 _retry_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 """재시도 대기(테스트가 바꾼다)."""
@@ -157,6 +165,9 @@ GEO_LAT_LIMIT: Final[float] = 85.05112878
 _GEN_KEY_NAMES: Final[tuple[str, ...]] = ("meta", "items", "ids", "geo", "lookup", "members")
 """세대 키. ``members``는 예보 멤버십 장부(ADR-122) — 다른 데이터셋에는 없다
 (0건 세대의 빈 키처럼)."""
+
+_GENERATION_RE: Final[re.Pattern[str]] = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
+"""세대 id 모양(``YYYYMMDDTHHMMSSZ-{난수 8 hex}``, :meth:`ValkeyStateStore.swap`이 만든다)."""
 
 
 _T = TypeVar("_T")
@@ -428,6 +439,16 @@ def _key_version(key: str) -> int | None:
     return int(digits) if digits.isdigit() else None
 
 
+def _flat_pairs(pairs: Iterable[tuple[Any, Any]]) -> list[Any]:
+    """``[(a, b), …]`` → ``[a, b, …]``(HSET 필드·값, ZADD 점수·멤버)."""
+    return [part for pair in pairs for part in pair]
+
+
+def _glob_escape(text: str) -> str:
+    """SCAN ``MATCH`` glob의 특수 문자(``*?[]\\``)를 글자 그대로로."""
+    return "".join(f"\\{ch}" if ch in "*?[]\\" else ch for ch in text)
+
+
 def _gen_keys(dataset: str, generation: str) -> dict[str, str]:
     return {name: state_key(dataset, generation, name) for name in _GEN_KEY_NAMES}
 
@@ -579,6 +600,46 @@ return 1
 _PERSIST_IF_CURRENT_SCRIPT: Final[str] = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 for i = 2, #KEYS do redis.call('PERSIST', KEYS[i]) end
+return 1
+"""
+
+# KEYS[1]=current KEYS[2]=세대 키. ARGV[1]=그 키의 세대 ARGV[2]=grace 초.
+# 그 세대가 지금 포인터가 아니고 키에 만료가 없을 때만 grace TTL을 건다(1). 포인터 확인과 만료를
+# 한 스크립트에서 하므로 그 사이 교체가 끼어 새 current 세대를 만료시키는 일이 없다.
+_RETIRE_ORPHAN_SCRIPT: Final[str] = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then return 0 end
+if redis.call('TTL', KEYS[2]) ~= -1 then return 0 end
+return redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]))
+"""
+
+# 세대 키 쓰기(쓰는 동안의 유일한 경로). KEYS[1]=current KEYS[2..]=쓸 세대 키.
+# ARGV[1]=세대 ARGV[2]=build TTL 초. ARGV[3..]=명령 묶음 반복 — 명령(HSET·ZADD·GEOADD),
+# 대상 키 번호(KEYS 안), 인자 수 n, 인자 n개.
+# - 그 세대가 이미 current면 아무것도 하지 않는다(0): timeout난 앞선 시도가 교체 뒤에 늦게 도착해도
+#   서비스 세대에 build TTL을 다시 걸지 못한다(걸리면 2시간 뒤 meta가 사라져 데이터셋이 멈춘다).
+# - 아니면 쓰고 쓴 키 전부에 build TTL을 건다(1). 스크립트는 원자적이라 끊긴 연결이 TTL 없는 키를
+#   남기지 않는다(종전 pipeline의 고아 — T-STATE-VALKEY-GEN-LEAK).
+# - unpack 상한(Lua 스택) 때문에 인자를 900개(2·3의 배수 — HSET·ZADD 쌍, GEOADD 셋)씩 나눠 부른다.
+_WRITE_GENERATION_SCRIPT: Final[str] = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then return 0 end
+local i = 3
+while i <= #ARGV do
+  local cmd = ARGV[i]
+  if cmd ~= 'HSET' and cmd ~= 'ZADD' and cmd ~= 'GEOADD' then
+    return redis.error_reply('ERR state write: unsupported command')
+  end
+  local key = KEYS[tonumber(ARGV[i + 1])]
+  local first = i + 3
+  local last = first + tonumber(ARGV[i + 2]) - 1
+  local s = first
+  while s <= last do
+    local e = math.min(s + 899, last)
+    redis.call(cmd, key, unpack(ARGV, s, e))
+    s = e + 1
+  end
+  i = last + 1
+end
+for k = 2, #KEYS do redis.call('EXPIRE', KEYS[k], tonumber(ARGV[2])) end
 return 1
 """
 
@@ -1056,7 +1117,6 @@ class ValkeyStateStore:
                 budget.seconds_left -= time.monotonic() - started + delay
                 if budget.seconds_left < 0:
                     raise
-                budget.retried = True
                 tries += 1
                 _LOGGER.warning(
                     "Valkey %s 일시 실패(%s) — %.1f초 뒤 다시 한다(%d/%d).",
@@ -1082,6 +1142,8 @@ class ValkeyStateStore:
         async with _unavailable_on_error("잠금"):
             acquired = bool(await self._client.set(key, token, nx=True, ex=ttl))
         try:
+            if acquired:
+                await self._retire_orphans_best_effort(dataset)
             yield acquired
         finally:
             if acquired:
@@ -1096,6 +1158,26 @@ class ValkeyStateStore:
                     await self._retrying("잠금 해제", _release, _RetryBudget())
                 except StateStoreError:
                     _LOGGER.warning("%s 적재 잠금을 풀지 못했다 — TTL로 풀린다.", dataset)
+
+    async def _retire_orphans_best_effort(self, dataset: str) -> None:
+        """잠금을 잡은 직후의 고아 정리(:meth:`retire_orphan_generations`).
+
+        실패·지연은 적재를 막지 않는다.
+
+        교체 **전**에 돈다 — 정리 도중 run이 취소돼도 반영됐는데 기록되지 않은 교체가 생기지
+        않는다. 상한(:data:`ORPHAN_SWEEP_TIMEOUT_SECONDS`)을 넘거나 Valkey 오류면 경고만 남기고
+        넘어간다 — 다음 run이 다시 한다.
+        """
+        try:
+            await asyncio.wait_for(
+                self.retire_orphan_generations(dataset), ORPHAN_SWEEP_TIMEOUT_SECONDS
+            )
+        except (StateStoreError, TimeoutError) as exc:
+            _LOGGER.warning(
+                "%s 고아 세대 정리를 하지 못했다(%s) — 다음 run이 다시 한다.",
+                dataset,
+                type(exc).__name__,
+            )
 
     @asynccontextmanager
     async def shared_lease(
@@ -1227,13 +1309,15 @@ class ValkeyStateStore:
         budget = _RetryBudget()
         try:
             geo_count, lookup_count = await self._write_generation(
-                keys, list(unique.values()), budget
+                dataset, generation, keys, list(unique.values()), budget
             )
             member_fields = {
                 json.dumps([location_id, provider], ensure_ascii=False): _iso(at)
                 for (location_id, provider), at in (members or {}).items()
             }
-            await self._write_members(keys["members"], member_fields, budget)
+            await self._write_members(
+                dataset, generation, keys["members"], member_fields, budget
+            )
             meta_fields = {
                 "count": str(len(unique)),
                 "geo_count": str(geo_count),
@@ -1260,13 +1344,12 @@ class ValkeyStateStore:
             }
 
             async def _write_meta() -> None:
-                async with (
-                    _unavailable_on_error("메타 쓰기"),
-                    self._client.pipeline(transaction=False) as pipe,
-                ):
-                    pipe.hset(keys["meta"], mapping=meta_fields)
-                    pipe.expire(keys["meta"], self._build_ttl)
-                    await pipe.execute()
+                await self._write_script(
+                    "메타 쓰기",
+                    dataset,
+                    generation,
+                    [("HSET", keys["meta"], _flat_pairs(meta_fields.items()))],
+                )
 
             async def _flip_once() -> None:
                 await self._flip(
@@ -1286,8 +1369,6 @@ class ValkeyStateStore:
                 # 성공이다(step 재시도가 같은 집합을 다시 교체해 recent_counts에 두 번 쌓지 않게).
                 if not exc.retryable or not await self._is_current(dataset, generation):
                     raise
-            if budget.retried:
-                await self._persist_if_current(dataset, keys, generation)
         except BaseException:
             await self._discard_unless_current(dataset, keys, generation)
             raise
@@ -1359,29 +1440,6 @@ class ValkeyStateStore:
         except StateStoreError:
             return False
 
-    async def _persist_if_current(
-        self, dataset: str, keys: dict[str, str], generation: str
-    ) -> None:
-        """재시도가 있었던 교체 뒤에 이 세대 키의 만료를 한 번 더 지운다(최선).
-
-        timeout난 앞선 시도의 pipeline(``EXPIRE`` 포함)이 서버에서 교체보다 늦게 돌면 교체의
-        ``PERSIST``를 되돌릴 수 있다. 서버는 먼저 도착한 연결부터 읽으므로 실제로는 거의 없지만,
-        포인터가 여전히 이 세대일 때만 다시 지운다(그 사이 교체됐으면 grace 만료를 건드리지 않는다).
-        """
-        try:
-            async with _unavailable_on_error("만료 재확인"):
-                await _resolve(
-                    self._client.eval(
-                        _PERSIST_IF_CURRENT_SCRIPT,
-                        1 + len(_GEN_KEY_NAMES),
-                        state_key(dataset, "current"),
-                        *(keys[name] for name in _GEN_KEY_NAMES),
-                        generation,
-                    )
-                )
-        except StateStoreError:
-            _LOGGER.warning("%s 세대 만료 재확인을 하지 못했다.", dataset)
-
     async def _discard_unless_current(
         self, dataset: str, keys: dict[str, str], generation: str
     ) -> None:
@@ -1401,7 +1459,12 @@ class ValkeyStateStore:
             _LOGGER.warning("교체하지 못한 세대 키를 정리하지 못했다 — build TTL로 사라진다.")
 
     async def _write_generation(
-        self, keys: dict[str, str], items: list[StateItem], budget: _RetryBudget
+        self,
+        dataset: str,
+        generation: str,
+        keys: dict[str, str],
+        items: list[StateItem],
+        budget: _RetryBudget,
     ) -> tuple[int, int]:
         geo_count = 0
         lookup_seen: set[str] = set()
@@ -1418,59 +1481,118 @@ class ValkeyStateStore:
                     if lookup_key and lookup_key not in lookup_seen:
                         lookup_seen.add(lookup_key)
                         lookup[lookup_key] = item.id
+            ops: list[tuple[str, str, list[Any]]] = [
+                ("HSET", keys["items"], _flat_pairs((item.id, item.value) for item in chunk)),
+                ("ZADD", keys["ids"], _flat_pairs((0, item.id) for item in chunk)),
+                ("GEOADD", keys["geo"], geo_values),
+                ("HSET", keys["lookup"], _flat_pairs(lookup.items())),
+            ]
             await self._retrying(
                 "세대 쓰기",
-                functools.partial(self._write_chunk, keys, chunk, geo_values, lookup),
+                functools.partial(self._write_script, "세대 쓰기", dataset, generation, ops),
                 budget,
             )
         return geo_count, len(lookup_seen)
 
     async def _write_members(
-        self, key: str, fields: dict[str, str], budget: _RetryBudget
+        self,
+        dataset: str,
+        generation: str,
+        key: str,
+        fields: dict[str, str],
+        budget: _RetryBudget,
     ) -> None:
         """멤버십 장부를 묶음으로 쓴다(build TTL). 같은 값을 다시 쓰므로 재시도해도 같다."""
         names = list(fields)
         for offset in range(0, len(names), self._batch):
-            chunk = {name: fields[name] for name in names[offset : offset + self._batch]}
+            chunk = [(name, fields[name]) for name in names[offset : offset + self._batch]]
+            await self._retrying(
+                "멤버십 쓰기",
+                functools.partial(
+                    self._write_script,
+                    "멤버십 쓰기",
+                    dataset,
+                    generation,
+                    [("HSET", key, _flat_pairs(chunk))],
+                ),
+                budget,
+            )
 
-            async def _write(chunk: dict[str, str] = chunk) -> None:
-                async with (
-                    _unavailable_on_error("멤버십 쓰기"),
-                    self._client.pipeline(transaction=False) as pipe,
-                ):
-                    pipe.hset(key, mapping=chunk)
-                    pipe.expire(key, self._build_ttl)
-                    await pipe.execute()
-
-            await self._retrying("멤버십 쓰기", _write, budget)
-
-    async def _write_chunk(
+    async def _write_script(
         self,
-        keys: dict[str, str],
-        chunk: list[StateItem],
-        geo_values: list[Any],
-        lookup: dict[str, str],
+        what: str,
+        dataset: str,
+        generation: str,
+        ops: Sequence[tuple[str, str, Sequence[Any]]],
     ) -> None:
-        """세대 키에 한 묶음을 쓴다.
+        """세대 키 쓰기 한 번(:data:`_WRITE_GENERATION_SCRIPT`). 같은 값을 다시 쓰므로 재시도해도
+        같다.
 
-        같은 값을 다시 쓰는 것이라 앞선 시도가 반쯤 적용됐어도 결과가 같다.
+        **쓰기와 build TTL이 원자적이다.** 종전 pipeline(``transaction=False``)은 명령을 차례로
+        실행하므로 연결이 중간에 끊기면(2026-10~11 n150 디스크 대기 timeout) ``HSET``·``ZADD``만
+        실행되고 뒤의 ``EXPIRE``는 사라졌다 — TTL 안전망 밖의 고아가 ``noeviction`` 아래 영구히
+        남았다(2026-12-04 운영 실측 8세대). 그리고 **이미 current인 세대에는 쓰지 않는다** —
+        timeout난 앞선 시도가 교체 뒤에 늦게 도착해도 서비스 세대에 build TTL을 다시 걸지 못한다.
         """
-        touched = [keys["items"], keys["ids"]]
-        async with (
-            _unavailable_on_error("세대 쓰기"),
-            self._client.pipeline(transaction=False) as pipe,
-        ):
-            pipe.hset(keys["items"], mapping={item.id: item.value for item in chunk})
-            pipe.zadd(keys["ids"], {item.id: 0 for item in chunk})
-            if geo_values:
-                pipe.geoadd(keys["geo"], geo_values)
-                touched.append(keys["geo"])
-            if lookup:
-                pipe.hset(keys["lookup"], mapping=lookup)
-                touched.append(keys["lookup"])
-            for key in touched:
-                pipe.expire(key, self._build_ttl)
-            await pipe.execute()
+        current_key = state_key(dataset, "current")
+        script_keys: list[str] = [current_key]
+        argv: list[Any] = [generation, self._build_ttl]
+        for command, key, args in ops:
+            if not args:
+                continue
+            if key not in script_keys:
+                script_keys.append(key)
+            argv.extend((command, script_keys.index(key) + 1, len(args), *args))
+        if len(script_keys) == 1:
+            return
+        async with _unavailable_on_error(what):
+            await _resolve(
+                self._client.eval(
+                    _WRITE_GENERATION_SCRIPT, len(script_keys), *script_keys, *argv
+                )
+            )
+
+    async def retire_orphan_generations(self, dataset: str) -> int:
+        """이 데이터셋(지금 버전)의 세대 키 가운데 ``current``가 아닌데 만료가 없는 것에 grace TTL을
+        건다(최선). 건 개수를 돌려준다.
+
+        정상 경로에서 만료 없는 세대 키는 ``current`` 세대뿐이다 — 쓰는 중인 세대는 build TTL,
+        물러난 세대는 grace TTL을 갖는다. 그 밖의 만료 없는 세대 키는 끊긴 pipeline이 남긴 고아다
+        (:meth:`_write_script` 참조 — 2026-12-04 운영에 ``transport.fuel_stations`` 8세대). 지우지
+        않고 grace TTL을 거는 것은 옛 세대 퇴역과 같은 방식이라서다. 키마다 포인터 확인과 만료를
+        한 스크립트(:data:`_RETIRE_ORPHAN_SCRIPT`)에서 하므로 정리 도중 교체가 끼어도 새
+        ``current``를 만료시키지 않는다. :meth:`load_lock`이 잠금을 잡을 때마다 부른다 — 교체 없이
+        끝나는 run(``skipped=unchanged``·거부·상류 미준비)도 거둔다.
+        """
+        prefix = f"{state_key_prefix(dataset)}:{dataset}:"
+        current_key = state_key(dataset, "current")
+        retired = 0
+        async with _unavailable_on_error("고아 세대 정리"):
+            async for raw in self._client.scan_iter(
+                match=f"{_glob_escape(prefix)}*", count=500
+            ):
+                key = _text(raw)
+                if not key.startswith(prefix):
+                    continue
+                parts = key[len(prefix) :].split(":")
+                if (
+                    len(parts) != 2
+                    or parts[1] not in _GEN_KEY_NAMES
+                    or not _GENERATION_RE.fullmatch(parts[0])
+                ):
+                    continue
+                retired += int(
+                    await _resolve(
+                        self._client.eval(
+                            _RETIRE_ORPHAN_SCRIPT, 2, current_key, key, parts[0], self._grace
+                        )
+                    )
+                )
+        if retired:
+            _LOGGER.warning(
+                "%s 만료 없는 고아 세대 키 %d개에 grace TTL을 걸었다.", dataset, retired
+            )
+        return retired
 
     async def retire_other_versions(self, dataset: str) -> int:
         """이 데이터셋의 **옛** 스키마 버전 만료 없는 키에 grace TTL을 건다(D2). 건 개수를 돌려준다.
@@ -1485,10 +1607,15 @@ class ValkeyStateStore:
         own_version = state_schema_version(dataset)
         retired = 0
         async with _unavailable_on_error("옛 버전 정리"):
-            pattern = f"{STATE_KEY_NAMESPACE}:v*:{dataset}:*"
+            pattern = f"{_glob_escape(STATE_KEY_NAMESPACE)}:v*:{_glob_escape(dataset)}:*"
             async for raw in self._client.scan_iter(match=pattern, count=500):
                 key = _text(raw)
                 version = _key_version(key)
+                # glob ``v*``는 ``:``도 넘는다 — 이 데이터셋의 키인지 자리로 다시 본다.
+                if version is None or not key.startswith(
+                    f"{STATE_KEY_NAMESPACE}:v{version}:{dataset}:"
+                ):
+                    continue
                 # 옛 버전만 거둔다 — 새 버전과 옛 버전이 잠시 함께 돌 때(롤링·롤백) 서로의 키를
                 # 번갈아 만료시키지 않게 한다.
                 if version is None or version >= own_version:

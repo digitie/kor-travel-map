@@ -272,7 +272,12 @@ action으로 내린다.
 - **병합이 아닌 퇴역**(provider·관리자)을 가리키는 claim은 `owner`로 넘겨 기존 재활성 규칙(override
   fence 포함)이 판단한다. `unresolved`는 병합 이력이 있는데 생존자도 퇴역한 경우뿐이다.
 - **빈·잘린 snapshot 가드**: 지울 enrichment link가 20개 이상이고 snapshot이 비었거나 기존의 절반을
-  넘으면 그 dataset 적재를 실패시킨다(`ThemeAttachLossGuardError`).
+  넘으면 그 dataset 적재를 실패시킨다(`ThemeAttachLossGuardError`). 2026-12-04(`T-F1-THEME-EMPTY-SNAPSHOT`):
+  **빈** snapshot은 지울 판정·link가 하나라도 있으면 개수와 무관하게 거부하고, 판정도 link와 같은 급감
+  규칙으로 본다. 비율은 ADR-130과 같은 20%로 낮췄다(20개 이상·20% 초과) — 판정이 전부 지워지면 F1 면제 경계가
+  사라진다(data-model F1 절). 원천이 진짜로 줄었으면 run tag `kor_travel_map.allow_theme_attach_loss=<dataset_key>`로
+  그 dataset만 한 번 넘기고(큐 경로는 불가), 통째로 빈 dataset은 먼저 비활성화한다(runbook
+  `mcst-theme-transition-r4.md` §5). 거부는 재시도 없는 dataset 실패다.
 - **소유 순서는 한 run 안에서만** 장소 목록이 먼저다. feature-update worker는 slug 하나씩 돌므로 속성
   목록이 먼저 장소 Feature를 만들고 장소 목록 행이 거기 붙을 수 있다 — 속성은 둘 다 정확하고, 표시
   분류는 먼저 만든 목록의 것이다. 전환 계획(§8.1)은 장소 목록을 생존자로 고른다.

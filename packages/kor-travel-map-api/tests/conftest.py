@@ -133,3 +133,20 @@ def _no_wikipedia_supplement(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(wikipedia_repo, "read_wikipedia_supplement", _none)
+
+
+@pytest.fixture(autouse=True)
+def _no_secondary_visitor_info(monkeypatch: pytest.MonkeyPatch) -> None:
+    """공개 상세의 보조 원천 방문 안내 조회(ADR-133 결정 3)를 "없음"으로 둔다(DB 없는 단위 시험).
+
+    place 상세는 ETag 판정 전에 ``feature.feature_secondary_source_fields``를 읽는다. 그 축을 재는
+    테스트(``test_feature_wikipedia_supplement.py``)는 자기 stub으로 덮어쓴다.
+    """
+    from kortravelmap.infra import secondary_visitor_repo
+
+    async def _empty(
+        _session: Any, _feature_id: str
+    ) -> secondary_visitor_repo.SecondaryVisitorInfoRead:
+        return secondary_visitor_repo.SecondaryVisitorInfoRead(items=(), digest=None)
+
+    monkeypatch.setattr(secondary_visitor_repo, "read_secondary_visitor_info", _empty)

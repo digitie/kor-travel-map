@@ -301,16 +301,8 @@ class FeatureRow(Base):
                 "AND quality_state = 'valid'"
             ),
         ),
-        Index(
-            "idx_features_updated_keyset",
-            text("updated_at DESC"),
-            text("feature_id DESC"),
-            postgresql_where=text(
-                "lifecycle_state = 'active' "
-                "AND publication_state = 'published' "
-                "AND quality_state = 'valid'"
-            ),
-        ),
+        # `idx_features_updated_keyset`(같은 키의 공개 3축 partial)은 469가 지웠다 — 15일 창
+        # 탐색 0(T-READ-07). 공개 `updated_at DESC` 정렬도 아래 admin 비부분 색인이 받는다.
         Index(
             "idx_features_lower_name_keyset",
             text("lower(name)"),
