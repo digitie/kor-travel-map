@@ -1,3 +1,7 @@
+## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot`, PR #1620 — 머지 금지, 리뷰 2인 반영)
+
+- apply의 빈·판정 급감 snapshot 거부(override = dataset 단위 run tag `kor_travel_map.allow_theme_attach_loss`)와
+  F1 면제 경계 시계 맞춤. journal 같은 날. 다음: CI green → 소유자 판단으로 머지(그때 `T-F1-THEME-EMPTY-SNAPSHOT`을 닫는다) → n150 배포(효력은 R4 8단계 apply부터).
 ## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기 끝나면 쓰기만 다시 연다(브랜치 `fix/load-lock-wait-queue`, draft PR — 머지 금지)
 
 - 무장 대기 55P03이면 받아 둔 입력으로 쓰기 transaction만 다시 연다(총 예산 기본 1시간). 설계 `snapshot-load-spool-then-write.md`

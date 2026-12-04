@@ -350,6 +350,16 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   enrichment link가 20개 미만인 dataset은 빈 snapshot이 `_loses_too_much`를 통과해 판정을 다 지우고, 옛
   ambiguous·unresolved·부재 entity가 F1 ERROR로 돌아와 batch 게이트를 막는다(#1591 리뷰 N2, 등록만). 해제 조건은 acceptance.
 
+- [ ] T-F1-APPLY-WATERMARK — **F1 MCST 면제 경계를 판정 행이 아닌 dataset별 apply 워터마크로**
+
+  지금 경계는 그 dataset 판정 행의 최신 `decided_at`이라 판정이 지워지면 경계도 사라진다(손실 가드로 막을 뿐이다).
+  dataset별 `last_applied_at`을 따로 저장하고 F1이 그것을 읽게 한다(#1620 리뷰 근본 수정). 해제 조건은 acceptance.
+
+- [ ] T-MCST-FAILURE-ALERT — **`feature_place_mcst_culture_job` 실패를 알린다**
+
+  2026-11-02 실패가 8일 동안 아무도 몰랐다. failure sensor 또는 `ops.system_log` 기록으로 dataset 실패(손실 가드 거부
+  포함)가 운영자에게 보이게 한다(#1620 리뷰 후속). 해제 조건은 acceptance.
+
 - [ ] T-F1-PRICE-ENTITY-INDEX — **F1 가격 응답 면제용 `feature.feature_price_values.source_entity_key` 인덱스**
 
   F1의 가격 계보 면제가 `feature_price_values`를 `source_entity_key`로 찾는데 그 열에 인덱스가 없다(2026-11-30 prod F1 전체

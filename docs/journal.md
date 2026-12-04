@@ -1,3 +1,9 @@
+## 2026-12-04 — T-F1-THEME-EMPTY-SNAPSHOT 손실 가드·F1 경계 시계(PR #1620)
+
+- 설계·시험·변이 근거는 PR 본문. 리뷰 2인(정확성 조건부 승인·운영 승인) 반영: override를 dataset 단위 tag
+  `kor_travel_map.allow_theme_attach_loss`로(ADR-130 tag와 분리), `decided_at = COALESCE(최대 last_seen_at, now())`,
+  비율 0.5 → 0.2, override 사유를 run metadata에, runbook R4 §5(빈 dataset은 override 말고 먼저 비활성화), 정확한
+  경계·실제 하한 시험. 후속 등록만: `T-F1-APPLY-WATERMARK`·`T-MCST-FAILURE-ALERT`.
 ## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기가 끝나면 쓰기만 다시 연다(#1611)
 
 - 등산로 33분 보유 뒤 900초 대기가 55P03 → retry가 받기부터 다시 하던 것. 무장 대기의 55P03만 표식을 남기고 받아 둔

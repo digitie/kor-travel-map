@@ -1594,18 +1594,27 @@ class AsyncKorTravelMapClient:
         spec: ThemeAttachSpec,
         mode: ThemeAttachMode,
         geo: GeoLoadContext | None = None,
+        allow_snapshot_loss: bool = False,
     ) -> tuple[FeatureLoadResult, ThemeAttachReport]:
         """MCST 한 dataset snapshot을 ADR-121 붙임 규칙으로 한 transaction에 적재한다.
 
         ``mode="dry_run"``은 판정 개수만 계산하고 현행 적재를 한다. ``"apply"``는
         :func:`~kortravelmap.infra.theme_attach_repo.load_theme_attach_bundles`의 경로다.
         curation seal 입력은 같은 transaction에서 잡는다(:meth:`load_feature_bundles`와 같다).
+        apply가 빈·급감 snapshot으로 판정·link를 지우려 하면
+        :class:`~kortravelmap.infra.theme_attach_repo.ThemeAttachLossGuardError`로 전부 되감는다 —
+        ``allow_snapshot_loss``는 원천이 진짜로 비었을 때 운영자가 그 run 한 번만 켠다.
         """
         materialized = list(bundles)
 
         async def _write(session: AsyncSession) -> tuple[FeatureLoadResult, ThemeAttachReport]:
             loaded, report = await load_theme_attach_bundles(
-                session, materialized, spec=spec, mode=mode, geo=geo
+                session,
+                materialized,
+                spec=spec,
+                mode=mode,
+                geo=geo,
+                allow_snapshot_loss=allow_snapshot_loss,
             )
             loaded = loaded.merge(
                 await capture_provider_curation_input(
