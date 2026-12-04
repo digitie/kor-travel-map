@@ -970,6 +970,19 @@ class KorTravelMapSettings(BaseSettings):
             "``KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO``."
         ),
     )
+    khoa_beach_retire_max_absent_ratio: float = Field(
+        default=0.10,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "해양수산부 해수욕장정보 부재 은퇴 가드(T-MOF-BEACH-129 후속 2026-12-04). "
+            "직전에 활성이던 원천 entity 중 이번 snapshot에 없는 비율이 이 값을 넘거나, "
+            "활성 entity가 있던 시도가 "
+            "통째로 빠지면 은퇴·적재 없이 멈춘다(fail-closed). 원천이 정말 줄었음을 확인한 run "
+            "한 번만 올리고 되돌린다(1.0이면 두 검사 모두 끈다). env "
+            "``KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO``."
+        ),
+    )
     transport_price_history_enabled: bool = Field(
         default=False,
         description=(

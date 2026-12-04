@@ -2,6 +2,19 @@
 
 - alembic 470·contract v2. journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지 → API 이미지 회전.
 
+## 2026-12-04 — 해양수산부 해수욕장 부재 은퇴(PR #1625 draft — 머지·배포 금지)
+
+- 원천에서 빠진 2곳이 옛 이름으로 활성이던 결함 수정(snapshot 부재 은퇴 + 완전성·하한·부재 비율·시도 묶음 가드). migration
+  없음. 배포 뒤 khoa job 수동 1회(KST 05:45~07:00 밖, #1626 전) — 두 곳만 은퇴, 275 → 273. 순서: #1625 + 수동 run → #1627 →
+  #1617 → #1626 → PinVi 재vendor + T-WIKIPEDIA ⑤ → 병합 보류 해제. 확인 `T-KHOA-BEACH-RETIRE`.
+## 2026-12-04 — Valkey 옛 세대 누수 수정(PR #1618 초안 — 머지 금지)
+
+- 세대 쓰기 Lua 원자화(current면 쓰지 않음) + 잠금 직후 고아 정리. journal 같은 날. 다음: CI → 소유자 판단으로 머지 → 다음
+  rotation → 감사 스크립트(#1629)로 `transport.fuel_stations` 고아 16 → 0 확인(acceptance §T-STATE-VALKEY-GEN-LEAK 셋째 조문).
+## 2026-12-04 — KNPS 탐방로 구간 id 뭉개짐(브랜치 `fix/knps-trail-segment-id` — 머지 금지)
+
+- 원인·수정은 journal 같은 날. 다음: python-knps-api PR#24 squash 머지 → Map 핀을 머지 커밋으로 → CI green → 소유자 판단으로
+  머지 → 회전 뒤 `feature_geometry_knps_records_job`(knps_trails) 1회(acceptance `T-KNPS-TRAIL-GEOM`).
 ## 2026-12-04 — T-READ-07 둘째 스냅샷 + alembic 469(브랜치 `perf/t-read-07-second-snapshot`, draft PR — 머지 금지)
 
 - 판정: `idx_features_updated_keyset`만 지운다(14.9일 탐색 0, 같은 키 비부분 색인이 대체). fillfactor·HOT은 `updated_at` 색인 때문에

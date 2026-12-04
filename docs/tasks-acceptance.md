@@ -2031,7 +2031,9 @@ ADR-120이 취소).
 운영 Map Valkey에 `transport.fuel_stations` 옛 세대 8개(약 7 MB)가 grace TTL로 사라지지 않고 남아 있다(journal 2026-12-02 실측).
 `maxmemory 1gb`·`noeviction`이라 쌓이면 교체 쓰기가 실패한다. 모두 참이면 닫는다:
 
-- [ ] 원인을 운영 읽기 전용 실측(SCAN MATCH/COUNT·TTL·MEMORY USAGE — KEYS·쓰기 금지)과 코드로 특정해 journal에 적는다.
+- [x] 원인을 운영 읽기 전용 실측(SCAN MATCH/COUNT·TTL·MEMORY USAGE — KEYS·쓰기 금지)과 코드로 특정해 journal에 적는다.
+  ✅ 2026-12-04: 고아 8세대 × `items`·`ids`(meta·geo 없음, TTL -1) — 끊긴 pipeline이 앞 명령만 실행하고 `EXPIRE`를 잃었다
+  (grace TTL 경로가 아니라 쓰기 경로). journal 같은 날, PR #1618.
 - [ ] 수정 코드 PR 머지 — 실제 Valkey 통합 시험이 원인 경로에서 옛 세대 키가 만료·삭제되는 것을 재현한다(변이 검사: 수정을
   빼면 빨갛다). 적대 코드 리뷰 2회, CI 초록.
 - [ ] 이미 남은 고아 세대의 정리: 수정된 job이 다음 실행에서 거두거나(우선), 운영자 runbook으로 지운다. 배포 뒤 같은 실측으로
@@ -2510,7 +2512,17 @@ ADR-128 운영 반영:
 
 ## T-KNPS-TRAIL-GEOM
 
-- [ ] 결함 8구간 원인(원천/파서) 판정, 파서면 핀 갱신·재적재로 8코스 생성.
+- [x] 결함 8구간 원인 판정(2026-12-04): **원천 결함 + 파서 가정**. 원천 `국립공원관리번호`가 4자리 공원사무소(1001~2101)
+  행에서 유효숫자 두 자리로 뭉개져(`10015010001` → `10000000000`) 13개 사무소 1,277구간이 12개 값으로 겹쳤고, provider가 같은
+  id의 vertex를 모두 한 선으로 이었다(prod 8구간 44~383 km; 나머지 4개 id는 이름 미매칭·과대로 적재 전에 빠짐).
+- [x] python-knps-api PR#24(squash `7fc183a`, 모든 구간 id → `seg:<사무소>:<분류>:<일련>`, 끊긴 vertex 조각 순서, 자연키 drift 감지) squash 머지 →
+  Map 핀을 main 머지 커밋으로(`check_provider_pins_merged` green).
+- [ ] 사전: 13개 공원(사무소 1001~2101)의 krforest↔knps `route_overlap` dedup 후보 수를 기록(코스가 늘면 후보도 는다 —
+  유지보수 run 전에 본다). geo 서비스가 살아 있어야 한다(새 코스 약 290건 역지오).
+- [ ] 배포 뒤 `feature_geometry_knps_records_job`(knps_trails, provider_dataset 큐 요청 또는 admin "지금 실행") 1회. 기대:
+  `course_segments_source`≈1,890, `segment_routes_retired`=8(prod 활성 구간 route — 나머지 4개 뭉개진 id는 처음부터 적재되지 않음),
+  코스 476(기존 186은 id 유지 — 코스 id는 구간 id와 무관), 코스의 `excluded_segment_ids` 0.
+- [ ] 그 뒤 PinVi e2e TRS-JT-002·014 재실행. 롤백은 정방향 수정만(구간 id가 바뀌므로 핀 되돌리기로 원복되지 않는다).
 
 ## T-VISITOR-INFO-FOLLOWUP
 
@@ -2629,6 +2641,13 @@ ADR-129(PR #1583). migration 없음. **ADR-133("대표 원천만 base 쓰기") �
 - [ ] PinVi **user·admin(pair) exact 재vendor PR이 회전보다 먼저 머지됐다**(user·admin OpenAPI additive — #1590 이후 pinned
   pair 회전은 재vendor 전 PinVi와 rotation-preflight에서 실패한다). 다른 Map 계약 변경과 한 회차로 묶는다
   (`consumer-rollout-v1.json` pending 유지).
+
+## T-KHOA-BEACH-RETIRE
+
+PR #1625(migration 없음, 근거 `docs/etl/khoa-beach-info-etl.md` §7.1). 배포 뒤 khoa job 수동 1회(KST 05:45~07:00 밖, #1626 전).
+
+- [ ] run SUCCESS, `retire_guard_absent` 2, `송지호오토캠핑장::강원::고성군`·`구름포::충남::태안군`만 철회·retired.
+- [ ] 활성 해양수산부 entity 273, 공개 해수욕장 275 → 273. 비율 env를 올렸다면 되돌림.
 
 ## T-BEACH-MERGE-OWNERSHIP
 

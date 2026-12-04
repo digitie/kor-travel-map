@@ -3,6 +3,37 @@
 - 코드 기본값으로 돌던 것은 `reset*`, 명시 RUNNING은 `start*`(검증은 실행 여부만). cursor는 되감지 않는다(관측 기록만).
   drain 중 코드 기본값 변경은 별도 코드로 멈춤. 설계 `cache-target-writer-drain.md` §2.1.
 
+## 2026-12-04 — 해양수산부 해수욕장 부재 은퇴 + 가드(브랜치 `fix/khoa-beach-absence-retire`, PR #1625)
+
+- T-MOF-BEACH-129 확인에서 나온 결함: prod 읽기 전용(2026-12-04) — `khoa_beaches` entity 275(전부 철회 안 됨) 중 마지막
+  run(12-03)이 관측한 것은 273. `구름포::충남::태안군`·`송지호오토캠핑장::강원::고성군`은 10-22 뒤 원천에 없는데 단독
+  primary Feature가 활성(이름 접미사 없음, `visitor_info.beach` 없음) — khoa 적재가 스트리밍 적재라 부재 은퇴가 없었다.
+- 고친 것: snapshot 전량을 한 transaction으로 `retire_absent_from_snapshot` 적재. 가드 — fetcher가 시도마다 raw `totalCount`
+  대조(`KhoaBeachSnapshotIncomplete`), 0행·변환 0건, 하한 200곳, ADR-132 부재 가드 재사용(묶음 = 시도, 한 곳뿐인 시도 포함,
+  부재 비율 10%, 이미 철회된 원천은 직전 활성에서 뺌, env `KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`로 한 run만 올림 —
+  기본보다 높으면 run마다 경고). 은퇴는 기존 경로 — 병합 해수욕장은 Feature가 남고 해양수산부 원천만 철회(ADR-133).
+- 배포 뒤 khoa job 수동 1회(KST 05:45~07:00 밖, #1626 전) — 두 곳만 은퇴, 공개 275 → 273. 확인은 acceptance
+  `T-KHOA-BEACH-RETIRE`, 세부는 `docs/etl/khoa-beach-info-etl.md` §7.1.
+## 2026-12-04 — Valkey 옛 세대 누수 원인·수정(T-STATE-VALKEY-GEN-LEAK, 브랜치 `fix/valkey-gen-leak`)
+
+- 운영 실측(읽기 전용 SCAN·TYPE·TTL·MEMORY USAGE): `transport.fuel_stations`에 current가 아닌 세대 8개가 `items`(≈796 KB)·
+  `ids`(≈50 KB) 두 키씩, `meta`·`geo` 없이 **TTL -1**로 남아 있었다(16키·약 6.6 MiB, 10-25~11-07 — 디스크 대기 timeout 시기,
+  11-07 Manager #583 뒤 새것 없음). weather 0. grace TTL 경로(교체 스크립트)는 정상 — 고아는 교체된 적 없는 세대다.
+- 원인: 세대 묶음 쓰기가 pipeline(`transaction=False`) `HSET items → ZADD ids → GEOADD → … → EXPIRE` 순서였다. 연결이 끊기면
+  서버는 다 받은 앞 명령만 실행하고 TTL을 잃는다. 실패 뒤 UNLINK 정리는 최선이라 같은 장애 속에서 실패하거나 늦은 쓰기보다
+  먼저 돌았다. 재현 시험(실제 교체 바이트를 명령 경계마다 잘라 재생)이 종전 코드로 운영과 같은 `items`+`ids` 고아를 만든다.
+- 수정: 세대 쓰기를 Lua 한 번으로(쓰기+build TTL 원자, **그 세대가 이미 current면 아무것도 안 함** — 늦게 도착한 앞선 시도가
+  서비스 세대에 build TTL을 다시 걸어 2시간 뒤 meta가 사라지던 반대 방향도 막는다). 고아는 적재 잠금 직후(교체 전, 교체 없는
+  run 포함) grace TTL로 거둔다(키마다 포인터 확인과 만료를 Lua 한 번, 상한 30초, 최선). 남은 16키는 배포 뒤 주유소 job의 첫
+  run이 거둔다 — 운영자 작업 없음. 데이터셋 퇴역 순서(job·schedule 먼저, 그 뒤 일회 정리)를 설계 문서 D3 7에 적었다.
+- 리뷰 2인(정확성 APPROVE_WITH_CHANGES·운영 REQUEST_CHANGES → 반영) + 정확성 재리뷰 Medium(늦은 쓰기) 반영. 시험: Valkey 통합
+  4파일 93·dagster 180·mypy·ruff, 변이 검사(current 확인·잠금 정리를 빼면 빨강).
+## 2026-12-04 — KNPS 탐방로 결함 8구간: 원천 관리번호 뭉개짐(#1619)
+
+- 원인: 원천 `국립공원관리번호`가 4자리 공원사무소(1001~2101)에서 유효숫자 두 자리로 뭉개져 1,277구간이 12개 값으로 겹쳤고
+  한 선으로 이어졌다(prod 8구간).
+- 수정: python-knps-api PR#24(squash `7fc183a`) — 모든 구간 id를 `seg:<사무소>:<분류>:<일련>`로. 625 → 1,890구간, 지그재그
+  12 → 0. 코스 186 → 476. 배포 확인은 acceptance.
 ## 2026-12-04 — T-READ-07 둘째 스냅샷 → alembic 469(`perf/t-read-07-second-snapshot`)
 
 - 15일 창에서 `idx_features_updated_keyset`만 14.9일 탐색 0 → 삭제(같은 키 비부분 색인이 대체, prod 모사 5 ms). HOT 0은
