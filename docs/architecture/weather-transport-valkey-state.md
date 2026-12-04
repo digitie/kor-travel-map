@@ -363,6 +363,9 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
   RDB만으로 충분하고 AOF `everysec`의 상시 fsync는 디스크 대기가 부하인 n150에 비용이다. RDB는 TTL을 절대 시각으로
   담아 복원 뒤 grace·build 키가 제때 사라진다. fork 복사분을 위해 컨테이너 메모리 상한을 1 GB보다 넉넉히 둔다.
   최종 선택은 Manager PR이 한다.
+- 운영 감시(2026-12-04): n150 읽기 전용 감사 `scripts/n150/valkey-state-audit.sh`(메모리 비율·데이터셋별 만료 없는 고아
+  세대 키 — [README](../../scripts/n150/README.md) §Valkey 상태 감사)와 같은 판정의 Manager plane watchdog 규칙
+  `map_valkey_state`(Telegram). Valkey 메트릭 exporter는 두지 않는다 — 판정 둘(메모리 비율·고아 수)에 상시 수집이 필요 없다.
 - Dagster job 5개(`transport_state_*`)와 schedule 5개는 **기본 STOPPED**다. 켜는 법: Valkey가 배포된 뒤 Dagster UI의
   Schedules에서 켜거나 `dagster schedule start transport_state_<ds>_schedule`. 첫 적재 전에는 REST가 503
   `TRANSPORT_STATE_NOT_LOADED`다.
