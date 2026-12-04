@@ -4,6 +4,40 @@
 - 촬영지 ↔ 국가유산 쌍(1 km, `same_name`) + 자기 주소 시도·시군구 접두를 뗀 이름 키(큐에만, 점수 불변). 근거 data-model §9.2.
   추정 새 쌍 50. 재채점 불필요.
 
+## 2026-12-04 — prod 공개 키 0행은 의도된 상태: service token 전용으로 문서화
+
+- 소유자 결정(2026-12-04): prod `ops.public_api_keys`가 빈 것은 의도다. 공개 read는 지금 service token뿐이고(PinVi service token,
+  admin UI trusted proxy, Map 공개 키 env를 가진 prod 컨테이너 없음), 공개 키는 외부 소비자가 생길 때 발급한다. 빈 표 ⇒
+  `X-Kor-Travel-Map-Api-Key` 401은 ADR-060 fail-closed 그대로다.
+- 근거(읽기 전용, 같은 날): 2026-09-29 공용 instance 이전(ADR-103) 뒤 행이 생긴 적이 없다 — `n_tup_ins`·`n_tup_del` 0,
+  `relfilenode = oid`. 2026-08-05 H42 때와 같은 모양(새 DB에 키가 따라오지 않음).
+- 문서: `integration-map.md` §3에 현황·발급 방법(admin proxy로 감사 남기고 원문은 Manager root `.env`)·401 의미. 체크리스트에
+  "active 공개 키 세기, 소비자가 있으면 재발급"을 더함 — DB 이전(`architecture/map-db-on-shared-postgres-instance.md`),
+  재생성(`architecture/feature-db-initialization.md` §16, `runbooks/c7-prod-live-e2e.md` rebuild), 복원(`backup-restore.md`).
+  코드·OpenAPI 변경 없음.
+
+## 2026-12-04 — KNPS 대피소 적재 상태 확인: 원천 형식 오류는 이미 해소(브랜치 `docs/knps-shelters-closeout`)
+
+- prod 읽기 전용: `knps_shelters` source entity 22 live, feature 22 active·published·valid(`03080100`·`shelter`), 월간 schedule
+  RUNNING, 2026-12-03 tick done(drift guard 핀 `7bf5a3f` 포함 이미지). 코드 결함 없음 — tasks 제목이 낡았다. 남은 것은 PinVi UI 확인.
+
+## 2026-12-04 — ADR-114 accepted(범위는 ADR-135로 축소)·T-STATE 원장 재작성(브랜치 `docs/adr114-accepted-scope`)
+
+- 소유자 승인(결정 메모 1~2단계, 옵션 B): ADR-135는 ADR-114를 뒤엎지 않고 깊은 상세의 중계만 떼어 냈다. ADR-114 상태를
+  accepted로 올리고 범위를 **PinVi 기본 화면 값**으로 좁혔다. 결정 5 "PinVi는 Map REST로만"에 대체 표시. 설계 문서에 "ADR-135 이후
+  범위" 절(남는 데이터셋·퇴역 목록·route/job 판정)과 주유소 place 열린 결정(B-1/B-2)을 적었다. 새 ADR은 만들지 않았다.
+- 브랜치 `feat/adr114-valkey-{transport,weather}`·`feat/adr114-retire-pg-transport`·`feat/transport-fuel-price-history-t4`는 모두
+  squash 머지된 잔재(#1355·#1367·#1382·#1365)다 — 원격 삭제는 소유자 확인 대기.
+- 원장: `T-STATE-01`·`02` 닫음(tasks-done, acceptance 원문 아카이브 — price-history 활성·T4 운영 켜기 조문은 "ADR-135로 대체 —
+  수행 안 함"). `T-STATE-03` 재작성(① 419 완료, ②는 주유소 하나, ③ 유지). 새 task: `T-STATE-VALKEY-GEN-LEAK`·
+  `T-STATE-PRICE-HISTORY-RETIRE`·`T-STATE-WEATHER-DAILY-RETIRE`·`T-STATE-WEATHER-READ-TOKEN`·(선택) `T-STATE-AIRPORTS-SINGLE`.
+- 운영 실측(2026-12-04, 읽기 전용) 반영: PinVi `PINVI_KOR_TRAVEL_MAP_WEATHER_ENABLED=true`(30일 `locations/batch` 43,262건), Map API
+  `KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_ENABLED=true`이고 PinVi가 transport 토큰이 있는데도 프록시를 11-05~12-01에 39건 불렀다 —
+  프록시 소비자 0은 증명되지 않아 퇴역 task의 첫 조문을 "원인 특정"으로 두었다. 주유소: PinVi → Map 검색 30일 17,682건 중 주유소형
+  0건, PG 열람 2건, PinVi 참조 3곳, Map 편집 자산 0, PG 적재 주 1회 약 75분 전량 재기록 → **B-1 권고, 소유자 결정 대기**.
+- 크기 상한(§8): acceptance는 `T-STATE-01`·`02`와 닫힌 `T-CWRITE-02`·`03` 절을 도구(`archive_task_ledger_section.py`, 검산 통과)로
+  아카이브했다(journal 분리는 main #1623이 먼저 했다).
+
 ## 2026-12-04 — ADR-134 선택자 PR-1 배포 확인 3종과 게이트 판정(`T-MATCH-SELECTORS-PR1` 닫음)
 
 - 배포 쌍 map `36bfd323`·pinvi `ab67456f`에 #1593·PinVi #833·#834. 읽기 전용 GET(소유자 승인, service token):
