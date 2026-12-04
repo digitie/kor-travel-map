@@ -1,4 +1,4 @@
-## 2026-12-04 — schedule 기본 상태 코드 정본화·회전 reset(T-DAGSTER-FREEZE-ROTATION-RESET, 브랜치 `feat/schedule-default-running`)
+## 2026-12-04 — schedule 기본 상태 코드 정본화·회전 reset(T-DAGSTER-FREEZE-ROTATION-RESET, 브랜치 `feat/schedule-default-running`, PR #1631 draft)
 
 - prod에서 켠 schedule 48개를 `schedule_defaults.RUNNING_BY_DEFAULT_SCHEDULES`로 기본 RUNNING. `dagster-freeze.py` unfreeze는
   코드 기본 RUNNING → `reset`, 기본 STOPPED인 예외만 `start` + `override` 줄. journal 같은 날.
