@@ -2641,42 +2641,10 @@ ADR-129(PR #1583). migration 없음. **ADR-133("대표 원천만 base 쓰기") �
 
 ## T-KHOA-BEACH-RETIRE
 
-T-MOF-BEACH-129 확인(2026-12-04)에서 나온 결함 — 원천에서 빠진 해수욕장이 활성으로 남음. migration 없음.
+PR #1625(migration 없음, 근거 `docs/etl/khoa-beach-info-etl.md` §7.1). 배포 뒤 khoa job 수동 1회(KST 05:45~07:00 밖, #1626 전).
 
-**배포 메모.** schedule은 월간(`55 4 4 * *` KST)이라 기다리지 않는다 — 배포 뒤 `feature_place_khoa_beaches_job`을 **수동으로
-한 번** 돌린다(KST 05:45~07:00 밖, #1626 배포 **전**). 기대: 정확히 `송지호오토캠핑장::강원::고성군`·`구름포::충남::태안군` 두 곳이
-은퇴, 공개 해수욕장 275 → 273. 묶음 배포 순서: #1625 + khoa 수동 run → #1627 → #1617 → #1626 → PinVi 재vendor +
-T-WIKIPEDIA ⑤ → 해수욕장 병합 보류 해제. 부재 비율 env(`KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`)를 올렸다면 그 run
-뒤 되돌린다(기본보다 높으면 run마다 경고가 난다).
-
-- [ ] run SUCCESS, metadata `retire_guard_previous_active` 275·`retire_guard_absent` 2(그 사이 원천이 바뀌었으면 그 수),
-  가드 실패·`KhoaBeachSnapshotIncomplete` 없음.
-- [ ] prod 읽기 전용 — 두 곳이 철회·은퇴됐다(기대: 둘 다 `withdrawn_at` NOT NULL, `lifecycle_state = 'retired'`):
-
-  ```sql
-  SELECT se.source_entity_id, se.withdrawn_at, f.lifecycle_state, f.publication_state, f.name
-  FROM provider_sync.source_entities se
-  JOIN provider_sync.provider_datasets d USING (provider_dataset_id)
-  JOIN provider_sync.source_links sl ON sl.source_entity_key = se.source_entity_key
-  JOIN feature.features f ON f.feature_id = sl.feature_id
-  WHERE d.dataset_key = 'khoa_beaches'
-    AND se.source_entity_id IN ('구름포::충남::태안군', '송지호오토캠핑장::강원::고성군');
-  ```
-
-- [ ] 활성 해양수산부 entity 수 = 마지막 run 관측 수(기대 273), 공개 해수욕장 수 273(`/v1/public/beaches` 전체 또는
-  `SELECT count(*) FROM feature.public_features f JOIN feature.feature_places p USING (feature_id) WHERE p.place_kind = 'beach'`;
-  #1617 배포 뒤에는 해양수산부 원천 연결 기준 — 둘 다 273):
-
-  ```sql
-  WITH e AS (
-    SELECT se.* FROM provider_sync.source_entities se
-    JOIN provider_sync.provider_datasets d USING (provider_dataset_id)
-    WHERE d.dataset_key = 'khoa_beaches')
-  SELECT count(*) FILTER (WHERE withdrawn_at IS NULL) AS live,
-         count(*) FILTER (WHERE last_seen_at >= (SELECT max(last_seen_at) FROM e) - interval '1 day')
-           AS seen_last_run
-  FROM e;
-  ```
+- [ ] run SUCCESS, `retire_guard_absent` 2, `송지호오토캠핑장::강원::고성군`·`구름포::충남::태안군`만 철회·retired.
+- [ ] 활성 해양수산부 entity 273, 공개 해수욕장 275 → 273. 비율 env를 올렸다면 되돌림.
 
 ## T-BEACH-MERGE-OWNERSHIP
 

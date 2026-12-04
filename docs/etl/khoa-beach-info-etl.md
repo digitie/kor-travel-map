@@ -165,6 +165,11 @@ async def run_feature_place_khoa_beaches(context):
    있는 primary가 없는 Feature만 retired·suppressed로 내린다. TourAPI와 병합된 해수욕장은 Feature가 남고 해양수산부
    원천만 철회된다(ADR-133 — 대표가 살아 있는 원천으로 바뀌어 다시 투영된다). 원천에 돌아오면 철회가 풀린다.
 
+**배포(2026-12-04 기준).** schedule은 월간(`55 4 4 * *` KST)이라 기다리지 않는다 — 배포 뒤 `feature_place_khoa_beaches_job`을
+수동으로 한 번(KST 05:45~07:00 밖, #1626 전). prod 실측(2026-12-04): 활성 entity 275, 12-03 run 관측 273 — 기대는 위 두 곳만
+철회·은퇴, 공개 해수욕장 275 → 273. 확인 질의: 두 곳의 `source_entities.withdrawn_at`·연결 Feature `lifecycle_state`, 활성 entity
+수. 묶음 순서: #1625 + 수동 run → #1627 → #1617 → #1626 → PinVi 재vendor + T-WIKIPEDIA ⑤ → 해수욕장 병합 보류 해제.
+
 replay(원천을 관측하지 않은 run)는 3·4를 건너뛰고 은퇴·봉인·sync 성공 기록을 하지 않는다. 가드 값은 asset metadata
 (`retire_guard_*`)에 남는다. 공개 해수욕장 목록 소속이 "해양수산부 원천 primary 연결·철회 안 됨"이 되면(#1617) 은퇴·철회된
 곳은 목록에서도 빠진다.
