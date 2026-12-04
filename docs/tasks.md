@@ -59,22 +59,31 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   정확히 재생성됨). 원인·해제 조건은 `docs/resume.md` 2026-09-20 (2) 항목 참조 —
   요약: PinVi에 실제 커밋 하나 → 새 pinset → `chain17.sh` 재실행.
 
-**weather·transport 메모리 상태(ADR-114, proposed)** — 이행 순서 3을 transport(1단계)·weather(2단계)로 나눴다. 키·교체·REST 설계 정본은 ADR-114 설계 문서([architecture/weather-transport-valkey-state.md](architecture/weather-transport-valkey-state.md))의 "구현 설계 — 1단계", 해제 조건은 acceptance의 같은 ID다.
+**weather·transport 메모리 상태(ADR-114 accepted, 범위는 ADR-135로 축소 — 기본 화면 값)** — `T-STATE-01`·`02`는 2026-12-04 `tasks-done.md`로 옮겼다. 남은 퇴역·정본 정리는 설계 문서([architecture/weather-transport-valkey-state.md](architecture/weather-transport-valkey-state.md))의 "ADR-135 이후 범위" 절, 해제 조건은 acceptance의 같은 ID다.
 
-- [ ] T-STATE-01 — **transport 현재 상태 Valkey 적재·service REST(1단계)**
+- [ ] T-STATE-VALKEY-GEN-LEAK — **운영 Valkey `transport.fuel_stations` 옛 세대 8개(약 7 MB) 미정리**
 
-  Valkey 세대 교체 store·`transport_state_*` job(기본 STOPPED)·`/v1/service/transport/*`·가격 추이 프록시. Manager Valkey 배포·schedule enable·첫 교체·PinVi 재vendor 뒤 닫는다. 가격 추이 T4 계약 정렬(cursor·409 재시작·이유 enum)은 브랜치 `feat/transport-fuel-price-history-t4`(acceptance 같은 ID 마지막 항목).
+  `noeviction` 아래 쌓이면 쓰기 실패로 번진다. D3 grace TTL 정리 경로의 원인을 찾아 고치고, 남은 옛 세대가 다음 적재로 걷히는 것을 운영에서 확인한다.
 
-- [ ] T-STATE-02 — **weather 현재·예보·세 구간 요약 Valkey(2단계)**
+- [ ] T-STATE-PRICE-HISTORY-RETIRE — **Map 가격 추이 프록시 퇴역(ADR-135)**
 
-  weather W1~W5(producer 머지 완료, weather main `7aa7e70`)를 같은 세대 교체 store에 얹는다 — 설계 ADR-114
-  "구현 설계 — 2단계", 구현 브랜치 `feat/adr114-valkey-weather`(job 7개 기본 STOPPED·`/v1/service/weather/*` 5 route).
-  weather 배포·export 활성화·Map code-server weather env·PinVi 재vendor·schedule enable 뒤 닫는다.
+  선행: PinVi가 토큰 없을 때의 Map fallback을 지운다. 그 뒤 Map route·프록시·설정을 지우고 PinVi 재vendor·Manager Map API transport env 제거·회전.
 
-- [ ] T-STATE-03 — **PG transport feature 퇴역(이행 순서 5)**
+- [ ] T-STATE-WEATHER-DAILY-RETIRE — **Map `weather.daily_summaries` 퇴역(+ `forecast_external` 사용 확인)**
 
-  세 단계(ADR-114 "결정 7 이행"): ① 유가·돌발 적재 종료 + 퇴역(브랜치 `feat/adr114-retire-pg-transport`, migration 419) →
-  ② 장소 셋(PinVi in-bounds 기본 kind·장소 검색 대체, C7 안전 대상 이동 뒤) → ③ 물리 삭제(관찰 1주 이상·소유자 확인).
+  선행: PinVi trip view의 지난 날 요약을 weather 직결로 옮긴다. 그 뒤 데이터셋·job·schedule·묶음 section을 지우고 재vendor·회전·Valkey 키 정리를 확인한다.
+
+- [ ] T-STATE-WEATHER-READ-TOKEN — **Map Dagster의 weather 관리자 토큰을 읽기 전용 export 토큰으로**
+
+  ADR-114 "받아들인 위험" 해소. weather 저장소가 W1~W5 export에 읽기 전용 토큰을 허용한 뒤 Manager가 Map code-server 토큰을 바꾼다.
+
+- [ ] T-STATE-AIRPORTS-SINGLE — **(선택) Valkey `transport.airports` 퇴역 — 공항 카탈로그는 PG place 하나로**
+
+  선행: PinVi 공항 레이어를 PG in-bounds로 그린다. 그 뒤 Map airports route·job을 지운다.
+
+- [ ] T-STATE-03 — **PG transport feature 퇴역: ② 주유소 place 정본 결정 → ③ 물리 삭제**
+
+  ① 유가·돌발 퇴역은 migration 419로 운영 적용 완료. ②는 주유소 place 하나로 좁혔다(B-1 퇴역 / B-2 유지+`transport_ref`, 측정 뒤 소유자). ③ 물리 삭제는 ② 뒤 관찰 1주·소유자 확인.
 
 - [ ] T-REST-AREA-IDENTITY — **휴게소 정체 한 번의 변화(ADR-136): PinVi 파서 → Map → transport#324 → 확인**
 
