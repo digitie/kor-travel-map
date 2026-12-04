@@ -11,6 +11,7 @@ ADR-102 결정 6에 따라 n150 `/root`에만 있던 재핀 사이클 스크립�
 | `run-d2.sh` | D2 러너를 D1과 같은 체크아웃(`/home/digitie/ktm-c7-$MAP`)에서 실행 (chain16의 systemd unit) |
 | `adjudicate.sh` | rebuild가 가로지른 v4 BLOCKED lane을 잔여물 0 실측 뒤 `clear-blocked`로 정리 (chain16 lane 정리 단계) |
 | `dagster-freeze.py` | Map Dagster location의 RUNNING schedule·sensor 전체를 스냅샷 뒤 멈추고 run 0까지 기다린다(`freeze`), 스냅샷대로 되돌린다(`unfreeze`), `status`. 옛 `~/freeze.py`·`~/freeze1122d.py`를 대신한다 — 아래 §Dagster freeze |
+| `valkey-state-audit.sh` (+`.lua`) | Map Valkey 상태 저장소 읽기 전용 감사 — 메모리 비율과 데이터셋별 만료 없는 고아 세대 키 수. 아래 §Valkey 상태 감사 |
 
 ## DB에 닿는 법 — instance를 적지 않는다
 
@@ -246,3 +247,20 @@ tag·settings DSN)이 없다는 것은 `packages/kor-travel-map-dagster/tests/te
   스냅샷 파일을 회전에 넘기면 회전 끝의 `unfreeze`가 창 도중에 전부 되살린다 — 넘기지 않는다.
 - `tests/unit/test_n150_dagster_freeze.py`가 가짜 GraphQL webserver(n150 Map location의 실제 구성 61개 + PinVi
   location) 위에서 효과를 고정한다.
+
+## Valkey 상태 감사
+
+`sudo -n bash scripts/n150/valkey-state-audit.sh` — ADR-114 상태 저장소(Map Valkey)를 **읽기만** 한다(`INFO memory`와
+`EVAL_RO` 하나 — 스크립트 안은 `SCAN`·`GET`·`TTL`뿐, `KEYS`·쓰기 없음). Valkey 컨테이너는 Map API와 같은 방법으로
+Manager compose project에서 찾는다(root `.env`를 읽으므로 root로 돈다). 비밀번호는 컨테이너 env를 valkey-cli가 스스로
+읽어 호스트 argv를 건너지 않는다.
+
+- 출력: `memory used=… max=… ratio=… policy=…`, 데이터셋마다 `dataset ktm:state:v{N}:{ds} keys=… orphans=…`.
+- **고아** = `current`도 `previous`도 아닌 세대의 키인데 만료가 없는 것. 정상 경로에서는 생기지 않는다(설계 문서
+  [weather-transport-valkey-state.md](../../docs/architecture/weather-transport-valkey-state.md) D3 4·6). 그 데이터셋의 다음
+  적재 run이 잠금을 잡으며 grace TTL로 거둔다 — 적재가 멈췄거나 퇴역한 데이터셋은 D3 7의 일회 정리가 필요하다.
+- 종료 코드: 0 정상, 1 주의(고아 > 0 또는 메모리 비율 ≥ `VALKEY_MEMORY_WARN_RATIO`, 기본 0.5), 2 측정 실패.
+- 상시 감시는 Manager plane watchdog 규칙 `map_valkey_state`가 같은 판정(같은 Lua)으로 한다 — 판정을 바꾸면 둘 다 바꾼다.
+  `tests/integration/test_valkey_state_audit.py`가 Lua를 실제 Valkey에 돌려 판정과 읽기 전용을 지킨다.
+- 2026-12-04 첫 실측(PR 머지 전 사본): 메모리 88 MB / 1 GB(0.082), `transport.fuel_stations` 고아 16(8세대 × `items`·`ids`),
+  나머지 12개 데이터셋 0.
