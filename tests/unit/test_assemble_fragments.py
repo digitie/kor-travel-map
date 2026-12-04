@@ -93,7 +93,7 @@ def test_fragments_fold_newest_merge_first_regardless_of_name_or_branch_time(
     assert [f.name for f in fragments] == ["z.md", "m.md", "a.md"]
     assert [f.merged_at for f in fragments] == [7_000, 6_500, 6_000]
 
-    assert af.main(["--apply"], root=repo) == 0
+    assert af.main(["--apply", "--base", "main"], root=repo) == 0
     journal = (repo / "docs/journal.md").read_text(encoding="utf-8")
     assert journal == (
         "## 2026-02-02 — Z\n\n## 2026-02-03 — M\n\n## 2026-02-01 — A\n\n- a\n\n"
@@ -132,7 +132,7 @@ def test_renamed_fragment_uses_the_merge_that_brought_it_in(repo: Path) -> None:
 
 def test_changelog_fragments_fold_into_changelog(repo: Path) -> None:
     _write(repo / "changelog.d/x.md", "## 2026-02-01 — X\n\n- **ADDED**: x\n")
-    assert af.main(["--apply"], root=repo) == 0
+    assert af.main(["--apply", "--base", "main"], root=repo) == 0
     assert (repo / "CHANGELOG.md").read_text(encoding="utf-8").startswith(
         "## 2026-02-01 — X\n\n- **ADDED**: x\n\n## 2026-01-01"
     )
@@ -158,7 +158,7 @@ def test_invalid_fragment_is_rejected(
     before = (repo / "docs/journal.md").read_bytes()
 
     assert af.main(["--check"], root=repo) == 1
-    assert af.main(["--apply"], root=repo) == 1
+    assert af.main(["--apply", "--base", "main"], root=repo) == 1
     assert needle in capsys.readouterr().err
     assert (repo / "docs/journal.md").read_bytes() == before
     assert (repo / "docs/journal.d" / name).exists()
@@ -172,7 +172,7 @@ def test_apply_refuses_to_push_journal_over_the_docs_limit(
     _write(repo / "changelog.d/c.md", "## C\n")
     before = (repo / "CHANGELOG.md").read_bytes()
 
-    assert af.main(["--apply"], root=repo) == 1
+    assert af.main(["--apply", "--base", "main"], root=repo) == 1
     assert "§8" in capsys.readouterr().err
     # 하나라도 실패하면 아무것도 쓰지 않는다(CHANGELOG도 그대로).
     assert (repo / "CHANGELOG.md").read_bytes() == before
@@ -185,6 +185,55 @@ def test_print_shows_pending_block_without_writing(
     _write(repo / "docs/journal.d/p.md", "\n## P\n\n- p\n\n\n")
     before = (repo / "docs/journal.md").read_bytes()
 
-    assert af.main(["--print", "journal"], root=repo) == 0
+    assert af.main(["--print", "journal", "--base", "main"], root=repo) == 0
     assert capsys.readouterr().out == "## P\n\n- p\n\n"
     assert (repo / "docs/journal.md").read_bytes() == before
+
+
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        ("# T\n\n## old\n", "# T\n\n## new\n\n## old\n"),
+        ("# T\n## old\n", "# T\n\n## new\n\n## old\n"),
+        ("# T\n", "# T\n\n## new\n\n"),
+        ("## old\n", "## new\n\n## old\n"),
+        ("\n\n## old\n", "## new\n\n## old\n"),
+    ],
+)
+def test_assemble_keeps_a_leading_h1_on_top(document: str, expected: str) -> None:
+    assert af.assemble(document, "## new\n\n") == expected
+
+
+def test_apply_refuses_a_fold_branch_with_a_sync_merge(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(repo, "checkout", "-q", "-b", "fold", "main")
+    _branch_with_fragment(repo, "a", "a.md", "## A\n", when=2_000)
+    _merge(repo, "a", when=3_000)  # main에 새 머지
+    _git(repo, "checkout", "-q", "fold")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "sync", "main", when=4_000)
+
+    assert af.main(["--apply", "--base", "main"], root=repo) == 1
+    assert "동기화 merge" in capsys.readouterr().err
+    assert (repo / "docs/journal.d/a.md").exists()
+    # 읽기 전용 모드는 경고만 하고 보여 준다.
+    assert af.main(["--print", "journal", "--base", "main"], root=repo) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "## A\n\n"
+    assert "경고" in captured.err
+
+
+def test_apply_refuses_a_shallow_clone_and_a_missing_base(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _branch_with_fragment(repo, "a", "a.md", "## A\n", when=2_000)
+    _merge(repo, "a", when=3_000)
+    shallow = tmp_path / "shallow"
+    _git(tmp_path, "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow))
+
+    assert af.main(["--apply", "--base", "origin/main"], root=shallow) == 1
+    assert "shallow" in capsys.readouterr().err
+    assert af.main(["--apply", "--base", "no-such-ref"], root=repo) == 1
+    assert "no-such-ref" in capsys.readouterr().err

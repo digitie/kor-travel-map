@@ -193,6 +193,6 @@ OpenAPI/frontend `npm` 게이트). `journal.md`·`resume.md`·`CHANGELOG.md`는 
 
 ## 9. 코드 작성 단계
 
-진척/스프린트 상태·"다음 한 작업"의 단일 정본 → `docs/resume.md` + 백로그
+진척/스프린트 상태·"다음 한 작업"의 단일 정본 → `docs/resume.md`(마지막 접기 기준 — 그 뒤의 최신 후속은 접히지 않은 journal 조각의 `- 다음:` 줄, `docs/tasks-rule.md` §9.3) + 백로그
 `docs/tasks.md`(완료 아카이브 `docs/tasks-done.md`). 이 문서에는 자주 바뀌는
 PR 번호/완료여부를 박지 않는다.

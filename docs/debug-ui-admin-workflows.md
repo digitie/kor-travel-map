@@ -1811,5 +1811,5 @@ tradeoff 근거를 PR 설명이나 `docs/journal.md`에 남긴다.
 - cache target 기반 갱신은 고유 key 삭제/좌표 conflict/교집합 dedup/rate limit clamp를
   테스트해야 한다.
 - 모든 feature 목록/상세 응답에는 KST aware `last_updated_at`이 있어야 한다.
-- docs/journal.md와 docs/resume.md 갱신.
+- journal 조각 `docs/journal.d/<브랜치>.md` 추가(정본 journal·resume는 PR에서 고치지 않는다 — `docs/tasks-rule.md` §9).
 - main package 의존 방향과 FastAPI 금지 계약을 건드리지 않는다.

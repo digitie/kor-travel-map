@@ -116,7 +116,12 @@ PR마다 `journal.md`·`resume.md`·`CHANGELOG.md` **맨 위**에 항목을 끼�
 - journal: `docs/journal.d/<이름>.md`, 사용자 가시 변경이면 CHANGELOG: `changelog.d/<이름>.md`.
 - `<이름>` = 브랜치 이름의 `/`를 `-`로 바꾼 것(예: `feat/x-y` → `feat-x-y.md`) 또는 task ID.
   `[A-Za-z0-9][A-Za-z0-9._-]*.md`. **PR마다 새 이름** — main에 이미 있는 조각은 고치지 않는다
-  (접기 PR이 그 파일을 지우면 modify/delete 충돌이 난다). 같은 PR 안에서는 자기 조각을 얼마든지 고친다.
+  (접기 PR이 그 파일을 지우면 modify/delete 충돌이 나고, 고친 내용은 옛 머지 시각 자리에 접힌다).
+  같은 브랜치로 후속 PR을 열면 `-<PR번호>`(또는 `-YYYYMMDD`)를 붙인다(`feat-x-y-1640.md`). 같은 PR 안에서는
+  자기 조각을 얼마든지 고친다. lint의 `scripts/check_fragment_policy.py`가 main에 있는 조각의 수정을 거절한다.
+- **상대 링크는 접혀 들어갈 정본 기준**으로 쓴다 — journal 조각은 `docs/journal.md` 기준(예: `tasks-rule.md`,
+  `architecture/x.md`), CHANGELOG 조각은 저장소 루트 기준(`docs/...`). 접기는 본문을 바꾸지 않으므로 조각 자리에서는
+  그 링크가 어긋나 보이는 것이 정상이다.
 - 내용은 종전 정본 상단 항목과 같다: 첫 줄 `## YYYY-MM-DD — 제목`, `# ` 제목·충돌 마커·CRLF·BOM 금지,
   한 조각에 `## ` 항목 여러 개 가능. 형식은 `tests/lint/test_doc_fragments_are_valid.py`가 PR CI에서 본다.
 - pre-commit `kor-travel-map-journal-required`는 `src/`·`tests/` 변경 커밋에 **줄이 추가된 journal 조각**을
@@ -124,8 +129,14 @@ PR마다 `journal.md`·`resume.md`·`CHANGELOG.md` **맨 위**에 항목을 끼�
 
 ### 9.2 접기 (어디서·언제·어떤 순서로)
 
-- **docs 전용 PR에서만** 접는다: `origin/main`에서 브랜치를 따고 `python scripts/assemble_fragments.py --apply`
-  → 커밋 → PR → 바로 머지(docs 전용 PR 규칙). main 직접 push·봇 커밋은 쓰지 않는다(ADR-021/038). 이 PR은
+- **docs 전용 PR에서만** 접는다: `git fetch origin main` 직후 **갓 받은 `origin/main`에서 브랜치를 새로 따고**
+  `python scripts/assemble_fragments.py --apply` → 커밋 → PR → 바로 머지(docs 전용 PR 규칙).
+  **접기 브랜치에 main을 동기화 merge하지 않는다** — 그 사이 들어온 조각이 모두 merge 커밋 하나의 시각을 받아
+  순서가 뭉개진다. main이 움직였으면 브랜치를 버리고 새로 딴다. 스크립트는 shallow clone이거나 HEAD의
+  first-parent에 `--base`(기본 `origin/main`) 밖 merge 커밋이 있으면 `--apply`를 거절한다(읽기 모드는 경고).
+- **접는 사람은 Claude**다(Codex는 접지 않는다 — 두 에이전트가 동시에 접으면 같은 조각을 두 번 지우려 다툰다).
+  시작 전에 열린 접기 PR이 없는지 본다: `gh pr list --state open --search "fold journal fragments in:title"`.
+  접기 PR 제목은 `docs: fold journal fragments (YYYY-MM-DD)`로 고정한다. main 직접 push·봇 커밋은 쓰지 않는다(ADR-021/038). 이 PR은
   정본과 조각 **삭제**만 바꾸고, 열린 PR은 **새 조각 추가**만 하므로 서로 충돌하지 않는다.
 - 주기: 아무 때나(권장 주 1회 또는 조각이 10개를 넘을 때). 접지 않아도 정확성은 깨지지 않는다 —
   아직 접히지 않은 최신 기록은 조각에 있다(§9.4).
@@ -149,3 +160,12 @@ journal의 복제가 됐고(같은 날 같은 내용이 두 번), 충돌의 절�
 
 최신 맥락 = **접히지 않은 조각 + 정본 상단**. `python scripts/assemble_fragments.py --print journal`이
 조각을 머지 순서로 보여 준다(쓰지 않음). 인수 에이전트의 "journal 최신 3건"은 이 출력 → `journal.md` 상단 순이다.
+
+### 9.5 이행과 게이트
+
+- lint workflow(PR만)의 `scripts/check_fragment_policy.py origin/main`이 PR diff(`base...HEAD`)에서
+  `docs/journal.md`·`CHANGELOG.md`에 **줄을 더한 것**을 거절한다. 예외: 접기 PR(조각을 지우는 PR — 두 정본 모두),
+  §8 archive 분리 PR(`docs/archive/journal-*.md`를 더하거나 고치는 PR — journal만). 줄 삭제만은 막지 않는다.
+- **이미 열려 있던 PR**(2026-12-05 이전 착수)은 다음 main 동기화 때 정본에 더했던 항목을 자기 조각
+  (`docs/journal.d/<브랜치>.md`, `changelog.d/<브랜치>.md`)으로 옮기고 정본·`resume.md` 편집을 되돌린다 —
+  그러지 않으면 위 게이트가 빨갛다. 옛 per-PR resume 블록은 옮기지 않는다(`- 다음:` 줄 하나로 충분).

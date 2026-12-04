@@ -54,7 +54,7 @@ codegraph 인덱스는 `codegraph sync`로 증분 동기(있다면) / `codegraph
 | 파일 | 역할 | 갱신 시점 |
 |------|------|----------|
 | `docs/adr/README.md` | ADR 목록·번호 색인 | 아키텍처 결정(축 규칙·세 질문)이 생길 때 — 그 밖의 결정은 설계 문서·PR 본문 |
-| `docs/resume.md` | 진척도 + "다음 한 작업" | 접기 PR·소유자 우선순위 변경 때만 — PR마다 고치지 않는다(`tasks-rule.md` §9.3) |
+| `docs/resume.md` | 진척도 + "다음 한 작업" — 마지막 접기 기준, 그 뒤 최신은 조각의 `- 다음:` | 접기 PR·소유자 우선순위 변경 때만 — PR마다 고치지 않는다(`tasks-rule.md` §9.3) |
 | `docs/journal.md` + `docs/journal.d/` | 작업 로그 (역시간순) | 작업 끝낼 때마다 **조각** `docs/journal.d/<브랜치>.md` — 정본은 접기 PR만(`tasks-rule.md` §9) |
 | `docs/tasks.md` | 백로그 — **진행/예정(`[ ]`)** + 상단 "진행 중인 작업 인덱스" | 작업 추가/시작 시 |
 | `docs/tasks-done.md` | 완료·아카이브(`[x]`) + 머지 history 표 (2026-06-09 분리) | 작업 완료/포기 시 + PR 머지 시 |

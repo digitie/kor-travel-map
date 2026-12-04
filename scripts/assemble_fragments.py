@@ -13,11 +13,15 @@ squash 커밋)의 committer 시각. 파일 이름·브랜치 커밋 시각은 �
     python scripts/assemble_fragments.py --check         # 조각 형식만 검사(실패 시 1)
     python scripts/assemble_fragments.py --print journal # 접힐 블록을 stdout으로(읽기용)
     python scripts/assemble_fragments.py --apply         # 정본에 접고 조각을 지운다
+
+접기는 갓 받은 origin/main에서 새로 딴 브랜치에서만 한다 — shallow clone이나 동기화 merge가 있으면
+`--apply`는 거절한다(`--base`로 기준을 바꿀 수 있다).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -103,32 +107,34 @@ def validate_fragment(path: Path) -> list[str]:
     return problems
 
 
-def merge_times(root: Path, directory: str) -> dict[str, int]:
-    """조각 경로 → main(HEAD first-parent)에 들어온 committer 시각(가장 최근 추가)."""
-    result = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "log",
-            "--first-parent",
-            "--diff-merges=first-parent",
-            "--no-renames",  # 이름을 바꿔 들어온 조각도 추가(A)로 센다
-            "--diff-filter=A",
-            "--name-only",
-            "--format=%x00%ct",
-            "HEAD",
-            "--",
-            directory,
-        ],
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
         check=True,
         capture_output=True,
         text=True,
         encoding="utf-8",
+    ).stdout
+
+
+def merge_times(root: Path, directory: str) -> dict[str, int]:
+    """조각 경로 → main(HEAD first-parent)에 들어온 committer 시각(가장 최근 추가)."""
+    output = _git(
+        root,
+        "log",
+        "--first-parent",
+        "--diff-merges=first-parent",
+        "--no-renames",  # 이름을 바꿔 들어온 조각도 추가(A)로 센다
+        "--diff-filter=A",
+        "--name-only",
+        "--format=%x00%ct",
+        "HEAD",
+        "--",
+        directory,
     )
     times: dict[str, int] = {}
     current: int | None = None
-    for raw in result.stdout.split("\n"):
+    for raw in output.split("\n"):
         line = raw.strip()
         if not line:
             continue
@@ -139,6 +145,29 @@ def merge_times(root: Path, directory: str) -> dict[str, int]:
         if current is not None and line not in times:
             times[line] = current
     return times
+
+
+def ordering_problems(root: Path, base: str) -> list[str]:
+    """머지 시각 순서를 믿을 수 없게 만드는 HEAD 상태(§9.2).
+
+    - shallow clone: 잘린 경계 커밋이 그 아래 모든 추가를 떠안아 시각이 뭉개진다.
+    - 접기 브랜치에 base와의 merge 커밋(동기화 merge): 그 사이 main에 들어온 조각들이 모두 그 merge
+      커밋 하나의 시각을 받는다. 접기 브랜치는 갓 받은 base에서 새로 따고 merge하지 않는다.
+    """
+    problems: list[str] = []
+    if _git(root, "rev-parse", "--is-shallow-repository").strip() == "true":
+        problems.append("shallow clone이다 — `git fetch --unshallow` 뒤 다시 하라")
+    try:
+        merge_base = _git(root, "merge-base", "HEAD", base).strip()
+    except subprocess.CalledProcessError:
+        return [*problems, f"기준 {base!r}를 찾지 못했다 — `git fetch origin main` 또는 --base"]
+    merges = _git(root, "rev-list", "--first-parent", "--merges", f"{merge_base}..HEAD").split()
+    if merges:
+        problems.append(
+            f"접기 브랜치에 {base} 밖 merge 커밋 {len(merges)}개(예: {merges[0][:12]}) — "
+            f"동기화 merge는 머지 시각을 뭉갠다. 갓 받은 {base}에서 브랜치를 새로 따라"
+        )
+    return problems
 
 
 def collect(root: Path, target: Target) -> list[Fragment]:
@@ -169,10 +198,16 @@ def render_block(fragments: list[Fragment]) -> str:
 
 
 def assemble(document_text: str, block: str) -> str:
-    """정본 맨 위에 블록을 얹는다(종전 '항상 상단' 규칙과 같은 자리)."""
+    """정본의 첫 항목 자리(머리 `# ` 제목과 그 뒤 빈 줄 다음, 없으면 맨 위)에 블록을 얹는다."""
     if not block:
         return document_text
-    return block + document_text.lstrip("\n")
+    head = ""
+    rest = document_text.lstrip("\n")
+    first_line, newline, remainder = rest.partition("\n")
+    if _H1.match(first_line):
+        head = first_line + "\n\n"
+        rest = remainder.lstrip("\n") if newline else ""
+    return head + block + rest
 
 
 def _relative(root: Path, path: Path) -> str:
@@ -198,9 +233,23 @@ def apply(root: Path, targets: list[Target]) -> list[str]:
         plans.append((target, fragments, text))
     if errors:
         raise FragmentError("\n".join(errors))
+    # 임시 파일에 다 쓴 뒤에야 os.replace로 바꾼다 — 중간 실패가 정본 하나만 바뀐 상태를 남기지 않게
+    # (최선; 교체 두 번 사이의 중단까지 막지는 못한다).
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for target, _, text in plans:
+            document = root / target.document
+            temporary = document.with_name(f".{document.name}.assemble.tmp")
+            temporary.write_text(text, encoding="utf-8", newline="\n")
+            staged.append((temporary, document))
+    except OSError:
+        for temporary, _ in staged:
+            temporary.unlink(missing_ok=True)
+        raise
+    for temporary, document in staged:
+        os.replace(temporary, document)
     report: list[str] = []
-    for target, fragments, text in plans:
-        (root / target.document).write_text(text, encoding="utf-8", newline="\n")
+    for target, fragments, _ in plans:
         for fragment in fragments:
             fragment.path.unlink()
         report.append(f"{target.document}: 조각 {len(fragments)}개를 접었다")
@@ -221,6 +270,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     mode.add_argument("--check", action="store_true", help="조각 형식만 검사")
     mode.add_argument("--print", dest="print_target", choices=sorted(TARGETS))
     mode.add_argument("--apply", action="store_true", help="정본에 접고 조각을 지운다")
+    parser.add_argument(
+        "--base", default="origin/main", help="접기 브랜치를 딴 기준(동기화 merge 검사용)"
+    )
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -238,12 +290,17 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
             if problems:
                 raise FragmentError("\n".join(problems))
             return 0
-        if args.print_target:
-            sys.stdout.write(render_block(collect(root, TARGETS[args.print_target])))
-            return 0
+        ordering = ordering_problems(root, args.base)
         if args.apply:
+            if ordering:
+                raise FragmentError("순서를 믿을 수 없어 접지 않는다:\n" + "\n".join(ordering))
             for line in apply(root, targets) or ["접을 조각이 없다"]:
                 print(line)
+            return 0
+        for problem in ordering:  # 읽기 전용 모드는 경고만
+            print(f"경고: {problem}", file=sys.stderr)
+        if args.print_target:
+            sys.stdout.write(render_block(collect(root, TARGETS[args.print_target])))
             return 0
         for target in targets:
             print("\n".join(_describe(root, target, collect(root, target))))

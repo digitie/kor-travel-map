@@ -336,7 +336,7 @@ python -m pytest -q
 
 ## 코드 작성 단계
 
-진척·스프린트 상태·"다음 한 작업"의 정본은 `docs/resume.md`, 백로그는
+진척·스프린트 상태·"다음 한 작업"의 정본은 `docs/resume.md`(마지막 접기 기준 — 그 뒤의 최신 후속은 접히지 않은 journal 조각의 `- 다음:` 줄, `docs/tasks-rule.md` §9.3), 백로그는
 `docs/tasks.md`(완료·아카이브는 `docs/tasks-done.md`). 구 이름/env/import 호환
 shim은 만들지 않는다(ADR-046). DTO/schema 변경 시 OpenAPI export와 admin/user
 schema drift 여부를 함께 확인하고, write/bulk/restore 계열 CLI는 ADR-039 advisory
