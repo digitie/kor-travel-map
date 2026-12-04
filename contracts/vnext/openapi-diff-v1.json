@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "98e9fed5028c54b67c7db8a94d31fe764a3069b82f7ea61ffa11e83611476b26"
+      "sha256": "b6bfe00ec741b68743fc819abdea88ab2f714487ab134ea3158303f338009d51"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "ccdff4f4634aaa1e0ab952232502f6205ec3cb431b3a0409b44b9a3ea45bb31e"
+      "sha256": "1210f2af3ab4d99fdb6a477b47f59ed27f3e5a444cb6d34b5c01b2f01999173e"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -321,13 +321,13 @@
       "date": "2026-12-04",
       "task": "T-BEACH-MERGE-OWNERSHIP 해수욕장 근접 규칙",
       "change": "baseline sha256 재고정(admin만, user·service 불변). 관리자 dedup 검토 항목 `match_rule` enum에 `score_or_proximity`(같은 범주·반경 안 근접 규칙, ADR-129 결정 4 후속)를 더했다. 기존 값·경로 불변. PinVi admin 재vendor 대상이다."
-    }
-,
+    },
     {
       "date": "2026-12-05",
       "task": "T-TRANSPORT-REF-FUEL 주유소 place transport_ref",
       "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}`의 `transport_ref` 판별 union에 `FuelStationTransportRef{kind=fuel_station, natural_key, state_feature_id}`를 더했다(additive — 모르는 `kind`는 무시하는 기존 규칙). 주유소 place(06020000)에만 있고, `natural_key`는 오피넷 uni_id, `state_feature_id`는 Map 주유소 상태 상세(`/v1/service/transport/fuel-stations/{id}`)의 id다 — 검색·지도에서 연 주유소(PG UUID)에서 지오 검색 없이 현재가·편의시설 상세로 간다(2026-12-05 소유자: 주유소는 PG place로 남는다). PinVi user·admin exact 재vendor 대상이다."
-    }  ],
+    }
+  ],
   "surfaces": {
     "user": {
       "counts": {

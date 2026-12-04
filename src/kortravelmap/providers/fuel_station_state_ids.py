@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Final
 
+from kortravelmap.category import PlaceCategoryCode
 from kortravelmap.core.ids import make_feature_id
 from kortravelmap.dto import FeatureKind
 from kortravelmap.providers.kor_travel_transport import (
@@ -22,8 +23,8 @@ from kortravelmap.providers.kor_travel_transport import (
 
 __all__ = ["FUEL_STATION_CATEGORY", "fuel_station_state_feature_id"]
 
-FUEL_STATION_CATEGORY: Final[str] = "06020000"
-"""`PlaceCategoryCode.TRANSPORT_FUEL` — 주유소(``opinet.OPINET_STATION_CATEGORY``의 정본)."""
+FUEL_STATION_CATEGORY: Final[str] = PlaceCategoryCode.TRANSPORT_FUEL.value
+"""주유소 ``06020000``(``opinet.OPINET_STATION_CATEGORY``가 이 값을 쓴다)."""
 
 
 def fuel_station_state_feature_id(uni_id: str) -> str:
