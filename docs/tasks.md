@@ -29,11 +29,12 @@ ADR-126 개정 2026-11-30 뒤 Map이 읽지 않는 키, 설정 `extra="ignore"`�
 `T-VN-41C`·`T-VN-H43`·`T-UI-MAPWORKSPACE`·`T-READ-06`. 각각 사유와 재개 조건을 아래 줄에 적는다. (`T-101`은 2026-11-19
 소유자가 제외를 풀었다 — 아래 줄.)
 
-**읽기 성능 계획(2026-11-17)** — `T-READ-03`·`04`·`06`~`10`(목록 끝). 정본은
+**읽기 성능 계획(2026-11-17)** — `T-READ-06`~`10`·`13`(목록 끝). 정본은
 [읽기 성능 계획](reports/2026-11-17-read-performance-plan.md) §8(단계 순), 해제 조건은 acceptance의 같은 ID 절이다.
 `T-READ-01`(기준선 [보고서](reports/2026-11-19-read-baseline.md))·`02`·`05`(채택 안 함)는 2026-11-19 `tasks-done.md`로
 옮겼다. 기준선으로 `T-READ-06`을 채택했으나 구현이 40% 기준에 못 미쳐 보류했다(브랜치 보존). 새 발견 `T-READ-09`·`10`은
-운영 반영 대기(`T-READ-13`도), `T-READ-07`은 둘째 스냅샷(2026-12-03)으로 판정했고 alembic 469 PR이 운영 회전을 기다린다. `T-READ-12`는 2026-11-23 `tasks-done.md`로 옮겼다.
+운영 반영됐고 조용한 창 probe 재측정을 기다린다(`T-READ-13`도), `T-READ-07`은 둘째 스냅샷(2026-12-03)으로 판정했고 alembic 469 PR이 운영 회전을 기다린다. `T-READ-12`는
+2026-11-23, `T-READ-03`·`04`는 2026-12-04 `tasks-done.md`로 옮겼다.
 
 **reconcile sensor 재시도(ADR-111 후속)** — `T-RECONCILE-RETRY`는 ADR-112(accepted) 결정 0-1(#1345)과 1~7 구현으로
 2026-10-21 `tasks-done.md`로 이관했다.
@@ -59,22 +60,31 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   정확히 재생성됨). 원인·해제 조건은 `docs/resume.md` 2026-09-20 (2) 항목 참조 —
   요약: PinVi에 실제 커밋 하나 → 새 pinset → `chain17.sh` 재실행.
 
-**weather·transport 메모리 상태(ADR-114, proposed)** — 이행 순서 3을 transport(1단계)·weather(2단계)로 나눴다. 키·교체·REST 설계 정본은 ADR-114 설계 문서([architecture/weather-transport-valkey-state.md](architecture/weather-transport-valkey-state.md))의 "구현 설계 — 1단계", 해제 조건은 acceptance의 같은 ID다.
+**weather·transport 메모리 상태(ADR-114 accepted, 범위는 ADR-135로 축소 — 기본 화면 값)** — `T-STATE-01`·`02`는 2026-12-04 `tasks-done.md`로 옮겼다. 남은 퇴역·정본 정리는 설계 문서([architecture/weather-transport-valkey-state.md](architecture/weather-transport-valkey-state.md))의 "ADR-135 이후 범위" 절, 해제 조건은 acceptance의 같은 ID다.
 
-- [ ] T-STATE-01 — **transport 현재 상태 Valkey 적재·service REST(1단계)**
+- [ ] T-STATE-VALKEY-GEN-LEAK — **운영 Valkey `transport.fuel_stations` 옛 세대 8개(약 7 MB) 미정리**
 
-  Valkey 세대 교체 store·`transport_state_*` job(기본 STOPPED)·`/v1/service/transport/*`·가격 추이 프록시. Manager Valkey 배포·schedule enable·첫 교체·PinVi 재vendor 뒤 닫는다. 가격 추이 T4 계약 정렬(cursor·409 재시작·이유 enum)은 브랜치 `feat/transport-fuel-price-history-t4`(acceptance 같은 ID 마지막 항목).
+  `noeviction` 아래 쌓이면 쓰기 실패로 번진다. D3 grace TTL 정리 경로의 원인을 찾아 고치고, 남은 옛 세대가 다음 적재로 걷히는 것을 운영에서 확인한다.
 
-- [ ] T-STATE-02 — **weather 현재·예보·세 구간 요약 Valkey(2단계)**
+- [ ] T-STATE-PRICE-HISTORY-RETIRE — **Map 가격 추이 프록시 퇴역(ADR-135)**
 
-  weather W1~W5(producer 머지 완료, weather main `7aa7e70`)를 같은 세대 교체 store에 얹는다 — 설계 ADR-114
-  "구현 설계 — 2단계", 구현 브랜치 `feat/adr114-valkey-weather`(job 7개 기본 STOPPED·`/v1/service/weather/*` 5 route).
-  weather 배포·export 활성화·Map code-server weather env·PinVi 재vendor·schedule enable 뒤 닫는다.
+  선행: 운영에서 PinVi가 토큰이 있는데도 프록시를 39회 불렀다(11-05~12-01) — 원인을 찾고 fallback을 지운다. 그 뒤 Map route·설정 제거, 재vendor·Manager env 제거·회전.
 
-- [ ] T-STATE-03 — **PG transport feature 퇴역(이행 순서 5)**
+- [ ] T-STATE-WEATHER-DAILY-RETIRE — **Map `weather.daily_summaries` 퇴역(+ `forecast_external` 사용 확인)**
 
-  세 단계(ADR-114 "결정 7 이행"): ① 유가·돌발 적재 종료 + 퇴역(브랜치 `feat/adr114-retire-pg-transport`, migration 419) →
-  ② 장소 셋(PinVi in-bounds 기본 kind·장소 검색 대체, C7 안전 대상 이동 뒤) → ③ 물리 삭제(관찰 1주 이상·소유자 확인).
+  선행: PinVi trip view의 지난 날 요약을 weather 직결로 옮긴다. 그 뒤 데이터셋·job·schedule·묶음 section을 지우고 재vendor·회전·Valkey 키 정리를 확인한다.
+
+- [ ] T-STATE-WEATHER-READ-TOKEN — **Map Dagster의 weather 관리자 토큰을 읽기 전용 export 토큰으로**
+
+  ADR-114 "받아들인 위험" 해소. weather 저장소가 W1~W5 export에 읽기 전용 토큰을 허용한 뒤 Manager가 Map code-server 토큰을 바꾼다.
+
+- [ ] T-STATE-AIRPORTS-SINGLE — **(선택) Valkey `transport.airports` 퇴역 — 공항 카탈로그는 PG place 하나로**
+
+  선행: PinVi 공항 레이어를 PG in-bounds로 그린다. 그 뒤 Map airports route·job을 지운다.
+
+- [ ] T-STATE-03 — **PG transport feature 퇴역: ② 주유소 place 정본 결정 → ③ 물리 삭제**
+
+  ① 유가·돌발 퇴역은 419로 운영 적용 완료. ②는 주유소 place 하나로 좁혔고 실측 완료 — B-1(PG place 퇴역) 권고, 소유자 결정 대기. ③ 물리 삭제는 ② 뒤 관찰 1주·소유자 확인.
 
 - [ ] T-REST-AREA-IDENTITY — **휴게소 정체 한 번의 변화(ADR-136): PinVi 파서 → Map → transport#324 → 확인**
 
@@ -201,16 +211,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   kor-travel-common `docs/plan/commonization-plan-2026-11-17.md`의 Map 몫은 Common `T-480b`·`T-418`·`T-416`(정확 Node/npm 핀 — 2026-11-17 채택, Node 26.13.1, ADR-124)·`T-417`(2026-11-18 완료 — guard ref `0dec954`)·`T-419`·`T-415`다.
   범위와 수용 기준은 Common 상세 task가 소유한다. 해제 조건은 acceptance.
 
-- [ ] T-READ-03 — **공개 읽기에 요청 마감을 건다(PinVi `T-READ-PIN-04` 배포 뒤)** — 2026-11-18 머지, 회전 t1118e로 운영 반영
-
-  공개 읽기 전용 의존성이 요청 마감(기본 4.5초, 축제 월별 14초)에서 남은 시간을 문장에 넘기고 pool 대기를
-  2초에 자른다. 기존 세션 의존성과 엔진 설정은 건드리지 않는다.
-
-- [ ] T-READ-04 — **교통 근처 조회를 한 요청으로(near-batch, PinVi와 한 회전)** — 2026-11-18 회전 t1118e로 운영 반영
-
-  `POST /v1/service/transport/{dataset}/near-batch`가 점 최대 60개를 Valkey 왕복 3번 이하로 읽는다. spec이 바뀌므로
-  Map 머지 → PinVi 재vendor(`T-READ-PIN-01` ③) 머지 → 한 pair 회전으로 낸다.
-
 - [ ] T-READ-06 — **검색 순위 비교 키 사전 계산** — **보류**(기준 미달 보류, 브랜치 보존 — 2026-11-23)
 
   구현 브랜치 `feat/t-read-06-search-keys`(`8ecb449e`, 미머지)는 순서 동등을 보였지만 부산 맛집 p50 감소가 약 25%로 40%
@@ -227,21 +227,20 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   autovacuum이 한 번도 돌지 않아 all-visible이 58%다. 먼저 재고, 표 단위 autovacuum 설정을 migration으로 넣어
   적재 24시간 뒤 all-visible 95% 이상을 확인한다.
 
-- [ ] T-READ-09 — **100 km 근처 조회를 공개 읽기 마감 안으로** — 2026-11-19 구현(PR #1520, 운영 회전 대기)
+- [ ] T-READ-09 — **100 km 근처 조회를 공개 읽기 마감 안으로** — 운영 반영됨, 조용한 창 재측정 대기
 
-  harness "100km nearby"가 p50 5,200 ms로 `T-READ-03` 마감 4.5초를 넘었다([기준선](reports/2026-11-19-read-baseline.md)
-  §6.1). primary source를 page 행에만 붙이고 거리순을 GiST KNN으로 바꿨다(prod EXPLAIN 4.5 ms, 결과 동일). 해제 조건은
-  acceptance.
+  기준선 p50 5,200 ms([기준선](reports/2026-11-19-read-baseline.md) §6.1). primary source를 page 행에만, 거리순 GiST KNN.
+  2026-12-04 점검: 남은 것은 소유자 승인 조용한 창의 harness·probe 재측정뿐이다. 해제 조건은 acceptance.
 
-- [ ] T-READ-10 — **전국 저배율 집계(sido, 전 kind) 단축** — 454·455 구현 머지, 운영 반영 대기
+- [ ] T-READ-10 — **전국 저배율 집계(sido, 전 kind) 단축** — 454·455 운영 반영됨, 조용한 창 재측정 대기
 
-  기준선 p50 1,231 ms([기준선](reports/2026-11-19-read-baseline.md) §6.2). 454(route 대표점 생성 컬럼·HashAggregate)에
-  이어 455(좁은 집계 표·동기 trigger·병렬 집계)로 n150 합성 1,297 → 255 ms. 운영 회전 뒤 harness로 해제(acceptance).
+  기준선 p50 1,231 ms([기준선](reports/2026-11-19-read-baseline.md) §6.2). 454·455로 n150 합성 1,297 → 255 ms.
+  2026-12-04 점검: prod head 468이라 둘 다 적용됐다 — 소유자 승인 조용한 창 harness 재측정으로 해제(acceptance).
 
-- [ ] T-READ-13 — **관리자 대표 원천을 쓰기 시점에 유지(ADR-125, alembic 459)** — 구현 PR, 운영 회전 대기
+- [ ] T-READ-13 — **관리자 대표 원천을 쓰기 시점에 유지(ADR-125, alembic 459)** — 운영 반영됨, 지연 측정 대기
 
-  `sort=provider` 2.7 s·드문 dataset + 이름 정렬 19~44 s(prod 읽기 전용)를 trigger가 유지하는 `feature_primary_sources`의
-  색인 keyset·필터로 바꾸고, 대표 규칙을 "가장 먼저 붙은 primary 연결"로 고정했다. 해제 조건은 acceptance.
+  `sort=provider` 2.7 s·드문 dataset 이름 정렬 19~44 s를 trigger 유지 사본의 색인 keyset으로 바꿨다. 2026-12-04 점검: F10
+  0건(11-30~12-03 보고). 남은 것은 관리자 목록 세 경우 100 ms 미만 측정(조용한 창). 해제 조건은 acceptance.
 - [ ] T-HIKE-COURSE — **등산 코스(ADR-128) 운영 재적재와 PinVi 일정 추가 확인**
 
   Map 이미지 회전 뒤 산림청 등산로·KNPS 탐방로 job을 한 번씩 돌려 구간 57,664건을 코스 약 14,438건으로 바꾼다.
@@ -249,7 +248,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-HIKE-WITHDRAWAL-VERIFY — **철회 영속(alembic 461) 배포 뒤 확인**
 
-  첫 부재 run(사실상 백필) 전후 철회 분포·모순 0·`source_entities` 갱신 비용·MOIS·코스 run 시간을 잰다. 조건은 acceptance.
+  2026-12-04 점검: 모순(B) 0, 철회 분포(A)·`source_entities` 통계(C)는 배포 뒤 값만 있다(전 값 미기록). KNPS 탐방로 run 없음.
+  전 값 없이 닫을지 소유자 결정, 아니면 다음 KNPS 탐방로 run 뒤 재확인. 조건은 acceptance.
 
 - [ ] T-HIKE-SOURCE-SHRINK — **등산 원천 행 수 급감 가드(직전 성공 run 대비 하한)**
 
@@ -272,17 +272,13 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-VISITOR-INFO-FOLLOWUP — **방문 안내(ADR-126) 후속 3건 배포 확인 — 잘림 표시·override 원천 소유·신선도**
 
-  migration 460·`truncated_fields`·`freshness`·서비스 목록 이탈 버림을 배포한 뒤 prod 읽기 전용으로 확인하고, 이미 굳은
-  override 행이 남는지 본다. 잔여: 서비스 목록 완전성 판정 빈틈(선언 0+부분 행·순회 중 삭제). 해제 조건은 acceptance.
+  2026-12-04 점검: 460 루틴·op 요약 로그·freshness 6,668행·override 0건은 확인. 남은 것: 공개 상세 `truncated_fields`
+  확인(공개 키 없음 — service token 경로는 소유자 승인)과 서비스 목록 완전성 가드(코드). 해제 조건은 acceptance.
 
 - [ ] T-PET-SHIM-REMOVE — **TourAPI 반려동물 op 제거(ADR-126 개정 2026-11-30)의 읽기 shim 제거**
 
   prod 읽기 전용으로 관광지 `raw_data`의 `pet` 상세 묶음과 `visitor_info.pet_policy`가 0건임을 확인한 뒤
   `PlaceVisitorInfo`의 `_without_retired_pet`과 그 시험을 지운다. 해제 조건은 acceptance.
-
-- [ ] T-REPSRC-VERIFY — **대표 원천만 base를 쓴다(ADR-133, alembic 462) 배포 뒤 확인**
-
-  462 정리 결과(보조 관측 수·섞인 base 0)와 다음 적재의 fan-out·재투영을 prod 읽기 전용으로 확인한다. 조건은 acceptance.
 
 - [ ] T-SECONDARY-VISITOR-INFO — **보조 원천의 방문 안내를 공개 `visitor_info_supplements`에 싣기(ADR-133 결정 3)**
 
@@ -306,8 +302,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-MOF-BEACH-129 — **해양수산부 해수욕장 안내(ADR-129) 배포 확인**
 
-  ADR-133 배포 뒤 배포한다. 배포 전 확인 질의로 병합 Feature를 세고, 첫 run이 275건을 다시 써 이름·`visitor_info.beach`·공개
-  해수욕장 폭·길이·비상연락처가 채워지는지 본다. 해제 조건은 acceptance.
+  2026-12-04 점검: 첫 run 273건 재기록·병합 1건 대표·base 해양수산부·채움률 확인. **문제**: 원천에서 빠진 2건(`구름포`·
+  `송지호오토캠핑장`, 마지막 관측 10-22)이 active로 남아 이름에 접미사가 없다 — 은퇴 경로 결정 필요. 해제 조건은 acceptance.
 
 - [ ] T-BEACH-MERGE-OWNERSHIP — **해수욕장 병합의 대표·공개 목록 소속 결정**
 
@@ -316,8 +312,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-STD-PARK-VILLAGE-DEPLOY — **표준데이터 도시공원·체험마을(ADR-132, migration 464) 배포 뒤 첫 적재 확인**
 
-  두 job을 수동 1회 돌려 행 수·은퇴 가드 값·대표점 정지오코딩·dedup 큐를 기록하고 schedule을 켤지 소유자가 정한다. 조건은
-  acceptance.
+  2026-12-04 점검: 첫 run(11-30) 공원 5,766·마을 1,259 적재. 시험 행 필터가 `앞섬마을`도 걸러 오탐 확인 필요, 공유 좌표
+  61(예상 142)·sibling 43(예상 49). 남은 것: 둘째 run 가드 값, schedule 소유자 결정. 조건은 acceptance.
 
 - [ ] T-STD-TYPED-DETAIL — **도시공원·체험마을 `facility_info` 평면 키를 typed 모델로 옮기기(ADR-132 결정 6)**
 
@@ -334,20 +330,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전
   상태(코드 기본 RUNNING이면 `reset*`)·cursor를 복원하지 않는다. 소유자 결정(2026-11-27)으로 백로그에만 둔다. 해제 조건은 acceptance.
 
-- [ ] T-DEDUP-REFRESH-DEPLOY — **dedup refresh 연결 분리·정합성 보고 독립 branch(#1577) 배포 뒤 확인**
-
-  n150 배포 뒤 `consistency_dedup_refresh` 수동 실행 1회로 refresh 성공·보고 행 생성·run 시간을 확인한다. 해제 조건은 acceptance.
-
 - [ ] T-CONSISTENCY-DEDUP-STATUS — **정합성 보고 행에 dedup refresh 상태 남기기**
 
   보고가 dedup보다 먼저 도는 지금 `ops.feature_consistency_reports` 행만 보는 사람은 refresh 부분 실패를 못 본다. 직전 refresh
   결과를 저장할 자리(새 표 또는 기존 행 갱신)가 필요해 스키마 변경을 따로 설계한다. 해제 조건은 acceptance.
-
-- [ ] T-DEDUP-RESCORE-DEPLOY — **정합성 F1·F4·F7 정의 개정·dedup 큐 재채점(alembic 468) 배포 뒤 확인**
-
-  배포 뒤 첫 보고와 첫 재채점 op metadata, 그 다음 보고의 F1·F4·F7을 기록한다. 468은 467 뒤에 있다(2026-12-01
-  rebase). admin OpenAPI가 바뀌어 PinVi admin exact 재vendor(`_CONSUMED_ENDPOINTS`의 ops dedup-reviews parameter에
-  `eligibility`)가 같은 회전에 필요하다. 기대값은 runbook `dedup-review-rescore.md` §3, 해제 조건은 acceptance.
 
 - [ ] T-DEDUP-F7-BACKLOG — **2026-11-30 F7 32건을 관리자 UI에서 판정(북카페 병합·다시서점·더샵갤러리 거절)**
 
@@ -362,16 +348,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   F1의 가격 계보 면제가 `feature_price_values`를 `source_entity_key`로 찾는데 그 열에 인덱스가 없다(2026-11-30 prod F1 전체
   약 0.2초라 지금은 등록만 — #1591 리뷰 후속). 가격 표가 커져 정합성 보고가 느려지면 집는다. 해제 조건은 acceptance.
-
-- [ ] T-KRFOREST-FILE-DEPLOY — **휴양림 공개 파일 전환(#1606) 재핀·배포 뒤 첫 적재 확인**
-
-  datagokr PR#28 main 머지 커밋으로 재핀하고 배포한 뒤 `feature_place_krforest_recreation_forests_job` 첫 run에서 키 변경 9·도청 재등록
-  은퇴 14·설명 안 된 부재 1을 확인한다. 정본은 `docs/etl/forest-feature-etl.md` §2.1, 해제 조건은 acceptance.
-
-- [ ] T-MATCH-SELECTORS-PR1 — **in-bounds 선택자 `match`·`exclude`(ADR-134) 측정 게이트·PinVi 재vendor·쌍 교체·배포 확인**
-
-  Map PR-1(코드·시험·OpenAPI) 뒤 남은 일: n150 측정 게이트(설계 §5), PinVi PR-2a 기계적 재vendor 머지, 쌍 교체, 배포 확인
-  3종(설계 §7). 정본은 `docs/architecture/feature-match-selectors.md`, 해제 조건은 acceptance.
 
 - [ ] T-MATCH-SELECTORS-REST — **선택자를 `/features` 목록·search·nearby로 넓히고 옛 `kind`·`category`를 없앤다(Map PR-3·5·7)**
 
