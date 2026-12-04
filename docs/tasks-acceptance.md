@@ -2182,7 +2182,12 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 - [x] `knps_linear_facilities`(671행): `시설명`·`라벨`만 있고 값이 `탐방로`·`탐방로12` 같은 일반명이다. 싣지 않는다(`unloaded_reason`, schedule 없음, 2026-11-06 소유자 결정).
 - [x] `knps_hazard_zones`(83행): 원천 geometry가 POINT다. area·notice(발령·유효기간 없음)·place(목적지 아님) 어느 쪽도 아니라 싣지 않는다.
 - [x] `knps_protected_areas`(1,516행): 여행 관련 지정만 `DESIG_ENG` 표로 category를 주어 싣고(국립공원 중복 제외), 역지오 실패 행은 drop으로 세어 버린다. 배포 뒤 재적재로 확인한다.
-- [ ] `knps_shelters`: provider PR18/Map1454의 중첩 SHP Point·전역ID·geometry 지문과 geo 핀으로 WSL 회귀를 검증한다. 공식 원천 필드·PRJ·CPG 확인과 운영 재적재·최종 UI는 [대피소 인계](runbooks/knps-shelters-reimport.md) 후 종료한다.
+- [x] `knps_shelters` 원천 형식·적재(2026-12-04 prod 읽기 전용 확인): 원천 형식 오류는 provider PR18·PR19(평면 SHP·잘린 UTF-8
+  필드명)로 해소됐고 drift guard 핀(`7bf5a3f`, PR#23)에서도 통과한다. provider_dataset `knps_shelters` source entity 22건 전부 live,
+  feature 22건 active·published·valid, category `03080100`·marker `shelter`(중청·장터목·세석 포함, `노고단대피소` 現 표식 제거).
+  `feature_place_knps_points_shelters_monthly_schedule` RUNNING, 2026-12-03 03:53 KST 월간 tick `provider_feature_load` done.
+- [ ] PinVi 실제 검색·지도 선택·상세 UI 확인([대피소 인계](runbooks/knps-shelters-reimport.md) 6단계) — 공개 API 키를 꺼내 쓰지
+  않아 이번엔 못 봤다. 소유자 또는 PinVi live e2e로 확인 뒤 종료한다.
 
 ## T-TRIP-DATA-GAPS
 
