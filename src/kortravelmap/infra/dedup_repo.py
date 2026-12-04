@@ -53,6 +53,7 @@ from kortravelmap.core.dedup import (
     ROUTE_OVERLAP_RULE,
     DedupAdmissionRule,
     DedupPoint,
+    region_address,
 )
 from kortravelmap.dto import Coordinate, EventDetail
 from kortravelmap.infra.canonical_feature_ids import resolve_canonical_feature_ids
@@ -172,11 +173,13 @@ SELECT
     q.match_rule, q.max_distance_m, q.include_auto_merge,
     CAST(fa.feature_id AS text) AS feature_id_a,
     fa.name AS name_a, fa.category AS category_a, fa.kind AS kind_a,
+    fa.address ->> 'sido_name' AS sido_name_a, fa.address ->> 'sigungu_name' AS sigungu_name_a,
     x_extension.ST_X(fa.coord) AS lon_a, x_extension.ST_Y(fa.coord) AS lat_a,
     ea.event_kind AS event_kind_a, ea.starts_on AS starts_on_a, ea.ends_on AS ends_on_a,
     ea.venue_name AS venue_name_a,
     CAST(fb.feature_id AS text) AS feature_id_b,
     fb.name AS name_b, fb.category AS category_b, fb.kind AS kind_b,
+    fb.address ->> 'sido_name' AS sido_name_b, fb.address ->> 'sigungu_name' AS sigungu_name_b,
     x_extension.ST_X(fb.coord) AS lon_b, x_extension.ST_Y(fb.coord) AS lat_b,
     eb.event_kind AS event_kind_b, eb.starts_on AS starts_on_b, eb.ends_on AS ends_on_b,
     eb.venue_name AS venue_name_b,
@@ -571,6 +574,7 @@ def _stale_point(row: Any, side: str) -> DedupPoint:
             if event_kind is not None
             else None
         ),
+        address=region_address(row[f"sido_name_{side}"], row[f"sigungu_name_{side}"]),
     )
 
 

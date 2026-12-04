@@ -38,6 +38,8 @@ BACKUP_LAST_SUCCESS_WARN_HOURS_DEFAULT: Final[int] = 48
 
 # ``feature_load_curation_lock_wait_seconds`` 기본값 — settings 없이 만든 client도 같은 값을 쓴다.
 FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS_DEFAULT: Final[int] = 900
+# ``feature_load_curation_lock_wait_total_seconds`` 기본값 — 한 적재가 fence 줄에서 쓰는 총 예산.
+FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS_DEFAULT: Final[int] = 3_600
 
 
 WIKIMEDIA_REPOSITORY_URL: Final = "https://github.com/digitie/kor-travel-map"
@@ -401,11 +403,32 @@ class KorTravelMapSettings(BaseSettings):
             "기다리는 상한(초). Dagster 엔진의 ``lock_timeout=30000``은 다른 적재의 쓰기 "
             "단계 뒤에서 30초 만에 55P03으로 실패했다(2026-10-22). 그 한 문장만 늘리고 직후 "
             "되돌린다. 이 상한보다 오래 쥐는 적재(실측: 스트리밍 snapshot이 fetch·역지오코딩을 "
-            "transaction 안에서 하며 1시간 넘게) 뒤에서는 여전히 실패한다 — 그것은 후속 2안. "
-            "API 단건 writer·reconcile sensor·completion sweep의 자기 상한은 그대로지만, 줄 선 "
-            "적재들이 fence를 이어 잡으면 그들이 끼어들 틈은 줄어든다. ``0``은 끈다(엔진 값 "
-            "그대로). 상한 1시간 — run 상한 2~6시간 안. "
+            "transaction 안에서 하며 1시간 넘게 — ADR-113이 쓰기 단계로 줄였다) 뒤에서는 "
+            "이 한 번의 대기가 끝나고, 그때는 "
+            "``feature_load_curation_lock_wait_total_seconds`` 예산 안에서 받아 둔 입력으로 "
+            "쓰기만 다시 연다. API 단건 writer·reconcile sensor·completion sweep의 자기 "
+            "상한은 그대로지만, 줄 선 적재들이 fence를 이어 잡으면 그들이 끼어들 틈은 "
+            "줄어든다. ``0``은 끈다(엔진 값 그대로, 다시 열기도 없음). 상한 1시간 — run "
+            "상한 2~6시간 안. "
             "env ``KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS``."
+        ),
+    )
+    feature_load_curation_lock_wait_total_seconds: int = Field(
+        default=FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS_DEFAULT,
+        ge=0,
+        le=14_400,
+        description=(
+            "provider 적재 한 번이 ``feature-curation-write`` fence 줄에서 쓰는 **총** 예산(초, "
+            "T-LOAD-LOCK-WAIT 3안). 한 번의 대기(``feature_load_curation_lock_wait_seconds``)가 "
+            "55P03으로 끝나면 아무것도 쓰지 않은 채 rollback된 transaction을 닫고, 짧게 쉰 뒤 "
+            "**이미 받아 둔 입력**(spool·메모리 bundle)으로 쓰기 transaction을 다시 연다 — Dagster "
+            "retry가 fetch·역지오코딩부터 다시 하지 않게. 예산이 남은 동안만이고 마지막 대기는 "
+            "남은 예산으로 줄인다. 기본 1시간은 실측 최장 보유(등산로 대량 은퇴 run 약 33분, "
+            "ADR-128)를 덮는다. 단건 대기보다 작으면 다시 열지 않는다(종전 동작). 큐 경로처럼 "
+            "바깥 transaction에 결합된 client는 rollback이 바깥까지 되감으므로 다시 열지 않는다. "
+            "상한 4시간. run 상한은 job마다 다르므로(durunubi 3,600초, 대형 bulk 6시간) Dagster "
+            "적재 경로는 이 예산을 run 상한 − 600초 안으로 다시 깎는다. "
+            "env ``KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS``."
         ),
     )
     dagster_address_validation: Literal["strict", "drop", "off"] = Field(
@@ -681,6 +704,29 @@ class KorTravelMapSettings(BaseSettings):
             "env ``KOR_TRAVEL_MAP_MOIS_GEOCODE_DEGRADED_RATIO``."
         ),
     )
+    mois_load_priority_slugs: tuple[str, ...] = Field(
+        default=(),
+        max_length=64,
+        description=(
+            "MOIS 재개형 적재(ADR-108)에서 기본 순서(숙박 → 리조트·테마 → 관광·문화 → "
+            "레저 → MICE → 쇼핑 → 관광식당 → 대량 식음, "
+            "``providers.mois.MOIS_SLUG_LOAD_GROUPS``)보다 **먼저** 걸을 업종(PROMOTED "
+            "슬러그). 적힌 순서대로 맨 앞에 서고 나머지는 기본 순서다. 업종을 고르지는 않는다 "
+            "— 선택은 run_config ``service_slugs``다. 이름·중복·숙박 흡수 순서(lodgings → "
+            "tourist_accommodations → tourism_businesses, 호텔 안 시설은 그 뒤)는 MOIS plan을 만들 "
+            "때 검증한다(어기면 run이 적재 전에 실패한다). 기본 빈 값은 기본 순서다. "
+            "env ``KOR_TRAVEL_MAP_MOIS_LOAD_PRIORITY_SLUGS``(JSON 배열)."
+        ),
+    )
+
+    @field_validator("mois_load_priority_slugs")
+    @classmethod
+    def _validate_mois_priority_slugs(cls, slugs: tuple[str, ...]) -> tuple[str, ...]:
+        # 공백만 걷는다. 이름·중복·숙박 흡수 순서 검사는 ``providers.mois.order_service_slugs``
+        # 한 곳에서 MOIS plan을 만들 때 한다 — settings는 API·CLI에서도 만들어지므로 MOIS 값 하나가
+        # 다른 프로세스를 멈추게 하지 않는다.
+        return tuple(slug.strip() for slug in slugs)
+
     mois_load_run_budget_seconds: int = Field(
         default=14_400,
         ge=60,
@@ -922,6 +968,19 @@ class KorTravelMapSettings(BaseSettings):
             "(``INSTT_NM``)이 통째로 빠지면 은퇴·적재 없이 멈춘다(fail-closed). 원천이 정말 "
             "줄었음을 확인한 run 한 번만 올리고 되돌린다(1.0이면 두 검사 모두 끈다). env "
             "``KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO``."
+        ),
+    )
+    khoa_beach_retire_max_absent_ratio: float = Field(
+        default=0.10,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "해양수산부 해수욕장정보 부재 은퇴 가드(T-MOF-BEACH-129 후속 2026-12-04). "
+            "직전에 활성이던 원천 entity 중 이번 snapshot에 없는 비율이 이 값을 넘거나, "
+            "활성 entity가 있던 시도가 "
+            "통째로 빠지면 은퇴·적재 없이 멈춘다(fail-closed). 원천이 정말 줄었음을 확인한 run "
+            "한 번만 올리고 되돌린다(1.0이면 두 검사 모두 끈다). env "
+            "``KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO``."
         ),
     )
     transport_price_history_enabled: bool = Field(

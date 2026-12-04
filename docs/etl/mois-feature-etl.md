@@ -589,6 +589,14 @@ ConcurrencyConfig: `mois_api: max_concurrent=1` (rate limit 보호 + bulk 적재
 12종만 적재). 업종 선택(run_config)도 이 순서로 정렬된다. 업종 선택 run은 다른 업종의 Feature를
 은퇴시키지 않는다 — Dagster 경로는 snapshot 부재 은퇴를 하지 않고, 봉인은 전 업종·완료 run만 찍는다.
 
+운영 손잡이(2026-12-04): settings `mois_load_priority_slugs`(env `KOR_TRAVEL_MAP_MOIS_LOAD_PRIORITY_SLUGS`,
+JSON 배열)에 적은 업종은 적힌 순서대로 맨 앞에 서고 나머지는 기본 순서다. 업종을 고르지는 않으며(선택은
+run_config `service_slugs`), plan과 fetcher가 같은 `order_service_slugs(..., priority=...)`로 순서를 낸다. 오타·중복과
+**숙박 중복 흡수 순서를 뒤집는 값**(§6.3 — `lodgings` → `tourist_accommodations` → `tourism_businesses`, 호텔 안 시설
+`public_baths`·`performance_halls`는 그 뒤)은 MOIS plan resource를 만들 때 거부한다(settings는 공백만 걷는다 — API·CLI를 멈추지
+않게). 뒤집으면 가려질 행이 이긴 쪽보다 먼저 적재되어 같은 호텔이 잠시 두 Feature가 된다. 이 규칙 안에서는 재개 키가 원천
+내용이라 사슬 중간에 바꿔도 안전하다.
+
 ## 11. provider_sync_state cursor
 
 | dataset_key | cursor 키 | 의미 |
