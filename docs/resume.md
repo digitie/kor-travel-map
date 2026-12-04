@@ -1,3 +1,10 @@
+## 2026-12-04 — T-READ-07 둘째 스냅샷 + alembic 469(브랜치 `perf/t-read-07-second-snapshot`, draft PR — 머지 금지)
+
+- 판정: `idx_features_updated_keyset`만 지운다(14.9일 탐색 0, 같은 키 비부분 색인이 대체). fillfactor·HOT은 `updated_at` 색인 때문에
+  손대지 않는다. 보고서 `docs/reports/2026-12-04-read07-second-snapshot.md`, journal 같은 날.
+- 다음: CI green → 소유자 판단으로 머지 → 표준 회전(rot5x → chain17 → Manager one-shot, 보고서 §6) → D1/D2·tier-1(관리자 목록 `sort=updated_at` 지연 포함) → 469 회전 뒤 14일 이상 지나
+  셋째 스냅샷(`lower_name_keyset` 판정, 둘째가 그 창의 시작).
+
 ## 2026-12-04 — 행사 필수 정보 격리 자동 해제(PR #1613 — 머지 보류, 재리뷰 대기)
 
 - 이 사유 격리(옛 `provider_initial` 생성 격리 포함)만 원천 보완 시 해제, 다른 사유·관리자·운영자 전이 얹힌 행 유지, 재결손 시

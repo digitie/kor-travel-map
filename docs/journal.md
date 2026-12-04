@@ -1,3 +1,8 @@
+## 2026-12-04 — T-READ-07 둘째 스냅샷 → alembic 469(`perf/t-read-07-second-snapshot`)
+
+- 15일 창에서 `idx_features_updated_keyset`만 14.9일 탐색 0 → 삭제(같은 키 비부분 색인이 대체, prod 모사 5 ms). HOT 0은
+  `updated_at` 색인 탓이라 fillfactor 미도입. 자세히 `docs/reports/2026-12-04-read07-second-snapshot.md`.
+
 ## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, PR #1613)
 
 - 소유자 결정(자동 해제) 구현 — 규칙·audit·확인 SQL은 provider-contract §7.1. 재투영(`_repair_current_provider_projection`)이
