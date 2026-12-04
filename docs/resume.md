@@ -1,3 +1,8 @@
+## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(브랜치 `feat/dedup-media-heritage` — 머지 금지)
+
+- `T-DEDUP-MEDIA-HERITAGE` 구현: scope 쌍 + 지역명 접두 이름 키(큐에만, 점수 불변). journal 같은 날. 다음: CI green →
+  소유자 판단으로 머지 → 배포 → 다음 `consistency_dedup_refresh` 뒤 두 쌍이 `pending`인지 확인(acceptance).
+
 ## 2026-12-04 — 공개 키 0행은 의도된 상태로 문서화(브랜치 `docs/public-keys-service-token-only`)
 
 - 소유자 결정: prod 공개 read는 당분간 service token뿐, 공개 키는 외부 소비자가 생길 때 발급. 0행 ⇒ 공개 키 401은 ADR-060 fail-closed.
