@@ -20,11 +20,15 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from kortravelmap.infra.sqlstate import LOCK_NOT_AVAILABLE, sqlstate_of
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 __all__ = [
+    "ARMED_LOCK_WAIT_EXPIRED_INFO_KEY",
     "FEATURE_CURATION_WRITE_WAIT_INFO_KEY",
+    "armed_lock_wait_expired",
     "execute_with_lock_wait",
     "pop_armed_lock_wait",
 ]
@@ -36,6 +40,13 @@ FEATURE_CURATION_WRITE_WAIT_INFO_KEY: Final[str] = "kortravelmap.feature_curatio
 
 provider 적재(``feature-curation-write`` fence)와 권위 finish(tracking 확정 prefix)가 쓴다.
 값은 그 transaction의 첫 획득이 꺼내 쓰고 지운다(한 번)."""
+
+ARMED_LOCK_WAIT_EXPIRED_INFO_KEY: Final[str] = "kortravelmap.armed_lock_wait_expired"
+"""``session.info`` 키 — 이 session의 **무장한** 대기 문장이 55P03(``lock_timeout``)으로 끝났다.
+
+provider 적재 client가 이 표식을 보고 "아직 아무것도 쓰지 못하고 fence 줄에서 시간이 다 됐다"를
+다른 실패와 가른다 — 그 경우만 이미 받아 둔 입력으로 쓰기 transaction을 다시 연다
+(T-LOAD-LOCK-WAIT 3안). 다른 잠금(행·다른 advisory)의 55P03에는 붙지 않는다."""
 
 _STATEMENT_MARGIN_MS: Final[int] = 60_000
 """긴 대기 동안 ``statement_timeout``을 ``대기 + 이 여유``까지 올린다 — lock 대기가 먼저 끝나
@@ -69,6 +80,20 @@ def pop_armed_lock_wait(session: AsyncSession) -> int | None:
     return value if isinstance(value, int) and value > 0 else None
 
 
+def armed_lock_wait_expired(session: AsyncSession) -> bool:
+    """이 session의 무장한 대기가 55P03으로 끝났는가(:data:`ARMED_LOCK_WAIT_EXPIRED_INFO_KEY`)."""
+    info = getattr(session, "info", None)
+    return isinstance(info, dict) and info.get(ARMED_LOCK_WAIT_EXPIRED_INFO_KEY) is True
+
+
+def _mark_if_lock_wait_expired(session: AsyncSession, error: DBAPIError) -> None:
+    if sqlstate_of(error) != LOCK_NOT_AVAILABLE:
+        return
+    info = getattr(session, "info", None)
+    if isinstance(info, dict):
+        info[ARMED_LOCK_WAIT_EXPIRED_INFO_KEY] = True
+
+
 async def execute_with_lock_wait(
     session: AsyncSession,
     statement: str,
@@ -91,7 +116,11 @@ async def execute_with_lock_wait(
     prior_statement_ms = current["statement_timeout"]
     prior_check_ms = current["client_connection_check_interval"]
     if prior_lock_ms != 0 and prior_lock_ms >= wait_ms:
-        await session.execute(text(statement), dict(params or {}))
+        try:
+            await session.execute(text(statement), dict(params or {}))
+        except DBAPIError as exc:
+            _mark_if_lock_wait_expired(session, exc)
+            raise
         return
     statement_ms = prior_statement_ms
     floor_ms = wait_ms + _STATEMENT_MARGIN_MS
@@ -109,7 +138,8 @@ async def execute_with_lock_wait(
     started = time.monotonic()
     try:
         await session.execute(text(statement), dict(params or {}))
-    except DBAPIError:
+    except DBAPIError as exc:
+        _mark_if_lock_wait_expired(session, exc)
         # 성공만 남기면 15분 뒤의 맨 55P03이 왜 그렇게 늦었는지 아무도 모른다.
         _LOG.warning(
             "%s를 %.1f초 기다리다 실패했다 (상한 %dms, 종전 %dms)",

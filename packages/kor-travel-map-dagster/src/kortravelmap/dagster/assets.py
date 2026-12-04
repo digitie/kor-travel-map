@@ -881,7 +881,8 @@ MOIS_LOAD_RETRY_POLICY: Final[RetryPolicy] = RetryPolicy(max_retries=1, delay=30
 
 종전 ``FEATURE_LOAD_RETRY_POLICY``(3회)는 매번 처음부터 다시 했다. 이제 재시도는 commit된
 chunk를 건너뛰고 이어 가므로 횟수가 많을 이유가 없고, 같은 원인으로 반복 실패하면 사람이
-봐야 한다(이어 달리기 sensor도 실패 run은 잇지 않는다).
+봐야 한다(이어 달리기 sensor도 실패 run은 잇지 않는다 — geo 정지 run만 예외로 쿨다운 뒤 잇고,
+geo 정지는 step 재시도도 하지 않는다. ``mois_chunked_load`` 모듈 docstring).
 """
 
 
