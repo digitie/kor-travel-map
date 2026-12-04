@@ -1877,8 +1877,13 @@ async def test_forward_geocode_outage_stops_before_commit(monkeypatch: pytest.Mo
     db = _FakeDb()
     plan = replace(_plan(), service_slugs=("lodgings",))
 
-    with pytest.raises(Failure, match="정지오코딩"):
-        await _run(rows, db, geocoder=_Geocoder(), plan=plan, address_geocoder=dead)
+    context = _TaggingContext()
+    with pytest.raises(Failure, match="정지오코딩") as caught:
+        await _run(
+            rows, db, geocoder=_Geocoder(), plan=plan, address_geocoder=dead, context=context
+        )
+    assert caught.value.allow_retries is False
+    assert context.tagged[MOIS_LOAD_OUTCOME_TAG] == chunked.MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE
     assert db.current == {}
     assert probes[-1] == chunked.FORWARD_PROBE_ADDRESS.road
 
@@ -1940,3 +1945,293 @@ async def test_rows_without_source_coordinates_get_a_point_from_the_address() ->
     kept = next(b for b in captured.bundles if b.feature.name == "JW메리어트호텔서울")
     assert "coord_source" not in kept.feature.detail.payload
     assert len(geocoder.calls) == 2
+
+
+# -- geo 정지(2026-12-02 운영: geo 504 한 번이 이어 달리기 사슬을 이틀 멈췄다) ---------------
+
+
+class _Geo504:
+    """``fail_from_lon`` 이상 경도부터 geo가 504로 답한다(재시도까지 다 쓴 뒤의 typed 오류)."""
+
+    def __init__(self, fail_from_lon: float, *, unavailable: bool = True) -> None:
+        self._fail_from_lon = fail_from_lon
+        self._unavailable = unavailable
+
+    async def __call__(self, coord: Coordinate) -> Address:
+        from kortravelmap.core.exceptions import GeoRequestError
+
+        if float(coord.lon) >= self._fail_from_lon - 1e-9:
+            raise GeoRequestError(
+                "kor-travel-geo 호출 실패: 504 Gateway Timeout",
+                upstream_unavailable=self._unavailable,
+            )
+        return Address(bjd_code="1111010100", sigungu_code="11110", sido_code="11")
+
+
+class _TaggingContext(_Context):
+    def __init__(self) -> None:
+        super().__init__()
+        self.run_id = "run-geo"
+        self.tagged: dict[str, str] = {}
+        self.instance = SimpleNamespace(
+            add_run_tags=lambda _run_id, tags: self.tagged.update(tags),
+            get_run_record_by_id=lambda _run_id: None,
+        )
+
+
+def _lon_records(count: int) -> list[_Record]:
+    return [
+        _Record(service_slug="bakeries", mng_no=f"b-{i:03d}", lon=126.9 + i / 100, lat=37.5)
+        for i in range(count)
+    ]
+
+
+async def test_geo_5xx_stops_at_the_chunk_keeps_committed_chunks_and_tags_geo_unavailable() -> None:
+    records = _lon_records(7)  # chunk 3개(3·3·1), 두 번째 chunk에서 504
+    db = _FakeDb()
+    context = _TaggingContext()
+
+    with pytest.raises(Failure, match="geo 불가") as caught:
+        await _run(records, db, geocoder=cast(Any, _Geo504(126.9 + 3 / 100)), context=context)
+
+    assert caught.value.allow_retries is False, "5분 뒤 step 재시도는 같은 장애에 또 닿는다"
+    assert set(db.current) == {license_source_entity_id(r) for r in records[:3]}
+    assert len(db.commits) == 1, "504를 받은 chunk는 commit하지 않는다"
+    assert context.tagged[MOIS_LOAD_OUTCOME_TAG] == chunked.MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE
+    assert context.tagged[chunked.MOIS_LOAD_CONVERTED_TAG] == "3"
+    assert context.tagged[chunked.MOIS_LOAD_RECORDS_SEEN_TAG] == "3", "멈춘 자리 = 지나간 행 수"
+    assert not context.tagged[chunked.MOIS_LOAD_GEOCODE_DEGRADED_TAG]
+    assert db.markers == {}, "geo 정지 run은 빈 답 표식을 쓰지 않는다"
+
+    # 다음 run(geo 회복)은 commit된 chunk를 건너뛰고 끝까지 간다.
+    second = await _run(records, db, geocoder=_Geocoder())
+    assert second.complete
+    assert second.records_unchanged == 3
+    assert set(db.current) == {license_source_entity_id(r) for r in records}
+
+
+async def test_a_geo_4xx_or_contract_error_still_fails_the_run_as_before() -> None:
+    """다시 보내도 같은 오류는 geo 정지가 아니다 — 이어 달리기가 같은 실패를 되풀이하지 않는다."""
+    from kortravelmap.core.exceptions import GeoRequestError
+
+    context = _TaggingContext()
+    with pytest.raises(GeoRequestError):
+        await _run(
+            _lon_records(4), _FakeDb(),
+            geocoder=cast(Any, _Geo504(126.9, unavailable=False)), context=context,
+        )
+    # 시작 때 쓴 "running"이 남는다 — 옛 geo_unavailable이 아니므로 sensor는 잇지 않는다.
+    assert context.tagged[MOIS_LOAD_OUTCOME_TAG] == chunked.MOIS_LOAD_OUTCOME_RUNNING
+
+
+async def test_a_step_retry_overwrites_a_stale_geo_unavailable_outcome() -> None:
+    context = _TaggingContext()
+    context.tagged[MOIS_LOAD_OUTCOME_TAG] = chunked.MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE
+    context.tagged[chunked.MOIS_LOAD_GEOCODE_DEGRADED_TAG] = "bakeries"
+
+    class _Boom(Exception):
+        pass
+
+    async def explode(records: list[Any], **kwargs: Any) -> list[FeatureBundle]:
+        raise _Boom
+
+    with pytest.raises(_Boom):
+        await _run(_lon_records(2), _FakeDb(), geocoder=_Geocoder(), converted=cast(Any, explode),
+                   context=context)
+    assert context.tagged[MOIS_LOAD_OUTCOME_TAG] == chunked.MOIS_LOAD_OUTCOME_RUNNING
+    assert not context.tagged[chunked.MOIS_LOAD_GEOCODE_DEGRADED_TAG]
+    decision = mois_load_continuation_decision(
+        _Run(DagsterRunStatus.FAILURE, dict(context.tagged)), ended_at=0.0, now=1e9
+    )
+    assert isinstance(decision, SkipReason)
+
+
+async def test_outage_probe_failure_is_a_geo_stop_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(chunked, "MOIS_LOAD_CHUNK_SIZE", 30)
+    records = [
+        _Record(service_slug="bakeries", mng_no=f"b-{i:03d}", lon=126.9 + i / 1000, lat=37.5)
+        for i in range(25)
+    ]
+    context = _TaggingContext()
+    with pytest.raises(Failure, match="probe") as caught:
+        await _run(
+            records, _FakeDb(), geocoder=_Geocoder(always_empty=True),
+            strict_address="drop", context=context,
+        )
+    assert caught.value.allow_retries is False
+    assert context.tagged[MOIS_LOAD_OUTCOME_TAG] == chunked.MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE
+
+
+def test_geo_unavailable_settings_bound_the_retry_window() -> None:
+    window = chunked.GEO_UNAVAILABLE_RETRY_LIMIT * chunked.GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS
+    # geo 재기동·과부하(수 분~1시간)는 넘기고, 반나절 넘게 붉은 run을 쌓지 않는다.
+    assert 3_600 <= window <= 6 * 3_600
+
+
+def _geo_stopped(**tags: str) -> _Run:
+    return _Run(
+        DagsterRunStatus.FAILURE,
+        {MOIS_LOAD_OUTCOME_TAG: chunked.MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE, **tags},
+        run_id="run-geo",
+        run_config={"resources": {"mois_load_plan": {"config": {"service_slugs": []}}}},
+    )
+
+
+def test_continuation_resumes_a_geo_stopped_run_after_the_cooldown() -> None:
+    cooldown = chunked.GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS
+    run = _geo_stopped(**{chunked.MOIS_LOAD_CONVERTED_TAG: "1200"})
+
+    waiting = mois_load_continuation_decision(run, ended_at=1_000.0, now=1_000.0 + cooldown - 1)
+    assert isinstance(waiting, SkipReason)
+
+    decision = mois_load_continuation_decision(run, ended_at=1_000.0, now=1_000.0 + cooldown)
+    assert isinstance(decision, RunRequest)
+    assert decision.run_key == "mois-continue:run-geo"
+    assert decision.run_config == run.run_config
+    assert decision.tags[chunked.MOIS_LOAD_GEO_RETRY_STREAK_TAG] == "1"
+    assert decision.tags["kor_travel_map.trigger_kind"] == "sensor"
+
+
+def test_continuation_counts_geo_stops_at_the_same_place_and_hands_over_at_the_limit() -> None:
+    limit = chunked.GEO_UNAVAILABLE_RETRY_LIMIT
+    late = {"ended_at": 0.0, "now": 1e9}
+    seen, streak, position = (
+        chunked.MOIS_LOAD_RECORDS_SEEN_TAG,
+        chunked.MOIS_LOAD_GEO_RETRY_STREAK_TAG,
+        chunked.MOIS_LOAD_GEO_RETRY_POSITION_TAG,
+    )
+
+    # 사슬의 첫 geo 정지 — 자리 tag가 없다. 다음 run은 이 자리를 들고 간다.
+    first = mois_load_continuation_decision(_geo_stopped(**{seen: "5000"}), **late)
+    assert isinstance(first, RunRequest)
+    assert first.tags[streak] == "1"
+    assert first.tags[position] == "5000"
+
+    # 같은 자리에서 또 멈췄다 — 변환 행 수가 0보다 커도(매 run 다시 변환되는 무효·빈 답 행)
+    # 전진이 아니다.
+    same = _geo_stopped(**{
+        seen: "5000", position: "5000", streak: str(limit - 1),
+        chunked.MOIS_LOAD_CONVERTED_TAG: "37",
+    })
+    below = mois_load_continuation_decision(same, **late)
+    assert isinstance(below, RunRequest)
+    assert below.tags[streak] == str(limit)
+
+    at_limit = mois_load_continuation_decision(
+        _geo_stopped(**{seen: "5000", position: "5000", streak: str(limit)}), **late
+    )
+    assert isinstance(at_limit, SkipReason)
+
+    # 더 뒤에서 멈췄으면 연속 횟수가 다시 1이다 — 흔들리는 geo에서도 적재는 나아간다.
+    progressed = mois_load_continuation_decision(
+        _geo_stopped(**{seen: "9000", position: "5000", streak: str(limit)}), **late
+    )
+    assert isinstance(progressed, RunRequest)
+    assert progressed.tags[streak] == "1"
+    assert progressed.tags[position] == "9000"
+
+
+@pytest.mark.parametrize(
+    ("ended_at", "now"), [(None, 1e9), (0.0, None), (None, None)], ids=["end", "now", "both"]
+)
+def test_continuation_does_not_resume_a_geo_stop_without_a_clock(
+    ended_at: float | None, now: float | None
+) -> None:
+    run = _geo_stopped(**{chunked.MOIS_LOAD_CONVERTED_TAG: "5"})
+    assert isinstance(
+        mois_load_continuation_decision(run, ended_at=ended_at, now=now), SkipReason
+    )
+
+
+def test_continuation_never_resumes_other_failures_even_with_a_clock() -> None:
+    plain_failure = _Run(DagsterRunStatus.FAILURE, {}, run_id="run-x")
+    canceled_geo = _Run(
+        DagsterRunStatus.CANCELED,
+        {MOIS_LOAD_OUTCOME_TAG: chunked.MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE},
+    )
+    for run in (plain_failure, canceled_geo):
+        assert isinstance(
+            mois_load_continuation_decision(run, ended_at=0.0, now=1e9), SkipReason
+        )
+
+
+def test_continuation_sensor_reads_the_end_time_of_a_geo_stopped_run() -> None:
+    from dagster import build_sensor_context
+
+    from kortravelmap.dagster.mois_chunked_load import mois_load_continuation_sensor
+
+    stopped = _geo_stopped(**{chunked.MOIS_LOAD_CONVERTED_TAG: "10"})
+
+    class _Instance:
+        def __init__(self, end_time: float) -> None:
+            self.end_time = end_time
+
+        def get_runs(self, *, filters: Any, limit: int) -> list[_Run]:
+            del limit
+            return [] if filters.statuses else [stopped]
+
+        def get_run_record_by_id(self, run_id: str) -> Any:
+            assert run_id == stopped.run_id
+            return SimpleNamespace(end_time=self.end_time)
+
+    def _tick(end_time: float) -> object:
+        context = build_sensor_context()
+        object.__setattr__(context, "_instance", _Instance(end_time))
+        return mois_load_continuation_sensor._raw_fn(context)  # noqa: SLF001
+
+    import time as _time
+
+    assert isinstance(_tick(_time.time()), SkipReason), "방금 끝난 geo 정지 run은 기다린다"
+    resumed = _tick(_time.time() - chunked.GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS - 60)
+    assert isinstance(resumed, RunRequest)
+    assert resumed.run_key == "mois-continue:run-geo"
+
+
+def _priority_settings(*slugs: str) -> KorTravelMapSettings:
+    return KorTravelMapSettings.model_construct(
+        mois_source_db_path=None, mois_geocode_concurrency=2,
+        mois_load_run_budget_seconds=14_400, mois_load_priority_slugs=slugs,
+    )
+
+
+def test_priority_setting_moves_named_slugs_first_and_rejects_typos() -> None:
+    settings = _priority_settings("general_restaurants", "golf_courses")
+    plan = resolve_mois_load_plan(settings)
+    assert plan.service_slugs[:3] == ("general_restaurants", "golf_courses", "lodgings")
+    assert set(plan.service_slugs) == PROMOTED_SERVICE_SLUGS
+    assert plan.full_coverage
+
+    # 우선 업종은 선택을 넓히지 않는다 — 고른 업종 안에서만 앞에 선다.
+    subset = resolve_mois_load_plan(settings, ["bakeries", "golf_courses", "lodgings"])
+    assert subset.service_slugs == ("golf_courses", "lodgings", "bakeries")
+
+    for bad in (("lodging",), ("lodgings", "lodgings"), ("",)):
+        with pytest.raises(ValueError, match="우선 업종"):
+            resolve_mois_load_plan(_priority_settings(*bad))
+    # 공백만 걷는다 — settings는 API·CLI에서도 만들어지므로 MOIS 값으로 실패하지 않는다.
+    stripped = KorTravelMapSettings(mois_load_priority_slugs=(" lodgings",))
+    assert stripped.mois_load_priority_slugs == ("lodgings",)
+
+
+@pytest.mark.parametrize(
+    "priority",
+    [
+        ("tourist_accommodations",),
+        ("tourism_businesses", "lodgings"),
+        ("public_baths",),
+        ("rest_cafes", "performance_halls"),
+    ],
+)
+def test_priority_cannot_invert_the_lodging_dedup_order(priority: tuple[str, ...]) -> None:
+    """가려질 행이 이긴 쪽보다 먼저 적재되면 같은 호텔이 잠시 두 Feature가 된다(적대 리뷰)."""
+    with pytest.raises(ValueError, match="중복 흡수 순서"):
+        resolve_mois_load_plan(_priority_settings(*priority))
+    # 가족을 순서대로 통째로 앞에 두는 것은 된다.
+    plan = resolve_mois_load_plan(
+        _priority_settings(
+            "lodgings", "tourist_accommodations", "tourism_businesses", "public_baths"
+        )
+    )
+    assert plan.service_slugs[:4] == (
+        "lodgings", "tourist_accommodations", "tourism_businesses", "public_baths",
+    )

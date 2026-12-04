@@ -244,3 +244,68 @@ async def test_refresh_reads_event_occurrence_before_scoring(
     assert len(rows) == 2
     assert all(row.kind == "event" and row.detail is not None for row in rows)
     assert find_sibling_candidates(rows) == []
+
+
+async def test_refresh_and_rescore_reads_carry_region_names_for_prefix_rule(
+    migrated_session: AsyncSession,
+) -> None:
+    """refresh 읽기와 재채점 읽기가 둘 다 주소의 시도·시군구 이름을 싣는다(T-DEDUP-MEDIA-HERITAGE).
+
+    지역명 접두 규칙(``core.dedup.place_name_keys``)은 그 두 이름으로만 판정한다. 한쪽 읽기가
+    이름을 빠뜨리면 refresh가 올린 "도산서원" ↔ "안동 도산서원" 행을 재채점이 미달로 바꾼다.
+    """
+    from kortravelmap.core.dedup import (
+        SAME_NAME_REGION_PREFIX_REASON,
+        DedupAdmissionRule,
+        place_name_keys,
+        reassess_queued_pair,
+    )
+    from kortravelmap.infra.dedup_repo import list_stale_dedup_reviews
+
+    for feature_id, label, name, lon in (
+        (_F_A, "region-media", "도산서원", 128.843597),
+        (_F_B, "region-heritage", "안동 도산서원", 128.840297),
+    ):
+        await _seed_feature(
+            migrated_session, feature_id=feature_id, label=label,
+            updated_at=_T2, coord_precision_digits=6,
+        )
+        await migrated_session.execute(
+            text(
+                "UPDATE feature.features SET name = :name, "
+                "coord = x_extension.ST_SetSRID(x_extension.ST_MakePoint("
+                "  :lon, 36.7275), 4326), "
+                "address = jsonb_build_object('sido_name', '경상북도', 'sigungu_name', '안동시') "
+                "WHERE feature_id = CAST(:id AS uuid)"
+            ),
+            {"name": name, "lon": lon, "id": feature_id},
+        )
+    rows = await list_dedup_refresh_features(
+        migrated_session, DedupRefreshScope(provider=_PROVIDER, dataset_key=_DATASET)
+    )
+    by_id = {row.feature_id: row for row in rows}
+    assert by_id[_F_B].address.sigungu_name == "안동시"
+    assert "도산서원" in place_name_keys(by_id[_F_B])
+
+    await migrated_session.execute(
+        text(
+            "INSERT INTO ops.dedup_review_queue "
+            "(feature_id_a, feature_id_b, total_score, name_score, spatial_score, "
+            " category_score, status, decision_reason, match_rule, max_distance_m, "
+            " include_auto_merge) "
+            "VALUES (CAST(:a AS uuid), CAST(:b AS uuid), 40, 80, 0, 100, 'pending', "
+            " :reason, 'same_name', 1000, true)"
+        ),
+        {"a": _F_A, "b": _F_B, "reason": SAME_NAME_REGION_PREFIX_REASON},
+    )
+    [stale] = await list_stale_dedup_reviews(
+        migrated_session, scored_before=datetime(2100, 1, 1, tzinfo=UTC),
+        after_review_id=None, limit=10,
+    )
+    assert stale.feature_b.address.sido_name == "경상북도"
+    verdict = reassess_queued_pair(
+        stale.feature_a, stale.feature_b,
+        rule=DedupAdmissionRule(match="same_name", max_distance_m=1000),
+    )
+    assert verdict.verdict == "eligible"
+    assert verdict.decision_reason == SAME_NAME_REGION_PREFIX_REASON

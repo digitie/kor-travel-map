@@ -17,7 +17,8 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
 from kortravelmap.core.events import compare_event_occurrences
@@ -35,6 +36,9 @@ from kortravelmap.core.scoring import (
     score_pair,
     spatial_similarity,
 )
+from kortravelmap.core.search_region import category_name_words, region_name_tokens
+from kortravelmap.core.theme_attach import GENERIC_PLACE_NAMES
+from kortravelmap.dto.address import Address
 
 if TYPE_CHECKING:
     from kortravelmap.dto.coordinate import Coordinate
@@ -45,7 +49,9 @@ __all__ = [
     "DEDUP_SCORE_REGRESSION_POINTS",
     "ROUTE_OVERLAP_REASON_PREFIX",
     "ROUTE_OVERLAP_RULE",
+    "REGION_PREFIX_MIN_REST",
     "SAME_NAME_REASON",
+    "SAME_NAME_REGION_PREFIX_REASON",
     "DedupAdmissionRule",
     "DedupInput",
     "DedupCandidate",
@@ -56,7 +62,9 @@ __all__ = [
     "DedupRuleVerdict",
     "find_dedup_candidates",
     "find_sibling_candidates",
+    "place_name_keys",
     "reassess_queued_pair",
+    "region_address",
     "route_overlap_candidate",
 ]
 
@@ -67,6 +75,14 @@ DEDUP_SCORE_REGRESSION_POINTS: Final[float] = 10.0
 SAME_NAME_REASON: Final[str] = f"{DedupDecision.MANUAL_REVIEW}:same_name"
 """점수가 모자라도 정규화 이름이 같아 올린 후보의 ``decision_reason``(#1468)."""
 
+SAME_NAME_REGION_PREFIX_REASON: Final[str] = f"{SAME_NAME_REASON}_region_prefix"
+"""정규화 이름은 다르고 **자기 지역명 접두를 뗀 이름**이 같아 올린 후보의 ``decision_reason``
+(T-DEDUP-MEDIA-HERITAGE — "도산서원" ↔ "안동 도산서원"). 규칙은 :func:`place_name_keys`."""
+
+REGION_PREFIX_MIN_REST: Final[int] = 2
+"""지역명 접두를 뗀 뒤 남아야 하는 최소 글자 수 — "안동역"의 "역", "중구청"의 "청"처럼 한 글자만
+남는 이름은 떼지 않는다(``core.search_region``의 접미사 규칙과 같은 두 글자 문턱)."""
+
 ROUTE_OVERLAP_REASON_PREFIX: Final[str] = f"{DedupDecision.MANUAL_REVIEW}:route_overlap="
 """선형 겹침으로 올린 후보의 ``decision_reason`` 접두어 — 뒤에 겹침 비율이 붙는다(#1468)."""
 
@@ -74,9 +90,11 @@ DedupMatch = Literal["score", "same_name", "score_or_same_name"]
 """점 후보의 판정 방식(#1468).
 
 - ``score`` — ADR-016 점수가 ``THRESHOLD_MANUAL`` 이상인 쌍(기존 동작).
-- ``same_name`` — 정규화 이름(``normalize_kr_place_name``)이 같은 쌍만. 점수와 무관하게
-  최소 ``manual_review``로 올린다(예: 같은 이름의 휴양림·수목원 — 범주가 달라 점수 상한이
-  0.80이고 28 m 밖이면 0.65에 못 미친다).
+- ``same_name`` — 이름 키(:func:`place_name_keys` — 정규화 이름, 그리고 Feature 자기 주소의
+  시도·시군구 이름 접두를 뗀 이름)가 하나라도 같은 쌍만. 점수와 무관하게 최소 ``manual_review``로
+  올린다(예: 같은 이름의 휴양림·수목원 — 범주가 달라 점수 상한이 0.80이고 28 m 밖이면 0.65에
+  못 미친다). 이 규칙은 큐에 올릴 뿐 점수(``score_pair``)를 바꾸지 않는다 — 접두를 떼서 같아진
+  쌍이 자동 병합 밴드로 가지 않고, 기존 큐 점수·F7 회귀 감시도 그대로다.
 - ``score_or_same_name`` — 둘 중 하나라도 맞으면.
 """
 
@@ -119,6 +137,11 @@ class DedupInput(Protocol):
     @property
     def detail(self) -> object: ...
 
+    @property
+    def address(self) -> Address:
+        """주소 — 이름 비교의 지역명 접두 규칙이 ``sido_name``·``sigungu_name``만 본다."""
+        ...
+
 
 @dataclass(frozen=True)
 class DedupCandidate:
@@ -154,6 +177,7 @@ class DedupPoint:
     category: str
     kind: str
     detail: object = None
+    address: Address = field(default_factory=Address)
 
 
 def route_overlap_candidate(
@@ -290,9 +314,90 @@ class _CoordGrid:
                         yield item
 
 
-def _same_name(a: DedupInput, b: DedupInput) -> bool:
+@lru_cache(maxsize=262_144)
+def _name_keys(name: str, sido_name: str | None, sigungu_name: str | None) -> frozenset[str]:
+    norm = normalize_kr_place_name(name)
+    if not norm:
+        return frozenset()
+    prefixes = {
+        key
+        for key in (normalize_kr_place_name(t) for t in region_name_tokens(sido_name, sigungu_name))
+        if key
+    }
+    generic = _generic_remainders()
+    keys = {norm}
+    frontier = [norm]
+    while frontier:
+        current = frontier.pop()
+        for prefix in prefixes:
+            if not current.startswith(prefix):
+                continue
+            rest = current[len(prefix) :]
+            if (
+                len(rest) < REGION_PREFIX_MIN_REST
+                or rest in generic
+                # 지역 낱말이 이어지는 자리에서 자르지 않는다 — "안동시청"을 "안동" + "시청"으로,
+                # "강남구청"을 "강남" + "구청"으로 떼면 시설 종류만 남는다.
+                or (prefix + rest[0] in prefixes and len(rest) - 1 < REGION_PREFIX_MIN_REST)
+            ):
+                continue
+            if rest not in keys:
+                keys.add(rest)
+                frontier.append(rest)
+    return frozenset(keys)
+
+
+@lru_cache(maxsize=1)
+def _generic_remainders() -> frozenset[str]:
+    """접두를 떼고 이것만 남으면 떼지 않는 일반 낱말 — 분류 이름과 붙임 엔진의 일반명.
+
+    "경기도박물관"·"용인시박물관"이 모두 "박물관"이 되어 같은 이름으로 묶이지 않게 한다. 표는 새로
+    만들지 않는다: 분류 체계 이름(``core.search_region.category_name_words``)과 ADR-121 붙임 규칙의
+    일반명(``core.theme_attach.GENERIC_PLACE_NAMES``)이다.
+    """
+    words = {*category_name_words(), *GENERIC_PLACE_NAMES}
+    return frozenset(key for key in (normalize_kr_place_name(w) for w in words) if key)
+
+
+def region_address(sido_name: str | None, sigungu_name: str | None) -> Address:
+    """DB 행의 시도·시군구 이름 → dedup 입력 ``address``(그 두 칸만 채운다).
+
+    refresh 읽기(``infra.dedup_refresh_repo``)와 재채점 읽기(``infra.dedup_repo``)가 같은 모양을
+    만든다 — 재채점이 refresh와 같은 이름 키로 판정하게.
+    """
+    return Address(sido_name=sido_name or None, sigungu_name=sigungu_name or None)
+
+
+def place_name_keys(item: DedupInput) -> frozenset[str]:
+    """같은 이름 판정에 쓰는 이름 키 — 정규화 이름과, 자기 지역명 접두를 뗀 이름들.
+
+    지역명 접두는 **그 Feature 주소의** 시도·시군구 이름에서 나온 토큰
+    (``core.search_region.region_name_tokens`` — 검색 지역 해석과 같은 표)만 뗀다. "안동 도산서원"은
+    안동시에 있을 때만 "도산서원" 키를 얻고, 영주시에 있는 "안동 도산서원"은 얻지 못한다. 공백 없는
+    "영주소수서원"도 정규화 뒤 앞부분 비교라 같다. 접두가 여럿이면("경북 안동 도산서원") 차례로
+    뗀다. 떼지 않는 경우: 남는 이름이 :data:`REGION_PREFIX_MIN_REST` 글자보다 짧을 때("안동역"),
+    분류 이름·일반명 하나뿐일 때("경기도박물관" → "박물관"), 지역 낱말의 접미사 뒤에 한 글자만 남을
+    때("안동시청"을 "안동" + "시청"으로). 주소에 시도·시군구 이름이 없으면 정규화 이름 하나뿐이다
+    (종전 규칙).
+    """
+    address = item.address
+    return _name_keys(item.name, address.sido_name, address.sigungu_name)
+
+
+def _same_name(a: DedupInput, b: DedupInput) -> str | None:
+    """같은 이름이면 큐에 남길 ``decision_reason``, 아니면 ``None``.
+
+    정규화 이름이 같으면 :data:`SAME_NAME_REASON`, 그것은 다르고 지역명 접두를 뗀 키가 겹치면
+    :data:`SAME_NAME_REGION_PREFIX_REASON` — 검토자가 어느 규칙으로 올랐는지 본다.
+    """
     norm_a = normalize_kr_place_name(a.name)
-    return bool(norm_a) and norm_a == normalize_kr_place_name(b.name)
+    if not norm_a:
+        return None
+    if norm_a == normalize_kr_place_name(b.name):
+        return SAME_NAME_REASON
+    if place_name_keys(a) & place_name_keys(b):
+        return SAME_NAME_REGION_PREFIX_REASON
+    return None
 
 
 def _score_candidate(
@@ -313,7 +418,8 @@ def _score_candidate(
     occurrence = compare_event_occurrences(a.detail, b.detail) if a.kind == "event" else "same"
     if occurrence == "different":
         return None
-    same_name = match != "score" and _same_name(a, b)
+    same_name_reason = _same_name(a, b) if match != "score" else None
+    same_name = same_name_reason is not None
     if match == "same_name" and not same_name:
         return None
     if not same_name:
@@ -336,10 +442,16 @@ def _score_candidate(
     decision = classify_decision(score)
     reason: str | None = None
     if decision == DedupDecision.KEEP_SEPARATE:
-        if not same_name:
+        if same_name_reason is None:
             return None
         decision = DedupDecision.MANUAL_REVIEW
-        reason = SAME_NAME_REASON
+        reason = same_name_reason
+    elif same_name_reason == SAME_NAME_REGION_PREFIX_REASON and match == "same_name":
+        # 접두를 떼서 같아진 이름으로만 들어온 쌍은 큐에 올릴 뿐이다(소유자 결정) — 같은 범주의
+        # 가까운 쌍("기장 중앙공원" ↔ "중앙공원" 0 m)이 점수로 자동 병합 밴드여도 수동 검토로 둔다.
+        # ``score_or_same_name``에서 점수가 문턱을 넘은 쌍은 점수 규칙이 올린 것이라 그대로다.
+        decision = DedupDecision.MANUAL_REVIEW
+        reason = same_name_reason
     if decision == DedupDecision.AUTO_MERGE and occurrence == "unknown":
         decision = DedupDecision.MANUAL_REVIEW
     if decision == DedupDecision.AUTO_MERGE and not include_auto_merge:

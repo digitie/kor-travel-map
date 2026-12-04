@@ -1988,6 +1988,18 @@ run이 호출마다 10 s를 소모한다. 규모 S.
   순서(stream 끝 → session → 쓰기 → seal → commit). 통합(n150): 받기가 멈춘 동안 다른 연결이 fence를 2초 안에 잡고, 그
   연결이 쥐는 동안 쓰기는 기다리고, 결과 seal = commit된 image의 seal, 큐 경로 결합 client도 받는 동안 fence가 비어 있다.
   (4) 변이 검사(spool을 빼면 통합·단위가 빨개진다). (5) 적대 리뷰 설계 1회·코드 2회.
+- 3안(2026-12-04, 설계 `snapshot-load-spool-then-write.md` 개정 2026-12-04 — 결정 6 뒤집기): 단건 대기가 55P03으로 끝나면
+  받아 둔 입력으로 쓰기 transaction만 다시 연다. 해제 조건: [ ] (1) 무장한 대기 문장의 55P03만 다시 연다(표식), 큐 결합
+  client·대기 끔·다른 오류는 한 번. [ ] (2) 총 예산 설정값(기본 3,600초, env `…_LOCK_WAIT_TOTAL_SECONDS`)·마지막 대기 절삭·
+  jitter backoff. [ ] (3) 단위·통합(실제 PG: holder가 단건 대기보다 오래 쥐어도 예산 적재는 성공, 예산 0은 55P03)·변이.
+  [ ] (4) 적대 코드 리뷰 2회. [ ] (5) 배포 뒤 다음 등산로 대량 은퇴 run(또는 겹친 적재)에서 "다시 연다" 로그와 성공을 journal에 남긴다.
+- 닫기: 3안 머지·배포 뒤 1주 Dagster 적재 FAILURE 중 fence 대기(55P03 `feature-curation-write`) 원인 집계를 journal에 남긴다
+  (2026-12-01 journal의 조건).
+
+## T-DAGSTER-CLIENT-LOGGERS
+
+- [ ] Manager의 Map Dagster `dagster.yaml` `python_logs.managed_python_loggers`에 `kortravelmap.client`·`kortravelmap.infra`
+  (필요한 최소 하위)가 들어가 배포됐고, 적재 run 하나의 event log에서 client WARNING(예: 잠금 대기 실패)이 보임을 확인했다.
 
 ## T-STATE-01
 
@@ -2152,8 +2164,10 @@ MCST `media_famous_place`와 국가유산이 같은 장소를 두 Feature로 낸
 "영주소수서원" ↔ "영주 소수서원".
 
 - [ ] 두 쌍이 dedup 후보(검토 큐)에 오르는지 확인하고, 오르지 않으면 원인(거리 문턱·이름 정규화·분류 조합)을 고친다.
-- [ ] 지역명 접두("안동 ", "영주")를 뗀 이름 일치를 이름 점수에 반영할지 결정하고 근거를 적는다.
-- [ ] 회귀 테스트가 두 쌍을 고정한다.
+  (2026-12-04 원인 확인·수정 — scope 쌍 없음·범주 0·지역명 접두. 배포 뒤 refresh에서 두 쌍 `pending` 확인이 남았다.)
+- [x] 지역명 접두("안동 ", "영주")를 뗀 이름 일치를 이름 점수에 반영할지 결정하고 근거를 적는다.
+  (점수는 바꾸지 않고 같은 이름 규칙의 이름 키에만 — 자기 주소 시도·시군구일 때만, 큐에만. data-model §9.2.)
+- [x] 회귀 테스트가 두 쌍을 고정한다(`tests/unit/test_core_dedup_region_prefix.py`).
 
 ## T-TRANSPORT-PLACES
 
@@ -2170,10 +2184,13 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 2026-11-09 읽기 전용 감사: MOIS bulk가 42종 중 12종(영업중 98만 행 중 13만)만 적재했다 — 4시간 run이
 `budget_exhausted`로 끝나고 이어 달리기 sensor가 STOPPED, 업종은 `sorted()` 순이라 숙박이 일반음식점 뒤였다.
 
-- [ ] 구현 PR 머지(업종 우선순위·상호 정규화+442 별칭·업태 분류·숙박 계열 중복 흡수·좌표 정지오코딩).
-- [ ] 배포 뒤 숙박 업종만 수동 적재(preflight PASS), 감사 예시 호텔이 통칭으로 숙박 분류·중복 없이 검색된다.
-- [ ] MCST `01000000` 같은 호텔은 dedup 검토 큐에서 MOIS를 master로 병합한다.
-- [ ] 이어 달리기 sensor를 켜고 전 업종 완료 run(봉인)까지 진행을 본다.
+- [x] 구현 PR 머지(업종 우선순위·상호 정규화+442 별칭·업태 분류·숙박 계열 중복 흡수·좌표 정지오코딩) — #1466(2026-11-09).
+- [ ] geo 일시 장애로 멈춘 사슬을 sensor가 잇는다·업종 우선순위 설정 — #1615 머지·배포.
+- [ ] 배포 뒤 숙박 업종만 수동 적재(preflight PASS), 감사 예시 호텔이 통칭으로 숙박 분류·중복 없이 검색된다. (적재는 11-10~11
+  run `da4ff7c8`→`50e03fe5`로 끝남, 별칭 8개 → active MOIS 숙박 하나씩 DB 확인 2026-12-04. 공개 검색 smoke 남음 — 공개 키 0행.)
+- [ ] MCST `01000000` 같은 호텔은 dedup 검토 큐에서 MOIS를 master로 병합한다(2026-12-04 pending 68·병합 0).
+- [ ] 이어 달리기 sensor를 켜고 전 업종 완료 run(봉인)까지 진행을 본다(RUNNING, 12-02 geo 504로 멈춤 — runbook §4).
+  절차 [`runbooks/mois-lodging-first.md`](runbooks/mois-lodging-first.md).
 
 ## T-KNPS-DATA-GAPS
 
