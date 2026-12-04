@@ -99,8 +99,8 @@ _DEDUP_REFRESH_CONFIG_SCHEMA: Final[dict[str, object]] = {
         description=(
             "cross-provider dedup scope pair 목록. 각 항목은 "
             "{left:{provider,dataset_key?}, right:{provider,dataset_key?}, max_distance_m?, "
-            "match?: score|same_name|score_or_same_name|route_overlap, buffer_m?, "
-            "min_overlap_ratio?}."
+            "match?: score|same_name|score_or_same_name|score_or_proximity|route_overlap, "
+            "buffer_m?, min_overlap_ratio?}."
         ),
     ),
     "sibling_scopes": Field(
@@ -585,7 +585,16 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
     _tourapi_pair(_TOURAPI_HERITAGE, {"provider": "python-krheritage-api"}),
     _tourapi_pair(_TOURAPI_NATURE, {"provider": "python-knps-api"}),
     _tourapi_pair(_TOURAPI_FOREST, {"provider": "python-krforest-api"}),
-    _tourapi_pair(_TOURAPI_BEACH, {"provider": "python-khoa-api"}),
+    # 해수욕장(ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP): 해양수산부와 TourAPI가 같은 해수욕장을
+    # 다른 이름으로 싣는다("경포해수욕장" ↔ "경포해변" — 이름 점수로 문턱 밑). 점수 규칙은 종전처럼
+    # 전수 비교(탐색 반경 없음 — 긴 해변은 대표점이 0.5~1.8 km 갈린다)이고, 그에 더해 같은 범주·근접
+    # 반경(``core.dedup.PROXIMITY_RADIUS_M`` 600 m) 안의 상호 최근접이고 다른 후보가 없는 짝을
+    # 이름과 무관하게 검토 큐에 올린다(``score_or_proximity`` — 점수를 바꾸지 않고 자동 병합
+    # 밴드로 올리지 않는다).
+    {
+        **_tourapi_pair(_TOURAPI_BEACH, {"provider": "python-khoa-api"}),
+        "match": "score_or_proximity",
+    },
     _tourapi_pair(
         _TOURAPI_STANDARD_ATTRACTION_OVERLAP,
         {"provider": "data.go.kr-standard", "dataset_key": "datagokr_tourist_attractions"},
@@ -1374,7 +1383,8 @@ def _pair_rule(pair: Mapping[str, object]) -> tuple[str, dict[str, Any]]:
     if pair.get("max_distance_m") is not None:
         options["max_distance_m"] = _positive_float(pair.get("max_distance_m"), "max_distance_m")
     if match != "score":
-        if "max_distance_m" not in options:
+        # 근접 규칙의 반경은 core 상수(PROXIMITY_RADIUS_M)라 탐색 반경은 선택이다.
+        if "max_distance_m" not in options and match != "score_or_proximity":
             raise ValueError(f"pair.match={match!r}에는 max_distance_m이 필요함")
         options["match"] = match
     return match, options
@@ -1389,8 +1399,8 @@ def _sibling_rule(scope: Mapping[str, object]) -> tuple[str, dict[str, Any]]:
     """
     rule = {key: scope[key] for key in ("match", "max_distance_m") if key in scope}
     match, options = _pair_rule(rule)
-    if match == "route_overlap":
-        raise ValueError("sibling scope에는 route_overlap을 쓸 수 없음")
+    if match in ("route_overlap", "score_or_proximity"):
+        raise ValueError(f"sibling scope에는 {match}을 쓸 수 없음")
     return match, options
 
 

@@ -1,3 +1,6 @@
+## 2026-12-04 — 해수욕장 근접 dedup 규칙(#1626)
+
+- `score_or_proximity`(600 m·상호 최근접), alembic 472(main 471 뒤 재번호). 근거·수치는 `etl/mof-beach-visitor-info.md` 결정 4 후속.
 ## 2026-12-04 — schedule 기본 상태를 코드 정본으로: prod에서 켠 48개 기본 RUNNING, 회전은 reset(T-DAGSTER-FREEZE-ROTATION-RESET)
 
 - 근거(n150 읽기 전용, Dagster GraphQL·preflight PASS): Map location instigator 68개 — RUNNING 61(전부 `canReset` true,

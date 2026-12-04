@@ -1,3 +1,8 @@
+## 2026-12-04 — 해수욕장 이름 갈리는 쌍 근접 규칙(브랜치 `feat/beach-dedup-proximity`, PR #1626 draft — 머지 금지)
+
+- `T-BEACH-MERGE-OWNERSHIP` 넷째 항목: dedup 진입 규칙 `score_or_proximity`(근접 600 m 상수·상호 최근접, 점수는 전수 비교),
+  alembic `472_dedup_proximity_rule`(#1617의 471 뒤로 재번호). journal 같은 날. 다음: CI green → 소유자 머지 → **PinVi admin
+  exact 재vendor**(`match_rule` enum 추가, 회전보다 먼저) → 배포 뒤 acceptance 넷째 항목 수 기록.
 ## 2026-12-04 — schedule 기본 상태 코드 정본화·회전 reset(T-DAGSTER-FREEZE-ROTATION-RESET, 브랜치 `feat/schedule-default-running`, PR #1631 — 리뷰 2인 승인·반영 뒤 머지)
 
 - prod에서 켠 schedule 48개를 `schedule_defaults.RUNNING_BY_DEFAULT_SCHEDULES`로 기본 RUNNING. `dagster-freeze.py` unfreeze는

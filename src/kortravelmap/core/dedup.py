@@ -47,6 +47,8 @@ __all__ = [
     "DEDUP_MATCH_MODES",
     "DEDUP_RULE_NAMES",
     "DEDUP_SCORE_REGRESSION_POINTS",
+    "PROXIMITY_RADIUS_M",
+    "PROXIMITY_REASON_PREFIX",
     "ROUTE_OVERLAP_REASON_PREFIX",
     "ROUTE_OVERLAP_RULE",
     "REGION_PREFIX_MIN_REST",
@@ -86,7 +88,20 @@ REGION_PREFIX_MIN_REST: Final[int] = 2
 ROUTE_OVERLAP_REASON_PREFIX: Final[str] = f"{DedupDecision.MANUAL_REVIEW}:route_overlap="
 """선형 겹침으로 올린 후보의 ``decision_reason`` 접두어 — 뒤에 겹침 비율이 붙는다(#1468)."""
 
-DedupMatch = Literal["score", "same_name", "score_or_same_name"]
+PROXIMITY_REASON_PREFIX: Final[str] = f"{DedupDecision.MANUAL_REVIEW}:proximity="
+"""점수가 모자라도 같은 범주·근접 반경 안이라 올린 후보의 ``decision_reason`` 접두어 — 뒤에
+거리(m)가 붙는다(``score_or_proximity``, ADR-129 결정 4 후속 — 해수욕장 "원천명+해변" 짝)."""
+
+PROXIMITY_RADIUS_M: Final[float] = 600.0
+"""``score_or_proximity``의 근접 반경(m) — 규칙 이름에 묶인 상수다. 큐 행의 ``max_distance_m``은 이
+규칙에서 **후보 탐색(blocking) 반경**이고(없으면 전수 비교 — 점수 규칙과 같다), 근접 판정은 늘 이
+상수로 한다. 그래서 재채점(``reassess_queued_pair``)이 행의 규칙 이름만으로 같은 판정을 다시 낸다.
+근거(prod 2026-12-04 읽기 전용): 해양수산부 ↔ TourAPI 해수욕장 상호 최근접 짝 중 다른 후보가 없는
+것이 500 m에서 49쌍(뚜렷한 오짝 2), 600 m에서 51쌍 — 늘어난 둘("옹암해수욕장" ↔ "장봉도
+옹암해변" 501 m, "표선해비치" ↔ "표선해수욕장" 538 m)은 모두 같은 해수욕장이다. 서로 다른 지정
+해수욕장끼리 최근접은 354 m라 반경만으로는 오짝이 생긴다 — 상호 최근접 거름이 그것을 막는다."""
+
+DedupMatch = Literal["score", "same_name", "score_or_same_name", "score_or_proximity"]
 """점 후보의 판정 방식(#1468).
 
 - ``score`` — ADR-016 점수가 ``THRESHOLD_MANUAL`` 이상인 쌍(기존 동작).
@@ -96,10 +111,20 @@ DedupMatch = Literal["score", "same_name", "score_or_same_name"]
   못 미친다). 이 규칙은 큐에 올릴 뿐 점수(``score_pair``)를 바꾸지 않는다 — 접두를 떼서 같아진
   쌍이 자동 병합 밴드로 가지 않고, 기존 큐 점수·F7 회귀 감시도 그대로다.
 - ``score_or_same_name`` — 둘 중 하나라도 맞으면.
+- ``score_or_proximity`` — 점수 규칙(``max_distance_m``은 선택 — 후보 탐색 반경, 없으면 전수
+  비교)에 더해, **이름과 무관하게** 범주가 같고(범주 묶음 — ``category_similarity`` 1.0) 근접 반경
+  (:data:`PROXIMITY_RADIUS_M`) 안이면 최소 ``manual_review``로 올린다(ADR-129 결정 4 후속,
+  T-BEACH-MERGE-OWNERSHIP). 지정 목록 원천과 관광 원천이 같은 장소를 다른 이름으로 싣는 범주용이다 —
+  해수욕장 "경포해수욕장" ↔ "경포해변"은 이름 점수로 문턱에 못 미친다. 근접으로만 오른 후보는
+  ``find_dedup_candidates``가 한 번 더 거른다: **두 쪽이 서로의 최근접(같은 범주 묶음·근접 반경
+  안)이고, 어느 쪽에도 점수·같은 이름 후보가 없을 때만** 남긴다(같은 해안의 이웃 해수욕장 오짝을
+  막는다 — 재채점은 쌍 단위라 이 거름은 다시 하지 않는다). 이름이 같으면 사유는 ``same_name``이다.
+  점수는 바꾸지 않고 큐에 올릴 뿐이다(자동 병합 밴드로 올리지 않는다). 두 집합 비교 전용이다 —
+  ``find_sibling_candidates``는 거부한다(한 집합 안 최근접은 정의가 다르다).
 """
 
 DEDUP_MATCH_MODES: Final[frozenset[str]] = frozenset(
-    {"score", "same_name", "score_or_same_name"}
+    {"score", "same_name", "score_or_same_name", "score_or_proximity"}
 )
 
 _EARTH_RADIUS_M: Final[float] = 6_371_000.0
@@ -255,9 +280,12 @@ def find_dedup_candidates(
         raise ValueError(f"dedup match 방식 아님: {match!r}")
     if max_distance_m is not None and not max_distance_m > 0:
         raise ValueError("max_distance_m은 0보다 커야 한다")
-    if match != "score" and max_distance_m is None:
+    if match not in ("score", "score_or_proximity") and max_distance_m is None:
         # 이름만 같으면 올리는 방식에 거리 상한이 없으면 전국 동명 시설이 전부 쌍이 된다.
+        # 근접 규칙은 반경이 상수(PROXIMITY_RADIUS_M)라 탐색 반경이 없어도 된다.
         raise ValueError(f"match={match!r}에는 max_distance_m이 필요하다")
+    if match == "score_or_proximity":
+        left, right = list(left), list(right)  # 근접 거름이 두 집합을 한 번 더 본다
     candidates: list[DedupCandidate] = []
     if max_distance_m is None:
         right_list = list(right)
@@ -279,8 +307,59 @@ def find_dedup_candidates(
                 )
                 if cand is not None:
                     candidates.append(cand)
+    if match == "score_or_proximity":
+        candidates = _keep_mutual_nearest_proximity(candidates, left, right)
     candidates.sort(key=lambda c: c.score, reverse=True)
     return candidates
+
+
+def _nearest_by_id(
+    items: Iterable[DedupInput], others: list[DedupInput]
+) -> dict[str, tuple[float, str]]:
+    """``items``마다 ``others`` 중 같은 범주 묶음·근접 반경 안 최근접(거리, id). 동률은 id 순."""
+    grid = _CoordGrid(others, PROXIMITY_RADIUS_M)
+    nearest: dict[str, tuple[float, str]] = {}
+    for item in items:
+        if item.coord is None:
+            continue
+        for other in grid.near(item.coord):
+            distance = _proximity_distance(item, other)
+            if distance is None:
+                continue
+            best = nearest.get(item.feature_id)
+            if best is None or (distance, other.feature_id) < best:
+                nearest[item.feature_id] = (distance, other.feature_id)
+    return nearest
+
+
+def _keep_mutual_nearest_proximity(
+    candidates: list[DedupCandidate], left: Iterable[DedupInput], right: Iterable[DedupInput]
+) -> list[DedupCandidate]:
+    """근접 사유(``proximity=``)로만 오른 후보를 거른다.
+
+    상호 최근접이고 두 쪽 모두 다른 후보가 없을 때만 남긴다.
+
+    "다른 후보"는 이번 비교의 점수·같은 이름 후보다(그 쪽은 이미 짝이 있다). 근접 사유가 아닌 후보는
+    그대로 둔다.
+    """
+    left_list, right_list = list(left), list(right)
+    by_left = _nearest_by_id(left_list, right_list)
+    by_right = _nearest_by_id(right_list, left_list)
+    paired: set[str] = set()
+    for cand in candidates:
+        if not (cand.reason or "").startswith(PROXIMITY_REASON_PREFIX):
+            paired.update((cand.feature_id_a, cand.feature_id_b))
+    kept: list[DedupCandidate] = []
+    for cand in candidates:
+        if (cand.reason or "").startswith(PROXIMITY_REASON_PREFIX) and (
+            cand.feature_id_a in paired
+            or cand.feature_id_b in paired
+            or by_left.get(cand.feature_id_a, (0.0, ""))[1] != cand.feature_id_b
+            or by_right.get(cand.feature_id_b, (0.0, ""))[1] != cand.feature_id_a
+        ):
+            continue
+        kept.append(cand)
+    return kept
 
 
 class _CoordGrid:
@@ -400,6 +479,19 @@ def _same_name(a: DedupInput, b: DedupInput) -> str | None:
     return None
 
 
+def _proximity_distance(a: DedupInput, b: DedupInput) -> float | None:
+    """같은 범주 묶음이고 두 좌표가 :data:`PROXIMITY_RADIUS_M` 안이면 그 거리(m).
+
+    아니면 ``None``.
+    """
+    if a.coord is None or b.coord is None:
+        return None
+    if category_similarity({a.category}, {b.category}) < 1.0:
+        return None
+    distance = haversine_meters(a.coord, b.coord)
+    return distance if distance <= PROXIMITY_RADIUS_M else None
+
+
 def _score_candidate(
     a: DedupInput,
     b: DedupInput,
@@ -415,14 +507,17 @@ def _score_candidate(
     """
     if a.kind != b.kind:
         return None
+    proximity_m = _proximity_distance(a, b) if match == "score_or_proximity" else None
     occurrence = compare_event_occurrences(a.detail, b.detail) if a.kind == "event" else "same"
     if occurrence == "different":
         return None
-    same_name_reason = _same_name(a, b) if match != "score" else None
+    same_name_reason = (
+        _same_name(a, b) if match in ("same_name", "score_or_same_name") else None
+    )
     same_name = same_name_reason is not None
     if match == "same_name" and not same_name:
         return None
-    if not same_name:
+    if not same_name and proximity_m is None:
         # 이름 유사도(가장 비싼 성분)를 부르기 전에 상한으로 거른다 — 이름이 완전히 같다고
         # 쳐도 수동 검토 임계값에 못 미치면 결과는 KEEP_SEPARATE다(가지치기일 뿐 판정은 같다,
         # #1459). 식은 ``score_pair``와 같은 순서·같은 가중치라 부동소수 결과도 같다.
@@ -441,6 +536,10 @@ def _score_candidate(
     )
     decision = classify_decision(score)
     reason: str | None = None
+    if decision == DedupDecision.KEEP_SEPARATE and proximity_m is not None:
+        # 이름이 같으면 이름 사유가 앞선다(검토자에게 더 강한 근거).
+        decision = DedupDecision.MANUAL_REVIEW
+        reason = _same_name(a, b) or f"{PROXIMITY_REASON_PREFIX}{proximity_m:.0f}m"
     if decision == DedupDecision.KEEP_SEPARATE:
         if same_name_reason is None:
             return None
@@ -510,6 +609,8 @@ def find_sibling_candidates(
         raise ValueError(f"dedup match 방식 아님: {match!r}")
     if max_distance_m is not None and not max_distance_m > 0:
         raise ValueError("max_distance_m은 0보다 커야 한다")
+    if match == "score_or_proximity":
+        raise ValueError("score_or_proximity는 두 집합 비교 전용이다(find_dedup_candidates)")
     if match != "score" and max_distance_m is None:
         raise ValueError(f"match={match!r}에는 max_distance_m이 필요하다")
     items = list(features)
@@ -541,14 +642,16 @@ def find_sibling_candidates(
     return candidates
 
 
-DedupRuleName = Literal["score", "same_name", "score_or_same_name", "route_overlap"]
+DedupRuleName = Literal[
+    "score", "same_name", "score_or_same_name", "score_or_proximity", "route_overlap"
+]
 """큐 행이 올라온 진입 규칙(``ops.dedup_review_queue.match_rule``, alembic 468).
 
 점 후보는 refresh 쌍 설정의 ``DedupMatch`` 그대로(``score``·``same_name``·``score_or_same_name``),
 선형 겹침 후보는 ``route_overlap``이다."""
 
 DEDUP_RULE_NAMES: Final[frozenset[str]] = frozenset(
-    {"score", "same_name", "score_or_same_name", "route_overlap"}
+    {"score", "same_name", "score_or_same_name", "score_or_proximity", "route_overlap"}
 )
 
 
@@ -574,6 +677,8 @@ class DedupAdmissionRule:
             raise ValueError("route_overlap 규칙은 반경을 갖지 않는다")
         if self.match in ("same_name", "score_or_same_name") and self.max_distance_m is None:
             # find_dedup_candidates와 같은 제약 — 반경 없는 이름 규칙은 전국 동명 쌍이 된다.
+            # score_or_proximity의 근접 반경은 상수(PROXIMITY_RADIUS_M)라 max_distance_m은
+            # 탐색 반경(선택)이다.
             raise ValueError(f"match={self.match!r}에는 max_distance_m이 필요하다")
 
 

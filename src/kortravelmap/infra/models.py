@@ -4631,12 +4631,12 @@ class DedupReviewQueueRow(Base):
             "('eligible','below_threshold','auto_merge_band_excluded','feature_ineligible')",
             name="ck_dedup_eligibility",
         ),
-        # alembic 468 — 진입 규칙(``core.dedup.DedupAdmissionRule``). 셋 다 NULL = 기록 전 행.
+        # alembic 468·472 — 진입 규칙(``core.dedup.DedupAdmissionRule``). 셋 다 NULL = 기록 전 행.
         CheckConstraint(
             "(match_rule IS NULL AND max_distance_m IS NULL AND include_auto_merge IS NULL) "
             "OR (match_rule = 'route_overlap' AND max_distance_m IS NULL "
             "AND include_auto_merge IS NULL) "
-            "OR (match_rule = 'score' AND include_auto_merge IS NOT NULL "
+            "OR (match_rule IN ('score','score_or_proximity') AND include_auto_merge IS NOT NULL "
             "AND (max_distance_m IS NULL OR max_distance_m > 0)) "
             "OR (match_rule IN ('same_name','score_or_same_name') "
             "AND include_auto_merge IS NOT NULL AND max_distance_m > 0)",

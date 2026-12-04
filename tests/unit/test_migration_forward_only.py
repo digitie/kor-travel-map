@@ -68,6 +68,7 @@ FORWARD_ONLY_REVISIONS = (
     "469_drop_features_updated_keyset",
     "470_writer_drain_restore_origin",
     "471_category_rep_priority",
+    "472_dedup_proximity_rule",
 )
 
 
