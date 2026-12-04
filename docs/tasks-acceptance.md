@@ -1597,6 +1597,25 @@ ADR-120이 취소).
 - [ ] ③ 물리 삭제(402 모양 — soft-delete된 약 1.4만 Feature·가격 fact·notice 계보, dataset 비활성, 남은 PG 유가·돌발 변환
   코드와 notice 계보 함수의 돌발 분기 정리): ②(또는 "② 하지 않음") 배포 뒤 관찰 1주 이상·소유자 확인(비가역).
 
+## T-FUEL-PAYLOAD-STABLE
+
+주유소 place payload 정규화 + 매일 적재(PR #1635, 설계 `weather-transport-valkey-state.md` "주유소 정본 — B-2 유지").
+
+- [ ] PR #1635 머지·배포(적대 리뷰 2인).
+- [ ] 배포 뒤 첫 적재(전량 1회) 다음 적재의 run metadata `fuel_station_payload_changed_ratio`가 낮고(기대 1% 안팎), run 시간이
+  몇 분이며, 그 run의 geocode stamp 수가 바뀐 행 수 수준임을 prod 읽기 전용으로 확인해 journal에 적는다. ratio가 1에 가까우면
+  새 휘발 키를 찾아 `OPINET_STATION_VOLATILE_RAW_KEYS`에 더하고 다시 확인한다.
+
+## T-TRANSPORT-REF-FUEL
+
+주유소 place `transport_ref.kind="fuel_station"`(uni_id + Map 주유소 상태 id) + PinVi 검색·지도에서 연 주유소에 가격 카드(소유자
+승인 2026-12-05).
+
+- [ ] Map PR 머지(OpenAPI user·full, types 2곳) — #1635와 같은 배포에 실어 전량 재기록을 한 번으로.
+- [ ] PinVi PR 머지(모르는 kind는 null이라 Map보다 먼저 배포해도 된다) → Map 배포 뒤 PinVi 재vendor.
+- [ ] 배포·적재 뒤 공개 상세 주유소 하나의 `transport_ref.kind == "fuel_station"`이고 `state_feature_id`로
+  `/v1/service/transport/fuel-stations/{id}`가 200이며, PinVi 검색으로 연 그 주유소 카드에 가격 칸이 보임을 확인한다.
+
 ## T-STATE-VALKEY-GEN-LEAK
 
 운영 Map Valkey에 `transport.fuel_stations` 옛 세대 8개(약 7 MB)가 grace TTL로 사라지지 않고 남아 있다(journal 2026-12-02 실측).
