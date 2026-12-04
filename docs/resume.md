@@ -1,7 +1,66 @@
-## 2026-12-04 — Map Valkey 상태 저장소 감시(브랜치 `feat/valkey-state-audit`, 초안 PR — 머지 금지)
+## 2026-12-04 — Map Valkey 상태 저장소 감시(브랜치 `feat/valkey-state-audit`, PR #1629 — 리뷰 2인 승인·반영 뒤 머지)
 
 - n150 읽기 전용 감사 `scripts/n150/valkey-state-audit.sh`(메모리 비율·고아 세대 키) + Manager plane watchdog `map_valkey_state`
-  (별도 Manager PR). journal 같은 날. 다음: CI → 리뷰 → 소유자 판단으로 머지 → Manager 배포 뒤 경보 확인.
+  (별도 Manager PR). journal 같은 날. 리뷰 반영: 데이터셋 0개는 주의(1), 응답 모양 검증 뒤 산술(아니면 2). 다음: Manager 배포 뒤 경보 확인.
+## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`, PR #1628 — 머지 보류)
+
+- common-ref b1367d7, vendor ui 0.2.9·tokens 0.1.10, 앱 variant 전환 눌림 제거(파일 칩·정렬 방향 outline 고정, 데이터셋 토글은
+  `aria-expanded`만), "다음/첫 로그 페이지" 문구 통일. journal 같은 날. 다음: CI green → 머지 순서 보류 해제 뒤 머지 → 다음
+  Map/PinVi rotation(PinVi #861 짝).
+## 2026-12-04 — 보조 원천 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`, PR #1627 — 머지 금지)
+
+- 공개 상세 `visitor_info_supplements`에 `source=provider` 항목(대표가 아니고 대표와 같은 dataset도 아닌, 지금도 primary인,
+  철회 안 된 활성 원천의 `visitor_info`)을 싣는다. migration 없음. OpenAPI는 설명 문자열만(user·admin), types 2곳·계약 지문
+  갱신. journal 같은 날.
+- **PinVi는 지금 provider 항목을 건너뛴다**("Map이 아직 채우지 않는다"는 주석은 PinVi 쪽에 있다) — 이 PR로 PinVi 화면은
+  바뀌지 않는다. 배포 확인은 Map API로 한다(`curl …/v1/features/{id}`의 `visitor_info_supplements[].source == "provider"`).
+  PinVi가 그리는 것은 PinVi 재vendor + T-WIKIPEDIA ⑤ 단계다.
+- 묶음 배포 순서: #1625 + khoa 수동 run → #1627(이 PR) → #1617 → #1626 → PinVi 재vendor + T-WIKIPEDIA ⑤(PinVi가 provider
+  항목을 그림) → 해수욕장 병합 보류 해제.
+## 2026-12-04 — 해양수산부 해수욕장 부재 은퇴(PR #1625 draft — 머지·배포 금지)
+
+- 원천에서 빠진 2곳이 옛 이름으로 활성이던 결함 수정(snapshot 부재 은퇴 + 완전성·하한·부재 비율·시도 묶음 가드). migration
+  없음. 배포 뒤 khoa job 수동 1회(KST 05:45~07:00 밖, #1626 전) — 두 곳만 은퇴, 275 → 273. 순서: #1625 + 수동 run → #1627 →
+  #1617 → #1626 → PinVi 재vendor + T-WIKIPEDIA ⑤ → 병합 보류 해제. 확인 `T-KHOA-BEACH-RETIRE`.
+## 2026-12-04 — Valkey 옛 세대 누수 수정(PR #1618 초안 — 머지 금지)
+
+- 세대 쓰기 Lua 원자화(current면 쓰지 않음) + 잠금 직후 고아 정리. journal 같은 날. 다음: CI → 소유자 판단으로 머지 → 다음
+  rotation → 감사 스크립트(#1629)로 `transport.fuel_stations` 고아 16 → 0 확인(acceptance §T-STATE-VALKEY-GEN-LEAK 셋째 조문).
+## 2026-12-04 — KNPS 탐방로 구간 id 뭉개짐(브랜치 `fix/knps-trail-segment-id` — 머지 금지)
+
+- 원인·수정은 journal 같은 날. 다음: python-knps-api PR#24 squash 머지 → Map 핀을 머지 커밋으로 → CI green → 소유자 판단으로
+  머지 → 회전 뒤 `feature_geometry_knps_records_job`(knps_trails) 1회(acceptance `T-KNPS-TRAIL-GEOM`).
+## 2026-12-04 — T-READ-07 둘째 스냅샷 + alembic 469(브랜치 `perf/t-read-07-second-snapshot`, draft PR — 머지 금지)
+
+- 판정: `idx_features_updated_keyset`만 지운다(14.9일 탐색 0, 같은 키 비부분 색인이 대체). fillfactor·HOT은 `updated_at` 색인 때문에
+  손대지 않는다. 보고서 `docs/reports/2026-12-04-read07-second-snapshot.md`, journal 같은 날.
+- 다음: CI green → 소유자 판단으로 머지 → 표준 회전(rot5x → chain17 → Manager one-shot, 보고서 §6) → D1/D2·tier-1(관리자 목록 `sort=updated_at` 지연 포함) → 469 회전 뒤 14일 이상 지나
+  셋째 스냅샷(`lower_name_keyset` 판정, 둘째가 그 창의 시작).
+
+## 2026-12-04 — 행사 필수 정보 격리 자동 해제(PR #1613 — 머지 보류, 재리뷰 대기)
+
+- 이 사유 격리(옛 `provider_initial` 생성 격리 포함)만 원천 보완 시 해제, 다른 사유·관리자·운영자 전이 얹힌 행 유지, 재결손 시
+  재격리. 장소 없는 옛 KHA 행사는 같은 회차 키의 후계가 있으면 은퇴. 설계 provider-contract §7.1.
+  prod 기준 격리 KHA 4건·후계 0 — 예상 최대 4건 해제·후계 은퇴 0.
+  다음: 재리뷰 → 코디네이터 지시로 main 동기화·머지 → 배포 직전 §7.1 쿼리 0)·1)·2)·2b), 다음 KHA·축제 적재 뒤 3) 기록.
+
+## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot`, PR #1620 — 머지 금지, 리뷰 2인 반영)
+
+- apply의 빈·판정 급감 snapshot 거부(override = dataset 단위 run tag `kor_travel_map.allow_theme_attach_loss`)와
+  F1 면제 경계 시계 맞춤. journal 같은 날. 다음: CI green → 소유자 판단으로 머지(그때 `T-F1-THEME-EMPTY-SNAPSHOT`을 닫는다) → n150 배포(효력은 R4 8단계 apply부터).
+## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기 끝나면 쓰기만 다시 연다(브랜치 `fix/load-lock-wait-queue`, draft PR — 머지 금지)
+
+- 무장 대기 55P03이면 받아 둔 입력으로 쓰기 transaction만 다시 연다(총 예산 기본 1시간). 설계 `snapshot-load-spool-then-write.md`
+  개정 2026-12-04, journal 같은 날. 다음: CI green → 적대 리뷰 2인 → 소유자 머지 → 배포 뒤 acceptance 3안 (5)·닫기 집계.
+## 2026-12-04 — MOIS 이어 달리기 geo 불가 정지 자동 재개(PR #1615 draft — 머지 금지)
+
+- 운영 사슬이 12-02 geo 504로 멈춰 있다(sensor RUNNING·SKIP). 수동 재실행(빈 run_config)은 소유자 판단 — 재개형이라 끊긴 자리부터
+  잇는다. 다음: CI green → 리뷰 2인 → 머지 → 배포 → `runbooks/mois-lodging-first.md` §3(MCST 검토 큐 68건 MOIS master 병합)·§4(봉인까지).
+## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(브랜치 `feat/dedup-media-heritage` — 머지 금지)
+
+- `T-DEDUP-MEDIA-HERITAGE` 구현: scope 쌍 + 지역명 접두 이름 키(큐에만, 점수 불변). journal 같은 날. 다음: CI green →
+  소유자 판단으로 머지 → 배포 → 다음 `consistency_dedup_refresh` 뒤 두 쌍이 `pending`인지 확인(acceptance).
+
 ## 2026-12-04 — 공개 키 0행은 의도된 상태로 문서화(브랜치 `docs/public-keys-service-token-only`)
 
 - 소유자 결정: prod 공개 read는 당분간 service token뿐, 공개 키는 외부 소비자가 생길 때 발급. 0행 ⇒ 공개 키 401은 ADR-060 fail-closed.

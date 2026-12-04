@@ -371,6 +371,153 @@ async with AsyncKorTravelMapClient(engine=engine, file_store=store, providers={.
     ))
 ```
 
+### 7.1 행사 필수 정보 격리와 자동 해제 (T-EVENT-QUARANTINE-RELEASE, 2026-12-04)
+
+**결정(소유자 승인): 자동 해제.** 기간(`starts_on`·`ends_on`)이나 장소(`venue_name`)가 없는
+행사는 `provider_event_required_details_v1`로 격리한다(#1447). 나중 적재에서 원천이 그 결손을
+채우면 **이 사유로 들어간 격리만** 적재 경로가 푼다. 대상 dataset은 `krheritage_event_list`와
+`visitkorea_festivals`(`feature_repo._EVENT_QUALITY_SCOPES`)다.
+
+- **사유의 저장**: 품질 축은 `valid|quarantined` 한 값이고 사유는 append-only
+  `feature.feature_state_transitions`에만 있다(ADR-090). 그래서 "이 행의 격리 사유"는
+  **격리에 들어간 마지막 전이**(`to_quality_state='quarantined'`, 직전이 quarantined가 아님)의
+  `reason_code`다. 새 열·migration은 두지 않는다.
+- **해제 조건**(모두 참): 현재 원본 head로 재투영 중이고 lifecycle이 active, 관리자 override가 반영된
+  최종 `feature_events`에 세 필드가 다 있고, 격리 진입 전이가 `provider_sync`·이 사유·**같은
+  dataset**이며, 그 뒤 provider 아닌 주체(`admin`·`merge`·`system` 등)의 전이가 없다.
+- **유지**: 관리자 격리, 다른 사유의 격리, 그리고
+  이 사유로 격리된 뒤 운영자가 상태를 건드린 행(다중 사유). 품질 축이 한 값이라 "이 사유만
+  지운다"는 상태를 바꾸지 않는 것이다 — 남은 판단의 주인이 풀 때까지 격리로 남는다.
+- **대칭**: 해제된 행이 다시 결손이면 같은 사유로 다시 격리한다(관리자가 `valid`로 바꾼 행도 —
+  #1447부터의 동작 그대로). 축제는 이 변경 전 기존 행 재검사가 없었고 이제 같은 규칙을 따른다.
+- **첫 생성**: 변환이 격리로 내는 행사(결손뿐)는 생성 전이도 `provider_initial`이 아니라 이
+  사유로 남긴다. 이 변경 **전** 생성된 행의 `provider_initial` 생성 격리(같은 dataset·직전 상태 없음)도
+  **같은 사유로 본다**(소유자 결정 2026-12-04 "풀 것") — 두 scope의 변환이 격리를 내는 경우는 필수 정보
+  결손뿐이기 때문이다(#1447·#1482 외 다른 provider 격리 경로 없음). 해제 audit의
+  `quarantine_reason_code`가 `provider_initial`로 남아 구분된다.
+- **audit**: 해제는 `provider_sync` 전이(principal은 DB가 dataset에서 파생하는 `provider:…` — 사람
+  아닌 적재 주체, 근거 원본 receipt 포함), reason `provider_event_required_details_released_v1`,
+  `causation_ref`는 JSON `{"became_present": [...], "quarantine_reason_code": "...",
+  "quarantine_transition_id": N, "released_reason": "provider_event_required_details_v1"}`. 격리 전이의 `causation_ref`는
+  `{"missing_fields": [...]}`다. 이 기록 전의 격리(2026-11 재투영 격리 포함)는 결손 필드를 남기지
+  않았으므로 해제 때 `became_present`는 `null`(모름)이다 — 지어내지 않는다. admin 상세 timeline은
+  지금 `causation_ref`를 그리지 않는다(API 응답·SQL에서 본다).
+- **운영자 판단**: 이미 격리된 행에 `quality=quarantined` PATCH는 no-op이라 거부된다. 원천이 채워도
+  격리로 묶어 두려면 다른 축을 바꾸는 상태 전이(예: publication `suppressed`)를 남긴다 — provider 아닌
+  전이가 하나라도 있으면 자동 해제하지 않는다(보수적: publication만 바꾼 전이도 막는다). 반대로 자동
+  해제에 맡기려면 운영자가 직접 `valid`로 푼다. 관리자 field override가 기간·장소를 채운 경우도
+  "최종 표시 정보가 완전"이므로 다음 적재가 푼다(audit는 provider_sync로 남는다 — 격리 판정과 같은 기준).
+- **KHA 장소 보완 = 대체 + 옛 행 은퇴**: 국가유산 행사 자연키(프로그램 키)는 행사명·단체·주소·**장소**를
+  포함한다. 원천이 장소를 채우면 같은 entity가 아니라 **새 Feature**가 생긴다(해제는 기간이 채워진 경우만;
+  축제 자연키는 `content_id`라 둘 다 해제). KHA 행사 적재는 부재 은퇴를 하지 않으므로 소유자 결정
+  (2026-12-04 "예전꺼 정리")대로 KHA 적재 transaction이 장소 없는 옛 Feature를 **후계가 있을 때만**
+  은퇴시킨다(`retire_placeless_events_superseded_by_venue`, 결과 metadata `superseded_retired`).
+  - 같은 행사의 판정: 두 Feature의 현재 원본 회차 행(`raw_data.sessions[]`) 가운데 provider 회차 키
+    `seqNo::sDate::eDate`(provider `occurrence_key`와 같은 축) 또는 행사명·시도·시군구·주관 단체·기간
+    `subTitle::sido::gugun::groupName::sDate::eDate`가 하나라도 같다. 행사명+기간만으로는 다른 향교·지역의
+    같은 이름 행사가 겹친다(prod 106키, 예: "인의예지 놀이마당") — 시도·시군구는 장소가 비어도 회차 행에 있다. 후계는 장소가 있는 active KHA 행사 Feature다(여럿이면 feature_id 순 첫 것).
+  - 옛 행 조건: active·장소 없음·이 사유(또는 옛 `provider_initial` 생성 격리)로 격리 중·그 뒤 운영자
+    전이 없음·**이번 snapshot에 다시 오지 않음**(다시 오면 다음 적재가 재활성해 flap한다). 주소 검증으로
+    이번에 싣지 못한 행도 snapshot에 있던 것으로 보고, 적재할 행이 하나도 없으면(원천 장애일 수 있다)
+    아무것도 은퇴시키지 않는다.
+  - 전이: 옛 Feature 자신의 현재 원본 증거로 `provider_sync`, `(retired, suppressed, 품질 그대로)`,
+    reason `provider_event_superseded_by_venue_v1`, `causation_ref`
+    `{"matched_occurrence_key": "...", "successor_feature_id": "<uuid>"}`. provider 은퇴라 lifecycle
+    override를 만들지 않는다 — 원천이 장소 없는 행을 다시 보내면 종전처럼 재활성된다.
+  - 후계가 없으면 아무것도 하지 않는다 — 옛 행은 격리로 남는다.
+
+**배포 뒤 확인.** 2026-11-04 모의 측정의 85건(KHA 장소 없음 82 등)은 낡은 기준이다. 2026-12-04 prod
+읽기 전용 확인: 격리 중 KHA 행사는 **4건**(모두 생성 시 `provider_initial` 격리, 여전히 장소 없음)이고 후계는
+**0건**이다. 그래서 다음 적재의 예상 효과는 원천이 채운 경우에 한해 **최대 4건 해제**, 후계 은퇴는 **오늘 기준
+0건**이다. 배포 직전에 아래 0)~2b)를 돌려 이 수를 다시 적는다.
+
+```sql
+-- 0) 배포 직전 audit watermark(뒤 쿼리는 이 값 이후만 본다 — PK 범위 스캔)
+SELECT max(transition_id) AS watermark FROM feature.feature_state_transitions;
+
+-- 1) 배포 직전 격리 중 행사와 그 격리 진입 사유. 규칙이 건드릴 수 있는 행 = transition_kind
+--    provider_sync이고 reason_code가 v1 또는 (provider_initial·from_quality_state NULL)이며
+--    operator_touched=false. reason_code별로 세면 "옛 provider_initial 규칙(결정 1)"이 건드릴 수를 본다.
+--    격리 행사부터 고르고 feature_id 인덱스로 audit를 찾는다. 결과 feature_id는 보관한다.
+SELECT f.feature_id, e.reason_code, e.transition_kind, e.from_quality_state,
+       EXISTS (SELECT 1 FROM feature.feature_state_transitions l
+               WHERE l.feature_id = f.feature_id AND l.transition_id > e.transition_id
+                 AND l.transition_kind <> 'provider_sync') AS operator_touched
+FROM feature.features f
+CROSS JOIN LATERAL (
+  SELECT t.transition_id, t.transition_kind, t.reason_code, t.from_quality_state
+  FROM feature.feature_state_transitions t
+  WHERE t.feature_id = f.feature_id AND t.to_quality_state = 'quarantined'
+    AND t.from_quality_state IS DISTINCT FROM 'quarantined'
+  ORDER BY t.transition_id DESC LIMIT 1) e
+WHERE f.kind = 'event' AND f.quality_state = 'quarantined' AND f.lifecycle_state = 'active';
+
+-- 2) 축제 scope 추가로 다음 적재에 새로 격리될 기존 valid 축제 수
+SELECT count(*) FROM feature.features f
+JOIN feature.feature_events ev USING (feature_id)
+JOIN provider_sync.source_links sl ON sl.feature_id = f.feature_id AND sl.source_role = 'primary'
+JOIN provider_sync.source_entities se USING (source_entity_key)
+JOIN provider_sync.provider_datasets d USING (provider_dataset_id)
+WHERE d.dataset_key = 'visitkorea_festivals' AND f.lifecycle_state = 'active'
+  AND f.quality_state = 'valid'
+  AND (ev.starts_on IS NULL OR ev.ends_on IS NULL OR btrim(coalesce(ev.venue_name, '')) = '');
+
+-- 2b) 결정 2(장소 없는 옛 KHA 은퇴)가 지금 상태로 건드릴 수: 장소 없는 격리 KHA 행사 중
+--     같은 회차 키(seqNo::sDate::eDate 또는 subTitle::sido::gugun::groupName::sDate::eDate)의
+--     장소 있는 active KHA 행사가 있는 것.
+--     (운영자 전이·snapshot 재등장 조건은 적재 때 함수가 더 거른다 — 이 수는 상한이다.)
+WITH kha AS (
+  SELECT f.feature_id, btrim(coalesce(ev.venue_name, '')) = '' AS placeless, f.quality_state,
+         r.raw_data
+  FROM provider_sync.provider_datasets d
+  JOIN provider_sync.source_entities se ON se.provider_dataset_id = d.provider_dataset_id
+  JOIN provider_sync.source_entity_heads h ON h.source_entity_key = se.source_entity_key
+  JOIN provider_sync.source_records r ON r.source_record_key = h.current_source_record_key
+  JOIN provider_sync.source_links sl
+    ON sl.source_entity_key = se.source_entity_key AND sl.source_role = 'primary'
+  JOIN feature.features f
+    ON f.feature_id = sl.feature_id AND f.kind = 'event' AND f.lifecycle_state = 'active'
+  JOIN feature.feature_events ev ON ev.feature_id = f.feature_id
+  WHERE d.dataset_key = 'krheritage_event_list'),
+k AS (
+  SELECT kha.feature_id, x.k
+  FROM kha CROSS JOIN LATERAL jsonb_array_elements(
+    CASE WHEN jsonb_typeof(kha.raw_data -> 'sessions') = 'array'
+         THEN kha.raw_data -> 'sessions' ELSE '[]'::jsonb END) s(row)
+  CROSS JOIN LATERAL (VALUES
+    (CASE WHEN btrim(coalesce(s.row ->> 'seqNo', '')) <> '' THEN 'sn:' || btrim(s.row ->> 'seqNo')
+          || '::' || coalesce(s.row ->> 'sDate', '') || '::' || coalesce(s.row ->> 'eDate', '') END),
+    (CASE WHEN btrim(coalesce(s.row ->> 'subTitle', '')) <> ''
+               AND btrim(coalesce(s.row ->> 'sDate', '')) <> ''
+          THEN 'title:' || btrim(s.row ->> 'subTitle')
+               || '::' || btrim(coalesce(s.row ->> 'sido', ''))
+               || '::' || btrim(coalesce(s.row ->> 'gugun', ''))
+               || '::' || btrim(coalesce(s.row ->> 'groupName', ''))
+               || '::' || (s.row ->> 'sDate') || '::' || coalesce(s.row ->> 'eDate', '') END)) x(k)
+  WHERE x.k IS NOT NULL)
+SELECT count(DISTINCT o.feature_id) AS placeless_with_successor,
+       (SELECT count(*) FROM kha WHERE placeless AND quality_state = 'quarantined')
+         AS placeless_quarantined_total
+FROM kha o JOIN k ok ON ok.feature_id = o.feature_id
+JOIN k nk ON nk.k = ok.k AND nk.feature_id <> o.feature_id
+JOIN kha n ON n.feature_id = nk.feature_id AND NOT n.placeless
+WHERE o.placeless AND o.quality_state = 'quarantined';
+
+-- 3) 다음 KHA·축제 적재 뒤: 해제 / 재격리(기존 행) / 새 행 생성 격리 / 후계 은퇴를 나눠 센다
+SELECT CASE WHEN reason_code = 'provider_event_required_details_released_v1' THEN 'released'
+            WHEN reason_code = 'provider_event_superseded_by_venue_v1' THEN 'retired_superseded'
+            WHEN from_quality_state IS NULL THEN 'quarantined_at_create'
+            ELSE 'requarantined' END AS outcome,
+       count(DISTINCT feature_id)
+FROM feature.feature_state_transitions
+WHERE transition_id > :watermark
+  AND reason_code IN ('provider_event_required_details_released_v1',
+                      'provider_event_required_details_v1',
+                      'provider_event_superseded_by_venue_v1')
+GROUP BY 1;
+-- 1)에서 보관한 feature_id와 3)의 released·retired_superseded를 맞춰 기준 격리의 행방을 적는다.
+```
+
 ## 8. enrichment provider 처리
 
 `kakao-local-api`, `naver-search-api`, `google-places-api-new`는 enrichment
@@ -476,7 +623,7 @@ def test_no_provider_wrapper_classes():
 | python-opinet-api | `@dcfb41a` | (후속 PR) | — | Sprint 2 §2.3 PriceValue |
 | python-krex-api | `@d153f3c` | `KrexTrafficNoticeItem` 재정렬 (#378) | — | Sprint 2 §2.4 multi-kind. incident → `openapi/burstInfo/realTimeSms`(apiId 0611) repoint(krex#8/PR#9) — 좌표 일부 row 보유, 종료 시각 컬럼 없음. 휴게소 유가의 `X`/`-`/`N/A` 가격 sentinel은 결측값으로 파싱. `realTimeSMSList`와 0 이상 `count`가 없는 HTTP 200 본문은 authoritative empty가 아니라 `KrexParseError`(krex#11) |
 | python-visitkorea-api | `@7a6f9c8` | `VisitKoreaFestivalItem`(enrichment) + `VisitKoreaAttractionItem`(#1459) | — | ADR-042: 축제는 enrichment 2차. 관광지(12)는 1차 place(`TourItem`, 신 분류 lclsSystm). 두루누비 코스(ADR-130)는 `hub.call` 원문 행 + `fetch_durunubi_gpx`(Protocol 없음, Map 쪽 `DurunubiCourseRecord`). `7a6f9c8`(2026-12-03, provider PR#26): `TourApiSchemaDriftError` — typed 목록·상세 표(실측), 원문 `call()`은 envelope(totalCount 범위 안 빈 페이지)만 |
-| python-knps-api | `@7bf5a3f` | `KnpsPointRecord`/`KnpsGeometryRecord` | PR#25 | keyless file-only, geo extra 필수. PR22 한국보호지역 SHP `.cpg`(UTF-8)·`WDPA_PID` source_id·`ORIG_NAME` 이름, 공원경계(15017313)는 3 km 버퍼임을 명시. PR18 대피소 중첩 SHP Point·ID/geometry 지문·손상 입력 사전 검증. PR19 현재 공식 배포본(평면 SHP 22건·잘린 UTF-8 필드명). PR20 이름 앞 現/舊 표식 제거(원문은 raw). ADR-028 amendment 2026-05-25. `16e3954`: trails vertex 행 → 코스 단위 LINESTRING 조립(provider PR#10). `7bf5a3f`(2026-12-03, provider PR#23): header 별칭 표(전부 실측) `KnpsSchemaDriftError`, 빈 파일 `failure_kind="empty"`, 해석 못 하는 `.prj`는 `failure_kind="crs"` |
+| python-knps-api | `@7fc183a` | `KnpsPointRecord`/`KnpsGeometryRecord` | PR#25 | keyless file-only, geo extra 필수. PR22 한국보호지역 SHP `.cpg`(UTF-8)·`WDPA_PID` source_id·`ORIG_NAME` 이름, 공원경계(15017313)는 3 km 버퍼임을 명시. PR18 대피소 중첩 SHP Point·ID/geometry 지문·손상 입력 사전 검증. PR19 현재 공식 배포본(평면 SHP 22건·잘린 UTF-8 필드명). PR20 이름 앞 現/舊 표식 제거(원문은 raw). ADR-028 amendment 2026-05-25. `16e3954`: trails vertex 행 → 코스 단위 LINESTRING 조립(provider PR#10). `7bf5a3f`(2026-12-03, provider PR#23): header 별칭 표(전부 실측) `KnpsSchemaDriftError`, 빈 파일 `failure_kind="empty"`, 해석 못 하는 `.prj`는 `failure_kind="crs"`. PR#24(2026-12-04, T-KNPS-TRAIL-GEOM): 탐방로 구간 `source_id`를 전부 자연키 `seg:<사무소>:<분류>:<일련>`으로(원천 관리번호가 4자리 사무소에서 뭉개져 1,277구간이 12개 선으로 이어지던 것), 끊긴 vertex 조각 이음·500 m 초과 경고 |
 | python-krheritage-api | `@cd5f90a` | `KrHeritageItem`/`KrHeritageItemKey` — `HeritageDetail` 재정렬 (#380), `manager`→`owner` (8cde3af) | — | items+events live fetcher 배선. `1dd6702` **상향(2026-11-29, provider PR#13 0.1.2)**: typed `search.images()`(`SearchImageOpenapi` — 이미지 전부가 `<item>` 하나 안 반복이라 문서 순서로 행 복원)와 `HeritageDetail.images`. 설정 `allow_unverified_heritage_images`(기본 true, 내부 테스트 단계 — ADR-126 개정)가 켜져 있으면 fetcher가 상세마다 1콜 더 받아 붙이고(선택 필드라 Protocol 멤버가 아니라 `getattr`), 변환은 `visitor_info.unverified_images`(공공누리 유형 미확인, `imageNuri` 원값 보존)에 담는다. items는 **keyless**(khs.go.kr — transport는 apis.data.go.kr에만 serviceKey 주입). scope/상한 settings `krheritage_kind_codes`(기본 11,12,13,15,16)/`krheritage_max_items_per_run`(detail 1콜/건). event 자연키는 provider `HeritageEvent.occurrence_key`와 같은 `sn::starts_on::ends_on`(`seqNo`는 프로그램 id — 회차마다 반복), `sn` 빈 값은 `title::starts_on::place` fallback. `e1b346f` **상향(2026-10-22, provider #12 0.1.1)**: event 필드를 live 응답(`seqNo`/`sDate`/`eDate`/`subDesc`/`contact`/`sido`/`gugun` …)에 맞춤 — 그 전 핀은 전부 None을 내 prod 첫 적재가 5306/5306 `missing_address`였다. Map 변환부는 속성 → 원 payload 키 순으로 읽어 핀 전후 같은 값을 낸다. `6076b52`: 목록 응답 `result` 레벨 복합키/좌표 병합(live detail 100% 실패 수정) + 결측 key row skip(provider #5/PR#6, T-212e). `8cde3af` **상향(2026-09-11)**: `HeritageDetail.manager` 삭제 → 부모 `HeritageSummary.owner`(동일 alias `ccbaAdmin`)로 일원화 — Protocol은 이미 `owner`로 재결박돼 있다. 보류 사유였던 `iter_all` 종료 조건 퇴화(`page * size >= total` → `len(items) < page_size`, 결측 key row skip과 겹쳐 조용한 절단)는 `545a016` **상향(2026-09-11, PR#10)**으로 닫혔다 — declared total로 끝내되 **행이 아니라 페이지 수**로 센다(`page >= ceil(total/page_size)`). Map이 위임을 끊어 되찾은 권위(`fetch_krheritage_items`가 `search.list`를 `dagster/provider_pagination`의 `iter_paginated_items`로 소진)는 **그대로 둔다**. GIS 경계(geom) 보강은 후속. media → RustFS. `cd5f90a`(2026-12-03, provider PR#14): 목록·상세·이미지·행사 표(전부 실측) `SchemaDriftError`, HTTP 200 HTML 오류 page는 빈 결과가 아니라 `PayloadParseError` |
 | python-krairport-api | `@fe2143b` | (Sprint 3 PR) | — | 공항 운항·날씨 |
 | python-mois-api | `@2fccbe2` | (Sprint 4 PR) | — | ADR-024 canonical name 정정. 4단계 lifecycle. `2fccbe2`(2026-12-03, provider PR#14): LOCALDATA 헤더 15필드(인허가 194종 실측)·날짜/좌표 값 형식 변경 → `MoisSchemaDriftError`(`retryable=False`). Phase A는 업종마다 격리(절반 이상 실패해야 op 실패, `mois_slug_failure_limit`) |

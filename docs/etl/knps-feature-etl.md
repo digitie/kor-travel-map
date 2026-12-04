@@ -18,7 +18,7 @@ provider 등록) + Amendment 2026-05-25 (keyless + file-only)** 기준.
 
 | 항목 | 값 |
 |------|----|
-| provider | `python-knps-api` (`digitie/python-knps-api`, commit `7bf5a3f91424fe0b4730cc930c273434d2677c13`) |
+| provider | `python-knps-api` (`digitie/python-knps-api`, commit `7fc183a6515e7fd9fb7639632961ce0746f475e1`) |
 | import | `from knps import KnpsClient, FileDataset, FileArtifact, ...` (아래 §5) |
 | Python | `>=3.11` |
 | 인증 | **없음 (keyless)** — knps-api PR#4. data.go.kr 직접 다운로드 URL 사용. `KNPS_SERVICE_KEY` / `DATA_GO_KR_SERVICE_KEY` 사용 안 함 (ADR-028 amendment) |

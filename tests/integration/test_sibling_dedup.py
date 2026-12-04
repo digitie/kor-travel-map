@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import text
 
 from kortravelmap.core.dedup import find_sibling_candidates
+from kortravelmap.dto.address import Address
 from kortravelmap.infra.dedup_repo import enqueue_dedup_candidates
 from kortravelmap.infra.feature_repo import get_feature_row
 from kortravelmap.mois import load_mois_license_features_bulk
@@ -118,6 +119,7 @@ async def test_sibling_candidates_enqueued(migrated_session: AsyncSession) -> No
         category: str
         kind: str = "place"
         detail: object = None
+        address: Address = field(default_factory=Address)
 
     feats = [
         _Feat(

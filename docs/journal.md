@@ -10,6 +10,112 @@
 - 첫 실측(2026-12-04 n150, 읽기 전용 사본 실행): 88 MB / 1 GB(0.082), `transport.fuel_stations` 고아 16, 나머지 12개 데이터셋 0.
 - 시험: `tests/integration/test_valkey_state_audit.py`(실제 Valkey — current·previous·만료 있는 키 제외, 세대 모양만, 읽기 전용
   강제), n150 스크립트 lint(`test_n150_scripts_have_no_instance_literals.py`가 새 스크립트도 본다).
+## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`)
+
+- common #106 catalog(main merge b1367d7)의 main pack(R=6aacddb, artifact 15787600427 ZIP digest·SHA256SUMS·SRI 대조 일치)을
+  vendor하고 consumer guard·common-ref를 b1367d7로 올렸다. toast는 Map이 쓰지 않아 받지 않는다. lock은 두 tgz의
+  version·resolved·integrity와 ui peer(tokens 0.1.10)만 바뀐다.
+- 0.2.9는 `Button` outline·ghost의 `aria-pressed` 눌림 표시(테두리·tint 배경·2px inset 굵기 단서·hover·forced-colors)와 지도
+  칩 해제 coarse 44px다. CHANGELOG 이관 항목대로 앱이 덧댄 variant 전환을 지웠다(리뷰 P2 — 처음엔 "variant 전환은 괜찮다"고
+  두었으나 공용 `DagsterLogControls` 옆에 눌림 모양이 셋이 됐다): 파일 상태 칩(`files-client`, secondary↔outline → outline 고정,
+  켜짐 수 span은 버튼 눌림 글자색을 따른다), 정렬 방향 asc/desc(`admin-features-client`, default↔outline → outline 고정).
+  데이터셋 상세 토글(`datasets-client`)은 disclosure라 `aria-pressed`를 빼고 `aria-expanded`만 둔 ghost 고정이다(펼침 표시는
+  ghost의 `aria-expanded:bg-muted` — 두 속성 배경이 겹치지 않는다). 원시 `<button>` 행(지오코딩 후보·중복 후보)은 공용
+  Button이 아니라 그대로다.
+- Common 문구 통일: `ops/pipeline/events-panel.tsx`의 "다음/첫 이벤트 페이지" → "다음/첫 로그 페이지"(빈 상태 안내 포함).
+  Common `DagsterLogControls`의 `onNextPage`는 `loading`·`disabled`(P1-5 포커스 보존, cursor 없음)를 받지 않아 쓰지 않았다.
+## 2026-12-04 — 보조 원천 방문 안내 공개(ADR-133 결정 3, #1627)
+
+- 대표·대표 dataset이 아닌 살아 있는 primary 원천의 `visitor_info`를 provider 항목으로. 세부는 PR·설계 결정 3.
+## 2026-12-04 — tasks-acceptance 닫힌 절 10개 아카이브(브랜치 `docs/acceptance-archive-split`)
+
+- 원장이 224,839 bytes로 220 KiB 상한 직전이라 acceptance를 더하는 PR이 모두 막혔다. 닫힌 절 10개(T-VN-H34·T-MAP-02·T-FE-MOCK-FLAKE·T-VN-41F1D-D2·T-READ-01~05·T-VN-39-PROVIDER-PAGINATION)를 `scripts/archive_task_ledger_section.py`로 옮겨 178,285 bytes(체크박스 244건 다중집합 보존 검산 통과).
+- 도구가 거절한 원인을 live에서 먼저 고쳤다: T-FE-MOCK-FLAKE의 열린 fence를 절 안에서 닫고 Lane B의 짝 fence 삭제, T-101 인용 제목 fence를 `## T-101` 아래로 이동(파싱 결과 불변), 상대 링크 13개를 repo-root(`/docs/...`) 형식으로 재작성.
+## 2026-12-04 — 해양수산부 해수욕장 부재 은퇴 + 가드(브랜치 `fix/khoa-beach-absence-retire`, PR #1625)
+
+- T-MOF-BEACH-129 확인에서 나온 결함: prod 읽기 전용(2026-12-04) — `khoa_beaches` entity 275(전부 철회 안 됨) 중 마지막
+  run(12-03)이 관측한 것은 273. `구름포::충남::태안군`·`송지호오토캠핑장::강원::고성군`은 10-22 뒤 원천에 없는데 단독
+  primary Feature가 활성(이름 접미사 없음, `visitor_info.beach` 없음) — khoa 적재가 스트리밍 적재라 부재 은퇴가 없었다.
+- 고친 것: snapshot 전량을 한 transaction으로 `retire_absent_from_snapshot` 적재. 가드 — fetcher가 시도마다 raw `totalCount`
+  대조(`KhoaBeachSnapshotIncomplete`), 0행·변환 0건, 하한 200곳, ADR-132 부재 가드 재사용(묶음 = 시도, 한 곳뿐인 시도 포함,
+  부재 비율 10%, 이미 철회된 원천은 직전 활성에서 뺌, env `KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`로 한 run만 올림 —
+  기본보다 높으면 run마다 경고). 은퇴는 기존 경로 — 병합 해수욕장은 Feature가 남고 해양수산부 원천만 철회(ADR-133).
+- 배포 뒤 khoa job 수동 1회(KST 05:45~07:00 밖, #1626 전) — 두 곳만 은퇴, 공개 275 → 273. 확인은 acceptance
+  `T-KHOA-BEACH-RETIRE`, 세부는 `docs/etl/khoa-beach-info-etl.md` §7.1.
+## 2026-12-04 — Valkey 옛 세대 누수 원인·수정(T-STATE-VALKEY-GEN-LEAK, 브랜치 `fix/valkey-gen-leak`)
+
+- 운영 실측(읽기 전용 SCAN·TYPE·TTL·MEMORY USAGE): `transport.fuel_stations`에 current가 아닌 세대 8개가 `items`(≈796 KB)·
+  `ids`(≈50 KB) 두 키씩, `meta`·`geo` 없이 **TTL -1**로 남아 있었다(16키·약 6.6 MiB, 10-25~11-07 — 디스크 대기 timeout 시기,
+  11-07 Manager #583 뒤 새것 없음). weather 0. grace TTL 경로(교체 스크립트)는 정상 — 고아는 교체된 적 없는 세대다.
+- 원인: 세대 묶음 쓰기가 pipeline(`transaction=False`) `HSET items → ZADD ids → GEOADD → … → EXPIRE` 순서였다. 연결이 끊기면
+  서버는 다 받은 앞 명령만 실행하고 TTL을 잃는다. 실패 뒤 UNLINK 정리는 최선이라 같은 장애 속에서 실패하거나 늦은 쓰기보다
+  먼저 돌았다. 재현 시험(실제 교체 바이트를 명령 경계마다 잘라 재생)이 종전 코드로 운영과 같은 `items`+`ids` 고아를 만든다.
+- 수정: 세대 쓰기를 Lua 한 번으로(쓰기+build TTL 원자, **그 세대가 이미 current면 아무것도 안 함** — 늦게 도착한 앞선 시도가
+  서비스 세대에 build TTL을 다시 걸어 2시간 뒤 meta가 사라지던 반대 방향도 막는다). 고아는 적재 잠금 직후(교체 전, 교체 없는
+  run 포함) grace TTL로 거둔다(키마다 포인터 확인과 만료를 Lua 한 번, 상한 30초, 최선). 남은 16키는 배포 뒤 주유소 job의 첫
+  run이 거둔다 — 운영자 작업 없음. 데이터셋 퇴역 순서(job·schedule 먼저, 그 뒤 일회 정리)를 설계 문서 D3 7에 적었다.
+- 리뷰 2인(정확성 APPROVE_WITH_CHANGES·운영 REQUEST_CHANGES → 반영) + 정확성 재리뷰 Medium(늦은 쓰기) 반영. 시험: Valkey 통합
+  4파일 93·dagster 180·mypy·ruff, 변이 검사(current 확인·잠금 정리를 빼면 빨강).
+## 2026-12-04 — KNPS 탐방로 결함 8구간: 원천 관리번호 뭉개짐(#1619)
+
+- 원인: 원천 `국립공원관리번호`가 4자리 공원사무소(1001~2101)에서 유효숫자 두 자리로 뭉개져 1,277구간이 12개 값으로 겹쳤고
+  한 선으로 이어졌다(prod 8구간).
+- 수정: python-knps-api PR#24(squash `7fc183a`) — 모든 구간 id를 `seg:<사무소>:<분류>:<일련>`로. 625 → 1,890구간, 지그재그
+  12 → 0. 코스 186 → 476. 배포 확인은 acceptance.
+## 2026-12-04 — T-READ-07 둘째 스냅샷 → alembic 469(`perf/t-read-07-second-snapshot`)
+
+- 15일 창에서 `idx_features_updated_keyset`만 14.9일 탐색 0 → 삭제(같은 키 비부분 색인이 대체, prod 모사 5 ms). HOT 0은
+  `updated_at` 색인 탓이라 fillfactor 미도입. 자세히 `docs/reports/2026-12-04-read07-second-snapshot.md`.
+
+## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, PR #1613)
+
+- 소유자 결정(자동 해제) 구현 — 규칙·audit·확인 SQL은 provider-contract §7.1. 재투영(`_repair_current_provider_projection`)이
+  품질을 양방향으로 맞춘다: 결손이면 `provider_event_required_details_v1` 격리(`causation_ref`에 `missing_fields`), 다 채워지면
+  격리 진입 전이가 같은 dataset·이 사유의 provider_sync이고 그 뒤 provider 아닌 전이가 없을 때만 해제
+  (`provider_event_required_details_released_v1`, `became_present`·원 격리 전이 id). 관리자·다른 사유·운영자 전이가 얹힌 행은 유지,
+  재결손 시 재격리. 첫 생성 격리도 이 사유로(종전 `provider_initial`), 축제(`visitkorea_festivals`)도 같은 규칙. migration 없음.
+- 85건 = KHA 장소 없음 82·종료일 없음 1·축제 2. KHA 자연키(프로그램 키)에 장소가 있어 장소가 채워지면 새 Feature가 생기고
+  옛 행은 격리로 남는다(KHA는 부재 은퇴 없음) — 해제 가능 최대 3건.
+- 소유자 결정 2건 반영(같은 날): (1) 옛 `provider_initial` 생성 격리(같은 dataset·직전 상태 없음)도 같은 사유로 해제 —
+  해제 audit에 `quarantine_reason_code`로 구분. (2) 장소 없는 옛 KHA 행사는 현재 원본 회차 행의 `seqNo::sDate::eDate` 또는
+  `subTitle::sDate::eDate`가 같은 장소 있는 active KHA 후계가 있으면 KHA 적재 transaction 안에서 은퇴
+  (`provider_event_superseded_by_venue_v1`, `successor_feature_id`·맞춘 키, 품질 그대로), 후계가 없거나 운영자 전이가 있거나
+  이번 snapshot에 다시 오면 격리 유지. 배포 직전 규칙별 대상 수는 §7.1 쿼리 1)·2b). 통합 시험 14건.
+- 재리뷰 반영: 행사명 키에 시도·시군구·주관 단체를 더했다(행사명+기간만으로 다른 지역 행사가 겹치는 키 prod 106개).
+  빈 snapshot이면 은퇴하지 않고, 주소 검증으로 빠진 행도 snapshot entity로 넘긴다(flap 방지). 기준선 정정: prod 격리 KHA
+  4건(모두 생성 시 `provider_initial`·장소 없음)·후계 0 — 다음 적재 효과는 채워지면 최대 4건 해제, 후계 은퇴 0.
+- 적대 리뷰 2인(정확성 APPROVE·운영/설계 REQUEST_CHANGES) 반영: 옛 격리 해제 때 채움 필드를 지어내지 않고 null, 확인 SQL을
+  watermark(PK 범위)·생성/재격리 분리·축제 신규 격리 사전 수로. 확인: WSL 통합 424 + 신규 8, ruff·mypy --strict·lint-imports.
+  로컬 Docker `docker0` bridge가 사라져 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구.
+
+## 2026-12-04 — T-F1-THEME-EMPTY-SNAPSHOT 손실 가드·F1 경계 시계(PR #1620)
+
+- 설계·시험·변이 근거는 PR 본문. 리뷰 2인(정확성 조건부 승인·운영 승인) 반영: override를 dataset 단위 tag
+  `kor_travel_map.allow_theme_attach_loss`로(ADR-130 tag와 분리), `decided_at = COALESCE(최대 last_seen_at, now())`,
+  비율 0.5 → 0.2, override 사유를 run metadata에, runbook R4 §5(빈 dataset은 override 말고 먼저 비활성화), 정확한
+  경계·실제 하한 시험. 후속 등록만: `T-F1-APPLY-WATERMARK`·`T-MCST-FAILURE-ALERT`.
+## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기가 끝나면 쓰기만 다시 연다(#1611)
+
+- 등산로 33분 보유 뒤 900초 대기가 55P03 → retry가 받기부터 다시 하던 것. 무장 대기의 55P03만 표식을 남기고 받아 둔
+  입력으로 쓰기 transaction을 다시 연다(총 예산 기본 3,600초). 근거·대안 비교는 설계 개정 2026-12-04, 검사는 PR 본문.
+- 리뷰 반영(정확성·운영 APPROVE): 다시 열기 바닥 30초(엔진 상한 — 그보다 짧은 대기는 예산을 넘긴다), 다시 연 횟수 INFO,
+  FIFO 공정성 상실·호출 단위 예산 문서화, run 경계(`feature_load_run_scope`)로 예산을 run 상한 − 600초 안으로 깎고 사건을
+  `context.log`로도 싣는다. prod 사실: 55P03 실패 19건은 모두 10-22, #1348 뒤 0건. 첫 ADR-128 대량 은퇴 run 전에 배포한다.
+  후속 `T-DAGSTER-CLIENT-LOGGERS`(Manager logger).
+## 2026-12-04 — MOIS 이어 달리기: geo 불가 정지 자동 재개 + 업종 우선순위 설정(PR #1615)
+
+- 읽기 전용: 구현 본체는 #1466(11-09) 머지, 숙박만 적재는 11-10~11 끝(lodgings 31,457). 12-01 전체 사슬 4 run 뒤 12-02 run
+  `15de3f57`이 정지오코딩 504(step 재시도도 504)로 FAILURE → sensor 이틀째 SKIP. 별칭 8개는 MOIS 숙박 하나씩. MCST↔MOIS 숙박 검토 큐 68·병합 0.
+- 고침: `GeoRequestError.upstream_unavailable`(시간 초과·망 오류·5xx·408·429). geo 불가면 chunk 미commit, `outcome=geo_unavailable`
+  + 재시도 없는 Failure(표식·degraded tag 없음). sensor는 30분 뒤 잇고, 같은 자리(`records_seen`)에서 연속 6회면 멈춘다.
+  시작 때 outcome `running`으로 덮는다. 설정 `mois_load_priority_slugs`(숙박 흡수 순서를 뒤집으면 거부).
+- 리뷰 2인 반영: 전진을 변환 행 수로 재면 매 run 다시 변환되는 drop 행이 상한을 무력화 → 멈춘 자리로. runbook `mois-lodging-first.md`.
+## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(PR #1612)
+
+- prod: 도산서원 ↔ 안동 도산서원(316 m·0.40)·영주소수서원 ↔ 영주 소수서원(32 m·0.635)이 큐 밖 — scope 쌍 없음·범주 0·지역명 접두.
+- 촬영지 ↔ 국가유산 쌍(1 km, `same_name`) + 자기 주소 시도·시군구 접두를 뗀 이름 키(큐에만, 점수 불변). 근거 data-model §9.2.
+  추정 새 쌍 50. 재채점 불필요.
+
 ## 2026-12-04 — prod 공개 키 0행은 의도된 상태: service token 전용으로 문서화
 
 - 소유자 결정(2026-12-04): prod `ops.public_api_keys`가 빈 것은 의도다. 공개 read는 지금 service token뿐이고(PinVi service token,

@@ -393,6 +393,12 @@
         "467_tourapi_durunubi_dataset"
       ],
       "revision": "468_dedup_review_rescore"
+    },
+    {
+      "down_revision": [
+        "468_dedup_review_rescore"
+      ],
+      "revision": "469_drop_features_updated_keyset"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

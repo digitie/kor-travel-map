@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 import pytest
@@ -15,6 +15,7 @@ from kortravelmap.core.dedup import (
     route_overlap_candidate,
 )
 from kortravelmap.core.scoring import DedupDecision, haversine_meters
+from kortravelmap.dto.address import Address
 from kortravelmap.dto.coordinate import Coordinate
 
 pytestmark = pytest.mark.unit
@@ -34,6 +35,7 @@ class _Stub:
     category: str
     kind: str = "place"
     detail: object = None
+    address: Address = field(default_factory=Address)
 
 
 def _at(north_m: float, east_m: float = 0.0) -> Coordinate:
