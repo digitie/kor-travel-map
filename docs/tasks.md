@@ -317,6 +317,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   ADR-133 배포 뒤 배포한다. 배포 전 확인 질의로 병합 Feature를 세고, 첫 run이 275건을 다시 써 이름·`visitor_info.beach`·공개
   해수욕장 폭·길이·비상연락처가 채워지는지 본다. 해제 조건은 acceptance.
 
+- [ ] T-KHOA-BEACH-RETIRE — **해양수산부 해수욕장 원천에서 빠진 곳 부재 은퇴(PR #1625) 배포 뒤 확인**
+
+  원천에서 빠진 2곳(구름포·송지호오토캠핑장)이 옛 이름으로 활성이었다. 첫 run에서 두 곳 철회·은퇴, 활성 273. 조건은 acceptance.
+
 - [ ] T-BEACH-MERGE-OWNERSHIP — **해수욕장 병합의 대표·공개 목록 소속 결정**
 
   병합 뒤 base는 ADR-133 대표(먼저 붙은 primary)가 써서, TourAPI가 먼저면 공개 해수욕장 목록에서 빠진다. 대표·목록

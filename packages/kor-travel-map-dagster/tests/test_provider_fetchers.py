@@ -20,6 +20,7 @@ from kortravelmap.dagster.feature_operation_tracking import (
     FeatureOperationExecutionGuard,
 )
 from kortravelmap.dagster.provider_fetchers import (
+    KhoaBeachSnapshotIncomplete,
     ProviderCredentialMissing,
     StandardFileSnapshotIncomplete,
     VisitKoreaFestivalSnapshotIncomplete,
@@ -1247,13 +1248,21 @@ async def test_visitkorea_festivals_refuses_fewer_unique_rows_than_declared(
 
 
 class _FakeBeachPage:
-    def __init__(self, items: list[object]) -> None:
+    def __init__(self, items: list[object], *, total_count: int | None) -> None:
         self.items = tuple(items)
+        # fetcher는 provider 대체값이 아니라 raw body의 ``totalCount``를 읽는다.
+        self.raw = (
+            {"totalCount": total_count, "pageItems": len(items)}
+            if total_count is not None
+            else {"pageItems": len(items)}
+        )
 
 
 class _FakeKhoaClient:
     instances: list[_FakeKhoaClient] = []
     per_sido: list[object] = []
+    #: 시도마다 선언할 ``totalCount``. ``None``이면 받은 행 수(정상), ``"omit"``이면 선언 없음.
+    declared: int | str | None = None
 
     def __init__(self, *, api_key: str | None = None, **kwargs: Any) -> None:
         self.api_key = api_key
@@ -1268,18 +1277,32 @@ class _FakeKhoaClient:
         self, sido_nm: str, *, page_no: int = 1, num_of_rows: int = 100, **_kw: Any
     ) -> _FakeBeachPage:
         self.calls.append(sido_nm)
+        rows = list(type(self).per_sido)
+        declared = type(self).declared
+        total: int | None
+        if declared == "omit":
+            total = None
+        elif isinstance(declared, int):
+            total = declared
+        else:
+            total = len(rows)
         # 단일 페이지(short)만 반환 → 페이지네이션 stop.
-        return _FakeBeachPage(list(type(self).per_sido) if page_no == 1 else [])
+        return _FakeBeachPage(rows if page_no == 1 else [], total_count=total)
 
     async def aclose(self) -> None:
         self.closed = True
 
 
 def _install_fake_khoa(
-    monkeypatch: pytest.MonkeyPatch, *, sidos: tuple[str, ...], per_sido: list[object]
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    sidos: tuple[str, ...],
+    per_sido: list[object],
+    declared: int | str | None = None,
 ) -> type[_FakeKhoaClient]:
     _FakeKhoaClient.instances = []
     _FakeKhoaClient.per_sido = per_sido
+    _FakeKhoaClient.declared = declared
     module = ModuleType("khoa")
     module.__dict__["KhoaClient"] = _FakeKhoaClient
     module.__dict__["OCEANS_BEACH_INFO_DEFAULT_SIDO_NAMES"] = sidos
@@ -1313,6 +1336,42 @@ async def test_khoa_beaches_fetch_iterates_sido_and_closes(
     assert client.closed is True
 
 
+async def test_khoa_beaches_refuses_rows_without_a_declared_total(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """부재 은퇴의 전제 — 선언 없이 받은 행은 완전성을 말할 수 없다(T-MOF-BEACH-129 후속)."""
+    fake = _install_fake_khoa(
+        monkeypatch, sidos=("충청남도",), per_sido=[object(), object()], declared="omit"
+    )
+    settings = KorTravelMapSettings(data_go_kr_service_key=SecretStr("service-key"))
+
+    with pytest.raises(KhoaBeachSnapshotIncomplete, match="totalCount 선언이 없다"):
+        await _acollect(fetch_khoa_beaches(settings))
+    assert fake.instances[0].closed is True
+
+
+async def test_khoa_beaches_refuses_fewer_rows_than_declared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake_khoa(
+        monkeypatch, sidos=("충청남도",), per_sido=[object(), object()], declared=3
+    )
+    settings = KorTravelMapSettings(data_go_kr_service_key=SecretStr("service-key"))
+
+    with pytest.raises(KhoaBeachSnapshotIncomplete, match="선언 3건 중 2건"):
+        await _acollect(fetch_khoa_beaches(settings))
+
+
+async def test_khoa_beaches_allows_a_sido_with_no_rows_and_no_declaration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """행도 선언도 없는 시도는 경고만 한다 — 시도 통째 부재는 적재의 시도 묶음 가드가 본다."""
+    _install_fake_khoa(monkeypatch, sidos=("서울특별시",), per_sido=[], declared="omit")
+    settings = KorTravelMapSettings(data_go_kr_service_key=SecretStr("service-key"))
+
+    assert await _acollect(fetch_khoa_beaches(settings)) == []
+
+
 class _FakeKhoaNetworkError(Exception):
     retryable = True
     failure_kind = "network"
@@ -1341,6 +1400,7 @@ async def test_khoa_beaches_retries_transient_page_without_record_loss(
 ) -> None:
     _FakeKhoaClient.instances = []
     _FakeKhoaClient.per_sido = [object(), object()]
+    _FakeKhoaClient.declared = None
     _FlakyKhoaClient.fail_first = True
     module = ModuleType("khoa")
     module.__dict__["KhoaClient"] = _FlakyKhoaClient

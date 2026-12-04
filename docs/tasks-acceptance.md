@@ -2638,6 +2638,40 @@ ADR-129(PR #1583). migration 없음. **ADR-133("대표 원천만 base 쓰기") �
   pair 회전은 재vendor 전 PinVi와 rotation-preflight에서 실패한다). 다른 Map 계약 변경과 한 회차로 묶는다
   (`consumer-rollout-v1.json` pending 유지).
 
+## T-KHOA-BEACH-RETIRE
+
+T-MOF-BEACH-129 확인(2026-12-04)에서 나온 결함 — 원천에서 빠진 해수욕장이 활성으로 남음. migration 없음. 배포 뒤 첫
+`feature_place_khoa_beaches_job`(월간 또는 "지금 실행")에서 확인한다.
+
+- [ ] run SUCCESS, metadata `retire_guard_previous_active` 275·`retire_guard_absent` 2(그 사이 원천이 바뀌었으면 그 수),
+  가드 실패·`KhoaBeachSnapshotIncomplete` 없음.
+- [ ] prod 읽기 전용 — 두 곳이 철회·은퇴됐다(기대: 둘 다 `withdrawn_at` NOT NULL, `lifecycle_state = 'retired'`):
+
+  ```sql
+  SELECT se.source_entity_id, se.withdrawn_at, f.lifecycle_state, f.publication_state, f.name
+  FROM provider_sync.source_entities se
+  JOIN provider_sync.provider_datasets d USING (provider_dataset_id)
+  JOIN provider_sync.source_links sl ON sl.source_entity_key = se.source_entity_key
+  JOIN feature.features f ON f.feature_id = sl.feature_id
+  WHERE d.dataset_key = 'khoa_beaches'
+    AND se.source_entity_id IN ('구름포::충남::태안군', '송지호오토캠핑장::강원::고성군');
+  ```
+
+- [ ] 활성 해양수산부 entity 수 = 마지막 run 관측 수(기대 273), 공개 해수욕장 수 273(`/v1/public/beaches` 전체 또는
+  `SELECT count(*) FROM feature.public_features f JOIN feature.feature_places p USING (feature_id) WHERE p.place_kind = 'beach'`;
+  #1617 배포 뒤에는 해양수산부 원천 연결 기준 — 둘 다 273):
+
+  ```sql
+  WITH e AS (
+    SELECT se.* FROM provider_sync.source_entities se
+    JOIN provider_sync.provider_datasets d USING (provider_dataset_id)
+    WHERE d.dataset_key = 'khoa_beaches')
+  SELECT count(*) FILTER (WHERE withdrawn_at IS NULL) AS live,
+         count(*) FILTER (WHERE last_seen_at >= (SELECT max(last_seen_at) FROM e) - interval '1 day')
+           AS seen_last_run
+  FROM e;
+  ```
+
 ## T-BEACH-MERGE-OWNERSHIP
 
 ADR-129 남은 위험. 해수욕장은 해양수산부(공식 지정 목록·제원)와 TourAPI(소개·이미지·이용 안내)가 같은 장소를 따로 싣는다.

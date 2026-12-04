@@ -2734,9 +2734,9 @@ async def feature_place_datagokr_file_data(
     return await run_tracked_feature_asset(context, run_feature_place_datagokr_file_data)
 
 
-#: 해양수산부 해수욕장 snapshot 하한 — 이보다 적게 변환되면 부재 은퇴 적재를 멈춘다(원천 결손으로 본다).
-#: 2026-12-04 prod 실측: 원천 273행(활성 entity 275 중 2건이 10-22 뒤 원천에서 빠짐). 해수욕장법 지정
-#: 해수욕장은 해마다 몇 곳씩만 바뀐다. 정말 이 밑으로 줄었으면 이 숫자를 PR로 낮춘다.
+#: 해양수산부 해수욕장 snapshot 하한 — 이보다 적게 변환되면 부재 은퇴 적재를 멈춘다(원천 결손).
+#: 2026-12-04 prod 실측: 원천 273행(활성 entity 275 중 2건이 10-22 뒤 원천에서 빠짐).
+#: 지정 해수욕장은 해마다 몇 곳씩만 바뀐다. 정말 이 밑으로 줄었으면 이 숫자를 PR로 낮춘다.
 KHOA_BEACH_SNAPSHOT_FLOOR: Final = 200
 
 _KHOA_BEACH_RETIRE_RATIO_ENV: Final = "KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO"
@@ -2772,8 +2772,9 @@ async def run_feature_place_khoa_beaches(
        ``KhoaBeachSnapshotIncomplete``(적재·은퇴 없음).
     2. 0행·변환 0건이면 멈춘다.
     3. 변환 결과가 하한(:data:`KHOA_BEACH_SNAPSHOT_FLOOR`) 밑이면 멈춘다.
-    4. 직전 활성 entity와 비교해 부재 비율이 상한(``KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO``,
-       기본 10%)을 넘거나 활성 해수욕장이 있던 시도가 통째로 빠지면 은퇴·적재 없이 멈춘다.
+    4. 직전 활성 entity와 비교해 부재 비율이 상한
+       (``KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO``, 기본 10%)을 넘거나 활성
+       해수욕장이 있던 시도가 통째로 빠지면 은퇴·적재 없이 멈춘다.
     5. 한 transaction으로 적재·부재 은퇴·봉인. 은퇴는 기존 경로다 — 다른 살아 있는 primary가
        남은 병합 Feature는 남고 해양수산부 원천만 철회된다(ADR-133).
 

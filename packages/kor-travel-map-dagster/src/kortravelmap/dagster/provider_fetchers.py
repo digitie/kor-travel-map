@@ -2545,7 +2545,9 @@ async def fetch_khoa_beaches(
             declared: list[int] = []
             received = 0
 
-            async def _declared_page(page_no: int, sido: str = sido) -> ProviderPage:
+            async def _declared_page(
+                page_no: int, sido: str = sido, declared: list[int] = declared
+            ) -> ProviderPage:
                 page = await _page(page_no, sido)
                 if page.total_count is not None:
                     declared.append(page.total_count)
@@ -2584,7 +2586,7 @@ async def fetch_khoa_beaches(
 
 
 def _ensure_khoa_sido_complete(sido: str, *, declared: Sequence[int], received: int) -> None:
-    """시도 하나의 순회가 선언 건수만큼 받았는지 본다 — 아니면 :class:`KhoaBeachSnapshotIncomplete`."""
+    """시도 하나의 순회가 선언 건수만큼 받았는지 — 아니면 :class:`KhoaBeachSnapshotIncomplete`."""
     if not declared:
         if received:
             raise KhoaBeachSnapshotIncomplete(
@@ -2597,8 +2599,8 @@ def _ensure_khoa_sido_complete(sido: str, *, declared: Sequence[int], received: 
         return
     if len(set(declared)) > 1:
         raise KhoaBeachSnapshotIncomplete(
-            f"khoa oceans_beach_info {sido}: 페이지마다 totalCount가 다르다 {sorted(set(declared))} "
-            "— 순회 중 목록이 바뀌었다."
+            f"khoa oceans_beach_info {sido}: 페이지마다 totalCount가 다르다 "
+            f"{sorted(set(declared))} — 순회 중 목록이 바뀌었다."
         )
     if received < declared[0]:
         raise KhoaBeachSnapshotIncomplete(

@@ -79,7 +79,7 @@ KHOA_PROVIDER_NAME: Final[str] = "python-khoa-api"
 
 DATASET_KEY_BEACHES: Final[str] = "khoa_beaches"
 BEACH_SOURCE_ENTITY_TYPE: Final[str] = "beach"
-"""원천 entity 유형 — snapshot 부재 은퇴(``retire_absent_from_snapshot``)가 이 유형으로 범위를 정한다."""
+"""원천 entity 유형 — snapshot 부재 은퇴(``retire_absent_from_snapshot``)의 범위."""
 _BEACH_ENTITY_TYPE: Final[str] = BEACH_SOURCE_ENTITY_TYPE
 BEACH_CATEGORY: Final[str] = PlaceCategoryCode.TOURISM_NATURE_BEACH.value
 """``Feature.category`` — 해수욕장(자연명소 > 해수욕장) 01050100.

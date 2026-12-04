@@ -128,16 +128,44 @@ async def run_feature_place_khoa_beaches(context):
         fetched_at=await _fetched_at(context),
         reverse_geocoder=_reverse_geocoder(context),
     )
+    # 가드(7.1) 뒤 한 transaction으로 적재·부재 은퇴·봉인
     return await _load(
         context,
         provider=KHOA_PROVIDER_NAME,
         dataset_key=DATASET_KEY_BEACHES,
         bundles=bundles,
+        authoritative_snapshot_complete=True,
+        source_entity_type="beach",
+        retire_absent_from_snapshot=True,
+        geo_applied=GeoApplied(reverse=True, geocode=False),
     )
 ```
 
-전국 시도 (`SIDO_NM` 17종)를 순회하며 각 시도별 page 끝까지. 페이지당
-기본 `numOfRows` 1000.
+전국 시도 (`SIDO_NM` 17종)를 순회하며 각 시도별 page 끝까지. 페이지당 `numOfRows` 100.
+
+### 7.1 부재 은퇴와 가드 (T-MOF-BEACH-129 후속, 2026-12-04)
+
+해수욕장정보는 해수욕장법 지정 해수욕장 **목록**이다 — 목록에서 빠진 곳(지정 해제·명칭 변경)은 내린다. 종전 적재는
+스트리밍 적재라 부재 은퇴가 없었고, prod에서 10-22 뒤 원천에서 빠진 2곳(`구름포::충남::태안군`,
+`송지호오토캠핑장::강원::고성군`)이 옛 이름(접미사 없음)·`visitor_info.beach` 없이 활성으로 남았다(2026-12-04 실측:
+활성 entity 275, 마지막 run 관측 273). 이제 snapshot 전량(약 300행)을 한 transaction으로
+`load_authoritative_feature_snapshot(retire_absent_from_snapshot=True, source_entity_type="beach")`로 적재한다. 순서가 가드다.
+
+1. **완전성(fetcher)** — 시도마다 raw `totalCount` 선언과 받은 행을 맞춘다. 행을 받았는데 선언이 없거나, 받은 행이 선언보다
+   적거나, 페이지마다 선언이 다르면 `KhoaBeachSnapshotIncomplete`(적재·은퇴 없음, 공용 페이지네이터는 경고만 낸다). 행도
+   선언도 없는 시도는 경고만 — 시도 통째 부재는 4가 잡는다.
+2. **0행·변환 0건** → 실패(재시도 없음).
+3. **하한** — 변환 결과가 `KHOA_BEACH_SNAPSHOT_FLOOR`(200) 밑이면 실패(첫 적재 포함). 정말 줄었으면 하한을 PR로 낮춘다.
+4. **부재 가드**(ADR-132 `guard_snapshot_retirement` 재사용, 묶음 = 시도 `sido_name`) — 직전 활성 entity 대비 부재 비율이
+   `KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`(기본 0.10)를 넘거나, 활성 해수욕장 5곳 이상이던 시도가 통째로
+   빠지면 은퇴·적재 없이 실패(재시도 없음). 원천이 정말 줄었음을 확인한 run 한 번만 env를 올린다(1.0이면 두 검사 모두 끔).
+5. **은퇴** — 기존 경로(`retire_features_absent_from_snapshot`): 부재 entity를 철회(`withdrawn_at`)로 기록하고, 다른 살아
+   있는 primary가 없는 Feature만 retired·suppressed로 내린다. TourAPI와 병합된 해수욕장은 Feature가 남고 해양수산부
+   원천만 철회된다(ADR-133 — 대표가 살아 있는 원천으로 바뀌어 다시 투영된다). 원천에 돌아오면 철회가 풀린다.
+
+replay(원천을 관측하지 않은 run)는 3·4를 건너뛰고 은퇴·봉인·sync 성공 기록을 하지 않는다. 가드 값은 asset metadata
+(`retire_guard_*`)에 남는다. 공개 해수욕장 목록 소속이 "해양수산부 원천 primary 연결·철회 안 됨"이 되면(#1617) 은퇴·철회된
+곳은 목록에서도 빠진다.
 
 ## 8. MOIS 충돌 정책
 
