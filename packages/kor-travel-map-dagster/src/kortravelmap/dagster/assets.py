@@ -366,8 +366,24 @@ async def run_feature_place_transport_fuel_stations(
         authoritative_snapshot_complete=True,
         geo_applied=GeoApplied(reverse=True, geocode=False),
     )
-    _add_output_metadata(context, fuel_station_payload_change_metadata(result))
+    metadata = fuel_station_payload_change_metadata(result)
+    _add_output_metadata(context, metadata)
+    ratio = metadata["fuel_station_payload_changed_ratio"]
+    if isinstance(ratio, float) and ratio > FUEL_STATION_PAYLOAD_CHANGED_WARN_RATIO:
+        # 매일 적재에서 바뀌는 주유소는 소수다. 높으면 원천에 새 휘발 키가 생겼거나
+        # payload 모양이 바뀐 배포 직후(1회 전량)다 — 앞이면 휘발 키 상수에 더한다.
+        context.log.warning(
+            f"주유소 payload 변경 비율 {ratio:.1%}"
+            f"({metadata['fuel_station_payload_changed']}/{metadata['fuel_station_payload_total']})"
+            f"이 {FUEL_STATION_PAYLOAD_CHANGED_WARN_RATIO:.0%}를 넘는다 — "
+            "배포 직후 1회 전량이 아니면 원천 raw에 새 휘발 키가 생겼는지 본다"
+            "(providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS)."
+        )
     return result
+
+
+FUEL_STATION_PAYLOAD_CHANGED_WARN_RATIO: Final[float] = 0.3
+"""주유소 payload 변경 비율 경고 문턱 — prod 실측 7주 간격 3.3%, 하루 간격은 그보다 작다."""
 
 
 def fuel_station_payload_change_metadata(result: DagsterFeatureLoadResult) -> dict[str, object]:

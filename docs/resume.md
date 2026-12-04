@@ -1,14 +1,9 @@
-## 2026-12-05 — 주유소 place `transport_ref.kind="fuel_station"`(브랜치 `claude/transport-ref-fuel-station`, PR #1639 draft — 머지 금지, #1635 위)
+## 2026-12-05 — F1 MCST 면제 경계를 apply 워터마크로(T-F1-APPLY-WATERMARK, PR #1637 draft — 머지 금지)
 
-- `T-TRANSPORT-REF-FUEL` Map 쪽. 다음: #1635 머지 → 이 PR 리뷰 2인·머지(같은 배포) → PinVi PR(가격 칸) → Map 배포 뒤 PinVi
-  재vendor → acceptance 확인.
+- alembic `473_theme_attach_watermark`(backfill = 판정 최신 `decided_at`). 다음: 리뷰 2인 → 머지 직전 head 재확인(재번호).
+## 2026-12-05 — MCST job 실패 운영 로그·알림(T-MCST-FAILURE-ALERT, PR #1638 draft — 머지 금지)
 
-## 2026-12-05 — 주유소 place PG 정본 유지 + payload 정규화·매일 적재(브랜치 `claude/fuel-b1-search`, PR #1635 draft — 머지 금지)
-
-- 소유자: B-1 기각, 주유소는 canonical place. 원천 payload에서 가격·판촉 키를 빼 unchanged 경로·geo 재사용을 살리고 cron을
-  매일 00:35 KST로(이름 유지). 다음: CI green → 적대 리뷰 2인 → 배포 뒤 둘째 적재 ratio 확인(`T-FUEL-PAYLOAD-STABLE`).
-  `transport_ref.kind="fuel_station"`은 별도 PR(`T-TRANSPORT-REF-FUEL`).
-
+- `mcst_job_failure_sensor` → `ops.system_log`(`dagster.run_failed`, run당 한 행)·알림 sink. 다음: 리뷰 2인 → 머지 → 배포.
 ## 2026-12-04 — 해수욕장 이름 갈리는 쌍 근접 규칙(브랜치 `feat/beach-dedup-proximity`, PR #1626 draft — 머지 금지)
 
 - `T-BEACH-MERGE-OWNERSHIP` 넷째 항목: dedup 진입 규칙 `score_or_proximity`(근접 600 m 상수·상호 최근접, 점수는 전수 비교),

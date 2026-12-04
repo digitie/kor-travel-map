@@ -1,20 +1,11 @@
-## 2026-12-05 — 주유소 place `transport_ref.kind="fuel_station"`(PR #1639, #1635 위)
+## 2026-12-05 — T-F1-APPLY-WATERMARK: F1 MCST 면제 경계를 dataset별 apply 워터마크로(PR #1637)
 
-- 공개 상세 `transport_ref`에 `FuelStationTransportRef{natural_key=uni_id, state_feature_id}`(additive). 상태 id는
-  `providers.opinet.fuel_station_state_feature_id` 하나가 Valkey 상태 값과 PG place에 준다. payload에도 실려 기존 행이 한 번
-  다시 쓰인다 — #1635와 같은 배포면 전량 재기록 한 번. OpenAPI user·full, types 2곳, contracts 지문(pending 유지).
-- PinVi: `TransportRef`에 kind 추가 + 카드 플래그 → `TransportPlaceInsights` 주유소 가격 칸(별도 PR, Map보다 먼저 배포 가능).
+- `provider_sync.theme_attach_watermarks`(alembic 473), apply가 같은 transaction에서 dataset entity 최대 `last_seen_at`으로
+  갱신, F1이 그것을 읽는다 — 판정을 지워도 경계가 남는다. 설계·시험은 PR 본문. 확인: WSL 통합 18 passed(head-schema 포함).
+## 2026-12-05 — T-MCST-FAILURE-ALERT: MCST job 실패를 운영 로그·알림으로(PR #1638)
 
-## 2026-12-05 — 주유소 place PG 정본 유지 + payload 정규화·매일 적재(PR #1635)
-
-- 소유자 결정: B-1(주유소 PG place 퇴역)·검색 투영 기각 → 주유소는 canonical place로 남는다(ADR-114 결정 7 ② 닫음,
-  `T-STATE-03` ② 하지 않음).
-- 원인 실측(prod 읽기 전용, dataset 99 직전 두 적재 짝 11,758): payload hash 100% 변경, 유가·가격 시각·판촉 키를 빼면 3.3%,
-  좌표 3·이름 46. 원천 `raw`에 섞인 가격 때문에 unchanged 경로와 ADR-116 geo 재사용이 꺼져 75분 전량 재기록·역지오코딩이었다.
-- 코드: `providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS`(유종 `_P`·`_DT`, `MARKER_P`, 판촉 `*_CONTS` 5) 제거 뒤 hash,
-  run metadata `fuel_station_payload_{total,changed,changed_ratio}`, cron `5 3 * * 1` → `35 0 * * *`(이름은 유지 —
-  instigator 고아 방지). 배포 뒤 첫 적재 1회만 전량.
-
+- run failure sensor가 실패 dataset·손실 가드 거부·runbook 조치를 `ops.system_log` error 한 행(`/ops/logs`)과 알림 sink로
+  보낸다. 설계·시험은 PR 본문. 확인: WSL dagster·통합 77 passed, `mypy --strict -p kortravelmap.dagster`.
 ## 2026-12-04 — 해수욕장 근접 dedup 규칙(#1626)
 
 - `score_or_proximity`(600 m·상호 최근접), alembic 472(main 471 뒤 재번호). 근거·수치는 `etl/mof-beach-visitor-info.md` 결정 4 후속.

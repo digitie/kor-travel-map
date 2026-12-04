@@ -2515,6 +2515,28 @@ class ThemeAttachDecisionRow(Base):
     )
 
 
+class ThemeAttachWatermarkRow(Base):
+    """``provider_sync.theme_attach_watermarks`` — dataset별 마지막 apply 워터마크(alembic 473).
+
+    F1의 MCST 면제 경계다(T-F1-APPLY-WATERMARK). 판정 행과 따로 있어 판정이 지워져도 남는다.
+    ``last_applied_at``은 ``source_entities.last_seen_at``과 같은 시계다.
+    """
+
+    __tablename__ = "theme_attach_watermarks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["provider_dataset_id"],
+            ["provider_sync.provider_datasets.provider_dataset_id"],
+            name="fk_theme_attach_watermarks_provider_datasets",
+            ondelete="CASCADE",
+        ),
+        {"schema": "provider_sync"},
+    )
+
+    provider_dataset_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    last_applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class FeatureAliasRow(Base):
     """``feature.feature_aliases`` — legacy ``f_*`` alias 보존 (T-VN-32A, ADR-068 결정 3).
 

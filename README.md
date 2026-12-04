@@ -183,7 +183,8 @@ python packages/kor-travel-map-api/scripts/export_openapi.py --profile all --che
 - [`docs/runbooks/`](docs/runbooks/): 표준 1-PR 흐름과 반복 실패 패턴
 - [`docs/resume.md`](docs/resume.md): 현재 상태와 다음 한 작업
 - [`docs/tasks.md`](docs/tasks.md): 진행/예정 백로그
-- [`docs/journal.md`](docs/journal.md): 역시간순 작업 일지
+- [`docs/journal.md`](docs/journal.md): 역시간순 작업 일지 — 아직 접히지 않은 최신 기록은
+  [`docs/journal.d/`](docs/journal.d/) 조각(`docs/tasks-rule.md` §9)
 
 설계와 계약:
 

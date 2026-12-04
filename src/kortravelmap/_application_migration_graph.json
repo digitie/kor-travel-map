@@ -417,6 +417,12 @@
         "471_category_rep_priority"
       ],
       "revision": "472_dedup_proximity_rule"
+    },
+    {
+      "down_revision": [
+        "472_dedup_proximity_rule"
+      ],
+      "revision": "473_theme_attach_watermark"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

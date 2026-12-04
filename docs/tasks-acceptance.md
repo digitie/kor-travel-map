@@ -2281,6 +2281,7 @@ schedule 48개가 명시 RUNNING.
   따로 저장하는 forward migration, apply가 성공 commit마다 갱신하고, F1 SQL이 그것을 경계로 읽는다.
 - [ ] 실 DB 시험: 판정을 전부 지운 뒤에도 워터마크 이전 관측 entity가 F1에서 면제되고, 워터마크 뒤 관측 entity는
   면제되지 않는다. data-model F1 절을 고친다.
+- 2026-12-05 `feat/f1-apply-watermark`(PR #1637): alembic 473·apply 갱신·F1 SQL·통합 시험·data-model. 머지 때 닫는다.
 
 ## T-MCST-FAILURE-ALERT
 
@@ -2288,6 +2289,7 @@ schedule 48개가 명시 RUNNING.
 
 - [ ] `feature_place_mcst_culture_job` 실패(dataset 부분 실패 `McstImportFailure` 포함)가 run failure sensor 또는
   `ops.system_log` 행으로 남아 운영자 화면·경보에서 보인다. 시험이 손실 가드 거부 run이 그 기록을 남김을 보인다.
+- 2026-12-05 `feat/mcst-failure-alert`(PR #1638): sensor·운영 로그(run당 한 행)·알림 sink·시험. 머지 때 닫는다.
 
 ## T-F1-PRICE-ENTITY-INDEX
 

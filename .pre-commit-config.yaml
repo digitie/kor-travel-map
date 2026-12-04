@@ -4,7 +4,7 @@ repos:
   - repo: local
     hooks:
       - id: kor-travel-map-journal-required
-        name: docs/journal.md required for staged src/tests changes
+        name: journal fragment (docs/journal.d/*.md) required for staged src/tests changes
         entry: python scripts/check_journal_update.py
         language: python
         pass_filenames: false

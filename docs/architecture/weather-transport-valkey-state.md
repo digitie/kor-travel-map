@@ -1020,6 +1020,20 @@ hash가 매번 달라지고, 그러면 이미 있는 두 장치가 모두 꺼진
    전량(약 75분)이라 00:35~01:50이고, 다음 날부터 몇 분이다.
 3. **`transport_ref.kind="fuel_station"`**(uni_id + Valkey state id) — 별도 PR. PinVi가 검색으로 연 주유소에 가격 카드를 연다.
 
+### 배포 전 확인·배포
+
+- **schedule override**: Map DB에 cron override 행이 있으면 코드 cron(`35 0 * * *`)이 아니라 그 값(옛 주 1회)이 산다 —
+  배포 전 `SELECT * FROM ops.dagster_schedule_overrides WHERE schedule_name =
+  'feature_place_transport_fuel_stations_weekly_schedule'`가 0행인지 본다(행이 있으면 지우거나 새 cron으로 고친다).
+- **첫 전량 적재**: 배포 뒤 첫 적재는 payload 모양이 바뀌어 전량(약 75분, 역지오코딩 11.8k)이다. 00:35 자동 실행에 맡기지 말고
+  가능하면 낮에 수동으로 한 번 돌린다(geo·DB 부하를 지켜볼 수 있게). 그 run은 아래 경고 로그가 정상이다.
+- **변환 규약**: Feature 본문은 payload가 바뀔 때만 다시 쓰인다. 이름·브랜드·주소·편의시설 같은 카탈로그 필드는 export
+  최상위에서 오고 payload(원천 `raw`)에서 오지 않는다. 그래서 **주유소 변환(`providers.opinet`)이나 transport 정규화 규칙이
+  바뀌면 payload 모양을 바꾸거나(예: 규칙 결과를 payload에 싣기 — `krex`의 `display_name`과 같은 방식) 강제 재기록한다** —
+  그러지 않으면 바뀐 규칙이 기존 행에 반영되지 않는다.
+- **경고**: run의 `fuel_station_payload_changed_ratio`가 0.3을 넘으면 Dagster 로그에 경고를 남긴다
+  (`FUEL_STATION_PAYLOAD_CHANGED_WARN_RATIO`).
+
 ### 배포 뒤 확인(읽기 전용)
 
 첫 적재(전량) 뒤 둘째 적재의 run metadata `fuel_station_payload_changed_ratio`가 낮은지(기대 1% 안팎 — 하루 간격), run 시간이
