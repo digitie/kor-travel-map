@@ -200,11 +200,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   42종 중 12종만 적재됐다(2026-11-09). 업종 우선순위·상호 정규화·숙박 계열 중복 흡수·좌표 정지오코딩을 넣고
   숙박부터 적재한다. 해제 조건은 acceptance.
 
-- [ ] T-PG18-CI — **공용 PG 18 대응: CI를 PG18 lane으로 바꾸고 fresh-install catalog 가정 정리**
-
-  ADR-118(accepted 2026-12-01): CI 통합 suite를 공용 instance digest(PG18 + PostGIS 3.6) 한 lane으로 바꾸고 PG16 catalog 가정을
-  major 무관하게 고친다. PR #1431. 해제 조건은 acceptance §T-PG18-CI.
-
 - [ ] T-COMMON-PLAN-20261117 — **Common 공통화 재조사 계획의 Map 소유 task 추적** (문서 포인터)
 
   kor-travel-common `docs/plan/commonization-plan-2026-11-17.md`의 Map 몫은 Common `T-480b`·`T-418`·`T-416`(정확 Node/npm 핀 — 2026-11-17 채택, Node 26.13.1, ADR-124)·`T-417`(2026-11-18 완료 — guard ref `0dec954`)·`T-419`·`T-415`다.

@@ -1,15 +1,16 @@
-## 2026-12-04 — 해수욕장 병합 대표·공개 목록 소속(T-BEACH-MERGE-OWNERSHIP, 브랜치 `feat/beach-merge-ownership`, PR #1617)
+## 2026-12-04 — 해수욕장 병합 대표·공개 목록 소속(T-BEACH-MERGE-OWNERSHIP, PR #1617)
 
-- 소유자 결정 1·2 구현. alembic `469_category_rep_priority`: 표 `feature.representative_source_priorities`(범주 × dataset,
-  migration만 씀) + 규칙 view 정렬 키 `살아 있음 → 범주 우선순위 → 먼저 붙음`. 첫 행 `01050100` × `khoa_beaches`. 범주는
-  Feature의 현재 `category`라 `features` 범주 trigger가 대표를 다시 계산한다(다중 primary + 우선순위 dataset일 때만). 순환
-  방지 조건: 우선순위 행의 범주는 그 원천이 싣는 범주(해양수산부는 늘 01050100 — 단위 시험이 변환기 상수와 대조).
-- 공개 해수욕장 목록 소속을 `place_kind='beach'`에서 "해양수산부 원천 primary 연결(철회 안 됨)"으로 바꿨다 — 병합 전·후 같은
-  장소가 한 번. 시험: TourAPI가 먼저 붙은 병합에서도 대표·base가 해양수산부, 목록 1건, TourAPI 관측은 보조 관측.
-- prod 읽기 전용(2026-12-04 08:5x KST, n150): 해양수산부 연결 Feature 276(active 275·retired 1), 공개 해수욕장 275 =
-  해양수산부 primary 연결 공개 Feature 275(소속 술어 변경으로 수 불변), 해양수산부가 붙은 다중 primary Feature 1건(상주은모래비치)
-  — 대표 이미 해양수산부(먼저 붙음). 해수욕장 쌍 검토 큐: pending 194, merged 1. head `468_dedup_review_rescore`.
-- 병합 보류는 469 배포 뒤 runbook "해제" 절차로 푼다.
+- 소유자 결정 1·2. alembic 469(→471 예정): 범주 × dataset 대표 우선순위 표 + 규칙 정렬 `살아 있음 → 우선순위 → 먼저 붙음`.
+  해양수산부 행은 `scope='dataset'`(Feature 범주 무관 — 리뷰: 범주는 대표가 쓰는 값이라 TourAPI가 먼저 쓴 범주에 막혔다).
+  공개 해수욕장 소속 = 해양수산부 원천 연결(철회 안 됨·dataset 활성) — 병합 전·후 1건.
+- prod 읽기 전용: 공개 275 = 새 소속 275, 다중 primary 해수욕장 1건(대표 이미 해양수산부), 큐 pending 194·merged 1.
+- 보류 해제는 #1625·#1627·#1626·PinVi ⑤ 뒤(runbook).
+
+## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
+
+- #1431(2026-10-28) 뒤 더해진 migration 436~468이 PG16 가정을 새로 들였는지 확인했다. main `8d34cce`의 CI run
+  47134600782에서 `pytest integration (PostGIS, pg18)`(빈 DB → `alembic upgrade head` 468)이 초록이고 직전 main run 5개도
+  초록이다. 고칠 것이 없어 acceptance 남은 한 칸을 닫고 `tasks-done.md`로 옮겼다. prod는 PG 18.6·head 468(읽기 전용 확인).
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
