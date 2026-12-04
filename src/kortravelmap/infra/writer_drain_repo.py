@@ -81,11 +81,23 @@ class WriterDrainInstigation:
     paused_at: datetime | None
     restore_result: str
     restored_at: datetime | None
+    #: 코드 기본 상태가 RUNNING인가. ``None``은 470 이전에 만든 lease 행이다.
+    default_running: bool | None = None
+    #: lease 시작 때 명시 저장 상태가 있었는가(Dagster ``canReset``). ``None``은 470 이전 행.
+    had_stored_status: bool | None = None
+    #: pause 직후 sensor cursor(관측 기록, ``pause_result``가 ``paused``·``already_stopped``일 때).
+    paused_cursor: str | None = None
 
 
 @dataclass(frozen=True)
 class WriterDrainInstigationSnapshot:
-    """lease 생성 전 수집한 immutable instigation identity/state."""
+    """lease 생성 전 수집한 immutable instigation identity/state.
+
+    ``default_running``·``had_stored_status``는 원래 상태의 **출처**다(T-WRITER-DRAIN-RESTORE):
+    저장 상태 없이 코드 기본값으로 돌던 것은 restore가 ``start*``가 아니라 ``reset*``으로 되돌려야
+    저장 행이 코드 기본값을 계속 따른다. ``observed_cursor``는 이 관측 시점의 sensor cursor이고
+    snapshot 행에 저장하지 않는다 — pause 직후의 값을 ``paused_cursor``로 따로 남긴다.
+    """
 
     kind: WriterDrainInstigationKind
     selector_id: str
@@ -97,6 +109,9 @@ class WriterDrainInstigationSnapshot:
     was_running: bool
     pause_result: str
     restore_result: str
+    default_running: bool
+    had_stored_status: bool
+    observed_cursor: str | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +168,11 @@ def _instigation_from_row(row: Any) -> WriterDrainInstigation:
         paused_at=row.paused_at,
         restore_result=str(row.restore_result),
         restored_at=row.restored_at,
+        default_running=(bool(row.default_running) if row.default_running is not None else None),
+        had_stored_status=(
+            bool(row.had_stored_status) if row.had_stored_status is not None else None
+        ),
+        paused_cursor=(str(row.paused_cursor) if row.paused_cursor is not None else None),
     )
 
 
@@ -260,11 +280,12 @@ async def create_writer_drain_lease(
                 INSERT INTO ops.cache_target_writer_drain_instigations (
                   lease_id, kind, selector_id, state_id, origin_id, instigation_name,
                   repository_name, repository_location_name, was_running,
-                  pause_result, restore_result
+                  pause_result, restore_result, default_running, had_stored_status
                 ) VALUES (
                   CAST(:lease_id AS uuid), :kind, :selector_id, :state_id, :origin_id,
                   :instigation_name, :repository_name, :repository_location_name,
-                  :was_running, :pause_result, :restore_result
+                  :was_running, :pause_result, :restore_result, :default_running,
+                  :had_stored_status
                 )
                 """
             ),
@@ -281,6 +302,8 @@ async def create_writer_drain_lease(
                     "was_running": instigation.was_running,
                     "pause_result": instigation.pause_result,
                     "restore_result": instigation.restore_result,
+                    "default_running": instigation.default_running,
+                    "had_stored_status": instigation.had_stored_status,
                 }
                 for instigation in instigations
             ],
@@ -298,7 +321,8 @@ async def get_writer_drain_instigations(
             """
             SELECT lease_id, kind, selector_id, state_id, origin_id, instigation_name,
                    repository_name, repository_location_name, was_running,
-                   pause_result, paused_at, restore_result, restored_at
+                   pause_result, paused_at, restore_result, restored_at,
+                   default_running, had_stored_status, paused_cursor
             FROM ops.cache_target_writer_drain_instigations
             WHERE lease_id = CAST(:lease_id AS uuid)
             ORDER BY kind, selector_id
@@ -316,12 +340,15 @@ async def mark_writer_drain_instigation_paused(
     kind: WriterDrainInstigationKind,
     selector_id: str,
     result: Literal["paused", "already_stopped"],
+    paused_cursor: str | None = None,
 ) -> bool:
+    """처음 한 번만 pause 결과와 멈춘 직후 sensor cursor를 남긴다(schedule은 ``None``)."""
     changed = await session.execute(
         text(
             """
             UPDATE ops.cache_target_writer_drain_instigations
-            SET pause_result = :result, paused_at = clock_timestamp()
+            SET pause_result = :result, paused_at = clock_timestamp(),
+                paused_cursor = :paused_cursor
             WHERE lease_id = CAST(:lease_id AS uuid)
               AND kind = :kind
               AND selector_id = :selector_id
@@ -334,6 +361,7 @@ async def mark_writer_drain_instigation_paused(
             "kind": kind,
             "selector_id": selector_id,
             "result": result,
+            "paused_cursor": paused_cursor,
         },
     )
     return _one_row_changed(cast(CursorResult[Any], changed))
@@ -345,7 +373,7 @@ async def mark_writer_drain_instigation_restored(
     lease_id: UUID,
     kind: WriterDrainInstigationKind,
     selector_id: str,
-    result: Literal["restored", "already_running"],
+    result: Literal["restored", "reset", "already_running"],
 ) -> bool:
     changed = await session.execute(
         text(

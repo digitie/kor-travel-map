@@ -49,6 +49,7 @@ from kortravelmap.providers.datagokr_file_data import (
     file_data_rows_to_bundles,
 )
 from kortravelmap.providers.khoa import (
+    BEACH_SOURCE_ENTITY_TYPE,
     DATASET_KEY_BEACHES,
     KHOA_PROVIDER_NAME,
     beaches_to_bundles,
@@ -247,7 +248,11 @@ from .source_replay import (
     is_replay,
     prefetch_replay,
 )
-from .standard_snapshot_guards import guard_snapshot_retirement, refuse_geocode_storm
+from .standard_snapshot_guards import (
+    guard_snapshot_retirement,
+    khoa_beach_sido_of,
+    refuse_geocode_storm,
+)
 
 if TYPE_CHECKING:
     from kortravelmap.client import AsyncKorTravelMapClient
@@ -782,6 +787,12 @@ async def run_feature_event_krheritage_events(
             source_entity_type=KRHERITAGE_EVENT_ENTITY_TYPE,
             retired_source_entity_ids=legacy,
             geo=geo,
+            # 장소가 채워져 새 Feature가 된 행사의 장소 없는 옛 격리 Feature 정리(계약 §7.1).
+            # 주소 검증으로 빠진 행도 이번 snapshot에 있던 것이다 — 은퇴 대상에서 뺀다.
+            retire_placeless_events_superseded=True,
+            retained_source_entity_ids={
+                bundle.source_record.source_entity_id for bundle in bundles
+            },
         )
         return load
 
@@ -875,7 +886,8 @@ MOIS_LOAD_RETRY_POLICY: Final[RetryPolicy] = RetryPolicy(max_retries=1, delay=30
 
 종전 ``FEATURE_LOAD_RETRY_POLICY``(3회)는 매번 처음부터 다시 했다. 이제 재시도는 commit된
 chunk를 건너뛰고 이어 가므로 횟수가 많을 이유가 없고, 같은 원인으로 반복 실패하면 사람이
-봐야 한다(이어 달리기 sensor도 실패 run은 잇지 않는다).
+봐야 한다(이어 달리기 sensor도 실패 run은 잇지 않는다 — geo 정지 run만 예외로 쿨다운 뒤 잇고,
+geo 정지는 step 재시도도 하지 않는다. ``mois_chunked_load`` 모듈 docstring).
 """
 
 
@@ -2729,25 +2741,114 @@ async def feature_place_datagokr_file_data(
     return await run_tracked_feature_asset(context, run_feature_place_datagokr_file_data)
 
 
+#: 해양수산부 해수욕장 snapshot 하한 — 이보다 적게 변환되면 부재 은퇴 적재를 멈춘다(원천 결손).
+#: 2026-12-04 prod 실측: 원천 273행(활성 entity 275 중 2건이 10-22 뒤 원천에서 빠짐).
+#: 지정 해수욕장은 해마다 몇 곳씩만 바뀐다. 정말 이 밑으로 줄었으면 이 숫자를 PR로 낮춘다.
+KHOA_BEACH_SNAPSHOT_FLOOR: Final = 200
+
+_KHOA_BEACH_RETIRE_RATIO_ENV: Final = "KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO"
+KHOA_BEACH_DEFAULT_MAX_ABSENT_RATIO: Final = 0.10
+"""settings 기본값과 같다 — 이보다 높으면 run마다 경고한다."""
+_KHOA_BEACH_LABEL: Final = "해양수산부 해수욕장정보"
+
+
+def _refuse_thin_khoa_snapshot(bundles: Sequence[Any], *, replay: bool) -> None:
+    """변환 결과가 하한(:data:`KHOA_BEACH_SNAPSHOT_FLOOR`) 밑이면 은퇴 적재 전에 멈춘다."""
+    if replay or len(bundles) >= KHOA_BEACH_SNAPSHOT_FLOOR:
+        return
+    raise Failure(
+        description=(
+            f"{_KHOA_BEACH_LABEL}: 이번 snapshot이 {len(bundles)}곳으로 하한 "
+            f"{KHOA_BEACH_SNAPSHOT_FLOOR}곳 밑이다 — 기존 해수욕장을 은퇴시키지 않도록 적재를 "
+            "멈춘다(원천 상태를 확인하고, 정말 줄었으면 하한을 PR로 낮춘다)."
+        ),
+        metadata={"khoa_beach_snapshot": len(bundles), "floor": KHOA_BEACH_SNAPSHOT_FLOOR},
+        allow_retries=False,
+    )
+
+
 async def run_feature_place_khoa_beaches(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
-    """해양수산부 해수욕장정보 record를 place Feature로 적재한다(ADR-034 보조)."""
+    """해양수산부 해수욕장정보 전량을 place Feature로 적재하고, 목록에서 빠진 해수욕장을 은퇴한다.
+
+    원천은 해수욕장법 지정 해수욕장 목록이다 — 목록에서 빠진 곳(지정 해제·명칭 변경)은 내려야 한다.
+    2026-12-04 prod에서 10-22 뒤 원천에서 빠진 2곳(구름포·송지호오토캠핑장)이 옛 이름·방문 안내
+    없이 남아 있었다(부재 은퇴가 없었다). 그래서 snapshot 전량을 한 transaction으로
+    ``retire_absent_from_snapshot`` 적재한다. 순서가 가드다.
+
+    1. fetcher가 시도마다 선언 건수(``totalCount``)와 받은 행을 맞춘다 — 모자라면
+       ``KhoaBeachSnapshotIncomplete``(적재·은퇴 없음).
+    2. 0행·변환 0건이면 멈춘다.
+    3. 변환 결과가 하한(:data:`KHOA_BEACH_SNAPSHOT_FLOOR`) 밑이면 멈춘다.
+    4. 직전 활성 entity와 비교해 부재 비율이 상한
+       (``KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO``, 기본 10%)을 넘거나 활성
+       해수욕장이 있던 시도가 통째로 빠지면(한 곳뿐인 시도 포함) 은퇴·적재 없이 멈춘다. 이미 철회된
+       원천(병합 Feature에 연결만 남은 것)은 직전 활성에 세지 않는다. env를 기본보다 올리면 run마다
+       경고한다.
+    5. 한 transaction으로 적재·부재 은퇴·봉인. 은퇴는 기존 경로다 — 다른 살아 있는 primary가
+       남은 병합 Feature는 남고 해양수산부 원천만 철회된다(ADR-133).
+
+    replay는 원천을 관측하지 않은 run이라 3·4를 건너뛰고 은퇴·봉인·sync 성공 기록을 하지 않는다.
+    """
+    source = await _resource_value(context, "khoa_beaches")
+    await prefetch_replay(source)
+    replay = is_replay(source)
     fetched_at = await _fetched_at(context)
-
-    async def _bundle_batches() -> AsyncIterator[Sequence[Any]]:
-        async for records in _record_batches(context, "khoa_beaches", batch_size=100):
-            yield await _transform_reusing_geo(
-                context,
-                beaches_to_bundles,
-                records, fetched_at=fetched_at, reverse_geocoder=_reverse_geocoder(context)
+    records = await _record_list(context, "khoa_beaches")
+    if not records and not replay:
+        raise Failure(
+            description=(
+                f"{_KHOA_BEACH_LABEL} snapshot이 0행이다 — 기존 해수욕장을 전부 은퇴시키지 않도록 "
+                "적재를 멈춘다(서비스키·원천 상태를 확인할 것)."
+            ),
+            allow_retries=False,
+        )
+    bundles = apply_replay_provenance(
+        source,
+        await _transform_reusing_geo(
+            context,
+            beaches_to_bundles,
+            records,
+            fetched_at=fetched_at,
+            reverse_geocoder=_reverse_geocoder(context),
+        ),
+    )
+    ensure_replay_complete(source)
+    _refuse_empty_conversion(bundles, records, replay=replay, label=_KHOA_BEACH_LABEL)
+    _refuse_thin_khoa_snapshot(bundles, replay=replay)
+    if not replay:
+        max_absent_ratio = KorTravelMapSettings().khoa_beach_retire_max_absent_ratio
+        if max_absent_ratio > KHOA_BEACH_DEFAULT_MAX_ABSENT_RATIO:
+            # ADR-132와 같은 env override다 — 컨테이너 env라 다음 run에도 남는다. 올린 채 잊지 않게
+            # run마다 경고한다(되돌리는 것은 운영자 몫, acceptance T-KHOA-BEACH-RETIRE).
+            context.log.warning(
+                f"{_KHOA_BEACH_RETIRE_RATIO_ENV}={max_absent_ratio} — 기본 "
+                f"{KHOA_BEACH_DEFAULT_MAX_ABSENT_RATIO}보다 높다. 원천 축소를 확인한 run 한 번만 "
+                "올리고 되돌릴 것."
             )
-
-    return await _load_snapshot_batches(
+        check = await guard_snapshot_retirement(
+            _resource_object(context, "kor_travel_map_client", default=None),
+            provider=KHOA_PROVIDER_NAME,
+            dataset_key=DATASET_KEY_BEACHES,
+            bundles=bundles,
+            max_absent_ratio=max_absent_ratio,
+            label=_KHOA_BEACH_LABEL,
+            env_name=_KHOA_BEACH_RETIRE_RATIO_ENV,
+            group_of=khoa_beach_sido_of,
+            # 해수욕장이 몇 곳뿐인 시도(울산 등)도 통째로 빠지면 멈춘다(리뷰 L).
+            min_group_active=1,
+        )
+        _add_output_metadata(context, check.as_metadata())
+    return await _load(
         context,
         provider=KHOA_PROVIDER_NAME,
         dataset_key=DATASET_KEY_BEACHES,
-        batches=_bundle_batches(),
+        bundles=bundles,
+        authoritative_snapshot_complete=not replay,
+        source_entity_type=BEACH_SOURCE_ENTITY_TYPE,
+        retire_absent_from_snapshot=not replay,
+        record_sync_state=not replay,
         geo_applied=GeoApplied(reverse=True, geocode=False),
     )
 

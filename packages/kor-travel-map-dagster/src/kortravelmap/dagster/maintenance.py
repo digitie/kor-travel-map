@@ -323,8 +323,31 @@ _SCOPE_LIMIT: Final = 50_000
 #:
 #: MCST가 낀 쌍(캠핑장 MOIS·KNPS↔MCST, 세계음식↔MOIS, 박물관 표준데이터↔MCST)은 여기 두지
 #: 않는다 — ADR-121이 MCST 테마 목록을 기존 Feature의 속성으로 붙이는 attach 엔진으로
-#: 처리한다(#1468 A).
+#: 처리한다(#1468 A). 예외는 촬영지(media_famous_places) ↔ 국가유산 쌍 하나다 — 아래 주석.
 _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
+    # MCST 촬영지 ↔ 국가유산 지정 유산(T-DEDUP-MEDIA-HERITAGE). 촬영지는 속성이 아니라
+    # 장소다(ADR-121 D3) — 붙일 곳을 못 찾은 행은 MCST 장소 Feature로 남는다. 붙임 반경
+    # (150 m)은 서원·사찰 같은 넓은 유산 경내에서 모자라고(prod 2026-12-04: "도산서원" ↔
+    # "안동 도산서원" 316 m, "영주소수서원" ↔ "영주 소수서원" 32 m), 이 쌍을 보는 dedup
+    # scope도 없었다. 범주가 달라(01000000 ↔ 0107) 점수 상한이 0.80이고 28 m 밖이면 0.65에
+    # 못 미치므로 이름이 같을 때 올린다 — 이름 키는 자기 지역명 접두를 뗀 이름까지 본다
+    # (``core.dedup.place_name_keys``). 점수 규칙은 붙이지 않는다 — 좌표 없는 국가유산은 주소
+    # 지오코딩으로 같은 점에 모여 "불국사" ↔ "불국사 다보탑" 같은 부속 유산이 범주 0으로도 0.65를
+    # 넘는다(리뷰). 검토 큐에 올릴 뿐이고 master는 국가유산청(45 > 20)이다.
+    {
+        "left": {
+            "provider": "python-mcst-api",
+            "dataset_key": "mcst_media_famous_places_csv",
+            "limit": _SCOPE_LIMIT,
+        },
+        "right": {
+            "provider": "python-krheritage-api",
+            "dataset_key": "krheritage_heritage_features",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": 1000,
+        "match": "same_name",
+    },
     # 캠핑장(0306): MOIS 야영장업 ↔ KNPS 국립공원 야영장(1). 같은 범주라 이름만 같으면 거리와
     # 무관하게 0.65가 되므로 반경으로 끊고, 이름이 같은데 점수가 모자란 쌍도 올린다.
     {

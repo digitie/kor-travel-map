@@ -301,16 +301,8 @@ class FeatureRow(Base):
                 "AND quality_state = 'valid'"
             ),
         ),
-        Index(
-            "idx_features_updated_keyset",
-            text("updated_at DESC"),
-            text("feature_id DESC"),
-            postgresql_where=text(
-                "lifecycle_state = 'active' "
-                "AND publication_state = 'published' "
-                "AND quality_state = 'valid'"
-            ),
-        ),
+        # `idx_features_updated_keyset`(같은 키의 공개 3축 partial)은 469가 지웠다 — 15일 창
+        # 탐색 0(T-READ-07). 공개 `updated_at DESC` 정렬도 아래 admin 비부분 색인이 받는다.
         Index(
             "idx_features_lower_name_keyset",
             text("lower(name)"),
@@ -2378,6 +2370,43 @@ class FeatureBaseReprojectionQueueRow(Base):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     last_error: Mapped[str | None] = mapped_column(Text)
     last_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RepresentativeSourcePriorityRow(Base):
+    """``feature.representative_source_priorities`` — 범주별 대표 원천 우선순위(471, ADR-133 개정).
+
+    범주 ``category``에서 이 dataset의 살아 있는 primary를 "가장 먼저 붙은 것" 규칙보다 먼저 대표로
+    고른다(``priority``가 클수록 먼저). ``scope='dataset'``이면 그 dataset이 그 범주만 싣는 원천이라
+    Feature의 현재 범주와 무관하게, ``feature_category``면 Feature의 현재 ``category``가 맞을 때만.
+    규칙의 정의는 view ``feature.feature_primary_source_rule``이다. 쓰기는
+    migration뿐이다(런타임 권한 SELECT) — 행을
+    바꾸면 대표 재계산·재투영이 함께 돌아야 한다. 첫 행: 해수욕장(``01050100``) × 해양수산부
+    ``khoa_beaches``(소유자 결정 2026-12-04).
+    """
+
+    __tablename__ = "representative_source_priorities"
+    __table_args__ = (
+        CheckConstraint(
+            "category ~ '^[0-9]{8}$' AND priority > 0 "
+            "AND scope IN ('dataset', 'feature_category') AND btrim(reason) <> ''",
+            name=conv("ck_representative_source_priorities_shape"),
+        ),
+        ForeignKeyConstraint(
+            ["provider_dataset_id"],
+            ["provider_sync.provider_datasets.provider_dataset_id"],
+            name=conv("fk_representative_source_priorities_dataset"),
+        ),
+        {"schema": "feature"},
+    )
+
+    category: Mapped[str] = mapped_column(Text, primary_key=True)
+    provider_dataset_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    priority: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    scope: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
 
 
 class PlaceAttributeRow(Base):
@@ -4602,7 +4631,7 @@ class DedupReviewQueueRow(Base):
             "('eligible','below_threshold','auto_merge_band_excluded','feature_ineligible')",
             name="ck_dedup_eligibility",
         ),
-        # alembic 468·469 — 진입 규칙(``core.dedup.DedupAdmissionRule``). 셋 다 NULL = 기록 전 행.
+        # alembic 468·472 — 진입 규칙(``core.dedup.DedupAdmissionRule``). 셋 다 NULL = 기록 전 행.
         CheckConstraint(
             "(match_rule IS NULL AND max_distance_m IS NULL AND include_auto_merge IS NULL) "
             "OR (match_rule = 'route_overlap' AND max_distance_m IS NULL "
@@ -6336,6 +6365,18 @@ class CacheTargetWriterDrainInstigationRow(Base):
             "AND restore_result = 'not_requested')",
             name=conv("ck_cache_target_writer_drain_instigations_original_state"),
         ),
+        # 470(T-WRITER-DRAIN-RESTORE): 원래 상태의 출처. NULL 둘은 470 이전 lease 행이다.
+        # 저장 상태가 없던(코드 기본값) 것은 실행 여부가 코드 기본값과 같다.
+        CheckConstraint(
+            "(default_running IS NULL AND had_stored_status IS NULL) OR "
+            "(default_running IS NOT NULL AND had_stored_status IS NOT NULL "
+            "AND (had_stored_status OR was_running = default_running))",
+            name=conv("ck_cache_target_writer_drain_instigations_status_origin"),
+        ),
+        CheckConstraint(
+            "kind = 'sensor' OR paused_cursor IS NULL",
+            name=conv("ck_cache_target_writer_drain_instigations_paused_cursor"),
+        ),
         ForeignKeyConstraint(
             ["lease_id"],
             ["ops.cache_target_writer_drain_leases.lease_id"],
@@ -6370,6 +6411,13 @@ class CacheTargetWriterDrainInstigationRow(Base):
         server_default=text("'not_requested'"),
     )
     restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: 코드에 선언된 기본 상태가 RUNNING인가(Dagster ``defaultStatus``).
+    default_running: Mapped[bool | None] = mapped_column(Boolean)
+    #: lease 시작 때 명시 저장 상태(RUNNING/STOPPED)가 있었는가(Dagster ``canReset``). 거짓이면
+    #: 코드 기본값(``DECLARED_IN_CODE``)으로 돌던 것이라 restore가 ``reset*``으로 되돌린다.
+    had_stored_status: Mapped[bool | None] = mapped_column(Boolean)
+    #: pause 직후(멈춘 상태) sensor cursor — 관측 기록. restore는 이 값으로 되감지 않는다.
+    paused_cursor: Mapped[str | None] = mapped_column(Text)
 
 
 class CacheTargetWriterDrainRunRow(Base):

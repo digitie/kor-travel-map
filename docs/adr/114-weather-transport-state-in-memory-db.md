@@ -1,7 +1,10 @@
 # ADR-114 — weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다
 
-- 상태: proposed — 마지막 이행 단계가 배포되면 accepted. 결정의 "PinVi는 Map REST로만 읽는다"는 장소 상세 정보에 한해
-  ADR-135(2026-12-02, accepted)가 대체한다 — Valkey 상태와 지도 레이어·마커 표면은 그대로다.
+- 상태: accepted(2026-12-04, 소유자) — **범위는 ADR-135로 축소**: Map Valkey에 드는 것은 PinVi **기본 화면 값**(지도
+  레이어·마커·가격 라벨·주유소 현재가·휴게소 유가/먹거리·날씨 배지·날짜 칩·카드 한 줄 날씨)이다. 결정의 "PinVi는 Map
+  REST로만 읽는다"는 장소를 열어 보는 깊은 상세에 한해 ADR-135(2026-12-02, accepted)가 대체했다. 남은 중계 잔재(가격 추이
+  프록시, weather `daily_summaries`)의 퇴역과 주유소 place 정본은 설계 문서 "ADR-135 이후 범위" 절이 정본이다.
+  (종전 상태 줄: proposed — 마지막 이행 단계가 배포되면 accepted.)
 - 날짜: 2026-10-23
 - 결정자: 소유자(방향), Claude(문서)
 - 관계: ADR-105, ADR-106, ADR-109
@@ -26,7 +29,8 @@ Map API와 적재(Dagster run)는 서로 다른 프로세스다. 쓰는 프로�
 
 - **weather·transport의 현재 값과 지금 이후의 예보는 Map이 든다 — PostgreSQL이 아니라 메모리 DB(Valkey)에.** 과거 시점
   값은 두지 않는다(예외인 weather 하루 구간 요약과 요청 때 transport에서 읽어 전하는 가격 추이는 설계 문서).
-- **PinVi는 이 데이터를 Map REST(service 표면)로만 읽는다.** weather를 직접 부르던 경로는 이행이 끝나면 지운다(weather
+- ~~**PinVi는 이 데이터를 Map REST(service 표면)로만 읽는다.**~~ **(ADR-135가 대체 — 장소를 열어 보는 깊은 상세는 PinVi
+  서버가 원천 service export에서 직접 읽는다. 기본 화면 값은 그대로 Map REST로 읽는다.)** 기본 화면 값을 weather에서 직접 부르던 경로는 이행이 끝나면 지운다(weather
   특보는 범위 밖이라 PinVi가 계속 weather에서 직접 읽는다). Map은 응답마다 신선도를 싣고 오래된 값도 그대로 준다 —
   쓸지는 소비자가 판단한다.
 - **이 데이터는 PG Feature가 아니다.** weather는 이렇게 Map에 다시 들어오지만(ADR-105 부분 대체) PG Feature 표면은

@@ -1,5 +1,23 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-04 — ADR-114 Valkey 1·2단계 닫기(범위는 ADR-135로 축소)
+
+- [x] T-STATE-01 — **transport 현재 상태 Valkey 적재·service REST(1단계).** 코드 #1355(store·job·10 route)·#1365(가격 추이 T4
+  정렬) 머지, Manager Valkey(`12704`)·env 배포, 다섯 데이터셋 `loaded=true`·`stale=false`(2026-10-24 실측 — 주유소 11,833·휴게소
+  215·휴게소 유가 226·돌발 330·공항 15), 운영 메모리 transport 29.8 MB(2026-12-02). price-history 활성·T4 운영 켜기(PinVi 재vendor·
+  Manager compose·회전) 조문은 **ADR-135로 대체 — 수행 안 함**(PinVi가 transport T4를 직접 부르고 프록시는
+  `T-STATE-PRICE-HISTORY-RETIRE`로 퇴역). acceptance 원문은 [archive/tasks-acceptance-t-state-01.md](archive/tasks-acceptance-t-state-01.md).
+- [x] T-STATE-02 — **weather 현재·예보·세 구간 요약 Valkey(2단계).** 코드 #1367(job 7·5 route) + #1435·#1485(ADR-122 `since` 증분)·
+  2026-11-24 개정 머지, PinVi가 운영에서 Map weather를 읽음(`PINVI_KOR_TRAVEL_MAP_WEATHER_ENABLED=true`, 30일 `locations/batch` 43,262건,
+  2026-12-04 실측), 운영 적재 중(weather 38.8 MB — daily_summaries 18.3·short 10.5·current 5.9, 2026-12-02). 남은 둘은
+  새 task로 옮겼다: `T-STATE-WEATHER-DAILY-RETIRE`(ADR-135/PinVi ADR-086), `T-STATE-WEATHER-READ-TOKEN`(관리자 토큰 위험).
+  acceptance 원문은 [archive/tasks-acceptance-t-state-02.md](archive/tasks-acceptance-t-state-02.md), journal 2026-12-04.
+## 2026-12-04 — in-bounds 선택자 `match`·`exclude`(ADR-134) PR-1 배포 확인
+
+- [x] T-MATCH-SELECTORS-PR1 — **측정 게이트·PinVi 재vendor·쌍 교체·배포 확인.** Map #1593(`ff54ea04`)·PinVi #833(PR-2a)·#834(PR-2b)
+  머지·배포(map `36bfd323`). 게이트 (a) 1.23배(+22 ms)는 소유자가 정확성 우선으로 수락(설계 §5 판정). 배포 확인 3종 참
+  (2026-12-04). acceptance §T-MATCH-SELECTORS-PR1, journal 2026-12-04.
+
 ## 2026-12-04 — "배포 뒤 확인" 일괄 점검으로 닫은 항목
 
 - [x] T-KRFOREST-FILE-DEPLOY — **휴양림 공개 파일 전환 첫 적재 확인.** run `69853324`(2026-12-03 19:05Z, generation `36bfd323`)

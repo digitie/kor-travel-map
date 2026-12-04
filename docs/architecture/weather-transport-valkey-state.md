@@ -8,6 +8,8 @@
 - 상태: proposed (소유자 결정 2026-10-23 — 방향 확정. 2026-10-23 1단계(transport) 구현 PR — 아래 "구현 설계 —
   1단계". 2026-10-24 2단계(weather) 구현 PR — 아래 "구현 설계 — 2단계". 2026-10-24 결정 7 퇴역 1단계(PG 유가·돌발) PR —
   아래 "결정 7 이행 — PG transport 퇴역". 2026-11-24 상류 미준비·stale·거부 run 결과 통일 — 아래 "2026-11-24 개정". 이행 단계마다 이 문서를 갱신하고 마지막 단계가 배포되면 accepted로 올린다)
+- 상태 갱신(2026-12-04, 소유자): **accepted — 범위는 ADR-135로 축소**(기본 화면 값의 Valkey 상태). 위 상태 줄은 옮긴 날의
+  기록이라 두었다. 축소 범위·퇴역 목록·주유소 place 열린 결정은 아래 "ADR-135 이후 범위" 절이 정본이다.
 - 날짜: 2026-10-23
 - 결정자: 소유자(방향), Claude(문서)
 - 관계: **ADR-105를 부분 대체**(weather가 Map에 다시 들어온다 — 단 DB 스키마가 아니라 메모리 DB로), ADR-110(odroid
@@ -80,7 +82,8 @@
 
 ### 5. PinVi
 
-- PinVi는 weather·transport 데이터를 Map REST로만 읽는다. odroid weather를 직접 부르던 경로는 이행이 끝나면 지운다.
+- ~~PinVi는 weather·transport 데이터를 Map REST로만 읽는다.~~ **(ADR-135가 대체, 2026-12-02 — 장소를 열어 보는 깊은 상세는
+  PinVi 서버가 원천 service export에서 직접 읽는다. 기본 화면 값만 Map REST로 읽는다. 아래 "ADR-135 이후 범위".)** odroid weather를 직접 부르던 경로는 이행이 끝나면 지운다.
 - Map admin OpenAPI가 바뀌면 PinVi 재vendor가 필요하다.
 
 ### 6. transport의 VWorld 법정동코드 사용 (ADR-109 예외)
@@ -201,11 +204,34 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
    실패한다(첫 적재로 취급하지 않는다). 교체 거부 검사(D4). 거부면 쓰지 않고 실패한다.
 4. 새 세대 키를 pipeline으로 나눠 쓴다. **쓰는 동안 새 키마다 build TTL(기본 2시간)을 건다** — 적재가 도중에
    죽으면 아무도 가리키지 않는 키가 TTL로 사라진다(`noeviction`이라 스스로 지워야 한다). 실패하면 그 자리에서
-   새 키를 지우고(최선), TTL은 그 뒤의 안전망이다.
+   새 키를 지우고(최선), TTL은 그 뒤의 안전망이다. **(2026-12-04 개정) 묶음마다 쓰기와 build TTL을 Lua 스크립트
+   하나(`_WRITE_GENERATION_SCRIPT`)로 한다** — 쓰기와 TTL이 함께 적용되거나 둘 다 적용되지 않고, **그 세대가 이미
+   `current`면 아무것도 하지 않는다.** 종전 pipeline(`transaction=False`)은 연결이 끊기면 앞의 `HSET`·`ZADD`만 실행되고
+   뒤의 `EXPIRE`를 잃었다 — TTL 안전망 밖이고 정리도 최선이라 운영에 `transport.fuel_stations` 만료 없는 고아 세대
+   8개(`items`·`ids`만, 약 7 MB, 2026-10-25~11-07 디스크 대기 시기)가 남았다(`T-STATE-VALKEY-GEN-LEAK`). 반대 방향도
+   막는다: timeout난 앞선 시도의 쓰기가 교체 **뒤에** 늦게 도착하면 종전에는 서비스 세대에 build TTL을 다시 걸어
+   2시간 안에 교체가 없을 때(하루 한 번 데이터셋·`skipped=unchanged`만 이어질 때) `meta`가 사라지고 그 뒤 교체가 전부
+   3에서 실패했다. 이제 그 쓰기는 `current` 확인에서 멈춘다(종전의 교체 뒤 `PERSIST` 재확인은 지웠다). 인자는 Lua
+   unpack 상한 때문에 900개씩 나눠 부른다. 이미 남은 고아는 6이 거둔다.
 5. Lua 스크립트 하나로 검사와 교체를 원자적으로 한다: `current`가 3에서 읽은 값과 같고(compare-and-set, 첫 적재는
    "없음"과 비교), 새 `meta`가 있고, `HLEN items`·`ZCARD ids`·`ZCARD geo`·`HLEN lookup`이 `meta`에 적힌 개수와 같을
    때만 새 키의 TTL을 지우고(`PERSIST`) `current`·`previous`·`recent_counts`를 바꾸고 직전 세대 키에 grace
    TTL(기본 15분)을 건다. 하나라도 어긋나면 아무것도 바꾸지 않고 실패한다(동시 교체·build TTL 초과·부분 쓰기).
+
+6. (2026-12-04) 1의 잠금을 잡으면 **곧바로**(원천을 받기 전, 교체 없이 끝나는 `skipped=unchanged`·거부·상류 미준비
+   run도) 그 데이터셋(지금 버전)의 세대 키 가운데 `current`가 아닌데 만료가 없는 것에 grace TTL을 건다
+   (`retire_orphan_generations`, 최선 — 상한 30초, 실패하면 경고만 남기고 다음 run이 다시 한다). 정상 경로에서 만료 없는
+   세대 키는 `current` 세대뿐이므로 그 밖은 고아다. 키마다 포인터 확인과 만료가 Lua 한 번이라 정리 도중 교체가 끼어도
+   새 `current`를 만료시키지 않는다. 교체 **전**에 돌므로 정리 중 run이 취소돼도 "반영됐는데 기록되지 않은 교체"가
+   생기지 않는다. 건 수는 적재 run 로그(경고)에 남는다 — 운영 감시는 Valkey를 직접 세는 읽기 전용 검사가 맡는다.
+   맥락: 2026-11-07 Manager #583이 `appendonly no`·code-server 쓰기 timeout 10초로 바꾼 뒤 새 고아는 생기지 않았다 —
+   4의 스크립트는 재발 방지, 6은 남은 것을 거두는 쪽이다. 적재가 멈춘 데이터셋의 고아는 거둬지지 않는다(아래 7).
+7. (2026-12-04) **데이터셋 퇴역 순서** — `weather.daily_summaries`(`T-STATE-WEATHER-DAILY-RETIRE`)든 어느 데이터셋이든
+   **job·schedule을 먼저 지우고(배포), 그 뒤** 일회 정리로 `…:{ds}:current`·`previous`·`recent_counts`(+ `lock`)와
+   `current` 세대 키를 지운다(읽기 전용 SCAN으로 대상 확인 → 운영자 UNLINK/EXPIRE). job이 남아 있는 동안 TTL을 거는
+   방식은 쓰지 않는다 — 다음 run이 새 세대를 교체해 `PERSIST`하거나 데이터를 다시 채운다. 옛 세대는 grace TTL로 이미
+   사라지고, 남은 고아는 6이 job이 없으면 돌지 않으므로 같은 일회 정리에 넣는다. 값 모양 변경(D2 버전 올림)은 퇴역이
+   아니다 — `retire_other_versions`가 옛 버전을 거둔다.
 
 읽는 쪽은 `current` → 그 세대 키 순서로 읽는다. 교체 전에는 옛 세대, 교체 후에는 새 세대 전체가 보이며 섞인
 상태는 없다. 옛 세대는 grace 동안 살아 있어 진행 중인 페이지 순회가 같은 세대로 끝난다.
@@ -337,6 +363,9 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
   RDB만으로 충분하고 AOF `everysec`의 상시 fsync는 디스크 대기가 부하인 n150에 비용이다. RDB는 TTL을 절대 시각으로
   담아 복원 뒤 grace·build 키가 제때 사라진다. fork 복사분을 위해 컨테이너 메모리 상한을 1 GB보다 넉넉히 둔다.
   최종 선택은 Manager PR이 한다.
+- 운영 감시(2026-12-04): n150 읽기 전용 감사 `scripts/n150/valkey-state-audit.sh`(메모리 비율·데이터셋별 만료 없는 고아
+  세대 키 — [README](../../scripts/n150/README.md) §Valkey 상태 감사)와 같은 판정의 Manager plane watchdog 규칙
+  `map_valkey_state`(Telegram). Valkey 메트릭 exporter는 두지 않는다 — 판정 둘(메모리 비율·고아 수)에 상시 수집이 필요 없다.
 - Dagster job 5개(`transport_state_*`)와 schedule 5개는 **기본 STOPPED**다. 켜는 법: Valkey가 배포된 뒤 Dagster UI의
   Schedules에서 켜거나 `dagster schedule start transport_state_<ds>_schedule`. 첫 적재 전에는 REST가 503
   `TRANSPORT_STATE_NOT_LOADED`다.
@@ -850,9 +879,72 @@ weather operation·client 쓰기·KMA provider import·API 이름)를 계속 지
   바꾸지 않았다 — 주·월 주기라 다음 tick이 멀고 실패가 보이는 편이 낫다. 그 policy에는 jitter(Dagster `PLUS_MINUS` = ±delay)만
   더했다.
 
+## ADR-135 이후 범위 (2026-12-04, ADR-114 accepted)
+
+ADR-135(2026-12-02, accepted)와 PinVi ADR-086은 ADR-114를 뒤엎지 않았다 — **깊은 상세의 중계만** 떼어 냈다. 같은 결정의
+2026-12-02 보강(소유자)은 "사용자가 열지 않아도 늘 보이는 기본 화면 값은 원천과 겹쳐도 Map Valkey에 둔다"이다. 그래서 이
+문서가 정하는 Map Valkey의 범위는 **PinVi 기본 화면 값**이다. 결정 근거·데이터 흐름 비교는 2026-12-04 결정 메모(PR 본문)에 있고
+여기에는 결과만 적는다.
+
+**흐름(끝 상태)**
+
+- 기본 화면: transport·weather → Map Dagster `*_state_*` → Map Valkey → `/v1/service/{transport,weather}/*` → PinVi.
+- 카탈로그: transport 기준정보 → Map PG place(공항·휴게소·철도역·항구, 주유소는 아래 열린 결정) → `/v1/features/*` + `transport_ref`.
+- 깊은 상세: PinVi 서버 → 원천 토큰 → transport `/v1/service/exports/{…상세}`·weather `/v1/service/weather/*`(자체 Valkey).
+- 특보: PinVi → weather 직접(변화 없음).
+
+**남는 데이터셋(기본 화면)**
+
+| 데이터셋 | 기본 화면에서 쓰는 곳 |
+| --- | --- |
+| `transport.fuel_stations` | 지도 마커·가격 라벨, 주유소 시트 현재가·편의시설, 직결 키 `natural_key`(오피넷 uni_id) |
+| `transport.rest_areas`·`transport.rest_area_fuel_prices`(+ 먹거리) | 휴게소 칸의 현재 유가·편의시설·먹거리 요약 |
+| `transport.highway_incidents` | 지도 레이어(돌발은 "현재 집합"이 값 자체라 따로 상세가 없다) |
+| `weather.locations`·`weather.current` | 지도 weather 마커, 카드·팝업 한 줄 날씨(`nearest`) |
+| `weather.forecast_ultra_short`·`_short`·`_mid` | 날씨 배지·날짜 칩(약 10일). 묶음은 시계열 전체를 주지만 의미는 "기본 화면용"이다 |
+
+**퇴역(중계 잔재) — 순서는 언제나 PinVi가 그 경로를 먼저 끊고 → Map이 지운다**(Manager pair 회전 preflight가 OpenAPI digest를
+대조하므로 Map 머지 → PinVi 재vendor → 회전)
+
+| 대상 | 판정 | 선행 조건 | task |
+| --- | --- | --- | --- |
+| `GET /v1/service/transport/fuel-stations/{id}/price-history` 프록시·`transport_state_service` 프록시·설정(`…PRICE_HISTORY_{ENABLED,TIMEOUT}`, API의 transport 주소·토큰) | 퇴역 — Map API에서 transport 토큰이 사라진다 | PinVi가 토큰이 있는데도 Map 경로를 탄 원인 특정(운영 11-05~12-01 39건, 플래그 true) → fallback 제거 | `T-STATE-PRICE-HISTORY-RETIRE` |
+| `weather.daily_summaries` 데이터셋·job·schedule·묶음 `sections=daily_summaries`(운영 18.3 MB, weather 최대) | 퇴역 — 지난 날 아침/점심/저녁은 weather 직결 | PinVi trip view의 지난 날 요약을 weather 직결로 | `T-STATE-WEATHER-DAILY-RETIRE` |
+| `weather.forecast_external` | 확인 필요 — 기본 화면이 쓰지 않으면 퇴역 | PinVi 사용처 확인 | `T-STATE-WEATHER-DAILY-RETIRE` |
+| `transport.airports`(Valkey) + job `transport_state_airports` | 선택 — 시간 민감 값이 없는 두 번째 카탈로그(정본은 PG place, ADR-120) | PinVi 공항 레이어를 PG in-bounds로 | `T-STATE-AIRPORTS-SINGLE` |
+
+**route·job별 판정 요약**
+
+- transport — **필요**: `fuel-stations`(목록·near·bbox)·`POST fuel-stations/near-batch`·`fuel-stations/{id}`, `rest-areas`·
+  `rest-areas/{id}`, `highway-incidents`·`POST …/near-batch`·`…/{id}`, `status`(레이어별 강등), job `transport_state_{fuel_stations,
+  rest_areas,rest_area_fuel_prices,highway_incidents}`(+ 휴게소 먹거리). **부분**: `airports`·`airports/{id}`·job
+  `transport_state_airports`. **퇴역**: `fuel-stations/{id}/price-history`.
+- weather — **필요**: `locations`(`include_current`), `nearest`, `status`, job `weather_state_{locations,current,
+  forecast_ultra_short,forecast_short,forecast_mid}`. **부분**: `POST locations/batch`·`locations/{id}`(`sections=daily_summaries`만
+  뺀다, 예보 `from`/`to` 창은 유지). **확인 필요**: job `weather_state_forecast_external`. **퇴역**: job `weather_state_daily_summaries`.
+
+**그대로 남는 것**: 세대 교체 store(D2~D5)·신선도·레이어 강등·`transport_ref`(ADR-135 §3)·휴게소 정체(ADR-136). 결정 7의
+① 유가·돌발 PG 퇴역은 migration 419로 운영에 적용됐고, ③ 물리 삭제는 ADR-135와 무관하게 여전히 필요하다(`T-STATE-03`).
+
+**운영 결함(별도)**: 운영 Valkey에 `transport.fuel_stations` 옛 세대 8개(약 7 MB)가 정리되지 않고 남아 있다(journal
+2026-12-02). `noeviction`이라 쌓이면 쓰기 실패로 번진다(`T-STATE-VALKEY-GEN-LEAK`). 원인은 grace TTL이 아니라 쓰기 경로였다 —
+D3 4·6(2026-12-04 개정).
+
+**받아들인 위험의 해소**: Map Dagster가 weather **관리자** 토큰으로 W1~W5 export를 읽는다(ADR-114 "결과"). weather가 ADR-107에서
+만든 읽기 전용 토큰은 상세 표면(`/v1/service/weather/*`)용이라 export에 걸리지 않은 것으로 보인다 — weather 저장소가 export에
+읽기 전용 토큰을 허용한 뒤 Manager가 Map Dagster 토큰을 바꾼다(`T-STATE-WEATHER-READ-TOKEN`).
+
 ## 열린 결정
 
 - weather 범위는 "구현 설계 — 2단계" W1이 정했다(W1~W5 export 전부, W4 status 제외). W3 증분(`since`)·ETag 사용은 비용이
   드러나면 따로 정한다.
-- PG transport 퇴역 ②·③단계의 시점(위 "결정 7 이행"의 해제 조건)
+- PG transport 퇴역 ②·③단계의 시점(위 "결정 7 이행"의 해제 조건). **②는 2026-12-04에 주유소 place 하나로 좁혔다** —
+  휴게소·공항은 ADR-120이 취소했고 철도역·항구는 처음부터 PG place다. 주유소의 하위 선택:
+  - **B-1 주유소 PG place 퇴역**(Valkey가 유일한 주유소 카탈로그 — 권고안): 주유소는 가격이 본질인 상품형 POI이고, PinVi 주유소
+    상세·직결 키는 이미 Valkey `natural_key`, in-bounds 기본 kind에서 `price`는 이미 빠졌다. PG에서 주 1회 약 75분 전량 재기록·약 11.9k place·
+    11.8k 역지오코딩이 빠진다. 잃는 것: 주유소 **이름 검색**(Valkey에 이름 검색 없음)과 PG place에만 붙는 큐레이션·POI 연결.
+  - **B-2 PG place 유지 + `transport_ref.kind="fuel_station"`(uni_id)**: 검색은 남지만 같은 주유소가 두 정본에 산다.
+  - **실측(2026-12-04, 읽기 전용)**: PinVi → Map 검색 30일 17,682건 중 주유소형 검색어 0건, PG 주유소 place 열람 30일 2건,
+    PinVi DB 주유소 참조 3곳, Map 편집 자산 0 — 사전 문턱 넷 모두 밑돌아 **B-1 권고, 소유자 결정 대기**(`T-STATE-03` ②).
+    공개 출시 뒤 실제 트래픽에서 검색·참조 문턱이 넘으면 B-2로 되돌릴 근거가 된다.
 - 결정 6의 VWorld 블록이 export에 실릴 때 bjd를 값 주소에 넣는 일(id는 D1대로 바뀌지 않는다)

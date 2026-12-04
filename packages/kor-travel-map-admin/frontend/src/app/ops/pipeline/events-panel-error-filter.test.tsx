@@ -64,7 +64,7 @@ function mockPages(state: { loadingSecond: boolean }) {
   );
 }
 
-it("오류 로그만 보기는 FAIL event type을 오류로 보고, 이벤트 페이지를 넘겨도 유지된다", () => {
+it("오류 로그만 보기는 FAIL event type을 오류로 보고, 로그 페이지를 넘겨도 유지된다", () => {
   const state = { loadingSecond: true };
   mockPages(state);
   const view = render(<DagsterRunDetail runId="run-1" />);
@@ -74,7 +74,7 @@ it("오류 로그만 보기는 FAIL event type을 오류로 보고, 이벤트 �
   expect(screen.queryByText("info line")).toBeNull();
 
   // 다음 페이지 로딩 중에는 목록이 언마운트된다 — 필터 상태는 상세가 들고 있어야 한다.
-  fireEvent.click(screen.getByRole("button", { name: "다음 이벤트 페이지" }));
+  fireEvent.click(screen.getByRole("button", { name: "다음 로그 페이지" }));
   state.loadingSecond = false;
   view.rerender(<DagsterRunDetail runId="run-1" />);
 
@@ -86,7 +86,7 @@ it("오류 로그만 보기는 FAIL event type을 오류로 보고, 이벤트 �
   expect(view.container.querySelector("ul")).toBeNull();
 });
 
-it("다음 페이지가 있으면 빈 상태가 다음 이벤트 페이지를 안내하고, 다른 run으로 바뀌면 필터가 풀린다", () => {
+it("다음 페이지가 있으면 빈 상태가 다음 로그 페이지를 안내하고, 다른 run으로 바뀌면 필터가 풀린다", () => {
   vi.mocked(usePipelineDagsterRunDetail).mockImplementation(
     () =>
       page(
@@ -97,7 +97,7 @@ it("다음 페이지가 있으면 빈 상태가 다음 이벤트 페이지를 �
   const view = render(<DagsterRunDetail runId="run-1" />);
   fireEvent.click(screen.getByRole("button", { name: "오류 로그만 보기" }));
   expect(screen.getByRole("status").textContent).toBe(
-    "이 페이지(50건)에 오류 로그가 없습니다. 다음 이벤트 페이지를 확인하세요.",
+    "이 페이지(50건)에 오류 로그가 없습니다. 다음 로그 페이지를 확인하세요.",
   );
 
   view.rerender(<DagsterRunDetail runId="run-2" />);

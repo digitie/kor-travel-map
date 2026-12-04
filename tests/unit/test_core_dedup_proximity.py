@@ -108,7 +108,7 @@ def test_same_name_below_threshold_keeps_the_same_name_reason(
     """
     import kortravelmap.core.dedup as dedup
 
-    monkeypatch.setattr(dedup, "_same_name", lambda a, b: True)
+    monkeypatch.setattr(dedup, "_same_name", lambda a, b: SAME_NAME_REASON)
     [candidate] = _proximity([_mof()], [_tour(250)])
     assert candidate.score < THRESHOLD_MANUAL
     assert candidate.reason == SAME_NAME_REASON

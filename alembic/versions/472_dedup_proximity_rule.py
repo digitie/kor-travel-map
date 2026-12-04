@@ -1,7 +1,7 @@
 """dedup 진입 규칙에 ``score_or_proximity``를 더한다 — ``ops.dedup_review_queue`` CHECK.
 
-Revision ID: 469_dedup_proximity_rule
-Revises: 468_dedup_review_rescore
+Revision ID: 472_dedup_proximity_rule
+Revises: 471_category_rep_priority
 
 왜 필요한가(ADR-129 결정 4 후속, ``T-BEACH-MERGE-OWNERSHIP`` 넷째 항목). 해양수산부 해수욕장과
 TourAPI 해수욕장은 같은 장소를 다른 이름으로 싣는다 — "경포해수욕장" ↔ "경포해변"은 이름 점수로
@@ -17,16 +17,15 @@ TourAPI 해수욕장은 같은 장소를 다른 이름으로 싣는다 — "경�
 한 문장이고 ``ACCESS EXCLUSIVE``를 commit까지 쥔다. ``ADD``가 표를 한 번 훑는다(약 1만 행 — 1초 안).
 ``NOT VALID`` + ``VALIDATE``로 나누지 않는다 — 한 transaction 안에서는 앞 문장의
 ``ACCESS EXCLUSIVE``가
-commit까지 남아 ``VALIDATE``의 약한 잠금이 이득이 없다. receipt head CHECK에 469를 더한다.
+commit까지 남아 ``VALIDATE``의 약한 잠금이 이득이 없다. receipt head CHECK에 472를 더한다.
 
 잠금·시간. ``lock_timeout`` 5초(468과 같은 근거 — 1초는 ``deadlock_timeout``의 autovacuum 취소와
 같은 시각에 끝나 일반 autovacuum 하나에도 실패할 수 있다), 문장 상한 30초. 배포는
 ``consistency_dedup_refresh`` 창(05:45 KST 시작, p95 약 54분)을 피한다 — 정합성 보고 transaction이
 이 표의 AccessShareLock을 쥐어 ``ACCESS EXCLUSIVE``가 기다린다.
 
-번호. PR #1617(``469_category_rep_priority``)과 번호가 겹친다 — 둘 다 468 위에 있다. 나중에
-머지하는 쪽이 470으로 밀고 ``down_revision``을 먼저 머지된 469로 바꾼다(receipt 목록·migration
-graph·forward-only 목록·head-schema 재생성).
+번호. 468 위에서 작성했고, main의 469(#1616)·470(#1621)·471(#1617, ``471_category_rep_priority``)
+뒤로 472로 재번호했다(receipt 목록·migration graph·forward-only 목록·head-schema).
 
 마지막 문장은 ``SET ROLE ktm_feature_schema_owner``다(alembic_version UPDATE가 그 롤로 돈다 — RESET
 ROLE 금지). forward-only — 되돌릴 일이 생기면 forward revision이 CHECK를 좁힌다(그 전에
@@ -41,8 +40,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision: str = "469_dedup_proximity_rule"
-down_revision: str | Sequence[str] | None = "468_dedup_review_rescore"
+revision: str = "472_dedup_proximity_rule"
+down_revision: str | Sequence[str] | None = "471_category_rep_priority"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -147,7 +146,10 @@ ALTER TABLE ops.application_schema_operation_receipts
         '466_tourapi_gocamping_dataset',
         '467_tourapi_durunubi_dataset',
         '468_dedup_review_rescore',
-        '469_dedup_proximity_rule'
+        '469_drop_features_updated_keyset',
+        '470_writer_drain_restore_origin',
+        '471_category_rep_priority',
+        '472_dedup_proximity_rule'
     ))
 """
 
@@ -163,7 +165,7 @@ _STATEMENT_TIMEOUT_CAP_MS: Final[int] = 30000
 
 
 def upgrade() -> None:
-    """진입 규칙 CHECK에 ``score_or_proximity``를 더하고 receipt head CHECK에 469를 더한다."""
+    """진입 규칙 CHECK에 ``score_or_proximity``를 더하고 receipt head CHECK에 472를 더한다."""
     bind = op.get_bind()
     settings = {
         str(name): str(value)
@@ -194,5 +196,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     """되돌리지 않는다 — CHECK는 forward revision으로만 좁힌다."""
     raise RuntimeError(
-        "469_dedup_proximity_rule is forward-only: CHECK는 forward revision으로만 좁힌다."
+        "472_dedup_proximity_rule is forward-only: CHECK는 forward revision으로만 좁힌다."
     )

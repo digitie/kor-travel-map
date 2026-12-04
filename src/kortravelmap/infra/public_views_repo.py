@@ -4,7 +4,9 @@
 쿼리는 기존 infra 원칙(ADR-004)에 맞춰 raw SQL로 둔다. 공개 view의 판별 기준은
 문서 drift가 있는 category가 아니라 domain detail이다:
 
-- 해수욕장: ``kind='place'`` + ``detail.place_kind='beach'``
+- 해수욕장: ``kind='place'`` + **해양수산부 해수욕장 원천(``khoa_beaches``)이 primary로 붙음**
+  (철회되지 않음) — T-BEACH-MERGE-OWNERSHIP 소유자 결정(2026-12-04). 병합 전·후 같은 장소가
+  목록에 한 번만 나온다(병합 loser는 ``public_features``에 없다).
 - 축제: ``kind='event'`` + ``detail.event_kind IN ('festival', 'cultural_festival')``
 """
 
@@ -189,8 +191,29 @@ _PUBLIC_BEACH_JOIN_SQL: Final[str] = """
 JOIN feature.feature_places AS fp ON fp.feature_id = f.feature_id
 """
 
-_PUBLIC_BEACH_BASE_WHERE_SQL: Final[str] = """
-fp.place_kind = 'beach'
+#: 해수욕장 목록 소속(T-BEACH-MERGE-OWNERSHIP 소유자 결정 2026-12-04): 해양수산부 해수욕장
+#: 원천(``khoa_beaches``, dataset 활성)이 primary로 붙어 있고 철회되지 않은 Feature — 대표 규칙
+#: (471)이 해양수산부를 고르는 "살아 있음" 조건과 같다. 범주 override로는 빠지지 않는다(연결이
+#: 정본). ``place_kind``로 판정하면 병합 뒤 대표 원천에 따라 목록에서 빠질 수 있었다. 부분 질의는
+#: dataset 1행 → ``idx_source_entities_provider_dataset`` →
+#: ``idx_source_links_entity``로 약 300행이다.
+_PUBLIC_BEACH_SOURCE_PREDICATE_SQL: Final[str] = """
+f.feature_id IN (
+    SELECT beach_link.feature_id
+    FROM provider_sync.provider_datasets AS beach_dataset
+    JOIN provider_sync.source_entities AS beach_entity
+      ON beach_entity.provider_dataset_id = beach_dataset.provider_dataset_id
+    JOIN provider_sync.source_links AS beach_link
+      ON beach_link.source_entity_key = beach_entity.source_entity_key
+    WHERE beach_dataset.dataset_key = 'khoa_beaches'
+      AND beach_link.source_role = 'primary'
+      AND beach_dataset.is_active
+      AND beach_entity.withdrawn_at IS NULL
+)
+"""
+
+_PUBLIC_BEACH_BASE_WHERE_SQL: Final[str] = f"""
+{_PUBLIC_BEACH_SOURCE_PREDICATE_SQL}
   AND (CAST(:sido_code AS text) IS NULL OR f.sido_code = CAST(:sido_code AS text))
   AND (
     CAST(:sigungu_code AS text) IS NULL
