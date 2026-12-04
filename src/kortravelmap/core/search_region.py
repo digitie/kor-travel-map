@@ -38,6 +38,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Final
 
 from kortravelmap.category import PLACE_CATEGORY_DEFINITIONS, PlaceCategory
@@ -50,6 +51,7 @@ __all__ = [
     "RegionSearch",
     "SearchRegionEntry",
     "build_region_token_index",
+    "category_name_words",
     "region_name_tokens",
     "search_keyword_category_codes",
     "search_query_tokens",
@@ -275,6 +277,21 @@ def _category_name_parts(category: PlaceCategory) -> tuple[str, ...]:
 
 def _category_prefix(category: PlaceCategory) -> str:
     return category.code[: 2 * category.depth] if category.depth > 0 else category.code
+
+
+@lru_cache(maxsize=1)
+def category_name_words() -> frozenset[str]:
+    """분류 체계의 노드 이름과 그 "·" 조각(공백 지운 비교 키) — "박물관"·"공원" 같은 업종 낱말.
+
+    :func:`search_keyword_category_codes`가 검색어를 분류 이름으로 읽을 때와 같은 이름이다. dedup의
+    지역명 접두 규칙은 떼고 남은 이름이 이 낱말 하나뿐이면 떼지 않는다("경기도박물관" → "박물관").
+    """
+    return frozenset(
+        part
+        for category in PLACE_CATEGORY_DEFINITIONS
+        if category.depth > 0
+        for part in _category_name_parts(category)
+    )
 
 
 def search_keyword_category_codes(keyword: str) -> tuple[str, ...]:

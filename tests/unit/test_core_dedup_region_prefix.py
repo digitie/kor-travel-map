@@ -33,7 +33,7 @@ _MEDIA = "01000000"  # MCST 촬영지 — 관광 Tier 1
 _HERITAGE = "01070300"  # 국가유산 서원
 _ANDONG = Address(sido_name="경상북도", sigungu_name="안동시")
 _YEONGJU = Address(sido_name="경상북도", sigungu_name="영주시")
-_RULE = DedupAdmissionRule(match="score_or_same_name", max_distance_m=1000)
+_RULE = DedupAdmissionRule(match="same_name", max_distance_m=1000)
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,7 @@ def _pairs(left: list[_Stub], right: list[_Stub]) -> list[tuple[str, str, str | 
             left,
             right,
             max_distance_m=_RULE.max_distance_m,
-            match="score_or_same_name",
+            match="same_name",
         )
     ]
 
@@ -196,3 +196,43 @@ def test_region_tokens_follow_search_region_rules() -> None:
     # 접미사를 떼면 한 글자만 남는 시군구("중구")는 떼지 않는다.
     assert region_name_tokens("서울특별시", "중구") == {"서울특별시", "서울", "서울시", "중구"}
     assert region_name_tokens(None, None) == frozenset()
+
+
+def test_place_name_keys_skip_generic_remainders() -> None:
+    gyeonggi = Address(sido_name="경기도", sigungu_name="용인시")
+    seoul = Address(sido_name="서울특별시", sigungu_name="강남구")
+
+    def keys(name: str, address: Address) -> frozenset[str]:
+        return place_name_keys(_Stub("x", name, None, _MEDIA, address=address))
+
+    # 분류 이름만 남으면 떼지 않는다 — 다른 박물관끼리 "박물관"으로 묶이지 않게.
+    assert "박물관" not in keys("경기도박물관", gyeonggi)
+    assert "박물관" not in keys("용인시박물관", gyeonggi)
+    assert "공원" not in keys("용인공원", gyeonggi)
+    # 지역 낱말 접미사 뒤 한 글자("시청"·"구청"·"시장")는 시설 종류다.
+    assert keys("안동시청", _ANDONG) == {"안동시청"}
+    assert keys("강남구청", seoul) == {"강남구청"}
+    assert keys("안동시장", _ANDONG) == {"안동시장"}
+    # 접미사 글자로 시작해도 이름이 이어지면 뗀다("부여 군수리 사지").
+    buyeo = Address(sido_name="충청남도", sigungu_name="부여군")
+    assert "군수리사지" in keys("부여군수리사지", buyeo)
+
+
+def test_prefix_only_pair_is_capped_at_manual_review_in_same_name_scope() -> None:
+    # 같은 범주·0 m — 점수는 자동 병합 밴드지만 접두를 떼서만 같아진 이름이라 수동 검토로 둔다.
+    gijang = Address(sido_name="부산광역시", sigungu_name="기장군")
+    at = _c("129.2", "35.25")
+    a = _Stub("park-a", "기장 중앙공원", at, "01050200", address=gijang)
+    b = _Stub("park-b", "중앙공원", at, "01050200", address=gijang)
+    [cand] = find_dedup_candidates([a], [b], max_distance_m=50, match="same_name")
+    assert cand.score >= 0.85
+    assert cand.decision == DedupDecision.MANUAL_REVIEW
+    assert cand.reason == SAME_NAME_REGION_PREFIX_REASON
+    rule = DedupAdmissionRule(match="same_name", max_distance_m=50)
+    result = reassess_queued_pair(a, b, rule=rule)
+    assert result.verdict == "eligible"
+    assert result.decision_reason == SAME_NAME_REGION_PREFIX_REASON
+    # 정규화 이름이 같은 쌍은 종전대로 점수가 판정한다.
+    same = _Stub("park-c", "기장중앙공원", at, "01050200", address=gijang)
+    [exact] = find_dedup_candidates([a], [same], max_distance_m=50, match="same_name")
+    assert exact.decision == DedupDecision.AUTO_MERGE

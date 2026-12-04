@@ -36,7 +36,8 @@ from kortravelmap.core.scoring import (
     score_pair,
     spatial_similarity,
 )
-from kortravelmap.core.search_region import region_name_tokens
+from kortravelmap.core.search_region import category_name_words, region_name_tokens
+from kortravelmap.core.theme_attach import GENERIC_PLACE_NAMES
 from kortravelmap.dto.address import Address
 
 if TYPE_CHECKING:
@@ -313,7 +314,7 @@ class _CoordGrid:
                         yield item
 
 
-@lru_cache(maxsize=65536)
+@lru_cache(maxsize=262_144)
 def _name_keys(name: str, sido_name: str | None, sigungu_name: str | None) -> frozenset[str]:
     norm = normalize_kr_place_name(name)
     if not norm:
@@ -323,17 +324,39 @@ def _name_keys(name: str, sido_name: str | None, sigungu_name: str | None) -> fr
         for key in (normalize_kr_place_name(t) for t in region_name_tokens(sido_name, sigungu_name))
         if key
     }
+    generic = _generic_remainders()
     keys = {norm}
     frontier = [norm]
     while frontier:
         current = frontier.pop()
         for prefix in prefixes:
-            if current.startswith(prefix) and len(current) - len(prefix) >= REGION_PREFIX_MIN_REST:
-                rest = current[len(prefix) :]
-                if rest not in keys:
-                    keys.add(rest)
-                    frontier.append(rest)
+            if not current.startswith(prefix):
+                continue
+            rest = current[len(prefix) :]
+            if (
+                len(rest) < REGION_PREFIX_MIN_REST
+                or rest in generic
+                # 지역 낱말이 이어지는 자리에서 자르지 않는다 — "안동시청"을 "안동" + "시청"으로,
+                # "강남구청"을 "강남" + "구청"으로 떼면 시설 종류만 남는다.
+                or (prefix + rest[0] in prefixes and len(rest) - 1 < REGION_PREFIX_MIN_REST)
+            ):
+                continue
+            if rest not in keys:
+                keys.add(rest)
+                frontier.append(rest)
     return frozenset(keys)
+
+
+@lru_cache(maxsize=1)
+def _generic_remainders() -> frozenset[str]:
+    """접두를 떼고 이것만 남으면 떼지 않는 일반 낱말 — 분류 이름과 붙임 엔진의 일반명.
+
+    "경기도박물관"·"용인시박물관"이 모두 "박물관"이 되어 같은 이름으로 묶이지 않게 한다. 표는 새로
+    만들지 않는다: 분류 체계 이름(``core.search_region.category_name_words``)과 ADR-121 붙임 규칙의
+    일반명(``core.theme_attach.GENERIC_PLACE_NAMES``)이다.
+    """
+    words = {*category_name_words(), *GENERIC_PLACE_NAMES}
+    return frozenset(key for key in (normalize_kr_place_name(w) for w in words) if key)
 
 
 def region_address(sido_name: str | None, sigungu_name: str | None) -> Address:
@@ -352,8 +375,10 @@ def place_name_keys(item: DedupInput) -> frozenset[str]:
     (``core.search_region.region_name_tokens`` — 검색 지역 해석과 같은 표)만 뗀다. "안동 도산서원"은
     안동시에 있을 때만 "도산서원" 키를 얻고, 영주시에 있는 "안동 도산서원"은 얻지 못한다. 공백 없는
     "영주소수서원"도 정규화 뒤 앞부분 비교라 같다. 접두가 여럿이면("경북 안동 도산서원") 차례로
-    뗀다. 떼고 남는 이름이 :data:`REGION_PREFIX_MIN_REST` 글자보다 짧으면 떼지 않는다. 주소에
-    시도·시군구 이름이 없으면 정규화 이름 하나뿐이다(종전 규칙).
+    뗀다. 떼지 않는 경우: 남는 이름이 :data:`REGION_PREFIX_MIN_REST` 글자보다 짧을 때("안동역"),
+    분류 이름·일반명 하나뿐일 때("경기도박물관" → "박물관"), 지역 낱말의 접미사 뒤에 한 글자만 남을
+    때("안동시청"을 "안동" + "시청"으로). 주소에 시도·시군구 이름이 없으면 정규화 이름 하나뿐이다
+    (종전 규칙).
     """
     address = item.address
     return _name_keys(item.name, address.sido_name, address.sigungu_name)
@@ -419,6 +444,12 @@ def _score_candidate(
     if decision == DedupDecision.KEEP_SEPARATE:
         if same_name_reason is None:
             return None
+        decision = DedupDecision.MANUAL_REVIEW
+        reason = same_name_reason
+    elif same_name_reason == SAME_NAME_REGION_PREFIX_REASON and match == "same_name":
+        # 접두를 떼서 같아진 이름으로만 들어온 쌍은 큐에 올릴 뿐이다(소유자 결정) — 같은 범주의
+        # 가까운 쌍("기장 중앙공원" ↔ "중앙공원" 0 m)이 점수로 자동 병합 밴드여도 수동 검토로 둔다.
+        # ``score_or_same_name``에서 점수가 문턱을 넘은 쌍은 점수 규칙이 올린 것이라 그대로다.
         decision = DedupDecision.MANUAL_REVIEW
         reason = same_name_reason
     if decision == DedupDecision.AUTO_MERGE and occurrence == "unknown":

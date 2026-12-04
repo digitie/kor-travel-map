@@ -331,7 +331,9 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
     # "안동 도산서원" 316 m, "영주소수서원" ↔ "영주 소수서원" 32 m), 이 쌍을 보는 dedup
     # scope도 없었다. 범주가 달라(01000000 ↔ 0107) 점수 상한이 0.80이고 28 m 밖이면 0.65에
     # 못 미치므로 이름이 같을 때 올린다 — 이름 키는 자기 지역명 접두를 뗀 이름까지 본다
-    # (``core.dedup.place_name_keys``). 검토 큐에 올릴 뿐이고 master는 국가유산청(45 > 20)이다.
+    # (``core.dedup.place_name_keys``). 점수 규칙은 붙이지 않는다 — 좌표 없는 국가유산은 주소
+    # 지오코딩으로 같은 점에 모여 "불국사" ↔ "불국사 다보탑" 같은 부속 유산이 범주 0으로도 0.65를
+    # 넘는다(리뷰). 검토 큐에 올릴 뿐이고 master는 국가유산청(45 > 20)이다.
     {
         "left": {
             "provider": "python-mcst-api",
@@ -344,7 +346,7 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
             "limit": _SCOPE_LIMIT,
         },
         "max_distance_m": 1000,
-        "match": "score_or_same_name",
+        "match": "same_name",
     },
     # 캠핑장(0306): MOIS 야영장업 ↔ KNPS 국립공원 야영장(1). 같은 범주라 이름만 같으면 거리와
     # 무관하게 0.65가 되므로 반경으로 끊고, 이름이 같은데 점수가 모자란 쌍도 올린다.
