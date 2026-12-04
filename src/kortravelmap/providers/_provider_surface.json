@@ -1828,7 +1828,7 @@
         }
       },
       "package": "knps",
-      "pinned_sha": "ddd2fa6bac813733a49f179f75c480ba9ceaa867"
+      "pinned_sha": "7fc183a6515e7fd9fb7639632961ce0746f475e1"
     },
     "python-krforest-api": {
       "classes": {
