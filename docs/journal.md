@@ -1,3 +1,7 @@
+## 2026-12-05 — T-MCST-FAILURE-ALERT: MCST job 실패를 운영 로그·알림으로(PR #1638)
+
+- run failure sensor가 실패 dataset·손실 가드 거부·runbook 조치를 `ops.system_log` error 한 행(`/ops/logs`)과 알림 sink로
+  보낸다. 설계·시험은 PR 본문. 확인: WSL dagster·통합 77 passed, `mypy --strict -p kortravelmap.dagster`.
 ## 2026-12-04 — 해수욕장 근접 dedup 규칙(#1626)
 
 - `score_or_proximity`(600 m·상호 최근접), alembic 472(main 471 뒤 재번호). 근거·수치는 `etl/mof-beach-visitor-info.md` 결정 4 후속.
