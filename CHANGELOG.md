@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-04 — provider 적재가 fence 대기 끝에 run을 잃지 않는다(T-LOAD-LOCK-WAIT 3안)
+
+- **CHANGED (client)**: provider 적재의 첫 `feature-curation-write` 대기(단건 상한 `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS`,
+  기본 900초)가 55P03으로 끝나면, rollback된 쓰기 transaction을 닫고 jitter backoff(5초부터 두 배, 천장 60초) 뒤 **이미 받아 둔
+  입력**(spool·메모리 bundle)으로 다시 연다 — fetch·역지오코딩은 되풀이하지 않는다. 그 대기 문장의 55P03만 대상이고(행 잠금·
+  검증·제약 위반은 종전처럼 한 번), 큐 경로처럼 바깥 transaction에 결합된 client도 한 번이다. 무장 적재 메서드 11개와 권위
+  membership 완료에 적용.
+- **ADDED (설정)**: `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS`(기본 3600, 0=다시 열지 않음, 최대 14400) —
+  한 적재가 fence 줄에서 쓰는 총 예산. 마지막 대기는 남은 예산으로 줄인다. 설계 `docs/architecture/snapshot-load-spool-then-write.md`
+  개정 2026-12-04.
 ## 2026-12-04 — MOIS 이어 달리기가 geo 일시 장애를 넘긴다
 
 - **ADDED (core)**: `GeoRequestError.upstream_unavailable` — 시간 초과·망 오류·5xx·408·429(재전송 소진 뒤)만 참, URL·프로토콜

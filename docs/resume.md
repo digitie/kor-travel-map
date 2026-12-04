@@ -1,3 +1,7 @@
+## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기 끝나면 쓰기만 다시 연다(브랜치 `fix/load-lock-wait-queue`, draft PR — 머지 금지)
+
+- 무장 대기 55P03이면 받아 둔 입력으로 쓰기 transaction만 다시 연다(총 예산 기본 1시간). 설계 `snapshot-load-spool-then-write.md`
+  개정 2026-12-04, journal 같은 날. 다음: CI green → 적대 리뷰 2인 → 소유자 머지 → 배포 뒤 acceptance 3안 (5)·닫기 집계.
 ## 2026-12-04 — MOIS 이어 달리기 geo 불가 정지 자동 재개(PR #1615 draft — 머지 금지)
 
 - 운영 사슬이 12-02 geo 504로 멈춰 있다(sensor RUNNING·SKIP). 수동 재실행(빈 run_config)은 소유자 판단 — 재개형이라 끊긴 자리부터
