@@ -2,7 +2,7 @@
 
 - 판정: `idx_features_updated_keyset`만 지운다(14.9일 탐색 0, 같은 키 비부분 색인이 대체). fillfactor·HOT은 `updated_at` 색인 때문에
   손대지 않는다. 보고서 `docs/reports/2026-12-04-read07-second-snapshot.md`, journal 같은 날.
-- 다음: CI green → 소유자 판단으로 머지 → 다음 Map 회전(적재 큐 멈춘 뒤 469, 보고서 §6) → D2·tier-1 → 469 회전 뒤 14일 이상 지나
+- 다음: CI green → 소유자 판단으로 머지 → 표준 회전(rot5x → chain17 → Manager one-shot, 보고서 §6) → D1/D2·tier-1(관리자 목록 `sort=updated_at` 지연 포함) → 469 회전 뒤 14일 이상 지나
   셋째 스냅샷(`lower_name_keyset` 판정, 둘째가 그 창의 시작).
 
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)

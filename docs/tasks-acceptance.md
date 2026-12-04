@@ -2374,6 +2374,8 @@ kor-travel-common 저장소의 공통화 재조사 계획(2026-11-17, `docs/plan
 - [ ] tier-3 측정 — 같은 provider 재적재의 쓰기 시간·WAL·색인 크기·`n_tup_hot_upd` 전후를 PR에 붙였다(fillfactor 90 포함).
   — 2026-12-04: fillfactor 90은 넣지 않는다 — 모든 UPDATE가 `updated_at`을 바꾸고 그 열이 남는 admin 색인에 있어 HOT이
   구조적으로 불가(보고서 §4.2). 측정 대상은 469의 색인 하나 감소분이다.
+  — 2026-12-04(리뷰): 회전 뒤 tier-1에 관리자 목록 `sort=updated_at` 첫 page 지연을 더한다 — 회전 전 prod 모사 5.1~5.3 ms
+  (보고서 §4.1).
 - [x] 지운 색인 이름이 `infra/prewarm.py`의 `DEFAULT_HOT_RELATIONS`에 남아 있지 않다.
   — 2026-12-04: 469 PR이 뺐다. 통합 시험 `test_dropped_index_not_prewarmed`.
 - [ ] 지울 것이 없으면 그 근거로 닫는다.

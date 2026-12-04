@@ -5,7 +5,7 @@
 - **CHANGED (DB)**: alembic `469_drop_features_updated_keyset`이 공개 3축 partial `idx_features_updated_keyset`
   (`updated_at DESC, feature_id DESC`, prod 79 MiB)을 지운다. prod 두 스냅샷(15.0일) 사이 탐색 10회가 모두 첫날이었고 그 뒤
   14.9일 0회. 같은 키의 비부분 `idx_features_admin_updated_keyset`이 같은 순서를 걷는다. 지우기 전 두 색인의 모양을 확인하고
-  다르면 아무것도 바꾸지 않고 실패한다. `ACCESS EXCLUSIVE`·`lock_timeout` 1초 — 회전 때 Map 적재 큐를 멈춘다. forward-only.
+  다르면 아무것도 바꾸지 않고 실패한다. `ACCESS EXCLUSIVE`·`lock_timeout` 5초(462·468과 같다), 표준 회전(rot5x freeze_all)에 실린다. forward-only.
 - **CHANGED**: `infra/prewarm.py` 기본 목록에서 그 이름을 뺐다. fillfactor는 바꾸지 않는다(HOT이 `updated_at` 색인 때문에
   불가 — `docs/reports/2026-12-04-read07-second-snapshot.md` §4.2).
 - **ADDED**: `scripts/index_usage_snapshot.py` — `feature` schema 색인·표 통계를 읽기 전용으로 JSON에 낸다.

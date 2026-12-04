@@ -10,8 +10,10 @@ prod 두 스냅샷(2026-11-18 23:02Z → 2026-12-03 23:45Z, 15.0일, 읽기 전�
 
 같은 열·같은 순서의 **비부분** 색인 ``idx_features_admin_updated_keyset``
 ``(updated_at DESC, feature_id DESC)``이 있다(0098). 이 부분 색인을 탈 수 있는 질의는 모두 그
-색인으로도 같은 순서로 걸을 수 있다 — 공개 3축 술어는 행마다 거르는 filter가 된다. 공개 행이
-표의 약 93%(두 색인 크기 82.4 / 88.5 MB)라 거르는 몫이 작다. 읽는 경로(보고서 §4):
+색인으로도 같은 순서로 걸을 수 있다 — 공개 3축 술어는 행마다 거르는 filter가 된다. prod
+2026-12-04 실측(보고서 §4.1): 표 전체 공개 86.7%, ``updated_at`` 최신 51·500행은 100%·5천행 95.2%·
+20만 행 98.4% 공개라 첫 page가 거르는 행은 0이다. 관리자 목록(공개 3축 + ``sort=updated_at``) 첫
+page가 이 색인으로 5.1~5.3 ms(지금 partial 5.0~5.2 ms). 읽는 경로(보고서 §4):
 
 - 관리자 목록 ``sort=updated_at``에 공개 3축을 모두 넣은 조합(``admin_feature_repo``) — 3축을
   비우면 원래 admin 색인을 탄다.
@@ -37,9 +39,20 @@ HOT은 이 revision으로 되살아나지 않는다. ``feature.features``의 모
 잠금. ``DROP INDEX``는 표에 ``ACCESS EXCLUSIVE``를 잡는다 — 그 동안 읽기도 기다린다. 지우는 일
 자체는 catalog와 파일 unlink라 즉시 끝나지만 잠금은 commit까지 간다(이 transaction 끝은 receipt
 CHECK 교체뿐이다). ``CONCURRENTLY``는 쓰지 않는다: 이 저장소 migration은 한 transaction이다
-(0083·0085·447 선례, 통합 fixture가 바깥 transaction 안에서 돈다). 줄을 서는 동안 뒤따르는 읽기가
-막히므로 ``lock_timeout``은 1초다 — 표를 잡은 transaction(적재든 긴 읽기든)이 있으면 1초 뒤
-실패하고 배포가 멈춘다. 배포 때 Map 적재 큐를 멈춘 뒤 다시 돌린다. ``statement_timeout`` 30초.
+(0083·0085·447 선례, 통합 fixture가 바깥 transaction 안에서 돈다).
+
+``lock_timeout``은 5초다(462·468과 같다). ``ACCESS EXCLUSIVE``는 autovacuum의
+``SHARE UPDATE EXCLUSIVE``와 충돌한다. PostgreSQL은 일반 autovacuum이 잠금 요청을 막고 있으면
+기다리는 쪽의 교착 검사(``deadlock_timeout``, 운영 1000 ms) 때 그 autovacuum을 취소한다.
+``lock_timeout``이 1초면 그 검사와 같은 시각에 끝나 autovacuum 하나에도 migration이 실패할 수
+있다 — 실패하면 rebuild가 실패해 옛 컨테이너로 되돌아가고, Map·PinVi가 멈췄던 약 40분짜리
+회전을 새 tag로 다시 해야 한다. 5초면 검사가 먼저 돈다. 운영 migration은 Manager가 Map
+API·UI·code-server·PinVi를 멈춘 뒤 one-shot으로 돌리므로 5초 동안 줄 뒤에서 막힐 앱 읽기는
+없다. anti-wraparound vacuum과 사람·agent의 긴 transaction은 취소되지 않으므로 배포 전에
+``pg_stat_activity``로 확인한다(보고서 §6). ``statement_timeout`` 30초.
+
+한 transaction이다 — 같은 ``upgrade head``에 469와 함께 실린 다른 revision이 있으면 실패할 때 함께
+되돌아간다.
 
 마지막 문장은 ``SET ROLE ktm_feature_schema_owner``다(alembic_version UPDATE가 그 롤로 돈다 —
 RESET ROLE 금지).
@@ -209,7 +222,9 @@ _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
     _RECEIPT_HEAD_CHECK_SQL,
     "SET ROLE " + _SCHEMA_OWNER,
 )
-_LOCK_TIMEOUT_MS: Final[int] = 1000
+#: 모든 잠금 대기 상한. 1초면 ``deadlock_timeout``(1초)의 autovacuum 취소와 같은 시각에 끝나 일반
+#: autovacuum 하나에도 migration이 실패할 수 있다(모듈 docstring "잠금", 462·468과 같다).
+_LOCK_TIMEOUT_MS: Final[int] = 5000
 _STATEMENT_TIMEOUT_CAP_MS: Final[int] = 30000
 
 

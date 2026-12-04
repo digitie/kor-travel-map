@@ -20,7 +20,8 @@
    8회(0 MiB), `idx_features_updated_keyset` 10회, `idx_features_lower_name_keyset` 31회다.
 3. **`idx_features_updated_keyset`(79 MiB)을 지운다(alembic 469).** 탐색 10회가 모두 첫 스냅샷 직후
    하루 안(마지막 2026-11-19 01:41Z)이고 **그 뒤 14.9일 동안 0회**다. 같은 키·같은 순서의 비부분
-   `idx_features_admin_updated_keyset`이 그 정렬을 모두 받는다(공개 행이 두 색인 크기 비로 약 93%).
+   `idx_features_admin_updated_keyset`이 그 정렬을 모두 받는다. 2026-12-04 prod 실측으로 `updated_at` 최신 끝에
+   비공개 행이 몰려 있지 않고, 관리자 목록 첫 page가 대체 색인으로 5.1~5.3 ms(지금 5.0~5.2 ms)다(§4.1).
 4. **HOT은 0 / 310,375**(창 안 갱신)이고 **색인 정리로는 되살아나지 않는다.** `features`의 모든 UPDATE
    경로가 `updated_at = clock_timestamp()`를 쓰고 `updated_at`은 남는 `idx_features_admin_updated_keyset`
    (창 안 탐색 64회, 관리자 목록 기본 정렬)에 있다. HOT 조건(색인 열 불변)이 구조적으로 성립하지 않는다.
@@ -111,8 +112,38 @@ INSERT와 비-HOT UPDATE가 만드는 색인 항목이 18개에서 17개로 준�
   남는 쪽은 술어가 없다. 공개 3축으로 거른 `ORDER BY updated_at DESC, feature_id DESC LIMIT n`은 그 색인을
   앞에서부터 걸으며 비공개 행만 filter로 버린다 — Sort가 생기지 않는다(새 통합 시험
   `test_public_updated_keyset_walks_full_index_without_sort`가 확인한다).
-- 버리는 몫: 둘째 스냅샷에서 partial 82,354,176 B / 비부분 88,530,944 B = 93%(첫 스냅샷은 72 / 70 MiB로
-  재작성 이력이 달라 1을 넘는다). 공개 행은 대략 93%다 — 한 page를 채우려 걷는 항목이 약 7% 는다.
+- 버리는 몫(리뷰 지적 반영 — 처음 판의 "색인 크기 비 93%"는 근거로 쓰지 않는다). 창 안 크기 증가는 partial
+  +6.7 MB·비부분 +15.4 MB라 새 항목의 약 43%만 공개 행으로 보였다 — 비공개 행이 최신 쪽에 몰려 있으면 비부분 색인을
+  앞에서 걷는 질의가 많이 거를 수 있다. 그래서 2026-12-04 02:48Z prod에서 읽기 전용으로 직접 쟀다(PSI io full avg60
+  9.5%, Map Dagster run 1개 진행 중; 원자료 `updated-keyset-skew-20261204T0248Z.json`).
+
+  | 범위 | 공개 3축 행 | 비율 |
+  | --- | ---: | ---: |
+  | 표 전체(610,055행) | 529,029 | 86.7% (나머지 retired·suppressed 81,022, quarantined 4) |
+  | `updated_at DESC` 상위 51 | 51 | 100% |
+  | 상위 500 | 500 | 100% |
+  | 상위 5,000 | 4,760 | 95.2% |
+  | 상위 50,000 | 49,630 | 99.3% |
+  | 상위 200,000(2026-11-28까지) | 196,748 | 98.4% |
+
+  최신 끝에 비공개 행이 몰려 있지 않다. 창 안 증가 차이는 retire(공개 → retired·suppressed 전이)와 갱신이 비부분 색인에만
+  새 항목을 남기고(partial은 그 행을 지운다), 두 색인의 page 분할·정리 이력이 다른 데서 온다 — 지금 보이는 행 분포가
+  아니다.
+
+  관리자 목록 SQL(`admin_feature_repo._admin_features_sql(sort="updated_at", order="desc")`, 공개 3축, 첫 page 51행)
+  `EXPLAIN (ANALYZE, BUFFERS)` 3회씩. "469 뒤"는 3축 배열에 없는 값 하나를 더해(`['active','__none__']` 등 — 결과 행은
+  같고 planner 추정도 같다) partial 술어를 증명하지 못하게 한 것이다(운영 DB는 바꾸지 않았다):
+
+  | 경우 | 쓰인 색인 | 실행 ms | shared hit / read | filter로 버린 행 |
+  | --- | --- | --- | --- | ---: |
+  | 지금(partial 있음) | `idx_features_updated_keyset` (Index Only Scan) | 17.7(첫 회) · 5.2 · 5.1 | 2,283 / 0 | 0 |
+  | 469 뒤 모사 | `idx_features_admin_updated_keyset` (Index Scan) | 5.1 · 5.1 · 5.3 | 2,280 / 0 | 0 |
+  | 단순 keyset(`LIMIT 51`) 지금 | partial | 0.04~0.06 | 53 / 0 | — |
+  | 단순 keyset 469 뒤 모사 | 비부분 | 0.04~0.05 | 50 / 0 | 0 |
+
+  처음 쓴 모사(`(col || '') = ANY(...)`)는 planner 추정을 0.5%로 떨어뜨려 Sort 계획(1.3~2.2 s)을 골랐다 — 실제 469 뒤의
+  계획이 아니라 모사의 왜곡이라 버렸다. 깊은 page(5천 행 근처, 95%)에서는 거르는 행이 몇 % 생길 수 있다. 회전 뒤 tier-1
+  확인에 관리자 목록 `sort=updated_at` 지연을 넣는다(§6).
 - 창 안에서 partial을 쓴 질의는 10회였고 마지막이 2026-11-19다. 대체 색인으로 옮겨 느려질 질의가 운영에서
   관측되지 않았다.
 
@@ -155,19 +186,38 @@ projection)는 **모두** `updated_at = clock_timestamp()`를 쓴다. `row_revis
 
 ## 6. 배포 메모(다음 Map 회전)
 
-- **migration 469**는 `DROP INDEX`(비-CONCURRENTLY, 이 저장소 migration은 한 transaction)라 `features`에
-  `ACCESS EXCLUSIVE`를 잡는다. 지우는 일 자체는 즉시 끝난다. `lock_timeout` 1초 — 표를 잡은 transaction
-  (적재든 긴 읽기든)이 있으면 1초 뒤 실패하고 `alembic upgrade head`(api-entrypoint)가 멈춘다. **회전 때
-  Map 적재 큐를 멈추고** 진행 중 run이 끝난 뒤 올린다. 실패하면 그대로 다시 올리면 된다(한 transaction이라
-  반쪽 상태가 없다).
-- 모양 확인: 지울 색인이 btree `(updated_at DESC, feature_id DESC)`의 partial이고 대체 색인이 같은 키의 valid·
-  ready 비부분 색인일 때만 지운다. 아니면 아무것도 바꾸지 않고 `55000`으로 실패한다.
-- **디스크**: Map DB는 n150 공용 PG(`kor-travel-shared-postgres`) 안에 있고 PGDATA는 호스트 `/`
-  (`~/kor-travel-shared-data/pgdata`)에 있다. 2026-12-03 23:44Z `/` 466 GB 중 사용 407 GB·**여유 55 GB(89%)**.
-  469는 공간을 쓰지 않고 약 79 MiB를 돌려준다. 되돌릴 때 다시 만드는 데 약 80 MiB가 든다.
-- 되돌림: forward-only다. 필요하면 운영에서 `CREATE INDEX CONCURRENTLY idx_features_updated_keyset ON
-  feature.features (updated_at DESC, feature_id DESC) WHERE lifecycle_state = 'active' AND
-  publication_state = 'published' AND quality_state = 'valid'`를 손으로 먼저 돌리고(INVALID면
-  [runbook](../runbooks/invalid-index-recovery.md)), 다음 revision이 `IF NOT EXISTS`로 확인만 한다.
-- 회전 뒤 확인: `pg_indexes`에 이름이 없다, 관리자 Feature 목록·검색 e2e(D2)와 tier-1 gate(acceptance).
-  prewarm 목록(`infra/prewarm.py`)에서는 이 PR이 이름을 뺐다.
+469는 손 작업이 아니라 **표준 회전**에 실린다.
+
+- 경로: `rot5x`(Dagster `freeze_all` + 진행 중 run 0 확인) → `chain-guard-pv` → `chain17` → Manager pinned rebuild.
+  "적재를 멈춘다"는 `rot5x`의 `freeze_all`이다(따로 하는 단계가 아니다).
+- Manager가 Map API·UI·code-server·PinVi를 멈춘 뒤 one-shot `kor-travel-map-application-schema`가 `alembic upgrade head`를
+  **한 번** 돌린다(재시도 없음).
+- 469는 `DROP INDEX`(비-CONCURRENTLY, 한 transaction)라 `features`에 `ACCESS EXCLUSIVE`를 잡는다. 지우는 일은 즉시
+  끝난다. `lock_timeout` 5초(462·468과 같다 — `deadlock_timeout` 1000 ms의 autovacuum 취소가 먼저 돌게), statement 30초.
+- 모양 확인: 지울 색인이 btree `(updated_at DESC, feature_id DESC)`의 partial이고 대체 색인이 같은 키의 valid·ready
+  비부분 색인일 때만 지운다. 아니면 아무것도 바꾸지 않고 `55000`으로 실패한다.
+- **한 transaction**이다: 같은 `upgrade head`에 469와 함께 실린 다른 revision이 있으면 실패할 때 함께 되돌아간다.
+- 실패하면: DB는 468에 그대로(반쪽 상태 없음) → rebuild 실패 → chain-guard가 옛 컨테이너를 `docker start` → rot5x가
+  unfreeze → D1/D2는 돌지 않는다. 원인은 API 로그가 아니라 `/root/rebuild-ktdm-rebuild-<tag>/stderr.log`에서 본다.
+  다시 할 때는 새 tag로 `rot5x`부터.
+
+사전 확인:
+
+- `~/preflight.sh chain` PASS(`/` 90% 이하 포함 — 2026-12-03 23:44Z 89%, 466 GB 중 407 GB 사용·여유 55 GB).
+- io-guard 0(`~/gate-slot.sh`).
+- KST 05:45–07:00 밖, 05:45 dedup refresh 창 밖.
+- Map DB `pg_stat_activity`에 사람·agent의 긴 session·transaction이 없다(취소되지 않는 잠금 대기 원인).
+- 디스크: Map DB는 n150 공용 PG(`kor-travel-shared-postgres`) 안, PGDATA는 호스트 `/`(`~/kor-travel-shared-data/pgdata`).
+  469는 공간을 쓰지 않고 약 79 MiB를 돌려준다.
+
+회전 뒤:
+
+- schema head = 469, `pg_indexes`에 `idx_features_updated_keyset`이 없다.
+- D1/D2 green(관리자 Feature 목록·검색 e2e 포함).
+- tier-1 gate. 여기에 관리자 목록 `sort=updated_at`(공개 3축 포함·미포함) 첫 page 지연을 더한다 — §4.1 모사 5.1~5.3 ms와
+  같은 범위인지.
+
+되돌림: forward-only다. 필요하면 운영에서 `CREATE INDEX CONCURRENTLY idx_features_updated_keyset ON feature.features
+(updated_at DESC, feature_id DESC) WHERE lifecycle_state = 'active' AND publication_state = 'published' AND
+quality_state = 'valid'`를 손으로 먼저 돌리고(약 80 MiB, INVALID면 [runbook](../runbooks/invalid-index-recovery.md)),
+다음 revision이 `IF NOT EXISTS`로 확인만 한다. prewarm 목록(`infra/prewarm.py`)에서는 이 PR이 이름을 뺐다.
