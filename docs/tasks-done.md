@@ -1,5 +1,48 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-04 — ADR-114 Valkey 1·2단계 닫기(범위는 ADR-135로 축소)
+
+- [x] T-STATE-01 — **transport 현재 상태 Valkey 적재·service REST(1단계).** 코드 #1355(store·job·10 route)·#1365(가격 추이 T4
+  정렬) 머지, Manager Valkey(`12704`)·env 배포, 다섯 데이터셋 `loaded=true`·`stale=false`(2026-10-24 실측 — 주유소 11,833·휴게소
+  215·휴게소 유가 226·돌발 330·공항 15), 운영 메모리 transport 29.8 MB(2026-12-02). price-history 활성·T4 운영 켜기(PinVi 재vendor·
+  Manager compose·회전) 조문은 **ADR-135로 대체 — 수행 안 함**(PinVi가 transport T4를 직접 부르고 프록시는
+  `T-STATE-PRICE-HISTORY-RETIRE`로 퇴역). acceptance 원문은 [archive/tasks-acceptance-t-state-01.md](archive/tasks-acceptance-t-state-01.md).
+- [x] T-STATE-02 — **weather 현재·예보·세 구간 요약 Valkey(2단계).** 코드 #1367(job 7·5 route) + #1435·#1485(ADR-122 `since` 증분)·
+  2026-11-24 개정 머지, PinVi가 운영에서 Map weather를 읽음(`PINVI_KOR_TRAVEL_MAP_WEATHER_ENABLED=true`, 30일 `locations/batch` 43,262건,
+  2026-12-04 실측), 운영 적재 중(weather 38.8 MB — daily_summaries 18.3·short 10.5·current 5.9, 2026-12-02). 남은 둘은
+  새 task로 옮겼다: `T-STATE-WEATHER-DAILY-RETIRE`(ADR-135/PinVi ADR-086), `T-STATE-WEATHER-READ-TOKEN`(관리자 토큰 위험).
+  acceptance 원문은 [archive/tasks-acceptance-t-state-02.md](archive/tasks-acceptance-t-state-02.md), journal 2026-12-04.
+## 2026-12-04 — in-bounds 선택자 `match`·`exclude`(ADR-134) PR-1 배포 확인
+
+- [x] T-MATCH-SELECTORS-PR1 — **측정 게이트·PinVi 재vendor·쌍 교체·배포 확인.** Map #1593(`ff54ea04`)·PinVi #833(PR-2a)·#834(PR-2b)
+  머지·배포(map `36bfd323`). 게이트 (a) 1.23배(+22 ms)는 소유자가 정확성 우선으로 수락(설계 §5 판정). 배포 확인 3종 참
+  (2026-12-04). acceptance §T-MATCH-SELECTORS-PR1, journal 2026-12-04.
+
+## 2026-12-04 — "배포 뒤 확인" 일괄 점검으로 닫은 항목
+
+- [x] T-KRFOREST-FILE-DEPLOY — **휴양림 공개 파일 전환 첫 적재 확인.** run `69853324`(2026-12-03 19:05Z, generation `36bfd323`)
+  metadata가 기대값과 같고 은퇴 24·새 키 9가 맞다. [acceptance 아카이브](archive/tasks-acceptance-t-krforest-file-deploy.md), journal 2026-12-04.
+- [x] T-REPSRC-VERIFY — **대표 원천만 base를 쓴다(ADR-133) 배포 확인.** 섞인 base 0·보조 관측 819·대기열 0·F10 0.
+  [acceptance 아카이브](archive/tasks-acceptance-t-repsrc-verify.md), journal 2026-12-04.
+- [x] T-DEDUP-REFRESH-DEPLOY — **dedup refresh 연결 분리 배포 확인.** run `54b1c83b` 실패 scope 0·44분·idle-in-transaction 0.
+  [acceptance 아카이브](archive/tasks-acceptance-t-dedup-refresh-deploy.md), journal 2026-12-04.
+- [x] T-DEDUP-RESCORE-DEPLOY — **F1·F4·F7 정의 개정·재채점(468) 배포 확인.** 첫 보고 F1 0·F7 33, 다음 보고 F7 0, 재채점 1,751건.
+  [acceptance 아카이브](archive/tasks-acceptance-t-dedup-rescore-deploy.md), journal 2026-12-04.
+- [x] T-READ-03 — **공개 읽기 요청 마감.** 남은 칸이 #1515 통합 시험으로 고정돼 있었다, t1118e 이후 운영. acceptance §T-READ-03.
+- [x] T-READ-04 — **교통 near-batch.** 남은 칸이 #1516 시험으로 고정돼 있었다, t1118e pair 회전. acceptance §T-READ-04.
+
+## 2026-12-04 — SH 스냅샷·스칼라 정책 경로 퇴역(T-ADR117-RETIRE) 마감
+
+- [x] T-ADR117-RETIRE — **SH 스냅샷·스칼라 정책 경로(411~433) 퇴역, P는 배타 전용.** alembic 435(#1432, 2026-10-28 머지)가
+  지웠고 prod는 head 468에서 대상 표 10·index 3·regime 함수가 없고 적재가 계속 초록이다. 설계는
+  [ADR-117](adr/117-retire-sh-snapshot-scalar-policy-path.md). acceptance §T-ADR117-RETIRE, journal 2026-12-04.
+
+## 2026-12-04 — 공용 PG 18 CI lane(T-PG18-CI) 마감
+
+- [x] T-PG18-CI — **CI 통합 suite를 공용 instance digest(PG18 + PostGIS 3.6, glibc) 한 lane으로.** #1431(2026-10-28)이
+  lane과 PG16 catalog 가정 교정을 넣었고, 그 뒤 migration 436~468이 더해진 main `8d34cce`에서도 그 lane이 초록이다.
+  acceptance §T-PG18-CI, journal 2026-12-04.
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(#1575)
 
 - [x] T-HIKE-COURSE-FOLLOWUP — **집합 단위 은퇴·철회 영속(461)과 병합 master 보호·빈 원천 가드·사라진 구간 은퇴·KNPS
