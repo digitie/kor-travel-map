@@ -1,8 +1,6 @@
-## 2026-12-04 — MCST 붙임 빈·급감 snapshot 손실 가드 + F1 경계 시계(T-F1-THEME-EMPTY-SNAPSHOT, PR #1620)
+## 2026-12-04 — T-F1-THEME-EMPTY-SNAPSHOT 손실 가드·F1 경계 시계(PR #1620)
 
-- apply가 빈 snapshot(지울 판정·link가 있으면 개수 무관)·판정 급감을 거부(재시도 없음, override = run tag
-  `kor_travel_map.allow_snapshot_shrink=true`). `decided_at = GREATEST(now(), snapshot 최대 last_seen_at)` — `last_seen_at`은
-  앱 시계라 면제를 잃었다(시험 재현). 시험·변이 근거는 PR 본문.
+- 설계·시험·변이 근거는 PR 본문.
 
 ## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
 
