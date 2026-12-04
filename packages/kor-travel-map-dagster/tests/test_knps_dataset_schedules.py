@@ -96,7 +96,7 @@ def test_every_registered_knps_dataset_has_exactly_one_schedule(
         assert schedule.tags["kor_travel_map.operation_key"] == job_name
         assert schedule.tags["kor_travel_map.trigger_kind"] == "schedule"
         assert schedule.execution_timezone == KST_TIMEZONE
-        assert schedule.default_status == DefaultScheduleStatus.STOPPED
+        assert schedule.default_status == DefaultScheduleStatus.RUNNING
 
     assert set(covered) == dataset_keys
 

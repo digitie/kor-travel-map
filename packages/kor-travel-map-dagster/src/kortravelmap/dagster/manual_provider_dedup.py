@@ -33,7 +33,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
-    DefaultScheduleStatus,
     JobDefinition,
     OpExecutionContext,
     RetryPolicy,
@@ -43,6 +42,7 @@ from dagster import (
 )
 
 from .run_priority import run_priority_tags
+from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 
@@ -160,8 +160,8 @@ MANUAL_PROVIDER_DEDUP_JOBS: Final[list[JobDefinition]] = [
 ]
 
 #: 하루 한 번이면 충분하다 — 후보는 provider 적재와 수동 생성이 만들고 둘 다
-#: 분 단위로 쏟아지지 않는다. 기본 상태는 `STOPPED`다(저장소의 다른 스케줄과 같다):
-#: 운영자가 켜는 행위가 곧 "이 환경에서 M05 판정을 받겠다"는 선언이다.
+#: 분 단위로 쏟아지지 않는다. prod는 M05 판정을 받으므로 기본 RUNNING이다
+#: (``schedule_defaults``, 2026-12-04). 받지 않을 환경에서는 stop한다.
 MANUAL_PROVIDER_DEDUP_SCHEDULES: Final[list[ScheduleDefinition]] = [
     ScheduleDefinition(
         name="manual_provider_dedup_detection_daily_schedule",
@@ -171,7 +171,7 @@ MANUAL_PROVIDER_DEDUP_SCHEDULES: Final[list[ScheduleDefinition]] = [
             "20 4 * * *",
         ),
         execution_timezone=KST_TIMEZONE,
-        default_status=DefaultScheduleStatus.STOPPED,
+        default_status=default_schedule_status("manual_provider_dedup_detection_daily_schedule"),
         tags=MANUAL_PROVIDER_DEDUP_JOB_TAGS,
         description="manual/provider dedup 후보 탐지를 매일 04:20 KST에 실행한다.",
     )

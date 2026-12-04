@@ -34,6 +34,7 @@ from kortravelmap.dagster.feature_operation_tracking import (
 )
 from kortravelmap.dagster.resources import PROVIDER_RECORD_RESOURCE_SPECS
 from kortravelmap.dagster.run_scope import MAP_CODE_LOCATION_NAME
+from kortravelmap.dagster.schedule_defaults import default_schedule_status
 from kortravelmap.dagster.schedules import (
     _KNPS_GEOMETRY_SCHEDULE,
     _KNPS_POINT_SCHEDULE,
@@ -300,7 +301,7 @@ def test_feature_load_schedules_registered_with_kst_cron() -> None:
         assert schedule.name == schedule_name
         assert schedule.cron_schedule == spec.cron_schedule
         assert schedule.execution_timezone == KST_TIMEZONE
-        assert schedule.default_status == DefaultScheduleStatus.STOPPED
+        assert schedule.default_status == default_schedule_status(schedule_name)
         assert schedule.job_name == spec.job_name
         assert schedule.tags["kor_travel_map.trigger_kind"] == "schedule"
         assert schedule.tags["kor_travel_map.operation_key"] == spec.job_name
@@ -672,7 +673,7 @@ def test_mois_localdata_source_sync_schedule_registered() -> None:
     assert schedule.name == "mois_localdata_source_sync_weekly_schedule"
     assert schedule.cron_schedule == "0 4 * * 1"
     assert schedule.execution_timezone == KST_TIMEZONE
-    assert schedule.default_status == DefaultScheduleStatus.STOPPED
+    assert schedule.default_status == DefaultScheduleStatus.RUNNING
     assert schedule.job_name == "mois_localdata_source_sync"
     assert schedule.tags["kor_travel_map.job_kind"] == "mois_localdata_source_sync"
     assert schedule.tags["kor_travel_map.provider"] == "python-mois-api"
@@ -695,7 +696,7 @@ def test_cache_target_snapshot_gc_hourly_schedule_registered() -> None:
     assert schedule.name == "cache_target_snapshot_gc_hourly_schedule"
     assert schedule.cron_schedule == "15 * * * *"
     assert schedule.execution_timezone == KST_TIMEZONE
-    assert schedule.default_status == DefaultScheduleStatus.STOPPED
+    assert schedule.default_status == DefaultScheduleStatus.RUNNING
     assert schedule.job_name == "cache_target_snapshot_gc"
     assert schedule.tags["kor_travel_map.job_scope"] == "maintenance"
     assert schedule.tags["kor_travel_map.job_kind"] == "cache_target_snapshot_gc"

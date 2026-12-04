@@ -515,8 +515,11 @@ offline upload load job은 T-208h 이후 다음 흐름을 따른다.
 `packages/kor-travel-map-dagster/src/kortravelmap/dagster/schedules.py`가
 현재 schedule이 필요한 Feature 적재 asset의 provider별 schedule을 등록한다. 모든 schedule은
 `execution_timezone="Asia/Seoul"`이고, 같은 시각에 외부 API 호출이 몰리지 않도록
-분/요일을 분산한다. 기본 status는 로컬 개발 중 실 provider 호출을 막기 위해
-`STOPPED`이며, 운영 배포에서 필요한 schedule만 enable한다.
+분/요일을 분산한다. 기본 status는 `schedule_defaults.RUNNING_BY_DEFAULT_SCHEDULES`가 정한다
+(2026-12-04): prod에서 의도해서 돌리는 schedule은 기본 `RUNNING`, 새 schedule·첫 적재 확인 전은 기본
+`STOPPED`다. Dagster에 저장된 instigator 상태(`start`/`stop`)는 코드 기본값을 덮는 drift이고, n150 회전은
+`reset`으로 코드 기본값에 수렴한다([scripts/n150/README.md §Dagster freeze](../../scripts/n150/README.md#dagster-freeze)).
+standalone·격리 live 환경에서 daemon을 띄우면 기본 RUNNING schedule이 돈다 — 돌리지 않을 환경에서는 stop한다.
 
 | schedule | asset job | cron | 비고 |
 |----------|-----------|------|------|
@@ -544,7 +547,9 @@ MOIS 적재 run은 시간 상한(기본 4시간)에서 멈추고 `kor_travel_map
 (`dedicated_job_only`). 운영 절차는 [mois-license-feature-etl.md §13](../etl/mois-license-feature-etl.md).
 
 운영 임계값은 SPEC V8 v8_0 + 실제 부하 기반으로 kor-travel-map 운영자가 조정한다.
-maintenance schedule 중 `cache_target_snapshot_gc_hourly_schedule`은 기본 `STOPPED`다.
+maintenance schedule `cache_target_snapshot_gc_hourly_schedule`·`managed_file_scan_six_hourly_schedule`·
+`manual_provider_dedup_detection_daily_schedule`·`mois_localdata_source_sync_weekly_schedule`은 2026-12-04부터
+기본 `RUNNING`이다(prod에서 켜 둔 것을 코드로 옮김).
 `consistency_dedup_refresh_daily_schedule`은 2026-11-10(#1468)부터 기본 `RUNNING`이다 —
 provider 적재와 달리 `feature_update_request_queue_sensor`가 이 job을 대신 돌려 주지 않아서,
 시계가 꺼져 있으면 dedup 후보를 아무도 갱신하지 않았다(prod 큐 367건이 그대로 남았다).

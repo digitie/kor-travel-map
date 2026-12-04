@@ -1488,6 +1488,23 @@ def test_tick_history_has_an_upper_bound() -> None:
                     f"{days}일로 늘렸다 — 상한을 주는 자리에서 늘리면 반대 방향이다"
                 )
 @pytest.mark.unit
+def test_local_admin_stack_defaults_schedules_to_stopped() -> None:
+    """dev daemon이 prod용 기본 RUNNING schedule로 공유 키 할당량을 태우지 않는다.
+
+    ``schedule_defaults``의 비운영 스택 gate.
+    """
+
+    script = _script("scripts/run-admin-stack.sh")
+    gate = (
+        'KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES='
+        '"${KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES:-stopped}"'
+    )
+    assert gate in script
+    # DAGSTER_PROCESS_ENV 수집(KOR_TRAVEL_MAP_*) 전에 정해야 webserver·daemon에 넘어간다.
+    assert script.index(gate) < script.index("DAGSTER_PROCESS_ENV=()")
+
+
+@pytest.mark.unit
 def test_local_admin_stack_uses_same_dagster_postgres_config_and_daemon() -> None:
     script = _script("scripts/run-admin-stack.sh")
 

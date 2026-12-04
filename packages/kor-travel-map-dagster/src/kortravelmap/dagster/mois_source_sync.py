@@ -48,7 +48,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
     Array,
-    DefaultScheduleStatus,
     Failure,
     Field,
     Int,
@@ -69,6 +68,7 @@ from .provider_fetchers import (
 )
 from .quota_exhaustion import raise_terminal_if_provider_schema_drift
 from .run_priority import run_priority_tags
+from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 from .upstream_requests import (
@@ -846,13 +846,13 @@ MOIS_SOURCE_SYNC_SCHEDULES: Final = [
             MOIS_SOURCE_SYNC_CRON,
         ),
         execution_timezone=KST_TIMEZONE,
-        default_status=DefaultScheduleStatus.STOPPED,
+        default_status=default_schedule_status("mois_localdata_source_sync_weekly_schedule"),
         tags=MOIS_SOURCE_SYNC_JOB_TAGS,
         description=(
-            "MOIS LOCALDATA 소스 DB를 주 1회(월 04:00 KST) 갱신한다. 운영 enable 전까지 STOPPED."
+            "MOIS LOCALDATA 소스 DB를 주 1회(월 04:00 KST) 갱신한다."
         ),
     )
 ]
-"""MOIS Phase A source sync schedule. 운영 enable 전까지 STOPPED."""
+"""MOIS Phase A source sync schedule. 기본 RUNNING(``schedule_defaults``)."""
 
 MOIS_SOURCE_SYNC_JOBS: Final = [mois_localdata_source_sync_job]

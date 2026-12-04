@@ -48,13 +48,13 @@ from kortravelmap.dagster.transport_state import (
 from kortravelmap.dagster.upstream_signal import raise_if_stale
 
 
-def test_every_dataset_has_a_stopped_schedule_and_no_operation_key() -> None:
+def test_every_dataset_has_a_running_schedule_and_no_operation_key() -> None:
     assert len(TRANSPORT_STATE_SPECS) == 6
     assert len({spec.dataset.name for spec in TRANSPORT_STATE_SPECS}) == 6
     for spec in TRANSPORT_STATE_SPECS:
         job = defs.resolve_job_def(spec.job_name)
         schedule = defs.resolve_schedule_def(spec.schedule_name)
-        assert schedule.default_status == DefaultScheduleStatus.STOPPED, spec.schedule_name
+        assert schedule.default_status == DefaultScheduleStatus.RUNNING, spec.schedule_name
         assert schedule.job_name == spec.job_name
         # feature operation이 아니다 — 큐·operation 추적이 이 run을 세지 않게 한다.
         assert "kor_travel_map.operation_key" not in job.tags
