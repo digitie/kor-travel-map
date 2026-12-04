@@ -210,11 +210,14 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
   비교한다. 직전 판정 수는 아래로 본다.
 
   ```sql
-  SELECT pd.dataset_key, count(*), max(tad.decided_at), max(taw.last_applied_at) AS watermark
-    FROM provider_sync.theme_attach_decisions tad
-    JOIN provider_sync.provider_datasets pd USING (provider_dataset_id)
+  -- 판정이 0개인 dataset(전부 지워진 경우)도 보이게 dataset·워터마크에서 시작한다.
+  SELECT pd.dataset_key, taw.last_applied_at AS watermark,
+         count(tad.natural_key) AS decisions, max(tad.decided_at) AS latest_decision
+    FROM provider_sync.provider_datasets pd
     LEFT JOIN provider_sync.theme_attach_watermarks taw USING (provider_dataset_id)
-   GROUP BY pd.dataset_key ORDER BY 1;
+    LEFT JOIN provider_sync.theme_attach_decisions tad USING (provider_dataset_id)
+   WHERE pd.provider = 'python-mcst-api'
+   GROUP BY pd.dataset_key, taw.last_applied_at ORDER BY 1;
   ```
 - **원천이 진짜로 줄었을 때(빈 것은 아래)**: 그 dataset만 run tag `kor_travel_map.allow_theme_attach_loss=<dataset_key>`
   (여럿은 쉼표)로 `feature_place_mcst_culture_job`을 한 번 수동 실행한다. 지운 사유·수가 run metadata

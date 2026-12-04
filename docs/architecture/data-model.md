@@ -3330,8 +3330,10 @@ purge는 Dagster asset에 위임한다(purge SQL 표준 예시는 §10, `infra/p
     `unresolved` 판정이거나 판정이 없는 entity(apply가 snapshot에서 빠진 행의 판정·link를 지운다). 단 그
     dataset의 **apply 워터마크**(`provider_sync.theme_attach_watermarks.last_applied_at`, alembic 473) **뒤에**
     관측된 entity(apply를 끈 뒤 현행 적재가 본 행)는 면제하지 않는다. 워터마크는 commit된 apply마다 같은
-    transaction에서 그 dataset entity 전체의 최대 `last_seen_at`(entity가 없으면 `now()`)으로 옮겨지고(dry_run은
-    옮기지 않는다), 판정 행과 따로 있어 판정을 지워도(override·운영자 정리) 경계가 남는다
+    transaction에서 기존 값·그 dataset entity 전체의 최대 `last_seen_at`·판정의 최신 `decided_at` 중 가장 큰 값으로
+    옮겨지고(뒤로 가지 않는다 — 되돌림 뒤 옛 코드 apply가 남긴 판정도 덮는다; entity·판정이 없으면 `now()`; dry_run은
+    옮기지 않는다), 판정 행과 따로 있어 판정을 지워도(override·운영자 정리) 경계가 남는다. **운영자가 지운 판정은
+    snapshot 부재와 같게 본다** — 판정 없는 entity는 워터마크 이전 관측이면 면제다
     (`T-F1-APPLY-WATERMARK` — 종전 경계는 판정의 최신 `decided_at`이라 판정과 함께 사라졌다; 473이 그 값으로
     backfill). 수집 이상으로 link를 잃지 않게
     apply는 빈 snapshot(지울 판정·link가 하나라도 있으면)과 판정·link 급감(20개 이상·20% 초과)을 지우지 않고

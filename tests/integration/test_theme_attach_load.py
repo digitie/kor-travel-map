@@ -709,3 +709,65 @@ async def test_watermark_keeps_the_f1_exemption_after_decisions_are_cleared(
     ).scalars().all()
     assert len(later) == 1
     assert await _f1_hits(session, dataset_key) == set(later)
+
+
+async def test_watermark_never_moves_backward_and_covers_old_code_decisions(
+    migrated_session: AsyncSession,
+) -> None:
+    """되돌림·재배포 위험(리뷰 N1·N2) — 경계는 뒤로 가지 않고, 옛 코드 apply의 판정 시각까지 오른다.
+
+    옛 코드 apply는 워터마크를 갱신하지 않고 판정만 쓴다. 재배포 뒤 첫 갱신이 그 판정 시각을 덮어야
+    옛 apply가 본 entity가 F1에 돌아오지 않는다. 워터마크가 이미 앞서 있으면(앱 시계가 뒤로 간 경우)
+    그대로 둔다.
+    """
+    from kortravelmap.infra.theme_attach_repo import _UPSERT_WATERMARK_SQL
+
+    session = migrated_session
+    dataset_key = "mcst_barrier_free_places_csv"
+    bundles = await _seed_ambiguous_and_matched(session, base_m=40000)
+    await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    watermark = await _watermark(session, dataset_key)
+    assert watermark is not None
+    dataset_id = (
+        await session.execute(
+            text(
+                "SELECT provider_dataset_id FROM provider_sync.provider_datasets "
+                "WHERE dataset_key = :dataset_key"
+            ),
+            {"dataset_key": dataset_key},
+        )
+    ).scalar_one()
+
+    # 옛 코드 apply: 워터마크는 멈춰 있고(뒤처짐) 판정 시각만 앞으로 갔다.
+    stale = watermark - timedelta(days=1)
+    old_code_decided = watermark + timedelta(hours=2)
+    await session.execute(
+        text(
+            "UPDATE provider_sync.theme_attach_watermarks SET last_applied_at = :stale "
+            "WHERE provider_dataset_id = :id"
+        ),
+        {"stale": stale, "id": dataset_id},
+    )
+    await session.execute(
+        text(
+            "UPDATE provider_sync.theme_attach_decisions SET decided_at = :at "
+            "WHERE provider_dataset_id = :id"
+        ),
+        {"at": old_code_decided, "id": dataset_id},
+    )
+    async with as_dagster_runtime(session):
+        await session.execute(_UPSERT_WATERMARK_SQL, {"provider_dataset_id": dataset_id})
+    assert await _watermark(session, dataset_key) == old_code_decided
+
+    # 이미 앞선 워터마크는 뒤로 가지 않는다 — 실제 apply를 다시 돌려도.
+    ahead = old_code_decided + timedelta(days=1)
+    await session.execute(
+        text(
+            "UPDATE provider_sync.theme_attach_watermarks SET last_applied_at = :ahead "
+            "WHERE provider_dataset_id = :id"
+        ),
+        {"ahead": ahead, "id": dataset_id},
+    )
+    await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    assert await _watermark(session, dataset_key) == ahead
+    assert await _f1_hits(session, dataset_key) == set()

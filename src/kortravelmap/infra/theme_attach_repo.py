@@ -401,14 +401,28 @@ ON CONFLICT (provider_dataset_id, natural_key) DO UPDATE SET
 #: ``last_seen_at``은 적재 관측 시각(``source_records.imported_at`` = **앱 시계**)이라 경계도 같은
 #: 시계로 잡는다(DB ``now()``는 entity가 하나도 없을 때의 대체값뿐). 빈 snapshot을 override로 넘긴
 #: apply도 경계를 옮긴다 — 판정을 지운 entity가 F1에 돌아오지 않는다.
+#:
+#: 경계는 **뒤로 가지 않는다**(리뷰 N1·N2): 새 값은 기존 워터마크·entity 최대 ``last_seen_at``·그
+#: dataset 판정의 최신 ``decided_at`` 중 가장 큰 것이다. 되돌림(rollback) 뒤 옛 코드의 apply는
+#: 워터마크를 갱신하지 않고 판정만 쓰므로, 재배포 뒤 첫 apply가 그 판정 시각까지 경계를 끌어올린다.
+#: 앱 시계가 잠깐 뒤로 가도 이미 면제된 entity가 다시 F1에 보이지 않는다.
 _UPSERT_WATERMARK_SQL = text(
     """
 INSERT INTO provider_sync.theme_attach_watermarks (provider_dataset_id, last_applied_at)
-SELECT CAST(:provider_dataset_id AS bigint), COALESCE(max(se.last_seen_at), now())
-  FROM provider_sync.source_entities AS se
- WHERE se.provider_dataset_id = CAST(:provider_dataset_id AS bigint)
+SELECT CAST(:provider_dataset_id AS bigint),
+       COALESCE(
+           GREATEST(
+               (SELECT max(se.last_seen_at) FROM provider_sync.source_entities AS se
+                 WHERE se.provider_dataset_id = CAST(:provider_dataset_id AS bigint)),
+               (SELECT max(tad.decided_at) FROM provider_sync.theme_attach_decisions AS tad
+                 WHERE tad.provider_dataset_id = CAST(:provider_dataset_id AS bigint))
+           ),
+           now()
+       )
 ON CONFLICT (provider_dataset_id) DO UPDATE SET
-    last_applied_at = EXCLUDED.last_applied_at
+    last_applied_at = GREATEST(
+        provider_sync.theme_attach_watermarks.last_applied_at, EXCLUDED.last_applied_at
+    )
 """
 )
 
