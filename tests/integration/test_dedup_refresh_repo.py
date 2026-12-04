@@ -263,8 +263,8 @@ async def test_refresh_and_rescore_reads_carry_region_names_for_prefix_rule(
     from kortravelmap.infra.dedup_repo import list_stale_dedup_reviews
 
     for feature_id, label, name, lon in (
-        (_F_A, "region-media", "도산서원", "128.843597"),
-        (_F_B, "region-heritage", "안동 도산서원", "128.840297"),
+        (_F_A, "region-media", "도산서원", 128.843597),
+        (_F_B, "region-heritage", "안동 도산서원", 128.840297),
     ):
         await _seed_feature(
             migrated_session, feature_id=feature_id, label=label,
@@ -274,7 +274,7 @@ async def test_refresh_and_rescore_reads_carry_region_names_for_prefix_rule(
             text(
                 "UPDATE feature.features SET name = :name, "
                 "coord = x_extension.ST_SetSRID(x_extension.ST_MakePoint("
-                "  CAST(:lon AS double precision), 36.7275), 4326), "
+                "  :lon, 36.7275), 4326), "
                 "address = jsonb_build_object('sido_name', '경상북도', 'sigungu_name', '안동시') "
                 "WHERE feature_id = CAST(:id AS uuid)"
             ),
