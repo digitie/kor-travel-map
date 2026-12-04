@@ -1,3 +1,6 @@
+## 2026-12-04 — 보조 원천 방문 안내 공개(ADR-133 결정 3, #1627)
+
+- 대표·대표 dataset이 아닌 살아 있는 primary 원천의 `visitor_info`를 provider 항목으로. 세부는 PR·설계 결정 3.
 ## 2026-12-04 — tasks-acceptance 닫힌 절 10개 아카이브(브랜치 `docs/acceptance-archive-split`)
 
 - 원장이 224,839 bytes로 220 KiB 상한 직전이라 acceptance를 더하는 PR이 모두 막혔다. 닫힌 절 10개(T-VN-H34·T-MAP-02·T-FE-MOCK-FLAKE·T-VN-41F1D-D2·T-READ-01~05·T-VN-39-PROVIDER-PAGINATION)를 `scripts/archive_task_ledger_section.py`로 옮겨 178,285 bytes(체크박스 244건 다중집합 보존 검산 통과).

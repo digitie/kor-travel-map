@@ -1,3 +1,13 @@
+## 2026-12-04 — 보조 원천 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`, PR #1627 — 머지 금지)
+
+- 공개 상세 `visitor_info_supplements`에 `source=provider` 항목(대표가 아니고 대표와 같은 dataset도 아닌, 지금도 primary인,
+  철회 안 된 활성 원천의 `visitor_info`)을 싣는다. migration 없음. OpenAPI는 설명 문자열만(user·admin), types 2곳·계약 지문
+  갱신. journal 같은 날.
+- **PinVi는 지금 provider 항목을 건너뛴다**("Map이 아직 채우지 않는다"는 주석은 PinVi 쪽에 있다) — 이 PR로 PinVi 화면은
+  바뀌지 않는다. 배포 확인은 Map API로 한다(`curl …/v1/features/{id}`의 `visitor_info_supplements[].source == "provider"`).
+  PinVi가 그리는 것은 PinVi 재vendor + T-WIKIPEDIA ⑤ 단계다.
+- 묶음 배포 순서: #1625 + khoa 수동 run → #1627(이 PR) → #1617 → #1626 → PinVi 재vendor + T-WIKIPEDIA ⑤(PinVi가 provider
+  항목을 그림) → 해수욕장 병합 보류 해제.
 ## 2026-12-04 — 해양수산부 해수욕장 부재 은퇴(PR #1625 draft — 머지·배포 금지)
 
 - 원천에서 빠진 2곳이 옛 이름으로 활성이던 결함 수정(snapshot 부재 은퇴 + 완전성·하한·부재 비율·시도 묶음 가드). migration
