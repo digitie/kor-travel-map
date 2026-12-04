@@ -288,3 +288,14 @@ async def test_streaming_snapshot_reopen_replays_the_spool_without_pulling_the_s
     assert pulls == 2  # 받기는 한 번
     assert fence_attempts == 2  # 쓰기는 두 번 열렸다
     assert loaded == [["a", "b"], ["c"]]  # 실패한 시도는 쓰기 전에 끝났고, 둘째가 spool 전체를 썼다
+
+
+@pytest.mark.asyncio
+async def test_a_remaining_budget_below_the_engine_timeout_is_not_reopened(clock: _Clock) -> None:
+    """무장은 늘리기만 한다 — 엔진 상한(30초)보다 짧은 마지막 대기는 예산을 넘기므로 열지 않는다."""
+    client = _client(wait_seconds=900, total_seconds=920)
+    write = _FenceQueue(clock, blocked=1)
+    with pytest.raises(DBAPIError):
+        await client._run_feature_load_write(write)  # noqa: SLF001
+    # 920 − 900 − 5(backoff) = 15초 < 30초 바닥.
+    assert write.attempts == 1

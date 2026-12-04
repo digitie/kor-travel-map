@@ -7,7 +7,7 @@ transaction을 닫고 새로 열어 holder가 놓은 뒤 잡는다.
 시간을 줄여 잰다: 단건 대기 2초, holder 8초. 엔진 ``lock_timeout``은 1초(무장은 늘리기만 하므로
 엔진 값이 단건 대기보다 짧아야 무장이 실제로 걸린다).
 
-- 예산 30초: holder가 쥔 동안 여러 번 55P03을 맞고도 holder가 놓은 뒤 성공한다.
+- 예산 120초: holder가 쥔 동안 여러 번 55P03을 맞고도 holder가 놓은 뒤 성공한다.
 - 예산 0(종전 동작): 단건 대기 2초에 55P03으로 끝난다 — 같은 실행에서 전제가 성립함을 보인다.
 
 세션 공유 DB(``dagster_runtime_engine``)를 쓰지만 행을 쓰지 않는다(빈 enrichment 적재도 fence를
@@ -95,7 +95,7 @@ async def test_a_load_behind_a_long_holder_reopens_and_succeeds(
         await asyncio.wait_for(holding.wait(), timeout=30)
         with caplog.at_level(logging.WARNING, logger="kortravelmap.client"):
             reopened, single = await asyncio.gather(
-                _timed(_client(reopening_engine, total_seconds=30)),
+                _timed(_client(reopening_engine, total_seconds=120)),
                 _timed(_client(single_engine, total_seconds=0)),
             )
         await hold_task

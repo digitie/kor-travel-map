@@ -454,8 +454,12 @@ _T = TypeVar("_T")
 #: API 단건 writer·root 완결이 fence를 잡을 수 있게 한다(T-LOAD-LOCK-WAIT 3안).
 _FEATURE_LOAD_REOPEN_BACKOFF_SECONDS: Final[float] = 5.0
 _FEATURE_LOAD_REOPEN_BACKOFF_MAX_SECONDS: Final[float] = 60.0
-#: 남은 예산이 이보다 짧으면 다시 열지 않는다 — 몇 초짜리 대기로는 쥔 쪽이 놓을 가망이 없다.
-_FEATURE_LOAD_REOPEN_MIN_WAIT_MS: Final[int] = 5_000
+#: 남은 예산이 이보다 짧으면 다시 열지 않는다. 무장은 늘리기만 하므로
+#: (엔진 ``lock_timeout`` 이상은 그대로) 남은 예산이 엔진 값(Dagster 30초)보다
+#: 짧은 마지막 대기는 실제로 엔진 값만큼 기다려 예산을 넘긴다 — 바닥을 엔진
+#: 값과 같게 둬 그 초과를 없앤다. 엔진 값이 더 큰 환경에서는 마지막 시도가
+#: 최대 (엔진 값 − 30초)만큼 예산을 넘을 수 있다.
+_FEATURE_LOAD_REOPEN_MIN_WAIT_MS: Final[int] = 30_000
 
 #: 큐 요청 상태 전이 뒤 후처리(relay ``failed``·target 실패 시각·import job event) 전체의 마감(초).
 #: 호출자가 더 이른 마감을 걸었으면 그쪽을 지킨다 — failure sensor는 상태 전이와 후처리를 함께
@@ -857,6 +861,12 @@ class AsyncKorTravelMapClient:
         다시 열지 않는 경우: 다른 오류(행 잠금 55P03·검증·제약 위반), 바깥 transaction에 결합된
         client(큐 경로 — rollback이 executor transaction까지 되감는다, 종전처럼 한 번), 대기를 끈
         설정(``0``), 남은 예산이 :data:`_FEATURE_LOAD_REOPEN_MIN_WAIT_MS`보다 짧을 때.
+
+        대가: 다시 연 시도는 PostgreSQL 잠금 줄의 **맨 뒤**로 간다 — 그 사이 줄에
+        선 다른 writer가 먼저 잡는다(FIFO 공정성 상실. 의도: backoff 동안 줄에서
+        빠져 API 단건 writer에게 틈을 준다). 예산은 **호출 하나**마다다 — MOIS
+        chunk 적재처럼 한 run이 여러 번 부르면(권위 완료도) 호출마다 새 예산을
+        받는다. 다시 연 횟수는 성공 시 INFO, 시도마다 WARNING 로그로 남는다.
         """
         budget_ms = self._feature_load_lock_total_wait_ms
         began = monotonic()
@@ -869,7 +879,16 @@ class AsyncKorTravelMapClient:
                     wait_ms=wait_ms, shadow=shadow
                 ) as session:
                     opened = session
-                    return await write(session)
+                    result = await write(session)
+                if attempt > 1:
+                    _LOG.info(
+                        "feature-curation-write fence를 %d번째 시도에서 잡아 적재했다"
+                        "(다시 연 횟수 %d, fence 줄 경과 %.0f초)",
+                        attempt,
+                        attempt - 1,
+                        monotonic() - began,
+                    )
+                return result
             except DBAPIError:
                 if (
                     opened is None
@@ -1822,9 +1841,11 @@ class AsyncKorTravelMapClient:
             waited: float | None = None
             held_from: float | None = None
             outcome = "rollback"
+            write_attempts = 0
 
             async def _write(session: AsyncSession) -> FeatureLoadResult:
-                nonlocal held_from, waited
+                nonlocal held_from, waited, write_attempts
+                write_attempts += 1
                 result = FeatureLoadResult()
                 if spool.batch_count:
                     # fence를 여기서 먼저 잡는다(같은 transaction의 다음 획득은 재진입) — 대기와
@@ -1853,12 +1874,13 @@ class AsyncKorTravelMapClient:
                 outcome = "commit"
             finally:
                 _LOG.info(
-                    "스트리밍 snapshot 적재 %s: 받기 %.1f초, fence 대기 %s초, fence 보유 %s초 "
-                    "(batch %d · bundle %d · spool %d bytes)",
+                    "스트리밍 snapshot 적재 %s: 받기 %.1f초, fence 대기 %s초, fence 보유 %s초, "
+                    "쓰기 시도 %d (batch %d · bundle %d · spool %d bytes)",
                     outcome,
                     drained,
                     "-" if waited is None else f"{waited:.1f}",
                     "-" if held_from is None else f"{monotonic() - held_from:.1f}",
+                    write_attempts,
                     spool.batch_count,
                     spool.bundle_count,
                     spool.byte_count,
