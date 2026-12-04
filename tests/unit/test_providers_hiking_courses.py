@@ -338,9 +338,11 @@ def test_knps_collapsed_management_numbers_still_build_clean_courses() -> None:
         def respond(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, content=payload)
 
-        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as session:
-            async with KnpsClient(session=session, max_rps=None) as client:  # type: ignore[arg-type]
-                records = await client.files.read_geo_records("knps_trails")
+        async with (
+            httpx.AsyncClient(transport=httpx.MockTransport(respond)) as session,
+            KnpsClient(session=session, max_rps=None) as client,  # type: ignore[arg-type]
+        ):
+            records = await client.files.read_geo_records("knps_trails")
         return await knps_trail_courses_to_bundles(records, fetched_at=_NOW)
 
     bundles = asyncio.run(_read())
