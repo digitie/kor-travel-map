@@ -1,5 +1,36 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-04 — in-bounds 선택자 `match`·`exclude`(ADR-134) PR-1 배포 확인
+
+- [x] T-MATCH-SELECTORS-PR1 — **측정 게이트·PinVi 재vendor·쌍 교체·배포 확인.** Map #1593(`ff54ea04`)·PinVi #833(PR-2a)·#834(PR-2b)
+  머지·배포(map `36bfd323`). 게이트 (a) 1.23배(+22 ms)는 소유자가 정확성 우선으로 수락(설계 §5 판정). 배포 확인 3종 참
+  (2026-12-04). acceptance §T-MATCH-SELECTORS-PR1, journal 2026-12-04.
+
+## 2026-12-04 — "배포 뒤 확인" 일괄 점검으로 닫은 항목
+
+- [x] T-KRFOREST-FILE-DEPLOY — **휴양림 공개 파일 전환 첫 적재 확인.** run `69853324`(2026-12-03 19:05Z, generation `36bfd323`)
+  metadata가 기대값과 같고 은퇴 24·새 키 9가 맞다. [acceptance 아카이브](archive/tasks-acceptance-t-krforest-file-deploy.md), journal 2026-12-04.
+- [x] T-REPSRC-VERIFY — **대표 원천만 base를 쓴다(ADR-133) 배포 확인.** 섞인 base 0·보조 관측 819·대기열 0·F10 0.
+  [acceptance 아카이브](archive/tasks-acceptance-t-repsrc-verify.md), journal 2026-12-04.
+- [x] T-DEDUP-REFRESH-DEPLOY — **dedup refresh 연결 분리 배포 확인.** run `54b1c83b` 실패 scope 0·44분·idle-in-transaction 0.
+  [acceptance 아카이브](archive/tasks-acceptance-t-dedup-refresh-deploy.md), journal 2026-12-04.
+- [x] T-DEDUP-RESCORE-DEPLOY — **F1·F4·F7 정의 개정·재채점(468) 배포 확인.** 첫 보고 F1 0·F7 33, 다음 보고 F7 0, 재채점 1,751건.
+  [acceptance 아카이브](archive/tasks-acceptance-t-dedup-rescore-deploy.md), journal 2026-12-04.
+- [x] T-READ-03 — **공개 읽기 요청 마감.** 남은 칸이 #1515 통합 시험으로 고정돼 있었다, t1118e 이후 운영. acceptance §T-READ-03.
+- [x] T-READ-04 — **교통 near-batch.** 남은 칸이 #1516 시험으로 고정돼 있었다, t1118e pair 회전. acceptance §T-READ-04.
+
+## 2026-12-04 — SH 스냅샷·스칼라 정책 경로 퇴역(T-ADR117-RETIRE) 마감
+
+- [x] T-ADR117-RETIRE — **SH 스냅샷·스칼라 정책 경로(411~433) 퇴역, P는 배타 전용.** alembic 435(#1432, 2026-10-28 머지)가
+  지웠고 prod는 head 468에서 대상 표 10·index 3·regime 함수가 없고 적재가 계속 초록이다. 설계는
+  [ADR-117](adr/117-retire-sh-snapshot-scalar-policy-path.md). acceptance §T-ADR117-RETIRE, journal 2026-12-04.
+
+## 2026-12-04 — 공용 PG 18 CI lane(T-PG18-CI) 마감
+
+- [x] T-PG18-CI — **CI 통합 suite를 공용 instance digest(PG18 + PostGIS 3.6, glibc) 한 lane으로.** #1431(2026-10-28)이
+  lane과 PG16 catalog 가정 교정을 넣었고, 그 뒤 migration 436~468이 더해진 main `8d34cce`에서도 그 lane이 초록이다.
+  acceptance §T-PG18-CI, journal 2026-12-04.
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(#1575)
 
 - [x] T-HIKE-COURSE-FOLLOWUP — **집합 단위 은퇴·철회 영속(461)과 병합 master 보호·빈 원천 가드·사라진 구간 은퇴·KNPS
