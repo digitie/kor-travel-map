@@ -5,6 +5,11 @@
   prod 기준 격리 KHA 4건·후계 0 — 예상 최대 4건 해제·후계 은퇴 0.
   다음: 재리뷰 → 코디네이터 지시로 main 동기화·머지 → 배포 직전 §7.1 쿼리 0)·1)·2)·2b), 다음 KHA·축제 적재 뒤 3) 기록.
 
+## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(브랜치 `feat/dedup-media-heritage` — 머지 금지)
+
+- `T-DEDUP-MEDIA-HERITAGE` 구현: scope 쌍 + 지역명 접두 이름 키(큐에만, 점수 불변). journal 같은 날. 다음: CI green →
+  소유자 판단으로 머지 → 배포 → 다음 `consistency_dedup_refresh` 뒤 두 쌍이 `pending`인지 확인(acceptance).
+
 ## 2026-12-04 — 공개 키 0행은 의도된 상태로 문서화(브랜치 `docs/public-keys-service-token-only`)
 
 - 소유자 결정: prod 공개 read는 당분간 service token뿐, 공개 키는 외부 소비자가 생길 때 발급. 0행 ⇒ 공개 키 401은 ADR-060 fail-closed.
