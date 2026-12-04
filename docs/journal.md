@@ -1,8 +1,14 @@
-## 2026-12-04 — 보조 원천 방문 안내를 공개 `visitor_info_supplements`에(ADR-133 결정 3, `T-SECONDARY-VISITOR-INFO`)
+## 2026-12-04 — 보조 원천 방문 안내 공개(ADR-133 결정 3, #1627)
 
-- `infra.secondary_visitor_repo`: 대표가 아니고 대표와 같은 dataset도 아니며, 지금도 primary·철회 안 됨·활성 dataset인 원천의
-  `visitor_info`를 읽는다(SQL 하나, 10행). 위키백과 뒤에 잇고 ETag에 보조 관측 digest를 섞는다(없으면 종전 그대로). kill
-  switch 없음. OpenAPI는 설명만(user·admin) — 처음 재생성은 venv가 CI 제약 없이 깔려 숫자 패턴이 달라졌었다.
+- 대표·대표 dataset이 아닌 살아 있는 primary 원천의 `visitor_info`를 provider 항목으로. 세부는 PR·설계 결정 3.
+
+## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
+
+- 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
+- prod 읽기 전용(08:5x KST, Map 핀 `36bfd323`, API 컨테이너 자신의 DSN, SELECT만): PG 18.6·head 468, 435 `_TABLES` 10·
+  `_INDEXES` 3·`ops.lock_single_feature_writer_protocol` 모두 부재(`lock_scoped_feature_write_protocol`은 보존 루틴),
+  api·code-server에 `*_SNAPSHOT_ENABLED` env 없음, 10-28 뒤 `provider_feature_load_run` done 333건(마지막 12-03 22:49Z).
+- 재적용 축: 부재는 435가 체인에 있어 새 DB에서도 다시 성립한다. 적재 건수는 이 배포 generation 실측이다.
 
 ## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
 
