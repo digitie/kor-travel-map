@@ -530,13 +530,15 @@ async def test_empty_snapshot_keeps_decisions_and_the_f1_exemption(
     master = await _master_id(session, "ta-empty-solo-6000")
     assert await _attributes(session, master) == {"barrier_free"}
 
-    # 운영자 override — 지운다. 판정·link가 없어진 두 entity가 F1에 보인다(그래서 가드가 기본이고,
-    # 원천이 진짜로 빈 dataset은 비활성화가 정리 경로다 — F1 면제 1).
+    # 운영자 override — 지운다. 판정·link가 없어진 두 entity가 F1에 보인다. 그래서 가드가 기본이고,
+    # 원천이 진짜로 빈 dataset은 override가 아니라 **먼저 비활성화**한다(F1 면제 ①, runbook).
     report = await _attach(
         session, "barrier_free_places_csv", [], "apply", allow_snapshot_loss=True
     )
     assert report.decisions_removed == 2
     assert report.enrichment_links_removed == 1
+    assert report.loss_guard_overridden is not None
+    assert "빈 snapshot" in report.loss_guard_overridden
     assert await _decision_count(session, dataset_key) == 0
     assert len(await _f1_hits(session, dataset_key)) == 2
 
@@ -591,3 +593,45 @@ async def test_decided_at_covers_an_app_clock_ahead_of_the_db(
     ).scalar_one()
     assert boundary >= ahead
     assert await _f1_hits(session, dataset_key) == set()
+
+
+async def test_link_shrink_is_refused_and_natural_variance_passes_at_the_real_floor(
+    migrated_session: AsyncSession,
+) -> None:
+    """실제 하한(20)·비율(0.2) 그대로 — monkeypatch 없음.
+
+    link 25개 dataset에서 5개가 빠지는 자연 변동은 받고(override 기록 없음), 21개가 빠지는
+    잘린 snapshot은 link 가드가 거부해 link·판정이 그대로 남는다.
+    """
+    from kortravelmap.infra.theme_attach_repo import ThemeAttachLossGuardError
+
+    session = migrated_session
+    dataset_key = "mcst_barrier_free_places_csv"
+    count = 25
+    await feature_repo.load_bundles(
+        session,
+        [
+            _master_bundle(f"링크급감관{index}", _offset(20000 + index * 400), f"ta-shrink-{index}")
+            for index in range(count)
+        ],
+    )
+    bundles = await _mcst_bundles(
+        "barrier_free_places_csv",
+        *((f"링크급감관{index}", _offset(20000 + index * 400 + 3)) for index in range(count)),
+    )
+    report = await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    assert report.counts == {"matched": count}
+
+    # 자연 변동: 5개(< 20) 빠짐 — 받는다.
+    report = await _attach(session, "barrier_free_places_csv", bundles[:20], "apply")
+    assert report.enrichment_links_removed == 5
+    assert report.loss_guard_overridden is None
+    assert await _decision_count(session, dataset_key) == 20
+
+    # 25개로 되돌린 뒤 4행만 남은 잘린 snapshot(21개 빠짐 ≥ 20, > 25 × 0.2) — link 가드가 거부.
+    await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    with pytest.raises(ThemeAttachLossGuardError, match="enrichment link 25개 중 21개"):
+        await _attach(session, "barrier_free_places_csv", bundles[:4], "apply")
+    assert await _decision_count(session, dataset_key) == count
+    master = await _master_id(session, "ta-shrink-24")
+    assert await _attributes(session, master) == {"barrier_free"}

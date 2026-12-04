@@ -996,20 +996,28 @@ def _with_run_tags(context: Any, tags: dict[str, str]) -> Any:
     )
 
 
+_LOSS_TAG = "kor_travel_map.allow_theme_attach_loss"
+
+
 @pytest.mark.parametrize(
     ("mode", "tags", "expected"),
     [
         ("apply", {}, False),
-        ("apply", {"kor_travel_map.allow_snapshot_shrink": "true"}, True),
+        ("apply", {_LOSS_TAG: "mcst_world_restaurants_csv"}, True),
+        ("apply", {_LOSS_TAG: " mcst_golf_courses_csv , mcst_world_restaurants_csv "}, True),
+        # 다른 dataset만 적힌 tag는 이 dataset의 가드를 열지 않는다.
+        ("apply", {_LOSS_TAG: "mcst_golf_courses_csv"}, False),
+        # run 전체를 여는 ADR-130 tag는 붙임 가드를 열지 않는다(일부러 나눴다).
+        ("apply", {"kor_travel_map.allow_snapshot_shrink": "true"}, False),
         # dry_run은 지우지 않는다 — tag가 있어도 가드를 넘길 일이 없다.
-        ("dry_run", {"kor_travel_map.allow_snapshot_shrink": "true"}, False),
+        ("dry_run", {_LOSS_TAG: "mcst_world_restaurants_csv"}, False),
     ],
 )
-async def test_theme_attach_loss_guard_override_is_the_snapshot_shrink_run_tag(
+async def test_theme_attach_loss_override_is_scoped_per_dataset(
     mode: str, tags: dict[str, str], expected: bool
 ) -> None:
-    """빈 snapshot 붙임 손실 가드는 ADR-130 급감 가드와 같은 run tag로만 넘긴다."""
-    assert mcst_module.SNAPSHOT_SHRINK_OVERRIDE_TAG == "kor_travel_map.allow_snapshot_shrink"
+    """붙임 손실 가드는 run tag에 그 dataset_key가 적혔을 때만 넘긴다."""
+    assert mcst_module.THEME_ATTACH_LOSS_OVERRIDE_TAG == _LOSS_TAG
     base, client = _attach_context(
         [McstSlugAttempt(slug="world_restaurants_csv"),
          ("world_restaurants_csv", _common_row("식당 1"))],
@@ -1017,6 +1025,12 @@ async def test_theme_attach_loss_guard_override_is_the_snapshot_shrink_run_tag(
     )
     await run_feature_place_mcst_culture(_with_run_tags(base, tags))
     assert client.allow_snapshot_loss == [expected]
+
+
+def test_queue_runner_context_without_a_run_cannot_override() -> None:
+    """큐 runner의 직접 context에는 run이 없다 — override할 수 없다."""
+    context = SimpleNamespace(resources=SimpleNamespace())
+    assert mcst_module.theme_attach_loss_override_datasets(context) == frozenset()  # type: ignore[arg-type]
 
 
 async def test_theme_attach_loss_guard_refusal_is_a_terminal_dataset_failure() -> None:

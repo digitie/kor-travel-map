@@ -2737,7 +2737,25 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 - [x] F1 면제 경계(`decided_at`, DB 시계)와 비교 대상(`source_entities.last_seen_at`)이 같은 시계에서 나오는지 확인하고,
   앱 시계(`imported_at`)가 섞이면 DB `now()`로 맞춘다(같은 리뷰의 시계 지적). 결과를 data-model F1 절에 적는다.
 - 2026-12-04 `fix/theme-attach-empty-snapshot`: 빈 snapshot·판정 급감 거부(override run tag), `decided_at`을
-  `GREATEST(now(), snapshot entity 최대 last_seen_at)`로(앱 시계 섞임 확인). 머지 때 항목을 닫는다.
+  `COALESCE(snapshot entity 최대 last_seen_at, now())`로(앱 시계 섞임 확인). 리뷰 반영: override는 dataset 단위 tag
+  `kor_travel_map.allow_theme_attach_loss`, 비율 0.2, override 사유를 run metadata에, runbook §5. 머지 때 항목을 닫는다.
+
+## T-F1-APPLY-WATERMARK
+
+근거: #1620 적대 리뷰(정확성). F1 MCST 면제 경계가 판정 행(`theme_attach_decisions.decided_at`)에 얹혀 있어 판정을
+지우는 모든 경로(override·운영자 정리)가 경계를 함께 지운다.
+
+- [ ] dataset별 apply 워터마크(`last_applied_at`, DB에 `source_entities.last_seen_at`과 같은 시계로)를 판정 행과
+  따로 저장하는 forward migration, apply가 성공 commit마다 갱신하고, F1 SQL이 그것을 경계로 읽는다.
+- [ ] 실 DB 시험: 판정을 전부 지운 뒤에도 워터마크 이전 관측 entity가 F1에서 면제되고, 워터마크 뒤 관측 entity는
+  면제되지 않는다. data-model F1 절을 고친다.
+
+## T-MCST-FAILURE-ALERT
+
+근거: #1620 운영 리뷰 — 2026-11-02 `feature_place_mcst_culture_job` 실패가 8일 동안 눈에 띄지 않았다.
+
+- [ ] `feature_place_mcst_culture_job` 실패(dataset 부분 실패 `McstImportFailure` 포함)가 run failure sensor 또는
+  `ops.system_log` 행으로 남아 운영자 화면·경보에서 보인다. 시험이 손실 가드 거부 run이 그 기록을 남김을 보인다.
 
 ## T-F1-PRICE-ENTITY-INDEX
 

@@ -1,6 +1,9 @@
 ## 2026-12-04 — T-F1-THEME-EMPTY-SNAPSHOT 손실 가드·F1 경계 시계(PR #1620)
 
-- 설계·시험·변이 근거는 PR 본문.
+- 설계·시험·변이 근거는 PR 본문. 리뷰 2인(정확성 조건부 승인·운영 승인) 반영: override를 dataset 단위 tag
+  `kor_travel_map.allow_theme_attach_loss`로(ADR-130 tag와 분리), `decided_at = COALESCE(최대 last_seen_at, now())`,
+  비율 0.5 → 0.2, override 사유를 run metadata에, runbook R4 §5(빈 dataset은 override 말고 먼저 비활성화), 정확한
+  경계·실제 하한 시험. 후속 등록만: `T-F1-APPLY-WATERMARK`·`T-MCST-FAILURE-ALERT`.
 
 ## 2026-12-04 — prod 공개 키 0행은 의도된 상태: service token 전용으로 문서화
 

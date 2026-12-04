@@ -1,7 +1,7 @@
-## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot`, PR #1620 — 머지 금지, 리뷰 2인 대기)
+## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot`, PR #1620 — 머지 금지, 리뷰 2인 반영)
 
-- apply의 빈·판정 급감 snapshot 거부(override = run tag `kor_travel_map.allow_snapshot_shrink=true`)와 F1 면제 경계 시계 맞춤.
-  journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지(그때 `T-F1-THEME-EMPTY-SNAPSHOT`을 닫는다) → n150 배포.
+- apply의 빈·판정 급감 snapshot 거부(override = dataset 단위 run tag `kor_travel_map.allow_theme_attach_loss`)와
+  F1 면제 경계 시계 맞춤. journal 같은 날. 다음: CI green → 소유자 판단으로 머지(그때 `T-F1-THEME-EMPTY-SNAPSHOT`을 닫는다) → n150 배포(효력은 R4 8단계 apply부터).
 
 ## 2026-12-04 — 공개 키 0행은 의도된 상태로 문서화(브랜치 `docs/public-keys-service-token-only`)
 

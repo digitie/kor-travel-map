@@ -195,3 +195,37 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
 - 증거 export: 사건 표의 기존 evidence export(`evidence_export.py`·`docker-backup.sh` JSONL)는
   `ops.mcst_theme_transition_batches`·`_items`를 담지 않는다(후속 과제). 사건의 `case_id`·`resolution_id`
   (= batch·item id)는 §2-3 pg_dump 백업과 실행 뒤 두 표를 `COPY … TO STDOUT`으로 떠 둔 파일로 푼다.
+
+## 5. 붙임 손실 가드(T-F1-THEME-EMPTY-SNAPSHOT)
+
+배포만으로는 아무것도 바뀌지 않는다 — prod `KOR_TRAVEL_MAP_MCST_THEME_ATTACH_MODE`는 `off`이고 판정
+(`provider_sync.theme_attach_decisions`)은 0행이다. 가드는 §2의 8단계에서 `apply`로 바꾼 뒤부터 효력이 있다.
+
+- **무엇을 막나**: apply 적재가 snapshot 부재로 판정·enrichment link를 지우려 할 때, (a) **빈** snapshot은 지울 것이
+  하나라도 있으면 개수와 무관하게, (b) 비지 않은 snapshot은 link·판정 각각 빼려는 수가 20개 이상이고 기존의 20%를
+  넘으면 거부한다. 그 dataset은 transaction을 되감고 재시도 없이 실패한다(`McstImportFailure`의
+  `reason=ThemeAttachLossGuardError`, 다른 dataset은 계속). 판정이 전부 지워지면 F1의 MCST 면제 경계가 사라져
+  그 dataset의 옛 ambiguous·unresolved·부재 entity가 F1 ERROR가 되고, 다음 `consistency_dedup_refresh`(05:45 KST~)
+  보고가 batch 게이트(`mv_refresh`)를 막는다.
+- **확인**: run 로그의 `MCST <dataset> 붙임(apply)` 줄과 실패 metadata `failed_slugs`, 원천 파일 행 수를 직전 run과
+  비교한다. 직전 판정 수는 아래로 본다.
+
+  ```sql
+  SELECT pd.dataset_key, count(*), max(tad.decided_at)
+    FROM provider_sync.theme_attach_decisions tad
+    JOIN provider_sync.provider_datasets pd USING (provider_dataset_id)
+   GROUP BY pd.dataset_key ORDER BY 1;
+  ```
+- **원천이 진짜로 줄었을 때(빈 것은 아래)**: 그 dataset만 run tag `kor_travel_map.allow_theme_attach_loss=<dataset_key>`
+  (여럿은 쉼표)로 `feature_place_mcst_culture_job`을 한 번 수동 실행한다. 지운 사유·수가 run metadata
+  `theme_attach.<dataset>.theme_attach_loss_guard_overridden`에 남는다 — 확인한다. ADR-130의
+  `kor_travel_map.allow_snapshot_shrink`는 이 가드를 열지 않는다(일부러 나눴다). re-execute는 tag를 물려받으므로
+  다음 실행 전에 tag 없이 새로 띄운다.
+- **큐 경로(feature-update worker)는 넘길 수 없다** — run이 없어 tag를 못 읽는다. 큐 요청이 가드에 걸리면 위처럼
+  Dagster job을 수동 실행한다.
+- **원천 dataset이 통째로 비었을 때**: override하지 **않는다.** 먼저 그 dataset을 비활성화한다
+  (`provider_sync.provider_datasets.is_active = false` — F1 면제 ①, 쓰기 trigger가 이후 적재를 거부한다). "override로
+  지운 뒤 비활성화"는 그 사이 05:45 정합성 run이 F1 ERROR로 batch 게이트를 막는다. 비활성 dataset의 판정·link는
+  이력으로 남고, 다시 활성화하면 F1에 다시 보인다.
+- 근본 수정(판정 행이 아니라 dataset별 apply 워터마크를 F1이 읽기)은 `T-F1-APPLY-WATERMARK`, MCST job 실패 알림은
+  `T-MCST-FAILURE-ALERT`(tasks).

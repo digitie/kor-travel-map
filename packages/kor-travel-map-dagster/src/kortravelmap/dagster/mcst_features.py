@@ -13,7 +13,7 @@ slug별 ``DagsterFeatureLoadResult``는 dataset이 달라 ``merge``할 수 없�
 
 # NOTE: `from __future__ import annotations` 금지 — dagster가 asset 함수의
 # ``context`` 어노테이션을 런타임 타입으로 검증한다(assets.py와 동일).
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -39,7 +39,6 @@ from .assets import (
     _COMMON_RESOURCE_KEYS,
     FEATURE_LOAD_RETRY_POLICY,
     GEO_HEAVY_POOL,
-    SNAPSHOT_SHRINK_OVERRIDE_TAG,
     _fetched_at,
     _load,
     _record_list,
@@ -47,7 +46,6 @@ from .assets import (
     _resource_value,
     _reverse_geocoder,
     _transform_reusing_geo,
-    snapshot_shrink_override,
 )
 from .etl import DagsterFeatureLoadResult, _add_output_metadata
 from .feature_operation_tracking import (
@@ -154,6 +152,26 @@ class McstImportFailure(Failure):
         )
 
 
+#: 운영자가 원천 감소를 확인한 MCST dataset만 붙임 손실 가드를 그 run 한 번 넘기는 run tag —
+#: 값은 ``dataset_key``를 쉼표로 이은 것(예 ``mcst_golf_courses_csv``). run 전체를 여는 ADR-130
+#: ``kor_travel_map.allow_snapshot_shrink``와 일부러 나눴다 — 한 tag가 12~13개 dataset과 TourAPI
+#: 가드를 함께 끄지 않게. re-execute는 tag를 물려받으므로 재실행 전에 지운다. 큐 runner 경로에는
+#: run이 없어 넘길 수 없다(runbook ``mcst-theme-transition-r4.md``).
+THEME_ATTACH_LOSS_OVERRIDE_TAG: Final = "kor_travel_map.allow_theme_attach_loss"
+
+
+def theme_attach_loss_override_datasets(context: AssetExecutionContext) -> frozenset[str]:
+    """:data:`THEME_ATTACH_LOSS_OVERRIDE_TAG`에 적힌 dataset_key 집합(없으면 빈 집합)."""
+    try:
+        tags = context.run.tags
+    except Exception:  # noqa: BLE001 — 큐 runner의 직접 context에는 run이 없다
+        return frozenset()
+    if not isinstance(tags, Mapping):
+        return frozenset()
+    raw = str(tags.get(THEME_ATTACH_LOSS_OVERRIDE_TAG, ""))
+    return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+
 def _theme_attach_loader(
     context: AssetExecutionContext,
     *,
@@ -166,15 +184,10 @@ def _theme_attach_loader(
     spec = MCST_FILE_DATASETS[spec_slug]
     client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
     # 빈·급감 snapshot은 판정·link를 지우지 않고 거부한다(T-F1-THEME-EMPTY-SNAPSHOT). 원천이
-    # 진짜로 비었으면 운영자가 ADR-130 급감 가드와 같은 run tag로 그 run 한 번만 넘긴다.
-    allow_snapshot_loss = mode == "apply" and snapshot_shrink_override(context)
-    if allow_snapshot_loss:
-        context.log.warning(
-            "run tag %s=true — MCST %s 붙임 손실 가드를 이번 run만 넘긴다"
-            "(원천이 진짜로 비었을 때만).",
-            SNAPSHOT_SHRINK_OVERRIDE_TAG,
-            spec.dataset_key,
-        )
+    # 진짜로 줄었으면 운영자가 **그 dataset만** run tag에 적어 그 run 한 번만 넘긴다.
+    allow_snapshot_loss = (
+        mode == "apply" and spec.dataset_key in theme_attach_loss_override_datasets(context)
+    )
 
     async def _load_all(
         bundles: Sequence[Any], geo: GeoLoadContext | None
@@ -191,6 +204,13 @@ def _theme_attach_loader(
             allow_snapshot_loss=allow_snapshot_loss,
         )
         context.log.info("MCST %s 붙임(%s): %s", spec.dataset_key, mode, report.as_metadata())
+        if report.loss_guard_overridden is not None:
+            context.log.warning(
+                "run tag %s — MCST %s 붙임 손실 가드를 넘겨 지웠다: %s",
+                THEME_ATTACH_LOSS_OVERRIDE_TAG,
+                spec.dataset_key,
+                report.loss_guard_overridden,
+            )
         reports.append(report)
         return loaded
 
