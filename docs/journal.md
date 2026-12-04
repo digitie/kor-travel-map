@@ -1,3 +1,14 @@
+## 2026-12-04 — 보조 원천 방문 안내를 공개 `visitor_info_supplements`에(ADR-133 결정 3, `T-SECONDARY-VISITOR-INFO`)
+
+- `infra.secondary_visitor_repo.read_secondary_visitor_info`: `feature_secondary_source_fields`에서 대표가 아니고 지금도
+  primary로 붙었고 철회되지 않은 활성 dataset 원천의 `visitor_info`를 (dataset_key, entity key) 순으로 읽는다(SQL 하나, 10행
+  상한). 모델에 안 맞으면 그 항목만 빼고 WARNING(500 없음). 라우터는 대표 안내와 같은 유형 미확인 이미지 감춤을 거치고 빈
+  안내를 뺀 뒤 위키백과 항목 뒤에 잇는다(합쳐 10). ETag는 읽은 행의 (키, updated_at) digest를 섞는다(없으면 종전 그대로).
+- kill switch는 두지 않았다 — 저장값이 이미 원천 소유 원문이고(위키백과·관광사진처럼 외부·파생 표가 아님) 끄려면 되돌리기.
+- OpenAPI 설명만 바뀌어 user·admin spec·types 2곳·openapi-diff·consumer-rollout 지문·frozen bytes를 갱신했다(service 불변).
+  처음 재생성은 venv가 CI 제약(`docker/constraints-dagster.txt`) 없이 설치돼 숫자 문자열 패턴이 달라졌다 — 제약으로 다시 깔고
+  재생성해 설명 두 줄만 남겼다.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가

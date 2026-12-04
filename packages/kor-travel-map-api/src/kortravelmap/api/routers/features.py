@@ -50,6 +50,7 @@ from kortravelmap.dto import (
     PlaceTransportRef,
     PlaceVisitorInfo,
     PlaceVisitorSupplement,
+    ProviderVisitorSupplement,
 )
 from kortravelmap.dto.area import AreaKind
 from kortravelmap.dto.visitor_info import PlaceImage
@@ -62,6 +63,7 @@ from kortravelmap.infra import (
     place_gallery_repo,
     price_repo,
     route_summary_repo,
+    secondary_visitor_repo,
     wikipedia_repo,
 )
 from kortravelmap.infra.feature_repo import CONTAINING_AREAS_MAX_LIMIT
@@ -140,6 +142,9 @@ __all__ = [
 _PUBLIC_DETAIL_STRIPPED_KEYS: frozenset[str] = frozenset({"payload"})
 
 _LOGGER = logging.getLogger(__name__)
+
+#: 공개 ``visitor_info_supplements`` 상한(위키백과 + 보조 provider 원천 합계).
+_VISITOR_INFO_SUPPLEMENTS_MAX: Final[int] = 10
 
 
 router = APIRouter(prefix="/features", tags=["features"])
@@ -454,19 +459,23 @@ class FeatureDetailResponse(_PublicDisplayName):
     )
     visitor_info_supplements: list[PlaceVisitorSupplement] = Field(
         default_factory=list,
-        max_length=10,
+        max_length=_VISITOR_INFO_SUPPLEMENTS_MAX,
         description=(
             "원천 방문 안내(``visitor_info``)를 덮지 않는 보조 안내 목록(ADR-131·ADR-133) — "
             "``source`` 판별 union이다. ``wikipedia``: 한국어 위키백과 문서 도입부 평문 "
             "발췌(내부 테스트 단계 — 식별자·정확 이름 일치 판정만 싣는다), 라이선스 "
             "``license``(CC BY-SA 4.0 — 공공누리 아님). ``provider``: 대표가 아닌 provider "
-            "원천의 방문 안내(ADR-133 결정 3 — 아직 Map이 채우지 않는다). 표시 규칙: 출처 "
+            "원천의 방문 안내(ADR-133 결정 3) — 한 place에 원천이 여럿일 때 대표가 아닌 "
+            "원천(지금도 primary로 붙어 있고 철회되지 않은 활성 dataset)의 안내 원문이다. "
+            "출처는 ``visitor_info.source``·``visitor_info.attribution``(그대로 표시), 이미지 "
+            "이용 조건은 이미지마다 ``license``(공공누리)다. 순서는 위키백과 항목 먼저, 그 "
+            "뒤 provider 항목(원천 dataset 순). 표시 규칙: 출처 "
             "문구(``attribution`` — 변경 표시 포함)·**보여 준 판** 링크(``revision_url``)·"
             "라이선스 링크(``license.url``)를 함께 보이고, 본문을 고쳐 쓰거나 "
             "``visitor_info.description``과 한 문단으로 합치지 않는다. 원천 소개문이 있으면 "
             "그것이 소개이고 이 안내는 별도 칸이다. 모르는 ``source``·``license.kind``의 "
-            "항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). Map의 kill switch가 "
-            "꺼지면 빈 목록이다."
+            "항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). 위키백과 kill "
+            "switch가 꺼지면 위키백과 항목이 빠진다."
         ),
     )
     transport_ref: PlaceTransportRef | None = Field(
@@ -1236,6 +1245,27 @@ def _wikipedia_enabled(request: Request) -> bool:
 def _supplement_digest(digest: str | None, supplement_digest: str) -> str:
     """속성 digest(없으면 빈 값)에 보조 안내 판 digest를 섞은 16자 hex."""
     return hashlib.sha256(f"{digest or ''}|{supplement_digest}".encode()).hexdigest()[:16]
+
+
+def _visitor_info_supplements(
+    wikipedia: wikipedia_repo.WikipediaSupplementRead | None,
+    secondary: secondary_visitor_repo.SecondaryVisitorInfoRead | None,
+) -> list[PlaceVisitorSupplement]:
+    """공개 보조 안내 목록 — 위키백과 항목 먼저, 그 뒤 보조 provider 원천(dataset key 순).
+
+    provider 항목도 대표 안내와 같은 공개 투영(유형 미확인 이미지 감춤)을 거치고, 거친 뒤 빈 항목은
+    뺀다. 합쳐서 상한(10)에서 자른다.
+    """
+    items: list[PlaceVisitorSupplement] = []
+    if wikipedia is not None:
+        items.append(wikipedia.supplement)
+    if secondary is not None:
+        for entry in secondary.items:
+            projected = _public_visitor_info(entry.visitor_info)
+            if projected is None or projected.is_empty():
+                continue
+            items.append(ProviderVisitorSupplement(source="provider", visitor_info=projected))
+    return items[:_VISITOR_INFO_SUPPLEMENTS_MAX]
 
 
 def _split_visitor_info(
@@ -2097,6 +2127,15 @@ async def get_feature(
     )
     if wikipedia is not None:
         digest = _supplement_digest(digest, wikipedia.digest)
+    # 보조 원천 방문 안내(ADR-133 결정 3)는 Feature 밖 표(보조 관측)에서 row_revision 없이 바뀐다 —
+    # 읽은 행이 있을 때만 그 판을 섞는다(없으면 ETag가 종전과 같다).
+    secondary = (
+        await secondary_visitor_repo.read_secondary_visitor_info(session, canonical_id)
+        if row["kind"] == "place"
+        else None
+    )
+    if secondary is not None and secondary.digest is not None:
+        digest = _supplement_digest(digest, secondary.digest)
     gallery: list[place_gallery_repo.PlaceGalleryImage] = []
     if row["kind"] == "place":
         if _gallery_images_public():
@@ -2125,7 +2164,7 @@ async def get_feature(
                 FeatureAttributeView(code=item.code, label=item.label, group=item.group)
                 for item in attributes
             ],
-            "visitor_info_supplements": [] if wikipedia is None else [wikipedia.supplement],
+            "visitor_info_supplements": _visitor_info_supplements(wikipedia, secondary),
         }
     )
     (detail,) = await _attach_route_summaries(session, [detail])

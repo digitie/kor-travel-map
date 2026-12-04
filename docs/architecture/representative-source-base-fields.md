@@ -51,10 +51,15 @@
 3. **방문 안내(ADR-126)는 대표 원천의 것이 Feature의 `visitor_info`(base)이고, 다른 원천의 것은 보조 목록이다.** 보조
    원천의 `visitor_info`는 2의 표 `field_values -> 'place.facility_info' -> 'visitor_info'`로 잃지 않는다. 원천마다 기관·
    출처·라이선스가 다른 원문이라 한 문서로 합치지 않는다(ADR-126 "원문 그대로", ADR-131 "두 글을 한 문단으로 합치지
-   않는다"와 같다). **공개 노출은 이 PR 범위 밖**이다 — `visitor_info_supplements` 계약은 ADR-131(#1587)이 위키백과용으로
-   정의 중이라 그것이 머지된 뒤 provider 원천 항목(`source` = provider dataset, `attribution`은 그 `visitor_info`의 값 그대로,
-   공공누리 이미지는 `ContentLicense` 그대로)을 같은 목록에 더한다(후속 `T-SECONDARY-VISITOR-INFO`). 관광사진(#1584)처럼
-   이미지를 대표 안내 뒤에 잇는 규칙도 같은 후속에서 정한다.
+   않는다"와 같다). **공개 노출(2026-12-04 `T-SECONDARY-VISITOR-INFO`)**: 공개 상세(`GET /v1/features/{id}`)의
+   `visitor_info_supplements`에 `source="provider"` 항목(`ProviderVisitorSupplement` — 그 원천의 `visitor_info` 원문 그대로,
+   출처는 그 안의 `source`·`attribution`, 이미지는 공공누리 `ContentLicense` 그대로)으로 싣는다. 읽기는
+   `infra.secondary_visitor_repo` 질의 하나 — 그 원천이 **지금도** primary로 붙어 있고, entity가 철회되지 않았고, dataset이
+   활성이며, 대표 원천이 아닐 때만. 대표 안내와 같은 공개 투영(유형 미확인 이미지 감춤)을 거치고 빈 안내는 뺀다. 순서는
+   위키백과 항목 먼저, 그 뒤 provider 항목(`dataset_key`, `source_entity_key` 순), 합쳐서 10개에서 자른다. 보조 관측 행의
+   (원천 키, `updated_at`)을 ETag digest에 섞는다(행이 없으면 ETag 종전 그대로). 보조 원천의 이미지를 대표 안내 뒤에
+   잇지는 않는다 — 원천마다 출처가 달라 항목 안에 둔다(관광사진 갤러리만 예외, 결정 2 위 ADR 본문). 공개 스키마는 그대로이고
+   (판별 union 멤버는 ADR-131 때 이미 정의), 설명 문자열만 바뀌었다(user·admin OpenAPI 재고정).
 4. **대표 규칙에 "살아 있음"을 더한다(ADR-125 결정 1 개정).** 대표 = **철회되지 않았고 dataset이 활성인**
    (`source_entities.withdrawn_at IS NULL AND provider_datasets.is_active`) primary를 먼저, 그 안에서 가장 먼저 붙은 것
    (`created_at`, `source_entity_key COLLATE "C"`) — 정렬 키 `(withdrawn_at IS NOT NULL OR NOT is_active)`. 모두 살아 있지

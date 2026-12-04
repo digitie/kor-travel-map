@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "537ac006b1ff7b1b428c0ee36b47e052aa954eb66a661e56b8d99775d6b05614"
+      "sha256": "60694177adf06aca33b8a1e6987c9d1f5ed8e10959f21a771013c8e9b93b0bad"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "96aa1522537ac10011edec35da18e0ce6c48f543abdeb52066be5b2bb900a9d7"
+      "sha256": "aabaa27129e5cb34232470e6c2e041f9e620f33ee7c6b009d8b71d4f5200a6b5"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -296,6 +296,11 @@
       "date": "2026-11-30",
       "task": "정합성 F1·F7 오탐·dedup 큐 재채점(alembic 468)",
       "change": "admin baseline sha256 재고정(user·service 불변). `DedupReviewRecord`·`DedupReviewDetailData`에 선택 필드 `scored_at`(점수를 현재 데이터로 마지막으로 계산한 시각)·`eligibility`(`eligible`·`below_threshold`·`auto_merge_band_excluded`·`feature_ineligible`, null = 판정 안 함)를, `DedupReviewDetailData`에는 진입 규칙 `match_rule`·`max_distance_m`과 회귀 흔적 `peak_total_score`·`peak_scored_at`(pending 동안의 최고점)을 더하고, `GET /v1/admin/features/dedup-reviews`·`GET /v1/ops/dedup-reviews`에 선택 반복 query `eligibility`(판정 값 + `unjudged`)를 더했다. refresh가 다시 내보내지 않은 pending 후보를 닫지 않고 같은 진입 규칙으로 다시 매긴 결과다. 기존 필드·기본 동작 불변(필터 미지정이면 종전과 같은 목록). PinVi admin exact 재vendor 대상이며 PinVi `_CONSUMED_ENDPOINTS`의 `GET /v1/ops/dedup-reviews` parameter 집합에 `eligibility`를 더해야 한다."
+    },
+    {
+      "date": "2026-12-04",
+      "task": "T-SECONDARY-VISITOR-INFO(ADR-133 결정 3) — 보조 원천 방문 안내 공개",
+      "change": "baseline sha256 재고정(user·admin, service 불변). **설명 문자열만** 바뀌었다 — `FeatureDetailResponse.visitor_info_supplements`와 `ProviderVisitorSupplement`의 \"아직 Map이 채우지 않는다\"를 지우고 싣는 조건(대표가 아닌, 지금도 primary로 붙은, 철회되지 않은 활성 dataset 원천)·순서(위키백과 먼저, provider 항목은 dataset 순)를 적었다. 필드·스키마·경로 불변. 값 변화: 다중 원천 place의 공개 상세에 `source=provider` 항목이 나오기 시작한다(이미 정의된 판별 union 멤버). PinVi user+admin 재vendor 대상(설명만)."
     },
     {
       "date": "2026-12-01",

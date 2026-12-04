@@ -2558,10 +2558,14 @@ drain 아래에서 돌린다(ADR-133 배포 절). 그 뒤 읽기 전용으로 �
 
 ## T-SECONDARY-VISITOR-INFO
 
-- [ ] #1587 `visitor_info_supplements` 계약에 provider 원천 항목(원천 dataset·`attribution`·방문 안내 원문, 이미지 공공누리
-  유형 그대로)을 더하고, ETag에 보조 관측의 `updated_at` digest를 섞는다.
-- [ ] 대표 원천과 같은 원천·연결이 끊긴 원천·철회된 원천은 싣지 않는다(시험).
-- [ ] user·admin OpenAPI·PinVi 재vendor 순서를 resume에 적는다.
+- [x] #1587 `visitor_info_supplements` 계약에 provider 원천 항목(원천 dataset·`attribution`·방문 안내 원문, 이미지 공공누리
+  유형 그대로)을 더하고, ETag에 보조 관측의 `updated_at` digest를 섞는다(브랜치 `feat/secondary-visitor-info`,
+  `infra.secondary_visitor_repo`).
+- [x] 대표 원천과 같은 원천·연결이 끊긴 원천·철회된 원천은 싣지 않는다(시험 `tests/integration/test_secondary_visitor_supplements.py`;
+  비활성 dataset은 같은 SQL 술어 — 시험은 철회·역할 변경·대표 제외·단일 원천).
+- [x] user·admin OpenAPI·PinVi 재vendor 순서를 resume에 적는다(설명 문자열만 — 다른 Map 계약 변경과 한 회차로 묶는다).
+- [ ] 배포 뒤 prod 읽기 전용: 다중 primary place 하나의 `/v1/features/{id}`에 `source=provider` 항목이 나오고 대표 원천의
+  안내와 겹치지 않는다(해수욕장 병합 1건 — TourAPI 소개).
 
 ## T-REPSRC-F11
 

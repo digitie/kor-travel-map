@@ -209,7 +209,7 @@ def test_openapi_exposes_source_discriminated_union_and_text_license() -> None:
 
 
 def test_provider_supplement_item_round_trips_in_the_union() -> None:
-    """provider 원천 항목도 같은 목록 모양으로 읽힌다(Map이 채우는 것은 후속)."""
+    """provider 원천 항목도 같은 목록 모양으로 읽힌다."""
     adapter = TypeAdapter(list[PlaceVisitorSupplement])
     assert _SUPPLEMENT is not None
     items = adapter.validate_python(
@@ -226,3 +226,109 @@ def test_provider_supplement_item_round_trips_in_the_union() -> None:
     assert items[1].visitor_info.attribution == "국가유산청"
     with pytest.raises(ValidationError, match="does not match any of the expected tags"):
         adapter.validate_python([{"source": "unknown"}])
+
+
+_SECONDARY_DIGEST = "fedcba9876543210"
+
+
+def _secondary_read(*infos: dict[str, Any]) -> Any:
+    from kortravelmap.dto import PlaceVisitorInfo
+    from kortravelmap.infra.secondary_visitor_repo import (
+        SecondaryVisitorInfo,
+        SecondaryVisitorInfoRead,
+    )
+
+    return SecondaryVisitorInfoRead(
+        items=tuple(
+            SecondaryVisitorInfo(
+                source_entity_key=f"entity-{index}",
+                dataset_key=f"dataset-{index}",
+                visitor_info=PlaceVisitorInfo.model_validate(info),
+            )
+            for index, info in enumerate(infos)
+        ),
+        digest=_SECONDARY_DIGEST if infos else None,
+    )
+
+
+def _stub_secondary(monkeypatch: pytest.MonkeyPatch, read: Any) -> list[str]:
+    calls: list[str] = []
+
+    async def _read(_session: Any, feature_id: str) -> Any:
+        calls.append(feature_id)
+        return read
+
+    monkeypatch.setattr(features_mod.secondary_visitor_repo, "read_secondary_visitor_info", _read)
+    return calls
+
+
+def test_provider_supplements_follow_wikipedia_and_mix_etag(
+    monkeypatch: pytest.MonkeyPatch, stored: list[str]
+) -> None:
+    """보조 원천 방문 안내(ADR-133 결정 3) — 위키백과 뒤에 provider 항목, 판이 ETag에 섞인다."""
+    calls = _stub_secondary(
+        monkeypatch,
+        _secondary_read(
+            {"source": "tourapi", "attribution": "한국관광공사", "description": "경포대 앞 백사장"}
+        ),
+    )
+    client = next(_client(monkeypatch))
+
+    response = client.get("/v1/features/f1")
+
+    assert response.status_code == 200, response.text
+    wikipedia, provider = response.json()["data"]["visitor_info_supplements"]
+    assert wikipedia["source"] == "wikipedia"
+    assert provider == {
+        "source": "provider",
+        "visitor_info": {
+            **provider["visitor_info"],
+            "source": "tourapi",
+            "attribution": "한국관광공사",
+            "description": "경포대 앞 백사장",
+        },
+    }
+    assert calls == [canonical_ref("f1")]
+    first = hashlib.sha256(f"|{_DIGEST}".encode()).hexdigest()[:16]
+    digest = hashlib.sha256(f"{first}|{_SECONDARY_DIGEST}".encode()).hexdigest()[:16]
+    assert response.headers["ETag"] == f'"7-{digest}"'
+
+
+def test_no_provider_supplement_keeps_the_etag(
+    monkeypatch: pytest.MonkeyPatch, stored: list[str]
+) -> None:
+    _stub_secondary(monkeypatch, _secondary_read())
+    client = next(_client(monkeypatch))
+    client.app.state.wikipedia_enabled = False  # type: ignore[attr-defined]
+
+    response = client.get("/v1/features/f1")
+
+    assert response.json()["data"]["visitor_info_supplements"] == []
+    assert response.headers["ETag"] == '"7"'
+
+
+def test_provider_supplement_without_any_guidance_is_dropped(
+    monkeypatch: pytest.MonkeyPatch, stored: list[str]
+) -> None:
+    """출처 말고 안내가 없는 보조 관측(``is_empty``)은 항목으로 내지 않는다."""
+    _stub_secondary(
+        monkeypatch,
+        _secondary_read({"source": "krheritage", "attribution": "국가유산청"}),
+    )
+    client = next(_client(monkeypatch))
+    client.app.state.wikipedia_enabled = False  # type: ignore[attr-defined]
+
+    response = client.get("/v1/features/f1")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["visitor_info_supplements"] == []
+
+
+def test_non_place_does_not_read_provider_supplements(
+    monkeypatch: pytest.MonkeyPatch, stored: list[str]
+) -> None:
+    calls = _stub_secondary(monkeypatch, _secondary_read())
+    client = next(_client(monkeypatch, kind="area"))
+
+    assert client.get("/v1/features/f1").status_code == 200
+    assert calls == []

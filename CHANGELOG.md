@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-04 — 보조 원천 방문 안내 공개(ADR-133 결정 3, `T-SECONDARY-VISITOR-INFO`)
+
+- **ADDED (공개 값)**: `GET /v1/features/{feature_id}`의 `visitor_info_supplements`에 `source="provider"` 항목이 나온다 —
+  한 place에 원천이 여럿일 때 대표가 아닌 원천(지금도 primary, 철회 안 됨, 활성 dataset)의 `visitor_info` 원문. 위키백과
+  항목 뒤, dataset 순, 합쳐 10개. ETag에 보조 관측 판이 섞인다(항목이 없으면 종전 그대로). 스키마 불변 — OpenAPI는 설명
+  문자열만(user·admin). PinVi user·admin 재vendor(설명만).
+
 ## 2026-12-03 — provider 핀 7종을 형식 변경 감지(drift guard) main 머지 커밋으로
 
 - **CHANGED (provider 핀)**: khoa `38a2b74`→`008f65e`(PR#16), visitkorea `4074e2b`→`7a6f9c8`(PR#26), knps `59fb5b0`→`7bf5a3f`

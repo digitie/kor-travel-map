@@ -1,3 +1,11 @@
+## 2026-12-04 — 보조 원천 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`, 브랜치 `feat/secondary-visitor-info` — 머지 금지)
+
+- 공개 상세 `visitor_info_supplements`에 `source=provider` 항목(대표가 아닌, 지금도 primary인, 철회 안 된 활성 원천의
+  `visitor_info`)을 싣는다. migration 없음. OpenAPI는 설명 문자열만(user·admin), types 2곳·계약 지문 갱신. journal 같은 날.
+- 배포 순서: Map 머지 → PinVi user·admin(pair) exact 재vendor PR 머지(설명만, 다른 Map 계약 변경과 한 회차) → 회전 → 다중 원천
+  place에서 항목 확인(acceptance). T-BEACH-MERGE-OWNERSHIP(#1617)과 독립이지만 함께 배포하면 해수욕장 병합 뒤 TourAPI
+  소개·이미지가 이 항목으로 나온다.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건
