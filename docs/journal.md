@@ -1,3 +1,11 @@
+## 2026-12-04 — MOIS 이어 달리기: geo 불가 정지 자동 재개 + 업종 우선순위 설정(PR #1615)
+
+- 읽기 전용: 구현 본체는 #1466(11-09) 머지, 숙박만 적재는 11-10~11 끝(lodgings 31,457). 12-01 전체 사슬 4 run 뒤 12-02 run
+  `15de3f57`이 정지오코딩 504(step 재시도도 504)로 FAILURE → sensor 이틀째 SKIP. 별칭 8개는 MOIS 숙박 하나씩. MCST↔MOIS 숙박 검토 큐 68·병합 0.
+- 고침: `GeoRequestError.upstream_unavailable`(시간 초과·망 오류·5xx·408·429). geo 불가면 chunk 미commit, `outcome=geo_unavailable`
+  + 재시도 없는 Failure(표식·degraded tag 없음). sensor는 30분 뒤 잇고, 같은 자리(`records_seen`)에서 연속 6회면 멈춘다.
+  시작 때 outcome `running`으로 덮는다. 설정 `mois_load_priority_slugs`(숙박 흡수 순서를 뒤집으면 거부).
+- 리뷰 2인 반영: 전진을 변환 행 수로 재면 매 run 다시 변환되는 drop 행이 상한을 무력화 → 멈춘 자리로. runbook `mois-lodging-first.md`.
 ## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(PR #1612)
 
 - prod: 도산서원 ↔ 안동 도산서원(316 m·0.40)·영주소수서원 ↔ 영주 소수서원(32 m·0.635)이 큐 밖 — scope 쌍 없음·범주 0·지역명 접두.
