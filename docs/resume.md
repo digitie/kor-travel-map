@@ -1,7 +1,6 @@
 ## 2026-12-04 — writer-drain restore 정확 복원(브랜치 `fix/writer-drain-restore-exact` — 머지 금지, 리뷰 2인 대기)
 
 - alembic 469·contract v2. journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지 → API 이미지 회전.
-||||||| 8d34cceff
 ## 2026-12-04 — T-ADR117-RETIRE 마감(브랜치 `docs/t-adr117-retire-close`, #1609 위)
 
 - prod head 468에서 퇴역 표·index·함수 부재와 적재 초록을 읽기 전용으로 확인해 마감했다. 다음: #1609 → CI → 소유자 머지.
