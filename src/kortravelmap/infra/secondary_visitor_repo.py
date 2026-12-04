@@ -11,7 +11,9 @@
 - 그 원천이 **지금도** 이 Feature에 primary로 붙어 있다(보조 관측 표의 FK는 연결을 요구하지만
   역할까지 보지는 않는다).
 - 원천 entity가 철회되지 않았고(``withdrawn_at IS NULL``) dataset이 활성이다.
-- 대표 원천(``feature.feature_primary_sources``)이 아니다 — 대표의 안내는 이미 ``visitor_info``다.
+- 대표 원천(``feature.feature_primary_sources``)이 아니고 대표와 같은 dataset도 아니다 — 대표의
+  안내는 이미 ``visitor_info``이고, 같은 dataset의 다른 행(같은 장소를 두 번 실은 행)은 거의 같은
+  소개라 겹친다.
 - 그 관측에 방문 안내 객체가 있다.
 
 순서는 ``(dataset_key, source_entity_key)``(결정적). 모델에 맞지 않는 저장값은 그 항목만
@@ -67,6 +69,7 @@ WHERE secondary.feature_id = CAST(:feature_id AS uuid)
   AND entity.withdrawn_at IS NULL
   AND dataset.is_active
   AND secondary.source_entity_key IS DISTINCT FROM representative.source_entity_key
+  AND entity.provider_dataset_id IS DISTINCT FROM representative.provider_dataset_id
   AND jsonb_typeof(secondary.field_values -> 'place.facility_info' -> 'visitor_info') = 'object'
 ORDER BY dataset.dataset_key, secondary.source_entity_key COLLATE "C"
 LIMIT :limit

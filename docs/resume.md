@@ -1,10 +1,17 @@
-## 2026-12-04 — 보조 원천 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`, 브랜치 `feat/secondary-visitor-info` — 머지 금지)
+## 2026-12-04 — 보조 원천 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`, PR #1627 — 머지 금지)
 
-- 공개 상세 `visitor_info_supplements`에 `source=provider` 항목(대표가 아닌, 지금도 primary인, 철회 안 된 활성 원천의
-  `visitor_info`)을 싣는다. migration 없음. OpenAPI는 설명 문자열만(user·admin), types 2곳·계약 지문 갱신. journal 같은 날.
-- 배포 순서: Map 머지 → PinVi user·admin(pair) exact 재vendor PR 머지(설명만, 다른 Map 계약 변경과 한 회차) → 회전 → 다중 원천
-  place에서 항목 확인(acceptance). T-BEACH-MERGE-OWNERSHIP(#1617)과 독립이지만 함께 배포하면 해수욕장 병합 뒤 TourAPI
-  소개·이미지가 이 항목으로 나온다.
+- 공개 상세 `visitor_info_supplements`에 `source=provider` 항목(대표가 아니고 대표와 같은 dataset도 아닌, 지금도 primary인,
+  철회 안 된 활성 원천의 `visitor_info`)을 싣는다. migration 없음. OpenAPI는 설명 문자열만(user·admin), types 2곳·계약 지문
+  갱신. journal 같은 날.
+- **PinVi는 지금 provider 항목을 건너뛴다**("Map이 아직 채우지 않는다"는 주석은 PinVi 쪽에 있다) — 이 PR로 PinVi 화면은
+  바뀌지 않는다. 배포 확인은 Map API로 한다(`curl …/v1/features/{id}`의 `visitor_info_supplements[].source == "provider"`).
+  PinVi가 그리는 것은 PinVi 재vendor + T-WIKIPEDIA ⑤ 단계다.
+- 묶음 배포 순서: #1625 + khoa 수동 run → #1627(이 PR) → #1617 → #1626 → PinVi 재vendor + T-WIKIPEDIA ⑤(PinVi가 provider
+  항목을 그림) → 해수욕장 병합 보류 해제.
+
+## 2026-12-04 — T-PG18-CI 마감(브랜치 `docs/t-pg18-ci-close`)
+
+- main CI의 pg18 lane이 head 468에서 초록이라 acceptance 마지막 칸을 닫았다. journal 같은 날. 다음: CI → 소유자 머지.
 
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 

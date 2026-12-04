@@ -107,6 +107,20 @@ async def test_non_representative_visitor_info_is_read_and_filtered(
     assert withdrawn.digest is None
     await nested.rollback()
 
+    # dataset이 비활성이면 싣지 않는다.
+    nested = await session.begin_nested()
+    await session.execute(
+        text(
+            "UPDATE provider_sync.provider_datasets SET is_active = false "
+            "WHERE provider_dataset_id = (SELECT provider_dataset_id "
+            "FROM provider_sync.source_entities WHERE source_entity_key = :key)"
+        ),
+        {"key": secondary},
+    )
+    inactive = await read_secondary_visitor_info(session, master)
+    assert inactive.items == ()
+    await nested.rollback()
+
     # 연결이 primary가 아니면(끊김·역할 변경) 싣지 않는다.
     nested = await session.begin_nested()
     await session.execute(
@@ -132,5 +146,31 @@ async def test_single_source_place_has_no_provider_supplement(
     khoa = await _khoa()
     await load_bundles(session, [khoa])
     read = await read_secondary_visitor_info(session, await _uuid(session, khoa))
+    assert read.items == ()
+    assert read.digest is None
+
+
+async def test_same_dataset_as_representative_is_not_a_supplement(
+    migrated_session: AsyncSession,
+) -> None:
+    """대표와 같은 dataset의 다른 행(같은 장소를 두 번 실은 행)은 거의 같은 소개라 싣지 않는다."""
+    session = migrated_session
+    first = await _khoa()
+    second = await _khoa(name="경포2", latitude=37.8060, longitude=128.9080)
+    await load_bundles(session, [first, second])
+    master, loser = await _uuid(session, first), await _uuid(session, second)
+    await _merge(session, master=master, loser=loser)
+    # loser claim 적재가 fan-out으로 master에 보조 관측을 남긴다.
+    await load_bundles(session, [await _khoa(name="경포2", latitude=37.8060, longitude=128.9080,
+                                             beach_width_m=80.0)])
+    stored = await session.scalar(
+        text(
+            "SELECT count(*) FROM feature.feature_secondary_source_fields "
+            "WHERE feature_id = CAST(:id AS uuid)"
+        ),
+        {"id": master},
+    )
+    assert stored == 1
+    read = await read_secondary_visitor_info(session, master)
     assert read.items == ()
     assert read.digest is None

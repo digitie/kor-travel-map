@@ -2113,8 +2113,8 @@ ADR-116(geo 부하 줄이기 0단계). 브랜치 `feat/skip-geocode-unchanged`.
 
 - [x] ADR-007 개정 — ADR-118(proposed)이 기본 lane 전환을 결정했다: CI 통합 suite는 공용 instance digest
   (`postgis/postgis:18-3.6@sha256:4a43e3c3…`, glibc) 한 lane이다. alpine 18 lane은 두지 않는다(prod가 glibc다). PR #1431.
-- [ ] CI에 그 lane(`pytest integration (PostGIS, pg18)`)이 있고 초록이다. n150 CI-parity 4세션은 2026-10-28 초록(통합
-  1988 PASS/23 skip) — GitHub CI 초록은 PR 머지 때 확인한다.
+- [x] CI에 그 lane(`pytest integration (PostGIS, pg18)`)이 있고 초록이다. n150 CI-parity 4세션 2026-10-28 초록(통합
+  1988 PASS/23 skip), #1431 머지 때 GitHub 초록, 2026-12-03 main `8d34cce`(head 468)도 초록(journal 2026-12-04).
 - [x] 그 lane이 드러낸 PG16 가정을 고쳤다 — `400_schema_baseline` fresh guard(`attstattarget` NULL, 소유자 `MAINTAIN`,
   contype `'n'`), catalog 해시의 contype `'n'`, `ON DELETE RESTRICT` 23001, parent420 ACL digest. `pg_database.daticulocale`
   (PG17 `datlocale`)은 #1429에서 고쳤다.
@@ -2564,8 +2564,9 @@ drain 아래에서 돌린다(ADR-133 배포 절). 그 뒤 읽기 전용으로 �
 - [x] 대표 원천과 같은 원천·연결이 끊긴 원천·철회된 원천은 싣지 않는다(시험 `tests/integration/test_secondary_visitor_supplements.py`;
   비활성 dataset은 같은 SQL 술어 — 시험은 철회·역할 변경·대표 제외·단일 원천).
 - [x] user·admin OpenAPI·PinVi 재vendor 순서를 resume에 적는다(설명 문자열만 — 다른 Map 계약 변경과 한 회차로 묶는다).
-- [ ] 배포 뒤 prod 읽기 전용: 다중 primary place 하나의 `/v1/features/{id}`에 `source=provider` 항목이 나오고 대표 원천의
-  안내와 겹치지 않는다(해수욕장 병합 1건 — TourAPI 소개).
+- [ ] 배포 뒤 prod 읽기 전용(**Map API로** — PinVi는 provider 항목을 아직 건너뛰어 화면 변화가 없다): 다중 primary place
+  하나에 `curl …/v1/features/{id}`로 `visitor_info_supplements`에 `source=provider` 항목이 나오고 대표 원천의 안내·대표와
+  같은 dataset의 안내와 겹치지 않는다(해수욕장 병합 1건 — TourAPI 소개).
 
 ## T-REPSRC-F11
 
