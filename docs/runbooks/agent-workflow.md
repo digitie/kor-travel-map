@@ -13,7 +13,8 @@
 
 1. 자기 worktree로 이동 (예: Claude → `F:\dev\kor-travel-map-claude`).
 2. `CLAUDE.md`/`AGENTS.md` → `SKILL.md` → `docs/sprints/README.md` →
-   `docs/resume.md`("다음 한 작업") → `docs/journal.md` 최신 3건 → 관련 ADR.
+   `docs/resume.md`("다음 한 작업") → 최신 journal 3건(접히지 않은 조각
+   `python scripts/assemble_fragments.py --print journal` → `docs/journal.md` 상단) → 관련 ADR.
 3. `codegraph sync`(init 아님) — 인덱스 증분 동기. 컴포넌트(특히 `Feature` DTO /
    `make_feature_id` / provider 변환) 수정 전 `codegraph impact`/`callers`로 영향도
    확인.
@@ -38,8 +39,9 @@ git -C <worktree> switch -c feat/<topic> main      # 또는 origin/main
   (`python-*-api`)는 `/mnt/f/dev/` 로컬 우선 조회(ADR-044) — GitHub 404는
   "미존재" 근거 아님.
 - 변경 분류별 동시 갱신 문서(agent-guide.md §2 "결정·기록 5종"):
-  코드만 바꾸고 `decisions/resume/journal/tasks/SPRINT` 중 관련된 게 하나도 안 바뀌면
-  그 PR은 불완전.
+  코드만 바꾸고 `decisions/journal 조각/tasks/SPRINT` 중 관련된 게 하나도 안 바뀌면
+  그 PR은 불완전. journal·CHANGELOG는 조각(`docs/journal.d/`·`changelog.d/`)으로 쓰고 정본과 `resume.md`는
+  PR에서 고치지 않는다(`docs/tasks-rule.md` §9).
 
 ## 4. 검증 (WSL) — 4 게이트
 
@@ -71,8 +73,8 @@ cd /mnt/f/dev/kor-travel-map-<agent>
   raw trace, 실데이터 screenshot, 민감 로그, 임시 env·session secret은 재사용 후보가 아니며
   성공·실패와 무관하게 실행 직후 안전하게 폐기한다. PR 머지 후 다음 task 착수 전에 DB migration
   head·schema/fixture 계약·파괴적 실행 잔여물·코드/API 호환성·디스크 여유를 확인해 재사용 가능
-  여부를 판정한다. 재사용 가능하면 이름·head·fixture identity를 `docs/resume.md`/
-  `docs/journal.md`에 남겨 그대로 이어 쓰고, 불가능할 때만 정확한 격리 resource를 정리한 뒤
+  여부를 판정한다. 재사용 가능하면 이름·head·fixture identity를 journal 조각
+  (`docs/journal.d/`)에 남겨 그대로 이어 쓰고, 불가능할 때만 정확한 격리 resource를 정리한 뒤
   새 checkpoint를 만든다.
 - curation Live E2E의 clean fixture 기본값은 공개 membership `486`, 아름다운 등대 미연결
   `15`다. prod clone에서 operator override·최신 Feature 매칭을 의도적으로 보존할 때만
@@ -140,7 +142,7 @@ git -C <worktree> push origin sandbox/<agent>
 - 다음 task를 시작하기 전에 직전 PR의 격리 DB·dump·redacted checkpoint 재사용 가능성을 먼저
   판정한다.
   migration/schema/fixture가 호환되고 파괴적 Live 잔여물이 다음 검증을 오염시키지 않으면
-  재사용하며, 판정 근거와 유지·정리한 resource 이름을 `resume`/`journal`에 기록한다.
+  재사용하며, 판정 근거와 유지·정리한 resource 이름을 journal 조각에 기록한다.
   인증 상태·cookie·raw trace·실데이터 screenshot·민감 로그·임시 secret은 이 판정까지
   보존하지 않고 Live 종료 직후 폐기한다.
 
@@ -152,8 +154,8 @@ git -C <worktree> push origin sandbox/<agent>
 - [ ] 장시간 Live/migration 실패 시 checkpoint 무결성 확인 후 가능한 실패 지점부터 재개
 - [ ] Live 종료 직후 인증 상태·raw trace/screenshot·민감 로그·임시 secret 폐기
 - [ ] PR 머지 후 다음 task 전에 격리 DB·dump·redacted checkpoint 재사용 가능성 판정 및
-      resume/journal 기록
-- [ ] 결정·기록 5종 중 관련 문서 갱신 (CHANGELOG는 사용자 가시 변경 시)
+      journal 조각 기록
+- [ ] 결정·기록 5종 중 관련 문서 갱신 — journal은 조각, CHANGELOG는 사용자 가시 변경 시 `changelog.d/` 조각(§9)
 - [ ] 무관 파일(claude.json 등) 스테이징 제외
 - [ ] PR 본문에 실측 게이트 수치
 - [ ] CI 3버전 green 확인 후 머지 → sandbox/<agent> + WSL 동기화

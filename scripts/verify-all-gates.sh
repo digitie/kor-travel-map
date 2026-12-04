@@ -234,6 +234,8 @@ echo "===== lint.yml"
 # WSL/컨테이너에서는 "not a git repository"로 죽는다 — Git Bash 쪽에서 돌려야 한다.
 run_gate "check_prod_redaction" host_py 'python scripts/check_prod_redaction.py'
 run_gate "task 원장 삭제 게이트" host_py 'python scripts/check_task_ledger_deletions.py "" origin/main'
+# journal·CHANGELOG 조각 규칙(docs/tasks-rule.md §9.5) — base...HEAD diff라 git이 필요하다.
+run_gate "조각 규칙" host_py 'python scripts/check_fragment_policy.py origin/main'
 # provider 핀이 provider 기본 브랜치에 머지된 커밋인지 — GitHub 공개 저장소의 커밋 그래프를 받는다.
 run_gate "provider 핀 머지 여부" host_py 'python scripts/check_provider_pins_merged.py'
 run_gate "ruff check (CI 경로)" py 'python -m ruff check src tests packages/kor-travel-map-api/src packages/kor-travel-map-api/tests packages/kor-travel-map-dagster/src packages/kor-travel-map-dagster/tests'

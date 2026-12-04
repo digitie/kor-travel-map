@@ -183,8 +183,9 @@ baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다
 ## 7. 작업 후 체크리스트
 
 정본 → `AGENTS.md` §작업 후 체크리스트 (`pytest -q`/`ruff`/`mypy --strict`/
-`lint-imports` + `docs/journal.md`·`docs/resume.md` + 해당 시 ADR/CHANGELOG/
-OpenAPI/frontend `npm` 게이트).
+`lint-imports` + journal 조각 `docs/journal.d/<브랜치>.md` + 해당 시 ADR/`changelog.d/` 조각/
+OpenAPI/frontend `npm` 게이트). `journal.md`·`resume.md`·`CHANGELOG.md`는 PR에서 직접 고치지 않는다
+(`docs/tasks-rule.md` §9 — docs 전용 접기 PR이 머지 순서대로 접는다).
 
 ## 8. 첫 5분 진입 프로토콜
 
@@ -192,6 +193,6 @@ OpenAPI/frontend `npm` 게이트).
 
 ## 9. 코드 작성 단계
 
-진척/스프린트 상태·"다음 한 작업"의 단일 정본 → `docs/resume.md` + 백로그
+진척/스프린트 상태·"다음 한 작업"의 단일 정본 → `docs/resume.md`(마지막 접기 기준 — 그 뒤의 최신 후속은 접히지 않은 journal 조각의 `- 다음:` 줄, `docs/tasks-rule.md` §9.3) + 백로그
 `docs/tasks.md`(완료 아카이브 `docs/tasks-done.md`). 이 문서에는 자주 바뀌는
 PR 번호/완료여부를 박지 않는다.

@@ -41,6 +41,13 @@ jobs:
         # 생성 등으로 before가 all-zero면 스크립트가 origin/main으로 내려간다.
         run: python scripts/check_task_ledger_deletions.py "${{ github.event.before || '' }}" "origin/${{ github.base_ref || 'main' }}"
 
+      - name: journal·CHANGELOG 조각 규칙 (docs/tasks-rule.md §9)
+        # PR은 정본(docs/journal.md·CHANGELOG.md)에 줄을 더하지 않고 조각을 더한다 — 접기 PR(조각
+        # 삭제)·§8 archive 분리만 예외. main에 이미 있는 조각 수정도 거절한다. push(main)에는 돌리지
+        # 않는다: 접기 PR 머지 자체가 정본을 바꾸고, 규칙은 PR 단위다.
+        if: github.event_name == 'pull_request'
+        run: python scripts/check_fragment_policy.py "origin/${{ github.base_ref }}"
+
       - name: docs prod-endpoint redaction guard (#508)
         # 커밋된 docs에 prod 도메인(digitie.mywire.org)·사설 호스트 IP(192.168.x.x)가
         # 새지 않도록 검사. 실제 값은 gitignored .env/.env.prod·ops note에만. 위반 시 exit 1.
