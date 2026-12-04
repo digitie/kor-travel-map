@@ -7,14 +7,17 @@ Revises: 468_dedup_review_rescore
 TourAPI 해수욕장은 같은 장소를 다른 이름으로 싣는다 — "경포해수욕장" ↔ "경포해변"은 이름 점수로
 검토 큐 문턱(0.65)에 못 미친다(prod 2026-11-29 "원천명+해변" 짝 57건). 소유자 결정(2026-12-04): 이
 짝은 이름에 기대지 않는 범주·반경 규칙으로 **검토 큐에 올린다**(자동 병합 없음). 새 진입 규칙
-``score_or_proximity``(``core.dedup``)는 반경이 필수이고, refresh upsert가 행에 남긴다 — 그래서
-468의 ``ck_dedup_review_queue_ck_dedup_admission_rule``이 그 값을 받아야 한다.
+``score_or_proximity``(``core.dedup``)는 refresh upsert가 행에 남긴다 — 그래서 468의
+``ck_dedup_review_queue_ck_dedup_admission_rule``이 그 값을 받아야 한다. 이 규칙의 근접 반경은 규칙
+이름에 묶인 상수(``core.dedup.PROXIMITY_RADIUS_M``)이고 행의 ``max_distance_m``은 점수 규칙과 같은
+선택 탐색 반경이다 — 그래서 ``score``와 같은 갈래(반경 NULL 또는 양수)에 둔다.
 
-무엇을 하는가. CHECK를 같은 이름으로 다시 만든다 — 반경 필수 규칙 목록에 ``score_or_proximity``를
-더할 뿐 다른 갈래는 468과 같다. 기존 행은 모두 옛 조건을 만족하고 새 조건은 옛 조건을 넓힌 것이라
-``NOT VALID`` 뒤 ``VALIDATE``로 나눈다: ``ADD … NOT VALID``는 표를 훑지 않고(짧은 ``ACCESS
-EXCLUSIVE``), ``VALIDATE CONSTRAINT``는 ``SHARE UPDATE EXCLUSIVE``로 훑는다(읽기·쓰기를 막지
-않는다, 표 약 1만 행 — 1초 안). receipt head CHECK에 469를 더한다.
+무엇을 하는가. CHECK를 같은 이름으로 다시 만든다 — ``score`` 갈래에 ``score_or_proximity``를 더할 뿐
+다른 갈래는 468과 같다. 새 조건은 옛 조건을 넓힌 것이라 기존 행은 모두 만족한다. ``DROP``·``ADD``는
+한 문장이고 ``ACCESS EXCLUSIVE``를 commit까지 쥔다. ``ADD``가 표를 한 번 훑는다(약 1만 행 — 1초 안).
+``NOT VALID`` + ``VALIDATE``로 나누지 않는다 — 한 transaction 안에서는 앞 문장의
+``ACCESS EXCLUSIVE``가
+commit까지 남아 ``VALIDATE``의 약한 잠금이 이득이 없다. receipt head CHECK에 469를 더한다.
 
 잠금·시간. ``lock_timeout`` 5초(468과 같은 근거 — 1초는 ``deadlock_timeout``의 autovacuum 취소와
 같은 시각에 끝나 일반 autovacuum 하나에도 실패할 수 있다), 문장 상한 30초. 배포는
@@ -23,7 +26,7 @@ EXCLUSIVE``), ``VALIDATE CONSTRAINT``는 ``SHARE UPDATE EXCLUSIVE``로 훑는다
 
 번호. PR #1617(``469_category_rep_priority``)과 번호가 겹친다 — 둘 다 468 위에 있다. 나중에
 머지하는 쪽이 470으로 밀고 ``down_revision``을 먼저 머지된 469로 바꾼다(receipt 목록·migration
-graph· forward-only 목록·head-schema 재생성).
+graph·forward-only 목록·head-schema 재생성).
 
 마지막 문장은 ``SET ROLE ktm_feature_schema_owner``다(alembic_version UPDATE가 그 롤로 돈다 — RESET
 ROLE 금지). forward-only — 되돌릴 일이 생기면 forward revision이 CHECK를 좁힌다(그 전에
@@ -45,7 +48,7 @@ depends_on: str | Sequence[str] | None = None
 
 _SCHEMA_OWNER: Final[str] = "ktm_feature_schema_owner"
 
-#: 468의 진입 규칙 CHECK에서 반경 필수 목록에 ``score_or_proximity``만 더한 것.
+#: 468의 진입 규칙 CHECK에서 ``score`` 갈래(반경 선택)에 ``score_or_proximity``만 더한 것.
 _REPLACE_ADMISSION_RULE_SQL: Final[str] = """
 ALTER TABLE ops.dedup_review_queue
     DROP CONSTRAINT ck_dedup_review_queue_ck_dedup_admission_rule,
@@ -53,17 +56,12 @@ ALTER TABLE ops.dedup_review_queue
         (match_rule IS NULL AND max_distance_m IS NULL AND include_auto_merge IS NULL)
         OR (match_rule = 'route_overlap' AND max_distance_m IS NULL
             AND include_auto_merge IS NULL)
-        OR (match_rule = 'score' AND include_auto_merge IS NOT NULL
+        OR (match_rule IN ('score','score_or_proximity') AND include_auto_merge IS NOT NULL
             AND (max_distance_m IS NULL OR max_distance_m > 0))
-        OR (match_rule IN ('same_name','score_or_same_name','score_or_proximity')
+        OR (match_rule IN ('same_name','score_or_same_name')
             AND include_auto_merge IS NOT NULL AND max_distance_m > 0)
-    ) NOT VALID
+    )
 """
-
-_VALIDATE_ADMISSION_RULE_SQL: Final[str] = (
-    "ALTER TABLE ops.dedup_review_queue "
-    "VALIDATE CONSTRAINT ck_dedup_review_queue_ck_dedup_admission_rule"
-)
 
 _RECEIPT_HEAD_CHECK_SQL: Final[str] = """
 ALTER TABLE ops.application_schema_operation_receipts
@@ -157,7 +155,6 @@ ALTER TABLE ops.application_schema_operation_receipts
 _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
     "SET ROLE " + _SCHEMA_OWNER,
     _REPLACE_ADMISSION_RULE_SQL,
-    _VALIDATE_ADMISSION_RULE_SQL,
     _RECEIPT_HEAD_CHECK_SQL,
     "SET ROLE " + _SCHEMA_OWNER,
 )

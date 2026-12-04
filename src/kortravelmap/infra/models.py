@@ -4607,9 +4607,9 @@ class DedupReviewQueueRow(Base):
             "(match_rule IS NULL AND max_distance_m IS NULL AND include_auto_merge IS NULL) "
             "OR (match_rule = 'route_overlap' AND max_distance_m IS NULL "
             "AND include_auto_merge IS NULL) "
-            "OR (match_rule = 'score' AND include_auto_merge IS NOT NULL "
+            "OR (match_rule IN ('score','score_or_proximity') AND include_auto_merge IS NOT NULL "
             "AND (max_distance_m IS NULL OR max_distance_m > 0)) "
-            "OR (match_rule IN ('same_name','score_or_same_name','score_or_proximity') "
+            "OR (match_rule IN ('same_name','score_or_same_name') "
             "AND include_auto_merge IS NOT NULL AND max_distance_m > 0)",
             name="ck_dedup_admission_rule",
         ),

@@ -317,6 +317,7 @@ _BOOKSTORE_CAT = "02020000"
 _ATTRACTION_CAT = "01040000"
 _CAMP_CAT = "03060000"
 _BEACH_CAT = "01050100"
+_SEOUL_300M = "POINT(127.0285 37.52670)"
 _SEOUL = "POINT(127.0285 37.5240)"
 _BUSAN = "POINT(129.0756 35.1796)"
 #: 서울 지점에서 북쪽으로 약 438 m(위도 0.00394°) — 달궁2야영장 이동량 규모(리뷰 D2 시나리오).
@@ -471,15 +472,16 @@ async def _seed_stale_rescore_fixture(engine: AsyncEngine) -> dict[str, str]:
         decision_reason="manual_review:same_name",
         match_rule="same_name", max_distance_m=1000.0, include_auto_merge=True,
     )
-    # 4b. 근접 규칙 행(ADR-129 결정 4 후속): 이름이 갈려도(점수 문턱 밑) 같은 범주·반경 안이면 적격.
+    # 4b. 근접 규칙 행(ADR-129 결정 4 후속): 이름이 갈려도(점수 문턱 밑) 같은 범주·근접 반경(600 m
+    #     상수) 안이면 적격. 탐색 반경은 없다(점수 규칙처럼 전수 비교).
     a, b = await _pair(
         engine, "rs-proximity", name_a="경포해수욕장", name_b="경포해변",
-        category_a=_BEACH_CAT, category_b=_BEACH_CAT, coord_b=_SEOUL_600M,
+        category_a=_BEACH_CAT, category_b=_BEACH_CAT, coord_b=_SEOUL_300M,
     )
     rows["proximity"] = await _seed_review(
         engine, label_a=a, label_b=b, total_score=60.0,
-        decision_reason="manual_review:proximity=600m",
-        match_rule="score_or_proximity", max_distance_m=1000.0, include_auto_merge=True,
+        decision_reason="manual_review:proximity=300m",
+        match_rule="score_or_proximity", include_auto_merge=True,
     )
     # 5. 자동 병합 밴드를 빼는 scope(include_auto_merge=False)인데 지금 자동 병합 밴드 → 미달이
     #    아니라 "자동 병합 점수대"(강한 중복 — 거절로 오도하지 않는다, #1591 N3).

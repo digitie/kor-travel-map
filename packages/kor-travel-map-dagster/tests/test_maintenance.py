@@ -448,8 +448,8 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
     assert lodging_pairs == {
         ("python-mois-api", ("03010000", "03010100", "03020100", "03020200")),
     }
-    # 해수욕장 해양수산부 ↔ TourAPI(ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP) — 이름과 무관하게
-    # 같은 범주·500 m 안이면 검토 큐(``score_or_proximity``). 위치가 아니라 내용으로 찾는다.
+    # 해수욕장 해양수산부 ↔ TourAPI(ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP) — 점수는 전수
+    # 비교(탐색 반경 없음)이고 근접 판정은 core 상수 반경(``score_or_proximity``). 내용으로 찾는다.
     beach_options = [
         options
         for (left, right, _include_auto_merge), options in zip(
@@ -457,7 +457,7 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
         )
         if right.provider == "python-khoa-api" and left.provider == "python-visitkorea-api"
     ]
-    assert beach_options == [{"max_distance_m": 500.0, "match": "score_or_proximity"}]
+    assert beach_options == [{"match": "score_or_proximity"}]
     # 같은 dataset 안 중복(ADR-132) — 도시공원·체험마을, 이름이 같고 50 m 안(격자 blocking).
     assert [(scope.provider, scope.dataset_key) for scope, _auto in client.siblings] == [
         ("data.go.kr-standard", "datagokr_city_parks"),

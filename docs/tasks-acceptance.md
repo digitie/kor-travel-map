@@ -2651,10 +2651,12 @@ TourAPI가 먼저면 `place_kind=tourapi_attraction`으로 공개 해수욕장 �
   (`T-SECONDARY-VISITOR-INFO`와 함께).
 - [ ] 결정대로 구현하고, 병합된 해수욕장이 공개 목록에 남는 시험(병합 전·후 같은 Feature가 목록에 1건).
 - [ ] "원천명+해변" 짝(57건)처럼 이름이 갈리는 쌍을 범주·반경 규칙으로 검토 큐에 올릴지 정한다(ADR-129 결정 4).
-  → 소유자 결정 2026-12-04: 올린다(자동 병합 없음). 진입 규칙 `score_or_proximity`, TourAPI 해수욕장 ↔ 해양수산부 반경
-  500 m(alembic `469_dedup_proximity_rule`, 근거 [mof-beach-visitor-info.md](etl/mof-beach-visitor-info.md) 결정 4 후속).
-  배포 뒤 첫 `consistency_dedup_refresh`에서 `match_rule = 'score_or_proximity'` 행 수(기대: 이름이 갈리는 짝 포함 약
-  250 이하)와 `decision_reason LIKE 'manual_review:proximity=%'` 신규 pending 수를 기록한다.
+  → 소유자 결정 2026-12-04: 올린다(자동 병합 없음). 진입 규칙 `score_or_proximity`(점수는 전수 비교, 근접 반경 600 m
+  상수 + 상호 최근접·다른 후보 없음 거름), TourAPI 해수욕장 ↔ 해양수산부(alembic `469_dedup_proximity_rule`, 근거
+  [mof-beach-visitor-info.md](etl/mof-beach-visitor-info.md) 결정 4 후속).
+  배포 뒤 첫 `consistency_dedup_refresh`에서 `decision_reason LIKE 'manual_review:proximity=%'` 신규 pending 수(기대 약
+  56 — prod 2026-12-04 모의, 뚜렷한 오짝 약 2)와 그 쌍의 점수 행 수(기대 약 190, 종전과 같음)를 기록한다. PinVi admin
+  exact 재vendor(`match_rule` enum 추가) 필요.
 
 ## T-STD-PARK-VILLAGE-DEPLOY
 
