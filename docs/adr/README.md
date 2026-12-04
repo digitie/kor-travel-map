@@ -128,7 +128,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-107](107-common-dagster-runtime.md) | Dagster 복구·제한 전송과 관리자 UI의 Common 채택 | accepted | [common-dagster-runtime-adoption.md](../architecture/common-dagster-runtime-adoption.md) |
 | [ADR-109](109-geo-release-regeocode.md) | geo 주소 데이터셋 릴리스는 데이터 토큰으로 감지하고, 적재 경로를 재사용해 다시 지오코딩한다 | accepted | [geo-dataset-release-regeocoding.md](../etl/geo-dataset-release-regeocoding.md) |
 | [ADR-111](111-feature-write-gate-lock.md) | Feature advisory fence는 Feature마다가 아니라 전역 gate 하나다 | accepted | [feature-write-gate-lock.md](../architecture/feature-write-gate-lock.md) |
-| [ADR-114](114-weather-transport-state-in-memory-db.md) | weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다 | proposed (상세 정보는 ADR-135가 대체) | [weather-transport-valkey-state.md](../architecture/weather-transport-valkey-state.md) |
+| [ADR-114](114-weather-transport-state-in-memory-db.md) | weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다 | accepted (범위는 ADR-135로 축소 — 기본 화면 값) | [weather-transport-valkey-state.md](../architecture/weather-transport-valkey-state.md) |
 | [ADR-115](115-scoped-concurrent-feature-writes.md) | 데이터셋·지역 쓰기 범위와 Feature 병합 충돌을 분리한다 | accepted (부분 대체 ADR-117) | [scoped-concurrent-feature-writes.md](../architecture/scoped-concurrent-feature-writes.md) |
 | [ADR-117](117-retire-sh-snapshot-scalar-policy-path.md) | SH 스냅샷·스칼라 정책 경로(411~433)를 퇴역하고, P는 배타 전용 bulk gate로 남긴다 | accepted | [sh-snapshot-path-retirement.md](../architecture/sh-snapshot-path-retirement.md) |
 | [ADR-118](118-postgres-18-ci-target.md) | DB 기준을 PostgreSQL 18 + PostGIS 3.6으로 올린다 (ADR-007·ADR-103 부분 대체) | accepted | [postgres-18-baseline.md](../architecture/postgres-18-baseline.md) |
