@@ -1,18 +1,11 @@
 ## 2026-12-04 — 행사 필수 정보 격리 자동 해제(브랜치 `fix/event-quarantine-release`, draft PR #1613)
 
-- 소유자 결정(자동 해제) 구현. 적재 재투영(`_repair_current_provider_projection`)이 행사 품질을 양방향으로 맞춘다 — valid인데
-  기간·장소 결손이면 `provider_event_required_details_v1`로 격리(종전), quarantined인데 다 채워졌으면 **격리 진입 전이가 같은
-  dataset의 이 사유**이고 그 뒤 provider 아닌 주체의 전이가 없을 때만 해제(`provider_event_required_details_released_v1`,
-  provider_sync 전이, `causation_ref`에 채워진 필드·원 격리 전이 id). 사유 저장은 audit 정본이라 migration 없음.
-- 첫 생성 격리도 같은 사유로 남기도록 했다(종전 `provider_initial` — 해제가 알아보지 못함). 축제(`visitkorea_festivals`)도 같은
-  규칙에 넣었다(종전엔 기존 행 재검사 없음). 이 변경 전 `provider_initial` 격리는 "정확히 이 사유"가 아니라 자동 해제 안 함.
-- 발견: KHA 행사 자연키(프로그램 키)가 장소를 포함해, 원천이 장소를 채우면 해제가 아니라 새 Feature로 대체된다.
-- 적대 리뷰 2인(정확성 APPROVE·운영/설계 REQUEST_CHANGES) 반영: 옛 격리(결손 필드 기록 없음) 해제 때 `became_present`를
-  지어내지 않고 null, 확인 SQL을 watermark(PK 범위)·생성/재격리 분리·축제 신규 격리 사전 수로 고쳤다(head schema에서 실행 확인).
-  85건 = KHA 장소 없음 82·종료일 없음 1·축제 2 — KHA 장소 결손은 해제가 아니라 새 Feature(옛 행은 격리로 잔류), 해제 가능 최대 3건.
-  남은 소유자 판단: 옛 `provider_initial` 생성 격리도 같은 사유로 볼지(두 리뷰어 모두 안전하다고 봄), 장소 없는 옛 KHA 행 정리.
-- 확인: WSL venv 통합 시험(신규 파일 + `test_provider_projection_repair` 29건) green, ruff·mypy·lint-imports. 로컬 Docker `docker0`
-  bridge가 없어 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구했다.
+- 소유자 결정(자동 해제) 구현 — 규칙·audit·확인 SQL은 provider-contract §7.1. 재투영이 품질을 양방향으로 맞춘다: 결손이면
+  `provider_event_required_details_v1` 격리, 다 채워지면 격리 진입 전이가 같은 dataset·이 사유이고 그 뒤 provider 아닌 전이가
+  없을 때만 해제. 첫 생성 격리도 이 사유로, 축제도 같은 규칙. migration 없음(사유 정본은 audit).
+- 85건 = KHA 장소 없음 82·종료일 없음 1·축제 2. KHA 자연키에 장소가 있어 장소가 채워지면 새 Feature(옛 행은 격리 잔류) —
+  해제 가능 최대 3건. 남은 소유자 판단: 옛 `provider_initial` 생성 격리 취급, 장소 없는 옛 KHA 행 정리.
+- 적대 리뷰 2인 반영(모르는 채움 필드는 null, 확인 SQL watermark·분리). 확인: WSL 통합 424 + 신규 8, ruff·mypy·lint-imports.
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
