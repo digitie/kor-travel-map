@@ -138,9 +138,11 @@ def _raise_for_status_sanitized(resp: httpx.Response) -> None:
     try:
         resp.raise_for_status()
     except _httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
         sanitized = GeoRequestError(
-            f"kor-travel-geo 호출 실패: {exc.response.status_code} "
-            f"{exc.response.reason_phrase}"
+            f"kor-travel-geo 호출 실패: {status} {exc.response.reason_phrase}",
+            # 5xx는 geo가 지금 답하지 못한 것이다(504 게이트웨이 시간 초과 등) — 4xx와 다르다.
+            upstream_unavailable=status >= 500,
         )
     # except 블록 **밖에서** 던진다. 안에서 던지면 ``from None``으로도 ``__context__``에
     # 원본(=key가 든 URL 문자열)이 남아, ``__context__``를 따라가는 로거·리포터로 샌다.
@@ -1470,7 +1472,7 @@ class _TransientGeoRequestError(GeoRequestError):
     """
 
     def __init__(self, message: str, *, reason: str) -> None:
-        super().__init__(message)
+        super().__init__(message, upstream_unavailable=True)
         self.reason = reason
 
     def backoff_seconds(self) -> float:
@@ -1612,7 +1614,8 @@ class KorTravelGeoRestClient:
         if resp.status_code >= 500:
             raise GeoRequestError(
                 f"kor-travel-geo 상태 확인 불가: {resp.status_code} "
-                f"{resp.reason_phrase}"
+                f"{resp.reason_phrase}",
+                upstream_unavailable=True,
             )
         # 2xx/4xx(키 거부 아님)는 키가 받아들여졌다는 뜻이다. 본문은 보지 않는다 —
         # 이 메서드가 답하는 질문은 "이 키가 먹히는가"뿐이다.
@@ -1706,7 +1709,8 @@ class KorTravelGeoRestClient:
             ):
                 sanitized = _TransientGeoRequestError(message, reason=reason)
             else:
-                sanitized = GeoRequestError(message)
+                # ConnectTimeout 등 — 다시 보내지는 않지만 geo가 지금 닿지 않는 것이다.
+                sanitized = GeoRequestError(message, upstream_unavailable=True)
         # 왕복 하나가 끝났다 — 적재 멈춤 감시의 진척 신호(소켓 I/O는 ``rchar``에 안 잡힌다).
         activity.mark()
         # except 블록 **밖**에서 던지므로 키가 든 원본 예외의 ``__context__``가 생기지 않는다.

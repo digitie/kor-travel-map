@@ -401,13 +401,28 @@ _SLUG_LOAD_RANK: Final[Mapping[str, int]] = {
 }
 
 
-def order_service_slugs(slugs: Iterable[str]) -> tuple[str, ...]:
-    """업종 이름들을 적재 순서로 정렬한다(중복 제거). PROMOTED 밖의 이름은 ``ValueError``."""
+def order_service_slugs(
+    slugs: Iterable[str], *, priority: Sequence[str] = ()
+) -> tuple[str, ...]:
+    """업종 이름들을 적재 순서로 정렬한다(중복 제거). PROMOTED 밖의 이름은 ``ValueError``.
+
+    ``priority``는 운영 손잡이다(settings ``mois_load_priority_slugs``) — 거기 적힌 업종을 그
+    순서대로 맨 앞에 두고, 나머지는 :data:`MOIS_SLUG_LOAD_ORDER`를 따른다. 선택(``slugs``)에
+    없는 priority 업종은 무시한다(선택을 넓히지 않는다). priority에 PROMOTED 밖의 이름이나
+    중복이 있으면 오타가 조용히 기본 순서로 돌아가지 않게 ``ValueError``다.
+    """
     unique = set(slugs)
     unknown = sorted(unique - PROMOTED_SERVICE_SLUGS)
     if unknown:
         raise ValueError(f"PROMOTED 업종이 아니다: {unknown}")
-    return tuple(sorted(unique, key=_SLUG_LOAD_RANK.__getitem__))
+    unknown_priority = sorted(set(priority) - PROMOTED_SERVICE_SLUGS)
+    if unknown_priority:
+        raise ValueError(f"MOIS 적재 우선 업종이 PROMOTED 업종이 아니다: {unknown_priority}")
+    if len(set(priority)) != len(tuple(priority)):
+        raise ValueError(f"MOIS 적재 우선 업종에 중복이 있다: {list(priority)}")
+    first = tuple(slug for slug in priority if slug in unique)
+    rest = sorted(unique - set(first), key=_SLUG_LOAD_RANK.__getitem__)
+    return (*first, *rest)
 
 
 # -- 입력 Protocol ------------------------------------------------------------

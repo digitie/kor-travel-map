@@ -20,6 +20,12 @@ chunk 하나의 transaction 안에서 끝난다. 그래서
 run_config로 다음 run을 띄운다. 모든 선택 업종을 끝까지 본 run만 ``complete``이고, 그것이
 전 업종이면 그 run이 snapshot 전체를 확인한 것이므로 curation seal을 찍는다.
 
+**geo가 답하지 못하면(transport 실패·5xx·장애 probe 실패) 그 chunk를 commit하지 않고 멈춘다.**
+run은 ``geo_unavailable`` tag를 남기고 붉게 끝나며(재시도 없음), 이어 달리기 sensor가 잠시
+(:data:`GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS`) 뒤 같은 run_config로 잇는다 — 전진 없는 연속
+geo 정지가 :data:`GEO_UNAVAILABLE_RETRY_LIMIT`번이면 사람에게 넘긴다. 2026-12-02 운영 사슬이
+geo 504 한 번(step 재시도도 같은 504)으로 FAILURE가 되어 이틀 동안 멈춘 것을 고친다.
+
 이 모듈은 ``assets``를 import하지 않는다(``assets``가 이것을 부른다). 그래서 Dagster
 resource는 호출자가 꺼내 넘긴다.
 """
@@ -35,7 +41,7 @@ from types import SimpleNamespace
 from typing import Any, Final, cast
 
 from kortravelmap.client import AddressValidationFinding, AsyncKorTravelMapClient
-from kortravelmap.core.exceptions import IntegrityFindingPersistenceError
+from kortravelmap.core.exceptions import GeoRequestError, IntegrityFindingPersistenceError
 from kortravelmap.core.ids import make_integrity_finding_key, make_source_record_key
 from kortravelmap.dto import Address, Coordinate, FeatureBundle
 from kortravelmap.dto.geo_dataset import DatasetRef, GeoApplied, GeoLoadContext
@@ -87,6 +93,7 @@ __all__ = [
     "MOIS_LOAD_JOB_NAME",
     "MOIS_LOAD_OUTCOME_BUDGET_EXHAUSTED",
     "MOIS_LOAD_OUTCOME_COMPLETE",
+    "MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE",
     "MOIS_LOAD_OUTCOME_TAG",
     "MoisChunkedLoadOutcome",
     "MoisLoadPlan",
@@ -108,6 +115,21 @@ MOIS_LOAD_OUTCOME_TAG: Final[str] = "kor_travel_map.mois_load.outcome"
 
 MOIS_LOAD_OUTCOME_COMPLETE: Final[str] = "complete"
 MOIS_LOAD_OUTCOME_BUDGET_EXHAUSTED: Final[str] = "budget_exhausted"
+MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE: Final[str] = "geo_unavailable"
+"""geo가 답하지 못해 chunk 하나를 commit하지 않고 멈춘 run. run 상태는 FAILURE다(붉게 보인다)."""
+
+MOIS_LOAD_GEO_RETRY_STREAK_TAG: Final[str] = "kor_travel_map.mois_load.geo_retry_streak"
+"""geo 정지 뒤 이어 달린 run에 붙는 연속 횟수(1부터). 전진한 run 뒤에는 다시 1이다."""
+
+GEO_UNAVAILABLE_RETRY_LIMIT: Final[int] = 6
+"""전진 없이 연속된 geo 정지 이어 달리기의 상한. 넘으면 sensor가 멈추고 사람이 본다.
+
+쿨다운 30분 × 6 ≈ 3시간 — geo 재기동·odroid 과부하 같은 일시 장애는 넘기고, geo가 정말
+내려간 날에는 시간당 붉은 run을 끝없이 쌓지 않는다.
+"""
+
+GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS: Final[int] = 1_800
+"""geo 정지 run이 끝난 뒤 다음 run을 띄우기까지 기다리는 시간(초)."""
 
 MOIS_LOAD_CONVERTED_TAG: Final[str] = "kor_travel_map.mois_load.records_converted"
 """이번 run이 실제로 변환·적재한 행 수. 0이면 이어 달려도 전진하지 않는다."""
@@ -230,7 +252,10 @@ def resolve_mois_load_plan(
     if unknown:
         raise ValueError(f"MOIS 적재 업종 선택에 PROMOTED가 아닌 이름이 있다: {unknown}")
     # 이름순이 아니라 적재 우선순위 순이다 — 상한으로 멈추는 run이 숙박·관광을 먼저 끝낸다.
-    selected = order_service_slugs(set(requested) or PROMOTED_SERVICE_SLUGS)
+    # 운영 우선 업종(settings)이 있으면 그것이 맨 앞이다. fetcher도 같은 함수로 순서를 낸다.
+    selected = order_service_slugs(
+        set(requested) or PROMOTED_SERVICE_SLUGS, priority=settings.mois_load_priority_slugs
+    )
     return MoisLoadPlan(
         service_slugs=selected,
         full_coverage=set(selected) == PROMOTED_SERVICE_SLUGS,
@@ -301,9 +326,13 @@ class MoisChunkedLoadOutcome:
     """원천 좌표가 없어 정지오코딩했지만 점을 얻지 못한 행(점 없이 적재됐다)."""
     records_shadowed_loaded: int = 0
     """가려졌지만 이긴 쪽 Feature가 지도에 없어 그대로 적재한 행(다음 run이 다시 판정한다)."""
+    geo_unavailable: bool = False
+    """geo가 답하지 못해 ``stopped_in_slug``의 chunk를 commit하지 않고 멈췄다."""
 
     @property
     def outcome(self) -> str:
+        if self.geo_unavailable:
+            return MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE
         return MOIS_LOAD_OUTCOME_COMPLETE if self.complete else MOIS_LOAD_OUTCOME_BUDGET_EXHAUSTED
 
     @property
@@ -345,6 +374,7 @@ class MoisChunkedLoadOutcome:
             "mois_withdrawn_retired": self.withdrawn_retired,
             "mois_forward_geocode_misses": self.forward_geocode_misses,
             "mois_records_shadowed_loaded": self.records_shadowed_loaded,
+            "mois_geo_unavailable": self.geo_unavailable,
         }
 
 
@@ -740,6 +770,7 @@ async def load_mois_license_records_chunked(
         )
 
     complete = True
+    geo_stop: _GeoUnavailable | None = None
 
     for chunk in iter_slug_chunks(records, MOIS_LOAD_CHUNK_SIZE):
         slug = str(chunk[0].service_slug)
@@ -761,6 +792,20 @@ async def load_mois_license_records_chunked(
             try:
                 loaded = await _load_chunk(chunk, slug_seen, slug_invalid)
                 break
+            except _GeoUnavailable as exc:
+                geo_stop = exc
+                break
+            except GeoRequestError as exc:
+                # 재시도(geocoding의 transient 재전송)까지 다 쓴 transport 실패·5xx다. 그 chunk의
+                # transaction은 시작 전이거나 되감겼다 — 쓴 것이 없다. 4xx·응답 계약 오류는
+                # 다시 보내도 같으므로 종전처럼 run을 실패시킨다.
+                if not exc.upstream_unavailable:
+                    raise
+                geo_stop = _GeoUnavailable(
+                    f"kor-travel-geo 호출이 업종 {slug} chunk에서 실패했다({exc}).",
+                    {"mois_geo_request_error": str(exc)},
+                )
+                break
             except ProviderEntityReobservationConflict as exc:
                 # 확인과 기록 사이에 dedup·관리자 변경이 끼었다. chunk는 통째로 되돌아갔으므로
                 # 그 chunk만 다시 확인해 적재한다(지오코딩은 run 캐시에서 나온다).
@@ -771,6 +816,14 @@ async def load_mois_license_records_chunked(
                     f"MOIS 업종 {slug} chunk 재확인({attempt}/"
                     f"{REOBSERVATION_CONFLICT_RETRIES}): {exc}"
                 )
+        if geo_stop is not None:
+            complete = False
+            stopped_in_slug = slug
+            context.log.warning(
+                f"MOIS 적재를 업종 {slug}에서 멈춘다 — {geo_stop.description} 이 chunk는 "
+                "commit하지 않았다. 이어 달리기 sensor가 잠시 뒤 같은 자리부터 잇는다."
+            )
+            break
         merged = _cap_feature_ids(
             loaded.result if merged is None else merged.merge(loaded.result)
         )
@@ -817,7 +870,8 @@ async def load_mois_license_records_chunked(
     # (최종 리뷰 MED-1). 실패로 여기까지 오지 못한 run은 아무것도 쓰지 않는다 — 다시 조회할 뿐이다.
     # 무엇이든 degraded면 표본이 모자라 스스로 판정받지 못한 업종도 믿지 않는다 — 같은 지역 장애의
     # 작은 업종일 수 있다(narrow 리뷰 MED-1). 그 업종의 빈 답은 표식 없이 다음 run이 다시 조회한다.
-    if "(run)" not in degraded:
+    # geo 정지 run도 쓰지 않는다 — 장애가 언제 시작됐는지 모르므로 앞 chunk의 빈 답도 믿지 않는다.
+    if "(run)" not in degraded and geo_stop is None:
         await _record_unresolvable_markers(
             context,
             client,
@@ -875,6 +929,7 @@ async def load_mois_license_records_chunked(
         withdrawn_retired=merged.load.withdrawn_retired,
         forward_geocode_misses=run_forward_misses,
         records_shadowed_loaded=run_shadowed_loaded,
+        geo_unavailable=geo_stop is not None,
     )
 
     if outcome.authoritative:
@@ -911,6 +966,19 @@ async def load_mois_license_records_chunked(
             ),
         },
     )
+    if geo_stop is not None:
+        # 붉은 run으로 드러내되 step 재시도는 하지 않는다 — 5분 뒤 재시도는 같은 장애에 또 닿고,
+        # 이어 달리기 sensor가 쿨다운 뒤 잇는다(run 결과 tag가 그 판정의 입력이다).
+        raise Failure(
+            description=(
+                f"MOIS 적재가 geo 불가로 업종 {outcome.stopped_in_slug}에서 멈췄다 — "
+                f"{geo_stop.description} commit한 chunk {outcome.chunks_committed}개는 남았다. "
+                f"이어 달리기 sensor가 {GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS // 60}분 뒤 잇는다"
+                f"(전진 없는 연속 {GEO_UNAVAILABLE_RETRY_LIMIT}회까지)."
+            ),
+            metadata={**dict(geo_stop.metadata), **outcome.as_metadata()},
+            allow_retries=False,
+        )
     if outcome.geocode_degraded_slugs and outcome.complete and outcome.full_coverage:
         previous = _degraded_full_run_since_last_complete(context)
         previous_degraded = (
@@ -1145,6 +1213,18 @@ def _raise_if_slug_lost(*, slug: str, seen: int, invalid: int) -> None:
     )
 
 
+class _GeoUnavailable(Exception):
+    """geo가 지금 답하지 못한다 — chunk를 commit하지 않고 run을 geo 정지로 끝낸다.
+
+    적재 loop가 잡는다. 실패가 아니라 "멈춤" 신호라 Dagster ``Failure``로 던지지 않는다.
+    """
+
+    def __init__(self, description: str, metadata: Mapping[str, object]) -> None:
+        super().__init__(description)
+        self.description = description
+        self.metadata = metadata
+
+
 FORWARD_PROBE_ADDRESS: Final[Address] = Address(road="서울특별시 중구 세종대로 110")
 """정지오코딩 장애 판정 probe 주소(서울시청 도로명). 이것도 빈 답이면 geo 장애다."""
 
@@ -1162,13 +1242,10 @@ async def _raise_if_forward_geocode_outage(
         return
     if await address_geocoder(FORWARD_PROBE_ADDRESS) is not None:
         return
-    raise Failure(
-        description=(
-            f"kor-travel-geo 정지오코딩이 업종 {slug} chunk에서 {misses}/{attempts}건 빈 답이고 "
-            "알려진 좋은 주소 probe도 빈 답이다 — upstream 장애로 보고 chunk를 commit하지 않는다. "
-            "재시도·재실행은 이어서 적재한다."
-        ),
-        metadata={"mois_forward_geocode_attempts": attempts, "mois_forward_geocode_misses": misses},
+    raise _GeoUnavailable(
+        f"kor-travel-geo 정지오코딩이 업종 {slug} chunk에서 {misses}/{attempts}건 빈 답이고 "
+        "알려진 좋은 주소 probe도 빈 답이다 — upstream 장애로 보고 chunk를 commit하지 않는다.",
+        {"mois_forward_geocode_attempts": attempts, "mois_forward_geocode_misses": misses},
     )
 
 
@@ -1189,13 +1266,11 @@ async def _raise_if_geo_outage(prefetcher: PrefetchingReverseGeocoder, *, slug: 
     if await prefetcher.probe_healthy(GEO_PROBE_REFERENCE):
         # 문턱은 넘었지만 probe는 통과 — 행 단위 빈 답이거나 지역 장애다. 호출자가 센다.
         return True
-    raise Failure(
-        description=(
-            f"kor-travel-geo 역지오코딩이 최근 {lookups}건 중 {ratio:.0%}를 빈 결과로 돌려주고 "
-            "알려진 좋은 좌표 probe도 빈 결과다 — upstream 장애로 보고 "
-            f"업종 {slug} 적재를 멈춘다(행을 버리지 않는다). 재시도·재실행은 이어서 적재한다."
-        ),
-        metadata={
+    raise _GeoUnavailable(
+        f"kor-travel-geo 역지오코딩이 최근 {lookups}건 중 {ratio:.0%}를 빈 결과로 돌려주고 "
+        "알려진 좋은 좌표 probe도 빈 결과다 — upstream 장애로 보고 "
+        f"업종 {slug} 적재를 멈춘다(행을 버리지 않는다).",
+        {
             "mois_geo_outage_recent_lookups": lookups,
             "mois_geo_outage_empty_ratio": ratio,
         },
@@ -1289,7 +1364,8 @@ _CONTINUATION_TAGS: Final[dict[str, str]] = {
     default_status=DefaultSensorStatus.STOPPED,
     description=(
         "MOIS 재개형 적재(ADR-108) 이어 달리기 — 마지막 run이 시간 상한으로 멈췄으면 같은 "
-        "run_config로 다음 run을 띄운다. 실패한 run은 이어 달리지 않는다(사람이 본다)."
+        "run_config로 다음 run을 띄운다. geo 불가로 멈춘 run은 30분 뒤 잇는다(전진 없이 연속 "
+        "6회까지). 그 밖의 실패 run은 이어 달리지 않는다(사람이 본다)."
     ),
 )
 def mois_load_continuation_sensor(
@@ -1299,7 +1375,8 @@ def mois_load_continuation_sensor(
 
     - 진행 중이면 기다린다(겹쳐 띄우지 않는다).
     - 실패·취소면 멈춘다 — 같은 실패를 자동으로 되풀이하지 않는다. 재개형이라 사람이
-      원인을 고친 뒤 다시 띄우면 그 자리부터 이어진다.
+      원인을 고친 뒤 다시 띄우면 그 자리부터 이어진다. **예외: geo 정지**(``geo_unavailable``)
+      run은 끝난 지 쿨다운이 지나면 잇는다(:func:`mois_load_continuation_decision`).
     - 성공했고 ``budget_exhausted``면 같은 run_config(업종 선택 포함)로 다음 run을 요청한다.
       ``run_key``가 직전 run id라 같은 run에 대해 두 번 요청하지 않는다.
     """
@@ -1327,7 +1404,58 @@ def mois_load_continuation_sensor(
         return SkipReason(
             f"마지막 MOIS 적재 run {last.run_id}은 geo 릴리스 run이다 — 릴리스 센서가 이어 달린다"
         )
-    return mois_load_continuation_decision(last)
+    return mois_load_continuation_decision(
+        last, ended_at=_run_end_time(context.instance, last), now=time.time()
+    )
+
+
+def _run_end_time(instance: Any, run: Any) -> float | None:
+    """run이 끝난 시각(epoch 초). 모르면 ``None`` — geo 정지 이어 달리기는 그때 기다린다."""
+    if run is None:
+        return None
+    get_record = getattr(instance, "get_run_record_by_id", None)
+    if not callable(get_record):
+        return None
+    record = get_record(run.run_id)
+    end_time = getattr(record, "end_time", None)
+    if isinstance(end_time, bool) or not isinstance(end_time, int | float):
+        return None
+    return float(end_time) if math.isfinite(end_time) and end_time > 0 else None
+
+
+def _int_tag(tags: Mapping[str, str], key: str) -> int:
+    try:
+        return max(0, int(tags[key]))
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def _geo_unavailable_continuation(
+    last: Any, *, ended_at: float | None, now: float | None
+) -> RunRequest | SkipReason:
+    """geo 정지 run 뒤의 판정 — 쿨다운 뒤 잇되, 전진 없는 연속 정지는 상한에서 멈춘다."""
+    progressed = _int_tag(last.tags, MOIS_LOAD_CONVERTED_TAG) > 0
+    streak = 1 if progressed else _int_tag(last.tags, MOIS_LOAD_GEO_RETRY_STREAK_TAG) + 1
+    if streak > GEO_UNAVAILABLE_RETRY_LIMIT:
+        return SkipReason(
+            f"MOIS 적재가 geo 불가로 전진 없이 {GEO_UNAVAILABLE_RETRY_LIMIT}회 연속 멈췄다"
+            f"(마지막 {last.run_id}) — kor-travel-geo를 확인한 뒤 수동으로 다시 띄운다"
+            "(이어서 적재된다)."
+        )
+    if ended_at is None or now is None:
+        # 끝난 시각을 모르면 쿨다운을 지킬 수 없다 — 띄우지 않는다(다음 tick이 다시 본다).
+        return SkipReason(f"geo 정지 run {last.run_id}의 끝난 시각을 몰라 기다린다")
+    wait = ended_at + GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS - now
+    if wait > 0:
+        return SkipReason(
+            f"마지막 MOIS 적재 run {last.run_id}이 geo 불가로 멈췄다 — {int(wait)}초 뒤 잇는다"
+            f"({streak}/{GEO_UNAVAILABLE_RETRY_LIMIT}회째)"
+        )
+    return RunRequest(
+        run_key=f"mois-continue:{last.run_id}",
+        run_config=dict(last.run_config or {}),
+        tags={**_CONTINUATION_TAGS, MOIS_LOAD_GEO_RETRY_STREAK_TAG: str(streak)},
+    )
 
 
 def _had_most_of_its_budget(tags: Mapping[str, str]) -> bool:
@@ -1344,12 +1472,23 @@ def _had_most_of_its_budget(tags: Mapping[str, str]) -> bool:
     return budget > 0 and available * 2 >= budget
 
 
-def mois_load_continuation_decision(last: Any) -> RunRequest | SkipReason:
-    """가장 최근 MOIS 적재 run(``DagsterRun`` 또는 ``None``)으로 이어 달릴지 정한다."""
+def mois_load_continuation_decision(
+    last: Any, *, ended_at: float | None = None, now: float | None = None
+) -> RunRequest | SkipReason:
+    """가장 최근 MOIS 적재 run(``DagsterRun`` 또는 ``None``)으로 이어 달릴지 정한다.
+
+    ``ended_at``·``now``(epoch 초)는 geo 정지 run의 쿨다운에만 쓴다. 주지 않으면 geo 정지
+    run은 잇지 않는다(fail closed) — geo 릴리스 센서는 성공 run에만 이 판정을 쓴다.
+    """
     if last is None:
         return SkipReason("MOIS 적재 run이 아직 없다")
     if not last.is_finished:
         return SkipReason(f"MOIS 적재 run {last.run_id}이 진행 중이다({last.status.value})")
+    if (
+        last.status == DagsterRunStatus.FAILURE
+        and last.tags.get(MOIS_LOAD_OUTCOME_TAG) == MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE
+    ):
+        return _geo_unavailable_continuation(last, ended_at=ended_at, now=now)
     if last.status != DagsterRunStatus.SUCCESS:
         return SkipReason(
             f"마지막 MOIS 적재 run {last.run_id}이 {last.status.value}로 끝났다 — "

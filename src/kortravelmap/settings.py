@@ -681,6 +681,30 @@ class KorTravelMapSettings(BaseSettings):
             "env ``KOR_TRAVEL_MAP_MOIS_GEOCODE_DEGRADED_RATIO``."
         ),
     )
+    mois_load_priority_slugs: tuple[str, ...] = Field(
+        default=(),
+        max_length=64,
+        description=(
+            "MOIS 재개형 적재(ADR-108)에서 기본 순서(숙박 → 리조트·테마 → 관광·문화 → "
+            "레저 → MICE → 쇼핑 → 관광식당 → 대량 식음, "
+            "``providers.mois.MOIS_SLUG_LOAD_GROUPS``)보다 **먼저** 걸을 업종(PROMOTED "
+            "슬러그). 적힌 순서대로 맨 앞에 서고 나머지는 기본 순서다. 업종을 고르지는 않는다 "
+            "— 선택은 run_config ``service_slugs``다. 이름은 plan을 만들 때 검증한다(오타면 "
+            "run이 시작 전에 실패한다). 기본 빈 값은 기본 순서다. "
+            "env ``KOR_TRAVEL_MAP_MOIS_LOAD_PRIORITY_SLUGS``(JSON 배열)."
+        ),
+    )
+
+    @field_validator("mois_load_priority_slugs")
+    @classmethod
+    def _validate_mois_priority_slugs(cls, slugs: tuple[str, ...]) -> tuple[str, ...]:
+        cleaned = tuple(slug.strip() for slug in slugs)
+        if any(not slug for slug in cleaned):
+            raise ValueError("MOIS 적재 우선 업종에 빈 이름이 있다.")
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("MOIS 적재 우선 업종에 중복이 있다.")
+        return cleaned
+
     mois_load_run_budget_seconds: int = Field(
         default=14_400,
         ge=60,

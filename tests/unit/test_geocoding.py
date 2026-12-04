@@ -1104,11 +1104,13 @@ def test_rest_client_regions_within_radius_invalid_response_raises(
 
     async def _run() -> None:
         async with _mock_client(handler) as http:
-            with pytest.raises(GeoRequestError, match="응답 계약 오류"):
+            with pytest.raises(GeoRequestError, match="응답 계약 오류") as caught:
                 await _geo_client(http).regions_within_radius(
                     lon=126.978,
                     lat=37.5665,
                 )
+            # 계약 오류는 다시 보내도 같다 — geo 불가가 아니다.
+            assert not caught.value.upstream_unavailable
 
     asyncio.run(_run())
 
@@ -1852,13 +1854,32 @@ def test_rest_client_gives_up_after_bounded_attempts() -> None:
 
     async def _run() -> None:
         async with _mock_client(handler) as http:
-            with pytest.raises(GeoRequestError):
+            with pytest.raises(GeoRequestError) as caught:
                 await _geo_client(http, transient_attempts=3).regions_within_radius(
                     lon=126.978, lat=37.5665
                 )
+            # 5xx는 "geo가 지금 답하지 못했다" — 재개형 적재(MOIS)가 geo 정지로 다룬다.
+            assert caught.value.upstream_unavailable
 
     asyncio.run(_run())
     assert len(calls) == 3
+
+
+def test_rest_client_client_error_is_not_upstream_unavailable() -> None:
+    """4xx는 다시 보내도 같다 — geo 정지로 이어 달리면 같은 실패를 되풀이한다."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"detail": "bad request"})
+
+    async def _run() -> None:
+        async with _mock_client(handler) as http:
+            with pytest.raises(GeoRequestError) as caught:
+                await _geo_client(http, transient_attempts=3).regions_within_radius(
+                    lon=126.978, lat=37.5665
+                )
+            assert not caught.value.upstream_unavailable
+
+    asyncio.run(_run())
 
 
 @pytest.mark.usefixtures("_no_geo_backoff")
@@ -1887,10 +1908,11 @@ def test_rest_client_retries_transient_transport_errors_but_not_connect_timeout(
 
     async def _run() -> None:
         async with _mock_client(handler) as http:
-            with pytest.raises(GeoRequestError):
+            with pytest.raises(GeoRequestError) as caught:
                 await _geo_client(http, transient_attempts=3).regions_within_radius(
                     lon=126.978, lat=37.5665
                 )
+            assert caught.value.upstream_unavailable, "transport 실패는 모두 geo 불가다"
 
     asyncio.run(_run())
     assert len(calls) == expected_calls
