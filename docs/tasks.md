@@ -227,9 +227,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-READ-07 — **`features` 색인 정리와 HOT 갱신 회복(측정 뒤)** — 2026-12-04 판정·469 PR, 운영 회전 대기
 
-  두 스냅샷(2026-11-18 23:02Z → 12-03 23:45Z, 15.0일)으로 `idx_features_updated_keyset`(14.9일 탐색 0, 같은 키 비부분 색인이
-  대체)만 지운다(alembic 469). HOT은 모든 UPDATE가 바꾸는 `updated_at`이 남는 admin 색인에 있어 구조적으로 불가 — fillfactor 90은
-  넣지 않는다. [보고서](reports/2026-12-04-read07-second-snapshot.md). 남은 것: 회전 뒤 D2·tier-1, 셋째 스냅샷(`lower_name_keyset`).
+  15일 두 스냅샷으로 `idx_features_updated_keyset`(14.9일 탐색 0, 같은 키 비부분 색인이 대체)만 지운다(alembic 469). HOT은
+  `updated_at`이 남는 admin 색인에 있어 불가 — fillfactor 90은 넣지 않는다. [보고서](reports/2026-12-04-read07-second-snapshot.md).
+  남은 것: 회전 뒤 D2·tier-1, 셋째 스냅샷.
 
 - [ ] T-READ-08 — **`features` autovacuum 문턱을 표에 맞춘다(0단계)**
 
