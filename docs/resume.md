@@ -1,3 +1,8 @@
+## 2026-12-04 — MOIS 이어 달리기 geo 불가 정지 자동 재개(PR #1615 draft — 머지 금지)
+
+- 운영 사슬이 12-02 geo 504로 멈춰 있다(sensor RUNNING·SKIP). 수동 재실행(빈 run_config)은 소유자 판단 — 재개형이라 끊긴 자리부터
+  잇는다. 다음: CI green → 리뷰 2인 → 머지 → 배포 → `runbooks/mois-lodging-first.md` §3(MCST 검토 큐 68건 MOIS master 병합)·§4(봉인까지).
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건

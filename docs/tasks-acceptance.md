@@ -2172,10 +2172,13 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 2026-11-09 읽기 전용 감사: MOIS bulk가 42종 중 12종(영업중 98만 행 중 13만)만 적재했다 — 4시간 run이
 `budget_exhausted`로 끝나고 이어 달리기 sensor가 STOPPED, 업종은 `sorted()` 순이라 숙박이 일반음식점 뒤였다.
 
-- [ ] 구현 PR 머지(업종 우선순위·상호 정규화+442 별칭·업태 분류·숙박 계열 중복 흡수·좌표 정지오코딩).
-- [ ] 배포 뒤 숙박 업종만 수동 적재(preflight PASS), 감사 예시 호텔이 통칭으로 숙박 분류·중복 없이 검색된다.
-- [ ] MCST `01000000` 같은 호텔은 dedup 검토 큐에서 MOIS를 master로 병합한다.
-- [ ] 이어 달리기 sensor를 켜고 전 업종 완료 run(봉인)까지 진행을 본다.
+- [x] 구현 PR 머지(업종 우선순위·상호 정규화+442 별칭·업태 분류·숙박 계열 중복 흡수·좌표 정지오코딩) — #1466(2026-11-09).
+- [ ] geo 일시 장애로 멈춘 사슬을 sensor가 잇는다·업종 우선순위 설정 — #1615 머지·배포.
+- [ ] 배포 뒤 숙박 업종만 수동 적재(preflight PASS), 감사 예시 호텔이 통칭으로 숙박 분류·중복 없이 검색된다. (적재는 11-10~11
+  run `da4ff7c8`→`50e03fe5`로 끝남, 별칭 8개 → active MOIS 숙박 하나씩 DB 확인 2026-12-04. 공개 검색 smoke 남음 — 공개 키 0행.)
+- [ ] MCST `01000000` 같은 호텔은 dedup 검토 큐에서 MOIS를 master로 병합한다(2026-12-04 pending 68·병합 0).
+- [ ] 이어 달리기 sensor를 켜고 전 업종 완료 run(봉인)까지 진행을 본다(RUNNING, 12-02 geo 504로 멈춤 — runbook §4).
+  절차 [`runbooks/mois-lodging-first.md`](runbooks/mois-lodging-first.md).
 
 ## T-KNPS-DATA-GAPS
 

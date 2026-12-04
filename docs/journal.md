@@ -1,3 +1,15 @@
+## 2026-12-04 — MOIS 이어 달리기: geo 불가 정지 자동 재개 + 업종 우선순위 설정(브랜치 `feat/mois-lodging-first`, PR #1615)
+
+- 읽기 전용 확인: T-MOIS-LODGING-FIRST 구현 본체는 #1466(11-09)에 이미 머지됐고, 숙박만 수동 적재도 11-10~11에 끝났다(lodgings
+  31,457 등). 12-01 전체 사슬이 4 run(`budget_exhausted`, 각 3만~5만 행) 이어 갔지만 12-02 13:12 run `15de3f57`이 정지오코딩
+  `504 Gateway Timeout`(5분 뒤 step 재시도도 같은 504)으로 FAILURE — sensor(RUNNING)는 "실패 run은 잇지 않는다"로 이틀째 SKIP.
+  별칭 8개는 active MOIS 숙박 Feature 하나씩을 가리킨다. MCST↔MOIS 숙박 검토 큐 pending 68·병합 0.
+- 고침: `GeoRequestError.upstream_unavailable`(transport·5xx만 참). 적재 loop는 geo 불가(그 오류·장애 probe 실패)면 chunk를
+  commit하지 않고 멈춰 `outcome=geo_unavailable` tag + `Failure(allow_retries=False)`(표식 안 씀). sensor는 그 run만 예외로 끝난 지
+  30분 뒤 잇고, 전진 없는 연속 6회면 멈춘다(streak tag, 전진하면 1로). 4xx·계약 오류·그 밖 실패는 종전대로 멈춘다.
+- 설정 `mois_load_priority_slugs`(JSON 배열) — 기본 순서(숙박 먼저)보다 먼저 걸을 업종. plan·fetcher가 같은 함수, 오타·중복 거부.
+- 배포 절차 `runbooks/mois-lodging-first.md`. 남은 이름 결함(후속): 법인명=상호인 `호텔롯데`·`조선호텔앤리조트`.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가
