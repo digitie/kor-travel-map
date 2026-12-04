@@ -1,4 +1,4 @@
-"""fence 줄에서 시간이 다 된 적재가 쓰기만 다시 열어 성공한다(T-LOAD-LOCK-WAIT 3안, 실제 PostgreSQL).
+"""fence 줄에서 시간이 다 된 적재가 쓰기만 다시 열어 성공한다(T-LOAD-LOCK-WAIT 3안, 실제 PG).
 
 한 번의 무장 대기보다 오래 fence를 쥐는 holder(prod: 등산로 대량 은퇴 run 약 33분, ADR-128)
 뒤에서, 종전 적재는 그 대기 끝에 55P03으로 run이 실패했다. 이제 예산 안에서는 rollback된
