@@ -7,16 +7,16 @@ Dagster 운영 job이 provider 적재 후 이미 DB에 들어간 ``feature.featu
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
-from kortravelmap.core.dedup import DedupPoint
+from kortravelmap.core.dedup import DedupPoint, region_address
 from kortravelmap.core.scoring import MasterCandidate
-from kortravelmap.dto import Coordinate, EventDetail
+from kortravelmap.dto import Address, Coordinate, EventDetail
 from kortravelmap.infra import feature_identity
 
 if TYPE_CHECKING:
@@ -80,6 +80,8 @@ class DedupRefreshFeature:
     updated_at: datetime
     kind: str
     detail: EventDetail | None
+    address: Address = field(default_factory=Address)
+    """시도·시군구 이름만 채운다 — 이름 비교의 지역명 접두 규칙(``core.dedup.place_name_keys``)."""
 
     @property
     def has_coord(self) -> bool:
@@ -109,6 +111,8 @@ WITH ranked AS (
     f.coord_precision_digits,
     x_extension.ST_X(f.coord) AS lon,
     x_extension.ST_Y(f.coord) AS lat,
+    f.address ->> 'sido_name' AS sido_name,
+    f.address ->> 'sigungu_name' AS sigungu_name,
     pd.provider,
     pd.dataset_key,
     row_number() OVER (
@@ -167,6 +171,8 @@ SELECT
     coord_precision_digits,
     lon,
     lat,
+    sido_name,
+    sigungu_name,
     provider,
     dataset_key
 FROM ranked
@@ -494,4 +500,5 @@ def _row_to_feature(row: Any) -> DedupRefreshFeature:
                         venue_name=row["venue_name"])
             if row["event_kind"] is not None else None
         ),
+        address=region_address(row["sido_name"], row["sigungu_name"]),
     )

@@ -1633,6 +1633,32 @@ CREATE INDEX idx_dedup_status_score ON ops.dedup_review_queue (status, total_sco
   ACCESS EXCLUSIVE를 잡는다. `lock_timeout` 5초·`statement_timeout` 30초로 묶고, 정합성 보고 transaction이 큐를
   읽는 `consistency_dedup_refresh` 창(05:45 KST~)을 피해 배포한다.
 
+**같은 이름 규칙의 지역명 접두 (2026-12-04, T-DEDUP-MEDIA-HERITAGE, 소유자 결정).** MCST 촬영지
+"도산서원"(01000000) ↔ 국가유산 "안동 도산서원"(01070300, 316 m)과 "영주소수서원" ↔ "영주 소수서원"(32 m)이
+큐에 없었다. 원인은 셋이다. ① 촬영지 ↔ 국가유산을 비교하는 scope 쌍이 없었다(MCST 테마 목록은 ADR-121
+붙임 엔진에 맡겼는데, 촬영지는 붙지 못하면 장소 Feature로 남고 붙임 반경 150 m는 서원 경내에서 모자란다).
+② 범주가 달라 점수 상한이 0.80이다 — 도산서원 쌍은 0.40, 이름이 같은 소수서원 쌍도 32 m라 0.635로 문턱
+0.65에 0.015 모자란다(28 m 밖이면 이름이 같아도 못 넘는다). ③ 이름 정규화가 지역명 접두("안동 ")를 남겨 "도산서원"과 같은 이름이 아니다(소수서원 쌍은 공백만
+달라 이미 같은 이름). 결정:
+
+- 기본 scope에 `mcst_media_famous_places_csv` ↔ `krheritage_heritage_features`, 반경 1 km,
+  `score_or_same_name`을 둔다(`dagster/maintenance.py`). master는 국가유산청(45 > 20). prod 읽기 추정
+  (2026-12-04, 촬영지 8,802 × 국가유산 3,859, 1 km 안 67,098쌍): 정규화 이름이 같은 쌍 22, 접두를 떼서 같아지는
+  쌍 28 — 접두 쪽 28쌍은 모두 같은 장소였다(흥인지문·병산서원·첨성대·불국사·미륵사지 …).
+- 같은 이름 판정(`same_name`·`score_or_same_name`)의 이름 키(`core.dedup.place_name_keys`)에 **자기 지역명
+  접두를 뗀 이름**을 더한다. 접두는 그 Feature 주소의 `sido_name`·`sigungu_name`에서 검색 지역 해석과 같은
+  규칙으로 만든 토큰(`core.search_region.region_name_tokens` — 시도 전체·접미사 뗀 이름·관용 약칭, 시군구
+  낱말·접미사 뗀 이름)만이다. 영주시에 있는 "안동 도산서원"은 "안동"을 떼지 않는다. 공백 없는 "영주소수서원"도
+  정규화 뒤 앞부분 비교라 같고, 접두가 여럿이면 차례로 뗀다. 떼고 한 글자만 남으면 떼지 않는다("안동역").
+  주소에 두 이름이 없으면 종전과 같다.
+- 이 규칙은 **큐에 올릴 뿐이다.** `score_pair`·`name_similarity`는 바꾸지 않는다 — 점수를 바꾸면 같은 범주의
+  가까운 쌍이 자동 병합 밴드(85)로 가고, 기존 큐 행 점수와 F7 회귀 감시 기준이 한꺼번에 움직인다. 접두를 떼서
+  같아진 쌍은 점수 미달일 때 `manual_review:same_name_region_prefix`로 오른다(정규화 이름이 같으면 종전대로
+  `manual_review:same_name`). 반경 규칙 안에서만 돌므로 같은 시군구의 먼 동명 장소는 오르지 않는다.
+- 재채점(`reassess_queued_pair`)도 같은 이름 키를 본다 — refresh 읽기와 재채점 읽기가 모두 주소의 두 이름을
+  싣는다(`core.dedup.region_address`). 이미 큐에 있는 행의 점수는 바뀌지 않고, 이름 규칙 행은 넓어질 뿐이라
+  배포 뒤 따로 재채점할 것은 없다. 새 쌍은 다음 `consistency_dedup_refresh`(매일 05:45 KST)가 올린다.
+
 ### 9.3 `ops.feature_overrides`
 
 구현됨 — **alembic 0010** + `infra/models.py::FeatureOverrideRow` +
