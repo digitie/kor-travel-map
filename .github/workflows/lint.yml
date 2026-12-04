@@ -48,6 +48,11 @@ jobs:
         if: github.event_name == 'pull_request'
         run: python scripts/check_fragment_policy.py "origin/${{ github.base_ref }}"
 
+      - name: journal·CHANGELOG 조각 형식 (docs/tasks-rule.md §9.1)
+        # 형식이 틀린 조각은 접기 PR에서야 드러나면 이미 머지된 남의 PR을 고쳐야 한다. unit의
+        # tests/lint/test_doc_fragments_are_valid.py와 같은 검사를 lint job에서도 먼저 건다.
+        run: python scripts/assemble_fragments.py --check
+
       - name: docs prod-endpoint redaction guard (#508)
         # 커밋된 docs에 prod 도메인(digitie.mywire.org)·사설 호스트 IP(192.168.x.x)가
         # 새지 않도록 검사. 실제 값은 gitignored .env/.env.prod·ops note에만. 위반 시 exit 1.

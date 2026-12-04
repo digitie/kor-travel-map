@@ -163,9 +163,14 @@ journal의 복제가 됐고(같은 날 같은 내용이 두 번), 충돌의 절�
 
 ### 9.5 이행과 게이트
 
-- lint workflow(PR만)의 `scripts/check_fragment_policy.py origin/main`이 PR diff(`base...HEAD`)에서
-  `docs/journal.md`·`CHANGELOG.md`에 **줄을 더한 것**을 거절한다. 예외: 접기 PR(조각을 지우는 PR — 두 정본 모두),
-  §8 archive 분리 PR(`docs/archive/journal-*.md`를 더하거나 고치는 PR — journal만). 줄 삭제만은 막지 않는다.
+- lint workflow(PR만)의 `scripts/check_fragment_policy.py origin/main`이 PR diff(`base...HEAD`)에서 거절하는 것:
+  `docs/journal.md`·`CHANGELOG.md`에 **항목 제목 줄(`## `)을 더한 것**, main에 있는 조각의 수정(`M`), 접기 PR이
+  아닌 PR의 조각 삭제(`D`). 같은 job이 `scripts/assemble_fragments.py --check`로 조각 형식도 본다.
+- 예외는 둘뿐이다. **접기 PR** = 조각을 하나 이상 지우고 diff의 **모든** 경로가 두 정본·`docs/resume.md`·지운 조각뿐인
+  PR(두 정본 모두). **§8 archive 분리 PR** = `docs/archive/journal-*.md`를 새로 더하고(`A`) `docs/journal.md`가
+  순감소하는 PR(journal만). 그래서 접기 PR에는 다른 변경을 섞지 않는다.
+- **옛 항목 정정**: 제목을 더하지 않는 본문 편집(오탈자·끊어진 링크 정정)은 아무 PR에서나 된다. 항목을 새로
+  끼우거나 제목을 고쳐야 하면 조각으로 쓰거나 다음 접기 PR에 싣는다.
 - **이미 열려 있던 PR**(2026-12-05 이전 착수)은 다음 main 동기화 때 정본에 더했던 항목을 자기 조각
   (`docs/journal.d/<브랜치>.md`, `changelog.d/<브랜치>.md`)으로 옮기고 정본·`resume.md` 편집을 되돌린다 —
   그러지 않으면 위 게이트가 빨갛다. 옛 per-PR resume 블록은 옮기지 않는다(`- 다음:` 줄 하나로 충분).
