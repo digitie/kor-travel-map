@@ -1,3 +1,7 @@
+## 2026-12-04 — Valkey 옛 세대 누수 수정(PR #1618 초안 — 머지 금지)
+
+- 세대 쓰기 Lua 원자화(current면 쓰지 않음) + 잠금 직후 고아 정리. journal 같은 날. 다음: CI → 소유자 판단으로 머지 → 다음
+  rotation → 감사 스크립트(#1629)로 `transport.fuel_stations` 고아 16 → 0 확인(acceptance §T-STATE-VALKEY-GEN-LEAK 셋째 조문).
 ## 2026-12-04 — KNPS 탐방로 구간 id 뭉개짐(브랜치 `fix/knps-trail-segment-id` — 머지 금지)
 
 - 원인·수정은 journal 같은 날. 다음: python-knps-api PR#24 squash 머지 → Map 핀을 머지 커밋으로 → CI green → 소유자 판단으로
