@@ -1,14 +1,6 @@
-## 2026-12-04 — 해수욕장 이름 갈리는 쌍을 같은 범주·반경 규칙으로 검토 큐에(브랜치 `feat/beach-dedup-proximity`, #1626)
+## 2026-12-04 — 해수욕장 근접 dedup 규칙(#1626)
 
-- `T-BEACH-MERGE-OWNERSHIP` 넷째 항목(ADR-129 결정 4 후속) — 소유자 결정: "경포해수욕장" ↔ "경포해변"처럼 이름 점수로
-  문턱 밑인 짝을 이름에 기대지 않고 검토 큐에 올린다(자동 병합 없음). dedup 진입 규칙 `score_or_proximity`(점수는 종전처럼
-  전수 비교, 근접 반경 600 m는 규칙에 묶인 상수, 근접 후보는 상호 최근접·다른 후보 없음일 때만, 이름 키가 같으면
-  `same_name` 사유), 재채점은 쌍 단위로 같은 규칙. 큐 CHECK의 `score` 갈래에 값 추가(alembic `469_dedup_proximity_rule`).
-  관리자 `match_rule` enum 추가(admin OpenAPI·types·contracts 지문 — PinVi admin exact 재vendor 필요).
-- 리뷰(정확성 REQUEST_CHANGES) 반영: 첫 판은 탐색 반경을 500 m로 묶어 긴 해변의 500 m 밖 점수 쌍(pending 12) 진입을
-  잃었고, 반경만으로 약 72건 중 약 18건이 이웃 해수욕장 오짝이었다. 근접 반경을 탐색 반경에서 떼고 상호 최근접 거름을
-  더했다 — prod 데이터 모의(해양수산부 271·TourAPI 390)로 근접 후보 56(오짝 2), 점수 후보 190 그대로.
-- 번호: #1617 뒤 472로 민다(코디네이터 알림 뒤).
+- `score_or_proximity`(600 m·상호 최근접), alembic 469. 근거·수치는 `etl/mof-beach-visitor-info.md` 결정 4 후속.
 
 ## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
 
