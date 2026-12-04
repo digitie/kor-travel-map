@@ -1,5 +1,11 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-04 — in-bounds 선택자 `match`·`exclude`(ADR-134) PR-1 배포 확인
+
+- [x] T-MATCH-SELECTORS-PR1 — **측정 게이트·PinVi 재vendor·쌍 교체·배포 확인.** Map #1593(`ff54ea04`)·PinVi #833(PR-2a)·#834(PR-2b)
+  머지·배포(map `36bfd323`). 게이트 (a) 1.23배(+22 ms)는 소유자가 정확성 우선으로 수락(설계 §5 판정). 배포 확인 3종 참
+  (2026-12-04). acceptance §T-MATCH-SELECTORS-PR1, journal 2026-12-04.
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(#1575)
 
 - [x] T-HIKE-COURSE-FOLLOWUP — **집합 단위 은퇴·철회 영속(461)과 병합 master 보호·빈 원천 가드·사라진 구간 은퇴·KNPS

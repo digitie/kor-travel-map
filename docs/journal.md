@@ -1,3 +1,16 @@
+## 2026-12-04 — ADR-134 선택자 PR-1 배포 확인 3종과 게이트 판정(`T-MATCH-SELECTORS-PR1` 닫음)
+
+- 배포 쌍 map `36bfd323`·pinvi `ab67456f`에 Map #1593(`ff54ea04`)·PinVi #833(PR-2a)·#834(PR-2b)가 다 들어 있다. 서울 도심 z14
+  bbox 읽기 전용 GET(소유자 승인, PinVi→Map service token, 출력 없이 변수에만): ① `match=bogus` → 422 `VALIDATION_ERROR`,
+  `details.unknown_kinds == ["bogus"]`. ② `match=place:06020000&exclude=place:06020000` → 200, items 0건, echo
+  `{match:[place:06020000], exclude:[place:06020000]}`. ③ `match=place:02020000&match=event` → `meta.feature_match`가 정규화
+  순서(`event`, `place:02020000`)로 있고, 옛 `kind=place` 응답에는 키가 없다.
+- 게이트 (a) 1.23배(99.3 → 121.7 ms)를 소유자가 정확성 우선으로 수락했다 — 설계 §5 판정 줄.
+- 공개 키(VWorld)로는 401이었다. prod `ops.public_api_keys`가 0행이다(n_tup_ins 0, relfilenode = oid로 truncate 흔적 없음,
+  `ops.admin_auth_events`도 2026-09-29 11:16Z부터). 2026-09-29 공용 인스턴스 이전이 DB를 새로 만들고 키를 다시 발급하지 않았다
+  — 2026-08-05 H42 소실과 같은 모양. 설계(ADR-060 2026-08-14 개정)상 활성 키 부재는 401 fail-close이고, 내부 소비자(PinVi
+  service token·admin proxy)는 이 경로를 쓰지 않는다. 재발급 여부는 소유자 결정.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가

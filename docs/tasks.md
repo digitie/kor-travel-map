@@ -376,11 +376,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   datagokr PR#28 main 머지 커밋으로 재핀하고 배포한 뒤 `feature_place_krforest_recreation_forests_job` 첫 run에서 키 변경 9·도청 재등록
   은퇴 14·설명 안 된 부재 1을 확인한다. 정본은 `docs/etl/forest-feature-etl.md` §2.1, 해제 조건은 acceptance.
 
-- [ ] T-MATCH-SELECTORS-PR1 — **in-bounds 선택자 `match`·`exclude`(ADR-134) 측정 게이트·PinVi 재vendor·쌍 교체·배포 확인**
-
-  Map PR-1(코드·시험·OpenAPI) 뒤 남은 일: n150 측정 게이트(설계 §5), PinVi PR-2a 기계적 재vendor 머지, 쌍 교체, 배포 확인
-  3종(설계 §7). 정본은 `docs/architecture/feature-match-selectors.md`, 해제 조건은 acceptance.
-
 - [ ] T-MATCH-SELECTORS-REST — **선택자를 `/features` 목록·search·nearby로 넓히고 옛 `kind`·`category`를 없앤다(Map PR-3·5·7)**
 
   서명 keyset cursor 설계가 선행이다. 단계·종료 조건(적중 14일 연속 0건)은 설계 문서 §8, 해제 조건은 acceptance.
