@@ -1,3 +1,8 @@
+## 2026-12-05 — 주유소 place `transport_ref.kind="fuel_station"`(브랜치 `claude/transport-ref-fuel-station`, PR #1639 draft — 머지 금지, #1635 위)
+
+- `T-TRANSPORT-REF-FUEL` Map 쪽. 다음: #1635 머지 → 이 PR 리뷰 2인·머지(같은 배포) → PinVi PR(가격 칸) → Map 배포 뒤 PinVi
+  재vendor → acceptance 확인.
+
 ## 2026-12-05 — 주유소 place PG 정본 유지 + payload 정규화·매일 적재(브랜치 `claude/fuel-b1-search`, PR #1635 draft — 머지 금지)
 
 - 소유자: B-1 기각, 주유소는 canonical place. 원천 payload에서 가격·판촉 키를 빼 unchanged 경로·geo 재사용을 살리고 cron을
