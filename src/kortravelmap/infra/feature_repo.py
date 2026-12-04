@@ -81,6 +81,7 @@ from kortravelmap.category import (
     SEARCH_NAME_SUFFIX_TIER1_CODES,
     SEARCH_NAMED_DESTINATION_EXACT_GROUP,
 )
+from kortravelmap.core.events import has_required_event_details
 from kortravelmap.core.exceptions import (
     FeatureSearchCursorInvalidError,
     FeatureSearchCursorQueryMismatchError,
@@ -97,7 +98,7 @@ from kortravelmap.core.search_region import (
     search_query_tokens,
     split_region_query,
 )
-from kortravelmap.dto import Address
+from kortravelmap.dto import Address, EventDetail
 from kortravelmap.infra.canonical_feature_ids import resolve_canonical_feature_ids
 from kortravelmap.infra.domain_command_repo import (
     canonical_domain_command_fingerprint,
@@ -4191,17 +4192,83 @@ def _provider_state_context(
     reason_code: str,
     source_membership: _ProviderSourceMembership,
     transition_kind: Literal["provider_sync"] = "provider_sync",
+    causation_ref: str | None = None,
 ) -> str:
-    """DB가 검증할 provider source membership을 포함한 audit context를 만든다."""
-    return json.dumps(
-        {
-            "transition_kind": transition_kind,
-            "reason_code": reason_code,
-            "provider_dataset_id": provider_dataset_id,
-            "source_entity_key": source_membership.source_entity_key,
-            "source_record_key": source_membership.source_record_key,
-        },
-        ensure_ascii=False,
+    """DB가 검증할 provider source membership을 포함한 audit context를 만든다.
+
+    ``causation_ref``는 audit 행에 그대로 남는 자유 문자열이다 — 행사 필수 정보 격리·해제는
+    어떤 필드가 비었는지/채워졌는지를 JSON 문자열로 싣는다(T-EVENT-QUARANTINE-RELEASE).
+    """
+    context: dict[str, Any] = {
+        "transition_kind": transition_kind,
+        "reason_code": reason_code,
+        "provider_dataset_id": provider_dataset_id,
+        "source_entity_key": source_membership.source_entity_key,
+        "source_record_key": source_membership.source_record_key,
+    }
+    if causation_ref is not None:
+        context["causation_ref"] = causation_ref
+    return json.dumps(context, ensure_ascii=False)
+
+
+#: 기간·장소가 없는 행사의 provider 격리 사유(#1447). 원천이 채우면 이 사유의 격리만 자동으로
+#: 풀린다(T-EVENT-QUARANTINE-RELEASE, ``docs/architecture/provider-contract.md`` §7.1).
+EVENT_REQUIRED_DETAILS_REASON: Final[str] = "provider_event_required_details_v1"
+#: 위 격리를 원천 보완으로 푼 전이의 사유.
+EVENT_REQUIRED_DETAILS_RELEASE_REASON: Final[str] = "provider_event_required_details_released_v1"
+#: :func:`kortravelmap.core.events.has_required_event_details`와 같은 필수 필드(순서 고정).
+_EVENT_REQUIRED_DETAIL_FIELDS: Final[tuple[str, ...]] = ("starts_on", "ends_on", "venue_name")
+
+
+def _missing_event_detail_fields(values: Mapping[str, Any] | None) -> list[str]:
+    """행사 필수 필드 중 빈 것 — 공백뿐인 장소도 빈 것이다(``has_required_event_details``)."""
+    if values is None:
+        return list(_EVENT_REQUIRED_DETAIL_FIELDS)
+    return [
+        field for field in _EVENT_REQUIRED_DETAIL_FIELDS
+        if not (str(values.get(field) or "").strip())
+    ]
+
+
+def _event_detail_causation(**fields: object) -> str:
+    """격리·해제 audit의 ``causation_ref`` — 키 순서를 고정한 JSON 문자열."""
+    return json.dumps(fields, ensure_ascii=False, sort_keys=True)
+
+
+def _provider_initial_state_context(
+    feature: Feature,
+    initial_state: ProviderFeatureState,
+    *,
+    provider_dataset_id: int,
+    source_membership: _ProviderSourceMembership,
+) -> str:
+    """provider 첫 생성 전이의 context — 필수 정보 없는 행사 격리는 그 사유로 남긴다.
+
+    변환(``krheritage``·``visitkorea`` 축제)이 행사를 격리 상태로 내는 것은 필수 정보 결손뿐이다.
+    그 생성 전이를 일반 ``provider_initial``로 남기면 원천이 나중에 채워도 자동 해제가 이 격리를
+    알아보지 못한다 — 재투영 경로가 쓰는 사유와 같은 코드로 남긴다.
+    """
+    detail = feature.detail
+    if (
+        initial_state.quality_state == "quarantined"
+        and feature.kind.value == "event"
+        and isinstance(detail, EventDetail)
+        and not has_required_event_details(detail)
+    ):
+        missing = _missing_event_detail_fields({
+            "starts_on": detail.starts_on, "ends_on": detail.ends_on,
+            "venue_name": detail.venue_name,
+        })
+        return _provider_state_context(
+            provider_dataset_id=provider_dataset_id,
+            reason_code=EVENT_REQUIRED_DETAILS_REASON,
+            source_membership=source_membership,
+            causation_ref=_event_detail_causation(missing_fields=missing),
+        )
+    return _provider_state_context(
+        provider_dataset_id=provider_dataset_id,
+        reason_code="provider_initial",
+        source_membership=source_membership,
     )
 
 
@@ -4390,9 +4457,9 @@ async def _upsert_provider_feature(
                 "lifecycle_state": initial_state.lifecycle_state,
                 "publication_state": initial_state.publication_state,
                 "quality_state": initial_state.quality_state,
-                "state_context": _provider_state_context(
+                "state_context": _provider_initial_state_context(
+                    feature, initial_state,
                     provider_dataset_id=provider_dataset_id,
-                    reason_code="provider_initial",
                     source_membership=source_membership,
                 ),
             },
@@ -5137,8 +5204,12 @@ _CATEGORY_REPROJECTION_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
     # #1459 §6: 근거 없는 해수욕장 제안을 거르는 규칙이 같은 원본의 기존 행에도 닿게 한다.
     ("kor-travel-concierge-youtube", "youtube_place_candidates"),
 })
+#: 같은 원본의 기존 행에도 행사 필수 정보 격리·자동 해제를 맞추는 dataset. 축제는 변환이 격리를
+#: 정하지만(#1447) 원천이 나중에 기간·장소를 채우면 풀려야 하고, 다시 비면 다시 격리돼야 한다
+#: (T-EVENT-QUARANTINE-RELEASE). 분류 재투영(:data:`_CATEGORY_REPROJECTION_SCOPES`)과는 독립이다.
 _EVENT_QUALITY_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
     ("python-krheritage-api", "krheritage_event_list"),
+    ("python-visitkorea-api", "visitkorea_festivals"),
 })
 
 
@@ -5190,18 +5261,118 @@ async def _needs_coordinate_backfill(
     return bool(stored_is_null)
 
 
+_EVENT_DETAILS_QUARANTINE_HOLD_SQL: Final[str] = """
+WITH entry AS (
+    SELECT t.transition_id, t.transition_kind, t.reason_code, t.provider_dataset_id,
+           t.causation_ref
+    FROM feature.feature_state_transitions AS t
+    WHERE t.feature_id = CAST(:id AS uuid)
+      AND t.to_quality_state = 'quarantined'
+      AND t.from_quality_state IS DISTINCT FROM 'quarantined'
+    ORDER BY t.transition_id DESC
+    LIMIT 1
+)
+SELECT entry.transition_id, entry.causation_ref,
+       entry.transition_kind = 'provider_sync'
+         AND entry.reason_code = :reason
+         AND entry.provider_dataset_id = :provider_dataset_id AS owned,
+       EXISTS (
+           SELECT 1 FROM feature.feature_state_transitions AS later
+           WHERE later.feature_id = CAST(:id AS uuid)
+             AND later.transition_id > entry.transition_id
+             AND later.transition_kind <> 'provider_sync'
+       ) AS other_hold
+FROM entry
+"""
+
+
+def _quarantine_missing_fields(causation_ref: str | None) -> list[str] | None:
+    """격리 전이가 남긴 결손 필드 — 이 기록 이전의 격리(사유만 있음)는 ``None``."""
+    if not causation_ref:
+        return None
+    try:
+        parsed = json.loads(causation_ref)
+    except ValueError:
+        return None
+    fields = parsed.get("missing_fields") if isinstance(parsed, dict) else None
+    if not isinstance(fields, list):
+        return None
+    return [str(field) for field in fields if field in _EVENT_REQUIRED_DETAIL_FIELDS]
+
+
+async def _reconcile_event_required_details_quality(
+    session: AsyncSession, *,
+    feature_id: str, current: RowMapping, revision: int,
+    record_state: _SourceRecordUpsertState, membership: _ProviderSourceMembership,
+) -> bool:
+    """행사 필수 정보(기간·장소)로 품질 축을 양방향으로 맞춘다(#1447, T-EVENT-QUARANTINE-RELEASE).
+
+    - ``valid``인데 결손이면 :data:`EVENT_REQUIRED_DETAILS_REASON`으로 격리한다(해제 뒤 다시
+      비어도 같다).
+    - ``quarantined``인데 다 채워졌으면, 격리에 들어간 마지막 전이가 **이 dataset이 이 사유로** 만든
+      것이고 그 뒤 provider 아닌 주체(관리자·병합·system 등)가 이 행의 상태를 건드리지 않았을 때만
+      푼다. 관리자 격리·다른 사유 격리, 그리고 이 사유 위에 다른 주체의 판단이 얹힌 행(다중 사유)은
+      그대로 격리 상태로 둔다 — 품질 축은 한 값이라 "이 사유만 지운다"는 상태를 바꾸지 않는 것이다.
+
+    검사 대상은 provider DTO가 아니라 관리자 override가 반영된 최종 ``feature_events``다.
+    """
+    event = (await session.execute(text("""
+        SELECT starts_on, ends_on, venue_name FROM feature.feature_events
+        WHERE feature_id = CAST(:id AS uuid)
+    """), {"id": feature_id})).mappings().one_or_none()
+    missing = _missing_event_detail_fields(None if event is None else dict(event))
+    quality = current["quality_state"]
+    if quality == "valid":
+        if not missing:
+            return False
+        target, reason = "quarantined", EVENT_REQUIRED_DETAILS_REASON
+        causation = _event_detail_causation(missing_fields=missing)
+    else:
+        if missing:
+            return False
+        hold = (await session.execute(text(_EVENT_DETAILS_QUARANTINE_HOLD_SQL), {
+            "id": feature_id, "reason": EVENT_REQUIRED_DETAILS_REASON,
+            "provider_dataset_id": record_state.provider_dataset_id,
+        })).mappings().one_or_none()
+        if hold is None or not hold["owned"] or hold["other_hold"]:
+            return False
+        became_present = _quarantine_missing_fields(hold["causation_ref"])
+        target, reason = "valid", EVENT_REQUIRED_DETAILS_RELEASE_REASON
+        causation = _event_detail_causation(
+            released_reason=EVENT_REQUIRED_DETAILS_REASON,
+            quarantine_transition_id=int(hold["transition_id"]),
+            became_present=(
+                list(_EVENT_REQUIRED_DETAIL_FIELDS) if became_present is None else became_present
+            ),
+        )
+    await session.execute(text(_TRANSITION_FEATURE_STATE_SQL), {
+        "feature_id": feature_id,
+        "lifecycle_state": current["lifecycle_state"],
+        "publication_state": current["publication_state"],
+        "quality_state": target, "expected_row_revision": revision,
+        "state_context": _provider_state_context(
+            provider_dataset_id=record_state.provider_dataset_id,
+            reason_code=reason, source_membership=membership, causation_ref=causation,
+        ),
+    })
+    return True
+
+
 async def _repair_current_provider_projection(
     session: AsyncSession, bundle: FeatureBundle, *,
     feature_id: str, record_state: _SourceRecordUpsertState,
 ) -> bool:
-    """현재 primary의 분류 base만 수렴시키고 유효하지 않은 행사를 단방향 격리한다.
+    """현재 primary의 분류 base를 수렴시키고 행사 필수 정보 격리를 양방향으로 맞춘다.
 
     호출자는 source upsert와 link write의 잠금을 유지한다. 동일 head 재수집에서도
     원문/hash/관측 증거를 위조하지 않고 field-patch procedure를 거친다.
     다른 provider의 base, lifecycle/publication, 주소/상세는 재투영하지 않는다.
+    행사 품질은 :func:`_reconcile_event_required_details_quality`가 맡는다.
     """
     scope = (bundle.source_record.provider, bundle.source_record.dataset_key)
-    if scope not in _CATEGORY_REPROJECTION_SCOPES:
+    category_scope = scope in _CATEGORY_REPROJECTION_SCOPES
+    event_scope = scope in _EVENT_QUALITY_SCOPES and bundle.feature.kind.value == "event"
+    if not (category_scope or event_scope):
         return False
     if not await _source_record_is_current_head(session, record_state):
         return False
@@ -5216,29 +5387,31 @@ async def _repair_current_provider_projection(
     if current is None or current["lifecycle_state"] != "active":
         return False
     revision = int(current["row_revision"])
-    desired = {
-        "core.category": bundle.feature.category,
-        "core.marker_icon": bundle.feature.marker_icon,
-    }
-    base = (await session.execute(text("""
-        SELECT field_path, provider_dataset_id, source_entity_key, value_json
-        FROM feature.feature_base_field_values
-        WHERE feature_id = CAST(:id AS uuid) AND field_path = ANY(CAST(:paths AS text[]))
-        ORDER BY field_path
-    """), {"id": feature_id, "paths": list(desired)})).mappings().all()
-    owns_base = len(base) == len(desired) and all(
-        row["provider_dataset_id"] == record_state.provider_dataset_id
-        and row["source_entity_key"] == record_state.source_entity_key
-        for row in base
-    )
-    changed = {
-        str(row["field_path"]): desired[str(row["field_path"])]
-        for row in base if row["value_json"] != desired[str(row["field_path"])]
-    } if owns_base else {}
     membership = _ProviderSourceMembership(
         source_entity_key=record_state.source_entity_key,
         source_record_key=record_state.source_record_key,
     )
+    changed: dict[str, Any] = {}
+    if category_scope:
+        desired = {
+            "core.category": bundle.feature.category,
+            "core.marker_icon": bundle.feature.marker_icon,
+        }
+        base = (await session.execute(text("""
+            SELECT field_path, provider_dataset_id, source_entity_key, value_json
+            FROM feature.feature_base_field_values
+            WHERE feature_id = CAST(:id AS uuid) AND field_path = ANY(CAST(:paths AS text[]))
+            ORDER BY field_path
+        """), {"id": feature_id, "paths": list(desired)})).mappings().all()
+        owns_base = len(base) == len(desired) and all(
+            row["provider_dataset_id"] == record_state.provider_dataset_id
+            and row["source_entity_key"] == record_state.source_entity_key
+            for row in base
+        )
+        changed = {
+            str(row["field_path"]): desired[str(row["field_path"])]
+            for row in base if row["value_json"] != desired[str(row["field_path"])]
+        } if owns_base else {}
     if changed:
         revision = (
             await _apply_provider_field_values(
@@ -5248,34 +5421,11 @@ async def _repair_current_provider_projection(
                 values=json.dumps(changed, ensure_ascii=False), geometry_wkt="{}",
             )
         ).row_revision
-    quarantined = False
-    if (
-        scope in _EVENT_QUALITY_SCOPES and bundle.feature.kind.value == "event"
-        and current["quality_state"] == "valid"
-    ):
-        # provider DTO보다 관리자 override가 반영된 최종 표시 정보를 검사한다.
-        event = (await session.execute(text("""
-            SELECT starts_on, ends_on, venue_name FROM feature.feature_events
-            WHERE feature_id = CAST(:id AS uuid)
-        """), {"id": feature_id})).mappings().one_or_none()
-        incomplete = event is None or (
-            event["starts_on"] is None or event["ends_on"] is None
-            or not (event["venue_name"] or "").strip()
-        )
-        if incomplete:
-            await session.execute(text(_TRANSITION_FEATURE_STATE_SQL), {
-                "feature_id": feature_id,
-                "lifecycle_state": current["lifecycle_state"],
-                "publication_state": current["publication_state"],
-                "quality_state": "quarantined", "expected_row_revision": revision,
-                "state_context": _provider_state_context(
-                    provider_dataset_id=record_state.provider_dataset_id,
-                    reason_code="provider_event_required_details_v1",
-                    source_membership=membership,
-                ),
-            })
-            quarantined = True
-    return bool(changed) or quarantined
+    quality_changed = event_scope and await _reconcile_event_required_details_quality(
+        session, feature_id=feature_id, current=current, revision=revision,
+        record_state=record_state, membership=membership,
+    )
+    return bool(changed) or quality_changed
 
 
 async def load_bundle(
