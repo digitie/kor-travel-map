@@ -12,6 +12,23 @@
   watermark(PK 범위)·생성/재격리 분리·축제 신규 격리 사전 수로. 확인: WSL 통합 424 + 신규 8, ruff·mypy --strict·lint-imports.
   로컬 Docker `docker0` bridge가 사라져 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구.
 
+## 2026-12-04 — prod 공개 키 0행은 의도된 상태: service token 전용으로 문서화
+
+- 소유자 결정(2026-12-04): prod `ops.public_api_keys`가 빈 것은 의도다. 공개 read는 지금 service token뿐이고(PinVi service token,
+  admin UI trusted proxy, Map 공개 키 env를 가진 prod 컨테이너 없음), 공개 키는 외부 소비자가 생길 때 발급한다. 빈 표 ⇒
+  `X-Kor-Travel-Map-Api-Key` 401은 ADR-060 fail-closed 그대로다.
+- 근거(읽기 전용, 같은 날): 2026-09-29 공용 instance 이전(ADR-103) 뒤 행이 생긴 적이 없다 — `n_tup_ins`·`n_tup_del` 0,
+  `relfilenode = oid`. 2026-08-05 H42 때와 같은 모양(새 DB에 키가 따라오지 않음).
+- 문서: `integration-map.md` §3에 현황·발급 방법(admin proxy로 감사 남기고 원문은 Manager root `.env`)·401 의미. 체크리스트에
+  "active 공개 키 세기, 소비자가 있으면 재발급"을 더함 — DB 이전(`architecture/map-db-on-shared-postgres-instance.md`),
+  재생성(`architecture/feature-db-initialization.md` §16, `runbooks/c7-prod-live-e2e.md` rebuild), 복원(`backup-restore.md`).
+  코드·OpenAPI 변경 없음.
+
+## 2026-12-04 — KNPS 대피소 적재 상태 확인: 원천 형식 오류는 이미 해소(브랜치 `docs/knps-shelters-closeout`)
+
+- prod 읽기 전용: `knps_shelters` source entity 22 live, feature 22 active·published·valid(`03080100`·`shelter`), 월간 schedule
+  RUNNING, 2026-12-03 tick done(drift guard 핀 `7bf5a3f` 포함 이미지). 코드 결함 없음 — tasks 제목이 낡았다. 남은 것은 PinVi UI 확인.
+
 ## 2026-12-04 — ADR-114 accepted(범위는 ADR-135로 축소)·T-STATE 원장 재작성(브랜치 `docs/adr114-accepted-scope`)
 
 - 소유자 승인(결정 메모 1~2단계, 옵션 B): ADR-135는 ADR-114를 뒤엎지 않고 깊은 상세의 중계만 떼어 냈다. ADR-114 상태를
@@ -28,6 +45,7 @@
   0건, PG 열람 2건, PinVi 참조 3곳, Map 편집 자산 0, PG 적재 주 1회 약 75분 전량 재기록 → **B-1 권고, 소유자 결정 대기**.
 - 크기 상한(§8): acceptance는 `T-STATE-01`·`02`와 닫힌 `T-CWRITE-02`·`03` 절을 도구(`archive_task_ledger_section.py`, 검산 통과)로
   아카이브했다(journal 분리는 main #1623이 먼저 했다).
+
 ## 2026-12-04 — ADR-134 선택자 PR-1 배포 확인 3종과 게이트 판정(`T-MATCH-SELECTORS-PR1` 닫음)
 
 - 배포 쌍 map `36bfd323`·pinvi `ab67456f`에 #1593·PinVi #833·#834. 읽기 전용 GET(소유자 승인, service token):
