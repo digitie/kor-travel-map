@@ -1,7 +1,15 @@
-## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot` — 머지 금지, 리뷰 2인 대기)
+## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot`, PR #1620 — 머지 금지, 리뷰 2인 대기)
 
 - apply의 빈·판정 급감 snapshot 거부(override = run tag `kor_travel_map.allow_snapshot_shrink=true`)와 F1 면제 경계 시계 맞춤.
   journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지(그때 `T-F1-THEME-EMPTY-SNAPSHOT`을 닫는다) → n150 배포.
+
+## 2026-12-04 — T-ADR117-RETIRE 마감(브랜치 `docs/t-adr117-retire-close`, #1609 위)
+
+- prod head 468에서 퇴역 표·index·함수 부재와 적재 초록을 읽기 전용으로 확인해 마감했다. 다음: #1609 → CI → 소유자 머지.
+
+## 2026-12-04 — T-PG18-CI 마감(브랜치 `docs/t-pg18-ci-close`)
+
+- main CI의 pg18 lane이 head 468에서 초록이라 acceptance 마지막 칸을 닫았다. journal 같은 날. 다음: CI → 소유자 머지.
 
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 

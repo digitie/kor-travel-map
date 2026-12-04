@@ -1,13 +1,22 @@
-## 2026-12-04 — MCST 붙임 apply 빈·급감 snapshot 손실 가드 + F1 면제 경계 시계(T-F1-THEME-EMPTY-SNAPSHOT, 브랜치 `fix/theme-attach-empty-snapshot`)
+## 2026-12-04 — MCST 붙임 빈·급감 snapshot 손실 가드 + F1 경계 시계(T-F1-THEME-EMPTY-SNAPSHOT, PR #1620)
 
-- 증상(#1591 리뷰 N2): link 20개 미만 dataset은 빈 snapshot이 `_loses_too_much`를 통과해 판정·link를 다 지웠고, F1 면제 경계(판정
-  최신 `decided_at`)가 `-infinity`가 되어 옛 ambiguous·unresolved·부재 entity가 F1 ERROR로 batch 게이트를 막았다.
-- 수정: apply가 **빈** snapshot이면 지울 판정·link가 하나라도 있을 때 개수와 무관하게 거부, 판정도 link와 같은 급감 규칙(20개
-  이상·절반 초과). 거부는 rollback·재시도 없는 dataset 실패. override는 ADR-130 run tag `kor_travel_map.allow_snapshot_shrink=true`.
-- 시계: `last_seen_at`은 앱 시계(`imported_at`), `decided_at`은 DB `now()`(transaction 시작)라 bundle이 그 뒤에 만들어지거나 앱
-  시계가 앞서면 방금 본 entity가 면제를 잃었다(시험이 실제로 재현). `decided_at = GREATEST(now(), snapshot entity 최대 last_seen_at)`.
-- 시험: unit 가드 판정 7, dagster(override tag 전달·거부 재시도 없음), 통합(link 1개 dataset 빈 snapshot → 판정 남고 F1 0,
-  override는 지움, 판정 급감 거부, 앱 시계 1시간 앞에서도 F1 0). 변이(빈 규칙·시계 되돌림)에서 새 시험 빨강 확인.
+- apply가 빈 snapshot(지울 판정·link가 있으면 개수 무관)·판정 급감을 거부(재시도 없음, override = run tag
+  `kor_travel_map.allow_snapshot_shrink=true`). `decided_at = GREATEST(now(), snapshot 최대 last_seen_at)` — `last_seen_at`은
+  앱 시계라 면제를 잃었다(시험 재현). 시험·변이 근거는 PR 본문.
+
+## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
+
+- 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
+- prod 읽기 전용(08:5x KST, Map 핀 `36bfd323`, API 컨테이너 자신의 DSN, SELECT만): PG 18.6·head 468, 435 `_TABLES` 10·
+  `_INDEXES` 3·`ops.lock_single_feature_writer_protocol` 모두 부재(`lock_scoped_feature_write_protocol`은 보존 루틴),
+  api·code-server에 `*_SNAPSHOT_ENABLED` env 없음, 10-28 뒤 `provider_feature_load_run` done 333건(마지막 12-03 22:49Z).
+- 재적용 축: 부재는 435가 체인에 있어 새 DB에서도 다시 성립한다. 적재 건수는 이 배포 generation 실측이다.
+
+## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
+
+- #1431(2026-10-28) 뒤 더해진 migration 436~468이 PG16 가정을 새로 들였는지 확인했다. main `8d34cce`의 CI run
+  47134600782에서 `pytest integration (PostGIS, pg18)`(빈 DB → `alembic upgrade head` 468)이 초록이고 직전 main run 5개도
+  초록이다. 고칠 것이 없어 acceptance 남은 한 칸을 닫고 `tasks-done.md`로 옮겼다. prod는 PG 18.6·head 468(읽기 전용 확인).
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
