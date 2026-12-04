@@ -426,7 +426,8 @@ class KorTravelMapSettings(BaseSettings):
             "남은 예산으로 줄인다. 기본 1시간은 실측 최장 보유(등산로 대량 은퇴 run 약 33분, "
             "ADR-128)를 덮는다. 단건 대기보다 작으면 다시 열지 않는다(종전 동작). 큐 경로처럼 "
             "바깥 transaction에 결합된 client는 rollback이 바깥까지 되감으므로 다시 열지 않는다. "
-            "상한 4시간 — Dagster run 상한 6시간 안. "
+            "상한 4시간. run 상한은 job마다 다르므로(durunubi 3,600초, 대형 bulk 6시간) Dagster "
+            "적재 경로는 이 예산을 run 상한 − 600초 안으로 다시 깎는다. "
             "env ``KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS``."
         ),
     )

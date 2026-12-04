@@ -186,7 +186,10 @@ executor의 원자성(scope 결과와 적재를 한 commit에) 설계를 바꾸�
    표식을 남긴다(`armed_lock_wait_expired`). 그 문장은 그 transaction의 첫 P EX/fence 획득이고 실패한 transaction은 전부
    rollback되므로 다시 열어도 같은 입력을 처음부터 쓴다. 행 잠금 55P03·statement 취소·검증·제약 위반은 종전처럼 한 번이다.
 3. **얼마나.** 총 예산 `feature_load_curation_lock_wait_total_seconds`(기본 3,600초, env
-   `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS`, 상한 4시간 — run 상한 6시간 안). 시도마다 단건 대기
+   `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS`, 상한 4시간). run 상한은 job마다 다르다(durunubi
+   3,600초, MOIS chunk run은 마지막 chunk 여유 1,800초, 대형 bulk 6시간) — Dagster 적재(`run_tracked_feature_asset`)는
+   run 경계(`feature_load_run_scope`)로 총 예산·각 대기를 run 상한 − 600초 앞으로 깎아, 늦은 적재가 run monitor의
+   강제 FAILURE가 아니라 예산 소진(55P03)으로 끝나게 한다(tag가 없으면 깎지 않는다). 시도마다 단건 대기
    (`…_LOCK_WAIT_SECONDS`, 기본 900초)를 쓰고 마지막 대기는 남은 예산으로 줄인다. 시도 사이 backoff는 5초부터 두 배·천장
    60초·0.5~1배 jitter — 줄 선 적재들이 같은 순간에 다시 줄을 서지 않고, 그 틈에 API 단건 writer(5초)·root 완결이 들어간다.
    남은 예산이 30초(Dagster 엔진 `lock_timeout`) 미만이면 다시 열지 않는다 — 무장은 늘리기만 하므로 엔진 값보다 짧은
@@ -198,6 +201,9 @@ executor의 원자성(scope 결과와 적재를 한 commit에) 설계를 바꾸�
 4. **다시 열지 않는 곳.** 바깥 transaction에 결합된 client(큐 경로 — rollback이 executor transaction까지 되감는다, 결정 4)는
    종전처럼 한 번이다. 대기를 끈 설정(`0`)은 무장도 표식도 없다. 예산이 단건 대기보다 작으면 첫 시도만 한다(종전 동작).
 5. **관측.** 다시 열 때마다·예산을 다 쓸 때 WARNING, 다시 연 뒤 성공하면 시도 수·다시 연 횟수·경과를 INFO 로그로 남긴다.
+   client logger(`kortravelmap.client`·`kortravelmap.infra.lock_wait`)는 Manager `dagster.yaml`
+   `managed_python_loggers`에 없어 Dagster event log에 닿지 않으므로, 같은 사건을 run 경계의 `context.log`로도 싣는다
+   (Manager logger 추가는 후속 `T-DAGSTER-CLIENT-LOGGERS`).
    스트리밍 경로의 요약 로그에는 "쓰기 시도" 수가 있고, "fence 대기"는 받기 끝부터 재므로 앞선 시도와 backoff까지 든다.
 
 결과: 33분 보유 뒤에 줄 선 적재는 예산(1시간) 안에서 잡고 끝난다 — 받기를 다시 하지 않는다. 예산을 넘는 줄(큰 적재 여럿이

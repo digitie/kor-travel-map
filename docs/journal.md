@@ -2,6 +2,10 @@
 
 - 등산로 33분 보유 뒤 900초 대기가 55P03 → retry가 받기부터 다시 하던 것. 무장 대기의 55P03만 표식을 남기고 받아 둔
   입력으로 쓰기 transaction을 다시 연다(총 예산 기본 3,600초). 근거·대안 비교는 설계 개정 2026-12-04, 검사는 PR 본문.
+- 리뷰 반영(정확성·운영 APPROVE): 다시 열기 바닥 30초(엔진 상한 — 그보다 짧은 대기는 예산을 넘긴다), 다시 연 횟수 INFO,
+  FIFO 공정성 상실·호출 단위 예산 문서화, run 경계(`feature_load_run_scope`)로 예산을 run 상한 − 600초 안으로 깎고 사건을
+  `context.log`로도 싣는다. prod 사실: 55P03 실패 19건은 모두 10-22, #1348 뒤 0건. 첫 ADR-128 대량 은퇴 run 전에 배포한다.
+  후속 `T-DAGSTER-CLIENT-LOGGERS`(Manager logger).
 ## 2026-12-04 — prod 공개 키 0행은 의도된 상태: service token 전용으로 문서화
 
 - 소유자 결정(2026-12-04): prod `ops.public_api_keys`가 빈 것은 의도다. 공개 read는 지금 service token뿐이고(PinVi service token,

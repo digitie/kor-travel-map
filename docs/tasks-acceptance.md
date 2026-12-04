@@ -1996,6 +1996,11 @@ run이 호출마다 10 s를 소모한다. 규모 S.
 - 닫기: 3안 머지·배포 뒤 1주 Dagster 적재 FAILURE 중 fence 대기(55P03 `feature-curation-write`) 원인 집계를 journal에 남긴다
   (2026-12-01 journal의 조건).
 
+## T-DAGSTER-CLIENT-LOGGERS
+
+- [ ] Manager의 Map Dagster `dagster.yaml` `python_logs.managed_python_loggers`에 `kortravelmap.client`·`kortravelmap.infra`
+  (필요한 최소 하위)가 들어가 배포됐고, 적재 run 하나의 event log에서 client WARNING(예: 잠금 대기 실패)이 보임을 확인했다.
+
 ## T-STATE-01
 
 닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-state-01.md](archive/tasks-acceptance-t-state-01.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).

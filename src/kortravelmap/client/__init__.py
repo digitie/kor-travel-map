@@ -40,12 +40,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from time import monotonic
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, TypeVar
 
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
@@ -461,6 +462,51 @@ _FEATURE_LOAD_REOPEN_BACKOFF_MAX_SECONDS: Final[float] = 60.0
 #: 최대 (엔진 값 − 30초)만큼 예산을 넘을 수 있다.
 _FEATURE_LOAD_REOPEN_MIN_WAIT_MS: Final[int] = 30_000
 
+
+class FeatureLoadRunLog(Protocol):
+    """run 로그 sink — Dagster ``context.log``처럼 완성된 문장 하나를 받는다."""
+
+    def info(self, msg: str) -> Any: ...
+
+    def warning(self, msg: str) -> Any: ...
+
+
+@dataclass(frozen=True)
+class FeatureLoadRunScope:
+    """적재를 부르는 run의 경계 — fence 대기 예산을 run 상한 안에 묶고 그 사건을 run 로그에 남긴다.
+
+    ``deadline``은 :func:`time.monotonic` 기준 시각이다(run 상한에서 꼬리를 뺀 값). 있으면
+    :meth:`AsyncKorTravelMapClient._run_feature_load_write`의 총 예산·각 대기가 그 앞에서 끝난다 —
+    fence 줄에서 run 상한을 넘겨 Dagster run monitor의 강제 FAILURE로 끝나지 않고, 예산 소진(55P03)
+    으로 끝난다. ``log``는 다시 열기 사건을 run 이벤트 로그에도 싣는다(이 모듈의 Python logger는
+    Dagster ``managed_python_loggers``에 없어 event log에 닿지 않는다).
+    """
+
+    deadline: float | None = None
+    log: FeatureLoadRunLog | None = None
+
+
+_FEATURE_LOAD_RUN_SCOPE: ContextVar[FeatureLoadRunScope | None] = ContextVar(
+    "kortravelmap_feature_load_run_scope", default=None
+)
+
+
+@contextmanager
+def feature_load_run_scope(scope: FeatureLoadRunScope) -> Iterator[None]:
+    """이 문맥(같은 task와 그 자식 task)의 적재 호출에 ``scope``를 건다."""
+    token = _FEATURE_LOAD_RUN_SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        _FEATURE_LOAD_RUN_SCOPE.reset(token)
+
+
+def _emit_feature_load_event(level: Literal["info", "warning"], msg: str, *args: object) -> None:
+    getattr(_LOG, level)(msg, *args)
+    scope = _FEATURE_LOAD_RUN_SCOPE.get()
+    if scope is not None and scope.log is not None:
+        getattr(scope.log, level)(msg % args)
+
 #: 큐 요청 상태 전이 뒤 후처리(relay ``failed``·target 실패 시각·import job event) 전체의 마감(초).
 #: 호출자가 더 이른 마감을 걸었으면 그쪽을 지킨다 — failure sensor는 상태 전이와 후처리를 함께
 #: ADR-112 run-status 예산(20초) 안에 묶는다(:func:`~kortravelmap.infra.transaction_limits.
@@ -476,6 +522,9 @@ _FEATURE_UPDATE_FOLLOWUP_RETRY_DELAY_SECONDS: Final[float] = 1.0
 
 __all__ = [
     "AsyncKorTravelMapClient",
+    "FeatureLoadRunLog",
+    "FeatureLoadRunScope",
+    "feature_load_run_scope",
     "BatchDagRunResult",
     "CacheTargetSnapshotGcDrainResult",
     "DEDUP_REGRESSION_METADATA_LIMIT",
@@ -867,10 +916,18 @@ class AsyncKorTravelMapClient:
         빠져 API 단건 writer에게 틈을 준다). 예산은 **호출 하나**마다다 — MOIS
         chunk 적재처럼 한 run이 여러 번 부르면(권위 완료도) 호출마다 새 예산을
         받는다. 다시 연 횟수는 성공 시 INFO, 시도마다 WARNING 로그로 남는다.
+
+        run 경계(:func:`feature_load_run_scope`)가 있으면 총 예산과 각 대기를 그 ``deadline`` 앞으로
+        깎고, 로그를 run 로그에도 싣는다.
         """
-        budget_ms = self._feature_load_lock_total_wait_ms
         began = monotonic()
+        scope = _FEATURE_LOAD_RUN_SCOPE.get()
+        budget_ms = self._feature_load_lock_total_wait_ms
         wait_ms = self._feature_load_lock_wait_ms
+        if scope is not None and scope.deadline is not None:
+            run_remaining_ms = max(0, int(1000 * (scope.deadline - began)))
+            budget_ms = min(budget_ms, run_remaining_ms)
+            wait_ms = min(wait_ms, run_remaining_ms)
         attempt = 1
         while True:
             opened: AsyncSession | None = None
@@ -881,7 +938,8 @@ class AsyncKorTravelMapClient:
                     opened = session
                     result = await write(session)
                 if attempt > 1:
-                    _LOG.info(
+                    _emit_feature_load_event(
+                        "info",
                         "feature-curation-write fence를 %d번째 시도에서 잡아 적재했다"
                         "(다시 연 횟수 %d, fence 줄 경과 %.0f초)",
                         attempt,
@@ -902,14 +960,16 @@ class AsyncKorTravelMapClient:
                 ) * random.uniform(0.5, 1.0)
                 remaining_ms = budget_ms - int(1000 * (monotonic() - began + pause))
                 if remaining_ms < _FEATURE_LOAD_REOPEN_MIN_WAIT_MS:
-                    _LOG.warning(
+                    _emit_feature_load_event(
+                        "warning",
                         "feature-curation-write fence 줄 예산 %d초를 %d번 시도로 다 썼다 — "
                         "실패로 끝낸다",
                         budget_ms // 1000,
                         attempt,
                     )
                     raise
-                _LOG.warning(
+                _emit_feature_load_event(
+                    "warning",
                     "feature-curation-write fence를 %d번째 시도에서 못 잡았다 — %.1f초 쉬고 "
                     "받아 둔 입력으로 쓰기 transaction을 다시 연다(남은 예산 %.0f초)",
                     attempt,

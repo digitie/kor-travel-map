@@ -164,6 +164,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   둔 입력으로 쓰기만 다시 연다, 총 예산 1시간 — 등산로 33분 보유 대응)은 브랜치 `fix/load-lock-wait-queue`. 해제 조건은 acceptance
   §T-LOAD-LOCK-WAIT. 큐 경로 executor transaction의 받는 동안 `idle in transaction`은 남는다(ADR-113 결정 4).
 
+- [ ] T-DAGSTER-CLIENT-LOGGERS — **Manager `dagster.yaml` `managed_python_loggers`에 `kortravelmap.client`·`kortravelmap.infra` 추가**
+
+  Map client·infra의 Python 로그(fence 다시 열기·잠금 대기 실패 등)가 Dagster event log에 닿지 않는다. 다시 열기 사건은
+  #1611이 `context.log`로도 싣지만 그 밖의 client 로그는 컨테이너 stdout뿐이다. Manager 저장소 변경. 해제 조건은 acceptance.
+
 - [ ] T-HERITAGE-ENRICH — **국가유산 Feature 보강: 누락 기록·설명·운영 정보·도로명 주소**
 
   안동 하회마을(국가민속문화유산) 기록이 없다. 국가유산 Feature에 설명·운영시간·요금·이미지·전화가 비어 있고 영월 고씨굴은

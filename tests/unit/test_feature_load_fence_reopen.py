@@ -299,3 +299,60 @@ async def test_a_remaining_budget_below_the_engine_timeout_is_not_reopened(clock
         await client._run_feature_load_write(write)  # noqa: SLF001
     # 920 − 900 − 5(backoff) = 15초 < 30초 바닥.
     assert write.attempts == 1
+
+
+class _RunLog:
+    def __init__(self) -> None:
+        self.lines: list[tuple[str, str]] = []
+
+    def info(self, msg: str) -> None:
+        self.lines.append(("info", msg))
+
+    def warning(self, msg: str) -> None:
+        self.lines.append(("warning", msg))
+
+
+@pytest.mark.asyncio
+async def test_a_run_deadline_clamps_the_budget_and_the_wait(clock: _Clock) -> None:
+    """run 상한 − 꼬리 앞에서 fence 줄을 끝낸다 — run monitor의 강제 FAILURE가 아니라 55P03."""
+    from kortravelmap.client import FeatureLoadRunScope, feature_load_run_scope
+
+    client = _client(wait_seconds=900, total_seconds=3_600)
+    write = _FenceQueue(clock, blocked=99)
+    run_log = _RunLog()
+    with (
+        feature_load_run_scope(FeatureLoadRunScope(deadline=clock.now + 1_000, log=run_log)),
+        pytest.raises(DBAPIError),
+    ):
+        await client._run_feature_load_write(write)  # noqa: SLF001
+    # 900 → (5) → 남은 95초 → 둘째 대기 95초 → 예산 끝(1000초).
+    assert write.armed_waits == [900_000, 95_000]
+    assert clock.now - 1_000.0 <= 1_000.0
+    levels = [level for level, _ in run_log.lines]
+    assert levels == ["warning", "warning"]  # 다시 열기 1번 + 예산 소진 1번이 run 로그에도 간다
+    assert "2번 시도" in run_log.lines[-1][1]
+
+
+@pytest.mark.asyncio
+async def test_a_passed_run_deadline_still_runs_once_with_the_engine_timeout(clock: _Clock) -> None:
+    from kortravelmap.client import FeatureLoadRunScope, feature_load_run_scope
+
+    client = _client()
+    write = _FenceQueue(clock, blocked=0)
+    with feature_load_run_scope(FeatureLoadRunScope(deadline=clock.now - 10)):
+        assert await client._run_feature_load_write(write) == "written"  # noqa: SLF001
+    assert write.armed_waits == [0]  # 무장하지 않는다 — 엔진 상한 그대로
+
+
+@pytest.mark.asyncio
+async def test_a_successful_reopen_reports_its_attempts_to_the_run_log(clock: _Clock) -> None:
+    from kortravelmap.client import FeatureLoadRunScope, feature_load_run_scope
+
+    client = _client()
+    write = _FenceQueue(clock, blocked=1)
+    run_log = _RunLog()
+    with feature_load_run_scope(FeatureLoadRunScope(log=run_log)):
+        await client._run_feature_load_write(write)  # noqa: SLF001
+    assert [level for level, _ in run_log.lines] == ["warning", "info"]
+    assert "2번째 시도" in run_log.lines[-1][1]
+    assert "다시 연 횟수 1" in run_log.lines[-1][1]
