@@ -141,8 +141,9 @@ def _raise_for_status_sanitized(resp: httpx.Response) -> None:
         status = exc.response.status_code
         sanitized = GeoRequestError(
             f"kor-travel-geo 호출 실패: {status} {exc.response.reason_phrase}",
-            # 5xx는 geo가 지금 답하지 못한 것이다(504 게이트웨이 시간 초과 등) — 4xx와 다르다.
-            upstream_unavailable=status >= 500,
+            # 5xx·408·429는 geo가 지금 답하지 못한 것이다(504 게이트웨이 시간 초과·부하 차단) —
+            # 다른 4xx는 다시 보내도 같다.
+            upstream_unavailable=status >= 500 or status in (408, 429),
         )
     # except 블록 **밖에서** 던진다. 안에서 던지면 ``from None``으로도 ``__context__``에
     # 원본(=key가 든 URL 문자열)이 남아, ``__context__``를 따라가는 로거·리포터로 샌다.
@@ -1709,8 +1710,14 @@ class KorTravelGeoRestClient:
             ):
                 sanitized = _TransientGeoRequestError(message, reason=reason)
             else:
-                # ConnectTimeout 등 — 다시 보내지는 않지만 geo가 지금 닿지 않는 것이다.
-                sanitized = GeoRequestError(message, upstream_unavailable=True)
+                # ConnectTimeout·PoolTimeout 등 시간 초과·망 오류는 다시 보내지는 않지만 geo가 지금
+                # 닿지 않는 것이다. URL·프록시·프로토콜·디코딩 오류는 설정 결함이라 거짓이다.
+                sanitized = GeoRequestError(
+                    message,
+                    upstream_unavailable=isinstance(
+                        exc, (_httpx.TimeoutException, _httpx.NetworkError)
+                    ),
+                )
         # 왕복 하나가 끝났다 — 적재 멈춤 감시의 진척 신호(소켓 I/O는 ``rchar``에 안 잡힌다).
         activity.mark()
         # except 블록 **밖**에서 던지므로 키가 든 원본 예외의 ``__context__``가 생기지 않는다.

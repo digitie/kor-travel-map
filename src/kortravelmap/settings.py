@@ -689,8 +689,9 @@ class KorTravelMapSettings(BaseSettings):
             "레저 → MICE → 쇼핑 → 관광식당 → 대량 식음, "
             "``providers.mois.MOIS_SLUG_LOAD_GROUPS``)보다 **먼저** 걸을 업종(PROMOTED "
             "슬러그). 적힌 순서대로 맨 앞에 서고 나머지는 기본 순서다. 업종을 고르지는 않는다 "
-            "— 선택은 run_config ``service_slugs``다. 이름은 plan을 만들 때 검증한다(오타면 "
-            "run이 시작 전에 실패한다). 기본 빈 값은 기본 순서다. "
+            "— 선택은 run_config ``service_slugs``다. 이름·중복·숙박 흡수 순서(lodgings → "
+            "tourist_accommodations → tourism_businesses, 호텔 안 시설은 그 뒤)는 MOIS plan을 만들 "
+            "때 검증한다(어기면 run이 적재 전에 실패한다). 기본 빈 값은 기본 순서다. "
             "env ``KOR_TRAVEL_MAP_MOIS_LOAD_PRIORITY_SLUGS``(JSON 배열)."
         ),
     )
@@ -698,12 +699,10 @@ class KorTravelMapSettings(BaseSettings):
     @field_validator("mois_load_priority_slugs")
     @classmethod
     def _validate_mois_priority_slugs(cls, slugs: tuple[str, ...]) -> tuple[str, ...]:
-        cleaned = tuple(slug.strip() for slug in slugs)
-        if any(not slug for slug in cleaned):
-            raise ValueError("MOIS 적재 우선 업종에 빈 이름이 있다.")
-        if len(set(cleaned)) != len(cleaned):
-            raise ValueError("MOIS 적재 우선 업종에 중복이 있다.")
-        return cleaned
+        # 공백만 걷는다. 이름·중복·숙박 흡수 순서 검사는 ``providers.mois.order_service_slugs``
+        # 한 곳에서 MOIS plan을 만들 때 한다 — settings는 API·CLI에서도 만들어지므로 MOIS 값 하나가
+        # 다른 프로세스를 멈추게 하지 않는다.
+        return tuple(slug.strip() for slug in slugs)
 
     mois_load_run_budget_seconds: int = Field(
         default=14_400,

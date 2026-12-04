@@ -1865,6 +1865,39 @@ def test_rest_client_gives_up_after_bounded_attempts() -> None:
     assert len(calls) == 3
 
 
+@pytest.mark.parametrize(
+    ("status", "unavailable"), [(429, True), (408, True), (422, False), (404, False)]
+)
+def test_rest_client_status_classifies_upstream_unavailable(
+    status: int, unavailable: bool
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"detail": "x"})
+
+    async def _run() -> None:
+        async with _mock_client(handler) as http:
+            with pytest.raises(GeoRequestError) as caught:
+                await _geo_client(http).regions_within_radius(lon=126.978, lat=37.5665)
+            assert caught.value.upstream_unavailable is unavailable
+
+    asyncio.run(_run())
+
+
+def test_rest_client_setup_transport_error_is_not_upstream_unavailable() -> None:
+    """URL·프로토콜 같은 설정 결함은 geo 정지로 이어 달려도 같은 실패다."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.UnsupportedProtocol("bad scheme")
+
+    async def _run() -> None:
+        async with _mock_client(handler) as http:
+            with pytest.raises(GeoRequestError) as caught:
+                await _geo_client(http).regions_within_radius(lon=126.978, lat=37.5665)
+            assert not caught.value.upstream_unavailable
+
+    asyncio.run(_run())
+
+
 def test_rest_client_client_error_is_not_upstream_unavailable() -> None:
     """4xx는 다시 보내도 같다 — geo 정지로 이어 달리면 같은 실패를 되풀이한다."""
 

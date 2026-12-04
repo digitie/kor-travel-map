@@ -22,7 +22,8 @@ run_config로 다음 run을 띄운다. 모든 선택 업종을 끝까지 본 run
 
 **geo가 답하지 못하면(transport 실패·5xx·장애 probe 실패) 그 chunk를 commit하지 않고 멈춘다.**
 run은 ``geo_unavailable`` tag를 남기고 붉게 끝나며(재시도 없음), 이어 달리기 sensor가 잠시
-(:data:`GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS`) 뒤 같은 run_config로 잇는다 — 전진 없는 연속
+(:data:`GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS`) 뒤 같은 run_config로 잇는다 — 멈춘 자리가
+나아가지 않은 연속
 geo 정지가 :data:`GEO_UNAVAILABLE_RETRY_LIMIT`번이면 사람에게 넘긴다. 2026-12-02 운영 사슬이
 geo 504 한 번(step 재시도도 같은 504)으로 FAILURE가 되어 이틀 동안 멈춘 것을 고친다.
 
@@ -118,8 +119,22 @@ MOIS_LOAD_OUTCOME_BUDGET_EXHAUSTED: Final[str] = "budget_exhausted"
 MOIS_LOAD_OUTCOME_GEO_UNAVAILABLE: Final[str] = "geo_unavailable"
 """geo가 답하지 못해 chunk 하나를 commit하지 않고 멈춘 run. run 상태는 FAILURE다(붉게 보인다)."""
 
+MOIS_LOAD_OUTCOME_RUNNING: Final[str] = "running"
+"""적재 loop가 시작할 때 쓰는 outcome. 이전 시도(step 재시도)의 결과 tag가 남지 않게 덮는다."""
+
 MOIS_LOAD_GEO_RETRY_STREAK_TAG: Final[str] = "kor_travel_map.mois_load.geo_retry_streak"
 """geo 정지 뒤 이어 달린 run에 붙는 연속 횟수(1부터). 전진한 run 뒤에는 다시 1이다."""
+
+MOIS_LOAD_RECORDS_SEEN_TAG: Final[str] = "kor_travel_map.mois_load.records_seen"
+"""이번 run이 stream에서 지나간 행 수 = 멈춘 자리. geo 정지 이어 달리기의 "전진" 판정 입력이다."""
+
+MOIS_LOAD_GEO_RETRY_POSITION_TAG: Final[str] = "kor_travel_map.mois_load.geo_retry_position"
+"""geo 정지 뒤 이어 달린 run에 붙는, 직전 geo 정지 run이 멈춘 자리(``records_seen``).
+
+전진은 "변환한 행 수"가 아니라 **멈춘 자리**로 잰다 — 변환됐지만 저장되지 않는 행(drop 모드 무효·
+빈 답, geo 정지 run은 표식도 안 쓴다)은 매 run 다시 변환되므로 그것을 전진으로 세면 상한이 영원히
+닿지 않는다(적대 리뷰 MED).
+"""
 
 GEO_UNAVAILABLE_RETRY_LIMIT: Final[int] = 6
 """전진 없이 연속된 geo 정지 이어 달리기의 상한. 넘으면 sensor가 멈추고 사람이 본다.
@@ -581,6 +596,13 @@ async def load_mois_license_records_chunked(
     # 멈추면 한 달짜리 정체가 된다(적대 리뷰 MED-1) — 남은 시간을 tag로 남긴다.
     budget_available = max(0, int(deadline - clock()))
 
+    # 이전 시도의 결과 tag를 덮는다 — step 재시도가 다른 이유로 실패하면 옛 ``geo_unavailable``·
+    # ``degraded``가 남아 sensor가 사람이 볼 실패를 이어 달리게 된다(적대 리뷰 LOW).
+    _tag_run_outcome(
+        context,
+        {MOIS_LOAD_OUTCOME_TAG: MOIS_LOAD_OUTCOME_RUNNING, MOIS_LOAD_GEOCODE_DEGRADED_TAG: ""},
+    )
+
     geo = GeoLoadContext(
         geo_applied=GeoApplied(reverse=reverse_geocoder is not None, geocode=False),
         current_dataset=current_dataset,
@@ -956,12 +978,14 @@ async def load_mois_license_records_chunked(
         {
             MOIS_LOAD_OUTCOME_TAG: outcome.outcome,
             MOIS_LOAD_CONVERTED_TAG: str(outcome.records_converted),
+            MOIS_LOAD_RECORDS_SEEN_TAG: str(outcome.records_seen),
             MOIS_LOAD_BUDGET_TAG: str(int(effective_budget)),
             MOIS_LOAD_AVAILABLE_TAG: str(budget_available),
             MOIS_LOAD_FULL_COVERAGE_TAG: "true" if outcome.full_coverage else "false",
             **(
                 {MOIS_LOAD_GEOCODE_DEGRADED_TAG: ",".join(outcome.geocode_degraded_slugs)}
-                if outcome.geocode_degraded_slugs
+                # geo 정지 run의 빈 답은 장애의 일부일 수 있다 — 연속 degraded 판정에 넣지 않는다.
+                if outcome.geocode_degraded_slugs and geo_stop is None
                 else {}
             ),
         },
@@ -976,7 +1000,7 @@ async def load_mois_license_records_chunked(
                 f"이어 달리기 sensor가 {GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS // 60}분 뒤 잇는다"
                 f"(전진 없는 연속 {GEO_UNAVAILABLE_RETRY_LIMIT}회까지)."
             ),
-            metadata={**dict(geo_stop.metadata), **outcome.as_metadata()},
+            metadata=cast(Any, {**geo_stop.metadata, **outcome.as_metadata()}),
             allow_retries=False,
         )
     if outcome.geocode_degraded_slugs and outcome.complete and outcome.full_coverage:
@@ -1434,7 +1458,12 @@ def _geo_unavailable_continuation(
     last: Any, *, ended_at: float | None, now: float | None
 ) -> RunRequest | SkipReason:
     """geo 정지 run 뒤의 판정 — 쿨다운 뒤 잇되, 전진 없는 연속 정지는 상한에서 멈춘다."""
-    progressed = _int_tag(last.tags, MOIS_LOAD_CONVERTED_TAG) > 0
+    # 전진 = 직전 geo 정지보다 stream의 더 뒤에서 멈췄다. 사슬의 첫 geo 정지(자리 tag 없음)는 1이다.
+    position = _int_tag(last.tags, MOIS_LOAD_RECORDS_SEEN_TAG)
+    previous = last.tags.get(MOIS_LOAD_GEO_RETRY_POSITION_TAG)
+    progressed = previous is None or position > _int_tag(
+        last.tags, MOIS_LOAD_GEO_RETRY_POSITION_TAG
+    )
     streak = 1 if progressed else _int_tag(last.tags, MOIS_LOAD_GEO_RETRY_STREAK_TAG) + 1
     if streak > GEO_UNAVAILABLE_RETRY_LIMIT:
         return SkipReason(
@@ -1454,7 +1483,11 @@ def _geo_unavailable_continuation(
     return RunRequest(
         run_key=f"mois-continue:{last.run_id}",
         run_config=dict(last.run_config or {}),
-        tags={**_CONTINUATION_TAGS, MOIS_LOAD_GEO_RETRY_STREAK_TAG: str(streak)},
+        tags={
+            **_CONTINUATION_TAGS,
+            MOIS_LOAD_GEO_RETRY_STREAK_TAG: str(streak),
+            MOIS_LOAD_GEO_RETRY_POSITION_TAG: str(position),
+        },
     )
 
 

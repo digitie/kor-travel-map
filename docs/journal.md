@@ -6,8 +6,11 @@
   별칭 8개는 active MOIS 숙박 Feature 하나씩을 가리킨다. MCST↔MOIS 숙박 검토 큐 pending 68·병합 0.
 - 고침: `GeoRequestError.upstream_unavailable`(transport·5xx만 참). 적재 loop는 geo 불가(그 오류·장애 probe 실패)면 chunk를
   commit하지 않고 멈춰 `outcome=geo_unavailable` tag + `Failure(allow_retries=False)`(표식 안 씀). sensor는 그 run만 예외로 끝난 지
-  30분 뒤 잇고, 전진 없는 연속 6회면 멈춘다(streak tag, 전진하면 1로). 4xx·계약 오류·그 밖 실패는 종전대로 멈춘다.
-- 설정 `mois_load_priority_slugs`(JSON 배열) — 기본 순서(숙박 먼저)보다 먼저 걸을 업종. plan·fetcher가 같은 함수, 오타·중복 거부.
+  30분 뒤 잇고, 같은 자리에서 연속 6회면 멈춘다(streak tag, 더 뒤에서 멈추면 1로). 4xx·계약 오류·그 밖 실패는 종전대로 멈춘다.
+- 설정 `mois_load_priority_slugs`(JSON 배열) — 기본 순서(숙박 먼저)보다 먼저 걸을 업종. plan·fetcher가 같은 함수.
+- 리뷰 2인 REQUEST_CHANGES 반영: 전진은 변환 행 수가 아니라 **멈춘 자리**(`records_seen`)로(매 run 다시 변환되는 drop 행이
+  상한을 무력화), 시작 때 outcome `running`·degraded 빈 값으로 덮기, geo 정지 run은 degraded tag 없음, 숙박 흡수 순서를 뒤집는
+  우선 업종 거부, settings는 공백만 걷기(API·CLI 보호), `upstream_unavailable`은 시간 초과·망 오류·5xx·408·429만.
 - 배포 절차 `runbooks/mois-lodging-first.md`. 남은 이름 결함(후속): 법인명=상호인 `호텔롯데`·`조선호텔앤리조트`.
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)

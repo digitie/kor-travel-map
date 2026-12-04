@@ -410,6 +410,12 @@ def order_service_slugs(
     순서대로 맨 앞에 두고, 나머지는 :data:`MOIS_SLUG_LOAD_ORDER`를 따른다. 선택(``slugs``)에
     없는 priority 업종은 무시한다(선택을 넓히지 않는다). priority에 PROMOTED 밖의 이름이나
     중복이 있으면 오타가 조용히 기본 순서로 돌아가지 않게 ``ValueError``다.
+
+    priority는 숙박 중복 흡수의 순서를 뒤집지 못한다(``ValueError``) — 가리는 쪽은 업종 순위로
+    정해지지만(:class:`LicenseShadowIndex`) 가려진 행은 이긴 쪽 Feature가 아직 지도에 없으면 그대로
+    적재된다. 그래서 :data:`LICENSE_DEDUP_FAMILY`는 그 순서대로,
+    :data:`IN_BUILDING_FACILITY_SLUGS`는
+    그 뒤에 와야 한다 — 아니면 같은 호텔이 잠시 두 Feature가 됐다가 다음 run에 철회된다.
     """
     unique = set(slugs)
     unknown = sorted(unique - PROMOTED_SERVICE_SLUGS)
@@ -422,7 +428,19 @@ def order_service_slugs(
         raise ValueError(f"MOIS 적재 우선 업종에 중복이 있다: {list(priority)}")
     first = tuple(slug for slug in priority if slug in unique)
     rest = sorted(unique - set(first), key=_SLUG_LOAD_RANK.__getitem__)
-    return (*first, *rest)
+    ordered = (*first, *rest)
+    family = [slug for slug in ordered if slug in LICENSE_DEDUP_FAMILY]
+    if family != [slug for slug in LICENSE_DEDUP_FAMILY if slug in unique] or any(
+        ordered.index(facility) < ordered.index(family[-1])
+        for facility in IN_BUILDING_FACILITY_SLUGS
+        if facility in unique and family
+    ):
+        raise ValueError(
+            "MOIS 적재 우선 업종이 숙박 중복 흡수 순서를 뒤집는다 — "
+            f"{list(LICENSE_DEDUP_FAMILY)} 순서, 그 뒤 {list(IN_BUILDING_FACILITY_SLUGS)}: "
+            f"{list(priority)}"
+        )
+    return ordered
 
 
 # -- 입력 Protocol ------------------------------------------------------------
