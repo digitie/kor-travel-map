@@ -1,5 +1,11 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-04 — SH 스냅샷·스칼라 정책 경로 퇴역(T-ADR117-RETIRE) 마감
+
+- [x] T-ADR117-RETIRE — **SH 스냅샷·스칼라 정책 경로(411~433) 퇴역, P는 배타 전용.** alembic 435(#1432, 2026-10-28 머지)가
+  지웠고 prod는 head 468에서 대상 표 10·index 3·regime 함수가 없고 적재가 계속 초록이다. 설계는
+  [ADR-117](adr/117-retire-sh-snapshot-scalar-policy-path.md). acceptance §T-ADR117-RETIRE, journal 2026-12-04.
+
 ## 2026-12-04 — 공용 PG 18 CI lane(T-PG18-CI) 마감
 
 - [x] T-PG18-CI — **CI 통합 suite를 공용 instance digest(PG18 + PostGIS 3.6, glibc) 한 lane으로.** #1431(2026-10-28)이
