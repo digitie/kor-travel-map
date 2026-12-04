@@ -1,5 +1,11 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-04 — 공용 PG 18 CI lane(T-PG18-CI) 마감
+
+- [x] T-PG18-CI — **CI 통합 suite를 공용 instance digest(PG18 + PostGIS 3.6, glibc) 한 lane으로.** #1431(2026-10-28)이
+  lane과 PG16 catalog 가정 교정을 넣었고, 그 뒤 migration 436~468이 더해진 main `8d34cce`에서도 그 lane이 초록이다.
+  acceptance §T-PG18-CI, journal 2026-12-04.
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(#1575)
 
 - [x] T-HIKE-COURSE-FOLLOWUP — **집합 단위 은퇴·철회 영속(461)과 병합 master 보호·빈 원천 가드·사라진 구간 은퇴·KNPS
