@@ -136,6 +136,7 @@ async def test_quarantine_is_released_when_source_fills_details_and_returns_when
     )
     assert json.loads(release["causation_ref"]) == {
         "became_present": missing,
+        "quarantine_reason_code": EVENT_REQUIRED_DETAILS_REASON,
         "quarantine_transition_id": created["transition_id"],
         "released_reason": EVENT_REQUIRED_DETAILS_REASON,
     }
@@ -215,36 +216,51 @@ async def _provider_quarantine(
         })
 
 
-@pytest.mark.parametrize("other", ["legacy_provider_initial", "other_provider_reason"])
-async def test_other_reason_quarantine_is_kept(
-    migrated_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, other: str,
+async def test_other_provider_reason_quarantine_is_kept(
+    migrated_session: AsyncSession,
 ) -> None:
-    if other == "legacy_provider_initial":
-        # 이 변경 전 생성된 행: 같은 결손으로 격리됐지만 audit 사유는 `provider_initial`이다.
-        # 소유자 결정은 "정확히 이 사유"만 푸는 것이므로 자동 해제 대상이 아니다.
-        def legacy_context(feature, initial_state, *, provider_dataset_id, source_membership):
-            return feature_repo._provider_state_context(
-                provider_dataset_id=provider_dataset_id, reason_code="provider_initial",
-                source_membership=source_membership,
-            )
-
-        blank = await _festival(complete=False)
-        with monkeypatch.context() as patch:
-            patch.setattr(feature_repo, "_provider_initial_state_context", legacy_context)
-            await _load(migrated_session, blank)
-        feature_id = await _feature_id(migrated_session, blank)
-    else:
-        full = await _festival(complete=True)
-        await _load(migrated_session, full)
-        feature_id = await _feature_id(migrated_session, full)
-        await _provider_quarantine(
-            migrated_session, feature_id, "provider_other_quality_rule_v1",
-        )
-    assert (await _state(migrated_session, feature_id))["quality_state"] == "quarantined"
+    full = await _festival(complete=True)
+    await _load(migrated_session, full)
+    feature_id = await _feature_id(migrated_session, full)
+    await _provider_quarantine(migrated_session, feature_id, "provider_other_quality_rule_v1")
     before = await _transitions(migrated_session, feature_id)
     await _load(migrated_session, await _festival(complete=True, tel="02-2124-8800", day=1))
     assert (await _state(migrated_session, feature_id))["quality_state"] == "quarantined"
     assert await _transitions(migrated_session, feature_id) == before
+
+
+@pytest.mark.parametrize("source", sorted(_SOURCES))
+async def test_legacy_provider_initial_quarantine_is_released(
+    migrated_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, source: str,
+) -> None:
+    """이 변경 전 생성 격리(`provider_initial`)도 같은 결손 사유다 — 2026-12-04 결정 "풀 것"."""
+    make, _missing = _SOURCES[source]
+
+    def legacy_context(feature, initial_state, *, provider_dataset_id, source_membership):
+        return feature_repo._provider_state_context(
+            provider_dataset_id=provider_dataset_id, reason_code="provider_initial",
+            source_membership=source_membership,
+        )
+
+    blank = await make(complete=False)
+    with monkeypatch.context() as patch:
+        patch.setattr(feature_repo, "_provider_initial_state_context", legacy_context)
+        await _load(migrated_session, blank)
+    feature_id = await _feature_id(migrated_session, blank)
+    [created] = await _transitions(migrated_session, feature_id)
+    assert (created["reason_code"], created["to_quality_state"]) == (
+        "provider_initial", "quarantined",
+    )
+    await _load(migrated_session, await make(complete=True, day=1))
+    assert (await _state(migrated_session, feature_id))["quality_state"] == "valid"
+    release = (await _transitions(migrated_session, feature_id))[-1]
+    assert release["reason_code"] == EVENT_REQUIRED_DETAILS_RELEASE_REASON
+    assert json.loads(release["causation_ref"]) == {
+        "became_present": None,
+        "quarantine_reason_code": "provider_initial",
+        "quarantine_transition_id": created["transition_id"],
+        "released_reason": EVENT_REQUIRED_DETAILS_REASON,
+    }
 
 
 async def test_row_with_operator_decision_after_this_reason_stays_quarantined(
@@ -298,3 +314,96 @@ async def test_legacy_v1_quarantine_without_missing_fields_records_unknown(
     release = (await _transitions(migrated_session, feature_id))[-1]
     assert release["reason_code"] == EVENT_REQUIRED_DETAILS_RELEASE_REASON
     assert json.loads(release["causation_ref"])["became_present"] is None
+
+
+async def _kha_session(*, place: str, day: int = 0, sn: str = "SUPERSEDE-1") -> FeatureBundle:
+    """같은 회차(seqNo·기간)의 KHA 행 — 장소만 다르면 자연키(프로그램 키)가 달라 다른 entity다."""
+    raw = {"seqNo": sn, "subTitle": "장소 보완 회귀 행사", "sDate": "20260501",
+           "eDate": "20260503", "subDesc": place}
+    event = _Event(sn=sn, title="장소 보완 회귀 행사", place=place,
+                   starts_on=date(2026, 5, 1), ends_on=date(2026, 5, 3), raw=raw)
+    [bundle] = await heritage_events_to_bundles(
+        [event], fetched_at=_FETCHED + timedelta(days=day),
+    )
+    return bundle
+
+
+async def _retire_superseded(session: AsyncSession, *present: FeatureBundle) -> int:
+    async with as_dagster_runtime(session):
+        return await feature_repo.retire_placeless_events_superseded_by_venue(
+            session, provider="python-krheritage-api", dataset_key="krheritage_event_list",
+            source_entity_type=present[0].source_record.source_entity_type if present
+            else "heritage_event",
+            snapshot_source_entity_ids={b.source_record.source_entity_id for b in present},
+        )
+
+
+async def _lifecycle(session: AsyncSession, feature_id: str) -> tuple[str, str, str]:
+    state = await _state(session, feature_id)
+    return state["lifecycle_state"], state["publication_state"], state["quality_state"]
+
+
+@pytest.mark.parametrize("legacy_reason", [False, True])
+async def test_placeless_kha_event_is_retired_when_a_venue_successor_exists(
+    migrated_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, legacy_reason: bool,
+) -> None:
+    old = await _kha_session(place="")
+    if legacy_reason:
+        def legacy_context(feature, initial_state, *, provider_dataset_id, source_membership):
+            return feature_repo._provider_state_context(
+                provider_dataset_id=provider_dataset_id, reason_code="provider_initial",
+                source_membership=source_membership,
+            )
+
+        with monkeypatch.context() as patch:
+            patch.setattr(feature_repo, "_provider_initial_state_context", legacy_context)
+            await _load(migrated_session, old)
+    else:
+        await _load(migrated_session, old)
+    old_id = await _feature_id(migrated_session, old)
+    new = await _kha_session(place="종묘", day=1)
+    assert new.source_record.source_entity_id != old.source_record.source_entity_id
+    await _load(migrated_session, new)
+    new_id = await _feature_id(migrated_session, new)
+    assert new_id != old_id
+    assert await _lifecycle(migrated_session, new_id) == ("active", "published", "valid")
+
+    assert await _retire_superseded(migrated_session, new) == 1
+    assert await _lifecycle(migrated_session, old_id) == ("retired", "suppressed", "quarantined")
+    retire = (await _transitions(migrated_session, old_id))[-1]
+    assert retire["reason_code"] == feature_repo.EVENT_SUPERSEDED_BY_VENUE_REASON
+    assert retire["transition_kind"] == "provider_sync"
+    assert retire["provider_evidence"]["authoritative_receipt"]
+    assert json.loads(retire["causation_ref"]) == {
+        "matched_occurrence_key": "sn:SUPERSEDE-1::20260501::20260503",
+        "successor_feature_id": new_id,
+    }
+    # 두 번째 실행은 할 일이 없다.
+    assert await _retire_superseded(migrated_session, new) == 0
+
+
+@pytest.mark.parametrize("case", ["no_successor", "old_still_in_snapshot", "operator_touched"])
+async def test_placeless_kha_event_stays_quarantined_without_a_clean_successor(
+    migrated_session: AsyncSession, case: str,
+) -> None:
+    old = await _kha_session(place="")
+    await _load(migrated_session, old)
+    old_id = await _feature_id(migrated_session, old)
+    present = [old]
+    if case != "no_successor":
+        new = await _kha_session(place="종묘", day=1)
+        await _load(migrated_session, new)
+        present = [old, new] if case == "old_still_in_snapshot" else [new]
+    if case == "operator_touched":
+        async with as_api_runtime(migrated_session):
+            await admin_feature_repo.transition_admin_feature_state(
+                migrated_session, old_id, publication_state="suppressed",
+                expected_row_revision=await _revision(migrated_session, old_id),
+                reason_code="operator_hold", operator="admin:quarantine-release-test",
+                action="patch",
+            )
+    before = await _transitions(migrated_session, old_id)
+    assert await _retire_superseded(migrated_session, *present) == 0
+    assert (await _lifecycle(migrated_session, old_id))[0] == "active"
+    assert (await _lifecycle(migrated_session, old_id))[2] == "quarantined"
+    assert await _transitions(migrated_session, old_id) == before

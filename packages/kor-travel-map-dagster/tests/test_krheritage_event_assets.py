@@ -100,7 +100,10 @@ class _FakeClient:
         retire_geometryless_areas: bool = False,
         retire_absent_from_snapshot: bool = False,
         geo: Any = None,
+        retire_placeless_events_superseded: bool = False,
     ) -> tuple[FeatureLoadResult, int]:
+        # 장소가 채워진 행사의 옛 격리 Feature 정리를 항상 켠다(provider-contract §7.1).
+        assert retire_placeless_events_superseded
         assert not retire_geometryless_areas
         assert not retire_absent_from_snapshot
         assert source_entity_type == "heritage_event"

@@ -6,8 +6,12 @@
   (`provider_event_required_details_released_v1`, `became_present`·원 격리 전이 id). 관리자·다른 사유·운영자 전이가 얹힌 행은 유지,
   재결손 시 재격리. 첫 생성 격리도 이 사유로(종전 `provider_initial`), 축제(`visitkorea_festivals`)도 같은 규칙. migration 없음.
 - 85건 = KHA 장소 없음 82·종료일 없음 1·축제 2. KHA 자연키(프로그램 키)에 장소가 있어 장소가 채워지면 새 Feature가 생기고
-  옛 행은 격리로 남는다(KHA는 부재 은퇴 없음) — 해제 가능 최대 3건. 남은 소유자 판단: 옛 `provider_initial` 생성 격리 취급,
-  장소 없는 옛 KHA 행 정리(구현 보류).
+  옛 행은 격리로 남는다(KHA는 부재 은퇴 없음) — 해제 가능 최대 3건.
+- 소유자 결정 2건 반영(같은 날): (1) 옛 `provider_initial` 생성 격리(같은 dataset·직전 상태 없음)도 같은 사유로 해제 —
+  해제 audit에 `quarantine_reason_code`로 구분. (2) 장소 없는 옛 KHA 행사는 현재 원본 회차 행의 `seqNo::sDate::eDate` 또는
+  `subTitle::sDate::eDate`가 같은 장소 있는 active KHA 후계가 있으면 KHA 적재 transaction 안에서 은퇴
+  (`provider_event_superseded_by_venue_v1`, `successor_feature_id`·맞춘 키, 품질 그대로), 후계가 없거나 운영자 전이가 있거나
+  이번 snapshot에 다시 오면 격리 유지. 배포 직전 규칙별 대상 수는 §7.1 쿼리 1)·2b). 통합 시험 14건.
 - 적대 리뷰 2인(정확성 APPROVE·운영/설계 REQUEST_CHANGES) 반영: 옛 격리 해제 때 채움 필드를 지어내지 않고 null, 확인 SQL을
   watermark(PK 범위)·생성/재격리 분리·축제 신규 격리 사전 수로. 확인: WSL 통합 424 + 신규 8, ruff·mypy --strict·lint-imports.
   로컬 Docker `docker0` bridge가 사라져 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구.

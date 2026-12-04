@@ -185,6 +185,7 @@ __all__ = [
     "retire_features_withdrawn_by_provider",
     "find_active_primary_source_entities",
     "retire_geometryless_area_features_by_source",
+    "retire_placeless_events_superseded_by_venue",
     "NoticeReconcileResult",
     "NoticeFeatureLoadResult",
     "get_notice_snapshot_watermark",
@@ -5264,7 +5265,7 @@ async def _needs_coordinate_backfill(
 _EVENT_DETAILS_QUARANTINE_HOLD_SQL: Final[str] = """
 WITH entry AS (
     SELECT t.transition_id, t.transition_kind, t.reason_code, t.provider_dataset_id,
-           t.causation_ref
+           t.causation_ref, t.from_quality_state
     FROM feature.feature_state_transitions AS t
     WHERE t.feature_id = CAST(:id AS uuid)
       AND t.to_quality_state = 'quarantined'
@@ -5272,10 +5273,14 @@ WITH entry AS (
     ORDER BY t.transition_id DESC
     LIMIT 1
 )
-SELECT entry.transition_id, entry.causation_ref,
+SELECT entry.transition_id, entry.causation_ref, entry.reason_code,
        entry.transition_kind = 'provider_sync'
-         AND entry.reason_code = :reason
-         AND entry.provider_dataset_id = :provider_dataset_id AS owned,
+         AND entry.provider_dataset_id = :provider_dataset_id
+         AND (entry.reason_code = :reason
+              -- 이 변경 전 생성 격리(소유자 결정 2026-12-04 "풀 것"): 행사 품질 scope의 변환은
+              -- 필수 정보 결손으로만 격리를 낸다 — 같은 사유다.
+              OR (entry.reason_code = 'provider_initial' AND entry.from_quality_state IS NULL))
+         AS owned,
        EXISTS (
            SELECT 1 FROM feature.feature_state_transitions AS later
            WHERE later.feature_id = CAST(:id AS uuid)
@@ -5310,7 +5315,8 @@ async def _reconcile_event_required_details_quality(
     - ``valid``인데 결손이면 :data:`EVENT_REQUIRED_DETAILS_REASON`으로 격리한다(해제 뒤 다시
       비어도 같다).
     - ``quarantined``인데 다 채워졌으면, 격리에 들어간 마지막 전이가 **이 dataset이 이 사유로** 만든
-      것이고 그 뒤 provider 아닌 주체(관리자·병합·system 등)가 이 행의 상태를 건드리지 않았을 때만
+      것이고(이 변경 전 같은 사유의 생성 격리 ``provider_initial`` 포함)
+      그 뒤 provider 아닌 주체(관리자·병합·system 등)가 이 행의 상태를 건드리지 않았을 때만
       푼다. 관리자 격리·다른 사유 격리, 그리고 이 사유 위에 다른 주체의 판단이 얹힌 행(다중 사유)은
       그대로 격리 상태로 둔다 — 품질 축은 한 값이라 "이 사유만 지운다"는 상태를 바꾸지 않는 것이다.
 
@@ -5340,6 +5346,7 @@ async def _reconcile_event_required_details_quality(
         # 결손 필드를 남기지 않은 옛 격리는 무엇이 채워졌는지 모른다 — 지어내지 않고 null로 둔다.
         causation = _event_detail_causation(
             released_reason=EVENT_REQUIRED_DETAILS_REASON,
+            quarantine_reason_code=str(hold["reason_code"]),
             quarantine_transition_id=int(hold["transition_id"]),
             became_present=_quarantine_missing_fields(hold["causation_ref"]),
         )
@@ -5354,6 +5361,142 @@ async def _reconcile_event_required_details_quality(
         ),
     })
     return True
+
+
+#: 장소 없는 옛 KHA 행사를 장소가 채워진 새 Feature가 대신했을 때의 은퇴 사유(2026-12-04 결정).
+EVENT_SUPERSEDED_BY_VENUE_REASON: Final[str] = "provider_event_superseded_by_venue_v1"
+
+# KHA 행사 자연키(프로그램 키)는 장소를 포함한다 — 원천이 장소를 채우면 같은 행사가 새 entity가
+# 되고 장소 없는 옛 Feature가 격리된 채 남는다. 회차 원 행의 provider 회차 키
+# (``seqNo::sDate::eDate``)나 행사명+기간(``subTitle::sDate::eDate``)이 같으면 같은 행사로 본다.
+# 옛 행은 이 사유(또는 같은 사유의 옛 생성 격리)로 격리 중이고 그 뒤 운영자 전이가 없으며, 이번
+# snapshot에 다시 오지 않은 것만 고른다(다시 오면 다음 적재가 재활성해 flap한다).
+_PLACELESS_HERITAGE_EVENT_SUCCESSORS_SQL: Final[str] = """
+WITH scoped AS (
+    SELECT f.feature_id, f.row_revision, f.quality_state, f.publication_state,
+           entity.provider_dataset_id, entity.source_entity_key, entity.source_entity_id,
+           head.current_source_record_key AS source_record_key, record.raw_data,
+           btrim(coalesce(ev.venue_name, '')) = '' AS placeless
+    FROM provider_sync.provider_datasets AS dataset
+    JOIN provider_sync.source_entities AS entity
+      ON entity.provider_dataset_id = dataset.provider_dataset_id
+     AND entity.source_entity_type = :source_entity_type
+    JOIN provider_sync.source_entity_heads AS head
+      ON head.source_entity_key = entity.source_entity_key
+    JOIN provider_sync.source_records AS record
+      ON record.source_record_key = head.current_source_record_key
+    JOIN provider_sync.source_links AS link
+      ON link.source_entity_key = entity.source_entity_key AND link.source_role = 'primary'
+    JOIN feature.features AS f
+      ON f.feature_id = link.feature_id AND f.kind = 'event' AND f.lifecycle_state = 'active'
+    JOIN feature.feature_events AS ev ON ev.feature_id = f.feature_id
+    WHERE dataset.provider = :provider AND dataset.dataset_key = :dataset_key
+),
+occurrence AS (
+    SELECT scoped.feature_id, key.occurrence_key
+    FROM scoped
+    CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(scoped.raw_data -> 'sessions') = 'array'
+             THEN scoped.raw_data -> 'sessions' ELSE '[]'::jsonb END
+    ) AS session(row)
+    CROSS JOIN LATERAL (VALUES
+        (CASE WHEN btrim(coalesce(session.row ->> 'seqNo', '')) <> ''
+              THEN 'sn:' || btrim(session.row ->> 'seqNo') || '::'
+                   || coalesce(session.row ->> 'sDate', '') || '::'
+                   || coalesce(session.row ->> 'eDate', '') END),
+        (CASE WHEN btrim(coalesce(session.row ->> 'subTitle', '')) <> ''
+                   AND btrim(coalesce(session.row ->> 'sDate', '')) <> ''
+              THEN 'title:' || btrim(session.row ->> 'subTitle') || '::'
+                   || (session.row ->> 'sDate') || '::'
+                   || coalesce(session.row ->> 'eDate', '') END)
+    ) AS key(occurrence_key)
+    WHERE key.occurrence_key IS NOT NULL
+),
+old AS (
+    SELECT scoped.*
+    FROM scoped
+    CROSS JOIN LATERAL (
+        SELECT t.transition_id, t.transition_kind, t.reason_code, t.provider_dataset_id,
+               t.from_quality_state
+        FROM feature.feature_state_transitions AS t
+        WHERE t.feature_id = scoped.feature_id
+          AND t.to_quality_state = 'quarantined'
+          AND t.from_quality_state IS DISTINCT FROM 'quarantined'
+        ORDER BY t.transition_id DESC
+        LIMIT 1
+    ) AS entry
+    WHERE scoped.placeless AND scoped.quality_state = 'quarantined'
+      AND NOT (scoped.source_entity_id = ANY(CAST(:present AS text[])))
+      AND entry.transition_kind = 'provider_sync'
+      AND entry.provider_dataset_id = scoped.provider_dataset_id
+      AND (entry.reason_code = :reason
+           OR (entry.reason_code = 'provider_initial' AND entry.from_quality_state IS NULL))
+      AND NOT EXISTS (
+          SELECT 1 FROM feature.feature_state_transitions AS later
+          WHERE later.feature_id = scoped.feature_id
+            AND later.transition_id > entry.transition_id
+            AND later.transition_kind <> 'provider_sync'
+      )
+)
+SELECT DISTINCT ON (old.feature_id)
+       CAST(old.feature_id AS text) AS feature_id, old.row_revision, old.quality_state,
+       old.provider_dataset_id, old.source_entity_key, old.source_record_key,
+       CAST(successor.feature_id AS text) AS successor_feature_id,
+       old_key.occurrence_key
+FROM old
+JOIN occurrence AS old_key ON old_key.feature_id = old.feature_id
+JOIN occurrence AS new_key
+  ON new_key.occurrence_key = old_key.occurrence_key AND new_key.feature_id <> old.feature_id
+JOIN scoped AS successor ON successor.feature_id = new_key.feature_id AND NOT successor.placeless
+ORDER BY old.feature_id, successor.feature_id, old_key.occurrence_key
+"""
+
+
+async def retire_placeless_events_superseded_by_venue(
+    session: AsyncSession,
+    *,
+    provider: str,
+    dataset_key: str,
+    source_entity_type: str,
+    snapshot_source_entity_ids: Collection[str],
+) -> int:
+    """장소가 채워진 새 KHA 행사 Feature가 대신한 장소 없는 옛 격리 Feature를 은퇴시킨다.
+
+    후계가 없으면 아무것도 하지 않는다(옛 행은 격리로 남는다). 은퇴는 옛 Feature 자신의 현재
+    원본 증거로 한 ``provider_sync`` 전이이고, 품질 축은 그대로 둔다. audit
+    ``causation_ref``에 후계 Feature id와 맞춘 회차 키를 남긴다. commit은 호출자 책임.
+    """
+    rows = (await session.execute(text(_PLACELESS_HERITAGE_EVENT_SUCCESSORS_SQL), {
+        "provider": normalize_provider_name(provider), "dataset_key": dataset_key,
+        "source_entity_type": source_entity_type,
+        "present": sorted(snapshot_source_entity_ids),
+        "reason": EVENT_REQUIRED_DETAILS_REASON,
+    })).mappings().all()
+    params = [
+        {
+            "feature_id": row["feature_id"],
+            "lifecycle_state": "retired",
+            "publication_state": "suppressed",
+            "quality_state": row["quality_state"],
+            "expected_row_revision": int(row["row_revision"]),
+            "state_context": _provider_state_context(
+                provider_dataset_id=int(row["provider_dataset_id"]),
+                reason_code=EVENT_SUPERSEDED_BY_VENUE_REASON,
+                source_membership=_ProviderSourceMembership(
+                    source_entity_key=str(row["source_entity_key"]),
+                    source_record_key=str(row["source_record_key"]),
+                ),
+                causation_ref=_event_detail_causation(
+                    successor_feature_id=row["successor_feature_id"],
+                    matched_occurrence_key=row["occurrence_key"],
+                ),
+            ),
+        }
+        for row in rows
+    ]
+    if params:
+        await session.execute(text(_TRANSITION_FEATURE_STATE_SQL), params)
+    return len(params)
 
 
 async def _repair_current_provider_projection(

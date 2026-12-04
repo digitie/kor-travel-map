@@ -782,6 +782,8 @@ async def run_feature_event_krheritage_events(
             source_entity_type=KRHERITAGE_EVENT_ENTITY_TYPE,
             retired_source_entity_ids=legacy,
             geo=geo,
+            # 장소가 채워져 새 Feature가 된 행사의 장소 없는 옛 격리 Feature 정리(계약 §7.1).
+            retire_placeless_events_superseded=True,
         )
         return load
 
