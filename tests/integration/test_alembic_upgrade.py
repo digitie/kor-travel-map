@@ -988,6 +988,8 @@ async def test_alembic_creates_source_tables(
         "source_records",
         # ADR-121(446): apply 모드 MCST 적재의 행별 붙임 판정.
         "theme_attach_decisions",
+        # 473(T-F1-APPLY-WATERMARK): dataset별 apply 워터마크 — F1 MCST 면제 경계.
+        "theme_attach_watermarks",
     ]
 
 
