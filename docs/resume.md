@@ -2,6 +2,15 @@
 
 - alembic 470·contract v2. journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지 → API 이미지 회전.
 
+## 2026-12-04 — Map Valkey 상태 저장소 감시(브랜치 `feat/valkey-state-audit`, PR #1629 — 리뷰 2인 승인·반영 뒤 머지)
+
+- n150 읽기 전용 감사 `scripts/n150/valkey-state-audit.sh`(메모리 비율·고아 세대 키) + Manager plane watchdog `map_valkey_state`
+  (별도 Manager PR). journal 같은 날. 리뷰 반영: 데이터셋 0개는 주의(1), 응답 모양 검증 뒤 산술(아니면 2). 다음: Manager 배포 뒤 경보 확인.
+## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`, PR #1628 — 머지 보류)
+
+- common-ref b1367d7, vendor ui 0.2.9·tokens 0.1.10, 앱 variant 전환 눌림 제거(파일 칩·정렬 방향 outline 고정, 데이터셋 토글은
+  `aria-expanded`만), "다음/첫 로그 페이지" 문구 통일. journal 같은 날. 다음: CI green → 머지 순서 보류 해제 뒤 머지 → 다음
+  Map/PinVi rotation(PinVi #861 짝).
 ## 2026-12-04 — 보조 원천 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`, PR #1627 — 머지 금지)
 
 - 공개 상세 `visitor_info_supplements`에 `source=provider` 항목(대표가 아니고 대표와 같은 dataset도 아닌, 지금도 primary인,
