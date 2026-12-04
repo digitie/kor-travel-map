@@ -9,7 +9,8 @@
 # 읽기만 한다 — INFO와 EVAL_RO(`valkey-state-audit.lua`, SCAN·GET·TTL)뿐이다. KEYS·쓰기 없음.
 # Valkey 컨테이너는 Manager compose project에서 유도한다(이름을 적지 않는다 — README "DB에 닿는 법").
 # 비밀번호는 컨테이너 env(`VALKEYCLI_AUTH`)를 valkey-cli가 스스로 읽는다 — 호스트 argv를 건너지 않는다.
-# root `.env`를 compose가 읽으므로 root로 돈다.
+# root `.env`를 compose가 읽으므로 root로 돈다. `valkey-cli -e`: 오류 응답(NOAUTH·스크립트 오류)을 0이 아닌 종료 코드로.
+# 같은 판정을 Manager plane watchdog `map_valkey_state`(kor-travel-docker-manager #679)가 상시로 한다.
 set -euo pipefail
 
 COMPOSE_DIR="${COMPOSE_DIR:-/opt/kor-travel-docker-manager}"
@@ -25,13 +26,13 @@ if [ "$(printf '%s\n' "$VK" | grep -c .)" -ne 1 ]; then
 fi
 
 if ! memory=$(docker exec -i "$VK" \
-  sh -c 'valkey-cli -h 127.0.0.1 -p "$1" --no-auth-warning INFO memory' _ "$VALKEY_PORT" \
+  sh -c 'valkey-cli -e -h 127.0.0.1 -p "$1" --no-auth-warning INFO memory' _ "$VALKEY_PORT" \
   | tr -d '\r'); then
   echo "측정 실패: INFO memory" >&2
   exit 2
 fi
 if ! audit=$(docker exec -i "$VK" \
-  sh -c 'valkey-cli -h 127.0.0.1 -p "$1" --no-auth-warning EVAL_RO "$(cat)" 0' _ "$VALKEY_PORT" \
+  sh -c 'valkey-cli -e -h 127.0.0.1 -p "$1" --no-auth-warning EVAL_RO "$(cat)" 0' _ "$VALKEY_PORT" \
   < "$HERE/valkey-state-audit.lua" | tr -d '\r'); then
   echo "측정 실패: EVAL_RO 감사" >&2
   exit 2
