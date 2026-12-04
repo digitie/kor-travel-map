@@ -1770,7 +1770,8 @@ class AsyncKorTravelMapClient:
         센다(:func:`~kortravelmap.infra.feature_repo.retire_placeless_events_superseded_by_venue`).
 
         ``retained_source_entity_ids``는 snapshot에 있었지만 이번에 싣지 못한(주소 검증 drop)
-        entity다 — ``retire_absent_from_snapshot``에서 부재로 보지 않는다(drop → 은퇴 → 다음 run
+        entity다 — ``retire_absent_from_snapshot``·``retire_placeless_events_superseded``에서 부재로
+        보지 않는다(drop → 은퇴 → 다음 run
         재활성 flap을 막는다).
 
         ``absent_retire_guard``(``retire_absent_from_snapshot``에서만)는 부재 은퇴가 직전 집합
@@ -1834,7 +1835,9 @@ class AsyncKorTravelMapClient:
                     dataset_key=dataset_key,
                     source_entity_type=source_entity_type,
                 )
-            if retire_placeless_events_superseded:
+            # 빈 snapshot은 원천 장애일 수 있다 — 아무것도 은퇴시키지 않는다. 주소 검증으로 이번에
+            # 싣지 못한 entity(``retained_source_entity_ids``)도 snapshot에 있던 것이다(flap 방지).
+            if retire_placeless_events_superseded and materialized:
                 placeless_retired = await retire_placeless_events_superseded_by_venue(
                     session,
                     provider=provider,
@@ -1842,7 +1845,7 @@ class AsyncKorTravelMapClient:
                     source_entity_type=source_entity_type,
                     snapshot_source_entity_ids={
                         bundle.source_record.source_entity_id for bundle in materialized
-                    },
+                    } | set(retained_source_entity_ids),
                 )
                 result = result.merge(FeatureLoadResult(superseded_retired=placeless_retired))
             if superseded is not None:

@@ -413,19 +413,23 @@ async with AsyncKorTravelMapClient(engine=engine, file_store=store, providers={.
   (2026-12-04 "예전꺼 정리")대로 KHA 적재 transaction이 장소 없는 옛 Feature를 **후계가 있을 때만**
   은퇴시킨다(`retire_placeless_events_superseded_by_venue`, 결과 metadata `superseded_retired`).
   - 같은 행사의 판정: 두 Feature의 현재 원본 회차 행(`raw_data.sessions[]`) 가운데 provider 회차 키
-    `seqNo::sDate::eDate`(provider `occurrence_key`와 같은 축) 또는 행사명+기간 `subTitle::sDate::eDate`가
-    하나라도 같다. 후계는 장소가 있는 active KHA 행사 Feature다(여럿이면 feature_id 순 첫 것).
+    `seqNo::sDate::eDate`(provider `occurrence_key`와 같은 축) 또는 행사명·시도·시군구·주관 단체·기간
+    `subTitle::sido::gugun::groupName::sDate::eDate`가 하나라도 같다. 행사명+기간만으로는 다른 향교·지역의
+    같은 이름 행사가 겹친다(prod 106키, 예: "인의예지 놀이마당") — 시도·시군구는 장소가 비어도 회차 행에 있다. 후계는 장소가 있는 active KHA 행사 Feature다(여럿이면 feature_id 순 첫 것).
   - 옛 행 조건: active·장소 없음·이 사유(또는 옛 `provider_initial` 생성 격리)로 격리 중·그 뒤 운영자
-    전이 없음·**이번 snapshot에 다시 오지 않음**(다시 오면 다음 적재가 재활성해 flap한다).
+    전이 없음·**이번 snapshot에 다시 오지 않음**(다시 오면 다음 적재가 재활성해 flap한다). 주소 검증으로
+    이번에 싣지 못한 행도 snapshot에 있던 것으로 보고, 적재할 행이 하나도 없으면(원천 장애일 수 있다)
+    아무것도 은퇴시키지 않는다.
   - 전이: 옛 Feature 자신의 현재 원본 증거로 `provider_sync`, `(retired, suppressed, 품질 그대로)`,
     reason `provider_event_superseded_by_venue_v1`, `causation_ref`
     `{"matched_occurrence_key": "...", "successor_feature_id": "<uuid>"}`. provider 은퇴라 lifecycle
     override를 만들지 않는다 — 원천이 장소 없는 행을 다시 보내면 종전처럼 재활성된다.
   - 후계가 없으면 아무것도 하지 않는다 — 옛 행은 격리로 남는다.
 
-**배포 뒤 확인.** 2026-11-04 측정 85건은 KHA 장소 없음 82·종료일 없음 1, 축제 기간 없음 2였다
-(`docs/archive/journal-2026-11a.md`). KHA 장소 결손 82건은 해제가 아니라 **후계가 있으면 은퇴**로
-정리되고, 해제될 수 있는 것은 최대 3건이다. 배포 직전에 아래 0)~2b)를 돌려 둔다.
+**배포 뒤 확인.** 2026-11-04 모의 측정의 85건(KHA 장소 없음 82 등)은 낡은 기준이다. 2026-12-04 prod
+읽기 전용 확인: 격리 중 KHA 행사는 **4건**(모두 생성 시 `provider_initial` 격리, 여전히 장소 없음)이고 후계는
+**0건**이다. 그래서 다음 적재의 예상 효과는 원천이 채운 경우에 한해 **최대 4건 해제**, 후계 은퇴는 **오늘 기준
+0건**이다. 배포 직전에 아래 0)~2b)를 돌려 이 수를 다시 적는다.
 
 ```sql
 -- 0) 배포 직전 audit watermark(뒤 쿼리는 이 값 이후만 본다 — PK 범위 스캔)
@@ -459,7 +463,8 @@ WHERE d.dataset_key = 'visitkorea_festivals' AND f.lifecycle_state = 'active'
   AND (ev.starts_on IS NULL OR ev.ends_on IS NULL OR btrim(coalesce(ev.venue_name, '')) = '');
 
 -- 2b) 결정 2(장소 없는 옛 KHA 은퇴)가 지금 상태로 건드릴 수: 장소 없는 격리 KHA 행사 중
---     같은 회차 키(seqNo::sDate::eDate 또는 subTitle::sDate::eDate)의 장소 있는 active KHA 행사가 있는 것.
+--     같은 회차 키(seqNo::sDate::eDate 또는 subTitle::sido::gugun::groupName::sDate::eDate)의
+--     장소 있는 active KHA 행사가 있는 것.
 --     (운영자 전이·snapshot 재등장 조건은 적재 때 함수가 더 거른다 — 이 수는 상한이다.)
 WITH kha AS (
   SELECT f.feature_id, btrim(coalesce(ev.venue_name, '')) = '' AS placeless, f.quality_state,
@@ -484,8 +489,11 @@ k AS (
           || '::' || coalesce(s.row ->> 'sDate', '') || '::' || coalesce(s.row ->> 'eDate', '') END),
     (CASE WHEN btrim(coalesce(s.row ->> 'subTitle', '')) <> ''
                AND btrim(coalesce(s.row ->> 'sDate', '')) <> ''
-          THEN 'title:' || btrim(s.row ->> 'subTitle') || '::' || (s.row ->> 'sDate') || '::'
-               || coalesce(s.row ->> 'eDate', '') END)) x(k)
+          THEN 'title:' || btrim(s.row ->> 'subTitle')
+               || '::' || btrim(coalesce(s.row ->> 'sido', ''))
+               || '::' || btrim(coalesce(s.row ->> 'gugun', ''))
+               || '::' || btrim(coalesce(s.row ->> 'groupName', ''))
+               || '::' || (s.row ->> 'sDate') || '::' || coalesce(s.row ->> 'eDate', '') END)) x(k)
   WHERE x.k IS NOT NULL)
 SELECT count(DISTINCT o.feature_id) AS placeless_with_successor,
        (SELECT count(*) FROM kha WHERE placeless AND quality_state = 'quarantined')

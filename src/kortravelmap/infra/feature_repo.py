@@ -5368,7 +5368,8 @@ EVENT_SUPERSEDED_BY_VENUE_REASON: Final[str] = "provider_event_superseded_by_ven
 
 # KHA 행사 자연키(프로그램 키)는 장소를 포함한다 — 원천이 장소를 채우면 같은 행사가 새 entity가
 # 되고 장소 없는 옛 Feature가 격리된 채 남는다. 회차 원 행의 provider 회차 키
-# (``seqNo::sDate::eDate``)나 행사명+기간(``subTitle::sDate::eDate``)이 같으면 같은 행사로 본다.
+# (``seqNo::sDate::eDate``)나 행사명·시도·시군구·주관 단체·기간
+# (``subTitle::sido::gugun::groupName::sDate::eDate``)이 같으면 같은 행사로 본다.
 # 옛 행은 이 사유(또는 같은 사유의 옛 생성 격리)로 격리 중이고 그 뒤 운영자 전이가 없으며, 이번
 # snapshot에 다시 오지 않은 것만 고른다(다시 오면 다음 적재가 재활성해 flap한다).
 _PLACELESS_HERITAGE_EVENT_SUCCESSORS_SQL: Final[str] = """
@@ -5404,11 +5405,16 @@ occurrence AS (
               THEN 'sn:' || btrim(session.row ->> 'seqNo') || '::'
                    || coalesce(session.row ->> 'sDate', '') || '::'
                    || coalesce(session.row ->> 'eDate', '') END),
+        -- 행사명+기간만으로는 다른 향교·지역의 같은 이름 행사가 겹친다(prod 106키) — 장소가 비어도
+        -- 있는 시도·시군구·주관 단체를 함께 맞춘다.
         (CASE WHEN btrim(coalesce(session.row ->> 'subTitle', '')) <> ''
                    AND btrim(coalesce(session.row ->> 'sDate', '')) <> ''
-              THEN 'title:' || btrim(session.row ->> 'subTitle') || '::'
-                   || (session.row ->> 'sDate') || '::'
-                   || coalesce(session.row ->> 'eDate', '') END)
+              THEN 'title:' || btrim(session.row ->> 'subTitle')
+                   || '::' || btrim(coalesce(session.row ->> 'sido', ''))
+                   || '::' || btrim(coalesce(session.row ->> 'gugun', ''))
+                   || '::' || btrim(coalesce(session.row ->> 'groupName', ''))
+                   || '::' || (session.row ->> 'sDate')
+                   || '::' || coalesce(session.row ->> 'eDate', '') END)
     ) AS key(occurrence_key)
     WHERE key.occurrence_key IS NOT NULL
 ),

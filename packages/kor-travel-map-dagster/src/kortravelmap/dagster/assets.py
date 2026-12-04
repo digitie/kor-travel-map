@@ -783,7 +783,11 @@ async def run_feature_event_krheritage_events(
             retired_source_entity_ids=legacy,
             geo=geo,
             # 장소가 채워져 새 Feature가 된 행사의 장소 없는 옛 격리 Feature 정리(계약 §7.1).
+            # 주소 검증으로 빠진 행도 이번 snapshot에 있던 것이다 — 은퇴 대상에서 뺀다.
             retire_placeless_events_superseded=True,
+            retained_source_entity_ids={
+                bundle.source_record.source_entity_id for bundle in bundles
+            },
         )
         return load
 

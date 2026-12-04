@@ -12,6 +12,9 @@
   `subTitle::sDate::eDate`가 같은 장소 있는 active KHA 후계가 있으면 KHA 적재 transaction 안에서 은퇴
   (`provider_event_superseded_by_venue_v1`, `successor_feature_id`·맞춘 키, 품질 그대로), 후계가 없거나 운영자 전이가 있거나
   이번 snapshot에 다시 오면 격리 유지. 배포 직전 규칙별 대상 수는 §7.1 쿼리 1)·2b). 통합 시험 14건.
+- 재리뷰 반영: 행사명 키에 시도·시군구·주관 단체를 더했다(행사명+기간만으로 다른 지역 행사가 겹치는 키 prod 106개).
+  빈 snapshot이면 은퇴하지 않고, 주소 검증으로 빠진 행도 snapshot entity로 넘긴다(flap 방지). 기준선 정정: prod 격리 KHA
+  4건(모두 생성 시 `provider_initial`·장소 없음)·후계 0 — 다음 적재 효과는 채워지면 최대 4건 해제, 후계 은퇴 0.
 - 적대 리뷰 2인(정확성 APPROVE·운영/설계 REQUEST_CHANGES) 반영: 옛 격리 해제 때 채움 필드를 지어내지 않고 null, 확인 SQL을
   watermark(PK 범위)·생성/재격리 분리·축제 신규 격리 사전 수로. 확인: WSL 통합 424 + 신규 8, ruff·mypy --strict·lint-imports.
   로컬 Docker `docker0` bridge가 사라져 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구.

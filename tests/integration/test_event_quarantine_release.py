@@ -316,10 +316,13 @@ async def test_legacy_v1_quarantine_without_missing_fields_records_unknown(
     assert json.loads(release["causation_ref"])["became_present"] is None
 
 
-async def _kha_session(*, place: str, day: int = 0, sn: str = "SUPERSEDE-1") -> FeatureBundle:
+async def _kha_session(
+    *, place: str, day: int = 0, sn: str = "SUPERSEDE-1", gugun: str = "종로구",
+) -> FeatureBundle:
     """같은 회차(seqNo·기간)의 KHA 행 — 장소만 다르면 자연키(프로그램 키)가 달라 다른 entity다."""
     raw = {"seqNo": sn, "subTitle": "장소 보완 회귀 행사", "sDate": "20260501",
-           "eDate": "20260503", "subDesc": place}
+           "eDate": "20260503", "subDesc": place, "sido": "서울특별시", "gugun": gugun,
+           "groupName": "회귀 향교"}
     event = _Event(sn=sn, title="장소 보완 회귀 행사", place=place,
                    starts_on=date(2026, 5, 1), ends_on=date(2026, 5, 3), raw=raw)
     [bundle] = await heritage_events_to_bundles(
@@ -407,3 +410,30 @@ async def test_placeless_kha_event_stays_quarantined_without_a_clean_successor(
     assert (await _lifecycle(migrated_session, old_id))[0] == "active"
     assert (await _lifecycle(migrated_session, old_id))[2] == "quarantined"
     assert await _transitions(migrated_session, old_id) == before
+
+
+@pytest.mark.parametrize("same_region", [True, False])
+async def test_title_key_needs_the_same_region_and_group(
+    migrated_session: AsyncSession, same_region: bool,
+) -> None:
+    """seqNo가 달라 행사명 키만 남을 때 — 다른 지역의 같은 이름·기간 행사는 후계가 아니다."""
+    old = await _kha_session(place="", sn="TITLE-OLD")
+    await _load(migrated_session, old)
+    old_id = await _feature_id(migrated_session, old)
+    new = await _kha_session(
+        place="향교 명륜당", sn="TITLE-NEW", day=1,
+        gugun="종로구" if same_region else "중구",
+    )
+    await _load(migrated_session, new)
+    new_id = await _feature_id(migrated_session, new)
+    retired = await _retire_superseded(migrated_session, new)
+    if not same_region:
+        assert retired == 0
+        assert (await _lifecycle(migrated_session, old_id))[0] == "active"
+        return
+    assert retired == 1
+    assert json.loads((await _transitions(migrated_session, old_id))[-1]["causation_ref"]) == {
+        "matched_occurrence_key": "title:장소 보완 회귀 행사::서울특별시::종로구::회귀 향교"
+        "::20260501::20260503",
+        "successor_feature_id": new_id,
+    }
