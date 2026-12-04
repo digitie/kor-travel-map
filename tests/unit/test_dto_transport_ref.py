@@ -11,6 +11,7 @@ from kortravelmap.dto import (
     TRANSPORT_REF_KEY,
     AirportTransportRef,
     FerryPortTransportRef,
+    FuelStationTransportRef,
     PlaceDetail,
     PlaceTransportRef,
     RailStationTransportRef,
@@ -126,3 +127,17 @@ def test_rest_area_ref_carries_the_transport_key_and_the_state_id() -> None:
     ):
         with pytest.raises(ValidationError):
             _ADAPTER.validate_python({"kind": "rest_area", **bad})
+
+
+def test_fuel_station_ref_carries_the_opinet_id_and_the_state_id() -> None:
+    """주유소 place → 주유소 상태 상세(현재가·편의시설)로 가는 키(2026-12-05 소유자)."""
+    ref = _ADAPTER.validate_python(
+        {"kind": "fuel_station", "natural_key": "A0017055", "state_feature_id": "f_global_p_y"}
+    )
+    assert isinstance(ref, FuelStationTransportRef)
+    for bad in (
+        {"natural_key": "", "state_feature_id": "f"},
+        {"natural_key": "A1", "state_feature_id": "f", "price": 1700},
+    ):
+        with pytest.raises(ValidationError):
+            _ADAPTER.validate_python({"kind": "fuel_station", **bad})

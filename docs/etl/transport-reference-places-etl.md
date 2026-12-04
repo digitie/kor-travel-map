@@ -7,7 +7,7 @@
 상태: 제안·구현 PR (2026-11-09, Map #1459 후속). 첫 적재 실측 뒤 accepted로 올린다.
 상태 갱신: **accepted** (2026-12-01 소유자 확정. 운영 실측 — 철도역 원천 1,236행·항구 137·휴게소 215·공항 15, 주간 schedule 3회 연속 성공).
 부분 대체: ADR-114 결정 7의 ②단계(장소 퇴역) 가운데 **휴게소·공항 place 퇴역을 취소**한다.
-주유소 place 퇴역 여부는 그대로 열린 결정이다.
+주유소 place는 2026-12-05 소유자 결정으로 **PG place로 남는다**(ADR-114 결정 7 ② 닫힘 — `weather-transport-valkey-state.md` "주유소 정본 — B-2 유지").
 
 ## 배경
 
@@ -146,9 +146,12 @@ export를 **직접** 부른다(주유소가 먼저 그렇게 간다). PinVi는 �
   모두 덮는다). 선택 칸의 `""`·공백은 null로 바꾼다. 공항 ICAO가 대문자 4자(영숫자)가 아니면 null로 두고 적재는
   계속한다(원문은 `facility_info.icao_code`·raw에 남는다). IATA는 자연키라 엄격하다 — 이상한 행 하나가 주간·월간 적재
   전체를 실패시키지 않게 하는 것이 목적이다.
-- **주유소는 kind로 두지 않는다**(판단: 추가하지 않음). PinVi 주유소 상세 직결(ADR-135)은 Map service 주유소 상세
-  (`/v1/service/transport/fuel-stations/*`, Valkey 현재 상태)의 `natural_key` = 오피넷 `uni_id`를 이미 키로 쓴다. 같은 키를
-  PG place 상세에 한 벌 더 두면 정본이 둘이 되고, 주유소 place 퇴역 여부(ADR-114 결정 7)도 아직 열려 있다.
+- **주유소 `kind="fuel_station"`**(2026-12-05 소유자 승인, `T-TRANSPORT-REF-FUEL`): `natural_key`(오피넷 `uni_id`)와 Map
+  주유소 **상태** id `state_feature_id`(`/v1/service/transport/fuel-stations/{id}`, `providers.opinet.fuel_station_state_feature_id`
+  — Valkey 상태 값과 같은 함수). 종전 판단("두지 않는다")은 주유소 place 퇴역이 열려 있을 때의 것이었다. 주유소가 PG place로
+  남으면서 검색·지도에서 연 주유소(PG UUID)가 현재가 없는 일반 카드로 열리는 결함이 남았고, 이 키가 그 다리다 — 가격은 여전히
+  Valkey 하나에 있고 PG에는 조인 키만 둔다(휴게소 `kind="rest_area"`와 같은 모양). payload에도 실어 키가 생기기 전 적재된 행이
+  다음 매일 적재에서 한 번 다시 쓰인다.
 - **한계 — 운영자 입력이 원천 소유가 아니다**: (1) 운영자가 그 place의 `place.facility_info`를 override하면(관리자
   detail 수정) 그 시점 값이 굳는다 — `visitor_info`(460)와 달리 DB 패치 함수가 이 키를 원천 소유로 다루지 않는다.
   (2) 운영자가 override나 수동 Feature의 `facility_info`에 **임의의 `transport_ref`를 실으면 그대로 공개**된다(형식

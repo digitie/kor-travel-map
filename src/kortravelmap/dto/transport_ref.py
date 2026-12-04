@@ -10,6 +10,11 @@
 feature_id와 다른 네임스페이스)를 주어 소비자가 지오 검색 없이 휴게소 유가·먹거리 상세로 가게
 한다.
 
+주유소 place(06020000, ADR-114 결정 7 ② — 2026-12-05 소유자: PG place로 남는다)도 같다 —
+``kind="fuel_station"``은 오피넷 주유소 ID(``uni_id``)와 Map **주유소 상태** id
+(``/v1/service/transport/fuel-stations/{id}``)를 주어 소비자가 검색·지도에서 연 주유소에 현재가·
+편의시설 상세를 붙이게 한다.
+
 저장 위치는 ``PlaceDetail.facility_info["transport_ref"]``이고 ``PlaceDetail``이 그 키를 이 모델로
 검증·정규화한다(DB 컬럼·protocol 함수 불변 — ``visitor_info``와 같은 방식, ADR-126). 공개 상세
 ``GET /v1/features/{feature_id}``는 이것을 ``detail.facility_info``에서 떼어 최상위 typed 필드
@@ -41,6 +46,7 @@ __all__ = [
     "TRANSPORT_REF_KEY",
     "AirportTransportRef",
     "FerryPortTransportRef",
+    "FuelStationTransportRef",
     "PlaceTransportRef",
     "RailStationLineRef",
     "RailStationTransportRef",
@@ -226,11 +232,37 @@ class RestAreaTransportRef(BaseModel):
         return self
 
 
+class FuelStationTransportRef(BaseModel):
+    """주유소(06020000) — 오피넷 주유소 ID와 Map 주유소 상태 id.
+
+    PG 주유소 place의 ``feature_id``(UUID)와 Valkey 주유소 상태의 id(``f_global_p_…``)는 다른
+    네임스페이스다. 이 키로 소비자가 지오 검색 없이 주유소 상태 상세
+    (``GET /v1/service/transport/fuel-stations/{state_feature_id}`` — 유종별 현재가·편의시설)로 간다.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["fuel_station"] = "fuel_station"
+    natural_key: _Key = Field(
+        description=(
+            "오피넷 주유소 ID(`uni_id`) — transport `/v1/service/exports/fuel-stations` 항목의 "
+            "`natural_key`이자 Map 주유소 자연키. transport 깊은 상세(가격 분포·이력) 조회 키다."
+        ),
+    )
+    state_feature_id: _Key = Field(
+        description=(
+            "Map 주유소 상태 id — `GET /v1/service/transport/fuel-stations/{id}`의 id. 같은 "
+            "`natural_key`에서 결정적으로 나온다(PG feature_id와 다르다)."
+        ),
+    )
+
+
 PlaceTransportRef = Annotated[
     AirportTransportRef
     | RailStationTransportRef
     | FerryPortTransportRef
-    | RestAreaTransportRef,
+    | RestAreaTransportRef
+    | FuelStationTransportRef,
     Field(discriminator="kind"),
 ]
 """transport 기준정보 place의 조회 키 — ``kind`` 판별 union(소비자는 모르는 ``kind``를 무시한다)."""
