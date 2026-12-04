@@ -7,6 +7,20 @@
   이음·500 m 초과 경고, 자연키 drift 감지. 실제 파일 625 → 1,890구간, 공원 규모 지그재그 12 → 0(18구간은 조각 사이가 떨어져
   1.5~2배 — 한계). Map은 핀(PR#24 squash `7fc183a`)·contract 표·계약 시험만. 코스 186 → 476(기존 id 유지).
 - 배포 뒤: `feature_geometry_knps_records_job`(knps_trails) 1회 — 구간 route 은퇴 8, PinVi e2e TRS-JT-002·014. acceptance.
+||||||| 8d34cceff
+## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
+
+- 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
+- prod 읽기 전용(08:5x KST, Map 핀 `36bfd323`, API 컨테이너 자신의 DSN, SELECT만): PG 18.6·head 468, 435 `_TABLES` 10·
+  `_INDEXES` 3·`ops.lock_single_feature_writer_protocol` 모두 부재(`lock_scoped_feature_write_protocol`은 보존 루틴),
+  api·code-server에 `*_SNAPSHOT_ENABLED` env 없음, 10-28 뒤 `provider_feature_load_run` done 333건(마지막 12-03 22:49Z).
+- 재적용 축: 부재는 435가 체인에 있어 새 DB에서도 다시 성립한다. 적재 건수는 이 배포 generation 실측이다.
+
+## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
+
+- #1431(2026-10-28) 뒤 더해진 migration 436~468이 PG16 가정을 새로 들였는지 확인했다. main `8d34cce`의 CI run
+  47134600782에서 `pytest integration (PostGIS, pg18)`(빈 DB → `alembic upgrade head` 468)이 초록이고 직전 main run 5개도
+  초록이다. 고칠 것이 없어 acceptance 남은 한 칸을 닫고 `tasks-done.md`로 옮겼다. prod는 PG 18.6·head 468(읽기 전용 확인).
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
