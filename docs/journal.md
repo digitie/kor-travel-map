@@ -1,3 +1,18 @@
+## 2026-12-04 — Valkey 옛 세대 누수 원인·수정(T-STATE-VALKEY-GEN-LEAK, 브랜치 `fix/valkey-gen-leak`)
+
+- 운영 실측(읽기 전용 SCAN·TYPE·TTL·MEMORY USAGE): `transport.fuel_stations`에 current가 아닌 세대 8개가 `items`(≈796 KB)·
+  `ids`(≈50 KB) 두 키씩, `meta`·`geo` 없이 **TTL -1**로 남아 있었다(16키·약 6.6 MiB, 10-25~11-07 — 디스크 대기 timeout 시기,
+  11-07 Manager #583 뒤 새것 없음). weather 0. grace TTL 경로(교체 스크립트)는 정상 — 고아는 교체된 적 없는 세대다.
+- 원인: 세대 묶음 쓰기가 pipeline(`transaction=False`) `HSET items → ZADD ids → GEOADD → … → EXPIRE` 순서였다. 연결이 끊기면
+  서버는 다 받은 앞 명령만 실행하고 TTL을 잃는다. 실패 뒤 UNLINK 정리는 최선이라 같은 장애 속에서 실패하거나 늦은 쓰기보다
+  먼저 돌았다. 재현 시험(실제 교체 바이트를 명령 경계마다 잘라 재생)이 종전 코드로 운영과 같은 `items`+`ids` 고아를 만든다.
+- 수정: 세대 쓰기를 Lua 한 번으로(쓰기+build TTL 원자, **그 세대가 이미 current면 아무것도 안 함** — 늦게 도착한 앞선 시도가
+  서비스 세대에 build TTL을 다시 걸어 2시간 뒤 meta가 사라지던 반대 방향도 막는다). 고아는 적재 잠금 직후(교체 전, 교체 없는
+  run 포함) grace TTL로 거둔다(키마다 포인터 확인과 만료를 Lua 한 번, 상한 30초, 최선). 남은 16키는 배포 뒤 주유소 job의 첫
+  run이 거둔다 — 운영자 작업 없음. 데이터셋 퇴역 순서(job·schedule 먼저, 그 뒤 일회 정리)를 설계 문서 D3 7에 적었다.
+- 리뷰 2인(정확성 APPROVE_WITH_CHANGES·운영 REQUEST_CHANGES → 반영) + 정확성 재리뷰 Medium(늦은 쓰기) 반영. 시험: Valkey 통합
+  4파일 93·dagster 180·mypy·ruff, 변이 검사(current 확인·잠금 정리를 빼면 빨강).
+
 ## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
 
 - 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
