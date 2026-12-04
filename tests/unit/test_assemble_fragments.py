@@ -119,6 +119,17 @@ def test_uncommitted_fragment_is_newest_and_ties_break_by_name(repo: Path) -> No
     assert names == ["zz-local.md", "a.md", "b.md"]
 
 
+def test_renamed_fragment_uses_the_merge_that_brought_it_in(repo: Path) -> None:
+    _write(repo / "docs/journal.d/old.md", "## OLD\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "old", when=2_000)
+    _git(repo, "mv", "docs/journal.d/old.md", "docs/journal.d/new.md")
+    _git(repo, "commit", "-q", "-m", "rename", when=3_000)
+
+    [fragment] = af.collect(repo, af.TARGETS["journal"])
+    assert (fragment.name, fragment.merged_at) == ("new.md", 3_000)
+
+
 def test_changelog_fragments_fold_into_changelog(repo: Path) -> None:
     _write(repo / "changelog.d/x.md", "## 2026-02-01 — X\n\n- **ADDED**: x\n")
     assert af.main(["--apply"], root=repo) == 0

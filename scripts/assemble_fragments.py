@@ -113,6 +113,7 @@ def merge_times(root: Path, directory: str) -> dict[str, int]:
             "log",
             "--first-parent",
             "--diff-merges=first-parent",
+            "--no-renames",  # 이름을 바꿔 들어온 조각도 추가(A)로 센다
             "--diff-filter=A",
             "--name-only",
             "--format=%x00%ct",
