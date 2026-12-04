@@ -174,8 +174,8 @@ SELECT pd.provider, pd.dataset_key, se.source_entity_type, count(*),
                     WHERE q.source_entity_key = se.source_entity_key
                       AND q.status <> 'accepted')
    AND NOT (se.last_seen_at <= COALESCE(
-              (SELECT max(t.decided_at) FROM provider_sync.theme_attach_decisions AS t
-                WHERE t.provider_dataset_id = se.provider_dataset_id), '-infinity'::timestamptz)
+              (SELECT w.last_applied_at FROM provider_sync.theme_attach_watermarks AS w
+                WHERE w.provider_dataset_id = se.provider_dataset_id), '-infinity'::timestamptz)
             AND NOT EXISTS (SELECT 1 FROM provider_sync.theme_attach_decisions AS t
                              WHERE t.provider_dataset_id = se.provider_dataset_id
                                AND t.natural_key = se.source_entity_id

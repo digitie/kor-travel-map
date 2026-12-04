@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Require docs/journal.md when staged source or test files change."""
+"""Require a journal fragment (docs/journal.d/*.md) when staged source or test files change.
+
+PR은 `docs/journal.md`를 직접 고치지 않는다 — 조각을 더하고 접기 PR이 정본에 접는다
+(`docs/tasks-rule.md` §9). 그래서 정본·archive shard 편집은 기록으로 인정하지 않는다.
+"""
 
 from __future__ import annotations
 
-import datetime
 import os
 import subprocess
 import sys
 from collections.abc import Callable
 
-JOURNAL_PATH = "docs/journal.md"
+FRAGMENT_DIR = "docs/journal.d/"
+NOT_A_FRAGMENT = "docs/journal.d/README.md"
 
 
 def normalize_path(path: str) -> str:
@@ -22,6 +26,16 @@ def is_source_or_test_path(path: str) -> bool:
         normalized.startswith(("src/", "tests/"))
         or "/src/" in normalized
         or "/tests/" in normalized
+    )
+
+
+def is_fragment_path(path: str) -> bool:
+    normalized = normalize_path(path)
+    return (
+        normalized.startswith(FRAGMENT_DIR)
+        and normalized != NOT_A_FRAGMENT
+        and normalized.endswith(".md")
+        and "/" not in normalized.removeprefix(FRAGMENT_DIR)
     )
 
 
@@ -43,19 +57,12 @@ def _added_line_count(path: str) -> int:
 def requires_journal_update(
     paths: list[str],
     *,
-    added_lines: "Callable[[str], int]" = _added_line_count,
+    added_lines: Callable[[str], int] = _added_line_count,
 ) -> bool:
     normalized_paths = {normalize_path(path) for path in paths}
     # 이름만 스테이징돼 있고 추가 줄이 0이면(삭제/공백 정리) 기록이 아니다(R2-S10).
-    if JOURNAL_PATH in normalized_paths and added_lines(JOURNAL_PATH) > 0:
-        return False
-    # 규약 §8 분리 직후에는 **당월** archive shard에 쓰는 것도 기록이다 — 이걸
-    # 인정하지 않으면 hook이 분리하자마자 live 파일을 도로 부풀린다. 과거 달 shard는
-    # 기록이 아니라 아카이브 정리다(R2-S10 — 임의 shard로 hook을 만족하던 구멍).
-    month = datetime.date.today().strftime("%Y-%m")
     if any(
-        path.startswith(f"docs/archive/journal-{month}") and added_lines(path) > 0
-        for path in normalized_paths
+        is_fragment_path(path) and added_lines(path) > 0 for path in normalized_paths
     ):
         return False
     return any(is_source_or_test_path(path) for path in normalized_paths)
@@ -80,9 +87,13 @@ def main() -> int:
         return 0
 
     watched = [path for path in paths if is_source_or_test_path(path)]
-    print("docs/journal.md update required for staged source/test changes.", file=sys.stderr)
     print(
-        "Add a journal entry, or use BYPASS=1 for a one-time intentional bypass.", file=sys.stderr
+        "journal fragment (docs/journal.d/<branch>.md) required for staged source/test changes.",
+        file=sys.stderr,
+    )
+    print(
+        "Add a fragment (docs/tasks-rule.md §9), "
+        "or use BYPASS=1 for a one-time intentional bypass.", file=sys.stderr
     )
     for path in watched[:20]:
         print(f"  - {path}", file=sys.stderr)

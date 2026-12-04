@@ -2281,6 +2281,7 @@ schedule 48개가 명시 RUNNING.
   따로 저장하는 forward migration, apply가 성공 commit마다 갱신하고, F1 SQL이 그것을 경계로 읽는다.
 - [ ] 실 DB 시험: 판정을 전부 지운 뒤에도 워터마크 이전 관측 entity가 F1에서 면제되고, 워터마크 뒤 관측 entity는
   면제되지 않는다. data-model F1 절을 고친다.
+- 2026-12-05 `feat/f1-apply-watermark`(PR #1637): alembic 473·apply 갱신·F1 SQL·통합 시험·data-model. 머지 때 닫는다.
 
 ## T-MCST-FAILURE-ALERT
 

@@ -119,6 +119,12 @@ CREATE TABLE provider_sync.theme_attach_decisions (
   decided_at   timestamptz NOT NULL,
   PRIMARY KEY (provider_dataset_id, natural_key)
 );
+
+-- alembic 473(T-F1-APPLY-WATERMARK): F1 면제 경계. commit된 apply가 같은 transaction에서 갱신한다.
+CREATE TABLE provider_sync.theme_attach_watermarks (
+  provider_dataset_id bigint PRIMARY KEY REFERENCES provider_sync.provider_datasets ON DELETE CASCADE,
+  last_applied_at timestamptz NOT NULL     -- 그 dataset entity 전체의 최대 last_seen_at(앱 시계)
+);
 ```
 
 - 공개 여부는 Feature의 공개 projection(ADR-067)이 정한다. 속성이 비공개 Feature를 새게
@@ -274,8 +280,9 @@ action으로 내린다.
 - **빈·잘린 snapshot 가드**: 지울 enrichment link가 20개 이상이고 snapshot이 비었거나 기존의 절반을
   넘으면 그 dataset 적재를 실패시킨다(`ThemeAttachLossGuardError`). 2026-12-04(`T-F1-THEME-EMPTY-SNAPSHOT`):
   **빈** snapshot은 지울 판정·link가 하나라도 있으면 개수와 무관하게 거부하고, 판정도 link와 같은 급감
-  규칙으로 본다. 비율은 ADR-130과 같은 20%로 낮췄다(20개 이상·20% 초과) — 판정이 전부 지워지면 F1 면제 경계가
-  사라진다(data-model F1 절). 원천이 진짜로 줄었으면 run tag `kor_travel_map.allow_theme_attach_loss=<dataset_key>`로
+  규칙으로 본다. 비율은 ADR-130과 같은 20%로 낮췄다(20개 이상·20% 초과). F1 면제 경계는 판정 행이 아니라
+  dataset별 apply 워터마크(`provider_sync.theme_attach_watermarks`, alembic 473)라 판정을 지워도 남는다
+  (data-model F1 절, `T-F1-APPLY-WATERMARK`). 원천이 진짜로 줄었으면 run tag `kor_travel_map.allow_theme_attach_loss=<dataset_key>`로
   그 dataset만 한 번 넘기고(큐 경로는 불가), 통째로 빈 dataset은 먼저 비활성화한다(runbook
   `mcst-theme-transition-r4.md` §5). 거부는 재시도 없는 dataset 실패다.
 - **소유 순서는 한 run 안에서만** 장소 목록이 먼저다. feature-update worker는 slug 하나씩 돌므로 속성
