@@ -6336,6 +6336,18 @@ class CacheTargetWriterDrainInstigationRow(Base):
             "AND restore_result = 'not_requested')",
             name=conv("ck_cache_target_writer_drain_instigations_original_state"),
         ),
+        # 469(T-WRITER-DRAIN-RESTORE): 원래 상태의 출처. NULL 둘은 468 이전 lease 행이다.
+        # 저장 상태가 없던(코드 기본값) 것은 실행 여부가 코드 기본값과 같다.
+        CheckConstraint(
+            "(default_running IS NULL AND had_stored_status IS NULL) OR "
+            "(default_running IS NOT NULL AND had_stored_status IS NOT NULL "
+            "AND (had_stored_status OR was_running = default_running))",
+            name=conv("ck_cache_target_writer_drain_instigations_status_origin"),
+        ),
+        CheckConstraint(
+            "kind = 'sensor' OR paused_cursor IS NULL",
+            name=conv("ck_cache_target_writer_drain_instigations_paused_cursor"),
+        ),
         ForeignKeyConstraint(
             ["lease_id"],
             ["ops.cache_target_writer_drain_leases.lease_id"],
@@ -6370,6 +6382,13 @@ class CacheTargetWriterDrainInstigationRow(Base):
         server_default=text("'not_requested'"),
     )
     restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: 코드에 선언된 기본 상태가 RUNNING인가(Dagster ``defaultStatus``).
+    default_running: Mapped[bool | None] = mapped_column(Boolean)
+    #: lease 시작 때 명시 저장 상태(RUNNING/STOPPED)가 있었는가(Dagster ``canReset``). 거짓이면
+    #: 코드 기본값(``DECLARED_IN_CODE``)으로 돌던 것이라 restore가 ``reset*``으로 되돌린다.
+    had_stored_status: Mapped[bool | None] = mapped_column(Boolean)
+    #: pause 직후(멈춘 상태) sensor cursor. restore가 다시 켜기 전에 이 값으로 맞춘다.
+    paused_cursor: Mapped[str | None] = mapped_column(Text)
 
 
 class CacheTargetWriterDrainRunRow(Base):

@@ -1,3 +1,7 @@
+## 2026-12-04 — writer-drain restore 정확 복원(브랜치 `fix/writer-drain-restore-exact` — 머지 금지, 리뷰 2인 대기)
+
+- alembic 469·contract v2. journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지 → API 이미지 회전.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건

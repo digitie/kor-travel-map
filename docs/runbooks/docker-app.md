@@ -243,7 +243,7 @@ STARTED인 run이 있으면, 새 이름의 run은 그 run을 보지 못하고 �
    1이면 목록의 run이 끝나기를 기다린 뒤 다시 돌린다. 스크립트로 두지 않은 이유는 이 전제가
    이번 이름 변경 한 번에만 필요하기 때문이다. `scripts/n150`에 Dagster GraphQL 의존을 새로
    들이지 않는다.
-2. 또는 writer drain(`ktm-cache-target-writer-drain/v1`) 아래에서 배포한다. drain은 Map의
+2. 또는 writer drain(`ktm-cache-target-writer-drain/v2`) 아래에서 배포한다. drain은 Map의
    RUNNING schedule·sensor를 전부 멈추고, 짧은 grace(`min(15초, dagster_termination_timeout_seconds/2)`)
    뒤 남은 QUEUED·NOT_STARTED·STARTING·STARTED·MANAGED·CANCELING run을 `SAFE_TERMINATE`로 **끊어**
    terminal로 만든다. run이 끝나기를 기다려 주지 않으므로, 끊겨도 되는 run만 있을 때 쓴다.
@@ -438,7 +438,7 @@ exit code: `0` 통과, `1` 판정 실패, `2` env/config 부재, `3` 관측 불�
 sensor는 그 run을 찾지 못해 영영 "Dagster run을 찾지 못함" 관측 오류로 남긴다 — 종결시킬 run이 없다.
 그래서 **flip 전에 Dagster run을 가리키는 active operation을 0건으로 만든다.**
 
-**writer drain(`ktm-cache-target-writer-drain/v1`)은 이 목적에 쓰지 않는다.** 두 가지 이유로 "active
+**writer drain(`ktm-cache-target-writer-drain/v2`)은 이 목적에 쓰지 않는다.** 두 가지 이유로 "active
 operation 0건"을 만들 수 없다.
 
 - drain은 Map의 RUNNING schedule·sensor를 **전부** 멈춘다. 여기에는 operation을 종결 상태로 반영해야 할

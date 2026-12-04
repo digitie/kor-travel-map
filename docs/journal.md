@@ -1,3 +1,9 @@
+## 2026-12-04 — writer-drain restore를 원래 상태 그대로(T-WRITER-DRAIN-RESTORE, alembic 469)
+
+- 코드 기본값으로 돌던 instigator는 `reset*`, 명시 RUNNING은 `start*`, 원래 멈춘 것은 그대로. sensor cursor는 pause 직후
+  값(stop 응답)을 남겨 다시 켜기 전에 맞춘다. 469: `default_running`·`had_stored_status`·`paused_cursor`, 결과 `reset`.
+  contract v2(469 전 lease 행은 v1 digest·`start*`). 실제 Dagster instance 통합 시험. 설계 `cache-target-writer-drain.md` §2.1.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가
