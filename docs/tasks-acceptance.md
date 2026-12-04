@@ -2016,6 +2016,13 @@ run이 호출마다 10 s를 소모한다. 규모 S.
   순서(stream 끝 → session → 쓰기 → seal → commit). 통합(n150): 받기가 멈춘 동안 다른 연결이 fence를 2초 안에 잡고, 그
   연결이 쥐는 동안 쓰기는 기다리고, 결과 seal = commit된 image의 seal, 큐 경로 결합 client도 받는 동안 fence가 비어 있다.
   (4) 변이 검사(spool을 빼면 통합·단위가 빨개진다). (5) 적대 리뷰 설계 1회·코드 2회.
+- 3안(2026-12-04, 설계 `snapshot-load-spool-then-write.md` 개정 2026-12-04 — 결정 6 뒤집기): 단건 대기가 55P03으로 끝나면
+  받아 둔 입력으로 쓰기 transaction만 다시 연다. 해제 조건: [ ] (1) 무장한 대기 문장의 55P03만 다시 연다(표식), 큐 결합
+  client·대기 끔·다른 오류는 한 번. [ ] (2) 총 예산 설정값(기본 3,600초, env `…_LOCK_WAIT_TOTAL_SECONDS`)·마지막 대기 절삭·
+  jitter backoff. [ ] (3) 단위·통합(실제 PG: holder가 단건 대기보다 오래 쥐어도 예산 적재는 성공, 예산 0은 55P03)·변이.
+  [ ] (4) 적대 코드 리뷰 2회. [ ] (5) 배포 뒤 다음 등산로 대량 은퇴 run(또는 겹친 적재)에서 "다시 연다" 로그와 성공을 journal에 남긴다.
+- 닫기: 3안 머지·배포 뒤 1주 Dagster 적재 FAILURE 중 fence 대기(55P03 `feature-curation-write`) 원인 집계를 journal에 남긴다
+  (2026-12-01 journal의 조건).
 
 ## T-STATE-01
 

@@ -1,3 +1,8 @@
+## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기 끝나면 쓰기만 다시 연다(브랜치 `fix/load-lock-wait-queue`, draft PR — 머지 금지)
+
+- 무장 대기 55P03이면 받아 둔 입력으로 쓰기 transaction만 다시 연다(총 예산 기본 1시간). 설계 `snapshot-load-spool-then-write.md`
+  개정 2026-12-04, journal 같은 날. 다음: CI green → 적대 리뷰 2인 → 소유자 머지 → 배포 뒤 acceptance 3안 (5)·닫기 집계.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건

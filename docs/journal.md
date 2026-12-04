@@ -1,3 +1,13 @@
+## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기가 끝나면 받아 둔 입력으로 쓰기만 다시 연다(브랜치 `fix/load-lock-wait-queue`)
+
+- 남은 실패: 1안(900초)·2안(spool) 뒤에도 등산로 대량 은퇴 run이 fence를 약 33분 쥐면(ADR-128) 뒤에 줄 선 적재는 900초에
+  55P03, Dagster retry가 fetch·역지오코딩부터 다시 했다. 대기 상한 인상·Dagster pool·dataset별 fence를 버리고(설계 개정 표)
+  결정 6을 뒤집었다 — 무장한 대기 문장의 55P03만 표식(`armed_lock_wait_expired`)을 남기고, client가 rollback된 transaction을
+  닫고 jitter backoff 뒤 같은 입력(spool·`list`)으로 새로 연다. 총 예산 env `…_LOCK_WAIT_TOTAL_SECONDS`(기본 3,600초).
+  무장 메서드 11개 + 권위 완료. 큐 결합 client는 한 번(결정 4).
+- 확인(WSL venv·testcontainers): 새 단위 9·통합 1, 기존 lock-wait·spool fence·fence 재사용 통합 15, tests/unit·dagster 전체, ruff·
+  `mypy --strict src/`·lint-imports. 변이(표식 제거)에서 새 통합·단위 빨강.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가

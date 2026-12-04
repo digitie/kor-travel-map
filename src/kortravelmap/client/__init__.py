@@ -39,15 +39,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from time import monotonic
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
 
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.client._bundle_spool import BundleSpool
@@ -311,6 +312,7 @@ from kortravelmap.infra.integrity_violation_repo import (
     sync_integrity_findings,
 )
 from kortravelmap.infra.jobs_repo import ImportJobDatasetTarget, ImportJobEvent
+from kortravelmap.infra.lock_wait import armed_lock_wait_expired
 from kortravelmap.infra.merge_repo import MergeOutcome, merge_from_review
 from kortravelmap.infra.place_gallery_repo import (
     PlaceGalleryRefreshResult,
@@ -414,7 +416,10 @@ from kortravelmap.offline_upload import (
 from kortravelmap.providers.mois import DATASET_KEY_BULK as MOIS_DATASET_KEY_BULK
 from kortravelmap.providers.mois import DATASET_KEY_HISTORY as MOIS_DATASET_KEY_HISTORY
 from kortravelmap.providers.mois import PROVIDER_NAME as MOIS_PROVIDER_NAME
-from kortravelmap.settings import FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS_DEFAULT
+from kortravelmap.settings import (
+    FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS_DEFAULT,
+    FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS_DEFAULT,
+)
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -441,6 +446,16 @@ if TYPE_CHECKING:
     from kortravelmap.settings import KorTravelMapSettings
 
 _LOG = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
+
+#: fence 대기가 55P03으로 끝난 뒤 쓰기 transaction을 다시 열기 전 쉬는 시간(초)의 첫 값과 천장.
+#: 시도마다 두 배, 0.5~1배 jitter — 줄 선 적재들이 같은 순간에 다시 줄을 서지 않게 하고, 그 틈에
+#: API 단건 writer·root 완결이 fence를 잡을 수 있게 한다(T-LOAD-LOCK-WAIT 3안).
+_FEATURE_LOAD_REOPEN_BACKOFF_SECONDS: Final[float] = 5.0
+_FEATURE_LOAD_REOPEN_BACKOFF_MAX_SECONDS: Final[float] = 60.0
+#: 남은 예산이 이보다 짧으면 다시 열지 않는다 — 몇 초짜리 대기로는 쥔 쪽이 놓을 가망이 없다.
+_FEATURE_LOAD_REOPEN_MIN_WAIT_MS: Final[int] = 5_000
 
 #: 큐 요청 상태 전이 뒤 후처리(relay ``failed``·target 실패 시각·import job event) 전체의 마감(초).
 #: 호출자가 더 이른 마감을 걸었으면 그쪽을 지킨다 — failure sensor는 상태 전이와 후처리를 함께
@@ -760,6 +775,13 @@ class AsyncKorTravelMapClient:
             if settings is not None
             else FEATURE_LOAD_CURATION_LOCK_WAIT_SECONDS_DEFAULT
         )
+        #: 한 적재가 fence 줄에서 쓰는 총 예산(ms) — 한 번의 대기가 끝나면 받아 둔 입력으로
+        #: 쓰기 transaction을 다시 여는 한도다(:meth:`_run_feature_load_write`).
+        self._feature_load_lock_total_wait_ms = 1000 * (
+            settings.feature_load_curation_lock_wait_total_seconds
+            if settings is not None
+            else FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS_DEFAULT
+        )
         #: 이 client의 session이 **바깥 transaction에 결합돼 있는가.**
         #:
         #: dagster feature-update runner가 `_bind_client_to_session`으로 복제본을
@@ -787,21 +809,97 @@ class AsyncKorTravelMapClient:
         return None
 
     @asynccontextmanager
-    async def _feature_load_transaction(self) -> AsyncIterator[AsyncSession]:
+    async def _feature_load_transaction(
+        self, *, wait_ms: int | None = None, shadow: bool = True
+    ) -> AsyncIterator[AsyncSession]:
         """provider 적재 쓰기 transaction — 첫 ``feature-curation-write`` 획득만 길게 기다린다.
 
         다른 적재의 쓰기 단계가 fence를 쥐는 동안 Dagster 엔진의 ``lock_timeout``(30초)으로는
-        55P03으로 죽는다(2026-10-22, 다섯 dataset). 대기 상한은
-        ``feature_load_curation_lock_wait_seconds``이고 그 한 문장만 늘린 뒤 되돌린다
-        (:func:`~kortravelmap.infra.feature_repo.arm_feature_curation_write_wait`). 어느 메서드가
-        무장되는지는 ``tests/unit/test_feature_load_curation_lock_wait.py``의 분류표가 정본이다.
+        55P03으로 죽는다(2026-10-22, 다섯 dataset). 대기 상한은 ``wait_ms``(기본
+        ``feature_load_curation_lock_wait_seconds``)이고 그 한 문장만 늘린 뒤 되돌린다
+        (:func:`~kortravelmap.infra.feature_repo.arm_feature_curation_write_wait`). 메서드는 이것을
+        직접 열지 않고 :meth:`_run_feature_load_write`로 연다. 어느 메서드가 무장되는지는
+        ``tests/unit/test_feature_load_curation_lock_wait.py``의 분류표가 정본이다.
         """
         async with self._session_factory() as session, session.begin():
-            arm_feature_curation_write_wait(session, self._feature_load_lock_wait_ms)
-            arm_provider_field_shadow(
-                session, self._provider_field_shadow_revision, self._provider_field_shadow_scopes
+            arm_feature_curation_write_wait(
+                session, self._feature_load_lock_wait_ms if wait_ms is None else wait_ms
             )
+            if shadow:
+                arm_provider_field_shadow(
+                    session,
+                    self._provider_field_shadow_revision,
+                    self._provider_field_shadow_scopes,
+                )
             yield session
+
+    async def _run_feature_load_write(
+        self,
+        write: Callable[[AsyncSession], Awaitable[_T]],
+        *,
+        shadow: bool = True,
+    ) -> _T:
+        """``write``를 무장한 적재 transaction에서 돌린다 — fence 줄에서 시간이 다 되면 다시 연다.
+
+        T-LOAD-LOCK-WAIT 3안. 한 번의 대기(``feature_load_curation_lock_wait_seconds``)는 그보다
+        오래 쥐는 적재(등산로 대량 은퇴 run 약 33분, ADR-128) 뒤에서 55P03으로 끝난다. 종전에는 그
+        실패가 run 실패였고 Dagster retry가 fetch·역지오코딩부터 다시 했다 — 받아 둔 입력을 버리고
+        몇 시간을 다시 쓴다. 이제 **무장한 대기 문장이 55P03으로 끝났을 때만**
+        (:func:`~kortravelmap.infra.lock_wait.armed_lock_wait_expired`) rollback된 transaction을
+        닫고, 짧게 쉰 뒤(jitter backoff) 같은 ``write``로 새 transaction을 연다. 총 예산은
+        ``feature_load_curation_lock_wait_total_seconds``이고 마지막 대기는 남은 예산으로 줄인다.
+
+        다시 여는 것이 안전한 이유: 무장한 대기는 fence(P EX)를 처음 잡는 문장이고, 실패한
+        transaction은 전부 rollback된다. ``write``는 이미 받아 둔 입력(메모리 bundle·spool)만 읽고
+        DB 밖에 남기는 것이 없어야 한다 — 이 클래스의 적재 메서드는 입력을 transaction 앞에서
+        ``list``·spool로 굳힌다.
+
+        다시 열지 않는 경우: 다른 오류(행 잠금 55P03·검증·제약 위반), 바깥 transaction에 결합된
+        client(큐 경로 — rollback이 executor transaction까지 되감는다, 종전처럼 한 번), 대기를 끈
+        설정(``0``), 남은 예산이 :data:`_FEATURE_LOAD_REOPEN_MIN_WAIT_MS`보다 짧을 때.
+        """
+        budget_ms = self._feature_load_lock_total_wait_ms
+        began = monotonic()
+        wait_ms = self._feature_load_lock_wait_ms
+        attempt = 1
+        while True:
+            opened: AsyncSession | None = None
+            try:
+                async with self._feature_load_transaction(
+                    wait_ms=wait_ms, shadow=shadow
+                ) as session:
+                    opened = session
+                    return await write(session)
+            except DBAPIError:
+                if (
+                    opened is None
+                    or self._transaction_bound
+                    or not armed_lock_wait_expired(opened)
+                ):
+                    raise
+                pause = min(
+                    _FEATURE_LOAD_REOPEN_BACKOFF_MAX_SECONDS,
+                    _FEATURE_LOAD_REOPEN_BACKOFF_SECONDS * 2 ** (attempt - 1),
+                ) * random.uniform(0.5, 1.0)
+                remaining_ms = budget_ms - int(1000 * (monotonic() - began + pause))
+                if remaining_ms < _FEATURE_LOAD_REOPEN_MIN_WAIT_MS:
+                    _LOG.warning(
+                        "feature-curation-write fence 줄 예산 %d초를 %d번 시도로 다 썼다 — "
+                        "실패로 끝낸다",
+                        budget_ms // 1000,
+                        attempt,
+                    )
+                    raise
+                _LOG.warning(
+                    "feature-curation-write fence를 %d번째 시도에서 못 잡았다 — %.1f초 쉬고 "
+                    "받아 둔 입력으로 쓰기 transaction을 다시 연다(남은 예산 %.0f초)",
+                    attempt,
+                    pause,
+                    remaining_ms / 1000,
+                )
+                await asyncio.sleep(pause)
+                wait_ms = min(self._feature_load_lock_wait_ms, remaining_ms)
+                attempt += 1
 
     @asynccontextmanager
     async def provider_run_lock(self, key: str) -> AsyncIterator[None]:
@@ -1160,25 +1258,30 @@ class AsyncKorTravelMapClient:
         curation_input_set_hash: str | None = None,
     ) -> DagsterFeatureOperationMutation:
         """wrapper가 성공한 exact canonical member 하나를 완료한다."""
+
+        async def _finish(session: AsyncSession) -> DagsterFeatureOperationMutation:
+            if authoritative_snapshot_complete:
+                await session.execute(text("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"))
+            # 명시 RC 설정 뒤 repository가 tracking prefix를 행보다 먼저 확보한다.
+            return await repo_finish_dagster_feature_membership(
+                session,
+                dagster_run_id=dagster_run_id,
+                membership=membership,
+                authoritative_snapshot_complete=authoritative_snapshot_complete,
+                curation_input_member_count=curation_input_member_count,
+                curation_input_set_hash=curation_input_set_hash,
+            )
+
         try:
+            if authoritative_snapshot_complete:
+                # 434 WI-1: 권위 완료의 P EX→L은 다른 적재가 P EX를 쥔 동안 적재와 같은
+                # 상한까지 기다린다. 이미 commit한 적재의 완료가 엔진의 짧은 상한(30초)에
+                # 55P03으로 죽어 fetch·적재를 처음부터 다시 돌지 않게 한다. 그 대기가 끝나도
+                # 적재처럼 예산 안에서 다시 연다(T-LOAD-LOCK-WAIT 3안). provider field shadow는
+                # 적재 쓰기에만 건다 — 완료는 field를 쓰지 않는다.
+                return await self._run_feature_load_write(_finish, shadow=False)
             async with self._session_factory() as session, session.begin():
-                if authoritative_snapshot_complete:
-                    await session.execute(
-                        text("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
-                    )
-                    # 434 WI-1: 권위 완료의 P EX→L은 다른 적재가 P EX를 쥔 동안 적재와 같은
-                    # 상한까지 기다린다. 이미 commit한 적재의 완료가 엔진의 짧은 상한(30초)에
-                    # 55P03으로 죽어 fetch·적재를 처음부터 다시 돌지 않게 한다.
-                    arm_feature_curation_write_wait(session, self._feature_load_lock_wait_ms)
-                # 명시 RC 설정 뒤 repository가 tracking prefix를 행보다 먼저 확보한다.
-                return await repo_finish_dagster_feature_membership(
-                    session,
-                    dagster_run_id=dagster_run_id,
-                    membership=membership,
-                    authoritative_snapshot_complete=authoritative_snapshot_complete,
-                    curation_input_member_count=curation_input_member_count,
-                    curation_input_set_hash=curation_input_set_hash,
-                )
+                return await _finish(session)
         except FeatureOperationInvariantConflict as exc:
             await self._record_feature_operation_conflict(exc)
             raise
@@ -1391,7 +1494,8 @@ class AsyncKorTravelMapClient:
         분기 입력이다(ADR-109) — None이면 geo 재해석이 없다(옛 동작).
         """
         materialized = list(bundles)
-        async with self._feature_load_transaction() as session:
+
+        async def _write(session: AsyncSession) -> FeatureLoadResult:
             result = await load_bundles(session, materialized, geo=geo)
             if curation_dataset is not None:
                 provider, dataset_key = curation_dataset
@@ -1401,6 +1505,8 @@ class AsyncKorTravelMapClient:
                     )
                 )
             return result
+
+        return await self._run_feature_load_write(_write)
 
     async def load_theme_attach_bundles(
         self,
@@ -1417,7 +1523,8 @@ class AsyncKorTravelMapClient:
         curation seal 입력은 같은 transaction에서 잡는다(:meth:`load_feature_bundles`와 같다).
         """
         materialized = list(bundles)
-        async with self._feature_load_transaction() as session:
+
+        async def _write(session: AsyncSession) -> tuple[FeatureLoadResult, ThemeAttachReport]:
             loaded, report = await load_theme_attach_bundles(
                 session, materialized, spec=spec, mode=mode, geo=geo
             )
@@ -1427,6 +1534,8 @@ class AsyncKorTravelMapClient:
                 )
             )
             return loaded, report
+
+        return await self._run_feature_load_write(_write)
 
     async def find_unchanged_active_source_entities(
         self,
@@ -1662,7 +1771,8 @@ class AsyncKorTravelMapClient:
         그 수는 결과의 ``withdrawn_retired``다.
         """
         materialized = list(bundles)
-        async with self._feature_load_transaction() as session:
+
+        async def _write(session: AsyncSession) -> FeatureLoadResult:
             await repo_reobserve_unchanged_source_entities(
                 session,
                 provider=provider,
@@ -1683,6 +1793,8 @@ class AsyncKorTravelMapClient:
                 source_entity_ids=withdrawn_source_entity_ids,
             )
             return result.merge(FeatureLoadResult(withdrawn_retired=retired))
+
+        return await self._run_feature_load_write(_write)
 
     async def load_feature_bundle_batches(
         self,
@@ -1707,30 +1819,37 @@ class AsyncKorTravelMapClient:
             async for batch in batches:
                 spool.append(batch)
             drained = monotonic() - drain_began
-            result = FeatureLoadResult()
             waited: float | None = None
             held_from: float | None = None
             outcome = "rollback"
-            try:
-                async with self._feature_load_transaction() as session:
-                    if spool.batch_count:
-                        # fence를 여기서 먼저 잡는다(같은 transaction의 다음 획득은 재진입) — 대기와
-                        # 보유를 따로 재기 위해서다. 잠금 순서(ADR-111 §2)는 같다: 이 transaction이
-                        # 잡는 첫 전역 잠금이 이것이다.
-                        await lock_feature_curation_write(session)
-                        held_from = monotonic()
-                        waited = held_from - drained - drain_began
-                    # spool 되살리기(unpickle)도 fence 아래지만 upsert에 비해 무시할 만하다. 받기
-                    # 루프를 이 transaction 안으로 다시 들이지 말 것(ADR-113).
-                    for spooled in spool.batches():
-                        result = result.merge(await load_bundles(session, spooled, geo=geo))
-                    if curation_dataset is not None:
-                        provider, dataset_key = curation_dataset
-                        result = result.merge(
-                            await capture_provider_curation_input(
-                                session, provider=provider, dataset_key=dataset_key
-                            )
+
+            async def _write(session: AsyncSession) -> FeatureLoadResult:
+                nonlocal held_from, waited
+                result = FeatureLoadResult()
+                if spool.batch_count:
+                    # fence를 여기서 먼저 잡는다(같은 transaction의 다음 획득은 재진입) — 대기와
+                    # 보유를 따로 재기 위해서다. 잠금 순서(ADR-111 §2)는 같다: 이 transaction이
+                    # 잡는 첫 전역 잠금이 이것이다. 대기는 받기 끝부터 재므로 다시 연 시도의
+                    # 앞선 대기·backoff까지 든다(T-LOAD-LOCK-WAIT 3안).
+                    await lock_feature_curation_write(session)
+                    held_from = monotonic()
+                    waited = held_from - drained - drain_began
+                # spool 되살리기(unpickle)도 fence 아래지만 upsert에 비해 무시할 만하다. 받기
+                # 루프를 이 transaction 안으로 다시 들이지 말 것(ADR-113). 다시 연 시도는 spool을
+                # 처음부터 다시 읽는다 — 받기(fetch·역지오코딩)는 되풀이하지 않는다.
+                for spooled in spool.batches():
+                    result = result.merge(await load_bundles(session, spooled, geo=geo))
+                if curation_dataset is not None:
+                    provider, dataset_key = curation_dataset
+                    result = result.merge(
+                        await capture_provider_curation_input(
+                            session, provider=provider, dataset_key=dataset_key
                         )
+                    )
+                return result
+
+            try:
+                result = await self._run_feature_load_write(_write)
                 outcome = "commit"
             finally:
                 _LOG.info(
@@ -1794,7 +1913,8 @@ class AsyncKorTravelMapClient:
         if absent_retire_guard is not None and not retire_absent_from_snapshot:
             raise ValueError("absent_retire_guard는 retire_absent_from_snapshot에서만 쓴다")
         materialized: Sequence[FeatureBundle] = list(bundles)
-        async with self._feature_load_transaction() as session:
+
+        async def _write(session: AsyncSession) -> tuple[FeatureLoadResult, int]:
             result = await load_bundles(session, materialized, geo=geo)
             retired = 0
             if retired_source_entity_ids is not None:
@@ -1856,6 +1976,8 @@ class AsyncKorTravelMapClient:
             )
             return result, retired
 
+        return await self._run_feature_load_write(_write)
+
     async def load_authoritative_notice_snapshot(
         self,
         *,
@@ -1867,7 +1989,7 @@ class AsyncKorTravelMapClient:
         observed_at: datetime,
     ) -> NoticeFeatureLoadResult:
         """full notice snapshot 적재와 lifecycle 반영을 한 transaction으로 수행."""
-        async with self._feature_load_transaction() as session:
+        async def _write(session: AsyncSession) -> NoticeFeatureLoadResult:
             result = await repo_load_authoritative_notice_snapshot(
                 session,
                 bundles=bundles,
@@ -1884,6 +2006,8 @@ class AsyncKorTravelMapClient:
                 load=result.load.merge(seal), reconcile=result.reconcile
             )
 
+        return await self._run_feature_load_write(_write)
+
     async def load_notice_event_bundles(
         self,
         *,
@@ -1895,7 +2019,7 @@ class AsyncKorTravelMapClient:
         observed_at: datetime,
     ) -> NoticeFeatureLoadResult:
         """event notice 적재와 member lifecycle 반영을 한 transaction으로 수행."""
-        async with self._feature_load_transaction() as session:
+        async def _write(session: AsyncSession) -> NoticeFeatureLoadResult:
             result = await repo_load_notice_event_bundles(
                 session,
                 bundles=bundles,
@@ -1911,6 +2035,8 @@ class AsyncKorTravelMapClient:
             return NoticeFeatureLoadResult(
                 load=result.load.merge(seal), reconcile=result.reconcile
             )
+
+        return await self._run_feature_load_write(_write)
 
     async def retire_features_by_source(
         self,
@@ -1929,7 +2055,7 @@ class AsyncKorTravelMapClient:
         유지, ADR-050 #4). 빈 집합이면 no-op(0). 한 transaction.
         D-12: 전환된 feature는 batch/단건 read의 ``found``에 status와 함께 남는다.
         """
-        async with self._feature_load_transaction() as session:
+        async def _write(session: AsyncSession) -> int:
             return await retire_features_by_source_entity_ids(
                 session,
                 provider=provider,
@@ -1937,6 +2063,8 @@ class AsyncKorTravelMapClient:
                 source_entity_type=source_entity_type,
                 source_entity_ids=source_entity_ids,
             )
+
+        return await self._run_feature_load_write(_write)
 
     async def retire_geometryless_area_features_by_source(
         self,
@@ -1953,13 +2081,15 @@ class AsyncKorTravelMapClient:
         (ADR-086 이후 geometry 정본은 area subtype이고 core ``geom``은 없다).
         한 transaction.
         """
-        async with self._feature_load_transaction() as session:
+        async def _write(session: AsyncSession) -> int:
             return await retire_geometryless_area_features_by_source(
                 session,
                 provider=provider,
                 dataset_key=dataset_key,
                 source_entity_type=source_entity_type,
             )
+
+        return await self._run_feature_load_write(_write)
 
     async def reconcile_notice_features(
         self,
@@ -2108,8 +2238,11 @@ class AsyncKorTravelMapClient:
         2026-11-10 축제 원천 전환으로 사라졌다.)
         """
         pairs = list(enrichments)
-        async with self._feature_load_transaction() as session:
+
+        async def _write(session: AsyncSession) -> EnrichmentLoadResult:
             return await load_source_record_links(session, pairs)
+
+        return await self._run_feature_load_write(_write)
 
     async def list_pending_enrichment_reviews(self, *, limit: int = 100) -> list[dict[str, object]]:
         """검토 대기(``status='pending'``) 축제 enrichment 후보 list (name_score 내림차순).
@@ -3674,7 +3807,8 @@ class AsyncKorTravelMapClient:
         """price anchor와 exact-response immutable facts를 한 transaction으로 적재한다."""
         bundles = list(price_bundles)
         values = list(price_values)
-        async with self._feature_load_transaction() as session:
+
+        async def _write(session: AsyncSession) -> PriceFeatureLoadResult:
             features = await load_bundles(session, bundles)
             value_count = await repo_load_price_values(
                 session,
@@ -3682,7 +3816,9 @@ class AsyncKorTravelMapClient:
                 provider_dataset_id=provider_dataset_id,
                 source_record=source_record,
             )
-        return PriceFeatureLoadResult(features=features, price_values=value_count)
+            return PriceFeatureLoadResult(features=features, price_values=value_count)
+
+        return await self._run_feature_load_write(_write)
 
     async def get_update_request(self, request_id: str) -> FeatureUpdateRequest | None:
         """Feature update request 단건 조회. 없으면 ``None``."""
