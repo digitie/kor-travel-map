@@ -9,6 +9,14 @@
 - 묶음 배포 순서: #1625 + khoa 수동 run → #1627(이 PR) → #1617 → #1626 → PinVi 재vendor + T-WIKIPEDIA ⑤(PinVi가 provider
   항목을 그림) → 해수욕장 병합 보류 해제.
 
+## 2026-12-04 — "배포 뒤 확인" 일괄 점검(prod 읽기 전용, docs PR #1623)
+
+- 닫음: `T-KRFOREST-FILE-DEPLOY`·`T-REPSRC-VERIFY`·`T-DEDUP-REFRESH-DEPLOY`·`T-DEDUP-RESCORE-DEPLOY`·`T-READ-03`·`T-READ-04`, 서울 책방
+  606건 신원 불변, 서울역 `transport_ref` 저장 확인. alembic head prod = main = 468. journal 같은 날.
+- 다음: `T-MOF-BEACH-129` 원천에서 빠진 해수욕장 2건 은퇴 경로 결정(소유자) → `T-STD-PARK-VILLAGE-DEPLOY` `앞섬마을` 시험 행 오탐
+  확인·schedule 결정 → 다음 월요일(2026-12-07 04:40 KST) 항구 run 뒤 `transport_ref` 항구 채움 확인 → 조용한 창 probe로
+  `T-READ-09`·`10`·`13` → `T-HIKE-WITHDRAWAL-VERIFY` 전 값 없이 닫을지 소유자 결정.
+
 ## 2026-12-04 — T-ADR117-RETIRE 마감(브랜치 `docs/t-adr117-retire-close`, #1609 위)
 
 - prod head 468에서 퇴역 표·index·함수 부재와 적재 초록을 읽기 전용으로 확인해 마감했다. 다음: #1609 → CI → 소유자 머지.
