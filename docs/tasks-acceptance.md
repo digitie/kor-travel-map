@@ -63,10 +63,19 @@
 > | `T-READ-12` (완료) | [archive/tasks-acceptance-t-read-12.md](archive/tasks-acceptance-t-read-12.md) | 약 3 KB |
 > | `T-VN-D2-RESIDUE` (완료) | [archive/tasks-acceptance-d2-residue.md](archive/tasks-acceptance-d2-residue.md) | 약 3 KB |
 > | `T-VN-QUEUE-QUOTA` (완료) | [archive/tasks-acceptance-t-vn-queue-quota.md](archive/tasks-acceptance-t-vn-queue-quota.md) | 약 3 KB |
+> | `T-STATE-01` (완료) | [archive/tasks-acceptance-t-state-01.md](archive/tasks-acceptance-t-state-01.md) | 약 4 KB |
+> | `T-STATE-02` (완료) | [archive/tasks-acceptance-t-state-02.md](archive/tasks-acceptance-t-state-02.md) | 약 4 KB |
+> | `T-CWRITE-02` (완료) | [archive/tasks-acceptance-t-cwrite-02.md](archive/tasks-acceptance-t-cwrite-02.md) | 약 3 KB |
+> | `T-CWRITE-03` (완료) | [archive/tasks-acceptance-t-cwrite-03.md](archive/tasks-acceptance-t-cwrite-03.md) | 약 2 KB |
 > | `T-REPSRC-VERIFY` (완료) | [archive/tasks-acceptance-t-repsrc-verify.md](archive/tasks-acceptance-t-repsrc-verify.md) | 약 3 KB |
 > | `T-DEDUP-REFRESH-DEPLOY` (완료) | [archive/tasks-acceptance-t-dedup-refresh-deploy.md](archive/tasks-acceptance-t-dedup-refresh-deploy.md) | 약 2 KB |
 > | `T-DEDUP-RESCORE-DEPLOY` (완료) | [archive/tasks-acceptance-t-dedup-rescore-deploy.md](archive/tasks-acceptance-t-dedup-rescore-deploy.md) | 약 3 KB |
 > | `T-KRFOREST-FILE-DEPLOY` (완료) | [archive/tasks-acceptance-t-krforest-file-deploy.md](archive/tasks-acceptance-t-krforest-file-deploy.md) | 약 2 KB |
+> | `T-PG18-CI` (완료) | [archive/tasks-acceptance-t-pg18-ci.md](archive/tasks-acceptance-t-pg18-ci.md) | 약 2 KB |
+> | `T-ADR117-RETIRE` (완료) | [archive/tasks-acceptance-t-adr117-retire.md](archive/tasks-acceptance-t-adr117-retire.md) | 약 2 KB |
+> | `T-MATCH-SELECTORS-PR1` (완료) | [archive/tasks-acceptance-t-match-selectors-pr1.md](archive/tasks-acceptance-t-match-selectors-pr1.md) | 약 2 KB |
+> | `T-HIKE-COURSE-FOLLOWUP` (완료) | [archive/tasks-acceptance-t-hike-course-followup.md](archive/tasks-acceptance-t-hike-course-followup.md) | 약 2 KB |
+> | `T-VN-M05-ADMISSION-TERMINAL` (완료) | [archive/tasks-acceptance-t-vn-m05-admission-terminal.md](archive/tasks-acceptance-t-vn-m05-admission-terminal.md) | 약 1 KB |
 
 ## T-CWRITE-01 — 현재 writer·trigger·성능 기준선
 
@@ -96,47 +105,11 @@
 
 ## T-CWRITE-02 — 공유 Feature의 후보·필드 winner·병합 정본
 
-선행: T-CWRITE-01. 전역 fence 아래에서 먼저 정확성을 검증한다.
-
-- [ ] additive migration·runtime ACL·typed procedure로 후보/정책/redirect를 구현한다.
-  **모든 활성 membership의 current head**에서 field 후보를 재구성한다. membership/head digest와
-  필드별 복원/정당한 무값 이유로 완전성을 검증하며, 원문·변환·Geo 증거가 부족하면 scope enable과
-  policy cutover를 거부한다. legacy base가 하위 B만 가진 채 활성 상위 A/B가 존재하는 fixture에서
-  양쪽 재수집 순서를 반전해 A가 동일 winner가 되는지 검증한다. fresh/기존 DB migration도 검증한다.
-- [ ] 실제 provider 계약으로 초기 field rank/null 정책을 정한다. 복수 소유 필드의 미설정은
-  세분화 enable을 거부한다. A→B/B→A·동시 시작·동시 timestamp·상이 payload로 실행해
-  winner/base/effective/raw hash가 모두 동일함을 증명한다.
-- [ ] omitted/null/빈 geo/partial 응답, override 설정 중 수집·revoke, lifecycle/publication/quality
-  독립성, 마지막 source 소실/다른 source 잔존/수동 origin/재활성화 금지 사례를 검증한다.
-- [ ] R1 `{name, phone}` → partial R2 `{name}`에서 phone 원문은 R1, validated-through head는
-  R2로 유지하고 명시 null은 별도 처리한다. phone override 설정→R2 수집→revoke 후에도 검증된
-  R1 phone이 복원되며 current-head 조건 때문에 후보가 탈락하지 않는지 검증한다.
-- [ ] 주소/행정코드/Geo 유도 필드·stamp의 일관 그룹 정책과 후보 입력 digest/token/transform
-  증거를 검증한다. 상위 A(T1) winner 중 하위 B(T2) 수집 시 effective와 stamp는 A/T1이며
-  T2 기준 stale다. 그룹 일부 override와 revoke에서 잘못된 B/T2 stamp·섞인 그룹 결과는 0이다.
-- [ ] 초기 backfill은 shadow이며 policy 활성화가 아니다. T-CWRITE-03의 gate 전수 배선 후
-  T-CWRITE-04에서 활성화한다. 정책 revision 전환 함수의 성공/실패 원자성 반증 fixture를 준비한다.
-- [ ] merge의 claim·redirect·link·후보·override 충돌·curation·ADR-097 소비자 재결합을 검증한다.
-  loser의 늦은 수집, A↔B 동시 merge, 사슬/순환, purge된 정본, kind 차이를 반증한다.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-cwrite-02.md](archive/tasks-acceptance-t-cwrite-02.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-CWRITE-03 — scope·epoch·manifest와 protocol gate
 
-선행: T-CWRITE-02. 이 단계에서는 세분화 flag OFF를 기본으로 둔다.
-
-- [ ] dataset/region/attempt anchor와 manifest의 키·인덱스·idempotency·bounded 청소를 구현한다.
-  새 writer 공유/잠금 세분화 미지원·restore·DDL 경로 배타의 protocol gate를 모든 진입점에 배선한다.
-- [ ] policy 활성 scope의 공유/배타/flag OFF writer 모두 후보 갱신→active policy winner→
-  projection/Geo 증거 의미를 유지한다. 기존 `apply_provider_feature_field_patch`의 직접 base
-  갱신은 DB에서 거부하거나 동일 의미로 교체하고 SECURITY DEFINER 호출·EXECUTE 우회까지
-  검사한다. 후보 갱신/완전성을 보장 못 하는 필수 legacy writer가 있으면 scope cutover를 막는다.
-  상위 A winner 뒤 하위 B 배타 fallback으로 갱신해도 A 값·lineage·Geo stamp가 유지되는 fixture를 둔다.
-- [ ] 구 binary/CLI가 우회하는 혼합 배포는 enable preflight가 거부한다. 지원 제외 trigger는
-  진입 전 배타 mode로 계획하며 공유 gate를 잡은 뒤 배타 승격하지 않는다.
-- [ ] dataset 전체 배타/지역 공유 계층, anchor 정렬, claim→source→link→Feature→catalog→
-  job/receipt 순서를 SQL 호출·trigger까지 검사한다. 새 manifest에서 기존 source/link 전체 closure,
-  관련 parent/sibling·canonical redirect·retire·catalog phantom 검증이 빠지지 않는다.
-- [ ] source/Feature 다수 목록은 stream/COPY·임시 표로 처리하고 count/bytes·temp/spool 디스크
-  상한을 강제한다. 대량 Feature별 advisory 잠금 0 및 rows 증가에 따른 lock table 예산을 증명한다.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-cwrite-03.md](archive/tasks-acceptance-t-cwrite-03.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-CWRITE-04 — 독립 데이터셋 동시 쓰기
 
@@ -1795,17 +1768,7 @@ proposed ADR-093에서 닫았고, exact checkpoint `2aa17c27`에 API·DB 전문 
 
 ## T-VN-M05-ADMISSION-TERMINAL
 
-- [x] C1. `7035b0b1`(`runtime_setup_admission`)과 `3d8d63e1`(제어면 terminal) 두 사례를
-  재실행 금지 목록과 함께 보존한다.
-- [x] C2. Manager `03a3300…`이 모든 runtime pin mutation을 active global mutation에서
-  거절하고 trusted launcher의 inherited-lock fallback만 허용한다.
-- (귀속) C3. 후속 candidate에서 admission 경계 통과가 확인됐다 — 2026-08-30 Compose
-  `!override` 보정 이후 admission을 넘어 Map subscription·PinVi runtime까지 도달했다.
-  성공 종료 receipt로의 최종 고정 의무는 그 사건을 소유한 `T-VN-M05-ACTIVATION` A3에
-  귀속했다(중복 부기 해소, 위 MAP-HEALTH-TRANSPORT B4와 같은 근거).
-
-**판정: 충족(수리 측 완료, 관측 의무는 ACTIVATION에 귀속) — 2026-08-31
-`docs/tasks-done.md`로 이관.**
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-vn-m05-admission-terminal.md](archive/tasks-acceptance-t-vn-m05-admission-terminal.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-VN-M05-ROLE-CATALOG-RESET
 
@@ -2020,69 +1983,108 @@ run이 호출마다 10 s를 소모한다. 규모 S.
   순서(stream 끝 → session → 쓰기 → seal → commit). 통합(n150): 받기가 멈춘 동안 다른 연결이 fence를 2초 안에 잡고, 그
   연결이 쥐는 동안 쓰기는 기다리고, 결과 seal = commit된 image의 seal, 큐 경로 결합 client도 받는 동안 fence가 비어 있다.
   (4) 변이 검사(spool을 빼면 통합·단위가 빨개진다). (5) 적대 리뷰 설계 1회·코드 2회.
+- 3안(2026-12-04, 설계 `snapshot-load-spool-then-write.md` 개정 2026-12-04 — 결정 6 뒤집기): 단건 대기가 55P03으로 끝나면
+  받아 둔 입력으로 쓰기 transaction만 다시 연다. 해제 조건: [ ] (1) 무장한 대기 문장의 55P03만 다시 연다(표식), 큐 결합
+  client·대기 끔·다른 오류는 한 번. [ ] (2) 총 예산 설정값(기본 3,600초, env `…_LOCK_WAIT_TOTAL_SECONDS`)·마지막 대기 절삭·
+  jitter backoff. [ ] (3) 단위·통합(실제 PG: holder가 단건 대기보다 오래 쥐어도 예산 적재는 성공, 예산 0은 55P03)·변이.
+  [ ] (4) 적대 코드 리뷰 2회. [ ] (5) 배포 뒤 다음 등산로 대량 은퇴 run(또는 겹친 적재)에서 "다시 연다" 로그와 성공을 journal에 남긴다.
+- 닫기: 3안 머지·배포 뒤 1주 Dagster 적재 FAILURE 중 fence 대기(55P03 `feature-curation-write`) 원인 집계를 journal에 남긴다
+  (2026-12-01 journal의 조건).
+
+## T-DAGSTER-CLIENT-LOGGERS
+
+- [ ] Manager의 Map Dagster `dagster.yaml` `python_logs.managed_python_loggers`에 `kortravelmap.client`·`kortravelmap.infra`
+  (필요한 최소 하위)가 들어가 배포됐고, 적재 run 하나의 event log에서 client WARNING(예: 잠금 대기 실패)이 보임을 확인했다.
 
 ## T-STATE-01
 
-ADR-114 1단계(transport). 브랜치 `feat/adr114-valkey-transport`. 설계·키·교체 순서는 ADR-114 "구현 설계 — 1단계"
-D1~D7, 설계 적대 리뷰 반영은 같은 절 끝.
-
-- [ ] 코드 PR 머지: Valkey store(`infra/valkey_state.py`)·값 모델(`dto/transport_state.py`)·변환
-  (`providers/kor_travel_transport_state.py`)·Dagster job 5개(기본 STOPPED)·`/v1/service/transport/*` 10 route·
-  OpenAPI 재생성, 적대 코드 리뷰 2회 반영, CI 4세션 초록. 통합 검사가 실제 Valkey로 세대 원자 교체·CAS·부분 쓰기
-  거부·빈/급감 집합 거부·GEO·cursor 만료 409·Valkey 장애 503을 잰다.
-- [ ] Manager PR(Map Valkey 서비스, Map API·Dagster code-server에 `KOR_TRAVEL_MAP_VALKEY_URL`)과 Map API에 transport
-  주소·토큰 env가 배포됐다.
-- [ ] PinVi admin 스냅샷 재vendor(admin `openapi.json`이 바뀌었다 — Map API 배포 **전** 머지).
-- [ ] schedule을 켜기 전에 데이터셋별 절대 하한(ADR-114 D1 표 — 휴게소·휴게소 유가·공항은 추정치)을 transport
-  live 개수와 대조했다.
-- [ ] schedule 5개를 켜고 데이터셋마다 첫 교체가 성공했다(`/v1/service/transport/status` 전부 `loaded=true`,
-  `stale=false`). 그 수치·세대 크기·Valkey 메모리 사용량을 journal에 적는다.
-- [ ] transport `price-history` export 배포 뒤 `KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_ENABLED=true`에서 실제 이력이
-  `history.status=available`로 온다(그 전에는 `unavailable`/`disabled`가 정상이다).
-- [ ] T4 정렬(T-STATE-01-T4, 브랜치 `feat/transport-fuel-price-history-t4`): Map 파서·질의·cursor·이유 enum이 transport
-  T4 계약과 같다(ADR-114 D6 "2026-10-24 T4 정렬"). 순서: 코드 PR 머지(적대 리뷰 2회 반영·CI 초록) → PinVi
-  재vendor PR(ADR-114 D6 체크리스트 5항목: service·admin vendor, `_EXPECTED_QUERY`+`cursor`, `PRICE_HISTORY_REASONS`,
-  `transport_map_fixtures.history_body`·`fx.meta` 새 필드, 페이지 창 재사용·409 처리) → Manager compose PR(`kor-travel-map-api`
-  에 transport 주소·토큰·`KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_ENABLED`) → pair 회전 → 배포 뒤 Map API 컨테이너에서 실제
-  주유소 하나로 `available`·두 페이지(`limit=2`)·`source_status`를 확인한다.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-state-01.md](archive/tasks-acceptance-t-state-01.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-STATE-02
 
-ADR-114 2단계(weather). 브랜치 `feat/adr114-valkey-weather`. 설계·데이터셋·키·REST는 ADR-114 "구현 설계 — 2단계" W0~W8.
-
-- [ ] weather 저장소의 Map용 API(현재·예보·세 구간 요약 export)가 배포됐다.
-- [ ] ADR-114에 weather 데이터셋·키(지점×provider 묶음, 예보 시각 지난 값 제거, 요약 14일 보관 설정값)를 적고
-  적대 설계 리뷰 1회를 반영했다.
-- [ ] T-STATE-01과 같은 세대 교체 store로 적재하고 REST를 연다. 적대 코드 리뷰 2회·통합 검사·CI 초록.
-- [ ] (위 첫 조문의 세부) W1~W5 — producer는 weather main `7aa7e70`까지 머지 완료 — 가 odroid에 배포되고
-  `KOR_TRAVEL_WEATHER_SERVICE_EXPORTS_ENABLED=true`다(2026-10-24 live는 `3a0ae398`이라 `/v1/service/exports/*` 404).
-  설계는 ADR-114 "구현 설계 — 2단계"에 적었고(위치 단위 묶음, 지난 예보 시각은 읽을 때 제거, 요약 보관 일수 설정값),
-  2026-10-24 정확성·운영 리뷰 반영은 그 절 끝 — 소유자 적대 리뷰 확인 뒤 둘째 조문을 닫는다.
-- [ ] 코드 PR 머지: `dto/weather_state.py`·`providers/kor_travel_weather{,_state}.py`·Dagster job 7개(기본 STOPPED)·
-  `/v1/service/weather/*` 5 route·OpenAPI·admin TS 타입 재생성, 통합 검사(실제 Valkey 적재 op → REST 왕복·급감 거부),
-  CI 4세션 초록.
-- [ ] Manager: Map Dagster code-server에 `KOR_TRAVEL_MAP_KOR_TRAVEL_WEATHER_BASE_URL`(기본
-  `http://<prod-host-ip>:12201`)과 `KOR_TRAVEL_MAP_KOR_TRAVEL_WEATHER_SERVICE_TOKEN`(= `KOR_TRAVEL_WEATHER_ADMIN_TOKEN`) env가
-  배포됐다(API는 불필요). Manager `.env.example`·`test_consumer_origin_defaults.py`·`test_docker_service_config.py` 동반.
-- [ ] PinVi admin·service 스냅샷 재vendor — #1365와 이 PR이 둘 다 머지된 Map commit에서 **한 번**(1단계 대기분 포함),
-  그 뒤 Manager pair 핀(ADR-114 W8 회전 순서).
-- [ ] schedule을 켠 뒤 weather 공개 시각과 poll 시각(W1)을 실측으로 맞추고, ETag 304 비율·Valkey `INFO persistence`·n150
-  iowait를 journal에 적는다.
-- [ ] schedule을 켜기 전에 W1 표의 절대 하한(전부 실측 전 추정)을 weather live 개수와 대조했다.
-- [ ] schedule 7개를 켜고 데이터셋마다 첫 교체가 성공했다(`/v1/service/weather/status` 전부 `loaded=true`). 세대 크기·
-  Valkey `INFO memory`를 journal에 적고 W6 추정과 대조한다.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-state-02.md](archive/tasks-acceptance-t-state-02.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-STATE-03
 
-- [ ] PinVi가 transport 데이터를 Map REST(`/v1/service/transport/*`)로만 읽는다(PinVi 저장소 PR). 2026-10-24: 교통 레이어는
-  충족, 일반 in-bounds 기본 kind(`price`·`notice`)·장소 검색·근처는 아직 PG transport를 받는다 — ②의 해제 조건.
-- [ ] PG transport 적재 job·schedule과 기존 feature의 퇴역 방법(soft-delete·dataset 비활성)을 ADR-114 설계 문서에 적고, seal
-  대조가 깨지지 않는 순서로 실행했다(ADR-114 기각 대안의 두 함정). 2026-10-24 방법은 그 문서 "결정 7 이행"에 적었다.
-- [ ] ① 코드 PR 머지(유가·돌발 asset 제거, migration 419 통합 검사 — 퇴역·보존·preflight 둘, CI 4세션 초록) → 배포 전
+ADR-114 결정 7. 2026-12-04 재작성(설계 문서 "ADR-135 이후 범위"·"열린 결정"). ②는 주유소 place 하나로 좁혔다(휴게소·공항은
+ADR-120이 취소).
+
+- [x] ① 코드 PR 머지(유가·돌발 asset 제거, migration 419 통합 검사 — 퇴역·보존·preflight 둘, CI 4세션 초록) → 배포 전
   schedule 셋 정지·큐 비우기 → pair 배포 → 전이 수(약 1.4만)·대상 operation 0·in-bounds price 없음을 journal에 적는다.
-- [ ] ② 장소 셋 퇴역: PinVi in-bounds 기본 kind에서 transport 중복 제거·장소 이름 검색 대체 결정, C7 안전 schedule·갱신
-  요청 대상을 공항 job 밖으로 옮긴 뒤.
-- [ ] ③ 물리 삭제(402 모양, dataset 비활성, 남은 PG 변환·notice 계보 돌발 분기 정리): ② 배포 뒤 관찰 1주 이상·소유자 확인.
+  ✅ #1382(migration 419) 운영 적용(2026-10 말), #1434 후속. 옛 조문 "PinVi가 Map REST로만"은 ADR-135로 대체돼 지웠다.
+- [x] ~~② 장소 셋 퇴역: PinVi in-bounds 기본 kind에서 transport 중복 제거·장소 이름 검색 대체 결정, C7 안전 schedule·갱신
+  요청 대상을 공항 job 밖으로 옮긴 뒤.~~ 2026-12-04 좁힘 — 휴게소·공항은 ADR-120이 취소(C7 안전 대상인 공항 job은 남는다),
+  주유소만 아래 조문으로.
+- [ ] ② 주유소 place 정본 결정. **실측 완료(2026-12-04, 읽기 전용) — B-1 권고, 소유자 결정 대기.** PinVi에는 검색 로그 표가 없어
+  `app.api_call_log`(PinVi → Map `/v1/features/search` 30일 17,682건)의 `q`를 집계했다: 주유소형 검색어 **0건**. PG 주유소 place
+  열람 30일 2건(1곳), PinVi DB 주유소 참조 3곳(trip POI 1·weather link 2), Map 편집 자산(큐레이션·override·병합·dedup·위키·갤러리·
+  캐시 대상) 0. PG 비용: 11,907 place(활성 place의 2.4%), 주 1회 약 75분 전량 재기록 + 11.8k 역지오코딩 stamp, legacy alias
+  13,269. 사전 문턱 넷(검색 ≥1%·참조 ≥20곳·편집 자산 ≥1·열람 ≥30) 모두 밑돈다. 소유자가 B-1(PG place 퇴역 — Valkey가 유일한 주유소 카탈로그)과 B-2(PG place 유지 + `transport_ref.kind=
+  "fuel_station"`(uni_id)) 중 하나를 고른다. B-1이면 PinVi 참조 3행 처리 방침·장소 검색 포기 확인 → 주간 schedule 정지 → 419 방식 soft-delete migration·적재
+  job·schedule 제거 → 배포 → 전이 수 journal. B-2면 `transport_ref` kind 추가(설계 `transport-reference-places-etl.md`)로 닫는다.
+  어느 쪽이든 설계 문서 "열린 결정"의 주유소 줄을 닫는다.
+- [ ] ③ 물리 삭제(402 모양 — soft-delete된 약 1.4만 Feature·가격 fact·notice 계보, dataset 비활성, 남은 PG 유가·돌발 변환
+  코드와 notice 계보 함수의 돌발 분기 정리): ②(또는 "② 하지 않음") 배포 뒤 관찰 1주 이상·소유자 확인(비가역).
+
+## T-STATE-VALKEY-GEN-LEAK
+
+운영 Map Valkey에 `transport.fuel_stations` 옛 세대 8개(약 7 MB)가 grace TTL로 사라지지 않고 남아 있다(journal 2026-12-02 실측).
+`maxmemory 1gb`·`noeviction`이라 쌓이면 교체 쓰기가 실패한다. 모두 참이면 닫는다:
+
+- [x] 원인을 운영 읽기 전용 실측(SCAN MATCH/COUNT·TTL·MEMORY USAGE — KEYS·쓰기 금지)과 코드로 특정해 journal에 적는다.
+  ✅ 2026-12-04: 고아 8세대 × `items`·`ids`(meta·geo 없음, TTL -1) — 끊긴 pipeline이 앞 명령만 실행하고 `EXPIRE`를 잃었다
+  (grace TTL 경로가 아니라 쓰기 경로). journal 같은 날, PR #1618.
+- [ ] 수정 코드 PR 머지 — 실제 Valkey 통합 시험이 원인 경로에서 옛 세대 키가 만료·삭제되는 것을 재현한다(변이 검사: 수정을
+  빼면 빨갛다). 적대 코드 리뷰 2회, CI 초록.
+- [ ] 이미 남은 고아 세대의 정리: 수정된 job이 다음 실행에서 거두거나(우선), 운영자 runbook으로 지운다. 배포 뒤 같은 실측으로
+  `transport.fuel_stations` 세대가 current·previous(+ grace 안의 것)만 남는 것과 메모리 감소를 journal에 적는다.
+
+## T-STATE-PRICE-HISTORY-RETIRE
+
+ADR-135가 지목한 중계 잔재. Map `GET /v1/service/transport/fuel-stations/{id}/price-history`는 코드상 PinVi가 transport T4를
+직접 부를 토큰이 없을 때의 fallback이다. 그런데 **2026-12-04 운영 실측(읽기 전용)**: Map API `KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_ENABLED=true`,
+PinVi transport 토큰 set인데도 PinVi → Map 프록시 호출이 11-05~12-01에 39건(성공 37)이다 — **소비자 0은 증명되지 않았다.** 모두 참이면 닫는다:
+
+- [ ] PinVi가 토큰이 있는데도 Map 경로를 탄 원인(fallback 조건·직결 실패 분기·옛 판 배포 시기)을 PinVi 코드·`app.api_call_log`로
+  특정해 journal에 적었다.
+- [ ] PinVi가 주유소 가격 추이의 Map fallback을 지웠다(토큰 없으면 이력 영역 숨김 — PinVi ADR-086). 그 판이 운영에 있고,
+  운영 로그에서 Map `…/price-history` 호출이 0이다.
+- [ ] Map PR 머지: route·`transport_state_service` 프록시·설정(`KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_{ENABLED,TIMEOUT}`, API의
+  transport 주소·토큰)·시험 제거, admin·service OpenAPI 재생성, 계약 지문.
+- [ ] PinVi 재vendor → Manager가 Map API 서비스에서 transport env를 지움 → pair 회전. 배포 뒤 Map API 컨테이너 env에 transport
+  토큰이 없다.
+
+## T-STATE-WEATHER-DAILY-RETIRE
+
+PinVi ADR-086·weather ADR-107: 지난 날 아침/점심/저녁은 상세라 weather 직결이고 Map `weather.daily_summaries`(운영 18.3 MB,
+weather 최대)는 걷는다. 2026-12-04 운영 실측: PinVi `PINVI_KOR_TRAVEL_MAP_WEATHER_ENABLED=true`, 30일 Map `locations/batch`
+43,262건 — PinVi는 운영에서 Map weather를 실제로 읽으므로 섹션별 소비를 먼저 끊어야 한다. 모두 참이면 닫는다:
+
+- [ ] PinVi trip view(`trip_weather_batch.py`)가 지난 날 요약을 weather 직결로 읽는 판이 운영에 있고, Map `sections=daily_summaries`
+  요청이 운영 로그에서 0이다.
+- [ ] PinVi가 기본 화면에서 `weather.forecast_external`을 쓰는지 확인해 적었다. 쓰지 않으면 같은 PR에서 퇴역한다.
+- [ ] Map PR 머지: 데이터셋·job·schedule·묶음 section·설정 제거, OpenAPI 재생성, PinVi 재vendor → 회전.
+- [ ] 퇴역 순서를 지킨다(설계 문서 D3 7): **job·schedule을 지운 배포가 먼저**, 그 뒤 일회 정리로 `current`·`previous`·
+  `recent_counts`(+`lock`)와 current 세대 키·남은 고아를 지운다. job이 남은 채 TTL을 거는 방식은 쓰지 않는다 — 다음 run이
+  새 세대를 교체하며 되살린다. 배포 뒤 운영 Valkey에 그 데이터셋 키가 남지 않음(SCAN 실측)과 메모리 감소를 journal에 적는다.
+
+## T-STATE-WEATHER-READ-TOKEN
+
+ADR-114 "결과"의 받아들인 위험: Map Dagster가 weather **관리자** 토큰(`KOR_TRAVEL_WEATHER_ADMIN_TOKEN`)으로 W1~W5 export를 읽는다.
+모두 참이면 닫는다:
+
+- [ ] weather 저장소가 `/v1/service/exports/*`(W1~W5)에 읽기 전용 토큰을 허용하는 판이 배포됐다(외부 추적 — weather PR이 정본).
+- [ ] Manager가 Map Dagster code-server의 `KOR_TRAVEL_MAP_KOR_TRAVEL_WEATHER_SERVICE_TOKEN`을 그 읽기 전용 토큰으로 바꿨고,
+  다음 weather 상태 적재가 성공했다. ADR-114 "결과"의 위험 문장에 해소를 적는다.
+
+## T-STATE-AIRPORTS-SINGLE
+
+(선택) 공항 15곳의 정본은 PG place(ADR-120) + `transport_ref`다. Valkey `transport.airports`는 시간 민감 값이 없는 두 번째
+카탈로그다. 모두 참이면 닫는다(하지 않기로 하면 소유자 결정과 함께 "하지 않음"으로 닫는다):
+
+- [ ] PinVi 공항 레이어가 Map PG in-bounds(공항 category)로 그리는 판이 운영에 있고 Map `/v1/service/transport/airports*` 호출이 0이다.
+- [ ] Map PR 머지: airports route·job `transport_state_airports`·schedule 제거, OpenAPI 재생성, PinVi 재vendor → 회전, 운영 Valkey
+  키 정리 확인.
 
 ## T-REST-AREA-IDENTITY
 
@@ -2112,37 +2114,11 @@ ADR-116(geo 부하 줄이기 0단계). 브랜치 `feat/skip-geocode-unchanged`.
 
 ## T-PG18-CI
 
-공용 PG 16→18(2026-10-27, Manager #562, pg_upgrade --link). prod Map은 업그레이드된 DB에서 정상(map-api 기동·`/health` 200,
-리허설 행 수·amcheck 일치)이지만 **빈 DB 재구축과 catalog를 들여다보는 이후 migration**은 PG18에서 검증된 적이 없다.
-
-- [x] ADR-007 개정 — ADR-118(proposed)이 기본 lane 전환을 결정했다: CI 통합 suite는 공용 instance digest
-  (`postgis/postgis:18-3.6@sha256:4a43e3c3…`, glibc) 한 lane이다. alpine 18 lane은 두지 않는다(prod가 glibc다). PR #1431.
-- [x] CI에 그 lane(`pytest integration (PostGIS, pg18)`)이 있고 초록이다. n150 CI-parity 4세션 2026-10-28 초록(통합
-  1988 PASS/23 skip), #1431 머지 때 GitHub 초록, 2026-12-03 main `8d34cce`(head 468)도 초록(journal 2026-12-04).
-- [x] 그 lane이 드러낸 PG16 가정을 고쳤다 — `400_schema_baseline` fresh guard(`attstattarget` NULL, 소유자 `MAINTAIN`,
-  contype `'n'`), catalog 해시의 contype `'n'`, `ON DELETE RESTRICT` 23001, parent420 ACL digest. `pg_database.daticulocale`
-  (PG17 `datlocale`)은 #1429에서 고쳤다.
-- [x] PG16 산출물의 major 의존을 정리했다 — `alembic/head-schema.sql`은 pg_dump 18로 재생성, target fingerprint 7축은 PG18에서
-  같은 값으로 재현(environment에 기록).
-- [x] PROJ 7.2.1 → 9.8.1(PostGIS 3.5.2 → 3.6.4) — `docs/runbooks/coord-5179-proj-pin.md` §3 drift 검사를 prod에서 읽기 전용으로
-  한 번 돌려 `drifted = 0`을 journal에 적는다(0이 아니면 §4). 2026-10-28 n150 prod(PG 18.6·PostGIS 3.6.4·PROJ 9.8.1)
-  전수 252,447행 `drifted = 0`, `max_drift_m` 1.63e-9 — §4 불필요(journal 2026-10-28).
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-pg18-ci.md](archive/tasks-acceptance-t-pg18-ci.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-ADR117-RETIRE
 
-ADR-117(SH 스냅샷·스칼라 정책 경로 퇴역). 브랜치 `feat/adr117-retire-sh-snapshot`. 착수 조건: PR #1426(434) 머지 — 2026-10-28 충족(main `7d10d559`), PG18 기준(ADR-118) 위에서 재기준.
-
-- [x] prod 읽기 전용 측정(2026-10-27): flag 3종 미설정(OFF), 활성 정책 0·epoch 0, attempt·스냅샷 표 0행, Airport·Rest
-  run은 모두 manual(schedule 0건), 427 index 3개 100 MB `idx_scan`=0. 결과는 ADR-117 §1이다.
-- [x] migration 435: 434 head 기준 보존 루틴 15개 hash 고정, #1424 433의 reset 함수·ACL 포함, prod 사전 조건 확인,
-  대상 DROP(CASCADE 없음), P 공유 모드·regime 분기 제거, 1 s/30 s 상한, `SET ROLE ktm_feature_schema_owner`로 끝남.
-  head-schema(pg_dump 18)·graph·receipts 갱신.
-- [x] Python·Dagster·CI: ADR-117 §2.1 표의 모듈·env·스크립트·시험 삭제. 공유 P 호출자 0을 lock-order lint가 센다.
-  지운 env는 설정돼 있어도 무시된다(기동 거부 같은 결박은 두지 않는다).
-- [x] n150 CI-parity 4세션·CI 초록, 적대 리뷰 2인, ADR-117 §4 시험. ADR-115 머리말·T-CWRITE-01~09 대체 이관,
-  journal·resume·CHANGELOG. 모두 #1432(2026-10-28 머지, PR 본문에 CI 9종 초록·리뷰 R1/R2 반영).
-- [x] 배포(소유자): 419 runbook 순서로 대상 schedule 정지·in-flight 0 → pair 배포 → 표·index 부재와 적재 1회 초록을 journal에 적는다.
-  2026-12-04 prod 읽기 전용(head 468): 표 10·index 3·regime 함수 부재, flag 3종 미설정, 10-28 뒤 load run 333건 done(journal 2026-12-04).
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-adr117-retire.md](archive/tasks-acceptance-t-adr117-retire.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-HERITAGE-ENRICH
 
@@ -2159,8 +2135,10 @@ MCST `media_famous_place`와 국가유산이 같은 장소를 두 Feature로 낸
 "영주소수서원" ↔ "영주 소수서원".
 
 - [ ] 두 쌍이 dedup 후보(검토 큐)에 오르는지 확인하고, 오르지 않으면 원인(거리 문턱·이름 정규화·분류 조합)을 고친다.
-- [ ] 지역명 접두("안동 ", "영주")를 뗀 이름 일치를 이름 점수에 반영할지 결정하고 근거를 적는다.
-- [ ] 회귀 테스트가 두 쌍을 고정한다.
+  (2026-12-04 원인 확인·수정 — scope 쌍 없음·범주 0·지역명 접두. 배포 뒤 refresh에서 두 쌍 `pending` 확인이 남았다.)
+- [x] 지역명 접두("안동 ", "영주")를 뗀 이름 일치를 이름 점수에 반영할지 결정하고 근거를 적는다.
+  (점수는 바꾸지 않고 같은 이름 규칙의 이름 키에만 — 자기 주소 시도·시군구일 때만, 큐에만. data-model §9.2.)
+- [x] 회귀 테스트가 두 쌍을 고정한다(`tests/unit/test_core_dedup_region_prefix.py`).
 
 ## T-TRANSPORT-PLACES
 
@@ -2177,10 +2155,13 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 2026-11-09 읽기 전용 감사: MOIS bulk가 42종 중 12종(영업중 98만 행 중 13만)만 적재했다 — 4시간 run이
 `budget_exhausted`로 끝나고 이어 달리기 sensor가 STOPPED, 업종은 `sorted()` 순이라 숙박이 일반음식점 뒤였다.
 
-- [ ] 구현 PR 머지(업종 우선순위·상호 정규화+442 별칭·업태 분류·숙박 계열 중복 흡수·좌표 정지오코딩).
-- [ ] 배포 뒤 숙박 업종만 수동 적재(preflight PASS), 감사 예시 호텔이 통칭으로 숙박 분류·중복 없이 검색된다.
-- [ ] MCST `01000000` 같은 호텔은 dedup 검토 큐에서 MOIS를 master로 병합한다.
-- [ ] 이어 달리기 sensor를 켜고 전 업종 완료 run(봉인)까지 진행을 본다.
+- [x] 구현 PR 머지(업종 우선순위·상호 정규화+442 별칭·업태 분류·숙박 계열 중복 흡수·좌표 정지오코딩) — #1466(2026-11-09).
+- [ ] geo 일시 장애로 멈춘 사슬을 sensor가 잇는다·업종 우선순위 설정 — #1615 머지·배포.
+- [ ] 배포 뒤 숙박 업종만 수동 적재(preflight PASS), 감사 예시 호텔이 통칭으로 숙박 분류·중복 없이 검색된다. (적재는 11-10~11
+  run `da4ff7c8`→`50e03fe5`로 끝남, 별칭 8개 → active MOIS 숙박 하나씩 DB 확인 2026-12-04. 공개 검색 smoke 남음 — 공개 키 0행.)
+- [ ] MCST `01000000` 같은 호텔은 dedup 검토 큐에서 MOIS를 master로 병합한다(2026-12-04 pending 68·병합 0).
+- [ ] 이어 달리기 sensor를 켜고 전 업종 완료 run(봉인)까지 진행을 본다(RUNNING, 12-02 geo 504로 멈춤 — runbook §4).
+  절차 [`runbooks/mois-lodging-first.md`](runbooks/mois-lodging-first.md).
 
 ## T-KNPS-DATA-GAPS
 
@@ -2189,7 +2170,12 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 - [x] `knps_linear_facilities`(671행): `시설명`·`라벨`만 있고 값이 `탐방로`·`탐방로12` 같은 일반명이다. 싣지 않는다(`unloaded_reason`, schedule 없음, 2026-11-06 소유자 결정).
 - [x] `knps_hazard_zones`(83행): 원천 geometry가 POINT다. area·notice(발령·유효기간 없음)·place(목적지 아님) 어느 쪽도 아니라 싣지 않는다.
 - [x] `knps_protected_areas`(1,516행): 여행 관련 지정만 `DESIG_ENG` 표로 category를 주어 싣고(국립공원 중복 제외), 역지오 실패 행은 drop으로 세어 버린다. 배포 뒤 재적재로 확인한다.
-- [ ] `knps_shelters`: provider PR18/Map1454의 중첩 SHP Point·전역ID·geometry 지문과 geo 핀으로 WSL 회귀를 검증한다. 공식 원천 필드·PRJ·CPG 확인과 운영 재적재·최종 UI는 [대피소 인계](runbooks/knps-shelters-reimport.md) 후 종료한다.
+- [x] `knps_shelters` 원천 형식·적재(2026-12-04 prod 읽기 전용 확인): 원천 형식 오류는 provider PR18·PR19(평면 SHP·잘린 UTF-8
+  필드명)로 해소됐고 drift guard 핀(`7bf5a3f`, PR#23)에서도 통과한다. provider_dataset `knps_shelters` source entity 22건 전부 live,
+  feature 22건 active·published·valid, category `03080100`·marker `shelter`(중청·장터목·세석 포함, `노고단대피소` 現 표식 제거).
+  `feature_place_knps_points_shelters_monthly_schedule` RUNNING, 2026-12-03 03:53 KST 월간 tick `provider_feature_load` done.
+- [ ] PinVi 실제 검색·지도 선택·상세 UI 확인([대피소 인계](runbooks/knps-shelters-reimport.md) 6단계) — 공개 API 키를 꺼내 쓰지
+  않아 이번엔 못 봤다. 소유자 또는 PinVi live e2e로 확인 뒤 종료한다.
 
 ## T-TRIP-DATA-GAPS
 
@@ -2207,8 +2193,15 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
 #1447은 기간·장소가 없는 KHA·축제 행사를 `provider_event_required_details_v1`로 격리하고 자동 해제하지 않는다. 운영 원본
 기준 재적재 때 85건이 격리된다(2026-11-04 읽기 전용 측정).
 
-- [ ] 원천이 같은 사유의 결손을 채웠을 때 자동 해제할지 소유자가 결정하고 근거를 적는다.
-- [ ] 자동 해제로 정하면 그 사유로 격리된 행만 풀고, 다른 사유·관리자 격리는 유지하는 회귀 테스트를 둔다.
+- [x] 원천이 같은 사유의 결손을 채웠을 때 자동 해제할지 소유자가 결정하고 근거를 적는다 — 2026-12-04 **자동 해제**,
+  근거·규칙은 `docs/architecture/provider-contract.md` §7.1.
+- [x] 자동 해제로 정하면 그 사유로 격리된 행만 풀고, 다른 사유·관리자 격리는 유지하는 회귀 테스트를 둔다 —
+  `tests/integration/test_event_quarantine_release.py`(해제·재격리 대칭, 관리자 격리, 다른 사유, 다중 사유).
+- [x] 소유자 결정 2026-12-04: (1) 옛 `provider_initial` 생성 격리도 같은 사유로 풀 것, (2) 장소 없는 옛 KHA 행사는
+  같은 회차 키의 장소 있는 후계가 있으면 은퇴(사유·후계 id audit), 없으면 격리 유지 — 구현·시험 PR #1613(§7.1).
+- [ ] 배포 직전 §7.1 쿼리 0)·1)·2)·2b)(watermark·규칙별 대상 수·새 축제 격리 예상·후계 있는 장소 없는 KHA 수)와 다음
+  KHA·축제 적재 뒤 3)(해제·재격리·후계 은퇴)을 기록한다. 2026-12-04 prod 기준 격리 KHA 4건(모두 생성 시 `provider_initial`,
+  장소 없음)·후계 0건 — 예상: 원천이 채우면 최대 4건 해제, 후계 은퇴 0건(옛 85건 모의 기준은 낡았다).
 
 ## T-UI-MAPWORKSPACE
 
@@ -2384,9 +2377,17 @@ kor-travel-common 저장소의 공통화 재조사 계획(2026-11-17, `docs/plan
   — 2026-11-23 정정: 첫 스냅샷은 2026-11-18 23:02Z(generation t1118e)에 읽기 전용으로 찍었다(`feature` schema 색인
   124·표 37, `stats_reset` 없음. `features`는 heap 397 MB·색인 756 MB, `n_tup_upd` 59,249 중 `n_tup_hot_upd` 0). 둘째
   스냅샷은 14일 뒤인 2026-12-03 무렵이고, 그 사이 PG 재기동·stats reset이 없었는지 함께 확인한다.
+  — 2026-12-04: 둘째 스냅샷 2026-12-03 23:45Z(15.0일). PG가 11-24에 재기동했으나 counter 감소 0·재기동 전 `last_idx_scan`
+  보존으로 창 유지, `stats_reset` 없음. 18개 색인 표와 판정: [보고서](reports/2026-12-04-read07-second-snapshot.md) §4.
+  `scripts/index_usage_snapshot.py` 추가. 지우는 것은 `idx_features_updated_keyset` 하나(alembic 469). 운영 회전 뒤 닫는다.
 - [ ] 지운 뒤 관리자 Feature 목록·검색 e2e(D2)와 tier-1 gate가 통과한다.
 - [ ] tier-3 측정 — 같은 provider 재적재의 쓰기 시간·WAL·색인 크기·`n_tup_hot_upd` 전후를 PR에 붙였다(fillfactor 90 포함).
-- [ ] 지운 색인 이름이 `infra/prewarm.py`의 `DEFAULT_HOT_RELATIONS`에 남아 있지 않다.
+  — 2026-12-04: fillfactor 90은 넣지 않는다 — 모든 UPDATE가 `updated_at`을 바꾸고 그 열이 남는 admin 색인에 있어 HOT이
+  구조적으로 불가(보고서 §4.2). 측정 대상은 469의 색인 하나 감소분이다.
+  — 2026-12-04(리뷰): 회전 뒤 tier-1에 관리자 목록 `sort=updated_at` 첫 page 지연을 더한다 — 회전 전 prod 모사 5.1~5.3 ms
+  (보고서 §4.1).
+- [x] 지운 색인 이름이 `infra/prewarm.py`의 `DEFAULT_HOT_RELATIONS`에 남아 있지 않다.
+  — 2026-12-04: 469 PR이 뺐다. 통합 시험 `test_dropped_index_not_prewarmed`.
 - [ ] 지울 것이 없으면 그 근거로 닫는다.
 
 ## T-READ-08
@@ -2481,17 +2482,7 @@ ADR-128 운영 반영:
 
 ## T-HIKE-COURSE-FOLLOWUP
 
-#1573(코스 적재·구간 은퇴 한 transaction) 적대 리뷰가 남긴 후속. 대량 은퇴 run의 fence 보유 시간은 ADR-128 개정 절.
-
-- [x] (a) `retire_features_by_source_entity_ids` 행 단위 은퇴(57k 왕복+savepoint)를 집합 단위 SQL로 — 같은 결과·전이
-  기록, transaction 시간 실측 단축. #1575: 로컬 실측 3,000건 52.3 s → 5.1 s로 닫는다(prod 구간은 이미 거의 retired라 다음
-  run으로 잴 수 없다 — 대량 은퇴 run이 생기면 그 run 로그의 fence 보유 시간을 본다).
-- [x] (b) `_INACTIVATE_BY_ENTITY_IDS_SQL`에 병합 master 보호 — 아직 주장하는(철회되지 않은, 461 `withdrawn_at`) 다른
-  primary만 센다. 순차 철회 두 시나리오·chunk 분할·재출현 해제 시험 포함.
-- [x] (c) krforest 원천 0행이면 커버리지 가드(`source_segment_count` 0)를 우회해 코스 전체가 부재 은퇴될 수 있다 — 빈
-  snapshot은 은퇴 전에 실패.
-- [x] (d) 코스에 묶이지 않은 구간은 원천에서 사라져도 은퇴되지 않는다 — 덮지 못한 구간 id로 부재 은퇴를 한 번 더.
-- [x] (e) knps 경로(`knps_trails`) 구간 은퇴>0 run의 tracked finish·seal integration 시험.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-hike-course-followup.md](archive/tasks-acceptance-t-hike-course-followup.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-HIKE-WITHDRAWAL-VERIFY
 
@@ -2521,7 +2512,17 @@ ADR-128 운영 반영:
 
 ## T-KNPS-TRAIL-GEOM
 
-- [ ] 결함 8구간 원인(원천/파서) 판정, 파서면 핀 갱신·재적재로 8코스 생성.
+- [x] 결함 8구간 원인 판정(2026-12-04): **원천 결함 + 파서 가정**. 원천 `국립공원관리번호`가 4자리 공원사무소(1001~2101)
+  행에서 유효숫자 두 자리로 뭉개져(`10015010001` → `10000000000`) 13개 사무소 1,277구간이 12개 값으로 겹쳤고, provider가 같은
+  id의 vertex를 모두 한 선으로 이었다(prod 8구간 44~383 km; 나머지 4개 id는 이름 미매칭·과대로 적재 전에 빠짐).
+- [x] python-knps-api PR#24(squash `7fc183a`, 모든 구간 id → `seg:<사무소>:<분류>:<일련>`, 끊긴 vertex 조각 순서, 자연키 drift 감지) squash 머지 →
+  Map 핀을 main 머지 커밋으로(`check_provider_pins_merged` green).
+- [ ] 사전: 13개 공원(사무소 1001~2101)의 krforest↔knps `route_overlap` dedup 후보 수를 기록(코스가 늘면 후보도 는다 —
+  유지보수 run 전에 본다). geo 서비스가 살아 있어야 한다(새 코스 약 290건 역지오).
+- [ ] 배포 뒤 `feature_geometry_knps_records_job`(knps_trails, provider_dataset 큐 요청 또는 admin "지금 실행") 1회. 기대:
+  `course_segments_source`≈1,890, `segment_routes_retired`=8(prod 활성 구간 route — 나머지 4개 뭉개진 id는 처음부터 적재되지 않음),
+  코스 476(기존 186은 id 유지 — 코스 id는 구간 id와 무관), 코스의 `excluded_segment_ids` 0.
+- [ ] 그 뒤 PinVi e2e TRS-JT-002·014 재실행. 롤백은 정방향 수정만(구간 id가 바뀌므로 핀 되돌리기로 원복되지 않는다).
 
 ## T-VISITOR-INFO-FOLLOWUP
 
@@ -2740,11 +2741,31 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 `provider_sync.theme_attach_decisions`의 그 dataset 마지막 `decided_at`을 면제 경계로 쓰므로, 판정이 전부 지워지면
 경계가 `-infinity`가 되어 면제가 통째로 사라진다.
 
-- [ ] apply 모드가 **빈** snapshot(또는 dataset 전체가 빠진 snapshot)을 받으면 link 수와 무관하게 판정·link를 지우지
+- [x] apply 모드가 **빈** snapshot(또는 dataset 전체가 빠진 snapshot)을 받으면 link 수와 무관하게 판정·link를 지우지
   않고 실패(또는 건너뜀 + 경고)한다. 실 DB 시험이 link 20개 미만 dataset에 빈 snapshot을 넣어도 판정 행이 남고 F1이
   0으로 유지됨을 보인다.
-- [ ] F1 면제 경계(`decided_at`, DB 시계)와 비교 대상(`source_entities.last_seen_at`)이 같은 시계에서 나오는지 확인하고,
+- [x] F1 면제 경계(`decided_at`, DB 시계)와 비교 대상(`source_entities.last_seen_at`)이 같은 시계에서 나오는지 확인하고,
   앱 시계(`imported_at`)가 섞이면 DB `now()`로 맞춘다(같은 리뷰의 시계 지적). 결과를 data-model F1 절에 적는다.
+- 2026-12-04 `fix/theme-attach-empty-snapshot`: 빈 snapshot·판정 급감 거부(override run tag), `decided_at`을
+  `COALESCE(snapshot entity 최대 last_seen_at, now())`로(앱 시계 섞임 확인). 리뷰 반영: override는 dataset 단위 tag
+  `kor_travel_map.allow_theme_attach_loss`, 비율 0.2, override 사유를 run metadata에, runbook §5. 머지 때 항목을 닫는다.
+
+## T-F1-APPLY-WATERMARK
+
+근거: #1620 적대 리뷰(정확성). F1 MCST 면제 경계가 판정 행(`theme_attach_decisions.decided_at`)에 얹혀 있어 판정을
+지우는 모든 경로(override·운영자 정리)가 경계를 함께 지운다.
+
+- [ ] dataset별 apply 워터마크(`last_applied_at`, DB에 `source_entities.last_seen_at`과 같은 시계로)를 판정 행과
+  따로 저장하는 forward migration, apply가 성공 commit마다 갱신하고, F1 SQL이 그것을 경계로 읽는다.
+- [ ] 실 DB 시험: 판정을 전부 지운 뒤에도 워터마크 이전 관측 entity가 F1에서 면제되고, 워터마크 뒤 관측 entity는
+  면제되지 않는다. data-model F1 절을 고친다.
+
+## T-MCST-FAILURE-ALERT
+
+근거: #1620 운영 리뷰 — 2026-11-02 `feature_place_mcst_culture_job` 실패가 8일 동안 눈에 띄지 않았다.
+
+- [ ] `feature_place_mcst_culture_job` 실패(dataset 부분 실패 `McstImportFailure` 포함)가 run failure sensor 또는
+  `ops.system_log` 행으로 남아 운영자 화면·경보에서 보인다. 시험이 손실 가드 거부 run이 그 기록을 남김을 보인다.
 
 ## T-F1-PRICE-ENTITY-INDEX
 
@@ -2758,15 +2779,7 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 
 ## T-MATCH-SELECTORS-PR1
 
-근거: ADR-134, 설계 `docs/architecture/feature-match-selectors.md` §5·§7. 코드·시험·OpenAPI·계약 지문은 Map PR-1이 싣는다.
-
-- [ ] 측정 게이트: n150에서 main 빌드 기준선(`kind×4`)과 PR 술어로 사례 (0)·(a)~(e)를 재고 PR 본문에 싣는다 — (0)은 EXPLAIN
-  Filter 동일·p50 측정 오차 안, (a)~(e)는 cluster Gather·Parallel Seq Scan 유지·SubPlan 없음, items
-  `idx_features_coord_gist` 주도, p50 +10% 이내. 넘으면(특히 (a)) 수치와 함께 머지 전 소유자·리뷰어 판단을 받는다.
-- [ ] PinVi PR-2a(Map PR-1 머지 커밋 기준 user·service·admin exact 재vendor, `_CLIENT_QUERY_PARAMETERS` in-bounds에
-  `match`·`exclude`)가 머지되고 쌍 교체(`rotate-pinned-pair`)가 M05 preflight를 통과한다.
-- [ ] 배포 확인 3종이 운영 Map API에서 참이다: `match=bogus` → 422 `unknown_kinds`, `match=place:06020000&exclude=place:06020000`
-  → 200·`items == []`, 선택자를 보낸 응답에 `meta.feature_match`. 결과를 journal에 남긴다.
+닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-match-selectors-pr1.md](archive/tasks-acceptance-t-match-selectors-pr1.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).
 
 ## T-MATCH-SELECTORS-REST
 

@@ -787,6 +787,12 @@ async def run_feature_event_krheritage_events(
             source_entity_type=KRHERITAGE_EVENT_ENTITY_TYPE,
             retired_source_entity_ids=legacy,
             geo=geo,
+            # 장소가 채워져 새 Feature가 된 행사의 장소 없는 옛 격리 Feature 정리(계약 §7.1).
+            # 주소 검증으로 빠진 행도 이번 snapshot에 있던 것이다 — 은퇴 대상에서 뺀다.
+            retire_placeless_events_superseded=True,
+            retained_source_entity_ids={
+                bundle.source_record.source_entity_id for bundle in bundles
+            },
         )
         return load
 
@@ -880,7 +886,8 @@ MOIS_LOAD_RETRY_POLICY: Final[RetryPolicy] = RetryPolicy(max_retries=1, delay=30
 
 종전 ``FEATURE_LOAD_RETRY_POLICY``(3회)는 매번 처음부터 다시 했다. 이제 재시도는 commit된
 chunk를 건너뛰고 이어 가므로 횟수가 많을 이유가 없고, 같은 원인으로 반복 실패하면 사람이
-봐야 한다(이어 달리기 sensor도 실패 run은 잇지 않는다).
+봐야 한다(이어 달리기 sensor도 실패 run은 잇지 않는다 — geo 정지 run만 예외로 쿨다운 뒤 잇고,
+geo 정지는 step 재시도도 하지 않는다. ``mois_chunked_load`` 모듈 docstring).
 """
 
 

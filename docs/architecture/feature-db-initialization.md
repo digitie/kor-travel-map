@@ -314,3 +314,4 @@ graceful degradation:
 - [ ] `KOR_TRAVEL_MAP_*` 환경변수 모두 설정
 - [ ] provider API 키 (kor-travel-map API/Dagster 환경)
 - [ ] `client.healthz()` 모든 항목 true
+- [ ] (재생성·이전 뒤) 활성 공개 키를 센다 — `SELECT count(*) FROM ops.public_api_keys WHERE state = 'active'`. DB를 새로 만들면 키는 따라오지 않는다. 0이면 외부 소비자가 있는지 보고, 있으면 admin proxy로 다시 발급해 Manager root `.env`에 넣는다(없으면 0이 의도된 상태 — [integration-map](../integration-map.md) §3)

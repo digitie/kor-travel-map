@@ -64,6 +64,7 @@ class _FakeClient:
     def __init__(self) -> None:
         self.loaded: list[Any] = []
         self.retired_ids: set[str] | None = None
+        self.retained_ids: set[str] = set()
         self.venue_queries: list[str] = []
 
     async def read_current_source_records(
@@ -100,13 +101,20 @@ class _FakeClient:
         retire_geometryless_areas: bool = False,
         retire_absent_from_snapshot: bool = False,
         geo: Any = None,
+        retire_placeless_events_superseded: bool = False,
+        retained_source_entity_ids: Any = (),
     ) -> tuple[FeatureLoadResult, int]:
+        # 장소가 채워진 행사의 옛 격리 Feature 정리를 항상 켠다(provider-contract §7.1).
+        assert retire_placeless_events_superseded
         assert not retire_geometryless_areas
         assert not retire_absent_from_snapshot
         assert source_entity_type == "heritage_event"
         materialized = list(bundles)
         self.loaded.extend(materialized)
         self.retired_ids = set(retired_source_entity_ids or set())
+        # 주소 검증으로 빠진 행까지 snapshot entity로 넘긴다 — 적재된 행은 그 부분집합이다.
+        self.retained_ids = set(retained_source_entity_ids)
+        assert {b.source_record.source_entity_id for b in materialized} <= self.retained_ids
         return (
             FeatureLoadResult(bundles_total=len(materialized), features_inserted=len(materialized)),
             len(self.retired_ids),

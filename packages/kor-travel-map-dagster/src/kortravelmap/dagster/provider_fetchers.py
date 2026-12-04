@@ -1608,7 +1608,8 @@ def fetch_mois_license_records(
     lazily yield한다. scope는 krtour ``PROMOTED_SERVICE_SLUGS``(42 업종)로 좁힌다.
     ``service_slugs``를 주면 그 업종만 읽는다(재개형 적재의 업종 선택, ADR-108) — PROMOTED
     밖의 이름은 조용히 비우지 않고 ``ValueError``로 거부한다. 업종은 적재 순서
-    (``providers.mois.MOIS_SLUG_LOAD_ORDER`` — 숙박·관광 먼저, 대량 식음 마지막)로 한 번에
+    (``providers.mois.MOIS_SLUG_LOAD_ORDER`` — 숙박·관광 먼저, 대량 식음 마지막; settings
+    ``mois_load_priority_slugs``가 있으면 그 업종이 맨 앞 — plan과 같은 함수)로 한 번에
     하나씩 연속으로 나오고, 업종 안은 ``mng_no`` 순이다. 숙박 계열(``LICENSE_DEDUP_FAMILY``)·
     호텔 안 시설(``IN_BUILDING_FACILITY_SLUGS``)에서 앞 업종의 같은 시설에 가려진 record는
     ``ShadowedLicenseRecord``로 감싸 낸다(적재기가 철회 대상으로 본다).
@@ -1637,15 +1638,16 @@ def fetch_mois_license_records(
         order_service_slugs,
     )
 
+    priority = settings.mois_load_priority_slugs
     if service_slugs is None:
-        selected = order_service_slugs(PROMOTED_SERVICE_SLUGS)
+        selected = order_service_slugs(PROMOTED_SERVICE_SLUGS, priority=priority)
     else:
         unknown = sorted(set(service_slugs) - PROMOTED_SERVICE_SLUGS)
         if unknown or not service_slugs:
             raise ValueError(
                 f"MOIS 적재 업종 선택이 PROMOTED 업종이 아니다: {unknown or '(빈 선택)'}"
             )
-        selected = order_service_slugs(service_slugs)
+        selected = order_service_slugs(service_slugs, priority=priority)
 
     # 파일 registry hook (H9) — Phase B가 소스 DB 소비를 시작했음을 기록.
     # consumer가 run당 generator를 한 번 생성하는 경로라 memo 불필요, 내부에서

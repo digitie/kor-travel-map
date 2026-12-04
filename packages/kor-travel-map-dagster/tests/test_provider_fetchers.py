@@ -579,6 +579,17 @@ def test_mois_fetch_reads_only_the_selected_slugs(tmp_path: Any) -> None:
     with pytest.raises(ValueError, match="billiard_halls"):
         next(fetch_mois_license_records(settings, service_slugs=("billiard_halls",)))
 
+    # 운영 우선 업종(settings)이 있으면 그 업종이 맨 앞이다 — plan과 같은 순서 함수.
+    prioritized = KorTravelMapSettings(
+        mois_source_db_path=str(db_file), mois_load_priority_slugs=("bakeries",)
+    )
+    assert [
+        r.service_slug
+        for r in fetch_mois_license_records(
+            prioritized, service_slugs=("yacht_marinas", "bakeries")
+        )
+    ] == ["bakeries", "bakeries", "yacht_marinas"]
+
 
 def test_mois_fetch_marks_lodging_rows_shadowed_by_an_unselected_earlier_slug(
     tmp_path: Any,
