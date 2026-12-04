@@ -27,7 +27,16 @@ Claude 세션 사용량이 바닥나 Codex(또는 다음 세션)가 이어받는
 
 머지 규칙: Map·transport·weather·common은 merge commit, PinVi·Manager·라이브러리는 squash. main 직접 push 금지. 코드 PR은 CI green + 적대 리뷰 2인 뒤 머지, 문서·기계적 변경은 예외.
 
-## 2. #1635·#1639 리뷰에서 반드시 볼 것
+## 2. #1635·#1639 리뷰 결과 (2026-12-05, 둘 다 APPROVE, 막는 결함 없음)
+
+배포 전 필수 확인: `SELECT * FROM ops.dagster_schedule_overrides WHERE schedule_name='feature_place_transport_fuel_stations_weekly_schedule'` —
+행이 있으면 코드의 매일 cron이 무시된다(`schedule_overrides.py:107`). 첫 전량 run(약 75분)은 가능하면 낮에 수동 실행.
+배포 뒤: 첫 run `changed_ratio`≈1·모든 주유소에 `transport_ref kind=fuel_station`, 둘째 run `changed_ratio`<0.05.
+반영 요청한 nit(작성 에이전트가 처리 중, 남았으면 이어서): payload 밖 필드 변경 시 재기록 원칙 런북, `changed_ratio`>0.3 경고,
+contracts `openapi-diff-v1.json` 생성기로 재생성, `FUEL_STATION_CATEGORY`→`PlaceCategoryCode.TRANSPORT_FUEL`, `transport_ref` 설명 첫 문장,
+PinVi #863은 상태 id 404(Valkey 8h·PG 매일 갱신 차이)에서 가격 칸만 숨길 것. 롤백은 이미지 되돌림(전량 재기록 1회 더).
+
+### 원래 리뷰 체크리스트
 
 - 저장 payload에서 가격·판촉 키를 빼도 그 값을 읽는 곳이 없는가(admin UI, export, PinVi, Feature 속성, 검색 텍스트). `raw_payload_hash = hash(raw_data)` 불변식은 유지된다(저장 payload 자체를 정규화).
 - 빼는 키 목록이 실제 OpiNet 원천 키를 다 덮는가(`python-opinet-api` 로컬 체크아웃, transport export 모양).
