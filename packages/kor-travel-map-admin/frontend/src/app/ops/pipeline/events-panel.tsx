@@ -391,7 +391,7 @@ export function DagsterRunDetail({ runId }: { runId: string }) {
                   : undefined
               }
             >
-              다음 이벤트 페이지
+              다음 로그 페이지
             </Button>
           ) : null}
           {cursorStack.length > 0 ? (
@@ -401,7 +401,7 @@ export function DagsterRunDetail({ runId }: { runId: string }) {
               variant="ghost"
               onClick={() => setCursorStack([])}
             >
-              첫 이벤트 페이지
+              첫 로그 페이지
             </Button>
           ) : null}
         </div>
@@ -450,7 +450,7 @@ function DagsterRunEventList({
       {errorsOnly && visibleEvents.length === 0 ? (
         <p className="text-text-secondary" role="status">
           {hasMore
-            ? `이 페이지(${pageSize}건)에 오류 로그가 없습니다. 다음 이벤트 페이지를 확인하세요.`
+            ? `이 페이지(${pageSize}건)에 오류 로그가 없습니다. 다음 로그 페이지를 확인하세요.`
             : "이 페이지에 오류 로그가 없습니다."}
         </p>
       ) : null}

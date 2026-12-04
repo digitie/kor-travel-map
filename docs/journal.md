@@ -1,3 +1,14 @@
+## 2026-12-04 — kor-travel-common ui 0.2.9·tokens 0.1.10 채택(브랜치 `feat/common-ui-0.2.9`)
+
+- common #106 catalog(main merge b1367d7)의 main pack(R=6aacddb, artifact 15787600427 ZIP digest·SHA256SUMS·SRI 대조 일치)을
+  vendor하고 consumer guard·common-ref를 b1367d7로 올렸다. toast는 Map이 쓰지 않아 받지 않는다. lock은 두 tgz의
+  version·resolved·integrity와 ui peer(tokens 0.1.10)만 바뀐다.
+- 0.2.9는 `Button` outline·ghost의 `aria-pressed` 눌림 표시(테두리·tint 배경·2px inset 굵기 단서·hover·forced-colors)와 지도
+  칩 해제 coarse 44px다. Map의 `aria-pressed` 토글은 variant를 바꾸는 방식(secondary/default ↔ outline/ghost)이거나 Common
+  `Button`이 아닌 원시 `<button>` 행이라 겹치는 앱 쪽 눌림 class가 없어 지울 것이 없다.
+- Common 문구 통일: `ops/pipeline/events-panel.tsx`의 "다음/첫 이벤트 페이지" → "다음/첫 로그 페이지"(빈 상태 안내 포함).
+  Common `DagsterLogControls`의 `onNextPage`는 `loading`·`disabled`(P1-5 포커스 보존, cursor 없음)를 받지 않아 쓰지 않았다.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가
