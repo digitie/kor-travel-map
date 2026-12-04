@@ -7,7 +7,7 @@
   대조(`KhoaBeachSnapshotIncomplete`), 0행·변환 0건, 하한 200곳, ADR-132 부재 가드 재사용(묶음 = 시도, 부재 비율 10%,
   env `KOR_TRAVEL_MAP_KHOA_BEACH_RETIRE_MAX_ABSENT_RATIO`로 한 run만 올림). 은퇴는 기존 경로 — 병합 해수욕장은 Feature가 남고
   해양수산부 원천만 철회(ADR-133). 배포 뒤 확인은 acceptance `T-KHOA-BEACH-RETIRE`.
-||||||| 8d34cceff
+
 ## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
 
 - 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
