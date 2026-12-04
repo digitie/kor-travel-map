@@ -30,6 +30,7 @@ __all__ = [
     "RetirementCheck",
     "check_snapshot_retirement",
     "guard_snapshot_retirement",
+    "khoa_beach_sido_of",
     "refuse_geocode_storm",
     "refuse_unsafe_retirement",
     "standard_institution_of",
@@ -48,6 +49,14 @@ GEOCODE_DEMAND_FLOOR: Final = 50
 def _failure_metadata(values: Mapping[str, object]) -> dict[str, Any]:
     """``Failure(metadata=…)``가 받는 모양(값은 JSON 호환 원시값·목록·dict다)."""
     return dict(values)
+
+
+def khoa_beach_sido_of(raw_data: Mapping[str, Any]) -> str | None:
+    """해양수산부 해수욕장 원천 raw → 시도(``sido_name``). fetcher가 시도별로 페이지를 돈다."""
+    value = raw_data.get("sido_name")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
 
 
 def standard_institution_of(raw_data: Mapping[str, Any]) -> str | None:
@@ -155,7 +164,7 @@ def refuse_unsafe_retirement(check: RetirementCheck, *, label: str, env_name: st
         remedies.append(f"원천이 정말 줄었음을 확인했으면 {env_name}을 그 run 한 번만 올린다")
     if check.missing_groups:
         missing = ", ".join(check.missing_groups)
-        reasons.append(f"활성 장소가 있던 제공기관이 통째로 빠졌다: {missing}")
+        reasons.append(f"활성 장소가 있던 묶음(제공기관·시도)이 통째로 빠졌다: {missing}")
         # 기관 부재 검사는 비율 상한과 별개다 — 상한을 올려도 풀리지 않는다(리뷰 Low).
         remedies.append(
             f"기관 부재 검사는 비율 상한을 올려도 풀리지 않고 {env_name}=1.0(가드 전체 끔)일 "
@@ -163,7 +172,7 @@ def refuse_unsafe_retirement(check: RetirementCheck, *, label: str, env_name: st
         )
     raise Failure(
         description=(
-            f"{label}: " + "; ".join(reasons) + " — 원천 파일 병합 누락으로 보고 은퇴·적재 없이 "
+            f"{label}: " + "; ".join(reasons) + " — 원천 목록 결손으로 보고 은퇴·적재 없이 "
             "멈춘다. " + "; ".join(remedies) + "."
         ),
         metadata=_failure_metadata(check.as_metadata()),
@@ -181,6 +190,7 @@ async def guard_snapshot_retirement(
     label: str,
     env_name: str,
     explains_absent: Callable[[str, Collection[str]], bool] | None = None,
+    group_of: Callable[[Mapping[str, Any]], str | None] = standard_institution_of,
 ) -> RetirementCheck:
     """DB의 직전 활성 원본을 읽어 :func:`check_snapshot_retirement` → 안전하지 않으면 멈춘다.
 
@@ -189,6 +199,9 @@ async def guard_snapshot_retirement(
     ``explains_absent(직전 entity id, 이번 snapshot id 집합)``가 참인 부재는 원천 결손이 아니라
     호출자가 아는 변화(자연키 규칙 변경·의도한 거름)라 부재 비율에서 뺀다 — metadata에 따로 남고,
     적재는 그대로 은퇴시킨다. 설명하지 못한 부재만 가드가 센다.
+
+    ``group_of``는 "통째로 빠지면 원천 결손"으로 볼 묶음(기본 제공기관)이다 — 해양수산부 해수욕장은
+    시도별로 페이지를 돌므로 시도(:func:`khoa_beach_sido_of`)다.
     """
     read = getattr(client, "read_current_source_records", None)
     if not callable(read):
@@ -202,7 +215,7 @@ async def guard_snapshot_retirement(
         )
     current, _expected = await read(provider=provider, dataset_key=dataset_key)
     previous = {
-        str(record.source_entity_id): standard_institution_of(record.raw_data)
+        str(record.source_entity_id): group_of(record.raw_data)
         for record in current
     }
     snapshot_ids = {str(bundle.source_record.source_entity_id) for bundle in bundles}
@@ -223,7 +236,7 @@ async def guard_snapshot_retirement(
         [
             group
             for bundle in bundles
-            if (group := standard_institution_of(bundle.source_record.raw_data))
+            if (group := group_of(bundle.source_record.raw_data))
         ],
         max_absent_ratio=max_absent_ratio,
     )

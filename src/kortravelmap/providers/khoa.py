@@ -65,6 +65,7 @@ __all__ = [
     "beaches_to_bundles",
     "KHOA_PROVIDER_NAME",
     "DATASET_KEY_BEACHES",
+    "BEACH_SOURCE_ENTITY_TYPE",
     "BEACH_CATEGORY",
     "BEACH_MARKER_COLOR",
     "BEACH_ATTRIBUTION",
@@ -77,7 +78,9 @@ KHOA_PROVIDER_NAME: Final[str] = "python-khoa-api"
 """canonical provider name (ADR-024)."""
 
 DATASET_KEY_BEACHES: Final[str] = "khoa_beaches"
-_BEACH_ENTITY_TYPE: Final[str] = "beach"
+BEACH_SOURCE_ENTITY_TYPE: Final[str] = "beach"
+"""원천 entity 유형 — snapshot 부재 은퇴(``retire_absent_from_snapshot``)가 이 유형으로 범위를 정한다."""
+_BEACH_ENTITY_TYPE: Final[str] = BEACH_SOURCE_ENTITY_TYPE
 BEACH_CATEGORY: Final[str] = PlaceCategoryCode.TOURISM_NATURE_BEACH.value
 """``Feature.category`` — 해수욕장(자연명소 > 해수욕장) 01050100.
 
