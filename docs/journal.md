@@ -5,6 +5,18 @@
 - 수정: python-knps-api PR#24(squash `7fc183a`) — 모든 구간 id를 `seg:<사무소>:<분류>:<일련>`로. 625 → 1,890구간, 지그재그
   12 → 0. 코스 186 → 476. 배포 확인은 acceptance.
 
+## 2026-12-04 — prod 공개 키 0행은 의도된 상태: service token 전용으로 문서화
+
+- 소유자 결정(2026-12-04): prod `ops.public_api_keys`가 빈 것은 의도다. 공개 read는 지금 service token뿐이고(PinVi service token,
+  admin UI trusted proxy, Map 공개 키 env를 가진 prod 컨테이너 없음), 공개 키는 외부 소비자가 생길 때 발급한다. 빈 표 ⇒
+  `X-Kor-Travel-Map-Api-Key` 401은 ADR-060 fail-closed 그대로다.
+- 근거(읽기 전용, 같은 날): 2026-09-29 공용 instance 이전(ADR-103) 뒤 행이 생긴 적이 없다 — `n_tup_ins`·`n_tup_del` 0,
+  `relfilenode = oid`. 2026-08-05 H42 때와 같은 모양(새 DB에 키가 따라오지 않음).
+- 문서: `integration-map.md` §3에 현황·발급 방법(admin proxy로 감사 남기고 원문은 Manager root `.env`)·401 의미. 체크리스트에
+  "active 공개 키 세기, 소비자가 있으면 재발급"을 더함 — DB 이전(`architecture/map-db-on-shared-postgres-instance.md`),
+  재생성(`architecture/feature-db-initialization.md` §16, `runbooks/c7-prod-live-e2e.md` rebuild), 복원(`backup-restore.md`).
+  코드·OpenAPI 변경 없음.
+
 ## 2026-12-04 — KNPS 대피소 적재 상태 확인: 원천 형식 오류는 이미 해소(브랜치 `docs/knps-shelters-closeout`)
 
 - prod 읽기 전용: `knps_shelters` source entity 22 live, feature 22 active·published·valid(`03080100`·`shelter`), 월간 schedule
@@ -26,6 +38,7 @@
   0건, PG 열람 2건, PinVi 참조 3곳, Map 편집 자산 0, PG 적재 주 1회 약 75분 전량 재기록 → **B-1 권고, 소유자 결정 대기**.
 - 크기 상한(§8): acceptance는 `T-STATE-01`·`02`와 닫힌 `T-CWRITE-02`·`03` 절을 도구(`archive_task_ledger_section.py`, 검산 통과)로
   아카이브했다(journal 분리는 main #1623이 먼저 했다).
+
 ## 2026-12-04 — ADR-134 선택자 PR-1 배포 확인 3종과 게이트 판정(`T-MATCH-SELECTORS-PR1` 닫음)
 
 - 배포 쌍 map `36bfd323`·pinvi `ab67456f`에 #1593·PinVi #833·#834. 읽기 전용 GET(소유자 승인, service token):
