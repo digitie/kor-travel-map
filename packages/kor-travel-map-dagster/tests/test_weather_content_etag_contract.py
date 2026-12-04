@@ -25,6 +25,7 @@ import httpx
 import pytest
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
+    GenerationSweep,
     StateItem,
     SwapResult,
     ValkeyStateStore,
@@ -231,6 +232,9 @@ class _Store:
 
     async def retire_other_versions(self, _dataset: str) -> int:
         return 0
+
+    async def sweep_generation_ttls(self, _dataset: str) -> GenerationSweep:
+        return GenerationSweep(retired_orphans=0, persisted_current=0)
 
 
 async def _run(spec: WeatherStateJobSpec, store: _Store) -> dict[str, Any]:

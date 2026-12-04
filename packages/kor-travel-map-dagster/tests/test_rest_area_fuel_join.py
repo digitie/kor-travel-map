@@ -20,6 +20,7 @@ import pytest
 from dagster import Failure
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
+    GenerationSweep,
     JoinCounts,
     StateNotLoaded,
     SwapResult,
@@ -142,6 +143,9 @@ class _Store:
 
     async def retire_other_versions(self, dataset: str) -> int:
         return 0
+
+    async def sweep_generation_ttls(self, dataset: str) -> GenerationSweep:
+        return GenerationSweep(retired_orphans=0, persisted_current=0)
 
 
 async def _collect_prices(

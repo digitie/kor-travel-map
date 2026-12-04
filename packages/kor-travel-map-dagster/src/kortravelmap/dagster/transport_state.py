@@ -838,6 +838,12 @@ async def load_transport_state(
                 retired = await active.retire_other_versions(spec.dataset.name)
             except StateStoreError:
                 retired = -1
+            try:
+                # 끊긴 쓰기가 남긴 고아 세대·만료가 다시 걸린 current 세대를 고친다(최선, D3 6).
+                sweep = await active.sweep_generation_ttls(spec.dataset.name)
+                orphans, repaired = sweep.retired_orphans, sweep.persisted_current
+            except StateStoreError:
+                orphans = repaired = -1
         metadata: dict[str, Any] = {
             "dataset": spec.dataset.name,
             "generation": result.meta.generation,
@@ -849,6 +855,8 @@ async def load_transport_state(
             "source_collected_at": _iso_or_blank(result.meta.source_collected_at),
             "guard_override": result.meta.guard_override,
             "retired_other_version_keys": retired,
+            "retired_orphan_generation_keys": orphans,
+            "persisted_current_generation_keys": repaired,
             **(
                 join_metadata(join, previous=served.join if served is not None else None)
                 if measured

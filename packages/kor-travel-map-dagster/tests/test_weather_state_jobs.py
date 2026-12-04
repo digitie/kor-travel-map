@@ -20,6 +20,7 @@ import pytest
 from dagster import DefaultScheduleStatus, Failure
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
+    GenerationSweep,
     StateItem,
     StateStoreUnavailable,
     StateSwapRefused,
@@ -866,6 +867,9 @@ class _FakeStore:
 
     async def retire_other_versions(self, _dataset: str) -> int:
         return 0
+
+    async def sweep_generation_ttls(self, _dataset: str) -> GenerationSweep:
+        return GenerationSweep(retired_orphans=0, persisted_current=0)
 
 
 def _short_spec() -> WeatherStateJobSpec:

@@ -1236,6 +1236,12 @@ async def _swap_forecast_delta(
         retired = await store.retire_other_versions(spec.dataset.name)
     except StateStoreError:
         retired = -1
+    try:
+        # 끊긴 쓰기가 남긴 고아 세대·만료가 다시 걸린 current 세대를 고친다(최선, D3 6).
+        sweep = await store.sweep_generation_ttls(spec.dataset.name)
+        orphans, repaired = sweep.retired_orphans, sweep.persisted_current
+    except StateStoreError:
+        orphans = repaired = -1
     merge = ready.merge
     _LOGGER.info(
         "weather %s 증분: since=%s next_since=%s 묶음 %d(교체 %d·추가 %d) 이어 옴 %d(잘림 %d) "
@@ -1270,6 +1276,8 @@ async def _swap_forecast_delta(
         ),
         "source_status": ready.fetch.source_status,
         "retired_other_version_keys": retired,
+        "retired_orphan_generation_keys": orphans,
+        "persisted_current_generation_keys": repaired,
         "membership_verified": _verified_text(ready.membership_verified),
         "member_count": len(merge.members),
         "clock_epoch": ready.clock_epoch or "",
@@ -1539,6 +1547,12 @@ async def load_weather_state(
                 retired = await active.retire_other_versions(spec.dataset.name)
             except StateStoreError:
                 retired = -1
+            try:
+                # 끊긴 쓰기가 남긴 고아 세대·만료가 다시 걸린 current 세대를 고친다(최선, D3 6).
+                sweep = await active.sweep_generation_ttls(spec.dataset.name)
+                orphans, repaired = sweep.retired_orphans, sweep.persisted_current
+            except StateStoreError:
+                orphans = repaired = -1
         metadata: dict[str, Any] = {
             "dataset": spec.dataset.name,
             "generation": result.meta.generation,
@@ -1558,6 +1572,8 @@ async def load_weather_state(
             "source_status": collected.fetch.source_status,
             "guard_override": result.meta.guard_override,
             "retired_other_version_keys": retired,
+            "retired_orphan_generation_keys": orphans,
+            "persisted_current_generation_keys": repaired,
             **_signal_for_source(spec, collected.fetch.source_status, result.meta),
         }
         if forecast:

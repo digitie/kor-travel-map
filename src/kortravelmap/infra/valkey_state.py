@@ -11,6 +11,11 @@ transport(이후 weather)의 **현재 상태**를 Valkey(Redis 호환)에 데이
 - 쓰는 동안의 새 키는 build TTL을 단다 — 적재가 죽으면 아무도 가리키지 않는 키가 저절로 사라진다
   (Valkey는 ``noeviction``이라 스스로 치워야 한다). 교체 때 새 키의 TTL을 지우고 옛 세대 키에
   grace TTL을 건다. grace 동안 진행 중인 페이지 순회는 옛 세대로 끝난다.
+- **세대 키는 build TTL과 한 덩어리로만 생긴다**(``MULTI``/``EXEC``). 2026-12-04 운영 실측:
+  끊긴 쓰기가 ``HSET items``·``ZADD ids``만 남기고 뒤의 ``EXPIRE``를 잃어 만료 없는 고아 세대
+  8개(16키, 약 7 MB)가 남아 있었다 — pipeline(``transaction=False``)은 앞 명령만 실행되고
+  끊길 수 있다. 이미 남은 고아와 같은 모양은 교체가 성공할 때마다
+  :meth:`ValkeyStateStore.sweep_generation_ttls`가 grace TTL로 거둔다.
 - 원천이 비정상적으로 작은 집합을 주면 교체하지 않는다(:func:`evaluate_shrink_guard`) — 2026-10-23
   KREX 빈 응답이 돌발 106건을 한 번에 닫은 사고가 출처다.
 - 값은 이미 직렬화된 문자열(JSON)이다. 이 모듈은 값의 모양을 모른다(``dto.transport_state``가
@@ -35,6 +40,7 @@ import json
 import logging
 import math
 import random
+import re
 import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -47,7 +53,13 @@ from typing import Any, Final, TypeVar, cast
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
-from redis.exceptions import DataError, OutOfMemoryError, RedisError, ResponseError
+from redis.exceptions import (
+    DataError,
+    ExecAbortError,
+    OutOfMemoryError,
+    RedisError,
+    ResponseError,
+)
 
 from kortravelmap.settings import KorTravelMapSettings
 
@@ -61,6 +73,7 @@ __all__ = [
     "STATE_KEY_PREFIX",
     "STATE_SCHEMA_VERSIONS",
     "GenerationMeta",
+    "GenerationSweep",
     "JoinCounts",
     "ShrinkGuard",
     "StateGenerationExpired",
@@ -157,6 +170,9 @@ GEO_LAT_LIMIT: Final[float] = 85.05112878
 _GEN_KEY_NAMES: Final[tuple[str, ...]] = ("meta", "items", "ids", "geo", "lookup", "members")
 """세대 키. ``members``는 예보 멤버십 장부(ADR-122) — 다른 데이터셋에는 없다
 (0건 세대의 빈 키처럼)."""
+
+_GENERATION_RE: Final[re.Pattern[str]] = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
+"""세대 id 모양(``YYYYMMDDTHHMMSSZ-{난수 8 hex}``, :meth:`ValkeyStateStore.swap`이 만든다)."""
 
 
 _T = TypeVar("_T")
@@ -409,6 +425,16 @@ class SwapResult:
     """거부 검사에 쓴 기준(최근 최대). 첫 적재면 ``None``."""
 
 
+@dataclass(frozen=True, slots=True)
+class GenerationSweep:
+    """:meth:`ValkeyStateStore.sweep_generation_ttls` 결과."""
+
+    retired_orphans: int
+    """``current``가 아닌데 만료가 없던 세대 키 — grace TTL을 걸었다."""
+    persisted_current: int
+    """``current``인데 만료가 걸려 있던 세대 키 — 만료를 지웠다."""
+
+
 def state_key(dataset: str, *parts: str) -> str:
     """``ktm:state:v{N}:{dataset}:{parts...}``(N = 데이터셋 버전).
 
@@ -426,6 +452,11 @@ def _key_version(key: str) -> int | None:
         return None
     digits = key[len(head) :].split(":", 1)[0]
     return int(digits) if digits.isdigit() else None
+
+
+def _glob_escape(text: str) -> str:
+    """SCAN ``MATCH`` glob의 특수 문자(``*?[]\\``)를 글자 그대로로."""
+    return "".join(f"\\{ch}" if ch in "*?[]\\" else ch for ch in text)
 
 
 def _gen_keys(dataset: str, generation: str) -> dict[str, str]:
@@ -582,6 +613,23 @@ for i = 2, #KEYS do redis.call('PERSIST', KEYS[i]) end
 return 1
 """
 
+# KEYS[1]=current KEYS[2]=세대 키. ARGV[1]=그 키의 세대 ARGV[2]=grace 초.
+# 반환 1: current가 아닌데 만료가 없는 키(고아)에 grace TTL을 걸었다.
+# 반환 2: current인데 만료가 걸린 키(늦게 도착한 쓰기가 build TTL을 다시 건 것)의 만료를 지웠다.
+# 0: 그대로. 포인터 확인과 만료 변경을 한 스크립트에서 하므로 그 사이 교체가 끼어도 틀린 세대를
+# 건드리지 않는다. 없는 키(TTL -2)는 건드리지 않는다.
+_SWEEP_GENERATION_SCRIPT: Final[str] = """
+local ttl = redis.call('TTL', KEYS[2])
+if ttl == -2 then return 0 end
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  if ttl >= 0 then redis.call('PERSIST', KEYS[2]) return 2 end
+  return 0
+end
+if ttl ~= -1 then return 0 end
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]))
+return 1
+"""
+
 _RELEASE_LOCK_SCRIPT: Final[str] = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0
@@ -634,8 +682,15 @@ async def _unavailable_on_error(what: str) -> AsyncIterator[None]:
     try:
         yield
     except ResponseError as exc:
-        # redis-py는 "OOM …" 응답을 OutOfMemoryError로 올리며 접두사를 떼어 낸다.
-        if isinstance(exc, OutOfMemoryError) or str(exc).startswith("OOM"):
+        # redis-py는 "OOM …" 응답을 OutOfMemoryError로 올리며 접두사를 떼어 낸다. MULTI/EXEC는
+        # 쌓는 동안 넘치면 그 OOM을 다시 올리지만, EXEC 때에야 넘치면 Valkey가
+        # "EXECABORT Transaction discarded because of: OOM …"을 내고 redis-py는 맨 ExecAbortError를
+        # 올린다(메시지가 "Transaction discarded…"로 시작) — 같은 OOM으로 분류한다.
+        if (
+            isinstance(exc, OutOfMemoryError)
+            or str(exc).startswith("OOM")
+            or (isinstance(exc, ExecAbortError) and "OOM" in str(exc))
+        ):
             raise StateStoreOutOfMemory(
                 f"Valkey {what} 실패: maxmemory 도달(noeviction 쓰기 거부)"
             ) from exc
@@ -1260,9 +1315,10 @@ class ValkeyStateStore:
             }
 
             async def _write_meta() -> None:
+                # MULTI/EXEC — 키와 build TTL이 함께 생기거나 둘 다 없다(_write_chunk 참조).
                 async with (
                     _unavailable_on_error("메타 쓰기"),
-                    self._client.pipeline(transaction=False) as pipe,
+                    self._client.pipeline(transaction=True) as pipe,
                 ):
                     pipe.hset(keys["meta"], mapping=meta_fields)
                     pipe.expire(keys["meta"], self._build_ttl)
@@ -1434,9 +1490,10 @@ class ValkeyStateStore:
             chunk = {name: fields[name] for name in names[offset : offset + self._batch]}
 
             async def _write(chunk: dict[str, str] = chunk) -> None:
+                # MULTI/EXEC — 키와 build TTL이 함께 생기거나 둘 다 없다(_write_chunk 참조).
                 async with (
                     _unavailable_on_error("멤버십 쓰기"),
-                    self._client.pipeline(transaction=False) as pipe,
+                    self._client.pipeline(transaction=True) as pipe,
                 ):
                     pipe.hset(key, mapping=chunk)
                     pipe.expire(key, self._build_ttl)
@@ -1453,12 +1510,22 @@ class ValkeyStateStore:
     ) -> None:
         """세대 키에 한 묶음을 쓴다.
 
-        같은 값을 다시 쓰는 것이라 앞선 시도가 반쯤 적용됐어도 결과가 같다.
+        같은 값을 다시 쓰는 것이라 앞선 시도가 적용됐어도 결과가 같다.
+
+        **``MULTI``/``EXEC``로 쓴다** — 쓰기와 그 키의 build TTL이 함께 적용되거나 둘 다 적용되지
+        않는다. 종전 pipeline(``transaction=False``)은 명령을 차례로 실행하므로 연결이 중간에 끊기면
+        (2026-10~11 n150 디스크 대기 timeout) ``HSET``·``ZADD``만 실행되고 뒤의 ``EXPIRE``는
+        사라졌다.
+        그 키는 만료가 없어 build TTL 안전망에 걸리지 않고, 정리(:meth:`_discard_unless_current`)도
+        최선일 뿐이라 같은 장애 속에서 실패하거나 늦게 도착한 쓰기보다 먼저 돌았다 —
+        ``noeviction`` 아래 영구히 남는 고아 세대가 됐다(2026-12-04 운영 실측 8세대). ``EXEC``가
+        도착하지 않은 트랜잭션은 연결이 닫힐 때 버려지고, 늦게 도착한 ``EXEC``는 TTL까지 함께
+        적용한다.
         """
         touched = [keys["items"], keys["ids"]]
         async with (
             _unavailable_on_error("세대 쓰기"),
-            self._client.pipeline(transaction=False) as pipe,
+            self._client.pipeline(transaction=True) as pipe,
         ):
             pipe.hset(keys["items"], mapping={item.id: item.value for item in chunk})
             pipe.zadd(keys["ids"], {item.id: 0 for item in chunk})
@@ -1471,6 +1538,60 @@ class ValkeyStateStore:
             for key in touched:
                 pipe.expire(key, self._build_ttl)
             await pipe.execute()
+
+    async def sweep_generation_ttls(self, dataset: str) -> GenerationSweep:
+        """이 데이터셋(지금 버전)의 세대 키 만료를 불변식대로 되돌린다(최선, 교체 성공 뒤 부른다).
+
+        불변식: 만료 없는 세대 키는 ``current`` 세대뿐이고, ``current`` 세대 키에는 만료가 없다 —
+        쓰는 중인 세대는 build TTL, 물러난 세대는 grace TTL을 갖는다. 어긋난 두 경우를 고친다.
+
+        - ``current``가 아닌데 만료가 없다 → 끊긴 쓰기가 남긴 **고아**다(:meth:`_write_chunk` 참조 —
+          2026-12-04 운영에 ``transport.fuel_stations`` 8세대). 지우지 않고 grace TTL을 건다(옛
+          세대 퇴역과 같은 방식 — 혹시 읽는 쪽이 있으면 grace 안에 끝난다).
+        - ``current``인데 만료가 있다 → timeout난 쓰기의 늦은 ``EXEC``가 교체와
+          :meth:`_persist_if_current` 뒤에 build TTL을 다시 건 것이다. 두면 서비스 세대가
+          build TTL 뒤 사라진다. 만료를 지운다.
+
+        키마다 포인터 확인과 만료 변경을 한 스크립트(:data:`_SWEEP_GENERATION_SCRIPT`)에서 한다.
+        쓰기 경로 밖이라 교체 결과를 바꾸지 않는다 — 실패하면 다음 교체 뒤에 다시 한다. 지금 버전의
+        키만 본다(옛 버전은 :meth:`retire_other_versions`).
+        """
+        prefix = f"{state_key_prefix(dataset)}:{dataset}:"
+        current_key = state_key(dataset, "current")
+        retired = 0
+        persisted = 0
+        async with _unavailable_on_error("세대 만료 정리"):
+            async for raw in self._client.scan_iter(
+                match=f"{_glob_escape(prefix)}*", count=500
+            ):
+                key = _text(raw)
+                if not key.startswith(prefix):
+                    continue
+                parts = key[len(prefix) :].split(":")
+                if (
+                    len(parts) != 2
+                    or parts[1] not in _GEN_KEY_NAMES
+                    or not _GENERATION_RE.fullmatch(parts[0])
+                ):
+                    continue
+                outcome = int(
+                    await _resolve(
+                        self._client.eval(
+                            _SWEEP_GENERATION_SCRIPT, 2, current_key, key, parts[0], self._grace
+                        )
+                    )
+                )
+                if outcome == 1:
+                    retired += 1
+                elif outcome == 2:
+                    persisted += 1
+        if persisted:
+            _LOGGER.warning(
+                "%s current 세대 키 %d개에 만료가 걸려 있어 지웠다(늦게 도착한 쓰기).",
+                dataset,
+                persisted,
+            )
+        return GenerationSweep(retired_orphans=retired, persisted_current=persisted)
 
     async def retire_other_versions(self, dataset: str) -> int:
         """이 데이터셋의 **옛** 스키마 버전 만료 없는 키에 grace TTL을 건다(D2). 건 개수를 돌려준다.
@@ -1485,10 +1606,15 @@ class ValkeyStateStore:
         own_version = state_schema_version(dataset)
         retired = 0
         async with _unavailable_on_error("옛 버전 정리"):
-            pattern = f"{STATE_KEY_NAMESPACE}:v*:{dataset}:*"
+            pattern = f"{_glob_escape(STATE_KEY_NAMESPACE)}:v*:{_glob_escape(dataset)}:*"
             async for raw in self._client.scan_iter(match=pattern, count=500):
                 key = _text(raw)
                 version = _key_version(key)
+                # glob ``v*``는 ``:``도 넘는다 — 이 데이터셋의 키인지 자리로 다시 본다.
+                if version is None or not key.startswith(
+                    f"{STATE_KEY_NAMESPACE}:v{version}:{dataset}:"
+                ):
+                    continue
                 # 옛 버전만 거둔다 — 새 버전과 옛 버전이 잠시 함께 돌 때(롤링·롤백) 서로의 키를
                 # 번갈아 만료시키지 않게 한다.
                 if version is None or version >= own_version:

@@ -201,11 +201,29 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
    실패한다(첫 적재로 취급하지 않는다). 교체 거부 검사(D4). 거부면 쓰지 않고 실패한다.
 4. 새 세대 키를 pipeline으로 나눠 쓴다. **쓰는 동안 새 키마다 build TTL(기본 2시간)을 건다** — 적재가 도중에
    죽으면 아무도 가리키지 않는 키가 TTL로 사라진다(`noeviction`이라 스스로 지워야 한다). 실패하면 그 자리에서
-   새 키를 지우고(최선), TTL은 그 뒤의 안전망이다.
+   새 키를 지우고(최선), TTL은 그 뒤의 안전망이다. **(2026-12-04 개정) 묶음마다 쓰기와 그 키의 build TTL을
+   `MULTI`/`EXEC` 한 덩어리로 보낸다** — 종전 pipeline(`transaction=False`)은 연결이 끊기면 앞의 `HSET`·`ZADD`만
+   실행되고 뒤의 `EXPIRE`를 잃었다. 그 키는 TTL 안전망 밖이고 정리도 최선이라, 운영에 `transport.fuel_stations`
+   만료 없는 고아 세대 8개(`items`·`ids`만, 약 7 MB, 2026-10-25~11-07 디스크 대기 시기)가 남았다
+   (`T-STATE-VALKEY-GEN-LEAK`). 이미 남은 고아는 6의 정리가 거둔다.
 5. Lua 스크립트 하나로 검사와 교체를 원자적으로 한다: `current`가 3에서 읽은 값과 같고(compare-and-set, 첫 적재는
    "없음"과 비교), 새 `meta`가 있고, `HLEN items`·`ZCARD ids`·`ZCARD geo`·`HLEN lookup`이 `meta`에 적힌 개수와 같을
    때만 새 키의 TTL을 지우고(`PERSIST`) `current`·`previous`·`recent_counts`를 바꾸고 직전 세대 키에 grace
    TTL(기본 15분)을 건다. 하나라도 어긋나면 아무것도 바꾸지 않고 실패한다(동시 교체·build TTL 초과·부분 쓰기).
+
+6. (2026-12-04) 교체가 성공하면 적재 job이 그 데이터셋(지금 버전)의 세대 키 만료를 불변식대로 되돌린다
+   (`sweep_generation_ttls`, 최선 — 실패하면 다음 교체 뒤 다시 한다). 불변식: 만료 없는 세대 키는 `current` 세대뿐이고
+   `current` 세대 키에는 만료가 없다. `current`가 아닌데 만료가 없는 키(끊긴 쓰기의 고아)에는 grace TTL을 걸고,
+   `current`인데 만료가 있는 키(timeout난 쓰기의 늦은 `EXEC`가 교체 뒤 build TTL을 다시 건 것)는 만료를 지운다. 키마다
+   포인터 확인과 만료 변경이 Lua 한 번이라 정리 도중 교체가 끼어도 틀린 세대를 건드리지 않는다. 교체(`swap`) 밖에서
+   돌므로 정리 중 취소돼도 교체 결과는 그대로다. 적재 op metadata `retired_orphan_generation_keys`·
+   `persisted_current_generation_keys`가 건 수다(-1 = 정리 실패). 정리는 **교체한 run에서만** 돈다(`skipped=unchanged`·
+   거부·상류 미준비 run은 아니다) — 적재가 멈춘 데이터셋의 고아는 거둬지지 않고, 하루 한 번 도는 데이터셋은 늦은 `EXEC`가
+   current에 다시 건 build TTL(2시간)을 다음 교체 전에 맞을 수 있다(드묾 — 서버는 연결을 도착 순서로 읽는다).
+   `persisted_current_generation_keys > 0`은 그 사건의 신호다. current 세대의 만료를 지우는 쪽은 운영자가 current에
+   손으로 건 TTL도 되돌린다 — 데이터셋 퇴역은 TTL이 아니라 job 제거와 `retire_other_versions`·일회 정리로 한다.
+   맥락: 2026-11-07 Manager #583이 `appendonly no`·code-server 쓰기 timeout 10초로 바꾼 뒤 새 고아는 생기지 않았다 —
+   `MULTI`/`EXEC`는 재발 방지, 정리는 남은 것을 거두는 쪽이다.
 
 읽는 쪽은 `current` → 그 세대 키 순서로 읽는다. 교체 전에는 옛 세대, 교체 후에는 새 세대 전체가 보이며 섞인
 상태는 없다. 옛 세대는 grace 동안 살아 있어 진행 중인 페이지 순회가 같은 세대로 끝난다.
