@@ -16,7 +16,6 @@ import pytest
 from dagster import DefaultScheduleStatus, Failure
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
-    GenerationSweep,
     StateNotLoaded,
     StateStoreNotConfigured,
     StateStoreUnavailable,
@@ -137,9 +136,6 @@ class _FakeStore:
     async def retire_other_versions(self, dataset: str) -> int:
         self.retired.append(dataset)
         return 0
-
-    async def sweep_generation_ttls(self, dataset: str) -> GenerationSweep:
-        return GenerationSweep(retired_orphans=0, persisted_current=0)
 
 
 _SETTINGS = KorTravelMapSettings.model_construct()

@@ -17,7 +17,6 @@ import pytest
 from kortravelmap.dto.weather_state import WeatherForecastGroupState, WeatherForecastState
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
-    GenerationSweep,
     StateItem,
     SwapResult,
     ValkeyStateStore,
@@ -228,9 +227,6 @@ class _Store:
 
     async def retire_other_versions(self, _dataset: str) -> int:
         return 0
-
-    async def sweep_generation_ttls(self, _dataset: str) -> GenerationSweep:
-        return GenerationSweep(retired_orphans=0, persisted_current=0)
 
 
 def _spec(dataset: Any = DATASET_FORECAST_SHORT) -> WeatherStateJobSpec:

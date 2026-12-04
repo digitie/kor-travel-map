@@ -201,29 +201,34 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
    실패한다(첫 적재로 취급하지 않는다). 교체 거부 검사(D4). 거부면 쓰지 않고 실패한다.
 4. 새 세대 키를 pipeline으로 나눠 쓴다. **쓰는 동안 새 키마다 build TTL(기본 2시간)을 건다** — 적재가 도중에
    죽으면 아무도 가리키지 않는 키가 TTL로 사라진다(`noeviction`이라 스스로 지워야 한다). 실패하면 그 자리에서
-   새 키를 지우고(최선), TTL은 그 뒤의 안전망이다. **(2026-12-04 개정) 묶음마다 쓰기와 그 키의 build TTL을
-   `MULTI`/`EXEC` 한 덩어리로 보낸다** — 종전 pipeline(`transaction=False`)은 연결이 끊기면 앞의 `HSET`·`ZADD`만
-   실행되고 뒤의 `EXPIRE`를 잃었다. 그 키는 TTL 안전망 밖이고 정리도 최선이라, 운영에 `transport.fuel_stations`
-   만료 없는 고아 세대 8개(`items`·`ids`만, 약 7 MB, 2026-10-25~11-07 디스크 대기 시기)가 남았다
-   (`T-STATE-VALKEY-GEN-LEAK`). 이미 남은 고아는 6의 정리가 거둔다.
+   새 키를 지우고(최선), TTL은 그 뒤의 안전망이다. **(2026-12-04 개정) 묶음마다 쓰기와 build TTL을 Lua 스크립트
+   하나(`_WRITE_GENERATION_SCRIPT`)로 한다** — 쓰기와 TTL이 함께 적용되거나 둘 다 적용되지 않고, **그 세대가 이미
+   `current`면 아무것도 하지 않는다.** 종전 pipeline(`transaction=False`)은 연결이 끊기면 앞의 `HSET`·`ZADD`만 실행되고
+   뒤의 `EXPIRE`를 잃었다 — TTL 안전망 밖이고 정리도 최선이라 운영에 `transport.fuel_stations` 만료 없는 고아 세대
+   8개(`items`·`ids`만, 약 7 MB, 2026-10-25~11-07 디스크 대기 시기)가 남았다(`T-STATE-VALKEY-GEN-LEAK`). 반대 방향도
+   막는다: timeout난 앞선 시도의 쓰기가 교체 **뒤에** 늦게 도착하면 종전에는 서비스 세대에 build TTL을 다시 걸어
+   2시간 안에 교체가 없을 때(하루 한 번 데이터셋·`skipped=unchanged`만 이어질 때) `meta`가 사라지고 그 뒤 교체가 전부
+   3에서 실패했다. 이제 그 쓰기는 `current` 확인에서 멈춘다(종전의 교체 뒤 `PERSIST` 재확인은 지웠다). 인자는 Lua
+   unpack 상한 때문에 900개씩 나눠 부른다. 이미 남은 고아는 6이 거둔다.
 5. Lua 스크립트 하나로 검사와 교체를 원자적으로 한다: `current`가 3에서 읽은 값과 같고(compare-and-set, 첫 적재는
    "없음"과 비교), 새 `meta`가 있고, `HLEN items`·`ZCARD ids`·`ZCARD geo`·`HLEN lookup`이 `meta`에 적힌 개수와 같을
    때만 새 키의 TTL을 지우고(`PERSIST`) `current`·`previous`·`recent_counts`를 바꾸고 직전 세대 키에 grace
    TTL(기본 15분)을 건다. 하나라도 어긋나면 아무것도 바꾸지 않고 실패한다(동시 교체·build TTL 초과·부분 쓰기).
 
-6. (2026-12-04) 교체가 성공하면 적재 job이 그 데이터셋(지금 버전)의 세대 키 만료를 불변식대로 되돌린다
-   (`sweep_generation_ttls`, 최선 — 실패하면 다음 교체 뒤 다시 한다). 불변식: 만료 없는 세대 키는 `current` 세대뿐이고
-   `current` 세대 키에는 만료가 없다. `current`가 아닌데 만료가 없는 키(끊긴 쓰기의 고아)에는 grace TTL을 걸고,
-   `current`인데 만료가 있는 키(timeout난 쓰기의 늦은 `EXEC`가 교체 뒤 build TTL을 다시 건 것)는 만료를 지운다. 키마다
-   포인터 확인과 만료 변경이 Lua 한 번이라 정리 도중 교체가 끼어도 틀린 세대를 건드리지 않는다. 교체(`swap`) 밖에서
-   돌므로 정리 중 취소돼도 교체 결과는 그대로다. 적재 op metadata `retired_orphan_generation_keys`·
-   `persisted_current_generation_keys`가 건 수다(-1 = 정리 실패). 정리는 **교체한 run에서만** 돈다(`skipped=unchanged`·
-   거부·상류 미준비 run은 아니다) — 적재가 멈춘 데이터셋의 고아는 거둬지지 않고, 하루 한 번 도는 데이터셋은 늦은 `EXEC`가
-   current에 다시 건 build TTL(2시간)을 다음 교체 전에 맞을 수 있다(드묾 — 서버는 연결을 도착 순서로 읽는다).
-   `persisted_current_generation_keys > 0`은 그 사건의 신호다. current 세대의 만료를 지우는 쪽은 운영자가 current에
-   손으로 건 TTL도 되돌린다 — 데이터셋 퇴역은 TTL이 아니라 job 제거와 `retire_other_versions`·일회 정리로 한다.
+6. (2026-12-04) 1의 잠금을 잡으면 **곧바로**(원천을 받기 전, 교체 없이 끝나는 `skipped=unchanged`·거부·상류 미준비
+   run도) 그 데이터셋(지금 버전)의 세대 키 가운데 `current`가 아닌데 만료가 없는 것에 grace TTL을 건다
+   (`retire_orphan_generations`, 최선 — 상한 30초, 실패하면 경고만 남기고 다음 run이 다시 한다). 정상 경로에서 만료 없는
+   세대 키는 `current` 세대뿐이므로 그 밖은 고아다. 키마다 포인터 확인과 만료가 Lua 한 번이라 정리 도중 교체가 끼어도
+   새 `current`를 만료시키지 않는다. 교체 **전**에 돌므로 정리 중 run이 취소돼도 "반영됐는데 기록되지 않은 교체"가
+   생기지 않는다. 건 수는 적재 run 로그(경고)에 남는다 — 운영 감시는 Valkey를 직접 세는 읽기 전용 검사가 맡는다.
    맥락: 2026-11-07 Manager #583이 `appendonly no`·code-server 쓰기 timeout 10초로 바꾼 뒤 새 고아는 생기지 않았다 —
-   `MULTI`/`EXEC`는 재발 방지, 정리는 남은 것을 거두는 쪽이다.
+   4의 스크립트는 재발 방지, 6은 남은 것을 거두는 쪽이다. 적재가 멈춘 데이터셋의 고아는 거둬지지 않는다(아래 7).
+7. (2026-12-04) **데이터셋 퇴역 순서** — `weather.daily_summaries`(`T-STATE-WEATHER-DAILY-RETIRE`)든 어느 데이터셋이든
+   **job·schedule을 먼저 지우고(배포), 그 뒤** 일회 정리로 `…:{ds}:current`·`previous`·`recent_counts`(+ `lock`)와
+   `current` 세대 키를 지운다(읽기 전용 SCAN으로 대상 확인 → 운영자 UNLINK/EXPIRE). job이 남아 있는 동안 TTL을 거는
+   방식은 쓰지 않는다 — 다음 run이 새 세대를 교체해 `PERSIST`하거나 데이터를 다시 채운다. 옛 세대는 grace TTL로 이미
+   사라지고, 남은 고아는 6이 job이 없으면 돌지 않으므로 같은 일회 정리에 넣는다. 값 모양 변경(D2 버전 올림)은 퇴역이
+   아니다 — `retire_other_versions`가 옛 버전을 거둔다.
 
 읽는 쪽은 `current` → 그 세대 키 순서로 읽는다. 교체 전에는 옛 세대, 교체 후에는 새 세대 전체가 보이며 섞인
 상태는 없다. 옛 세대는 grace 동안 살아 있어 진행 중인 페이지 순회가 같은 세대로 끝난다.
