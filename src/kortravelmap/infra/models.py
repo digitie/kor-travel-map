@@ -2380,6 +2380,39 @@ class FeatureBaseReprojectionQueueRow(Base):
     last_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class RepresentativeSourcePriorityRow(Base):
+    """``feature.representative_source_priorities`` — 범주별 대표 원천 우선순위(469, ADR-133 개정).
+
+    Feature의 ``category``가 ``category``이면 이 dataset의 살아 있는 primary를 "가장 먼저 붙은 것"
+    규칙보다 먼저 대표로 고른다(``priority``가 클수록 먼저). 규칙의 정의는 view
+    ``feature.feature_primary_source_rule``이다. 쓰기는 migration뿐이다(런타임 권한 SELECT) — 행을
+    바꾸면 대표 재계산·재투영이 함께 돌아야 한다. 첫 행: 해수욕장(``01050100``) × 해양수산부
+    ``khoa_beaches``(소유자 결정 2026-12-04).
+    """
+
+    __tablename__ = "representative_source_priorities"
+    __table_args__ = (
+        CheckConstraint(
+            "category ~ '^[0-9]{8}$' AND priority > 0 AND btrim(reason) <> ''",
+            name=conv("ck_representative_source_priorities_shape"),
+        ),
+        ForeignKeyConstraint(
+            ["provider_dataset_id"],
+            ["provider_sync.provider_datasets.provider_dataset_id"],
+            name=conv("fk_representative_source_priorities_dataset"),
+        ),
+        {"schema": "feature"},
+    )
+
+    category: Mapped[str] = mapped_column(Text, primary_key=True)
+    provider_dataset_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    priority: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class PlaceAttributeRow(Base):
     """``feature.place_attributes`` — 공개 장소 속성 catalog(ADR-121, migration 446).
 

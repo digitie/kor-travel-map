@@ -1,8 +1,10 @@
 """ADR-129 × ADR-133: 다중 원천 Feature에서 해양수산부 해수욕장 적재 — 실제 PG.
 
-- 해양수산부(khoa)가 **비대표**(병합 master에 나중에 붙은 primary)면
-  ``visitor_info.beach``를 포함한 관측은 master의 base·effective에 닿지 않고
-  원천별 보조 관측(``feature.feature_secondary_source_fields``)으로만 간다.
+- 해수욕장 범주(``01050100``)에서는 해양수산부(khoa)가 **늘 대표**다(alembic 469 범주
+  우선순위 — T-BEACH-MERGE-OWNERSHIP 소유자 결정 2026-12-04). TourAPI가 먼저 붙은 병합
+  master도 base는 해양수산부 값이고 TourAPI 관측은 원천별 보조 관측
+  (``feature.feature_secondary_source_fields``)으로 간다. 공개 해수욕장 목록은 병합 전·후 같은
+  장소를 한 번만 낸다(소속 = 해양수산부 원천 연결).
 - 해양수산부가 **대표**(먼저 붙음)면 병합 loser에 남은 claim으로 적재한 관측이
   fan-out으로 master base에 닿는다 — 표시 이름("경포" → "경포해수욕장")·
   ``visitor_info.beach``가 master에 반영된다(ADR-129 결정 3·4, ADR-133 결정
@@ -26,7 +28,7 @@ from sqlalchemy import text
 
 from kortravelmap.core.ids import make_payload_hash, make_source_record_key
 from kortravelmap.dto import Address, Coordinate, FeatureBundle
-from kortravelmap.infra import feature_identity
+from kortravelmap.infra import feature_identity, public_views_repo
 from kortravelmap.infra.feature_repo import load_bundles
 from kortravelmap.infra.merge_repo import apply_feature_merge
 from kortravelmap.providers.khoa import (
@@ -148,6 +150,15 @@ async def _tour() -> FeatureBundle:
     return bundle
 
 
+async def _tour_changed() -> FeatureBundle:
+    [bundle] = await tourapi_attractions_to_bundles(
+        [_TourItem(title="경포해변(새 이름)", modified_time=datetime(2026, 7, 1, tzinfo=UTC))],
+        fetched_at=_FETCHED,
+        reverse_geocoder=_reverse,
+    )
+    return bundle
+
+
 async def _uuid(session: AsyncSession, bundle: FeatureBundle) -> str:
     identity = await feature_identity.resolve_feature_identity(session, bundle.feature.feature_id)
     assert identity is not None
@@ -205,43 +216,113 @@ async def _state(session: AsyncSession, feature_id: str) -> dict[str, Any]:
     return {**dict(row), "secondary": secondary}
 
 
-async def test_non_representative_mof_beach_goes_to_secondary_only(
+async def _public_beach_ids(session: AsyncSession) -> list[str]:
+    """공개 해수욕장 목록(``/v1/public/beaches``의 질의)에서 "경포"로 찾은 id(중복 포함)."""
+    page = await public_views_repo.list_public_beaches(session, q="경포", page_size=50)
+    return [row.feature_id for row in page.items]
+
+
+async def test_tourapi_first_merge_still_makes_mof_the_representative(
     migrated_session: AsyncSession,
 ) -> None:
-    """TourAPI가 먼저 붙은 병합 master — 해양수산부 갱신(``visitor_info.beach`` 포함)은
-    보조 관측뿐이다."""
+    """TourAPI가 먼저 붙은 병합 master — 해수욕장 범주에서는 해양수산부가 대표다(alembic 469,
+    T-BEACH-MERGE-OWNERSHIP 소유자 결정 2026-12-04). 병합 전·후 공개 해수욕장 목록에 같은 장소가
+    한 번만 나온다."""
 
     session = migrated_session
     tour = await _tour()
-    await load_bundles(session, [tour])  # TourAPI 연결이 먼저 → 병합 뒤 대표
+    await load_bundles(session, [tour])  # TourAPI 연결이 먼저 붙는다
+    first = await _khoa()
+    await load_bundles(session, [first])
+    master, loser = await _uuid(session, tour), await _uuid(session, first)
+    tour_entity = await _entity(session, DATASET_KEY_VISITKOREA_ATTRACTIONS)
+    khoa_entity = await _entity(session, DATASET_KEY_BEACHES)
+
+    # 병합 전: 해양수산부 Feature 하나만 목록에 있다(TourAPI 해수욕장은 해양수산부 원천이 없다).
+    assert await _public_beach_ids(session) == [loser]
+
+    await _merge(session, master=master, loser=loser)
+    merged = await _state(session, master)
+    # 먼저 붙은 것은 TourAPI지만 범주 우선순위로 해양수산부가 대표 — base는 해양수산부 값으로
+    # 다시 투영됐다(대표의 관측은 loser claim의 base에서 읽는다).
+    assert merged["representative"] == khoa_entity
+    assert merged["name"] == "경포해수욕장"
+    assert merged["place_kind"] == "beach"
+    assert merged["base_owners"] == [khoa_entity]
+    visitor = merged["facility_info"]["visitor_info"]
+    assert visitor["source"] == "mof_beach"
+    assert visitor["beach"]["width_m"] == 60.0
+    # 밀린 TourAPI 관측(소개 포함)은 원천별 보조 관측으로 남는다.
+    kept = merged["secondary"][tour_entity]
+    assert kept["core.name"] == "경포해변"
+    assert kept["place.facility_info"]["visitor_info"]["description"] == "경포대 앞 백사장"
+
+    # 병합 뒤: 같은 장소가 목록에 정확히 한 번(master), loser는 없다.
+    assert await _public_beach_ids(session) == [master]
+
+    # 해양수산부 갱신(폭이 바뀐 새 관측). claim은 loser, fan-out이 master 대표 base에 닿는다.
+    await load_bundles(session, [await _khoa(beach_width_m=75.0)])
+    after = await _state(session, master)
+    assert after["name"] == "경포해수욕장"
+    assert after["facility_info"]["visitor_info"]["beach"]["width_m"] == 75.0
+    assert after["base_owners"] == [khoa_entity]
+    # TourAPI 갱신은 보조 관측뿐이다 — base·이름은 그대로.
+    result = await load_bundles(session, [await _tour_changed()])
+    final = await _state(session, master)
+    assert final["name"] == "경포해수욕장"
+    assert final["secondary"][tour_entity]["core.name"] == "경포해변(새 이름)"
+    assert result.secondary_observed >= 1
+    assert await _public_beach_ids(session) == [master]
+
+
+async def test_category_change_recomputes_the_priority_representative(
+    migrated_session: AsyncSession,
+) -> None:
+    """범주 trigger(469): 우선순위는 Feature의 현재 범주에서만 걸린다 — 운영자가 범주를 바꾸면
+    대표가 "가장 먼저 붙음"으로 돌아가고, 되돌리면 다시 해양수산부다."""
+
+    session = migrated_session
+    tour = await _tour()
+    await load_bundles(session, [tour])
     first = await _khoa()
     await load_bundles(session, [first])
     master, loser = await _uuid(session, tour), await _uuid(session, first)
     tour_entity = await _entity(session, DATASET_KEY_VISITKOREA_ATTRACTIONS)
     khoa_entity = await _entity(session, DATASET_KEY_BEACHES)
     await _merge(session, master=master, loser=loser)
-    before = await _state(session, master)
-    assert before["representative"] == tour_entity
-    assert before["name"] == "경포해변"
+    assert (await _state(session, master))["representative"] == khoa_entity
 
-    # 해양수산부 갱신(폭이 바뀐 새 관측). claim은 loser, fan-out이 master에 보낸다.
-    result = await load_bundles(session, [await _khoa(beach_width_m=75.0)])
-    after = await _state(session, master)
-    # base·effective는 대표(TourAPI) 그대로 — 이름·place_kind·방문 안내 출처.
-    assert after["name"] == "경포해변"
-    assert after["place_kind"] == before["place_kind"] != "beach"
-    assert after["base_owners"] == [tour_entity]
-    visitor = after["facility_info"].get("visitor_info") or {}
-    assert "beach" not in visitor
-    assert visitor.get("source") != "mof_beach"
-    # 해양수산부의 관측은 원천별 보조 관측에만 남는다(방문 안내 포함).
-    kept = after["secondary"][khoa_entity]
-    assert kept["core.name"] == "경포해수욕장"
-    beach = kept["place.facility_info"]["visitor_info"]["beach"]
-    assert beach["width_m"] == 75.0
-    assert beach["emergency_contact"] == "강릉시보건소(033-660-7500)"
-    assert kept["place.facility_info"]["visitor_info"]["source"] == "mof_beach"
-    assert result.secondary_observed >= 1
+    async def representative_after_category(category: str) -> str:
+        async with session.begin_nested():
+            await session.execute(
+                text(
+                    "UPDATE feature.features SET category = :category "
+                    "WHERE feature_id = CAST(:id AS uuid)"
+                ),
+                {"category": category, "id": master},
+            )
+        return str(
+            await session.scalar(
+                text(
+                    "SELECT source_entity_key FROM feature.feature_primary_sources "
+                    "WHERE feature_id = CAST(:id AS uuid)"
+                ),
+                {"id": master},
+            )
+        )
+
+    assert await representative_after_category("01000000") == tour_entity
+    assert await representative_after_category("01050100") == khoa_entity
+    # 대표가 바뀔 때마다 재투영 대기열에 들어간다(다음 P writer가 비운다).
+    assert (
+        await session.scalar(
+            text(
+                "SELECT count(*) FROM feature.feature_base_reprojection_queue "
+                "WHERE feature_id = CAST(:id AS uuid)"
+            ),
+            {"id": master},
+        )
+    ) == 1
 
 
 async def test_loser_claim_fans_out_display_name_to_master(
