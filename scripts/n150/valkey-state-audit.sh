@@ -4,7 +4,7 @@
 #   sudo -n bash scripts/n150/valkey-state-audit.sh
 #
 # 출력: 메모리(used/max·비율·정책)와 데이터셋별 세대 키 수·고아 수(만료 없는 비-current 세대 키).
-# 종료 코드: 0 정상, 1 주의(고아 > 0 또는 메모리 비율 ≥ 주의선), 2 측정 실패.
+# 종료 코드: 0 정상, 1 주의(고아 > 0, 데이터셋 0개, 또는 메모리 비율 ≥ 주의선), 2 측정 실패(응답 모양 불일치 포함).
 #
 # 읽기만 한다 — INFO와 EVAL_RO(`valkey-state-audit.lua`, SCAN·GET·TTL)뿐이다. KEYS·쓰기 없음.
 # Valkey 컨테이너는 Manager compose project에서 유도한다(이름을 적지 않는다 — README "DB에 닿는 법").
@@ -37,16 +37,20 @@ if ! audit=$(docker exec -i "$VK" \
   echo "측정 실패: EVAL_RO 감사" >&2
   exit 2
 fi
-case "$audit" in
-  *ERR*|*error*) echo "측정 실패: $audit" >&2; exit 2 ;;
-esac
+# 오류 응답은 `-e`가 종료 코드로 거른다. 그래도 stdout에 오류 줄이 오면(구버전 valkey-cli) 줄 머리로만
+# 판정한다 — 데이터셋 이름에 "error"가 들어가도 오탐하지 않게 부분 문자열로 찾지 않는다.
+if printf '%s\n' "$audit" | grep -Eq '^(\(error\) |ERR |NOAUTH|WRONGPASS|BUSY|NOSCRIPT)'; then
+  echo "측정 실패: $audit" >&2
+  exit 2
+fi
 
 field() { printf '%s\n' "$memory" | sed -n "s/^$1://p" | head -1; }
 used=$(field used_memory)
 max=$(field maxmemory)
 policy=$(field maxmemory_policy)
-if [ -z "$used" ] || [ -z "$max" ]; then
-  echo "측정 실패: INFO memory에 used_memory·maxmemory가 없다" >&2
+is_count() { [[ "$1" =~ ^[0-9]+$ ]]; }
+if ! is_count "$used" || ! is_count "$max"; then
+  echo "측정 실패: INFO memory의 used_memory·maxmemory가 없거나 정수가 아니다(used='$used' max='$max')" >&2
   exit 2
 fi
 
@@ -64,12 +68,31 @@ if [ "$over" -eq 1 ]; then
   status=1
 fi
 
-# EVAL_RO 응답은 한 줄에 하나씩 prefix·키 수·고아 수가 반복된다.
+# EVAL_RO 응답은 한 줄에 하나씩 prefix·키 수·고아 수가 반복된다. 산술 전에 모양부터 본다 — 줄 수가
+# 3의 배수가 아니거나 숫자 자리에 숫자가 아니면 측정 실패(2)다(잘린·섞인 출력을 0으로 읽지 않는다).
+mapfile -t lines < <(printf '%s\n' "$audit" | sed '/^$/d; /^(empty array)$/d')
+if [ $(( ${#lines[@]} % 3 )) -ne 0 ]; then
+  echo "측정 실패: EVAL_RO 응답 줄 수 ${#lines[@]}가 3의 배수가 아니다" >&2
+  exit 2
+fi
+datasets=$(( ${#lines[@]} / 3 ))
 orphans_total=0
-while IFS= read -r prefix && IFS= read -r keys && IFS= read -r orphans; do
+for ((i = 0; i < ${#lines[@]}; i += 3)); do
+  prefix=${lines[i]}
+  keys=${lines[i + 1]}
+  orphans=${lines[i + 2]}
+  if [[ ! "$prefix" =~ ^ktm:state:v[0-9]+:[^:]+$ ]] || ! is_count "$keys" || ! is_count "$orphans"; then
+    echo "측정 실패: EVAL_RO 응답 모양이 아니다(prefix='$prefix' keys='$keys' orphans='$orphans')" >&2
+    exit 2
+  fi
   printf 'dataset %s keys=%s orphans=%s\n' "$prefix" "$keys" "$orphans"
   orphans_total=$((orphans_total + orphans))
-done <<< "$audit"
+done
+if [ "$datasets" -eq 0 ]; then
+  # 운영에는 상태 데이터셋이 늘 있다(2026-12-04 13개). 0이면 다른 인스턴스·DB를 봤거나 상태가 비었다.
+  echo "주의: 상태 데이터셋(ktm:state:v*)이 하나도 없다 — 대상 Valkey·DB 번호·VALKEY_URL을 확인한다."
+  status=1
+fi
 if [ "$orphans_total" -gt 0 ]; then
   echo "주의: 만료 없는 고아 세대 키 $orphans_total개 — 그 데이터셋의 다음 적재 run이 grace TTL로 거둔다(설계 문서 D3 6)." \
     "적재가 멈춘·퇴역한 데이터셋이면 D3 7의 일회 정리가 필요하다."

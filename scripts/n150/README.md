@@ -259,7 +259,8 @@ Manager compose project에서 찾는다(root `.env`를 읽으므로 root로 돈�
 - **고아** = `current`도 `previous`도 아닌 세대의 키인데 만료가 없는 것. 정상 경로에서는 생기지 않는다(설계 문서
   [weather-transport-valkey-state.md](../../docs/architecture/weather-transport-valkey-state.md) D3 4·6). 그 데이터셋의 다음
   적재 run이 잠금을 잡으며 grace TTL로 거둔다 — 적재가 멈췄거나 퇴역한 데이터셋은 D3 7의 일회 정리가 필요하다.
-- 종료 코드: 0 정상, 1 주의(고아 > 0 또는 메모리 비율 ≥ `VALKEY_MEMORY_WARN_RATIO`, 기본 0.5), 2 측정 실패.
+- 종료 코드: 0 정상, 1 주의(고아 > 0, 상태 데이터셋 0개, 또는 메모리 비율 ≥ `VALKEY_MEMORY_WARN_RATIO`, 기본 0.5),
+  2 측정 실패(오류 응답, 줄 수가 3의 배수가 아니거나 숫자 자리에 숫자가 아닌 응답 — 산술 전에 거른다).
 - 상시 감시는 Manager plane watchdog 규칙 `map_valkey_state`(Manager #679)가 같은 판정(같은 Lua)으로 한다 — 판정을 바꾸면 둘 다 바꾼다.
   `tests/integration/test_valkey_state_audit.py`가 Lua를 실제 Valkey에 돌려 판정과 읽기 전용을 지킨다.
 - 2026-12-04 첫 실측(PR 머지 전 사본): 메모리 88 MB / 1 GB(0.082), `transport.fuel_stations` 고아 16(8세대 × `items`·`ids`),

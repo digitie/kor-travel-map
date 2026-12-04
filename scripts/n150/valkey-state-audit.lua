@@ -10,6 +10,12 @@
 local out = {}
 local seen = {}
 local cursor = '0'
+-- 비용 한도: 스크립트는 원자적이라 이 SCAN 루프 전체(키스페이스 전부를 훑는다 — MATCH는 거르기만 한다)가
+-- 끝날 때까지 서버가 다른 명령을 처리하지 않는다. 비용 ≈ O(DB 전체 키 수) + 데이터셋마다 GET 2회 +
+-- 비-current·비-previous 세대 키마다 TTL 1회. 2026-12-04 n150 DB는 수천 키(used 88MB)라 수 ms다.
+-- DB 키가 수십만을 넘거나 실행이 busy-script-time-limit(기본 5초)에 다가가면 다른 클라이언트가 BUSY를
+-- 받는다 — 그때는 이 스크립트를 키우지 말고 클라이언트 쪽 SCAN 루프(호출마다 짧게)로 옮긴다.
+-- 읽기 전용이라 BUSY가 나도 `SCRIPT KILL`로 끊을 수 있다.
 repeat
   local page = redis.call('SCAN', cursor, 'MATCH', 'ktm:state:v*', 'COUNT', 500)
   cursor = page[1]
