@@ -715,7 +715,15 @@ async def test_f1_exempts_theme_attach_lineage_only_where_apply_promised_no_link
                 "decided_at": decided_at,
             },
         )
-    # 마지막 apply 판정보다 뒤에 관측된 entity(apply를 끈 뒤 현행 적재가 본 행) — 면제하지 않는다.
+    # 경계는 판정 행이 아니라 dataset의 apply 워터마크다(T-F1-APPLY-WATERMARK, alembic 473).
+    await migrated_session.execute(
+        text(
+            "INSERT INTO provider_sync.theme_attach_watermarks (provider_dataset_id, "
+            " last_applied_at) VALUES (:dataset_id, :decided_at)"
+        ),
+        {"dataset_id": dataset_id, "decided_at": decided_at},
+    )
+    # 마지막 apply 워터마크보다 뒤에 관측된 entity(apply를 끈 뒤 현행 적재가 본 행) — 면제 안 함.
     await migrated_session.execute(
         text(
             "UPDATE provider_sync.source_entities SET last_seen_at = :later "
@@ -729,6 +737,22 @@ async def test_f1_exempts_theme_attach_lineage_only_where_apply_promised_no_link
     assert {"f1x-theme-AMB-1", "f1x-theme-UNRES-1", "f1x-theme-ABSENT-1"}.isdisjoint(ids)
     # 판정이 link를 약속했는데(created) link가 없다 — 누수.
     assert "f1x-theme-CREATED-1" in ids
+    assert "f1x-theme-LATER-1" in ids
+
+    # 판정을 전부 지워도 워터마크가 남는다 — 판정 없는 entity는 "마지막 snapshot 부재"로 면제되고,
+    # 워터마크 뒤 관측은 여전히 보인다.
+    await migrated_session.execute(
+        text("DELETE FROM provider_sync.theme_attach_decisions WHERE provider_dataset_id = :id"),
+        {"id": dataset_id},
+    )
+    await migrated_session.flush()
+    ids = await _f1_ids(migrated_session)
+    assert {
+        "f1x-theme-AMB-1",
+        "f1x-theme-UNRES-1",
+        "f1x-theme-ABSENT-1",
+        "f1x-theme-CREATED-1",
+    }.isdisjoint(ids)
     assert "f1x-theme-LATER-1" in ids
 
 

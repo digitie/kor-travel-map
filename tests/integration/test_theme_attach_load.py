@@ -321,6 +321,8 @@ async def test_dry_run_counts_without_changing_legacy_load(
     )
     assert role == "primary"
     assert await _decision(session, str(row.feature.provider_natural_key)) is None
+    # dry_run은 F1 경계(apply 워터마크)를 옮기지 않는다 — 판정을 쓰지 않는다.
+    assert await _watermark(session, "mcst_barrier_free_places_csv") is None
 
 
 async def test_retired_claim_redirects_to_merge_survivor(
@@ -474,6 +476,21 @@ async def _decision_count(session: AsyncSession, dataset_key: str) -> int:
     )
 
 
+async def _watermark(session: AsyncSession, dataset_key: str) -> datetime | None:
+    """그 dataset의 apply 워터마크(F1 MCST 면제 경계, T-F1-APPLY-WATERMARK). 없으면 ``None``."""
+    return (
+        await session.execute(
+            text(
+                "SELECT taw.last_applied_at FROM provider_sync.theme_attach_watermarks taw "
+                "JOIN provider_sync.provider_datasets pd "
+                "  ON pd.provider_dataset_id = taw.provider_dataset_id "
+                "WHERE pd.dataset_key = :dataset_key"
+            ),
+            {"dataset_key": dataset_key},
+        )
+    ).scalar_one_or_none()
+
+
 async def _seed_ambiguous_and_matched(
     session: AsyncSession, *, base_m: float, imported_at: datetime | None = None
 ) -> list[FeatureBundle]:
@@ -510,8 +527,9 @@ async def test_empty_snapshot_keeps_decisions_and_the_f1_exemption(
 ) -> None:
     """link 20개 미만 dataset에 빈 snapshot — 판정이 남고 F1이 0으로 유지된다.
 
-    종전에는 link 1개라 가드를 통과해 판정이 전부 지워졌고, F1 면제 경계가 ``-infinity``가 되어
-    ambiguous entity가 F1 ERROR가 됐다. override(원천이 진짜로 빈 경우)는 그대로 지운다.
+    종전에는 link 1개라 가드를 통과해 판정이 전부 지워졌다. override(원천이 진짜로 빈 경우)는
+    그대로 지운다 — 그래도 F1 면제 경계는 판정 행이 아니라 apply 워터마크라 남는다
+    (T-F1-APPLY-WATERMARK; 종전에는 경계가 ``-infinity``가 되어 두 entity가 F1 ERROR였다).
     """
     session = migrated_session
     dataset_key = "mcst_barrier_free_places_csv"
@@ -530,8 +548,8 @@ async def test_empty_snapshot_keeps_decisions_and_the_f1_exemption(
     master = await _master_id(session, "ta-empty-solo-6000")
     assert await _attributes(session, master) == {"barrier_free"}
 
-    # 운영자 override — 지운다. 판정·link가 없어진 두 entity가 F1에 보인다. 그래서 가드가 기본이고,
-    # 원천이 진짜로 빈 dataset은 override가 아니라 **먼저 비활성화**한다(F1 면제 ①, runbook).
+    # 운영자 override — 지운다. 판정·link가 없어진 두 entity는 "마지막 snapshot 부재"로 워터마크
+    # 안에 들어 F1에 보이지 않는다(워터마크도 이 apply가 옮긴다).
     report = await _attach(
         session, "barrier_free_places_csv", [], "apply", allow_snapshot_loss=True
     )
@@ -540,7 +558,7 @@ async def test_empty_snapshot_keeps_decisions_and_the_f1_exemption(
     assert report.loss_guard_overridden is not None
     assert "빈 snapshot" in report.loss_guard_overridden
     assert await _decision_count(session, dataset_key) == 0
-    assert len(await _f1_hits(session, dataset_key)) == 2
+    assert await _f1_hits(session, dataset_key) == set()
 
 
 async def test_decision_shrink_is_refused_even_with_few_links(
@@ -592,6 +610,7 @@ async def test_decided_at_covers_an_app_clock_ahead_of_the_db(
         )
     ).scalar_one()
     assert boundary >= ahead
+    assert await _watermark(session, dataset_key) >= ahead
     assert await _f1_hits(session, dataset_key) == set()
 
 
@@ -635,3 +654,58 @@ async def test_link_shrink_is_refused_and_natural_variance_passes_at_the_real_fl
     assert await _decision_count(session, dataset_key) == count
     master = await _master_id(session, "ta-shrink-24")
     assert await _attributes(session, master) == {"barrier_free"}
+
+
+# ── T-F1-APPLY-WATERMARK ─────────────────────────────────────────────────
+
+
+async def test_watermark_keeps_the_f1_exemption_after_decisions_are_cleared(
+    migrated_session: AsyncSession,
+) -> None:
+    """판정을 전부 지워도(운영자 정리) 워터마크 이전 관측 entity는 F1에서 면제된다.
+
+    워터마크 뒤에 관측된 entity(apply를 끈 뒤 현행 적재가 본 행)는 면제되지 않는다.
+    """
+    session = migrated_session
+    dataset_key = "mcst_barrier_free_places_csv"
+    bundles = await _seed_ambiguous_and_matched(session, base_m=30000)
+    assert await _watermark(session, dataset_key) is None
+
+    report = await _attach(session, "barrier_free_places_csv", bundles, "apply")
+    assert report.counts == {"matched": 1, "ambiguous": 1}
+    watermark = await _watermark(session, dataset_key)
+    assert watermark is not None
+    assert await _f1_hits(session, dataset_key) == set()
+
+    # 운영자 정리 — 판정만 지운다(가드를 거치지 않는 경로). 경계는 남는다.
+    await session.execute(
+        text(
+            "DELETE FROM provider_sync.theme_attach_decisions tad "
+            "USING provider_sync.provider_datasets pd "
+            "WHERE pd.provider_dataset_id = tad.provider_dataset_id "
+            "  AND pd.dataset_key = :dataset_key"
+        ),
+        {"dataset_key": dataset_key},
+    )
+    assert await _decision_count(session, dataset_key) == 0
+    assert await _watermark(session, dataset_key) == watermark
+    assert await _f1_hits(session, dataset_key) == set()
+
+    # 워터마크 뒤에 관측된 link 없는 entity — 면제하지 않는다.
+    later = (
+        await session.execute(
+            text(
+                "UPDATE provider_sync.source_entities se "
+                "SET last_seen_at = :later "
+                "FROM provider_sync.provider_datasets pd "
+                "WHERE pd.provider_dataset_id = se.provider_dataset_id "
+                "  AND pd.dataset_key = :dataset_key "
+                "  AND NOT EXISTS (SELECT 1 FROM provider_sync.source_links sl "
+                "                  WHERE sl.source_entity_key = se.source_entity_key) "
+                "RETURNING se.source_entity_key"
+            ),
+            {"dataset_key": dataset_key, "later": watermark + timedelta(seconds=1)},
+        )
+    ).scalars().all()
+    assert len(later) == 1
+    assert await _f1_hits(session, dataset_key) == set(later)

@@ -204,16 +204,16 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
 - **무엇을 막나**: apply 적재가 snapshot 부재로 판정·enrichment link를 지우려 할 때, (a) **빈** snapshot은 지울 것이
   하나라도 있으면 개수와 무관하게, (b) 비지 않은 snapshot은 link·판정 각각 빼려는 수가 20개 이상이고 기존의 20%를
   넘으면 거부한다. 그 dataset은 transaction을 되감고 재시도 없이 실패한다(`McstImportFailure`의
-  `reason=ThemeAttachLossGuardError`, 다른 dataset은 계속). 판정이 전부 지워지면 F1의 MCST 면제 경계가 사라져
-  그 dataset의 옛 ambiguous·unresolved·부재 entity가 F1 ERROR가 되고, 다음 `consistency_dedup_refresh`(05:45 KST~)
-  보고가 batch 게이트(`mv_refresh`)를 막는다.
+  `reason=ThemeAttachLossGuardError`, 다른 dataset은 계속). 수집 이상이 그 dataset의 속성 link를 통째로 지우는
+  것을 막는다(F1 면제 경계는 apply 워터마크라 판정 삭제와 무관하다 — 아래).
 - **확인**: run 로그의 `MCST <dataset> 붙임(apply)` 줄과 실패 metadata `failed_slugs`, 원천 파일 행 수를 직전 run과
   비교한다. 직전 판정 수는 아래로 본다.
 
   ```sql
-  SELECT pd.dataset_key, count(*), max(tad.decided_at)
+  SELECT pd.dataset_key, count(*), max(tad.decided_at), max(taw.last_applied_at) AS watermark
     FROM provider_sync.theme_attach_decisions tad
     JOIN provider_sync.provider_datasets pd USING (provider_dataset_id)
+    LEFT JOIN provider_sync.theme_attach_watermarks taw USING (provider_dataset_id)
    GROUP BY pd.dataset_key ORDER BY 1;
   ```
 - **원천이 진짜로 줄었을 때(빈 것은 아래)**: 그 dataset만 run tag `kor_travel_map.allow_theme_attach_loss=<dataset_key>`
@@ -224,8 +224,8 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
 - **큐 경로(feature-update worker)는 넘길 수 없다** — run이 없어 tag를 못 읽는다. 큐 요청이 가드에 걸리면 위처럼
   Dagster job을 수동 실행한다.
 - **원천 dataset이 통째로 비었을 때**: override하지 **않는다.** 먼저 그 dataset을 비활성화한다
-  (`provider_sync.provider_datasets.is_active = false` — F1 면제 ①, 쓰기 trigger가 이후 적재를 거부한다). "override로
-  지운 뒤 비활성화"는 그 사이 05:45 정합성 run이 F1 ERROR로 batch 게이트를 막는다. 비활성 dataset의 판정·link는
-  이력으로 남고, 다시 활성화하면 F1에 다시 보인다.
-- 근본 수정(판정 행이 아니라 dataset별 apply 워터마크를 F1이 읽기)은 `T-F1-APPLY-WATERMARK`, MCST job 실패 알림은
-  `T-MCST-FAILURE-ALERT`(tasks).
+  (`provider_sync.provider_datasets.is_active = false` — F1 면제 ①, 쓰기 trigger가 이후 적재를 거부한다) — 속성
+  link·판정이 이력으로 남는다. 비활성 dataset은 다시 활성화하면 F1에 다시 보인다.
+- F1 MCST 면제 경계는 판정 행이 아니라 dataset별 apply 워터마크(`provider_sync.theme_attach_watermarks`, alembic
+  473)다 — override나 운영자 정리로 판정을 지워도 그 전 관측 entity가 F1 ERROR로 돌아오지 않는다
+  (`T-F1-APPLY-WATERMARK`). MCST job 실패 알림은 `T-MCST-FAILURE-ALERT`(tasks).
