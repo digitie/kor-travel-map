@@ -1052,7 +1052,7 @@ export interface components {
             visitor_info?: components["schemas"]["PlaceVisitorInfo"] | null;
             /**
              * Visitor Info Supplements
-             * @description 원천 방문 안내(``visitor_info``)를 덮지 않는 보조 안내 목록(ADR-131·ADR-133) — ``source`` 판별 union이다. ``wikipedia``: 한국어 위키백과 문서 도입부 평문 발췌(내부 테스트 단계 — 식별자·정확 이름 일치 판정만 싣는다), 라이선스 ``license``(CC BY-SA 4.0 — 공공누리 아님). ``provider``: 대표가 아닌 provider 원천의 방문 안내(ADR-133 결정 3 — 아직 Map이 채우지 않는다). 표시 규칙: 출처 문구(``attribution`` — 변경 표시 포함)·**보여 준 판** 링크(``revision_url``)·라이선스 링크(``license.url``)를 함께 보이고, 본문을 고쳐 쓰거나 ``visitor_info.description``과 한 문단으로 합치지 않는다. 원천 소개문이 있으면 그것이 소개이고 이 안내는 별도 칸이다. 모르는 ``source``·``license.kind``의 항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). Map의 kill switch가 꺼지면 빈 목록이다.
+             * @description 원천 방문 안내(``visitor_info``)를 덮지 않는 보조 안내 목록(ADR-131·ADR-133) — ``source`` 판별 union이다. ``wikipedia``: 한국어 위키백과 문서 도입부 평문 발췌(내부 테스트 단계 — 식별자·정확 이름 일치 판정만 싣는다), 라이선스 ``license``(CC BY-SA 4.0 — 공공누리 아님). ``provider``: 대표가 아닌 provider 원천의 방문 안내(ADR-133 결정 3) — 한 place에 원천이 여럿일 때 대표가 아닌 원천(지금도 primary로 붙어 있고 철회되지 않은 활성 dataset)의 안내 원문이다. 출처는 ``visitor_info.source``·``visitor_info.attribution``(그대로 표시), 이미지 이용 조건은 이미지마다 ``license``(공공누리)다. 순서는 위키백과 항목 먼저, 그 뒤 provider 항목(원천 dataset 순). 표시 규칙: 출처 문구(``attribution`` — 변경 표시 포함)·**보여 준 판** 링크(``revision_url``)·라이선스 링크(``license.url``)를 함께 보이고, 본문을 고쳐 쓰거나 ``visitor_info.description``과 한 문단으로 합치지 않는다. 원천 소개문이 있으면 그것이 소개이고 이 안내는 별도 칸이다. 모르는 ``source``·``license.kind``의 항목은 그 항목만 표시하지 않는다(목록 전체를 버리지 않는다). 위키백과 kill switch가 꺼지면 위키백과 항목이 빠진다.
              */
             visitor_info_supplements?: (components["schemas"]["WikipediaVisitorSupplement"] | components["schemas"]["ProviderVisitorSupplement"])[];
         };
@@ -1854,8 +1854,8 @@ export interface components {
          *     한 place에 원천이 여럿이면 대표 원천의 안내만 ``visitor_info``이고, 다른 원천의 안내는 기관·
          *     출처·라이선스가 달라 한 문서로 합치지 않고 이 항목으로 따로 싣는다. 원천은
          *     ``visitor_info.source``, 출처 문구는 ``visitor_info.attribution``(그대로 표시), 이미지 이용
-         *     조건은 이미지마다 ``ContentLicense``(공공누리)다. **아직 Map이 채우지 않는다**(후속
-         *     ``T-SECONDARY-VISITOR-INFO``) — 소비자는 모양만 읽을 수 있게 준비한다.
+         *     조건은 이미지마다 ``ContentLicense``(공공누리)다. Map은 그 원천이 지금도 primary로 붙어 있고
+         *     철회되지 않았으며 dataset이 활성일 때만 싣는다(``infra.secondary_visitor_repo``).
          */
         ProviderVisitorSupplement: {
             /**

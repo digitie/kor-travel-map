@@ -3,6 +3,13 @@
 - 코드 기본값으로 돌던 것은 `reset*`, 명시 RUNNING은 `start*`(검증은 실행 여부만). cursor는 되감지 않는다(관측 기록만).
   drain 중 코드 기본값 변경은 별도 코드로 멈춤. 설계 `cache-target-writer-drain.md` §2.1.
 
+## 2026-12-04 — 보조 원천 방문 안내 공개(ADR-133 결정 3, #1627)
+
+- 대표·대표 dataset이 아닌 살아 있는 primary 원천의 `visitor_info`를 provider 항목으로. 세부는 PR·설계 결정 3.
+## 2026-12-04 — tasks-acceptance 닫힌 절 10개 아카이브(브랜치 `docs/acceptance-archive-split`)
+
+- 원장이 224,839 bytes로 220 KiB 상한 직전이라 acceptance를 더하는 PR이 모두 막혔다. 닫힌 절 10개(T-VN-H34·T-MAP-02·T-FE-MOCK-FLAKE·T-VN-41F1D-D2·T-READ-01~05·T-VN-39-PROVIDER-PAGINATION)를 `scripts/archive_task_ledger_section.py`로 옮겨 178,285 bytes(체크박스 244건 다중집합 보존 검산 통과).
+- 도구가 거절한 원인을 live에서 먼저 고쳤다: T-FE-MOCK-FLAKE의 열린 fence를 절 안에서 닫고 Lane B의 짝 fence 삭제, T-101 인용 제목 fence를 `## T-101` 아래로 이동(파싱 결과 불변), 상대 링크 13개를 repo-root(`/docs/...`) 형식으로 재작성.
 ## 2026-12-04 — 해양수산부 해수욕장 부재 은퇴 + 가드(브랜치 `fix/khoa-beach-absence-retire`, PR #1625)
 
 - T-MOF-BEACH-129 확인에서 나온 결함: prod 읽기 전용(2026-12-04) — `khoa_beaches` entity 275(전부 철회 안 됨) 중 마지막
