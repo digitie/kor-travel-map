@@ -2367,9 +2367,15 @@ kor-travel-common 저장소의 공통화 재조사 계획(2026-11-17, `docs/plan
   — 2026-11-23 정정: 첫 스냅샷은 2026-11-18 23:02Z(generation t1118e)에 읽기 전용으로 찍었다(`feature` schema 색인
   124·표 37, `stats_reset` 없음. `features`는 heap 397 MB·색인 756 MB, `n_tup_upd` 59,249 중 `n_tup_hot_upd` 0). 둘째
   스냅샷은 14일 뒤인 2026-12-03 무렵이고, 그 사이 PG 재기동·stats reset이 없었는지 함께 확인한다.
+  — 2026-12-04: 둘째 스냅샷 2026-12-03 23:45Z(15.0일). PG가 11-24에 재기동했으나 counter 감소 0·재기동 전 `last_idx_scan`
+  보존으로 창 유지, `stats_reset` 없음. 18개 색인 표와 판정: [보고서](reports/2026-12-04-read07-second-snapshot.md) §4.
+  `scripts/index_usage_snapshot.py` 추가. 지우는 것은 `idx_features_updated_keyset` 하나(alembic 469). 운영 회전 뒤 닫는다.
 - [ ] 지운 뒤 관리자 Feature 목록·검색 e2e(D2)와 tier-1 gate가 통과한다.
 - [ ] tier-3 측정 — 같은 provider 재적재의 쓰기 시간·WAL·색인 크기·`n_tup_hot_upd` 전후를 PR에 붙였다(fillfactor 90 포함).
-- [ ] 지운 색인 이름이 `infra/prewarm.py`의 `DEFAULT_HOT_RELATIONS`에 남아 있지 않다.
+  — 2026-12-04: fillfactor 90은 넣지 않는다 — 모든 UPDATE가 `updated_at`을 바꾸고 그 열이 남는 admin 색인에 있어 HOT이
+  구조적으로 불가(보고서 §4.2). 측정 대상은 469의 색인 하나 감소분이다.
+- [x] 지운 색인 이름이 `infra/prewarm.py`의 `DEFAULT_HOT_RELATIONS`에 남아 있지 않다.
+  — 2026-12-04: 469 PR이 뺐다. 통합 시험 `test_dropped_index_not_prewarmed`.
 - [ ] 지울 것이 없으면 그 근거로 닫는다.
 
 ## T-READ-08

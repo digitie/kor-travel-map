@@ -33,7 +33,7 @@ ADR-126 개정 2026-11-30 뒤 Map이 읽지 않는 키, 설정 `extra="ignore"`�
 [읽기 성능 계획](reports/2026-11-17-read-performance-plan.md) §8(단계 순), 해제 조건은 acceptance의 같은 ID 절이다.
 `T-READ-01`(기준선 [보고서](reports/2026-11-19-read-baseline.md))·`02`·`05`(채택 안 함)는 2026-11-19 `tasks-done.md`로
 옮겼다. 기준선으로 `T-READ-06`을 채택했으나 구현이 40% 기준에 못 미쳐 보류했다(브랜치 보존). 새 발견 `T-READ-09`·`10`은
-운영 반영 대기(`T-READ-13`도), `T-READ-07`은 둘째 스냅샷(2026-12-03 무렵)을 기다린다. `T-READ-12`는 2026-11-23 `tasks-done.md`로 옮겼다.
+운영 반영 대기(`T-READ-13`도), `T-READ-07`은 둘째 스냅샷(2026-12-03)으로 판정했고 alembic 469 PR이 운영 회전을 기다린다. `T-READ-12`는 2026-11-23 `tasks-done.md`로 옮겼다.
 
 **reconcile sensor 재시도(ADR-111 후속)** — `T-RECONCILE-RETRY`는 ADR-112(accepted) 결정 0-1(#1345)과 1~7 구현으로
 2026-10-21 `tasks-done.md`로 이관했다.
@@ -225,10 +225,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   구현 브랜치 `feat/t-read-06-search-keys`(`8ecb449e`, 미머지)는 순서 동등을 보였지만 부산 맛집 p50 감소가 약 25%로 40%
   기준에 못 미쳤다. 재개 조건: 소유자가 기준을 조정하거나 남은 비용(후보 팔·중복 접기)을 줄일 방법이 생길 때.
 
-- [ ] T-READ-07 — **`features` 색인 정리와 HOT 갱신 회복(측정 뒤)**
+- [ ] T-READ-07 — **`features` 색인 정리와 HOT 갱신 회복(측정 뒤)** — 2026-12-04 판정·469 PR, 운영 회전 대기
 
-  14일 간격의 두 스냅샷과 읽는 경로 확인 뒤 쓰지 않는 색인만 지우고 fillfactor 90을 넣어 HOT 갱신을 잰다. 지울
-  것이 없으면 근거로 닫는다. 첫 스냅샷은 2026-11-18 23:02Z(t1118e)에 찍었고 둘째는 2026-12-03 무렵이다.
+  두 스냅샷(2026-11-18 23:02Z → 12-03 23:45Z, 15.0일)으로 `idx_features_updated_keyset`(14.9일 탐색 0, 같은 키 비부분 색인이
+  대체)만 지운다(alembic 469). HOT은 모든 UPDATE가 바꾸는 `updated_at`이 남는 admin 색인에 있어 구조적으로 불가 — fillfactor 90은
+  넣지 않는다. [보고서](reports/2026-12-04-read07-second-snapshot.md). 남은 것: 회전 뒤 D2·tier-1, 셋째 스냅샷(`lower_name_keyset`).
 
 - [ ] T-READ-08 — **`features` autovacuum 문턱을 표에 맞춘다(0단계)**
 
