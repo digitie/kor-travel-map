@@ -1,5 +1,11 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-04 — in-bounds 선택자 `match`·`exclude`(ADR-134) PR-1 배포 확인
+
+- [x] T-MATCH-SELECTORS-PR1 — **측정 게이트·PinVi 재vendor·쌍 교체·배포 확인.** Map #1593(`ff54ea04`)·PinVi #833(PR-2a)·#834(PR-2b)
+  머지·배포(map `36bfd323`). 게이트 (a) 1.23배(+22 ms)는 소유자가 정확성 우선으로 수락(설계 §5 판정). 배포 확인 3종 참
+  (2026-12-04). acceptance §T-MATCH-SELECTORS-PR1, journal 2026-12-04.
+
 ## 2026-12-04 — "배포 뒤 확인" 일괄 점검으로 닫은 항목
 
 - [x] T-KRFOREST-FILE-DEPLOY — **휴양림 공개 파일 전환 첫 적재 확인.** run `69853324`(2026-12-03 19:05Z, generation `36bfd323`)

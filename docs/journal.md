@@ -1,3 +1,10 @@
+## 2026-12-04 — ADR-134 선택자 PR-1 배포 확인 3종과 게이트 판정(`T-MATCH-SELECTORS-PR1` 닫음)
+
+- 배포 쌍 map `36bfd323`·pinvi `ab67456f`에 #1593·PinVi #833·#834. 읽기 전용 GET(소유자 승인, service token):
+  `match=bogus` → 422 `unknown_kinds ["bogus"]`, `match=place:06020000&exclude=…` → 200·0건, echo는 선택자 응답에만 있다.
+- 게이트 (a) 1.23배는 소유자 수락(설계 §5).
+- prod `ops.public_api_keys` 0행(09-29 이전 뒤 미발급), 공개 키 401.
+
 ## 2026-12-04 — "배포 뒤 확인" 일괄 점검(prod 읽기 전용, generation `36bfd323`)
 
 - 방법: `sudo -n bash ~/preflight.sh chain`(FAIL 1 = pin verify — 읽기에는 무관), io-guard 통과 때만 Map API 컨테이너 DSN으로
