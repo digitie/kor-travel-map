@@ -1,3 +1,8 @@
+## 2026-12-04 — KNPS 대피소 적재 상태 확인: 원천 형식 오류는 이미 해소(브랜치 `docs/knps-shelters-closeout`)
+
+- prod 읽기 전용: `knps_shelters` source entity 22 live, feature 22 active·published·valid(`03080100`·`shelter`), 월간 schedule
+  RUNNING, 2026-12-03 tick done(drift guard 핀 `7bf5a3f` 포함 이미지). 코드 결함 없음 — tasks 제목이 낡았다. 남은 것은 PinVi UI 확인.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가
