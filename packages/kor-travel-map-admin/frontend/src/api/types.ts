@@ -10903,7 +10903,8 @@ export interface components {
          *
          *     PG 주유소 place의 ``feature_id``(UUID)와 Valkey 주유소 상태의 id(``f_global_p_…``)는 다른
          *     네임스페이스다. 이 키로 소비자가 지오 검색 없이 주유소 상태 상세
-         *     (``GET /v1/service/transport/fuel-stations/{state_feature_id}`` — 유종별 현재가·편의시설)로 간다.
+         *     (``GET /v1/service/transport/fuel-stations/{state_feature_id}`` — 유종별 현재가·
+         *     편의시설)로 간다.
          */
         FuelStationTransportRef: {
             /**

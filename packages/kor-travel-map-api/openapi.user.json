@@ -2233,7 +2233,7 @@
       },
       "FuelStationTransportRef": {
         "additionalProperties": false,
-        "description": "주유소(06020000) — 오피넷 주유소 ID와 Map 주유소 상태 id.\n\nPG 주유소 place의 ``feature_id``(UUID)와 Valkey 주유소 상태의 id(``f_global_p_…``)는 다른\n네임스페이스다. 이 키로 소비자가 지오 검색 없이 주유소 상태 상세\n(``GET /v1/service/transport/fuel-stations/{state_feature_id}`` — 유종별 현재가·편의시설)로 간다.",
+        "description": "주유소(06020000) — 오피넷 주유소 ID와 Map 주유소 상태 id.\n\nPG 주유소 place의 ``feature_id``(UUID)와 Valkey 주유소 상태의 id(``f_global_p_…``)는 다른\n네임스페이스다. 이 키로 소비자가 지오 검색 없이 주유소 상태 상세\n(``GET /v1/service/transport/fuel-stations/{state_feature_id}`` — 유종별 현재가·\n편의시설)로 간다.",
         "properties": {
           "kind": {
             "const": "fuel_station",
