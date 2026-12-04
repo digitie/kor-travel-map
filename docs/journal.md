@@ -7,6 +7,12 @@
 - 반경 500 m — prod 읽기 전용 실측(SELECT만, io-guard 통과): 해양수산부 271건의 최근접 TourAPI 해수욕장 300 m 안 215 ·
   500 m 안 234 · 1 km 안 249, 서로 다른 지정 해수욕장끼리 최근접 354 m. 자세히 `docs/etl/mof-beach-visitor-info.md`.
 - 번호: #1617(`469_category_rep_priority`)과 겹친다 — 나중에 머지하는 쪽이 470으로 민다.
+||||||| 8d34cceff
+## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
+
+- #1431(2026-10-28) 뒤 더해진 migration 436~468이 PG16 가정을 새로 들였는지 확인했다. main `8d34cce`의 CI run
+  47134600782에서 `pytest integration (PostGIS, pg18)`(빈 DB → `alembic upgrade head` 468)이 초록이고 직전 main run 5개도
+  초록이다. 고칠 것이 없어 acceptance 남은 한 칸을 닫고 `tasks-done.md`로 옮겼다. prod는 PG 18.6·head 468(읽기 전용 확인).
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
