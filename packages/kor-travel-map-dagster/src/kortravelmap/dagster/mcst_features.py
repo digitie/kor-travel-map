@@ -30,7 +30,7 @@ from kortravelmap.providers.mcst import (
 )
 from sqlalchemy.exc import DBAPIError
 
-from dagster import AssetExecutionContext, Failure, asset
+from dagster import AssetExecutionContext, Failure, MetadataValue, asset
 
 if TYPE_CHECKING:
     from kortravelmap.client import AsyncKorTravelMapClient
@@ -120,6 +120,27 @@ def _retryable_load_failure(error: Exception) -> bool:
     )
 
 
+#: :class:`McstImportFailure` metadata 키 — dataset별 ``{code, reason, retryable}`` JSON.
+MCST_FAILED_DATASETS_METADATA_KEY: Final[str] = "failed_datasets"
+
+
+def mcst_failed_datasets_json(
+    failures: Mapping[str, Mapping[str, object]],
+) -> dict[str, dict[str, object]]:
+    """dataset별 실패의 안전한 부분(코드·예외 타입·재시도 여부)만.
+
+    원문 예외 메시지는 싣지 않는다.
+    """
+    return {
+        key: {
+            "code": str(failures[key].get("code")),
+            "reason": str(failures[key].get("reason")),
+            "retryable": failures[key].get("retryable") is True,
+        }
+        for key in sorted(failures)
+    }
+
+
 class McstImportFailure(Failure):
     """성공 dataset을 보존하며 실패한 dataset의 안전한 원인만 전달한다."""
 
@@ -142,6 +163,11 @@ class McstImportFailure(Failure):
                     if spec.dataset_key in failures
                 ),
                 "loaded_datasets": ", ".join(loaded_dataset_keys),
+                # dataset별 안전한 원인(코드·예외 타입만) — 실패 sensor가 운영 로그에 싣는다
+                # (T-MCST-FAILURE-ALERT). 손실 가드 거부는 ``ThemeAttachLossGuardError``로 보인다.
+                MCST_FAILED_DATASETS_METADATA_KEY: MetadataValue.json(
+                    mcst_failed_datasets_json(failures)
+                ),
                 "step_retries_suppressed": "false" if retryable else "true",
                 "retryable_failures": ", ".join(
                     slug for slug, spec in MCST_FILE_DATASETS.items()

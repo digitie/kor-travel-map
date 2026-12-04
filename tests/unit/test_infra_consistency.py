@@ -139,12 +139,17 @@ def test_f1_counts_only_active_dataset_entities_without_any_lineage() -> None:
         "feature.feature_price_values",
         # 보강 검토 큐는 accept 전만(accept transaction이 link를 만든다).
         "erq.status <> 'accepted'",
-        # MCST 테마 붙임 apply 판정이 link를 약속하지 않은 entity만, 마지막 판정 전 관측만.
+        # MCST 테마 붙임 apply 판정이 link를 약속하지 않은 entity만, 마지막 apply 워터마크 전
+        # 관측만(경계는 판정 행이 아니라 워터마크 — T-F1-APPLY-WATERMARK).
         "provider_sync.theme_attach_decisions",
+        "provider_sync.theme_attach_watermarks taw",
+        "taw.last_applied_at",
         "tad.state NOT IN ('ambiguous', 'unresolved')",
         "se.last_seen_at <= COALESCE(",
     ):
         assert clause in f1.sql, clause
+    # 경계가 판정 행(``decided_at``)에 다시 얹히면 판정 삭제가 경계를 지운다.
+    assert "decided_at" not in f1.sql
     assert f1.severity == "ERROR"
 
 

@@ -206,10 +206,12 @@ CONSISTENCY_CASES: Final[tuple[CaseSpec, ...]] = (
         #      행마다 판정을 남기고 snapshot에서 빠진 행의 판정·enrichment link를 지운다 — 판정
         #      없음 = 마지막 snapshot 부재). 판정이 link를 약속했는데(owner·created·matched·
         #      sticky·redirected) link가 없으면 누수다. 판정의 ``natural_key``는 MCST entity의
-        #      ``source_entity_id``와 같다(``providers.mcst``). 마지막 apply 판정보다 **뒤에**
-        #      관측된 entity(``last_seen_at`` > 그 dataset 판정의 최신 ``decided_at`` — apply를
-        #      끈 뒤 현행 적재가 본 행)는 면제하지 않는다: 그때는 현행 적재가 primary link를
-        #      만들어야 한다.
+        #      ``source_entity_id``와 같다(``providers.mcst``). 마지막 apply **뒤에** 관측된
+        #      entity(``last_seen_at`` > 그 dataset의 apply 워터마크
+        #      ``theme_attach_watermarks.last_applied_at`` — apply를 끈 뒤 현행 적재가 본 행)는
+        #      면제하지 않는다: 그때는 현행 적재가 primary link를 만들어야 한다. 경계는 판정 행이
+        #      아니라 워터마크다 — 판정을 지워도(override·운영자 정리) 경계가 남는다
+        #      (T-F1-APPLY-WATERMARK, alembic 473).
         # 그 밖의 연결 없는 entity는 여전히 ERROR다.
         sql=(
             "SELECT se.source_entity_key AS id "
@@ -235,9 +237,9 @@ CONSISTENCY_CASES: Final[tuple[CaseSpec, ...]] = (
             "  ) "
             "  AND NOT ("
             "    se.last_seen_at <= COALESCE(("
-            "      SELECT max(tad_any.decided_at) "
-            "      FROM provider_sync.theme_attach_decisions tad_any "
-            "      WHERE tad_any.provider_dataset_id = se.provider_dataset_id"
+            "      SELECT taw.last_applied_at "
+            "      FROM provider_sync.theme_attach_watermarks taw "
+            "      WHERE taw.provider_dataset_id = se.provider_dataset_id"
             "    ), '-infinity'::timestamptz) "
             "    AND NOT EXISTS ("
             "      SELECT 1 FROM provider_sync.theme_attach_decisions tad "
