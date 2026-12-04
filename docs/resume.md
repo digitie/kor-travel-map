@@ -5,16 +5,48 @@
 - 다음: CI green → 소유자 판단으로 머지 → 표준 회전(rot5x → chain17 → Manager one-shot, 보고서 §6) → D1/D2·tier-1(관리자 목록 `sort=updated_at` 지연 포함) → 469 회전 뒤 14일 이상 지나
   셋째 스냅샷(`lower_name_keyset` 판정, 둘째가 그 창의 시작).
 
+## 2026-12-04 — 행사 필수 정보 격리 자동 해제(PR #1613 — 머지 보류, 재리뷰 대기)
+
+- 이 사유 격리(옛 `provider_initial` 생성 격리 포함)만 원천 보완 시 해제, 다른 사유·관리자·운영자 전이 얹힌 행 유지, 재결손 시
+  재격리. 장소 없는 옛 KHA 행사는 같은 회차 키의 후계가 있으면 은퇴. 설계 provider-contract §7.1.
+  prod 기준 격리 KHA 4건·후계 0 — 예상 최대 4건 해제·후계 은퇴 0.
+  다음: 재리뷰 → 코디네이터 지시로 main 동기화·머지 → 배포 직전 §7.1 쿼리 0)·1)·2)·2b), 다음 KHA·축제 적재 뒤 3) 기록.
+
+## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot`, PR #1620 — 머지 금지, 리뷰 2인 반영)
+
+- apply의 빈·판정 급감 snapshot 거부(override = dataset 단위 run tag `kor_travel_map.allow_theme_attach_loss`)와
+  F1 면제 경계 시계 맞춤. journal 같은 날. 다음: CI green → 소유자 판단으로 머지(그때 `T-F1-THEME-EMPTY-SNAPSHOT`을 닫는다) → n150 배포(효력은 R4 8단계 apply부터).
+## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기 끝나면 쓰기만 다시 연다(브랜치 `fix/load-lock-wait-queue`, draft PR — 머지 금지)
+
+- 무장 대기 55P03이면 받아 둔 입력으로 쓰기 transaction만 다시 연다(총 예산 기본 1시간). 설계 `snapshot-load-spool-then-write.md`
+  개정 2026-12-04, journal 같은 날. 다음: CI green → 적대 리뷰 2인 → 소유자 머지 → 배포 뒤 acceptance 3안 (5)·닫기 집계.
+## 2026-12-04 — MOIS 이어 달리기 geo 불가 정지 자동 재개(PR #1615 draft — 머지 금지)
+
+- 운영 사슬이 12-02 geo 504로 멈춰 있다(sensor RUNNING·SKIP). 수동 재실행(빈 run_config)은 소유자 판단 — 재개형이라 끊긴 자리부터
+  잇는다. 다음: CI green → 리뷰 2인 → 머지 → 배포 → `runbooks/mois-lodging-first.md` §3(MCST 검토 큐 68건 MOIS master 병합)·§4(봉인까지).
+## 2026-12-04 — 촬영지 ↔ 국가유산 dedup 규칙(브랜치 `feat/dedup-media-heritage` — 머지 금지)
+
+- `T-DEDUP-MEDIA-HERITAGE` 구현: scope 쌍 + 지역명 접두 이름 키(큐에만, 점수 불변). journal 같은 날. 다음: CI green →
+  소유자 판단으로 머지 → 배포 → 다음 `consistency_dedup_refresh` 뒤 두 쌍이 `pending`인지 확인(acceptance).
+
+## 2026-12-04 — 공개 키 0행은 의도된 상태로 문서화(브랜치 `docs/public-keys-service-token-only`)
+
+- 소유자 결정: prod 공개 read는 당분간 service token뿐, 공개 키는 외부 소비자가 생길 때 발급. 0행 ⇒ 공개 키 401은 ADR-060 fail-closed.
+- integration-map §3에 현황·발급 방법(admin proxy `POST /v1/admin/public-api-keys` → Manager root `.env`)을 적고, DB 이전(ADR-103
+  설계 문서)·재생성(feature-db-initialization §16, C7 rebuild)·복원(backup-restore) 체크리스트에 active 키 세기를 더했다. journal 같은 날.
+- 다음: 없음(외부 소비자가 생기면 발급).
+
 ## 2026-12-04 — ADR-114 정리: accepted(범위는 ADR-135로 축소)·T-STATE 원장 재작성(PR #1614, docs-only)
 
 - ADR-114 accepted(기본 화면 값의 Valkey 상태), 설계 문서 "ADR-135 이후 범위", `T-STATE-01`·`02` 닫음, `T-STATE-03` 재작성, 새 task
   다섯. 위의 옛 "브랜치 …" 대기 문구(10-23~10-25)는 기록이다 — 그 브랜치는 전부 squash 머지됐다. journal 같은 날.
 - 다음: `T-STATE-VALKEY-GEN-LEAK`(정확성, 먼저 — 별도 코드 PR) → PinVi 쪽 프록시 fallback 원인·trip view 직결 → 퇴역 PR → 주유소
   B-1/B-2 소유자 결정.
+
 ## 2026-12-04 — ADR-134 선택자 PR-1 닫음(`T-MATCH-SELECTORS-PR1`)
 
 - #1593·PinVi #833·#834 배포(map `36bfd323`), 배포 확인 3종 참, 게이트 (a) 1.23배는 소유자 수락. journal 같은 날.
-- 발견: prod `ops.public_api_keys` 0행(2026-09-29 DB 이전 뒤 재발급 없음) — 공개 키 요청은 모두 401. 처리는 소유자 결정 대기.
+- 발견: prod `ops.public_api_keys` 0행(2026-09-29 DB 이전 뒤 재발급 없음) — 공개 키 요청은 모두 401. 소유자 결정: 의도된 상태(위 절).
 - 다음: `T-MATCH-SELECTORS-REST`(서명 keyset cursor 설계 선행).
 
 ## 2026-12-04 — "배포 뒤 확인" 일괄 점검(prod 읽기 전용, docs PR #1623)

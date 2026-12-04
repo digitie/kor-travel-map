@@ -96,6 +96,24 @@ job의 run 상한 21,600초 - 30분이고, 둘이 갈라지면 테스트가 빨�
 tick까지 정체된다(델타 리뷰 MED-1). tag가 없거나 깨졌으면 이어 달린다. 둘이 겹쳐 떠도 GEO_HEAVY pool(limit 1, run
 단위)이 실행을 직렬화하고, 재개형이라 뒤 run은 건너뛰기만 한다.
 
+**geo 불가 정지(2026-12-04, T-MOIS-LODGING-FIRST)**: 2026-12-02 운영 사슬이 geo `504 Gateway Timeout`
+한 번(5분 뒤 step 재시도도 같은 504)으로 FAILURE가 됐고, "실패 run은 잇지 않는다" 규칙 때문에 sensor(RUNNING)가
+이틀 동안 멈췄다. 일시 장애로 멈춘 것은 사람이 볼 실패가 아니다. 그래서 geo가 **지금 답하지 못한** 경우 —
+`GeoRequestError.upstream_unavailable`(시간 초과·망 오류·5xx·408·429, geocoding의 transient 재전송을 다 쓴 뒤
+— URL·프로토콜 같은 설정 결함과 다른 4xx·응답 계약 오류는 거짓)와 §3a의
+역/정지오코딩 장애 probe 실패 — 적재기는 그 chunk를 commit하지 않고 멈춘다. 앞서 commit한 chunk는 남고, 빈 답
+표식은 쓰지 않는다(장애 시작 시점을 모른다). run은 tag `outcome=geo_unavailable`(+`records_converted`)를 남기고
+`Failure(allow_retries=False)`로 붉게 끝난다 — 경보·실패 기록은 그대로 사실이고, 5분 뒤 step 재시도는 같은 장애에
+또 닿을 뿐이라 하지 않는다. sensor는 FAILURE + `geo_unavailable`인 마지막 run만 예외로, **끝난 지 30분 뒤**
+(`GEO_UNAVAILABLE_RETRY_COOLDOWN_SECONDS`, run record `end_time` 기준 — 모르면 띄우지 않는다) 같은 run_config로
+잇는다. 이어 띄운 run에는 tag `…geo_retry_streak`와 `…geo_retry_position`(직전 geo 정지 run이 멈춘 자리 =
+tag `…records_seen`)이 붙는다. **전진은 멈춘 자리로 잰다** — 같은 자리에서 연속 6회(`GEO_UNAVAILABLE_RETRY_LIMIT`, 쿨다운
+6번 + run 기동 시간)면 멈춰 사람에게 넘기고, 더 뒤에서 멈췄으면 다시 1이다. 변환 행 수(`records_converted`)로 재면 매 run 다시
+변환되는 drop·빈 답 행 때문에 상한이 영원히 닿지 않는다(적대 리뷰). 적재 loop는 시작할 때 outcome을 `running`, degraded tag를
+빈 값으로 덮는다 — step 재시도가 다른 이유로 실패해도 옛 `geo_unavailable`이 남아 이어 달려지지 않게. geo 정지 run은 degraded
+tag를 남기지 않는다(장애의 일부일 수 있는 빈 답을 연속 degraded 판정에 넣지 않는다). 다른 실패는 종전처럼 멈춘다. geo 릴리스
+센서가 낸 MOIS run은 성공 run에만 이 판정을 쓰므로 geo 정지에도 `run_failed`로 정산된다(바뀌지 않음).
+
 > **ADR-109(accepted, 2026-10-16 구현).** geo 릴리스 계획의 MOIS 항목은 **릴리스 센서가 내지 않는다** — 운영자가
 > 이 job을 수동 실행하고(이어 달리기는 이 sensor가 잇는다) 끝나면 항목을 건너뛴다(ADR-109 결정 7 결과, #1333 리뷰
 > R2; runbook [`geo-release-regeocode.md`](../runbooks/geo-release-regeocode.md) §4). 릴리스 run(태그
@@ -261,7 +279,8 @@ compose는 그 디렉터리에 named volume을 붙인다(새 named volume은 이
 
 ## 열린 결정 (소유자)
 
-1. 이어 달리기 sensor를 켜는 시점 — 검증 run 뒤 첫 전체 적재 때.
+1. 이어 달리기 sensor를 켜는 시점 — 검증 run 뒤 첫 전체 적재 때. (2026-12-01 운영에서 RUNNING —
+   전체 사슬 진행 중. 배포 절차는 [`mois-lodging-first.md`](../runbooks/mois-lodging-first.md).)
 2. Phase B freshness TTL(`KOR_TRAVEL_MAP_MOIS_SOURCE_SYNC_TTL_HOURS`, 기본 24h). 캠페인 중
    run이 Phase A를 다시 받지 않게 운영 값으로 168h 이상을 권한다(주간 sync job이 갱신한다).
 3. snapshot에서 사라진(폐업) MOIS feature retire — 지금도 하지 않는다. 완료 run에 붙일지.

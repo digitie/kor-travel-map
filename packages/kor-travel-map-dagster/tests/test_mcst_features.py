@@ -893,14 +893,22 @@ class _FakeThemeAttachClient(_FakeBundleLoadClient):
     def __init__(self) -> None:
         super().__init__()
         self.attach_calls: list[tuple[str, str, tuple[str, ...] | None]] = []
+        self.allow_snapshot_loss: list[bool] = []
 
     async def load_theme_attach_bundles(
-        self, bundles: Any, *, spec: Any, mode: str, geo: Any = None
+        self,
+        bundles: Any,
+        *,
+        spec: Any,
+        mode: str,
+        geo: Any = None,
+        allow_snapshot_loss: bool = False,
     ) -> tuple[FeatureLoadResult, Any]:
         from kortravelmap.infra.theme_attach_repo import ThemeAttachReport
 
         materialized = list(bundles)
         self.attach_calls.append((spec.dataset_key, mode, spec.master_category_prefixes))
+        self.allow_snapshot_loss.append(allow_snapshot_loss)
         return (
             FeatureLoadResult(
                 bundles_total=len(materialized),
@@ -915,8 +923,10 @@ class _FakeThemeAttachClient(_FakeBundleLoadClient):
         )
 
 
-def _attach_context(records: list[Any], mode: str) -> tuple[Any, _FakeThemeAttachClient]:
-    client = _FakeThemeAttachClient()
+def _attach_context(
+    records: list[Any], mode: str, client: _FakeThemeAttachClient | None = None
+) -> tuple[Any, _FakeThemeAttachClient]:
+    client = client if client is not None else _FakeThemeAttachClient()
     return (
         build_asset_context(
             resources={
@@ -973,6 +983,75 @@ async def test_theme_attach_apply_loads_place_lists_before_attribute_lists() -> 
         "mcst_pet_friendly_culture_facilities_csv",
     }
     assert {mode for _key, mode, _prefixes in client.attach_calls} == {"apply"}
+
+
+def _with_run_tags(context: Any, tags: dict[str, str]) -> Any:
+    """붙임 loader가 읽는 run tag만 덧댄 context(build_asset_context에는 run이 없다)."""
+    return SimpleNamespace(
+        resources=context.resources,
+        log=context.log,
+        add_output_metadata=context.add_output_metadata,
+        retry_number=0,
+        run=SimpleNamespace(tags=tags),
+    )
+
+
+_LOSS_TAG = "kor_travel_map.allow_theme_attach_loss"
+
+
+@pytest.mark.parametrize(
+    ("mode", "tags", "expected"),
+    [
+        ("apply", {}, False),
+        ("apply", {_LOSS_TAG: "mcst_world_restaurants_csv"}, True),
+        ("apply", {_LOSS_TAG: " mcst_golf_courses_csv , mcst_world_restaurants_csv "}, True),
+        # 다른 dataset만 적힌 tag는 이 dataset의 가드를 열지 않는다.
+        ("apply", {_LOSS_TAG: "mcst_golf_courses_csv"}, False),
+        # run 전체를 여는 ADR-130 tag는 붙임 가드를 열지 않는다(일부러 나눴다).
+        ("apply", {"kor_travel_map.allow_snapshot_shrink": "true"}, False),
+        # dry_run은 지우지 않는다 — tag가 있어도 가드를 넘길 일이 없다.
+        ("dry_run", {_LOSS_TAG: "mcst_world_restaurants_csv"}, False),
+    ],
+)
+async def test_theme_attach_loss_override_is_scoped_per_dataset(
+    mode: str, tags: dict[str, str], expected: bool
+) -> None:
+    """붙임 손실 가드는 run tag에 그 dataset_key가 적혔을 때만 넘긴다."""
+    assert mcst_module.THEME_ATTACH_LOSS_OVERRIDE_TAG == _LOSS_TAG
+    base, client = _attach_context(
+        [McstSlugAttempt(slug="world_restaurants_csv"),
+         ("world_restaurants_csv", _common_row("식당 1"))],
+        mode,
+    )
+    await run_feature_place_mcst_culture(_with_run_tags(base, tags))
+    assert client.allow_snapshot_loss == [expected]
+
+
+def test_queue_runner_context_without_a_run_cannot_override() -> None:
+    """큐 runner의 직접 context에는 run이 없다 — override할 수 없다."""
+    context = SimpleNamespace(resources=SimpleNamespace())
+    assert mcst_module.theme_attach_loss_override_datasets(context) == frozenset()  # type: ignore[arg-type]
+
+
+async def test_theme_attach_loss_guard_refusal_is_a_terminal_dataset_failure() -> None:
+    """손실 가드 거부는 재시도로 풀리지 않는다 — 같은 빈 파일을 다시 받아도 같다."""
+    from kortravelmap.infra.theme_attach_repo import ThemeAttachLossGuardError
+
+    class _Refusing(_FakeThemeAttachClient):
+        async def load_theme_attach_bundles(
+            self, bundles: Any, **kwargs: Any
+        ) -> tuple[FeatureLoadResult, Any]:
+            raise ThemeAttachLossGuardError("빈 snapshot")
+
+    context, _client = _attach_context(
+        [McstSlugAttempt(slug="world_restaurants_csv")], "apply", _Refusing()
+    )
+    with pytest.raises(mcst_module.McstImportFailure) as caught:
+        await run_feature_place_mcst_culture(context)
+    assert caught.value.allow_retries is False
+    assert caught.value.failures["mcst_world_restaurants_csv"]["reason"] == (
+        "ThemeAttachLossGuardError"
+    )
 
 
 async def test_theme_attach_unknown_mode_fails_closed() -> None:

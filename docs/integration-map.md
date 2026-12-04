@@ -211,6 +211,23 @@ PinVi admin Feature 목록·단건의 별도 service read 계약은
 | kor-travel-transport export (`/v1/service/exports/*`) | `X-Kor-Travel-Transport-Service-Token`(32자+, transport `TRANSPORT_SERVICE_EXPORT_TOKEN` = Map `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_SERVICE_TOKEN`) **그리고** 접속 peer 주소(transport `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`, 기본 loopback — `Host` header는 보지 않는다). 어긋나면 404로 경로를 숨긴다. Map 쪽 base URL은 `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_BASE_URL`(운영: **2026-10-14부터 odroid transport API gateway `12301`** — 값은 Manager compose 기본값/root `.env`; gateway가 `/v1/service/exports/*`를 n150 LAN 주소에만 연다(XFF 불가, peer = Map code-server의 LAN 주소). 2026-10-15 실측: 토큰 200·무토큰 404 — ADR-110 사실 갱신 절 3) | **무-envelope**. 주유소·휴게소·휴게소 유가는 `{items, next_cursor, has_more, collection}` cursor 페이지, 돌발은 `{collected_at, items, collection}` 활성 집합 전체, 공항은 `{generated_at, items}`. 근거 수집 이력 없음·실패·stale이면 모든 export가 503 | RFC7807 `problem+json`(+ 가산 `code`·`Retry-After`, 2026-11-24). Map은 `failure_kind`(`transport_hidden`·`transport_not_current`·`transport_empty`·`transport_contract`·`transport_malformed_upstream`·503 code별 10종(T4 전용 `EXPORT_QUERY_TIMEOUT` 제외)·`transport_request_rejected`)로 가른다 — packages/kor-travel-map-dagster/README.md, ADR-106 2026-11-24 개정 |
 | PinVi 자체 API (`:9021`) | 쿠키 세션/OAuth | PinVi 자체 `Envelope` | PinVi 자체 |
 
+**공개 read의 prod 자격 증명 — 지금은 service token뿐이다(소유자 결정 2026-12-04).** prod Map
+`ops.public_api_keys`에는 행이 없고, 그것이 **의도된 상태**다. 공개 키는 외부 소비자가 생길 때
+발급한다.
+
+- 지금 공개 표면을 부르는 내부 소비자는 공개 키를 쓰지 않는다 — PinVi는
+  `X-Kor-Travel-Map-Service-Token`, admin UI는 trusted proxy(BFF)다. Map 공개 키 env를 가진 prod
+  컨테이너는 없다.
+- **표가 비어 있으면 `X-Kor-Travel-Map-Api-Key` 요청은 전부 401이다.** 장애가 아니라 ADR-060대로
+  fail-closed한 결과다(활성 key가 없으면 거부). 공개 표면 smoke는 소유자 승인 아래 service token으로 부른다.
+- 경위: 2026-09-29 공용 instance로 옮길 때(ADR-103) Map DB를 새로 만들었고 키를 다시 발급하지 않았다
+  (2026-12-04 읽기 전용 확인 — `n_tup_ins`·`n_tup_del` 0, `relfilenode = oid`). 2026-08-05 H42 재적재 때도
+  같은 모양으로 사라졌다. DB를 새로 만들면 키는 따라오지 않는다 — 이전·재생성·복원 체크리스트에 확인 칸이 있다.
+- **발급할 때:** admin UI 설정 화면(또는 BFF를 거친 `POST /v1/admin/public-api-keys`, body `label`)으로 만든다.
+  admin proxy를 거쳐야 `created_by`에 운영자 actor가 남고 감사된다 — DB에 직접 INSERT하지 않는다.
+  원문은 발급 응답에만 한 번 나오므로 받은 즉시 Manager root `.env`의 소비자 변수에 넣는다(채팅·로그·저장소에
+  남기지 않는다). 폐기는 `POST /v1/admin/public-api-keys/{public_api_key_id}/revoke`다.
+
 PinVi 기본 관리자 Feature 검색을 연결할 때는 `search_scope=feature`로 이름·주소·ID를 검색한다.
 기본 all은 원천 식별자(`source_entity_id`·현재 `source_record_key`)까지 본다. 원천 JSON 본문은
 2026-11-10(#1475)부터 어느 범위에서도 검색하지 않는다. 중복 검토 목록은 `GET /v1/ops/dedup-reviews`에
