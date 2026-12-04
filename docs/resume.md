@@ -4,6 +4,9 @@
   매일 00:35 KST로(이름 유지). 다음: CI green → 적대 리뷰 2인 → 배포 뒤 둘째 적재 ratio 확인(`T-FUEL-PAYLOAD-STABLE`).
   `transport_ref.kind="fuel_station"`은 별도 PR(`T-TRANSPORT-REF-FUEL`).
 
+## 2026-12-05 — MCST job 실패 운영 로그·알림(T-MCST-FAILURE-ALERT, PR #1638 draft — 머지 금지)
+
+- `mcst_job_failure_sensor` → `ops.system_log`(`dagster.run_failed`, run당 한 행)·알림 sink. 다음: 리뷰 2인 → 머지 → 배포.
 ## 2026-12-04 — 해수욕장 이름 갈리는 쌍 근접 규칙(브랜치 `feat/beach-dedup-proximity`, PR #1626 draft — 머지 금지)
 
 - `T-BEACH-MERGE-OWNERSHIP` 넷째 항목: dedup 진입 규칙 `score_or_proximity`(근접 600 m 상수·상호 최근접, 점수는 전수 비교),
