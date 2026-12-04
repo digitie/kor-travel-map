@@ -185,14 +185,15 @@ function SummaryChips({
               key={bucket.key}
               size="sm"
               type="button"
-              variant={active ? "secondary" : "outline"}
+              variant="outline"
               onClick={() => onPick(active ? "" : bucket.key)}
             >
               {labels(bucket.key)}
+              {/* 켜짐이면 버튼의 눌림 글자색(공통 0.2.9 accent-foreground, hover 포함)을 따른다. */}
               <span
                 className={cn(
                   "text-2xs tabular-nums",
-                  active ? "text-brand" : "text-text-secondary",
+                  !active && "text-text-secondary",
                 )}
               >
                 {formatCount(bucket.count)}

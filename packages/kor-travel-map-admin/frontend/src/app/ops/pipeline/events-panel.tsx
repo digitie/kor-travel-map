@@ -321,7 +321,7 @@ const DAGSTER_RUN_EVENT_PAGE_SIZE = 50;
 /** C3c 정본(#690) — `GET /ops/pipeline/dagster-runs/{run_id}` 소비 상세. */
 export function DagsterRunDetail({ runId }: { runId: string }) {
   const [cursorStack, setCursorStack] = useState<string[]>([]);
-  // "오류 로그만 보기"는 이벤트 페이지(cursor)를 넘겨도 유지한다 — 목록 컴포넌트는 페이지
+  // "오류 로그만 보기"는 로그 페이지(cursor)를 넘겨도 유지한다 — 목록 컴포넌트는 페이지
   // 로딩 중 언마운트되므로 상태는 여기 둔다. 다른 run으로 바뀌면 처음 상태로 돌린다.
   const [errorFilter, setErrorFilter] = useState({ runId, errorsOnly: false });
   const errorsOnly = errorFilter.runId === runId && errorFilter.errorsOnly;
