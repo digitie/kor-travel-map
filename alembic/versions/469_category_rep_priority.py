@@ -14,25 +14,35 @@ Revises: 468_dedup_review_rescore
 
 무엇을 하는가.
 
-1. 표 ``feature.representative_source_priorities(category, provider_dataset_id, priority, reason)``
-   — "Feature 범주가 ``category``이면 이 dataset의 primary를 대표로 먼저 고른다". ``priority``가
+1. 표 ``feature.representative_source_priorities(category, provider_dataset_id, priority, scope,
+   reason)`` — "범주 ``category``에서는 이 dataset의 primary를 대표로 먼저 고른다". ``priority``가
    클수록 먼저(없으면 0). 쓰기는 migration뿐이다(런타임 권한 SELECT — 규칙을 바꾸면 대표 재계산과
-   재투영이 함께 돌아야 하므로 이 표만 바꾸는 경로를 두지 않는다). 첫 행: ``01050100``(해수욕장)
-   × ``khoa_beaches``.
+   재투영이 함께 돌아야 하므로 이 표만 바꾸는 경로를 두지 않는다). ``scope``가 그 범주를 어디서
+   읽는지 정한다:
+
+   - ``dataset`` — 그 dataset이 **그 범주만** 싣는 원천이다(지정 목록 기관). 그 원천이 primary로
+     붙은 Feature는 원천의 판단으로 그 범주이므로 Feature의 현재 범주와 무관하게 우선한다. 첫 행
+     ``01050100``(해수욕장) × ``khoa_beaches``가 이것이다 — Feature 범주로만 판정하면 TourAPI가
+     먼저 붙어 범주를 해안·섬(``01020300``)으로 쓴 병합 master에서 우선순위가 걸리지 않고,
+     해양수산부가 대표가 될 기회가 없다(적대 리뷰 2인 2026-12-04). 변환기가 늘 그 범주를 쓰는지는
+     ``tests/unit/test_category_representative_priority.py``가 대조한다.
+   - ``feature_category`` — 여러 범주를 싣는 원천(인허가 등)을 위한 것이다. Feature의 현재
+     ``category``가 그 범주일 때만 우선한다. 첫 행은 없다(장치만 둔다).
 2. 규칙 view ``feature.feature_primary_source_rule``의 정렬 키에 그 우선순위를 더한다 — "살아
    있음"(462) **다음**, "가장 먼저 붙음" **앞**. 철회됐거나 dataset이 비활성인 원천은 우선순위가
-   있어도 대표가 되지 않는다(462의 병합 master 보호와 같은 판정). 범주는 Feature의 현재
-   ``category``다. 범주를 한 행 조회(PK)로 읽는 상관 부분 질의를 우선순위 표와 dataset이 맞은
-   행에서만 평가한다 — 우선순위 표에 없는 dataset의 연결(거의 전부)은 Feature 행을 읽지 않는다.
-3. Feature 범주가 바뀌면 대표를 다시 계산한다 — ``feature.features`` 행 trigger
-   (``AFTER UPDATE OF category``, ``WHEN`` 값 변화). 그 Feature의 primary가 둘 이상이고 그중 하나의
-   dataset이 옛·새 범주의 우선순위 행에 있을 때만 ``refresh_feature_primary_sources``를 부른다.
-   대표가 바뀌면 462의 trigger가 재투영 대기열에 넣는다(P writer가 비운다). 순환하지 않는다:
-   우선순위 원천이 대표가 되면 base 범주는 그 원천의 값이고, 우선순위 행의 범주는 그 원천이 싣는
-   범주로만 둔다(해양수산부는 늘 ``01050100`` —
-   ``tests/unit/test_category_representative_priority.py``가 변환기 상수와 대조한다).
-4. 배포 정리: 우선순위 범주의 다중 primary Feature 중 우선순위 dataset의 primary가 붙은 것의 대표를
-   다시 계산하고(바뀌면 462 trigger가 대기열에 넣는다) drain으로 다시 투영한다(항목마다 실패 격리).
+   있어도 대표가 되지 않는다(462의 병합 master 보호와 같은 판정). ``feature_category`` 행의 범주는
+   한 행 조회(PK)로 읽는 상관 부분 질의이고, 우선순위 표와 dataset이 맞은 행에서만 평가한다 —
+   우선순위 표에 없는 dataset의 연결(거의 전부)은 Feature 행을 읽지 않는다.
+3. ``feature_category`` 행을 위해 Feature 범주가 바뀌면 대표를 다시 계산한다 — ``feature.features``
+   행 trigger(``AFTER UPDATE OF category``, ``WHEN`` 값 변화). 그 Feature의 primary가 둘 이상이고
+   그중 하나의 dataset이 옛·새 범주의 ``feature_category`` 행에 있을 때만
+   ``refresh_feature_primary_sources``를 부른다(첫 행이 ``dataset``이라 지금은 대상이 없다). 대표가
+   바뀌면 462의 trigger가 재투영 대기열에 넣는다(P writer가 비운다). 순환하지 않으려면
+   ``feature_category`` 행의 범주는 그 원천이 싣는 범주로만 둔다(대표가 되면 범주가 유지된다).
+   운영자 단건 편집(P 없음)이 범주를 바꿔 대표가 바뀌면 재투영은 다음 P writer가 한다.
+4. 배포 정리: 우선순위 dataset의 primary가 붙은 다중 primary Feature(``feature_category`` 행은
+   범주도 맞는 것)의 대표를 다시 계산하고(바뀌면 462 trigger가 대기열에 넣는다) drain으로 다시
+   투영한다(항목마다 실패 격리).
    prod 2026-12-04 읽기 전용 실측: 해양수산부가 붙은 다중 primary Feature는 1건이고 그 대표는 이미
    해양수산부다(먼저 붙음) — 정리 결과는 바뀐 대표 0, 재투영 0이 기대값이다.
 
@@ -96,12 +106,14 @@ CREATE TABLE feature.representative_source_priorities (
     category text NOT NULL,
     provider_dataset_id bigint NOT NULL,
     priority smallint NOT NULL,
+    scope text NOT NULL,
     reason text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT pk_representative_source_priorities PRIMARY KEY (category, provider_dataset_id),
     CONSTRAINT ck_representative_source_priorities_shape CHECK (
         category ~ '^[0-9]{8}$'
         AND priority > 0
+        AND scope IN ('dataset', 'feature_category')
         AND btrim(reason) <> ''
     ),
     CONSTRAINT fk_representative_source_priorities_dataset
@@ -120,9 +132,9 @@ _TABLE_GRANTS_SQL: Final[tuple[str, ...]] = (
 #: (결정이 조용히 빠지지 않게; 아래 ``upgrade``가 1행을 확인한다).
 _SEED_SQL: Final[str] = """
 INSERT INTO feature.representative_source_priorities
-    (category, provider_dataset_id, priority, reason)
+    (category, provider_dataset_id, priority, scope, reason)
 SELECT CAST(:category AS text), d.provider_dataset_id, CAST(:priority AS smallint),
-       CAST(:reason AS text)
+       'dataset', CAST(:reason AS text)
   FROM provider_sync.provider_datasets AS d
  WHERE d.dataset_key = CAST(:dataset_key AS text)
 ON CONFLICT (category, provider_dataset_id) DO NOTHING
@@ -130,6 +142,7 @@ ON CONFLICT (category, provider_dataset_id) DO NOTHING
 
 #: 대표 원천 규칙(ADR-125 결정 1 + ADR-133 결정 4 + 이 revision). 열은 459와 같다 —
 #: ``CREATE OR REPLACE``. 정렬: 살아 있음 → 범주 우선순위(큰 것 먼저) → 가장 먼저 붙음 → 키.
+#: ``dataset`` 행은 dataset만으로, ``feature_category`` 행은 Feature의 현재 범주까지 맞아야 걸린다.
 #: 범주 부분 질의는 우선순위 표와 dataset이 맞은 행에서만 평가된다(join 조건의 값싼 등식이 먼저).
 _RULE_VIEW_SQL: Final[str] = """
 CREATE OR REPLACE VIEW feature.feature_primary_source_rule AS
@@ -145,16 +158,20 @@ JOIN provider_sync.provider_datasets AS pd
   ON pd.provider_dataset_id = se.provider_dataset_id
 LEFT JOIN feature.representative_source_priorities AS rp
   ON rp.provider_dataset_id = se.provider_dataset_id
- AND rp.category = (
-     SELECT f.category FROM feature.features AS f WHERE f.feature_id = sl.feature_id
+ AND (
+     rp.scope = 'dataset'
+     OR rp.category = (
+         SELECT f.category FROM feature.features AS f WHERE f.feature_id = sl.feature_id
+     )
  )
 WHERE sl.source_role = 'primary'
 ORDER BY sl.feature_id, (se.withdrawn_at IS NOT NULL OR NOT pd.is_active),
          COALESCE(rp.priority, 0) DESC, sl.created_at, sl.source_entity_key COLLATE "C"
 """
 
-#: Feature 범주가 바뀌면 — primary가 둘 이상이고 그중 하나의 dataset이 옛·새 범주의 우선순위 행에
-#: 있을 때만 — 대표를 다시 계산한다. 대표가 바뀌면 462 trigger가 재투영 대기열에 넣는다.
+#: Feature 범주가 바뀌면 — primary가 둘 이상이고 그중 하나의 dataset이 옛·새 범주의
+#: ``feature_category`` 우선순위 행에 있을 때만 — 대표를 다시 계산한다. 대표가 바뀌면 462
+#: trigger가 재투영 대기열에 넣는다.
 _CATEGORY_SYNC_FUNCTION_SQL: Final[str] = """
 CREATE FUNCTION feature.sync_feature_primary_source_category() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -168,6 +185,7 @@ BEGIN
             ON entity.source_entity_key = link.source_entity_key
           JOIN feature.representative_source_priorities AS rp
             ON rp.provider_dataset_id = entity.provider_dataset_id
+           AND rp.scope = 'feature_category'
            AND rp.category IN (OLD.category, NEW.category)
          WHERE link.feature_id = NEW.feature_id
            AND link.source_role = 'primary'
@@ -200,9 +218,8 @@ _TRIGGER_SQL: Final[tuple[str, ...]] = (
     "ENABLE ALWAYS TRIGGER trg_features_zz_primary_source_category",
 )
 
-#: 우선순위 범주의 다중 primary Feature 중 우선순위 dataset의 primary가 붙은 것 — 대표 재계산.
-_REFRESH_PRIORITY_SQL: Final[str] = """
-SELECT feature.refresh_feature_primary_sources(ARRAY(
+#: 우선순위 dataset의 primary가 붙은 다중 primary Feature(``feature_category`` 행은 범주도 맞는 것).
+_CANDIDATES_SQL: Final[str] = """
     SELECT DISTINCT link.feature_id
       FROM feature.representative_source_priorities AS rp
       JOIN provider_sync.source_entities AS entity
@@ -212,18 +229,30 @@ SELECT feature.refresh_feature_primary_sources(ARRAY(
        AND link.source_role = 'primary'
       JOIN feature.features AS f
         ON f.feature_id = link.feature_id
-       AND f.category = rp.category
-     WHERE EXISTS (
+     WHERE (rp.scope = 'dataset' OR f.category = rp.category)
+       AND EXISTS (
            SELECT 1 FROM provider_sync.source_links AS other
             WHERE other.feature_id = link.feature_id
               AND other.source_role = 'primary'
               AND other.source_entity_key <> link.source_entity_key
        )
      ORDER BY link.feature_id
-))
 """
 
-#: 정리 drain 한도 — 대상은 우선순위 범주의 다중 primary Feature(prod 1건)뿐이다.
+_REFRESH_PRIORITY_SQL: Final[str] = (
+    f"SELECT feature.refresh_feature_primary_sources(ARRAY({_CANDIDATES_SQL}))"
+)
+
+#: 정리 drain이 이 migration이 넣지 않은 대기 행까지 비운다 — 밀린 대기열이 크면 P를 쥔 채 문장
+#: 상한에 걸릴 수 있으니 미리 세고 멈춘다(배포 전 대기열을 먼저 본다 — ADR-133 runbook).
+_QUEUE_BACKLOG_LIMIT: Final[int] = 1000
+_QUEUE_BACKLOG_SQL: Final[str] = """
+SELECT count(*) FROM feature.feature_base_reprojection_queue AS queued
+ WHERE queued.attempts < 5 OR queued.last_failed_at < clock_timestamp() - interval '1 day'
+"""
+
+#: 정리 drain 한도 — 대상은 우선순위 dataset이 붙은 다중 primary Feature(prod 1건)와 위 상한 안의
+#: 대기 행.
 _CLEANUP_DRAIN_LIMIT: Final[int] = 100000
 _CLEANUP_DRAIN_SQL: Final[str] = (
     f"CALL feature.drain_feature_base_reprojection({_CLEANUP_DRAIN_LIMIT}, NULL, NULL, NULL)"
@@ -324,17 +353,15 @@ _STATEMENT_TIMEOUT_CAP_MS: Final[int] = 120000
 def _cleanup(bind: Any) -> tuple[int, int, int, int]:
     """대표 재계산 → (462 trigger가 넣은) 대기열 drain. (바뀐 대표, 재투영, 건너뜀, 실패) 수."""
 
+    candidates = [str(row[0]) for row in bind.execute(text(_CANDIDATES_SQL)).all()]
     before = {
         str(row[0]): str(row[1])
         for row in bind.execute(
             text(
-                "SELECT ps.feature_id, ps.source_entity_key "
-                "FROM feature.feature_primary_sources AS ps "
-                "JOIN feature.representative_source_priorities AS rp "
-                "  ON rp.category = (SELECT f.category FROM feature.features AS f "
-                "                     WHERE f.feature_id = ps.feature_id) "
-                "WHERE ps.source_entity_key IS NOT NULL"
-            )
+                "SELECT feature_id, source_entity_key FROM feature.feature_primary_sources "
+                "WHERE feature_id = ANY(CAST(:ids AS uuid[]))"
+            ),
+            {"ids": candidates},
         ).all()
     }
     bind.execute(text(_REFRESH_PRIORITY_SQL))
@@ -345,7 +372,7 @@ def _cleanup(bind: Any) -> tuple[int, int, int, int]:
                 "SELECT feature_id, source_entity_key FROM feature.feature_primary_sources "
                 "WHERE feature_id = ANY(CAST(:ids AS uuid[]))"
             ),
-            {"ids": list(before)},
+            {"ids": candidates},
         ).all()
     }
     changed = sum(1 for key, value in before.items() if after.get(key) != value)
@@ -414,6 +441,12 @@ def upgrade() -> None:
         bind.execute(text(statement))
 
     # 3. 정리 — 대표가 바뀐 Feature는 462 trigger가 대기열에 넣고 drain이 다시 투영한다.
+    backlog = int(bind.scalar(text(_QUEUE_BACKLOG_SQL)) or 0)
+    if backlog > _QUEUE_BACKLOG_LIMIT:
+        raise RuntimeError(
+            f"469: 재투영 대기열에 처리할 행이 {backlog}개다(상한 {_QUEUE_BACKLOG_LIMIT}) — "
+            "P를 쥔 정리 drain이 문장 상한에 걸릴 수 있다. 대기열을 먼저 비운 뒤 다시 돌린다."
+        )
     changed, reprojected, skipped, failed = _cleanup(bind)
     _LOG.info(
         "469 범주 대표 우선순위: 바뀐 대표 %d건, 재투영 %d건, 대표 관측이 없어 건너뜀 %d건, "
@@ -432,10 +465,10 @@ def upgrade() -> None:
             )
         )
 
+    # receipt CHECK도 상한 창 안에서(ACCESS EXCLUSIVE — 468과 같다).
+    bind.execute(text(_RECEIPT_HEAD_CHECK_SQL))
     for name, value in settings.items():
         bind.execute(text("SELECT set_config(:name,:value,true)"), {"name": name, "value": value})
-    bind.execute(text("SET ROLE " + _SCHEMA_OWNER))
-    bind.execute(text(_RECEIPT_HEAD_CHECK_SQL))
     bind.execute(text("SET ROLE " + _SCHEMA_OWNER))
 
 

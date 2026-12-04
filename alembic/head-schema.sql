@@ -11376,6 +11376,7 @@ BEGIN
             ON entity.source_entity_key = link.source_entity_key
           JOIN feature.representative_source_priorities AS rp
             ON rp.provider_dataset_id = entity.provider_dataset_id
+           AND rp.scope = 'feature_category'
            AND rp.category IN (OLD.category, NEW.category)
          WHERE link.feature_id = NEW.feature_id
            AND link.source_role = 'primary'
@@ -17169,9 +17170,10 @@ CREATE TABLE feature.representative_source_priorities (
     category text NOT NULL,
     provider_dataset_id bigint NOT NULL,
     priority smallint NOT NULL,
+    scope text NOT NULL,
     reason text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_representative_source_priorities_shape CHECK (((category ~ '^[0-9]{8}$'::text) AND (priority > 0) AND (btrim(reason) <> ''::text)))
+    CONSTRAINT ck_representative_source_priorities_shape CHECK (((category ~ '^[0-9]{8}$'::text) AND (priority > 0) AND (scope = ANY (ARRAY['dataset'::text, 'feature_category'::text])) AND (btrim(reason) <> ''::text)))
 );
 
 
@@ -17252,9 +17254,9 @@ CREATE VIEW feature.feature_primary_source_rule AS
    FROM (((provider_sync.source_links sl
      JOIN provider_sync.source_entities se ON ((se.source_entity_key = sl.source_entity_key)))
      JOIN provider_sync.provider_datasets pd ON ((pd.provider_dataset_id = se.provider_dataset_id)))
-     LEFT JOIN feature.representative_source_priorities rp ON (((rp.provider_dataset_id = se.provider_dataset_id) AND (rp.category = (( SELECT f.category
+     LEFT JOIN feature.representative_source_priorities rp ON (((rp.provider_dataset_id = se.provider_dataset_id) AND ((rp.scope = 'dataset'::text) OR (rp.category = (( SELECT f.category
            FROM feature.features f
-          WHERE (f.feature_id = sl.feature_id)))::text))))
+          WHERE (f.feature_id = sl.feature_id)))::text)))))
   WHERE ((sl.source_role)::text = 'primary'::text)
   ORDER BY sl.feature_id, ((se.withdrawn_at IS NOT NULL) OR (NOT pd.is_active)), COALESCE((rp.priority)::integer, 0) DESC, sl.created_at, (sl.source_entity_key COLLATE "C");
 

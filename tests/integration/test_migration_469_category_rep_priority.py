@@ -3,7 +3,9 @@
 468까지 올린 DB에 그 모양을 만든다: master M에 TourAPI 모양 원천 B(먼저 붙음 — 468 규칙의 대표)와
 해양수산부 해수욕장 원천 A(``khoa_beaches``, 나중에 붙음)가 primary다. M의 base는 B의 값이고 A의
 관측은 보조 관측(462)에 있다. 469는 해수욕장 범주(``01050100``)에서 A를 대표로 다시 고르고 drain으로
-M의 base를 A의 값으로 다시 투영해야 한다. 범주가 다른 같은 모양(관광 일반)은 그대로다.
+M의 base를 A의 값으로 다시 투영해야 한다. 해양수산부 행은 ``scope='dataset'``이라 TourAPI가 범주를
+해안·섬(``01020300``)으로 쓴 master도 같다(적대 리뷰 2026-12-04). 해양수산부가 없는 다중 원천은
+그대로다.
 """
 
 from __future__ import annotations
@@ -181,11 +183,11 @@ async def _patch(
 
 
 async def _merged_pair(
-    connection: Any, category: str
+    connection: Any, category: str, *, mof: bool = True
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
     """TourAPI 모양 B가 먼저, 해양수산부 A가 나중에 붙은 master. 468 규칙으로 B가 대표·base."""
     async with connection.transaction():  # record·head 짝은 한 transaction의 끝에서 검사된다.
-        a = await _source(connection, "mof", mof=True)
+        a = await _source(connection, "mof", mof=mof)
         b = await _source(connection, "tour", mof=False)
     master = await _feature(connection, category)
     await _link(connection, master, b, 0)
@@ -199,7 +201,7 @@ async def _merged_pair(
             a,
             {
                 "core.name": "경포해수욕장",
-                "core.category": category,
+                "core.category": "01050100",
                 "place.place_kind": "beach",
             },
         )
@@ -229,7 +231,8 @@ async def test_469_makes_mof_the_representative_of_a_tourapi_first_beach(
     connection = await _connect(superuser_dsn)
     try:
         beach, a, b = await _merged_pair(connection, "01050100")
-        other, _, other_b = await _merged_pair(connection, "01000000")
+        coast, coast_a, _ = await _merged_pair(connection, "01020300")
+        other, _, other_b = await _merged_pair(connection, "01000000", mof=False)
         before = await _state(connection, beach)
         assert before["representative"] == b["entity"]
         assert before["name"] == "경포해변"
@@ -254,7 +257,11 @@ async def test_469_makes_mof_the_representative_of_a_tourapi_first_beach(
             b["entity"],
         )
         assert json.loads(kept)["core.name"] == "경포해변"
-        # 범주가 다르면 우선순위가 걸리지 않는다 — 먼저 붙은 원천 그대로.
+        # TourAPI가 해안·섬 범주로 쓴 master도 해양수산부가 대표(dataset 범위).
+        coast_after = await _state(connection, coast)
+        assert coast_after["representative"] == coast_a["entity"]
+        assert coast_after["name"] == "경포해수욕장"
+        # 해양수산부가 없는 다중 원천은 우선순위가 걸리지 않는다 — 먼저 붙은 원천 그대로.
         untouched = await _state(connection, other)
         assert untouched["representative"] == other_b["entity"]
         assert untouched["name"] == "경포해변"

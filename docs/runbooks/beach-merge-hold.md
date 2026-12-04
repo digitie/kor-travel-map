@@ -76,16 +76,14 @@ Feature의 대표·`place_kind`를 기록해 `T-BEACH-MERGE-OWNERSHIP`에 남긴
    ```sql
    -- 우선순위 행 1
    SELECT category, provider_dataset_id, priority FROM feature.representative_source_priorities;
-   -- 해양수산부가 붙은 다중 primary Feature의 대표가 모두 해양수산부(기대: 아래가 0)
+   -- 살아 있는 해양수산부가 붙은 Feature의 대표가 모두 해양수산부(범주 무관 — 기대 0)
    SELECT count(*) FROM feature.feature_primary_sources ps
-   JOIN feature.features f USING (feature_id)
-   WHERE f.category = '01050100'
-     AND EXISTS (SELECT 1 FROM provider_sync.source_links sl
+   WHERE EXISTS (SELECT 1 FROM provider_sync.source_links sl
          JOIN provider_sync.source_entities se USING (source_entity_key)
          JOIN provider_sync.provider_datasets d USING (provider_dataset_id)
          WHERE sl.feature_id = ps.feature_id AND sl.source_role = 'primary'
            AND d.dataset_key = 'khoa_beaches' AND se.withdrawn_at IS NULL AND d.is_active)
-     AND ps.provider <> 'python-khoa-api';
+     AND ps.provider IS DISTINCT FROM 'python-khoa-api';
    -- F10(사본 = 규칙) 0, 재투영 대기열 0
    ```
 

@@ -44,6 +44,7 @@ def test_public_beach_membership_uses_the_mof_dataset() -> None:
     assert f"dataset_key = '{DATASET_KEY_BEACHES}'" in predicate
     assert "source_role = 'primary'" in predicate
     assert "withdrawn_at IS NULL" in predicate
+    assert "beach_dataset.is_active" in predicate
     # 소속은 대표·place_kind가 아니라 원천 연결이다(병합 전·후 같은 장소가 한 번).
     assert "place_kind" not in public_views_repo._PUBLIC_BEACH_BASE_WHERE_SQL
 

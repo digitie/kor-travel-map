@@ -101,24 +101,33 @@
    남기고 비대표 값은 보조 관측에 채워 둔다. 대표 원천의 다음 쓰기 — #1583(해수욕장 visitor_info) 배포 뒤 첫 해수욕장
    적재는 변환이 바뀌어 payload hash가 달라지므로 그 Feature에 쓴다 — 가 base를 대표 값으로 바꾸고 섞임이 풀린다.
 8. **범주별 원천 우선순위(2026-12-04 소유자 결정, alembic `469_category_rep_priority`, `T-BEACH-MERGE-OWNERSHIP`).**
-   표 `feature.representative_source_priorities(category, provider_dataset_id, priority, reason)` — Feature의 현재
-   `category`가 그 범주면 그 dataset의 primary를 대표로 먼저 고른다(`priority` 큰 것 먼저, 없으면 0). 정렬 키는
+   표 `feature.representative_source_priorities(category, provider_dataset_id, priority, scope, reason)` — 그 범주에서
+   그 dataset의 primary를 대표로 먼저 고른다(`priority` 큰 것 먼저, 없으면 0). `scope='dataset'`은 그 dataset이 **그
+   범주만** 싣는 원천(지정 목록 기관)이라 Feature의 현재 범주와 무관하게 걸리고, `scope='feature_category'`는 여러
+   범주를 싣는 원천용으로 Feature의 현재 `category`가 맞을 때만 걸린다(첫 행 없음 — 장치만). 정렬 키는
    `(살아 있지 않음) → 범주 우선순위 DESC → created_at → source_entity_key` — 철회됐거나 dataset이 비활성인 원천은
    우선순위가 있어도 대표가 아니다(4와 같은 판정). 해수욕장 전용 분기가 아니라 일반 장치이고 첫 행은 해수욕장
    `01050100` × 해양수산부 `khoa_beaches`다: 해수욕장법 지정 목록·제원의 정본이 해양수산부라 어느 원천이 먼저 붙었든
    해양수산부가 대표다. 근거: "먼저 붙은 원천" 규칙에서는 TourAPI가 먼저 붙은 해수욕장 쌍을 병합하면 base가
    `place_kind=tourapi_attraction`이 되고 해양수산부 제원이 보조 관측으로 밀려 공개 해수욕장 목록에서 빠졌다(병합 보류의
    원인 — 옛 runbook `beach-merge-hold.md`).
-   - **순환하지 않는 조건**: 범주는 대표의 base 값이므로, 우선순위 행의 범주는 **그 원천이 싣는 범주**로만 둔다. 그
-     원천이 대표가 되면 범주가 그대로라 대표가 유지된다(해양수산부는 늘 `01050100` — 시험
-     `test_category_representative_priority.py`). 운영자 override로 범주를 바꾸면 우선순위가 풀리고 "먼저 붙음"으로
-     돌아간다(의도 — 운영자가 해수욕장이 아니라고 본 것).
+   - **해양수산부 행은 `dataset` 범위다(적대 리뷰 2인 2026-12-04).** Feature 범주는 대표의 base 값이라, Feature 범주로만
+     판정하면 TourAPI가 먼저 붙어 범주를 해안·섬(`01020300`)으로 쓴 병합 master에서 우선순위가 걸리지 않고 해양수산부가
+     대표가 될 기회가 없다 — "원천명+해변" 짝이 바로 그 모양이다. 해양수산부는 해수욕장만 싣는다(변환기 상수 시험
+     `test_category_representative_priority.py`). 그래서 운영자가 범주를 바꿔도 대표·공개 목록 소속은 그대로다 —
+     목록에서 빼려면 연결을 끊거나(분리) 원천이 철회한다.
+   - **`feature_category` 행의 순환 조건**: 범주는 대표의 base 값이므로 그 행의 범주는 그 원천이 싣는 범주로만 둔다(대표가
+     되면 범주가 유지된다).
    - **유지**: `features` 행 trigger `trg_features_zz_primary_source_category`(`AFTER UPDATE OF category`, 값 변화)가
-     primary 둘 이상이고 그중 하나의 dataset이 옛·새 범주의 우선순위 행에 있을 때만 대표를 다시 계산한다. 대표가
+     primary 둘 이상이고 그중 하나의 dataset이 옛·새 범주의 `feature_category` 행에 있을 때만 대표를 다시 계산한다. 대표가
      바뀌면 5의 대기열·drain이 다시 투영한다. 우선순위 표는 migration만 쓴다(런타임 SELECT) — 행을 바꾸는 migration이
-     대표 재계산·drain을 함께 돈다(469의 정리와 같다).
-   - **공개 해수욕장 목록 소속**(같은 결정): 해양수산부 원천(`khoa_beaches`)이 primary로 붙어 있고 철회되지 않은
-     Feature다(`public_views_repo._PUBLIC_BEACH_SOURCE_PREDICATE_SQL`). `place_kind`·대표로 판정하지 않는다 — 병합 전·후
+     대표 재계산·drain을 함께 돈다(469의 정리와 같다). 잠금: P를 쥐지 않는 관리자 override(`features` 행 → 이 trigger의
+     `feature_primary_sources` 행)와 P writer의 철회·dataset 활성 trigger 경로(`feature_primary_sources` 행 → drain의
+     `features` 행)가 드물게 교착할 수 있다 — PostgreSQL 교착 검출이 한쪽을 40P01로 끝내고 관리자 경로는 재시도 가능
+     오류로 낸다. `feature_category` 행이 생길 때까지 이 trigger는 대표를 바꾸지 않는다. override로 바뀐 대표의 재투영은
+     다음 P writer가 한다.
+   - **공개 해수욕장 목록 소속**(같은 결정): 해양수산부 원천(`khoa_beaches`, dataset 활성)이 primary로 붙어 있고 철회되지
+     않은 Feature다(대표 규칙이 해양수산부를 고르는 "살아 있음" 조건과 같다)(`public_views_repo._PUBLIC_BEACH_SOURCE_PREDICATE_SQL`). `place_kind`·대표로 판정하지 않는다 — 병합 전·후
      같은 장소가 목록에 한 번만 나온다(병합 loser는 `public_features`에 없다).
    - **밀린 원천의 방문 안내**(TourAPI 소개·이미지·이용 안내)는 3의 보조 관측이고, 공개는 `visitor_info_supplements`의
      `source=provider` 항목이다(`T-SECONDARY-VISITOR-INFO`).

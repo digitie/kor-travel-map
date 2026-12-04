@@ -275,11 +275,11 @@ async def test_tourapi_first_merge_still_makes_mof_the_representative(
     assert await _public_beach_ids(session) == [master]
 
 
-async def test_category_change_recomputes_the_priority_representative(
+async def test_category_override_keeps_mof_and_feature_category_rows_follow_category(
     migrated_session: AsyncSession,
 ) -> None:
-    """범주 trigger(469): 우선순위는 Feature의 현재 범주에서만 걸린다 — 운영자가 범주를 바꾸면
-    대표가 "가장 먼저 붙음"으로 돌아가고, 되돌리면 다시 해양수산부다."""
+    """해양수산부 행은 ``scope='dataset'``이라 운영자가 범주를 바꿔도 대표·목록 소속이 그대로다.
+    ``scope='feature_category'`` 행은 범주 trigger(469)가 범주 변화마다 대표를 다시 계산한다."""
 
     session = migrated_session
     tour = await _tour()
@@ -311,6 +311,20 @@ async def test_category_change_recomputes_the_priority_representative(
             )
         )
 
+    # dataset 범위: 범주를 바꿔도 해양수산부가 대표, 목록에 그대로 한 번.
+    assert await representative_after_category("01020300") == khoa_entity
+    assert await _public_beach_ids(session) == [master]
+
+    # feature_category 범위 행(시험용 — TourAPI를 관광 일반 범주에서 더 높게): 범주를 따라간다.
+    await session.execute(
+        text(
+            "INSERT INTO feature.representative_source_priorities "
+            "(category, provider_dataset_id, priority, scope, reason) "
+            "SELECT '01000000', provider_dataset_id, 200, 'feature_category', 'test' "
+            "FROM provider_sync.provider_datasets WHERE dataset_key = :dataset"
+        ),
+        {"dataset": DATASET_KEY_VISITKOREA_ATTRACTIONS},
+    )
     assert await representative_after_category("01000000") == tour_entity
     assert await representative_after_category("01050100") == khoa_entity
     # 대표가 바뀔 때마다 재투영 대기열에 들어간다(다음 P writer가 비운다).
