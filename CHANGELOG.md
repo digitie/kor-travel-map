@@ -10,6 +10,17 @@
 - **ADDED (설정)**: `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS`(기본 3600, 0=다시 열지 않음, 최대 14400) —
   한 적재가 fence 줄에서 쓰는 총 예산. 마지막 대기는 남은 예산으로 줄인다. 설계 `docs/architecture/snapshot-load-spool-then-write.md`
   개정 2026-12-04.
+## 2026-12-04 — MOIS 이어 달리기가 geo 일시 장애를 넘긴다
+
+- **ADDED (core)**: `GeoRequestError.upstream_unavailable` — 시간 초과·망 오류·5xx·408·429(재전송 소진 뒤)만 참, URL·프로토콜
+  설정 결함·다른 4xx·응답 계약 오류는 거짓.
+- **CHANGED (dagster)**: MOIS 재개형 적재가 geo 불가(위 오류, 역/정지오코딩 장애 probe 실패)에서 그 chunk를 commit하지 않고
+  멈춘다. run tag `kor_travel_map.mois_load.outcome=geo_unavailable`, `Failure(allow_retries=False)`, 빈 답 표식 쓰지 않음.
+  이어 달리기 sensor는 그런 run을 끝난 지 30분 뒤 같은 run_config로 잇고(tag `…geo_retry_streak`·`…geo_retry_position`),
+  같은 자리(`…records_seen`)에서 연속 6회 멈추면 멈춘다. 적재 시작 때 outcome을 `running`으로 덮는다.
+  2026-12-02 운영 사슬이 geo 504 한 번으로 이틀 멈춘 것을 고친다.
+- **ADDED (settings)**: `mois_load_priority_slugs`(env `KOR_TRAVEL_MAP_MOIS_LOAD_PRIORITY_SLUGS`, JSON 배열) — 기본 적재 순서보다
+  먼저 걸을 MOIS 업종. plan·fetcher가 같은 `order_service_slugs(..., priority=)`를 쓰고, 숙박 중복 흡수 순서를 뒤집는 값은 거부한다. OpenAPI·migration 변경 없음.
 
 ## 2026-12-03 — provider 핀 7종을 형식 변경 감지(drift guard) main 머지 커밋으로
 

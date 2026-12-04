@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 import pytest
@@ -16,6 +16,7 @@ import pytest
 from kortravelmap.core.dedup import find_dedup_candidates
 from kortravelmap.core.scoring import DedupDecision, classify_decision, score_pair
 from kortravelmap.dto import Coordinate
+from kortravelmap.dto.address import Address
 
 pytestmark = pytest.mark.unit
 
@@ -28,6 +29,7 @@ class _F:
     category: str
     kind: str = "place"
     detail: object = None
+    address: Address = field(default_factory=Address)
 
 
 def _features(seed: int, prefix: str) -> list[_F]:
