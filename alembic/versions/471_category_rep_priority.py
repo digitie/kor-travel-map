@@ -1,7 +1,7 @@
-"""469: ADR-133 개정 — 범주 안에서 정한 원천을 대표로 먼저 고른다(해수욕장 = 해양수산부).
+"""471: ADR-133 개정 — 범주 안에서 정한 원천을 대표로 먼저 고른다(해수욕장 = 해양수산부).
 
-Revision ID: 469_category_rep_priority
-Revises: 468_dedup_review_rescore
+Revision ID: 471_category_rep_priority
+Revises: 470_writer_drain_restore_origin
 
 왜 필요한가. ADR-133의 대표 원천은 "살아 있는 primary 중 가장 먼저 붙은 것"이다. 해수욕장은
 해양수산부(``python-khoa-api``/``khoa_beaches`` — 해수욕장법 지정 목록·제원)와 TourAPI(소개·
@@ -81,8 +81,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision: str = "469_category_rep_priority"
-down_revision: str | Sequence[str] | None = "468_dedup_review_rescore"
+revision: str = "471_category_rep_priority"
+down_revision: str | Sequence[str] | None = "470_writer_drain_restore_origin"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -342,7 +342,9 @@ ALTER TABLE ops.application_schema_operation_receipts
         '466_tourapi_gocamping_dataset',
         '467_tourapi_durunubi_dataset',
         '468_dedup_review_rescore',
-        '469_category_rep_priority'
+        '469_drop_features_updated_keyset',
+        '470_writer_drain_restore_origin',
+        '471_category_rep_priority'
     ))
 """
 
@@ -436,7 +438,7 @@ def upgrade() -> None:
     ).rowcount
     if seeded != 1:
         raise RuntimeError(
-            f"469: dataset {MOF_BEACH_DATASET_KEY!r}가 provider_datasets에 하나가 아니다"
+            f"471: dataset {MOF_BEACH_DATASET_KEY!r}가 provider_datasets에 하나가 아니다"
             f"(넣은 행 {seeded})"
         )
     bind.execute(text(_RULE_VIEW_SQL))
@@ -451,12 +453,12 @@ def upgrade() -> None:
     backlog = int(bind.scalar(text(_QUEUE_BACKLOG_SQL)) or 0)
     if backlog > _QUEUE_BACKLOG_LIMIT:
         raise RuntimeError(
-            f"469: 재투영 대기열에 처리할 행이 {backlog}개다(상한 {_QUEUE_BACKLOG_LIMIT}) — "
+            f"471: 재투영 대기열에 처리할 행이 {backlog}개다(상한 {_QUEUE_BACKLOG_LIMIT}) — "
             "P를 쥔 정리 drain이 문장 상한에 걸릴 수 있다. 대기열을 먼저 비운 뒤 다시 돌린다."
         )
     changed, reprojected, skipped, failed = _cleanup(bind)
     _LOG.info(
-        "469 범주 대표 우선순위: 바뀐 대표 %d건, 재투영 %d건, 대표 관측이 없어 건너뜀 %d건, "
+        "471 범주 대표 우선순위: 바뀐 대표 %d건, 재투영 %d건, 대표 관측이 없어 건너뜀 %d건, "
         "실패(대기열에 남음) %d건",
         changed,
         reprojected,
@@ -467,7 +469,7 @@ def upgrade() -> None:
         bind.execute(
             text(
                 "DO $$BEGIN RAISE NOTICE "
-                "'469 ADR-133 범주 우선순위: 대표 관측이 없어 남긴 Feature %, 실패해 대기열에 "
+                "'471 ADR-133 범주 우선순위: 대표 관측이 없어 남긴 Feature %, 실패해 대기열에 "
                 f"남긴 Feature %', {int(skipped)}, {int(failed)}; END$$"
             )
         )
@@ -482,6 +484,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     """되돌리지 않는다 — 우선순위 행·trigger는 forward revision으로만 걷는다."""
     raise RuntimeError(
-        "469_category_rep_priority is forward-only: "
+        "471_category_rep_priority is forward-only: "
         "우선순위 행·trigger는 forward revision으로만 걷는다(대표 재계산·재투영과 함께)."
     )

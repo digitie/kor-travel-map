@@ -398,7 +398,19 @@
       "down_revision": [
         "468_dedup_review_rescore"
       ],
-      "revision": "469_category_rep_priority"
+      "revision": "469_drop_features_updated_keyset"
+    },
+    {
+      "down_revision": [
+        "469_drop_features_updated_keyset"
+      ],
+      "revision": "470_writer_drain_restore_origin"
+    },
+    {
+      "down_revision": [
+        "470_writer_drain_restore_origin"
+      ],
+      "revision": "471_category_rep_priority"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

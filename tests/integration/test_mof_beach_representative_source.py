@@ -1,6 +1,6 @@
 """ADR-129 × ADR-133: 다중 원천 Feature에서 해양수산부 해수욕장 적재 — 실제 PG.
 
-- 해수욕장 범주(``01050100``)에서는 해양수산부(khoa)가 **늘 대표**다(alembic 469 범주
+- 해수욕장 범주(``01050100``)에서는 해양수산부(khoa)가 **늘 대표**다(alembic 471 범주
   우선순위 — T-BEACH-MERGE-OWNERSHIP 소유자 결정 2026-12-04). TourAPI가 먼저 붙은 병합
   master도 base는 해양수산부 값이고 TourAPI 관측은 원천별 보조 관측
   (``feature.feature_secondary_source_fields``)으로 간다. 공개 해수욕장 목록은 병합 전·후 같은
@@ -225,7 +225,7 @@ async def _public_beach_ids(session: AsyncSession) -> list[str]:
 async def test_tourapi_first_merge_still_makes_mof_the_representative(
     migrated_session: AsyncSession,
 ) -> None:
-    """TourAPI가 먼저 붙은 병합 master — 해수욕장 범주에서는 해양수산부가 대표다(alembic 469,
+    """TourAPI가 먼저 붙은 병합 master — 해수욕장 범주에서는 해양수산부가 대표다(alembic 471,
     T-BEACH-MERGE-OWNERSHIP 소유자 결정 2026-12-04). 병합 전·후 공개 해수욕장 목록에 같은 장소가
     한 번만 나온다."""
 
@@ -279,7 +279,7 @@ async def test_category_override_keeps_mof_and_feature_category_rows_follow_cate
     migrated_session: AsyncSession,
 ) -> None:
     """해양수산부 행은 ``scope='dataset'``이라 운영자가 범주를 바꿔도 대표·목록 소속이 그대로다.
-    ``scope='feature_category'`` 행은 범주 trigger(469)가 범주 변화마다 대표를 다시 계산한다."""
+    ``scope='feature_category'`` 행은 범주 trigger(471)가 범주 변화마다 대표를 다시 계산한다."""
 
     session = migrated_session
     tour = await _tour()

@@ -174,6 +174,12 @@ restore는 **여전히 비활성이다.** 위 §명시적으로 지원하지 않
 이 도구는 복원 자체(`pg_restore` 실행)를 하지 않는다. 이미 복원된 연결을 받아 M05
 delivery 상태만 본다. evidence root 밖 relation과 RustFS 실물은 다루지 않는다.
 
+복원·재생성 뒤에는 활성 공개 키도 센다(2026-12-04 추가) —
+`SELECT count(*) FROM ops.public_api_keys WHERE state = 'active'`. 새로 만든 DB에는 키가 없고,
+복원본에는 dump 시점의 키가 돌아온다 — dump 뒤에 폐기한 키도 다시 active다(그것은 폐기한다). 0이면 외부 소비자가
+있을 때만 admin proxy로 다시 발급해 Manager root `.env`에 넣는다 — 소비자가 없으면 0이 의도된
+상태다([integration-map](integration-map.md) §3).
+
 
 ## MOIS 분류 근거 보존 (#1438)
 

@@ -97,7 +97,7 @@ async def _swap(store: ValkeyStateStore, dataset: str, count: int) -> str:
     return result.meta.generation
 
 
-def _flaky_pipelines(
+def _flaky_writes(
     store: ValkeyStateStore,
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -105,30 +105,26 @@ def _flaky_pipelines(
     apply_first: bool,
     first_call: int = 1,
 ) -> dict[str, int]:
-    """pipeline ``execute``가 앞의 ``failures``번 timeout을 낸다.
+    """세대 쓰기 스크립트(:data:`valkey_state._WRITE_GENERATION_SCRIPT`)가 앞의 ``failures``번
+    timeout을 낸다.
 
     ``apply_first``면 적용한 뒤 응답만 잃는다.
     """
     state = {"left": failures, "calls": 0}
-    original = store.client.pipeline
+    original = store.client.eval
 
-    def _pipeline(*args: Any, **kwargs: Any) -> Any:
-        pipe = original(*args, **kwargs)
-        execute = pipe.execute
+    async def _eval(script: str, *args: Any) -> Any:
+        if script != valkey_state._WRITE_GENERATION_SCRIPT:
+            return await original(script, *args)
+        state["calls"] += 1
+        if state["calls"] >= first_call and state["left"] > 0:
+            state["left"] -= 1
+            if apply_first:
+                await original(script, *args)
+            raise RedisTimeoutError("Timeout reading from 127.0.0.1:12704")
+        return await original(script, *args)
 
-        async def _execute(*eargs: Any, **ekwargs: Any) -> Any:
-            state["calls"] += 1
-            if state["calls"] >= first_call and state["left"] > 0:
-                state["left"] -= 1
-                if apply_first:
-                    await execute(*eargs, **ekwargs)
-                raise RedisTimeoutError("Timeout reading from 127.0.0.1:12704")
-            return await execute(*eargs, **ekwargs)
-
-        pipe.execute = _execute
-        return pipe
-
-    monkeypatch.setattr(store.client, "pipeline", _pipeline)
+    monkeypatch.setattr(store.client, "eval", _eval)
     return state
 
 
@@ -140,7 +136,7 @@ async def test_transient_generation_write_timeouts_are_retried(
     apply_first: bool,
 ) -> None:
     previous = await _swap(store, "r.write", 3)
-    state = _flaky_pipelines(store, monkeypatch, failures=2, apply_first=apply_first)
+    state = _flaky_writes(store, monkeypatch, failures=2, apply_first=apply_first)
     generation = await _swap(store, "r.write", 5)
     meta = await store.current_meta("r.write")
     assert meta.generation == generation != previous
@@ -209,7 +205,7 @@ async def test_persistent_timeouts_fail_unavailable_after_a_bounded_number_of_tr
     store: ValkeyStateStore, monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
 ) -> None:
     previous = await _swap(store, "r.down", 2)
-    state = _flaky_pipelines(store, monkeypatch, failures=1_000, apply_first=False)
+    state = _flaky_writes(store, monkeypatch, failures=1_000, apply_first=False)
     with pytest.raises(StateStoreUnavailable) as excinfo:
         await _swap(store, "r.down", 3)
     assert excinfo.value.retryable is True  # 다음 step 재시도의 몫으로 남긴다
@@ -230,8 +226,8 @@ def test_the_retry_sleep_hook_exists() -> None:
 async def test_meta_write_timeout_is_retried(
     store: ValkeyStateStore, monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
 ) -> None:
-    # 3건·묶음 2 → 묶음 pipeline 2개, 그다음(3번째)이 meta pipeline이다.
-    state = _flaky_pipelines(store, monkeypatch, failures=1, apply_first=True, first_call=3)
+    # 3건·묶음 2 → 묶음 쓰기 2번, 그다음(3번째)이 meta 쓰기다.
+    state = _flaky_writes(store, monkeypatch, failures=1, apply_first=True, first_call=3)
     generation = await _swap(store, "r.meta", 3)
     meta = await store.current_meta("r.meta")
     assert (meta.generation, meta.count) == (generation, 3)
@@ -276,7 +272,7 @@ async def test_the_swap_wide_budget_caps_retries_across_operations(
         store = ValkeyStateStore(
             client, write_batch=2, write_retries=10, write_retry_base_delay_seconds=5.0
         )
-        _flaky_pipelines(store, monkeypatch, failures=1_000, apply_first=False)
+        _flaky_writes(store, monkeypatch, failures=1_000, apply_first=False)
         with pytest.raises(StateStoreUnavailable):
             await _swap(store, "r.budget", 3)
     finally:
@@ -291,8 +287,8 @@ async def test_a_real_write_stall_is_ridden_out(
 ) -> None:
     """실제 서버 정지(``CLIENT PAUSE WRITE``)로 진짜 socket timeout·연결 끊김을 일으킨다.
 
-    timeout난 앞선 pipeline은 서버에 남아 정지가 풀릴 때 돈다(``EXPIRE`` 포함) — 교체 뒤에도
-    지금 세대 키에 만료가 없어야 한다.
+    timeout난 앞선 쓰기는 서버에 남아 정지가 풀릴 때 돈다 — 쓰기 스크립트는 그 세대가 이미
+    current면 아무것도 하지 않으므로 교체 뒤에도 지금 세대 키에 만료가 없어야 한다.
     """
     del sleeps  # 이 시험은 실제로 잔다.
     settings = KorTravelMapSettings.model_construct(
@@ -316,7 +312,7 @@ async def test_a_real_write_stall_is_ridden_out(
         previous = await _swap(store, "r.stall", 2)
         await admin.client_pause(1_800, all=False)
         generation = await _swap(store, "r.stall", 5)
-        await asyncio.sleep(0.5)  # 늦게 도는 앞선 pipeline이 있으면 다 돌 시간
+        await asyncio.sleep(0.5)  # 늦게 도는 앞선 쓰기가 있으면 다 돌 시간
         meta = await store.current_meta("r.stall")
         assert (meta.generation, meta.count) == (generation, 5)
         assert generation != previous

@@ -51,10 +51,15 @@
 3. **방문 안내(ADR-126)는 대표 원천의 것이 Feature의 `visitor_info`(base)이고, 다른 원천의 것은 보조 목록이다.** 보조
    원천의 `visitor_info`는 2의 표 `field_values -> 'place.facility_info' -> 'visitor_info'`로 잃지 않는다. 원천마다 기관·
    출처·라이선스가 다른 원문이라 한 문서로 합치지 않는다(ADR-126 "원문 그대로", ADR-131 "두 글을 한 문단으로 합치지
-   않는다"와 같다). **공개 노출은 이 PR 범위 밖**이다 — `visitor_info_supplements` 계약은 ADR-131(#1587)이 위키백과용으로
-   정의 중이라 그것이 머지된 뒤 provider 원천 항목(`source` = provider dataset, `attribution`은 그 `visitor_info`의 값 그대로,
-   공공누리 이미지는 `ContentLicense` 그대로)을 같은 목록에 더한다(후속 `T-SECONDARY-VISITOR-INFO`). 관광사진(#1584)처럼
-   이미지를 대표 안내 뒤에 잇는 규칙도 같은 후속에서 정한다.
+   않는다"와 같다). **공개 노출(2026-12-04 `T-SECONDARY-VISITOR-INFO`)**: 공개 상세(`GET /v1/features/{id}`)의
+   `visitor_info_supplements`에 `source="provider"` 항목(`ProviderVisitorSupplement` — 그 원천의 `visitor_info` 원문 그대로,
+   출처는 그 안의 `source`·`attribution`, 이미지는 공공누리 `ContentLicense` 그대로)으로 싣는다. 읽기는
+   `infra.secondary_visitor_repo` 질의 하나 — 그 원천이 **지금도** primary로 붙어 있고, entity가 철회되지 않았고, dataset이
+   활성이며, 대표 원천도 대표와 같은 dataset도 아닐 때만(같은 dataset의 중복 행은 거의 같은 소개라 겹친다). 대표 안내와 같은 공개 투영(유형 미확인 이미지 감춤)을 거치고 빈 안내는 뺀다. 순서는
+   위키백과 항목 먼저, 그 뒤 provider 항목(`dataset_key`, `source_entity_key` 순), 합쳐서 10개에서 자른다. 보조 관측 행의
+   (원천 키, `updated_at`)을 ETag digest에 섞는다(행이 없으면 ETag 종전 그대로). 보조 원천의 이미지를 대표 안내 뒤에
+   잇지는 않는다 — 원천마다 출처가 달라 항목 안에 둔다(관광사진 갤러리만 예외, 결정 2 위 ADR 본문). 공개 스키마는 그대로이고
+   (판별 union 멤버는 ADR-131 때 이미 정의), 설명 문자열만 바뀌었다(user·admin OpenAPI 재고정).
 4. **대표 규칙에 "살아 있음"을 더한다(ADR-125 결정 1 개정).** 대표 = **철회되지 않았고 dataset이 활성인**
    (`source_entities.withdrawn_at IS NULL AND provider_datasets.is_active`) primary를 먼저, 그 안에서 가장 먼저 붙은 것
    (`created_at`, `source_entity_key COLLATE "C"`) — 정렬 키 `(withdrawn_at IS NOT NULL OR NOT is_active)`. 모두 살아 있지
@@ -100,7 +105,7 @@
    payload(원천 원문)에서 field를 다시 만드는 것은 Python 변환이라 SQL migration이 할 수 없다. 462는 `NOTICE`로 그 수를
    남기고 비대표 값은 보조 관측에 채워 둔다. 대표 원천의 다음 쓰기 — #1583(해수욕장 visitor_info) 배포 뒤 첫 해수욕장
    적재는 변환이 바뀌어 payload hash가 달라지므로 그 Feature에 쓴다 — 가 base를 대표 값으로 바꾸고 섞임이 풀린다.
-8. **범주별 원천 우선순위(2026-12-04 소유자 결정, alembic `469_category_rep_priority`, `T-BEACH-MERGE-OWNERSHIP`).**
+8. **범주별 원천 우선순위(2026-12-04 소유자 결정, alembic `471_category_rep_priority`, `T-BEACH-MERGE-OWNERSHIP`).**
    표 `feature.representative_source_priorities(category, provider_dataset_id, priority, scope, reason)` — 그 범주에서
    그 dataset의 primary를 대표로 먼저 고른다(`priority` 큰 것 먼저, 없으면 0). `scope='dataset'`은 그 dataset이 **그
    범주만** 싣는 원천(지정 목록 기관)이라 Feature의 현재 범주와 무관하게 걸리고, `scope='feature_category'`는 여러
@@ -121,7 +126,7 @@
    - **유지**: `features` 행 trigger `trg_features_zz_primary_source_category`(`AFTER UPDATE OF category`, 값 변화)가
      primary 둘 이상이고 그중 하나의 dataset이 옛·새 범주의 `feature_category` 행에 있을 때만 대표를 다시 계산한다. 대표가
      바뀌면 5의 대기열·drain이 다시 투영한다. 우선순위 표는 migration만 쓴다(런타임 SELECT) — 행을 바꾸는 migration이
-     대표 재계산·drain을 함께 돈다(469의 정리와 같다). 잠금: P를 쥐지 않는 관리자 override(`features` 행 → 이 trigger의
+     대표 재계산·drain을 함께 돈다(471의 정리와 같다). 잠금: P를 쥐지 않는 관리자 override(`features` 행 → 이 trigger의
      `feature_primary_sources` 행)와 P writer의 철회·dataset 활성 trigger 경로(`feature_primary_sources` 행 → drain의
      `features` 행)가 드물게 교착할 수 있다 — PostgreSQL 교착 검출이 한쪽을 40P01로 끝내고 관리자 경로는 재시도 가능
      오류로 낸다. `feature_category` 행이 생길 때까지 이 trigger는 대표를 바꾸지 않는다. override로 바뀐 대표의 재투영은
@@ -134,7 +139,7 @@
    - **이름이 갈리는 해수욕장 쌍**("원천명+해변" 약 57건): 범주·반경 규칙으로 검토 큐에 올린다(자동 병합 없음 —
      ADR-129 결정 4 후속, dedup scope 설정).
    - prod 읽기 전용(2026-12-04): 해양수산부가 붙은 다중 primary Feature는 1건이고 대표는 이미 해양수산부(먼저 붙음).
-     469 배포 정리의 기대값은 바뀐 대표 0·재투영 0이다.
+     471 배포 정리의 기대값은 바뀐 대표 0·재투영 0이다.
 
 ## 대안
 

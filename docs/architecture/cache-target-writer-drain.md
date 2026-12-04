@@ -30,7 +30,7 @@ prepared -> writers_fencing -> writers_draining [fsync]
 
 ```json
 {
-  "contract_version": "ktm-cache-target-writer-drain/v1",
+  "contract_version": "ktm-cache-target-writer-drain/v2",
   "operation": "begin|attest|restore",
   "owner_kind": "diagnostic|cutover",
   "owner_id": "canonical-lowercase-uuid",
@@ -59,9 +59,45 @@ revision 및 terminal status를 검증한 뒤에만 다음 phase로 진행한다
 
 `attest`는 lease·snapshot digest·paused instigation·nonterminal run 0을 다시 확인하며,
 어느 하나라도 달라지면 stop을 시작하지 않는다. `restore`는 lease에 기록된 **기존 running
-상태만** 정확히 되돌린 후 재attest한다. 이미 restore된 lease의 같은 요청은 같은 terminal
+상태만** 정확히 되돌린 후 재attest한다(정확한 의미는 아래 §2.1). 이미 restore된 lease의 같은 요청은 같은 terminal
 receipt를 재현한다. 다른 owner, snapshot/receipt digest 불일치, unknown phase 또는 restore
 실패는 새 mutation·journal archive를 막는다.
+
+### 2.1 restore가 되돌리는 것(contract v2, T-WRITER-DRAIN-RESTORE)
+
+v1 restore는 pause 때 RUNNING이던 instigator를 `startSchedule`/`startSensor`로 켰다. 저장 상태 없이 코드
+기본값(`DECLARED_IN_CODE`)으로 돌던 instigator는 pause가 저장 STOPPED 행을 만들고 restore가 그것을 저장
+RUNNING으로 바꿨다 — 뒤에 코드 기본값을 STOPPED로 바꿔도 계속 돈다. v2는 lease 시작 때 instigator마다
+Dagster `defaultStatus`(`default_running`)와 `canReset`(명시 저장 상태 유무, `had_stored_status`)을 snapshot
+digest에 넣는다. restore는:
+
+| lease 시작 때 | restore 시점 관측 | restore 동작 | 결과(`restore_result`) |
+| --- | --- | --- | --- |
+| 멈춰 있었다 | 멈춰 있다 | 건드리지 않는다 | `not_requested` |
+| 돌았다 | 돌고 있다 | 건드리지 않는다 | `already_running` |
+| 코드 기본값으로 돌았다(`canReset` 거짓) | 멈춰 있다 | `resetSchedule`/`resetSensor` — `DECLARED_IN_CODE`로 | `reset` |
+| 명시 저장 RUNNING | 멈춰 있다 | `startSchedule`/`startSensor` | `restored` |
+
+저장 상태의 출처는 **어느 mutation을 쓸지만** 정한다. 검증(원래 멈춘 것이 그대로인지, 재attest)은 실행 여부만
+본다 — drain 동안 누가 `reset`(freeze 도구)해도 restore가 막히지 않는다.
+
+sensor cursor는 **되돌리지 않는다.** stop 뒤에도 진행 중이던 tick이 cursor를 쓰고(Dagster
+`SensorLaunchContext`), 운영자가 일부러 옮겼을 수 있다 — 되감으면 처리한 구간을 다시 돈다. pause 직후 값은
+`paused_cursor`(stop 응답에서 읽음)로 DB에 관측 기록만 남는다. 어긋남은 그 행과 Dagster 화면으로 본다.
+
+코드 기본 상태가 drain 동안 바뀌었으면(배포) restore는 아무것도 바꾸기 전에 `DAGSTER_DEFAULT_STATUS_CHANGED`로
+멈춘다. 운영자 절차: 바뀐 instigator(`default_running` ≠ 현재 `defaultStatus`)를 Dagster 화면에서 의도대로
+켜거나 끄고, lease는 Map DB에서 그 판단과 함께 수동으로 닫는다(`restored`) — 같은 restore를 반복해도 풀리지 않는다.
+이 검사는 어떤 mutation보다 먼저 돈다 — RUNNING→STOPPED로 바뀐 코드 기본값에 `reset*`을 보내 STOPPED가 돌아와
+lease가 `restoring`에 갇히는 일이 없다.
+
+drain lease가 active(`draining`·`drained`·`restoring`)인 동안 freeze 도구(`scripts/n150/dagster-freeze.py`나 rotation
+스크립트)로 stop·start·reset을 하지 않는다 — restore는 실행 여부만 맞추므로 결과는 맞지만 저장 상태의 출처가
+lease 기록과 어긋난다.
+
+470 이전에 만든 lease 행(`default_running`·`had_stored_status` NULL)은 v1 digest 그대로 맞고 restore도 v1처럼
+`start*`만 한다. 실측 시험은 `tests/integration/test_writer_drain_restore_dagster.py`(실제 Dagster instance·
+`dagster-graphql` 스키마·Map DB).
 
 ## 3. durable schema
 
@@ -71,7 +107,7 @@ state이므로 event-log JSON을 한 행에 누적하지 않고 lease·instigati
 | relation | 핵심 열 | 불변식/색인 |
 | --- | --- | --- |
 | `ops.cache_target_writer_drain_leases` | opaque UUID PK, `owner_kind`, `owner_id`, `state`, `snapshot_sha256`, `receipt_sha256`, `created_at`, `updated_at`, `restored_at`, secret-free failure code | `(owner_kind, owner_id)` unique; `draining|drained|restoring`는 partial unique index로 전역 하나만 허용 |
-| `ops.cache_target_writer_drain_instigations` | `(lease_id, kind, selector_id)` PK, durable state/origin identity, `was_running`, pause/restore 결과 | lease FK와 `(lease_id, kind, selector_id)` B-tree; raw GraphQL payload 없음 |
+| `ops.cache_target_writer_drain_instigations` | `(lease_id, kind, selector_id)` PK, durable state/origin identity, `was_running`, `default_running`·`had_stored_status`(470, 원래 상태의 출처), `paused_cursor`(470, sensor 관측 기록), pause/restore 결과 | lease FK와 `(lease_id, kind, selector_id)` B-tree; raw GraphQL payload 없음 |
 | `ops.cache_target_writer_drain_runs` | `(lease_id, dagster_run_id)` PK, initial status, cancel reservation/result, terminal status | lease FK; terminal cancel의 한 번 실행과 crash resume을 CAS로 보장 |
 
 모든 timestamp는 `TIMESTAMPTZ`, 상태는 진화 가능한 `TEXT CHECK`, snapshot/receipt digest는

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
@@ -195,6 +196,8 @@ async def test_writer_drain_collects_schedule_and_sensor_snapshot(
                     "schedules": [
                         {
                             "name": "schedule-internal-name",
+                            "defaultStatus": "RUNNING",
+                            "canReset": False,
                             "scheduleState": {
                                 "id": "schedule-origin::state",
                                 "selectorId": "schedule-selector",
@@ -205,10 +208,16 @@ async def test_writer_drain_collects_schedule_and_sensor_snapshot(
                     "sensors": [
                         {
                             "name": "sensor-internal-name",
+                            "defaultStatus": "STOPPED",
+                            "canReset": True,
                             "sensorState": {
                                 "id": "sensor-origin::state",
                                 "selectorId": "sensor-selector",
                                 "status": "STOPPED",
+                                "typeSpecificData": {
+                                    "__typename": "SensorData",
+                                    "lastCursor": "cursor-7",
+                                },
                             },
                         }
                     ],
@@ -229,6 +238,11 @@ async def test_writer_drain_collects_schedule_and_sensor_snapshot(
     assert snapshot[0].origin_id == "schedule-origin"
     assert snapshot[0].pause_result == "pending"
     assert snapshot[1].pause_result == "not_required"
+    # 원래 상태의 출처: 코드 기본값으로 도는 schedule, 명시 STOPPED sensor.
+    assert (snapshot[0].default_running, snapshot[0].had_stored_status) == (True, False)
+    assert (snapshot[1].default_running, snapshot[1].had_stored_status) == (False, True)
+    assert snapshot[0].observed_cursor is None
+    assert snapshot[1].observed_cursor == "cursor-7"
 
 
 @pytest.mark.asyncio
@@ -315,7 +329,13 @@ async def test_writer_drain_fails_loudly_when_the_code_location_is_missing(
     assert str(excinfo.value) == "DAGSTER_PROTOCOL"
 
 
-def _instigation(kind: str) -> WriterDrainInstigation:
+def _instigation(
+    kind: str,
+    *,
+    had_stored_status: bool | None = True,
+    paused_cursor: str | None = None,
+    pause_result: str = "pending",
+) -> WriterDrainInstigation:
     # Dagster 1.13의 InstigationState.id는 ``<origin id>::<selector id>``(CompoundID)다.
     return WriterDrainInstigation(
         lease_id=UUID("00000000-0000-0000-0000-000000000001"),
@@ -327,40 +347,72 @@ def _instigation(kind: str) -> WriterDrainInstigation:
         repository_name="__repository__",
         repository_location_name="kortravelmap.dagster.definitions",
         was_running=True,
-        pause_result="pending",
+        pause_result=pause_result,
         paused_at=None,
         restore_result="not_requested",
         restored_at=None,
+        default_running=None if had_stored_status is None else True,
+        had_stored_status=had_stored_status,
+        paused_cursor=paused_cursor,
     )
 
 
+_SENSOR_DATA = {"__typename": "SensorData", "lastCursor": "c-1"}
+
 # Dagster 1.13 webserver가 실제로 내는 성공 응답 모양(n150 introspection, 2026-11-25).
-_MUTATION_RESPONSES: dict[tuple[str, bool], tuple[str, dict[str, object]]] = {
-    ("schedule", False): (
+_MUTATION_RESPONSES: dict[tuple[str, str], tuple[str, dict[str, object], bool]] = {
+    ("schedule", "stop"): (
         "stopRunningSchedule",
         {"__typename": "ScheduleStateResult", "scheduleState": {"status": "STOPPED"}},
+        False,
     ),
-    ("schedule", True): (
+    ("schedule", "start"): (
         "startSchedule",
         {"__typename": "ScheduleStateResult", "scheduleState": {"status": "RUNNING"}},
+        True,
     ),
-    ("sensor", False): (
+    ("schedule", "reset"): (
+        "resetSchedule",
+        {"__typename": "ScheduleStateResult", "scheduleState": {"status": "RUNNING"}},
+        True,
+    ),
+    ("sensor", "stop"): (
         "stopSensor",
-        {"__typename": "StopSensorMutationResult", "instigationState": {"status": "STOPPED"}},
+        {
+            "__typename": "StopSensorMutationResult",
+            "instigationState": {"status": "STOPPED", "typeSpecificData": _SENSOR_DATA},
+        },
+        False,
     ),
-    ("sensor", True): (
+    ("sensor", "start"): (
         "startSensor",
-        {"__typename": "Sensor", "sensorState": {"status": "RUNNING"}},
+        {
+            "__typename": "Sensor",
+            "sensorState": {"status": "RUNNING", "typeSpecificData": _SENSOR_DATA},
+        },
+        True,
+    ),
+    ("sensor", "reset"): (
+        "resetSensor",
+        {
+            "__typename": "Sensor",
+            "sensorState": {"status": "RUNNING", "typeSpecificData": _SENSOR_DATA},
+        },
+        True,
     ),
 }
 
 
+def test_mutation_response_fixtures_cover_every_mutation() -> None:
+    assert set(_MUTATION_RESPONSES) == set(service._INSTIGATION_MUTATIONS)  # noqa: SLF001
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("kind", "start"), list(_MUTATION_RESPONSES))
+@pytest.mark.parametrize(("kind", "action"), list(_MUTATION_RESPONSES))
 async def test_instigation_mutation_accepts_the_dagster_1_13_success_shape(
-    monkeypatch: pytest.MonkeyPatch, kind: str, start: bool
+    monkeypatch: pytest.MonkeyPatch, kind: str, action: str
 ) -> None:
-    field, response = _MUTATION_RESPONSES[(kind, start)]
+    field, response, running = _MUTATION_RESPONSES[(kind, action)]
     seen: list[dict[str, object]] = []
 
     async def _graphql(**kwargs: object) -> dict[str, object]:
@@ -368,32 +420,33 @@ async def test_instigation_mutation_accepts_the_dagster_1_13_success_shape(
         return {"data": {field: response}}
 
     monkeypatch.setattr(service.dagster_graphql, "post_graphql", _graphql)
-    await service._mutate_instigation(  # noqa: SLF001 - private command unit.
+    mutated = await service._mutate_instigation(  # noqa: SLF001 - private command unit.
         http_client=None,  # type: ignore[arg-type]
         dagster=_DAGSTER,
         instigation=_instigation(kind),
-        start=start,
+        action=action,  # type: ignore[arg-type]
+        expect_running=running,
     )
 
+    assert mutated.running is running
+    assert mutated.cursor == ("c-1" if kind == "sensor" else None)
     assert len(seen) == 1
     query = str(seen[0]["query"])
     assert f"{field}(" in query
-    if start:
-        name_key = "scheduleName" if kind == "schedule" else "sensorName"
-        assert seen[0]["variables"] == {
-            "selector": {
-                "repositoryName": "__repository__",
-                "repositoryLocationName": "kortravelmap.dagster.definitions",
-                name_key: f"{kind}-name",
-            }
-        }
-    else:
+    selector = {
+        "repositoryName": "__repository__",
+        "repositoryLocationName": "kortravelmap.dagster.definitions",
+        ("scheduleName" if kind == "schedule" else "sensorName"): f"{kind}-name",
+    }
+    if action == "stop":
         assert seen[0]["variables"] == {
             "id": f"{kind}-origin::{kind}-selector",
             "originId": f"{kind}-origin",
             "selectorId": f"{kind}-selector",
         }
-    if kind == "sensor" and not start:
+    else:
+        assert seen[0]["variables"] == {"selector": selector}
+    if kind == "sensor" and action == "stop":
         # 1.13 stopSensor 인자는 jobOriginId·jobSelectorId다.
         assert "jobOriginId: $originId" in query
         assert "jobSelectorId: $selectorId" in query
@@ -422,7 +475,8 @@ async def test_stop_sensor_rejects_anything_but_stop_sensor_mutation_result(
             http_client=None,  # type: ignore[arg-type]
             dagster=_DAGSTER,
             instigation=_instigation("sensor"),
-            start=False,
+            action="stop",
+            expect_running=False,
         )
     assert str(excinfo.value) == "DAGSTER_MUTATION_FAILED"
 
@@ -447,7 +501,8 @@ async def test_stop_sensor_requires_the_returned_state_to_be_stopped(
             http_client=None,  # type: ignore[arg-type]
             dagster=_DAGSTER,
             instigation=_instigation("sensor"),
-            start=False,
+            action="stop",
+            expect_running=False,
         )
     assert str(excinfo.value) == "DAGSTER_MUTATION_FAILED"
 
@@ -473,7 +528,8 @@ async def test_start_sensor_rejects_anything_but_a_running_sensor(
             http_client=None,  # type: ignore[arg-type]
             dagster=_DAGSTER,
             instigation=_instigation("sensor"),
-            start=True,
+            action="start",
+            expect_running=True,
         )
     assert str(excinfo.value) == "DAGSTER_MUTATION_FAILED"
 
@@ -496,6 +552,243 @@ async def test_stop_sensor_without_instigation_state_is_a_protocol_error(
             http_client=None,  # type: ignore[arg-type]
             dagster=_DAGSTER,
             instigation=_instigation("sensor"),
-            start=False,
+            action="stop",
+            expect_running=False,
         )
     assert str(excinfo.value) == "DAGSTER_PROTOCOL"
+
+
+@pytest.mark.asyncio
+async def test_a_sensor_cursor_of_an_unknown_shape_is_a_protocol_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """모르는 cursor를 '없음'으로 읽으면 restore가 cursor를 지운다 — 실패해야 한다."""
+
+    async def _graphql(**_kwargs: object) -> dict[str, object]:
+        return {
+            "data": {
+                "stopSensor": {
+                    "__typename": "StopSensorMutationResult",
+                    "instigationState": {
+                        "status": "STOPPED",
+                        "typeSpecificData": {"__typename": "ScheduleData"},
+                    },
+                }
+            }
+        }
+
+    monkeypatch.setattr(service.dagster_graphql, "post_graphql", _graphql)
+    with pytest.raises(service.WriterDrainCommandError) as excinfo:
+        await service._mutate_instigation(  # noqa: SLF001 - private command unit.
+            http_client=None,  # type: ignore[arg-type]
+            dagster=_DAGSTER,
+            instigation=_instigation("sensor"),
+            action="stop",
+            expect_running=False,
+        )
+    assert str(excinfo.value) == "DAGSTER_PROTOCOL"
+
+
+# ── restore 결정: 출처대로 reset*/start*, 검증은 실행 여부만, cursor는 되감지 않는다 ──────
+
+
+class _NoopSession:
+    async def __aenter__(self) -> _NoopSession:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    def begin(self) -> _NoopSession:
+        return self
+
+
+def _observed(
+    kind: str,
+    *,
+    running: bool,
+    had_stored_status: bool,
+    cursor: str | None = None,
+    default_running: bool = True,
+) -> object:
+    from kortravelmap.infra.writer_drain_repo import WriterDrainInstigationSnapshot
+
+    return WriterDrainInstigationSnapshot(
+        kind=kind,  # type: ignore[arg-type]
+        selector_id=f"{kind}-selector",
+        state_id=f"{kind}-origin::{kind}-selector",
+        origin_id=f"{kind}-origin",
+        instigation_name=f"{kind}-name",
+        repository_name="__repository__",
+        repository_location_name="kortravelmap.dagster.definitions",
+        was_running=running,
+        pause_result="pending" if running else "not_required",
+        restore_result="not_requested",
+        default_running=default_running,
+        had_stored_status=had_stored_status,
+        observed_cursor=cursor,
+    )
+
+
+async def _run_restore(
+    monkeypatch: pytest.MonkeyPatch,
+    instigation: WriterDrainInstigation,
+    observed: object,
+) -> tuple[list[str], list[str]]:
+    calls: list[str] = []
+    marks: list[str] = []
+
+    async def verify(**_kwargs: object) -> tuple[WriterDrainInstigation, ...]:
+        return (instigation,)
+
+    async def listed(**_kwargs: object) -> tuple[object, ...]:
+        return (observed,)
+
+    async def mutate(**kwargs: object) -> object:
+        calls.append(str(kwargs["action"]))
+        return service._MutatedState(  # noqa: SLF001
+            running=bool(kwargs["expect_running"]), cursor=None
+        )
+
+    async def mark(_session: object, **kwargs: object) -> bool:
+        marks.append(str(kwargs["result"]))
+        return True
+
+    monkeypatch.setattr(service, "_verify_snapshot", verify)
+    monkeypatch.setattr(service, "_list_instigations", listed)
+    monkeypatch.setattr(service, "_mutate_instigation", mutate)
+    monkeypatch.setattr(service, "mark_writer_drain_instigation_restored", mark)
+    await service._restore_instigations(  # noqa: SLF001
+        session_factory=lambda: _NoopSession(),  # type: ignore[arg-type,return-value]
+        http_client=None,  # type: ignore[arg-type]
+        dagster=_DAGSTER,
+        lease=SimpleNamespace(lease_id=UUID(int=1)),  # type: ignore[arg-type]
+    )
+    return calls, marks
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["schedule", "sensor"])
+async def test_restore_resets_what_ran_on_the_code_default(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """저장 상태 없이 돌던 것은 ``reset*`` — ``start*``은 저장된 RUNNING 행을 남긴다."""
+
+    calls, marks = await _run_restore(
+        monkeypatch,
+        _instigation(kind, had_stored_status=False, pause_result="paused"),
+        _observed(kind, running=False, had_stored_status=True),
+    )
+    assert calls == ["reset"]
+    assert marks == ["reset"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["schedule", "sensor"])
+async def test_restore_starts_what_had_an_explicit_running_state(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    calls, marks = await _run_restore(
+        monkeypatch,
+        _instigation(kind, had_stored_status=True, pause_result="paused"),
+        _observed(kind, running=False, had_stored_status=True),
+    )
+    assert calls == ["start"]
+    assert marks == ["restored"]
+
+
+@pytest.mark.asyncio
+async def test_restore_never_rewinds_a_sensor_cursor_that_moved_during_the_drain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """stop 뒤 진행 중 tick·운영자가 옮긴 cursor를 되감으면 처리한 구간을 다시 돈다."""
+
+    calls, marks = await _run_restore(
+        monkeypatch,
+        _instigation("sensor", paused_cursor="c-9", pause_result="paused"),
+        _observed("sensor", running=False, had_stored_status=True, cursor="moved"),
+    )
+    assert calls == ["start"]
+    assert marks == ["restored"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("had_stored_status", [True, False])
+async def test_restore_leaves_a_running_instigator_alone_whatever_its_provenance(
+    monkeypatch: pytest.MonkeyPatch, had_stored_status: bool
+) -> None:
+    """명시 RUNNING이 drain 중 ``reset``돼 코드 기본값으로 돌아도 막히지 않는다."""
+
+    calls, marks = await _run_restore(
+        monkeypatch,
+        _instigation("sensor", had_stored_status=True, pause_result="paused"),
+        _observed("sensor", running=True, had_stored_status=had_stored_status),
+    )
+    assert calls == []
+    assert marks == ["already_running"]
+
+
+@pytest.mark.asyncio
+async def test_restore_ignores_provenance_of_an_originally_stopped_instigator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stopped = replace(
+        _instigation("schedule", had_stored_status=True),
+        was_running=False,
+        pause_result="not_required",
+        default_running=True,
+    )
+    calls, marks = await _run_restore(
+        monkeypatch, stopped, _observed("schedule", running=False, had_stored_status=False)
+    )
+    assert calls == []
+    assert marks == []
+
+
+@pytest.mark.asyncio
+async def test_restore_stops_when_a_deploy_changed_the_code_default_during_the_drain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(service.WriterDrainCommandError) as excinfo:
+        await _run_restore(
+            monkeypatch,
+            _instigation("sensor", had_stored_status=False, pause_result="paused"),
+            _observed("sensor", running=False, had_stored_status=True, default_running=False),
+        )
+    assert str(excinfo.value) == "DAGSTER_DEFAULT_STATUS_CHANGED"
+
+
+@pytest.mark.asyncio
+async def test_restore_keeps_the_v1_start_for_leases_begun_before_470(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls, marks = await _run_restore(
+        monkeypatch,
+        _instigation("sensor", had_stored_status=None, pause_result="paused"),
+        _observed("sensor", running=False, had_stored_status=True, default_running=False),
+    )
+    assert calls == ["start"]
+    assert marks == ["restored"]
+
+
+def test_snapshot_digest_of_a_v1_row_is_unchanged() -> None:
+    """470 전 lease 행(출처 ``None``)은 v1 digest 그대로라 restore가 막히지 않는다."""
+
+    legacy = _instigation("sensor", had_stored_status=None)
+    rows = [
+        {
+            "kind": "sensor",
+            "selector_id": legacy.selector_id,
+            "state_id": legacy.state_id,
+            "origin_id": legacy.origin_id,
+            "instigation_name": legacy.instigation_name,
+            "repository_name": legacy.repository_name,
+            "repository_location_name": legacy.repository_location_name,
+            "was_running": True,
+        }
+    ]
+    expected = hashlib.sha256(
+        json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert service._snapshot_digest((legacy,)) == expected  # noqa: SLF001
+    assert service._snapshot_digest((_instigation("sensor"),)) != expected  # noqa: SLF001

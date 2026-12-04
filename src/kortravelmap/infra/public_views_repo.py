@@ -193,7 +193,7 @@ JOIN feature.feature_places AS fp ON fp.feature_id = f.feature_id
 
 #: 해수욕장 목록 소속(T-BEACH-MERGE-OWNERSHIP 소유자 결정 2026-12-04): 해양수산부 해수욕장
 #: 원천(``khoa_beaches``, dataset 활성)이 primary로 붙어 있고 철회되지 않은 Feature — 대표 규칙
-#: (469)이 해양수산부를 고르는 "살아 있음" 조건과 같다. 범주 override로는 빠지지 않는다(연결이
+#: (471)이 해양수산부를 고르는 "살아 있음" 조건과 같다. 범주 override로는 빠지지 않는다(연결이
 #: 정본). ``place_kind``로 판정하면 병합 뒤 대표 원천에 따라 목록에서 빠질 수 있었다. 부분 질의는
 #: dataset 1행 → ``idx_source_entities_provider_dataset`` →
 #: ``idx_source_links_entity``로 약 300행이다.

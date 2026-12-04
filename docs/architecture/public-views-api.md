@@ -151,7 +151,7 @@
 1. `kind='place'`
 2. 해양수산부 해수욕장 원천(`python-khoa-api`/`khoa_beaches`)이 primary로 붙어 있고 철회되지 않음 — 2026-12-04
    소유자 결정(`T-BEACH-MERGE-OWNERSHIP`; 종전 `detail.place_kind='beach'`). 병합 전·후 같은 장소가 한 번 나온다.
-   해수욕장 범주의 대표는 늘 해양수산부라(alembic 469) 병합 뒤 base도 해양수산부 값이다.
+   해수욕장 범주의 대표는 늘 해양수산부라(alembic 471) 병합 뒤 base도 해양수산부 값이다.
 3. category는 판별로 쓰지 않는다. KHOA
    provider category는 DA-D-07(2026-06-16)로 전용 `01050100`(자연명소>해수욕장,
    `TOURISM_NATURE_BEACH`)로 정렬됐다 — 예전 `01020300`(해안/섬 일반)은 오분류였고

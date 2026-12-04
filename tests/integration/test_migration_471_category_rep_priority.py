@@ -1,8 +1,8 @@
-"""alembic 469(범주 대표 우선순위)를 **TourAPI가 먼저 붙은 병합 해수욕장**이 있는 DB에 적용한다.
+"""alembic 471(범주 대표 우선순위)를 **TourAPI가 먼저 붙은 병합 해수욕장**이 있는 DB에 적용한다.
 
 468까지 올린 DB에 그 모양을 만든다: master M에 TourAPI 모양 원천 B(먼저 붙음 — 468 규칙의 대표)와
 해양수산부 해수욕장 원천 A(``khoa_beaches``, 나중에 붙음)가 primary다. M의 base는 B의 값이고 A의
-관측은 보조 관측(462)에 있다. 469는 해수욕장 범주(``01050100``)에서 A를 대표로 다시 고르고 drain으로
+관측은 보조 관측(462)에 있다. 471은 해수욕장 범주(``01050100``)에서 A를 대표로 다시 고르고 drain으로
 M의 base를 A의 값으로 다시 투영해야 한다. 해양수산부 행은 ``scope='dataset'``이라 TourAPI가 범주를
 해안·섬(``01020300``)으로 쓴 master도 같다(적대 리뷰 2026-12-04). 해양수산부가 없는 다중 원천은
 그대로다.
@@ -33,8 +33,8 @@ from tests.integration._application_300_bootstrap import (
 pytestmark = pytest.mark.integration
 
 _ROOT: Final = Path(__file__).resolve().parents[2]
-_BEFORE: Final = "468_dedup_review_rescore"
-_AFTER: Final = "469_category_rep_priority"
+_BEFORE: Final = "470_writer_drain_restore_origin"
+_AFTER: Final = "471_category_rep_priority"
 
 
 def _with_database(url: str, database: str) -> str:
@@ -86,7 +86,7 @@ async def db_at_468(pg_container: object) -> AsyncIterator[tuple[Config, str]]:
 
 async def _source(connection: Any, label: str, *, mof: bool) -> dict[str, Any]:
     """원천 하나(entity·record·head). ``mof``면 baseline의 ``khoa_beaches`` dataset에 둔다."""
-    identity = f"mig469-{label}-{uuid4().hex[:12]}"
+    identity = f"mig471-{label}-{uuid4().hex[:12]}"
     if mof:
         provider, dataset_key = "python-khoa-api", "khoa_beaches"
         dataset = await connection.fetchval(
@@ -94,11 +94,11 @@ async def _source(connection: Any, label: str, *, mof: bool) -> dict[str, Any]:
             "WHERE dataset_key='khoa_beaches'"
         )
     else:
-        provider, dataset_key = "map469-migration", identity
+        provider, dataset_key = "map471-migration", identity
         dataset = await connection.fetchval(
             "INSERT INTO provider_sync.provider_datasets "
             "(provider,dataset_key,display_name,source_kind) "
-            "VALUES($1,$2,'469 migration','manual') RETURNING provider_dataset_id",
+            "VALUES($1,$2,'471 migration','manual') RETURNING provider_dataset_id",
             provider,
             dataset_key,
         )
@@ -224,7 +224,7 @@ async def _state(connection: Any, feature_id: str) -> dict[str, Any]:
     return {**dict(row), "owners": sorted(r["source_entity_key"] for r in owners)}
 
 
-async def test_469_makes_mof_the_representative_of_a_tourapi_first_beach(
+async def test_471_makes_mof_the_representative_of_a_tourapi_first_beach(
     db_at_468: tuple[Config, str],
 ) -> None:
     config, superuser_dsn = db_at_468

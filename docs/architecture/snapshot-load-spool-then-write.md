@@ -161,3 +161,56 @@ executor의 원자성(scope 결과와 적재를 한 commit에) 설계를 바꾸�
   bundle의 spool 왕복(값·설정 필드). B-LOW4·5: seal 비교 주석을 일관성 확인으로 낮추고, 종전 코드의 실패가 55P03으로 보이게.
   B-LOW6 tasks 항목 길이, B-LOW7 journal 분리. A-LOW2(stream `aclose`)는 종전과 같아 두고, A-LOW5는 단일 호출자라 둔다.
 
+## 개정 (2026-12-04) — 결정 6을 뒤집는다: fence 줄에서 시간이 다 되면 받아 둔 입력으로 쓰기만 다시 연다(T-LOAD-LOCK-WAIT 3안)
+
+다시 볼 조건(결정 3·6)이 왔다. ADR-128 개정 뒤 등산로 대량 은퇴 run은 코스 적재·은퇴를 한 transaction으로 돌며 fence를
+끊김 없이 약 33분 쥔다(`docs/etl/hiking-course-etl.md` 운영 지침). 그 앞 약 18분 사이 도착한 적재는 900초(1안) 뒤
+55P03으로 run이 실패했고, Dagster retry가 **받기부터** — fetch·역지오코딩(등산로는 약 14.4k건, 큰 dataset은 몇 시간) —
+다시 했다. 받기를 버리는 것이 이 실패의 진짜 비용이다.
+
+검토한 길과 고른 길:
+
+| 안 | 내용 | 판단 |
+|---|---|---|
+| 대기 상한만 올림(900 → 3,600초) | 설정 한 줄, FIFO 자리 유지 | 버림 — 상한을 넘는 보유가 또 오면 같은 실패이고, 그때 받기를 또 버린다. 한 문장이 한 시간 동안 statement snapshot(xmin)을 쥔다 |
+| Dagster 동시성(pool 1)으로 적재를 줄 세움 | DB 대기가 없다 | 버림 — 받기(분~시간)까지 직렬화한다. ADR-113이 받기를 fence 밖으로 뺀 이유를 지운다. 큐 경로는 pool을 거치지 않아 다 막지도 못한다 |
+| 잠금 범위를 좁힘(dataset별 fence) | 다른 dataset끼리 안 막는다 | 버림 — 전역 fence는 병합·dedup·root 완결이 여러 dataset을 가로지르는 의미(ADR-111 §2)라 별도 ADR급 재설계다 |
+| **쓰기만 다시 열기(채택)** | 무장한 대기가 55P03으로 끝나면 rollback된 transaction을 닫고, 짧은 jitter backoff 뒤 **받아 둔 입력**(spool·메모리 bundle)으로 새 쓰기 transaction을 연다. 총 예산 안에서 | 받기를 버리지 않는다. 잠금 의미·순서·한 transaction 계약은 그대로 |
+
+정해진 것:
+
+1. **어디서.** client의 무장 적재 메서드 11개와 권위 membership 완료가 `_run_feature_load_write`로 쓰기 transaction을 연다
+   (분류표 `tests/unit/test_feature_load_curation_lock_wait.py`). 각 메서드는 입력을 transaction 앞에서 굳히고(`list`·spool),
+   쓰기 본문은 그 입력만 읽는 closure다.
+2. **무엇을 다시 하나.** 무장한 대기 문장(`execute_with_lock_wait`)이 55P03으로 끝났을 때만 — 그 문장이 `session.info`에
+   표식을 남긴다(`armed_lock_wait_expired`). 그 문장은 그 transaction의 첫 P EX/fence 획득이고 실패한 transaction은 전부
+   rollback되므로 다시 열어도 같은 입력을 처음부터 쓴다. 행 잠금 55P03·statement 취소·검증·제약 위반은 종전처럼 한 번이다.
+3. **얼마나.** 총 예산 `feature_load_curation_lock_wait_total_seconds`(기본 3,600초, env
+   `KOR_TRAVEL_MAP_FEATURE_LOAD_CURATION_LOCK_WAIT_TOTAL_SECONDS`, 상한 4시간). run 상한은 job마다 다르다(durunubi
+   3,600초, MOIS chunk run은 마지막 chunk 여유 1,800초, 대형 bulk 6시간) — Dagster 적재(`run_tracked_feature_asset`)는
+   run 경계(`feature_load_run_scope`)로 총 예산·각 대기를 run 상한 − 600초 앞으로 깎아, 늦은 적재가 run monitor의
+   강제 FAILURE가 아니라 예산 소진(55P03)으로 끝나게 한다(tag가 없으면 깎지 않는다). 시도마다 단건 대기
+   (`…_LOCK_WAIT_SECONDS`, 기본 900초)를 쓰고 마지막 대기는 남은 예산으로 줄인다. 시도 사이 backoff는 5초부터 두 배·천장
+   60초·0.5~1배 jitter — 줄 선 적재들이 같은 순간에 다시 줄을 서지 않고, 그 틈에 API 단건 writer(5초)·root 완결이 들어간다.
+   남은 예산이 30초(Dagster 엔진 `lock_timeout`) 미만이면 다시 열지 않는다 — 무장은 늘리기만 하므로 엔진 값보다 짧은
+   마지막 대기는 실제로 엔진 값만큼 기다려 예산을 넘기기 때문이다(엔진 값이 더 큰 환경에서는 그 차이만큼 넘을 수 있다).
+   기본값은 실측 최장 보유(약 33분)를 덮는다. 예산은 **호출 하나**마다다 — MOIS chunk 적재처럼 한 run이 여러 번 부르는
+   경로와 권위 완료는 호출마다 새 예산을 받는다(run 전체 상한은 Dagster run 상한이 쥔다).
+   대가: 다시 연 시도는 잠금 줄의 맨 뒤로 간다(FIFO 공정성 상실) — backoff 동안 줄에서 빠지는 것이 API 단건 writer에게
+   틈을 주는 의도와 같은 값이다. 오래 기다린 적재가 늦게 온 적재에 밀릴 수 있고, 그 비용은 예산이 상한한다.
+4. **다시 열지 않는 곳.** 바깥 transaction에 결합된 client(큐 경로 — rollback이 executor transaction까지 되감는다, 결정 4)는
+   종전처럼 한 번이다. 대기를 끈 설정(`0`)은 무장도 표식도 없다. 예산이 단건 대기보다 작으면 첫 시도만 한다(종전 동작).
+5. **관측.** 다시 열 때마다·예산을 다 쓸 때 WARNING, 다시 연 뒤 성공하면 시도 수·다시 연 횟수·경과를 INFO 로그로 남긴다.
+   client logger(`kortravelmap.client`·`kortravelmap.infra.lock_wait`)는 Manager `dagster.yaml`
+   `managed_python_loggers`에 없어 Dagster event log에 닿지 않으므로, 같은 사건을 run 경계의 `context.log`로도 싣는다
+   (Manager logger 추가는 후속 `T-DAGSTER-CLIENT-LOGGERS`).
+   스트리밍 경로의 요약 로그에는 "쓰기 시도" 수가 있고, "fence 대기"는 받기 끝부터 재므로 앞선 시도와 backoff까지 든다.
+
+결과: 33분 보유 뒤에 줄 선 적재는 예산(1시간) 안에서 잡고 끝난다 — 받기를 다시 하지 않는다. 예산을 넘는 줄(큰 적재 여럿이
+연달아)은 여전히 run 실패이고 그때는 Dagster retry가 받기부터 한다(남는 것). migration·OpenAPI 변경 없음.
+
+검사: 단위(`tests/unit/test_feature_load_fence_reopen.py`) — 표식은 무장 대기의 55P03에만, 예산·backoff·마지막 대기 절삭,
+결합 client·다른 오류·대기 끔은 한 번, 스트리밍 경로는 stream을 한 번만 당기고 spool을 다시 읽는다. 통합
+(`tests/integration/test_feature_load_fence_reopen.py`, 실제 PostgreSQL) — 단건 대기 2초·holder 8초에서 예산 30초 적재는
+여러 번 다시 열고 holder가 놓은 뒤 성공, 예산 0은 2초에 55P03. 변이(표식 제거)에서 통합·단위가 빨갛다.
+

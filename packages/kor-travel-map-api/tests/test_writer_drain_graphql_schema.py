@@ -36,11 +36,13 @@ _DOCUMENT_NAMES = (
     "_TERMINATE_RUN_MUTATION",
     "_START_SCHEDULE_MUTATION",
     "_STOP_SCHEDULE_MUTATION",
+    "_RESET_SCHEDULE_MUTATION",
     "_START_SENSOR_MUTATION",
     "_STOP_SENSOR_MUTATION",
+    "_RESET_SENSOR_MUTATION",
 )
 
-_INSTIGATION_KEYS = [("schedule", True), ("schedule", False), ("sensor", True), ("sensor", False)]
+_INSTIGATION_KEYS = sorted(service._INSTIGATION_MUTATIONS)  # noqa: SLF001
 
 
 @pytest.fixture(scope="module")
@@ -92,14 +94,25 @@ def test_writer_drain_graphql_document_validates_against_dagster_schema(
     assert [error.message for error in errors] == []
 
 
-@pytest.mark.parametrize(("kind", "start"), _INSTIGATION_KEYS)
+def test_every_kind_has_stop_start_and_reset() -> None:
+    assert _INSTIGATION_KEYS == [
+        ("schedule", "reset"),
+        ("schedule", "start"),
+        ("schedule", "stop"),
+        ("sensor", "reset"),
+        ("sensor", "start"),
+        ("sensor", "stop"),
+    ]
+
+
+@pytest.mark.parametrize(("kind", "action"), _INSTIGATION_KEYS)
 def test_success_typename_and_state_key_exist_in_the_mutation_result(
-    dagster_schema: Any, kind: str, start: bool
+    dagster_schema: Any, kind: str, action: str
 ) -> None:
     # 성공 판정에 쓰는 __typename이 그 mutation 결과 union의 멤버이고, 상태 key가 그
     # 타입의 InstigationState field여야 한다. 아니면 정상 응답도 DAGSTER_MUTATION_FAILED다.
     _query, field, success_type, state_key = service._INSTIGATION_MUTATIONS[  # noqa: SLF001
-        (kind, start)  # type: ignore[index]
+        (kind, action)  # type: ignore[index]
     ]
     result_type = graphql.get_named_type(dagster_schema.mutation_type.fields[field].type)
     members = {member.name for member in dagster_schema.get_possible_types(result_type)}
@@ -109,12 +122,12 @@ def test_success_typename_and_state_key_exist_in_the_mutation_result(
     assert graphql.get_named_type(success.fields[state_key].type).name == "InstigationState"
 
 
-@pytest.mark.parametrize(("kind", "start"), _INSTIGATION_KEYS)
-def test_mutation_document_selects_what_the_success_check_reads(kind: str, start: bool) -> None:
+@pytest.mark.parametrize(("kind", "action"), _INSTIGATION_KEYS)
+def test_mutation_document_selects_what_the_success_check_reads(kind: str, action: str) -> None:
     # 판정 표(field·성공 타입·상태 key)와 문서의 selection을 묶는다. 스키마상 유효해도
     # alias가 붙거나 성공 fragment가 상태 객체를 고르지 않으면 운영에서 DAGSTER_PROTOCOL이다.
     query, field, success_type, state_key = service._INSTIGATION_MUTATIONS[  # noqa: SLF001
-        (kind, start)  # type: ignore[index]
+        (kind, action)  # type: ignore[index]
     ]
     (operation,) = graphql.parse(query).definitions
     assert isinstance(operation, graphql.OperationDefinitionNode)
@@ -140,11 +153,15 @@ def test_mutation_document_selects_what_the_success_check_reads(kind: str, start
     assert len(state_fields) == 1
     assert state_fields[0].alias is None
     assert state_fields[0].selection_set is not None
-    assert {
+    selected = {
         selection.name.value
         for selection in state_fields[0].selection_set.selections
         if isinstance(selection, graphql.FieldNode) and selection.alias is None
-    } >= {"status"}
+    }
+    assert selected >= {"status"}
+    if kind == "sensor":
+        # pause가 멈춘 순간의 cursor를 관측 기록으로 남긴다 — 응답에서 읽어야 한다.
+        assert "typeSpecificData" in selected
     typename_fields = [
         selection
         for selection in root.selection_set.selections

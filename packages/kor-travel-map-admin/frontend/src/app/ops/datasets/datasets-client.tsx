@@ -238,11 +238,10 @@ function DatasetDetailToggleCell({
       aria-label={`${row.original.provider} ${row.original.dataset_key} ${row.original.sync_scope} ${operationKeyOf(row.original) || "operation 없음"} 상세 열기`}
       aria-controls={`dataset-detail-region-${rowKey(row.original)}`}
       aria-expanded={active}
-      aria-pressed={active}
       id={`dataset-detail-toggle-${rowKey(row.original)}`}
       size="icon-sm"
       type="button"
-      variant={active ? "secondary" : "ghost"}
+      variant="ghost"
       onClick={(event) => {
         event.stopPropagation();
         actions.openSelection(selectionFromRow(row.original));

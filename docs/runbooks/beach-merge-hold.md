@@ -61,11 +61,11 @@ Feature의 대표·`place_kind`를 기록해 `T-BEACH-MERGE-OWNERSHIP`에 남긴
 
 병합된 Feature의 field별 base 출처·보조 관측·재투영 대기열은 `representative-source-base.md`(ADR-133 runbook)의 질의로 본다.
 
-## 해제 — 469 배포 **뒤에만** (`T-BEACH-MERGE-OWNERSHIP` 소유자 결정 2026-12-04)
+## 해제 — 471 배포 **뒤에만** (`T-BEACH-MERGE-OWNERSHIP` 소유자 결정 2026-12-04)
 
-결정: 해수욕장 범주(`01050100`)에서는 해양수산부가 늘 대표다(alembic `469_category_rep_priority` — ADR-133 결정 1 개정,
+결정: 해수욕장 범주(`01050100`)에서는 해양수산부가 늘 대표다(alembic `471_category_rep_priority` — ADR-133 결정 1 개정,
 설계 문서 [representative-source-base-fields.md](../architecture/representative-source-base-fields.md) 결정 8). 공개 해수욕장
-목록 소속은 해양수산부 원천 연결이다. 그래서 469가 prod에 적용되기 전에는 위 보류를 그대로 지킨다.
+목록 소속은 해양수산부 원천 연결이다. 그래서 471이 prod에 적용되기 전에는 위 보류를 그대로 지킨다.
 
 **제품 의존 — PinVi가 보조 안내를 그리기 전에는 풀지 않는다.** 병합하면 TourAPI 소개·사진은 대표(해양수산부) 안내가
 아니라 `visitor_info_supplements`의 `source="provider"` 항목으로만 나온다(#1627). PinVi는 지금 provider 항목을 건너뛰므로,
@@ -76,7 +76,7 @@ PinVi가 그것을 그리기 전(`T-WIKIPEDIA` ⑤)에 병합하면 PinVi에서 
 검토 큐) → PinVi user·admin 재vendor + `T-WIKIPEDIA` ⑤ → 아래 4의 해제.
 
 1. #1617 migration 배포(Manager Map migration one-shot, full writer drain 선행 — 설계 문서 "배포" 절과 같다). 05:45~07:00 KST는 피한다.
-   기대 로그: `469 범주 대표 우선순위: 바뀐 대표 0건, 재투영 0건, …`(prod 2026-12-04 실측 — 병합 해수욕장 1건은 이미
+   기대 로그: `471 범주 대표 우선순위: 바뀐 대표 0건, 재투영 0건, …`(prod 2026-12-04 실측 — 병합 해수욕장 1건은 이미
    해양수산부 대표).
 2. 새 이미지 API·Dagster 회전(공개 목록 소속 술어가 API 이미지에 있다).
 3. 확인(prod 읽기 전용):

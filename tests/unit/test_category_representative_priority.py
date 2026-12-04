@@ -1,7 +1,7 @@
-"""469(ADR-133 개정) 범주 대표 우선순위의 상수가 해양수산부 변환기와 맞는지 본다.
+"""471(ADR-133 개정) 범주 대표 우선순위의 상수가 해양수산부 변환기와 맞는지 본다.
 
 우선순위 행의 범주는 그 원천이 싣는 범주여야 순환하지 않는다 — 우선순위 원천이 대표가 되면 base
-범주가 그 원천의 값이 되고, 그 범주가 우선순위 행의 범주와 같아야 대표가 유지된다(469 docstring 3).
+범주가 그 원천의 값이 되고, 그 범주가 우선순위 행의 범주와 같아야 대표가 유지된다(471 docstring 3).
 공개 해수욕장 목록 소속 술어(``public_views_repo``)도 같은 dataset key를 쓴다.
 """
 
@@ -20,12 +20,12 @@ pytestmark = pytest.mark.unit
 
 _PATH = (
     Path(__file__).resolve().parents[2]
-    / "alembic/versions/469_category_rep_priority.py"
+    / "alembic/versions/471_category_rep_priority.py"
 )
 
 
 def _migration() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("_rev469_priority", _PATH)
+    spec = importlib.util.spec_from_file_location("_rev471_priority", _PATH)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
