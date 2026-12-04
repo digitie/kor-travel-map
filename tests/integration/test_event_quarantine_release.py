@@ -184,10 +184,10 @@ async def test_admin_quarantine_is_not_released_by_the_source(
     assert await _transitions(migrated_session, feature_id) == before
 
 
-async def _quarantine_with_other_provider_reason(
+async def _provider_quarantine(
     session: AsyncSession, feature_id: str, reason_code: str,
 ) -> None:
-    """현재 원본 증거로 다른 provider 사유의 격리를 만든다(미래의 다른 품질 규칙 자리)."""
+    """현재 원본 증거로 provider_sync 격리를 직접 만든다(다른 규칙·옛 격리 자리)."""
     evidence = (await session.execute(text("""
         SELECT entity.provider_dataset_id, link.source_entity_key,
                head.current_source_record_key
@@ -237,7 +237,7 @@ async def test_other_reason_quarantine_is_kept(
         full = await _festival(complete=True)
         await _load(migrated_session, full)
         feature_id = await _feature_id(migrated_session, full)
-        await _quarantine_with_other_provider_reason(
+        await _provider_quarantine(
             migrated_session, feature_id, "provider_other_quality_rule_v1",
         )
     assert (await _state(migrated_session, feature_id))["quality_state"] == "quarantined"
@@ -247,7 +247,7 @@ async def test_other_reason_quarantine_is_kept(
     assert await _transitions(migrated_session, feature_id) == before
 
 
-async def test_multi_reason_row_drops_only_this_reason_and_stays_quarantined(
+async def test_row_with_operator_decision_after_this_reason_stays_quarantined(
     migrated_session: AsyncSession,
 ) -> None:
     """이 사유로 격리된 뒤 관리자가 상태를 판단했다(다른 사유가 얹힘) → 채워져도 격리 유지."""
@@ -281,3 +281,20 @@ async def test_multi_reason_row_drops_only_this_reason_and_stays_quarantined(
     assert (await _state(migrated_session, feature_id))["quality_state"] == "quarantined"
     last = (await _transitions(migrated_session, feature_id))[-1]
     assert last["reason_code"] == EVENT_REQUIRED_DETAILS_REASON
+
+
+async def test_legacy_v1_quarantine_without_missing_fields_records_unknown(
+    migrated_session: AsyncSession,
+) -> None:
+    """옛 재투영 격리는 결손 필드를 남기지 않았다 — 해제 audit는 채워진 필드를 지어내지 않는다."""
+    full = await _festival(complete=True)
+    await _load(migrated_session, full)
+    feature_id = await _feature_id(migrated_session, full)
+    await _provider_quarantine(
+        migrated_session, feature_id, EVENT_REQUIRED_DETAILS_REASON,
+    )
+    await _load(migrated_session, await _festival(complete=True, tel="02-2124-8800", day=1))
+    assert (await _state(migrated_session, feature_id))["quality_state"] == "valid"
+    release = (await _transitions(migrated_session, feature_id))[-1]
+    assert release["reason_code"] == EVENT_REQUIRED_DETAILS_RELEASE_REASON
+    assert json.loads(release["causation_ref"])["became_present"] is None

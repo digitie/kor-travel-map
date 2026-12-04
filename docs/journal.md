@@ -7,6 +7,10 @@
 - 첫 생성 격리도 같은 사유로 남기도록 했다(종전 `provider_initial` — 해제가 알아보지 못함). 축제(`visitkorea_festivals`)도 같은
   규칙에 넣었다(종전엔 기존 행 재검사 없음). 이 변경 전 `provider_initial` 격리는 "정확히 이 사유"가 아니라 자동 해제 안 함.
 - 발견: KHA 행사 자연키(프로그램 키)가 장소를 포함해, 원천이 장소를 채우면 해제가 아니라 새 Feature로 대체된다.
+- 적대 리뷰 2인(정확성 APPROVE·운영/설계 REQUEST_CHANGES) 반영: 옛 격리(결손 필드 기록 없음) 해제 때 `became_present`를
+  지어내지 않고 null, 확인 SQL을 watermark(PK 범위)·생성/재격리 분리·축제 신규 격리 사전 수로 고쳤다(head schema에서 실행 확인).
+  85건 = KHA 장소 없음 82·종료일 없음 1·축제 2 — KHA 장소 결손은 해제가 아니라 새 Feature(옛 행은 격리로 잔류), 해제 가능 최대 3건.
+  남은 소유자 판단: 옛 `provider_initial` 생성 격리도 같은 사유로 볼지(두 리뷰어 모두 안전하다고 봄), 장소 없는 옛 KHA 행 정리.
 - 확인: WSL venv 통합 시험(신규 파일 + `test_provider_projection_repair` 29건) green, ruff·mypy·lint-imports. 로컬 Docker `docker0`
   bridge가 없어 testcontainers가 실패 — `ip link add docker0 type bridge`로 복구했다.
 

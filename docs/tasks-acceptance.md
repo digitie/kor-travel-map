@@ -2206,8 +2206,9 @@ ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도
   근거·규칙은 `docs/architecture/provider-contract.md` §7.1.
 - [x] 자동 해제로 정하면 그 사유로 격리된 행만 풀고, 다른 사유·관리자 격리는 유지하는 회귀 테스트를 둔다 —
   `tests/integration/test_event_quarantine_release.py`(해제·재격리 대칭, 관리자 격리, 다른 사유·옛 `provider_initial`, 다중 사유).
-- [ ] 배포 뒤 다음 KHA·축제 적재에서 §7.1 쿼리로 해제·재격리 수를 기록한다(85건 기준; KHA는 장소가 채워지면 해제가 아니라
-  새 Feature로 대체된다). 옛 `provider_initial` 생성 격리 행의 처리(운영자 해제 여부)는 그 수를 보고 소유자가 정한다.
+- [ ] 배포 직전·다음 KHA·축제 적재 뒤 §7.1 쿼리 0)~3)으로 watermark·기준 격리·새 축제 격리 예상·해제/재격리 수를 기록한다
+  (85건 = KHA 장소 없음 82·종료일 없음 1·축제 기간 없음 2 — KHA 장소 결손은 자연키에 장소가 있어 해제가 아니라 새 Feature,
+  해제 가능 최대 3건). 남는 장소 없는 옛 KHA Feature 정리와 옛 `provider_initial` 생성 격리 행의 처리는 그 수를 보고 소유자가 정한다.
 
 ## T-UI-MAPWORKSPACE
 

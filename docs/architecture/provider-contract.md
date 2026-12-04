@@ -397,31 +397,63 @@ async with AsyncKorTravelMapClient(engine=engine, file_store=store, providers={.
   아닌 적재 주체, 근거 원본 receipt 포함), reason `provider_event_required_details_released_v1`,
   `causation_ref`는 JSON `{"became_present": [...], "quarantine_transition_id": N,
   "released_reason": "provider_event_required_details_v1"}`. 격리 전이의 `causation_ref`는
-  `{"missing_fields": [...]}`다(이 기록 전 격리면 `became_present`는 세 필드 전부).
-- **KHA 주의**: 국가유산 행사 자연키(프로그램 키)는 장소를 포함한다. 원천이 **장소**를 채우면 같은
-  entity가 아니라 새 Feature가 생기므로 해제가 아니라 대체다. 해제는 기간이 채워진 경우에 일어난다.
-  축제 자연키는 `content_id`라 둘 다 해제된다.
+  `{"missing_fields": [...]}`다. 이 기록 전의 격리(2026-11 재투영 격리 포함)는 결손 필드를 남기지
+  않았으므로 해제 때 `became_present`는 `null`(모름)이다 — 지어내지 않는다. admin 상세 timeline은
+  지금 `causation_ref`를 그리지 않는다(API 응답·SQL에서 본다).
+- **운영자 판단**: 이미 격리된 행에 `quality=quarantined` PATCH는 no-op이라 거부된다. 원천이 채워도
+  격리로 묶어 두려면 다른 축을 바꾸는 상태 전이(예: publication `suppressed`)를 남긴다 — provider 아닌
+  전이가 하나라도 있으면 자동 해제하지 않는다(보수적: publication만 바꾼 전이도 막는다). 반대로 자동
+  해제에 맡기려면 운영자가 직접 `valid`로 푼다. 관리자 field override가 기간·장소를 채운 경우도
+  "최종 표시 정보가 완전"이므로 다음 적재가 푼다(audit는 provider_sync로 남는다 — 격리 판정과 같은 기준).
+- **KHA 주의**: 국가유산 행사 자연키(프로그램 키)는 행사명·단체·주소·**장소**를 포함한다. 원천이
+  장소(또는 주소·단체)를 채우면 같은 entity가 아니라 **새 Feature**가 생긴다. KHA 행사 적재는 부재 은퇴를
+  하지 않으므로 옛 장소 없는 Feature는 격리 상태로 계속 남는다(정리는 별도 판단). 해제는 기간이 채워진
+  경우에만 일어난다. 축제 자연키는 `content_id`라 둘 다 해제된다.
 
-**배포 뒤 확인(2026-11-04 측정 85건 중 몇 건이 풀렸나)** — 배포 직전 시각을 `:deployed_at`로 둔다:
+**배포 뒤 확인.** 2026-11-04 측정 85건은 KHA 장소 없음 82·종료일 없음 1, 축제 기간 없음 2였다
+(`docs/archive/journal-2026-11a.md`). 위 KHA 주의 때문에 **해제될 수 있는 것은 최대 3건**이고 82건은
+해제 대상이 아니다 — "85건 중 몇 건"은 실패 지표가 아니다. 배포 직전에 아래 0)~2)를 돌려 둔다.
 
 ```sql
--- 1) 배포 직전 기준: 이 사유로 격리 중인 행(배포 전 실행) / 옛 provider_initial 생성 격리 행
-WITH entry AS (
-  SELECT DISTINCT ON (t.feature_id) t.feature_id, t.transition_kind, t.reason_code
+-- 0) 배포 직전 audit watermark(뒤 쿼리는 이 값 이후만 본다 — PK 범위 스캔)
+SELECT max(transition_id) AS watermark FROM feature.feature_state_transitions;
+
+-- 1) 배포 직전 격리 중 행사와 그 격리 진입 사유(해제 후보는 v1, provider_initial은 자동 해제 대상 아님).
+--    격리 행사부터 고르고 feature_id 인덱스로 audit를 찾는다. 결과 feature_id는 보관한다.
+SELECT f.feature_id, e.reason_code, e.transition_kind,
+       EXISTS (SELECT 1 FROM feature.feature_state_transitions l
+               WHERE l.feature_id = f.feature_id AND l.transition_id > e.transition_id
+                 AND l.transition_kind <> 'provider_sync') AS operator_touched
+FROM feature.features f
+CROSS JOIN LATERAL (
+  SELECT t.transition_id, t.transition_kind, t.reason_code
   FROM feature.feature_state_transitions t
-  WHERE t.to_quality_state = 'quarantined'
+  WHERE t.feature_id = f.feature_id AND t.to_quality_state = 'quarantined'
     AND t.from_quality_state IS DISTINCT FROM 'quarantined'
-  ORDER BY t.feature_id, t.transition_id DESC)
-SELECT e.reason_code, count(*) FROM feature.features f JOIN entry e USING (feature_id)
-WHERE f.kind = 'event' AND f.quality_state = 'quarantined'
-  AND e.reason_code IN ('provider_event_required_details_v1', 'provider_initial')
-GROUP BY 1;
--- 2) 다음 KHA·축제 적재 뒤: 자동 해제 수와 재격리 수
-SELECT reason_code, count(DISTINCT feature_id) FROM feature.feature_state_transitions
-WHERE occurred_at >= :deployed_at
+  ORDER BY t.transition_id DESC LIMIT 1) e
+WHERE f.kind = 'event' AND f.quality_state = 'quarantined' AND f.lifecycle_state = 'active';
+
+-- 2) 축제 scope 추가로 다음 적재에 새로 격리될 기존 valid 축제 수
+SELECT count(*) FROM feature.features f
+JOIN feature.feature_events ev USING (feature_id)
+JOIN provider_sync.source_links sl ON sl.feature_id = f.feature_id AND sl.source_role = 'primary'
+JOIN provider_sync.source_entities se USING (source_entity_key)
+JOIN provider_sync.provider_datasets d USING (provider_dataset_id)
+WHERE d.dataset_key = 'visitkorea_festivals' AND f.lifecycle_state = 'active'
+  AND f.quality_state = 'valid'
+  AND (ev.starts_on IS NULL OR ev.ends_on IS NULL OR btrim(coalesce(ev.venue_name, '')) = '');
+
+-- 3) 다음 KHA·축제 적재 뒤: 해제 / 재격리(기존 행) / 새 행 생성 격리를 나눠 센다
+SELECT CASE WHEN reason_code = 'provider_event_required_details_released_v1' THEN 'released'
+            WHEN from_quality_state IS NULL THEN 'quarantined_at_create'
+            ELSE 'requarantined' END AS outcome,
+       count(DISTINCT feature_id)
+FROM feature.feature_state_transitions
+WHERE transition_id > :watermark
   AND reason_code IN ('provider_event_required_details_released_v1',
                       'provider_event_required_details_v1')
 GROUP BY 1;
+-- 1)에서 보관한 feature_id와 3)의 released를 맞춰 "기준 격리 중 몇 건이 풀렸나"를 적는다.
 ```
 
 ## 8. enrichment provider 처리

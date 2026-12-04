@@ -5336,14 +5336,12 @@ async def _reconcile_event_required_details_quality(
         })).mappings().one_or_none()
         if hold is None or not hold["owned"] or hold["other_hold"]:
             return False
-        became_present = _quarantine_missing_fields(hold["causation_ref"])
         target, reason = "valid", EVENT_REQUIRED_DETAILS_RELEASE_REASON
+        # 결손 필드를 남기지 않은 옛 격리는 무엇이 채워졌는지 모른다 — 지어내지 않고 null로 둔다.
         causation = _event_detail_causation(
             released_reason=EVENT_REQUIRED_DETAILS_REASON,
             quarantine_transition_id=int(hold["transition_id"]),
-            became_present=(
-                list(_EVENT_REQUIRED_DETAIL_FIELDS) if became_present is None else became_present
-            ),
+            became_present=_quarantine_missing_fields(hold["causation_ref"]),
         )
     await session.execute(text(_TRANSITION_FEATURE_STATE_SQL), {
         "feature_id": feature_id,
