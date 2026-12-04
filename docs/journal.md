@@ -1,3 +1,12 @@
+## 2026-12-04 — KNPS 탐방로 geometry 결함 8구간 원인: 원천 관리번호 뭉개짐(브랜치 `fix/knps-trail-segment-id`)
+
+- 원인: 원천 CSV(910,110 vertex 행)의 `국립공원관리번호`가 4자리 공원사무소(1001~2101) 행에서 유효숫자 두 자리로 뭉개졌다
+  (`10015010001` → `10000000000`). 13개 사무소 1,277구간이 12개 값으로 겹쳐 provider가 한 선으로 이었다. prod 활성 8구간이
+  이 id다(44~383 km). 구간 자연키 `공원사무소코드`·`분류코드`·`일련번호`는 1,890구간에서 유일.
+- 수정: python-knps-api PR#24 — 겹친 id만 `seg:<사무소>:<분류>:<일련>`(raw 표식), 끊긴 vertex 조각 순서, 자연키 drift 감지.
+  실제 파일 625 → 1,890구간, 모순 구간 12 → 0. Map은 핀(PR head, 머지 뒤 재핀)·계약 시험만.
+- 배포 뒤: `feature_geometry_knps_records_job`(knps_trails) 1회 — acceptance `T-KNPS-TRAIL-GEOM`.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가

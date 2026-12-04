@@ -285,3 +285,73 @@ def test_knps_names_are_dropped_when_start_is_not_source_anchored() -> None:
     assert isinstance(detail, RouteDetail)
     assert detail.begin_name is None
     assert detail.end_name is None
+
+
+_KNPS_TRAIL_HEADERS = (
+    "국립공원관리번호", "공원사무소코드", "분류코드", "일련번호", "시작점_ID", "종점_ID",
+    "탐방코스(한글)", "탐방코스(영문)", "가는시간(분)", "오는시간(분)",
+    "지리정보시스템 상 거리(m)", "난이도", "탐방로 통제여부", "경도", "위도",
+)
+
+
+def _knps_trail_csv(
+    segments: list[tuple[str, str, str, str, str, list[tuple[float, float]]]],
+) -> bytes:
+    """(관리번호, 사무소, 일련번호, 코스명, 원천 거리, vertex) → 원천 형식 vertex CSV."""
+    import csv
+    import io
+
+    stream = io.StringIO()
+    writer = csv.writer(stream)
+    writer.writerow(_KNPS_TRAIL_HEADERS)
+    for number, office, serial, course, distance, points in segments:
+        for lon, lat in points:
+            writer.writerow(
+                [number, office, "501", serial, serial, str(int(serial) + 1), course, "Course",
+                 "10", "10", distance, "1", "0", f"{lon:.7f}", f"{lat:.7f}"]
+            )
+    return stream.getvalue().encode("utf-8")
+
+
+@pytest.mark.unit
+def test_knps_collapsed_management_numbers_still_build_clean_courses() -> None:
+    """T-KNPS-TRAIL-GEOM: 원천 관리번호가 뭉개진 공원(4자리 사무소)도 구간별 선으로 코스를 만든다.
+
+    원천은 사무소 1001~2101의 ``국립공원관리번호``를 ``10000000000``처럼 유효숫자 두 자리로
+    뭉갰다. python-knps-api가 구간 자연키로 다시 묶지 않으면 두 코스의 vertex가 한 선으로 이어져
+    원천 거리와 모순(ADR-128 가드가 코스에서 뺌)된다. public client → Map 변환 계약을 고정한다.
+    """
+    import httpx
+    from knps import KnpsClient
+
+    payload = _knps_trail_csv(
+        [
+            ("10000000000", "1001", "1", "주산지입구 ~ 주산지", "180",
+             [(129.000, 36.40), (129.001, 36.40), (129.002, 36.40)]),
+            # 같은 뭉개진 번호, 20 km 떨어진 다른 코스
+            ("10000000000", "1001", "2", "대전사 ~ 주왕암", "270",
+             [(129.200, 36.50), (129.201, 36.50), (129.202, 36.50), (129.203, 36.50)]),
+        ]
+    )
+
+    async def _read() -> Any:
+        def respond(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, content=payload)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as session:
+            async with KnpsClient(session=session, max_rps=None) as client:  # type: ignore[arg-type]
+                records = await client.files.read_geo_records("knps_trails")
+        return await knps_trail_courses_to_bundles(records, fetched_at=_NOW)
+
+    bundles = asyncio.run(_read())
+    by_name = {bundle.feature.name: bundle for bundle in bundles}
+    assert set(by_name) == {"주산지입구 ~ 주산지", "대전사 ~ 주왕암"}
+    for bundle in bundles:
+        detail = bundle.feature.detail
+        assert isinstance(detail, RouteDetail)
+        assert detail.payload["excluded_segment_ids"] == []
+        assert detail.total_distance_meters is not None
+        assert float(detail.total_distance_meters) < 400  # 한 공원을 훑는 선이 아니다
+    first = by_name["주산지입구 ~ 주산지"].feature.detail
+    assert isinstance(first, RouteDetail)
+    assert first.payload["segment_source_ids"] == ["seg:1001:501:1"]
