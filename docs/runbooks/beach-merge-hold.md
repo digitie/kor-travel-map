@@ -87,7 +87,7 @@ Feature의 대표·`place_kind`를 기록해 `T-BEACH-MERGE-OWNERSHIP`에 남긴
    -- F10(사본 = 규칙) 0, 재투영 대기열 0
    ```
 
-   `/v1/public/beaches` 전체 수가 배포 전과 같다(2026-12-04: 275).
+   `/v1/public/beaches` 전체 수가 배포 전과 같다(2026-12-04: 275 — #1625 부재 은퇴가 먼저 배포됐으면 원천에서 빠진 2곳을 뺀 273).
 4. 해제: 관리자 UI `/admin/features/dedup-reviews`의 해수욕장 `pending` 쌍을 보통 검토대로 병합·거절한다. 첫 몇 건은
    병합 직후 그 Feature의 대표가 해양수산부, `place_kind=beach`, 이름 "○○해수욕장", `/v1/public/beaches`에 1건인지 본다.
    TourAPI 소개·이미지는 보조 관측으로 남는다(공개는 `T-SECONDARY-VISITOR-INFO`).
