@@ -1,3 +1,8 @@
+## 2026-12-04 — writer-drain restore 정확 복원(T-WRITER-DRAIN-RESTORE, #1621)
+
+- 코드 기본값으로 돌던 것은 `reset*`, 명시 RUNNING은 `start*`(검증은 실행 여부만). cursor는 되감지 않는다(관측 기록만).
+  drain 중 코드 기본값 변경은 별도 코드로 멈춤. 설계 `cache-target-writer-drain.md` §2.1.
+
 ## 2026-12-04 — Map Valkey 상태 저장소 감시: 읽기 전용 감사 스크립트(브랜치 `feat/valkey-state-audit`)
 
 - 소유자 지시(T-STATE-VALKEY-GEN-LEAK 후속): 세대 저장소에 (a) 만료 없는 고아 세대 키 수, (c) 메모리 비율 감시. Map 쪽은

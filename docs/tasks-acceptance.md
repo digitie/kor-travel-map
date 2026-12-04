@@ -2203,6 +2203,15 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 - [ ] restore 뒤 instigator마다 상태·저장 행 유무·sensor cursor가 pause 전과 같음을 시험이 보인다(코드 기본
   RUNNING·명시 RUNNING 두 경우).
 
+## T-DAGSTER-FREEZE-ROTATION-RESET
+
+근거: #1621 운영 리뷰(n150 읽기 전용) — Map instigator RUNNING 61개 전부 명시 저장(`canReset`), 그중 코드 기본 STOPPED
+schedule 48개가 명시 RUNNING.
+
+- [ ] n150 rotation 절차가 `scripts/n150/dagster-freeze.py`(restore = `reset*`)만 쓰고 홈 디렉터리 freeze 스크립트는 지운다.
+- [ ] 48개마다 "지금 돌아야 하는가"를 판정해 맞는 것은 코드 기본값을 RUNNING으로 고치고(그 뒤 `reset*`), 아닌 것은 `reset*`으로
+  STOPPED에 돌려놓는다. 결과(유지·코드 변경·정지 수)를 journal에 남긴다.
+
 ## T-DEDUP-REFRESH-DEPLOY
 
 닫힌 절이다. 해제 조건 원문은 [archive/tasks-acceptance-t-dedup-refresh-deploy.md](archive/tasks-acceptance-t-dedup-refresh-deploy.md)로 옮겼다(2026-12-04, 규약 §8 — 원장이 220 KiB 상한에 닿았다).

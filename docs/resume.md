@@ -1,3 +1,7 @@
+## 2026-12-04 — writer-drain restore 정확 복원(브랜치 `fix/writer-drain-restore-exact` — 머지 금지, 리뷰 2인 대기)
+
+- alembic 470·contract v2. journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지 → API 이미지 회전.
+
 ## 2026-12-04 — Map Valkey 상태 저장소 감시(브랜치 `feat/valkey-state-audit`, PR #1629 — 리뷰 2인 승인·반영 뒤 머지)
 
 - n150 읽기 전용 감사 `scripts/n150/valkey-state-audit.sh`(메모리 비율·고아 세대 키) + Manager plane watchdog `map_valkey_state`
