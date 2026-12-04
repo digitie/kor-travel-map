@@ -4,6 +4,14 @@
 - 발견: prod `ops.public_api_keys` 0행(2026-09-29 DB 이전 뒤 재발급 없음) — 공개 키 요청은 모두 401. 처리는 소유자 결정 대기.
 - 다음: `T-MATCH-SELECTORS-REST`(서명 keyset cursor 설계 선행).
 
+## 2026-12-04 — T-ADR117-RETIRE 마감(브랜치 `docs/t-adr117-retire-close`, #1609 위)
+
+- prod head 468에서 퇴역 표·index·함수 부재와 적재 초록을 읽기 전용으로 확인해 마감했다. 다음: #1609 → CI → 소유자 머지.
+
+## 2026-12-04 — T-PG18-CI 마감(브랜치 `docs/t-pg18-ci-close`)
+
+- main CI의 pg18 lane이 head 468에서 초록이라 acceptance 마지막 칸을 닫았다. journal 같은 날. 다음: CI → 소유자 머지.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건
