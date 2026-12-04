@@ -22,7 +22,12 @@ from typing import Any, Final
 
 from kortravelmap.infra.failure_summary import redact_failure_text
 
-__all__ = ["describe_run_failure", "failure_detail_text", "run_failure_detail"]
+__all__ = [
+    "describe_run_failure",
+    "failure_detail_text",
+    "run_failure_detail",
+    "step_failure_metadata_value",
+]
 
 _MAX_CAUSE_DEPTH: Final[int] = 6
 
@@ -80,6 +85,26 @@ def _user_metadata_text(step_data: Any, key: str) -> str | None:
     value = metadata.get(key)
     raw = getattr(value, "value", value)
     return raw if isinstance(raw, str) else None
+
+
+def step_failure_metadata_value(failure_event: Any, key: str) -> object:
+    """``RUN_FAILURE`` 이벤트의 첫 step 실패가 ``Failure(metadata=...)``로 남긴 값 하나(원값).
+
+    ``MetadataValue``면 그 ``value``(JSON이면 dict)를 돌려준다. 없으면 ``None``. 실패 경로 전용이라
+    예외를 던지지 않는다.
+    """
+
+    try:
+        data = getattr(failure_event, "event_specific_data", None)
+        step_event = getattr(data, "first_step_failure_event", None)
+        step_data = getattr(step_event, "event_specific_data", None)
+        metadata = getattr(getattr(step_data, "user_failure_data", None), "metadata", None)
+        if not isinstance(metadata, dict):
+            return None
+        value = metadata.get(key)
+        return getattr(value, "value", value)
+    except Exception:  # noqa: BLE001 — 원인 기록이 실패 처리 자체를 깨면 안 된다
+        return None
 
 
 def run_failure_detail(failure_event: Any) -> dict[str, str]:

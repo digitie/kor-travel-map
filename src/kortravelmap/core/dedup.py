@@ -264,7 +264,9 @@ def find_dedup_candidates(
         줄이고, 같은 범주·같은 이름이면 거리와 무관하게 0.65가 되는 전국 동명 쌍(체인점 등)을
         끊는다. 좌표가 없는 feature는 이때 비교하지 않는다(#1468).
     match
-        ``DedupMatch`` — ``score``(기본)·``same_name``·``score_or_same_name``.
+        ``DedupMatch`` — ``score``(기본)·``same_name``·``score_or_same_name``·
+        ``score_or_proximity``(근접 반경은 상수 :data:`PROXIMITY_RADIUS_M`, ``max_distance_m``은
+        선택 — 점수 규칙의 탐색 반경).
 
     Returns
     -------
@@ -647,7 +649,8 @@ DedupRuleName = Literal[
 ]
 """큐 행이 올라온 진입 규칙(``ops.dedup_review_queue.match_rule``, alembic 468).
 
-점 후보는 refresh 쌍 설정의 ``DedupMatch`` 그대로(``score``·``same_name``·``score_or_same_name``),
+점 후보는 refresh 쌍 설정의 ``DedupMatch`` 그대로(``score``·``same_name``·``score_or_same_name``·
+``score_or_proximity``),
 선형 겹침 후보는 ``route_overlap``이다."""
 
 DEDUP_RULE_NAMES: Final[frozenset[str]] = frozenset(
