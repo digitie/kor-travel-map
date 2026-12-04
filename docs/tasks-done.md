@@ -13,6 +13,18 @@
 - [x] T-READ-03 — **공개 읽기 요청 마감.** 남은 칸이 #1515 통합 시험으로 고정돼 있었다, t1118e 이후 운영. acceptance §T-READ-03.
 - [x] T-READ-04 — **교통 near-batch.** 남은 칸이 #1516 시험으로 고정돼 있었다, t1118e pair 회전. acceptance §T-READ-04.
 
+## 2026-12-04 — SH 스냅샷·스칼라 정책 경로 퇴역(T-ADR117-RETIRE) 마감
+
+- [x] T-ADR117-RETIRE — **SH 스냅샷·스칼라 정책 경로(411~433) 퇴역, P는 배타 전용.** alembic 435(#1432, 2026-10-28 머지)가
+  지웠고 prod는 head 468에서 대상 표 10·index 3·regime 함수가 없고 적재가 계속 초록이다. 설계는
+  [ADR-117](adr/117-retire-sh-snapshot-scalar-policy-path.md). acceptance §T-ADR117-RETIRE, journal 2026-12-04.
+
+## 2026-12-04 — 공용 PG 18 CI lane(T-PG18-CI) 마감
+
+- [x] T-PG18-CI — **CI 통합 suite를 공용 instance digest(PG18 + PostGIS 3.6, glibc) 한 lane으로.** #1431(2026-10-28)이
+  lane과 PG16 catalog 가정 교정을 넣었고, 그 뒤 migration 436~468이 더해진 main `8d34cce`에서도 그 lane이 초록이다.
+  acceptance §T-PG18-CI, journal 2026-12-04.
+
 ## 2026-11-29 — 등산 코스 은퇴 경로 후속(#1575)
 
 - [x] T-HIKE-COURSE-FOLLOWUP — **집합 단위 은퇴·철회 영속(461)과 병합 master 보호·빈 원천 가드·사라진 구간 은퇴·KNPS
