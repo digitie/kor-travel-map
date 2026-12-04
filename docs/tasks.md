@@ -67,7 +67,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-STATE-PRICE-HISTORY-RETIRE — **Map 가격 추이 프록시 퇴역(ADR-135)**
 
-  선행: PinVi가 토큰 없을 때의 Map fallback을 지운다. 그 뒤 Map route·프록시·설정을 지우고 PinVi 재vendor·Manager Map API transport env 제거·회전.
+  선행: 운영에서 PinVi가 토큰이 있는데도 프록시를 39회 불렀다(11-05~12-01) — 원인을 찾고 fallback을 지운다. 그 뒤 Map route·설정 제거, 재vendor·Manager env 제거·회전.
 
 - [ ] T-STATE-WEATHER-DAILY-RETIRE — **Map `weather.daily_summaries` 퇴역(+ `forecast_external` 사용 확인)**
 
@@ -83,7 +83,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-STATE-03 — **PG transport feature 퇴역: ② 주유소 place 정본 결정 → ③ 물리 삭제**
 
-  ① 유가·돌발 퇴역은 migration 419로 운영 적용 완료. ②는 주유소 place 하나로 좁혔다(B-1 퇴역 / B-2 유지+`transport_ref`, 측정 뒤 소유자). ③ 물리 삭제는 ② 뒤 관찰 1주·소유자 확인.
+  ① 유가·돌발 퇴역은 419로 운영 적용 완료. ②는 주유소 place 하나로 좁혔고 실측 완료 — B-1(PG place 퇴역) 권고, 소유자 결정 대기. ③ 물리 삭제는 ② 뒤 관찰 1주·소유자 확인.
 
 - [ ] T-REST-AREA-IDENTITY — **휴게소 정체 한 번의 변화(ADR-136): PinVi 파서 → Map → transport#324 → 확인**
 

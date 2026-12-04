@@ -882,7 +882,7 @@ ADR-135(2026-12-02, accepted)와 PinVi ADR-086은 ADR-114를 뒤엎지 않았다
 
 | 대상 | 판정 | 선행 조건 | task |
 | --- | --- | --- | --- |
-| `GET /v1/service/transport/fuel-stations/{id}/price-history` 프록시·`transport_state_service` 프록시·설정(`…PRICE_HISTORY_{ENABLED,TIMEOUT}`, API의 transport 주소·토큰) | 퇴역 — Map API에서 transport 토큰이 사라진다 | PinVi가 토큰 없을 때의 Map fallback 제거 | `T-STATE-PRICE-HISTORY-RETIRE` |
+| `GET /v1/service/transport/fuel-stations/{id}/price-history` 프록시·`transport_state_service` 프록시·설정(`…PRICE_HISTORY_{ENABLED,TIMEOUT}`, API의 transport 주소·토큰) | 퇴역 — Map API에서 transport 토큰이 사라진다 | PinVi가 토큰이 있는데도 Map 경로를 탄 원인 특정(운영 11-05~12-01 39건, 플래그 true) → fallback 제거 | `T-STATE-PRICE-HISTORY-RETIRE` |
 | `weather.daily_summaries` 데이터셋·job·schedule·묶음 `sections=daily_summaries`(운영 18.3 MB, weather 최대) | 퇴역 — 지난 날 아침/점심/저녁은 weather 직결 | PinVi trip view의 지난 날 요약을 weather 직결로 | `T-STATE-WEATHER-DAILY-RETIRE` |
 | `weather.forecast_external` | 확인 필요 — 기본 화면이 쓰지 않으면 퇴역 | PinVi 사용처 확인 | `T-STATE-WEATHER-DAILY-RETIRE` |
 | `transport.airports`(Valkey) + job `transport_state_airports` | 선택 — 시간 민감 값이 없는 두 번째 카탈로그(정본은 PG place, ADR-120) | PinVi 공항 레이어를 PG in-bounds로 | `T-STATE-AIRPORTS-SINGLE` |
@@ -914,9 +914,10 @@ ADR-135(2026-12-02, accepted)와 PinVi ADR-086은 ADR-114를 뒤엎지 않았다
 - PG transport 퇴역 ②·③단계의 시점(위 "결정 7 이행"의 해제 조건). **②는 2026-12-04에 주유소 place 하나로 좁혔다** —
   휴게소·공항은 ADR-120이 취소했고 철도역·항구는 처음부터 PG place다. 주유소의 하위 선택:
   - **B-1 주유소 PG place 퇴역**(Valkey가 유일한 주유소 카탈로그 — 권고안): 주유소는 가격이 본질인 상품형 POI이고, PinVi 주유소
-    상세·직결 키는 이미 Valkey `natural_key`, in-bounds 기본 kind에서 `price`는 이미 빠졌다. PG에서 하루 적재·약 11.8k place·
-    지오코딩 부하가 빠진다. 잃는 것: 주유소 **이름 검색**(Valkey에 이름 검색 없음)과 PG place에만 붙는 큐레이션·POI 연결.
+    상세·직결 키는 이미 Valkey `natural_key`, in-bounds 기본 kind에서 `price`는 이미 빠졌다. PG에서 주 1회 약 75분 전량 재기록·약 11.9k place·
+    11.8k 역지오코딩이 빠진다. 잃는 것: 주유소 **이름 검색**(Valkey에 이름 검색 없음)과 PG place에만 붙는 큐레이션·POI 연결.
   - **B-2 PG place 유지 + `transport_ref.kind="fuel_station"`(uni_id)**: 검색은 남지만 같은 주유소가 두 정본에 산다.
-  - 판단 전에 읽기 전용으로 잰다: PinVi 검색 로그의 주유소 이름 검색 비중, PinVi DB의 주유소 feature 참조 수. 비중이 의미
-    있으면 B-2. 소유자가 고른다(`T-STATE-03` ②).
+  - **실측(2026-12-04, 읽기 전용)**: PinVi → Map 검색 30일 17,682건 중 주유소형 검색어 0건, PG 주유소 place 열람 30일 2건,
+    PinVi DB 주유소 참조 3곳, Map 편집 자산 0 — 사전 문턱 넷 모두 밑돌아 **B-1 권고, 소유자 결정 대기**(`T-STATE-03` ②).
+    공개 출시 뒤 실제 트래픽에서 검색·참조 문턱이 넘으면 B-2로 되돌릴 근거가 된다.
 - 결정 6의 VWorld 블록이 export에 실릴 때 bjd를 값 주소에 넣는 일(id는 D1대로 바뀌지 않는다)

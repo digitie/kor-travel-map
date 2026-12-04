@@ -1,3 +1,10 @@
+## 2026-12-04 — ADR-114 정리: accepted(범위는 ADR-135로 축소)·T-STATE 원장 재작성(PR #1614, docs-only)
+
+- ADR-114 accepted(기본 화면 값의 Valkey 상태), 설계 문서 "ADR-135 이후 범위", `T-STATE-01`·`02` 닫음, `T-STATE-03` 재작성, 새 task
+  다섯. 위의 옛 "브랜치 …" 대기 문구(10-23~10-25)는 기록이다 — 그 브랜치는 전부 squash 머지됐다. journal 같은 날.
+- 다음: `T-STATE-VALKEY-GEN-LEAK`(정확성, 먼저 — 별도 코드 PR) → PinVi 쪽 프록시 fallback 원인·trip view 직결 → 퇴역 PR → 주유소
+  B-1/B-2 소유자 결정.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건
