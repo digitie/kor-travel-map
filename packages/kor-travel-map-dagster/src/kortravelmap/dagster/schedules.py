@@ -20,7 +20,6 @@ from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
     AssetsDefinition,
     DagsterRunStatus,
-    DefaultScheduleStatus,
     RunRequest,
     ScheduleDefinition,
     ScheduleEvaluationContext,
@@ -67,6 +66,7 @@ from .feature_operation_tracking import (
 from .mcst_features import feature_place_mcst_culture
 from .run_priority import run_priority_tags
 from .run_scope import map_owned_runs_filter
+from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
 
 KST_TIMEZONE: Final[str] = "Asia/Seoul"
@@ -720,9 +720,11 @@ def _coalescing_execution_fn(
 #: 2026-11-23 §4 #11): TourAPI 관광지(daily), 표준 지역특화거리·전통시장, 국가유산 item,
 #: concierge YouTube, transport 주유소. 이 목록에 넣을 보류 사유가 없었다 — 앞의 넷은
 #: 11-10 수동 적재가 성공했고 켜기만 남은 작업(T-TOURAPI-LOAD·T-MARKET-LOAD)이었다.
-#: **코드 기본 상태는 그대로 STOPPED다.** feature 적재 schedule은 전부 ``default_status=STOPPED``로
-#: 생기고 운영자가 Dagster에서 켠 상태(instigator 행)가 정본이다 — 새 schedule이 배포만으로 돌지
-#: 않게 하는 장치이고, 켠 상태는 배포를 넘어 살아남는다.
+#: 그때는 코드 기본 상태를 STOPPED로 두고 운영자가 켠 instigator 행을 정본으로 삼았다.
+#:
+#: 2026-12-04 — **코드가 정본이다.** prod에서 켠 schedule은 ``schedule_defaults.RUNNING_BY_DEFAULT_
+#: SCHEDULES``에 이름을 두어 기본 RUNNING으로 만든다. 목록 밖(새 schedule·첫 적재 확인 전)은 기본
+#: STOPPED다. 저장된 instigator 행은 drift이고 n150 회전은 ``reset``으로 코드 기본값에 수렴한다.
 DISABLED_FEATURE_LOAD_SCHEDULES: Final[frozenset[str]] = frozenset(
     {
         "feature_place_datagokr_ansan_world_restaurants_monthly_schedule",
@@ -738,12 +740,11 @@ DISABLED_FEATURE_LOAD_OPERATION_KEYS: Final[frozenset[str]] = frozenset(
 )
 """자동 적재를 끈 provider의 **operation key**.
 
-``DISABLED_FEATURE_LOAD_SCHEDULES``는 이름이 말하듯 **시계만** 끈다. 그런데 이
-저장소의 feature 적재 schedule은 전부 ``default_status=STOPPED``로 생기는 반면
-``feature_update_request_queue_sensor``는 기본 RUNNING이다(2026-09-14 당시 prod는 cron이
-아니라 이 queue로 돌았다. 2026-11 현재는 운영자가 켠 schedule 49개도 함께 돈다). 그 큐 runner
-(:class:`~.feature_update_runner.FeatureUpdateAssetRunner`)에는 여기 있는
-operation의 spec이 그대로 있고, 실행 전 정책 게이트는 ``provider_refresh_policies``
+``DISABLED_FEATURE_LOAD_SCHEDULES``는 이름이 말하듯 **시계만** 끈다. 그런데
+``feature_update_request_queue_sensor``는 schedule과 별개로 기본 RUNNING이다(2026-09-14 당시
+prod는 cron이 아니라 이 queue로 돌았다. 2026-11 현재는 운영자가 켠 schedule 49개도 함께 돈다). 그
+큐 runner (:class:`~.feature_update_runner.FeatureUpdateAssetRunner`)에는 여기 있는 operation의
+spec이 그대로 있고, 실행 전 정책 게이트는 ``provider_refresh_policies``
 row가 없으면 ``allow_targeted``로 **fail-open**한다(baseline seed에 row가 0건이다).
 
 즉 "2026-09-09 KMA·AirKorea 자동 적재 중지(사용자 지시)"가 **살아 있는 경로에서는
@@ -767,7 +768,7 @@ FEATURE_LOAD_SCHEDULES: Final = [
         job=_FEATURE_LOAD_JOBS_BY_NAME[spec.job_name],
         cron_schedule=cron_for_schedule(spec.schedule_name, spec.cron_schedule),
         execution_timezone=KST_TIMEZONE,
-        default_status=DefaultScheduleStatus.STOPPED,
+        default_status=default_schedule_status(spec.schedule_name),
         run_config=None if spec.coalesce_active_runs else _resolved_run_config(spec),
         execution_fn=(_coalescing_execution_fn(spec) if spec.coalesce_active_runs else None),
         tags=_feature_load_schedule_tags(spec),

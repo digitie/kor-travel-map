@@ -954,10 +954,10 @@ def test_unfreeze_reports_missing_names_and_starts_run_status_sensors_first(
     assert not snapshot.exists()
 
 
-def test_default_running_instigator_without_stored_state_is_reset_not_started(
-    tmp_path: Path,
+def test_code_default_running_is_reset_and_only_overrides_are_started(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """저장 상태가 없던 기본 RUNNING을 start로 되살리면 저장된 행이 코드 기본값을 덮는다."""
+    """코드 기본값이 RUNNING이면 저장 상태가 있었어도 reset(코드가 정본), 아니면 start(override)."""
 
     fake = _FakeDagster()
     queue = fake.state[(_MAP, "sensor", "feature_update_request_queue_sensor")]
@@ -965,12 +965,105 @@ def test_default_running_instigator_without_stored_state_is_reset_not_started(
     snapshot = tmp_path / "freeze.json"
     assert _freeze(fake, snapshot) == 0
     fake.calls.clear()
+    capsys.readouterr()
 
     assert _unfreeze(fake, snapshot) == 0
     assert "reset:feature_update_request_queue_sensor" in fake.calls
     assert queue["status"] == "RUNNING"
     assert queue["stored"] is False
+    # 저장 상태가 있던 기본 RUNNING도 reset — 저장 행을 남기지 않는다.
+    assert "reset:feature_operation_success_sensor" in fake.calls
+    assert fake.state[(_MAP, "sensor", "feature_operation_success_sensor")]["stored"] is False
+    # 이 fixture(2026-11-24 n150)의 schedule은 코드 기본 STOPPED라 start — override로 알린다.
+    assert "start:feature_place_mois_licenses_monthly_schedule" in fake.calls
+    out = capsys.readouterr().out
+    assert "override schedule:feature_place_mois_licenses_monthly_schedule" in out
+
+
+def test_after_default_flip_unfreeze_resets_everything_but_the_campaign_sensor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """2026-12-04 기본값 전환 뒤: 48개 schedule은 reset으로 RUNNING, 일부러 켠 sensor만 start.
+
+    스냅샷은 전환 전(기본 STOPPED)에 찍고 회전이 새 정의를 실었다 — 지금 정의의 기본값을 본다.
+    """
+
+    fake = _FakeDagster()
+    continuation = fake.state[(_MAP, "sensor", "feature_place_mois_licenses_continuation_sensor")]
+    continuation["status"] = "RUNNING"  # MOIS 캠페인 동안 운영자가 켰다
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot, include_state=True) == 0
+    for kind, _, entry in fake.entries(_MAP):
+        if kind == "schedule":
+            entry["default"] = "RUNNING"  # 회전이 기본 RUNNING 정의를 실었다
+    fake.calls.clear()
+    capsys.readouterr()
+
+    assert _unfreeze(fake, snapshot) == 0
+    started = sorted(call for call in fake.calls if call.startswith("start:"))
+    assert started == ["start:feature_place_mois_licenses_continuation_sensor"]
+    for kind, name, entry in fake.entries(_MAP):
+        if kind == "schedule":
+            assert (entry["status"], entry["stored"]) == ("RUNNING", False), name
+    assert fake.status("sensor", "kor_travel_geo_release_sensor") == "STOPPED"
+    out = capsys.readouterr().out
+    overrides = [line for line in out.splitlines() if line.startswith("  override ")]
+    assert overrides == [
+        "  override sensor:feature_place_mois_licenses_continuation_sensor: now=RUNNING "
+        "code_default=STOPPED (이번에 start로 되살림)"
+        " — 계속 이 상태여야 하면 코드 기본값으로 옮긴다"
+    ]
+
+
+def test_status_lists_overrides_against_the_code_default(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = _FakeDagster()
+    assert freeze.cmd_status(fake, _TARGET, None) == 0
+    out = capsys.readouterr().out
+    # 2026-11-24 fixture: 기본 STOPPED·RUNNING schedule 전부가 override(drift)다.
+    expected = len(_RUNNING_SCHEDULES) - 1  # consistency_dedup_refresh는 기본 RUNNING
+    assert f"overrides (지금 상태 != 코드 기본값)={expected}" in out
+
+
+def test_default_demoted_running_to_stopped_between_freeze_and_unfreeze(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """drift: 스냅샷은 RUNNING인데 회전이 코드 기본값을 RUNNING→STOPPED로 내렸다.
+
+    - 스냅샷 때 저장 행이 없었다(코드 기본값 덕에 돌았다) → 되살리지 않고 reset — 코드가 내린 결정.
+      start로 되살리면 저장된 RUNNING 행이 새 기본값을 영구히 덮는다.
+    - 저장 행이 있었다(운영자가 start했다) → start로 되살리고 override로 알린다(예외 보존).
+    """
+
+    fake = _FakeDagster()
+    dedup = fake.state[(_MAP, "schedule", "consistency_dedup_refresh_daily_schedule")]
+    dedup["stored"] = False  # 코드 기본 RUNNING 덕에 돌던 schedule(reset 뒤 정상 상태)
+    success = fake.state[(_MAP, "sensor", "feature_operation_success_sensor")]
+    assert (dedup["default"], success["default"], success["stored"]) == ("RUNNING",) * 2 + (True,)
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 0
+    dedup["default"] = "STOPPED"  # 회전이 기본값을 내린 정의를 실었다
+    success["default"] = "STOPPED"
+    fake.calls.clear()
+    capsys.readouterr()
+
+    assert _unfreeze(fake, snapshot, dry_run=True) == 0
+    out = capsys.readouterr().out
+    assert "would reset (코드 기본값이 STOPPED로 내려감) schedule:consistency_dedup_refresh" in out
+    assert not [call for call in fake.calls if call.startswith(("start:", "reset:"))]
+
+    assert _unfreeze(fake, snapshot) == 0
+    assert "reset:consistency_dedup_refresh_daily_schedule" in fake.calls
+    assert "start:consistency_dedup_refresh_daily_schedule" not in fake.calls
+    assert (dedup["status"], dedup["stored"]) == ("STOPPED", False)
     assert "start:feature_operation_success_sensor" in fake.calls
+    assert (success["status"], success["stored"]) == ("RUNNING", True)
+    out = capsys.readouterr().out
+    assert (
+        "override sensor:feature_operation_success_sensor: now=RUNNING code_default=STOPPED"
+    ) in out
+    assert "override schedule:consistency_dedup_refresh_daily_schedule" not in out
 
 
 def test_dry_runs_change_nothing(tmp_path: Path) -> None:
@@ -1151,7 +1244,7 @@ def test_resume_restores_run_status_sensors_left_off_while_runs_exist(tmp_path: 
     fake.calls.clear()
 
     assert _freeze(fake, snapshot, resume=True, wait_timeout=0.0) == 1
-    assert fake.calls[0] == "start:feature_operation_success_sensor", "관찰을 먼저 되살린다"
+    assert fake.calls[0] == "reset:feature_operation_success_sensor", "관찰을 먼저 되살린다"
     assert success["status"] == "RUNNING"
 
 

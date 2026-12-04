@@ -185,9 +185,9 @@ tag·settings DSN)이 없다는 것은 `packages/kor-travel-map-dagster/tests/te
 
 | 명령 | 하는 일 |
 | --- | --- |
-| `status [--snapshot F]` | 읽기 전용 — instigator 상태(Valkey 상태 schedule 표시), 끝나지 않은 Map run(상태 run 포함), 스냅샷과의 차이 |
+| `status [--snapshot F]` | 읽기 전용 — instigator 상태(Valkey 상태 schedule 표시), 코드 기본값과 다른 상태(`override` 줄 = drift), 끝나지 않은 Map run(상태 run 포함), 스냅샷과의 차이 |
 | `freeze --snapshot F [--resume] [--dry-run] [--include-state]` | 스냅샷(0600, fsync 뒤 rename) → launcher(schedule·non-run-status sensor, `--include-state`가 없으면 Valkey 상태 schedule 제외) 정지 → Map run 0(`--include-state`가 없으면 상태 적재 run 제외) 대기 → run-status sensor가 따라잡았는지(사유 없는 SKIPPED tick을 서로 다른 두 시각에) 확인하고 run 재확인 → run-status sensor 정지 → `FREEZE_OK` |
-| `unfreeze --snapshot F [--dry-run] [--accept-missing] [--location-wait S]` | 스냅샷이 RUNNING으로 적은 것만 되살린다(run-status sensor 먼저; 저장 상태가 없던 기본 RUNNING은 `reset`, 나머지는 `start`). STOPPED였던 것(MOIS continuation 등)은 그대로. location이 다시 로드되기 전(`RepositoryNotFoundError`)이면 `--location-wait`초(기본 300)까지 기다린다. 스냅샷 없음·48시간(`--max-age-hours`)보다 오래됨은 거부 → `UNFREEZE_OK`, 스냅샷은 `F.restored-<UTC>`로 옮긴다 |
+| `unfreeze --snapshot F [--dry-run] [--accept-missing] [--location-wait S]` | 스냅샷이 RUNNING으로 적은 것만 되살린다(run-status sensor 먼저). **지금(회전 뒤) 코드 기본값이 RUNNING이면 `reset`**(저장 행 삭제 → 코드 기본값), 코드 기본값이 STOPPED인데 스냅샷이 RUNNING으로 적은 것만 `start`하고 `override` 줄로 알린다(아래 §코드 기본값이 정본). STOPPED였던 것(MOIS continuation 등)은 그대로. location이 다시 로드되기 전(`RepositoryNotFoundError`)이면 `--location-wait`초(기본 300)까지 기다린다. 스냅샷 없음·48시간(`--max-age-hours`)보다 오래됨은 거부 → `UNFREEZE_OK`, 스냅샷은 `F.restored-<UTC>`로 옮긴다 |
 
 - `F`는 절대 경로만 받고, 재부팅에 살아남는 곳(운영 계정 홈)에 둔다 — `/tmp`에서 사라지면 부분 freeze 뒤의 새 스냅샷이
   이미 멈춘 것을 STOPPED로 적어 영구히 꺼 둘 수 있다. 파일이 이미 있으면 `--resume`일 때만(24시간 안, `--max-age-hours`) 이어 한다.
@@ -245,6 +245,58 @@ tag·settings DSN)이 없다는 것은 `packages/kor-travel-map-dagster/tests/te
   회전의 freeze·unfreeze 단계를 빼고 회전할 수 있지만 돌던 상태 run이 끊긴다. `--include-state`로도 3이면 창 freeze가
   상태 schedule까지 멈춘 것이다(#1541 판) — 끊길 상태 run이 없으니 회전의 freeze·unfreeze 단계를 빼고 회전한다. 창
   스냅샷 파일을 회전에 넘기면 회전 끝의 `unfreeze`가 창 도중에 전부 되살린다 — 넘기지 않는다.
+### 코드 기본값이 정본 — 회전은 `reset`으로 되돌린다 (2026-12-04)
+
+- Map schedule의 기본 상태는 `packages/kor-travel-map-dagster/src/kortravelmap/dagster/schedule_defaults.py`의
+  `RUNNING_BY_DEFAULT_SCHEDULES` 한 곳이 정한다. prod에서 의도해서 돌리는 schedule 48개(2026-12-04 읽기 전용 감사로
+  확인)와 consistency/dedup refresh가 기본 RUNNING이고, 나머지(첫 적재 확인 전인 도시공원·농촌체험마을·고캠핑·
+  두루누비·위키백과·사진 갤러리, 새 schedule)는 기본 STOPPED다. sensor 기본값은 각 정의가 갖는다.
+- **저장된 instigator 행은 drift다.** Dagster의 `start`/`stop`은 코드 기본값을 덮는 행을 남기고 배포를 넘어 살아남는다.
+  계속 돌려야 하는 것은 그 행이 아니라 `RUNNING_BY_DEFAULT_SCHEDULES`에 이름을 넣어(PR) 정한다. 일부러 둔 예외
+  (예: MOIS 캠페인 동안 켠 `feature_place_mois_licenses_continuation_sensor`)만 행으로 남긴다. `status`의 `override`
+  줄이 그 목록이다 — 예외가 아니면 코드로 옮기거나 `reset`한다.
+- **회전 freeze의 되돌리기는 `reset`이다.** `unfreeze`는 지금 코드 기본값이 RUNNING인 것을 `reset`하고(저장 행이 남지
+  않는다), 코드 기본값이 STOPPED인데 스냅샷이 RUNNING으로 적은 것만 `start`한다(예외 보존, `override` 줄). 기본값은
+  스냅샷이 아니라 **회전 뒤 지금 정의**에서 읽는다 — 회전이 기본값을 바꾼 정의를 실었으면 그 값으로 수렴한다.
+  예외 하나: 스냅샷 때 저장 행 없이(코드 기본값 덕에) RUNNING이던 것을 회전이 기본 STOPPED로 내렸으면 되살리지 않고
+  `reset`한다 — 코드가 내린 결정이고, `start`하면 저장된 RUNNING 행이 새 기본값을 영구히 덮는다. 저장 행이 있던
+  RUNNING(운영자가 `start`한 것)은 그대로 `start` + `override`.
+- 호스트 회전 스크립트(`/root/rot*.sh` 등)는 옛 `~/freeze1122d.py stop|start`·`~/freeze_all.py`(복원이 `start`라
+  저장된 RUNNING 행을 다시 만든다) 대신 이 도구를 부른다. 바꾸는 시점은 이 변경의 배포 전후 어느 쪽이어도 된다 —
+  새 `unfreeze`는 **지금 코드 기본값이 RUNNING일 때만** `reset`하고 아니면 `start`하므로, 배포 전(기본 STOPPED
+  정의)에 쓰면 48개를 `start`로 되살리고(저장된 RUNNING 행 + `override` 줄) 배포 뒤 첫 회전의 `unfreeze`가 그것을
+  `reset`으로 거둔다. 48개를 끄는 것은 배포 전에 **손으로** `reset`(Dagster UI·GraphQL)하는 경우뿐이다 — 하지 않는다.
+- **⚠️ 되돌리기(rollback) 주의.** 이 변경 배포 뒤 첫 새 `unfreeze`가 48개의 저장 행을 지운다(코드 기본값으로 돈다).
+  그 뒤 Map code-server를 이 변경 이전(#1631 이전) image로 되돌리면 48개가 **모두 STOPPED**가 된다 — PinVi가 읽는
+  Valkey 날씨·교통 상태 schedule 13개(`weather_state_*`·`transport_state_*`)를 포함한다. 되돌리기 전에 둘 중 하나를
+  한다: (a) 되돌린 뒤 48개를 `start`한다(저장된 RUNNING 행 — 다음 정방향 배포 뒤 회전이 `reset`으로 거둔다), 또는
+  (b) 되돌리기 자체를 `freeze --include-state --snapshot F` → 회전(옛 image) → 옛 정의 아래 `unfreeze --snapshot F`로
+  한다(옛 기본값이 STOPPED라 새 `unfreeze`가 스냅샷의 RUNNING을 `start`한다). 되돌린 뒤 `status`로 13개 상태
+  schedule이 RUNNING인지 먼저 본다.
+- **기본값을 RUNNING으로 올리는 규칙: 배포 먼저, 승격은 다음 배포.** 저장 행이 없는 schedule을
+  `RUNNING_BY_DEFAULT_SCHEDULES`에 넣는 PR은 그 schedule의 정의(job·asset·키)를 처음 싣는 배포와 **같은 배포에 섞지
+  않는다.** 저장 행이 없으면 기본 RUNNING 정의는 code-server가 다시 로드되는 순간 바로 돈다 — 회전 중 writer drain·
+  freeze가 걸려 있는 동안에도 daemon이 tick을 낸다(freeze가 멈춘 저장 행이 없고, 스냅샷에 RUNNING으로 없으니
+  `unfreeze`도 손대지 않는다). 순서: (1) 기본 STOPPED로 배포 → (2) 첫 적재를 손으로 확인하고 `start`한다(저장된 RUNNING
+  행 — `override` 줄) → (3) 다음 배포에서 목록에 넣는다. 그 회전의 freeze가 (2)의 행을 STOPPED로 멈춰 창 동안 붙잡고,
+  `unfreeze`가 (지금 기본 RUNNING이므로) `reset`해 저장 행 없이 코드 기본값으로 수렴한다.
+- **비운영 스택 gate**: `KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES=stopped`이면 모든 schedule의 코드 기본값이 STOPPED다
+  (`code`·빈 값 = 목록대로, 그 밖의 값은 로드 실패). `scripts/run-admin-stack.sh`는 이것을 기본 `stopped`로 둔다 — 새 dev
+  인스턴스(저장 행 없음)의 daemon이 49개를 바로 돌려 공유 data.go.kr·TourAPI 키 할당량을 태우지 않게. dev에서 prod처럼
+  돌리려면 root env에 `KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES=code`. **prod code-server(Manager compose)에는 두지
+  않는다** — 두면 회전 `unfreeze`가 48개를 `start`(override)로만 되살린다. 저장소 `docker-compose*.yml` standalone 스택은
+  넘기지 않으므로(목록대로 돈다) 키를 공유하는 standalone·격리 live 환경은 그 env에 직접 `stopped`를 둔다.
+
+  ```bash
+  SNAP="$HOME/dagster-freeze-rot${N}.json"           # 회전 전용 절대 경로, 홈(재부팅에 살아남는 곳)
+  python3 ~/dagster-freeze.py freeze --include-state --snapshot "$SNAP"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then echo "freeze rc=$rc — 회전하지 않는다(위 종료 코드 규칙)"; exit "$rc"; fi
+  # ... 회전(code-server 재생성 등) ...
+  python3 ~/dagster-freeze.py unfreeze --snapshot "$SNAP" || echo "UNFREEZE rc=$? — Map location이 (일부) 얼어 있다" >&2
+  python3 ~/dagster-freeze.py status | grep -E '^overrides|^  override '   # 남은 drift 확인
+  ```
+
 - `tests/unit/test_n150_dagster_freeze.py`가 가짜 GraphQL webserver(n150 Map location의 실제 구성 61개 + PinVi
   location) 위에서 효과를 고정한다.
 

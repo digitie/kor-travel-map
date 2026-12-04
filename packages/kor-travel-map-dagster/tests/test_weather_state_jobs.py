@@ -133,13 +133,13 @@ def _location(location_id: str) -> dict[str, Any]:
 # -- 정의 --------------------------------------------------------------------------------
 
 
-def test_every_dataset_has_a_stopped_schedule_and_no_operation_key() -> None:
+def test_every_dataset_has_a_running_schedule_and_no_operation_key() -> None:
     assert len(WEATHER_STATE_SPECS) == 7
     assert len({spec.dataset.name for spec in WEATHER_STATE_SPECS}) == 7
     for spec in WEATHER_STATE_SPECS:
         job = defs.resolve_job_def(spec.job_name)
         schedule = defs.resolve_schedule_def(spec.schedule_name)
-        assert schedule.default_status == DefaultScheduleStatus.STOPPED, spec.schedule_name
+        assert schedule.default_status == DefaultScheduleStatus.RUNNING, spec.schedule_name
         assert schedule.job_name == spec.job_name
         assert "kor_travel_map.operation_key" not in job.tags
         assert job.tags["kor_travel_map.job_kind"] == "weather_state"

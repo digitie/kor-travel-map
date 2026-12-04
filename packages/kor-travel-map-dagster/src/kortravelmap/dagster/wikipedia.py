@@ -91,7 +91,6 @@ from kortravelmap.settings import KorTravelMapSettings
 
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
-    DefaultScheduleStatus,
     Failure,
     OpExecutionContext,
     ScheduleDefinition,
@@ -101,6 +100,7 @@ from dagster import (
 
 from .assets import MAP_POOL_PREFIX
 from .run_priority import run_priority_tags
+from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 from .upstream_requests import note_upstream_request
@@ -1064,7 +1064,7 @@ WIKIPEDIA_SCHEDULES: Final = (
         execution_timezone=KST_TIMEZONE,
         # 기본 STOPPED — 내부 테스트 단계는 소량 수동 실행만 하고, 표본 감사가 끝난 뒤에 켠다
         # (ADR-131 §7).
-        default_status=DefaultScheduleStatus.STOPPED,
+        default_status=default_schedule_status(PLACE_WIKIPEDIA_SCHEDULE_NAME),
         tags={**PLACE_WIKIPEDIA_JOB_TAGS, MAX_RUNTIME_SECONDS_TAG: str(_MAX_RUNTIME_SECONDS)},
         description="위키백과 보조 안내 월간 판정·신선도 확인(매월 6일 03:10 KST, 기본 STOPPED).",
     ),

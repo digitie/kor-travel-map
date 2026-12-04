@@ -1,6 +1,32 @@
 ## 2026-12-04 — 해수욕장 근접 dedup 규칙(#1626)
 
 - `score_or_proximity`(600 m·상호 최근접), alembic 472(main 471 뒤 재번호). 근거·수치는 `etl/mof-beach-visitor-info.md` 결정 4 후속.
+## 2026-12-04 — schedule 기본 상태를 코드 정본으로: prod에서 켠 48개 기본 RUNNING, 회전은 reset(T-DAGSTER-FREEZE-ROTATION-RESET)
+
+- 근거(n150 읽기 전용, Dagster GraphQL·preflight PASS): Map location instigator 68개 — RUNNING 61(전부 `canReset` true,
+  저장 행), 코드 기본 STOPPED인데 RUNNING인 schedule 48개 + MOIS continuation sensor 1개, STOPPED 7개(도시공원·
+  농촌체험마을·고캠핑·두루누비·위키백과·사진 갤러리 schedule + geo release sensor). 회전 스크립트의 옛 freeze 도구는
+  `start`로 되살려 저장 행을 다시 만들고, `reset`으로 바꾸면 48개가 꺼진다.
+- 분류: 48개 모두 should-run. feature 적재 31개(운영자 활성, 그중 6개는 2026-11-24 소유자 결정 — 감사 2026-11-23 §1.1
+  "정상"; 전통시장은 첫 tick 12-05 전), Valkey 상태 13개(ADR-114 D7/W8 "운영 enable 전까지 STOPPED"의 enable 완료),
+  maintenance 4개(cache-target GC·file scan·M05 dedup 탐지·MOIS source sync — 각 정의의 "운영 enable 전까지 STOPPED"
+  완료). should-stop 0. unclear 0(schedule 기준) — 소유자 확인 몫은 MOIS continuation sensor(기본 STOPPED, 캠페인
+  동안만 켜는 것인데 지금 RUNNING이고 마지막 run 12-02 FAILURE).
+- 코드: `schedule_defaults.RUNNING_BY_DEFAULT_SCHEDULES`(48 + consistency/dedup refresh = 49) 한 곳에서 기본값을 정하고
+  모든 `ScheduleDefinition`이 `default_schedule_status(name)`을 부른다. 11-24의 "코드 기본 STOPPED 유지" 결정
+  (`test_prod_enabled_schedules_are_built_but_start_stopped`)을 뒤집었다 — 그 결정은 회전이 `reset`을 쓰지 않는다는
+  전제였다. 대가: standalone·격리 live에서 daemon을 띄우면 이 schedule들이 돈다(그 환경은 stop).
+- `scripts/n150/dagster-freeze.py` unfreeze: **지금(회전 뒤) 코드 기본값이 RUNNING이면 `reset`**, 코드 기본 STOPPED인데
+  스냅샷이 RUNNING이면 `start` + `override` 줄. `status`도 `override`(지금 != 코드 기본값) 목록을 낸다. 회전 스크립트
+  호출 예는 `scripts/n150/README.md` §코드 기본값이 정본. 호스트 회전 스크립트 전환은 이 PR 배포 뒤(소유자).
+- 시험: `test_schedule_defaults.py`(이름 실재·모든 schedule 기본값=목록·대기 6개 STOPPED), freeze 단위 시험에 기본값
+  전환 뒤 회전(48개 reset·campaign sensor만 start·override 한 줄)과 status drift 집계.
+- 리뷰 2인 승인 뒤 비차단 지적 반영: (1) 비운영 스택 gate `KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES=stopped`
+  (그 밖의 값은 로드 실패) — `run-admin-stack.sh`가 기본으로 둬 새 dev daemon이 49개로 공유 키 할당량을 태우지
+  않는다, prod에는 두지 않는다. (2) unfreeze: 스냅샷 RUNNING이 저장 행 없이 코드 기본값 덕이었는데 회전이 기본값을
+  STOPPED로 내렸으면 start 대신 reset(코드 결정 존중). (3) README: rollback 경고(이전 image면 48개·PinVi 상태 13개
+  STOPPED → `start` 또는 스냅샷 회전), 회전 스크립트 전환 시점 경고 정정, 승격은 "배포 먼저, 승격은 다음 배포".
+
 ## 2026-12-04 — 해수욕장 병합 대표·공개 목록 소속(T-BEACH-MERGE-OWNERSHIP, PR #1617)
 
 - 소유자 결정 1·2. alembic 471(main 470 뒤 재번호): 범주 × dataset 대표 우선순위 표 + 규칙 정렬 `살아 있음 → 우선순위 → 먼저 붙음`.

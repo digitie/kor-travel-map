@@ -9,9 +9,9 @@ D3·D4와 "2단계" W3·W4가 정본이다.
 - **PG를 읽지도 쓰지도 않는다.** Map의 weather feature 적재는 ADR-105가 지웠고 그대로다 — 이 job은
   ``kor_travel_map_client``를 요구하지 않고 weather 값을 PG에 쓰는 core 경로를 부르지 않는다.
 - geo를 부르지 않는다. 법정동 코드는 weather W1 값을 그대로 쓴다(결정 6).
-- schedule은 **기본 STOPPED**다. weather에 W1~W5가 배포되고
-  (``KOR_TRAVEL_WEATHER_SERVICE_EXPORTS_ENABLED``) Map code-server에 weather 주소·토큰이
-  들어간 뒤 켠다. 첫 교체 전에는 REST가 503이다.
+- schedule은 **기본 RUNNING**이다(``schedule_defaults``, 2026-12-04 — weather W1~W5 배포와 Map
+  code-server의 weather 주소·토큰이 prod에서 갖춰졌다). 갖추지 않은 환경에서는 stop한다. 첫 교체
+  전에는 REST가 503이다.
 - 503은 먼저 **그 페이지만** 같은 cursor로 유한 재시도한다(``Retry-After``를 따르고, 대기와 가장 긴
   요청이 run 상한 안에 들 때만, 한 순회 대기 합 180초·run 재시도 예산 안에서, 간격은 ±20% 흔든다).
   weather의 ``EXPORT_TEMPORARILY_UNAVAILABLE``(읽기 경합)과, 그 구분이 없던 이전 weather의
@@ -107,7 +107,6 @@ from pydantic import BaseModel, ValidationError
 
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
-    DefaultScheduleStatus,
     Failure,
     Field,
     JobDefinition,
@@ -119,6 +118,7 @@ from dagster import (
 
 from . import upstream_retry
 from .run_priority import run_priority_tags
+from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 from .upstream_requests import (
@@ -1688,10 +1688,10 @@ WEATHER_STATE_SCHEDULES: Final[tuple[ScheduleDefinition, ...]] = tuple(
         job=job_definition,
         cron_schedule=cron_for_schedule(spec.schedule_name, spec.cron_schedule),
         execution_timezone=KST_TIMEZONE,
-        default_status=DefaultScheduleStatus.STOPPED,
+        default_status=default_schedule_status(spec.schedule_name),
         tags={**WEATHER_STATE_JOB_TAGS, MAX_RUNTIME_SECONDS_TAG: str(spec.max_runtime_seconds)},
-        description=f"{spec.description} weather W1~W5 배포·Map env 전까지 STOPPED.",
+        description=spec.description,
     )
     for spec, job_definition in zip(WEATHER_STATE_SPECS, WEATHER_STATE_JOBS, strict=True)
 )
-"""weather 상태 적재 schedule. 운영 enable 전까지 STOPPED(ADR-114 W8)."""
+"""weather 상태 적재 schedule. 기본 RUNNING(``schedule_defaults``), ADR-114 W8 enable 완료."""

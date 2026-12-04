@@ -3,6 +3,15 @@
 - `T-BEACH-MERGE-OWNERSHIP` 넷째 항목: dedup 진입 규칙 `score_or_proximity`(근접 600 m 상수·상호 최근접, 점수는 전수 비교),
   alembic `472_dedup_proximity_rule`(#1617의 471 뒤로 재번호). journal 같은 날. 다음: CI green → 소유자 머지 → **PinVi admin
   exact 재vendor**(`match_rule` enum 추가, 회전보다 먼저) → 배포 뒤 acceptance 넷째 항목 수 기록.
+## 2026-12-04 — schedule 기본 상태 코드 정본화·회전 reset(T-DAGSTER-FREEZE-ROTATION-RESET, 브랜치 `feat/schedule-default-running`, PR #1631 — 리뷰 2인 승인·반영 뒤 머지)
+
+- prod에서 켠 schedule 48개를 `schedule_defaults.RUNNING_BY_DEFAULT_SCHEDULES`로 기본 RUNNING. `dagster-freeze.py` unfreeze는
+  코드 기본 RUNNING → `reset`, 기본 STOPPED인 예외만 `start` + `override` 줄. journal 같은 날.
+- 리뷰 반영: dev gate `KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES=stopped`(run-admin-stack 기본), 기본값 내림 drift는
+  start 대신 reset, rollback·승격 규칙(`scripts/n150/README.md` §코드 기본값이 정본).
+- 다음: 배포 뒤 n150 `dagster-freeze.py status`로 override가 continuation sensor뿐인지 확인 → 소유자가 회전 스크립트를
+  이 도구로 전환. MOIS continuation sensor 유지 여부는 소유자 결정.
+
 ## 2026-12-04 — 해수욕장 병합 대표·목록 소속(T-BEACH-MERGE-OWNERSHIP, alembic 471, PR #1617 draft — 머지·배포 금지)
 
 - 소유자 결정: 해수욕장 범주(`01050100`)는 해양수산부가 늘 대표(범주별 대표 원천 우선순위 — 일반 장치, ADR-133 결정 1 개정·
