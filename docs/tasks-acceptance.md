@@ -2024,7 +2024,9 @@ ADR-120이 취소).
 운영 Map Valkey에 `transport.fuel_stations` 옛 세대 8개(약 7 MB)가 grace TTL로 사라지지 않고 남아 있다(journal 2026-12-02 실측).
 `maxmemory 1gb`·`noeviction`이라 쌓이면 교체 쓰기가 실패한다. 모두 참이면 닫는다:
 
-- [ ] 원인을 운영 읽기 전용 실측(SCAN MATCH/COUNT·TTL·MEMORY USAGE — KEYS·쓰기 금지)과 코드로 특정해 journal에 적는다.
+- [x] 원인을 운영 읽기 전용 실측(SCAN MATCH/COUNT·TTL·MEMORY USAGE — KEYS·쓰기 금지)과 코드로 특정해 journal에 적는다.
+  ✅ 2026-12-04: 고아 8세대 × `items`·`ids`(meta·geo 없음, TTL -1) — 끊긴 pipeline이 앞 명령만 실행하고 `EXPIRE`를 잃었다
+  (grace TTL 경로가 아니라 쓰기 경로). journal 같은 날, PR #1618.
 - [ ] 수정 코드 PR 머지 — 실제 Valkey 통합 시험이 원인 경로에서 옛 세대 키가 만료·삭제되는 것을 재현한다(변이 검사: 수정을
   빼면 빨갛다). 적대 코드 리뷰 2회, CI 초록.
 - [ ] 이미 남은 고아 세대의 정리: 수정된 job이 다음 실행에서 거두거나(우선), 운영자 runbook으로 지운다. 배포 뒤 같은 실측으로

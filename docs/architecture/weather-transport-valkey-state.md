@@ -924,7 +924,8 @@ ADR-135(2026-12-02, accepted)와 PinVi ADR-086은 ADR-114를 뒤엎지 않았다
 ① 유가·돌발 PG 퇴역은 migration 419로 운영에 적용됐고, ③ 물리 삭제는 ADR-135와 무관하게 여전히 필요하다(`T-STATE-03`).
 
 **운영 결함(별도)**: 운영 Valkey에 `transport.fuel_stations` 옛 세대 8개(약 7 MB)가 정리되지 않고 남아 있다(journal
-2026-12-02). `noeviction`이라 쌓이면 쓰기 실패로 번진다 — D3 grace TTL 경로를 고친다(`T-STATE-VALKEY-GEN-LEAK`).
+2026-12-02). `noeviction`이라 쌓이면 쓰기 실패로 번진다(`T-STATE-VALKEY-GEN-LEAK`). 원인은 grace TTL이 아니라 쓰기 경로였다 —
+D3 4·6(2026-12-04 개정).
 
 **받아들인 위험의 해소**: Map Dagster가 weather **관리자** 토큰으로 W1~W5 export를 읽는다(ADR-114 "결과"). weather가 ADR-107에서
 만든 읽기 전용 토큰은 상세 표면(`/v1/service/weather/*`)용이라 export에 걸리지 않은 것으로 보인다 — weather 저장소가 export에
