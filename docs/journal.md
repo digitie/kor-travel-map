@@ -1,3 +1,10 @@
+## 2026-12-05 — 주유소 place `transport_ref.kind="fuel_station"`(PR #1639, #1635 위)
+
+- 공개 상세 `transport_ref`에 `FuelStationTransportRef{natural_key=uni_id, state_feature_id}`(additive). 상태 id는
+  `providers.opinet.fuel_station_state_feature_id` 하나가 Valkey 상태 값과 PG place에 준다. payload에도 실려 기존 행이 한 번
+  다시 쓰인다 — #1635와 같은 배포면 전량 재기록 한 번. OpenAPI user·full, types 2곳, contracts 지문(pending 유지).
+- PinVi: `TransportRef`에 kind 추가 + 카드 플래그 → `TransportPlaceInsights` 주유소 가격 칸(별도 PR, Map보다 먼저 배포 가능).
+
 ## 2026-12-05 — 주유소 place PG 정본 유지 + payload 정규화·매일 적재(PR #1635)
 
 - 소유자 결정: B-1(주유소 PG place 퇴역)·검색 투영 기각 → 주유소는 canonical place로 남는다(ADR-114 결정 7 ② 닫음,

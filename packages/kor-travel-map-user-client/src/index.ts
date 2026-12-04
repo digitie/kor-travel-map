@@ -72,6 +72,8 @@ export type RailStationLineRef = Schemas["RailStationLineRef"];
 export type FerryPortTransportRef = Schemas["FerryPortTransportRef"];
 // 고속도로 휴게소(ADR-136) — transport 휴게소 키와 Map 휴게소 상태 id(`/v1/service/transport/rest-areas/{id}`).
 export type RestAreaTransportRef = Schemas["RestAreaTransportRef"];
+// 주유소(2026-12-05) — 오피넷 uni_id와 Map 주유소 상태 id(`/v1/service/transport/fuel-stations/{id}`).
+export type FuelStationTransportRef = Schemas["FuelStationTransportRef"];
 export type PlaceTransportRef = NonNullable<FeatureDetail["transport_ref"]>;
 export type ProviderLastSyncResponse = Schemas["ProviderLastSyncResponse"];
 export type ProvidersFreshnessResponse = Schemas["ProvidersFreshnessResponse"];

@@ -44,6 +44,7 @@ from kortravelmap.dto.transport_state import (
     StateCoordinate,
 )
 from kortravelmap.infra.valkey_state import JoinCounts, ShrinkGuard, StateItem
+from kortravelmap.providers.fuel_station_state_ids import fuel_station_state_feature_id
 from kortravelmap.providers.kor_travel_transport import (
     DATASET_KEY_AIRPORTS,
     DATASET_KEY_HIGHWAY_INCIDENTS,
@@ -83,7 +84,6 @@ from kortravelmap.providers.opinet import (
     OPINET_STATION_CATEGORY,
     OPINET_STATION_MARKER_COLOR,
     OPINET_STATION_MARKER_ICON,
-    fuel_station_state_feature_id,
 )
 from kortravelmap.providers.rest_area_food import (
     MenuItem,

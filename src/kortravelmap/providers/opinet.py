@@ -62,6 +62,10 @@ from kortravelmap.geocoding import (
     cached_address_resolver,
     cached_reverse_geocoder,
 )
+from kortravelmap.providers.fuel_station_state_ids import (
+    FUEL_STATION_CATEGORY,
+    fuel_station_state_feature_id,
+)
 from kortravelmap.providers.kor_travel_transport import (
     DATASET_KEY_FUEL_PRICES,
     DATASET_KEY_FUEL_STATIONS,
@@ -82,7 +86,6 @@ __all__ = [
     "OPINET_PRODUCT_NAME_KO",
     "OPINET_STATION_VOLATILE_RAW_KEYS",
     "fuel_station_catalog_raw",
-    "fuel_station_state_feature_id",
     "OPINET_STATION_CATEGORY",
     "OPINET_STATION_MARKER_ICON",
     "OPINET_STATION_MARKER_COLOR",
@@ -100,7 +103,7 @@ OPINET_STATION_SOURCE_ENTITY_TYPE: Final[str] = _OPINET_STATION_ENTITY_TYPE
 _OPINET_PRICE_ENTITY_TYPE: Final[str] = "fuel_station_price"
 """``source_records.source_entity_type`` — 주유소 유종별 최신 가격 묶음."""
 
-OPINET_STATION_CATEGORY: Final[str] = "06020000"
+OPINET_STATION_CATEGORY: Final[str] = FUEL_STATION_CATEGORY
 """``Feature.category`` — `PlaceCategoryCode.TRANSPORT_FUEL` 8자리."""
 
 OPINET_STATION_MARKER_ICON: Final[str] = "fuel"
@@ -245,23 +248,6 @@ def _source_raw_or_fallback(
         assert isinstance(result, dict)
         return result
     return fallback
-
-
-def fuel_station_state_feature_id(uni_id: str) -> str:
-    """Map 주유소 **상태**(Valkey) id — ``make_feature_id(bjd_code=None, …, uni_id)``.
-
-    PG 주유소 place의 ``feature_id``(UUID, ADR-068)와 다른 네임스페이스다(ADR-114 D1 — 상태 id는
-    행정 블록이 실려도 바뀌지 않게 ``bjd_code=None``). Valkey 상태 값
-    (``kor_travel_transport_state.fuel_station_state``)과 PG place의 ``transport_ref``가 이 함수
-    하나로 같은 값을 얻는다.
-    """
-    return make_feature_id(
-        bjd_code=None,
-        kind=FeatureKind.PLACE.value,
-        category=OPINET_STATION_CATEGORY,
-        source_type=f"{KOR_TRAVEL_TRANSPORT_PROVIDER_NAME}:{DATASET_KEY_FUEL_STATIONS}",
-        source_natural_key=uni_id,
-    )
 
 
 def fuel_station_catalog_raw(raw: Mapping[str, Any]) -> dict[str, Any]:
@@ -519,8 +505,9 @@ async def _station_item_to_bundle(
             "lpg_yn": _coerce_bool_str(lpg_yn),
         },
     ))
-    # 주유소 상태 상세로 가는 typed 조회 키(``transport_ref.kind="fuel_station"``). payload에도 실어 이
-    # 키가 생기기 전 적재된 행이 다음 적재에서 한 번 다시 쓰인다(같은 payload는 적재가 건너뛴다).
+    # 주유소 상태 상세로 가는 typed 조회 키(``transport_ref.kind="fuel_station"``).
+    # payload에도 실어 이 키가 생기기 전 적재된 행이 다음 적재에서 한 번 다시 쓰인다
+    # (같은 payload는 적재가 건너뛴다).
     transport_ref = FuelStationTransportRef(
         natural_key=item.uni_id,
         state_feature_id=fuel_station_state_feature_id(item.uni_id),
