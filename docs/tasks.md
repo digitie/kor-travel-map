@@ -318,8 +318,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-BEACH-MERGE-OWNERSHIP — **해수욕장 병합의 대표·공개 목록 소속 결정**
 
-  병합 뒤 base는 ADR-133 대표(먼저 붙은 primary)가 써서, TourAPI가 먼저면 공개 해수욕장 목록에서 빠진다. 대표·목록
-  판정을 소유자와 정한다. **그 전에는 해수욕장 쌍을 병합하지 않는다**(`docs/runbooks/beach-merge-hold.md`). 해제
+  소유자 결정(2026-12-04): 해수욕장 범주는 해양수산부가 대표(alembic 471 범주 우선순위), 목록 소속 = 해양수산부 원천 연결,
+  밀린 원천 안내는 `visitor_info_supplements`, 이름이 갈리는 쌍은 범주·반경 규칙으로 검토 큐. 구현 PR #1617 외 2건. **471 배포
+  전에는 해수욕장 쌍을 병합하지 않는다**(`docs/runbooks/beach-merge-hold.md` — 해제 절차 포함). 조건은 acceptance.
 
 - [ ] T-STD-PARK-VILLAGE-DEPLOY — **표준데이터 도시공원·체험마을(ADR-132, migration 464) 배포 뒤 첫 적재 확인**
 
@@ -339,7 +340,12 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-WRITER-DRAIN-RESTORE — **writer-drain restore가 멈춘 sensor를 원래 상태로 되돌리지 않고 다시 start한다**
 
   `writer_drain_service.py` `_restore_instigations`는 pause 전 RUNNING 항목을 `startSensor`/`startSchedule`로 켤 뿐 이전
-  상태(코드 기본 RUNNING이면 `reset*`)·cursor를 복원하지 않는다. 소유자 결정(2026-11-27)으로 백로그에만 둔다. 해제 조건은 acceptance.
+  상태(코드 기본 RUNNING이면 `reset*`)·cursor를 복원하지 않는다. 수정 PR #1621(alembic 470·contract v2, 머지 대기). 해제 조건은 acceptance.
+
+- [ ] T-DAGSTER-FREEZE-ROTATION-RESET — **rotation freeze 스크립트가 `start*`로 되살려 코드 기본 STOPPED schedule 48개가 명시 RUNNING이다**
+
+  n150 `~/freeze1122d.py`·`~/freeze_all.py`는 restore를 `start*`로 해 저장 RUNNING 행을 만든다(Map RUNNING 61개 전부
+  `canReset`=true, #1621 운영 리뷰). rotation을 `scripts/n150/dagster-freeze.py`(`reset*`)로 바꾸고 그 48개를 감사한다. 해제 조건은 acceptance.
 
 - [ ] T-CONSISTENCY-DEDUP-STATUS — **정합성 보고 행에 dedup refresh 상태 남기기**
 

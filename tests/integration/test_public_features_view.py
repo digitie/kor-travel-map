@@ -432,6 +432,64 @@ async def test_notice_public_ids_use_projection(migrated_session: AsyncSession) 
     assert visible == _expected_public(ids)
 
 
+async def _link_mof_beach_source(session: AsyncSession, feature_id: str, label: str) -> None:
+    """해양수산부 해수욕장 원천(``khoa_beaches``)을 primary로 붙인다 — 공개 해수욕장 목록 소속
+    (T-BEACH-MERGE-OWNERSHIP 소유자 결정 2026-12-04: 소속 = 해양수산부 원천 연결)."""
+    from kortravelmap.core.ids import make_payload_hash, make_source_record_key
+
+    dataset_id = await session.scalar(
+        text(
+            "SELECT provider_dataset_id FROM provider_sync.provider_datasets "
+            "WHERE dataset_key = 'khoa_beaches'"
+        )
+    )
+    keys = {
+        "provider": "python-khoa-api",
+        "dataset_key": "khoa_beaches",
+        "source_entity_type": "beach",
+        "source_entity_id": f"pfv-{label}",
+    }
+    payload_hash = make_payload_hash({"fixture": label})
+    entity = feature_repo._make_source_entity_key(**keys)
+    record = make_source_record_key(**keys, raw_payload_hash=payload_hash)
+    await session.execute(
+        text(
+            "INSERT INTO provider_sync.source_entities (source_entity_key, provider_dataset_id, "
+            "source_entity_type, source_entity_id, first_seen_at, last_seen_at) "
+            "VALUES (:entity, :dataset, 'beach', :sid, now(), now())"
+        ),
+        {"entity": entity, "dataset": dataset_id, "sid": keys["source_entity_id"]},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO provider_sync.source_records (source_record_key, source_entity_key, "
+            "raw_data, raw_payload_hash, fetched_at) "
+            "VALUES (:record, :entity, CAST(:raw AS jsonb), :hash, now())"
+        ),
+        {
+            "record": record,
+            "entity": entity,
+            "raw": json.dumps({"fixture": label}),
+            "hash": payload_hash,
+        },
+    )
+    await session.execute(
+        text(
+            "INSERT INTO provider_sync.source_entity_heads (source_entity_key, "
+            "current_source_record_key, observed_at) VALUES (:entity, :record, now())"
+        ),
+        {"entity": entity, "record": record},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO provider_sync.source_links (feature_id, source_entity_key, source_role, "
+            "match_method, confidence) "
+            "VALUES (CAST(:fid AS uuid), :entity, 'primary', 'fixture', 100)"
+        ),
+        {"fid": feature_id, "entity": entity},
+    )
+
+
 async def test_public_beach_views_use_projection(migrated_session: AsyncSession) -> None:
     ids = await _seed_matrix(
         migrated_session,
@@ -440,10 +498,20 @@ async def test_public_beach_views_use_projection(migrated_session: AsyncSession)
         category="01050100",
         detail='{"place_kind": "beach"}',
     )
+    for suffix, feature_id in ids.items():
+        await _link_mof_beach_source(migrated_session, feature_id, f"beach-{suffix}")
+    # 해양수산부 원천이 없는 해수욕장 모양 행(TourAPI 등)은 목록에 들지 않는다.
+    tour_only = await _seed_matrix(
+        migrated_session,
+        "pfv:beach-tour-only",
+        name_token="해변",
+        category="01050100",
+        detail='{"place_kind": "beach"}',
+    )
     # 재키 전에는 "이 테스트가 심은 행"을 feature_id 접두사로 걸러냈다. 정본 키가
     # uuid가 된 뒤 그 축은 없으므로 심은 키 집합 자체로 거른다 — 걸러내는 목적
     # (같은 DB에 있는 다른 해수욕장 행과 섞이지 않게)은 그대로다.
-    seeded = set(ids.values())
+    seeded = set(ids.values()) | set(tour_only.values())
     page = await public_views_repo.list_public_beaches(migrated_session)
     listed = {row.feature_id for row in page.items if row.feature_id in seeded}
     assert listed == _expected_public(ids)

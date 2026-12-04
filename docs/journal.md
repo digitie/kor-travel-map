@@ -24,6 +24,18 @@
   STOPPED로 내렸으면 start 대신 reset(코드 결정 존중). (3) README: rollback 경고(이전 image면 48개·PinVi 상태 13개
   STOPPED → `start` 또는 스냅샷 회전), 회전 스크립트 전환 시점 경고 정정, 승격은 "배포 먼저, 승격은 다음 배포".
 
+## 2026-12-04 — 해수욕장 병합 대표·공개 목록 소속(T-BEACH-MERGE-OWNERSHIP, PR #1617)
+
+- 소유자 결정 1·2. alembic 471(main 470 뒤 재번호): 범주 × dataset 대표 우선순위 표 + 규칙 정렬 `살아 있음 → 우선순위 → 먼저 붙음`.
+  해양수산부 행은 `scope='dataset'`(Feature 범주 무관 — 리뷰: 범주는 대표가 쓰는 값이라 TourAPI가 먼저 쓴 범주에 막혔다).
+  공개 해수욕장 소속 = 해양수산부 원천 연결(철회 안 됨·dataset 활성) — 병합 전·후 1건.
+- prod 읽기 전용: 공개 275 = 새 소속 275, 다중 primary 해수욕장 1건(대표 이미 해양수산부), 큐 pending 194·merged 1.
+- 배포·해제 순서: #1625 + khoa 수동 1회 → #1627 → #1617 → #1626 → PinVi 재vendor + `T-WIKIPEDIA` ⑤ → 보류 해제(runbook).
+## 2026-12-04 — writer-drain restore 정확 복원(T-WRITER-DRAIN-RESTORE, #1621)
+
+- 코드 기본값으로 돌던 것은 `reset*`, 명시 RUNNING은 `start*`(검증은 실행 여부만). cursor는 되감지 않는다(관측 기록만).
+  drain 중 코드 기본값 변경은 별도 코드로 멈춤. 설계 `cache-target-writer-drain.md` §2.1.
+
 ## 2026-12-04 — Map Valkey 상태 저장소 감시: 읽기 전용 감사 스크립트(브랜치 `feat/valkey-state-audit`)
 
 - 소유자 지시(T-STATE-VALKEY-GEN-LEAK 후속): 세대 저장소에 (a) 만료 없는 고아 세대 키 수, (c) 메모리 비율 감시. Map 쪽은

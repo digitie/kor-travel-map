@@ -51,7 +51,10 @@ __all__ = [
     "execute_writer_drain",
 ]
 
-CONTRACT_VERSION: Final = "ktm-cache-target-writer-drain/v1"
+#: v2(T-WRITER-DRAIN-RESTORE): snapshot digest에 원래 상태의 출처(``default_running``·
+#: ``had_stored_status``)가 들어가고, restore가 코드 기본값으로 돌던 것을 ``reset*``으로 되돌린다.
+#: pause 직후 sensor cursor는 관측 기록으로만 남긴다(되감지 않는다).
+CONTRACT_VERSION: Final = "ktm-cache-target-writer-drain/v2"
 _MAX_NONTERMINAL_RUNS: Final = 1_000
 _NONTERMINAL_RUN_STATUSES: Final = (
     "QUEUED",
@@ -72,14 +75,19 @@ query KorTravelMapWriterDrainInstigations($repositorySelector: RepositorySelecto
       location { name }
       schedules {
         name
+        defaultStatus
+        canReset
         scheduleState {
           id selectorId status repositoryName repositoryLocationName
         }
       }
       sensors {
         name
+        defaultStatus
+        canReset
         sensorState {
           id selectorId status repositoryName repositoryLocationName
+          typeSpecificData { __typename ... on SensorData { lastCursor } }
         }
       }
     }
@@ -130,6 +138,17 @@ mutation KorTravelMapWriterDrainTerminateRun($runId: String!) {
 }
 """
 
+_RESET_SCHEDULE_MUTATION: Final = """
+mutation KorTravelMapWriterDrainResetSchedule($selector: ScheduleSelector!) {
+  resetSchedule(scheduleSelector: $selector) {
+    __typename
+    ... on ScheduleStateResult { scheduleState { status } }
+    ... on UnauthorizedError { message }
+    ... on PythonError { message }
+  }
+}
+"""
+
 _START_SCHEDULE_MUTATION: Final = """
 mutation KorTravelMapWriterDrainStartSchedule($selector: ScheduleSelector!) {
   startSchedule(scheduleSelector: $selector) {
@@ -168,7 +187,12 @@ _START_SENSOR_MUTATION: Final = """
 mutation KorTravelMapWriterDrainStartSensor($selector: SensorSelector!) {
   startSensor(sensorSelector: $selector) {
     __typename
-    ... on Sensor { sensorState { status } }
+    ... on Sensor {
+      sensorState {
+        status
+        typeSpecificData { __typename ... on SensorData { lastCursor } }
+      }
+    }
     ... on SensorNotFoundError { message }
     ... on UnauthorizedError { message }
     ... on PythonError { message }
@@ -182,37 +206,76 @@ mutation KorTravelMapWriterDrainStopSensor(
 ) {
   stopSensor(id: $id, jobOriginId: $originId, jobSelectorId: $selectorId) {
     __typename
-    ... on StopSensorMutationResult { instigationState { status } }
+    ... on StopSensorMutationResult {
+      instigationState {
+        status
+        typeSpecificData { __typename ... on SensorData { lastCursor } }
+      }
+    }
     ... on UnauthorizedError { message }
     ... on PythonError { message }
   }
 }
 """
 
-# (kind, start) → (mutation 문서, 응답 field, 성공 __typename, 상태 객체 key).
+_RESET_SENSOR_MUTATION: Final = """
+mutation KorTravelMapWriterDrainResetSensor($selector: SensorSelector!) {
+  resetSensor(sensorSelector: $selector) {
+    __typename
+    ... on Sensor {
+      sensorState {
+        status
+        typeSpecificData { __typename ... on SensorData { lastCursor } }
+      }
+    }
+    ... on SensorNotFoundError { message }
+    ... on UnauthorizedError { message }
+    ... on PythonError { message }
+  }
+}
+"""
+
+InstigationAction = Literal["stop", "start", "reset"]
+
+# (kind, action) → (mutation 문서, 응답 field, 성공 __typename, 상태 객체 key).
 _INSTIGATION_MUTATIONS: Final[
-    dict[tuple[Literal["schedule", "sensor"], bool], tuple[str, str, str, str]]
+    dict[tuple[Literal["schedule", "sensor"], InstigationAction], tuple[str, str, str, str]]
 ] = {
-    ("schedule", True): (
+    ("schedule", "start"): (
         _START_SCHEDULE_MUTATION,
         "startSchedule",
         "ScheduleStateResult",
         "scheduleState",
     ),
-    ("schedule", False): (
+    ("schedule", "stop"): (
         _STOP_SCHEDULE_MUTATION,
         "stopRunningSchedule",
         "ScheduleStateResult",
         "scheduleState",
     ),
-    ("sensor", True): (_START_SENSOR_MUTATION, "startSensor", "Sensor", "sensorState"),
-    ("sensor", False): (
+    ("schedule", "reset"): (
+        _RESET_SCHEDULE_MUTATION,
+        "resetSchedule",
+        "ScheduleStateResult",
+        "scheduleState",
+    ),
+    ("sensor", "start"): (_START_SENSOR_MUTATION, "startSensor", "Sensor", "sensorState"),
+    ("sensor", "stop"): (
         _STOP_SENSOR_MUTATION,
         "stopSensor",
         "StopSensorMutationResult",
         "instigationState",
     ),
+    ("sensor", "reset"): (_RESET_SENSOR_MUTATION, "resetSensor", "Sensor", "sensorState"),
 }
+
+
+@dataclass(frozen=True)
+class _MutatedState:
+    """mutation 응답이 돌려준 상태 — sensor면 cursor도(schedule은 늘 ``None``)."""
+
+    running: bool
+    cursor: str | None
 
 
 class WriterDrainCommandError(RuntimeError):
@@ -329,6 +392,15 @@ def _snapshot_digest(
             "repository_name": item.repository_name,
             "repository_location_name": item.repository_location_name,
             "was_running": item.was_running,
+            # v2: 원래 상태의 출처. 470 이전 lease 행(``None``)은 v1 digest 그대로 맞는다.
+            **(
+                {
+                    "default_running": item.default_running,
+                    "had_stored_status": item.had_stored_status,
+                }
+                if item.default_running is not None and item.had_stored_status is not None
+                else {}
+            ),
         }
         for item in instigations
     ]
@@ -408,6 +480,8 @@ async def _list_instigations(
                 if not isinstance(state, dict):
                     raise WriterDrainCommandError("DAGSTER_PROTOCOL")
                 name = _text(entry.get("name"))
+                default_status = _status(entry.get("defaultStatus"))
+                can_reset = entry.get("canReset")
                 state_id = _text(state.get("id"))
                 selector_id = _text(state.get("selectorId"))
                 status = _status(state.get("status"))
@@ -419,9 +493,14 @@ async def _list_instigations(
                     name is not None
                     and state_id is not None
                     and selector_id is not None
-                    and status in {"RUNNING", "STOPPED"},
+                    and status in {"RUNNING", "STOPPED"}
+                    and default_status in {"RUNNING", "STOPPED"}
+                    and isinstance(can_reset, bool),
                     "DAGSTER_PROTOCOL",
                 )
+                assert isinstance(can_reset, bool)
+                # 저장 상태가 없으면(``canReset`` 거짓) Dagster는 코드 기본값을 상태로 낸다.
+                _require(can_reset or status == default_status, "DAGSTER_PROTOCOL")
                 assert name is not None
                 assert state_id is not None
                 assert selector_id is not None
@@ -438,6 +517,11 @@ async def _list_instigations(
                         was_running=status == "RUNNING",
                         pause_result="pending" if status == "RUNNING" else "not_required",
                         restore_result="not_requested",
+                        default_running=default_status == "RUNNING",
+                        had_stored_status=can_reset,
+                        observed_cursor=(
+                            _sensor_cursor(state) if kind == "sensor" else None
+                        ),
                     )
                 )
     key_set = {(item.kind, item.selector_id) for item in snapshots}
@@ -512,23 +596,44 @@ def _selector(instigation: WriterDrainInstigation) -> dict[str, str]:
     return {**base, "sensorName": instigation.instigation_name}
 
 
+def _sensor_cursor(state: dict[str, object]) -> str | None:
+    """InstigationState의 ``typeSpecificData``에서 sensor cursor를 꺼낸다.
+
+    ``typeSpecificData``가 비면(저장 data가 없는 sensor) cursor도 없다. 다른 타입이거나 cursor가
+    문자열이 아니면 protocol 오류다 — 모르는 cursor를 "없음"으로 읽으면 restore가 지운다.
+    """
+
+    data = state.get("typeSpecificData")
+    if data is None:
+        return None
+    if not isinstance(data, dict) or data.get("__typename") != "SensorData":
+        raise WriterDrainCommandError("DAGSTER_PROTOCOL")
+    cursor = data.get("lastCursor")
+    if cursor is not None and not isinstance(cursor, str):
+        raise WriterDrainCommandError("DAGSTER_PROTOCOL")
+    return cursor
+
+
 async def _mutate_instigation(
     *,
     http_client: httpx.AsyncClient,
     dagster: dagster_graphql.DagsterUrls,
     instigation: WriterDrainInstigation,
-    start: bool,
-) -> None:
-    query, key, success_type, state_key = _INSTIGATION_MUTATIONS[(instigation.kind, start)]
-    variables: dict[str, object] = (
-        {"selector": _selector(instigation)}
-        if start
-        else {
+    action: InstigationAction,
+    expect_running: bool,
+) -> _MutatedState:
+    """한 instigator에 mutation 하나를 보내고 응답 상태가 ``expect_running``인지 본다."""
+
+    query, key, success_type, state_key = _INSTIGATION_MUTATIONS[(instigation.kind, action)]
+    variables: dict[str, object]
+    if action == "stop":
+        variables = {
             "id": instigation.state_id,
             "originId": instigation.origin_id,
             "selectorId": instigation.selector_id,
         }
-    )
+    else:
+        variables = {"selector": _selector(instigation)}
     data = await _post(
         http_client=http_client,
         dagster=dagster,
@@ -541,8 +646,12 @@ async def _mutate_instigation(
     state = result.get(state_key)
     if not isinstance(state, dict):
         raise WriterDrainCommandError("DAGSTER_PROTOCOL")
-    expected = "RUNNING" if start else "STOPPED"
+    expected = "RUNNING" if expect_running else "STOPPED"
     _require(_status(state.get("status")) == expected, "DAGSTER_MUTATION_FAILED")
+    return _MutatedState(
+        running=expect_running,
+        cursor=_sensor_cursor(state) if instigation.kind == "sensor" else None,
+    )
 
 
 async def _terminate_run_once(
@@ -659,13 +768,17 @@ async def _pause_instigations(
                     kind=instigation.kind,
                     selector_id=instigation.selector_id,
                     result="already_stopped",
+                    paused_cursor=state.observed_cursor,
                 )
             continue
-        await _mutate_instigation(
+        # 관측 기록용 cursor는 stop 응답(멈춘 순간의 저장 상태)에서 읽는다. restore는 이 값으로
+        # 되감지 않는다 — 진행 중이던 tick이 stop 뒤에 cursor를 쓸 수 있다.
+        stopped = await _mutate_instigation(
             http_client=http_client,
             dagster=dagster,
             instigation=instigation,
-            start=False,
+            action="stop",
+            expect_running=False,
         )
         async with session_factory() as session, session.begin():
             await mark_writer_drain_instigation_paused(
@@ -674,6 +787,7 @@ async def _pause_instigations(
                 kind=instigation.kind,
                 selector_id=instigation.selector_id,
                 result="paused",
+                paused_cursor=stopped.cursor,
             )
 
 
@@ -913,6 +1027,17 @@ async def _finalize_drained(
     return receipt
 
 
+def _default_changed(
+    instigation: WriterDrainInstigation, observed: WriterDrainInstigationSnapshot
+) -> bool:
+    """drain 동안 배포가 코드 기본 상태를 바꿨는가(470 이전 행은 모른다)."""
+
+    return (
+        instigation.default_running is not None
+        and observed.default_running != instigation.default_running
+    )
+
+
 async def _restore_instigations(
     *,
     session_factory: async_sessionmaker[AsyncSession],
@@ -920,6 +1045,24 @@ async def _restore_instigations(
     dagster: dagster_graphql.DagsterUrls,
     lease: WriterDrainLease,
 ) -> None:
+    """lease가 멈춘 instigator만 lease 시작 때 실행 여부로 되돌린다(T-WRITER-DRAIN-RESTORE).
+
+    - 원래 멈춰 있던 것은 건드리지 않는다(멈춰 있는지만 본다).
+    - 원래 돌던 것이 이미 돌고 있으면 그대로 둔다.
+    - 멈춰 있으면, 저장 상태 없이 코드 기본값으로 돌던 것(``had_stored_status`` 거짓)은
+      ``reset*``으로 ``DECLARED_IN_CODE``에 돌려놓고(``start*``은 저장된 RUNNING 행을 남겨, 뒤에
+      코드 기본값을 STOPPED로 바꿔도 계속 돈다), 명시 저장 RUNNING이던 것은 ``start*``으로 켠다.
+      저장 상태의 출처는 **어느 mutation을 쓸지만** 정한다 — 검증은 실행 여부만 본다(drain 중
+      누가 ``reset``해도 막히지 않는다).
+    - sensor cursor는 되돌리지 않는다. stop 뒤에도 진행 중이던 tick이 cursor를 쓰고(Dagster
+      ``SensorLaunchContext``), 운영자가 일부러 옮겼을 수 있다 — 되감으면 처리한 구간을 다시 돈다.
+      pause 직후 값(``paused_cursor``)은 DB에 관측 기록으로만 남는다.
+    - 코드 기본 상태가 drain 동안 바뀌었으면(배포) ``DAGSTER_DEFAULT_STATUS_CHANGED``로 멈춘다 —
+      어느 쪽이 맞는지는 운영자가 정한다(``docs/architecture/cache-target-writer-drain.md`` §2.1).
+
+    470 이전 lease 행(``had_stored_status`` ``None``)은 종전처럼 ``start*``만 한다.
+    """
+
     instigations = await _verify_snapshot(session_factory=session_factory, lease=lease)
     observed = {
         (item.kind, item.selector_id): item
@@ -928,6 +1071,13 @@ async def _restore_instigations(
     _require(
         set(observed) == {(item.kind, item.selector_id) for item in instigations},
         "DAGSTER_INSTIGATION_DRIFT",
+    )
+    _require(
+        not any(
+            _default_changed(item, observed[(item.kind, item.selector_id)])
+            for item in instigations
+        ),
+        "DAGSTER_DEFAULT_STATUS_CHANGED",
     )
     for instigation in instigations:
         state = observed[(instigation.kind, instigation.selector_id)]
@@ -944,11 +1094,13 @@ async def _restore_instigations(
                     result="already_running",
                 )
             continue
+        use_reset = instigation.had_stored_status is False
         await _mutate_instigation(
             http_client=http_client,
             dagster=dagster,
             instigation=instigation,
-            start=True,
+            action="reset" if use_reset else "start",
+            expect_running=True,
         )
         async with session_factory() as session, session.begin():
             await mark_writer_drain_instigation_restored(
@@ -956,7 +1108,7 @@ async def _restore_instigations(
                 lease_id=lease.lease_id,
                 kind=instigation.kind,
                 selector_id=instigation.selector_id,
-                result="restored",
+                result="reset" if use_reset else "restored",
             )
 
 

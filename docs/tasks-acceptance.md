@@ -2143,10 +2143,11 @@ TourAPI가 먼저면 `place_kind=tourapi_attraction`으로 공개 해수욕장 �
 쌍을 병합하지 않는다**(`docs/runbooks/beach-merge-hold.md`).
 
 - [ ] 보류 지침 동안 해수욕장 쌍 `merged`가 늘지 않았다(runbook 첫 질의 — 2026-11-29 기준 5).
-- [ ] 소유자 결정: 해수욕장 병합의 대표(먼저 붙은 원천 규칙 그대로 / 해수욕장 범주에서 해양수산부를 대표로)와 공개 해수욕장
-  목록 판정(`place_kind='beach'` 유지 / 범주 `01050100` / 해양수산부 연결 유무), 밀린 원천 방문 안내의 공개 방식
-  (`T-SECONDARY-VISITOR-INFO`와 함께).
-- [ ] 결정대로 구현하고, 병합된 해수욕장이 공개 목록에 남는 시험(병합 전·후 같은 Feature가 목록에 1건).
+- [x] 소유자 결정(2026-12-04): 해수욕장 범주에서 해양수산부를 대표로(범주별 대표 원천 우선순위 — 일반 장치), 공개 해수욕장
+  목록 = 해양수산부 원천 연결, 밀린 원천 방문 안내는 `visitor_info_supplements`(`T-SECONDARY-VISITOR-INFO`).
+- [x] 결정대로 구현하고, 병합된 해수욕장이 공개 목록에 남는 시험(병합 전·후 같은 Feature가 목록에 1건) — PR #1617(alembic 471).
+- [ ] 471 배포 뒤 runbook `beach-merge-hold.md` "해제" 확인 질의(대표가 해양수산부가 아닌 해수욕장 다중 primary 0, F10 0, 대기열
+  0, 공개 해수욕장 수 불변 275)를 기록하고 병합 보류를 푼다.
 - [ ] "원천명+해변" 짝(57건)처럼 이름이 갈리는 쌍을 범주·반경 규칙으로 검토 큐에 올릴지 정한다(ADR-129 결정 4).
 
 ## T-STD-PARK-VILLAGE-DEPLOY
@@ -2202,6 +2203,15 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
   `ktm-cache-target-writer-drain/v1` 개정 포함).
 - [ ] restore 뒤 instigator마다 상태·저장 행 유무·sensor cursor가 pause 전과 같음을 시험이 보인다(코드 기본
   RUNNING·명시 RUNNING 두 경우).
+
+## T-DAGSTER-FREEZE-ROTATION-RESET
+
+근거: #1621 운영 리뷰(n150 읽기 전용) — Map instigator RUNNING 61개 전부 명시 저장(`canReset`), 그중 코드 기본 STOPPED
+schedule 48개가 명시 RUNNING.
+
+- [ ] n150 rotation 절차가 `scripts/n150/dagster-freeze.py`(restore = `reset*`)만 쓰고 홈 디렉터리 freeze 스크립트는 지운다.
+- [ ] 48개마다 "지금 돌아야 하는가"를 판정해 맞는 것은 코드 기본값을 RUNNING으로 고치고(그 뒤 `reset*`), 아닌 것은 `reset*`으로
+  STOPPED에 돌려놓는다. 결과(유지·코드 변경·정지 수)를 journal에 남긴다.
 
 ## T-DEDUP-REFRESH-DEPLOY
 

@@ -7,6 +7,17 @@
 - 다음: 배포 뒤 n150 `dagster-freeze.py status`로 override가 continuation sensor뿐인지 확인 → 소유자가 회전 스크립트를
   이 도구로 전환. MOIS continuation sensor 유지 여부는 소유자 결정.
 
+## 2026-12-04 — 해수욕장 병합 대표·목록 소속(T-BEACH-MERGE-OWNERSHIP, alembic 471, PR #1617 draft — 머지·배포 금지)
+
+- 소유자 결정: 해수욕장 범주(`01050100`)는 해양수산부가 늘 대표(범주별 대표 원천 우선순위 — 일반 장치, ADR-133 결정 1 개정·
+  설계 문서 결정 8), 공개 해수욕장 목록 소속 = 해양수산부 원천 연결. 보조 방문 안내 공개(`T-SECONDARY-VISITOR-INFO`)와 이름이
+  갈리는 해수욕장 쌍 검토 큐 규칙은 별도 PR(#1627·#1626, 부재 은퇴 #1625). migration 번호 조정안: #1616 469, #1621 470,
+  #1617 471, #1626 472(앞 PR 착지 뒤 재번호). 배포·해제 순서: #1625 + khoa 수동 1회 → #1627 → #1617 → #1626 → PinVi
+  재vendor + `T-WIKIPEDIA` ⑤ → `beach-merge-hold.md` "해제"(PinVi가 provider 보조 안내를 그리기 전에는 보류 유지).
+## 2026-12-04 — writer-drain restore 정확 복원(브랜치 `fix/writer-drain-restore-exact` — 머지 금지, 리뷰 2인 대기)
+
+- alembic 470·contract v2. journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지 → API 이미지 회전.
+
 ## 2026-12-04 — Map Valkey 상태 저장소 감시(브랜치 `feat/valkey-state-audit`, PR #1629 — 리뷰 2인 승인·반영 뒤 머지)
 
 - n150 읽기 전용 감사 `scripts/n150/valkey-state-audit.sh`(메모리 비율·고아 세대 키) + Manager plane watchdog `map_valkey_state`

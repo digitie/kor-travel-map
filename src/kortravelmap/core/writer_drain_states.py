@@ -35,8 +35,11 @@ WRITER_DRAIN_PAUSE_RESULTS: Final[tuple[str, ...]] = (
 WRITER_DRAIN_RESTORE_RESULTS: Final[tuple[str, ...]] = (
     "not_requested",
     "restored",
+    "reset",
     "already_running",
 )
+"""``restored``는 ``start*``(저장된 RUNNING이던 것), ``reset``은 ``reset*``(코드 기본값
+``DECLARED_IN_CODE``으로 돌던 것)으로 되돌렸다는 뜻이다(T-WRITER-DRAIN-RESTORE)."""
 WRITER_DRAIN_CANCEL_RESULTS: Final[tuple[str, ...]] = (
     "pending",
     "reserved",
