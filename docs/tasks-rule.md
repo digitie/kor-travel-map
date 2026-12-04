@@ -68,7 +68,7 @@
 
 ## 7. 완료 처리 워크플로
 
-완료 → `tasks-done.md` 상단에 요약 아카이브 + `journal.md` 엔트리 + `resume.md` 갱신. 정본 리포트가 있으면 `docs/reports/...`로 링크.
+완료 → `tasks-done.md` 상단에 요약 아카이브 + journal 조각(`docs/journal.d/`, §9). `resume.md`는 PR마다 고치지 않는다(§9.3). 정본 리포트가 있으면 `docs/reports/...`로 링크.
 
 ## 8. resume/journal 아카이브 규칙 (2026-07-28 도입)
 
@@ -83,7 +83,8 @@ journal **1046 KB**, resume **287 KB** — 단일 파일이 에이전트 read �
   **모든 파일이 단독으로 읽히게** 한다.
 - **인덱스 필수**: live 문서 상단 "과거 기록 아카이브" 표에 파일·기간·엔트리 수·크기를 남긴다.
   과거 내용을 찾을 때는 `rg <패턴> docs/archive/`.
-- **새 엔트리는 항상 live 문서 상단에** 추가한다. 아카이브 파일은 원칙적으로 읽기 전용 이력이다.
+- **새 엔트리는 live 문서 상단에 놓인다** — 2026-12-05부터 PR이 직접 쓰지 않고 조각을 접기 PR이 상단에
+  접는다(§9). 아카이브 파일은 원칙적으로 읽기 전용 이력이다.
   예외는 분리 과정에서 깨진 상대 링크를 원래 repo-root 대상을 가리키도록 재기준화하는 복구,
   리베이스가 남긴 git 충돌 마커 **줄 자체**(`<<<<<<<`·`|||||||`·`=======`·`>>>>>>>`)의 삭제(2026-10-16 —
   본문 중복이 없음을 확인하고 마커 줄만 지운다; `tests/lint/test_docs_have_no_conflict_markers.py`), 그리고
@@ -103,3 +104,48 @@ journal **1046 KB**, resume **287 KB** — 단일 파일이 에이전트 read �
   이름과 사라지는·새로 생기는 항목을 찍고 거절한다(`--apply` 없이는 쓰지도 않는다).
   2026-09-13에 제목 기준 분리가 삭제 게이트를 37번 빨갛게 만든 것이 이 규칙의 출처다
   (`T-VN-LEDGER-ARCHIVE` 조문 2, `tests/lint/test_ledger_archive_split_is_fence_aware.py`).
+
+## 9. journal·CHANGELOG 조각과 접기 (2026-12-05 도입)
+
+PR마다 `journal.md`·`resume.md`·`CHANGELOG.md` **맨 위**에 항목을 끼워 넣던 방식은 모든 PR이 같은 줄을
+다퉈, 하나가 머지될 때마다 열린 PR 전부가 CONFLICTING이 되고 해소 push가 CI(~40분)를 다시 돌렸다.
+그래서 PR은 정본을 고치지 않고 **자기 이름의 조각 파일**을 더한다(towncrier 방식).
+
+### 9.1 조각 쓰기 (모든 PR — Claude·Codex 공통)
+
+- journal: `docs/journal.d/<이름>.md`, 사용자 가시 변경이면 CHANGELOG: `changelog.d/<이름>.md`.
+- `<이름>` = 브랜치 이름의 `/`를 `-`로 바꾼 것(예: `feat/x-y` → `feat-x-y.md`) 또는 task ID.
+  `[A-Za-z0-9][A-Za-z0-9._-]*.md`. **PR마다 새 이름** — main에 이미 있는 조각은 고치지 않는다
+  (접기 PR이 그 파일을 지우면 modify/delete 충돌이 난다). 같은 PR 안에서는 자기 조각을 얼마든지 고친다.
+- 내용은 종전 정본 상단 항목과 같다: 첫 줄 `## YYYY-MM-DD — 제목`, `# ` 제목·충돌 마커·CRLF·BOM 금지,
+  한 조각에 `## ` 항목 여러 개 가능. 형식은 `tests/lint/test_doc_fragments_are_valid.py`가 PR CI에서 본다.
+- pre-commit `kor-travel-map-journal-required`는 `src/`·`tests/` 변경 커밋에 **줄이 추가된 journal 조각**을
+  요구한다. `journal.md` 직접 편집·archive shard 편집은 더 이상 기록으로 치지 않는다.
+
+### 9.2 접기 (어디서·언제·어떤 순서로)
+
+- **docs 전용 PR에서만** 접는다: `origin/main`에서 브랜치를 따고 `python scripts/assemble_fragments.py --apply`
+  → 커밋 → PR → 바로 머지(docs 전용 PR 규칙). main 직접 push·봇 커밋은 쓰지 않는다(ADR-021/038). 이 PR은
+  정본과 조각 **삭제**만 바꾸고, 열린 PR은 **새 조각 추가**만 하므로 서로 충돌하지 않는다.
+- 주기: 아무 때나(권장 주 1회 또는 조각이 10개를 넘을 때). 접지 않아도 정확성은 깨지지 않는다 —
+  아직 접히지 않은 최신 기록은 조각에 있다(§9.4).
+- **순서 = main에 들어온 시각**, 최신이 위: `git log --first-parent`에서 조각을 더한 커밋(머지 커밋 또는
+  squash 커밋)의 committer 시각. 파일 이름·브랜치 커밋 시각은 쓰지 않는다. 같은 커밋이면 이름 순.
+- 접은 결과가 220 KiB(225,280 bytes)를 넘으면 스크립트가 **아무것도 쓰지 않고** 거절한다 — §8대로 먼저
+  `docs/archive/`로 분리한 뒤 다시 접는다. 대상 하나라도 실패하면 전부 쓰지 않는다.
+- 조각 본문은 바이트 그대로 옮긴다(앞뒤 빈 줄만 정리). 조각 사이·기존 본문 앞에 빈 줄 하나.
+
+### 9.3 resume.md는 PR마다 고치지 않는다
+
+`resume.md`는 상태 문서("현재 상태·다음 한 작업")다. 그런데 PR마다 상단에 "브랜치·PR 상태·다음" 블록을 쌓아
+journal의 복제가 됐고(같은 날 같은 내용이 두 번), 충돌의 절반이 여기서 났다. 조각을 하나 더 두지 않고 **PR별
+갱신을 없앤다**:
+
+- PR이 남긴 후속 단계는 journal 조각의 `- 다음:` 줄에 쓴다. 열린 후속 작업은 종전대로 `docs/tasks.md`.
+- `resume.md`는 (1) 접기 PR에서 접힌 조각의 `다음:`을 보고 "현재 상태·다음 한 작업"을 다시 쓸 때,
+  (2) 소유자 우선순위가 바뀔 때만 고친다. 옛 per-PR 블록은 옮기지 않는다(역사 이관 없음, §8 분리 대상).
+
+### 9.4 읽기
+
+최신 맥락 = **접히지 않은 조각 + 정본 상단**. `python scripts/assemble_fragments.py --print journal`이
+조각을 머지 순서로 보여 준다(쓰지 않음). 인수 에이전트의 "journal 최신 3건"은 이 출력 → `journal.md` 상단 순이다.

@@ -64,7 +64,8 @@ identity table은 `AGENTS.md` §식별자가 정본이다.
 3. `docs/sprints/README.md` — Sprint 1~5 계획 + ADR-034 9단계 순서
 4. `docs/architecture/architecture.md` — 의존 방향
 5. `docs/resume.md` — 다음 한 작업
-6. `docs/journal.md` 최신 3건
+6. 최신 journal 3건 — 아직 접히지 않은 조각(`python scripts/assemble_fragments.py --print journal`,
+   머지 순서) → `docs/journal.md` 상단 순(`docs/tasks-rule.md` §9.4)
    (5·6은 2026-07-26 전면 감사 이후만 담는다. 그 이전 기록은 `docs/archive/`로 분리했고
    각 파일 상단 "과거 기록 아카이브" 표가 인덱스다 — 과거 검색은 `rg <패턴> docs/archive/`.
    분리·재분리 규약은 `docs/tasks-rule.md` §8.)
@@ -101,5 +102,6 @@ import 금지 / ADR-043 npm 게시 금지 포함).
 
 ## 6. 작업 후 체크리스트 (1줄)
 
-`pytest -q` + `ruff check` + `mypy --strict` + `lint-imports` + `docs/journal.md`
-+ `docs/resume.md` (+ ADR/CHANGELOG/OpenAPI 해당 시).
+`pytest -q` + `ruff check` + `mypy --strict` + `lint-imports` + journal 조각
+`docs/journal.d/<브랜치>.md` (+ ADR/`changelog.d/` 조각/OpenAPI 해당 시). `journal.md`·`resume.md`·`CHANGELOG.md`는
+PR에서 직접 고치지 않는다 — docs 전용 접기 PR 몫(`docs/tasks-rule.md` §9).

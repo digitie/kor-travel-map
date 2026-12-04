@@ -12,7 +12,8 @@
 3. `docs/sprints/README.md` — Sprint 1~5 + ADR-034 9단계 순서
 4. `docs/architecture/architecture.md` 목차 — 의존 방향, 데이터 흐름
 5. `docs/resume.md` — "다음 한 작업"
-6. `docs/journal.md` 최신 3건 — 직전 컨텍스트
+6. 최신 journal 3건 — 직전 컨텍스트(접히지 않은 조각 `python scripts/assemble_fragments.py --print journal`
+   → `docs/journal.md` 상단, `docs/tasks-rule.md` §9.4)
 7. 관련 ADR (`docs/adr/README.md` — ADR 목록·번호 색인·다음 후보 번호의 정본)
 8. 직결 docs (provider 추가면 `docs/architecture/provider-contract.md`, 현재 sprint면
    `docs/sprints/SPRINT-N.md` 등)
@@ -53,8 +54,8 @@ codegraph 인덱스는 `codegraph sync`로 증분 동기(있다면) / `codegraph
 | 파일 | 역할 | 갱신 시점 |
 |------|------|----------|
 | `docs/adr/README.md` | ADR 목록·번호 색인 | 아키텍처 결정(축 규칙·세 질문)이 생길 때 — 그 밖의 결정은 설계 문서·PR 본문 |
-| `docs/resume.md` | 진척도 + "다음 한 작업" | 작업 마무리마다 |
-| `docs/journal.md` | 작업 로그 (역시간순 append) | 작업 끝낼 때마다 |
+| `docs/resume.md` | 진척도 + "다음 한 작업" | 접기 PR·소유자 우선순위 변경 때만 — PR마다 고치지 않는다(`tasks-rule.md` §9.3) |
+| `docs/journal.md` + `docs/journal.d/` | 작업 로그 (역시간순) | 작업 끝낼 때마다 **조각** `docs/journal.d/<브랜치>.md` — 정본은 접기 PR만(`tasks-rule.md` §9) |
 | `docs/tasks.md` | 백로그 — **진행/예정(`[ ]`)** + 상단 "진행 중인 작업 인덱스" | 작업 추가/시작 시 |
 | `docs/tasks-done.md` | 완료·아카이브(`[x]`) + 머지 history 표 (2026-06-09 분리) | 작업 완료/포기 시 + PR 머지 시 |
 | `docs/sprints/SPRINT-N.md` | Sprint별 진입/산출물/DoD | Sprint 진입/종료 PR마다 |
@@ -97,16 +98,16 @@ ADR 목록에서 빠진 번호도 다시 쓰지 않는다.
 - 옛 ADR의 상태를 `superseded by ADR-XXX`로 표시
 - **옛 ADR 본문은 지우지 않는다** — 결정 이력을 남긴다.
 
-## 4. journal.md 엔트리 형식
+## 4. journal 엔트리 형식
 
-역시간순으로 위에서 아래로 append. 가장 위가 가장 최근.
+PR은 `docs/journal.md`를 직접 고치지 않고 조각 `docs/journal.d/<브랜치의 / 를 - 로>.md`를 더한다. 접기 PR이
+머지 순서대로(가장 위가 가장 최근) 정본 상단에 접는다. 규칙은 `docs/tasks-rule.md` §9.
 
 ```markdown
-## 2026-05-25 14:30 (claude)
+## 2026-05-25 — 캐시 전략을 설계 문서에 기록 (claude)
 **작업**: 캐시 전략을 설계 문서에 기록
 **변경 파일**:
 - docs/architecture/performance.md §9 갱신
-- docs/resume.md 진척도 갱신
 **결정**: 라이브러리 in-memory 캐시 도입하지 않음, 호출자 책임
 **발견**: PinVi는 Redis를 이미 가지고 있어 외부 캐시는 자연스럽다
 **다음**: 코드 작성 단계 진입 전 사용자 확인 받기
@@ -115,6 +116,8 @@ ADR 목록에서 빠진 번호도 다시 쓰지 않는다.
 `작업/변경/결정/발견/다음` 5개 필드를 유지. 빈 필드는 생략 가능.
 
 ## 5. resume.md 형식
+
+PR마다 고치지 않는다 — 접기 PR(접힌 조각의 `다음`을 반영)과 소유자 우선순위 변경 때만(`docs/tasks-rule.md` §9.3).
 
 ```markdown
 # resume.md
@@ -147,14 +150,13 @@ task 문서(`tasks.md`/`tasks-done.md`) 작성·유지 규약은 [`docs/tasks-ru
 
 - [ ] 먼저 ADR 대상인지 `docs/adr/README.md`의 축 규칙·세 질문으로 확인한다 — 아니면 설계 문서에 쓴다
 - [ ] `docs/adr/README.md` ADR 목록에 행을 더하고 머리의 "다음 후보" 번호를 올린다
-- [ ] `docs/journal.md` 엔트리
-- [ ] `docs/resume.md` "다음 한 작업" 갱신
+- [ ] journal 조각(`docs/journal.d/`)
 
 ### 7.2 docs 신규/수정
 
 - [ ] 한국어 산문 (코드 식별자만 영문)
 - [ ] 관련 ADR 링크
-- [ ] `docs/journal.md` 엔트리
+- [ ] journal 조각(`docs/journal.d/`)
 
 ### 7.3 DTO 추가/변경 (코드 단계 진입 후)
 
@@ -167,7 +169,7 @@ task 문서(`tasks.md`/`tasks-done.md`) 작성·유지 규약은 [`docs/tasks-ru
 - [ ] `docs/architecture/data-model.md` 갱신 (DDL과 동기)
 - [ ] DB schema 변경 시 Alembic migration
 - [ ] 데이터 모델의 축이 바뀌면 ADR(`docs/adr/README.md`의 축 규칙·세 질문), 그 밖에는 설계 문서
-- [ ] journal + resume
+- [ ] journal 조각(`docs/journal.d/`)
 - [ ] OpenAPI export 재실행
 
 ### 7.4 raw SQL 추가/변경
@@ -176,7 +178,7 @@ task 문서(`tasks.md`/`tasks-done.md`) 작성·유지 규약은 [`docs/tasks-ru
 - [ ] `tests/integration/`에 EXPLAIN 검증 테스트 1개 이상
 - [ ] 인덱스 무효화 회피 확인
 - [ ] `docs/architecture/performance.md` 패턴/안티패턴 갱신 (필요 시)
-- [ ] journal + resume
+- [ ] journal 조각(`docs/journal.d/`)
 
 ### 7.5 provider 추가
 
@@ -189,7 +191,7 @@ task 문서(`tasks.md`/`tasks-done.md`) 작성·유지 규약은 [`docs/tasks-ru
 - [ ] `docs/external-apis.md`에 API 키 발급/호출 정책
 - [ ] 새 dataset_key·source_role은 ETL 설계 문서에 쓴다 — ADR은 축이 바뀔 때만(`docs/adr/README.md` 규약)
 - [ ] `pyproject.toml`의 provider extra에 git URL+sha 핀
-- [ ] journal + resume
+- [ ] journal 조각(`docs/journal.d/`)
 
 ## 7.5 PR 워크플로 (ADR-021, 필수)
 
@@ -217,8 +219,9 @@ git checkout -b feat/<topic>      # 또는 fix/, chore/, docs/, refactor/, adr/
   - `<scope>`: `dto` / `core` / `infra` / `providers/<name>` / `client` / `cli` /
     `docs` / `chore` / `category` / `debug-ui`
   - `<verb>`: `add` / `fix` / `refactor` / `move` / `remove` / `tighten` / `rename` / `document`
-- 작업 단위로 `docs/journal.md`, `docs/resume.md`, (필요 시) `docs/adr/README.md`,
-  `CHANGELOG.md` 갱신.
+- 작업 단위로 journal 조각 `docs/journal.d/<브랜치>.md`, (필요 시) `docs/adr/README.md`,
+  CHANGELOG 조각 `changelog.d/<브랜치>.md` 갱신. 정본 `journal.md`·`resume.md`·`CHANGELOG.md`는
+  docs 전용 접기 PR만 고친다(`docs/tasks-rule.md` §9).
 - 단위 테스트 + lint + mypy + lint-imports 통과 확인 (코드 작성 단계).
 
 ### 7.5.3 PR 작성
@@ -247,10 +250,9 @@ gh pr create --title "<scope>: <imperative summary (≤70자)>" --body "$(cat <<
 - [ ] (해당 시) OpenAPI export check
 
 ## 문서 (Docs)
-- [ ] docs/journal.md 엔트리
-- [ ] docs/resume.md 진척도 갱신
+- [ ] journal 조각 docs/journal.d/<브랜치>.md
 - [ ] 아키텍처 결정(docs/adr/README.md의 축 규칙·세 질문)이면 ADR 추가 + README 목록. 그 밖의 설계 결정은 설계 문서·PR 본문
-- [ ] 사용자 가시 변경 시 CHANGELOG.md
+- [ ] 사용자 가시 변경 시 CHANGELOG 조각 changelog.d/<브랜치>.md
 - [ ] DTO/스키마 변경 시 docs/{data-model,feature-model}.md
 - [ ] provider 추가 시 docs/<provider>-feature-etl.md
 
@@ -313,8 +315,7 @@ GitHub branch protection (운영자 수동 설정):
 3. 테스트 우선 작성 (`docs/test-strategy.md` §12 우선순위)
 4. 구현 (`pytest -q`/`ruff check`/`mypy --strict`/`lint-imports` 통과)
 5. 통합 테스트 + EXPLAIN 검증 (DB 닿는 경우)
-6. `docs/journal.md` + `docs/resume.md` 업데이트 (+ ADR/CHANGELOG/OpenAPI
-   해당 시)
+6. journal 조각 `docs/journal.d/<브랜치>.md` (+ ADR/`changelog.d/` 조각/OpenAPI 해당 시)
 
 ## 9. Linux/WSL 단일 실행 흐름
 
@@ -340,8 +341,8 @@ GitHub branch protection (운영자 수동 설정):
 
 ## 11. 다른 에이전트와의 핸드오프
 
-세션이 중단되거나 새 에이전트가 인수받을 때 `docs/journal.md`의 가장 최근
-엔트리가 핸드오프 노트 역할을 한다. 다음 단서를 모두 포함:
+세션이 중단되거나 새 에이전트가 인수받을 때 가장 최근 journal 엔트리(아직 접히지 않았으면
+`docs/journal.d/` 조각)가 핸드오프 노트 역할을 한다. 다음 단서를 모두 포함:
 
 - 무엇을 했는지
 - 무엇이 남았는지

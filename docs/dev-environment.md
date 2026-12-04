@@ -448,7 +448,7 @@ WSL 셸에서 pre-commit CLI가 보이는 상태로 다음을 한 번 실행한�
 pre-commit install
 ```
 
-hook은 staged `src/` 또는 `tests/` 계열 변경에 대해 `docs/journal.md` 갱신을 요구하고,
+hook은 staged `src/` 또는 `tests/` 계열 변경에 대해 journal 조각(`docs/journal.d/*.md`, `docs/tasks-rule.md` §9) 추가를 요구하고,
 Python 코드 변경 시 `ruff format --check`, `mypy --strict`, `lint-imports`를 실행한다.
 의도적으로 journal gate를 한 번 우회할 때만 다음처럼 명시한다.
 
@@ -670,7 +670,7 @@ PinVi가 주입한 settings(`KOR_TRAVEL_MAP_*`)에 따라 동작한다.
 1. ~/dev/kor-travel-map에서 작업
 2. 변경 → 단위 테스트 → ruff → mypy → lint-imports
 3. PostGIS 컨테이너 띄워 통합 테스트
-4. journal.md + resume.md 갱신
+4. journal 조각 `docs/journal.d/<브랜치>.md` 추가(resume.md는 PR마다 고치지 않는다 — `docs/tasks-rule.md` §9)
 5. 아키텍처 결정이면 ADR(`docs/adr/README.md` 규약), 그 밖의 설계 결정은 설계 문서
 6. git commit
 7. rsync 또는 git push (NTFS는 자동 sync 안 됨)

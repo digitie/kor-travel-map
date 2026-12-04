@@ -183,8 +183,9 @@ baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다
 ## 7. 작업 후 체크리스트
 
 정본 → `AGENTS.md` §작업 후 체크리스트 (`pytest -q`/`ruff`/`mypy --strict`/
-`lint-imports` + `docs/journal.md`·`docs/resume.md` + 해당 시 ADR/CHANGELOG/
-OpenAPI/frontend `npm` 게이트).
+`lint-imports` + journal 조각 `docs/journal.d/<브랜치>.md` + 해당 시 ADR/`changelog.d/` 조각/
+OpenAPI/frontend `npm` 게이트). `journal.md`·`resume.md`·`CHANGELOG.md`는 PR에서 직접 고치지 않는다
+(`docs/tasks-rule.md` §9 — docs 전용 접기 PR이 머지 순서대로 접는다).
 
 ## 8. 첫 5분 진입 프로토콜
 

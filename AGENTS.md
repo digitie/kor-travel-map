@@ -301,13 +301,16 @@ CLI `codegraph callers`/`impact`/`callees`. 신규 파일만 추가하고 기존
 - [ ] `ruff check .` / `mypy --strict` / `lint-imports` 통과
 - [ ] **GitHub Actions CI green 통과 후 머지** (ADR-038, 2026-05-27 재활성화) —
       `.github/workflows/{ci,lint,openapi}.yml` 모두 통과 + 1 review approval.
-- [ ] `docs/journal.md`에 작업 항목 추가 (역시간순 — 항상 **상단**)
-- [ ] `docs/resume.md`의 진척도 갱신 (항상 **상단**)
-      ↳ 두 문서는 2026-07-26 이후만 담는다. 과거 기록은 `docs/archive/`(읽기 전용)로 분리했으며
+- [ ] **journal 조각** `docs/journal.d/<브랜치의 / 를 - 로>.md` 추가 — `docs/journal.md`는 직접 고치지
+      않는다(첫 줄 `## YYYY-MM-DD — 제목`, 후속 단계는 `- 다음:` 줄). 조각은 docs 전용 접기 PR이
+      `scripts/assemble_fragments.py --apply`로 머지 순서대로 정본 상단에 접는다. 정본은 `docs/tasks-rule.md` §9.
+- [ ] `docs/resume.md`는 PR마다 고치지 않는다 — 접기 PR·소유자 우선순위 변경 때만(§9.3). 열린 후속 작업은
+      `docs/tasks.md`.
+      ↳ journal·resume는 2026-07-26 이후만 담는다. 과거 기록은 `docs/archive/`(읽기 전용)로 분리했으며
         분리 경계·파일명·크기 상한·재분리 규약은 `docs/tasks-rule.md` §8이 정본이다.
 - [ ] 아키텍처 결정(`docs/adr/README.md`의 축 규칙·세 질문에 드는 것)이면 ADR 추가. 그 밖의 설계
       결정은 설계 문서(`docs/architecture/`·`docs/etl/`)와 PR 본문에 쓴다
-- [ ] 사용자 가시 변경이면 `CHANGELOG.md` 갱신
+- [ ] 사용자 가시 변경이면 CHANGELOG 조각 `changelog.d/<같은 이름>.md` 추가(`CHANGELOG.md` 직접 편집 금지, §9)
 - [ ] DTO/스키마 변경이면 `packages/kor-travel-map-api/scripts/export_openapi.py` 재실행
        (디버그 API 라우터 노출 시점부터 적용)
 - [ ] CLI 명령 추가 시 mutex 필요 여부 확인 (ADR-039 — write/bulk/restore는
