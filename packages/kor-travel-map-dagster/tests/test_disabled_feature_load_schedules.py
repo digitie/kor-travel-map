@@ -19,6 +19,7 @@ from __future__ import annotations
 from dagster import DefaultScheduleStatus
 
 from kortravelmap.dagster.definitions import defs
+from kortravelmap.dagster.schedule_defaults import RUNNING_BY_DEFAULT_SCHEDULES
 from kortravelmap.dagster.schedules import (
     DISABLED_FEATURE_LOAD_SCHEDULES,
     FEATURE_LOAD_SCHEDULE_SPECS,
@@ -83,15 +84,16 @@ PROD_ENABLED_2026_11_24 = frozenset(
 )
 
 
-def test_prod_enabled_schedules_are_built_but_start_stopped() -> None:
-    """켠 결정은 instigator 상태에 있고, 코드는 그 schedule을 만들되 기본 STOPPED로 둔다.
+def test_prod_enabled_schedules_are_built_and_run_by_default() -> None:
+    """켠 결정은 코드에 있다 — schedule을 만들고 기본 RUNNING으로 둔다(``schedule_defaults``).
 
-    목록에 넣으면 schedule이 사라져 prod의 RUNNING 행이 unloadable instigator로 남고,
-    기본 RUNNING으로 바꾸면 새 환경(격리 live·standalone)에 배포만으로 돈다.
+    끈 목록에 넣으면 schedule이 사라져 prod의 RUNNING 행이 unloadable instigator로 남는다. 기본
+    STOPPED로 두면 n150 회전의 ``reset``이 이 schedule을 끈다.
     """
     by_name = {schedule.name: schedule for schedule in defs.schedules}
     assert not (PROD_ENABLED_2026_11_24 & DISABLED_FEATURE_LOAD_SCHEDULES)
     missing = sorted(PROD_ENABLED_2026_11_24 - set(by_name))
     assert not missing, "prod에서 켠 schedule이 정의에 없다: " + ", ".join(missing)
+    assert PROD_ENABLED_2026_11_24 <= RUNNING_BY_DEFAULT_SCHEDULES
     for name in sorted(PROD_ENABLED_2026_11_24):
-        assert by_name[name].default_status == DefaultScheduleStatus.STOPPED, name
+        assert by_name[name].default_status == DefaultScheduleStatus.RUNNING, name

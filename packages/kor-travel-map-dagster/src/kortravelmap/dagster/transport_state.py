@@ -8,8 +8,8 @@
 - **기존 PG transport 적재는 그대로다**(ADR-114 결정 7). 이 job은 PG를 읽지도 쓰지도 않는다 —
   ``kor_travel_map_client`` 같은 Map resource를 요구하지 않는다.
 - geo를 부르지 않는다. 행정 코드는 transport export가 실어 줄 때까지 비어 있다(결정 6).
-- schedule은 **기본 STOPPED**다. Valkey가 배포된 뒤 Dagster UI(Schedules)나 ``dagster schedule
-  start <이름>``으로 켠다. 첫 교체 전에는 REST가 503 ``TRANSPORT_STATE_NOT_LOADED``다.
+- schedule은 **기본 RUNNING**이다(``schedule_defaults``, 2026-12-04 — Valkey 배포·prod 활성 완료).
+  Valkey가 없는 환경에서는 stop한다. 첫 교체 전에는 REST가 503 ``TRANSPORT_STATE_NOT_LOADED``다.
 - 실패 분류(2026-11-24 개정·소유자 결정 "나이 기준 혼합", ``upstream_signal``이 정본): transport
   503(code 없음·모르는 code, ``EXPORT_SOURCE_NOT_CURRENT``·``EXPORT_NO_HISTORY``·
   ``EXPORT_INCIDENTS_NOT_CURRENT``·``EXPORT_EMPTY_SET``, 대기 상한을 넘는 경합
@@ -89,7 +89,6 @@ from pydantic import ValidationError
 
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
-    DefaultScheduleStatus,
     DefaultSensorStatus,
     Failure,
     Field,
@@ -116,6 +115,7 @@ from .provider_fetchers import (
 from .quota_exhaustion import raise_terminal_if_transport_unrecoverable
 from .run_failure_detail import failure_detail_text, run_failure_detail
 from .run_priority import run_priority_tags
+from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 from .transport_http_metrics import observing_transport_http, transport_http_metadata
@@ -974,13 +974,13 @@ TRANSPORT_STATE_SCHEDULES: Final[tuple[ScheduleDefinition, ...]] = tuple(
         job=job_definition,
         cron_schedule=cron_for_schedule(spec.schedule_name, spec.cron_schedule),
         execution_timezone=KST_TIMEZONE,
-        default_status=DefaultScheduleStatus.STOPPED,
+        default_status=default_schedule_status(spec.schedule_name),
         tags={**TRANSPORT_STATE_JOB_TAGS, MAX_RUNTIME_SECONDS_TAG: str(spec.max_runtime_seconds)},
-        description=f"{spec.description} Valkey 배포 전까지 STOPPED.",
+        description=spec.description,
     )
     for spec, job_definition in zip(TRANSPORT_STATE_SPECS, TRANSPORT_STATE_JOBS, strict=True)
 )
-"""상태 적재 schedule. 운영 enable 전까지 STOPPED(ADR-114 D7)."""
+"""상태 적재 schedule. 기본 RUNNING(``schedule_defaults``), ADR-114 D7 enable 완료."""
 
 
 def report_transport_state_failure(context: Any, notifier: object) -> str:

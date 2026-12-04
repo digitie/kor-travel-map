@@ -1,3 +1,10 @@
+## 2026-12-04 — schedule 기본 상태 코드 정본화·회전 reset(T-DAGSTER-FREEZE-ROTATION-RESET, 브랜치 `feat/schedule-default-running`)
+
+- prod에서 켠 schedule 48개를 `schedule_defaults.RUNNING_BY_DEFAULT_SCHEDULES`로 기본 RUNNING. `dagster-freeze.py` unfreeze는
+  코드 기본 RUNNING → `reset`, 기본 STOPPED인 예외만 `start` + `override` 줄. journal 같은 날.
+- 다음: 배포 뒤 n150 `dagster-freeze.py status`로 override가 continuation sensor뿐인지 확인 → 소유자가 회전 스크립트를
+  이 도구로 전환. MOIS continuation sensor 유지 여부는 소유자 결정.
+
 ## 2026-12-04 — 공개 키 0행은 의도된 상태로 문서화(브랜치 `docs/public-keys-service-token-only`)
 
 - 소유자 결정: prod 공개 read는 당분간 service token뿐, 공개 키는 외부 소비자가 생길 때 발급. 0행 ⇒ 공개 키 401은 ADR-060 fail-closed.

@@ -34,7 +34,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
-    DefaultScheduleStatus,
     OpExecutionContext,
     RetryPolicy,
     ScheduleDefinition,
@@ -43,6 +42,7 @@ from dagster import (
 )
 
 from .run_priority import run_priority_tags
+from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 
@@ -222,11 +222,11 @@ FILE_REGISTRY_SCAN_SCHEDULES: Final = [
             "0 */6 * * *",
         ),
         execution_timezone=KST_TIMEZONE,
-        default_status=DefaultScheduleStatus.STOPPED,
+        default_status=default_schedule_status("managed_file_scan_six_hourly_schedule"),
         tags=FILE_REGISTRY_SCAN_JOB_TAGS,
         description="파일 registry scan을 6시간 주기로 실행한다.",
     )
 ]
-"""managed file scan schedule 목록. 운영 enable 전까지 STOPPED."""
+"""managed file scan schedule 목록. 기본 RUNNING(``schedule_defaults``)."""
 
 FILE_REGISTRY_SCAN_JOBS: Final = [managed_file_scan_job]

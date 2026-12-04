@@ -52,10 +52,14 @@ freeze
 
 unfreeze
   스냅샷이 RUNNING으로 적은 instigator만 되살린다(run-status sensor → 나머지 sensor → schedule).
-  스냅샷 당시 저장 상태가 없던(코드 기본값 그대로이던) 것은 ``reset``으로, 나머지는 ``start``로 —
-  코드 기본값을 나중에 바꿔도 저장된 RUNNING 행이 그것을 덮지 않게. 스냅샷이 STOPPED로 적은 것
-  (예: MOIS continuation sensor)은 그대로 둔다. 스냅샷 없이는 거부한다. 지금 정의에 없는 이름은
-  ``missing``으로 알리고 1로 끝난다(``--accept-missing``이면 알리고 진행). 성공하면 스냅샷을
+  **지금(회전 뒤) 코드 기본값이 RUNNING인 것은 ``reset``**(저장 행을 지워 코드 기본값으로 — 코드가
+  정본이다, ``packages/kor-travel-map-dagster/.../schedule_defaults.py``), **코드 기본값이
+  STOPPED인데 스냅샷이 RUNNING으로 적은 것만 ``start``**(운영자가 일부러 켠 override — 예: 캠페인
+  동안의 MOIS continuation sensor)다. ``start``로 되살린 것은 ``override`` 줄로 알린다 — 계속
+  돌려야 하면 코드 기본값으로 옮길 drift다. 스냅샷이 STOPPED로 적은 것은 그대로 둔다(코드 기본값이
+  RUNNING이어도 — 운영자가 일부러 멈춘 override, ``override`` 줄로 알린다). 스냅샷 없이는
+  거부한다. 지금 정의에 없는 이름은 ``missing``으로 알리고 1로 끝난다(``--accept-missing``이면
+  알리고 진행). 성공하면 스냅샷을
   ``<FILE>.restored-<UTC>``로 옮긴다. ``--max-age-hours``(기본 48)보다 오래된 스냅샷은 거부한다.
   창 안에 놓친 cron tick은 Dagster가 따라잡지 않는다. Valkey 상태 schedule은 기본 freeze가 멈추지
   않으므로 대개 할 일이 없다 — ``--include-state``나 이 예외 이전 판이 멈춘 스냅샷이면(스냅샷
@@ -501,10 +505,15 @@ def stop(gql: Gql, item: Instigator) -> None:
         _ok(result, "stopSensor", "StopSensorMutationResult")
 
 
-def restore(gql: Gql, target: Target, item: Instigator, recorded: dict[str, Any]) -> str:
-    """스냅샷의 RUNNING을 되살린다. 저장 상태가 없던 기본 RUNNING은 reset, 나머지는 start."""
+def restore(gql: Gql, target: Target, item: Instigator) -> str:
+    """스냅샷의 RUNNING을 되살린다. 지금 코드 기본값이 RUNNING이면 reset, 아니면 start(override).
 
-    reset = (not recorded.get("stored", True)) and recorded.get("default_status") == "RUNNING"
+    기본값은 회전 뒤 지금 정의의 값(``item``)을 본다 — 스냅샷 뒤 배포가 기본값을 RUNNING으로
+    옮겼으면 저장 행을 남기지 않고 코드 기본값으로 수렴해야 한다. start는 저장된 RUNNING 행을
+    남긴다.
+    """
+
+    reset = item.default_status == "RUNNING"
     if item.kind == "schedule":
         selector = dict(target.repository_selector(), scheduleName=item.name)
         if reset:
@@ -643,6 +652,10 @@ def cmd_status(gql: Gql, target: Target, snapshot: Path | None) -> int:
         extra = f" [{item.sensor_type}]" if item.sensor_type else ""
         extra += " [Valkey 상태 — freeze 대상 아님]" if item.is_state else ""
         print(f"  {item.status:<8} {item.key}{extra}")
+    drift = _override_lines(items, ())
+    print(f"overrides (지금 상태 != 코드 기본값)={len(drift)}")
+    for line in drift:
+        print(line)
     print(_runs_line(active_runs(gql, target)))
     if snapshot is not None and _absolute(snapshot).exists():
         recorded = read_snapshot(snapshot, target)
@@ -823,7 +836,7 @@ def cmd_freeze(
         if orphaned and not dry_run and writer_runs(gql, target, keep_state=keep_state):
             # 앞선 시도가 run-status sensor를 멈춘 뒤 run이 생겼다 — 관찰부터 되살린다.
             for item in orphaned:
-                restore(gql, target, item, recorded.entries[item.key])
+                restore(gql, target, item)
                 print(f"  restored {item.key} (run이 있는데 run-status sensor가 꺼져 있었다)")
             items = list_instigators(gql, target)
     else:
@@ -909,10 +922,9 @@ def cmd_freeze(
     if runs:
         # 멈추기 직전에 낸 run — 관찰할 sensor를 되살린다.
         print(f"  run appeared while stopping run-status sensors: {_runs_line(runs)}")
-        recorded = read_snapshot(snapshot, target)
         for item in observers:
             if item.key not in failed:
-                restore(gql, target, item, recorded.entries.get(item.key, {}))
+                restore(gql, target, item)
                 print(f"  restored {item.key}")
         print("FREEZE_INCOMPLETE — --resume으로 다시 돌려라.")
         return EXIT_INCOMPLETE
@@ -957,6 +969,22 @@ def _instigators_once_loaded(
                 raise
             print(f"  waiting for code location to load ({exc}) — {int(left)}s left")
             sleep(min(LOCATION_POLL_SECONDS, left))
+
+
+def _override_lines(items: dict[str, Instigator], started: Sequence[str]) -> list[str]:
+    """코드 기본값과 다른 상태로 남은 instigator — 일부러 둔 예외가 아니면 코드로 옮길 drift다."""
+
+    lines = []
+    for key in sorted(items):
+        item = items[key]
+        if item.default_status is None or item.status == item.default_status:
+            continue
+        how = "이번에 start로 되살림" if key in started else "저장된 상태"
+        lines.append(
+            f"  override {key}: now={item.status} code_default={item.default_status} ({how})"
+            " — 계속 이 상태여야 하면 코드 기본값으로 옮긴다"
+        )
+    return lines
 
 
 def cmd_unfreeze(
@@ -1007,13 +1035,17 @@ def cmd_unfreeze(
         print(f"  note: 스냅샷이 RUNNING으로 적지 않았는데 지금 RUNNING — 건드리지 않는다: {key}")
 
     failed: list[str] = []
+    overrides: list[str] = []
     for item in to_start:
         if dry_run:
-            print(f"  would restore {item.key}")
+            how = "reset" if item.default_status == "RUNNING" else "start (override)"
+            print(f"  would {how} {item.key}")
             continue
         try:
-            how = restore(gql, target, item, recorded.entries[item.key])
+            how = restore(gql, target, item)
             print(f"  {how} {item.key}")
+            if how == "started":
+                overrides.append(item.key)
         except FreezeError as exc:
             print(f"  ERROR restore {item.key}: {exc}")
             failed.append(item.key)
@@ -1026,6 +1058,8 @@ def cmd_unfreeze(
         key for key in want_running if key in after and after[key].status != "RUNNING"
     )
     print(f"after: {_summary(after)}")
+    for line in _override_lines(after, overrides):
+        print(line)
     print(
         "note: 창 동안(taken_at 이후) 놓친 cron tick은 Dagster가 따라잡지 않는다 — "
         "월간·주간 schedule의 tick이 창 안에 있었으면 수동 실행을 검토하라."

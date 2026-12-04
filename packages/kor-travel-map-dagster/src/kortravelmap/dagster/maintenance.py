@@ -24,7 +24,6 @@ from dagster import (
     Array,
     Backoff,
     Bool,
-    DefaultScheduleStatus,
     Failure,
     Field,
     Int,
@@ -38,6 +37,7 @@ from dagster import (
 )
 
 from .run_priority import run_priority_tags, step_priority_tags
+from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
 from .schedules import KST_TIMEZONE
 
@@ -1264,8 +1264,9 @@ CONSISTENCY_DEDUP_REFRESH_SCHEDULES: Final = [
         # #1468: 기본 RUNNING. 이 job은 provider 적재가 아니라 큐(`feature_update_request_queue_
         # sensor`)가 대신 돌려 주지 않는다 — 이 시계가 꺼져 있으면 dedup 후보는 아무도 갱신하지
         # 않는다(2026-11 prod: 큐 367건이 11-06 이후 그대로). 기본값은 저장된 인스턴스 상태가
-        # 없을 때만 적용되므로, UI에서 한 번 멈춘 적이 있으면 배포 뒤 직접 start해야 한다.
-        default_status=DefaultScheduleStatus.RUNNING,
+        # 없을 때만 적용되므로, UI에서 한 번 멈춘 적이 있으면 배포 뒤 reset해야 한다.
+        # 기본 상태의 정본은 ``schedule_defaults.RUNNING_BY_DEFAULT_SCHEDULES``다.
+        default_status=default_schedule_status("consistency_dedup_refresh_daily_schedule"),
         tags=CONSISTENCY_DEDUP_REFRESH_JOB_TAGS,
         description=(
             "dedup 후보 큐·consistency report 갱신과 notice/finding 보존 정리를 "
@@ -1284,15 +1285,15 @@ CACHE_TARGET_SNAPSHOT_GC_SCHEDULES: Final = [
             "15 * * * *",
         ),
         execution_timezone=KST_TIMEZONE,
-        default_status=DefaultScheduleStatus.STOPPED,
+        default_status=default_schedule_status("cache_target_snapshot_gc_hourly_schedule"),
         tags=CACHE_TARGET_SNAPSHOT_GC_JOB_TAGS,
         description=(
             "만료 cache-target snapshot backlog를 매시 15분에 최대 200만 item 용량으로 "
-            "정리하고 referenced 보존 추세를 경보한다. 운영 enable 전까지 STOPPED."
+            "정리하고 referenced 보존 추세를 경보한다."
         ),
     )
 ]
-"""cache-target snapshot GC hourly schedule. 운영 enable 전까지 STOPPED."""
+"""cache-target snapshot GC hourly schedule. 기본 RUNNING(``schedule_defaults``)."""
 
 MAINTENANCE_JOBS: Final = [
     consistency_dedup_refresh_job,
