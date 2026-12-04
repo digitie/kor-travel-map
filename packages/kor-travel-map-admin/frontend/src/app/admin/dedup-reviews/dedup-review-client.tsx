@@ -134,6 +134,7 @@ const MATCH_RULE_LABELS: Record<string, string> = {
   score: "점수",
   same_name: "같은 이름",
   score_or_same_name: "점수 또는 같은 이름",
+  score_or_proximity: "점수·같은 이름 또는 같은 범주 근접",
   route_overlap: "선형 겹침",
 };
 

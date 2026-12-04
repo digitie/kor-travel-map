@@ -76,7 +76,9 @@ DedupEligibilityFilter = Literal[
     "eligible", "below_threshold", "auto_merge_band_excluded", "feature_ineligible", "unjudged"
 ]
 """목록 필터 값 — ``unjudged``는 판정 안 한 행(``eligibility`` null)이다."""
-DedupMatchRule = Literal["score", "same_name", "score_or_same_name", "route_overlap"]
+DedupMatchRule = Literal[
+    "score", "same_name", "score_or_same_name", "score_or_proximity", "route_overlap"
+]
 """후보를 올린 진입 규칙(``core.dedup.DedupRuleName``)."""
 
 _SCORED_AT_DESCRIPTION = (
