@@ -1508,15 +1508,21 @@ class AsyncKorTravelMapClient:
         run_id: str,
         message: str,
         detail: Mapping[str, Any] | None = None,
+        run_status: str = "FAILURE",
     ) -> bool:
-        """Dagster job 실패를 ``dagster.run_failed`` 운영 로그로 남긴다(run당 한 번).
+        """Dagster job 실패·취소를 ``dagster.run_failed``/``run_canceled`` 운영 로그로(run당 한 번).
 
         이미 그 run의 행이 있으면 ``False``.
         """
         async with self._session_factory() as session, session.begin():
             await apply_transaction_limits(session)
             return await repo_record_dagster_run_failure(
-                session, job_name=job_name, run_id=run_id, message=message, detail=detail
+                session,
+                job_name=job_name,
+                run_id=run_id,
+                message=message,
+                detail=detail,
+                run_status=run_status,
             )
 
     async def list_feature_operation_memberships(

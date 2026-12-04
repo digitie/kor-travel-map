@@ -154,6 +154,27 @@ async def test_dagster_run_failure_is_one_error_row_per_run(
     assert row.detail["loss_guard_refused"] == ["mcst_world_restaurants_csv"]
     found = await list_system_logs(migrated_session, q=DAGSTER_RUN_FAILED_EVENT)
     assert row.system_log_id in {item.system_log_id for item in found.items}
+    assert row.detail["run_status"] == "FAILURE"
+    # 취소 run은 다른 event로 — 같은 run이면 실패·취소 어느 쪽이든 한 행이다.
+    assert await record_dagster_run_failure(
+        migrated_session,
+        job_name="feature_place_mcst_culture_job",
+        run_id="run-alert-2",
+        message="MCST job canceled",
+        run_status="CANCELED",
+    )
+    assert not await record_dagster_run_failure(
+        migrated_session,
+        job_name="feature_place_mcst_culture_job",
+        run_id="run-alert-2",
+        message="MCST job failed",
+    )
+    canceled = await list_system_logs(migrated_session, q="dagster.run_canceled")
+    assert [item.detail["run_id"] for item in canceled.items] == ["run-alert-2"]
+    with pytest.raises(ValueError, match="run_status"):
+        await record_dagster_run_failure(
+            migrated_session, job_name="j", run_id="r", message="m", run_status="SUCCESS"
+        )
 
 
 async def test_record_and_list_api_call_logs_cursor_and_min_status(
