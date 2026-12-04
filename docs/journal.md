@@ -1,3 +1,13 @@
+## 2026-12-04 — 해수욕장 이름 갈리는 쌍을 같은 범주·반경 규칙으로 검토 큐에(브랜치 `feat/beach-dedup-proximity`)
+
+- `T-BEACH-MERGE-OWNERSHIP` 넷째 항목(ADR-129 결정 4 후속) — 소유자 결정: "경포해수욕장" ↔ "경포해변"처럼 이름 점수로
+  문턱 밑인 짝을 이름에 기대지 않고 검토 큐에 올린다(자동 병합 없음). dedup 진입 규칙 `score_or_proximity`(같은 범주 묶음 +
+  반경 안 → `manual_review:proximity=<m>m`, 점수 불변), 재채점도 같은 규칙. 큐 CHECK에 값 추가(alembic
+  `469_dedup_proximity_rule`, NOT VALID → VALIDATE). 관리자 `match_rule` enum 추가(admin OpenAPI·types·contracts 지문).
+- 반경 500 m — prod 읽기 전용 실측(SELECT만, io-guard 통과): 해양수산부 271건의 최근접 TourAPI 해수욕장 300 m 안 215 ·
+  500 m 안 234 · 1 km 안 249, 서로 다른 지정 해수욕장끼리 최근접 354 m. 자세히 `docs/etl/mof-beach-visitor-info.md`.
+- 번호: #1617(`469_category_rep_priority`)과 겹친다 — 나중에 머지하는 쪽이 470으로 민다.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가

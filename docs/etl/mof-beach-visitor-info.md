@@ -113,6 +113,16 @@ beachKnd(특징), linkAddr(관련사이트), linkNm(관련사이트 이름), bea
    - dedup 효과(162 m 기준): "원천명+해수욕장" 짝 122건은 0.584 → 0.664로 검토 큐에 든다. **"원천명+해변" 짝 57건은
      오히려 떨어진다**("경포"↔"경포해변" 0.604 → "경포해수욕장"↔"경포해변" 0.585 — 둘 다 임계값 밑). 이 57건은 접미 전후
      모두 큐에 들지 않으므로 잃는 것은 없지만, 짝 찾기를 이름에 기대지 않는 규칙(같은 범주·반경)은 후속이다.
+   - **후속 결정(2026-12-04 소유자, `T-BEACH-MERGE-OWNERSHIP` 넷째 항목): 같은 범주·반경 규칙으로 검토 큐에 올린다
+     (자동 병합 없음).** dedup 진입 규칙 `score_or_proximity`(`core.dedup`) — `score_or_same_name`에 더해, 범주 묶음이
+     같고(`category_similarity` 1.0) 반경 안이면 이름과 무관하게 `manual_review`(`decision_reason =
+     manual_review:proximity=<m>m`). 점수는 바꾸지 않는다(F7·자동 병합 밴드 그대로). TourAPI 해수욕장(`01050100`) ↔
+     해양수산부 쌍(`DEFAULT_DEDUP_SCOPE_PAIRS`)에 반경 **500 m**로 건다. 근거(prod 2026-12-04 읽기 전용): 해양수산부
+     271건의 최근접 TourAPI 해수욕장이 100 m 안 137·300 m 안 215·500 m 안 234·1 km 안 249건, 서로 다른 지정
+     해수욕장끼리 최근접 354 m(500 m 안 4쌍) — 500 m에서 TourAPI 후보가 둘 이상인 해양수산부 17건(300 m 6, 1 km 66).
+     지금 큐의 해수욕장 점수 쌍 pending 189건 중 500 m 밖은 12건(6건은 3 km 밖 동명)이고, 그 행은 재채점이 자기
+     규칙으로 유지한다. 검토 큐에 올릴 뿐이라 재현율 쪽(500 m)을 골랐다. DB는 alembic `469_dedup_proximity_rule`
+     (큐 진입 규칙 CHECK에 값 추가).
 5. **공개 해수욕장 view 우선순위: 평면 detail 값 → `visitor_info.beach` → 대표 원천 원문.** 평면 값
    (`facility_info.beach_kind`·`beach_width_m`·`beach_length_m`, `phones[0]`)은 운영자 override가 쓰는 자리라 먼저다 —
    `visitor_info`는 원천 소유라 override 대상이 아니므로(ADR-126 개정) 원천 묶음을 앞에 두면 운영자 수정이 가려진다.

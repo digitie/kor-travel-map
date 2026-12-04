@@ -8989,7 +8989,7 @@ export interface components {
              * Match Rule
              * @description 후보를 올린 진입 규칙. null = 규칙 기록 전 행(refresh가 다시 내보내면 채워진다).
              */
-            match_rule?: ("score" | "same_name" | "score_or_same_name" | "route_overlap") | null;
+            match_rule?: ("score" | "same_name" | "score_or_same_name" | "score_or_proximity" | "route_overlap") | null;
             /**
              * Max Distance M
              * @description 진입 규칙의 반경(m). null = 반경 없음 또는 규칙 기록 전.

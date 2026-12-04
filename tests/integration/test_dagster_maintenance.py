@@ -316,6 +316,7 @@ async def _seed_feature_with_source(
 _BOOKSTORE_CAT = "02020000"
 _ATTRACTION_CAT = "01040000"
 _CAMP_CAT = "03060000"
+_BEACH_CAT = "01050100"
 _SEOUL = "POINT(127.0285 37.5240)"
 _BUSAN = "POINT(129.0756 35.1796)"
 #: 서울 지점에서 북쪽으로 약 438 m(위도 0.00394°) — 달궁2야영장 이동량 규모(리뷰 D2 시나리오).
@@ -470,6 +471,16 @@ async def _seed_stale_rescore_fixture(engine: AsyncEngine) -> dict[str, str]:
         decision_reason="manual_review:same_name",
         match_rule="same_name", max_distance_m=1000.0, include_auto_merge=True,
     )
+    # 4b. 근접 규칙 행(ADR-129 결정 4 후속): 이름이 갈려도(점수 문턱 밑) 같은 범주·반경 안이면 적격.
+    a, b = await _pair(
+        engine, "rs-proximity", name_a="경포해수욕장", name_b="경포해변",
+        category_a=_BEACH_CAT, category_b=_BEACH_CAT, coord_b=_SEOUL_600M,
+    )
+    rows["proximity"] = await _seed_review(
+        engine, label_a=a, label_b=b, total_score=60.0,
+        decision_reason="manual_review:proximity=600m",
+        match_rule="score_or_proximity", max_distance_m=1000.0, include_auto_merge=True,
+    )
     # 5. 자동 병합 밴드를 빼는 scope(include_auto_merge=False)인데 지금 자동 병합 밴드 → 미달이
     #    아니라 "자동 병합 점수대"(강한 중복 — 거절로 오도하지 않는다, #1591 N3).
     a, b = await _pair(engine, "rs-band", name_a="책봄")
@@ -590,7 +601,7 @@ async def test_refresh_then_rescore_reapplies_each_rows_admission_rule(
     assert result.updated == expected_examined
     assert result.batches == -(-expected_examined // 3)
     assert dict(result.by_eligibility) == {
-        "eligible": 2,  # bookcafe·name_in
+        "eligible": 3,  # bookcafe·name_in·proximity
         "below_threshold": 4,  # far·radius·name_out·legacy_out
         "auto_merge_band_excluded": 1,  # band
         "feature_ineligible": 2,  # retired·no_coord
@@ -624,6 +635,11 @@ async def test_refresh_then_rescore_reapplies_each_rows_admission_rule(
         "manual_review:same_name",
     )
     assert after[stale["name_out"]]["eligibility"] == "below_threshold"
+    proximity = after[stale["proximity"]]
+    assert proximity["total"] < 65.0
+    assert proximity["eligibility"] == "eligible"
+    assert proximity["decision_reason"].startswith("manual_review:proximity=")
+    assert proximity["match_rule"] == "score_or_proximity"
     band = after[stale["band"]]
     assert band["total"] >= 85.0
     assert band["eligibility"] == "auto_merge_band_excluded"

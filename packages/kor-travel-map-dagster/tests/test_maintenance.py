@@ -1409,7 +1409,9 @@ def test_existing_pairs_keep_their_call_shape() -> None:
     # 2026-11-29 4 → 8: 도시공원·체험마을 표준데이터 쌍 넷(300 m, ADR-132).
     # 2026-11-30 8 → 15: 캠핑장 0306 쌍 7개(TourAPI 레포츠 3·고캠핑 4)에 반경 300 m
     # (ADR-130 결정 12).
-    assert sum(1 for options in client.pair_options if options) == 15
+    # 2026-12-04 15 → 16: TourAPI 해수욕장 ↔ 해양수산부에 500 m score_or_proximity
+    # (ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP).
+    assert sum(1 for options in client.pair_options if options) == 16
 
 
 def test_default_trail_rule_uses_route_overlap_with_knps_authoritative() -> None:

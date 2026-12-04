@@ -14433,6 +14433,7 @@
                   "score",
                   "same_name",
                   "score_or_same_name",
+                  "score_or_proximity",
                   "route_overlap"
                 ],
                 "type": "string"
