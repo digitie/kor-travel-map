@@ -18,7 +18,9 @@ apply 모드 행 처리 순서(§6.2):
 
 source record·entity·head는 모든 상태에서 갱신한다. 새로 link를 걸 때 그 entity의 다른
 ``enrichment`` link는 지운다(entity당 link ≤ 1). snapshot에 없는 entity의 ``enrichment`` link와
-판정은 지운다 — MCST가 primary인 Feature의 부재 처리는 현행과 같다(퇴역하지 않음).
+판정은 지운다 — MCST가 primary인 Feature의 부재 처리는 현행과 같다(퇴역하지 않음). 빈
+snapshot이나 급감 snapshot은 지우지 않고 거부한다(:func:`_loss_refusal`,
+T-F1-THEME-EMPTY-SNAPSHOT) — 운영자가 run tag로 그 run 한 번만 넘긴다.
 
 dry_run 모드는 같은 판정을 계산해 개수만 보고하고 현행 ``load_bundles``로 적재한다.
 """
@@ -26,6 +28,7 @@ dry_run 모드는 같은 판정을 계산해 개수만 보고하고 현행 ``loa
 from __future__ import annotations
 
 import json
+import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -80,6 +83,8 @@ AttachState = Literal[
 ]
 
 _MAX_REDIRECT_HOPS: Final[int] = 8
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,20 +260,65 @@ SELECT count(*) AS existing,
 """
 ).bindparams(bindparam("entity_ids", type_=ARRAY(Text)))
 
-#: 한 번에 지울 수 있는 enrichment link 비율 상한. 빈 파일·잘린 파일이 dataset의 속성을 통째로
+#: 한 번에 지울 수 있는 enrichment link·판정 비율 상한. 빈 파일·잘린 파일이 dataset의 속성을 통째로
 #: 지우는 것을 막는다(MCST asset은 0행 수집을 권위 있는 빈 snapshot으로 본다).
 _MAX_ABSENT_RATIO: Final[float] = 0.5
 _MIN_GUARDED_LINKS: Final[int] = 20
 
+_COUNT_DECISIONS_SQL = text(
+    """
+SELECT count(*) AS existing,
+       count(*) FILTER (WHERE NOT (natural_key = ANY(CAST(:natural_keys AS text[])))) AS absent
+  FROM provider_sync.theme_attach_decisions
+ WHERE provider_dataset_id = :provider_dataset_id
+"""
+).bindparams(bindparam("natural_keys", type_=ARRAY(Text)))
+
 
 class ThemeAttachLossGuardError(RuntimeError):
-    """snapshot 부재로 지울 enrichment link가 너무 많다 — 적재하지 않는다."""
+    """snapshot 부재로 지울 enrichment link·판정이 너무 많다 — 적재하지 않는다.
+
+    run tag ``kor_travel_map.allow_snapshot_shrink=true``(``allow_snapshot_loss``)로 그 run
+    한 번만 넘긴다 — 원천이 진짜로 비었거나 줄었을 때만.
+    """
 
 
 def _loses_too_much(*, existing: int, absent: int, observed: int) -> bool:
+    """link·판정 공통: 빼려는 수가 하한 이상이고 빈 snapshot이거나 절반 넘게 빠지면 거부."""
     if absent < _MIN_GUARDED_LINKS:
         return False
     return observed == 0 or absent > existing * _MAX_ABSENT_RATIO
+
+
+def _loss_refusal(
+    *,
+    observed: int,
+    links: tuple[int, int],
+    decisions: tuple[int, int],
+) -> str | None:
+    """apply가 snapshot 부재로 지우려는 양이 수집 이상으로 보이면 사유(받아들이면 ``None``).
+
+    - **빈 snapshot**(관측 0행)은 지울 link·판정이 하나라도 있으면 개수와 무관하게 거부한다.
+      판정이 전부 지워지면 F1의 MCST 면제 경계(그 dataset 판정의 최신 ``decided_at``)가
+      ``-infinity``가 되어 옛 ambiguous·unresolved·부재 entity가 F1 ERROR로 돌아오고 batch
+      게이트를 막는다(T-F1-THEME-EMPTY-SNAPSHOT, #1591 리뷰 N2). 종전 link 가드는 link 20개
+      미만 dataset에서 이를 보지 않았다.
+    - 비지 않은 snapshot은 link·판정 각각 :func:`_loses_too_much`(20개 이상·절반 초과)로 본다.
+    """
+    existing_links, absent_links = links
+    existing_decisions, absent_decisions = decisions
+    if observed == 0 and (absent_links or absent_decisions):
+        return (
+            f"빈 snapshot이 enrichment link {absent_links}개·판정 {absent_decisions}개를 "
+            "전부 지우려 한다"
+        )
+    if _loses_too_much(existing=existing_links, absent=absent_links, observed=observed):
+        return f"snapshot이 enrichment link {existing_links}개 중 {absent_links}개를 지우려 한다"
+    if _loses_too_much(
+        existing=existing_decisions, absent=absent_decisions, observed=observed
+    ):
+        return f"snapshot이 판정 {existing_decisions}개 중 {absent_decisions}개를 지우려 한다"
+    return None
 
 
 _DELETE_ABSENT_ENRICHMENT_SQL = text(
@@ -292,16 +342,30 @@ RETURNING natural_key
 """
 ).bindparams(bindparam("natural_keys", type_=ARRAY(Text)))
 
+#: ``decided_at``은 F1 MCST 면제의 경계다 — F1은 그 dataset 판정의 최신 ``decided_at``과
+#: ``source_entities.last_seen_at``을 비교한다. ``last_seen_at``은 적재 관측 시각
+#: (``source_records.imported_at`` = **앱 시계**)이고 ``now()``는 DB 시계(transaction 시작)라,
+#: 앱 시계가 DB보다 앞서면 방금 이 apply가 본 entity가 "판정 뒤 관측"으로 보여 면제를 잃는다.
+#: 그래서 경계를 ``GREATEST(now(), 이 snapshot entity의 최대 last_seen_at)``으로 잡는다 — 같은
+#: transaction에서 entity upsert가 끝난 뒤라 이 apply의 관측이 모두 경계 안에 든다
+#: (T-F1-THEME-EMPTY-SNAPSHOT 둘째 조문).
 _UPSERT_DECISIONS_SQL = text(
     """
+WITH boundary AS (
+    SELECT GREATEST(now(), COALESCE(max(se.last_seen_at), now())) AS decided_at
+      FROM provider_sync.source_entities AS se
+     WHERE se.provider_dataset_id = CAST(:provider_dataset_id AS bigint)
+       AND se.source_entity_id = ANY(CAST(:entity_ids AS text[]))
+)
 INSERT INTO provider_sync.theme_attach_decisions (
     provider_dataset_id, natural_key, state, target_feature_id, rule_version, evidence,
     decided_at
 )
 SELECT CAST(:provider_dataset_id AS bigint), d.natural_key, d.state,
-       CAST(d.target_feature_id AS uuid), :rule_version, d.evidence, now()
+       CAST(d.target_feature_id AS uuid), :rule_version, d.evidence, boundary.decided_at
   FROM jsonb_to_recordset(CAST(:rows AS jsonb))
        AS d(natural_key text, state text, target_feature_id text, evidence jsonb)
+ CROSS JOIN boundary
 ON CONFLICT (provider_dataset_id, natural_key) DO UPDATE SET
     state = EXCLUDED.state,
     target_feature_id = EXCLUDED.target_feature_id,
@@ -309,7 +373,7 @@ ON CONFLICT (provider_dataset_id, natural_key) DO UPDATE SET
     evidence = EXCLUDED.evidence,
     decided_at = EXCLUDED.decided_at
 """
-)
+).bindparams(bindparam("entity_ids", type_=ARRAY(Text)))
 
 
 # ── 공통 판정 ────────────────────────────────────────────────────────────
@@ -489,8 +553,14 @@ async def load_theme_attach_bundles(
     spec: ThemeAttachSpec,
     mode: ThemeAttachMode,
     geo: GeoLoadContext | None = None,
+    allow_snapshot_loss: bool = False,
 ) -> tuple[FeatureLoadResult, ThemeAttachReport]:
-    """MCST 한 dataset의 snapshot을 붙임 규칙으로 적재한다. 호출자가 transaction을 소유한다."""
+    """MCST 한 dataset의 snapshot을 붙임 규칙으로 적재한다. 호출자가 transaction을 소유한다.
+
+    apply 모드에서 snapshot 부재로 지울 link·판정이 수집 이상으로 보이면(빈 snapshot·급감,
+    :func:`_loss_refusal`) :class:`ThemeAttachLossGuardError`로 거부한다 — 호출자 transaction이
+    되감긴다. ``allow_snapshot_loss``는 원천이 진짜로 비었을 때 운영자가 그 run 한 번만 켠다.
+    """
 
     await lock_feature_curation_write(session)
     provider_dataset_id = await resolve_active_provider_dataset_id(
@@ -575,16 +645,36 @@ async def load_theme_attach_bundles(
             )
 
     entity_ids = sorted({row.bundle.source_record.source_entity_id for row in rows})
-    existing, absent = (
+    natural_keys = sorted({row.natural_key for row in rows})
+    existing_links, absent_links = (
         await session.execute(
             _COUNT_ENRICHMENT_SQL,
             {"provider_dataset_id": provider_dataset_id, "entity_ids": entity_ids},
         )
     ).one()
-    if _loses_too_much(existing=int(existing), absent=int(absent), observed=len(rows)):
-        raise ThemeAttachLossGuardError(
-            f"{spec.dataset_key}: snapshot이 enrichment link {existing}개 중 {absent}개를 "
-            f"지우려 한다(관측 {len(rows)}행) — 수집 이상으로 보고 적재하지 않는다."
+    existing_decisions, absent_decisions = (
+        await session.execute(
+            _COUNT_DECISIONS_SQL,
+            {"provider_dataset_id": provider_dataset_id, "natural_keys": natural_keys},
+        )
+    ).one()
+    refusal = _loss_refusal(
+        observed=len(rows),
+        links=(int(existing_links), int(absent_links)),
+        decisions=(int(existing_decisions), int(absent_decisions)),
+    )
+    if refusal is not None:
+        if not allow_snapshot_loss:
+            raise ThemeAttachLossGuardError(
+                f"{spec.dataset_key}: {refusal}(관측 {len(rows)}행) — 수집 이상으로 보고 "
+                "적재하지 않는다. 원천이 진짜로 비었거나 줄었으면 그 run 한 번만 "
+                "run tag kor_travel_map.allow_snapshot_shrink=true로 넘긴다."
+            )
+        _LOG.warning(
+            "%s: %s(관측 %d행) — allow_snapshot_loss로 넘긴다",
+            spec.dataset_key,
+            refusal,
+            len(rows),
         )
     removed_links = len(
         (
@@ -600,7 +690,7 @@ async def load_theme_attach_bundles(
                 _DELETE_ABSENT_DECISIONS_SQL,
                 {
                     "provider_dataset_id": provider_dataset_id,
-                    "natural_keys": sorted({row.natural_key for row in rows}),
+                    "natural_keys": natural_keys,
                 },
             )
         ).all()
@@ -619,6 +709,7 @@ async def load_theme_attach_bundles(
             _UPSERT_DECISIONS_SQL,
             {
                 "provider_dataset_id": provider_dataset_id,
+                "entity_ids": entity_ids,
                 "rule_version": THEME_ATTACH_RULE_VERSION,
                 "rows": json.dumps(list(payload.values()), ensure_ascii=False, default=str),
             },

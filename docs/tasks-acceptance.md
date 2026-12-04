@@ -2748,11 +2748,13 @@ RUNNING이던(`was_running`) instigator를 `startSensor`/`startSchedule`로 켠�
 `provider_sync.theme_attach_decisions`의 그 dataset 마지막 `decided_at`을 면제 경계로 쓰므로, 판정이 전부 지워지면
 경계가 `-infinity`가 되어 면제가 통째로 사라진다.
 
-- [ ] apply 모드가 **빈** snapshot(또는 dataset 전체가 빠진 snapshot)을 받으면 link 수와 무관하게 판정·link를 지우지
+- [x] apply 모드가 **빈** snapshot(또는 dataset 전체가 빠진 snapshot)을 받으면 link 수와 무관하게 판정·link를 지우지
   않고 실패(또는 건너뜀 + 경고)한다. 실 DB 시험이 link 20개 미만 dataset에 빈 snapshot을 넣어도 판정 행이 남고 F1이
   0으로 유지됨을 보인다.
-- [ ] F1 면제 경계(`decided_at`, DB 시계)와 비교 대상(`source_entities.last_seen_at`)이 같은 시계에서 나오는지 확인하고,
+- [x] F1 면제 경계(`decided_at`, DB 시계)와 비교 대상(`source_entities.last_seen_at`)이 같은 시계에서 나오는지 확인하고,
   앱 시계(`imported_at`)가 섞이면 DB `now()`로 맞춘다(같은 리뷰의 시계 지적). 결과를 data-model F1 절에 적는다.
+- 2026-12-04 `fix/theme-attach-empty-snapshot`: 빈 snapshot·판정 급감 거부(override run tag), `decided_at`을
+  `GREATEST(now(), snapshot entity 최대 last_seen_at)`로(앱 시계 섞임 확인). 머지 때 항목을 닫는다.
 
 ## T-F1-PRICE-ENTITY-INDEX
 

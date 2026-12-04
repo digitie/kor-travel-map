@@ -3300,8 +3300,15 @@ purge는 Dagster asset에 위임한다(purge SQL 표준 예시는 §10, `infra/p
     (ADR-121) apply 판정(`provider_sync.theme_attach_decisions`)이 link를 약속하지 않은 entity — `ambiguous`·
     `unresolved` 판정이거나 판정이 없는 entity(apply가 snapshot에서 빠진 행의 판정·link를 지운다). 단 그
     dataset의 마지막 판정 시각 **뒤에** 관측된 entity(apply를 끈 뒤 현행 적재가 본 행)는 면제하지 않는다.
-    apply가 빈 snapshot으로 판정을 전부 지우면 경계가 사라져 그 dataset의 옛 미약속 entity가 F1에 돌아온다 —
-    후속 `T-F1-THEME-EMPTY-SNAPSHOT`.
+    apply가 빈 snapshot으로 판정을 전부 지우면 경계가 사라져 그 dataset의 옛 미약속 entity가 F1에 돌아오므로,
+    apply는 빈 snapshot(지울 판정·link가 하나라도 있으면)과 판정·link 급감(20개 이상·절반 초과)을 지우지 않고
+    거부한다(`ThemeAttachLossGuardError`, 재시도 없음 — run tag `kor_travel_map.allow_snapshot_shrink=true`로
+    그 run만 넘긴다. 원천이 진짜로 빈 dataset은 override로 지운 뒤 비활성화가 정리 경로다 — 면제 ①).
+    **시계(2026-12-04 확인)**: 비교 대상 `source_entities.last_seen_at`은 적재 관측 시각
+    `source_records.imported_at`(앱 시계)이고 종전 `decided_at`은 DB `now()`(transaction 시작)였다 — 앱 시계가
+    앞서거나 bundle이 transaction 시작 뒤에 만들어지면 방금 apply가 본 entity가 "판정 뒤 관측"이 되어 면제를
+    잃었다. 이제 `decided_at = GREATEST(now(), 그 snapshot entity의 최대 last_seen_at)`(같은 transaction의
+    entity upsert 뒤)이라 apply가 본 관측은 모두 경계 안에 든다(`T-F1-THEME-EMPTY-SNAPSHOT`).
     그 밖의 연결 없는 entity는 여전히 ERROR — 위 계보가 아닌 link 누수다. 다만 새 계보(다른 보강 큐 등)가
     link 없이 entity를 쥐게 되면 그것도 F1에 보이므로 이 정의를 함께 고친다. prod 재계산 F1 = 0, 질의 약
     0.2초. 가격 면제는 `feature_price_values.source_entity_key` 인덱스 없이 돈다(후속

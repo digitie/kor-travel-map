@@ -1,3 +1,14 @@
+## 2026-12-04 — MCST 붙임 apply 빈·급감 snapshot 손실 가드 + F1 면제 경계 시계(T-F1-THEME-EMPTY-SNAPSHOT, 브랜치 `fix/theme-attach-empty-snapshot`)
+
+- 증상(#1591 리뷰 N2): link 20개 미만 dataset은 빈 snapshot이 `_loses_too_much`를 통과해 판정·link를 다 지웠고, F1 면제 경계(판정
+  최신 `decided_at`)가 `-infinity`가 되어 옛 ambiguous·unresolved·부재 entity가 F1 ERROR로 batch 게이트를 막았다.
+- 수정: apply가 **빈** snapshot이면 지울 판정·link가 하나라도 있을 때 개수와 무관하게 거부, 판정도 link와 같은 급감 규칙(20개
+  이상·절반 초과). 거부는 rollback·재시도 없는 dataset 실패. override는 ADR-130 run tag `kor_travel_map.allow_snapshot_shrink=true`.
+- 시계: `last_seen_at`은 앱 시계(`imported_at`), `decided_at`은 DB `now()`(transaction 시작)라 bundle이 그 뒤에 만들어지거나 앱
+  시계가 앞서면 방금 본 entity가 면제를 잃었다(시험이 실제로 재현). `decided_at = GREATEST(now(), snapshot entity 최대 last_seen_at)`.
+- 시험: unit 가드 판정 7, dagster(override tag 전달·거부 재시도 없음), 통합(link 1개 dataset 빈 snapshot → 판정 남고 F1 0,
+  override는 지움, 판정 급감 거부, 앱 시계 1시간 앞에서도 F1 0). 변이(빈 규칙·시계 되돌림)에서 새 시험 빨강 확인.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
 - #1607 검증의 후속. (1) 부재 은퇴 함정: 국가유산 적재는 `retire_geometryless_areas`만 써서 상세 실패 장소가 남지만, 누가

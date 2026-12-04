@@ -39,6 +39,7 @@ from .assets import (
     _COMMON_RESOURCE_KEYS,
     FEATURE_LOAD_RETRY_POLICY,
     GEO_HEAVY_POOL,
+    SNAPSHOT_SHRINK_OVERRIDE_TAG,
     _fetched_at,
     _load,
     _record_list,
@@ -46,6 +47,7 @@ from .assets import (
     _resource_value,
     _reverse_geocoder,
     _transform_reusing_geo,
+    snapshot_shrink_override,
 )
 from .etl import DagsterFeatureLoadResult, _add_output_metadata
 from .feature_operation_tracking import (
@@ -163,6 +165,16 @@ def _theme_attach_loader(
 
     spec = MCST_FILE_DATASETS[spec_slug]
     client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    # 빈·급감 snapshot은 판정·link를 지우지 않고 거부한다(T-F1-THEME-EMPTY-SNAPSHOT). 원천이
+    # 진짜로 비었으면 운영자가 ADR-130 급감 가드와 같은 run tag로 그 run 한 번만 넘긴다.
+    allow_snapshot_loss = mode == "apply" and snapshot_shrink_override(context)
+    if allow_snapshot_loss:
+        context.log.warning(
+            "run tag %s=true — MCST %s 붙임 손실 가드를 이번 run만 넘긴다"
+            "(원천이 진짜로 비었을 때만).",
+            SNAPSHOT_SHRINK_OVERRIDE_TAG,
+            spec.dataset_key,
+        )
 
     async def _load_all(
         bundles: Sequence[Any], geo: GeoLoadContext | None
@@ -176,6 +188,7 @@ def _theme_attach_loader(
             ),
             mode="apply" if mode == "apply" else "dry_run",
             geo=geo,
+            allow_snapshot_loss=allow_snapshot_loss,
         )
         context.log.info("MCST %s 붙임(%s): %s", spec.dataset_key, mode, report.as_metadata())
         reports.append(report)

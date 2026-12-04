@@ -1,3 +1,8 @@
+## 2026-12-04 — MCST 붙임 빈 snapshot 손실 가드(브랜치 `fix/theme-attach-empty-snapshot` — 머지 금지, 리뷰 2인 대기)
+
+- apply의 빈·판정 급감 snapshot 거부(override = run tag `kor_travel_map.allow_snapshot_shrink=true`)와 F1 면제 경계 시계 맞춤.
+  journal 같은 날. 다음: CI green → 리뷰 2인 → 소유자 판단으로 머지(그때 `T-F1-THEME-EMPTY-SNAPSHOT`을 닫는다) → n150 배포.
+
 ## 2026-12-03 — 국가유산 상세 격리 후속(브랜치 `fix/krheritage-detail-followups` — 머지 금지)
 
 - 상세 실패 장소를 항상 `retained_source_entity_ids`로 넘겨 부재 은퇴를 켜도 은퇴되지 않게, 원천 전체 장애는 누적 실패 50건
