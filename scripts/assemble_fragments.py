@@ -202,7 +202,9 @@ def assemble(document_text: str, block: str) -> str:
     if not block:
         return document_text
     head = ""
-    rest = document_text.lstrip("\n")
+    # BOM이 있으면 떼고 본다 — 그대로 두면 `# ` 제목을 못 알아봐 블록이 제목 위로 간다.
+    # 저장소 Markdown은 BOM 없는 UTF-8이므로 BOM은 다시 붙이지 않는다.
+    rest = document_text.removeprefix("﻿").lstrip("\n")
     first_line, newline, remainder = rest.partition("\n")
     if _H1.match(first_line):
         head = first_line + "\n\n"

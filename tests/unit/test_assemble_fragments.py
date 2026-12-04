@@ -200,6 +200,8 @@ def test_print_shows_pending_block_without_writing(
         ("# T\n", "# T\n\n## new\n\n"),
         ("## old\n", "## new\n\n## old\n"),
         ("\n\n## old\n", "## new\n\n## old\n"),
+        # 머리 BOM 뒤의 제목도 제목으로 본다(BOM은 떨어진다).
+        ("﻿# T\n\n## old\n", "# T\n\n## new\n\n## old\n"),
     ],
 )
 def test_assemble_keeps_a_leading_h1_on_top(document: str, expected: str) -> None:
