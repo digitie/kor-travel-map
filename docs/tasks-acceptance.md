@@ -2051,7 +2051,9 @@ weather 최대)는 걷는다. 2026-12-04 운영 실측: PinVi `PINVI_KOR_TRAVEL_
   요청이 운영 로그에서 0이다.
 - [ ] PinVi가 기본 화면에서 `weather.forecast_external`을 쓰는지 확인해 적었다. 쓰지 않으면 같은 PR에서 퇴역한다.
 - [ ] Map PR 머지: 데이터셋·job·schedule·묶음 section·설정 제거, OpenAPI 재생성, PinVi 재vendor → 회전.
-- [ ] 배포 뒤 운영 Valkey에 그 데이터셋 키가 남지 않는다(SCAN 실측 — 남으면 일회 정리)와 메모리 감소를 journal에 적는다.
+- [ ] 퇴역 순서를 지킨다(설계 문서 D3 7): **job·schedule을 지운 배포가 먼저**, 그 뒤 일회 정리로 `current`·`previous`·
+  `recent_counts`(+`lock`)와 current 세대 키·남은 고아를 지운다. job이 남은 채 TTL을 거는 방식은 쓰지 않는다 — 다음 run이
+  새 세대를 교체하며 되살린다. 배포 뒤 운영 Valkey에 그 데이터셋 키가 남지 않음(SCAN 실측)과 메모리 감소를 journal에 적는다.
 
 ## T-STATE-WEATHER-READ-TOKEN
 
