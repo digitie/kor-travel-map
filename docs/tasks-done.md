@@ -1,5 +1,18 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-04 — "배포 뒤 확인" 일괄 점검으로 닫은 항목
+
+- [x] T-KRFOREST-FILE-DEPLOY — **휴양림 공개 파일 전환 첫 적재 확인.** run `69853324`(2026-12-03 19:05Z, generation `36bfd323`)
+  metadata가 기대값과 같고 은퇴 24·새 키 9가 맞다. [acceptance 아카이브](archive/tasks-acceptance-t-krforest-file-deploy.md), journal 2026-12-04.
+- [x] T-REPSRC-VERIFY — **대표 원천만 base를 쓴다(ADR-133) 배포 확인.** 섞인 base 0·보조 관측 819·대기열 0·F10 0.
+  [acceptance 아카이브](archive/tasks-acceptance-t-repsrc-verify.md), journal 2026-12-04.
+- [x] T-DEDUP-REFRESH-DEPLOY — **dedup refresh 연결 분리 배포 확인.** run `54b1c83b` 실패 scope 0·44분·idle-in-transaction 0.
+  [acceptance 아카이브](archive/tasks-acceptance-t-dedup-refresh-deploy.md), journal 2026-12-04.
+- [x] T-DEDUP-RESCORE-DEPLOY — **F1·F4·F7 정의 개정·재채점(468) 배포 확인.** 첫 보고 F1 0·F7 33, 다음 보고 F7 0, 재채점 1,751건.
+  [acceptance 아카이브](archive/tasks-acceptance-t-dedup-rescore-deploy.md), journal 2026-12-04.
+- [x] T-READ-03 — **공개 읽기 요청 마감.** 남은 칸이 #1515 통합 시험으로 고정돼 있었다, t1118e 이후 운영. acceptance §T-READ-03.
+- [x] T-READ-04 — **교통 near-batch.** 남은 칸이 #1516 시험으로 고정돼 있었다, t1118e pair 회전. acceptance §T-READ-04.
+
 ## 2026-12-04 — SH 스냅샷·스칼라 정책 경로 퇴역(T-ADR117-RETIRE) 마감
 
 - [x] T-ADR117-RETIRE — **SH 스냅샷·스칼라 정책 경로(411~433) 퇴역, P는 배타 전용.** alembic 435(#1432, 2026-10-28 머지)가
