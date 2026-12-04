@@ -149,8 +149,10 @@
 해수욕장 판별 기준:
 
 1. `kind='place'`
-2. `detail.place_kind='beach'`
-3. category는 1차 판별로 쓰지 않는다(`detail.place_kind='beach'`가 정본 판별). KHOA
+2. 해양수산부 해수욕장 원천(`python-khoa-api`/`khoa_beaches`)이 primary로 붙어 있고 철회되지 않음 — 2026-12-04
+   소유자 결정(`T-BEACH-MERGE-OWNERSHIP`; 종전 `detail.place_kind='beach'`). 병합 전·후 같은 장소가 한 번 나온다.
+   해수욕장 범주의 대표는 늘 해양수산부라(alembic 471) 병합 뒤 base도 해양수산부 값이다.
+3. category는 판별로 쓰지 않는다. KHOA
    provider category는 DA-D-07(2026-06-16)로 전용 `01050100`(자연명소>해수욕장,
    `TOURISM_NATURE_BEACH`)로 정렬됐다 — 예전 `01020300`(해안/섬 일반)은 오분류였고
    구 feature는 alembic 0027로 정리한다.
@@ -188,7 +190,7 @@
 
 ## 4. 구현 결정과 후속
 
-1. 해수욕장 판별은 `detail.place_kind='beach'`를 1차로 쓴다. KHOA provider category는
+1. 해수욕장 판별은 해양수산부 해수욕장 원천 연결이다(2026-12-04, 종전 `detail.place_kind='beach'`). KHOA provider category는
    DA-D-07로 `01050100`(`TOURISM_NATURE_BEACH`)로 정렬됐고(구 `01020300`은 오분류, 0027
    cleanup), 어느 경우든 공개 view 판별은 category 단일값에 의존하지 않는다.
 2. KHOA 해수욕장 폭/길이/재질은 공개 schema에 nullable 필드로 열어 두고,
@@ -201,8 +203,8 @@
 
 ## 5. 테스트 기준
 
-- 공개 해수욕장 list/detail은 `place_kind=beach` 픽스처와 category drift 픽스처를 모두
-  포함한다.
+- 공개 해수욕장 list/detail은 해양수산부 원천 연결 픽스처와 연결 없는 해수욕장 모양 픽스처(목록 밖), 병합 전·후 1건
+  시험을 포함한다.
 - festival monthly는 시작일·종료일 겹침, 좌표 없음, 종료일 없음, multi-month event를
   검증한다.
 - 목록은 `meta.page.next_cursor`를 사용하고 `data.next_cursor`를 만들지 않는다.

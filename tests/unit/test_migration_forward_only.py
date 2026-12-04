@@ -67,6 +67,7 @@ FORWARD_ONLY_REVISIONS = (
     "468_dedup_review_rescore",
     "469_drop_features_updated_keyset",
     "470_writer_drain_restore_origin",
+    "471_category_rep_priority",
 )
 
 

@@ -87,6 +87,8 @@ _FEATURE_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "feature_primary_sources": ("SELECT",),
     # 462(ADR-133): 대표가 아닌 원천의 field 관측. DB procedure·trigger만 쓰고 정합성 검사가 읽는다.
     "feature_secondary_source_fields": ("SELECT",),
+    # 471(ADR-133 개정): 범주별 대표 원천 우선순위. migration만 쓰고 규칙 view가 읽는다.
+    "representative_source_priorities": ("SELECT",),
     # 446(ADR-121): 장소 속성 catalog는 migration이 심고 공개 API는 읽기만 한다.
     "place_attributes": ("SELECT",),
     "dataset_place_attributes": ("SELECT",),
