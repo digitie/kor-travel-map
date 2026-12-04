@@ -1,12 +1,21 @@
-## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기가 끝나면 받아 둔 입력으로 쓰기만 다시 연다(브랜치 `fix/load-lock-wait-queue`)
+## 2026-12-04 — T-LOAD-LOCK-WAIT 3안: fence 대기가 끝나면 쓰기만 다시 연다(#1611)
 
-- 남은 실패: 1안(900초)·2안(spool) 뒤에도 등산로 대량 은퇴 run이 fence를 약 33분 쥐면(ADR-128) 뒤에 줄 선 적재는 900초에
-  55P03, Dagster retry가 fetch·역지오코딩부터 다시 했다. 대기 상한 인상·Dagster pool·dataset별 fence를 버리고(설계 개정 표)
-  결정 6을 뒤집었다 — 무장한 대기 문장의 55P03만 표식(`armed_lock_wait_expired`)을 남기고, client가 rollback된 transaction을
-  닫고 jitter backoff 뒤 같은 입력(spool·`list`)으로 새로 연다. 총 예산 env `…_LOCK_WAIT_TOTAL_SECONDS`(기본 3,600초).
-  무장 메서드 11개 + 권위 완료. 큐 결합 client는 한 번(결정 4).
-- 확인(WSL venv·testcontainers): 새 단위 9·통합 1, 기존 lock-wait·spool fence·fence 재사용 통합 15, tests/unit·dagster 전체, ruff·
-  `mypy --strict src/`·lint-imports. 변이(표식 제거)에서 새 통합·단위 빨강.
+- 등산로 33분 보유 뒤 900초 대기가 55P03 → retry가 받기부터 다시 하던 것. 무장 대기의 55P03만 표식을 남기고 받아 둔
+  입력으로 쓰기 transaction을 다시 연다(총 예산 기본 3,600초). 근거·대안 비교는 설계 개정 2026-12-04, 검사는 PR 본문.
+
+## 2026-12-04 — T-ADR117-RETIRE 마감: prod에 퇴역 객체 없음·적재 초록
+
+- 구현(435)은 #1432(2026-10-28)로 머지됐고 CI·리뷰 2인·§4 시험·ADR-115 머리말·CHANGELOG도 거기 있다. 남은 두 칸을 닫았다.
+- prod 읽기 전용(08:5x KST, Map 핀 `36bfd323`, API 컨테이너 자신의 DSN, SELECT만): PG 18.6·head 468, 435 `_TABLES` 10·
+  `_INDEXES` 3·`ops.lock_single_feature_writer_protocol` 모두 부재(`lock_scoped_feature_write_protocol`은 보존 루틴),
+  api·code-server에 `*_SNAPSHOT_ENABLED` env 없음, 10-28 뒤 `provider_feature_load_run` done 333건(마지막 12-03 22:49Z).
+- 재적용 축: 부재는 435가 체인에 있어 새 DB에서도 다시 성립한다. 적재 건수는 이 배포 generation 실측이다.
+
+## 2026-12-04 — T-PG18-CI 마감: PG18 lane이 436~468 뒤에도 초록
+
+- #1431(2026-10-28) 뒤 더해진 migration 436~468이 PG16 가정을 새로 들였는지 확인했다. main `8d34cce`의 CI run
+  47134600782에서 `pytest integration (PostGIS, pg18)`(빈 DB → `alembic upgrade head` 468)이 초록이고 직전 main run 5개도
+  초록이다. 고칠 것이 없어 acceptance 남은 한 칸을 닫고 `tasks-done.md`로 옮겼다. prod는 PG 18.6·head 468(읽기 전용 확인).
 
 ## 2026-12-03 — 국가유산 상세 격리 후속 2건: 부재 은퇴 함정 봉쇄 + 원천 전체 장애 조기 중단(브랜치 `fix/krheritage-detail-followups`)
 
