@@ -27,7 +27,7 @@ schedule(도시공원·농촌체험마을·고캠핑·두루누비·위키백과
 
 **비운영 스택 gate**: ``KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES``가 ``stopped``이면 목록과 상관없이
 모든 schedule의 코드 기본값이 STOPPED다. 개발 스택(``scripts/run-admin-stack.sh``)은 이것을 기본으로
-켠다 — 새 dev 인스턴스(저장 행 없음)의 daemon이 49개를 바로 돌려 공유 data.go.kr·TourAPI 키의
+켠다 — 새 dev daemon이 기본 RUNNING 목록을 바로 돌려 공유 data.go.kr·TourAPI 키의
 일일 할당량을 태우지 않게 한다. 값이 없거나 ``code``이면 위 목록대로다(prod·CI). 다른 값은 로드를
 실패시킨다 — 오타가 조용히 prod를 멈추거나 dev를 돌리지 않게. gate는 **코드 기본값만** 바꾼다:
 그 환경에서 UI·API로 ``start``한 저장 행은 그대로 돈다. prod code-server에는 이 변수를 두지 않는다.

@@ -50,9 +50,9 @@ def test_every_schedule_default_comes_from_the_list() -> None:
 
 
 def test_prod_audit_counts() -> None:
-    """2026-12-04 감사: 코드 기본 STOPPED·저장 RUNNING 48개 + 기존 기본 RUNNING 1개."""
+    """감사된 49개에서 Weather 일별 요약 schedule 1개를 퇴역했다."""
 
-    assert len(RUNNING_BY_DEFAULT_SCHEDULES) == 49
+    assert len(RUNNING_BY_DEFAULT_SCHEDULES) == 48
     running = {
         schedule.name
         for schedule in defs.schedules
