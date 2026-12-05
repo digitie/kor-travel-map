@@ -166,7 +166,15 @@ def _location(location_id: str, lon: float, lat: float) -> dict[str, Any]:
 async def _load(store: ValkeyStateStore, dataset: Any, **kwargs: Any) -> dict[str, Any]:
     import kortravelmap.dagster.weather_state as weather_state
 
-    spec = next(s for s in weather_state.WEATHER_STATE_SPECS if s.dataset is dataset)
+    if dataset is DATASET_DAILY_SUMMARIES:
+        # Seed a pre-retirement generation to cover the existing read contract.
+        spec = replace(
+            weather_state.WEATHER_STATE_SPECS[0],
+            dataset=dataset,
+            collect=weather_state._collect_daily_summaries,
+        )
+    else:
+        spec = next(s for s in weather_state.WEATHER_STATE_SPECS if s.dataset is dataset)
     spec = replace(spec, dataset=replace(spec.dataset, guard=LENIENT))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(weather_state.httpx, "AsyncClient", _routed_client)

@@ -68,6 +68,10 @@ def _settings() -> KorTravelMapSettings:
 
 
 def _spec(dataset: WeatherStateDataset) -> WeatherStateJobSpec:
+    if dataset is DATASET_DAILY_SUMMARIES:
+        return replace(
+            WEATHER_STATE_SPECS[0], dataset=dataset, collect=weather_state._collect_daily_summaries
+        )
     return next(spec for spec in WEATHER_STATE_SPECS if spec.dataset is dataset)
 
 

@@ -134,8 +134,8 @@ def _location(location_id: str) -> dict[str, Any]:
 
 
 def test_every_dataset_has_a_running_schedule_and_no_operation_key() -> None:
-    assert len(WEATHER_STATE_SPECS) == 7
-    assert len({spec.dataset.name for spec in WEATHER_STATE_SPECS}) == 7
+    assert len(WEATHER_STATE_SPECS) == 6
+    assert len({spec.dataset.name for spec in WEATHER_STATE_SPECS}) == 6
     for spec in WEATHER_STATE_SPECS:
         job = defs.resolve_job_def(spec.job_name)
         schedule = defs.resolve_schedule_def(spec.schedule_name)
@@ -170,7 +170,6 @@ def test_weather_alert_thresholds_sit_below_the_read_side_max_age() -> None:
         "weather.forecast_short": timedelta(hours=8),
         "weather.forecast_mid": timedelta(hours=20),
         "weather.forecast_external": timedelta(hours=8),
-        "weather.daily_summaries": timedelta(hours=4),
     }
     assert {spec.dataset.name: spec.stale_alert_after for spec in WEATHER_STATE_SPECS} == expected
     for spec in WEATHER_STATE_SPECS:
@@ -201,14 +200,10 @@ def test_lock_ttl_follows_the_run_ceiling() -> None:
         assert weather_lock_ttl_seconds(spec) == spec.max_runtime_seconds + 660
 
 
-def test_daily_summaries_lock_expires_before_its_next_hourly_tick() -> None:
-    # W5 상한을 2,700초로 올렸다. lock TTL(상한 + 취소 유예)이 매시 발화 간격 안이어야
-    # 멈춘 run의 lock이 다음 tick을 막지 않는다.
-    from kortravelmap.providers.kor_travel_weather_state import DATASET_DAILY_SUMMARIES
-
-    spec = next(spec for spec in WEATHER_STATE_SPECS if spec.dataset is DATASET_DAILY_SUMMARIES)
-    assert spec.cron_schedule == "5 * * * *"
-    assert weather_lock_ttl_seconds(spec) < 3_600
+def test_retired_daily_summaries_has_no_dagster_entrypoints() -> None:
+    assert "weather_state_daily_summaries" not in {job.name for job in defs.resolve_all_job_defs()}
+    schedules = defs.get_repository_def().schedule_defs
+    assert "weather_state_daily_summaries_schedule" not in {schedule.name for schedule in schedules}
 
 
 def test_short_forecast_guard_accepts_measured_live_cycles() -> None:

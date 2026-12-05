@@ -92,7 +92,6 @@ RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
         "transport_state_rest_area_fuel_prices_schedule",
         "transport_state_rest_areas_schedule",
         "weather_state_current_schedule",
-        "weather_state_daily_summaries_schedule",
         "weather_state_forecast_external_schedule",
         "weather_state_forecast_mid_schedule",
         "weather_state_forecast_short_schedule",
