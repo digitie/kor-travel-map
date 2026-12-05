@@ -91,7 +91,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   `fuel_station_payload_changed_ratio`·run 시간·stamp 수 확인(설계 문서 "주유소 정본 — B-2 유지" §배포 뒤 확인).
 
 - [ ] T-TRANSPORT-REF-FUEL — **`transport_ref.kind="fuel_station"`(uni_id + Valkey state id) + PinVi 검색 주유소 가격 카드**
-  (소유자 승인 2026-12-05, Map·PinVi 별도 PR).
+  (소유자 승인 2026-12-05, Map PR #1639 — #1635 위에 쌓음, PinVi 별도 PR).
 
 - [ ] T-REST-AREA-IDENTITY — **휴게소 정체 한 번의 변화(ADR-136): PinVi 파서 → Map → transport#324 → 확인**
 

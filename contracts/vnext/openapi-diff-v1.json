@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "acd22123d6302217b1572ccbf930052d34b5147dd26474e6a4a322cf1b1c0d4d"
+      "sha256": "b6bfe00ec741b68743fc819abdea88ab2f714487ab134ea3158303f338009d51"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "aabaa27129e5cb34232470e6c2e041f9e620f33ee7c6b009d8b71d4f5200a6b5"
+      "sha256": "1210f2af3ab4d99fdb6a477b47f59ed27f3e5a444cb6d34b5c01b2f01999173e"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -321,6 +321,11 @@
       "date": "2026-12-04",
       "task": "T-BEACH-MERGE-OWNERSHIP 해수욕장 근접 규칙",
       "change": "baseline sha256 재고정(admin만, user·service 불변). 관리자 dedup 검토 항목 `match_rule` enum에 `score_or_proximity`(같은 범주·반경 안 근접 규칙, ADR-129 결정 4 후속)를 더했다. 기존 값·경로 불변. PinVi admin 재vendor 대상이다."
+    },
+    {
+      "date": "2026-12-05",
+      "task": "T-TRANSPORT-REF-FUEL 주유소 place transport_ref",
+      "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}`의 `transport_ref` 판별 union에 `FuelStationTransportRef{kind=fuel_station, natural_key, state_feature_id}`를 더했다(additive — 모르는 `kind`는 무시하는 기존 규칙). 주유소 place(06020000)에만 있고, `natural_key`는 오피넷 uni_id, `state_feature_id`는 Map 주유소 상태 상세(`/v1/service/transport/fuel-stations/{id}`)의 id다 — 검색·지도에서 연 주유소(PG UUID)에서 지오 검색 없이 현재가·편의시설 상세로 간다(2026-12-05 소유자: 주유소는 PG place로 남는다). PinVi user·admin exact 재vendor 대상이다."
     }
   ],
   "surfaces": {
@@ -332,7 +337,7 @@
         "enum_changes": 11,
         "status_changes": 1,
         "error_changes": 0,
-        "schema_changes": 19,
+        "schema_changes": 20,
         "deferred": 2
       },
       "added": [
@@ -607,6 +612,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref union에 RestAreaTransportRef(kind=rest_area, natural_key, state_feature_id, std_rest_code|null) 추가 — 고속도로 휴게소 place만",
           "basis": "ADR-136·ADR-135 §3 — PG 휴게소 place → Map 휴게소 상태(/v1/service/transport/rest-areas/{state_feature_id})로 가는 typed 키(PinVi #849). additive 판별 union 멤버, 모르는 kind 무시"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.transport_ref union에 FuelStationTransportRef(kind=fuel_station, natural_key, state_feature_id) 추가 — 주유소 place만",
+          "basis": "ADR-114 결정 7 ② 닫힘(2026-12-05 소유자 — 주유소는 PG place) — PG 주유소 place → Map 주유소 상태(/v1/service/transport/fuel-stations/{state_feature_id})로 가는 typed 키. additive 판별 union 멤버, 모르는 kind 무시"
         }
       ],
       "deferred": [
@@ -853,7 +863,7 @@
         "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 7,
-        "schema_changes": 37,
+        "schema_changes": 38,
         "deferred": 2
       },
       "added": [
@@ -1360,6 +1370,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref union에 RestAreaTransportRef(kind=rest_area, natural_key, state_feature_id, std_rest_code|null) 추가 — 고속도로 휴게소 place만",
           "basis": "ADR-136·ADR-135 §3 — PG 휴게소 place → Map 휴게소 상태(/v1/service/transport/rest-areas/{state_feature_id})로 가는 typed 키(PinVi #849). additive 판별 union 멤버, 모르는 kind 무시"
+        },
+        {
+          "operation": "GET /v1/features/{feature_id}",
+          "detail": "FeatureDetailResponse.transport_ref union에 FuelStationTransportRef(kind=fuel_station, natural_key, state_feature_id) 추가 — 주유소 place만",
+          "basis": "ADR-114 결정 7 ② 닫힘(2026-12-05 소유자 — 주유소는 PG place) — PG 주유소 place → Map 주유소 상태(/v1/service/transport/fuel-stations/{state_feature_id})로 가는 typed 키. additive 판별 union 멤버, 모르는 kind 무시"
         }
       ],
       "deferred": [

@@ -84,6 +84,16 @@ async def test_fuel_station_id_is_the_pg_place_id_without_bjd() -> None:
         b.feature.feature_id for b in bundles
     ]
     assert all(fuel_station_state(s).feature_id.startswith("f_global_p_") for s in stations)
+    # PG place의 transport_ref가 같은 상태 id를 가리킨다 — 소비자가 PG place에서 상태 상세로 간다.
+    refs = [
+        b.feature.detail.facility_info["transport_ref"]  # type: ignore[union-attr]
+        for b in bundles
+    ]
+    assert [ref["kind"] for ref in refs] == ["fuel_station"] * len(stations)
+    assert [ref["state_feature_id"] for ref in refs] == [
+        fuel_station_state(s).feature_id for s in stations
+    ]
+    assert [ref["natural_key"] for ref in refs] == [s.uni_id for s in stations]
 
 
 async def test_rest_area_id_is_the_pg_place_id_without_bjd() -> None:

@@ -55,11 +55,16 @@ from kortravelmap.dto import (
     SourceRecord,
     SourceRole,
 )
+from kortravelmap.dto.transport_ref import TRANSPORT_REF_KEY, FuelStationTransportRef
 from kortravelmap.geocoding import (
     AddressResolver,
     ReverseGeocoder,
     cached_address_resolver,
     cached_reverse_geocoder,
+)
+from kortravelmap.providers.fuel_station_state_ids import (
+    FUEL_STATION_CATEGORY,
+    fuel_station_state_feature_id,
 )
 from kortravelmap.providers.kor_travel_transport import (
     DATASET_KEY_FUEL_PRICES,
@@ -98,7 +103,7 @@ OPINET_STATION_SOURCE_ENTITY_TYPE: Final[str] = _OPINET_STATION_ENTITY_TYPE
 _OPINET_PRICE_ENTITY_TYPE: Final[str] = "fuel_station_price"
 """``source_records.source_entity_type`` — 주유소 유종별 최신 가격 묶음."""
 
-OPINET_STATION_CATEGORY: Final[str] = "06020000"
+OPINET_STATION_CATEGORY: Final[str] = FUEL_STATION_CATEGORY
 """``Feature.category`` — `PlaceCategoryCode.TRANSPORT_FUEL` 8자리."""
 
 OPINET_STATION_MARKER_ICON: Final[str] = "fuel"
@@ -500,6 +505,14 @@ async def _station_item_to_bundle(
             "lpg_yn": _coerce_bool_str(lpg_yn),
         },
     ))
+    # 주유소 상태 상세로 가는 typed 조회 키(``transport_ref.kind="fuel_station"``).
+    # payload에도 실어 이 키가 생기기 전 적재된 행이 다음 적재에서 한 번 다시 쓰인다
+    # (같은 payload는 적재가 건너뛴다).
+    transport_ref = FuelStationTransportRef(
+        natural_key=item.uni_id,
+        state_feature_id=fuel_station_state_feature_id(item.uni_id),
+    ).model_dump(mode="json")
+    raw_data[TRANSPORT_REF_KEY] = transport_ref
     payload_hash = make_payload_hash(raw_data)
 
     # 5) source_record_key (ADR-009).
@@ -550,6 +563,7 @@ async def _station_item_to_bundle(
                     for flag in _FACILITY_FLAGS
                     if (value := getattr(item, flag, None)) is not None
                 },
+                TRANSPORT_REF_KEY: transport_ref,
             },
         ),
     )

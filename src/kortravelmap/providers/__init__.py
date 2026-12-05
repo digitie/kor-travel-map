@@ -28,6 +28,7 @@ gateway 신규 생성 금지 (ADR-006).
 | ``opinet`` | kor-travel-transport | 주유소·유가 |
 | ``rest_area_food`` | kor-travel-transport | 휴게소 KREX 코드 연결·메뉴 요약·주유소 짝(ADR-127) |
 | ``rest_area_state_ids`` | kor-travel-transport | 휴게소 Valkey 상태 id(ADR-136) |
+| ``fuel_station_state_ids`` | kor-travel-transport | 주유소 Valkey 상태 id |
 | ``standard_data`` | data.go.kr 표준데이터 | 표준데이터 5종 |
 | ``tourapi_durunubi`` | python-visitkorea-api | TourAPI 두루누비 걷기·자전거 코스 route(ADR-130) |
 | ``tourapi_gocamping`` | python-visitkorea-api | TourAPI 고캠핑 캠핑장 place(ADR-130) |

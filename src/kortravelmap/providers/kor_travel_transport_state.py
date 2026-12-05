@@ -44,9 +44,9 @@ from kortravelmap.dto.transport_state import (
     StateCoordinate,
 )
 from kortravelmap.infra.valkey_state import JoinCounts, ShrinkGuard, StateItem
+from kortravelmap.providers.fuel_station_state_ids import fuel_station_state_feature_id
 from kortravelmap.providers.kor_travel_transport import (
     DATASET_KEY_AIRPORTS,
-    DATASET_KEY_FUEL_STATIONS,
     DATASET_KEY_HIGHWAY_INCIDENTS,
     DATASET_KEY_REST_AREA_FUEL_PRICES,
     INCIDENT_SET_MAX_AGE,
@@ -224,13 +224,7 @@ def _phone(value: str | None) -> str | None:
 def fuel_station_state(station: TransportFuelStation) -> FuelStationState:
     """주유소 + 유종별 최신가. id는 PG의 주유소 **place** feature와 같은
     입력(``bjd_code=None``)."""
-    feature_id = make_feature_id(
-        bjd_code=None,
-        kind=FeatureKind.PLACE.value,
-        category=OPINET_STATION_CATEGORY,
-        source_type=_source_type(DATASET_KEY_FUEL_STATIONS),
-        source_natural_key=station.uni_id,
-    )
+    feature_id = fuel_station_state_feature_id(station.uni_id)
     prices = [
         FuelPriceState(
             product_key=OPINET_PRODUCT_KEY_MAP.get(
