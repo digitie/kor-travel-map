@@ -1,6 +1,6 @@
 """weather 현재·예보·세 구간 요약을 Valkey에 세대 단위로 교체하는 job (ADR-114 2단계).
 
-데이터셋마다 job 하나·schedule 하나다(일곱). op는 kor-travel-weather의 Map용 export(W1·W2·W3·W5)를
+데이터셋마다 job 하나·schedule 하나다(여섯). op는 kor-travel-weather의 Map용 export(W1·W2·W3)를
 끝까지 받고, ``providers.kor_travel_weather_state``로 위치 단위 값을 만들고,
 ``infra.valkey_state.ValkeyStateStore.swap``으로 새 세대를 쓴 뒤 포인터를 원자적으로 바꾼다. 교체
 순서·거부 기준·잠금은 1단계(``transport_state``)와 같은 store가 맡는다 — ADR-114 "구현 설계 — 1단계"
@@ -85,7 +85,6 @@ from kortravelmap.providers.kor_travel_weather import (
 )
 from kortravelmap.providers.kor_travel_weather_state import (
     DATASET_CURRENT,
-    DATASET_DAILY_SUMMARIES,
     DATASET_FORECAST_EXTERNAL,
     DATASET_FORECAST_MID,
     DATASET_FORECAST_SHORT,
@@ -907,7 +906,7 @@ def _spec(
     )
 
 
-# 발화 시각(2026-11-24, 수집 실패 감사 §4 #9): 일곱 데이터셋이 같은 odroid weather export를 읽는다.
+# 발화 시각(2026-11-24, 수집 실패 감사 §4 #9): weather 상태 job은 같은 odroid export를 읽는다.
 # 겹치면 weather가 읽기 경합 503(``EXPORT_TEMPORARILY_UNAVAILABLE``)을 내고 둘 다 느려진다 — 14일
 # current 상한 초과 97건 중 79건이 W5(매시 :41, p50 418초·p95 1,176초)와 겹친 :40 회차였고, 11-23
 # 21:40에는 current·mid·W5가 함께 돌다 셋 다 경합 503으로 끝났다. 그래서 (1) 시각을 벌리고 (2) 읽기
@@ -968,19 +967,10 @@ WEATHER_STATE_SPECS: Final[tuple[WeatherStateJobSpec, ...]] = (
         read_budget_seconds=1_200,
         stale_alert_after=timedelta(hours=8),  # 3시간 적재 두 번 놓침 + 여유
     ),
-    # W5는 14일 × 세 구간 × 위치(운영 약 6만 1천 건, 2,000건 페이지 약 31개)다. 포화된 odroid에서
-    # 페이지당 약 27초라(2026-11-02 실측) 한 번 전량에 14분, 재시도까지 900초 상한을 넘겼다.
-    # 매시 발화 간격(3,600초) 안에 lock TTL(상한 + 660초)이 들어가는 2,700초로 둔다.
-    _spec(
-        DATASET_DAILY_SUMMARIES, "daily_summaries", "5 * * * *", 2_700, _collect_daily_summaries,
-        "weather 하루 세 구간 요약(W5) → Valkey 세대 교체(매시 :05).",
-        read_budget_seconds=1_500,
-        stale_alert_after=timedelta(hours=4),  # 매시 적재 네 번 놓침
-    ),
 )
 
 WEATHER_EXPORT_LEASE: Final[str] = "weather.export_read"
-"""weather export 읽기 자리(Valkey, 동시성 1). 일곱 weather 상태 job이 원천을 읽는 동안만 쥔다."""
+"""weather export 읽기 자리(Valkey, 동시성 1). 여섯 weather 상태 job이 원천을 읽는 동안만 쥔다."""
 
 _WEATHER_EXPORT_LEASE_TTL_SECONDS: Final[float] = 120.0
 """자리 TTL — 쥔 동안 40초마다 늘린다. 프로세스가 죽으면 늦어도 이만큼 뒤에 풀린다."""

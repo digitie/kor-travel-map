@@ -232,7 +232,7 @@ n150 공용 Dagster instance(Map·PinVi·concierge)의 run 큐는 instance 전�
 | 값 | 뜻 | Map job |
 |---|---|---|
 | 10 | 현황(관측·상태)을 1시간 미만 주기로 갱신하는 정기 수집·상태 적재 | `transport_state_highway_incidents`(10분), `weather_state_current`(매시 :25·:40) |
-| 5 | 시간 단위로 바뀌는 값(가격·예보 등)을 하루 미만 주기로 갱신하는 정기 수집(1시간 미만이어도 현황이 아니면 5) | `transport_state_fuel_stations`·`transport_state_rest_area_fuel_prices`(매시), `weather_state_forecast_ultra_short`·`weather_state_daily_summaries`(매시), `weather_state_forecast_short`·`weather_state_forecast_external`(3시간), `weather_state_forecast_mid`(하루 4회), `feature_notice_krforest_landslide_forecast_issues_job`(하루 6회) |
+| 5 | 시간 단위로 바뀌는 값(가격·예보 등)을 하루 미만 주기로 갱신하는 정기 수집(1시간 미만이어도 현황이 아니면 5) | `transport_state_fuel_stations`·`transport_state_rest_area_fuel_prices`(매시), `weather_state_forecast_ultra_short`(매시), `weather_state_forecast_short`·`weather_state_forecast_external`(3시간), `weather_state_forecast_mid`(하루 4회), `feature_notice_krforest_landslide_forecast_issues_job`(하루 6회) |
 | 0 | 하루 이상 주기·backfill·전체 재적재·정리·유지보수·검증·큐·수동 | 나머지 전부(매일·매주·매월 feature 적재, 매일 상태 적재, 매시 GC·6시간 file scan 같은 정리, 큐 worker, offline upload, 탐침) |
 
 - 표는 `kortravelmap.dagster.run_priority.JOB_RUN_PRIORITIES` 하나다. 값은 **job 정의 tag에만** 달려

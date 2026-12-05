@@ -73,7 +73,6 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "transport_state_rest_area_food": BATCH_PRIORITY,  # 매일
     "weather_state_current": REALTIME_PRIORITY,  # 매시 :25·:40
     "weather_state_forecast_ultra_short": HOURLY_PRIORITY,  # 매시
-    "weather_state_daily_summaries": HOURLY_PRIORITY,  # 매시
     "weather_state_forecast_short": HOURLY_PRIORITY,  # 3시간
     "weather_state_forecast_external": HOURLY_PRIORITY,  # 3시간
     "weather_state_forecast_mid": HOURLY_PRIORITY,  # 하루 4회

@@ -90,7 +90,6 @@ _RUNNING_SCHEDULES = (
     "transport_state_rest_area_fuel_prices_schedule",
     "transport_state_rest_areas_schedule",
     "weather_state_current_schedule",
-    "weather_state_daily_summaries_schedule",
     "weather_state_forecast_external_schedule",
     "weather_state_forecast_mid_schedule",
     "weather_state_forecast_short_schedule",
@@ -126,7 +125,6 @@ _STATE_SCHEDULES = frozenset(
         "transport_state_rest_area_fuel_prices_schedule",
         "transport_state_rest_areas_schedule",
         "weather_state_current_schedule",
-        "weather_state_daily_summaries_schedule",
         "weather_state_forecast_external_schedule",
         "weather_state_forecast_mid_schedule",
         "weather_state_forecast_short_schedule",
@@ -415,7 +413,7 @@ def test_freeze_stops_every_map_instigator_and_unfreeze_restores_the_exact_snaps
     document = json.loads(snapshot.read_text(encoding="utf-8"))
     assert document["format"] == "ktm-dagster-freeze/v1"
     assert document["location"] == _MAP
-    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 62
+    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 61
     recorded = {(e["kind"], e["name"]): e["status"] for e in document["instigators"]}
     assert recorded == before
 
@@ -983,7 +981,7 @@ def test_code_default_running_is_reset_and_only_overrides_are_started(
 def test_after_default_flip_unfreeze_resets_everything_but_the_campaign_sensor(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """2026-12-04 기본값 전환 뒤: 48개 schedule은 reset으로 RUNNING, 일부러 켠 sensor만 start.
+    """2026-12-04 기본값 전환 뒤: 47개 schedule은 reset으로 RUNNING, 일부러 켠 sensor만 start.
 
     스냅샷은 전환 전(기본 STOPPED)에 찍고 회전이 새 정의를 실었다 — 지금 정의의 기본값을 본다.
     """

@@ -164,7 +164,6 @@ def test_realtime_and_hourly_sets_are_the_reviewed_ones() -> None:
         "transport_state_fuel_stations",
         "transport_state_rest_area_fuel_prices",
         "weather_state_forecast_ultra_short",
-        "weather_state_daily_summaries",
         "weather_state_forecast_short",
         "weather_state_forecast_external",
         "weather_state_forecast_mid",
