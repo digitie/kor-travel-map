@@ -133,6 +133,10 @@ def _location(location_id: str) -> dict[str, Any]:
 # -- 정의 --------------------------------------------------------------------------------
 
 
+@pytest.mark.filterwarnings(
+    "ignore:Parameter `owners` of initializer `SensorDefinition.__init__` is currently in beta"
+    ".*:dagster_shared.utils.warnings.BetaWarning"
+)
 def test_every_dataset_has_a_running_schedule_and_no_operation_key() -> None:
     assert len(WEATHER_STATE_SPECS) == 6
     assert len({spec.dataset.name for spec in WEATHER_STATE_SPECS}) == 6
@@ -200,6 +204,10 @@ def test_lock_ttl_follows_the_run_ceiling() -> None:
         assert weather_lock_ttl_seconds(spec) == spec.max_runtime_seconds + 660
 
 
+@pytest.mark.filterwarnings(
+    "ignore:Parameter `owners` of initializer `SensorDefinition.__init__` is currently in beta"
+    ".*:dagster_shared.utils.warnings.BetaWarning"
+)
 def test_retired_daily_summaries_has_no_dagster_entrypoints() -> None:
     assert "weather_state_daily_summaries" not in {job.name for job in defs.resolve_all_job_defs()}
     schedules = defs.get_repository_def().schedule_defs
