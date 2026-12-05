@@ -1585,7 +1585,8 @@ ADR-120이 취소).
 - [x] ~~② 장소 셋 퇴역: PinVi in-bounds 기본 kind에서 transport 중복 제거·장소 이름 검색 대체 결정, C7 안전 schedule·갱신
   요청 대상을 공항 job 밖으로 옮긴 뒤.~~ 2026-12-04 좁힘 — 휴게소·공항은 ADR-120이 취소(C7 안전 대상인 공항 job은 남는다),
   주유소만 아래 조문으로.
-- [ ] ② 주유소 place 정본 결정. **실측 완료(2026-12-04, 읽기 전용) — B-1 권고, 소유자 결정 대기.** PinVi에는 검색 로그 표가 없어
+- [x] ② 주유소 place 정본 결정 — **2026-12-05 소유자: B-2(PG place 유지), ② 하지 않음.** 적재 churn은 payload 정규화(PR #1635),
+  `transport_ref.kind="fuel_station"`은 `T-TRANSPORT-REF-FUEL`. 아래는 결정 전 기록. **실측 완료(2026-12-04, 읽기 전용) — B-1 권고.** PinVi에는 검색 로그 표가 없어
   `app.api_call_log`(PinVi → Map `/v1/features/search` 30일 17,682건)의 `q`를 집계했다: 주유소형 검색어 **0건**. PG 주유소 place
   열람 30일 2건(1곳), PinVi DB 주유소 참조 3곳(trip POI 1·weather link 2), Map 편집 자산(큐레이션·override·병합·dedup·위키·갤러리·
   캐시 대상) 0. PG 비용: 11,907 place(활성 place의 2.4%), 주 1회 약 75분 전량 재기록 + 11.8k 역지오코딩 stamp, legacy alias
@@ -1595,6 +1596,25 @@ ADR-120이 취소).
   어느 쪽이든 설계 문서 "열린 결정"의 주유소 줄을 닫는다.
 - [ ] ③ 물리 삭제(402 모양 — soft-delete된 약 1.4만 Feature·가격 fact·notice 계보, dataset 비활성, 남은 PG 유가·돌발 변환
   코드와 notice 계보 함수의 돌발 분기 정리): ②(또는 "② 하지 않음") 배포 뒤 관찰 1주 이상·소유자 확인(비가역).
+
+## T-FUEL-PAYLOAD-STABLE
+
+주유소 place payload 정규화 + 매일 적재(PR #1635, 설계 `weather-transport-valkey-state.md` "주유소 정본 — B-2 유지").
+
+- [ ] PR #1635 머지·배포(적대 리뷰 2인).
+- [ ] 배포 뒤 첫 적재(전량 1회) 다음 적재의 run metadata `fuel_station_payload_changed_ratio`가 낮고(기대 1% 안팎), run 시간이
+  몇 분이며, 그 run의 geocode stamp 수가 바뀐 행 수 수준임을 prod 읽기 전용으로 확인해 journal에 적는다. ratio가 1에 가까우면
+  새 휘발 키를 찾아 `OPINET_STATION_VOLATILE_RAW_KEYS`에 더하고 다시 확인한다.
+
+## T-TRANSPORT-REF-FUEL
+
+주유소 place `transport_ref.kind="fuel_station"`(uni_id + Map 주유소 상태 id) + PinVi 검색·지도에서 연 주유소에 가격 카드(소유자
+승인 2026-12-05).
+
+- [ ] Map PR 머지(OpenAPI user·full, types 2곳) — #1635와 같은 배포에 실어 전량 재기록을 한 번으로.
+- [ ] PinVi PR 머지(모르는 kind는 null이라 Map보다 먼저 배포해도 된다) → Map 배포 뒤 PinVi 재vendor.
+- [ ] 배포·적재 뒤 공개 상세 주유소 하나의 `transport_ref.kind == "fuel_station"`이고 `state_feature_id`로
+  `/v1/service/transport/fuel-stations/{id}`가 200이며, PinVi 검색으로 연 그 주유소 카드에 가격 칸이 보임을 확인한다.
 
 ## T-STATE-VALKEY-GEN-LEAK
 

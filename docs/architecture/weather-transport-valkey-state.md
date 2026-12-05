@@ -945,6 +945,97 @@ D3 4·6(2026-12-04 개정).
     11.8k 역지오코딩이 빠진다. 잃는 것: 주유소 **이름 검색**(Valkey에 이름 검색 없음)과 PG place에만 붙는 큐레이션·POI 연결.
   - **B-2 PG place 유지 + `transport_ref.kind="fuel_station"`(uni_id)**: 검색은 남지만 같은 주유소가 두 정본에 산다.
   - **실측(2026-12-04, 읽기 전용)**: PinVi → Map 검색 30일 17,682건 중 주유소형 검색어 0건, PG 주유소 place 열람 30일 2건,
-    PinVi DB 주유소 참조 3곳, Map 편집 자산 0 — 사전 문턱 넷 모두 밑돌아 **B-1 권고, 소유자 결정 대기**(`T-STATE-03` ②).
-    공개 출시 뒤 실제 트래픽에서 검색·참조 문턱이 넘으면 B-2로 되돌릴 근거가 된다.
+    PinVi DB 주유소 참조 3곳, Map 편집 자산 0 — 사전 문턱 넷 모두 밑돌아 B-1을 권고했었다.
+  - **닫힘(2026-12-05, 소유자): B-2 — 주유소는 PG canonical place로 남는다.** B-1이 겨냥한 비용(주 1회 75분 전량 재기록)은
+    카탈로그 payload에 섞인 가격 상태 때문이었고 payload 정규화로 푼다 — 아래 "주유소 정본 — B-2 유지" 절. `T-STATE-03` ②는
+    "하지 않음".
 - 결정 6의 VWorld 블록이 export에 실릴 때 bjd를 값 주소에 넣는 일(id는 D1대로 바뀌지 않는다)
+
+## 주유소 정본 — B-2 유지, 적재 churn은 원천 payload 정규화로 (2026-12-05, 소유자 승인 — PR #1635)
+
+**소유자 결정(2026-12-05)**: 주유소는 canonical place Feature로 **남는다**(B-1 기각). 검색 투영 같은 대체 경로도 두지 않는다.
+그러면 B-1이 풀려던 문제를 Feature를 지키면서 푼다.
+
+### 문제 — B-1이 겨냥한 비용의 실체
+
+메모 `fuel-canonical-measure.md`의 비용은 "주 1회 약 75분, 11.8k행 전량 재기록 + 11.8k 역지오코딩"이었다. 원인을 읽기 전용으로
+쟀다(prod n150, 2026-12-05, `provider_sync.source_records` dataset 99 = `transport_fuel_stations`, 직전 두 적재 2026-10-12·11-29의
+짝 11,758개):
+
+| 항목 | 값 |
+| --- | --- |
+| `raw_payload_hash`가 바뀐 짝 | **11,758 / 11,758 (100%)** |
+| 유가 키(`B027_P`·`D047_P`… `*_P`, `*_DT`, `MARKER_P`)를 뺀 나머지가 바뀐 짝 | 701 (6.0%) |
+| 유가 키 + 판촉 문구(`ETC_BIZ_CONTS`·`DISC_IF_CONTS`·`REP_EVENT_CONTS`·`SAVE_EVENT_CONTS`·`ON_EVENT_CONTS`)를 뺀 나머지가 바뀐 짝 | **389 (3.3%)** |
+| 좌표가 바뀐 짝 · 이름이 바뀐 짝 | 3 · 46 |
+| 가장 자주 바뀐 키 | `D047_DT` 10,178 · `B027_DT` 10,144 · `C004_DT` 5,988 · `B027_P` 3,147 … (전부 유가·가격 시각) |
+| 11-29 적재가 쓴 것 | source_record 11,845 신규 · feature `updated_at` 11,845 · geocode stamp 11,845 |
+| source_record 누적 | 23,665행 · `raw_data` 22 MB(적재 두 번) |
+
+transport export의 `raw`(오피넷 원천 행)에 **유종별 현재가·가격 시각이 들어 있고**, Map 주유소 place 변환
+(`providers.opinet._station_item_to_bundle`)이 그 `raw`를 그대로 source payload로 쓴다. 가격은 몇 시간마다 바뀌므로 payload
+hash가 매번 달라지고, 그러면 이미 있는 두 장치가 모두 꺼진다:
+
+- `find_unchanged_active_source_entities`/`reobserve_unchanged_source_entities`(같은 payload면 Feature 본문을 다시 쓰지 않고
+  관측 시각만 전진),
+- ADR-116 geo 재사용(`geo_reuse.transform_reusing_stored_geo` — payload·좌표·토큰이 같으면 역지오코딩하지 않음).
+
+즉 75분은 주유소가 PG Feature라서가 아니라 **가격 상태가 카탈로그 payload에 섞여 있어서** 생긴다. 가격의 정본은 이미 Valkey
+`transport.fuel_stations`다(ADR-114, PG 유가 Feature는 419로 퇴역).
+
+### 선택지
+
+| | 요지 | 판정 |
+| --- | --- | --- |
+| **P1 원천 payload에서 휘발 키를 뺀다** | 주유소 place 변환의 `raw_data`를 "카탈로그 행"으로 정의 — 유가·가격 시각 키와 판촉 문구 키를 이름 규칙(denylist 상수)으로 덜어 낸 뒤 hash한다. 나머지 경로(unchanged skip·geo 재사용)는 그대로 | **권고** |
+| P2 hash만 안정 부분집합으로 계산 | `raw_data`는 그대로 두고 hash만 다른 입력으로 | 기각 — `raw_payload_hash = hash(raw_data)` 불변식이 깨져 lineage·재생(replay)·dedup 근거가 흔들린다 |
+| P3 가격을 별도 좁은 PG 표로 | 휘발 값을 PG 전용 표에 | 기각 — 가격 정본은 이미 Valkey(ADR-114 B). PG에 두 번째 가격 사본을 만든다 |
+| P4 allowlist(카탈로그 키만 남김) | 알려진 카탈로그 키만 보존 | 보류 — 오피넷이 새 카탈로그 필드를 더하면 조용히 버린다. denylist는 새 휘발 키가 생기면 hash 변동으로 **드러난다**(관측 가능) |
+| P5 transport `admin` 블록으로 Map 역지오코딩 대체 | transport가 준 법정동코드를 그대로 | 이번 범위 아님 — ADR-109(주소 정본 = Map geo)와 다른 transport place와의 일관성. churn은 P1로 사라진다 |
+| (B-1 퇴역 · 검색 투영) | — | 소유자 기각 |
+
+### 권고 — P1
+
+- **무엇을 빼나**: 오피넷 유종 코드(`B027`·`B034`·`C004`·`D047`·`K015`)의 `_P`(가격)·`_DT`(가격 시각), `MARKER_P`(지도 표시 가격),
+  판촉 문구 `*_CONTS` 다섯 키. 상수 하나(`providers.opinet`)가 정본이고, 각 키를 뺀 이유를 주석으로 남긴다. 이름이 바뀌면 hash가
+  다시 매번 바뀌므로 아래 관측이 잡는다.
+- **기대 효과(위 실측으로 추정)**: 7주 간격 적재에서 바뀌는 행 389(3.3%)만 Feature·source_record를 쓰고, 역지오코딩은 payload가
+  바뀐 행만 한다. 주 1회 적재 시간은 75분 → 수 분(Valkey 상태 job이 같은 export를 81초에 받는다 — 하한 기준). source_record
+  증가도 run마다 11.8k → 수백.
+- **한 번의 전이**: 배포 뒤 첫 적재는 payload 모양이 바뀌어 전량을 한 번 더 쓴다(약 75분, 그 다음부터 작아진다). Feature id·UUID·
+  검색·상세·PinVi 참조는 **바뀌지 않는다**(id는 uni_id 입력, payload 무관).
+- **바뀌지 않는 것**: Feature DTO·`make_feature_id`·OpenAPI·migration 없음. PinVi 영향 없음. 검색은 지금 Feature 검색 그대로.
+- **관측**: 적재 run metadata에 "payload 바뀐 행 수 / 전체"를 남기고(기존 unchanged 계수 재사용), 둘째 적재부터 10%를 넘으면
+  새 휘발 키를 의심한다(문턱은 PR에서 정함).
+- **문서**: ADR은 쓰지 않는다(새 축이 아니라 한 원천의 payload 규칙 — ADR README 규약). ADR-114 결정 7 ②(주유소)는 이 절로
+  "PG place 유지"로 닫는다. `T-STATE-03` ②는 "하지 않음"으로 고치고 ③(퇴역 price 자식 11,820·legacy alias 물리 삭제)은 그대로다.
+
+### 소유자 결정(2026-12-05) — 셋 다 승인
+
+1. **P1 구현**(PR #1635): `providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS`·`fuel_station_catalog_raw`. 적재 metadata
+   `fuel_station_payload_{total,changed,changed_ratio}`(분자 = 새 source record 수, 새 주유소 포함).
+2. **주기 주 1회 → 매일 00:35 KST**(같은 PR). 02:15~06:15 월·주간 적재 띠와 05:45~07:00 창 밖. schedule 이름
+   `feature_place_transport_fuel_stations_weekly_schedule`은 **그대로 둔다** — 이름을 바꾸면 prod의 RUNNING instigator가 로드할
+   수 없는 행으로 남는다(`docs/runbooks/docker-app.md` "날씨 제거 배포의 전제"). 주기의 정본은 코드 cron이다. 첫 적재 1회만
+   전량(약 75분)이라 00:35~01:50이고, 다음 날부터 몇 분이다.
+3. **`transport_ref.kind="fuel_station"`**(uni_id + Valkey state id) — 별도 PR. PinVi가 검색으로 연 주유소에 가격 카드를 연다.
+
+### 배포 전 확인·배포
+
+- **schedule override**: Map DB에 cron override 행이 있으면 코드 cron(`35 0 * * *`)이 아니라 그 값(옛 주 1회)이 산다 —
+  배포 전 `SELECT * FROM ops.dagster_schedule_overrides WHERE schedule_name =
+  'feature_place_transport_fuel_stations_weekly_schedule'`가 0행인지 본다(행이 있으면 지우거나 새 cron으로 고친다).
+- **첫 전량 적재**: 배포 뒤 첫 적재는 payload 모양이 바뀌어 전량(약 75분, 역지오코딩 11.8k)이다. 00:35 자동 실행에 맡기지 말고
+  가능하면 낮에 수동으로 한 번 돌린다(geo·DB 부하를 지켜볼 수 있게). 그 run은 아래 경고 로그가 정상이다.
+- **변환 규약**: Feature 본문은 payload가 바뀔 때만 다시 쓰인다. 이름·브랜드·주소·편의시설 같은 카탈로그 필드는 export
+  최상위에서 오고 payload(원천 `raw`)에서 오지 않는다. 그래서 **주유소 변환(`providers.opinet`)이나 transport 정규화 규칙이
+  바뀌면 payload 모양을 바꾸거나(예: 규칙 결과를 payload에 싣기 — `krex`의 `display_name`과 같은 방식) 강제 재기록한다** —
+  그러지 않으면 바뀐 규칙이 기존 행에 반영되지 않는다.
+- **경고**: run의 `fuel_station_payload_changed_ratio`가 0.3을 넘으면 Dagster 로그에 경고를 남긴다
+  (`FUEL_STATION_PAYLOAD_CHANGED_WARN_RATIO`).
+
+### 배포 뒤 확인(읽기 전용)
+
+첫 적재(전량) 뒤 둘째 적재의 run metadata `fuel_station_payload_changed_ratio`가 낮은지(기대 1% 안팎 — 하루 간격), run 시간이
+몇 분인지, 그 run의 geocode stamp 수가 바뀐 행 수 수준인지 본다. ratio가 다시 1에 가까우면 원천에 새 휘발 키가 생긴 것이다 —
+`source_records` 직전 두 행의 키 차이(이 절 실측과 같은 질의)로 찾아 상수에 더한다.

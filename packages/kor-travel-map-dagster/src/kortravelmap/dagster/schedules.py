@@ -242,8 +242,14 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_transport_fuel_stations,
         job_name="feature_place_transport_fuel_stations_job",
         schedule_name="feature_place_transport_fuel_stations_weekly_schedule",
-        cron_schedule="5 3 * * 1",
-        description="주유소 place Feature 주 1회 적재(transport export).",
+        # 이름의 ``weekly``는 역사다 — 이름을 바꾸면 prod의 RUNNING instigator가 로드할 수 없는
+        # 행으로 남는다(docs/runbooks/docker-app.md "날씨 제거 배포의 전제").
+        # 주기는 아래 cron이 정본이다.
+        # 매일 00:35 KST — 02:15~06:15 월·주간 적재 띠와 05:45~07:00 창을 피한다. 원천 payload에서
+        # 가격·판촉 키를 빼(providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS) 바뀐 주유소만 쓰고
+        # 역지오코딩하므로 몇 분이다. 배포 뒤 첫 적재만 payload 모양이 바뀌어 전량(약 75분)이다.
+        cron_schedule="35 0 * * *",
+        description="주유소 place Feature 매일 적재(transport export, 바뀐 주유소만 쓴다).",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_transport_rest_areas,

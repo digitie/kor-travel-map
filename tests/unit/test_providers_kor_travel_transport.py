@@ -22,9 +22,11 @@ from kortravelmap.providers.krex import (
     traffic_notices_to_bundles,
 )
 from kortravelmap.providers.opinet import (
+    OPINET_STATION_VOLATILE_RAW_KEYS,
     OpinetStationItem,
     OpinetStationPriceRow,
     OpinetStationWithPrices,
+    fuel_station_catalog_raw,
     fuel_station_place_locator_from_rows,
     station_prices_to_features_and_values,
     stations_to_bundles,
@@ -231,6 +233,76 @@ async def test_fuel_station_place_and_price_use_the_transport_identity() -> None
     priced = sum(1 for station in stations for row in station.prices if row.price is not None)
     assert len(values) == priced
     assert all(isinstance(value.value_number, Decimal) for value in values)
+
+
+# -- 주유소 place payload: 가격·판촉 키는 카탈로그가 아니다 ------------------------------
+
+
+def _station_with_raw(raw: dict[str, Any]) -> Any:
+    item = _golden("fuel-stations.json")["items"][0]
+    return transport.parse_fuel_station({**item, "raw": raw})
+
+
+_CATALOG_RAW: dict[str, Any] = {
+    "UNI_ID": "A0017055",
+    "OS_NM": "행복주유소",
+    "POLL_DIV_CD": "SKE",
+    "RD_ADDR": "서울특별시 강남구 테헤란로 100",
+    "GIS_X_COOR": "314681.8",
+    "GIS_Y_COOR": "544837.0",
+    "PHN_NO": "02-1234-5678",
+}
+
+
+def _priced(gasoline: str, at: str, promo: str) -> dict[str, Any]:
+    return {
+        **_CATALOG_RAW,
+        "B027_P": gasoline,
+        "B027_DT": at,
+        "D047_P": "1550",
+        "D047_DT": at,
+        "MARKER_P": gasoline,
+        "ETC_BIZ_CONTS": promo,
+        "REP_EVENT_CONTS": promo,
+    }
+
+
+def test_volatile_keys_cover_every_product_price_and_its_time() -> None:
+    for code in ("B027", "B034", "C004", "D047", "K015"):
+        assert f"{code}_P" in OPINET_STATION_VOLATILE_RAW_KEYS
+        assert f"{code}_DT" in OPINET_STATION_VOLATILE_RAW_KEYS
+    # 카탈로그 키는 남는다 — 이름·주소·좌표·전화·브랜드가 바뀌면 payload가 바뀌어야 한다.
+    assert fuel_station_catalog_raw(_priced("1700", "20261205", "세차 할인")) == _CATALOG_RAW
+
+
+async def test_a_price_only_change_keeps_the_fuel_station_payload() -> None:
+    """가격·가격 시각·판촉 문구만 바뀐 주유소는 같은 payload다 — 같은 source record key.
+
+    payload가 같아야 적재가 Feature를 다시 쓰지 않고(unchanged 경로) 역지오코딩도 하지 않는다
+    (ADR-116). 2026-12-05 prod: 이 키들 때문에 적재마다 11.8k행 전부의 hash가 바뀌었다.
+    """
+    [before] = await stations_to_bundles(
+        [_station_with_raw(_priced("1700", "20261201", "세차 할인"))], fetched_at=FETCHED_AT
+    )
+    [after] = await stations_to_bundles(
+        [_station_with_raw(_priced("1689", "20261205", "카드 할인"))],
+        fetched_at=FETCHED_AT + timedelta(days=1),
+    )
+    assert after.source_record.raw_payload_hash == before.source_record.raw_payload_hash
+    assert after.source_record.source_record_key == before.source_record.source_record_key
+    assert after.feature.feature_id == before.feature.feature_id
+    assert not OPINET_STATION_VOLATILE_RAW_KEYS & set(after.source_record.raw_data)
+
+
+async def test_a_catalog_change_still_changes_the_fuel_station_payload() -> None:
+    [before] = await stations_to_bundles(
+        [_station_with_raw(_priced("1700", "20261201", "세차 할인"))], fetched_at=FETCHED_AT
+    )
+    [renamed] = await stations_to_bundles(
+        [_station_with_raw({**_priced("1700", "20261201", "세차 할인"), "OS_NM": "새주유소"})],
+        fetched_at=FETCHED_AT,
+    )
+    assert renamed.source_record.raw_payload_hash != before.source_record.raw_payload_hash
 
 
 def test_fuel_price_observed_at_is_the_last_confirmation_not_the_price_change() -> None:

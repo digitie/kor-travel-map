@@ -82,9 +82,16 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   선행: PinVi 공항 레이어를 PG in-bounds로 그린다. 그 뒤 Map airports route·job을 지운다.
 
-- [ ] T-STATE-03 — **PG transport feature 퇴역: ② 주유소 place 정본 결정 → ③ 물리 삭제**
+- [ ] T-STATE-03 — **PG transport feature 퇴역: ③ 물리 삭제만 남음**
 
-  ① 유가·돌발 퇴역은 419로 운영 적용 완료. ②는 주유소 place 하나로 좁혔고 실측 완료 — B-1(PG place 퇴역) 권고, 소유자 결정 대기. ③ 물리 삭제는 ② 뒤 관찰 1주·소유자 확인.
+  ① 유가·돌발 퇴역은 419로 운영 적용 완료. ② **하지 않음**(2026-12-05 소유자 — 주유소도 PG place로 남는다, 적재 churn은
+  payload 정규화 PR #1635). ③ 물리 삭제(퇴역 price 자식 11,820·legacy alias 등)는 관찰 1주·소유자 확인.
+
+- [ ] T-FUEL-PAYLOAD-STABLE — **주유소 place payload 정규화 + 매일 적재(PR #1635)** — 배포 뒤 둘째 적재의
+  `fuel_station_payload_changed_ratio`·run 시간·stamp 수 확인(설계 문서 "주유소 정본 — B-2 유지" §배포 뒤 확인).
+
+- [ ] T-TRANSPORT-REF-FUEL — **`transport_ref.kind="fuel_station"`(uni_id + Valkey state id) + PinVi 검색 주유소 가격 카드**
+  (소유자 승인 2026-12-05, Map·PinVi 별도 PR).
 
 - [ ] T-REST-AREA-IDENTITY — **휴게소 정체 한 번의 변화(ADR-136): PinVi 파서 → Map → transport#324 → 확인**
 

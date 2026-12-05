@@ -79,6 +79,8 @@ __all__ = [
     # 메타
     "OPINET_PRODUCT_KEY_MAP",
     "OPINET_PRODUCT_NAME_KO",
+    "OPINET_STATION_VOLATILE_RAW_KEYS",
+    "fuel_station_catalog_raw",
     "OPINET_STATION_CATEGORY",
     "OPINET_STATION_MARKER_ICON",
     "OPINET_STATION_MARKER_COLOR",
@@ -123,6 +125,32 @@ OPINET_PRODUCT_KEY_MAP: Final[dict[str, str]] = {
     "C004": "kerosene",
     "K015": "lpg",
 }
+
+OPINET_STATION_VOLATILE_RAW_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        # 유종별 현재가(``<유종코드>_P``)와 그 가격의 원천 시각(``<유종코드>_DT``).
+        # 가격 정본은 Valkey ``transport.fuel_stations``다(ADR-114, PG 유가 Feature는 419로 퇴역).
+        *(f"{code}_P" for code in OPINET_PRODUCT_KEY_MAP),
+        *(f"{code}_DT" for code in OPINET_PRODUCT_KEY_MAP),
+        # 지도 마커에 찍는 대표 가격.
+        "MARKER_P",
+        # 판촉·할인 문구. 카탈로그가 아니고 Map은 쓰지 않는데 자주 바뀐다.
+        "ETC_BIZ_CONTS",
+        "DISC_IF_CONTS",
+        "REP_EVENT_CONTS",
+        "SAVE_EVENT_CONTS",
+        "ON_EVENT_CONTS",
+    }
+)
+"""주유소 place의 source payload에서 빼는 오피넷 원천 키 — 가격 상태와 판촉 문구.
+
+transport export의 ``raw``(오피넷 원천 행)를 그대로 payload로 쓰면 가격이 바뀔 때마다
+``raw_payload_hash``가 달라진다. 그러면 같은 payload면 Feature를 다시 쓰지 않는 경로와 ADR-116 geo
+재사용이 모두 꺼져, 적재마다 약 11.8k행 전부를 다시 쓰고 역지오코딩했다(prod 2026-12-05 실측: 직전
+두 적재의 hash가 100% 달랐고, 이 키들을 빼면 3.3%만 달랐다 — ``docs/architecture/
+weather-transport-valkey-state.md`` "주유소 정본 — B-2 유지"). 새 휘발 키가 생기면 적재 metadata
+``fuel_station_payload_changed_ratio``가 다시 1에 가까워진다 — 그때 여기에 더한다."""
+
 
 # 표준 product_key → 한글 이름.
 OPINET_PRODUCT_NAME_KO: Final[dict[str, str]] = {
@@ -215,6 +243,14 @@ def _source_raw_or_fallback(
         assert isinstance(result, dict)
         return result
     return fallback
+
+
+def fuel_station_catalog_raw(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """주유소 원천 행 → 카탈로그 payload(:data:`OPINET_STATION_VOLATILE_RAW_KEYS`를 뺀 행).
+
+    가격만 바뀐 두 행은 같은 payload가 된다. 최상위 키만 본다(오피넷 원천 행은 평평하다).
+    """
+    return {key: value for key, value in raw.items() if key not in OPINET_STATION_VOLATILE_RAW_KEYS}
 
 
 # -- 주유소 + 유종별 가격 → price Feature + PriceValue --------------------
@@ -448,8 +484,9 @@ async def _station_item_to_bundle(
         road_name_code=road_name_code,
     )
 
-    # 4) Raw payload (canonical JSON 직렬화 가능).
-    raw_data = _source_raw_or_fallback(
+    # 4) Raw payload (canonical JSON 직렬화 가능). 가격·판촉 키는 뺀다 — 카탈로그가 같으면 payload가
+    #    같아야 unchanged 경로와 geo 재사용이 돈다(:data:`OPINET_STATION_VOLATILE_RAW_KEYS`).
+    raw_data = fuel_station_catalog_raw(_source_raw_or_fallback(
         getattr(item, "raw", None),
         {
             "uni_id": item.uni_id,
@@ -462,7 +499,7 @@ async def _station_item_to_bundle(
             "tel": tel,
             "lpg_yn": _coerce_bool_str(lpg_yn),
         },
-    )
+    ))
     payload_hash = make_payload_hash(raw_data)
 
     # 5) source_record_key (ADR-009).
