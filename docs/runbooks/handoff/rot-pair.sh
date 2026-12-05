@@ -29,7 +29,7 @@ inwindow() { local hm; hm=$(TZ=Asia/Seoul date +%H%M); [ "$hm" -ge 0545 ] && [ "
 [ -e "$FZ" ] && { log "freeze state $FZ exists — use a new tag"; exit 2; }
 runs() { python3 - <<'PY' 2>/dev/null
 import json, urllib.request
-q='{ runsOrError(filter:{statuses:[STARTED,STARTING,QUEUED,CANCELING]}){ ... on Runs { results { runId jobName } } } }'
+q='{ runsOrError(filter:{statuses:[QUEUED,NOT_STARTED,STARTING,STARTED,MANAGED,CANCELING]}){ ... on Runs { results { runId jobName } } } }'
 r=urllib.request.Request("http://127.0.0.1:11002/graphql", data=json.dumps({"query":q}).encode(), headers={"content-type":"application/json"})
 res=json.load(urllib.request.urlopen(r, timeout=60))["data"]["runsOrError"]["results"]
 print(len(res), ",".join(sorted({x["jobName"] for x in res}))[:200])
