@@ -602,7 +602,7 @@ services:
       - --probe
       - kortravelcommon.dagster_heartbeat:code_server_probe
       - --
-      - dagster
+      - /usr/local/bin/dagster
       - code-server
       - start
       - -h

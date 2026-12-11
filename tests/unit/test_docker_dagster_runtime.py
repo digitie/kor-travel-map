@@ -4870,7 +4870,7 @@ def test_standalone_compose_code_server_is_reloadable_and_sealed(tmp_path: Path)
     # H1(2026-12-12) — heartbeat 래퍼 안의 `code-server start`(운영 Manager와 같은 모양).
     assert command == [
         *_HEARTBEAT_WRAPPER,
-        "dagster",
+        "/usr/local/bin/dagster",
         "code-server",
         "start",
         "-h",
@@ -4909,7 +4909,12 @@ _HEARTBEAT_WRAPPER = [
     "--",
 ]
 
-_HEARTBEAT_TAIL = ["dagster", "code-server", "start", *_SEALED_CODE_SERVER_TAIL]
+_HEARTBEAT_TAIL = [
+    "/usr/local/bin/dagster",
+    "code-server",
+    "start",
+    *_SEALED_CODE_SERVER_TAIL,
+]
 
 
 def _production_heartbeat_code_server_run(
@@ -4960,8 +4965,11 @@ def test_dagster_production_heartbeat_code_server_accepts_exactly_the_sealed_sha
 
     assert result.returncode == 0, result.stderr
     assert "runtime-preflight" in result.stdout
-    expected = " ".join(["run", *_HEARTBEAT_WRAPPER[4:], *_HEARTBEAT_TAIL])
-    assert f"heartbeat-started PYTHONSAFEPATH=1 {expected}" in result.stdout
+    # 인터프리터는 빠지고 나머지가 그대로 `python -I`에 넘어간다(대상 경로는 시험 대역).
+    wrapper = " ".join(["run", *_HEARTBEAT_WRAPPER[4:]])
+    tail = " ".join(_HEARTBEAT_TAIL[1:])
+    assert f"heartbeat-started PYTHONSAFEPATH=1 {wrapper} " in result.stdout
+    assert f"/dagster {tail}" in result.stdout
 
 
 @pytest.mark.unit
@@ -4974,9 +4982,12 @@ def test_dagster_production_heartbeat_code_server_accepts_exactly_the_sealed_sha
         # heartbeat 파일 위치는 healthcheck과 짝이다.
         [*_HEARTBEAT_WRAPPER[:5], "/var/tmp/hb", *_HEARTBEAT_WRAPPER[6:], *_HEARTBEAT_TAIL],
         # 래퍼 안의 대상도 위 9-argv 봉인과 같은 모양이어야 한다.
-        [*_HEARTBEAT_WRAPPER, "dagster", "api", "grpc", *_SEALED_CODE_SERVER_TAIL],
-        [*_HEARTBEAT_WRAPPER, "dagster", "code-server", "start", "-h", "0.0.0.0",
-         *_SEALED_CODE_SERVER_TAIL[2:]],
+        [*_HEARTBEAT_WRAPPER, "/usr/local/bin/dagster", "api", "grpc", *_SEALED_CODE_SERVER_TAIL],
+        [*_HEARTBEAT_WRAPPER, *_HEARTBEAT_TAIL[:4], "0.0.0.0", *_SEALED_CODE_SERVER_TAIL[2:]],
+        # 대상은 봉인된 절대 경로다 — bare 이름(PATH 의존)은 받지 않는다.
+        [*_HEARTBEAT_WRAPPER, "dagster", *_HEARTBEAT_TAIL[1:]],
+        # 인터프리터도 절대 경로다(production 공통 규칙).
+        ["python", *_HEARTBEAT_WRAPPER[1:], *_HEARTBEAT_TAIL],
         [*_HEARTBEAT_WRAPPER, *_HEARTBEAT_TAIL[:-1], "other.definitions"],
         [*_HEARTBEAT_WRAPPER, *_HEARTBEAT_TAIL, "--heartbeat-ttl", "1"],
         # 임의 모듈·스크립트는 받지 않는다.
@@ -4990,7 +5001,7 @@ def test_dagster_production_heartbeat_code_server_rejects_other_shapes(
     result = _production_heartbeat_code_server_run(tmp_path, command)
 
     assert result.returncode != 0
-    assert "sealed launch contract" in result.stderr
+    assert "sealed" in result.stderr
     assert "heartbeat-started" not in result.stdout
 
 

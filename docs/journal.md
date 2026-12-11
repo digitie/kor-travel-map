@@ -1,16 +1,3 @@
-## 2026-12-12 — H1 2단계: kortravelcommon heartbeat pin, standalone code-server를 heartbeat 래퍼로(T-H1-HEALTH-CURL)
-
-- 근거: Dagster code-server inline probe는 점검마다 Python+grpc를 새로 띄운다(점검 1회 자식 CPU 81.5 ms, n150 0.49초) —
-  부하 때 probe 자체가 timeout나 멀쩡한 서비스를 unhealthy로 만든다. kor-travel-common PR #111(0.1.0.dev6, 미머지)의
-  `kortravelcommon.heartbeat`·`dagster_heartbeat:code_server_probe`가 판정을 code server 프로세스 안 스레드로 옮긴다.
-- pin: API·Dagster 패키지의 kor-travel-common을 `aefdc86`(dev3) → `9c2952e`(PR #111 head, dev6, Breaking 없음). **#111
-  머지 commit으로 다시 pin한 뒤 머지한다.**
-- entrypoint 봉인: production에 `/usr/local/bin/python -m kortravelcommon.heartbeat run --file /tmp/kt-heartbeat --probe
-  kortravelcommon.dagster_heartbeat:code_server_probe -- dagster code-server start -h 127.0.0.1 -p <port> -m
-  kortravelmap.dagster.definitions` 18-argv 하나만 더 받는다(인터프리터를 빼고 `python -I`로 실행). 옛 9-argv
-  `/usr/local/bin/dagster code-server start …`도 그대로 받는다 — Manager compose 전환과 이미지 회전 순서를 묶지 않는다.
-- standalone compose code-server: 위 command, healthcheck `find /tmp/kt-heartbeat -mmin +2 -exec false {} +`,
-  `restart: unless-stopped`(probe가 장기 실패 때 PID 1을 끝낸다 — 종전 standalone은 판정만 했다).
 ## 2026-12-05 — T-F1-APPLY-WATERMARK: F1 MCST 면제 경계를 dataset별 apply 워터마크로(PR #1637)
 
 - `provider_sync.theme_attach_watermarks`(alembic 473), apply가 같은 transaction에서 dataset entity 최대 `last_seen_at`으로

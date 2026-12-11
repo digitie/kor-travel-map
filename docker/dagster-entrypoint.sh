@@ -231,7 +231,8 @@ if [ "$dagster_profile" = "production" ]; then
       # `kortravelcommon.dagster_heartbeat:code_server_probe`가 하고, 성공했을 때만
       # /tmp/kt-heartbeat를 갱신한다. healthcheck은 그 파일의 신선도만 `find`로 본다.
       # `--` 뒤 `dagster code-server start …`는 **같은 프로세스**에서 console script entry
-      # point로 실행된다(PATH lookup이 아니다). 그 꼬리는 위 9-argv 봉인과 같은 모양이다.
+      # point로 실행된다(경로의 basename으로 찾는다 — PATH lookup이 아니다). 꼬리는 위 9-argv
+      # 봉인과 같은 모양이다(대상도 절대 경로 `/usr/local/bin/dagster`).
       if [ "$#" -ne 18 ] \
         || [ "${2:-}" != "-m" ] \
         || [ "${3:-}" != "kortravelcommon.heartbeat" ] \
@@ -241,7 +242,7 @@ if [ "$dagster_profile" = "production" ]; then
         || [ "${7:-}" != "--probe" ] \
         || [ "${8:-}" != "kortravelcommon.dagster_heartbeat:code_server_probe" ] \
         || [ "${9:-}" != "--" ] \
-        || [ "${10:-}" != "dagster" ] \
+        || [ "${10:-}" != "/usr/local/bin/dagster" ] \
         || [ "${11:-}" != "code-server" ] \
         || [ "${12:-}" != "start" ] \
         || [ "${13:-}" != "-h" ] \
