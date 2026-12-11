@@ -50,6 +50,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol, TypeVar
 
+from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.dto.transport_state import RestAreaFuelPriceState, RestAreaState
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
@@ -98,7 +99,6 @@ from dagster import (
     RunFailureSensorContext,
     ScheduleDefinition,
     SkipReason,
-    job,
     op,
     run_failure_sensor,
 )
@@ -933,7 +933,7 @@ def _build_job(spec: TransportStateJobSpec) -> JobDefinition:
             )
         except StateStoreError as exc:
             if exc.retryable:
-                retry_state_store_outage(context, exc, deadline=deadline)
+                await retry_state_store_outage(context, exc, deadline=deadline)
             raise
         if metadata.get("skipped") == "locked":
             context.log.info("%s: 다른 적재가 잠금을 쥐고 있어 건너뛴다.", spec.dataset.name)
@@ -957,7 +957,9 @@ def _build_job(spec: TransportStateJobSpec) -> JobDefinition:
         **run_priority_tags(spec.job_name),
     }
 
-    @job(name=spec.job_name, tags=tags, description=spec.description)
+    # in-process executor — run 하나 = 프로세스 하나(step 자식 프로세스를 띄우지 않는다). 재시도
+    # 대기는 op 안에서 한다(upstream_signal.retry_state_store_outage).
+    @single_process_job(name=spec.job_name, tags=tags, description=spec.description)
     def _state_job() -> None:
         _load_op()
 
@@ -981,6 +983,10 @@ TRANSPORT_STATE_SCHEDULES: Final[tuple[ScheduleDefinition, ...]] = tuple(
     for spec, job_definition in zip(TRANSPORT_STATE_SPECS, TRANSPORT_STATE_JOBS, strict=True)
 )
 """상태 적재 schedule. 기본 RUNNING(``schedule_defaults``), ADR-114 D7 enable 완료."""
+
+
+TRANSPORT_STATE_FAILURE_SENSOR_INTERVAL_SECONDS: Final[int] = 300
+"""transport 상태 job 실패 sensor 최소 간격(초)."""
 
 
 def report_transport_state_failure(context: Any, notifier: object) -> str:
@@ -1019,6 +1025,10 @@ async def _await_notification(result: Awaitable[object]) -> None:
     name="failed_transport_state_run_sensor",
     monitored_jobs=list(TRANSPORT_STATE_JOBS),
     default_status=DefaultSensorStatus.RUNNING,
+    # 2026-12-12 기본 30초 → 300초. 실패 run 하나를 한 tick에 알린다(시간당 12건) — transport 상태
+    # job 실패는 7일 65건(하루 10건 미만)이고 알림 sink는 아직 없다(ERROR 로그·빨간 run이 신호).
+    # 알림이 최대 5분 늦는다. 공유 job_ticks에 남기는 tick이 하루 2,880 → 288이다.
+    minimum_interval_seconds=TRANSPORT_STATE_FAILURE_SENSOR_INTERVAL_SECONDS,
 )
 def transport_state_failure_sensor(
     context: RunFailureSensorContext,

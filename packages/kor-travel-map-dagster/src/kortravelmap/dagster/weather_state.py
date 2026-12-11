@@ -51,6 +51,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any, Final, TypeVar
 
 import httpx
+from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.dto.weather_state import WeatherForecastState
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
@@ -111,7 +112,6 @@ from dagster import (
     JobDefinition,
     OpExecutionContext,
     ScheduleDefinition,
-    job,
     op,
 )
 
@@ -1646,7 +1646,7 @@ def _build_job(spec: WeatherStateJobSpec) -> JobDefinition:
             )
         except StateStoreError as exc:
             if exc.retryable:
-                retry_state_store_outage(context, exc, deadline=deadline)
+                await retry_state_store_outage(context, exc, deadline=deadline)
             raise
         if metadata.get("skipped") == "locked":
             context.log.info("%s: 다른 적재가 잠금을 쥐고 있어 건너뛴다.", spec.dataset.name)
@@ -1661,7 +1661,9 @@ def _build_job(spec: WeatherStateJobSpec) -> JobDefinition:
         **run_priority_tags(spec.job_name),
     }
 
-    @job(name=spec.job_name, tags=tags, description=spec.description)
+    # in-process executor — run 하나 = 프로세스 하나(step 자식 프로세스를 띄우지 않는다). 재시도
+    # 대기는 op 안에서 한다(upstream_signal.retry_state_store_outage).
+    @single_process_job(name=spec.job_name, tags=tags, description=spec.description)
     def _state_job() -> None:
         _load_op()
 

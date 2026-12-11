@@ -56,8 +56,28 @@ if TYPE_CHECKING:
     from kortravelmap.client import AsyncKorTravelMapClient
 
 
-FEATURE_OPERATION_RECONCILE_INTERVAL_SECONDS: Final[int] = 30
-"""missed event와 active DB root를 복구하는 최소 주기."""
+FEATURE_OPERATION_RECONCILE_INTERVAL_SECONDS: Final[int] = 300
+"""missed event와 active DB root를 복구하는 최소 주기.
+
+2026-12-12 30초 → 300초. 이 sensor는 상태 sensor가 놓친 이벤트의 **뒷받침**이다 — 확정 지연
+(:data:`FEATURE_OPERATION_SETTLE_LAG_SECONDS` 300초)보다 최근 run은 어차피 다음 tick으로 미루고,
+멈춤 판정(:data:`FEATURE_OPERATION_STALL_AFTER_SECONDS` 900초)·completion 재시도
+(:data:`FEATURE_OPERATION_COMPLETION_BACKSTOP_SECONDS` 900초)도 그보다 긴 시계다. 30초는 그
+시계들보다 열 배 촘촘했고 n150 24시간 2,770 tick 중 대부분이 건너뜀이었다(공유 ``job_ticks``
+기록·purge 부담). 놓친 이벤트 복구가 최대 5분 늦어진다. 한 tick이 각 방향
+:data:`FEATURE_OPERATION_RECONCILE_PAGE_SIZE` 건을 처리하므로 시간당 2,400건 — Map feature-load
+run은 하루 수십 건이다."""
+
+FEATURE_OPERATION_STATUS_INTERVAL_SECONDS: Final[int] = 120
+"""상태 sensor 일곱 개(queued…canceled)의 최소 간격(2026-12-12, 기본 30초 → 120초).
+
+run-status sensor는 tick마다 cursor 뒤 이벤트를 읽는다. panel-only 이벤트(operation이 아닌 Map
+run)는 같은 tick에서 계속 넘기고, DB를 건드리는 operation 이벤트는 tick당
+하나다(:func:`_evaluate_status_event`). 그래서 operation 이벤트 처리량은 상태마다 시간당 30건 —
+Map feature-load run은 하루 수십 건이고, 한꺼번에 수십 run이 뜨는 batch에서는 반영이 그만큼
+밀린다(놓치지는 않는다 — cursor가 남고 reconcile이 받친다). 대가는 operation 상태
+반영·completion 요청이 최대 2분 늦어지는 것이다. 30초일 때 일곱 sensor가 하루 약 19,400
+tick(거의 전부 건너뜀)을 공유 ``job_ticks``에 남겼다 → 약 5,000 tick."""
 
 FEATURE_OPERATION_RECONCILE_PAGE_SIZE: Final[int] = 200
 """한 tick에서 각 방향으로 처리하는 최대 run 수."""
@@ -404,6 +424,7 @@ def _build_status_sensor(status: DagsterRunStatus) -> SensorDefinition:
         name=sensor_name,
         default_status=DefaultSensorStatus.RUNNING,
         request_job=feature_operation_completion_job if requests_completion else None,
+        minimum_interval_seconds=FEATURE_OPERATION_STATUS_INTERVAL_SECONDS,
     )
     def _status_sensor(
         context: RunStatusSensorContext,

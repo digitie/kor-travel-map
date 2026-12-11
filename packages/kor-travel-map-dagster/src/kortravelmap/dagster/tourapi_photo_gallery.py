@@ -21,6 +21,7 @@ Feature를 만들지 않는다. 갤러리 목록 전량(``galleryList1``, 제목
 
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from kortravelcommon.dagster_runtime import SINGLE_PROCESS_EXECUTOR
 from kortravelmap.core.snapshot_shrink import SnapshotShrinkRefused
 from kortravelmap.providers.tourapi_photo_gallery import gallery_photos_from_rows
 from kortravelmap.settings import KorTravelMapSettings
@@ -143,6 +144,8 @@ async def tourapi_photo_gallery_place_images(
 
 _JOB = define_asset_job(
     name=TOURAPI_PHOTO_GALLERY_JOB_NAME,
+    # 재시도 대기 없는 asset 하나 — run 하나 = 프로세스 하나(kortravelcommon 0.1.0.dev5).
+    executor_def=SINGLE_PROCESS_EXECUTOR,
     selection=AssetSelection.assets(tourapi_photo_gallery_place_images),
     tags={
         **_JOB_TAGS,

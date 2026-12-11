@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Final, cast
 
+from kortravelcommon.dagster_runtime import RETRY_WAIT_EXECUTOR
 from kortravelmap.settings import KorTravelMapSettings
 
 from dagster import (
     Definitions,
     InitResourceContext,
     ResourceDefinition,
-    multiprocess_executor,
     resource,
 )
 from dagster import (
@@ -201,7 +201,13 @@ def _settings_value_resource(key: str, attr: str) -> ResourceDefinition:
 
 
 defs = Definitions(
-    executor=multiprocess_executor.configured({"max_concurrent": 1}),
+    # 기본 executor는 재시도 대기(``RetryPolicy(delay=...)``)가 있는 job용이다 — 적재 asset·
+    # maintenance·MOIS·파일 스캔. step마다 자식 프로세스를 띄우지만 재시도 대기 중에도 종료 요청을
+    # 바로 처리한다(``multiprocess_executor.configured({"max_concurrent": 1})``와 같다). 재시도
+    # 대기가 없는 job은 정의에서 ``single_process_job``·``SINGLE_PROCESS_EXECUTOR``로 in-process를
+    # 고른다 — run 하나 = 프로세스 하나(상태 job·completion·worker 등, kortravelcommon 0.1.0.dev5).
+    # ``tests/test_executor_selection.py``가 job마다 ``executor_for``와 같은지 대조한다.
+    executor=RETRY_WAIT_EXECUTOR,
     assets=[
         *FEATURE_LOAD_ASSETS,
         *MCST_FEATURE_ASSETS,

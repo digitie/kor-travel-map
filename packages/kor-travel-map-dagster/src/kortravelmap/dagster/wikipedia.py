@@ -59,6 +59,7 @@ from urllib.parse import quote
 
 import httpx
 import wikipediaapi
+from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.core.wikipedia_match import WIKIPEDIA_MATCH_RULE_VERSION
 from kortravelmap.dto import kst_now
 from kortravelmap.infra.wikipedia_repo import (
@@ -94,7 +95,6 @@ from dagster import (
     Failure,
     OpExecutionContext,
     ScheduleDefinition,
-    job,
     op,
 )
 
@@ -1036,7 +1036,7 @@ async def refresh_place_wikipedia_supplements_op(context: OpExecutionContext) ->
     return metadata
 
 
-@job(
+@single_process_job(
     name=PLACE_WIKIPEDIA_JOB_NAME,
     tags={
         **PLACE_WIKIPEDIA_JOB_TAGS,

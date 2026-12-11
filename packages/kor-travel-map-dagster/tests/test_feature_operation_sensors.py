@@ -389,7 +389,9 @@ def test_tracking_sensors_are_running_and_event_sensors_monitor_only_map_locatio
     for event_sensor in FEATURE_OPERATION_TRACKING_SENSORS[:-1]:
         assert event_sensor._monitor_all_code_locations is False
         assert not event_sensor._monitored_jobs
-    assert feature_operation_reconciliation_sensor.minimum_interval_seconds == 30
+        # 2026-12-12: 공유 job_ticks 부담 — 30초 기본값 대신 120초(모듈 상수 설명).
+        assert event_sensor.minimum_interval_seconds == 120
+    assert feature_operation_reconciliation_sensor.minimum_interval_seconds == 300
     assert FEATURE_OPERATION_SETTLE_LAG_SECONDS == 300
 
 

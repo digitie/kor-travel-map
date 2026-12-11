@@ -43,7 +43,9 @@ run이 실패한 것이었다. 탐침이 그 자리에 실제로 한 번 쓰고 
 # 실제 타입으로 검사하므로 문자열 주석이면 정의 시점에 거부한다(maintenance.py와 같다).
 from typing import Final
 
-from dagster import MAX_RUNTIME_SECONDS_TAG, OpExecutionContext, job, op
+from kortravelcommon.dagster_runtime import single_process_job
+
+from dagster import MAX_RUNTIME_SECONDS_TAG, OpExecutionContext, op
 
 __all__ = [
     "RUN_HEARTBEAT_JOBS",
@@ -82,7 +84,7 @@ def emit_run_heartbeat_op(context: OpExecutionContext) -> dict[str, str]:
     return {"run_id": context.run_id}
 
 
-@job(
+@single_process_job(
     name=RUN_HEARTBEAT_JOB_NAME,
     tags=RUN_HEARTBEAT_JOB_TAGS,
     description=(
