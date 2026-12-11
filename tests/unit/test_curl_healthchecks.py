@@ -190,6 +190,7 @@ def test_frontend_runner_image_installs_curl_through_static_script() -> None:
 # --- 선언된 argv의 실제 판정 --------------------------------------------------------------------
 
 _BIG = b"x" * (1024 * 1024 + 1)
+_RELEASE = threading.Event()
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -220,7 +221,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(_BIG)
         elif path == "/stall":
-            time.sleep(8)
+            # curl이 --max-time 4로 먼저 끊는다. teardown이 풀어 주므로 스레드가 남지 않는다.
+            _RELEASE.wait(8)
         else:
             self.send_response(404)
             self.end_headers()
@@ -229,12 +231,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 @pytest.fixture(scope="module")
 def server() -> Iterator[str]:
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    httpd.daemon_threads = True
+    # handler 스레드를 server_close가 기다리게 한다(연결 소켓이 시험 안에서 닫힌다).
+    httpd.daemon_threads = False
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     host, port = httpd.server_address[:2]
     yield f"http://{host}:{port}"
+    _RELEASE.set()
     httpd.shutdown()
+    # 듣는 소켓을 닫는다 — 안 닫으면 GC 때 ResourceWarning이 엉뚱한 다음 시험에서 터진다.
+    httpd.server_close()
+    thread.join(timeout=5)
 
 
 def _argv(url: str) -> list[str]:
