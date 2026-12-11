@@ -405,6 +405,13 @@ ALTER TABLE ops.application_schema_operation_receipts
     ))
 """
 
+#: 마무리 정적 문장. 소유자 롤로 끝난다(alembic_version 갱신 권한, 462와 같다).
+_UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
+    "SET ROLE " + _SCHEMA_OWNER,
+    _RECEIPT_HEAD_CHECK_SQL,
+    "SET ROLE " + _SCHEMA_OWNER,
+)
+
 #: 모든 잠금 대기 상한(469와 같은 근거 — 1초는 ``deadlock_timeout``의 autovacuum 취소와 같은 시각).
 _LOCK_TIMEOUT_MS: Final[int] = 5000
 #: 문장 상한 — base 색인 생성(prod 1544만 행)이 가장 길다.
@@ -498,7 +505,8 @@ def upgrade() -> None:
     for table, fillfactor in FILLFACTORS:
         bind.execute(text(f"ALTER TABLE {table} SET (fillfactor = {fillfactor})"))
     _replace_routines(bind)
-    bind.execute(text(_RECEIPT_HEAD_CHECK_SQL))
+    for statement in _UPGRADE_STATEMENTS:
+        bind.execute(text(statement))
     for name, value in settings.items():
         bind.execute(text("SELECT set_config(:name,:value,true)"), {"name": name, "value": value})
     bind.execute(text("SET ROLE " + _SCHEMA_OWNER))
