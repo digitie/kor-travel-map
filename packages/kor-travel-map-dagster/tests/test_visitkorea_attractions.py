@@ -194,6 +194,44 @@ async def test_a_row_repeated_across_pages_is_not_counted_twice(
         await _drain()
 
 
+async def test_a_row_without_content_id_counts_toward_the_declared_total(
+    fake: type[_FakeClient],
+) -> None:
+    # 2026-12-12 n150 실측: 관광지(12) 선언 12,656건을 다 받았는데 그중 1행의 contentid가 비었다.
+    # 종전에는 고유 contentid만 세어 "12,656건 중 12,655건"으로 7일 연속 실패했다.
+    fake.pages = {
+        ("12", 1): [*_rows(*(str(n) for n in range(999))), SimpleNamespace(content_id="")],
+        ("14", 1): _rows("c1"),
+        ("28", 1): _rows("l1"),
+    }
+    fake.totals = {"12": 1000, "14": 1, "28": 1}
+
+    records = await _drain()
+
+    assert len(records) == 1002  # contentid 없는 행도 그대로 넘긴다 — 변환이 건너뛴다
+
+
+async def test_a_row_without_content_id_does_not_hide_a_short_list(
+    fake: type[_FakeClient],
+) -> None:
+    rows = [*_rows(*(str(n) for n in range(998))), SimpleNamespace(content_id="")]
+    fake.pages = {("12", 1): rows}
+    fake.totals = {"12": 1000}
+
+    expected = r"고유 998건\(contentid 없는 행 1건\)"
+    with pytest.raises(VisitKoreaAttractionSnapshotIncomplete, match=expected):
+        await _drain()
+
+
+async def test_a_list_padded_with_rows_without_content_id_fails(fake: type[_FakeClient]) -> None:
+    padding = [SimpleNamespace(content_id=" ") for _ in range(11)]
+    fake.pages = {("12", 1): [*_rows(*(str(n) for n in range(989))), *padding]}
+    fake.totals = {"12": 1000}
+
+    with pytest.raises(VisitKoreaAttractionSnapshotIncomplete, match="contentid 없는 행이 11건"):
+        await _drain()
+
+
 async def test_a_short_culture_list_fails_the_whole_snapshot(fake: type[_FakeClient]) -> None:
     # 한 타입이라도 짧으면 은퇴 적재 전에 멈춘다 — 셋이 한 snapshot이다.
     fake.pages = {("12", 1): _rows("a"), ("14", 1): _rows("c1"), ("28", 1): _rows("l1")}
