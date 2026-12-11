@@ -4867,8 +4867,10 @@ def test_standalone_compose_code_server_is_reloadable_and_sealed(tmp_path: Path)
     service = _compose()["services"]["dagster-code-server"]
     port_default = "${KOR_TRAVEL_MAP_DAGSTER_CODE_SERVER_PORT:-12703}"
     command = service["command"]
+    # H1(2026-12-12) — heartbeat 래퍼 안의 `code-server start`(운영 Manager와 같은 모양).
     assert command == [
-        "/usr/local/bin/dagster",
+        *_HEARTBEAT_WRAPPER,
+        "dagster",
         "code-server",
         "start",
         "-h",
@@ -4879,22 +4881,130 @@ def test_standalone_compose_code_server_is_reloadable_and_sealed(tmp_path: Path)
         "kortravelmap.dagster.definitions",
     ]
 
-    result = _production_code_server_run(
+    result = _production_heartbeat_code_server_run(
         tmp_path, [part.replace(port_default, "12703") for part in command]
     )
     assert result.returncode == 0, result.stderr
-    assert "dagster-started PYTHONSAFEPATH=1" in result.stdout
+    assert "runtime-preflight" in result.stdout
+    assert "heartbeat-started PYTHONSAFEPATH=1" in result.stdout
 
-    # proxy의 `DagsterApi` health는 자식이 load error여도 고정 SERVING이다 — probe는 자식에
-    # 전달되는 `ListRepositories`를 봐야 load error를 잡는다.
-    probe = " ".join(service["healthcheck"]["test"])
-    assert "kortravelcommon.dagster_health" in probe
+    # 판정은 프로세스 안 heartbeat 스레드가 한다 — healthcheck은 파일 신선도만 본다.
     assert service["healthcheck"]["test"] == [
-        "CMD", "python", "-I", "-m", "kortravelcommon.dagster_health", port_default
+        "CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "false", "{}", "+"
     ]
-    assert service["healthcheck"]["test"][-1] == port_default
-    # 4초 gRPC 호출 둘 + 인터프리터 기동·grpc import — 부하 아래 10초로는 모자랄 수 있다.
-    assert service["healthcheck"]["timeout"] == "15s"
+    # probe가 장기 실패 때 PID 1을 끝내므로 다시 올라와야 한다(운영 Manager와 같다).
+    assert service.get("restart") == "unless-stopped"
+    assert service.get("init") is True
+
+
+_HEARTBEAT_WRAPPER = [
+    "/usr/local/bin/python",
+    "-m",
+    "kortravelcommon.heartbeat",
+    "run",
+    "--file",
+    "/tmp/kt-heartbeat",
+    "--probe",
+    "kortravelcommon.dagster_heartbeat:code_server_probe",
+    "--",
+]
+
+_HEARTBEAT_TAIL = ["dagster", "code-server", "start", *_SEALED_CODE_SERVER_TAIL]
+
+
+def _production_heartbeat_code_server_run(
+    tmp_path: Path, command: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """heartbeat 래퍼 모양을 production 봉인에 넣는다.
+
+    python 대역은 `-I -m kortravelcommon.heartbeat …`로 불리면 받은 argv와 env를 말한다 —
+    entrypoint가 인터프리터 자신을 빼고(`shift`) `python -I "$@"`로 넘겼는지 본다.
+    """
+    path, _storage_command_marker, _runtime_dsn_marker = (
+        _dagster_production_runtime_stub_path(tmp_path)
+    )
+    python_stub = Path(path.split(":", 1)[0]) / "python"
+    source = python_stub.read_text(encoding="utf-8")
+    source = source.replace(
+        "#!/bin/sh\n",
+        "#!/bin/sh\n"
+        "if [ \"${1:-}\" = \"-I\" ] && [ \"${2:-}\" = \"-m\" ] "
+        "&& [ \"${3:-}\" = \"kortravelcommon.heartbeat\" ]; then\n"
+        "  shift 3\n"
+        "  echo heartbeat-started PYTHONSAFEPATH=${PYTHONSAFEPATH:-} \"$@\"\n"
+        "  exit 0\n"
+        "fi\n",
+        1,
+    )
+    python_stub.write_text(source, encoding="utf-8")
+    return _run_dagster_entrypoint(
+        tmp_path,
+        path,
+        command,
+        {
+            "KOR_TRAVEL_MAP_DAGSTER_PROFILE": "production",
+            "DAGSTER_HOME": "/opt/dagster/dagster_home",
+            "KOR_TRAVEL_MAP_PG_DSN": "postgresql://dagster@example.invalid/x",
+        },
+    )
+
+
+@pytest.mark.unit
+def test_dagster_production_heartbeat_code_server_accepts_exactly_the_sealed_shape(
+    tmp_path: Path,
+) -> None:
+    """H1 — heartbeat 래퍼 안의 code-server는 정확한 18-argv만 받는다."""
+    result = _production_heartbeat_code_server_run(
+        tmp_path, [*_HEARTBEAT_WRAPPER, *_HEARTBEAT_TAIL]
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "runtime-preflight" in result.stdout
+    expected = " ".join(["run", *_HEARTBEAT_WRAPPER[4:], *_HEARTBEAT_TAIL])
+    assert f"heartbeat-started PYTHONSAFEPATH=1 {expected}" in result.stdout
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "command",
+    [
+        # probe를 바꾸면 판정이 달라진다 — 봉인이다.
+        [*_HEARTBEAT_WRAPPER[:7], "other.module:probe", "--", *_HEARTBEAT_TAIL],
+        [*_HEARTBEAT_WRAPPER[:6], "--grpc-port", "12703", "--", *_HEARTBEAT_TAIL],
+        # heartbeat 파일 위치는 healthcheck과 짝이다.
+        [*_HEARTBEAT_WRAPPER[:5], "/var/tmp/hb", *_HEARTBEAT_WRAPPER[6:], *_HEARTBEAT_TAIL],
+        # 래퍼 안의 대상도 위 9-argv 봉인과 같은 모양이어야 한다.
+        [*_HEARTBEAT_WRAPPER, "dagster", "api", "grpc", *_SEALED_CODE_SERVER_TAIL],
+        [*_HEARTBEAT_WRAPPER, "dagster", "code-server", "start", "-h", "0.0.0.0",
+         *_SEALED_CODE_SERVER_TAIL[2:]],
+        [*_HEARTBEAT_WRAPPER, *_HEARTBEAT_TAIL[:-1], "other.definitions"],
+        [*_HEARTBEAT_WRAPPER, *_HEARTBEAT_TAIL, "--heartbeat-ttl", "1"],
+        # 임의 모듈·스크립트는 받지 않는다.
+        ["/usr/local/bin/python", "-c", "print(1)"],
+        ["/usr/local/bin/python", "-m", "kortravelmap.dagster.definitions"],
+    ],
+)
+def test_dagster_production_heartbeat_code_server_rejects_other_shapes(
+    tmp_path: Path, command: list[str]
+) -> None:
+    result = _production_heartbeat_code_server_run(tmp_path, command)
+
+    assert result.returncode != 0
+    assert "sealed launch contract" in result.stderr
+    assert "heartbeat-started" not in result.stdout
+
+
+@pytest.mark.unit
+def test_dagster_production_heartbeat_code_server_port_must_be_numeric(
+    tmp_path: Path,
+) -> None:
+    tail = [*_HEARTBEAT_TAIL]
+    tail[6] = "12x03"
+    result = _production_heartbeat_code_server_run(tmp_path, [*_HEARTBEAT_WRAPPER, *tail])
+
+    assert result.returncode != 0
+    assert "port must be numeric" in result.stderr
+    assert "heartbeat-started" not in result.stdout
 
 
 @pytest.mark.unit

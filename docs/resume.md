@@ -1,3 +1,7 @@
+## 2026-12-12 — H1 2단계 heartbeat(T-H1-HEALTH-CURL, 브랜치 `claude/h1-heartbeat-common-pin` — draft, 머지 금지)
+
+- Common pin `9c2952e`(PR #111 head) + entrypoint heartbeat 봉인 + standalone code-server heartbeat. journal 같은 날. 다음:
+  Common #111 머지 → merge commit으로 재pin → 리뷰 → 머지 → 이미지 회전 → Manager compose code-server 전환(Manager 몫).
 ## 2026-12-05 — F1 MCST 면제 경계를 apply 워터마크로(T-F1-APPLY-WATERMARK, PR #1637 draft — 머지 금지)
 
 - alembic `473_theme_attach_watermark`(backfill = 판정 최신 `decided_at`). 다음: 리뷰 2인 → 머지 직전 head 재확인(재번호).

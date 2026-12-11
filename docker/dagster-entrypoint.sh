@@ -223,6 +223,49 @@ if [ "$dagster_profile" = "production" ]; then
       fi
       runtime_preflight
       ;;
+    /usr/local/bin/python)
+      # H1(2026-12-12) — 위 code-server를 kortravelcommon heartbeat 래퍼 안에서 띄우는 모양.
+      # Docker healthcheck이 점검마다 Python+grpc를 새로 띄우던 inline probe(점검 1회 자식 CPU
+      # 81.5 ms, 부하 때 timeout)를 code server 프로세스 안 스레드로 옮긴다 — 판정(proxy Check →
+      # 자식 ListRepositories, 장기 실패 때 PID 1 종료, 고아 run 정리)은
+      # `kortravelcommon.dagster_heartbeat:code_server_probe`가 하고, 성공했을 때만
+      # /tmp/kt-heartbeat를 갱신한다. healthcheck은 그 파일의 신선도만 `find`로 본다.
+      # `--` 뒤 `dagster code-server start …`는 **같은 프로세스**에서 console script entry
+      # point로 실행된다(PATH lookup이 아니다). 그 꼬리는 위 9-argv 봉인과 같은 모양이다.
+      if [ "$#" -ne 18 ] \
+        || [ "${2:-}" != "-m" ] \
+        || [ "${3:-}" != "kortravelcommon.heartbeat" ] \
+        || [ "${4:-}" != "run" ] \
+        || [ "${5:-}" != "--file" ] \
+        || [ "${6:-}" != "/tmp/kt-heartbeat" ] \
+        || [ "${7:-}" != "--probe" ] \
+        || [ "${8:-}" != "kortravelcommon.dagster_heartbeat:code_server_probe" ] \
+        || [ "${9:-}" != "--" ] \
+        || [ "${10:-}" != "dagster" ] \
+        || [ "${11:-}" != "code-server" ] \
+        || [ "${12:-}" != "start" ] \
+        || [ "${13:-}" != "-h" ] \
+        || [ "${14:-}" != "127.0.0.1" ] \
+        || [ "${15:-}" != "-p" ] \
+        || [ "${17:-}" != "-m" ] \
+        || [ "${18:-}" != "kortravelmap.dagster.definitions" ]; then
+        echo "production Dagster heartbeat code server argv does not match the sealed launch contract" >&2
+        exit 1
+      fi
+      case "${16:-}" in
+        "" | *[!0-9]*)
+          echo "production Dagster code server port must be numeric" >&2
+          exit 1
+          ;;
+      esac
+      if [ "${16}" -lt 1 ] || [ "${16}" -gt 65535 ]; then
+        echo "production Dagster code server port is outside 1..65535" >&2
+        exit 1
+      fi
+      runtime_preflight
+      # 아래 공통 exec(`python -I "$@"`)는 $1을 실행할 스크립트로 받는다 — 인터프리터 자신은 뺀다.
+      shift
+      ;;
     /usr/local/bin/ktm-dagster-storage)
       if [ "$#" -ne 2 ] || [ "${2:-}" != "migrate" ]; then
         echo "production Dagster storage argv does not match the sealed launch contract" >&2
@@ -252,6 +295,13 @@ else
       ;;
     dagster | /usr/local/bin/dagster)
       if [ "${2:-}" = "code-server" ] && [ "${3:-}" = "start" ]; then
+        runtime_preflight
+      fi
+      ;;
+    python | /usr/local/bin/python)
+      # H1 heartbeat 래퍼 안의 code-server(production 봉인의 같은 모양을 느슨하게).
+      if [ "${2:-}" = "-m" ] && [ "${3:-}" = "kortravelcommon.heartbeat" ] \
+        && [ "${4:-}" = "run" ]; then
         runtime_preflight
       fi
       ;;
