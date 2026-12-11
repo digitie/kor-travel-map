@@ -386,3 +386,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-MATCH-SELECTORS-REST — **선택자를 `/features` 목록·search·nearby로 넓히고 옛 `kind`·`category`를 없앤다(Map PR-3·5·7)**
 
   서명 keyset cursor 설계가 선행이다. 단계·종료 조건(적중 14일 연속 0건)은 설계 문서 §8, 해제 조건은 acceptance.
+
+- [ ] T-H1-HEALTH-CURL — **HTTP healthcheck을 curl exec로, Dagster code-server는 heartbeat 파일로(H1)**
+
+  점검마다 Python/Node를 띄우던 probe를 curl exec(API·UI)로 바꾸고 30초 미만 주기를 없앤다(1단계). 2단계는
+  kor-travel-common heartbeat 모듈 pin과 standalone code-server heartbeat 전환이다. 해제 조건은 acceptance.

@@ -54,8 +54,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# H1(2026-12-12) — compose healthcheck는 점검마다 Python을 띄우지 않고 curl을 exec 형식으로
+# 부른다(점검 1회 자식 CPU 25.8 ms → 5.9 ms). 그래서 runtime에 /usr/bin/curl이 있어야 한다.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system appuser \
     && useradd --system --gid appuser --home-dir /app --shell /usr/sbin/nologin appuser

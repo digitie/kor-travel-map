@@ -33,9 +33,13 @@ services:
           "CMD-SHELL",
           "test \"$$(cat /proc/1/comm)\" = postgres && pg_isready -U ${KOR_TRAVEL_MAP_POSTGRES_USER:-kor_travel_map} -d postgres",
         ]
-      interval: 5s
+      # 30초(H1, 2026-12-12 — 30초 미만 주기를 없앤다). 기동은 start_interval 2초로 종전 5초보다
+      # 빨리 healthy가 된다. 기동 뒤 판정 창 종전 5초 × 20 = 100초 → 30초 × 4 = 120초.
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 4
+      start_period: 120s
+      start_interval: 2s
 
   dagster-db-init:
     image: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
@@ -510,16 +514,39 @@ services:
       default:
       admin-control:
         ipv4_address: 172.31.254.2
+    # entrypoint 셸이 exec한 uvicorn(PID 1)은 healthcheck·exec가 남긴 고아를 거두지 않는다
+    # (n150 운영 map-api에 좀비 3개, 2026-12-12 H1).
+    init: true
     healthcheck:
+      # H1(2026-12-12) — 점검마다 Python을 띄우지 않는다(자식 CPU 25.8 ms → curl 5.9 ms). exec
+      # 형식이라 셸이 없다. 2xx만 성공, 3xx는 실패(`--location --max-redirs 0` → exit 47), 1 MiB
+      # 상한, 전체 4초, proxy env 무시. 포트는 compose 해석 — 위 environment의
+      # KOR_TRAVEL_MAP_API_PORT와 같은 식이다. `tests/unit/test_curl_healthchecks.py`.
       test:
-        [
-          "CMD-SHELL",
-          "python -c \"import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('KOR_TRAVEL_MAP_API_PORT', '12701'), timeout=2).read()\"",
-        ]
-      interval: 10s
+        - CMD
+        - curl
+        - -q
+        - --silent
+        - --fail
+        - --location
+        - --max-redirs
+        - "0"
+        - --max-time
+        - "4"
+        - --max-filesize
+        - "1048576"
+        - --noproxy
+        - "*"
+        - --output
+        - /dev/null
+        - "http://127.0.0.1:${KOR_TRAVEL_MAP_API_PORT:-12701}/health"
+      # 30초(H1). 장애 판정 창 종전 10초 × 20 = 200초 → 30초 × 7 = 210초. start_interval이
+      # 빨리 뜬 기동을 바로 healthy로 만든다(frontend가 이 상태를 기다린다).
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 7
       start_period: 20s
+      start_interval: 5s
 
   frontend:
     build:
@@ -557,20 +584,41 @@ services:
     networks:
       admin-control:
         ipv4_address: 172.31.254.3
+    # `node server.js`(PID 1)는 healthcheck·exec가 남긴 고아를 거두지 않는다(n150 운영 map-ui에
+    # 좀비 6개, 2026-12-12 H1).
+    init: true
     healthcheck:
-      # bridge 모드 컨테이너는 내부적으로 PORT(미설정 시 Dockerfile 기본 12705)에 listen한다.
-      # 런타임 process.env.PORT를 읽어 probe하면 PORT override(host overlay 포함)에도
-      # 안전하다 (#507). process.env.PORT는 컨테이너 런타임에서 평가되므로 compose의
-      # ${...} 변수치환과 무관하다.
+      # H1(2026-12-12) — 점검마다 Node를 띄우지 않는다(자식 CPU 29.5 ms → curl 5.9 ms). exec 형식,
+      # 2xx만 성공·3xx 실패(exit 47)·1 MiB 상한·전체 4초·proxy env 무시.
+      # 경로는 `/login`이다 — `/`는 세션이 없으면 middleware가 `/login`으로 307을 준다. 옛 `fetch`는
+      # redirect를 따라가 login 페이지의 200을 봤지만 curl 정본은 3xx를 실패로 본다. `/login`은
+      # middleware의 공개 경로라 인증 없이 200이다(`/api/build-info`는 development 빌드에서 503).
+      # bridge 모드 컨테이너는 Dockerfile 기본 PORT=12705에 listen한다(ports도 `:12705`). host
+      # overlay는 PORT를 바꾸므로 그쪽 healthcheck가 같은 compose 변수로 다시 정한다(#507).
       test:
-        [
-          "CMD-SHELL",
-          "node -e \"fetch('http://127.0.0.1:'+(process.env.PORT||'12705')+'/').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))\"",
-        ]
-      interval: 10s
+        - CMD
+        - curl
+        - -q
+        - --silent
+        - --fail
+        - --location
+        - --max-redirs
+        - "0"
+        - --max-time
+        - "4"
+        - --max-filesize
+        - "1048576"
+        - --noproxy
+        - "*"
+        - --output
+        - /dev/null
+        - "http://127.0.0.1:12705/login"
+      # 30초(H1). 장애 판정 창 종전 200초 → 210초.
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 7
       start_period: 30s
+      start_interval: 5s
 
   # ADR-069 짝 — 실제 code location이 도는 유일한 프로세스(weather/geo/transport/
   # PinVi와 같은 패턴). gRPC에는 인증이 없으므로 host를 loopback으로 고정한다
@@ -776,10 +824,13 @@ services:
         - -I
         - -c
         - "import os, json, urllib.request as u; p = os.environ.get('KOR_TRAVEL_MAP_DAGSTER_PORT', '12702'); q = json.dumps({'query': '{repositoriesOrError{__typename}}'}).encode(); r = u.urlopen(u.Request('http://127.0.0.1:%s/graphql' % p, data=q, headers={'Content-Type': 'application/json'}), timeout=5); d = json.load(r); t = d.get('data', {}).get('repositoriesOrError', {}).get('__typename'); raise SystemExit(0 if t == 'RepositoryConnection' else 'code location not loaded: %s' % t)"
-      interval: 10s
+      # GraphQL 응답 본문을 검사하므로 curl로 바꾸지 않는다. 주기만 30초로 늘린다(H1, 2026-12-12).
+      # 장애 판정 창 종전 10초 × 20 = 200초 → 30초 × 7 = 210초.
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 7
       start_period: 30s
+      start_interval: 5s
 
   dagster-daemon:
     build:
