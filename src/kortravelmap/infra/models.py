@@ -3117,12 +3117,9 @@ class SourceEntityHeadRow(Base):
             name="fk_source_entity_heads_record",
             ondelete="RESTRICT",
         ),
-        Index(
-            "idx_source_entity_heads_lineage",
-            "lineage_key",
-            text("observed_at DESC"),
-            text("current_source_record_key DESC"),
-        ),
+        # 474: 재관측마다 바뀌는 ``observed_at``을 색인에서 뺐다 — 관측 전진이 HOT이다.
+        # ``lineage_key``는 head마다 거의 유일하다(fillfactor 80은 DDL이 소유).
+        Index("idx_source_entity_heads_lineage", "lineage_key"),
         # 447(#1475) — admin 부분 검색의 현재 record key 갈래.
         Index(
             "idx_source_entity_heads_record_key_trgm",
@@ -5092,11 +5089,12 @@ class FeatureBaseFieldValueRow(Base):
             name="fk_feature_base_field_values_record",
             ondelete="RESTRICT",
         ),
+        # 474: ``source_record_key``는 새 record마다 바뀐다 — 색인에 두면 출처만 옮기는 갱신도
+        # HOT이 안 된다. 이 색인을 타는 질의는 앞 두 열만 쓴다(fillfactor 85는 DDL이 소유).
         Index(
             "idx_feature_base_field_values_source",
             "provider_dataset_id",
             "source_entity_key",
-            "source_record_key",
         ),
         {"schema": "feature"},
     )

@@ -188,16 +188,14 @@ async def test_lineage_index_matches_the_read_expression(
         )
     ).scalar_one()
     # 유효 계보가 컬럼 **하나로** 물화돼 있어야 단일 인덱스가 read를 받는다.
-    assert "(lineage_key," in definition
+    assert definition.endswith("USING btree (lineage_key)")
     assert "COALESCE" not in definition
     assert feature_repo._lineage_sql("h", entity_alias="e") == "h.lineage_key"
-    # 순서 두 열이 **이 순서로, DESC**여야 한다. 계보에서 실제로 경쟁하는 행은
-    # entity당 current head 하나뿐이고 그것이 그 계보의 observed_at 최댓값이라,
-    # ASC면 패자의 스캔 범위 맨 끝에 놓여 EXISTS가 이력을 전부 소비한다.
-    # 부분 문자열 검사로는 순서도 방향도 못 잡는다.
-    tail = definition[definition.index("(lineage_key,") :]
-    assert "observed_at DESC" in tail
-    assert tail.index("observed_at DESC") < tail.index("current_source_record_key DESC")
+    # 474(T-MDB-WAL): 순서 열(observed_at DESC, current_source_record_key DESC)을 뺐다. 재관측마다
+    # 옮기는 ``observed_at``이 색인 열이면 head 갱신이 HOT이 안 된다(prod 230만 건, HOT 0%). 계보는
+    # head마다 거의 유일하고(prod n_distinct -0.96) 한 계보 안의 head는 몇 개라 등호 탐색 뒤
+    # 정렬이 싸다.
+    assert "observed_at" not in definition
 
 
 async def test_lineage_trigger_is_enable_always(

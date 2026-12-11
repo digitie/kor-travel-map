@@ -298,6 +298,41 @@ gdal.VectorTranslate(
 
 CP949 SHP는 `open_options=["ENCODING=CP949"]` 명시 (kor-travel-geo ADR-005 동일).
 
+### 5.4 적재 쓰기 증폭 — HOT과 같은 값 재기록 (T-MDB-WAL, alembic 474)
+
+prod n150 읽기 전용 실측(2026-12-12, 통계 기점 2026-11-15): `kor_travel_map`이 공용 instance WAL 125 GB 중
+103 GB(하루 약 3.8 GB)를 썼다. 원인은 적재 per-row 문장이 **같은 값을 새 행으로** 남기는 것이었다.
+
+| 표 | 갱신 | HOT | 막던 것 |
+|---|---:|---:|---|
+| `feature.feature_base_field_values` (4.86 GB) | 376만 | 137 | 새 record마다 field 전부 `source_record_key`를 옮기는데 그 열이 색인 셋째 열, fillfactor 100 |
+| `provider_sync.source_entity_heads` | 230만 | 0 | 재관측마다 옮기는 `observed_at`이 lineage 색인 열 |
+| `provider_sync.source_entities` | 238만 | 15.7% | 바뀌는 열은 색인에 없는데 page에 빈 자리가 없다(fillfactor 100) |
+| `provider_sync.source_links` | 225만 | 32% | 같은 값 upsert도 새 판 |
+| `feature.features` (색인 17개) | 39만 | 0 | raw만 바뀐 record도 patch가 Feature 전체를 다시 쓴다(`updated_at`이 색인 열 — HOT 구조적으로 불가) |
+
+규칙(이 절이 정본):
+
+1. **바뀌는 열은 색인에 두지 않는다.** 관측 시각·출처 record key처럼 매 적재 바뀌는 열은 읽기가 정말 그 열로
+   찾거나 정렬할 때만 색인에 둔다. 474는 base 색인을 `(provider_dataset_id, source_entity_key)`, head lineage
+   색인을 `(lineage_key)`로 줄였다(읽는 질의는 앞 열만 쓴다).
+2. **갱신이 잦은 표는 fillfactor를 둔다** — base 85, head·entity 80(그리고 459의 `feature_primary_sources` 90).
+   기존 page는 표를 다시 쓰지 않는 한 꽉 찬 채다. 다음 갱신이 옛 판을 다른 page로 옮기고 vacuum이 걷으면 그
+   자리가 HOT에 쓰인다. 배포 직후 바로 효과를 보려면 writer를 멈춘 창에서 `VACUUM (FULL, ANALYZE)`(표 크기만큼
+   디스크 여유·`ACCESS EXCLUSIVE`) — 선택이다.
+3. **같은 값은 쓰지 않는다** — `ON CONFLICT ... DO UPDATE ... WHERE (...) IS DISTINCT FROM (...)`, procedure의
+   base 갱신도 같은 조건. 값이 같고 출처 record만 바뀌면 출처만 옮긴다(`base_revision` 그대로 — 검증 trigger의
+   "현재 record" 규칙은 그대로다). base 값이 하나도 바뀌지 않은 patch는 effective core·subtype을 다시 쓰지 않고
+   revision을 그대로 돌려준다 — `features.updated_at`·`row_revision`은 **실제 값이 바뀔 때만** 움직인다.
+4. **같은 원본 재관측은 묶는다.** `load_bundles`는 per-row 경로 전에 같은 원본(head의 current record가 같은
+   payload hash)이고 연결·상태·geo 스탬프가 그대로인 bundle을 dataset당 한 문장으로 재관측한다
+   (`_REOBSERVE_UNCHANGED_BUNDLES_SQL`). 원본이 같아도 본문을 다시 보는 dataset(좌표 backfill·분류 재투영·행사
+   격리·field shadow)은 평소 경로다.
+
+`ON CONFLICT DO UPDATE ... WHERE false`도 충돌 행 잠금(작은 WAL)은 남긴다 — 잠금 순서(source → link → Feature)를
+지키려는 것이라 일부러 둔다. 측정(로컬 PG 18, prod와 같은 `full_page_writes=on`·`wal_compression=lz4`·
+`shared_buffers=1GB`, 관광지 bundle, 각 cycle 전 `CHECKPOINT`)은 PR 본문과 journal이 정본이다.
+
 ## 6. 부분 인덱스
 
 자주 쓰는 필터를 인덱스에 박으면 인덱스 크기 + 검색 속도 모두 개선.
