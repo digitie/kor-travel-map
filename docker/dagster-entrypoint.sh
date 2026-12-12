@@ -308,7 +308,7 @@ else
       # H1 heartbeat 래퍼 안의 code-server(production 봉인의 같은 모양을 느슨하게).
       if [ "${2:-}" = "-m" ] && [ "${3:-}" = "kortravelcommon.heartbeat" ] \
         && [ "${4:-}" = "run" ]; then
-        rm -f -- /tmp/kt-heartbeat  # 아래 production 분기와 같은 이유(앞 실행이 남긴 파일).
+        rm -f -- /tmp/kt-heartbeat  # 위 production 분기와 같은 이유(앞 실행이 남긴 파일).
         runtime_preflight
       fi
       ;;
