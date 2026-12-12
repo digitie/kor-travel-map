@@ -2393,3 +2393,12 @@ Map 고유(설계 §13 P1):
   1,000 미만이다.
 - [ ] 같은 창에서 `feature_operation_reconciliation_sensor` tick이 실패 없이 돌고 cursor의 Dagster watermark가 앞으로 간다.
 
+
+## T-MA-ADMIN-SLOW
+
+근거: n150 delta 창 2026-12-12 05:56→06:58(1.03 h) `kor_travel_map` 상위 — 관리자 시도 집계 179회·1,720 ms, 이름 정렬 목록(훑기)
+49회·4,699 ms, 이름 ILIKE 후보 128회·983 ms, 목록(좁은 필터) 574회·149 ms. 인계서는 Draft PR 본문.
+
+- [ ] 로컬 prod 규모(61만 Feature)에서 위 네 문장의 개선 전/후 p50·p95와 쓰기 영향(478 색인)을 PR에 적는다.
+- [ ] 배포 뒤 n150 delta 창(1시간 이상)에서 관리자 시도 집계의 call당 실행 시간이 200 ms 미만이고, 이름 정렬 목록의 call당
+  최대가 2 s 미만이다.
