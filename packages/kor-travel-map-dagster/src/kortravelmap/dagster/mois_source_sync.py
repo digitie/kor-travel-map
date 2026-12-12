@@ -37,6 +37,7 @@ from typing import Any, Final, cast
 from kortravelcommon.backoff import backoff_seconds
 from kortravelcommon.dagster_retry import retry_in_op
 from kortravelcommon.dagster_runtime import single_process_job
+from kortravelcommon.ops.context import bind_call_context
 from kortravelmap.infra.outbound_http import (
     MOIS_CALL_TARGET,
     aclose_outbound_transport,
@@ -409,9 +410,13 @@ def sync_mois_source_db(
                         ) from exc
                 _touch_sync_lock(db_path)
         finally:
-            await client.aclose()
-            await aclose_outbound_transport(provider_transport)
-            await async_engine.dispose()
+            try:
+                await client.aclose()
+            finally:
+                try:
+                    await aclose_outbound_transport(provider_transport)
+                finally:
+                    await async_engine.dispose()
         return results
 
     try:
@@ -769,7 +774,10 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
         # 이 op은 asset이 아니라 plain `@op`이라 asset wrapper의 계수기를 지나지
         # 않는다. Phase A가 전국 LOCALDATA 파일을 slug마다 받으므로 여기서 직접
         # 열지 않으면 `note_upstream_request()`가 전부 no-op이다(3차 적대 리뷰).
-        with counting_upstream_requests():
+        with (
+            bind_call_context(run_id=context.run_id, step_key=context.op.name),
+            counting_upstream_requests(),
+        ):
             try:
                 summary = sync_mois_source_db(
                     settings,

@@ -24,12 +24,13 @@ from typing import Any
 import httpx
 import pytest
 from kortravelcommon.ops.calllog import AsyncCallLogTransport
+from kortravelcommon.ops.context import run_id_var, step_key_var
 from kortravelmap.infra import outbound_http
 from kortravelmap.providers.mois import PROMOTED_SERVICE_SLUGS
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import SecretStr
 
-from kortravelmap.dagster import provider_fetchers
+from kortravelmap.dagster import mois_source_sync, provider_fetchers
 from kortravelmap.dagster.mois_source_sync import sync_mois_source_db
 
 _SERVICE_KEY = "provider-calllog-secret-key-0123456789"
@@ -204,6 +205,26 @@ def test_mois_source_sync_calls_land_in_the_call_log(sink: _ListSink, tmp_path: 
         sync_mois_source_db(_settings(tmp_path), service_slugs=slug)
 
     _assert_logged(sink, "mois")
+
+
+def test_mois_job_binds_call_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    settings = _settings(tmp_path)
+    slug = sorted(PROMOTED_SERVICE_SLUGS)[0]
+    observed: list[tuple[str | None, str | None]] = []
+
+    def sync(*_args: Any, **_kwargs: Any) -> mois_source_sync.MoisSourceSyncSummary:
+        observed.append((run_id_var.get(), step_key_var.get()))
+        return mois_source_sync.MoisSourceSyncSummary(
+            str(settings.mois_source_db_path), (slug,), "full", 1, 1, 1, 0, 0
+        )
+
+    monkeypatch.setattr(mois_source_sync, "KorTravelMapSettings", lambda: settings)
+    monkeypatch.setattr(mois_source_sync, "sync_mois_source_db", sync)
+    result = mois_source_sync.mois_localdata_source_sync_job.execute_in_process(
+        run_config={"ops": {"sync_mois_localdata_source_db": {"config": {"service_slugs": [slug]}}}}
+    )
+    assert result.success
+    assert observed == [(result.run_id, "sync_mois_localdata_source_db")]
 
 
 def test_without_a_wrapper_the_helper_gives_none() -> None:
