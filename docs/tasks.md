@@ -402,6 +402,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   common `ops-console.md`(ADR-022·023)의 앱 채택 체크리스트 15항과 Map 고유 항목(458 topic bump·ADR-065 receipt 재설계 퇴역,
   `/v1/ops/live` 교체, 브리지)을 끝낸다. 요약은 `integration-map.md` 공용 운영 콘솔 절, 해제 조건은 acceptance.
 
+- [ ] T-SEARCH-LOTTE-ALIAS — **"롯데호텔" 1위가 MOIS 공연장 인허가 `롯데호텔`(01040301) — 별칭 `롯데호텔` → `호텔롯데` 추가(Codex 인계)**
+
+  2026-12-01 MOIS 공연장 적재로 사업장명 `(주)롯데호텔`인 공연장 행이 이름 일치 1위가 됐다(PinVi E2E SRCH-019). 452와 같은
+  별칭 migration으로 숙박 `호텔롯데`(03010100, 같은 자리)를 앞에 둔다. 인계 내용은 handoff PR 본문, 해제 조건은 acceptance.
+
 - [ ] T-N3-MAP — **reconcile insertion page 하한 술어 배포 뒤 재측정**
 
   배포 뒤 n150 `dagster_shared` delta 창(1시간 이상)에서 Map reconcile page 문장(`runs JOIN run_tags … runs.id > (…) ORDER BY
