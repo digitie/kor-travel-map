@@ -94,6 +94,8 @@ _SAMPLE_CHARS: Final[int] = 300
 _FAILURE_REASON_TAG: Final[str] = "dagster/failure_reason"
 
 SignatureKind = Literal["v1", "infra", "canceled_max_runtime", "canceled_manual"]
+#: 같은 job의 뒤 성공이 해소하는 서명 종류(infra는 job과 무관, manual 취소는 실패가 아니다).
+RESOLVABLE_KINDS: Final[frozenset[str]] = frozenset({"v1", "canceled_max_runtime"})
 SignatureStateName = Literal["open", "acked", "muted", "resolved"]
 
 
@@ -194,8 +196,18 @@ def decide_alert(
     now: datetime,
     coalesce: timedelta = COALESCE_WINDOW,
     infra_reminder: timedelta = INFRA_REMINDER,
+    superseded: bool = False,
 ) -> AlertDecision:
-    """서명 상태 기계(§8). 발생 한 건이 다음 상태와 경보 여부를 정한다."""
+    """서명 상태 기계(§8). 발생 한 건이 다음 상태와 경보 여부를 정한다.
+
+    ``superseded``: 같은 job이 이 실패 **뒤에** 이미 성공했다(브리지가 한 주기의 종료 run을
+    최신부터 처리하므로 뒤 성공이 먼저 기록될 수 있다). 발생은 세지만 이미 해소된 실패이므로
+    다시 열거나 알리지 않는다.
+    """
+    if superseded and kind in RESOLVABLE_KINDS:
+        if prev is None:
+            return AlertDecision("resolved", False, None, "superseded_by_success")
+        return AlertDecision(prev.state, False, prev.mute_until, "superseded_by_success")
     if kind == "canceled_manual":
         if prev is None:
             return AlertDecision("open", False, None, "manual_cancel")
@@ -251,8 +263,10 @@ INSERT INTO ops.ops_run_summary (
 ON CONFLICT (run_id) DO UPDATE SET
   job_key = EXCLUDED.job_key, job_name = EXCLUDED.job_name, status = EXCLUDED.status,
   trigger_kind = EXCLUDED.trigger_kind, trigger_name = EXCLUDED.trigger_name,
-  started_at = EXCLUDED.started_at, ended_at = EXCLUDED.ended_at,
-  duration_ms = EXCLUDED.duration_ms, signature = EXCLUDED.signature, recorded_at = now()
+  started_at = COALESCE(EXCLUDED.started_at, ops.ops_run_summary.started_at),
+  ended_at = COALESCE(EXCLUDED.ended_at, ops.ops_run_summary.ended_at),
+  duration_ms = COALESCE(EXCLUDED.duration_ms, ops.ops_run_summary.duration_ms),
+  signature = EXCLUDED.signature, recorded_at = now()
 """
 )
 
@@ -270,11 +284,12 @@ _INSERT_SIGNATURE_SQL: Final = text(
     """
 INSERT INTO ops.ops_failure_signature (
   signature, kind, job_key, components, first_seen_at, last_seen_at, count_total, last_run_id,
-  sample_message, state, mute_until, last_alert_at
+  sample_message, state, mute_until, last_alert_at, resolved_at
 ) VALUES (
   :signature, :kind, :job_key, CAST(:components AS jsonb), :at, :at, 1, :run_id,
   :sample, :state, :mute_until,
-  CASE WHEN CAST(:alert AS boolean) THEN CAST(:now AS timestamptz) ELSE NULL END
+  CASE WHEN CAST(:alert AS boolean) THEN CAST(:now AS timestamptz) ELSE NULL END,
+  CASE WHEN CAST(:state AS text) = 'resolved' THEN CAST(:at AS timestamptz) ELSE NULL END
 )
 """
 )
@@ -282,11 +297,14 @@ INSERT INTO ops.ops_failure_signature (
 _UPDATE_SIGNATURE_SQL: Final = text(
     """
 UPDATE ops.ops_failure_signature SET
-  job_key = :job_key,
+  -- 늦게 처리된 옛 발생은 대표(마지막 run·job·문구)를 뒤로 돌리지 않는다(SET은 옛 행 값을 본다).
+  job_key = CASE WHEN CAST(:at AS timestamptz) >= last_seen_at THEN :job_key ELSE job_key END,
   last_seen_at = GREATEST(last_seen_at, :at),
   count_total = count_total + 1,
-  last_run_id = :run_id,
-  sample_message = COALESCE(:sample, sample_message),
+  last_run_id = CASE WHEN CAST(:at AS timestamptz) >= last_seen_at THEN :run_id
+                     ELSE last_run_id END,
+  sample_message = CASE WHEN CAST(:at AS timestamptz) >= last_seen_at
+                        THEN COALESCE(:sample, sample_message) ELSE sample_message END,
   state = :state,
   mute_until = :mute_until,
   last_alert_at = CASE WHEN CAST(:alert AS boolean) THEN CAST(:now AS timestamptz)
@@ -305,6 +323,11 @@ INSERT INTO ops.ops_alert_delivery (
   CASE WHEN CAST(:status AS text) = 'pending' THEN now() + make_interval(secs => :ttl) ELSE NULL END
 ) ON CONFLICT (signature, run_id, channel) DO NOTHING RETURNING 1
 """
+)
+
+_LATER_SUCCESS_SQL: Final = text(
+    "SELECT EXISTS (SELECT 1 FROM ops.ops_run_summary WHERE job_key = :job_key "
+    "AND status = 'SUCCESS' AND ended_at > :at)"
 )
 
 _RESOLVE_SQL: Final = text(
@@ -375,7 +398,9 @@ async def record_run_finished(
     """
     at_now = now or datetime.now(UTC)
     started = _ts(run.start_time)
-    ended = _ts(run.end_time) or at_now
+    # 다음 주기에서 끝난 run(로그가 남아 열린 채였던 run)은 BridgeRun에 시작·끝 시각이 없다 —
+    # 마지막 갱신 시각(Dagster updateTime)이 끝 시각에 가장 가깝다.
+    ended = _ts(run.end_time) or _ts(run.update_time) or at_now
     duration = (
         max(0, int((ended - started).total_seconds() * 1000)) if started is not None else None
     )
@@ -433,7 +458,14 @@ async def record_run_finished(
     prev = (
         SignatureState(existing[0], existing[1], existing[2]) if existing is not None else None
     )
-    alert = decide_alert(prev, kind=decision.kind, now=at_now)
+    superseded = False
+    if decision.kind in RESOLVABLE_KINDS:
+        superseded = bool(
+            (
+                await conn.execute(_LATER_SUCCESS_SQL, {"job_key": run.job_key, "at": ended})
+            ).scalar_one()
+        )
+    alert = decide_alert(prev, kind=decision.kind, now=at_now, superseded=superseded)
     params = {
         "signature": decision.signature,
         "kind": decision.kind,
@@ -445,7 +477,9 @@ async def record_run_finished(
         "sample": decision.sample_message,
         "state": alert.state,
         "mute_until": alert.mute_until,
-        "alert": alert.alert,
+        # 실제로 보낼 경보만 coalescing·infra 24시간 기준 시각을 남긴다(꺼진 배포의 disabled는
+        # 아님).
+        "alert": alert.alert and alerts_enabled,
     }
     if prev is None:
         await conn.execute(_INSERT_SIGNATURE_SQL, params)
@@ -607,6 +641,11 @@ WHERE signature = :signature AND run_id = :run_id AND channel = :channel
 """
 )
 
+_SIGNATURE_NOW_SQL: Final = text(
+    "SELECT signature, kind, job_key, state, count_total, last_seen_at, last_run_id "
+    "FROM ops.ops_failure_signature WHERE signature = :signature FOR SHARE"
+)
+
 _DUE_SQL: Final = text(
     """
 SELECT signature, run_id, channel FROM ops.ops_alert_delivery
@@ -644,7 +683,13 @@ class AlertDispatcher:
             context = (await conn.execute(_DELIVERY_CONTEXT_SQL, keys)).mappings().first()
         if context is None:
             return None
-        error = await self.alerter.send(alert_message(dict(context), app=self.app))
+        try:
+            message = alert_message(dict(context), app=self.app)
+        except Exception:  # noqa: BLE001 — 본문을 못 만들어도 선점 행을 pending에 묶지 않는다
+            logger.warning("경보 본문 생성 실패 signature=%s", key.signature, exc_info=True)
+            error: str | None = "MESSAGE_BUILD_FAILED"
+        else:
+            error = await self.alerter.send(message)
         if error is None:
             status, retry = "sent", None
         elif attempts >= MAX_DELIVERY_ATTEMPTS:
@@ -656,16 +701,22 @@ class AlertDispatcher:
                 _FINISH_SQL,
                 {**keys, "status": status, "error_code": error, "retry_seconds": retry},
             )
+            # 이벤트의 상태는 전송 전에 읽은 값이 아니라 이 transaction에서 다시 읽은 값이다
+            # (전송 중 ack·mute·resolve가 끼어들 수 있다).
+            current = (
+                await conn.execute(_SIGNATURE_NOW_SQL, {"signature": key.signature})
+            ).mappings().first()
+            row = current if current is not None else context
             await emit_signature_event(
                 conn,
-                signature=str(context["signature"]),
-                kind=str(context["kind"]),
+                signature=str(row["signature"]),
+                kind=str(row["kind"]),
                 event_kind="signature.delivery",
-                job_key=str(context["job_key"]),
-                state=str(context["state"]),
-                count_total=int(context["count_total"]),
-                last_seen_at=context["last_seen_at"],
-                last_run_id=str(context["last_run_id"]),
+                job_key=str(row["job_key"]),
+                state=str(row["state"]),
+                count_total=int(row["count_total"]),
+                last_seen_at=row["last_seen_at"],
+                last_run_id=str(row["last_run_id"]),
                 delivery_status=status,
             )
         if error is not None:

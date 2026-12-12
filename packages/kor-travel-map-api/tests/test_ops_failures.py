@@ -301,3 +301,20 @@ def test_alert_message_uses_configured_app_name() -> None:
         app="map",
     )
     assert message.splitlines()[0] == "[map] j v1:abc"
+
+
+@pytest.mark.parametrize(
+    ("prev", "kind", "expected"),
+    [
+        (None, "v1", ("resolved", False)),
+        (_state("resolved", alerted_ago=timedelta(days=2)), "v1", ("resolved", False)),
+        (_state("open", alerted_ago=timedelta(days=2)), "canceled_max_runtime", ("open", False)),
+        # infra·manual 취소는 job 성공으로 해소되지 않는다 — superseded가 규칙을 바꾸지 않는다.
+        (None, "infra", ("open", True)),
+    ],
+)
+def test_failure_superseded_by_later_success_never_reopens(
+    prev: SignatureState | None, kind: str, expected: tuple[str, bool]
+) -> None:
+    decision = decide_alert(prev, kind=kind, now=NOW, superseded=True)  # type: ignore[arg-type]
+    assert (decision.state, decision.alert) == expected

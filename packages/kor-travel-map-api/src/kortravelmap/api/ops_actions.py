@@ -47,7 +47,8 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -120,6 +121,8 @@ ACTIVE_RUN_STATUSES: Final[frozenset[str]] = frozenset(
 )
 _HANDLER_TIMEOUT_SECONDS: Final[float] = 150.0
 _LEASE_RENEW_SECONDS: Final[float] = 20.0
+#: 동작 찾기→실행 직렬화 advisory 잠금 namespace(ASCII ``KTMA``; 원장 ``KTML``과 다르다).
+ACTION_LOCK_NAMESPACE: Final[int] = 1263816001
 MUTE_DEFAULT_HOURS: Final[int] = 24
 MUTE_MAX_HOURS: Final[int] = 168
 MEMO_MAX_CHARS: Final[int] = 500
@@ -203,6 +206,14 @@ def _allowed(
     )
 
 
+def _reexecute_disabled(status: str) -> str | None:
+    if status == "FAILURE":
+        return None
+    if status in ACTIVE_RUN_STATUSES | {"CANCELING"}:
+        return "RUN_NOT_FINISHED"
+    return "RUN_NOT_FAILED"
+
+
 def run_allowed_actions(
     *, run_id: str, status: str, principal: ActionPrincipal
 ) -> list[AllowedAction]:
@@ -219,14 +230,7 @@ def run_allowed_actions(
             None if status == "CANCELING" else "NOT_CANCELING",
             confirm_phrase=force_terminate_phrase(run_id),
         ),
-        _allowed(
-            "run.reexecute",
-            principal,
-            None if status == "FAILURE" else (
-                "RUN_NOT_FINISHED" if status in ACTIVE_RUN_STATUSES | {"CANCELING"}
-                else "RUN_NOT_FAILED"
-            ),
-        ),
+        _allowed("run.reexecute", principal, _reexecute_disabled(status)),
     ]
 
 
@@ -241,7 +245,12 @@ def failure_allowed_actions(
     current = now or datetime.now(UTC)
     muted = state == "muted" and mute_until is not None and mute_until > current
     return [
-        _allowed("failure.ack", principal, "ALREADY_ACKED" if state == "acked" else None),
+        _allowed(
+            "failure.ack",
+            principal,
+            "ALREADY_ACKED" if state == "acked"
+            else "SIGNATURE_RESOLVED" if state == "resolved" else None,
+        ),
         _allowed("failure.mute", principal, None),
         _allowed("failure.unmute", principal, None if muted else "NOT_MUTED"),
     ]
@@ -323,6 +332,10 @@ class ActionContext:
     recover: bool = False
     #: 요청 세션(schedule 감사 서비스가 쓴다). 없으면(recover) 처리기가 engine에서 연다.
     session: AsyncSession | None = None
+    #: 찾기→실행을 키별로 직렬화하는 잠금(기본: DB advisory xact 잠금).
+    launch_lock: Callable[[str], AbstractAsyncContextManager[None]] = (
+        lambda _key: contextlib.nullcontext()
+    )
 
 
 Handler = Callable[[ActionContext, ActionSpec, ActionRequest], Awaitable[HandlerResult]]
@@ -366,25 +379,31 @@ async def _run_reexecute(
         return _rejected("RUN_NOT_FOUND", 404)
     status = str(run.get("status"))
     if status != "FAILURE":
-        return _blocked("RUN_NOT_FAILED", {"run_id": run_id, "status": status})
-    # 원본 run당 재실행 1회(common 고정 키) — 이미 대체 run이 있으면 다른 action_id여도 unchanged.
-    existing = await ctx.graphql.find_runs_by_tag("kortravel/operator-source-run", run_id)
-    if existing:
-        return _unchanged({"run_id": str(existing[0]["runId"]), "source_run_id": run_id})
-    try:
-        new_run = await execute_run_action(
-            ctx.graphql.run_action_graphql(),
-            run_id=UUID(run_id),
-            action=RunAction.REEXECUTE,
-            location_name=ctx.graphql.location,
-            repository_name=ctx.graphql.repository,
-        )
-    except RunControlError as exc:
-        if exc.code == "run_not_found":
-            return _rejected("RUN_NOT_FOUND", 404)
-        if exc.code == "action_unavailable":
-            return _blocked("REEXECUTE_UNAVAILABLE", {"run_id": run_id})
-        return _unknown("DAGSTER_UNAVAILABLE", {"run_id": run_id})
+        # allowed_actions의 disabled_reason과 같은 코드(설계 §4.9 — blocked code = disabled_reason).
+        return _blocked(_reexecute_disabled(status) or "RUN_NOT_FAILED",
+                        {"run_id": run_id, "status": status})
+    # 원본 run당 재실행 1회(common 고정 키) — 이미 대체 run이 있으면 다른 action_id여도 unchanged
+    # (recover면 그 대체 run이 이 동작의 효과이므로 accepted). 찾기와 실행 사이는 원본 run별
+    # advisory 잠금으로 직렬화한다(다른 action_id 둘이 동시에 찾고 둘 다 실행하지 않게).
+    async with ctx.launch_lock(f"reexecute:{run_id}"):
+        existing = await ctx.graphql.find_runs_by_tag("kortravel/operator-source-run", run_id)
+        if existing:
+            effect = {"run_id": str(existing[0]["runId"]), "source_run_id": run_id}
+            return _accepted(spec, effect) if ctx.recover else _unchanged(effect)
+        try:
+            new_run = await execute_run_action(
+                ctx.graphql.run_action_graphql(),
+                run_id=UUID(run_id),
+                action=RunAction.REEXECUTE,
+                location_name=ctx.graphql.location,
+                repository_name=ctx.graphql.repository,
+            )
+        except RunControlError as exc:
+            if exc.code == "run_not_found":
+                return _rejected("RUN_NOT_FOUND", 404)
+            if exc.code == "action_unavailable":
+                return _blocked("REEXECUTE_UNAVAILABLE", {"run_id": run_id})
+            return _unknown("DAGSTER_UNAVAILABLE", {"run_id": run_id})
     return _accepted(spec, {"run_id": str(new_run), "source_run_id": run_id})
 
 
@@ -414,7 +433,8 @@ async def _job_launch(ctx: ActionContext, spec: ActionSpec, req: ActionRequest) 
         "runConfigData": {},
         "executionMetadata": {"tags": tags},
     }
-    run_id = await ctx.graphql.launch_idempotent(request_id, params)
+    async with ctx.launch_lock(f"launch:{request_id}"):
+        run_id = await ctx.graphql.launch_idempotent(request_id, params)
     if run_id is None:
         return _blocked("JOB_LAUNCH_REFUSED", {"job_name": job_name})
     return _accepted(spec, {"run_id": run_id, "job_name": job_name})
@@ -487,6 +507,9 @@ async def _schedule_command(
                 "resolution": exc.resolution,
                 "message": str(exc),
             }
+            if exc.resolved and exc.resolution == "confirmed_applied":
+                # 운영자가 claim을 "반영됨"으로 확정했다 — 이 동작의 효과는 일어났다.
+                return HandlerResult("accepted", 200, {"schedule_conflict": conflict})
             if ctx.recover and not exc.resolved:
                 return _blocked("RECOVERY_NEEDS_OPERATOR", {"schedule_conflict": conflict})
             return _blocked(
@@ -622,6 +645,8 @@ async def _failure_action(
         if req.action == "failure.ack":
             if state == "acked":
                 return _unchanged({"signature": signature, "state": state})
+            if state == "resolved":
+                return _blocked("SIGNATURE_RESOLVED", {"signature": signature, "state": state})
             memo = req.params.get("memo")
             await conn.execute(
                 text(
@@ -637,6 +662,9 @@ async def _failure_action(
             )
             await _failure_event(conn, signature, "signature.acked")
             return _accepted(spec, {"signature": signature, "state": "acked"})
+        if req.action == "failure.mute" and ctx.recover and state == "muted":
+            # 첫 시도가 이미 음소거했다(완료 기록 전에 죽음) — 다시 늘리지 않는다.
+            return _unchanged({"signature": signature, "state": state})
         if req.action == "failure.mute":
             hours = int(req.params.get("hours", MUTE_DEFAULT_HOURS))
             until = (
@@ -774,6 +802,8 @@ def _problem(
         title=title,
         request_id=request_id,
         action_id=action_id,
+        # 관리자 client의 problem 파서는 detail을 요구한다(분류 코드를 사람이 읽을 문장으로).
+        detail=f"{title} ({code})",
     )
     if result is None:
         body["result"] = None
@@ -815,6 +845,7 @@ class OpsActionService:
     ) -> ActionContext:
         return ActionContext(
             session=session,
+            launch_lock=self._launch_lock,
             engine=self.engine,
             graphql=self.graphql,
             settings=self.settings,
@@ -824,6 +855,19 @@ class OpsActionService:
             request_id=request_id,
             recover=recover,
         )
+
+    @asynccontextmanager
+    async def _launch_lock(self, key: str) -> AsyncIterator[None]:
+        """``pg_advisory_xact_lock(ACTION_LOCK_NAMESPACE, hashtext(key))``를 실행 동안 쥔다."""
+        if self.engine is None:  # 단위 시험 대역(engine 없음)
+            yield
+            return
+        async with self.engine.connect() as conn, conn.begin():
+            await conn.execute(
+                text("SELECT pg_advisory_xact_lock(:ns, hashtext(:key))"),
+                {"ns": ACTION_LOCK_NAMESPACE, "key": key},
+            )
+            yield
 
     def _outcome(
         self,
@@ -866,25 +910,53 @@ class OpsActionService:
     async def _run_handler(
         self, ctx: ActionContext, spec: ActionSpec, req: ActionRequest, token: str
     ) -> HandlerResult:
-        """처리기를 lease heartbeat와 상한 안에서 돌린다. 상위 무응답·예상 밖 예외는 ``unknown``."""
+        """처리기를 lease heartbeat와 상한 안에서 돌린다. 상위 무응답·예상 밖 예외는 ``unknown``.
+
+        lease 연장이 실패하면(토큰이 바뀜 = recover가 새 시도를 열었거나 lease를 잃음, 또는 DB
+        오류로 확인 불가) 처리기를 **취소**한다 — recover의 두 번째 처리기와 겹쳐 같은 효과를 두 번
+        내지 않게. 그 시도는 ``unknown``(``LEASE_LOST``)이고 complete는 토큰 불일치로 기록되지
+        않는다.
+        """
 
         async def heartbeat() -> None:
             while True:
                 await asyncio.sleep(_LEASE_RENEW_SECONDS)
-                await self.store.renew(actor=ctx.actor, action_id=ctx.action_id, token=token)
+                try:
+                    renewed = await self.store.renew(
+                        actor=ctx.actor, action_id=ctx.action_id, token=token
+                    )
+                except Exception:  # noqa: BLE001 — 연장을 확인할 수 없으면 잃은 것으로 본다
+                    logger.warning("동작 lease 연장 실패 action_id=%s", ctx.action_id,
+                                   exc_info=True)
+                    return
+                if not renewed:
+                    return
 
+        handler = asyncio.create_task(HANDLERS[spec.action](ctx, spec, req))
         beat = asyncio.create_task(heartbeat())
         try:
-            async with asyncio.timeout(_HANDLER_TIMEOUT_SECONDS):
-                return await HANDLERS[spec.action](ctx, spec, req)
-        except DagsterUnavailable as exc:
-            logger.warning("동작 처리 중 Dagster 무응답 action=%s code=%s", spec.action, exc)
-            return _unknown("DAGSTER_UNAVAILABLE")
-        except TimeoutError:
-            return _unknown("ACTION_TIMEOUT")
-        except Exception:  # noqa: BLE001 — 효과 여부를 모른다 → unknown(recover로 확정)
-            logger.exception("동작 처리기 예외 action=%s", spec.action)
-            return _unknown("ACTION_HANDLER_ERROR")
+            done, _ = await asyncio.wait(
+                {handler, beat},
+                timeout=_HANDLER_TIMEOUT_SECONDS,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if handler not in done:
+                handler.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await handler
+                if beat in done:
+                    logger.warning("동작 lease를 잃어 처리기를 취소했다 action_id=%s",
+                                   ctx.action_id)
+                    return _unknown("LEASE_LOST")
+                return _unknown("ACTION_TIMEOUT")
+            try:
+                return handler.result()
+            except DagsterUnavailable as exc:
+                logger.warning("동작 처리 중 Dagster 무응답 action=%s code=%s", spec.action, exc)
+                return _unknown("DAGSTER_UNAVAILABLE")
+            except Exception:  # noqa: BLE001 — 효과 여부를 모른다 → unknown(recover로 확정)
+                logger.exception("동작 처리기 예외 action=%s", spec.action)
+                return _unknown("ACTION_HANDLER_ERROR")
         finally:
             beat.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -931,6 +1003,10 @@ class OpsActionService:
         except ValueError:
             return _problem(result="rejected", code="IDEMPOTENCY_KEY_INVALID", status=422,
                             request_id=request_id, action_id=None, title=_TITLES["rejected"])
+        # 사유는 한 번 가린 값만 쓴다 — ActionStore·schedule 감사 원장·Dagster run tag
+        # (공용 instance에 보인다)·recover 재구성이 모두 같은 값을 본다(설계 §10).
+        if req.reason is not None:
+            req = req.model_copy(update={"reason": redact_text(req.reason)})
         spec, status, code = self._precheck(
             principal, req, reason=req.reason, confirm_text=req.confirm_text
         )
@@ -1045,7 +1121,10 @@ class OpsActionService:
             )
             return {"run_id": str(runs[0]["runId"]) if runs else None}
         if record.action == "job.launch" and record.target_kind == "job":
-            runs = await self.graphql.find_runs_by_tag("kortravel/action_id", record.action_id)
+            # action_id는 actor 안에서만 유일하다 — actor tag도 함께 맞춘다.
+            runs = await self.graphql.find_runs_by_tags(
+                {"kortravel/action_id": record.action_id, "kortravel/actor": record.actor}
+            )
             return {"run_id": str(runs[0]["runId"]) if runs else None}
         return None
 
@@ -1068,7 +1147,7 @@ class OpsActionService:
                             request_id=request_id, action_id=action_id,
                             title="동작을 찾을 수 없습니다.")
         if record.result != "unknown":
-            return _problem(result=record.result, code="ACTION_NOT_UNKNOWN", status=409,  # type: ignore[arg-type]
+            return _problem(result=None, code="ACTION_NOT_UNKNOWN", status=409,
                             request_id=request_id, action_id=key,
                             title="결과를 모르는 동작만 복구할 수 있습니다.")
         req = ActionRequest(

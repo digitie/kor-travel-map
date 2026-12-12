@@ -50,6 +50,7 @@ class FakeDagster:
     calls: list[str] = field(default_factory=list)
     unavailable: bool = False
     terminate_typename: str = "TerminateRunSuccess"
+    event_reads: list[tuple[str, Any]] = field(default_factory=list)
 
     def add_run(
         self,
@@ -86,9 +87,10 @@ class FakeDagster:
             return httpx.Response(
                 200, json={"data": {"runsOrError": {"__typename": "Runs", "results": results}}}
             )
-        if name in ("KtOpsRunEvents", "KtOpsRunFailureDetail"):
+        if name == "KtOpsRunEvents":
             run_id = variables["runId"]
             events = self.events.get(run_id, [])
+            self.event_reads.append((run_id, variables.get("afterCursor")))
             data: dict[str, Any] = {
                 "logsForRun": {
                     "__typename": "EventConnection",
@@ -97,12 +99,11 @@ class FakeDagster:
                     "events": events,
                 }
             }
-            if name == "KtOpsRunFailureDetail":
-                run = self.runs.get(run_id)
-                data["runOrError"] = (
-                    {"__typename": "Run", **run} if run else {"__typename": "RunNotFoundError"}
-                )
             return httpx.Response(200, json={"data": data})
+        if name == "KtOpsRunTags":
+            run = self.runs.get(variables["runId"])
+            payload = {"__typename": "Run", **run} if run else {"__typename": "RunNotFoundError"}
+            return httpx.Response(200, json={"data": {"runOrError": payload}})
         if name == "KtOpsRunForAction":
             run = self.runs.get(variables["runId"])
             payload = {"__typename": "Run", **run} if run else {"__typename": "RunNotFoundError"}
@@ -444,6 +445,70 @@ async def test_alert_rules_recurrence_resolve_and_retry(
         ).scalar_one()
     assert row == ("sent", 2, None)
     assert state == "open"
+
+
+async def test_late_processed_failure_after_success_stays_resolved(
+    make_bridge: Builder, migrated_engine: AsyncEngine, clean_ops: None
+) -> None:
+    """한 주기에 같은 job의 실패(먼저 끝남)·성공(뒤에 끝남)이 같이 오면 common 브리지는 최신부터
+    콜백한다 — 성공이 먼저 기록돼도 옛 실패가 서명을 다시 열거나 알리지 않는다(리뷰 M1)."""
+    bridge, dagster, telegram = make_bridge()
+    base = 9_999_970_000.0
+    failed, ok = str(uuid.uuid4()), str(uuid.uuid4())
+    dagster.add_run(failed, "FAILURE", update=base, tags={"dagster/failure_reason": "STEP_FAILURE"},
+                    events=_step_failure(failed, 5))
+    dagster.add_run(ok, "SUCCESS", update=base + 60)
+    await bridge.cycle()
+    async with migrated_engine.connect() as conn:
+        sig = (
+            await conn.execute(
+                text("SELECT state, count_total, last_run_id FROM ops.ops_failure_signature")
+            )
+        ).one()
+        deliveries = (
+            await conn.execute(text("SELECT count(*) FROM ops.ops_alert_delivery"))
+        ).scalar_one()
+    assert sig == ("resolved", 1, failed)
+    assert deliveries == 0
+    assert telegram.sent == []
+
+
+async def test_failover_reads_failure_detail_outside_the_cycle(
+    make_bridge: Builder, migrated_engine: AsyncEngine, clean_ops: None
+) -> None:
+    """leader 이전·재시작으로 캐시가 빈 실패 run — 콜백은 transaction 안에서 GraphQL을 부르지 않고
+    주기를 되돌린 뒤, 다음 주기 첫 조회 전에 로그를 처음부터 읽어 같은 서명을 만든다(리뷰 M2·M3)."""
+    from kortravelmap.api.ops_bridge import DetailPending
+
+    bridge, dagster, _telegram = make_bridge()
+    run_id = str(uuid.uuid4())
+    assert await bridge.cycle() is not None  # leader
+    async with migrated_engine.begin() as conn:  # 옛 leader가 로그 일부를 읽어 둔 run
+        await conn.execute(
+            text(
+                "INSERT INTO ops.ops_bridge_run (run_id, job_key, status, update_time, "
+                "log_cursor, finished, updated_at) VALUES (:r, :j, 'STARTED', 1.0, "
+                "'opaque-cursor', false, now())"
+            ),
+            {"r": run_id, "j": f"{LOCATION}:{JOB}"},
+        )
+    dagster.add_run(run_id, "FAILURE", update=9_999_960_000.0,
+                    tags={"dagster/failure_reason": "STEP_FAILURE"},
+                    events=_step_failure(run_id, 9))
+    with pytest.raises(DetailPending):
+        await bridge.cycle()
+    async with migrated_engine.connect() as conn:
+        none_yet = (
+            await conn.execute(text("SELECT count(*) FROM ops.ops_failure_signature"))
+        ).scalar_one()
+    assert none_yet == 0
+    assert await bridge.cycle() is not None
+    assert (run_id, None) in dagster.event_reads  # 처음부터 다시 읽었다
+    async with migrated_engine.connect() as conn:
+        comp = (
+            await conn.execute(text("SELECT components FROM ops.ops_failure_signature"))
+        ).scalar_one()
+    assert comp["app_frame"] == "kortravelmap.providers.kma:fetch_forecast"
 
 
 async def test_alerts_disabled_without_secrets_and_catalog_scope(

@@ -819,13 +819,19 @@ async def _start_ops_bridge(
     graphql = build_map_graphql(settings, client)
     application.state.ops_dagster_graphql = graphql
     dsn = core_settings.pg_dsn
-    return await start_ops_bridge(
-        settings=settings,
-        engine=await get_engine(),
-        graphql=graphql,
-        dsn=dsn.get_secret_value() if hasattr(dsn, "get_secret_value") else str(dsn),
-        hub=getattr(application.state, "ops_live_hub", None),
-    )
+    try:
+        return await start_ops_bridge(
+            settings=settings,
+            engine=await get_engine(),
+            graphql=graphql,
+            dsn=dsn.get_secret_value() if hasattr(dsn, "get_secret_value") else str(dsn),
+            hub=getattr(application.state, "ops_live_hub", None),
+        )
+    except BaseException:
+        # 브리지를 못 띄우면 lifespan의 finally가 돌지 않는다 — 여기서 만든 client를 닫는다.
+        await client.aclose()
+        application.state.ops_dagster_client = None
+        raise
 
 
 _SCHEMA_REF_PREFIX = "#/components/schemas/"
@@ -924,6 +930,18 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         bridge_runtime = None
         if settings.ops_bridge_enabled:
             bridge_runtime = await _start_ops_bridge(application, settings, core_settings)
+            if not (settings.ops_alert_telegram_bot_token and settings.ops_alert_telegram_chat_id):
+                _logger.warning(
+                    "운영 콘솔 실패 경보가 꺼져 있다 — KT_OPS_TELEGRAM_BOT_TOKEN·"
+                    "KT_OPS_TELEGRAM_CHAT_ID가 없다(실패 서명은 기록되지만 Telegram은 가지 않는다)"
+                )
+        elif settings.is_production:
+            # 종전 MCST 실패 sensor는 지웠다(alembic 476) — 브리지가 꺼지면 Dagster 실패가
+            # 조용해진다.
+            _logger.warning(
+                "운영 콘솔 Dagster 브리지가 꺼져 있다(KOR_TRAVEL_MAP_API_OPS_BRIDGE_ENABLED) — "
+                "Dagster 실패 서명·경보가 남지 않는다"
+            )
         try:
             yield
         finally:

@@ -177,12 +177,12 @@ async def post_ops_action(
     service: Annotated[OpsActionService, Depends(get_ops_action_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
     idempotency_key: Annotated[
-        str | None,
+        str,
         Header(
             alias="Idempotency-Key",
             description="버튼을 누를 때 한 번 만든 UUID v4/v7(= 응답 action_id). 재시도도 같은 값.",
         ),
-    ] = None,
+    ],
 ) -> Any:
     """결과 5종: accepted(200·202) · unchanged(200) · blocked(409) · unknown(202) ·
     rejected(422·403·404).

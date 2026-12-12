@@ -211,12 +211,15 @@ def test_actions_http_results(harness: tuple[TestClient, _Dagster, FakeActionSto
     client, dagster, store = harness
     cancel = {"action": "run.cancel", "target": {"kind": "run", "id": RUN_ID},
               "reason": "상위 장애 확인 뒤 중단"}
-    # Idempotency-Key 없음/잘못 → 422 rejected, 저장 없음.
+    # Idempotency-Key 없음 → 422(필수 헤더), 잘못된 모양 → 422 IDEMPOTENCY_KEY_INVALID(rejected).
     missing = _post(client, cancel, None)
     assert missing.status_code == 422
     assert missing.headers["content-type"].startswith("application/problem+json")
-    assert missing.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
-    assert missing.json()["result"] == "rejected"
+    invalid = _post(client, cancel, "not-a-uuid")
+    assert invalid.status_code == 422
+    assert invalid.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
+    assert invalid.json()["result"] == "rejected"
+    assert invalid.json()["detail"]
     key = str(uuid.uuid4())
     # tier 2 사유 부족 → 422, 저장 안 함.
     short = _post(client, {**cancel, "reason": "짧음"}, key)
@@ -348,3 +351,64 @@ async def test_run_filter_operations_get_the_repository_scope_tag() -> None:
         tags = body["variables"]["filter"]["tags"]
         assert {"key": ".dagster/repository", "value": f"{REPOSITORY}@{LOCATION}"} in tags
         assert {"key": "dagster/code_location", "value": LOCATION} in tags
+
+
+async def test_launch_idempotent_falls_back_when_extension_missing_with_4xx() -> None:
+    """확장 없는 webserver가 검증 오류를 4xx로 줘도 호환 경로로 간다(리뷰 m-B5)."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        name = json.loads(request.content).get("operationName")
+        calls.append(str(name))
+        if name == "KtOpsLaunchIdempotentRun":
+            return httpx.Response(400, json={"errors": [{
+                "message": 'Cannot query field "launchIdempotentRun" on type "Mutation".'}]})
+        if name == "KtOpsRunsByTag":
+            return httpx.Response(200, json={"data": {"runsOrError": {
+                "__typename": "Runs", "results": []}}})
+        return httpx.Response(200, json={"data": {"launchRun": {
+            "__typename": "LaunchRunSuccess", "run": {"runId": "r-new"}}}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        graphql = MapDagsterGraphQL(http, "http://d/graphql", location=LOCATION,
+                                    repository=REPOSITORY)
+        assert await graphql.launch_idempotent("req-1", {"selector": {}}) == "r-new"
+        assert await graphql.launch_idempotent("req-2", {"selector": {}}) == "r-new"
+    # 두 번째부터는 확장을 다시 묻지 않는다.
+    assert calls.count("KtOpsLaunchIdempotentRun") == 1
+
+
+async def test_lease_loss_cancels_the_running_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    """lease 연장이 실패하면 처리기를 취소하고 unknown(LEASE_LOST)이다(리뷰 M6)."""
+    import asyncio
+
+    import kortravelmap.api.ops_actions as actions
+
+    store = FakeActionStore()
+    service = OpsActionService(
+        store=cast("Any", store),
+        engine=cast("Any", None),
+        graphql=cast("Any", None),
+        settings=ApiSettings.model_construct(),
+        http_client=cast("Any", None),
+    )
+    cancelled = asyncio.Event()
+
+    async def slow(*_args: Any) -> Any:
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    async def lost(**_kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(actions, "_LEASE_RENEW_SECONDS", 0.01)
+    monkeypatch.setitem(cast("dict[str, Any]", actions.HANDLERS), "failure.ack", slow)
+    monkeypatch.setattr(store, "renew", lost)
+    ctx = service._context("admin", str(uuid.uuid4()), None)  # noqa: SLF001
+    req = ActionRequest(action="failure.ack", target=ActionTarget(kind="failure", id="v1:x"))
+    result = await service._run_handler(ctx, ACTION_SPECS["failure.ack"], req, "tok")  # noqa: SLF001
+    assert (result.result, result.reason_code) == ("unknown", "LEASE_LOST")
+    assert cancelled.is_set()

@@ -15,8 +15,9 @@ Dagster GraphQL 경로는 이 모듈 하나다.
   :meth:`MapDagsterGraphQL.run_for_action`이
   ``None``(run_not_found)으로 거절한다.
 - **관찰 캐시**: 확장 응답에서 run별 tag·실패 이벤트를 run_id 키의 유계 dict에 둔다. 브리지가 run
-  종료 콜백에서 읽는다. 프로세스가 재시작돼 캐시가 비었으면 콜백이 ``KtOpsRunFailureDetail`` 한
-  번으로 다시 읽는다(:meth:`MapDagsterGraphQL.ensure_observation`).
+  종료 콜백에서 읽는다. 재시작·leader 이전으로 캐시가 비었으면 콜백은 transaction 안에서 네트워크를
+  쓰지 않고 상세를 **요청**만 한다 — 다음 주기 첫 조회(transaction 전)가 로그를 처음부터 쪽마다
+  다시 읽는다(:meth:`MapDagsterGraphQL.ensure_observation`, 최대 3회 뒤엔 빈 구성 요소로 기록).
 - **``launchIdempotentRun`` 호환**: common ``execute_run_action``(원본 run당 재실행 1회 고정 키)과
   ``job.launch``(파생 제출 키)는 kor-travel-common 확장 webserver의 ``launchIdempotentRun``을 쓴다.
   공유 Dagster webserver가 그 확장 없이 떠 있으면(필드 없음 검증 오류) 같은 요청 식별자를 run tag
@@ -42,6 +43,7 @@ from kortravelmap.api.dagster_graphql import REPOSITORY_RUN_TAG_KEY
 
 __all__ = [
     "IDEMPOTENT_REQUEST_TAG",
+    "DETAIL_ATTEMPTS",
     "MAP_OPERATIONS",
     "RUN_FILTER_OPERATIONS",
     "FailureObservation",
@@ -62,6 +64,12 @@ IDEMPOTENT_REQUEST_TAG: Final[str] = "kortravel/idempotent-request"
 _MAX_RESPONSE_BYTES: Final[int] = 4 * 1024 * 1024
 _TOTAL_TIMEOUT_SECONDS: Final[float] = 10.0
 _CACHE_SIZE: Final[int] = 4096
+#: 실패 run 상세(처음부터 읽기)의 쪽 크기·상한(1,000 × 100 = 이벤트 10만).
+_DETAIL_PAGE_LIMIT: Final[int] = 1000
+_DETAIL_MAX_PAGES: Final[int] = 100
+_PREFETCH_PER_CYCLE: Final[int] = 5
+#: 실패 상세를 기다리며 브리지 주기를 되돌리는 최대 횟수(넘으면 빈 구성 요소로 기록).
+DETAIL_ATTEMPTS: Final[int] = 3
 #: Dagster wrapper를 벗기는 깊이(common ``signature.MAX_CAUSE_DEPTH``와 같다).
 _CAUSE_DEPTH: Final[int] = 8
 #: stack을 함께 읽는 원인 깊이(앱 frame은 대개 첫 두세 단계 안에 있다 — 응답 크기 상한).
@@ -123,30 +131,19 @@ query KtOpsRunEvents($runId: ID!, $afterCursor: String, $limit: Int) {{
   }}
 }}
 """,
-    # 재시작 뒤 캐시가 빈 run의 실패 상세(종료 콜백이 한 번 읽는다).
-    "KtOpsRunFailureDetail": f"""
-query KtOpsRunFailureDetail($runId: ID!) {{
-  runOrError(runId: $runId) {{
+    # 캐시가 빈 실패 run의 tag(재시작·leader 이전 뒤). 로그는 ``KtOpsRunEvents``를 처음부터 쪽마다
+    # 읽는다.
+    "KtOpsRunTags": """
+query KtOpsRunTags($runId: ID!) {
+  runOrError(runId: $runId) {
     __typename
-    ... on Run {{
+    ... on Run {
       runId
-      status
-      repositoryOrigin {{ repositoryLocationName repositoryName }}
-      tags {{ key value }}
-    }}
-  }}
-  logsForRun(runId: $runId, limit: 1000) {{
-    __typename
-    ... on EventConnection {{
-      events {{
-        __typename
-        ... on MessageEvent {{ message timestamp stepKey eventType }}
-        ... on ExecutionStepFailureEvent {{ error {{ {_ERROR_TREE} }} }}
-        ... on RunFailureEvent {{ error {{ {_ERROR_TREE} }} }}
-      }}
-    }}
-  }}
-}}
+      repositoryOrigin { repositoryLocationName repositoryName }
+      tags { key value }
+    }
+  }
+}
 """,
     "KtOpsRunForAction": """
 query KtOpsRunForAction($runId: ID!) {
@@ -388,9 +385,18 @@ class MapDagsterGraphQL:
         self._cache: OrderedDict[str, RunObservation] = OrderedDict()
         self._cache_size = cache_size
         self._idempotent_supported: bool | None = None
+        self._detail_attempts: dict[str, int] = {}
+        self._detail_wanted: set[str] = set()
 
     # 전송 ------------------------------------------------------------------
-    async def _post(self, document: str, variables: Mapping[str, Any], name: str | None) -> Any:
+    async def _post(
+        self,
+        document: str,
+        variables: Mapping[str, Any],
+        name: str | None,
+        *,
+        accept_client_errors: bool = False,
+    ) -> Any:
         body: dict[str, Any] = {"query": document, "variables": dict(variables)}
         if name is not None:
             body["operationName"] = name
@@ -405,7 +411,8 @@ class MapDagsterGraphQL:
             )
         except httpx.HTTPError as exc:
             raise DagsterUnavailable(type(exc).__name__) from exc
-        if response.status_code != 200:
+        client_error = accept_client_errors and 400 <= response.status_code < 500
+        if response.status_code != 200 and not client_error:
             raise DagsterUnavailable(f"HTTP_{response.status_code}")
         try:
             return response.json()
@@ -423,6 +430,10 @@ class MapDagsterGraphQL:
         if not isinstance(data, dict) or payload.get("errors"):
             raise DagsterUnavailable("GRAPHQL_ERROR")
         self._observe(operation, variables, data)
+        if operation == "KtOpsRunsUpdatedSince":
+            # 브리지 주기의 첫 조회 — fenced transaction을 열기 **전**이다. 종료 콜백이 요청한
+            # 실패 상세를 여기서 읽는다(콜백은 transaction 안에서 네트워크를 쓰지 않는다).
+            await self._prefetch_wanted_details()
         return data
 
     def _inject_run_scope(
@@ -489,10 +500,16 @@ class MapDagsterGraphQL:
     # 멱등 실행 ----------------------------------------------------------------
     async def find_runs_by_tag(self, key: str, value: str) -> list[dict[str, Any]]:
         """이 코드 위치의 run 가운데 tag가 맞는 것(최대 5)."""
+        return await self.find_runs_by_tags({key: value})
+
+    async def find_runs_by_tags(self, tags: Mapping[str, str]) -> list[dict[str, Any]]:
+        """이 코드 위치의 run 가운데 tag가 **모두** 맞는 것(최대 5, Dagster tag 조건은 AND)."""
         data = await self.execute(
             "KtOpsRunsByTag",
-            {"filter": {"tags": [{"key": key, "value": value},
-                                  {"key": "dagster/code_location", "value": self.location}]}},
+            {"filter": {"tags": [
+                *({"key": k, "value": v} for k, v in tags.items()),
+                {"key": "dagster/code_location", "value": self.location},
+            ]}},
         )
         result = data.get("runsOrError") or {}
         if result.get("__typename") != "Runs":
@@ -514,10 +531,12 @@ class MapDagsterGraphQL:
         상위 응답을 못 받으면 ``DagsterUnavailable``(호출자는 ``unknown``).
         """
         if self._idempotent_supported is not False:
+            # 확장이 없는 webserver는 검증 오류를 200 또는 4xx로 준다 — 둘 다 본문을 읽는다.
             payload = await self._post(
                 MAP_OPERATIONS["KtOpsLaunchIdempotentRun"],
                 {"requestId": request_id, "params": dict(params)},
                 "KtOpsLaunchIdempotentRun",
+                accept_client_errors=True,
             )
             errors = payload.get("errors") if isinstance(payload, dict) else None
             if errors and _field_missing(errors, "launchIdempotentRun"):
@@ -601,24 +620,58 @@ class MapDagsterGraphQL:
         return self._cache.get(run_id)
 
     async def ensure_observation(self, run_id: str) -> RunObservation:
-        """캐시가 run의 tag·실패를 다 갖지 못했으면 한 번 다시 읽는다(재시작 뒤 등).
+        """캐시가 run의 tag·실패 이벤트를 처음부터 끝까지 갖지 못했으면 다시 읽는다.
 
-        run이 사라졌으면(``RunNotFoundError``) 가진 것만 돌려준다 — 서명은 구성 요소가 빈 채로
-        묶인다.
+        로그는 ``KtOpsRunEvents``로 처음(``afterCursor`` 없음)부터 ``hasMore``가 거짓이 될 때까지
+        쪽마다 읽는다(실패·상한 초과 표지는 긴 run의 **끝**에 있다). 쪽 상한
+        (:data:`_DETAIL_MAX_PAGES`)에 닿거나 run이 사라졌으면 가진 것으로 끝낸다.
         """
         cached = self._cache.get(run_id)
-        if cached is not None and cached.complete and cached.tags:
+        if cached is not None and cached.complete:
             return cached
-        data = await self.execute("KtOpsRunFailureDetail", {"runId": run_id})
+        data = await self.execute("KtOpsRunTags", {"runId": run_id})
         observation = self._slot(run_id)
         run = data.get("runOrError") or {}
         if run.get("__typename") == "Run":
             observation.tags = _tags(run.get("tags"))
-        logs = data.get("logsForRun") or {}
-        if logs.get("__typename") == "EventConnection":
-            _observe_events(observation, logs.get("events"))
+        observation.from_start = False
+        observation.complete = False
+        cursor: str | None = None
+        for _ in range(_DETAIL_MAX_PAGES):
+            page = await self.execute(
+                "KtOpsRunEvents",
+                {"runId": run_id, "afterCursor": cursor, "limit": _DETAIL_PAGE_LIMIT},
+            )
+            conn = page.get("logsForRun") or {}
+            if conn.get("__typename") != "EventConnection" or not conn.get("hasMore"):
+                break
+            cursor = conn.get("cursor") or cursor
         observation.complete = True
         return observation
+
+    # 종료 콜백 → 다음 주기 prefetch ------------------------------------------
+    def request_detail(self, run_id: str) -> bool:
+        """콜백이 상세 없는 실패 run을 만났다. 다음 주기에 다시 시도할 것이면 True.
+
+        :data:`DETAIL_ATTEMPTS`번 실패하면 False — 콜백은 가진 것(빈 구성 요소)으로 기록한다.
+        한 run이 브리지를 영영 붙잡지 않는다.
+        """
+        attempts = self._detail_attempts.get(run_id, 0)
+        if attempts >= DETAIL_ATTEMPTS:
+            return False
+        self._detail_attempts[run_id] = attempts + 1
+        self._detail_wanted.add(run_id)
+        while len(self._detail_attempts) > self._cache_size:
+            self._detail_attempts.pop(next(iter(self._detail_attempts)))
+        return True
+
+    async def _prefetch_wanted_details(self) -> None:
+        for run_id in list(self._detail_wanted)[:_PREFETCH_PER_CYCLE]:
+            self._detail_wanted.discard(run_id)
+            try:
+                await self.ensure_observation(run_id)
+            except DagsterUnavailable as exc:
+                logger.warning("실패 run 상세 읽기 실패 run_id=%s code=%s", run_id, exc)
 
 
 def _field_missing(errors: object, name: str) -> bool:

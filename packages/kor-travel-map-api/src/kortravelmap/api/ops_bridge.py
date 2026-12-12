@@ -53,6 +53,7 @@ __all__ = [
     "MAP_LEDGER",
     "BridgeRuntime",
     "CatalogSnapshot",
+    "DetailPending",
     "MapOpsBridge",
     "leader_engine_for",
     "parse_catalog",
@@ -69,16 +70,21 @@ MAP_LEDGER: Final[LedgerConfig] = LedgerConfig(
     maintenance_roles=("ktm_feature_service",),
 )
 
+class DetailPending(Exception):
+    """실패 run의 상세를 다음 주기 prefetch로 기다린다(이 주기의 쓰기는 rollback됐다)."""
+
+
 _TERMINAL_FAILURE: Final[frozenset[str]] = frozenset({"FAILURE", "CANCELED"})
 
 
-@dataclass(frozen=True)
+@dataclass
 class CatalogSnapshot:
     """한 번 읽은 schedule·sensor·location 상태(이벤트 ``data`` 모양 그대로)."""
 
     schedules: dict[str, dict[str, Any]] = field(default_factory=dict)
     sensors: dict[str, dict[str, Any]] = field(default_factory=dict)
     locations: dict[str, dict[str, Any]] = field(default_factory=dict)
+    repository_ok: bool = True
 
 
 def _tick(raw: object) -> dict[str, Any] | None:
@@ -128,19 +134,13 @@ def _instigator(entry: dict[str, Any], state_key: str, *, schedule: bool) -> dic
 
 
 def parse_catalog(data: dict[str, Any], *, location: str) -> CatalogSnapshot:
-    """``KtOpsCatalogStates`` 응답 → 스냅샷. 저장소를 못 읽으면 ``DagsterUnavailable``."""
-    repo = data.get("repositoryOrError") or {}
-    if repo.get("__typename") != "Repository":
-        raise DagsterUnavailable(str(repo.get("__typename") or "NO_REPOSITORY"))
+    """``KtOpsCatalogStates`` 응답 → 스냅샷.
+
+    location 항목을 **먼저** 읽는다 — 코드 위치 load 오류면 ``repositoryOrError``가 Repository가
+    아니므로, 그때도 ``dagster.location``(load 오류)은 나가야 한다. 저장소를 못 읽으면
+    ``repository_ok``가 거짓이고 schedule·sensor는 비어 있다(호출자는 직전 상태를 유지한다).
+    """
     snapshot = CatalogSnapshot()
-    for entry in repo.get("schedules") or []:
-        if isinstance(entry, dict) and entry.get("name"):
-            snapshot.schedules[str(entry["name"])] = _instigator(
-                entry, "scheduleState", schedule=True
-            )
-    for entry in repo.get("sensors") or []:
-        if isinstance(entry, dict) and entry.get("name"):
-            snapshot.sensors[str(entry["name"])] = _instigator(entry, "sensorState", schedule=False)
     workspace = data.get("workspaceOrError") or {}
     for entry in workspace.get("locationEntries") or []:
         if not isinstance(entry, dict) or entry.get("name") != location:
@@ -156,6 +156,18 @@ def parse_catalog(data: dict[str, Any], *, location: str) -> CatalogSnapshot:
             "load_status": entry.get("loadStatus"),
             "error_code": error_code,
         }
+    repo = data.get("repositoryOrError") or {}
+    if repo.get("__typename") != "Repository":
+        snapshot.repository_ok = False
+        return snapshot
+    for entry in repo.get("schedules") or []:
+        if isinstance(entry, dict) and entry.get("name"):
+            snapshot.schedules[str(entry["name"])] = _instigator(
+                entry, "scheduleState", schedule=True
+            )
+    for entry in repo.get("sensors") or []:
+        if isinstance(entry, dict) and entry.get("name"):
+            snapshot.sensors[str(entry["name"])] = _instigator(entry, "sensorState", schedule=False)
     return snapshot
 
 
@@ -211,16 +223,26 @@ class MapOpsBridge:
         self._catalog: CatalogSnapshot | None = None
         self._catalog_epoch: int | None = None
         self._dependency: dict[str, str] = {}
+        self._state_epoch: int | None = None
         self._next_periodic = 0.0
 
     # 콜백(fenced transaction 안) --------------------------------------------
     async def _on_run_finished(self, db: AsyncConnection, run: BridgeRun) -> None:
+        """fenced transaction 안 — 네트워크를 쓰지 않는다(ROW 잠금을 쥔 채 GraphQL을 기다리지 않게).
+
+        실패 run의 상세가 캐시에 처음부터 끝까지 없으면(재시작·leader 이전) 상세를 요청하고
+        :class:`DetailPending`으로 이 주기를 되돌린다. 다음 주기 첫 조회(transaction 전)가 로그를
+        읽는다. 같은 run은 ``DETAIL_ATTEMPTS``번까지만 기다리고, 그 뒤에는 가진 것(빈 구성 요소,
+        ``failure_reason`` = tag 또는 ``UNKNOWN``)으로 기록한다.
+        """
         observation = self.graphql.observation(run.run_id)
         needs_failure = run.status in _TERMINAL_FAILURE
-        if observation is None or (needs_failure and not observation.complete):
-            # 재시작 뒤 캐시가 빈 run: 한 번 다시 읽는다. Dagster 불통이면 예외가 이 cycle을
-            # rollback하고 다음 cycle이 같은 run을 다시 끝낸다(cursor도 전진하지 않았다).
-            observation = await self.graphql.ensure_observation(run.run_id)
+        if (
+            needs_failure
+            and (observation is None or not observation.complete)
+            and self.graphql.request_detail(run.run_id)
+        ):
+            raise DetailPending(run.run_id)
         outcome = await record_run_finished(
             db, run, observation, alerts_enabled=self.dispatcher.alerter.enabled
         )
@@ -233,17 +255,35 @@ class MapOpsBridge:
         self._pending = []
         stats = await self.bridge.poll_once()
         if stats is None:
-            self._catalog = None  # leader가 바뀌면 다음 leader가 전체 상태를 한 번 다시 낸다
+            self._forget_leader_state()
             return None
+        if self._state_epoch != self.bridge.epoch:
+            # 새 epoch(이 프로세스가 다시 leader가 됨) — 옛 epoch에서 낸 상태를 믿지 않는다.
+            self._forget_leader_state()
+            self._state_epoch = self.bridge.epoch
         pending, self._pending = self._pending, []
         await self.dispatcher.deliver_all(pending)
         await self._set_dependency("dagster", "ok", None)
         now = time.monotonic()
         if now >= self._next_periodic:
             self._next_periodic = now + self.catalog_interval
-            await self.poll_catalog()
-            await self.dispatcher.sweep()
+            try:
+                await self.poll_catalog()
+            except DagsterUnavailable as exc:
+                # catalog 조회만 실패 — 브리지 본 주기는 성공했으니 dependency를 흔들지 않는다.
+                logger.warning("schedule·sensor·location 조회 실패(%s)", exc)
+            try:
+                await self.dispatcher.sweep()
+            except Exception:  # noqa: BLE001 — sweeper 실패가 다음 주기를 막지 않는다
+                logger.warning("경보 sweeper 실패", exc_info=True)
         return stats
+
+    def _forget_leader_state(self) -> None:
+        """leader가 아니게 되면 상태 비교 기준을 버린다 — 다음 leader 임기에 전체를 다시 낸다."""
+        self._catalog = None
+        self._catalog_epoch = None
+        self._dependency = {}
+        self._state_epoch = None
 
     async def _fenced_emit(self, emits: list[dict[str, Any]]) -> None:
         epoch = self.bridge.epoch
@@ -274,6 +314,11 @@ class MapOpsBridge:
             if self._catalog is not None and self._catalog_epoch == self.bridge.epoch
             else CatalogSnapshot()
         )
+        if not snapshot.repository_ok:
+            # 코드 위치 load 오류 — location 상태만 내고 schedule·sensor는 직전 값을 지킨다
+            # (사라진 것으로 내지 않는다).
+            snapshot.schedules = dict(before.schedules)
+            snapshot.sensors = dict(before.sensors)
         emits = [
             *_diff("dagster.schedule", "schedule.state", before.schedules, snapshot.schedules),
             *_diff("dagster.sensor", "sensor.state", before.sensors, snapshot.sensors),
@@ -303,6 +348,7 @@ class MapOpsBridge:
             )
         except Fenced:
             await self.bridge.step_down()
+            self._forget_leader_state()
             return
         self._dependency[name] = status
 
@@ -317,9 +363,13 @@ class MapOpsBridge:
                 if stats is not None:
                     interval = self.active_interval if stats.open_runs else self.idle_interval
                 backoff = 1.0
+            except DetailPending as pending:
+                logger.info("실패 run 상세를 기다린다 run_id=%s — 주기를 되돌렸다", pending)
+                interval = self.active_interval
             except Fenced:
                 # 60초 작업의 fencing 실패도 여기 온다 — 브리지 본 주기와 같이 내려놓는다.
                 await self.bridge.step_down()
+                self._forget_leader_state()
                 interval = self.bridge.election_interval
             except DagsterUnavailable as exc:
                 logger.warning("Dagster 조회 실패(%s) — backoff %.0f초", exc, backoff)
