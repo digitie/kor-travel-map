@@ -39,9 +39,9 @@ from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.context import request_id_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
 from kortravelcommon.ops.models import (
+    Instant,
     OpsCallRecord,
     OpsEnvelope,
-    Instant,
     OpsMeta,
     OpsPageMeta,
     OpsSourceStatus,
