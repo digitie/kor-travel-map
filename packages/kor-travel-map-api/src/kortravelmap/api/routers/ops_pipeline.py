@@ -27,6 +27,8 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi.responses import JSONResponse
+from kortravelcommon.ops.models import ActionRequest, ActionTarget
 from kortravelmap.core.sync_scope import parse_canonical_sync_scope
 from kortravelmap.infra.feature_update_repo import (
     FeatureUpdateRequest,
@@ -87,7 +89,6 @@ from kortravelmap.api.dagster_schema import (
     DagsterSchedule,
     DagsterScheduleClaimResolution,
     DagsterScheduleCommandData,
-    DagsterScheduleCommandRequest,
     DagsterScheduleCommandResponse,
     DagsterScheduleOverrideRequest,
     DagsterSensor,
@@ -108,6 +109,7 @@ from kortravelmap.api.feature_update_schema import (
     FeatureUpdateRequestRecord,
     FeatureUpdateRequestRunNowRequest,
 )
+from kortravelmap.api.ops_actions import ActionHttpResult, OpsActionService
 from kortravelmap.api.ops_operation_schema import OperationState
 from kortravelmap.api.pipeline_cancellation_http import (
     error_responses as cancellation_error_responses,
@@ -124,6 +126,8 @@ from kortravelmap.api.pipeline_cancellation_schema import (
     cancellation_summary_record,
 )
 from kortravelmap.api.response import Meta, ProblemDetail, make_meta
+from kortravelmap.api.response import request_id as response_request_id
+from kortravelmap.api.routers.ops_actions import action_principal, get_ops_action_service
 
 __all__ = [
     "router",
@@ -1990,13 +1994,87 @@ async def patch_pipeline_schedule(
     )
 
 
+_LEGACY_COMMAND_ACTIONS: dict[str, str] = {
+    "run": "job.launch",
+    "start": "schedule.start",
+    "stop": "schedule.stop",
+    "reset": "schedule.reset",
+}
+
+
+def _legacy_schedule_response(result: ActionHttpResult, started_at: float) -> Response:
+    """동작 결과 → 종전 schedule 명령 응답 모양(관리자 UI가 PR4에서 ``/v1/ops/actions``로 옮길
+    때까지).
+
+    효과(``effect``)에 담긴 schedule 서비스 결과를 그대로 되살린다 — 재생(같은 Idempotency-Key)도
+    저장된 효과에서 같은 응답이 나온다. 입력 거절·멱등 충돌은 동작 problem+json 그대로 돌려준다.
+    """
+    effect = result.effect or {}
+    raw_data = effect.get("schedule_command")
+    if isinstance(raw_data, dict):
+        data = DagsterScheduleCommandData.model_validate(raw_data)
+        payload = PipelineScheduleCommandResponse(
+            data=_pipeline_command_data_or_raise(data),
+            meta=make_meta(started_at=started_at),
+        )
+        return JSONResponse(content=payload.model_dump(mode="json"), headers=result.headers)
+    conflict = effect.get("schedule_conflict")
+    if isinstance(conflict, dict):
+        raise schedule_idempotency_http_exception(
+            dagster_schedule_service.DagsterScheduleIdempotencyConflict(
+                str(conflict.get("message") or "schedule command conflict"),
+                command_id=UUID(str(conflict["command_id"])),
+                active_command_id=(
+                    UUID(str(conflict["active_command_id"]))
+                    if conflict.get("active_command_id")
+                    else None
+                ),
+                active_claim_resolvable_at=(
+                    datetime.fromisoformat(str(conflict["active_claim_resolvable_at"]))
+                    if conflict.get("active_claim_resolvable_at")
+                    else None
+                ),
+                resolved=bool(conflict.get("resolved")),
+                resolution=conflict.get("resolution"),
+            )
+        )
+    uncertain = effect.get("schedule_uncertain")
+    if isinstance(uncertain, dict) or (result.result == "unknown" and not result.problem):
+        info = uncertain if isinstance(uncertain, dict) else {}
+        raise schedule_uncertain_outcome_http_exception(
+            dagster_schedule_service.DagsterScheduleUncertainOutcome(
+                str(info.get("message") or "Dagster 반영 여부를 확정할 수 없습니다."),
+                command_id=UUID(str(info.get("command_id") or result.body["data"]["action_id"])),
+                active_command_id=(
+                    UUID(str(info["active_command_id"])) if info.get("active_command_id") else None
+                ),
+            )
+        )
+    if result.reason_code == "SCHEDULE_STORAGE_UNAVAILABLE":
+        raise schedule_storage_http_exception(
+            dagster_schedule_service.DagsterScheduleStorageUnavailable(
+                str(effect.get("message") or "schedule 감사 저장소를 쓸 수 없습니다.")
+            )
+        )
+    return JSONResponse(
+        status_code=result.status_code,
+        content=result.body,
+        headers=result.headers,
+        media_type="application/problem+json" if result.problem else "application/json",
+    )
+
+
 @router.post(
     "/schedules/{schedule_name}/commands",
     response_model=PipelineScheduleCommandResponse,
-    summary="스케줄 명령 실행 — {command: run|start|stop|reset}",
+    summary="스케줄 명령 실행 — {command: run|start|stop|reset} (운영 동작 facade)",
     description=(
         "run은 스케줄이 가리키는 job을 현재 설정으로 1회 즉시 실행하고, "
-        "start/stop은 스케줄 상태를 전환하며, reset은 코드 기본 상태로 되돌린다."
+        "start/stop은 스케줄 상태를 전환하며, reset은 코드 기본 상태로 되돌린다. "
+        "이 경로는 공용 운영 동작 `POST /v1/ops/actions`와 같은 쓰기 경로(common ActionStore — "
+        "같은 멱등 규칙·같은 감사 `ops_action`)를 지난다: run → `job.launch`(target schedule), "
+        "start/stop → `schedule.start`/`schedule.stop`, reset → `schedule.reset`. 그래서 tier "
+        "확인도 같다 — `reset`·`run`은 사유 5자 이상이 필요하다(없으면 422 `REASON_REQUIRED`)."
     ),
     responses=SCHEDULE_WRITE_ERROR_RESPONSES,
 )
@@ -2004,55 +2082,24 @@ async def post_pipeline_schedule_command(
     request: Request,
     schedule_name: str,
     body: PipelineScheduleCommandRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
     context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
+    service: Annotated[OpsActionService, Depends(get_ops_action_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
     idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
-) -> PipelineScheduleCommandResponse:
+) -> Response:
     started_at = perf_counter()
-    settings = _settings_from_request(request)
-    client = _http_client_from_request(request, settings)
-    command = body.command
-    if command == "run":
-        response = await _execute_audited_schedule_command(
-            session,
-            schedule_name=schedule_name,
-            actor=context.actor,
-            command=command,
+    result = await service.submit(
+        principal=action_principal(request, context),
+        idempotency_key=str(idempotency_key),
+        req=ActionRequest(
+            action=_LEGACY_COMMAND_ACTIONS[body.command],
+            target=ActionTarget(kind="schedule", id=schedule_name),
             reason=body.reason,
-            request_details={"command": command},
-            command_id=idempotency_key,
-            operation=lambda mutation_guard: dagster_schedule_service.run_schedule_now(
-                settings=settings,
-                client=client,
-                session=session,
-                schedule_name=schedule_name,
-                body=DagsterScheduleCommandRequest(reason=body.reason),
-                actor=context.actor,
-                mutation_guard=mutation_guard,
-            ),
-        )
-    else:
-        response = await _execute_audited_schedule_command(
-            session,
-            schedule_name=schedule_name,
-            actor=context.actor,
-            command=command,
-            reason=body.reason,
-            request_details={"command": command},
-            command_id=idempotency_key,
-            operation=lambda mutation_guard: dagster_schedule_service.mutate_schedule_state(
-                settings=settings,
-                client=client,
-                session=session,
-                schedule_name=schedule_name,
-                command=command,
-                mutation_guard=mutation_guard,
-            ),
-        )
-    return PipelineScheduleCommandResponse(
-        data=_pipeline_command_data_or_raise(response.data),
-        meta=make_meta(started_at=started_at),
+        ),
+        request_id=response_request_id(request),
+        session=session,
     )
+    return _legacy_schedule_response(result, started_at)
 
 
 @router.post(

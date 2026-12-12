@@ -32,7 +32,6 @@ from .manual_provider_dedup import (
     MANUAL_PROVIDER_DEDUP_JOBS,
     MANUAL_PROVIDER_DEDUP_SCHEDULES,
 )
-from .mcst_failure_sensor import MCST_FAILURE_SENSORS
 from .mcst_features import MCST_FEATURE_ASSETS
 from .mois_chunked_load import mois_load_continuation_sensor
 from .mois_source_sync import MOIS_SOURCE_SYNC_JOBS, MOIS_SOURCE_SYNC_SCHEDULES
@@ -247,7 +246,6 @@ defs = Definitions(
         *FEATURE_UPDATE_SENSORS,
         *FEATURE_OPERATION_TRACKING_SENSORS,
         *TRANSPORT_STATE_SENSORS,
-        *MCST_FAILURE_SENSORS,
         mois_load_continuation_sensor,
         kor_travel_geo_release_sensor,
     ],

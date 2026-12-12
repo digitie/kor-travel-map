@@ -359,6 +359,12 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "ops_log": ("SELECT", "INSERT"),
     "ops_request_log": ("SELECT", "INSERT"),
     "ops_call_log": ("SELECT", "INSERT"),
+    # 476(Dagster 브리지 산출): run 요약·실패 서명·발생·경보 전달. 브리지(API leader)가 fenced
+    # transaction에서 쓰고 보존 정비(Dagster)가 지운다 — runtime/정비 LOGIN이 하나라 DELETE도 runtime.
+    "ops_run_summary": _ORDINARY_OPS,
+    "ops_failure_signature": _ORDINARY_OPS,
+    "ops_failure_occurrence": _ORDINARY_OPS,
+    "ops_alert_delivery": _ORDINARY_OPS,
 }
 
 #: runtime에 USAGE를 주지 않는 ops sequence. 원장 번호는 반영 함수만 매긴다(`CACHE 1`, 원장 잠금 아래) —

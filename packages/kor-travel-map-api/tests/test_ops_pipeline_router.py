@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 from uuid import UUID
 
@@ -328,6 +328,21 @@ def client(session: _FakeSession, monkeypatch: pytest.MonkeyPatch) -> TestClient
         "preview_feature_update_request_repo",
         _preview_provider_dataset,
     )
+    # schedule 명령은 운영 동작(ActionStore) facade를 지난다 — 저장소는 in-memory 대역.
+    from _ops_fakes import FakeActionStore
+
+    from kortravelmap.api.ops_actions import OpsActionService
+    from kortravelmap.api.routers.ops_actions import build_map_graphql, get_ops_action_service
+
+    action_http = httpx.AsyncClient()
+    action_service = OpsActionService(
+        store=cast("Any", FakeActionStore()),
+        engine=cast("Any", None),
+        graphql=build_map_graphql(app.state.settings, action_http),
+        settings=app.state.settings,
+        http_client=action_http,
+    )
+    app.dependency_overrides[get_ops_action_service] = lambda: action_service
     return TestClient(
         app,
         headers={"Idempotency-Key": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
@@ -3369,7 +3384,7 @@ def test_schedule_run_rejects_success_without_run_id_as_uncertain(
 
     response = client.post(
         "/v1/ops/pipeline/schedules/feature_place_transport_airports_monthly_schedule/commands",
-        json={"command": "run"},
+        json={"command": "run", "reason": "운영 수동 재실행"},
     )
 
     assert response.status_code == 502
@@ -3418,7 +3433,7 @@ def test_schedule_run_unknown_union_is_uncertain(
 
     response = client.post(
         "/v1/ops/pipeline/schedules/feature_place_transport_airports_monthly_schedule/commands",
-        json={"command": "run"},
+        json={"command": "run", "reason": "운영 수동 재실행"},
     )
 
     assert response.status_code == 502
@@ -3457,7 +3472,7 @@ def test_schedule_command_run_launches_job(
 
     response = client.post(
         "/v1/ops/pipeline/schedules/feature_place_transport_airports_monthly_schedule/commands",
-        json={"command": "run", "reason": "재적재"},
+        json={"command": "run", "reason": "운영 수동 재적재"},
     )
 
     assert response.status_code == 200
@@ -3471,7 +3486,7 @@ def test_schedule_command_run_launches_job(
     tags = {tag["key"]: tag["value"] for tag in execution_params["executionMetadata"]["tags"]}
     assert tags["kor_travel_map.admin_manual_trigger"] == "admin-ui"
     assert tags["kor_travel_map.operator"] == "local-dev"
-    assert tags["kor_travel_map.reason"] == "재적재"
+    assert tags["kor_travel_map.reason"] == "운영 수동 재적재"
     assert "kor_travel_map.trigger" not in tags
     assert "kor_travel_map.operation_key" not in tags
     assert execution_params["runConfigData"] == {}
@@ -3563,7 +3578,7 @@ def test_schedule_command_knps_dataset_schedule_runs_its_own_dataset(
 
     response = client.post(
         f"/v1/ops/pipeline/schedules/{schedule_name}/commands",
-        json={"command": "run"},
+        json={"command": "run", "reason": "운영 수동 재실행"},
     )
 
     assert response.status_code == 200
@@ -3641,7 +3656,7 @@ def test_schedule_command_filedata_manual_launch_persists_exact_config_and_tags(
 
     response = client.post(
         f"/v1/ops/pipeline/schedules/{schedule_name}/commands",
-        json={"command": "run"},
+        json={"command": "run", "reason": "운영 수동 재실행"},
     )
 
     assert response.status_code == 200
@@ -3655,7 +3670,7 @@ def test_schedule_command_filedata_manual_launch_persists_exact_config_and_tags(
     assert tags == {
         "kor_travel_map.admin_manual_trigger": "admin-ui",
         "kor_travel_map.operator": "local-dev",
-        "kor_travel_map.reason": "manual run",
+        "kor_travel_map.reason": "운영 수동 재실행",
         "kor_travel_map.schedule_name": schedule_name,
     }
 

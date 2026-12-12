@@ -180,11 +180,12 @@ def test_feature_update_job_and_sensors_registered() -> None:
         "feature_operation_failure_sensor",
         "feature_operation_canceled_sensor",
         "feature_operation_reconciliation_sensor",
-        # T-MCST-FAILURE-ALERT: MCST job 실패 → ops.system_log.
-        "mcst_job_failure_sensor",
-        "mcst_job_canceled_sensor",
     ):
         assert defs.resolve_sensor_def(sensor_name).name == sensor_name
+    # T-MCST-FAILURE-ALERT의 MCST 실패 sensor는 운영 콘솔 Dagster 브리지(실패 서명·경보)로
+    # 대체됐다(같은 사실 두 곳 금지, alembic 476).
+    sensor_names = {sensor.name for sensor in defs.sensors or ()}
+    assert not {"mcst_job_failure_sensor", "mcst_job_canceled_sensor"} & sensor_names
 
 
 def test_feature_update_runner_default_resource_registered() -> None:

@@ -64,6 +64,7 @@ __all__ = [
     "consistency_dedup_refresh_job",
     "drain_expired_cache_target_snapshots_op",
     "purge_expired_notices_op",
+    "purge_ops_console_records_op",
     "purge_resolved_integrity_findings_op",
     "refresh_dedup_candidates_op",
     "rescore_stale_dedup_reviews_op",
@@ -1026,6 +1027,56 @@ async def purge_expired_notices_op(context: OpExecutionContext) -> dict[str, obj
     return metadata
 
 
+#: 운영 콘솔 Dagster 브리지 산출 표 보존(설계 §11, alembic 476) — (표, 시각 열, 보존 일).
+#: 원장 ``ops_event``는 여기 없다 — seq 기준 삭제(common ``purge_ledger``)만 쓴다.
+OPS_CONSOLE_RETENTION: Final[tuple[tuple[str, str, int], ...]] = (
+    ("ops.ops_run_summary", "recorded_at", 90),
+    ("ops.ops_failure_occurrence", "at", 90),
+    ("ops.ops_alert_delivery", "created_at", 90),
+    ("ops.ops_failure_signature", "last_seen_at", 180),
+)
+_OPS_CONSOLE_PURGE_BUDGET_SECONDS: Final[float] = 120.0
+
+
+@op(
+    name="purge_ops_console_records",
+    required_resource_keys={"kor_travel_map_client"},
+    retry_policy=MAINTENANCE_RETRY_POLICY,
+)
+async def purge_ops_console_records_op(context: OpExecutionContext) -> dict[str, object]:
+    """보존 기간이 지난 run 요약·실패 발생·경보 전달(90일)과 실패 서명(마지막 발생 뒤 180일)을
+    지운다.
+
+    common ``purge_older_than``이 5,000행씩 짧은 transaction으로 나눠 지운다(긴 잠금 없음). 표가
+    아직 없는 DB(476 전)는 건너뛴다.
+    """
+    from datetime import timedelta
+
+    from kortravelcommon.ops.purge import purge_older_than
+    from sqlalchemy import text
+
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    engine = client.engine
+    purged: dict[str, int] = {}
+    for table, column, days in OPS_CONSOLE_RETENTION:
+        async with engine.connect() as conn:
+            exists = (
+                await conn.execute(text("SELECT to_regclass(:t) IS NOT NULL"), {"t": table})
+            ).scalar_one()
+        if not exists:
+            continue
+        purged[table] = await purge_older_than(
+            engine,
+            table,
+            column,
+            timedelta(days=days),
+            budget_seconds=_OPS_CONSOLE_PURGE_BUDGET_SECONDS,
+        )
+    metadata: dict[str, object] = {"purged": purged}
+    context.add_output_metadata(metadata)
+    return metadata
+
+
 @op(
     name="drain_expired_cache_target_snapshots",
     required_resource_keys={"kor_travel_map_client"},
@@ -1247,7 +1298,8 @@ async def drain_expired_cache_target_snapshots_op(
     description=(
         "F1~F10 consistency report를 먼저 저장하고(dedup과 독립), DB 기준 dedup 후보 큐를 갱신한 "
         "뒤 다시 내보내지 않은 pending 후보를 현재 데이터로 재채점하고, 검색 인지도를 다시 "
-        "계산하며, 보존 기간이 지난 notice와 resolved integrity finding을 정리한다."
+        "계산하며, 보존 기간이 지난 notice와 resolved integrity finding, 운영 콘솔 브리지 산출 "
+        "기록(run 요약·실패 서명·경보 전달)을 정리한다."
     ),
 )
 def consistency_dedup_refresh_job() -> None:
@@ -1261,6 +1313,7 @@ def consistency_dedup_refresh_job() -> None:
     check_dedup_refresh_outcome_op(dedup_refresh)
     purge_expired_notices_op()
     purge_resolved_integrity_findings_op()
+    purge_ops_console_records_op()
 
 
 @job(
