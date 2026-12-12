@@ -2828,6 +2828,21 @@ _VISITKOREA_ATTRACTION_MAX_PAGES: Final = 40
 _VISITKOREA_DETAIL_MAX_CONSECUTIVE_FAILURES: Final = 20
 #: 상세를 그만 받는 실패 — 일일 한도·속도 제한·인증 실패는 다음 항목도 똑같이 실패한다.
 _VISITKOREA_DETAIL_STOP_KINDS: Final = frozenset({"rate_limit", "auth"})
+#: 타입마다 받아들이는 contentid 없는 행의 상한. 원천은 contentid가 빈 행을 실제로 준다
+#: (2026-12-12 n150 실측: 관광지(12) 선언 12,656건 = 받은 12,656행, 그중 1행 "제주베니스랜드"의
+#: contentid가 비었다). 그 행은 선언 건수에 들어가지만 Feature가 될 수 없다(변환이 건너뛴다).
+#: 그래서 완전성은 "고유 contentid + 고유 contentid 없는 행(이름·주소·좌표 키) ≥ 선언"으로 센다.
+#: 이 상한을 넘으면 빈 행으로 채워진 페이지로 보고 종전처럼 실패한다.
+_VISITKOREA_ATTRACTION_MAX_IDLESS_ROWS: Final = 10
+
+
+def _visitkorea_idless_key(record: object) -> tuple[str, str, str, str]:
+    """contentid 없는 행의 안정 키 — 이름·주소·좌표(``mapx``·``mapy``)."""
+    title, addr, map_x, map_y = (
+        str(getattr(record, name, "") or "").strip()
+        for name in ("title", "addr1", "map_x", "map_y")
+    )
+    return (title, addr, map_x, map_y)
 
 
 class VisitKoreaAttractionSnapshotIncomplete(RuntimeError):
@@ -2861,7 +2876,9 @@ async def fetch_visitkorea_tourist_attractions(
 
     - 페이지마다 받은 ``totalCount``가 한 번이라도 다르다 — 순회 중 등록·삭제로 목록이 밀렸다.
       밀린 목록은 경계 행 하나를 빠뜨릴 수 있고 그 행이 은퇴한다.
-    - 고유 contentid 수가 선언 건수보다 적다(빈 페이지·중복으로 채워진 페이지).
+    - 고유 contentid 수 + contentid 없는 행 수가 선언 건수보다 적다(빈 페이지·중복으로 채워진
+      페이지). contentid 없는 행은 원천이 실제로 주는 행이라 선언 건수에 든다 — 다만
+      :data:`_VISITKOREA_ATTRACTION_MAX_IDLESS_ROWS`를 넘으면 실패한다.
     """
     api_key = _visitkorea_service_key(settings, "tourist attractions")
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
@@ -2874,6 +2891,7 @@ async def fetch_visitkorea_tourist_attractions(
         for content_type_id in TOURAPI_PLACE_CONTENT_TYPE_IDS:
             declared: list[int] = []
             seen: set[str] = set()
+            idless_keys: set[tuple[str, str, str, str]] = set()
 
             async def _page(
                 page_no: int, content_type_id: str = content_type_id, declared: list[int] = declared
@@ -2914,6 +2932,10 @@ async def fetch_visitkorea_tourist_attractions(
                 content_id = str(getattr(record, "content_id", "") or "").strip()
                 if content_id:
                     seen.add(content_id)
+                else:
+                    # 같은 id 없는 행이 불안정한 페이지 경계에서 두 번 오면 한 번만 센다 — 중복이
+                    # 빠진 진짜 행을 가리지 않게(리뷰 #1644).
+                    idless_keys.add(_visitkorea_idless_key(record))
                 yield record
             if len(set(declared)) > 1:
                 raise VisitKoreaAttractionSnapshotIncomplete(
@@ -2928,10 +2950,26 @@ async def fetch_visitkorea_tourist_attractions(
                     f"TourAPI contentTypeId {content_type_id}: 목록이 비었다 — 그 타입 전체를 "
                     "은퇴시키지 않는다."
                 )
-            if len(seen) < expected:
+            idless = len(idless_keys)
+            if idless > _VISITKOREA_ATTRACTION_MAX_IDLESS_ROWS:
+                raise VisitKoreaAttractionSnapshotIncomplete(
+                    f"TourAPI contentTypeId {content_type_id}: contentid 없는 행이 {idless}건"
+                    f"(상한 {_VISITKOREA_ATTRACTION_MAX_IDLESS_ROWS}) — 빈 행으로 채워진 목록으로 "
+                    "은퇴시키지 않는다."
+                )
+            if len(seen) + idless < expected:
                 raise VisitKoreaAttractionSnapshotIncomplete(
                     f"TourAPI contentTypeId {content_type_id}: 선언 {expected}건 중 고유 "
-                    f"{len(seen)}건만 받았다 — 부분 snapshot으로 은퇴시키지 않는다."
+                    f"{len(seen)}건(contentid 없는 행 {idless}건)만 받았다 — 부분 snapshot으로 "
+                    "은퇴시키지 않는다."
+                )
+            if idless:
+                _LOGGER.warning(
+                    "TourAPI contentTypeId %s: contentid 없는 행 %d건은 선언 %d건에 들지만 "
+                    "적재하지 않는다(변환이 건너뛴다).",
+                    content_type_id,
+                    idless,
+                    expected,
                 )
     finally:
         await client.aclose()

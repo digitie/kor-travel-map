@@ -432,11 +432,11 @@ OpenAPI 계약과 queue/progress를 관리한다. 둘 다 advisory lock으로 ra
 
 feature update request 큐는 T-208e 이후 다음 흐름을 따른다.
 
-1. `feature_update_request_queue_sensor`가 15초 간격으로
+1. `feature_update_request_queue_sensor`가 120초 간격으로(2026-12-12 15초에서 — §9.2)
    `AsyncKorTravelMapClient.peek_update_requests(limit=10)`를 호출한다.
 2. Sensor는 DB 상태를 바꾸지 않고 한 tick에 최대
    `FEATURE_UPDATE_SENSOR_MAX_RUN_REQUESTS=10`개 request id를 Dagster `RunRequest`
-   config/tag에 담아 `feature_update_request_worker` 배치를 요청한다(15초당 최대 10
+   config/tag에 담아 `feature_update_request_worker` 배치를 요청한다(120초당 최대 10
    RunRequest).
 3. Worker op `execute_feature_update_request`가
    `AsyncKorTravelMapClient.execute_feature_update_request()`를 호출해 request/import job
@@ -444,6 +444,42 @@ feature update request 큐는 T-208e 이후 다음 흐름을 따른다.
 4. Worker run 실패는 `feature_update_request_failure_sensor`가 감지해
    `fail_update_request()`를 best-effort 호출하고, 선택 notifier resource에 알림
    payload를 전달한다.
+
+### 9.2 sensor 최소 간격과 run executor (2026-12-12)
+
+공유 instance(`dagster_shared`)의 `job_ticks`는 sensor 평가마다 한 행을 쓰고 daemon이 오래된 행을 지운다 —
+n150 `pg_stat_statements`에서 그 purge(`DELETE FROM job_ticks …`)가 instance 전체에서 가장 비싼 문장이었다.
+Map sensor 14개가 하루 약 4만 1천 tick(거의 전부 건너뜀)을 남겼다. 각 sensor가 기다리는 것에 맞춰 간격을 늘렸다:
+
+| sensor | 전 | 후 | 기다리는 것 · 지연 대가 |
+| --- | --- | --- | --- |
+| `feature_update_request_queue_sensor` | 15초 | 120초 | 관리자·API 갱신 요청(24시간 0건). 요청 → worker run이 최대 2분 늦다 |
+| `feature_update_request_failure_sensor` | 30초(기본) | 120초 | worker run 실패(하루 몇 건). request가 `running`으로 2분 더 남을 수 있다 |
+| `feature_operation_{queued,starting,started,canceling,success,failure,canceled}_sensor` | 30초(기본) | 120초 | Map run 상태 이벤트. tick당 run 5건(Dagster `DAGSTER_RUN_STATUS_SENSOR_PROCESS_LIMIT`, panel-only 포함) → 상태마다 시간당 약 150 run(n150 최대 61/시간), operation 이벤트는 tick당 하나라 시간당 30건 |
+| `feature_operation_reconciliation_sensor` | 30초 | 300초 | 놓친 이벤트·active root 뒷받침. 확정 지연 300초·멈춤 900초보다 촘촘할 이유가 없다 |
+| `failed_transport_state_run_sensor` | 30초(기본) | 300초 | transport 상태 job 실패(7일 65건). 알림(ERROR 로그)이 최대 5분 늦다 |
+| `mcst_job_failure_sensor`·`mcst_job_canceled_sensor` | 30초(기본) | 300초 | 월 1회 MCST job |
+| `mois_load_continuation_sensor`·`kor_travel_geo_release_sensor` | 300초 | 300초 | 그대로 |
+
+하루 tick: 약 40,900 → 약 8,200(−80%). 가장 느린 sensor × 10이 Map API sensor tick 창(1시간) 안이어야 한다
+(`tests/unit/test_dagster_tick_window.py`) — 상한은 360초다.
+
+run executor는 kortravelcommon 0.1.0.dev5 `dagster_runtime`을 쓴다. `DefaultRunLauncher`는 run마다 code location을 다시
+import하는 run worker를 띄우고, `multiprocess_executor`는 step마다 자식 프로세스를 하나 더 띄워 import를 반복한다.
+
+- 재시도 대기가 없는 job — transport·weather 상태 job 12개, `feature_operation_completion`,
+  `feature_update_request_worker`, `map_run_heartbeat`, `full_load_batch_consistency_gate`, `offline_upload_load`,
+  `place_wikipedia_supplements`, `tourapi_photo_gallery_images_job` — 은 `single_process_job`·
+  `SINGLE_PROCESS_EXECUTOR`(run 하나 = 프로세스 하나)다. 상태 job의 Valkey 재시도는 op 안에서 기다리고
+  `seconds_to_wait=0`으로 요청한다(`upstream_signal.retry_state_store_outage`) — in-process executor의 재시도 대기는
+  종료 요청·run 상한 취소를 막기 때문이다.
+- 재시도 대기(`RetryPolicy(delay=...)`)가 있는 job — 적재 asset job, `consistency_dedup_refresh`,
+  `cache_target_snapshot_gc`, `managed_file_scan`, `manual_provider_dedup_detection`, `mois_localdata_source_sync` —
+  은 Definitions 기본 `RETRY_WAIT_EXECUTOR`(종전 `multiprocess_executor.configured({"max_concurrent": 1})`와 같다)다.
+  이 op들은 async라 sync 전용 `dagster_retry.retry_in_op`을 쓸 수 없다.
+- `tests/test_executor_selection.py`가 job마다 `executor_for(ops)`와 같은지 대조한다. `consolidated_job`은 쓰지 않는다 —
+  자주 도는 상태 job은 cron이 서로 다르고(:03/10분·:17·:25/:40·:27·:48), job마다 실패·stale 판정·run 상한·우선순위가
+  따로라 run 하나로 묶으면 그 경계를 잃는다.
 
 ### 9.1 Canonical provider feature-load tracking (T-ADM-C3e)
 

@@ -29,18 +29,24 @@ spec의 경고 임계 ``stale_alert_after``다. 임계는 읽기 쪽 계약 ``da
   설정 오류(주소·DNS)도 이 길로 늦어도 기준 나이 안에 빨갛게 된다.
 - Map 쪽 저장소(Valkey) 연결 실패만 step 재시도한다 — ``RetryPolicy`` 대신 op가
   :class:`dagster.RetryRequested`를 직접 올린다(:func:`retry_state_store_outage`). 그래야 run
-  상한으로 죽은 step에 재시도를 요청하지 않는다.
+  상한으로 죽은 step에 재시도를 요청하지 않는다. 상태 job은 in-process executor
+  (``kortravelcommon.dagster_runtime.SINGLE_PROCESS_EXECUTOR``)로 돌므로 재시도 대기는 op 안에서
+  하고 ``seconds_to_wait=0``으로 요청한다 — executor의 대기는 종료 요청·run 상한 취소를 그 대기가
+  끝날 때까지 보지 않는다(kortravelcommon 0.1.0.dev5 ``dagster_retry`` 설명).
 """
 
 # ``from __future__ import annotations``를 쓰지 않는다 — 다른 Dagster 모듈과 같다.
+import asyncio
 import contextlib
 import math
 import random
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any, Final, NoReturn
 
 import httpx
+from kortravelcommon.dagster_retry import release_traceback_frames
 from kortravelmap.infra.valkey_state import GenerationMeta, StateStoreError
 from kortravelmap.providers.kor_travel_transport import (
     TransportExportBusy,
@@ -309,13 +315,24 @@ def run_deadline(context: OpExecutionContext, default_cap_seconds: int, tail_sec
     return time.monotonic() + cap - tail_seconds - elapsed
 
 
-def retry_state_store_outage(
-    context: OpExecutionContext, exc: StateStoreError, *, deadline: float
+async def retry_state_store_outage(
+    context: OpExecutionContext,
+    exc: StateStoreError,
+    *,
+    deadline: float,
+    sleep: Callable[[float], Awaitable[object]] | None = None,
 ) -> NoReturn:
     """Valkey 연결 실패를 step 재시도로 넘긴다 — 대기가 run 상한(꼬리 제외) 안에 들 때만.
 
     ``RetryPolicy``를 쓰지 않는 이유: Dagster는 retry policy가 있는 step이 interrupt(run 상한 초과
     취소 포함)로 끝나도 재시도를 요청한다. 재시도가 필요한 실패만 여기서 직접 요청한다.
+
+    대기는 **op 안에서** 한다(``await``)— 상태 job은 in-process executor라 executor의 재시도
+    대기(``seconds_to_wait``)는 종료 요청을 막는다. op 본문의 대기는 Dagster가 interrupt를 곧바로
+    올리는 구간이다. 대기 전에 실패한 시도의 traceback을 끊는다
+    (``kortravelcommon.dagster_retry.release_traceback_frames`` — 연결·client를 붙잡지 않는다).
+    ``kortravelcommon.dagster_retry.retry_in_op``과 같은 규칙인데 async op라 그 decorator를 쓸 수
+    없고, 대기가 run 상한에 닿는지도 함께 본다.
     """
     try:
         attempt = int(context.retry_number)
@@ -324,4 +341,11 @@ def retry_state_store_outage(
     wait = jittered(STATE_STORE_RETRY_DELAY_SECONDS * (2**attempt))
     if attempt >= STATE_STORE_MAX_RETRIES or time.monotonic() + wait >= deadline:
         raise exc
-    raise RetryRequested(max_retries=STATE_STORE_MAX_RETRIES, seconds_to_wait=wait) from exc
+    with contextlib.suppress(Exception):
+        context.log.warning(
+            f"Valkey 상태 저장소 연결 실패({type(exc).__name__}) — {wait:.0f}초 뒤 step을 다시 "
+            f"시도한다({attempt + 1}/{STATE_STORE_MAX_RETRIES})"
+        )
+    cause = release_traceback_frames(exc)
+    await (sleep if sleep is not None else asyncio.sleep)(wait)
+    raise RetryRequested(max_retries=STATE_STORE_MAX_RETRIES, seconds_to_wait=0) from cause

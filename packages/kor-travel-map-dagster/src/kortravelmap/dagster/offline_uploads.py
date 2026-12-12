@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.geocoding import (
     KorTravelGeoRestClient,
     fetch_current_dataset,
@@ -11,7 +12,7 @@ from kortravelmap.geocoding import (
 )
 from kortravelmap.settings import KorTravelMapSettings
 
-from dagster import MAX_RUNTIME_SECONDS_TAG, Failure, OpExecutionContext, job, op
+from dagster import MAX_RUNTIME_SECONDS_TAG, Failure, OpExecutionContext, op
 
 from .run_priority import run_priority_tags
 
@@ -92,7 +93,7 @@ async def load_offline_upload_op(context: OpExecutionContext) -> dict[str, objec
     return metadata
 
 
-@job(
+@single_process_job(
     name="offline_upload_load",
     # 운영자 수동 실행(14일 실행 0, 실측 없음). 업로드는 100 MB까지이고 행마다 geo를 부르므로 전역
     # 상한과 같은 6시간을 명시한다.

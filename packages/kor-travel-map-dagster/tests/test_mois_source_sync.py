@@ -12,7 +12,7 @@ from types import ModuleType
 from typing import Any, cast
 
 import pytest
-from dagster import Failure, build_op_context
+from dagster import Failure, RetryRequested, build_op_context
 from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_COVERAGE_TAG,
     MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
@@ -330,8 +330,19 @@ def test_op_refuses_to_race_existing_source_sync_lock(
     monkeypatch.setenv("KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH", str(db_file))
     context = build_op_context(config={"service_slugs": [], "org_code": None, "batch_size": 1000})
 
+    # 본문은 lock을 보고 sync 없이 멈춘다.
+    body = mois_localdata_source_sync_op.compute_fn.decorated_fn.__wrapped__  # type: ignore[union-attr]
     with pytest.raises(RuntimeError, match="이미 진행 중"):
+        body(context)
+    # op 경계(retry_in_op)는 종전 RetryPolicy처럼 다시 돈다 — 대기는 op 안에서, 요청은 0초.
+    waits: list[float] = []
+    monkeypatch.setattr("time.sleep", waits.append)
+    with pytest.raises(RetryRequested) as excinfo:
         mois_localdata_source_sync_op(context)
+    assert excinfo.value.seconds_to_wait == 0
+    assert isinstance(excinfo.value.__cause__, RuntimeError)
+    (wait,) = waits
+    assert 30 <= wait <= 60
 
     assert calls["sync_calls"] == []
     assert not (db_file.parent / (db_file.name + ".synced")).exists()

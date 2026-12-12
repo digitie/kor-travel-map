@@ -34,6 +34,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, cast
 
+from kortravelcommon.backoff import backoff_seconds
+from kortravelcommon.dagster_retry import retry_in_op
+from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_COVERAGE_TAG,
     MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
@@ -55,7 +58,6 @@ from dagster import (
     OpExecutionContext,
     ScheduleDefinition,
     String,
-    job,
     op,
 )
 
@@ -696,13 +698,39 @@ def _tag_failed_slugs(context: OpExecutionContext, failed: tuple[tuple[str, str]
     )
 
 
+MOIS_SOURCE_SYNC_MAX_RETRIES: Final[int] = MAINTENANCE_RETRY_POLICY.max_retries
+"""MOIS Phase A sync op의 재시도 횟수(종전 ``MAINTENANCE_RETRY_POLICY``와 같은 3회)."""
+
+
+def mois_source_sync_retry_delay(attempt: int) -> float:
+    """``attempt``(0부터)번째 재시도 전 대기 초 — 60·120·240초에 equal jitter(절반만 흩뜨림).
+
+    종전 ``RetryPolicy(delay=60, EXPONENTIAL, PLUS_MINUS)``의 60·180·420초 ± 60초 대신
+    ``kortravelcommon.backoff.backoff_seconds``를 쓴다(상한 420초).
+    """
+    return backoff_seconds(
+        attempt + 1,
+        base_seconds=float(MAINTENANCE_RETRY_POLICY.delay or 60),
+        cap_seconds=420.0,
+    )
+
+
 @op(
     # NOTE: job 이름(`mois_localdata_source_sync`)과 달라야 한다 — Dagster job은
     # 동명 graph를 만들므로 op가 같은 이름이면 repository 전체 로드가
     # DagsterInvalidDefinitionError로 실패한다 (#384, T-212e에서 발견).
     name="sync_mois_localdata_source_db",
     config_schema=_MOIS_SOURCE_SYNC_CONFIG_SCHEMA,
-    retry_policy=MAINTENANCE_RETRY_POLICY,
+)
+# in-process executor(run 하나 = 프로세스 하나)에서 재시도 대기가 종료 요청을 막지 않게 대기를 op
+# 안에서 한다(kortravelcommon 0.1.0.dev5 ``dagster_retry.retry_in_op``). 재시도 대상은 종전
+# ``RetryPolicy``와 같다 — ``Failure``(업종 실패 한도·형식 변경, ``allow_retries=False``)는
+# 재시도하지 않고 그 밖의 예외는 다시 돈다.
+@retry_in_op(
+    should_retry=lambda exc: True,
+    max_retries=MOIS_SOURCE_SYNC_MAX_RETRIES,
+    delay_seconds=mois_source_sync_retry_delay,
+    label="MOIS 소스 DB sync 실패",
 )
 def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, object]:
     """LOCALDATA 인허가 파일을 받아 MOIS 소스 DB를 갱신한다(Phase A)."""
@@ -813,7 +841,7 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
     return metadata
 
 
-@job(
+@single_process_job(
     name="mois_localdata_source_sync",
     # 매주. 14일 표본이 성공 1건(8,978초, 6월 1,447초에서 늘었다)뿐이라 전역 상한과 같은 6시간을
     # 명시한다 — 표본이 쌓이면 줄인다.

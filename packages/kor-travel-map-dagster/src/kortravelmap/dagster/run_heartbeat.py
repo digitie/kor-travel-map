@@ -43,7 +43,7 @@ run이 실패한 것이었다. 탐침이 그 자리에 실제로 한 번 쓰고 
 # 실제 타입으로 검사하므로 문자열 주석이면 정의 시점에 거부한다(maintenance.py와 같다).
 from typing import Final
 
-from dagster import MAX_RUNTIME_SECONDS_TAG, OpExecutionContext, job, op
+from dagster import MAX_RUNTIME_SECONDS_TAG, OpExecutionContext, in_process_executor, job, op
 
 __all__ = [
     "RUN_HEARTBEAT_JOBS",
@@ -82,7 +82,10 @@ def emit_run_heartbeat_op(context: OpExecutionContext) -> dict[str, str]:
     return {"run_id": context.run_id}
 
 
+# in-process executor(run 하나 = 프로세스 하나). ``kortravelcommon.dagster_runtime
+# .SINGLE_PROCESS_EXECUTOR``와 같은 객체지만 이 op 모듈은 dagster 밖을 import하지 않는다(위 설명).
 @job(
+    executor_def=in_process_executor,
     name=RUN_HEARTBEAT_JOB_NAME,
     tags=RUN_HEARTBEAT_JOB_TAGS,
     description=(

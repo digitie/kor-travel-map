@@ -455,7 +455,8 @@ ADR-082).
 **실제 절차 (2026-10-01 cutover):**
 
 1. 창 전에 진행 중인 feature load가 스스로 끝나게 둔다. 끝난 뒤 옛 reconcile sensor가 terminal 상태를
-   DB에 기록할 때까지 **최소 330초**(reconcile lag 300초 + sensor 주기 30초) 기다린다. 그동안 새 load나
+   DB에 기록할 때까지 **최악 약 600초**(reconcile lag 300초 + sensor 주기 300초, 2026-12-12 30초에서
+   늘었다) 기다린다. 그동안 새 load나
    요청을 시작하지 않는다.
 2. Map app DB(DSN은 Map API 컨테이너에서 유도한다)에서 읽기 전용으로 게이트를 본다. **0이어야 한다.**
 

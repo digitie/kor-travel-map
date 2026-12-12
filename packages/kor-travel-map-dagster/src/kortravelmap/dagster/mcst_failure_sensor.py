@@ -203,10 +203,18 @@ def report_mcst_job_failure(
     return message
 
 
+MCST_FAILURE_SENSOR_INTERVAL_SECONDS: Final[int] = 300
+"""MCST 실패·취소 sensor 최소 간격(2026-12-12, 기본 30초 → 300초).
+
+감시 대상 ``feature_place_mcst_culture_job``은 월 1회다 — 실패·취소 알림이 최대 5분 늦어도 된다. 두
+sensor가 공유 ``job_ticks``에 남기던 하루 5,760 tick(전부 건너뜀)이 576이 된다."""
+
+
 @run_failure_sensor(
     name="mcst_job_failure_sensor",
     monitored_jobs=[_mcst_job()],
     default_status=DefaultSensorStatus.RUNNING,
+    minimum_interval_seconds=MCST_FAILURE_SENSOR_INTERVAL_SECONDS,
 )
 def mcst_job_failure_sensor(
     context: RunFailureSensorContext,
@@ -227,6 +235,7 @@ def mcst_job_failure_sensor(
     run_status=DagsterRunStatus.CANCELED,
     monitored_jobs=[_mcst_job()],
     default_status=DefaultSensorStatus.RUNNING,
+    minimum_interval_seconds=MCST_FAILURE_SENSOR_INTERVAL_SECONDS,
 )
 def mcst_job_canceled_sensor(
     context: RunStatusSensorContext,

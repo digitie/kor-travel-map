@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.infra.batch_dag import BatchDagRunResult
 from kortravelmap.infra.consistency import DEDUP_PENDING_WARN_THRESHOLD
 
@@ -15,7 +16,6 @@ from dagster import (
     Int,
     OpExecutionContext,
     Permissive,
-    job,
     op,
 )
 
@@ -132,7 +132,7 @@ async def run_full_load_batch_consistency_gate_op(
     return metadata
 
 
-@job(
+@single_process_job(
     name="full_load_batch_consistency_gate",
     # 운영자 수동 실행(14일 실행 0). consistency 검사 + MV 갱신이라 consistency_dedup_refresh와
     # 같은 3시간.
