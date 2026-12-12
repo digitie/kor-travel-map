@@ -14,6 +14,7 @@ from kortravelmap.infra.poi_cache_target_repo import (
     PoiCacheTarget,
     PoiCacheTargetConflict,
     PoiCacheTargetDeleteResult,
+    PoiCacheTargetLiveReceipt,
     PoiCacheTargetPage,
 )
 from starlette.requests import Request
@@ -23,6 +24,7 @@ from kortravelmap.api.db import get_session
 from kortravelmap.api.settings import ApiSettings
 
 TARGET_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+_LEDGER_ID = "11111111-2222-4333-8444-555555555555"
 
 
 class _Tx:
@@ -157,7 +159,7 @@ def test_poi_cache_target_routes_mounted_in_openapi(client: TestClient) -> None:
     for method in ("get", "put", "delete"):
         assert "ETag" in item_path[method]["responses"]["200"]["headers"]
     mutation_meta = schemas["PoiCacheTargetMutationMeta"]
-    assert "dataset_projection_revision" in mutation_meta["required"]
+    assert {"live_seq", "ledger_id"} <= set(mutation_meta["required"])
     assert "entity_tag" in schemas["PoiCacheTargetRecord"]["required"]
 
 
@@ -278,11 +280,16 @@ def test_put_poi_cache_target_uses_transaction(
         }
         return _target()
 
-    async def _revision(_session: Any) -> int:
-        return 41
+    async def _emit(_session: Any, _target: Any) -> str:
+        return "poi-target:dedupe"
+
+    async def _receipt(_session: Any, dedupe_key: str) -> PoiCacheTargetLiveReceipt:
+        assert dedupe_key == "poi-target:dedupe"
+        return PoiCacheTargetLiveReceipt(live_seq="41", ledger_id=_LEDGER_ID)
 
     monkeypatch.setattr(router_mod, "upsert_poi_cache_target", _upsert)
-    monkeypatch.setattr(router_mod, "get_dataset_projection_revision", _revision)
+    monkeypatch.setattr(router_mod, "emit_poi_cache_target_live_event", _emit)
+    monkeypatch.setattr(router_mod, "read_poi_cache_target_live_receipt", _receipt)
 
     response = client.put(
         "/v1/admin/poi-cache-targets/external-app/poi-1",
@@ -304,7 +311,7 @@ def test_put_poi_cache_target_uses_transaction(
     assert response.json()["data"]["entity_tag"] == response.headers["etag"]
     assert response.json()["data"]["coord_key"] == "126.978000:37.566500:p6"
     assert response.json()["data"]["metadata"] == {"external_poi_id": "poi-1"}
-    assert response.json()["meta"]["dataset_projection_revision"] == 41
+    assert response.json()["meta"]["live_seq"] == "41"
     assert session.begin_count == 1
 
 
@@ -323,11 +330,16 @@ def test_put_poi_cache_target_accepts_legacy_external_poi_id_aliases(
         assert kwargs["metadata"] == {"external_poi_id": "poi-legacy"}
         return _target(target_key="poi-legacy")
 
-    async def _revision(_session: Any) -> int:
-        return 42
+    async def _emit(_session: Any, _target: Any) -> str:
+        return "poi-target:dedupe"
+
+    async def _receipt(_session: Any, dedupe_key: str) -> PoiCacheTargetLiveReceipt:
+        assert dedupe_key == "poi-target:dedupe"
+        return PoiCacheTargetLiveReceipt(live_seq="42", ledger_id=_LEDGER_ID)
 
     monkeypatch.setattr(router_mod, "upsert_poi_cache_target", _upsert)
-    monkeypatch.setattr(router_mod, "get_dataset_projection_revision", _revision)
+    monkeypatch.setattr(router_mod, "emit_poi_cache_target_live_event", _emit)
+    monkeypatch.setattr(router_mod, "read_poi_cache_target_live_receipt", _receipt)
 
     response = client.put(
         "/v1/admin/poi-cache-targets/external-app/poi-legacy",
@@ -481,7 +493,7 @@ def test_get_poi_cache_target_returns_strong_target_etag(
     assert response.status_code == 200
     assert response.headers["etag"] == f'"{TARGET_ID}:7"'
     assert response.json()["data"]["entity_tag"] == response.headers["etag"]
-    assert "dataset_projection_revision" not in response.json()["meta"]
+    assert "live_seq" not in response.json()["meta"]
 
 
 @pytest.mark.unit
@@ -502,11 +514,16 @@ def test_delete_poi_cache_target_uses_transaction(
             target=_target(lock_version=8),
         )
 
-    async def _revision(_session: Any) -> int:
-        return 43
+    async def _emit(_session: Any, _target: Any) -> str:
+        return "poi-target:dedupe"
+
+    async def _receipt(_session: Any, dedupe_key: str) -> PoiCacheTargetLiveReceipt:
+        assert dedupe_key == "poi-target:dedupe"
+        return PoiCacheTargetLiveReceipt(live_seq="43", ledger_id=_LEDGER_ID)
 
     monkeypatch.setattr(router_mod, "delete_poi_cache_target", _delete)
-    monkeypatch.setattr(router_mod, "get_dataset_projection_revision", _revision)
+    monkeypatch.setattr(router_mod, "emit_poi_cache_target_live_event", _emit)
+    monkeypatch.setattr(router_mod, "read_poi_cache_target_live_receipt", _receipt)
 
     response = client.delete(
         "/v1/admin/poi-cache-targets/external-app/poi-1",
@@ -517,7 +534,7 @@ def test_delete_poi_cache_target_uses_transaction(
     assert response.headers["etag"] == f'"{TARGET_ID}:8"'
     assert response.json()["data"]["target_id"] == TARGET_ID
     assert response.json()["data"]["entity_tag"] == response.headers["etag"]
-    assert response.json()["meta"]["dataset_projection_revision"] == 43
+    assert response.json()["meta"]["live_seq"] == "43"
     assert session.begin_count == 1
 
 
@@ -629,14 +646,14 @@ def test_delete_poi_cache_target_maps_atomic_precondition_result(
     ) -> PoiCacheTargetDeleteResult:
         return result
 
-    async def _unexpected_revision(_session: Any) -> int:
-        raise AssertionError("failed delete must not read a mutation revision receipt")
+    async def _unexpected_emit(_session: Any, _target: Any) -> str:
+        raise AssertionError("failed delete must not emit a live receipt event")
 
     monkeypatch.setattr(router_mod, "delete_poi_cache_target", _delete)
     monkeypatch.setattr(
         router_mod,
-        "get_dataset_projection_revision",
-        _unexpected_revision,
+        "emit_poi_cache_target_live_event",
+        _unexpected_emit,
     )
 
     response = client.delete(

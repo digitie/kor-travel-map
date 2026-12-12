@@ -25,10 +25,12 @@ from kortravelmap.core.cache_target_stream import (
 from kortravelmap.infra.poi_cache_target_repo import (
     PoiCacheTarget,
     PoiCacheTargetConflict,
+    PoiCacheTargetLiveReceipt,
     delete_poi_cache_target,
-    get_dataset_projection_revision,
+    emit_poi_cache_target_live_event,
     get_poi_cache_target_by_key,
     list_poi_cache_targets,
+    read_poi_cache_target_live_receipt,
     upsert_poi_cache_target,
 )
 from pydantic import (
@@ -255,9 +257,16 @@ class PoiCacheTargetMeta(BaseModel):
 
 
 class PoiCacheTargetMutationMeta(PoiCacheTargetMeta):
-    """live projection과 인과적으로 연결된 쓰기 응답 메타데이터."""
+    """운영 원장과 인과적으로 연결된 쓰기 응답 메타데이터(ADR-065 receipt, 2026-12-12 개정).
 
-    dataset_projection_revision: int = Field(ge=0)
+    ``live_seq``는 이 쓰기를 담은 원장 이벤트(``x.map.poi_cache_target``, key=target_id)의
+    ``seq``다.
+    ``WS /v1/ops/live``에서 ``seq ≥ live_seq``를 받은 수신자는 이 쓰기를 이미 본다(seq 순서 =
+    commit 순서). ``ledger_id``가 다르면(원장 재생성) receipt를 비교하지 않는다.
+    """
+
+    live_seq: str = Field(pattern=r"^[0-9]+$")
+    ledger_id: str
 
 
 class PoiCacheTargetResponse(BaseModel):
@@ -356,13 +365,14 @@ def _mutation_response(
     target: PoiCacheTarget,
     *,
     started_at: float,
-    dataset_projection_revision: int,
+    receipt: PoiCacheTargetLiveReceipt,
 ) -> PoiCacheTargetMutationResponse:
     return PoiCacheTargetMutationResponse(
         data=_record_from_target(target),
         meta=PoiCacheTargetMutationMeta(
             duration_ms=max(0, int((perf_counter() - started_at) * 1000)),
-            dataset_projection_revision=dataset_projection_revision,
+            live_seq=receipt.live_seq,
+            ledger_id=receipt.ledger_id,
         ),
     )
 
@@ -504,7 +514,7 @@ async def put_poi_cache_target(
                 metadata=_metadata_payload(body.metadata_),
                 on_conflict=body.on_conflict,
             )
-            revision = await get_dataset_projection_revision(session)
+            dedupe_key = await emit_poi_cache_target_live_event(session, target)
     except PoiCacheTargetConflict as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -512,12 +522,9 @@ async def put_poi_cache_target(
         ) from exc
     except ValueError as exc:
         raise _unprocessable(exc) from exc
+    receipt = await read_poi_cache_target_live_receipt(session, dedupe_key)
     _set_target_etag(response, target)
-    return _mutation_response(
-        target,
-        started_at=started_at,
-        dataset_projection_revision=revision,
-    )
+    return _mutation_response(target, started_at=started_at, receipt=receipt)
 
 
 @router.get(
@@ -639,10 +646,7 @@ async def delete_poi_cache_target_record(
         target = result.target
         if target is None:  # pragma: no cover - dataclass invariant guard
             raise RuntimeError("deleted POI/cache target result is missing target")
-        revision = await get_dataset_projection_revision(session)
+        dedupe_key = await emit_poi_cache_target_live_event(session, target)
+    receipt = await read_poi_cache_target_live_receipt(session, dedupe_key)
     _set_target_etag(response, target)
-    return _mutation_response(
-        target,
-        started_at=started_at,
-        dataset_projection_revision=revision,
-    )
+    return _mutation_response(target, started_at=started_at, receipt=receipt)

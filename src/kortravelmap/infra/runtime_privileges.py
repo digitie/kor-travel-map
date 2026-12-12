@@ -292,10 +292,6 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "managed_files": _ORDINARY_OPS,
     "offline_upload_command_executions": _ORDINARY_OPS,
     "offline_uploads": _ORDINARY_OPS,
-    "ops_live_ticket_claims": _ORDINARY_OPS,
-    # 458: topic 증가 표식. 원본 statement trigger가 쓰고 commit 직전 trigger가 지운다.
-    "ops_live_topic_pending": ("SELECT", "INSERT", "DELETE"),
-    "ops_live_topic_revisions": _ORDINARY_OPS,
     "pipeline_cancellation_members": _ORDINARY_OPS,
     "pipeline_cancellation_runs": _ORDINARY_OPS,
     "pipeline_cancellations": _ORDINARY_OPS,
@@ -345,7 +341,29 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "feature_reference_reconciliation_acks": (),
     "feature_reference_reconciliation_subscriptions": (),
     "feature_reference_reconciliation_leases": (),
+    # 475(common ops console 원장, 설계 §5.7 "권한 강제"): runtime은 원장에 `emit_event` EXECUTE와
+    # 원장·watermark SELECT(tailer·`live_cursor`)만 갖는다. pending·txmark·`ops_event` 직접 쓰기는
+    # 없다 — 원장 우회를 문서가 아니라 권한으로 막는다. 함수 EXECUTE는 `_OPS_LEDGER_ACL`.
+    "ops_event": ("SELECT",),
+    "ops_event_watermark": ("SELECT",),
+    "ops_event_pending": (),
+    "ops_event_txmark": (),
+    # WS ticket nonce 1회 사용(claim·만료 정리). 종전 `ops_live_ticket_claims`(458 이전)를 대체한다.
+    "ops_live_ticket_claim": ("SELECT", "INSERT", "DELETE"),
+    # Dagster 브리지 leader 상태(PR2). common DDL의 runtime 권한과 같다.
+    "ops_bridge_state": ("SELECT", "UPDATE"),
+    "ops_bridge_run": _ORDINARY_OPS,
+    # 운영 저장 레코드(common `store_upgrade_sql`). `ops_action` 감사 열은 고치지 못한다 —
+    # 상태 열 UPDATE만 `_OPS_LEDGER_ACL`이 열 단위로 준다. 보존 삭제는 정비 역할(LOGIN)의 몫이다.
+    "ops_action": ("SELECT", "INSERT", "DELETE"),
+    "ops_log": ("SELECT", "INSERT"),
+    "ops_request_log": ("SELECT", "INSERT"),
+    "ops_call_log": ("SELECT", "INSERT"),
 }
+
+#: runtime에 USAGE를 주지 않는 ops sequence. 원장 번호는 반영 함수만 매긴다(`CACHE 1`, 원장 잠금 아래) —
+#: runtime이 `nextval`을 부를 이유가 없다. pending의 identity sequence도 같은 이유로 막는다.
+_PROTECTED_OPS_SEQUENCES = frozenset({"ops_event_seq", "ops_event_pending_ord_seq"})
 
 _PROTECTED_FEATURE_TABLES = frozenset(
     {
@@ -879,10 +897,27 @@ _SEAL_SCHEMA_OWNER_ACL = (
 )
 
 
+#: 475 원장·저장 표의 함수·열 권한. 이 조정기는 baseline root(`300`)에서 올라온 DB에서도 돌므로
+#: 대상이 없으면 건너뛴다(475 전에는 원장이 없다). `emit_event` EXECUTE는 migration이 이미 준다 —
+#: 여기서 다시 주는 것은 인벤토리에 "runtime이 원장에 할 수 있는 일"을 한 곳에 적어 두기 위해서다.
+_OPS_LEDGER_ACL = (
+    "DO $ops_ledger_acl$ BEGIN "
+    "IF pg_catalog.to_regclass('ops.ops_action') IS NOT NULL THEN "
+    "GRANT UPDATE (state, result, http_status, effect, reason_code, lease_until, attempt, "
+    "attempt_token, recovered_request_id, updated_at) ON TABLE ops.ops_action "
+    "TO ktm_feature_runtime; END IF; "
+    "IF pg_catalog.to_regprocedure("
+    "'ops.emit_event(text, text, text, jsonb, text, text)') IS NOT NULL THEN "
+    "GRANT EXECUTE ON FUNCTION ops.emit_event(text, text, text, jsonb, text, text) "
+    "TO ktm_feature_runtime; END IF; "
+    "END $ops_ledger_acl$",
+)
+
 _ACL_ROLE_WINDOWS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         _SCHEMA_OWNER_ROLE,
-        _CORE_FEATURE_GRANTS
+        _OPS_LEDGER_ACL
+        + _CORE_FEATURE_GRANTS
         + (
             "DO $stamp_acl$ BEGIN IF EXISTS ("
             "SELECT 1 FROM pg_catalog.pg_proc p "
@@ -1220,6 +1255,8 @@ def _runtime_relation_grants(
                 relation in _PROTECTED_FEATURE_SEQUENCES
                 or relation.startswith("feature_state_transitions_")
             ):
+                continue
+            if schema == "ops" and relation in _PROTECTED_OPS_SEQUENCES:
                 continue
             grants.append(_sequence_grant_sql(schema=schema, relation=relation))
             continue

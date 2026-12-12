@@ -63,6 +63,12 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
     ("metrics token", "metrics_token", "KOR_TRAVEL_MAP_API_METRICS_TOKEN", "metrics"),
     ("public API key", "vworld_api_key", "KOR_TRAVEL_MAP_API_VWORLD_API_KEY", "vworld"),
     ("cursor signing secret", "cursor_signing_secret", _CURSOR_SIGNING_SECRET_NAME, "cursor:sign"),
+    (
+        "ops live ticket secret",
+        "ops_live_ticket_secret",
+        "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
+        "ops:live-ticket",
+    ),
 )
 _INBOUND_DIGEST_CREDENTIALS: tuple[tuple[str, str, str], ...] = (
     (
@@ -1135,6 +1141,29 @@ class ApiSettings(BaseSettings):
         le=1.0,
         description="lease loser의 DB-only current attempt 재조회 간격(초).",
     )
+    ops_live_ticket_secret: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
+            "KOR_TRAVEL_MAP_API_OPS_LIVE_TICKET_SECRET",
+        ),
+        description=(
+            "``WS /v1/ops/live`` 1회용 ticket(``kt1.``, kor-travel-common ``ops.ticket``) HMAC "
+            "검증 키. admin BFF(발급)와 API(검증)가 **같은 값**을 공유한다 — env 정본은 "
+            "``KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET``. 앞뒤 공백 없는 32자 이상, 다른 inbound "
+            "자격 증명과 달라야 한다. 미설정이면 프로세스 난수 키를 써서 모든 ticket이 4401로 "
+            "거절된다(fail-closed)."
+        ),
+    )
+    ops_live_allowed_origins: list[str] = Field(
+        default_factory=lambda: ["http://127.0.0.1:12705", "http://localhost:12705"],
+        description=(
+            "``WS /v1/ops/live``가 받는 브라우저 ``Origin``(admin UI origin) 허용 목록. 밖의 "
+            "연결은 accept 전에 HTTP 403으로 거절한다(CSWSH 방지, 설계 §5.2). env "
+            "``KOR_TRAVEL_MAP_API_OPS_LIVE_ALLOWED_ORIGINS``(JSON 배열). 운영은 admin UI의 "
+            "``https://`` origin을 넣는다 — 기본값(loopback)이면 운영 브라우저 연결은 전부 403이다."
+        ),
+    )
     ops_live_accept_close_settle_seconds: float = Field(
         default=0.25,
         ge=0.0,
@@ -1243,6 +1272,22 @@ class ApiSettings(BaseSettings):
         # 우회 객체(model_copy/model_construct)도 같은 단일 목록으로 전용성을 다시 본다.
         # 형태 문제는 cursor 검사와 같은 문구가 나올 수 있어 순서를 지키며 한 번만 남긴다.
         problems.extend(inbound_credential_problems(self))
+        # ops live ticket 비밀은 없으면 WS가 전부 4401로 닫힌다(fail-closed) — production
+        # 필수로 두지 않는다. 설정했다면 common 검증기가 요구하는 형태(32바이트 이상)여야
+        # 한다 — 짧은 키는 연결마다 검증기 ValueError(→ 1013)가 되어 원인이 숨는다.
+        try:
+            live_secret = _optional_secret_text(
+                self.ops_live_ticket_secret,
+                setting_name="KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
+            )
+        except ValueError as exc:
+            problems.append(str(exc))
+        else:
+            if live_secret is not None and not _deployable_secret_shape(live_secret):
+                problems.append(
+                    "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET must be at least 32 characters "
+                    "without surrounding whitespace when set"
+                )
         problems = list(dict.fromkeys(problems))
 
         if not self.is_production:
