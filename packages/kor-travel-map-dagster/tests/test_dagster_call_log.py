@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -67,6 +68,33 @@ def test_threaded_sink_drops_on_overflow_and_after_two_failures() -> None:
     sink.submit(_record(9))
     sink.flush()  # 일시 오류가 지나가면 다시 쓴다
     assert sink.written == 1
+
+
+@pytest.mark.unit
+def test_shutdown_does_not_write_on_the_calling_thread() -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    writers: list[threading.Thread] = []
+
+    class SlowSink(_Sink):
+        def _write(self, records: list[dict[str, Any]]) -> None:
+            writers.append(threading.current_thread())
+            entered.set()
+            release.wait(2)
+
+    sink = SlowSink(batch=1)
+    try:
+        sink.submit(_record(1))
+        assert entered.wait(1)
+        sink.submit(_record(2))
+        sink.close(timeout=0.01)
+        assert len(writers) == 1
+        assert writers[0] is not threading.current_thread()
+    finally:
+        release.set()
+        if sink._thread is not None:  # noqa: SLF001
+            sink._thread.join(1)  # noqa: SLF001
+    assert sink.dropped == 1
 
 
 @pytest.mark.unit

@@ -24621,11 +24621,11 @@
         "title": "OpsEnvelope[OpsLogList]",
         "type": "object"
       },
-      "OpsEnvelope_OutboundCallsData_": {
+      "OpsEnvelope_OpsOutboundCallsData_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OutboundCallsData"
+            "$ref": "#/components/schemas/OpsOutboundCallsData"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -24635,7 +24635,7 @@
           "data",
           "meta"
         ],
-        "title": "OpsEnvelope[OutboundCallsData]",
+        "title": "OpsEnvelope[OpsOutboundCallsData]",
         "type": "object"
       },
       "OpsEnvelope_TimelineData_": {
@@ -25397,6 +25397,99 @@
         "title": "OpsMetricsResponse",
         "type": "object"
       },
+      "OpsOutboundCallsData": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/calls/outbound` 응답 `data`. 집계 구간은 `[window_from, window_to)`.",
+        "properties": {
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/OpsOutboundTargetStats"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "window_from": {
+            "title": "Window From",
+            "type": "string"
+          },
+          "window_to": {
+            "title": "Window To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_from",
+          "window_to",
+          "targets"
+        ],
+        "title": "OpsOutboundCallsData",
+        "type": "object"
+      },
+      "OpsOutboundTargetStats": {
+        "additionalProperties": false,
+        "description": "상위 API(target) 하나의 아웃바운드 집계(§3.2 API 호출).\n\n`quota_exhausted`는 서버 판정 플래그다(§2.3 `flag` domain). 집계할 호출이 없으면\n`p95_ms`·`last_call_at`은 null이다.",
+        "properties": {
+          "calls": {
+            "minimum": 0.0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "errors": {
+            "minimum": 0.0,
+            "title": "Errors",
+            "type": "integer"
+          },
+          "last_call_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Call At"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Ms"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsQuotaUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quota_exhausted": {
+            "default": false,
+            "title": "Quota Exhausted",
+            "type": "boolean"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "calls",
+          "errors"
+        ],
+        "title": "OpsOutboundTargetStats",
+        "type": "object"
+      },
       "OpsPageMeta": {
         "additionalProperties": false,
         "properties": {
@@ -25537,6 +25630,39 @@
         "title": "OpsProblemFieldError",
         "type": "object"
       },
+      "OpsQuotaUsage": {
+        "additionalProperties": false,
+        "description": "상위 API 한 곳의 quota(앱이 주입한 원천, §9.4).",
+        "properties": {
+          "limit": {
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          },
+          "used": {
+            "minimum": 0.0,
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "limit"
+        ],
+        "title": "OpsQuotaUsage",
+        "type": "object"
+      },
       "OpsSourceStatus": {
         "additionalProperties": false,
         "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
@@ -25577,151 +25703,6 @@
           "checked_at"
         ],
         "title": "OpsSourceStatus",
-        "type": "object"
-      },
-      "OutboundCallsData": {
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/OutboundTargetStats"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "window_hours": {
-            "title": "Window Hours",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "window_hours",
-          "items"
-        ],
-        "title": "OutboundCallsData",
-        "type": "object"
-      },
-      "OutboundTargetStats": {
-        "additionalProperties": false,
-        "description": "target 하나의 창 집계. 오류 = 응답 없는 실패 + 5xx, ``client_errors`` = 4xx.",
-        "properties": {
-          "calls": {
-            "title": "Calls",
-            "type": "integer"
-          },
-          "client_errors": {
-            "title": "Client Errors",
-            "type": "integer"
-          },
-          "error_rate": {
-            "title": "Error Rate",
-            "type": "number"
-          },
-          "errors": {
-            "title": "Errors",
-            "type": "integer"
-          },
-          "last_call_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Call At"
-          },
-          "last_error_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error At"
-          },
-          "last_error_class": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error Class"
-          },
-          "last_error_operation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error Operation"
-          },
-          "last_error_status": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error Status"
-          },
-          "p95_ms": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "P95 Ms"
-          },
-          "quota_limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quota Limit"
-          },
-          "quota_used": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quota Used"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target",
-          "calls",
-          "errors",
-          "client_errors",
-          "error_rate"
-        ],
-        "title": "OutboundTargetStats",
         "type": "object"
       },
       "PageMeta": {
@@ -49976,20 +49957,19 @@
     },
     "/v1/ops/calls/outbound": {
       "get": {
-        "description": "최근 ``hours`` 시간. quota 원천이 없어 ``quota_used``·``quota_limit``은 null이다.",
         "operationId": "get_outbound_calls_v1_ops_calls_outbound_get",
         "parameters": [
           {
             "description": "집계 창(시간).",
             "in": "query",
-            "name": "hours",
+            "name": "window_hours",
             "required": false,
             "schema": {
               "default": 24,
               "description": "집계 창(시간).",
               "maximum": 720,
               "minimum": 1,
-              "title": "Hours",
+              "title": "Window Hours",
               "type": "integer"
             }
           },
@@ -50017,7 +49997,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OpsEnvelope_OutboundCallsData_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsOutboundCallsData_"
                 }
               }
             },
@@ -50053,7 +50033,7 @@
             "OpsToken": []
           }
         ],
-        "summary": "아웃바운드 호출 target별 집계(호출 수·오류율·p95·마지막 오류)",
+        "summary": "아웃바운드 호출 대상별 집계",
         "tags": [
           "ops"
         ]

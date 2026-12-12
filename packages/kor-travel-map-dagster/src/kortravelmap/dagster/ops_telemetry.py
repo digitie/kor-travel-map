@@ -24,7 +24,6 @@ import contextlib
 import logging
 import os
 import threading
-import time
 from collections import deque
 from typing import TYPE_CHECKING, Any, Final
 
@@ -101,6 +100,7 @@ class ThreadedCallSink:
         self._connect_timeout = connect_timeout
         self._queue: deque[dict[str, Any]] = deque()
         self._wake = threading.Event()
+        self._abandon = threading.Event()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._conn: Any = None
@@ -129,10 +129,19 @@ class ThreadedCallSink:
                 self._thread.start()
 
     def _run(self) -> None:
-        while not self._closed:
-            self._wake.wait(self._flush)
-            self._wake.clear()
-            self.flush()
+        try:
+            while True:
+                self._wake.wait(self._flush)
+                self._wake.clear()
+                self.flush()
+                if self._closed:
+                    return
+        finally:
+            self.dropped += len(self._queue)
+            self._queue.clear()
+            if self._conn is not None:
+                with contextlib.suppress(Exception):
+                    self._conn.close()
 
     def _connection(self) -> Any:
         import psycopg
@@ -157,7 +166,7 @@ class ThreadedCallSink:
 
     def flush(self) -> None:
         """큐를 배치 단위로 비운다. 배치가 두 번 실패하면 그 배치를 버린다."""
-        while self._queue:
+        while self._queue and not self._abandon.is_set():
             n = min(self._batch, len(self._queue))
             records = [self._queue.popleft() for _ in range(n)]
             for attempt in range(2):
@@ -177,12 +186,9 @@ class ThreadedCallSink:
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout)
-        deadline = time.monotonic() + timeout
-        if self._queue and time.monotonic() < deadline:
-            self.flush()
-        if self._conn is not None:
-            with contextlib.suppress(Exception):
-                self._conn.close()
+            if thread.is_alive():
+                self._abandon.set()
+
 
 
 _installed: ThreadedCallSink | None = None
