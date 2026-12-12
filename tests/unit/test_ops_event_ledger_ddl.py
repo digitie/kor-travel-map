@@ -1,21 +1,29 @@
 """475가 얼린 common 원장·저장 DDL이 고정한 common 생성기 출력과 같은지 본다.
 
-migration은 실행 시점의 common 판을 import하지 않는다 — 판올림이 같은 revision의 효과를 바꾸면
-새 DB와 운영 DB가 갈라진다. 그래서 생성 결과를 사이드카로 얼리고, 이 시험이 지금 설치된(=pyproject가
-고정한) common 생성기와 바이트 비교한다. common 핀을 올려 DDL이 바뀌면 이 시험이 빨개진다 — 그때는
-사이드카를 고치지 말고 바뀐 부분을 옮기는 **새 forward migration**을 쓴다.
+migration은 실행 시점의 common 판을 import하지 않는다 — 판올림이 같은 revision의 효과를
+바꾸면 새 DB와 운영 DB가 갈라진다. 그래서 생성 결과를 사이드카로 얼리고, 이 시험이 지금
+설치된(=pyproject가 고정한) common 생성기와 바이트 비교한다. common 핀을 올려 DDL이 바뀌면
+이 시험이 빨개진다 — 그때는 사이드카를 고치지 말고 바뀐 부분을 옮기는 **새 forward
+migration**을 쓴다(common이 주는 ``store_patch_sql`` 같은 멱등 패치를 그 migration에 얼린다).
+
+예외는 한 번뿐이었다: 475가 어떤 영속 DB에도 적용되기 전(CI·testcontainers만) common py
+0.1.0.dev10으로 핀을 올리면서 사이드카를 dev10 생성기 출력으로 다시 얼렸다(475 docstring
+"사이드카 판" 절). 475가 배포된 뒤에는 이 예외를 다시 쓰지 않는다.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 from kortravelcommon.ops.events import LedgerConfig, ledger_upgrade_sql
-from kortravelcommon.ops.store import store_upgrade_sql
+from kortravelcommon.ops.store import store_patch_sql, store_upgrade_sql
+
+from kortravelmap.infra.runtime_privileges import OPS_ACTION_RUNTIME_UPDATE_COLUMNS
 
 pytestmark = pytest.mark.unit
 
@@ -48,6 +56,49 @@ def test_frozen_ledger_ddl_matches_pinned_common_generator() -> None:
     cfg = _config(module)
     expected = tuple(ledger_upgrade_sql(cfg) + store_upgrade_sql(cfg))
     assert module.common_ledger_statements() == expected
+
+
+def test_pinned_store_patch_is_already_contained_in_the_frozen_upgrade() -> None:
+    """dev10 배포 전 필수 ``store_patch_sql``이 475 안에 이미 들어 있다(따로 얼리지 않은 이유).
+
+    patch의 감사 보호 함수·권한 문장은 사이드카에 **같은 문장**으로 있고,
+    ``ADD COLUMN IF NOT EXISTS`` 열은 ``ops_action`` CREATE TABLE에 있다. 실제 PG18에서 patch가
+    catalog를 바꾸지 않는지는 ``tests/integration/test_ops_event_ledger.py``가 본다.
+    """
+    module = _load()
+    frozen = set(module.common_ledger_statements())
+    patch = store_patch_sql(_config(module))
+    alters = [statement for statement in patch if statement.startswith("ALTER TABLE")]
+    assert alters
+    assert {statement for statement in patch if statement not in alters} <= frozen
+    create_action = next(
+        statement for statement in frozen if statement.startswith("CREATE TABLE ops.ops_action (")
+    )
+    for alter in alters:
+        assert alter.startswith("ALTER TABLE ops.ops_action ADD COLUMN IF NOT EXISTS ")
+        column = alter.removeprefix("ALTER TABLE ops.ops_action ADD COLUMN IF NOT EXISTS ")
+        assert re.search(rf"^\s+{re.escape(column.split()[0])}\s", create_action, re.MULTILINE)
+
+
+def test_acl_reconciler_regrants_every_frozen_runtime_ops_action_column() -> None:
+    """ACL 조정기는 runtime 표 권한을 전부 거둔 뒤 다시 준다 — 열 목록이 475와 같아야 한다.
+
+    빠지면 api-entrypoint 조정 뒤 runtime이 그 열을 못 고친다(dev10 ``resolve_unknown``의
+    ``resolved_*``).
+    """
+    module = _load()
+    grants = [
+        match.group(1)
+        for statement in module.common_ledger_statements()
+        if (
+            match := re.fullmatch(
+                r'GRANT UPDATE \(([a-z_, ]+)\) ON TABLE ops\.ops_action TO "ktm_feature_runtime"',
+                statement,
+            )
+        )
+    ]
+    assert len(grants) == 1
+    assert tuple(grants[0].split(", ")) == OPS_ACTION_RUNTIME_UPDATE_COLUMNS
 
 
 def test_ledger_roles_do_not_overlap_and_namespace_is_map_unique() -> None:

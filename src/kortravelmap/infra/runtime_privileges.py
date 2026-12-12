@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from kortravelmap.infra.db import make_async_engine
 
 __all__ = [
+    "OPS_ACTION_RUNTIME_UPDATE_COLUMNS",
     "RuntimePrivilegeReconciliationError",
     "reconcile_runtime_privileges",
     "reconcile_runtime_privileges_in_transaction",
@@ -902,14 +903,34 @@ _SEAL_SCHEMA_OWNER_ACL = (
 )
 
 
+#: runtime이 ``ops.ops_action``에서 고칠 수 있는 상태 열. common ``store_upgrade_sql``의
+#: runtime 열 권한과 같은 순서·같은 집합이다(``tests/unit/test_ops_event_ledger_ddl.py``가
+#: 475 사이드카와 대조한다). 조정기의 ``REVOKE ALL ON ALL TABLES``는 열 권한까지 거둬
+#: 가므로 여기 빠진 열은 조정 뒤 runtime이 못 고친다(dev10 재조회 확정 ``resolved_*``).
+OPS_ACTION_RUNTIME_UPDATE_COLUMNS: Final[tuple[str, ...]] = (
+    "state",
+    "result",
+    "http_status",
+    "effect",
+    "reason_code",
+    "lease_until",
+    "attempt",
+    "attempt_token",
+    "recovered_request_id",
+    "resolved_by",
+    "resolved_request_id",
+    "updated_at",
+)
+
 #: 475 원장·저장 표의 함수·열 권한. 이 조정기는 baseline root(`300`)에서 올라온 DB에서도 돌므로
 #: 대상이 없으면 건너뛴다(475 전에는 원장이 없다). `emit_event` EXECUTE는 migration이 이미 준다 —
 #: 여기서 다시 주는 것은 인벤토리에 "runtime이 원장에 할 수 있는 일"을 한 곳에 적어 두기 위해서다.
+#: 정비 역할(``ktm_feature_service``)의 열 권한은 runtime REVOKE 대상이 아니다 —
+#: migration이 준 것이 남는다.
 _OPS_LEDGER_ACL = (
     "DO $ops_ledger_acl$ BEGIN "
     "IF pg_catalog.to_regclass('ops.ops_action') IS NOT NULL THEN "
-    "GRANT UPDATE (state, result, http_status, effect, reason_code, lease_until, attempt, "
-    "attempt_token, recovered_request_id, updated_at) ON TABLE ops.ops_action "
+    f"GRANT UPDATE ({', '.join(OPS_ACTION_RUNTIME_UPDATE_COLUMNS)}) ON TABLE ops.ops_action "
     "TO ktm_feature_runtime; END IF; "
     "END $ops_ledger_acl$",
     "GRANT EXECUTE ON FUNCTION ops.emit_event(...) TO ktm_feature_runtime",

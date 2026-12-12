@@ -1141,11 +1141,13 @@ queued/running job을 best-effort로 `cancelled` 전이한다. 이미 `done` / `
 
 응답은 갱신된 `OpsImportJobRecord` envelope다.
 
-### `WS /ops/live`·`GET /ops/live/events`·`GET /ops/capabilities` (OpenAPI 제외)
+### `WS /ops/live`·`GET /ops/live/events`·`GET /ops/capabilities`
 
 2026-12-12(T-OPS-CONSOLE P1, alembic 475)부터 kor-travel-common 공용 운영 실시간 채널이다. **계약 정본은 common
-`docs/architecture/ops-console.md` §5(ADR-022)** — 여기에는 Map이 정한 것만 둔다. common 운영 모델 이름
-(`OpsMeta.page: PageMeta`)이 Map `PageMeta`와 겹쳐 이 세 경로는 OpenAPI에서 뺐다(이름 충돌을 common에서 풀 때까지).
+`docs/architecture/ops-console.md` §5(ADR-022)** — 여기에는 Map이 정한 것만 둔다. common py 0.1.0.dev9부터 운영
+계약 모델이 모두 `Ops*`(`OpsEnvelope`·`OpsMeta`·`OpsPageMeta`·`OpsCapabilities`·`OpsLivePollData`…)라 Map
+`PageMeta`·`Problem`과 이름이 겹치지 않는다 — 2026-12-13(common dev10 재핀)부터 REST 두 경로는 admin OpenAPI에
+그대로 실린다. WS `/ops/live`는 OpenAPI 밖(common 설계 §5가 정본).
 
 - **연결**: 브라우저가 API origin `wss://<API>/v1/ops/live`에 직접 붙는다. 하위 프로토콜
   `["kt-ops-live.v1", "kt1.<ticket>"]`, 서버는 `kt-ops-live.v1`만 되돌린다. `Origin`이

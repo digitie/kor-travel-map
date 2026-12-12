@@ -1878,6 +1878,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 운영 콘솔 capabilities(구독 가능한 topic과 현재 live_cursor)
+         * @description 공용 계약 ``GET {ops}/capabilities``(설계 §13.1-3).
+         *
+         *     ``meta.live_cursor``·``meta.ledger_id``는 같은 DB snapshot에서 읽는다. 무효화로만
+         *     쓰는 화면은 이 cursor로 구독을 연 **뒤** 스냅샷 query를 다시 읽는다 — cursor가
+         *     스냅샷보다 앞서므로 그
+         *     사이 변화는 이벤트로 온다(설계 §5.6 "cursor를 먼저 읽는다").
+         */
+        get: operations["ops_capabilities_v1_ops_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ops/consistency/issues": {
         parameters: {
             query?: never;
@@ -2164,6 +2189,23 @@ export interface paths {
          * @description DB 연결 + PostGIS 확장 readiness를 점검한다. liveness용 public ``/health``(DB-free 정적 200)와 달리 실제 DB를 친다. 한 컴포넌트라도 error면 전체 ``status=degraded`` + HTTP 503(모니터링이 body로 컴포넌트별 상태를 읽음).
          */
         get: operations["get_ops_health_deep_v1_ops_health_deep_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/live/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ops Live Events */
+        get: operations["ops_live_events_v1_ops_live_events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11914,6 +11956,21 @@ export interface components {
             data: components["schemas"]["OfflineUploadRecord"];
             meta: components["schemas"]["OfflineUploadWriteMeta"];
         };
+        /** OpsCapabilities */
+        OpsCapabilities: {
+            /** Actions */
+            actions: string[];
+            /** Capabilities */
+            capabilities: string[];
+            /**
+             * Ops Contract
+             * @default 1
+             * @constant
+             */
+            ops_contract: 1;
+            /** Topics */
+            topics: string[];
+        };
         /**
          * OpsConsistencyReportRecord
          * @description consistency report HTTP 표현.
@@ -12545,6 +12602,16 @@ export interface components {
             /** Resolved */
             resolved: number;
         };
+        /** OpsEnvelope[OpsCapabilities] */
+        OpsEnvelope_OpsCapabilities_: {
+            data: components["schemas"]["OpsCapabilities"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsLivePollData] */
+        OpsEnvelope_OpsLivePollData_: {
+            data: components["schemas"]["OpsLivePollData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /**
          * OpsHealthCheck
          * @description deep readiness 개별 컴포넌트 점검 결과.
@@ -12672,6 +12739,88 @@ export interface components {
             };
         };
         /**
+         * OpsLiveEvent
+         * @description 이벤트 envelope. 휘발 topic은 `seq`가 null.
+         */
+        OpsLiveEvent: {
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Data Ref */
+            data_ref?: string | null;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Seq */
+            seq: string | null;
+            /** Sub Ids */
+            sub_ids: string[];
+            /** Topic */
+            topic: string;
+            /** Ts */
+            ts: string;
+            /**
+             * Type
+             * @default event
+             * @constant
+             */
+            type: "event";
+            /**
+             * V
+             * @default 1
+             */
+            v: number;
+        };
+        /**
+         * OpsLivePollData
+         * @description `GET {ops}/live/events` 응답 `data`(§5.10).
+         */
+        OpsLivePollData: {
+            /** Delivered Through */
+            delivered_through: {
+                [key: string]: string;
+            };
+            /** Events */
+            events: components["schemas"]["OpsLiveEvent"][];
+            /** Ledger Id */
+            ledger_id: string;
+            /** Resets */
+            resets: components["schemas"]["OpsLiveResetItem"][];
+        };
+        /** OpsLiveResetItem */
+        OpsLiveResetItem: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "window_exceeded" | "backpressure";
+            /** Sub Id */
+            sub_id: string;
+        };
+        /**
+         * OpsMeta
+         * @description S1 `meta` + 운영 확장(`generated_at`·`live_cursor`·`ledger_id`·`sources`, 모두 additive).
+         *
+         *     `live_cursor`는 같은 원장의 `ledger_id`와 짝으로 보관한다(§5.3 — 원장 복원·재생성 감지).
+         */
+        OpsMeta: {
+            /** Duration Ms */
+            duration_ms: number;
+            /** Generated At */
+            generated_at?: string | null;
+            /** Ledger Id */
+            ledger_id?: string | null;
+            /** Live Cursor */
+            live_cursor?: string | null;
+            page?: components["schemas"]["OpsPageMeta"] | null;
+            /** Request Id */
+            request_id: string;
+            /** Sources */
+            sources?: components["schemas"]["OpsSourceStatus"][] | null;
+        };
+        /**
          * OpsMetricsData
          * @description ``GET /ops/metrics`` data.
          */
@@ -12714,6 +12863,68 @@ export interface components {
         OpsMetricsResponse: {
             data: components["schemas"]["OpsMetricsData"];
             meta: components["schemas"]["Meta"];
+        };
+        /** OpsPageMeta */
+        OpsPageMeta: {
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total?: number | null;
+        };
+        /**
+         * OpsProblem
+         * @description M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).
+         */
+        OpsProblem: {
+            /** Action Id */
+            action_id?: string | null;
+            /** Code */
+            code: string;
+            /** Detail */
+            detail?: string | null;
+            /** Errors */
+            errors?: components["schemas"]["OpsProblemFieldError"][];
+            /** Request Id */
+            request_id: string;
+            /** Result */
+            result?: ("accepted" | "unchanged" | "blocked" | "unknown" | "rejected") | null;
+            /** Status */
+            status: number;
+            /** Title */
+            title: string;
+            /**
+             * Type
+             * @default about:blank
+             */
+            type: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** OpsProblemFieldError */
+        OpsProblemFieldError: {
+            /** Field */
+            field: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * OpsSourceStatus
+         * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
+         */
+        OpsSourceStatus: {
+            /** Checked At */
+            checked_at: string;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "unavailable";
         };
         /**
          * PageMeta
@@ -23406,6 +23617,47 @@ export interface operations {
             };
         };
     };
+    ops_capabilities_v1_ops_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCapabilities_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     list_integrity_issues_v1_ops_consistency_issues_get: {
         parameters: {
             query?: {
@@ -24356,6 +24608,59 @@ export interface operations {
                 };
             };
             /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    ops_live_events_v1_ops_live_events_get: {
+        parameters: {
+            query?: {
+                subs?: string | null;
+                max_events?: string;
+            };
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsLivePollData_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;

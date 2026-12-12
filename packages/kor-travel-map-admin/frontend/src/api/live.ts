@@ -8,10 +8,19 @@
 //    cursor가 스냅샷보다 앞서므로 그 사이 변화는 이벤트로 온다(설계 §5.6 "cursor를 먼저 읽는다").
 // 3. 이벤트마다 해당 query를 무효화(refetch)한다. 이벤트 data를 화면에 직접 반영하지 않는다.
 // 4. `reset`(재전송 창 초과·backpressure)을 받으면 cursor를 다시 읽어 `resume`하고 다시 무효화한다.
-// 연결·재연결·lease(15분)·polling 대체·close code 처리는 common 클라이언트가 맡는다.
+// 연결·재연결·lease(15분)·polling 대체·close code(1012 원장 재생성 포함) 처리는 common 클라이언트가 맡는다.
+// 5. 배포에 ticket 비밀이 없으면(BFF `live_disabled`) WS를 접고 common `transport: "polling"`으로 원장을
+//    `GET {ops}/live/events`(BFF 프록시, 관리자 세션 인증)로 읽어 같은 무효화를 이어 간다.
 
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useOpsLive, type LivePollData, type OpsLiveResume, type OpsLiveState, type OpsLiveSubscription } from "@kor-travel/ui/ops";
+import {
+  useOpsLive,
+  type OpsLivePollData,
+  type OpsLiveResume,
+  type OpsLiveState,
+  type OpsLiveSubscription,
+  type UseOpsLiveOptions,
+} from "@kor-travel/ui/ops";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { subscribeAdminLogout } from "@/lib/admin-auth-events";
@@ -108,10 +117,10 @@ class OpsLiveAuthError extends Error {
   }
 }
 
-/** BFF에 ticket 비밀이 없거나 쓸 수 없다 — 실시간 채널만 꺼지고 화면은 REST polling으로 돈다. */
+/** BFF에 ticket 비밀이 없거나 쓸 수 없다 — WS만 꺼지고 원장 polling(`transport: "polling"`)으로 돈다. */
 class OpsLiveDisabledError extends Error {
   constructor() {
-    super("ops live가 이 배포에서 꺼져 있습니다(ticket 비밀 미설정) — REST 폴링으로 갱신합니다.");
+    super("ops live WebSocket이 이 배포에서 꺼져 있습니다(ticket 비밀 미설정) — REST 폴링으로 갱신합니다.");
     this.name = "OpsLiveDisabledError";
   }
 }
@@ -249,15 +258,16 @@ async function fetchLiveCursor(): Promise<LiveCursor> {
   return { since, ledgerId: typeof body.meta?.ledger_id === "string" ? body.meta.ledger_id : null };
 }
 
-async function pollOpsLive(subsParam: string): Promise<LivePollData> {
+async function pollOpsLive(subsParam: string): Promise<OpsLivePollData> {
   const url = `${POLL_PATH}?subs=${encodeURIComponent(subsParam)}&max_events=500`;
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
     cache: "no-store",
     credentials: "same-origin",
   });
+  if (response.status === 401) throw new OpsLiveAuthError("ops live 로그인이 필요합니다.");
   if (!response.ok) throw new Error(`ops live polling 실패 (${response.status})`);
-  const body = (await response.json()) as { data: LivePollData };
+  const body = (await response.json()) as { data: OpsLivePollData };
   return body.data;
 }
 
@@ -477,7 +487,7 @@ function liveStatus(input: {
   if (!input.browserSupportsWebSocket) state = "unavailable";
   else if (input.loggedOut) state = "unauthorized";
   else if (input.disabled) state = "disabled";
-  // 배포에 ticket 비밀이 없다 — 실시간은 꺼지고 화면은 REST polling으로 돈다.
+  // 배포에 ticket 비밀이 없다 — WS는 꺼지고 원장 polling(`transport: "polling"`)과 화면 REST polling으로 돈다.
   else if (input.liveDisabled) state = "polling";
   // cursor를 얻기 전에는 구독이 없다 — "실시간"으로 보이면 REST polling 대체가 꺼진다.
   else if (!input.hasCursor) state = "reconnecting";
@@ -625,7 +635,20 @@ function useLiveHandlers(
       throw error;
     }
   }, [setLastError, setLoggedOut, setLiveDisabled]);
-  return { onEvent: invalidateByName, onReset, getTicket };
+  // 원장 polling(WS 대체·`transport: "polling"`) — 세션이 끝났으면 재시도하지 않고 로그인 필요로 둔다.
+  const poll = useCallback(
+    async (subsParam: string) => {
+      try {
+        return await pollOpsLive(subsParam);
+      } catch (error) {
+        if (error instanceof OpsLiveAuthError) setLoggedOut(true);
+        setLastError(errorText(error));
+        throw error;
+      }
+    },
+    [setLastError, setLoggedOut],
+  );
+  return { onEvent: invalidateByName, onReset, getTicket, poll };
 }
 
 export function useOpsLiveInvalidation({
@@ -648,7 +671,10 @@ export function useOpsLiveInvalidation({
   const [liveDisabled, setLiveDisabled] = useState(false);
   const sink = useMemo(() => ({ setLastError, setLoggedOut, setLiveDisabled }), []);
   const disabled = !enabled || OPS_LIVE_DISABLED || planned.length === 0;
-  const wanted = !disabled && !loggedOut && !liveDisabled && browserSupportsWebSocket;
+  const wanted = !disabled && !loggedOut;
+  // WS를 쓸 수 없으면(배포에 ticket 비밀 없음·브라우저 WebSocket 없음) common polling 전용 transport로 원장을
+  // 읽는다 — 같은 cursor·구독·무효화이고 WS 재시도만 없다.
+  const pollingOnly = liveDisabled || !browserSupportsWebSocket;
 
   useEffect(() => {
     adapterRef.current = invalidationAdapter;
@@ -683,15 +709,18 @@ export function useOpsLiveInvalidation({
     [planned, cursor],
   );
   const invalidate = useThrottledInvalidation(queryClient, adapterRef);
-  const handlers = useLiveHandlers(planned, invalidate, sink);
-  const live = useOpsLive({
-    url: useMemo(() => buildOpsLiveUrl(), []),
+  const { getTicket, ...handlers } = useLiveHandlers(planned, invalidate, sink);
+  const url = useMemo(() => buildOpsLiveUrl(), []);
+  const common = {
     ...handlers,
     subs,
-    poll: pollOpsLive,
     // cursor를 얻기 전에는 연결하지 않는다 — since 없는 원장 구독은 보내지지 않고 상태만 "실시간"이 된다.
     enabled: wanted && cursor !== null,
-  });
+  };
+  const options: UseOpsLiveOptions = pollingOnly
+    ? { ...common, transport: "polling" }
+    : { ...common, url, getTicket };
+  const live = useOpsLive(options);
   const status = liveStatus({
     browserSupportsWebSocket,
     loggedOut,

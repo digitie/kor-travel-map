@@ -13940,6 +13940,27 @@ BEGIN
     RAISE EXCEPTION 'ops_action: 완료된 감사 행은 지울 수 없다'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  -- 재조회 확정 표시는 unknown → 확정 전이에서만 붙는다(위조·떼기 금지).
+  IF (NEW.resolved_by IS DISTINCT FROM OLD.resolved_by
+      OR NEW.resolved_request_id IS DISTINCT FROM OLD.resolved_request_id)
+     AND NOT (OLD.state = 'done' AND OLD.result = 'unknown' AND NEW.state = 'done'
+              AND NEW.result IS DISTINCT FROM 'unknown' AND NEW.resolved_by = 'requery') THEN
+    RAISE EXCEPTION 'ops_action: 재조회 확정 표시는 unknown 확정에서만 바꿀 수 있다'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- 정비 역할(표 소유자 아님)은 purge 전 lease 만료 시도를 unknown(202)으로 확정하는 것만 한다.
+  IF (pg_catalog.pg_has_role(current_user, 'ktm_feature_service', 'MEMBER')) AND NOT pg_catalog.pg_has_role(current_user,
+       (SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid = TG_RELID), 'MEMBER') THEN
+    IF OLD.state = 'in_progress' AND OLD.lease_until < pg_catalog.now()
+       AND NEW.state = 'done' AND NEW.result = 'unknown' AND NEW.http_status = 202
+       AND NEW.attempt = OLD.attempt AND NEW.attempt_token IS NOT DISTINCT FROM OLD.attempt_token
+       AND NEW.effect IS NOT DISTINCT FROM OLD.effect
+       AND NEW.reason_code IS NOT DISTINCT FROM OLD.reason_code THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'ops_action: 정비 역할은 만료 시도의 unknown 확정만 할 수 있다'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   -- 같은 시도 안의 전이(renew·완료·lease 만료 확정·같은 시도의 늦은 확정): 시도·토큰 고정
   IF NEW.attempt = OLD.attempt AND NEW.attempt_token IS NOT DISTINCT FROM OLD.attempt_token
      AND ((OLD.state = 'in_progress' AND NEW.state = 'done')
@@ -19967,12 +19988,15 @@ CREATE TABLE ops.ops_action (
     attempt smallint DEFAULT 1 NOT NULL,
     attempt_token uuid,
     recovered_request_id text,
+    resolved_by text,
+    resolved_request_id text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ops_action_attempt_check CHECK ((attempt >= 1)),
     CONSTRAINT ops_action_done_has_result CHECK (((state <> 'done'::text) OR (result IS NOT NULL))),
     CONSTRAINT ops_action_http_status CHECK (((http_status IS NULL) OR ((http_status >= 200) AND (http_status <= 599)))),
     CONSTRAINT ops_action_in_progress_shape CHECK (((state <> 'in_progress'::text) OR ((result IS NULL) AND (lease_until IS NOT NULL) AND (attempt_token IS NOT NULL)))),
+    CONSTRAINT ops_action_resolved_by_check CHECK ((resolved_by = 'requery'::text)),
     CONSTRAINT ops_action_result_check CHECK ((result = ANY (ARRAY['accepted'::text, 'unchanged'::text, 'blocked'::text, 'unknown'::text]))),
     CONSTRAINT ops_action_state_check CHECK ((state = ANY (ARRAY['in_progress'::text, 'done'::text]))),
     CONSTRAINT ops_action_tier_check CHECK (((tier >= 0) AND (tier <= 3)))
@@ -30777,6 +30801,7 @@ GRANT SELECT,DELETE ON TABLE ops.ops_action TO ktm_feature_service;
 --
 
 GRANT UPDATE(state) ON TABLE ops.ops_action TO ktm_feature_runtime;
+GRANT UPDATE(state) ON TABLE ops.ops_action TO ktm_feature_service;
 
 
 --
@@ -30784,6 +30809,7 @@ GRANT UPDATE(state) ON TABLE ops.ops_action TO ktm_feature_runtime;
 --
 
 GRANT UPDATE(result) ON TABLE ops.ops_action TO ktm_feature_runtime;
+GRANT UPDATE(result) ON TABLE ops.ops_action TO ktm_feature_service;
 
 
 --
@@ -30791,6 +30817,7 @@ GRANT UPDATE(result) ON TABLE ops.ops_action TO ktm_feature_runtime;
 --
 
 GRANT UPDATE(http_status) ON TABLE ops.ops_action TO ktm_feature_runtime;
+GRANT UPDATE(http_status) ON TABLE ops.ops_action TO ktm_feature_service;
 
 
 --
@@ -30812,6 +30839,7 @@ GRANT UPDATE(reason_code) ON TABLE ops.ops_action TO ktm_feature_runtime;
 --
 
 GRANT UPDATE(lease_until) ON TABLE ops.ops_action TO ktm_feature_runtime;
+GRANT UPDATE(lease_until) ON TABLE ops.ops_action TO ktm_feature_service;
 
 
 --
@@ -30836,10 +30864,25 @@ GRANT UPDATE(recovered_request_id) ON TABLE ops.ops_action TO ktm_feature_runtim
 
 
 --
+-- Name: COLUMN ops_action.resolved_by; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(resolved_by) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.resolved_request_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(resolved_request_id) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
 -- Name: COLUMN ops_action.updated_at; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
 GRANT UPDATE(updated_at) ON TABLE ops.ops_action TO ktm_feature_runtime;
+GRANT UPDATE(updated_at) ON TABLE ops.ops_action TO ktm_feature_service;
 
 
 --

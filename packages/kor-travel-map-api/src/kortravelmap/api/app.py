@@ -1466,13 +1466,10 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         # Origin·ticket으로 직접 한다(router 의존성 없음), polling·capabilities는 ops REST 인증.
         ops_live_hub = build_ops_live_hub(settings)
         application.state.ops_live_hub = ops_live_hub
-        # OpenAPI에서는 뺀다: common 운영 모델(`OpsMeta.page: PageMeta`)의 이름이 Map
-        # `PageMeta`와 겹쳐 FastAPI가 두 모델을 모듈 경로 이름으로 바꾸고 user 계약까지 흔든다.
-        # 이름 충돌을 common(Ops* 접두)에서 풀 때까지 이 표면은 common 계약(설계 §5)이
-        # 정본이다(T-OPS-CONSOLE 후속).
-        application.include_router(
-            build_ops_live_router(ops_live_hub), prefix="/v1/ops", include_in_schema=False
-        )
+        # common py 0.1.0.dev9부터 운영 계약 모델이 모두 `Ops*`라 Map `PageMeta`·`Problem`과
+        # schema 이름이 겹치지 않는다 — capabilities·polling 대체를 OpenAPI에 그대로 싣는다
+        # (WS는 OpenAPI 밖, common 계약 설계 §5가 정본).
+        application.include_router(build_ops_live_router(ops_live_hub), prefix="/v1/ops")
         application.include_router(
             ops_dedup_reviews_router,
             prefix="/v1",

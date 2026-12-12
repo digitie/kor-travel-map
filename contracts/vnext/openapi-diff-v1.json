@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "351f6c3431e9f91b3279d11a7d3a476c535e039ecaf457060e6b4f9ce35d5cf2"
+      "sha256": "cf9680958b3ce3f36cf4623b8264e5e89a28bcc7bebee01de31a320d3e8f34e2"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -330,7 +330,7 @@
     {
       "date": "2026-12-12",
       "task": "T-OPS-CONSOLE P1 원장·ADR-065 receipt",
-      "change": "baseline sha256 재고정(admin만, user·service 불변). admin `PUT`·`DELETE /v1/admin/poi-cache-targets/{external_system}/{target_key}` 응답 `PoiCacheTargetMutationMeta`의 `dataset_projection_revision`(정수)을 `live_seq`(10진 문자열, 운영 원장 seq)·`ledger_id`로 바꿨다(ADR-065 receipt 개정 — 458 topic revision 퇴역). 공용 운영 채널(`/v1/ops/live`·`/v1/ops/live/events`·`/v1/ops/capabilities`)은 common 모델 이름 충돌 때문에 OpenAPI 밖이다. PinVi는 이 필드를 쓰지 않는다. 같은 날 리뷰 반영으로 `live_seq`·`ledger_id`는 nullable(commit 뒤 receipt 조회 실패 시 null)."
+      "change": "baseline sha256 재고정(admin만, user·service 불변). admin `PUT`·`DELETE /v1/admin/poi-cache-targets/{external_system}/{target_key}` 응답 `PoiCacheTargetMutationMeta`의 `dataset_projection_revision`(정수)을 `live_seq`(10진 문자열, 운영 원장 seq)·`ledger_id`로 바꿨다(ADR-065 receipt 개정 — 458 topic revision 퇴역). PinVi는 이 필드를 쓰지 않는다. 같은 날 리뷰 반영으로 `live_seq`·`ledger_id`는 nullable(commit 뒤 receipt 조회 실패 시 null). 2026-12-13 common py 0.1.0.dev10 재핀: 운영 계약 모델이 모두 `Ops*`라 Map `PageMeta`·`Problem`과 이름이 겹치지 않으므로 공용 운영 채널의 REST 두 operation `GET /v1/ops/capabilities`·`GET /v1/ops/live/events`(common `OpsEnvelope[OpsCapabilities]`·`OpsEnvelope[OpsLivePollData]`, 스키마 11개 추가)를 admin OpenAPI에 싣는다(WS `/v1/ops/live`는 OpenAPI 밖). 기존 경로·스키마·user/service bytes 불변."
     }
   ],
   "surfaces": {
@@ -862,7 +862,7 @@
     },
     "admin": {
       "counts": {
-        "added": 22,
+        "added": 24,
         "removed": 12,
         "renamed": 0,
         "enum_changes": 7,
@@ -1007,6 +1007,16 @@
         {
           "target_operation": "GET /v1/ops/rest-area-food/review",
           "basis": "ADR-127: 휴게소 먹거리 연결·주유소 짝 검토 목록(operator, Valkey read only)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/capabilities",
+          "basis": "T-OPS-CONSOLE P1(common ops-console §13.1-3, ADR-022): 공용 운영 capabilities와 원장 live_cursor·ledger_id(operator, common OpsEnvelope[OpsCapabilities])",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/live/events",
+          "basis": "T-OPS-CONSOLE P1(common ops-console §5.10, ADR-022): WS 대체 원장 polling(operator, common OpsEnvelope[OpsLivePollData]). WS /v1/ops/live는 OpenAPI 밖",
           "applied": true
         }
       ],
