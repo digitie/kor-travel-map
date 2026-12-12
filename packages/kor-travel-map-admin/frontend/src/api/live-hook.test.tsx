@@ -163,8 +163,14 @@ describe("useOpsLiveInvalidation (common useOpsLive)", () => {
     expect(capabilityCalls).toBe(2);
   });
 
-  it("BFF가 live 꺼짐(비밀 없음)이면 재시도하지 않고 REST 폴링 상태에 머문다", async () => {
+  it("BFF가 live 꺼짐(비밀 없음)이면 WS를 접고 원장 polling 전용 transport로 무효화를 이어 간다", async () => {
     let ticketCalls = 0;
+    const polls: Array<Array<Record<string, unknown>>> = [];
+    const decodeSubs = (url: string) => {
+      const param = new URL(url, "http://localhost").searchParams.get("subs") ?? "";
+      const padded = param.replaceAll("-", "+").replaceAll("_", "/");
+      return JSON.parse(atob(padded + "=".repeat((4 - (padded.length % 4)) % 4))) as Array<Record<string, unknown>>;
+    };
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -179,6 +185,73 @@ describe("useOpsLiveInvalidation (common useOpsLive)", () => {
           ticketCalls += 1;
           return Response.json({ live_disabled: true });
         }
+        if (url.includes("/api/proxy/v1/ops/live/events")) {
+          const specs = decodeSubs(url);
+          polls.push(specs);
+          const subId = String(specs[0]?.sub_id);
+          return Response.json({
+            data: {
+              ledger_id: "ledger-1",
+              delivered_through: { [subId]: "2" },
+              resets: [],
+              events:
+                polls.length === 1
+                  ? [
+                      {
+                        sub_ids: [subId],
+                        topic: "x.map.provider_sync",
+                        key: "provider_sync",
+                        seq: "2",
+                        ts: "2026-12-13T10:00:01.000+09:00",
+                        kind: "changed",
+                        v: 1,
+                        data: {},
+                        data_ref: null,
+                      },
+                    ]
+                  : [],
+            },
+          });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+    const queryClient = new QueryClient();
+    const datasetsKey = ["ops-datasets"];
+    const { result } = renderHook(() => useOpsLiveInvalidation({ topics: ["provider_sync"] }), {
+      wrapper: wrapper(queryClient),
+    });
+    await waitFor(() => expect(result.current.state).toBe("polling"));
+    expect(result.current.mode).toBe("polling");
+    expect(ticketCalls).toBe(1);
+    // ticket 비밀이 없으면 WS를 다시 열지 않고(재시도 없음) cursor 위치부터 원장을 polling으로 읽는다.
+    await waitFor(() => expect(polls).toHaveLength(1));
+    expect(polls[0]).toEqual([
+      expect.objectContaining({ topic: "x.map.provider_sync", since: "1" }),
+    ]);
+    queryClient.setQueryData(datasetsKey, { ok: true });
+    await waitFor(() => expect(queryClient.getQueryState(datasetsKey)?.isInvalidated).toBe(true));
+    expect(FakeSocket.instances).toHaveLength(0);
+    expect(ticketCalls).toBe(1);
+  });
+
+  it("원장 polling이 401이면 재시도하지 않고 로그인 필요로 둔다", async () => {
+    let pollCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/v1/ops/capabilities")) {
+          return Response.json({
+            data: { ops_contract: 1, capabilities: ["live"], topics: [], actions: [] },
+            meta: { request_id: "r", duration_ms: 1, live_cursor: "1", ledger_id: "ledger-1" },
+          });
+        }
+        if (url.includes("/api/ops/live-ticket")) return Response.json({ live_disabled: true });
+        if (url.includes("/api/proxy/v1/ops/live/events")) {
+          pollCalls += 1;
+          return new Response(null, { status: 401 });
+        }
         return new Response(null, { status: 404 });
       }),
     );
@@ -186,9 +259,8 @@ describe("useOpsLiveInvalidation (common useOpsLive)", () => {
     const { result } = renderHook(() => useOpsLiveInvalidation({ topics: ["provider_sync"] }), {
       wrapper: wrapper(queryClient),
     });
-    await waitFor(() => expect(result.current.state).toBe("polling"));
-    expect(result.current.mode).toBe("polling");
-    expect(ticketCalls).toBe(1);
+    await waitFor(() => expect(result.current.state).toBe("unauthorized"));
+    expect(pollCalls).toBe(1);
     expect(FakeSocket.instances).toHaveLength(0);
   });
 

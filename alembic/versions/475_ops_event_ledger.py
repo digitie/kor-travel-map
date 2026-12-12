@@ -13,10 +13,26 @@ DB polling을 하던 방식(Map 현행) 대신 프로세스당 tailer 하나가 
 무엇을 하는가.
 
 1. **원장·저장 표(common DDL 그대로)**: ``_475_common_ledger_ddl.sql``은 고정한 common
-   (``kor-travel-common`` 060ee84, py 0.1.0.dev8)의 ``ledger_upgrade_sql`` + ``store_upgrade_sql``을
-   아래 ``LedgerConfig``로 **생성한 결과를 그대로** 얼린
+   (``kor-travel-common`` f874eaf, py 0.1.0.dev10)의 ``ledger_upgrade_sql`` +
+   ``store_upgrade_sql``을 아래 ``LedgerConfig``로 **생성한 결과를 그대로** 얼린
    사본이다(``tests/unit/test_ops_event_ledger_ddl.py``가 생성기 출력과 바이트 비교한다 —
    migration이 실행 시점의 common 판에 따라 달라지지 않게 한다).
+
+   **사이드카 판(dev8 → dev10 재동결, 2026-12-13)**. 처음에는 dev8(060ee84) 출력을
+   얼렸다. dev10은 ``ops_action``에 재조회 확정 열(``resolved_by``·
+   ``resolved_request_id``)·정비 역할의 만료 시도 확정용 UPDATE 권한·새 감사 보호 함수를
+   더했고, dev8·dev9로 이미 만든 스키마에는 배포 **전에** ``store_patch_sql(cfg)``를
+   돌리라고 한다. 475는 그때까지 어떤 영속 DB(n150 포함)에도 적용된 적이 없었다
+   (CI·testcontainers뿐) — 그래서 dev8 판을 고치는 forward migration(475 + patch 476)을
+   두지 않고 사이드카를 dev10 생성기 출력으로 **다시 얼렸다**. dev10
+   ``store_upgrade_sql``은 patch가 맞추는 모양을 처음부터 만든다(열은 CREATE TABLE 안,
+   감사 함수는 같은 ``CREATE OR REPLACE`` 정의, 권한은 같은 GRANT 문장) — 그래서 475에
+   ``store_patch_sql``을 따로 얼리지 않는다. 그 포함 관계는 단위 시험이 문장 수준으로,
+   ``tests/integration/test_ops_event_ledger.py``가 PG18에서 "475(+ACL 조정) 뒤
+   ``store_patch_sql``을 두 번 돌려도 오류 없이 catalog가 그대로"로 고정한다 — 조정자가
+   common 이관 절차대로 patch를 돌려도 아무것도 바뀌지 않는다. 이 재동결은 한 번뿐인
+   예외다: 475가 배포된 뒤 common DDL이 바뀌면 사이드카를 고치지 않고 새 forward
+   migration에 patch를 얼린다.
 
    - ``namespace_key = 1263816012``(0x4B544D4C, ASCII ``KTML`` — kor-travel-map ledger). Map이 쓰는
      두 정수 advisory 키는 ``(1369104691, 115)``(scoped feature write protocol) 하나뿐이라 겹치지
@@ -35,8 +51,12 @@ DB polling을 하던 방식(Map 현행) 대신 프로세스당 tailer 하나가 
      자신이고 schema owner의 member다). common ``store_upgrade_sql``의 겹침 검사는 **역할 이름**만
      비교하므로(``ktm_feature_runtime`` ≠ ``ktm_feature_service``) 통과한다 — 겹침이 없다는 뜻이
      아니다. 원장 우회(pending·txmark·``ops_event`` 직접 쓰기, sequence)는 여전히 권한으로 막힌다.
-     정비 LOGIN을 Manager와 나누는 후속은 ``tasks.md`` T-OPS-CONSOLE-MAINT-LOGIN — 그때
-     ``LEDGER_MAINTENANCE_ROLES``만 옮긴다.
+     dev10 감사 보호 함수의 "정비 역할은 만료 시도의 unknown 확정만" 제한은 **표 소유자의 member가
+     아닌** 정비 역할에만 걸린다 — Map LOGIN은 schema owner의 member라 이 제한도 받지 않는다(API의
+     ``ActionStore`` 전이가 막히지 않는 것도 같은 이유). 정비 LOGIN의 ``purge_older_than``(만료 시도
+     unknown 확정 → 완료 행 삭제)과 runtime 열 권한(조정기 ``OPS_ACTION_RUNTIME_UPDATE_COLUMNS``)은
+     통합 시험이 본다. 정비 LOGIN을 Manager와 나누는 후속은 ``tasks.md`` T-OPS-CONSOLE-MAINT-LOGIN —
+     그때 ``LEDGER_MAINTENANCE_ROLES``만 옮긴다.
 2. **458 퇴역**: topic revision 표·표식 표·deferred 적용 trigger·함수와 종전 ticket claim 표
    (``ops.ops_live_ticket_claims`` — common ``ops.ops_live_ticket_claim``이 대체)를 지운다. 원본 표
    일곱의 statement trigger(``trg_*_ops_live_revision``)는 지우고 ``trg_*_ops_live_event``로 다시
