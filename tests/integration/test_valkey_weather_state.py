@@ -780,6 +780,39 @@ async def test_unguarded_swap_neither_checks_nor_records_the_shrink_baseline(
     assert meta.sync_cursor == now.astimezone(UTC)
     assert await store.generation_items("t.unguarded", meta.generation) == {"x0": b"1"}
 
+async def test_served_valid_count_caps_the_floor_and_refusal_marker_round_trips(
+    store: ValkeyStateStore,
+) -> None:
+    """2026-12-12 개정: 지금 서비스 중인 유효 항목보다 나빠지지 않는 집합은 받는다. 전량 거부 표지는
+    TTL 키다."""
+    from kortravelmap.infra.valkey_state import StateItem, StateSwapRefused, state_key
+
+    now = datetime.now(UTC)
+    guard = ShrinkGuard(min_ratio=0.8, baseline_min=5, min_count=3)
+    items = [StateItem(id=f"x{i}", value="1") for i in range(10)]
+    await store.swap("t.expiry", items, guard=guard, source_collected_at=None, loaded_at=now)
+    with pytest.raises(StateSwapRefused) as refused:
+        await store.swap(
+            "t.expiry", items[:4], guard=guard, source_collected_at=None, loaded_at=now,
+            served_valid_count=10,
+        )
+    assert (refused.value.baseline, refused.value.effective_floor) == (10, 8)
+    result = await store.swap(
+        "t.expiry", items[:4], guard=guard, source_collected_at=None, loaded_at=now,
+        served_valid_count=4,
+    )
+    assert (result.meta.count, result.baseline, result.effective_floor) == (4, 10, 4)
+    assert await store.recent_counts("t.expiry") == [4, 10]
+
+    assert await store.full_refused_at("t.expiry") is None
+    await store.mark_full_refused("t.expiry", now, 3_600)
+    assert await store.full_refused_at("t.expiry") == now.astimezone(UTC)
+    assert 0 < int(await store.client.ttl(state_key("t.expiry", "full_refused"))) <= 3_600
+    # 고아 세대 정리는 이 키를 세대 키로 보지 않는다.
+    assert await store.retire_orphan_generations("t.expiry") == 0
+    assert await store.full_refused_at("t.expiry") is not None
+
+
 async def test_generation_members_round_trip_and_retire_with_their_generation(
     store: ValkeyStateStore,
 ) -> None:
