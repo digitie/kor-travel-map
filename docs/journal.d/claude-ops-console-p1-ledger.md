@@ -57,3 +57,5 @@
   receipt 조회 실패는 200 + `live_seq: null`, `SET CONSTRAINTS ALL` lint를 파일 전체·경로 확대로, 단일 LOGIN 절충을
   문서화하고 `T-OPS-CONSOLE-MAINT-LOGIN` 등록.
 - 다음: 조정자 rot 배포(PR 본문 배포 노트) → n150 원장 잠금 재측정, PR2 Dagster 브리지, PR3 로그·동작.
+
+- 리뷰 반영: 원장 reset 이후 cursor 조회를 재시도하고, cursor 전에 시작한 조회를 취소해 새 스냅샷과 원장 재생 사이의 누락을 막는다.
