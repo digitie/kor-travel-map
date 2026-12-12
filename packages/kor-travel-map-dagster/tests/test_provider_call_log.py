@@ -82,9 +82,10 @@ def sink(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ListSink]:
             transport, target=target, sink=sink, operation_of=operation_of
         )
 
+    previous = outbound_http._wrapper  # noqa: SLF001 - 시험 뒤 원래 래퍼로 되돌린다
     outbound_http.install_outbound_transport_wrapper(wrap)
     yield sink
-    outbound_http.install_outbound_transport_wrapper(None)
+    outbound_http.install_outbound_transport_wrapper(previous)
 
 
 def _settings(tmp_path: Any = None) -> KorTravelMapSettings:
@@ -104,7 +105,7 @@ async def _drain(stream: AsyncIterator[Any]) -> None:
         await asyncio.wait_for(consume(), timeout=30)
 
 
-def _assert_logged(sink: _ListSink, target: str) -> None:
+def _assert_logged(sink: _ListSink, target: str, *, keyed: bool = False) -> None:
     mine = [r for r in sink.records if r["target"] == target]
     assert mine, f"{target} 호출이 호출 로그에 없다: {sink.records!r}"
     for record in mine:
@@ -113,6 +114,14 @@ def _assert_logged(sink: _ListSink, target: str) -> None:
         assert record["status"] is None
         assert _SERVICE_KEY not in record["url"]
         assert record["operation"] is None or _SERVICE_KEY not in record["operation"]
+    # 서비스키를 실은 요청마다 기록의 url은 그 자리를 가린 것이어야 한다(가렸다는 양성 증거 —
+    # 키가 없는 요청만 보고 "키가 없다"를 단언하면 가림이 깨져도 초록이다).
+    requests = [r for t in _FailingNetwork.instances for r in t.requests]
+    keyed_requests = [r for r in requests if _SERVICE_KEY in str(r.url)]
+    redacted = [r for r in mine if "servicekey=[redacted]" in r["url"].lower()]
+    assert len(redacted) == len(keyed_requests)
+    if keyed:
+        assert keyed_requests, f"{target}: 서비스키를 실은 요청이 없다 — 시험이 가림을 못 본다"
     # Map이 만든 transport는 모두 AsyncHTTPTransport(retries=0)였고, 모두 닫혔다.
     assert _FailingNetwork.instances
     assert all(t.kwargs == {"retries": 0} for t in _FailingNetwork.instances)
@@ -121,6 +130,10 @@ def _assert_logged(sink: _ListSink, target: str) -> None:
     sent = sum(len(t.requests) for t in _FailingNetwork.instances)
     assert sent == len(sink.records)
 
+
+#: 첫 요청부터 서비스키를 query에 싣는 대표 — 가림을 양성으로 확인한다(나머지는 공개 파일·
+#: keyless 경로가 먼저라 첫 요청에 키가 없다).
+_KEYED_TARGETS = frozenset({"khoa", "visitkorea"})
 
 _FETCHERS: list[tuple[str, str, Callable[[KorTravelMapSettings], AsyncIterator[Any]]]] = [
     ("datagokr", "datagokr", provider_fetchers.fetch_standard_museums),
@@ -149,7 +162,7 @@ async def test_provider_library_calls_land_in_the_call_log(
 
     await _drain(fetch(_settings()))
 
-    _assert_logged(sink, target)
+    _assert_logged(sink, target, keyed=target in _KEYED_TARGETS)
 
 
 async def test_durunubi_gpx_calls_share_one_logged_transport(
@@ -193,6 +206,11 @@ def test_mois_source_sync_calls_land_in_the_call_log(sink: _ListSink, tmp_path: 
     _assert_logged(sink, "mois")
 
 
-def test_without_a_wrapper_libraries_get_their_default_client() -> None:
+def test_without_a_wrapper_the_helper_gives_none() -> None:
+    """래퍼가 없으면 라이브러리에 ``None`` — 기존 fetcher 시험의 대역들이 생성 인자로 확인한다."""
+    previous = outbound_http._wrapper  # noqa: SLF001
     outbound_http.install_outbound_transport_wrapper(None)
-    assert outbound_http.outbound_provider_transport("datagokr") is None
+    try:
+        assert outbound_http.outbound_provider_transport("datagokr") is None
+    finally:
+        outbound_http.install_outbound_transport_wrapper(previous)

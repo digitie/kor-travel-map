@@ -220,6 +220,14 @@ def outbound_provider_transport(
       client를 닫은 뒤 :func:`aclose_outbound_transport`로 닫는다.
     - transport를 주입하면 httpx는 ``HTTP(S)_PROXY`` 환경변수를 보지 않는다. Map 배포는 환경
       proxy를 쓰지 않는다.
+
+    기록의 한계(common ``AsyncCallLogTransport`` 동작):
+
+    - 가림은 query·userinfo만이다(``ops.redaction``). **키를 URL 경로에 싣는 원천**(예: 서울
+      열린데이터 ``/<KEY>/json/...``)은 이 transport로 보내지 않는다 — 경로가 ``url``·``operation``에
+      그대로 남는다. 지금 라이브러리 8개는 모두 ``serviceKey``/``ServiceKey`` query로만 싣는다.
+    - 기록은 응답 header를 받은 시점에 남는다. 본문 스트리밍 중 끊긴 대용량 다운로드는
+      ``status=200``으로 남고, ``asyncio.wait_for`` 취소(``CancelledError``)는 기록되지 않는다.
     """
     wrapper = _wrapper
     if wrapper is None:
