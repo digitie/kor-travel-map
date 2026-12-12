@@ -41,6 +41,7 @@ D3·D4와 "2단계" W3·W4가 정본이다.
 import asyncio
 import contextlib
 import logging
+import math
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
@@ -1139,6 +1140,8 @@ class ForecastServedHealth:
     age_seconds: float
     max_age_seconds: float
     recent_max: int
+    recent_counts: tuple[int, ...] = ()
+    """거부 기준 창(최근 전량 6번의 개수, 최신이 앞)."""
 
     @property
     def stale(self) -> bool:
@@ -1155,12 +1158,27 @@ class ForecastServedHealth:
         return self.valid / self.count if self.count else 0.0
 
     def coverage_low(self, guard: ShrinkGuard) -> bool:
-        """유효 항목이 거부 기준(최근 최대 × 비율·절대 하한)에 못 미친다 — 예보가 비어 간다."""
+        """유효 항목이 거부 기준(최근 최대 × 비율·절대 하한)에 못 미친다 — 예보가 비어 간다.
+
+        비율 기준은 거부 판정(``effective_shrink_floor``)과 같은 ``ceil``이다."""
         if self.valid < guard.min_count:
             return True
         if self.recent_max >= guard.baseline_min:
-            return self.valid < self.recent_max * guard.min_ratio
+            return self.valid < math.ceil(self.recent_max * guard.min_ratio)
         return False
+
+    def recent_below_ratio(self, guard: ShrinkGuard) -> int:
+        """거부 기준 창에서 그 창의 최대 × 비율보다 작게 받아들인 전량의 수.
+
+        서비스 세대 유효 수로 하한을 낮춰 받은 축소 전량(2026-12-12 개정)이 창에 남아 있다는 표지다.
+        창(``RECENT_COUNTS_WINDOW`` = 6)에서 큰 전량이 다 밀려나면 축소된 크기가 새 최대가 되어 이
+        값은 0이 된다 — 그 뒤로는 비율 기준이 축소된 크기에서 다시 시작하고, 원래 크기를 지키는 것은
+        절대 하한(``min_count``)뿐이다(운영 runbook ``weather-forecast-guard.md``).
+        """
+        if self.recent_max < guard.baseline_min:
+            return 0
+        floor = math.ceil(self.recent_max * guard.min_ratio)
+        return sum(1 for count in self.recent_counts if count < floor)
 
     def metadata(self, guard: ShrinkGuard) -> dict[str, Any]:
         return {
@@ -1170,6 +1188,7 @@ class ForecastServedHealth:
             "served_recent_max": self.recent_max,
             "served_forecast_expired": self.expired,
             "served_forecast_coverage_low": self.coverage_low(guard),
+            "recent_fulls_below_ratio": self.recent_below_ratio(guard),
         }
 
 
@@ -1216,6 +1235,7 @@ async def forecast_served_health(
         age_seconds=max(0.0, (now - loaded).total_seconds()),
         max_age_seconds=dataset.max_age.total_seconds(),
         recent_max=max(recent, default=0),
+        recent_counts=tuple(recent),
     )
 
 
@@ -1264,6 +1284,17 @@ def _apply_served_health(
         _LOGGER.error(
             "weather %s 서비스 예보 유효 위치 %d곳이 거부 기준(최근 최대 %d곳 × %.0f%%) 아래다.",
             spec.dataset.name, health.valid, health.recent_max, guard.min_ratio * 100,
+        )
+    below = health.recent_below_ratio(guard)
+    if below:
+        # 축소 전량이 거부 기준 창에 남아 있다 — 창에서 큰 전량이 다 밀려나면(전량 6번) 축소된
+        # 크기가 새 기준이 된다. run은 빨갛게 하지 않고 매 run 경고로 남긴다(조용히 정상이 되지
+        # 않게).
+        _LOGGER.warning(
+            "weather %s 거부 기준 창(최근 전량 %s)에 최대 %d곳 × %.0f%% 미만 전량이 %d번 있다 — "
+            "창이 다 바뀌면 원래 크기는 절대 하한 %d곳만 지킨다.",
+            spec.dataset.name, list(health.recent_counts), health.recent_max,
+            guard.min_ratio * 100, below, guard.min_count,
         )
     return metadata
 
@@ -1477,6 +1508,7 @@ async def _fresh_set_health(
         age_seconds=0.0,
         max_age_seconds=spec.dataset.max_age.total_seconds(),
         recent_max=max(recent, default=0),
+        recent_counts=tuple(recent),
     )
 
 
