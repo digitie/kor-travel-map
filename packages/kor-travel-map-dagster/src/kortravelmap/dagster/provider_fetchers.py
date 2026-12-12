@@ -2831,9 +2831,18 @@ _VISITKOREA_DETAIL_STOP_KINDS: Final = frozenset({"rate_limit", "auth"})
 #: 타입마다 받아들이는 contentid 없는 행의 상한. 원천은 contentid가 빈 행을 실제로 준다
 #: (2026-12-12 n150 실측: 관광지(12) 선언 12,656건 = 받은 12,656행, 그중 1행 "제주베니스랜드"의
 #: contentid가 비었다). 그 행은 선언 건수에 들어가지만 Feature가 될 수 없다(변환이 건너뛴다).
-#: 그래서 완전성은 "고유 contentid + contentid 없는 행 ≥ 선언"으로 센다. 이 상한을 넘으면 빈
-#: 행으로 채워진 페이지로 보고 종전처럼 실패한다.
+#: 그래서 완전성은 "고유 contentid + 고유 contentid 없는 행(이름·주소·좌표 키) ≥ 선언"으로 센다.
+#: 이 상한을 넘으면 빈 행으로 채워진 페이지로 보고 종전처럼 실패한다.
 _VISITKOREA_ATTRACTION_MAX_IDLESS_ROWS: Final = 10
+
+
+def _visitkorea_idless_key(record: object) -> tuple[str, str, str, str]:
+    """contentid 없는 행의 안정 키 — 이름·주소·좌표(``mapx``·``mapy``)."""
+    title, addr, map_x, map_y = (
+        str(getattr(record, name, "") or "").strip()
+        for name in ("title", "addr1", "map_x", "map_y")
+    )
+    return (title, addr, map_x, map_y)
 
 
 class VisitKoreaAttractionSnapshotIncomplete(RuntimeError):
@@ -2882,7 +2891,7 @@ async def fetch_visitkorea_tourist_attractions(
         for content_type_id in TOURAPI_PLACE_CONTENT_TYPE_IDS:
             declared: list[int] = []
             seen: set[str] = set()
-            idless = 0
+            idless_keys: set[tuple[str, str, str, str]] = set()
 
             async def _page(
                 page_no: int, content_type_id: str = content_type_id, declared: list[int] = declared
@@ -2924,7 +2933,9 @@ async def fetch_visitkorea_tourist_attractions(
                 if content_id:
                     seen.add(content_id)
                 else:
-                    idless += 1
+                    # 같은 id 없는 행이 불안정한 페이지 경계에서 두 번 오면 한 번만 센다 — 중복이
+                    # 빠진 진짜 행을 가리지 않게(리뷰 #1644).
+                    idless_keys.add(_visitkorea_idless_key(record))
                 yield record
             if len(set(declared)) > 1:
                 raise VisitKoreaAttractionSnapshotIncomplete(
@@ -2939,6 +2950,7 @@ async def fetch_visitkorea_tourist_attractions(
                     f"TourAPI contentTypeId {content_type_id}: 목록이 비었다 — 그 타입 전체를 "
                     "은퇴시키지 않는다."
                 )
+            idless = len(idless_keys)
             if idless > _VISITKOREA_ATTRACTION_MAX_IDLESS_ROWS:
                 raise VisitKoreaAttractionSnapshotIncomplete(
                     f"TourAPI contentTypeId {content_type_id}: contentid 없는 행이 {idless}건"

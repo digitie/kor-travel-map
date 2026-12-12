@@ -21,6 +21,11 @@
   점수 상한이 0.65 밑임을 가중치에서 다시 확인하고, 아니면 전수로 돈다. 운영 feature를 읽기 전용으로 받아 대조:
   비교가 있는 16쌍(1쌍은 오른쪽 0건)의 후보 목록이 전수와 같고 비교 시간 약 3,117초 → 6.5초(WSL). DB 쓰기
   경로(큐 upsert)는 건드리지 않았다(MDB 몫).
-- 다음: 배포 뒤 n150에서 `job_ticks` 24시간 tick 수·purge 문장 시간, `consistency_dedup_refresh` 실행 시간, TourAPI
-  관광지 job 성공을 다시 잰다. common `retry_in_op`이 async op를 받게 되면 `cache_target_snapshot_gc`(하루 24회)와
+- 리뷰(#1644 적대 2인) 반영: contentid 없는 행은 이름·주소·좌표 키로 한 번만 센다(불안정한 페이지의 중복이 빠진
+  행을 가리지 않게). 상태 sensor 처리량은 tick당 run 5건(panel-only 포함) → 상태마다 시간당 약 150 run(n150 최대
+  61/시간). `docker-app.md` reconcile 대기 330초 → 최악 약 600초, live spec 주석 15초 → 120초.
+- 다음: 배포 뒤 n150에서 `job_ticks` 24시간 tick 수·purge 문장 시간을 다시 잰다 — Manager #686(12-12 n150 설치)이
+  tick 보존을 바꿔 tick당 DELETE가 3 → 2회가 됐으므로 #686 뒤 기준선과 비교한다(절감 전부를 tick 수에 돌리지 않는다).
+  `consistency_dedup_refresh` 실행 시간도 잰다. TourAPI 관광지 job은 12-02 뒤 첫 성공이라 그 사이 목록에서 빠진
+  관광지가 은퇴할 수 있다 — 배포 때 감독하에 수동 실행하고 은퇴 건수를 확인한다. common `retry_in_op`이 async op를 받게 되면 `cache_target_snapshot_gc`(하루 24회)와
   maintenance·적재 asset도 in-process로 옮긴다.

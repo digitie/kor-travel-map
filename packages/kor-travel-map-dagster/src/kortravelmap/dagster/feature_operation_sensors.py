@@ -71,13 +71,14 @@ run은 하루 수십 건이다."""
 FEATURE_OPERATION_STATUS_INTERVAL_SECONDS: Final[int] = 120
 """상태 sensor 일곱 개(queued…canceled)의 최소 간격(2026-12-12, 기본 30초 → 120초).
 
-run-status sensor는 tick마다 cursor 뒤 이벤트를 읽는다. panel-only 이벤트(operation이 아닌 Map
-run)는 같은 tick에서 계속 넘기고, DB를 건드리는 operation 이벤트는 tick당
-하나다(:func:`_evaluate_status_event`). 그래서 operation 이벤트 처리량은 상태마다 시간당 30건 —
-Map feature-load run은 하루 수십 건이고, 한꺼번에 수십 run이 뜨는 batch에서는 반영이 그만큼
-밀린다(놓치지는 않는다 — cursor가 남고 reconcile이 받친다). 대가는 operation 상태
-반영·completion 요청이 최대 2분 늦어지는 것이다. 30초일 때 일곱 sensor가 하루 약 19,400
-tick(거의 전부 건너뜀)을 공유 ``job_ticks``에 남겼다 → 약 5,000 tick."""
+run-status sensor는 tick마다 cursor 뒤 이벤트를 25건까지 읽고 그중 run 5건까지
+(``DAGSTER_RUN_STATUS_SENSOR_PROCESS_LIMIT``) 평가한다 — panel-only 이벤트(operation이 아닌 Map
+run)도 그 5건에 든다. DB를 건드리는 operation 이벤트는 그 안에서도 tick당 하나다
+(:func:`_evaluate_status_event`). 그래서 상태마다 처리량은 시간당 Map run 약 150건(5 × 30 tick),
+operation 이벤트는 30건이다. 2026-12 n150 최대는 한 시간 Map run 61건이다. batch로 그보다 많이
+뜨면 반영이 밀릴 뿐 놓치지 않는다(cursor가 남고 reconcile이 받친다). 대가는 상태 반영·completion
+요청이 최대 2분 늦어지는 것이다. 30초일 때 일곱 sensor가 하루 약 19,400 tick(거의 전부 건너뜀)을
+공유 ``job_ticks``에 남겼다 → 약 5,000 tick."""
 
 FEATURE_OPERATION_RECONCILE_PAGE_SIZE: Final[int] = 200
 """한 tick에서 각 방향으로 처리하는 최대 run 수."""

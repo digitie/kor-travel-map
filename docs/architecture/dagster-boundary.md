@@ -455,7 +455,7 @@ Map sensor 14개가 하루 약 4만 1천 tick(거의 전부 건너뜀)을 남겼
 | --- | --- | --- | --- |
 | `feature_update_request_queue_sensor` | 15초 | 120초 | 관리자·API 갱신 요청(24시간 0건). 요청 → worker run이 최대 2분 늦다 |
 | `feature_update_request_failure_sensor` | 30초(기본) | 120초 | worker run 실패(하루 몇 건). request가 `running`으로 2분 더 남을 수 있다 |
-| `feature_operation_{queued,starting,started,canceling,success,failure,canceled}_sensor` | 30초(기본) | 120초 | Map run 상태 이벤트. operation 이벤트는 tick당 하나라 상태마다 시간당 30건(하루 수십 run) |
+| `feature_operation_{queued,starting,started,canceling,success,failure,canceled}_sensor` | 30초(기본) | 120초 | Map run 상태 이벤트. tick당 run 5건(Dagster `DAGSTER_RUN_STATUS_SENSOR_PROCESS_LIMIT`, panel-only 포함) → 상태마다 시간당 약 150 run(n150 최대 61/시간), operation 이벤트는 tick당 하나라 시간당 30건 |
 | `feature_operation_reconciliation_sensor` | 30초 | 300초 | 놓친 이벤트·active root 뒷받침. 확정 지연 300초·멈춤 900초보다 촘촘할 이유가 없다 |
 | `failed_transport_state_run_sensor` | 30초(기본) | 300초 | transport 상태 job 실패(7일 65건). 알림(ERROR 로그)이 최대 5분 늦다 |
 | `mcst_job_failure_sensor`·`mcst_job_canceled_sensor` | 30초(기본) | 300초 | 월 1회 MCST job |

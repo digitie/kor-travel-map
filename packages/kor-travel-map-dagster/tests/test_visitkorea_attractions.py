@@ -223,8 +223,24 @@ async def test_a_row_without_content_id_does_not_hide_a_short_list(
         await _drain()
 
 
+async def test_a_repeated_row_without_content_id_is_counted_once(
+    fake: type[_FakeClient],
+) -> None:
+    # 불안정한 페이지 경계에서 같은 id 없는 행이 두 번 와도 빠진 진짜 행을 가리지 않는다(#1644).
+    idless = SimpleNamespace(
+        content_id="", title="제주베니스랜드", addr1="제주", map_x=126.3, map_y=33.4
+    )
+    rows = [*_rows(*(str(n) for n in range(998))), idless, idless]
+    fake.pages = {("12", 1): rows}
+    fake.totals = {"12": 1000}
+
+    expected = r"고유 998건\(contentid 없는 행 1건\)"
+    with pytest.raises(VisitKoreaAttractionSnapshotIncomplete, match=expected):
+        await _drain()
+
+
 async def test_a_list_padded_with_rows_without_content_id_fails(fake: type[_FakeClient]) -> None:
-    padding = [SimpleNamespace(content_id=" ") for _ in range(11)]
+    padding = [SimpleNamespace(content_id=" ", title=f"이름{n}") for n in range(11)]
     fake.pages = {("12", 1): [*_rows(*(str(n) for n in range(989))), *padding]}
     fake.totals = {"12": 1000}
 

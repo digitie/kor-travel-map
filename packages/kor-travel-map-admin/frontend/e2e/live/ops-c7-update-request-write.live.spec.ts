@@ -62,7 +62,7 @@ const DATASET_WIDE_SYNC_SCOPE = "dataset_wide" as const;
 const PIPELINE_REQUESTS_PATH = "/v1/ops/pipeline/requests";
 const TEST_TIMEOUT = 30 * 60 * 1000;
 const DATASET_GRID_TIMEOUT_MS = 60_000;
-/** sensor 간격은 15초다. worker pool 대기까지 넉넉히 둔다. */
+/** sensor 간격은 120초다(2026-12-12). worker pool 대기까지 넉넉히 둔다. */
 const DISPATCH_TIMEOUT_MS = 10 * 60 * 1000;
 const TERMINAL_TIMEOUT_MS = 15 * 60 * 1000;
 const DAGSTER_SETTLEMENT_TIMEOUT_MS = 2 * 60 * 1000;
