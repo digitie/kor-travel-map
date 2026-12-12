@@ -932,7 +932,10 @@ class OpsActionService:
                 if not renewed:
                     return
 
-        handler = asyncio.create_task(HANDLERS[spec.action](ctx, spec, req))
+        async def invoke() -> HandlerResult:
+            return await HANDLERS[spec.action](ctx, spec, req)
+
+        handler: asyncio.Task[HandlerResult] = asyncio.create_task(invoke())
         beat = asyncio.create_task(heartbeat())
         try:
             done, _ = await asyncio.wait(

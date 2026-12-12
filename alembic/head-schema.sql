@@ -18312,7 +18312,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -19950,6 +19950,29 @@ ALTER TABLE ops.ops_action ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: ops_alert_delivery; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_alert_delivery (
+    signature text NOT NULL,
+    run_id text NOT NULL,
+    channel text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    error_code text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    sent_at timestamp with time zone,
+    next_attempt_at timestamp with time zone,
+    CONSTRAINT ck_ops_alert_delivery_attempts CHECK ((attempts >= 0)),
+    CONSTRAINT ck_ops_alert_delivery_channel CHECK ((channel = 'telegram'::text)),
+    CONSTRAINT ck_ops_alert_delivery_error CHECK (((error_code IS NULL) OR (error_code ~ '^[A-Za-z0-9_.:-]{1,64}$'::text))),
+    CONSTRAINT ck_ops_alert_delivery_status CHECK ((status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'suppressed'::text, 'disabled'::text])))
+);
+
+
+ALTER TABLE ops.ops_alert_delivery OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: ops_bridge_run; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -20106,6 +20129,53 @@ CREATE TABLE ops.ops_event_watermark (
 ALTER TABLE ops.ops_event_watermark OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: ops_failure_occurrence; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_failure_occurrence (
+    run_id text NOT NULL,
+    signature text NOT NULL,
+    job_key text NOT NULL,
+    at timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE ops.ops_failure_occurrence OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_failure_signature; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_failure_signature (
+    signature text NOT NULL,
+    kind text NOT NULL,
+    job_key text NOT NULL,
+    components jsonb NOT NULL,
+    first_seen_at timestamp with time zone NOT NULL,
+    last_seen_at timestamp with time zone NOT NULL,
+    count_total bigint DEFAULT 1 NOT NULL,
+    last_run_id text NOT NULL,
+    sample_message text,
+    state text DEFAULT 'open'::text NOT NULL,
+    ack_by text,
+    ack_at timestamp with time zone,
+    ack_memo text,
+    mute_until timestamp with time zone,
+    last_alert_at timestamp with time zone,
+    resolved_at timestamp with time zone,
+    CONSTRAINT ck_ops_failure_signature_count CHECK ((count_total >= 1)),
+    CONSTRAINT ck_ops_failure_signature_kind CHECK ((kind = ANY (ARRAY['v1'::text, 'infra'::text, 'canceled_max_runtime'::text, 'canceled_manual'::text]))),
+    CONSTRAINT ck_ops_failure_signature_memo CHECK (((ack_memo IS NULL) OR (char_length(ack_memo) <= 500))),
+    CONSTRAINT ck_ops_failure_signature_muted CHECK (((state = 'muted'::text) = (mute_until IS NOT NULL))),
+    CONSTRAINT ck_ops_failure_signature_sample CHECK (((sample_message IS NULL) OR (char_length(sample_message) <= 300))),
+    CONSTRAINT ck_ops_failure_signature_seen CHECK ((last_seen_at >= first_seen_at)),
+    CONSTRAINT ck_ops_failure_signature_state CHECK ((state = ANY (ARRAY['open'::text, 'acked'::text, 'muted'::text, 'resolved'::text])))
+);
+
+
+ALTER TABLE ops.ops_failure_signature OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: ops_live_ticket_claim; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -20159,6 +20229,33 @@ CREATE TABLE ops.ops_request_log (
 
 
 ALTER TABLE ops.ops_request_log OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_run_summary; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_run_summary (
+    run_id text NOT NULL,
+    job_key text NOT NULL,
+    job_name text NOT NULL,
+    status text NOT NULL,
+    trigger_kind text NOT NULL,
+    trigger_name text,
+    started_at timestamp with time zone,
+    ended_at timestamp with time zone,
+    duration_ms bigint,
+    max_cpu_pct double precision,
+    max_rss_bytes bigint,
+    signature text,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_ops_run_summary_duration CHECK (((duration_ms IS NULL) OR (duration_ms >= 0))),
+    CONSTRAINT ck_ops_run_summary_rss CHECK (((max_rss_bytes IS NULL) OR (max_rss_bytes >= 0))),
+    CONSTRAINT ck_ops_run_summary_status CHECK ((status = ANY (ARRAY['SUCCESS'::text, 'FAILURE'::text, 'CANCELED'::text]))),
+    CONSTRAINT ck_ops_run_summary_trigger CHECK ((trigger_kind = ANY (ARRAY['schedule'::text, 'sensor'::text, 'action'::text, 'backfill'::text, 'reexecution'::text, 'manual'::text])))
+);
+
+
+ALTER TABLE ops.ops_run_summary OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: pipeline_cancellation_members; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
@@ -21860,6 +21957,22 @@ ALTER TABLE ONLY ops.ops_event_watermark
 
 
 --
+-- Name: ops_failure_occurrence ops_failure_occurrence_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_failure_occurrence
+    ADD CONSTRAINT ops_failure_occurrence_pkey PRIMARY KEY (run_id);
+
+
+--
+-- Name: ops_failure_signature ops_failure_signature_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_failure_signature
+    ADD CONSTRAINT ops_failure_signature_pkey PRIMARY KEY (signature);
+
+
+--
 -- Name: ops_live_ticket_claim ops_live_ticket_claim_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -21881,6 +21994,14 @@ ALTER TABLE ONLY ops.ops_log
 
 ALTER TABLE ONLY ops.ops_request_log
     ADD CONSTRAINT ops_request_log_pkey PRIMARY KEY (request_log_id);
+
+
+--
+-- Name: ops_run_summary ops_run_summary_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_run_summary
+    ADD CONSTRAINT ops_run_summary_pkey PRIMARY KEY (run_id);
 
 
 --
@@ -22185,6 +22306,14 @@ ALTER TABLE ONLY ops.offline_upload_command_executions
 
 ALTER TABLE ONLY ops.offline_uploads
     ADD CONSTRAINT pk_offline_uploads PRIMARY KEY (upload_id);
+
+
+--
+-- Name: ops_alert_delivery pk_ops_alert_delivery; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_alert_delivery
+    ADD CONSTRAINT pk_ops_alert_delivery PRIMARY KEY (signature, run_id, channel);
 
 
 --
@@ -24091,6 +24220,69 @@ CREATE INDEX idx_violations_status_seen ON ops.data_integrity_violations USING b
 --
 
 CREATE INDEX idx_violations_type_status ON ops.data_integrity_violations USING btree (violation_type, status);
+
+
+--
+-- Name: ix_ops_alert_delivery_created; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_alert_delivery_created ON ops.ops_alert_delivery USING btree (created_at);
+
+
+--
+-- Name: ix_ops_alert_delivery_retry; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_alert_delivery_retry ON ops.ops_alert_delivery USING btree (next_attempt_at) WHERE (status = ANY (ARRAY['pending'::text, 'failed'::text]));
+
+
+--
+-- Name: ix_ops_failure_occurrence_at; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_occurrence_at ON ops.ops_failure_occurrence USING btree (at);
+
+
+--
+-- Name: ix_ops_failure_occurrence_signature_at; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_occurrence_signature_at ON ops.ops_failure_occurrence USING btree (signature, at DESC);
+
+
+--
+-- Name: ix_ops_failure_signature_job; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_signature_job ON ops.ops_failure_signature USING btree (job_key);
+
+
+--
+-- Name: ix_ops_failure_signature_seen; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_signature_seen ON ops.ops_failure_signature USING btree (last_seen_at);
+
+
+--
+-- Name: ix_ops_failure_signature_state_seen; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_signature_state_seen ON ops.ops_failure_signature USING btree (state, last_seen_at DESC);
+
+
+--
+-- Name: ix_ops_run_summary_job_started; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_run_summary_job_started ON ops.ops_run_summary USING btree (job_key, started_at DESC);
+
+
+--
+-- Name: ix_ops_run_summary_recorded; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_run_summary_recorded ON ops.ops_run_summary USING btree (recorded_at);
 
 
 --
@@ -30790,6 +30982,13 @@ GRANT UPDATE(updated_at) ON TABLE ops.ops_action TO ktm_feature_runtime;
 
 
 --
+-- Name: TABLE ops_alert_delivery; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_alert_delivery TO ktm_feature_runtime;
+
+
+--
 -- Name: TABLE ops_bridge_run; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -30826,6 +31025,20 @@ GRANT SELECT ON TABLE ops.ops_event_watermark TO ktm_feature_runtime;
 
 
 --
+-- Name: TABLE ops_failure_occurrence; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_failure_occurrence TO ktm_feature_runtime;
+
+
+--
+-- Name: TABLE ops_failure_signature; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_failure_signature TO ktm_feature_runtime;
+
+
+--
 -- Name: TABLE ops_live_ticket_claim; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -30846,6 +31059,13 @@ GRANT SELECT,DELETE ON TABLE ops.ops_log TO ktm_feature_service;
 
 GRANT SELECT,INSERT ON TABLE ops.ops_request_log TO ktm_feature_runtime;
 GRANT SELECT,DELETE ON TABLE ops.ops_request_log TO ktm_feature_service;
+
+
+--
+-- Name: TABLE ops_run_summary; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_run_summary TO ktm_feature_runtime;
 
 
 --

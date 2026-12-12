@@ -47988,18 +47988,11 @@
             "description": "버튼을 누를 때 한 번 만든 UUID v4/v7(= 응답 action_id). 재시도도 같은 값.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "버튼을 누를 때 한 번 만든 UUID v4/v7(= 응답 action_id). 재시도도 같은 값.",
-              "title": "Idempotency-Key"
+              "title": "Idempotency-Key",
+              "type": "string"
             }
           },
           {

@@ -23424,9 +23424,9 @@ export interface operations {
     post_ops_action_v1_ops_actions_post: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 버튼을 누를 때 한 번 만든 UUID v4/v7(= 응답 action_id). 재시도도 같은 값. */
-                "Idempotency-Key"?: string | null;
+                "Idempotency-Key": string;
                 /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };

@@ -455,9 +455,10 @@ async def test_late_processed_failure_after_success_stays_resolved(
     bridge, dagster, telegram = make_bridge()
     base = 9_999_970_000.0
     failed, ok = str(uuid.uuid4()), str(uuid.uuid4())
+    # Dagster runsOrError는 최신 run부터 준다 — 뒤에 끝난 성공이 먼저 콜백된다.
+    dagster.add_run(ok, "SUCCESS", update=base + 60)
     dagster.add_run(failed, "FAILURE", update=base, tags={"dagster/failure_reason": "STEP_FAILURE"},
                     events=_step_failure(failed, 5))
-    dagster.add_run(ok, "SUCCESS", update=base + 60)
     await bridge.cycle()
     async with migrated_engine.connect() as conn:
         sig = (
