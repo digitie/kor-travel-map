@@ -1080,8 +1080,11 @@ def forecast_sync_plan(
     주기 전량 차례라도 그 뒤 ``full_retry``가 지나지 않았거나, 거부 뒤 아직 증분 교체가 없으면
     (``current.loaded_at``이 거부 시각 이전, ``full_max_defer`` 안) 증분 사슬을 잇는다
     (``full_backoff``) — 전량만 미루고 새 증분은 계속 들어오게 한다. 그래서 거부 뒤 전량 시도
-    사이에는 언제나 증분이 하나 이상 끼고, 전량 재시도는 ``full_retry``보다 잦지 않다. 주기 말고
-    다른 이유(cursor 없음·운영자 요청 등)의 전량은 미루지 않는다(그때는 증분을 쓸 수 없다).
+    사이에는 언제나 증분이 하나 이상 끼고, **주기** 전량 재시도는 ``full_retry``보다 잦지 않다. 주기
+    말고 다른 이유(cursor 없음·운영자 요청 등)의 전량은 미루지 않는다(그때는 증분을 쓸 수 없다).
+    ``full_backoff`` 증분을 믿을 수 없어(``_FullResyncNeeded`` — 422·epoch·digest 불일치 등) 같은
+    run에서 받는 전량도 미루지 않는다 — 믿을 수 없는 증분을 올리지 않는 것이 먼저다. 그 전량이 다시
+    거부되면 표지만 새로 쓰고, 그 원인이 이어지는 동안은 tick마다 전량을 받는다(개정 전과 같다).
     """
     if full_resync_hours <= 0:
         return ForecastSyncPlan(None, "delta_disabled")
@@ -1125,8 +1128,10 @@ class ForecastServedHealth:
     """지금 서비스 중인 예보 세대가 아직 얼마나 유효한가(2026-12-12 개정).
 
     예보 항목(위치)은 미래 ``target_at``이 하나라도 남아 있으면 유효하다 — weather W3가 지금 다시
-    낸다면 낼 위치다(``trim_forecast_group``과 같은 기준). 세대가 데이터셋 ``max_age``보다
-    오래됐으면(적재·재확인 시각 기준) 남은 시각과 상관없이 만료로 본다.
+    낸다면 낼 위치다(``trim_forecast_group``과 같은 기준). 거부 기준에는 유효 위치 **수**만 쓴다
+    (``served_valid_count`` — 지금 서비스하는 것보다 나빠지지 않는 전량은 받는다). 세대가 데이터셋
+    ``max_age``보다 오래됐는지(``stale``)는 경보에만 쓴다 — 예보 위치는 3~5일 유효하므로 12시간
+    끊긴 뒤에도 남은 위치가 기준을 지킨다(적대 리뷰 2026-12-12 P1).
     """
 
     count: int
@@ -1146,10 +1151,8 @@ class ForecastServedHealth:
 
     @property
     def valid_ratio(self) -> float:
-        """거부 기준에 곱할 유효 몫(``evaluate_shrink_guard``의 ``served_valid_ratio``)."""
-        if self.stale or self.count == 0:
-            return 0.0
-        return self.valid / self.count
+        """유효 위치 / 세대 개수(metadata용). 빈 세대는 0."""
+        return self.valid / self.count if self.count else 0.0
 
     def coverage_low(self, guard: ShrinkGuard) -> bool:
         """유효 항목이 거부 기준(최근 최대 × 비율·절대 하한)에 못 미친다 — 예보가 비어 간다."""
@@ -1182,11 +1185,18 @@ async def forecast_served_health(
     now: datetime,
     items: Mapping[str, bytes] | None = None,
 ) -> ForecastServedHealth | None:
-    """서비스 세대의 유효 항목 수. 값을 모델로 읽지 못하면 ``None``(몫을 모른다 — 기준을 낮추지
-    않는다). ``items``를 넘기면 다시 읽지 않는다."""
+    """서비스 세대의 유효 항목 수. 값을 모델로 읽지 못하거나 읽은 값 수가 meta ``count``와 다르면
+    ``None``(모른다 — 기준을 낮추지 않는다. 그 사이 교체돼 grace가 지난 세대를 읽으면 비어 보인다).
+    ``items``를 넘기면 다시 읽지 않는다."""
     raw = items if items is not None else await store.generation_items(
         dataset.name, served.generation
     )
+    if len(raw) != served.count:
+        _LOGGER.warning(
+            "weather %s 서비스 세대 %s 값 %d건 ≠ meta %d건 — 유효 수를 모른다.",
+            dataset.name, served.generation, len(raw), served.count,
+        )
+        return None
     valid = 0
     try:
         for value in raw.values():
@@ -1194,7 +1204,7 @@ async def forecast_served_health(
                 valid += 1
     except ValidationError:
         _LOGGER.warning(
-            "weather %s 서비스 세대 %s 값이 모델과 맞지 않아 유효 몫을 모른다.",
+            "weather %s 서비스 세대 %s 값이 모델과 맞지 않아 유효 수를 모른다.",
             dataset.name, served.generation,
         )
         return None
@@ -1210,7 +1220,11 @@ async def forecast_served_health(
 
 
 def _apply_served_health(
-    metadata: dict[str, Any], spec: "WeatherStateJobSpec", health: ForecastServedHealth | None
+    metadata: dict[str, Any],
+    spec: "WeatherStateJobSpec",
+    health: ForecastServedHealth | None,
+    *,
+    alert: bool = True,
 ) -> dict[str, Any]:
     """서비스 예보 세대의 유효성을 metadata에 싣고, 만료·바닥이면 경고 상태로 올린다.
 
@@ -1221,6 +1235,8 @@ def _apply_served_health(
     - 거부 기준(최근 최대 × 비율) 아래지만 하한 위면(``served_forecast_coverage_low``) metadata와
       오류 로그만 남긴다 — 평소 회차 크기의 출렁임(운영 단기 924~1,353곳)으로 run을 빨갛게 하지
       않는다.
+    - ``alert=False``(운영자 ``allow_shrink`` run이 교체한 새 세대)면 metadata·로그만 남긴다 —
+      운영자가 줄어든 집합을 받아들이라고 한 run을 빨갛게 하지 않는다.
     """
     if health is None:
         return metadata
@@ -1233,39 +1249,22 @@ def _apply_served_health(
             spec.dataset.name, generation, health.valid, health.count, health.age_seconds,
             health.max_age_seconds,
         )
-        metadata["stale_alert"] = True
-        metadata["served_alert_reason"] = "served_forecast_expired"
+        if alert:
+            metadata["stale_alert"] = True
+            metadata["served_alert_reason"] = "served_forecast_expired"
     elif health.valid < guard.min_count:
         _LOGGER.error(
             "weather %s 서비스 예보 유효 위치 %d곳이 절대 하한 %d곳 아래다(세대 %s).",
             spec.dataset.name, health.valid, guard.min_count, generation,
         )
-        metadata["stale_alert"] = True
-        metadata["served_alert_reason"] = "served_forecast_below_min"
+        if alert:
+            metadata["stale_alert"] = True
+            metadata["served_alert_reason"] = "served_forecast_below_min"
     elif health.coverage_low(guard):
         _LOGGER.error(
             "weather %s 서비스 예보 유효 위치 %d곳이 거부 기준(최근 최대 %d곳 × %.0f%%) 아래다.",
             spec.dataset.name, health.valid, health.recent_max, guard.min_ratio * 100,
         )
-    return metadata
-    metadata.update(health.metadata(spec.dataset.guard))
-    if health.expired:
-        _LOGGER.error(
-            "weather %s 서비스 세대 %s가 만료됐다(유효 %d/%d곳, 나이 %.0f초 > max_age %.0f초=%s).",
-            spec.dataset.name, metadata.get("served_generation") or metadata.get("generation"),
-            health.valid, health.count, health.age_seconds, health.max_age_seconds, health.stale,
-        )
-        metadata["stale_alert"] = True
-        metadata["served_alert_reason"] = "served_forecast_expired"
-    elif health.coverage_low(spec.dataset.guard):
-        _LOGGER.error(
-            "weather %s 서비스 예보 유효 위치 %d곳이 기준(최근 최대 %d곳 × %.0f%%·하한 %d곳) "
-            "아래다.",
-            spec.dataset.name, health.valid, health.recent_max,
-            spec.dataset.guard.min_ratio * 100, spec.dataset.guard.min_count,
-        )
-        metadata["stale_alert"] = True
-        metadata["served_alert_reason"] = "served_forecast_coverage_low"
     return metadata
 
 
@@ -1742,8 +1741,9 @@ async def load_weather_state(
                     )
                     full_verified = None
             if forecast and current is not None and not allow_shrink:
-                # 거부 기준을 서비스 세대의 유효 몫만큼 낮춘다 — 다 만료된 세대를 지키려고 새
-                # 전량을 거부하지 않게(2026-12-09→12-12). 신선한 세대면 몫 1이라 기준 그대로다.
+                # 비율 기준을 지금 서비스 중인 유효 위치 수까지만 요구한다 — 다 만료된 세대를
+                # 지키려고 새 전량을 거부하지 않게(2026-12-09→12-12). 유효 위치가 기준 이상이면
+                # 기준 그대로다.
                 served_health = await forecast_served_health(
                     active, spec.dataset, current, now=datetime.now(UTC)
                 )
@@ -1768,8 +1768,8 @@ async def load_weather_state(
                 members=collected.members,
                 membership_verified=full_verified,
                 clock_epoch=collected.fetch.clock_epoch,
-                served_valid_ratio=(
-                    served_health.valid_ratio if served_health is not None else None
+                served_valid_count=(
+                    served_health.valid if served_health is not None else None
                 ),
             )
             try:
@@ -1787,8 +1787,8 @@ async def load_weather_state(
             "source_rows": len(collected.fetch.rows),
             "pages": collected.fetch.pages,
             "baseline": result.baseline if result.baseline is not None else -1,
-            "effective_baseline": (
-                result.effective_baseline if result.effective_baseline is not None else -1
+            "effective_floor": (
+                result.effective_floor if result.effective_floor is not None else -1
             ),
             "source_collected_at": (
                 result.meta.source_collected_at.isoformat()
@@ -1824,14 +1824,18 @@ async def load_weather_state(
                 metadata["replaced_served_expired"] = served_health.expired
             served_health = None  # 아래는 새 세대의 유효성이다
             metadata = _apply_served_health(
-                metadata, spec, await _fresh_set_health(active, spec, result.meta.count)
+                metadata,
+                spec,
+                await _fresh_set_health(active, spec, result.meta.count),
+                alert=not allow_shrink,
             )
         return metadata
     except StateSwapRefused as exc:
         details: dict[str, Any] = {
             "baseline": exc.baseline if exc.baseline is not None else -1,
-            "effective_baseline": (
-                exc.effective_baseline if exc.effective_baseline is not None else -1
+            "effective_floor": exc.effective_floor if exc.effective_floor is not None else -1,
+            "served_valid_count_at_refusal": (
+                exc.served_valid_count if exc.served_valid_count is not None else -1
             ),
             "new_count": exc.new_count,
         }

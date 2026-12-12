@@ -780,11 +780,11 @@ async def test_unguarded_swap_neither_checks_nor_records_the_shrink_baseline(
     assert meta.sync_cursor == now.astimezone(UTC)
     assert await store.generation_items("t.unguarded", meta.generation) == {"x0": b"1"}
 
-async def test_served_valid_ratio_scales_the_baseline_and_refusal_marker_round_trips(
+async def test_served_valid_count_caps_the_floor_and_refusal_marker_round_trips(
     store: ValkeyStateStore,
 ) -> None:
-    """2026-12-12 개정: 만료돼 가는 서비스 세대의 몫만큼 기준을 낮춘다. 전량 거부 표지는 TTL
-    키다."""
+    """2026-12-12 개정: 지금 서비스 중인 유효 항목보다 나빠지지 않는 집합은 받는다. 전량 거부 표지는
+    TTL 키다."""
     from kortravelmap.infra.valkey_state import StateItem, StateSwapRefused, state_key
 
     now = datetime.now(UTC)
@@ -794,14 +794,14 @@ async def test_served_valid_ratio_scales_the_baseline_and_refusal_marker_round_t
     with pytest.raises(StateSwapRefused) as refused:
         await store.swap(
             "t.expiry", items[:4], guard=guard, source_collected_at=None, loaded_at=now,
-            served_valid_ratio=1.0,
+            served_valid_count=10,
         )
-    assert (refused.value.baseline, refused.value.effective_baseline) == (10, 10)
+    assert (refused.value.baseline, refused.value.effective_floor) == (10, 8)
     result = await store.swap(
         "t.expiry", items[:4], guard=guard, source_collected_at=None, loaded_at=now,
-        served_valid_ratio=0.0,
+        served_valid_count=4,
     )
-    assert (result.meta.count, result.baseline, result.effective_baseline) == (4, 10, 0)
+    assert (result.meta.count, result.baseline, result.effective_floor) == (4, 10, 4)
     assert await store.recent_counts("t.expiry") == [4, 10]
 
     assert await store.full_refused_at("t.expiry") is None

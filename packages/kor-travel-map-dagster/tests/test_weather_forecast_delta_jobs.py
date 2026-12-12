@@ -368,12 +368,12 @@ async def test_periodic_resync_is_a_guarded_full_pull(monkeypatch: pytest.Monkey
     )
     metadata = await _run(store)
     assert "since" not in seen[0].url.params
-    # 증분 병합은 하지 않는다 — 서비스 세대는 유효 몫(거부 기준 보정)을 재려고 한 번만 읽는다.
+    # 증분 병합은 하지 않는다 — 서비스 세대는 유효 위치 수(거부 기준 보정)를 재려고 한 번만 읽는다.
     assert store.read_generations == ["g-base"]
     (swap,) = store.swapped
     assert swap["apply_guard"] is True
     assert swap["sync_mode"] == "full"
-    assert swap["served_valid_ratio"] == 1.0  # 위치 a의 미래 시각이 남았다
+    assert swap["served_valid_count"] == 1  # 위치 a의 미래 시각이 남았다
     assert metadata["resync_reason"] == "periodic"
 
 
@@ -833,29 +833,49 @@ def test_plan_backs_off_only_the_periodic_full_after_a_refusal() -> None:
     assert requested.reason == "requested"
 
 
-def test_guard_compares_against_the_still_valid_share_of_the_served_set() -> None:
-    from kortravelmap.infra.valkey_state import effective_shrink_baseline, evaluate_shrink_guard
+def test_guard_never_takes_a_full_worse_than_the_valid_served_set() -> None:
+    from kortravelmap.infra.valkey_state import effective_shrink_floor, evaluate_shrink_guard
 
     recent = [HISTORY] * 6
-    # 신선한 서비스 세대(몫 1): 기준 그대로 — 깨진 상류의 작은 집합은 여전히 거부한다.
-    assert evaluate_shrink_guard(recent, 300, SHORT_GUARD, served_valid_ratio=1.0) is not None
-    assert evaluate_shrink_guard(recent, 390, SHORT_GUARD, served_valid_ratio=1.0) is None
-    # 서비스 세대의 절반만 유효: 기준 300곳 → 195곳 이상이면 되지만 절대 하한 250곳은 남는다.
-    assert effective_shrink_baseline(recent, 0.5) == 300
-    assert evaluate_shrink_guard(recent, 300, SHORT_GUARD, served_valid_ratio=0.5) is None
-    assert evaluate_shrink_guard(recent, 249, SHORT_GUARD, served_valid_ratio=0.5) is not None
-    # 다 만료(몫 0): 절대 하한만 — 0건·하한 미만은 여전히 거부한다.
-    assert evaluate_shrink_guard(recent, 260, SHORT_GUARD, served_valid_ratio=0.0) is None
-    assert evaluate_shrink_guard(recent, 0, SHORT_GUARD, served_valid_ratio=0.0) is not None
-    # 몫을 모르면(None) 예전 그대로다.
+    # 서비스 세대의 유효 위치가 기준(390) 이상이면 기준 그대로 — 깨진 상류의 작은 집합은 거부한다.
+    assert effective_shrink_floor(recent, SHORT_GUARD, HISTORY) == 390
+    assert evaluate_shrink_guard(recent, 300, SHORT_GUARD, served_valid_count=HISTORY) is not None
+    assert evaluate_shrink_guard(recent, 390, SHORT_GUARD, served_valid_count=HISTORY) is None
+    # 유효 위치가 300곳뿐이면 300곳 이상은 받는다(지금보다 나빠지지 않는다), 하한 250곳은 남는다.
+    assert effective_shrink_floor(recent, SHORT_GUARD, 300) == 300
+    assert evaluate_shrink_guard(recent, 300, SHORT_GUARD, served_valid_count=300) is None
+    assert evaluate_shrink_guard(recent, 299, SHORT_GUARD, served_valid_count=300) is not None
+    # 다 만료(0곳): 절대 하한만 — 0건·하한 미만은 여전히 거부한다.
+    assert effective_shrink_floor(recent, SHORT_GUARD, 0) == 250
+    assert evaluate_shrink_guard(recent, 260, SHORT_GUARD, served_valid_count=0) is None
+    assert evaluate_shrink_guard(recent, 0, SHORT_GUARD, served_valid_count=0) is not None
+    # 모르면(None) 예전 그대로다.
     assert evaluate_shrink_guard(recent, 300, SHORT_GUARD) is not None
 
 
-def _stored_at(location_id: str, published_at: datetime, target_at: datetime) -> StateItem:
+def test_review_p1_cases_are_refused() -> None:
+    """적대 리뷰 2026-12-12 P1: max_age를 넘었지만 위치가 유효한 세대 뒤의 빈 외부 전량·작은 단기
+    전량은 거부한다(n150 실측 `recent_counts`)."""
+    from kortravelmap.infra.valkey_state import evaluate_shrink_guard
+
+    external = [385, 314, 362, 369, 377, 386]
+    ext_guard = DATASET_FORECAST_EXTERNAL.guard
+    assert evaluate_shrink_guard(external, 0, ext_guard, served_valid_count=385) is not None
+    assert evaluate_shrink_guard(external, 0, ext_guard, served_valid_count=40) is not None
+    assert evaluate_shrink_guard(external, 0, ext_guard, served_valid_count=0) is not None
+    short = [924, 955, 982, 1126, 1353, 1140]
+    assert evaluate_shrink_guard(short, 260, SHORT_GUARD, served_valid_count=1013) is not None
+    # 증분이 지난 시각을 떼어 600곳(모두 유효)만 서비스 중이면 그보다 큰 전량 800곳은 받는다.
+    assert evaluate_shrink_guard(short, 800, SHORT_GUARD, served_valid_count=600) is None
+
+
+def _stored_at(
+    location_id: str, published_at: datetime, target_at: datetime, style: str = "short"
+) -> StateItem:
     state = WeatherForecastState(
         feature_id=weather_location_feature_id(location_id),
         location_id=location_id,
-        forecast_style="short",
+        forecast_style=style,
         groups=[
             WeatherForecastGroupState(
                 provider="kma",
@@ -869,9 +889,12 @@ def _stored_at(location_id: str, published_at: datetime, target_at: datetime) ->
     return StateItem(id=state.feature_id, value=state.model_dump_json())
 
 
-def _groups(count: int, published_at: datetime, prefix: str = "loc") -> list[dict[str, Any]]:
+def _groups(
+    count: int, published_at: datetime, prefix: str = "loc", style: str = "short"
+) -> list[dict[str, Any]]:
     return [
-        {**_group(f"{prefix}{index:04d}", "kma", published_at)} for index in range(count)
+        {**_group(f"{prefix}{index:04d}", "kma", published_at), "forecast_style": style}
+        for index in range(count)
     ]
 
 
@@ -897,29 +920,31 @@ def _weather(
 class _GuardedStore(_Store):
     """거부 기준(D4)을 실제 함수로 판정하고 교체하면 지금 세대를 바꾸는 가짜 저장소."""
 
-    def __init__(self, current: GenerationMeta, items: list[StateItem]) -> None:
+    def __init__(
+        self, current: GenerationMeta, items: list[StateItem], recent: list[int]
+    ) -> None:
         super().__init__(current, items)
-        self.recent = [HISTORY] * 6
+        self.recent = list(recent)
 
     async def swap(self, dataset: str, items: list[StateItem], **kwargs: Any) -> SwapResult:
         from kortravelmap.infra.valkey_state import (
             StateSwapRefused,
-            effective_shrink_baseline,
+            effective_shrink_floor,
             evaluate_shrink_guard,
         )
 
         self.swapped.append({"dataset": dataset, "items": items, **kwargs})
-        ratio = kwargs.get("served_valid_ratio")
+        served = kwargs.get("served_valid_count")
+        floor = effective_shrink_floor(self.recent, kwargs["guard"], served)
         if kwargs["apply_guard"]:
             reason = evaluate_shrink_guard(
                 self.recent, len(items), kwargs["guard"],
-                allow_shrink=kwargs["allow_shrink"], served_valid_ratio=ratio,
+                allow_shrink=kwargs["allow_shrink"], served_valid_count=served,
             )
             if reason is not None:
                 raise StateSwapRefused(
                     reason, baseline=max(self.recent), new_count=len(items),
-                    effective_baseline=effective_shrink_baseline(self.recent, ratio),
-                    served_valid_ratio=ratio,
+                    effective_floor=floor, served_valid_count=served,
                 )
             self.recent = [len(items), *self.recent][:6]
         assert self.current is not None
@@ -939,12 +964,19 @@ class _GuardedStore(_Store):
             meta=self.current,
             previous_generation="g-prev",
             baseline=max(self.recent),
-            effective_baseline=effective_shrink_baseline(self.recent, ratio),
+            effective_floor=floor,
         )
 
 
 def _served(
-    *, age: timedelta, valid: int, expired: int, full_age: timedelta | None = None
+    *,
+    age: timedelta,
+    valid: int,
+    expired: int,
+    full_age: timedelta | None = None,
+    recent: list[int] | None = None,
+    style: str = "short",
+    valid_for: timedelta = timedelta(hours=6),
 ) -> _GuardedStore:
     """나이 ``age``의 서비스 세대 — 미래 시각이 남은 위치 ``valid``곳 + 다 지난 위치 ``expired``곳.
 
@@ -952,9 +984,12 @@ def _served(
     """
     loaded = NOW - age
     full_at = NOW - (full_age if full_age is not None else max(age, timedelta(hours=25)))
-    items = [_stored_at(f"loc{i:04d}", loaded, NOW + timedelta(hours=6)) for i in range(valid)]
+    items = [
+        _stored_at(f"loc{i:04d}", loaded, NOW + valid_for, style) for i in range(valid)
+    ]
     items += [
-        _stored_at(f"old{i:04d}", loaded, NOW - timedelta(hours=1)) for i in range(expired)
+        _stored_at(f"old{i:04d}", loaded, NOW - timedelta(hours=1), style)
+        for i in range(expired)
     ]
     current = _current(
         count=len(items),
@@ -964,11 +999,20 @@ def _served(
         full_synced_at=full_at,
         member_count=len(items),
     )
-    return _GuardedStore(current, items)
+    return _GuardedStore(current, items, recent if recent is not None else [HISTORY] * 6)
 
 
-async def _short(store: _Store, **kwargs: Any) -> dict[str, Any]:
-    return await _run(store, settings=_settings(kor_travel_weather_page_size=2_000), **kwargs)
+async def _short(
+    store: _Store, dataset: Any = DATASET_FORECAST_SHORT, **kwargs: Any
+) -> dict[str, Any]:
+    return await load_weather_state(
+        _spec(dataset),
+        settings=_settings(kor_travel_weather_page_size=2_000),
+        run_id="run-d",
+        allow_shrink=kwargs.pop("allow_shrink", False),
+        store=cast(ValkeyStateStore, store),
+        **kwargs,
+    )
 
 
 async def test_slowdown_full_is_refused_while_the_served_set_is_still_valid_and_deltas_flow(
@@ -982,7 +1026,8 @@ async def test_slowdown_full_is_refused_while_the_served_set_is_still_valid_and_
 
     refused = await _short(store)
     assert refused["skipped"] == "refused"
-    assert refused["effective_baseline"] == HISTORY
+    assert refused["effective_floor"] == 390
+    assert refused["served_valid_count_at_refusal"] == HISTORY
     assert refused["served_forecast_expired"] is False
     assert len(store.marked) == 1  # 전량 재시도는 1시간 뒤(그 사이 증분 하나 이상)
     assert store.marked[0][1] == int(weather_state.FULL_REFUSED_MAX_DEFER.total_seconds())
@@ -999,25 +1044,49 @@ async def test_slowdown_full_is_refused_while_the_served_set_is_still_valid_and_
     assert store.current.full_synced_at == NOW - timedelta(hours=25)
 
 
-async def test_served_set_older_than_max_age_counts_as_expired(
+async def test_stale_but_valid_short_set_keeps_the_floor_and_alerts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """미래 시각이 남아도 max_age(단기 12시간)보다 오래 교체되지 않은 세대는 만료로 본다."""
-    _install(monkeypatch, _weather(_groups(300, W1)))
-    store = _served(age=timedelta(hours=13), valid=HISTORY, expired=0)
-    metadata = await _short(store)
-    assert metadata["count"] == 300
-    assert metadata["replaced_served_expired"] is True
-    assert store.swapped[0]["served_valid_ratio"] == 0.0
+    """적대 리뷰 P1: max_age(단기 12시간)를 넘겨 교체되지 않았지만 위치는 3일 유효한 세대(1013곳)
+    뒤의 260곳 전량은 거부한다. 묵은 세대라는 것은 경보로만 드러낸다."""
+    short = [924, 955, 982, 1126, 1353, 1140]
+    _install(monkeypatch, _weather(_groups(260, W1)))
+    store = _served(
+        age=timedelta(hours=12, minutes=30), valid=1013, expired=0, recent=short,
+        valid_for=timedelta(days=2),
+    )
+    refused = await _short(store)
+    assert refused["skipped"] == "refused"
+    assert refused["effective_floor"] == 880  # ceil(1353 × 65%), 유효 1013곳 이상
+    assert store.swapped[0]["served_valid_count"] == 1013
+    assert refused["served_forecast_expired"] is True  # max_age 초과 — 경보
+    assert refused["stale_alert"] is True
+
+
+async def test_empty_external_full_after_a_stale_but_valid_set_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """적대 리뷰 P1: 12.5시간 끊긴 뒤(위치는 5일 유효) 빈 외부 전량은 거부한다 — 외부도 절대 하한
+    200곳이 있다."""
+    external = [385, 314, 362, 369, 377, 386]
+    _install(monkeypatch, _weather([]))
+    store = _served(
+        age=timedelta(hours=12, minutes=30), valid=385, expired=0, recent=external,
+        style="external", valid_for=timedelta(days=4),
+    )
+    refused = await _short(store, DATASET_FORECAST_EXTERNAL)
+    assert refused["skipped"] == "refused"
+    assert refused["new_count"] == 0
+    assert store.current is not None
+    assert store.current.generation == "g-base"
 
 
 async def test_expired_served_set_accepts_a_shrunk_full_and_flags_low_coverage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """12-11: 서비스 세대는 59시간 묵어 다 만료됐다. 전량 300곳(옛 기준 390곳 미만, 하한 250곳
-    이상)을
-    받아들인다 — 만료된 세대를 지키는 것보다 낫다. 평소보다 적다는 것은 metadata로 남기되 절대 하한
-    위라 run을 빨갛게 하지 않는다."""
+    이상)을 받아들인다 — 만료된 세대를 지키는 것보다 낫다. 평소보다 적다는 것은 metadata로 남기되
+    절대 하한 위라 run을 빨갛게 하지 않는다."""
     _install(monkeypatch, _weather(_groups(300, W1)))
     store = _served(age=timedelta(hours=59), valid=0, expired=HISTORY)
 
@@ -1025,8 +1094,8 @@ async def test_expired_served_set_accepts_a_shrunk_full_and_flags_low_coverage(
     assert metadata["sync_mode"] == "full"
     assert metadata["count"] == 300
     (swap,) = store.swapped
-    assert swap["served_valid_ratio"] == 0.0
-    assert metadata["effective_baseline"] == 0
+    assert swap["served_valid_count"] == 0
+    assert metadata["effective_floor"] == 250
     assert metadata["replaced_served_expired"] is True
     assert metadata["served_forecast_expired"] is False  # 새 세대는 유효하다
     assert metadata["served_forecast_coverage_low"] is True  # 300 < 600 × 65%
@@ -1035,21 +1104,46 @@ async def test_expired_served_set_accepts_a_shrunk_full_and_flags_low_coverage(
     weather_state.raise_if_stale(metadata)
 
 
-async def test_partly_expired_served_set_scales_the_baseline(
+@pytest.mark.parametrize(("offered", "accepted"), [(200, False), (299, False), (320, True)])
+async def test_partly_expired_served_set_requires_no_worse_than_its_valid_part(
+    monkeypatch: pytest.MonkeyPatch, offered: int, accepted: bool
+) -> None:
+    """서비스 세대 600곳 중 300곳만 유효 — 300곳 이상이면 받는다(옛 기준 390곳 미만이라도). 하한
+    250곳·유효 300곳 미만은 거부한다."""
+    _install(monkeypatch, _weather(_groups(offered, W1)))
+    store = _served(age=timedelta(hours=6), valid=300, expired=300)
+    metadata = await _short(store)
+    assert ("skipped" not in metadata) is accepted
+    assert metadata["effective_floor"] == 300
+
+
+async def test_unreadable_or_mismatched_served_set_does_not_lower_the_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """서비스 세대가 max_age(12시간) 안이지만 절반이 만료됐다 — 기준은 600 × 50% = 300곳."""
-    _install(monkeypatch, _weather(_groups(200, W1)))
-    store = _served(age=timedelta(hours=6), valid=300, expired=300)
+    """읽은 값 수가 meta와 다르면(교체 뒤 grace가 지난 세대 등) 유효 수를 모른다 — 기준 그대로."""
+    _install(monkeypatch, _weather(_groups(300, W1)))
+    store = _served(age=timedelta(hours=59), valid=0, expired=HISTORY)
+    assert store.current is not None
+    store.current = replace(store.current, count=HISTORY + 5)
     refused = await _short(store)
-    assert refused["skipped"] == "refused"  # 200 < 하한 250
-    assert refused["effective_baseline"] == 300
+    assert refused["skipped"] == "refused"
+    assert store.swapped[0]["served_valid_count"] is None
+    assert refused["effective_floor"] == 390
 
-    _install(monkeypatch, _weather(_groups(260, W1)))
-    store = _served(age=timedelta(hours=6), valid=300, expired=300)
-    accepted = await _short(store)
-    assert accepted["count"] == 260  # 260 ≥ ceil(300 × 65%) = 195, ≥ 하한 250
-    assert accepted["effective_baseline"] == 300
+
+async def test_operator_allow_shrink_run_is_not_marked_red(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """운영자가 allow_shrink로 받아들인 작은 세대(하한 아래)는 metadata만 남기고 빨갛게 하지
+    않는다."""
+    _install(monkeypatch, _weather(_groups(100, W1)))
+    store = _served(age=timedelta(hours=1), valid=HISTORY, expired=0)
+    metadata = await _short(store, allow_shrink=True)
+    assert metadata["count"] == 100
+    assert store.swapped[0]["allow_shrink"] is True
+    assert metadata["served_valid_count"] == 100
+    assert metadata["stale_alert"] is False
+    assert "served_alert_reason" not in metadata
 
 
 async def test_zero_upstream_is_refused_and_serving_an_expired_set_is_an_alert(
