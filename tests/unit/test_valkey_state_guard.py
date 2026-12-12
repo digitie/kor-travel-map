@@ -8,6 +8,7 @@ from kortravelmap.infra.valkey_state import (
     STATE_KEY_PREFIX,
     ShrinkGuard,
     StateStoreNotConfigured,
+    effective_shrink_floor,
     evaluate_shrink_guard,
     make_valkey_client,
     state_key,
@@ -170,3 +171,26 @@ def test_schema_versions_are_per_dataset() -> None:
         assert state_schema_version(dataset) == 1, dataset
         assert state_key(dataset, "current") == f"{STATE_KEY_PREFIX}:{dataset}:current"
     assert STATE_KEY_PREFIX == "ktm:state:v1"
+
+
+def test_served_valid_count_caps_only_the_ratio_floor() -> None:
+    """2026-12-12: 지금 서비스하는 유효 항목보다 나빠지지 않는 집합은 거부하지 않는다."""
+    assert effective_shrink_floor([106, 27], INCIDENTS) == 27  # ceil(106 × 25%)
+    assert effective_shrink_floor([106, 27], INCIDENTS, 106) == 27
+    assert effective_shrink_floor([106, 27], INCIDENTS, 10) == 10
+    assert effective_shrink_floor([106], INCIDENTS, 0) == 1  # 절대 하한은 남는다
+    assert effective_shrink_floor([20_000], FUEL, 0) == 10_000
+    # 서비스 세대가 신선하면(유효 = 최근 최대) 나눠 줄어드는 집합을 여전히 막는다.
+    assert evaluate_shrink_guard([27, 106], 7, INCIDENTS, served_valid_count=106) is not None
+    # 다 만료된 세대 뒤에는 비율 기준이 사라지지만 0건은 여전히 거부한다.
+    assert evaluate_shrink_guard([106], 7, INCIDENTS, served_valid_count=0) is None
+    assert evaluate_shrink_guard([106], 0, INCIDENTS, served_valid_count=0) is not None
+    # 서비스 중인 유효 수 이상이면 받는다, 미만이면 거부한다.
+    assert evaluate_shrink_guard([106], 20, INCIDENTS, served_valid_count=20) is None
+    reason = evaluate_shrink_guard([106], 19, INCIDENTS, served_valid_count=20)
+    assert reason is not None
+    assert "서비스 세대 유효 20건" in reason
+    # 0건 허용은 최근 최대(줄이지 않은 값)로 판정한다.
+    declared = ShrinkGuard(min_ratio=0.8, baseline_min=50, allow_empty_below_baseline=True)
+    assert evaluate_shrink_guard([385], 0, declared, served_valid_count=0) is not None
+    assert evaluate_shrink_guard([40], 0, declared, served_valid_count=40) is None

@@ -80,3 +80,65 @@ async def test_wrapper_wraps_the_transport_with_target_and_operation() -> None:
         response = await client.get("http://geo/v2/reverse")
     assert response.status_code == 204
     assert wrapped == [("kor-travel-geo", outbound_http.path_operation)]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("url", "operation"),
+    [
+        (
+            "https://apis.data.go.kr/B551011/KorService2/searchFestival2?serviceKey=s3cret",
+            "{id}/KorService2/searchFestival2",
+        ),
+        ("https://www.data.go.kr/data/15013111/standard.do", "data/{id}/standard.do"),
+        (
+            "https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId=FILE_000000003681543",
+            "cmm/cmm/fileDownload.do",
+        ),
+        ("https://www.knps.or.kr/files/FILE_000000003681543", "files/{id}"),
+        ("https://x/place/%EA%B0%80%EB%82%98", "place/{id}"),
+        ("https://x/", None),
+    ],
+)
+def test_provider_path_operation_keeps_operation_names_hides_codes(
+    url: str, operation: str | None
+) -> None:
+    assert outbound_http.provider_path_operation(httpx.Request("GET", url)) == operation
+
+
+@pytest.mark.unit
+async def test_provider_transport_is_none_without_a_wrapper() -> None:
+    assert outbound_http.outbound_provider_transport("datagokr") is None
+    await outbound_http.aclose_outbound_transport(None)  # None은 닫을 것이 없다
+
+
+@pytest.mark.unit
+async def test_provider_transport_wraps_a_plain_transport_and_closes_it() -> None:
+    seen: list[tuple[httpx.AsyncBaseTransport, str, Any]] = []
+
+    class _Wrapped(httpx.AsyncBaseTransport):
+        def __init__(self, inner: httpx.AsyncBaseTransport) -> None:
+            self.inner = inner
+            self.closed = False
+
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            raise AssertionError("not called")
+
+        async def aclose(self) -> None:
+            self.closed = True
+            await self.inner.aclose()
+
+    def wrap(inner: httpx.AsyncBaseTransport, target: str, op: Any) -> httpx.AsyncBaseTransport:
+        seen.append((inner, target, op))
+        return _Wrapped(inner)
+
+    outbound_http.install_outbound_transport_wrapper(wrap)
+    transport = outbound_http.outbound_provider_transport(outbound_http.KHOA_CALL_TARGET)
+
+    assert isinstance(transport, _Wrapped)
+    (inner, target, op), = seen
+    assert isinstance(inner, httpx.AsyncHTTPTransport)
+    assert target == "khoa"
+    assert op is outbound_http.provider_path_operation
+    await outbound_http.aclose_outbound_transport(transport)
+    assert transport.closed

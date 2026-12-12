@@ -28,15 +28,26 @@ if TYPE_CHECKING:
 __all__ = [
     "CONCIERGE_CALL_TARGET",
     "DAGSTER_CALL_TARGET",
+    "DATAGOKR_CALL_TARGET",
     "GEO_CALL_TARGET",
+    "KHOA_CALL_TARGET",
+    "KNPS_CALL_TARGET",
+    "KRFOREST_CALL_TARGET",
+    "KRHERITAGE_CALL_TARGET",
+    "MCST_CALL_TARGET",
+    "MOIS_CALL_TARGET",
     "OperationOf",
     "TRANSPORT_CALL_TARGET",
+    "VISITKOREA_CALL_TARGET",
     "WEATHER_CALL_TARGET",
     "TransportWrapper",
+    "aclose_outbound_transport",
     "install_outbound_transport_wrapper",
     "outbound_async_client",
+    "outbound_provider_transport",
     "graphql_operation",
     "path_operation",
+    "provider_path_operation",
     "wrap_outbound_transport",
 ]
 
@@ -52,6 +63,17 @@ TRANSPORT_CALL_TARGET: Final[str] = "kor-travel-transport"
 WEATHER_CALL_TARGET: Final[str] = "kor-travel-weather"
 CONCIERGE_CALL_TARGET: Final[str] = "kor-travel-concierge"
 DAGSTER_CALL_TARGET: Final[str] = "dagster"
+
+#: provider 라이브러리(``python-*-api``) 호출 로그 ``target`` — 라이브러리(import 이름) 하나에
+#: 하나. 원천 host는 기록의 ``url``(``ops.redaction``으로 query를 가린 뒤)에 남는다.
+DATAGOKR_CALL_TARGET: Final[str] = "datagokr"
+KHOA_CALL_TARGET: Final[str] = "khoa"
+KNPS_CALL_TARGET: Final[str] = "knps"
+KRFOREST_CALL_TARGET: Final[str] = "krforest"
+KRHERITAGE_CALL_TARGET: Final[str] = "krheritage"
+MCST_CALL_TARGET: Final[str] = "mcst"
+MOIS_CALL_TARGET: Final[str] = "mois"
+VISITKOREA_CALL_TARGET: Final[str] = "visitkorea"
 
 _wrapper: TransportWrapper | None = None
 
@@ -107,6 +129,28 @@ def path_operation(request: httpx.Request) -> str | None:
     return normalized[:_MAX_OPERATION_LENGTH]
 
 
+def _looks_like_provider_identifier(segment: str) -> bool:
+    """공공 API 경로용 — 숫자가 섞인 operation 이름(``KorService2``·``searchFestival2``)은 남기고
+    기관 코드·파일 번호처럼 숫자가 과반인 조각(``B551011``·``15013111``·``FILE_0000…``)만 가린다."""
+    if "%" in segment or not segment.isascii() or segment.isdigit() or _UUID_SEGMENT.match(segment):
+        return True
+    digits = sum(ch.isdigit() for ch in segment)
+    return len(segment) >= 6 and digits * 2 > len(segment)
+
+
+def provider_path_operation(request: httpx.Request) -> str | None:
+    """provider 라이브러리 호출의 operation 이름 — :func:`path_operation`과 같되 식별자 판정이
+    공공 API 경로에 맞다(``/B551011/KorService2/searchFestival2`` →
+    ``{id}/KorService2/searchFestival2``). query(서비스키 포함)는 보지 않는다."""
+    segments = [segment for segment in request.url.path.split("/") if segment]
+    if not segments:
+        return None
+    normalized = "/".join(
+        "{id}" if _looks_like_provider_identifier(s) else s for s in segments
+    )
+    return normalized[:_MAX_OPERATION_LENGTH]
+
+
 def graphql_operation(request: httpx.Request) -> str | None:
     """GraphQL 요청 본문 앞부분의 operation 이름(``query RunsQuery(...)`` → ``RunsQuery``).
 
@@ -153,3 +197,47 @@ def outbound_async_client(
             else httpx.AsyncHTTPTransport()
         )
     return httpx.AsyncClient(transport=wrapper(inner, target, operation_of), **kwargs)
+
+
+def outbound_provider_transport(
+    target: str,
+    *,
+    operation_of: OperationOf | None = provider_path_operation,
+) -> httpx.AsyncBaseTransport | None:
+    """provider 라이브러리 public client의 ``http_transport=``에 넘길 호출 로그 transport.
+
+    provider 라이브러리(python-datagokr·khoa·visitkorea·knps·krforest·krheritage·mois·mcst-api)는
+    httpx client를 스스로 만든다. 그 client를 감쌀 수 없으므로 라이브러리가 받는
+    ``http_transport``(``httpx.AsyncBaseTransport``)를 감싸 넘긴다 — 라이브러리는 자기 header·
+    timeout·redirect 설정을 그대로 쓰고 네트워크 층만 이 transport를 지난다(ADR-006: adapter가
+    아니라 public client 생성 인자다).
+
+    - 래퍼가 주입되지 않았으면(CLI·단위 시험) ``None`` — 라이브러리 기본 client 그대로다.
+    - 래퍼가 있으면 ``AsyncHTTPTransport(retries=0)``를 감싼다. 라이브러리들의 기본 transport와
+      같은 설정이다(visitkorea가 명시하던 ``retries=0``이 httpx 기본값이기도 하다). 재시도는
+      라이브러리와 Map 경계(`upstream_retry`)가 진다.
+    - **소유권은 호출자(Map)에 있다** — 라이브러리는 주입된 transport를 닫지 않는다(borrowed).
+      client를 닫은 뒤 :func:`aclose_outbound_transport`로 닫는다.
+    - transport를 주입하면 httpx는 ``HTTP(S)_PROXY`` 환경변수를 보지 않는다. Map 배포는 환경
+      proxy를 쓰지 않는다.
+
+    기록의 한계(common ``AsyncCallLogTransport`` 동작):
+
+    - 가림은 query·userinfo만이다(``ops.redaction``). **키를 URL 경로에 싣는 원천**(예: 서울
+      열린데이터 ``/<KEY>/json/...``)은 이 transport로 보내지 않는다 — 경로가 ``url``·``operation``에
+      그대로 남는다. 지금 라이브러리 8개는 모두 ``serviceKey``/``ServiceKey`` query로만 싣는다.
+    - 기록은 응답 header를 받은 시점에 남는다. 본문 스트리밍 중 끊긴 대용량 다운로드는
+      ``status=200``으로 남고, ``asyncio.wait_for`` 취소(``CancelledError``)는 기록되지 않는다.
+    """
+    wrapper = _wrapper
+    if wrapper is None:
+        return None
+    import httpx
+
+    return wrapper(httpx.AsyncHTTPTransport(retries=0), target, operation_of)
+
+
+async def aclose_outbound_transport(transport: httpx.AsyncBaseTransport | None) -> None:
+    """provider transport를 닫는다(``None``이면 아무것도 하지 않는다)."""
+    if transport is not None:
+        await transport.aclose()

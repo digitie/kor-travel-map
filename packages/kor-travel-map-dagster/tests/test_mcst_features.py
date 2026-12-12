@@ -293,7 +293,9 @@ class _FakeFileDataClient:
     instances: list[_FakeFileDataClient] = []
     rows_per_dataset: int = 2
 
-    def __init__(self) -> None:
+    def __init__(self, *, http_transport: Any = None) -> None:
+        # 호출 로그 래퍼가 없는 시험 프로세스에서는 라이브러리 기본 client(None)다.
+        assert http_transport is None
         self.closed = False
         self.calls: list[str] = []
         _FakeFileDataClient.instances.append(self)

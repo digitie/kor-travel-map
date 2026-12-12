@@ -87,7 +87,8 @@ _GPX_FAILS: set[str] = set()
 _GPX_SLOW: set[str] = set()
 
 
-async def _fetch_gpx(url: str) -> Any:
+async def _fetch_gpx(url: str, *, http_transport: Any = None) -> Any:
+    assert http_transport is None  # 호출 로그 래퍼가 없으면 라이브러리 기본 client
     if url in _GPX_SLOW:
         await asyncio.sleep(5)
     if url in _GPX_FAILS:
