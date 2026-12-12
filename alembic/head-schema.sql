@@ -12349,58 +12349,6 @@ $$;
 ALTER PROCEDURE ops.append_provider_feature_attempt_event_command(IN p_dagster_run_id text, IN p_provider_dataset_id bigint, IN p_sync_scope text, IN p_operation_key text, IN p_attempt_number integer, IN p_outcome text, IN p_error jsonb, OUT o_event_id uuid, OUT o_job_id uuid, OUT o_import_job_dataset_id uuid, OUT o_stage text, OUT o_level text, OUT o_code text, OUT o_message text, OUT o_payload jsonb, OUT o_occurred_at timestamp with time zone) OWNER TO ktm_curation_command_owner;
 
 --
--- Name: apply_ops_live_topic_pending(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-CREATE FUNCTION ops.apply_ops_live_topic_pending() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-        DECLARE
-          v_txid bigint := pg_current_xact_id()::text::bigint;
-          v_topic text;
-        BEGIN
-          IF NOT NEW.ready THEN
-            -- 한 번만 줄 맨 뒤로 보낸다. deferred 발화는 사건 순서라, 표식이 쓰기 중간에
-            -- 생겼으면 그 뒤에 쌓인 다른 deferred 검사(쓰기 행 수만큼)가 표식 적용 **뒤에**
-            -- 돌며 topic 행을 그만큼 더 쥐게 한다. 다시 넣은 표식의 사건은 그 검사들 뒤에 온다.
-            DELETE FROM ops.ops_live_topic_pending AS pending
-             WHERE pending.txid = NEW.txid
-               AND pending.topic = NEW.topic
-               AND NOT pending.ready;
-            IF FOUND THEN
-              INSERT INTO ops.ops_live_topic_pending (txid, topic, ready)
-              VALUES (NEW.txid, NEW.topic, true)
-              ON CONFLICT (txid, topic) DO NOTHING;
-            END IF;
-            RETURN NULL;
-          END IF;
-          -- 이 transaction의 표식을 topic 이름 순서로 한꺼번에 적용한다. 순서가 고정이라
-          -- commit 단계의 증가끼리 교착하지 않는다. 첫 적용이 전부 처리하고 지우므로 같은
-          -- transaction의 나머지 발화는 할 일이 없다.
-          FOR v_topic IN
-            SELECT pending.topic
-              FROM ops.ops_live_topic_pending AS pending
-             WHERE pending.txid = v_txid
-             ORDER BY pending.topic COLLATE "C"
-          LOOP
-            INSERT INTO ops.ops_live_topic_revisions AS live_revision (
-              topic, revision, updated_at
-            )
-            VALUES (v_topic, 1, clock_timestamp())
-            ON CONFLICT (topic) DO UPDATE
-            SET revision = live_revision.revision + 1,
-                updated_at = clock_timestamp();
-          END LOOP;
-          DELETE FROM ops.ops_live_topic_pending AS pending
-           WHERE pending.txid = v_txid;
-          RETURN NULL;
-        END;
-        $$;
-
-
-ALTER FUNCTION ops.apply_ops_live_topic_pending() OWNER TO ktm_feature_schema_owner;
-
---
 -- Name: assert_feature_update_job_pair(uuid); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -12518,29 +12466,6 @@ CREATE FUNCTION ops.bump_import_job_event_clock() RETURNS trigger
 ALTER FUNCTION ops.bump_import_job_event_clock() OWNER TO ktm_feature_schema_owner;
 
 --
--- Name: bump_ops_live_topic_revision(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-CREATE FUNCTION ops.bump_ops_live_topic_revision() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-        BEGIN
-          IF TG_NARGS <> 1 OR btrim(TG_ARGV[0]) = '' THEN
-            RAISE EXCEPTION 'ops live revision trigger requires one topic argument';
-          END IF;
-          -- topic 행은 commit 직전에 올린다(trg_ops_live_topic_pending_apply). 여기서 행을
-          -- 올리면 이 transaction이 끝날 때까지 그 topic의 다른 writer가 모두 기다린다.
-          INSERT INTO ops.ops_live_topic_pending (txid, topic)
-          VALUES (pg_current_xact_id()::text::bigint, TG_ARGV[0])
-          ON CONFLICT (txid, topic) DO NOTHING;
-          RETURN NULL;
-        END;
-        $$;
-
-
-ALTER FUNCTION ops.bump_ops_live_topic_revision() OWNER TO ktm_feature_schema_owner;
-
---
 -- Name: check_feature_operation_parent(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -12587,6 +12512,220 @@ $$;
 
 
 ALTER FUNCTION ops.curation_import_manual_feature_children_append_only() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: emit_event(text, text, text, jsonb, text, text); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.emit_event(p_topic text, p_key text, p_kind text, p_data jsonb, p_dedupe_key text DEFAULT NULL::text, p_data_ref text DEFAULT NULL::text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  v_txid bigint := pg_catalog.pg_current_xact_id()::text::bigint;
+  v_bytes integer;
+  v_data jsonb := p_data;
+BEGIN
+  IF p_topic IS NULL OR p_key IS NULL OR p_kind IS NULL OR p_data IS NULL THEN
+    RAISE EXCEPTION 'emit_event: topic·key·kind·data는 null일 수 없습니다'
+      USING ERRCODE = 'null_value_not_allowed';
+  END IF;
+  v_bytes := pg_catalog.octet_length(p_data::text);
+  IF v_bytes > 65536 THEN
+    v_data := pg_catalog.jsonb_build_object('truncated', true, 'bytes', v_bytes);
+  END IF;
+  INSERT INTO ops.ops_event_pending (txid, topic, key, kind, data, data_ref, dedupe_key)
+  VALUES (v_txid, p_topic, p_key, p_kind, v_data, p_data_ref, p_dedupe_key);
+  INSERT INTO ops.ops_event_txmark (txid) VALUES (v_txid) ON CONFLICT (txid) DO NOTHING;
+END
+$$;
+
+
+ALTER FUNCTION ops.emit_event(p_topic text, p_key text, p_kind text, p_data jsonb, p_dedupe_key text, p_data_ref text) OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: emit_feature_update_request_live_event(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.emit_feature_update_request_live_event() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  job ops.import_jobs%ROWTYPE;
+BEGIN
+  PERFORM ops.emit_ops_live_event_once(
+    'x.map.feature_update_request', NEW.request_id::text,
+    CASE TG_OP WHEN 'INSERT' THEN 'created' ELSE 'changed' END,
+    pg_catalog.jsonb_build_object('request_id', NEW.request_id, 'job_id', NEW.job_id));
+  IF TG_OP = 'INSERT' THEN
+    -- 짝 job은 이 요청 행보다 먼저 INSERT돼 그 'created' 이벤트에는 request_id가 없다. 요청이 생긴
+    -- 시점에 job 이벤트를 request_id와 함께 다시 내 filter request_id=<id> 구독이 놓치지 않게 한다.
+    SELECT * INTO job FROM ops.import_jobs WHERE job_id = NEW.job_id;
+    IF FOUND THEN
+      PERFORM ops.emit_ops_live_event_once(
+        'x.map.import_job', job.job_id::text, 'changed',
+        ops.import_job_live_data(job, NEW.request_id));
+    END IF;
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+
+ALTER FUNCTION ops.emit_feature_update_request_live_event() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: emit_import_job_event_live_event(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.emit_import_job_event_live_event() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  PERFORM ops.emit_ops_live_event_once(
+    'x.map.import_job_event', NEW.job_id::text,
+    CASE TG_OP WHEN 'INSERT' THEN 'appended' ELSE 'changed' END,
+    pg_catalog.jsonb_build_object('job_id', NEW.job_id));
+  RETURN NULL;
+END
+$$;
+
+
+ALTER FUNCTION ops.emit_import_job_event_live_event() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: emit_import_job_live_event(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.emit_import_job_live_event() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  r ops.import_jobs%ROWTYPE;
+  v_request uuid;
+  v_kind text := CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'DELETE' THEN 'deleted'
+                 ELSE 'changed' END;
+  v_old_run text;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    r := OLD;
+  ELSE
+    r := NEW;
+  END IF;
+  IF r.kind = 'c6c_cancel_probe' THEN
+    -- C6c cancel-probe fixture는 운영 화면 어디에도 보이지 않는다(옛 live projection과 같은 제외).
+    RETURN NULL;
+  END IF;
+  IF r.kind = 'feature_update_request' THEN
+    SELECT request.request_id INTO v_request
+      FROM ops.feature_update_requests AS request
+     WHERE request.job_id = r.job_id;
+  END IF;
+  PERFORM ops.emit_ops_live_event_once(
+    'x.map.import_job', r.job_id::text, v_kind,
+    ops.import_job_live_data(r, v_request));
+  IF TG_OP = 'UPDATE' THEN
+    -- run 연결이 바뀌면 옛 run을 구독하던 화면(filter dagster_run_id=<옛 run>)도 알아야 한다.
+    v_old_run := COALESCE(
+      OLD.dagster_run_id,
+      NULLIF(COALESCE(OLD.payload ->> 'dagster_run_id', OLD.payload ->> 'run_id'), ''));
+    IF v_old_run IS NOT NULL
+       AND v_old_run IS DISTINCT FROM (ops.import_job_live_data(r, v_request) ->> 'dagster_run_id')
+    THEN
+      PERFORM ops.emit_ops_live_event_once(
+        'x.map.import_job', r.job_id::text, 'unlinked',
+        ops.import_job_live_data(r, v_request)
+          || pg_catalog.jsonb_build_object('dagster_run_id', v_old_run));
+    END IF;
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+
+ALTER FUNCTION ops.emit_import_job_live_event() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: emit_offline_upload_live_event(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.emit_offline_upload_live_event() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  r ops.offline_uploads%ROWTYPE;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    r := OLD;
+  ELSE
+    r := NEW;
+  END IF;
+  PERFORM ops.emit_ops_live_event_once(
+    'x.map.offline_upload', r.upload_id::text,
+    CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'DELETE' THEN 'deleted' ELSE 'changed' END,
+    pg_catalog.jsonb_build_object(
+      'upload_id', r.upload_id,
+      'provider_dataset_id', r.provider_dataset_id,
+      'status', r.status,
+      'validation_job_id', r.validation_job_id,
+      'load_job_id', r.load_job_id));
+  RETURN NULL;
+END
+$$;
+
+
+ALTER FUNCTION ops.emit_offline_upload_live_event() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: emit_ops_live_event_once(text, text, text, jsonb); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.emit_ops_live_event_once(p_topic text, p_key text, p_kind text, p_data jsonb) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  -- GUC 이름의 각 부분은 영문자로 시작해야 한다: x.map.import_job → ktm_live.x_map_import_job.
+  v_guc text := 'ktm_live.' || pg_catalog.translate(p_topic, '.', '_');
+  v_mark text := pg_catalog.pg_current_xact_id()::text || ':'
+                 || pg_catalog.md5(p_key || pg_catalog.chr(31) || p_data::text);
+BEGIN
+  IF pg_catalog.current_setting(v_guc, true) IS NOT DISTINCT FROM v_mark THEN
+    RETURN;
+  END IF;
+  PERFORM ops.emit_event(p_topic, p_key, p_kind, p_data);
+  -- transaction-local: savepoint rollback은 위 pending 행과 이 표식을 함께 되돌린다.
+  PERFORM pg_catalog.set_config(v_guc, v_mark, true);
+END
+$$;
+
+
+ALTER FUNCTION ops.emit_ops_live_event_once(p_topic text, p_key text, p_kind text, p_data jsonb) OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: emit_ops_live_topic_event(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.emit_ops_live_topic_event() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+BEGIN
+  IF TG_NARGS <> 1 OR TG_ARGV[0] !~ '^[a-z_]{1,40}$' THEN
+    RAISE EXCEPTION 'ops live topic trigger requires one topic argument';
+  END IF;
+  PERFORM ops.emit_ops_live_event_once(
+    'x.map.' || TG_ARGV[0], TG_ARGV[0], 'changed', '{}'::jsonb);
+  RETURN NULL;
+END
+$_$;
+
+
+ALTER FUNCTION ops.emit_ops_live_topic_event() OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: enforce_backup_command_execution_transition(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
@@ -13146,6 +13285,85 @@ CREATE FUNCTION ops.guard_import_job_event_clock_slot_mutation() RETURNS trigger
 
 ALTER FUNCTION ops.guard_import_job_event_clock_slot_mutation() OWNER TO ktm_feature_schema_owner;
 
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: import_jobs; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.import_jobs (
+    job_id uuid DEFAULT x_extension.gen_random_uuid() NOT NULL,
+    kind text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    progress integer DEFAULT 0 NOT NULL,
+    current_stage text,
+    source_checksum text,
+    error_message text,
+    started_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    heartbeat_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    load_batch_id uuid,
+    parent_job_id uuid,
+    queue_sequence bigint NOT NULL,
+    dagster_run_id text,
+    cancellation_id uuid,
+    cancellation_requested_at timestamp with time zone,
+    cancellation_requested_by text,
+    cancellation_reason text,
+    trigger_kind text,
+    operation_key text,
+    dagster_run_status text,
+    quarantined_at timestamp with time zone,
+    quarantine_reason text,
+    dispatch_requested_at timestamp with time zone,
+    root_id uuid NOT NULL,
+    root_kind text NOT NULL,
+    dataset_membership_mode text DEFAULT 'root'::text NOT NULL,
+    CONSTRAINT ck_import_jobs_ck_import_jobs_cancellation_marker CHECK ((((cancellation_id IS NULL) AND (cancellation_requested_at IS NULL) AND (cancellation_requested_by IS NULL) AND (cancellation_reason IS NULL)) OR ((cancellation_id IS NOT NULL) AND (cancellation_requested_at IS NOT NULL) AND (cancellation_requested_by IS NOT NULL)))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_dagster_run_status CHECK (((dagster_run_status IS NULL) OR ((kind = 'provider_feature_load_run'::text) AND (dagster_run_status = ANY (ARRAY['QUEUED'::text, 'NOT_STARTED'::text, 'MANAGED'::text, 'STARTING'::text, 'STARTED'::text, 'CANCELING'::text, 'SUCCESS'::text, 'FAILURE'::text, 'CANCELED'::text]))))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_feature_engine_timeline CHECK (((kind <> ALL (ARRAY['provider_feature_load_run'::text, 'provider_feature_load'::text])) OR (((started_at IS NULL) OR (created_at <= started_at)) AND ((finished_at IS NULL) OR (created_at <= finished_at)) AND ((started_at IS NULL) OR (finished_at IS NULL) OR (started_at <= finished_at))))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_progress CHECK (((progress >= 0) AND (progress <= 100))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_registry_version_owner CHECK (((operation_key IS NULL) OR (kind = 'provider_feature_load_run'::text))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_root_kind CHECK ((root_kind = ANY (ARRAY['import_job'::text, 'update_request'::text]))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_state CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_trigger_kind CHECK (((trigger_kind IS NULL) OR (trigger_kind = ANY (ARRAY['schedule'::text, 'manual'::text, 'sensor'::text, 'update_request'::text, 'backfill'::text, 'system'::text])))),
+    CONSTRAINT ck_import_jobs_dispatch_requested_at CHECK (((dispatch_requested_at IS NULL) OR (kind = 'feature_update_request'::text))),
+    CONSTRAINT ck_import_jobs_membership_mode CHECK ((dataset_membership_mode = ANY (ARRAY['root'::text, 'single'::text, 'multiple'::text]))),
+    CONSTRAINT ck_import_jobs_operation_key_shape CHECK ((((kind = 'provider_feature_load_run'::text) AND (operation_key IS NOT NULL) AND (operation_key = btrim(operation_key)) AND (operation_key <> ''::text)) OR ((kind <> 'provider_feature_load_run'::text) AND (operation_key IS NULL)))),
+    CONSTRAINT ck_import_jobs_quarantine_shape CHECK ((((quarantined_at IS NULL) AND (quarantine_reason IS NULL)) OR ((quarantined_at IS NOT NULL) AND (quarantine_reason = 'unlinked_feature_update_component'::text)))),
+    CONSTRAINT ck_import_jobs_update_request_shape CHECK (((kind <> 'feature_update_request'::text) OR (quarantined_at IS NOT NULL) OR ((parent_job_id IS NULL) AND (load_batch_id IS NULL) AND (trigger_kind = 'update_request'::text) AND (operation_key IS NULL) AND (dagster_run_status IS NULL) AND (payload = '{}'::jsonb) AND ((dagster_run_id IS NULL) OR ((dagster_run_id = btrim(dagster_run_id)) AND (dagster_run_id <> ''::text))) AND ((status <> 'queued'::text) OR (dagster_run_id IS NULL)) AND ((status <> 'running'::text) OR (dagster_run_id IS NOT NULL)))))
+);
+
+
+ALTER TABLE ops.import_jobs OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: import_job_live_data(ops.import_jobs, uuid); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT pg_catalog.jsonb_build_object(
+    'job_id', r.job_id,
+    'job_kind', r.kind,
+    'status', r.status,
+    'dagster_run_id', COALESCE(
+      r.dagster_run_id,
+      NULLIF(COALESCE(r.payload ->> 'dagster_run_id', r.payload ->> 'run_id'), '')),
+    'root_id', r.root_id,
+    'parent_job_id', r.parent_job_id,
+    'request_id', p_request)
+$$;
+
+
+ALTER FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) OWNER TO ktm_feature_schema_owner;
+
 --
 -- Name: is_valid_feature_update_filter_array(text[], integer); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
 --
@@ -13699,6 +13917,167 @@ $$;
 
 
 ALTER FUNCTION ops.mark_snapshot_material_orphaned() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_action_guard(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.ops_action_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    -- 첫 시도의 진행 중 거절만(lease 안 — 만료된 시도는 효과가 있었을 수 있다)
+    IF OLD.state = 'in_progress' AND OLD.attempt = 1 AND OLD.lease_until >= pg_catalog.now() THEN
+      RETURN OLD;
+    END IF;
+    IF OLD.state = 'done' AND ((pg_catalog.pg_has_role(current_user, 'ktm_feature_service', 'MEMBER')) OR pg_catalog.pg_has_role(
+         current_user, (SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid = TG_RELID),
+         'MEMBER')) THEN
+      RETURN OLD;  -- 보존 삭제(purge_older_than)는 정비 역할만
+    END IF;
+    RAISE EXCEPTION 'ops_action: 완료된 감사 행은 지울 수 없다'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- 같은 시도 안의 전이(renew·완료·lease 만료 확정·같은 시도의 늦은 확정): 시도·토큰 고정
+  IF NEW.attempt = OLD.attempt AND NEW.attempt_token IS NOT DISTINCT FROM OLD.attempt_token
+     AND ((OLD.state = 'in_progress' AND NEW.state = 'done')
+          OR (OLD.state = 'in_progress' AND NEW.state = 'in_progress'
+              AND OLD.lease_until >= pg_catalog.now())  -- 만료된 lease는 되살리지 않는다
+          OR (OLD.state = 'done' AND OLD.result = 'unknown' AND NEW.state = 'done')) THEN
+    RETURN NEW;
+  END IF;
+  -- recover: unknown → 새 시도(시도 +1, 새 토큰)
+  IF OLD.state = 'done' AND OLD.result = 'unknown' AND NEW.state = 'in_progress'
+     AND NEW.attempt = OLD.attempt + 1
+     AND NEW.attempt_token IS DISTINCT FROM OLD.attempt_token THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'ops_action: 허용되지 않는 상태 전이 % → %', OLD.state, NEW.state
+    USING ERRCODE = 'insufficient_privilege';
+END
+$$;
+
+
+ALTER FUNCTION ops.ops_action_guard() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_event_advance_watermark(interval); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.ops_event_advance_watermark(p_keep interval) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  v_w bigint;
+  v_now bigint;
+BEGIN
+  -- 보존 하한 1시간: runtime 역할이 음수·0 보존으로 원장 전체를 지우지 못하게 한다.
+  SELECT pg_catalog.max(seq) INTO v_w FROM ops.ops_event
+  WHERE created_at < pg_catalog.now() - GREATEST(p_keep, interval '1 hour');
+  UPDATE ops.ops_event_watermark
+     SET purged_through = GREATEST(purged_through, COALESCE(v_w, 0))
+   WHERE id = 1
+  RETURNING purged_through INTO v_now;
+  RETURN v_now;
+END
+$$;
+
+
+ALTER FUNCTION ops.ops_event_advance_watermark(p_keep interval) OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_event_apply(); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.ops_event_apply() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  v_constraint text;
+  r record;
+BEGIN
+  -- 두 번 자신을 deferred 줄 맨 뒤로 미룬다: 한 번만 미루는 다른 deferred trigger가 먼저 끝난다.
+  IF NEW.requeue_count < 2 THEN
+    UPDATE ops.ops_event_txmark SET requeue_count = requeue_count + 1 WHERE txid = NEW.txid;
+    RETURN NULL;
+  END IF;
+  PERFORM pg_catalog.set_config('lock_timeout', '30s', true);
+  PERFORM pg_catalog.set_config('synchronous_commit', 'on', true);
+  PERFORM pg_catalog.pg_advisory_xact_lock(1263816012, 1);
+  IF pg_catalog.current_setting('transaction_isolation') = 'read committed' THEN
+    INSERT INTO ops.ops_event (seq, topic, key, kind, data, data_ref, dedupe_key, created_at)
+    SELECT pg_catalog.nextval('ops.ops_event_seq'), q.topic, q.key, q.kind, q.data, q.data_ref,
+           q.dedupe_key, pg_catalog.clock_timestamp()
+    FROM (SELECT p.topic, p.key, p.kind, p.data, p.data_ref, p.dedupe_key
+          FROM ops.ops_event_pending p WHERE p.txid = NEW.txid ORDER BY p.ord) q
+    ON CONFLICT (dedupe_key) DO NOTHING;
+  ELSE
+    BEGIN
+      INSERT INTO ops.ops_event (seq, topic, key, kind, data, data_ref, dedupe_key, created_at)
+      SELECT pg_catalog.nextval('ops.ops_event_seq'), q.topic, q.key, q.kind, q.data, q.data_ref,
+             q.dedupe_key, pg_catalog.clock_timestamp()
+      FROM (SELECT p.topic, p.key, p.kind, p.data, p.data_ref, p.dedupe_key
+            FROM ops.ops_event_pending p
+            WHERE p.txid = NEW.txid
+              AND (p.dedupe_key IS NULL OR NOT EXISTS (
+                     SELECT 1 FROM ops.ops_event e WHERE e.dedupe_key = p.dedupe_key))
+            ORDER BY p.ord) q;
+    EXCEPTION WHEN unique_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+      IF v_constraint IS DISTINCT FROM 'ops_event_dedupe_key_key' THEN
+        RAISE;
+      END IF;
+      -- 드문 fallback: 내 snapshot에 안 보이는 commit된 충돌. 행 단위로 다시 넣는다.
+      FOR r IN SELECT p.topic, p.key, p.kind, p.data, p.data_ref, p.dedupe_key
+               FROM ops.ops_event_pending p WHERE p.txid = NEW.txid ORDER BY p.ord LOOP
+        BEGIN
+          INSERT INTO ops.ops_event (seq, topic, key, kind, data, data_ref, dedupe_key, created_at)
+          VALUES (pg_catalog.nextval('ops.ops_event_seq'), r.topic, r.key, r.kind, r.data,
+                  r.data_ref, r.dedupe_key, pg_catalog.clock_timestamp());
+        EXCEPTION WHEN unique_violation THEN
+          GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+          IF v_constraint IS DISTINCT FROM 'ops_event_dedupe_key_key' THEN
+            RAISE;
+          END IF;
+        END;
+      END LOOP;
+    END;
+  END IF;
+  DELETE FROM ops.ops_event_pending WHERE txid = NEW.txid;
+  DELETE FROM ops.ops_event_txmark WHERE txid = NEW.txid;
+  RETURN NULL;
+END
+$$;
+
+
+ALTER FUNCTION ops.ops_event_apply() OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_event_delete_purged(integer); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.ops_event_delete_purged(p_batch integer) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  v_n integer;
+BEGIN
+  DELETE FROM ops.ops_event WHERE seq IN (
+    SELECT e.seq FROM ops.ops_event e
+    WHERE e.seq <= (SELECT w.purged_through FROM ops.ops_event_watermark w WHERE w.id = 1)
+    ORDER BY e.seq LIMIT GREATEST(p_batch, 1));
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END
+$$;
+
+
+ALTER FUNCTION ops.ops_event_delete_purged(p_batch integer) OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: record_curation_import_manual_feature_child(uuid, integer, text, text, bigint, uuid, uuid, uuid, uuid); Type: PROCEDURE; Schema: ops; Owner: ktm_curation_command_owner
@@ -15856,10 +16235,6 @@ CREATE FUNCTION provider_sync.lock_feature_update_request_member_scopes(target_r
 
 
 ALTER FUNCTION provider_sync.lock_feature_update_request_member_scopes(target_request_id uuid) OWNER TO ktm_feature_schema_owner;
-
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
 
 --
 -- Name: source_entity_heads; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
@@ -18035,7 +18410,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -19128,58 +19503,6 @@ CREATE TABLE ops.import_job_events (
 ALTER TABLE ops.import_job_events OWNER TO ktm_feature_schema_owner;
 
 --
--- Name: import_jobs; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-CREATE TABLE ops.import_jobs (
-    job_id uuid DEFAULT x_extension.gen_random_uuid() NOT NULL,
-    kind text NOT NULL,
-    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    status text DEFAULT 'queued'::text NOT NULL,
-    progress integer DEFAULT 0 NOT NULL,
-    current_stage text,
-    source_checksum text,
-    error_message text,
-    started_at timestamp with time zone,
-    finished_at timestamp with time zone,
-    heartbeat_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    load_batch_id uuid,
-    parent_job_id uuid,
-    queue_sequence bigint NOT NULL,
-    dagster_run_id text,
-    cancellation_id uuid,
-    cancellation_requested_at timestamp with time zone,
-    cancellation_requested_by text,
-    cancellation_reason text,
-    trigger_kind text,
-    operation_key text,
-    dagster_run_status text,
-    quarantined_at timestamp with time zone,
-    quarantine_reason text,
-    dispatch_requested_at timestamp with time zone,
-    root_id uuid NOT NULL,
-    root_kind text NOT NULL,
-    dataset_membership_mode text DEFAULT 'root'::text NOT NULL,
-    CONSTRAINT ck_import_jobs_ck_import_jobs_cancellation_marker CHECK ((((cancellation_id IS NULL) AND (cancellation_requested_at IS NULL) AND (cancellation_requested_by IS NULL) AND (cancellation_reason IS NULL)) OR ((cancellation_id IS NOT NULL) AND (cancellation_requested_at IS NOT NULL) AND (cancellation_requested_by IS NOT NULL)))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_dagster_run_status CHECK (((dagster_run_status IS NULL) OR ((kind = 'provider_feature_load_run'::text) AND (dagster_run_status = ANY (ARRAY['QUEUED'::text, 'NOT_STARTED'::text, 'MANAGED'::text, 'STARTING'::text, 'STARTED'::text, 'CANCELING'::text, 'SUCCESS'::text, 'FAILURE'::text, 'CANCELED'::text]))))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_feature_engine_timeline CHECK (((kind <> ALL (ARRAY['provider_feature_load_run'::text, 'provider_feature_load'::text])) OR (((started_at IS NULL) OR (created_at <= started_at)) AND ((finished_at IS NULL) OR (created_at <= finished_at)) AND ((started_at IS NULL) OR (finished_at IS NULL) OR (started_at <= finished_at))))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_progress CHECK (((progress >= 0) AND (progress <= 100))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_registry_version_owner CHECK (((operation_key IS NULL) OR (kind = 'provider_feature_load_run'::text))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_root_kind CHECK ((root_kind = ANY (ARRAY['import_job'::text, 'update_request'::text]))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_state CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text]))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_trigger_kind CHECK (((trigger_kind IS NULL) OR (trigger_kind = ANY (ARRAY['schedule'::text, 'manual'::text, 'sensor'::text, 'update_request'::text, 'backfill'::text, 'system'::text])))),
-    CONSTRAINT ck_import_jobs_dispatch_requested_at CHECK (((dispatch_requested_at IS NULL) OR (kind = 'feature_update_request'::text))),
-    CONSTRAINT ck_import_jobs_membership_mode CHECK ((dataset_membership_mode = ANY (ARRAY['root'::text, 'single'::text, 'multiple'::text]))),
-    CONSTRAINT ck_import_jobs_operation_key_shape CHECK ((((kind = 'provider_feature_load_run'::text) AND (operation_key IS NOT NULL) AND (operation_key = btrim(operation_key)) AND (operation_key <> ''::text)) OR ((kind <> 'provider_feature_load_run'::text) AND (operation_key IS NULL)))),
-    CONSTRAINT ck_import_jobs_quarantine_shape CHECK ((((quarantined_at IS NULL) AND (quarantine_reason IS NULL)) OR ((quarantined_at IS NOT NULL) AND (quarantine_reason = 'unlinked_feature_update_component'::text)))),
-    CONSTRAINT ck_import_jobs_update_request_shape CHECK (((kind <> 'feature_update_request'::text) OR (quarantined_at IS NOT NULL) OR ((parent_job_id IS NULL) AND (load_batch_id IS NULL) AND (trigger_kind = 'update_request'::text) AND (operation_key IS NULL) AND (dagster_run_status IS NULL) AND (payload = '{}'::jsonb) AND ((dagster_run_id IS NULL) OR ((dagster_run_id = btrim(dagster_run_id)) AND (dagster_run_id <> ''::text))) AND ((status <> 'queued'::text) OR (dagster_run_id IS NULL)) AND ((status <> 'running'::text) OR (dagster_run_id IS NOT NULL)))))
-);
-
-
-ALTER TABLE ops.import_jobs OWNER TO ktm_feature_schema_owner;
-
---
 -- Name: import_jobs_queue_sequence_seq; Type: SEQUENCE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -19619,49 +19942,269 @@ CREATE TABLE ops.offline_uploads (
 ALTER TABLE ops.offline_uploads OWNER TO ktm_feature_schema_owner;
 
 --
--- Name: ops_live_ticket_claims; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: ops_action; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TABLE ops.ops_live_ticket_claims (
-    nonce_hash bytea NOT NULL,
+CREATE TABLE ops.ops_action (
+    id bigint NOT NULL,
     actor text NOT NULL,
-    expires_at timestamp with time zone NOT NULL,
-    claimed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    CONSTRAINT ck_ops_live_ticket_claims_actor_length CHECK (((char_length(actor) >= 1) AND (char_length(actor) <= 80))),
-    CONSTRAINT ck_ops_live_ticket_claims_nonce_hash_length CHECK ((octet_length(nonce_hash) = 32))
+    action_id uuid NOT NULL,
+    action text NOT NULL,
+    target_kind text NOT NULL,
+    target_id text NOT NULL,
+    tier smallint NOT NULL,
+    reason text,
+    params jsonb DEFAULT '{}'::jsonb NOT NULL,
+    dry_run boolean DEFAULT false NOT NULL,
+    request_fingerprint text NOT NULL,
+    request_id text,
+    state text NOT NULL,
+    result text,
+    http_status smallint,
+    effect jsonb,
+    reason_code text,
+    lease_until timestamp with time zone,
+    attempt smallint DEFAULT 1 NOT NULL,
+    attempt_token uuid,
+    recovered_request_id text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ops_action_attempt_check CHECK ((attempt >= 1)),
+    CONSTRAINT ops_action_done_has_result CHECK (((state <> 'done'::text) OR (result IS NOT NULL))),
+    CONSTRAINT ops_action_http_status CHECK (((http_status IS NULL) OR ((http_status >= 200) AND (http_status <= 599)))),
+    CONSTRAINT ops_action_in_progress_shape CHECK (((state <> 'in_progress'::text) OR ((result IS NULL) AND (lease_until IS NOT NULL) AND (attempt_token IS NOT NULL)))),
+    CONSTRAINT ops_action_result_check CHECK ((result = ANY (ARRAY['accepted'::text, 'unchanged'::text, 'blocked'::text, 'unknown'::text]))),
+    CONSTRAINT ops_action_state_check CHECK ((state = ANY (ARRAY['in_progress'::text, 'done'::text]))),
+    CONSTRAINT ops_action_tier_check CHECK (((tier >= 0) AND (tier <= 3)))
 );
 
 
-ALTER TABLE ops.ops_live_ticket_claims OWNER TO ktm_feature_schema_owner;
+ALTER TABLE ops.ops_action OWNER TO ktm_feature_schema_owner;
 
 --
--- Name: ops_live_topic_pending; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: ops_action_id_seq; Type: SEQUENCE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TABLE ops.ops_live_topic_pending (
+ALTER TABLE ops.ops_action ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME ops.ops_action_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: ops_bridge_run; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_bridge_run (
+    run_id text NOT NULL,
+    job_key text NOT NULL,
+    status text NOT NULL,
+    update_time double precision,
+    log_cursor text,
+    finished boolean DEFAULT false NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+ALTER TABLE ops.ops_bridge_run OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_bridge_state; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_bridge_state (
+    id smallint NOT NULL,
+    epoch bigint DEFAULT 0 NOT NULL,
+    leader text,
+    runs_updated_after double precision,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ops_bridge_state_id_check CHECK ((id = 1))
+);
+
+
+ALTER TABLE ops.ops_bridge_state OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_call_log; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_call_log (
+    call_id text NOT NULL,
+    direction text NOT NULL,
+    request_id text,
+    run_id text,
+    step_key text,
+    target text NOT NULL,
+    operation text,
+    method text NOT NULL,
+    url text NOT NULL,
+    status smallint,
+    result_code text,
+    duration_ms integer NOT NULL,
+    bytes_in bigint,
+    attempt smallint DEFAULT 1 NOT NULL,
+    error_class text,
+    started_at timestamp with time zone NOT NULL,
+    ended_at timestamp with time zone NOT NULL,
+    CONSTRAINT ops_call_log_direction_check CHECK ((direction = ANY (ARRAY['outbound'::text, 'inbound'::text]))),
+    CONSTRAINT ops_call_log_duration_ms_check CHECK ((duration_ms >= 0))
+);
+
+
+ALTER TABLE ops.ops_call_log OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_event; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_event (
+    seq bigint NOT NULL,
+    topic text NOT NULL,
+    key text NOT NULL,
+    kind text NOT NULL,
+    data jsonb NOT NULL,
+    data_ref text,
+    dedupe_key text,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT ops_event_data_size CHECK ((octet_length((data)::text) <= 65536))
+);
+
+
+ALTER TABLE ops.ops_event OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_event_pending; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_event_pending (
     txid bigint NOT NULL,
+    ord bigint NOT NULL,
     topic text NOT NULL,
-    ready boolean DEFAULT false NOT NULL,
-    CONSTRAINT ck_ops_live_topic_pending_topic CHECK (((btrim(topic) <> ''::text) AND (char_length(topic) <= 100)))
+    key text NOT NULL,
+    kind text NOT NULL,
+    data jsonb NOT NULL,
+    data_ref text,
+    dedupe_key text
+)
+WITH (autovacuum_vacuum_scale_factor='0.0', autovacuum_vacuum_threshold='500', autovacuum_vacuum_cost_limit='2000', autovacuum_vacuum_cost_delay='0');
+
+
+ALTER TABLE ops.ops_event_pending OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_event_pending_ord_seq; Type: SEQUENCE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ops.ops_event_pending ALTER COLUMN ord ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME ops.ops_event_pending_ord_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 
-ALTER TABLE ops.ops_live_topic_pending OWNER TO ktm_feature_schema_owner;
-
 --
--- Name: ops_live_topic_revisions; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: ops_event_seq; Type: SEQUENCE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TABLE ops.ops_live_topic_revisions (
-    topic text NOT NULL,
-    revision bigint DEFAULT 0 NOT NULL,
-    updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    CONSTRAINT ck_ops_live_topic_revisions_revision CHECK ((revision >= 0)),
-    CONSTRAINT ck_ops_live_topic_revisions_topic CHECK (((btrim(topic) <> ''::text) AND (char_length(topic) <= 100)))
+CREATE SEQUENCE ops.ops_event_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE ops.ops_event_seq OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_event_txmark; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_event_txmark (
+    txid bigint NOT NULL,
+    requeue_count smallint DEFAULT 0 NOT NULL
+)
+WITH (autovacuum_vacuum_scale_factor='0.0', autovacuum_vacuum_threshold='500', autovacuum_vacuum_cost_limit='2000', autovacuum_vacuum_cost_delay='0');
+
+
+ALTER TABLE ops.ops_event_txmark OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_event_watermark; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_event_watermark (
+    id smallint NOT NULL,
+    purged_through bigint NOT NULL,
+    ledger_id uuid NOT NULL,
+    CONSTRAINT ops_event_watermark_id_check CHECK ((id = 1)),
+    CONSTRAINT ops_event_watermark_purged_through_check CHECK ((purged_through >= 0))
 );
 
 
-ALTER TABLE ops.ops_live_topic_revisions OWNER TO ktm_feature_schema_owner;
+ALTER TABLE ops.ops_event_watermark OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_live_ticket_claim; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_live_ticket_claim (
+    nonce_sha256 bytea NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE ops.ops_live_ticket_claim OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_log; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_log (
+    log_id text NOT NULL,
+    at timestamp with time zone NOT NULL,
+    level text NOT NULL,
+    logger text NOT NULL,
+    event text,
+    message text NOT NULL,
+    request_id text,
+    run_id text,
+    actor text,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT ops_log_level_check CHECK ((level = ANY (ARRAY['DEBUG'::text, 'INFO'::text, 'WARNING'::text, 'ERROR'::text, 'CRITICAL'::text])))
+);
+
+
+ALTER TABLE ops.ops_log OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_request_log; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_request_log (
+    request_log_id text NOT NULL,
+    request_id text NOT NULL,
+    at timestamp with time zone NOT NULL,
+    method text NOT NULL,
+    route text NOT NULL,
+    status smallint NOT NULL,
+    duration_ms integer NOT NULL,
+    actor text,
+    client text,
+    bytes_out bigint,
+    error_code text,
+    CONSTRAINT ops_request_log_duration_ms_check CHECK ((duration_ms >= 0))
+);
+
+
+ALTER TABLE ops.ops_request_log OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: pipeline_cancellation_members; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
@@ -21283,6 +21826,110 @@ ALTER TABLE ONLY ops.manual_provider_dedup_resolutions
 
 
 --
+-- Name: ops_action ops_action_actor_key; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_action
+    ADD CONSTRAINT ops_action_actor_key UNIQUE (actor, action_id);
+
+
+--
+-- Name: ops_action ops_action_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_action
+    ADD CONSTRAINT ops_action_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ops_bridge_run ops_bridge_run_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_bridge_run
+    ADD CONSTRAINT ops_bridge_run_pkey PRIMARY KEY (run_id);
+
+
+--
+-- Name: ops_bridge_state ops_bridge_state_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_bridge_state
+    ADD CONSTRAINT ops_bridge_state_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ops_call_log ops_call_log_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_call_log
+    ADD CONSTRAINT ops_call_log_pkey PRIMARY KEY (call_id);
+
+
+--
+-- Name: ops_event ops_event_dedupe_key_key; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_event
+    ADD CONSTRAINT ops_event_dedupe_key_key UNIQUE (dedupe_key);
+
+
+--
+-- Name: ops_event_pending ops_event_pending_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_event_pending
+    ADD CONSTRAINT ops_event_pending_pkey PRIMARY KEY (txid, ord);
+
+
+--
+-- Name: ops_event ops_event_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_event
+    ADD CONSTRAINT ops_event_pkey PRIMARY KEY (seq);
+
+
+--
+-- Name: ops_event_txmark ops_event_txmark_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_event_txmark
+    ADD CONSTRAINT ops_event_txmark_pkey PRIMARY KEY (txid);
+
+
+--
+-- Name: ops_event_watermark ops_event_watermark_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_event_watermark
+    ADD CONSTRAINT ops_event_watermark_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ops_live_ticket_claim ops_live_ticket_claim_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_live_ticket_claim
+    ADD CONSTRAINT ops_live_ticket_claim_pkey PRIMARY KEY (nonce_sha256);
+
+
+--
+-- Name: ops_log ops_log_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_log
+    ADD CONSTRAINT ops_log_pkey PRIMARY KEY (log_id);
+
+
+--
+-- Name: ops_request_log ops_request_log_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_request_log
+    ADD CONSTRAINT ops_request_log_pkey PRIMARY KEY (request_log_id);
+
+
+--
 -- Name: application_schema_operation_receipts pk_application_schema_operation_receipts; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -21584,30 +22231,6 @@ ALTER TABLE ONLY ops.offline_upload_command_executions
 
 ALTER TABLE ONLY ops.offline_uploads
     ADD CONSTRAINT pk_offline_uploads PRIMARY KEY (upload_id);
-
-
---
--- Name: ops_live_ticket_claims pk_ops_live_ticket_claims; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-ALTER TABLE ONLY ops.ops_live_ticket_claims
-    ADD CONSTRAINT pk_ops_live_ticket_claims PRIMARY KEY (nonce_hash);
-
-
---
--- Name: ops_live_topic_pending pk_ops_live_topic_pending; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-ALTER TABLE ONLY ops.ops_live_topic_pending
-    ADD CONSTRAINT pk_ops_live_topic_pending PRIMARY KEY (txid, topic);
-
-
---
--- Name: ops_live_topic_revisions pk_ops_live_topic_revisions; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-ALTER TABLE ONLY ops.ops_live_topic_revisions
-    ADD CONSTRAINT pk_ops_live_topic_revisions PRIMARY KEY (topic);
 
 
 --
@@ -23517,10 +24140,87 @@ CREATE INDEX idx_violations_type_status ON ops.data_integrity_violations USING b
 
 
 --
--- Name: ix_ops_live_ticket_claims_expires_at; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: ops_action_created_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE INDEX ix_ops_live_ticket_claims_expires_at ON ops.ops_live_ticket_claims USING btree (expires_at);
+CREATE INDEX ops_action_created_idx ON ops.ops_action USING btree (created_at);
+
+
+--
+-- Name: ops_action_request_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_action_request_idx ON ops.ops_action USING btree (request_id) WHERE (request_id IS NOT NULL);
+
+
+--
+-- Name: ops_bridge_run_open_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_bridge_run_open_idx ON ops.ops_bridge_run USING btree (run_id) WHERE (NOT finished);
+
+
+--
+-- Name: ops_call_log_request_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_call_log_request_idx ON ops.ops_call_log USING btree (request_id) WHERE (request_id IS NOT NULL);
+
+
+--
+-- Name: ops_call_log_run_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_call_log_run_idx ON ops.ops_call_log USING btree (run_id, step_key) WHERE (run_id IS NOT NULL);
+
+
+--
+-- Name: ops_call_log_started_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_call_log_started_idx ON ops.ops_call_log USING btree (started_at);
+
+
+--
+-- Name: ops_event_topic_seq_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_event_topic_seq_idx ON ops.ops_event USING btree (topic, seq);
+
+
+--
+-- Name: ops_live_ticket_claim_expires_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_live_ticket_claim_expires_idx ON ops.ops_live_ticket_claim USING btree (expires_at);
+
+
+--
+-- Name: ops_log_at_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_log_at_idx ON ops.ops_log USING btree (at);
+
+
+--
+-- Name: ops_log_request_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_log_request_idx ON ops.ops_log USING btree (request_id) WHERE (request_id IS NOT NULL);
+
+
+--
+-- Name: ops_request_log_at_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_request_log_at_idx ON ops.ops_request_log USING btree (at);
+
+
+--
+-- Name: ops_request_log_request_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_request_log_request_idx ON ops.ops_request_log USING btree (request_id);
 
 
 --
@@ -24183,6 +24883,20 @@ CREATE CONSTRAINT TRIGGER ck_import_jobs_feature_operation_parent AFTER INSERT O
 
 
 --
+-- Name: ops_action ops_action_guard; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER ops_action_guard BEFORE DELETE OR UPDATE ON ops.ops_action FOR EACH ROW EXECUTE FUNCTION ops.ops_action_guard();
+
+
+--
+-- Name: ops_event_txmark ops_event_txmark_apply; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE CONSTRAINT TRIGGER ops_event_txmark_apply AFTER INSERT OR UPDATE ON ops.ops_event_txmark DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ops.ops_event_apply();
+
+
+--
 -- Name: pipeline_cancellation_members trg_00_provider_tracking_protocol; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -24449,10 +25163,10 @@ CREATE TRIGGER trg_dagster_schedule_audit_no_truncate BEFORE TRUNCATE ON ops.dag
 
 
 --
--- Name: dagster_schedule_audit_events trg_dagster_schedule_audit_ops_live_revision; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: dagster_schedule_audit_events trg_dagster_schedule_audit_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_dagster_schedule_audit_ops_live_revision AFTER INSERT ON ops.dagster_schedule_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ops.bump_ops_live_topic_revision('dagster_schedules');
+CREATE TRIGGER trg_dagster_schedule_audit_ops_live_event AFTER INSERT ON ops.dagster_schedule_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ops.emit_ops_live_topic_event('dagster_schedules');
 
 
 --
@@ -24477,10 +25191,10 @@ CREATE TRIGGER trg_dagster_schedule_claim_resolution_no_truncate BEFORE TRUNCATE
 
 
 --
--- Name: dagster_schedule_claim_resolutions trg_dagster_schedule_claim_resolution_ops_live_revision; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: dagster_schedule_claim_resolutions trg_dagster_schedule_claim_resolution_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_dagster_schedule_claim_resolution_ops_live_revision AFTER INSERT ON ops.dagster_schedule_claim_resolutions FOR EACH STATEMENT EXECUTE FUNCTION ops.bump_ops_live_topic_revision('dagster_schedules');
+CREATE TRIGGER trg_dagster_schedule_claim_resolution_ops_live_event AFTER INSERT ON ops.dagster_schedule_claim_resolutions FOR EACH STATEMENT EXECUTE FUNCTION ops.emit_ops_live_topic_event('dagster_schedules');
 
 
 --
@@ -24491,10 +25205,10 @@ CREATE TRIGGER trg_dagster_schedule_claim_resolution_valid BEFORE INSERT ON ops.
 
 
 --
--- Name: dagster_schedule_overrides trg_dagster_schedule_overrides_ops_live_revision; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: dagster_schedule_overrides trg_dagster_schedule_overrides_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_dagster_schedule_overrides_ops_live_revision AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.dagster_schedule_overrides FOR EACH STATEMENT EXECUTE FUNCTION ops.bump_ops_live_topic_revision('dagster_schedules');
+CREATE TRIGGER trg_dagster_schedule_overrides_ops_live_event AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.dagster_schedule_overrides FOR EACH STATEMENT EXECUTE FUNCTION ops.emit_ops_live_topic_event('dagster_schedules');
 
 
 --
@@ -24505,10 +25219,10 @@ CREATE TRIGGER trg_data_integrity_violations_dataset_source_record BEFORE INSERT
 
 
 --
--- Name: data_integrity_violations trg_data_integrity_violations_ops_live_revision; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: data_integrity_violations trg_data_integrity_violations_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_data_integrity_violations_ops_live_revision AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.data_integrity_violations FOR EACH STATEMENT EXECUTE FUNCTION ops.bump_ops_live_topic_revision('dataset_projection');
+CREATE TRIGGER trg_data_integrity_violations_ops_live_event AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.data_integrity_violations FOR EACH STATEMENT EXECUTE FUNCTION ops.emit_ops_live_topic_event('dataset_projection');
 
 
 --
@@ -24709,6 +25423,13 @@ ALTER TABLE ops.feature_update_requests ENABLE ALWAYS TRIGGER trg_feature_update
 
 
 --
+-- Name: feature_update_requests trg_feature_update_requests_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_feature_update_requests_ops_live_event AFTER INSERT OR UPDATE ON ops.feature_update_requests FOR EACH ROW EXECUTE FUNCTION ops.emit_feature_update_request_live_event();
+
+
+--
 -- Name: import_job_datasets trg_import_job_datasets_active_dataset_write; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -24748,6 +25469,13 @@ CREATE TRIGGER trg_import_job_events_active_dataset_write BEFORE INSERT OR DELET
 --
 
 CREATE TRIGGER trg_import_job_events_clock AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.import_job_events FOR EACH STATEMENT EXECUTE FUNCTION ops.bump_import_job_event_clock();
+
+
+--
+-- Name: import_job_events trg_import_job_events_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_import_job_events_ops_live_event AFTER INSERT OR UPDATE ON ops.import_job_events FOR EACH ROW EXECUTE FUNCTION ops.emit_import_job_event_live_event();
 
 
 --
@@ -24804,6 +25532,20 @@ CREATE TRIGGER trg_import_jobs_identity_immutable BEFORE UPDATE OF kind, dataset
 --
 
 CREATE CONSTRAINT TRIGGER trg_import_jobs_membership_complete AFTER INSERT OR DELETE OR UPDATE OF dataset_membership_mode ON ops.import_jobs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION provider_sync.assert_import_job_membership_complete();
+
+
+--
+-- Name: import_jobs trg_import_jobs_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_import_jobs_ops_live_event AFTER INSERT OR DELETE ON ops.import_jobs FOR EACH ROW EXECUTE FUNCTION ops.emit_import_job_live_event();
+
+
+--
+-- Name: import_jobs trg_import_jobs_ops_live_event_update; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TRIGGER trg_import_jobs_ops_live_event_update AFTER UPDATE ON ops.import_jobs FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) OR (old.current_stage IS DISTINCT FROM new.current_stage) OR (old.dagster_run_id IS DISTINCT FROM new.dagster_run_id) OR (old.dagster_run_status IS DISTINCT FROM new.dagster_run_status) OR (old.started_at IS DISTINCT FROM new.started_at) OR (old.finished_at IS DISTINCT FROM new.finished_at) OR (old.error_message IS DISTINCT FROM new.error_message) OR (old.cancellation_id IS DISTINCT FROM new.cancellation_id) OR (old.quarantined_at IS DISTINCT FROM new.quarantined_at) OR (old.dispatch_requested_at IS DISTINCT FROM new.dispatch_requested_at) OR (old.load_batch_id IS DISTINCT FROM new.load_batch_id) OR (old.parent_job_id IS DISTINCT FROM new.parent_job_id) OR (old.payload IS DISTINCT FROM new.payload))) EXECUTE FUNCTION ops.emit_import_job_live_event();
 
 
 --
@@ -24891,10 +25633,10 @@ CREATE TRIGGER trg_offline_uploads_active_dataset_write BEFORE INSERT OR DELETE 
 
 
 --
--- Name: ops_live_topic_pending trg_ops_live_topic_pending_apply; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: offline_uploads trg_offline_uploads_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE CONSTRAINT TRIGGER trg_ops_live_topic_pending_apply AFTER INSERT ON ops.ops_live_topic_pending DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ops.apply_ops_live_topic_pending();
+CREATE TRIGGER trg_offline_uploads_ops_live_event AFTER INSERT OR DELETE OR UPDATE ON ops.offline_uploads FOR EACH ROW EXECUTE FUNCTION ops.emit_offline_upload_live_event();
 
 
 --
@@ -25045,10 +25787,10 @@ CREATE TRIGGER trg_poi_cache_targets_lock_version BEFORE UPDATE ON ops.poi_cache
 
 
 --
--- Name: poi_cache_targets trg_poi_cache_targets_ops_live_revision; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: poi_cache_targets trg_poi_cache_targets_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_poi_cache_targets_ops_live_revision AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.poi_cache_targets FOR EACH STATEMENT EXECUTE FUNCTION ops.bump_ops_live_topic_revision('dataset_projection');
+CREATE TRIGGER trg_poi_cache_targets_ops_live_event AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.poi_cache_targets FOR EACH STATEMENT EXECUTE FUNCTION ops.emit_ops_live_topic_event('dataset_projection');
 
 
 --
@@ -25080,10 +25822,10 @@ CREATE TRIGGER trg_provider_refresh_policies_active_dataset_write BEFORE INSERT 
 
 
 --
--- Name: provider_refresh_policies trg_provider_refresh_policies_ops_live_revision; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: provider_refresh_policies trg_provider_refresh_policies_ops_live_event; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_provider_refresh_policies_ops_live_revision AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.provider_refresh_policies FOR EACH STATEMENT EXECUTE FUNCTION ops.bump_ops_live_topic_revision('provider_sync');
+CREATE TRIGGER trg_provider_refresh_policies_ops_live_event AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON ops.provider_refresh_policies FOR EACH STATEMENT EXECUTE FUNCTION ops.emit_ops_live_topic_event('provider_sync');
 
 
 --
@@ -25152,10 +25894,10 @@ CREATE TRIGGER trg_provider_sync_state_active_dataset_write BEFORE INSERT OR DEL
 
 
 --
--- Name: provider_sync_state trg_provider_sync_state_ops_live_revision; Type: TRIGGER; Schema: provider_sync; Owner: ktm_feature_schema_owner
+-- Name: provider_sync_state trg_provider_sync_state_ops_live_event; Type: TRIGGER; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_provider_sync_state_ops_live_revision AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON provider_sync.provider_sync_state FOR EACH STATEMENT EXECUTE FUNCTION ops.bump_ops_live_topic_revision('provider_sync');
+CREATE TRIGGER trg_provider_sync_state_ops_live_event AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON provider_sync.provider_sync_state FOR EACH STATEMENT EXECUTE FUNCTION ops.emit_ops_live_topic_event('provider_sync');
 
 
 --
@@ -27165,6 +27907,7 @@ GRANT USAGE ON SCHEMA ops TO ktm_curation_command_owner;
 GRANT USAGE ON SCHEMA ops TO ktm_manual_feature_procedure_owner;
 GRANT USAGE ON SCHEMA ops TO ktm_feature_request_procedure_owner;
 GRANT USAGE ON SCHEMA ops TO ktm_manual_provider_dedup_procedure_owner;
+GRANT USAGE ON SCHEMA ops TO ktm_feature_service;
 
 
 --
@@ -28004,6 +28747,56 @@ GRANT ALL ON PROCEDURE ops.append_provider_feature_attempt_event_command(IN p_da
 
 
 --
+-- Name: FUNCTION emit_event(p_topic text, p_key text, p_kind text, p_data jsonb, p_dedupe_key text, p_data_ref text); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.emit_event(p_topic text, p_key text, p_kind text, p_data jsonb, p_dedupe_key text, p_data_ref text) FROM PUBLIC;
+GRANT ALL ON FUNCTION ops.emit_event(p_topic text, p_key text, p_kind text, p_data jsonb, p_dedupe_key text, p_data_ref text) TO ktm_feature_runtime;
+
+
+--
+-- Name: FUNCTION emit_feature_update_request_live_event(); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.emit_feature_update_request_live_event() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION emit_import_job_event_live_event(); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.emit_import_job_event_live_event() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION emit_import_job_live_event(); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.emit_import_job_live_event() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION emit_offline_upload_live_event(); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.emit_offline_upload_live_event() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION emit_ops_live_event_once(p_topic text, p_key text, p_kind text, p_data jsonb); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.emit_ops_live_event_once(p_topic text, p_key text, p_kind text, p_data jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION emit_ops_live_topic_event(); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.emit_ops_live_topic_event() FROM PUBLIC;
+
+
+--
 -- Name: PROCEDURE ensure_provider_feature_operation_command(IN p_dagster_run_id text, IN p_trigger_kind text, IN p_operation_key text, IN p_memberships jsonb, IN p_created_at timestamp with time zone, IN p_started_at timestamp with time zone, IN p_observed_status text, OUT o_root_job_id uuid, OUT o_inserted boolean, OUT o_changed boolean); Type: ACL; Schema: ops; Owner: ktm_curation_command_owner
 --
 
@@ -28028,6 +28821,34 @@ GRANT ALL ON PROCEDURE ops.finish_provider_feature_membership_command(IN p_root_
 
 
 --
+-- Name: TABLE import_jobs; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: COLUMN import_jobs.job_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(job_id) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: COLUMN import_jobs.payload; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(payload) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: FUNCTION import_job_live_data(r ops.import_jobs, p_request uuid); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION lock_provider_feature_tracking_protocol(p_finalizing boolean); Type: ACL; Schema: ops; Owner: ktm_curation_command_owner
 --
 
@@ -28046,6 +28867,29 @@ GRANT ALL ON FUNCTION ops.lock_scoped_feature_write_protocol(p_exclusive boolean
 GRANT ALL ON FUNCTION ops.lock_scoped_feature_write_protocol(p_exclusive boolean) TO ktm_manual_provider_dedup_procedure_owner;
 GRANT ALL ON FUNCTION ops.lock_scoped_feature_write_protocol(p_exclusive boolean) TO ktm_manual_feature_procedure_owner;
 GRANT ALL ON FUNCTION ops.lock_scoped_feature_write_protocol(p_exclusive boolean) TO ktm_feature_request_procedure_owner;
+
+
+--
+-- Name: FUNCTION ops_event_advance_watermark(p_keep interval); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.ops_event_advance_watermark(p_keep interval) FROM PUBLIC;
+GRANT ALL ON FUNCTION ops.ops_event_advance_watermark(p_keep interval) TO ktm_feature_service;
+
+
+--
+-- Name: FUNCTION ops_event_apply(); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.ops_event_apply() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION ops_event_delete_purged(p_batch integer); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.ops_event_delete_purged(p_batch integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION ops.ops_event_delete_purged(p_batch integer) TO ktm_feature_service;
 
 
 --
@@ -29886,27 +30730,6 @@ GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_job_events TO ktm_curation_comman
 
 
 --
--- Name: TABLE import_jobs; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_jobs TO ktm_curation_command_owner;
-
-
---
--- Name: COLUMN import_jobs.job_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(job_id) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
-
-
---
--- Name: COLUMN import_jobs.payload; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(payload) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
-
-
---
 -- Name: SEQUENCE import_jobs_queue_sequence_seq; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -29942,10 +30765,140 @@ GRANT SELECT ON TABLE ops.mcst_theme_transition_items TO ktm_manual_provider_ded
 
 
 --
--- Name: TABLE ops_live_topic_pending; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+-- Name: TABLE ops_action; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-GRANT SELECT,INSERT,DELETE ON TABLE ops.ops_live_topic_pending TO ktm_feature_runtime;
+GRANT SELECT,INSERT,DELETE ON TABLE ops.ops_action TO ktm_feature_runtime;
+GRANT SELECT,DELETE ON TABLE ops.ops_action TO ktm_feature_service;
+
+
+--
+-- Name: COLUMN ops_action.state; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(state) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.result; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(result) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.http_status; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(http_status) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.effect; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(effect) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.reason_code; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(reason_code) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.lease_until; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(lease_until) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.attempt; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(attempt) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.attempt_token; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(attempt_token) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.recovered_request_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(recovered_request_id) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.updated_at; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(updated_at) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: TABLE ops_bridge_run; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_bridge_run TO ktm_feature_runtime;
+
+
+--
+-- Name: TABLE ops_bridge_state; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,UPDATE ON TABLE ops.ops_bridge_state TO ktm_feature_runtime;
+
+
+--
+-- Name: TABLE ops_call_log; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT ON TABLE ops.ops_call_log TO ktm_feature_runtime;
+GRANT SELECT,DELETE ON TABLE ops.ops_call_log TO ktm_feature_service;
+
+
+--
+-- Name: TABLE ops_event; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT ON TABLE ops.ops_event TO ktm_feature_runtime;
+
+
+--
+-- Name: TABLE ops_event_watermark; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT ON TABLE ops.ops_event_watermark TO ktm_feature_runtime;
+
+
+--
+-- Name: TABLE ops_live_ticket_claim; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE ON TABLE ops.ops_live_ticket_claim TO ktm_feature_runtime;
+
+
+--
+-- Name: TABLE ops_log; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT ON TABLE ops.ops_log TO ktm_feature_runtime;
+GRANT SELECT,DELETE ON TABLE ops.ops_log TO ktm_feature_service;
+
+
+--
+-- Name: TABLE ops_request_log; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT ON TABLE ops.ops_request_log TO ktm_feature_runtime;
+GRANT SELECT,DELETE ON TABLE ops.ops_request_log TO ktm_feature_service;
 
 
 --

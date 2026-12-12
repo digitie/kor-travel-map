@@ -27451,16 +27451,34 @@
       },
       "PoiCacheTargetMutationMeta": {
         "additionalProperties": false,
-        "description": "live projection과 인과적으로 연결된 쓰기 응답 메타데이터.",
+        "description": "운영 원장과 인과적으로 연결된 쓰기 응답 메타데이터(ADR-065 receipt, 2026-12-12 개정).\n\n``live_seq``는 이 쓰기를 담은 원장 이벤트(``x.map.poi_cache_target``, key=target_id)의\n``seq``다.\n``WS /v1/ops/live``에서 ``seq ≥ live_seq``를 받은 수신자는 이 쓰기를 이미 본다(seq 순서 =\ncommit 순서). ``ledger_id``가 다르면(원장 재생성) receipt를 비교하지 않는다.",
         "properties": {
-          "dataset_projection_revision": {
-            "minimum": 0.0,
-            "title": "Dataset Projection Revision",
-            "type": "integer"
-          },
           "duration_ms": {
             "title": "Duration Ms",
             "type": "integer"
+          },
+          "ledger_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Id"
+          },
+          "live_seq": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Seq"
           },
           "request_id": {
             "default": "",
@@ -27470,7 +27488,8 @@
         },
         "required": [
           "duration_ms",
-          "dataset_projection_revision"
+          "live_seq",
+          "ledger_id"
         ],
         "title": "PoiCacheTargetMutationMeta",
         "type": "object"

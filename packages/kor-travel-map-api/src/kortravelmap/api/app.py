@@ -117,7 +117,6 @@ from kortravelmap.api.routers import (
     ops_datasets_router,
     ops_dedup_reviews_router,
     ops_geo_releases_router,
-    ops_live_router,
     ops_logs_router,
     ops_pipeline_router,
     ops_rest_area_food_router,
@@ -140,6 +139,7 @@ from kortravelmap.api.routers import (
 from kortravelmap.api.routers.admin_features import (
     AdminManualFeatureCanonicalJSONResponse,
 )
+from kortravelmap.api.routers.ops_live import build_ops_live_hub, build_ops_live_router
 from kortravelmap.api.settings import ApiSettings
 from kortravelmap.api.transport_state_service import close_state_store
 
@@ -842,6 +842,9 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            live_hub = getattr(application.state, "ops_live_hub", None)
+            if live_hub is not None:
+                await live_hub.shutdown()
             await close_state_store()
             offline_upload_store = getattr(application.state, "offline_upload_store", None)
             offline_upload_s3_client = getattr(offline_upload_store, "s3_client", None)
@@ -1459,7 +1462,17 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             prefix="/v1",
             dependencies=observability_dependencies,
         )
-        application.include_router(ops_live_router, prefix="/v1")
+        # 공용 운영 실시간 채널(kor-travel-common ops.live, ADR-022) — WS 인증은 hub가 accept 전에
+        # Origin·ticket으로 직접 한다(router 의존성 없음), polling·capabilities는 ops REST 인증.
+        ops_live_hub = build_ops_live_hub(settings)
+        application.state.ops_live_hub = ops_live_hub
+        # OpenAPI에서는 뺀다: common 운영 모델(`OpsMeta.page: PageMeta`)의 이름이 Map
+        # `PageMeta`와 겹쳐 FastAPI가 두 모델을 모듈 경로 이름으로 바꾸고 user 계약까지 흔든다.
+        # 이름 충돌을 common(Ops* 접두)에서 풀 때까지 이 표면은 common 계약(설계 §5)이
+        # 정본이다(T-OPS-CONSOLE 후속).
+        application.include_router(
+            build_ops_live_router(ops_live_hub), prefix="/v1/ops", include_in_schema=False
+        )
         application.include_router(
             ops_dedup_reviews_router,
             prefix="/v1",

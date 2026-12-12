@@ -795,7 +795,7 @@ Dagster maintenance는 다음 운영 보조만 담당한다.
 - backlog/dead/blocked stream metric과 operator-visible 상태 갱신
 
 restore fence, replay, ACK/NACK의 정본은 API/domain transaction이다. Dagster run 상태나
-`ops_live_topic_revisions`를 outbox delivery 상태로 추론하지 않는다. schedule은 paired consumer가
+운영 원장(`ops.ops_event`)을 outbox delivery 상태로 추론하지 않는다. schedule은 paired consumer가
 backfill/checksum gate를 통과할 때까지 기본 `STOPPED`이고, 중지해도 critical writer와 outbox 보존은
 계속된다.
 

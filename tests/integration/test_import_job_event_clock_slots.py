@@ -10,10 +10,10 @@ commit까지 쥐었다.
 1. **경합 재현**: transaction A가 event를 쓰고 commit하지 않은 채 머무는 동안, transaction B(다른
    job, ``lock_timeout`` 2초)의 event 기록이 기다리지 않고 끝난다. 457 전(main 456)에서 같은
    시험은 B가 ``LockNotAvailableError``로 실패한다 — 시험 이름이 그 회귀를 가리킨다.
-2. **변경 감지(읽기 계약)**: ``/v1/ops/live``의 ``event_clock_revision``은 commit된 event DML
-   statement마다 정확히 1 늘고, late commit(먼저 시작해 나중에 commit)도 그 commit 시점에 값을
-   바꾸며, rollback은 값을 바꾸지 않는다. 값은 실제 reader
-   SQL(``_IMPORT_JOBS_LIVE_SQL``·``_IMPORT_JOB_EVENTS_LIVE_SQL``)로 읽는다.
+2. **변경 감지(읽기 계약)**: slot 합(옛 ``/v1/ops/live``의 ``event_clock_revision``)은
+   commit된 event DML statement마다 정확히 1 늘고, late commit(먼저 시작해 나중에
+   commit)도 그 commit 시점에 값을 바꾸며, rollback은 값을 바꾸지 않는다(옛 reader SQL은
+   475에서 퇴역 — slot 합을 직접 읽는다).
 3. **slot 수의 상한**: 순차 transaction은 slot을 늘리지 않고, 새 slot은 모든 slot이 다른
    transaction에 잡혀 있을 때만 생긴다.
 4. **guard**: slot은 event trigger 밖에서 INSERT·UPDATE·DELETE·TRUNCATE할 수 없다.
@@ -36,10 +36,6 @@ from uuid import uuid4
 
 import pytest
 from alembic.config import Config
-from kortravelmap.api.routers.ops_live import (
-    _IMPORT_JOB_EVENTS_LIVE_SQL,
-    _IMPORT_JOBS_LIVE_SQL,
-)
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -151,18 +147,24 @@ async def _root_job(engine: AsyncEngine) -> str:
 
 
 async def _live_revision(engine: AsyncEngine, job_id: str | None = None) -> int:
-    """``/v1/ops/live``가 보는 값 — 새 snapshot(새 transaction)에서 읽는다."""
+    """slot 합(event clock) — 새 snapshot(새 transaction)에서 읽는다.
 
+    옛 ``/v1/ops/live`` polling reader는 475에서 운영 이벤트 원장으로 바뀌어 사라졌다. slot 합의
+    계약(commit된 event DML statement마다 정확히 1)은 그대로 지킨다. ``job_id``는 옛 호출 모양을
+    유지하려는 인자이며 값은 전역 합이다.
+    """
+
+    del job_id
     async with AsyncSession(engine) as session, session.begin():
-        if job_id is None:
-            row = (await session.execute(text(_IMPORT_JOBS_LIVE_SQL))).mappings().one()
-        else:
-            row = (
-                (await session.execute(text(_IMPORT_JOB_EVENTS_LIVE_SQL), {"job_id": job_id}))
-                .mappings()
-                .one()
+        value = (
+            await session.execute(
+                text(
+                    "SELECT COALESCE(SUM(revision), 0)::bigint"
+                    " FROM ops.import_job_event_clock_slots"
+                )
             )
-    return int(row["event_clock_revision"])
+        ).scalar_one()
+    return int(value)
 
 
 async def _slot_count(engine: AsyncEngine) -> int:

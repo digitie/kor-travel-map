@@ -197,45 +197,50 @@ async def test_explicit_bind_sets_and_payload_update_keeps_run_id(
     assert await _column_value(migrated_session, job.job_id) == "run-late"
 
 
-async def test_ops_live_dagster_snapshots_use_real_column(
+async def _live_run_ids(session: AsyncSession, job_id: str) -> list[str | None]:
+    """이 job의 ``x.map.import_job`` 원장 이벤트가 실은 ``dagster_run_id``(commit 전 pending 포함).
+
+    475 뒤 ``filter dagster_run_id=<run>`` 구독(옛 ``dagster_run:<id>`` snapshot 대체)이
+    이 값을 본다.
+    """
+
+    rows = await session.execute(
+        text(
+            "SELECT data ->> 'dagster_run_id' FROM ops.ops_event_pending"
+            " WHERE topic = 'x.map.import_job' AND key = :job_id"
+            " UNION ALL"
+            " SELECT data ->> 'dagster_run_id' FROM ops.ops_event"
+            " WHERE topic = 'x.map.import_job' AND key = :job_id"
+        ),
+        {"job_id": job_id},
+    )
+    return list(rows.scalars())
+
+
+async def test_ops_live_import_job_event_uses_real_column(
     migrated_session: AsyncSession,
 ) -> None:
-    from kortravelmap.api.routers.ops_live import (
-        _dagster_run_snapshot,
-        _dagster_runs_snapshot,
-    )
-
     linked = await start_unpaired_import_job(
         migrated_session,
         kind="provider_load",
         payload={"dagster_run_id": "run-live"},
         dagster_run_id="run-live",
     )
-    await start_unpaired_import_job(
+    unlinked = await start_unpaired_import_job(
         migrated_session,
         kind="provider_load",
         payload={"provider": "python-kma-api"},
     )
 
-    runs = await _dagster_runs_snapshot(migrated_session)
-    # 같은 session-scope DB를 쓰는 다른 통합 테스트의 잔존 커밋에 견고하도록
-    # 포함 여부로 검증한다.
-    assert "run-live" in runs["run_ids"]
-    assert runs["linked_job_count"] >= 1
-
-    run = await _dagster_run_snapshot(migrated_session, "run-live")
-    assert [job["job_id"] for job in run["linked_jobs"]] == [linked.job_id]
+    assert "run-live" in await _live_run_ids(migrated_session, linked.job_id)
+    assert set(await _live_run_ids(migrated_session, unlinked.job_id)) <= {None}
 
 
-async def test_ops_live_snapshots_fall_back_to_payload_in_deploy_window(
+async def test_ops_live_import_job_event_falls_back_to_payload_in_deploy_window(
     migrated_session: AsyncSession,
 ) -> None:
     """mixed-version 창 견고화 — 구 dagster 이미지가 0048 migration **이후**에 쓴
-    payload-only row(실컬럼 NULL)도 COALESCE 폴백으로 스냅샷에 잡힌다."""
-    from kortravelmap.api.routers.ops_live import (
-        _dagster_run_snapshot,
-        _dagster_runs_snapshot,
-    )
+    payload-only row(실컬럼 NULL)도 원장 이벤트의 ``dagster_run_id``에 COALESCE 폴백으로 잡힌다."""
 
     # 구 jobs_repo INSERT(dagster_run_id 컬럼 미기록)를 raw SQL로 재현한다.
     window_job_id = (
@@ -252,8 +257,4 @@ async def test_ops_live_snapshots_fall_back_to_payload_in_deploy_window(
     ).scalar_one()
     assert await _column_value(migrated_session, window_job_id) is None
 
-    runs = await _dagster_runs_snapshot(migrated_session)
-    assert "run-window" in runs["run_ids"]
-
-    run = await _dagster_run_snapshot(migrated_session, "run-window")
-    assert [job["job_id"] for job in run["linked_jobs"]] == [window_job_id]
+    assert await _live_run_ids(migrated_session, window_job_id) == ["run-window"]

@@ -112,7 +112,7 @@ PinVi restore는 restored writer를 열기 전에 이 command를 호출한다. M
 ### 4. transactional result outbox
 
 target 적용/삭제, link snapshot 교체, refresh request 상태 전이와 그 결과 event는 같은 Map DB
-transaction에서 commit/rollback한다. `ops.ops_live_topic_revisions`는 UI invalidation 신호일 뿐
+transaction에서 commit/rollback한다. 운영 원장(`ops.ops_event`, `x.map.*`)은 UI invalidation 신호일 뿐
 outbox로 재사용하지 않는다.
 
 outbox event 필수 envelope는 다음과 같다.

@@ -2347,11 +2347,31 @@ source link 갱신 225만, Feature 갱신 39만·HOT 0.
   가깝다.
 - [ ] (선택) writer를 멈춘 창에서 base 표 `VACUUM (FULL, ANALYZE)` 여부를 소유자가 정한다(디스크 여유 확인).
 
+## T-OPS-CONSOLE-MAINT-LOGIN
+
+근거: alembic `475_ops_event_ledger` docstring "받아들인 절충", `architecture/data-model.md` §9.12(PR #1649 적대 리뷰 A-M1).
+선행: Manager가 Map DB에 정비 전용 LOGIN을 프로비저닝한다.
+
+- [ ] 정비 LOGIN(예: `ktm_ops_maintenance`)이 원장 보존 삭제 함수 EXECUTE·운영 저장 표 DELETE를 받고, `ktm_feature_service`
+  (API·Dagster runtime)는 잃는다 — forward migration이 GRANT를 옮기고 ACL 조정기 인벤토리·시험이 따른다.
+- [ ] 보존 job(`purge_ops_event_ledger`, PR3의 `purge_older_than`)이 정비 LOGIN DSN으로 돈다.
+- [ ] `ops_action` 감사 보호 trigger가 runtime LOGIN의 완료 행 삭제를 실제로 거절한다(통합 시험).
+
 ## T-OPS-CONSOLE
 
 근거: kor-travel-common `docs/architecture/ops-console.md` §13(accepted 2026-12-12, common PR #112)·ADR-022·ADR-023, 요약
 `docs/integration-map.md` "공용 운영 콘솔 채택". 상태: **P1 — 진행 중(common P0 먼저)**. PinVi도 P1, geo·transport·weather는 P2(나중,
 다른 에이전트). 선행: common P0 공용 프리미티브 릴리스, Manager 외부 선행(n150 node-exporter·`ops_monitor` 함수·공용 Telegram 비밀).
+
+진행(2026-12-12): **PR1 #1649**(alembic 475 원장·저장 표, 458 퇴역 → `x.map.*` 원장 이벤트, 도메인 row trigger,
+`/v1/ops/live`·`/live/events`·`/capabilities` common LiveHub, BFF `POST /api/ops/live-ticket`, ADR-065 receipt
+`meta.live_seq`, ui 0.2.10·py dev8, 원장 보존 job 24h, `SET CONSTRAINTS ALL` 금지 시험, 잠금 실측
+`reports/ops-ledger-lock-measurement-2026-12-12.md`)가 1·2·3·4·5·7과 13의 원장 몫을 맡는다(머지·배포 전이라 체크하지
+않는다). PR2 = Dagster 브리지·실행 상세·실패 알림·n150 재측정, PR3 = 로그·요청 로그·동작 기록과 `purge_older_than`,
+common 운영 모델 OpenAPI 노출(이름 충돌 해소 뒤). PR1이 남긴 후속: `scripts/run-admin-feature-clone-live-acceptance.sh`의
+topic revision proof가 458 표에 묶여 475 스키마에서 돌지 않는다 — 원장 seq 기반 proof로 옮긴다(수동 live 도구).
+그리고 457 `ops.import_job_event_clock_slots`(event statement trigger가 slot을 올림)는 옛 `/v1/ops/live` polling만 읽었는데
+475 뒤 읽는 곳이 없다 — 쓰기 비용만 남은 장치라 다음 migration에서 trigger·함수·표를 걷는다(시험은 slot 합 계약을 직접 읽어 유지).
 
 앱 채택 체크리스트(설계 §13.1):
 

@@ -34,11 +34,12 @@ __all__ = [
     "PoiCacheTargetFeatureLink",
     "PoiCacheTargetFeatureLinkCandidate",
     "PoiCacheTargetPage",
+    "PoiCacheTargetLiveReceipt",
     "deactivate_poi_cache_target_feature_links",
     "delete_poi_cache_target",
+    "emit_poi_cache_target_live_event",
     "get_poi_cache_target",
     "get_poi_cache_target_by_key",
-    "get_dataset_projection_revision",
     "list_poi_cache_target_feature_links",
     "list_poi_cache_targets",
     "mark_poi_cache_target_keys_refresh_failed",
@@ -46,6 +47,7 @@ __all__ = [
     "mark_poi_cache_targets_refresh_requested",
     "mark_poi_cache_targets_refreshed",
     "poi_cache_target_entity_tag",
+    "read_poi_cache_target_live_receipt",
     "sync_poi_cache_target_feature_links",
     "upsert_poi_cache_target",
     "upsert_poi_cache_target_feature_link",
@@ -404,11 +406,6 @@ WHERE external_system = :external_system
 RETURNING {_TARGET_COLUMNS}
 """
 
-_GET_DATASET_PROJECTION_REVISION_SQL: Final[str] = """
-SELECT revision
-FROM ops.ops_live_topic_revisions
-WHERE topic = 'dataset_projection'
-"""
 
 _DEACTIVATE_LINKS_SQL: Final[str] = """
 UPDATE ops.poi_cache_target_feature_links
@@ -824,29 +821,86 @@ async def delete_poi_cache_target(
     return PoiCacheTargetDeleteResult(status="deleted", target=target)
 
 
-#: 이 transaction의 topic 증가 표식을 지금 적용한다(alembic 458). 원본 trigger는 표식만 남기고 topic
-#: 행은 commit 직전에 올리므로, receipt를 읽기 전에 먼저 올려야 receipt가 자기 증가를 포함한다.
-_APPLY_LIVE_TOPIC_PENDING_NOW_SQL: Final[str] = (
-    "SET CONSTRAINTS ops.trg_ops_live_topic_pending_apply IMMEDIATE"
-)
-_DEFER_LIVE_TOPIC_PENDING_SQL: Final[str] = (
-    "SET CONSTRAINTS ops.trg_ops_live_topic_pending_apply DEFERRED"
-)
+#: POI target 변경의 원장 topic(alembic 475 원장, ADR-065 receipt 개정 2026-12-12).
+POI_CACHE_TARGET_LIVE_TOPIC: Final[str] = "x.map.poi_cache_target"
+
+_EMIT_POI_TARGET_EVENT_SQL: Final[str] = """
+SELECT ops.emit_event(
+  'x.map.poi_cache_target', CAST(:key AS text), CAST(:kind AS text),
+  CAST(:data AS jsonb), CAST(:dedupe_key AS text), NULL)
+"""
+
+#: commit 뒤 같은 연결에서 읽는다 — 원장 반영은 commit 직전(두 번 미루는 deferred trigger)이므로
+#: commit이 끝나면 이 행은 반드시 보인다(보존 하한 1시간).
+_READ_POI_TARGET_RECEIPT_SQL: Final[str] = """
+SELECT event.seq::text AS seq, watermark.ledger_id::text AS ledger_id
+FROM ops.ops_event_watermark AS watermark
+LEFT JOIN ops.ops_event AS event ON event.dedupe_key = :dedupe_key
+WHERE watermark.id = 1
+"""
 
 
-async def get_dataset_projection_revision(session: AsyncSession) -> int:
-    """이 transaction의 mutation을 포함한 ``dataset_projection`` live revision(ADR-065 receipt).
+@dataclass(frozen=True)
+class PoiCacheTargetLiveReceipt:
+    """POI target 쓰기의 causal receipt — 이 쓰기를 담은 원장 이벤트의 ``seq``(10진 문자열)."""
 
-    표식을 먼저 적용해 topic 행을 올리고 그 행을 commit까지 쥔다 — 그래서 receipt 이상의 값은 이
-    transaction이 commit된 뒤에만 보인다(종전 statement 증가와 같은 인과). 읽은 뒤에는 deferred로
-    되돌려, 이 transaction의 뒤따르는 원본 쓰기는 다시 commit 직전에 올린다.
+    live_seq: str
+    ledger_id: str
+
+
+def _poi_target_dedupe_key(target: PoiCacheTarget) -> str:
+    # 모든 UPDATE가 lock_version을 올리므로(trg_poi_cache_targets_lock_version) (target_id,
+    # lock_version)은 쓰기 하나를 가리킨다. 같은 key로 다시 내면 원장이 중복으로 흡수한다.
+    return f"poi-target:{target.target_id}:{target.lock_version}"
+
+
+async def emit_poi_cache_target_live_event(
+    session: AsyncSession, target: PoiCacheTarget
+) -> str:
+    """POI target 쓰기와 **같은 transaction**에서 원장 이벤트를 낸다(receipt의 원천).
+
+    ``SET CONSTRAINTS … IMMEDIATE``로 무엇을 미리 적용하지 않는다 — 원장 잠금은 commit 직전에만
+    잡힌다(설계 §5.7 "원장 잠금은 transaction의 마지막 잠금"). 반환값은 commit 뒤
+    ``read_poi_cache_target_live_receipt``가 쓰는 ``dedupe_key``다.
     """
-    await session.execute(text(_APPLY_LIVE_TOPIC_PENDING_NOW_SQL))
-    revision = (
-        await session.execute(text(_GET_DATASET_PROJECTION_REVISION_SQL))
-    ).scalar_one()
-    await session.execute(text(_DEFER_LIVE_TOPIC_PENDING_SQL))
-    return int(revision)
+    dedupe_key = _poi_target_dedupe_key(target)
+    deleted = target.deleted_at is not None
+    await session.execute(
+        text(_EMIT_POI_TARGET_EVENT_SQL),
+        {
+            "key": target.target_id,
+            "kind": "deleted" if deleted else "upserted",
+            "data": json.dumps(
+                {
+                    "target_id": target.target_id,
+                    "lock_version": target.lock_version,
+                    "deleted": deleted,
+                },
+                separators=(",", ":"),
+            ),
+            "dedupe_key": dedupe_key,
+        },
+    )
+    return dedupe_key
+
+
+async def read_poi_cache_target_live_receipt(
+    session: AsyncSession, dedupe_key: str
+) -> PoiCacheTargetLiveReceipt:
+    """commit **뒤에** 부른다 — 이 쓰기 이벤트의 ``seq``와 원장 식별자.
+
+    receipt 이상의 ``seq``를 원장에서 받은 수신자는 이 쓰기를 이미 본다(seq 순서 = commit 순서).
+    """
+    row = (
+        (await session.execute(text(_READ_POI_TARGET_RECEIPT_SQL), {"dedupe_key": dedupe_key}))
+        .mappings()
+        .one()
+    )
+    await session.commit()
+    if row["seq"] is None:
+        # 원장 반영은 commit과 원자적이라 여기 오면 불변식이 깨졌다(삭제 하한 1시간).
+        raise RuntimeError(f"committed POI target live event is missing: {dedupe_key}")
+    return PoiCacheTargetLiveReceipt(live_seq=str(row["seq"]), ledger_id=str(row["ledger_id"]))
 
 
 async def deactivate_poi_cache_target_feature_links(

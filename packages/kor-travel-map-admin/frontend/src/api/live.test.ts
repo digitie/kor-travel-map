@@ -14,22 +14,45 @@ describe("ops live invalidation", () => {
     expect(opsLiveConnectionLabel("polling")).toBe("REST 폴링");
   });
 
-  it("ticket 401만 로그인 만료로 분류하고 403 origin 오류는 재시도 경로로 보낸다", async () => {
-    const abortController = new AbortController();
+  it("ticket 401만 로그인 만료로 분류하고 kt1 ticket만 받는다", async () => {
     vi.stubGlobal(
       "fetch",
       vi
         .fn()
         .mockResolvedValueOnce(new Response(null, { status: 401 }))
-        .mockResolvedValueOnce(new Response(null, { status: 403 })),
+        .mockResolvedValueOnce(new Response(null, { status: 403 }))
+        .mockResolvedValueOnce(Response.json({ data: { ticket: "kt1.a.b" } }))
+        .mockResolvedValueOnce(Response.json({ data: { ticket: "ktm.ops-live.v1.a.b" } }))
+        .mockResolvedValueOnce(Response.json({ live_disabled: true })),
     );
 
-    await expect(
-      __testing.fetchOpsLiveTicket(abortController.signal),
-    ).rejects.toMatchObject({ unauthorized: true });
-    await expect(
-      __testing.fetchOpsLiveTicket(abortController.signal),
-    ).rejects.toMatchObject({ unauthorized: false });
+    await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({ name: "OpsLiveAuthError" });
+    await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({ name: "Error" });
+    await expect(__testing.fetchOpsLiveTicket()).resolves.toBe("kt1.a.b");
+    await expect(__testing.fetchOpsLiveTicket()).rejects.toThrow("형식");
+    await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({
+      name: "OpsLiveDisabledError",
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("capabilities meta에서 live_cursor와 ledger_id를 읽는다", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ data: {}, meta: { live_cursor: "8812735", ledger_id: "ledger-1" } }),
+        )
+        .mockResolvedValueOnce(Response.json({ data: {}, meta: { live_cursor: 3 } })),
+    );
+
+    await expect(__testing.fetchLiveCursor()).resolves.toEqual({
+      since: "8812735",
+      ledgerId: "ledger-1",
+    });
+    await expect(__testing.fetchLiveCursor()).rejects.toThrow("형식");
 
     vi.unstubAllGlobals();
   });
@@ -111,23 +134,67 @@ describe("ops live invalidation", () => {
     expect(queryClient.getQueryState(eventsPagedKey)?.isInvalidated).toBe(false);
   });
 
-  it("WebSocket URL에 topic, ticket, server secret을 넣지 않는다", () => {
-    const url = new URL(__testing.buildOpsLiveUrl(5_000));
+  it("WebSocket URL은 API origin의 /v1/ops/live이고 query에 아무것도 싣지 않는다", () => {
+    const url = new URL(__testing.buildOpsLiveUrl());
 
+    expect(url.protocol).toBe("ws:");
     expect(url.pathname).toBe("/v1/ops/live");
-    expect(url.searchParams.get("poll_interval_ms")).toBe("5000");
-    expect(url.searchParams.has("topics")).toBe(false);
-    expect(url.searchParams.has("ticket")).toBe(false);
-    expect(url.toString()).not.toContain("secret");
+    expect(url.search).toBe("");
   });
 
-  it("연속 실패 3회부터 polling fallback으로 구분하고 backoff를 30초로 제한한다", () => {
-    expect(__testing.connectionStateForFailureCount(1)).toBe("reconnecting");
-    expect(__testing.connectionStateForFailureCount(2)).toBe("reconnecting");
-    expect(__testing.connectionStateForFailureCount(3)).toBe("polling");
-    expect(__testing.reconnectDelayMs(0)).toBe(1_000);
-    expect(__testing.reconnectDelayMs(4)).toBe(30_000);
-    expect(__testing.reconnectDelayMs(99)).toBe(30_000);
+  it("common 상태를 Map 배지 상태로 옮긴다", () => {
+    expect(__testing.connectionState("idle")).toBe("connecting");
+    expect(__testing.connectionState("offline")).toBe("reconnecting");
+    expect(__testing.connectionState("polling")).toBe("polling");
+    expect(__testing.connectionState("unauthorized")).toBe("unauthorized");
+  });
+
+  it("논리 topic을 Map 원장 topic 구독으로 바꾼다(필터 = 이벤트 data 키)", () => {
+    expect(__testing.ledgerSubscriptionsFor("dagster_run:opaque,run")).toEqual([
+      { topic: "x.map.import_job", filter: { dagster_run_id: "opaque,run" } },
+    ]);
+    expect(
+      __testing.ledgerSubscriptionsFor("feature_update_request:11111111-1111-1111-1111-111111111111"),
+    ).toEqual([
+      {
+        topic: "x.map.feature_update_request",
+        filter: { request_id: "11111111-1111-1111-1111-111111111111" },
+      },
+      {
+        topic: "x.map.import_job",
+        filter: { request_id: "11111111-1111-1111-1111-111111111111" },
+      },
+    ]);
+    expect(__testing.ledgerSubscriptionsFor("import_job_events:j1")).toEqual([
+      { topic: "x.map.import_job_event", filter: { job_id: "j1" } },
+    ]);
+    expect(__testing.ledgerSubscriptionsFor("provider_sync")).toEqual([
+      { topic: "x.map.provider_sync" },
+    ]);
+    const planned = __testing.planSubscriptions([
+      "feature_update_requests",
+      "provider_sync",
+      "import_jobs",
+      "dagster_runs",
+    ]);
+    expect(planned.map((sub) => [sub.topic, sub.filter ?? null, sub.logicals])).toEqual([
+      ["x.map.feature_update_request", null, ["feature_update_requests"]],
+      [
+        "x.map.import_job",
+        { job_kind: "feature_update_request" },
+        ["feature_update_requests"],
+      ],
+      ["x.map.provider_sync", null, ["provider_sync"]],
+      // import_jobs·dagster_runs는 같은 원장 구독 하나를 나눠 쓴다.
+      ["x.map.import_job", null, ["import_jobs", "dagster_runs"]],
+    ]);
+    // 이름은 (topic, filter)에서 결정적이다 — filter가 바뀌면 새 이름이다.
+    const again = __testing.planSubscriptions(["import_job:AAAA"]);
+    const other = __testing.planSubscriptions(["import_job:bbbb"]);
+    expect(again[0].filter).toEqual({ job_id: "aaaa" });
+    expect(again[0].name).not.toBe(other[0].name);
+    expect(__testing.planSubscriptions(["import_job:  "])).toEqual([]);
+    for (const sub of planned) expect(sub.name.length).toBeLessThanOrEqual(48);
   });
 
   it("topic dependency를 canonical JSON 배열로 보존해 comma run id를 나누지 않는다", () => {
@@ -144,39 +211,6 @@ describe("ops live invalidation", () => {
       "dagster_run:opaque,run,id",
       "provider_sync",
     ]);
-  });
-
-  it("비 BMP topic도 wire 정렬 순서와 무관하게 exact set ack로 확인한다", () => {
-    const requested = ["dagster_run:\uE000", "dagster_run:\u{10000}"];
-    const serverOrder = [...requested].reverse();
-
-    expect(__testing.messageTopicsMatch(serverOrder, requested)).toBe(true);
-    expect(
-      __testing.messageTopicsMatch(
-        [requested[0], requested[0]],
-        requested,
-      ),
-    ).toBe(false);
-  });
-
-  it("server frame sequence는 safe integer 범위에서만 단조 증가한다", () => {
-    const frame = {
-      type: "snapshot",
-      version: 1,
-      sequence: 2,
-      sent_at: "2026-07-17T12:00:00.000Z",
-    };
-
-    expect(__testing.serverFrameSequence(frame, 1)).toBe(2);
-    expect(
-      __testing.serverFrameSequence({ ...frame, sequence: 1 }, 1),
-    ).toBeNull();
-    expect(
-      __testing.serverFrameSequence(
-        { ...frame, sequence: Number.MAX_SAFE_INTEGER + 1 },
-        1,
-      ),
-    ).toBeNull();
   });
 
   it("operation/provider/schedule/run event를 page 비종속 adapter로 라우팅한다", () => {

@@ -2907,8 +2907,8 @@ state/link/refresh는 natural key, historical target UUID, generation, target se
 필수다. `event_scope='stream'`은 `cache_target.reconciled`만 허용하고 네 target tuple은 모두
 `NULL`이다. 따라서 빈/all-tombstone snapshot도 fake target 없이 reconciliation event를 남긴다.
 payload는 versioned typed schema와 `source_payload_fingerprint`를 가지며 source event, target,
-refresh request, job, domain command와의 linkage를 보존한다. `ops.ops_live_topic_revisions`는
-invalidation signal로만 유지하고 event stream으로 사용하지 않는다.
+refresh request, job, domain command와의 linkage를 보존한다. 운영 원장(`ops.ops_event`, §9.12)의
+`x.map.*` 이벤트는 화면 invalidation signal이고 이 outbox의 event stream을 대신하지 않는다.
 
 delivery status는 `pending|leased|retry|dead|delivered|superseded`다. restore fence는 새 epoch보다
 낮은 모든 non-delivered 상태를 같은 transaction에서 terminal `superseded`로 바꾸고 lease binding을
@@ -3011,130 +3011,61 @@ repository는 `infra.provider_refresh_policy_repo`가 제공한다. T-206d reque
 값을 runner scope metadata로 전달한다. provider 호출 단위의 hard enforcement는
 Dagster resource/provider runner가 수행한다.
 
-### 9.12 `ops.ops_live_ticket_claims` (ADR-064 T-ADM-C7A)
+### 9.12 운영 이벤트 원장 `ops.ops_event` (alembic 475, common ops console)
 
-admin ops WebSocket의 60초 signed ticket을 한 번만 소비하기 위한 임시 보안 상태다.
-로그인 성공/실패를 뜻하지 않으므로 `ops.admin_auth_events`와 분리한다.
+공용 운영 콘솔(kor-travel-common `docs/architecture/ops-console.md` §5.7, ADR-022)의 transactional outbox다.
+DDL은 고정한 common 생성기(`ledger_upgrade_sql` + `store_upgrade_sql`)의 출력을 얼린
+`alembic/versions/_475_common_ledger_ddl.sql`이 정본이고, `tests/unit/test_ops_event_ledger_ddl.py`가 생성기와
+바이트 비교한다(common 핀을 올려 DDL이 바뀌면 새 forward migration).
 
-```sql
-CREATE TABLE ops.ops_live_ticket_claims (
-  nonce_hash BYTEA PRIMARY KEY CHECK (octet_length(nonce_hash) = 32),
-  actor      TEXT NOT NULL CHECK (char_length(actor) BETWEEN 1 AND 80),
-  expires_at TIMESTAMPTZ NOT NULL,
-  claimed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
-);
-CREATE INDEX ix_ops_live_ticket_claims_expires_at
-  ON ops.ops_live_ticket_claims (expires_at);
-```
+- **표**: `ops_event`(seq = commit 순서, `dedupe_key` UNIQUE, `data` 64 KiB CHECK), `ops_event_seq`(`CACHE 1`),
+  `ops_event_watermark`(`purged_through`·`ledger_id`), `ops_event_pending`·`ops_event_txmark`(transaction 중 이벤트·
+  transaction당 1행, 고회전 autovacuum 설정), `ops_live_ticket_claim`(WS ticket nonce 1회 사용 — 종전
+  `ops_live_ticket_claims` 대체), `ops_bridge_state`·`ops_bridge_run`(Dagster 브리지, PR2), 저장 레코드
+  `ops_action`·`ops_log`·`ops_request_log`·`ops_call_log`(PR3에서 쓰기 시작).
+- **쓰기**: 도메인 변경과 같은 transaction에서 `ops.emit_event(topic, key, kind, data, dedupe_key, data_ref)`
+  (schema owner 소유 `SECURITY DEFINER`). pending·txmark만 쓰고 공유 잠금을 잡지 않는다. txmark의 deferred
+  constraint trigger가 **두 번 미룬 뒤** 원장 advisory 잠금 `(1263816012, 1)`(ASCII `KTML`)을 잡고 seq를 매겨
+  옮긴다 — 원장 잠금은 transaction의 마지막 잠금이다.
+- **권한(문서가 아니라 권한으로 우회를 막는다)**: runtime(`ktm_feature_runtime`)은 `emit_event` EXECUTE와
+  `ops_event`·`ops_event_watermark` SELECT만, sequence USAGE·pending·txmark 쓰기 없음(ACL 조정기
+  `_PROTECTED_OPS_SEQUENCES`). 보존 삭제 함수(`ops_event_advance_watermark`·`ops_event_delete_purged`)와 저장 표
+  DELETE는 정비 역할 = `ktm_feature_service` LOGIN. **받아들인 절충**: ADR-100 단일 LOGIN이라 API 프로세스도 보존 삭제
+  함수를 부르고 완료된 `ops_action` 행을 지울 수 있다(감사 보호 trigger의 정비 판정이 항상 참). 보존 하한 1시간이 원장
+  쪽 최악을 묶는다. 정비 LOGIN 분리는 후속 `T-OPS-CONSOLE-MAINT-LOGIN`(Manager 프로비저닝) — 그때 GRANT만 옮긴다.
+- **Map 생산 지점(한 사실 한 지점)**:
 
-원 nonce는 저장하지 않고 SHA-256 hash만 PK insert한다. `ON CONFLICT DO NOTHING`이
-동시·순차 replay 중 최초 한 건만 성공시킨다. 각 claim은 `expires_at` index로 찾은
-`만료 시각 + 60초 grace` 이전 row를 `FOR UPDATE SKIP LOCKED`로 최대 1,000건 정리한다.
-grace는 issuer·verifier·DB clock skew 이상에서도 아직 유효한 claim을 먼저 지우지 않기
-위한 하한이다. 이 테이블은 감사 이력이 아니며 정리 대상 row를 장기 보존하지 않는다.
+| topic | key | 생산 지점 | data |
+|---|---|---|---|
+| `x.map.provider_sync` | `provider_sync` | `provider_sync_state`·`provider_refresh_policies` statement trigger | `{}` |
+| `x.map.dataset_projection` | `dataset_projection` | `data_integrity_violations`·`poi_cache_targets` statement trigger | `{}` |
+| `x.map.dagster_schedules` | `dagster_schedules` | schedule override·audit·claim resolution statement trigger | `{}` |
+| `x.map.import_job` | job_id | `import_jobs` INSERT·DELETE·의미 있는 UPDATE(heartbeat·진행률만은 제외, run 연결이 바뀌면 옛 run으로 `unlinked` 한 번 더), 갱신 요청 INSERT(짝 job에 `request_id`) | `job_id, job_kind, status, dagster_run_id, root_id, parent_job_id, request_id` |
+| `x.map.import_job_event` | job_id | `import_job_events` INSERT·UPDATE | `job_id` |
+| `x.map.feature_update_request` | request_id | `feature_update_requests` INSERT·UPDATE | `request_id, job_id` |
+| `x.map.offline_upload` | upload_id | `offline_uploads` INSERT·UPDATE·DELETE | `upload_id, provider_dataset_id, status, validation_job_id, load_job_id` |
+| `x.map.poi_cache_target` | target_id | POI target PUT/DELETE 처리기(같은 transaction, `dedupe_key = poi-target:<id>:<lock_version>`) | `target_id, lock_version, deleted` |
 
-### 9.13 `ops.ops_live_topic_revisions` (ADR-064 T-ADM-C7A)
+  trigger 함수는 schema owner 소유 `SECURITY DEFINER`라 쓰는 역할과 무관하다. data는 식별자·상태·분류 코드뿐이다
+  (자유 텍스트 없음). **같은 (key, data)가 이어지면 이벤트 하나**: `ops.emit_ops_live_event_once`가 topic마다
+  하나인 transaction-local GUC `ktm_live.x_map_<topic>` = `<txid>:<md5(key, data)>`로 거른다 — 긴 적재가 statement
+  trigger를 수천 번 불러도 pending 행은 하나고, GUC 이름 수는 topic 수(8)로 묶인다. 예상 부피: statement topic은
+  topic을 바꾼 commit당 1, import job은 상태·단계·연결이 바뀐 commit당 1(진행률·heartbeat 제외), job event는 이벤트를
+  쓴 commit·job당 1 — 적재 하나가 수십~수백 행, 24시간 보존. GUC는 subtransaction을 따르므로 savepoint rollback이면 pending 행과
+  표식이 함께 사라져 다시 낸다.
+- **읽기**: `WS /v1/ops/live`·`GET /v1/ops/live/events`(common `LiveHub`, 프로세스당 tailer 하나가 구독자가 있을
+  때만 1초마다 `seq > hw`)와 `GET /v1/ops/capabilities`의 `meta.live_cursor`(`GREATEST(max(seq), purged_through)`).
+- **보존**: 24시간, seq 기준(watermark 먼저 commit 뒤 5,000행씩) — Dagster `cache_target_snapshot_gc`(매시) job의
+  `purge_ops_event_ledger` op. 비용 실측은 `docs/reports/ops-ledger-lock-measurement-2026-12-12.md`.
 
-여러 원본 테이블을 합쳐 만드는 `provider_sync`·`dataset_projection`·`dagster_schedules`
-live snapshot의 transaction-coupled 변경 clock이다. timestamp나 독립 identity의 `MAX`만으로는
-같은 시각 변경과 늦은 commit 순서를 놓칠 수 있으므로 topic별 단일 `BIGINT` row를 둔다.
+### 9.13 (퇴역) live topic revision — `ops_live_topic_revisions`·`ops_live_topic_pending` (0052~458 → 475)
 
-```sql
-CREATE TABLE ops.ops_live_topic_revisions (
-  topic      TEXT PRIMARY KEY CHECK (btrim(topic) <> '' AND char_length(topic) <= 100),
-  revision   BIGINT NOT NULL DEFAULT 0 CHECK (revision >= 0),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
-);
-```
-
-원본 statement trigger(`ops.bump_ops_live_topic_revision(topic)`)는 topic 행을 건드리지 않고
-`ops.ops_live_topic_pending(txid, topic)`에 transaction·topic당 표식 하나를 `ON CONFLICT DO NOTHING`으로
-남긴다. 표식 표의 `DEFERRABLE INITIALLY DEFERRED` constraint trigger(`trg_ops_live_topic_pending_apply`)가
-commit 직전에 그 transaction의 표식을 topic 이름 순서로 적용(`revision + 1`)하고 지운다(alembic 458).
-따라서 원본 rollback은 revision도 되돌리고(표식과 deferred 발화가 함께 사라진다), 값은 "topic을 바꾼 commit
-하나당 1"씩 오르며, 같은 topic의 writer끼리는 commit 직전에만 잠깐 직렬화된다. 458 전까지(0052~)는
-statement마다 행을 올려 그 transaction이 끝날 때까지 쥐었다.
-
-```sql
-CREATE TABLE ops.ops_live_topic_pending (
-  txid  BIGINT NOT NULL,   -- pg_current_xact_id()::text::bigint
-  topic TEXT NOT NULL CHECK (btrim(topic) <> '' AND char_length(topic) <= 100),
-  ready BOOLEAN NOT NULL DEFAULT false,  -- 첫 deferred 발화가 한 번 줄 맨 뒤로 다시 넣은 표식
-  PRIMARY KEY (txid, topic)
-);
-```
-
-ADR-065 receipt(POI target PUT/DELETE의 `meta.dataset_projection_revision`)는
-`SET CONSTRAINTS ops.trg_ops_live_topic_pending_apply IMMEDIATE`로 표식을 먼저 적용한 뒤 읽고 `DEFERRED`로
-되돌린다(`poi_cache_target_repo.get_dataset_projection_revision`). 적용한 topic 행을 그 짧은 API transaction이
-commit까지 쥐므로, receipt 이상의 값은 그 mutation의 commit 뒤에만 보인다 — 종전 statement 증가와 같은 인과다. `provider_sync.provider_sync_state`와
-`ops.provider_refresh_policies`의 INSERT/UPDATE/DELETE/TRUNCATE는 `provider_sync`,
-`ops.data_integrity_violations`와 `ops.poi_cache_targets`의 같은 네 event는
-`dataset_projection`,
-`ops.dagster_schedule_overrides`의 같은 네 event와 C5의
-`ops.dagster_schedule_audit_events`·`ops.dagster_schedule_claim_resolutions` INSERT는
-`dagster_schedules`를 올린다. live snapshot은 원본 projection과 해당 clock을 한 SQL snapshot으로
-읽으며 frame data는 여전히 REST query invalidation signal일 뿐 화면 상태 정본이 아니다.
-
-#### 경합 검토와 commit 직전 증가(2026-11-24, alembic 458)
-
-**무엇이 잡고 있었나.** 큐 적재는 executor transaction 하나에 runner 전체(받기·변환·쓰기·꼬리)를 묶는다. 그 안에서
-topic 원본을 한 번이라도 쓰면 종전 trigger가 topic 행을 commit까지 쥐었다.
-
-- 쓰기 중간: `load_bundle`이 bundle마다 부르는 `record_override_geo_stale`이 `data_integrity_violations`에
-  INSERT한다(geo 릴리스 뒤 override가 있는 Feature를 다시 해석할 때) → `dataset_projection`이 남은 쓰기 내내
-  잡힌다(큰 적재는 수십 분).
-- 꼬리: 주소 검증 finding(`dataset_projection`) → sync state(`provider_sync`) → stale close(`dataset_projection`)
-  → executor checkpoint → commit. finding이 한 건이라도 있으면 그 사이 잡힌다.
-
-그동안 PinVi POI target PUT/DELETE(API `lock_timeout` 5초 → 503), 다른 큐 요청의 resolve 단계(Dagster 30초 →
-재발행), 관리자 issue 쓰기가 막혔다. 재현(`tests/integration/test_queue_concurrency_1022.py`, #1548 적대 리뷰
-실측): finding 1건인 적재를 꼬리에서 멈추면 `topics_held = ['dataset_projection']`이고 resolve 문장이 lock
-timeout. 첫 재현은 finding 0건·geo token 없는 fixture라 이것을 놓쳤다.
-
-**후보.**
-
-| 후보 | ADR-065 receipt 인과 | 판단 |
-|---|---|---|
-| slot 행 집합 + `SUM`(event clock 457의 방식) | 깨진다 — 다른 slot의 commit이 내 commit 전에 합을 receipt 이상으로 올릴 수 있다 | event clock에는 맞지만(receipt 계약이 없다) 여기에는 못 쓴다 |
-| receipt를 `(slot, revision)` 벡터로 | 지킨다 | REST `meta.dataset_projection_revision`·live frame `live_revision`(정수) 계약과 C7 live e2e를 바꿔야 한다 |
-| topic 원본 쓰기를 꼬리로 모음(override finding 등) | 지킨다 | 꼬리 구간(finding → sync → close → checkpoint → commit의 deferred 검사)은 여전히 잡힌다. 새 writer마다 같은 규율을 지켜야 한다 |
-| **commit 직전 증가**(표식 + deferred constraint trigger, receipt 작성자는 먼저 적용) | 지킨다 | 표식은 transaction·topic당 한 행(`ON CONFLICT DO NOTHING`)이라 원본 행 수와 무관하다. 행은 deferred 단계부터 commit까지만 잡힌다 — **채택** |
-
-**deferred 순서.** deferred 발화는 사건 순서다. 표식이 쓰기 중간(override finding)에 처음 생기면 그 뒤 쓰기의
-deferred 검사(`source_records`·`source_entity_heads` completeness, route deferred FK 등 — 쓰기 행 수만큼)가 표식
-뒤에 줄 선다. 그대로 적용하면 그 검사 내내 topic 행을 쥔다(#1548 재리뷰 실측: 표식 뒤 3초짜리 검사 동안 잡혔다).
-그래서 표식의 첫 발화는 적용하지 않고 표식을 `ready = true`로 **한 번 줄 맨 뒤로 다시 넣는다** — PostgreSQL은
-deferred 사건이 더 없을 때까지 돌므로 다시 넣은 사건은 그 검사들 뒤에 발화하고, 그때 topic 행을 잡는다
-(`test_topic_row_is_taken_after_other_deferred_checks_at_commit`). receipt 작성자의 `SET CONSTRAINTS … IMMEDIATE`
-경로에서는 다시 넣은 사건이 그 자리에서 곧바로 발화해 적용된다.
-
-**남는 것.**
-
-- topic 행은 deferred 단계의 끝에서 commit까지 잡힌다. commit 중에 다른 deferred 검사가 새로 쌓는 사건은 그
-  뒤에 올 수 있다(드물다).
-- receipt 작성자는 표식을 먼저 적용하고 짧은 API transaction 끝까지 쥔다(종전과 같다). 그동안 같은 topic의 다른
-  writer는 **commit 시점에** 기다린다 — 실패 위치가 statement에서 COMMIT으로 옮겨졌다(executor의 phase 종료
-  예외, API 55P03 처리기가 받는다).
-- commit 단계의 증가는 topic 이름 순서라 서로 교착하지 않는다. receipt 작성자가 표식을 적용한 뒤 다른 topic
-  원본을 또 쓰면 그 topic은 commit에서 오르므로 순서가 어긋날 수 있다 — 지금 그런 writer는 없다(POI target은
-  `dataset_projection`만 쓴다). 생기면 PostgreSQL이 40P01로 끊는다.
-- REPEATABLE READ·SERIALIZABLE writer는 commit 때 topic 행 `ON CONFLICT DO UPDATE`가 직렬화 실패(40001)를 낼
-  수 있고, 그 창이 commit까지 늘었다. 지금 topic 원본을 쓰는 RR·SERIALIZABLE writer는 없다(SERIALIZABLE 도메인
-  명령은 curation 계열이고 재시도 루프가 있다).
-- 옛 API 코드(표식 선적용 없음)가 458 스키마 위에서 receipt를 읽으면 자기 증가가 빠진다. 지금 배포는 migration
-  뒤 API 컨테이너를 다시 만들어 겹치지 않는다 — 무중단 다중 replica를 하게 되면 순서를 지켜야 한다.
-
-**10-22 상황 전체.** 긴 적재(KNPS 탐방로 실제 asset, runner 맨 앞에서 topic 원본 셋을 쓰고 역지오코딩에서 멈춤)
-동안 큐 요청 12건(KNPS 9·국가유산 2·축제 cache target 1)을 Dagster LOGIN·`lock_timeout`(3초로 줄임)으로 실행했다.
-456(event clock singleton)에서는 12건 모두 `INSERT INTO ops.import_job_events`의 `LockNotAvailableError`(prod 10-22
-서명), 457·458 뒤에는 12건 모두 `done`, 긴 transaction을 기다린 backend 0이다. 남는 대기는 다른 요청끼리의
-`feature-curation-write` fence(쓰기 단계 직렬화, ADR-111·113 설계, 900초 대기 상한)뿐이다. 다만 이 시험의 쓰기 단계는
-작다 — 큰 첫 적재(산림청 등산로 5.7만 segment 등, ADR-113 환산 쓰기 약 30분)가 쓰기 단계에 있으면 다른 적재는 fence를
-900초 기다린 뒤 55P03 → 재발행이다. 그것은 ADR-113의 재검토 조건(쓰기 300초)에 속한 별도 과제다.
-
-432 snapshot 후처리의 topic 잠금(`_lock_snapshot_postprocess_topic_revisions`)은 435가 SH 경로와 함께 퇴역시켜
-지금 이 행을 미리 잡는 루틴은 없다.
+`provider_sync`·`dataset_projection`·`dagster_schedules` topic별 단일 `BIGINT` 행을 원본 statement trigger가 올리던
+변경 clock이다(458은 증가를 commit 직전 deferred trigger로 옮겼다). 475가 원장 이벤트로 바꾸고 표·표식 표·적용
+trigger·`ops.bump_ops_live_topic_revision()`을 지웠다. 그 경합 검토(긴 적재 transaction이 topic 행을 commit까지
+쥐던 문제, #1548)의 결론 — **긴 transaction이 공유 행을 쥐지 않는다** — 은 원장에서도 지켜진다(pending은
+transaction마다 따로, 원장 잠금은 commit 직전에만). 상세 이력은 git 이력(이 절의 2026-11-24 판)과
+`docs/archive/`에 있다.
 
 ## 10. 보관 정책 (ADR-017) → purge 작업
 
