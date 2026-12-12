@@ -95,6 +95,7 @@ from kortravelmap.core.search_region import (
     RegionSearch,
     SearchRegionEntry,
     build_region_token_index,
+    search_query_category_intent,
     search_query_tokens,
     split_region_query,
 )
@@ -2657,7 +2658,14 @@ WITH name_candidates AS MATERIALIZED (
         f.sigungu_code,
         f.marker_icon,
         f.marker_color,
-        x_extension.similarity(f.name, CAST(:q AS text)) AS score
+        x_extension.similarity(f.name, CAST(:q AS text)) AS score,
+        -- 분류 의도(검색어 전체가 분류 낱말 — ``core.search_region.search_query_category_intent``):
+        -- 그 분류·하위·조상·미분류가 아닌 행은 그 낱말을 이름에 품었어도 다른 업종이다. 뒤 CTE는
+        -- 인라인이라 열을 읽을 때마다 식을 다시 돈다 — 물질화하는 여기서 한 번만 계산한다.
+        (
+          CAST(:intent_categories AS text[]) IS NOT NULL
+          AND NOT f.category = ANY(CAST(:intent_categories AS text[]))
+        ) IS TRUE AS intent_conflict
     FROM feature.public_features AS f
     WHERE (
         f.name OPERATOR(x_extension.%) CAST(:q AS text)
@@ -2712,10 +2720,24 @@ compacted AS (
 ),
 hits AS (
     -- 실효 검색 그룹(검색 전용): 관광·미분류로 저장됐어도 이름 끝말이 숙박·식음·지점이면 그 그룹.
+    -- 분류 의도 검색이면 의도와 맞는 행이 그룹 0, 맞서는 행은 그 뒤(관광이었어도 1 이상)다.
+    -- 목적지 이름 일치는 의도와 무관한 본래 그룹(``base_search_group``)으로 본다 — 의도로
+    -- 그룹 0이 된 주차장·카페가 목적지가 되지 않는다(이름 비교 식을 더 많은 행에
+    -- 돌리지도 않는다).
     SELECT
         compacted.*,
         {_search_effective_group_sql("category_search_group", "category", "compact_name")}
-          AS search_group{region_hit_column}
+          AS base_search_group,
+        CASE
+          WHEN CAST(:intent_categories AS text[]) IS NULL
+          THEN {_search_effective_group_sql("category_search_group", "category", "compact_name")}
+          WHEN intent_conflict
+          THEN greatest(
+            {_search_effective_group_sql("category_search_group", "category", "compact_name")},
+            1
+          )
+          ELSE 0
+        END AS search_group{region_hit_column}
     FROM compacted
 ),
 ranked AS (
@@ -2739,15 +2761,17 @@ ranked AS (
           OR compact_bracket_name = CAST(:q_compact AS text){region_exact_full}
         ) IS TRUE AS name_exact_full,
         (
-          search_group <= {_search_destination_group_max()}
+          base_search_group <= {_search_destination_group_max()}
+          -- 분류 의도와 맞서는 행은 이름이 같아도 목적지 일치가 아니다(그룹보다 앞서지 않는다).
+          AND NOT intent_conflict
           AND (
             compact_name = CAST(:q_compact AS text)
             OR compact_base_name = CAST(:q_compact AS text)
             OR compact_bracket_name = CAST(:q_compact AS text)
             -- 끝 괄호(한글 표식)를 뗀 이름은 관광(그룹 0)에만 목적지 일치다 — "하회마을(민박)"
             -- 같은 숙소가 관광지 앞에 서지 않게(tail과 같은 규칙, 적대 리뷰 2026-11-12).
-            OR (search_group = 0 AND compact_paren_base_name = CAST(:q_compact AS text))
-            OR (search_group = 0 AND compact_tail = CAST(:q_compact AS text))
+            OR (base_search_group = 0 AND compact_paren_base_name = CAST(:q_compact AS text))
+            OR (base_search_group = 0 AND compact_tail = CAST(:q_compact AS text))
           )
         ) IS TRUE AS destination_exact,
         prominence.prominence AS search_prominence
@@ -8746,7 +8770,8 @@ _SEARCH_CURSOR_KIND: Final[str] = "feature_search"
 #: v7: 실효 검색 그룹(이름 끝말)·중복 접기(2026-11-11)로 ``rank``와 보이는 행 집합이 바뀌었다.
 #: v8: 검색 인지도(P6)가 순위 마지막 자리로 들어와 ``rank`` 값의 자리 배치가 바뀌었다.
 #: v9: 접기 대표가 무리의 가장 좋은 자리를 물려받아 보이는 행의 ``rank``가 바뀌었다(2026-11-12).
-_SEARCH_CURSOR_VERSION: Final[int] = 9
+#: v10: 분류 의도 검색(검색어 전체가 분류 낱말)이 분류 그룹·목적지 일치 자리를 바꿨다(2026-12-12).
+_SEARCH_CURSOR_VERSION: Final[int] = 10
 _SEARCH_CURSOR_MAX_LENGTH: Final[int] = 2048
 _SEARCH_CURSOR_DOMAIN: Final[bytes] = b"kor-travel-map:feature-search-cursor:v1\0"
 
@@ -9292,6 +9317,7 @@ async def search_features(
     alias_name: str | None = None
     bracket_like: str | None = None
     region: RegionSearch | None = None
+    intent_categories: list[str] | None = None
     if contract.q is not None:
         q_compact = search_alias_key(contract.q)
         bracket_like = search_bracket_like_pattern(contract.q)
@@ -9319,6 +9345,8 @@ async def search_features(
             await session.execute(text(_SEARCH_ALIAS_LOOKUP_SQL), {"alias_key": q_compact})
         ).scalar_one_or_none()
         region = await _resolve_search_region(session, contract.q)
+        # 검색어 전체가 분류 낱말이면 그 업종이 이름에 낱말을 품은 다른 업종보다 앞이다.
+        intent_categories = list(search_query_category_intent(contract.q)) or None
     arms = await _search_region_arms(session, region) if region is not None else None
     region_params = _search_region_params(region, arms)
     score_sql, score_count_sql = _search_score_sql(region, arms)
@@ -9336,6 +9364,7 @@ async def search_features(
                     "q_compact": q_compact,
                     "alias_name": alias_name,
                     "alias_compact": search_alias_key(alias_name) if alias_name else None,
+                    "intent_categories": intent_categories,
                     "bracket_like": bracket_like,
                     "bbox_enabled": contract.bbox is not None,
                     "min_lon": min_lon,
@@ -9368,6 +9397,7 @@ async def search_features(
                 "q_compact": q_compact,
                 "alias_name": alias_name,
                 "alias_compact": search_alias_key(alias_name) if alias_name else None,
+                "intent_categories": intent_categories,
                 "bracket_like": bracket_like,
                 "bbox_enabled": contract.bbox is not None,
                 "min_lon": min_lon,

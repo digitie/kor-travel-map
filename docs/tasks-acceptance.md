@@ -2383,6 +2383,15 @@ Map 고유(설계 §13 P1):
 - [ ] Dagster 브리지가 `record_dagster_run_failure` sensor를 대체하고(sensor 삭제), 순수 Dagster 실패가 WS로 온다.
 - [ ] 실행 상세·실패 알림·로그 화면, 로그 cursor S3(서명 opaque cursor).
 
+## T-SEARCH-CATEGORY-INTENT
+
+근거: 2026-12-12 PinVi live E2E(n150) SRCH-020("오토캠핑장" → 1위 `수원산 오토캠핑장 트램펄린` 01010400 체험형 테마파크)·
+SRCH-022("카페" → 1위 `카페 방림별곡` 01080000, 상위 8에 식음 0건)·NEAR-030("주차장" → 1위 `동작대교 주차장` MCST 촬영지 01000000).
+n150 읽기 전용 같은 SQL 비교에서 고친 순위의 1위는 각각 03060100 캠핑장·02020100 카페·06010000 주차장이고 p50은 ±3% 안이다.
+
+- [ ] 배포 뒤 Map `/v1/features/search?q=카페|주차장|오토캠핑장` 첫 행의 분류가 각각 0202·0601·0306이다.
+- [ ] PinVi live E2E SRCH-020·SRCH-022·NEAR-030이 통과하고 PinVi가 세 테스트의 `test.fail` 표식을 걷는다.
+
 ## T-N3-MAP
 
 근거: `docs/architecture/performance.md` §8.2a. 배포 전(n150, 2026-12-12) reconcile insertion page 문장은 call당 84,173 buffers·약

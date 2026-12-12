@@ -402,6 +402,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   common `ops-console.md`(ADR-022·023)의 앱 채택 체크리스트 15항과 Map 고유 항목(458 topic bump·ADR-065 receipt 재설계 퇴역,
   `/v1/ops/live` 교체, 브리지)을 끝낸다. 요약은 `integration-map.md` 공용 운영 콘솔 절, 해제 조건은 acceptance.
 
+- [ ] T-SEARCH-CATEGORY-INTENT — **분류 낱말 검색(카페·주차장·오토캠핑장)의 분류 의도 순위 배포 뒤 PinVi live E2E 확인**
+
+  검색어 전체가 분류 낱말이면 그 업종이 이름에 낱말을 품은 다른 업종보다 앞이다(cursor v10, `architecture/rest-api.md` §1.6.2).
+  배포 뒤 PinVi SRCH-020·022·NEAR-030이 통과하는지 보고 PinVi의 `test.fail` 표식을 걷는다. 해제 조건은 acceptance.
+
 - [ ] T-N3-MAP — **reconcile insertion page 하한 술어 배포 뒤 재측정**
 
   배포 뒤 n150 `dagster_shared` delta 창(1시간 이상)에서 Map reconcile page 문장(`runs JOIN run_tags … runs.id > (…) ORDER BY

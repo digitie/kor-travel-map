@@ -63,7 +63,7 @@ sys.path.insert(0, str(_REPO_ROOT))
 from sqlalchemy import event, text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
-from kortravelmap.core.search_region import RegionSearch  # noqa: E402
+from kortravelmap.core.search_region import RegionSearch, search_query_category_intent  # noqa: E402
 from kortravelmap.infra.db import make_async_engine, normalize_async_dsn  # noqa: E402
 from kortravelmap.infra.feature_repo import (  # noqa: E402
     _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT,
@@ -143,6 +143,7 @@ _COMMON_SEARCH = {
     "q_compact": "카페",
     "alias_name": None,
     "alias_compact": None,
+    "intent_categories": None,
     # 끝 괄호 이름 팔: 공백 뺀 검색어가 3글자 미만이면 없다(``search_bracket_like_pattern``).
     "bracket_like": None,
     "bbox_enabled": False,
@@ -269,6 +270,7 @@ def _search_viewport_params(
         "q_compact": search_alias_key(q),
         "alias_name": alias_name,
         "alias_compact": search_alias_key(alias_name) if alias_name else None,
+        "intent_categories": list(search_query_category_intent(q)) or None,
         "bracket_like": search_bracket_like_pattern(q),
         "bbox_enabled": False,
         "min_lon": None,

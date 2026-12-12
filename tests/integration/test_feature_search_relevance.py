@@ -1034,3 +1034,76 @@ async def test_migration_450_incheon_airport_alias_puts_the_airport_first(
     rank = page.items[ids.index(target)].rank
     assert rank is not None
     assert rank < feature_repo._SEARCH_RANK_MATCH_WEIGHT, rank
+
+
+@pytest.mark.parametrize(
+    ("query", "intended", "decoys"),
+    [
+        # 2026-12-12 PinVi live E2E(n150 prod 실측 행 모양) — 검색어 전체가 분류 낱말이면 그 업종이
+        # 이름에 낱말을 품은 다른 업종(레저·문화시설·촬영지·체험형 테마파크)보다 앞이다.
+        (
+            "카페",
+            {"cafe_a": ("카페 모모", "02020100"), "cafe_b": ("카페 라온", "02020000")},
+            {
+                "leisure": ("카페 방림별곡", "01080000"),
+                "media": ("도자기 카페 줄", "01000000"),
+                "culture": ("카페선", "01040000"),
+            },
+        ),
+        (
+            "주차장",
+            {"parking": ("한강공원 주차장", "06010000")},
+            {"media": ("동작대교 주차장", "01000000"), "pharmacy": ("주차장약국", "01040000")},
+        ),
+        (
+            "오토캠핑장",
+            {
+                "camp_a": ("송지호 오토캠핑장", "03060100"),
+                "camp_b": ("개랭이 오토캠핑장", "03060000"),
+            },
+            {
+                "trampoline": ("수원산 오토캠핑장 트램펄린", "01010400"),
+                "media": ("화랑의 언덕 (OK그린오토캠핑장)", "01000000"),
+            },
+        ),
+    ],
+)
+async def test_category_word_query_puts_that_category_before_rows_that_only_name_it(
+    migrated_session: AsyncSession,
+    query: str,
+    intended: dict[str, tuple[str, str]],
+    decoys: dict[str, tuple[str, str]],
+) -> None:
+    ids: dict[str, str] = {}
+    for offset, (label, (name, category)) in enumerate({**intended, **decoys}.items()):
+        ids[label] = await _place(
+            migrated_session,
+            f"intent:{query}:{label}",
+            name=name,
+            category=category,
+            lon=127.0 + offset * 0.01,
+            lat=37.0 + offset * 0.01,
+            place_kind="parking" if category.startswith("0601") else "attraction",
+        )
+    await migrated_session.flush()
+    labels = await _search_ids(migrated_session, query, ids)
+    assert _ordered(labels, set(intended), set(decoys)), labels
+
+
+async def test_brand_plus_category_word_keeps_the_exact_name_first(
+    migrated_session: AsyncSession,
+) -> None:
+    """분류 의도는 검색어 전체가 분류 낱말일 때만이다 — "롯데호텔"은 이름 일치 행이 그대로 앞."""
+    exact = await _place(
+        migrated_session, "intent:brand:exact", name="롯데호텔시험", category="01040301",
+        lon=126.98, lat=37.56,
+    )
+    lodging = await _place(
+        migrated_session, "intent:brand:lodging", name="롯데호텔시험월드", category="03010100",
+        lon=127.10, lat=37.51,
+    )
+    await migrated_session.flush()
+    labels = await _search_ids(
+        migrated_session, "롯데호텔시험", {"exact": exact, "lodging": lodging}
+    )
+    assert labels == ["exact", "lodging"], labels
