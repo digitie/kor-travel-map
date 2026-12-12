@@ -834,6 +834,18 @@ class _FakeStore:
         self.touched.append((dataset, generation))
         return True
 
+    async def full_refused_at(self, _dataset: str) -> datetime | None:
+        return None
+
+    async def mark_full_refused(self, *_args: Any) -> None:
+        return None
+
+    async def recent_counts(self, _dataset: str) -> list[int]:
+        return []
+
+    async def generation_items(self, _dataset: str, _generation: str) -> dict[str, bytes]:
+        return {}
+
     @asynccontextmanager
     async def load_lock(self, _dataset: str, *, ttl_seconds: int) -> AsyncIterator[bool]:
         assert ttl_seconds > 660

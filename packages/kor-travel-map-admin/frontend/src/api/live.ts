@@ -108,6 +108,14 @@ class OpsLiveAuthError extends Error {
   }
 }
 
+/** BFF에 ticket 비밀이 없거나 쓸 수 없다 — 실시간 채널만 꺼지고 화면은 REST polling으로 돈다. */
+class OpsLiveDisabledError extends Error {
+  constructor() {
+    super("ops live가 이 배포에서 꺼져 있습니다(ticket 비밀 미설정) — REST 폴링으로 갱신합니다.");
+    this.name = "OpsLiveDisabledError";
+  }
+}
+
 function buildOpsLiveUrl(): string {
   const url = new URL(LIVE_BASE_URL);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -215,7 +223,8 @@ async function fetchOpsLiveTicket(): Promise<string> {
   });
   if (response.status === 401) throw new OpsLiveAuthError("ops live 로그인이 필요합니다.");
   if (!response.ok) throw new Error(`ops live ticket 발급 실패 (${response.status})`);
-  const body = (await response.json()) as { data?: { ticket?: unknown } };
+  const body = (await response.json()) as { data?: { ticket?: unknown }; live_disabled?: unknown };
+  if (body.live_disabled === true) throw new OpsLiveDisabledError();
   if (typeof body.data?.ticket !== "string" || !body.data.ticket.startsWith("kt1.")) {
     throw new Error("ops live ticket 응답 형식이 올바르지 않습니다.");
   }
@@ -459,6 +468,7 @@ const CURSOR_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const;
 function liveStatus(input: {
   browserSupportsWebSocket: boolean;
   loggedOut: boolean;
+  liveDisabled: boolean;
   disabled: boolean;
   hasCursor: boolean;
   state: OpsLiveState;
@@ -467,6 +477,8 @@ function liveStatus(input: {
   if (!input.browserSupportsWebSocket) state = "unavailable";
   else if (input.loggedOut) state = "unauthorized";
   else if (input.disabled) state = "disabled";
+  // 배포에 ticket 비밀이 없다 — 실시간은 꺼지고 화면은 REST polling으로 돈다.
+  else if (input.liveDisabled) state = "polling";
   // cursor를 얻기 전에는 구독이 없다 — "실시간"으로 보이면 REST polling 대체가 꺼진다.
   else if (!input.hasCursor) state = "reconnecting";
   // 세션은 유효한데 WS ticket이 거절됐다(비밀 불일치 등) — 화면은 REST polling으로 살린다.
@@ -488,6 +500,7 @@ const MODE_BY_STATE: Record<OpsLiveConnectionState, OpsLiveMode> = {
 type LiveErrorSink = {
   setLastError: (message: string | null) => void;
   setLoggedOut: (value: boolean) => void;
+  setLiveDisabled: (value: boolean) => void;
 };
 
 type KeyedCursor = LiveCursor & { key: string };
@@ -569,7 +582,7 @@ function useLiveHandlers(
   invalidate: (logicals: readonly OpsLiveTopic[]) => void,
   sink: LiveErrorSink,
 ) {
-  const { setLastError, setLoggedOut } = sink;
+  const { setLastError, setLoggedOut, setLiveDisabled } = sink;
   const logicalsByName = useMemo(
     () => new Map(planned.map((sub) => [sub.name, sub.logicals] as const)),
     [planned],
@@ -607,10 +620,11 @@ function useLiveHandlers(
       return await fetchOpsLiveTicket();
     } catch (error) {
       if (error instanceof OpsLiveAuthError) setLoggedOut(true);
+      if (error instanceof OpsLiveDisabledError) setLiveDisabled(true);
       setLastError(errorText(error));
       throw error;
     }
-  }, [setLastError, setLoggedOut]);
+  }, [setLastError, setLoggedOut, setLiveDisabled]);
   return { onEvent: invalidateByName, onReset, getTicket };
 }
 
@@ -631,9 +645,10 @@ export function useOpsLiveInvalidation({
   const adapterRef = useRef(invalidationAdapter);
   const [lastError, setLastError] = useState<string | null>(null);
   const [loggedOut, setLoggedOut] = useState(false);
-  const sink = useMemo(() => ({ setLastError, setLoggedOut }), []);
+  const [liveDisabled, setLiveDisabled] = useState(false);
+  const sink = useMemo(() => ({ setLastError, setLoggedOut, setLiveDisabled }), []);
   const disabled = !enabled || OPS_LIVE_DISABLED || planned.length === 0;
-  const wanted = !disabled && !loggedOut && browserSupportsWebSocket;
+  const wanted = !disabled && !loggedOut && !liveDisabled && browserSupportsWebSocket;
 
   useEffect(() => {
     adapterRef.current = invalidationAdapter;
@@ -680,6 +695,7 @@ export function useOpsLiveInvalidation({
   const status = liveStatus({
     browserSupportsWebSocket,
     loggedOut,
+    liveDisabled,
     disabled,
     hasCursor: cursor !== null,
     state: live.state,

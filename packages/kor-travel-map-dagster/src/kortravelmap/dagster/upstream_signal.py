@@ -268,6 +268,18 @@ def raise_if_stale(metadata: dict[str, Any]) -> None:
         if metadata.get("served_generation")
         else "서비스할 세대가 없다(첫 적재 전)"
     )
+    served_alert = metadata.get("served_alert_reason")
+    if served_alert:
+        # weather 예보: 나이와 따로 서비스 세대의 유효성으로 켠 경고(weather_state 2026-12-12).
+        what = {
+            "served_forecast_expired": "서비스 예보 세대가 만료됐다",
+            "served_forecast_below_min": "서비스 예보의 유효 위치가 절대 하한 아래로 줄었다",
+        }.get(str(served_alert), str(served_alert))
+        served = (
+            f"{what}(세대 {metadata.get('served_generation') or metadata.get('generation') or '-'}"
+            f", 유효 {metadata.get('served_valid_count')}/{metadata.get('served_count')}곳, "
+            f"최근 최대 {metadata.get('served_recent_max')}곳, 원천 나이 {age}초)"
+        )
     hint = {
         UPSTREAM_NOT_READY: "상류가 준비되지 않았다 — 상류(transport·weather) 수집·export를 본다.",
         UPSTREAM_REFUSED: (
@@ -277,6 +289,11 @@ def raise_if_stale(metadata: dict[str, Any]) -> None:
         UPSTREAM_STALE: "값은 받아 교체했으나 원천 자체가 오래됐다 — 상류 수집을 본다.",
         UPSTREAM_OK: "값은 받아 교체했으나 원천 수집 시각이 오래됐다 — 상류 수집을 본다.",
     }.get(str(state), "")
+    if served_alert:
+        hint = (
+            "weather가 예보 회차를 내지 않거나 줄었다 — weather 예보 수집·export를 본다. 증분은 "
+            "계속 받고 거부된 전량은 증분 뒤 1시간 이상 간격으로 다시 해 본다(full_backoff)."
+        )
     raise Failure(
         description=(
             f"{metadata.get('dataset', '')}: {served}. 상류 {state}"

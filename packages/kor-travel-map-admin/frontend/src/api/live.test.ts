@@ -22,13 +22,17 @@ describe("ops live invalidation", () => {
         .mockResolvedValueOnce(new Response(null, { status: 401 }))
         .mockResolvedValueOnce(new Response(null, { status: 403 }))
         .mockResolvedValueOnce(Response.json({ data: { ticket: "kt1.a.b" } }))
-        .mockResolvedValueOnce(Response.json({ data: { ticket: "ktm.ops-live.v1.a.b" } })),
+        .mockResolvedValueOnce(Response.json({ data: { ticket: "ktm.ops-live.v1.a.b" } }))
+        .mockResolvedValueOnce(Response.json({ live_disabled: true })),
     );
 
     await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({ name: "OpsLiveAuthError" });
     await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({ name: "Error" });
     await expect(__testing.fetchOpsLiveTicket()).resolves.toBe("kt1.a.b");
     await expect(__testing.fetchOpsLiveTicket()).rejects.toThrow("형식");
+    await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({
+      name: "OpsLiveDisabledError",
+    });
 
     vi.unstubAllGlobals();
   });

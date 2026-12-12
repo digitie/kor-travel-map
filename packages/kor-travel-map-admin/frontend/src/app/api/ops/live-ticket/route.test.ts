@@ -71,9 +71,18 @@ describe("ops live ticket BFF (kt1)", () => {
     expect((await POST(request())).status).toBe(403);
   });
 
-  it("비밀이 없거나 32바이트 미만이면 fail-closed(503)", async () => {
-    vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", "short");
-    expect((await POST(request())).status).toBe(503);
+  it.each([
+    ["없음", undefined],
+    ["32바이트 미만", "short"],
+    ["자리표시", "changeme-changeme-changeme-changeme-1"],
+    ["반복 문자", "x".repeat(40)],
+  ])("비밀이 %s이면 live 꺼짐 응답(200 live_disabled)이고 ticket을 내지 않는다", async (_label, value) => {
+    if (value === undefined) vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", "");
+    else vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", value);
+    vi.stubEnv("KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET", SECRET);
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ live_disabled: true });
   });
 
   it("aud·scope·origin이 결박된 30초 kt1 ticket을 발급하고 비밀을 싣지 않는다", async () => {

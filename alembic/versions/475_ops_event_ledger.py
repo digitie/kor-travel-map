@@ -259,6 +259,10 @@ BEGIN
   ELSE
     r := NEW;
   END IF;
+  IF r.kind = 'c6c_cancel_probe' THEN
+    -- C6c cancel-probe fixture는 운영 화면 어디에도 보이지 않는다(옛 live projection과 같은 제외).
+    RETURN NULL;
+  END IF;
   IF r.kind = 'feature_update_request' THEN
     SELECT request.request_id INTO v_request
       FROM ops.feature_update_requests AS request

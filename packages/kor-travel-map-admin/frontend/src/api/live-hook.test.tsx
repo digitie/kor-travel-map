@@ -163,6 +163,35 @@ describe("useOpsLiveInvalidation (common useOpsLive)", () => {
     expect(capabilityCalls).toBe(2);
   });
 
+  it("BFF가 live 꺼짐(비밀 없음)이면 재시도하지 않고 REST 폴링 상태에 머문다", async () => {
+    let ticketCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/v1/ops/capabilities")) {
+          return Response.json({
+            data: { ops_contract: 1, capabilities: ["live"], topics: [], actions: [] },
+            meta: { request_id: "r", duration_ms: 1, live_cursor: "1", ledger_id: "ledger-1" },
+          });
+        }
+        if (url.includes("/api/ops/live-ticket")) {
+          ticketCalls += 1;
+          return Response.json({ live_disabled: true });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useOpsLiveInvalidation({ topics: ["provider_sync"] }), {
+      wrapper: wrapper(queryClient),
+    });
+    await waitFor(() => expect(result.current.state).toBe("polling"));
+    expect(result.current.mode).toBe("polling");
+    expect(ticketCalls).toBe(1);
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+
   it("topic이 없으면 연결하지 않고 disabled다", () => {
     const queryClient = new QueryClient();
     const { result } = renderHook(() => useOpsLiveInvalidation({ topics: [] }), {
