@@ -11,8 +11,8 @@ type PoiCacheTargetRecord = components["schemas"]["PoiCacheTargetRecord"];
 type CategoriesResponse = components["schemas"]["CategoriesResponse"];
 type CategorySummary = components["schemas"]["CategorySummary"];
 type BackupRecord = components["schemas"]["BackupRecord"];
-type OpsLogsResponse = components["schemas"]["Envelope_OpsLogList_"];
-type InboundCallsResponse = components["schemas"]["Envelope_InboundRequestList_"];
+type OpsLogsResponse = components["schemas"]["OpsEnvelope_OpsLogList_"];
+type InboundCallsResponse = components["schemas"]["OpsEnvelope_InboundRequestList_"];
 
 const MOCK_NOW = "2026-06-08T00:00:00.000Z";
 const OFFLINE_UPLOAD_ID = "11111111-1111-4111-8111-111111111111";
