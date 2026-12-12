@@ -93,17 +93,31 @@ services:
       HOSTNAME: 0.0.0.0
       KOR_TRAVEL_MAP_API_INTERNAL_URL: ${KOR_TRAVEL_MAP_HOST_API_INTERNAL_URL:-http://127.0.0.1:${KOR_TRAVEL_MAP_API_PORT:-12701}}
     # base healthcheck는 12705로 고정 probe하므로 host 모드에서 실제 listen 포트와
-    # 어긋날 수 있다. 런타임 포트로 다시 probe한다.
+    # 어긋날 수 있다. 위 PORT와 같은 compose 변수로 다시 probe한다(curl exec 형식, H1).
     healthcheck:
       test:
-        [
-          "CMD-SHELL",
-          "node -e \"fetch('http://127.0.0.1:'+(process.env.PORT||'12705')+'/').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))\"",
-        ]
-      interval: 10s
+        - CMD
+        - curl
+        - -q
+        - --silent
+        - --fail
+        - --location
+        - --max-redirs
+        - "0"
+        - --max-time
+        - "4"
+        - --max-filesize
+        - "1048576"
+        - --noproxy
+        - "*"
+        - --output
+        - /dev/null
+        - "http://127.0.0.1:${KOR_TRAVEL_MAP_ADMIN_WEB_PORT:-12705}/login"
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 7
       start_period: 30s
+      start_interval: 5s
 
   dagster-storage-migrate:
     network_mode: host

@@ -476,7 +476,8 @@ def test_docker_compose_has_runtime_healthchecks_and_readiness_order() -> None:
 
     assert "/health" in _command_text(api["healthcheck"]["test"])
     assert "debug/health" not in _command_text(api["healthcheck"]["test"])
-    assert "node -e" in _command_text(frontend["healthcheck"]["test"])
+    # H1 — curl exec 형식(정확한 argv는 test_curl_healthchecks.py가 잰다).
+    assert frontend["healthcheck"]["test"][:2] == ["CMD", "curl"]
     assert "12705" in _command_text(frontend["healthcheck"]["test"])
     assert "KOR_TRAVEL_MAP_DAGSTER_PORT" in _command_text(dagster["healthcheck"]["test"])
 
