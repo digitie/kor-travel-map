@@ -406,3 +406,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   ADR-100 단일 LOGIN이라 475의 정비 역할(`ktm_feature_service`)이 API와 같다 — 보존 삭제 함수·완료 `ops_action` 삭제를
   API도 할 수 있다. Manager와 정비 LOGIN을 나누고 `LEDGER_MAINTENANCE_ROLES`·보존 job DSN을 옮긴다.
+
+- [ ] T-N3-MAP — **reconcile insertion page 하한 술어 배포 뒤 재측정**
+
+  배포 뒤 n150 `dagster_shared` delta 창(1시간 이상)에서 Map reconcile page 문장(`runs JOIN run_tags … runs.id > (…) ORDER BY
+  runs.id LIMIT`)의 call당 `shared_blks_hit+read`가 두 자리(배포 전 84,173)이고 sensor tick이 실패 없이 watermark를 옮기는지 본다.
+  근거·규칙은 `architecture/performance.md` §8.2a.
