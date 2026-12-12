@@ -126,7 +126,41 @@ describe("useOpsLiveInvalidation (common useOpsLive)", () => {
         data_ref: null,
       });
     });
-    expect(queryClient.getQueryState(runKey)?.isInvalidated).toBe(true);
+    // 이벤트발 무효화는 논리 topic별 trailing throttle(500 ms) 뒤에 한 번이다.
+    expect(queryClient.getQueryState(runKey)?.isInvalidated).toBe(false);
+    await waitFor(() => expect(queryClient.getQueryState(runKey)?.isInvalidated).toBe(true));
+  });
+
+  it("cursor 조회가 실패하면 소켓을 열지 않고 재시도하며 '실시간'으로 보이지 않는다", async () => {
+    let capabilityCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/v1/ops/capabilities")) {
+          capabilityCalls += 1;
+          if (capabilityCalls === 1) return new Response(null, { status: 503 });
+          return Response.json({
+            data: { ops_contract: 1, capabilities: ["live"], topics: [], actions: [] },
+            meta: { request_id: "r", duration_ms: 1, live_cursor: "7", ledger_id: "ledger-1" },
+          });
+        }
+        if (url.includes("/api/ops/live-ticket")) {
+          return Response.json({ data: { ticket: "kt1.payload.sig" } });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useOpsLiveInvalidation({ topics: ["provider_sync"] }), {
+      wrapper: wrapper(queryClient),
+    });
+    await waitFor(() => expect(capabilityCalls).toBe(1));
+    expect(FakeSocket.instances).toHaveLength(0);
+    expect(result.current.state).toBe("reconnecting");
+    expect(result.current.mode).toBe("standby");
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1), { timeout: 3000 });
+    expect(capabilityCalls).toBe(2);
   });
 
   it("topic이 없으면 연결하지 않고 disabled다", () => {

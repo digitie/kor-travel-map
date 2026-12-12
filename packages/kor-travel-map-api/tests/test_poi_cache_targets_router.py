@@ -539,6 +539,46 @@ def test_delete_poi_cache_target_uses_transaction(
 
 
 @pytest.mark.unit
+def test_delete_receipt_read_failure_after_commit_returns_200_with_null_seq(
+    client: TestClient,
+    session: _FakeSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """commit된 쓰기를 receipt 조회 실패 때문에 500으로 바꾸지 않는다(재시도 DELETE → 412 함정)."""
+    from kortravelmap.api.routers import poi_cache_targets as router_mod
+
+    async def _delete(_session: Any, **_kwargs: Any) -> PoiCacheTargetDeleteResult:
+        return PoiCacheTargetDeleteResult(status="deleted", target=_target(lock_version=8))
+
+    async def _emit(_session: Any, _target: Any) -> str:
+        return "poi-target:dedupe"
+
+    calls: list[str] = []
+
+    async def _receipt(_session: Any, dedupe_key: str) -> PoiCacheTargetLiveReceipt:
+        calls.append(dedupe_key)
+        raise ConnectionError("connection reset after commit")
+
+    async def _rollback() -> None:
+        return None
+
+    monkeypatch.setattr(session, "rollback", _rollback, raising=False)
+    monkeypatch.setattr(router_mod, "delete_poi_cache_target", _delete)
+    monkeypatch.setattr(router_mod, "emit_poi_cache_target_live_event", _emit)
+    monkeypatch.setattr(router_mod, "read_poi_cache_target_live_receipt", _receipt)
+
+    response = client.delete(
+        "/v1/admin/poi-cache-targets/external-app/poi-1",
+        headers={"If-Match": f'"{TARGET_ID}:7"'},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["meta"]["live_seq"] is None
+    assert response.json()["meta"]["ledger_id"] is None
+    assert calls == ["poi-target:dedupe", "poi-target:dedupe"]
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ("header", "expected_status"),
     [

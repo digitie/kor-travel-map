@@ -192,6 +192,81 @@ async def test_import_job_row_trigger_skips_heartbeat_only_updates(
             )
 
 
+async def test_import_job_progress_only_is_silent_and_run_relink_notifies_old_run(
+    migrated_engine: AsyncEngine,
+) -> None:
+    """진행률만 바뀐 갱신은 이벤트가 없고, run 연결이 바뀌면 옛 run 구독도 이벤트를 받는다."""
+    job_id = str(uuid4())
+    async with AsyncSession(migrated_engine) as session, session.begin():
+        await session.execute(
+            text(
+                "INSERT INTO ops.import_jobs (job_id, kind, queue_sequence, dagster_run_id) "
+                "VALUES (CAST(:job_id AS uuid), 'ops_live_probe', 1, 'run-old')"
+            ),
+            {"job_id": job_id},
+        )
+    try:
+        before = await _high_water(migrated_engine)
+        async with AsyncSession(migrated_engine) as session, session.begin():
+            await session.execute(
+                text("UPDATE ops.import_jobs SET progress = 40 WHERE job_id = CAST(:j AS uuid)"),
+                {"j": job_id},
+            )
+        assert await _events_after(migrated_engine, before) == []
+        async with AsyncSession(migrated_engine) as session, session.begin():
+            await session.execute(
+                text(
+                    "UPDATE ops.import_jobs SET dagster_run_id = 'run-new' "
+                    "WHERE job_id = CAST(:j AS uuid)"
+                ),
+                {"j": job_id},
+            )
+        events = [e for e in await _events_after(migrated_engine, before) if e["key"] == job_id]
+        assert [(e["kind"], e["data"]["dagster_run_id"]) for e in events] == [
+            ("changed", "run-new"),
+            ("unlinked", "run-old"),
+        ]
+    finally:
+        async with AsyncSession(migrated_engine) as cleanup, cleanup.begin():
+            await cleanup.execute(
+                text("DELETE FROM ops.import_jobs WHERE job_id = CAST(:j AS uuid)"), {"j": job_id}
+            )
+
+
+async def test_ops_live_guc_names_are_bounded_by_topic(migrated_engine: AsyncEngine) -> None:
+    """pool된 backend에 key별 custom GUC 이름이 쌓이지 않는다 — 이름은 topic마다 하나다."""
+    job_ids = [str(uuid4()) for _ in range(5)]
+    async with migrated_engine.connect() as conn:
+        transaction = await conn.begin()
+        for job_id in job_ids:
+            await conn.execute(
+                text(
+                    "INSERT INTO ops.import_jobs (job_id, kind, queue_sequence) "
+                    "VALUES (CAST(:job_id AS uuid), 'ops_live_probe', 1)"
+                ),
+                {"job_id": job_id},
+            )
+        # placeholder GUC는 pg_settings에 보이지 않는다 — 이름으로 직접 읽는다.
+        topic_mark = (
+            await conn.execute(
+                text("SELECT current_setting('ktm_live.x_map_import_job', true)")
+            )
+        ).scalar_one()
+        per_key_mark = (
+            await conn.execute(
+                text(
+                    "SELECT current_setting('ktm_live.h' || md5('x.map.import_job' || chr(31) "
+                    "|| :key), true)"
+                ),
+                {"key": job_ids[0]},
+            )
+        ).scalar_one()
+        await transaction.rollback()
+    assert topic_mark is not None
+    assert topic_mark.endswith(tuple("0123456789abcdef"))
+    assert per_key_mark is None
+
+
 async def test_runtime_login_can_only_emit_through_the_definer_function(
     api_runtime_engine: AsyncEngine,
 ) -> None:

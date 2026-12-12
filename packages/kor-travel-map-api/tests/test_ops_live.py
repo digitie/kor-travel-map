@@ -66,7 +66,7 @@ def test_missing_secret_falls_back_to_unsignable_process_key() -> None:
 
 
 def test_short_ticket_secret_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET"):
+    with pytest.raises(ValidationError, match="KT_OPS_LIVE_TICKET_SECRET"):
         ApiSettings(_env_file=None, ops_live_ticket_secret=SecretStr("short"))
 
 
@@ -89,7 +89,7 @@ def test_allowed_origins_default_only_without_env(monkeypatch: pytest.MonkeyPatc
 
 
 def test_ticket_secret_reads_shared_env_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", "e" * 32)
+    monkeypatch.setenv("KT_OPS_LIVE_TICKET_SECRET", "e" * 32)
     settings = ApiSettings(_env_file=None)
     assert settings.ops_live_ticket_secret is not None
     assert settings.ops_live_ticket_secret.get_secret_value() == "e" * 32

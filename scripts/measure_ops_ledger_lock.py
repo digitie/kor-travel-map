@@ -116,10 +116,21 @@ async def _setup(conn: asyncpg.Connection, schema: str) -> None:
             pg_current_xact_id()::text::bigint, v.subxact_count, v.subxact_overflowed);
           RETURN NULL;
         END $fn$;
-        CREATE TRIGGER trg_ops_event_subxacts AFTER INSERT ON {schema}.ops_event
-          FOR EACH ROW EXECUTE FUNCTION {schema}.record_subxacts();
         """
     )
+
+
+async def _set_subxact_probe(conn: asyncpg.Connection, schema: str, *, on: bool) -> None:
+    """subtransaction 탐침(행마다 snapshot 지우기·조회·INSERT)은 원장 잠금 **안**에서 돈다.
+
+    보유 시간을 부풀리므로 catch-up 측정 동안만 켠다(적대 리뷰 A-m7).
+    """
+    await conn.execute(f"DROP TRIGGER IF EXISTS trg_ops_event_subxacts ON {schema}.ops_event")
+    if on:
+        await conn.execute(
+            f"CREATE TRIGGER trg_ops_event_subxacts AFTER INSERT ON {schema}.ops_event "
+            f"FOR EACH ROW EXECUTE FUNCTION {schema}.record_subxacts()"
+        )
 
 
 async def _wal_io(conn: asyncpg.Connection) -> dict[str, float]:
@@ -274,6 +285,12 @@ async def main() -> int:
     parser.add_argument("--writers", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=250)
     parser.add_argument("--long-statements", type=int, default=5000)
+    parser.add_argument(
+        "--rounds",
+        type=int,
+        default=5,
+        help="대조군·이벤트 commit을 번갈아 도는 횟수(순서를 바꿔 가며 — 먼저 도는 쪽의 편향 제거)",
+    )
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
 
@@ -284,21 +301,31 @@ async def main() -> int:
     await _setup(admin, args.schema)
     pool = await asyncpg.create_pool(args.dsn, min_size=args.writers, max_size=args.writers)
     result: dict[str, Any] = {"server_version": version, "writers": args.writers}
+    control: dict[str, list[float]] = {"commit": [], "wait": [], "hold": []}
+    emitting: dict[str, list[float]] = {"commit": [], "wait": [], "hold": []}
+    fsyncs = fsync_ms = 0.0
     try:
-        control = await _concurrent_writers(
-            pool, args.schema, args.writers, args.iterations, emit=False
-        )
+        for round_index in range(args.rounds):
+            order = (False, True) if round_index % 2 == 0 else (True, False)
+            for emit in order:
+                before = await _wal_io(admin)
+                samples = await _concurrent_writers(
+                    pool, args.schema, args.writers, args.iterations, emit=emit
+                )
+                after = await _wal_io(admin)
+                target = emitting if emit else control
+                for key, values in samples.items():
+                    target[key].extend(values)
+                if emit:
+                    fsyncs += after["fsyncs"] - before["fsyncs"]
+                    fsync_ms += after["fsync_ms"] - before["fsync_ms"]
+        result["rounds"] = args.rounds
         result["control_no_event_commit"] = _summary(control["commit"])
-        wal_before = await _wal_io(admin)
-        emitting = await _concurrent_writers(
-            pool, args.schema, args.writers, args.iterations, emit=True
-        )
-        wal_after = await _wal_io(admin)
         commits = len(emitting["commit"])
         result["event_commit"] = {k: _summary(v) for k, v in emitting.items()}
         result["wal_per_event_commit"] = {
-            "fsyncs": round((wal_after["fsyncs"] - wal_before["fsyncs"]) / commits, 3),
-            "fsync_ms": round((wal_after["fsync_ms"] - wal_before["fsync_ms"]) / commits, 4),
+            "fsyncs": round(fsyncs / commits, 3),
+            "fsync_ms": round(fsync_ms / commits, 4),
         }
     finally:
         await pool.close()
@@ -308,11 +335,13 @@ async def main() -> int:
         )
         for isolation in ("repeatable_read", "read_committed")
     ]
+    await _set_subxact_probe(admin, args.schema, on=True)
     result["catch_up"] = [
         await _catch_up(args.dsn, args.schema, "read_committed", conflicts=0),
         await _catch_up(args.dsn, args.schema, "repeatable_read", conflicts=0),
         await _catch_up(args.dsn, args.schema, "repeatable_read", conflicts=5),
     ]
+    await _set_subxact_probe(admin, args.schema, on=False)
     await admin.close()
     text = json.dumps(result, ensure_ascii=False, indent=2, default=str)
     print(text)

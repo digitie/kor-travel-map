@@ -5,7 +5,7 @@ Map이 정하는 것은 다음뿐이다.
 
 - **topic**: Map 원장 topic ``x.map.*``(alembic 475가 생산 지점을 둔다)와 허용 filter.
 - **인증**: ticket은 Next BFF(관리자 세션 보유)가 common TS 발급기로 발급한다
-  (``issue_tickets=False``). API는 공유 비밀 ``KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET``으로
+  (``issue_tickets=False``). API는 공유 비밀 ``KT_OPS_LIVE_TICKET_SECRET``으로
   검증하고, ``Origin`` 허용 목록
   ``KT_OPS_LIVE_ALLOWED_ORIGINS`` 밖의 연결은 accept 전에 HTTP 403으로
   거절한다.
@@ -18,6 +18,7 @@ Map이 정하는 것은 다음뿐이다.
 
 from __future__ import annotations
 
+import logging
 import secrets
 import time
 from collections.abc import Iterable
@@ -54,6 +55,8 @@ __all__ = [
     "build_ops_live_router",
     "ops_live_principal",
 ]
+
+_LOG = logging.getLogger(__name__)
 
 #: 원장이 있는 스키마(alembic 475).
 LEDGER_SCHEMA: Final[str] = "ops"
@@ -128,13 +131,26 @@ def _ticket_keys(settings: ApiSettings) -> bytes:
 
 def build_ops_live_hub(settings: ApiSettings) -> LiveHub:
     """프로세스당 하나. 앱 수명 끝에 ``shutdown()``을 부른다."""
+    origins = frozenset(settings.ops_live_allowed_origins)
+    if settings.is_production:
+        # 비거나 https가 아니면 운영 브라우저 WS는 전부 403이다 — 다른 기능은 그대로라 기동은
+        # 막지 않고 크게 알린다.
+        if not origins:
+            _LOG.warning("KT_OPS_LIVE_ALLOWED_ORIGINS is empty: every ops live WebSocket rejected")
+        elif any(not origin.startswith("https://") for origin in origins):
+            _LOG.warning(
+                "KT_OPS_LIVE_ALLOWED_ORIGINS has non-https origins in production: %s",
+                sorted(origin for origin in origins if not origin.startswith("https://")),
+            )
+        if settings.ops_live_ticket_secret is None:
+            _LOG.warning("KT_OPS_LIVE_TICKET_SECRET is not set: every ops live ticket is rejected")
     limits = LiveLimits(ticket_settle_seconds=settings.ops_live_accept_close_settle_seconds)
     return LiveHub(
         cast("AsyncEngine", _LazyEngine()),
         LEDGER_SCHEMA,
         audience=MAP_LIVE_AUDIENCE,
         ticket_keys=_ticket_keys(settings),
-        allowed_origins=frozenset(settings.ops_live_allowed_origins),
+        allowed_origins=origins,
         topics=_ALL_TOPICS,
         limits=limits,
     )
