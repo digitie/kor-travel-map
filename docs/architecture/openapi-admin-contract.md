@@ -1153,7 +1153,7 @@ queued/running job을 best-effort로 `cancelled` 전이한다. 이미 `done` / `
 - **ticket**: admin BFF `POST /api/ops/live-ticket`(세션·`Origin`·`Sec-Fetch-Site: same-origin`·같은 origin 검사,
   주체당 분당 10회)이 common TS 발급기로 발급한다. `aud = "map-ops-live"`, scope
   `ops:read`·`ops:logs`·`ops:metrics`, TTL 30초, nonce 1회 사용(`ops.ops_live_ticket_claim`). 비밀
-  `KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET`(32바이트 이상)를 BFF와 API가 공유한다.
+  `KT_OPS_LIVE_TICKET_SECRET`(32바이트 이상)를 BFF와 API가 공유한다.
 - **topic**(전부 원장 topic, scope `ops:read`, filter = 이벤트 `data` 키):
   `x.map.import_job`(job_id·job_kind·status·dagster_run_id·root_id·request_id), `x.map.import_job_event`(job_id),
   `x.map.feature_update_request`(request_id·job_id), `x.map.offline_upload`(upload_id·provider_dataset_id·status),

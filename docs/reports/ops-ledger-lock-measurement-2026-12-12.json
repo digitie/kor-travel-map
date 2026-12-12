@@ -1,104 +1,105 @@
 {
   "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
   "writers": 4,
+  "rounds": 5,
   "control_no_event_commit": {
-    "n": 1000,
-    "p50_ms": 4.422,
-    "p99_ms": 17.281,
-    "max_ms": 64.121,
-    "mean_ms": 5.055
+    "n": 2000,
+    "p50_ms": 5.578,
+    "p99_ms": 18.723,
+    "max_ms": 80.69,
+    "mean_ms": 5.861
   },
   "event_commit": {
     "commit": {
-      "n": 1000,
-      "p50_ms": 7.883,
-      "p99_ms": 12.595,
-      "max_ms": 22.053,
-      "mean_ms": 7.991
+      "n": 2000,
+      "p50_ms": 6.482,
+      "p99_ms": 12.641,
+      "max_ms": 92.56,
+      "mean_ms": 6.92
     },
     "wait": {
-      "n": 1000,
-      "p50_ms": 4.516,
-      "p99_ms": 8.897,
-      "max_ms": 18.598,
-      "mean_ms": 4.731
+      "n": 2000,
+      "p50_ms": 3.593,
+      "p99_ms": 8.518,
+      "max_ms": 89.208,
+      "mean_ms": 3.924
     },
     "hold": {
-      "n": 1000,
-      "p50_ms": 3.754,
-      "p99_ms": 6.476,
-      "max_ms": 10.897,
-      "mean_ms": 3.985
+      "n": 2000,
+      "p50_ms": 3.497,
+      "p99_ms": 6.0,
+      "max_ms": 43.215,
+      "mean_ms": 3.754
     }
   },
   "wal_per_event_commit": {
-    "fsyncs": 0.916,
-    "fsync_ms": 2.5855
+    "fsyncs": 0.86,
+    "fsync_ms": 2.3609
   },
   "long_load": [
     {
       "isolation": "repeatable_read",
       "trigger_statements": 5000,
-      "statement_phase_s": 3.24,
+      "statement_phase_s": 3.97,
       "pending_rows_before_commit": 1,
       "writers_during_open": {
         "commit": {
-          "n": 1000,
-          "p50_ms": 6.701,
-          "p99_ms": 10.584,
-          "max_ms": 18.831,
-          "mean_ms": 7.192
+          "n": 400,
+          "p50_ms": 5.931,
+          "p99_ms": 13.564,
+          "max_ms": 21.464,
+          "mean_ms": 6.375
         },
         "wait": {
-          "n": 1000,
-          "p50_ms": 4.069,
-          "p99_ms": 7.572,
-          "max_ms": 15.379,
-          "mean_ms": 4.403
+          "n": 400,
+          "p50_ms": 3.042,
+          "p99_ms": 8.343,
+          "max_ms": 17.679,
+          "mean_ms": 3.274
         },
         "hold": {
-          "n": 1000,
-          "p50_ms": 3.178,
-          "p99_ms": 4.979,
-          "max_ms": 7.005,
-          "mean_ms": 3.345
+          "n": 400,
+          "p50_ms": 3.772,
+          "p99_ms": 7.992,
+          "max_ms": 13.564,
+          "mean_ms": 4.095
         }
       },
-      "long_commit_ms": 5.013,
-      "long_wait_ms": 1.79,
-      "long_hold_ms": 3.836
+      "long_commit_ms": 6.877,
+      "long_wait_ms": 2.421,
+      "long_hold_ms": 5.215
     },
     {
       "isolation": "read_committed",
       "trigger_statements": 5000,
-      "statement_phase_s": 2.92,
+      "statement_phase_s": 4.06,
       "pending_rows_before_commit": 1,
       "writers_during_open": {
         "commit": {
-          "n": 1000,
-          "p50_ms": 7.813,
-          "p99_ms": 11.227,
-          "max_ms": 16.463,
-          "mean_ms": 7.925
+          "n": 400,
+          "p50_ms": 6.793,
+          "p99_ms": 10.579,
+          "max_ms": 25.498,
+          "mean_ms": 6.865
         },
         "wait": {
-          "n": 1000,
-          "p50_ms": 4.681,
-          "p99_ms": 7.717,
-          "max_ms": 13.27,
-          "mean_ms": 4.797
+          "n": 400,
+          "p50_ms": 3.493,
+          "p99_ms": 7.184,
+          "max_ms": 21.714,
+          "mean_ms": 3.624
         },
         "hold": {
-          "n": 1000,
-          "p50_ms": 3.584,
-          "p99_ms": 5.438,
-          "max_ms": 9.725,
-          "mean_ms": 3.759
+          "n": 400,
+          "p50_ms": 4.13,
+          "p99_ms": 6.167,
+          "max_ms": 8.117,
+          "mean_ms": 4.183
         }
       },
-      "long_commit_ms": 6.054,
-      "long_wait_ms": 1.937,
-      "long_hold_ms": 4.769
+      "long_commit_ms": 6.616,
+      "long_wait_ms": 2.536,
+      "long_hold_ms": 4.884
     }
   ],
   "catch_up": [
@@ -109,9 +110,9 @@
       "ledger_rows_for_tag": 500,
       "subxacts_at_insert": 0,
       "subxact_overflowed": false,
-      "commit_ms": 28.698,
-      "wait_ms": 1.921,
-      "hold_ms": 27.41
+      "commit_ms": 70.722,
+      "wait_ms": 2.938,
+      "hold_ms": 68.796
     },
     {
       "isolation": "repeatable_read",
@@ -120,9 +121,9 @@
       "ledger_rows_for_tag": 500,
       "subxacts_at_insert": 1,
       "subxact_overflowed": false,
-      "commit_ms": 33.073,
-      "wait_ms": 2.662,
-      "hold_ms": 31.158
+      "commit_ms": 43.261,
+      "wait_ms": 3.331,
+      "hold_ms": 40.802
     },
     {
       "isolation": "repeatable_read",
@@ -131,9 +132,9 @@
       "ledger_rows_for_tag": 500,
       "subxacts_at_insert": 64,
       "subxact_overflowed": true,
-      "commit_ms": 73.549,
-      "wait_ms": 6.963,
-      "hold_ms": 67.295
+      "commit_ms": 82.434,
+      "wait_ms": 7.576,
+      "hold_ms": 75.774
     }
   ]
 }

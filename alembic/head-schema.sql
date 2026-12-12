@@ -12551,11 +12551,23 @@ CREATE FUNCTION ops.emit_feature_update_request_live_event() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
+DECLARE
+  job ops.import_jobs%ROWTYPE;
 BEGIN
   PERFORM ops.emit_ops_live_event_once(
     'x.map.feature_update_request', NEW.request_id::text,
     CASE TG_OP WHEN 'INSERT' THEN 'created' ELSE 'changed' END,
     pg_catalog.jsonb_build_object('request_id', NEW.request_id, 'job_id', NEW.job_id));
+  IF TG_OP = 'INSERT' THEN
+    -- 짝 job은 이 요청 행보다 먼저 INSERT돼 그 'created' 이벤트에는 request_id가 없다. 요청이 생긴
+    -- 시점에 job 이벤트를 request_id와 함께 다시 내 filter request_id=<id> 구독이 놓치지 않게 한다.
+    SELECT * INTO job FROM ops.import_jobs WHERE job_id = NEW.job_id;
+    IF FOUND THEN
+      PERFORM ops.emit_ops_live_event_once(
+        'x.map.import_job', job.job_id::text, 'changed',
+        ops.import_job_live_data(job, NEW.request_id));
+    END IF;
+  END IF;
   RETURN NULL;
 END
 $$;
@@ -12594,6 +12606,9 @@ CREATE FUNCTION ops.emit_import_job_live_event() RETURNS trigger
 DECLARE
   r ops.import_jobs%ROWTYPE;
   v_request uuid;
+  v_kind text := CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'DELETE' THEN 'deleted'
+                 ELSE 'changed' END;
+  v_old_run text;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     r := OLD;
@@ -12606,18 +12621,22 @@ BEGIN
      WHERE request.job_id = r.job_id;
   END IF;
   PERFORM ops.emit_ops_live_event_once(
-    'x.map.import_job', r.job_id::text,
-    CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'DELETE' THEN 'deleted' ELSE 'changed' END,
-    pg_catalog.jsonb_build_object(
-      'job_id', r.job_id,
-      'job_kind', r.kind,
-      'status', r.status,
-      'dagster_run_id', COALESCE(
-        r.dagster_run_id,
-        NULLIF(COALESCE(r.payload ->> 'dagster_run_id', r.payload ->> 'run_id'), '')),
-      'root_id', r.root_id,
-      'parent_job_id', r.parent_job_id,
-      'request_id', v_request));
+    'x.map.import_job', r.job_id::text, v_kind,
+    ops.import_job_live_data(r, v_request));
+  IF TG_OP = 'UPDATE' THEN
+    -- run 연결이 바뀌면 옛 run을 구독하던 화면(filter dagster_run_id=<옛 run>)도 알아야 한다.
+    v_old_run := COALESCE(
+      OLD.dagster_run_id,
+      NULLIF(COALESCE(OLD.payload ->> 'dagster_run_id', OLD.payload ->> 'run_id'), ''));
+    IF v_old_run IS NOT NULL
+       AND v_old_run IS DISTINCT FROM (ops.import_job_live_data(r, v_request) ->> 'dagster_run_id')
+    THEN
+      PERFORM ops.emit_ops_live_event_once(
+        'x.map.import_job', r.job_id::text, 'unlinked',
+        ops.import_job_live_data(r, v_request)
+          || pg_catalog.jsonb_build_object('dagster_run_id', v_old_run));
+    END IF;
+  END IF;
   RETURN NULL;
 END
 $$;
@@ -12666,10 +12685,10 @@ CREATE FUNCTION ops.emit_ops_live_event_once(p_topic text, p_key text, p_kind te
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
 DECLARE
-  -- GUC 이름의 각 부분은 영문자로 시작해야 한다: 'ktm_live.h' || md5.
-  v_guc text := 'ktm_live.h' || pg_catalog.md5(p_topic || pg_catalog.chr(31) || p_key);
+  -- GUC 이름의 각 부분은 영문자로 시작해야 한다: x.map.import_job → ktm_live.x_map_import_job.
+  v_guc text := 'ktm_live.' || pg_catalog.translate(p_topic, '.', '_');
   v_mark text := pg_catalog.pg_current_xact_id()::text || ':'
-                 || pg_catalog.md5(p_data::text);
+                 || pg_catalog.md5(p_key || pg_catalog.chr(31) || p_data::text);
 BEGIN
   IF pg_catalog.current_setting(v_guc, true) IS NOT DISTINCT FROM v_mark THEN
     RETURN;
@@ -13261,6 +13280,85 @@ CREATE FUNCTION ops.guard_import_job_event_clock_slot_mutation() RETURNS trigger
 
 
 ALTER FUNCTION ops.guard_import_job_event_clock_slot_mutation() OWNER TO ktm_feature_schema_owner;
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: import_jobs; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.import_jobs (
+    job_id uuid DEFAULT x_extension.gen_random_uuid() NOT NULL,
+    kind text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    progress integer DEFAULT 0 NOT NULL,
+    current_stage text,
+    source_checksum text,
+    error_message text,
+    started_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    heartbeat_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    load_batch_id uuid,
+    parent_job_id uuid,
+    queue_sequence bigint NOT NULL,
+    dagster_run_id text,
+    cancellation_id uuid,
+    cancellation_requested_at timestamp with time zone,
+    cancellation_requested_by text,
+    cancellation_reason text,
+    trigger_kind text,
+    operation_key text,
+    dagster_run_status text,
+    quarantined_at timestamp with time zone,
+    quarantine_reason text,
+    dispatch_requested_at timestamp with time zone,
+    root_id uuid NOT NULL,
+    root_kind text NOT NULL,
+    dataset_membership_mode text DEFAULT 'root'::text NOT NULL,
+    CONSTRAINT ck_import_jobs_ck_import_jobs_cancellation_marker CHECK ((((cancellation_id IS NULL) AND (cancellation_requested_at IS NULL) AND (cancellation_requested_by IS NULL) AND (cancellation_reason IS NULL)) OR ((cancellation_id IS NOT NULL) AND (cancellation_requested_at IS NOT NULL) AND (cancellation_requested_by IS NOT NULL)))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_dagster_run_status CHECK (((dagster_run_status IS NULL) OR ((kind = 'provider_feature_load_run'::text) AND (dagster_run_status = ANY (ARRAY['QUEUED'::text, 'NOT_STARTED'::text, 'MANAGED'::text, 'STARTING'::text, 'STARTED'::text, 'CANCELING'::text, 'SUCCESS'::text, 'FAILURE'::text, 'CANCELED'::text]))))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_feature_engine_timeline CHECK (((kind <> ALL (ARRAY['provider_feature_load_run'::text, 'provider_feature_load'::text])) OR (((started_at IS NULL) OR (created_at <= started_at)) AND ((finished_at IS NULL) OR (created_at <= finished_at)) AND ((started_at IS NULL) OR (finished_at IS NULL) OR (started_at <= finished_at))))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_progress CHECK (((progress >= 0) AND (progress <= 100))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_registry_version_owner CHECK (((operation_key IS NULL) OR (kind = 'provider_feature_load_run'::text))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_root_kind CHECK ((root_kind = ANY (ARRAY['import_job'::text, 'update_request'::text]))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_state CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_trigger_kind CHECK (((trigger_kind IS NULL) OR (trigger_kind = ANY (ARRAY['schedule'::text, 'manual'::text, 'sensor'::text, 'update_request'::text, 'backfill'::text, 'system'::text])))),
+    CONSTRAINT ck_import_jobs_dispatch_requested_at CHECK (((dispatch_requested_at IS NULL) OR (kind = 'feature_update_request'::text))),
+    CONSTRAINT ck_import_jobs_membership_mode CHECK ((dataset_membership_mode = ANY (ARRAY['root'::text, 'single'::text, 'multiple'::text]))),
+    CONSTRAINT ck_import_jobs_operation_key_shape CHECK ((((kind = 'provider_feature_load_run'::text) AND (operation_key IS NOT NULL) AND (operation_key = btrim(operation_key)) AND (operation_key <> ''::text)) OR ((kind <> 'provider_feature_load_run'::text) AND (operation_key IS NULL)))),
+    CONSTRAINT ck_import_jobs_quarantine_shape CHECK ((((quarantined_at IS NULL) AND (quarantine_reason IS NULL)) OR ((quarantined_at IS NOT NULL) AND (quarantine_reason = 'unlinked_feature_update_component'::text)))),
+    CONSTRAINT ck_import_jobs_update_request_shape CHECK (((kind <> 'feature_update_request'::text) OR (quarantined_at IS NOT NULL) OR ((parent_job_id IS NULL) AND (load_batch_id IS NULL) AND (trigger_kind = 'update_request'::text) AND (operation_key IS NULL) AND (dagster_run_status IS NULL) AND (payload = '{}'::jsonb) AND ((dagster_run_id IS NULL) OR ((dagster_run_id = btrim(dagster_run_id)) AND (dagster_run_id <> ''::text))) AND ((status <> 'queued'::text) OR (dagster_run_id IS NULL)) AND ((status <> 'running'::text) OR (dagster_run_id IS NOT NULL)))))
+);
+
+
+ALTER TABLE ops.import_jobs OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: import_job_live_data(ops.import_jobs, uuid); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT pg_catalog.jsonb_build_object(
+    'job_id', r.job_id,
+    'job_kind', r.kind,
+    'status', r.status,
+    'dagster_run_id', COALESCE(
+      r.dagster_run_id,
+      NULLIF(COALESCE(r.payload ->> 'dagster_run_id', r.payload ->> 'run_id'), '')),
+    'root_id', r.root_id,
+    'parent_job_id', r.parent_job_id,
+    'request_id', p_request)
+$$;
+
+
+ALTER FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: is_valid_feature_update_filter_array(text[], integer); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
@@ -16133,10 +16231,6 @@ CREATE FUNCTION provider_sync.lock_feature_update_request_member_scopes(target_r
 
 
 ALTER FUNCTION provider_sync.lock_feature_update_request_member_scopes(target_request_id uuid) OWNER TO ktm_feature_schema_owner;
-
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
 
 --
 -- Name: source_entity_heads; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
@@ -19385,58 +19479,6 @@ CREATE TABLE ops.import_job_events (
 
 
 ALTER TABLE ops.import_job_events OWNER TO ktm_feature_schema_owner;
-
---
--- Name: import_jobs; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-CREATE TABLE ops.import_jobs (
-    job_id uuid DEFAULT x_extension.gen_random_uuid() NOT NULL,
-    kind text NOT NULL,
-    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    status text DEFAULT 'queued'::text NOT NULL,
-    progress integer DEFAULT 0 NOT NULL,
-    current_stage text,
-    source_checksum text,
-    error_message text,
-    started_at timestamp with time zone,
-    finished_at timestamp with time zone,
-    heartbeat_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    load_batch_id uuid,
-    parent_job_id uuid,
-    queue_sequence bigint NOT NULL,
-    dagster_run_id text,
-    cancellation_id uuid,
-    cancellation_requested_at timestamp with time zone,
-    cancellation_requested_by text,
-    cancellation_reason text,
-    trigger_kind text,
-    operation_key text,
-    dagster_run_status text,
-    quarantined_at timestamp with time zone,
-    quarantine_reason text,
-    dispatch_requested_at timestamp with time zone,
-    root_id uuid NOT NULL,
-    root_kind text NOT NULL,
-    dataset_membership_mode text DEFAULT 'root'::text NOT NULL,
-    CONSTRAINT ck_import_jobs_ck_import_jobs_cancellation_marker CHECK ((((cancellation_id IS NULL) AND (cancellation_requested_at IS NULL) AND (cancellation_requested_by IS NULL) AND (cancellation_reason IS NULL)) OR ((cancellation_id IS NOT NULL) AND (cancellation_requested_at IS NOT NULL) AND (cancellation_requested_by IS NOT NULL)))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_dagster_run_status CHECK (((dagster_run_status IS NULL) OR ((kind = 'provider_feature_load_run'::text) AND (dagster_run_status = ANY (ARRAY['QUEUED'::text, 'NOT_STARTED'::text, 'MANAGED'::text, 'STARTING'::text, 'STARTED'::text, 'CANCELING'::text, 'SUCCESS'::text, 'FAILURE'::text, 'CANCELED'::text]))))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_feature_engine_timeline CHECK (((kind <> ALL (ARRAY['provider_feature_load_run'::text, 'provider_feature_load'::text])) OR (((started_at IS NULL) OR (created_at <= started_at)) AND ((finished_at IS NULL) OR (created_at <= finished_at)) AND ((started_at IS NULL) OR (finished_at IS NULL) OR (started_at <= finished_at))))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_progress CHECK (((progress >= 0) AND (progress <= 100))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_registry_version_owner CHECK (((operation_key IS NULL) OR (kind = 'provider_feature_load_run'::text))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_root_kind CHECK ((root_kind = ANY (ARRAY['import_job'::text, 'update_request'::text]))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_state CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text]))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_trigger_kind CHECK (((trigger_kind IS NULL) OR (trigger_kind = ANY (ARRAY['schedule'::text, 'manual'::text, 'sensor'::text, 'update_request'::text, 'backfill'::text, 'system'::text])))),
-    CONSTRAINT ck_import_jobs_dispatch_requested_at CHECK (((dispatch_requested_at IS NULL) OR (kind = 'feature_update_request'::text))),
-    CONSTRAINT ck_import_jobs_membership_mode CHECK ((dataset_membership_mode = ANY (ARRAY['root'::text, 'single'::text, 'multiple'::text]))),
-    CONSTRAINT ck_import_jobs_operation_key_shape CHECK ((((kind = 'provider_feature_load_run'::text) AND (operation_key IS NOT NULL) AND (operation_key = btrim(operation_key)) AND (operation_key <> ''::text)) OR ((kind <> 'provider_feature_load_run'::text) AND (operation_key IS NULL)))),
-    CONSTRAINT ck_import_jobs_quarantine_shape CHECK ((((quarantined_at IS NULL) AND (quarantine_reason IS NULL)) OR ((quarantined_at IS NOT NULL) AND (quarantine_reason = 'unlinked_feature_update_component'::text)))),
-    CONSTRAINT ck_import_jobs_update_request_shape CHECK (((kind <> 'feature_update_request'::text) OR (quarantined_at IS NOT NULL) OR ((parent_job_id IS NULL) AND (load_batch_id IS NULL) AND (trigger_kind = 'update_request'::text) AND (operation_key IS NULL) AND (dagster_run_status IS NULL) AND (payload = '{}'::jsonb) AND ((dagster_run_id IS NULL) OR ((dagster_run_id = btrim(dagster_run_id)) AND (dagster_run_id <> ''::text))) AND ((status <> 'queued'::text) OR (dagster_run_id IS NULL)) AND ((status <> 'running'::text) OR (dagster_run_id IS NOT NULL)))))
-);
-
-
-ALTER TABLE ops.import_jobs OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: import_jobs_queue_sequence_seq; Type: SEQUENCE; Schema: ops; Owner: ktm_feature_schema_owner
@@ -25425,7 +25467,7 @@ CREATE TRIGGER trg_import_jobs_ops_live_event AFTER INSERT OR DELETE ON ops.impo
 -- Name: import_jobs trg_import_jobs_ops_live_event_update; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_import_jobs_ops_live_event_update AFTER UPDATE ON ops.import_jobs FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) OR (old.progress IS DISTINCT FROM new.progress) OR (old.current_stage IS DISTINCT FROM new.current_stage) OR (old.dagster_run_id IS DISTINCT FROM new.dagster_run_id) OR (old.dagster_run_status IS DISTINCT FROM new.dagster_run_status) OR (old.started_at IS DISTINCT FROM new.started_at) OR (old.finished_at IS DISTINCT FROM new.finished_at) OR (old.error_message IS DISTINCT FROM new.error_message) OR (old.cancellation_id IS DISTINCT FROM new.cancellation_id) OR (old.quarantined_at IS DISTINCT FROM new.quarantined_at) OR (old.dispatch_requested_at IS DISTINCT FROM new.dispatch_requested_at) OR (old.load_batch_id IS DISTINCT FROM new.load_batch_id) OR (old.parent_job_id IS DISTINCT FROM new.parent_job_id) OR (old.payload IS DISTINCT FROM new.payload))) EXECUTE FUNCTION ops.emit_import_job_live_event();
+CREATE TRIGGER trg_import_jobs_ops_live_event_update AFTER UPDATE ON ops.import_jobs FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) OR (old.current_stage IS DISTINCT FROM new.current_stage) OR (old.dagster_run_id IS DISTINCT FROM new.dagster_run_id) OR (old.dagster_run_status IS DISTINCT FROM new.dagster_run_status) OR (old.started_at IS DISTINCT FROM new.started_at) OR (old.finished_at IS DISTINCT FROM new.finished_at) OR (old.error_message IS DISTINCT FROM new.error_message) OR (old.cancellation_id IS DISTINCT FROM new.cancellation_id) OR (old.quarantined_at IS DISTINCT FROM new.quarantined_at) OR (old.dispatch_requested_at IS DISTINCT FROM new.dispatch_requested_at) OR (old.load_batch_id IS DISTINCT FROM new.load_batch_id) OR (old.parent_job_id IS DISTINCT FROM new.parent_job_id) OR (old.payload IS DISTINCT FROM new.payload))) EXECUTE FUNCTION ops.emit_import_job_live_event();
 
 
 --
@@ -28701,6 +28743,34 @@ GRANT ALL ON PROCEDURE ops.finish_provider_feature_membership_command(IN p_root_
 
 
 --
+-- Name: TABLE import_jobs; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: COLUMN import_jobs.job_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(job_id) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: COLUMN import_jobs.payload; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(payload) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: FUNCTION import_job_live_data(r ops.import_jobs, p_request uuid); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION lock_provider_feature_tracking_protocol(p_finalizing boolean); Type: ACL; Schema: ops; Owner: ktm_curation_command_owner
 --
 
@@ -30579,27 +30649,6 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.import_job_event_clock_slots TO k
 --
 
 GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_job_events TO ktm_curation_command_owner;
-
-
---
--- Name: TABLE import_jobs; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_jobs TO ktm_curation_command_owner;
-
-
---
--- Name: COLUMN import_jobs.job_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(job_id) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
-
-
---
--- Name: COLUMN import_jobs.payload; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(payload) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
 
 
 --

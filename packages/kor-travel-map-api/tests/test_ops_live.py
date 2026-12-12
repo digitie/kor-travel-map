@@ -15,9 +15,11 @@ from kortravelmap.api.routers.ops_live import (
     build_ops_live_hub,
     ops_live_principal,
 )
-from kortravelmap.api.settings import ApiSettings
+from kortravelmap.api.settings import ApiSettings, ops_live_ticket_secret_is_usable
 
 pytestmark = pytest.mark.unit
+
+_SECRET = "Xq7-ops-live-ticket-unit-9vB2kLm4Rt8"
 
 
 def test_admin_session_gets_all_ops_scopes_and_service_token_only_read() -> None:
@@ -49,14 +51,14 @@ def test_hub_declares_common_topics_and_uses_configured_origins() -> None:
     hub = build_ops_live_hub(
         ApiSettings(
             _env_file=None,
-            ops_live_ticket_secret=SecretStr("s" * 40),
+            ops_live_ticket_secret=SecretStr(_SECRET),
             ops_live_allowed_origins=["https://admin.example"],
         )
     )
     assert hub.audience == MAP_LIVE_AUDIENCE == "map-ops-live"
     assert hub.allowed_origins == frozenset({"https://admin.example"})
     assert {spec.name for spec in DEFAULT_TOPICS} <= set(hub.topics)
-    assert hub.ticket_keys == b"s" * 40
+    assert hub.ticket_keys == _SECRET.encode()
 
 
 def test_missing_secret_falls_back_to_unsignable_process_key() -> None:
@@ -65,9 +67,30 @@ def test_missing_secret_falls_back_to_unsignable_process_key() -> None:
     assert len(hub.ticket_keys) == 32
 
 
-def test_short_ticket_secret_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET"):
-        ApiSettings(_env_file=None, ops_live_ticket_secret=SecretStr("short"))
+@pytest.mark.parametrize(
+    "value",
+    [
+        "short",
+        "x" * 40,
+        "changeme-changeme-changeme-changeme-1",
+        "placeholder-0123456789abcdefghijk",
+    ],
+)
+def test_short_or_placeholder_ticket_secret_is_rejected(value: str) -> None:
+    with pytest.raises(ValidationError, match="KT_OPS_LIVE_TICKET_SECRET"):
+        ApiSettings(_env_file=None, ops_live_ticket_secret=SecretStr(value))
+
+
+def test_ticket_secret_usability_rules() -> None:
+    assert ops_live_ticket_secret_is_usable(_SECRET)
+    assert not ops_live_ticket_secret_is_usable(" " + _SECRET)
+    assert not ops_live_ticket_secret_is_usable("ab" * 20)
+
+
+def test_hub_never_falls_back_to_admin_proxy_secret() -> None:
+    settings = ApiSettings(_env_file=None, admin_proxy_secret=SecretStr("p" * 8 + _SECRET))
+    hub = build_ops_live_hub(settings)
+    assert hub.ticket_keys != (settings.admin_proxy_secret.get_secret_value()).encode()
 
 
 def test_allowed_origins_read_manager_shared_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -89,10 +112,10 @@ def test_allowed_origins_default_only_without_env(monkeypatch: pytest.MonkeyPatc
 
 
 def test_ticket_secret_reads_shared_env_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", "e" * 32)
+    monkeypatch.setenv("KT_OPS_LIVE_TICKET_SECRET", _SECRET)
     settings = ApiSettings(_env_file=None)
     assert settings.ops_live_ticket_secret is not None
-    assert settings.ops_live_ticket_secret.get_secret_value() == "e" * 32
+    assert settings.ops_live_ticket_secret.get_secret_value() == _SECRET
 
 
 def test_live_routes_are_mounted_outside_openapi() -> None:

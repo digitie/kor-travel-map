@@ -5,7 +5,7 @@ Map이 정하는 것은 다음뿐이다.
 
 - **topic**: Map 원장 topic ``x.map.*``(alembic 475가 생산 지점을 둔다)와 허용 filter.
 - **인증**: ticket은 Next BFF(관리자 세션 보유)가 common TS 발급기로 발급한다
-  (``issue_tickets=False``). API는 공유 비밀 ``KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET``으로
+  (``issue_tickets=False``). API는 공유 비밀 ``KT_OPS_LIVE_TICKET_SECRET``으로
   검증하고, ``Origin`` 허용 목록
   ``KT_OPS_LIVE_ALLOWED_ORIGINS`` 밖의 연결은 accept 전에 HTTP 403으로
   거절한다.
@@ -18,6 +18,7 @@ Map이 정하는 것은 다음뿐이다.
 
 from __future__ import annotations
 
+import logging
 import secrets
 import time
 from collections.abc import Iterable
@@ -40,6 +41,7 @@ from kortravelcommon.ops.models import Capabilities, Envelope, OpsMeta
 
 from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
 from kortravelmap.api.response import request_id as response_request_id
+from kortravelmap.api.settings import ops_live_ticket_secret_is_usable
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -54,6 +56,8 @@ __all__ = [
     "build_ops_live_router",
     "ops_live_principal",
 ]
+
+_LOG = logging.getLogger(__name__)
 
 #: 원장이 있는 스키마(alembic 475).
 LEDGER_SCHEMA: Final[str] = "ops"
@@ -122,22 +126,37 @@ class _LazyEngine:
 
 def _ticket_keys(settings: ApiSettings) -> bytes:
     secret = settings.ops_live_ticket_secret
-    if secret is None:
-        # 비밀이 없는 개발 환경: 아무도 서명할 수 없는 프로세스 난수 키.
-        # 모든 ticket이 4401로 거절된다.
+    raw = secret.get_secret_value() if secret is not None else None
+    if raw is None or not ops_live_ticket_secret_is_usable(raw):
+        # 비밀이 없거나(settings 검증을 우회한 객체 포함) 쓸 수 없는 형태: 아무도 서명할 수 없는
+        # 프로세스 난수 키 — 모든 ticket이 4401로 거절된다. 관리자 비밀(admin proxy)을 대신
+        # 쓰지 않는다.
         return secrets.token_bytes(32)
-    return secret.get_secret_value().encode("utf-8")
+    return raw.encode("utf-8")
 
 
 def build_ops_live_hub(settings: ApiSettings) -> LiveHub:
     """프로세스당 하나. 앱 수명 끝에 ``shutdown()``을 부른다."""
+    origins = frozenset(settings.ops_live_allowed_origins)
+    if settings.is_production:
+        # 비거나 https가 아니면 운영 브라우저 WS는 전부 403이다 — 다른 기능은 그대로라 기동은
+        # 막지 않고 크게 알린다.
+        if not origins:
+            _LOG.warning("KT_OPS_LIVE_ALLOWED_ORIGINS is empty: every ops live WebSocket rejected")
+        elif any(not origin.startswith("https://") for origin in origins):
+            _LOG.warning(
+                "KT_OPS_LIVE_ALLOWED_ORIGINS has non-https origins in production: %s",
+                sorted(origin for origin in origins if not origin.startswith("https://")),
+            )
+        if settings.ops_live_ticket_secret is None:
+            _LOG.warning("KT_OPS_LIVE_TICKET_SECRET is not set: every ops live ticket is rejected")
     limits = LiveLimits(ticket_settle_seconds=settings.ops_live_accept_close_settle_seconds)
     return LiveHub(
         cast("AsyncEngine", _LazyEngine()),
         LEDGER_SCHEMA,
         audience=MAP_LIVE_AUDIENCE,
         ticket_keys=_ticket_keys(settings),
-        allowed_origins=frozenset(settings.ops_live_allowed_origins),
+        allowed_origins=origins,
         topics=_ALL_TOPICS,
         limits=limits,
     )

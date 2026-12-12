@@ -5,10 +5,12 @@ import {
   adminUsernameFromEnv,
   requestHasSameOrigin,
   requestHasValidSession,
+  SESSION_COOKIE_NAME,
 } from "@/lib/auth";
 import {
   MAP_ADMIN_OPS_SCOPES,
   MAP_OPS_LIVE_AUDIENCE,
+  opsLiveSubject,
   opsLiveTicketSecret,
   TicketRateLimiter,
 } from "@/lib/ops-live-ticket";
@@ -43,10 +45,13 @@ export async function POST(request: NextRequest) {
     return problem(401, "AUTH_REQUIRED");
   }
   const secret = opsLiveTicketSecret();
-  const subject = adminUsernameFromEnv().trim();
-  if (secret === null || !subject) {
-    return problem(503, "LIVE_AUTH_MISCONFIGURED");
+  const username = adminUsernameFromEnv().trim();
+  if (secret === null || !username) {
+    // 비밀이 없거나 쓸 수 없으면 실시간 채널만 꺼진다 — 오류가 아니라 "live 꺼짐" 응답이다. 클라이언트는
+    // 재시도하지 않고 REST polling 대체에 머문다(503 반복·로그인 필요 표시 없음).
+    return NextResponse.json({ live_disabled: true }, { headers: NO_STORE_HEADERS });
   }
+  const subject = await opsLiveSubject(username, request.cookies.get(SESSION_COOKIE_NAME)?.value);
   if (!limiter.allow(subject)) {
     return NextResponse.json(
       { error: "RATE_LIMITED" },

@@ -111,7 +111,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-12 T-OPS-CONSOLE PR3 — admin baseline 재고정(운영 logs·timeline·calls 5 operation,
     # 옛 로그 두 경로 deprecated, user·service 불변).
     "openapi-diff-v1.json": (
-        "b49194e1a8ad9795b27561085cac200e542288fc8fbf47790e47facf436cc393"
+        "a42fb46b2d44cdcd98cb39060cb34d77620237d4452a9fc35b903aa6827c4e33"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -151,7 +151,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-12 T-OPS-CONSOLE P1 — POI target receipt live_seq로 full 지문 갱신(pending 유지).
     # 2026-12-12 T-OPS-CONSOLE PR3 — pending receipt full-admin sha 재핀(운영 텔레메트리 표면).
     "consumer-rollout-v1.json": (
-        "2fed78b7888f558390d42128845f84627e1d87d4cd3a8a5ea60e47de4e1823f1"
+        "63cef14b6907f9047e4b3e0fe7a47816070baadbed374ba87550d028fe70832a"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

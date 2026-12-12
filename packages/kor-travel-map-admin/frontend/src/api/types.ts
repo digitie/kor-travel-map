@@ -14175,9 +14175,9 @@ export interface components {
             /** Duration Ms */
             duration_ms: number;
             /** Ledger Id */
-            ledger_id: string;
+            ledger_id: string | null;
             /** Live Seq */
-            live_seq: string;
+            live_seq: string | null;
             /**
              * Request Id
              * @default

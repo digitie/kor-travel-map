@@ -353,7 +353,11 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "ops_bridge_state": ("SELECT", "UPDATE"),
     "ops_bridge_run": _ORDINARY_OPS,
     # 운영 저장 레코드(common `store_upgrade_sql`). `ops_action` 감사 열은 고치지 못한다 —
-    # 상태 열 UPDATE만 `_OPS_LEDGER_ACL`이 열 단위로 준다. 보존 삭제는 정비 역할(LOGIN)의 몫이다.
+    # 상태 열 UPDATE만 `_OPS_LEDGER_ACL`이 열 단위로 준다. 보존 삭제(저장 표 DELETE·원장 삭제
+    # 함수)는 정비 역할 `ktm_feature_service`에 직접 준다 — 그러나 ADR-100 단일 LOGIN이라 API
+    # 프로세스도 같은 LOGIN이다. 그래서 runtime/정비 분리는 **권한으로 강제되지 않는다**(받아들인
+    # 절충, alembic 475 docstring·T-OPS-CONSOLE-MAINT-LOGIN). 권한으로 막히는 것은 원장
+    # 우회(pending·txmark·sequence)다.
     "ops_action": ("SELECT", "INSERT", "DELETE"),
     "ops_log": ("SELECT", "INSERT"),
     "ops_request_log": ("SELECT", "INSERT"),

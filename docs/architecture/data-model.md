@@ -3030,8 +3030,9 @@ DDL은 고정한 common 생성기(`ledger_upgrade_sql` + `store_upgrade_sql`)의
 - **권한(문서가 아니라 권한으로 우회를 막는다)**: runtime(`ktm_feature_runtime`)은 `emit_event` EXECUTE와
   `ops_event`·`ops_event_watermark` SELECT만, sequence USAGE·pending·txmark 쓰기 없음(ACL 조정기
   `_PROTECTED_OPS_SEQUENCES`). 보존 삭제 함수(`ops_event_advance_watermark`·`ops_event_delete_purged`)와 저장 표
-  DELETE는 정비 역할 = `ktm_feature_service` LOGIN. ADR-100의 단일 LOGIN 때문에 runtime/정비 분리는 이름뿐이다
-  (같은 LOGIN이 둘 다 가진다 — 정비 LOGIN을 나누면 이 GRANT만 옮긴다).
+  DELETE는 정비 역할 = `ktm_feature_service` LOGIN. **받아들인 절충**: ADR-100 단일 LOGIN이라 API 프로세스도 보존 삭제
+  함수를 부르고 완료된 `ops_action` 행을 지울 수 있다(감사 보호 trigger의 정비 판정이 항상 참). 보존 하한 1시간이 원장
+  쪽 최악을 묶는다. 정비 LOGIN 분리는 후속 `T-OPS-CONSOLE-MAINT-LOGIN`(Manager 프로비저닝) — 그때 GRANT만 옮긴다.
 - **Map 생산 지점(한 사실 한 지점)**:
 
 | topic | key | 생산 지점 | data |
@@ -3039,16 +3040,18 @@ DDL은 고정한 common 생성기(`ledger_upgrade_sql` + `store_upgrade_sql`)의
 | `x.map.provider_sync` | `provider_sync` | `provider_sync_state`·`provider_refresh_policies` statement trigger | `{}` |
 | `x.map.dataset_projection` | `dataset_projection` | `data_integrity_violations`·`poi_cache_targets` statement trigger | `{}` |
 | `x.map.dagster_schedules` | `dagster_schedules` | schedule override·audit·claim resolution statement trigger | `{}` |
-| `x.map.import_job` | job_id | `import_jobs` INSERT·DELETE·의미 있는 UPDATE(heartbeat만은 제외) | `job_id, job_kind, status, dagster_run_id, root_id, parent_job_id, request_id` |
+| `x.map.import_job` | job_id | `import_jobs` INSERT·DELETE·의미 있는 UPDATE(heartbeat·진행률만은 제외, run 연결이 바뀌면 옛 run으로 `unlinked` 한 번 더), 갱신 요청 INSERT(짝 job에 `request_id`) | `job_id, job_kind, status, dagster_run_id, root_id, parent_job_id, request_id` |
 | `x.map.import_job_event` | job_id | `import_job_events` INSERT·UPDATE | `job_id` |
 | `x.map.feature_update_request` | request_id | `feature_update_requests` INSERT·UPDATE | `request_id, job_id` |
 | `x.map.offline_upload` | upload_id | `offline_uploads` INSERT·UPDATE·DELETE | `upload_id, provider_dataset_id, status, validation_job_id, load_job_id` |
 | `x.map.poi_cache_target` | target_id | POI target PUT/DELETE 처리기(같은 transaction, `dedupe_key = poi-target:<id>:<lock_version>`) | `target_id, lock_version, deleted` |
 
   trigger 함수는 schema owner 소유 `SECURITY DEFINER`라 쓰는 역할과 무관하다. data는 식별자·상태·분류 코드뿐이다
-  (자유 텍스트 없음). **한 transaction·(topic, key)·data당 이벤트 하나**: `ops.emit_ops_live_event_once`가
-  transaction-local GUC `ktm_live.h<md5(topic, key)>` = `<txid>:<md5(data)>`로 거른다 — 긴 적재가 statement
-  trigger를 수천 번 불러도 pending 행은 하나다. GUC는 subtransaction을 따르므로 savepoint rollback이면 pending 행과
+  (자유 텍스트 없음). **같은 (key, data)가 이어지면 이벤트 하나**: `ops.emit_ops_live_event_once`가 topic마다
+  하나인 transaction-local GUC `ktm_live.x_map_<topic>` = `<txid>:<md5(key, data)>`로 거른다 — 긴 적재가 statement
+  trigger를 수천 번 불러도 pending 행은 하나고, GUC 이름 수는 topic 수(8)로 묶인다. 예상 부피: statement topic은
+  topic을 바꾼 commit당 1, import job은 상태·단계·연결이 바뀐 commit당 1(진행률·heartbeat 제외), job event는 이벤트를
+  쓴 commit·job당 1 — 적재 하나가 수십~수백 행, 24시간 보존. GUC는 subtransaction을 따르므로 savepoint rollback이면 pending 행과
   표식이 함께 사라져 다시 낸다.
 - **읽기**: `WS /v1/ops/live`·`GET /v1/ops/live/events`(common `LiveHub`, 프로세스당 tailer 하나가 구독자가 있을
   때만 1초마다 `seq > hw`)와 `GET /v1/ops/capabilities`의 `meta.live_cursor`(`GREATEST(max(seq), purged_through)`).

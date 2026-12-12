@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime
 from time import perf_counter
@@ -109,6 +110,8 @@ _ExternalSystemQuery = Annotated[
         description="Trimmed Unicode NFC canonical external system identity.",
     ),
 ]
+
+_LOG = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/admin/poi-cache-targets",
@@ -265,8 +268,12 @@ class PoiCacheTargetMutationMeta(PoiCacheTargetMeta):
     commit 순서). ``ledger_id``가 다르면(원장 재생성) receipt를 비교하지 않는다.
     """
 
-    live_seq: str = Field(pattern=r"^[0-9]+$")
-    ledger_id: str
+    live_seq: str | None = Field(pattern=r"^[0-9]+$")
+    ledger_id: str | None
+
+    # 쓰기는 commit됐는데 receipt 조회만 실패하면(연결 끊김 등) 500을 내지 않고
+    # ``live_seq = null``로 성공을 알린다 — 재시도한 DELETE가 412가 되는 함정을 피한다.
+    # 클라이언트는 null이면 인과 대기 없이 스냅샷을 다시 읽는다.
 
 
 class PoiCacheTargetResponse(BaseModel):
@@ -365,16 +372,37 @@ def _mutation_response(
     target: PoiCacheTarget,
     *,
     started_at: float,
-    receipt: PoiCacheTargetLiveReceipt,
+    receipt: PoiCacheTargetLiveReceipt | None,
 ) -> PoiCacheTargetMutationResponse:
     return PoiCacheTargetMutationResponse(
         data=_record_from_target(target),
         meta=PoiCacheTargetMutationMeta(
             duration_ms=max(0, int((perf_counter() - started_at) * 1000)),
-            live_seq=receipt.live_seq,
-            ledger_id=receipt.ledger_id,
+            live_seq=receipt.live_seq if receipt is not None else None,
+            ledger_id=receipt.ledger_id if receipt is not None else None,
         ),
     )
+
+
+async def _committed_receipt(
+    session: AsyncSession, dedupe_key: str
+) -> PoiCacheTargetLiveReceipt | None:
+    """commit 뒤 receipt를 읽는다. 한 번 다시 시도하고도 실패하면 None — 쓰기는 이미 commit됐다."""
+    for attempt in (1, 2):
+        try:
+            return await read_poi_cache_target_live_receipt(session, dedupe_key)
+        except Exception:  # noqa: BLE001 — commit된 쓰기를 500으로 바꾸지 않는다.
+            _LOG.warning(
+                "POI target live receipt read failed after commit (attempt %d): %s",
+                attempt,
+                dedupe_key,
+                exc_info=True,
+            )
+            try:
+                await session.rollback()
+            except Exception:  # noqa: BLE001
+                _LOG.warning("POI target receipt session rollback failed", exc_info=True)
+    return None
 
 
 def _target_etag(target: PoiCacheTarget) -> str:
@@ -522,7 +550,7 @@ async def put_poi_cache_target(
         ) from exc
     except ValueError as exc:
         raise _unprocessable(exc) from exc
-    receipt = await read_poi_cache_target_live_receipt(session, dedupe_key)
+    receipt = await _committed_receipt(session, dedupe_key)
     _set_target_etag(response, target)
     return _mutation_response(target, started_at=started_at, receipt=receipt)
 
@@ -647,6 +675,6 @@ async def delete_poi_cache_target_record(
         if target is None:  # pragma: no cover - dataclass invariant guard
             raise RuntimeError("deleted POI/cache target result is missing target")
         dedupe_key = await emit_poi_cache_target_live_event(session, target)
-    receipt = await read_poi_cache_target_live_receipt(session, dedupe_key)
+    receipt = await _committed_receipt(session, dedupe_key)
     _set_target_etag(response, target)
     return _mutation_response(target, started_at=started_at, receipt=receipt)

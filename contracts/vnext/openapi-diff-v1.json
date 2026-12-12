@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "424757ac6e6a9d22db7589647cb475cc164a308b58bf751c3300fdb69753be43"
+      "sha256": "daadfcde8c871f4b40d5acc1d5cfdf7142b142d6b2795ecb484ce452282fd702"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -330,7 +330,7 @@
     {
       "date": "2026-12-12",
       "task": "T-OPS-CONSOLE P1 원장·ADR-065 receipt",
-      "change": "baseline sha256 재고정(admin만, user·service 불변). admin `PUT`·`DELETE /v1/admin/poi-cache-targets/{external_system}/{target_key}` 응답 `PoiCacheTargetMutationMeta`의 `dataset_projection_revision`(정수)을 `live_seq`(10진 문자열, 운영 원장 seq)·`ledger_id`로 바꿨다(ADR-065 receipt 개정 — 458 topic revision 퇴역). 공용 운영 채널(`/v1/ops/live`·`/v1/ops/live/events`·`/v1/ops/capabilities`)은 common 모델 이름 충돌 때문에 OpenAPI 밖이다. PinVi는 이 필드를 쓰지 않는다."
+      "change": "baseline sha256 재고정(admin만, user·service 불변). admin `PUT`·`DELETE /v1/admin/poi-cache-targets/{external_system}/{target_key}` 응답 `PoiCacheTargetMutationMeta`의 `dataset_projection_revision`(정수)을 `live_seq`(10진 문자열, 운영 원장 seq)·`ledger_id`로 바꿨다(ADR-065 receipt 개정 — 458 topic revision 퇴역). 공용 운영 채널(`/v1/ops/live`·`/v1/ops/live/events`·`/v1/ops/capabilities`)은 common 모델 이름 충돌 때문에 OpenAPI 밖이다. PinVi는 이 필드를 쓰지 않는다. 같은 날 리뷰 반영으로 `live_seq`·`ledger_id`는 nullable(commit 뒤 receipt 조회 실패 시 null)."
     },
     {
       "date": "2026-12-12",

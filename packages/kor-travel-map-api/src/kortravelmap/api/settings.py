@@ -75,7 +75,7 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
     (
         "ops live ticket secret",
         "ops_live_ticket_secret",
-        "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
+        "KT_OPS_LIVE_TICKET_SECRET",
         "ops:live-ticket",
     ),
     ("ops cursor secret", "ops_cursor_secret", _OPS_CURSOR_SECRET_NAME, "ops:cursor"),
@@ -325,6 +325,30 @@ def _deployable_secret_shape(raw: str) -> bool:
     """
 
     return raw == raw.strip() and len(raw) >= 32
+
+
+#: 자리표시 비밀로 흔한 낱말 — admin BFF(`src/lib/ops-live-ticket.ts`)와 같은 목록이다.
+_OPS_LIVE_SECRET_PLACEHOLDERS = (
+    "changeme",
+    "change_me",
+    "change-me",
+    "placeholder",
+    "example",
+    "dummy",
+)
+
+
+def ops_live_ticket_secret_is_usable(raw: str) -> bool:
+    """운영 WS ticket 비밀의 형태 — 32바이트 이상, 앞뒤 공백 없음, 자리표시·반복 문자가 아니다.
+
+    admin BFF 발급기와 같은 규칙이다(둘 중 하나만 받아들이면 ticket이 모두 4401이 된다).
+    """
+    if raw != raw.strip() or len(raw.encode("utf-8")) < 32:
+        return False
+    lowered = raw.lower()
+    if any(word in lowered for word in _OPS_LIVE_SECRET_PLACEHOLDERS):
+        return False
+    return len(set(raw)) >= 8
 
 
 def _optional_secret_text(value: object, *, setting_name: str) -> str | None:
@@ -1346,16 +1370,13 @@ class ApiSettings(BaseSettings):
     )
     ops_live_ticket_secret: SecretStr | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
-            "KOR_TRAVEL_MAP_API_OPS_LIVE_TICKET_SECRET",
-        ),
+        validation_alias=AliasChoices("KT_OPS_LIVE_TICKET_SECRET", "ops_live_ticket_secret"),
         description=(
             "``WS /v1/ops/live`` 1회용 ticket(``kt1.``, kor-travel-common ``ops.ticket``) HMAC "
-            "검증 키. admin BFF(발급)와 API(검증)가 **같은 값**을 공유한다 — env 정본은 "
-            "``KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET``. 앞뒤 공백 없는 32자 이상, 다른 inbound "
-            "자격 증명과 달라야 한다. 미설정이면 프로세스 난수 키를 써서 모든 ticket이 4401로 "
-            "거절된다(fail-closed)."
+            "검증 키. admin BFF(발급)와 API(검증)가 **같은 값**을 공유한다 — env 정본은 Manager가 "
+            "앱마다 두 컨테이너에 주입하는 ``KT_OPS_LIVE_TICKET_SECRET``. 앞뒤 공백 없는 32자 "
+            "이상, 다른 inbound 자격 증명과 달라야 한다. 미설정이면 프로세스 난수 키를 써서 "
+            "모든 ticket이 4401로 거절된다(fail-closed)."
         ),
     )
     ops_live_allowed_origins: Annotated[list[str], NoDecode] = Field(
@@ -1495,15 +1516,15 @@ class ApiSettings(BaseSettings):
         try:
             live_secret = _optional_secret_text(
                 self.ops_live_ticket_secret,
-                setting_name="KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
+                setting_name="KT_OPS_LIVE_TICKET_SECRET",
             )
         except ValueError as exc:
             problems.append(str(exc))
         else:
-            if live_secret is not None and not _deployable_secret_shape(live_secret):
+            if live_secret is not None and not ops_live_ticket_secret_is_usable(live_secret):
                 problems.append(
-                    "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET must be at least 32 characters "
-                    "without surrounding whitespace when set"
+                    "KT_OPS_LIVE_TICKET_SECRET must be at least 32 bytes without surrounding "
+                    "whitespace and must not be a placeholder when set"
                 )
         problems = list(dict.fromkeys(problems))
 

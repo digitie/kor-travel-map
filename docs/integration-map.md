@@ -669,9 +669,9 @@ Pinvi 소비자 PR은 이 owner 계약이 병합된 뒤 admin OpenAPI를 exact v
   `useOpsLive`·`ActionButton`·`JsonModal`)가 먼저다. **Map은 P1 — 진행 중(common P0 먼저)**, PinVi도 P1, geo·transport·weather는
   P2(나중, 다른 에이전트), 호스트 지표는 P3(Manager 외부 선행).
 - **Map P1 PR1(2026-12-12, alembic 475)**: 원장(`ops.ops_event`, namespace `KTML` = 1263816012)·458 퇴역·
-  `/v1/ops/live` 교체·POI target receipt `meta.live_seq`. 새 설정: **`KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET`**(root
-  `.env`, admin BFF와 API가 같은 값, 32바이트 이상 — 비면 WS 전부 4401), **`KT_OPS_LIVE_ALLOWED_ORIGINS`**
-  (Manager 공용 env — registry `ops_console` 파생으로 다섯 앱 API에 주입, admin UI origin 공백·쉼표 구분, 비면·밖이면 403. ticket 비밀은 앱 소유라 Manager 공용 env에 없다). admin UI는 `NEXT_PUBLIC_KOR_TRAVEL_MAP_API`의 origin에
+  `/v1/ops/live` 교체·POI target receipt `meta.live_seq`. 새 설정: **`KT_OPS_LIVE_TICKET_SECRET`**(Manager가
+  앱마다 API·admin UI 두 컨테이너에 같은 값으로 주입, 32바이트 이상 — 비면 WS는 꺼지고 화면은 REST polling), **`KT_OPS_LIVE_ALLOWED_ORIGINS`**
+  (Manager 공용 env — registry `ops_console` 파생으로 다섯 앱 API에 주입, admin UI origin 공백·쉼표 구분, 비면·밖이면 403). admin UI는 `NEXT_PUBLIC_KOR_TRAVEL_MAP_API`의 origin에
   `wss://`로 붙는다(API 앞 proxy는 upgrade 허용·idle ≥ 60초). PR2 = Dagster 브리지, PR3 = 로그·동작 화면.
 - **채택 화면**: 운영 개요·Dagster 카탈로그·job 상세·실행 상세·실패 알림·스케줄·센서·데이터셋 신선도·자원·실시간 지표·API 호출·로그
   (공용 셸 "운영" 묶음, 앱 고유 화면은 `/ops/x/<section>` 확장 칸). Map P1의 우선 범위는 실행 상세·실패 알림·로그다.
