@@ -804,13 +804,27 @@ def _is_transport_get(call: ast.AST) -> bool:
 
 
 def _is_transport_client(context: ast.withitem) -> bool:
+    """transport용 client 생성 — ``httpx.AsyncClient(...)`` 또는 호출 로그 단일 생성 지점
+    ``outbound_async_client(target=TRANSPORT_CALL_TARGET, ...)``(공용 운영 콘솔 PR3)."""
     expr = context.context_expr
-    return (
-        isinstance(expr, ast.Call)
-        and isinstance(expr.func, ast.Attribute)
+    if not isinstance(expr, ast.Call):
+        return False
+    if (
+        isinstance(expr.func, ast.Attribute)
         and expr.func.attr == "AsyncClient"
         and isinstance(expr.func.value, ast.Name)
         and expr.func.value.id == "httpx"
+    ):
+        return True
+    return (
+        isinstance(expr.func, ast.Name)
+        and expr.func.id == "outbound_async_client"
+        and any(
+            keyword.arg == "target"
+            and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "TRANSPORT_CALL_TARGET"
+            for keyword in expr.keywords
+        )
     )
 
 
