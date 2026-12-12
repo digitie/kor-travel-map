@@ -223,6 +223,55 @@ if [ "$dagster_profile" = "production" ]; then
       fi
       runtime_preflight
       ;;
+    /usr/local/bin/python)
+      # H1(2026-12-12) — 위 code-server를 kortravelcommon heartbeat 래퍼 안에서 띄우는 모양.
+      # Docker healthcheck이 점검마다 Python+grpc를 새로 띄우던 inline probe(점검 1회 자식 CPU
+      # 81.5 ms, 부하 때 timeout)를 code server 프로세스 안 스레드로 옮긴다 — 판정(proxy Check →
+      # 자식 ListRepositories, 장기 실패 때 PID 1 종료, 고아 run 정리)은
+      # `kortravelcommon.dagster_heartbeat:code_server_probe`가 하고, 성공했을 때만
+      # /tmp/kt-heartbeat를 갱신한다. healthcheck은 그 파일의 신선도만 `find`로 본다.
+      # `--` 뒤 `dagster code-server start …`는 **같은 프로세스**에서 console script entry
+      # point로 실행된다(경로의 basename으로 찾는다 — PATH lookup이 아니다). 꼬리는 위 9-argv
+      # 봉인과 같은 모양이다(대상도 절대 경로 `/usr/local/bin/dagster`).
+      if [ "$#" -ne 18 ] \
+        || [ "${2:-}" != "-m" ] \
+        || [ "${3:-}" != "kortravelcommon.heartbeat" ] \
+        || [ "${4:-}" != "run" ] \
+        || [ "${5:-}" != "--file" ] \
+        || [ "${6:-}" != "/tmp/kt-heartbeat" ] \
+        || [ "${7:-}" != "--probe" ] \
+        || [ "${8:-}" != "kortravelcommon.dagster_heartbeat:code_server_probe" ] \
+        || [ "${9:-}" != "--" ] \
+        || [ "${10:-}" != "/usr/local/bin/dagster" ] \
+        || [ "${11:-}" != "code-server" ] \
+        || [ "${12:-}" != "start" ] \
+        || [ "${13:-}" != "-h" ] \
+        || [ "${14:-}" != "127.0.0.1" ] \
+        || [ "${15:-}" != "-p" ] \
+        || [ "${17:-}" != "-m" ] \
+        || [ "${18:-}" != "kortravelmap.dagster.definitions" ]; then
+        echo "production Dagster heartbeat code server argv does not match the sealed launch contract" >&2
+        exit 1
+      fi
+      case "${16:-}" in
+        "" | *[!0-9]*)
+          echo "production Dagster code server port must be numeric" >&2
+          exit 1
+          ;;
+      esac
+      if [ "${16}" -lt 1 ] || [ "${16}" -gt 65535 ]; then
+        echo "production Dagster code server port is outside 1..65535" >&2
+        exit 1
+      fi
+      # 앞 컨테이너 실행이 남긴 heartbeat 파일을 preflight(수 초) 전에 지운다. 남겨 두면 새 writer가
+      # 표지를 쓰기 전 첫 healthcheck이 낡은 파일과 같은 PID(init: true 아래 매번 같은 값)를 보고
+      # 새 프로세스를 SIGKILL하는 재시작 고리가 된다(H1 리뷰 P1). common py 0.1.0.dev7의 check도
+      # PID 1보다 오래된 파일로는 죽이지 않지만, 이 줄은 그와 무관하게 고리를 끊는다.
+      rm -f -- /tmp/kt-heartbeat
+      runtime_preflight
+      # 아래 공통 exec(`python -I "$@"`)는 $1을 실행할 스크립트로 받는다 — 인터프리터 자신은 뺀다.
+      shift
+      ;;
     /usr/local/bin/ktm-dagster-storage)
       if [ "$#" -ne 2 ] || [ "${2:-}" != "migrate" ]; then
         echo "production Dagster storage argv does not match the sealed launch contract" >&2
@@ -252,6 +301,14 @@ else
       ;;
     dagster | /usr/local/bin/dagster)
       if [ "${2:-}" = "code-server" ] && [ "${3:-}" = "start" ]; then
+        runtime_preflight
+      fi
+      ;;
+    python | /usr/local/bin/python)
+      # H1 heartbeat 래퍼 안의 code-server(production 봉인의 같은 모양을 느슨하게).
+      if [ "${2:-}" = "-m" ] && [ "${3:-}" = "kortravelcommon.heartbeat" ] \
+        && [ "${4:-}" = "run" ]; then
+        rm -f -- /tmp/kt-heartbeat  # 위 production 분기와 같은 이유(앞 실행이 남긴 파일).
         runtime_preflight
       fi
       ;;

@@ -1149,7 +1149,7 @@ queued/running job을 best-effort로 `cancelled` 전이한다. 이미 `done` / `
 
 - **연결**: 브라우저가 API origin `wss://<API>/v1/ops/live`에 직접 붙는다. 하위 프로토콜
   `["kt-ops-live.v1", "kt1.<ticket>"]`, 서버는 `kt-ops-live.v1`만 되돌린다. `Origin`이
-  `KOR_TRAVEL_MAP_API_OPS_LIVE_ALLOWED_ORIGINS` 밖이면 accept 전에 HTTP 403.
+  `KT_OPS_LIVE_ALLOWED_ORIGINS` 밖이면 accept 전에 HTTP 403.
 - **ticket**: admin BFF `POST /api/ops/live-ticket`(세션·`Origin`·`Sec-Fetch-Site: same-origin`·같은 origin 검사,
   주체당 분당 10회)이 common TS 발급기로 발급한다. `aud = "map-ops-live"`, scope
   `ops:read`·`ops:logs`·`ops:metrics`, TTL 30초, nonce 1회 사용(`ops.ops_live_ticket_claim`). 비밀

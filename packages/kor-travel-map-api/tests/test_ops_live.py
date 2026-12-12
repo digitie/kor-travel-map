@@ -70,6 +70,24 @@ def test_short_ticket_secret_is_rejected() -> None:
         ApiSettings(_env_file=None, ops_live_ticket_secret=SecretStr("short"))
 
 
+def test_allowed_origins_read_manager_shared_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "KT_OPS_LIVE_ALLOWED_ORIGINS", "https://map.example/, https://map2.example  "
+    )
+    settings = ApiSettings(_env_file=None)
+    assert settings.ops_live_allowed_origins == ["https://map.example", "https://map2.example"]
+    monkeypatch.setenv("KT_OPS_LIVE_ALLOWED_ORIGINS", "")
+    assert ApiSettings(_env_file=None).ops_live_allowed_origins == []
+
+
+def test_allowed_origins_default_only_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KT_OPS_LIVE_ALLOWED_ORIGINS", raising=False)
+    assert ApiSettings(_env_file=None).ops_live_allowed_origins == [
+        "http://127.0.0.1:12705",
+        "http://localhost:12705",
+    ]
+
+
 def test_ticket_secret_reads_shared_env_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", "e" * 32)
     settings = ApiSettings(_env_file=None)

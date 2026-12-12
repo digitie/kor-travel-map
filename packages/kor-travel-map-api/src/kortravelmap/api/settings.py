@@ -8,7 +8,7 @@ import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     AliasChoices,
@@ -20,7 +20,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 __all__ = [
     "ApiSettings",
@@ -1179,13 +1179,16 @@ class ApiSettings(BaseSettings):
             "거절된다(fail-closed)."
         ),
     )
-    ops_live_allowed_origins: list[str] = Field(
+    ops_live_allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://127.0.0.1:12705", "http://localhost:12705"],
+        validation_alias=AliasChoices("KT_OPS_LIVE_ALLOWED_ORIGINS", "ops_live_allowed_origins"),
         description=(
             "``WS /v1/ops/live``가 받는 브라우저 ``Origin``(admin UI origin) 허용 목록. 밖의 "
-            "연결은 accept 전에 HTTP 403으로 거절한다(CSWSH 방지, 설계 §5.2). env "
-            "``KOR_TRAVEL_MAP_API_OPS_LIVE_ALLOWED_ORIGINS``(JSON 배열). 운영은 admin UI의 "
-            "``https://`` origin을 넣는다 — 기본값(loopback)이면 운영 브라우저 연결은 전부 403이다."
+            "연결은 accept 전에 HTTP 403으로 거절한다(CSWSH 방지, 설계 §5.2). env 정본은 "
+            "Manager가 registry ``ops_console``에서 파생해 다섯 앱 API에 주입하는 "
+            "``KT_OPS_LIVE_ALLOWED_ORIGINS``(공백·쉼표로 여럿, 끝 ``/``는 무시). 값이 비어 "
+            "있으면 모든 WS를 거절한다(fail-closed). "
+            "env가 없을 때만 개발 기본값(loopback admin UI)을 쓴다."
         ),
     )
     ops_bridge_enabled: bool = Field(
@@ -1255,6 +1258,16 @@ class ApiSettings(BaseSettings):
             "``KOR_TRAVEL_MAP_API_OPS_LAUNCHABLE_JOBS``(JSON 배열)."
         ),
     )
+
+    @field_validator("ops_live_allowed_origins", mode="before")
+    @classmethod
+    def _split_ops_live_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = [part for part in value.replace(",", " ").split() if part]
+        if isinstance(value, list | tuple):
+            return [str(item).strip().rstrip("/") for item in value if str(item).strip()]
+        return value
+
     ops_live_accept_close_settle_seconds: float = Field(
         default=0.25,
         ge=0.0,
