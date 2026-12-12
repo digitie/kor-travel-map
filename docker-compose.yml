@@ -444,6 +444,9 @@ services:
       KT_OPS_LIVE_TICKET_SECRET: ${KT_OPS_LIVE_TICKET_SECRET-}
       # `-`(콜론 없음): 명시적으로 빈 값은 빈 값 그대로(전부 거절), 변수가 없을 때만 로컬 기본값.
       KT_OPS_LIVE_ALLOWED_ORIGINS: ${KT_OPS_LIVE_ALLOWED_ORIGINS-http://127.0.0.1:12705 http://localhost:12705}
+      KOR_TRAVEL_MAP_API_OPS_BRIDGE_ENABLED: ${KOR_TRAVEL_MAP_API_OPS_BRIDGE_ENABLED:-false}
+      KT_OPS_TELEGRAM_BOT_TOKEN: ${KT_OPS_TELEGRAM_BOT_TOKEN-}
+      KT_OPS_TELEGRAM_CHAT_ID: ${KT_OPS_TELEGRAM_CHAT_ID-}
       # ADR-066 T-VN-01 — production은 features surface에서 service token을
       # 필수화한다(앞뒤 공백 없는 32자 이상, admin secret·ops token들과 달라야
       # 함 — entrypoint가 거부). admin secret과 같은 패턴으로 host env 누락 시
