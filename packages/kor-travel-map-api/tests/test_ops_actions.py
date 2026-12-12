@@ -323,3 +323,28 @@ def test_service_token_cannot_act(harness: tuple[TestClient, _Dagster, FakeActio
         )
     )
     assert (result.status_code, result.body["code"]) == (403, "FORBIDDEN")
+
+
+async def test_run_filter_operations_get_the_repository_scope_tag() -> None:
+    """run filter 조회에는 서버가 hidden repository tag를 AND로 더한다(설계 §4.10 scope)."""
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        return httpx.Response(200, json={"data": {"runsOrError": {
+            "__typename": "Runs", "results": []}}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        graphql = MapDagsterGraphQL(http, "http://d/graphql", location=LOCATION,
+                                    repository=REPOSITORY)
+        await graphql.execute("KtOpsRunsUpdatedSince", {
+            "filter": {"updatedAfter": 1.0,
+                       "tags": [{"key": "dagster/code_location", "value": LOCATION}]},
+            "limit": 10,
+        })
+        await graphql.find_runs_by_tag("kortravel/action_id", "a")
+    for body in seen:
+        tags = body["variables"]["filter"]["tags"]
+        assert {"key": ".dagster/repository", "value": f"{REPOSITORY}@{LOCATION}"} in tags
+        assert {"key": "dagster/code_location", "value": LOCATION} in tags

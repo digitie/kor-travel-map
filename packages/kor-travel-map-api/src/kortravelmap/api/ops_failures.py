@@ -546,15 +546,16 @@ class TelegramAlerter:
         return None
 
 
-def alert_message(row: Mapping[str, Any]) -> str:
-    """경보 본문. 첫 줄 = ``[map] <job> <signature>``(설계 §8). 전체를 다시 가린다."""
+def alert_message(row: Mapping[str, Any], *, app: str = "map") -> str:
+    """경보 본문. 첫 줄 = ``[<app>] <job> <signature>``(설계 §8, ``KT_OPS_APP``). 전체를 다시
+    가린다."""
     job_key = str(row.get("job_key") or "")
     job = job_key.partition(":")[2] or job_key
     components = row.get("components") or {}
     if isinstance(components, str):
         components = json.loads(components)
     marker = " [infra]" if row.get("kind") == "infra" else ""
-    lines = [f"[map] {job} {row.get('signature')}{marker}"]
+    lines = [f"[{app}] {job} {row.get('signature')}{marker}"]
     lines.append(f"run {row.get('run_id')} · {components.get('failure_reason') or '-'}")
     detail = " · ".join(
         part
@@ -619,9 +620,12 @@ ORDER BY next_attempt_at LIMIT :limit
 class AlertDispatcher:
     """commit 뒤 경보 전송과 sweeper(leader만 부른다)."""
 
-    def __init__(self, engine: AsyncEngine, alerter: TelegramAlerter) -> None:
+    def __init__(
+        self, engine: AsyncEngine, alerter: TelegramAlerter, *, app: str = "map"
+    ) -> None:
         self.engine = engine
         self.alerter = alerter
+        self.app = app
 
     async def deliver(self, key: DeliveryKey, *, force: bool = False) -> str | None:
         """한 전달 행을 선점해 보낸다. 결과 상태(``sent``·``failed``) 또는 선점 실패면 ``None``."""
@@ -640,7 +644,7 @@ class AlertDispatcher:
             context = (await conn.execute(_DELIVERY_CONTEXT_SQL, keys)).mappings().first()
         if context is None:
             return None
-        error = await self.alerter.send(alert_message(dict(context)))
+        error = await self.alerter.send(alert_message(dict(context), app=self.app))
         if error is None:
             status, retry = "sent", None
         elif attempts >= MAX_DELIVERY_ATTEMPTS:

@@ -410,7 +410,7 @@ async def start_ops_bridge(
         engine=engine,
         leader_engine=leader,
         graphql=graphql,
-        dispatcher=AlertDispatcher(engine, alerter),
+        dispatcher=AlertDispatcher(engine, alerter, app=settings.ops_app_name),
         hub=hub,
         active_interval_seconds=settings.ops_bridge_active_interval_seconds,
         idle_interval_seconds=settings.ops_bridge_idle_interval_seconds,

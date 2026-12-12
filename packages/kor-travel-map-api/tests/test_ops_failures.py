@@ -268,3 +268,36 @@ def test_parse_catalog_scopes_locations_and_flags_override() -> None:
     assert snapshot.sensors["x"]["flags"]["override"] is False
     assert list(snapshot.locations) == [LOCATION]
     assert snapshot.locations[LOCATION]["error_code"] == "ImportError"
+
+
+def test_shared_ops_env_names_and_blank_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    """공용 env(``KT_OPS_*``, Manager ``ops_console``)를 읽고 빈 값은 미설정(경보 꺼짐)이다."""
+    from pydantic import ValidationError
+
+    from kortravelmap.api.settings import ApiSettings
+
+    monkeypatch.setenv("KT_OPS_TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setenv("KT_OPS_TELEGRAM_CHAT_ID", "")
+    monkeypatch.setenv("KT_OPS_APP", "")
+    blank = ApiSettings()
+    assert blank.ops_alert_telegram_bot_token is None
+    assert blank.ops_alert_telegram_chat_id is None
+    assert blank.ops_app_name == "map"
+    monkeypatch.setenv("KT_OPS_TELEGRAM_BOT_TOKEN", "123456:telegram-bot-token-for-tests-xyz")
+    monkeypatch.setenv("KT_OPS_TELEGRAM_CHAT_ID", "-5132489958")
+    monkeypatch.setenv("KT_OPS_APP", "map")
+    set_ = ApiSettings()
+    assert set_.ops_alert_telegram_chat_id == "-5132489958"
+    assert set_.ops_alert_telegram_bot_token is not None
+    monkeypatch.setenv("KT_OPS_TELEGRAM_CHAT_ID", "8965294880")  # bot 자신의 id(양수)
+    with pytest.raises(ValidationError):
+        ApiSettings()
+
+
+def test_alert_message_uses_configured_app_name() -> None:
+    message = alert_message(
+        {"signature": "v1:abc", "kind": "v1", "job_key": "l:j", "components": {},
+         "count_total": 1},
+        app="map",
+    )
+    assert message.splitlines()[0] == "[map] j v1:abc"

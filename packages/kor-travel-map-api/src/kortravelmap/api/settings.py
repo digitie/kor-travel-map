@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -74,7 +75,7 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
     (
         "ops alert telegram bot token",
         "ops_alert_telegram_bot_token",
-        "KOR_TRAVEL_MAP_OPS_ALERT_TELEGRAM_BOT_TOKEN",
+        "KT_OPS_TELEGRAM_BOT_TOKEN",
         "ops:alert-telegram",
     ),
 )
@@ -813,6 +814,21 @@ class ApiSettings(BaseSettings):
             )
         return value
 
+    @field_validator(
+        "ops_alert_telegram_bot_token", "ops_alert_telegram_chat_id", "ops_app_name",
+        mode="before",
+    )
+    @classmethod
+    def _blank_ops_console_env_is_unset(cls, value: object, info: ValidationInfo) -> object:
+        """Manager ``ops_console`` 블록의 ``${KT_OPS_…:-}``가 넣는 빈 값은 미설정이다.
+
+        비밀이 없는 배포는 경보가 꺼질 뿐(``disabled``) 기동은 막지 않는다. 앱 이름은 기본값.
+        """
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if isinstance(raw, str) and raw.strip() == "":
+            return "map" if info.field_name == "ops_app_name" else None
+        return value
+
     @field_validator("dagster_internal_graphql_url", mode="before")
     @classmethod
     def _blank_internal_graphql_url_is_unset(cls, value: object) -> object:
@@ -1205,10 +1221,7 @@ class ApiSettings(BaseSettings):
     )
     ops_alert_telegram_bot_token: SecretStr | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "KOR_TRAVEL_MAP_OPS_ALERT_TELEGRAM_BOT_TOKEN",
-            "KOR_TRAVEL_MAP_API_OPS_ALERT_TELEGRAM_BOT_TOKEN",
-        ),
+        validation_alias=AliasChoices("KT_OPS_TELEGRAM_BOT_TOKEN"),
         description=(
             "실패 서명 경보를 보내는 **공용 운영 Telegram bot** token(설계 §8, 소유자 결정 "
             "Q4 — 다섯 앱이 같은 bot·같은 운영 그룹을 쓰고 값은 각 앱 배포가 보관한다). chat "
@@ -1217,14 +1230,20 @@ class ApiSettings(BaseSettings):
     )
     ops_alert_telegram_chat_id: str | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "KOR_TRAVEL_MAP_OPS_ALERT_TELEGRAM_CHAT_ID",
-            "KOR_TRAVEL_MAP_API_OPS_ALERT_TELEGRAM_CHAT_ID",
-        ),
+        validation_alias=AliasChoices("KT_OPS_TELEGRAM_CHAT_ID"),
         pattern=r"^-[0-9]{1,20}$",
         description=(
             "경보를 받는 운영 **그룹** chat id(음수). bot 자신의 id(양수)를 넣으면 Telegram이 "
             "403을 준다 — 그래서 음수만 받는다."
+        ),
+    )
+    ops_app_name: str = Field(
+        default="map",
+        validation_alias=AliasChoices("KT_OPS_APP"),
+        pattern=r"^[a-z][a-z0-9_-]{0,31}$",
+        description=(
+            "공용 운영 env(Manager ``ops_console`` 블록이 주입) — 경보 첫 줄 ``[<app>]``의 앱 "
+            "이름. env ``KT_OPS_APP``, 기본 ``map``."
         ),
     )
     ops_launchable_jobs: list[str] = Field(

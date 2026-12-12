@@ -16,4 +16,6 @@
   `application_name = dagster-run:<id8>`·`bind_call_context(run_id, step_key)`, 보존 op `purge_ops_console_records`(90일·서명 180일).
 - OpenAPI: common `PageMeta`와 Map `PageMeta` 이름 충돌로 user spec component가 긴 이름으로 바뀌던 것을 막는 `_stabilize_component_names`
   (Map 모델은 짧은 이름, common 모델은 `Ops` 접두).
+- 경보 env는 Manager `ops_console` 공용 이름(`KT_OPS_TELEGRAM_BOT_TOKEN`·`KT_OPS_TELEGRAM_CHAT_ID`·`KT_OPS_APP`)을 읽는다(빈 값 = 꺼짐).
+  run filter 조회(`KtOpsRunsUpdatedSince`·`KtOpsRunsByTag`)에는 서버가 `.dagster/repository` tag를 주입한다(§4.10 scope).
 - 다음: 리뷰 2인 → PR1 머지 뒤 main으로 retarget → 조정자 rot 배포(PR 본문 배포 노트). PR3 실행 상세·실패 알림 화면이 `allowed_actions`를 쓴다.

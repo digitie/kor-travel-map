@@ -38,15 +38,23 @@ from kortravelcommon.dagster_ops import GraphQL
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 
+from kortravelmap.api.dagster_graphql import REPOSITORY_RUN_TAG_KEY
+
 __all__ = [
     "IDEMPOTENT_REQUEST_TAG",
     "MAP_OPERATIONS",
+    "RUN_FILTER_OPERATIONS",
     "FailureObservation",
     "MapDagsterGraphQL",
     "RunObservation",
 ]
 
 logger = logging.getLogger("kortravelmap.api.ops_dagster")
+
+#: ``runsOrError(filter:)``를 보내는 operation — ``_inject_run_scope``가 좁힌다.
+RUN_FILTER_OPERATIONS: Final[frozenset[str]] = frozenset(
+    {"KtOpsRunsUpdatedSince", "KtOpsRunsByTag"}
+)
 
 #: ``launchIdempotentRun`` 미지원 webserver에서 같은 요청 식별자를 찾는 run tag.
 IDEMPOTENT_REQUEST_TAG: Final[str] = "kortravel/idempotent-request"
@@ -409,12 +417,33 @@ class MapDagsterGraphQL:
         document = MAP_OPERATIONS.get(operation)
         if document is None:
             raise ValueError(f"등록되지 않은 operation: {operation}")
+        variables = self._inject_run_scope(operation, variables)
         payload = await self._post(document, variables, operation)
         data = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(data, dict) or payload.get("errors"):
             raise DagsterUnavailable("GRAPHQL_ERROR")
         self._observe(operation, variables, data)
         return data
+
+    def _inject_run_scope(
+        self, operation: str, variables: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        """run filter 조회에 이 코드 위치의 repository tag를 서버가 주입한다(설계 §4.10 scope).
+
+        common 브리지는 ``dagster/code_location`` tag로만 좁히고 응답의 ``repositoryOrigin``으로
+        다시 거른다. Map은 다른 run 조회와 같은 hidden tag(``.dagster/repository``,
+        ``DagsterUrls.runs_filter``)도 AND로 더해 공유 webserver가 다른 프로젝트 run을 아예
+        돌려주지 않게 한다.
+        """
+        if operation not in RUN_FILTER_OPERATIONS:
+            return variables
+        filt = dict(variables.get("filter") or {})
+        tag = {"key": REPOSITORY_RUN_TAG_KEY, "value": f"{self.repository}@{self.location}"}
+        tags = [t for t in filt.get("tags") or [] if isinstance(t, dict)]
+        if tag not in tags:
+            tags.append(tag)
+        filt["tags"] = tags
+        return {**variables, "filter": filt}
 
     # common ``execute_run_action``용 (문서, 변수) → payload -------------------
     def run_action_graphql(self) -> GraphQL:
