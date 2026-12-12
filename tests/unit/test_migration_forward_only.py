@@ -71,6 +71,7 @@ FORWARD_ONLY_REVISIONS = (
     "472_dedup_proximity_rule",
     "473_theme_attach_watermark",
     "474_hot_provider_writes",
+    "475_ops_event_ledger",
 )
 
 

@@ -8,7 +8,7 @@ import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     AliasChoices,
@@ -19,7 +19,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 __all__ = [
     "ApiSettings",
@@ -63,6 +63,12 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
     ("metrics token", "metrics_token", "KOR_TRAVEL_MAP_API_METRICS_TOKEN", "metrics"),
     ("public API key", "vworld_api_key", "KOR_TRAVEL_MAP_API_VWORLD_API_KEY", "vworld"),
     ("cursor signing secret", "cursor_signing_secret", _CURSOR_SIGNING_SECRET_NAME, "cursor:sign"),
+    (
+        "ops live ticket secret",
+        "ops_live_ticket_secret",
+        "KT_OPS_LIVE_TICKET_SECRET",
+        "ops:live-ticket",
+    ),
 )
 _INBOUND_DIGEST_CREDENTIALS: tuple[tuple[str, str, str], ...] = (
     (
@@ -237,6 +243,30 @@ def _deployable_secret_shape(raw: str) -> bool:
     """
 
     return raw == raw.strip() and len(raw) >= 32
+
+
+#: 자리표시 비밀로 흔한 낱말 — admin BFF(`src/lib/ops-live-ticket.ts`)와 같은 목록이다.
+_OPS_LIVE_SECRET_PLACEHOLDERS = (
+    "changeme",
+    "change_me",
+    "change-me",
+    "placeholder",
+    "example",
+    "dummy",
+)
+
+
+def ops_live_ticket_secret_is_usable(raw: str) -> bool:
+    """운영 WS ticket 비밀의 형태 — 32바이트 이상, 앞뒤 공백 없음, 자리표시·반복 문자가 아니다.
+
+    admin BFF 발급기와 같은 규칙이다(둘 중 하나만 받아들이면 ticket이 모두 4401이 된다).
+    """
+    if raw != raw.strip() or len(raw.encode("utf-8")) < 32:
+        return False
+    lowered = raw.lower()
+    if any(word in lowered for word in _OPS_LIVE_SECRET_PLACEHOLDERS):
+        return False
+    return len(set(raw)) >= 8
 
 
 def _optional_secret_text(value: object, *, setting_name: str) -> str | None:
@@ -1135,6 +1165,39 @@ class ApiSettings(BaseSettings):
         le=1.0,
         description="lease loser의 DB-only current attempt 재조회 간격(초).",
     )
+    ops_live_ticket_secret: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("KT_OPS_LIVE_TICKET_SECRET", "ops_live_ticket_secret"),
+        description=(
+            "``WS /v1/ops/live`` 1회용 ticket(``kt1.``, kor-travel-common ``ops.ticket``) HMAC "
+            "검증 키. admin BFF(발급)와 API(검증)가 **같은 값**을 공유한다 — env 정본은 Manager가 "
+            "앱마다 두 컨테이너에 주입하는 ``KT_OPS_LIVE_TICKET_SECRET``. 앞뒤 공백 없는 32자 "
+            "이상, 다른 inbound 자격 증명과 달라야 한다. 미설정이면 프로세스 난수 키를 써서 "
+            "모든 ticket이 4401로 거절된다(fail-closed)."
+        ),
+    )
+    ops_live_allowed_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://127.0.0.1:12705", "http://localhost:12705"],
+        validation_alias=AliasChoices("KT_OPS_LIVE_ALLOWED_ORIGINS", "ops_live_allowed_origins"),
+        description=(
+            "``WS /v1/ops/live``가 받는 브라우저 ``Origin``(admin UI origin) 허용 목록. 밖의 "
+            "연결은 accept 전에 HTTP 403으로 거절한다(CSWSH 방지, 설계 §5.2). env 정본은 "
+            "Manager가 registry ``ops_console``에서 파생해 다섯 앱 API에 주입하는 "
+            "``KT_OPS_LIVE_ALLOWED_ORIGINS``(공백·쉼표로 여럿, 끝 ``/``는 무시). 값이 비어 "
+            "있으면 모든 WS를 거절한다(fail-closed). "
+            "env가 없을 때만 개발 기본값(loopback admin UI)을 쓴다."
+        ),
+    )
+
+    @field_validator("ops_live_allowed_origins", mode="before")
+    @classmethod
+    def _split_ops_live_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = [part for part in value.replace(",", " ").split() if part]
+        if isinstance(value, list | tuple):
+            return [str(item).strip().rstrip("/") for item in value if str(item).strip()]
+        return value
+
     ops_live_accept_close_settle_seconds: float = Field(
         default=0.25,
         ge=0.0,
@@ -1243,6 +1306,22 @@ class ApiSettings(BaseSettings):
         # 우회 객체(model_copy/model_construct)도 같은 단일 목록으로 전용성을 다시 본다.
         # 형태 문제는 cursor 검사와 같은 문구가 나올 수 있어 순서를 지키며 한 번만 남긴다.
         problems.extend(inbound_credential_problems(self))
+        # ops live ticket 비밀은 없으면 WS가 전부 4401로 닫힌다(fail-closed) — production
+        # 필수로 두지 않는다. 설정했다면 common 검증기가 요구하는 형태(32바이트 이상)여야
+        # 한다 — 짧은 키는 연결마다 검증기 ValueError(→ 1013)가 되어 원인이 숨는다.
+        try:
+            live_secret = _optional_secret_text(
+                self.ops_live_ticket_secret,
+                setting_name="KT_OPS_LIVE_TICKET_SECRET",
+            )
+        except ValueError as exc:
+            problems.append(str(exc))
+        else:
+            if live_secret is not None and not ops_live_ticket_secret_is_usable(live_secret):
+                problems.append(
+                    "KT_OPS_LIVE_TICKET_SECRET must be at least 32 bytes without surrounding "
+                    "whitespace and must not be a placeholder when set"
+                )
         problems = list(dict.fromkeys(problems))
 
         if not self.is_production:

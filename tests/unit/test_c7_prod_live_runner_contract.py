@@ -204,12 +204,13 @@ def test_route_handlers_have_settlement_barriers() -> None:
     read_auth = _read(LIVE_DIR / "ops-c7-read-auth.live.spec.ts")
     schedule = _read(LIVE_DIR / "ops-c7-schedule-write.live.spec.ts")
 
-    # 두 복구-leg 핸들러(expired-recovery·healthy-rotation)의 재연결 leg는 route.fetch()
-    # passthrough(Playwright가 Sec-Fetch-Site 미전달 -> BFF 403) 대신 route.continue()로
-    # 실제 브라우저 요청을 그대로 전달한다(#809). settlement barrier(waitForSettlement ->
-    # unroute)는 그대로 유지되므로 각 핸들러가 unroute 전에 정착하는지 검증한다.
+    # 복구-leg 핸들러(expired-recovery)의 재연결 leg는 route.fetch() passthrough(Playwright가
+    # Sec-Fetch-Site 미전달 -> BFF 403) 대신 route.continue()로 실제 브라우저 요청을 그대로
+    # 전달한다(#809). settlement barrier(waitForSettlement -> unroute)가 unroute 전에 정착하는지
+    # 검증한다. healthy-rotation 핸들러는 15분 lease(common ops live)로 바뀌며 퇴역했다.
+    assert live_browser.count("await route.continue()") == 1
     cursor = 0
-    for _ in range(2):
+    for _ in range(1):
         route_action = live_browser.index("await route.continue()", cursor)
         settled = live_browser.index("await waitForSettlement()", route_action)
         unroute = live_browser.index("await page.unroute", settled)

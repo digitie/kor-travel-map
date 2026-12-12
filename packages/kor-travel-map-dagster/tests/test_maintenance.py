@@ -44,6 +44,29 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 
+@pytest.fixture(autouse=True)
+def ledger_purge_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, int]]:
+    """hourly job의 원장 보존 삭제는 DB를 연다 — 단위 시험은 호출만 기록한다."""
+    calls: list[dict[str, int]] = []
+
+    async def _purge(*, hours: int, budget_seconds: int) -> tuple[int, int]:
+        calls.append({"hours": hours, "budget_seconds": budget_seconds})
+        return 4242, 17
+
+    monkeypatch.setattr(maintenance_mod, "_purge_ops_event_ledger", _purge)
+    return calls
+
+
+def test_purge_ops_event_ledger_op_uses_24h_default_and_reports(
+    ledger_purge_calls: list[dict[str, int]],
+) -> None:
+    context = build_op_context(op_config={})
+    result = asyncio.run(maintenance_mod.purge_ops_event_ledger_op(context))
+    assert result == {"purged_through": 4242, "deleted": 17, "retention_hours": 24}
+    assert ledger_purge_calls == [{"hours": 24, "budget_seconds": 600}]
+
+
+
 class _Client:
     def __init__(self) -> None:
         self.pairs: list[tuple[DedupRefreshScope, DedupRefreshScope, bool]] = []

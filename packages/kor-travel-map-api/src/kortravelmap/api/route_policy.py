@@ -13,9 +13,10 @@
   배선≠정책 gap은 ``KNOWN_WIRING_EXCEPTIONS`` ledger에 소유 task와 함께
   명시하며, 해당 task가 gap을 닫으면 stale entry가 CI에서 실패해 ledger가
   줄어들도록 강제한다.
-- WebSocket ``/v1/ops/live``는 #725의 HMAC ticket dependency
-  (``authenticate_ops_live_websocket``)를 enforcing dependency로 기록한다 —
-  인증을 중복 구현하지 않는다 (ADR-066 결정 4·ADR-064 유지).
+- WebSocket ``/v1/ops/live``는 kor-travel-common ``ops.live`` hub가 accept 전에 ``Origin``
+  허용 목록과 1회용 ticket(``kt1.``)을 직접 검증한다(router 의존성이 없다). 그래서 그
+  endpoint가 common 모듈의 것일 때만 ``kortravelcommon_ops_live_ticket``을 enforcement로
+  기록한다(common ADR-022, 인증을 중복 구현하지 않는다).
 
 FastAPI 버전 견고성
 -------------------
@@ -53,7 +54,6 @@ from kortravelmap.api.auth import (
     require_public_api_key,
     require_service_token,
 )
-from kortravelmap.api.ops_live_auth import authenticate_ops_live_websocket
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -108,16 +108,19 @@ _ENFORCEMENT_BY_CALLABLE: dict[Callable[..., Any], str] = {
     require_ops_operator: "require_ops_operator",
     require_ops_fixture_principal: "require_ops_fixture_principal",
     require_metrics_token: "require_metrics_token",
-    # #725 ops-live HMAC ticket — WebSocket의 enforcing dependency (재사용).
-    authenticate_ops_live_websocket: "authenticate_ops_live_websocket",
 }
+
+#: common ``ops.live`` hub의 accept 전 검증(Origin 허용 목록 → ticket 서명·aud·exp·origin → nonce
+#: 1회 사용 → scope). endpoint 모듈로만 식별한다 — Map이 만든 WS가 이 이름을 얻을 길은 없다.
+_COMMON_LIVE_MODULE = "kortravelcommon.ops.live"
+_COMMON_LIVE_TICKET_ENFORCEMENT = "kortravelcommon_ops_live_ticket"
 
 _OPERATOR_ENFORCEMENTS = frozenset(
     {
         "require_admin_manual_feature_create",
         "require_admin_frontend",
         "require_ops_operator",
-        "authenticate_ops_live_websocket",
+        _COMMON_LIVE_TICKET_ENFORCEMENT,
     }
 )
 
@@ -372,8 +375,10 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/ops/cache-target-event-dead-letters": RoutePolicy.OPERATOR,
     "/v1/ops/cache-target-event-dead-letters/{event_id}": RoutePolicy.OPERATOR,
     "/v1/ops/cache-target-operations/{operation_id}": RoutePolicy.OPERATOR,
-    # -- operator — ops-live WebSocket (#725 HMAC ticket 재사용, ADR-064).
+    # -- operator — 공용 운영 실시간 채널(kor-travel-common ops.live, ADR-022).
     "/v1/ops/live": RoutePolicy.OPERATOR,
+    "/v1/ops/live/events": RoutePolicy.OPERATOR,
+    "/v1/ops/capabilities": RoutePolicy.OPERATOR,
     # -- operator — 존치 ops 관측 read(BFF 또는 ops:read principal).
     "/v1/ops/metrics": RoutePolicy.OPERATOR,
     "/v1/ops/system-logs": RoutePolicy.OPERATOR,
@@ -422,6 +427,19 @@ def _observed_enforcement(dependant: Any) -> tuple[str, ...]:
             observed.add(_ENFORCEMENT_BY_CALLABLE[call])
         stack.extend(getattr(dependency, "dependencies", []) or [])
     return tuple(sorted(observed))
+
+
+def _inline_enforcement(entry: Any, *, is_websocket: bool) -> tuple[str, ...]:
+    """router 의존성 없이 endpoint 안에서 인증하는 route — common ops live WS 하나뿐이다."""
+
+    if not is_websocket:
+        return ()
+    resolved = getattr(entry, "starlette_route", None) or entry
+    original = getattr(entry, "original_route", entry)
+    endpoint = getattr(resolved, "endpoint", None) or getattr(original, "endpoint", None)
+    if getattr(endpoint, "__module__", None) == _COMMON_LIVE_MODULE:
+        return (_COMMON_LIVE_TICKET_ENFORCEMENT,)
+    return ()
 
 
 def _resolve_route(
@@ -500,7 +518,8 @@ def build_route_policy_matrix(app: FastAPI) -> tuple[RoutePolicyMatrixRow, ...]:
                 is_websocket=is_websocket,
                 include_in_schema=include_in_schema,
                 policy=policy,
-                observed_enforcement=_observed_enforcement(dependant),
+                observed_enforcement=_observed_enforcement(dependant)
+                + _inline_enforcement(entry, is_websocket=is_websocket),
             )
         )
     if unclassified:

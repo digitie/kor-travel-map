@@ -14,9 +14,10 @@ from kortravelmap.infra.poi_cache_target_repo import (
     PoiCacheTargetFeatureLinkCandidate,
     PoiCacheTargetPage,
     delete_poi_cache_target,
-    get_dataset_projection_revision,
+    emit_poi_cache_target_live_event,
     list_poi_cache_targets,
     poi_cache_target_entity_tag,
+    read_poi_cache_target_live_receipt,
     sync_poi_cache_target_feature_links,
     upsert_poi_cache_target,
     upsert_poi_cache_target_feature_link,
@@ -363,21 +364,57 @@ async def test_delete_poi_cache_target_recheck_maps_concurrent_recreate_to_412()
 
 
 @pytest.mark.unit
-async def test_get_dataset_projection_revision_applies_pending_bump_before_reading() -> None:
-    """receipt는 이 transaction의 증가를 포함해야 한다(ADR-065) — 458 뒤 증가는 commit 직전이므로
-    읽기 전에 표식을 먼저 적용하고, 읽은 뒤 deferred로 되돌린다."""
-    session = _Session(_Result([]), _Result([], scalar=42), _Result([]))
+async def test_emit_poi_cache_target_live_event_keys_the_write_by_lock_version() -> None:
+    """receipt 원천은 쓰기와 같은 transaction의 원장 이벤트다(ADR-065 개정, alembic 475).
 
-    revision = await get_dataset_projection_revision(cast(Any, session))
+    ``SET CONSTRAINTS``로 무엇을 미리 적용하지 않는다 — 원장 잠금은 commit 직전에만 잡힌다.
+    """
+    from kortravelmap.infra.poi_cache_target_repo import _row_to_target
 
-    assert revision == 42
-    assert session.statements[0] == (
-        "SET CONSTRAINTS ops.trg_ops_live_topic_pending_apply IMMEDIATE"
+    target_id = "11111111-1111-4111-8111-111111111111"
+    row = _row(target_id, at=datetime(2026, 12, 12, tzinfo=UTC))
+    row["lock_version"] = 7
+    session = _Session(_Result([]))
+
+    dedupe_key = await emit_poi_cache_target_live_event(
+        cast(Any, session), _row_to_target(row)
     )
-    assert "FROM ops.ops_live_topic_revisions" in session.statements[1]
-    assert session.statements[2] == (
-        "SET CONSTRAINTS ops.trg_ops_live_topic_pending_apply DEFERRED"
-    )
+
+    assert dedupe_key == f"poi-target:{target_id}:7"
+    assert len(session.statements) == 1
+    assert "ops.emit_event(" in session.statements[0]
+    assert "SET CONSTRAINTS" not in session.statements[0]
+    params = session.params[0]
+    assert params["key"] == target_id
+    assert params["kind"] == "upserted"
+    assert params["dedupe_key"] == dedupe_key
+    assert json.loads(params["data"]) == {
+        "target_id": target_id,
+        "lock_version": 7,
+        "deleted": False,
+    }
+
+
+@pytest.mark.unit
+async def test_read_poi_cache_target_live_receipt_returns_event_seq() -> None:
+    class _CommittingSession(_Session):
+        commits = 0
+
+        async def commit(self) -> None:
+            self.commits += 1
+
+    session = _CommittingSession(_Result([{"seq": "8812735", "ledger_id": "ledger-uuid"}]))
+
+    receipt = await read_poi_cache_target_live_receipt(cast(Any, session), "poi-target:x:1")
+
+    assert receipt.live_seq == "8812735"
+    assert receipt.ledger_id == "ledger-uuid"
+    assert session.params[0] == {"dedupe_key": "poi-target:x:1"}
+    assert session.commits == 1
+
+    missing = _CommittingSession(_Result([{"seq": None, "ledger_id": "ledger-uuid"}]))
+    with pytest.raises(RuntimeError, match="missing"):
+        await read_poi_cache_target_live_receipt(cast(Any, missing), "poi-target:x:2")
 
 
 @pytest.mark.unit

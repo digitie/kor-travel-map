@@ -429,6 +429,12 @@
         "473_theme_attach_watermark"
       ],
       "revision": "474_hot_provider_writes"
+    },
+    {
+      "down_revision": [
+        "474_hot_provider_writes"
+      ],
+      "revision": "475_ops_event_ledger"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

@@ -6,10 +6,6 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from kortravelmap.api.routers.ops_live import (
-    _IMPORT_JOB_EVENTS_LIVE_SQL,
-    _IMPORT_JOBS_LIVE_SQL,
-)
 from sqlalchemy import text
 
 from kortravelmap.infra import ops_repo
@@ -217,28 +213,6 @@ def _assert_bounded_event_audit_plan(
     )
     assert touches <= 64
     assert removed <= 64
-
-
-def _assert_bounded_live_event_plan(plan: Any, *, expected_index: str) -> None:
-    event_nodes = [
-        node
-        for node in _plan_nodes(plan)
-        if node.get("Relation Name") == "import_job_events"
-    ]
-    assert event_nodes
-    assert all(node.get("Node Type") != "Seq Scan" for node in event_nodes)
-    assert any(node.get("Index Name") == expected_index for node in event_nodes)
-    touches = sum(
-        float(node.get("Actual Rows", 0)) * float(node.get("Actual Loops", 0))
-        for node in event_nodes
-    )
-    removed = sum(
-        float(node.get("Rows Removed by Filter", 0))
-        * float(node.get("Actual Loops", 0))
-        for node in event_nodes
-    )
-    assert touches <= 8
-    assert removed <= 8
 
 
 async def test_ops_import_jobs_list_detail_and_cursor(
@@ -781,23 +755,6 @@ async def test_event_audit_filters_use_bounded_natural_plans(
                 plan,
                 expected_index=expected_index,
             )
-
-    live_cases = (
-        (_IMPORT_JOBS_LIVE_SQL, {}, "idx_import_job_events_time"),
-        (
-            _IMPORT_JOB_EVENTS_LIVE_SQL,
-            {"job_id": target_job.job_id},
-            "idx_import_job_events_job_time",
-        ),
-    )
-    for sql, params, expected_index in live_cases:
-        plan = (
-            await migrated_session.execute(
-                text(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {sql}"),
-                params,
-            )
-        ).scalar_one()
-        _assert_bounded_live_event_plan(plan, expected_index=expected_index)
 
 
 async def test_ops_consistency_reports_latest_and_list(

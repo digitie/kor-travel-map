@@ -20,10 +20,18 @@ UNMAPPED_APP_TABLES = frozenset(
         # application root/finalize one-shot의 DB-atomic immutable outbox.
         # ORM entity가 아니며 migration/recovery executable만 exact operation ID로 읽는다.
         ("ops", "application_schema_operation_receipts"),
-        ("ops", "ops_live_ticket_claims"),
-        ("ops", "ops_live_topic_revisions"),
-        # 458: topic 증가 표식. commit 직전 trigger만 읽고 지운다 — ORM entity가 아니다.
-        ("ops", "ops_live_topic_pending"),
+        # 475: common 운영 원장·저장 표(kortravelcommon.ops DDL 생성기). raw SQL 전용이다.
+        ("ops", "ops_event"),
+        ("ops", "ops_event_watermark"),
+        ("ops", "ops_event_pending"),
+        ("ops", "ops_event_txmark"),
+        ("ops", "ops_live_ticket_claim"),
+        ("ops", "ops_bridge_state"),
+        ("ops", "ops_bridge_run"),
+        ("ops", "ops_action"),
+        ("ops", "ops_log"),
+        ("ops", "ops_request_log"),
+        ("ops", "ops_call_log"),
         # 0103이 legacy whole-row freeze replay의 fail-closed preflight 결과를
         # 남기는 감사 전용 표다 — 애플리케이션 코드가 읽지 않으므로 ORM에
         # 매핑하지 않는다. 구조 계약은 0103 통합 테스트가 가진다.

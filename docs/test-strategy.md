@@ -522,8 +522,8 @@ REST request와 exact 비교한다. spec별 redacted JUnit/HTML/JSON은 root-own
 POI target mutation은 PUT 전에 자연키와 intended body를 원자 journal에 먼저 기록하고 응답 뒤
 UUID·strong ETag·version을 보강한다. 모든 DELETE/cleanup은 직전 exact GET ETag를 `If-Match`로
 사용하며 `412`는 concurrent update 증거로 실패 처리한다. create/update/delete 각각은 연결을
-다시 열지 않은 같은 WebSocket에서 mutation 직전 frame cursor 이후의 `update` frame과
-`live_revision >= dataset_projection_revision`을 확인한다. 최종 read-only 검증은 각 자연키의
+다시 열지 않은 같은 WebSocket(common `kt-ops-live.v1`, `x.map.poi_cache_target` 구독)에서 mutation 직전 frame
+cursor 이후에 응답 `meta.live_seq`와 **같은 seq**의 event를 확인한다(ADR-065 receipt 2026-12-12 개정). 최종 read-only 검증은 각 자연키의
 exact RFC7807 `404 application/problem+json`과 owned external-system active list 0을 다시 확인한다.
 
 > **2026-10-01 — KMA lane 퇴역(ADR-104/105).** 아래 단락 중 KMA request·KMA exact pair·KMA journal·
