@@ -787,6 +787,9 @@ _ZERO_UPSTREAM_NAME_CALLS = frozenset(
         "parse_airports",
         # timeout 값을 만들 뿐 요청을 보내지 않는다(ADR-110 결정 3, T-MAP-02).
         "transport_http_timeout",
+        # transport client 생성(호출 로그 단일 생성 지점, 공용 운영 콘솔 PR3) — 요청은
+        # ``_transport_get``만 보낸다.
+        "outbound_async_client",
     }
 )
 #: ``RetryBudget``은 재시도 횟수 장부를 만들 뿐 요청을 보내지 않는다(요청은 ``_transport_get``).
