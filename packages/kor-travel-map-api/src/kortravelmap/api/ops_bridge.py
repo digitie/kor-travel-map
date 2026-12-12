@@ -103,13 +103,29 @@ def _tick(raw: object) -> dict[str, Any] | None:
     }
 
 
-def _instigator(entry: dict[str, Any], state_key: str, *, schedule: bool) -> dict[str, Any]:
+def _instigator(
+    entry: dict[str, Any],
+    state_key: str,
+    *,
+    schedule: bool,
+    location: str,
+    repository: str,
+) -> dict[str, Any]:
+    """``dagster.schedule``·``dagster.sensor`` 이벤트 ``data``(common ``OpsScheduleItem``의 부분).
+
+    조작 상태 범위 ``(repository, code_location, kind, name)``를 함께 싣는다(common dev10 이관 —
+    UI ``opsScheduleScope``가 이것으로 센서·스케줄을 구별하고, 없으면 ``SCOPE_UNKNOWN``으로 막는다).
+    """
     raw_state = entry.get(state_key)
     state: dict[str, Any] = raw_state if isinstance(raw_state, dict) else {}
     status = state.get("status")
     default = entry.get("defaultStatus")
     data: dict[str, Any] = {
         "name": entry.get("name"),
+        "kind": "schedule" if schedule else "sensor",
+        "code_location": location,
+        "repository": repository,
+        "job_key": None,
         "status": status,
         "default_status": default,
         "flags": {"override": status is not None and default is not None and status != default,
@@ -119,7 +135,10 @@ def _instigator(entry: dict[str, Any], state_key: str, *, schedule: bool) -> dic
         "next_tick_at": None,
     }
     if schedule:
-        data["job_name"] = entry.get("pipelineName")
+        job_name = entry.get("pipelineName")
+        data["job_name"] = job_name
+        if isinstance(job_name, str) and job_name:
+            data["job_key"] = f"{location}:{job_name}"
         raw_future = entry.get("futureTicks")
         future: dict[str, Any] = raw_future if isinstance(raw_future, dict) else {}
         raw_results = future.get("results")
@@ -133,7 +152,7 @@ def _instigator(entry: dict[str, Any], state_key: str, *, schedule: bool) -> dic
     return data
 
 
-def parse_catalog(data: dict[str, Any], *, location: str) -> CatalogSnapshot:
+def parse_catalog(data: dict[str, Any], *, location: str, repository: str) -> CatalogSnapshot:
     """``KtOpsCatalogStates`` 응답 → 스냅샷.
 
     location 항목을 **먼저** 읽는다 — 코드 위치 load 오류면 ``repositoryOrError``가 Repository가
@@ -163,11 +182,13 @@ def parse_catalog(data: dict[str, Any], *, location: str) -> CatalogSnapshot:
     for entry in repo.get("schedules") or []:
         if isinstance(entry, dict) and entry.get("name"):
             snapshot.schedules[str(entry["name"])] = _instigator(
-                entry, "scheduleState", schedule=True
+                entry, "scheduleState", schedule=True, location=location, repository=repository
             )
     for entry in repo.get("sensors") or []:
         if isinstance(entry, dict) and entry.get("name"):
-            snapshot.sensors[str(entry["name"])] = _instigator(entry, "sensorState", schedule=False)
+            snapshot.sensors[str(entry["name"])] = _instigator(
+                entry, "sensorState", schedule=False, location=location, repository=repository
+            )
     return snapshot
 
 
@@ -315,7 +336,9 @@ class MapOpsBridge:
             {"repositorySelector": {"repositoryName": self.graphql.repository,
                                     "repositoryLocationName": self.location}},
         )
-        snapshot = parse_catalog(data, location=self.location)
+        snapshot = parse_catalog(
+            data, location=self.location, repository=self.graphql.repository
+        )
         before = (
             self._catalog
             if self._catalog is not None and self._catalog_epoch == self.bridge.epoch

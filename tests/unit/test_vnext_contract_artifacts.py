@@ -109,7 +109,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # schema_changes user·admin 1건씩).
     # 2026-12-12 T-OPS-CONSOLE P1 — admin POI target receipt live_seq(admin만 재고정).
     "openapi-diff-v1.json": (
-        "61ecb530f437b5b1efd0020e9799a1e06721be315164391d68100a9c5dc31249"
+        "3754534e6cf8039fae1623b0096b97b059ca9e9b310231e4a9bedd24a153f108"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -148,7 +148,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # (pending 유지).
     # 2026-12-12 T-OPS-CONSOLE P1 — POI target receipt live_seq로 full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "25a312453b6ff04966f51a333f654bd64b073e6a7e3352c8fe8c016a637626df"
+        "1830f57df3454d292980685ae861457d5947dd8c804d37224e70c8b8f269aaa2"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

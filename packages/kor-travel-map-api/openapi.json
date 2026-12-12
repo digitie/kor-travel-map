@@ -44,136 +44,6 @@
         "title": "AccessibilityNote",
         "type": "object"
       },
-      "ActionOutcome": {
-        "additionalProperties": false,
-        "description": "동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.",
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "action_id": {
-            "title": "Action Id",
-            "type": "string"
-          },
-          "effect": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effect"
-          },
-          "reason_code": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason Code"
-          },
-          "result": {
-            "enum": [
-              "accepted",
-              "unchanged",
-              "blocked",
-              "unknown",
-              "rejected"
-            ],
-            "title": "Result",
-            "type": "string"
-          },
-          "target": {
-            "$ref": "#/components/schemas/ActionTarget"
-          }
-        },
-        "required": [
-          "action_id",
-          "action",
-          "target",
-          "result"
-        ],
-        "title": "ActionOutcome",
-        "type": "object"
-      },
-      "ActionRequest": {
-        "additionalProperties": false,
-        "description": "`POST {ops}/actions` 본문. 멱등 키는 헤더 `Idempotency-Key`(= 응답 `action_id`).",
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "confirm_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confirm Text"
-          },
-          "dry_run": {
-            "default": false,
-            "title": "Dry Run",
-            "type": "boolean"
-          },
-          "params": {
-            "additionalProperties": true,
-            "title": "Params",
-            "type": "object"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "target": {
-            "$ref": "#/components/schemas/ActionTarget"
-          }
-        },
-        "required": [
-          "action",
-          "target"
-        ],
-        "title": "ActionRequest",
-        "type": "object"
-      },
-      "ActionTarget": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id"
-        ],
-        "title": "ActionTarget",
-        "type": "object"
-      },
       "AdminAuthEventCreateRequest": {
         "additionalProperties": false,
         "description": "Next.js login/logout API가 남기는 감사 이벤트.",
@@ -15503,40 +15373,6 @@
         "title": "EnrichmentReviewRecord",
         "type": "object"
       },
-      "Envelope_ActionOutcome_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ActionOutcome"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[ActionOutcome]",
-        "type": "object"
-      },
-      "Envelope_OpsActionRecord_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsActionRecord"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsActionRecord]",
-        "type": "object"
-      },
       "FeatureAliasMapChecksumData": {
         "additionalProperties": false,
         "description": "저장소 전체 alias-map checksum.",
@@ -22417,6 +22253,66 @@
         "title": "OfflineUploadWriteResponse",
         "type": "object"
       },
+      "OpsActionOutcome": {
+        "additionalProperties": false,
+        "description": "동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "result": {
+            "enum": [
+              "accepted",
+              "unchanged",
+              "blocked",
+              "unknown",
+              "rejected"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/OpsActionTarget"
+          }
+        },
+        "required": [
+          "action_id",
+          "action",
+          "target",
+          "result"
+        ],
+        "title": "OpsActionOutcome",
+        "type": "object"
+      },
       "OpsActionRecord": {
         "additionalProperties": false,
         "description": "``GET {ops}/actions/{action_id}`` 본문 ``data`` — 저장된 동작과 (unknown이면) 현재 판정.",
@@ -22495,6 +22391,18 @@
             ],
             "title": "Request Id"
           },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "const": "requery",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By"
+          },
           "result": {
             "anyOf": [
               {
@@ -22522,7 +22430,7 @@
             "type": "string"
           },
           "target": {
-            "$ref": "#/components/schemas/ActionTarget"
+            "$ref": "#/components/schemas/OpsActionTarget"
           },
           "tier": {
             "title": "Tier",
@@ -22570,6 +22478,76 @@
           }
         },
         "title": "OpsActionRecoverRequest",
+        "type": "object"
+      },
+      "OpsActionRequest": {
+        "additionalProperties": false,
+        "description": "`POST {ops}/actions` 본문. 멱등 키는 헤더 `Idempotency-Key`(= 응답 `action_id`).",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "confirm_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Text"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "target": {
+            "$ref": "#/components/schemas/OpsActionTarget"
+          }
+        },
+        "required": [
+          "action",
+          "target"
+        ],
+        "title": "OpsActionRequest",
+        "type": "object"
+      },
+      "OpsActionTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "OpsActionTarget",
         "type": "object"
       },
       "OpsConsistencyReportRecord": {
@@ -24234,6 +24212,40 @@
         "title": "OpsDedupFpStatsRecord",
         "type": "object"
       },
+      "OpsEnvelope_OpsActionOutcome_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsActionOutcome"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsActionOutcome]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsActionRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsActionRecord"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsActionRecord]",
+        "type": "object"
+      },
       "OpsHealthCheck": {
         "additionalProperties": false,
         "description": "deep readiness 개별 컴포넌트 점검 결과.",
@@ -24593,7 +24605,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/SourceStatus"
+                  "$ref": "#/components/schemas/OpsSourceStatus"
                 },
                 "type": "array"
               },
@@ -24745,7 +24757,7 @@
         "required": [
           "page_size"
         ],
-        "title": "PageMeta",
+        "title": "OpsPageMeta",
         "type": "object"
       },
       "OpsProblem": {
@@ -24781,7 +24793,7 @@
           },
           "errors": {
             "items": {
-              "$ref": "#/components/schemas/ProblemFieldError"
+              "$ref": "#/components/schemas/OpsProblemFieldError"
             },
             "title": "Errors",
             "type": "array"
@@ -24829,6 +24841,67 @@
           "request_id"
         ],
         "title": "OpsProblem",
+        "type": "object"
+      },
+      "OpsProblemFieldError": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "title": "OpsProblemFieldError",
+        "type": "object"
+      },
+      "OpsSourceStatus": {
+        "additionalProperties": false,
+        "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "checked_at"
+        ],
+        "title": "OpsSourceStatus",
         "type": "object"
       },
       "PageMeta": {
@@ -28920,25 +28993,6 @@
         "title": "ProblemDetailError",
         "type": "object"
       },
-      "ProblemFieldError": {
-        "additionalProperties": false,
-        "properties": {
-          "field": {
-            "title": "Field",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "message"
-        ],
-        "title": "ProblemFieldError",
-        "type": "object"
-      },
       "ProviderDatasetScope": {
         "additionalProperties": false,
         "description": "특정 영속 dataset membership의 직접 갱신 scope.\n\n자연키는 API 경계에 다시 노출하지 않는다. ``provider_dataset_id``와 정규\n``sync_scope``와 ``operation_key``는 이 요청의 immutable member identity다.",
@@ -32199,48 +32253,6 @@
           "radius_km"
         ],
         "title": "SigunguByRadiusScope",
-        "type": "object"
-      },
-      "SourceStatus": {
-        "additionalProperties": false,
-        "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
-        "properties": {
-          "checked_at": {
-            "title": "Checked At",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "status": {
-            "enum": [
-              "ok",
-              "stale",
-              "unavailable"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "status",
-          "checked_at"
-        ],
-        "title": "SourceStatus",
         "type": "object"
       },
       "StateAddress": {
@@ -48031,7 +48043,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ActionRequest"
+                "$ref": "#/components/schemas/OpsActionRequest"
               }
             }
           },
@@ -48042,7 +48054,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -48052,7 +48064,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -48160,7 +48172,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsActionRecord_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionRecord_"
                 }
               }
             },
@@ -48265,7 +48277,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -48275,7 +48287,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },

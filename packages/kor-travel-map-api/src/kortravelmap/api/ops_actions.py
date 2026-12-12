@@ -12,18 +12,27 @@
    ``mismatch``(409 ``IDEMPOTENCY_KEY_MISMATCH``) · ``new``(처리).
 3. 처리기 실행(lease heartbeat 20초) → 결과 5종 → ``ActionStore.complete``(결과 저장 +
    원장 ``action`` 이벤트가 한 transaction). Dagster 응답을 못 받으면 ``unknown``(202)이다.
-4. ``GET {ops}/actions/{id}`` — 같은 actor의 기록. ``unknown``이면 상위를 다시 조회한 현재
-   판정(``observed``)을 함께 준다. ``POST .../recover`` — 역할·tier를 **그 시점에 다시**
-   확인한 뒤 ``reopen_for_recover``로 새 시도를 열어 같은 처리기를 recover 모드로 다시 부른다.
-   Map 동작은 모두 재전송이 안전하다(run 상태 재조회·원본 run당 고정 재실행 키·파생 제출 키·
-   schedule claim fencing). 저장된 ``params``에 가림 표식이 있으면 ``blocked``
-   (``RECOVERY_NEEDS_OPERATOR``).
+4. ``GET {ops}/actions/{id}``("결과 확인") — 같은 actor의 기록. ``unknown``이면 상위를 다시
+   조회해 결과가 정해지면 **다시 실행하지 않고** common ``ActionStore.resolve_unknown``으로
+   확정한다(``resolved_by = requery``, 시도 수 그대로 — 예: 응답을 잃은 취소인데 run이 이미
+   ``CANCELING``). 정해지지 않으면 현재 판정(``observed``)만 준다. ``POST .../recover``도 먼저 같은
+   재조회로 확정을 시도하고, 정해지지 않을 때만 역할·tier를 **그 시점에 다시** 확인한 뒤
+   ``reopen_for_recover``로 새 시도를 열어 같은 처리기를 recover 모드로 다시 부른다. Map 동작은
+   모두 재전송이 안전하다(run 상태 재조회·원본 run당 고정 재실행 키·파생 제출 키·schedule claim
+   fencing). 저장된 ``params``에 가림 표식이 있으면 ``blocked``(``RECOVERY_NEEDS_OPERATOR``).
 
-동작·tier(common ``DEFAULT_ACTION_TIERS``):
+동작·tier(common ``DEFAULT_ACTION_TIERS``). run 동작의 가능 여부는 common
+``dagster_ops.run_allowed_actions``(dev10)가 정본이고 Map은 앱 상태로만 더 거른다
+(:func:`run_action_disabled`):
 
-- ``run.cancel``(2, run, 파괴적) — Dagster ``terminateRun(SAFE_TERMINATE)``.
-- ``run.force_terminate``(3, run, 파괴적) — ``CANCELING``에 머문 run만. 문구 = run_id 앞 8자.
-- ``run.reexecute``(1, run) — common ``execute_run_action``. 원본 run당 재실행 1회(이미 있으면
+- ``run.cancel``(2, run, 파괴적) — 정상 취소, Dagster ``terminateRun(SAFE_TERMINATE)``. 대기·실행
+  중이고 Dagster가 종료를 허락할 때(아니면 ``NOT_TERMINABLE``). Map 파이프라인 run(feature
+  operation·update request tag)은 ``PIPELINE_CANCEL_REQUIRED`` — 정상 취소의 정본은 Map 계층형 취소
+  ``POST /v1/ops/pipeline/executions/{kind}/{id}/cancel``이다.
+- ``run.force_terminate``(3, run, 파괴적) — ``MARK_AS_CANCELED_IMMEDIATELY``. 끝나지 않은 모든
+  run(멈춘 ``CANCELING``·좀비 ``STARTED`` 포함). 문구 = run_id 앞 8자.
+- ``run.reexecute``(1, run) — common ``execute_run_action``. 앱 상태 없는 실패 run만(Map tag
+  :data:`MAP_APP_STATE_TAGS`·선택 실행이면 ``APP_STATE``). 원본 run당 재실행 1회(이미 있으면
   ``unchanged``).
 - ``job.launch``(2, job·schedule) — job은 허용 목록(``KOR_TRAVEL_MAP_API_OPS_LAUNCHABLE_JOBS``)만,
   기본 설정. schedule은 그 schedule의 job을 schedule 설정으로 1회(종전 ``run`` 명령).
@@ -55,6 +64,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
+from kortravelcommon import dagster_ops
 from kortravelcommon.dagster_ops import RunAction, RunControlError, execute_run_action
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
@@ -77,10 +87,10 @@ from kortravelcommon.ops.actions import (
 )
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from kortravelcommon.ops.models import (
-    ActionOutcome,
-    ActionRequest,
-    ActionTarget,
-    AllowedAction,
+    OpsActionOutcome,
+    OpsActionRequest,
+    OpsActionTarget,
+    OpsAllowedAction,
     to_kst_iso,
 )
 from kortravelcommon.ops.redaction import redact_text
@@ -118,9 +128,6 @@ logger = logging.getLogger("kortravelmap.api.ops_actions")
 
 ResultName = Literal["accepted", "unchanged", "blocked", "unknown", "rejected"]
 
-ACTIVE_RUN_STATUSES: Final[frozenset[str]] = frozenset(
-    {"NOT_STARTED", "QUEUED", "STARTING", "STARTED"}
-)
 _HANDLER_TIMEOUT_SECONDS: Final[float] = 150.0
 _LEASE_RENEW_SECONDS: Final[float] = 20.0
 #: 찾기→실행 잠금 대기 상한(초) — 처리기 상한보다 짧다(넘으면 unknown이 아니라 오류 → unknown).
@@ -130,6 +137,8 @@ ACTION_LOCK_NAMESPACE: Final[int] = 1263816001
 MUTE_DEFAULT_HOURS: Final[int] = 24
 MUTE_MAX_HOURS: Final[int] = 168
 MEMO_MAX_CHARS: Final[int] = 500
+#: common 재실행이 대체 run에 다는 원본 run tag(``execute_run_action``).
+OPERATOR_SOURCE_RUN_TAG: Final[str] = "kortravel/operator-source-run"
 
 
 @dataclass(frozen=True)
@@ -198,10 +207,10 @@ def _allowed(
     disabled: str | None,
     *,
     confirm_phrase: str | None = None,
-) -> AllowedAction:
+) -> OpsAllowedAction:
     spec = ACTION_SPECS[action]
     reason = role_problem(spec, principal) or disabled
-    return AllowedAction(
+    return OpsAllowedAction(
         action=action,
         tier=spec.tier,
         disabled_reason=reason,
@@ -210,31 +219,102 @@ def _allowed(
     )
 
 
-def _reexecute_disabled(status: str) -> str | None:
-    if status == "FAILURE":
-        return None
-    if status in ACTIVE_RUN_STATUSES | {"CANCELING"}:
-        return "RUN_NOT_FINISHED"
-    return "RUN_NOT_FAILED"
+#: Map 도메인 기록과 묶인 run의 tag — common ``has_app_state``(설계 §4.9)의 Map 정의다.
+#: 이 tag가 있는 run은 ``ops.import_jobs``(feature operation 추적·실행 scope 선언)·feature update
+#: request·오프라인 업로드·geo release plan 상태에 묶여 있다. common 전체 재실행은 원본 run의 tag를
+#: 옮기지 않으므로(``dagster/code_location``·``kortravel/operator-source-run``만 단다) 재실행 run이
+#: Map 추적과 scope 선언 밖에서 돈다 — 그래서 재실행을 막는다(``APP_STATE``).
+MAP_APP_STATE_TAGS: Final[frozenset[str]] = frozenset(
+    {
+        "kor_travel_map.operation_key",
+        "kor_travel_map.feature_update_request_id",
+        "kor_travel_map.upload_id",
+        "kor_travel_map.geo_release_plan_id",
+    }
+)
+#: 그 가운데 정상 취소의 정본이 Map 파이프라인 계층형 취소(``POST /v1/ops/pipeline/executions/
+#: {import_job|update_request}/{id}/cancel`` — 구성원 전이·cache target 상태·crash resume)인 run.
+#: 이 run의 ``run.cancel``은 ``PIPELINE_CANCEL_REQUIRED``로 막는다. 강제 종료(tier 3)는 그 경로가
+#: 다루지 못하는 좀비·멈춘 취소의 마지막 수단이라 막지 않는다 — run이 ``CANCELED``가 되면 feature
+#: operation reconcile sensor가 import job을 닫는다.
+MAP_PIPELINE_CANCEL_TAGS: Final[frozenset[str]] = frozenset(
+    {"kor_travel_map.operation_key", "kor_travel_map.feature_update_request_id"}
+)
+PIPELINE_CANCEL_REQUIRED: Final[str] = "PIPELINE_CANCEL_REQUIRED"
+#: 정상 종료된 run 상태(정상 취소·강제 종료 모두 더 할 일이 없다).
+_FINISHED_RUN_STATUSES: Final[frozenset[str]] = frozenset({"SUCCESS", "FAILURE", "CANCELED"})
 
 
-def run_allowed_actions(
-    *, run_id: str, status: str, principal: ActionPrincipal
-) -> list[AllowedAction]:
-    """실행 상세(§4.5)의 ``allowed_actions``. 판정은 표시용이며 실행·recover 때 다시 본다."""
+@dataclass(frozen=True)
+class RunFacts:
+    """동작 판정에 쓰는 run 사실(``KtOpsRunForAction`` 한 번의 응답)."""
+
+    run_id: str
+    status: str
+    can_terminate: bool
+    tags: Mapping[str, str]
+    #: common ``supports_full_reexecution`` — 선택 실행·파티션·lineage run은 전체 재실행
+    #: 대상이 아니다.
+    full_reexecution: bool
+
+    @classmethod
+    def from_run(cls, run: Mapping[str, Any]) -> RunFacts:
+        raw_tags = run.get("tags")
+        tags: dict[str, str] = {}
+        for tag in raw_tags if isinstance(raw_tags, list) else []:
+            if isinstance(tag, dict) and isinstance(tag.get("key"), str):
+                tags[str(tag["key"])] = str(tag.get("value") or "")
+        return cls(
+            run_id=str(run.get("runId")),
+            status=str(run.get("status")),
+            can_terminate=run.get("canTerminate") is True,
+            tags=tags,
+            full_reexecution=dagster_ops.supports_full_reexecution(dict(run), tags.keys()),
+        )
+
+    @property
+    def has_app_state(self) -> bool:
+        """common ``execute_run_action``과 같은 판정 — 앱 상태 tag 또는 전체 재실행 불가."""
+        return not MAP_APP_STATE_TAGS.isdisjoint(self.tags) or not self.full_reexecution
+
+    @property
+    def pipeline_cancel_required(self) -> bool:
+        return not MAP_PIPELINE_CANCEL_TAGS.isdisjoint(self.tags)
+
+
+def run_action_disabled(action: str, facts: RunFacts) -> str | None:
+    """run 동작 하나의 비활성 사유(역할 제외).
+
+    common ``dagster_ops.run_allowed_actions``가 정본이고 Map은 파이프라인 run의 정상 취소만 더
+    막는다.
+    """
+    entries = dagster_ops.run_allowed_actions(
+        facts.status,
+        run_id=facts.run_id,
+        can_terminate=facts.can_terminate,
+        has_app_state=facts.has_app_state,
+    )
+    entry = next(e for e in entries if e["action"] == action)
+    reason = entry.get("disabled_reason")
+    if reason is None and action == "run.cancel" and facts.pipeline_cancel_required:
+        return PIPELINE_CANCEL_REQUIRED
+    return None if reason is None else str(reason)
+
+
+def run_allowed_actions(*, facts: RunFacts, principal: ActionPrincipal) -> list[OpsAllowedAction]:
+    """실행 상세(§4.5)의 ``allowed_actions`` — common ``run_allowed_actions``(정상 취소 tier 2·
+    끝나지 않은 run의 강제 종료 tier 3·재실행)를 Map 앱 상태와 역할로 거른다. 판정은 표시용이며
+    실행·recover 때 다시 본다."""
     return [
         _allowed(
-            "run.cancel",
+            name,
             principal,
-            None if status in ACTIVE_RUN_STATUSES else "RUN_NOT_ACTIVE",
-        ),
-        _allowed(
-            "run.force_terminate",
-            principal,
-            None if status == "CANCELING" else "NOT_CANCELING",
-            confirm_phrase=force_terminate_phrase(run_id),
-        ),
-        _allowed("run.reexecute", principal, _reexecute_disabled(status)),
+            run_action_disabled(name, facts),
+            confirm_phrase=(
+                force_terminate_phrase(facts.run_id) if name == "run.force_terminate" else None
+            ),
+        )
+        for name in dagster_ops.OPS_RUN_ACTION_NAMES.values()
     ]
 
 
@@ -244,7 +324,7 @@ def failure_allowed_actions(
     mute_until: datetime | None,
     principal: ActionPrincipal,
     now: datetime | None = None,
-) -> list[AllowedAction]:
+) -> list[OpsAllowedAction]:
     """실패 서명(§4.6)의 ``allowed_actions``."""
     current = now or datetime.now(UTC)
     muted = state == "muted" and mute_until is not None and mute_until > current
@@ -262,7 +342,7 @@ def failure_allowed_actions(
 
 def schedule_allowed_actions(
     *, status: str | None, default_status: str | None, principal: ActionPrincipal
-) -> list[AllowedAction]:
+) -> list[OpsAllowedAction]:
     """스케줄(§4.8a)의 ``allowed_actions``."""
     return [
         _allowed("schedule.start", principal,
@@ -281,7 +361,7 @@ def schedule_allowed_actions(
 
 def sensor_allowed_actions(
     *, status: str | None, principal: ActionPrincipal
-) -> list[AllowedAction]:
+) -> list[OpsAllowedAction]:
     return [
         _allowed("sensor.start", principal, "ALREADY_RUNNING" if status == "RUNNING" else None),
         _allowed("sensor.stop", principal, "ALREADY_STOPPED" if status == "STOPPED" else None),
@@ -290,7 +370,7 @@ def sensor_allowed_actions(
 
 def job_allowed_actions(
     *, job_name: str, settings: ApiSettings, principal: ActionPrincipal
-) -> list[AllowedAction]:
+) -> list[OpsAllowedAction]:
     launchable = job_name in settings.ops_launchable_jobs
     return [_allowed("job.launch", principal, None if launchable else "JOB_NOT_LAUNCHABLE")]
 
@@ -302,6 +382,14 @@ class HandlerResult:
     http_status: int
     effect: dict[str, Any] | None = None
     reason_code: str | None = None
+
+
+@dataclass(frozen=True)
+class Requery:
+    """``unknown`` 동작의 재조회 — 상위의 현재 판정(``observed``)과, 정해졌으면 그 결과."""
+
+    observed: dict[str, Any] | None
+    resolution: HandlerResult | None
 
 
 def _accepted(spec: ActionSpec, effect: dict[str, Any] | None = None) -> HandlerResult:
@@ -342,22 +430,37 @@ class ActionContext:
     )
 
 
-Handler = Callable[[ActionContext, ActionSpec, ActionRequest], Awaitable[HandlerResult]]
+Handler = Callable[[ActionContext, ActionSpec, OpsActionRequest], Awaitable[HandlerResult]]
 
 
-async def _run_cancel(ctx: ActionContext, spec: ActionSpec, req: ActionRequest) -> HandlerResult:
-    run_id = req.target.id
+async def _run_facts(ctx: ActionContext, run_id: str) -> RunFacts | None:
     run = await ctx.graphql.run_for_action(run_id)
-    if run is None:
+    return None if run is None else RunFacts.from_run(run)
+
+
+async def _run_cancel(
+    ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
+) -> HandlerResult:
+    """정상 취소(``SAFE_TERMINATE``)·강제 종료(``MARK_AS_CANCELED_IMMEDIATELY``).
+
+    가능 여부는 common ``run_allowed_actions``와 같은 판정이다(:func:`run_action_disabled`) — 정상
+    취소는 대기·실행 중이고 Dagster가 종료를 허락할 때, 강제 종료는 끝나지 않은 모든 run(멈춘
+    ``CANCELING``·launcher가 거절하는 좀비 ``STARTED`` 포함). 이미 그 상태면 ``unchanged``.
+    """
+    run_id = req.target.id
+    facts = await _run_facts(ctx, run_id)
+    if facts is None:
         return _rejected("RUN_NOT_FOUND", 404)
-    status = str(run.get("status"))
+    status = facts.status
     force = req.action == "run.force_terminate"
     if status == "CANCELED" or (not force and status == "CANCELING"):
         return _unchanged({"run_id": run_id, "status": status})
-    if force and status != "CANCELING":
-        return _blocked("NOT_CANCELING", {"run_id": run_id, "status": status})
-    if not force and status not in ACTIVE_RUN_STATUSES:
-        return _blocked("RUN_NOT_ACTIVE", {"run_id": run_id, "status": status})
+    disabled = run_action_disabled(req.action, facts)
+    if disabled is not None:
+        effect: dict[str, Any] = {"run_id": run_id, "status": status}
+        if disabled == PIPELINE_CANCEL_REQUIRED:
+            effect["cancel_via"] = "pipeline_execution"
+        return _blocked(disabled, effect)
     data = await ctx.graphql.execute(
         "KtOpsTerminateRun",
         {"runId": run_id, "policy": "MARK_AS_CANCELED_IMMEDIATELY" if force else "SAFE_TERMINATE"},
@@ -370,27 +473,28 @@ async def _run_cancel(ctx: ActionContext, spec: ActionSpec, req: ActionRequest) 
     if typename == "RunNotFoundError":
         return _rejected("RUN_NOT_FOUND", 404)
     if typename == "TerminateRunFailure":
-        return _blocked("TERMINATE_REFUSED", {"run_id": run_id})
+        # 정상 취소를 launcher가 거절했다(좀비 run 등) — 강제 종료가 남은 수단이다.
+        return _blocked("NOT_TERMINABLE" if not force else "TERMINATE_REFUSED",
+                        {"run_id": run_id})
     return _blocked("DAGSTER_REFUSED", {"run_id": run_id, "type": str(typename)})
 
 
 async def _run_reexecute(
-    ctx: ActionContext, spec: ActionSpec, req: ActionRequest
+    ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
 ) -> HandlerResult:
     run_id = req.target.id
-    run = await ctx.graphql.run_for_action(run_id)
-    if run is None:
+    facts = await _run_facts(ctx, run_id)
+    if facts is None:
         return _rejected("RUN_NOT_FOUND", 404)
-    status = str(run.get("status"))
-    if status != "FAILURE":
+    disabled = run_action_disabled(req.action, facts)
+    if disabled is not None:
         # allowed_actions의 disabled_reason과 같은 코드(설계 §4.9 — blocked code = disabled_reason).
-        return _blocked(_reexecute_disabled(status) or "RUN_NOT_FAILED",
-                        {"run_id": run_id, "status": status})
+        return _blocked(disabled, {"run_id": run_id, "status": facts.status})
     # 원본 run당 재실행 1회(common 고정 키) — 이미 대체 run이 있으면 다른 action_id여도 unchanged
     # (recover면 그 대체 run이 이 동작의 효과이므로 accepted). 찾기와 실행 사이는 원본 run별
     # advisory 잠금으로 직렬화한다(다른 action_id 둘이 동시에 찾고 둘 다 실행하지 않게).
     async with ctx.launch_lock(f"reexecute:{run_id}"):
-        existing = await ctx.graphql.find_runs_by_tag("kortravel/operator-source-run", run_id)
+        existing = await ctx.graphql.find_runs_by_tag(OPERATOR_SOURCE_RUN_TAG, run_id)
         if existing:
             effect = {"run_id": str(existing[0]["runId"]), "source_run_id": run_id}
             return _accepted(spec, effect) if ctx.recover else _unchanged(effect)
@@ -401,6 +505,7 @@ async def _run_reexecute(
                 action=RunAction.REEXECUTE,
                 location_name=ctx.graphql.location,
                 repository_name=ctx.graphql.repository,
+                app_state_tags=MAP_APP_STATE_TAGS,
             )
         except RunControlError as exc:
             if exc.code == "run_not_found":
@@ -411,7 +516,7 @@ async def _run_reexecute(
     return _accepted(spec, {"run_id": str(new_run), "source_run_id": run_id})
 
 
-async def _job_launch(ctx: ActionContext, spec: ActionSpec, req: ActionRequest) -> HandlerResult:
+async def _job_launch(ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest) -> HandlerResult:
     if req.target.kind == "schedule":
         return await _schedule_command(ctx, spec, req, "run")
     job_name = req.target.id
@@ -447,7 +552,7 @@ async def _job_launch(ctx: ActionContext, spec: ActionSpec, req: ActionRequest) 
 async def _schedule_command(
     ctx: ActionContext,
     spec: ActionSpec,
-    req: ActionRequest,
+    req: OpsActionRequest,
     command: Literal["start", "stop", "reset", "run"],
 ) -> HandlerResult:
     """종전 감사 schedule 서비스(claim fencing·감사 이벤트) 경유. ``command_id`` = ``action_id``."""
@@ -552,14 +657,16 @@ async def _schedule_command(
 
 
 async def _schedule_state(
-    ctx: ActionContext, spec: ActionSpec, req: ActionRequest
+    ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
 ) -> HandlerResult:
     command = req.action.split(".", 1)[1]
     assert command in ("start", "stop", "reset")
     return await _schedule_command(ctx, spec, req, command)  # type: ignore[arg-type]
 
 
-async def _sensor_toggle(ctx: ActionContext, spec: ActionSpec, req: ActionRequest) -> HandlerResult:
+async def _sensor_toggle(
+    ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
+) -> HandlerResult:
     name = req.target.id
     data = await ctx.graphql.execute(
         "KtOpsCatalogStates",
@@ -637,7 +744,7 @@ async def _failure_event(conn: AsyncConnection, signature: str, event_kind: str)
 
 
 async def _failure_action(
-    ctx: ActionContext, spec: ActionSpec, req: ActionRequest
+    ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
 ) -> HandlerResult:
     """ack·mute·unmute — DB만 바꾸고 같은 transaction에서 ``failure.signature``를 낸다."""
     signature = req.target.id
@@ -727,11 +834,11 @@ def _reason_has_text(reason: str | None) -> bool:
 
 
 
-def confirm_phrase_for(spec: ActionSpec, req: ActionRequest) -> str | None:
+def confirm_phrase_for(spec: ActionSpec, req: OpsActionRequest) -> str | None:
     return force_terminate_phrase(req.target.id) if spec.tier == 3 else None
 
 
-def validate_request(spec: ActionSpec, req: ActionRequest) -> str | None:
+def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
     """target·매개변수 판정(저장 전). 거절 코드 또는 ``None``."""
     if req.target.kind not in spec.target_kinds:
         return "TARGET_KIND_INVALID"
@@ -766,7 +873,7 @@ class OpsActionRecord(BaseModel):
 
     action_id: str
     action: str
-    target: ActionTarget
+    target: OpsActionTarget
     tier: int
     state: Literal["in_progress", "done"]
     result: ResultName | None
@@ -777,6 +884,9 @@ class OpsActionRecord(BaseModel):
     request_id: str | None
     created_at: datetime
     updated_at: datetime
+    #: ``requery``면 이 결과는 다시 실행하지 않고 상위를 다시 조회해 확정한 것이다(common
+    #: ``ActionStore.resolve_unknown``). recover로 다시 실행한 결과는 ``None``이다.
+    resolved_by: Literal["requery"] | None = None
     observed: dict[str, Any] | None = None
 
 
@@ -898,7 +1008,7 @@ class OpsActionService:
         self,
         *,
         action_id: str,
-        req: ActionRequest,
+        req: OpsActionRequest,
         result: HandlerResult,
         request_id: str,
         started: float,
@@ -915,7 +1025,7 @@ class OpsActionService:
                 headers=headers,
                 effect=result.effect,
             )
-        outcome = ActionOutcome(
+        outcome = OpsActionOutcome(
             action_id=action_id,
             action=req.action,
             target=req.target,
@@ -933,7 +1043,7 @@ class OpsActionService:
         )
 
     async def _run_handler(
-        self, ctx: ActionContext, spec: ActionSpec, req: ActionRequest, token: str
+        self, ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest, token: str
     ) -> HandlerResult:
         """처리기를 lease heartbeat와 상한 안에서 돌린다. 상위 무응답·예상 밖 예외는 ``unknown``.
 
@@ -995,7 +1105,7 @@ class OpsActionService:
                 await beat
 
     def _precheck(
-        self, principal: ActionPrincipal, req: ActionRequest, *, reason: str | None,
+        self, principal: ActionPrincipal, req: OpsActionRequest, *, reason: str | None,
         confirm_text: str | None,
     ) -> tuple[ActionSpec | None, int, str | None]:
         spec = ACTION_SPECS.get(req.action)
@@ -1024,7 +1134,7 @@ class OpsActionService:
         *,
         principal: ActionPrincipal,
         idempotency_key: str | None,
-        req: ActionRequest,
+        req: OpsActionRequest,
         request_id: str,
         session: AsyncSession | None = None,
     ) -> ActionHttpResult:
@@ -1101,9 +1211,9 @@ class OpsActionService:
             record.effect,
             record.reason_code,
         )
-        req = ActionRequest(
+        req = OpsActionRequest(
             action=record.action,
-            target=ActionTarget(kind=record.target_kind, id=record.target_id),
+            target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
         )
         return self._outcome(action_id=record.action_id, req=req, result=result,
                              request_id=request_id, started=started, headers=REPLAY_HEADERS)
@@ -1111,6 +1221,12 @@ class OpsActionService:
     async def get(
         self, *, principal: ActionPrincipal, action_id: str, request_id: str
     ) -> ActionHttpResult:
+        """같은 actor의 동작 기록 — 화면의 "결과 확인"이다.
+
+        ``unknown``이면 상위를 다시 조회해(:meth:`_requery`) 결과가 정해졌으면 다시 실행하지 않고
+        ``ActionStore.resolve_unknown``으로 확정한다(``resolved_by = requery``). 정해지지 않으면
+        현재 판정(``observed``)만 싣고 ``unknown``으로 둔다 — 그때는 ``recover``가 다시 실행한다.
+        """
         started = time.monotonic()
         try:
             key = parse_idempotency_key(action_id)
@@ -1124,13 +1240,18 @@ class OpsActionService:
         observed = None
         if record.result == "unknown":
             try:
-                observed = await self._observe(record)
+                requery = await self._requery(record)
             except DagsterUnavailable:
                 observed = {"source": "dagster", "status": "unavailable"}
+            else:
+                observed = requery.observed
+                resolved = await self._resolve(record, requery, request_id)
+                if resolved is not None:
+                    record = resolved
         view = OpsActionRecord(
             action_id=record.action_id,
             action=record.action,
-            target=ActionTarget(kind=record.target_kind, id=record.target_id),
+            target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
             tier=record.tier,
             state=record.state,
             result=record.result,
@@ -1141,30 +1262,87 @@ class OpsActionService:
             request_id=record.request_id,
             created_at=record.created_at,
             updated_at=record.updated_at,
+            resolved_by="requery" if record.resolved_by == "requery" else None,
             observed=observed,
         )
         return ActionHttpResult(
             200, {"data": view.model_dump(mode="json"), "meta": _meta(request_id, started)}
         )
 
-    async def _observe(self, record: ActionRecord) -> dict[str, Any] | None:
-        """``unknown`` 동작의 상위 현재 판정(효과가 실제로 났는가)."""
+    async def _requery(self, record: ActionRecord) -> Requery:
+        """``unknown`` 동작의 상위 현재 상태와, 그것으로 결과가 정해지면 그 결과.
+
+        - ``run.cancel``: run이 ``CANCELING``·``CANCELED``면 효과가 났다(accepted 202), 취소되지
+          않고 끝났으면(``SUCCESS``·``FAILURE``) 더 할 수 없다(blocked ``NOT_RUNNING``). 아직
+          대기·실행 중이면 정해지지 않는다(recover가 다시 보낸다).
+        - ``run.force_terminate``: ``CANCELED``면 accepted 200, 취소되지 않고 끝났으면 blocked
+          ``NOT_RUNNING``, 아직 끝나지 않았으면(``CANCELING`` 포함) 정해지지 않는다.
+        - ``run.reexecute``: 원본 run의 대체 run(``kortravel/operator-source-run``)이 있으면
+          accepted.
+        - ``job.launch``(job): 이 동작 tag(``kortravel/action_id``·``kortravel/actor``)의 run이
+          있으면 accepted.
+        - 그 밖(schedule·sensor·failure): 재조회로 정하지 않는다 — schedule은 claim 표가, 나머지는
+          다시 보내도 안전한 처리기가 recover에서 정한다.
+        """
+        spec = ACTION_SPECS.get(record.action)
         if record.action in ("run.cancel", "run.force_terminate"):
             run = await self.graphql.run_for_action(record.target_id)
-            return {"run_id": record.target_id, "status": None if run is None else
-            run.get("status")}
-        if record.action == "run.reexecute":
-            runs = await self.graphql.find_runs_by_tag(
-                "kortravel/operator-source-run", record.target_id
+            status = None if run is None else str(run.get("status"))
+            observed: dict[str, Any] = {"run_id": record.target_id, "status": status}
+            effect = {"run_id": record.target_id, "status": status}
+            canceled = (
+                {"CANCELING", "CANCELED"} if record.action == "run.cancel" else {"CANCELED"}
             )
-            return {"run_id": str(runs[0]["runId"]) if runs else None}
+            if status in canceled and spec is not None:
+                return Requery(observed, _accepted(spec, effect))
+            if status in _FINISHED_RUN_STATUSES:
+                return Requery(observed, _blocked("NOT_RUNNING", effect))
+            return Requery(observed, None)
+        if record.action == "run.reexecute":
+            runs = await self.graphql.find_runs_by_tag(OPERATOR_SOURCE_RUN_TAG, record.target_id)
+            new_run = str(runs[0]["runId"]) if runs else None
+            if new_run is not None and spec is not None:
+                return Requery(
+                    {"run_id": new_run},
+                    _accepted(spec, {"run_id": new_run, "source_run_id": record.target_id}),
+                )
+            return Requery({"run_id": None}, None)
         if record.action == "job.launch" and record.target_kind == "job":
             # action_id는 actor 안에서만 유일하다 — actor tag도 함께 맞춘다.
             runs = await self.graphql.find_runs_by_tags(
                 {"kortravel/action_id": record.action_id, "kortravel/actor": record.actor}
             )
-            return {"run_id": str(runs[0]["runId"]) if runs else None}
-        return None
+            launched = str(runs[0]["runId"]) if runs else None
+            if launched is not None and spec is not None:
+                return Requery(
+                    {"run_id": launched},
+                    _accepted(spec, {"run_id": launched, "job_name": record.target_id}),
+                )
+            return Requery({"run_id": None}, None)
+        return Requery(None, None)
+
+    async def _resolve(
+        self, record: ActionRecord, requery: Requery, request_id: str
+    ) -> ActionRecord | None:
+        """재조회로 정해진 결과를 ``unknown`` 확정으로 남긴다(다시 실행하지 않는다).
+
+        다른 요청이 먼저 확정했거나 recover가 새 시도를 열었으면(``None``) 그 기록이 정본이다.
+        """
+        decided = requery.resolution
+        if decided is None:
+            return None
+        resolved = await self.store.resolve_unknown(
+            record.actor,
+            record.action_id,
+            result=decided.result,
+            http_status=decided.http_status,
+            effect=decided.effect,
+            reason_code=decided.reason_code,
+            request_id=request_id,
+        )
+        if resolved is None:
+            return await self.store.get(record.actor, record.action_id)
+        return resolved
 
     async def recover(
         self,
@@ -1174,6 +1352,9 @@ class OpsActionService:
         request_id: str,
         confirm_text: str | None,
     ) -> ActionHttpResult:
+        """``unknown`` 동작 확정. 먼저 상위를 다시 조회해 결과가 정해지면 다시 실행하지 않고
+        ``resolve_unknown``으로 확정한다. 정해지지 않을 때만(다시 보내야 효과를 알 수 있다) 역할·
+        tier를 그 시점에 다시 본 뒤 ``reopen_for_recover``로 새 시도를 열어 처리기를 다시 부른다."""
         started = time.monotonic()
         try:
             key = parse_idempotency_key(action_id)
@@ -1188,14 +1369,37 @@ class OpsActionService:
             return _problem(result=None, code="ACTION_NOT_UNKNOWN", status=409,
                             request_id=request_id, action_id=key,
                             title="결과를 모르는 동작만 복구할 수 있습니다.")
-        req = ActionRequest(
+        req = OpsActionRequest(
             action=record.action,
-            target=ActionTarget(kind=record.target_kind, id=record.target_id),
+            target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
             reason=record.reason,
             confirm_text=confirm_text,
             params=record.params,
             dry_run=record.dry_run,
         )
+        try:
+            requery: Requery | None = await self._requery(record)
+        except DagsterUnavailable:
+            requery = None  # 재조회도 못 하면 다시 보내 본다(처리기가 같은 판정으로 unknown을 낸다)
+        if requery is not None and requery.resolution is not None:
+            resolved = await self._resolve(record, requery, request_id)
+            if resolved is not None and resolved.state == "in_progress":
+                return _problem(result=None, code=IDEMPOTENCY_IN_PROGRESS, status=409,
+                                request_id=request_id, action_id=key,
+                                title="같은 동작을 처리하는 중입니다.")
+            if resolved is not None and resolved.result not in (None, "unknown"):
+                return self._outcome(
+                    action_id=key,
+                    req=req,
+                    result=HandlerResult(
+                        resolved.result,  # type: ignore[arg-type]
+                        resolved.http_status or result_http_status(resolved.result),
+                        resolved.effect,
+                        resolved.reason_code,
+                    ),
+                    request_id=request_id,
+                    started=started,
+                )
         # 역할·tier를 그 시점에 다시 본다(설계 §4.9 — recover는 쓰기를 다시 할 수 있다).
         spec, status, code = self._precheck(
             principal, req, reason=record.reason, confirm_text=confirm_text

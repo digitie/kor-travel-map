@@ -37,7 +37,7 @@ from kortravelcommon.ops.live import (
     app_topic,
     build_live_router,
 )
-from kortravelcommon.ops.models import Capabilities, Envelope, OpsMeta
+from kortravelcommon.ops.models import OpsCapabilities, OpsEnvelope, OpsMeta
 
 from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
 from kortravelmap.api.ops_actions import ACTION_SPECS
@@ -179,7 +179,7 @@ def build_ops_live_router(hub: LiveHub) -> APIRouter:
 
     @router.get(
         "/capabilities",
-        response_model=Envelope[Capabilities],
+        response_model=OpsEnvelope[OpsCapabilities],
         tags=["ops-live"],
         summary="운영 콘솔 capabilities(구독 가능한 topic과 현재 live_cursor)",
     )
@@ -187,7 +187,7 @@ def build_ops_live_router(hub: LiveHub) -> APIRouter:
         request: Request,
         response: Response,
         principal: Annotated[Principal, Depends(ops_live_principal)],
-    ) -> Envelope[Capabilities]:
+    ) -> OpsEnvelope[OpsCapabilities]:
         """공용 계약 ``GET {ops}/capabilities``(설계 §13.1-3).
 
         ``meta.live_cursor``·``meta.ledger_id``는 같은 DB snapshot에서 읽는다. 무효화로만
@@ -202,8 +202,8 @@ def build_ops_live_router(hub: LiveHub) -> APIRouter:
                 _purged, ledger_id = await read_watermark(conn, LEDGER_SCHEMA)
                 cursor = await read_live_cursor(conn, LEDGER_SCHEMA)
         response.headers["Cache-Control"] = "no-store"
-        return Envelope[Capabilities](
-            data=Capabilities(
+        return OpsEnvelope[OpsCapabilities](
+            data=OpsCapabilities(
                 capabilities=["live"],
                 topics=_topics_for(principal, hub.topics.values()),
                 # 운영 동작 ``POST {ops}/actions``(PR2) — 서비스 토큰은 동작을 하지 못한다.

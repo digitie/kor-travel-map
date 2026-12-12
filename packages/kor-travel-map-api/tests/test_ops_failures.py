@@ -260,9 +260,20 @@ def test_parse_catalog_scopes_locations_and_flags_override() -> None:
             },
         },
         location=LOCATION,
+        repository="__repository__",
     )
     schedule = snapshot.schedules["s1"]
     assert schedule["flags"] == {"override": True, "overdue": False}
+    # 조작 상태 범위(common dev10 ``OpsScheduleItem.repository``·``code_location``).
+    assert (schedule["kind"], schedule["code_location"], schedule["repository"]) == (
+        "schedule", LOCATION, "__repository__",
+    )
+    assert schedule["job_key"] == f"{LOCATION}:j"
+    sensor = snapshot.sensors["x"]
+    assert (sensor["kind"], sensor["code_location"], sensor["repository"]) == (
+        "sensor", LOCATION, "__repository__",
+    )
+    assert sensor["job_key"] is None
     assert schedule["last_tick"]["run_id"] == "r1"
     assert schedule["next_tick_at"] is not None
     assert snapshot.sensors["x"]["flags"]["override"] is False

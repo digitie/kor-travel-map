@@ -3578,57 +3578,6 @@ export interface components {
             text: string;
         };
         /**
-         * ActionOutcome
-         * @description 동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.
-         */
-        ActionOutcome: {
-            /** Action */
-            action: string;
-            /** Action Id */
-            action_id: string;
-            /** Effect */
-            effect?: {
-                [key: string]: unknown;
-            } | null;
-            /** Reason Code */
-            reason_code?: string | null;
-            /**
-             * Result
-             * @enum {string}
-             */
-            result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
-            target: components["schemas"]["ActionTarget"];
-        };
-        /**
-         * ActionRequest
-         * @description `POST {ops}/actions` 본문. 멱등 키는 헤더 `Idempotency-Key`(= 응답 `action_id`).
-         */
-        ActionRequest: {
-            /** Action */
-            action: string;
-            /** Confirm Text */
-            confirm_text?: string | null;
-            /**
-             * Dry Run
-             * @default false
-             */
-            dry_run: boolean;
-            /** Params */
-            params?: {
-                [key: string]: unknown;
-            };
-            /** Reason */
-            reason?: string | null;
-            target: components["schemas"]["ActionTarget"];
-        };
-        /** ActionTarget */
-        ActionTarget: {
-            /** Id */
-            id: string;
-            /** Kind */
-            kind: string;
-        };
-        /**
          * AdminAuthEventCreateRequest
          * @description Next.js login/logout API가 남기는 감사 이벤트.
          */
@@ -9405,16 +9354,6 @@ export interface components {
             /** Target Start Date */
             target_start_date?: string | null;
         };
-        /** Envelope[ActionOutcome] */
-        Envelope_ActionOutcome_: {
-            data: components["schemas"]["ActionOutcome"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsActionRecord] */
-        Envelope_OpsActionRecord_: {
-            data: components["schemas"]["OpsActionRecord"];
-            meta: components["schemas"]["OpsMeta"];
-        };
         /**
          * FeatureAliasMapChecksumData
          * @description 저장소 전체 alias-map checksum.
@@ -12034,6 +11973,28 @@ export interface components {
             meta: components["schemas"]["OfflineUploadWriteMeta"];
         };
         /**
+         * OpsActionOutcome
+         * @description 동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.
+         */
+        OpsActionOutcome: {
+            /** Action */
+            action: string;
+            /** Action Id */
+            action_id: string;
+            /** Effect */
+            effect?: {
+                [key: string]: unknown;
+            } | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
+            target: components["schemas"]["OpsActionTarget"];
+        };
+        /**
          * OpsActionRecord
          * @description ``GET {ops}/actions/{action_id}`` 본문 ``data`` — 저장된 동작과 (unknown이면) 현재 판정.
          */
@@ -12063,6 +12024,8 @@ export interface components {
             reason_code: string | null;
             /** Request Id */
             request_id: string | null;
+            /** Resolved By */
+            resolved_by?: "requery" | null;
             /** Result */
             result: ("accepted" | "unchanged" | "blocked" | "unknown" | "rejected") | null;
             /**
@@ -12070,7 +12033,7 @@ export interface components {
              * @enum {string}
              */
             state: "in_progress" | "done";
-            target: components["schemas"]["ActionTarget"];
+            target: components["schemas"]["OpsActionTarget"];
             /** Tier */
             tier: number;
             /**
@@ -12086,6 +12049,35 @@ export interface components {
         OpsActionRecoverRequest: {
             /** Confirm Text */
             confirm_text?: string | null;
+        };
+        /**
+         * OpsActionRequest
+         * @description `POST {ops}/actions` 본문. 멱등 키는 헤더 `Idempotency-Key`(= 응답 `action_id`).
+         */
+        OpsActionRequest: {
+            /** Action */
+            action: string;
+            /** Confirm Text */
+            confirm_text?: string | null;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+            /** Reason */
+            reason?: string | null;
+            target: components["schemas"]["OpsActionTarget"];
+        };
+        /** OpsActionTarget */
+        OpsActionTarget: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
         };
         /**
          * OpsConsistencyReportRecord
@@ -12718,6 +12710,16 @@ export interface components {
             /** Resolved */
             resolved: number;
         };
+        /** OpsEnvelope[OpsActionOutcome] */
+        OpsEnvelope_OpsActionOutcome_: {
+            data: components["schemas"]["OpsActionOutcome"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsActionRecord] */
+        OpsEnvelope_OpsActionRecord_: {
+            data: components["schemas"]["OpsActionRecord"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /**
          * OpsHealthCheck
          * @description deep readiness 개별 컴포넌트 점검 결과.
@@ -12863,7 +12865,7 @@ export interface components {
             /** Request Id */
             request_id: string;
             /** Sources */
-            sources?: components["schemas"]["SourceStatus"][] | null;
+            sources?: components["schemas"]["OpsSourceStatus"][] | null;
         };
         /**
          * OpsMetricsData
@@ -12909,7 +12911,7 @@ export interface components {
             data: components["schemas"]["OpsMetricsData"];
             meta: components["schemas"]["Meta"];
         };
-        /** PageMeta */
+        /** OpsPageMeta */
         OpsPageMeta: {
             /** Next Cursor */
             next_cursor?: string | null;
@@ -12930,7 +12932,7 @@ export interface components {
             /** Detail */
             detail?: string | null;
             /** Errors */
-            errors?: components["schemas"]["ProblemFieldError"][];
+            errors?: components["schemas"]["OpsProblemFieldError"][];
             /** Request Id */
             request_id: string;
             /** Result */
@@ -12946,6 +12948,30 @@ export interface components {
             type: string;
         } & {
             [key: string]: unknown;
+        };
+        /** OpsProblemFieldError */
+        OpsProblemFieldError: {
+            /** Field */
+            field: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * OpsSourceStatus
+         * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
+         */
+        OpsSourceStatus: {
+            /** Checked At */
+            checked_at: string;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "unavailable";
         };
         /**
          * PageMeta
@@ -14493,13 +14519,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** ProblemFieldError */
-        ProblemFieldError: {
-            /** Field */
-            field: string;
-            /** Message */
-            message: string;
-        };
         /**
          * ProviderDatasetScope
          * @description 특정 영속 dataset membership의 직접 갱신 scope.
@@ -15778,23 +15797,6 @@ export interface components {
              * @enum {string}
              */
             type: "sigungu_by_radius";
-        };
-        /**
-         * SourceStatus
-         * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
-         */
-        SourceStatus: {
-            /** Checked At */
-            checked_at: string;
-            /** Name */
-            name: string;
-            /** Reason */
-            reason?: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "ok" | "stale" | "unavailable";
         };
         /**
          * StateAddress
@@ -23435,7 +23437,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ActionRequest"];
+                "application/json": components["schemas"]["OpsActionRequest"];
             };
         };
         responses: {
@@ -23445,7 +23447,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description accepted(비동기 효과)·unknown */
@@ -23454,7 +23456,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Forbidden */
@@ -23524,7 +23526,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsActionRecord_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionRecord_"];
                 };
             };
             /** @description Not Found */
@@ -23580,7 +23582,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Accepted */
@@ -23589,7 +23591,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Forbidden */

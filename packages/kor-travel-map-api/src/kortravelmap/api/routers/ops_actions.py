@@ -2,7 +2,7 @@
 
 규칙은 :mod:`kortravelmap.api.ops_actions`(common ``ActionStore``·결과 5종·tier·역할) 하나다. 이
 router는 인증 결과를 동작 역할(:class:`~kortravelmap.api.ops_actions.ActionPrincipal`)로 바꾸고
-서비스 결과를 HTTP로 옮길 뿐이다 — 응답 본문은 성공이면 ``Envelope[ActionOutcome]``, 아니면
+서비스 결과를 HTTP로 옮길 뿐이다 — 응답 본문은 성공이면 ``OpsEnvelope[OpsActionOutcome]``, 아니면
 problem+json (확장 멤버 ``result``·``action_id``)이다. 재생 응답에는 ``Idempotency-Replayed:
 true``가 붙는다.
 """
@@ -18,7 +18,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from kortravelcommon.ops.action_store import ActionStore
-from kortravelcommon.ops.models import ActionOutcome, ActionRequest, Envelope, OpsProblem
+from kortravelcommon.ops.models import OpsActionOutcome, OpsActionRequest, OpsEnvelope, OpsProblem
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -170,10 +170,13 @@ _IDEMPOTENCY_HEADER_DOC: Final[dict[str, Any]] = {
 @router.post(
     "/actions",
     openapi_extra={"parameters": [_IDEMPOTENCY_HEADER_DOC]},
-    response_model=Envelope[ActionOutcome],
+    response_model=OpsEnvelope[OpsActionOutcome],
     summary="운영 동작 실행(멱등 — Idempotency-Key = action_id)",
     responses={
-        202: {"model": Envelope[ActionOutcome], "description": "accepted(비동기 효과)·unknown"},
+        202: {
+            "model": OpsEnvelope[OpsActionOutcome],
+            "description": "accepted(비동기 효과)·unknown",
+        },
         403: _PROBLEM,
         404: _PROBLEM,
         409: _PROBLEM,
@@ -182,7 +185,7 @@ _IDEMPOTENCY_HEADER_DOC: Final[dict[str, Any]] = {
 )
 async def post_ops_action(
     request: Request,
-    body: ActionRequest,
+    body: OpsActionRequest,
     context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
     service: Annotated[OpsActionService, Depends(get_ops_action_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -207,7 +210,7 @@ async def post_ops_action(
 
 @router.get(
     "/actions/{action_id}",
-    response_model=Envelope[OpsActionRecord],
+    response_model=OpsEnvelope[OpsActionRecord],
     summary="운영 동작 상태(같은 actor만) — unknown이면 상위 현재 판정 포함",
     responses={404: _PROBLEM},
 )
@@ -227,10 +230,10 @@ async def get_ops_action(
 
 @router.post(
     "/actions/{action_id}/recover",
-    response_model=Envelope[ActionOutcome],
+    response_model=OpsEnvelope[OpsActionOutcome],
     summary="결과를 모르는(unknown) 동작을 상위 상태로 확정(역할·tier 재확인)",
     responses={
-        202: {"model": Envelope[ActionOutcome]},
+        202: {"model": OpsEnvelope[OpsActionOutcome]},
         403: _PROBLEM,
         404: _PROBLEM,
         409: _PROBLEM,

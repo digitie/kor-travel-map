@@ -28,7 +28,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
-from kortravelcommon.ops.models import ActionRequest, ActionTarget
+from kortravelcommon.ops.models import OpsActionRequest, OpsActionTarget
 from kortravelmap.core.sync_scope import parse_canonical_sync_scope
 from kortravelmap.infra.feature_update_repo import (
     FeatureUpdateRequest,
@@ -2091,9 +2091,9 @@ async def post_pipeline_schedule_command(
     result = await service.submit(
         principal=action_principal(request, context),
         idempotency_key=str(idempotency_key),
-        req=ActionRequest(
+        req=OpsActionRequest(
             action=_LEGACY_COMMAND_ACTIONS[body.command],
-            target=ActionTarget(kind="schedule", id=schedule_name),
+            target=OpsActionTarget(kind="schedule", id=schedule_name),
             reason=body.reason,
         ),
         request_id=response_request_id(request),

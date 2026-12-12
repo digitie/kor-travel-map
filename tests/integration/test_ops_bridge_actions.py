@@ -17,7 +17,7 @@ import httpx
 import pytest
 from kortravelcommon.ops.action_store import ActionStore
 from kortravelcommon.ops.dagster_bridge import Fenced
-from kortravelcommon.ops.models import ActionRequest, ActionTarget
+from kortravelcommon.ops.models import OpsActionRequest, OpsActionTarget
 from kortravelmap.api.ops_actions import ActionPrincipal, OpsActionService
 from kortravelmap.api.ops_bridge import MAP_LEDGER, MapOpsBridge, leader_engine_for
 from kortravelmap.api.ops_dagster import MapDagsterGraphQL
@@ -583,9 +583,9 @@ async def test_action_replay_mismatch_and_in_progress(
     signature = "v1:" + uuid.uuid4().hex[:12]
     await _seed_signature(migrated_engine, signature)
     key = str(uuid.uuid4())
-    req = ActionRequest(
+    req = OpsActionRequest(
         action="failure.ack",
-        target=ActionTarget(kind="failure", id=signature),
+        target=OpsActionTarget(kind="failure", id=signature),
         params={"memo": "한도 초과 — 내일 0시 재개 Bearer abc.def"},
     )
     first = await service.submit(principal=ADMIN, idempotency_key=key, req=req, request_id="r1")
@@ -595,8 +595,8 @@ async def test_action_replay_mismatch_and_in_progress(
     assert replay.status_code == 200
     assert replay.headers == {"Idempotency-Replayed": "true"}
     assert replay.body["data"]["action_id"] == key
-    other = ActionRequest(
-        action="failure.unmute", target=ActionTarget(kind="failure", id=signature)
+    other = OpsActionRequest(
+        action="failure.unmute", target=OpsActionTarget(kind="failure", id=signature)
     )
     mismatch = await service.submit(
         principal=ADMIN, idempotency_key=key, req=other, request_id="r3"
@@ -642,13 +642,15 @@ async def test_rejected_is_not_stored_and_unknown_recovers(
     run_id = str(uuid.uuid4())
     dagster.add_run(run_id, "STARTED", update=1.0)
     key = str(uuid.uuid4())
-    no_reason = ActionRequest(action="run.cancel", target=ActionTarget(kind="run", id=run_id))
+    no_reason = OpsActionRequest(action="run.cancel", target=OpsActionTarget(kind="run", id=run_id))
     rejected = await service.submit(principal=ADMIN, idempotency_key=key, req=no_reason,
                                     request_id="r1")
     assert (rejected.status_code, rejected.body["code"]) == (422, "REASON_REQUIRED")
     assert await service.store.get(ADMIN.actor, key) is None  # 저장하지 않는다
-    req = ActionRequest(
-        action="run.cancel", target=ActionTarget(kind="run", id=run_id), reason="상위 장애로 중단"
+    req = OpsActionRequest(
+        action="run.cancel",
+        target=OpsActionTarget(kind="run", id=run_id),
+        reason="상위 장애로 중단",
     )
     dagster.unavailable = True
     unknown = await service.submit(principal=ADMIN, idempotency_key=key, req=req, request_id="r2")
@@ -681,7 +683,9 @@ async def test_expired_lease_becomes_unknown(
     signature = "v1:" + uuid.uuid4().hex[:12]
     await _seed_signature(migrated_engine, signature)
     key = str(uuid.uuid4())
-    req = ActionRequest(action="failure.unmute", target=ActionTarget(kind="failure", id=signature))
+    req = OpsActionRequest(
+        action="failure.unmute", target=OpsActionTarget(kind="failure", id=signature)
+    )
     begun = await service.store.begin(
         actor=ADMIN.actor, action_id=key, body=req.model_dump(mode="json"), tier=0
     )
@@ -699,3 +703,149 @@ async def test_expired_lease_becomes_unknown(
     recovered = await service.recover(principal=ADMIN, action_id=key, request_id="r2",
                                       confirm_text=None)
     assert recovered.body["data"]["result"] == "unchanged"  # 음소거가 아니었다
+
+
+async def test_unknown_is_resolved_by_requery_and_recover_requeries_first(
+    action_service: tuple[OpsActionService, FakeDagster],
+    migrated_engine: AsyncEngine,
+    clean_ops: None,
+) -> None:
+    """common dev10 ``resolve_unknown`` — 응답을 잃었지만 효과가 난 동작은 "결과 확인"(GET)이
+    상위를 다시 조회해 다시 실행하지 않고 확정한다(시도·토큰 그대로, ``resolved_by = requery``,
+    원장 ``action`` 이벤트 ``data.resolution = requery``). recover도 먼저 재조회한다."""
+    service, dagster = action_service
+    run_id = str(uuid.uuid4())
+    dagster.add_run(run_id, "STARTED", update=1.0)
+    req = OpsActionRequest(
+        action="run.cancel",
+        target=OpsActionTarget(kind="run", id=run_id),
+        reason="상위 장애로 중단",
+    )
+    key = str(uuid.uuid4())
+    dagster.unavailable = True
+    unknown = await service.submit(principal=ADMIN, idempotency_key=key, req=req, request_id="r1")
+    assert unknown.body["data"]["result"] == "unknown"
+    dagster.unavailable = False
+    dagster.runs[run_id]["status"] = "CANCELING"  # 첫 요청이 닿았다 — 응답만 잃었다
+    view = await service.get(principal=ADMIN, action_id=key, request_id="r2")
+    data = view.body["data"]
+    assert (data["result"], data["http_status"], data["resolved_by"], data["attempt"]) == (
+        "accepted", 202, "requery", 1,
+    )
+    assert "KtOpsTerminateRun" not in dagster.calls
+    async with migrated_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT result, attempt, resolved_by, resolved_request_id, "
+                    "recovered_request_id FROM ops.ops_action WHERE action_id = CAST(:k AS uuid)"
+                ),
+                {"k": key},
+            )
+        ).one()
+        resolution = (
+            await conn.execute(
+                text(
+                    "SELECT data->>'resolution', data->>'result' FROM ops.ops_event "
+                    "WHERE topic = 'action' AND key = :k ORDER BY seq DESC LIMIT 1"
+                ),
+                {"k": f"{ADMIN.actor}:{key}"},
+            )
+        ).one()
+    assert tuple(row) == ("accepted", 1, "requery", "r2", None)
+    assert tuple(resolution) == ("requery", "accepted")
+    late = await service.recover(principal=ADMIN, action_id=key, request_id="r3",
+                                 confirm_text=None)
+    assert (late.status_code, late.body["code"]) == (409, "ACTION_NOT_UNKNOWN")
+
+    # recover — 취소되지 않고 끝난 run은 다시 보내지 않고 blocked(NOT_RUNNING)로 확정한다.
+    finished = str(uuid.uuid4())
+    dagster.add_run(finished, "STARTED", update=2.0)
+    other = OpsActionRequest(
+        action="run.cancel",
+        target=OpsActionTarget(kind="run", id=finished),
+        reason="상위 장애로 중단",
+    )
+    other_key = str(uuid.uuid4())
+    dagster.unavailable = True
+    await service.submit(principal=ADMIN, idempotency_key=other_key, req=other, request_id="r4")
+    dagster.unavailable = False
+    dagster.runs[finished]["status"] = "SUCCESS"
+    blocked = await service.recover(principal=ADMIN, action_id=other_key, request_id="r5",
+                                    confirm_text=None)
+    assert (blocked.status_code, blocked.body["code"], blocked.body["result"]) == (
+        409, "NOT_RUNNING", "blocked",
+    )
+    record = await service.store.get(ADMIN.actor, other_key)
+    assert record is not None
+    assert (record.result, record.attempt, record.resolved_by) == ("blocked", 1, "requery")
+    assert "KtOpsTerminateRun" not in dagster.calls
+
+
+async def test_maintenance_login_purges_ops_action_with_expired_attempts(
+    migrated_engine: AsyncEngine,
+    dagster_runtime_engine: AsyncEngine,
+) -> None:
+    """정비 LOGIN(``ktm_feature_service`` — Dagster 보존 job의 DSN)으로 common dev10
+    ``purge_older_than``이 ``ops_action``을 지운다.
+
+    보존 기간을 넘기고 lease도 끝난 ``in_progress``는 먼저 ``unknown``으로 확정한 뒤 완료 행과 함께
+    지우고(감사 보호 trigger가 막지 않는다), 아직 lease 안인 행과 보존 기간 안의 행은 남긴다.
+    """
+    from datetime import timedelta
+
+    from kortravelcommon.ops.purge import purge_older_than
+
+    actor = "purge-" + uuid.uuid4().hex[:8]
+    rows = {
+        "old_done": ("done", "accepted", 200, None, "now() - interval '401 days'"),
+        "old_expired": ("in_progress", None, None, "now() - interval '1 hour'",
+                        "now() - interval '401 days'"),
+        "old_leased": ("in_progress", None, None, "now() + interval '1 hour'",
+                       "now() - interval '401 days'"),
+        "recent_done": ("done", "unchanged", 200, None, "now()"),
+    }
+    ids = {name: str(uuid.uuid4()) for name in rows}
+    async with migrated_engine.begin() as conn:
+        for name, (state, result, status, lease, created) in rows.items():
+            await conn.execute(
+                text(
+                    "INSERT INTO ops.ops_action (actor, action_id, action, target_kind, "
+                    "target_id, tier, request_fingerprint, state, result, http_status, "
+                    "lease_until, attempt_token, created_at, updated_at) VALUES (:actor, "
+                    "CAST(:aid AS uuid), 'failure.ack', 'failure', 'v1:x', 0, 'fp', :state, "
+                    f":result, :status, {lease or 'NULL'}, "
+                    f"{'gen_random_uuid()' if state == 'in_progress' else 'NULL'}, "
+                    f"{created}, {created})"
+                ),
+                {"actor": actor, "aid": ids[name], "state": state, "result": result,
+                 "status": status},
+            )
+    try:
+        deleted = await purge_older_than(
+            dagster_runtime_engine, "ops.ops_action", "created_at", timedelta(days=400)
+        )
+        async with migrated_engine.connect() as conn:
+            left = {
+                str(r[0]): (r[1], r[2])
+                for r in (
+                    await conn.execute(
+                        text(
+                            "SELECT action_id::text, state, result FROM ops.ops_action "
+                            "WHERE actor = :actor"
+                        ),
+                        {"actor": actor},
+                    )
+                ).all()
+            }
+        assert deleted >= 2
+        assert left == {
+            ids["old_leased"]: ("in_progress", None),
+            ids["recent_done"]: ("done", "unchanged"),
+        }
+    finally:
+        # lease 안의 첫 시도와 완료 행은 지울 수 있다(감사 보호 trigger의 허용 범위).
+        async with migrated_engine.begin() as conn:
+            await conn.execute(
+                text("DELETE FROM ops.ops_action WHERE actor = :actor"), {"actor": actor}
+            )

@@ -16,7 +16,7 @@ import httpx
 import pytest
 from _ops_fakes import FakeActionStore
 from fastapi.testclient import TestClient
-from kortravelcommon.ops.models import ActionRequest, ActionTarget
+from kortravelcommon.ops.models import OpsActionRequest, OpsActionTarget
 
 from kortravelmap.api.app import create_app
 from kortravelmap.api.db import get_session
@@ -24,6 +24,7 @@ from kortravelmap.api.ops_actions import (
     ACTION_SPECS,
     ActionPrincipal,
     OpsActionService,
+    RunFacts,
     failure_allowed_actions,
     job_allowed_actions,
     role_problem,
@@ -91,27 +92,90 @@ def test_role_problem() -> None:
 def test_validate_request(
     action: str, target: tuple[str, str], params: dict[str, Any], expected: str | None
 ) -> None:
-    req = ActionRequest(action=action, target=ActionTarget(kind=target[0], id=target[1]),
+    req = OpsActionRequest(action=action, target=OpsActionTarget(kind=target[0], id=target[1]),
                         params=params)
     assert validate_request(ACTION_SPECS[action], req) == expected
 
 
-def test_run_allowed_actions() -> None:
-    by_status = {
-        status: {a.action: a for a in run_allowed_actions(run_id=RUN_ID, status=status,
-                                                          principal=ADMIN)}
-        for status in ("STARTED", "CANCELING", "FAILURE", "SUCCESS")
+def _facts(
+    status: str,
+    *,
+    can_terminate: bool = True,
+    tags: dict[str, str] | None = None,
+    full: bool = True,
+) -> RunFacts:
+    return RunFacts(run_id=RUN_ID, status=status, can_terminate=can_terminate,
+                    tags=tags or {}, full_reexecution=full)
+
+
+def _reasons(facts: RunFacts, principal: ActionPrincipal = ADMIN) -> dict[str, str | None]:
+    return {a.action: a.disabled_reason for a in run_allowed_actions(facts=facts,
+                                                                     principal=principal)}
+
+
+def test_run_allowed_actions_follow_common_rules() -> None:
+    """common dev10 ``run_allowed_actions`` — 정상 취소(tier 2)는 대기·실행 중이고 종료 가능할 때,
+    강제 종료(tier 3, 문구 = run_id 앞 8자)는 끝나지 않은 모든 run, 재실행은 앱 상태 없는 실패
+    run."""
+    started = run_allowed_actions(facts=_facts("STARTED"), principal=ADMIN)
+    assert [(a.action, a.tier) for a in started] == [
+        ("run.cancel", 2), ("run.force_terminate", 3), ("run.reexecute", 1),
+    ]
+    assert started[1].confirm_phrase == RUN_ID[:8]
+    assert started[0].confirm_phrase is None
+    assert _reasons(_facts("STARTED")) == {
+        "run.cancel": None, "run.force_terminate": None, "run.reexecute": "NOT_FAILED",
     }
-    assert by_status["STARTED"]["run.cancel"].disabled_reason is None
-    assert by_status["STARTED"]["run.reexecute"].disabled_reason == "RUN_NOT_FINISHED"
-    assert by_status["CANCELING"]["run.force_terminate"].disabled_reason is None
-    assert by_status["CANCELING"]["run.force_terminate"].confirm_phrase == RUN_ID[:8]
-    assert by_status["FAILURE"]["run.reexecute"].disabled_reason is None
-    assert by_status["SUCCESS"]["run.reexecute"].disabled_reason == "RUN_NOT_FAILED"
-    assert by_status["SUCCESS"]["run.cancel"].disabled_reason == "RUN_NOT_ACTIVE"
+    # 정상 취소가 멈춘 run(CANCELING)·launcher가 종료를 거절하는 좀비 STARTED도 강제 종료한다.
+    assert _reasons(_facts("CANCELING", can_terminate=False)) == {
+        "run.cancel": "NOT_TERMINABLE", "run.force_terminate": None, "run.reexecute": "NOT_FAILED",
+    }
+    zombie = _reasons(_facts("STARTED", can_terminate=False))
+    assert (zombie["run.cancel"], zombie["run.force_terminate"]) == ("NOT_TERMINABLE", None)
+    assert _reasons(_facts("SUCCESS")) == {
+        "run.cancel": "NOT_RUNNING", "run.force_terminate": "NOT_RUNNING",
+        "run.reexecute": "NOT_FAILED",
+    }
+    assert _reasons(_facts("FAILURE"))["run.reexecute"] is None
+    # Map 앱 상태: 도메인 기록에 묶인 run·선택 실행 run은 전체 재실행하지 않는다(APP_STATE).
+    pipeline = {"kor_travel_map.operation_key": "tourapi_feature_sync"}
+    assert _reasons(_facts("FAILURE", tags=pipeline))["run.reexecute"] == "APP_STATE"
+    assert _reasons(_facts("FAILURE", full=False))["run.reexecute"] == "APP_STATE"
+    # 파이프라인 run의 정상 취소는 Map 계층형 취소가 정본 — 강제 종료는 마지막 수단으로 남는다.
+    assert _reasons(_facts("STARTED", tags=pipeline)) == {
+        "run.cancel": "PIPELINE_CANCEL_REQUIRED", "run.force_terminate": None,
+        "run.reexecute": "NOT_FAILED",
+    }
+    request = {"kor_travel_map.feature_update_request_id": str(uuid.uuid4())}
+    assert _reasons(_facts("QUEUED", tags=request))["run.cancel"] == "PIPELINE_CANCEL_REQUIRED"
+    upload = {"kor_travel_map.upload_id": "u1"}
+    assert _reasons(_facts("STARTED", tags=upload))["run.cancel"] is None
+    assert _reasons(_facts("FAILURE", tags=upload))["run.reexecute"] == "APP_STATE"
     kill = ActionPrincipal(actor="a", can_operate=True, can_destructive=False)
-    [cancel, *_] = run_allowed_actions(run_id=RUN_ID, status="STARTED", principal=kill)
-    assert cancel.disabled_reason == "DESTRUCTIVE_DISABLED"
+    assert _reasons(_facts("STARTED"), kill)["run.cancel"] == "DESTRUCTIVE_DISABLED"
+    assert _reasons(_facts("STARTED"), kill)["run.force_terminate"] == "DESTRUCTIVE_DISABLED"
+    assert _reasons(_facts("FAILURE"), kill)["run.reexecute"] is None
+
+
+def test_run_facts_from_graphql_run() -> None:
+    """``KtOpsRunForAction`` 응답 → 판정 입력(common ``supports_full_reexecution``과 같은 판정)."""
+    run = {
+        "runId": RUN_ID, "status": "FAILURE", "canTerminate": False, "jobName": "j",
+        "mode": "default", "solidSelection": None, "stepKeysToExecute": None,
+        "assetSelectionCount": 0, "assetCheckSelectionCount": 0,
+        "tags": [{"key": "dagster/schedule_name", "value": "s"}],
+    }
+    facts = RunFacts.from_run(run)
+    assert (facts.status, facts.can_terminate, facts.full_reexecution) == ("FAILURE", False, True)
+    assert facts.tags == {"dagster/schedule_name": "s"}
+    assert not facts.has_app_state
+    partition = RunFacts.from_run(
+        {**run, "tags": [{"key": "dagster/partition", "value": "2026-12-01"}]}
+    )
+    assert partition.has_app_state  # lineage tag — 전체 재실행이 파티션을 잃는다
+    selected = RunFacts.from_run({**run, "assetSelectionCount": 2})
+    assert selected.has_app_state
+    assert RunFacts.from_run({k: v for k, v in run.items() if k != "mode"}).has_app_state
 
 
 def test_failure_schedule_sensor_job_allowed_actions() -> None:
@@ -140,9 +204,12 @@ def test_failure_schedule_sensor_job_allowed_actions() -> None:
 class _Dagster:
     def __init__(self) -> None:
         self.status = "STARTED"
+        self.can_terminate = True
+        self.tags: dict[str, str] = {}
         self.calls: list[str] = []
         self.down = False
         self.launches: list[dict[str, Any]] = []
+        self.policies: list[str] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -153,14 +220,19 @@ class _Dagster:
         if name == "KtOpsRunForAction":
             return httpx.Response(200, json={"data": {"runOrError": {
                 "__typename": "Run", "runId": RUN_ID, "status": self.status,
-                "canTerminate": True, "jobName": "j",
+                "canTerminate": self.can_terminate, "jobName": "j",
+                "mode": "default", "solidSelection": None, "stepKeysToExecute": None,
+                "assetSelectionCount": 0, "assetCheckSelectionCount": 0,
+                "tags": [{"key": k, "value": v} for k, v in self.tags.items()],
                 "repositoryOrigin": {"repositoryLocationName": LOCATION,
                                      "repositoryName": REPOSITORY}}}})
         if name == "KtOpsTerminateRun":
-            self.status = "CANCELING"
+            policy = body["variables"]["policy"]
+            self.policies.append(policy)
+            self.status = "CANCELED" if policy == "MARK_AS_CANCELED_IMMEDIATELY" else "CANCELING"
             return httpx.Response(200, json={"data": {"terminateRun": {
                 "__typename": "TerminateRunSuccess", "run": {"runId": RUN_ID,
-                                                             "status": "CANCELING"}}}})
+                                                             "status": self.status}}}})
         if name == "KtOpsLaunchIdempotentRun":
             return httpx.Response(200, json={"errors": [{
                 "message": 'Cannot query field "launchIdempotentRun" on type "Mutation".'}]})
@@ -255,11 +327,32 @@ def test_actions_http_results(harness: tuple[TestClient, _Dagster, FakeActionSto
     ok = _post(client, {**force, "confirm_text": RUN_ID[:8]}, str(uuid.uuid4()))
     assert ok.status_code == 200
     assert ok.json()["data"]["result"] == "accepted"
-    # blocked 409(code = 이유 코드).
+    assert ok.json()["data"]["effect"]["status"] == "CANCELED"
+    # blocked 409(code = 이유 코드 = allowed_actions의 disabled_reason).
     dagster.status = "SUCCESS"
     blocked = _post(client, cancel, str(uuid.uuid4()))
-    assert (blocked.status_code, blocked.json()["code"]) == (409, "RUN_NOT_ACTIVE")
+    assert (blocked.status_code, blocked.json()["code"]) == (409, "NOT_RUNNING")
     assert blocked.json()["result"] == "blocked"
+    # 좀비 STARTED(launcher가 정상 종료를 거절) — 정상 취소는 NOT_TERMINABLE, 강제 종료는 된다.
+    dagster.status, dagster.can_terminate = "STARTED", False
+    zombie = _post(client, cancel, str(uuid.uuid4()))
+    assert (zombie.status_code, zombie.json()["code"]) == (409, "NOT_TERMINABLE")
+    forced = _post(client, {**force, "confirm_text": RUN_ID[:8]}, str(uuid.uuid4()))
+    assert (forced.status_code, forced.json()["data"]["result"]) == (200, "accepted")
+    assert dagster.policies[-1] == "MARK_AS_CANCELED_IMMEDIATELY"
+    # Map 파이프라인 run — 정상 취소는 Map 계층형 취소 경로로(Dagster에 보내지 않는다).
+    dagster.status, dagster.can_terminate = "STARTED", True
+    dagster.tags = {"kor_travel_map.operation_key": "tourapi_feature_sync"}
+    terminates = dagster.calls.count("KtOpsTerminateRun")
+    pipeline = _post(client, cancel, str(uuid.uuid4()))
+    assert (pipeline.status_code, pipeline.json()["code"]) == (409, "PIPELINE_CANCEL_REQUIRED")
+    assert dagster.calls.count("KtOpsTerminateRun") == terminates
+    # 앱 상태 run의 재실행은 APP_STATE로 막는다(재실행 run이 Map tag를 잃는다).
+    dagster.status = "FAILURE"
+    reexecute = _post(client, {"action": "run.reexecute", "target": {"kind": "run", "id": RUN_ID}},
+                      str(uuid.uuid4()))
+    assert (reexecute.status_code, reexecute.json()["code"]) == (409, "APP_STATE")
+    dagster.tags = {}
     # 알 수 없는 동작 → 422.
     unknown_action = _post(client, {"action": "location.reload",
                                     "target": {"kind": "location", "id": LOCATION},
@@ -284,11 +377,73 @@ def test_unknown_then_get_and_recover(
     assert view.json()["data"]["observed"] == {"source": "dagster", "status": "unavailable"}
     assert client.get(f"/v1/ops/actions/{uuid.uuid4()}").status_code == 404
     dagster.down = False
+    # 상위는 아직 실행 중(취소가 닿지 않았다) — 재조회로 정해지지 않으니 unknown 그대로다.
+    pending = client.get(f"/v1/ops/actions/{key}")
+    assert pending.json()["data"]["result"] == "unknown"
+    assert pending.json()["data"]["observed"] == {"run_id": RUN_ID, "status": "STARTED"}
+    assert pending.json()["data"]["resolved_by"] is None
+    # recover가 다시 보낸다.
     recovered = client.post(f"/v1/ops/actions/{key}/recover", json={})
     assert recovered.status_code == 202
     assert recovered.json()["data"]["result"] == "accepted"
+    assert _store.rows[("local-dev", key)].attempt == 2
+    assert dagster.calls.count("KtOpsTerminateRun") == 1
     again = client.post(f"/v1/ops/actions/{key}/recover", json={})
     assert (again.status_code, again.json()["code"]) == (409, "ACTION_NOT_UNKNOWN")
+
+
+def test_unknown_is_resolved_by_requery_without_reexecution(
+    harness: tuple[TestClient, _Dagster, FakeActionStore],
+) -> None:
+    """응답을 잃었지만 효과는 난 동작 — "결과 확인"(GET)·recover가 상위를 다시 조회해
+    ``resolve_unknown``으로 확정한다(다시 보내지 않는다, 시도 수 그대로, common dev10)."""
+    client, dagster, store = harness
+    cancel = {"action": "run.cancel", "target": {"kind": "run", "id": RUN_ID},
+              "reason": "상위 장애 확인 뒤 중단"}
+    key = str(uuid.uuid4())
+    dagster.down = True
+    assert _post(client, cancel, key).json()["data"]["result"] == "unknown"
+    dagster.down = False
+    dagster.status = "CANCELING"  # 첫 요청이 닿았다(응답만 잃었다)
+    view = client.get(f"/v1/ops/actions/{key}")
+    data = view.json()["data"]
+    assert (data["result"], data["http_status"], data["resolved_by"]) == ("accepted", 202,
+                                                                          "requery")
+    assert data["attempt"] == 1
+    assert data["effect"] == {"run_id": RUN_ID, "status": "CANCELING"}
+    assert dagster.calls.count("KtOpsTerminateRun") == 0
+    assert store.resolved == [("local-dev", key)]
+    # 확정된 뒤에는 recover를 받지 않고, 재생은 확정 결과를 돌려준다.
+    late = client.post(f"/v1/ops/actions/{key}/recover", json={})
+    assert (late.status_code, late.json()["code"]) == (409, "ACTION_NOT_UNKNOWN")
+    replay = _post(client, cancel, key)
+    assert (replay.status_code, replay.json()["data"]["result"]) == (202, "accepted")
+    assert replay.headers["Idempotency-Replayed"] == "true"
+
+    # recover도 먼저 재조회한다 — 취소되지 않고 끝난 run은 blocked(NOT_RUNNING)로 확정.
+    other = str(uuid.uuid4())
+    dagster.status, dagster.down = "STARTED", True
+    assert _post(client, cancel, other).json()["data"]["result"] == "unknown"
+    dagster.down, dagster.status = False, "SUCCESS"
+    finished = client.post(f"/v1/ops/actions/{other}/recover", json={})
+    assert (finished.status_code, finished.json()["code"]) == (409, "NOT_RUNNING")
+    assert finished.json()["result"] == "blocked"
+    record = store.rows[("local-dev", other)]
+    assert (record.result, record.attempt, record.resolved_by) == ("blocked", 1, "requery")
+    assert dagster.calls.count("KtOpsTerminateRun") == 0
+
+    # 강제 종료는 CANCELED여야 효과다 — CANCELING이면 정해지지 않아 recover가 다시 보낸다.
+    force = {"action": "run.force_terminate", "target": {"kind": "run", "id": RUN_ID},
+             "reason": "취소 중에서 멈춘 run 정리", "confirm_text": RUN_ID[:8]}
+    third = str(uuid.uuid4())
+    dagster.status, dagster.down = "CANCELING", True
+    assert _post(client, force, third).json()["data"]["result"] == "unknown"
+    dagster.down = False
+    still = client.get(f"/v1/ops/actions/{third}").json()["data"]
+    assert (still["result"], still["observed"]["status"]) == ("unknown", "CANCELING")
+    retried = client.post(f"/v1/ops/actions/{third}/recover", json={"confirm_text": RUN_ID[:8]})
+    assert (retried.status_code, retried.json()["data"]["result"]) == (200, "accepted")
+    assert dagster.policies == ["MARK_AS_CANCELED_IMMEDIATELY"]
 
 
 def test_job_launch_tags_and_idempotent_fallback(
@@ -323,8 +478,8 @@ def test_service_token_cannot_act(harness: tuple[TestClient, _Dagster, FakeActio
         service.submit(
             principal=principal,
             idempotency_key=str(uuid.uuid4()),
-            req=ActionRequest(action="failure.ack",
-                              target=ActionTarget(kind="failure", id="v1:x")),
+            req=OpsActionRequest(action="failure.ack",
+                              target=OpsActionTarget(kind="failure", id="v1:x")),
             request_id="r",
         )
     )
@@ -411,7 +566,7 @@ async def test_lease_loss_cancels_the_running_handler(monkeypatch: pytest.Monkey
     monkeypatch.setitem(cast("dict[str, Any]", actions.HANDLERS), "failure.ack", slow)
     monkeypatch.setattr(store, "renew", lost)
     ctx = service._context("admin", str(uuid.uuid4()), None)  # noqa: SLF001
-    req = ActionRequest(action="failure.ack", target=ActionTarget(kind="failure", id="v1:x"))
+    req = OpsActionRequest(action="failure.ack", target=OpsActionTarget(kind="failure", id="v1:x"))
     result = await service._run_handler(ctx, ACTION_SPECS["failure.ack"], req, "tok")  # noqa: SLF001
     assert (result.result, result.reason_code) == ("unknown", "LEASE_LOST")
     assert cancelled.is_set()

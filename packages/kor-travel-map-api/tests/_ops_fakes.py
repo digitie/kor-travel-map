@@ -22,6 +22,7 @@ class FakeActionStore:
         self.rows: dict[tuple[str, str], ActionRecord] = {}
         self.tokens: dict[tuple[str, str], str] = {}
         self.expired: set[tuple[str, str]] = set()
+        self.resolved: list[tuple[str, str]] = []
 
     async def begin(
         self,
@@ -120,6 +121,38 @@ class FakeActionStore:
         if record is not None and record.state == "in_progress" and key in self.expired:
             return self._unknown(key)
         return record
+
+    async def resolve_unknown(
+        self,
+        actor: str,
+        action_id: str,
+        *,
+        result: str,
+        http_status: int,
+        effect: Mapping[str, Any] | None = None,
+        reason_code: str | None = None,
+        request_id: str | None = None,
+    ) -> ActionRecord | None:
+        """common과 같은 판정 — ``unknown``(또는 lease 만료 ``in_progress``)만, 시도·토큰 그대로."""
+        assert result in ("accepted", "unchanged", "blocked")
+        key = (actor, action_id)
+        record = self.rows.get(key)
+        if record is None:
+            return None
+        if record.state == "in_progress":
+            if key not in self.expired:
+                return None
+            record = self._unknown(key)
+        elif record.result != "unknown":
+            return None
+        resolved = replace(
+            record, result=result, http_status=http_status,
+            effect=None if effect is None else dict(effect), reason_code=reason_code,
+            resolved_by="requery", resolved_request_id=request_id,
+        )
+        self.rows[key] = resolved
+        self.resolved.append(key)
+        return resolved
 
     async def reopen_for_recover(
         self, actor: str, action_id: str, *, request_id: str | None = None

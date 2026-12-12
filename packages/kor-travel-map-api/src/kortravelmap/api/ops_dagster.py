@@ -155,7 +155,13 @@ query KtOpsRunForAction($runId: ID!) {
       status
       canTerminate
       jobName
+      mode
+      solidSelection
+      stepKeysToExecute
+      assetSelectionCount
+      assetCheckSelectionCount
       repositoryOrigin { repositoryLocationName repositoryName }
+      tags { key value }
     }
   }
 }

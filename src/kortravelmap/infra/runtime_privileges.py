@@ -915,7 +915,8 @@ _OPS_LEDGER_ACL = (
     "DO $ops_ledger_acl$ BEGIN "
     "IF pg_catalog.to_regclass('ops.ops_action') IS NOT NULL THEN "
     "GRANT UPDATE (state, result, http_status, effect, reason_code, lease_until, attempt, "
-    "attempt_token, recovered_request_id, updated_at) ON TABLE ops.ops_action "
+    "attempt_token, recovered_request_id, resolved_by, resolved_request_id, updated_at) "
+    "ON TABLE ops.ops_action "
     "TO ktm_feature_runtime; END IF; "
     "END $ops_ledger_acl$",
     "GRANT EXECUTE ON FUNCTION ops.emit_event(...) TO ktm_feature_runtime",
