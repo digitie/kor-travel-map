@@ -522,6 +522,7 @@ services:
       # 형식이라 셸이 없다. 2xx만 성공, 3xx는 실패(`--location --max-redirs 0` → exit 47), 1 MiB
       # 상한, 전체 4초, proxy env 무시. 포트는 compose 해석 — 위 environment의
       # KOR_TRAVEL_MAP_API_PORT와 같은 식이다. `tests/unit/test_curl_healthchecks.py`.
+      # (1 MiB 상한은 curl ≥ 8.4이거나 응답에 Content-Length가 있을 때만 걸린다 — Debian bookworm curl 7.88은 chunked 본문에 --max-filesize를 적용하지 않아 그때 상한은 --max-time뿐이다(H1 리뷰).)
       test:
         - CMD
         - curl
