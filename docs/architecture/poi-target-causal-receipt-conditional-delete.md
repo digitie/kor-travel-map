@@ -95,14 +95,16 @@ topic 행을 그 transaction이 commit까지 쥐므로 "`live_revision >= receip
   쓰기 하나를 가리킨다.
 - **receipt**: commit **뒤** 같은 세션에서 그 dedupe_key의 `seq`와 원장 `ledger_id`를 읽어
   `meta.live_seq`(10진 문자열)·`meta.ledger_id`로 돌려준다(`read_poi_cache_target_live_receipt`). 원장 반영은
-  commit과 원자적이라 commit이 끝나면 그 행은 반드시 있다(삭제 하한 1시간). `meta.dataset_projection_revision`은
-  지웠다(PinVi는 쓰지 않는다).
+  commit과 원자적이라 commit이 끝나면 그 행은 반드시 있다(삭제 하한 1시간). 그래도 commit 뒤 조회 자체가 실패하면
+  (연결 끊김) 한 번 다시 읽고, 그래도 안 되면 500 대신 **200 + `live_seq = null`**을 돌려준다 — 쓰기는 이미 commit됐고,
+  재시도한 DELETE가 412가 되는 함정을 피한다. 클라이언트는 null이면 인과 대기 없이 스냅샷을 다시 읽는다.
+  `meta.dataset_projection_revision`은 지웠다(PinVi는 쓰지 않는다).
 - **인과**: 원장 seq 순서 = commit 순서이므로 `seq ≥ live_seq`를 받은 수신자는 그 mutation을 이미 본다. 종전보다
   강하다 — "그 topic의 어떤 증가 ≥ receipt"가 아니라 **그 쓰기 자체의 이벤트**(같은 seq·key)를 받는다.
 - **C7 live e2e**(`e2e/live/poi-cache-targets-write.live.spec.ts`): mutation 전에 연 socket으로
   `x.map.poi_cache_target`을 capabilities `live_cursor`부터 구독하고, 각 PUT/DELETE의 `live_seq`와 **같은 seq**의
   event를 그 socket에서 받는지 단언한다.
-- 잠금 비용: receipt 작성자도 다른 이벤트 writer처럼 commit 직전 원장 잠금만 짧게 잡는다(보유 p99 6.5 ms, 개발
+- 잠금 비용: receipt 작성자도 다른 이벤트 writer처럼 commit 직전 원장 잠금만 짧게 잡는다(보유 p99 6.0 ms, 개발
   장비 실측 — `docs/reports/ops-ledger-lock-measurement-2026-12-12.md`). 458 때처럼 topic 행을 API transaction 끝까지
   쥐지 않는다.
 

@@ -17,11 +17,18 @@
   `architecture/poi-target-causal-receipt-conditional-delete.md` 개정). live e2e는 같은 seq의 event를 단언한다.
 - admin UI: `api/live.ts`를 common `useOpsLive` 어댑터로 — capabilities cursor를 since로 구독한 **뒤** 화면 query를
   다시 읽고(cursor가 스냅샷보다 앞선다), 이벤트마다 무효화, reset이면 cursor 재조회. BFF `POST /api/ops/live-ticket`
-  (Origin·Sec-Fetch-Site·같은 origin·세션·주체당 분당 10회).
+  (Origin·Sec-Fetch-Site·같은 origin·세션·세션당 분당 10회).
 - 원장 보존: hourly `cache_target_snapshot_gc` job에 `purge_ops_event_ledger`(24h). 저장 표 `purge_older_than`은 PR3.
-- 실측(개발 장비 PG18, `reports/ops-ledger-lock-measurement-2026-12-12.md`): 원장 잠금 보유 p99 6.5 ms·대기 p99
-  8.9 ms, 이벤트 commit +3.5 ms(p50, 대부분 WAL fsync 2.6 ms), 긴 적재 transaction이 열린 동안 다른 writer 지연
-  변화 없음(pending 1행), RC catch-up 500 이벤트 subtransaction 0, RR + dedupe 충돌 fallback은 overflow(Map 경로엔 없음).
+- 실측(개발 장비 PG18, 대조군·이벤트 5라운드 교차, `reports/ops-ledger-lock-measurement-2026-12-12.md`): 원장 잠금 보유
+  p99 6.0 ms·대기 p99 8.5 ms, 이벤트 commit p50 +0.9 ms(WAL fsync 2.4 ms/commit이 잠금 안), 긴 적재 transaction이 열린
+  동안 다른 writer 지연 변화 없음(pending 1행), RC catch-up 500 이벤트 subtransaction 0, RR + dedupe 충돌 fallback은
+  overflow(Map 경로엔 없음). n150 재측정은 배포 때.
 - 시험: 통합(원장 trigger·savepoint·권한·receipt, API capabilities·polling·WS Origin 거절·since 재전송, alembic 구조
   계약·ACL), API·Dagster·frontend 단위, `SET CONSTRAINTS ALL` 금지 lint, ruff·mypy --strict·tsc·eslint.
+- 적대 리뷰 반영(2인): 비밀·Origin을 Manager 공용 env `KT_OPS_LIVE_TICKET_SECRET`·`KT_OPS_LIVE_ALLOWED_ORIGINS`로,
+  어댑터는 cursor 재시도·cursor 전 WS 미연결·논리 topic별 500 ms 무효화 묶음(`cancelRefetch: false`)·같은 원장 구독
+  합치기·filter 바뀌면 새 구독 이름과 새 cursor·WS 거절은 REST polling, BFF `sub`에 세션별 접미사, 475는 GUC 이름을
+  topic 단위로·진행률만 바뀐 갱신 제외·run 재연결 때 옛 run에도 이벤트·갱신 요청 INSERT가 짝 job 이벤트에 request_id,
+  receipt 조회 실패는 200 + `live_seq: null`, `SET CONSTRAINTS ALL` lint를 파일 전체·경로 확대로, 단일 LOGIN 절충을
+  문서화하고 `T-OPS-CONSOLE-MAINT-LOGIN` 등록.
 - 다음: 조정자 rot 배포(PR 본문 배포 노트) → n150 원장 잠금 재측정, PR2 Dagster 브리지, PR3 로그·동작.
