@@ -13851,13 +13851,20 @@ export interface components {
         };
         /**
          * PoiCacheTargetMutationMeta
-         * @description live projection과 인과적으로 연결된 쓰기 응답 메타데이터.
+         * @description 운영 원장과 인과적으로 연결된 쓰기 응답 메타데이터(ADR-065 receipt, 2026-12-12 개정).
+         *
+         *     ``live_seq``는 이 쓰기를 담은 원장 이벤트(``x.map.poi_cache_target``, key=target_id)의
+         *     ``seq``다.
+         *     ``WS /v1/ops/live``에서 ``seq ≥ live_seq``를 받은 수신자는 이 쓰기를 이미 본다(seq 순서 =
+         *     commit 순서). ``ledger_id``가 다르면(원장 재생성) receipt를 비교하지 않는다.
          */
         PoiCacheTargetMutationMeta: {
-            /** Dataset Projection Revision */
-            dataset_projection_revision: number;
             /** Duration Ms */
             duration_ms: number;
+            /** Ledger Id */
+            ledger_id: string;
+            /** Live Seq */
+            live_seq: string;
             /**
              * Request Id
              * @default

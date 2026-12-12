@@ -361,8 +361,9 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "ops_call_log": ("SELECT", "INSERT"),
 }
 
-#: runtime에 USAGE를 주지 않는 ops sequence. 원장 번호는 반영 함수만 매긴다(`CACHE 1`, 원장 잠금 아래) —
-#: runtime이 `nextval`을 부를 이유가 없다. pending의 identity sequence도 같은 이유로 막는다.
+#: runtime에 USAGE를 주지 않는 ops sequence. 원장 번호는 반영 함수만 매긴다(`CACHE 1`, 원장
+#: 잠금 아래) — runtime이 `nextval`을 부를 이유가 없다. pending의 identity sequence도
+#: 같은 이유로 막는다.
 _PROTECTED_OPS_SEQUENCES = frozenset({"ops_event_seq", "ops_event_pending_ord_seq"})
 
 _PROTECTED_FEATURE_TABLES = frozenset(

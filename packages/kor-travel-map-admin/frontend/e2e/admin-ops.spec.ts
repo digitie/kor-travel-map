@@ -505,7 +505,8 @@ async function mockPoiCacheTargetMutations(page: Page) {
       targets = [target];
       await fulfillJson(route, {
         data: target,
-        meta: { dataset_projection_revision: 41, duration_ms: 1 },
+        meta: { live_seq: "41",
+            ledger_id: "e2e-ledger", duration_ms: 1 },
       });
       return;
     }
@@ -523,7 +524,8 @@ async function mockPoiCacheTargetMutations(page: Page) {
           update_enabled: false,
           updated_at: "2026-06-08T00:03:00.000Z",
         }),
-        meta: { dataset_projection_revision: 42, duration_ms: 1 },
+        meta: { live_seq: "42",
+            ledger_id: "e2e-ledger", duration_ms: 1 },
       });
       return;
     }

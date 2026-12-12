@@ -107,8 +107,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # (dedup match_rule enum에 score_or_proximity).
     # 2026-12-05 T-TRANSPORT-REF-FUEL — transport_ref FuelStationTransportRef(user·admin 재고정,
     # schema_changes user·admin 1건씩).
+    # 2026-12-12 T-OPS-CONSOLE P1 — admin POI target receipt live_seq(admin만 재고정).
     "openapi-diff-v1.json": (
-        "05a444c2feca40b2cc61883bdcd1c6befe0354479aeb496389dc513027f9ba54"
+        "f2b5febc4f970d1dad2d159e8e920ef77cd2971b988cf348fa7d07285218372f"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -145,8 +146,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-04 T-BEACH-MERGE-OWNERSHIP — pending receipt full-admin sha 재핀(match_rule enum).
     # 2026-12-05 T-TRANSPORT-REF-FUEL — transport_ref fuel_station으로 user·full 지문 갱신
     # (pending 유지).
+    # 2026-12-12 T-OPS-CONSOLE P1 — POI target receipt live_seq로 full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "4bde36c60ae83ca25219cb7b1c88a20944f780b529d951650b593fad51f9a294"
+        "42a8091bbb8eeaf5479a846651aa34d07af790362aa356d5f989e1312082ef3d"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"
