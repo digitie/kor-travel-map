@@ -118,11 +118,12 @@ def test_ticket_secret_reads_shared_env_name(monkeypatch: pytest.MonkeyPatch) ->
     assert settings.ops_live_ticket_secret.get_secret_value() == _SECRET
 
 
-def test_live_routes_are_mounted_outside_openapi() -> None:
+def test_live_http_routes_are_in_openapi_and_require_operator() -> None:
     app = create_app(ApiSettings(_env_file=None, ops_routes_enabled=True))
     paths = app.openapi()["paths"]
-    assert "/v1/ops/live/events" not in paths
-    assert "/v1/ops/capabilities" not in paths
+    assert "get" in paths["/v1/ops/live/events"]
+    assert "get" in paths["/v1/ops/capabilities"]
+    assert "/v1/ops/live" not in paths
     rows = {row.path: row for row in build_route_policy_matrix(app)}
     assert {"/v1/ops/live", "/v1/ops/live/events", "/v1/ops/capabilities"} <= set(rows)
     assert rows["/v1/ops/live/events"].observed_enforcement == ("require_ops_operator",)

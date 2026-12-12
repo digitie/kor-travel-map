@@ -44,3 +44,5 @@
   확정한 뒤 지우는 것을 통합 시험으로 고정했다.
 - 시험(로컬 WSL, PR1 dev10 사이드카를 임시로 재생성해 실행): 단위 `test_ops_actions`·`test_ops_failures`·GraphQL 스키마 71, 관련 단위 581,
   통합 `test_ops_bridge_actions` 11·`test_runtime_privileges_acl` 8, `mypy --strict` API 84파일.
+
+- standalone Compose는 브리지 활성화 플래그와 공용 경보 값을 API에 전달한다. 운영 배포에서는 브리지 플래그를 true로 설정한다.
