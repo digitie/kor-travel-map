@@ -4890,7 +4890,10 @@ def test_standalone_compose_code_server_is_reloadable_and_sealed(tmp_path: Path)
 
     # 판정은 프로세스 안 heartbeat 스레드가 한다 — healthcheck은 파일 신선도만 본다.
     assert service["healthcheck"]["test"] == [
-        "CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "false", "{}", "+"
+        "CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "python", "-I", "-m",
+        "kortravelcommon.heartbeat", "check", "--max-age", "120", "--escalate-after", "600",
+        "--escalate-never-healthy-after", "1800", "--hold-while-run-workers",
+        "--escalate-ceiling", "7200", "--file", "{}", "+",
     ]
     # probe가 장기 실패 때 PID 1을 끝내므로 다시 올라와야 한다(운영 Manager와 같다).
     assert service.get("restart") == "unless-stopped"

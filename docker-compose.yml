@@ -687,8 +687,10 @@ services:
     healthcheck:
       # heartbeat 파일의 신선도만 본다 — 셸·인터프리터 없이 GNU find 한 번(약 1 ms, 종전 inline
       # Python+grpc probe 81.5 ms). 2분보다 낡았으면 `false`가 돌아 1, 파일이 없으면 find 오류 1,
-      # 신선하면 0이다(`-mmin` 단독은 일치와 무관하게 0이라 `-exec false {} +`가 필요하다).
-      test: ["CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "false", "{}", "+"]
+      # 신선하면 0이다. 낡았을 때만 Common `heartbeat check`(별도 프로세스)가 떠서 1을 돌려주고, 10분(첫 healthy 전
+      # 30분, run worker가 있으면 2시간 천장) 넘게 낡았으면 writer를 SIGKILL한다 — GIL을 쥔 채 정지한 프로세스는
+      # 스스로 PID 1을 끝내지 못한다(H1 적대 리뷰 P1).
+      test: ["CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "python", "-I", "-m", "kortravelcommon.heartbeat", "check", "--max-age", "120", "--escalate-after", "600", "--escalate-never-healthy-after", "1800", "--hold-while-run-workers", "--escalate-ceiling", "7200", "--file", "{}", "+"]
       interval: 30s
       timeout: 15s
       retries: 5
