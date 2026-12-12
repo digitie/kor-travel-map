@@ -37,7 +37,9 @@ def test_commit_arg_is_declared_after_dependency_install() -> None:
 def test_only_install_inputs_are_copied_before_dependency_install() -> None:
     lines = _instructions()
     install = next(i for i, line in enumerate(lines) if INSTALL in line)
-    copies = [line for line in lines[:install] if line.startswith("COPY ") and "--from=" not in line]
+    copies = [
+        line for line in lines[:install] if line.startswith("COPY ") and "--from=" not in line
+    ]
     for line in copies:
         source = line.split()[1]
         assert (
@@ -51,4 +53,5 @@ def test_commit_is_still_validated_and_labelled() -> None:
     lines = _instructions()
     arg = lines.index("ARG C7_REPOSITORY_COMMIT")
     assert any("C7_REPOSITORY_COMMIT" in line and line.startswith("RUN ") for line in lines[arg:])
-    assert any('io.kortravelmap.c7.repository-commit="$C7_REPOSITORY_COMMIT"' in line for line in lines[arg:])
+    label = 'io.kortravelmap.c7.repository-commit="$C7_REPOSITORY_COMMIT"'
+    assert any(label in line for line in lines[arg:])
