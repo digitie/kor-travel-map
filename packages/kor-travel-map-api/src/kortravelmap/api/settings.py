@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -68,6 +69,14 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
         "ops_live_ticket_secret",
         "KT_OPS_LIVE_TICKET_SECRET",
         "ops:live-ticket",
+    ),
+    # 공용 운영 Telegram bot token(outbound). ``public API key``처럼 다른 비밀과 같으면 안 되고,
+    # 요청에 실려 오면 403으로 거른다(유출된 bot token을 inbound 자격 증명으로 쓰지 못하게).
+    (
+        "ops alert telegram bot token",
+        "ops_alert_telegram_bot_token",
+        "KT_OPS_TELEGRAM_BOT_TOKEN",
+        "ops:alert-telegram",
     ),
 )
 _INBOUND_DIGEST_CREDENTIALS: tuple[tuple[str, str, str], ...] = (
@@ -805,6 +814,21 @@ class ApiSettings(BaseSettings):
             )
         return value
 
+    @field_validator(
+        "ops_alert_telegram_bot_token", "ops_alert_telegram_chat_id", "ops_app_name",
+        mode="before",
+    )
+    @classmethod
+    def _blank_ops_console_env_is_unset(cls, value: object, info: ValidationInfo) -> object:
+        """Manager ``ops_console`` 블록의 ``${KT_OPS_…:-}``가 넣는 빈 값은 미설정이다.
+
+        비밀이 없는 배포는 경보가 꺼질 뿐(``disabled``) 기동은 막지 않는다. 앱 이름은 기본값.
+        """
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if isinstance(raw, str) and raw.strip() == "":
+            return "map" if info.field_name == "ops_app_name" else None
+        return value
+
     @field_validator("dagster_internal_graphql_url", mode="before")
     @classmethod
     def _blank_internal_graphql_url_is_unset(cls, value: object) -> object:
@@ -1162,6 +1186,73 @@ class ApiSettings(BaseSettings):
             "``KT_OPS_LIVE_ALLOWED_ORIGINS``(공백·쉼표로 여럿, 끝 ``/``는 무시). 값이 비어 "
             "있으면 모든 WS를 거절한다(fail-closed). "
             "env가 없을 때만 개발 기본값(loopback admin UI)을 쓴다."
+        ),
+    )
+    ops_bridge_enabled: bool = Field(
+        default=False,
+        description=(
+            "운영 콘솔 Dagster 브리지(API lifespan task, ``kortravelmap.api.ops_bridge``)를 "
+            "띄울지. 켜면 프로세스마다 브리지가 떠 전용 NullPool DB 연결의 advisory 잠금으로 "
+            "leader 하나를 뽑고, leader만 Dagster run·step·schedule·sensor 변화를 원장 "
+            "이벤트로 바꾸며 run 요약·실패 서명·경보를 남긴다. 운영(n150) 배포는 ``true``. "
+            "기본 ``false``(시험·OpenAPI export·DB 없는 실행). env "
+            "``KOR_TRAVEL_MAP_API_OPS_BRIDGE_ENABLED``."
+        ),
+    )
+    ops_bridge_active_interval_seconds: float = Field(
+        default=2.0,
+        ge=0.5,
+        le=60.0,
+        description="브리지 주기 — 진행 중 run이 있을 때(초, 설계 §6.1 기본 2초).",
+    )
+    ops_bridge_idle_interval_seconds: float = Field(
+        default=5.0,
+        ge=1.0,
+        le=300.0,
+        description="브리지 주기 — 진행 중 run이 없을 때(초, 설계 §6.1 기본 5초).",
+    )
+    ops_bridge_catalog_interval_seconds: float = Field(
+        default=60.0,
+        ge=10.0,
+        le=3600.0,
+        description=(
+            "schedule·sensor·location 상태·``dependency.health``·경보 sweeper 주기(초, 기본 60)."
+        ),
+    )
+    ops_alert_telegram_bot_token: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("KT_OPS_TELEGRAM_BOT_TOKEN"),
+        description=(
+            "실패 서명 경보를 보내는 **공용 운영 Telegram bot** token(설계 §8, 소유자 결정 "
+            "Q4 — 다섯 앱이 같은 bot·같은 운영 그룹을 쓰고 값은 각 앱 배포가 보관한다). chat "
+            "id와 둘 다 있어야 경보가 켜진다. 없으면 전달 기록은 ``disabled``로 남고 보내지 않는다."
+        ),
+    )
+    ops_alert_telegram_chat_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("KT_OPS_TELEGRAM_CHAT_ID"),
+        pattern=r"^-[0-9]{1,20}$",
+        description=(
+            "경보를 받는 운영 **그룹** chat id(음수). bot 자신의 id(양수)를 넣으면 Telegram이 "
+            "403을 준다 — 그래서 음수만 받는다."
+        ),
+    )
+    ops_app_name: str = Field(
+        default="map",
+        validation_alias=AliasChoices("KT_OPS_APP"),
+        pattern=r"^[a-z][a-z0-9_-]{0,31}$",
+        description=(
+            "공용 운영 env(Manager ``ops_console`` 블록이 주입) — 경보 첫 줄 ``[<app>]``의 앱 "
+            "이름. env ``KT_OPS_APP``, 기본 ``map``."
+        ),
+    )
+    ops_launchable_jobs: list[str] = Field(
+        default_factory=list,
+        description=(
+            "운영 동작 ``job.launch``(target kind ``job``)로 기본 설정 실행을 허용하는 Map job "
+            "이름 목록. 비어 있으면 job 직접 실행은 모두 ``blocked``(``JOB_NOT_LAUNCHABLE``)다 — "
+            "schedule을 target으로 한 1회 실행은 이 목록과 무관하다. env "
+            "``KOR_TRAVEL_MAP_API_OPS_LAUNCHABLE_JOBS``(JSON 배열)."
         ),
     )
 

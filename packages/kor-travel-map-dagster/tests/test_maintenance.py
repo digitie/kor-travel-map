@@ -30,6 +30,7 @@ import kortravelmap.dagster.maintenance as maintenance_mod
 from kortravelmap.dagster.maintenance import (
     DEFAULT_DEDUP_SCOPE_PAIRS,
     MAINTENANCE_RETRY_POLICY,
+    OPS_CONSOLE_RETENTION,
     cache_target_snapshot_gc_job,
     consistency_dedup_refresh_job,
     drain_expired_cache_target_snapshots_op,
@@ -67,8 +68,34 @@ def test_purge_ops_event_ledger_op_uses_24h_default_and_reports(
 
 
 
-class _Client:
+class _NoOpsConsoleTablesEngine:
+    """476 전 DB 흉내 — ``to_regclass``가 언제나 NULL이라 운영 콘솔 보존 정비가 건너뛴다."""
+
     def __init__(self) -> None:
+        self.checked: list[str] = []
+
+    def connect(self) -> Any:
+        engine = self
+
+        class _Conn:
+            async def __aenter__(self) -> Any:
+                return self
+
+            async def __aexit__(self, *exc: object) -> None:
+                return None
+
+            async def execute(self, _sql: object, params: dict[str, str]) -> Any:
+                engine.checked.append(params["t"])
+                return SimpleNamespace(scalar_one=lambda: False)
+
+        return _Conn()
+
+
+class _Client:
+    engine: Any
+
+    def __init__(self) -> None:
+        self.engine = _NoOpsConsoleTablesEngine()
         self.pairs: list[tuple[DedupRefreshScope, DedupRefreshScope, bool]] = []
         self.pair_options: list[dict[str, object]] = []
         self.route_overlaps: list[
@@ -504,6 +531,9 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
         "purged": 11,
         "retention": "90 days",
     }
+    # 운영 콘솔 브리지 산출 표 보존(476) — 표가 없는 DB는 건너뛴다.
+    assert result.output_for_node("purge_ops_console_records") == {"purged": {}}
+    assert client.engine.checked == [table for table, _column, _days in OPS_CONSOLE_RETENTION]
 
 
 def test_consistency_dedup_refresh_ops_have_retry_policy() -> None:
@@ -522,6 +552,7 @@ def test_consistency_dedup_refresh_ops_have_retry_policy() -> None:
         retry_by_name["purge_resolved_integrity_findings"]
         == MAINTENANCE_RETRY_POLICY
     )
+    assert retry_by_name["purge_ops_console_records"] == MAINTENANCE_RETRY_POLICY
     # 판정만 하는 op — 재시도해도 결과가 같다.
     assert retry_by_name["check_dedup_refresh_outcome"] is None
 

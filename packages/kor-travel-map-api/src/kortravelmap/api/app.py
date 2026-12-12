@@ -139,6 +139,7 @@ from kortravelmap.api.routers import (
 from kortravelmap.api.routers.admin_features import (
     AdminManualFeatureCanonicalJSONResponse,
 )
+from kortravelmap.api.routers.ops_actions import router as ops_actions_router
 from kortravelmap.api.routers.ops_live import build_ops_live_hub, build_ops_live_router
 from kortravelmap.api.settings import ApiSettings
 from kortravelmap.api.transport_state_service import close_state_store
@@ -796,6 +797,93 @@ def _assert_no_production_debug_surface(application: FastAPI, settings: ApiSetti
         )
 
 
+async def _start_ops_bridge(
+    application: FastAPI, settings: ApiSettings, core_settings: KorTravelMapSettings
+) -> Any:
+    """운영 콘솔 Dagster 브리지를 lifespan task로 띄운다(``ops_bridge_enabled``일 때만).
+
+    Dagster GraphQL client는 프로세스 수명 하나를 동작 서비스와 함께 쓴다(설계 §4.10).
+    """
+    from kortravelmap.api.db import get_engine
+    from kortravelmap.api.ops_bridge import start_ops_bridge
+    from kortravelmap.api.routers.ops_actions import build_map_graphql
+
+    if core_settings.pg_dsn is None:
+        raise RuntimeError("KOR_TRAVEL_MAP_PG_DSN is required when the ops bridge is enabled")
+    client = httpx.AsyncClient(
+        timeout=settings.dagster_request_timeout_seconds,
+        limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
+        follow_redirects=False,
+    )
+    application.state.ops_dagster_client = client
+    graphql = build_map_graphql(settings, client)
+    application.state.ops_dagster_graphql = graphql
+    dsn = core_settings.pg_dsn
+    try:
+        return await start_ops_bridge(
+            settings=settings,
+            engine=await get_engine(),
+            graphql=graphql,
+            dsn=dsn.get_secret_value() if hasattr(dsn, "get_secret_value") else str(dsn),
+            hub=getattr(application.state, "ops_live_hub", None),
+        )
+    except BaseException:
+        # 브리지를 못 띄우면 lifespan의 finally가 돌지 않는다 — 여기서 만든 client를 닫는다.
+        await client.aclose()
+        application.state.ops_dagster_client = None
+        raise
+
+
+_SCHEMA_REF_PREFIX = "#/components/schemas/"
+
+
+def _stabilize_component_names(schema: dict[str, Any]) -> None:
+    """같은 이름의 모델 둘(Map ``response.PageMeta``·common ``ops.models.PageMeta``)이 만나면
+    FastAPI가 **둘 다** ``kortravelmap__api__response__PageMeta`` 같은 긴 이름으로 바꾼다 — 공개
+    user spec(PinVi 소비 계약)의 component 이름이 운영 콘솔 route 때문에 바뀌면 안 된다.
+
+    그래서 Map 모델은 짧은 이름으로 되돌리고, common 운영 계약 모델은 ``Ops`` 접두 이름
+    (``OpsPageMeta``)으로 둔다. 이미 그 이름이 있으면 바꾸지 않는다(drift gate가 드러낸다).
+    """
+    schemas = schema.get("components", {}).get("schemas")
+    if not isinstance(schemas, dict):
+        return
+    renames: dict[str, str] = {}
+    for name in list(schemas):
+        if "__" not in name:
+            continue
+        short = name.rsplit("__", 1)[-1]
+        if name.startswith("kortravelcommon__"):
+            target = short if short.startswith("Ops") else f"Ops{short}"
+        elif name.startswith("kortravelmap__"):
+            target = short
+        else:
+            continue
+        if target in schemas or target in renames.values():
+            continue
+        renames[name] = target
+    if not renames:
+        return
+    for old, new in renames.items():
+        schemas[new] = schemas.pop(old)
+    schema["components"]["schemas"] = dict(sorted(schemas.items()))
+
+    def rewrite(value: Any) -> None:
+        if isinstance(value, dict):
+            ref = value.get("$ref")
+            if isinstance(ref, str) and ref.startswith(_SCHEMA_REF_PREFIX):
+                target = renames.get(ref[len(_SCHEMA_REF_PREFIX) :])
+                if target is not None:
+                    value["$ref"] = _SCHEMA_REF_PREFIX + target
+            for item in value.values():
+                rewrite(item)
+        elif isinstance(value, list):
+            for item in value:
+                rewrite(item)
+
+    rewrite(schema)
+
+
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
     """FastAPI application factory.
 
@@ -839,12 +927,32 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
                 expected_login="ktm_feature_service",
             )
         await _verify_kor_travel_geo_credentials(core_settings)
+        bridge_runtime = None
+        if settings.ops_bridge_enabled:
+            bridge_runtime = await _start_ops_bridge(application, settings, core_settings)
+            if not (settings.ops_alert_telegram_bot_token and settings.ops_alert_telegram_chat_id):
+                _logger.warning(
+                    "운영 콘솔 실패 경보가 꺼져 있다 — KT_OPS_TELEGRAM_BOT_TOKEN·"
+                    "KT_OPS_TELEGRAM_CHAT_ID가 없다(실패 서명은 기록되지만 Telegram은 가지 않는다)"
+                )
+        elif settings.is_production:
+            # 종전 MCST 실패 sensor는 지웠다(alembic 476) — 브리지가 꺼지면 Dagster 실패가
+            # 조용해진다.
+            _logger.warning(
+                "운영 콘솔 Dagster 브리지가 꺼져 있다(KOR_TRAVEL_MAP_API_OPS_BRIDGE_ENABLED) — "
+                "Dagster 실패 서명·경보가 남지 않는다"
+            )
         try:
             yield
         finally:
+            if bridge_runtime is not None:
+                await bridge_runtime.close()
             live_hub = getattr(application.state, "ops_live_hub", None)
             if live_hub is not None:
                 await live_hub.shutdown()
+            ops_dagster_client = getattr(application.state, "ops_dagster_client", None)
+            if isinstance(ops_dagster_client, httpx.AsyncClient):
+                await ops_dagster_client.aclose()
             await close_state_store()
             offline_upload_store = getattr(application.state, "offline_upload_store", None)
             offline_upload_s3_client = getattr(offline_upload_store, "s3_client", None)
@@ -1473,6 +1581,12 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         application.include_router(
             build_ops_live_router(ops_live_hub), prefix="/v1/ops", include_in_schema=False
         )
+        # 공용 운영 동작(common ActionStore, 설계 §4.9) — 동작별 역할은 서비스가 다시 본다.
+        application.include_router(
+            ops_actions_router,
+            prefix="/v1/ops",
+            dependencies=observability_dependencies,
+        )
         application.include_router(
             ops_dedup_reviews_router,
             prefix="/v1",
@@ -1537,6 +1651,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         if application.openapi_schema is not None:
             return application.openapi_schema
         schema = _default_openapi()
+        _stabilize_component_names(schema)
         _augment_problem_responses(schema)
         _apply_route_security_contract(schema, build_route_policy_matrix(application))
         application.openapi_schema = schema

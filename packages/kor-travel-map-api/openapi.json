@@ -44,6 +44,136 @@
         "title": "AccessibilityNote",
         "type": "object"
       },
+      "ActionOutcome": {
+        "additionalProperties": false,
+        "description": "동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "result": {
+            "enum": [
+              "accepted",
+              "unchanged",
+              "blocked",
+              "unknown",
+              "rejected"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ActionTarget"
+          }
+        },
+        "required": [
+          "action_id",
+          "action",
+          "target",
+          "result"
+        ],
+        "title": "ActionOutcome",
+        "type": "object"
+      },
+      "ActionRequest": {
+        "additionalProperties": false,
+        "description": "`POST {ops}/actions` 본문. 멱등 키는 헤더 `Idempotency-Key`(= 응답 `action_id`).",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "confirm_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Text"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ActionTarget"
+          }
+        },
+        "required": [
+          "action",
+          "target"
+        ],
+        "title": "ActionRequest",
+        "type": "object"
+      },
+      "ActionTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "ActionTarget",
+        "type": "object"
+      },
       "AdminAuthEventCreateRequest": {
         "additionalProperties": false,
         "description": "Next.js login/logout API가 남기는 감사 이벤트.",
@@ -15373,6 +15503,40 @@
         "title": "EnrichmentReviewRecord",
         "type": "object"
       },
+      "Envelope_ActionOutcome_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ActionOutcome"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ActionOutcome]",
+        "type": "object"
+      },
+      "Envelope_OpsActionRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsActionRecord"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[OpsActionRecord]",
+        "type": "object"
+      },
       "FeatureAliasMapChecksumData": {
         "additionalProperties": false,
         "description": "저장소 전체 alias-map checksum.",
@@ -22253,6 +22417,161 @@
         "title": "OfflineUploadWriteResponse",
         "type": "object"
       },
+      "OpsActionRecord": {
+        "additionalProperties": false,
+        "description": "``GET {ops}/actions/{action_id}`` 본문 ``data`` — 저장된 동작과 (unknown이면) 현재 판정.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "unchanged",
+                  "blocked",
+                  "unknown",
+                  "rejected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "state": {
+            "enum": [
+              "in_progress",
+              "done"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ActionTarget"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "action",
+          "target",
+          "tier",
+          "state",
+          "result",
+          "http_status",
+          "reason_code",
+          "effect",
+          "attempt",
+          "request_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "OpsActionRecord",
+        "type": "object"
+      },
+      "OpsActionRecoverRequest": {
+        "additionalProperties": false,
+        "description": "``recover`` 본문. tier 3 동작은 정확 문구를 다시 입력한다(그 시점 확인).",
+        "properties": {
+          "confirm_text": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Text"
+          }
+        },
+        "title": "OpsActionRecoverRequest",
+        "type": "object"
+      },
       "OpsConsistencyReportRecord": {
         "additionalProperties": false,
         "description": "consistency report HTTP 표현.",
@@ -24213,6 +24532,85 @@
         "title": "OpsIssueSummary",
         "type": "object"
       },
+      "OpsMeta": {
+        "additionalProperties": false,
+        "description": "S1 `meta` + 운영 확장(`generated_at`·`live_cursor`·`ledger_id`·`sources`, 모두 additive).\n\n`live_cursor`는 같은 원장의 `ledger_id`와 짝으로 보관한다(§5.3 — 원장 복원·재생성 감지).",
+        "properties": {
+          "duration_ms": {
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "ledger_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Id"
+          },
+          "live_cursor": {
+            "anyOf": [
+              {
+                "pattern": "^(0|[1-9][0-9]{0,18})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Cursor"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsPageMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SourceStatus"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources"
+          }
+        },
+        "required": [
+          "request_id",
+          "duration_ms"
+        ],
+        "title": "OpsMeta",
+        "type": "object"
+      },
       "OpsMetricsData": {
         "additionalProperties": false,
         "description": "``GET /ops/metrics`` data.",
@@ -24310,6 +24708,127 @@
           "meta"
         ],
         "title": "OpsMetricsResponse",
+        "type": "object"
+      },
+      "OpsPageMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "page_size": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "page_size"
+        ],
+        "title": "PageMeta",
+        "type": "object"
+      },
+      "OpsProblem": {
+        "additionalProperties": true,
+        "description": "M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).",
+        "properties": {
+          "action_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Id"
+          },
+          "code": {
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemFieldError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "unchanged",
+                  "blocked",
+                  "unknown",
+                  "rejected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "status",
+          "code",
+          "request_id"
+        ],
+        "title": "OpsProblem",
         "type": "object"
       },
       "PageMeta": {
@@ -27458,13 +27977,27 @@
             "type": "integer"
           },
           "ledger_id": {
-            "title": "Ledger Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Id"
           },
           "live_seq": {
-            "pattern": "^[0-9]+$",
-            "title": "Live Seq",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Seq"
           },
           "request_id": {
             "default": "",
@@ -28385,6 +28918,25 @@
           }
         },
         "title": "ProblemDetailError",
+        "type": "object"
+      },
+      "ProblemFieldError": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "title": "ProblemFieldError",
         "type": "object"
       },
       "ProviderDatasetScope": {
@@ -31647,6 +32199,48 @@
           "radius_km"
         ],
         "title": "SigunguByRadiusScope",
+        "type": "object"
+      },
+      "SourceStatus": {
+        "additionalProperties": false,
+        "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "checked_at"
+        ],
+        "title": "SourceStatus",
         "type": "object"
       },
       "StateAddress": {
@@ -47399,6 +47993,359 @@
         ]
       }
     },
+    "/v1/ops/actions": {
+      "post": {
+        "description": "결과 5종: accepted(200·202) · unchanged(200) · blocked(409) · unknown(202) ·\nrejected(422·403·404).\n\n409는 ``code``로 구별한다 — 동작 이유 코드(blocked) · ``IDEMPOTENCY_IN_PROGRESS`` ·\n``IDEMPOTENCY_KEY_MISMATCH``. 같은 actor·키·본문의 재시도는 저장 결과를 같은 상태로 재생한다.",
+        "operationId": "post_ops_action_v1_ops_actions_post",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          },
+          {
+            "description": "버튼을 누를 때 한 번 만든 UUID v4/v7(= 응답 action_id). 재시도도 같은 값.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                }
+              }
+            },
+            "description": "accepted(비동기 효과)·unknown"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsToken": []
+          }
+        ],
+        "summary": "운영 동작 실행(멱등 — Idempotency-Key = action_id)",
+        "tags": [
+          "ops-actions"
+        ]
+      }
+    },
+    "/v1/ops/actions/{action_id}": {
+      "get": {
+        "operationId": "get_ops_action_v1_ops_actions__action_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "title": "Action Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_OpsActionRecord_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsToken": []
+          }
+        ],
+        "summary": "운영 동작 상태(같은 actor만) — unknown이면 상위 현재 판정 포함",
+        "tags": [
+          "ops-actions"
+        ]
+      }
+    },
+    "/v1/ops/actions/{action_id}/recover": {
+      "post": {
+        "operationId": "recover_ops_action_v1_ops_actions__action_id__recover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "title": "Action Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OpsActionRecoverRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsToken": []
+          }
+        ],
+        "summary": "결과를 모르는(unknown) 동작을 상위 상태로 확정(역할·tier 재확인)",
+        "tags": [
+          "ops-actions"
+        ]
+      }
+    },
     "/v1/ops/api-call-logs": {
       "get": {
         "description": "``ops.api_call_log`` 호출 로그 목록.",
@@ -52146,7 +53093,7 @@
     },
     "/v1/ops/pipeline/schedules/{schedule_name}/commands": {
       "post": {
-        "description": "run은 스케줄이 가리키는 job을 현재 설정으로 1회 즉시 실행하고, start/stop은 스케줄 상태를 전환하며, reset은 코드 기본 상태로 되돌린다.",
+        "description": "run은 스케줄이 가리키는 job을 현재 설정으로 1회 즉시 실행하고, start/stop은 스케줄 상태를 전환하며, reset은 코드 기본 상태로 되돌린다. 이 경로는 공용 운영 동작 `POST /v1/ops/actions`와 같은 쓰기 경로(common ActionStore — 같은 멱등 규칙·같은 감사 `ops_action`)를 지난다: run → `job.launch`(target schedule), start/stop → `schedule.start`/`schedule.stop`, reset → `schedule.reset`. 그래서 tier 확인도 같다 — `reset`·`run`은 사유 5자 이상이 필요하다(없으면 422 `REASON_REQUIRED`).",
         "operationId": "post_pipeline_schedule_command_v1_ops_pipeline_schedules__schedule_name__commands_post",
         "parameters": [
           {
@@ -52276,7 +53223,7 @@
             "AdminBFF": []
           }
         ],
-        "summary": "스케줄 명령 실행 — {command: run|start|stop|reset}",
+        "summary": "스케줄 명령 실행 — {command: run|start|stop|reset} (운영 동작 facade)",
         "tags": [
           "ops-pipeline"
         ]

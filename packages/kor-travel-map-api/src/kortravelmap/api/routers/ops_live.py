@@ -40,6 +40,7 @@ from kortravelcommon.ops.live import (
 from kortravelcommon.ops.models import Capabilities, Envelope, OpsMeta
 
 from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
+from kortravelmap.api.ops_actions import ACTION_SPECS
 from kortravelmap.api.response import request_id as response_request_id
 
 if TYPE_CHECKING:
@@ -202,7 +203,8 @@ def build_ops_live_router(hub: LiveHub) -> APIRouter:
             data=Capabilities(
                 capabilities=["live"],
                 topics=_topics_for(principal, hub.topics.values()),
-                actions=[],
+                # 운영 동작 ``POST {ops}/actions``(PR2) — 서비스 토큰은 동작을 하지 못한다.
+                actions=sorted(ACTION_SPECS) if principal.sub != OPS_ACTOR else [],
             ),
             meta=OpsMeta(
                 request_id=response_request_id(request),

@@ -529,7 +529,15 @@ _COMMAND_REGISTRY: Final[dict[OperationKey, CommandPolicy]] = {
         "/v1/ops/pipeline/schedules/{schedule_name}/commands",
     ): _specialized(
         "dagster-schedule.command",
-        "schedule command request/result/claim event ledger가 외부 Dagster mutation을 소유",
+        "운영 동작 facade — ops.ops_action(common ActionStore)이 actor/key/body/result를 소유",
+    ),
+    ("POST", "/v1/ops/actions"): _specialized(
+        "ops-action.submit",
+        "ops.ops_action(common ActionStore)이 actor/Idempotency-Key/body 지문/result를 소유",
+    ),
+    ("POST", "/v1/ops/actions/{action_id}/recover"): _specialized(
+        "ops-action.recover",
+        "unknown 동작만 새 시도 토큰으로 재개 — 같은 ops_action 행이 재실행 경계",
     ),
     (
         "POST",

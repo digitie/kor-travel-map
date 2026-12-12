@@ -49,6 +49,8 @@ import { shouldRetainClaimResolutionSubmission } from "./claim-resolution-retry"
 import { describeCron } from "./pipeline-shared";
 
 const MAX_CLAIM_RESOLUTION_REASON_LENGTH = 500;
+/** 운영 동작 tier 2 사유 최소 글자 수(kor-travel-common `check_confirmation`과 같다). */
+const MIN_ACTION_REASON_CHARS = 5;
 const EMPTY_SCHEDULES: PipelineSchedule[] = [];
 
 const COMMAND_LABELS: Record<PipelineScheduleCommand, string> = {
@@ -229,6 +231,7 @@ function useSchedulePanelController({
   const [editing, setEditing] = useState<PipelineSchedule | null>(null);
   const [cronDraft, setCronDraft] = useState("");
   const [editReason, setEditReason] = useState("");
+  const [reasonErrors, setReasonErrors] = useState<Record<string, string>>({});
   const [commandReasons, setCommandReasons] = useState<Record<string, string>>(
     {},
   );
@@ -412,6 +415,18 @@ function useSchedulePanelController({
       return;
     }
     onHighlightSchedule(schedule.name);
+    // 즉시 실행·기본값 복귀는 tier 2 운영 동작이다(POST /v1/ops/actions와 같은 규칙) — 사유 5자 이상.
+    if (
+      (command === "run" || command === "reset") &&
+      (commandReasons[schedule.name]?.trim().length ?? 0) < MIN_ACTION_REASON_CHARS
+    ) {
+      setReasonErrors((current) => ({
+        ...current,
+        [schedule.name]: `즉시 실행·기본값 복귀는 사유를 ${MIN_ACTION_REASON_CHARS}자 이상 적어야 합니다.`,
+      }));
+      return;
+    }
+    setReasonErrors((current) => ({ ...current, [schedule.name]: "" }));
     if (command === "run" || command === "start") {
       const confirmed = await confirm({
         title: `${schedule.name} ${COMMAND_LABELS[command]}`,
@@ -630,6 +645,7 @@ function useSchedulePanelController({
     openEdit,
     patchSchedule,
     pendingCommand,
+    reasonErrors,
     recoveryClaim,
     resolveClaim,
     retryFrozenScheduleMutation,
@@ -962,6 +978,7 @@ function ScheduleTable({
   highlightSchedule,
   openEdit,
   pendingCommand,
+  reasonErrors,
   scheduleControlsDisabled,
   scheduleControlsDisabledReason,
   scheduleItems,
@@ -975,6 +992,7 @@ function ScheduleTable({
   | "highlightSchedule"
   | "openEdit"
   | "pendingCommand"
+  | "reasonErrors"
   | "scheduleControlsDisabled"
   | "scheduleControlsDisabledReason"
   | "scheduleItems"
@@ -1062,8 +1080,9 @@ function ScheduleTable({
             ) : null}
             <FormField
               disabled={scheduleControlsDisabled}
-              label="명령 사유 (선택)"
-              placeholder="시작·중지·reset·즉시 실행 감사 로그에 기록"
+              error={reasonErrors[schedule.name] || undefined}
+              label="명령 사유 (즉시 실행·기본값 복귀는 필수)"
+              placeholder="감사 로그에 기록 — 즉시 실행·기본값 복귀는 5자 이상 필수"
               reserveMessage={false}
               value={commandReasons[schedule.name] ?? ""}
               onChange={(event) =>
@@ -1301,6 +1320,7 @@ function SchedulePanelView({
   openEdit,
   patchSchedule,
   pendingCommand,
+  reasonErrors,
   recoveryClaim,
   resolveClaim,
   retryFrozenScheduleMutation,
@@ -1354,6 +1374,7 @@ function SchedulePanelView({
         highlightSchedule={highlightSchedule}
         openEdit={openEdit}
         pendingCommand={pendingCommand}
+        reasonErrors={reasonErrors}
         scheduleControlsDisabled={scheduleControlsDisabled}
         scheduleControlsDisabledReason={scheduleControlsDisabledReason}
         scheduleItems={scheduleItems}

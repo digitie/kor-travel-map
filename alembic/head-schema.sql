@@ -12551,11 +12551,23 @@ CREATE FUNCTION ops.emit_feature_update_request_live_event() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
+DECLARE
+  job ops.import_jobs%ROWTYPE;
 BEGIN
   PERFORM ops.emit_ops_live_event_once(
     'x.map.feature_update_request', NEW.request_id::text,
     CASE TG_OP WHEN 'INSERT' THEN 'created' ELSE 'changed' END,
     pg_catalog.jsonb_build_object('request_id', NEW.request_id, 'job_id', NEW.job_id));
+  IF TG_OP = 'INSERT' THEN
+    -- 짝 job은 이 요청 행보다 먼저 INSERT돼 그 'created' 이벤트에는 request_id가 없다. 요청이 생긴
+    -- 시점에 job 이벤트를 request_id와 함께 다시 내 filter request_id=<id> 구독이 놓치지 않게 한다.
+    SELECT * INTO job FROM ops.import_jobs WHERE job_id = NEW.job_id;
+    IF FOUND THEN
+      PERFORM ops.emit_ops_live_event_once(
+        'x.map.import_job', job.job_id::text, 'changed',
+        ops.import_job_live_data(job, NEW.request_id));
+    END IF;
+  END IF;
   RETURN NULL;
 END
 $$;
@@ -12594,6 +12606,9 @@ CREATE FUNCTION ops.emit_import_job_live_event() RETURNS trigger
 DECLARE
   r ops.import_jobs%ROWTYPE;
   v_request uuid;
+  v_kind text := CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'DELETE' THEN 'deleted'
+                 ELSE 'changed' END;
+  v_old_run text;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     r := OLD;
@@ -12606,18 +12621,22 @@ BEGIN
      WHERE request.job_id = r.job_id;
   END IF;
   PERFORM ops.emit_ops_live_event_once(
-    'x.map.import_job', r.job_id::text,
-    CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'DELETE' THEN 'deleted' ELSE 'changed' END,
-    pg_catalog.jsonb_build_object(
-      'job_id', r.job_id,
-      'job_kind', r.kind,
-      'status', r.status,
-      'dagster_run_id', COALESCE(
-        r.dagster_run_id,
-        NULLIF(COALESCE(r.payload ->> 'dagster_run_id', r.payload ->> 'run_id'), '')),
-      'root_id', r.root_id,
-      'parent_job_id', r.parent_job_id,
-      'request_id', v_request));
+    'x.map.import_job', r.job_id::text, v_kind,
+    ops.import_job_live_data(r, v_request));
+  IF TG_OP = 'UPDATE' THEN
+    -- run 연결이 바뀌면 옛 run을 구독하던 화면(filter dagster_run_id=<옛 run>)도 알아야 한다.
+    v_old_run := COALESCE(
+      OLD.dagster_run_id,
+      NULLIF(COALESCE(OLD.payload ->> 'dagster_run_id', OLD.payload ->> 'run_id'), ''));
+    IF v_old_run IS NOT NULL
+       AND v_old_run IS DISTINCT FROM (ops.import_job_live_data(r, v_request) ->> 'dagster_run_id')
+    THEN
+      PERFORM ops.emit_ops_live_event_once(
+        'x.map.import_job', r.job_id::text, 'unlinked',
+        ops.import_job_live_data(r, v_request)
+          || pg_catalog.jsonb_build_object('dagster_run_id', v_old_run));
+    END IF;
+  END IF;
   RETURN NULL;
 END
 $$;
@@ -12666,10 +12685,10 @@ CREATE FUNCTION ops.emit_ops_live_event_once(p_topic text, p_key text, p_kind te
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
 DECLARE
-  -- GUC 이름의 각 부분은 영문자로 시작해야 한다: 'ktm_live.h' || md5.
-  v_guc text := 'ktm_live.h' || pg_catalog.md5(p_topic || pg_catalog.chr(31) || p_key);
+  -- GUC 이름의 각 부분은 영문자로 시작해야 한다: x.map.import_job → ktm_live.x_map_import_job.
+  v_guc text := 'ktm_live.' || pg_catalog.translate(p_topic, '.', '_');
   v_mark text := pg_catalog.pg_current_xact_id()::text || ':'
-                 || pg_catalog.md5(p_data::text);
+                 || pg_catalog.md5(p_key || pg_catalog.chr(31) || p_data::text);
 BEGIN
   IF pg_catalog.current_setting(v_guc, true) IS NOT DISTINCT FROM v_mark THEN
     RETURN;
@@ -13261,6 +13280,85 @@ CREATE FUNCTION ops.guard_import_job_event_clock_slot_mutation() RETURNS trigger
 
 
 ALTER FUNCTION ops.guard_import_job_event_clock_slot_mutation() OWNER TO ktm_feature_schema_owner;
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: import_jobs; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.import_jobs (
+    job_id uuid DEFAULT x_extension.gen_random_uuid() NOT NULL,
+    kind text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    progress integer DEFAULT 0 NOT NULL,
+    current_stage text,
+    source_checksum text,
+    error_message text,
+    started_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    heartbeat_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    load_batch_id uuid,
+    parent_job_id uuid,
+    queue_sequence bigint NOT NULL,
+    dagster_run_id text,
+    cancellation_id uuid,
+    cancellation_requested_at timestamp with time zone,
+    cancellation_requested_by text,
+    cancellation_reason text,
+    trigger_kind text,
+    operation_key text,
+    dagster_run_status text,
+    quarantined_at timestamp with time zone,
+    quarantine_reason text,
+    dispatch_requested_at timestamp with time zone,
+    root_id uuid NOT NULL,
+    root_kind text NOT NULL,
+    dataset_membership_mode text DEFAULT 'root'::text NOT NULL,
+    CONSTRAINT ck_import_jobs_ck_import_jobs_cancellation_marker CHECK ((((cancellation_id IS NULL) AND (cancellation_requested_at IS NULL) AND (cancellation_requested_by IS NULL) AND (cancellation_reason IS NULL)) OR ((cancellation_id IS NOT NULL) AND (cancellation_requested_at IS NOT NULL) AND (cancellation_requested_by IS NOT NULL)))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_dagster_run_status CHECK (((dagster_run_status IS NULL) OR ((kind = 'provider_feature_load_run'::text) AND (dagster_run_status = ANY (ARRAY['QUEUED'::text, 'NOT_STARTED'::text, 'MANAGED'::text, 'STARTING'::text, 'STARTED'::text, 'CANCELING'::text, 'SUCCESS'::text, 'FAILURE'::text, 'CANCELED'::text]))))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_feature_engine_timeline CHECK (((kind <> ALL (ARRAY['provider_feature_load_run'::text, 'provider_feature_load'::text])) OR (((started_at IS NULL) OR (created_at <= started_at)) AND ((finished_at IS NULL) OR (created_at <= finished_at)) AND ((started_at IS NULL) OR (finished_at IS NULL) OR (started_at <= finished_at))))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_progress CHECK (((progress >= 0) AND (progress <= 100))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_registry_version_owner CHECK (((operation_key IS NULL) OR (kind = 'provider_feature_load_run'::text))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_root_kind CHECK ((root_kind = ANY (ARRAY['import_job'::text, 'update_request'::text]))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_state CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT ck_import_jobs_ck_import_jobs_trigger_kind CHECK (((trigger_kind IS NULL) OR (trigger_kind = ANY (ARRAY['schedule'::text, 'manual'::text, 'sensor'::text, 'update_request'::text, 'backfill'::text, 'system'::text])))),
+    CONSTRAINT ck_import_jobs_dispatch_requested_at CHECK (((dispatch_requested_at IS NULL) OR (kind = 'feature_update_request'::text))),
+    CONSTRAINT ck_import_jobs_membership_mode CHECK ((dataset_membership_mode = ANY (ARRAY['root'::text, 'single'::text, 'multiple'::text]))),
+    CONSTRAINT ck_import_jobs_operation_key_shape CHECK ((((kind = 'provider_feature_load_run'::text) AND (operation_key IS NOT NULL) AND (operation_key = btrim(operation_key)) AND (operation_key <> ''::text)) OR ((kind <> 'provider_feature_load_run'::text) AND (operation_key IS NULL)))),
+    CONSTRAINT ck_import_jobs_quarantine_shape CHECK ((((quarantined_at IS NULL) AND (quarantine_reason IS NULL)) OR ((quarantined_at IS NOT NULL) AND (quarantine_reason = 'unlinked_feature_update_component'::text)))),
+    CONSTRAINT ck_import_jobs_update_request_shape CHECK (((kind <> 'feature_update_request'::text) OR (quarantined_at IS NOT NULL) OR ((parent_job_id IS NULL) AND (load_batch_id IS NULL) AND (trigger_kind = 'update_request'::text) AND (operation_key IS NULL) AND (dagster_run_status IS NULL) AND (payload = '{}'::jsonb) AND ((dagster_run_id IS NULL) OR ((dagster_run_id = btrim(dagster_run_id)) AND (dagster_run_id <> ''::text))) AND ((status <> 'queued'::text) OR (dagster_run_id IS NULL)) AND ((status <> 'running'::text) OR (dagster_run_id IS NOT NULL)))))
+);
+
+
+ALTER TABLE ops.import_jobs OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: import_job_live_data(ops.import_jobs, uuid); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT pg_catalog.jsonb_build_object(
+    'job_id', r.job_id,
+    'job_kind', r.kind,
+    'status', r.status,
+    'dagster_run_id', COALESCE(
+      r.dagster_run_id,
+      NULLIF(COALESCE(r.payload ->> 'dagster_run_id', r.payload ->> 'run_id'), '')),
+    'root_id', r.root_id,
+    'parent_job_id', r.parent_job_id,
+    'request_id', p_request)
+$$;
+
+
+ALTER FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: is_valid_feature_update_filter_array(text[], integer); Type: FUNCTION; Schema: ops; Owner: ktm_feature_schema_owner
@@ -16134,10 +16232,6 @@ CREATE FUNCTION provider_sync.lock_feature_update_request_member_scopes(target_r
 
 ALTER FUNCTION provider_sync.lock_feature_update_request_member_scopes(target_request_id uuid) OWNER TO ktm_feature_schema_owner;
 
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
-
 --
 -- Name: source_entity_heads; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
@@ -18312,7 +18406,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -19405,58 +19499,6 @@ CREATE TABLE ops.import_job_events (
 ALTER TABLE ops.import_job_events OWNER TO ktm_feature_schema_owner;
 
 --
--- Name: import_jobs; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-CREATE TABLE ops.import_jobs (
-    job_id uuid DEFAULT x_extension.gen_random_uuid() NOT NULL,
-    kind text NOT NULL,
-    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    status text DEFAULT 'queued'::text NOT NULL,
-    progress integer DEFAULT 0 NOT NULL,
-    current_stage text,
-    source_checksum text,
-    error_message text,
-    started_at timestamp with time zone,
-    finished_at timestamp with time zone,
-    heartbeat_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    load_batch_id uuid,
-    parent_job_id uuid,
-    queue_sequence bigint NOT NULL,
-    dagster_run_id text,
-    cancellation_id uuid,
-    cancellation_requested_at timestamp with time zone,
-    cancellation_requested_by text,
-    cancellation_reason text,
-    trigger_kind text,
-    operation_key text,
-    dagster_run_status text,
-    quarantined_at timestamp with time zone,
-    quarantine_reason text,
-    dispatch_requested_at timestamp with time zone,
-    root_id uuid NOT NULL,
-    root_kind text NOT NULL,
-    dataset_membership_mode text DEFAULT 'root'::text NOT NULL,
-    CONSTRAINT ck_import_jobs_ck_import_jobs_cancellation_marker CHECK ((((cancellation_id IS NULL) AND (cancellation_requested_at IS NULL) AND (cancellation_requested_by IS NULL) AND (cancellation_reason IS NULL)) OR ((cancellation_id IS NOT NULL) AND (cancellation_requested_at IS NOT NULL) AND (cancellation_requested_by IS NOT NULL)))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_dagster_run_status CHECK (((dagster_run_status IS NULL) OR ((kind = 'provider_feature_load_run'::text) AND (dagster_run_status = ANY (ARRAY['QUEUED'::text, 'NOT_STARTED'::text, 'MANAGED'::text, 'STARTING'::text, 'STARTED'::text, 'CANCELING'::text, 'SUCCESS'::text, 'FAILURE'::text, 'CANCELED'::text]))))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_feature_engine_timeline CHECK (((kind <> ALL (ARRAY['provider_feature_load_run'::text, 'provider_feature_load'::text])) OR (((started_at IS NULL) OR (created_at <= started_at)) AND ((finished_at IS NULL) OR (created_at <= finished_at)) AND ((started_at IS NULL) OR (finished_at IS NULL) OR (started_at <= finished_at))))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_progress CHECK (((progress >= 0) AND (progress <= 100))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_registry_version_owner CHECK (((operation_key IS NULL) OR (kind = 'provider_feature_load_run'::text))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_root_kind CHECK ((root_kind = ANY (ARRAY['import_job'::text, 'update_request'::text]))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_state CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text]))),
-    CONSTRAINT ck_import_jobs_ck_import_jobs_trigger_kind CHECK (((trigger_kind IS NULL) OR (trigger_kind = ANY (ARRAY['schedule'::text, 'manual'::text, 'sensor'::text, 'update_request'::text, 'backfill'::text, 'system'::text])))),
-    CONSTRAINT ck_import_jobs_dispatch_requested_at CHECK (((dispatch_requested_at IS NULL) OR (kind = 'feature_update_request'::text))),
-    CONSTRAINT ck_import_jobs_membership_mode CHECK ((dataset_membership_mode = ANY (ARRAY['root'::text, 'single'::text, 'multiple'::text]))),
-    CONSTRAINT ck_import_jobs_operation_key_shape CHECK ((((kind = 'provider_feature_load_run'::text) AND (operation_key IS NOT NULL) AND (operation_key = btrim(operation_key)) AND (operation_key <> ''::text)) OR ((kind <> 'provider_feature_load_run'::text) AND (operation_key IS NULL)))),
-    CONSTRAINT ck_import_jobs_quarantine_shape CHECK ((((quarantined_at IS NULL) AND (quarantine_reason IS NULL)) OR ((quarantined_at IS NOT NULL) AND (quarantine_reason = 'unlinked_feature_update_component'::text)))),
-    CONSTRAINT ck_import_jobs_update_request_shape CHECK (((kind <> 'feature_update_request'::text) OR (quarantined_at IS NOT NULL) OR ((parent_job_id IS NULL) AND (load_batch_id IS NULL) AND (trigger_kind = 'update_request'::text) AND (operation_key IS NULL) AND (dagster_run_status IS NULL) AND (payload = '{}'::jsonb) AND ((dagster_run_id IS NULL) OR ((dagster_run_id = btrim(dagster_run_id)) AND (dagster_run_id <> ''::text))) AND ((status <> 'queued'::text) OR (dagster_run_id IS NULL)) AND ((status <> 'running'::text) OR (dagster_run_id IS NOT NULL)))))
-);
-
-
-ALTER TABLE ops.import_jobs OWNER TO ktm_feature_schema_owner;
-
---
 -- Name: import_jobs_queue_sequence_seq; Type: SEQUENCE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -19950,6 +19992,29 @@ ALTER TABLE ops.ops_action ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: ops_alert_delivery; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_alert_delivery (
+    signature text NOT NULL,
+    run_id text NOT NULL,
+    channel text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    error_code text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    sent_at timestamp with time zone,
+    next_attempt_at timestamp with time zone,
+    CONSTRAINT ck_ops_alert_delivery_attempts CHECK ((attempts >= 0)),
+    CONSTRAINT ck_ops_alert_delivery_channel CHECK ((channel = 'telegram'::text)),
+    CONSTRAINT ck_ops_alert_delivery_error CHECK (((error_code IS NULL) OR (error_code ~ '^[A-Za-z0-9_.:-]{1,64}$'::text))),
+    CONSTRAINT ck_ops_alert_delivery_status CHECK ((status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'suppressed'::text, 'disabled'::text])))
+);
+
+
+ALTER TABLE ops.ops_alert_delivery OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: ops_bridge_run; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -20106,6 +20171,53 @@ CREATE TABLE ops.ops_event_watermark (
 ALTER TABLE ops.ops_event_watermark OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: ops_failure_occurrence; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_failure_occurrence (
+    run_id text NOT NULL,
+    signature text NOT NULL,
+    job_key text NOT NULL,
+    at timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE ops.ops_failure_occurrence OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_failure_signature; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_failure_signature (
+    signature text NOT NULL,
+    kind text NOT NULL,
+    job_key text NOT NULL,
+    components jsonb NOT NULL,
+    first_seen_at timestamp with time zone NOT NULL,
+    last_seen_at timestamp with time zone NOT NULL,
+    count_total bigint DEFAULT 1 NOT NULL,
+    last_run_id text NOT NULL,
+    sample_message text,
+    state text DEFAULT 'open'::text NOT NULL,
+    ack_by text,
+    ack_at timestamp with time zone,
+    ack_memo text,
+    mute_until timestamp with time zone,
+    last_alert_at timestamp with time zone,
+    resolved_at timestamp with time zone,
+    CONSTRAINT ck_ops_failure_signature_count CHECK ((count_total >= 1)),
+    CONSTRAINT ck_ops_failure_signature_kind CHECK ((kind = ANY (ARRAY['v1'::text, 'infra'::text, 'canceled_max_runtime'::text, 'canceled_manual'::text]))),
+    CONSTRAINT ck_ops_failure_signature_memo CHECK (((ack_memo IS NULL) OR (char_length(ack_memo) <= 500))),
+    CONSTRAINT ck_ops_failure_signature_muted CHECK (((state = 'muted'::text) = (mute_until IS NOT NULL))),
+    CONSTRAINT ck_ops_failure_signature_sample CHECK (((sample_message IS NULL) OR (char_length(sample_message) <= 300))),
+    CONSTRAINT ck_ops_failure_signature_seen CHECK ((last_seen_at >= first_seen_at)),
+    CONSTRAINT ck_ops_failure_signature_state CHECK ((state = ANY (ARRAY['open'::text, 'acked'::text, 'muted'::text, 'resolved'::text])))
+);
+
+
+ALTER TABLE ops.ops_failure_signature OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: ops_live_ticket_claim; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -20159,6 +20271,33 @@ CREATE TABLE ops.ops_request_log (
 
 
 ALTER TABLE ops.ops_request_log OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: ops_run_summary; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE ops.ops_run_summary (
+    run_id text NOT NULL,
+    job_key text NOT NULL,
+    job_name text NOT NULL,
+    status text NOT NULL,
+    trigger_kind text NOT NULL,
+    trigger_name text,
+    started_at timestamp with time zone,
+    ended_at timestamp with time zone,
+    duration_ms bigint,
+    max_cpu_pct double precision,
+    max_rss_bytes bigint,
+    signature text,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_ops_run_summary_duration CHECK (((duration_ms IS NULL) OR (duration_ms >= 0))),
+    CONSTRAINT ck_ops_run_summary_rss CHECK (((max_rss_bytes IS NULL) OR (max_rss_bytes >= 0))),
+    CONSTRAINT ck_ops_run_summary_status CHECK ((status = ANY (ARRAY['SUCCESS'::text, 'FAILURE'::text, 'CANCELED'::text]))),
+    CONSTRAINT ck_ops_run_summary_trigger CHECK ((trigger_kind = ANY (ARRAY['schedule'::text, 'sensor'::text, 'action'::text, 'backfill'::text, 'reexecution'::text, 'manual'::text])))
+);
+
+
+ALTER TABLE ops.ops_run_summary OWNER TO ktm_feature_schema_owner;
 
 --
 -- Name: pipeline_cancellation_members; Type: TABLE; Schema: ops; Owner: ktm_feature_schema_owner
@@ -21860,6 +21999,22 @@ ALTER TABLE ONLY ops.ops_event_watermark
 
 
 --
+-- Name: ops_failure_occurrence ops_failure_occurrence_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_failure_occurrence
+    ADD CONSTRAINT ops_failure_occurrence_pkey PRIMARY KEY (run_id);
+
+
+--
+-- Name: ops_failure_signature ops_failure_signature_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_failure_signature
+    ADD CONSTRAINT ops_failure_signature_pkey PRIMARY KEY (signature);
+
+
+--
 -- Name: ops_live_ticket_claim ops_live_ticket_claim_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -21881,6 +22036,14 @@ ALTER TABLE ONLY ops.ops_log
 
 ALTER TABLE ONLY ops.ops_request_log
     ADD CONSTRAINT ops_request_log_pkey PRIMARY KEY (request_log_id);
+
+
+--
+-- Name: ops_run_summary ops_run_summary_pkey; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_run_summary
+    ADD CONSTRAINT ops_run_summary_pkey PRIMARY KEY (run_id);
 
 
 --
@@ -22185,6 +22348,14 @@ ALTER TABLE ONLY ops.offline_upload_command_executions
 
 ALTER TABLE ONLY ops.offline_uploads
     ADD CONSTRAINT pk_offline_uploads PRIMARY KEY (upload_id);
+
+
+--
+-- Name: ops_alert_delivery pk_ops_alert_delivery; Type: CONSTRAINT; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY ops.ops_alert_delivery
+    ADD CONSTRAINT pk_ops_alert_delivery PRIMARY KEY (signature, run_id, channel);
 
 
 --
@@ -24094,6 +24265,69 @@ CREATE INDEX idx_violations_type_status ON ops.data_integrity_violations USING b
 
 
 --
+-- Name: ix_ops_alert_delivery_created; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_alert_delivery_created ON ops.ops_alert_delivery USING btree (created_at);
+
+
+--
+-- Name: ix_ops_alert_delivery_retry; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_alert_delivery_retry ON ops.ops_alert_delivery USING btree (next_attempt_at) WHERE (status = ANY (ARRAY['pending'::text, 'failed'::text]));
+
+
+--
+-- Name: ix_ops_failure_occurrence_at; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_occurrence_at ON ops.ops_failure_occurrence USING btree (at);
+
+
+--
+-- Name: ix_ops_failure_occurrence_signature_at; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_occurrence_signature_at ON ops.ops_failure_occurrence USING btree (signature, at DESC);
+
+
+--
+-- Name: ix_ops_failure_signature_job; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_signature_job ON ops.ops_failure_signature USING btree (job_key);
+
+
+--
+-- Name: ix_ops_failure_signature_seen; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_signature_seen ON ops.ops_failure_signature USING btree (last_seen_at);
+
+
+--
+-- Name: ix_ops_failure_signature_state_seen; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_failure_signature_state_seen ON ops.ops_failure_signature USING btree (state, last_seen_at DESC);
+
+
+--
+-- Name: ix_ops_run_summary_job_started; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_run_summary_job_started ON ops.ops_run_summary USING btree (job_key, started_at DESC);
+
+
+--
+-- Name: ix_ops_run_summary_recorded; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_ops_run_summary_recorded ON ops.ops_run_summary USING btree (recorded_at);
+
+
+--
 -- Name: ops_action_created_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -25499,7 +25733,7 @@ CREATE TRIGGER trg_import_jobs_ops_live_event AFTER INSERT OR DELETE ON ops.impo
 -- Name: import_jobs trg_import_jobs_ops_live_event_update; Type: TRIGGER; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
-CREATE TRIGGER trg_import_jobs_ops_live_event_update AFTER UPDATE ON ops.import_jobs FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) OR (old.progress IS DISTINCT FROM new.progress) OR (old.current_stage IS DISTINCT FROM new.current_stage) OR (old.dagster_run_id IS DISTINCT FROM new.dagster_run_id) OR (old.dagster_run_status IS DISTINCT FROM new.dagster_run_status) OR (old.started_at IS DISTINCT FROM new.started_at) OR (old.finished_at IS DISTINCT FROM new.finished_at) OR (old.error_message IS DISTINCT FROM new.error_message) OR (old.cancellation_id IS DISTINCT FROM new.cancellation_id) OR (old.quarantined_at IS DISTINCT FROM new.quarantined_at) OR (old.dispatch_requested_at IS DISTINCT FROM new.dispatch_requested_at) OR (old.load_batch_id IS DISTINCT FROM new.load_batch_id) OR (old.parent_job_id IS DISTINCT FROM new.parent_job_id) OR (old.payload IS DISTINCT FROM new.payload))) EXECUTE FUNCTION ops.emit_import_job_live_event();
+CREATE TRIGGER trg_import_jobs_ops_live_event_update AFTER UPDATE ON ops.import_jobs FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) OR (old.current_stage IS DISTINCT FROM new.current_stage) OR (old.dagster_run_id IS DISTINCT FROM new.dagster_run_id) OR (old.dagster_run_status IS DISTINCT FROM new.dagster_run_status) OR (old.started_at IS DISTINCT FROM new.started_at) OR (old.finished_at IS DISTINCT FROM new.finished_at) OR (old.error_message IS DISTINCT FROM new.error_message) OR (old.cancellation_id IS DISTINCT FROM new.cancellation_id) OR (old.quarantined_at IS DISTINCT FROM new.quarantined_at) OR (old.dispatch_requested_at IS DISTINCT FROM new.dispatch_requested_at) OR (old.load_batch_id IS DISTINCT FROM new.load_batch_id) OR (old.parent_job_id IS DISTINCT FROM new.parent_job_id) OR (old.payload IS DISTINCT FROM new.payload))) EXECUTE FUNCTION ops.emit_import_job_live_event();
 
 
 --
@@ -28775,6 +29009,34 @@ GRANT ALL ON PROCEDURE ops.finish_provider_feature_membership_command(IN p_root_
 
 
 --
+-- Name: TABLE import_jobs; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: COLUMN import_jobs.job_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(job_id) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: COLUMN import_jobs.payload; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(payload) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
+
+
+--
+-- Name: FUNCTION import_job_live_data(r ops.import_jobs, p_request uuid); Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION lock_provider_feature_tracking_protocol(p_finalizing boolean); Type: ACL; Schema: ops; Owner: ktm_curation_command_owner
 --
 
@@ -30656,27 +30918,6 @@ GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_job_events TO ktm_curation_comman
 
 
 --
--- Name: TABLE import_jobs; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT SELECT,INSERT,UPDATE ON TABLE ops.import_jobs TO ktm_curation_command_owner;
-
-
---
--- Name: COLUMN import_jobs.job_id; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(job_id) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
-
-
---
--- Name: COLUMN import_jobs.payload; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
---
-
-GRANT UPDATE(payload) ON TABLE ops.import_jobs TO ktm_curation_command_owner;
-
-
---
 -- Name: SEQUENCE import_jobs_queue_sequence_seq; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -30790,6 +31031,13 @@ GRANT UPDATE(updated_at) ON TABLE ops.ops_action TO ktm_feature_runtime;
 
 
 --
+-- Name: TABLE ops_alert_delivery; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_alert_delivery TO ktm_feature_runtime;
+
+
+--
 -- Name: TABLE ops_bridge_run; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -30826,6 +31074,20 @@ GRANT SELECT ON TABLE ops.ops_event_watermark TO ktm_feature_runtime;
 
 
 --
+-- Name: TABLE ops_failure_occurrence; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_failure_occurrence TO ktm_feature_runtime;
+
+
+--
+-- Name: TABLE ops_failure_signature; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_failure_signature TO ktm_feature_runtime;
+
+
+--
 -- Name: TABLE ops_live_ticket_claim; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -30846,6 +31108,13 @@ GRANT SELECT,DELETE ON TABLE ops.ops_log TO ktm_feature_service;
 
 GRANT SELECT,INSERT ON TABLE ops.ops_request_log TO ktm_feature_runtime;
 GRANT SELECT,DELETE ON TABLE ops.ops_request_log TO ktm_feature_service;
+
+
+--
+-- Name: TABLE ops_run_summary; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ops.ops_run_summary TO ktm_feature_runtime;
 
 
 --

@@ -435,6 +435,12 @@
         "474_hot_provider_writes"
       ],
       "revision": "475_ops_event_ledger"
+    },
+    {
+      "down_revision": [
+        "475_ops_event_ledger"
+      ],
+      "revision": "476_ops_failure_signatures"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

@@ -179,7 +179,12 @@ async def test_kor_travel_map_client_resource_disposes_engine(
     assert options == {
         "pool_size": 1,
         "max_overflow": 0,
-        "server_settings": {"statement_timeout": "600000", "lock_timeout": "30000"},
+        "server_settings": {
+            "statement_timeout": "600000",
+            "lock_timeout": "30000",
+            # 운영 콘솔 §7.2 — run 밖 resource는 run id가 없다.
+            "application_name": "dagster-run:-",
+        },
     }
 
     assert client.engine is engine
@@ -590,3 +595,10 @@ def test_provider_record_guard_message_hides_secret(
     assert "DATA_GO_KR_SERVICE_KEY" in message
     assert "super-secret-value" not in message
     assert "provider public client wiring PR" in message
+
+
+def test_run_application_name_uses_the_first_eight_run_id_chars() -> None:
+    assert resources.run_application_name("5f0c1a2b-1111-4000-8000-000000000000") == (
+        "dagster-run:5f0c1a2b"
+    )
+    assert resources.run_application_name(None) == "dagster-run:-"
