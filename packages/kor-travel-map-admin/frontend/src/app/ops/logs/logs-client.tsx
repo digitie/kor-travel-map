@@ -2,6 +2,9 @@
 
 import {
   CallExplorer,
+  createOpsLogTailFeed,
+  logTailFilter,
+  RequestExplorer,
   isOpsLogLevel,
   LogExplorer,
   type CallExplorerProps,
@@ -9,11 +12,16 @@ import {
   type OpsEnvelope,
   type OpsInboundRequestRecord,
   type OpsLogRecord,
+  type OpsLogSnapshot,
+  type OpsLogFilters,
+  type OpsLiveResume,
   type OpsOutboundCallsData,
 } from "@kor-travel/ui/ops";
-import { useCallback, useDeferredValue, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useDeferredValue, useRef, useState } from "react";
 
 import { getJson, pathWithQuery } from "@/api/client";
+import { useMapLogLive } from "@/api/live";
 import { AdminShell } from "@/components/admin-shell";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { Input } from "@/components/ui/input";
@@ -36,10 +44,20 @@ const fetchOutbound: CallExplorerProps["fetchOutbound"] = async (signal) => {
   return { data: response.data, sources: response.meta.sources };
 };
 
+const logSubscriptionName = (filters: OpsLogFilters) =>
+  `logs-${filters.source}-${filters.min_level ?? 'all'}`;
+
+const requestHref = (id: string) => `/ops/logs/request/${encodeURIComponent(id)}`;
+
 export function LogsClient({
   initialTab,
   initialLevel,
 }: { initialTab?: string; initialLevel?: string } = {}) {
+  const router = useRouter();
+  const [feed] = useState(createOpsLogTailFeed);
+  const [logCursor, setLogCursor] = useState<OpsLogSnapshot & { requestId: string } | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const resumeLog = useRef<{ name: string; resume: OpsLiveResume } | null>(null);
   const [tab, setTab] = useState(initialTab === "api" ? "api" : "system");
   const [requestId, setRequestId] = useState("");
   const [method, setMethod] = useState("");
@@ -50,6 +68,26 @@ export function LogsClient({
   const inboundRoute = useDeferredValue(route.trim());
   const inboundStatus = useDeferredValue(status.trim());
   const normalizedLevel = initialLevel?.toUpperCase();
+  const live = useMapLogLive({
+    enabled: tab === "system" && Boolean(logCursor?.liveCursor && logCursor.requestId === logRequestId),
+    subs: logCursor?.liveCursor && logCursor.requestId === logRequestId
+      ? [{
+          name: logSubscriptionName(logCursor.filters),
+          topic: "log.tail",
+          filter: logTailFilter(logCursor.filters),
+          since: logCursor.liveCursor,
+          ledgerId: logCursor.ledgerId,
+        }]
+      : [],
+    onEvent: (_name, event) => {
+      if (!logRequestId || event.data.request_id === logRequestId) feed.push(event);
+    },
+    onReset: (name, reason, resume) => {
+      if (reason.startsWith("error:")) return;
+      resumeLog.current = { name, resume };
+      setRefreshKey((current) => current + 1);
+    },
+  });
 
   const fetchLogs: LogExplorerProps["fetchPage"] = useCallback(
     async ({ filters, cursor, pageSize }, signal) => page(
@@ -84,7 +122,12 @@ export function LogsClient({
 
   return (
     <AdminShell title="운영 로그">
-      <Tabs value={tab} onValueChange={setTab}>
+      <RequestExplorer className="mb-4" onOpen={(id) => router.push(requestHref(id))} />
+      <Tabs value={tab} onValueChange={(value) => {
+        setTab(value);
+        setLogCursor(null);
+        resumeLog.current = null;
+      }}>
         <TabsList variant="line">
           <TabsTrigger value="system">로그</TabsTrigger>
           <TabsTrigger value="api">API 호출</TabsTrigger>
@@ -97,9 +140,22 @@ export function LogsClient({
           </FilterBar>
           <LogExplorer
             key={logRequestId}
-            sources={["system", "request", "audit"]}
+            sources={["system", "request", "audit", "run"]}
             defaultFilters={isOpsLogLevel(normalizedLevel) ? { min_level: normalizedLevel } : undefined}
             fetchPage={fetchLogs}
+            live={feed}
+            liveState={live.state}
+            lastEventAt={live.lastEventAt}
+            refreshKey={refreshKey}
+            requestHref={requestHref}
+            onSnapshot={(snapshot) => {
+              setLogCursor({ ...snapshot, requestId: logRequestId });
+              const pending = resumeLog.current;
+              if (snapshot.liveCursor && pending?.name === logSubscriptionName(snapshot.filters)) {
+                pending.resume(snapshot.liveCursor, snapshot.ledgerId);
+              }
+              resumeLog.current = null;
+            }}
           />
         </TabsContent>
         <TabsContent className="mt-4 space-y-4" value="api">
@@ -119,6 +175,7 @@ export function LogsClient({
             defaultTab="inbound"
             fetchInbound={fetchInbound}
             fetchOutbound={fetchOutbound}
+            requestHref={requestHref}
           />
         </TabsContent>
       </Tabs>
