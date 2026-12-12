@@ -97,15 +97,25 @@ watermark 뒤 run(``storage_id``가 더 큰 run)은 watermark run보다 나중�
 ``FEATURE_OPERATION_SETTLE_LAG_SECONDS``의 12배)가 그것을 덮는다. 하한은 결과를 바꾸지 않고 질의
 계획만 바꾼다. Dagster가 내는 ``runs.id > (cursor) … ORDER BY runs.id LIMIT``은 cursor 값을 계획
 시점에 모르니(InitPlan) Map tag 행 전부(2026-12-12 n150 1만 8천 건)를 run마다 찾아 보고 정렬했다
-(``Buffers`` 8만 4천, 137 ms — 냉 cache면 2.4 s). ``status IN (전부) AND update_timestamp > 하한``이
-붙으면 planner가 ``idx_run_range (status, update_timestamp, …)``로 최근 run 몇 건만 읽고 tag는
-``run_id``로 찾는다(같은 결과). 여유를 짧게 두는 것도 그 때문이다 — 범위 추정이 작아야 그 계획이
-안정적으로 뽑힌다. sensor가 오래 멈췄다 돌아오면 하한도 그만큼 과거라 종전 계획으로 돌아갈 뿐
-결과는 같다."""
+(``Buffers`` 8만 4천, 약 92 ms — 냉 cache면 2.4 s).
+``status IN (전부) AND update_timestamp > 하한``이 붙으면 planner가
+``idx_run_range (status, update_timestamp, …)``로 최근 run 몇 건만 읽고 tag는 ``run_id``로
+찾는다(같은 결과). 여유를 짧게 두는 것도 그 때문이다 — 범위 추정이 작아야 그 계획이 안정적으로
+뽑힌다. sensor가 오래 멈췄다 돌아오면 하한도 그만큼 과거라 종전 계획으로 돌아갈 뿐
+결과는 같다.
+
+**전제 — 한 시계.** 여유는 code-server·run worker·daemon·PostgreSQL이 같은 호스트 시계를 쓴다고 본다
+(n150 공유 plane이 그렇다 — ``update_timestamp``는 삽입 때 DB 시각, 상태 갱신 때 run worker의
+event 시각).
+이들을 다른 호스트로 나누면 NTP 동기화가 필수다 — 시계가 이 여유보다 더 어긋나면 watermark 뒤 run이
+page에서 빠질 수 있다."""
 
 _ALL_RUN_STATUSES: Final[tuple[DagsterRunStatus, ...]] = tuple(DagsterRunStatus)
 """모든 run 상태 — ``idx_run_range``의 앞 열(``status``)을 채워 하한 열을 색인으로 받게 한다. 상태를
-거르지 않는다(저장된 status는 언제나 이 enum 값이다)."""
+거르지 않는다(저장된 status는 언제나 이 enum 값이다). 이 값은 **Map 이미지의** Dagster enum에서 오고
+run을 쓰는 쪽은 공유 host(daemon·webserver) 이미지다 — 판이 갈라져 host가 새 상태를 쓰면 그 run이
+page에서 빠진다. ``test_reconcile_status_filter_matches_the_pinned_dagster_status_set``이
+기대 집합을 고정한다(``docker/constraints-dagster.txt`` 판 정책)."""
 
 FEATURE_OPERATION_COMPLETION_BACKSTOP_SECONDS: Final[int] = 900
 """reconcile sensor가 완결 대기 root를 보고 completion sweep을 다시 내기까지의 최소 간격.

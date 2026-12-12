@@ -744,6 +744,35 @@ def test_insertion_page_bounds_update_timestamp_from_the_watermark_anchor() -> N
     assert filters.updated_after.utcoffset() == timedelta(0)
 
 
+#: dagster 1.13.24(``docker/constraints-dagster.txt``)의 run 상태 전부.
+#: reconcile page의 하한 filter는 ``status IN (이 집합)``이다 — 공유 host 이미지가 이 집합 밖
+#: 상태를 쓰면 그 run은 page에서 빠진다.
+_PINNED_DAGSTER_RUN_STATUSES = frozenset(
+    {
+        "QUEUED",
+        "NOT_STARTED",
+        "MANAGED",
+        "STARTING",
+        "STARTED",
+        "SUCCESS",
+        "FAILURE",
+        "CANCELING",
+        "CANCELED",
+    }
+)
+
+
+def test_reconcile_status_filter_matches_the_pinned_dagster_status_set() -> None:
+    """Dagster 판을 올려 상태 enum이 바뀌면 여기서 멈춘다.
+
+    host·code-server 판을 맞춘 뒤 이 집합을 고친다.
+    """
+    from kortravelmap.dagster import feature_operation_sensors as sensors
+
+    assert {status.value for status in sensors._ALL_RUN_STATUSES} == _PINNED_DAGSTER_RUN_STATUSES
+    assert {status.value for status in DagsterRunStatus} == _PINNED_DAGSTER_RUN_STATUSES
+
+
 def test_insertion_page_without_watermark_reads_from_the_start_unbounded() -> None:
     instance = _RecordingInstance(
         [_record(DagsterRunStatus.SUCCESS, run_id="first", registered=False, storage_id=1)]
