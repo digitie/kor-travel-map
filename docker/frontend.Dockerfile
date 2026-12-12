@@ -68,6 +68,13 @@ ARG KOR_TRAVEL_MAP_GIT_COMMIT=development
 
 LABEL org.opencontainers.image.revision="$KOR_TRAVEL_MAP_GIT_COMMIT"
 
+# H1(2026-12-12) — compose healthcheck는 점검마다 Node를 띄우지 않고 curl을 exec 형식으로
+# 부른다(점검 1회 자식 CPU 29.5 ms → 5.9 ms). Common Node guard(check_node_toolchain)는 Node
+# Dockerfile의 RUN을 npm/npx와 몇 data 명령으로만 받으므로 OS 패키지 설치는 정적 sh 스크립트로
+# 한다(guard가 받는 경로). Debian 저장소 판은 베이스 digest가 고정한 bookworm을 따른다.
+COPY docker/install-healthcheck-curl.sh /tmp/install-healthcheck-curl.sh
+RUN sh /tmp/install-healthcheck-curl.sh && rm /tmp/install-healthcheck-curl.sh
+
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=12705 \

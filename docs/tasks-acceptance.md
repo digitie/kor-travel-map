@@ -2323,6 +2323,16 @@ schedule 48개가 명시 RUNNING.
 - [ ] forward migration이 `apply_provider_feature_field_patch`·`author_feature_field_overrides`에서 `transport_ref`를 460의
   `visitor_info`와 같이 원천 소유로 다룬다(override가 있어도 원천 값, 운영자 값에서는 뗀다). 통합 시험이 둘을 고정한다.
 
+## T-H1-HEALTH-CURL
+
+근거: 2026-12-12 n150 — map-api(Python urllib)·map-ui(Node fetch)가 30초마다 인터프리터를 띄우고 좀비 3·6개를 남겼다.
+점검 1회 자식 CPU(x86): Python 25.8 ms·Node 29.5 ms·curl 5.9 ms.
+
+- [ ] API·UI runtime 이미지가 `/usr/bin/curl`을 갖고, compose healthcheck가 정본 curl argv(2xx만·3xx 실패·1 MiB·4초·proxy
+  무시)를 exec 형식으로 부른다. 30초 미만 주기가 없고 API·UI에 `init: true`가 있다. 시험이 argv와 실제 판정을 고정한다.
+- [ ] kor-travel-common이 heartbeat 모듈을 담은 merge commit으로 pin되고, standalone code-server가 heartbeat 형식이다.
+- [ ] Manager compose의 map-api·map-ui·map code-server가 같은 argv·heartbeat 형식이다(Manager 저장소 몫, 외부 추적).
+
 ## T-MDB-WAL
 
 근거: `docs/architecture/performance.md` §5.4, alembic `474_hot_provider_writes`. prod 배포 전 값(2026-11-15~12-12, 27일):
