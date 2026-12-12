@@ -2345,8 +2345,8 @@ async def _collect_seoul_bookstores(seoulgokr: Any, config: Any) -> list[dict[st
 
     rows: list[dict[str, Any]] = []
     async with (
-        outbound_async_client(
-            target="seoul-open-data",
+        # 서울은 인증키를 URL 경로에 싣는다. 요청 수 훅만 사용한다.
+        httpx.AsyncClient(
             timeout=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
             headers={"User-Agent": config.user_agent},
             event_hooks={"request": [_note_seoul_open_data_request]},
