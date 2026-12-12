@@ -3291,11 +3291,13 @@ async def fetch_visitkorea_detail_ops(
                 received[request.content_id] = data
             results[op] = received
     finally:
-        await client.aclose()
         try:
-            await hub.aclose()
+            await client.aclose()
         finally:
-            await aclose_outbound_transport(provider_transport)
+            try:
+                await hub.aclose()
+            finally:
+                await aclose_outbound_transport(provider_transport)
     return results
 
 
