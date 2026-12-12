@@ -46,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -65,6 +66,7 @@ from kortravelcommon.ops.actions import (
     DEFAULT_ACTION_TIERS,
     IDEMPOTENCY_IN_PROGRESS,
     IDEMPOTENCY_KEY_MISMATCH,
+    MIN_REASON_CHARS,
     action_problem,
     check_confirmation,
     dagster_submission_key,
@@ -121,6 +123,8 @@ ACTIVE_RUN_STATUSES: Final[frozenset[str]] = frozenset(
 )
 _HANDLER_TIMEOUT_SECONDS: Final[float] = 150.0
 _LEASE_RENEW_SECONDS: Final[float] = 20.0
+#: 찾기→실행 잠금 대기 상한(초) — 처리기 상한보다 짧다(넘으면 unknown이 아니라 오류 → unknown).
+_LAUNCH_LOCK_WAIT_SECONDS: Final[int] = 140
 #: 동작 찾기→실행 직렬화 advisory 잠금 namespace(ASCII ``KTMA``; 원장 ``KTML``과 다르다).
 ACTION_LOCK_NAMESPACE: Final[int] = 1263816001
 MUTE_DEFAULT_HOURS: Final[int] = 24
@@ -712,6 +716,17 @@ HANDLERS: Final[Mapping[str, Handler]] = {
 
 
 # 입력 판정 ------------------------------------------------------------------
+_REDACTION_MARKER = re.compile(r"\[REDACTED(?::[a-z_]+)?\]")
+
+
+def _reason_has_text(reason: str | None) -> bool:
+    """가린 뒤에도 사람이 쓴 글자가 5자 이상 남는가(가림 표식만 남은 사유는 사유가 아니다)."""
+    if reason is None:
+        return False
+    return len(_REDACTION_MARKER.sub("", reason).strip()) >= MIN_REASON_CHARS
+
+
+
 def confirm_phrase_for(spec: ActionSpec, req: ActionRequest) -> str | None:
     return force_terminate_phrase(req.target.id) if spec.tier == 3 else None
 
@@ -862,7 +877,17 @@ class OpsActionService:
         if self.engine is None:  # 단위 시험 대역(engine 없음)
             yield
             return
+        # pool 연결 하나를 처리기 동안(Dagster 왕복 몇 번) transaction으로 쥔다 — 같은 키의 동시
+        # 요청만 기다린다(대개 0). 대기 상한은 처리기 상한(150초) 바로 아래, 그리고 처리기가 죽어
+        # 연결이 idle in transaction으로 남으면 서버가 끊는다(공용 Postgres 기본 10분보다 짧게).
         async with self.engine.connect() as conn, conn.begin():
+            await conn.execute(text(f"SET LOCAL lock_timeout = '{_LAUNCH_LOCK_WAIT_SECONDS}s'"))
+            await conn.execute(
+                text(
+                    "SET LOCAL idle_in_transaction_session_timeout = "
+                    f"'{int(_HANDLER_TIMEOUT_SECONDS) + 30}s'"
+                )
+            )
             await conn.execute(
                 text("SELECT pg_advisory_xact_lock(:ns, hashtext(:key))"),
                 {"ns": ACTION_LOCK_NAMESPACE, "key": key},
@@ -921,14 +946,18 @@ class OpsActionService:
         async def heartbeat() -> None:
             while True:
                 await asyncio.sleep(_LEASE_RENEW_SECONDS)
-                try:
-                    renewed = await self.store.renew(
-                        actor=ctx.actor, action_id=ctx.action_id, token=token
-                    )
-                except Exception:  # noqa: BLE001 — 연장을 확인할 수 없으면 잃은 것으로 본다
-                    logger.warning("동작 lease 연장 실패 action_id=%s", ctx.action_id,
-                                   exc_info=True)
-                    return
+                renewed = False
+                for attempt in range(2):  # 일시 오류 한 번은 다시 시도한다(lease는 60초)
+                    try:
+                        renewed = await self.store.renew(
+                            actor=ctx.actor, action_id=ctx.action_id, token=token
+                        )
+                        break
+                    except Exception:  # noqa: BLE001 — 두 번 다 실패하면 잃은 것으로 본다
+                        logger.warning("동작 lease 연장 실패 action_id=%s attempt=%s",
+                                       ctx.action_id, attempt + 1, exc_info=True)
+                        if attempt == 0:
+                            await asyncio.sleep(1.0)
                 if not renewed:
                     return
 
@@ -1006,13 +1035,19 @@ class OpsActionService:
         except ValueError:
             return _problem(result="rejected", code="IDEMPOTENCY_KEY_INVALID", status=422,
                             request_id=request_id, action_id=None, title=_TITLES["rejected"])
-        # 사유는 한 번 가린 값만 쓴다 — ActionStore·schedule 감사 원장·Dagster run tag
-        # (공용 instance에 보인다)·recover 재구성이 모두 같은 값을 본다(설계 §10).
-        if req.reason is not None:
-            req = req.model_copy(update={"reason": redact_text(req.reason)})
+        # tier 확인은 **원문** 사유 길이로(가림 표식이 5자를 채우지 않게), 그 뒤에는 한 번 가린 값만
+        # 쓴다 — ActionStore·schedule 감사 원장·Dagster run tag(공용 instance에 보인다)·recover
+        # 재구성이 모두 같은 값을 본다(설계 §10).
         spec, status, code = self._precheck(
             principal, req, reason=req.reason, confirm_text=req.confirm_text
         )
+        if req.reason is not None:
+            req = req.model_copy(update={"reason": redact_text(req.reason)})
+        if (
+            code is None and spec is not None and spec.tier >= 2
+            and not _reason_has_text(req.reason)
+        ):
+            code, status = "REASON_REQUIRED", 422
         if code is not None or spec is None:
             return _problem(result="rejected", code=code or "ACTION_UNKNOWN", status=status or 422,
                             request_id=request_id, action_id=action_id,
@@ -1165,6 +1200,10 @@ class OpsActionService:
         spec, status, code = self._precheck(
             principal, req, reason=record.reason, confirm_text=confirm_text
         )
+        if code is None and spec is not None and spec.tier >= 2 and not _reason_has_text(
+            record.reason
+        ):
+            code, status = "REASON_REQUIRED", 422
         if code is not None or spec is None:
             return _problem(result="rejected", code=code or "ACTION_UNKNOWN", status=status or 422,
                             request_id=request_id, action_id=key, title=_TITLES["rejected"])

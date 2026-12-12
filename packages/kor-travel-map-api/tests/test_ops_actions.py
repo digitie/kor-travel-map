@@ -211,10 +211,13 @@ def test_actions_http_results(harness: tuple[TestClient, _Dagster, FakeActionSto
     client, dagster, store = harness
     cancel = {"action": "run.cancel", "target": {"kind": "run", "id": RUN_ID},
               "reason": "상위 장애 확인 뒤 중단"}
-    # Idempotency-Key 없음 → 422(필수 헤더), 잘못된 모양 → 422 IDEMPOTENCY_KEY_INVALID(rejected).
+    # Idempotency-Key 없음·잘못된 모양 → 둘 다 422 IDEMPOTENCY_KEY_INVALID(rejected) problem.
     missing = _post(client, cancel, None)
     assert missing.status_code == 422
     assert missing.headers["content-type"].startswith("application/problem+json")
+    assert missing.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
+    assert missing.json()["result"] == "rejected"
+    assert "action_id" in missing.json()
     invalid = _post(client, cancel, "not-a-uuid")
     assert invalid.status_code == 422
     assert invalid.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
@@ -412,3 +415,25 @@ async def test_lease_loss_cancels_the_running_handler(monkeypatch: pytest.Monkey
     result = await service._run_handler(ctx, ACTION_SPECS["failure.ack"], req, "tok")  # noqa: SLF001
     assert (result.result, result.reason_code) == ("unknown", "LEASE_LOST")
     assert cancelled.is_set()
+
+
+def test_reason_of_only_redaction_markers_is_rejected(
+    harness: tuple[TestClient, _Dagster, FakeActionStore],
+) -> None:
+    """tier 2 사유는 원문 길이로 보고, 가린 뒤 표식만 남으면 사유가 아니다(리뷰 R1)."""
+    client, _dagster, store = harness
+    body = {"action": "run.cancel", "target": {"kind": "run", "id": RUN_ID},
+            "reason": "user@example.com"}
+    response = _post(client, body, str(uuid.uuid4()))
+    assert (response.status_code, response.json()["code"]) == (422, "REASON_REQUIRED")
+    assert store.rows == {}
+
+
+def test_idempotency_header_is_required_in_openapi(
+    harness: tuple[TestClient, _Dagster, FakeActionStore],
+) -> None:
+    client, _dagster, _store = harness
+    operation = client.app.openapi()["paths"]["/v1/ops/actions"]["post"]  # type: ignore[attr-defined]
+    [header] = [p for p in operation["parameters"] if p["name"] == "Idempotency-Key"]
+    assert header["required"] is True
+    assert header["in"] == "header"

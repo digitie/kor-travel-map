@@ -15,7 +15,7 @@ import logging
 from typing import Annotated, Any, Final
 
 import httpx
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from kortravelcommon.ops.action_store import ActionStore
 from kortravelcommon.ops.models import ActionOutcome, ActionRequest, Envelope, OpsProblem
@@ -158,8 +158,18 @@ def _response(result: ActionHttpResult) -> JSONResponse:
     )
 
 
+_IDEMPOTENCY_HEADER_DOC: Final[dict[str, Any]] = {
+    "name": "Idempotency-Key",
+    "in": "header",
+    "required": True,
+    "description": "버튼을 누를 때 한 번 만든 UUID v4/v7(= 응답 action_id). 재시도도 같은 값.",
+    "schema": {"type": "string", "title": "Idempotency-Key"},
+}
+
+
 @router.post(
     "/actions",
+    openapi_extra={"parameters": [_IDEMPOTENCY_HEADER_DOC]},
     response_model=Envelope[ActionOutcome],
     summary="운영 동작 실행(멱등 — Idempotency-Key = action_id)",
     responses={
@@ -176,13 +186,6 @@ async def post_ops_action(
     context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
     service: Annotated[OpsActionService, Depends(get_ops_action_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    idempotency_key: Annotated[
-        str,
-        Header(
-            alias="Idempotency-Key",
-            description="버튼을 누를 때 한 번 만든 UUID v4/v7(= 응답 action_id). 재시도도 같은 값.",
-        ),
-    ],
 ) -> Any:
     """결과 5종: accepted(200·202) · unchanged(200) · blocked(409) · unknown(202) ·
     rejected(422·403·404).
@@ -192,7 +195,9 @@ async def post_ops_action(
     """
     result = await service.submit(
         principal=action_principal(request, context),
-        idempotency_key=idempotency_key,
+        # 헤더는 OpenAPI에서 필수(openapi_extra)지만 FastAPI 검증에 맡기지 않는다 — 없거나 틀리면
+        # 일반 422가 아니라 동작 problem(IDEMPOTENCY_KEY_INVALID, result·action_id)이 나가야 한다.
+        idempotency_key=request.headers.get("Idempotency-Key"),
         req=body,
         request_id=response_request_id(request),
         session=session,

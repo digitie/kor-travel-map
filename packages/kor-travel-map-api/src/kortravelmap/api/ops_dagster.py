@@ -64,9 +64,10 @@ IDEMPOTENT_REQUEST_TAG: Final[str] = "kortravel/idempotent-request"
 _MAX_RESPONSE_BYTES: Final[int] = 4 * 1024 * 1024
 _TOTAL_TIMEOUT_SECONDS: Final[float] = 10.0
 _CACHE_SIZE: Final[int] = 4096
-#: 실패 run 상세(처음부터 읽기)의 쪽 크기·상한(1,000 × 100 = 이벤트 10만).
-_DETAIL_PAGE_LIMIT: Final[int] = 1000
-_DETAIL_MAX_PAGES: Final[int] = 100
+#: 실패 run 상세(처음부터 읽기)의 쪽 크기·상한(500 × 200 = 이벤트 10만). common 브리지 page_limit와
+#: 같은 500 — 실패 이벤트의 원인 사슬(stack 포함)이 실려도 응답 상한 4 MiB 안에 들게.
+_DETAIL_PAGE_LIMIT: Final[int] = 500
+_DETAIL_MAX_PAGES: Final[int] = 200
 _PREFETCH_PER_CYCLE: Final[int] = 5
 #: 실패 상세를 기다리며 브리지 주기를 되돌리는 최대 횟수(넘으면 빈 구성 요소로 기록).
 DETAIL_ATTEMPTS: Final[int] = 3
@@ -296,6 +297,8 @@ class RunObservation:
     step_failure: FailureObservation | None = None
     run_failure: FailureObservation | None = None
     max_runtime_exceeded: bool = False
+    #: run tag를 실제로 읽었는가(빈 tag와 "모름"을 가른다 — trigger 유도).
+    tags_known: bool = False
     #: 이 프로세스가 이 run의 로그를 처음부터(``afterCursor`` 없음) 읽기 시작했는가.
     from_start: bool = False
     #: 처음부터 끝까지(``hasMore`` 거짓) 다 읽었는가 — 거짓이면 종료 콜백이 다시 읽는다.
@@ -387,6 +390,8 @@ class MapDagsterGraphQL:
         self._idempotent_supported: bool | None = None
         self._detail_attempts: dict[str, int] = {}
         self._detail_wanted: set[str] = set()
+        self._tag_attempts: dict[str, int] = {}
+        self._tags_wanted: set[str] = set()
 
     # 전송 ------------------------------------------------------------------
     async def _post(
@@ -603,7 +608,9 @@ class MapDagsterGraphQL:
             result = data.get("runsOrError") or {}
             for item in result.get("results") or []:
                 if isinstance(item, dict) and item.get("runId"):
-                    self._slot(str(item["runId"])).tags = _tags(item.get("tags"))
+                    slot = self._slot(str(item["runId"]))
+                    slot.tags = _tags(item.get("tags"))
+                    slot.tags_known = True
         elif operation == "KtOpsRunEvents":
             conn = data.get("logsForRun") or {}
             run_id = variables.get("runId")
@@ -627,13 +634,11 @@ class MapDagsterGraphQL:
         (:data:`_DETAIL_MAX_PAGES`)에 닿거나 run이 사라졌으면 가진 것으로 끝낸다.
         """
         cached = self._cache.get(run_id)
-        if cached is not None and cached.complete:
+        if cached is not None and cached.complete and cached.tags_known:
             return cached
-        data = await self.execute("KtOpsRunTags", {"runId": run_id})
-        observation = self._slot(run_id)
-        run = data.get("runOrError") or {}
-        if run.get("__typename") == "Run":
-            observation.tags = _tags(run.get("tags"))
+        observation = await self.ensure_tags(run_id)
+        if observation.complete:
+            return observation
         observation.from_start = False
         observation.complete = False
         cursor: str | None = None
@@ -647,6 +652,18 @@ class MapDagsterGraphQL:
                 break
             cursor = conn.get("cursor") or cursor
         observation.complete = True
+        return observation
+
+    async def ensure_tags(self, run_id: str) -> RunObservation:
+        """run tag만(trigger 유도). 이미 읽었으면 그대로."""
+        observation = self._slot(run_id)
+        if observation.tags_known:
+            return observation
+        data = await self.execute("KtOpsRunTags", {"runId": run_id})
+        run = data.get("runOrError") or {}
+        if run.get("__typename") == "Run":
+            observation.tags = _tags(run.get("tags"))
+        observation.tags_known = True  # 사라진 run도 "읽음"(빈 tag)으로 둔다
         return observation
 
     # 종료 콜백 → 다음 주기 prefetch ------------------------------------------
@@ -665,6 +682,16 @@ class MapDagsterGraphQL:
             self._detail_attempts.pop(next(iter(self._detail_attempts)))
         return True
 
+    def request_tags(self, run_id: str) -> bool:
+        """tag를 모르는 성공 run(재시작 직후 다음 주기에 끝난 run). 한 번만 기다린다."""
+        if self._tag_attempts.get(run_id, 0) >= 1:
+            return False
+        self._tag_attempts[run_id] = 1
+        self._tags_wanted.add(run_id)
+        while len(self._tag_attempts) > self._cache_size:
+            self._tag_attempts.pop(next(iter(self._tag_attempts)))
+        return True
+
     async def _prefetch_wanted_details(self) -> None:
         for run_id in list(self._detail_wanted)[:_PREFETCH_PER_CYCLE]:
             self._detail_wanted.discard(run_id)
@@ -672,6 +699,12 @@ class MapDagsterGraphQL:
                 await self.ensure_observation(run_id)
             except DagsterUnavailable as exc:
                 logger.warning("실패 run 상세 읽기 실패 run_id=%s code=%s", run_id, exc)
+        for run_id in list(self._tags_wanted)[:_PREFETCH_PER_CYCLE]:
+            self._tags_wanted.discard(run_id)
+            try:
+                await self.ensure_tags(run_id)
+            except DagsterUnavailable as exc:
+                logger.warning("run tag 읽기 실패 run_id=%s code=%s", run_id, exc)
 
 
 def _field_missing(errors: object, name: str) -> bool:

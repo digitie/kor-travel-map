@@ -1081,7 +1081,7 @@ function ScheduleTable({
             <FormField
               disabled={scheduleControlsDisabled}
               error={reasonErrors[schedule.name] || undefined}
-              label="명령 사유 (선택)"
+              label="명령 사유 (즉시 실행·기본값 복귀는 필수)"
               placeholder="감사 로그에 기록 — 즉시 실행·기본값 복귀는 5자 이상 필수"
               reserveMessage={false}
               value={commandReasons[schedule.name] ?? ""}

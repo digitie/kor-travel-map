@@ -239,9 +239,16 @@ class MapOpsBridge:
         needs_failure = run.status in _TERMINAL_FAILURE
         if (
             needs_failure
-            and (observation is None or not observation.complete)
+            and (observation is None or not observation.complete or not observation.tags_known)
             and self.graphql.request_detail(run.run_id)
         ):
+            raise DetailPending(run.run_id)
+        if (
+            not needs_failure
+            and (observation is None or not observation.tags_known)
+            and self.graphql.request_tags(run.run_id)
+        ):
+            # 성공 run도 trigger(tag)를 모르면 한 번만 기다린다(그 뒤엔 manual로 기록).
             raise DetailPending(run.run_id)
         outcome = await record_run_finished(
             db, run, observation, alerts_enabled=self.dispatcher.alerter.enabled
