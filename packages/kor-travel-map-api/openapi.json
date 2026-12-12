@@ -6933,10 +6933,14 @@
                 "type": "number"
               },
               {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
               },
               {
                 "type": "integer"
+              },
+              {
+                "type": "string"
               }
             ],
             "title": "Lat"
@@ -6947,10 +6951,14 @@
                 "type": "number"
               },
               {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
               },
               {
                 "type": "integer"
+              },
+              {
+                "type": "string"
               }
             ],
             "title": "Lon"
@@ -8920,10 +8928,14 @@
                 "type": "number"
               },
               {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
               },
               {
                 "type": "integer"
+              },
+              {
+                "type": "string"
               }
             ],
             "title": "Radius Km"

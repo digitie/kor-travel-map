@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "b6bfe00ec741b68743fc819abdea88ab2f714487ab134ea3158303f338009d51"
+      "sha256": "ef690803723dcf94c183ad306a1dfb156de4c3f5e5b3a2faf68c819862bb9b02"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -326,6 +326,11 @@
       "date": "2026-12-05",
       "task": "T-TRANSPORT-REF-FUEL 주유소 place transport_ref",
       "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}`의 `transport_ref` 판별 union에 `FuelStationTransportRef{kind=fuel_station, natural_key, state_feature_id}`를 더했다(additive — 모르는 `kind`는 무시하는 기존 규칙). 주유소 place(06020000)에만 있고, `natural_key`는 오피넷 uni_id, `state_feature_id`는 Map 주유소 상태 상세(`/v1/service/transport/fuel-stations/{id}`)의 id다 — 검색·지도에서 연 주유소(PG UUID)에서 지오 검색 없이 현재가·편의시설 상세로 간다(2026-12-05 소유자: 주유소는 PG place로 남는다). PinVi user·admin exact 재vendor 대상이다."
+    },
+    {
+      "date": "2026-12-12",
+      "task": "T-OPS-CONSOLE PR3 공용 운영 콘솔 텔레메트리",
+      "change": "baseline sha256 재고정(admin만, user·service 불변). operator `GET /v1/ops/logs`·`/v1/ops/timeline/{request_id}`·`/v1/ops/calls/outbound`·`/v1/ops/calls/inbound`·`/v1/ops/calls/{call_id}` 5 operation(common ops Envelope·CallRecord, 서명 cursor)을 더하고 `GET /v1/ops/system-logs`·`/v1/ops/api-call-logs`를 deprecated 별칭으로 표시했다(같은 응답 모양, `request_id` 서버 필터 query 추가). common `PageMeta`는 Map `PageMeta`와 이름이 겹쳐 `OpsPageMeta`로 둔다. PinVi admin 재vendor 대상이다."
     }
   ],
   "surfaces": {
@@ -857,7 +862,7 @@
     },
     "admin": {
       "counts": {
-        "added": 22,
+        "added": 27,
         "removed": 12,
         "renamed": 0,
         "enum_changes": 7,
@@ -1002,6 +1007,31 @@
         {
           "target_operation": "GET /v1/ops/rest-area-food/review",
           "basis": "ADR-127: 휴게소 먹거리 연결·주유소 짝 검토 목록(operator, Valkey read only)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/logs",
+          "basis": "common ops-console §4.8 운영 로그(system·request·audit, request_id 서버 필터)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/timeline/{request_id}",
+          "basis": "common ops-console §9.3 요청 타임라인(앱 간 병합 깊이 1)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/calls/outbound",
+          "basis": "common ops-console §4.1 아웃바운드 호출 target별 집계",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/calls/inbound",
+          "basis": "common ops-console §4.1 인바운드 요청 기록",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/calls/{call_id}",
+          "basis": "common ops-console §4.8 호출 한 건(CallRecord)",
           "applied": true
         }
       ],

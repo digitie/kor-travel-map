@@ -40,6 +40,7 @@ from kortravelmap.infra.outbound_http import (
     OperationOf,
     install_outbound_transport_wrapper,
 )
+from pydantic import SecretStr
 from starlette.requests import Request
 
 from kortravelmap.api.auth import build_request_id_trust
@@ -95,10 +96,11 @@ def derived_secret(settings: ApiSettings, label: bytes) -> bytes | None:
 
     HMAC-SHA256(secret, label) — 원 비밀과 다른 용도 키가 같은 값이 되지 않는다. 비밀이 없으면 None.
     """
-    secret = settings.cursor_signing_secret
-    if secret is None:
+    secret: object = settings.cursor_signing_secret
+    raw = secret.get_secret_value() if isinstance(secret, SecretStr) else secret
+    if not isinstance(raw, str) or not raw:
         return None
-    return hmac.new(secret.get_secret_value().encode("utf-8"), label, hashlib.sha256).digest()
+    return hmac.new(raw.encode("utf-8"), label, hashlib.sha256).digest()
 
 
 def effective_route_template(scope: Mapping[str, Any]) -> str | None:

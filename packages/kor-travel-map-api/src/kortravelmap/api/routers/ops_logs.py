@@ -26,6 +26,7 @@ scope(설계 §10.1): 로그·타임라인·호출 한 건은 ``ops:logs``, 호�
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import time
 from collections.abc import Sequence
@@ -90,8 +91,9 @@ __all__ = [
 
 router = APIRouter(prefix="/ops", tags=["ops"])
 
-#: 타임라인 항목·로그의 ``app``(설계 §4.8).
-APP_NAME: Final[str] = "map"
+#: 타임라인 항목·로그의 ``app``(설계 §4.8). 공용 운영 env ``KT_OPS_APP``(Manager가 주입하는 정본
+#: 이름)을 따르고 없으면 ``map``.
+APP_NAME: Final[str] = os.environ.get("KT_OPS_APP", "").strip() or "map"
 _PEER_TIMEOUT_SECONDS: Final[float] = 2.0
 _TIMELINE_TOTAL_TIMEOUT_SECONDS: Final[float] = 4.0
 _PEER_MAX_RESPONSE_BYTES: Final[int] = 1024 * 1024
