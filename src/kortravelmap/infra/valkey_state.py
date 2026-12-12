@@ -80,6 +80,7 @@ __all__ = [
     "StateSwapRefused",
     "SwapResult",
     "ValkeyStateStore",
+    "effective_shrink_baseline",
     "evaluate_shrink_guard",
     "make_valkey_client",
     "state_key",
@@ -220,10 +221,22 @@ class StateSwapRefused(StateStoreError):
 
     failure_kind = "state_swap_refused"
 
-    def __init__(self, message: str, *, baseline: int | None, new_count: int) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        baseline: int | None,
+        new_count: int,
+        effective_baseline: int | None = None,
+        served_valid_ratio: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.baseline = baseline
+        """최근 교체 창의 최대값(첫 적재면 ``None``)."""
         self.new_count = new_count
+        self.effective_baseline = baseline if effective_baseline is None else effective_baseline
+        """실제로 비교한 기준 — 서비스 세대의 유효 몫(``served_valid_ratio``)을 곱한 값."""
+        self.served_valid_ratio = served_valid_ratio
 
 
 class StateSwapConflict(StateStoreError):
@@ -266,18 +279,39 @@ class ShrinkGuard:
             raise ValueError("baseline_min은 1 이상, min_count는 0 이상이어야 한다.")
 
 
+def effective_shrink_baseline(
+    recent_counts: Sequence[int], served_valid_ratio: float | None = None
+) -> int:
+    """거부 기준으로 비교할 개수 — 최근 교체 창의 최대값 × 서비스 세대의 유효 몫.
+
+    ``served_valid_ratio``는 지금 서비스 세대에서 **아직 유효한** 항목의 몫(0~1)이다(예보: 미래
+    시각이 남은 위치 / 세대 개수, 세대가 데이터셋 ``max_age``보다 오래됐으면 0). ``None``이면 몫을
+    모르거나 따지지 않는 데이터셋이라 최대값 그대로다. 서비스 세대가 신선하면(몫 1) 기준은 최대값
+    그대로라 나눠 줄어드는 집합(106 → 27 → 7 → 0)을 여전히 막는다. 서비스 세대가 이미 만료돼 가면
+    기준이 그만큼 내려간다 — 다 만료된 세대를 지키려고 새 집합을 거부하면 지키는 것이 없다
+    (2026-12-09→12-12 예보 59시간 만료 사고).
+    """
+    baseline = max(recent_counts, default=0)
+    if served_valid_ratio is None:
+        return baseline
+    ratio = min(1.0, max(0.0, served_valid_ratio))
+    return math.floor(baseline * ratio)
+
+
 def evaluate_shrink_guard(
     recent_counts: Sequence[int],
     new_count: int,
     guard: ShrinkGuard,
     *,
     allow_shrink: bool = False,
+    served_valid_ratio: float | None = None,
 ) -> str | None:
     """교체를 거부할 이유를 돌려준다. 받아들이면 ``None``.
 
     ``recent_counts``는 최근 교체된 세대들의 개수다(비면 첫 적재). 기준은 그 **최대값**이다 — 직전
-    하나와만 비교하면 106 → 27 → 7 → 0처럼 나눠 줄어드는 것을 막지 못한다. ``allow_shrink``(운영자
-    run config)는 모든 거부를 넘긴다.
+    하나와만 비교하면 106 → 27 → 7 → 0처럼 나눠 줄어드는 것을 막지 못한다. ``served_valid_ratio``가
+    있으면 기준에 그 몫을 곱한다(:func:`effective_shrink_baseline`). 절대 하한(``min_count``)은
+    몫과 상관없이 언제나 건다. ``allow_shrink``(운영자 run config)는 모든 거부를 넘긴다.
     """
     if new_count < 0:
         raise ValueError("new_count는 음수일 수 없다.")
@@ -285,18 +319,24 @@ def evaluate_shrink_guard(
         return None
     if new_count < guard.min_count:
         return f"새 집합 {new_count}건이 절대 하한 {guard.min_count}건 미만이다."
-    baseline = max(recent_counts, default=0)
+    recent_max = max(recent_counts, default=0)
+    baseline = effective_shrink_baseline(recent_counts, served_valid_ratio)
+    label = (
+        f"최근 최대 {recent_max}건"
+        if baseline == recent_max
+        else (
+            f"최근 최대 {recent_max}건 × 서비스 세대 유효 몫 {served_valid_ratio:.0%}"
+            f" = {baseline}건"
+        )
+    )
     if new_count == 0:
         if guard.allow_empty_below_baseline and baseline < guard.baseline_min:
             return None
-        return f"새 집합이 0건이다(최근 최대 {baseline}건)."
+        return f"새 집합이 0건이다({label})."
     if baseline >= guard.baseline_min:
         floor = math.ceil(baseline * guard.min_ratio)
         if new_count < floor:
-            return (
-                f"새 집합 {new_count}건이 최근 최대 {baseline}건의 {guard.min_ratio:.0%}"
-                f"({floor}건) 미만이다."
-            )
+            return f"새 집합 {new_count}건이 {label}의 {guard.min_ratio:.0%}({floor}건) 미만이다."
     return None
 
 
@@ -417,7 +457,10 @@ class SwapResult:
     meta: GenerationMeta
     previous_generation: str | None
     baseline: int | None
-    """거부 검사에 쓴 기준(최근 최대). 첫 적재면 ``None``."""
+    """최근 교체 창의 최대값. 첫 적재면 ``None``."""
+    effective_baseline: int | None = None
+    """거부 검사에 실제로 쓴 기준(최대값 × 서비스 세대 유효 몫, :func:`effective_shrink_baseline`).
+    첫 적재면 ``None``."""
 
 
 def state_key(dataset: str, *parts: str) -> str:
@@ -1093,6 +1136,33 @@ class ValkeyStateStore:
         except ValueError as exc:
             raise StateStoreUnavailable(f"{dataset} recent_counts가 깨졌다.") from exc
 
+    async def full_refused_at(self, dataset: str) -> datetime | None:
+        """마지막으로 전량 교체가 거부된 시각(:meth:`mark_full_refused`). 없거나 만료됐으면
+        ``None``.
+
+        깨진 값은 없는 것으로 본다 — 이 표지는 "전량 재시도를 잠시 미룬다"는 최선의 힌트라 그것
+        때문에 적재를 멈추지 않는다.
+        """
+        async with _unavailable_on_error("전량 거부 표지 읽기"):
+            raw = await _resolve(self._client.get(state_key(dataset, "full_refused")))
+        if raw is None:
+            return None
+        try:
+            at = datetime.fromisoformat(_text(raw))
+        except ValueError:
+            return None
+        return at if at.utcoffset() is not None else None
+
+    async def mark_full_refused(self, dataset: str, at: datetime, ttl_seconds: int) -> None:
+        """전량 교체가 거부됐다고 적는다(TTL). 예보 적재가 주기 전량을 이 시각부터 잠시 미루고
+        증분 사슬을 이어 가게 한다(ADR-122 2026-12-12 개정). 세대·포인터와 무관한 키다."""
+        if ttl_seconds < 1:
+            raise ValueError("ttl_seconds는 1 이상이어야 한다.")
+        async with _unavailable_on_error("전량 거부 표지 쓰기"):
+            await _resolve(
+                self._client.set(state_key(dataset, "full_refused"), _iso(at), ex=ttl_seconds)
+            )
+
     # -- 쓰기 ------------------------------------------------------------------
 
     async def _retrying(
@@ -1264,6 +1334,7 @@ class ValkeyStateStore:
         membership_verified: bool | None = None,
         clock_epoch: str | None = None,
         join: JoinCounts | None = None,
+        served_valid_ratio: float | None = None,
     ) -> SwapResult:
         """새 세대를 쓰고 포인터를 원자적으로 바꾼다(ADR-114 D3).
 
@@ -1277,7 +1348,8 @@ class ValkeyStateStore:
         ``recent_counts``에도 개수를 넣지 않는다(거부 기준은 원천 전량에만 건다).
         ``sync_*``·``full_synced_at``·``row_duplicates``·``membership_verified``·
         ``clock_epoch``는 세대 meta에, ``members``(멤버십 장부)는 세대 ``members`` 키에 함께
-        적힌다 — cursor·장부는 그 세대와 같은 교체로만 바뀐다.
+        적힌다 — cursor·장부는 그 세대와 같은 교체로만 바뀐다. ``served_valid_ratio``는 지금 서비스
+        세대의 유효 몫이다 — 거부 기준에 곱한다(:func:`effective_shrink_baseline`, 예보 전량).
         """
         unique: dict[str, StateItem] = {}
         for item in items:
@@ -1297,11 +1369,24 @@ class ValkeyStateStore:
             )
         recent = await self.recent_counts(dataset)
         baseline = max(recent) if recent else None
+        effective = (
+            effective_shrink_baseline(recent, served_valid_ratio) if recent else None
+        )
         if apply_guard:
-            reason = evaluate_shrink_guard(recent, len(unique), guard, allow_shrink=allow_shrink)
+            reason = evaluate_shrink_guard(
+                recent,
+                len(unique),
+                guard,
+                allow_shrink=allow_shrink,
+                served_valid_ratio=served_valid_ratio,
+            )
             if reason is not None:
                 raise StateSwapRefused(
-                    f"{dataset} 교체 거부: {reason}", baseline=baseline, new_count=len(unique)
+                    f"{dataset} 교체 거부: {reason}",
+                    baseline=baseline,
+                    new_count=len(unique),
+                    effective_baseline=effective,
+                    served_valid_ratio=served_valid_ratio,
                 )
 
         generation = f"{loaded_at.astimezone(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}"
@@ -1376,6 +1461,7 @@ class ValkeyStateStore:
             meta=_parse_meta(dataset, generation, cast("dict[Any, Any]", meta_fields)),
             previous_generation=previous_generation,
             baseline=baseline,
+            effective_baseline=effective,
         )
 
     async def _flip(

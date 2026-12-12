@@ -8,6 +8,7 @@ from kortravelmap.infra.valkey_state import (
     STATE_KEY_PREFIX,
     ShrinkGuard,
     StateStoreNotConfigured,
+    effective_shrink_baseline,
     evaluate_shrink_guard,
     make_valkey_client,
     state_key,
@@ -170,3 +171,23 @@ def test_schema_versions_are_per_dataset() -> None:
         assert state_schema_version(dataset) == 1, dataset
         assert state_key(dataset, "current") == f"{STATE_KEY_PREFIX}:{dataset}:current"
     assert STATE_KEY_PREFIX == "ktm:state:v1"
+
+
+def test_served_valid_ratio_scales_only_the_ratio_baseline() -> None:
+    """2026-12-12: 만료돼 가는 서비스 세대의 몫만큼 기준을 낮춘다. 신선하면(1) 그대로다."""
+    assert effective_shrink_baseline([106, 27]) == 106
+    assert effective_shrink_baseline([106, 27], 1.0) == 106
+    assert effective_shrink_baseline([106, 27], 0.5) == 53
+    assert effective_shrink_baseline([106], 0.0) == 0
+    assert effective_shrink_baseline([106], 1.7) == 106  # 범위 밖은 자른다
+    assert effective_shrink_baseline([], 0.5) == 0
+    # 신선한 세대면 나눠 줄어드는 집합을 여전히 막는다.
+    assert evaluate_shrink_guard([27, 106], 7, INCIDENTS, served_valid_ratio=1.0) is not None
+    # 다 만료된 세대 뒤에는 비율 기준이 사라지지만 0건은 여전히 거부한다.
+    assert evaluate_shrink_guard([106], 7, INCIDENTS, served_valid_ratio=0.0) is None
+    assert evaluate_shrink_guard([106], 0, INCIDENTS, served_valid_ratio=0.0) is not None
+    # 절대 하한은 몫과 상관없다.
+    assert evaluate_shrink_guard([20_000], 9_999, FUEL, served_valid_ratio=0.0) is not None
+    reason = evaluate_shrink_guard([106], 20, INCIDENTS, served_valid_ratio=0.9)
+    assert reason is not None
+    assert "유효 몫 90%" in reason

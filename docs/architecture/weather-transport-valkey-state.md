@@ -179,6 +179,7 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
 | `…:{ds}:current` | STRING | 지금 읽을 세대 id. 만료 없음. 바꾸는 자리는 교체 스크립트 하나 |
 | `…:{ds}:previous` | STRING | 직전 세대 id(교체 스크립트가 함께 바꾼다). cursor 검증용 |
 | `…:{ds}:recent_counts` | LIST | 최근 교체 6번의 개수(최신이 앞). D4 기준 |
+| `…:{ds}:full_refused` | STRING(TTL 6시간) | 마지막 예보 전량 거부 시각(weather 예보만, 2026-12-12). 주기 전량을 미루고 증분을 잇는 표지 |
 | `…:{ds}:lock` | STRING(NX, TTL) | 적재 하나만 돌게 하는 잠금. 토큰 비교 후 해제 |
 | `…:{ds}:{gen}:meta` | HASH | `count`·`geo_count`·`lookup_count`·`duplicates`·`source_collected_at`·`loaded_at`·`run_id`·`guard_override` |
 | `…:{ds}:{gen}:items` | HASH | `feature_id` → 값 JSON(엔티티 하나 = 필드 하나, "묶음 단위") |
@@ -249,6 +250,11 @@ airports}`)만 쓰고, 기존 PG transport 적재는 그대로 둔다(결정 7).
   이어지면 옛 세대가 남고 나이가 늘어 읽기 응답의 `stale`이 드러낸다(D5) — Dagster run 실패가 경보 자리다.
   **(2026-11-24 개정이 대체: 거부는 세대를 지키고 건너뛰며, 서비스 세대가 경고 임계(`max_age`보다 낮다)를 넘었을 때만 run 실패 — 아래 "2026-11-24 개정" 절.)**
 - 진짜로 줄었으면 운영자가 run config `allow_shrink: true`로 한 번 통과시킨다(`meta.guard_override=1`로 남는다).
+- **(2026-12-12 개정, weather 예보 전량만)** 기준에 지금 서비스 세대의 **유효 몫**을 곱한다(`effective_shrink_baseline` —
+  미래 예보 시각이 남은 위치 / 세대 개수, 세대가 `max_age`보다 오래됐으면 0). 신선한 세대면 기준 그대로, 다 만료된 세대면
+  절대 하한만 남는다. 거부된 예보 전량은 `…:{ds}:full_refused`(TTL 6시간) 표지로 주기 전량만 미루고(재시도 사이 증분 하나 이상) 증분을 잇는다.
+  2026-12-09 → 12-12에 거부가 이어지며 다 만료된 예보 세대를 약 59시간 서비스한 사고가 출처다 — 정본은
+  `docs/etl/weather-forecast-incremental-ingest.md` 결정 11.
 
 ### D5. 신선도
 
