@@ -2322,3 +2322,17 @@ schedule 48개가 명시 RUNNING.
 - [ ] Python 경계(`author_admin_feature_field_overrides`·수동 생성)가 `facility_info.transport_ref`가 든 운영자 입력을 422로 거부한다.
 - [ ] forward migration이 `apply_provider_feature_field_patch`·`author_feature_field_overrides`에서 `transport_ref`를 460의
   `visitor_info`와 같이 원천 소유로 다룬다(override가 있어도 원천 값, 운영자 값에서는 뗀다). 통합 시험이 둘을 고정한다.
+
+## T-MDB-WAL
+
+근거: `docs/architecture/performance.md` §5.4, alembic `474_hot_provider_writes`. prod 배포 전 값(2026-11-15~12-12, 27일):
+`kor_travel_map` WAL 75.5 GB(하루 약 2.8 GB — `pg_stat_statements` `toplevel` 문장만, `track=all` 중첩 중복 제외), base 갱신 376만·HOT 137, head 갱신 230만·HOT 0, entity HOT 15.7%,
+source link 갱신 225만, Feature 갱신 39만·HOT 0.
+
+- [ ] 474 배포 7일 뒤 `pg_stat_statements`(db `postgres`, `toplevel` 문장만) `kor_travel_map` WAL 일 평균이 배포 전(약 2.8 GB)보다
+  줄었다(목표 절반 이하).
+- [ ] `pg_stat_user_tables` 배포 뒤 증분: base·head·entity HOT 비율이 각각 50% 이상, source link 갱신이 재관측 수보다
+  훨씬 적다(같은 값 갱신 없음).
+- [ ] 같은 원본 재관측이 per-row 문장을 돌지 않는다 — `INSERT INTO provider_sync.source_records` 호출 수가 새 record 수에
+  가깝다.
+- [ ] (선택) writer를 멈춘 창에서 base 표 `VACUUM (FULL, ANALYZE)` 여부를 소유자가 정한다(디스크 여유 확인).

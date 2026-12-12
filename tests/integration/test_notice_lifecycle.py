@@ -1074,15 +1074,22 @@ async def test_reconcile_preserves_cross_provider_dataset_winners(
         source_entity_type=_KREX_ET,
         source_entity_id=f"legacy::{delete_lineage}",
     )
-    await migrated_session.execute(
-        text(
-            "UPDATE feature.feature_notices SET valid_end_time = :ended_at "
-            "WHERE feature_id = :feature_id"
+    # 종료 시각은 base를 거쳐 쓴다(474: base 값이 안 바뀐 patch는 effective를 다시 쓰지 않는다 —
+    # 모든 writer가 base → effective 순서로 쓰므로 effective만 고친 상태는 재현 대상이 아니다).
+    revision = (
+        await migrated_session.execute(
+            text("SELECT row_revision FROM feature.features WHERE feature_id = :feature_id"),
+            {"feature_id": cross_scope_winner_key},
+        )
+    ).scalar_one()
+    assert await feature_repo._write_notice_end_time(
+        migrated_session,
+        feature_id=str(cross_scope_winner_key),
+        provider_dataset_id=await feature_repo.resolve_active_provider_dataset_id(
+            migrated_session, provider=_KREX, dataset_key=_KREX_DS
         ),
-        {
-            "ended_at": _NOW + timedelta(minutes=6),
-            "feature_id": cross_scope_winner_key,
-        },
+        expected_row_revision=int(revision),
+        end_time=_NOW + timedelta(minutes=6),
     )
 
     # KREX snapshot에서 close_guard 계보가 사라져도 다른 scope의 winner가
