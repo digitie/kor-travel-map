@@ -7,7 +7,7 @@
 // 2. 그 cursor를 `since`로 Map 원장 topic(`x.map.*`)을 구독하고, **그 뒤** 화면 query를 한 번 무효화한다 —
 //    cursor가 스냅샷보다 앞서므로 그 사이 변화는 이벤트로 온다(설계 §5.6 "cursor를 먼저 읽는다").
 // 3. 이벤트마다 해당 query를 무효화(refetch)한다. 이벤트 data를 화면에 직접 반영하지 않는다.
-// 4. `reset`(재전송 창 초과·backpressure)을 받으면 cursor를 다시 읽어 `resume`하고 다시 무효화한다.
+// 4. `reset`(재전송 창 초과·backpressure)을 받으면 cursor를 다시 읽고 스냅샷과 구독을 새로 시작한다.
 // 연결·재연결·lease(15분)·polling 대체·close code(1012 원장 재생성 포함) 처리는 common 클라이언트가 맡는다.
 // 5. 배포에 ticket 비밀이 없으면(BFF `live_disabled`) WS를 접고 common `transport: "polling"`으로 원장을
 //    `GET {ops}/live/events`(BFF 프록시, 관리자 세션 인증)로 읽어 같은 무효화를 이어 간다.
@@ -16,7 +16,6 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   useOpsLive,
   type OpsLivePollData,
-  type OpsLiveResume,
   type OpsLiveState,
   type OpsLiveSubscription,
   type UseOpsLiveOptions,
@@ -470,6 +469,22 @@ function nonCancellingClient(queryClient: QueryClient): QueryClient {
   });
 }
 
+// cursor 앞에서 시작된 첫 요청은 invalidateQueries만으로 취소되지 않을 수 있다.
+function snapshotClient(queryClient: QueryClient): QueryClient {
+  return new Proxy(queryClient, {
+    get(target, property, receiver) {
+      if (property === "invalidateQueries") {
+        const invalidate: QueryClient["invalidateQueries"] = async (filters, options) => {
+          await target.cancelQueries(filters);
+          return target.invalidateQueries(filters, options);
+        };
+        return invalidate;
+      }
+      return Reflect.get(target, property, receiver) as unknown;
+    },
+  });
+}
+
 /** 논리 topic별 trailing throttle 창 — 그 사이 이벤트는 한 번의 무효화로 합친다(종전 2초 polling보다 빠르다). */
 const INVALIDATION_WINDOW_MS = 500;
 /** capabilities(cursor) 재시도 backoff. 얻기 전에는 WS를 열지 않는다(구독이 since 없이 매달리지 않게). */
@@ -590,6 +605,7 @@ function useThrottledInvalidation(
 function useLiveHandlers(
   planned: readonly PlannedSubscription[],
   invalidate: (logicals: readonly OpsLiveTopic[]) => void,
+  restartCursor: () => void,
   sink: LiveErrorSink,
 ) {
   const { setLastError, setLoggedOut, setLiveDisabled } = sink;
@@ -605,25 +621,16 @@ function useLiveHandlers(
     [logicalsByName, invalidate],
   );
   const onReset = useCallback(
-    (name: string, reason: string, resume: OpsLiveResume) => {
+    (_name: string, reason: string) => {
       if (reason.startsWith("error:")) {
         // 서버가 구독을 거절했다(권한·필터) — 그대로 다시 부르면 같은 거절이 반복된다.
         setLastError(`ops live 구독 거절: ${reason.slice("error:".length)}`);
         return;
       }
-      // 4: 새 cursor로 잇고 그 뒤 스냅샷을 다시 읽는다.
-      const resumeFromCursor = async () => {
-        try {
-          const next = await fetchLiveCursor();
-          resume(next.since, next.ledgerId);
-          invalidateByName(name);
-        } catch (error) {
-          setLastError(errorText(error));
-        }
-      };
-      void resumeFromCursor();
+      // 구독을 잠시 내려 cursor 로더의 backoff·cleanup을 초기 연결과 동일하게 쓴다.
+      restartCursor();
     },
-    [invalidateByName, setLastError],
+    [restartCursor, setLastError],
   );
   const getTicket = useCallback(async () => {
     try {
@@ -669,6 +676,8 @@ export function useOpsLiveInvalidation({
   const [lastError, setLastError] = useState<string | null>(null);
   const [loggedOut, setLoggedOut] = useState(false);
   const [liveDisabled, setLiveDisabled] = useState(false);
+  const [cursorEpoch, setCursorEpoch] = useState(0);
+  const restartCursor = useCallback(() => setCursorEpoch((value) => value + 1), []);
   const sink = useMemo(() => ({ setLastError, setLoggedOut, setLiveDisabled }), []);
   const disabled = !enabled || OPS_LIVE_DISABLED || planned.length === 0;
   const wanted = !disabled && !loggedOut;
@@ -690,10 +699,10 @@ export function useOpsLiveInvalidation({
   );
 
   const invalidateAll = useCallback(() => {
-    const client = nonCancellingClient(queryClient);
+    const client = snapshotClient(queryClient);
     for (const topic of stableTopics) invalidateLiveTopic(client, topic, adapterRef.current);
   }, [queryClient, stableTopics]);
-  const cursor = useLiveCursor(wanted, topicDependency, invalidateAll, sink);
+  const cursor = useLiveCursor(wanted, `${cursorEpoch}:${topicDependency}`, invalidateAll, sink);
   const subs = useMemo<OpsLiveSubscription[]>(
     () =>
       cursor === null
@@ -709,7 +718,7 @@ export function useOpsLiveInvalidation({
     [planned, cursor],
   );
   const invalidate = useThrottledInvalidation(queryClient, adapterRef);
-  const { getTicket, ...handlers } = useLiveHandlers(planned, invalidate, sink);
+  const { getTicket, ...handlers } = useLiveHandlers(planned, invalidate, restartCursor, sink);
   const url = useMemo(() => buildOpsLiveUrl(), []);
   const common = {
     ...handlers,

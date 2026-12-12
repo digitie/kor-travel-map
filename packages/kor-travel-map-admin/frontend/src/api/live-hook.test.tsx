@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -129,6 +129,76 @@ describe("useOpsLiveInvalidation (common useOpsLive)", () => {
     // 이벤트발 무효화는 논리 topic별 trailing throttle(500 ms) 뒤에 한 번이다.
     expect(queryClient.getQueryState(runKey)?.isInvalidated).toBe(false);
     await waitFor(() => expect(queryClient.getQueryState(runKey)?.isInvalidated).toBe(true));
+  });
+
+  it("첫 query가 진행 중이면 cursor 뒤에서 스냅샷을 새로 읽는다", async () => {
+    const queryClient = new QueryClient();
+    const queryKey = ["pipeline", "dagster-run", "run-1"];
+    const initialFetch = vi.fn(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise<string>((resolve, reject) => {
+          if (signal.aborted) {
+            reject(signal.reason);
+            return;
+          }
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          if (initialFetch.mock.calls.length > 1) resolve("after cursor");
+        }),
+    );
+    renderHook(() => {
+      const query = useQuery({ queryKey, queryFn: initialFetch });
+      useOpsLiveInvalidation({ topics: ["dagster_run:run-1"] });
+      return query;
+    }, { wrapper: wrapper(queryClient) });
+
+    await waitFor(() => expect(queryClient.getQueryData(queryKey)).toBe("after cursor"));
+    expect(initialFetch).toHaveBeenCalledTimes(2);
+    expect(initialFetch.mock.calls[0][0].signal.aborted).toBe(true);
+  });
+
+  it("reset 뒤 capabilities가 한 번 실패해도 새 cursor로 구독을 복구한다", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/v1/ops/capabilities")) {
+        calls += 1;
+        if (calls === 2) return new Response(null, { status: 503 });
+        return Response.json({
+          data: { ops_contract: 1, capabilities: ["live"], topics: [], actions: [] },
+          meta: { request_id: "r", duration_ms: 1, live_cursor: String(calls), ledger_id: "ledger-1" },
+        });
+      }
+      return Response.json({ data: { ticket: "kt1.payload.sig" } });
+    }));
+    const { result } = renderHook(
+      () => useOpsLiveInvalidation({ topics: ["dagster_run:run-1"] }),
+      { wrapper: wrapper(new QueryClient()) },
+    );
+    function hello(socket: FakeSocket) {
+      socket.receive({
+        type: "hello",
+        conn_id: "c",
+        ledger_id: "ledger-1",
+        server_time: "2026-12-12T10:00:00.000+09:00",
+        lease_expires_at: "2026-12-12T10:15:00.000+09:00",
+        hb_interval_ms: 15000,
+        max_frame_bytes: 65536,
+        replay: { purged_through: "0", max_events: 1000 },
+        topics_allowed: ["x.map.import_job"],
+      });
+    }
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    const first = FakeSocket.instances[0];
+    act(() => hello(first));
+    await waitFor(() => expect(first.sent.some((frame) => frame.type === "subscribe")).toBe(true));
+    const sub = first.sent.find((frame) => frame.type === "subscribe")?.subs?.[0];
+    act(() => first.receive({ type: "reset", sub_id: sub?.sub_id, reason: "window_exceeded" }));
+    await waitFor(() => expect(calls).toBe(2));
+    expect(result.current.state).not.toBe("live");
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(2), { timeout: 2500 });
+    const second = FakeSocket.instances[1];
+    act(() => hello(second));
+    await waitFor(() => expect(second.sent.some((frame) => frame.type === "subscribe")).toBe(true));
+    expect(second.sent.find((frame) => frame.type === "subscribe")?.subs?.[0]?.since).toBe("3");
   });
 
   it("cursor 조회가 실패하면 소켓을 열지 않고 재시도하며 '실시간'으로 보이지 않는다", async () => {
