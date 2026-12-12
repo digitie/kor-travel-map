@@ -690,7 +690,13 @@ PY
 
 build_playwright_image() {
   MAP_PLAYWRIGHT_IMAGE="tvn34c-playwright:${RUN_KEY:0:12}"
-  local image_id
+  local image_id local_io_guard
+  # n150 I/O 가드: PSI io full avg60이 상한(기본 20%)을 넘는 동안 build를 시작하지 않는다.
+  # lockfile이 바뀐 build만 `npm ci` layer를 다시 만들지만, 그때도 prod 적재와 겹치지 않게 한다.
+  local_io_guard="${MAP_E2E_IO_GUARD:-${HOME:-/nonexistent}/io-guard.sh}"
+  if [[ "$local_io_guard" != "off" && -x "$local_io_guard" ]]; then
+    "$local_io_guard" --wait || die "I/O guard refused to start the executor build"
+  fi
   image_id="$(docker build --pull=false --quiet \
     --build-arg "C7_REPOSITORY_COMMIT=$MAP_COMMIT" \
     --file "$MAP_DIR/docker/c7-playwright.Dockerfile" \
