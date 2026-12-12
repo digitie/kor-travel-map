@@ -958,7 +958,7 @@ async def test_datasets_and_pipeline_rest_share_committed_canonical_operations(
             features_routes_enabled=False,
             admin_routes_enabled=False,
             ops_routes_enabled=True,
-            api_call_log_enabled=False,
+            ops_telemetry_enabled=False,
             prometheus_metrics_enabled=False,
             admin_proxy_secret=SecretStr(_PROXY_SECRET),
             admin_trusted_proxy_cidrs=["127.0.0.1/32"],

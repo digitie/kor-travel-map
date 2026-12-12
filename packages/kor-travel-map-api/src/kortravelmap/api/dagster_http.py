@@ -7,6 +7,11 @@ import logging
 
 import httpx
 from fastapi import HTTPException, Request, status
+from kortravelmap.infra.outbound_http import (
+    DAGSTER_CALL_TARGET,
+    graphql_operation,
+    outbound_async_client,
+)
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from kortravelmap.api import dagster_schedule_service
@@ -166,7 +171,9 @@ def http_client_from_request(
     client = getattr(request.state, "dagster_http_client", None)
     if isinstance(client, httpx.AsyncClient) and not client.is_closed:
         return client
-    client = httpx.AsyncClient(
+    client = outbound_async_client(
+        target=DAGSTER_CALL_TARGET,
+        operation_of=graphql_operation,
         timeout=settings.dagster_request_timeout_seconds,
         limits=httpx.Limits(max_connections=4, max_keepalive_connections=0),
     )

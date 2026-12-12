@@ -4043,7 +4043,7 @@ async def test_two_phase_reconciliation_service_routes_use_one_fresh_session_tra
         ApiSettings(
             _env_file=None,
             admin_proxy_secret=None,
-            api_call_log_enabled=False,
+            ops_telemetry_enabled=False,
             cache_target_service_principals=[
                 {
                     "principal_id": f"svc:pinvi-route-it-{role}",

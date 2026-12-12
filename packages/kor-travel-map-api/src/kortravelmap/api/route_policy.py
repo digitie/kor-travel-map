@@ -381,8 +381,15 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/ops/capabilities": RoutePolicy.OPERATOR,
     # -- operator — 존치 ops 관측 read(BFF 또는 ops:read principal).
     "/v1/ops/metrics": RoutePolicy.OPERATOR,
+    # 옛 로그 두 경로 — PinVi 이전 전까지의 deprecated 별칭(``ops:read``, 새 표를 읽는다).
     "/v1/ops/system-logs": RoutePolicy.OPERATOR,
     "/v1/ops/api-call-logs": RoutePolicy.OPERATOR,
+    # -- operator — 공용 운영 콘솔 로그·타임라인·호출(§4.8, scope는 endpoint 의존성).
+    "/v1/ops/logs": RoutePolicy.OPERATOR,
+    "/v1/ops/timeline/{request_id}": RoutePolicy.OPERATOR,
+    "/v1/ops/calls/outbound": RoutePolicy.OPERATOR,
+    "/v1/ops/calls/inbound": RoutePolicy.OPERATOR,
+    "/v1/ops/calls/{call_id}": RoutePolicy.OPERATOR,
     "/v1/ops/dedup-reviews": RoutePolicy.OPERATOR,
     "/v1/ops/consistency/reports": RoutePolicy.OPERATOR,
     "/v1/ops/consistency/issues": RoutePolicy.OPERATOR,

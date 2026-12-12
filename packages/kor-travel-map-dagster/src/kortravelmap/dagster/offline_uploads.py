@@ -51,9 +51,11 @@ async def load_offline_upload_op(context: OpExecutionContext) -> dict[str, objec
 
     settings = KorTravelMapSettings()
     if settings.kor_travel_geo_base_url:
-        import httpx
+        from kortravelmap.geocoding import GEO_CALL_TARGET
+        from kortravelmap.infra.outbound_http import outbound_async_client
 
-        async with httpx.AsyncClient(
+        async with outbound_async_client(
+            target=GEO_CALL_TARGET,
             base_url=settings.kor_travel_geo_base_url.get_secret_value(),
             timeout=geo_http_timeout(settings),
         ) as http:

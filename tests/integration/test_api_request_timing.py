@@ -55,7 +55,7 @@ async def test_slow_request_line_counts_exactly_the_handler_statements(
             admin_routes_enabled=False,
             debug_routes_enabled=False,
             ops_routes_enabled=False,
-            api_call_log_enabled=False,
+            ops_telemetry_enabled=False,
             prometheus_metrics_enabled=False,
             slow_request_log_ms=50,
         )

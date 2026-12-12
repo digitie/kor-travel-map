@@ -72,6 +72,7 @@ FORWARD_ONLY_REVISIONS = (
     "473_theme_attach_watermark",
     "474_hot_provider_writes",
     "475_ops_event_ledger",
+    "477_ops_telemetry_logs",
 )
 
 

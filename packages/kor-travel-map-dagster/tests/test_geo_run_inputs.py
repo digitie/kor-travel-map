@@ -99,7 +99,7 @@ def _patch_geo_http(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
 
     monkeypatch.setenv("KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_BASE_URL", "http://geo.test")
     monkeypatch.setenv("KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY", "k" * 16)
-    monkeypatch.setattr(resources.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(httpx, "AsyncClient", client_factory)
 
 
 def test_resource_without_base_url_reads_none(monkeypatch: pytest.MonkeyPatch) -> None:

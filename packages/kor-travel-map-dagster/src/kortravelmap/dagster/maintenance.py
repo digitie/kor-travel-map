@@ -2,10 +2,11 @@
 
 import math
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from kortravelcommon.ops.purge import purge_older_than
 from kortravelmap.category import PlaceCategoryCode
 from kortravelmap.client import (
     DEDUP_RESCORE_BATCH_SIZE,
@@ -1026,6 +1027,59 @@ async def purge_expired_notices_op(context: OpExecutionContext) -> dict[str, obj
     return metadata
 
 
+#: 운영 저장 레코드 보존(공용 운영 콘솔 §11) — (표, 시각 열, 보존). 원장 ``ops_event``는 이 경로가
+#: 아니라 seq 기준 삭제만 쓴다(common ``events.purge_ledger``).
+OPS_RECORD_RETENTION: Final[tuple[tuple[str, str, timedelta], ...]] = (
+    ("ops.ops_log", "at", timedelta(days=14)),
+    ("ops.ops_request_log", "at", timedelta(days=7)),
+    ("ops.ops_call_log", "started_at", timedelta(days=30)),
+    ("ops.ops_action", "created_at", timedelta(days=400)),
+)
+#: 표 하나의 삭제 예산(초). 넘기면 남은 행은 다음 날 run이 지운다.
+OPS_RECORD_PURGE_BUDGET_SECONDS: Final[float] = 300.0
+
+
+async def _purge_ops_records(engine: Any) -> dict[str, object]:
+    """표마다 common ``purge_older_than``(5,000행 배치·짧은 transaction). 표 하나의 실패가 나머지를
+    막지 않고, 실패한 표는 오류 종류만 남긴다."""
+    purged: dict[str, int] = {}
+    errors: dict[str, str] = {}
+    for table, column, keep in OPS_RECORD_RETENTION:
+        try:
+            purged[table] = await purge_older_than(
+                engine, table, column, keep, budget_seconds=OPS_RECORD_PURGE_BUDGET_SECONDS
+            )
+        except Exception as exc:  # noqa: BLE001 - 다른 표 삭제는 계속한다
+            errors[table] = type(exc).__name__
+    return {"purged": purged, "errors": errors}
+
+
+@op(
+    name="purge_ops_records",
+    required_resource_keys={"kor_travel_map_client"},
+    retry_policy=MAINTENANCE_RETRY_POLICY,
+)
+async def purge_ops_records_op(context: OpExecutionContext) -> dict[str, object]:
+    """보존 기간이 지난 운영 로그·요청·호출·동작 감사 행을 지운다(공용 운영 콘솔 §11).
+
+    ``ops_log`` 14일·``ops_request_log`` 7일·``ops_call_log`` 30일·``ops_action`` 400일. 정비 역할
+    (``ktm_feature_service``)의 DELETE다. 어느 표든 실패하면 다른 표를 다 지운 뒤 op를 실패시킨다.
+    """
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    result = await client.purge_ops_records(_purge_ops_records)
+    purged = dict(cast("Mapping[str, int]", result.get("purged", {})))
+    errors = dict(cast("Mapping[str, str]", result.get("errors", {})))
+    metadata: dict[str, object] = {
+        "purged": purged,
+        "errors": errors,
+        "retention_days": {table: keep.days for table, _column, keep in OPS_RECORD_RETENTION},
+    }
+    context.add_output_metadata(metadata)
+    if errors:
+        raise RuntimeError(f"ops record purge failed for: {sorted(errors)}")
+    return metadata
+
+
 @op(
     name="drain_expired_cache_target_snapshots",
     required_resource_keys={"kor_travel_map_client"},
@@ -1247,7 +1301,8 @@ async def drain_expired_cache_target_snapshots_op(
     description=(
         "F1~F10 consistency report를 먼저 저장하고(dedup과 독립), DB 기준 dedup 후보 큐를 갱신한 "
         "뒤 다시 내보내지 않은 pending 후보를 현재 데이터로 재채점하고, 검색 인지도를 다시 "
-        "계산하며, 보존 기간이 지난 notice와 resolved integrity finding을 정리한다."
+        "계산하며, 보존 기간이 지난 notice와 resolved integrity finding, 운영 저장 레코드"
+        "(로그·요청·호출·동작 감사)를 정리한다."
     ),
 )
 def consistency_dedup_refresh_job() -> None:
@@ -1261,6 +1316,7 @@ def consistency_dedup_refresh_job() -> None:
     check_dedup_refresh_outcome_op(dedup_refresh)
     purge_expired_notices_op()
     purge_resolved_integrity_findings_op()
+    purge_ops_records_op()
 
 
 @job(

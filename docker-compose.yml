@@ -459,6 +459,10 @@ services:
       KOR_TRAVEL_MAP_API_OPS_CANCEL_TOKEN: ${KOR_TRAVEL_MAP_API_OPS_CANCEL_TOKEN:-}
       KOR_TRAVEL_MAP_API_OPS_FIXTURE_TOKEN: ${KOR_TRAVEL_MAP_API_OPS_FIXTURE_TOKEN:-}
       KOR_TRAVEL_MAP_API_OPS_PRINCIPAL_REQUIRED: ${KOR_TRAVEL_MAP_API_OPS_PRINCIPAL_REQUIRED:-false}
+      # 공용 운영 콘솔(§10.1) — 서버 간 ``ops:logs`` token(로그·타임라인·호출 한 건)과 타임라인
+      # 병합 대상 앱 고정 목록(JSON 배열). 둘 다 선택이다(빈 값 = 없음).
+      KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN: ${KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN:-}
+      KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS: '${KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS:-[]}'
       # T-VN-M01: API는 생성 전용 raw token을 절대 받지 않고 digest와 kill-switch만
       # 받는다. production은 flag=false인 사전 provision 단계에서도 digest를
       # hard-require하며 entrypoint가 migration 전에 settings 정본으로 재검증한다.

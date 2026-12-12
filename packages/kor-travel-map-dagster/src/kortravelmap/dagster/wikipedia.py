@@ -62,6 +62,7 @@ import wikipediaapi
 from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.core.wikipedia_match import WIKIPEDIA_MATCH_RULE_VERSION
 from kortravelmap.dto import kst_now
+from kortravelmap.infra.outbound_http import outbound_async_client
 from kortravelmap.infra.wikipedia_repo import (
     RecordOutcome,
     WikipediaFreshnessUpdate,
@@ -741,7 +742,8 @@ async def run_wikipedia_refresh(
         **base_kwargs,
     )
     try:
-        async with httpx.AsyncClient(
+        async with outbound_async_client(
+            target="wikipedia",
             headers={"User-Agent": settings.wikipedia_user_agent},
             event_hooks={"response": [raise_on_mediawiki_error]},
             **base_kwargs,

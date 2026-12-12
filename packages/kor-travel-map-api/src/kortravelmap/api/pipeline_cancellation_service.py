@@ -33,7 +33,7 @@ from kortravelmap.infra.feature_update_executor import (
     suppresses_relay_finalization,
 )
 from kortravelmap.infra.feature_update_repo import get_update_request_by_job_id
-from kortravelmap.infra.log_repo import record_system_log
+from kortravelmap.infra.ops_log_repo import record_ops_log
 from kortravelmap.infra.pipeline_cancellation_repo import (
     PipelineCancellationConflict,
     PipelineCancellationDetail,
@@ -1267,10 +1267,10 @@ async def _record_terminal_run(
                     cancellation_id=detail.attempt.cancellation_id,
                     message="SUCCESS tracking invariant member CAS was lost",
                 )
-            await record_system_log(
+            await record_ops_log(
                 session,
-                level="error",
-                source="pipeline_cancellation",
+                level="ERROR",
+                logger="kortravelmap.pipeline_cancellation",
                 event="feature_operation.tracking_invariant",
                 message="Dagster SUCCESS observed with unresolved feature pairs",
                 detail={

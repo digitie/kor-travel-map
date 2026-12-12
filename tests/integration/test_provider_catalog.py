@@ -1232,7 +1232,7 @@ async def _seeded_ops_api(
                     features_routes_enabled=False,
                     admin_routes_enabled=False,
                     ops_routes_enabled=True,
-                    api_call_log_enabled=False,
+                    ops_telemetry_enabled=False,
                     prometheus_metrics_enabled=False,
                     admin_proxy_secret=None,
                     dagster_url="http://127.0.0.1:12702",
