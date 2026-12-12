@@ -1,7 +1,7 @@
 """운영 텔레메트리(common ops console P1, Map PR3) — 옛 운영 로그 두 표 퇴역·조회 색인.
 
 Revision ID: 477_ops_telemetry_logs
-Revises: 475_ops_event_ledger
+Revises: 476_ops_failure_signatures
 
 왜 필요한가. 공용 운영 콘솔(kor-travel-common ``docs/architecture/ops-console.md`` §9.2, ADR-023)은
 앱마다 같은 모양의 저장 레코드 넷(``ops_log``·``ops_request_log``·``ops_call_log``·``ops_action``)을
