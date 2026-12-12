@@ -67,7 +67,7 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
     (
         "ops live ticket secret",
         "ops_live_ticket_secret",
-        "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
+        "KT_OPS_LIVE_TICKET_SECRET",
         "ops:live-ticket",
     ),
     # 공용 운영 Telegram bot token(outbound). ``public API key``처럼 다른 비밀과 같으면 안 되고,
@@ -1167,16 +1167,13 @@ class ApiSettings(BaseSettings):
     )
     ops_live_ticket_secret: SecretStr | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
-            "KOR_TRAVEL_MAP_API_OPS_LIVE_TICKET_SECRET",
-        ),
+        validation_alias=AliasChoices("KT_OPS_LIVE_TICKET_SECRET", "ops_live_ticket_secret"),
         description=(
             "``WS /v1/ops/live`` 1회용 ticket(``kt1.``, kor-travel-common ``ops.ticket``) HMAC "
-            "검증 키. admin BFF(발급)와 API(검증)가 **같은 값**을 공유한다 — env 정본은 "
-            "``KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET``. 앞뒤 공백 없는 32자 이상, 다른 inbound "
-            "자격 증명과 달라야 한다. 미설정이면 프로세스 난수 키를 써서 모든 ticket이 4401로 "
-            "거절된다(fail-closed)."
+            "검증 키. admin BFF(발급)와 API(검증)가 **같은 값**을 공유한다 — env 정본은 Manager가 "
+            "앱마다 두 컨테이너에 주입하는 ``KT_OPS_LIVE_TICKET_SECRET``. 앞뒤 공백 없는 32자 "
+            "이상, 다른 inbound 자격 증명과 달라야 한다. 미설정이면 프로세스 난수 키를 써서 "
+            "모든 ticket이 4401로 거절된다(fail-closed)."
         ),
     )
     ops_live_allowed_origins: Annotated[list[str], NoDecode] = Field(
@@ -1382,14 +1379,14 @@ class ApiSettings(BaseSettings):
         try:
             live_secret = _optional_secret_text(
                 self.ops_live_ticket_secret,
-                setting_name="KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET",
+                setting_name="KT_OPS_LIVE_TICKET_SECRET",
             )
         except ValueError as exc:
             problems.append(str(exc))
         else:
             if live_secret is not None and not _deployable_secret_shape(live_secret):
                 problems.append(
-                    "KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET must be at least 32 characters "
+                    "KT_OPS_LIVE_TICKET_SECRET must be at least 32 characters "
                     "without surrounding whitespace when set"
                 )
         problems = list(dict.fromkeys(problems))

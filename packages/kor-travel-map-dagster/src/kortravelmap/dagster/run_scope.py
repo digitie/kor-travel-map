@@ -23,6 +23,7 @@ run을 싣는다. ``instance.get_runs``·``get_run_records``·``get_run_ids``를
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
 from typing import Final
 
 from dagster import DagsterRunStatus, RunsFilter
@@ -33,6 +34,8 @@ MAP_CODE_LOCATION_NAME: Final[str] = "kortravelmap.dagster.definitions"
 
 CODE_LOCATION_RUN_TAG: Final[str] = "dagster/code_location"
 """Dagster ``CODE_LOCATION_TAG``. 공개 이름이 없어 문자열로 두고 테스트가 설치본과 대조한다."""
+
+_UTC_OFFSET_ZERO: Final[timedelta] = timedelta(0)
 
 MAP_RUN_TAG_PREFIX: Final[str] = "kor_travel_map."
 """Map만 다는 run tag의 접두사. 다른 프로젝트의 run에는 없다."""
@@ -65,12 +68,16 @@ def map_runs_filter(
     job_name: str | None = None,
     statuses: Sequence[DagsterRunStatus] | None = None,
     tags: Mapping[str, str] | None = None,
+    updated_after: datetime | None = None,
 ) -> RunsFilter:
     """Map code location의 run만 고르는 ``RunsFilter``.
 
     호출자의 ``tags``와 AND로 합친다. 호출자가 location tag를 직접 넘기면 거부한다 —
-    다른 location을 가리키게 덮어쓰는 길을 남기지 않는다.
+    다른 location을 가리키게 덮어쓰는 길을 남기지 않는다. ``updated_after``는 UTC aware여야
+    한다 — Dagster는 tz를 **변환 없이** 떼고(``replace(tzinfo=None)``) UTC naive 열과 비교한다.
     """
+    if updated_after is not None and updated_after.utcoffset() != _UTC_OFFSET_ZERO:
+        raise ValueError("map_runs_filter updated_after는 UTC aware datetime이어야 한다")
 
     extra = dict(tags or {})
     if CODE_LOCATION_RUN_TAG in extra:
@@ -79,6 +86,7 @@ def map_runs_filter(
         job_name=job_name,
         statuses=list(statuses) if statuses else None,
         tags={**extra, CODE_LOCATION_RUN_TAG: MAP_CODE_LOCATION_NAME},
+        updated_after=updated_after,
     )
 
 

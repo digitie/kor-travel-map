@@ -119,7 +119,11 @@ function buildOpsLiveUrl(): string {
 
 /** 논리 topic → Map 원장 topic 구독(필터는 이벤트 `data` 키, API `MAP_LIVE_TOPICS`와 같다). */
 function ledgerSubscriptionsFor(topic: OpsLiveTopic): LedgerSubscription[] {
-  const id = (prefix: string) => topic.slice(prefix.length);
+  // DB id(job·request·upload)는 원장 data에 소문자 UUID로 실린다(`uuid::text`) — URL의 대문자도 맞게 한다.
+  // Dagster run id는 opaque라 그대로 둔다. 빈 id는 구독하지 않는다(필터 값이 비면 BAD_FILTER).
+  const raw = (prefix: string) => topic.slice(prefix.length).trim();
+  const id = (prefix: string) => raw(prefix).toLowerCase();
+  if (topic.includes(":") && raw(topic.slice(0, topic.indexOf(":") + 1)) === "") return [];
   if (topic === "import_jobs" || topic === "dagster_runs") {
     // 종전 `dagster_runs`도 import job의 Dagster run 연결에서만 파생됐다(Dagster 자체는 PR2 브리지).
     return [{ topic: "x.map.import_job" }];
@@ -151,7 +155,7 @@ function ledgerSubscriptionsFor(topic: OpsLiveTopic): LedgerSubscription[] {
     return [{ topic: "x.map.offline_upload", filter: { upload_id: id("offline_upload:") } }];
   }
   if (topic.startsWith("dagster_run:")) {
-    return [{ topic: "x.map.import_job", filter: { dagster_run_id: id("dagster_run:") } }];
+    return [{ topic: "x.map.import_job", filter: { dagster_run_id: raw("dagster_run:") } }];
   }
   return [];
 }
@@ -164,13 +168,42 @@ function topicsFromDependency(dependency: string): OpsLiveTopic[] {
   return JSON.parse(dependency) as OpsLiveTopic[];
 }
 
-type PlannedSubscription = LedgerSubscription & { name: string; logical: OpsLiveTopic };
+type PlannedSubscription = LedgerSubscription & { name: string; logicals: OpsLiveTopic[] };
 
-/** 구독 이름은 `t<논리 topic 순번>.<원장 구독 순번>` — 연결 사이에서 안정적이고 48자 이하다. */
+function filterKey(filter: Record<string, string> | undefined): string {
+  if (!filter) return "";
+  return JSON.stringify(Object.entries(filter).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+}
+
+/** FNV-1a 32bit — 구독 이름을 (topic, filter)에서 결정적으로 만든다. */
+function shortHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+/**
+ * 논리 topic들을 원장 구독으로 모은다. 같은 (topic, filter)는 구독 하나로 합치고 그 이벤트가 무효화할 논리
+ * topic을 모두 든다(예: `import_jobs`·`dagster_runs` → `x.map.import_job` 하나). 이름은 (topic, filter)의 해시라
+ * filter가 바뀌면 새 이름(새 구독·새 since)이 된다 — 옛 이름을 다른 filter로 재사용하지 않는다.
+ */
 function planSubscriptions(topics: readonly OpsLiveTopic[]): PlannedSubscription[] {
-  return topics.flatMap((logical, i) =>
-    ledgerSubscriptionsFor(logical).map((sub, j) => ({ ...sub, name: `t${i}.${j}`, logical })),
-  );
+  const byKey = new Map<string, PlannedSubscription>();
+  for (const logical of topics) {
+    for (const sub of ledgerSubscriptionsFor(logical)) {
+      const key = `${sub.topic}|${filterKey(sub.filter)}`;
+      const existing = byKey.get(key);
+      if (existing) {
+        if (!existing.logicals.includes(logical)) existing.logicals.push(logical);
+      } else {
+        byKey.set(key, { ...sub, name: `s${shortHash(key)}`, logicals: [logical] });
+      }
+    }
+  }
+  return [...byKey.values()];
 }
 
 async function fetchOpsLiveTicket(): Promise<string> {
@@ -402,19 +435,44 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * 이벤트발 무효화는 진행 중인 refetch를 끊지 않는다(`cancelRefetch: false`) — 적재 중 import job 진행 이벤트가
+ * 몰려도 query가 끝나지 않는 고리가 생기지 않게 한다. 화면 코드의 직접 무효화는 그대로다.
+ */
+function nonCancellingClient(queryClient: QueryClient): QueryClient {
+  return new Proxy(queryClient, {
+    get(target, property, receiver) {
+      if (property === "invalidateQueries") {
+        return (filters?: Parameters<QueryClient["invalidateQueries"]>[0], options?: { cancelRefetch?: boolean; throwOnError?: boolean }) =>
+          target.invalidateQueries(filters, { cancelRefetch: false, ...options });
+      }
+      return Reflect.get(target, property, receiver) as unknown;
+    },
+  });
+}
+
+/** 논리 topic별 trailing throttle 창 — 그 사이 이벤트는 한 번의 무효화로 합친다(종전 2초 polling보다 빠르다). */
+const INVALIDATION_WINDOW_MS = 500;
+/** capabilities(cursor) 재시도 backoff. 얻기 전에는 WS를 열지 않는다(구독이 since 없이 매달리지 않게). */
+const CURSOR_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const;
+
 function liveStatus(input: {
   browserSupportsWebSocket: boolean;
   loggedOut: boolean;
   disabled: boolean;
+  hasCursor: boolean;
   state: OpsLiveState;
 }): { state: OpsLiveConnectionState; mode: OpsLiveMode } {
   let state: OpsLiveConnectionState;
   if (!input.browserSupportsWebSocket) state = "unavailable";
   else if (input.loggedOut) state = "unauthorized";
   else if (input.disabled) state = "disabled";
+  // cursor를 얻기 전에는 구독이 없다 — "실시간"으로 보이면 REST polling 대체가 꺼진다.
+  else if (!input.hasCursor) state = "reconnecting";
+  // 세션은 유효한데 WS ticket이 거절됐다(비밀 불일치 등) — 화면은 REST polling으로 살린다.
+  else if (input.state === "unauthorized") state = "polling";
   else state = connectionState(input.state);
-  const mode: OpsLiveMode = MODE_BY_STATE[state];
-  return { state, mode };
+  return { state, mode: MODE_BY_STATE[state] };
 }
 
 const MODE_BY_STATE: Record<OpsLiveConnectionState, OpsLiveMode> = {
@@ -432,56 +490,96 @@ type LiveErrorSink = {
   setLoggedOut: (value: boolean) => void;
 };
 
-/** 1·2: cursor를 읽고(구독 since) 그 **뒤** 화면 query를 다시 읽는다. */
+type KeyedCursor = LiveCursor & { key: string };
+
+/**
+ * 1·2: cursor를 읽고(구독 since) 그 **뒤** 화면 query를 다시 읽는다. 실패하면 backoff로 다시 읽는다. cursor는 읽을
+ * 때의 topic 집합(`key`)에 묶는다 — topic이 바뀌면 새 cursor가 올 때까지 since를 주지 않는다(옛 cursor 재전송 방지).
+ */
 function useLiveCursor(
   enabled: boolean,
+  key: string,
   invalidateAll: () => void,
   sink: LiveErrorSink,
 ): LiveCursor | null {
-  const [cursor, setCursor] = useState<LiveCursor | null>(null);
+  const [cursor, setCursor] = useState<KeyedCursor | null>(null);
   const { setLastError, setLoggedOut } = sink;
   useEffect(() => {
     if (!enabled) return undefined;
     let cancelled = false;
-    const load = async () => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const load = async (attempt: number) => {
       try {
         const next = await fetchLiveCursor();
         if (cancelled) return;
-        setCursor(next);
+        setCursor({ ...next, key });
         setLastError(null);
         invalidateAll();
       } catch (error) {
         if (cancelled) return;
-        if (error instanceof OpsLiveAuthError) setLoggedOut(true);
         setLastError(errorText(error));
+        if (error instanceof OpsLiveAuthError) {
+          setLoggedOut(true);
+          return;
+        }
+        const delay = CURSOR_RETRY_MS[Math.min(attempt, CURSOR_RETRY_MS.length - 1)];
+        timer = setTimeout(() => void load(attempt + 1), delay);
       }
     };
-    void load();
+    void load(0);
     return () => {
       cancelled = true;
+      if (timer !== null) clearTimeout(timer);
     };
-  }, [enabled, invalidateAll, setLastError, setLoggedOut]);
-  // 꺼진 동안의 옛 cursor는 쓰지 않는다 — 다시 켜지면 위 effect가 새 cursor를 읽는다.
-  return enabled ? cursor : null;
+  }, [enabled, key, invalidateAll, setLastError, setLoggedOut]);
+  return enabled && cursor?.key === key ? cursor : null;
+}
+
+/** 논리 topic별 trailing throttle. 창 안의 이벤트·재전송 묶음은 무효화 한 번이다. */
+function useThrottledInvalidation(
+  queryClient: QueryClient,
+  adapterRef: { current: OpsLiveInvalidationAdapter | undefined },
+) {
+  const pending = useRef(new Set<OpsLiveTopic>());
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+  return useCallback(
+    (logicals: readonly OpsLiveTopic[]) => {
+      for (const logical of logicals) pending.current.add(logical);
+      if (timer.current !== null) return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        const topics = [...pending.current];
+        pending.current.clear();
+        const client = nonCancellingClient(queryClient);
+        for (const topic of topics) invalidateLiveTopic(client, topic, adapterRef.current);
+      }, INVALIDATION_WINDOW_MS);
+    },
+    [queryClient, adapterRef],
+  );
 }
 
 function useLiveHandlers(
   planned: readonly PlannedSubscription[],
-  queryClient: QueryClient,
-  adapterRef: { current: OpsLiveInvalidationAdapter | undefined },
+  invalidate: (logicals: readonly OpsLiveTopic[]) => void,
   sink: LiveErrorSink,
 ) {
   const { setLastError, setLoggedOut } = sink;
-  const logicalByName = useMemo(
-    () => new Map(planned.map((sub) => [sub.name, sub.logical] as const)),
+  const logicalsByName = useMemo(
+    () => new Map(planned.map((sub) => [sub.name, sub.logicals] as const)),
     [planned],
   );
   const invalidateByName = useCallback(
     (name: string) => {
-      const logical = logicalByName.get(name);
-      if (logical) invalidateLiveTopic(queryClient, logical, adapterRef.current);
+      const logicals = logicalsByName.get(name);
+      if (logicals) invalidate(logicals);
     },
-    [logicalByName, queryClient, adapterRef],
+    [logicalsByName, invalidate],
   );
   const onReset = useCallback(
     (name: string, reason: string, resume: OpsLiveResume) => {
@@ -535,7 +633,7 @@ export function useOpsLiveInvalidation({
   const [loggedOut, setLoggedOut] = useState(false);
   const sink = useMemo(() => ({ setLastError, setLoggedOut }), []);
   const disabled = !enabled || OPS_LIVE_DISABLED || planned.length === 0;
-  const effectiveEnabled = !disabled && !loggedOut && browserSupportsWebSocket;
+  const wanted = !disabled && !loggedOut && browserSupportsWebSocket;
 
   useEffect(() => {
     adapterRef.current = invalidationAdapter;
@@ -551,29 +649,40 @@ export function useOpsLiveInvalidation({
   );
 
   const invalidateAll = useCallback(() => {
-    for (const topic of stableTopics) invalidateLiveTopic(queryClient, topic, adapterRef.current);
+    const client = nonCancellingClient(queryClient);
+    for (const topic of stableTopics) invalidateLiveTopic(client, topic, adapterRef.current);
   }, [queryClient, stableTopics]);
-  const cursor = useLiveCursor(effectiveEnabled, invalidateAll, sink);
+  const cursor = useLiveCursor(wanted, topicDependency, invalidateAll, sink);
   const subs = useMemo<OpsLiveSubscription[]>(
     () =>
-      planned.map((sub) => ({
-        name: sub.name,
-        topic: sub.topic,
-        filter: sub.filter ?? null,
-        since: cursor?.since ?? null,
-        ledgerId: cursor?.ledgerId ?? null,
-        durable: true,
-      })),
+      cursor === null
+        ? []
+        : planned.map((sub) => ({
+            name: sub.name,
+            topic: sub.topic,
+            filter: sub.filter ?? null,
+            since: cursor.since,
+            ledgerId: cursor.ledgerId,
+            durable: true,
+          })),
     [planned, cursor],
   );
-  const handlers = useLiveHandlers(planned, queryClient, adapterRef, sink);
+  const invalidate = useThrottledInvalidation(queryClient, adapterRef);
+  const handlers = useLiveHandlers(planned, invalidate, sink);
   const live = useOpsLive({
     url: useMemo(() => buildOpsLiveUrl(), []),
     ...handlers,
     subs,
     poll: pollOpsLive,
-    enabled: effectiveEnabled,
+    // cursor를 얻기 전에는 연결하지 않는다 — since 없는 원장 구독은 보내지지 않고 상태만 "실시간"이 된다.
+    enabled: wanted && cursor !== null,
   });
-  const status = liveStatus({ browserSupportsWebSocket, loggedOut, disabled, state: live.state });
+  const status = liveStatus({
+    browserSupportsWebSocket,
+    loggedOut,
+    disabled,
+    hasCursor: cursor !== null,
+    state: live.state,
+  });
   return { ...status, lastError, topics: stableTopics, lastEventAt: live.lastEventAt };
 }

@@ -7,8 +7,8 @@ Revises: 474_hot_provider_writes
 앱 DB마다 transactional outbox 원장 ``ops.ops_event``를 두고, 도메인 쓰기와 **같은 transaction**에서
 ``ops.emit_event``를 불러 commit 순서 ``seq``로 이벤트를 남긴다. ``WS /v1/ops/live``는 연결마다 2초
 DB polling을 하던 방식(Map 현행) 대신 프로세스당 tailer 하나가 원장을 읽어 구독자에게 나눠 준다(재개
-``since``·lease·backpressure). 458의 topic revision 행(``ops.ops_live_topic_revisions``)은 그
-원장이 대체한다 — 같은 사실을 두 곳에 두지 않는다.
+``since``·lease·backpressure). 458의 topic revision 행(``ops.ops_live_topic_revisions``)은 그 원장이
+대체한다 — 같은 사실을 두 곳에 두지 않는다.
 
 무엇을 하는가.
 
@@ -28,36 +28,46 @@ DB polling을 하던 방식(Map 현행) 대신 프로세스당 tailer 하나가 
    - 정비 역할 = ``ktm_feature_service``(LOGIN). Map에는 runtime과 다른 정비 LOGIN이 없다 —
      ADR-100이 세 LOGIN을 하나로 합쳤고 API·Dagster가 모두 ``ktm_feature_service``로 붙는다. 그래서
      정비 권한(보존 삭제 함수 EXECUTE, 저장 표 DELETE)은 runtime NOLOGIN 역할이 아니라 그 LOGIN에
-     직접 준다. **DB 수준의 runtime/정비 분리는 Map 구조상 성립하지 않는다**(같은 LOGIN이 둘 다
-     가진다) — 이름을 갈라 두어 ACL 조정기 인벤토리가 둘을 구분하고, 뒤에 정비 LOGIN을 나누면 이
-     GRANT만 옮기면 되게 한다. ``ops_action`` 감사 보호 trigger도 같은 이유로 Map에서는 강제력이
-     약하다(LOGIN이 schema owner의 member다).
+     직접 준다. **받아들인 절충: DB 수준의 runtime/정비 분리는 Map 구조상 성립하지 않는다** —
+     API·Dagster가 같은 LOGIN이라 API 프로세스도 ``ops_event_advance_watermark``·
+     ``ops_event_delete_purged``를 부를 수 있고(보존 하한 1시간이 최악을 묶는다) 완료된
+     ``ops_action`` 행을 지울 수 있다(감사 보호 trigger의 정비 판정이 항상 참 — LOGIN이 정비 역할
+     자신이고 schema owner의 member다). common ``store_upgrade_sql``의 겹침 검사는 **역할 이름**만
+     비교하므로(``ktm_feature_runtime`` ≠ ``ktm_feature_service``) 통과한다 — 겹침이 없다는 뜻이
+     아니다. 원장 우회(pending·txmark·``ops_event`` 직접 쓰기, sequence)는 여전히 권한으로 막힌다.
+     정비 LOGIN을 Manager와 나누는 후속은 ``tasks.md`` T-OPS-CONSOLE-MAINT-LOGIN — 그때
+     ``LEDGER_MAINTENANCE_ROLES``만 옮긴다.
 2. **458 퇴역**: topic revision 표·표식 표·deferred 적용 trigger·함수와 종전 ticket claim 표
    (``ops.ops_live_ticket_claims`` — common ``ops.ops_live_ticket_claim``이 대체)를 지운다. 원본 표
    일곱의 statement trigger(``trg_*_ops_live_revision``)는 지우고 ``trg_*_ops_live_event``로 다시
    만든다 — 이제 ``ops.emit_ops_live_topic_event('<topic>')``가 원장 이벤트 ``x.map.<topic>``을
    낸다.
-3. **한 transaction·topic당 이벤트 하나**: 긴 적재 transaction은 statement trigger를 수천 번 부른다.
-   그래서 ``ops.emit_ops_live_event_once``가 transaction-local GUC ``ktm_live.h<md5(topic, key)>``에
-   ``<txid>:<md5(data)>``를 적고, 같은 값이면 ``emit_event``를 부르지 않는다. GUC는 subtransaction을
-   안다 — savepoint를 되돌리면 그 안에서 낸 pending 행과 GUC 표식이 함께 사라지므로 바깥에서 다시
-   내고, 풀면 둘 다 남는다. data가 달라지면(예: 같은 transaction 안의 상태 전이) 다시 낸다 — 마지막
-   상태로 거르는 구독 필터가 이벤트를 놓치지 않는다. 이벤트는 commit 때 원장에 반영되므로 수신자는
-   언제나 commit된 최종 상태를 다시 읽는다(무효화 신호).
+3. **한 transaction·topic당 이벤트 하나(같은 key·data가 이어지면)**: 긴 적재 transaction은 statement
+   trigger를 수천 번 부른다. 그래서 ``ops.emit_ops_live_event_once``가 topic마다 하나인
+   transaction-local GUC ``ktm_live.x_map_<topic>``에 ``<txid>:<md5(key, data)>``를 적고, 바로 앞에
+   낸 값과 같으면 ``emit_event``를 부르지 않는다. statement topic(key 고정)은 transaction당 하나,
+   row topic은 같은 key·data가 이어지는 동안 하나다(job event 수천 행 → 그 job당 하나). GUC 이름
+   수는 topic 수로 묶인다(pool된 backend에 key별 이름이 쌓이지 않는다). GUC는 subtransaction을 안다
+   — savepoint를 되돌리면 그 안에서 낸 pending 행과 GUC 표식이 함께 사라지므로 바깥에서 다시 내고,
+   풀면 둘 다 남는다. data가 달라지면(예: 같은 transaction 안의 상태 전이) 다시 낸다 — 마지막 상태로
+   거르는 구독 필터가 이벤트를 놓치지 않는다. 이벤트는 commit 때 원장에 반영되므로 수신자는 언제나
+   commit된 최종 상태를 다시 읽는다(무효화 신호).
 4. **도메인 topic(한 사실 한 생산 지점)**: 연결별 snapshot polling이 만들던 topic에 row trigger를
    둔다. data는 식별자·상태·분류 코드뿐이다(자유 텍스트 없음, 설계 §10).
 
    - ``x.map.import_job``(key ``job_id``) — ``ops.import_jobs`` INSERT·DELETE, 그리고 의미 있는 열이
-     바뀐 UPDATE만(heartbeat만 바뀐 갱신은 내지 않는다). data ``{job_id, job_kind, status,
-     dagster_run_id, root_id, parent_job_id, request_id}``. ``dagster_run_id``는 실열 우선·payload
-     폴백(종전 live SQL과 같은 규칙), ``request_id``는 update-request job의 짝
-     요청(``uq_feature_update_requests_job_id``). 종전 ``dagster_runs``·``dagster_run:<id>`` topic은
-     import job 연결에서만 파생됐으므로 이 topic이 그것을 대신한다(Dagster 자체 run 변화는 PR2
-     브리지 ``dagster.run``).
+     바뀐 UPDATE만(heartbeat·진행률만 바뀐 갱신은 내지 않는다 — 실행 중 job마다 heartbeat
+     transaction당 원장 행이 생기지 않게). run 연결이 바뀌면 옛 ``dagster_run_id``로 한 번 더 낸다
+     (``unlinked``). data ``{job_id, job_kind, status, dagster_run_id, root_id, parent_job_id,
+     request_id}``. ``dagster_run_id``는 실열 우선·payload 폴백(종전 live SQL과 같은 규칙),
+     ``request_id``는 update-request job의 짝 요청(``uq_feature_update_requests_job_id``). 종전
+     ``dagster_runs``·``dagster_run:<id>`` topic은 import job 연결에서만 파생됐으므로 이 topic이
+     그것을 대신한다(Dagster 자체 run 변화는 PR2 브리지 ``dagster.run``).
    - ``x.map.import_job_event``(key ``job_id``) — ``ops.import_job_events`` INSERT·UPDATE. 보존
      삭제는 내지 않는다(화면 갱신 대상이 아니고 행 수가 크다).
    - ``x.map.feature_update_request``(key ``request_id``) — ``ops.feature_update_requests``
-     INSERT·UPDATE.
+     INSERT·UPDATE. INSERT 때 짝 job의 ``x.map.import_job``도 ``request_id``를 실어 다시 낸다(job이
+     요청 행보다 먼저 INSERT돼 그 ``created`` 이벤트에는 ``request_id``가 없다).
    - ``x.map.offline_upload``(key ``upload_id``) — ``ops.offline_uploads`` INSERT·UPDATE·DELETE.
    - ``x.map.poi_cache_target``(key ``target_id``) — trigger가 아니라 POI target PUT/DELETE 처리기가
      같은 transaction에서 직접 낸다(ADR-065 receipt 재설계 — ``dedupe_key =
@@ -73,9 +83,12 @@ DB polling을 하던 방식(Map 현행) 대신 프로세스당 tailer 하나가 
 Map에 원장 잠금 앞뒤를 엇갈리게 잡는 경로가 없다. 앱 코드의 전체 제약 즉시화(SET CONSTRAINTS +
 ALL)는 ``tests/lint/test_no_set_constraints_all.py`` 가 막는다.
 
-잠금·시간. 원본 표 일곱의 trigger 교체와 도메인 표 넷의 trigger 추가는 각 표에 ``SHARE ROW
-EXCLUSIVE``를 commit까지 잡는다(쓰기와 충돌, 읽기는 돈다). 운영 migration은 writer drain 뒤
-돈다(474와 같은 절차). ``lock_timeout`` 5초, 문장 상한 30초.
+잠금·시간. 원본 표 일곱의 ``DROP TRIGGER``는 각 표에 **``ACCESS EXCLUSIVE``**(읽기도 막는다)를, 새
+trigger의 ``CREATE TRIGGER``(원본 일곱·도메인 넷)는 ``SHARE ROW EXCLUSIVE``(쓰기와 충돌)를
+commit까지 잡는다. 그래서 그
+표들(``poi_cache_targets``·``provider_sync_state``·``data_integrity_violations`` 포함)의 읽기도 잠금
+대기(최대 ``lock_timeout`` 5초)와 migration commit까지 멈출 수 있다 — writer drain 뒤에 돌리고(474와
+같은 절차) 그 몇 초의 읽기 정지를 받아들인다. 문장 상한 30초.
 
 되돌리기. forward-only. 475 뒤의 옛 이미지는 458
 표(``ops_live_topic_revisions``·``ops_live_ticket_claims``)를 읽으려다 실패한다 — 되돌릴 일이 생기면
@@ -175,16 +188,19 @@ TOPIC_SOURCE_TRIGGERS: Final[tuple[tuple[str, str, str, str], ...]] = (
 
 _DEFINER: Final[str] = "SECURITY DEFINER SET search_path = pg_catalog, pg_temp"
 
-#: 한 transaction·(topic, key)·data당 이벤트 하나. 바깥 trigger 함수(SECURITY DEFINER)만 부른다.
+#: 같은 transaction에서 topic마다 바로 앞에 낸 (key, data)와 같으면 다시 내지 않는다. 바깥
+#: trigger 함수(SECURITY DEFINER)만 부른다. GUC 이름은 **topic마다 하나**
+#: (`ktm_live.x_map_<topic>`)라 pool된 backend에 쌓이는 custom GUC 이름 수가 topic 수(8)로
+#: 묶인다 — key별 이름을 만들지 않는다(적대 리뷰 A-M2).
 _EMIT_ONCE_SQL: Final[str] = """
 CREATE FUNCTION ops.emit_ops_live_event_once(
   p_topic text, p_key text, p_kind text, p_data jsonb
 ) RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
-  -- GUC 이름의 각 부분은 영문자로 시작해야 한다: 'ktm_live.h' || md5.
-  v_guc text := 'ktm_live.h' || pg_catalog.md5(p_topic || pg_catalog.chr(31) || p_key);
+  -- GUC 이름의 각 부분은 영문자로 시작해야 한다: x.map.import_job → ktm_live.x_map_import_job.
+  v_guc text := 'ktm_live.' || pg_catalog.translate(p_topic, '.', '_');
   v_mark text := pg_catalog.pg_current_xact_id()::text || ':'
-                 || pg_catalog.md5(p_data::text);
+                 || pg_catalog.md5(p_key || pg_catalog.chr(31) || p_data::text);
 BEGIN
   IF pg_catalog.current_setting(v_guc, true) IS NOT DISTINCT FROM v_mark THEN
     RETURN;
@@ -211,12 +227,32 @@ END
 $fn$
 """
 
+#: import job 이벤트 data(식별자·상태·분류 코드). trigger 둘이 같은 모양을 쓴다.
+_IMPORT_JOB_DATA_SQL: Final[str] = """
+CREATE FUNCTION ops.import_job_live_data(r ops.import_jobs, p_request uuid) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
+  SELECT pg_catalog.jsonb_build_object(
+    'job_id', r.job_id,
+    'job_kind', r.kind,
+    'status', r.status,
+    'dagster_run_id', COALESCE(
+      r.dagster_run_id,
+      NULLIF(COALESCE(r.payload ->> 'dagster_run_id', r.payload ->> 'run_id'), '')),
+    'root_id', r.root_id,
+    'parent_job_id', r.parent_job_id,
+    'request_id', p_request)
+$fn$
+"""
+
 _IMPORT_JOB_EVENT_SQL: Final[str] = f"""
 CREATE FUNCTION ops.emit_import_job_live_event() RETURNS trigger
 LANGUAGE plpgsql {_DEFINER} AS $fn$
 DECLARE
   r ops.import_jobs%ROWTYPE;
   v_request uuid;
+  v_kind text := CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'DELETE' THEN 'deleted'
+                 ELSE 'changed' END;
+  v_old_run text;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     r := OLD;
@@ -229,18 +265,22 @@ BEGIN
      WHERE request.job_id = r.job_id;
   END IF;
   PERFORM ops.emit_ops_live_event_once(
-    'x.map.import_job', r.job_id::text,
-    CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'DELETE' THEN 'deleted' ELSE 'changed' END,
-    pg_catalog.jsonb_build_object(
-      'job_id', r.job_id,
-      'job_kind', r.kind,
-      'status', r.status,
-      'dagster_run_id', COALESCE(
-        r.dagster_run_id,
-        NULLIF(COALESCE(r.payload ->> 'dagster_run_id', r.payload ->> 'run_id'), '')),
-      'root_id', r.root_id,
-      'parent_job_id', r.parent_job_id,
-      'request_id', v_request));
+    'x.map.import_job', r.job_id::text, v_kind,
+    ops.import_job_live_data(r, v_request));
+  IF TG_OP = 'UPDATE' THEN
+    -- run 연결이 바뀌면 옛 run을 구독하던 화면(filter dagster_run_id=<옛 run>)도 알아야 한다.
+    v_old_run := COALESCE(
+      OLD.dagster_run_id,
+      NULLIF(COALESCE(OLD.payload ->> 'dagster_run_id', OLD.payload ->> 'run_id'), ''));
+    IF v_old_run IS NOT NULL
+       AND v_old_run IS DISTINCT FROM (ops.import_job_live_data(r, v_request) ->> 'dagster_run_id')
+    THEN
+      PERFORM ops.emit_ops_live_event_once(
+        'x.map.import_job', r.job_id::text, 'unlinked',
+        ops.import_job_live_data(r, v_request)
+          || pg_catalog.jsonb_build_object('dagster_run_id', v_old_run));
+    END IF;
+  END IF;
   RETURN NULL;
 END
 $fn$
@@ -262,11 +302,23 @@ $fn$
 _FEATURE_UPDATE_REQUEST_EVENT_SQL: Final[str] = f"""
 CREATE FUNCTION ops.emit_feature_update_request_live_event() RETURNS trigger
 LANGUAGE plpgsql {_DEFINER} AS $fn$
+DECLARE
+  job ops.import_jobs%ROWTYPE;
 BEGIN
   PERFORM ops.emit_ops_live_event_once(
     'x.map.feature_update_request', NEW.request_id::text,
     CASE TG_OP WHEN 'INSERT' THEN 'created' ELSE 'changed' END,
     pg_catalog.jsonb_build_object('request_id', NEW.request_id, 'job_id', NEW.job_id));
+  IF TG_OP = 'INSERT' THEN
+    -- 짝 job은 이 요청 행보다 먼저 INSERT돼 그 'created' 이벤트에는 request_id가 없다. 요청이 생긴
+    -- 시점에 job 이벤트를 request_id와 함께 다시 내 filter request_id=<id> 구독이 놓치지 않게 한다.
+    SELECT * INTO job FROM ops.import_jobs WHERE job_id = NEW.job_id;
+    IF FOUND THEN
+      PERFORM ops.emit_ops_live_event_once(
+        'x.map.import_job', job.job_id::text, 'changed',
+        ops.import_job_live_data(job, NEW.request_id));
+    END IF;
+  END IF;
   RETURN NULL;
 END
 $fn$
@@ -297,11 +349,12 @@ END
 $fn$
 """
 
-#: heartbeat만 바뀐 갱신(``heartbeat_at``)은 화면 갱신 대상이 아니다 — 종전 2초 polling이 내던
-#: heartbeat 변화 신호를 끊는다. 진행률·단계·상태·연결 식별자·종료 시각은 그대로 낸다.
+#: heartbeat·진행률만 바뀐 갱신(``heartbeat_at``·``progress``)은 이벤트를 내지 않는다 — 실행 중
+#: job마다 heartbeat transaction당 원장 행 하나와 commit 꼬리 +3~4 ms가 생기기 때문이다(적대 리뷰
+#: A-m6·B-M2). 진행률 막대는 단계·상태 전이와 화면의 REST 재조회 때 갱신된다. 단계·상태·연결
+#: 식별자·종료 시각은 낸다.
 _IMPORT_JOB_UPDATE_WHEN: Final[str] = (
     "OLD.status IS DISTINCT FROM NEW.status"
-    " OR OLD.progress IS DISTINCT FROM NEW.progress"
     " OR OLD.current_stage IS DISTINCT FROM NEW.current_stage"
     " OR OLD.dagster_run_id IS DISTINCT FROM NEW.dagster_run_id"
     " OR OLD.dagster_run_status IS DISTINCT FROM NEW.dagster_run_status"
@@ -338,6 +391,7 @@ DOMAIN_TRIGGERS: Final[tuple[str, ...]] = (
 #: Map이 만든 함수는 runtime이 직접 부르지 못한다 — trigger 안에서만(owner로) 돈다.
 _MAP_FUNCTIONS: Final[tuple[str, ...]] = (
     "ops.emit_ops_live_event_once(text, text, text, jsonb)",
+    "ops.import_job_live_data(ops.import_jobs, uuid)",
     "ops.emit_ops_live_topic_event()",
     "ops.emit_import_job_live_event()",
     "ops.emit_import_job_event_live_event()",
@@ -465,6 +519,7 @@ _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
     *_COMMON_LEDGER_DDL,
     _EMIT_ONCE_SQL,
     _TOPIC_EVENT_SQL,
+    _IMPORT_JOB_DATA_SQL,
     _IMPORT_JOB_EVENT_SQL,
     _IMPORT_JOB_EVENTS_EVENT_SQL,
     _FEATURE_UPDATE_REQUEST_EVENT_SQL,

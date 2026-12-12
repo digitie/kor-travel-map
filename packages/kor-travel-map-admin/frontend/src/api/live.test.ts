@@ -167,12 +167,29 @@ describe("ops live invalidation", () => {
     expect(__testing.ledgerSubscriptionsFor("provider_sync")).toEqual([
       { topic: "x.map.provider_sync" },
     ]);
-    const planned = __testing.planSubscriptions(["feature_update_requests", "provider_sync"]);
-    expect(planned.map((sub) => [sub.name, sub.topic, sub.logical])).toEqual([
-      ["t0.0", "x.map.feature_update_request", "feature_update_requests"],
-      ["t0.1", "x.map.import_job", "feature_update_requests"],
-      ["t1.0", "x.map.provider_sync", "provider_sync"],
+    const planned = __testing.planSubscriptions([
+      "feature_update_requests",
+      "provider_sync",
+      "import_jobs",
+      "dagster_runs",
     ]);
+    expect(planned.map((sub) => [sub.topic, sub.filter ?? null, sub.logicals])).toEqual([
+      ["x.map.feature_update_request", null, ["feature_update_requests"]],
+      [
+        "x.map.import_job",
+        { job_kind: "feature_update_request" },
+        ["feature_update_requests"],
+      ],
+      ["x.map.provider_sync", null, ["provider_sync"]],
+      // import_jobs·dagster_runs는 같은 원장 구독 하나를 나눠 쓴다.
+      ["x.map.import_job", null, ["import_jobs", "dagster_runs"]],
+    ]);
+    // 이름은 (topic, filter)에서 결정적이다 — filter가 바뀌면 새 이름이다.
+    const again = __testing.planSubscriptions(["import_job:AAAA"]);
+    const other = __testing.planSubscriptions(["import_job:bbbb"]);
+    expect(again[0].filter).toEqual({ job_id: "aaaa" });
+    expect(again[0].name).not.toBe(other[0].name);
+    expect(__testing.planSubscriptions(["import_job:  "])).toEqual([]);
     for (const sub of planned) expect(sub.name.length).toBeLessThanOrEqual(48);
   });
 

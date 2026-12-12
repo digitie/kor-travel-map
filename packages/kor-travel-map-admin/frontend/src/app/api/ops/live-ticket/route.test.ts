@@ -12,6 +12,7 @@ const authState = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({
+  SESSION_COOKIE_NAME: "ktm_admin_session",
   adminUsernameFromEnv: () => authState.actor,
   requestHasSameOrigin: () => authState.sameOrigin,
   requestHasValidSession: () => Promise.resolve(authState.validSession),
@@ -46,7 +47,7 @@ describe("ops live ticket BFF (kt1)", () => {
 
   it("로그아웃 세션에는 발급하지 않는다", async () => {
     authState.validSession = false;
-    vi.stubEnv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", SECRET);
+    vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", SECRET);
     const response = await POST(request());
     expect(response.status).toBe(401);
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -59,25 +60,25 @@ describe("ops live ticket BFF (kt1)", () => {
     ["same-site(같은 origin 아님)", { "Sec-Fetch-Site": "same-site" }],
   ])("%s이면 세션 검증 전에 거절한다", async (_label, headers) => {
     authState.validSession = false;
-    vi.stubEnv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", SECRET);
+    vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", SECRET);
     const response = await POST(request(headers));
     expect(response.status).toBe(403);
   });
 
   it("다른 origin이면 거절한다", async () => {
     authState.sameOrigin = false;
-    vi.stubEnv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", SECRET);
+    vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", SECRET);
     expect((await POST(request())).status).toBe(403);
   });
 
   it("비밀이 없거나 32바이트 미만이면 fail-closed(503)", async () => {
-    vi.stubEnv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", "short");
+    vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", "short");
     expect((await POST(request())).status).toBe(503);
   });
 
   it("aud·scope·origin이 결박된 30초 kt1 ticket을 발급하고 비밀을 싣지 않는다", async () => {
     authState.actor = "issue-test-admin";
-    vi.stubEnv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", SECRET);
+    vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", SECRET);
     const response = await POST(request());
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
@@ -97,9 +98,19 @@ describe("ops live ticket BFF (kt1)", () => {
     expect((payload.exp as number) - (payload.iat as number)).toBe(30);
   });
 
+  it("세션 쿠키가 있으면 sub에 세션별 불투명 접미사를 붙인다(원문은 싣지 않는다)", async () => {
+    authState.actor = "session-admin";
+    vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", SECRET);
+    const response = await POST(request({ Cookie: "ktm_admin_session=secret-session-value" }));
+    const body = (await response.json()) as { data: { ticket: string } };
+    const sub = String(decodePayload(body.data.ticket).sub);
+    expect(sub).toMatch(/^session-admin#[0-9a-f]{16}$/);
+    expect(body.data.ticket).not.toContain("secret-session-value");
+  });
+
   it("주체당 분당 10회를 넘기면 429", async () => {
     authState.actor = "rate-test-admin";
-    vi.stubEnv("KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET", SECRET);
+    vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", SECRET);
     for (let i = 0; i < 10; i += 1) {
       expect((await POST(request())).status).toBe(200);
     }

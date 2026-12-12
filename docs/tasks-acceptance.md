@@ -2347,6 +2347,16 @@ source link 갱신 225만, Feature 갱신 39만·HOT 0.
   가깝다.
 - [ ] (선택) writer를 멈춘 창에서 base 표 `VACUUM (FULL, ANALYZE)` 여부를 소유자가 정한다(디스크 여유 확인).
 
+## T-OPS-CONSOLE-MAINT-LOGIN
+
+근거: alembic `475_ops_event_ledger` docstring "받아들인 절충", `architecture/data-model.md` §9.12(PR #1649 적대 리뷰 A-M1).
+선행: Manager가 Map DB에 정비 전용 LOGIN을 프로비저닝한다.
+
+- [ ] 정비 LOGIN(예: `ktm_ops_maintenance`)이 원장 보존 삭제 함수 EXECUTE·운영 저장 표 DELETE를 받고, `ktm_feature_service`
+  (API·Dagster runtime)는 잃는다 — forward migration이 GRANT를 옮기고 ACL 조정기 인벤토리·시험이 따른다.
+- [ ] 보존 job(`purge_ops_event_ledger`, PR3의 `purge_older_than`)이 정비 LOGIN DSN으로 돈다.
+- [ ] `ops_action` 감사 보호 trigger가 runtime LOGIN의 완료 행 삭제를 실제로 거절한다(통합 시험).
+
 ## T-OPS-CONSOLE
 
 근거: kor-travel-common `docs/architecture/ops-console.md` §13(accepted 2026-12-12, common PR #112)·ADR-022·ADR-023, 요약
@@ -2390,4 +2400,14 @@ Map 고유(설계 §13 P1):
   다시 설계한다(원장 trigger를 `IMMEDIATE`로 만들지 않는다). 458형 once-deferred 잠금 + 원장 교착 시험이 녹색.
 - [ ] Dagster 브리지가 `record_dagster_run_failure` sensor를 대체하고(sensor 삭제), 순수 Dagster 실패가 WS로 온다.
 - [ ] 실행 상세·실패 알림·로그 화면, 로그 cursor S3(서명 opaque cursor).
+
+## T-N3-MAP
+
+근거: `docs/architecture/performance.md` §8.2a. 배포 전(n150, 2026-12-12) reconcile insertion page 문장은 call당 84,173 buffers·약
+92 ms(냉 cache 2.45 s·150,621 block read), 누적 11-15~12-12 71,328회·8,319 s.
+
+- [ ] 배포 뒤 `dagster_shared` delta 창(1시간 이상, db `postgres`의 `pg_stat_statements`)에서 그 문장(`runs JOIN run_tags … runs.status
+  IN (…) AND runs.update_timestamp > … AND runs.id > (…) ORDER BY runs.id ASC LIMIT`)의 call당 `shared_blks_hit+shared_blks_read`가
+  1,000 미만이다.
+- [ ] 같은 창에서 `feature_operation_reconciliation_sensor` tick이 실패 없이 돌고 cursor의 Dagster watermark가 앞으로 간다.
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 
@@ -41,6 +41,7 @@ from kortravelmap.dagster.feature_operation_sensors import (
     FEATURE_OPERATION_DAGSTER_PAGE_SECONDS,
     FEATURE_OPERATION_REALERT_SECONDS,
     FEATURE_OPERATION_RECONCILE_PAGE_SIZE,
+    FEATURE_OPERATION_RECONCILE_UPDATE_FLOOR_MARGIN,
     FEATURE_OPERATION_SETTLE_LAG_SECONDS,
     FEATURE_OPERATION_STALL_AFTER_SECONDS,
     FEATURE_OPERATION_TICK_BUDGET_SECONDS,
@@ -64,6 +65,7 @@ from kortravelmap.dagster.run_scope import (
     CODE_LOCATION_RUN_TAG,
     MAP_CODE_LOCATION_NAME,
     MapRunScopeMismatch,
+    map_runs_filter,
 )
 
 _NOW = datetime(2026, 7, 1, 8, 0, tzinfo=UTC)
@@ -88,6 +90,8 @@ class _Record:
     create_timestamp: datetime
     start_time: float | None = None
     end_time: float | None = None
+    update_timestamp: datetime | None = None
+    """``None``이면 생성 시각과 같다(상태가 바뀐 적 없는 run — 실제 storage의 server default)."""
 
 
 @dataclass
@@ -249,6 +253,13 @@ class _Instance:
         statuses = getattr(filters, "statuses", None)
         if statuses:
             selected = [record for record in selected if record.dagster_run.status in statuses]
+        updated_after = getattr(filters, "updated_after", None)
+        if updated_after is not None:
+            selected = [
+                record
+                for record in selected
+                if (record.update_timestamp or record.create_timestamp) > updated_after
+            ]
         created_after = getattr(filters, "created_after", None)
         created_before = getattr(filters, "created_before", None)
         if created_after is not None:
@@ -684,6 +695,133 @@ def test_dagster_insertion_page_never_exceeds_declared_limit() -> None:
 
     assert len(page) == 200
     assert [record.storage_id for record in page] == list(range(1, 201))
+
+
+@dataclass
+class _RecordingInstance(_Instance):
+    filters_seen: list[Any] = field(default_factory=list)
+
+    def get_run_records(self, filters: object | None = None, **kwargs: Any) -> list[_Record]:
+        self.filters_seen.append(filters)
+        return super().get_run_records(filters=filters, **kwargs)
+
+
+def test_insertion_page_bounds_update_timestamp_from_the_watermark_anchor() -> None:
+    """watermark가 있으면 page 질의에 ``status IN (전부) AND update_timestamp > 하한``을 붙인다.
+
+    n150(2026-12-12): 하한 없는 질의는 Map tag 행 1만 8천 건을 run마다 찾아 보고 정렬했다
+    (8만 4천 buffers). 하한은 ``idx_run_range``를 타게 할 뿐 결과를 바꾸지 않는다.
+    """
+    anchor_created = _NOW - timedelta(hours=2)
+    anchor = _record(
+        DagsterRunStatus.SUCCESS,
+        run_id="anchor",
+        created_at=anchor_created,
+        registered=False,
+        storage_id=10,
+    )
+    after = _record(
+        DagsterRunStatus.SUCCESS,
+        run_id="after",
+        created_at=anchor_created + timedelta(minutes=5),
+        registered=False,
+        storage_id=11,
+    )
+    instance = _RecordingInstance([anchor, after])
+
+    page = _dagster_run_page(
+        instance,
+        watermark=DagsterRunWatermark(10, "anchor"),
+        page_size=200,
+        settled_before=_NOW,
+    )
+
+    assert [record.dagster_run.run_id for record in page] == ["after"]
+    (filters,) = instance.filters_seen
+    assert filters.tags == {CODE_LOCATION_RUN_TAG: MAP_CODE_LOCATION_NAME}
+    assert set(filters.statuses) == set(DagsterRunStatus)
+    assert filters.updated_after == anchor_created - FEATURE_OPERATION_RECONCILE_UPDATE_FLOOR_MARGIN
+    assert filters.updated_after.utcoffset() == timedelta(0)
+
+
+#: dagster 1.13.24(``docker/constraints-dagster.txt``)의 run 상태 전부.
+#: reconcile page의 하한 filter는 ``status IN (이 집합)``이다 — 공유 host 이미지가 이 집합 밖
+#: 상태를 쓰면 그 run은 page에서 빠진다.
+_PINNED_DAGSTER_RUN_STATUSES = frozenset(
+    {
+        "QUEUED",
+        "NOT_STARTED",
+        "MANAGED",
+        "STARTING",
+        "STARTED",
+        "SUCCESS",
+        "FAILURE",
+        "CANCELING",
+        "CANCELED",
+    }
+)
+
+
+def test_reconcile_status_filter_matches_the_pinned_dagster_status_set() -> None:
+    """Dagster 판을 올려 상태 enum이 바뀌면 여기서 멈춘다.
+
+    host·code-server 판을 맞춘 뒤 이 집합을 고친다.
+    """
+    from kortravelmap.dagster import feature_operation_sensors as sensors
+
+    assert {status.value for status in sensors._ALL_RUN_STATUSES} == _PINNED_DAGSTER_RUN_STATUSES
+    assert {status.value for status in DagsterRunStatus} == _PINNED_DAGSTER_RUN_STATUSES
+
+
+def test_insertion_page_without_watermark_reads_from_the_start_unbounded() -> None:
+    instance = _RecordingInstance(
+        [_record(DagsterRunStatus.SUCCESS, run_id="first", registered=False, storage_id=1)]
+    )
+
+    page = _dagster_run_page(
+        instance, watermark=None, page_size=200, settled_before=_NOW + timedelta(seconds=1)
+    )
+
+    assert [record.dagster_run.run_id for record in page] == ["first"]
+    (filters,) = instance.filters_seen
+    assert filters.updated_after is None
+    assert not filters.statuses
+
+
+def test_insertion_page_keeps_a_later_run_whose_clock_ran_behind_the_anchor() -> None:
+    """watermark 뒤 run의 시각이 시계 어긋남으로 anchor보다 앞서도(여유 안) 빠지지 않는다."""
+    anchor_created = _NOW - timedelta(hours=1)
+    anchor = _record(
+        DagsterRunStatus.SUCCESS,
+        run_id="anchor",
+        created_at=anchor_created,
+        registered=False,
+        storage_id=20,
+    )
+    skewed = _record(
+        DagsterRunStatus.SUCCESS,
+        run_id="skewed",
+        created_at=anchor_created - timedelta(minutes=30),
+        registered=False,
+        storage_id=21,
+    )
+    instance = _Instance([anchor, skewed])
+
+    page = _dagster_run_page(
+        instance, watermark=DagsterRunWatermark(20, "anchor"), page_size=200, settled_before=_NOW
+    )
+
+    assert [record.dagster_run.run_id for record in page] == ["skewed"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [datetime(2026, 7, 1, 8, 0), datetime(2026, 7, 1, 17, 0, tzinfo=timezone(timedelta(hours=9)))],
+)
+def test_map_runs_filter_refuses_a_non_utc_update_floor(value: datetime) -> None:
+    """Dagster는 tz를 변환 없이 뗀다 — KST·naive 하한은 9시간 어긋난 비교가 된다."""
+    with pytest.raises(ValueError, match="UTC"):
+        map_runs_filter(updated_after=value)
 
 
 def test_bidirectional_cursor_round_trip_preserves_independent_watermarks() -> None:
