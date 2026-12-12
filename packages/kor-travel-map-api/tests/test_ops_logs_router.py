@@ -294,9 +294,10 @@ def test_scopes_bind_logs_token_to_log_paths_and_read_token_to_aggregates(
 
 
 @pytest.mark.unit
-def test_outbound_aggregates_error_rate_and_null_quota(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _agg(_session: object, *, hours: int) -> list[OutboundAggregateRow]:
+def test_outbound_aggregates_use_common_window_and_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _agg(_session: object, *, hours: int, until: datetime) -> list[OutboundAggregateRow]:
         assert hours == 6
+        assert until.tzinfo is not None
         return [
             OutboundAggregateRow(
                 target="kor-travel-geo",
@@ -313,13 +314,22 @@ def test_outbound_aggregates_error_rate_and_null_quota(monkeypatch: pytest.Monke
         ]
 
     monkeypatch.setattr(router_mod, "outbound_call_aggregates", _agg)
-    body = _client().get("/v1/ops/calls/outbound", params={"hours": 6}).json()
-    item = body["data"]["items"][0]
-    assert body["data"]["window_hours"] == 6
-    assert item["error_rate"] == pytest.approx(0.1)
-    assert item["quota_used"] is None
-    assert item["quota_limit"] is None
-    assert item["last_error_class"] == "httpx.ReadTimeout"
+    data = _client().get("/v1/ops/calls/outbound", params={"window_hours": 6}).json()["data"]
+    assert (
+        datetime.fromisoformat(data["window_to"]) - datetime.fromisoformat(data["window_from"])
+    ).total_seconds() == 6 * 3600
+    assert datetime.fromisoformat(data["targets"][0]["last_call_at"]) == _NOW
+    assert data["targets"] == [
+        {
+            "target": "kor-travel-geo",
+            "calls": 40,
+            "errors": 4,
+            "p95_ms": 812,
+            "last_call_at": data["targets"][0]["last_call_at"],
+            "quota": None,
+            "quota_exhausted": False,
+        }
+    ]
 
 
 @pytest.mark.unit

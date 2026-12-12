@@ -30,7 +30,7 @@ import os
 import secrets
 import time
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Final, Literal
 
 import httpx
@@ -43,6 +43,8 @@ from kortravelcommon.ops.models import (
     OpsCallRecord,
     OpsEnvelope,
     OpsMeta,
+    OpsOutboundCallsData,
+    OpsOutboundTargetStats,
     OpsPageMeta,
     OpsSourceStatus,
 )
@@ -82,7 +84,6 @@ __all__ = [
     "ApiCallLogsResponse",
     "InboundRequestItem",
     "OpsLogItem",
-    "OutboundTargetStats",
     "SystemLogRecord",
     "SystemLogsResponse",
     "TimelineItem",
@@ -148,29 +149,6 @@ class TimelineItem(_Model):
 class TimelineData(_Model):
     request_id: str
     items: list[TimelineItem]
-
-
-class OutboundTargetStats(_Model):
-    """target 하나의 창 집계. 오류 = 응답 없는 실패 + 5xx, ``client_errors`` = 4xx."""
-
-    target: str
-    calls: int
-    errors: int
-    client_errors: int
-    error_rate: float
-    p95_ms: float | None = None
-    last_call_at: Instant | None = None
-    last_error_at: Instant | None = None
-    last_error_status: int | None = None
-    last_error_class: str | None = None
-    last_error_operation: str | None = None
-    quota_used: int | None = None
-    quota_limit: int | None = None
-
-
-class OutboundCallsData(_Model):
-    window_hours: int
-    items: list[OutboundTargetStats]
 
 
 class InboundRequestItem(_Model):
@@ -591,36 +569,34 @@ async def get_ops_timeline(
 
 @router.get(
     "/calls/outbound",
-    response_model=OpsEnvelope[OutboundCallsData],
-    summary="아웃바운드 호출 target별 집계(호출 수·오류율·p95·마지막 오류)",
+    response_model=OpsEnvelope[OpsOutboundCallsData],
+    summary="아웃바운드 호출 대상별 집계",
 )
 async def get_outbound_calls(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
     _principal: Annotated[OpsOperatorContext, Depends(_require_read)],
-    hours: Annotated[int, Query(ge=1, le=720, description="집계 창(시간).")] = 24,
-) -> OpsEnvelope[OutboundCallsData]:
-    """최근 ``hours`` 시간. quota 원천이 없어 ``quota_used``·``quota_limit``은 null이다."""
+    window_hours: Annotated[int, Query(ge=1, le=720, description="집계 창(시간).")] = 24,
+) -> OpsEnvelope[OpsOutboundCallsData]:
     started = time.monotonic()
-    rows = await outbound_call_aggregates(session, hours=hours)
-    items = [
-        OutboundTargetStats(
+    window_to = datetime.now(UTC)
+    rows = await outbound_call_aggregates(session, hours=window_hours, until=window_to)
+    targets = [
+        OpsOutboundTargetStats(
             target=row.target,
             calls=row.calls,
             errors=row.errors,
-            client_errors=row.client_errors,
-            error_rate=(row.errors / row.calls) if row.calls else 0.0,
-            p95_ms=row.p95_ms,
+            p95_ms=None if row.p95_ms is None else round(row.p95_ms),
             last_call_at=row.last_call_at,
-            last_error_at=row.last_error_at,
-            last_error_status=row.last_error_status,
-            last_error_class=row.last_error_class,
-            last_error_operation=row.last_error_operation,
         )
         for row in rows
     ]
-    return OpsEnvelope[OutboundCallsData](
-        data=OutboundCallsData(window_hours=hours, items=items),
+    return OpsEnvelope[OpsOutboundCallsData](
+        data=OpsOutboundCallsData(
+            window_from=window_to - timedelta(hours=window_hours),
+            window_to=window_to,
+            targets=targets,
+        ),
         meta=_ops_meta(request, started),
     )
 

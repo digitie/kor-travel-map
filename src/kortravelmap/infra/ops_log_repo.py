@@ -597,7 +597,9 @@ WITH windowed AS (
     SELECT target, operation, status, error_class, duration_ms, started_at
     FROM ops.ops_call_log
     WHERE direction = 'outbound'
-      AND started_at >= now() - make_interval(hours => CAST(:hours AS integer))
+      AND started_at >= COALESCE(CAST(:until AS timestamptz), now())
+                        - make_interval(hours => CAST(:hours AS integer))
+      AND started_at < COALESCE(CAST(:until AS timestamptz), now())
 ), totals AS (
     SELECT target,
            count(*) AS calls,
@@ -626,10 +628,12 @@ ORDER BY totals.target
 
 
 async def outbound_call_aggregates(
-    session: AsyncSession, *, hours: int
+    session: AsyncSession, *, hours: int, until: datetime | None = None
 ) -> list[OutboundAggregateRow]:
     """최근 ``hours`` 시간 아웃바운드 호출의 target별 집계."""
-    rows = (await session.execute(text(_OUTBOUND_AGGREGATE_SQL), {"hours": int(hours)})).all()
+    rows = (
+        await session.execute(text(_OUTBOUND_AGGREGATE_SQL), {"hours": int(hours), "until": until})
+    ).all()
     return [
         OutboundAggregateRow(
             target=str(row.target),

@@ -1964,10 +1964,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * 아웃바운드 호출 target별 집계(호출 수·오류율·p95·마지막 오류)
-         * @description 최근 ``hours`` 시간. quota 원천이 없어 ``quota_used``·``quota_limit``은 null이다.
-         */
+        /** 아웃바운드 호출 대상별 집계 */
         get: operations["get_outbound_calls_v1_ops_calls_outbound_get"];
         put?: never;
         post?: never;
@@ -12975,9 +12972,9 @@ export interface components {
             data: components["schemas"]["OpsLogList"];
             meta: components["schemas"]["OpsMeta"];
         };
-        /** OpsEnvelope[OutboundCallsData] */
-        OpsEnvelope_OutboundCallsData_: {
-            data: components["schemas"]["OutboundCallsData"];
+        /** OpsEnvelope[OpsOutboundCallsData] */
+        OpsEnvelope_OpsOutboundCallsData_: {
+            data: components["schemas"]["OpsOutboundCallsData"];
             meta: components["schemas"]["OpsMeta"];
         };
         /** OpsEnvelope[TimelineData] */
@@ -13283,6 +13280,43 @@ export interface components {
             data: components["schemas"]["OpsMetricsData"];
             meta: components["schemas"]["Meta"];
         };
+        /**
+         * OpsOutboundCallsData
+         * @description `GET {ops}/calls/outbound` 응답 `data`. 집계 구간은 `[window_from, window_to)`.
+         */
+        OpsOutboundCallsData: {
+            /** Targets */
+            targets: components["schemas"]["OpsOutboundTargetStats"][];
+            /** Window From */
+            window_from: string;
+            /** Window To */
+            window_to: string;
+        };
+        /**
+         * OpsOutboundTargetStats
+         * @description 상위 API(target) 하나의 아웃바운드 집계(§3.2 API 호출).
+         *
+         *     `quota_exhausted`는 서버 판정 플래그다(§2.3 `flag` domain). 집계할 호출이 없으면
+         *     `p95_ms`·`last_call_at`은 null이다.
+         */
+        OpsOutboundTargetStats: {
+            /** Calls */
+            calls: number;
+            /** Errors */
+            errors: number;
+            /** Last Call At */
+            last_call_at?: string | null;
+            /** P95 Ms */
+            p95_ms?: number | null;
+            quota?: components["schemas"]["OpsQuotaUsage"] | null;
+            /**
+             * Quota Exhausted
+             * @default false
+             */
+            quota_exhausted: boolean;
+            /** Target */
+            target: string;
+        };
         /** OpsPageMeta */
         OpsPageMeta: {
             /** Next Cursor */
@@ -13329,6 +13363,18 @@ export interface components {
             message: string;
         };
         /**
+         * OpsQuotaUsage
+         * @description 상위 API 한 곳의 quota(앱이 주입한 원천, §9.4).
+         */
+        OpsQuotaUsage: {
+            /** Limit */
+            limit: number;
+            /** Resets At */
+            resets_at?: string | null;
+            /** Used */
+            used: number;
+        };
+        /**
          * OpsSourceStatus
          * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
          */
@@ -13344,45 +13390,6 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "stale" | "unavailable";
-        };
-        /** OutboundCallsData */
-        OutboundCallsData: {
-            /** Items */
-            items: components["schemas"]["OutboundTargetStats"][];
-            /** Window Hours */
-            window_hours: number;
-        };
-        /**
-         * OutboundTargetStats
-         * @description target 하나의 창 집계. 오류 = 응답 없는 실패 + 5xx, ``client_errors`` = 4xx.
-         */
-        OutboundTargetStats: {
-            /** Calls */
-            calls: number;
-            /** Client Errors */
-            client_errors: number;
-            /** Error Rate */
-            error_rate: number;
-            /** Errors */
-            errors: number;
-            /** Last Call At */
-            last_call_at?: string | null;
-            /** Last Error At */
-            last_error_at?: string | null;
-            /** Last Error Class */
-            last_error_class?: string | null;
-            /** Last Error Operation */
-            last_error_operation?: string | null;
-            /** Last Error Status */
-            last_error_status?: number | null;
-            /** P95 Ms */
-            p95_ms?: number | null;
-            /** Quota Limit */
-            quota_limit?: number | null;
-            /** Quota Used */
-            quota_used?: number | null;
-            /** Target */
-            target: string;
         };
         /**
          * PageMeta
@@ -24372,7 +24379,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description 집계 창(시간). */
-                hours?: number;
+                window_hours?: number;
             };
             header?: {
                 /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
@@ -24389,7 +24396,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OpsEnvelope_OutboundCallsData_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsOutboundCallsData_"];
                 };
             };
             /** @description Validation Error */
