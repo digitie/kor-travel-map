@@ -2383,3 +2383,13 @@ Map 고유(설계 §13 P1):
 - [ ] Dagster 브리지가 `record_dagster_run_failure` sensor를 대체하고(sensor 삭제), 순수 Dagster 실패가 WS로 온다.
 - [ ] 실행 상세·실패 알림·로그 화면, 로그 cursor S3(서명 opaque cursor).
 
+## T-N3-MAP
+
+근거: `docs/architecture/performance.md` §8.2a. 배포 전(n150, 2026-12-12) reconcile insertion page 문장은 call당 84,173 buffers·약
+92 ms(냉 cache 2.45 s·150,621 block read), 누적 11-15~12-12 71,328회·8,319 s.
+
+- [ ] 배포 뒤 `dagster_shared` delta 창(1시간 이상, db `postgres`의 `pg_stat_statements`)에서 그 문장(`runs JOIN run_tags … runs.status
+  IN (…) AND runs.update_timestamp > … AND runs.id > (…) ORDER BY runs.id ASC LIMIT`)의 call당 `shared_blks_hit+shared_blks_read`가
+  1,000 미만이다.
+- [ ] 같은 창에서 `feature_operation_reconciliation_sensor` tick이 실패 없이 돌고 cursor의 Dagster watermark가 앞으로 간다.
+
