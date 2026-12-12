@@ -2370,6 +2370,8 @@ source link 갱신 225만, Feature 갱신 39만·HOT 0.
 않는다). PR2 = Dagster 브리지·실행 상세·실패 알림·n150 재측정, PR3 = 로그·요청 로그·동작 기록과 `purge_older_than`,
 common 운영 모델 OpenAPI 노출(이름 충돌 해소 뒤). PR1이 남긴 후속: `scripts/run-admin-feature-clone-live-acceptance.sh`의
 topic revision proof가 458 표에 묶여 475 스키마에서 돌지 않는다 — 원장 seq 기반 proof로 옮긴다(수동 live 도구).
+그리고 457 `ops.import_job_event_clock_slots`(event statement trigger가 slot을 올림)는 옛 `/v1/ops/live` polling만 읽었는데
+475 뒤 읽는 곳이 없다 — 쓰기 비용만 남은 장치라 다음 migration에서 trigger·함수·표를 걷는다(시험은 slot 합 계약을 직접 읽어 유지).
 
 앱 채택 체크리스트(설계 §13.1):
 

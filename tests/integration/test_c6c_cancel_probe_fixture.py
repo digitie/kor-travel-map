@@ -7,10 +7,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from kortravelmap.api.routers.ops_live import (
-    _IMPORT_JOB_EVENTS_LIVE_SQL,
-    _IMPORT_JOBS_LIVE_SQL,
-)
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +38,25 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.integration
 
+async def _pending_live_events(session: AsyncSession, job_id: str) -> list[str]:
+    """fixture job의 ``x.map.import_job*`` 원장 이벤트.
+
+    commit 전(pending)·뒤(ops_event) 모두 0이어야 한다.
+    """
+
+    rows = await session.execute(
+        text(
+            "SELECT topic FROM ops.ops_event_pending"
+            " WHERE topic IN ('x.map.import_job', 'x.map.import_job_event') AND key = :job_id"
+            " UNION ALL"
+            " SELECT topic FROM ops.ops_event"
+            " WHERE topic IN ('x.map.import_job', 'x.map.import_job_event') AND key = :job_id"
+        ),
+        {"job_id": job_id},
+    )
+    return [str(topic) for topic in rows.scalars()]
+
+
 _UNSAFE_ERROR = {
     "code": "PIPELINE_CANCELLATION_UNSAFE",
     "message": "probe has no Dagster run to terminate",
@@ -54,7 +69,6 @@ async def test_fixture_is_idempotent_consumes_only_canonical_unsafe_and_finalize
 ) -> None:
     transaction_id = str(uuid4())
     status_before = await gather_status_counts(migrated_session)
-    live_before = (await migrated_session.execute(text(_IMPORT_JOBS_LIVE_SQL))).one()
     fixture = await ensure_c6c_cancel_probe_fixture(
         migrated_session,
         transaction_id=transaction_id,
@@ -94,11 +108,9 @@ async def test_fixture_is_idempotent_consumes_only_canonical_unsafe_and_finalize
     assert (await gather_status_counts(migrated_session)).import_jobs_by_status == (
         status_before.import_jobs_by_status
     )
-    live_after = (await migrated_session.execute(text(_IMPORT_JOBS_LIVE_SQL))).one()
-    assert live_after.counts_by_status == live_before.counts_by_status
-    assert fixture.job_id not in {item["job_id"] for item in live_after.active_jobs}
+    # 운영 이벤트 원장(475)에도 fixture job의 이벤트가 쌓이지 않는다.
+    assert await _pending_live_events(migrated_session, fixture.job_id) == []
 
-    event_stats_before = (await migrated_session.execute(text(_IMPORT_JOBS_LIVE_SQL))).one()
     assert (
         await record_import_job_event(
             migrated_session,
@@ -122,17 +134,7 @@ async def test_fixture_is_idempotent_consumes_only_canonical_unsafe_and_finalize
     assert fixture.job_id not in {
         item.job_id for item in (await list_ops_import_job_events(migrated_session)).items
     }
-    event_stats_after = (await migrated_session.execute(text(_IMPORT_JOBS_LIVE_SQL))).one()
-    assert (event_stats_after.latest_event_id, event_stats_after.latest_event_at) == (
-        event_stats_before.latest_event_id,
-        event_stats_before.latest_event_at,
-    )
-    fixture_events_live = (
-        await migrated_session.execute(
-            text(_IMPORT_JOB_EVENTS_LIVE_SQL), {"job_id": fixture.job_id}
-        )
-    ).one()
-    assert fixture_events_live.recent_events == []
+    assert await _pending_live_events(migrated_session, fixture.job_id) == []
 
     ordinary_job = await start_unpaired_import_job(
         migrated_session,
