@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "ef690803723dcf94c183ad306a1dfb156de4c3f5e5b3a2faf68c819862bb9b02"
+      "sha256": "424757ac6e6a9d22db7589647cb475cc164a308b58bf751c3300fdb69753be43"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -329,8 +329,13 @@
     },
     {
       "date": "2026-12-12",
+      "task": "T-OPS-CONSOLE P1 원장·ADR-065 receipt",
+      "change": "baseline sha256 재고정(admin만, user·service 불변). admin `PUT`·`DELETE /v1/admin/poi-cache-targets/{external_system}/{target_key}` 응답 `PoiCacheTargetMutationMeta`의 `dataset_projection_revision`(정수)을 `live_seq`(10진 문자열, 운영 원장 seq)·`ledger_id`로 바꿨다(ADR-065 receipt 개정 — 458 topic revision 퇴역). 공용 운영 채널(`/v1/ops/live`·`/v1/ops/live/events`·`/v1/ops/capabilities`)은 common 모델 이름 충돌 때문에 OpenAPI 밖이다. PinVi는 이 필드를 쓰지 않는다."
+    },
+    {
+      "date": "2026-12-12",
       "task": "T-OPS-CONSOLE PR3 공용 운영 콘솔 텔레메트리",
-      "change": "baseline sha256 재고정(admin만, user·service 불변). operator `GET /v1/ops/logs`·`/v1/ops/timeline/{request_id}`·`/v1/ops/calls/outbound`·`/v1/ops/calls/inbound`·`/v1/ops/calls/{call_id}` 5 operation(common ops Envelope·CallRecord, 서명 cursor)을 더하고 `GET /v1/ops/system-logs`·`/v1/ops/api-call-logs`를 deprecated 별칭으로 표시했다(같은 응답 모양, `request_id` 서버 필터 query 추가). common `PageMeta`는 Map `PageMeta`와 이름이 겹쳐 `OpsPageMeta`로 둔다. PinVi admin 재vendor 대상이다."
+      "change": "baseline sha256 재고정(admin만, user·service 불변). operator `GET /v1/ops/logs`·`/v1/ops/timeline/{request_id}`·`/v1/ops/calls/outbound`·`/v1/ops/calls/inbound`·`/v1/ops/calls/{call_id}` 5 operation(common ops Envelope·CallRecord, 서명 cursor)을 더하고 `GET /v1/ops/system-logs`·`/v1/ops/api-call-logs`를 deprecated 별칭으로 표시했다(같은 응답 모양, `request_id` 서버 필터 query 추가). common `PageMeta`는 Map `PageMeta`와 이름이 겹쳐 OpenAPI 후처리가 `OpsPageMeta`로 둔다. PinVi admin 재vendor 대상이다."
     }
   ],
   "surfaces": {

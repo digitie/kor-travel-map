@@ -395,9 +395,9 @@ Query:
 - active feature links를 false로 바꾼다.
 - 이후 targeted update request에서 제외한다.
 - feature 자체는 삭제하지 않는다.
-- PUT/DELETE 성공 응답 `meta.dataset_projection_revision`은 같은 transaction에서 증가한 live
-  topic revision이다. mutation 전부터 열린 같은 socket의 update frame
-  `data.live_revision >= receipt`만 causal 검증에 사용하고 snapshot/fingerprint는 제외한다.
+- PUT/DELETE 성공 응답 `meta.live_seq`(10진 문자열)·`meta.ledger_id`는 같은 transaction이 낸 운영 원장 이벤트
+  `x.map.poi_cache_target`(key = target_id)의 seq다(ADR-065 receipt 2026-12-12 개정, alembic 475). mutation 전부터
+  열린 socket이 `since` 뒤에서 **같은 seq**의 event를 받는지로 인과를 검증한다.
 - 성공 DELETE는 trigger가 증가시킨 새 version의 strong `ETag`를 반환한다.
 - executor link sync는 UUID 순서로 모든 active parent의 `FOR KEY SHARE` lock을 먼저 얻은 뒤 기존
   link 비활성화와 새 link upsert를 수행한다. inactive parent는 건너뛰며 delete의 parent `FOR UPDATE`

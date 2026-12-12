@@ -7,7 +7,7 @@ Map이 정하는 것은 다음뿐이다.
 - **인증**: ticket은 Next BFF(관리자 세션 보유)가 common TS 발급기로 발급한다
   (``issue_tickets=False``). API는 공유 비밀 ``KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET``으로
   검증하고, ``Origin`` 허용 목록
-  ``KOR_TRAVEL_MAP_API_OPS_LIVE_ALLOWED_ORIGINS`` 밖의 연결은 accept 전에 HTTP 403으로
+  ``KT_OPS_LIVE_ALLOWED_ORIGINS`` 밖의 연결은 accept 전에 HTTP 403으로
   거절한다.
 - **polling 대체·capabilities**: 일반 ops REST 인증(``require_ops_operator``)을 scope 집합으로
   바꾼다 —

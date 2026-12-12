@@ -54,7 +54,7 @@ def test_ledger_roles_do_not_overlap_and_namespace_is_map_unique() -> None:
     module = _load()
     assert not set(module.LEDGER_RUNTIME_ROLES) & set(module.LEDGER_MAINTENANCE_ROLES)
     # ASCII "KTML". Map의 다른 두 정수 advisory 키(1369104691, 115)와 겹치지 않는다.
-    assert module.LEDGER_NAMESPACE_KEY == int.from_bytes(b"KTML", "big")
+    assert int.from_bytes(b"KTML", "big") == module.LEDGER_NAMESPACE_KEY
     assert module.LEDGER_NAMESPACE_KEY != 1369104691
 
 

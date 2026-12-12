@@ -20,7 +20,8 @@ timeout으로 실패했다. 첫 대기 지점(전역 event clock 행)은 alembic
 - 긴 요청은 runner 맨 앞에서 topic 원본(``provider_sync_state``·``data_integrity_violations``·
   ``poi_cache_targets``)을 쓴다. prod에서는 쓰기 중간의 ``record_override_geo_stale``과 꼬리의 주소
   finding·sync state가 그 자리다. 458 전에는 이 쓰기가 topic 행을 commit까지 쥐었다(#1548 리뷰).
-- 멈춘 동안 긴 transaction이 쥔 전역 행(``ops_live_topic_revisions`` topic, event clock slot)과
+  475부터 그 쓰기는 원장 pending 행만 남기고 원장 잠금은 commit 직전에만 잡는다.
+- 멈춘 동안 긴 transaction이 쥔 원장 반영 잠금·event clock slot과
   ``feature-curation-write`` fence를 직접 잰다. 기다리는 backend는 ``pg_stat_activity``·``pg_locks``
   표본으로 남긴다.
 """
@@ -327,9 +328,9 @@ class _HoldingGeocoder(_ReverseGeocoder):
         return await super().__call__(coord)
 
 
-_TOPICS_FREE_SQL: Final = """
-SELECT topic FROM ops.ops_live_topic_revisions ORDER BY topic FOR UPDATE SKIP LOCKED
-"""
+#: 475 원장 반영 잠금(두 정수 advisory, namespace ``KTML``). 반영은 commit 직전에만 잡는다 —
+#: 긴 transaction의 받기·변환·쓰기 동안에는 아무도 쥐지 않아야 한다.
+_LEDGER_LOCK_FREE_SQL: Final = "SELECT pg_try_advisory_xact_lock(1263816012, 1)"
 
 
 async def _held_by_others(engine: AsyncEngine) -> dict[str, object]:
@@ -337,12 +338,7 @@ async def _held_by_others(engine: AsyncEngine) -> dict[str, object]:
 
     async with AsyncSession(engine) as probe:
         await probe.begin()
-        all_topics = set(
-            (await probe.execute(text("SELECT topic FROM ops.ops_live_topic_revisions")))
-            .scalars()
-            .all()
-        )
-        free_topics = set((await probe.execute(text(_TOPICS_FREE_SQL))).scalars().all())
+        ledger_free = bool((await probe.execute(text(_LEDGER_LOCK_FREE_SQL))).scalar_one())
         slots_total = int(
             (
                 await probe.execute(text("SELECT count(*) FROM ops.import_job_event_clock_slots"))
@@ -372,7 +368,7 @@ async def _held_by_others(engine: AsyncEngine) -> dict[str, object]:
         )
         await probe.rollback()
     return {
-        "topics_held": sorted(all_topics - free_topics),
+        "ledger_lock_held": not ledger_free,
         "slots_held": slots_total - slots_free,
         "fence_held": not fence_free,
     }
@@ -649,7 +645,7 @@ async def test_queue_requests_proceed_while_a_long_load_holds_its_transaction(
 
     # 76분 열린 transaction이 앞부분에서 topic 원본을 썼어도(458: 표식만 남는다) 받기·변환 동안
     # 쥔 전역 행·fence가 없어야 다른 요청이 끝까지 간다. event slot은 자기 것 하나 이하다.
-    assert held_during_transform["topics_held"] == []
+    assert held_during_transform["ledger_lock_held"] is False
     assert held_during_transform["fence_held"] is False
     assert held_during_transform["slots_held"] <= 1
     failed = [
@@ -690,8 +686,9 @@ async def test_load_write_phase_holds_the_fence_but_no_live_topic_row(
     record의 소재지(서울)와 좌표(경주)를 어긋나게 해 주소 검증 finding을 만든다 — prod 적재는
     대개 finding이 있고, 그 기록이 ``data_integrity_violations``(``dataset_projection``)를 쓴다.
     458 전에는 이 지점에서 ``topics_held = ['dataset_projection']``이었고 cache target resolve
-    문장이 lock timeout이었다(#1548 리뷰 실측). 이제 topic 행은 commit 직전에만 잡히므로 PinVi
-    cache target 요청의 resolve 단계는 적재가 쓰는 동안에도 기다리지 않는다. 적재가 쥐는 것은
+    문장이 lock timeout이었다(#1548 리뷰 실측). 475부터 공유 잠금은 원장 잠금 하나이고 commit
+    직전에만 잡히므로 PinVi cache target 요청의 resolve 단계는 적재가 쓰는 동안에도 기다리지
+    않는다. 적재가 쥐는 것은
     ``feature-curation-write`` fence뿐이다(ADR-111/113 설계).
     """
 
@@ -764,7 +761,7 @@ async def test_load_write_phase_holds_the_fence_but_no_live_topic_row(
         holding.release.set()
         long_result = await asyncio.wait_for(long_task, timeout=120)
 
-    assert held_during_write["topics_held"] == []
+    assert held_during_write["ledger_lock_held"] is False
     assert held_during_write["fence_held"] is True
     assert marked == 1
     assert elapsed < 1.0, elapsed
@@ -785,10 +782,15 @@ async def test_load_write_phase_holds_the_fence_but_no_live_topic_row(
         )
         leaked = int(
             (
-                await session.execute(text("SELECT count(*) FROM ops.ops_live_topic_pending"))
+                await session.execute(
+                    text(
+                        "SELECT (SELECT count(*) FROM ops.ops_event_pending)"
+                        " + (SELECT count(*) FROM ops.ops_event_txmark)"
+                    )
+                )
             ).scalar_one()
         )
-    # 이 record의 finding이 실제로 기록됐다 — topics_held=[]가 finding 0건이라서가 아니다.
+    # 이 record의 finding이 실제로 기록됐다 — 원장 잠금이 비어 있던 것이 finding 0건이라서가 아니다.
     assert recorded > findings_before
-    # commit 뒤 표식이 남지 않는다(정상이면 정확히 0, 크면 누수).
+    # commit 뒤 원장 pending·txmark가 남지 않는다(정상이면 정확히 0, 크면 누수).
     assert leaked == 0

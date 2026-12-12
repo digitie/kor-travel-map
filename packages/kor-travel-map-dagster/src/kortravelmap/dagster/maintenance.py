@@ -65,6 +65,7 @@ __all__ = [
     "consistency_dedup_refresh_job",
     "drain_expired_cache_target_snapshots_op",
     "purge_expired_notices_op",
+    "purge_ops_event_ledger_op",
     "purge_resolved_integrity_findings_op",
     "refresh_dedup_candidates_op",
     "rescore_stale_dedup_reviews_op",
@@ -1077,6 +1078,73 @@ async def purge_ops_records_op(context: OpExecutionContext) -> dict[str, object]
     context.add_output_metadata(metadata)
     if errors:
         raise RuntimeError(f"ops record purge failed for: {sorted(errors)}")
+
+
+OPS_EVENT_LEDGER_RETENTION_HOURS: Final[int] = 24
+"""운영 이벤트 원장(alembic 475) 보존 — WS 재개 창(common ops console 설계 §11)."""
+
+
+async def _purge_ops_event_ledger(*, hours: int, budget_seconds: int) -> tuple[int, int]:
+    """정비 LOGIN(``KOR_TRAVEL_MAP_PG_DSN``) 전용 engine으로 common ``purge_ledger``를 부른다."""
+    from datetime import timedelta
+
+    from kortravelcommon.ops.events import purge_ledger
+    from kortravelmap.infra.db import make_async_engine, require_pg_dsn
+    from kortravelmap.settings import KorTravelMapSettings
+
+    engine = make_async_engine(
+        require_pg_dsn(KorTravelMapSettings()), pool_size=1, max_overflow=0
+    )
+    try:
+        return await purge_ledger(
+            engine, "ops", keep=timedelta(hours=hours), budget_seconds=float(budget_seconds)
+        )
+    finally:
+        await engine.dispose()
+
+
+@op(
+    name="purge_ops_event_ledger",
+    config_schema={
+        "retention_hours": Field(
+            Int,
+            default_value=OPS_EVENT_LEDGER_RETENTION_HOURS,
+            description="원장 보존 시간(시). common 삭제 함수가 1시간 미만을 1시간으로 올린다.",
+        ),
+        "budget_seconds": Field(
+            Int,
+            default_value=600,
+            description="한 실행의 삭제 시간 예산(초). 남은 행은 다음 실행이 지운다.",
+        ),
+    },
+    retry_policy=MAINTENANCE_RETRY_POLICY,
+)
+async def purge_ops_event_ledger_op(context: OpExecutionContext) -> dict[str, object]:
+    """운영 이벤트 원장을 seq 기준으로 지운다(common ``purge_ledger``).
+
+    watermark(``purged_through``)를 먼저 올려 commit한 **뒤** 5,000행 단위로 지운다 — 그 사이
+    재전송은 불필요한 reset을 받을 뿐 빈 구간을 조용히 받지 않는다. 삭제 함수 EXECUTE는 정비 역할
+    (``ktm_feature_service`` LOGIN, alembic 475)만 갖는다. 저장 표(``ops_log`` 등)의 시간 기준
+    보존은 ``purge_ops_records``(일 1회 consistency job, PR3)가 한다.
+    """
+    config = cast(Mapping[str, object], context.op_config)
+    hours = _bounded_int_config(
+        config.get("retention_hours"),
+        name="retention_hours",
+        default=OPS_EVENT_LEDGER_RETENTION_HOURS,
+        minimum=1,
+        maximum=24 * 30,
+    )
+    budget = _bounded_int_config(
+        config.get("budget_seconds"), name="budget_seconds", default=600, minimum=1
+    )
+    purged_through, deleted = await _purge_ops_event_ledger(hours=hours, budget_seconds=budget)
+    metadata: dict[str, object] = {
+        "purged_through": purged_through,
+        "deleted": deleted,
+        "retention_hours": hours,
+    }
+    context.add_output_metadata(metadata)
     return metadata
 
 
@@ -1332,12 +1400,14 @@ def consistency_dedup_refresh_job() -> None:
     },
     description=(
         "만료·미참조 cache-target snapshot item/header를 system round-robin batch로 "
-        "정리하고 정확한 잔여 backlog와 referenced 보존 추세 alert를 기록한다."
+        "정리하고 정확한 잔여 backlog와 referenced 보존 추세 alert를 기록한다. 운영 이벤트 "
+        "원장(24시간 보존)도 seq 기준으로 지운다."
     ),
 )
 def cache_target_snapshot_gc_job() -> None:
-    """hourly cache-target snapshot background GC 전용 job."""
+    """hourly maintenance — cache-target snapshot GC와 운영 이벤트 원장 보존 삭제."""
     drain_expired_cache_target_snapshots_op()
+    purge_ops_event_ledger_op()
 
 
 CONSISTENCY_DEDUP_REFRESH_SCHEDULES: Final = [

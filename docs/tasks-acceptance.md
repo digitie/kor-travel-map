@@ -2353,6 +2353,14 @@ source link 갱신 225만, Feature 갱신 39만·HOT 0.
 `docs/integration-map.md` "공용 운영 콘솔 채택". 상태: **P1 — 진행 중(common P0 먼저)**. PinVi도 P1, geo·transport·weather는 P2(나중,
 다른 에이전트). 선행: common P0 공용 프리미티브 릴리스, Manager 외부 선행(n150 node-exporter·`ops_monitor` 함수·공용 Telegram 비밀).
 
+진행(2026-12-12): **PR1 #1649**(alembic 475 원장·저장 표, 458 퇴역 → `x.map.*` 원장 이벤트, 도메인 row trigger,
+`/v1/ops/live`·`/live/events`·`/capabilities` common LiveHub, BFF `POST /api/ops/live-ticket`, ADR-065 receipt
+`meta.live_seq`, ui 0.2.10·py dev8, 원장 보존 job 24h, `SET CONSTRAINTS ALL` 금지 시험, 잠금 실측
+`reports/ops-ledger-lock-measurement-2026-12-12.md`)가 1·2·3·4·5·7과 13의 원장 몫을 맡는다(머지·배포 전이라 체크하지
+않는다). PR2 = Dagster 브리지·실행 상세·실패 알림·n150 재측정, PR3 = 로그·요청 로그·동작 기록과 `purge_older_than`,
+common 운영 모델 OpenAPI 노출(이름 충돌 해소 뒤). PR1이 남긴 후속: `scripts/run-admin-feature-clone-live-acceptance.sh`의
+topic revision proof가 458 표에 묶여 475 스키마에서 돌지 않는다 — 원장 seq 기반 proof로 옮긴다(수동 live 도구).
+
 앱 채택 체크리스트(설계 §13.1):
 
 - [ ] 1. common py 핀을 `ops` extra 포함 버전으로, ui·tokens tarball을 그 catalog로 올린다.
