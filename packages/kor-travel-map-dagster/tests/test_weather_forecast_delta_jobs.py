@@ -1200,3 +1200,37 @@ async def test_recovery_full_after_the_backoff_restores_the_chain(
     # 그 뒤로는 평소 증분이다.
     _install(monkeypatch, _weather(_groups(HISTORY, W1), delta=[]))
     assert (await _short(store))["sync_plan"] == "delta"
+
+
+def test_coverage_low_uses_the_guard_ceiling_and_window_degradation_is_counted() -> None:
+    """후속(#1652 리뷰 P2): coverage_low는 거부 판정과 같은 ceil, 축소 전량이 창에 남은 동안
+    표지."""
+    from kortravelmap.infra.valkey_state import effective_shrink_floor
+
+    def health(valid: int, recent: list[int]) -> weather_state.ForecastServedHealth:
+        return weather_state.ForecastServedHealth(
+            count=valid, valid=valid, age_seconds=0.0, max_age_seconds=3600.0,
+            recent_max=max(recent), recent_counts=tuple(recent),
+        )
+
+    recent = [601] * 6
+    floor = effective_shrink_floor(recent, SHORT_GUARD)
+    assert floor == 391  # ceil(601 × 65%)
+    assert health(floor, recent).coverage_low(SHORT_GUARD) is False
+    assert health(floor - 1, recent).coverage_low(SHORT_GUARD) is True
+    # 축소 전량(300)이 창에 남아 있는 동안은 표지가 남는다.
+    degraded = [300, 300, HISTORY, HISTORY, HISTORY, HISTORY]
+    assert health(300, degraded).recent_below_ratio(SHORT_GUARD) == 2
+    assert health(300, degraded).metadata(SHORT_GUARD)["recent_fulls_below_ratio"] == 2
+    # 큰 전량이 창에서 다 밀려나면 축소된 크기가 새 기준이다 — 그 뒤는 절대 하한만 지킨다.
+    assert health(300, [300] * 6).recent_below_ratio(SHORT_GUARD) == 0
+
+
+async def test_accepted_shrunk_full_leaves_a_window_degradation_signal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install(monkeypatch, _weather(_groups(300, W1)))
+    store = _served(age=timedelta(hours=59), valid=0, expired=HISTORY)
+    metadata = await _short(store)
+    assert metadata["count"] == 300
+    assert metadata["recent_fulls_below_ratio"] == 1  # [300, 600 × 5]

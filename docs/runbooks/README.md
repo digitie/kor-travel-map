@@ -29,6 +29,7 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 | [cache-target-generation-outbox.md](./cache-target-generation-outbox.md) | ADR-081 cache target restore fence, pull/ACK/NACK, dead replay, fixed snapshot Merkle와 paired live 절차 |
 | [dedup-review-rescore.md](./dedup-review-rescore.md) | dedup 검토 큐 재채점(alembic 468)·정합성 F1/F4/F7 2026-11-30 정의 — 채점 판정 배지·필터·진입 규칙, 배포 뒤 기대값, 기존 F7 32건 처리 지침(북카페 병합·다시서점·더샵갤러리 거절), 점검 질의 |
 | [mois-lodging-first.md](./mois-lodging-first.md) | MOIS 숙박 우선 적재(T-MOIS-LODGING-FIRST) — 숙박만 수동 적재·통칭 검색 확인·MCST 검토 큐 MOIS master 병합·이어 달리기 사슬(geo 불가 정지 자동 재개) 봉인까지 |
+| [weather-forecast-guard.md](./weather-forecast-guard.md) | weather 예보 Valkey 거부 기준(2026-12-12 개정) — run metadata 읽기, 축소가 6번 뒤 새 정상이 되는 것, provider 퇴역 시 `allow_shrink` + 절대 하한 코드 변경 |
 | [representative-source-base.md](./representative-source-base.md) | ADR-133 다중 원천 Feature — "왜 이 field가 안 바뀌나": 대표 판정·base 출처·보조 관측·재투영 대기열(실패·보류)·notice 종료 시각 미반영 추적 질의 |
 | [h35-prod-migration-cutover.md](./h35-prod-migration-cutover.md) | H35의 **폐기된** `0063→0078` prod cutover 이력과 typed helper receipt 경계; helper 회귀 리허설은 현재 head `0079`까지 추적 (**prod 실행 금지**) |
 | [../backup-restore.md](../backup-restore.md) | 독립 app backup artifact 보존·감사 정책. 대상: `kor_travel_map` + `kor_travel_map_dagster` + RustFS; 복원은 비지원 |
