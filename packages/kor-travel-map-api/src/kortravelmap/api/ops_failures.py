@@ -325,6 +325,8 @@ INSERT INTO ops.ops_alert_delivery (
 """
 )
 
+#: 맞춤 색인((job_key, status, ended_at))은 두지 않았다 — ``ix_ops_run_summary_job_started``의
+#: job_key 앞부분으로 좁히고 90일 보존이라 job당 수백 행이다. 행 수가 늘면 색인을 더한다.
 _LATER_SUCCESS_SQL: Final = text(
     "SELECT EXISTS (SELECT 1 FROM ops.ops_run_summary WHERE job_key = :job_key "
     "AND status = 'SUCCESS' AND ended_at > :at)"
