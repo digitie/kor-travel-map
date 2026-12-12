@@ -443,6 +443,8 @@ services:
       # 비면 전부 403 — prod는 Manager가 registry ops_console에서 파생해 주입한다).
       KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET: ${KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET:-}
       KT_OPS_LIVE_ALLOWED_ORIGINS: ${KT_OPS_LIVE_ALLOWED_ORIGINS:-http://127.0.0.1:12705 http://localhost:12705}
+      # 공용 운영 env(Manager 정본) — 운영 로그·타임라인 항목의 앱 이름.
+      KT_OPS_APP: ${KT_OPS_APP:-map}
       # ADR-066 T-VN-01 — production은 features surface에서 service token을
       # 필수화한다(앞뒤 공백 없는 32자 이상, admin secret·ops token들과 달라야
       # 함 — entrypoint가 거부). admin secret과 같은 패턴으로 host env 누락 시
