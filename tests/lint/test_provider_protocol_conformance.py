@@ -72,6 +72,10 @@ _PIN_RE = re.compile(
     r'"(?P<dist>[a-z][a-z0-9-]*)(?:\[[A-Za-z0-9_, -]+\])?\s*@\s*git\+https://github\.com/digitie/'
     r"(?P<repo>[a-z0-9-]+)\.git@(?P<sha>[0-9a-f]{40})\""
 )
+_COMMON_PIN_RE = re.compile(
+    r'\s*"kor-travel-common @ git\+https://github\.com/digitie/kor-travel-common@'
+    r'[0-9a-f]{40}#subdirectory=packages/py/kor-travel-common"\s*,?\s*'
+)
 
 
 def _load_script(name: str) -> Any:
@@ -97,21 +101,20 @@ def _load_script(name: str) -> Any:
 
 
 def test_every_root_git_dependency_is_read_as_a_pin() -> None:
-    """주석이 아닌 root ``git+`` 의존은 **전부** 핀 정규식에 걸려야 한다.
+    """모든 루트 git 의존성을 전체 커밋 SHA로 고정한다.
 
-    정규식이 못 읽는 모양(브랜치·태그 ref, 축약 SHA, 다른 owner, ``#subdirectory``)은 표면
-    대조·§12 표 대조·머지 여부 확인에서 **조용히 빠진다**(적대 리뷰). 그런 핀은 여기서 막는다.
+    Provider 핀은 표면·문서·머지 여부 검사에서 함께 읽는다. 공용 라이브러리는
+    모노레포 안의 Python 패키지 경로까지 검증한다.
     """
-
     unread = [
         line.strip()
         for line in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8").splitlines()
-        if "git+" in line and not line.lstrip().startswith("#") and _PIN_RE.search(line) is None
+        if "git+" in line
+        and not line.lstrip().startswith("#")
+        and _PIN_RE.search(line) is None
+        and _COMMON_PIN_RE.fullmatch(line) is None
     ]
-    assert not unread, (
-        "핀 정규식이 읽지 못하는 git 의존이다 — `<dist> @ git+https://github.com/digitie/"
-        f"<repo>.git@<40자 SHA>` 모양으로 핀할 것: {unread}"
-    )
+    assert not unread, f"검증 규칙과 일치하지 않는 git 의존성 핀이다: {unread}"
 
 
 def test_pin_regexes_agree_across_gates() -> None:
