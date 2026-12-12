@@ -171,6 +171,8 @@ _UNMAPPED_TABLE_COLUMNS: dict[
         ("attempt", "smallint", True),
         ("attempt_token", "uuid", False),
         ("recovered_request_id", "text", False),
+        ("resolved_by", "text", False),
+        ("resolved_request_id", "text", False),
         ("created_at", "timestamp with time zone", True),
         ("updated_at", "timestamp with time zone", True),
     },

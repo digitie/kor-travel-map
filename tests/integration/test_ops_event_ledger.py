@@ -8,15 +8,24 @@ Map이 정한 것만 본다.
 - 도메인 row trigger(import job·job event)와 heartbeat 갱신 제외.
 - runtime LOGIN은 ``emit_event``만 부를 수 있고 원장·pending·sequence를 직접 쓰지 못한다.
 - POI target receipt: 쓰기와 같은 transaction의 이벤트 seq를 commit 뒤 읽는다.
+- common py 0.1.0.dev10: 475(+ACL 조정) 뒤 ``store_patch_sql``은 catalog를 바꾸지 않는다(배포 전
+  patch가 이미 들어 있다), 단일 LOGIN의 ``ops_action`` 보존 삭제·재조회 확정이 감사 보호를 통과한다.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import sys
+from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
+from kortravelcommon.ops.events import LedgerConfig
+from kortravelcommon.ops.purge import purge_older_than
+from kortravelcommon.ops.store import store_patch_sql
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -342,4 +351,180 @@ async def test_poi_target_receipt_is_the_seq_of_its_own_event(
             await cleanup.execute(
                 text("DELETE FROM ops.poi_cache_targets WHERE external_system = :e"),
                 {"e": external_system},
+            )
+
+
+def _ledger_config() -> LedgerConfig:
+    """475가 쓴 ``LedgerConfig``(역할·namespace는 migration 상수가 정본)."""
+    path = (
+        Path(__file__).resolve().parents[2] / "alembic" / "versions" / "475_ops_event_ledger.py"
+    )
+    spec = importlib.util.spec_from_file_location("_rev475_ops_event_ledger_it", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return LedgerConfig(
+        namespace_key=module.LEDGER_NAMESPACE_KEY,
+        schema="ops",
+        runtime_roles=module.LEDGER_RUNTIME_ROLES,
+        maintenance_roles=module.LEDGER_MAINTENANCE_ROLES,
+    )
+
+
+#: 저장 표 4개와 감사 보호 함수의 catalog 지문(열·기본값·열 권한·제약·표 권한·trigger·
+#: 함수 본문·권한). ACL 항목은 정렬해 비교한다 — 같은 권한의 GRANT 순서는 의미가 없다.
+_STORE_CATALOG_SQL = """
+SELECT pg_catalog.jsonb_build_object(
+  'columns', (
+    SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+             c.relname, a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull,
+             pg_catalog.pg_get_expr(d.adbin, d.adrelid),
+             (SELECT pg_catalog.array_agg(i::text ORDER BY i::text) FROM unnest(a.attacl) AS i))
+           ORDER BY c.relname, a.attnum)
+      FROM pg_catalog.pg_attribute AS a
+      JOIN pg_catalog.pg_class AS c ON c.oid = a.attrelid
+      LEFT JOIN pg_catalog.pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE c.relnamespace = 'ops'::regnamespace
+       AND c.relname IN ('ops_action', 'ops_log', 'ops_request_log', 'ops_call_log')
+       AND a.attnum > 0 AND NOT a.attisdropped),
+  'constraints', (
+    SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+             c.relname, k.conname, k.contype, pg_catalog.pg_get_constraintdef(k.oid))
+           ORDER BY c.relname, k.conname)
+      FROM pg_catalog.pg_constraint AS k
+      JOIN pg_catalog.pg_class AS c ON c.oid = k.conrelid
+     WHERE c.relnamespace = 'ops'::regnamespace
+       AND c.relname IN ('ops_action', 'ops_log', 'ops_request_log', 'ops_call_log')),
+  'tables', (
+    SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+             c.relname, c.relowner::regrole::text,
+             (SELECT pg_catalog.array_agg(i::text ORDER BY i::text) FROM unnest(c.relacl) AS i))
+           ORDER BY c.relname)
+      FROM pg_catalog.pg_class AS c
+     WHERE c.relnamespace = 'ops'::regnamespace
+       AND c.relname IN ('ops_action', 'ops_log', 'ops_request_log', 'ops_call_log')),
+  'triggers', (
+    SELECT pg_catalog.jsonb_agg(pg_catalog.pg_get_triggerdef(t.oid) ORDER BY t.tgname)
+      FROM pg_catalog.pg_trigger AS t
+     WHERE t.tgrelid = 'ops.ops_action'::regclass AND NOT t.tgisinternal),
+  'guard', (
+    SELECT pg_catalog.jsonb_build_array(
+             pg_catalog.md5(p.prosrc), p.proconfig, p.proowner::regrole::text, p.prosecdef,
+             (SELECT pg_catalog.array_agg(i::text ORDER BY i::text) FROM unnest(p.proacl) AS i))
+      FROM pg_catalog.pg_proc AS p
+     WHERE p.oid = 'ops.ops_action_guard()'::regprocedure)
+)
+"""
+
+
+async def test_dev10_store_patch_after_475_changes_nothing(migrated_engine: AsyncEngine) -> None:
+    """common dev10 "배포 전 ``store_patch_sql``"이 475(+ACL 조정) 뒤에 아무것도 바꾸지 않는다.
+
+    475 사이드카는 dev10 ``store_upgrade_sql`` 출력이라 patch가 맞추는 모양(재조회 확정
+    열·정비 역할 UPDATE·새 감사 함수)을 이미 갖는다. ``migrated_engine``은 api-entrypoint와
+    같이 ACL 조정까지 마친 DB다 — 조정기가 runtime 열 권한을 dev10 목록대로 다시 주지
+    않으면 patch가 그 열 권한을 되살려 여기서 지문이 달라진다. patch는 migration과 같은
+    역할(schema owner)로 두 번 돌린다(멱등).
+    """
+    patch = store_patch_sql(_ledger_config())
+    async with migrated_engine.connect() as conn:
+        transaction = await conn.begin()
+        try:
+            before = (await conn.execute(text(_STORE_CATALOG_SQL))).scalar_one()
+            await conn.execute(text("SET LOCAL ROLE ktm_feature_schema_owner"))
+            for _ in range(2):
+                for statement in patch:
+                    await conn.execute(text(statement))
+            after = (await conn.execute(text(_STORE_CATALOG_SQL))).scalar_one()
+        finally:
+            await transaction.rollback()
+    assert after == before
+    columns = {(entry[0], entry[1]) for entry in before["columns"]}
+    assert {("ops_action", "resolved_by"), ("ops_action", "resolved_request_id")} <= columns
+
+
+async def test_single_login_purges_and_resolves_ops_action_through_the_audit_guard(
+    api_runtime_engine: AsyncEngine,
+) -> None:
+    """dev10 감사 보호 + 정비 역할 권한이 ADR-100 단일 LOGIN 구조에서 그대로 돈다.
+
+    - ``purge_older_than``: 보존 기간을 넘기고 lease도 끝난 시도는 unknown(202)으로 확정한 뒤 완료
+      행과 함께 지운다. lease 안의 오래된 시도·보존 기간 안의 행은 남긴다.
+    - 재조회 확정(``resolve_unknown``의 열 갱신): ACL 조정 뒤에도 runtime 열 권한이 남아 있다.
+    """
+    actor = f"probe:ops-action-{uuid4().hex[:12]}"
+    day = timedelta(days=1)
+    rows: dict[str, tuple[str, str | None, int | None, timedelta | None, timedelta]] = {
+        # target_id: (state, result, http_status, lease_until - now, now - created_at)
+        "done-old": ("done", "accepted", 200, None, 3 * day),
+        "expired-old": ("in_progress", None, None, -2 * day, 3 * day),
+        "leased-old": ("in_progress", None, None, timedelta(hours=1), 3 * day),
+        "unknown-new": ("done", "unknown", 202, None, timedelta(0)),
+    }
+    try:
+        async with api_runtime_engine.begin() as conn:
+            for target_id, (state, result, status, lease, age) in rows.items():
+                await conn.execute(
+                    text(
+                        "INSERT INTO ops.ops_action (actor, action_id, action, target_kind, "
+                        "target_id, tier, request_fingerprint, state, result, http_status, "
+                        "lease_until, attempt_token, created_at, updated_at) "
+                        "VALUES (:actor, CAST(:action_id AS uuid), 'probe.run', 'probe', "
+                        ":target_id, 1, 'fp', :state, :result, :status, "
+                        "now() + CAST(:lease AS interval), CAST(:token AS uuid), "
+                        "now() - CAST(:age AS interval), now() - CAST(:age AS interval))"
+                    ),
+                    {
+                        "actor": actor,
+                        "action_id": str(uuid4()),
+                        "target_id": target_id,
+                        "state": state,
+                        "result": result,
+                        "status": status,
+                        "lease": lease,
+                        "token": str(uuid4()) if state == "in_progress" else None,
+                        "age": age,
+                    },
+                )
+        deleted = await purge_older_than(
+            api_runtime_engine, "ops.ops_action", "created_at", timedelta(days=1)
+        )
+        assert deleted >= 2
+        async with api_runtime_engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE ops.ops_action SET result = 'accepted', http_status = 200, "
+                    "resolved_by = 'requery', resolved_request_id = 'req-probe', "
+                    "updated_at = now() WHERE actor = :actor AND target_id = 'unknown-new'"
+                ),
+                {"actor": actor},
+            )
+            remaining = {
+                row.target_id: (row.state, row.result, row.resolved_by)
+                for row in await conn.execute(
+                    text(
+                        "SELECT target_id, state, result, resolved_by FROM ops.ops_action "
+                        "WHERE actor = :actor"
+                    ),
+                    {"actor": actor},
+                )
+            }
+        assert remaining == {
+            "leased-old": ("in_progress", None, None),
+            "unknown-new": ("done", "accepted", "requery"),
+        }
+    finally:
+        async with api_runtime_engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE ops.ops_action SET state = 'done', result = 'unknown', "
+                    "http_status = 202, lease_until = NULL, updated_at = now() "
+                    "WHERE actor = :actor AND state = 'in_progress'"
+                ),
+                {"actor": actor},
+            )
+            await conn.execute(
+                text("DELETE FROM ops.ops_action WHERE actor = :actor"), {"actor": actor}
             )

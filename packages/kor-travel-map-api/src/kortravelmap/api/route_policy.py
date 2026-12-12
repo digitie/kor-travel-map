@@ -379,6 +379,10 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/ops/live": RoutePolicy.OPERATOR,
     "/v1/ops/live/events": RoutePolicy.OPERATOR,
     "/v1/ops/capabilities": RoutePolicy.OPERATOR,
+    # -- operator — 공용 운영 동작(common ActionStore, 설계 §4.9). 역할은 동작마다 다시 본다.
+    "/v1/ops/actions": RoutePolicy.OPERATOR,
+    "/v1/ops/actions/{action_id}": RoutePolicy.OPERATOR,
+    "/v1/ops/actions/{action_id}/recover": RoutePolicy.OPERATOR,
     # -- operator — 존치 ops 관측 read(BFF 또는 ops:read principal).
     "/v1/ops/metrics": RoutePolicy.OPERATOR,
     # 옛 로그 두 경로 — PinVi 이전 전까지의 deprecated 별칭(``ops:read``, 새 표를 읽는다).

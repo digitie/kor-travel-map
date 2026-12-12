@@ -1109,8 +1109,8 @@ PinVi는 기존 import-job cancel route로 한 번만 호출한다. Manager 성�
   admin BFF `POST /api/ops/live-ticket`이 발급한 30초 1회용 `kt1.` ticket을 하위 프로토콜로 보낸다(서버는
   `kt-ops-live.v1`만 되돌림). 원장 topic `x.map.*`의 이벤트를 `since`(capabilities `meta.live_cursor`)부터 받고 15분
   lease 뒤 재개한다. polling 대체·capabilities는 ops REST 인증(관리자 BFF = `ops:read`·`ops:logs`·`ops:metrics`,
-  `ops:read` 서비스 토큰 = `ops:read`). common 모델 이름 충돌로 OpenAPI `paths`에는 **포함되지 않으며**, Map 쪽
-  산문 계약은 `docs/architecture/openapi-admin-contract.md` §`WS /ops/live`, 생산 지점은
+  `ops:read` 서비스 토큰 = `ops:read`). REST 두 경로는 admin OpenAPI에 common `Ops*` 스키마로 실리고(2026-12-13,
+  common dev10) WS는 OpenAPI 밖이다. Map 쪽 산문 계약은 `docs/architecture/openapi-admin-contract.md` §`WS /ops/live`, 생산 지점은
   `docs/architecture/data-model.md` §9.12다.
 
 ### 2.7 `/v1/debug/*` — 없음

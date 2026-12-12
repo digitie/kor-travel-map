@@ -56,6 +56,7 @@ from kortravelmap.dto.weather_state import WeatherForecastState
 from kortravelmap.infra.outbound_http import WEATHER_CALL_TARGET, outbound_async_client
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
+    ShrinkGuard,
     StateItem,
     StateNotLoaded,
     StateStoreError,
@@ -148,6 +149,7 @@ __all__ = [
     "WEATHER_STATE_JOB_TAGS",
     "WEATHER_STATE_SCHEDULES",
     "WEATHER_STATE_SPECS",
+    "ForecastServedHealth",
     "ForecastSyncPlan",
     "WeatherCollected",
     "WeatherExportNotConfigured",
@@ -157,6 +159,7 @@ __all__ = [
     "fetch_weather_daily_summaries",
     "fetch_weather_forecasts",
     "fetch_weather_locations",
+    "forecast_served_health",
     "forecast_sync_plan",
     "load_weather_state",
     "weather_http_timeout",
@@ -1040,6 +1043,20 @@ _FULL_RESYNC_SLACK: Final[timedelta] = timedelta(minutes=15)
 시작해도 그 tick이 전량이 되게 한다(늦어지는 쪽으로 3시간씩 밀리지 않게)."""
 
 
+FULL_REFUSED_RETRY: Final[timedelta] = timedelta(hours=1)
+"""예보 전량 교체가 거부된 뒤 다음 전량을 다시 시도하기까지의 최소 간격(ADR-122 2026-12-12 개정).
+
+그 사이 주기 전량 대신 증분 사슬을 잇는다. 거부된 전량 뒤 ``full_synced_at``이 전진하지 않아 매
+tick이 전량 → 거부를 되풀이하고 증분도 멈춰, 다 만료된 세대를 59시간 서비스했다(2026-12-09→12-12).
+간격이 지나도 거부 뒤 증분 교체가 아직 한 번도 없으면 증분을 먼저 한다 — 발화 간격이 이보다 긴
+데이터셋(단기·외부 3시간, 중기 12시간)이 매 tick 전량으로 돌아가지 않게.
+"""
+
+FULL_REFUSED_MAX_DEFER: Final[timedelta] = timedelta(hours=6)
+"""거부 뒤 증분만 하는 최대 시간이자 거부 표지의 TTL. 증분이 계속 503이라 교체가 없어도 이 뒤에는
+전량을 다시 해 본다."""
+
+
 @dataclass(frozen=True, slots=True)
 class ForecastSyncPlan:
     """이번 예보 적재의 방식. ``since``가 있으면 증분, 없으면 전량이고 ``reason``이 그 이유다."""
@@ -1055,8 +1072,22 @@ def forecast_sync_plan(
     full_resync_hours: float,
     allow_shrink: bool,
     full_resync: bool,
+    full_refused_at: datetime | None = None,
+    full_retry: timedelta = FULL_REFUSED_RETRY,
+    full_max_defer: timedelta = FULL_REFUSED_MAX_DEFER,
 ) -> ForecastSyncPlan:
-    """증분을 쓸 수 있는가(ADR-122). 증분은 **전량에서 시작한 사슬**의 다음 고리일 때만이다."""
+    """증분을 쓸 수 있는가(ADR-122). 증분은 **전량에서 시작한 사슬**의 다음 고리일 때만이다.
+
+    ``full_refused_at``은 마지막 전량 교체가 거부된 시각이다(``ValkeyStateStore.full_refused_at``).
+    주기 전량 차례라도 그 뒤 ``full_retry``가 지나지 않았거나, 거부 뒤 아직 증분 교체가 없으면
+    (``current.loaded_at``이 거부 시각 이전, ``full_max_defer`` 안) 증분 사슬을 잇는다
+    (``full_backoff``) — 전량만 미루고 새 증분은 계속 들어오게 한다. 그래서 거부 뒤 전량 시도
+    사이에는 언제나 증분이 하나 이상 끼고, **주기** 전량 재시도는 ``full_retry``보다 잦지 않다. 주기
+    말고 다른 이유(cursor 없음·운영자 요청 등)의 전량은 미루지 않는다(그때는 증분을 쓸 수 없다).
+    ``full_backoff`` 증분을 믿을 수 없어(``_FullResyncNeeded`` — 422·epoch·digest 불일치 등) 같은
+    run에서 받는 전량도 미루지 않는다 — 믿을 수 없는 증분을 올리지 않는 것이 먼저다. 그 전량이 다시
+    거부되면 표지만 새로 쓰고, 그 원인이 이어지는 동안은 tick마다 전량을 받는다(개정 전과 같다).
+    """
     if full_resync_hours <= 0:
         return ForecastSyncPlan(None, "delta_disabled")
     if allow_shrink:
@@ -1076,11 +1107,167 @@ def forecast_sync_plan(
     if current.row_duplicates > 0:
         # 전량의 "같은 (위치, provider) 첫 행" 선택을 증분이 재현할 수 없다.
         return ForecastSyncPlan(None, "base_row_duplicates")
-    due = current.full_synced_at + timedelta(hours=full_resync_hours) - _FULL_RESYNC_SLACK
-    if now >= due or current.full_synced_at > now + _FULL_RESYNC_SLACK:
+    if current.full_synced_at > now + _FULL_RESYNC_SLACK:
         # 미래의 전량 시각은 시계 이상이다 — 믿지 않고 전량으로 다시 시작한다.
         return ForecastSyncPlan(None, "periodic")
+    due = current.full_synced_at + timedelta(hours=full_resync_hours) - _FULL_RESYNC_SLACK
+    if now >= due:
+        if full_refused_at is not None and full_refused_at <= now + _FULL_RESYNC_SLACK:
+            # 직전 주기 전량이 거부됐다 — 전량은 full_retry 뒤(그 사이 증분 하나 이상) 다시 한다.
+            # 같은 cron tick이 몇 초 일찍 와도 재시도 차례가 되게 여유를 뺀다.
+            within_retry = now < full_refused_at + full_retry - _FULL_RESYNC_SLACK
+            no_delta_since = (
+                current.loaded_at <= full_refused_at and now < full_refused_at + full_max_defer
+            )
+            if within_retry or no_delta_since:
+                return ForecastSyncPlan(current.sync_cursor, "full_backoff")
+        return ForecastSyncPlan(None, "periodic")
     return ForecastSyncPlan(current.sync_cursor, "delta")
+
+
+@dataclass(frozen=True, slots=True)
+class ForecastServedHealth:
+    """지금 서비스 중인 예보 세대가 아직 얼마나 유효한가(2026-12-12 개정).
+
+    예보 항목(위치)은 미래 ``target_at``이 하나라도 남아 있으면 유효하다 — weather W3가 지금 다시
+    낸다면 낼 위치다(``trim_forecast_group``과 같은 기준). 거부 기준에는 유효 위치 **수**만 쓴다
+    (``served_valid_count`` — 지금 서비스하는 것보다 나빠지지 않는 전량은 받는다). 세대가 데이터셋
+    ``max_age``보다 오래됐는지(``stale``)는 경보에만 쓴다 — 예보 위치는 3~5일 유효하므로 12시간
+    끊긴 뒤에도 남은 위치가 기준을 지킨다(적대 리뷰 2026-12-12 P1).
+    """
+
+    count: int
+    valid: int
+    age_seconds: float
+    max_age_seconds: float
+    recent_max: int
+
+    @property
+    def stale(self) -> bool:
+        return self.age_seconds > self.max_age_seconds
+
+    @property
+    def expired(self) -> bool:
+        """서비스 세대가 만료됐다 — ``max_age``를 넘었거나 유효한 항목이 하나도 남지 않았다."""
+        return self.stale or (self.count > 0 and self.valid == 0)
+
+    @property
+    def valid_ratio(self) -> float:
+        """유효 위치 / 세대 개수(metadata용). 빈 세대는 0."""
+        return self.valid / self.count if self.count else 0.0
+
+    def coverage_low(self, guard: ShrinkGuard) -> bool:
+        """유효 항목이 거부 기준(최근 최대 × 비율·절대 하한)에 못 미친다 — 예보가 비어 간다."""
+        if self.valid < guard.min_count:
+            return True
+        if self.recent_max >= guard.baseline_min:
+            return self.valid < self.recent_max * guard.min_ratio
+        return False
+
+    def metadata(self, guard: ShrinkGuard) -> dict[str, Any]:
+        return {
+            "served_count": self.count,
+            "served_valid_count": self.valid,
+            "served_valid_ratio": round(self.valid_ratio, 4),
+            "served_recent_max": self.recent_max,
+            "served_forecast_expired": self.expired,
+            "served_forecast_coverage_low": self.coverage_low(guard),
+        }
+
+
+def _forecast_item_valid(state: WeatherForecastState, now: datetime) -> bool:
+    return any(target > now for group in state.groups for target in group.target_at)
+
+
+async def forecast_served_health(
+    store: ValkeyStateStore,
+    dataset: WeatherStateDataset,
+    served: GenerationMeta,
+    *,
+    now: datetime,
+    items: Mapping[str, bytes] | None = None,
+) -> ForecastServedHealth | None:
+    """서비스 세대의 유효 항목 수. 값을 모델로 읽지 못하거나 읽은 값 수가 meta ``count``와 다르면
+    ``None``(모른다 — 기준을 낮추지 않는다. 그 사이 교체돼 grace가 지난 세대를 읽으면 비어 보인다).
+    ``items``를 넘기면 다시 읽지 않는다."""
+    raw = items if items is not None else await store.generation_items(
+        dataset.name, served.generation
+    )
+    if len(raw) != served.count:
+        _LOGGER.warning(
+            "weather %s 서비스 세대 %s 값 %d건 ≠ meta %d건 — 유효 수를 모른다.",
+            dataset.name, served.generation, len(raw), served.count,
+        )
+        return None
+    valid = 0
+    try:
+        for value in raw.values():
+            if _forecast_item_valid(WeatherForecastState.model_validate_json(value), now):
+                valid += 1
+    except ValidationError:
+        _LOGGER.warning(
+            "weather %s 서비스 세대 %s 값이 모델과 맞지 않아 유효 수를 모른다.",
+            dataset.name, served.generation,
+        )
+        return None
+    recent = await store.recent_counts(dataset.name)
+    loaded = max(served.loaded_at, served.checked_at or served.loaded_at)
+    return ForecastServedHealth(
+        count=len(raw),
+        valid=valid,
+        age_seconds=max(0.0, (now - loaded).total_seconds()),
+        max_age_seconds=dataset.max_age.total_seconds(),
+        recent_max=max(recent, default=0),
+    )
+
+
+def _apply_served_health(
+    metadata: dict[str, Any],
+    spec: "WeatherStateJobSpec",
+    health: ForecastServedHealth | None,
+    *,
+    alert: bool = True,
+) -> dict[str, Any]:
+    """서비스 예보 세대의 유효성을 metadata에 싣고, 만료·바닥이면 경고 상태로 올린다.
+
+    - 만료된 세대를 서비스 중(``served_forecast_expired``)이거나 유효 위치가 절대 하한
+      (``guard.min_count``) 아래면 ``stale_alert``를 켠다 — ``raise_if_stale``이 재시도 없는 run
+      실패(빨강)로 드러내고 run tag도 경고가 된다. 원천 나이가 경고 임계 안이어도(증분이 계속
+      교체해도) 예보가 비는 것을 놓치지 않게 한다.
+    - 거부 기준(최근 최대 × 비율) 아래지만 하한 위면(``served_forecast_coverage_low``) metadata와
+      오류 로그만 남긴다 — 평소 회차 크기의 출렁임(운영 단기 924~1,353곳)으로 run을 빨갛게 하지
+      않는다.
+    - ``alert=False``(운영자 ``allow_shrink`` run이 교체한 새 세대)면 metadata·로그만 남긴다 —
+      운영자가 줄어든 집합을 받아들이라고 한 run을 빨갛게 하지 않는다.
+    """
+    if health is None:
+        return metadata
+    guard = spec.dataset.guard
+    metadata.update(health.metadata(guard))
+    generation = metadata.get("served_generation") or metadata.get("generation")
+    if health.expired:
+        _LOGGER.error(
+            "weather %s 서비스 세대 %s가 만료됐다(유효 %d/%d곳, 나이 %.0f초, max_age %.0f초).",
+            spec.dataset.name, generation, health.valid, health.count, health.age_seconds,
+            health.max_age_seconds,
+        )
+        if alert:
+            metadata["stale_alert"] = True
+            metadata["served_alert_reason"] = "served_forecast_expired"
+    elif health.valid < guard.min_count:
+        _LOGGER.error(
+            "weather %s 서비스 예보 유효 위치 %d곳이 절대 하한 %d곳 아래다(세대 %s).",
+            spec.dataset.name, health.valid, guard.min_count, generation,
+        )
+        if alert:
+            metadata["stale_alert"] = True
+            metadata["served_alert_reason"] = "served_forecast_below_min"
+    elif health.coverage_low(guard):
+        _LOGGER.error(
+            "weather %s 서비스 예보 유효 위치 %d곳이 거부 기준(최근 최대 %d곳 × %.0f%%) 아래다.",
+            spec.dataset.name, health.valid, health.recent_max, guard.min_ratio * 100,
+        )
+    return metadata
 
 
 class _FullResyncNeeded(Exception):
@@ -1202,6 +1389,7 @@ async def _swap_forecast_delta(
     *,
     run_id: str | None,
     upstream: Any,
+    plan_reason: str = "delta",
 ) -> dict[str, Any]:
     """병합한 세대를 **읽은 기준 세대가 아직 current일 때만** 올린다(ADR-122)."""
     result = await store.swap(
@@ -1240,6 +1428,7 @@ async def _swap_forecast_delta(
         "dataset": spec.dataset.name,
         "sync_mode": "delta",
         "resync_reason": "",
+        "sync_plan": plan_reason,
         "generation": result.meta.generation,
         "previous_generation": result.previous_generation or "",
         "count": result.meta.count,
@@ -1269,7 +1458,28 @@ async def _swap_forecast_delta(
     }
     if upstream is not None:
         metadata[UPSTREAM_REQUESTS_METADATA_KEY] = upstream
-    return metadata
+    # 병합은 지난 시각을 떼므로 새 세대의 위치는 모두 유효하다 — 남은 것은 "비어 가는가"다(원천이
+    # 새 회차를 내지 않으면 증분이 계속 교체해도 위치가 줄어든다).
+    return _apply_served_health(
+        metadata, spec, await _fresh_set_health(store, spec, result.meta.count)
+    )
+
+
+async def _fresh_set_health(
+    store: ValkeyStateStore, spec: "WeatherStateJobSpec", count: int
+) -> ForecastServedHealth | None:
+    """방금 교체한(지난 시각이 없는) 예보 세대의 유효성. 최근 개수를 못 읽으면 ``None``(최선)."""
+    try:
+        recent = await store.recent_counts(spec.dataset.name)
+    except StateStoreError:
+        return None
+    return ForecastServedHealth(
+        count=count,
+        valid=count,
+        age_seconds=0.0,
+        max_age_seconds=spec.dataset.max_age.total_seconds(),
+        recent_max=max(recent, default=0),
+    )
 
 
 def _signal_for_source(
@@ -1348,6 +1558,26 @@ async def load_weather_state(
     except StateStoreError as exc:
         raise _terminal(exc) from exc
     current: GenerationMeta | None = None
+    served_health: ForecastServedHealth | None = None
+    forecast = spec.delta is not None
+
+    async def _served(metadata: dict[str, Any]) -> dict[str, Any]:
+        """세대를 그대로 두고 끝나는 결과에 서비스 예보 세대의 유효성을 싣는다(최선)."""
+        if not forecast or current is None:
+            return metadata
+        health = served_health
+        if health is None:
+            try:
+                health = await forecast_served_health(
+                    active, spec.dataset, current, now=datetime.now(UTC)
+                )
+            except StateStoreError as exc:
+                _LOGGER.warning(
+                    "weather %s 서비스 세대 유효성을 읽지 못했다: %r", spec.dataset.name, exc
+                )
+                return metadata
+        return _apply_served_health(metadata, spec, health)
+
     try:
         async with active.load_lock(
             spec.dataset.name, ttl_seconds=weather_lock_ttl_seconds(spec)
@@ -1364,6 +1594,7 @@ async def load_weather_state(
                     full_resync_hours=settings.weather_forecast_full_resync_hours,
                     allow_shrink=allow_shrink,
                     full_resync=full_resync,
+                    full_refused_at=await active.full_refused_at(spec.dataset.name),
                 )
             resync_reason = plan.reason if plan is not None else ""
             # 예보 전량은 If-None-Match를 보내지 않는다 — 304는 cursor·전량 시각을
@@ -1385,7 +1616,7 @@ async def load_weather_state(
                 wait_seconds=lease_wait,
             ) as leased:
                 if not leased:
-                    return _not_ready(
+                    return await _served(_not_ready(
                         spec,
                         WeatherExportNotReady(
                             f"다른 weather 상태 적재가 export를 읽고 있어 {lease_wait:.0f}초 안에 "
@@ -1393,7 +1624,7 @@ async def load_weather_state(
                         ),
                         "weather_export_busy",
                         current,
-                    )
+                    ))
                 # 자리를 쥔 동안은 읽기 예산까지만 읽는다 — 느린 날 긴 순회가 자리를 run 상한까지
                 # 쥐어 짧은 주기 데이터셋(current)을 굶기지 않게(적대 리뷰 2026-11-24).
                 read_deadline = time.monotonic() + spec.read_budget_seconds
@@ -1433,7 +1664,7 @@ async def load_weather_state(
                             observed = observed_upstream_requests()
                             if observed is not None:
                                 unavailable[UPSTREAM_REQUESTS_METADATA_KEY] = observed
-                            return unavailable
+                            return await _served(unavailable)
                         except _FullResyncNeeded as exc:
                             resync_reason = exc.reason
                             _LOGGER.warning(
@@ -1445,12 +1676,19 @@ async def load_weather_state(
                             kind = upstream_not_ready_kind(exc)
                             if kind is None:
                                 raise
-                            return _not_ready(spec, exc, kind, current)
+                            return await _served(_not_ready(spec, exc, kind, current))
                     if ready is not None:
                         upstream = observed_upstream_requests()
                         assert current is not None
+                        assert plan is not None
                         return await _swap_forecast_delta(
-                            spec, active, current, ready, run_id=run_id, upstream=upstream
+                            spec,
+                            active,
+                            current,
+                            ready,
+                            run_id=run_id,
+                            upstream=upstream,
+                            plan_reason=plan.reason,
                         )
                     try:
                         collected = await spec.collect(settings, etag)
@@ -1459,7 +1697,7 @@ async def load_weather_state(
                         kind = upstream_not_ready_kind(exc)
                         if kind is None:
                             raise
-                        return _not_ready(spec, exc, kind, current)
+                        return await _served(_not_ready(spec, exc, kind, current))
                     upstream = observed_upstream_requests()
             if collected.fetch.not_modified:
                 assert current is not None
@@ -1480,7 +1718,6 @@ async def load_weather_state(
                 if upstream is not None:
                     unchanged[UPSTREAM_REQUESTS_METADATA_KEY] = upstream
                 return unchanged
-            forecast = spec.delta is not None
             # 전량 장부가 weather digest와 다르면 manifest에 Map이 받지 못한 행(미래 시각이 없는
             # 묶음)이 있다 — 이 사슬은 digest로 검증할 수 없다(ADR-122).
             full_verified: bool | None = None
@@ -1505,6 +1742,13 @@ async def load_weather_state(
                         collected.fetch.source_status,
                     )
                     full_verified = None
+            if forecast and current is not None and not allow_shrink:
+                # 비율 기준을 지금 서비스 중인 유효 위치 수까지만 요구한다 — 다 만료된 세대를
+                # 지키려고 새 전량을 거부하지 않게(2026-12-09→12-12). 유효 위치가 기준 이상이면
+                # 기준 그대로다.
+                served_health = await forecast_served_health(
+                    active, spec.dataset, current, now=datetime.now(UTC)
+                )
             result = await active.swap(
                 spec.dataset.name,
                 collected.items,
@@ -1526,6 +1770,9 @@ async def load_weather_state(
                 members=collected.members,
                 membership_verified=full_verified,
                 clock_epoch=collected.fetch.clock_epoch,
+                served_valid_count=(
+                    served_health.valid if served_health is not None else None
+                ),
             )
             try:
                 retired = await active.retire_other_versions(spec.dataset.name)
@@ -1542,6 +1789,9 @@ async def load_weather_state(
             "source_rows": len(collected.fetch.rows),
             "pages": collected.fetch.pages,
             "baseline": result.baseline if result.baseline is not None else -1,
+            "effective_floor": (
+                result.effective_floor if result.effective_floor is not None else -1
+            ),
             "source_collected_at": (
                 result.meta.source_collected_at.isoformat()
                 if result.meta.source_collected_at is not None
@@ -1570,20 +1820,54 @@ async def load_weather_state(
             )
         if upstream is not None:
             metadata[UPSTREAM_REQUESTS_METADATA_KEY] = upstream
+        if forecast:
+            if served_health is not None:
+                metadata["replaced_served_valid_count"] = served_health.valid
+                metadata["replaced_served_expired"] = served_health.expired
+            served_health = None  # 아래는 새 세대의 유효성이다
+            metadata = _apply_served_health(
+                metadata,
+                spec,
+                await _fresh_set_health(active, spec, result.meta.count),
+                alert=not allow_shrink,
+            )
         return metadata
     except StateSwapRefused as exc:
-        return refused(
-            dataset=spec.dataset.name,
-            failure_kind=exc.failure_kind,
-            description=str(exc),
-            served=current,
-            alert_after=spec.stale_alert_after,
-            basis=AGE_BASIS_LOADED,
-            now=datetime.now(UTC),
-            details={
-                "baseline": exc.baseline if exc.baseline is not None else -1,
-                "new_count": exc.new_count,
-            },
+        details: dict[str, Any] = {
+            "baseline": exc.baseline if exc.baseline is not None else -1,
+            "effective_floor": exc.effective_floor if exc.effective_floor is not None else -1,
+            "served_valid_count_at_refusal": (
+                exc.served_valid_count if exc.served_valid_count is not None else -1
+            ),
+            "new_count": exc.new_count,
+        }
+        if forecast:
+            # 전량만 미루고 증분 사슬은 잇는다 — 다음 tick의 forecast_sync_plan이 full_backoff로
+            # 증분을 고르고, 증분 하나 이상·FULL_REFUSED_RETRY 뒤 전량을 다시 해 본다.
+            refused_at = datetime.now(UTC)
+            try:
+                await active.mark_full_refused(
+                    spec.dataset.name,
+                    refused_at,
+                    int(FULL_REFUSED_MAX_DEFER.total_seconds()),
+                )
+                details["full_retry_not_before"] = (refused_at + FULL_REFUSED_RETRY).isoformat()
+            except StateStoreError as mark_exc:
+                _LOGGER.warning(
+                    "weather %s 전량 거부 표지를 쓰지 못했다(다음 tick이 다시 전량): %r",
+                    spec.dataset.name, mark_exc,
+                )
+        return await _served(
+            refused(
+                dataset=spec.dataset.name,
+                failure_kind=exc.failure_kind,
+                description=str(exc),
+                served=current,
+                alert_after=spec.stale_alert_after,
+                basis=AGE_BASIS_LOADED,
+                now=datetime.now(UTC),
+                details=details,
+            )
         )
     except StateStoreError as exc:
         if exc.retryable:

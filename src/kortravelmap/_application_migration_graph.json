@@ -440,6 +440,12 @@
       "down_revision": [
         "475_ops_event_ledger"
       ],
+      "revision": "476_ops_failure_signatures"
+    },
+    {
+      "down_revision": [
+        "476_ops_failure_signatures"
+      ],
       "revision": "477_ops_telemetry_logs"
     }
   ],

@@ -143,7 +143,10 @@ DATASET_FORECAST_MID: Final = WeatherStateDataset(
 )
 DATASET_FORECAST_EXTERNAL: Final = WeatherStateDataset(
     name="weather.forecast_external",
-    guard=ShrinkGuard(min_ratio=0.8, baseline_min=50, allow_empty_below_baseline=True),
+    # 절대 하한(2026-12-12 적대 리뷰 P1): 운영 n150 전량 314~388곳(`recent_counts`, 2026-12-12)의 약
+    # 2/3. 전에는 하한이 없고 0건도 받을 수 있었다(기준 50곳 미만일 때) — 서비스 세대 유효 수로
+    # 기준을 낮추는 개정 뒤 빈 전량이 초록으로 받아들여질 수 있어 막는다.
+    guard=ShrinkGuard(min_ratio=0.8, baseline_min=50, min_count=200),
     max_age=timedelta(hours=12),
     style="external",
 )

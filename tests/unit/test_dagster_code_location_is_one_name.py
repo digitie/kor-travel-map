@@ -314,6 +314,10 @@ def test_run_readers_come_from_the_installed_schema() -> None:
     assert not {"runOrError", "logsForRun", "runGroupOrError"} & filtered_run_readers()
 
 
+#: run filter를 scope 주입으로 좁히는 운영 콘솔 GraphQL executor(``ops_dagster``).
+_SCOPE_INJECTING_EXECUTOR = "packages/kor-travel-map-api/src/kortravelmap/api/ops_dagster.py"
+
+
 def test_no_consumer_reads_every_repository_or_every_run() -> None:
     """``repositoriesOrError``와 좁히지 않은 run 조회는 공유 webserver의 전 프로젝트다."""
 
@@ -327,6 +331,13 @@ def test_no_consumer_reads_every_repository_or_every_run() -> None:
         text = path.read_text(encoding="utf-8")
         relative = path.relative_to(_ROOT).as_posix()
         assert "repositoriesOrError" not in text, relative
+        if relative == _SCOPE_INJECTING_EXECUTOR:
+            # 운영 콘솔 명명 operation 레지스트리(설계 §4.10): 문서는 dict 상수이고 변수는 common
+            # 브리지가 만든다. 그래서 binding 검사 대신 executor가 run filter operation마다
+            # ``runs_filter``와 같은 hidden repository tag를 서버에서 주입하는지 본다.
+            assert "_inject_run_scope(operation, variables)" in text, relative
+            assert "REPOSITORY_RUN_TAG_KEY" in text, relative
+            continue
         if path.suffix == ".py":
             count, violations = run_query_binding_violations(text)
             assert violations == [], (relative, violations)

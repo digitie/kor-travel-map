@@ -1,3 +1,28 @@
+## 2026-12-13 — 공용 운영 콘솔 P1(Map PR1) common py 0.1.0.dev10·ui 0.2.12 재핀, 475 사이드카 dev10 재동결
+
+- 핀: `kor-travel-common[http,ops]`·`[dagster,ops]` @ f874eaf(py 0.1.0.dev10), ui 0.2.12·tokens 0.1.13(common-ref
+  4177151, artifact 16625253641 ZIP digest·`SHA256SUMS`·SRI 대조, 0.2.10·0.1.11 tgz 삭제). toast는 쓰지 않는다.
+- 475 사이드카를 dev10 `ledger_upgrade_sql`+`store_upgrade_sql` 출력으로 다시 얼렸다 — 475는 어떤 영속 DB에도
+  적용된 적이 없어(CI·testcontainers뿐) dev8 판을 고치는 forward migration을 두지 않았다. dev10 `store_upgrade_sql`이
+  `store_patch_sql`의 모양(재조회 확정 열·정비 역할 UPDATE·새 감사 함수)을 처음부터 만들므로 patch는 475에 따로
+  얼리지 않는다. 단위 시험이 문장 포함 관계를, 통합 시험(PG18)이 "475+ACL 조정 뒤 patch 두 번 = catalog 그대로"를
+  고정한다. 한 번뿐인 예외 — 배포 뒤에는 새 forward migration에 patch를 얼린다.
+- 결함 수정: ACL 조정기 `_OPS_LEDGER_ACL`이 `REVOKE ALL ON ALL TABLES`(열 권한까지 회수) 뒤 dev8 열 목록만 다시 줘
+  dev10 `resolved_*` UPDATE가 조정 뒤 사라졌다 — `OPS_ACTION_RUNTIME_UPDATE_COLUMNS`로 dev10 목록을 주고 사이드카와
+  대조하는 단위 시험을 더했다. 단일 LOGIN의 `purge_older_than`(만료 시도 unknown 확정 → 완료 행 삭제)·재조회 확정
+  열 갱신이 dev10 감사 보호를 통과하는지 통합 시험으로 확인(LOGIN이 schema owner member라 정비 제한 분기를 타지 않는다
+  — 받아들인 절충, T-OPS-CONSOLE-MAINT-LOGIN).
+- breaking 적응: `Capabilities`·`Envelope` → `OpsCapabilities`·`OpsEnvelope`, TS `LivePollData` → `OpsLivePollData`.
+  이름 충돌 우회(`include_in_schema=False`)를 지우고 `GET /v1/ops/capabilities`·`GET /v1/ops/live/events`를 admin
+  OpenAPI에 실었다(스키마 11개, user·service 불변) — openapi-diff·consumer-rollout 지문, admin `types.ts` 재생성.
+  `useOpsLive` 판별 합집합: BFF `live_disabled`(ticket 비밀 없음)·WebSocket 없음이면 `transport: "polling"`으로 원장을
+  읽어 무효화를 잇는다(종전엔 hook을 끄고 화면 REST polling만). polling 401은 로그인 필요로 멈춘다. 1012 재연결·
+  원장 재생성 감지는 common이 맡아 Map 쪽 감시가 없다. `RequestLogMiddleware` 우회·IP 가림 기대값은 PR1에 없다.
+- 시험(로컬 WSL): 통합 `test_ops_event_ledger`(10)·`test_alembic_upgrade`(15)·`test_runtime_privileges_acl`(8)·
+  `test_api_ops_live`(2)·`test_alembic_metadata_consistency`(4, head-schema 재생성), 단위 475 DDL(6), vitest live-hook(5)·
+  live·live-ticket route, tsc 3종·eslint·`check:dependencies`, ruff·mypy --strict(main·api), OpenAPI drift.
+- 다음: 적대 리뷰 2인 → 머지 → 조정자 rot(PR 본문 배포 노트). PinVi admin OpenAPI 재vendor가 rot보다 먼저.
+
 ## 2026-12-12 — 공용 운영 콘솔 P1(Map PR1): 운영 이벤트 원장·`/v1/ops/live` 교체·458 퇴역·ADR-065 receipt 재설계
 
 - PR #1649(브랜치 `claude/ops-console-p1-ledger`). common 060ee84(py 0.1.0.dev8 `[http,ops]`·`[dagster,ops]`),
