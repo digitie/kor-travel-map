@@ -656,3 +656,37 @@ Map #1451은 admin Feature PATCH/DELETE 원장에 한정한 POST /v1/admin/featu
 Pinvi 소비자 PR은 이 owner 계약이 병합된 뒤 admin OpenAPI를 exact vendor하고, 명시적인 사유·확인/감사·typed 오류와 해제 후 새 attempt 키를 연결한다. 새 attempt 키는 전송 전에 저장하며 재시도마다 새로 만들지 않는다. 과거v1 PATCH는 원래 필드 존재 기록이 없어 자동 확정할 수 없다. Map/Pinvi 둘 다 그 불확정을 표시하고 기존 dispatch를 보존한다.
 
 이 변경은 운영 실행·배포·receipt 승격을 뜻하지 않는다. paired receipt는 pending이며 최종 prod 적용/시험은 Claude Code 담당이다.
+
+## 공용 운영 콘솔 채택 (kor-travel-common ops console, 2026-12-12)
+
+> 정본은 kor-travel-common이다 — 설계 [`docs/architecture/ops-console.md`](https://github.com/digitie/kor-travel-common/blob/main/docs/architecture/ops-console.md)(accepted 2026-12-12, common PR #112),
+> 결정 [ADR-022](https://github.com/digitie/kor-travel-common/blob/main/docs/adr/022-ops-live-websocket-protocol-and-fanout.md)(WS 실시간 채널·이벤트 원장·fan-out)·
+> [ADR-023](https://github.com/digitie/kor-travel-common/blob/main/docs/adr/023-ops-telemetry-commonization-reopens-adr-020.md)(요청 ID·로그·호출 로그 공통화, common ADR-020 일부 대체).
+> 이 절은 Map에 무엇을 뜻하는지만 요약한다 — 세부 계약을 여기 복사하지 않는다. 채택 작업은 `tasks.md` `T-OPS-CONSOLE`.
+
+- **단계**: common P0(공용 프리미티브: Python `kortravelcommon` `ops` extra + `@kor-travel/ui` 계약 타입·`ops-status` 레지스트리·
+  `useOpsLive`·`ActionButton`·`JsonModal`)가 먼저다. **Map은 P1 — 진행 중(common P0 먼저)**, PinVi도 P1, geo·transport·weather는
+  P2(나중, 다른 에이전트), 호스트 지표는 P3(Manager 외부 선행).
+- **채택 화면**: 운영 개요·Dagster 카탈로그·job 상세·실행 상세·실패 알림·스케줄·센서·데이터셋 신선도·자원·실시간 지표·API 호출·로그
+  (공용 셸 "운영" 묶음, 앱 고유 화면은 `/ops/x/<section>` 확장 칸). Map P1의 우선 범위는 실행 상세·실패 알림·로그다.
+- **백엔드 계약**: `{ops}` = `/v1/ops`. 공용 접미사(`capabilities`·`overview`·`dagster/*`·`failures`·`datasets`·`resources`·`calls/*`·`logs`·
+  `timeline/{request_id}`·`actions`)와 공용 envelope·서명 keyset cursor(S3)를 쓴다. 쓰기는 `POST {ops}/actions` 하나(멱등 `Idempotency-Key`,
+  결과 `accepted·unchanged·blocked·unknown·rejected`, 서버가 `allowed_actions`·확인 단계 판정).
+- **WS `{ops}/live`**: 브라우저가 Map **API origin에 직접** 붙는다(BFF 중계 없음). 서버 `Origin` 허용 목록(관리자 화면 origin만) +
+  30초 1회용 ticket(`kt1.…`, `Sec-WebSocket-Protocol`로 전달, 서버는 `kt-ops-live.v1`만 되돌림), 연결 lease 15분 뒤 `since`로 재개.
+  현행 `/v1/ops/live`(연결별 2초 DB polling·60초 ticket·재개 없음·`Origin` 검사 없음)를 대체한다.
+- **이벤트 원장**: 앱 DB마다 `ops_event`(transactional outbox). 도메인 쓰기와 **같은 transaction**에서 `emit_event`, commit 순서 `seq`
+  (원장 advisory 잠금 + `CACHE 1` sequence), **두 번 미루는 deferred trigger라 원장 잠금이 transaction의 마지막 잠금**이다(교착 방지).
+  보존 24시간, seq 기준 삭제. 앱 runtime 역할은 `emit_event` EXECUTE만 갖는다.
+- **Map 고유 — 458·ADR-065 퇴역**: 원장이 들어오면 alembic `458_live_topic_commit_bump`의 topic revision 표식을 원장 이벤트로 대체하고
+  458을 퇴역한다. 그 표식을 즉시 읽는 POI target causal receipt(종전 ADR-065,
+  [`architecture/poi-target-causal-receipt-conditional-delete.md`](architecture/poi-target-causal-receipt-conditional-delete.md))는 원장 `seq`
+  기반으로 다시 설계한다(원장 trigger를 `IMMEDIATE`로 만들지 않는다). `record_dagster_run_failure` sensor는 브리지로 대체한다(같은 사실 두 곳 금지).
+- **Dagster 브리지**: API 프로세스 중 leader 하나(pooler를 거치지 않는 전용 세션의 advisory lock + epoch fencing)가 공용 Dagster webserver를
+  2~5초 적응형으로 polling해 run·step·schedule·sensor 변화를 원장에 낸다. Map 실패 경보·`ops_run_summary`·실패 서명의 원천이다.
+- **지표**: 호스트·컨테이너는 Prometheus(n150; node-exporter는 Manager 외부 선행), DB 활동은 Manager가 만든 `ops_monitor` `SECURITY DEFINER`
+  함수(앱 역할에 `pg_read_all_stats`를 주지 않는다).
+- **경보**: 다섯 앱 공용 Telegram 운영 bot·그룹 하나(메시지에 앱 이름), 비밀은 Manager가 주입한다.
+- **가림·보존**: 가림 규칙 정본은 common `kortravelcommon/ops/redaction.json`(앱은 더할 수만 있다), 저장 전·외부 전송 전·응답 직렬화 전에 적용,
+  원장 `data`에는 자유 텍스트를 넣지 않는다. 보존 기본값: 원장 24시간·`ops_log` 14일·요청 로그 7일·호출 로그 30일·`ops_action` 400일.
+  현행 `ops.system_log`·`ops.api_call_log`·로그 cursor(서명 없음)는 공용 레코드·S3 cursor로 옮긴다.
