@@ -476,7 +476,9 @@ async def _run_cancel(
         # 정상 취소를 launcher가 거절했다(좀비 run 등) — 강제 종료가 남은 수단이다.
         return _blocked("NOT_TERMINABLE" if not force else "TERMINATE_REFUSED",
                         {"run_id": run_id})
-    return _blocked("DAGSTER_REFUSED", {"run_id": run_id, "type": str(typename)})
+    if typename == "UnauthorizedError":
+        return _blocked("DAGSTER_REFUSED", {"run_id": run_id, "type": typename})
+    return _unknown("DAGSTER_TERMINATE_UNCONFIRMED")
 
 
 async def _run_reexecute(
@@ -1083,9 +1085,6 @@ class OpsActionService:
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if handler not in done:
-                handler.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await handler
                 if beat in done:
                     logger.warning("동작 lease를 잃어 처리기를 취소했다 action_id=%s",
                                    ctx.action_id)
@@ -1100,9 +1099,9 @@ class OpsActionService:
                 logger.exception("동작 처리기 예외 action=%s", spec.action)
                 return _unknown("ACTION_HANDLER_ERROR")
         finally:
+            handler.cancel()
             beat.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await beat
+            await asyncio.gather(handler, beat, return_exceptions=True)
 
     def _precheck(
         self, principal: ActionPrincipal, req: OpsActionRequest, *, reason: str | None,

@@ -210,6 +210,7 @@ class _Dagster:
         self.down = False
         self.launches: list[dict[str, Any]] = []
         self.policies: list[str] = []
+        self.terminate_typename = "TerminateRunSuccess"
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -231,7 +232,7 @@ class _Dagster:
             self.policies.append(policy)
             self.status = "CANCELED" if policy == "MARK_AS_CANCELED_IMMEDIATELY" else "CANCELING"
             return httpx.Response(200, json={"data": {"terminateRun": {
-                "__typename": "TerminateRunSuccess", "run": {"runId": RUN_ID,
+                "__typename": self.terminate_typename, "run": {"runId": RUN_ID,
                                                              "status": self.status}}}})
         if name == "KtOpsLaunchIdempotentRun":
             return httpx.Response(200, json={"errors": [{
@@ -570,6 +571,56 @@ async def test_lease_loss_cancels_the_running_handler(monkeypatch: pytest.Monkey
     result = await service._run_handler(ctx, ACTION_SPECS["failure.ack"], req, "tok")  # noqa: SLF001
     assert (result.result, result.reason_code) == ("unknown", "LEASE_LOST")
     assert cancelled.is_set()
+
+
+
+async def test_request_cancellation_joins_action_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    import kortravelmap.api.ops_actions as actions
+
+    service = OpsActionService(
+        store=cast("Any", FakeActionStore()),
+        engine=cast("Any", None),
+        graphql=cast("Any", None),
+        settings=ApiSettings.model_construct(),
+        http_client=cast("Any", None),
+    )
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def slow(*_args: Any) -> Any:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setitem(cast("dict[str, Any]", actions.HANDLERS), "failure.ack", slow)
+    ctx = service._context("admin", str(uuid.uuid4()), None)  # noqa: SLF001
+    req = OpsActionRequest(action="failure.ack", target=OpsActionTarget(kind="failure", id="v1:x"))
+    task = asyncio.create_task(
+        service._run_handler(ctx, ACTION_SPECS["failure.ack"], req, "tok")  # noqa: SLF001
+    )
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stopped.is_set()
+
+
+def test_unconfirmed_termination_is_recoverable(
+    harness: tuple[TestClient, _Dagster, FakeActionStore],
+) -> None:
+    client, dagster, _store = harness
+    dagster.terminate_typename = "PythonError"
+    response = _post(client, {
+        "action": "run.cancel",
+        "target": {"kind": "run", "id": RUN_ID},
+        "reason": "실행 중인 작업 취소",
+    }, str(uuid.uuid4()))
+    assert response.status_code == 202
+    assert response.json()["data"]["result"] == "unknown"
 
 
 def test_reason_of_only_redaction_markers_is_rejected(
