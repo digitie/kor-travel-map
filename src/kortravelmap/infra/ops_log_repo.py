@@ -108,7 +108,7 @@ _INSERT_OPS_LOG_SQL: Final[str] = """
 INSERT INTO ops.ops_log (
     log_id, at, level, logger, event, message, request_id, run_id, actor, detail
 ) VALUES (
-    :log_id, CAST(:at AS timestamptz), :level, :logger, :event, :message,
+    :log_id, :at, :level, :logger, :event, :message,
     :request_id, :run_id, :actor, CAST(:detail AS jsonb)
 )
 """
@@ -166,12 +166,14 @@ async def record_ops_log(
     redact_text, redact_value = _redactors()
     context_request_id, context_run_id = _context_correlation()
     log_id = "l_" + uuid.uuid4().hex
-    at = datetime.now(UTC).isoformat(timespec="milliseconds")
+    now = datetime.now(UTC)
+    now = now.replace(microsecond=now.microsecond // 1000 * 1000)
+    at = now.isoformat(timespec="milliseconds")
     safe_message = _cut_utf8(redact_text(message))
     safe_detail = redact_value(dict(detail) if detail else {})
     row = {
         "log_id": log_id,
-        "at": at,
+        "at": now,
         "level": level,
         "logger": logger,
         "event": event,
