@@ -391,3 +391,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   점검마다 Python/Node를 띄우던 probe를 curl exec(API·UI)로 바꾸고 30초 미만 주기를 없앤다(1단계). 2단계는
   kor-travel-common heartbeat 모듈 pin과 standalone code-server heartbeat 전환이다. 해제 조건은 acceptance.
+
+- [ ] T-MDB-WAL — **provider 적재 쓰기 증폭 축소(alembic 474) 배포 뒤 WAL·HOT 재측정**
+
+  474(바뀌는 열을 색인에서 빼고 fillfactor, 같은 값 재기록 생략)와 같은 원본 재관측 한 문장 처리가 배포된 뒤 n150 읽기
+  전용으로 하루 WAL·HOT 비율·적재 시간을 배포 전(performance.md §5.4)과 비교한다. 해제 조건은 acceptance.

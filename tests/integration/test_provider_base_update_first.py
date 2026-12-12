@@ -27,6 +27,7 @@ from tests.integration._owned_pg import (
 )
 from tests.integration._rev460 import with_460_patch_edit
 from tests.integration._rev462 import with_462_patch_edit
+from tests.integration._rev474 import with_474_patch_edit
 from tests.integration.test_tvn36_override_lineage_spine import (
     _constraint_name,
     _open_domain_command,
@@ -36,11 +37,13 @@ pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 # 460(ADR-126)이 facility_info 대입 한 곳을, 462(ADR-133)가 대표 원천 gate를 더했다 — 426
 # 본문 위에 그 바늘들을 차례로 얹는다.
-_EXPECTED_BODY = with_462_patch_edit(
-    with_460_patch_edit(
-        (_ROOT / "alembic/versions/_426_provider_patch_protocol_entry.sql")
-        .read_text()
-        .split("$$")[1]
+_EXPECTED_BODY = with_474_patch_edit(
+    with_462_patch_edit(
+        with_460_patch_edit(
+            (_ROOT / "alembic/versions/_426_provider_patch_protocol_entry.sql")
+            .read_text()
+            .split("$$")[1]
+        )
     )
 )
 _LINE = "MULTILINESTRING((127 37.5,127.01 37.51))"
@@ -249,15 +252,10 @@ async def test_missing_then_same_value_update_preserves_all_kind_lineage_and_clo
         await _gate(session)
         before_revision = await _revision(session, seed)
         again = await _patch(session, seed, values, geometry)
-        assert again["o_row_revision"] == before_revision + 1
-    updated = await _base(admin, seed)
-    for path, row in updated.items():
-        assert row["value_json"] == inserted[path]["value_json"]
-        assert row["wkt"] == inserted[path]["wkt"]
-        assert row["base_revision"] == again["o_row_revision"]
-        assert row["observed_at"] > inserted[path]["observed_at"]
-        assert row["updated_at"] >= row["observed_at"]
-        assert row["source_entity_key"] == seed["entity"]
+        # 474(T-MDB-WAL): 같은 record·같은 값은 base도 Feature도 다시 쓰지 않는다 — revision 그대로.
+        assert again["o_row_revision"] == before_revision
+        assert again["o_applied_field_count"] == 3
+    assert await _base(admin, seed) == inserted
 
 
 @pytest.mark.parametrize(

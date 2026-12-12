@@ -518,6 +518,11 @@ ON CONFLICT (source_entity_key) DO UPDATE SET
         WHEN EXCLUDED.last_seen_at >= provider_sync.source_entities.withdrawn_at THEN NULL
         ELSE provider_sync.source_entities.withdrawal_reason
     END
+-- 474(T-MDB-WAL): 관측이 앞으로 가지 않고 풀 철회도 없으면 새 판을 남기지 않는다(같은 시각
+-- 재적재·늦게 온 옛 snapshot). 충돌 행 잠금은 WHERE와 무관하게 잡힌다 — source → link → Feature
+-- 순서 그대로.
+WHERE EXCLUDED.last_seen_at > provider_sync.source_entities.last_seen_at
+   OR EXCLUDED.last_seen_at >= provider_sync.source_entities.withdrawn_at
 """
 
 # source_records는 immutable raw snapshot이다. 재관측은 head만 갱신한다(ADR-087).
@@ -617,6 +622,13 @@ ON CONFLICT (feature_id, source_entity_key) DO UPDATE SET
     source_role = EXCLUDED.source_role,
     match_method = EXCLUDED.match_method,
     confidence = EXCLUDED.confidence
+-- 474(T-MDB-WAL): 같은 연결이면 새 판을 남기지 않는다(prod 27일 동안 225만 건이 대부분 같은
+-- 값으로 갱신됐다). 이때는 행이 돌아오지 않는다 — 호출자는 "삽입 아님"으로 읽는다.
+WHERE (
+    provider_sync.source_links.source_role,
+    provider_sync.source_links.match_method,
+    provider_sync.source_links.confidence
+) IS DISTINCT FROM (EXCLUDED.source_role, EXCLUDED.match_method, EXCLUDED.confidence)
 RETURNING (xmax = 0) AS inserted
 """
 
@@ -4140,6 +4152,8 @@ class _ProviderPatchOutcome:
     applied_field_count: int | None
     #: 같은 관측의 fan-out(ADR-133 결정 6) 중 보조 관측으로 간 쓰기 수.
     fanout_secondary: int = 0
+    #: procedure가 base 값을 하나도 바꾸지 않아 Feature를 다시 쓰지 않았다(474 — revision 그대로).
+    unchanged: bool = False
 
     @property
     def diverted(self) -> bool:
@@ -4181,9 +4195,12 @@ async def _apply_provider_field_values(
     if str(row["o_feature_id"]) != feature_id:
         raise RuntimeError("provider field patch returned a different Feature identity")
     applied = row.get("o_applied_field_count")
+    row_revision = int(row["o_row_revision"])
     return _ProviderPatchOutcome(
-        row_revision=int(row["o_row_revision"]),
+        row_revision=row_revision,
         applied_field_count=None if applied is None else int(applied),
+        # 대표가 아닌 원천(보조 관측)도 revision이 그대로지만 그것은 ``diverted``가 따로 센다.
+        unchanged=row_revision == expected_row_revision and applied != 0,
     )
 
 
@@ -4799,7 +4816,8 @@ async def upsert_source_link(
         text(_UPSERT_SOURCE_LINK_SQL),
         _source_link_params(link, feature_id=feature_id),
     )
-    return bool(result.scalar_one())
+    # 같은 연결이면 ON CONFLICT ... WHERE가 갱신을 건너뛰어 행이 없다 — 삽입이 아니다.
+    return bool(result.scalar_one_or_none())
 
 
 async def _transition_provider_lifecycle_if_needed(
@@ -5751,6 +5769,9 @@ async def load_bundle(
     if base_diverted:
         feature_updated = False
         stale_rewritten = False
+    elif patch_outcome is not None and patch_outcome.unchanged:
+        # raw만 바뀐 record — base 출처만 옮겼고 Feature는 그대로다(474). 갱신으로 세지 않는다.
+        feature_updated = False
     if feature_missing:
         # create wrapper가 claim을 확정했으니 이제 claim 축이 정본 키를 돌려준다.
         # link의 FK 대상은 그 uuid다 — DTO의 legacy ``f_*``를 그대로 넣으면 22P02다.
@@ -5955,6 +5976,203 @@ async def _prefetch_geo_chunk(
     )
 
 
+#: 같은 원본을 다시 받은 bundle을 **한 문장으로** 재관측한다(T-MDB-WAL).
+#:
+#: ``load_bundle``이 같은 record를 다시 받으면 하는 일은 head ``observed_at``·entity
+#: ``last_seen_at`` 전진뿐이다 — 단 아래가 모두 참일 때다(아니면 그 bundle은 평소 경로로 간다).
+#:
+#: - head의 current record가 같은 payload hash이고 만료가 없다(``expires_at`` NULL — 만료를
+#:   옮기는 재관측은 평소 경로가 한다).
+#: - claim(``provider_dataset_id``·kind·자연키)이 푸는 Feature가 있고 active이며, 그 Feature와
+#:   entity의 primary 연결이 bundle의 ``match_method``·``confidence``와 같다(연결 upsert가 바꿀
+#:   것이 없다).
+#: - 현재 geo 토큰이 있으면 스탬프가 **그 토큰**이다. 옛 토큰의 ``not_called`` 스탬프도 평소
+#:   경로로 보낸다 — 평소 경로는 같은 원본에도 스탬프를 현재 토큰·outcome으로 다시 쓴다(MOIS
+#:   재개형 적재의 :data:`_UNCHANGED_ACTIVE_ENTITIES_CTE`는 ``not_called``를 토큰 무관하게 받지만
+#:   여기서는 받지 않는다 — 그러면 그 Feature는 다시 지오코딩되지 않는다, #1645 리뷰).
+#:
+#: 호출자(:func:`_reobserve_unchanged_bundles`)는 원본이 같아도 본문을 다시 보는 dataset(좌표
+#: backfill·분류 재투영·행사 격리·field shadow), 원하는 lifecycle이 active가 아닌 bundle, primary가
+#: 아닌 연결, 같은 chunk에 두 번 나오는 entity를 미리 뺀다. 갱신은 앞으로만 간다 — 같은 시각이면
+#: 쓰지 않는다(``_UPSERT_SOURCE_ENTITY_SQL``·``_UPSERT_SOURCE_ENTITY_HEAD_SQL``과 같은 조건).
+_REOBSERVE_UNCHANGED_BUNDLES_SQL: Final = text(
+    """
+WITH wanted AS (
+    SELECT *
+    FROM unnest(
+        CAST(:source_entity_keys AS text[]),
+        CAST(:raw_payload_hashes AS text[]),
+        CAST(:observed_ats AS timestamptz[]),
+        CAST(:feature_kinds AS text[]),
+        CAST(:natural_keys AS text[]),
+        CAST(:match_methods AS text[]),
+        CAST(:confidences AS integer[])
+    ) AS wanted(
+        source_entity_key, raw_payload_hash, observed_at, feature_kind, natural_key,
+        match_method, confidence
+    )
+), unchanged AS (
+    SELECT wanted.source_entity_key, wanted.observed_at
+    FROM wanted
+    JOIN provider_sync.source_entities AS entity
+      ON entity.source_entity_key = wanted.source_entity_key
+     AND entity.provider_dataset_id = CAST(:provider_dataset_id AS bigint)
+    JOIN provider_sync.source_entity_heads AS head
+      ON head.source_entity_key = wanted.source_entity_key
+    JOIN provider_sync.source_records AS record
+      ON record.source_record_key = head.current_source_record_key
+     AND record.raw_payload_hash = wanted.raw_payload_hash
+    WHERE head.expires_at IS NULL
+      AND EXISTS (
+        SELECT 1
+        FROM provider_sync.source_links AS link
+        JOIN feature.features AS claimed
+          ON claimed.feature_id = link.feature_id
+        WHERE link.source_entity_key = wanted.source_entity_key
+          AND link.source_role = 'primary'
+          AND link.match_method = wanted.match_method
+          AND link.confidence = wanted.confidence
+          AND link.feature_id = feature.resolve_provider_feature_id(
+              CAST(:provider_dataset_id AS bigint), wanted.feature_kind, wanted.natural_key
+          )
+          AND claimed.lifecycle_state = 'active'
+          AND (
+              CAST(:current_data_token AS text) IS NULL
+              OR EXISTS (
+                  SELECT 1
+                  FROM feature.feature_geocode_stamps AS stamp
+                  WHERE stamp.feature_id = claimed.feature_id
+                    AND stamp.geo_data_token = CAST(:current_data_token AS text)
+              )
+          )
+      )
+), heads AS (
+    UPDATE provider_sync.source_entity_heads AS head
+    SET observed_at = unchanged.observed_at,
+        updated_at = clock_timestamp()
+    FROM unchanged
+    WHERE head.source_entity_key = unchanged.source_entity_key
+      AND head.observed_at < unchanged.observed_at
+    RETURNING head.source_entity_key
+), entities AS (
+    UPDATE provider_sync.source_entities AS entity
+    SET last_seen_at = GREATEST(entity.last_seen_at, unchanged.observed_at),
+        withdrawn_at = CASE
+            WHEN unchanged.observed_at >= entity.withdrawn_at THEN NULL
+            ELSE entity.withdrawn_at
+        END,
+        withdrawal_reason = CASE
+            WHEN unchanged.observed_at >= entity.withdrawn_at THEN NULL
+            ELSE entity.withdrawal_reason
+        END
+    FROM unchanged
+    WHERE entity.source_entity_key = unchanged.source_entity_key
+      AND (
+          entity.last_seen_at < unchanged.observed_at
+          OR entity.withdrawn_at <= unchanged.observed_at
+      )
+    RETURNING entity.source_entity_key
+)
+SELECT unchanged.source_entity_key,
+       (SELECT count(*) FROM heads) AS heads_touched,
+       (SELECT count(*) FROM entities) AS entities_touched
+FROM unchanged
+"""
+).bindparams(
+    bindparam("source_entity_keys", type_=ARRAY(Text)),
+    bindparam("raw_payload_hashes", type_=ARRAY(Text)),
+    bindparam("feature_kinds", type_=ARRAY(Text)),
+    bindparam("natural_keys", type_=ARRAY(Text)),
+    bindparam("match_methods", type_=ARRAY(Text)),
+)
+
+
+def _reobserve_candidate(session: AsyncSession, bundle: FeatureBundle) -> bool:
+    """원본이 같으면 재관측만으로 끝나는 모양의 bundle인가(DB를 보기 전 Python 쪽 조건)."""
+    record = bundle.source_record
+    scope = (record.provider, record.dataset_key)
+    return not (
+        record.expires_at is not None
+        or bundle.source_link.source_role.value != "primary"
+        or bundle.feature.lifecycle_state != "active"
+        or not bundle.feature.provider_natural_key
+        or scope in _COORDINATE_BACKFILL_SCOPES
+        or scope in _CATEGORY_REPROJECTION_SCOPES
+        or scope in _EVENT_QUALITY_SCOPES
+        or provider_field_shadow_enabled(
+            session, provider=record.provider, dataset_key=record.dataset_key
+        )
+    )
+
+
+async def _reobserve_unchanged_bundles(
+    session: AsyncSession,
+    bundles: Sequence[FeatureBundle],
+    *,
+    geo: GeoLoadContext | None,
+) -> tuple[list[FeatureBundle], FeatureLoadResult]:
+    """원본이 그대로인 bundle을 dataset마다 한 문장으로 재관측하고 나머지를 돌려준다(T-MDB-WAL).
+
+    prod 2026-11-15~12-12: 적재 per-row 문장(source record·entity·head·link)이 각 약 240만 번
+    돌았고 새 source record는 23만 건이었다 — 약 90%가 같은 원본의 재관측이었다. 그 bundle마다
+    문장 10여 개가 돌던 것을 dataset당 한 문장으로 바꾼다. 효과는 ``load_bundle``과 같다
+    (:data:`_REOBSERVE_UNCHANGED_BUNDLES_SQL`의 조건). 판정과 쓰기가 한 문장이고 호출자가 이미
+    feature-curation fence를 쥐었으므로 그 사이에 바뀔 수 없다. 결과는 ``load_bundle``이 같은
+    bundle에 냈을 수(``bundles_total``·``source_links_updated``)로 센다.
+    """
+    keys = [
+        _make_source_entity_key(
+            provider=bundle.source_record.provider,
+            dataset_key=bundle.source_record.dataset_key,
+            source_entity_type=bundle.source_record.source_entity_type,
+            source_entity_id=bundle.source_record.source_entity_id,
+        )
+        for bundle in bundles
+    ]
+    seen: dict[str, int] = {}
+    for key in keys:
+        seen[key] = seen.get(key, 0) + 1
+    groups: dict[tuple[str, str], list[int]] = {}
+    for index, bundle in enumerate(bundles):
+        if seen[keys[index]] == 1 and _reobserve_candidate(session, bundle):
+            record = bundle.source_record
+            groups.setdefault((record.provider, record.dataset_key), []).append(index)
+    if not groups:
+        return list(bundles), FeatureLoadResult()
+    token = geo.effective_token() if geo is not None else None
+    reobserved: set[int] = set()
+    for (provider, dataset_key), members in groups.items():
+        provider_dataset_id = await resolve_active_provider_dataset_id(
+            session, provider=provider, dataset_key=dataset_key, lock=True
+        )
+        rows = (
+            await session.execute(
+                _REOBSERVE_UNCHANGED_BUNDLES_SQL,
+                {
+                    "provider_dataset_id": provider_dataset_id,
+                    "current_data_token": token,
+                    "source_entity_keys": [keys[i] for i in members],
+                    "raw_payload_hashes": [
+                        bundles[i].source_record.raw_payload_hash for i in members
+                    ],
+                    "observed_ats": [bundles[i].source_record.imported_at for i in members],
+                    "feature_kinds": [bundles[i].feature.kind.value for i in members],
+                    "natural_keys": [
+                        str(bundles[i].feature.provider_natural_key) for i in members
+                    ],
+                    "match_methods": [bundles[i].source_link.match_method for i in members],
+                    "confidences": [bundles[i].source_link.confidence for i in members],
+                },
+            )
+        ).scalars().all()
+        done = {str(key) for key in rows}
+        reobserved.update(i for i in members if keys[i] in done)
+    remaining = [bundle for index, bundle in enumerate(bundles) if index not in reobserved]
+    return remaining, FeatureLoadResult(
+        bundles_total=len(reobserved), source_links_updated=len(reobserved)
+    )
+
+
 async def load_bundles(
     session: AsyncSession,
     bundles: Iterable[FeatureBundle],
@@ -5971,12 +6189,15 @@ async def load_bundles(
     전환을 가로질렀으면(:meth:`GeoLoadContext.effective_token` None) 스탬프를 쓰지 않는다.
     """
     materialized = list(bundles)
-    chunk: _GeoChunk | None = None
-    if geo is not None and materialized:
-        await lock_feature_curation_write(session)
-        chunk = await _prefetch_geo_chunk(session, materialized, geo)
     total = FeatureLoadResult()
-    for bundle in materialized:
+    pending = materialized
+    if materialized:
+        await lock_feature_curation_write(session)
+        pending, total = await _reobserve_unchanged_bundles(session, materialized, geo=geo)
+    chunk: _GeoChunk | None = None
+    if geo is not None and pending:
+        chunk = await _prefetch_geo_chunk(session, pending, geo)
+    for bundle in pending:
         loaded = await load_bundle(session, bundle, geo=geo, _chunk=chunk)
         total = total.merge(loaded)
     if geo is not None and chunk is not None and chunk.stamps:
