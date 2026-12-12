@@ -1308,8 +1308,10 @@ async def fetch_krheritage_events(
             ):
                 yield record
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_krheritage_items(
@@ -1368,8 +1370,10 @@ async def fetch_krheritage_items(
                     if seen >= max_items:
                         return
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 #: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 절대 상한. asset 상한
@@ -1724,8 +1728,10 @@ async def fetch_knps_point_records(
         for record in records:
             yield record
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_knps_geometry_records(
@@ -1748,8 +1754,10 @@ async def fetch_knps_geometry_records(
         for record in records:
             yield record
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 #: krforest 페이지네이션의 **절대** 상한. ``num_of_rows=1000``이므로 1장 = 1,000행이다.
@@ -1865,8 +1873,10 @@ async def fetch_krforest_recreation_forests(
             settings, client.recreation_forest, label="datagokr recreation_forest file"
         )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order(records):
         yield record
 
@@ -1901,8 +1911,10 @@ async def fetch_krforest_arboretums(
         for record in records:
             yield record
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_krforest_mountain_trails(
@@ -1931,8 +1943,10 @@ async def fetch_krforest_mountain_trails(
         for record in records:
             yield record
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_krforest_dulle_trails(
@@ -1961,8 +1975,10 @@ async def fetch_krforest_dulle_trails(
         for record in records:
             yield record
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_krforest_landslide_forecast_issues(
@@ -1990,8 +2006,10 @@ async def fetch_krforest_landslide_forecast_issues(
         ):
             yield record
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_standard_museums(
@@ -2014,8 +2032,10 @@ async def fetch_standard_museums(
             settings, client.museum_art, label="datagokr museum_art file"
         )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order(records):
         yield record
 
@@ -2039,8 +2059,10 @@ async def fetch_standard_tourist_attractions(
             settings, client.tourist_attraction, label="datagokr tourist_attraction file"
         )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order(records):
         yield record
 
@@ -2126,8 +2148,10 @@ async def fetch_standard_special_streets(
             settings, client.special_street, label="datagokr special_street file"
         )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in records:
         yield record
 
@@ -2149,8 +2173,10 @@ async def fetch_standard_traditional_markets(
             settings, client.traditional_market, label="datagokr traditional_market file"
         )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in records:
         yield record
 
@@ -2174,8 +2200,10 @@ async def fetch_standard_city_parks(
             settings, client.city_park, label="datagokr city_park file"
         )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order(records):
         yield record
 
@@ -2203,8 +2231,10 @@ async def fetch_standard_rural_experience_villages(
             label="datagokr rural_experience_village file",
         )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order([without_representative_name(r) for r in records]):
         yield record
 
@@ -2345,8 +2375,8 @@ async def _collect_seoul_bookstores(seoulgokr: Any, config: Any) -> list[dict[st
 
     rows: list[dict[str, Any]] = []
     async with (
-        outbound_async_client(
-            target="seoul-open-data",
+        # 서울은 인증키를 URL 경로에 싣는다. 요청 수 훅만 사용한다.
+        httpx.AsyncClient(
             timeout=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
             headers={"User-Agent": config.user_agent},
             event_hooks={"request": [_note_seoul_open_data_request]},
@@ -2414,8 +2444,10 @@ async def fetch_datagokr_file_data_records(
             for item in page.items:
                 yield item
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 _MCST_SAFE_ERROR_CODES = frozenset({
@@ -2524,8 +2556,10 @@ async def fetch_mcst_culture_records(
             for row in rows:
                 yield (slug, row)
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 #: provider fetcher 하나(dataset 하나의 순회)가 재시도에 쓸 수 있는 시간 상한 — 실패한 시도의
@@ -2646,8 +2680,10 @@ async def fetch_khoa_beaches(
                 yield record
             _ensure_khoa_sido_complete(sido, declared=declared, received=received)
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 def _ensure_khoa_sido_complete(sido: str, *, declared: Sequence[int], received: int) -> None:
@@ -2741,8 +2777,10 @@ async def fetch_standard_parking_lots(
             settings, client.parking, label="datagokr parking file"
         )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _one_row_per_parking_number(records):
         yield record
 
@@ -2880,8 +2918,10 @@ async def fetch_visitkorea_festivals(
                 "부분 snapshot으로 은퇴시키지 않는다."
             )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 #: TourAPI 관광지 목록 한 페이지 행 수. ``areaBasedList2``는 1,000행 페이지를 준다
@@ -3040,8 +3080,10 @@ async def fetch_visitkorea_tourist_attractions(
                     expected,
                 )
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_visitkorea_attraction_details(
@@ -3113,8 +3155,10 @@ async def fetch_visitkorea_attraction_details(
             failures = 0
             details[content_id] = (detail.overview or "", detail.homepage or "")
     finally:
-        await client.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     return details
 
 
@@ -3247,9 +3291,13 @@ async def fetch_visitkorea_detail_ops(
                 received[request.content_id] = data
             results[op] = received
     finally:
-        await client.aclose()
-        await hub.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await client.aclose()
+        finally:
+            try:
+                await hub.aclose()
+            finally:
+                await aclose_outbound_transport(provider_transport)
     return results
 
 
@@ -3303,8 +3351,10 @@ async def fetch_visitkorea_service_members(
         _LOGGER.warning("TourAPI %s 목록 실패: %r", service, exc)
         return None
     finally:
-        await hub.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await hub.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     if total and len(members) < total:
         _LOGGER.warning(
             "TourAPI %s 목록 선언 %d건 중 고유 %d건 — 불완전", service, total, len(members)
@@ -3403,8 +3453,10 @@ async def fetch_tourapi_photo_gallery_rows(
                 f"관광사진 목록이 {TOURAPI_PHOTO_GALLERY_MAX_PAGES}쪽을 넘는다 — run 상한"
             )
     finally:
-        await hub.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await hub.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     if declared is None or len(seen) != declared:
         raise TourApiPhotoGalleryIncomplete(
             f"관광사진 목록 선언 {declared}건 중 고유 {len(seen)}건 — 불완전"
@@ -3490,8 +3542,10 @@ async def fetch_tourapi_gocamping_sites(
                 seen.add(content_id)
             yield row
     finally:
-        await hub.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await hub.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     if len(set(declared)) > 1:
         raise TourApiGoCampingSnapshotIncomplete(
             f"TourAPI 고캠핑: 순회 중 선언 건수가 바뀌었다({min(declared)}~{max(declared)}) — "
@@ -3606,8 +3660,10 @@ async def fetch_tourapi_durunubi_courses(
         courses = await _durunubi_list(hub, "courseList", "crsIdx", before_call)
         routes = await _durunubi_list(hub, "routeList", "routeIdx", before_call)
     finally:
-        await hub.aclose()
-        await aclose_outbound_transport(provider_transport)
+        try:
+            await hub.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     if not courses:
         raise DurunubiSnapshotIncomplete("두루누비 courseList가 0건이다 — 못 받은 것으로 본다")
     route_by_id = {str(row.get("routeIdx") or "").strip(): row for row in routes}
@@ -3654,9 +3710,13 @@ async def fetch_tourapi_durunubi_courses(
 
     # GPX 호출은 코스마다 라이브러리가 client를 새로 만든다 — 모두 transport 하나를 빌려 쓴다.
     gpx_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    tasks = [asyncio.create_task(_one(row)) for row in courses]
     try:
-        results = await asyncio.gather(*(_one(row) for row in courses))
+        results = await asyncio.gather(*tasks)
     finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await aclose_outbound_transport(gpx_transport)
     if len(failures) > len(courses) * DURUNUBI_GPX_FAILURE_RATIO_MAX:
         raise DurunubiSnapshotIncomplete(

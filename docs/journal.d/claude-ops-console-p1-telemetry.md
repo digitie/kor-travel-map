@@ -14,3 +14,5 @@
 - common 후속 셋: `PageMeta` 이름이 Map 모델과 겹친다(OpenAPI에서 Map이 `OpsPageMeta`로 되돌려 이름 붙임), `RequestLogMiddleware`가
   FastAPI 0.139+ 지연 include의 상대 route 템플릿을 쓴다(Map 하위 클래스가 effective route로 보정), provider 라이브러리 client 주입점.
 - 다음: PinVi가 `/v1/ops/logs`·`/v1/ops/calls/inbound`로 옮긴 뒤 별칭 삭제, 로그 화면을 공용 컴포넌트로 재구성(후속 PR).
+
+- 서울 열린데이터는 URL 경로에 인증키가 있어 호출 기록 transport를 제외하고 기존 요청 수 훅으로 센다.

@@ -18,6 +18,7 @@ transport 수준에서 감싸므로 응답 없이 끝난 호출(timeout·연결 
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Final
@@ -227,8 +228,8 @@ def outbound_provider_transport(
       열린데이터 ``/<KEY>/json/...``)은 이 transport로 보내지 않는다 — 경로가
       ``url``·``operation``에 그대로 남는다.
       지금 라이브러리 8개는 모두 ``serviceKey``/``ServiceKey`` query로만 싣는다.
-    - 기록은 응답 header를 받은 시점에 남는다. 본문 스트리밍 중 끊긴 대용량 다운로드는
-      ``status=200``으로 남고, ``asyncio.wait_for`` 취소(``CancelledError``)는 기록되지 않는다.
+    - common dev10은 본문 수신이 끝난 시점에 호출을 기록한다. 본문이 중단되면 불완전으로,
+      취소된 요청은 취소로 남긴다.
     """
     wrapper = _wrapper
     if wrapper is None:
@@ -239,6 +240,9 @@ def outbound_provider_transport(
 
 
 async def aclose_outbound_transport(transport: httpx.AsyncBaseTransport | None) -> None:
-    """provider transport를 닫는다(``None``이면 아무것도 하지 않는다)."""
+    """provider transport를 최선 노력으로 닫는다(``None``이면 아무것도 하지 않는다)."""
     if transport is not None:
-        await transport.aclose()
+        try:
+            await transport.aclose()
+        except Exception:  # noqa: BLE001 — 호출 기록 정리는 provider 결과를 바꾸지 않는다
+            logging.getLogger(__name__).warning("provider 호출 기록 transport 종료 실패")
