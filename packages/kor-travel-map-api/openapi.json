@@ -27458,13 +27458,27 @@
             "type": "integer"
           },
           "ledger_id": {
-            "title": "Ledger Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Id"
           },
           "live_seq": {
-            "pattern": "^[0-9]+$",
-            "title": "Live Seq",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Seq"
           },
           "request_id": {
             "default": "",

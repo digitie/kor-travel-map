@@ -11,12 +11,26 @@ export const OPS_LIVE_SECRET_MIN_BYTES = 32;
 /** 주체당 분당 발급 상한(설계 §5.8). */
 export const OPS_LIVE_TICKET_PER_MINUTE = 10;
 
+/** 자리표시 비밀로 흔한 낱말 — API `settings._OPS_LIVE_SECRET_PLACEHOLDERS`와 같은 목록이다. */
+const PLACEHOLDER_WORDS = ["changeme", "change_me", "change-me", "placeholder", "example", "dummy"];
+
+/**
+ * ticket 비밀의 형태 — 32바이트 이상, 앞뒤 공백 없음, 자리표시·반복 문자가 아니다. API 검증기와 같은 규칙이다
+ * (한쪽만 받아들이면 ticket이 모두 4401이 된다). 관리자 proxy 비밀 등 다른 비밀로 대신하지 않는다.
+ */
+export function opsLiveTicketSecretIsUsable(value: string): boolean {
+  if (value !== value.trim()) return false;
+  if (new TextEncoder().encode(value).length < OPS_LIVE_SECRET_MIN_BYTES) return false;
+  const lowered = value.toLowerCase();
+  if (PLACEHOLDER_WORDS.some((word) => lowered.includes(word))) return false;
+  return new Set(value).size >= 8;
+}
+
 export function opsLiveTicketSecret(
   env: Record<string, string | undefined> = process.env,
 ): string | null {
   const value = env.KT_OPS_LIVE_TICKET_SECRET;
-  if (!value || value !== value.trim()) return null;
-  return new TextEncoder().encode(value).length >= OPS_LIVE_SECRET_MIN_BYTES ? value : null;
+  return value && opsLiveTicketSecretIsUsable(value) ? value : null;
 }
 
 /** 프로세스 안 슬라이딩 창. BFF가 여러 프로세스면 상한도 프로세스마다다(받아들인다 — 우회해도 ticket은 30초·1회용). */

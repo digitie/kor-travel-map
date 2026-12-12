@@ -41,6 +41,7 @@ from kortravelcommon.ops.models import Capabilities, Envelope, OpsMeta
 
 from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
 from kortravelmap.api.response import request_id as response_request_id
+from kortravelmap.api.settings import ops_live_ticket_secret_is_usable
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -122,11 +123,13 @@ class _LazyEngine:
 
 def _ticket_keys(settings: ApiSettings) -> bytes:
     secret = settings.ops_live_ticket_secret
-    if secret is None:
-        # 비밀이 없는 개발 환경: 아무도 서명할 수 없는 프로세스 난수 키.
-        # 모든 ticket이 4401로 거절된다.
+    raw = secret.get_secret_value() if secret is not None else None
+    if raw is None or not ops_live_ticket_secret_is_usable(raw):
+        # 비밀이 없거나(settings 검증을 우회한 객체 포함) 쓸 수 없는 형태: 아무도 서명할 수 없는
+        # 프로세스 난수 키 — 모든 ticket이 4401로 거절된다. 관리자 비밀(admin proxy)을 대신
+        # 쓰지 않는다.
         return secrets.token_bytes(32)
-    return secret.get_secret_value().encode("utf-8")
+    return raw.encode("utf-8")
 
 
 def build_ops_live_hub(settings: ApiSettings) -> LiveHub:

@@ -245,6 +245,30 @@ def _deployable_secret_shape(raw: str) -> bool:
     return raw == raw.strip() and len(raw) >= 32
 
 
+#: 자리표시 비밀로 흔한 낱말 — admin BFF(`src/lib/ops-live-ticket.ts`)와 같은 목록이다.
+_OPS_LIVE_SECRET_PLACEHOLDERS = (
+    "changeme",
+    "change_me",
+    "change-me",
+    "placeholder",
+    "example",
+    "dummy",
+)
+
+
+def ops_live_ticket_secret_is_usable(raw: str) -> bool:
+    """운영 WS ticket 비밀의 형태 — 32바이트 이상, 앞뒤 공백 없음, 자리표시·반복 문자가 아니다.
+
+    admin BFF 발급기와 같은 규칙이다(둘 중 하나만 받아들이면 ticket이 모두 4401이 된다).
+    """
+    if raw != raw.strip() or len(raw.encode("utf-8")) < 32:
+        return False
+    lowered = raw.lower()
+    if any(word in lowered for word in _OPS_LIVE_SECRET_PLACEHOLDERS):
+        return False
+    return len(set(raw)) >= 8
+
+
 def _optional_secret_text(value: object, *, setting_name: str) -> str | None:
     """Pydantic 검증 전후의 optional secret을 같은 규칙으로 안전하게 읽는다."""
 
@@ -1293,10 +1317,10 @@ class ApiSettings(BaseSettings):
         except ValueError as exc:
             problems.append(str(exc))
         else:
-            if live_secret is not None and not _deployable_secret_shape(live_secret):
+            if live_secret is not None and not ops_live_ticket_secret_is_usable(live_secret):
                 problems.append(
-                    "KT_OPS_LIVE_TICKET_SECRET must be at least 32 characters "
-                    "without surrounding whitespace when set"
+                    "KT_OPS_LIVE_TICKET_SECRET must be at least 32 bytes without surrounding "
+                    "whitespace and must not be a placeholder when set"
                 )
         problems = list(dict.fromkeys(problems))
 
