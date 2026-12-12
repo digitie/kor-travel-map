@@ -4,7 +4,8 @@ Revision ID: 474_hot_provider_writes
 Revises: 473_theme_attach_watermark
 
 왜 필요한가(prod n150 읽기 전용 실측, 2026-12-12 — 통계 기점 2026-11-15). ``kor_travel_map``이 공용
-instance WAL 125 GB 가운데 103 GB(하루 약 3.8 GB)를 썼다. 가장 큰 기록자는 적재의 per-row 문장이다.
+instance에서 WAL 75.5 GB/27일(하루 약 2.8 GB — ``pg_stat_statements`` ``toplevel`` 문장만, ``track=all``의
+중첩 문장 중복 제외)을 썼다. 가장 큰 기록자는 적재의 per-row 문장이다.
 
 - ``provider_sync.source_entity_heads``: 갱신 230만 건, HOT 0%. 재관측마다 ``observed_at``을 앞으로
   옮기는데 그 열이 ``idx_source_entity_heads_lineage (lineage_key, observed_at DESC,
@@ -47,10 +48,18 @@ instance WAL 125 GB 가운데 103 GB(하루 약 3.8 GB)를 썼다. 가장 큰 �
 최대 15~20% 키운다 — 순차 훑기가 없는 표들이다(PK·위 색인 탐색).
 
 잠금·시간. P(``ops.lock_scoped_feature_write_protocol(true)``)를 맨 먼저 잡는다(writer와 같은 순서).
-색인 재생성은 표에 ``SHARE``(쓰기 대기) — base 1544만 행 기준 n150에서 수십 초~수 분이다.
-``CONCURRENTLY``는 쓰지 않는다(이 저장소 migration은 한 transaction — 469와 같다). 운영 migration은
-Manager가 writer를 멈춘 뒤 one-shot으로 돌린다. ``lock_timeout`` 5초(469와 같은 근거), 문장 상한
-15분(색인 생성). procedure 교체는 뜨거운 표 잠금이 없다.
+새 색인은 **임시 이름**(``…_474``)으로 먼저 만든다 — ``CREATE INDEX``는 표에 ``SHARE``를 잡아 쓰기만
+막고 읽기(공개 notice 필터·curation 질의의 head 조회, base 읽기)는 그대로 돈다. 옛 색인 ``DROP``과
+이름 바꾸기는 procedure 교체 뒤 **맨 끝**에 한다 — ``DROP INDEX``는 표에 ``ACCESS EXCLUSIVE``(읽기도 대기)를
+commit까지 쥐므로 그 창을 receipt CHECK 교체와 commit만큼(1초 안)으로 줄인다. ``CONCURRENTLY``는 쓰지
+않는다(이 저장소 migration은 한 transaction — 469와 같다).
+
+시간 추정(n150, SATA SSD): base 색인 생성(1544만 행 × ``(bigint, text 67 B)``, ``maintenance_work_mem``
+기본)이 1~5분, head 색인(61만 행)은 수 초. 새 색인 크기만큼(약 250~300 MB) 여유가 더 필요하다(2026-12-12
+여유 83 GB). 운영 migration은 full writer drain 뒤 Manager one-shot이 돌린다(runbook
+``handoff/rot-pair.sh``·``beach-merge-hold.md`` 절차 — 먼저 ``vac()``로 Map DB의 진행 중 vacuum이 0인지 본다:
+anti-wraparound vacuum은 ``lock_timeout``에 취소되지 않는다). ``lock_timeout`` 5초(469와 같은 근거), 문장
+상한 15분(색인 생성). procedure 교체는 뜨거운 표 잠금이 없다.
 
 마지막 문장은 ``SET ROLE ktm_feature_schema_owner``다(alembic_version UPDATE가 그 롤로 돈다 — RESET
 ROLE 금지). forward-only — 되돌릴 일이 생기면 forward revision이 옛 정의로 다시 만든다.
@@ -425,7 +434,12 @@ def _catalog(bind: Any, signature: str) -> Any:
     return row
 
 
-def _rebuild_indexes(bind: Any) -> None:
+#: 새 색인을 먼저 만드는 임시 이름의 접미사. 맨 끝에서 옛 색인을 지우고 이 이름을 옛 이름으로 바꾼다.
+_BUILD_SUFFIX: Final[str] = "_474"
+
+
+def _build_indexes(bind: Any) -> None:
+    """모양을 확인하고 새 정의를 **임시 이름으로** 만든다 — 표에 ``SHARE``만 잡는다(읽기는 돈다)."""
     for name, table, current, planned in REBUILT_INDEXES:
         row = bind.execute(text(_INDEX_DEF_SQL), {"name": name}).mappings().one_or_none()
         if (
@@ -438,8 +452,15 @@ def _rebuild_indexes(bind: Any) -> None:
             shape = None if row is None else row["def"]
             raise RuntimeError(f"474: unexpected shape of {name}: {shape}")
         index = name.split(".")[1]
+        bind.execute(text(f"CREATE INDEX {index}{_BUILD_SUFFIX} ON {table} {planned}"))
+
+
+def _swap_indexes(bind: Any) -> None:
+    """옛 색인을 지우고 새 색인을 옛 이름으로 바꾼다 — commit 직전의 짧은 ``ACCESS EXCLUSIVE``."""
+    for name, _table, _current, _planned in REBUILT_INDEXES:
+        index = name.split(".")[1]
         bind.execute(text(f"DROP INDEX {name}"))
-        bind.execute(text(f"CREATE INDEX {index} ON {table} {planned}"))
+        bind.execute(text(f"ALTER INDEX {name}{_BUILD_SUFFIX} RENAME TO {index}"))
 
 
 def _replace_routines(bind: Any) -> None:
@@ -501,10 +522,13 @@ def upgrade() -> None:
     # P를 맨 먼저 — writer와 같은 순서(P → 표·행). commit까지 P writer가 기다린다.
     bind.execute(text("SET ROLE " + _SCHEMA_OWNER))
     bind.execute(text("SELECT ops.lock_scoped_feature_write_protocol(true)"))
-    _rebuild_indexes(bind)
+    _build_indexes(bind)
     for table, fillfactor in FILLFACTORS:
         bind.execute(text(f"ALTER TABLE {table} SET (fillfactor = {fillfactor})"))
     _replace_routines(bind)
+    # 옛 색인 삭제·이름 바꾸기는 맨 끝이다 — ``ACCESS EXCLUSIVE``(읽기도 대기)가 commit까지 남으므로
+    # 그 창을 receipt CHECK 교체와 commit만큼으로 줄인다.
+    _swap_indexes(bind)
     for statement in _UPGRADE_STATEMENTS:
         bind.execute(text(statement))
     for name, value in settings.items():

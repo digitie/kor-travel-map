@@ -26,9 +26,9 @@ import pytest
 from sqlalchemy import text
 
 from kortravelmap.dto import Address, Coordinate
-from kortravelmap.dto.geo_dataset import DatasetRef
+from kortravelmap.dto.geo_dataset import DatasetRef, GeoApplied, GeoLoadContext
 from kortravelmap.infra import feature_identity
-from kortravelmap.infra.feature_geocode_stamp_repo import upsert_stamps
+from kortravelmap.infra.feature_geocode_stamp_repo import get_stamp, upsert_stamps
 from kortravelmap.infra.feature_repo import load_bundles
 from kortravelmap.providers.visitkorea_attractions import tourapi_attractions_to_bundles
 from tests.integration.perf_gate import count_sql_statements
@@ -71,11 +71,17 @@ async def _reverse(coord: Coordinate) -> Address:
     return Address(bjd_code="2611010100", sigungu_code="26110", sido_code="26")
 
 
-async def _load(session: AsyncSession, items: list[_Item], fetched: datetime) -> Any:
+async def _load(
+    session: AsyncSession,
+    items: list[_Item],
+    fetched: datetime,
+    *,
+    geo: GeoLoadContext | None = None,
+) -> Any:
     bundles = await tourapi_attractions_to_bundles(
         items, fetched_at=fetched, reverse_geocoder=_reverse
     )
-    result = await load_bundles(session, bundles)
+    result = await load_bundles(session, bundles, geo=geo)
     await session.flush()
     return result, bundles
 
@@ -332,3 +338,41 @@ async def test_same_stamp_is_not_rewritten(migrated_session: AsyncSession) -> No
     assert await upsert_stamps(session, current=ref, outcomes={feature_id: "called"}) == 1
     assert await upsert_stamps(session, current=ref, outcomes={feature_id: "called"}) == 0
     assert await upsert_stamps(session, current=ref, outcomes={feature_id: "geocoded"}) == 1
+
+
+async def test_old_token_not_called_stamp_goes_through_the_row_path(
+    migrated_session: AsyncSession,
+) -> None:
+    """옛 토큰의 ``not_called`` 스탬프는 한 문장 재관측을 타지 않는다(#1645 리뷰).
+
+    평소 경로는 같은 원본에도 스탬프를 현재 토큰·outcome(좌표가 있어 ``called``)으로 다시 쓴다.
+    한 문장 재관측이 그 스탬프를 "그대로"로 받으면 Feature가 영영 다시 지오코딩되지 않는다.
+    """
+    session = migrated_session
+    item = _Item("9003101", "옛 스탬프 관광지")
+    _, bundles = await _load(session, [item], _FETCHED)
+    feature_id = await _feature_id(session, bundles[0].feature.feature_id)
+    version = "dv1-" + "a" * 32
+    old = DatasetRef(version_token=version, data_token="dd1-" + "0" * 32)
+    current_token = "dd1-" + "1" * 32
+    current = DatasetRef(version_token=version, data_token=current_token)
+    assert await upsert_stamps(session, current=old, outcomes={feature_id: "not_called"}) == 1
+
+    geo = GeoLoadContext(
+        geo_applied=GeoApplied(reverse=True, geocode=False),
+        current_dataset=current,
+        observed_data_tokens=frozenset({current_token}),
+    )
+    bind = session.bind
+    with count_sql_statements(bind) as statements:
+        await _load(session, [item], _FETCHED + timedelta(hours=1), geo=geo)
+    # 평소 경로를 탔다 — per-row source record upsert가 돈다.
+    assert [s for s in statements if "INSERT INTO provider_sync.source_records" in s]
+    stamp = await get_stamp(session, feature_id)
+    assert stamp is not None
+    assert (stamp.geo_data_token, stamp.reverse_outcome) == (current_token, "called")
+
+    # 이제 현재 토큰이다 — 다음 같은 원본 재관측은 한 문장으로 끝난다.
+    with count_sql_statements(bind) as statements:
+        await _load(session, [item], _FETCHED + timedelta(hours=2), geo=geo)
+    assert not [s for s in statements if "INSERT INTO provider_sync.source_records" in s]

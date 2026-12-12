@@ -300,8 +300,9 @@ CP949 SHP는 `open_options=["ENCODING=CP949"]` 명시 (kor-travel-geo ADR-005 �
 
 ### 5.4 적재 쓰기 증폭 — HOT과 같은 값 재기록 (T-MDB-WAL, alembic 474)
 
-prod n150 읽기 전용 실측(2026-12-12, 통계 기점 2026-11-15): `kor_travel_map`이 공용 instance WAL 125 GB 중
-103 GB(하루 약 3.8 GB)를 썼다. 원인은 적재 per-row 문장이 **같은 값을 새 행으로** 남기는 것이었다.
+prod n150 읽기 전용 실측(2026-12-12, 통계 기점 2026-11-15): `kor_travel_map`이 WAL 75.5 GB/27일(하루 약 2.8 GB)를
+썼다(`pg_stat_statements`는 `track=all`이라 중첩 문장이 부모 CALL과 겹쳐 세진다 — `toplevel`만 더한 값. 겹친 합은
+103 GB). 원인은 적재 per-row 문장이 **같은 값을 새 행으로** 남기는 것이었다.
 
 | 표 | 갱신 | HOT | 막던 것 |
 |---|---:|---:|---|
@@ -328,6 +329,29 @@ prod n150 읽기 전용 실측(2026-12-12, 통계 기점 2026-11-15): `kor_trave
    payload hash)이고 연결·상태·geo 스탬프가 그대로인 bundle을 dataset당 한 문장으로 재관측한다
    (`_REOBSERVE_UNCHANGED_BUNDLES_SQL`). 원본이 같아도 본문을 다시 보는 dataset(좌표 backfill·분류 재투영·행사
    격리·field shadow)은 평소 경로다.
+
+알고 받아들인 대가·의미 변화(#1645 리뷰):
+
+- **effective 어긋남은 더 이상 저절로 고쳐지지 않는다.** base 값이 안 바뀐 patch는 effective를 다시
+  쓰지 않으므로, effective가 base와 다른 행(override 없는 field)은 그 patch로 맞춰지지 않는다. 모든
+  writer가 base → effective 순서로 쓰므로 정상 경로로는 생기지 않는다 — 옛 직접 쓰기 잔재가 의심되면
+  재투영(`feature.drain_feature_base_reprojection`)이나 해당 field의 값 변경이 맞춘다.
+- **chunk 안 순서가 바뀐다.** 한 문장 재관측은 같은 chunk의 per-row bundle보다 **먼저** 돈다. 자연키를
+  여러 entity가 나눠 쓰는 dataset(한 Feature에 primary 여럿)에서 은퇴·재활성 전이와 재관측의 상대 순서가
+  입력 순서와 달라질 수 있다. 재관측은 lifecycle을 바꾸지 않고 관측 시각만 앞으로 옮긴다.
+- **재관측된 bundle의 geo 스탬프는 다시 쓰지 않는다.** 한 문장 재관측은 스탬프가 현재 토큰인 bundle만
+  받는다(옛 토큰·`not_called`는 평소 경로가 다시 쓴다). 같은 토큰에서 outcome만 달라지는 경우(run의
+  geo 사용 여부가 바뀜)와 `stamped_at`은 갱신되지 않는다 — `stamped_at`을 읽는 곳은 없다.
+- **fillfactor 이득은 천천히 온다.** 474는 표를 다시 쓰지 않는다. 기존 꽉 찬 page는 갱신이 옛 판을
+  옮기고 vacuum이 걷은 뒤에야 HOT 자리가 생긴다. 표 크기도 그만큼 천천히 는다 — head·entity 전량을 읽는
+  dataset export는 로컬 8천 행에서 +12%였고, 모든 page가 fillfactor에 닿으면 최대 약 +25%(1/0.8)다.
+- **배포**: base 색인을 임시 이름으로 먼저 만들고(`SHARE` — 읽기는 돈다) 옛 색인 삭제·이름 바꾸기는 맨
+  끝(짧은 `ACCESS EXCLUSIVE`)이다. n150(SATA SSD)에서 base 색인 생성 1~5분, 추가 디스크 약 300 MB. full
+  writer drain + Manager one-shot(`docs/runbooks/handoff/rot-pair.sh`, `docs/runbooks/beach-merge-hold.md`의 절차)
+  으로 돌리고, 먼저 `vac()`로 Map DB에 진행 중인 vacuum이 없는지 본다.
+
+재현: `tests/integration/test_bench_write_amplification.py`(기본 suite에서는 건너뛴다 —
+`KTM_BENCH_WRITE_AMP=1`, 실행법은 모듈 docstring).
 
 `ON CONFLICT DO UPDATE ... WHERE false`도 충돌 행 잠금(작은 WAL)은 남긴다 — 잠금 순서(source → link → Feature)를
 지키려는 것이라 일부러 둔다. 측정(로컬 PG 18, prod와 같은 `full_page_writes=on`·`wal_compression=lz4`·

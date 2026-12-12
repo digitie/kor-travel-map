@@ -5986,8 +5986,10 @@ async def _prefetch_geo_chunk(
 #: - claim(``provider_dataset_id``·kind·자연키)이 푸는 Feature가 있고 active이며, 그 Feature와
 #:   entity의 primary 연결이 bundle의 ``match_method``·``confidence``와 같다(연결 upsert가 바꿀
 #:   것이 없다).
-#: - 현재 geo 토큰이 있으면 스탬프가 그 토큰이거나 ``not_called``다(ADR-109 결정 4 — MOIS 재개형
-#:   적재의 :data:`_UNCHANGED_ACTIVE_ENTITIES_CTE`와 같은 판정).
+#: - 현재 geo 토큰이 있으면 스탬프가 **그 토큰**이다. 옛 토큰의 ``not_called`` 스탬프도 평소
+#:   경로로 보낸다 — 평소 경로는 같은 원본에도 스탬프를 현재 토큰·outcome으로 다시 쓴다(MOIS
+#:   재개형 적재의 :data:`_UNCHANGED_ACTIVE_ENTITIES_CTE`는 ``not_called``를 토큰 무관하게 받지만
+#:   여기서는 받지 않는다 — 그러면 그 Feature는 다시 지오코딩되지 않는다, #1645 리뷰).
 #:
 #: 호출자(:func:`_reobserve_unchanged_bundles`)는 원본이 같아도 본문을 다시 보는 dataset(좌표
 #: backfill·분류 재투영·행사 격리·field shadow), 원하는 lifecycle이 active가 아닌 bundle, primary가
@@ -6040,10 +6042,7 @@ WITH wanted AS (
                   SELECT 1
                   FROM feature.feature_geocode_stamps AS stamp
                   WHERE stamp.feature_id = claimed.feature_id
-                    AND (
-                        stamp.reverse_outcome = 'not_called'
-                        OR stamp.geo_data_token = CAST(:current_data_token AS text)
-                    )
+                    AND stamp.geo_data_token = CAST(:current_data_token AS text)
               )
           )
       )

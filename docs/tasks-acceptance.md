@@ -2326,10 +2326,11 @@ schedule 48개가 명시 RUNNING.
 ## T-MDB-WAL
 
 근거: `docs/architecture/performance.md` §5.4, alembic `474_hot_provider_writes`. prod 배포 전 값(2026-11-15~12-12, 27일):
-`kor_travel_map` WAL 103 GB(하루 약 3.8 GB), base 갱신 376만·HOT 137, head 갱신 230만·HOT 0, entity HOT 15.7%,
+`kor_travel_map` WAL 75.5 GB(하루 약 2.8 GB — `pg_stat_statements` `toplevel` 문장만, `track=all` 중첩 중복 제외), base 갱신 376만·HOT 137, head 갱신 230만·HOT 0, entity HOT 15.7%,
 source link 갱신 225만, Feature 갱신 39만·HOT 0.
 
-- [ ] 474 배포 7일 뒤 `pg_stat_statements`(db `postgres`) `kor_travel_map` WAL 일 평균이 배포 전보다 줄었다(목표 절반 이하).
+- [ ] 474 배포 7일 뒤 `pg_stat_statements`(db `postgres`, `toplevel` 문장만) `kor_travel_map` WAL 일 평균이 배포 전(약 2.8 GB)보다
+  줄었다(목표 절반 이하).
 - [ ] `pg_stat_user_tables` 배포 뒤 증분: base·head·entity HOT 비율이 각각 50% 이상, source link 갱신이 재관측 수보다
   훨씬 적다(같은 값 갱신 없음).
 - [ ] 같은 원본 재관측이 per-row 문장을 돌지 않는다 — `INSERT INTO provider_sync.source_records` 호출 수가 새 record 수에
