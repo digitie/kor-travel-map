@@ -6,6 +6,7 @@ FastAPI port and the external observability stack scrapes it.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
@@ -192,7 +193,7 @@ class PrometheusMetrics:
         )
         for sink in ("log", "request", "call"):
             self.ops_records_dropped.labels(sink=sink).set_function(
-                lambda sink=sink: self._ops_dropped_value(sink)
+                functools.partial(self._ops_dropped_value, sink)
             )
         self.app_info = Gauge(
             "kor_travel_map_app_info",

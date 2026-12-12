@@ -166,7 +166,7 @@ class OpsTelemetry:
         if not self.enabled:
             return
         application.add_middleware(
-            MapRequestLogMiddleware,  # type: ignore[arg-type]
+            MapRequestLogMiddleware,
             sink=self.request_sink,
             client_key=_client_key(self._settings),
             sample_rate=self._settings.ops_request_log_sample_rate,
@@ -222,6 +222,6 @@ def install_request_id_middleware(application: FastAPI, settings: ApiSettings) -
         return trusted(Request(scope))
 
     application.add_middleware(
-        RequestIdMiddleware,  # type: ignore[arg-type]
+        RequestIdMiddleware,
         trust_incoming=trust_incoming,
     )

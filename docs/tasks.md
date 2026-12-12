@@ -401,7 +401,3 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   common `ops-console.md`(ADR-022·023)의 앱 채택 체크리스트 15항과 Map 고유 항목(458 topic bump·ADR-065 receipt 재설계 퇴역,
   `/v1/ops/live` 교체, 브리지)을 끝낸다. 요약은 `integration-map.md` 공용 운영 콘솔 절, 해제 조건은 acceptance.
-  - 진행: PR1(#1649) 원장·live·458 퇴역 / PR2 Dagster 브리지·동작 / **PR3(#1650) 텔레메트리** — 요청 ID(믿는 peer만)·요청/system/호출
-    로그(common 프리미티브)·`ops.system_log`·`ops.api_call_log` 퇴역(alembic 477)·`/v1/ops/{logs,timeline,calls}`·보존 삭제.
-    남은 것: PinVi가 옛 로그 두 경로에서 옮긴 뒤 deprecated 별칭 삭제, provider 라이브러리 client 계측(주입점 후속), `source=run`
-    (브리지 뒤), 로그 화면 공용 컴포넌트 재구성.

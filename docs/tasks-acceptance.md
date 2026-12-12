@@ -2361,6 +2361,12 @@ source link 갱신 225만, Feature 갱신 39만·HOT 0.
 common 운영 모델 OpenAPI 노출(이름 충돌 해소 뒤). PR1이 남긴 후속: `scripts/run-admin-feature-clone-live-acceptance.sh`의
 topic revision proof가 458 표에 묶여 475 스키마에서 돌지 않는다 — 원장 seq 기반 proof로 옮긴다(수동 live 도구).
 
+**PR3 #1650**(alembic 477): 요청 ID(common `RequestIdMiddleware`, 믿는 peer만)·요청/system/호출 로그(common 프리미티브,
+Map httpx client는 `infra.outbound_http` 한 곳)·`ops.system_log`·`ops.api_call_log` 퇴역(행은 옮기지 않음)·
+`/v1/ops/{logs,timeline/{request_id},calls/*}`(서명 cursor)·`purge_ops_records`(14/7/30/400일)가 9·10·13과 로그 cursor S3를
+맡는다(머지·배포 전이라 체크하지 않는다). 남은 것: PinVi가 옛 로그 두 경로(deprecated 별칭)에서 옮긴 뒤 별칭 삭제, provider
+라이브러리 client 계측(라이브러리 주입점 후속)·quota 원천, `source=run`(브리지 뒤), 로그 화면 공용 컴포넌트 재구성.
+
 앱 채택 체크리스트(설계 §13.1):
 
 - [ ] 1. common py 핀을 `ops` extra 포함 버전으로, ui·tokens tarball을 그 catalog로 올린다.

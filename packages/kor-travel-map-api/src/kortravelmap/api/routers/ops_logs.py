@@ -283,7 +283,7 @@ def _log_item(row: OpsLogRow) -> OpsLogItem:
     return OpsLogItem(
         log_id=row.log_id,
         source=row.source,
-        level=row.level,  # type: ignore[arg-type]
+        level=row.level,
         at=row.at,
         logger=row.logger,
         event=row.event,
@@ -435,7 +435,7 @@ def _log_timeline_item(row: OpsLogRow) -> TimelineItem:
         kind="log",
         ref=row.log_id,
         summary=redact_text(f"[{row.logger}] {row.message}"),
-        level=row.level,  # type: ignore[arg-type]
+        level=row.level,
     )
 
 
@@ -721,7 +721,7 @@ async def get_call_detail(
     return Envelope[CallRecord](
         data=CallRecord(
             call_id=row.call_id,
-            direction=row.direction,  # type: ignore[arg-type]
+            direction=row.direction,
             request_id=row.request_id,
             run_id=row.run_id,
             step_key=row.step_key,

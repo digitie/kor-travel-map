@@ -1078,6 +1078,7 @@ async def purge_ops_records_op(context: OpExecutionContext) -> dict[str, object]
     context.add_output_metadata(metadata)
     if errors:
         raise RuntimeError(f"ops record purge failed for: {sorted(errors)}")
+    return metadata
 
 
 OPS_EVENT_LEDGER_RETENTION_HOURS: Final[int] = 24

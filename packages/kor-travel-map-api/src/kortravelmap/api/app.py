@@ -430,7 +430,8 @@ def _restore_colliding_schema_names(schema: dict[str, Any]) -> None:
                 _walk(value)
 
     _walk(schema)
-    components["schemas"] = dict(sorted(schemas.items()))
+    if isinstance(components, dict):
+        components["schemas"] = dict(sorted(schemas.items()))
 
 
 def _augment_problem_responses(schema: dict[str, Any]) -> None:
