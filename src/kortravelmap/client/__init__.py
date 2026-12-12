@@ -2307,6 +2307,16 @@ class AsyncKorTravelMapClient:
         async with self._session_factory() as session, session.begin():
             return await purge_resolved_integrity_findings(session, retention=retention)
 
+    async def purge_ops_records(
+        self, purge: Callable[[AsyncEngine], Awaitable[Mapping[str, Any]]]
+    ) -> Mapping[str, Any]:
+        """운영 저장 레코드 보존 삭제를 이 client의 engine으로 돌린다(공용 운영 콘솔 §11).
+
+        삭제기는 호출자(Dagster 정비 job)가 준다 — common ``purge_older_than``(짧은 transaction
+        배치)은 API·Dagster 패키지의 의존이라 이 core 패키지가 import하지 않는다.
+        """
+        return await purge(self._engine)
+
     async def refresh_search_prominence(self) -> SearchProminenceRefreshResult:
         """공개 place 전부의 검색 인지도(0~9)를 다시 계산해 바뀐 행만 쓴다. 한 transaction.
 

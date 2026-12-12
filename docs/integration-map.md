@@ -205,7 +205,8 @@ PinVi admin Feature 목록·단건의 별도 service read 계약은
 | kor-travel-map admin + canonical ops (`/v1/admin/*`·`/v1/ops/{datasets,pipeline}*`) | same-origin Next.js BFF의 proxy secret + actor + trusted peer CIDR. Docker는 secret 필수·frontend 단일 `/32` | 〃 | 〃 |
 | kor-travel-map ops live WebSocket | BFF가 발급한 짧은 수명 HMAC subprotocol ticket + DB nonce 단일 소비 + bounded lease | WebSocket event frame | 인증/만료는 data frame 없이 close 4401/4408 |
 | kor-travel-map Prometheus `/metrics` | production 필수 `KOR_TRAVEL_MAP_API_METRICS_TOKEN`의 `Authorization: Bearer` scrape identity(ADR-066 결정 4, T-VN-02) | Prometheus exposition | 비-Bearer/불일치 401 |
-| kor-travel-map 관측 ops (`/v1/ops/{metrics,system-logs,api-call-logs,consistency/*,health-deep,dedup-reviews}`) | AdminBFF 또는 `X-Kor-Travel-Map-Ops-Token` + `X-Kor-Travel-Map-Ops-Scope: ops:read` | 표면별 기존 envelope | RFC7807 `problem+json` |
+| kor-travel-map 관측 ops (`/v1/ops/{metrics,consistency/*,health-deep,dedup-reviews,calls/outbound,calls/inbound}`, deprecated 별칭 `system-logs`·`api-call-logs`) | AdminBFF 또는 `X-Kor-Travel-Map-Ops-Token` + `X-Kor-Travel-Map-Ops-Scope: ops:read` | 표면별 기존 envelope(`calls/*`는 공용 운영 envelope) | RFC7807 `problem+json` |
+| kor-travel-map 운영 로그·타임라인·호출 한 건 (`/v1/ops/logs`, `/v1/ops/timeline/{request_id}`, `/v1/ops/calls/{call_id}`) | AdminBFF 또는 `X-Kor-Travel-Map-Ops-Token`(**`KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN`**) + `X-Kor-Travel-Map-Ops-Scope: ops:logs` — logs token은 이 세 경로(GET)에만 결박, `ops:read` token은 403 | 공용 운영 envelope `{data, meta}`(`meta.page.next_cursor` = 서명 cursor) | RFC7807(`CURSOR_TAMPERED` 422 포함) |
 | kor-travel-map C6c contract fixture (`/v1/ops/contract-fixtures/c6c-cancel-probe/*`) | Docker Manager만 `X-Kor-Travel-Map-Ops-Token` + `X-Kor-Travel-Map-Ops-Scope: ops:fixture`; AdminBFF·PinVi·read/cancel token은 불허 | `{data, meta}` durable fixture receipt | RFC7807 `problem+json` |
 | kor-travel-concierge export (`/api/v1/features/*`) | DB `read` scope `X-API-Key` | **무-envelope** `{items, next_cursor, has_more}` (내부 export 단순 계약) | HTTP status |
 | kor-travel-transport export (`/v1/service/exports/*`) | `X-Kor-Travel-Transport-Service-Token`(32자+, transport `TRANSPORT_SERVICE_EXPORT_TOKEN` = Map `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_SERVICE_TOKEN`) **그리고** 접속 peer 주소(transport `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`, 기본 loopback — `Host` header는 보지 않는다). 어긋나면 404로 경로를 숨긴다. Map 쪽 base URL은 `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_BASE_URL`(운영: **2026-10-14부터 odroid transport API gateway `12301`** — 값은 Manager compose 기본값/root `.env`; gateway가 `/v1/service/exports/*`를 n150 LAN 주소에만 연다(XFF 불가, peer = Map code-server의 LAN 주소). 2026-10-15 실측: 토큰 200·무토큰 404 — ADR-110 사실 갱신 절 3) | **무-envelope**. 주유소·휴게소·휴게소 유가는 `{items, next_cursor, has_more, collection}` cursor 페이지, 돌발은 `{collected_at, items, collection}` 활성 집합 전체, 공항은 `{generated_at, items}`. 근거 수집 이력 없음·실패·stale이면 모든 export가 503 | RFC7807 `problem+json`(+ 가산 `code`·`Retry-After`, 2026-11-24). Map은 `failure_kind`(`transport_hidden`·`transport_not_current`·`transport_empty`·`transport_contract`·`transport_malformed_upstream`·503 code별 10종(T4 전용 `EXPORT_QUERY_TIMEOUT` 제외)·`transport_request_rejected`)로 가른다 — packages/kor-travel-map-dagster/README.md, ADR-106 2026-11-24 개정 |
@@ -695,3 +696,22 @@ Pinvi 소비자 PR은 이 owner 계약이 병합된 뒤 admin OpenAPI를 exact v
 - **가림·보존**: 가림 규칙 정본은 common `kortravelcommon/ops/redaction.json`(앱은 더할 수만 있다), 저장 전·외부 전송 전·응답 직렬화 전에 적용,
   원장 `data`에는 자유 텍스트를 넣지 않는다. 보존 기본값: 원장 24시간·`ops_log` 14일·요청 로그 7일·호출 로그 30일·`ops_action` 400일.
   현행 `ops.system_log`·`ops.api_call_log`·로그 cursor(서명 없음)는 공용 레코드·S3 cursor로 옮긴다.
+- **텔레메트리(PR3, alembic 477)** — 옛 `ops.system_log`·`ops.api_call_log`를 지우고(행은 옮기지 않음 — 가리지 않은 원문) 공용
+  레코드로 옮겼다.
+  - **요청 ID**: common `RequestIdMiddleware`. 수신 `X-Request-ID`(UUID v4/v7·ULID)는 **믿는 peer만** 쓴다 — admin BFF(proxy secret +
+    trusted CIDR + actor), ops token(read/cancel/fixture/logs), 서비스 token(`X-Kor-Travel-Map-Service-Token`의 공용·cache-target·PinVi
+    scoped digest). 브라우저 직접 요청은 서버가 발급한다. PinVi는 ops token으로 부르므로 PinVi가 보낸 ID가 Map `meta.request_id`와
+    `ops.ops_*` 기록에 그대로 남는다(PinVi의 meta provenance 검사가 계속 맞는다).
+  - **기록**: `ops.ops_request_log`(오류·느린 요청 ≥1초·쓰기 전부, 읽기 10%), `ops.ops_log`(WARNING 이상 + 같은 transaction의
+    `log.tail` 원장 이벤트; 도메인 감사성 로그는 `record_ops_log`가 도메인 transaction 안에서), `ops.ops_call_log`(Map이 만드는 httpx
+    client 전부 — target `kor-travel-geo`·`kor-travel-transport`·`kor-travel-weather`·`kor-travel-concierge`·`dagster`·`wikipedia`·
+    `seoul-open-data`, 타임라인 peer는 앱 이름). provider 라이브러리 내부 client는 아직 계측하지 않는다(라이브러리에 client 주입점이
+    필요 — 후속).
+  - **API**: `GET /v1/ops/logs?source=system|request|audit|run`(`run`은 Dagster 브리지 전 501), `GET /v1/ops/timeline/{request_id}`
+    (`?local_only=true`), `GET /v1/ops/calls/{outbound,inbound,{call_id}}`. 타임라인 병합 대상 앱은 고정 목록
+    `KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS`(JSON — `app`·`targets`·`ops_base_url`·`token_header`·`token`·`extra_headers`)뿐이다(SSRF 금지).
+  - **PinVi 이전**: PinVi `apps/api/app/clients/kor_travel_map_admin.py`의 `list_system_logs`(`/v1/ops/system-logs`)·
+    `list_ops_api_call_logs`(`/v1/ops/api-call-logs`)와 `apps/api/app/api/v1/admin/debug_logs.py` 두 proxy가 옛 경로를 부른다. Map은 두 경로를
+    **deprecated 별칭**(같은 새 표, 옛 응답 모양, `ops:read`)으로 남겼다 — PinVi는 `/v1/ops/logs?source=system`(`ops:logs` token 필요 —
+    PinVi env 신설)·`/v1/ops/calls/inbound`(`ops:read`)로 옮기고, 옮긴 뒤 Map이 별칭을 지운다. 별칭의 `source`는 logger 이름
+    (`kortravelmap.` 접두 생략)이고 `request_id`는 이제 서버 필터다.

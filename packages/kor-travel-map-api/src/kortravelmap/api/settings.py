@@ -26,8 +26,10 @@ __all__ = [
     "CacheTargetServicePrincipalSetting",
     "CacheTargetServiceScope",
     "CurationSnapshotServiceScope",
+    "OpsTimelinePeer",
     "InboundCredential",
     "inbound_credential_problems",
+    "ops_telemetry_setting_problems",
     "inbound_credentials",
 ]
 
@@ -39,6 +41,12 @@ _LOWER_SHA256_HEX_PATTERN = re.compile(r"\A[0-9a-f]{64}\Z")
 _LOCAL_DEV_CURSOR_SIGNING_KEY = secrets.token_bytes(32)
 _CURSOR_SIGNING_SECRET_NAME = "KOR_TRAVEL_MAP_API_CURSOR_SIGNING_SECRET"
 _ADMIN_FEATURE_CREATE_TOKEN_SHA256_NAME = "KOR_TRAVEL_MAP_API_ADMIN_FEATURE_CREATE_TOKEN_SHA256"
+_OPS_CURSOR_SECRET_NAME = "KOR_TRAVEL_MAP_API_OPS_CURSOR_SECRET"
+_OPS_CURSOR_PREVIOUS_SECRET_NAME = "KOR_TRAVEL_MAP_API_OPS_CURSOR_PREVIOUS_SECRET"
+_OPS_REQUEST_LOG_CLIENT_SECRET_NAME = "KOR_TRAVEL_MAP_API_OPS_REQUEST_LOG_CLIENT_SECRET"
+_OPS_CURSOR_KID_PATTERN = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,31}\Z")
+_OPS_TIMELINE_APP_PATTERN = re.compile(r"\A[a-z][a-z0-9-]{0,31}\Z")
+_HTTP_HEADER_NAME_PATTERN = re.compile(r"\A[A-Za-z0-9-]{1,64}\Z")
 
 #: 서로 달라야 하는 inbound 자격 증명의 **단일 목록**이다. 원문 항목은 (오류 이름, 설정 필드,
 #: env, scope), digest 항목은 (오류 이름, 설정 필드, scope)다. distinctness 검증과
@@ -54,6 +62,7 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
     ("service token", "service_token", "KOR_TRAVEL_MAP_API_SERVICE_TOKEN", "service"),
     ("ops read token", "ops_read_token", "KOR_TRAVEL_MAP_API_OPS_READ_TOKEN", "ops:read"),
     ("ops cancel token", "ops_cancel_token", "KOR_TRAVEL_MAP_API_OPS_CANCEL_TOKEN", "ops:cancel"),
+    ("ops logs token", "ops_logs_token", "KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN", "ops:logs"),
     (
         "ops fixture token",
         "ops_fixture_token",
@@ -68,6 +77,19 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
         "ops_live_ticket_secret",
         "KT_OPS_LIVE_TICKET_SECRET",
         "ops:live-ticket",
+    ),
+    ("ops cursor secret", "ops_cursor_secret", _OPS_CURSOR_SECRET_NAME, "ops:cursor"),
+    (
+        "ops previous cursor secret",
+        "ops_cursor_previous_secret",
+        _OPS_CURSOR_PREVIOUS_SECRET_NAME,
+        "ops:cursor-previous",
+    ),
+    (
+        "ops request log client secret",
+        "ops_request_log_client_secret",
+        _OPS_REQUEST_LOG_CLIENT_SECRET_NAME,
+        "ops:request-log-client",
     ),
 )
 _INBOUND_DIGEST_CREDENTIALS: tuple[tuple[str, str, str], ...] = (
@@ -235,6 +257,66 @@ class CacheTargetServicePrincipalSetting(BaseModel):
         return value
 
 
+class OpsTimelinePeer(BaseModel):
+    """요청 타임라인 병합 대상 앱 하나(설정 고정 목록 — 임의 URL을 받지 않는다, 설계 §9.3·§10)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    app: str = Field(description="앱 이름(타임라인 항목 ``app``·``meta.sources[].name``).")
+    targets: list[str] = Field(
+        min_length=1,
+        description="이 앱으로 가는 Map 아웃바운드 호출의 ``ops_call_log.target`` 이름들.",
+    )
+    ops_base_url: str = Field(
+        description="그 앱의 ``{ops}`` 접두 절대 URL(예: ``http://geo:12501/v1/ops``).",
+    )
+    token_header: str = Field(description="서비스 토큰을 싣는 HTTP header 이름.")
+    token: SecretStr = Field(description="그 앱이 ``ops:logs``로 받는 서비스 토큰.")
+    token_prefix: str = Field(
+        default="",
+        max_length=16,
+        description="token 앞에 붙일 접두(예: ``Bearer ``). 기본 없음.",
+    )
+    extra_headers: dict[str, str] = Field(
+        default_factory=dict,
+        description="비밀이 아닌 고정 header(예: scope header). 값에 비밀을 넣지 않는다.",
+    )
+
+    @field_validator("app")
+    @classmethod
+    def _validate_app(cls, value: str) -> str:
+        if _OPS_TIMELINE_APP_PATTERN.fullmatch(value) is None:
+            raise ValueError("ops timeline peer app must match ^[a-z][a-z0-9-]{0,31}$")
+        return value
+
+    @field_validator("ops_base_url")
+    @classmethod
+    def _validate_base_url(cls, value: str) -> str:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(value)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ValueError("ops timeline peer ops_base_url must be an absolute http(s) URL")
+        if parts.query or parts.fragment or parts.username or parts.password:
+            raise ValueError("ops timeline peer ops_base_url must not carry query/userinfo")
+        return value.rstrip("/")
+
+    @field_validator("token_header")
+    @classmethod
+    def _validate_token_header(cls, value: str) -> str:
+        if _HTTP_HEADER_NAME_PATTERN.fullmatch(value) is None:
+            raise ValueError("ops timeline peer token_header must be an HTTP header name")
+        return value
+
+    @field_validator("extra_headers")
+    @classmethod
+    def _validate_extra_headers(cls, value: dict[str, str]) -> dict[str, str]:
+        for name, header_value in value.items():
+            if _HTTP_HEADER_NAME_PATTERN.fullmatch(name) is None or "\n" in header_value:
+                raise ValueError("ops timeline peer extra_headers must be plain HTTP headers")
+        return value
+
+
 def _deployable_secret_shape(raw: str) -> bool:
     """production 배포 가능한 secret 형태 — 앞뒤 공백 없는 32자 이상.
 
@@ -370,6 +452,46 @@ def inbound_credential_problems(settings: object) -> list[str]:
     return problems
 
 
+def ops_telemetry_setting_problems(settings: object) -> list[str]:
+    """운영 cursor·요청 로그 client 키와 kid의 형태 문제(값은 내지 않는다). profile과 무관하다."""
+
+    problems: list[str] = []
+    for field_name, env_name in (
+        ("ops_cursor_secret", _OPS_CURSOR_SECRET_NAME),
+        ("ops_cursor_previous_secret", _OPS_CURSOR_PREVIOUS_SECRET_NAME),
+        ("ops_request_log_client_secret", _OPS_REQUEST_LOG_CLIENT_SECRET_NAME),
+    ):
+        try:
+            raw = _optional_secret_text(getattr(settings, field_name, None), setting_name=env_name)
+        except ValueError as exc:
+            problems.append(str(exc))
+            continue
+        if raw is not None and (len(raw) < 32 or any(ch.isspace() for ch in raw)):
+            problems.append(f"{env_name} must be at least 32 characters without whitespace")
+    kid = getattr(settings, "ops_cursor_kid", None)
+    previous_kid = getattr(settings, "ops_cursor_previous_kid", None)
+    for value, env_name in (
+        (kid, "KOR_TRAVEL_MAP_API_OPS_CURSOR_KID"),
+        (previous_kid, "KOR_TRAVEL_MAP_API_OPS_CURSOR_PREVIOUS_KID"),
+    ):
+        if value is not None and (
+            not isinstance(value, str) or _OPS_CURSOR_KID_PATTERN.fullmatch(value) is None
+        ):
+            problems.append(f"{env_name} must match ^[A-Za-z0-9][A-Za-z0-9_.-]{{0,31}}$")
+    previous_secret = getattr(settings, "ops_cursor_previous_secret", None)
+    if (previous_secret is None) != (previous_kid is None):
+        problems.append(
+            "KOR_TRAVEL_MAP_API_OPS_CURSOR_PREVIOUS_SECRET and "
+            "KOR_TRAVEL_MAP_API_OPS_CURSOR_PREVIOUS_KID must be configured together"
+        )
+    elif previous_kid is not None and previous_kid == kid:
+        problems.append(
+            "KOR_TRAVEL_MAP_API_OPS_CURSOR_PREVIOUS_KID must differ from "
+            "KOR_TRAVEL_MAP_API_OPS_CURSOR_KID"
+        )
+    return problems
+
+
 def _admin_feature_create_credential_problems(
     settings: object,
     *,
@@ -496,12 +618,6 @@ class ApiSettings(BaseSettings):
             "``/ops/...`` 운영 라우터 활성 여부. None이면 "
             "``features_routes_enabled`` 값을 따른다. DB 없는 부팅 검증에서는 "
             "관측·pipeline·dataset API를 함께 닫는다."
-        ),
-    )
-    api_call_log_enabled: bool = Field(
-        default=False,
-        description=(
-            "True면 모든 API 호출을 ops.api_call_log에 best-effort 기록(opt-in, 기본 off)."
         ),
     )
     slow_request_log_ms: int = Field(
@@ -730,6 +846,17 @@ class ApiSettings(BaseSettings):
             "public service token과 모두 달라야 한다."
         ),
     )
+    ops_logs_token: SecretStr | None = Field(
+        default=None,
+        validation_alias="KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN",
+        description=(
+            "서버 간 ``ops:logs`` scope 전용 API-only token(공용 운영 콘솔 §10.1). "
+            "``X-Kor-Travel-Map-Ops-Token`` + ``X-Kor-Travel-Map-Ops-Scope: ops:logs``로 "
+            "``GET /v1/ops/logs``·``/v1/ops/timeline/{request_id}``·``/v1/ops/calls/{call_id}``"
+            "만 읽는다(PinVi 운영 화면·다른 앱의 타임라인 병합). read/cancel/fixture token과 "
+            "독립이고 서로 달라야 한다. 미설정이면 이 principal이 없다."
+        ),
+    )
     ops_principal_required: bool = Field(
         default=False,
         description=(
@@ -811,7 +938,9 @@ class ApiSettings(BaseSettings):
             )
         return data
 
-    @field_validator("ops_read_token", "ops_cancel_token", "ops_fixture_token", mode="before")
+    @field_validator(
+        "ops_read_token", "ops_cancel_token", "ops_fixture_token", "ops_logs_token", mode="before"
+    )
     @classmethod
     def _validate_ops_token_shape(cls, value: object) -> object:
         """빈 optional 값은 끄고, 활성 secret은 공백 없는 32자 이상으로 제한한다."""
@@ -1165,6 +1294,80 @@ class ApiSettings(BaseSettings):
         le=1.0,
         description="lease loser의 DB-only current attempt 재조회 간격(초).",
     )
+    ops_telemetry_enabled: bool = Field(
+        default=True,
+        description=(
+            "공용 운영 콘솔 텔레메트리(§9) — 요청 로그 미들웨어(``ops.ops_request_log``)·"
+            "system 로그 handler(``ops.ops_log`` + ``log.tail``)·아웃바운드 호출 로그"
+            "(``ops.ops_call_log``). "
+            "기록은 손실 허용 큐라 업무 요청을 막지 않는다. 요청 ID 미들웨어는 이 값과 무관하게 "
+            "언제나 켠다. env ``KOR_TRAVEL_MAP_API_OPS_TELEMETRY_ENABLED``."
+        ),
+    )
+    ops_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
+        default="WARNING",
+        description=(
+            "``ops.ops_log``에 저장(과 ``log.tail`` 발행)할 최소 수준(설계 §6.2 기본 WARNING). "
+            "낮추면 부피는 앱 책임이다."
+        ),
+    )
+    ops_request_log_sample_rate: float = Field(
+        default=0.1,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "``ops.ops_request_log`` 표본 비율 — 오류(≥400)·느린 요청·쓰기는 전부, 나머지 "
+            "읽기(GET·HEAD·OPTIONS)만 이 비율(설계 §9.2, 기본 10%)."
+        ),
+    )
+    ops_request_log_slow_ms: int = Field(
+        default=1000,
+        ge=1,
+        description="이 시간(ms) 이상인 요청은 표본과 무관하게 ``ops.ops_request_log``에 남긴다.",
+    )
+    ops_request_log_client_secret: SecretStr | None = Field(
+        default=None,
+        description=(
+            "요청 로그 ``client`` 열(IP의 HMAC, 설계 §10 — IP 해시가 아니다) 키. 32자 이상. "
+            "미설정이면 ``cursor_signing_secret``에서 용도 분리 파생한 키, 그것도 없으면 "
+            "프로세스 난수 키."
+        ),
+    )
+    ops_cursor_secret: SecretStr | None = Field(
+        default=None,
+        description=(
+            "운영 목록 cursor(S3, common ``ops.cursor``) HMAC 서명 키 — 현재 ``kid``"
+            "(``ops_cursor_kid``)로 서명한다. 공백 없는 32자 이상, 다른 inbound 자격 증명과 "
+            "달라야 한다. 미설정이면 ``cursor_signing_secret``에서 용도 분리(HMAC label) 파생한 "
+            "키(kid ``derived-1``)를 쓴다 — 별도 env 없이도 프로세스·재기동 사이 cursor가 "
+            "유효하다. 둘 다 없으면(local-dev) 프로세스 난수 키."
+        ),
+    )
+    ops_cursor_kid: str = Field(
+        default="k1",
+        description="``ops_cursor_secret``의 key id(cursor payload ``kid``). 교체 때 바꾼다.",
+    )
+    ops_cursor_previous_secret: SecretStr | None = Field(
+        default=None,
+        description=(
+            "키 교체 중 **검증만** 하는 옛 cursor 키(한 주기 유지 뒤 지운다). "
+            "``ops_cursor_previous_kid``와 짝이다."
+        ),
+    )
+    ops_cursor_previous_kid: str | None = Field(
+        default=None,
+        description="``ops_cursor_previous_secret``의 key id. 현재 ``kid``와 달라야 한다.",
+    )
+    ops_timeline_peers: list[OpsTimelinePeer] = Field(
+        default_factory=list,
+        description=(
+            "요청 타임라인 병합(설계 §9.3)이 부를 수 있는 다른 kor-travel 앱의 고정 목록. "
+            "``ops.ops_call_log``에 그 앱의 ``targets``로 간 호출이 있으면 "
+            "``GET {ops_base_url}/timeline/{request_id}?local_only=true``를 부른다(깊이 1, "
+            "앱당 2초·전체 4초). 임의 URL은 받지 않는다(SSRF). env "
+            "``KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS``(JSON 배열)."
+        ),
+    )
     ops_live_ticket_secret: SecretStr | None = Field(
         default=None,
         validation_alias=AliasChoices("KT_OPS_LIVE_TICKET_SECRET", "ops_live_ticket_secret"),
@@ -1306,6 +1509,7 @@ class ApiSettings(BaseSettings):
         # 우회 객체(model_copy/model_construct)도 같은 단일 목록으로 전용성을 다시 본다.
         # 형태 문제는 cursor 검사와 같은 문구가 나올 수 있어 순서를 지키며 한 번만 남긴다.
         problems.extend(inbound_credential_problems(self))
+        problems.extend(ops_telemetry_setting_problems(self))
         # ops live ticket 비밀은 없으면 WS가 전부 4401로 닫힌다(fail-closed) — production
         # 필수로 두지 않는다. 설정했다면 common 검증기가 요구하는 형태(32바이트 이상)여야
         # 한다 — 짧은 키는 연결마다 검증기 ValueError(→ 1013)가 되어 원인이 숨는다.

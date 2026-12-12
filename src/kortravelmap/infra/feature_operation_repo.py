@@ -31,7 +31,7 @@ from kortravelmap.core.feature_operation import (
     TriggerKind,
 )
 from kortravelmap.infra.jobs_repo import ImportJobEvent
-from kortravelmap.infra.log_repo import record_system_log
+from kortravelmap.infra.ops_log_repo import record_ops_log
 from kortravelmap.infra.pipeline_cancellation_repo import (
     lock_pipeline_cancellation_root,
     lock_pipeline_lineage_mutation,
@@ -1216,10 +1216,10 @@ async def reconcile_dagster_feature_run(
                     for member in incomplete_members
                 ],
             }
-        await record_system_log(
+        await record_ops_log(
             session,
-            level="error",
-            source="feature_operation",
+            level="ERROR",
+            logger="kortravelmap.feature_operation",
             event="feature_operation.tracking_invariant",
             message="terminal Dagster run failed canonical tracking invariants",
             detail={
@@ -1339,10 +1339,10 @@ async def abandon_dagster_feature_run(
         else:
             state = "has no operation root"
             action = "no operation root was recorded for this run; re-run the dataset if it matters"
-        await record_system_log(
+        await record_ops_log(
             session,
-            level="error",
-            source="feature_operation",
+            level="ERROR",
+            logger="kortravelmap.feature_operation",
             event=_RECONCILE_ABANDONED_EVENT,
             message=(
                 f"{_RECONCILE_ABANDONED_EVENT}: run {normalized_run_id} {state} "
@@ -1389,10 +1389,10 @@ async def abandon_dagster_feature_run(
             "update_members": True,
         },
     )
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="error",
-        source="feature_operation",
+        level="ERROR",
+        logger="kortravelmap.feature_operation",
         event=_RECONCILE_ABANDONED_EVENT,
         message=message,
         detail={
@@ -1431,10 +1431,10 @@ async def record_feature_operation_reconcile_stalled(
     if not action or action != action.strip():
         raise ValueError("action must be a trimmed non-empty string")
     failure = dict(last_failure)
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="error",
-        source="feature_operation",
+        level="ERROR",
+        logger="kortravelmap.feature_operation",
         event=_RECONCILE_STALLED_EVENT,
         message=(
             f"{_RECONCILE_STALLED_EVENT}: reconcile has not passed run {normalized_run_id} "
@@ -1514,10 +1514,10 @@ async def record_feature_operation_invariant_conflict(
     conflict: FeatureOperationInvariantConflict,
 ) -> None:
     """rollback된 invariant conflict를 별도 짧은 transaction에 남긴다."""
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="error",
-        source="feature_operation",
+        level="ERROR",
+        logger="kortravelmap.feature_operation",
         event="feature_operation.invariant_conflict",
         message=str(conflict),
         detail={

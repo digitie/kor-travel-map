@@ -66,7 +66,13 @@ def _violations(source: str, filename: str) -> tuple[list[str], dict[str, int]]:
             continue
         calls = [node for node in ast.walk(func) if isinstance(node, ast.Call)]
         names = {_call_name(call) for call in calls}
-        clients = [call for call in calls if _call_name(call) == "AsyncClient"]
+        # 호출 로그 단일 생성 지점 ``outbound_async_client(...)``(공용 운영 콘솔 PR3)은 인자를
+        # ``httpx.AsyncClient``에 그대로 넘기므로 같은 생성 지점으로 본다.
+        clients = [
+            call
+            for call in calls
+            if _call_name(call) in {"AsyncClient", "outbound_async_client"}
+        ]
         for rule in _RULES:
             if rule.marker not in names:
                 continue

@@ -23,7 +23,7 @@ from kortravelmap.core.pipeline_cancellation_states import (
 )
 from kortravelmap.infra.advisory_lock import advisory_lock_key
 from kortravelmap.infra.lock_wait import execute_with_lock_wait, pop_armed_lock_wait
-from kortravelmap.infra.log_repo import record_system_log
+from kortravelmap.infra.ops_log_repo import record_ops_log
 from kortravelmap.infra.pipeline_cancellation_invariants import (
     _FAILED_ERROR_CODES,
     _RETRYABLE_ERROR_CODES,
@@ -641,10 +641,10 @@ async def _insert_pipeline_cancellation_attempt(
             "import_job marker CAS changed while freezing cancellation scope"
         )
 
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="warning",
-        source="pipeline_cancellation",
+        level="WARNING",
+        logger="kortravelmap.pipeline_cancellation",
         event="pipeline.cancellation.requested",
         message="pipeline cancellation scope frozen",
         detail={
@@ -908,10 +908,10 @@ async def set_pipeline_cancellation_member_result(
     ).one_or_none()
     if row is None:
         return False
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="warning" if normalized_result == "cancel_failed" else "info",
-        source="pipeline_cancellation",
+        level="WARNING" if normalized_result == "cancel_failed" else "INFO",
+        logger="kortravelmap.pipeline_cancellation",
         event="pipeline.cancellation.member_result",
         message="pipeline cancellation member result updated",
         detail={
@@ -1031,10 +1031,10 @@ async def set_pipeline_cancellation_run_result(
     ).one_or_none()
     if row is None:
         return False
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="warning" if normalized_result == "cancel_failed" else "info",
-        source="pipeline_cancellation",
+        level="WARNING" if normalized_result == "cancel_failed" else "INFO",
+        logger="kortravelmap.pipeline_cancellation",
         event="pipeline.cancellation.run_result",
         message="pipeline cancellation run result updated",
         detail={
@@ -1083,10 +1083,10 @@ async def mark_pipeline_cancellation_run_termination_reserved(
     ).one_or_none()
     if row is None:
         return False
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="info",
-        source="pipeline_cancellation",
+        level="INFO",
+        logger="kortravelmap.pipeline_cancellation",
         event="pipeline.cancellation.run_termination_reserved",
         message="Dagster terminate dispatch reserved for this cancellation attempt",
         detail={
@@ -1323,10 +1323,10 @@ async def transition_pipeline_cancellation_member(
             raise PipelineCancellationInvariantError(
                 "base member transitioned but normalized member result CAS failed"
             )
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="info",
-        source="pipeline_cancellation",
+        level="INFO",
+        logger="kortravelmap.pipeline_cancellation",
         event="pipeline.cancellation.member_transitioned",
         message="Dagster terminal result reconciled to the frozen member",
         detail={
@@ -1438,10 +1438,10 @@ async def cancel_queued_pipeline_cancellation_member(
             raise PipelineCancellationInvariantError(
                 "queued base transitioned but normalized member result CAS failed"
             )
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="info",
-        source="pipeline_cancellation",
+        level="INFO",
+        logger="kortravelmap.pipeline_cancellation",
         event="pipeline.cancellation.queued_member_cancelled",
         message="queued frozen member cancelled without an external terminate call",
         detail={
@@ -1488,10 +1488,10 @@ async def finish_pipeline_cancellation_attempt(
     ).one_or_none()
     if row is None:
         return None
-    await record_system_log(
+    await record_ops_log(
         session,
-        level="error" if normalized_status == "failed" else "info",
-        source="pipeline_cancellation",
+        level="ERROR" if normalized_status == "failed" else "INFO",
+        logger="kortravelmap.pipeline_cancellation",
         event="pipeline.cancellation.finished",
         message="pipeline cancellation attempt finished",
         detail={

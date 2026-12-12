@@ -6,7 +6,8 @@ FastAPI port and the external observability stack scrapes it.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import functools
+from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from time import perf_counter
@@ -182,6 +183,18 @@ class PrometheusMetrics:
             registry=self.registry,
         )
         self.db_pool_overflow.set_function(lambda: self._db_pool_status_value(1))
+        self._ops_dropped_source: Callable[[], Mapping[str, int]] | None = None
+        self.ops_records_dropped = Gauge(
+            "kor_travel_map_ops_records_dropped",
+            "Ops telemetry records dropped by the loss-tolerant sinks since process start "
+            "(sink=log|request|call; read at scrape).",
+            ("sink",),
+            registry=self.registry,
+        )
+        for sink in ("log", "request", "call"):
+            self.ops_records_dropped.labels(sink=sink).set_function(
+                functools.partial(self._ops_dropped_value, sink)
+            )
         self.app_info = Gauge(
             "kor_travel_map_app_info",
             "kor-travel-map application metadata.",
@@ -300,6 +313,16 @@ class PrometheusMetrics:
         if status is None:
             return 0.0
         return float(status[index])
+
+    def bind_ops_telemetry_drops(self, source: Callable[[], Mapping[str, int]] | None) -> None:
+        """운영 텔레메트리 싱크별 버린 수를 scrape 때 ``source``에서 읽는다."""
+        self._ops_dropped_source = source
+
+    def _ops_dropped_value(self, sink: str) -> float:
+        source = self._ops_dropped_source
+        if source is None:
+            return 0.0
+        return float(source().get(sink, 0))
 
     def response(self) -> Response:
         """Return the current registry in Prometheus exposition format."""

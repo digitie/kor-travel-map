@@ -537,6 +537,9 @@ def test_docker_compose_isolates_provider_credentials_from_api() -> None:
         "KOR_TRAVEL_MAP_API_OPS_CANCEL_TOKEN",
         "KOR_TRAVEL_MAP_API_OPS_FIXTURE_TOKEN",
         "KOR_TRAVEL_MAP_API_OPS_PRINCIPAL_REQUIRED",
+        # 공용 운영 콘솔 PR3 — 서버 간 ops:logs token과 타임라인 병합 peer 고정 목록(선택).
+        "KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN",
+        "KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS",
         "KOR_TRAVEL_MAP_API_ADMIN_FEATURE_CREATE_TOKEN_SHA256",
         "KOR_TRAVEL_MAP_API_ADMIN_MANUAL_FEATURE_CREATE_ENABLED",
         # T-VN-40C canonical curation은 PinVi 전용 token digest만 Map API에 둔다.

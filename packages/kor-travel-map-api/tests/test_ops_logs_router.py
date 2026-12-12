@@ -1,172 +1,554 @@
-"""``/v1/ops/{system-logs,api-call-logs}`` 라우터 단위 테스트 (T-212c)."""
+"""공용 운영 콘솔 로그·타임라인·호출 표면 단위 시험(common ``ops-console.md`` §4.8·§9·§10.1).
+
+repo 함수는 monkeypatch로 바꾸고 라우터의 계약만 본다 — request_id 서버 필터, q 전달, cursor 서명
+(위조·다른 질의 재사용 → 422 ``CURSOR_TAMPERED``), scope, 타임라인 병합(가짜 peer), deprecated 별칭.
+SQL은 ``tests/integration/test_ops_telemetry_records.py``가 PostGIS에서 잰다.
+"""
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from kortravelmap.infra.log_repo import (
-    ApiCallLogPage,
-    ApiCallLogRow,
-    SystemLogPage,
-    SystemLogRow,
+from kortravelmap.infra.ops_log_repo import (
+    OpsActionRow,
+    OpsCallRow,
+    OpsLogRow,
+    OpsRequestRow,
+    OutboundAggregateRow,
+    TimelineRows,
 )
+from pydantic import SecretStr
 
 from kortravelmap.api.app import create_app
+from kortravelmap.api.auth import (
+    ADMIN_ACTOR_HEADER,
+    ADMIN_PROXY_SECRET_HEADER,
+    OPS_SCOPE_HEADER,
+    OPS_TOKEN_HEADER,
+)
 from kortravelmap.api.db import get_session
+from kortravelmap.api.routers import ops_logs as router_mod
 from kortravelmap.api.settings import ApiSettings
 
-_NOW = datetime(2026, 6, 7, 12, 0, tzinfo=UTC)
+_NOW = datetime(2026, 12, 12, 3, 0, tzinfo=UTC)
+_PROXY_SECRET = "proxy-secret-000000000000000000000000000000"
+_READ = "read-token-00000000000000000000000000000000"
+_CANCEL = "cancel-token-000000000000000000000000000000"
+_FIXTURE = "fixture-token-00000000000000000000000000000"
+_LOGS = "logs-token-00000000000000000000000000000000"
+_RID = "5f0c2a1e-8b7d-4c3a-9e2f-1a2b3c4d5e6f"
+
+
+def _settings(**overrides: Any) -> ApiSettings:
+    values: dict[str, Any] = {
+        "admin_feature_create_token_sha256": None,
+        "admin_proxy_secret": None,
+        "ops_cancel_token": None,
+        "ops_fixture_token": None,
+        "ops_read_token": None,
+        "ops_logs_token": None,
+        "public_api_key_required": False,
+        "service_token": None,
+        "vworld_api_key": None,
+        "cursor_signing_secret": None,
+        "ops_cursor_secret": None,
+        "ops_timeline_peers": [],
+    }
+    values.update(overrides)
+    return ApiSettings(**values)
 
 
 class _FakeSession:
     pass
 
 
-@pytest.fixture
-def session() -> _FakeSession:
-    return _FakeSession()
-
-
-@pytest.fixture
-def client(session: _FakeSession) -> TestClient:
-    app = create_app(ApiSettings())
+def _client(settings: ApiSettings | None = None) -> TestClient:
+    app = create_app(settings or _settings())
 
     async def _fake_session() -> AsyncIterator[_FakeSession]:
-        yield session
+        yield _FakeSession()
 
     app.dependency_overrides[get_session] = _fake_session
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
-def _sys_row(key: str = "11111111-1111-1111-1111-111111111111") -> SystemLogRow:
-    return SystemLogRow(
-        system_log_id=key,
-        level="info",
-        source="offline_upload",
-        event="upload_done",
-        message="업로드 완료",
-        detail={"count": 3},
-        request_id="req-1",
-        created_at=_NOW,
+def _secured_client() -> TestClient:
+    return _client(
+        _settings(
+            admin_proxy_secret=SecretStr(_PROXY_SECRET),
+            ops_read_token=SecretStr(_READ),
+            ops_cancel_token=SecretStr(_CANCEL),
+            ops_fixture_token=SecretStr(_FIXTURE),
+            ops_logs_token=SecretStr(_LOGS),
+        )
     )
 
 
-def _api_row(key: str = "22222222-2222-2222-2222-222222222222") -> ApiCallLogRow:
-    return ApiCallLogRow(
-        api_call_log_id=key,
-        method="GET",
-        path="/v1/ops/metrics",
-        status_code=200,
-        duration_ms=12,
-        request_id="req-2",
-        error_code=None,
-        created_at=_NOW,
+def _bff() -> dict[str, str]:
+    return {ADMIN_PROXY_SECRET_HEADER: _PROXY_SECRET, ADMIN_ACTOR_HEADER: "admin"}
+
+
+def _service(token: str, scope: str) -> dict[str, str]:
+    return {OPS_TOKEN_HEADER: token, OPS_SCOPE_HEADER: scope}
+
+
+def _log_row(key: str = "l_" + "a" * 32, *, at: datetime = _NOW) -> OpsLogRow:
+    return OpsLogRow(
+        log_id=key,
+        source="system",
+        level="ERROR",
+        at=at,
+        logger="kortravelmap.providers.kma",
+        event="provider.fetch_failed",
+        message="fetch failed https://x.example/a?serviceKey=abcdef",
+        request_id=_RID,
+        run_id=None,
+        actor=None,
+        detail={"token": "leak", "count": 3},
     )
 
 
-@pytest.mark.unit
-def test_ops_logs_routes_mounted_in_openapi(client: TestClient) -> None:
-    spec = client.get("/openapi.json").json()
-    assert "/v1/ops/system-logs" in spec["paths"]
-    assert "/v1/ops/api-call-logs" in spec["paths"]
-    schemas = spec["components"]["schemas"]
-    assert "SystemLogsResponse" in schemas
-    assert "ApiCallLogsResponse" in schemas
-    assert set(schemas["SystemLogsResponse"]["properties"]) == {"data", "meta"}
+def _call_row(target: str = "kor-travel-geo", **over: Any) -> OpsCallRow:
+    base: dict[str, Any] = {
+        "call_id": "c_" + "b" * 32,
+        "direction": "outbound",
+        "request_id": _RID,
+        "run_id": None,
+        "step_key": None,
+        "target": target,
+        "operation": "v2/reverse",
+        "method": "POST",
+        "url": "http://geo:12501/v2/reverse",
+        "status": 200,
+        "result_code": None,
+        "duration_ms": 41,
+        "bytes_in": 120,
+        "attempt": 1,
+        "error_class": None,
+        "started_at": _NOW + timedelta(milliseconds=5),
+        "ended_at": _NOW + timedelta(milliseconds=46),
+    }
+    base.update(over)
+    return OpsCallRow(**base)
+
+
+def _patch_logs(
+    monkeypatch: pytest.MonkeyPatch, rows: list[OpsLogRow], has_more: bool
+) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    async def _list(_session: object, **kwargs: Any) -> tuple[list[OpsLogRow], bool]:
+        calls.append(kwargs)
+        return rows, has_more
+
+    monkeypatch.setattr(router_mod, "list_ops_logs", _list)
+    return calls
 
 
 @pytest.mark.unit
-def test_system_logs_list_passes_filters(
-    client: TestClient,
+def test_routes_are_mounted_and_old_paths_are_deprecated_aliases() -> None:
+    spec = _client().get("/openapi.json").json()
+    for path in (
+        "/v1/ops/logs",
+        "/v1/ops/timeline/{request_id}",
+        "/v1/ops/calls/outbound",
+        "/v1/ops/calls/inbound",
+        "/v1/ops/calls/{call_id}",
+    ):
+        assert path in spec["paths"], path
+    assert spec["paths"]["/v1/ops/system-logs"]["get"]["deprecated"] is True
+    assert spec["paths"]["/v1/ops/api-call-logs"]["get"]["deprecated"] is True
+
+
+@pytest.mark.unit
+def test_logs_request_id_is_a_server_side_filter_and_q_is_passed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from kortravelmap.api.routers import ops_logs as router_mod
+    calls = _patch_logs(monkeypatch, [_log_row()], has_more=False)
+    response = _client().get(
+        "/v1/ops/logs",
+        params={"request_id": _RID, "q": "fetch_failed", "min_level": "WARNING"},
+    )
+    assert response.status_code == 200, response.text
+    assert calls[0]["request_id"] == _RID
+    assert calls[0]["q"] == "fetch_failed"
+    assert calls[0]["min_level"] == "WARNING"
+    assert calls[0]["source"] == "system"
+    body = response.json()
+    item = body["data"]["items"][0]
+    # 응답 직렬화 직전에 한 번 더 가린다(설계 §10) — 저장 전 가림을 놓친 값도 나가지 않는다.
+    assert "abcdef" not in item["message"]
+    assert item["detail"]["token"] == "[REDACTED]"
+    assert item["app"] == "map"
+    assert item["at"].endswith("+09:00")
+    assert body["meta"]["request_id"] == response.headers["x-request-id"]
+    assert body["meta"]["page"] == {"page_size": 50, "next_cursor": None, "total": None}
+    assert body["meta"]["generated_at"].endswith("+09:00")
 
-    async def _list(_session: Any, **kwargs: Any) -> SystemLogPage:
-        assert kwargs == {
-            "level": "warning",
-            "source": "geocoding",
-            "q": "실패",
-            "limit": 25,
-            "cursor": "cursor-1",
-        }
-        return SystemLogPage(items=(_sys_row(),), next_cursor="cursor-2")
 
-    monkeypatch.setattr(router_mod, "list_system_logs", _list)
+@pytest.mark.unit
+def test_logs_cursor_round_trip_and_tamper_and_reuse(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_logs(monkeypatch, [_log_row()], has_more=True)
+    client = _client()
+    first = client.get("/v1/ops/logs", params={"q": "x"})
+    cursor = first.json()["meta"]["page"]["next_cursor"]
+    assert cursor
+    second = client.get("/v1/ops/logs", params={"q": "x", "cursor": cursor})
+    assert second.status_code == 200
+    assert calls[-1]["after"] == (_NOW, "l_" + "a" * 32)
 
+    payload, _, sig = cursor.partition(".")
+    tampered = client.get("/v1/ops/logs", params={"q": "x", "cursor": payload + ".A" + sig[1:]})
+    assert tampered.status_code == 422
+    assert tampered.headers["content-type"].startswith("application/problem+json")
+    assert tampered.json()["code"] == "CURSOR_TAMPERED"
+    # 다른 질의(필터)에 같은 cursor를 쓰면 지문이 달라 거절된다.
+    reused = client.get("/v1/ops/logs", params={"q": "y", "cursor": cursor})
+    assert reused.status_code == 422
+    assert reused.json()["code"] == "CURSOR_TAMPERED"
+    garbage = client.get("/v1/ops/logs", params={"cursor": "not-a-cursor"})
+    assert garbage.json()["code"] == "CURSOR_TAMPERED"
+
+
+@pytest.mark.unit
+def test_cursor_derived_from_cursor_signing_secret_survives_a_new_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_logs(monkeypatch, [_log_row()], has_more=True)
+    secret = SecretStr("cursor-signing-secret-0000000000000000000000")
+    cursor = (
+        _client(_settings(cursor_signing_secret=secret))
+        .get("/v1/ops/logs")
+        .json()["meta"]["page"]["next_cursor"]
+    )
+    # 다른 프로세스(새 app)도 같은 파생 키로 검증한다 — 별도 env 없이 다중 worker에서 쓸 수 있다.
+    again = _client(_settings(cursor_signing_secret=secret)).get(
+        "/v1/ops/logs", params={"cursor": cursor}
+    )
+    assert again.status_code == 200, again.text
+    other = _client(
+        _settings(cursor_signing_secret=SecretStr("another-secret-000000000000000000000000000"))
+    ).get("/v1/ops/logs", params={"cursor": cursor})
+    assert other.json()["code"] == "CURSOR_TAMPERED"
+
+
+@pytest.mark.unit
+def test_logs_include_total_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_logs(monkeypatch, [], has_more=False)
+    counted: list[dict[str, Any]] = []
+
+    async def _count(_session: object, **kwargs: Any) -> int:
+        counted.append(kwargs)
+        return 17
+
+    monkeypatch.setattr(router_mod, "count_ops_logs", _count)
+    client = _client()
+    assert client.get("/v1/ops/logs").json()["meta"]["page"]["total"] is None
+    assert counted == []
+    assert client.get("/v1/ops/logs", params={"include_total": "true"}).json()["meta"]["page"][
+        "total"
+    ] == 17
+
+
+@pytest.mark.unit
+def test_logs_run_source_is_not_available_yet() -> None:
+    response = _client().get("/v1/ops/logs", params={"source": "run"})
+    assert response.status_code == 501
+    assert response.json()["code"] == "LOG_SOURCE_UNAVAILABLE"
+
+
+@pytest.mark.unit
+def test_scopes_bind_logs_token_to_log_paths_and_read_token_to_aggregates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_logs(monkeypatch, [], has_more=False)
+
+    async def _agg(_session: object, **_kwargs: Any) -> list[OutboundAggregateRow]:
+        return []
+
+    monkeypatch.setattr(router_mod, "outbound_call_aggregates", _agg)
+    client = _secured_client()
+    assert client.get("/v1/ops/logs", headers=_service(_LOGS, "ops:logs")).status_code == 200
+    denied = client.get("/v1/ops/logs", headers=_service(_READ, "ops:read"))
+    assert denied.status_code == 403
+    assert denied.json()["code"] == "OPS_SCOPE_FORBIDDEN"
+    assert (
+        client.get("/v1/ops/calls/outbound", headers=_service(_READ, "ops:read")).status_code
+        == 200
+    )
+    # ops:logs token은 로그 경로 밖(집계·다른 ops 표면)을 읽지 못한다(경로 결박).
+    assert (
+        client.get("/v1/ops/calls/outbound", headers=_service(_LOGS, "ops:logs")).status_code
+        == 403
+    )
+    assert client.get("/v1/ops/metrics", headers=_service(_LOGS, "ops:logs")).status_code == 403
+    # 관리자 세션은 둘 다 갖는다.
+    assert client.get("/v1/ops/logs", headers=_bff()).status_code == 200
+    assert client.get("/v1/ops/calls/outbound", headers=_bff()).status_code == 200
+
+
+@pytest.mark.unit
+def test_outbound_aggregates_error_rate_and_null_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _agg(_session: object, *, hours: int) -> list[OutboundAggregateRow]:
+        assert hours == 6
+        return [
+            OutboundAggregateRow(
+                target="kor-travel-geo",
+                calls=40,
+                errors=4,
+                client_errors=1,
+                p95_ms=812.5,
+                last_call_at=_NOW,
+                last_error_at=_NOW,
+                last_error_status=None,
+                last_error_class="httpx.ReadTimeout",
+                last_error_operation="v2/reverse",
+            )
+        ]
+
+    monkeypatch.setattr(router_mod, "outbound_call_aggregates", _agg)
+    body = _client().get("/v1/ops/calls/outbound", params={"hours": 6}).json()
+    item = body["data"]["items"][0]
+    assert body["data"]["window_hours"] == 6
+    assert item["error_rate"] == pytest.approx(0.1)
+    assert item["quota_used"] is None
+    assert item["quota_limit"] is None
+    assert item["last_error_class"] == "httpx.ReadTimeout"
+
+
+@pytest.mark.unit
+def test_call_detail_found_and_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _get(_session: object, call_id: str) -> OpsCallRow | None:
+        return _call_row() if call_id == "c_" + "b" * 32 else None
+
+    monkeypatch.setattr(router_mod, "get_call", _get)
+    client = _client()
+    found = client.get("/v1/ops/calls/c_" + "b" * 32)
+    assert found.status_code == 200
+    assert found.json()["data"]["target"] == "kor-travel-geo"
+    missing = client.get("/v1/ops/calls/c_" + "c" * 32)
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "CALL_NOT_FOUND"
+    assert client.get("/v1/ops/calls/not-an-id").status_code == 422
+
+
+def _timeline_rows(target: str = "kor-travel-geo") -> TimelineRows:
+    return TimelineRows(
+        requests=[
+            OpsRequestRow(
+                request_log_id="r_" + "d" * 32,
+                request_id=_RID,
+                at=_NOW,
+                method="POST",
+                route="/v1/admin/issues/{issue_id}/geocode",
+                status=200,
+                duration_ms=60,
+                actor="admin",
+                client=None,
+                bytes_out=10,
+                error_code=None,
+            )
+        ],
+        calls=[_call_row(target)],
+        logs=[_log_row(at=_NOW + timedelta(milliseconds=50))],
+        actions=[
+            OpsActionRow(
+                id=7,
+                action_id="9f9f9f9f-0000-4000-8000-000000000000",
+                action="failure.ack",
+                target_kind="failure",
+                target_id="sig1",
+                actor="admin",
+                state="done",
+                result="blocked",
+                reason_code="FORBIDDEN",
+                request_id=_RID,
+                created_at=_NOW + timedelta(milliseconds=70),
+            )
+        ],
+    )
+
+
+def _peer_settings(**overrides: Any) -> ApiSettings:
+    peer = {
+        "app": "geo",
+        "targets": ["kor-travel-geo"],
+        "ops_base_url": "http://geo.internal:12501/v1/ops",
+        "token_header": "X-Kor-Travel-Geo-Ops-Token",
+        "token": "geo-ops-logs-token-0000000000000000000",
+        "extra_headers": {"X-Kor-Travel-Geo-Ops-Scope": "ops:logs"},
+    }
+    return _settings(ops_timeline_peers=[peer], **overrides)
+
+
+def _install_fake_peer(
+    monkeypatch: pytest.MonkeyPatch, handler: Any
+) -> list[httpx.Request]:
+    """타임라인 peer 호출만 가짜 transport로 — 라우터가 쓰는 client 생성 지점을 감싼다."""
+    seen: list[httpx.Request] = []
+    real = router_mod.outbound_async_client
+
+    def _recording(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        response: httpx.Response = handler(request)
+        return response
+
+    def _factory(**kwargs: Any) -> httpx.AsyncClient:
+        return real(transport=httpx.MockTransport(_recording), **kwargs)
+
+    monkeypatch.setattr(router_mod, "outbound_async_client", _factory)
+    return seen
+
+
+@pytest.mark.unit
+def test_timeline_merges_local_records_and_a_called_peer(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _rows(_session: object, request_id: str) -> TimelineRows:
+        assert request_id == _RID
+        return _timeline_rows()
+
+    monkeypatch.setattr(router_mod, "timeline_rows", _rows)
+    peer_item = {
+        "at": (_NOW + timedelta(milliseconds=20)).isoformat(),
+        "app": "spoofed",
+        "kind": "request",
+        "ref": "r_peer",
+        "summary": "POST /v2/reverse → 200 Bearer abc.def",
+        "level": "INFO",
+    }
+    seen = _install_fake_peer(
+        monkeypatch,
+        lambda _request: httpx.Response(200, json={"data": {"items": [peer_item]}, "meta": {}}),
+    )
+    response = _client(_peer_settings()).get(f"/v1/ops/timeline/{_RID}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    kinds = [(item["app"], item["kind"]) for item in body["data"]["items"]]
+    assert kinds == [
+        ("map", "request"),
+        ("map", "call"),
+        ("geo", "request"),
+        ("map", "log"),
+        ("map", "action"),
+    ]
+    peer = body["data"]["items"][2]
+    assert peer["app"] == "geo"  # 설정이 정한 앱 이름 — peer 응답의 app은 믿지 않는다
+    assert "abc.def" not in peer["summary"]
+    assert {source["name"]: source["status"] for source in body["meta"]["sources"]} == {
+        "map": "ok",
+        "geo": "ok",
+    }
+    request = seen[0]
+    assert str(request.url) == f"http://geo.internal:12501/v1/ops/timeline/{_RID}?local_only=true"
+    assert request.headers["X-Kor-Travel-Geo-Ops-Token"] == "geo-ops-logs-token-0000000000000000000"
+    assert request.headers["X-Kor-Travel-Geo-Ops-Scope"] == "ops:logs"
+    assert request.headers["X-Request-ID"] == response.headers["x-request-id"]
+
+
+@pytest.mark.unit
+def test_timeline_local_only_and_uncalled_peer_do_not_call_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _rows(_session: object, request_id: str) -> TimelineRows:
+        return _timeline_rows(target="dagster")
+
+    monkeypatch.setattr(router_mod, "timeline_rows", _rows)
+    seen = _install_fake_peer(monkeypatch, lambda _request: httpx.Response(500))
+    client = _client(_peer_settings())
+    # 이 요청은 geo를 부르지 않았다 — 설정에 있어도 부르지 않는다.
+    body = client.get(f"/v1/ops/timeline/{_RID}").json()
+    assert [source["name"] for source in body["meta"]["sources"]] == ["map"]
+    # local_only=true는 깊이 1의 끝 — 다른 앱을 부르지 않는다.
+    monkeypatch.setattr(router_mod, "timeline_rows", lambda *_a, **_k: _async(_timeline_rows()))
+    body = client.get(f"/v1/ops/timeline/{_RID}", params={"local_only": "true"}).json()
+    assert [source["name"] for source in body["meta"]["sources"]] == ["map"]
+    assert seen == []
+
+
+async def _async(value: Any) -> Any:
+    return value
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("handler", "reason"),
+    [
+        (lambda _r: httpx.Response(503), "UPSTREAM_STATUS"),
+        (lambda _r: httpx.Response(200, content=b"not json"), "BAD_RESPONSE"),
+        (lambda r: (_ for _ in ()).throw(httpx.ConnectTimeout("t", request=r)), "TIMEOUT"),
+        (lambda r: (_ for _ in ()).throw(httpx.ConnectError("x", request=r)), "UNREACHABLE"),
+    ],
+)
+def test_timeline_peer_failure_is_a_source_status_not_an_error(
+    monkeypatch: pytest.MonkeyPatch, handler: Any, reason: str
+) -> None:
+    monkeypatch.setattr(router_mod, "timeline_rows", lambda *_a, **_k: _async(_timeline_rows()))
+    _install_fake_peer(monkeypatch, handler)
+    response = _client(_peer_settings()).get(f"/v1/ops/timeline/{_RID}")
+    assert response.status_code == 200
+    sources = {source["name"]: source for source in response.json()["meta"]["sources"]}
+    assert sources["geo"]["status"] == "unavailable"
+    assert sources["geo"]["reason"] == reason
+    assert len(response.json()["data"]["items"]) == 4
+
+
+@pytest.mark.unit
+def test_inbound_list_passes_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def _list(_session: object, **kwargs: Any) -> tuple[list[OpsRequestRow], bool]:
+        calls.append(kwargs)
+        return _timeline_rows().requests, False
+
+    monkeypatch.setattr(router_mod, "list_inbound_requests", _list)
+    body = _client().get(
+        "/v1/ops/calls/inbound", params={"method": "post", "min_status": 400, "route": "issues"}
+    ).json()
+    assert calls[0]["method"] == "post"
+    assert calls[0]["min_status"] == 400
+    assert calls[0]["route"] == "issues"
+    assert body["data"]["items"][0]["route"] == "/v1/admin/issues/{issue_id}/geocode"
+
+
+@pytest.mark.unit
+def test_deprecated_system_logs_alias_keeps_the_old_shape_and_filters_request_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _patch_logs(monkeypatch, [_log_row()], has_more=False)
+    client = _secured_client()
     response = client.get(
-        "/v1/ops/system-logs?level=warning&source=geocoding&q=실패"
-        "&page_size=25&cursor=cursor-1"
+        "/v1/ops/system-logs",
+        params={"level": "error", "source": "providers.kma", "request_id": _RID},
+        headers={**_service(_READ, "ops:read"), "X-Request-ID": _RID},
     )
-
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
+    assert calls[0]["exact_level"] == "ERROR"
+    assert calls[0]["loggers"] == ["providers.kma", "kortravelmap.providers.kma"]
+    assert calls[0]["request_id"] == _RID
     body = response.json()
-    assert set(body) == {"data", "meta"}
-    assert body["data"]["items"][0]["log_id"] == _sys_row().system_log_id
-    assert body["data"]["items"][0]["detail"] == {"count": 3}
-    assert body["meta"]["page"] == {
-        "page_size": 25,
-        "next_cursor": "cursor-2",
-        "total": None,
-    }
-    assert "duration_ms" in body["meta"]
+    item = body["data"]["items"][0]
+    assert item["level"] == "error"
+    assert item["source"] == "providers.kma"
+    assert item["created_at"]
+    # PinVi가 보낸 요청 ID(ops token = 믿는 peer)를 그대로 쓴다 — PinVi의 meta provenance 검사.
+    assert body["meta"]["request_id"] == _RID
 
 
 @pytest.mark.unit
-def test_api_call_logs_list_passes_filters(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kortravelmap.api.routers import ops_logs as router_mod
+def test_deprecated_api_call_logs_alias_reads_request_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _list(_session: object, **kwargs: Any) -> tuple[list[OpsRequestRow], bool]:
+        assert kwargs["route"] == "issues"
+        return _timeline_rows().requests, False
 
-    async def _list(_session: Any, **kwargs: Any) -> ApiCallLogPage:
-        assert kwargs == {
-            "method": "GET",
-            "min_status": 500,
-            "path": "/ops",
-            "limit": 50,
-            "cursor": None,
-        }
-        return ApiCallLogPage(items=(_api_row(),), next_cursor=None)
-
-    monkeypatch.setattr(router_mod, "list_api_call_logs", _list)
-
-    response = client.get("/v1/ops/api-call-logs?method=GET&min_status=500&path=/ops")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["data"]["items"][0]["status_code"] == 200
-    assert body["data"]["items"][0]["log_id"] == _api_row().api_call_log_id
-    assert body["meta"]["page"] == {
-        "page_size": 50,
-        "next_cursor": None,
-        "total": None,
-    }
-
-
-@pytest.mark.unit
-def test_system_logs_invalid_cursor_422(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kortravelmap.api.routers import ops_logs as router_mod
-
-    async def _list(_session: Any, **kwargs: Any) -> SystemLogPage:
-        raise ValueError("invalid system_logs cursor")
-
-    monkeypatch.setattr(router_mod, "list_system_logs", _list)
-
-    response = client.get("/v1/ops/system-logs?cursor=bad")
-
-    assert response.status_code == 422
-
-
-@pytest.mark.unit
-def test_api_call_logs_min_status_out_of_range_422(client: TestClient) -> None:
-    # Query(ge=100, le=599) → 99는 FastAPI validation 422.
-    response = client.get("/v1/ops/api-call-logs?min_status=99")
-    assert response.status_code == 422
+    monkeypatch.setattr(router_mod, "list_inbound_requests", _list)
+    item = _client().get("/v1/ops/api-call-logs", params={"path": "issues"}).json()["data"][
+        "items"
+    ][0]
+    assert item["path"] == "/v1/admin/issues/{issue_id}/geocode"
+    assert item["status_code"] == 200
+    assert json.dumps(item)

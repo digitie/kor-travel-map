@@ -76,6 +76,7 @@ from kortravelmap.core.address import (
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError, GeoRequestError
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.dto.geo_dataset import DatasetRef
+from kortravelmap.infra.outbound_http import GEO_CALL_TARGET, outbound_async_client
 
 if TYPE_CHECKING:
     import httpx
@@ -179,6 +180,7 @@ def _parse_response_sanitized(
 
 
 __all__ = [
+    "GEO_CALL_TARGET",
     # 비동기 콜러블 계약 (docs/architecture/address-geocoding.md §2)
     "AddressGeocoder",
     "AddressResolver",
@@ -1943,13 +1945,12 @@ async def open_geo_client(
     지점을 줄인다(acceptance §T-GR-05의 ``kor_travel_geo_client_resource`` 대신 이 helper — 소유자
     위임 결정).
     """
-    import httpx as _httpx  # noqa: PLC0415 — 모듈 머리의 httpx는 TYPE_CHECKING 전용이다
-
     log = logger if logger is not None else _LOGGER
     if settings.kor_travel_geo_base_url is None:
         yield None
         return
-    async with _httpx.AsyncClient(
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=settings.kor_travel_geo_base_url.get_secret_value(),
         timeout=geo_http_timeout(settings),
     ) as http:

@@ -62,7 +62,7 @@ def _patch_client(monkeypatch: pytest.MonkeyPatch, response: httpx.Response | Ex
     def _factory(**_kwargs: Any) -> _StubAsyncClient:
         return _StubAsyncClient(response)
 
-    monkeypatch.setattr("kortravelmap.api.app.httpx.AsyncClient", _factory)
+    monkeypatch.setattr("httpx.AsyncClient", _factory)
 
 
 def _settings(**overrides: Any) -> KorTravelMapSettings:

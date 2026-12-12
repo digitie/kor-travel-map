@@ -23,10 +23,9 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from time import monotonic, perf_counter
+from time import monotonic
 from typing import Any
 
-import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -37,7 +36,6 @@ from kortravelmap.infra import (
 )
 from kortravelmap.infra.db import assert_runtime_db_privilege_boundary
 from kortravelmap.infra.feature_subtype import SubtypeDetailError
-from kortravelmap.infra.log_repo import record_api_call
 from kortravelmap.infra.public_read_budget import ReadBudgetExceeded
 from kortravelmap.settings import KorTravelMapSettings
 from sqlalchemy.exc import DBAPIError
@@ -72,6 +70,7 @@ from kortravelmap.api.domain_command_service import (
     DomainCommandReplay,
     sqlstate_of,
 )
+from kortravelmap.api.ops_telemetry import OpsTelemetry, install_request_id_middleware
 from kortravelmap.api.prometheus import PrometheusMetrics, route_template
 from kortravelmap.api.request_timing import (
     RequestDbTiming,
@@ -79,7 +78,7 @@ from kortravelmap.api.request_timing import (
     log_slow_request,
     reset_request_db_timing,
 )
-from kortravelmap.api.response import ProblemDetail, bind_request_id, reset_request_id
+from kortravelmap.api.response import ProblemDetail
 from kortravelmap.api.response import request_id as response_request_id
 from kortravelmap.api.route_policy import (
     RoutePolicy,
@@ -226,12 +225,17 @@ _OPS_CANONICAL_PREFIXES = (
 _OPS_OBSERVABILITY_PATHS = frozenset(
     {
         "/v1/ops/api-call-logs",
+        "/v1/ops/calls/inbound",
+        "/v1/ops/calls/outbound",
+        "/v1/ops/calls/{call_id}",
         "/v1/ops/consistency/issues",
         "/v1/ops/consistency/reports",
         "/v1/ops/dedup-reviews",
         "/v1/ops/health-deep",
+        "/v1/ops/logs",
         "/v1/ops/metrics",
         "/v1/ops/system-logs",
+        "/v1/ops/timeline/{request_id}",
     }
 )
 _OPS_CANCEL_PATH = "/v1/ops/pipeline/executions/import_job/{execution_id}/cancel"
@@ -379,6 +383,55 @@ def _problem_content(
             "schema": schema,
         }
     }
+
+
+#: common 운영 계약 모델(``kortravelcommon.ops.models``)이 Map 모델과 같은 이름을 쓰면 FastAPI가
+#: 둘을 모듈 경로 이름(``kortravelmap__api__response__PageMeta``)으로 바꾼다 — 그러면 사용자 표면의
+#: ``PageMeta``까지 이름이 바뀌어 user-client 계약이 깨진다. Map 모델은 원래 이름, common 모델은
+#: ``Ops`` 접두로 되돌린다(common 후속: ``PageMeta`` → ``OpsPageMeta`` 개명).
+_MAP_SCHEMA_PREFIX = "kortravelmap__"
+_COMMON_OPS_SCHEMA_PREFIX = "kortravelcommon__ops__models__"
+
+
+def _restore_colliding_schema_names(schema: dict[str, Any]) -> None:
+    components = schema.get("components")
+    schemas = components.get("schemas") if isinstance(components, dict) else None
+    if not isinstance(schemas, dict):
+        return
+    renames: dict[str, str] = {}
+    for name in list(schemas):
+        if name.startswith(_MAP_SCHEMA_PREFIX):
+            renames[name] = name.rsplit("__", 1)[-1]
+        elif name.startswith(_COMMON_OPS_SCHEMA_PREFIX):
+            short = name.rsplit("__", 1)[-1]
+            renames[name] = short if short.startswith("Ops") else f"Ops{short}"
+    if not renames:
+        return
+    targets = list(renames.values())
+    clashes = {t for t in targets if targets.count(t) > 1 or (t in schemas and t not in renames)}
+    if clashes:
+        raise RuntimeError(f"OpenAPI schema 이름 충돌을 되돌릴 수 없다: {sorted(clashes)}")
+    for old, new in renames.items():
+        schemas[new] = schemas.pop(old)
+    ref_map = {
+        f"#/components/schemas/{old}": f"#/components/schemas/{new}"
+        for old, new in renames.items()
+    }
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref in ref_map:
+                node["$ref"] = ref_map[ref]
+            for value in node.values():
+                _walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                _walk(value)
+
+    _walk(schema)
+    if isinstance(components, dict):
+        components["schemas"] = dict(sorted(schemas.items()))
 
 
 def _augment_problem_responses(schema: dict[str, Any]) -> None:
@@ -535,40 +588,6 @@ def _request_id(request: Request) -> str:
     return response_request_id(request)
 
 
-async def _record_api_call_safe(
-    *,
-    method: str,
-    path: str,
-    status_code: int,
-    duration_ms: int,
-    request_id: str | None,
-) -> None:
-    """``ops.api_call_log``에 호출 1건을 best-effort로 기록한다 (T-212c).
-
-    opt-in ``api_call_log_enabled`` 미들웨어에서만 호출된다. 짧게 사는 세션을 app
-    DB engine으로 열어 INSERT + commit하고, **모든 예외를 삼킨다** — 로그 기록
-    실패가 실제 요청을 절대 깨뜨리지 않게 한다(디버그 레벨로만 흘린다).
-    """
-    try:
-        from sqlalchemy.ext.asyncio import AsyncSession
-
-        from kortravelmap.api.db import _get_engine
-
-        async with AsyncSession(_get_engine(), expire_on_commit=False) as session:
-            await record_api_call(
-                session,
-                method=method,
-                path=path,
-                status_code=status_code,
-                duration_ms=duration_ms,
-                request_id=request_id,
-                error_code=None,
-            )
-            await session.commit()
-    except Exception:  # noqa: BLE001 — best-effort, 요청을 절대 깨뜨리지 않는다.
-        _logger.debug("api_call_log 기록 실패 (무시)", exc_info=True)
-
-
 def _status_error_code(status_code: int) -> str:
     if status_code in _ERROR_CODE_BY_STATUS:
         return _ERROR_CODE_BY_STATUS[status_code]
@@ -680,6 +699,7 @@ def _read_timeout_response(request: Request) -> JSONResponse:
     request_id = _request_id(request)
     _logger.warning("read_timeout (request_id=%s): %s", request_id, request.url.path)
     return _error_response(
+        request=request,
         status_code=503,
         code="READ_TIMEOUT",
         message="조회가 시간 안에 끝나지 않았습니다. 범위를 줄이거나 잠시 뒤 다시 시도하세요.",
@@ -696,7 +716,11 @@ def _error_response(
     details: object,
     request_id: str,
     headers: Mapping[str, str] | None = None,
+    request: Request | None = None,
 ) -> JSONResponse:
+    if request is not None:
+        # common 요청 로그(``RequestLogMiddleware``)가 ``error_code`` 열에 남긴다(UPPER_SNAKE만).
+        request.state.ops_error_code = code
     response_headers = dict(headers or {})
     response_headers.setdefault("X-Request-ID", request_id)
     problem_type = code.lower().replace("_", "-")
@@ -748,9 +772,11 @@ async def _verify_kor_travel_geo_credentials(core_settings: KorTravelMapSettings
         return
 
     from kortravelmap.core.exceptions import GeoRequestError
-    from kortravelmap.geocoding import KorTravelGeoRestClient, geo_http_timeout
+    from kortravelmap.geocoding import GEO_CALL_TARGET, KorTravelGeoRestClient, geo_http_timeout
+    from kortravelmap.infra.outbound_http import outbound_async_client
 
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=base_url.get_secret_value(),
         timeout=geo_http_timeout(core_settings),
     ) as http_client:
@@ -838,10 +864,12 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
                 await get_engine(),
                 expected_login="ktm_feature_service",
             )
+        await telemetry.start()
         await _verify_kor_travel_geo_credentials(core_settings)
         try:
             yield
         finally:
+            await telemetry.stop()
             live_hub = getattr(application.state, "ops_live_hub", None)
             if live_hub is not None:
                 await live_hub.shutdown()
@@ -878,6 +906,9 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.settings = settings
+    # 공용 운영 콘솔 텔레메트리(설계 §9) — 싱크는 수명 시작에 띄운다(``telemetry.start``).
+    telemetry = OpsTelemetry(settings)
+    application.state.ops_telemetry = telemetry
     application.add_middleware(DagsterHttpClientMiddleware)
 
     prometheus_metrics: PrometheusMetrics | None = None
@@ -889,6 +920,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         application.state.prometheus_metrics = prometheus_metrics
         configure_prometheus_metrics(prometheus_metrics)
         prometheus_metrics.bind_db_pool_status(pool_status)
+        prometheus_metrics.bind_ops_telemetry_drops(telemetry.dropped)
         endpoint_metrics = prometheus_metrics
 
         # ADR-066 결정 4 (T-VN-02) — `/metrics`는 scrape identity(management
@@ -915,6 +947,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             status_code=exc.status_code,
         )
         return _error_response(
+            request=request,
             status_code=exc.status_code,
             code=code,
             message=message,
@@ -934,6 +967,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             and request.scope.get("path") == _ADMIN_MANUAL_FEATURE_CREATE_PATH
         ):
             return _error_response(
+                request=request,
                 status_code=422,
                 code="VALIDATION_ERROR",
                 message="수동 Feature 생성 요청 값이 올바르지 않습니다.",
@@ -943,6 +977,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
                 request_id=request_id,
             )
         return _error_response(
+            request=request,
             status_code=422,
             code="VALIDATION_ERROR",
             message="요청 값이 올바르지 않습니다.",
@@ -956,20 +991,17 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         exc: DomainCommandReplay,
     ) -> JSONResponse:
         body = exc.record.response_body
-        meta = body.get("meta")
-        original_request_id = (
-            meta.get("request_id")
-            if isinstance(meta, Mapping) and isinstance(meta.get("request_id"), str)
-            else body.get("request_id")
-            if isinstance(body.get("request_id"), str)
-            else None
-        )
+        # ``X-Request-ID``는 이 요청(재생 요청)의 ID다 — 공용 요청 ID 미들웨어가 언제나 현재
+        # 요청 값으로 쓴다(설계 §9.1, 로그·요청 기록과 같은 값). 원 요청 ID는 재생한 본문
+        # ``meta.request_id``에 그대로 남는다(본문은 byte 동일).
         headers = {
-            **exc.record.response_headers,
+            **{
+                name: value
+                for name, value in exc.record.response_headers.items()
+                if name.lower() != "x-request-id"
+            },
             "Idempotency-Replayed": "true",
         }
-        if original_request_id:
-            headers["X-Request-ID"] = original_request_id
         response_class = (
             AdminManualFeatureCanonicalJSONResponse
             if exc.record.operation == "admin.feature.create.manual-v1"
@@ -992,6 +1024,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         exc: DomainCommandFingerprintConflict,
     ) -> JSONResponse:
         return _error_response(
+            request=request,
             status_code=409,
             code="IDEMPOTENCY_KEY_REUSED",
             message=str(exc),
@@ -1008,6 +1041,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         exc: DomainCommandFingerprintVersionConflict,
     ) -> JSONResponse:
         return _error_response(
+            request=request,
             status_code=409,
             code="LEGACY_FINGERPRINT_UNVERIFIABLE",
             message=str(exc),
@@ -1025,6 +1059,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         exc: DomainCommandPending,
     ) -> JSONResponse:
         return _error_response(
+            request=request,
             status_code=409,
             code="IDEMPOTENCY_RESULT_PENDING",
             message=str(exc),
@@ -1043,6 +1078,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         exc: GeoAuthNotConfiguredError,
     ) -> JSONResponse:
         return _error_response(
+            request=request,
             status_code=503,
             code="GEO_AUTH_NOT_CONFIGURED",
             message=str(exc),
@@ -1056,6 +1092,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         exc: GeoRequestError,
     ) -> JSONResponse:
         return _error_response(
+            request=request,
             status_code=502,
             code="PROVIDER_ERROR",
             message=str(exc),
@@ -1071,6 +1108,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         status_code = _cache_target_stream_conflict_status(exc.code)
         retry_after = _cache_target_retry_after(exc)
         return _error_response(
+            request=request,
             status_code=status_code,
             code=exc.code.upper(),
             message=str(exc),
@@ -1092,6 +1130,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         알려주지 않는다.
         """
         return _error_response(
+            request=request,
             status_code=422,
             code="DETAIL_KIND_MISMATCH",
             message=str(exc),
@@ -1114,6 +1153,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         request_id = _request_id(request)
         _logger.warning("lock_timeout (request_id=%s): %s", request_id, request.url.path)
         return _error_response(
+            request=request,
             status_code=503,
             code="LOCK_TIMEOUT",
             message="다른 대량 작업이 같은 Feature를 쓰는 중입니다. 잠시 뒤 다시 시도하세요.",
@@ -1135,6 +1175,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         request_id = _request_id(request)
         _logger.warning("pool_busy (request_id=%s): %s", request_id, request.url.path)
         return _error_response(
+            request=request,
             status_code=503,
             code="POOL_BUSY",
             message="DB 연결이 모두 사용 중입니다. 잠시 뒤 다시 시도하세요.",
@@ -1167,6 +1208,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             and request.scope.get("path") == _ADMIN_MANUAL_FEATURE_CREATE_PATH
         )
         return _error_response(
+            request=request,
             status_code=500,
             code=("INTERNAL_SERVER_ERROR" if is_manual_feature_create else "INTERNAL_ERROR"),
             message=(
@@ -1177,40 +1219,6 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             details={},
             request_id=request_id,
         )
-
-    @application.middleware("http")
-    async def attach_request_id(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        rid = _request_id(request)
-        token = bind_request_id(rid)
-        try:
-            response = await call_next(request)
-        finally:
-            reset_request_id(token)
-        response.headers.setdefault("X-Request-ID", rid)
-        return response
-
-    # opt-in API 호출 로그 (T-212c). 기본 off → 등록 안 하면 zero overhead.
-    # OpenAPI spec에는 영향 없음(미들웨어, ADR-031 drift gate 무관).
-    if settings.api_call_log_enabled:
-
-        @application.middleware("http")
-        async def record_api_call_log(
-            request: Request,
-            call_next: Callable[[Request], Awaitable[Response]],
-        ) -> Response:
-            started_at = perf_counter()
-            response = await call_next(request)
-            await _record_api_call_safe(
-                method=request.method,
-                path=request.url.path,
-                status_code=response.status_code,
-                duration_ms=max(0, int((perf_counter() - started_at) * 1000)),
-                request_id=_request_id(request),
-            )
-            return response
 
     if prometheus_metrics is not None:
         metrics = prometheus_metrics
@@ -1537,6 +1545,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         if application.openapi_schema is not None:
             return application.openapi_schema
         schema = _default_openapi()
+        _restore_colliding_schema_names(schema)
         _augment_problem_responses(schema)
         _apply_route_security_contract(schema, build_route_policy_matrix(application))
         application.openapi_schema = schema
@@ -1562,6 +1571,11 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             surface_patterns=build_cors_surface_patterns(route_policy_matrix),
             allow_origins=settings.cors_allow_origins,
         )
+
+    # 공용 운영 콘솔 §9.1·§9.2 — 요청 로그는 요청 ID 안쪽, 요청 ID는 가장 바깥(마지막 등록)이다.
+    # 요청 ID는 텔레메트리 flag와 무관하게 언제나 정한다(problem+json ``request_id``의 정본).
+    telemetry.install_request_log_middleware(application)
+    install_request_id_middleware(application, settings)
 
     return application
 

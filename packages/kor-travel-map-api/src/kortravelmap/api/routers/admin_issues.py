@@ -16,7 +16,6 @@ from datetime import datetime
 from time import perf_counter
 from typing import Annotated, Any, Literal
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError
 from kortravelmap.geocoding import (
@@ -39,6 +38,7 @@ from kortravelmap.infra.integrity_violation_repo import (
     set_data_integrity_violation_status,
 )
 from kortravelmap.infra.ops_repo import OpsIntegrityIssue, list_ops_integrity_issues
+from kortravelmap.infra.outbound_http import GEO_CALL_TARGET, outbound_async_client
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -274,7 +274,8 @@ def _kor_travel_geo_api_key() -> SecretStr | None:
 async def _forward_geocode(address: str) -> dict[str, Any] | None:
     """주소 문자열 → kor-travel-geo 정지오코딩 candidate dict. 결과 없으면 ``None``."""
     base_url = _kor_travel_geo_base_url()
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=base_url,
         timeout=geo_http_timeout(KorTravelMapSettings()),
     ) as http:
@@ -307,7 +308,8 @@ async def _forward_geocode(address: str) -> dict[str, Any] | None:
 async def _reverse_geocode(lon: float, lat: float) -> dict[str, Any] | None:
     """좌표 → kor-travel-geo 역지오코딩 candidate dict. 결과 없으면 ``None``."""
     base_url = _kor_travel_geo_base_url()
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=base_url,
         timeout=geo_http_timeout(KorTravelMapSettings()),
     ) as http:

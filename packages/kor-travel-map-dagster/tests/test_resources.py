@@ -261,7 +261,7 @@ def test_reverse_geocoder_resource_builds_and_closes_client(
         assert region_fallback_radius_km == 0.1
         return sentinel
 
-    monkeypatch.setattr(resources.httpx, "AsyncClient", _FakeHttpClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeHttpClient)
     monkeypatch.setattr(resources, "KorTravelGeoRestClient", _fake_client)
     monkeypatch.setattr(resources, "kor_travel_geo_reverse_geocoder", _fake_reverse)
 
@@ -320,7 +320,7 @@ def test_reverse_geocoder_resource_reports_the_geo_call_counts(
     ) -> object:
         return object()
 
-    monkeypatch.setattr(resources.httpx, "AsyncClient", _FakeHttpClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeHttpClient)
     monkeypatch.setattr(resources, "KorTravelGeoRestClient", _fake_client)
     monkeypatch.setattr(resources, "kor_travel_geo_reverse_geocoder", _fake_reverse)
 

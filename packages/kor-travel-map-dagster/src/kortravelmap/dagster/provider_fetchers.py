@@ -41,6 +41,11 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 
 import httpx
+from kortravelmap.infra.outbound_http import (
+    CONCIERGE_CALL_TARGET,
+    TRANSPORT_CALL_TARGET,
+    outbound_async_client,
+)
 from kortravelmap.providers.kor_travel_transport import (
     EXPORT_PATH_AIRPORTS,
     EXPORT_PATH_FERRY_PORTS,
@@ -289,7 +294,8 @@ async def fetch_kor_travel_concierge_youtube_features(
     headers = {"X-API-Key": secret.get_secret_value()}
     # export 크기를 미리 모른다 — 하한 예산(8)으로 시작한다. 공유 예산이 이미 더 크면 그대로 쓴다.
     budget = provider_call_retry_budget(settings, expected_calls=0)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=CONCIERGE_CALL_TARGET,
         base_url=base_url.rstrip("/"),
         timeout=settings.kor_travel_concierge_timeout_seconds,
         headers=headers,
@@ -885,7 +891,8 @@ async def _iter_transport_export(
     cursor: str | None = None
     seen_cursors: set[str] = set()
     total = 0
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
         base_url=base_url,
         timeout=transport_http_timeout(settings),
         headers=headers,
@@ -1013,7 +1020,8 @@ async def _iter_transport_reference_export(
     """
     base_url, headers = _transport_connection(settings)
     budget = _transport_run_budget()
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
         base_url=base_url,
         timeout=transport_http_timeout(settings),
         headers=headers,
@@ -1180,7 +1188,8 @@ async def fetch_transport_highway_incidents(
     뒤에만 "지금 돌발 없음"이라는 사실이다.
     """
     base_url, headers = _transport_connection(settings)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
         base_url=base_url,
         timeout=transport_http_timeout(settings),
         headers=headers,
@@ -1206,7 +1215,8 @@ async def fetch_transport_airports(
 ) -> AsyncIterator[TransportAirport]:
     """국내 운영 공항 전체(transport의 krairport 번들 메타데이터)."""
     base_url, headers = _transport_connection(settings)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
         base_url=base_url,
         timeout=transport_http_timeout(settings),
         headers=headers,
@@ -2290,7 +2300,8 @@ async def _collect_seoul_bookstores(seoulgokr: Any, config: Any) -> list[dict[st
 
     rows: list[dict[str, Any]] = []
     async with (
-        httpx.AsyncClient(
+        outbound_async_client(
+            target="seoul-open-data",
             timeout=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
             headers={"User-Agent": config.user_agent},
             event_hooks={"request": [_note_seoul_open_data_request]},

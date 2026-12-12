@@ -234,7 +234,8 @@ _ORDINARY_SCHEMA_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
 # directly.  A typed state-owner procedure owns author/revoke mutation so a
 # provider/admin connection cannot erase that fence through raw SQL.
 _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
-    # 아래 56개는 2026-08-20까지 **선언 없이** full CRUD를 받던 표다. 이 목록은
+    # 아래 54개(477이 system_log·api_call_log를 지우기 전 56개)는 2026-08-20까지
+    # **선언 없이** full CRUD를 받던 표다. 이 목록은
     # 그때의 유효 권한을 그대로 옮겨 적은 것이지 '좁혀도 되는지'를 심사한 결과가
     # 아니다 — 심사는 후속으로 남긴다. 여기 적힌 이유는 선언하지 않으면 권한이
     # 생기는 경로를 없애기 위해서다.
@@ -246,7 +247,6 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     # application schema root/finalize의 DB-atomic immutable outbox다. runtime은
     # 직접 읽거나 쓰지 않고 restricted migrator의 recovery command만 조회한다.
     "application_schema_operation_receipts": (),
-    "api_call_log": _ORDINARY_OPS,
     "backup_command_executions": _ORDINARY_OPS,
     "c6c_cancel_probe_fixtures": _ORDINARY_OPS,
     "cache_target_writer_drain_instigations": _ORDINARY_OPS,
@@ -315,7 +315,6 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "poi_cache_targets": _ORDINARY_OPS,
     "provider_refresh_policies": _ORDINARY_OPS,
     "public_api_keys": _ORDINARY_OPS,
-    "system_log": _ORDINARY_OPS,
     "tvn36_legacy_freeze_preflight_manifest": _ORDINARY_OPS,
     # ── 아래는 좁힌 결정(심사 완료) ──
     # T-VN-40C service export is the only runtime reader.  The immutable

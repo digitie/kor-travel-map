@@ -787,6 +787,9 @@ _ZERO_UPSTREAM_NAME_CALLS = frozenset(
         "parse_airports",
         # timeout 값을 만들 뿐 요청을 보내지 않는다(ADR-110 결정 3, T-MAP-02).
         "transport_http_timeout",
+        # transport client 생성(호출 로그 단일 생성 지점, 공용 운영 콘솔 PR3) — 요청은
+        # ``_transport_get``만 보낸다.
+        "outbound_async_client",
     }
 )
 #: ``RetryBudget``은 재시도 횟수 장부를 만들 뿐 요청을 보내지 않는다(요청은 ``_transport_get``).
@@ -804,13 +807,27 @@ def _is_transport_get(call: ast.AST) -> bool:
 
 
 def _is_transport_client(context: ast.withitem) -> bool:
+    """transport용 client 생성 — ``httpx.AsyncClient(...)`` 또는 호출 로그 단일 생성 지점
+    ``outbound_async_client(target=TRANSPORT_CALL_TARGET, ...)``(공용 운영 콘솔 PR3)."""
     expr = context.context_expr
-    return (
-        isinstance(expr, ast.Call)
-        and isinstance(expr.func, ast.Attribute)
+    if not isinstance(expr, ast.Call):
+        return False
+    if (
+        isinstance(expr.func, ast.Attribute)
         and expr.func.attr == "AsyncClient"
         and isinstance(expr.func.value, ast.Name)
         and expr.func.value.id == "httpx"
+    ):
+        return True
+    return (
+        isinstance(expr.func, ast.Name)
+        and expr.func.id == "outbound_async_client"
+        and any(
+            keyword.arg == "target"
+            and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "TRANSPORT_CALL_TARGET"
+            for keyword in expr.keywords
+        )
     )
 
 

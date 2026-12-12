@@ -53,6 +53,7 @@ from typing import Any, Final, TypeVar
 import httpx
 from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.dto.weather_state import WeatherForecastState
+from kortravelmap.infra.outbound_http import WEATHER_CALL_TARGET, outbound_async_client
 from kortravelmap.infra.valkey_state import (
     GenerationMeta,
     StateItem,
@@ -566,7 +567,8 @@ async def _read_all_pages(
     shared = upstream_retry.active_run_retry_budget()
     budget = shared if shared is not None else upstream_retry.RetryBudget()
     clock = _PageClock(_WEATHER_DEADLINE.get())
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=WEATHER_CALL_TARGET,
         base_url=base_url,
         timeout=weather_http_timeout(settings),
         headers=headers,

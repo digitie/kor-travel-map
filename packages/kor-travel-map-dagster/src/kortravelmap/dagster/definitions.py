@@ -37,6 +37,7 @@ from .mcst_features import MCST_FEATURE_ASSETS
 from .mois_chunked_load import mois_load_continuation_sensor
 from .mois_source_sync import MOIS_SOURCE_SYNC_JOBS, MOIS_SOURCE_SYNC_SCHEDULES
 from .offline_uploads import OFFLINE_UPLOAD_JOBS
+from .ops_telemetry import install_dagster_call_logging
 from .resources import (
     PROVIDER_RECORD_RESOURCE_DEFINITIONS,
     datagokr_file_data_dataset_key_resource,
@@ -199,6 +200,9 @@ def _settings_value_resource(key: str, attr: str) -> ResourceDefinition:
 
     return _resource
 
+
+# 공용 운영 콘솔 호출 로그(§9.4) — production profile에서만 ``ops.ops_call_log`` 싱크를 단다.
+install_dagster_call_logging()
 
 defs = Definitions(
     # 기본 executor는 재시도 대기(``RetryPolicy(delay=...)``)가 있는 job용이다 — 적재 asset·

@@ -14,7 +14,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterat
 from dataclasses import dataclass
 from typing import Any, cast
 
-import httpx
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError
 from kortravelmap.dto.geo_dataset import DatasetRef
@@ -32,6 +31,7 @@ from kortravelmap.infra.file_store import (
     build_s3_object_store,
     create_s3_client,
 )
+from kortravelmap.infra.outbound_http import GEO_CALL_TARGET, outbound_async_client
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_PROVIDER_NAME
 from kortravelmap.providers.knps import (
     KNPS_GEOMETRY_DATASET_KEYS,
@@ -63,6 +63,7 @@ from .feature_operation_tracking import (
 )
 from .mois_chunked_load import MoisLoadPlan, resolve_mois_load_plan
 from .mois_source_sync import ensure_mois_source_db_fresh
+from .ops_telemetry import bind_run_context
 from .provider_fetchers import (
     fetch_datagokr_file_data_records,
     fetch_khoa_beaches,
@@ -1292,7 +1293,8 @@ def reverse_geocoder_resource(_context: InitResourceContext) -> Iterator[Any]:
             "KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_BASE_URL을 설정하라."
         )
 
-    http = httpx.AsyncClient(
+    http = outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=settings.kor_travel_geo_base_url.get_secret_value(),
         timeout=geo_http_timeout(settings),
     )
@@ -1334,7 +1336,8 @@ async def current_geo_dataset_from_settings(
     """
     if settings.kor_travel_geo_base_url is None:
         return await fetch_current_dataset(None, logger=_LOGGER)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=settings.kor_travel_geo_base_url.get_secret_value(),
         timeout=geo_http_timeout(settings),
     ) as http:
@@ -1403,7 +1406,12 @@ def kor_travel_geo_dataset_resource(_context: InitResourceContext) -> GeoDataset
 def kor_travel_map_client_resource(
     _context: InitResourceContext,
 ) -> Iterator[AsyncKorTravelMapClient]:
-    """Dagster ``kor_travel_map_client`` 기본 resource."""
+    """Dagster ``kor_travel_map_client`` 기본 resource.
+
+    초기화 때 run의 ``run_id``·``step_key``를 운영 상관 키 contextvar에 둔다 — 이 run의 아웃바운드
+    호출 로그(``ops.ops_call_log``)와 ``record_ops_log``가 그 값을 단다(공용 운영 콘솔 §9.1·§9.4).
+    """
+    bind_run_context(_context)
     settings = KorTravelMapSettings()
     engine = make_async_engine(
         require_pg_dsn(settings),

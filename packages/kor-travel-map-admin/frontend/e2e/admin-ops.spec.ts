@@ -11,8 +11,8 @@ type PoiCacheTargetRecord = components["schemas"]["PoiCacheTargetRecord"];
 type CategoriesResponse = components["schemas"]["CategoriesResponse"];
 type CategorySummary = components["schemas"]["CategorySummary"];
 type BackupRecord = components["schemas"]["BackupRecord"];
-type SystemLogsResponse = components["schemas"]["SystemLogsResponse"];
-type ApiCallLogsResponse = components["schemas"]["ApiCallLogsResponse"];
+type OpsLogsResponse = components["schemas"]["Envelope_OpsLogList_"];
+type InboundCallsResponse = components["schemas"]["Envelope_InboundRequestList_"];
 
 const MOCK_NOW = "2026-06-08T00:00:00.000Z";
 const OFFLINE_UPLOAD_ID = "11111111-1111-4111-8111-111111111111";
@@ -142,40 +142,43 @@ function categoriesResponse(): CategoriesResponse {
 
 const MOCK_LOG_META = {
   duration_ms: 1,
+  generated_at: "2026-06-08T09:00:00.000+09:00",
   page: { next_cursor: null, page_size: 100, total: 1 },
   request_id: "e2e-ops-logs",
-} satisfies SystemLogsResponse["meta"];
+} satisfies OpsLogsResponse["meta"];
 
-const MOCK_SYSTEM_LOGS: SystemLogsResponse = {
+const MOCK_SYSTEM_LOGS: OpsLogsResponse = {
   data: {
     items: [
       {
-        created_at: MOCK_NOW,
+        app: "map",
+        at: "2026-06-08T09:00:00.000+09:00",
         detail: { checkpoint: "admin-ops" },
-        event: "mock_checkpoint",
-        level: "info",
-        log_id: "55555555-5555-4555-8555-555555555555",
+        event: "mock.checkpoint",
+        level: "INFO",
+        log_id: "l_55555555555545558555555555555555",
+        logger: "e2e",
         message: "mocked system log",
         request_id: "e2e-system-log",
-        source: "e2e",
+        source: "system",
       },
     ],
   },
   meta: MOCK_LOG_META,
 };
 
-const MOCK_API_CALL_LOGS: ApiCallLogsResponse = {
+const MOCK_API_CALL_LOGS: InboundCallsResponse = {
   data: {
     items: [
       {
-        created_at: MOCK_NOW,
+        at: "2026-06-08T09:00:00.000+09:00",
         duration_ms: 1,
         error_code: null,
-        log_id: "66666666-6666-4666-8666-666666666666",
         method: "GET",
-        path: "/v1/ops/system-logs",
         request_id: "e2e-api-call-log",
-        status_code: 200,
+        request_log_id: "r_66666666666646668666666666666666",
+        route: "/v1/ops/logs",
+        status: 200,
       },
     ],
   },
@@ -197,19 +200,19 @@ async function mockCategories(page: Page) {
 }
 
 async function mockOpsLogs(page: Page) {
-  await page.route("**/api/proxy/v1/ops/system-logs**", async (route) => {
+  await page.route("**/api/proxy/v1/ops/logs**", async (route) => {
     const request = route.request();
     const apiPath = bffApiPath(request.url());
-    if (request.method() === "GET" && apiPath === "/v1/ops/system-logs") {
+    if (request.method() === "GET" && apiPath === "/v1/ops/logs") {
       await fulfillJson(route, MOCK_SYSTEM_LOGS);
       return;
     }
     throw new Error(`Unhandled system logs route: ${request.method()} ${apiPath}`);
   });
-  await page.route("**/api/proxy/v1/ops/api-call-logs**", async (route) => {
+  await page.route("**/api/proxy/v1/ops/calls/inbound**", async (route) => {
     const request = route.request();
     const apiPath = bffApiPath(request.url());
-    if (request.method() === "GET" && apiPath === "/v1/ops/api-call-logs") {
+    if (request.method() === "GET" && apiPath === "/v1/ops/calls/inbound") {
       await fulfillJson(route, MOCK_API_CALL_LOGS);
       return;
     }

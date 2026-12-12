@@ -75,26 +75,6 @@ _UNMAPPED_TABLE_COLUMNS: dict[
         ("projection_kind", "text", True),
         ("receipt_status", "text", True),
     },
-    ("ops", "system_log"): {
-        ("system_log_id", "uuid", True),
-        ("level", "text", True),
-        ("source", "text", True),
-        ("event", "text", True),
-        ("message", "text", True),
-        ("detail", "jsonb", True),
-        ("request_id", "text", False),
-        ("created_at", "timestamp with time zone", True),
-    },
-    ("ops", "api_call_log"): {
-        ("api_call_log_id", "uuid", True),
-        ("method", "text", True),
-        ("path", "text", True),
-        ("status_code", "integer", True),
-        ("duration_ms", "integer", True),
-        ("request_id", "text", False),
-        ("error_code", "text", False),
-        ("created_at", "timestamp with time zone", True),
-    },
     ("ops", "public_api_keys"): {
         ("public_api_key_id", "uuid", True),
         ("key_hash", "text", True),
@@ -409,11 +389,6 @@ _UNMAPPED_TABLE_CONSTRAINTS: dict[tuple[str, str], set[tuple[str, str]]] = {
         ("ck_current_price_summary_projection_kind", "c"),
         ("ck_current_price_summary_receipt_status", "c"),
     },
-    ("ops", "system_log"): {
-        ("system_log_pkey", "p"),
-        ("ck_system_log_level", "c"),
-    },
-    ("ops", "api_call_log"): {("api_call_log_pkey", "p")},
     ("ops", "public_api_keys"): {
         ("public_api_keys_pkey", "p"),
         ("public_api_keys_key_hash_key", "u"),
@@ -630,17 +605,6 @@ _UNMAPPED_TABLE_INDEXES: dict[tuple[str, str], set[str]] = {
     ("feature", "current_price_summary"): {
         "pk_current_price_summary",
         "idx_current_price_summary_fact",
-    },
-    ("ops", "system_log"): {
-        "system_log_pkey",
-        "idx_system_log_keyset",
-        "idx_system_log_level",
-        "idx_system_log_source",
-    },
-    ("ops", "api_call_log"): {
-        "api_call_log_pkey",
-        "idx_api_call_log_keyset",
-        "idx_api_call_log_status",
     },
     ("ops", "public_api_keys"): {
         "public_api_keys_pkey",
@@ -1590,8 +1554,6 @@ async def test_alembic_security_table_checks_reject_invalid_rows(
     """인증/운영 제외 table의 핵심 CHECK가 이름만 남은 퇴행을 막는다."""
 
     invalid_inserts = (
-        "INSERT INTO ops.system_log "
-        "(level, source, event, message) VALUES ('invalid', 'test', 'test', 'test')",
         "INSERT INTO ops.public_api_keys (key_hash, key_hint) "
         "VALUES ('not-a-sha256', '123456')",
         "INSERT INTO ops.admin_auth_events (event_type, outcome) "

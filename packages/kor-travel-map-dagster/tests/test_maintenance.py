@@ -131,6 +131,10 @@ class _Client:
         self.finding_purge_calls.append(retention)
         return 11
 
+    async def purge_ops_records(self, purge: Any) -> dict[str, object]:
+        self.ops_purge_calls = getattr(self, "ops_purge_calls", 0) + 1
+        return {"purged": {"ops.ops_log": 3}, "errors": {}}
+
     async def refresh_search_prominence(self) -> SearchProminenceRefreshResult:
         self.prominence_calls = getattr(self, "prominence_calls", 0) + 1
         return SearchProminenceRefreshResult(computed=340_000, changed=12, deleted=3)
@@ -522,6 +526,7 @@ def test_consistency_dedup_refresh_ops_have_retry_policy() -> None:
         retry_by_name["purge_resolved_integrity_findings"]
         == MAINTENANCE_RETRY_POLICY
     )
+    assert retry_by_name["purge_ops_records"] == MAINTENANCE_RETRY_POLICY
     # 판정만 하는 op — 재시도해도 결과가 같다.
     assert retry_by_name["check_dedup_refresh_outcome"] is None
 

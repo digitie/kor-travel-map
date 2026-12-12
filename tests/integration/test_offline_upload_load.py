@@ -1577,7 +1577,7 @@ async def test_router_delete_records_managed_file_audit_for_inactive_dataset(
                 features_routes_enabled=False,
                 admin_routes_enabled=True,
                 ops_routes_enabled=False,
-                api_call_log_enabled=False,
+                ops_telemetry_enabled=False,
                 prometheus_metrics_enabled=False,
                 admin_proxy_secret=None,
                 admin_destructive_enabled=True,

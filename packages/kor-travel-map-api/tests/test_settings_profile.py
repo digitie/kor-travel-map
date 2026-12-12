@@ -467,6 +467,8 @@ def _settings_sharing_one_credential(*slots: str) -> ApiSettings:
         values.setdefault("ops_read_token", OPS_READ_TOKEN)
         values.setdefault("ops_cancel_token", OPS_CANCEL_TOKEN)
         values.setdefault("ops_fixture_token", OPS_FIXTURE_TOKEN)
+    if "ops_cursor_previous_secret" in values:
+        values.setdefault("ops_cursor_previous_kid", "k0")
     if set(_RECONCILIATION_FIELDS) & values.keys():
         for field in _RECONCILIATION_FIELDS:
             values.setdefault(field, hashlib.sha256(field.encode("utf-8")).hexdigest())
@@ -516,7 +518,7 @@ def test_inbound_credential_list_covers_every_credential_setting() -> None:
     }
     listed = {field for _name, field in _CREDENTIAL_SLOTS}
     assert credential_fields == listed
-    assert len(_CREDENTIAL_SLOTS) == 17
+    assert len(_CREDENTIAL_SLOTS) == 21
     scopes = [entry[-1] for entry in (*_INBOUND_RAW_CREDENTIALS, *_INBOUND_DIGEST_CREDENTIALS)]
     assert len(scopes) == len(set(scopes))
     for _name, field, env_name, _scope in _INBOUND_RAW_CREDENTIALS:

@@ -97,8 +97,11 @@ MAP_LIVE_TOPICS: Final[tuple[TopicSpec, ...]] = (
     app_topic("map", "dagster_schedules", durable=True),
 )
 
-#: common 기본 topic 가운데 Map이 아직 생산하지 않는 것(Dagster 브리지 PR2, 로그 PR3)도
-#: 선언해 둔다 —
+#: common 기본 topic(``DEFAULT_TOPICS``)을 모두 선언한다. ``log.tail``(scope ``ops:logs``, filter
+#: ``source``·``min_level``)은 ``ops.ops_log`` 저장과 같은 transaction에서 원장에 난다(PR3 —
+#: API의 ``OpsLogHandler``와 ``infra.ops_log_repo.record_ops_log``). Dagster 브리지 topic은 PR2가
+#: 생산한다.
+#: 아직 생산하지 않는 topic도 선언해 둔다 —
 #: 구독은 받되 이벤트가 오지 않는다. 선언하지 않으면 공용 화면이 ``UNKNOWN_TOPIC``으로 깨진다.
 _ALL_TOPICS: Final[tuple[TopicSpec, ...]] = (*DEFAULT_TOPICS, *MAP_LIVE_TOPICS)
 
@@ -162,10 +165,14 @@ def build_ops_live_hub(settings: ApiSettings) -> LiveHub:
 def ops_live_principal(
     context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
 ) -> Principal:
-    """일반 ops REST 인증 결과를 운영 scope 집합으로 바꾼다(설계 §10.1, 앱 역할 정책)."""
+    """일반 ops REST 인증 결과를 운영 scope 집합으로 바꾼다(설계 §10.1, 앱 역할 정책).
+
+    scope 집합은 ``require_ops_operator``가 정한다 — 관리자 세션은 ``OPS_ADMIN_SCOPES``, 서비스
+    token은 그 token에 결박된 scope 하나(``ops:read``)다.
+    """
     if context.actor == OPS_ACTOR:
-        return Principal(sub=context.actor, scopes=_SERVICE_READ_SCOPES)
-    return Principal(sub=context.actor, scopes=_ADMIN_SCOPES)
+        return Principal(sub=context.actor, scopes=context.scopes & _SERVICE_READ_SCOPES)
+    return Principal(sub=context.actor, scopes=context.scopes or _ADMIN_SCOPES)
 
 
 def _topics_for(principal: Principal, topics: Iterable[TopicSpec]) -> list[str]:
