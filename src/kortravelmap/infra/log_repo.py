@@ -3,7 +3,8 @@
 옛 ``ops.system_log``·``ops.api_call_log`` surface(T-212c)는 공용 운영 콘솔 저장 레코드로 옮겨
 퇴역했다(alembic 477, common ops console §9.2). 쓰기·조회는
 :mod:`kortravelmap.infra.ops_log_repo`가 한다. 이 모듈에 남은 것은 PR2(Dagster 브리지)가 지울
-:func:`record_dagster_run_failure` 하나다 — 그 사이에도 옛 표를 쓰지 않게 ``ops.ops_log``로 옮겨 두었다.
+:func:`record_dagster_run_failure` 하나다 — 그 사이에도 옛 표를 쓰지 않게 ``ops.ops_log``로 옮겨
+두었다.
 """
 
 from __future__ import annotations

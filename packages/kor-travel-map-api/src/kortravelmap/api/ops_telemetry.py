@@ -25,7 +25,9 @@ import hashlib
 import hmac
 import logging
 import secrets
+from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from kortravelcommon.ops.calllog import AsyncCallLogTransport, QueueCallSink
@@ -99,6 +101,44 @@ def derived_secret(settings: ApiSettings, label: bytes) -> bytes | None:
     return hmac.new(secret.get_secret_value().encode("utf-8"), label, hashlib.sha256).digest()
 
 
+def effective_route_template(scope: Mapping[str, Any]) -> str | None:
+    """매칭된 route의 외부 계약 템플릿(``/v1/ops/runs/{run_id}``).
+
+    FastAPI 0.139+는 ``include_router``를 지연 해석해 ``scope["route"].path``에 prefix 없는 상대
+    템플릿(``/ops/logs``)을 두고, prefix가 반영된 템플릿은 ``scope["fastapi"]
+    ["effective_route_context"]``에 둔다(``prometheus.route_template``과 같은 규칙).
+    """
+    fastapi_scope = scope.get("fastapi")
+    if isinstance(fastapi_scope, dict):
+        effective = getattr(fastapi_scope.get("effective_route_context"), "path", None)
+        if isinstance(effective, str) and effective:
+            return effective
+    path = getattr(scope.get("route"), "path", None)
+    if isinstance(path, str) and path:
+        root_path = scope.get("root_path") or ""
+        if root_path and not path.startswith(root_path):
+            return f"{root_path}{path}"
+        return path
+    return None
+
+
+class MapRequestLogMiddleware(RequestLogMiddleware):
+    """common 요청 로그 미들웨어 + FastAPI 지연 include의 prefix 반영 route 템플릿.
+
+    common은 ``scope["route"].path``를 쓰는데 FastAPI 0.139+에서는 그것이 prefix 없는 상대
+    템플릿이다. 기록 직전에 외부 계약 템플릿으로 바꾼 얕은 scope 사본을 넘긴다(common 후속:
+    effective route 지원).
+    """
+
+    def _record(
+        self, scope: dict[str, Any], status: int, bytes_out: int, started: float, wall: float
+    ) -> None:
+        template = effective_route_template(scope)
+        if template is not None:
+            scope = {**scope, "route": SimpleNamespace(path=template)}
+        super()._record(scope, status, bytes_out, started, wall)
+
+
 def _client_key(settings: ApiSettings) -> bytes:
     secret = settings.ops_request_log_client_secret
     if secret is not None:
@@ -124,7 +164,7 @@ class OpsTelemetry:
         if not self.enabled:
             return
         application.add_middleware(
-            RequestLogMiddleware,  # type: ignore[arg-type]
+            MapRequestLogMiddleware,  # type: ignore[arg-type]
             sink=self.request_sink,
             client_key=_client_key(self._settings),
             sample_rate=self._settings.ops_request_log_sample_rate,

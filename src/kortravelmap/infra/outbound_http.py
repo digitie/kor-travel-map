@@ -86,8 +86,14 @@ def wrap_outbound_transport(
 
 
 def _looks_like_identifier(segment: str) -> bool:
-    """자연키·UUID·숫자 id·percent-encoded 값(한글 이름 등)은 operation에 남기지 않는다."""
-    if "%" in segment or segment.isdigit() or _UUID_SEGMENT.match(segment):
+    """자연키·UUID·숫자 id·비ASCII(한글 이름 등, httpx는 path를 디코드해 준다)는 operation에 남기지
+    않는다."""
+    if (
+        "%" in segment
+        or not segment.isascii()
+        or segment.isdigit()
+        or _UUID_SEGMENT.match(segment)
+    ):
         return True
     return len(segment) >= 6 and any(ch.isdigit() for ch in segment)
 

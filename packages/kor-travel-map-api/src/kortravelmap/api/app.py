@@ -385,6 +385,54 @@ def _problem_content(
     }
 
 
+#: common 운영 계약 모델(``kortravelcommon.ops.models``)이 Map 모델과 같은 이름을 쓰면 FastAPI가
+#: 둘을 모듈 경로 이름(``kortravelmap__api__response__PageMeta``)으로 바꾼다 — 그러면 사용자 표면의
+#: ``PageMeta``까지 이름이 바뀌어 user-client 계약이 깨진다. Map 모델은 원래 이름, common 모델은
+#: ``Ops`` 접두로 되돌린다(common 후속: ``PageMeta`` → ``OpsPageMeta`` 개명).
+_MAP_SCHEMA_PREFIX = "kortravelmap__"
+_COMMON_OPS_SCHEMA_PREFIX = "kortravelcommon__ops__models__"
+
+
+def _restore_colliding_schema_names(schema: dict[str, Any]) -> None:
+    components = schema.get("components")
+    schemas = components.get("schemas") if isinstance(components, dict) else None
+    if not isinstance(schemas, dict):
+        return
+    renames: dict[str, str] = {}
+    for name in list(schemas):
+        if name.startswith(_MAP_SCHEMA_PREFIX):
+            renames[name] = name.rsplit("__", 1)[-1]
+        elif name.startswith(_COMMON_OPS_SCHEMA_PREFIX):
+            short = name.rsplit("__", 1)[-1]
+            renames[name] = short if short.startswith("Ops") else f"Ops{short}"
+    if not renames:
+        return
+    targets = list(renames.values())
+    clashes = {t for t in targets if targets.count(t) > 1 or (t in schemas and t not in renames)}
+    if clashes:
+        raise RuntimeError(f"OpenAPI schema 이름 충돌을 되돌릴 수 없다: {sorted(clashes)}")
+    for old, new in renames.items():
+        schemas[new] = schemas.pop(old)
+    ref_map = {
+        f"#/components/schemas/{old}": f"#/components/schemas/{new}"
+        for old, new in renames.items()
+    }
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref in ref_map:
+                node["$ref"] = ref_map[ref]
+            for value in node.values():
+                _walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                _walk(value)
+
+    _walk(schema)
+    components["schemas"] = dict(sorted(schemas.items()))
+
+
 def _augment_problem_responses(schema: dict[str, Any]) -> None:
     """생성된 OpenAPI에 RFC7807 problem+json 에러 응답을 주입한다 (T-452).
 
@@ -942,20 +990,17 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         exc: DomainCommandReplay,
     ) -> JSONResponse:
         body = exc.record.response_body
-        meta = body.get("meta")
-        original_request_id = (
-            meta.get("request_id")
-            if isinstance(meta, Mapping) and isinstance(meta.get("request_id"), str)
-            else body.get("request_id")
-            if isinstance(body.get("request_id"), str)
-            else None
-        )
+        # ``X-Request-ID``는 이 요청(재생 요청)의 ID다 — 공용 요청 ID 미들웨어가 언제나 현재
+        # 요청 값으로 쓴다(설계 §9.1, 로그·요청 기록과 같은 값). 원 요청 ID는 재생한 본문
+        # ``meta.request_id``에 그대로 남는다(본문은 byte 동일).
         headers = {
-            **exc.record.response_headers,
+            **{
+                name: value
+                for name, value in exc.record.response_headers.items()
+                if name.lower() != "x-request-id"
+            },
             "Idempotency-Replayed": "true",
         }
-        if original_request_id:
-            headers["X-Request-ID"] = original_request_id
         response_class = (
             AdminManualFeatureCanonicalJSONResponse
             if exc.record.operation == "admin.feature.create.manual-v1"
@@ -1493,6 +1538,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         if application.openapi_schema is not None:
             return application.openapi_schema
         schema = _default_openapi()
+        _restore_colliding_schema_names(schema)
         _augment_problem_responses(schema)
         _apply_route_security_contract(schema, build_route_policy_matrix(application))
         application.openapi_schema = schema

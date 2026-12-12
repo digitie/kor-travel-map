@@ -10,9 +10,10 @@
 - ``GET /v1/ops/calls/inbound`` — 인바운드 요청 기록(표본).
 - ``GET /v1/ops/calls/{call_id}`` — 호출 한 건(common ``CallRecord``).
 
-응답은 common ``Envelope``(``{data, meta}``, ``meta.request_id``·``duration_ms``·``generated_at``·
-``page``)다. 목록 cursor는 common ``CursorCodec``(S3 서명, ``kid`` 교체)이고 위조·다른 질의 재사용은
-422 ``CURSOR_TAMPERED``다. ``include_total=true``일 때만 전체 건수를 센다.
+응답은 common ``Envelope``(``{data, meta}``,
+``meta.request_id``·``duration_ms``·``generated_at``·``page``)다. 목록 cursor는 common
+``CursorCodec``(S3 서명, ``kid`` 교체)이고 위조·다른 질의 재사용은 422 ``CURSOR_TAMPERED``다.
+``include_total=true``일 때만 전체 건수를 센다.
 
 scope(설계 §10.1): 로그·타임라인·호출 한 건은 ``ops:logs``, 호출 집계·인바운드 목록은 ``ops:read``.
 관리자 세션(BFF)은 둘 다 갖는다. 서비스 token은 token에 결박된 scope 하나뿐이다.

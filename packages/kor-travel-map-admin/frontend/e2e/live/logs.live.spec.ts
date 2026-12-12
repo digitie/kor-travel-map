@@ -28,8 +28,8 @@ async function expectPanel(page: Page, emptyText: string) {
 
 test.describe("운영 로그 live canonical surface", () => {
   test("system/API 목록을 실제 REST 응답으로 렌더한다", async ({ page }) => {
-    const systemResponse = waitForGet(page, "/v1/ops/system-logs");
-    const apiResponse = waitForGet(page, "/v1/ops/api-call-logs");
+    const systemResponse = waitForGet(page, "/v1/ops/logs");
+    const apiResponse = waitForGet(page, "/v1/ops/calls/inbound");
 
     await page.goto("/ops/logs");
 

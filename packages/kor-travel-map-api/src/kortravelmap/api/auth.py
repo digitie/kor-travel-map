@@ -239,6 +239,13 @@ class FeatureReferenceReconciliationServiceContext:
     principal_id: str
 
 
+def _note_actor(request: Request, actor: str) -> None:
+    """요청 로그(common ``RequestLogMiddleware``)의 ``actor`` 열 — 불투명 사용자 id(이메일 아님)."""
+    state = getattr(request, "state", None)
+    if state is not None:
+        state.actor = actor
+
+
 def _settings(request: Request) -> ApiSettings:
     return request.app.state.settings  # type: ignore[no-any-return]
 
@@ -337,7 +344,7 @@ def require_admin_frontend(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"{ADMIN_ACTOR_HEADER} 헤더가 필요합니다.",
         )
-    request.state.actor = actor
+    _note_actor(request, actor)
     return AdminProxyContext(actor=actor)
 
 
@@ -482,7 +489,7 @@ def require_ops_operator(
             admin_proxy_secret,
         )
         if frontend is not None:
-            request.state.actor = frontend.actor
+            _note_actor(request, frontend.actor)
             return OpsOperatorContext(actor=frontend.actor, scopes=OPS_ADMIN_SCOPES)
 
     if token is None or token == "":
@@ -535,7 +542,7 @@ def require_ops_operator(
             "OPS_SCOPE_FORBIDDEN",
             "token에 결박된 scope, method와 exact path가 일치하지 않습니다.",
         )
-    request.state.actor = OPS_ACTOR
+    _note_actor(request, OPS_ACTOR)
     return OpsOperatorContext(actor=OPS_ACTOR, scopes=frozenset({scope}))
 
 

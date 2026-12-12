@@ -80,7 +80,7 @@ def test_slow_request_line_without_metrics_has_route_template_and_db_totals(
 
     response = client.get(
         "/v1/features/__timing_probe/secret-item?lat=37.5665&lon=126.978&key=abc",
-        headers={"X-Request-ID": "probe-req-1", "X-API-Key": "should-not-appear"},
+        headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d00a1", "X-API-Key": "should-not-appear"},
     )
 
     assert response.status_code == 200
@@ -92,7 +92,7 @@ def test_slow_request_line_without_metrics_has_route_template_and_db_totals(
     assert "method=GET" in line
     assert "status=200" in line
     assert "db_statements=2" in line
-    assert "request_id=probe-req-1" in line
+    assert "request_id=0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d00a1" in line
     duration_ms = int(line.split("duration_ms=")[1].split()[0])
     db_ms = int(line.split("db_ms=")[1].split()[0])
     assert duration_ms >= 10

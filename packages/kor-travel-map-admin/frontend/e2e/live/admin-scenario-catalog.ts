@@ -268,8 +268,8 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
     route: "/ops/logs",
     readyHeading: "운영 로그",
     readApis: [
-      "/v1/ops/system-logs",
-      "/v1/ops/api-call-logs",
+      "/v1/ops/logs",
+      "/v1/ops/calls/inbound",
     ],
     writeApis: [],
     reflectedSurfaces: ["/ops/pipeline", "/admin/settings"],
@@ -540,8 +540,8 @@ export function buildAdminLiveScenarioCatalog(): AdminLiveScenario[] {
           addScenario(scenarios, {
             apiExpectation:
               tab === "api"
-                ? "/v1/ops/api-call-logs"
-                : "/v1/ops/system-logs",
+                ? "/v1/ops/calls/inbound"
+                : "/v1/ops/logs",
             idParts: ["logs", tab, term, String(size), level],
             mode: "catalog",
             reflectedSurface: "/ops/pipeline",

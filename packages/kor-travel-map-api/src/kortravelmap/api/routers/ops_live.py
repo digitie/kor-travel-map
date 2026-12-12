@@ -94,8 +94,9 @@ MAP_LIVE_TOPICS: Final[tuple[TopicSpec, ...]] = (
 )
 
 #: common 기본 topic(``DEFAULT_TOPICS``)을 모두 선언한다. ``log.tail``(scope ``ops:logs``, filter
-#: ``source``·``min_level``)은 ``ops.ops_log`` 저장과 같은 transaction에서 원장에 난다(PR3 — API의
-#: ``OpsLogHandler``와 ``infra.ops_log_repo.record_ops_log``). Dagster 브리지 topic은 PR2가 생산한다.
+#: ``source``·``min_level``)은 ``ops.ops_log`` 저장과 같은 transaction에서 원장에 난다(PR3 —
+#: API의 ``OpsLogHandler``와 ``infra.ops_log_repo.record_ops_log``). Dagster 브리지 topic은 PR2가
+#: 생산한다.
 #: 아직 생산하지 않는 topic도 선언해 둔다 —
 #: 구독은 받되 이벤트가 오지 않는다. 선언하지 않으면 공용 화면이 ``UNKNOWN_TOPIC``으로 깨진다.
 _ALL_TOPICS: Final[tuple[TopicSpec, ...]] = (*DEFAULT_TOPICS, *MAP_LIVE_TOPICS)
