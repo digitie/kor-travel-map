@@ -398,6 +398,124 @@ export const __testing = {
   topicsFromDependency,
 };
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function liveStatus(input: {
+  browserSupportsWebSocket: boolean;
+  loggedOut: boolean;
+  disabled: boolean;
+  state: OpsLiveState;
+}): { state: OpsLiveConnectionState; mode: OpsLiveMode } {
+  let state: OpsLiveConnectionState;
+  if (!input.browserSupportsWebSocket) state = "unavailable";
+  else if (input.loggedOut) state = "unauthorized";
+  else if (input.disabled) state = "disabled";
+  else state = connectionState(input.state);
+  const mode: OpsLiveMode = MODE_BY_STATE[state];
+  return { state, mode };
+}
+
+const MODE_BY_STATE: Record<OpsLiveConnectionState, OpsLiveMode> = {
+  disabled: "disabled",
+  unauthorized: "disabled",
+  live: "live",
+  polling: "polling",
+  unavailable: "polling",
+  connecting: "standby",
+  reconnecting: "standby",
+};
+
+type LiveErrorSink = {
+  setLastError: (message: string | null) => void;
+  setLoggedOut: (value: boolean) => void;
+};
+
+/** 1·2: cursor를 읽고(구독 since) 그 **뒤** 화면 query를 다시 읽는다. */
+function useLiveCursor(
+  enabled: boolean,
+  invalidateAll: () => void,
+  sink: LiveErrorSink,
+): LiveCursor | null {
+  const [cursor, setCursor] = useState<LiveCursor | null>(null);
+  const { setLastError, setLoggedOut } = sink;
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const next = await fetchLiveCursor();
+        if (cancelled) return;
+        setCursor(next);
+        setLastError(null);
+        invalidateAll();
+      } catch (error) {
+        if (cancelled) return;
+        if (error instanceof OpsLiveAuthError) setLoggedOut(true);
+        setLastError(errorText(error));
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, invalidateAll, setLastError, setLoggedOut]);
+  // 꺼진 동안의 옛 cursor는 쓰지 않는다 — 다시 켜지면 위 effect가 새 cursor를 읽는다.
+  return enabled ? cursor : null;
+}
+
+function useLiveHandlers(
+  planned: readonly PlannedSubscription[],
+  queryClient: QueryClient,
+  adapterRef: { current: OpsLiveInvalidationAdapter | undefined },
+  sink: LiveErrorSink,
+) {
+  const { setLastError, setLoggedOut } = sink;
+  const logicalByName = useMemo(
+    () => new Map(planned.map((sub) => [sub.name, sub.logical] as const)),
+    [planned],
+  );
+  const invalidateByName = useCallback(
+    (name: string) => {
+      const logical = logicalByName.get(name);
+      if (logical) invalidateLiveTopic(queryClient, logical, adapterRef.current);
+    },
+    [logicalByName, queryClient, adapterRef],
+  );
+  const onReset = useCallback(
+    (name: string, reason: string, resume: OpsLiveResume) => {
+      if (reason.startsWith("error:")) {
+        // 서버가 구독을 거절했다(권한·필터) — 그대로 다시 부르면 같은 거절이 반복된다.
+        setLastError(`ops live 구독 거절: ${reason.slice("error:".length)}`);
+        return;
+      }
+      // 4: 새 cursor로 잇고 그 뒤 스냅샷을 다시 읽는다.
+      const resumeFromCursor = async () => {
+        try {
+          const next = await fetchLiveCursor();
+          resume(next.since, next.ledgerId);
+          invalidateByName(name);
+        } catch (error) {
+          setLastError(errorText(error));
+        }
+      };
+      void resumeFromCursor();
+    },
+    [invalidateByName, setLastError],
+  );
+  const getTicket = useCallback(async () => {
+    try {
+      return await fetchOpsLiveTicket();
+    } catch (error) {
+      if (error instanceof OpsLiveAuthError) setLoggedOut(true);
+      setLastError(errorText(error));
+      throw error;
+    }
+  }, [setLastError, setLoggedOut]);
+  return { onEvent: invalidateByName, onReset, getTicket };
+}
+
 export function useOpsLiveInvalidation({
   topics,
   enabled = true,
@@ -413,11 +531,11 @@ export function useOpsLiveInvalidation({
   const stableTopics = useMemo(() => topicsFromDependency(topicDependency), [topicDependency]);
   const planned = useMemo(() => planSubscriptions(stableTopics), [stableTopics]);
   const adapterRef = useRef(invalidationAdapter);
-  const [cursor, setCursor] = useState<LiveCursor | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [loggedOut, setLoggedOut] = useState(false);
-  const effectiveEnabled =
-    enabled && !OPS_LIVE_DISABLED && !loggedOut && planned.length > 0 && browserSupportsWebSocket;
+  const sink = useMemo(() => ({ setLastError, setLoggedOut }), []);
+  const disabled = !enabled || OPS_LIVE_DISABLED || planned.length === 0;
+  const effectiveEnabled = !disabled && !loggedOut && browserSupportsWebSocket;
 
   useEffect(() => {
     adapterRef.current = invalidationAdapter;
@@ -435,111 +553,27 @@ export function useOpsLiveInvalidation({
   const invalidateAll = useCallback(() => {
     for (const topic of stableTopics) invalidateLiveTopic(queryClient, topic, adapterRef.current);
   }, [queryClient, stableTopics]);
-
-  // 1·2: cursor를 읽고(구독 since) 그 **뒤** 화면 query를 다시 읽는다.
-  useEffect(() => {
-    if (!effectiveEnabled) return undefined;
-    let cancelled = false;
-    void fetchLiveCursor().then(
-      (next) => {
-        if (cancelled) return;
-        setCursor(next);
-        setLastError(null);
-        invalidateAll();
-      },
-      (error: unknown) => {
-        if (cancelled) return;
-        if (error instanceof OpsLiveAuthError) setLoggedOut(true);
-        setLastError(error instanceof Error ? error.message : String(error));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [effectiveEnabled, invalidateAll]);
-
-  // 꺼진 동안의 옛 cursor는 쓰지 않는다 — 다시 켜지면 위 effect가 새 cursor를 읽는다.
-  const activeCursor = effectiveEnabled ? cursor : null;
+  const cursor = useLiveCursor(effectiveEnabled, invalidateAll, sink);
   const subs = useMemo<OpsLiveSubscription[]>(
     () =>
       planned.map((sub) => ({
         name: sub.name,
         topic: sub.topic,
         filter: sub.filter ?? null,
-        since: activeCursor?.since ?? null,
-        ledgerId: activeCursor?.ledgerId ?? null,
+        since: cursor?.since ?? null,
+        ledgerId: cursor?.ledgerId ?? null,
         durable: true,
       })),
-    [planned, activeCursor],
+    [planned, cursor],
   );
-  const logicalByName = useMemo(
-    () => new Map(planned.map((sub) => [sub.name, sub.logical] as const)),
-    [planned],
-  );
-
-  const onEvent = useCallback(
-    (name: string) => {
-      const logical = logicalByName.get(name);
-      if (logical) invalidateLiveTopic(queryClient, logical, adapterRef.current);
-    },
-    [logicalByName, queryClient],
-  );
-
-  const onReset = useCallback(
-    (name: string, reason: string, resume: OpsLiveResume) => {
-      if (reason.startsWith("error:")) {
-        // 서버가 구독을 거절했다(권한·필터) — 그대로 다시 부르면 같은 거절이 반복된다.
-        setLastError(`ops live 구독 거절: ${reason.slice("error:".length)}`);
-        return;
-      }
-      // 4: 새 cursor로 잇고 그 뒤 스냅샷을 다시 읽는다.
-      void fetchLiveCursor().then(
-        (next) => {
-          resume(next.since, next.ledgerId);
-          const logical = logicalByName.get(name);
-          if (logical) invalidateLiveTopic(queryClient, logical, adapterRef.current);
-        },
-        (error: unknown) => setLastError(error instanceof Error ? error.message : String(error)),
-      );
-    },
-    [logicalByName, queryClient],
-  );
-
-  const getTicket = useCallback(async () => {
-    try {
-      return await fetchOpsLiveTicket();
-    } catch (error) {
-      if (error instanceof OpsLiveAuthError) setLoggedOut(true);
-      setLastError(error instanceof Error ? error.message : String(error));
-      throw error;
-    }
-  }, []);
-
+  const handlers = useLiveHandlers(planned, queryClient, adapterRef, sink);
   const live = useOpsLive({
     url: useMemo(() => buildOpsLiveUrl(), []),
-    getTicket,
+    ...handlers,
     subs,
-    onEvent,
-    onReset,
     poll: pollOpsLive,
     enabled: effectiveEnabled,
   });
-
-  const effectiveState: OpsLiveConnectionState = !browserSupportsWebSocket
-    ? "unavailable"
-    : loggedOut
-      ? "unauthorized"
-      : !enabled || OPS_LIVE_DISABLED || planned.length === 0
-        ? "disabled"
-        : connectionState(live.state);
-  const mode: OpsLiveMode =
-    effectiveState === "disabled" || effectiveState === "unauthorized"
-      ? "disabled"
-      : effectiveState === "live"
-        ? "live"
-        : effectiveState === "polling" || effectiveState === "unavailable"
-          ? "polling"
-          : "standby";
-
-  return { state: effectiveState, mode, lastError, topics: stableTopics, lastEventAt: live.lastEventAt };
+  const status = liveStatus({ browserSupportsWebSocket, loggedOut, disabled, state: live.state });
+  return { ...status, lastError, topics: stableTopics, lastEventAt: live.lastEventAt };
 }
