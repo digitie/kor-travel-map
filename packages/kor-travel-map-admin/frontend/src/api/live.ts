@@ -758,14 +758,23 @@ export function useMapLogLive(
       throw error;
     }
   };
+  const poll = async (subscriptions: string) => {
+    try {
+      return await pollOpsLive(subscriptions);
+    } catch (error) {
+      if (error instanceof OpsLiveAuthError) setLoggedOut(true);
+      throw error;
+    }
+  };
   const common = {
     ...options,
     enabled: options.enabled && !OPS_LIVE_DISABLED && !loggedOut,
-    poll: pollOpsLive,
+    poll,
   };
-  return useOpsLive(
+  const live = useOpsLive(
     pollingOnly || (typeof window !== "undefined" && !("WebSocket" in window))
       ? { ...common, transport: "polling" }
       : { ...common, url: buildOpsLiveUrl(), getTicket },
   );
+  return loggedOut ? { ...live, state: "unauthorized" as const } : live;
 }

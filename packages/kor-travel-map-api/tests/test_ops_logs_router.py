@@ -65,7 +65,9 @@ def _settings(**overrides: Any) -> ApiSettings:
 
 
 class _FakeSession:
-    pass
+    async def connection(self, *, execution_options: dict[str, str]) -> object:
+        assert execution_options == {"isolation_level": "REPEATABLE READ"}
+        return self
 
 
 def _client(settings: ApiSettings | None = None) -> TestClient:
@@ -139,14 +141,34 @@ def _call_row(target: str = "kor-travel-geo", **over: Any) -> OpsCallRow:
 
 
 def _patch_logs(
-    monkeypatch: pytest.MonkeyPatch, rows: list[OpsLogRow], has_more: bool
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[OpsLogRow],
+    has_more: bool,
+    *,
+    assert_live_order: bool = False,
 ) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
+    phases: list[str] = []
+
+    async def _watermark(_conn: object, schema: str) -> tuple[int, str]:
+        assert schema == "ops"
+        phases.append("watermark")
+        return 3, "3da03a0b-5aae-4575-a040-07fdc3bcf028"
+
+    async def _cursor(_conn: object, schema: str) -> str:
+        assert schema == "ops"
+        phases.append("cursor")
+        return "7"
+
     async def _list(_session: object, **kwargs: Any) -> tuple[list[OpsLogRow], bool]:
+        if assert_live_order:
+            assert phases[-2:] == ["watermark", "cursor"]
         calls.append(kwargs)
         return rows, has_more
 
+    monkeypatch.setattr(router_mod, "read_watermark", _watermark)
+    monkeypatch.setattr(router_mod, "read_live_cursor", _cursor)
     monkeypatch.setattr(router_mod, "list_ops_logs", _list)
     return calls
 
@@ -170,7 +192,7 @@ def test_routes_are_mounted_and_old_paths_are_deprecated_aliases() -> None:
 def test_logs_request_id_is_a_server_side_filter_and_q_is_passed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _patch_logs(monkeypatch, [_log_row()], has_more=False)
+    calls = _patch_logs(monkeypatch, [_log_row()], has_more=False, assert_live_order=True)
     response = _client().get(
         "/v1/ops/logs",
         params={"request_id": _RID, "q": "fetch_failed", "min_level": "WARNING"},
@@ -190,6 +212,8 @@ def test_logs_request_id_is_a_server_side_filter_and_q_is_passed(
     assert body["meta"]["request_id"] == response.headers["x-request-id"]
     assert body["meta"]["page"] == {"page_size": 50, "next_cursor": None, "total": None}
     assert body["meta"]["generated_at"].endswith("+09:00")
+    assert body["meta"]["live_cursor"] == "7"
+    assert body["meta"]["ledger_id"] == "3da03a0b-5aae-4575-a040-07fdc3bcf028"
 
 
 @pytest.mark.unit

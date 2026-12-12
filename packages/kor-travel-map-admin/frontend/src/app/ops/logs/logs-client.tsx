@@ -18,6 +18,7 @@ import {
   type OpsLiveResume,
   type OpsOutboundCallsData,
 } from "@kor-travel/ui/ops";
+import { RefreshCwIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useRef, useState } from "react";
 
@@ -25,6 +26,8 @@ import { getJson, pathWithQuery } from "@/api/client";
 import { useMapLogLive } from "@/api/live";
 import { AdminShell } from "@/components/admin-shell";
 import { FilterBar, FilterField } from "@/components/filter-bar";
+import { ShellActionLabel } from "@/components/shell-action-label";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -58,6 +61,7 @@ export function LogsClient({
   const [feed] = useState(createOpsLogTailFeed);
   const [logCursor, setLogCursor] = useState<OpsLogSnapshot & { requestId: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [listRefresh, setListRefresh] = useState(0);
   const [liveError, setLiveError] = useState<string | null>(null);
   function restart() {
     setLiveError(null);
@@ -81,8 +85,8 @@ export function LogsClient({
     min_level: isOpsLogLevel(normalizedLevel) ? normalizedLevel : undefined,
   });
   const live = useMapLogLive({
-    enabled: tab === "system" && !liveError && Boolean(logCursor?.liveCursor && logCursor.requestId === logRequestId),
-    subs: logCursor?.liveCursor && logCursor.requestId === logRequestId
+    enabled: tab === "system" && !liveError && Boolean(logCursor?.liveCursor && logCursor.filters.source === "system" && logCursor.requestId === logRequestId),
+    subs: logCursor?.liveCursor && logCursor.filters.source === "system" && logCursor.requestId === logRequestId
       ? [{
           name: logSubscriptionName(logCursor.filters),
           topic: "log.tail",
@@ -136,7 +140,16 @@ export function LogsClient({
   );
 
   return (
-    <AdminShell title="운영 로그">
+    <AdminShell
+      title="운영 로그"
+      description="시스템 로그와 API 호출 로그를 조회합니다."
+      actions={
+        <Button type="button" variant="outline" onClick={() => setListRefresh((key) => key + 1)}>
+          <RefreshCwIcon data-icon="inline-start" />
+          <ShellActionLabel>새로고침</ShellActionLabel>
+        </Button>
+      }
+    >
       <RequestExplorer className="mb-4" onOpen={(id) => router.push(requestHref(id))} />
       <Tabs value={tab} onValueChange={(value) => {
         setTab(value);
@@ -161,8 +174,9 @@ export function LogsClient({
             filters={filters}
             onFiltersChange={setFilters}
             fetchPage={fetchLogs}
-            live={feed}
-            liveState={liveError ? "offline" : live.state}
+            live={filters.source === "system" ? feed : undefined}
+            liveState={filters.source === "system" ? (liveError ? "offline" : live.state) : undefined}
+            refreshKey={listRefresh}
             lastEventAt={live.lastEventAt}
             requestHref={requestHref}
             onSnapshot={(snapshot) => {
@@ -190,6 +204,7 @@ export function LogsClient({
           <CallExplorer
             key={JSON.stringify([inboundMethod, inboundRoute, inboundStatus])}
             defaultTab="inbound"
+            refreshKey={listRefresh}
             fetchInbound={fetchInbound}
             fetchOutbound={fetchOutbound}
             requestHref={requestHref}

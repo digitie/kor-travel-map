@@ -777,6 +777,66 @@ test.describe("admin/ops pages", () => {
     await expect(page.getByText("mocked timeline log")).toBeVisible();
   });
 
+  test("시스템 로그가 원장 재설정 뒤 첫 쪽의 cursor로 폴링을 재개한다", async ({ page }) => {
+    const ledger = "3da03a0b-5aae-4575-a040-07fdc3bcf028";
+    const subscribed: string[] = [];
+    let resetDelivered = false;
+    let olderPages = 0;
+    let releaseReset = () => {};
+    const canReset = new Promise<void>((resolve) => { releaseReset = resolve; });
+    await page.route("**/api/ops/live-ticket", (route) =>
+      fulfillJson(route, { live_disabled: true }),
+    );
+    await page.route("**/api/proxy/v1/ops/logs**", async (route) => {
+      if (new URL(route.request().url()).searchParams.has("cursor")) {
+        olderPages += 1;
+        await fulfillJson(route, { ...MOCK_SYSTEM_LOGS, meta: MOCK_LOG_META });
+        return;
+      }
+      await fulfillJson(route, {
+        ...MOCK_SYSTEM_LOGS,
+        meta: {
+          ...MOCK_LOG_META,
+          ledger_id: ledger,
+          live_cursor: resetDelivered ? "9" : "7",
+          page: { ...MOCK_LOG_META.page, next_cursor: "next" },
+        },
+      });
+    });
+    await page.route("**/api/proxy/v1/ops/live/events**", async (route) => {
+      const param = new URL(route.request().url()).searchParams.get("subs") ?? "";
+      const [sub] = JSON.parse(Buffer.from(param, "base64url").toString("utf8")) as
+        { sub_id: string; topic: string; since: string }[];
+      expect(sub?.topic).toBe("log.tail");
+      subscribed.push(sub!.since);
+      const reset = sub?.since === "7" && !resetDelivered;
+      if (reset) {
+        await canReset;
+        resetDelivered = true;
+      }
+      await fulfillJson(route, {
+        data: {
+          ledger_id: ledger,
+          events: [],
+          resets: reset ? [{ sub_id: sub!.sub_id, reason: "window_exceeded" }] : [],
+          delivered_through: {},
+        },
+      });
+    });
+
+    try {
+      await page.goto("/ops/logs");
+      await expect.poll(() => subscribed).toContain("7");
+      await page.getByRole("button", { name: "다음", exact: true }).click();
+      await expect.poll(() => olderPages).toBe(1);
+      releaseReset();
+      await expect.poll(() => subscribed).toContain("9");
+      await expect(page.getByRole("button", { name: "처음", exact: true })).toBeDisabled();
+    } finally {
+      releaseReset();
+    }
+  });
+
   test("/v1/admin/features/dedup-reviews", async ({ page }) => {
     await page.goto("/admin/features/dedup-reviews");
 
