@@ -80,3 +80,29 @@ trigger는 표식만 남기므로, PUT/DELETE는 receipt를 읽기 전에 `SET C
 IMMEDIATE`로 자기 표식을 먼저 적용하고 읽은 뒤 `DEFERRED`로 되돌린다(`get_dataset_projection_revision`). 적용한
 topic 행을 그 transaction이 commit까지 쥐므로 "`live_revision >= receipt`이면 그 mutation이 commit돼 보인다"는
 결정은 그대로다. 값은 statement당이 아니라 topic을 바꾼 commit당 1씩 오른다 — receipt 비교는 크기 비교라 영향이 없다.
+
+## 개정 (2026-12-12, alembic 475 — 운영 원장 seq receipt)
+
+458 topic revision이 공용 운영 콘솔의 이벤트 원장(`ops.ops_event`, `docs/architecture/data-model.md` §9.12)으로
+대체되면서 receipt도 원장 `seq`로 옮겼다. 위 2026-11-24 개정의 `SET CONSTRAINTS … IMMEDIATE`는 원장에서 쓸 수 없다
+— 원장 반영은 두 번 미루는 deferred trigger라 transaction의 **마지막 잠금**이어야 하고(교착 방지, common 설계
+§5.7), 그 trigger를 즉시화하면 원장 잠금을 transaction 중간에 잡는다.
+
+- **생산**: PUT/DELETE 처리기가 mutation과 **같은 transaction**에서
+  `ops.emit_event('x.map.poi_cache_target', key=<target_id>, kind='upserted'|'deleted',
+  data={target_id, lock_version, deleted}, dedupe_key='poi-target:<target_id>:<lock_version>')`를 부른다
+  (`poi_cache_target_repo.emit_poi_cache_target_live_event`). 모든 UPDATE가 `lock_version`을 올리므로 dedupe_key는
+  쓰기 하나를 가리킨다.
+- **receipt**: commit **뒤** 같은 세션에서 그 dedupe_key의 `seq`와 원장 `ledger_id`를 읽어
+  `meta.live_seq`(10진 문자열)·`meta.ledger_id`로 돌려준다(`read_poi_cache_target_live_receipt`). 원장 반영은
+  commit과 원자적이라 commit이 끝나면 그 행은 반드시 있다(삭제 하한 1시간). `meta.dataset_projection_revision`은
+  지웠다(PinVi는 쓰지 않는다).
+- **인과**: 원장 seq 순서 = commit 순서이므로 `seq ≥ live_seq`를 받은 수신자는 그 mutation을 이미 본다. 종전보다
+  강하다 — "그 topic의 어떤 증가 ≥ receipt"가 아니라 **그 쓰기 자체의 이벤트**(같은 seq·key)를 받는다.
+- **C7 live e2e**(`e2e/live/poi-cache-targets-write.live.spec.ts`): mutation 전에 연 socket으로
+  `x.map.poi_cache_target`을 capabilities `live_cursor`부터 구독하고, 각 PUT/DELETE의 `live_seq`와 **같은 seq**의
+  event를 그 socket에서 받는지 단언한다.
+- 잠금 비용: receipt 작성자도 다른 이벤트 writer처럼 commit 직전 원장 잠금만 짧게 잡는다(보유 p99 6.5 ms, 개발
+  장비 실측 — `docs/reports/ops-ledger-lock-measurement-2026-12-12.md`). 458 때처럼 topic 행을 API transaction 끝까지
+  쥐지 않는다.
+

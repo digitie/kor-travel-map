@@ -1936,31 +1936,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/ops/capabilities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 운영 콘솔 capabilities(구독 가능한 topic과 현재 live_cursor)
-         * @description 공용 계약 ``GET {ops}/capabilities``(설계 §13.1-3).
-         *
-         *     ``meta.live_cursor``·``meta.ledger_id``는 같은 DB snapshot에서 읽는다. 무효화로만
-         *     쓰는 화면은 이 cursor로 구독을 연 **뒤** 스냅샷 query를 다시 읽는다 — cursor가
-         *     스냅샷보다 앞서므로 그
-         *     사이 변화는 이벤트로 온다(설계 §5.6 "cursor를 먼저 읽는다").
-         */
-        get: operations["ops_capabilities_v1_ops_capabilities_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/ops/consistency/issues": {
         parameters: {
             query?: never;
@@ -2247,23 +2222,6 @@ export interface paths {
          * @description DB 연결 + PostGIS 확장 readiness를 점검한다. liveness용 public ``/health``(DB-free 정적 200)와 달리 실제 DB를 친다. 한 컴포넌트라도 error면 전체 ``status=degraded`` + HTTP 503(모니터링이 body로 컴포넌트별 상태를 읽음).
          */
         get: operations["get_ops_health_deep_v1_ops_health_deep_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/ops/live/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Ops Live Events */
-        get: operations["ops_live_events_v1_ops_live_events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7254,21 +7212,6 @@ export interface components {
              */
             updated_at: string;
         };
-        /** Capabilities */
-        Capabilities: {
-            /** Actions */
-            actions: string[];
-            /** Capabilities */
-            capabilities: string[];
-            /**
-             * Ops Contract
-             * @default 1
-             * @constant
-             */
-            ops_contract: 1;
-            /** Topics */
-            topics: string[];
-        };
         /**
          * CategoriesData
          * @description ``GET /categories`` data payload.
@@ -9467,16 +9410,6 @@ export interface components {
             data: components["schemas"]["ActionOutcome"];
             meta: components["schemas"]["OpsMeta"];
         };
-        /** Envelope[Capabilities] */
-        Envelope_Capabilities_: {
-            data: components["schemas"]["Capabilities"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[LivePollData] */
-        Envelope_LivePollData_: {
-            data: components["schemas"]["LivePollData"];
-            meta: components["schemas"]["OpsMeta"];
-        };
         /** Envelope[OpsActionRecord] */
         Envelope_OpsActionRecord_: {
             data: components["schemas"]["OpsActionRecord"];
@@ -11399,67 +11332,6 @@ export interface components {
             lat: number;
             /** Lon */
             lon: number;
-        };
-        /**
-         * LiveEvent
-         * @description 이벤트 envelope. 휘발 topic은 `seq`가 null.
-         */
-        LiveEvent: {
-            /** Data */
-            data: {
-                [key: string]: unknown;
-            };
-            /** Data Ref */
-            data_ref?: string | null;
-            /** Key */
-            key: string;
-            /** Kind */
-            kind: string;
-            /** Seq */
-            seq: string | null;
-            /** Sub Ids */
-            sub_ids: string[];
-            /** Topic */
-            topic: string;
-            /** Ts */
-            ts: string;
-            /**
-             * Type
-             * @default event
-             * @constant
-             */
-            type: "event";
-            /**
-             * V
-             * @default 1
-             */
-            v: number;
-        };
-        /**
-         * LivePollData
-         * @description `GET {ops}/live/events` 응답 `data`(§5.10).
-         */
-        LivePollData: {
-            /** Delivered Through */
-            delivered_through: {
-                [key: string]: string;
-            };
-            /** Events */
-            events: components["schemas"]["LiveEvent"][];
-            /** Ledger Id */
-            ledger_id: string;
-            /** Resets */
-            resets: components["schemas"]["LiveResetItem"][];
-        };
-        /** LiveResetItem */
-        LiveResetItem: {
-            /**
-             * Reason
-             * @enum {string}
-             */
-            reason: "window_exceeded" | "backpressure";
-            /** Sub Id */
-            sub_id: string;
         };
         /** ManagedFileDetail */
         ManagedFileDetail: {
@@ -24008,47 +23880,6 @@ export interface operations {
             };
         };
     };
-    ops_capabilities_v1_ops_capabilities_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
-                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_Capabilities_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-        };
-    };
     list_integrity_issues_v1_ops_consistency_issues_get: {
         parameters: {
             query?: {
@@ -24999,59 +24830,6 @@ export interface operations {
                 };
             };
             /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-        };
-    };
-    ops_live_events_v1_ops_live_events_get: {
-        parameters: {
-            query?: {
-                subs?: string | null;
-                max_events?: string;
-            };
-            header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
-                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_LivePollData_"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;

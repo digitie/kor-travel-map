@@ -438,6 +438,10 @@ services:
       KOR_TRAVEL_MAP_API_DAGSTER_URL: ${KOR_TRAVEL_MAP_DOCKER_API_DAGSTER_URL:-http://dagster:${KOR_TRAVEL_MAP_DAGSTER_PORT:-12702}}
       KOR_TRAVEL_MAP_API_DAGSTER_ALLOWED_HOSTS: '${KOR_TRAVEL_MAP_DOCKER_API_DAGSTER_ALLOWED_HOSTS:-["dagster","127.0.0.1","localhost","::1"]}'
       KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET: ${KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET:?KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET is required}
+      # 공용 운영 실시간 채널(WS /v1/ops/live) — admin BFF와 같은 ticket 비밀(32자 이상). 비면 WS는 전부
+      # 4401로 닫힌다(fail-closed). Origin 허용 목록(KOR_TRAVEL_MAP_API_OPS_LIVE_ALLOWED_ORIGINS)은
+      # package .env(env_file)에 둔다.
+      KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET: ${KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET:-}
       # ADR-066 T-VN-01 — production은 features surface에서 service token을
       # 필수화한다(앞뒤 공백 없는 32자 이상, admin secret·ops token들과 달라야
       # 함 — entrypoint가 거부). admin secret과 같은 패턴으로 host env 누락 시
@@ -569,6 +573,8 @@ services:
       KOR_TRAVEL_GEO_API_KEY: ${KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY:-}
       KOR_TRAVEL_MAP_API_INTERNAL_URL: ${KOR_TRAVEL_MAP_DOCKER_API_INTERNAL_URL:-http://api:${KOR_TRAVEL_MAP_API_PORT:-12701}}
       KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET: ${KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET:?KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET is required}
+      # 운영 WS ticket(kt1.) 발급 비밀 — API와 같은 값. server runtime에만 둔다(browser bundle 아님).
+      KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET: ${KOR_TRAVEL_MAP_OPS_LIVE_TICKET_SECRET:-}
       # T-VN-M01: 생성 전용 raw token은 Next.js server runtime에만 둔다.
       # NEXT_PUBLIC/build arg가 아니므로 browser bundle과 image fingerprint에는 없다.
       KOR_TRAVEL_MAP_ADMIN_FEATURE_CREATE_TOKEN: ${KOR_TRAVEL_MAP_ADMIN_FEATURE_CREATE_TOKEN:?KOR_TRAVEL_MAP_ADMIN_FEATURE_CREATE_TOKEN is required}

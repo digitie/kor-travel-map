@@ -23,7 +23,8 @@ function hookContext() {
         JSON.stringify({
           data: { nearby_url: null },
           meta: {
-            dataset_projection_revision: 41,
+            live_seq: "41",
+            ledger_id: "e2e-ledger",
             duration_ms: 1,
             request_id: "test",
           },

@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "01d50e6145baf93ab3c8cb05481e8ce21d5e338b0e863fadd5b40bcd20b4685f"
+      "sha256": "f5f5ac46a3420b31afff72f416aeeac6d821b63415eae19c072342f7f451184b"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -326,6 +326,11 @@
       "date": "2026-12-05",
       "task": "T-TRANSPORT-REF-FUEL 주유소 place transport_ref",
       "change": "baseline sha256 재고정(user·admin, service 불변). 공개 `GET /v1/features/{feature_id}`의 `transport_ref` 판별 union에 `FuelStationTransportRef{kind=fuel_station, natural_key, state_feature_id}`를 더했다(additive — 모르는 `kind`는 무시하는 기존 규칙). 주유소 place(06020000)에만 있고, `natural_key`는 오피넷 uni_id, `state_feature_id`는 Map 주유소 상태 상세(`/v1/service/transport/fuel-stations/{id}`)의 id다 — 검색·지도에서 연 주유소(PG UUID)에서 지오 검색 없이 현재가·편의시설 상세로 간다(2026-12-05 소유자: 주유소는 PG place로 남는다). PinVi user·admin exact 재vendor 대상이다."
+    },
+    {
+      "date": "2026-12-12",
+      "task": "T-OPS-CONSOLE P1 원장·ADR-065 receipt",
+      "change": "baseline sha256 재고정(admin만, user·service 불변). admin `PUT`·`DELETE /v1/admin/poi-cache-targets/{external_system}/{target_key}` 응답 `PoiCacheTargetMutationMeta`의 `dataset_projection_revision`(정수)을 `live_seq`(10진 문자열, 운영 원장 seq)·`ledger_id`로 바꿨다(ADR-065 receipt 개정 — 458 topic revision 퇴역). 공용 운영 채널(`/v1/ops/live`·`/v1/ops/live/events`·`/v1/ops/capabilities`)은 common 모델 이름 충돌 때문에 OpenAPI 밖이다. PinVi는 이 필드를 쓰지 않는다."
     }
   ],
   "surfaces": {
