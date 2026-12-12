@@ -6938,3 +6938,22 @@ def test_dagster_probes_run_without_a_shell_and_orphans_are_reaped(service_name:
         f"`{service_name}`의 exec probe가 셸({test[1]})을 부른다 — CMD-SHELL과 같은 래퍼다."
     )
     assert service.get("init") is True, f"`{service_name}`에 `init: true`가 없다 — 좀비가 쌓인다."
+
+
+@pytest.mark.unit
+def test_dagster_heartbeat_branches_drop_the_previous_run_file_before_preflight() -> None:
+    """H1 리뷰 P1 — /tmp는 컨테이너 재시작을 넘어 남고 init: true 아래 writer PID는 매번 같다.
+
+    preflight(import + DB, 수 초) 동안 첫 healthcheck이 앞 실행의 낡은 파일을 보고 새 writer를
+    SIGKILL하지 않도록, heartbeat 래퍼 두 분기(production·local)는 preflight **앞**에서 파일을 지운다.
+    """
+    entrypoint = _script("docker/dagster-entrypoint.sh")
+    production = entrypoint.split("\n    /usr/local/bin/python)\n", 1)[1].split(
+        "\n    /usr/local/bin/ktm-dagster-storage)\n", 1
+    )[0]
+    local = entrypoint.split("\n    python | /usr/local/bin/python)\n", 1)[1].split(
+        "\n    sh | /bin/sh)\n", 1
+    )[0]
+    for branch in (production, local):
+        assert "rm -f -- /tmp/kt-heartbeat" in branch
+        assert branch.index("rm -f -- /tmp/kt-heartbeat") < branch.index("runtime_preflight")

@@ -263,6 +263,11 @@ if [ "$dagster_profile" = "production" ]; then
         echo "production Dagster code server port is outside 1..65535" >&2
         exit 1
       fi
+      # 앞 컨테이너 실행이 남긴 heartbeat 파일을 preflight(수 초) 전에 지운다. 남겨 두면 새 writer가
+      # 표지를 쓰기 전 첫 healthcheck이 낡은 파일과 같은 PID(init: true 아래 매번 같은 값)를 보고
+      # 새 프로세스를 SIGKILL하는 재시작 고리가 된다(H1 리뷰 P1). common py 0.1.0.dev7의 check도
+      # PID 1보다 오래된 파일로는 죽이지 않지만, 이 줄은 그와 무관하게 고리를 끊는다.
+      rm -f -- /tmp/kt-heartbeat
       runtime_preflight
       # 아래 공통 exec(`python -I "$@"`)는 $1을 실행할 스크립트로 받는다 — 인터프리터 자신은 뺀다.
       shift
@@ -303,6 +308,7 @@ else
       # H1 heartbeat 래퍼 안의 code-server(production 봉인의 같은 모양을 느슨하게).
       if [ "${2:-}" = "-m" ] && [ "${3:-}" = "kortravelcommon.heartbeat" ] \
         && [ "${4:-}" = "run" ]; then
+        rm -f -- /tmp/kt-heartbeat  # 아래 production 분기와 같은 이유(앞 실행이 남긴 파일).
         runtime_preflight
       fi
       ;;
