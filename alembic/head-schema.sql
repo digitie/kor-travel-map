@@ -928,6 +928,10 @@ DECLARE
     v_base_revision bigint;
     v_preserved_notice_start jsonb;
     v_representative text;
+    v_changed boolean := false;
+    v_value_changed boolean;
+    v_json jsonb;
+    v_geometry x_extension.geometry;
 BEGIN
     PERFORM ops.lock_scoped_feature_write_protocol(true);
     IF p_expected_row_revision IS NULL OR p_expected_row_revision < 1
@@ -1078,18 +1082,44 @@ BEGIN
             RAISE EXCEPTION 'provider cannot write field path %', v_field_path
                 USING ERRCODE = '23514', CONSTRAINT = 'ck_feature_provider_field_path';
         END IF;
-        UPDATE feature.feature_base_field_values
+        -- 474: 값·명의·record가 모두 같으면 쓰지 않는다. 값과 명의가 같고 record만 새로 왔으면
+        -- 출처만 옮기고 base_revision은 그 값이 들어온 revision 그대로 둔다.
+        UPDATE feature.feature_base_field_values AS base
         SET provider_dataset_id = p_provider_dataset_id,
             source_entity_key = p_source_entity_key,
             source_record_key = p_source_record_key,
             source_raw_payload_hash = v_source_hash,
             value_json = coalesce(v_value, 'null'::jsonb),
             value_geometry = NULL,
-            base_revision = v_base_revision,
+            base_revision = CASE
+                WHEN base.value_json IS DISTINCT FROM coalesce(v_value, 'null'::jsonb)
+                  OR base.value_geometry IS NOT NULL
+                  OR base.provider_dataset_id <> p_provider_dataset_id
+                  OR base.source_entity_key <> p_source_entity_key
+                THEN v_base_revision
+                ELSE base.base_revision
+            END,
             observed_at = clock_timestamp(),
             updated_at = clock_timestamp()
-        WHERE feature_id = p_feature_id AND field_path = v_field_path;
-        IF NOT FOUND THEN
+        WHERE base.feature_id = p_feature_id AND base.field_path = v_field_path
+          AND (base.value_json IS DISTINCT FROM coalesce(v_value, 'null'::jsonb)
+               OR base.value_geometry IS NOT NULL
+               OR base.provider_dataset_id <> p_provider_dataset_id
+               OR base.source_entity_key <> p_source_entity_key
+               OR base.source_record_key <> p_source_record_key
+               OR base.source_raw_payload_hash <> v_source_hash)
+        RETURNING old.value_json IS DISTINCT FROM new.value_json
+               OR old.value_geometry IS NOT NULL
+               OR old.provider_dataset_id <> new.provider_dataset_id
+               OR old.source_entity_key <> new.source_entity_key
+          INTO v_value_changed;
+        IF FOUND THEN
+            v_changed := v_changed OR v_value_changed;
+        ELSIF NOT EXISTS (
+            SELECT 1 FROM feature.feature_base_field_values AS base
+             WHERE base.feature_id = p_feature_id AND base.field_path = v_field_path
+        ) THEN
+            v_changed := true;
             INSERT INTO feature.feature_base_field_values (
                 feature_id, field_path, provider_dataset_id,
                 source_entity_key, source_record_key, source_raw_payload_hash,
@@ -1124,23 +1154,53 @@ BEGIN
             RAISE EXCEPTION 'provider cannot write geometry field path %', v_field_path
                 USING ERRCODE = '23514', CONSTRAINT = 'ck_feature_provider_field_path';
         END IF;
-        UPDATE feature.feature_base_field_values
+        -- 474: scalar와 같은 규칙. geometry는 EWKB 바이트로 비교한다(좌표·순서·SRID가 같아야 같다).
+        v_json := CASE WHEN v_value = 'null'::jsonb THEN 'null'::jsonb ELSE NULL END;
+        v_geometry := CASE WHEN v_value = 'null'::jsonb THEN NULL
+             ELSE CASE v_registry.geometry_type
+                  WHEN 'MULTILINESTRING' THEN x_extension.st_multi(x_extension.st_geomfromtext(v_value #>> '{}', 4326))
+                  WHEN 'MULTIPOLYGON' THEN x_extension.st_multi(x_extension.st_geomfromtext(v_value #>> '{}', 4326))
+                  ELSE x_extension.st_geomfromtext(v_value #>> '{}', 4326)
+             END END;
+        UPDATE feature.feature_base_field_values AS base
         SET provider_dataset_id = p_provider_dataset_id,
             source_entity_key = p_source_entity_key,
             source_record_key = p_source_record_key,
             source_raw_payload_hash = v_source_hash,
-            value_json = CASE WHEN v_value = 'null'::jsonb THEN 'null'::jsonb ELSE NULL END,
-            value_geometry = CASE WHEN v_value = 'null'::jsonb THEN NULL
-                 ELSE CASE v_registry.geometry_type
-                      WHEN 'MULTILINESTRING' THEN x_extension.st_multi(x_extension.st_geomfromtext(v_value #>> '{}', 4326))
-                      WHEN 'MULTIPOLYGON' THEN x_extension.st_multi(x_extension.st_geomfromtext(v_value #>> '{}', 4326))
-                      ELSE x_extension.st_geomfromtext(v_value #>> '{}', 4326)
-                 END END,
-            base_revision = v_base_revision,
+            value_json = v_json,
+            value_geometry = v_geometry,
+            base_revision = CASE
+                WHEN base.value_json IS DISTINCT FROM v_json
+                  OR x_extension.st_asewkb(base.value_geometry)
+                     IS DISTINCT FROM x_extension.st_asewkb(v_geometry)
+                  OR base.provider_dataset_id <> p_provider_dataset_id
+                  OR base.source_entity_key <> p_source_entity_key
+                THEN v_base_revision
+                ELSE base.base_revision
+            END,
             observed_at = clock_timestamp(),
             updated_at = clock_timestamp()
-        WHERE feature_id = p_feature_id AND field_path = v_field_path;
-        IF NOT FOUND THEN
+        WHERE base.feature_id = p_feature_id AND base.field_path = v_field_path
+          AND (base.value_json IS DISTINCT FROM v_json
+               OR x_extension.st_asewkb(base.value_geometry)
+                  IS DISTINCT FROM x_extension.st_asewkb(v_geometry)
+               OR base.provider_dataset_id <> p_provider_dataset_id
+               OR base.source_entity_key <> p_source_entity_key
+               OR base.source_record_key <> p_source_record_key
+               OR base.source_raw_payload_hash <> v_source_hash)
+        RETURNING old.value_json IS DISTINCT FROM new.value_json
+               OR x_extension.st_asewkb(old.value_geometry)
+                  IS DISTINCT FROM x_extension.st_asewkb(new.value_geometry)
+               OR old.provider_dataset_id <> new.provider_dataset_id
+               OR old.source_entity_key <> new.source_entity_key
+          INTO v_value_changed;
+        IF FOUND THEN
+            v_changed := v_changed OR v_value_changed;
+        ELSIF NOT EXISTS (
+            SELECT 1 FROM feature.feature_base_field_values AS base
+             WHERE base.feature_id = p_feature_id AND base.field_path = v_field_path
+        ) THEN
+            v_changed := true;
             INSERT INTO feature.feature_base_field_values (
                 feature_id, field_path, provider_dataset_id,
                 source_entity_key, source_record_key, source_raw_payload_hash,
@@ -1169,6 +1229,13 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- 474: base 값이 하나도 바뀌지 않았고 새 행도 없으면 effective core·subtype은 이미 그 값이다
+    -- (override가 있는 field는 원래 쓰지 않는다). 다시 쓰면 Feature 전체가 새 행으로 남는다.
+    IF NOT v_changed THEN
+        o_feature_id := p_feature_id;
+        o_row_revision := v_feature.row_revision;
+        RETURN;
+    END IF;
     UPDATE feature.features AS core
     SET name = CASE
             WHEN p_values ? 'core.name'
@@ -11888,7 +11955,9 @@ BEGIN
         FROM unnest($1::uuid[],$2::text[]) AS input(id,outcome)
     ON CONFLICT(feature_id) DO UPDATE SET geo_version_token=EXCLUDED.geo_version_token,
         geo_data_token=EXCLUDED.geo_data_token,reverse_outcome=EXCLUDED.reverse_outcome,
-        stamped_at=EXCLUDED.stamped_at;
+        stamped_at=EXCLUDED.stamped_at
+    WHERE (stamp.geo_version_token,stamp.geo_data_token,stamp.reverse_outcome)
+          IS DISTINCT FROM (EXCLUDED.geo_version_token,EXCLUDED.geo_data_token,EXCLUDED.reverse_outcome);
     $fixed_stamp_sql$ USING p_feature_ids,p_outcomes,p_version_token,p_data_token;
     GET DIAGNOSTICS v_count=ROW_COUNT;
     RETURN v_count;
@@ -15803,7 +15872,8 @@ CREATE TABLE provider_sync.source_entity_heads (
     expires_at timestamp with time zone,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     lineage_key character varying NOT NULL
-);
+)
+WITH (fillfactor='80');
 
 
 ALTER TABLE provider_sync.source_entity_heads OWNER TO ktm_feature_schema_owner;
@@ -16926,7 +16996,8 @@ CREATE TABLE feature.feature_base_field_values (
     CONSTRAINT ck_feature_base_field_values_revision CHECK ((base_revision >= 1)),
     CONSTRAINT ck_feature_base_field_values_single_value CHECK (((value_json IS NULL) <> (value_geometry IS NULL))),
     CONSTRAINT ck_feature_base_field_values_source_hash CHECK ((btrim(source_raw_payload_hash) <> ''::text))
-);
+)
+WITH (fillfactor='85');
 
 
 ALTER TABLE feature.feature_base_field_values OWNER TO ktm_feature_schema_owner;
@@ -17219,7 +17290,8 @@ CREATE TABLE provider_sync.source_entities (
     CONSTRAINT ck_source_entities_seen_order CHECK ((first_seen_at <= last_seen_at)),
     CONSTRAINT ck_source_entities_withdrawal_reason CHECK ((withdrawal_reason = ANY (ARRAY['provider_tombstone'::text, 'provider_withdrawn'::text, 'provider_superseded'::text, 'provider_snapshot_absent'::text]))),
     CONSTRAINT ck_source_entities_withdrawal_shape CHECK (((withdrawn_at IS NULL) = (withdrawal_reason IS NULL)))
-);
+)
+WITH (fillfactor='80');
 
 
 ALTER TABLE provider_sync.source_entities OWNER TO ktm_feature_schema_owner;
@@ -17963,7 +18035,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -22426,7 +22498,7 @@ CREATE INDEX idx_feature_areas_geom_gist ON feature.feature_areas USING gist (ge
 -- Name: idx_feature_base_field_values_source; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
-CREATE INDEX idx_feature_base_field_values_source ON feature.feature_base_field_values USING btree (provider_dataset_id, source_entity_key, source_record_key);
+CREATE INDEX idx_feature_base_field_values_source ON feature.feature_base_field_values USING btree (provider_dataset_id, source_entity_key);
 
 
 --
@@ -23616,7 +23688,7 @@ CREATE INDEX idx_source_entities_source_entity_id_trgm ON provider_sync.source_e
 -- Name: idx_source_entity_heads_lineage; Type: INDEX; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
-CREATE INDEX idx_source_entity_heads_lineage ON provider_sync.source_entity_heads USING btree (lineage_key, observed_at DESC, current_source_record_key DESC);
+CREATE INDEX idx_source_entity_heads_lineage ON provider_sync.source_entity_heads USING btree (lineage_key);
 
 
 --
