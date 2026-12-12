@@ -828,6 +828,56 @@ async def _start_ops_bridge(
     )
 
 
+_SCHEMA_REF_PREFIX = "#/components/schemas/"
+
+
+def _stabilize_component_names(schema: dict[str, Any]) -> None:
+    """같은 이름의 모델 둘(Map ``response.PageMeta``·common ``ops.models.PageMeta``)이 만나면
+    FastAPI가 **둘 다** ``kortravelmap__api__response__PageMeta`` 같은 긴 이름으로 바꾼다 — 공개
+    user spec(PinVi 소비 계약)의 component 이름이 운영 콘솔 route 때문에 바뀌면 안 된다.
+
+    그래서 Map 모델은 짧은 이름으로 되돌리고, common 운영 계약 모델은 ``Ops`` 접두 이름
+    (``OpsPageMeta``)으로 둔다. 이미 그 이름이 있으면 바꾸지 않는다(drift gate가 드러낸다).
+    """
+    schemas = schema.get("components", {}).get("schemas")
+    if not isinstance(schemas, dict):
+        return
+    renames: dict[str, str] = {}
+    for name in list(schemas):
+        if "__" not in name:
+            continue
+        short = name.rsplit("__", 1)[-1]
+        if name.startswith("kortravelcommon__"):
+            target = short if short.startswith("Ops") else f"Ops{short}"
+        elif name.startswith("kortravelmap__"):
+            target = short
+        else:
+            continue
+        if target in schemas or target in renames.values():
+            continue
+        renames[name] = target
+    if not renames:
+        return
+    for old, new in renames.items():
+        schemas[new] = schemas.pop(old)
+    schema["components"]["schemas"] = dict(sorted(schemas.items()))
+
+    def rewrite(value: Any) -> None:
+        if isinstance(value, dict):
+            ref = value.get("$ref")
+            if isinstance(ref, str) and ref.startswith(_SCHEMA_REF_PREFIX):
+                target = renames.get(ref[len(_SCHEMA_REF_PREFIX) :])
+                if target is not None:
+                    value["$ref"] = _SCHEMA_REF_PREFIX + target
+            for item in value.values():
+                rewrite(item)
+        elif isinstance(value, list):
+            for item in value:
+                rewrite(item)
+
+    rewrite(schema)
+
+
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
     """FastAPI application factory.
 
@@ -1577,6 +1627,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         if application.openapi_schema is not None:
             return application.openapi_schema
         schema = _default_openapi()
+        _stabilize_component_names(schema)
         _augment_problem_responses(schema)
         _apply_route_security_contract(schema, build_route_policy_matrix(application))
         application.openapi_schema = schema

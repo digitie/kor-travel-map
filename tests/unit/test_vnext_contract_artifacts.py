@@ -108,7 +108,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-05 T-TRANSPORT-REF-FUEL — transport_ref FuelStationTransportRef(user·admin 재고정,
     # schema_changes user·admin 1건씩).
     "openapi-diff-v1.json": (
-        "05a444c2feca40b2cc61883bdcd1c6befe0354479aeb496389dc513027f9ba54"
+        "cad571fe371ddcedd5e02ee96293ac459c65fb5c574519bd05b4cd1f8a5a9860"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -146,7 +146,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-05 T-TRANSPORT-REF-FUEL — transport_ref fuel_station으로 user·full 지문 갱신
     # (pending 유지).
     "consumer-rollout-v1.json": (
-        "4bde36c60ae83ca25219cb7b1c88a20944f780b529d951650b593fad51f9a294"
+        "9839f525b9355af8865cac0e91677356e0193568cce3d7cb57f258c97d8a229d"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

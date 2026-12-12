@@ -463,9 +463,11 @@ async def test_alerts_disabled_without_secrets_and_catalog_scope(
     assert delivery == ("disabled",)
     assert sig == ("infra:RUN_WORKER_RESTART", "infra")
     assert telegram.sent == []
-    [schedule] = await _events(migrated_engine, "dagster.schedule", "feature_sync_hourly")
-    assert schedule["data"]["flags"]["override"] is True
-    assert [e["key"] for e in await _events(migrated_engine, "dagster.location")] == [LOCATION]
+    # 새 leader 브리지는 첫 주기에 전체 상태를 한 번 낸다(앞 시험 것도 있어 마지막만 본다).
+    schedules = await _events(migrated_engine, "dagster.schedule", "feature_sync_hourly")
+    assert schedules[-1]["data"]["flags"]["override"] is True
+    locations = {e["key"] for e in await _events(migrated_engine, "dagster.location")}
+    assert locations == {LOCATION}  # 다른 앱 위치는 내지 않는다(scope)
 
 
 # 동작 ---------------------------------------------------------------------

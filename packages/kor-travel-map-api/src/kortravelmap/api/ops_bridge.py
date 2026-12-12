@@ -217,8 +217,7 @@ class MapOpsBridge:
     async def _on_run_finished(self, db: AsyncConnection, run: BridgeRun) -> None:
         observation = self.graphql.observation(run.run_id)
         needs_failure = run.status in _TERMINAL_FAILURE
-        if observation is None or not observation.tags or (needs_failure and not
-        observation.complete):
+        if observation is None or (needs_failure and not observation.complete):
             # 재시작 뒤 캐시가 빈 run: 한 번 다시 읽는다. Dagster 불통이면 예외가 이 cycle을
             # rollback하고 다음 cycle이 같은 run을 다시 끝낸다(cursor도 전진하지 않았다).
             observation = await self.graphql.ensure_observation(run.run_id)
@@ -319,6 +318,8 @@ class MapOpsBridge:
                     interval = self.active_interval if stats.open_runs else self.idle_interval
                 backoff = 1.0
             except Fenced:
+                # 60초 작업의 fencing 실패도 여기 온다 — 브리지 본 주기와 같이 내려놓는다.
+                await self.bridge.step_down()
                 interval = self.bridge.election_interval
             except DagsterUnavailable as exc:
                 logger.warning("Dagster 조회 실패(%s) — backoff %.0f초", exc, backoff)

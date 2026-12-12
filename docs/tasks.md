@@ -401,3 +401,5 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   common `ops-console.md`(ADR-022·023)의 앱 채택 체크리스트 15항과 Map 고유 항목(458 topic bump·ADR-065 receipt 재설계 퇴역,
   `/v1/ops/live` 교체, 브리지)을 끝낸다. 요약은 `integration-map.md` 공용 운영 콘솔 절, 해제 조건은 acceptance.
+  진행: PR1(#1649 원장·live·458 퇴역), PR2(#1651 브리지·실패 서명·경보·`/v1/ops/actions`, alembic 476) — 둘 다 리뷰 중.
+  남은 것: PR3(실행 상세·실패 알림·로그 화면, 로그 cursor S3), PR4(관리자 화면 동작을 `/v1/ops/actions`로·공용 화면 연결).
