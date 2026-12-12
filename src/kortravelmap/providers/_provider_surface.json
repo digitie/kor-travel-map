@@ -3,6 +3,15 @@
   "providers": {
     "python-datagokr-api": {
       "classes": {
+        "datagokr._httpx.BorrowedAsyncTransport": {
+          "external_bases": [
+            "AsyncBaseTransport"
+          ],
+          "members": [
+            "aclose",
+            "handle_async_request"
+          ]
+        },
         "datagokr._ratelimit.AsyncTokenBucket": {
           "external_bases": [],
           "members": [
@@ -891,7 +900,7 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "36df1618aefe3acb561fc6ddbee1dc8ac3803a22"
+      "pinned_sha": "16847729b71ad42dd626f4ac5241113f03e85ea7"
     },
     "python-khoa-api": {
       "classes": {
@@ -927,6 +936,15 @@
           ],
           "members": [
             "get"
+          ]
+        },
+        "khoa._httpx.BorrowedAsyncTransport": {
+          "external_bases": [
+            "AsyncBaseTransport"
+          ],
+          "members": [
+            "aclose",
+            "handle_async_request"
           ]
         },
         "khoa._ratelimit.AsyncTokenBucket": {
@@ -1433,7 +1451,7 @@
         }
       },
       "package": "khoa",
-      "pinned_sha": "008f65ef3b9bf9bcee254c99f5227d85b1a0505d"
+      "pinned_sha": "54ab5011393e283ba1b585aa2be51de6464329ca"
     },
     "python-knps-api": {
       "classes": {
@@ -1469,6 +1487,15 @@
             "acquire",
             "capacity",
             "max_rps"
+          ]
+        },
+        "knps._transport.BorrowedAsyncTransport": {
+          "external_bases": [
+            "AsyncBaseTransport"
+          ],
+          "members": [
+            "aclose",
+            "handle_async_request"
           ]
         },
         "knps.catalog.DatasetOperation": {
@@ -1828,7 +1855,7 @@
         }
       },
       "package": "knps",
-      "pinned_sha": "7fc183a6515e7fd9fb7639632961ce0746f475e1"
+      "pinned_sha": "157c9f749077dd658793f6cef85bb9bf618ca45e"
     },
     "python-krforest-api": {
       "classes": {
@@ -1900,6 +1927,15 @@
             "acquire",
             "capacity",
             "max_rps"
+          ]
+        },
+        "krforest._transport.BorrowedAsyncTransport": {
+          "external_bases": [
+            "AsyncBaseTransport"
+          ],
+          "members": [
+            "aclose",
+            "handle_async_request"
           ]
         },
         "krforest.client.FileDataNamespace": {
@@ -2411,7 +2447,7 @@
         }
       },
       "package": "krforest",
-      "pinned_sha": "b9435e09863a3ad16bb0c0465a09ee720ae00530"
+      "pinned_sha": "afdfab3161000ff4efa2b4f0ba74c8a328d29581"
     },
     "python-krheritage-api": {
       "classes": {
@@ -2421,6 +2457,15 @@
             "aliases",
             "source",
             "verified"
+          ]
+        },
+        "krheritage._httpx.BorrowedAsyncTransport": {
+          "external_bases": [
+            "AsyncBaseTransport"
+          ],
+          "members": [
+            "aclose",
+            "handle_async_request"
           ]
         },
         "krheritage._ratelimit.AsyncTokenBucket": {
@@ -3033,7 +3078,7 @@
         }
       },
       "package": "krheritage",
-      "pinned_sha": "cd5f90a6351468955f02eafaff668c87510c2a0a"
+      "pinned_sha": "eec65893d6fa8ddfb43793c72e42720ec885b0e3"
     },
     "python-mois-api": {
       "classes": {
@@ -3059,6 +3104,15 @@
           ],
           "members": [
             "filter"
+          ]
+        },
+        "mois._httpx.BorrowedAsyncTransport": {
+          "external_bases": [
+            "AsyncBaseTransport"
+          ],
+          "members": [
+            "aclose",
+            "handle_async_request"
           ]
         },
         "mois._ratelimit.AsyncTokenBucket": {
@@ -3732,7 +3786,7 @@
         }
       },
       "package": "mois",
-      "pinned_sha": "2fccbe27cf862ff1bdb151064b1e1e0b9c232e1b"
+      "pinned_sha": "5bbb9dcb4971e3248ce60ff2e47a74da01782988"
     },
     "python-visitkorea-api": {
       "classes": {
@@ -3806,6 +3860,15 @@
             "call",
             "iter_pages",
             "operations"
+          ]
+        },
+        "visitkorea._transport.BorrowedAsyncTransport": {
+          "external_bases": [
+            "AsyncBaseTransport"
+          ],
+          "members": [
+            "aclose",
+            "handle_async_request"
           ]
         },
         "visitkorea.client.KrTourApiClient": {
@@ -4541,7 +4604,7 @@
         }
       },
       "package": "visitkorea",
-      "pinned_sha": "7a6f9c8a202d95dce7086c7242a1854eac0216d2"
+      "pinned_sha": "548bd51eaf3777d33efc6d4771f3a4bef6b7c074"
     }
   },
   "providers_without_protocols": {

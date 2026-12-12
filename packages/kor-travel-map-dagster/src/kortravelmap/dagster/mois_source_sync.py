@@ -37,6 +37,11 @@ from typing import Any, Final, cast
 from kortravelcommon.backoff import backoff_seconds
 from kortravelcommon.dagster_retry import retry_in_op
 from kortravelcommon.dagster_runtime import single_process_job
+from kortravelmap.infra.outbound_http import (
+    MOIS_CALL_TARGET,
+    aclose_outbound_transport,
+    outbound_provider_transport,
+)
 from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_COVERAGE_TAG,
     MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
@@ -324,7 +329,8 @@ def sync_mois_source_db(
         """
 
         results: list[Any] = []
-        client = mois.LocalDataFileClient()
+        provider_transport = outbound_provider_transport(MOIS_CALL_TARGET)
+        client = mois.LocalDataFileClient(http_transport=provider_transport)
         # **session도 async여야 한다.** provider가 async-only가 됐을 때 호출만
         # `await`로 바꾸고 session은 동기 `Session`으로 남겨 뒀는데, provider는
         # 그 session에 `await session.run_sync(...)`를 부른다(`mois/db.py:732`).
@@ -404,6 +410,7 @@ def sync_mois_source_db(
                 _touch_sync_lock(db_path)
         finally:
             await client.aclose()
+            await aclose_outbound_transport(provider_transport)
             await async_engine.dispose()
         return results
 
