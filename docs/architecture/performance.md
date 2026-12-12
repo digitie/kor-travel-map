@@ -480,6 +480,21 @@ WHERE cws.feature_id = :fid
   AND cws.refresh_after > clock_timestamp();
 ```
 
+### 8.2a 공유 Dagster run storage의 cursor page — 하한 술어로 계획을 고른다 (N3-MAP, 2026-12-12)
+
+reconcile sensor(`feature_operation_reconciliation_sensor`)의 insertion page는 Dagster가
+`runs JOIN run_tags(code_location) WHERE runs.id > (SELECT id … run_id = cursor) ORDER BY runs.id LIMIT 200`으로
+낸다. cursor 값은 InitPlan이라 planner가 범위를 모른다 — n150은 Map tag 행 1만 8천 건을 run마다 찾아 보고 정렬했다
+(`Buffers` 84,173, 약 92 ms, 냉 cache면 2.4 s; `dagster_shared` 누적 3위 문장, 11-15~12-12 8,319 s).
+
+규칙: Map이 run storage를 cursor로 훑을 때는 결과를 바꾸지 않는 **하한 술어**를 같이 준다 —
+`map_runs_filter(statuses=전부, updated_after=watermark run 생성 시각 − 1시간)`. `status IN (전부) AND update_timestamp > 하한`이
+`idx_run_range (status, update_timestamp, …)`의 앞 두 열을 채워 최근 run 몇 건만 읽는다(같은 결과, `Buffers` 42, 0.23 ms).
+하한이 결과를 바꾸지 않는 근거는 `FEATURE_OPERATION_RECONCILE_UPDATE_FLOOR_MARGIN` 설명(watermark 뒤 run의
+`update_timestamp`는 watermark run 생성 시각보다 시계 어긋남 이상 앞서지 않는다). 여유를 짧게 두는 것은 범위 추정이 작아야 그
+계획이 뽑히기 때문이다. 하한은 UTC aware여야 한다 — Dagster는 tz를 변환 없이 떼고 UTC naive 열과 비교한다(`map_runs_filter`가
+거부한다).
+
 ### 8.3 vNext 3단 성능·DDL gate (ADR-075 D-12-4) — **본 절이 정본**
 
 성능 최적화는 도입 전 budget과 재현 fixture를 고정하고 다음 세 계층으로 검증한다. T-VN-21이

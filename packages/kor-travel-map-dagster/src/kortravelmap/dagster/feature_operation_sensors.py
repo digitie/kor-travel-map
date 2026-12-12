@@ -88,6 +88,25 @@ FEATURE_OPERATION_SETTLE_LAG_SECONDS: Final[int] = 300
 
 FEATURE_OPERATION_RECONCILE_CURSOR_VERSION: Final[int] = 1
 
+FEATURE_OPERATION_RECONCILE_UPDATE_FLOOR_MARGIN: Final[timedelta] = timedelta(hours=1)
+"""insertion page 질의의 ``update_timestamp`` 하한 여유 — watermark run의 생성 시각에서 뺀다.
+
+watermark 뒤 run(``storage_id``가 더 큰 run)은 watermark run보다 나중에 들어왔으므로 그
+``update_timestamp``(삽입 때 DB 시각, 상태가 바뀌면 그 event 시각)는 watermark run의 생성 시각보다
+이르지 않다 — 같은 호스트 시계의 어긋남만큼만 앞설 수 있고, 이 여유(확정 지연
+``FEATURE_OPERATION_SETTLE_LAG_SECONDS``의 12배)가 그것을 덮는다. 하한은 결과를 바꾸지 않고 질의
+계획만 바꾼다. Dagster가 내는 ``runs.id > (cursor) … ORDER BY runs.id LIMIT``은 cursor 값을 계획
+시점에 모르니(InitPlan) Map tag 행 전부(2026-12-12 n150 1만 8천 건)를 run마다 찾아 보고 정렬했다
+(``Buffers`` 8만 4천, 137 ms — 냉 cache면 2.4 s). ``status IN (전부) AND update_timestamp > 하한``이
+붙으면 planner가 ``idx_run_range (status, update_timestamp, …)``로 최근 run 몇 건만 읽고 tag는
+``run_id``로 찾는다(같은 결과). 여유를 짧게 두는 것도 그 때문이다 — 범위 추정이 작아야 그 계획이
+안정적으로 뽑힌다. sensor가 오래 멈췄다 돌아오면 하한도 그만큼 과거라 종전 계획으로 돌아갈 뿐
+결과는 같다."""
+
+_ALL_RUN_STATUSES: Final[tuple[DagsterRunStatus, ...]] = tuple(DagsterRunStatus)
+"""모든 run 상태 — ``idx_run_range``의 앞 열(``status``)을 채워 하한 열을 색인으로 받게 한다. 상태를
+거르지 않는다(저장된 status는 언제나 이 enum 값이다)."""
+
 FEATURE_OPERATION_COMPLETION_BACKSTOP_SECONDS: Final[int] = 900
 """reconcile sensor가 완결 대기 root를 보고 completion sweep을 다시 내기까지의 최소 간격.
 
@@ -1614,6 +1633,7 @@ def _dagster_run_page(
     settled_before: datetime | None = None,
 ) -> tuple[_RunRecord, ...]:
     limit = max(1, min(int(page_size), FEATURE_OPERATION_RECONCILE_PAGE_SIZE))
+    update_floor: datetime | None = None
     if watermark is not None:
         anchor = instance.get_run_record_by_id(watermark.run_id)
         if anchor is None:
@@ -1622,6 +1642,10 @@ def _dagster_run_page(
             raise FeatureOperationObservationError(
                 "Dagster insertion cursor anchor storage ID가 변경됨"
             )
+        update_floor = (
+            _aware_datetime(anchor.create_timestamp, name="Dagster anchor create timestamp")
+            - FEATURE_OPERATION_RECONCILE_UPDATE_FLOOR_MARGIN
+        )
     cutoff = (
         _aware_datetime(settled_before, name="Dagster settled cutoff")
         if settled_before is not None
@@ -1629,7 +1653,10 @@ def _dagster_run_page(
     )
     insertion_page = tuple(
         instance.get_run_records(
-            filters=map_runs_filter(),
+            filters=map_runs_filter(
+                statuses=_ALL_RUN_STATUSES if update_floor is not None else None,
+                updated_after=update_floor,
+            ),
             limit=limit,
             ascending=True,
             cursor=watermark.run_id if watermark is not None else None,
