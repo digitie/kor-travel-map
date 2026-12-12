@@ -412,3 +412,33 @@ async def test_admin_feature_issue_filters_use_the_same_open_issue_count(
     )
     assert one_type[0].feature_id == ids["gs25-b"]
     assert one_type[0].issue_count == 1
+
+
+@pytest.mark.parametrize("walk_limit", [1, 3, 5000])
+@pytest.mark.parametrize("order", ["asc", "desc"])
+@pytest.mark.parametrize("sort", ["name", "updated_at", "created_at"])
+async def test_admin_feature_walk_and_set_plans_page_the_same_list(
+    migrated_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    sort: str,
+    order: str,
+    walk_limit: int,
+) -> None:
+    """MA — 정렬 색인 걸음이 상한에 닿으면 집합 계획으로 다시 묻는다. 어느 쪽이든 같은 목록이다.
+
+    상한 1·3이면 대부분의 페이지가 걸음으로 차지 않아 집합 계획을 탄다(다른 seed 행이 정렬 앞쪽에
+    끼어 있으면 더 그렇다). 5000이면 걸음 안에서 끝난다. 페이지 합은 상한과 무관하게 같아야 한다.
+    """
+
+    from kortravelmap.infra import admin_feature_repo
+
+    await _seed(migrated_session)
+    expected = [item.feature_id for item in await _walk(
+        migrated_session, sort=sort, order=order, page_size=500
+    )]
+    monkeypatch.setattr(admin_feature_repo, "_ADMIN_FEATURES_WALK_LIMIT", walk_limit)
+    for page_size in (1, 2, 500):
+        paged = await _walk(migrated_session, sort=sort, order=order, page_size=page_size)
+        assert [item.feature_id for item in paged] == expected, (
+            f"{sort} {order} walk_limit={walk_limit} page_size={page_size}"
+        )

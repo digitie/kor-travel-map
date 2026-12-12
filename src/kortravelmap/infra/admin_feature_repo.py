@@ -653,32 +653,96 @@ def _admin_bbox_envelope_sql() -> str:
     )
 
 
+#: ``kinds`` 필터가 route/area를 하나도 고르지 않으면 geometry 갈래를 통째로 건너뛴다(MA).
+#: bind만 보는 식이라 planner가 계획 때 접거나(custom plan) 실행 첫머리에 한 번 평가한다
+#: (generic plan의 One-Time Filter). 갈래 안의 ``f.kind = ANY(:kinds)``는 행마다 거르는 술어라
+#: 이 판정을 대신하지 못한다 — 관리자 지도 기본 kind는 ``notice``인데, 그때도 route 7만 2천
+#: 건을 다 읽고 교차를 계산한 뒤에야 kind로 버렸다(n150 2026-12-12 창 1위, 1.7 s/call).
+_ADMIN_GEOMETRY_KIND_GATE_SQL: Final[str] = (
+    "(CAST(:kinds AS text[]) IS NULL "
+    "OR CAST(:kinds AS text[]) OPERATOR(pg_catalog.&&) ARRAY['route', 'area']::text[])"
+)
+#: 같은 판정의 point 갈래 쪽 — ``kinds``가 route/area만이면 point 갈래(``features`` 전 행
+#: 훑기)를 건너뛴다.
+_ADMIN_POINT_KIND_GATE_SQL: Final[str] = (
+    "(CAST(:kinds AS text[]) IS NULL "
+    "OR NOT CAST(:kinds AS text[]) OPERATOR(pg_catalog.<@) ARRAY['route', 'area']::text[])"
+)
+
+
+def _admin_geometry_inside_bbox_sql(alias: str) -> str:
+    """``feature_cluster_points``의 정확 범위 열이 요청 bbox 안에 있는가(공개 집계와 같은 식).
+
+    범위가 NULL(빈 geometry)이면 NULL — 포함 갈래는 버리고 교차 갈래는 ``NOT COALESCE``로
+    받아 종전처럼 정확 교차 판정(거짓)에 맡긴다.
+    """
+
+    if not alias.isidentifier():
+        raise ValueError("alias must be a SQL identifier")
+    return f"""{alias}.geom_xmin >= CAST(:min_lon AS double precision)
+      AND {alias}.geom_xmax <= CAST(:max_lon AS double precision)
+      AND {alias}.geom_ymin >= CAST(:min_lat AS double precision)
+      AND {alias}.geom_ymax <= CAST(:max_lat AS double precision)"""
+
+
+def _admin_geometry_candidates_sql() -> str:
+    """bbox와 범위가 겹치는 route/area 후보(``feature_cluster_points``, MA).
+
+    geometry 정본은 ``feature_route_geometries``/``feature_areas``지만(0086 + ADR-099 2단계)
+    두 표의 GiST는 공개 부분 색인(``WHERE public_ready``)이라 관리자 bbox(비공개 포함)는
+    그것을 못 탄다 — 종전에는 route 표 전체(prod 179 MB, 행마다 geometry)를 훑었다. 좁은
+    집계 표(455)의 정확 범위 사각형 ``geom_bounds``에 관리자 부분 GiST
+    (``idx_feature_cluster_points_admin_bounds_gist``, ``kind IN ('route', 'area')``)를 두고
+    거기서 후보를 고른다. 범위 사각형은 geometry를 덮으므로 ``geom && bbox``가 참인 행은 모두
+    후보에 든다(범위만 겹치고 실제로는 비껴가는 행은 호출자의 ``ST_Intersects``가 버린다).
+    """
+
+    return f"""
+    SELECT cp.feature_id, cp.kind, cp.marker_point, cp.geom_xmin, cp.geom_xmax,
+           cp.geom_ymin, cp.geom_ymax
+    FROM feature.feature_cluster_points AS cp
+    WHERE {_ADMIN_GEOMETRY_KIND_GATE_SQL}
+      AND cp.kind IN ('route', 'area')
+      AND cp.geom_bounds OPERATOR(x_extension.&&) {_admin_bbox_envelope_sql()}"""
+
+
+#: 후보 한 행의 정본 geometry — subtype PK 탐색 한 번(상관 scalar subquery라 계획이 늘 PK 탐색이다).
+#: 조인으로 두면 좁은 표 CTE의 행 수 추정이 빗나갈 때 planner가 route 표(prod 179 MB) 전체를 hash에
+#: 올리는 계획을 고른다. 두 subtype은 상호 배타라 둘 중 하나만 값이 있다.
+_ADMIN_CANDIDATE_GEOM_SQL: Final[str] = """COALESCE(
+        (SELECT route.geom FROM feature.feature_route_geometries AS route
+         WHERE cand.kind = 'route' AND route.feature_id = cand.feature_id),
+        (SELECT area.geom FROM feature.feature_areas AS area
+         WHERE cand.kind = 'area' AND area.feature_id = cand.feature_id)
+      )"""
+
+
 def _admin_geometry_hits_sql() -> str:
-    """bbox와 실제로 교차한 route/area subtype geometry (T-VN-35, ADR-086).
+    """bbox와 실제로 교차한 route/area subtype geometry (T-VN-35, ADR-086, MA).
 
-    geometry 정본이 ``feature_route_geometries``/``feature_areas``에 있으므로
-    (0086 + ADR-099 2단계)
-    bbox 술어를 **subtype 쪽에서 먼저** 평가한다 — 각 subtype의 GiST 인덱스
-    (``idx_feature_route_geometries_geom_gist``/``idx_feature_areas_geom_gist``)에
-    ``&&``가 그대로 내려간다. core를 LEFT JOIN한 뒤 ``COALESCE(geom)``에
-    술어를 걸면 인덱스를 못 쓰므로 이 형태가 정본이다.
-
-    두 subtype은 상호 배타(``(feature_id, kind)`` 복합 FK + kind 상수 CHECK)
-    이므로 ``UNION ALL``이 ``feature_id`` 유일성을 유지한다 — LEFT JOIN이
-    행을 증식시키지 않는다.
+    후보는 :func:`_admin_geometry_candidates_sql`(관리자 부분 GiST)에서 고르고, 정본
+    geometry는 subtype PK 탐색으로 붙인다(``_ADMIN_CANDIDATE_GEOM_SQL``). ``OFFSET 0``은 그
+    탐색을 교차 판정보다 먼저 한 번만 하도록 subquery를 접지 않게 둔다.
+    정확 범위가 bbox 안이면 교차가 자명하므로(비어 있지 않은 geometry)
+    ``ST_Intersects``를 건너뛰고 ``inside_bbox``로 알린다 —
+    호출자는 그 행의 대표점으로 저장된 ``marker_point``를 쓴다(교차 부분 = geometry 자신).
     """
 
     envelope = _admin_bbox_envelope_sql()
+    inside = _admin_geometry_inside_bbox_sql("cand")
     return f"""
-  SELECT feature_id, geom
-  FROM feature.feature_route_geometries
-  WHERE geom OPERATOR(x_extension.&&) {envelope}
-    AND x_extension.ST_Intersects(geom, {envelope})
-  UNION ALL
-  SELECT feature_id, geom
-  FROM feature.feature_areas
-  WHERE geom OPERATOR(x_extension.&&) {envelope}
-    AND x_extension.ST_Intersects(geom, {envelope})
+  SELECT hit.feature_id, hit.geom, hit.marker_point, hit.inside_bbox
+  FROM (
+    SELECT
+        cand.feature_id,
+        {_ADMIN_CANDIDATE_GEOM_SQL} AS geom,
+        cand.marker_point,
+        COALESCE({inside}, false) AS inside_bbox
+    FROM ({_admin_geometry_candidates_sql()}
+    ) AS cand
+    OFFSET 0
+  ) AS hit
+  WHERE hit.inside_bbox OR x_extension.ST_Intersects(hit.geom, {envelope})
 """
 
 
@@ -693,7 +757,8 @@ def _admin_bbox_coord_where_sql(alias: str) -> str:
     if not alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
     return f"""
-  {alias}.coord IS NOT NULL
+  {_ADMIN_POINT_KIND_GATE_SQL}
+  AND {alias}.coord IS NOT NULL
   AND {alias}.kind NOT IN ('route', 'area')
   AND {alias}.coord OPERATOR(x_extension.&&) {_admin_bbox_envelope_sql()}"""
 
@@ -800,9 +865,12 @@ candidates AS (
         f.lifecycle_state,
         f.publication_state,
         f.quality_state,
-        x_extension.ST_PointOnSurface(
-          x_extension.ST_Intersection(fg.geom, {_admin_bbox_envelope_sql()})
-        ) AS marker_coord,
+        CASE
+          WHEN fg.inside_bbox THEN fg.marker_point
+          ELSE x_extension.ST_PointOnSurface(
+            x_extension.ST_Intersection(fg.geom, {_admin_bbox_envelope_sql()})
+          )
+        END AS marker_coord,
         CASE
           WHEN NOT CAST(:include_geometry AS boolean) THEN NULL
           WHEN f.kind = 'route'
@@ -920,9 +988,23 @@ _ADMIN_CLUSTER_CODE_COLUMNS: Final[dict[str, str]] = {
 
 
 def _admin_cluster_bbox_sql(code_column: str) -> str:
+    """관리자 행정코드 집계 — point · bbox 안 route/area · bbox를 가로지르는 route/area (MA).
+
+    route/area 대표점은 종전처럼 "bbox와 교차한 부분 위의 점"
+    (``ST_PointOnSurface(ST_Intersection(geom, bbox))``)이다. 다만 정확 범위가 bbox 안에 든
+    geometry는 교차 부분이 geometry 자신이므로 그 점이 쓰기 때 저장된
+    ``feature_cluster_points.marker_point``(= ``ST_PointOnSurface(geom)``)와 같다 — 공개 집계
+    (T-READ-10, ``feature_repo._cluster_bbox_sql``)와 같은 분할이다. 그래서 GEOS 교차는 bbox
+    변을 가로지르는 몇 건에만 남고, 범위가 bbox 안이면 교차 판정도 필요 없다(범위 안의
+    비어 있지 않은 geometry는 bbox와 교차한다). 종전에는 화면 안 route 전부(prod 전국 7만 2천
+    건)마다 ``ST_Intersects``·``ST_Intersection``을 계산했다.
+    """
+
     envelope = _admin_bbox_envelope_sql()
+    inside = _admin_geometry_inside_bbox_sql("cand")
     return f"""
-WITH geo_hits AS ({_admin_geometry_hits_sql()}),
+WITH geometry_candidates AS ({_admin_geometry_candidates_sql()}
+),
 candidates AS (
   SELECT
       f.{code_column} AS cluster_key,
@@ -934,12 +1016,26 @@ candidates AS (
   UNION ALL
   SELECT
       f.{code_column} AS cluster_key,
-      x_extension.ST_PointOnSurface(
-        x_extension.ST_Intersection(fg.geom, {envelope})
-      ) AS marker_coord
-  FROM geo_hits AS fg
-  JOIN feature.features AS f ON f.feature_id = fg.feature_id
-  WHERE f.{code_column} IS NOT NULL
+      cand.marker_point AS marker_coord
+  FROM geometry_candidates AS cand
+  JOIN feature.features AS f ON f.feature_id = cand.feature_id
+  WHERE {inside}
+    AND f.{code_column} IS NOT NULL
+{_admin_bbox_filters_sql("f")}
+  UNION ALL
+  SELECT
+      f.{code_column} AS cluster_key,
+      x_extension.ST_PointOnSurface(x_extension.ST_Intersection(crossing.geom, {envelope}))
+        AS marker_coord
+  FROM (
+    SELECT cand.feature_id, {_ADMIN_CANDIDATE_GEOM_SQL} AS geom
+    FROM geometry_candidates AS cand
+    WHERE NOT COALESCE({inside}, false)
+    OFFSET 0
+  ) AS crossing
+  JOIN feature.features AS f ON f.feature_id = crossing.feature_id
+  WHERE x_extension.ST_Intersects(crossing.geom, {envelope})
+    AND f.{code_column} IS NOT NULL
 {_admin_bbox_filters_sql("f")}
 )
 SELECT
@@ -1142,24 +1238,25 @@ def _cursor_params(cursor: str | None, *, sort: str, order: str) -> dict[str, An
     return params
 
 
-def _keyset_condition(*, sort: str, order: str) -> str:
-    column = "sort_key"
+def _keyset_condition(
+    *, sort: str, order: str, column: str = "sort_key", id_column: str = "feature_id"
+) -> str:
     op = ">" if order == "asc" else "<"
     if sort in _TEXT_SORTS:
         return (
             "(CAST(:cursor_feature_id AS uuid) IS NULL OR "
-            f"({column}, feature_id) {op} "
+            f"({column}, {id_column}) {op} "
             "(CAST(:cursor_text AS text), CAST(:cursor_feature_id AS uuid)))"
         )
     if sort in _DATETIME_SORTS:
         return (
             "(CAST(:cursor_feature_id AS uuid) IS NULL OR "
-            f"({column}, feature_id) {op} "
+            f"({column}, {id_column}) {op} "
             "(CAST(:cursor_dt AS timestamptz), CAST(:cursor_feature_id AS uuid)))"
         )
     return (
         "(CAST(:cursor_feature_id AS uuid) IS NULL OR "
-        f"({column}, feature_id) {op} "
+        f"({column}, {id_column}) {op} "
         "(CAST(:cursor_int AS integer), CAST(:cursor_feature_id AS uuid)))"
     )
 
@@ -1298,6 +1395,13 @@ _ADMIN_FEATURES_Q_EXACT_UUID_CLAUSE: Final = (
 AdminFeatureSearchScope: TypeAlias = Literal["all", "feature"]
 #: 조각 검색이 바깥 질의에 붙는 방식 — 없음·훑기·후보 id 배열(아래 #1475 설명).
 AdminFeatureQueryPath: TypeAlias = Literal["none", "scan", "candidates"]
+#: 목록 키 단계의 계획(MA) — :func:`_admin_features_sql` ``plan``.
+AdminFeatureListPlan: TypeAlias = Literal["keyset", "walk", "set"]
+#: 정렬 색인을 순서대로 걸을 수 있는 정렬(비부분 keyset 색인 — lower(name)·updated_at·created_at).
+_WALK_SORTS: Final[frozenset[str]] = frozenset({"name", "updated_at", "created_at"})
+#: 걸음 상한. 정렬 색인 앞쪽 이만큼 안에서 한 페이지가 차지 않으면 필터가 드물다는 뜻이라 집합
+#: 계획으로 다시 묻는다(아래 :func:`list_admin_features`).
+_ADMIN_FEATURES_WALK_LIMIT: Final = 20000
 
 # #1475 — 조각 검색은 **두 가지 계획 중 하나**로 간다. 둘은 같은 행 집합을 고르고(술어의
 # 뜻이 같다) 비용만 다르다. 그래서 어느 쪽을 고르든 결과는 같다.
@@ -1546,6 +1650,7 @@ def _admin_features_sql(
     *, sort: str, order: str, exact_id: bool = False, exact_uuid: bool = False,
     search_scope: AdminFeatureSearchScope = "all", q_path: AdminFeatureQueryPath = "none",
     provider_filter: bool = False, issue_filter: bool = False,
+    plan: AdminFeatureListPlan = "keyset",
 ) -> str:
     """키 단계(``base``) → 페이지(``page``) → 꾸밈 단계의 세 단으로 목록 SQL을 만든다.
 
@@ -1557,7 +1662,14 @@ def _admin_features_sql(
     중 39 s였다. 키 단계에는 정렬·필터가 실제로 쓰는 것만 붙는다: ``issue_count`` 정렬이나
     ``has_issue`` 필터면 이슈 건수, ``provider`` 정렬이나 ``provider_dataset_id`` 필터면 쓰기
     시점에 유지된 대표 원천 표(ADR-125 — 색인 keyset·색인 필터, 원천 계보를 다시 읽지 않는다).
+
+    ``plan``(MA)은 같은 행 집합을 고르는 세 계획 중 하나다 — ``keyset``(종전), ``walk``(정렬 색인을
+    ``:walk_limit``행까지만 걸은 뒤 거른다, ``walked_rows`` 열로 걸은 행 수를 알린다),
+    ``set``(``base``를 MATERIALIZED로 두어 필터를 먼저 다 푼 뒤 정렬한다).
+    고르는 규칙은 :func:`list_admin_features`.
     """
+    if plan == "walk" and sort not in _WALK_SORTS:
+        raise ValueError("walk plan needs an indexed keyset sort")
     order_sql = "ASC" if order == "asc" else "DESC"
     if exact_id:
         q_clause = _ADMIN_FEATURES_Q_EXACT_CLAUSE
@@ -1572,7 +1684,11 @@ def _admin_features_sql(
     else:
         q_clause = _ADMIN_FEATURES_Q_SCAN_CLAUSE
     # 후보 경로는 id 배열에서 시작해야 한다 — 위 #1475 설명의 LIMIT 함정.
-    materialized = "MATERIALIZED " if q_clause == _ADMIN_FEATURES_Q_CANDIDATES_CLAUSE else ""
+    materialized = (
+        "MATERIALIZED "
+        if q_clause == _ADMIN_FEATURES_Q_CANDIDATES_CLAUSE or plan == "set"
+        else ""
+    )
     filters = _admin_feature_filters_sql(q_clause)
     key_issue = sort == "issue_count" or issue_filter
     issue_join = _ADMIN_FEATURES_ISSUE_COUNT_JOIN if key_issue else ""
@@ -1597,6 +1713,28 @@ def _admin_features_sql(
     FROM feature.features AS f{source_join}{issue_join}
     WHERE {filters}{provider_clause}
 )"""
+    walked_column = ""
+    if plan == "walk":
+        walk_keyset = _keyset_condition(
+            sort=sort, order=order, column=sort_key, id_column="f.feature_id"
+        )
+        key_ctes = f"""walked AS MATERIALIZED (
+    SELECT f.feature_id
+    FROM feature.features AS f
+    WHERE {walk_keyset}
+    ORDER BY {sort_key} {order_sql}, f.feature_id {order_sql}
+    LIMIT :walk_limit
+),
+base AS (
+    SELECT
+        {id_column} AS feature_id,
+        {sort_key} AS sort_key{issue_column}
+    FROM walked
+    JOIN feature.features AS f
+      ON f.feature_id = walked.feature_id{source_join}{issue_join}
+    WHERE {filters}{provider_clause}
+)"""
+        walked_column = ",\n    (SELECT count(*) FROM walked) AS walked_rows"
     return f"""
 WITH {key_ctes},
 page AS (
@@ -1629,7 +1767,7 @@ SELECT
     COALESCE(issue.issues, '[]'::jsonb) AS issues,
     f.created_at,
     f.updated_at,
-    page.sort_key
+    page.sort_key{walked_column}
 FROM page
 JOIN feature.features AS f
   ON f.feature_id = page.feature_id{decoration_joins}
@@ -2333,24 +2471,56 @@ async def list_admin_features(
         if len(probed) < probe_limit and len(candidate_ids) <= _ADMIN_FEATURES_Q_CANDIDATE_CAP:
             q_path = "candidates"
             params["q_candidate_ids"] = candidate_ids
-    prior = (await session.execute(text(_ADMIN_FEATURES_CUSTOM_PLAN_ON_SQL), {})).one()
-    rows = (
-        await session.execute(
-            text(
-                _admin_features_sql(
-                    sort=sort,
-                    search_scope=search_scope,
-                    order=order,
-                    exact_id=q_exact is not None,
-                    exact_uuid=q_exact_uuid is not None,
-                    q_path=q_path,
-                    provider_filter=provider_dataset_id is not None,
-                    issue_filter=has_issue is not None,
-                )
-            ),
-            params,
+    narrowing = q_path == "scan" or any(
+        value is not None
+        for value in (
+            params["kinds"], params["categories"], params["lifecycle_states"],
+            params["publication_states"], params["quality_states"], provider_dataset_id,
+            has_coord, has_issue, updated_from, updated_to, params["attributes"],
         )
-    ).mappings().all()
+    )
+    plan: AdminFeatureListPlan = (
+        "walk"
+        if narrowing
+        and sort in _WALK_SORTS
+        and q_exact is None
+        and q_exact_uuid is None
+        and q_path != "candidates"
+        else "keyset"
+    )
+
+    async def _page(list_plan: AdminFeatureListPlan) -> Sequence[Any]:
+        return (
+            await session.execute(
+                text(
+                    _admin_features_sql(
+                        sort=sort,
+                        search_scope=search_scope,
+                        order=order,
+                        exact_id=q_exact is not None,
+                        exact_uuid=q_exact_uuid is not None,
+                        q_path=q_path,
+                        provider_filter=provider_dataset_id is not None,
+                        issue_filter=has_issue is not None,
+                        plan=list_plan,
+                    )
+                ),
+                {**params, "walk_limit": _ADMIN_FEATURES_WALK_LIMIT},
+            )
+        ).mappings().all()
+
+    prior = (await session.execute(text(_ADMIN_FEATURES_CUSTOM_PLAN_ON_SQL), {})).one()
+    rows = await _page(plan)
+    # 걸음(MA): 정렬 색인 앞 ``_ADMIN_FEATURES_WALK_LIMIT``행 안에서 한 페이지(+1)가 찼으면 그것이
+    # 답이다 — 그 행들이 cursor 뒤 정렬 순서의 첫 일치들이다. 덜 찼는데 상한까지 걸었으면 일치가
+    # 드문 것이므로 집합 계획(필터를 먼저 다 푼 뒤 정렬)으로 다시 묻는다. 종전 keyset 계획은 이런
+    # 필터(드문 q·kind 조합)에서 정렬 색인을 끝까지(prod 61만 행) 걸으며 행마다 heap을 읽었다
+    # (n150 2026-12-12 창 4.7 s/call, 최대 16.8 s). 덜 찼고 상한 전에 끝났으면 표 끝이라 답이
+    # 완전하다.
+    if plan == "walk" and len(rows) <= effective_limit and (
+        not rows or int(rows[0]["walked_rows"]) >= _ADMIN_FEATURES_WALK_LIMIT
+    ):
+        rows = await _page("set")
     await session.execute(
         text(_ADMIN_FEATURES_CUSTOM_PLAN_OFF_SQL),
         {"prior_plan_cache_mode": prior.prior_plan_cache_mode, "prior_jit": prior.prior_jit},
