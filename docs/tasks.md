@@ -401,3 +401,16 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   common `ops-console.md`(ADR-022·023)의 앱 채택 체크리스트 15항과 Map 고유 항목(458 topic bump·ADR-065 receipt 재설계 퇴역,
   `/v1/ops/live` 교체, 브리지)을 끝낸다. 요약은 `integration-map.md` 공용 운영 콘솔 절, 해제 조건은 acceptance.
+
+  - [ ] PR1(#1649, alembic 475): 원장·저장 표(common DDL), 458 퇴역(원장 이벤트 `x.map.*`, transaction당 하나),
+    도메인 row trigger, `/v1/ops/live`·`/live/events`·`/capabilities`(common LiveHub), BFF `POST /api/ops/live-ticket`
+    (kt1), ADR-065 receipt `meta.live_seq`, ui 0.2.10·common py dev8, 원장 보존 job(24h), `SET CONSTRAINTS ALL`
+    금지 시험, 잠금 실측(`reports/ops-ledger-lock-measurement-2026-12-12.md`). 체크리스트 1·2·3(capabilities)·4·5·7·13(원장).
+  - [ ] PR2: Dagster 브리지(leader·fencing, `dagster.run`·`dagster.step`, `record_dagster_run_failure` sensor 대체),
+    실행 상세·실패 알림 화면, n150에서 원장 잠금 재측정.
+  - [ ] PR3: 로그·요청 로그·동작(`ops_action`·`ops_log`·`ops_request_log`·`ops_call_log` 쓰기와 `purge_older_than`
+    등록), 로그 cursor S3, RequestIdMiddleware·OpsLogHandler, common 운영 모델 OpenAPI 노출(이름 충돌 해소 뒤).
+  - [ ] 후속(PR1이 남긴 것): `scripts/run-admin-feature-clone-live-acceptance.sh`(관리자 Feature clone live
+    acceptance)의 topic revision proof가 458 표(`ops_live_topic_revisions`)에 묶여 475 스키마에서는 돌지 않는다 —
+    원장 seq(`x.map.dataset_projection`·`x.map.provider_sync` 이벤트) 기반 proof와 content digest의 원장 표 제외로
+    옮긴다. 수동 live 도구라 CI 영향은 없다.

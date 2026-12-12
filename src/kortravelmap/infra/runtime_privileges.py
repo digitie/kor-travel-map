@@ -907,11 +907,8 @@ _OPS_LEDGER_ACL = (
     "GRANT UPDATE (state, result, http_status, effect, reason_code, lease_until, attempt, "
     "attempt_token, recovered_request_id, updated_at) ON TABLE ops.ops_action "
     "TO ktm_feature_runtime; END IF; "
-    "IF pg_catalog.to_regprocedure("
-    "'ops.emit_event(text, text, text, jsonb, text, text)') IS NOT NULL THEN "
-    "GRANT EXECUTE ON FUNCTION ops.emit_event(text, text, text, jsonb, text, text) "
-    "TO ktm_feature_runtime; END IF; "
     "END $ops_ledger_acl$",
+    "GRANT EXECUTE ON FUNCTION ops.emit_event(...) TO ktm_feature_runtime",
 )
 
 _ACL_ROLE_WINDOWS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -1010,6 +1007,7 @@ _OPTIONAL_ROUTINES: Mapping[str, str] = {
     "ops.lock_scoped_feature_write_protocol": "411_scoped_feature_write_kernel",
     "feature.record_mcst_theme_transition_event": "448_mcst_theme_transition",
     "feature.drain_feature_base_reprojection": "462_representative_base_writes",
+    "ops.emit_event": "475_ops_event_ledger",
 }
 
 #: 인벤토리가 지목하는 루틴 전부. `db.py`의 head 전용 preflight 목록과 달리 이것은
