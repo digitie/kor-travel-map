@@ -13,3 +13,4 @@
 - 다음: Common #111 머지 → merge commit으로 재pin → 리뷰 → 머지 → 이미지 회전 → Manager compose code-server 전환(Manager 몫).
 
 - 2026-12-12 적대 리뷰 반영: Common py-v0.1.0.dev6 `cda3c1a`로 재핀, 로컬 code-server healthcheck은 파일이 낡았을 때만 `heartbeat check --escalate-*`를 띄워 정지한 프로세스를 SIGKILL한다(바깥 escalation).
+- 2026-12-12 dev7 재핀: Common py-v0.1.0.dev7(`088fa94`, 앞 컨테이너 실행·앞 부팅 파일로는 escalation하지 않는 수정 + 운영 콘솔 P0). entrypoint의 heartbeat 래퍼 두 분기는 preflight 전에 `/tmp/kt-heartbeat`를 지운다(같은 리뷰 P1, dev7과 무관하게 고리를 끊는다).
