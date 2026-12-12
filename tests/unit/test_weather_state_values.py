@@ -301,12 +301,14 @@ def test_earliest_source_collected_at_is_null_if_any_page_is_null() -> None:
     assert earliest_or_none([]) is None
 
 
-def test_dataset_table_is_unique_and_only_external_may_be_empty() -> None:
+def test_dataset_table_is_unique_and_no_dataset_may_be_empty() -> None:
     names = [dataset.name for dataset in WEATHER_STATE_DATASETS]
     assert len(names) == len(set(names)) == 7
     assert all(name.startswith("weather.") and ":" not in name for name in names)
-    empties = [d.name for d in WEATHER_STATE_DATASETS if d.guard.allow_empty_below_baseline]
-    assert empties == [DATASET_FORECAST_EXTERNAL.name]
+    # 2026-12-12: 외부 예보도 절대 하한이 있다(빈 전량을 받지 않는다 — 적대 리뷰 P1).
+    assert not [d.name for d in WEATHER_STATE_DATASETS if d.guard.allow_empty_below_baseline]
+    assert all(d.guard.min_count > 0 for d in WEATHER_STATE_DATASETS)
+    assert DATASET_FORECAST_EXTERNAL.guard.min_count == 200
     styles = {d.style for d in WEATHER_STATE_DATASETS if d.style is not None}
     assert styles == {"ultra_short", "short", "mid", "external"}
 
