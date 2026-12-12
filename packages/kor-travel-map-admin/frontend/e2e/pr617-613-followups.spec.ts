@@ -44,8 +44,8 @@ test.describe("PR #617/#613 후속 UI", () => {
   test("운영 로그 — system/API 두 canonical stream만 노출", async ({ page }) => {
     await page.goto("/ops/logs");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "System logs" })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "API call logs" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "시스템", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "API 호출", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Job events" })).toHaveCount(0);
   });
 

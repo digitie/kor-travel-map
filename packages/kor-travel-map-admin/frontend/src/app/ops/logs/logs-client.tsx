@@ -7,6 +7,7 @@ import {
   RequestExplorer,
   isOpsLogLevel,
   LogExplorer,
+  OpsListError,
   type CallExplorerProps,
   type LogExplorerProps,
   type OpsEnvelope,
@@ -57,6 +58,13 @@ export function LogsClient({
   const [feed] = useState(createOpsLogTailFeed);
   const [logCursor, setLogCursor] = useState<OpsLogSnapshot & { requestId: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  function restart() {
+    setLiveError(null);
+    setLogCursor(null);
+    resumeLog.current = null;
+    setRefreshKey((key) => key + 1);
+  }
   const resumeLog = useRef<{ name: string; resume: OpsLiveResume } | null>(null);
   const [tab, setTab] = useState(initialTab === "api" ? "api" : "system");
   const [requestId, setRequestId] = useState("");
@@ -68,8 +76,12 @@ export function LogsClient({
   const inboundRoute = useDeferredValue(route.trim());
   const inboundStatus = useDeferredValue(status.trim());
   const normalizedLevel = initialLevel?.toUpperCase();
+  const [filters, setFilters] = useState<OpsLogFilters>({
+    source: "system",
+    min_level: isOpsLogLevel(normalizedLevel) ? normalizedLevel : undefined,
+  });
   const live = useMapLogLive({
-    enabled: tab === "system" && Boolean(logCursor?.liveCursor && logCursor.requestId === logRequestId),
+    enabled: tab === "system" && !liveError && Boolean(logCursor?.liveCursor && logCursor.requestId === logRequestId),
     subs: logCursor?.liveCursor && logCursor.requestId === logRequestId
       ? [{
           name: logSubscriptionName(logCursor.filters),
@@ -83,7 +95,10 @@ export function LogsClient({
       if (!logRequestId || event.data.request_id === logRequestId) feed.push(event);
     },
     onReset: (name, reason, resume) => {
-      if (reason.startsWith("error:")) return;
+      if (reason.startsWith("error:")) {
+        setLiveError(reason.slice("error:".length));
+        return;
+      }
       resumeLog.current = { name, resume };
       setRefreshKey((current) => current + 1);
     },
@@ -125,8 +140,7 @@ export function LogsClient({
       <RequestExplorer className="mb-4" onOpen={(id) => router.push(requestHref(id))} />
       <Tabs value={tab} onValueChange={(value) => {
         setTab(value);
-        setLogCursor(null);
-        resumeLog.current = null;
+        restart();
       }}>
         <TabsList variant="line">
           <TabsTrigger value="system">로그</TabsTrigger>
@@ -135,18 +149,21 @@ export function LogsClient({
         <TabsContent className="mt-4 space-y-4" value="system">
           <FilterBar>
             <FilterField label="요청 ID">
-              <Input aria-label="system log request ID" value={requestId} onChange={(event) => setRequestId(event.target.value)} />
+              <Input aria-label="system log request ID" value={requestId} onChange={(event) => { resumeLog.current = null; setRequestId(event.target.value); }} />
             </FilterField>
           </FilterBar>
+          {liveError && (
+            <OpsListError message={`실시간 로그 구독에 실패했습니다 (${liveError}).`} onRetry={restart} />
+          )}
           <LogExplorer
-            key={logRequestId}
-            sources={["system", "request", "audit", "run"]}
-            defaultFilters={isOpsLogLevel(normalizedLevel) ? { min_level: normalizedLevel } : undefined}
+            key={`${logRequestId}:${refreshKey}`}
+            sources={["system", "request", "audit"]}
+            filters={filters}
+            onFiltersChange={setFilters}
             fetchPage={fetchLogs}
             live={feed}
-            liveState={live.state}
+            liveState={liveError ? "offline" : live.state}
             lastEventAt={live.lastEventAt}
-            refreshKey={refreshKey}
             requestHref={requestHref}
             onSnapshot={(snapshot) => {
               setLogCursor({ ...snapshot, requestId: logRequestId });

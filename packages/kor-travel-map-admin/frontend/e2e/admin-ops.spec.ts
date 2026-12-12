@@ -159,7 +159,7 @@ const MOCK_SYSTEM_LOGS: OpsLogsResponse = {
         log_id: "l_55555555555545558555555555555555",
         logger: "e2e",
         message: "mocked system log",
-        request_id: "e2e-system-log",
+        request_id: "11111111-2222-4333-8444-555555555555",
         source: "system",
       },
     ],
@@ -220,6 +220,16 @@ async function mockOpsLogs(page: Page) {
       `Unhandled API call logs route: ${request.method()} ${apiPath}`,
     );
   });
+  await page.route("**/api/proxy/v1/ops/timeline/*", async (route) => {
+    await fulfillJson(route, {
+      data: {
+        request_id: "11111111-2222-4333-8444-555555555555",
+        items: [{ app: "map", at: "2026-06-08T09:00:00+09:00", kind: "log", ref: "log-1", summary: "mocked timeline log" }],
+      },
+      meta: MOCK_LOG_META,
+    });
+  });
+
 }
 
 async function fulfillJson(
@@ -744,42 +754,27 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "운영 로그" }),
     ).toBeVisible();
-    await expect(page.getByLabel("log page size")).toBeVisible();
-    await expect(page.getByRole("tab", { name: "System logs" })).toBeVisible();
-    await expect(
-      page.getByRole("tab", { name: "API call logs" }),
-    ).toBeVisible();
-    await expect(page.getByLabel("system log search")).toBeVisible();
-    await expect(page.getByLabel("system log level")).toBeVisible();
-    await expect(page.getByLabel("system log source")).toBeVisible();
-    const systemLogTable = page.getByRole("table", { name: "system log 목록" });
-    await expect(systemLogTable.getByRole("row").nth(1)).toBeVisible();
-    await expect(systemLogTable).not.toHaveAttribute("aria-busy", "true");
-    for (const column of ["생성", "레벨", "소스", "이벤트", "메시지", "요청"]) {
-      await expect(
-        systemLogTable.getByRole("columnheader", { name: column }),
-      ).toBeVisible();
+    await expect(page.getByLabel("쪽 크기")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "시스템", exact: true })).toBeVisible();
+    await expect(page.getByLabel("검색", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("최소 수준")).toBeVisible();
+    const systemLogTable = page.getByRole("table", { name: "로그 표" });
+    await expect(systemLogTable.getByText("mocked system log")).toBeVisible();
+    for (const column of ["시각", "수준", "위치", "메시지", "요청"]) {
+      await expect(systemLogTable.getByRole("columnheader", { name: column })).toBeVisible();
     }
-    await page.getByRole("tab", { name: "API call logs" }).click();
+
+    await page.getByRole("tab", { name: "API 호출", exact: true }).click();
     await expect(page.getByLabel("api log method")).toBeVisible();
     await expect(page.getByLabel("api log path")).toBeVisible();
     await expect(page.getByLabel("api log min status")).toBeVisible();
-    const apiLogTable = page.getByRole("table", { name: "API call log 목록" });
-    await expect(apiLogTable.getByRole("row").nth(1)).toBeVisible();
-    await expect(apiLogTable).not.toHaveAttribute("aria-busy", "true");
-    for (const column of [
-      "생성",
-      "방식",
-      "상태",
-      "소요시간",
-      "경로",
-      "요청",
-      "오류",
-    ]) {
-      await expect(
-        apiLogTable.getByRole("columnheader", { name: column }),
-      ).toBeVisible();
-    }
+    const apiLogTable = page.getByRole("table", { name: "인바운드 요청" });
+    await expect(apiLogTable.getByText("GET /v1/ops/logs")).toBeVisible();
+
+    await page.getByLabel("요청 ID", { exact: true }).fill("11111111-2222-4333-8444-555555555555");
+    await page.getByRole("button", { name: "타임라인 보기" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "요청 타임라인" })).toBeVisible();
+    await expect(page.getByText("mocked timeline log")).toBeVisible();
   });
 
   test("/v1/admin/features/dedup-reviews", async ({ page }) => {
