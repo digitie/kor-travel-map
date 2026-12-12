@@ -283,28 +283,51 @@ def test_report_survives_a_tag_write_failure() -> None:
     assert len(context.log.warnings) == 1
 
 
-def test_valkey_outage_requests_a_jittered_step_retry_within_the_run() -> None:
-    error = StateStoreUnavailable("연결 실패")
+async def test_valkey_outage_waits_in_the_op_then_requests_an_immediate_step_retry() -> None:
+    # 상태 job은 in-process executor다 — executor의 재시도 대기(seconds_to_wait)는 종료 요청을
+    # 막으므로 op 안에서 기다리고 0초로 요청한다(kortravelcommon 0.1.0.dev5 dagster_retry).
+    try:
+        raise StateStoreUnavailable("연결 실패")
+    except StateStoreUnavailable as caught:
+        error = caught
+    assert error.__traceback__ is not None
+    waits: list[float] = []
+
+    async def _sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    context = _context(retry_number=1)
     with pytest.raises(RetryRequested) as excinfo:
-        retry_state_store_outage(
-            cast(Any, _context(retry_number=1)), error, deadline=time.monotonic() + 600
+        await retry_state_store_outage(
+            cast(Any, context), error, deadline=time.monotonic() + 600, sleep=_sleep
         )
     assert excinfo.value.max_retries == 2
-    assert 48 <= excinfo.value.seconds_to_wait <= 72  # 60초 ± 20%
+    assert excinfo.value.seconds_to_wait == 0
+    (wait,) = waits
+    assert 48 <= wait <= 72  # 60초 ± 20%
     assert excinfo.value.__cause__ is error
+    # 대기 동안 실패한 시도의 frame(연결·client)을 붙잡지 않는다.
+    assert error.__traceback__ is None
 
 
 @pytest.mark.parametrize(("retry_number", "remaining"), [(2, 600.0), (0, 20.0)])
-def test_valkey_outage_fails_when_retries_or_run_time_are_used_up(
+async def test_valkey_outage_fails_when_retries_or_run_time_are_used_up(
     retry_number: int, remaining: float
 ) -> None:
     error = StateStoreUnavailable("연결 실패")
+    waits: list[float] = []
+
+    async def _sleep(seconds: float) -> None:
+        waits.append(seconds)
+
     with pytest.raises(StateStoreUnavailable):
-        retry_state_store_outage(
+        await retry_state_store_outage(
             cast(Any, _context(retry_number=retry_number)),
             error,
             deadline=time.monotonic() + remaining,
+            sleep=_sleep,
         )
+    assert waits == []
 
 
 def test_jitter_stays_within_twenty_percent() -> None:

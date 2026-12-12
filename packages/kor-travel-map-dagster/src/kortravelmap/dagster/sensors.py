@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 
 from kortravelcommon.dagster import RecoveryPolicy
+from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.infra.failure_summary import FailureSummary, summarize_failure
 from kortravelmap.infra.feature_update_executor import (
     FeatureUpdateTerminalizationFailed,
@@ -24,7 +25,6 @@ from dagster import (
     RunRequest,
     SensorEvaluationContext,
     SkipReason,
-    job,
     op,
     run_failure_sensor,
     sensor,
@@ -43,8 +43,20 @@ if TYPE_CHECKING:
     from kortravelmap.infra.feature_update_repo import FeatureUpdateRequest
     from kortravelmap.infra.scope_repo import SigunguByRadiusResolver
 
-FEATURE_UPDATE_SENSOR_INTERVAL_SECONDS: Final[int] = 15
-"""ADR-045 D-6 feature update queue polling interval."""
+FEATURE_UPDATE_SENSOR_INTERVAL_SECONDS: Final[int] = 120
+"""ADR-045 D-6 feature update queue polling interval.
+
+2026-12-12 15초 → 120초. 큐는 관리자·API 갱신 요청을 기다린다 — n150 24시간 5,055 tick이 전부
+"queued 없음"이었다(요청 0건). 공유 ``dagster_shared.job_ticks``의 tick 기록·정리(purge가 그
+instance의 가장 비싼 문장)가 이 sensor 몫만 하루 5,760 → 720 tick으로 준다. 대가는 요청이 worker
+run이 되기까지 최대 2분이다 — 갱신 하나가 provider 수집으로 수 분이라 상대 지연은 작다. 한 tick
+상한(:data:`FEATURE_UPDATE_SENSOR_MAX_RUN_REQUESTS` 10건)으로 시간당 300건까지 낸다."""
+
+FEATURE_UPDATE_FAILURE_SENSOR_INTERVAL_SECONDS: Final[int] = 120
+"""worker run 실패 sensor 최소 간격(2026-12-12, 기본 30초 → 120초).
+
+실패 run 하나를 한 tick에 반영하므로(아래 sensor 설명) 시간당 30건까지 닫는다 — worker 실패는 하루
+몇 건이다. 요청이 ``running``으로 남는 시간이 최대 2분 늘어난다."""
 
 FEATURE_UPDATE_SENSOR_MAX_RUN_REQUESTS: Final[int] = 10
 """sensor tick 1회에 요청할 feature update worker run 상한."""
@@ -158,7 +170,7 @@ async def execute_feature_update_request_op(
     return metadata
 
 
-@job(
+@single_process_job(
     name="feature_update_request_worker",
     tags={
         **RecoveryPolicy(max_runtime_seconds=21_600).tags(
@@ -202,6 +214,7 @@ def feature_update_request_queue_sensor(
     name="feature_update_request_failure_sensor",
     monitored_jobs=[feature_update_request_worker_job],
     default_status=DefaultSensorStatus.RUNNING,
+    minimum_interval_seconds=FEATURE_UPDATE_FAILURE_SENSOR_INTERVAL_SECONDS,
 )
 def feature_update_request_failure_sensor(
     context: RunFailureSensorContext,

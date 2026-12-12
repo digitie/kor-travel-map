@@ -396,3 +396,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   474(바뀌는 열을 색인에서 빼고 fillfactor, 같은 값 재기록 생략)와 같은 원본 재관측 한 문장 처리가 배포된 뒤 n150 읽기
   전용으로 하루 WAL·HOT 비율·적재 시간을 배포 전(performance.md §5.4)과 비교한다. 해제 조건은 acceptance.
+
+- [ ] T-OPS-CONSOLE — **공용 운영 콘솔(common ops console) 채택 — P1 진행 중(common P0 먼저)**
+
+  common `ops-console.md`(ADR-022·023)의 앱 채택 체크리스트 15항과 Map 고유 항목(458 topic bump·ADR-065 receipt 재설계 퇴역,
+  `/v1/ops/live` 교체, 브리지)을 끝낸다. 요약은 `integration-map.md` 공용 운영 콘솔 절, 해제 조건은 acceptance.

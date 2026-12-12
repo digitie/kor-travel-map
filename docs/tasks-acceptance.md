@@ -2346,3 +2346,40 @@ source link 갱신 225만, Feature 갱신 39만·HOT 0.
 - [ ] 같은 원본 재관측이 per-row 문장을 돌지 않는다 — `INSERT INTO provider_sync.source_records` 호출 수가 새 record 수에
   가깝다.
 - [ ] (선택) writer를 멈춘 창에서 base 표 `VACUUM (FULL, ANALYZE)` 여부를 소유자가 정한다(디스크 여유 확인).
+
+## T-OPS-CONSOLE
+
+근거: kor-travel-common `docs/architecture/ops-console.md` §13(accepted 2026-12-12, common PR #112)·ADR-022·ADR-023, 요약
+`docs/integration-map.md` "공용 운영 콘솔 채택". 상태: **P1 — 진행 중(common P0 먼저)**. PinVi도 P1, geo·transport·weather는 P2(나중,
+다른 에이전트). 선행: common P0 공용 프리미티브 릴리스, Manager 외부 선행(n150 node-exporter·`ops_monitor` 함수·공용 Telegram 비밀).
+
+앱 채택 체크리스트(설계 §13.1):
+
+- [ ] 1. common py 핀을 `ops` extra 포함 버전으로, ui·tokens tarball을 그 catalog로 올린다.
+- [ ] 2. migration(common DDL 생성기): `ops_event`·`ops_event_pending`·`ops_event_txmark`·`ops_event_seq`(CACHE 1)·`ops_event_watermark`·
+  deferred trigger·`ops_live_ticket_claim`·`ops_bridge_state`·`ops_run_summary`·`ops_failure_*`·`ops_alert_delivery`·`ops_action`·`ops_log`·
+  `ops_request_log`·`ops_call_log`. runtime 역할은 `emit_event` EXECUTE만, 권한 부여는 같은 migration(458의 42501 교훈), CI에
+  `SET CONSTRAINTS ALL` grep.
+- [ ] 3. `{ops}` = `/v1/ops`와 인증 의존성, `GET {ops}/capabilities`.
+- [ ] 4. ticket 발급 위치(BFF `POST /api/ops/live-ticket`), 32바이트 이상 비밀 1개, `Origin` 허용 목록.
+- [ ] 5. 브라우저가 API origin `{ops}/live`에 직접 붙는다(공개 API URL, 관리자 화면 origin 허용, 앞단 proxy upgrade·idle ≥ 60초).
+- [ ] 6. Dagster 명명 operation 레지스트리에 Map 코드 위치 등록(현행 `/v1/ops/pipeline/*` 명명 operation 이전).
+- [ ] 7. 도메인 이벤트 생산 지점에 `emit_event`(한 사실 한 지점 — import job·update request·offline upload 등), `x.map.*` 확장 topic 선언.
+- [ ] 8. Dagster 자원 `application_name = dagster-run:<id8>`, run tag `kortravel/action_id`·`kortravel/request_id`, contextvar `run_id`·`step_key`.
+- [ ] 9. httpx client `calllog.instrument`(`bounded_request`는 `sink` 인자), quota 원천 주입.
+- [ ] 10. `RequestIdMiddleware`·`OpsLogHandler`·요청 로그 미들웨어 등록, Map 로컬 구현(`ops.system_log`·`ops.api_call_log` 경로) 삭제.
+- [ ] 11. (외부 선행) Manager가 map DB에 `ops_monitor` 스키마·`SECURITY DEFINER` 함수를 만들고 runtime 역할에 EXECUTE만 준다. Map migration은
+  존재만 확인한다. 브리지 leader 세션은 pooler를 거치지 않는다.
+- [ ] 12. 공용 운영 Telegram bot token·chat id 비밀 주입, 실패 서명 경보 켜기.
+- [ ] 13. 보존 job에 `purge_older_than` 등록.
+- [ ] 14. 공용 화면 연결·확장 칸 메뉴, `ops-status` 레지스트리 밖 enum 렌더 없음 시험.
+- [ ] 15. 라이브 e2e: 연결·재연결·`since` 재개·reset·polling 대체·tier 3 동작·`unknown` 복구.
+
+Map 고유(설계 §13 P1):
+
+- [ ] 현행 `/v1/ops/live`(연결별 DB polling·60초 ticket)를 원장 tail·재개·lease로 교체하고 기존 topic 기능 회귀가 없다.
+- [ ] alembic 458 topic revision 표식을 원장 이벤트로 대체하고 458을 퇴역한다. POI target causal receipt(종전 ADR-065)를 원장 `seq` 기반으로
+  다시 설계한다(원장 trigger를 `IMMEDIATE`로 만들지 않는다). 458형 once-deferred 잠금 + 원장 교착 시험이 녹색.
+- [ ] Dagster 브리지가 `record_dagster_run_failure` sensor를 대체하고(sensor 삭제), 순수 Dagster 실패가 WS로 온다.
+- [ ] 실행 상세·실패 알림·로그 화면, 로그 cursor S3(서명 opaque cursor).
+

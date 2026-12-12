@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Final, Literal, Protocol, cast, runtime_checkable
 
 from kortravelmap.core.events import compare_event_occurrences
 from kortravelmap.core.scoring import (
+    SPATIAL_DECAY_METERS,
     THRESHOLD_MANUAL,
     WEIGHT_CATEGORY,
     WEIGHT_NAME,
@@ -276,7 +277,10 @@ def find_dedup_candidates(
 
     Notes
     -----
-    ``max_distance_m``가 없으면 O(len(left) × len(right)). 있으면 격자 3×3 이웃 칸만 본다.
+    ``max_distance_m``가 없으면 결과는 전수 비교(O(len(left) × len(right)))와 **같고**, 비교는
+    :class:`_ExhaustiveBlocks`가 고른 쌍(정확 blocking 반경 안이거나 정규화 이름이 같은 쌍)만
+    한다 — 나머지 쌍은 점수 상한이 수동 검토 임계값 밑이라 언제나 제외되기 때문이다. 있으면 격자
+    3×3 이웃 칸만 본다.
     """
     if match not in DEDUP_MATCH_MODES:
         raise ValueError(f"dedup match 방식 아님: {match!r}")
@@ -286,13 +290,16 @@ def find_dedup_candidates(
         # 이름만 같으면 올리는 방식에 거리 상한이 없으면 전국 동명 시설이 전부 쌍이 된다.
         # 근접 규칙은 반경이 상수(PROXIMITY_RADIUS_M)라 탐색 반경이 없어도 된다.
         raise ValueError(f"match={match!r}에는 max_distance_m이 필요하다")
-    if match == "score_or_proximity":
-        left, right = list(left), list(right)  # 근접 거름이 두 집합을 한 번 더 본다
+    if match == "score_or_proximity" or max_distance_m is None:
+        # 근접 거름과 전수 blocking이 두 집합을 한 번 더 본다.
+        left, right = list(left), list(right)
     candidates: list[DedupCandidate] = []
     if max_distance_m is None:
-        right_list = list(right)
+        right_list = cast("list[DedupInput]", right)
+        blocks = _ExhaustiveBlocks.build(right_list, cast("list[DedupInput]", left))
         for a in left:
-            for b in right_list:
+            others = right_list if blocks is None else blocks.reachable(a)
+            for b in others:
                 cand = _score_candidate(
                     a, b, include_auto_merge=include_auto_merge, match=match
                 )
@@ -374,9 +381,26 @@ class _CoordGrid:
         self._lat_step = math.degrees(radius_m * _GRID_SLACK / _EARTH_RADIUS_M)
         self._lon_step = self._lat_step / math.cos(math.radians(_GRID_LAT_BOUND_DEG))
         self._cells: dict[tuple[int, int], list[DedupInput]] = defaultdict(list)
-        for item in items:
+        self._index_cells: dict[tuple[int, int], list[int]] = defaultdict(list)
+        for index, item in enumerate(items):
             if item.coord is not None:
-                self._cells[self._key(item.coord)].append(item)
+                key = self._key(item.coord)
+                self._cells[key].append(item)
+                self._index_cells[key].append(index)
+
+    def near_indices(self, coord: Coordinate) -> Iterable[int]:
+        """반경 안 항목의 입력 순서 index(칸 순서대로 — 정렬은 호출자가 한다)."""
+        lat_key, lon_key = self._key(coord)
+        for d_lat in (-1, 0, 1):
+            for d_lon in (-1, 0, 1):
+                key = (lat_key + d_lat, lon_key + d_lon)
+                for item, index in zip(
+                    self._cells.get(key, ()), self._index_cells.get(key, ()), strict=True
+                ):
+                    if item.coord is not None and (
+                        haversine_meters(coord, item.coord) <= self._radius_m
+                    ):
+                        yield index
 
     def _key(self, coord: Coordinate) -> tuple[int, int]:
         return (
@@ -393,6 +417,83 @@ class _CoordGrid:
                         haversine_meters(coord, item.coord) <= self._radius_m
                     ):
                         yield item
+
+
+_EXHAUSTIVE_BLOCK_RADIUS_M: Final[float] = PROXIMITY_RADIUS_M
+"""탐색 반경 없는 점수 비교(전수 비교)의 **정확한** blocking 반경(m) — 근접 규칙 반경과 같다.
+
+전수 비교의 결과를 바꾸지 않고 비교 수만 줄인다(2026-12-12 n150: ``refresh_dedup_candidates``가
+날마다 2,780초, 그중 TourAPI 1만 건 × MCST 4만 건 한 쌍이 비교 4억 회였다). 점수는
+``0.45·이름 + 0.35·거리 + 0.20·범주``이고(범주는 한 값끼리라 0 또는 1, 이름 ≤ 1) 임계값은 0.65다.
+이 반경 밖(또는 한쪽 좌표 없음)이면 거리 성분은 ``0.35·exp(-600/50)`` ≈ 2.2e-6 이하라:
+
+- 정규화 이름이 다르면 Jaro-Winkler는 1보다 적어도 ``0.2 / 긴 이름 길이``만큼 작다(Jaro의 세
+  항 중 하나가 ``1/길이``만큼 모자라고, Winkler 접두 보정은 모자람의 60 %를 남긴다). 그래서
+  점수 상한이 ``0.65 − 0.45·0.2/길이 + 2.2e-6``로 임계값 밑이다(이름이 2만 자보다 짧으면 —
+  :meth:`_ExhaustiveBlocks.build`가 길이를 확인하고 아니면 전수로 돈다).
+- 정규화 이름이 비면 이름 성분이 0이라 상한이 0.20 남짓이다.
+- 근접 규칙(``score_or_proximity``)도 이 반경(600 m) 안만 본다.
+
+그래서 이 반경 안이거나 정규화 이름이 같은 쌍만 비교해도 후보 목록은 전수 비교와 같다(같은 순서 —
+``tests/unit/test_dedup_exhaustive_blocks.py``가 전수 비교와 대조한다)."""
+
+
+class _ExhaustiveBlocks:
+    """전수 비교(탐색 반경 없음)에서 후보가 될 수 있는 오른쪽 항목만 고른다(결과는 전수와 같다).
+
+    :data:`_EXHAUSTIVE_BLOCK_RADIUS_M` 반경 격자 + 정규화 이름 색인의 합집합이다. 입력 순서
+    index를 오름차순으로 돌려준다 — 전수 비교의 순회 순서(왼쪽 하나에 오른쪽을 입력 순으로)와
+    같아야 같은 점수의 후보가 같은 순서로 남는다(정렬은 안정 정렬이다).
+    """
+
+    def __init__(self, items: Sequence[DedupInput]) -> None:
+        self._items = items
+        self._grid = _CoordGrid(items, _EXHAUSTIVE_BLOCK_RADIUS_M)
+        self._by_name: dict[str, list[int]] = defaultdict(list)
+        for index, item in enumerate(items):
+            key = normalize_kr_place_name(item.name)
+            if key:
+                self._by_name[key].append(index)
+
+    @classmethod
+    def build(
+        cls, items: Sequence[DedupInput], others: Iterable[DedupInput]
+    ) -> _ExhaustiveBlocks | None:
+        """``items``(오른쪽) 색인. 반경 밖 쌍을 버리는 근거가 서지 않으면 ``None``(전수 비교).
+
+        근거는 :data:`_EXHAUSTIVE_BLOCK_RADIUS_M` 설명의 부등식이다. 가중치·임계값·이름 길이를
+        그 자리에서 다시 넣어 확인한다 — 상수가 바뀌어 부등식이 깨지면 조용히 후보를 잃지 않고
+        전수로 돈다.
+        """
+        longest = max(
+            (len(normalize_kr_place_name(item.name)) for item in (*items, *others)),
+            default=0,
+        )
+        far_spatial = math.exp(-_EXHAUSTIVE_BLOCK_RADIUS_M / SPATIAL_DECAY_METERS)
+        name_gap = 0.2 / max(longest, 1)
+        different_name_bound = (
+            WEIGHT_NAME * (1.0 - name_gap) + WEIGHT_SPATIAL * far_spatial + WEIGHT_CATEGORY
+        )
+        empty_name_bound = WEIGHT_SPATIAL * far_spatial + WEIGHT_CATEGORY
+        # 부동소수 여유(1e-9)를 두고 엄격히 밑이어야 한다.
+        if max(different_name_bound, empty_name_bound) >= THRESHOLD_MANUAL - 1e-9:
+            return None
+        if PROXIMITY_RADIUS_M > _EXHAUSTIVE_BLOCK_RADIUS_M:
+            return None
+        return cls(items)
+
+    def reachable_indices(self, item: DedupInput) -> list[int]:
+        """``item``과 후보가 될 수 있는 항목의 index(오름차순, 중복 없음)."""
+        found: set[int] = set()
+        if item.coord is not None:
+            found.update(self._grid.near_indices(item.coord))
+        key = normalize_kr_place_name(item.name)
+        if key:
+            found.update(self._by_name.get(key, ()))
+        return sorted(found)
+
+    def reachable(self, item: DedupInput) -> list[DedupInput]:
+        return [self._items[index] for index in self.reachable_indices(item)]
 
 
 @lru_cache(maxsize=262_144)
@@ -605,7 +706,8 @@ def find_sibling_candidates(
 
     Notes
     -----
-    ``max_distance_m``가 없으면 O(n²/2).
+    ``max_distance_m``가 없으면 결과는 전수 비교(O(n²/2))와 같고, 비교는
+    :class:`_ExhaustiveBlocks`가 고른 쌍만 한다(:func:`find_dedup_candidates`와 같은 근거).
     """
     if match not in DEDUP_MATCH_MODES:
         raise ValueError(f"dedup match 방식 아님: {match!r}")
@@ -618,9 +720,15 @@ def find_sibling_candidates(
     items = list(features)
     candidates: list[DedupCandidate] = []
     if max_distance_m is None:
+        blocks = _ExhaustiveBlocks.build(items, items)
         for i in range(len(items)):
             a = items[i]
-            for j in range(i + 1, len(items)):
+            later = (
+                range(i + 1, len(items))
+                if blocks is None
+                else (j for j in blocks.reachable_indices(a) if j > i)
+            )
+            for j in later:
                 b = items[j]
                 if a.feature_id == b.feature_id:
                     continue  # self-pair (중복 입력) 제외
