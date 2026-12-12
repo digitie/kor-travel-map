@@ -64,7 +64,8 @@ _PACKAGES: Final[tuple[str, ...]] = (
 #: 패키지별 수집 하한. 숫자 자체가 목적이 아니라 **0이 아님**이 목적이다.
 _MINIMUM_STATEMENTS: Final[dict[str, int]] = {
     "kortravelmap.infra": 300,
-    "kortravelmap.api": 10,
+    # 475에서 옛 `/v1/ops/live` polling SQL이 사라져 api 직접 SQL은 몇 개뿐이다(수집 생존만 본다).
+    "kortravelmap.api": 3,
 }
 
 #: 문장으로 볼 시작 토큰. 조각(컬럼 목록·CTE 본문·술어)은 여기 걸리지 않는다.

@@ -8,9 +8,9 @@
   ``local_only=true``로 부른다(깊이 1, 앱당 2초·전체 4초, ``meta.sources``에 앱별 결과).
 - ``GET /v1/ops/calls/outbound`` — 상위 API(target)별 창 집계. quota 원천이 없어 quota 필드는 null.
 - ``GET /v1/ops/calls/inbound`` — 인바운드 요청 기록(표본).
-- ``GET /v1/ops/calls/{call_id}`` — 호출 한 건(common ``CallRecord``).
+- ``GET /v1/ops/calls/{call_id}`` — 호출 한 건(common ``OpsCallRecord``).
 
-응답은 common ``Envelope``(``{data, meta}``,
+응답은 common ``OpsEnvelope``(``{data, meta}``,
 ``meta.request_id``·``duration_ms``·``generated_at``·``page``)다. 목록 cursor는 common
 ``CursorCodec``(S3 서명, ``kid`` 교체)이고 위조·다른 질의 재사용은 422 ``CURSOR_TAMPERED``다.
 ``include_total=true``일 때만 전체 건수를 센다.
@@ -39,12 +39,12 @@ from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.context import request_id_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
 from kortravelcommon.ops.models import (
-    CallRecord,
-    Envelope,
+    OpsCallRecord,
+    OpsEnvelope,
     Instant,
     OpsMeta,
-    PageMeta,
-    SourceStatus,
+    OpsPageMeta,
+    OpsSourceStatus,
 )
 from kortravelcommon.ops.redaction import redact_text, redact_value
 from kortravelmap.infra.ops_log_repo import (
@@ -267,8 +267,8 @@ def _ops_meta(
     request: Request,
     started: float,
     *,
-    page: PageMeta | None = None,
-    sources: list[SourceStatus] | None = None,
+    page: OpsPageMeta | None = None,
+    sources: list[OpsSourceStatus] | None = None,
 ) -> OpsMeta:
     return OpsMeta(
         request_id=response_request_id(request),
@@ -300,7 +300,7 @@ def _log_item(row: OpsLogRow) -> OpsLogItem:
 
 @router.get(
     "/logs",
-    response_model=Envelope[OpsLogList],
+    response_model=OpsEnvelope[OpsLogList],
     summary="운영 로그(system·request·audit) — request_id 서버 필터, q는 message·event·logger",
     responses={
         501: {"description": "``source=run``은 Dagster 브리지가 run 이벤트를 노출한 뒤 연다."}
@@ -328,7 +328,7 @@ async def get_ops_logs(
     include_total: Annotated[
         bool, Query(description="전체 건수를 함께 센다(느릴 수 있다).")
     ] = False,
-) -> Envelope[OpsLogList]:
+) -> OpsEnvelope[OpsLogList]:
     """``source``의 로그를 최신순(``at DESC``)으로. 저장 수준은 기본 WARNING 이상(설계 §6.2)."""
     started = time.monotonic()
     if source == "run":
@@ -382,12 +382,12 @@ async def get_ops_logs(
         if has_more and rows
         else None
     )
-    return Envelope[OpsLogList](
+    return OpsEnvelope[OpsLogList](
         data=OpsLogList(items=[_log_item(row) for row in rows]),
         meta=_ops_meta(
             request,
             started,
-            page=PageMeta(page_size=page_size, next_cursor=next_cursor, total=total),
+            page=OpsPageMeta(page_size=page_size, next_cursor=next_cursor, total=total),
         ),
     )
 
@@ -471,7 +471,7 @@ _PEER_ITEMS = TypeAdapter(list[TimelineItem])
 
 async def _peer_timeline(
     peer: OpsTimelinePeer, request_id: str
-) -> tuple[list[TimelineItem], SourceStatus]:
+) -> tuple[list[TimelineItem], OpsSourceStatus]:
     """다른 앱의 ``GET {ops}/timeline/{request_id}?local_only=true`` — 실패는 상태로만 돌려준다."""
     checked = datetime.now(UTC)
     headers = {
@@ -499,20 +499,20 @@ async def _peer_timeline(
                 total_timeout_seconds=_PEER_TIMEOUT_SECONDS,
             )
     except httpx.TimeoutException:
-        return [], SourceStatus(name=peer.app, status="unavailable", checked_at=checked,
+        return [], OpsSourceStatus(name=peer.app, status="unavailable", checked_at=checked,
                                 reason="TIMEOUT")
     except httpx.HTTPError:
-        return [], SourceStatus(name=peer.app, status="unavailable", checked_at=checked,
+        return [], OpsSourceStatus(name=peer.app, status="unavailable", checked_at=checked,
                                 reason="UNREACHABLE")
     if response.status_code != 200:
-        return [], SourceStatus(name=peer.app, status="unavailable", checked_at=checked,
+        return [], OpsSourceStatus(name=peer.app, status="unavailable", checked_at=checked,
                                 reason="UPSTREAM_STATUS")
     try:
         payload = response.json()
         raw_items = payload["data"]["items"]
         items = _PEER_ITEMS.validate_python(raw_items)
     except (ValueError, KeyError, TypeError, ValidationError):
-        return [], SourceStatus(name=peer.app, status="unavailable", checked_at=checked,
+        return [], OpsSourceStatus(name=peer.app, status="unavailable", checked_at=checked,
                                 reason="BAD_RESPONSE")
     # 항목의 앱 이름은 설정이 정한다(peer가 다른 앱을 사칭하지 못한다). summary는 한 번 더 가린다.
     return (
@@ -520,13 +520,13 @@ async def _peer_timeline(
             item.model_copy(update={"app": peer.app, "summary": redact_text(item.summary)})
             for item in items
         ],
-        SourceStatus(name=peer.app, status="ok", checked_at=checked),
+        OpsSourceStatus(name=peer.app, status="ok", checked_at=checked),
     )
 
 
 async def _merge_peers(
     peers: Sequence[OpsTimelinePeer], request_id: str
-) -> tuple[list[TimelineItem], list[SourceStatus]]:
+) -> tuple[list[TimelineItem], list[OpsSourceStatus]]:
     if not peers:
         return [], []
     tasks = [asyncio.create_task(_peer_timeline(peer, request_id)) for peer in peers]
@@ -534,7 +534,7 @@ async def _merge_peers(
     for task in pending:
         task.cancel()
     items: list[TimelineItem] = []
-    sources: list[SourceStatus] = []
+    sources: list[OpsSourceStatus] = []
     for peer, task in zip(peers, tasks, strict=True):
         if task in done and not task.cancelled() and task.exception() is None:
             peer_items, status = task.result()
@@ -542,7 +542,7 @@ async def _merge_peers(
             sources.append(status)
         else:
             sources.append(
-                SourceStatus(
+                OpsSourceStatus(
                     name=peer.app,
                     status="unavailable",
                     checked_at=datetime.now(UTC),
@@ -554,7 +554,7 @@ async def _merge_peers(
 
 @router.get(
     "/timeline/{request_id}",
-    response_model=Envelope[TimelineData],
+    response_model=OpsEnvelope[TimelineData],
     summary="요청 타임라인(앱 간 병합, 깊이 1)",
 )
 async def get_ops_timeline(
@@ -566,13 +566,13 @@ async def get_ops_timeline(
         bool,
         Query(description="true면 이 앱의 기록만(다른 앱을 부르지 않는다 — 앱 간 병합의 깊이 1)."),
     ] = False,
-) -> Envelope[TimelineData]:
+) -> OpsEnvelope[TimelineData]:
     """``request_id`` 하나에 묶인 요청·호출·로그·동작을 시각순으로. 시계 차이는 보정하지 않는다."""
     started = time.monotonic()
     checked = datetime.now(UTC)
     rows = await timeline_rows(session, request_id)
     items = _local_items(rows)
-    sources = [SourceStatus(name=APP_NAME, status="ok", checked_at=checked)]
+    sources = [OpsSourceStatus(name=APP_NAME, status="ok", checked_at=checked)]
     if not local_only:
         peer_items, peer_sources = await _merge_peers(
             _peers_for(rows, _settings(request).ops_timeline_peers), request_id
@@ -580,7 +580,7 @@ async def get_ops_timeline(
         items.extend(peer_items)
         sources.extend(peer_sources)
     items.sort(key=lambda item: (item.at, item.app, item.kind, item.ref))
-    return Envelope[TimelineData](
+    return OpsEnvelope[TimelineData](
         data=TimelineData(request_id=request_id, items=items[:_TIMELINE_MAX_ITEMS]),
         meta=_ops_meta(request, started, sources=sources),
     )
@@ -591,7 +591,7 @@ async def get_ops_timeline(
 
 @router.get(
     "/calls/outbound",
-    response_model=Envelope[OutboundCallsData],
+    response_model=OpsEnvelope[OutboundCallsData],
     summary="아웃바운드 호출 target별 집계(호출 수·오류율·p95·마지막 오류)",
 )
 async def get_outbound_calls(
@@ -599,7 +599,7 @@ async def get_outbound_calls(
     session: Annotated[AsyncSession, Depends(get_session)],
     _principal: Annotated[OpsOperatorContext, Depends(_require_read)],
     hours: Annotated[int, Query(ge=1, le=720, description="집계 창(시간).")] = 24,
-) -> Envelope[OutboundCallsData]:
+) -> OpsEnvelope[OutboundCallsData]:
     """최근 ``hours`` 시간. quota 원천이 없어 ``quota_used``·``quota_limit``은 null이다."""
     started = time.monotonic()
     rows = await outbound_call_aggregates(session, hours=hours)
@@ -619,7 +619,7 @@ async def get_outbound_calls(
         )
         for row in rows
     ]
-    return Envelope[OutboundCallsData](
+    return OpsEnvelope[OutboundCallsData](
         data=OutboundCallsData(window_hours=hours, items=items),
         meta=_ops_meta(request, started),
     )
@@ -627,7 +627,7 @@ async def get_outbound_calls(
 
 @router.get(
     "/calls/inbound",
-    response_model=Envelope[InboundRequestList],
+    response_model=OpsEnvelope[InboundRequestList],
     summary="인바운드 요청 기록(표본: 오류·느린 요청·쓰기 전부, 읽기 10%)",
 )
 async def get_inbound_calls(
@@ -642,7 +642,7 @@ async def get_inbound_calls(
     request_id: Annotated[str | None, Query(pattern=_REQUEST_ID_PATTERN)] = None,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
-) -> Envelope[InboundRequestList]:
+) -> OpsEnvelope[InboundRequestList]:
     """``ops.ops_request_log``를 최신순으로."""
     started = time.monotonic()
     filters = {
@@ -674,7 +674,7 @@ async def get_inbound_calls(
         if has_more and rows
         else None
     )
-    return Envelope[InboundRequestList](
+    return OpsEnvelope[InboundRequestList](
         data=InboundRequestList(
             items=[
                 InboundRequestItem(
@@ -694,14 +694,14 @@ async def get_inbound_calls(
             ]
         ),
         meta=_ops_meta(
-            request, started, page=PageMeta(page_size=page_size, next_cursor=next_cursor)
+            request, started, page=OpsPageMeta(page_size=page_size, next_cursor=next_cursor)
         ),
     )
 
 
 @router.get(
     "/calls/{call_id}",
-    response_model=Envelope[CallRecord],
+    response_model=OpsEnvelope[OpsCallRecord],
     summary="아웃바운드 호출 한 건(가린 URL·상태·시간)",
 )
 async def get_call_detail(
@@ -709,7 +709,7 @@ async def get_call_detail(
     session: Annotated[AsyncSession, Depends(get_session)],
     _principal: Annotated[OpsOperatorContext, Depends(_require_logs)],
     call_id: Annotated[str, Path(pattern=_CALL_ID_PATTERN)],
-) -> Envelope[CallRecord]:
+) -> OpsEnvelope[OpsCallRecord]:
     """호출 로그 한 건. 본문은 저장하지 않는다(설계 §9.4) — URL은 저장 전에 가렸다."""
     started = time.monotonic()
     row = await get_call(session, call_id)
@@ -718,8 +718,8 @@ async def get_call_detail(
             status_code=404,
             detail={"code": "CALL_NOT_FOUND", "message": "호출 기록이 없습니다.", "details": {}},
         )
-    return Envelope[CallRecord](
-        data=CallRecord(
+    return OpsEnvelope[OpsCallRecord](
+        data=OpsCallRecord(
             call_id=row.call_id,
             direction=row.direction,
             request_id=row.request_id,

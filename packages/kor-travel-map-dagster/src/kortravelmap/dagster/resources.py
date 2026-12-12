@@ -63,7 +63,6 @@ from .feature_operation_tracking import (
 )
 from .mois_chunked_load import MoisLoadPlan, resolve_mois_load_plan
 from .mois_source_sync import ensure_mois_source_db_fresh
-from .ops_telemetry import bind_run_context
 from .provider_fetchers import (
     fetch_datagokr_file_data_records,
     fetch_khoa_beaches,
@@ -1402,24 +1401,49 @@ def kor_travel_geo_dataset_resource(_context: InitResourceContext) -> GeoDataset
     return GeoDatasetHandle(KorTravelMapSettings())
 
 
+def run_application_name(run_id: str | None) -> str:
+    """DB 세션 ``application_name`` — ``dagster-run:<run_id 앞 8자>``(운영 콘솔 설계 §7.2).
+
+    ``pg_stat_activity``의 세션을 run에 대응한다(정체 추정·긴 transaction 표의 원천). run 밖
+    (sensor·schedule 평가)에서 만든 resource는 ``dagster-run:-``다.
+    """
+    return f"dagster-run:{run_id[:8]}" if run_id else "dagster-run:-"
+
+
+def _resource_step_key(context: InitResourceContext) -> str | None:
+    """resource를 연 step(multiprocess executor는 step마다 resource를 연다). 모르면 ``None``."""
+    metadata: Any = getattr(getattr(context, "log", None), "logging_metadata", None)
+    step_key = getattr(metadata, "step_key", None)
+    return step_key if isinstance(step_key, str) and step_key else None
+
+
 @resource(description="kor-travel-map app DB에 연결된 AsyncKorTravelMapClient.")
 def kor_travel_map_client_resource(
-    _context: InitResourceContext,
+    context: InitResourceContext,
 ) -> Iterator[AsyncKorTravelMapClient]:
     """Dagster ``kor_travel_map_client`` 기본 resource.
 
-    초기화 때 run의 ``run_id``·``step_key``를 운영 상관 키 contextvar에 둔다 — 이 run의 아웃바운드
-    호출 로그(``ops.ops_call_log``)와 ``record_ops_log``가 그 값을 단다(공용 운영 콘솔 §9.1·§9.4).
+    DB 연결에 ``application_name = dagster-run:<id8>``를 달고, resource 수명 동안 common
+    ``bind_call_context``로 ``run_id``·``step_key`` contextvar를 묶는다(운영 콘솔 채택 체크리스트
+    8).
     """
-    bind_run_context(_context)
+    from kortravelcommon.ops.context import bind_call_context
+
     settings = KorTravelMapSettings()
+    run_id = getattr(context, "run_id", None)
+    run_id = run_id if isinstance(run_id, str) and run_id else None
     engine = make_async_engine(
         require_pg_dsn(settings),
         pool_size=1,
         max_overflow=0,
-        server_settings={"statement_timeout": "600000", "lock_timeout": "30000"},
+        server_settings={
+            "statement_timeout": "600000",
+            "lock_timeout": "30000",
+            "application_name": run_application_name(run_id),
+        },
     )
     try:
-        yield AsyncKorTravelMapClient(engine, settings=settings)
+        with bind_call_context(run_id=run_id, step_key=_resource_step_key(context)):
+            yield AsyncKorTravelMapClient(engine, settings=settings)
     finally:
         _dispose_async_engine(engine)

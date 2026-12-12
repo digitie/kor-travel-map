@@ -93,7 +93,7 @@ async function expectScheduleControls(
   state: "disabled" | "enabled",
 ): Promise<void> {
   const controls = [
-    page.getByLabel("명령 사유 (선택)"),
+    page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)"),
     page.getByRole("button", { name: `${SCHEDULE_NAME} 즉시 실행` }),
     page.getByRole("button", {
       name: new RegExp(`${SCHEDULE_NAME} 스케줄 (시작|중지)`),
@@ -3160,7 +3160,7 @@ test.describe("/ops/pipeline", () => {
     });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
 
-    await page.getByLabel("명령 사유 (선택)").fill("e2e manual run");
+    await page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill("e2e manual run");
 
     await page
       .getByRole("button", { name: `${SCHEDULE_NAME} 즉시 실행` })
@@ -3193,7 +3193,7 @@ test.describe("/ops/pipeline", () => {
       scheduleActionStatuses: ["error", "ok"],
     });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
-    await page.getByLabel("명령 사유 (선택)").fill("확정 실패 재시도");
+    await page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill("확정 실패 재시도");
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await page
@@ -3534,7 +3534,7 @@ test.describe("/ops/pipeline", () => {
   test("스케줄 명령의 terminal 감사 성공은 사유를 비운다", async ({ page }) => {
     await installPipelineMocks(page);
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
-    const reason = page.getByLabel("명령 사유 (선택)");
+    const reason = page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)");
     await reason.fill("성공 후 삭제될 사유");
 
     await page
@@ -3643,7 +3643,7 @@ test.describe("/ops/pipeline", () => {
       scheduleAuditStatus: "terminal_record_failed",
     });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
-    const reason = page.getByLabel("명령 사유 (선택)");
+    const reason = page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)");
     await reason.fill("감사 결과 확인 필요");
 
     await page

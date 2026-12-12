@@ -31,7 +31,7 @@ Revises: 475_ops_event_ledger
 
 순서(PR2와의 관계). 옛 ``system_log``의 마지막 writer ``record_dagster_run_failure``는 이 PR에서
 ``ops_log``로 옮겼고, PR2(Dagster 브리지, migration 476)가 그 함수를 지운다. 이 revision은 PR2의 476
-**뒤**에 놓인다 (PR2 머지 뒤 down_revision을 476으로 다시 잇는다).
+**뒤**에 놓인다.
 
 잠금·시간. 두 표 ``DROP``은 ``ACCESS EXCLUSIVE``를 commit까지 쥐지만 이 표를 읽거나 쓰는 코드가 이
 판에 없다. ``lock_timeout`` 5초, 문장 상한 30초.
@@ -52,7 +52,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision: str = "477_ops_telemetry_logs"
-down_revision: str | Sequence[str] | None = "475_ops_event_ledger"
+down_revision: str | Sequence[str] | None = "476_ops_failure_signatures"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -158,6 +158,7 @@ ALTER TABLE ops.application_schema_operation_receipts
         '473_theme_attach_watermark',
         '474_hot_provider_writes',
         '475_ops_event_ledger',
+        '476_ops_failure_signatures',
         '477_ops_telemetry_logs'
     ))
 """

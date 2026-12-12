@@ -2365,11 +2365,13 @@ source link 갱신 225만, Feature 갱신 39만·HOT 0.
 
 진행(2026-12-12): **PR1 #1649**(alembic 475 원장·저장 표, 458 퇴역 → `x.map.*` 원장 이벤트, 도메인 row trigger,
 `/v1/ops/live`·`/live/events`·`/capabilities` common LiveHub, BFF `POST /api/ops/live-ticket`, ADR-065 receipt
-`meta.live_seq`, ui 0.2.10·py dev8, 원장 보존 job 24h, `SET CONSTRAINTS ALL` 금지 시험, 잠금 실측
+`meta.live_seq`, ui 0.2.12·py dev10(2026-12-13 재핀 — 475 사이드카 dev10 재동결, `store_patch_sql` 포함 확인), 원장 보존 job 24h, `SET CONSTRAINTS ALL` 금지 시험, 잠금 실측
 `reports/ops-ledger-lock-measurement-2026-12-12.md`)가 1·2·3·4·5·7과 13의 원장 몫을 맡는다(머지·배포 전이라 체크하지
-않는다). PR2 = Dagster 브리지·실행 상세·실패 알림·n150 재측정, PR3 = 로그·요청 로그·동작 기록과 `purge_older_than`,
-common 운영 모델 OpenAPI 노출(이름 충돌 해소 뒤). PR1이 남긴 후속: `scripts/run-admin-feature-clone-live-acceptance.sh`의
+않는다). PR2 = Dagster 브리지·실행 상세·실패 알림·n150 재측정, PR3 = 로그·요청 로그·동작 기록과 `purge_older_than`.
+capabilities·live polling의 OpenAPI 노출은 dev10 재핀 때 PR1이 했다(common `Ops*` 이름). PR1이 남긴 후속: `scripts/run-admin-feature-clone-live-acceptance.sh`의
 topic revision proof가 458 표에 묶여 475 스키마에서 돌지 않는다 — 원장 seq 기반 proof로 옮긴다(수동 live 도구).
+그리고 457 `ops.import_job_event_clock_slots`(event statement trigger가 slot을 올림)는 옛 `/v1/ops/live` polling만 읽었는데
+475 뒤 읽는 곳이 없다 — 쓰기 비용만 남은 장치라 다음 migration에서 trigger·함수·표를 걷는다(시험은 slot 합 계약을 직접 읽어 유지).
 
 **PR3 #1650**(alembic 477): 요청 ID(common `RequestIdMiddleware`, 믿는 peer만)·요청/system/호출 로그(common 프리미티브,
 Map httpx client는 `infra.outbound_http` 한 곳)·`ops.system_log`·`ops.api_call_log` 퇴역(행은 옮기지 않음)·

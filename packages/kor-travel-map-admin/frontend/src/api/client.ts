@@ -265,6 +265,8 @@ const UNCERTAIN_IDEMPOTENCY_ERROR_CODES = [
   "DAGSTER_SCHEDULE_IDEMPOTENCY_CONFLICT",
   "DAGSTER_SCHEDULE_OUTCOME_UNCERTAIN",
   "IDEMPOTENCY_RESULT_PENDING",
+  // 운영 동작(ActionStore) facade — 같은 키를 처리 중이다: 키를 지우면 두 번째 실행이 열린다.
+  "IDEMPOTENCY_IN_PROGRESS",
 ] as const;
 
 const EXPLICIT_PRE_MUTATION_FAILURE_CODES = [
@@ -272,6 +274,9 @@ const EXPLICIT_PRE_MUTATION_FAILURE_CODES = [
   "INVALID_SCHEDULE_COMMAND",
   "MANUAL_FEATURE_CREATE_BFF_NOT_READY",
   "MANUAL_FEATURE_CREATE_NOT_READY",
+  // 운영 동작 입력 거절(저장되지 않음) — 고쳐서 새 키로 다시 보낸다.
+  "REASON_REQUIRED",
+  "IDEMPOTENCY_KEY_MISMATCH",
 ] as const;
 
 function shouldClearIdempotencyKeyOnError(error: unknown): boolean {

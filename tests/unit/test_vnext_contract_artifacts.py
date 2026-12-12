@@ -108,10 +108,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-05 T-TRANSPORT-REF-FUEL — transport_ref FuelStationTransportRef(user·admin 재고정,
     # schema_changes user·admin 1건씩).
     # 2026-12-12 T-OPS-CONSOLE P1 — admin POI target receipt live_seq(admin만 재고정).
-    # 2026-12-12 T-OPS-CONSOLE PR3 — admin baseline 재고정(운영 logs·timeline·calls 5 operation,
-    # 옛 로그 두 경로 deprecated, user·service 불변).
+    # 2026-12-13 common dev10 — `/v1/ops/capabilities`·`/v1/ops/live/events` admin added 2건.
     "openapi-diff-v1.json": (
-        "a42fb46b2d44cdcd98cb39060cb34d77620237d4452a9fc35b903aa6827c4e33"
+        "662ce123c014f7872648e03eb562410bf973c6d0f9a48f4acc33247eccba8633"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -149,9 +148,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-05 T-TRANSPORT-REF-FUEL — transport_ref fuel_station으로 user·full 지문 갱신
     # (pending 유지).
     # 2026-12-12 T-OPS-CONSOLE P1 — POI target receipt live_seq로 full 지문 갱신(pending 유지).
-    # 2026-12-12 T-OPS-CONSOLE PR3 — pending receipt full-admin sha 재핀(운영 텔레메트리 표면).
+    # 2026-12-13 common dev10 — 공용 운영 채널 REST 두 operation으로 full 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "63cef14b6907f9047e4b3e0fe7a47816070baadbed374ba87550d028fe70832a"
+        "f27c5ba7001d0433a0da73bde23f589d88b44d2c3bd297fda6e64c9a9e08088d"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"
