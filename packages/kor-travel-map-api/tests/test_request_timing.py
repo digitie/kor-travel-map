@@ -80,7 +80,10 @@ def test_slow_request_line_without_metrics_has_route_template_and_db_totals(
 
     response = client.get(
         "/v1/features/__timing_probe/secret-item?lat=37.5665&lon=126.978&key=abc",
-        headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d00a1", "X-API-Key": "should-not-appear"},
+        headers={
+            "X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d00a1",
+            "X-API-Key": "should-not-appear",
+        },
     )
 
     assert response.status_code == 200

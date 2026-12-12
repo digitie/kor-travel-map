@@ -164,7 +164,9 @@ def test_http_exception_uses_error_envelope() -> None:
     async def _boom() -> None:
         raise HTTPException(status_code=404, detail="missing row")
 
-    response = TestClient(app).get("/boom", headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0006"})
+    response = TestClient(app).get(
+        "/boom", headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0006"}
+    )
 
     assert response.status_code == 404
     assert response.headers["x-request-id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0006"
@@ -424,7 +426,9 @@ def test_success_meta_uses_request_context_without_body_rewrite() -> None:
             "meta": make_meta(started_at=perf_counter()).model_dump(),
         }
 
-    response = TestClient(app).get("/meta", headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0003"})
+    response = TestClient(app).get(
+        "/meta", headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0003"}
+    )
 
     assert response.status_code == 200
     assert response.headers["x-request-id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0003"
