@@ -1,6 +1,10 @@
 # Common 의존성 출처
 
-현재 정본은 integration-11-review 단일pack 검증 후보다. 별도 재pack은 하지 않는다.
+Python은 Common #151의 `0.1.0.dev14`(b50b63a6ffc5add90d2226ce86f68ecc3ce9f650)으로 고정했다. UI 0.2.15와 토큰 0.1.16은 Common #147 병합 커밋 `4afdeb4c59e9a380c3f59dabbb6940a02ea2bfbf`의 산출물 16661574042에서 가져왔다. Common #150의 SHA-512와 대조했다.
+
+## 이전 검증 기록
+
+당시 정본은 integration-11-review 단일pack 검증 후보다. 별도 재pack은 하지 않는다.
 공통 producer a35481349d6747b4f13b958ae64d9c0bbd0b5413,
 지도 source 9a7a348b02d61969b394c681b024d5851eef836b,
 Lightning CSS source 748651cbd845971e65c411166ddee101745dab21,
