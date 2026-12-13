@@ -323,6 +323,7 @@ async def test_region_search_sql_reads_the_region_arm_through_sigungu_index(
             "q_compact": "강릉호텔",
             "alias_name": None,
             "alias_compact": None,
+            "intent_categories": None,
             "bracket_like": "%강릉 호텔%",
             "bbox_enabled": False,
             "min_lon": None,

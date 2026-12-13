@@ -54,6 +54,7 @@ __all__ = [
     "category_name_words",
     "region_name_tokens",
     "search_keyword_category_codes",
+    "search_query_category_intent",
     "search_query_tokens",
     "split_region_query",
 ]
@@ -322,6 +323,35 @@ def search_keyword_category_codes(keyword: str) -> tuple[str, ...]:
             if category.depth > 0 and any(category.code.startswith(p) for p in prefixes)
         )
     )
+
+
+UNCLASSIFIED_CATEGORY_CODE: Final[str] = "00000000"
+"""미분류 코드 — 분류 의도 검색에서 "맞서지 않는" 쪽이다(업종을 모르는 행)."""
+
+
+def search_query_category_intent(q: str) -> tuple[str, ...]:
+    """검색어 **전체**가 분류 낱말이면("카페"·"주차장"·"오토캠핑장") 그와 맞서지 않는 코드(정렬).
+
+    분류 낱말 판정은 :func:`search_keyword_category_codes`와 같다(앞부분 일치·흔한 다른 말 포함).
+    맞서지 않는 코드 = 그 분류와 하위 분류 + 그 조상(``01050000``의 ``01000000``처럼 업종을 덜 아는
+    코드) + 미분류. 이 밖의 분류인 행은 그 낱말을 이름에 품었어도 다른 업종이다 — "카페"를 찾았을 때
+    이름에 "카페"가 든 레저·문화시설, "주차장"을 찾았을 때 이름에 "주차장"이 든 촬영지(관광),
+    "오토캠핑장"을 찾았을 때 캠핑장 안 트램펄린(체험형 테마파크)이 그렇다(2026-12-12 PinVi live
+    E2E SRCH-020·SRCH-022·NEAR-030).
+
+    지역 이름이 붙은 검색("강릉 카페")은 :func:`split_region_query`가 나머지로 따로 다룬다. 브랜드 +
+    분류 낱말("롯데호텔")은 분류 의도로 읽지 않는다 — 이름이 정확히 같은 다른 업종 행이 실제로 그
+    장소일 수 있다(별칭이 맡는다). 분류 낱말이 아니면 빈 tuple.
+    """
+    codes = search_keyword_category_codes(q)
+    if not codes:
+        return ()
+    compatible = set(codes)
+    for code in codes:
+        for depth in range(1, 4):
+            compatible.add(code[: 2 * depth].ljust(8, "0"))
+    compatible.add(UNCLASSIFIED_CATEGORY_CODE)
+    return tuple(sorted(compatible))
 
 
 def _leading_region(
