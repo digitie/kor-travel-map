@@ -1,6 +1,6 @@
 # Common 의존성 출처
 
-Python은 `0.1.0.dev13`(4b82bbe2ab5b5c241e37823a75721954820a1f1f)으로 고정했다. UI 0.2.15와 토큰 0.1.16은 Common #147 병합 커밋 `4afdeb4c59e9a380c3f59dabbb6940a02ea2bfbf`의 산출물 16661574042에서 가져왔다. Common #150의 SHA-512와 대조했다.
+Python은 Common #151의 `0.1.0.dev14`(b50b63a6ffc5add90d2226ce86f68ecc3ce9f650)으로 고정했다. UI 0.2.15와 토큰 0.1.16은 Common #147 병합 커밋 `4afdeb4c59e9a380c3f59dabbb6940a02ea2bfbf`의 산출물 16661574042에서 가져왔다. Common #150의 SHA-512와 대조했다.
 
 ## 이전 검증 기록
 
