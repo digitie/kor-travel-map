@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from kortravelmap.infra.db import make_async_engine
 
 __all__ = [
+    "OPS_ACTION_RUNTIME_UPDATE_COLUMNS",
     "RuntimePrivilegeReconciliationError",
     "reconcile_runtime_privileges",
     "reconcile_runtime_privileges_in_transaction",
@@ -234,7 +235,8 @@ _ORDINARY_SCHEMA_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
 # directly.  A typed state-owner procedure owns author/revoke mutation so a
 # provider/admin connection cannot erase that fence through raw SQL.
 _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
-    # 아래 56개는 2026-08-20까지 **선언 없이** full CRUD를 받던 표다. 이 목록은
+    # 아래 54개(477이 system_log·api_call_log를 지우기 전 56개)는 2026-08-20까지
+    # **선언 없이** full CRUD를 받던 표다. 이 목록은
     # 그때의 유효 권한을 그대로 옮겨 적은 것이지 '좁혀도 되는지'를 심사한 결과가
     # 아니다 — 심사는 후속으로 남긴다. 여기 적힌 이유는 선언하지 않으면 권한이
     # 생기는 경로를 없애기 위해서다.
@@ -246,7 +248,6 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     # application schema root/finalize의 DB-atomic immutable outbox다. runtime은
     # 직접 읽거나 쓰지 않고 restricted migrator의 recovery command만 조회한다.
     "application_schema_operation_receipts": (),
-    "api_call_log": _ORDINARY_OPS,
     "backup_command_executions": _ORDINARY_OPS,
     "c6c_cancel_probe_fixtures": _ORDINARY_OPS,
     "cache_target_writer_drain_instigations": _ORDINARY_OPS,
@@ -292,10 +293,6 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "managed_files": _ORDINARY_OPS,
     "offline_upload_command_executions": _ORDINARY_OPS,
     "offline_uploads": _ORDINARY_OPS,
-    "ops_live_ticket_claims": _ORDINARY_OPS,
-    # 458: topic 증가 표식. 원본 statement trigger가 쓰고 commit 직전 trigger가 지운다.
-    "ops_live_topic_pending": ("SELECT", "INSERT", "DELETE"),
-    "ops_live_topic_revisions": _ORDINARY_OPS,
     "pipeline_cancellation_members": _ORDINARY_OPS,
     "pipeline_cancellation_runs": _ORDINARY_OPS,
     "pipeline_cancellations": _ORDINARY_OPS,
@@ -319,7 +316,6 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "poi_cache_targets": _ORDINARY_OPS,
     "provider_refresh_policies": _ORDINARY_OPS,
     "public_api_keys": _ORDINARY_OPS,
-    "system_log": _ORDINARY_OPS,
     "tvn36_legacy_freeze_preflight_manifest": _ORDINARY_OPS,
     # ── 아래는 좁힌 결정(심사 완료) ──
     # T-VN-40C service export is the only runtime reader.  The immutable
@@ -345,7 +341,38 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "feature_reference_reconciliation_acks": (),
     "feature_reference_reconciliation_subscriptions": (),
     "feature_reference_reconciliation_leases": (),
+    # 475(common ops console 원장, 설계 §5.7 "권한 강제"): runtime은 원장에 `emit_event` EXECUTE와
+    # 원장·watermark SELECT(tailer·`live_cursor`)만 갖는다. pending·txmark·`ops_event` 직접 쓰기는
+    # 없다 — 원장 우회를 문서가 아니라 권한으로 막는다. 함수 EXECUTE는 `_OPS_LEDGER_ACL`.
+    "ops_event": ("SELECT",),
+    "ops_event_watermark": ("SELECT",),
+    "ops_event_pending": (),
+    "ops_event_txmark": (),
+    # WS ticket nonce 1회 사용(claim·만료 정리). 종전 `ops_live_ticket_claims`(458 이전)를 대체한다.
+    "ops_live_ticket_claim": ("SELECT", "INSERT", "DELETE"),
+    # Dagster 브리지 leader 상태(PR2). common DDL의 runtime 권한과 같다.
+    "ops_bridge_state": ("SELECT", "UPDATE"),
+    "ops_bridge_run": _ORDINARY_OPS,
+    # 운영 저장 레코드(common `store_upgrade_sql`). `ops_action` 감사 열은 고치지 못한다 —
+    # 상태 열 UPDATE만 `_OPS_LEDGER_ACL`이 열 단위로 준다. 보존 삭제(저장 표 DELETE·원장 삭제
+    # 함수)는 정비 역할 `ktm_feature_service`에 직접 준다 — 그러나 ADR-100 단일 LOGIN이라 API
+    # 프로세스도 같은 LOGIN이다. 그래서 runtime/정비 분리는 **권한으로 강제되지 않는다**(받아들인
+    # 절충, alembic 475 docstring·T-OPS-CONSOLE-MAINT-LOGIN). 권한으로 막히는 것은 원장
+    # 우회(pending·txmark·sequence)다.
+    "ops_action": ("SELECT", "INSERT", "DELETE"),
+    "ops_log": ("SELECT", "INSERT"),
+    "ops_request_log": ("SELECT", "INSERT"),
+    "ops_call_log": ("SELECT", "INSERT"),
+    "ops_run_summary": _ORDINARY_OPS,
+    "ops_failure_signature": _ORDINARY_OPS,
+    "ops_failure_occurrence": _ORDINARY_OPS,
+    "ops_alert_delivery": _ORDINARY_OPS,
 }
+
+#: runtime에 USAGE를 주지 않는 ops sequence. 원장 번호는 반영 함수만 매긴다(`CACHE 1`, 원장
+#: 잠금 아래) — runtime이 `nextval`을 부를 이유가 없다. pending의 identity sequence도
+#: 같은 이유로 막는다.
+_PROTECTED_OPS_SEQUENCES = frozenset({"ops_event_seq", "ops_event_pending_ord_seq"})
 
 _PROTECTED_FEATURE_TABLES = frozenset(
     {
@@ -879,10 +906,44 @@ _SEAL_SCHEMA_OWNER_ACL = (
 )
 
 
+#: runtime이 ``ops.ops_action``에서 고칠 수 있는 상태 열. common ``store_upgrade_sql``의
+#: runtime 열 권한과 같은 순서·같은 집합이다(``tests/unit/test_ops_event_ledger_ddl.py``가
+#: 475 사이드카와 대조한다). 조정기의 ``REVOKE ALL ON ALL TABLES``는 열 권한까지 거둬
+#: 가므로 여기 빠진 열은 조정 뒤 runtime이 못 고친다(dev10 재조회 확정 ``resolved_*``).
+OPS_ACTION_RUNTIME_UPDATE_COLUMNS: Final[tuple[str, ...]] = (
+    "state",
+    "result",
+    "http_status",
+    "effect",
+    "reason_code",
+    "lease_until",
+    "attempt",
+    "attempt_token",
+    "recovered_request_id",
+    "resolved_by",
+    "resolved_request_id",
+    "updated_at",
+)
+
+#: 475 원장·저장 표의 함수·열 권한. 이 조정기는 baseline root(`300`)에서 올라온 DB에서도 돌므로
+#: 대상이 없으면 건너뛴다(475 전에는 원장이 없다). `emit_event` EXECUTE는 migration이 이미 준다 —
+#: 여기서 다시 주는 것은 인벤토리에 "runtime이 원장에 할 수 있는 일"을 한 곳에 적어 두기 위해서다.
+#: 정비 역할(``ktm_feature_service``)의 열 권한은 runtime REVOKE 대상이 아니다 —
+#: migration이 준 것이 남는다.
+_OPS_LEDGER_ACL = (
+    "DO $ops_ledger_acl$ BEGIN "
+    "IF pg_catalog.to_regclass('ops.ops_action') IS NOT NULL THEN "
+    f"GRANT UPDATE ({', '.join(OPS_ACTION_RUNTIME_UPDATE_COLUMNS)}) ON TABLE ops.ops_action "
+    "TO ktm_feature_runtime; END IF; "
+    "END $ops_ledger_acl$",
+    "GRANT EXECUTE ON FUNCTION ops.emit_event(...) TO ktm_feature_runtime",
+)
+
 _ACL_ROLE_WINDOWS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         _SCHEMA_OWNER_ROLE,
-        _CORE_FEATURE_GRANTS
+        _OPS_LEDGER_ACL
+        + _CORE_FEATURE_GRANTS
         + (
             "DO $stamp_acl$ BEGIN IF EXISTS ("
             "SELECT 1 FROM pg_catalog.pg_proc p "
@@ -974,6 +1035,7 @@ _OPTIONAL_ROUTINES: Mapping[str, str] = {
     "ops.lock_scoped_feature_write_protocol": "411_scoped_feature_write_kernel",
     "feature.record_mcst_theme_transition_event": "448_mcst_theme_transition",
     "feature.drain_feature_base_reprojection": "462_representative_base_writes",
+    "ops.emit_event": "475_ops_event_ledger",
 }
 
 #: 인벤토리가 지목하는 루틴 전부. `db.py`의 head 전용 preflight 목록과 달리 이것은
@@ -1220,6 +1282,8 @@ def _runtime_relation_grants(
                 relation in _PROTECTED_FEATURE_SEQUENCES
                 or relation.startswith("feature_state_transitions_")
             ):
+                continue
+            if schema == "ops" and relation in _PROTECTED_OPS_SEQUENCES:
                 continue
             grants.append(_sequence_grant_sql(schema=schema, relation=relation))
             continue

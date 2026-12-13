@@ -14,11 +14,11 @@ type ConsistencyReportsQuery = NonNullable<
 type IntegrityIssuesQuery = NonNullable<
   paths["/v1/ops/consistency/issues"]["get"]["parameters"]["query"]
 >;
-type SystemLogsQuery = NonNullable<
-  paths["/v1/ops/system-logs"]["get"]["parameters"]["query"]
+type OpsLogsQuery = NonNullable<
+  paths["/v1/ops/logs"]["get"]["parameters"]["query"]
 >;
-type ApiCallLogsQuery = NonNullable<
-  paths["/v1/ops/api-call-logs"]["get"]["parameters"]["query"]
+type InboundCallsQuery = NonNullable<
+  paths["/v1/ops/calls/inbound"]["get"]["parameters"]["query"]
 >;
 
 export type ConsistencySeverity = Exclude<
@@ -33,10 +33,7 @@ export type IntegrityIssueSeverity = Exclude<
   IntegrityIssuesQuery["severity"],
   null | undefined
 >;
-export type SystemLogLevel = Exclude<
-  SystemLogsQuery["level"],
-  null | undefined
->;
+export type OpsLogLevel = Exclude<OpsLogsQuery["min_level"], null | undefined>;
 export type OpsConsistencyReportRecord =
   OpsSchemas["OpsConsistencyReportRecord"];
 export type OpsConsistencyReportsListResponse =
@@ -49,10 +46,13 @@ export type OpsDedupFpStatsRecord = OpsSchemas["OpsDedupFpStatsRecord"];
 export type OpsIntegrityIssueCountsRecord =
   OpsSchemas["OpsIntegrityIssueCountsRecord"];
 export type OpsMetricsResponse = OpsSchemas["OpsMetricsResponse"];
-export type SystemLogRecord = OpsSchemas["SystemLogRecord"];
-export type SystemLogsResponse = OpsSchemas["SystemLogsResponse"];
-export type ApiCallLogRecord = OpsSchemas["ApiCallLogRecord"];
-export type ApiCallLogsResponse = OpsSchemas["ApiCallLogsResponse"];
+// 공용 운영 콘솔 표면(common ops-console §4.8) — `{data, meta}` envelope, 서명 cursor.
+export type OpsLogsResponse =
+  paths["/v1/ops/logs"]["get"]["responses"][200]["content"]["application/json"];
+export type OpsLogItem = OpsSchemas["OpsLogItem"];
+export type InboundCallsResponse =
+  paths["/v1/ops/calls/inbound"]["get"]["responses"][200]["content"]["application/json"];
+export type InboundRequestItem = OpsSchemas["InboundRequestItem"];
 export type ConsistencyReportsListParams = Omit<
   ConsistencyReportsQuery,
   "cursor"
@@ -65,10 +65,10 @@ export type IntegrityIssuesListParams = Omit<
 > & {
   cursor?: string;
 };
-export type SystemLogsListParams = Omit<SystemLogsQuery, "cursor"> & {
+export type OpsLogsListParams = Omit<OpsLogsQuery, "cursor"> & {
   cursor?: string;
 };
-export type ApiCallLogsListParams = Omit<ApiCallLogsQuery, "cursor"> & {
+export type InboundCallsListParams = Omit<InboundCallsQuery, "cursor"> & {
   cursor?: string;
 };
 
@@ -108,15 +108,17 @@ function fetchIntegrityIssues(
   );
 }
 
-function fetchSystemLogs(
-  params: SystemLogsListParams = {},
+function fetchOpsLogs(
+  params: OpsLogsListParams = {},
   signal?: AbortSignal,
-): Promise<SystemLogsResponse> {
-  return getJson<SystemLogsResponse>(
-    pathWithQuery("/v1/ops/system-logs", {
-      level: params.level,
+): Promise<OpsLogsResponse> {
+  return getJson<OpsLogsResponse>(
+    pathWithQuery("/v1/ops/logs", {
       source: params.source,
+      min_level: params.min_level,
       q: params.q,
+      request_id: params.request_id,
+      run_id: params.run_id,
       page_size: params.page_size,
       cursor: params.cursor,
     }),
@@ -124,15 +126,16 @@ function fetchSystemLogs(
   );
 }
 
-function fetchApiCallLogs(
-  params: ApiCallLogsListParams = {},
+function fetchInboundCalls(
+  params: InboundCallsListParams = {},
   signal?: AbortSignal,
-): Promise<ApiCallLogsResponse> {
-  return getJson<ApiCallLogsResponse>(
-    pathWithQuery("/v1/ops/api-call-logs", {
+): Promise<InboundCallsResponse> {
+  return getJson<InboundCallsResponse>(
+    pathWithQuery("/v1/ops/calls/inbound", {
       method: params.method,
+      route: params.route,
       min_status: params.min_status,
-      path: params.path,
+      request_id: params.request_id,
       page_size: params.page_size,
       cursor: params.cursor,
     }),
@@ -167,18 +170,18 @@ export function useIntegrityIssues(params: IntegrityIssuesListParams = {}) {
   });
 }
 
-export function useSystemLogs(params: SystemLogsListParams = {}) {
-  return useQuery<SystemLogsResponse, Error>({
-    queryKey: ["ops", "system-logs", params],
-    queryFn: ({ signal }) => fetchSystemLogs(params, signal),
+export function useOpsLogs(params: OpsLogsListParams = {}) {
+  return useQuery<OpsLogsResponse, Error>({
+    queryKey: ["ops", "logs", params],
+    queryFn: ({ signal }) => fetchOpsLogs(params, signal),
     staleTime: 15_000,
   });
 }
 
-export function useApiCallLogs(params: ApiCallLogsListParams = {}) {
-  return useQuery<ApiCallLogsResponse, Error>({
-    queryKey: ["ops", "api-call-logs", params],
-    queryFn: ({ signal }) => fetchApiCallLogs(params, signal),
+export function useInboundCalls(params: InboundCallsListParams = {}) {
+  return useQuery<InboundCallsResponse, Error>({
+    queryKey: ["ops", "calls", "inbound", params],
+    queryFn: ({ signal }) => fetchInboundCalls(params, signal),
     staleTime: 15_000,
   });
 }

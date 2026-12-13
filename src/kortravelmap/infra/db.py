@@ -307,6 +307,14 @@ _EXPECTED_RUNTIME_APPLICATION_PROCEDURES = {
     ),
 }
 
+_OPS_LEDGER_SECURITY_DEFINER_FUNCTIONS = frozenset(
+    {
+        "ops.emit_event(text,text,text,jsonb,text,text)",
+        "ops.ops_event_advance_watermark(interval)",
+        "ops.ops_event_delete_purged(integer)",
+    }
+)
+
 _EXPECTED_RUNTIME_APPLICATION_SECURITY_DEFINER_FUNCTIONS = {
     "ktm_feature_service": (
         _ADMIN_CANCELLATION_SECURITY_DEFINER_FUNCTIONS
@@ -324,6 +332,10 @@ _EXPECTED_RUNTIME_APPLICATION_SECURITY_DEFINER_FUNCTIONS = {
                 "feature.upsert_provider_geocode_stamps_ex(uuid[],text[],text,text)",
                 "ops.lock_scoped_feature_write_protocol(boolean)",
                 "ops.lock_provider_feature_tracking_protocol(boolean)",
+                # 475 운영 이벤트 원장(common `ledger_upgrade_sql`): runtime 역할의 이벤트 기록과
+                # 정비 역할의 보존(purge) 두 함수. ADR-100 단일 LOGIN이 두 역할을 다 가지므로
+                # 셋 모두 이 LOGIN에 보인다(T-OPS-CONSOLE-MAINT-LOGIN에서 정비 LOGIN을 나눈다).
+                *_OPS_LEDGER_SECURITY_DEFINER_FUNCTIONS,
             }
         )
     ),

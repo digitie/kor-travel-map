@@ -204,12 +204,13 @@ def test_route_handlers_have_settlement_barriers() -> None:
     read_auth = _read(LIVE_DIR / "ops-c7-read-auth.live.spec.ts")
     schedule = _read(LIVE_DIR / "ops-c7-schedule-write.live.spec.ts")
 
-    # 두 복구-leg 핸들러(expired-recovery·healthy-rotation)의 재연결 leg는 route.fetch()
-    # passthrough(Playwright가 Sec-Fetch-Site 미전달 -> BFF 403) 대신 route.continue()로
-    # 실제 브라우저 요청을 그대로 전달한다(#809). settlement barrier(waitForSettlement ->
-    # unroute)는 그대로 유지되므로 각 핸들러가 unroute 전에 정착하는지 검증한다.
+    # 복구-leg 핸들러(expired-recovery)의 재연결 leg는 route.fetch() passthrough(Playwright가
+    # Sec-Fetch-Site 미전달 -> BFF 403) 대신 route.continue()로 실제 브라우저 요청을 그대로
+    # 전달한다(#809). settlement barrier(waitForSettlement -> unroute)가 unroute 전에 정착하는지
+    # 검증한다. healthy-rotation 핸들러는 15분 lease(common ops live)로 바뀌며 퇴역했다.
+    assert live_browser.count("await route.continue()") == 1
     cursor = 0
-    for _ in range(2):
+    for _ in range(1):
         route_action = live_browser.index("await route.continue()", cursor)
         settled = live_browser.index("await waitForSettlement()", route_action)
         unroute = live_browser.index("await page.unroute", settled)
@@ -786,6 +787,9 @@ _ZERO_UPSTREAM_NAME_CALLS = frozenset(
         "parse_airports",
         # timeout 값을 만들 뿐 요청을 보내지 않는다(ADR-110 결정 3, T-MAP-02).
         "transport_http_timeout",
+        # transport client 생성(호출 로그 단일 생성 지점, 공용 운영 콘솔 PR3) — 요청은
+        # ``_transport_get``만 보낸다.
+        "outbound_async_client",
     }
 )
 #: ``RetryBudget``은 재시도 횟수 장부를 만들 뿐 요청을 보내지 않는다(요청은 ``_transport_get``).
@@ -803,13 +807,27 @@ def _is_transport_get(call: ast.AST) -> bool:
 
 
 def _is_transport_client(context: ast.withitem) -> bool:
+    """transport용 client 생성 — ``httpx.AsyncClient(...)`` 또는 호출 로그 단일 생성 지점
+    ``outbound_async_client(target=TRANSPORT_CALL_TARGET, ...)``(공용 운영 콘솔 PR3)."""
     expr = context.context_expr
-    return (
-        isinstance(expr, ast.Call)
-        and isinstance(expr.func, ast.Attribute)
+    if not isinstance(expr, ast.Call):
+        return False
+    if (
+        isinstance(expr.func, ast.Attribute)
         and expr.func.attr == "AsyncClient"
         and isinstance(expr.func.value, ast.Name)
         and expr.func.value.id == "httpx"
+    ):
+        return True
+    return (
+        isinstance(expr.func, ast.Name)
+        and expr.func.id == "outbound_async_client"
+        and any(
+            keyword.arg == "target"
+            and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "TRANSPORT_CALL_TARGET"
+            for keyword in expr.keywords
+        )
     )
 
 

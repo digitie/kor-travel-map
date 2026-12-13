@@ -81,6 +81,12 @@ from kortravelmap.infra.offline_upload_repo import (
     reserve_offline_upload_load,
     resolve_offline_upload_operation_key,
 )
+from kortravelmap.infra.outbound_http import (
+    DAGSTER_CALL_TARGET,
+    GEO_CALL_TARGET,
+    graphql_operation,
+    outbound_async_client,
+)
 from kortravelmap.offline_upload import (
     preview_offline_tabular_upload,
     run_offline_upload_validation_job,
@@ -720,7 +726,9 @@ async def _post_graphql(
     variables: dict[str, object],
     timeout_seconds: float,
 ) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+    async with outbound_async_client(
+        target=DAGSTER_CALL_TARGET, operation_of=graphql_operation, timeout=timeout_seconds
+    ) as client:
         response = await client.post(
             graphql_url,
             json={"query": query, "variables": variables},
@@ -1478,7 +1486,8 @@ async def validate_offline_upload_request(
     store = _offline_upload_store_from_request(request)
     try:
         if settings.kor_travel_geo_base_url:
-            async with httpx.AsyncClient(
+            async with outbound_async_client(
+                target=GEO_CALL_TARGET,
                 base_url=settings.kor_travel_geo_base_url.get_secret_value(),
                 timeout=geo_http_timeout(settings),
             ) as http:

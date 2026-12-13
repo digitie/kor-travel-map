@@ -6,35 +6,35 @@ import type {
   WebSocket as PlaywrightWebSocket,
 } from "@playwright/test";
 
-import {
-  OPS_LIVE_EXPIRED_CLOSE_CODE,
-  OPS_LIVE_PROTOCOL_PREFIX,
-  OPS_LIVE_TICKET_TTL_SECONDS,
-} from "../../src/lib/ops-live-contract";
+// common ops live 프로토콜(kor-travel-common ops-console 설계 §5.2·§5.8) — 하위 프로토콜·ticket·close code.
+export const OPS_LIVE_SUBPROTOCOL = "kt-ops-live.v1";
+export const OPS_LIVE_TICKET_TTL_SECONDS = 30;
+export const OPS_LIVE_UNAUTHORIZED_CLOSE_CODE = 4401;
+export const OPS_LIVE_EXPIRED_CLOSE_CODE = 4408;
+const TICKET_CLOCK_SKEW_MS = 5_000;
 
 const SOCKET_TIMEOUT_MS = 20_000;
 const APP_RECOVERY_TIMEOUT_MS = 45_000;
 const EXPIRED_SKEW_MS = 1_500;
 const OPS_LIVE_PATH = "/v1/ops/live";
-const OPS_LIVE_POLL_INTERVAL = "2000";
-const TICKET_PATH = "/api/auth/live-ticket";
+const TICKET_PATH = "/api/ops/live-ticket";
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const APP_SOCKET_OBSERVATIONS = "__c7OpsLiveSocketObservations";
 
+/** datasets 화면이 구독하는 Map 원장 topic(논리 topic → `x.map.*`, `src/api/live.ts`). */
 export const EXPECTED_DATASETS_APP_TOPICS = [
-  "dagster_runs",
-  "dagster_schedules",
-  "dataset_projection",
-  "feature_update_requests",
-  "import_jobs",
-  "provider_sync",
+  "x.map.dagster_schedules",
+  "x.map.dataset_projection",
+  "x.map.feature_update_request",
+  "x.map.import_job",
+  "x.map.provider_sync",
 ] as const;
 
 const tracedOpsLiveUrls = new WeakMap<Page, string>();
 
 type LiveTicket = {
   expires_at: string;
-  subprotocol: string;
+  ticket: string;
 };
 
 function trackedRouteFetchHandler(
@@ -88,17 +88,17 @@ export type RejectedSocketProbes = {
 };
 
 export type ObservedAppServerFrame = {
-  actor: string | null;
+  code: string | null;
   data: Record<string, unknown> | null;
+  id: string | null;
+  ledgerId: string | null;
   payloadKind: ObservedWirePayloadKind;
-  pollIntervalMs: number | null;
   rawKeys: string[];
-  revision: string | null;
-  sentAt: string | null;
-  sequence: number | null;
+  seq: string | null;
+  subIds: string[] | null;
   topic: string | null;
-  topics: string[] | null;
-  ticketExpiresAt: string | null;
+  topicsAllowed: string[] | null;
+  ts: string | null;
   type: string | null;
   version: number | null;
 };
@@ -106,7 +106,10 @@ export type ObservedAppServerFrame = {
 export type ObservedAppCommand = {
   payloadKind: ObservedWirePayloadKind;
   rawKeys: string[];
+  /** subscribe의 `subs[].topic`(정렬). */
   topics: string[] | null;
+  /** subscribe의 `subs[].since`가 모두 10진 문자열인가. */
+  sinceAllDecimal: boolean | null;
   type: string | null;
 };
 
@@ -131,14 +134,6 @@ export type AppSocketObservation = {
 export type ExpiredAppRecoveryProbe = {
   bffTicketRequests: number;
   expired: ClosedSocketProbe;
-  fresh: AppSocketObservation;
-};
-
-export type HealthyLeaseRotationProbe = {
-  bffTicketRequests: number;
-  first: AppSocketObservation;
-  firstCloseToFreshSocketMs: number;
-  firstCloseToFreshTicketMs: number;
   fresh: AppSocketObservation;
 };
 
@@ -240,9 +235,7 @@ function validateActualOpsLiveUrl(rawUrl: string): void {
     url.password ||
     url.pathname !== OPS_LIVE_PATH ||
     url.hash ||
-    queryKeys.length !== 1 ||
-    queryKeys[0] !== "poll_interval_ms" ||
-    url.searchParams.get("poll_interval_ms") !== OPS_LIVE_POLL_INTERVAL
+    queryKeys.length !== 0
   ) {
     throw new Error(
       "actual ops live WebSocket URL이 exact WSS path/query 계약을 위반했습니다 (value redacted)",
@@ -284,16 +277,21 @@ function parseLiveTicket(value: unknown): LiveTicket {
     typeof value !== "object" ||
     value === null ||
     Array.isArray(value) ||
-    typeof (value as Partial<LiveTicket>).expires_at !== "string" ||
-    Number.isNaN(Date.parse((value as Partial<LiveTicket>).expires_at ?? "")) ||
-    typeof (value as Partial<LiveTicket>).subprotocol !== "string" ||
-    !(value as Partial<LiveTicket>).subprotocol?.startsWith(
-      OPS_LIVE_PROTOCOL_PREFIX,
-    )
+    typeof (value as { data?: unknown }).data !== "object"
   ) {
     throw new Error("live ticket 응답 계약 위반 (value redacted)");
   }
-  return value as LiveTicket;
+  const data = (value as { data: Partial<LiveTicket> & { protocol?: unknown } }).data;
+  if (
+    typeof data.expires_at !== "string" ||
+    Number.isNaN(Date.parse(data.expires_at)) ||
+    typeof data.ticket !== "string" ||
+    !data.ticket.startsWith("kt1.") ||
+    data.protocol !== OPS_LIVE_SUBPROTOCOL
+  ) {
+    throw new Error("live ticket 응답 계약 위반 (value redacted)");
+  }
+  return { expires_at: data.expires_at, ticket: data.ticket };
 }
 
 async function issueLiveTicketThroughBff(page: Page): Promise<LiveTicket> {
@@ -327,16 +325,16 @@ export async function probeRejectedOpsLiveSockets(
   const rawUrl = tracedOpsLiveUrl(page);
   const ticket = await issueLiveTicketThroughBff(page);
   return page.evaluate(
-    async ({ protocol, socketTimeoutMs, url }) => {
+    async ({ protocol, socketTimeoutMs, subprotocol: liveSubprotocol, url }) => {
       type Probe = { closeCode: number; dataFrames: number };
 
-      const waitForSocketClose = (subprotocol?: string): Promise<Probe> =>
+      const waitForSocketClose = (ticket?: string): Promise<Probe> =>
         new Promise((resolve, reject) => {
           let socket: WebSocket;
           try {
-            socket = subprotocol
-              ? new WebSocket(url, subprotocol)
-              : new WebSocket(url);
+            socket = ticket
+              ? new WebSocket(url, [liveSubprotocol, ticket])
+              : new WebSocket(url, [liveSubprotocol]);
           } catch {
             reject(new Error("ops live WebSocket 생성 실패 (URL redacted)"));
             return;
@@ -373,8 +371,9 @@ export async function probeRejectedOpsLiveSockets(
       return { missing, tampered };
     },
     {
-      protocol: ticket.subprotocol,
+      protocol: ticket.ticket,
       socketTimeoutMs: SOCKET_TIMEOUT_MS,
+      subprotocol: OPS_LIVE_SUBPROTOCOL,
       url: rawUrl,
     },
   );
@@ -383,17 +382,17 @@ export async function probeRejectedOpsLiveSockets(
 export async function installAppSocketObserver(page: Page): Promise<void> {
   await page.addInitScript((observationKey) => {
     type Frame = {
-      actor: string | null;
+      code: string | null;
       data: Record<string, unknown> | null;
+      id: string | null;
+      ledgerId: string | null;
       payloadKind: ObservedWirePayloadKind;
-      pollIntervalMs: number | null;
       rawKeys: string[];
-      revision: string | null;
-      sentAt: string | null;
-      sequence: number | null;
+      seq: string | null;
+      subIds: string[] | null;
       topic: string | null;
-      topics: string[] | null;
-      ticketExpiresAt: string | null;
+      topicsAllowed: string[] | null;
+      ts: string | null;
       type: string | null;
       version: number | null;
     };
@@ -401,6 +400,7 @@ export async function installAppSocketObserver(page: Page): Promise<void> {
       payloadKind: ObservedWirePayloadKind;
       rawKeys: string[];
       topics: string[] | null;
+      sinceAllDecimal: boolean | null;
       type: string | null;
     };
     type ObservedWirePayloadKind =
@@ -495,28 +495,19 @@ export async function installAppSocketObserver(page: Page): Promise<void> {
           const inspected = inspectWirePayload(event.data);
           const parsed = inspected.record;
           observation.serverFrames.push({
-            actor: typeof parsed?.actor === "string" ? parsed.actor : null,
+            code: typeof parsed?.code === "string" ? parsed.code : null,
             data: asRecord(parsed?.data),
+            id: typeof parsed?.id === "string" ? parsed.id : null,
+            ledgerId: typeof parsed?.ledger_id === "string" ? parsed.ledger_id : null,
             payloadKind: inspected.kind,
-            pollIntervalMs:
-              typeof parsed?.poll_interval_ms === "number"
-                ? parsed.poll_interval_ms
-                : null,
             rawKeys: parsed ? Object.keys(parsed).sort() : [],
-            revision:
-              typeof parsed?.revision === "string" ? parsed.revision : null,
-            sentAt: typeof parsed?.sent_at === "string" ? parsed.sent_at : null,
-            sequence:
-              typeof parsed?.sequence === "number" ? parsed.sequence : null,
+            seq: typeof parsed?.seq === "string" ? parsed.seq : null,
+            subIds: stringArray(parsed?.sub_ids),
             topic: typeof parsed?.topic === "string" ? parsed.topic : null,
-            topics: stringArray(parsed?.topics),
-            ticketExpiresAt:
-              typeof parsed?.ticket_expires_at === "string"
-                ? parsed.ticket_expires_at
-                : null,
+            topicsAllowed: stringArray(parsed?.topics_allowed),
+            ts: typeof parsed?.ts === "string" ? parsed.ts : null,
             type: typeof parsed?.type === "string" ? parsed.type : null,
-            version:
-              typeof parsed?.version === "number" ? parsed.version : null,
+            version: typeof parsed?.v === "number" ? parsed.v : null,
           });
         });
         this.addEventListener("close", (event) => {
@@ -533,10 +524,20 @@ export async function installAppSocketObserver(page: Page): Promise<void> {
         const inspected = inspectWirePayload(data);
         const parsed = inspected.record;
         if (this.c7Observation) {
+          const subs = Array.isArray(parsed?.subs)
+            ? (parsed.subs as unknown[]).map((sub) => asRecord(sub) ?? {})
+            : null;
           this.c7Observation.sentCommands.push({
             payloadKind: inspected.kind,
             rawKeys: parsed ? Object.keys(parsed).sort() : [],
-            topics: stringArray(parsed?.topics),
+            topics: subs
+              ? subs.map((sub) => String(sub.topic)).sort()
+              : null,
+            sinceAllDecimal: subs
+              ? subs.every(
+                  (sub) => typeof sub.since === "string" && /^[0-9]+$/.test(sub.since),
+                )
+              : null,
             type: typeof parsed?.type === "string" ? parsed.type : null,
           });
         }
@@ -585,14 +586,15 @@ export async function waitForObservedAppSocketData(
 ): Promise<void> {
   await page.waitForFunction(
     ({ observationKey, socketIndex }) => {
-      type Observation = { serverFrames: Array<{ topic: string | null }> };
+      // 원장 구독은 변화가 있을 때만 event를 보낸다 — hello 뒤 subscribed가 "구독 성립"이다.
+      type Observation = { serverFrames: Array<{ type: string | null }> };
       const observations = (
         window as unknown as Window & Record<string, Observation[] | undefined>
       )[observationKey];
-      return Boolean(
-        observations?.[socketIndex]?.serverFrames.some(
-          (frame) => frame.topic !== null,
-        ),
+      const frames = observations?.[socketIndex]?.serverFrames ?? [];
+      return (
+        frames.some((frame) => frame.type === "hello") &&
+        frames.some((frame) => frame.type === "subscribed")
       );
     },
     { observationKey: APP_SOCKET_OBSERVATIONS, socketIndex },
@@ -620,110 +622,9 @@ export async function waitForObservedAppSocketClose(
 }
 
 /**
- * 실제 app socket이 정상 data frame을 처리한 뒤 서버의 자연 lease 만료(4408)를
- * 받고, retry backoff 없이 새 BFF ticket/socket으로 rotation하는 경로를 관측한다.
- * ticket/subprotocol/URL 원문은 반환하거나 오류에 포함하지 않는다.
- */
-export async function exerciseHealthyLeaseRotationThroughDatasetsHook(
-  page: Page,
-): Promise<HealthyLeaseRotationProbe> {
-  await installAppSocketObserver(page);
-  const ticketRequestedAt: number[] = [];
-  const handleRoute = async (route: Route): Promise<void> => {
-    if (route.request().method() !== "POST") {
-      await route.fallback();
-      return;
-    }
-    ticketRequestedAt.push(Date.now());
-    // 실제 브라우저 요청을 그대로 전달한다. Playwright route.fetch()는 브라우저가 설정한
-    // Sec-Fetch-Site를 싣지 않아 BFF origin guard가 403으로 거절한다. route.continue()는
-    // Sec-Fetch-Site·Origin·Cookie를 모두 보존하므로 실제 BFF가 fresh rotation ticket을
-    // 발급한다. rotation 뒤 socket data 도착을 end-to-end waitForFunction이 검증하므로
-    // handler에서 ticket을 reshape/재검증할 필요가 없다.
-    await route.continue();
-  };
-  const { routeHandler, waitForSettlement } =
-    trackedRouteFetchHandler(handleRoute);
-  const socketUrlErrors: string[] = [];
-  const socketListener = appSocketObservationListener(socketUrlErrors);
-  await page.route(`**${TICKET_PATH}`, routeHandler);
-  page.on("websocket", socketListener);
-  try {
-    try {
-      await page.goto("/ops/datasets");
-    } catch {
-      throw new Error("natural lease datasets 화면 로드 실패 (values redacted)");
-    }
-    await page.waitForFunction(
-      ({ closeCode, observationKey }) => {
-        type Observation = {
-          closeCode: number | null;
-          serverFrames: Array<{
-            topic: string | null;
-            type: string | null;
-          }>;
-        };
-        const observations = (
-          window as unknown as Window & Record<string, Observation[] | undefined>
-        )[observationKey];
-        const first = observations?.[0];
-        const fresh = observations?.[1];
-        return Boolean(
-          first?.serverFrames.some(
-            (frame) =>
-              frame.topic === "dataset_projection" &&
-              (frame.type === "snapshot" || frame.type === "update"),
-          ) &&
-            first.closeCode === closeCode &&
-            fresh?.serverFrames.some(
-              (frame) =>
-                frame.topic === "dataset_projection" &&
-                (frame.type === "snapshot" || frame.type === "update"),
-            ),
-        );
-      },
-      {
-        closeCode: OPS_LIVE_EXPIRED_CLOSE_CODE,
-        observationKey: APP_SOCKET_OBSERVATIONS,
-      },
-      {
-        timeout:
-          OPS_LIVE_TICKET_TTL_SECONDS * 1_000 + APP_RECOVERY_TIMEOUT_MS,
-      },
-    );
-    if (socketUrlErrors.length > 0) {
-      throw new Error(socketUrlErrors[0]);
-    }
-    const observations = await observedAppSockets(page);
-    const first = observations[0];
-    const fresh = observations[1];
-    const freshTicketAt = ticketRequestedAt[1];
-    if (
-      !first ||
-      !fresh ||
-      first.closedAt === null ||
-      freshTicketAt === undefined
-    ) {
-      throw new Error("natural lease rotation 관측이 불완전합니다");
-    }
-    return {
-      bffTicketRequests: ticketRequestedAt.length,
-      first,
-      firstCloseToFreshSocketMs: fresh.openedAt - first.closedAt,
-      firstCloseToFreshTicketMs: freshTicketAt - first.closedAt,
-      fresh,
-    };
-  } finally {
-    page.off("websocket", socketListener);
-    await waitForSettlement();
-    await page.unroute(`**${TICKET_PATH}`, routeHandler);
-  }
-}
-
-/**
- * 첫 BFF 응답에 실제로 서명됐지만 만료된 protocol과 미래 ``expires_at`` 메타를
- * 주입한다. DatasetsClient의 실제 hook이 4408을 받은 뒤 두 번째 BFF ticket으로
- * 재연결해 exact replace/subscribed와 dataset_projection data frame을 처리해야 한다.
+ * 첫 BFF 응답에 실제로 서명됐지만 만료된 ticket(30초 TTL + 시계 오차 5초 경과)을 주입한다.
+ * DatasetsClient의 실제 hook(common 클라이언트)이 4408을 받은 뒤 새 BFF ticket으로 **한 번**
+ * 즉시 재연결해 hello·subscribed까지 가야 한다(설계 §5.9).
  */
 export async function exerciseExpiredTicketRecoveryThroughDatasetsHook(
   page: Page,
@@ -735,10 +636,14 @@ export async function exerciseExpiredTicketRecoveryThroughDatasetsHook(
   }
   const expiredTicket = await issueLiveTicketThroughBff(page);
   const waitMs =
-    Date.parse(expiredTicket.expires_at) - Date.now() + EXPIRED_SKEW_MS;
+    Date.parse(expiredTicket.expires_at) -
+    Date.now() +
+    TICKET_CLOCK_SKEW_MS +
+    EXPIRED_SKEW_MS;
   if (
     waitMs < 0 ||
-    waitMs > OPS_LIVE_TICKET_TTL_SECONDS * 1_000 + EXPIRED_SKEW_MS
+    waitMs >
+      OPS_LIVE_TICKET_TTL_SECONDS * 1_000 + TICKET_CLOCK_SKEW_MS + EXPIRED_SKEW_MS
   ) {
     throw new Error("live ticket TTL 범위 위반 (timestamps redacted)");
   }
@@ -755,10 +660,14 @@ export async function exerciseExpiredTicketRecoveryThroughDatasetsHook(
     if (bffTicketRequests === 1) {
       await route.fulfill({
         body: JSON.stringify({
-          expires_at: new Date(
-            Date.now() + OPS_LIVE_TICKET_TTL_SECONDS * 1_000,
-          ).toISOString(),
-          subprotocol: expiredTicket.subprotocol,
+          data: {
+            expires_at: new Date(
+              Date.now() + OPS_LIVE_TICKET_TTL_SECONDS * 1_000,
+            ).toISOString(),
+            protocol: OPS_LIVE_SUBPROTOCOL,
+            ticket: expiredTicket.ticket,
+          },
+          meta: { request_id: "c7-expired", duration_ms: 0 },
         }),
         contentType: "application/json",
         headers: { "Cache-Control": "no-store, max-age=0" },
@@ -769,7 +678,7 @@ export async function exerciseExpiredTicketRecoveryThroughDatasetsHook(
     // 재연결 leg: 실제 브라우저 요청을 그대로 전달한다. Playwright route.fetch()는 브라우저가
     // 설정한 Sec-Fetch-Site를 싣지 않아 BFF origin guard가 403으로 거절한다. route.continue()는
     // Sec-Fetch-Site·Origin·Cookie를 모두 보존하므로 실제 BFF가 genuine fresh ticket을 발급하고,
-    // 클라가 socket[1]을 열어 hello->replace->subscribed->dataset_projection까지 복구한다.
+    // 클라가 socket[1]을 열어 hello->subscribe->subscribed까지 복구한다.
     // 복구 수렴은 아래 end-to-end waitForFunction이 검증한다(handler reshape/재검증 불필요).
     await route.continue();
   };
@@ -789,11 +698,11 @@ export async function exerciseExpiredTicketRecoveryThroughDatasetsHook(
       );
     }
     await page.waitForFunction(
-      ({ expiredCloseCode, observationKey, topic }) => {
+      ({ expiredCloseCode, observationKey }) => {
         type Observation = {
           closeCode: number | null;
           dataFrames: number;
-          serverFrames: Array<{ topic: string | null; type: string | null }>;
+          serverFrames: Array<{ type: string | null }>;
         };
         const observations = (
           window as unknown as Window & Record<string, Observation[]>
@@ -803,17 +712,13 @@ export async function exerciseExpiredTicketRecoveryThroughDatasetsHook(
         return Boolean(
           expired?.closeCode === expiredCloseCode &&
             expired.dataFrames === 0 &&
-            fresh?.serverFrames.some(
-              (frame) =>
-                frame.topic === topic &&
-                (frame.type === "snapshot" || frame.type === "update"),
-            ),
+            fresh?.serverFrames.some((frame) => frame.type === "hello") &&
+            fresh.serverFrames.some((frame) => frame.type === "subscribed"),
         );
       },
       {
         expiredCloseCode: OPS_LIVE_EXPIRED_CLOSE_CODE,
         observationKey: APP_SOCKET_OBSERVATIONS,
-        topic: "dataset_projection",
       },
       { timeout: APP_RECOVERY_TIMEOUT_MS },
     );

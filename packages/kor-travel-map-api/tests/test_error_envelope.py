@@ -59,7 +59,7 @@ def _domain_record() -> DomainCommandRecord:
         response_status=201,
         response_body={
             "data": {"feature_id": "feature-1"},
-            "meta": {"duration_ms": 3, "request_id": "request-original"},
+            "meta": {"duration_ms": 3, "request_id": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0009"},
         },
         response_headers={"Location": "/v1/admin/features/feature-1"},
         claimed_at=claim.created_at,
@@ -77,12 +77,13 @@ def test_domain_command_terminal_result_replays_exact_response() -> None:
 
     response = TestClient(app).post(
         "/domain-replay",
-        headers={"X-Request-ID": "request-retry"},
+        headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d000a"},
     )
 
     assert response.status_code == 201
     assert response.headers["idempotency-replayed"] == "true"
-    assert response.headers["x-request-id"] == "request-original"
+    # header는 재생 요청 자신의 ID, 원 요청 ID는 본문 meta에 남는다(공용 요청 ID §9.1).
+    assert response.headers["x-request-id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d000a"
     assert response.headers["location"] == "/v1/admin/features/feature-1"
     assert response.json() == _domain_record().response_body
 
@@ -99,7 +100,7 @@ def test_domain_command_problem_result_replays_its_stored_media_type() -> None:
             "status": 409,
             "detail": "기존 immutable cursor를 유지합니다.",
             "code": "FEATURE_REFERENCE_RECONCILIATION_SUBSCRIPTION_EXISTS",
-            "request_id": "request-conflict-93",
+            "request_id": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0007",
             "errors": [],
         },
         response_headers={"Content-Type": "application/problem+json"},
@@ -111,12 +112,12 @@ def test_domain_command_problem_result_replays_its_stored_media_type() -> None:
 
     response = TestClient(app).post(
         "/domain-problem-replay",
-        headers={"X-Request-ID": "request-retry-conflict-93"},
+        headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d000b"},
     )
 
     assert response.status_code == 409
     assert response.headers["idempotency-replayed"] == "true"
-    assert response.headers["x-request-id"] == "request-conflict-93"
+    assert response.headers["x-request-id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d000b"
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json() == record.response_body
 
@@ -146,13 +147,13 @@ def test_domain_command_claim_errors_use_typed_problem(
 
     response = TestClient(app).post(
         "/domain-command-error",
-        headers={"X-Request-ID": "request-domain-error"},
+        headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0008"},
     )
 
     assert response.status_code == 409
     assert response.headers.get("retry-after") == retry_after
     assert response.json()["code"] == expected_code
-    assert response.json()["request_id"] == "request-domain-error"
+    assert response.json()["request_id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0008"
 
 
 @pytest.mark.unit
@@ -163,17 +164,19 @@ def test_http_exception_uses_error_envelope() -> None:
     async def _boom() -> None:
         raise HTTPException(status_code=404, detail="missing row")
 
-    response = TestClient(app).get("/boom", headers={"X-Request-ID": "req-test-1"})
+    response = TestClient(app).get(
+        "/boom", headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0006"}
+    )
 
     assert response.status_code == 404
-    assert response.headers["x-request-id"] == "req-test-1"
+    assert response.headers["x-request-id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0006"
     assert response.headers["content-type"].startswith("application/problem+json")
     body = response.json()
     assert body["type"] == "https://kor-travel-map/errors/not-found"
     assert body["code"] == "NOT_FOUND"
     assert body["detail"] == "missing row"
     assert body["errors"] == []
-    assert body["request_id"] == "req-test-1"
+    assert body["request_id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0006"
 
 
 @pytest.mark.unit
@@ -208,7 +211,7 @@ def test_unhandled_exception_uses_problem_json_500() -> None:
         raise RuntimeError("super secret internal stack detail")
 
     response = TestClient(app, raise_server_exceptions=False).get(
-        "/explode", headers={"X-Request-ID": "req-boom-500"}
+        "/explode", headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0000"}
     )
 
     assert response.status_code == 500
@@ -216,7 +219,7 @@ def test_unhandled_exception_uses_problem_json_500() -> None:
     body = response.json()
     assert body["code"] == "INTERNAL_ERROR"
     assert body["status"] == 500
-    assert body["request_id"] == "req-boom-500"
+    assert body["request_id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0000"
     # 예외 detail/stack은 절대 본문에 노출되지 않는다.
     serialized = response.text
     assert "super secret internal stack detail" not in serialized
@@ -283,7 +286,7 @@ def test_typed_geo_errors_keep_exact_problem_code(
 
     response = TestClient(app, raise_server_exceptions=False).get(
         "/geo-error",
-        headers={"X-Request-ID": "req-geo-error"},
+        headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0001"},
     )
 
     assert response.status_code == expected_status
@@ -294,7 +297,7 @@ def test_typed_geo_errors_keep_exact_problem_code(
         "status": expected_status,
         "detail": str(error),
         "code": expected_code,
-        "request_id": "req-geo-error",
+        "request_id": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0001",
         "errors": [],
     }
 
@@ -326,7 +329,7 @@ def test_geo_problem_envelope_does_not_reflect_provider_base_url_secrets() -> No
 
     response = TestClient(app, raise_server_exceptions=False).get(
         "/geo-sanitized-error",
-        headers={"X-Request-ID": "req-geo-sanitized"},
+        headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0002"},
     )
 
     assert response.status_code == 502
@@ -398,7 +401,7 @@ def test_error_envelope_parity_across_status_codes(
         raise RuntimeError("boom")
 
     response = TestClient(app, raise_server_exceptions=False).get(
-        path, headers={"X-Request-ID": "req-parity"}
+        path, headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0005"}
     )
 
     assert response.status_code == expected_status
@@ -406,7 +409,7 @@ def test_error_envelope_parity_across_status_codes(
     body = response.json()
     assert body["code"] == expected_code
     assert body["status"] == expected_status
-    assert body["request_id"] == "req-parity"
+    assert body["request_id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0005"
     assert "type" in body
     assert "title" in body
     assert body["errors"] == []
@@ -423,12 +426,14 @@ def test_success_meta_uses_request_context_without_body_rewrite() -> None:
             "meta": make_meta(started_at=perf_counter()).model_dump(),
         }
 
-    response = TestClient(app).get("/meta", headers={"X-Request-ID": "req-meta-1"})
+    response = TestClient(app).get(
+        "/meta", headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0003"}
+    )
 
     assert response.status_code == 200
-    assert response.headers["x-request-id"] == "req-meta-1"
+    assert response.headers["x-request-id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0003"
     body = response.json()
-    assert body["meta"]["request_id"] == "req-meta-1"
+    assert body["meta"]["request_id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0003"
 
 
 @pytest.mark.unit
@@ -441,9 +446,9 @@ def test_request_id_middleware_does_not_rewrite_json_body() -> None:
 
     response = TestClient(app).get(
         "/raw-meta",
-        headers={"X-Request-ID": "req-no-rewrite-1"},
+        headers={"X-Request-ID": "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0004"},
     )
 
     assert response.status_code == 200
-    assert response.headers["x-request-id"] == "req-no-rewrite-1"
+    assert response.headers["x-request-id"] == "0190f1c2-7c1a-4d3e-9a4b-2f1c0e5d0004"
     assert response.json() == {"meta": {}}

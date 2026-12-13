@@ -14,7 +14,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterat
 from dataclasses import dataclass
 from typing import Any, cast
 
-import httpx
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError
 from kortravelmap.dto.geo_dataset import DatasetRef
@@ -32,6 +31,7 @@ from kortravelmap.infra.file_store import (
     build_s3_object_store,
     create_s3_client,
 )
+from kortravelmap.infra.outbound_http import GEO_CALL_TARGET, outbound_async_client
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_PROVIDER_NAME
 from kortravelmap.providers.knps import (
     KNPS_GEOMETRY_DATASET_KEYS,
@@ -1292,7 +1292,8 @@ def reverse_geocoder_resource(_context: InitResourceContext) -> Iterator[Any]:
             "KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_BASE_URL을 설정하라."
         )
 
-    http = httpx.AsyncClient(
+    http = outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=settings.kor_travel_geo_base_url.get_secret_value(),
         timeout=geo_http_timeout(settings),
     )
@@ -1334,7 +1335,8 @@ async def current_geo_dataset_from_settings(
     """
     if settings.kor_travel_geo_base_url is None:
         return await fetch_current_dataset(None, logger=_LOGGER)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=settings.kor_travel_geo_base_url.get_secret_value(),
         timeout=geo_http_timeout(settings),
     ) as http:
@@ -1399,19 +1401,49 @@ def kor_travel_geo_dataset_resource(_context: InitResourceContext) -> GeoDataset
     return GeoDatasetHandle(KorTravelMapSettings())
 
 
+def run_application_name(run_id: str | None) -> str:
+    """DB 세션 ``application_name`` — ``dagster-run:<run_id 앞 8자>``(운영 콘솔 설계 §7.2).
+
+    ``pg_stat_activity``의 세션을 run에 대응한다(정체 추정·긴 transaction 표의 원천). run 밖
+    (sensor·schedule 평가)에서 만든 resource는 ``dagster-run:-``다.
+    """
+    return f"dagster-run:{run_id[:8]}" if run_id else "dagster-run:-"
+
+
+def _resource_step_key(context: InitResourceContext) -> str | None:
+    """resource를 연 step(multiprocess executor는 step마다 resource를 연다). 모르면 ``None``."""
+    metadata: Any = getattr(getattr(context, "log", None), "logging_metadata", None)
+    step_key = getattr(metadata, "step_key", None)
+    return step_key if isinstance(step_key, str) and step_key else None
+
+
 @resource(description="kor-travel-map app DB에 연결된 AsyncKorTravelMapClient.")
 def kor_travel_map_client_resource(
-    _context: InitResourceContext,
+    context: InitResourceContext,
 ) -> Iterator[AsyncKorTravelMapClient]:
-    """Dagster ``kor_travel_map_client`` 기본 resource."""
+    """Dagster ``kor_travel_map_client`` 기본 resource.
+
+    DB 연결에 ``application_name = dagster-run:<id8>``를 달고, resource 수명 동안 common
+    ``bind_call_context``로 ``run_id``·``step_key`` contextvar를 묶는다(운영 콘솔 채택 체크리스트
+    8).
+    """
+    from kortravelcommon.ops.context import bind_call_context
+
     settings = KorTravelMapSettings()
+    run_id = getattr(context, "run_id", None)
+    run_id = run_id if isinstance(run_id, str) and run_id else None
     engine = make_async_engine(
         require_pg_dsn(settings),
         pool_size=1,
         max_overflow=0,
-        server_settings={"statement_timeout": "600000", "lock_timeout": "30000"},
+        server_settings={
+            "statement_timeout": "600000",
+            "lock_timeout": "30000",
+            "application_name": run_application_name(run_id),
+        },
     )
     try:
-        yield AsyncKorTravelMapClient(engine, settings=settings)
+        with bind_call_context(run_id=run_id, step_key=_resource_step_key(context)):
+            yield AsyncKorTravelMapClient(engine, settings=settings)
     finally:
         _dispose_async_engine(engine)

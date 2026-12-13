@@ -128,7 +128,8 @@ class _FakeKnpsFiles:
 class _FakeKnpsClient:
     instances: list[_FakeKnpsClient] = []
 
-    def __init__(self) -> None:
+    def __init__(self, *, http_transport: Any = None) -> None:
+        assert http_transport is None
         self.files = _FakeKnpsFiles()
         self.closed = False
         type(self).instances.append(self)
@@ -179,7 +180,12 @@ async def test_kor_travel_map_client_resource_disposes_engine(
     assert options == {
         "pool_size": 1,
         "max_overflow": 0,
-        "server_settings": {"statement_timeout": "600000", "lock_timeout": "30000"},
+        "server_settings": {
+            "statement_timeout": "600000",
+            "lock_timeout": "30000",
+            # 운영 콘솔 §7.2 — run 밖 resource는 run id가 없다.
+            "application_name": "dagster-run:-",
+        },
     }
 
     assert client.engine is engine
@@ -261,7 +267,7 @@ def test_reverse_geocoder_resource_builds_and_closes_client(
         assert region_fallback_radius_km == 0.1
         return sentinel
 
-    monkeypatch.setattr(resources.httpx, "AsyncClient", _FakeHttpClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeHttpClient)
     monkeypatch.setattr(resources, "KorTravelGeoRestClient", _fake_client)
     monkeypatch.setattr(resources, "kor_travel_geo_reverse_geocoder", _fake_reverse)
 
@@ -320,7 +326,7 @@ def test_reverse_geocoder_resource_reports_the_geo_call_counts(
     ) -> object:
         return object()
 
-    monkeypatch.setattr(resources.httpx, "AsyncClient", _FakeHttpClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeHttpClient)
     monkeypatch.setattr(resources, "KorTravelGeoRestClient", _fake_client)
     monkeypatch.setattr(resources, "kor_travel_geo_reverse_geocoder", _fake_reverse)
 
@@ -590,3 +596,10 @@ def test_provider_record_guard_message_hides_secret(
     assert "DATA_GO_KR_SERVICE_KEY" in message
     assert "super-secret-value" not in message
     assert "provider public client wiring PR" in message
+
+
+def test_run_application_name_uses_the_first_eight_run_id_chars() -> None:
+    assert resources.run_application_name("5f0c1a2b-1111-4000-8000-000000000000") == (
+        "dagster-run:5f0c1a2b"
+    )
+    assert resources.run_application_name(None) == "dagster-run:-"
