@@ -1107,3 +1107,40 @@ async def test_brand_plus_category_word_keeps_the_exact_name_first(
         migrated_session, "롯데호텔시험", {"exact": exact, "lodging": lodging}
     )
     assert labels == ["exact", "lodging"], labels
+
+
+async def test_migration_478_lotte_hotel_brand_alias_prioritizes_lodging(
+    migrated_session: AsyncSession,
+) -> None:
+    """통칭으로 검색하면 같은 위치의 공연장보다 숙박이 먼저 나온다."""
+    alias = (
+        await migrated_session.execute(
+            text(
+                "SELECT canonical_name FROM feature.feature_search_aliases "
+                "WHERE alias = '롯데호텔'"
+            )
+        )
+    ).scalar_one_or_none()
+    assert alias == "호텔롯데"
+    assert feature_repo.search_alias_key("롯데호텔") == "롯데호텔"
+    target = await _place(
+        migrated_session, "alias478:lodging", name="호텔롯데", category="03010100",
+        lon=126.98109, lat=37.56481,
+    )
+    decoy = await _place(
+        migrated_session, "alias478:venue", name="롯데호텔", category="01040301",
+        lon=126.98109, lat=37.56481,
+    )
+    await migrated_session.flush()
+    page = await feature_repo.search_features(
+        migrated_session,
+        q="롯데호텔",
+        kinds=["place"],
+        page_size=200,
+        cursor_signing_key=_SEARCH_CURSOR_KEY,
+    )
+    ids = [item.feature_id for item in page.items]
+    assert ids.index(target) < ids.index(decoy), ids
+    rank = page.items[ids.index(target)].rank
+    assert rank is not None
+    assert rank < feature_repo._SEARCH_RANK_MATCH_WEIGHT, rank

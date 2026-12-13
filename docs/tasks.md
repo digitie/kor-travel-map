@@ -407,6 +407,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   검색어 전체가 분류 낱말이면 그 업종이 이름에 낱말을 품은 다른 업종보다 앞이다(cursor v10, `architecture/rest-api.md` §1.6.2).
   배포 뒤 PinVi SRCH-020·022·NEAR-030이 통과하는지 보고 PinVi의 `test.fail` 표식을 걷는다. 해제 조건은 acceptance.
 
+- [ ] T-SEARCH-LOTTE-ALIAS — **"롯데호텔" 1위가 MOIS 공연장 인허가 `롯데호텔`(01040301) — 별칭 `롯데호텔` → `호텔롯데` 추가(Codex 인계)**
+
+  2026-12-01 MOIS 공연장 적재로 사업장명 `(주)롯데호텔`인 공연장 행이 이름 일치 1위가 됐다(PinVi E2E SRCH-019). 452와 같은
+  별칭 migration으로 숙박 `호텔롯데`(03010100, 같은 자리)를 앞에 둔다. 인계 내용은 handoff PR 본문, 해제 조건은 acceptance.
+
 - [ ] T-OPS-CONSOLE-MAINT-LOGIN — **원장·운영 저장 표 정비 권한을 별도 LOGIN으로**
 
   ADR-100 단일 LOGIN이라 475의 정비 역할(`ktm_feature_service`)이 API와 같다 — 보존 삭제 함수·완료 `ops_action` 삭제를

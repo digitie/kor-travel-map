@@ -2418,6 +2418,15 @@ n150 읽기 전용 같은 SQL 비교에서 고친 순위의 1위는 각각 03060
 - [ ] 배포 뒤 Map `/v1/features/search?q=카페|주차장|오토캠핑장` 첫 행의 분류가 각각 0202·0601·0306이다.
 - [ ] PinVi live E2E SRCH-020·SRCH-022·NEAR-030이 통과하고 PinVi가 세 테스트의 `test.fail` 표식을 걷는다.
 
+## T-SEARCH-LOTTE-ALIAS
+
+근거: n150 2026-12-12 `/v1/features/search?q=롯데호텔` 1위 `01a231a5-7da4-7f8f-bd12-177f9128d9df` `롯데호텔` 01040301(MOIS
+`performance_halls::CDFE1230001990000039`, place_name `(주)롯데호텔`, 2026-12-01 생성). 같은 좌표에 `호텔롯데` 03010100
+(`01a1c348-021a-75eb-a540-1e1e805172c3`)이 있다.
+
+- [x] 별칭 `롯데호텔` → `호텔롯데` migration(452 형식, receipt head CHECK 포함)과 통합 테스트(450·452 테스트 형식).
+- [ ] 배포 뒤 Map 검색 "롯데호텔" 1위가 03010100 숙박이고 PinVi SRCH-019가 통과한다.
+
 ## T-N3-MAP
 
 근거: `docs/architecture/performance.md` §8.2a. 배포 전(n150, 2026-12-12) reconcile insertion page 문장은 call당 84,173 buffers·약
