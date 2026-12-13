@@ -53,7 +53,7 @@ test.describe("home page (/)", () => {
     for (const linkName of [
       "Feature 지도",
       "파이프라인",
-      "데이터셋",
+      "데이터셋 신선도",
       "정합성 점검",
       "중복 검토",
       "POI 캐시 대상",
@@ -102,10 +102,10 @@ test.describe("home page (/)", () => {
       page.getByRole("heading", { level: 1, name: "파이프라인" }),
     ).toBeVisible();
 
-    await page.getByRole("link", { name: "데이터셋", exact: true }).click();
+    await page.getByRole("link", { name: "데이터셋 신선도", exact: true }).click();
     await expect(page).toHaveURL(/\/ops\/datasets$/);
     await expect(
-      page.getByRole("heading", { level: 1, name: "데이터셋" }),
+      page.getByRole("heading", { level: 1, name: "데이터셋 신선도" }),
     ).toBeVisible();
   });
 });

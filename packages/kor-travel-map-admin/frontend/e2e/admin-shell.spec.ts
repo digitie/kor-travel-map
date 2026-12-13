@@ -55,9 +55,9 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
 
       const header = page.locator('[data-slot="admin-shell-header"]');
       const heading = header.getByRole("heading", { level: 1 });
-      await expect(heading).toHaveText("모니터링 - 운영 로그");
+      await expect(heading).toHaveText("모니터링 - 로그·요청 타임라인");
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-      await expect(heading).toHaveAttribute("title", "모니터링 - 운영 로그");
+      await expect(heading).toHaveAttribute("title", "모니터링 - 로그·요청 타임라인");
 
       // 한 줄: 상단 바 높이는 48px 안팎이고 제목은 줄바꿈하지 않는다.
       const headerBox = await header.boundingBox();
@@ -85,7 +85,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       // 앱 설명 문구(예전 rail 워드마크 옆 "admin")는 어디에도 없다.
       await expect(page.getByText("admin", { exact: true })).toHaveCount(0);
 
-      await expect(page).toHaveTitle("모니터링 - 운영 로그 | kor-travel-map");
+      await expect(page).toHaveTitle("모니터링 - 로그·요청 타임라인 | kor-travel-map");
       const documentWidth = await page.evaluate(
         () => document.documentElement.scrollWidth,
       );
@@ -100,7 +100,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     ["/", "개요 - 운영 홈"],
     ["/admin/manual-provider-dedup", "Feature 관리 - 수동/provider 중복 판정"],
     ["/admin/curations/candidates", "Feature 관리 - 큐레이션 후보 검토"],
-    ["/ops/cache-target-streams", "수집 파이프라인 - 캐시 전파 스트림"],
+    ["/ops/cache-target-streams", "앱 확장 칸 - 캐시 전파 스트림"],
   ] as const) {
     test(`SSR 상단 바 제목 = hydration 뒤 제목: ${route}`, async ({ page }) => {
       const response = await page.request.get(route);
@@ -143,7 +143,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await expect(rail).toBeVisible();
     await expect(
       rail.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link"),
-    ).toHaveCount(21);
+    ).toHaveCount(25);
     await expect(page.locator('[data-slot="admin-shell-menu-button"]')).toBeHidden();
     const railBox = await rail.boundingBox();
     expect(railBox?.x).toBe(0);
@@ -183,8 +183,8 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     const drawerBox = await drawer.boundingBox();
     expect(drawerBox?.width).toBeLessThanOrEqual(280);
     const menu = drawer.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(21);
-    await expect(menu.getByRole("link", { name: "운영 로그" })).toHaveAttribute(
+    await expect(menu.getByRole("link")).toHaveCount(25);
+    await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -201,7 +201,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await drawer.getByRole("link", { name: "정합성 점검", exact: true }).click();
     await expect(page).toHaveURL(/\/ops\/consistency$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "모니터링 - 정합성 점검",
+      "앱 확장 칸 - 정합성 점검",
     );
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
@@ -216,7 +216,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       await page.setViewportSize(MOBILE);
       await page.goto("/ops/logs");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-        "모니터링 - 운영 로그",
+        "모니터링 - 로그·요청 타임라인",
       );
       const shellBefore = await page
         .locator('[data-slot="admin-shell"]')
@@ -236,7 +236,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       }
       await expect(page).toHaveURL(/\/ops\/consistency$/);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-        "모니터링 - 정합성 점검",
+        "앱 확장 칸 - 정합성 점검",
       );
       // drawer 닫힘 애니메이션과 그 뒤 포커스 복귀가 모두 끝난 다음에 본다.
       await expect(page.getByRole("dialog")).toHaveCount(0);

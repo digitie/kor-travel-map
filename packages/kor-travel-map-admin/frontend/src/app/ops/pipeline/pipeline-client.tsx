@@ -1,4 +1,5 @@
 "use client";
+import { opsNavLabel } from "@kor-travel/ui/ops";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (list + inspector rail) · design-system: design.md · designed-as-app
 
 import { PlayIcon, RefreshCwIcon } from "lucide-react";
@@ -547,7 +548,8 @@ export function PipelineClient() {
         </div>
       }
       description="실행 타임라인·전역 이벤트·스케줄·갱신 요청을 한 화면에서 관측하고 조작합니다."
-      title="파이프라인"
+      title={tab === "schedules" ? opsNavLabel("schedules") : "파이프라인"}
+      section={tab === "schedules" ? "수집 파이프라인" : undefined}
     >
       <div className="space-y-6">
         <OverviewStrip overview={overview} />
@@ -555,7 +557,7 @@ export function PipelineClient() {
         <Tabs
           value={tab}
           onValueChange={(value) => {
-            updateUrl({ tab: value });
+            updateUrl({ tab: value, schedule: value === "schedules" ? urlSchedule : null });
           }}
         >
           <TabsList className="w-full" variant="line">

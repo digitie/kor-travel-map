@@ -129,7 +129,7 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
   {
     id: "datasets",
     route: "/ops/datasets",
-    readyHeading: "데이터셋",
+    readyHeading: "데이터셋 신선도",
     readApis: [
       "/v1/ops/datasets",
       // ADR-088: detail은 canonical id 경로다(`/detail` 자연키 라우트는 삭제됐다).
@@ -266,7 +266,7 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
   {
     id: "logs",
     route: "/ops/logs",
-    readyHeading: "운영 로그",
+    readyHeading: "로그·요청 타임라인",
     readApis: [
       "/v1/ops/logs",
       "/v1/ops/calls/inbound",

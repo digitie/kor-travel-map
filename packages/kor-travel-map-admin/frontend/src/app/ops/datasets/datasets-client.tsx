@@ -2812,7 +2812,7 @@ function DatasetsClientView({
           ))}
         </span>
       }
-      title="데이터셋"
+      title="데이터셋 신선도"
     >
       <div className="flex flex-col gap-6">
         {datasets.isError ? (

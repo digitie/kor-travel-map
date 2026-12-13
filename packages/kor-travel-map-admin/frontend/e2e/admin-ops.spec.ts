@@ -752,7 +752,7 @@ test.describe("admin/ops pages", () => {
     await page.goto("/ops/logs");
 
     await expect(
-      page.getByRole("heading", { level: 1, name: "운영 로그" }),
+      page.getByRole("heading", { level: 1, name: "로그·요청 타임라인" }),
     ).toBeVisible();
     await expect(page.getByLabel("쪽 크기")).toBeVisible();
     await expect(page.getByRole("tab", { name: "시스템", exact: true })).toBeVisible();

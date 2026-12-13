@@ -29,8 +29,8 @@ import {
   AdminShell as CommonAdminShell,
 } from "@kor-travel/ui/admin-shell";
 import { AppMenu, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
-import { usePathname } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useRef, useState, type ReactNode } from "react";
 
 import { HelpTip } from "@/components/help-tip";
 import {
@@ -57,6 +57,10 @@ const NAV_ICONS: Record<AdminNavHref, LucideIcon> = {
   "/admin/features/curated": SparklesIcon,
   "/admin/curations/candidates": ListChecksIcon,
   "/curated-features": MapPinnedIcon,
+  "/ops": ActivityIcon,
+  "/ops/dagster": DatabaseIcon,
+  "/ops/pipeline?tab=schedules": ListChecksIcon,
+  "/ops/logs?tab=api": LinkIcon,
   "/ops/pipeline": WorkflowIcon,
   "/ops/datasets": LayersIcon,
   "/admin/offline-uploads": UploadCloudIcon,
@@ -87,6 +91,24 @@ const COMMON_MENU_GROUPS = ADMIN_NAV_GROUPS.map((group) => ({
     };
   }),
 }));
+
+function MapMenu({ location }: { location: string }) {
+  return (
+    <AppMenu
+      selection="solid"
+      groups={COMMON_MENU_GROUPS}
+      activeItemId={activeAdminNavItem(location)?.href ?? null}
+      label="주요 메뉴"
+      linkComponent={MapMenuLink}
+      testId="map-common-menu"
+    />
+  );
+}
+
+function MapRouteMenu({ pathname }: { pathname: string }) {
+  const search = useSearchParams();
+  return <MapMenu location={pathname + "?" + search.toString()} />;
+}
 
 /** 기존 접힘 저장 키("1"/"0")를 그대로 쓴다 — 공통 셸이 같은 형식을 유지한다. */
 const SIDEBAR_COLLAPSED_KEY = "kor-travel-map:sidebar-collapsed";
@@ -158,14 +180,9 @@ export function AdminShellFrame({ children }: { children: ReactNode }) {
       labels={SHELL_LABELS}
       mainId={MAIN_CONTENT_ID}
       menu={
-        <AppMenu
-          groups={COMMON_MENU_GROUPS}
-          activeItemId={activeItem?.href ?? null}
-          pathname={pathname}
-          label="주요 메뉴"
-          linkComponent={MapMenuLink}
-          testId="map-common-menu"
-        />
+        <Suspense fallback={<MapMenu location={pathname} />}>
+          <MapRouteMenu pathname={pathname} />
+        </Suspense>
       }
       navigationKey={pathname}
       railFooter={({ collapsed }) => <ButtonLogout collapsed={collapsed} />}

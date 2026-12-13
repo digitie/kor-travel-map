@@ -82,7 +82,7 @@ test.describe("운영 홈 live canonical round-trip", () => {
       navigation.getByRole("link", { name: "파이프라인", exact: true }),
     ).toHaveAttribute("href", "/ops/pipeline");
     await expect(
-      navigation.getByRole("link", { name: "데이터셋", exact: true }),
+      navigation.getByRole("link", { name: "데이터셋 신선도", exact: true }),
     ).toHaveAttribute("href", "/ops/datasets");
     for (const removed of [
       "Provider 상태",

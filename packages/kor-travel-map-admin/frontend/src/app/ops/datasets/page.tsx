@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import { DatasetsClient } from "./datasets-client";
 
 export const metadata: Metadata = {
-  title: adminDocumentTitle("/ops/datasets", "데이터셋"),
+  title: adminDocumentTitle("/ops/datasets", "데이터셋 신선도"),
 };
 
 function firstParam(value: string | string[] | undefined): string | null {
