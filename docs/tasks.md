@@ -423,7 +423,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   runs.id LIMIT`)의 call당 `shared_blks_hit+read`가 두 자리(배포 전 84,173)이고 sensor tick이 실패 없이 watermark를 옮기는지 본다.
   근거·규칙은 `architecture/performance.md` §8.2a.
 
-- [ ] T-MA-ADMIN-SLOW — **관리자 지도 집계·목록 느린 질의(n150 delta 창 상위 4개) — Codex 인수 대기, Draft PR에 인계서**
+- [ ] T-MA-ADMIN-SLOW — **관리자 지도 종류별 조회 배포 후 실측과 목록 검색 개선**
 
-  시도 집계(1.7 s×179)는 좁은 표 후보·kind 판정·저장 대표점으로 바꿨고(479 색인), 이름 정렬 목록(4.7 s×49)은 정렬 색인
-  걸음 상한 + 집합 계획 재질의를 넣었다. 목록 실측·head-schema 갱신·후보 ILIKE(983 ms)·CI가 남았다 — 인계서는 Draft PR 본문.
+  지도에서 요청하지 않은 종류의 공간 연산을 생략한다. 목록의 2만 행 선조회는 로컬 실측에서 느려져 제외했다.
+  배포 뒤 시도 집계와 이름 정렬 목록의 운영 지연을 다시 측정한다. 후보 ILIKE 비용은 별도로 추적한다.

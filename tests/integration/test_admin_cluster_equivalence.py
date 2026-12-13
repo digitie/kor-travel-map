@@ -1,9 +1,6 @@
-"""MA — 관리자 bbox 집계·개별 행이 좁은 집계 표 경로로 바뀐 뒤에도 종전 SQL과 같은 답을 내는가.
+"""관리자 bbox 집계·개별 행의 종류별 가지치기 전후 결과를 비교한다.
 
-``admin_feature_repo``의 route/area 갈래가 subtype 표 전체를 훑으며 행마다
-``ST_PointOnSurface(ST_Intersection(geom, bbox))``를 계산하던 것을
-``feature_cluster_points``(455)의 관리자 부분 GiST(479) 후보 + "범위가 bbox 안이면 저장된
-대표점"으로 바꿨다. 이 파일은 **바뀌기 전 SQL의
+이 파일은 **바뀌기 전 SQL의
 사본**(``_legacy_admin_cluster_sql``·``_legacy_admin_points_sql``)을 오라클로 두고 같은 DB·같은
 인자에서 결과를 비교한다.
 
@@ -12,9 +9,7 @@ route, bbox를 가로지르는 route, MBR만 겹치는 route, 변에 정확히 �
 route, 지역 코드 없는 route, 공개되지 않은(suppressed) 행. 관리자 경로는 비공개 행도 세므로 공개
 시험보다 많은 행을 본다.
 
-허용 오차: 개수와 행 집합은 정확히 같아야 한다. 좌표는 1e-9도 — bbox 안 geometry의 교차 부분은
-geometry 자신이므로 ``ST_PointOnSurface``가 같은 점을 고른다(공개 시험과 같은 근거, 평균은 float
-합의 순서만 다르다). """
+허용 오차: 개수와 행 집합은 정확히 같아야 한다. 좌표는 평균 계산 순서의 차이만 허용한다(1e-9도). """
 
 from __future__ import annotations
 
@@ -201,10 +196,27 @@ async def _assert_same(session: AsyncSession, *, label: str) -> int:
 async def test_admin_bbox_reads_match_legacy_sql(migrated_session: AsyncSession) -> None:
     """관리자 집계·개별 행이 종전 SQL과 cluster별 개수·대표점, 행 집합·대표점까지 같다."""
     await _seed(migrated_session)
+    # 완전히 포함된 다중 선도 교차 연산 중 교점에서 분할되어 대표점이 달라질 수 있다.
+    await migrated_session.execute(
+        text(
+            """
+            UPDATE feature.feature_route_geometries
+            SET geom = x_extension.ST_GeomFromText(
+                'MULTILINESTRING((127.01 37.41,127.04 37.44),(127.01 37.44,127.04 37.41))',
+                4326
+            )
+            WHERE feature_id = (
+                SELECT feature_id FROM feature.features
+                WHERE kind = 'route' AND name LIKE 'tread10 %'
+                ORDER BY name LIMIT 1
+            )
+            """
+        )
+    )
     compared = await _assert_same(migrated_session, label="seed")
     assert compared > 100
 
-    # route 몇 개를 좁은 bbox를 가로지르게 옮기고(좁은 표 trigger가 같은 문장에서 범위를 맞춘다)
+    # route 몇 개를 좁은 bbox를 가로지르게 옮기고(위치 변경 후에도 같은 결과여야 한다)
     # 몇 개는 숨긴다(관리자 경로는 비공개도 센다) — 다시 비교한다.
     await migrated_session.execute(
         text(
@@ -249,11 +261,10 @@ async def test_admin_geometry_arm_is_skipped_for_point_only_kinds(
             )
         ).scalars()
         plans[label] = "\n".join(rows)
-    # notice: 좁은 표와 route geometry 표는 한 번도 돌지 않는다(never executed 또는 계획에 없음).
+    # notice: area와 route geometry 표는 한 번도 돌지 않는다(never executed 또는 계획에 없음).
     for line in plans["notice"].splitlines():
-        if "feature_cluster_points" in line or "feature_route_geometries" in line:
+        if "feature_areas" in line or "feature_route_geometries" in line:
             assert "never executed" in line or "loops=0" in line, plans["notice"]
-    # route: point 갈래의 ``features`` 훑기가 돌지 않는다.
-    for line in plans["route"].splitlines():
-        if ("Seq Scan on features" in line) and "never executed" not in line:
-            raise AssertionError(plans["route"])
+    # 도형과의 조인도 features를 읽을 수 있다. 좌표 조건이 있는 점 갈래만 확인한다.
+    assert "coord &&" not in plans["route"], plans["route"]
+    assert "coord &&" in plans["notice"], plans["notice"]
