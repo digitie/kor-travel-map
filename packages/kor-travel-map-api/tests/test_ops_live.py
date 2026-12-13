@@ -25,8 +25,16 @@ _SECRET = "Xq7-ops-live-ticket-unit-9vB2kLm4Rt8"
 def test_admin_session_gets_all_ops_scopes_and_service_token_only_read() -> None:
     admin = ops_live_principal(OpsOperatorContext(actor="admin"))
     assert admin.scopes == frozenset({"ops:read", "ops:logs", "ops:metrics"})
-    service = ops_live_principal(OpsOperatorContext(actor=OPS_ACTOR))
+    service = ops_live_principal(
+        OpsOperatorContext(actor=OPS_ACTOR, scopes=frozenset({"ops:read"}))
+    )
     assert service.scopes == frozenset({"ops:read"})
+
+
+@pytest.mark.parametrize("scopes", [frozenset(), frozenset({"ops:logs"})])
+def test_service_without_read_scope_gets_no_live_access(scopes: frozenset[str]) -> None:
+    service = ops_live_principal(OpsOperatorContext(actor=OPS_ACTOR, scopes=scopes))
+    assert service.scopes == frozenset()
 
 
 def test_map_topics_are_durable_app_topics_with_data_key_filters() -> None:
