@@ -7,10 +7,10 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 import json
 import time
 import uuid
+from collections.abc import AsyncIterator
 from datetime import timedelta
 
 import pytest
