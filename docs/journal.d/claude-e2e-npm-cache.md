@@ -14,3 +14,5 @@
   검증·label 유지). 관련 계약 시험 140 통과(1건 `test_orchestrator_guardian_lock_is_not_inherited_by_external_child`는
   WSL 부하에서 실패 후 단독 재실행 통과).
 - 다음: 머지 뒤 n150 executor build 첫 회가 layer를 만들고, 그 뒤 commit만 바뀐 build는 `CACHED` 확인.
+
+root 계정에 가드가 없으면 커널 PSI의 IO full avg60을 확인한다. 상한을 넘거나 읽지 못하면 빌드를 보류한다.

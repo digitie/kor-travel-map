@@ -696,6 +696,14 @@ build_playwright_image() {
   local_io_guard="${MAP_E2E_IO_GUARD:-${HOME:-/nonexistent}/io-guard.sh}"
   if [[ "$local_io_guard" != "off" && -x "$local_io_guard" ]]; then
     "$local_io_guard" --wait || die "I/O guard refused to start the executor build"
+  elif [[ "$local_io_guard" != "off" && "$EUID" == 0 ]]; then
+    # root 부트스트랩은 사용자 홈의 스크립트를 실행하지 않고 커널 PSI를 직접 확인한다.
+    awk -v limit="${IO_GUARD_PSI_FULL_MAX:-20}" '
+      /^full / { for (i=2; i<=NF; i++) if ($i ~ /^avg60=[0-9]+([.][0-9]+)?$/) {
+        seen=1; pressure=substr($i, 7)+0
+      } }
+      END { exit (!seen || pressure > limit) }
+    ' /proc/pressure/io || die "I/O pressure unavailable or above limit; retry later"
   fi
   image_id="$(docker build --pull=false --quiet \
     --build-arg "C7_REPOSITORY_COMMIT=$MAP_COMMIT" \
