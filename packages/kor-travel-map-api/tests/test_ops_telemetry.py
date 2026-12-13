@@ -14,9 +14,11 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from kortravelcommon.ops.calllog import QueueCallSink
 from kortravelmap.infra import outbound_http
 from pydantic import SecretStr
 
+from kortravelmap.api import ops_telemetry as telemetry_module
 from kortravelmap.api.app import create_app
 from kortravelmap.api.auth import (
     ADMIN_ACTOR_HEADER,
@@ -46,6 +48,7 @@ def _settings(**overrides: Any) -> ApiSettings:
         "ops_cancel_token": SecretStr(_CANCEL),
         "ops_fixture_token": SecretStr(_FIXTURE),
         "ops_logs_token": None,
+        "ops_telemetry_enabled": True,
         "public_api_key_required": False,
         "service_token": SecretStr(_SERVICE),
         "vworld_api_key": None,
@@ -215,3 +218,24 @@ def test_lifespan_wires_log_handler_and_call_wrapper_then_unwires() -> None:
     assert outbound_http.wrap_outbound_transport(
         httpx.MockTransport(lambda r: httpx.Response(200)), target="x"
     ).__class__ is httpx.MockTransport
+
+
+@pytest.mark.unit
+async def test_shutdown_is_bounded_when_telemetry_cannot_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(telemetry_module, "_SHUTDOWN_TIMEOUT_SECONDS", 0.02)
+    started = asyncio.Event()
+
+    async def blocked_writer(_records: list[dict[str, Any]]) -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    telemetry = OpsTelemetry(_settings())
+    telemetry.request_sink = QueueCallSink(blocked_writer, batch=1)
+    await telemetry.start()
+    telemetry.request_sink.submit({"route": "/v1/ops/logs"})
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+    finally:
+        await asyncio.wait_for(telemetry.stop(), timeout=1)

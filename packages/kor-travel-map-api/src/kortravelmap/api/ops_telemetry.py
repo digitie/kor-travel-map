@@ -21,6 +21,7 @@ Map이 정하는 것은 배선뿐이다. 기록의 모양·가림·표본·손�
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -65,6 +66,9 @@ __all__ = [
 #: alembic 475의 원장 namespace(ASCII ``KTML``). writer는 표 이름(``cfg.q``)만 쓴다.
 MAP_LEDGER_NAMESPACE_KEY: Final[int] = 1263816012
 MAP_LEDGER_CONFIG: Final[LedgerConfig] = LedgerConfig(namespace_key=MAP_LEDGER_NAMESPACE_KEY)
+
+_SHUTDOWN_TIMEOUT_SECONDS: Final[float] = 5.0
+_logger = logging.getLogger(__name__)
 
 _LEVELS: Final[dict[str, int]] = {
     "DEBUG": logging.DEBUG,
@@ -201,9 +205,13 @@ class OpsTelemetry:
         self._started = False
         install_outbound_transport_wrapper(None)
         logging.getLogger().removeHandler(self.log_handler)
-        await self.log_handler.stop()
-        await self.call_sink.stop()
-        await self.request_sink.stop()
+        try:
+            async with asyncio.timeout(_SHUTDOWN_TIMEOUT_SECONDS):
+                await asyncio.gather(
+                    self.log_handler.stop(), self.call_sink.stop(), self.request_sink.stop()
+                )
+        except TimeoutError:
+            _logger.warning("운영 기록 저장 제한 시간 초과로 API 종료를 계속합니다")
 
     def dropped(self) -> dict[str, int]:
         """싱크별 버린 기록 수(Prometheus scrape 때 읽는다)."""
