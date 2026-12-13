@@ -72,6 +72,10 @@ export function LogsClient({
   const resumeLog = useRef<{ name: string; resume: OpsLiveResume } | null>(null);
   const [tab, setTab] = useState(initialTab === "api" ? "api" : "system");
   const [requestId, setRequestId] = useState("");
+  function changeRequestId(value: string) {
+    resumeLog.current = null;
+    setRequestId(value);
+  }
   const [method, setMethod] = useState("");
   const [route, setRoute] = useState("");
   const [status, setStatus] = useState("");
@@ -80,10 +84,10 @@ export function LogsClient({
   const inboundRoute = useDeferredValue(route.trim());
   const inboundStatus = useDeferredValue(status.trim());
   const normalizedLevel = initialLevel?.toUpperCase();
-  const [filters, setFilters] = useState<OpsLogFilters>({
+  const [filters, setFilters] = useState<OpsLogFilters>(() => ({
     source: "system",
     min_level: isOpsLogLevel(normalizedLevel) ? normalizedLevel : undefined,
-  });
+  }));
   const live = useMapLogLive({
     enabled: tab === "system" && !liveError && Boolean(logCursor?.liveCursor && logCursor.filters.source === "system" && logCursor.requestId === logRequestId),
     subs: logCursor?.liveCursor && logCursor.filters.source === "system" && logCursor.requestId === logRequestId
@@ -107,6 +111,15 @@ export function LogsClient({
       setRefreshKey((current) => current + 1);
     },
   });
+
+  const handleSnapshot = useCallback((snapshot: OpsLogSnapshot) => {
+    setLogCursor({ ...snapshot, requestId: logRequestId });
+    const pending = resumeLog.current;
+    resumeLog.current = null;
+    if (snapshot.liveCursor && pending?.name === logSubscriptionName(snapshot.filters)) {
+      pending.resume(snapshot.liveCursor, snapshot.ledgerId);
+    }
+  }, [logRequestId]);
 
   const fetchLogs: LogExplorerProps["fetchPage"] = useCallback(
     async ({ filters, cursor, pageSize }, signal) => page(
@@ -162,7 +175,7 @@ export function LogsClient({
         <TabsContent className="mt-4 space-y-4" value="system">
           <FilterBar>
             <FilterField label="요청 ID">
-              <Input aria-label="system log request ID" value={requestId} onChange={(event) => { resumeLog.current = null; setRequestId(event.target.value); }} />
+              <Input aria-label="system log request ID" value={requestId} onChange={(event) => changeRequestId(event.target.value)} />
             </FilterField>
           </FilterBar>
           {liveError && (
@@ -179,14 +192,7 @@ export function LogsClient({
             refreshKey={listRefresh}
             lastEventAt={live.lastEventAt}
             requestHref={requestHref}
-            onSnapshot={(snapshot) => {
-              setLogCursor({ ...snapshot, requestId: logRequestId });
-              const pending = resumeLog.current;
-              if (snapshot.liveCursor && pending?.name === logSubscriptionName(snapshot.filters)) {
-                pending.resume(snapshot.liveCursor, snapshot.ledgerId);
-              }
-              resumeLog.current = null;
-            }}
+            onSnapshot={handleSnapshot}
           />
         </TabsContent>
         <TabsContent className="mt-4 space-y-4" value="api">
