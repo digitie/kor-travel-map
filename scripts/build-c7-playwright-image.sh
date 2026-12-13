@@ -42,6 +42,20 @@ chmod 700 -- "$context"
 git -C "$REPO_ROOT" archive --format=tar "$commit" |
   tar -xf - -C "$context" || die "exact commit archive extraction failed"
 
+# n150 I/O 가드: PSI io full avg60이 상한(기본 20%)을 넘는 동안 build를 시작하지 않는다.
+# lockfile이 바뀐 build만 `npm ci` layer를 다시 만들지만, 그때도 prod 적재와 겹치지 않게 한다.
+local_io_guard="${MAP_E2E_IO_GUARD:-${HOME:-/nonexistent}/io-guard.sh}"
+if [[ "$local_io_guard" != "off" && "$EUID" == 0 ]]; then
+  # root 부트스트랩은 사용자 홈의 스크립트를 실행하지 않고 커널 PSI를 직접 확인한다.
+  awk -v limit="${IO_GUARD_PSI_FULL_MAX:-20}" '
+    /^full / { for (i=2; i<=NF; i++) if ($i ~ /^avg60=[0-9]+([.][0-9]+)?$/) {
+      seen=1; pressure=substr($i, 7)+0
+    } }
+    END { exit (!seen || limit !~ /^[0-9]+([.][0-9]+)?$/ || pressure > limit) }
+  ' /proc/pressure/io || die "I/O pressure unavailable or above limit; retry later"
+elif [[ "$local_io_guard" != "off" && -x "$local_io_guard" ]]; then
+  "$local_io_guard" --wait || die "I/O guard refused to start the executor build"
+fi
 image_id="$(
   docker build \
     --pull=false \
