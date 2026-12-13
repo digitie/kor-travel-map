@@ -128,7 +128,8 @@ class _FakeKnpsFiles:
 class _FakeKnpsClient:
     instances: list[_FakeKnpsClient] = []
 
-    def __init__(self) -> None:
+    def __init__(self, *, http_transport: Any = None) -> None:
+        assert http_transport is None
         self.files = _FakeKnpsFiles()
         self.closed = False
         type(self).instances.append(self)
