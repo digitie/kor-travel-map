@@ -61,6 +61,10 @@ def _field_paths(document: str) -> set[str]:
 @pytest.mark.parametrize("name", sorted(COMMON_OPERATIONS))
 def test_extended_bridge_documents_keep_every_common_field(name: str) -> None:
     """common 브리지가 읽는 field를 Map 확장 문서가 모두 고른다(같은 operation 이름·변수)."""
+    if name == "KtOpsTerminalRun":
+        # 공용 실패 저장소를 켠 경우에만 쓰는 별도 조회다. Map은 자체 종료 콜백을 쓴다.
+        assert name not in MAP_OPERATIONS
+        return
     assert _field_paths(COMMON_OPERATIONS[name]) <= _field_paths(MAP_OPERATIONS[name])
     common_vars = graphql.parse(COMMON_OPERATIONS[name]).definitions[0]
     map_vars = graphql.parse(MAP_OPERATIONS[name]).definitions[0]
