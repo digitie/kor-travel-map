@@ -2200,7 +2200,7 @@ async def test_terminal_sensor_selection_mismatch_closes_active_tree(
             ).all()
             tracking_log_count = await probe.scalar(
                 text(
-                    "SELECT count(*) FROM ops.system_log "
+                    "SELECT count(*) FROM ops.ops_log "
                     "WHERE event='feature_operation.tracking_invariant' "
                     "AND detail->>'dagster_run_id'=:run_id"
                 ),
@@ -2209,10 +2209,10 @@ async def test_terminal_sensor_selection_mismatch_closes_active_tree(
             tracking_detail = (
                 await probe.execute(
                     text(
-                        "SELECT detail FROM ops.system_log "
+                        "SELECT detail FROM ops.ops_log "
                         "WHERE event='feature_operation.tracking_invariant' "
                         "AND detail->>'dagster_run_id'=:run_id "
-                        "ORDER BY created_at DESC LIMIT 1"
+                        "ORDER BY at DESC LIMIT 1"
                     ),
                     {"run_id": run_id},
                 )
@@ -2621,10 +2621,10 @@ async def test_every_terminal_identity_mismatch_closes_tracking_invariant(
         await migrated_session.execute(
             text(
                 """
-                SELECT detail FROM ops.system_log
+                SELECT detail FROM ops.ops_log
                 WHERE event = 'feature_operation.tracking_invariant'
                   AND detail->>'dagster_run_id' = :run_id
-                ORDER BY created_at DESC LIMIT 1
+                ORDER BY at DESC LIMIT 1
                 """
             ),
             {"run_id": operation.operation.dagster_run_id},
@@ -2865,7 +2865,7 @@ async def test_success_preserves_terminal_non_done_child_and_fails_root_tracking
     non_done_log_count = await migrated_session.scalar(
         text(
             """
-            SELECT count(*) FROM ops.system_log
+            SELECT count(*) FROM ops.ops_log
             WHERE event = 'feature_operation.tracking_invariant'
               AND detail->>'dagster_run_id' = :run_id
               AND detail #> '{mismatches,non_done_members}' IS NOT NULL

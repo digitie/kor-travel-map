@@ -407,6 +407,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   2026-12-01 MOIS 공연장 적재로 사업장명 `(주)롯데호텔`인 공연장 행이 이름 일치 1위가 됐다(PinVi E2E SRCH-019). 452와 같은
   별칭 migration으로 숙박 `호텔롯데`(03010100, 같은 자리)를 앞에 둔다. 인계 내용은 handoff PR 본문, 해제 조건은 acceptance.
 
+- [ ] T-OPS-CONSOLE-MAINT-LOGIN — **원장·운영 저장 표 정비 권한을 별도 LOGIN으로**
+
+  ADR-100 단일 LOGIN이라 475의 정비 역할(`ktm_feature_service`)이 API와 같다 — 보존 삭제 함수·완료 `ops_action` 삭제를
+  API도 할 수 있다. Manager와 정비 LOGIN을 나누고 `LEDGER_MAINTENANCE_ROLES`·보존 job DSN을 옮긴다.
+
 - [ ] T-N3-MAP — **reconcile insertion page 하한 술어 배포 뒤 재측정**
 
   배포 뒤 n150 `dagster_shared` delta 창(1시간 이상)에서 Map reconcile page 문장(`runs JOIN run_tags … runs.id > (…) ORDER BY

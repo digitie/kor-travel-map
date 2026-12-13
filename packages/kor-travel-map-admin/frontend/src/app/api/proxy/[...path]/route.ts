@@ -13,6 +13,8 @@ import { ManualFeatureCreateCredentialError } from "@/lib/manual-feature-create"
 const INTERNAL_BASE =
   process.env.KOR_TRAVEL_MAP_API_INTERNAL_URL ?? "http://127.0.0.1:12701";
 const FORWARDED_RESPONSE_HEADERS = [
+  // 운영 실시간 polling·capabilities(`live_cursor`)는 no-store다 — BFF가 캐시 지시를 지우면 중간 캐시가 옛 cursor를 줄 수 있다.
+  "cache-control",
   "content-type",
   "content-disposition",
   "etag",

@@ -1343,7 +1343,7 @@ async def test_khoa_beaches_fetch_iterates_sido_and_closes(
     assert len(records) == 4
     client = fake.instances[0]
     assert client.calls == ["부산광역시", "강원특별자치도"]
-    assert client.kwargs == {"timeout": 20.0, "retries": 1}
+    assert client.kwargs == {"timeout": 20.0, "retries": 1, "http_transport": None}
     assert client.closed is True
 
 

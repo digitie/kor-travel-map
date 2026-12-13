@@ -28,7 +28,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ManualProviderDedupClient } from "./manual-provider-dedup-client";
 
 const META = {
-  dataset_projection_revision: 1,
+  live_seq: "1",
+            ledger_id: "e2e-ledger",
   duration_ms: 1,
   request_id: "test",
 };

@@ -122,7 +122,7 @@ async def _abandoned_logs(engine: AsyncEngine, run_id: str) -> list[Any]:
             (
                 await probe.execute(
                     text(
-                        "SELECT level, source, event, message, detail FROM ops.system_log "
+                        "SELECT level, logger, event, message, detail FROM ops.ops_log "
                         "WHERE event = 'feature_operation.reconcile_abandoned' "
                         "AND detail ->> 'dagster_run_id' = :run_id"
                     ),
@@ -133,7 +133,7 @@ async def _abandoned_logs(engine: AsyncEngine, run_id: str) -> list[Any]:
     return [
         SimpleNamespace(
             level=row.level,
-            source=row.source,
+            logger=row.logger,
             event=row.event,
             message=row.message,
             detail=json.loads(row.detail) if isinstance(row.detail, str) else row.detail,
@@ -328,8 +328,8 @@ async def test_abandon_without_a_root_leaves_one_durable_log_row(
     assert result.outcome == "recorded_without_root"
     assert result.root_job_id is None
     (row,) = await _abandoned_logs(migrated_engine, run_id)
-    assert row.level == "error"
-    assert row.source == "feature_operation"
+    assert row.level == "ERROR"
+    assert row.logger == "kortravelmap.feature_operation"
     assert row.message.startswith("feature_operation.reconcile_abandoned:")
     assert row.detail["first_failed_at"] == first_failed_at.isoformat()
     assert row.detail["failure"] == {"category": "observation", "closable": True}

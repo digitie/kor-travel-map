@@ -44,6 +44,7 @@ from kortravelmap.infra.feature_update_repo import (
     preview_feature_update_request as preview_feature_update_request_repo,
 )
 from kortravelmap.infra.jobs_repo import ImportJobDatasetTarget
+from kortravelmap.infra.outbound_http import GEO_CALL_TARGET, outbound_async_client
 from kortravelmap.infra.scope_repo import SigunguByRadiusResolver
 from kortravelmap.settings import KorTravelMapSettings
 from sqlalchemy.exc import IntegrityError
@@ -526,7 +527,8 @@ async def _sigungu_resolver_for_scope(
         yield None
         return
 
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=base_url.get_secret_value(),
         timeout=geo_http_timeout(settings),
     ) as http:

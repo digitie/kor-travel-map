@@ -64,7 +64,8 @@ _PACKAGES: Final[tuple[str, ...]] = (
 #: 패키지별 수집 하한. 숫자 자체가 목적이 아니라 **0이 아님**이 목적이다.
 _MINIMUM_STATEMENTS: Final[dict[str, int]] = {
     "kortravelmap.infra": 300,
-    "kortravelmap.api": 10,
+    # 475에서 옛 `/v1/ops/live` polling SQL이 사라져 api 직접 SQL은 몇 개뿐이다(수집 생존만 본다).
+    "kortravelmap.api": 3,
 }
 
 #: 문장으로 볼 시작 토큰. 조각(컬럼 목록·CTE 본문·술어)은 여기 걸리지 않는다.
@@ -516,6 +517,10 @@ async def test_every_product_sql_statement_parses_against_the_head_schema(
                 continue
             if any(marker in qualified_name for marker in _FROZEN_GENERATION_MARKERS):
                 continue
+            # Dagster 기록기는 psycopg의 이름 있는 바인드를 쓴다. 이 INSERT도
+            # 다른 제품 SQL처럼 asyncpg로 Parse하도록 매개변수 표기만 변환한다.
+            if qualified_name == "kortravelmap.dagster.ops_telemetry._INSERT_SQL":
+                sql = re.sub(r"%\((\w+)\)s", r":\1", sql)
             compiled = str(text(sql).compile(dialect=dialect))
             try:
                 await driver.prepare(compiled)

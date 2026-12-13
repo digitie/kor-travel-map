@@ -315,9 +315,6 @@ from kortravelmap.infra.integrity_violation_repo import (
 )
 from kortravelmap.infra.jobs_repo import ImportJobDatasetTarget, ImportJobEvent
 from kortravelmap.infra.lock_wait import armed_lock_wait_expired
-from kortravelmap.infra.log_repo import (
-    record_dagster_run_failure as repo_record_dagster_run_failure,
-)
 from kortravelmap.infra.merge_repo import MergeOutcome, merge_from_review
 from kortravelmap.infra.place_gallery_repo import (
     PlaceGalleryRefreshResult,
@@ -1501,30 +1498,6 @@ class AsyncKorTravelMapClient:
                 action=action,
             )
 
-    async def record_dagster_run_failure(
-        self,
-        *,
-        job_name: str,
-        run_id: str,
-        message: str,
-        detail: Mapping[str, Any] | None = None,
-        run_status: str = "FAILURE",
-    ) -> bool:
-        """Dagster job 실패·취소를 ``dagster.run_failed``/``run_canceled`` 운영 로그로(run당 한 번).
-
-        이미 그 run의 행이 있으면 ``False``.
-        """
-        async with self._session_factory() as session, session.begin():
-            await apply_transaction_limits(session)
-            return await repo_record_dagster_run_failure(
-                session,
-                job_name=job_name,
-                run_id=run_id,
-                message=message,
-                detail=detail,
-                run_status=run_status,
-            )
-
     async def list_feature_operation_memberships(
         self,
         *,
@@ -2299,6 +2272,12 @@ class AsyncKorTravelMapClient:
                 receipt=receipt,
             )
 
+    @property
+    def engine(self) -> AsyncEngine:
+        """이 client의 ``AsyncEngine``(호출자 소유). 보존 정비처럼 짧은 transaction을 여러 번
+        나눠 여는 공용 도우미(kor-travel-common ``ops.purge``)에 넘긴다."""
+        return self._engine
+
     async def purge_resolved_integrity_findings(self, *, retention: str = "90 days") -> int:
         """보존 기간이 지난 ``resolved`` finding을 삭제한다 (T-VN-H32). 한 transaction.
 
@@ -2306,6 +2285,16 @@ class AsyncKorTravelMapClient:
         """
         async with self._session_factory() as session, session.begin():
             return await purge_resolved_integrity_findings(session, retention=retention)
+
+    async def purge_ops_records(
+        self, purge: Callable[[AsyncEngine], Awaitable[Mapping[str, Any]]]
+    ) -> Mapping[str, Any]:
+        """운영 저장 레코드 보존 삭제를 이 client의 engine으로 돌린다(공용 운영 콘솔 §11).
+
+        삭제기는 호출자(Dagster 정비 job)가 준다 — common ``purge_older_than``(짧은 transaction
+        배치)은 API·Dagster 패키지의 의존이라 이 core 패키지가 import하지 않는다.
+        """
+        return await purge(self._engine)
 
     async def refresh_search_prominence(self) -> SearchProminenceRefreshResult:
         """공개 place 전부의 검색 인지도(0~9)를 다시 계산해 바뀐 행만 쓴다. 한 transaction.

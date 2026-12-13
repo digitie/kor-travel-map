@@ -37,6 +37,12 @@ from typing import Any, Final, cast
 from kortravelcommon.backoff import backoff_seconds
 from kortravelcommon.dagster_retry import retry_in_op
 from kortravelcommon.dagster_runtime import single_process_job
+from kortravelcommon.ops.context import bind_call_context
+from kortravelmap.infra.outbound_http import (
+    MOIS_CALL_TARGET,
+    aclose_outbound_transport,
+    outbound_provider_transport,
+)
 from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_COVERAGE_TAG,
     MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG,
@@ -324,7 +330,8 @@ def sync_mois_source_db(
         """
 
         results: list[Any] = []
-        client = mois.LocalDataFileClient()
+        provider_transport = outbound_provider_transport(MOIS_CALL_TARGET)
+        client = mois.LocalDataFileClient(http_transport=provider_transport)
         # **session도 async여야 한다.** provider가 async-only가 됐을 때 호출만
         # `await`로 바꾸고 session은 동기 `Session`으로 남겨 뒀는데, provider는
         # 그 session에 `await session.run_sync(...)`를 부른다(`mois/db.py:732`).
@@ -403,8 +410,13 @@ def sync_mois_source_db(
                         ) from exc
                 _touch_sync_lock(db_path)
         finally:
-            await client.aclose()
-            await async_engine.dispose()
+            try:
+                await client.aclose()
+            finally:
+                try:
+                    await aclose_outbound_transport(provider_transport)
+                finally:
+                    await async_engine.dispose()
         return results
 
     try:
@@ -762,7 +774,10 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
         # 이 op은 asset이 아니라 plain `@op`이라 asset wrapper의 계수기를 지나지
         # 않는다. Phase A가 전국 LOCALDATA 파일을 slug마다 받으므로 여기서 직접
         # 열지 않으면 `note_upstream_request()`가 전부 no-op이다(3차 적대 리뷰).
-        with counting_upstream_requests():
+        with (
+            bind_call_context(run_id=context.run_id, step_key=context.op_def.name),
+            counting_upstream_requests(),
+        ):
             try:
                 summary = sync_mois_source_db(
                     settings,
