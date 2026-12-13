@@ -48,7 +48,12 @@ test.describe("운영 로그 live canonical surface", () => {
   });
 
   test("필터와 페이지 크기를 GET-only 상태로 조작한다", async ({ page }) => {
+    const initialInbound = waitForGet(page, "/v1/ops/calls/inbound");
     await page.goto("/ops/logs?tab=api");
+    expect((await initialInbound).ok()).toBeTruthy();
+    const inbound = page.getByRole("table", { name: "인바운드 요청" });
+    await expect(inbound).toBeVisible({ timeout: TIMEOUT });
+    await expect(inbound).not.toHaveAttribute("aria-busy", "true");
     await expect(
       page.getByRole("heading", { level: 1, name: "운영 로그" }),
     ).toBeVisible({ timeout: TIMEOUT });
@@ -57,7 +62,16 @@ test.describe("운영 로그 live canonical surface", () => {
       "true",
     );
 
+    const resized = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        apiPath(response) === "/v1/ops/calls/inbound" &&
+        new URL(response.url()).searchParams.get("page_size") === "20",
+      { timeout: TIMEOUT },
+    );
     await page.getByLabel("쪽 크기").selectOption("20");
+    const response = await resized;
+    expect(response.ok()).toBeTruthy();
     await expect(page.getByLabel("쪽 크기")).toHaveValue("20");
     await page.getByLabel("api log method").fill("GET");
     await expect(page.getByLabel("api log method")).toHaveValue("GET");
