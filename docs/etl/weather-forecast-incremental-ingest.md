@@ -161,6 +161,11 @@
      metadata·로그만 남긴다(운영자가 받아들이라고 한 축소다). 세대 나이(`max_age` 초과)는 거부 기준에 쓰지 않고 이 경보에만 쓴다.
    - 비용: 예보 전량(하루 한 번 + 거부 뒤 재시도마다)과 세대를 그대로 두는 run마다 지금 세대 값을 한 번 더 읽는다(증분 run이
      이미 하는 `HSCAN`과 같은 양 — 단기 약 15 MB). 증분 성공 run은 추가로 `recent_counts`만 읽는다.
+   - **창이 잊는 것(후속 2026-12-12).** 축소 전량은 거부 기준 창(`recent_counts`, 전량 6번)에 들어간다. 큰 전량이 창에서 다
+     밀려나면 축소된 크기가 새 최대가 되고 그 뒤로 원래 크기를 지키는 것은 절대 하한뿐이다. 그동안은 예보 run metadata
+     `recent_fulls_below_ratio`(창에서 그 창 최대 × 비율 미만인 전량 수)와 매 run 경고 로그가 남는다(run은 초록). 운영 판단과
+     provider 퇴역 시 `allow_shrink` + 하한 코드 변경 절차는 [`runbooks/weather-forecast-guard.md`](../runbooks/weather-forecast-guard.md).
+     `coverage_low`의 비율 기준은 거부 판정과 같은 `ceil`이다.
    - 되돌리기: 이 개정 이전 코드는 `full_refused` 키를 모른다 — TTL 6시간이라 저절로 사라진다.
 
 ## 정확성 검사(drift 방지)
