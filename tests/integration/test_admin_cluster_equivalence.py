@@ -2,7 +2,7 @@
 
 ``admin_feature_repo``의 route/area 갈래가 subtype 표 전체를 훑으며 행마다
 ``ST_PointOnSurface(ST_Intersection(geom, bbox))``를 계산하던 것을
-``feature_cluster_points``(455)의 관리자 부분 GiST(478) 후보 + "범위가 bbox 안이면 저장된
+``feature_cluster_points``(455)의 관리자 부분 GiST(479) 후보 + "범위가 bbox 안이면 저장된
 대표점"으로 바꿨다. 이 파일은 **바뀌기 전 SQL의
 사본**(``_legacy_admin_cluster_sql``·``_legacy_admin_points_sql``)을 오라클로 두고 같은 DB·같은
 인자에서 결과를 비교한다.
