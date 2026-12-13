@@ -75,26 +75,6 @@ _UNMAPPED_TABLE_COLUMNS: dict[
         ("projection_kind", "text", True),
         ("receipt_status", "text", True),
     },
-    ("ops", "system_log"): {
-        ("system_log_id", "uuid", True),
-        ("level", "text", True),
-        ("source", "text", True),
-        ("event", "text", True),
-        ("message", "text", True),
-        ("detail", "jsonb", True),
-        ("request_id", "text", False),
-        ("created_at", "timestamp with time zone", True),
-    },
-    ("ops", "api_call_log"): {
-        ("api_call_log_id", "uuid", True),
-        ("method", "text", True),
-        ("path", "text", True),
-        ("status_code", "integer", True),
-        ("duration_ms", "integer", True),
-        ("request_id", "text", False),
-        ("error_code", "text", False),
-        ("created_at", "timestamp with time zone", True),
-    },
     ("ops", "public_api_keys"): {
         ("public_api_key_id", "uuid", True),
         ("key_hash", "text", True),
@@ -119,22 +99,176 @@ _UNMAPPED_TABLE_COLUMNS: dict[
         ("request_id", "text", False),
         ("created_at", "timestamp with time zone", True),
     },
-    ("ops", "ops_live_ticket_claims"): {
-        ("nonce_hash", "bytea", True),
-        ("actor", "text", True),
-        ("expires_at", "timestamp with time zone", True),
-        ("claimed_at", "timestamp with time zone", True),
-    },
-    ("ops", "ops_live_topic_revisions"): {
+    # 475 common 원장·저장 표(kortravelcommon.ops DDL). raw SQL 전용 — ORM 엔티티가 아니다.
+    ("ops", "ops_event"): {
+        ("seq", "bigint", True),
         ("topic", "text", True),
-        ("revision", "bigint", True),
+        ("key", "text", True),
+        ("kind", "text", True),
+        ("data", "jsonb", True),
+        ("data_ref", "text", False),
+        ("dedupe_key", "text", False),
+        ("created_at", "timestamp with time zone", True),
+    },
+    ("ops", "ops_event_watermark"): {
+        ("id", "smallint", True),
+        ("purged_through", "bigint", True),
+        ("ledger_id", "uuid", True),
+    },
+    ("ops", "ops_event_pending"): {
+        ("txid", "bigint", True),
+        ("ord", "bigint", True),
+        ("topic", "text", True),
+        ("key", "text", True),
+        ("kind", "text", True),
+        ("data", "jsonb", True),
+        ("data_ref", "text", False),
+        ("dedupe_key", "text", False),
+    },
+    ("ops", "ops_event_txmark"): {
+        ("txid", "bigint", True),
+        ("requeue_count", "smallint", True),
+    },
+    ("ops", "ops_live_ticket_claim"): {
+        ("nonce_sha256", "bytea", True),
+        ("expires_at", "timestamp with time zone", True),
+    },
+    ("ops", "ops_bridge_state"): {
+        ("id", "smallint", True),
+        ("epoch", "bigint", True),
+        ("leader", "text", False),
+        ("runs_updated_after", "double precision", False),
         ("updated_at", "timestamp with time zone", True),
     },
-    # 458: topic 증가 표식(transaction·topic당 한 행, commit 직전 적용 뒤 지운다).
-    ("ops", "ops_live_topic_pending"): {
-        ("txid", "bigint", True),
-        ("topic", "text", True),
-        ("ready", "boolean", True),
+    ("ops", "ops_bridge_run"): {
+        ("run_id", "text", True),
+        ("job_key", "text", True),
+        ("status", "text", True),
+        ("update_time", "double precision", False),
+        ("log_cursor", "text", False),
+        ("finished", "boolean", True),
+        ("updated_at", "timestamp with time zone", True),
+    },
+    ("ops", "ops_action"): {
+        ("id", "bigint", True),
+        ("actor", "text", True),
+        ("action_id", "uuid", True),
+        ("action", "text", True),
+        ("target_kind", "text", True),
+        ("target_id", "text", True),
+        ("tier", "smallint", True),
+        ("reason", "text", False),
+        ("params", "jsonb", True),
+        ("dry_run", "boolean", True),
+        ("request_fingerprint", "text", True),
+        ("request_id", "text", False),
+        ("state", "text", True),
+        ("result", "text", False),
+        ("http_status", "smallint", False),
+        ("effect", "jsonb", False),
+        ("reason_code", "text", False),
+        ("lease_until", "timestamp with time zone", False),
+        ("attempt", "smallint", True),
+        ("attempt_token", "uuid", False),
+        ("recovered_request_id", "text", False),
+        ("resolved_by", "text", False),
+        ("resolved_request_id", "text", False),
+        ("created_at", "timestamp with time zone", True),
+        ("updated_at", "timestamp with time zone", True),
+    },
+    ("ops", "ops_log"): {
+        ("log_id", "text", True),
+        ("at", "timestamp with time zone", True),
+        ("level", "text", True),
+        ("logger", "text", True),
+        ("event", "text", False),
+        ("message", "text", True),
+        ("request_id", "text", False),
+        ("run_id", "text", False),
+        ("actor", "text", False),
+        ("detail", "jsonb", True),
+    },
+    ("ops", "ops_request_log"): {
+        ("request_log_id", "text", True),
+        ("request_id", "text", True),
+        ("at", "timestamp with time zone", True),
+        ("method", "text", True),
+        ("route", "text", True),
+        ("status", "smallint", True),
+        ("duration_ms", "integer", True),
+        ("actor", "text", False),
+        ("client", "text", False),
+        ("bytes_out", "bigint", False),
+        ("error_code", "text", False),
+    },
+    ("ops", "ops_run_summary"): {
+        ("run_id", "text", True),
+        ("job_key", "text", True),
+        ("job_name", "text", True),
+        ("status", "text", True),
+        ("trigger_kind", "text", True),
+        ("trigger_name", "text", False),
+        ("started_at", "timestamp with time zone", False),
+        ("ended_at", "timestamp with time zone", False),
+        ("duration_ms", "bigint", False),
+        ("max_cpu_pct", "double precision", False),
+        ("max_rss_bytes", "bigint", False),
+        ("signature", "text", False),
+        ("recorded_at", "timestamp with time zone", True),
+    },
+    ("ops", "ops_failure_signature"): {
+        ("signature", "text", True),
+        ("kind", "text", True),
+        ("job_key", "text", True),
+        ("components", "jsonb", True),
+        ("first_seen_at", "timestamp with time zone", True),
+        ("last_seen_at", "timestamp with time zone", True),
+        ("count_total", "bigint", True),
+        ("last_run_id", "text", True),
+        ("sample_message", "text", False),
+        ("state", "text", True),
+        ("ack_by", "text", False),
+        ("ack_at", "timestamp with time zone", False),
+        ("ack_memo", "text", False),
+        ("mute_until", "timestamp with time zone", False),
+        ("last_alert_at", "timestamp with time zone", False),
+        ("resolved_at", "timestamp with time zone", False),
+    },
+    ("ops", "ops_failure_occurrence"): {
+        ("run_id", "text", True),
+        ("signature", "text", True),
+        ("job_key", "text", True),
+        ("at", "timestamp with time zone", True),
+    },
+    ("ops", "ops_alert_delivery"): {
+        ("signature", "text", True),
+        ("run_id", "text", True),
+        ("channel", "text", True),
+        ("status", "text", True),
+        ("attempts", "integer", True),
+        ("error_code", "text", False),
+        ("created_at", "timestamp with time zone", True),
+        ("sent_at", "timestamp with time zone", False),
+        ("next_attempt_at", "timestamp with time zone", False),
+    },
+    ("ops", "ops_call_log"): {
+        ("call_id", "text", True),
+        ("direction", "text", True),
+        ("request_id", "text", False),
+        ("run_id", "text", False),
+        ("step_key", "text", False),
+        ("target", "text", True),
+        ("operation", "text", False),
+        ("method", "text", True),
+        ("url", "text", True),
+        ("status", "smallint", False),
+        ("result_code", "text", False),
+        ("duration_ms", "integer", True),
+        ("bytes_in", "bigint", False),
+        ("attempt", "smallint", True),
+        ("error_class", "text", False),
+        ("started_at", "timestamp with time zone", True),
+        ("ended_at", "timestamp with time zone", True),
     },
     # 0103 legacy freeze replay의 fail-closed preflight 결과. 애플리케이션이 읽지
     # 않는 일회성 감사 기록이라 ORM에 매핑하지 않고, 구조는 여기서 고정한다.
@@ -307,11 +441,6 @@ _UNMAPPED_TABLE_CONSTRAINTS: dict[tuple[str, str], set[tuple[str, str]]] = {
         ("ck_current_price_summary_projection_kind", "c"),
         ("ck_current_price_summary_receipt_status", "c"),
     },
-    ("ops", "system_log"): {
-        ("system_log_pkey", "p"),
-        ("ck_system_log_level", "c"),
-    },
-    ("ops", "api_call_log"): {("api_call_log_pkey", "p")},
     ("ops", "public_api_keys"): {
         ("public_api_keys_pkey", "p"),
         ("public_api_keys_key_hash_key", "u"),
@@ -333,19 +462,77 @@ _UNMAPPED_TABLE_CONSTRAINTS: dict[tuple[str, str], set[tuple[str, str]]] = {
         ("admin_auth_events_user_agent_check", "c"),
         ("admin_auth_events_request_id_check", "c"),
     },
-    ("ops", "ops_live_ticket_claims"): {
-        ("pk_ops_live_ticket_claims", "p"),
-        ("ck_ops_live_ticket_claims_nonce_hash_length", "c"),
-        ("ck_ops_live_ticket_claims_actor_length", "c"),
+    # 475 common 원장·저장 표(kortravelcommon.ops DDL). raw SQL 전용 — ORM 엔티티가 아니다.
+    ("ops", "ops_event"): {
+        ("ops_event_pkey", "p"),
+        ("ops_event_dedupe_key_key", "u"),
+        ("ops_event_data_size", "c"),
     },
-    ("ops", "ops_live_topic_revisions"): {
-        ("pk_ops_live_topic_revisions", "p"),
-        ("ck_ops_live_topic_revisions_topic", "c"),
-        ("ck_ops_live_topic_revisions_revision", "c"),
+    ("ops", "ops_event_watermark"): {
+        ("ops_event_watermark_pkey", "p"),
+        ("ops_event_watermark_id_check", "c"),
+        ("ops_event_watermark_purged_through_check", "c"),
     },
-    ("ops", "ops_live_topic_pending"): {
-        ("pk_ops_live_topic_pending", "p"),
-        ("ck_ops_live_topic_pending_topic", "c"),
+    ("ops", "ops_event_pending"): {
+        ("ops_event_pending_pkey", "p"),
+    },
+    ("ops", "ops_event_txmark"): {
+        ("ops_event_txmark_pkey", "p"),
+    },
+    ("ops", "ops_live_ticket_claim"): {
+        ("ops_live_ticket_claim_pkey", "p"),
+    },
+    ("ops", "ops_bridge_state"): {
+        ("ops_bridge_state_pkey", "p"),
+        ("ops_bridge_state_id_check", "c"),
+    },
+    ("ops", "ops_bridge_run"): {
+        ("ops_bridge_run_pkey", "p"),
+    },
+    ("ops", "ops_action"): {
+        ("ops_action_pkey", "p"),
+        ("ops_action_actor_key", "u"),
+        ("ops_action_done_has_result", "c"),
+        ("ops_action_in_progress_shape", "c"),
+        ("ops_action_http_status", "c"),
+    },
+    ("ops", "ops_log"): {
+        ("ops_log_pkey", "p"),
+        ("ops_log_level_check", "c"),
+    },
+    ("ops", "ops_request_log"): {
+        ("ops_request_log_pkey", "p"),
+    },
+    ("ops", "ops_run_summary"): {
+        ("ops_run_summary_pkey", "p"),
+        ("ck_ops_run_summary_status", "c"),
+        ("ck_ops_run_summary_trigger", "c"),
+        ("ck_ops_run_summary_duration", "c"),
+        ("ck_ops_run_summary_rss", "c"),
+    },
+    ("ops", "ops_failure_signature"): {
+        ("ops_failure_signature_pkey", "p"),
+        ("ck_ops_failure_signature_kind", "c"),
+        ("ck_ops_failure_signature_state", "c"),
+        ("ck_ops_failure_signature_muted", "c"),
+        ("ck_ops_failure_signature_count", "c"),
+        ("ck_ops_failure_signature_seen", "c"),
+        ("ck_ops_failure_signature_sample", "c"),
+        ("ck_ops_failure_signature_memo", "c"),
+    },
+    ("ops", "ops_failure_occurrence"): {
+        ("ops_failure_occurrence_pkey", "p"),
+    },
+    ("ops", "ops_alert_delivery"): {
+        ("pk_ops_alert_delivery", "p"),
+        ("ck_ops_alert_delivery_channel", "c"),
+        ("ck_ops_alert_delivery_status", "c"),
+        ("ck_ops_alert_delivery_attempts", "c"),
+        ("ck_ops_alert_delivery_error", "c"),
+    },
+    ("ops", "ops_call_log"): {
+        ("ops_call_log_pkey", "p"),
+        ("ops_call_log_direction_check", "c"),
     },
     ("ops", "tvn36_legacy_freeze_preflight_manifest"): {
         ("tvn36_legacy_freeze_preflight_manifest_pkey", "p"),
@@ -498,17 +685,6 @@ _UNMAPPED_TABLE_INDEXES: dict[tuple[str, str], set[str]] = {
         "pk_current_price_summary",
         "idx_current_price_summary_fact",
     },
-    ("ops", "system_log"): {
-        "system_log_pkey",
-        "idx_system_log_keyset",
-        "idx_system_log_level",
-        "idx_system_log_source",
-    },
-    ("ops", "api_call_log"): {
-        "api_call_log_pkey",
-        "idx_api_call_log_keyset",
-        "idx_api_call_log_status",
-    },
     ("ops", "public_api_keys"): {
         "public_api_keys_pkey",
         "public_api_keys_key_hash_key",
@@ -520,12 +696,75 @@ _UNMAPPED_TABLE_INDEXES: dict[tuple[str, str], set[str]] = {
         "idx_admin_auth_events_created_at",
         "idx_admin_auth_events_outcome_time",
     },
-    ("ops", "ops_live_ticket_claims"): {
-        "pk_ops_live_ticket_claims",
-        "ix_ops_live_ticket_claims_expires_at",
+    # 475 common 원장·저장 표(kortravelcommon.ops DDL). raw SQL 전용 — ORM 엔티티가 아니다.
+    ("ops", "ops_event"): {
+        "ops_event_pkey",
+        "ops_event_dedupe_key_key",
+        "ops_event_topic_seq_idx",
     },
-    ("ops", "ops_live_topic_revisions"): {"pk_ops_live_topic_revisions"},
-    ("ops", "ops_live_topic_pending"): {"pk_ops_live_topic_pending"},
+    ("ops", "ops_event_watermark"): {
+        "ops_event_watermark_pkey",
+    },
+    ("ops", "ops_event_pending"): {
+        "ops_event_pending_pkey",
+    },
+    ("ops", "ops_event_txmark"): {
+        "ops_event_txmark_pkey",
+    },
+    ("ops", "ops_live_ticket_claim"): {
+        "ops_live_ticket_claim_pkey",
+        "ops_live_ticket_claim_expires_idx",
+    },
+    ("ops", "ops_bridge_state"): {
+        "ops_bridge_state_pkey",
+    },
+    ("ops", "ops_bridge_run"): {
+        "ops_bridge_run_pkey",
+        "ops_bridge_run_open_idx",
+    },
+    ("ops", "ops_action"): {
+        "ops_action_pkey",
+        "ops_action_actor_key",
+        "ops_action_created_idx",
+        "ops_action_request_idx",
+    },
+    ("ops", "ops_log"): {
+        "ops_log_pkey",
+        "ops_log_at_idx",
+        "ops_log_request_idx",
+    },
+    ("ops", "ops_request_log"): {
+        "ops_request_log_pkey",
+        "ops_request_log_at_idx",
+        "ops_request_log_request_idx",
+    },
+    ("ops", "ops_run_summary"): {
+        "ops_run_summary_pkey",
+        "ix_ops_run_summary_job_started",
+        "ix_ops_run_summary_recorded",
+    },
+    ("ops", "ops_failure_signature"): {
+        "ops_failure_signature_pkey",
+        "ix_ops_failure_signature_state_seen",
+        "ix_ops_failure_signature_job",
+        "ix_ops_failure_signature_seen",
+    },
+    ("ops", "ops_failure_occurrence"): {
+        "ops_failure_occurrence_pkey",
+        "ix_ops_failure_occurrence_signature_at",
+        "ix_ops_failure_occurrence_at",
+    },
+    ("ops", "ops_alert_delivery"): {
+        "pk_ops_alert_delivery",
+        "ix_ops_alert_delivery_retry",
+        "ix_ops_alert_delivery_created",
+    },
+    ("ops", "ops_call_log"): {
+        "ops_call_log_pkey",
+        "ops_call_log_started_idx",
+        "ops_call_log_request_idx",
+        "ops_call_log_run_idx",
+    },
     ("ops", "tvn36_legacy_freeze_preflight_manifest"): {
         "tvn36_legacy_freeze_preflight_manifest_pkey",
     },
@@ -1415,18 +1654,14 @@ async def test_alembic_security_table_checks_reject_invalid_rows(
     """인증/운영 제외 table의 핵심 CHECK가 이름만 남은 퇴행을 막는다."""
 
     invalid_inserts = (
-        "INSERT INTO ops.system_log "
-        "(level, source, event, message) VALUES ('invalid', 'test', 'test', 'test')",
         "INSERT INTO ops.public_api_keys (key_hash, key_hint) "
         "VALUES ('not-a-sha256', '123456')",
         "INSERT INTO ops.admin_auth_events (event_type, outcome) "
         "VALUES ('invalid', 'succeeded')",
-        "INSERT INTO ops.ops_live_ticket_claims (nonce_hash, actor, expires_at) "
-        "VALUES (decode('00', 'hex'), 'test', now())",
-        "INSERT INTO ops.ops_live_topic_revisions (topic, revision) "
-        "VALUES ('review-contract', -1)",
-        "INSERT INTO ops.ops_live_topic_pending (txid, topic) "
-        "VALUES (pg_current_xact_id()::text::bigint, ' ')",
+        "INSERT INTO ops.ops_event_watermark (id, purged_through, ledger_id) "
+        "VALUES (2, 0, gen_random_uuid())",
+        "INSERT INTO ops.ops_log (log_id, at, level, logger, message) "
+        "VALUES ('review-contract', now(), 'invalid', 'test', 'test')",
     )
     async with pg_engine_with_migrations.connect() as conn:
         for statement in invalid_inserts:

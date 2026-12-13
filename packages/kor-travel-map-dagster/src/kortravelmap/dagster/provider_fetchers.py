@@ -41,6 +41,20 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 
 import httpx
+from kortravelmap.infra.outbound_http import (
+    CONCIERGE_CALL_TARGET,
+    DATAGOKR_CALL_TARGET,
+    KHOA_CALL_TARGET,
+    KNPS_CALL_TARGET,
+    KRFOREST_CALL_TARGET,
+    KRHERITAGE_CALL_TARGET,
+    MCST_CALL_TARGET,
+    TRANSPORT_CALL_TARGET,
+    VISITKOREA_CALL_TARGET,
+    aclose_outbound_transport,
+    outbound_async_client,
+    outbound_provider_transport,
+)
 from kortravelmap.providers.kor_travel_transport import (
     EXPORT_PATH_AIRPORTS,
     EXPORT_PATH_FERRY_PORTS,
@@ -289,7 +303,8 @@ async def fetch_kor_travel_concierge_youtube_features(
     headers = {"X-API-Key": secret.get_secret_value()}
     # export 크기를 미리 모른다 — 하한 예산(8)으로 시작한다. 공유 예산이 이미 더 크면 그대로 쓴다.
     budget = provider_call_retry_budget(settings, expected_calls=0)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=CONCIERGE_CALL_TARGET,
         base_url=base_url.rstrip("/"),
         timeout=settings.kor_travel_concierge_timeout_seconds,
         headers=headers,
@@ -885,7 +900,8 @@ async def _iter_transport_export(
     cursor: str | None = None
     seen_cursors: set[str] = set()
     total = 0
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
         base_url=base_url,
         timeout=transport_http_timeout(settings),
         headers=headers,
@@ -1013,7 +1029,8 @@ async def _iter_transport_reference_export(
     """
     base_url, headers = _transport_connection(settings)
     budget = _transport_run_budget()
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
         base_url=base_url,
         timeout=transport_http_timeout(settings),
         headers=headers,
@@ -1180,7 +1197,8 @@ async def fetch_transport_highway_incidents(
     뒤에만 "지금 돌발 없음"이라는 사실이다.
     """
     base_url, headers = _transport_connection(settings)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
         base_url=base_url,
         timeout=transport_http_timeout(settings),
         headers=headers,
@@ -1206,7 +1224,8 @@ async def fetch_transport_airports(
 ) -> AsyncIterator[TransportAirport]:
     """국내 운영 공항 전체(transport의 krairport 번들 메타데이터)."""
     base_url, headers = _transport_connection(settings)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
         base_url=base_url,
         timeout=transport_http_timeout(settings),
         headers=headers,
@@ -1271,7 +1290,8 @@ async def fetch_krheritage_events(
     # ``importlib`` + ``cast(Any, ...)``로 lazy resolve한다.
     krheritage = cast(Any, importlib.import_module("krheritage"))
 
-    client = krheritage.HeritageClient(api_key=api_key)
+    provider_transport = outbound_provider_transport(KRHERITAGE_CALL_TARGET)
+    client = krheritage.HeritageClient(api_key=api_key, http_transport=provider_transport)
     months = tuple(_krheritage_event_months(date.today()))
     budget = provider_call_retry_budget(settings, expected_calls=len(months))
     try:
@@ -1288,7 +1308,10 @@ async def fetch_krheritage_events(
             ):
                 yield record
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_krheritage_items(
@@ -1319,7 +1342,8 @@ async def fetch_krheritage_items(
     ]
     max_items = settings.krheritage_max_items_per_run
     with_images = settings.allow_unverified_heritage_images
-    client = krheritage.HeritageClient()
+    provider_transport = outbound_provider_transport(KRHERITAGE_CALL_TARGET)
+    client = krheritage.HeritageClient(http_transport=provider_transport)
     # detail이 record당 1건이라 호출 수는 상한(`max_items`)이 지배한다 — 목록 페이지는 그 1%다.
     # 이미지 목록을 받으면(ADR-126 개정 2026-11-29) record당 1건이 더 붙는다.
     budget = provider_call_retry_budget(
@@ -1346,7 +1370,10 @@ async def fetch_krheritage_items(
                     if seen >= max_items:
                         return
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 #: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 절대 상한. asset 상한
@@ -1693,14 +1720,18 @@ async def fetch_knps_point_records(
     """
     dataset_key = settings.knps_point_dataset_key
     knps = cast(Any, importlib.import_module("knps"))
-    client = knps.KnpsClient()
+    provider_transport = outbound_provider_transport(KNPS_CALL_TARGET)
+    client = knps.KnpsClient(http_transport=provider_transport)
     try:
         note_upstream_request()
         records = await client.files.read_place_records(dataset_key)
         for record in records:
             yield record
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_knps_geometry_records(
@@ -1715,14 +1746,18 @@ async def fetch_knps_geometry_records(
     """
     dataset_key = settings.knps_geometry_dataset_key
     knps = cast(Any, importlib.import_module("knps"))
-    client = knps.KnpsClient()
+    provider_transport = outbound_provider_transport(KNPS_CALL_TARGET)
+    client = knps.KnpsClient(http_transport=provider_transport)
     try:
         note_upstream_request()
         records = await client.files.read_geo_records(dataset_key)
         for record in records:
             yield record
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 #: krforest 페이지네이션의 **절대** 상한. ``num_of_rows=1000``이므로 1장 = 1,000행이다.
@@ -1831,13 +1866,17 @@ async def fetch_krforest_recreation_forests(
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient()
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(http_transport=provider_transport)
     try:
         records = await _read_datagokr_standard_file(
             settings, client.recreation_forest, label="datagokr recreation_forest file"
         )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order(records):
         yield record
 
@@ -1862,7 +1901,8 @@ async def fetch_krforest_arboretums(
     api_key = secret.get_secret_value()
 
     krforest = cast(Any, importlib.import_module("krforest"))
-    client = krforest.ForestClient(api_key=api_key)
+    provider_transport = outbound_provider_transport(KRFOREST_CALL_TARGET)
+    client = krforest.ForestClient(api_key=api_key, http_transport=provider_transport)
     try:
         # 호출 1회가 provider 안에서 popup 페이지 + 본문 파일 >=2건을 받는다.
         # 그 배수는 provider 내부라 여기서는 1로 센다 - 그래서 이름이 `_min`이다.
@@ -1871,7 +1911,10 @@ async def fetch_krforest_arboretums(
         for record in records:
             yield record
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_krforest_mountain_trails(
@@ -1887,7 +1930,10 @@ async def fetch_krforest_mountain_trails(
             "필요하다."
         )
     krforest = cast(Any, importlib.import_module("krforest"))
-    client = krforest.ForestClient(api_key=secret.get_secret_value())
+    provider_transport = outbound_provider_transport(KRFOREST_CALL_TARGET)
+    client = krforest.ForestClient(
+        api_key=secret.get_secret_value(), http_transport=provider_transport
+    )
     try:
         # SHP 다운로드 1회가 provider 안에서 popup 페이지 + 본문 파일 >=2건을
         # 받는다. 그 배수는 provider 내부라 여기서는 1로 센다 - 이름이 `_min`인
@@ -1897,7 +1943,10 @@ async def fetch_krforest_mountain_trails(
         for record in records:
             yield record
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_krforest_dulle_trails(
@@ -1913,7 +1962,10 @@ async def fetch_krforest_dulle_trails(
             "필요하다."
         )
     krforest = cast(Any, importlib.import_module("krforest"))
-    client = krforest.ForestClient(api_key=secret.get_secret_value())
+    provider_transport = outbound_provider_transport(KRFOREST_CALL_TARGET)
+    client = krforest.ForestClient(
+        api_key=secret.get_secret_value(), http_transport=provider_transport
+    )
     try:
         # SHP 다운로드 1회가 provider 안에서 popup 페이지 + 본문 파일 >=2건을
         # 받는다. 그 배수는 provider 내부라 여기서는 1로 센다 - 이름이 `_min`인
@@ -1923,7 +1975,10 @@ async def fetch_krforest_dulle_trails(
         for record in records:
             yield record
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_krforest_landslide_forecast_issues(
@@ -1939,7 +1994,10 @@ async def fetch_krforest_landslide_forecast_issues(
             "필요하다."
         )
     krforest = cast(Any, importlib.import_module("krforest"))
-    client = krforest.ForestClient(api_key=secret.get_secret_value())
+    provider_transport = outbound_provider_transport(KRFOREST_CALL_TARGET)
+    client = krforest.ForestClient(
+        api_key=secret.get_secret_value(), http_transport=provider_transport
+    )
     try:
         async for record in _iter_krforest_records(
             client.safety.landslide_forecast_issues,
@@ -1948,7 +2006,10 @@ async def fetch_krforest_landslide_forecast_issues(
         ):
             yield record
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_standard_museums(
@@ -1964,13 +2025,17 @@ async def fetch_standard_museums(
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient()
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(http_transport=provider_transport)
     try:
         records = await _read_datagokr_standard_file(
             settings, client.museum_art, label="datagokr museum_art file"
         )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order(records):
         yield record
 
@@ -1987,13 +2052,17 @@ async def fetch_standard_tourist_attractions(
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient()
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(http_transport=provider_transport)
     try:
         records = await _read_datagokr_standard_file(
             settings, client.tourist_attraction, label="datagokr tourist_attraction file"
         )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order(records):
         yield record
 
@@ -2072,13 +2141,17 @@ async def fetch_standard_special_streets(
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient()
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(http_transport=provider_transport)
     try:
         records = await _read_datagokr_standard_file(
             settings, client.special_street, label="datagokr special_street file"
         )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in records:
         yield record
 
@@ -2093,13 +2166,17 @@ async def fetch_standard_traditional_markets(
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient()
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(http_transport=provider_transport)
     try:
         records = await _read_datagokr_standard_file(
             settings, client.traditional_market, label="datagokr traditional_market file"
         )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in records:
         yield record
 
@@ -2116,13 +2193,17 @@ async def fetch_standard_city_parks(
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient()
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(http_transport=provider_transport)
     try:
         records = await _read_datagokr_standard_file(
             settings, client.city_park, label="datagokr city_park file"
         )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order(records):
         yield record
 
@@ -2141,7 +2222,8 @@ async def fetch_standard_rural_experience_villages(
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient()
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(http_transport=provider_transport)
     try:
         records = await _read_datagokr_standard_file(
             settings,
@@ -2149,7 +2231,10 @@ async def fetch_standard_rural_experience_villages(
             label="datagokr rural_experience_village file",
         )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _in_canonical_order([without_representative_name(r) for r in records]):
         yield record
 
@@ -2290,6 +2375,7 @@ async def _collect_seoul_bookstores(seoulgokr: Any, config: Any) -> list[dict[st
 
     rows: list[dict[str, Any]] = []
     async with (
+        # 서울은 인증키를 URL 경로에 싣는다. 요청 수 훅만 사용한다.
         httpx.AsyncClient(
             timeout=_SEOUL_OPEN_DATA_TIMEOUT_SECONDS,
             headers={"User-Agent": config.user_agent},
@@ -2342,7 +2428,8 @@ async def fetch_datagokr_file_data_records(
     api_key = secret.get_secret_value()
 
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient(api_key=api_key)
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(api_key=api_key, http_transport=provider_transport)
     try:
         # `iter_all`은 provider 안에서 페이지를 돌아 이 층이 셀 수 없다.
         # `iter_pages`는 public이고 `iter_all`이 그것을 그대로 감싼 것뿐이라
@@ -2357,7 +2444,10 @@ async def fetch_datagokr_file_data_records(
             for item in page.items:
                 yield item
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 _MCST_SAFE_ERROR_CODES = frozenset({
@@ -2398,7 +2488,8 @@ async def fetch_mcst_culture_records(
     if unknown:
         raise KeyError(f"MCST 메타표에 없는 slug: {unknown!r}")
     mcst = cast(Any, importlib.import_module("mcst"))
-    client = mcst.FileDataClient()
+    provider_transport = outbound_provider_transport(MCST_CALL_TARGET)
+    client = mcst.FileDataClient(http_transport=provider_transport)
     max_items = settings.mcst_max_items_per_dataset
     budget = provider_call_retry_budget(settings, expected_calls=len(selected_slugs))
     try:
@@ -2465,7 +2556,10 @@ async def fetch_mcst_culture_records(
             for row in rows:
                 yield (slug, row)
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 #: provider fetcher 하나(dataset 하나의 순회)가 재시도에 쓸 수 있는 시간 상한 — 실패한 시도의
@@ -2534,10 +2628,12 @@ async def fetch_khoa_beaches(
     api_key = secret.get_secret_value()
 
     khoa = cast(Any, importlib.import_module("khoa"))
+    provider_transport = outbound_provider_transport(KHOA_CALL_TARGET)
     client = khoa.KhoaClient(
         api_key=api_key,
         timeout=settings.provider_http_timeout_seconds,
         retries=upstream_retry.PROVIDER_CLIENT_INNER_RETRIES,
+        http_transport=provider_transport,
     )
     sido_names = tuple(khoa.OCEANS_BEACH_INFO_DEFAULT_SIDO_NAMES)
     budget = provider_call_retry_budget(settings, expected_calls=len(sido_names))
@@ -2584,7 +2680,10 @@ async def fetch_khoa_beaches(
                 yield record
             _ensure_khoa_sido_complete(sido, declared=declared, received=received)
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 def _ensure_khoa_sido_complete(sido: str, *, declared: Sequence[int], received: int) -> None:
@@ -2671,13 +2770,17 @@ async def fetch_standard_parking_lots(
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
-    client = datagokr.DataGoKrClient()
+    provider_transport = outbound_provider_transport(DATAGOKR_CALL_TARGET)
+    client = datagokr.DataGoKrClient(http_transport=provider_transport)
     try:
         records = await _read_datagokr_standard_file(
             settings, client.parking, label="datagokr parking file"
         )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     for record in _one_row_per_parking_number(records):
         yield record
 
@@ -2754,7 +2857,8 @@ async def fetch_visitkorea_festivals(
     """
     api_key = _visitkorea_service_key(settings, "festivals")
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
-    client = visitkorea.KrTourApiClient(service_key=api_key)
+    provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    client = visitkorea.KrTourApiClient(service_key=api_key, http_transport=provider_transport)
     kst = timezone(timedelta(hours=9))
     start = festival_window_start(datetime.now(kst).date())
     declared: list[int] = []
@@ -2814,7 +2918,10 @@ async def fetch_visitkorea_festivals(
                 "부분 snapshot으로 은퇴시키지 않는다."
             )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 #: TourAPI 관광지 목록 한 페이지 행 수. ``areaBasedList2``는 1,000행 페이지를 준다
@@ -2882,7 +2989,8 @@ async def fetch_visitkorea_tourist_attractions(
     """
     api_key = _visitkorea_service_key(settings, "tourist attractions")
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
-    client = visitkorea.KrTourApiClient(service_key=api_key)
+    provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    client = visitkorea.KrTourApiClient(service_key=api_key, http_transport=provider_transport)
     budget = provider_call_retry_budget(
         settings,
         expected_calls=_VISITKOREA_ATTRACTION_MAX_PAGES * len(TOURAPI_PLACE_CONTENT_TYPE_IDS),
@@ -2972,7 +3080,10 @@ async def fetch_visitkorea_tourist_attractions(
                     expected,
                 )
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
 
 
 async def fetch_visitkorea_attraction_details(
@@ -2999,7 +3110,8 @@ async def fetch_visitkorea_attraction_details(
         return {}
     api_key = _visitkorea_service_key(settings, "attraction details")
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
-    client = visitkorea.KrTourApiClient(service_key=api_key)
+    provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    client = visitkorea.KrTourApiClient(service_key=api_key, http_transport=provider_transport)
     details: dict[str, tuple[str, str]] = {}
     failures = 0
     try:
@@ -3043,7 +3155,10 @@ async def fetch_visitkorea_attraction_details(
             failures = 0
             details[content_id] = (detail.overview or "", detail.homepage or "")
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     return details
 
 
@@ -3116,8 +3231,10 @@ async def fetch_visitkorea_detail_ops(
         return {}
     api_key = _visitkorea_service_key(settings, "detail ops")
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
-    client = visitkorea.KrTourApiClient(service_key=api_key)
-    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    # client와 hub가 transport 하나를 빌려 쓴다(라이브러리는 닫지 않는다 — 아래 finally가 닫는다).
+    provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    client = visitkorea.KrTourApiClient(service_key=api_key, http_transport=provider_transport)
+    hub = visitkorea.TourApiHubClient(service_key=api_key, http_transport=provider_transport)
     results: dict[TourApiDetailOp, dict[str, Any]] = {}
     try:
         for op, op_requests in requests.items():
@@ -3174,8 +3291,13 @@ async def fetch_visitkorea_detail_ops(
                 received[request.content_id] = data
             results[op] = received
     finally:
-        await client.aclose()
-        await hub.aclose()
+        try:
+            await client.aclose()
+        finally:
+            try:
+                await hub.aclose()
+            finally:
+                await aclose_outbound_transport(provider_transport)
     return results
 
 
@@ -3200,7 +3322,8 @@ async def fetch_visitkorea_service_members(
     except ProviderCredentialMissing:
         return None
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
-    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    hub = visitkorea.TourApiHubClient(service_key=api_key, http_transport=provider_transport)
     members: set[str] = set()
     total = 0
     try:
@@ -3228,7 +3351,10 @@ async def fetch_visitkorea_service_members(
         _LOGGER.warning("TourAPI %s 목록 실패: %r", service, exc)
         return None
     finally:
-        await hub.aclose()
+        try:
+            await hub.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     if total and len(members) < total:
         _LOGGER.warning(
             "TourAPI %s 목록 선언 %d건 중 고유 %d건 — 불완전", service, total, len(members)
@@ -3288,7 +3414,8 @@ async def fetch_tourapi_photo_gallery_rows(
     """
     api_key = _visitkorea_service_key(settings, "photo gallery")
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
-    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    hub = visitkorea.TourApiHubClient(service_key=api_key, http_transport=provider_transport)
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     declared: int | None = None
@@ -3326,7 +3453,10 @@ async def fetch_tourapi_photo_gallery_rows(
                 f"관광사진 목록이 {TOURAPI_PHOTO_GALLERY_MAX_PAGES}쪽을 넘는다 — run 상한"
             )
     finally:
-        await hub.aclose()
+        try:
+            await hub.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     if declared is None or len(seen) != declared:
         raise TourApiPhotoGalleryIncomplete(
             f"관광사진 목록 선언 {declared}건 중 고유 {len(seen)}건 — 불완전"
@@ -3363,7 +3493,8 @@ async def fetch_tourapi_gocamping_sites(
     """
     api_key = _visitkorea_service_key(settings, "gocamping")
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
-    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    hub = visitkorea.TourApiHubClient(service_key=api_key, http_transport=provider_transport)
     budget = provider_call_retry_budget(settings, expected_calls=TOURAPI_GOCAMPING_MAX_PAGES)
     declared: list[int] = []
     seen: set[str] = set()
@@ -3411,7 +3542,10 @@ async def fetch_tourapi_gocamping_sites(
                 seen.add(content_id)
             yield row
     finally:
-        await hub.aclose()
+        try:
+            await hub.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     if len(set(declared)) > 1:
         raise TourApiGoCampingSnapshotIncomplete(
             f"TourAPI 고캠핑: 순회 중 선언 건수가 바뀌었다({min(declared)}~{max(declared)}) — "
@@ -3520,12 +3654,16 @@ async def fetch_tourapi_durunubi_courses(
     """
     api_key = _visitkorea_service_key(settings, "durunubi")
     visitkorea = cast(Any, importlib.import_module("visitkorea"))
-    hub = visitkorea.TourApiHubClient(service_key=api_key)
+    provider_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    hub = visitkorea.TourApiHubClient(service_key=api_key, http_transport=provider_transport)
     try:
         courses = await _durunubi_list(hub, "courseList", "crsIdx", before_call)
         routes = await _durunubi_list(hub, "routeList", "routeIdx", before_call)
     finally:
-        await hub.aclose()
+        try:
+            await hub.aclose()
+        finally:
+            await aclose_outbound_transport(provider_transport)
     if not courses:
         raise DurunubiSnapshotIncomplete("두루누비 courseList가 0건이다 — 못 받은 것으로 본다")
     route_by_id = {str(row.get("routeIdx") or "").strip(): row for row in routes}
@@ -3551,7 +3689,8 @@ async def fetch_tourapi_durunubi_courses(
             note_upstream_request()
             try:
                 track = await asyncio.wait_for(
-                    visitkorea.fetch_durunubi_gpx(url), timeout=DURUNUBI_GPX_TIMEOUT_SECONDS
+                    visitkorea.fetch_durunubi_gpx(url, http_transport=gpx_transport),
+                    timeout=DURUNUBI_GPX_TIMEOUT_SECONDS,
                 )
             except Exception as exc:  # noqa: BLE001 — provider 예외 계층을 import하지 않는다
                 if not failures:
@@ -3569,7 +3708,16 @@ async def fetch_tourapi_durunubi_courses(
             gpx_name=getattr(track, "name", None),
         )
 
-    results = await asyncio.gather(*(_one(row) for row in courses))
+    # GPX 호출은 코스마다 라이브러리가 client를 새로 만든다 — 모두 transport 하나를 빌려 쓴다.
+    gpx_transport = outbound_provider_transport(VISITKOREA_CALL_TARGET)
+    tasks = [asyncio.create_task(_one(row)) for row in courses]
+    try:
+        results = await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await aclose_outbound_transport(gpx_transport)
     if len(failures) > len(courses) * DURUNUBI_GPX_FAILURE_RATIO_MAX:
         raise DurunubiSnapshotIncomplete(
             f"두루누비 GPX {len(failures)}/{len(courses)}건 실패 — "

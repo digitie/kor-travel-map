@@ -647,19 +647,31 @@ async function putWithDeterministicCommittedResponseLoss(
   }
 }
 
+/**
+ * ADR-065 receipt(2026-12-12 개정): 쓰기 응답 `meta.live_seq`는 그 쓰기를 담은 운영 원장 이벤트
+ * (`x.map.poi_cache_target`)의 seq다. 원장 seq는 10진 문자열이지만 이 시험 범위에서는 safe integer다.
+ */
 function causalRevision(
   response: BrowserFetchResult<PoiCacheTargetMutationResponse>,
 ): number {
-  const revision = response.body?.meta.dataset_projection_revision;
-  if (typeof revision !== "number") {
-    throw new Error("mutation response is missing dataset_projection_revision");
+  const seq = response.body?.meta.live_seq;
+  if (typeof seq !== "string" || !/^[0-9]+$/.test(seq)) {
+    throw new Error("mutation response is missing live_seq");
   }
-  return revision;
+  const value = Number(seq);
+  if (!Number.isSafeInteger(value)) {
+    throw new Error("live_seq is outside the safe integer range");
+  }
+  return value;
 }
 
+/**
+ * 변경 **전에** 연 socket — common 프로토콜(`kt-ops-live.v1`)로 BFF ticket을 받고 capabilities의
+ * `live_cursor`를 since로 `x.map.poi_cache_target`을 구독한다.
+ */
 async function openDatasetProjectionSocket(page: Page): Promise<void> {
   await page.evaluate(async ({ liveApiBase }) => {
-    const ticketResponse = await fetch("/api/auth/live-ticket", {
+    const ticketResponse = await fetch("/api/ops/live-ticket", {
       method: "POST",
       headers: { Accept: "application/json" },
       credentials: "same-origin",
@@ -667,11 +679,20 @@ async function openDatasetProjectionSocket(page: Page): Promise<void> {
     if (!ticketResponse.ok) {
       throw new Error(`live ticket failed: ${ticketResponse.status}`);
     }
-    const ticket = (await ticketResponse.json()) as { subprotocol: string };
+    const ticket = ((await ticketResponse.json()) as { data: { ticket: string } }).data.ticket;
+    const capabilities = await fetch("/api/proxy/v1/ops/capabilities", {
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+    });
+    if (!capabilities.ok) {
+      throw new Error(`live cursor failed: ${capabilities.status}`);
+    }
+    const since = ((await capabilities.json()) as { meta: { live_cursor: string } }).meta
+      .live_cursor;
     const url = new URL(liveApiBase);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     url.pathname = `${url.pathname.replace(/\/+$/, "")}/v1/ops/live`;
-    url.search = "?poll_interval_ms=1000";
+    url.search = "";
     const state = globalThis as typeof globalThis & {
       __c7cLive?: {
         closed: boolean;
@@ -681,7 +702,7 @@ async function openDatasetProjectionSocket(page: Page): Promise<void> {
       };
     };
     const frames: unknown[] = [];
-    const socket = new WebSocket(url, ticket.subprotocol);
+    const socket = new WebSocket(url, ["kt-ops-live.v1", ticket]);
     state.__c7cLive = {
       closed: false,
       connectionId: crypto.randomUUID(),
@@ -692,23 +713,31 @@ async function openDatasetProjectionSocket(page: Page): Promise<void> {
       if (state.__c7cLive?.socket === socket) state.__c7cLive.closed = true;
     });
     socket.addEventListener("message", (event) => {
+      let frame: { type?: unknown };
       try {
-        frames.push(JSON.parse(String(event.data)));
+        frame = JSON.parse(String(event.data)) as { type?: unknown };
       } catch {
-        frames.push({ type: "malformed" });
+        frame = { type: "malformed" };
+      }
+      frames.push(frame);
+      if (frame.type === "hello") {
+        socket.send(
+          JSON.stringify({
+            type: "subscribe",
+            id: "c7c-subscribe",
+            subs: [{ sub_id: "poi#1", topic: "x.map.poi_cache_target", since }],
+          }),
+        );
       }
     });
     await new Promise<void>((resolve, reject) => {
       socket.addEventListener("open", () => resolve(), { once: true });
       socket.addEventListener(
         "error",
-        () => reject(new Error("dataset_projection socket open failed")),
+        () => reject(new Error("ops live socket open failed")),
         { once: true },
       );
     });
-    socket.send(
-      JSON.stringify({ type: "replace", topics: ["dataset_projection"] }),
-    );
   }, { liveApiBase: LIVE_API_BASE });
   await expect
     .poll(
@@ -718,8 +747,8 @@ async function openDatasetProjectionSocket(page: Page): Promise<void> {
             __c7cLive?: { frames: unknown[] };
           };
           return state.__c7cLive?.frames.some((frame) => {
-            const value = frame as { topic?: unknown; type?: unknown };
-            return value.type === "snapshot" && value.topic === "dataset_projection";
+            const value = frame as { id?: unknown; type?: unknown };
+            return value.type === "subscribed" && value.id === "c7c-subscribe";
           }) ?? false;
         }),
       T,
@@ -727,6 +756,7 @@ async function openDatasetProjectionSocket(page: Page): Promise<void> {
     .toBe(true);
 }
 
+/** 변경 전에 연 같은 socket이 receipt와 **같은 seq**의 POI target 이벤트를 받는다(정확한 인과). */
 async function expectCausalDatasetProjectionUpdate(
   page: Page,
   receipt: number,
@@ -734,7 +764,7 @@ async function expectCausalDatasetProjectionUpdate(
   connectionId: string,
 ): Promise<void> {
   if (!Number.isSafeInteger(receipt) || receipt <= 0) {
-    throw new Error("dataset_projection receipt는 positive safe integer여야 합니다");
+    throw new Error("live_seq receipt는 positive safe integer여야 합니다");
   }
   await expect
     .poll(
@@ -757,15 +787,18 @@ async function expectCausalDatasetProjectionUpdate(
           }
           return state.__c7cLive.frames.slice(frameCursor).some((frame) => {
             const value = frame as {
-              data?: { live_revision?: unknown };
+              seq?: unknown;
+              sub_ids?: unknown;
               topic?: unknown;
               type?: unknown;
             };
             return (
-              value.type === "update" &&
-              value.topic === "dataset_projection" &&
-              typeof value.data?.live_revision === "number" &&
-              value.data.live_revision >= receipt
+              value.type === "event" &&
+              value.topic === "x.map.poi_cache_target" &&
+              Array.isArray(value.sub_ids) &&
+              value.sub_ids.includes("poi#1") &&
+              typeof value.seq === "string" &&
+              Number(value.seq) === receipt
             );
           });
         }, { connectionId, frameCursor, receipt }),

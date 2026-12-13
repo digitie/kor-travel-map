@@ -51,6 +51,10 @@ os.environ.setdefault(
     "postgresql+asyncpg://placeholder:placeholder@127.0.0.1:1/placeholder",
 )
 
+# 라우터의 가짜 세션은 백그라운드 텔레메트리 writer의 독립 DB 연결에 적용되지 않는다.
+# DB 없는 단위 시험은 이를 끄고 텔레메트리 시험에서 명시적으로 활성화한다.
+os.environ.setdefault("KOR_TRAVEL_MAP_API_OPS_TELEMETRY_ENABLED", "false")
+
 
 from typing import Any
 

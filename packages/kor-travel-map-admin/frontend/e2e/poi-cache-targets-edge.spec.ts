@@ -105,7 +105,8 @@ function makeUpsertResponse(
   return {
     data: record,
     meta: {
-      dataset_projection_revision: 41,
+      live_seq: "41",
+            ledger_id: "e2e-ledger",
       duration_ms: 1,
       request_id: "e2e-poi-target-upsert",
     },

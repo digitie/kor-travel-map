@@ -88,6 +88,19 @@ export async function installInertOpsLiveWebSocket(page: Page): Promise<void> {
       },
     });
 
+    // common ops live 어댑터는 소켓 전에 capabilities(live_cursor)와 BFF ticket을 읽고, cursor를 얻으면
+    // 화면 query를 한 번 무효화한다. mocked spec의 "정확히 N회" 단언을 흔들지 않게 두 요청을
+    // 끝나지 않는 promise로 묶는다 — hook은 "connecting"에 머문다.
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = input instanceof Request ? input.url : String(input);
+      const pathname = new URL(raw, window.location.href).pathname;
+      if (pathname === "/api/proxy/v1/ops/capabilities" || pathname === "/api/ops/live-ticket") {
+        return new Promise<Response>(() => undefined);
+      }
+      return nativeFetch(input, init);
+    };
+
     // 원래 생성자 참조를 보존해 다른 코드가 필요 시 접근할 수 있게 둔다.
     (
       window as unknown as { __nativeWebSocket?: typeof WebSocket }

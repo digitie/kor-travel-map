@@ -1252,7 +1252,9 @@ def test_create_feature_replay_is_byte_equivalent_and_does_not_write_twice(
     assert first.content == replay.content
     assert replay.headers["ETag"] == first.headers["ETag"] == '"2"'
     assert replay.headers["Location"] == first.headers["Location"]
-    assert replay.headers["X-Request-ID"] == first.headers["X-Request-ID"]
+    # 원 요청 ID는 본문 meta에 남고(byte 동일), header는 재생 요청 자신의 ID다(공용 요청 ID §9.1).
+    assert replay.json()["meta"]["request_id"] == first.headers["X-Request-ID"]
+    assert replay.headers["X-Request-ID"] != first.headers["X-Request-ID"]
     assert "Idempotency-Replayed" not in first.headers
     assert replay.headers["Idempotency-Replayed"] == "true"
     create.assert_awaited_once()

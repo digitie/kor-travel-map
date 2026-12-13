@@ -21,6 +21,7 @@ import hashlib
 import hmac
 import ipaddress
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated
 
@@ -72,6 +73,9 @@ __all__ = [
     "require_admin_frontend",
     "require_metrics_token",
     "require_ops_operator",
+    "require_ops_scope",
+    "build_request_id_trust",
+    "OPS_ADMIN_SCOPES",
     "require_ops_fixture_principal",
     "require_service_token",
     "require_public_api_key",
@@ -112,6 +116,13 @@ _OPS_CANCEL_PATH_PATTERN = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/cancel\Z"
 )
+#: ``ops:logs`` token이 닿는 exact 경로(설계 §10.1) — 로그·타임라인·호출 한 건. 다른 ops 경로는
+#: 이 token으로 읽지 못한다(endpoint scope 검사보다 앞의 경로 결박).
+_OPS_LOGS_PATH_PATTERN = re.compile(
+    r"\A/v1/ops/(?:logs|timeline/[^/]+|calls/(?!outbound\Z|inbound\Z)[^/]+)\Z"
+)
+#: 관리자 세션(BFF)의 운영 scope — Map 역할 정책은 하나뿐이다(관리자 = 운영자).
+OPS_ADMIN_SCOPES: frozenset[str] = frozenset({"ops:read", "ops:logs", "ops:metrics"})
 _OPS_FIXTURE_PATH_PATTERN = re.compile(
     r"\A/v1/ops/contract-fixtures/c6c-cancel-probe/"
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
@@ -177,9 +188,14 @@ class AdminManualFeatureCreateContext:
 
 @dataclass(frozen=True, slots=True)
 class OpsOperatorContext:
-    """ops route가 신뢰한 audit actor 컨텍스트."""
+    """ops route가 신뢰한 audit actor 컨텍스트와 운영 scope 집합(공용 운영 콘솔 §10.1).
+
+    관리자 세션(BFF)은 Map 역할 정책상 운영자 전체 scope를, 서비스 token은 token에 결박된
+    scope 하나를 갖는다.
+    """
 
     actor: str
+    scopes: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +237,13 @@ class FeatureReferenceReconciliationServiceContext:
 
     actor: str
     principal_id: str
+
+
+def _note_actor(request: Request, actor: str) -> None:
+    """요청 로그(common ``RequestLogMiddleware``)의 ``actor`` 열 — 불투명 사용자 id(이메일 아님)."""
+    state = getattr(request, "state", None)
+    if state is not None:
+        state.actor = actor
 
 
 def _settings(request: Request) -> ApiSettings:
@@ -321,6 +344,7 @@ def require_admin_frontend(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"{ADMIN_ACTOR_HEADER} 헤더가 필요합니다.",
         )
+    _note_actor(request, actor)
     return AdminProxyContext(actor=actor)
 
 
@@ -404,6 +428,14 @@ def _ops_principal_is_enabled(settings: ApiSettings) -> bool:
         settings.ops_read_token is not None
         or settings.ops_cancel_token is not None
         or settings.ops_fixture_token is not None
+        or settings.ops_logs_token is not None
+    )
+
+
+def _is_ops_logs_path(request: Request) -> bool:
+    return (
+        request.method == "GET"
+        and _OPS_LOGS_PATH_PATTERN.fullmatch(request.scope.get("path", "")) is not None
     )
 
 
@@ -436,8 +468,9 @@ def require_ops_operator(
         Header(
             alias=OPS_SCOPE_HEADER,
             description=(
-                "service principal을 사용할 때 GET은 `ops:read`, exact import-job "
-                "cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 "
+                "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 "
+                "`ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 "
+                "scope 문자열이 아니라 "
                 "각각의 secret과 method/exact path 결박으로 판정한다. trusted admin "
                 "frontend BFF 인증에는 이 헤더가 필요하지 않다."
             ),
@@ -456,7 +489,8 @@ def require_ops_operator(
             admin_proxy_secret,
         )
         if frontend is not None:
-            return OpsOperatorContext(actor=frontend.actor)
+            _note_actor(request, frontend.actor)
+            return OpsOperatorContext(actor=frontend.actor, scopes=OPS_ADMIN_SCOPES)
 
     if token is None or token == "":
         raise _ops_auth_error(
@@ -473,7 +507,11 @@ def require_ops_operator(
     cancel_matches = cancel_expected is not None and hmac.compare_digest(
         token, cancel_expected.get_secret_value()
     )
-    if not read_matches and not cancel_matches:
+    logs_expected = settings.ops_logs_token
+    logs_matches = logs_expected is not None and hmac.compare_digest(
+        token, logs_expected.get_secret_value()
+    )
+    if not read_matches and not cancel_matches and not logs_matches:
         raise _ops_auth_error(
             status.HTTP_403_FORBIDDEN,
             "OPS_TOKEN_INVALID",
@@ -486,7 +524,7 @@ def require_ops_operator(
             "OPS_SCOPE_REQUIRED",
             f"{OPS_SCOPE_HEADER} 헤더가 필요합니다.",
         )
-    if scope not in {"ops:read", "ops:cancel"}:
+    if scope not in {"ops:read", "ops:cancel", "ops:logs"}:
         raise _ops_auth_error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "OPS_SCOPE_INVALID",
@@ -497,13 +535,105 @@ def require_ops_operator(
     cancel_allowed = (
         scope == "ops:cancel" and cancel_matches and _is_exact_import_job_cancel(request)
     )
-    if not read_allowed and not cancel_allowed:
+    logs_allowed = scope == "ops:logs" and logs_matches and _is_ops_logs_path(request)
+    if not read_allowed and not cancel_allowed and not logs_allowed:
         raise _ops_auth_error(
             status.HTTP_403_FORBIDDEN,
             "OPS_SCOPE_FORBIDDEN",
             "token에 결박된 scope, method와 exact path가 일치하지 않습니다.",
         )
-    return OpsOperatorContext(actor=OPS_ACTOR)
+    _note_actor(request, OPS_ACTOR)
+    return OpsOperatorContext(actor=OPS_ACTOR, scopes=frozenset({scope}))
+
+
+def require_ops_scope(required: str) -> Callable[..., OpsOperatorContext]:
+    """endpoint가 요구하는 운영 scope(설계 §10.1)를 ``require_ops_operator`` 결과에서 확인한다.
+
+    router 의존성의 ``require_ops_operator``가 principal을 인증한 뒤(FastAPI는 같은 의존성을 요청당
+    한 번 푼다) 그 scope 집합에 ``required``가 없으면 403 ``OPS_SCOPE_FORBIDDEN``이다.
+    """
+
+    def dependency(
+        context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
+    ) -> OpsOperatorContext:
+        if required not in context.scopes:
+            raise _ops_auth_error(
+                status.HTTP_403_FORBIDDEN,
+                "OPS_SCOPE_FORBIDDEN",
+                f"이 경로에는 `{required}` scope가 필요합니다.",
+            )
+        return context
+
+    dependency.__name__ = f"require_ops_scope_{required.replace(':', '_')}"
+    return dependency
+
+
+def _sha256_hex(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+#: 요청 ID를 믿을 수 있는 서비스 자격 증명 scope(설계 §9.1 — 서비스 호출자). 브라우저에 공개되는
+#: VWorld 키·metrics·서명 키는 호출자 신원이 아니므로 뺀다.
+_UNTRUSTED_CREDENTIAL_SCOPES: frozenset[str] = frozenset(
+    {
+        "admin:bff",
+        "vworld",
+        "metrics",
+        "cursor:sign",
+        "ops:live-ticket",
+        "ops:cursor",
+        "ops:cursor-previous",
+        "ops:request-log-client",
+    }
+)
+
+
+def build_request_id_trust(settings: ApiSettings) -> Callable[[Request], bool]:
+    """수신 ``X-Request-ID``를 믿을 요청인지 판정하는 함수(설계 §9.1 타임라인 오염 방지).
+
+    믿는 peer는 셋이다 — admin BFF(허용 CIDR + proxy secret + actor,
+    ``resolve_admin_proxy_context``와 같은 판정), ops service token(read/cancel/fixture/logs),
+    서비스 token(``X-Kor-Travel-Map-Service-Token``: 공용 service token·cache-target·PinVi
+    scoped digest). 브라우저 직접 요청은 서버가 발급한다. digest 집합은 앱 조립 때 한 번
+    만든다(settings는 불변).
+    """
+
+    service_digests = frozenset(
+        credential.sha256
+        for credential in inbound_credentials(settings)
+        if credential.scope not in _UNTRUSTED_CREDENTIAL_SCOPES
+        and not credential.scope.startswith("ops:")
+    )
+    ops_digests = frozenset(
+        _sha256_hex(secret.get_secret_value())
+        for secret in (
+            settings.ops_read_token,
+            settings.ops_cancel_token,
+            settings.ops_fixture_token,
+            settings.ops_logs_token,
+        )
+        if secret is not None
+    )
+
+    def trusted(request: Request) -> bool:
+        if settings.admin_proxy_secret is not None:
+            if resolve_admin_proxy_context(request, settings) is not None:
+                return True
+        elif not settings.is_production and not _ops_principal_is_enabled(settings):
+            # 비밀 없는 local-dev(BFF secret 없음)는 종전처럼 수신 값을 쓴다.
+            return True
+        ops_token = (request.headers.get(OPS_TOKEN_HEADER) or "").strip()
+        if ops_token and any(
+            hmac.compare_digest(_sha256_hex(ops_token), digest) for digest in ops_digests
+        ):
+            return True
+        service_token = (request.headers.get(SERVICE_TOKEN_HEADER) or "").strip()
+        return bool(service_token) and any(
+            hmac.compare_digest(_sha256_hex(service_token), digest)
+            for digest in service_digests
+        )
+
+    return trusted
 
 
 def require_ops_fixture_principal(

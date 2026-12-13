@@ -152,6 +152,10 @@ async def test_live_rows_flow_through_unchanged_and_every_request_is_counted(
     페이지는 받은 행 수로 전진하고 선언 총계에서 멈춘다.
     """
 
+    def unexpected_call_logger(**_kwargs: Any) -> None:
+        pytest.fail("서울 열린데이터의 URL은 호출 기록 transport로 넘기지 않는다")
+
+    monkeypatch.setattr(provider_fetchers, "outbound_async_client", unexpected_call_logger)
     total = _SEOUL_OPEN_DATA_PAGE_SIZE + 1
     seen = _install(
         monkeypatch,
