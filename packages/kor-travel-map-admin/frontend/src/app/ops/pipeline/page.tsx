@@ -1,4 +1,5 @@
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
+import { opsNavLabel } from "@kor-travel/ui/ops";
 import type { Metadata } from "next";
 
 import { adminDocumentTitle } from "@/lib/admin-nav";
@@ -8,11 +9,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 import { PipelineClient } from "./pipeline-client";
 
-export const metadata: Metadata = {
-  title: adminDocumentTitle("/ops/pipeline", "파이프라인"),
-  description:
-    "실행 타임라인·스케줄·갱신 요청을 한 화면에서 관측/조작하는 파이프라인 운영 화면 (ADR-064).",
-};
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<Metadata> {
+  const params = await searchParams;
+  const tab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+  return {
+    title:
+      tab === "schedules" || (tab !== "events" && params.schedule)
+        ? adminDocumentTitle("/ops/pipeline?tab=schedules", opsNavLabel("schedules"))
+        : adminDocumentTitle("/ops/pipeline", "파이프라인"),
+    description:
+      "실행 타임라인·스케줄·갱신 요청을 한 화면에서 관측/조작하는 파이프라인 운영 화면 (ADR-064).",
+  };
+}
 
 /** 라우트 suspense fallback — 텍스트 로더 대신 페이지 형태(제목 · 요약 · 목록)의 skeleton(M19). */
 function PipelineFallback() {

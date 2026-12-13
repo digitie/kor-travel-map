@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_NAV_GROUPS } from "./admin-nav";
+import { ADMIN_NAV_GROUPS, activeAdminNavItem, adminDocumentTitle } from "./admin-nav";
 
 /**
  * nav 라벨 = 페이지 제목 고정.
@@ -71,7 +71,19 @@ function adminShellTitles(source: string): string[] {
 describe("admin nav 라벨 = 페이지 제목 (SSR·hydration 제목 일치)", () => {
   it.each(NAV_ITEMS.map((item) => [item.href, item.label] as const))(
     "%s: metadata와 AdminShell 제목이 nav 라벨 %j와 같다",
-    (href, label) => {
+    async (href, label) => {
+      const url = new URL(href, "https://local.invalid");
+      if (url.pathname === "/ops/logs" || url.pathname === "/ops/pipeline") {
+        const page = url.pathname === "/ops/logs"
+          ? await import("../app/ops/logs/page")
+          : await import("../app/ops/pipeline/page");
+        const metadata = await page.generateMetadata({
+          searchParams: Promise.resolve(Object.fromEntries(url.searchParams)),
+        });
+        expect(metadata.title).toBe(adminDocumentTitle(href, label));
+        expect(activeAdminNavItem(href)?.label).toBe(label);
+        return;
+      }
       const pageFile = pageFileFor(href);
       const pageSource = readFileSync(pageFile, "utf8");
 
@@ -84,7 +96,7 @@ describe("admin nav 라벨 = 페이지 제목 (SSR·hydration 제목 일치)", (
     },
   );
 
-  it("검사 대상은 nav 21개 전부다", () => {
-    expect(NAV_ITEMS).toHaveLength(21);
+  it("검사 대상은 nav 25개 전부다", () => {
+    expect(NAV_ITEMS).toHaveLength(25);
   });
 });

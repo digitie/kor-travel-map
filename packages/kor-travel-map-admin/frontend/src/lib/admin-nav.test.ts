@@ -28,8 +28,8 @@ describe("admin nav 정본", () => {
     ["/features/abc-123", "Feature 관리"],
     ["/admin/features/new", "Feature 관리"],
     ["/admin/features/dedup-reviews", "Feature 관리"],
-    ["/ops/pipeline", "수집 파이프라인"],
-    ["/admin/ops/geo-releases", "수집 파이프라인"],
+    ["/ops/pipeline", "앱 확장 칸"],
+    ["/admin/ops/geo-releases", "앱 확장 칸"],
     ["/ops/logs", "모니터링"],
     ["/admin/settings", "시스템"],
   ])("%s의 영역은 %s", (pathname, area) => {
@@ -60,12 +60,18 @@ describe("admin nav 정본", () => {
     const group = ADMIN_NAV_GROUPS.find((g) => g.group === "수집 파이프라인");
     expect(group?.section).toBe("수집 파이프라인");
     expect(group?.items.map(({ href, label }) => ({ href, label }))).toEqual([
+      { href: "/ops", label: "운영 개요" },
+      { href: "/ops/dagster", label: "Dagster 카탈로그" },
+      { href: "/ops/pipeline?tab=schedules", label: "스케줄·센서" },
+      { href: "/ops/datasets", label: "데이터셋 신선도" },
+    ]);
+    expect(ADMIN_NAV_GROUPS.find(g => g.group === "앱 확장 칸")?.items).toEqual([
       { href: "/ops/pipeline", label: "파이프라인" },
-      { href: "/ops/datasets", label: "데이터셋" },
       { href: "/admin/offline-uploads", label: "오프라인 업로드" },
       { href: "/admin/poi-cache-targets", label: "POI 캐시 대상" },
       { href: "/ops/cache-target-streams", label: "캐시 전파 스트림" },
       { href: "/admin/ops/geo-releases", label: "geo 릴리스" },
+      { href: "/ops/consistency", label: "정합성 점검" },
     ]);
   });
 
@@ -74,6 +80,6 @@ describe("admin nav 정본", () => {
       group.items.map((item) => item.href),
     );
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs).toHaveLength(21);
+    expect(hrefs).toHaveLength(25);
   });
 });

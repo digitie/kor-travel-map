@@ -1,5 +1,7 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (dashboard) · design-system: design.md · designed-as-app
+import { MAP_OPS_ROUTES } from "@/lib/admin-nav";
+import { opsNavLabel } from "@kor-travel/ui/ops";
 
 import { type ColumnDef } from "@kor-travel/ui/virtual-table";
 import {
@@ -425,6 +427,9 @@ function HomePageClientView({
     <AdminShell
       actions={
         <>
+          <Link className={buttonVariants({ variant: "outline" })} href={MAP_OPS_ROUTES.overview}>
+            {opsNavLabel("overview")}
+          </Link>
           <Button
             loading={isRefreshing}
             type="button"

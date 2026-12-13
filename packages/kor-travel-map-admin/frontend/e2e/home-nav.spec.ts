@@ -410,7 +410,7 @@ async function mockHomeHappyPath(page: Page) {
 }
 
 // admin-shell.tsx NAV_GROUPS와 정확히 1:1로 거울처럼 박는다 (그룹 순서 그대로 평탄화).
-// nav item이 추가/삭제되면 이 표와 toHaveCount(21)가 함께 깨져 테스트가 drift를 잡는다.
+// nav item이 추가/삭제되면 이 표와 toHaveCount(25)가 함께 깨져 테스트가 drift를 잡는다.
 // 2026-08-19: 이 거울 표가 실제로 drift를 잡아 놓고도 갱신되지 않은 채 남아 있었다 —
 // `큐레이션 후보`(#767231d2 curation candidate review UI)와 `캐시 전파`(#0acf3f61 cache
 // target stream recovery console)가 NAV_GROUPS에 들어오면서 링크 수가 17 → 19가 됐는데
@@ -429,14 +429,18 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "큐레이션 후보 검토", href: "/admin/curations/candidates" },
   { label: "큐레이션 지도", href: "/curated-features" },
   // [수집 파이프라인]
+  { label: "운영 개요", href: "/ops" },
+  { label: "Dagster 카탈로그", href: "/ops/dagster" },
+  { label: "스케줄·센서", href: "/ops/pipeline?tab=schedules" },
+  { label: "데이터셋 신선도", href: "/ops/datasets" },
+  { label: "API 호출", href: "/ops/logs?tab=api" },
+  { label: "로그·요청 타임라인", href: "/ops/logs" },
+  // [앱 확장 칸]
   { label: "파이프라인", href: "/ops/pipeline" },
-  { label: "데이터셋", href: "/ops/datasets" },
   { label: "오프라인 업로드", href: "/admin/offline-uploads" },
   { label: "POI 캐시 대상", href: "/admin/poi-cache-targets" },
   { label: "캐시 전파 스트림", href: "/ops/cache-target-streams" },
   { label: "geo 릴리스", href: "/admin/ops/geo-releases" },
-  // [모니터링]
-  { label: "운영 로그", href: "/ops/logs" },
   { label: "정합성 점검", href: "/ops/consistency" },
   // [시스템]
   { label: "파일 관리", href: "/admin/files" },
@@ -449,6 +453,7 @@ const NAV_GROUP_HEADERS = [
   "Feature 관리",
   "수집 파이프라인",
   "모니터링",
+  "앱 확장 칸",
   "시스템",
 ] as const;
 
@@ -490,12 +495,12 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       const navigation = isDesktop
         ? page.getByRole("navigation", { name: "주요 메뉴" })
         : page.getByRole("dialog").getByRole("navigation", { name: "주요 메뉴" });
-      await expect(navigation.getByRole("link")).toHaveCount(21);
+      await expect(navigation.getByRole("link")).toHaveCount(25);
       await expect(
         navigation.getByRole("link", { name: "파이프라인", exact: true }),
       ).toBeVisible();
       await expect(
-        navigation.getByRole("link", { name: "데이터셋", exact: true }),
+        navigation.getByRole("link", { name: "데이터셋 신선도", exact: true }),
       ).toBeVisible();
 
       const navDirection = await navigation.evaluate(
@@ -538,7 +543,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     });
   }
 
-  test("admin shell: 21개 nav 링크가 그룹과 함께 정확한 href로 렌더(audit gap 보강)", async ({
+  test("admin shell: 25개 nav 링크가 그룹과 함께 정확한 href로 렌더(audit gap 보강)", async ({
     page,
   }) => {
     // shell 구조 단언 — 모든 query가 실패/빈 응답이어도 AdminShell은 query 상태와
@@ -555,8 +560,8 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       await expect(link).toHaveAttribute("href", href);
     }
 
-    // nav 링크는 정확히 21개 — source NAV_GROUPS 기준.
-    await expect(navigation.getByRole("link")).toHaveCount(21);
+    // nav 링크는 정확히 25개 — source NAV_GROUPS 기준.
+    await expect(navigation.getByRole("link")).toHaveCount(25);
 
     // 그룹 헤더(비링크)가 렌더된다 — 작업 지향 nav 그룹.
     for (const header of NAV_GROUP_HEADERS) {
@@ -824,9 +829,9 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       },
       { label: "이슈", href: "/admin/issues", h1: "이슈" },
       { label: "파이프라인", href: "/ops/pipeline", h1: "파이프라인" },
-      { label: "데이터셋", href: "/ops/datasets", h1: "데이터셋" },
+      { label: "데이터셋 신선도", href: "/ops/datasets", h1: "데이터셋 신선도" },
       { label: "정합성 점검", href: "/ops/consistency", h1: "정합성 점검" },
-      { label: "운영 로그", href: "/ops/logs", h1: "운영 로그" },
+      { label: "로그·요청 타임라인", href: "/ops/logs", h1: "로그·요청 타임라인" },
       {
         label: "중복 검토",
         href: "/admin/features/dedup-reviews",

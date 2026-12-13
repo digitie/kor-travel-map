@@ -1,0 +1,16 @@
+// Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
+import { AdminShell } from "@/components/admin-shell";
+import { adminDocumentTitle } from "@/lib/admin-nav";
+import { MapOverview } from "./map-overview";
+
+export const metadata = { title: adminDocumentTitle("/ops", "운영 개요") };
+
+export default function OpsPage() {
+  return (
+    <AdminShell
+      title="운영 개요"
+    >
+      <MapOverview />
+    </AdminShell>
+  );
+}

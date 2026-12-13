@@ -3,6 +3,7 @@
 
 import {
   CallExplorer,
+  opsNavLabel,
   createOpsLogTailFeed,
   logTailFilter,
   RequestExplorer,
@@ -20,7 +21,7 @@ import {
   type OpsOutboundCallsData,
 } from "@kor-travel/ui/ops";
 import { RefreshCwIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useDeferredValue, useRef, useState } from "react";
 
 import { getJson, pathWithQuery } from "@/api/client";
@@ -71,7 +72,8 @@ export function LogsClient({
     setRefreshKey((key) => key + 1);
   }
   const resumeLog = useRef<{ name: string; resume: OpsLiveResume } | null>(null);
-  const [tab, setTab] = useState(initialTab === "api" ? "api" : "system");
+  const params = useSearchParams();
+  const tab = (params ? params.get("tab") : initialTab) === "api" ? "api" : "system";
   const [requestId, setRequestId] = useState("");
   function changeRequestId(value: string) {
     resumeLog.current = null;
@@ -155,7 +157,7 @@ export function LogsClient({
 
   return (
     <AdminShell
-      title="운영 로그"
+      title={opsNavLabel(tab === "api" ? "calls" : "logs")}
       description="시스템 로그와 API 호출 로그를 조회합니다."
       actions={
         <Button type="button" variant="outline" onClick={() => setListRefresh((key) => key + 1)}>
@@ -166,7 +168,10 @@ export function LogsClient({
     >
       <RequestExplorer className="mb-4" onOpen={(id) => router.push(requestHref(id))} />
       <Tabs value={tab} onValueChange={(value) => {
-        setTab(value);
+        const url = new URL(window.location.href);
+        if (value === "api") url.searchParams.set("tab", "api");
+        else url.searchParams.delete("tab");
+        router.push(url.pathname + url.search, { scroll: false });
         restart();
       }}>
         <TabsList variant="line">

@@ -4,7 +4,35 @@
  * `adminDocumentTitle`로 상단 바와 같은 "영역 - 페이지" 형식의 문서 제목을 만든다.
  * 그룹 헤더는 비링크이며 href는 존치하는 canonical 화면만 가리킨다.
  */
-import { COLLECTION_PIPELINE_TITLE, collectionPipelineItems } from "@kor-travel/ui/collection-pipeline";
+import { activeOpsMenuId, opsMenuGroups } from "@kor-travel/ui/ops";
+
+export const MAP_OPS_ROUTES = {
+  overview: "/ops",
+  dagster: "/ops/dagster",
+  schedules: "/ops/pipeline?tab=schedules",
+  datasets: "/ops/datasets",
+  calls: "/ops/logs?tab=api",
+  logs: "/ops/logs",
+} as const;
+
+const extensions = [
+  { href: "/ops/pipeline", label: "파이프라인" },
+  { href: "/admin/offline-uploads", label: "오프라인 업로드" },
+  { href: "/admin/poi-cache-targets", label: "POI 캐시 대상" },
+  { href: "/ops/cache-target-streams", label: "캐시 전파 스트림" },
+  { href: "/admin/ops/geo-releases", label: "geo 릴리스" },
+  { href: "/ops/consistency", label: "정합성 점검" },
+] as const;
+
+type OpsHref =
+  | (typeof MAP_OPS_ROUTES)[keyof typeof MAP_OPS_ROUTES]
+  | (typeof extensions)[number]["href"];
+
+const opsGroups = opsMenuGroups({
+  capabilities: ["overview", "dagster", "datasets", "calls", "logs"],
+  routes: MAP_OPS_ROUTES,
+  extensions: extensions.map((item) => ({ ...item, id: item.href })),
+});
 
 export const ADMIN_NAV_GROUPS = [
   {
@@ -27,26 +55,11 @@ export const ADMIN_NAV_GROUPS = [
       { href: "/curated-features", label: "큐레이션 지도" },
     ],
   },
-  {
-    group: COLLECTION_PIPELINE_TITLE,
-    section: COLLECTION_PIPELINE_TITLE,
-    items: collectionPipelineItems({
-      pipeline: "/ops/pipeline",
-      datasets: "/ops/datasets",
-      offlineUploads: "/admin/offline-uploads",
-      poiCacheTargets: "/admin/poi-cache-targets",
-      cacheStreams: "/ops/cache-target-streams",
-      releases: { href: "/admin/ops/geo-releases", label: "geo 릴리스" },
-    }),
-  },
-  {
-    group: "모니터링",
-    section: "모니터링",
-    items: [
-      { href: "/ops/logs", label: "운영 로그" },
-      { href: "/ops/consistency", label: "정합성 점검" },
-    ],
-  },
+  ...opsGroups.map(({ label, items }) => ({
+    group: label ?? null,
+    section: label ?? "",
+    items: items.map(({ href, label }) => ({ href: href as OpsHref, label })),
+  })),
   {
     group: "시스템",
     section: "시스템",
@@ -58,21 +71,35 @@ export const ADMIN_NAV_GROUPS = [
   },
 ] as const;
 
-export type AdminNavHref =
-  (typeof ADMIN_NAV_GROUPS)[number]["items"][number]["href"];
+export type AdminNavHref = (typeof ADMIN_NAV_GROUPS)[number]["items"][number]["href"];
 
 const ADMIN_NAV_ITEMS = ADMIN_NAV_GROUPS.flatMap((group) =>
   group.items.map((item) => ({ ...item, section: group.section })),
 );
 
-function matchesNavHref(pathname: string, href: string) {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-/** pathname에 가장 길게 맞는 nav 항목(하위 경로 포함). 없으면 undefined. */
-export function activeAdminNavItem(pathname: string) {
-  return ADMIN_NAV_ITEMS.filter((item) => matchesNavHref(pathname, item.href))
+/** 쿼리 탭·상세 주소는 공용 판정에 맡기고 나머지는 가장 긴 경로를 쓴다. */
+export function activeAdminNavItem(location: string) {
+  const url = new URL(location, "https://local.invalid");
+  if (
+    url.pathname === "/ops/pipeline" &&
+    url.searchParams.get("schedule") &&
+    url.searchParams.get("tab") !== "events"
+  ) {
+    url.searchParams.set("tab", "schedules");
+  }
+  const id = activeOpsMenuId(opsGroups, url.pathname + url.search, {
+    calls: ["/ops/logs/calls"],
+  });
+  if (id) {
+    const current = opsGroups
+      .flatMap((group) => group.items)
+      .find((item) => item.id === id);
+    return ADMIN_NAV_ITEMS.find((item) => item.href === current?.href);
+  }
+  return ADMIN_NAV_ITEMS.filter(
+    ({ href }) =>
+      url.pathname === href || (href !== "/ops" && url.pathname.startsWith(href + "/")),
+  )
     .toSorted((a, b) => b.href.length - a.href.length)
     .at(0);
 }
