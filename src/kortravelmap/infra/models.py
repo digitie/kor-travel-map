@@ -2215,7 +2215,7 @@ class FeatureClusterPointRow(Base):
     geometry 몫(``marker_point``·``geom_xmin``…)은 DB trigger가 **같은 transaction에서** 맞춘다 —
     애플리케이션은 쓰지 않는다(런타임 권한은 SELECT뿐). FK는 두지 않는다(purge 증거 포획이
     ``features`` 자식을 훑는다). 읽는 곳은 ``feature_repo._cluster_bbox_sql``(공개 집계)와
-    ``admin_feature_repo``의 관리자 bbox·집계(route/area 후보·대표점, migration 478)다.
+    ``admin_feature_repo``의 관리자 bbox·집계(route/area 후보·대표점, migration 479)다.
     """
 
     __tablename__ = "feature_cluster_points"
@@ -2232,7 +2232,7 @@ class FeatureClusterPointRow(Base):
             postgresql_using="gist",
             postgresql_where=text("public AND kind IN ('route', 'area')"),
         ),
-        # 관리자 bbox(비공개 포함) route/area 후보 — ``admin_feature_repo``(migration 478).
+        # 관리자 bbox(비공개 포함) route/area 후보 — ``admin_feature_repo``(migration 479).
         Index(
             "idx_feature_cluster_points_admin_bounds_gist",
             "geom_bounds",

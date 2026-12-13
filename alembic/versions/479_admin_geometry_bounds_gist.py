@@ -169,7 +169,7 @@ _STATEMENT_TIMEOUT_CAP_MS: Final[int] = 300000
 
 
 def upgrade() -> None:
-    """관리자 부분 GiST를 만들고 receipt CHECK에 479을 더한다."""
+    """관리자 부분 GiST를 만들고 receipt CHECK에 479를 더한다."""
     bind = op.get_bind()
     settings = {
         str(name): str(value)
