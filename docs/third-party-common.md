@@ -1,6 +1,6 @@
 # Common 의존성 출처
 
-Python은 Common #151의 `0.1.0.dev14`(b50b63a6ffc5add90d2226ce86f68ecc3ce9f650)으로 고정했다. [Common #158 적용 안내](https://github.com/digitie/kor-travel-common/pull/158#issuecomment-7673700672)에 따라 UI 0.2.19, 토큰 0.1.20, 토스트 0.1.19를 함께 채택했다. 제작 커밋은 `0eb9c01e7f859b08491a1a89f67c26a3256d9b6d`이고 산출물 16678355188의 출처와 해시를 카탈로그 `45b6783707711fe8c73121171630b65e7e6dc386` 및 파일별 SHA-512와 대조했다.
+Python은 Common #151의 `0.1.0.dev14`(b50b63a6ffc5add90d2226ce86f68ecc3ce9f650)으로 고정했다. [Common #160 적용 안내](https://github.com/digitie/kor-travel-common/pull/160#issuecomment-7674466931)에 따라 UI 0.2.20, 토큰 0.1.21, 토스트 0.1.20를 함께 채택했다. 제작 커밋은 `8837ce33cd305f53b59ea19e5e3c1caca1d1726c`이고 산출물 16680121210의 출처와 해시를 카탈로그 `5a8ebcc43f6668d7e97840bd495cab78b24ddb09` 및 파일별 SHA-512와 대조했다.
 
 ## 이전 검증 기록
 
