@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from collections.abc import AsyncIterator
 from datetime import timedelta
 
 import pytest
@@ -65,6 +66,54 @@ async def test_477_dropped_the_old_log_tables_and_added_query_indexes(
     assert old[1] is None
     assert old[2] is not None
     assert old[3] is not None
+
+
+async def test_system_log_snapshot_exposes_its_replay_position(
+    migrated_engine: AsyncEngine, api_runtime_engine: AsyncEngine
+) -> None:
+    from httpx import ASGITransport, AsyncClient
+    from kortravelmap.api.app import create_app
+    from kortravelmap.api.db import get_session
+    from kortravelmap.api.settings import ApiSettings
+
+    request_id = str(uuid.uuid4())
+    async with AsyncSession(api_runtime_engine) as session, session.begin():
+        log_id = await record_ops_log(
+            session,
+            level="WARNING",
+            logger="kortravelmap.test",
+            event="ops.snapshot",
+            message="snapshot boundary",
+            request_id=request_id,
+        )
+
+    async with migrated_engine.connect() as conn:
+        seq, ledger_id = (
+            await conn.execute(
+                text(
+                    "SELECT e.seq, w.ledger_id::text FROM ops.ops_event e "
+                    "CROSS JOIN ops.ops_event_watermark w WHERE e.key = :key AND w.id = 1"
+                ),
+                {"key": log_id},
+            )
+        ).one()
+
+    app = create_app(ApiSettings(_env_file=None, ops_routes_enabled=True))
+
+    async def runtime_session() -> AsyncIterator[AsyncSession]:
+        async with AsyncSession(api_runtime_engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = runtime_session
+    async with AsyncClient(
+        transport=ASGITransport(app=app, client=("127.0.0.1", 50000)), base_url="http://test"
+    ) as client:
+        response = await client.get("/v1/ops/logs", params={"request_id": request_id})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [entry["log_id"] for entry in body["data"]["items"]] == [log_id]
+    assert int(body["meta"]["live_cursor"]) >= seq
+    assert body["meta"]["ledger_id"] == ledger_id
 
 
 async def test_common_writers_persist_with_the_runtime_login(

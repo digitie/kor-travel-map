@@ -1,3 +1,9 @@
+## 2026-12-13 — 공용 운영 콘솔 P1(T-OPS-CONSOLE)
+
+- 백엔드는 #1649 원장, #1651 Dagster 브리지, #1650 텔레메트리, #1654 provider 호출 기록 순으로 확인한다.
+- 관리 UI는 공용 UI 0.2.12의 로그·호출 탐색기와 요청 타임라인을 쓴다. 원장 재설정 시 첫 쪽을 다시 읽고 구독을 이어 간다.
+- 운영 회전 전에 Manager에서 Map 브리지 활성화 및 로그 자격 전달을 확인하고 PinVi의 Map OpenAPI digest를 맞춘다.
+
 ## 2026-12-05 — F1 MCST 면제 경계를 apply 워터마크로(T-F1-APPLY-WATERMARK, PR #1637 draft — 머지 금지)
 
 - alembic `473_theme_attach_watermark`(backfill = 판정 최신 `decided_at`). 다음: 리뷰 2인 → 머지 직전 head 재확인(재번호).

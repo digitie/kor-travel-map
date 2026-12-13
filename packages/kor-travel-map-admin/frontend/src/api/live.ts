@@ -740,3 +740,41 @@ export function useOpsLiveInvalidation({
   });
   return { ...status, lastError, topics: stableTopics, lastEventAt: live.lastEventAt };
 }
+
+/** 공용 탐색기의 스냅샷 cursor를 그대로 이어 쓰는 운영 로그 채널. */
+export function useMapLogLive(
+  options: Pick<UseOpsLiveOptions, "subs" | "onEvent" | "onReset" | "enabled">,
+) {
+  const [pollingOnly, setPollingOnly] = useState(false);
+  const [loggedOut, setLoggedOut] = useState(false);
+  useEffect(() => subscribeAdminLogout(() => setLoggedOut(true)), []);
+
+  const getTicket = async () => {
+    try {
+      return await fetchOpsLiveTicket();
+    } catch (error) {
+      if (error instanceof OpsLiveDisabledError) setPollingOnly(true);
+      if (error instanceof OpsLiveAuthError) setLoggedOut(true);
+      throw error;
+    }
+  };
+  const poll = async (subscriptions: string) => {
+    try {
+      return await pollOpsLive(subscriptions);
+    } catch (error) {
+      if (error instanceof OpsLiveAuthError) setLoggedOut(true);
+      throw error;
+    }
+  };
+  const common = {
+    ...options,
+    enabled: options.enabled && !OPS_LIVE_DISABLED && !loggedOut,
+    poll,
+  };
+  const live = useOpsLive(
+    pollingOnly || (typeof window !== "undefined" && !("WebSocket" in window))
+      ? { ...common, transport: "polling" }
+      : { ...common, url: buildOpsLiveUrl(), getTicket },
+  );
+  return loggedOut ? { ...live, state: "unauthorized" as const } : live;
+}
