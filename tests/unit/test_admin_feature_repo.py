@@ -797,7 +797,7 @@ async def test_list_admin_features_falls_back_to_scan_over_candidate_cap(
     session = _Session(
         [
             _Result([{"feature_id": "feature-1"}, {"feature_id": "feature-2"}]),
-            *_list_results([_feature_row("feature-1")]),
+            *_list_results([{**_feature_row("feature-1"), "walked_rows": 1}]),
         ]
     )
 
@@ -826,7 +826,7 @@ async def test_list_admin_features_truncated_probe_is_not_a_candidate_set(
     session = _Session(
         [
             _Result([{"feature_id": "feature-1"}] * 5),
-            *_list_results([_feature_row("feature-1")]),
+            *_list_results([{**_feature_row("feature-1"), "walked_rows": 1}]),
         ]
     )
 
@@ -835,7 +835,8 @@ async def test_list_admin_features_truncated_probe_is_not_a_candidate_set(
     probe, main = _list_calls(session)
     assert probe["params"]["q_candidate_limit"] == 5
     assert "q_candidate_ids" not in main["params"]
-    assert "MATERIALIZED" not in main["statement"]
+    assert "walked AS MATERIALIZED" in main["statement"]
+    assert main["params"]["walk_limit"] == repo._ADMIN_FEATURES_WALK_LIMIT
 
 
 @pytest.mark.asyncio

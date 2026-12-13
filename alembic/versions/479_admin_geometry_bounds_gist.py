@@ -1,7 +1,7 @@
 """관리자 지도 route/area 후보용 부분 GiST — ``feature_cluster_points.geom_bounds``(MA).
 
-Revision ID: 478_admin_geometry_bounds_gist
-Revises: 474_hot_provider_writes
+Revision ID: 479_admin_geometry_bounds_gist
+Revises: 478_lotte_hotel_brand_alias
 
 왜 필요한가(prod n150 읽기 전용, 2026-12-12 delta 창 1.03 h). ``kor_travel_map`` 실행 시간 1위가
 관리자 지도 시도 집계였다 — 179회·1,720 ms/call(최대 25.9 s)·창 실행의 29%. 계획(prod
@@ -45,8 +45,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision: str = "478_admin_geometry_bounds_gist"
-down_revision: str | Sequence[str] | None = "474_hot_provider_writes"
+revision: str = "479_admin_geometry_bounds_gist"
+down_revision: str | Sequence[str] | None = "478_lotte_hotel_brand_alias"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -149,7 +149,11 @@ ALTER TABLE ops.application_schema_operation_receipts
         '472_dedup_proximity_rule',
         '473_theme_attach_watermark',
         '474_hot_provider_writes',
-        '478_admin_geometry_bounds_gist'
+        '475_ops_event_ledger',
+        '476_ops_failure_signatures',
+        '477_ops_telemetry_logs',
+        '478_lotte_hotel_brand_alias',
+        '479_admin_geometry_bounds_gist'
     ))
 """
 
@@ -165,7 +169,7 @@ _STATEMENT_TIMEOUT_CAP_MS: Final[int] = 300000
 
 
 def upgrade() -> None:
-    """관리자 부분 GiST를 만들고 receipt CHECK에 478을 더한다."""
+    """관리자 부분 GiST를 만들고 receipt CHECK에 479을 더한다."""
     bind = op.get_bind()
     settings = {
         str(name): str(value)
@@ -196,5 +200,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     """되돌리지 않는다 — 색인은 forward revision으로만 지운다."""
     raise RuntimeError(
-        "478_admin_geometry_bounds_gist is forward-only: 색인은 forward revision으로만 지운다."
+        "479_admin_geometry_bounds_gist is forward-only: 색인은 forward revision으로만 지운다."
     )
