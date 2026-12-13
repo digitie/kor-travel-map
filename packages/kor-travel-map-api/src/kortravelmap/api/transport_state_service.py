@@ -24,6 +24,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import HTTPException, status
+from kortravelmap.infra.outbound_http import TRANSPORT_CALL_TARGET, outbound_async_client
 from kortravelmap.infra.valkey_state import (
     StateStoreError,
     ValkeyStateStore,
@@ -303,7 +304,8 @@ async def fetch_price_history(
     path = EXPORT_PATH_FUEL_STATION_PRICE_HISTORY.format(station_key=quote(station_key, safe=""))
     try:
         async with (
-            httpx.AsyncClient(
+            outbound_async_client(
+                target=TRANSPORT_CALL_TARGET,
                 base_url=base_url,
                 timeout=transport_http_timeout(settings),
                 headers=headers,

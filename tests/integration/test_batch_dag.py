@@ -100,8 +100,8 @@ async def _cleanup_committed_batch_state(
                 text("SELECT report_id FROM ops.feature_consistency_reports")
             )
         )
-        system_log_ids = set(
-            await snapshot.scalars(text("SELECT system_log_id FROM ops.system_log"))
+        ops_log_ids = set(
+            await snapshot.scalars(text("SELECT log_id FROM ops.ops_log"))
         )
     try:
         yield
@@ -152,10 +152,10 @@ async def _cleanup_committed_batch_state(
             )
             await cleanup.execute(
                 text(
-                    "DELETE FROM ops.system_log "
-                    "WHERE system_log_id <> ALL(CAST(:ids AS uuid[]))"
+                    "DELETE FROM ops.ops_log "
+                    "WHERE log_id <> ALL(CAST(:ids AS text[]))"
                 ),
-                {"ids": list(system_log_ids)},
+                {"ids": list(ops_log_ids)},
             )
             # T-VN-33 — 현재 record 포인터는 source_entity_heads가 소유한다.
             await cleanup.execute(
@@ -455,9 +455,10 @@ async def test_cancellation_marker_wins_mv_phase_without_status_overwrite(
         refresh_calls.append((materialized_views, strategy))
         await session.execute(
             text(
-                "INSERT INTO ops.system_log "
-                "(level, source, event, message, detail) VALUES "
-                "('info','pytest','batch.mv.transient','must rollback','{}'::jsonb)"
+                "INSERT INTO ops.ops_log "
+                "(log_id, at, level, logger, event, message) VALUES "
+                "('l_mvtransient', now(), 'INFO', 'pytest', 'batch.mv.transient', "
+                "'must rollback')"
             )
         )
         async with AsyncSession(migrated_engine) as cancellation, cancellation.begin():
@@ -503,7 +504,7 @@ async def test_cancellation_marker_wins_mv_phase_without_status_overwrite(
     async with AsyncSession(migrated_engine) as verify:
         transient = await verify.scalar(
             text(
-                "SELECT COUNT(*) FROM ops.system_log "
+                "SELECT COUNT(*) FROM ops.ops_log "
                 "WHERE event = 'batch.mv.transient'"
             )
         )
@@ -536,9 +537,10 @@ async def test_cancellation_rolls_back_consistency_report_and_transient_write(
         )
         await session.execute(
             text(
-                "INSERT INTO ops.system_log "
-                "(level, source, event, message, detail) VALUES "
-                "('info','pytest','batch.consistency.transient','must rollback','{}'::jsonb)"
+                "INSERT INTO ops.ops_log "
+                "(log_id, at, level, logger, event, message) VALUES "
+                "('l_consistencytransient', now(), 'INFO', 'pytest', "
+                "'batch.consistency.transient', 'must rollback')"
             )
         )
         async with AsyncSession(migrated_engine) as cancellation, cancellation.begin():
@@ -584,7 +586,7 @@ async def test_cancellation_rolls_back_consistency_report_and_transient_write(
         )
         transient_count = await verify.scalar(
             text(
-                "SELECT COUNT(*) FROM ops.system_log "
+                "SELECT COUNT(*) FROM ops.ops_log "
                 "WHERE event = 'batch.consistency.transient'"
             )
         )

@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "e2381f0cbb74eb84849860925f2d22e6c590b2302e6ac30b834825863665812d"
+      "sha256": "af1c6130752f7ab79949aac9be30d690711df0b5dbf189bc1aa192206cc803ef"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",

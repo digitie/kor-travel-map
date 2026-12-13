@@ -5,7 +5,7 @@ import { type ColumnDef } from "@kor-travel/ui/virtual-table";
 import { RefreshCwIcon, SearchIcon } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 
-import { useApiCallLogs, useSystemLogs, type SystemLogLevel } from "@/api/ops";
+import { useInboundCalls, useOpsLogs, type OpsLogLevel } from "@/api/ops";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { FilterBar, FilterField } from "@/components/filter-bar";
@@ -24,12 +24,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel } from "@/lib/status-label";
 
-const LEVELS: Array<SystemLogLevel | "all"> = [
-  "critical",
-  "error",
-  "warning",
-  "info",
-  "debug",
+// 최소 수준(이 수준 이상). 저장 수준 기본은 WARNING 이상이다(common ops-console §6.2).
+const LEVELS: Array<OpsLogLevel | "all"> = [
+  "CRITICAL",
+  "ERROR",
+  "WARNING",
+  "INFO",
+  "DEBUG",
   "all",
 ];
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
@@ -47,12 +48,13 @@ function useLogsClientController({
   );
   const [systemQ, setSystemQ] = useState("");
   const deferredSystemQ = useDeferredValue(systemQ.trim());
-  const [systemLevel, setSystemLevel] = useState<SystemLogLevel | "all">(() =>
-    initialLevel && (LEVELS as readonly string[]).includes(initialLevel)
-      ? (initialLevel as SystemLogLevel)
-      : "all",
-  );
-  const [systemSource, setSystemSource] = useState("");
+  const [systemLevel, setSystemLevel] = useState<OpsLogLevel | "all">(() => {
+    const normalized = initialLevel?.toUpperCase();
+    return normalized && (LEVELS as readonly string[]).includes(normalized)
+      ? (normalized as OpsLogLevel)
+      : "all";
+  });
+  const [systemRequestId, setSystemRequestId] = useState("");
   const [systemCursor, setSystemCursor] = useState<string | null>(null);
   const [systemPageIndex, setSystemPageIndex] = useState(1);
 
@@ -67,13 +69,15 @@ function useLogsClientController({
 
   const systemParams = useMemo(
     () => ({
-      level: systemLevel === "all" ? undefined : systemLevel,
-      source: systemSource.trim().length > 0 ? systemSource.trim() : undefined,
+      source: "system" as const,
+      min_level: systemLevel === "all" ? undefined : systemLevel,
+      request_id:
+        systemRequestId.trim().length > 0 ? systemRequestId.trim() : undefined,
       q: deferredSystemQ.length > 0 ? deferredSystemQ : undefined,
       page_size: pageSize,
       cursor: systemCursor ?? undefined,
     }),
-    [deferredSystemQ, pageSize, systemCursor, systemLevel, systemSource],
+    [deferredSystemQ, pageSize, systemCursor, systemLevel, systemRequestId],
   );
   const apiParams = useMemo(
     () => ({
@@ -81,7 +85,7 @@ function useLogsClientController({
         apiMethod.trim().length > 0
           ? apiMethod.trim().toUpperCase()
           : undefined,
-      path: apiPath.trim().length > 0 ? apiPath.trim() : undefined,
+      route: apiPath.trim().length > 0 ? apiPath.trim() : undefined,
       min_status:
         apiMinStatus.trim().length > 0 && Number.isFinite(Number(apiMinStatus))
           ? Number(apiMinStatus)
@@ -91,8 +95,8 @@ function useLogsClientController({
     }),
     [apiCursor, apiMethod, apiMinStatus, apiPath, pageSize],
   );
-  const systemLogs = useSystemLogs(systemParams);
-  const apiLogs = useApiCallLogs(apiParams);
+  const systemLogs = useOpsLogs(systemParams);
+  const apiLogs = useInboundCalls(apiParams);
   const systemItems = systemLogs.data?.data.items ?? [];
   const apiItems = apiLogs.data?.data.items ?? [];
   const resetSystemPage = () => {
@@ -128,12 +132,12 @@ function useLogsClientController({
   const systemColumns = useMemo<ColumnDef<SystemLogRow, unknown>[]>(
     () => [
       {
-        accessorKey: "created_at",
+        accessorKey: "at",
         header: "생성",
         enableSorting: false,
         cell: ({ row }) => (
           <span className="text-text-secondary">
-            {formatDateTime(row.original.created_at)}
+            {formatDateTime(row.original.at)}
           </span>
         ),
       },
@@ -143,8 +147,16 @@ function useLogsClientController({
         enableSorting: false,
         cell: ({ row }) => <LevelBadge level={row.original.level} />,
       },
-      { accessorKey: "source", header: "소스", enableSorting: false },
-      { accessorKey: "event", header: "이벤트", enableSorting: false },
+      { accessorKey: "logger", header: "logger", enableSorting: false },
+      {
+        accessorKey: "event",
+        header: "이벤트",
+        enableSorting: false,
+        cell: ({ row }) =>
+          row.original.event ?? (
+            <span className="text-text-tertiary">{NULL_GLYPH}</span>
+          ),
+      },
       {
         id: "message",
         header: "메시지",
@@ -173,12 +185,12 @@ function useLogsClientController({
   const apiColumns = useMemo<ColumnDef<ApiLogRow, unknown>[]>(
     () => [
       {
-        accessorKey: "created_at",
+        accessorKey: "at",
         header: "생성",
         enableSorting: false,
         cell: ({ row }) => (
           <span className="text-text-secondary">
-            {formatDateTime(row.original.created_at)}
+            {formatDateTime(row.original.at)}
           </span>
         ),
       },
@@ -191,10 +203,10 @@ function useLogsClientController({
         ),
       },
       {
-        accessorKey: "status_code",
+        accessorKey: "status",
         header: "상태",
         enableSorting: false,
-        cell: ({ row }) => <HttpStatusBadge code={row.original.status_code} />,
+        cell: ({ row }) => <HttpStatusBadge code={row.original.status} />,
       },
       {
         accessorKey: "duration_ms",
@@ -215,7 +227,7 @@ function useLogsClientController({
         meta: { wrap: true } satisfies DataTableColumnMeta,
         cell: ({ row }) => (
           <span className="block max-w-96 font-mono text-xs break-all">
-            {row.original.path}
+            {row.original.route}
           </span>
         ),
       },
@@ -266,14 +278,14 @@ function useLogsClientController({
     setPageSize,
     setSystemLevel,
     setSystemQ,
-    setSystemSource,
+    setSystemRequestId,
     systemColumns,
     systemItems,
     systemLevel,
     systemLogs,
     systemPageIndex,
     systemQ,
-    systemSource,
+    systemRequestId,
   };
 }
 
@@ -299,14 +311,14 @@ function LogsClientView({
   setPageSize,
   setSystemLevel,
   setSystemQ,
-  setSystemSource,
+  setSystemRequestId,
   systemColumns,
   systemItems,
   systemLevel,
   systemLogs,
   systemPageIndex,
   systemQ,
-  systemSource,
+  systemRequestId,
 }: ReturnType<typeof useLogsClientController>) {
   const isRefreshing = systemLogs.isFetching || apiLogs.isFetching;
   return (
@@ -322,7 +334,7 @@ function LogsClientView({
           <ShellActionLabel>새로고침</ShellActionLabel>
         </Button>
       }
-      description="시스템 로그와 API 호출 로그를 조회합니다."
+      description="시스템 로그(WARNING 이상 저장)와 인바운드 API 요청 기록(오류·느린 요청·쓰기 전부, 읽기는 표본)을 조회합니다."
       title="운영 로그"
     >
       <Tabs
@@ -365,7 +377,7 @@ function LogsClientView({
                 <Input
                   aria-label="system log search"
                   className="pl-8"
-                  placeholder="event, message, request_id"
+                  placeholder="message, event, logger"
                   value={systemQ}
                   onChange={(event) => {
                     setSystemQ(event.target.value);
@@ -374,12 +386,12 @@ function LogsClientView({
                 />
               </span>
             </FilterField>
-            <FilterField label="레벨">
+            <FilterField label="최소 레벨">
               <NativeSelect
                 aria-label="system log level"
                 value={systemLevel}
                 onChange={(event) => {
-                  setSystemLevel(event.target.value as SystemLogLevel | "all");
+                  setSystemLevel(event.target.value as OpsLogLevel | "all");
                   resetSystemPage();
                 }}
               >
@@ -390,13 +402,14 @@ function LogsClientView({
                 ))}
               </NativeSelect>
             </FilterField>
-            <FilterField label="소스">
+            <FilterField label="요청 ID">
               <Input
-                aria-label="system log source"
-                placeholder="예: api.request"
-                value={systemSource}
+                aria-label="system log request id"
+                className="w-80 font-mono"
+                placeholder="X-Request-ID"
+                value={systemRequestId}
                 onChange={(event) => {
-                  setSystemSource(event.target.value);
+                  setSystemRequestId(event.target.value);
                   resetSystemPage();
                 }}
               />
@@ -408,7 +421,7 @@ function LogsClientView({
             data={systemItems}
             emptyState={{
               title: "system log가 없습니다.",
-              description: "검색어·레벨·소스 필터를 넓혀 보세요.",
+              description: "검색어·레벨·요청 ID 필터를 넓혀 보세요.",
             }}
             error={systemLogs.error}
             errorTitle="system log를 불러오지 못했습니다"
@@ -454,7 +467,7 @@ function LogsClientView({
             <FilterField className="min-w-64 grow" label="경로">
               <Input
                 aria-label="api log path"
-                placeholder="예: /v1/ops"
+                placeholder="route template, 예: /v1/ops"
                 value={apiPath}
                 onChange={(event) => {
                   setApiPath(event.target.value);
@@ -486,7 +499,7 @@ function LogsClientView({
             }}
             error={apiLogs.error}
             errorTitle="API call log를 불러오지 못했습니다"
-            getRowId={(row) => row.log_id}
+            getRowId={(row) => row.request_log_id}
             isError={apiLogs.isError}
             isLoading={apiLogs.isLoading}
             onRetry={() => apiLogs.refetch()}

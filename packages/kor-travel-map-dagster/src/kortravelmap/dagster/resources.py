@@ -14,7 +14,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterat
 from dataclasses import dataclass
 from typing import Any, cast
 
-import httpx
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError
 from kortravelmap.dto.geo_dataset import DatasetRef
@@ -32,6 +31,7 @@ from kortravelmap.infra.file_store import (
     build_s3_object_store,
     create_s3_client,
 )
+from kortravelmap.infra.outbound_http import GEO_CALL_TARGET, outbound_async_client
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_PROVIDER_NAME
 from kortravelmap.providers.knps import (
     KNPS_GEOMETRY_DATASET_KEYS,
@@ -1292,7 +1292,8 @@ def reverse_geocoder_resource(_context: InitResourceContext) -> Iterator[Any]:
             "KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_BASE_URL을 설정하라."
         )
 
-    http = httpx.AsyncClient(
+    http = outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=settings.kor_travel_geo_base_url.get_secret_value(),
         timeout=geo_http_timeout(settings),
     )
@@ -1334,7 +1335,8 @@ async def current_geo_dataset_from_settings(
     """
     if settings.kor_travel_geo_base_url is None:
         return await fetch_current_dataset(None, logger=_LOGGER)
-    async with httpx.AsyncClient(
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET,
         base_url=settings.kor_travel_geo_base_url.get_secret_value(),
         timeout=geo_http_timeout(settings),
     ) as http:

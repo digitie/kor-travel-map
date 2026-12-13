@@ -15,8 +15,12 @@ import sys
 from collections.abc import Sequence
 from uuid import UUID
 
-import httpx
 from kortravelmap.infra.db import make_async_session_factory
+from kortravelmap.infra.outbound_http import (
+    DAGSTER_CALL_TARGET,
+    graphql_operation,
+    outbound_async_client,
+)
 
 from kortravelmap.api import db
 from kortravelmap.api.settings import ApiSettings
@@ -99,7 +103,11 @@ async def _run(raw: bytes) -> bytes:
     settings = ApiSettings()
     engine = await db.get_engine()
     session_factory = make_async_session_factory(engine)
-    async with httpx.AsyncClient(timeout=settings.dagster_request_timeout_seconds) as client:
+    async with outbound_async_client(
+        target=DAGSTER_CALL_TARGET,
+        operation_of=graphql_operation,
+        timeout=settings.dagster_request_timeout_seconds,
+    ) as client:
         receipt = await execute_writer_drain(
             request=request,
             session_factory=session_factory,

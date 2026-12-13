@@ -1856,8 +1856,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Api Call Logs
-         * @description ``ops.api_call_log`` 호출 로그 목록.
+         * [deprecated] 옛 API 호출 로그 — `GET /v1/ops/calls/inbound`로 옮긴다
+         * @deprecated
+         * @description PinVi 관리자 화면 호환 별칭. ``path``는 route template 부분 문자열이다.
          */
         get: operations["get_api_call_logs_v1_ops_api_call_logs_get"];
         put?: never;
@@ -1928,6 +1929,63 @@ export interface paths {
         };
         /** List Ops Cache Target Streams */
         get: operations["list_ops_cache_target_streams_v1_ops_cache_target_streams_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/calls/inbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 인바운드 요청 기록(표본: 오류·느린 요청·쓰기 전부, 읽기 10%)
+         * @description ``ops.ops_request_log``를 최신순으로.
+         */
+        get: operations["get_inbound_calls_v1_ops_calls_inbound_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/calls/outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 아웃바운드 호출 대상별 집계 */
+        get: operations["get_outbound_calls_v1_ops_calls_outbound_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/calls/{call_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 아웃바운드 호출 한 건(가린 URL·상태·시간)
+         * @description 호출 로그 한 건. 본문은 저장하지 않는다(설계 §9.4) — URL은 저장 전에 가렸다.
+         */
+        get: operations["get_call_detail_v1_ops_calls__call_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2264,6 +2322,26 @@ export interface paths {
         };
         /** Ops Live Events */
         get: operations["ops_live_events_v1_ops_live_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 운영 로그(system·request·audit) — request_id 서버 필터, q는 message·event·logger
+         * @description ``source``의 로그를 최신순(``at DESC``)으로. 저장 수준은 기본 WARNING 이상(설계 §6.2).
+         */
+        get: operations["get_ops_logs_v1_ops_logs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2645,10 +2723,31 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get System Logs
-         * @description ``ops.system_log`` 운영 로그 목록.
+         * [deprecated] 옛 system log 목록 — `GET /v1/ops/logs?source=system`로 옮긴다
+         * @deprecated
+         * @description PinVi 관리자 화면 호환 별칭. ``source``는 logger(``kortravelmap.<source>`` 또는 그대로)다.
          */
         get: operations["get_system_logs_v1_ops_system_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/timeline/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 요청 타임라인(앱 간 병합, 깊이 1)
+         * @description ``request_id`` 하나에 묶인 요청·호출·로그·동작을 시각순으로. 시계 차이는 보정하지 않는다.
+         */
+        get: operations["get_ops_timeline_v1_ops_timeline__request_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5466,7 +5565,7 @@ export interface components {
         };
         /**
          * ApiCallLogRecord
-         * @description ``ops.api_call_log`` HTTP 표현.
+         * @description 옛 ``GET /v1/ops/api-call-logs`` 항목 모양(``ops.ops_request_log``에서 만든다).
          */
         ApiCallLogRecord: {
             /**
@@ -5489,18 +5588,12 @@ export interface components {
             /** Status Code */
             status_code: number;
         };
-        /**
-         * ApiCallLogsListData
-         * @description api call log 목록 data.
-         */
+        /** ApiCallLogsListData */
         ApiCallLogsListData: {
             /** Items */
             items: components["schemas"]["ApiCallLogRecord"][];
         };
-        /**
-         * ApiCallLogsResponse
-         * @description ``GET /ops/api-call-logs`` 응답 (DA-D-03 envelope).
-         */
+        /** ApiCallLogsResponse */
         ApiCallLogsResponse: {
             data: components["schemas"]["ApiCallLogsListData"];
             meta: components["schemas"]["Meta"];
@@ -11305,6 +11398,39 @@ export interface components {
             returned: number;
         };
         /**
+         * InboundRequestItem
+         * @description 인바운드 요청 기록 한 행(``ops.ops_request_log``). ``client``는 IP의 HMAC이다.
+         */
+        InboundRequestItem: {
+            /** Actor */
+            actor?: string | null;
+            /** At */
+            at: string;
+            /** Bytes Out */
+            bytes_out?: number | null;
+            /** Client */
+            client?: string | null;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Error Code */
+            error_code?: string | null;
+            /** Method */
+            method: string;
+            /** Request Id */
+            request_id: string;
+            /** Request Log Id */
+            request_log_id: string;
+            /** Route */
+            route: string;
+            /** Status */
+            status: number;
+        };
+        /** InboundRequestList */
+        InboundRequestList: {
+            /** Items */
+            items: components["schemas"]["InboundRequestItem"][];
+        };
+        /**
          * IssueCoordBody
          * @description WGS84 좌표. 외부 인터페이스는 lon/lat 순서 (SKILL.md DO NOT #5).
          */
@@ -12121,6 +12247,50 @@ export interface components {
             /** Kind */
             kind: string;
         };
+        /** OpsCallRecord */
+        OpsCallRecord: {
+            /**
+             * Attempt
+             * @default 1
+             */
+            attempt: number;
+            /** Bytes In */
+            bytes_in?: number | null;
+            /** Call Id */
+            call_id: string;
+            /**
+             * Direction
+             * @default outbound
+             * @enum {string}
+             */
+            direction: "outbound" | "inbound";
+            /** Duration Ms */
+            duration_ms: number;
+            /** Ended At */
+            ended_at: string;
+            /** Error Class */
+            error_class?: string | null;
+            /** Method */
+            method: string;
+            /** Operation */
+            operation?: string | null;
+            /** Request Id */
+            request_id?: string | null;
+            /** Result Code */
+            result_code?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status?: number | null;
+            /** Step Key */
+            step_key?: string | null;
+            /** Target */
+            target: string;
+            /** Url */
+            url: string;
+        };
         /** OpsCapabilities */
         OpsCapabilities: {
             /** Actions */
@@ -12767,6 +12937,11 @@ export interface components {
             /** Resolved */
             resolved: number;
         };
+        /** OpsEnvelope[InboundRequestList] */
+        OpsEnvelope_InboundRequestList_: {
+            data: components["schemas"]["InboundRequestList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /** OpsEnvelope[OpsActionOutcome] */
         OpsEnvelope_OpsActionOutcome_: {
             data: components["schemas"]["OpsActionOutcome"];
@@ -12777,6 +12952,11 @@ export interface components {
             data: components["schemas"]["OpsActionRecord"];
             meta: components["schemas"]["OpsMeta"];
         };
+        /** OpsEnvelope[OpsCallRecord] */
+        OpsEnvelope_OpsCallRecord_: {
+            data: components["schemas"]["OpsCallRecord"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /** OpsEnvelope[OpsCapabilities] */
         OpsEnvelope_OpsCapabilities_: {
             data: components["schemas"]["OpsCapabilities"];
@@ -12785,6 +12965,21 @@ export interface components {
         /** OpsEnvelope[OpsLivePollData] */
         OpsEnvelope_OpsLivePollData_: {
             data: components["schemas"]["OpsLivePollData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsLogList] */
+        OpsEnvelope_OpsLogList_: {
+            data: components["schemas"]["OpsLogList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsOutboundCallsData] */
+        OpsEnvelope_OpsOutboundCallsData_: {
+            data: components["schemas"]["OpsOutboundCallsData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[TimelineData] */
+        OpsEnvelope_TimelineData_: {
+            data: components["schemas"]["TimelineData"];
             meta: components["schemas"]["OpsMeta"];
         };
         /**
@@ -12975,6 +13170,52 @@ export interface components {
             sub_id: string;
         };
         /**
+         * OpsLogItem
+         * @description 로그 한 줄(설계 §4.8). message·detail은 저장 전과 응답 직전에 가린 값이다.
+         */
+        OpsLogItem: {
+            /** Actor */
+            actor?: string | null;
+            /**
+             * App
+             * @default map
+             */
+            app: string;
+            /** At */
+            at: string;
+            /** Detail */
+            detail?: {
+                [key: string]: unknown;
+            };
+            /** Event */
+            event?: string | null;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+            /** Log Id */
+            log_id: string;
+            /** Logger */
+            logger: string;
+            /** Message */
+            message: string;
+            /** Request Id */
+            request_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "system" | "request" | "audit" | "run";
+        };
+        /** OpsLogList */
+        OpsLogList: {
+            /** Items */
+            items: components["schemas"]["OpsLogItem"][];
+        };
+        /**
          * OpsMeta
          * @description S1 `meta` + 운영 확장(`generated_at`·`live_cursor`·`ledger_id`·`sources`, 모두 additive).
          *
@@ -13039,6 +13280,43 @@ export interface components {
             data: components["schemas"]["OpsMetricsData"];
             meta: components["schemas"]["Meta"];
         };
+        /**
+         * OpsOutboundCallsData
+         * @description `GET {ops}/calls/outbound` 응답 `data`. 집계 구간은 `[window_from, window_to)`.
+         */
+        OpsOutboundCallsData: {
+            /** Targets */
+            targets: components["schemas"]["OpsOutboundTargetStats"][];
+            /** Window From */
+            window_from: string;
+            /** Window To */
+            window_to: string;
+        };
+        /**
+         * OpsOutboundTargetStats
+         * @description 상위 API(target) 하나의 아웃바운드 집계(§3.2 API 호출).
+         *
+         *     `quota_exhausted`는 서버 판정 플래그다(§2.3 `flag` domain). 집계할 호출이 없으면
+         *     `p95_ms`·`last_call_at`은 null이다.
+         */
+        OpsOutboundTargetStats: {
+            /** Calls */
+            calls: number;
+            /** Errors */
+            errors: number;
+            /** Last Call At */
+            last_call_at?: string | null;
+            /** P95 Ms */
+            p95_ms?: number | null;
+            quota?: components["schemas"]["OpsQuotaUsage"] | null;
+            /**
+             * Quota Exhausted
+             * @default false
+             */
+            quota_exhausted: boolean;
+            /** Target */
+            target: string;
+        };
         /** OpsPageMeta */
         OpsPageMeta: {
             /** Next Cursor */
@@ -13083,6 +13361,18 @@ export interface components {
             field: string;
             /** Message */
             message: string;
+        };
+        /**
+         * OpsQuotaUsage
+         * @description 상위 API 한 곳의 quota(앱이 주입한 원천, §9.4).
+         */
+        OpsQuotaUsage: {
+            /** Limit */
+            limit: number;
+            /** Resets At */
+            resets_at?: string | null;
+            /** Used */
+            used: number;
         };
         /**
          * OpsSourceStatus
@@ -16003,7 +16293,7 @@ export interface components {
         };
         /**
          * SystemLogRecord
-         * @description ``ops.system_log`` HTTP 표현.
+         * @description 옛 ``GET /v1/ops/system-logs`` 항목 모양(``ops.ops_log``에서 만든다). ``source`` = logger.
          */
         SystemLogRecord: {
             /**
@@ -16028,18 +16318,12 @@ export interface components {
             /** Source */
             source: string;
         };
-        /**
-         * SystemLogsListData
-         * @description system log 목록 data.
-         */
+        /** SystemLogsListData */
         SystemLogsListData: {
             /** Items */
             items: components["schemas"]["SystemLogRecord"][];
         };
-        /**
-         * SystemLogsResponse
-         * @description ``GET /ops/system-logs`` 응답 (DA-D-03 envelope).
-         */
+        /** SystemLogsResponse */
         SystemLogsResponse: {
             data: components["schemas"]["SystemLogsListData"];
             meta: components["schemas"]["Meta"];
@@ -16209,6 +16493,37 @@ export interface components {
         ThemeCandidateRejectRequest: {
             /** Reason Code */
             reason_code: string;
+        };
+        /** TimelineData */
+        TimelineData: {
+            /** Items */
+            items: components["schemas"]["TimelineItem"][];
+            /** Request Id */
+            request_id: string;
+        };
+        /**
+         * TimelineItem
+         * @description 타임라인 항목 ``{at, app, kind, ref, summary, level}``(설계 §4.8).
+         */
+        TimelineItem: {
+            /** App */
+            app: string;
+            /** At */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "request" | "call" | "log" | "action" | "run_event";
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+            /** Ref */
+            ref: string;
+            /** Summary */
+            summary: string;
         };
         /** TransportDatasetStatus */
         TransportDatasetStatus: {
@@ -23555,7 +23870,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
                 /** @description 버튼을 누를 때 한 번 만든 UUID v4/v7(= 응답 action_id). 재시도도 같은 값. */
                 "Idempotency-Key": string;
@@ -23638,7 +23953,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -23690,7 +24005,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -23775,11 +24090,12 @@ export interface operations {
                 method?: string | null;
                 min_status?: number | null;
                 path?: string | null;
+                request_id?: string | null;
                 page_size?: number;
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -23823,7 +24139,7 @@ export interface operations {
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -23864,7 +24180,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -23918,7 +24234,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -23973,7 +24289,7 @@ export interface operations {
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -24010,11 +24326,147 @@ export interface operations {
             };
         };
     };
+    get_inbound_calls_v1_ops_calls_inbound_get: {
+        parameters: {
+            query?: {
+                method?: string | null;
+                /** @description route template 부분 문자열. */
+                route?: string | null;
+                min_status?: number | null;
+                request_id?: string | null;
+                page_size?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_InboundRequestList_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_outbound_calls_v1_ops_calls_outbound_get: {
+        parameters: {
+            query?: {
+                /** @description 집계 창(시간). */
+                window_hours?: number;
+            };
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsOutboundCallsData_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_call_detail_v1_ops_calls__call_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCallRecord_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     ops_capabilities_v1_ops_capabilities_get: {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -24063,7 +24515,7 @@ export interface operations {
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -24108,7 +24560,7 @@ export interface operations {
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -24363,7 +24815,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -24506,7 +24958,7 @@ export interface operations {
                 operation_key?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -24683,7 +25135,7 @@ export interface operations {
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -24726,7 +25178,7 @@ export interface operations {
                 limit?: number;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -24814,7 +25266,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -24983,7 +25435,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -25027,7 +25479,7 @@ export interface operations {
                 max_events?: string;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -25073,11 +25525,76 @@ export interface operations {
             };
         };
     };
+    get_ops_logs_v1_ops_logs_get: {
+        parameters: {
+            query?: {
+                /** @description 로그 원천. */
+                source?: "system" | "request" | "audit" | "run";
+                /** @description 이 수준 이상만. */
+                min_level?: ("DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL") | null;
+                /** @description message·event·logger 부분 문자열(대소문자 무시). */
+                q?: string | null;
+                /** @description 이 요청 ID의 기록만(서버 쪽 등호 필터). */
+                request_id?: string | null;
+                /** @description 이 Dagster run의 기록만. */
+                run_id?: string | null;
+                page_size?: number;
+                cursor?: string | null;
+                /** @description 전체 건수를 함께 센다(느릴 수 있다). */
+                include_total?: boolean;
+            };
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsLogList_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description ``source=run``은 Dagster 브리지가 run 이벤트를 노출한 뒤 연다. */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     get_ops_metrics_v1_ops_metrics_get: {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -25120,7 +25637,7 @@ export interface operations {
                 limit?: number;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -25183,7 +25700,7 @@ export interface operations {
                 after?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -25271,7 +25788,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -25339,7 +25856,7 @@ export interface operations {
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -25412,7 +25929,7 @@ export interface operations {
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -25471,7 +25988,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -25686,7 +26203,7 @@ export interface operations {
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path: {
@@ -25759,7 +26276,7 @@ export interface operations {
                 run_limit?: number;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -25818,7 +26335,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -26133,7 +26650,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -26485,7 +27002,7 @@ export interface operations {
                 include_automatic?: boolean;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -26528,11 +27045,12 @@ export interface operations {
                 level?: ("debug" | "info" | "warning" | "error" | "critical") | null;
                 source?: string | null;
                 q?: string | null;
+                request_id?: string | null;
                 page_size?: number;
                 cursor?: string | null;
             };
             header?: {
-                /** @description service principal을 사용할 때 GET은 `ops:read`, exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
                 "X-Kor-Travel-Map-Ops-Scope"?: string | null;
             };
             path?: never;
@@ -26547,6 +27065,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemLogsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_ops_timeline_v1_ops_timeline__request_id__get: {
+        parameters: {
+            query?: {
+                /** @description true면 이 앱의 기록만(다른 앱을 부르지 않는다 — 앱 간 병합의 깊이 1). */
+                local_only?: boolean;
+            };
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_TimelineData_"];
                 };
             };
             /** @description Validation Error */
