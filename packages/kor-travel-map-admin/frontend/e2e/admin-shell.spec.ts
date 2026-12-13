@@ -337,7 +337,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     }) => {
       await page.setViewportSize(viewport);
       await page.goto("/ops/logs");
-      for (const label of ["system log search", "system log level"]) {
+      for (const label of ["검색", "최소 수준"]) {
         const field = page.getByLabel(label, { exact: true });
         await expect(field).toBeVisible();
         const rest = await focusStyle(field);

@@ -38,6 +38,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.context import request_id_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
+from kortravelcommon.ops.events import read_live_cursor, read_watermark
 from kortravelcommon.ops.models import (
     Instant,
     OpsCallRecord,
@@ -69,6 +70,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api.auth import OpsOperatorContext, require_ops_scope
 from kortravelmap.api.db import get_session
+from kortravelmap.api.ops_bridge import MAP_LEDGER
 from kortravelmap.api.ops_telemetry import (
     OPS_CURSOR_DERIVATION_LABEL,
     OPS_CURSOR_DERIVED_KID,
@@ -247,6 +249,8 @@ def _ops_meta(
     *,
     page: OpsPageMeta | None = None,
     sources: list[OpsSourceStatus] | None = None,
+    live_cursor: str | None = None,
+    ledger_id: str | None = None,
 ) -> OpsMeta:
     return OpsMeta(
         request_id=response_request_id(request),
@@ -254,6 +258,8 @@ def _ops_meta(
         generated_at=datetime.now(UTC),
         page=page,
         sources=sources,
+        live_cursor=live_cursor,
+        ledger_id=ledger_id,
     )
 
 
@@ -331,6 +337,12 @@ async def get_ops_logs(
     fingerprint = query_fingerprint("at_desc", filters)
     kind = "ops.logs"
     after = _decode_keyset(request, cursor, kind=kind, fingerprint=fingerprint)
+    live_cursor = ledger_id = None
+    if source == "system" and cursor is None:
+        # 로그와 cursor를 같은 snapshot에서 읽는다. 이후의 새 로그는 원장이 전달한다.
+        conn = await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        _purged, ledger_id = await read_watermark(conn, MAP_LEDGER.schema)
+        live_cursor = await read_live_cursor(conn, MAP_LEDGER.schema)
     rows, has_more = await list_ops_logs(
         session,
         source=source,
@@ -366,6 +378,8 @@ async def get_ops_logs(
             request,
             started,
             page=OpsPageMeta(page_size=page_size, next_cursor=next_cursor, total=total),
+            live_cursor=live_cursor,
+            ledger_id=ledger_id,
         ),
     )
 

@@ -20,7 +20,7 @@ function waitForGet(page: Page, path: string): Promise<Response> {
 
 async function expectPanel(page: Page, emptyText: string) {
   await expect(
-    page.getByRole("columnheader", { name: "생성" }).or(
+    page.getByRole("columnheader", { name: "시각" }).or(
       page.getByText(emptyText),
     ).first(),
   ).toBeVisible({ timeout: TIMEOUT });
@@ -34,17 +34,17 @@ test.describe("운영 로그 live canonical surface", () => {
     await page.goto("/ops/logs");
 
     expect((await systemResponse).ok()).toBeTruthy();
-    expect((await apiResponse).ok()).toBeTruthy();
     await expect(
       page.getByRole("heading", { level: 1, name: "운영 로그" }),
     ).toBeVisible({ timeout: TIMEOUT });
-    await expect(page.getByRole("tab", { name: "System logs" })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "API call logs" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "시스템", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "API 호출", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Job events" })).toHaveCount(0);
-    await expectPanel(page, "system log가 없습니다.");
+    await expectPanel(page, "조건에 맞는 로그가 없습니다.");
 
-    await page.getByRole("tab", { name: "API call logs" }).click();
-    await expectPanel(page, "API call log가 없습니다.");
+    await page.getByRole("tab", { name: "API 호출", exact: true }).click();
+    expect((await apiResponse).ok()).toBeTruthy();
+    await expectPanel(page, "기록된 인바운드 요청이 없습니다.");
   });
 
   test("필터와 페이지 크기를 GET-only 상태로 조작한다", async ({ page }) => {
@@ -52,19 +52,19 @@ test.describe("운영 로그 live canonical surface", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "운영 로그" }),
     ).toBeVisible({ timeout: TIMEOUT });
-    await expect(page.getByRole("tab", { name: "API call logs" })).toHaveAttribute(
+    await expect(page.getByRole("tab", { name: "API 호출", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );
 
-    await page.getByLabel("log page size").selectOption("25");
-    await expect(page.getByLabel("log page size")).toHaveValue("25");
+    await page.getByLabel("쪽 크기").selectOption("20");
+    await expect(page.getByLabel("쪽 크기")).toHaveValue("20");
     await page.getByLabel("api log method").fill("GET");
     await expect(page.getByLabel("api log method")).toHaveValue("GET");
 
-    await page.getByRole("tab", { name: "System logs" }).click();
-    await page.getByLabel("system log level").selectOption("error");
-    await expect(page.getByLabel("system log level")).toHaveValue("error");
-    await expectPanel(page, "system log가 없습니다.");
+    await page.getByRole("tab", { name: "로그", exact: true }).click();
+    await page.getByLabel("최소 수준").selectOption("ERROR");
+    await expect(page.getByLabel("최소 수준")).toHaveValue("ERROR");
+    await expectPanel(page, "조건에 맞는 로그가 없습니다.");
   });
 });
