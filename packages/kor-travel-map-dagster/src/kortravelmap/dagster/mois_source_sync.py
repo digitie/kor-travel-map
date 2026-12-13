@@ -775,7 +775,7 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
         # 않는다. Phase A가 전국 LOCALDATA 파일을 slug마다 받으므로 여기서 직접
         # 열지 않으면 `note_upstream_request()`가 전부 no-op이다(3차 적대 리뷰).
         with (
-            bind_call_context(run_id=context.run_id, step_key=context.op.name),
+            bind_call_context(run_id=context.run_id, step_key=context.op_def.name),
             counting_upstream_requests(),
         ):
             try:
