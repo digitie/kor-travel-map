@@ -303,13 +303,13 @@ def test_enforcement_is_identity_not_name_based() -> None:
 
 
 @pytest.mark.unit
-def test_ops_live_websocket_is_operator_with_reused_ticket_auth() -> None:
+def test_ops_live_websocket_is_operator_with_common_hub_ticket_auth() -> None:
     matrix = build_route_policy_matrix(_representative_app())
     row = next(row for row in matrix if row.is_websocket)
-    # #725 HMAC ticket 인증을 재사용한다 — 중복 인증 구현 금지 (ADR-066 결정 4).
+    # common ops.live hub가 accept 전에 Origin·ticket을 검증한다(ADR-022) — 중복 인증 금지.
     assert row.path == "/v1/ops/live"
     assert row.policy is RoutePolicy.OPERATOR
-    assert row.observed_enforcement == ("authenticate_ops_live_websocket",)
+    assert row.observed_enforcement == ("kortravelcommon_ops_live_ticket",)
     # WebSocket은 이 1개뿐이어야 한다 — 새 WS는 registry 분류를 강제받는다.
     assert [row.path for row in matrix if row.is_websocket] == ["/v1/ops/live"]
 

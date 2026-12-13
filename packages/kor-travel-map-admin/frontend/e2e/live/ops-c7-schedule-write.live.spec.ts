@@ -1248,7 +1248,7 @@ async function submitUiCommand(
     async () => {
       await waitForScheduleControlsSettled(page, `pre-${command}`);
       const row = page.getByTestId(`pipeline-schedule-row-${SAFE_SCHEDULE}`);
-      await row.getByLabel("명령 사유 (선택)").fill(reason);
+      await row.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill(reason);
       await robustClick(
         row.getByRole("button", {
           name: `${SAFE_SCHEDULE} 스케줄 ${command === "start" ? "시작" : "중지"}`,

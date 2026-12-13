@@ -333,6 +333,7 @@ compacted AS (
 hits AS (
     SELECT
         compacted.*,
+        0 AS base_search_group,
         0 AS search_group{region_hit_columns}
     FROM compacted
 ),"""

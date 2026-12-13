@@ -550,12 +550,16 @@ async def test_real_provider_flat_gateway_errors_drive_the_stop_rules(
     monkeypatch.setattr(
         visitkorea,
         "KrTourApiClient",
-        lambda service_key: real_client(service_key, session=session, max_rps=1000.0),
+        lambda service_key, http_transport=None: real_client(
+            service_key, session=session, max_rps=1000.0, http_transport=http_transport
+        ),
     )
     monkeypatch.setattr(
         visitkorea,
         "TourApiHubClient",
-        lambda service_key: real_hub(service_key, session=session, max_rps=1000.0),
+        lambda service_key, http_transport=None: real_hub(
+            service_key, session=session, max_rps=1000.0, http_transport=http_transport
+        ),
     )
     ids = [str(n) for n in range(25)]
     sent: list[str] = []

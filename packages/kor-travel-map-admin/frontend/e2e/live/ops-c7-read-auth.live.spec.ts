@@ -11,11 +11,6 @@ import {
 } from "@playwright/test";
 
 import {
-  OPS_LIVE_EXPIRED_CLOSE_CODE,
-  OPS_LIVE_TICKET_TTL_SECONDS,
-  OPS_LIVE_UNAUTHORIZED_CLOSE_CODE,
-} from "../../src/lib/ops-live-contract";
-import {
   bootstrapC7SameOriginPage,
   buildPoiTargetBody,
   createCleanupState,
@@ -27,9 +22,10 @@ import {
 } from "./_ops-c7-admin-api";
 import {
   EXPECTED_DATASETS_APP_TOPICS,
+  OPS_LIVE_EXPIRED_CLOSE_CODE,
+  OPS_LIVE_UNAUTHORIZED_CLOSE_CODE,
   assertC7ReadAuthLiveEnvironment,
   exerciseExpiredTicketRecoveryThroughDatasetsHook,
-  exerciseHealthyLeaseRotationThroughDatasetsHook,
   gotoDatasetsAndTraceOpsLiveUrl,
   installAppSocketObserver,
   observedAppSockets,
@@ -53,11 +49,10 @@ const REFRESH_ATTEMPTS = 2;
 const REJECTION_TEST_TIMEOUT_MS = 90_000;
 // 이 파일에서 명시 예산이 없던 마지막 테스트다. 명시 `READY`(20s) 대기만 6개라
 // 합이 이미 120s이고, 그 위에 bootstrap·navigation·mutation 2회·cleanup이 얹힌다.
-// 구조 지연도 있다 — ops-live poll 간격이 2s라 mutation commit 뒤 projection update가
-// 그만큼 늦고, 이어지는 grid refetch가 ~1.4s다.
+// 구조 지연도 있다 — 원장 tailer 주기가 1s라 mutation commit 뒤 event가 그만큼 늦고,
+// 이어지는 grid refetch가 ~1.4s다.
 const PROJECTION_TEST_TIMEOUT_MS = 240_000;
 const TTL_TEST_TIMEOUT_MS = 150_000;
-const NATURAL_ROTATION_TEST_TIMEOUT_MS = 180_000;
 const IMMEDIATE_ROTATION_MAX_MS = 2_000;
 const LOGOUT_SETTLE_MS = 31_000;
 const LOGOUT_TEST_TIMEOUT_MS = 75_000;
@@ -98,10 +93,10 @@ type PipelineOverview = {
   running: number;
 };
 
+/** 원장 `x.map.dataset_projection` event 관측. 기준선은 그 시점까지 본 마지막 seq(없으면 0). */
 type DatasetProjectionEvidence = {
-  revision: number;
-  sentAtMs: number;
-  sequence: number;
+  seq: bigint;
+  tsMs: number;
   socketIndex: number;
 };
 
@@ -268,34 +263,6 @@ test.describe("C7 datasets read + ops live auth (actual browser, live)", () => {
     });
     expect(probe.fresh.closeCode).toBeNull();
     assertExactAppSocketWireContract(probe.fresh);
-    const helloIndex = probe.fresh.serverFrames.findIndex(
-      (frame) => frame.type === "hello",
-    );
-    const subscribedIndex = probe.fresh.serverFrames.findIndex(
-      (frame) => frame.type === "subscribed",
-    );
-    const datasetProjectionIndex = probe.fresh.serverFrames.findIndex(
-      (frame) =>
-        frame.topic === "dataset_projection" &&
-        (frame.type === "snapshot" || frame.type === "update"),
-    );
-    expect(helloIndex).toBeGreaterThanOrEqual(0);
-    expect(subscribedIndex).toBeGreaterThan(helloIndex);
-    expect(datasetProjectionIndex).toBeGreaterThan(subscribedIndex);
-    expect(probe.fresh.serverFrames[helloIndex]?.sequence).toBe(1);
-    expect(probe.fresh.serverFrames[helloIndex]?.topics).toEqual([]);
-    expect(probe.fresh.serverFrames[subscribedIndex]?.sequence).toBe(2);
-    expect(probe.fresh.serverFrames[subscribedIndex]?.topics).toEqual([
-      ...EXPECTED_DATASETS_APP_TOPICS,
-    ]);
-
-    const datasetProjection = probe.fresh.serverFrames[datasetProjectionIndex];
-    expect(datasetProjection?.version).toBe(1);
-    expect(datasetProjection?.topic).toBe("dataset_projection");
-    expect(["snapshot", "update"]).toContain(datasetProjection?.type);
-    expect(typeof datasetProjection?.revision).toBe("string");
-    expect(datasetProjection?.revision?.trim().length).toBeGreaterThan(0);
-    expect(datasetProjection?.data).toEqual({ live_revision: expect.any(Number) });
 
     await expect(
       page.getByRole("heading", { level: 1, name: "수집 파이프라인 - 데이터셋", exact: true }),
@@ -306,32 +273,8 @@ test.describe("C7 datasets read + ops live auth (actual browser, live)", () => {
     );
   });
 
-  test("healthy app socket은 data 뒤 자연 4408에서 backoff 없이 fresh lease로 rotation한다", async ({
-    page,
-  }) => {
-    test.setTimeout(NATURAL_ROTATION_TEST_TIMEOUT_MS);
-    const probe = await exerciseHealthyLeaseRotationThroughDatasetsHook(page);
-
-    expect(probe.bffTicketRequests).toBe(2);
-    expect(probe.first.closeCode).toBe(OPS_LIVE_EXPIRED_CLOSE_CODE);
-    expect(probe.first.closedAt).not.toBeNull();
-    assertExactAppSocketWireContract(probe.first);
-    expect(probe.firstCloseToFreshTicketMs).toBeGreaterThanOrEqual(0);
-    expect(probe.firstCloseToFreshTicketMs).toBeLessThanOrEqual(
-      IMMEDIATE_ROTATION_MAX_MS,
-    );
-    expect(probe.firstCloseToFreshSocketMs).toBeGreaterThanOrEqual(0);
-    expect(probe.firstCloseToFreshSocketMs).toBeLessThanOrEqual(
-      IMMEDIATE_ROTATION_MAX_MS,
-    );
-
-    expect(probe.fresh.closeCode).toBeNull();
-    assertExactAppSocketWireContract(probe.fresh);
-    await expect(page.getByTestId("datasets-live-mode")).toHaveText(
-      "실시간 갱신",
-      READY,
-    );
-  });
+  // 연결 lease는 15분이다(common 설계 §5.2) — 자연 lease rotation(`bye{reauth}` → 4000 → 새 ticket)은
+  // live 시험 예산 안에 관측할 수 없어 common 클라이언트·hub 단위 시험이 맡는다(종전 60초 ticket lease 시험 퇴역).
 
   test("외부 dataset_projection mutation은 열린 datasets 화면을 navigation/refresh 없이 갱신하고 복원한다", async ({
     page,
@@ -450,9 +393,7 @@ test.describe("C7 datasets read + ops live auth (actual browser, live)", () => {
         if (createEvidence === null) {
           throw new Error("dataset_projection create ordering evidence 소실");
         }
-        expect(createEvidence.revision).toBeGreaterThan(
-          createBaseline.revision,
-        );
+        expect(createEvidence.seq > createBaseline.seq).toBe(true);
         await expect
           .poll(
             () =>
@@ -525,9 +466,7 @@ test.describe("C7 datasets read + ops live auth (actual browser, live)", () => {
         if (deleteEvidence === null) {
           throw new Error("dataset_projection delete ordering evidence 소실");
         }
-        expect(deleteEvidence.revision).toBeGreaterThan(
-          deleteBaseline.revision,
-        );
+        expect(deleteEvidence.seq > deleteBaseline.seq).toBe(true);
         await expect
           .poll(
             () =>
@@ -625,7 +564,7 @@ async function exerciseActualUiLogout(page: Page): Promise<ActualUiLogoutProbe> 
     } catch {
       return;
     }
-    if (request.method() === "POST" && pathname === "/api/auth/live-ticket") {
+    if (request.method() === "POST" && pathname === "/api/ops/live-ticket") {
       ticketRequests += 1;
     }
   };
@@ -1094,71 +1033,49 @@ async function expectKpiValue(
 function assertStrictServerEnvelope(
   frames: readonly ObservedAppServerFrame[],
 ): void {
-  expect(frames.length).toBeGreaterThanOrEqual(3);
-  let previousSequence = 0;
+  expect(frames.length).toBeGreaterThanOrEqual(2);
   for (const frame of frames) {
     expect(frame.payloadKind).toBe("string-json-record");
-    expect(frame.version).toBe(1);
-    expect(Number.isSafeInteger(frame.sequence)).toBe(true);
-    expect(frame.sequence).toBeGreaterThan(previousSequence);
-    expect(typeof frame.sentAt).toBe("string");
-    expect(Number.isNaN(Date.parse(frame.sentAt ?? ""))).toBe(false);
     if (frame.type === "hello") {
       expect(frame.rawKeys).toEqual([
-        "actor",
-        "poll_interval_ms",
-        "sent_at",
-        "sequence",
-        "ticket_expires_at",
-        "topics",
+        "conn_id",
+        "hb_interval_ms",
+        "lease_expires_at",
+        "ledger_id",
+        "max_frame_bytes",
+        "replay",
+        "server_time",
+        "topics_allowed",
         "type",
-        "version",
       ]);
-      expect(frame.actor).toBe(process.env.E2E_ADMIN_USERNAME ?? "admin");
-      expect(frame.pollIntervalMs).toBe(2_000);
-      expect(frame.topics).toEqual([]);
-      expect(typeof frame.ticketExpiresAt).toBe("string");
-      const sentAt = Date.parse(frame.sentAt ?? "");
-      const ticketExpiresAt = Date.parse(frame.ticketExpiresAt ?? "");
-      expect(Number.isNaN(ticketExpiresAt)).toBe(false);
-      expect(ticketExpiresAt).toBeGreaterThan(sentAt);
-      expect(ticketExpiresAt - sentAt).toBeLessThanOrEqual(
-        OPS_LIVE_TICKET_TTL_SECONDS * 1_000,
-      );
+      expect(frame.ledgerId).toMatch(/^[0-9a-f-]{36}$/);
+      for (const topic of EXPECTED_DATASETS_APP_TOPICS) {
+        expect(frame.topicsAllowed).toContain(topic);
+      }
     } else if (frame.type === "subscribed") {
-      expect(frame.rawKeys).toEqual([
-        "sent_at",
-        "sequence",
-        "topics",
-        "type",
-        "version",
-      ]);
-      expect(frame.topics).toEqual([...EXPECTED_DATASETS_APP_TOPICS]);
-    } else if (frame.type === "snapshot" || frame.type === "update") {
+      expect(frame.rawKeys).toEqual(["id", "subs", "type"]);
+    } else if (frame.type === "event") {
       expect(frame.rawKeys).toEqual([
         "data",
-        "revision",
-        "sent_at",
-        "sequence",
+        "data_ref",
+        "key",
+        "kind",
+        "seq",
+        "sub_ids",
         "topic",
+        "ts",
         "type",
-        "version",
+        "v",
       ]);
+      expect(frame.version).toBe(1);
       expect([...EXPECTED_DATASETS_APP_TOPICS]).toContain(frame.topic);
-      expect(frame.data).not.toBeNull();
-    } else if (frame.type === "heartbeat") {
-      expect(frame.rawKeys).toEqual([
-        "sent_at",
-        "sequence",
-        "topics",
-        "type",
-        "version",
-      ]);
-      expect(frame.topics).toEqual([...EXPECTED_DATASETS_APP_TOPICS]);
+      expect(frame.seq).toMatch(/^[0-9]+$/);
+      expect(Number.isNaN(Date.parse(frame.ts ?? ""))).toBe(false);
+    } else if (frame.type === "hb") {
+      expect(frame.rawKeys).toEqual(["delivered_through", "server_time", "type"]);
     } else {
       throw new Error("actual app socket에 예상하지 않은 server frame type이 있습니다");
     }
-    previousSequence = frame.sequence ?? previousSequence;
   }
 }
 
@@ -1166,14 +1083,17 @@ function assertExactAppSocketWireContract(
   observation: AppSocketObservation,
 ): void {
   expect(observation.dataFrames).toBe(observation.serverFrames.length);
-  expect(observation.sentCommands).toEqual([
-    {
-      payloadKind: "string-json-record",
-      rawKeys: ["topics", "type"],
-      topics: [...EXPECTED_DATASETS_APP_TOPICS],
-      type: "replace",
-    },
-  ]);
+  const subscribes = observation.sentCommands.filter((command) => command.type === "subscribe");
+  expect(subscribes.length).toBeGreaterThanOrEqual(1);
+  for (const command of subscribes) {
+    expect(command.payloadKind).toBe("string-json-record");
+    expect(command.rawKeys).toEqual(["id", "subs", "type"]);
+    // 원장 구독은 반드시 since(capabilities live_cursor 또는 delivered_through)를 싣는다.
+    expect(command.sinceAllDecimal).toBe(true);
+  }
+  expect(
+    [...new Set(subscribes.flatMap((command) => command.topics ?? []))].sort(),
+  ).toEqual([...EXPECTED_DATASETS_APP_TOPICS]);
   assertStrictServerEnvelope(observation.serverFrames);
   const helloIndex = observation.serverFrames.findIndex(
     (frame) => frame.type === "hello",
@@ -1181,55 +1101,43 @@ function assertExactAppSocketWireContract(
   const subscribedIndex = observation.serverFrames.findIndex(
     (frame) => frame.type === "subscribed",
   );
-  const datasetProjectionIndex = observation.serverFrames.findIndex(
-    (frame) =>
-      frame.topic === "dataset_projection" &&
-      (frame.type === "snapshot" || frame.type === "update"),
-  );
   expect(
     observation.serverFrames.filter((frame) => frame.type === "hello"),
   ).toHaveLength(1);
-  expect(
-    observation.serverFrames.filter((frame) => frame.type === "subscribed"),
-  ).toHaveLength(1);
   expect(helloIndex).toBe(0);
   expect(subscribedIndex).toBeGreaterThan(helloIndex);
-  expect(datasetProjectionIndex).toBeGreaterThan(subscribedIndex);
 }
 
+function datasetProjectionEvents(
+  observations: readonly AppSocketObservation[],
+): DatasetProjectionEvidence[] {
+  const events: DatasetProjectionEvidence[] = [];
+  for (const [socketIndex, observation] of observations.entries()) {
+    for (const frame of observation.serverFrames) {
+      if (frame.type !== "event" || frame.topic !== "x.map.dataset_projection") continue;
+      if (frame.seq === null || !/^[0-9]+$/.test(frame.seq) || frame.ts === null) {
+        throw new Error("dataset_projection event 계약 위반");
+      }
+      const tsMs = Date.parse(frame.ts);
+      if (Number.isNaN(tsMs)) throw new Error("dataset_projection event ts 계약 위반");
+      events.push({ seq: BigInt(frame.seq), tsMs, socketIndex });
+    }
+  }
+  return events;
+}
+
+/** 지금까지 본 마지막 dataset_projection event(없으면 seq 0 기준선). */
 function latestDatasetProjectionEvidence(
   observations: readonly AppSocketObservation[],
 ): DatasetProjectionEvidence | null {
-  let latest: DatasetProjectionEvidence | null = null;
-  for (const [socketIndex, observation] of observations.entries()) {
-    for (const frame of observation.serverFrames) {
-      if (
-        frame.topic !== "dataset_projection" ||
-        (frame.type !== "snapshot" && frame.type !== "update")
-      ) {
-        continue;
-      }
-      const revision = frame.data?.live_revision;
-      if (typeof revision !== "number" || !Number.isSafeInteger(revision)) {
-        throw new Error("dataset_projection live_revision 계약 위반");
-      }
-      if (
-        frame.sequence === null ||
-        !Number.isSafeInteger(frame.sequence) ||
-        frame.sentAt === null ||
-        Number.isNaN(Date.parse(frame.sentAt))
-      ) {
-        throw new Error("dataset_projection ordering 계약 위반");
-      }
-      latest = {
-        revision,
-        sentAtMs: Date.parse(frame.sentAt),
-        sequence: frame.sequence,
-        socketIndex,
-      };
+  if (observations.length === 0) return null;
+  return (
+    datasetProjectionEvents(observations).at(-1) ?? {
+      seq: 0n,
+      tsMs: 0,
+      socketIndex: observations.length - 1,
     }
-  }
-  return latest;
+  );
 }
 
 function targetRevisionAtMs(updatedAt: string): number {
@@ -1245,38 +1153,11 @@ function datasetProjectionEvidenceAfter(
   baseline: DatasetProjectionEvidence,
   targetRevisionAtMs: number,
 ): DatasetProjectionEvidence | null {
-  for (const [socketIndex, observation] of observations.entries()) {
-    if (socketIndex < baseline.socketIndex) continue;
-    for (const frame of observation.serverFrames) {
-      if (
-        frame.topic !== "dataset_projection" ||
-        (frame.type !== "snapshot" && frame.type !== "update") ||
-        frame.sequence === null ||
-        frame.sentAt === null
-      ) {
-        continue;
-      }
-      const revision = frame.data?.live_revision;
-      const sentAtMs = Date.parse(frame.sentAt);
-      const orderedAfterBaseline =
-        socketIndex > baseline.socketIndex ||
-        frame.sequence > baseline.sequence;
-      if (
-        typeof revision === "number" &&
-        Number.isSafeInteger(revision) &&
-        orderedAfterBaseline &&
-        revision > baseline.revision &&
-        !Number.isNaN(sentAtMs) &&
-        sentAtMs >= targetRevisionAtMs
-      ) {
-        return {
-          revision,
-          sentAtMs,
-          sequence: frame.sequence,
-          socketIndex,
-        };
-      }
-    }
+  for (const event of datasetProjectionEvents(observations)) {
+    const orderedAfterBaseline =
+      event.socketIndex > baseline.socketIndex ||
+      (event.socketIndex === baseline.socketIndex && event.seq > baseline.seq);
+    if (orderedAfterBaseline && event.tsMs >= targetRevisionAtMs) return event;
   }
   return null;
 }
@@ -1289,7 +1170,7 @@ function gridResponsesAfterEvidence(
   return responses.filter(
     (item) =>
       item.observedAtMs >= targetRevisionAtMs &&
-      item.startedAtMs >= evidence.sentAtMs,
+      item.startedAtMs >= evidence.tsMs,
   );
 }
 

@@ -1,0 +1,140 @@
+{
+  "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+  "writers": 4,
+  "rounds": 5,
+  "control_no_event_commit": {
+    "n": 2000,
+    "p50_ms": 5.578,
+    "p99_ms": 18.723,
+    "max_ms": 80.69,
+    "mean_ms": 5.861
+  },
+  "event_commit": {
+    "commit": {
+      "n": 2000,
+      "p50_ms": 6.482,
+      "p99_ms": 12.641,
+      "max_ms": 92.56,
+      "mean_ms": 6.92
+    },
+    "wait": {
+      "n": 2000,
+      "p50_ms": 3.593,
+      "p99_ms": 8.518,
+      "max_ms": 89.208,
+      "mean_ms": 3.924
+    },
+    "hold": {
+      "n": 2000,
+      "p50_ms": 3.497,
+      "p99_ms": 6.0,
+      "max_ms": 43.215,
+      "mean_ms": 3.754
+    }
+  },
+  "wal_per_event_commit": {
+    "fsyncs": 0.86,
+    "fsync_ms": 2.3609
+  },
+  "long_load": [
+    {
+      "isolation": "repeatable_read",
+      "trigger_statements": 5000,
+      "statement_phase_s": 3.97,
+      "pending_rows_before_commit": 1,
+      "writers_during_open": {
+        "commit": {
+          "n": 400,
+          "p50_ms": 5.931,
+          "p99_ms": 13.564,
+          "max_ms": 21.464,
+          "mean_ms": 6.375
+        },
+        "wait": {
+          "n": 400,
+          "p50_ms": 3.042,
+          "p99_ms": 8.343,
+          "max_ms": 17.679,
+          "mean_ms": 3.274
+        },
+        "hold": {
+          "n": 400,
+          "p50_ms": 3.772,
+          "p99_ms": 7.992,
+          "max_ms": 13.564,
+          "mean_ms": 4.095
+        }
+      },
+      "long_commit_ms": 6.877,
+      "long_wait_ms": 2.421,
+      "long_hold_ms": 5.215
+    },
+    {
+      "isolation": "read_committed",
+      "trigger_statements": 5000,
+      "statement_phase_s": 4.06,
+      "pending_rows_before_commit": 1,
+      "writers_during_open": {
+        "commit": {
+          "n": 400,
+          "p50_ms": 6.793,
+          "p99_ms": 10.579,
+          "max_ms": 25.498,
+          "mean_ms": 6.865
+        },
+        "wait": {
+          "n": 400,
+          "p50_ms": 3.493,
+          "p99_ms": 7.184,
+          "max_ms": 21.714,
+          "mean_ms": 3.624
+        },
+        "hold": {
+          "n": 400,
+          "p50_ms": 4.13,
+          "p99_ms": 6.167,
+          "max_ms": 8.117,
+          "mean_ms": 4.183
+        }
+      },
+      "long_commit_ms": 6.616,
+      "long_wait_ms": 2.536,
+      "long_hold_ms": 4.884
+    }
+  ],
+  "catch_up": [
+    {
+      "isolation": "read_committed",
+      "events": 500,
+      "pre_committed_conflicts": 0,
+      "ledger_rows_for_tag": 500,
+      "subxacts_at_insert": 0,
+      "subxact_overflowed": false,
+      "commit_ms": 70.722,
+      "wait_ms": 2.938,
+      "hold_ms": 68.796
+    },
+    {
+      "isolation": "repeatable_read",
+      "events": 500,
+      "pre_committed_conflicts": 0,
+      "ledger_rows_for_tag": 500,
+      "subxacts_at_insert": 1,
+      "subxact_overflowed": false,
+      "commit_ms": 43.261,
+      "wait_ms": 3.331,
+      "hold_ms": 40.802
+    },
+    {
+      "isolation": "repeatable_read",
+      "events": 500,
+      "pre_committed_conflicts": 5,
+      "ledger_rows_for_tag": 500,
+      "subxacts_at_insert": 64,
+      "subxact_overflowed": true,
+      "commit_ms": 82.434,
+      "wait_ms": 7.576,
+      "hold_ms": 75.774
+    }
+  ]
+}

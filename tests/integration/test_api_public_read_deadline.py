@@ -56,7 +56,7 @@ def _app(**overrides: Any) -> FastAPI:
         "admin_routes_enabled": False,
         "debug_routes_enabled": False,
         "ops_routes_enabled": False,
-        "api_call_log_enabled": False,
+        "ops_telemetry_enabled": False,
         "prometheus_metrics_enabled": False,
         "public_api_key_required": False,
         "vworld_api_key": None,

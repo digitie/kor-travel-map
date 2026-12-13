@@ -40,12 +40,8 @@ pytestmark = pytest.mark.integration
 
 
 async def _revision(session: AsyncSession) -> int:
-    value = await session.scalar(
-        text(
-            "SELECT revision FROM ops.ops_live_topic_revisions "
-            "WHERE topic = 'dataset_projection'"
-        )
-    )
+    """원장 high-water(475). 실패한 조건부 삭제는 이벤트를 내지 않아야 한다(쓰기가 없다)."""
+    value = await session.scalar(text("SELECT COALESCE(max(seq), 0) FROM ops.ops_event"))
     assert value is not None
     return int(value)
 

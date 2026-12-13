@@ -143,12 +143,12 @@ async def collector_client(scalar_engines, scalar_container, request):
 @pytest.mark.parametrize(
     "drift_before_seal", [False, True], ids=["legacy-seal", "legacy-seal-drift"]
 )
-async def test_real_heritage_asset_tracking_and_serializable_seal(
+async def test_real_heritage_asset_tracking_and_read_committed_seal(
     collector_client,
     monkeypatch,
     drift_before_seal,
 ):
-    """load commit→sync commit→별도 SERIALIZABLE seal. 후속 실패가 앞 commit을 지우지 않는다."""
+    """load commit→sync commit→별도 READ COMMITTED seal. 후속 실패가 앞 commit을 지우지 않는다."""
     sdk = pytest.importorskip("krheritage", reason="pinned public SDK required")
     admin, runtime, client = collector_client
     identity = uuid4().hex
@@ -190,6 +190,12 @@ async def test_real_heritage_asset_tracking_and_serializable_seal(
     sessions, sdk_clients = [], []
     original_sdk = sdk.HeritageClient
 
+    summary_fields = (
+        "<ccbaMnm2>Heritage</ccbaMnm2><ccmaName>문화유산</ccmaName>"
+        "<ccbaCtcdNm>서울특별시</ccbaCtcdNm><ccsiName>종로구</ccsiName>"
+        "<ccbaAdmin>관리기관</ccbaAdmin>"
+    )
+
     async def handler(request):
         # 요청 전에 authoritative root/child가 실제 DB에 있어야 한다.
         tree = await _tree(admin, run_id)
@@ -202,7 +208,8 @@ async def test_real_heritage_asset_tracking_and_serializable_seal(
             requests.append("list")
             items = "".join(
                 f"<item><ccbaKdcd>11</ccbaKdcd><ccbaAsno>{key}</ccbaAsno>"
-                f"<ccbaCtcd>11</ccbaCtcd><ccbaMnm1>{name}</ccbaMnm1></item>"
+                f"<ccbaCtcd>11</ccbaCtcd><ccbaMnm1>{name}</ccbaMnm1>{summary_fields}"
+                "<longitude>127.0</longitude><latitude>37.5</latitude></item>"
                 for key, name in zip(keys, names, strict=True)
             )
             body = (
@@ -218,14 +225,17 @@ async def test_real_heritage_asset_tracking_and_serializable_seal(
             body = (
                 f"<result><ccbaKdcd>11</ccbaKdcd><ccbaAsno>{keys[index]}</ccbaAsno>"
                 "<ccbaCtcd>11</ccbaCtcd><longitude>127.0</longitude><latitude>37.5</latitude>"
-                f"<item><ccbaMnm1>{name}</ccbaMnm1><ccmaName>문화유산</ccmaName>"
+                f"<item><ccbaMnm1>{name}</ccbaMnm1>{summary_fields}"
+                "<ccbaQuan>1</ccbaQuan><ccbaAsdt>20260101</ccbaAsdt>"
+                "<imageUrl>https://example.org/heritage.jpg</imageUrl><content>설명</content>"
                 "<ccbaLcad>서울특별시 종로구</ccbaLcad></item></result>"
             )
         else:
             raise AssertionError("unplanned provider HTTP")
         return httpx.Response(200, content=body.encode())
 
-    def sdk_factory():
+    def sdk_factory(*, http_transport):
+        assert http_transport is None
         http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         sessions.append(http)
         real = original_sdk(session=http)
@@ -342,7 +352,7 @@ async def test_real_heritage_asset_tracking_and_serializable_seal(
             else ["capture", "sync", "finish"]
         )
         assert len(captures) == len(finish_isolation) == 1
-        assert finish_isolation[0]["isolation"] == "serializable"
+        assert finish_isolation[0]["isolation"] == "read committed"
         assert captures[0][0] != finish_isolation[0]["txid"]
         assert requests == (["list", "detail", "detail"] * (2 if drift_before_seal else 1))
         assert all(instance.closed for instance in sdk_clients)

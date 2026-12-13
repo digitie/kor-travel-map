@@ -536,18 +536,21 @@ async def _geocoders_for(
     if base_url is None:
         yield None, None
         return
-    import httpx
 
     from kortravelmap.geocoding import (
+        GEO_CALL_TARGET,
         KorTravelGeoRestClient,
         fetch_current_dataset,
         geo_http_timeout,
         kor_travel_geo_address_resolver,
         kor_travel_geo_reverse_geocoder,
     )
+    from kortravelmap.infra.outbound_http import outbound_async_client
 
     settings = KorTravelMapSettings()
-    async with httpx.AsyncClient(base_url=base_url, timeout=geo_http_timeout(settings)) as http:
+    async with outbound_async_client(
+        target=GEO_CALL_TARGET, base_url=base_url, timeout=geo_http_timeout(settings)
+    ) as http:
         client = KorTravelGeoRestClient(
             http,
             api_key=settings.kor_travel_geo_api_key,

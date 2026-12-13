@@ -120,7 +120,7 @@ async def committed_running_job(
             if cancellation_ids:
                 await session.execute(
                     text(
-                        "DELETE FROM ops.system_log "
+                        "DELETE FROM ops.ops_log "
                         "WHERE detail->>'cancellation_id'=ANY(CAST(:ids AS text[]))"
                     ),
                     {"ids": [str(value) for value in cancellation_ids]},
@@ -365,7 +365,7 @@ async def test_canonical_same_marker_terminal_reconciles_authoritative_state(
             )
             tracking_logs = await probe.scalar(
                 text(
-                    "SELECT count(*) FROM ops.system_log "
+                    "SELECT count(*) FROM ops.ops_log "
                     "WHERE event='feature_operation.tracking_invariant' "
                     "AND detail->>'cancellation_id'=:cancellation_id"
                 ),
@@ -606,7 +606,7 @@ async def test_reservation_is_single_cas_with_first_status_and_audit(
         assert refreshed.runs[0].termination_reserved_at is not None
         audit_count = await session.scalar(
             text(
-                "SELECT count(*) FROM ops.system_log "
+                "SELECT count(*) FROM ops.ops_log "
                 "WHERE event='pipeline.cancellation.run_termination_reserved' "
                 "AND detail->>'cancellation_id'=:cancellation_id"
             ),
@@ -1833,7 +1833,7 @@ async def test_different_roots_coordinate_independently(
             if cancellation_ids:
                 await cleanup.execute(
                     text(
-                        "DELETE FROM ops.system_log "
+                        "DELETE FROM ops.ops_log "
                         "WHERE detail->>'cancellation_id'=ANY(CAST(:ids AS text[]))"
                     ),
                     {"ids": [str(value) for value in cancellation_ids]},

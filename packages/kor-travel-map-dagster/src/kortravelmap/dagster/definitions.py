@@ -32,11 +32,11 @@ from .manual_provider_dedup import (
     MANUAL_PROVIDER_DEDUP_JOBS,
     MANUAL_PROVIDER_DEDUP_SCHEDULES,
 )
-from .mcst_failure_sensor import MCST_FAILURE_SENSORS
 from .mcst_features import MCST_FEATURE_ASSETS
 from .mois_chunked_load import mois_load_continuation_sensor
 from .mois_source_sync import MOIS_SOURCE_SYNC_JOBS, MOIS_SOURCE_SYNC_SCHEDULES
 from .offline_uploads import OFFLINE_UPLOAD_JOBS
+from .ops_telemetry import install_dagster_call_logging
 from .resources import (
     PROVIDER_RECORD_RESOURCE_DEFINITIONS,
     datagokr_file_data_dataset_key_resource,
@@ -200,6 +200,9 @@ def _settings_value_resource(key: str, attr: str) -> ResourceDefinition:
     return _resource
 
 
+# 공용 운영 콘솔 호출 로그(§9.4) — production profile에서만 ``ops.ops_call_log`` 싱크를 단다.
+install_dagster_call_logging()
+
 defs = Definitions(
     # 기본 executor는 재시도 대기(``RetryPolicy(delay=...)``)가 있는 job용이다 — 적재 asset·
     # maintenance·MOIS·파일 스캔. step마다 자식 프로세스를 띄우지만 재시도 대기 중에도 종료 요청을
@@ -247,7 +250,6 @@ defs = Definitions(
         *FEATURE_UPDATE_SENSORS,
         *FEATURE_OPERATION_TRACKING_SENSORS,
         *TRANSPORT_STATE_SENSORS,
-        *MCST_FAILURE_SENSORS,
         mois_load_continuation_sensor,
         kor_travel_geo_release_sensor,
     ],
