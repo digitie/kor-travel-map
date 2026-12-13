@@ -151,7 +151,7 @@ _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
 
 
 def upgrade() -> None:
-    """롯데호텔 서울 별칭을 덧붙이고 receipt head CHECK에 452를 더한다."""
+    """롯데호텔 통칭 별칭을 덧붙이고 receipt head CHECK에 478을 더한다."""
     bind = op.get_bind()
     settings = {
         str(name): str(value)
