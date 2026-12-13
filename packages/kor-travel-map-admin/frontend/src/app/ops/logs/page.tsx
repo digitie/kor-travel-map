@@ -1,3 +1,4 @@
+// Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 import type { Metadata } from "next";
 
 import { adminDocumentTitle } from "@/lib/admin-nav";

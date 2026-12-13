@@ -269,7 +269,7 @@ function OverviewStrip({
                 ))}
                 {sensors.map((sensor) => (
                   <span
-                    className="inline-flex items-center gap-1"
+                    className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 [overflow-wrap:anywhere]"
                     key={sensor.name}
                   >
                     {sensorDisplayName(sensor.name)}
