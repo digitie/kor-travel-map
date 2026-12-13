@@ -16,6 +16,7 @@ from kortravelmap.core.search_region import (
     SearchRegionEntry,
     build_region_token_index,
     search_keyword_category_codes,
+    search_query_category_intent,
     split_region_query,
 )
 
@@ -171,6 +172,43 @@ def test_keyword_category_codes(
 @pytest.mark.parametrize("keyword", ["닭갈비", "막창", "천진항", "역", "", "신라 호텔", "미분류"])
 def test_keyword_without_category(keyword: str) -> None:
     assert search_keyword_category_codes(keyword) == ()
+
+
+@pytest.mark.parametrize(
+    ("query", "compatible", "conflicting"),
+    [
+        # 2026-12-12 PinVi live E2E: 이름에 낱말을 품은 다른 업종이 그 업종보다 앞섰다.
+        (
+            "카페",
+            ("02020000", "02020100", "02000000", "00000000"),
+            ("01000000", "01040000", "01080000"),
+        ),
+        ("주차장", ("06010000", "06000000"), ("01000000", "01050200", "01080500")),
+        ("오토캠핑장", ("03060100", "03060000", "03000000"), ("01010400", "01000000", "03060200")),
+        ("오토 캠핑장", ("03060100",), ("01010400",)),
+        ("공원", ("01050200", "01050000", "01000000"), ("02010100", "06010000")),
+    ],
+)
+def test_query_category_intent_keeps_the_category_its_ancestors_and_unclassified(
+    query: str,
+    compatible: tuple[str, ...],
+    conflicting: tuple[str, ...],
+) -> None:
+    codes = search_query_category_intent(query)
+    assert list(codes) == sorted(set(codes))
+    for code in compatible:
+        assert code in codes, (query, code)
+    for code in conflicting:
+        assert code not in codes, (query, code)
+
+
+@pytest.mark.parametrize(
+    "query",
+    # 브랜드 + 분류 낱말·고유 이름·지역 검색은 분류 의도가 아니다(종전 순위 그대로).
+    ["롯데호텔", "하회마을", "서울역", "김포국제공항", "강릉 카페", "카페거리", "역", "", "닭갈비"],
+)
+def test_query_without_category_intent(query: str) -> None:
+    assert search_query_category_intent(query) == ()
 
 
 def test_region_search_carries_category_codes(index: dict[str, frozenset[str]]) -> None:
