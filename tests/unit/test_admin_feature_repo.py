@@ -790,6 +790,26 @@ async def test_list_admin_features_builds_params_and_next_cursor() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["all", "feature"])
+@pytest.mark.parametrize("q", ["공원", "공항", "aB", "A역", "공%", "공_"])
+async def test_admin_short_search_preserves_scope_and_patterns(
+    scope: repo.AdminFeatureSearchScope, q: str,
+) -> None:
+    session = _Session(_list_results([]))
+    await repo.list_admin_features(session, q=q, search_scope=scope)  # type: ignore[arg-type]
+    [main] = _list_calls(session)
+    sql = main["statement"]
+    assert main["params"]["q_like"] == f"%{q}%"
+    hangul = q in {"공원", "공항"}
+    op = "LIKE" if hangul else "ILIKE"
+    for column in ("f.name", "f.address::text", "qa.alias"):
+        assert f"{column} {op} CAST(:q_like AS text)" in sql
+    assert ("CAST(f.feature_id AS text) ILIKE" in sql) == (not hangul)
+    for column in ("qse.source_entity_id", "qhead.current_source_record_key"):
+        assert (f"{column} {op} CAST(:q_like AS text)" in sql) == (scope == "all")
+
+
+@pytest.mark.asyncio
 async def test_list_admin_features_falls_back_to_scan_over_candidate_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

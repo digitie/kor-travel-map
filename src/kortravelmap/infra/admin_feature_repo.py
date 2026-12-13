@@ -1298,7 +1298,7 @@ _ADMIN_FEATURES_Q_EXACT_UUID_CLAUSE: Final = (
 
 AdminFeatureSearchScope: TypeAlias = Literal["all", "feature"]
 #: 조각 검색이 바깥 질의에 붙는 방식 — 없음·훑기·후보 id 배열(아래 #1475 설명).
-AdminFeatureQueryPath: TypeAlias = Literal["none", "scan", "candidates"]
+AdminFeatureQueryPath: TypeAlias = Literal["none", "scan", "hangul_scan", "candidates"]
 
 # #1475 — 조각 검색은 **두 가지 계획 중 하나**로 간다. 둘은 같은 행 집합을 고르고(술어의
 # 뜻이 같다) 비용만 다르다. 그래서 어느 쪽을 고르든 결과는 같다.
@@ -1342,15 +1342,14 @@ _ADMIN_FEATURES_Q_PROBE_FACTOR: Final = 4
 _ADMIN_FEATURES_Q_TRGM_MIN_CHARS: Final = 3
 
 _ADMIN_FEATURES_Q_FEATURE_FIELDS: Final = """
-        CAST(f.feature_id AS text) ILIKE CAST(:q_like AS text)
-        OR EXISTS (
+        EXISTS (
             SELECT 1
             FROM feature.feature_aliases AS qa
             WHERE qa.feature_id = f.feature_id
-              AND qa.alias ILIKE CAST(:q_like AS text)
+              AND qa.alias {op} CAST(:q_like AS text)
         )
-        OR f.name ILIKE CAST(:q_like AS text)
-        OR f.address::text ILIKE CAST(:q_like AS text)
+        OR f.name {op} CAST(:q_like AS text)
+        OR f.address::text {op} CAST(:q_like AS text)
 """
 _ADMIN_FEATURES_Q_SOURCE_FIELDS: Final = """EXISTS (
             SELECT 1
@@ -1361,14 +1360,23 @@ _ADMIN_FEATURES_Q_SOURCE_FIELDS: Final = """EXISTS (
               ON qhead.source_entity_key = qse.source_entity_key
             WHERE qsl.feature_id = f.feature_id
               AND (
-                qse.source_entity_id ILIKE CAST(:q_like AS text)
-                OR qhead.current_source_record_key ILIKE CAST(:q_like AS text)
+                qse.source_entity_id {op} CAST(:q_like AS text)
+                OR qhead.current_source_record_key {op} CAST(:q_like AS text)
               )
         )"""
-_ADMIN_FEATURES_Q_SCAN_CLAUSE: Final = (
-    f"AND ({_ADMIN_FEATURES_Q_FEATURE_FIELDS} OR {_ADMIN_FEATURES_Q_SOURCE_FIELDS})"
-)
-_ADMIN_FEATURES_Q_FEATURE_SCAN_CLAUSE: Final = f"AND ({_ADMIN_FEATURES_Q_FEATURE_FIELDS})"
+
+def _admin_feature_scan_clause(search_scope: AdminFeatureSearchScope, *, hangul: bool) -> str:
+    # 한글 완성형 두 글자는 대소문자·패턴 문자가 없고 UUID에도 나올 수 없다.
+    # 주소와 원천 키까지 행마다 소문자로 변환하는 비용을 피한다. 검색어는 항상 바인딩한다.
+    op = "LIKE" if hangul else "ILIKE"
+    fields = _ADMIN_FEATURES_Q_FEATURE_FIELDS.format(op=op)
+    if not hangul:
+        fields = f"CAST(f.feature_id AS text) ILIKE CAST(:q_like AS text) OR {fields}"
+    if search_scope == "all":
+        fields += " OR " + _ADMIN_FEATURES_Q_SOURCE_FIELDS.format(op=op)
+    return f"AND ({fields})"
+
+
 _ADMIN_FEATURES_Q_CANDIDATES_CLAUSE: Final = (
     "AND f.feature_id = ANY(CAST(CAST(:q_candidate_ids AS text[]) AS uuid[]))"
 )
@@ -1568,10 +1576,8 @@ def _admin_features_sql(
         q_clause = _ADMIN_FEATURES_Q_CANDIDATES_CLAUSE
     elif q_path == "none":
         q_clause = ""
-    elif search_scope == "feature":
-        q_clause = _ADMIN_FEATURES_Q_FEATURE_SCAN_CLAUSE
     else:
-        q_clause = _ADMIN_FEATURES_Q_SCAN_CLAUSE
+        q_clause = _admin_feature_scan_clause(search_scope, hangul=q_path == "hangul_scan")
     # 후보 경로는 id 배열에서 시작해야 한다 — 위 #1475 설명의 LIMIT 함정.
     materialized = "MATERIALIZED " if q_clause == _ADMIN_FEATURES_Q_CANDIDATES_CLAUSE else ""
     filters = _admin_feature_filters_sql(q_clause)
@@ -2317,6 +2323,8 @@ async def list_admin_features(
         **_cursor_params(cursor, sort=sort, order=order),
     }
     q_path: AdminFeatureQueryPath = "none" if q_like is None else "scan"
+    if q_like is not None and normalized_q and re.fullmatch("[가-힣]{2}", normalized_q):
+        q_path = "hangul_scan"
     if (
         q_like is not None
         and normalized_q is not None
@@ -3619,7 +3627,7 @@ FROM expanded
 WHERE (
     CAST(:q_like AS text) IS NULL
     -- T-VN-39: 두 컬럼이 uuid가 됐다(``uuid ILIKE text``는 42883). 식별자 조각
-    -- 검색의 뜻은 ``_ADMIN_FEATURES_Q_SCAN_CLAUSE``와 같은 기준으로 보존한다 —
+    -- 검색의 뜻은 ``_admin_feature_scan_clause``와 같은 기준으로 보존한다 —
     -- uuid 텍스트 표기와 legacy ``f_*``(feature_aliases.alias) 양쪽을 본다.
     OR CAST(feature_id_a AS text) ILIKE CAST(:q_like AS text)
     OR CAST(feature_id_b AS text) ILIKE CAST(:q_like AS text)
@@ -3702,7 +3710,7 @@ FROM expanded
 WHERE (
     CAST(:q_like AS text) IS NULL
     -- T-VN-39: 두 컬럼이 uuid가 됐다(``uuid ILIKE text``는 42883). 식별자 조각
-    -- 검색의 뜻은 ``_ADMIN_FEATURES_Q_SCAN_CLAUSE``와 같은 기준으로 보존한다 —
+    -- 검색의 뜻은 ``_admin_feature_scan_clause``와 같은 기준으로 보존한다 —
     -- uuid 텍스트 표기와 legacy ``f_*``(feature_aliases.alias) 양쪽을 본다.
     OR CAST(feature_id_a AS text) ILIKE CAST(:q_like AS text)
     OR CAST(feature_id_b AS text) ILIKE CAST(:q_like AS text)
@@ -4218,7 +4226,7 @@ WITH reviews AS MATERIALIZED (
       AND (
         CAST(:q_like AS text) IS NULL
         -- T-VN-39: ``target_feature_id``가 uuid가 됐다(``uuid ILIKE text``는 42883).
-        -- 식별자 조각 검색의 뜻은 ``_ADMIN_FEATURES_Q_SCAN_CLAUSE``와 같은 기준으로
+        -- 식별자 조각 검색의 뜻은 ``_admin_feature_scan_clause``와 같은 기준으로
         -- 보존한다 — uuid 텍스트 표기와 legacy ``f_*``(feature_aliases.alias) 양쪽.
         OR CAST(q.target_feature_id AS text) ILIKE CAST(:q_like AS text)
         OR EXISTS (
@@ -4363,7 +4371,7 @@ JOIN provider_sync.provider_datasets AS pd
       AND (
         CAST(:q_like AS text) IS NULL
         -- T-VN-39: ``target_feature_id``가 uuid가 됐다(``uuid ILIKE text``는 42883).
-        -- 식별자 조각 검색의 뜻은 ``_ADMIN_FEATURES_Q_SCAN_CLAUSE``와 같은 기준으로
+        -- 식별자 조각 검색의 뜻은 ``_admin_feature_scan_clause``와 같은 기준으로
         -- 보존한다 — uuid 텍스트 표기와 legacy ``f_*``(feature_aliases.alias) 양쪽.
         OR CAST(q.target_feature_id AS text) ILIKE CAST(:q_like AS text)
         OR EXISTS (
