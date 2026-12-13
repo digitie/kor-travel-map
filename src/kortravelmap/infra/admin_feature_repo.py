@@ -656,12 +656,9 @@ def _admin_bbox_envelope_sql() -> str:
 def _admin_geometry_hits_sql() -> str:
     """bbox와 실제로 교차한 route/area subtype geometry (T-VN-35, ADR-086).
 
-    geometry 정본이 ``feature_route_geometries``/``feature_areas``에 있으므로
-    (0086 + ADR-099 2단계)
-    bbox 술어를 **subtype 쪽에서 먼저** 평가한다 — 각 subtype의 GiST 인덱스
-    (``idx_feature_route_geometries_geom_gist``/``idx_feature_areas_geom_gist``)에
-    ``&&``가 그대로 내려간다. core를 LEFT JOIN한 뒤 ``COALESCE(geom)``에
-    술어를 걸면 인덱스를 못 쓰므로 이 형태가 정본이다.
+    관리자 조회는 비공개 행도 포함하므로 공개 전용 부분 색인을 쓸 수 없다.
+    요청 종류만 보는 조건을 각 갈래에 두어 불필요한 도형 조회를 건너뛴다.
+    대표점은 선이 교차 연산에서 분할될 수 있으므로 교차 후에 계산한다.
 
     두 subtype은 상호 배타(``(feature_id, kind)`` 복합 FK + kind 상수 CHECK)
     이므로 ``UNION ALL``이 ``feature_id`` 유일성을 유지한다 — LEFT JOIN이
@@ -672,12 +669,14 @@ def _admin_geometry_hits_sql() -> str:
     return f"""
   SELECT feature_id, geom
   FROM feature.feature_route_geometries
-  WHERE geom OPERATOR(x_extension.&&) {envelope}
+  WHERE (CAST(:kinds AS text[]) IS NULL OR 'route' = ANY(CAST(:kinds AS text[])))
+    AND geom OPERATOR(x_extension.&&) {envelope}
     AND x_extension.ST_Intersects(geom, {envelope})
   UNION ALL
   SELECT feature_id, geom
   FROM feature.feature_areas
-  WHERE geom OPERATOR(x_extension.&&) {envelope}
+  WHERE (CAST(:kinds AS text[]) IS NULL OR 'area' = ANY(CAST(:kinds AS text[])))
+    AND geom OPERATOR(x_extension.&&) {envelope}
     AND x_extension.ST_Intersects(geom, {envelope})
 """
 
@@ -693,7 +692,9 @@ def _admin_bbox_coord_where_sql(alias: str) -> str:
     if not alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
     return f"""
-  {alias}.coord IS NOT NULL
+  (CAST(:kinds AS text[]) IS NULL
+   OR NOT CAST(:kinds AS text[]) OPERATOR(pg_catalog.<@) ARRAY['route', 'area']::text[])
+  AND {alias}.coord IS NOT NULL
   AND {alias}.kind NOT IN ('route', 'area')
   AND {alias}.coord OPERATOR(x_extension.&&) {_admin_bbox_envelope_sql()}"""
 

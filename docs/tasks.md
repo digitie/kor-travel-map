@@ -422,3 +422,8 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   배포 뒤 n150 `dagster_shared` delta 창(1시간 이상)에서 Map reconcile page 문장(`runs JOIN run_tags … runs.id > (…) ORDER BY
   runs.id LIMIT`)의 call당 `shared_blks_hit+read`가 두 자리(배포 전 84,173)이고 sensor tick이 실패 없이 watermark를 옮기는지 본다.
   근거·규칙은 `architecture/performance.md` §8.2a.
+
+- [ ] T-MA-ADMIN-SLOW — **관리자 지도 종류별 조회 배포 후 실측과 목록 검색 개선**
+
+  지도에서 요청하지 않은 종류의 공간 연산을 생략한다. 목록의 2만 행 선조회는 로컬 실측에서 느려져 제외했다.
+  배포 뒤 시도 집계와 이름 정렬 목록의 운영 지연을 다시 측정한다. 후보 ILIKE 비용은 별도로 추적한다.
