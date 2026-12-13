@@ -516,7 +516,7 @@ def test_inbound_credential_list_covers_every_credential_setting() -> None:
     }
     listed = {field for _name, field in _CREDENTIAL_SLOTS}
     assert credential_fields == listed
-    assert len(_CREDENTIAL_SLOTS) == 17
+    assert len(_CREDENTIAL_SLOTS) == 18
     scopes = [entry[-1] for entry in (*_INBOUND_RAW_CREDENTIALS, *_INBOUND_DIGEST_CREDENTIALS)]
     assert len(scopes) == len(set(scopes))
     for _name, field, env_name, _scope in _INBOUND_RAW_CREDENTIALS:

@@ -139,6 +139,7 @@ from kortravelmap.api.routers import (
 from kortravelmap.api.routers.admin_features import (
     AdminManualFeatureCanonicalJSONResponse,
 )
+from kortravelmap.api.routers.ops_actions import router as ops_actions_router
 from kortravelmap.api.routers.ops_live import build_ops_live_hub, build_ops_live_router
 from kortravelmap.api.settings import ApiSettings
 from kortravelmap.api.transport_state_service import close_state_store
@@ -796,6 +797,43 @@ def _assert_no_production_debug_surface(application: FastAPI, settings: ApiSetti
         )
 
 
+async def _start_ops_bridge(
+    application: FastAPI, settings: ApiSettings, core_settings: KorTravelMapSettings
+) -> Any:
+    """운영 콘솔 Dagster 브리지를 lifespan task로 띄운다(``ops_bridge_enabled``일 때만).
+
+    Dagster GraphQL client는 프로세스 수명 하나를 동작 서비스와 함께 쓴다(설계 §4.10).
+    """
+    from kortravelmap.api.db import get_engine
+    from kortravelmap.api.ops_bridge import start_ops_bridge
+    from kortravelmap.api.routers.ops_actions import build_map_graphql
+
+    if core_settings.pg_dsn is None:
+        raise RuntimeError("KOR_TRAVEL_MAP_PG_DSN is required when the ops bridge is enabled")
+    client = httpx.AsyncClient(
+        timeout=settings.dagster_request_timeout_seconds,
+        limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
+        follow_redirects=False,
+    )
+    application.state.ops_dagster_client = client
+    graphql = build_map_graphql(settings, client)
+    application.state.ops_dagster_graphql = graphql
+    dsn = core_settings.pg_dsn
+    try:
+        return await start_ops_bridge(
+            settings=settings,
+            engine=await get_engine(),
+            graphql=graphql,
+            dsn=dsn.get_secret_value() if hasattr(dsn, "get_secret_value") else str(dsn),
+            hub=getattr(application.state, "ops_live_hub", None),
+        )
+    except BaseException:
+        # 브리지를 못 띄우면 lifespan의 finally가 돌지 않는다 — 여기서 만든 client를 닫는다.
+        await client.aclose()
+        application.state.ops_dagster_client = None
+        raise
+
+
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
     """FastAPI application factory.
 
@@ -839,12 +877,32 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
                 expected_login="ktm_feature_service",
             )
         await _verify_kor_travel_geo_credentials(core_settings)
+        bridge_runtime = None
+        if settings.ops_bridge_enabled:
+            bridge_runtime = await _start_ops_bridge(application, settings, core_settings)
+            if not (settings.ops_alert_telegram_bot_token and settings.ops_alert_telegram_chat_id):
+                _logger.warning(
+                    "운영 콘솔 실패 경보가 꺼져 있다 — KT_OPS_TELEGRAM_BOT_TOKEN·"
+                    "KT_OPS_TELEGRAM_CHAT_ID가 없다(실패 서명은 기록되지만 Telegram은 가지 않는다)"
+                )
+        elif settings.is_production:
+            # 종전 MCST 실패 sensor는 지웠다(alembic 476) — 브리지가 꺼지면 Dagster 실패가
+            # 조용해진다.
+            _logger.warning(
+                "운영 콘솔 Dagster 브리지가 꺼져 있다(KOR_TRAVEL_MAP_API_OPS_BRIDGE_ENABLED) — "
+                "Dagster 실패 서명·경보가 남지 않는다"
+            )
         try:
             yield
         finally:
+            if bridge_runtime is not None:
+                await bridge_runtime.close()
             live_hub = getattr(application.state, "ops_live_hub", None)
             if live_hub is not None:
                 await live_hub.shutdown()
+            ops_dagster_client = getattr(application.state, "ops_dagster_client", None)
+            if isinstance(ops_dagster_client, httpx.AsyncClient):
+                await ops_dagster_client.aclose()
             await close_state_store()
             offline_upload_store = getattr(application.state, "offline_upload_store", None)
             offline_upload_s3_client = getattr(offline_upload_store, "s3_client", None)
@@ -1470,6 +1528,12 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         # schema 이름이 겹치지 않는다 — capabilities·polling 대체를 OpenAPI에 그대로 싣는다
         # (WS는 OpenAPI 밖, common 계약 설계 §5가 정본).
         application.include_router(build_ops_live_router(ops_live_hub), prefix="/v1/ops")
+        # 공용 운영 동작(common ActionStore, 설계 §4.9) — 동작별 역할은 서비스가 다시 본다.
+        application.include_router(
+            ops_actions_router,
+            prefix="/v1/ops",
+            dependencies=observability_dependencies,
+        )
         application.include_router(
             ops_dedup_reviews_router,
             prefix="/v1",

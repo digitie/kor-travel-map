@@ -692,6 +692,15 @@ Pinvi 소비자 PR은 이 owner 계약이 병합된 뒤 admin OpenAPI를 exact v
 - **지표**: 호스트·컨테이너는 Prometheus(n150; node-exporter는 Manager 외부 선행), DB 활동은 Manager가 만든 `ops_monitor` `SECURITY DEFINER`
   함수(앱 역할에 `pg_read_all_stats`를 주지 않는다).
 - **경보**: 다섯 앱 공용 Telegram 운영 bot·그룹 하나(메시지에 앱 이름), 비밀은 Manager가 주입한다.
+  Map(PR2, alembic 476): API 컨테이너 env `KOR_TRAVEL_MAP_API_OPS_BRIDGE_ENABLED=true`(브리지 켜기, Map 고유). 경보 비밀은 Manager
+  `ops_console` 블록이 다섯 앱에 같은 이름으로 주입하는 공용 env를 읽는다 — `KT_OPS_TELEGRAM_BOT_TOKEN`(비밀)·`KT_OPS_TELEGRAM_CHAT_ID`
+  (운영 **그룹** id, 음수 — bot 자신의 id면 403)·`KT_OPS_APP`(경보 첫 줄 `[map]`). 빈 값(`${…:-}`)은 미설정이라 경보 전달 기록은
+  `disabled`다. 선택 `KOR_TRAVEL_MAP_API_OPS_LAUNCHABLE_JOBS`(JSON 배열, `job.launch` 허용 job), 주기
+  `KOR_TRAVEL_MAP_API_OPS_BRIDGE_{ACTIVE,IDLE,CATALOG}_INTERVAL_SECONDS`(기본 2·5·60). 브리지는 Map Dagster 코드 위치
+  (`KOR_TRAVEL_MAP_API_DAGSTER_REPOSITORY_LOCATION_NAME`)의 run만 읽고, leader 세션은 pooler를 거치지 않는 직접 DSN이다.
+- **Map 동작**: `POST /v1/ops/actions`(Idempotency-Key = `action_id`)가 Map Dagster 쓰기의 유일한 경로다. 종전
+  `/v1/ops/pipeline/schedules/{name}/commands`는 같은 경로 facade다. `ops:read`·`ops:cancel` 서비스 토큰은 동작을 하지 못한다
+  (관리자 BFF만, run 취소·강제 종료는 `KOR_TRAVEL_MAP_API_DESTRUCTIVE_ENABLED=true` 배포만).
 - **가림·보존**: 가림 규칙 정본은 common `kortravelcommon/ops/redaction.json`(앱은 더할 수만 있다), 저장 전·외부 전송 전·응답 직렬화 전에 적용,
   원장 `data`에는 자유 텍스트를 넣지 않는다. 보존 기본값: 원장 24시간·`ops_log` 14일·요청 로그 7일·호출 로그 30일·`ops_action` 400일.
   현행 `ops.system_log`·`ops.api_call_log`·로그 cursor(서명 없음)는 공용 레코드·S3 cursor로 옮긴다.
