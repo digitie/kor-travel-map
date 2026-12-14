@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "307253e2cc1885d867e0f350e762a334675071769a59d57d32d27f2d2f04be75"
+      "sha256": "2119792dfd83a0ab781da2fe2b172557778cd66bd2945f257358ba3b376dc027"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -1025,7 +1025,7 @@
           "applied": true
         },
         {
-          "target_operation": "GET /v1/ops/dagster/runs/{run_id}",
+          "target_operation": "GET /v1/ops/dagster/run-details/{run_id}",
           "basis": "T-OPS-CONSOLE Map #1668: Dagster 실행 상세",
           "applied": true
         },
