@@ -1,6 +1,8 @@
 # Common 의존성 출처
 
-Python은 Common #151의 `0.1.0.dev14`(b50b63a6ffc5add90d2226ce86f68ecc3ce9f650)으로 고정했다. [Common #164 카탈로그](https://github.com/digitie/kor-travel-common/pull/164)에 따라 UI 0.2.22, 토큰 0.1.23, 토스트 0.1.22를 함께 채택했다. 제작 커밋은 `a781d0a9523eca69ffcb4568f791158e4dd521ae`이고 산출물 16709664295의 출처와 해시를 카탈로그 `623bf8404d3bf622da95255b094b98f7d01bfd2b` 및 파일별 SHA-512와 대조했다.
+[Common #175](https://github.com/digitie/kor-travel-common/pull/175)까지의 변경을 반영했다. [#174 제작본](https://github.com/digitie/kor-travel-common/actions/runs/49228666984)의 UI 0.2.25, 토큰 0.1.26, 토스트 0.1.25를 고정했다. 제작 커밋은 `0689ffcd3b2c98af6c7743b85529bf5722be0407`이다. 산출물 16724326230의 ZIP SHA-256은 `6dfc879bef623294ec0744e256d26bc92af923df8fbb649c61ef01e46985a4ed`이다. 각 파일의 SHA-256 및 SHA-512를 제작 기록과 대조했다. [#170의 Python](https://github.com/digitie/kor-travel-common/pull/170#issuecomment-7688933954)은 `0.1.0.dev16`(`e065093d218bbf7ebb59ae4e83d0f20b7c1a2b1a`)을 유지한다.
+
+[Common #176 릴리스 안내](https://github.com/digitie/kor-travel-common/pull/176#issuecomment-7690411319)에 따라 산출물 목록과 정책 검사 기준을 `a55eddf19a8640a244261c1919ddc775e2d89515`로 고정했다. #175 이후 변경은 목록과 검증 문서에 한정된다.
 
 ## 이전 검증 기록
 

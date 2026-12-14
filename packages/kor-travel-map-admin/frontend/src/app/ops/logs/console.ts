@@ -1,16 +1,26 @@
+import { redactText } from "@kor-travel/ui/ops";
 import type {
   OpsEnvelope,
   OpsLogConsoleProps,
   OpsLogListData,
   OpsLogQuery,
   OpsLogRecord,
+  OpsConsoleTimeline,
   OpsSourceStatus,
 } from "@kor-travel/ui/ops";
 
 import { getJson, pathWithQuery } from "@/api/client";
 
-export const loadTimeline: OpsLogConsoleProps["loadTimeline"] = (id, signal) =>
-  getJson(`/v1/ops/timeline/${encodeURIComponent(id)}`, { signal });
+export const loadTimeline: OpsLogConsoleProps["loadTimeline"] = async (id, signal) => {
+  const { data, meta } = await getJson<OpsEnvelope<OpsConsoleTimeline>>(
+    `/v1/ops/timeline/${encodeURIComponent(id)}`, { signal },
+  );
+  // Map 요청 행의 ref는 저장 행 ID다. 공용 화면은 응답의 요청 ID로 연결한다.
+  const items = data.items.map((item) =>
+    item.kind === "request" ? { ...item, ref: data.request_id } : item,
+  );
+  return { data: { ...data, items }, meta };
+};
 
 type StoredSource = Exclude<OpsLogRecord["source"], "run">;
 const stored: StoredSource[] = ["system", "audit", "request"];
@@ -59,7 +69,13 @@ async function sample(query: OpsLogQuery, signal: AbortSignal) {
     for (const row of page.data.items) {
       if (row.source !== name) continue;
       // 실행 탭은 실행 ID가 기록된 시스템 로그의 부분집합이다. 전체에서는 중복하지 않는다.
-      if (query.source !== "run" || row.run_id) rows.push(row);
+      if (query.source === "run" && !row.run_id) continue;
+      rows.push({
+        ...row,
+        message: redactText(row.message),
+        logger: row.logger && redactText(row.logger),
+        event: row.event && redactText(row.event),
+      });
     }
   }
   if (!meta) throw new Error("로그 원천 조회 실패");
@@ -74,15 +90,28 @@ async function sample(query: OpsLogQuery, signal: AbortSignal) {
 // 표본과 쪽 위치는 현재 화면에만 보관한다. 새 조회·필터 변경은 항상 새 표본에서 시작한다.
 export function createLogReader(): OpsLogConsoleProps["loadLogs"] {
   let snapshot: Awaited<ReturnType<typeof sample>> | undefined;
+  let previous = "";
   return async (query, signal) => {
+    signal.throwIfAborted();
+    const key = JSON.stringify([query.source, query.minutes, query.min_level, query.q, query.page_size]);
     if (!query.cursor) {
       snapshot = undefined;
       const fresh = await sample(query, signal);
       signal.throwIfAborted();
       snapshot = fresh;
+      previous = key;
     }
-    if (!snapshot) throw new Error("로그 조회 기준이 변경됐습니다.");
+    if (!snapshot || previous !== key) throw new Error("로그 조회 기준이 변경됐습니다.");
     const start = Number(query.cursor ?? 0);
+    if (
+      !Number.isSafeInteger(start) ||
+      start < 0 ||
+      (query.cursor != null && String(start) !== query.cursor) ||
+      start % query.page_size !== 0 ||
+      (start > 0 && start >= snapshot.items.length)
+    ) {
+      throw new Error("로그 조회 위치가 올바르지 않습니다.");
+    }
     const end = start + query.page_size;
     return {
       data: { items: snapshot.items.slice(start, end), first_cursor: "0" },
