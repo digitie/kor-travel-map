@@ -109,8 +109,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # schema_changes user·admin 1건씩).
     # 2026-12-12 T-OPS-CONSOLE P1 — admin POI target receipt live_seq(admin만 재고정).
     # 2026-12-13 common dev10 — `/v1/ops/capabilities`·`/v1/ops/live/events` admin added 2건.
+    # 2026-12-14 Map #1668 — admin 조회 5건·동작 조회 오류 응답 2개 반영.
     "openapi-diff-v1.json": (
-        "a172aeec9d1b56e1d8765aeb590823cc5b3ac4d8717b1da50540c404e977ddf3"
+        "1c60a53645858cb65385eeb9414d3971b699f469d1d3472e731eabe37756d06d"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -149,8 +150,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # (pending 유지).
     # 2026-12-12 T-OPS-CONSOLE P1 — POI target receipt live_seq로 full 지문 갱신(pending 유지).
     # 2026-12-13 common dev10 — 공용 운영 채널 REST 두 operation으로 full 지문 갱신(pending 유지).
+    # 2026-12-14 Map #1668 — full-admin 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "7de2975ba23cb304bf07790fd61e68b910ce4a708911a33c153b67f11063cfd7"
+        "7bce3dc8f1912b4a8cbac148a62af622078fa765814976112f493b29d10b5b55"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

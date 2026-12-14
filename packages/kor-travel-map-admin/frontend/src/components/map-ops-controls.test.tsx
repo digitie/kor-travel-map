@@ -163,6 +163,20 @@ it("다른 실행·서명의 응답과 이름이 겹치는 스케줄에는 동�
   expect(commands).not.toHaveBeenCalled();
 });
 
+it("마지막 tick이 비어 있으면 스케줄과 센서의 조회 범위를 구분해 표시한다", async () => {
+  const { config } = setup(<MapScheduleBoard />, []);
+  config.schedules = [schedule, sensor].map(item => ({ ...item, status: "RUNNING" }));
+  const board = within(await screen.findByRole("region", { name: "스케줄·센서 조회" }));
+  await board.findByText("daily");
+  const tickColumn = board.getAllByRole("columnheader").findIndex(header => header.textContent === "마지막 tick");
+  expect(tickColumn).toBeGreaterThanOrEqual(0);
+  for (const name of ["daily", "monitor"]) {
+    const row = board.getByRole("row", { name: new RegExp(name) });
+    expect(within(row).getAllByRole("cell")[tickColumn].textContent).toBe("—");
+  }
+  expect(board.getByText(/스케줄 최근 2일 tick 없음 · 센서 최근 1시간 tick 없음/)).toBeTruthy();
+});
+
 it("센서 확인창을 연 채 역할이 바뀌면 창을 닫고 읽기 전용으로 다시 조회한다", async () => {
   const { config, commands, request } = setup(<MapScheduleBoard />, ["sensor.start"]);
   fireEvent.click(await screen.findByRole("button", { name: "센서 켜기" }));

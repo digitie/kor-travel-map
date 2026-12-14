@@ -5,9 +5,9 @@ storage에서 읽는다. 공유 ``dagster_shared``의 ``job_ticks``가 커지자
 ``/v1/ops/pipeline/overview`` 한 번이 cold 10초를 넘겨 ``bounded_request`` 상한에 걸렸고,
 관리자 UI는 큐 sensor를 신뢰할 수 없다며 갱신 요청을 막았다(live D1 실패의 원인).
 
-세 가지를 본다.
+네 가지를 본다.
 
-1. 효과: 세 문서를 이 location을 in-process로 실은 Dagster에 **실제로 실행**해 storage
+1. 효과: 각 문서를 이 location을 in-process로 실은 Dagster에 **실제로 실행**해 storage
    ``get_ticks``가 받는 ``after``를 기록한다. 창이 빠지면 ``after=None``이 되거나(statuses 경로)
    batch 경로로 빠져 ``get_ticks``가 아예 불리지 않으므로 둘 다 빨갛다.
 2. 창의 **비용 상한** — storage 비용은 창 안의 tick 수에 비례하므로, 배포되는 Definitions의
@@ -15,7 +15,7 @@ storage에서 읽는다. 공유 ``dagster_shared``의 ``job_ticks``가 커지자
    ``MAX_TICKS_IN_WINDOW`` 이하여야 한다. 더 조밀한 instigator를 더하면 여기서 빨갛고, 창을
    줄이거나(주간·월간 tick이 더 자주 빈다) 상한을 근거와 함께 올리는 선택을 강제한다. sensor
    창은 가장 느린 sensor 간격의 10배 이상이어야 정상 sensor가 비지 않는다.
-3. tick을 고르는 문서가 이 세 개뿐인가 — 새 문서가 생기면 여기에 더해야 1이 그것을 본다.
+3. tick을 고르는 모든 문서를 등록해야 1에서 실제 저장소 호출을 확인할 수 있다.
 4. 관리자 UI 표지가 쓰는 창 값이 API 창과 같은가.
 
 dagster 비공개 경로(``instance_for_test``·``InProcessCodeLocationOrigin``·
@@ -26,6 +26,7 @@ dagster 비공개 경로(``instance_for_test``·``InProcessCodeLocationOrigin``�
 from __future__ import annotations
 
 import ast
+import json
 import math
 import re
 import warnings
@@ -35,9 +36,12 @@ from itertools import islice, pairwise
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from kortravelmap.api import dagster_graphql
 from kortravelmap.api import dagster_query_service as summary_mod
+from kortravelmap.api.ops_dagster import MAP_OPERATIONS, MapDagsterGraphQL
+from kortravelmap.api.routers import ops_dagster_reads
 from kortravelmap.api.routers import ops_pipeline as pipeline_mod
 
 pytestmark = [
@@ -70,6 +74,18 @@ _DOCUMENTS: dict[str, tuple[str, dict[str, Any], bool, bool]] = {
         pipeline_mod._PIPELINE_OVERVIEW_QUERY,
         {"limit": 5, "repositorySelector": _SELECTOR, "runsFilter": {"tags": [_RUN_TAG]}},
         False,
+        True,
+    ),
+    "MAP_OPERATIONS[KtOpsCatalogStates]": (
+        MAP_OPERATIONS["KtOpsCatalogStates"],
+        {"repositorySelector": _SELECTOR},
+        True,
+        True,
+    ),
+    "_SCHEDULES": (
+        ops_dagster_reads._SCHEDULES,
+        {"repositorySelector": _SELECTOR},
+        True,
         True,
     ),
     "_PIPELINE_SCHEDULES_QUERY": (
@@ -266,29 +282,61 @@ def test_sensor_window_is_bounded_and_covers_ten_intervals() -> None:
     )
 
 
-def test_every_tick_selecting_document_is_covered() -> None:
-    """API 소스에서 ``ticks(``를 고르는 문자열 상수는 위 효과 검사가 실행하는 것뿐이다.
+async def test_catalog_requests_refresh_both_tick_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """브리지와 센서 조작이 공용으로 쓰는 executor가 매 요청의 창을 전송한다."""
+    variables = {"repositorySelector": _SELECTOR}
 
-    ``X = "..."``뿐 아니라 ``X: Final = "..."``(AnnAssign)도 본다.
-    """
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["operationName"] == "KtOpsCatalogStates"
+        assert body["query"] == MAP_OPERATIONS["KtOpsCatalogStates"]
+        assert body["variables"] == {
+            **variables,
+            "scheduleTicksAfter": now - dagster_graphql.SCHEDULE_TICK_WINDOW_SECONDS,
+            "sensorTicksAfter": now - dagster_graphql.SENSOR_TICK_WINDOW_SECONDS,
+        }
+        return httpx.Response(200, json={"data": {}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        graphql = MapDagsterGraphQL(
+            client, "http://dagster.test/graphql", location=_LOCATION, repository="__repository__"
+        )
+        for now in (_NOW, _NOW + 60):
+            monkeypatch.setattr(dagster_graphql, "time", lambda now=now: now)
+            await graphql.execute("KtOpsCatalogStates", variables)
+            assert variables == {"repositorySelector": _SELECTOR}
+
+
+def test_every_tick_selecting_document_is_covered() -> None:
+    """일반·타입 지정 대입과 명명 operation 사전의 tick 문서를 모두 효과 검사에 묶는다."""
+
+    def selects_ticks(value: ast.expr) -> bool:
+        return (
+            isinstance(value, ast.Constant)
+            and isinstance(value.value, str)
+            and re.search(r"\bticks\s*\(", value.value) is not None
+        )
 
     found: set[str] = set()
     for path in sorted(_API_SRC.rglob("*.py")):
         module = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(module):
-            targets: list[ast.expr]
             if isinstance(node, ast.Assign):
-                targets, value = list(node.targets), node.value
+                targets, value = node.targets, node.value
             elif isinstance(node, ast.AnnAssign) and node.value is not None:
                 targets, value = [node.target], node.value
             else:
                 continue
-            if (
-                isinstance(value, ast.Constant)
-                and isinstance(value.value, str)
-                and "ticks(" in value.value
-            ):
-                found.update(target.id for target in targets if isinstance(target, ast.Name))
+            for target in targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                if selects_ticks(value):
+                    found.add(target.id)
+                elif isinstance(value, ast.Dict):
+                    for key, entry in zip(value.keys, value.values, strict=True):
+                        if selects_ticks(entry):
+                            assert isinstance(key, ast.Constant), path
+                            found.add(f"{target.id}[{key.value}]")
     assert found, "tick 선택 문서를 하나도 못 찾았다 — 탐지가 깨졌다"
     assert found == set(_DOCUMENTS), found ^ set(_DOCUMENTS)
 

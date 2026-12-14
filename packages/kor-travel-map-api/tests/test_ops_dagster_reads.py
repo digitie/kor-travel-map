@@ -42,7 +42,6 @@ def data() -> dict[str, Any]:
         **SCOPE,
         "status": "RUNNING",
         "ticks": [{"timestamp": 100, "status": "SUCCESS", "runIds": [RUN]}],
-        "nextTick": {"timestamp": 200},
     }
     return {
         "runOrError": {
@@ -85,7 +84,7 @@ def data() -> dict[str, Any]:
                     "executionTimezone": "Asia/Seoul",
                     "cronSchedule": "0 1 * * *",
                     "canReset": True,
-                    "scheduleState": dict(state),
+                    "scheduleState": {**state, "nextTick": {"timestamp": 200}},
                 }
             ],
             "sensors": [
@@ -94,6 +93,7 @@ def data() -> dict[str, Any]:
                     "targets": [],
                     "defaultStatus": "RUNNING",
                     "canReset": False,
+                    "minIntervalSeconds": 30,
                     "sensorState": dict(state),
                 }
             ],
@@ -102,7 +102,10 @@ def data() -> dict[str, Any]:
 
 
 @pytest.fixture
-def client(data: dict[str, Any]) -> Iterator[TestClient]:
+def client(data: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    now = 120.0
+    monkeypatch.setattr(reads, "time", lambda: now)
+    monkeypatch.setattr(reads.dagster_graphql, "time", lambda: now)
     app = FastAPI()
     app.state.settings = ApiSettings(
         _env_file=None,
@@ -124,7 +127,11 @@ def client(data: dict[str, Any]) -> Iterator[TestClient]:
             assert body["variables"] == {"runId": RUN}
         else:
             assert body["query"] == reads._SCHEDULES
-            assert body["variables"] == {"repositorySelector": SCOPE}
+            assert body["variables"] == {
+                "repositorySelector": SCOPE,
+                "scheduleTicksAfter": now - reads.dagster_graphql.SCHEDULE_TICK_WINDOW_SECONDS,
+                "sensorTicksAfter": now - reads.dagster_graphql.SENSOR_TICK_WINDOW_SECONDS,
+            }
         return httpx.Response(200, json={"data": data})
 
     app.state.ops_dagster_client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
@@ -183,6 +190,8 @@ def test_schedule_and_sensor_actions(client: TestClient, data: dict[str, Any]) -
         "repo",
         None,
     )
+    assert geo.next_tick_at is not None
+    assert geo.next_tick_at.timestamp() == 130
     assert {a.action for a in geo.allowed_actions} == {"sensor.start", "sensor.stop"}
     schedules = data["repositoryOrError"]["schedules"]
     schedules.append(schedules[0])
@@ -190,6 +199,23 @@ def test_schedule_and_sensor_actions(client: TestClient, data: dict[str, Any]) -
     assert not first["allowed_actions"]
     assert not second["allowed_actions"]
     assert sensor["allowed_actions"]
+
+
+@pytest.mark.parametrize(
+    ("status", "ticks"),
+    [
+        ("STOPPED", [{"timestamp": 100, "status": "SUCCESS"}]),
+        ("RUNNING", []),
+        ("RUNNING", [{"timestamp": 89, "status": "SUCCESS"}]),
+    ],
+)
+def test_sensor_without_upcoming_tick(
+    client: TestClient, data: dict[str, Any], status: str, ticks: list[dict[str, Any]]
+) -> None:
+    state = data["repositoryOrError"]["sensors"][0]["sensorState"]
+    state.update(status=status, ticks=ticks)
+    reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
+    assert reply.data.items[1].next_tick_at is None
 
 
 @pytest.mark.parametrize("path", [DETAIL, BOARD])

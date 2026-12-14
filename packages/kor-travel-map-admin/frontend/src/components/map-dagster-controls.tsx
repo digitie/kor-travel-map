@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { mapOps } from "@/api/map-ops";
 import { mapAllowedActions, type MapAccess } from "@/api/map-ops-actions";
 import { MAP_OPS_ROUTES, mapFailureHref, mapRunHref } from "@/lib/admin-nav";
+import { SCHEDULE_TICK_WINDOW_LABEL, SENSOR_TICK_WINDOW_LABEL } from "@/lib/dagster-tick-window";
 
 import { useMapAccess, useMapControls } from "./map-ops-controls";
 
@@ -63,17 +64,22 @@ function Board({ access }: { access: MapAccess }) {
   });
   const controls = useDagsterControls(access, board.refresh);
   return (
-    <ScheduleBoard
-      {...controls} items={board.data?.items ?? null} meta={board.data?.meta}
-      links={{
-        run: mapRunHref,
-        schedule: item => item.kind === "schedule"
-          ? MAP_OPS_ROUTES.schedules + "&schedule=" + encodeURIComponent(item.name)
-          : MAP_OPS_ROUTES.dagster,
-      }}
-      loading={board.loading} error={board.failed ? "스케줄·센서를 불러오지 못했습니다." : undefined}
-      onRetry={board.retry}
-    />
+    <section aria-label="스케줄·센서 조회" className="space-y-2">
+      <p className="text-sm text-muted-foreground">
+        마지막 tick이 비어 있을 때(—) · 스케줄 {SCHEDULE_TICK_WINDOW_LABEL} · 센서 {SENSOR_TICK_WINDOW_LABEL}
+      </p>
+      <ScheduleBoard
+        {...controls} items={board.data?.items ?? null} meta={board.data?.meta}
+        links={{
+          run: mapRunHref,
+          schedule: item => item.kind === "schedule"
+            ? MAP_OPS_ROUTES.schedules + "&schedule=" + encodeURIComponent(item.name)
+            : MAP_OPS_ROUTES.dagster,
+        }}
+        loading={board.loading} error={board.failed ? "스케줄·센서를 불러오지 못했습니다." : undefined}
+        onRetry={board.retry}
+      />
+    </section>
   );
 }
 

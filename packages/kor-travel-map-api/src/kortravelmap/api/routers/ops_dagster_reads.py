@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import UTC, datetime
-from time import perf_counter
+from time import perf_counter, time
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -39,26 +39,33 @@ query MapOpsRunDetail($runId: ID!) {
 """
 
 _SCHEDULES = """
-query MapOpsSchedules($repositorySelector: RepositorySelector!) {
+query MapOpsSchedules(
+  $repositorySelector: RepositorySelector!, $scheduleTicksAfter: Float!, $sensorTicksAfter: Float!
+) {
   repositoryOrError(repositorySelector: $repositorySelector) {
     __typename
     ... on Repository {
       name location { name }
       schedules {
         name pipelineName defaultStatus cronSchedule executionTimezone canReset
-        scheduleState { ...MapOpsState }
+        scheduleState {
+          ...MapOpsState
+          nextTick { timestamp }
+          ticks(limit: 1, afterTimestamp: $scheduleTicksAfter) { status timestamp runIds }
+        }
       }
       sensors {
-        name defaultStatus canReset targets { pipelineName }
-        sensorState { ...MapOpsState }
+        name defaultStatus canReset minIntervalSeconds targets { pipelineName }
+        sensorState {
+          ...MapOpsState
+          ticks(limit: 1, afterTimestamp: $sensorTicksAfter) { status timestamp runIds }
+        }
       }
     }
   }
 }
 fragment MapOpsState on InstigationState {
   status repositoryName repositoryLocationName
-  ticks(limit: 1) { status timestamp runIds }
-  nextTick { timestamp }
 }
 """
 
@@ -79,7 +86,10 @@ async def _read(
             graphql_url=urls.graphql_url,
             variables={"runId": run_id}
             if run_id is not None
-            else {"repositorySelector": urls.repository_selector()},
+            else {
+                "repositorySelector": urls.repository_selector(),
+                **dagster_graphql.tick_window_variables(),
+            },
             query=_RUN if run_id is not None else _SCHEDULES,
         )
     except httpx.RequestError as exc:
@@ -268,7 +278,16 @@ def _schedule(
             run_id=runs[0] if runs else None,
             error_code=None,
         )
-    next_tick = state.get("nextTick")
+    next_tick_at = None
+    if kind == "schedule":
+        if next_tick := state.get("nextTick"):
+            next_tick_at = _instant(next_tick["timestamp"])
+    elif status == "RUNNING" and state["ticks"]:
+        # Dagster 1.13의 sensor nextTick은 창 없이 get_ticks를 다시 호출한다.
+        # 같은 계산을 이미 조회한 마지막 tick에 적용하고 지난 시각은 노출하지 않는다.
+        next_timestamp = state["ticks"][0]["timestamp"] + row["minIntervalSeconds"]
+        if next_timestamp >= time():
+            next_tick_at = _instant(next_timestamp)
     return ops.OpsScheduleItem(
         name=row["name"],
         kind=kind,
@@ -282,7 +301,7 @@ def _schedule(
         flags=ops.OpsScheduleFlags(override=row["canReset"], overdue=False),
         holds=[],
         last_tick=last,
-        next_tick_at=_instant(next_tick["timestamp"]) if next_tick else None,
+        next_tick_at=next_tick_at,
         src_ver=f"{status}:{last.at.isoformat() if last and last.at else ''}",
         allowed_actions=allowed,
     )
