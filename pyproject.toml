@@ -24,7 +24,7 @@ classifiers = [
 # v2 설계 단계 — dependencies는 코드 작성 단계에서 ADR과 함께 확정.
 # 아래는 ADR-007/008/...에서 합의된 1차 스택의 placeholder.
 dependencies = [
-  "kor-travel-common @ git+https://github.com/digitie/kor-travel-common@a1ae470acbaa1909016bfd644fac368c77e33688#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common @ git+https://github.com/digitie/kor-travel-common@459a50724984e2c7e5df5d9cabded11d997f8abd#subdirectory=packages/py/kor-travel-common",
   "pydantic>=2.7",
   "pydantic-settings>=2.4",
   "sqlalchemy>=2.0,<2.1",  # 2.1.0의 mypy --strict 타이핑 변화가 ORM 조회부 15개 파일에서 var-annotated 26건을 깨뜨린다
