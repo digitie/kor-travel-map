@@ -3,6 +3,7 @@
 
 import {
   CallExplorer,
+  OpsLogConsole,
   opsNavLabel,
   createOpsLogTailFeed,
   logTailFilter,
@@ -22,7 +23,7 @@ import {
 } from "@kor-travel/ui/ops";
 import { RefreshCwIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useDeferredValue, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 
 import { getJson, pathWithQuery } from "@/api/client";
 import { useMapLogLive } from "@/api/live";
@@ -32,6 +33,24 @@ import { ShellActionLabel } from "@/components/shell-action-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+import { subscribeAdminLogout } from "@/lib/admin-auth-events";
+
+import { createLogReader, loadTimeline } from "./console";
+
+function LogConsole() {
+  const [loadLogs] = useState(createLogReader);
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">최소 수준을 적용한 뒤 시스템·감사·요청별 최신 100건에서 기간과 검색어를 확인합니다. 실행 탭은 실행 ID가 있는 시스템 로그만 보여줍니다.</p>
+      <OpsLogConsole
+        loadLogs={loadLogs}
+        loadTimeline={loadTimeline}
+        requestNote="요청 기록은 서버에 저장된 표본입니다. 요청 ID를 입력하고 Enter를 누르면 목록 밖의 요청도 조회합니다."
+      />
+    </>
+  );
+}
 
 function page<T>({ data, meta }: OpsEnvelope<{ items: T[] }>) {
   return {
@@ -55,10 +74,34 @@ const logSubscriptionName = (filters: OpsLogFilters) =>
 
 const requestHref = (id: string) => `/ops/logs/request/${encodeURIComponent(id)}`;
 
+function selectedTab(requested?: string | null, level?: string) {
+  if (requested === "api" || requested === "system") return requested;
+  return !requested && isOpsLogLevel(level?.toUpperCase()) ? "system" : "console";
+}
+
+function logsHref(value: string) {
+  const url = new URL(window.location.href);
+  if (value === "console") {
+    url.searchParams.delete("level");
+    url.searchParams.delete("tab");
+  } else {
+    url.searchParams.set("tab", value);
+  }
+  return url.pathname + url.search;
+}
+
 export function LogsClient({
   initialTab,
   initialLevel,
 }: { initialTab?: string; initialLevel?: string } = {}) {
+  const [signedOut, setSignedOut] = useState(false);
+  useEffect(() => subscribeAdminLogout(() => setSignedOut(true)), []);
+  const params = useSearchParams();
+  const active = selectedTab(params ? params.get("tab") : initialTab, params ? params.get("level") ?? undefined : initialLevel);
+  return signedOut ? null : <LogsTabs tab={active} initialLevel={initialLevel} />;
+}
+
+function LogsTabs({ tab, initialLevel }: { tab: string; initialLevel?: string }) {
   const router = useRouter();
   const [feed] = useState(createOpsLogTailFeed);
   const [logCursor, setLogCursor] = useState<OpsLogSnapshot & { requestId: string } | null>(null);
@@ -72,8 +115,6 @@ export function LogsClient({
     setRefreshKey((key) => key + 1);
   }
   const resumeLog = useRef<{ name: string; resume: OpsLiveResume } | null>(null);
-  const params = useSearchParams();
-  const tab = (params ? params.get("tab") : initialTab) === "api" ? "api" : "system";
   const [requestId, setRequestId] = useState("");
   function changeRequestId(value: string) {
     resumeLog.current = null;
@@ -159,25 +200,28 @@ export function LogsClient({
     <AdminShell
       title={opsNavLabel(tab === "api" ? "calls" : "logs")}
       description="시스템 로그와 API 호출 로그를 조회합니다."
-      actions={
+      actions={tab !== "console" && (
         <Button type="button" variant="outline" onClick={() => setListRefresh((key) => key + 1)}>
           <RefreshCwIcon data-icon="inline-start" />
           <ShellActionLabel>새로고침</ShellActionLabel>
         </Button>
-      }
+      )}
     >
-      <RequestExplorer className="mb-4" onOpen={(id) => router.push(requestHref(id))} />
+      {tab !== "console" && (
+        <RequestExplorer className="mb-4" onOpen={(id) => router.push(requestHref(id))} />
+      )}
       <Tabs value={tab} onValueChange={(value) => {
-        const url = new URL(window.location.href);
-        if (value === "api") url.searchParams.set("tab", "api");
-        else url.searchParams.delete("tab");
-        router.push(url.pathname + url.search, { scroll: false });
+        router.push(logsHref(value), { scroll: false });
         restart();
       }}>
         <TabsList variant="line">
-          <TabsTrigger value="system">로그</TabsTrigger>
+          <TabsTrigger value="console">로그</TabsTrigger>
+          <TabsTrigger value="system">실시간 로그</TabsTrigger>
           <TabsTrigger value="api">API 호출</TabsTrigger>
         </TabsList>
+        <TabsContent className="mt-4 space-y-4" value="console">
+          <LogConsole />
+        </TabsContent>
         <TabsContent className="mt-4 space-y-4" value="system">
           <FilterBar>
             <FilterField label="요청 ID">

@@ -37,6 +37,8 @@ test.describe("로그·요청 타임라인 live canonical surface", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "로그·요청 타임라인" }),
     ).toBeVisible({ timeout: TIMEOUT });
+    await expect(page.getByLabel("로그 검색", { exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "실시간 로그" }).click();
     await expect(page.getByRole("tab", { name: "시스템", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "API 호출", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Job events" })).toHaveCount(0);
@@ -76,7 +78,7 @@ test.describe("로그·요청 타임라인 live canonical surface", () => {
     await page.getByLabel("api log method").fill("GET");
     await expect(page.getByLabel("api log method")).toHaveValue("GET");
 
-    await page.getByRole("tab", { name: "로그", exact: true }).click();
+    await page.getByRole("tab", { name: "실시간 로그", exact: true }).click();
     await page.getByLabel("최소 수준").selectOption("ERROR");
     await expect(page.getByLabel("최소 수준")).toHaveValue("ERROR");
     await expectPanel(page, "조건에 맞는 로그가 없습니다.");

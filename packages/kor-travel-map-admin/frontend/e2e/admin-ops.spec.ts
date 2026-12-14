@@ -754,6 +754,8 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "로그·요청 타임라인" }),
     ).toBeVisible();
+    await expect(page.getByLabel("로그 검색", { exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "실시간 로그" }).click();
     await expect(page.getByLabel("쪽 크기")).toBeVisible();
     await expect(page.getByRole("tab", { name: "시스템", exact: true })).toBeVisible();
     await expect(page.getByLabel("검색", { exact: true })).toBeVisible();
@@ -825,7 +827,7 @@ test.describe("admin/ops pages", () => {
     });
 
     try {
-      await page.goto("/ops/logs");
+      await page.goto("/ops/logs?tab=system");
       await expect.poll(() => subscribed).toContain("7");
       await page.getByRole("button", { name: "다음", exact: true }).click();
       await expect.poll(() => olderPages).toBe(1);
