@@ -19,8 +19,8 @@ scope(설계 §10.1): 로그·타임라인·호출 한 건은 ``ops:logs``, 호�
 관리자 세션(BFF)은 둘 다 갖는다. 서비스 token은 token에 결박된 scope 하나뿐이다.
 
 옛 ``/v1/ops/system-logs``·``/v1/ops/api-call-logs``는 PinVi 관리자 화면이 아직 부르므로
-**deprecated 얇은 별칭**으로 남긴다(같은 새 표를 읽는다, 옛 응답 모양, ``ops:read``). PinVi가 새
-경로로 옮기면 지운다.
+**deprecated 얇은 별칭**으로 남긴다(옛 응답 모양, 각각 ``ops:logs``·``ops:read``).
+PinVi가 새 경로로 옮기면 지운다.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from kortravelcommon.ops.context import request_id_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
 from kortravelcommon.ops.events import read_live_position
 from kortravelcommon.ops.live import can_read_audit
+from kortravelcommon.ops.log_query import merge_timeline
 from kortravelcommon.ops.models import (
     Instant,
     OpsCallRecord,
@@ -579,9 +580,9 @@ async def get_ops_timeline(
         )
         items.extend(peer_items)
         sources.extend(peer_sources)
-    items.sort(key=lambda item: (item.at, item.app, item.kind, item.ref))
+    items = merge_timeline(items, limit=_TIMELINE_MAX_ITEMS)
     return OpsEnvelope[TimelineData](
-        data=TimelineData(request_id=request_id, items=items[:_TIMELINE_MAX_ITEMS]),
+        data=TimelineData(request_id=request_id, items=items),
         meta=_ops_meta(request, started, sources=sources),
     )
 
@@ -798,7 +799,7 @@ class ApiCallLogsResponse(_Model):
 async def get_system_logs(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
-    _principal: Annotated[OpsOperatorContext, Depends(_require_read)],
+    _principal: Annotated[OpsOperatorContext, Depends(_require_logs)],
     level: Annotated[LegacyLogLevel | None, Query()] = None,
     source: Annotated[str | None, Query(max_length=200)] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,

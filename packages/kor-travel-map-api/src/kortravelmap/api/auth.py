@@ -118,7 +118,7 @@ _OPS_CANCEL_PATH_PATTERN = re.compile(
 #: ``ops:logs`` token이 닿는 exact 경로(설계 §10.1) — 로그·타임라인·호출 한 건. 다른 ops 경로는
 #: 이 token으로 읽지 못한다(endpoint scope 검사보다 앞의 경로 결박).
 _OPS_LOGS_PATH_PATTERN = re.compile(
-    r"\A/v1/ops/(?:logs|timeline/[^/]+|calls/(?!outbound\Z|inbound\Z)[^/]+)\Z"
+    r"\A/v1/ops/(?:logs|system-logs|timeline/[^/]+|calls/(?!outbound\Z|inbound\Z)[^/]+)\Z"
 )
 #: 관리자 세션(BFF)의 운영 scope — Map 역할 정책은 하나뿐이다(관리자 = 운영자).
 OPS_ADMIN_SCOPES: frozenset[str] = frozenset({"ops:read", "ops:logs", "ops:metrics"})

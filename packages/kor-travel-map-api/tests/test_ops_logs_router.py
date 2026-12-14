@@ -560,10 +560,14 @@ def test_deprecated_system_logs_alias_keeps_the_old_shape_and_filters_request_id
 ) -> None:
     calls = _patch_logs(monkeypatch, [_log_row()], has_more=False)
     client = _secured_client()
+    for scope in ("ops:read", "ops:logs"):
+        denied = client.get("/v1/ops/system-logs", headers=_service(_READ, scope))
+        assert denied.status_code == 403
+    assert not calls
     response = client.get(
         "/v1/ops/system-logs",
         params={"level": "error", "source": "providers.kma", "request_id": _RID},
-        headers={**_service(_READ, "ops:read"), "X-Request-ID": _RID},
+        headers={**_service(_LOGS, "ops:logs"), "X-Request-ID": _RID},
     )
     assert response.status_code == 200, response.text
     assert calls[0]["exact_level"] == "ERROR"
@@ -574,6 +578,9 @@ def test_deprecated_system_logs_alias_keeps_the_old_shape_and_filters_request_id
     assert item["level"] == "error"
     assert item["source"] == "providers.kma"
     assert item["created_at"]
+    assert "actor" not in item
+    assert item["detail"]["token"] == "[REDACTED]"
+    assert "abcdef" not in item["message"]
     # PinVi가 보낸 요청 ID(ops token = 믿는 peer)를 그대로 쓴다 — PinVi의 meta provenance 검사.
     assert body["meta"]["request_id"] == _RID
 
