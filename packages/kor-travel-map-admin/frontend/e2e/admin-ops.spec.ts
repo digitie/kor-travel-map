@@ -2,6 +2,7 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import { expectCallTimeline, expectInboundCall } from "./ops-browser-test";
 import { mockOpsDatasetCatalog } from "./ops-dataset-catalog-mock";
 
 // 손으로 쓴 record shape 대신 **생성된 OpenAPI 스키마**에 바인딩한다(#308 리뷰).
@@ -167,6 +168,7 @@ const MOCK_SYSTEM_LOGS: OpsLogsResponse = {
   meta: MOCK_LOG_META,
 };
 
+const INBOUND_REQUEST_ID = "66666666-6666-4666-8666-666666666666";
 const MOCK_API_CALL_LOGS: InboundCallsResponse = {
   data: {
     items: [
@@ -175,9 +177,11 @@ const MOCK_API_CALL_LOGS: InboundCallsResponse = {
         duration_ms: 1,
         error_code: null,
         method: "GET",
-        request_id: "e2e-api-call-log",
+        request_id: INBOUND_REQUEST_ID,
         request_log_id: "r_66666666666646668666666666666666",
-        route: "/v1/ops/logs",
+        route: "/v1/ops/logs?key=private-query#private-fragment",
+        actor: "private-actor",
+        client: "private-client",
         status: 200,
       },
     ],
@@ -220,7 +224,17 @@ async function mockOpsLogs(page: Page) {
       `Unhandled API call logs route: ${request.method()} ${apiPath}`,
     );
   });
-  await page.route("**/api/proxy/v1/ops/timeline/*", async (route) => {
+  await page.route("**/api/proxy/v1/ops/timeline/" + INBOUND_REQUEST_ID, async (route) => {
+    expect(route.request().method()).toBe("GET");
+    await fulfillJson(route, {
+      data: {
+        request_id: INBOUND_REQUEST_ID,
+        items: [{ app: "map", at: MOCK_LOG_META.generated_at, kind: "request", ref: INBOUND_REQUEST_ID, summary: "Map inbound trace" }],
+      },
+      meta: MOCK_LOG_META,
+    });
+  });
+  await page.route("**/api/proxy/v1/ops/timeline/11111111-2222-4333-8444-555555555555", async (route) => {
     await fulfillJson(route, {
       data: {
         request_id: "11111111-2222-4333-8444-555555555555",
@@ -747,6 +761,22 @@ test.describe("admin/ops pages", () => {
     await expect(page.getByText("Integrity issues")).toBeVisible();
     await expect(page.getByLabel("issue status")).toBeVisible();
   });
+
+  for (const width of [390, 1440]) {
+    test("인바운드 요청 JSON과 같은 요청의 타임라인 " + width, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/ops/logs");
+      await page.getByRole("tab", { name: "API 호출", exact: true }).click();
+      const href = "/ops/logs/request/" + INBOUND_REQUEST_ID;
+      const link = await expectInboundCall(page, {
+        requestId: INBOUND_REQUEST_ID,
+        href,
+        expected: "/v1/ops/logs",
+        forbidden: /private-(query|fragment|actor|client)/,
+      });
+      await expectCallTimeline(page, link, href, "Map inbound trace");
+    });
+  }
 
   test("/v1/ops/logs", async ({ page }) => {
     await page.goto("/ops/logs");
