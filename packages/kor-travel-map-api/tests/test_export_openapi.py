@@ -1013,3 +1013,36 @@ def test_public_curation_collection_item_group_pin_required_types_and_enums() ->
         "curations"
     ]["items"]
     assert group_curations == {"$ref": "#/components/schemas/PublicCurationItemView"}
+
+
+def test_all_profiles_keep_file_format_and_report_each_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load_script_module()
+    monkeypatch.setattr(script, "_build_spec", lambda profile: {"z": "지도", "a": profile})
+    admin, user, service = (tmp_path / f"{name}.json" for name in ("admin", "user", "service"))
+    args = [
+        "--profile",
+        "all",
+        "--output",
+        str(admin),
+        "--user-output",
+        str(user),
+        "--service-output",
+        str(service),
+    ]
+    assert script.main(args) == 0
+    for output in (admin, user, service):
+        expected = '{\n  "a": "' + output.stem + '",\n  "z": "지도"\n}'
+        assert output.read_bytes() == expected.encode()
+    user.write_bytes(b"  " + user.read_bytes() + b"\n")
+    assert script.main([*args, "--check"]) == 0
+
+    admin.unlink()
+    service.write_bytes(b"{}")
+    assert script.main([*args, "--check"]) == 1
+    errors = capsys.readouterr().err
+    assert f"missing: {admin}" in errors
+    assert f"OpenAPI drift detected in {service}" in errors
+    assert not admin.exists()
+    assert service.read_bytes() == b"{}"

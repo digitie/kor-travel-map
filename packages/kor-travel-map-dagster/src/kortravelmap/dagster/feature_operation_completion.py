@@ -21,7 +21,7 @@ sensor는 이 run 자체를 ``panel_only``로 본다. 자동 재시도는 두지
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from kortravelcommon.dagster import RecoveryPolicy
-from kortravelcommon.dagster_runtime import single_process_job
+from kortravelcommon.dagster_jobs import JobFactory
 from kortravelmap.infra.transaction_limits import connection_check_interval
 
 from dagster import DagsterRunStatus, Failure, OpExecutionContext, op
@@ -154,12 +154,9 @@ async def _sweep(
     return completed, failed
 
 
-@single_process_job(
+@JobFactory("map", RecoveryPolicy(max_runtime_seconds=_COMPLETION_MAX_RUNTIME_SECONDS)).job(
     name=FEATURE_OPERATION_COMPLETION_JOB_NAME,
     tags={
-        **RecoveryPolicy(max_runtime_seconds=_COMPLETION_MAX_RUNTIME_SECONDS).tags(
-            project="map", job_name=FEATURE_OPERATION_COMPLETION_JOB_NAME
-        ),
         "kor_travel_map.job_scope": "maintenance",
         "kor_travel_map.job_kind": "feature_operation_completion",
         **run_priority_tags(FEATURE_OPERATION_COMPLETION_JOB_NAME),

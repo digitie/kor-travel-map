@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from kortravelcommon.dagster import RecoveryPolicy
+from kortravelcommon.dagster_jobs import JobFactory
 from kortravelmap.core.sync_scope import DATASET_WIDE_SYNC_SCOPE
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_DATASETS
 from kortravelmap.providers.knps import (
@@ -24,7 +25,6 @@ from dagster import (
     ScheduleDefinition,
     ScheduleEvaluationContext,
     SkipReason,
-    define_asset_job,
 )
 
 from .assets import (
@@ -602,17 +602,19 @@ def _run_cap_seconds(spec: FeatureLoadScheduleSpec) -> int | None:
     return spec.max_runtime_seconds or spec.hard_runtime_seconds
 
 
-def _feature_load_definition_tags(spec: FeatureLoadScheduleSpec) -> dict[str, str]:
-    cap = _run_cap_seconds(spec)
-    tags = RecoveryPolicy(max_runtime_seconds=cap or 21_600).tags(
-        project="map", job_name=spec.job_name
+def _feature_load_job(spec: FeatureLoadScheduleSpec):
+    policy = RecoveryPolicy(max_runtime_seconds=_run_cap_seconds(spec) or 21_600)
+    return JobFactory("map", policy).asset_job(
+        spec.job_name,
+        selection=[spec.asset],
+        description=spec.description,
+        tags={
+            "kor_travel_map.operation_key": spec.job_name,
+            **_execution_scope_tags(spec),
+            **run_priority_tags(spec.job_name),
+        },
+        config=_resolved_run_config(spec),
     )
-    tags["kor_travel_map.operation_key"] = spec.job_name
-    tags.update(_execution_scope_tags(spec))
-    tags.update(run_priority_tags(spec.job_name))
-    if cap is not None:
-        tags[MAX_RUNTIME_SECONDS_TAG] = str(cap)
-    return tags
 
 
 def _feature_load_schedule_tags(
@@ -630,16 +632,7 @@ def _feature_load_schedule_tags(
     return tags
 
 
-FEATURE_LOAD_JOBS: Final = [
-    define_asset_job(
-        spec.job_name,
-        selection=[spec.asset],
-        description=spec.description,
-        tags=_feature_load_definition_tags(spec),
-        config=_resolved_run_config(spec),
-    )
-    for spec in FEATURE_LOAD_SCHEDULE_SPECS
-]
+FEATURE_LOAD_JOBS: Final = [_feature_load_job(spec) for spec in FEATURE_LOAD_SCHEDULE_SPECS]
 """정기 Feature 적재 schedule이 실행하는 asset job 목록."""
 
 

@@ -48,6 +48,7 @@ from time import monotonic
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, TypeVar
 
+from kortravelcommon.backoff import exponential_delay
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -955,9 +956,9 @@ class AsyncKorTravelMapClient:
                     or not armed_lock_wait_expired(opened)
                 ):
                     raise
-                pause = min(
-                    _FEATURE_LOAD_REOPEN_BACKOFF_MAX_SECONDS,
-                    _FEATURE_LOAD_REOPEN_BACKOFF_SECONDS * 2 ** (attempt - 1),
+                pause = exponential_delay(
+                    _FEATURE_LOAD_REOPEN_BACKOFF_SECONDS, attempt - 1,
+                    cap=_FEATURE_LOAD_REOPEN_BACKOFF_MAX_SECONDS,
                 ) * random.uniform(0.5, 1.0)
                 remaining_ms = budget_ms - int(1000 * (monotonic() - began + pause))
                 if remaining_ms < _FEATURE_LOAD_REOPEN_MIN_WAIT_MS:

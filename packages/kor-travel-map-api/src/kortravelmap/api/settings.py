@@ -1392,6 +1392,12 @@ class ApiSettings(BaseSettings):
             "``KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS``(JSON 배열)."
         ),
     )
+    ops_prometheus_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("KT_OPS_PROMETHEUS_URL", "ops_prometheus_url"),
+        exclude=True,
+        repr=False,
+    )
     ops_live_ticket_secret: SecretStr | None = Field(
         default=None,
         validation_alias=AliasChoices("KT_OPS_LIVE_TICKET_SECRET", "ops_live_ticket_secret"),

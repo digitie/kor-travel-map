@@ -28,12 +28,11 @@
 
 from __future__ import annotations
 
-import math
 from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from typing import Final
 
 import httpx
+from kortravelcommon.backoff import retry_after_number, retry_after_seconds
 
 from .quota_exhaustion import quota_exhaustion_cause
 from .upstream_retry import NONRETRYABLE_FAILURE_KINDS
@@ -183,25 +182,14 @@ def parse_retry_after(value: object) -> float | None:
     읽을 수 없으면 ``None``.
     """
 
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int | float):
-        seconds = float(value)
-        return seconds if math.isfinite(seconds) and seconds >= 0 else None
-    if not isinstance(value, str) or not value.strip():
-        return None
+    if not isinstance(value, str):
+        return retry_after_number(value)
     text = value.strip()
     try:
         seconds = float(text)
     except ValueError:
-        try:
-            moment = parsedate_to_datetime(text)
-        except (TypeError, ValueError, IndexError):
-            return None
-        if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=UTC)
-        return max(0.0, (moment - datetime.now(UTC)).total_seconds())
-    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+        return retry_after_seconds(text, now=datetime.now(UTC), assume_utc=True)
+    return retry_after_number(seconds)
 
 
 def upstream_retry_after_seconds(exc: BaseException) -> float | None:

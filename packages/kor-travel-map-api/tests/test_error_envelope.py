@@ -193,6 +193,8 @@ def test_request_validation_error_uses_error_envelope() -> None:
     assert body["code"] == "VALIDATION_ERROR"
     assert body["detail"] == "요청 값이 올바르지 않습니다."
     assert body["errors"]
+    for error in body["errors"]:
+        assert set(error) == {"loc", "msg", "type"}
     assert body["request_id"]
 
 

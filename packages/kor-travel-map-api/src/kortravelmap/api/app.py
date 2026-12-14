@@ -30,6 +30,7 @@ import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from kortravelcommon.validation import safe_validation_errors
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError, GeoRequestError
 from kortravelmap.infra import (
     CacheTargetStreamConflict,
@@ -236,6 +237,7 @@ _OPS_OBSERVABILITY_PATHS = frozenset(
         "/v1/ops/health-deep",
         "/v1/ops/logs",
         "/v1/ops/metrics",
+        "/v1/ops/resources",
         "/v1/ops/system-logs",
         "/v1/ops/timeline/{request_id}",
     }
@@ -566,7 +568,9 @@ def _apply_route_security_contract(
         for method, operation in path_item.items():
             if method not in _OPENAPI_HTTP_METHODS or not isinstance(operation, dict):
                 continue
-            service_capable = method == "get" or (method == "post" and path == _OPS_CANCEL_PATH)
+            service_capable = (method == "get" and path != "/v1/ops/resources") or (
+                method == "post" and path == _OPS_CANCEL_PATH
+            )
             operation["security"] = (
                 _ADMIN_OR_OPS_SECURITY if service_capable else _ADMIN_BFF_SECURITY
             )
@@ -677,9 +681,19 @@ def _manual_feature_create_validation_errors(
     """M01 create 입력 오류를 Pydantic 버전·원문 값과 분리해 공개한다."""
 
     sanitized: list[dict[str, str]] = []
-    for error in exc.errors():
-        location = error.get("loc")
-        parts = list(location) if isinstance(location, tuple | list) else []
+    # 생성 계약에 명시된 서버 관리 필드만 거부 응답에서 이름을 공개한다.
+    managed = frozenset(
+        {
+            "feature_id",
+            "idempotency_key",
+            "operator",
+            "lifecycle_state",
+            "publication_state",
+            "quality_state",
+        }
+    )
+    for error in safe_validation_errors(exc.errors(), public_extra_fields=managed):
+        parts = error["loc"]
         if parts and parts[0] == "body":
             parts.pop(0)
         field = ".".join(str(part) for part in parts) or "body"
@@ -1040,7 +1054,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             status_code=422,
             code="VALIDATION_ERROR",
             message="요청 값이 올바르지 않습니다.",
-            details={"errors": exc.errors()},
+            details={"errors": safe_validation_errors(exc.errors(), request=request)},
             request_id=request_id,
         )
 
@@ -1536,7 +1550,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         # common py 0.1.0.dev9부터 운영 계약 모델이 모두 `Ops*`라 Map `PageMeta`·`Problem`과
         # schema 이름이 겹치지 않는다 — capabilities·polling 대체를 OpenAPI에 그대로 싣는다
         # (WS는 OpenAPI 밖, common 계약 설계 §5가 정본).
-        application.include_router(build_ops_live_router(ops_live_hub), prefix="/v1/ops")
+        application.include_router(build_ops_live_router(ops_live_hub, settings), prefix="/v1/ops")
         # 공용 운영 동작(common ActionStore, 설계 §4.9) — 동작별 역할은 서비스가 다시 본다.
         application.include_router(
             ops_actions_router,

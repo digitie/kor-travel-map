@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
+from kortravelcommon.pg_errors import original_sqlstate
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -188,7 +189,7 @@ async def lock_stream_row_or_conflict(
         # 만들고, 그 뒤 어떤 문장도 `InFailedSQLTransactionError`가 되어 **원래 오류를
         # 가린다**. 그리고 abort된 transaction은 어차피 rollback되므로 transaction 범위
         # 설정도 함께 사라진다 — 되돌릴 것이 없다.
-        if getattr(exc.orig, "sqlstate", None) not in {"55P03", "57014"}:
+        if original_sqlstate(exc) not in {"55P03", "57014"}:
             raise
         raise CacheTargetStreamConflict(
             "stream_busy",

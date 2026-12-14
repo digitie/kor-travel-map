@@ -23,6 +23,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
+from kortravelcommon.pg_errors import explicit_pg_chain
+
 __all__ = [
     "MAX_FAILURE_MESSAGE_CHARS",
     "FailureSummary",
@@ -102,18 +104,7 @@ def redact_failure_text(text: str, *, limit: int = MAX_FAILURE_MESSAGE_CHARS) ->
 def _explicit_chain(exc: BaseException) -> list[BaseException]:
     """``exc``부터 명시적 원인(``__cause__``, SQLAlchemy ``orig``)을 따라간 목록."""
 
-    chain: list[BaseException] = []
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen and len(chain) < _MAX_CHAIN:
-        seen.add(id(current))
-        chain.append(current)
-        orig = getattr(current, "orig", None)
-        if isinstance(orig, BaseException) and id(orig) not in seen:
-            current = orig
-            continue
-        current = current.__cause__
-    return chain
+    return list(explicit_pg_chain(exc, limit=_MAX_CHAIN, skip_seen_orig=True))
 
 
 def _sqlstate(exc: BaseException) -> str | None:

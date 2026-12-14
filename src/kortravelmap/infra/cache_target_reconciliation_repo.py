@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID, uuid4
 
+from kortravelcommon.pg_errors import original_sqlstate
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -1393,7 +1394,7 @@ async def _barrier_snapshot_stream(
             )
         ).one_or_none()
     except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) in {"55P03", "57014"}:
+        if original_sqlstate(exc) in {"55P03", "57014"}:
             raise CacheTargetStreamConflict(
                 "snapshot_barrier_timeout",
                 "snapshot stream writer barrier 대기 시간이 초과되었습니다.",
@@ -1429,7 +1430,7 @@ async def _lock_snapshot_stream_for_build(
             )
         ).one_or_none()
     except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) in {"55P03", "57014"}:
+        if original_sqlstate(exc) in {"55P03", "57014"}:
             raise CacheTargetStreamConflict(
                 "snapshot_barrier_timeout",
                 "snapshot stream writer barrier 대기 시간이 초과되었습니다.",
@@ -1482,7 +1483,7 @@ async def _stream_snapshot_capture(
         async for row in result:
             yield row
     except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) == "57014":
+        if original_sqlstate(exc) == "57014":
             raise CacheTargetStreamConflict(
                 "snapshot_build_timeout",
                 "snapshot materialization query 제한 시간이 초과되었습니다.",
@@ -1635,7 +1636,7 @@ async def _persist_snapshot_material(
         if batch:
             await session.execute(text(_INSERT_MATERIAL_ITEM_SQL), batch)
     except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) == "57014":
+        if original_sqlstate(exc) == "57014":
             raise CacheTargetStreamConflict(
                 "snapshot_build_timeout",
                 "snapshot persistence query 제한 시간이 초과되었습니다.",

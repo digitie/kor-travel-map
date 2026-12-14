@@ -323,3 +323,15 @@ def test_metrics_non_ascii_authorization_fails_closed_401_not_500() -> None:
     with pytest.raises(HTTPException) as excinfo:
         require_metrics_token(request)  # type: ignore[arg-type]
     assert excinfo.value.status_code == 401
+
+
+@pytest.mark.unit
+def test_custom_method_does_not_create_a_series() -> None:
+    app = create_app(ApiSettings(features_routes_enabled=False))
+    client = TestClient(app)
+    response = client.request("X-NONCE", "/unregistered/secret-id")
+    assert response.status_code == 404
+    body = client.get("/metrics").text
+    assert _find_http_request(body, method="other", path="__unmatched__", status_code="404")
+    assert "secret-id" not in body
+    assert "X-NONCE" not in body

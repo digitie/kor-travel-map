@@ -38,7 +38,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.context import request_id_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
-from kortravelcommon.ops.events import read_live_cursor, read_watermark
+from kortravelcommon.ops.events import read_live_position
+from kortravelcommon.ops.live import can_read_audit
 from kortravelcommon.ops.models import (
     Instant,
     OpsCallRecord,
@@ -341,8 +342,7 @@ async def get_ops_logs(
     if source == "system" and cursor is None:
         # 로그와 cursor를 같은 snapshot에서 읽는다. 이후의 새 로그는 원장이 전달한다.
         conn = await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        _purged, ledger_id = await read_watermark(conn, MAP_LEDGER.schema)
-        live_cursor = await read_live_cursor(conn, MAP_LEDGER.schema)
+        live_cursor, ledger_id = await read_live_position(conn, MAP_LEDGER.schema)
     rows, has_more = await list_ops_logs(
         session,
         source=source,
@@ -401,7 +401,7 @@ def _request_item(row: OpsRequestRow) -> TimelineItem:
         at=row.at,
         app=APP_NAME,
         kind="request",
-        ref=row.request_log_id,
+        ref=row.request_id,
         summary=f"{row.method} {row.route} → {row.status}{code} ({row.duration_ms}ms)",
         level=_status_level(row.status),
     )
@@ -501,15 +501,23 @@ async def _peer_timeline(
                                 reason="UPSTREAM_STATUS")
     try:
         payload = response.json()
-        raw_items = payload["data"]["items"]
-        items = _PEER_ITEMS.validate_python(raw_items)
+        data = payload["data"]
+        if not isinstance(data, dict) or data.get("request_id", request_id) != request_id:
+            raise ValueError("요청 ID가 일치하지 않습니다.")
+        items = _PEER_ITEMS.validate_python(data["items"])
     except (ValueError, KeyError, TypeError, ValidationError):
         return [], OpsSourceStatus(name=peer.app, status="unavailable", checked_at=checked,
                                 reason="BAD_RESPONSE")
     # 항목의 앱 이름은 설정이 정한다(peer가 다른 앱을 사칭하지 못한다). summary는 한 번 더 가린다.
     return (
         [
-            item.model_copy(update={"app": peer.app, "summary": redact_text(item.summary)})
+            item.model_copy(
+                update={
+                    "app": peer.app,
+                    "summary": redact_text(item.summary),
+                    "ref": request_id if item.kind == "request" else item.ref,
+                }
+            )
             for item in items
         ],
         OpsSourceStatus(name=peer.app, status="ok", checked_at=checked),
@@ -675,7 +683,7 @@ async def get_inbound_calls(
                     route=row.route,
                     status=row.status,
                     duration_ms=row.duration_ms,
-                    actor=row.actor,
+                    actor=row.actor if can_read_audit(_principal.scopes) else None,
                     client=row.client,
                     bytes_out=row.bytes_out,
                     error_code=row.error_code,

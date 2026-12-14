@@ -38,7 +38,6 @@ spec의 경고 임계 ``stale_alert_after``다. 임계는 읽기 쪽 계약 ``da
 # ``from __future__ import annotations``를 쓰지 않는다 — 다른 Dagster 모듈과 같다.
 import asyncio
 import contextlib
-import math
 import random
 import time
 from collections.abc import Awaitable, Callable
@@ -46,6 +45,8 @@ from datetime import datetime, timedelta
 from typing import Any, Final, NoReturn
 
 import httpx
+from kortravelcommon.backoff import exponential_delay
+from kortravelcommon.dagster_deadline import remaining_run_seconds, run_start_or_now
 from kortravelcommon.dagster_retry import release_traceback_frames
 from kortravelmap.infra.valkey_state import GenerationMeta, StateStoreError
 from kortravelmap.providers.kor_travel_transport import (
@@ -320,16 +321,10 @@ def run_deadline(context: OpExecutionContext, default_cap_seconds: int, tail_sec
         record = context.instance.get_run_record_by_id(context.run_id)
     except Exception:  # noqa: BLE001 — 시작 시각을 모르면 지금부터 센다(적재를 막지 않는다)
         record = None
-    start_time = getattr(record, "start_time", None)
-    elapsed = 0.0
-    if (
-        isinstance(start_time, int | float)
-        and not isinstance(start_time, bool)
-        and math.isfinite(start_time)
-        and 0 < start_time <= now
-    ):
-        elapsed = now - float(start_time)
-    return time.monotonic() + cap - tail_seconds - elapsed
+    elapsed = now - run_start_or_now(getattr(record, "start_time", None), now=now)
+    return time.monotonic() + remaining_run_seconds(
+        cap, elapsed_seconds=elapsed, reserve_seconds=tail_seconds
+    )
 
 
 async def retry_state_store_outage(
@@ -355,7 +350,7 @@ async def retry_state_store_outage(
         attempt = int(context.retry_number)
     except Exception:  # noqa: BLE001 — retry_number가 없는 context(테스트 대역)
         attempt = 0
-    wait = jittered(STATE_STORE_RETRY_DELAY_SECONDS * (2**attempt))
+    wait = jittered(exponential_delay(STATE_STORE_RETRY_DELAY_SECONDS, attempt))
     if attempt >= STATE_STORE_MAX_RETRIES or time.monotonic() + wait >= deadline:
         raise exc
     with contextlib.suppress(Exception):

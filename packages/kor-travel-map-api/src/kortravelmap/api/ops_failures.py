@@ -45,8 +45,14 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx
-from kortravelcommon.http import bounded_request
+from kortravelcommon.ops.alert_delivery import TelegramPolicy, telegram_request
 from kortravelcommon.ops.events import emit_event
+from kortravelcommon.ops.failure_processor import (
+    DeliveryResult,
+    process_alerts,
+    retry_delay,
+    transition,
+)
 from kortravelcommon.ops.models import to_kst_iso
 from kortravelcommon.ops.redaction import redact_text
 from kortravelcommon.ops.signature import (
@@ -204,35 +210,25 @@ def decide_alert(
     최신부터 처리하므로 뒤 성공이 먼저 기록될 수 있다). 발생은 세지만 이미 해소된 실패이므로
     다시 열거나 알리지 않는다.
     """
-    if superseded and kind in RESOLVABLE_KINDS:
-        if prev is None:
-            return AlertDecision("resolved", False, None, "superseded_by_success")
-        return AlertDecision(prev.state, False, prev.mute_until, "superseded_by_success")
-    if kind == "canceled_manual":
-        if prev is None:
-            return AlertDecision("open", False, None, "manual_cancel")
-        return AlertDecision(prev.state, False, prev.mute_until, "manual_cancel")
-    if prev is None:
-        return AlertDecision("open", True, None, "new")
-    recent = prev.last_alert_at is not None and now - prev.last_alert_at < coalesce
-    if prev.state == "muted":
-        if prev.mute_until is not None and prev.mute_until > now:
-            return AlertDecision("muted", False, prev.mute_until, "muted")
-        return AlertDecision("open", not recent, None, "mute_expired")
-    if prev.state == "acked":
-        return AlertDecision("acked", False, None, "acked")
-    if prev.state == "resolved":
-        return AlertDecision("open", not recent, None, "recurrence_after_resolved")
-    if kind == "infra" and (
-        prev.last_alert_at is None or now - prev.last_alert_at >= infra_reminder
-    ):
-        return AlertDecision("open", True, None, "infra_reminder")
-    return AlertDecision("open", False, None, "open_recurrence")
+    superseded = superseded and kind in RESOLVABLE_KINDS
+    preserve_mute = superseded or kind == "canceled_manual"
+    change = transition(
+        prev.state if prev else None,
+        now=now,
+        last_alert=prev.last_alert_at if prev else None,
+        mute_until=prev.mute_until if prev and (prev.state == "muted" or preserve_mute) else None,
+        manual=kind == "canceled_manual",
+        superseded=superseded,
+        coalesce=coalesce,
+        repeat_open=False,
+        reminder=infra_reminder if kind == "infra" else None,
+    )
+    return AlertDecision(change.state, change.alert, change.mute_until, change.reason)
 
 
 def delivery_backoff(attempts: int) -> timedelta:
     """attempts번째 시도 뒤 다음 시도까지: 5분·10분·20분·40분·60분(상한)."""
-    return min(timedelta(minutes=5) * (1 << max(0, attempts - 1)), timedelta(hours=1))
+    return retry_delay(attempts)
 
 
 # 저장 ----------------------------------------------------------------------
@@ -554,32 +550,15 @@ class TelegramAlerter:
 
     async def send(self, message: str) -> str | None:
         """보내면 ``None``, 실패면 분류 코드(``HTTP_403``·``ConnectTimeout`` 등 — 비밀 없음)."""
-        if not self.enabled:
+        if self._token is None or self._chat_id is None:
             return "DISABLED"
-        try:
-            response = await bounded_request(
-                self._client,
-                "POST",
-                f"{self._base}/bot{self._token}/sendMessage",
-                json={
-                    "chat_id": self._chat_id,
-                    "text": message[:4000],
-                    "disable_web_page_preview": True,
-                },
-                max_response_bytes=64 * 1024,
-                total_timeout_seconds=10.0,
-            )
-        except httpx.HTTPError as exc:
-            return type(exc).__name__[:64]
-        if response.status_code != 200:
-            return f"HTTP_{response.status_code}"
-        try:
-            body = response.json()
-        except ValueError:
-            return "BAD_JSON"
-        if not isinstance(body, dict) or body.get("ok") is not True:
-            return "TELEGRAM_NOT_OK"
-        return None
+        return await telegram_request(
+            self._client, api_base=self._base, token=self._token, chat_id=self._chat_id,
+            message=message[:4000],
+            policy=TelegramPolicy(
+                timeout=10, size=64 * 1024, network="class", rejected="TELEGRAM_NOT_OK",
+            ),
+        )
 
 
 def alert_message(row: Mapping[str, Any], *, app: str = "map") -> str:
@@ -640,6 +619,7 @@ UPDATE ops.ops_alert_delivery SET
   next_attempt_at = CASE WHEN CAST(:retry_seconds AS double precision) IS NULL THEN NULL
     ELSE now() + make_interval(secs => CAST(:retry_seconds AS double precision)) END
 WHERE signature = :signature AND run_id = :run_id AND channel = :channel
+  AND attempts = :attempt AND status IN ('pending', 'failed')
 """
 )
 
@@ -658,6 +638,12 @@ ORDER BY next_attempt_at LIMIT :limit
 )
 
 
+@dataclass(frozen=True)
+class _Claim:
+    attempt: int
+    context: dict[str, Any]
+
+
 class AlertDispatcher:
     """commit 뒤 경보 전송과 sweeper(leader만 부른다)."""
 
@@ -671,7 +657,8 @@ class AlertDispatcher:
     async def deliver(self, key: DeliveryKey, *, force: bool = False) -> str | None:
         """한 전달 행을 선점해 보낸다. 결과 상태(``sent``·``failed``) 또는 선점 실패면 ``None``."""
         keys = {"signature": key.signature, "run_id": key.run_id, "channel": key.channel}
-        async with self.engine.begin() as conn:
+
+        async def claim(conn: AsyncConnection) -> list[_Claim]:
             claimed = (
                 await conn.execute(
                     _CLAIM_SQL,
@@ -680,35 +667,34 @@ class AlertDispatcher:
                 )
             ).first()
             if claimed is None:
-                return None
-            attempts = int(claimed[0])
+                return []
             context = (await conn.execute(_DELIVERY_CONTEXT_SQL, keys)).mappings().first()
-        if context is None:
-            return None
-        try:
-            message = alert_message(dict(context), app=self.app)
-        except Exception:  # noqa: BLE001 — 본문을 못 만들어도 선점 행을 pending에 묶지 않는다
-            logger.warning("경보 본문 생성 실패 signature=%s", key.signature, exc_info=True)
-            error: str | None = "MESSAGE_BUILD_FAILED"
-        else:
-            error = await self.alerter.send(message)
-        if error is None:
-            status, retry = "sent", None
-        elif attempts >= MAX_DELIVERY_ATTEMPTS:
-            status, retry = "failed", None
-        else:
-            status, retry = "failed", delivery_backoff(attempts).total_seconds()
-        async with self.engine.begin() as conn:
-            await conn.execute(
+            return [] if context is None else [_Claim(int(claimed[0]), dict(context))]
+
+        async def send(item: _Claim) -> str | None:
+            try:
+                message = alert_message(item.context, app=self.app)
+            except Exception:  # noqa: BLE001
+                logger.warning("경보 본문 생성 실패 signature=%s", key.signature, exc_info=True)
+                return "MESSAGE_BUILD_FAILED"
+            return await self.alerter.send(message)
+
+        async def finish(conn: AsyncConnection, item: _Claim, result: DeliveryResult) -> bool:
+            delay = result.retry_after(item.attempt, MAX_DELIVERY_ATTEMPTS)
+            update = await conn.execute(
                 _FINISH_SQL,
-                {**keys, "status": status, "error_code": error, "retry_seconds": retry},
+                {**keys, "status": result.status, "error_code": result.error,
+                 "attempt": item.attempt,
+                 "retry_seconds": delay.total_seconds() if delay else None},
             )
+            if update.rowcount != 1:
+                return False
             # 이벤트의 상태는 전송 전에 읽은 값이 아니라 이 transaction에서 다시 읽은 값이다
             # (전송 중 ack·mute·resolve가 끼어들 수 있다).
             current = (
                 await conn.execute(_SIGNATURE_NOW_SQL, {"signature": key.signature})
             ).mappings().first()
-            row = current if current is not None else context
+            row = current if current is not None else item.context
             await emit_signature_event(
                 conn,
                 signature=str(row["signature"]),
@@ -719,14 +705,17 @@ class AlertDispatcher:
                 count_total=int(row["count_total"]),
                 last_seen_at=row["last_seen_at"],
                 last_run_id=str(row["last_run_id"]),
-                delivery_status=status,
+                delivery_status=result.status,
             )
-        if error is not None:
-            logger.warning(
-                "실패 서명 경보 전송 실패 signature=%s attempts=%s error=%s",
-                key.signature, attempts, error,
-            )
-        return status
+            if result.error is not None:
+                logger.warning(
+                    "실패 서명 경보 전송 실패 signature=%s attempts=%s error=%s",
+                    key.signature, item.attempt, result.error,
+                )
+            return True
+
+        results = await process_alerts(self.engine, claim, send, finish)
+        return results[0].status if results else None
 
     async def deliver_all(self, keys: Sequence[DeliveryKey]) -> None:
         for key in keys:

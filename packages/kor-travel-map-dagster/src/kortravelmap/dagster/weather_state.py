@@ -48,10 +48,10 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from email.utils import parsedate_to_datetime
 from typing import Any, Final, TypeVar
 
 import httpx
+from kortravelcommon.backoff import exponential_delay, retry_after_seconds
 from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.dto.weather_state import WeatherForecastState
 from kortravelmap.infra.outbound_http import WEATHER_CALL_TARGET, outbound_async_client
@@ -315,15 +315,9 @@ def _problem_code(response: httpx.Response) -> str | None:
 def _retry_after_seconds(value: str | None) -> float | None:
     """``Retry-After``(초 또는 HTTP-date)를 초로. 읽을 수 없으면 ``None``."""
     text = (value or "").strip()
-    if text.isascii() and text.isdigit():
+    if len(text) > 9 and text.isascii() and text.isdigit():
         return float(int(text)) if len(text) <= 12 else 1e12  # 아주 길면 그냥 "아주 오래"
-    try:
-        when = parsedate_to_datetime(text)
-    except (TypeError, ValueError, IndexError, OverflowError):
-        return None
-    if when.tzinfo is None:
-        return None
-    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+    return retry_after_seconds(text, now=datetime.now(UTC))
 
 
 def _raise_weather_status(response: httpx.Response, path: str) -> None:
@@ -438,9 +432,9 @@ async def _weather_get(
             if attempt >= attempts or not _weather_retryable(exc):
                 raise
             delay = _jitter(
-                min(
-                    _WEATHER_RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),
-                    upstream_retry.DEFAULT_UPSTREAM_MAX_DELAY_SECONDS,
+                exponential_delay(
+                    _WEATHER_RETRY_BASE_DELAY_SECONDS, attempt - 1,
+                    cap=upstream_retry.DEFAULT_UPSTREAM_MAX_DELAY_SECONDS,
                 )
             )
             if not _fits_before_deadline(delay) or not budget.try_consume():
@@ -489,7 +483,7 @@ async def _weather_get_page(
         except _WeatherUnavailable as exc:
             clock.slowest = max(clock.slowest, time.monotonic() - started)
             backoff = min(
-                _jitter(_WEATHER_PAGE_RETRY_BASE_DELAY_SECONDS * 2 ** (attempt - 1)),
+                _jitter(exponential_delay(_WEATHER_PAGE_RETRY_BASE_DELAY_SECONDS, attempt - 1)),
                 _WEATHER_PAGE_RETRY_MAX_DELAY_SECONDS,
             )
             delay = max(backoff, exc.retry_after or 0.0)

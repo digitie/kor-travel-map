@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 
 from kortravelcommon.dagster import RecoveryPolicy
-from kortravelcommon.dagster_runtime import single_process_job
+from kortravelcommon.dagster_jobs import JobFactory
 from kortravelmap.infra.failure_summary import FailureSummary, summarize_failure
 from kortravelmap.infra.feature_update_executor import (
     FeatureUpdateTerminalizationFailed,
@@ -170,14 +170,9 @@ async def execute_feature_update_request_op(
     return metadata
 
 
-@single_process_job(
+@JobFactory("map", RecoveryPolicy(max_runtime_seconds=21_600)).job(
     name="feature_update_request_worker",
-    tags={
-        **RecoveryPolicy(max_runtime_seconds=21_600).tags(
-            project="map", job_name="feature_update_request_worker"
-        ),
-        **run_priority_tags("feature_update_request_worker"),
-    },
+    tags=run_priority_tags("feature_update_request_worker"),
 )
 def feature_update_request_worker_job() -> None:
     """Dagster run 1개가 feature update request 1건을 실행한다."""
