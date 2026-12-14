@@ -1,26 +1,44 @@
-import { redactText } from "@kor-travel/ui/ops";
+import { isOpsAccessDenied, matchesLogFilters, projectOpsLog, redactText } from "@kor-travel/ui/ops";
 import type {
-  OpsEnvelope,
+  OpsTimelineLinks,
   OpsLogConsoleProps,
   OpsLogListData,
   OpsLogQuery,
   OpsLogRecord,
-  OpsConsoleTimeline,
   OpsSourceStatus,
 } from "@kor-travel/ui/ops";
 
-import { getJson, pathWithQuery } from "@/api/client";
+import { mapOps } from "@/api/map-ops";
+
+export const timelineLinks: OpsTimelineLinks = {
+  refHref: (item) => item.kind === "call" && item.app === "map" && /^c_[a-f0-9]{32}$/.test(item.ref)
+    ? "/ops/logs/calls/" + encodeURIComponent(item.ref)
+    : undefined,
+};
 
 export const loadTimeline: OpsLogConsoleProps["loadTimeline"] = async (id, signal) => {
-  const { data, meta } = await getJson<OpsEnvelope<OpsConsoleTimeline>>(
-    `/v1/ops/timeline/${encodeURIComponent(id)}`, { signal },
-  );
-  // Map 요청 행의 ref는 저장 행 ID다. 공용 화면은 응답의 요청 ID로 연결한다.
-  const items = data.items.map((item) =>
-    item.kind === "request" ? { ...item, ref: data.request_id } : item,
-  );
-  return { data: { ...data, items }, meta };
+  if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || id === "." || id === "..") {
+    throw new Error("요청 ID를 확인하세요.");
+  }
+  const { data, meta } = await mapOps.logs.loadTimeline(id, signal);
+  if (data.request_id !== id) throw new Error("다른 요청의 타임라인입니다.");
+  // 요청 행에는 저장 행 ID가 올 수 있다. 공용 타임라인은 검증된 요청 ID를 사용한다.
+  const items = data.items.map(({ kind, app, ref, at, summary, level }) => ({
+    kind, app, at, level, summary: redactText(summary),
+    ref: kind === "request" ? id : ref,
+  }));
+  return { data: { request_id: id, items }, meta };
 };
+
+export function publicLog(row: OpsLogRecord): OpsLogRecord {
+  const safe = projectOpsLog(row);
+  return {
+    ...safe,
+    message: redactText(safe.message),
+    logger: safe.logger && redactText(safe.logger),
+    event: safe.event && redactText(safe.event),
+  };
+}
 
 type StoredSource = Exclude<OpsLogRecord["source"], "run">;
 const stored: StoredSource[] = ["system", "audit", "request"];
@@ -32,16 +50,7 @@ function readSource(
   signal: AbortSignal,
 ) {
   const filters = { source, min_level, page_size: sampleSize };
-  return getJson<OpsEnvelope<OpsLogListData>>(pathWithQuery("/v1/ops/logs", filters), { signal });
-}
-
-function matches(row: OpsLogRecord, term: string) {
-  return (
-    !term ||
-    [row.message, row.logger, row.event, row.request_id, row.run_id].some((field) =>
-      field?.toLowerCase().includes(term),
-    )
-  );
+  return mapOps.read<OpsLogListData>(signal, "/logs", filters);
 }
 
 // 각 원천의 최신 표본을 한 번 병합한다. 원천별 서버 커서는 서로 교환할 수 없다.
@@ -59,7 +68,7 @@ async function sample(query: OpsLogQuery, signal: AbortSignal) {
     const name = sources[index]!;
     if (result.status === "rejected") {
       const error = result.reason;
-      if (error?.status === 401 || error?.status === 403) throw error;
+      if (isOpsAccessDenied(error)) throw error;
       statuses.push({ name, status: "unavailable", checked_at: new Date().toISOString() });
       continue;
     }
@@ -70,19 +79,13 @@ async function sample(query: OpsLogQuery, signal: AbortSignal) {
       if (row.source !== name) continue;
       // 실행 탭은 실행 ID가 기록된 시스템 로그의 부분집합이다. 전체에서는 중복하지 않는다.
       if (query.source === "run" && !row.run_id) continue;
-      rows.push({
-        ...row,
-        message: redactText(row.message),
-        logger: row.logger && redactText(row.logger),
-        event: row.event && redactText(row.event),
-      });
+      rows.push(publicLog(row));
     }
   }
   if (!meta) throw new Error("로그 원천 조회 실패");
-  const term = query.q?.trim().toLowerCase() ?? "";
   const since = Date.parse(meta.generated_at ?? new Date().toISOString()) - query.minutes * 60_000;
   const items = rows
-    .filter((row) => Date.parse(row.at) >= since && matches(row, term))
+    .filter((row) => Date.parse(row.at) >= since && matchesLogFilters(row, { source: row.source, q: query.q }))
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return { items, meta: { ...meta, sources: statuses } };
 }

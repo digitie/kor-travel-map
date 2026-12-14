@@ -26,6 +26,7 @@ import { statusLabel, toneFor } from "@/lib/status-label";
 import { ExecutionDetailPanel } from "./execution-detail-panel";
 import { ExecutionTimeline, type TimelineFilters } from "./execution-timeline";
 import { PipelineEventsPanel } from "./events-panel";
+import { MapOpsSession } from "@/components/map-ops-session";
 import { CommonDagsterPanel } from "@/components/common-dagster-panel";
 import { parseExecutionParam } from "./pipeline-shared";
 import {
@@ -582,7 +583,7 @@ export function PipelineClient() {
                   onSelectExecution={selectExecution}
                   onUrlChange={updateUrl}
                 />
-                <CommonDagsterPanel />
+                <MapOpsSession><CommonDagsterPanel /></MapOpsSession>
               </div>
               {selected ? (
                 <div className="min-w-0">

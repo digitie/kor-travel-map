@@ -14,7 +14,7 @@ describe("ops live invalidation", () => {
     expect(opsLiveConnectionLabel("polling")).toBe("REST 폴링");
   });
 
-  it("ticket 401만 로그인 만료로 분류하고 kt1 ticket만 받는다", async () => {
+  it("ticket 401·403은 접근 거절로 분류하고 kt1 ticket만 받는다", async () => {
     vi.stubGlobal(
       "fetch",
       vi
@@ -26,8 +26,8 @@ describe("ops live invalidation", () => {
         .mockResolvedValueOnce(Response.json({ live_disabled: true })),
     );
 
-    await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({ name: "OpsLiveAuthError" });
-    await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({ name: "Error" });
+    await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({ name: "OpsLiveAuthError", status: 401 });
+    await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({ name: "OpsLiveAuthError", status: 403 });
     await expect(__testing.fetchOpsLiveTicket()).resolves.toBe("kt1.a.b");
     await expect(__testing.fetchOpsLiveTicket()).rejects.toThrow("형식");
     await expect(__testing.fetchOpsLiveTicket()).rejects.toMatchObject({

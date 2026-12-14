@@ -102,3 +102,13 @@ it("가린 값으로 검색해 비공개 문자열로 행의 존재를 추측할
   const masked = await load({ ...filters, q: "redacted" }, signal);
   expect(masked.data.items[0]?.message).toBe("https://example.test/?token=[REDACTED]");
 });
+
+it("표본에서 비공개 상세와 작업자 정보를 제거한다", async () => {
+  read.mockResolvedValue({
+    data: { items: [{ ...row("system", "08:53:00"), actor: "internal", detail: { note: "private" } }] },
+    meta,
+  });
+  const page = await createLogReader()({ ...query, source: "system" }, signal);
+  expect(page.data.items[0]).not.toHaveProperty("actor");
+  expect(page.data.items[0]).not.toHaveProperty("detail");
+});

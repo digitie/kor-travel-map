@@ -9,15 +9,12 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { usePipelineDagsterRunDetail } from "@/api/pipeline";
-
 import { getJson } from "@/api/client";
 import { CommonDagsterPanel } from "./common-dagster-panel";
 
-vi.mock("@/api/client", () => ({ getJson: vi.fn() }));
-vi.mock("@/api/pipeline", async () => ({
-  ...(await vi.importActual("@/api/pipeline")),
-  usePipelineDagsterRunDetail: vi.fn(),
+vi.mock("@/api/client", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/api/client")>()),
+  getJson: vi.fn(),
 }));
 afterEach(() => {
   cleanup();
@@ -69,7 +66,7 @@ it("HTTP 200 degraded 조회가 마지막 정상 실행을 지우지 않는다",
 });
 
 it("선택한 실패 run의 원인과 다음 로그 페이지를 기존 조회로 표시한다", async () => {
-  vi.mocked(getJson).mockResolvedValue({
+  vi.mocked(getJson).mockResolvedValueOnce({
     data: {
       status: "ok",
       checked_at: "2026-10-05T00:00:00Z",
@@ -87,24 +84,18 @@ it("선택한 실패 run의 원인과 다음 로그 페이지를 기존 조회�
       ],
     },
   });
-  vi.mocked(usePipelineDagsterRunDetail).mockImplementation(
-    (_runId, options) =>
-      ({
-        data: {
-          data: {
-            failure_reason: "fixture failure",
-            events: [
-              { message: options?.after ? "second event" : "first event" },
-            ],
-            event_cursor: options?.after ? null : "next",
-            event_has_more: !options?.after,
-          },
-        },
-        isLoading: false,
-        isError: false,
-        isFetching: false,
-      }) as unknown as ReturnType<typeof usePipelineDagsterRunDetail>,
-  );
+  vi.mocked(getJson).mockImplementation(async path => {
+    const more = !path.includes("after=next");
+    return {
+      data: {
+        status: "ok",
+        failure_reason: "fixture failure",
+        events: [{ event_type: "MessageEvent", message: more ? "first event" : "second event" }],
+        event_cursor: more ? "next" : null,
+        event_has_more: more,
+      },
+    };
+  });
   const cache = new QueryClient();
   render(
     <QueryClientProvider client={cache}>
@@ -114,15 +105,15 @@ it("선택한 실패 run의 원인과 다음 로그 페이지를 기존 조회�
   const select = await screen.findByRole("button", {
     name: "실행 상세: map_failed_job, failed-run",
   });
-  expect(vi.mocked(usePipelineDagsterRunDetail)).not.toHaveBeenCalled();
+  expect(getJson).toHaveBeenCalledTimes(1);
   fireEvent.click(select);
   await screen.findByText("fixture failure");
   expect(screen.getByText("first event")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "다음 로그 페이지" }));
   await screen.findByText("second event");
-  expect(vi.mocked(usePipelineDagsterRunDetail)).toHaveBeenLastCalledWith(
-    "failed-run",
-    { page_size: 50, after: "next" },
+  expect(getJson).toHaveBeenLastCalledWith(
+    "/v1/ops/pipeline/dagster-runs/failed-run?page_size=50&after=next",
+    { signal: expect.anything() },
   );
   fireEvent.click(select);
   expect(screen.queryByText("fixture failure")).toBeNull();
@@ -130,7 +121,7 @@ it("선택한 실패 run의 원인과 다음 로그 페이지를 기존 조회�
 });
 
 it("검색으로 선택한 행이 숨겨져도 상세의 작업과 실행 소속을 명시한다", async () => {
-  vi.mocked(getJson).mockResolvedValue({
+  vi.mocked(getJson).mockResolvedValueOnce({
     data: {
       status: "ok",
       checked_at: "2026-10-05T00:00:00Z",
@@ -152,18 +143,14 @@ it("검색으로 선택한 행이 숨겨져도 상세의 작업과 실행 소속
       ],
     },
   });
-  vi.mocked(usePipelineDagsterRunDetail).mockReturnValue({
+  vi.mocked(getJson).mockResolvedValueOnce({
     data: {
-      data: {
-        failure_reason: "Worker 실패",
-        events: [],
-        event_has_more: false,
-      },
+      status: "ok",
+      failure_reason: "Worker 실패",
+      events: [],
+      event_has_more: false,
     },
-    isLoading: false,
-    isError: false,
-    isFetching: false,
-  } as unknown as ReturnType<typeof usePipelineDagsterRunDetail>);
+  });
   const cache = new QueryClient();
   render(
     <QueryClientProvider client={cache}>
@@ -191,5 +178,30 @@ it("검색으로 선택한 행이 숨겨져도 상세의 작업과 실행 소속
   expect(detail.textContent).toContain("FAILURE");
   expect(detail.textContent).toContain("120초");
   expect(detail.textContent).not.toContain("job_beta");
+  cache.clear();
+});
+
+it.each([401, 403])("HTTP %i 거절 때 정상 표와 선택된 실행 상세를 버리고 자동 재시도하지 않는다", async status => {
+  vi.mocked(getJson)
+    .mockResolvedValueOnce({
+      data: {
+        status: "ok",
+        checked_at: "2026-10-05T00:00:00Z",
+        dagster_url: "http://dagster.test",
+        repositories: [],
+        recent_runs: [{ run_id: "run-private", job_name: "private_job", status: "FAILURE", tags: {} }],
+      },
+    })
+    .mockResolvedValueOnce({ data: { status: "ok", events: [], failure_reason: "private failure" } })
+    .mockRejectedValue({ status, message: "private backend response" });
+  const cache = new QueryClient();
+  render(<QueryClientProvider client={cache}><CommonDagsterPanel /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "실행 상세: private_job, run-private" }));
+  await screen.findByText("private failure");
+  fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
+  await screen.findByText("Dagster 조회 권한을 확인하세요.");
+  expect(screen.queryByText(/private/)).toBeNull();
+  expect(screen.queryByTestId("map-selected-run-detail")).toBeNull();
+  expect(getJson).toHaveBeenCalledTimes(3);
   cache.clear();
 });

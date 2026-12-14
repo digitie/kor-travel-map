@@ -105,6 +105,7 @@ describe("admin auth browser events", () => {
   });
 
   it("BroadcastChannel postMessage 실패가 logout 전파를 막지 않는다", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     const close = vi.fn();
     vi.stubGlobal(
       "BroadcastChannel",
@@ -126,25 +127,15 @@ describe("admin auth browser events", () => {
     unsubscribe();
   });
 
-  it("BroadcastChannel listener 등록이 실패해도 local subscriber를 유지한다", () => {
-    const close = vi.fn();
-    vi.stubGlobal(
-      "BroadcastChannel",
-      class {
-        close = close;
-
-        addEventListener(): void {
-          throw new Error("listener failed");
-        }
-      },
-    );
+  it("다른 탭의 로그아웃 저장소 알림만 수신하고 구독 해제 뒤에는 무시한다", () => {
     const listener = vi.fn();
     const unsubscribe = subscribeAdminLogout(listener);
-
-    publishAdminLogout();
-    expect(listener).toHaveBeenCalledTimes(1);
-    expect(close).toHaveBeenCalled();
-
+    const logout = new StorageEvent("storage", { key: "ktm:admin-logout" });
+    window.dispatchEvent(new StorageEvent("storage", { key: "other" }));
+    expect(listener).not.toHaveBeenCalled();
+    window.dispatchEvent(logout);
     unsubscribe();
+    window.dispatchEvent(logout);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

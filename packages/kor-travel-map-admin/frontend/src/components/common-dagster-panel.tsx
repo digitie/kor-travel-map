@@ -5,9 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { DagsterOperations } from "@kor-travel/ui/dagster-operations";
 import type { DagsterSnapshot } from "@kor-travel/ui/dagster-model";
 
-import { DagsterRunDetail } from "@/app/ops/pipeline/events-panel";
+import { isOpsAccessDenied, OpsListError } from "@kor-travel/ui/ops";
 
-import { getJson } from "@/api/client";
+import { DagsterRunDetail } from "@/app/ops/pipeline/events-panel";
+import { mapOps } from "@/api/map-ops";
 import type { components } from "@/api/types";
 import {
   lastTickOrWindowNotice,
@@ -45,19 +46,25 @@ function toDagsterSnapshot(data: Summary["data"]): DagsterSnapshot {
 export function CommonDagsterPanel() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const query = useQuery({
-    queryKey: ["pipeline", "common-dagster-summary"],
+    queryKey: ["pipeline", "dagster-runs", "summary"],
     queryFn: async ({ signal }) => {
-      const response = await getJson<Summary>("/v1/ops/pipeline/dagster-summary", { signal });
+      const response = await mapOps.read<Summary["data"]>(signal, "/pipeline/dagster-summary");
       // HTTP 200 degraded 응답도 실패로 취급해 마지막 정상 snapshot을 보존한다.
       if (response.data.status !== "ok") throw new Error("Dagster 상태를 확인하지 못했습니다. 마지막 정상 조회를 표시합니다.");
-      return response;
+      // 손상된 응답도 저장 전에 거부해 마지막 정상 표를 유지한다.
+      return { data: response.data, snapshot: toDagsterSnapshot(response.data) };
     },
-    refetchInterval: 30_000, staleTime: 5_000, gcTime: 60_000, retry: 1,
+    refetchInterval: query => isOpsAccessDenied(query.state.error) ? false : 30_000,
+    staleTime: 0, gcTime: 0,
+    retry: (count, error) => !isOpsAccessDenied(error) && count < 1,
   });
+  if (isOpsAccessDenied(query.error)) {
+    return <OpsListError message="Dagster 조회 권한을 확인하세요." />;
+  }
   const data = query.data?.data;
   const base = data?.dagster_url.replace(/\/$/, "") ?? "";
   return <section className="map-common-surface min-w-0" aria-label="Dagster 운영 상태" data-testid="pipeline-dagster-runs-panel">
-    <DagsterOperations snapshot={data ? toDagsterSnapshot(data) : null}
+    <DagsterOperations snapshot={query.data?.snapshot ?? null}
       error={query.isError ? "Dagster 연결을 확인하지 못했습니다. 마지막 정상 조회를 표시합니다." : undefined}
       loading={query.isFetching} onRefresh={() => { void query.refetch(); }}
       runUrl={id => `${base}/runs/${encodeURIComponent(id)}`}
@@ -69,7 +76,7 @@ export function CommonDagsterPanel() {
         <h3 className="font-semibold">{run.jobName}</h3>
         <p className="break-all">실행 ID: <code>{run.runId}</code></p>
         <p>상태: {run.status} · 실행 시간 상한: {run.maxRuntimeSeconds ? `${run.maxRuntimeSeconds}초` : "미확인"}</p>
-        <DagsterRunDetail runId={run.runId} />
+        <DagsterRunDetail runId={run.runId} refreshKey={query.dataUpdatedAt} />
       </div> : null}
       testId="map-common-dagster" />
   </section>;
