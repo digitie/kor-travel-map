@@ -45,6 +45,7 @@ from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_ope
 from kortravelmap.api.dagster_graphql import DagsterUrlConfigurationError, dagster_urls
 from kortravelmap.api.ops_actions import ACTION_SPECS
 from kortravelmap.api.response import request_id as response_request_id
+from kortravelmap.api.routers.ops_actions import action_principal
 from kortravelmap.api.settings import ops_live_ticket_secret_is_usable
 
 if TYPE_CHECKING:
@@ -247,7 +248,9 @@ def build_ops_live_router(hub: LiveHub, settings: ApiSettings) -> APIRouter:
                 ),
                 topics=_topics_for(principal, hub.topics.values()),
                 # 운영 동작 ``POST {ops}/actions``(PR2) — 서비스 토큰은 동작을 하지 못한다.
-                actions=sorted(ACTION_SPECS) if principal.sub != OPS_ACTOR else [],
+                actions=action_principal(
+                    request, OpsOperatorContext(actor=principal.sub, scopes=principal.scopes)
+                ).access.visible(sorted(ACTION_SPECS)),
             ),
             meta=OpsMeta(
                 request_id=response_request_id(request),

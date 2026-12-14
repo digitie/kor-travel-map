@@ -115,10 +115,14 @@ class FakeActionStore:
         self.rows[key] = record
         return record
 
-    async def get(self, actor: str, action_id: str) -> ActionRecord | None:
+    async def get(
+        self, actor: str, action_id: str, *, allowed_actions: frozenset[str] | None = None,
+    ) -> ActionRecord | None:
         key = (actor, action_id)
         record = self.rows.get(key)
-        if record is not None and record.state == "in_progress" and key in self.expired:
+        if record is None or (allowed_actions is not None and record.action not in allowed_actions):
+            return None
+        if record.state == "in_progress" and key in self.expired:
             return self._unknown(key)
         return record
 

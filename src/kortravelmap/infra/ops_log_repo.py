@@ -269,7 +269,9 @@ SELECT 'a_' || id::text AS log_id, {_AUDIT_LEVEL_SQL} AS level, created_at AS at
        'ops.action' AS logger, action AS event,
        action || ' ' || target_kind || ':' || target_id || ' → ' || COALESCE(result, state)
            || COALESCE(' — ' || reason, '') AS message,
-       request_id, NULL::text AS run_id, actor,
+       CASE WHEN recovered_request_id = CAST(:request_id AS text)
+            THEN recovered_request_id ELSE request_id END AS request_id,
+       NULL::text AS run_id, actor,
        jsonb_build_object('action_id', action_id, 'tier', tier, 'state', state,
                           'result', result, 'reason_code', reason_code,
                           'http_status', http_status, 'dry_run', dry_run,

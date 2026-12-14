@@ -11,6 +11,7 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ from fastapi.testclient import TestClient
 from kortravelcommon.ops.models import OpsActionRequest, OpsActionTarget
 
 from kortravelmap.api.app import create_app
+from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
 from kortravelmap.api.db import get_session
 from kortravelmap.api.ops_actions import (
     ACTION_SPECS,
@@ -152,8 +154,7 @@ def test_run_allowed_actions_follow_common_rules() -> None:
     assert _reasons(_facts("STARTED", tags=upload))["run.cancel"] is None
     assert _reasons(_facts("FAILURE", tags=upload))["run.reexecute"] == "APP_STATE"
     kill = ActionPrincipal(actor="a", can_operate=True, can_destructive=False)
-    assert _reasons(_facts("STARTED"), kill)["run.cancel"] == "DESTRUCTIVE_DISABLED"
-    assert _reasons(_facts("STARTED"), kill)["run.force_terminate"] == "DESTRUCTIVE_DISABLED"
+    assert set(_reasons(_facts("STARTED"), kill)) == {"run.reexecute"}
     assert _reasons(_facts("FAILURE"), kill)["run.reexecute"] is None
 
 
@@ -218,6 +219,12 @@ class _Dagster:
         self.calls.append(str(name))
         if self.down:
             raise httpx.ConnectError("down")
+        if name is None and "query DagsterOperatorRun(" in body["query"]:
+            # 첫 조회 뒤 소속 저장소가 달라진 경우. 공용 재실행기가 보내기 직전에 다시 확인한다.
+            return httpx.Response(200, json={"data": {"runOrError": {
+                "__typename": "Run", "runId": RUN_ID, "status": "FAILURE",
+                "repositoryOrigin": {"repositoryLocationName": LOCATION,
+                                     "repositoryName": "other"}}}})
         if name == "KtOpsRunForAction":
             return httpx.Response(200, json={"data": {"runOrError": {
                 "__typename": "Run", "runId": RUN_ID, "status": self.status,
@@ -566,7 +573,7 @@ async def test_lease_loss_cancels_the_running_handler(monkeypatch: pytest.Monkey
     monkeypatch.setattr(actions, "_LEASE_RENEW_SECONDS", 0.01)
     monkeypatch.setitem(cast("dict[str, Any]", actions.HANDLERS), "failure.ack", slow)
     monkeypatch.setattr(store, "renew", lost)
-    ctx = service._context("admin", str(uuid.uuid4()), None)  # noqa: SLF001
+    ctx = service._context(ADMIN.access, str(uuid.uuid4()), None)  # noqa: SLF001
     req = OpsActionRequest(action="failure.ack", target=OpsActionTarget(kind="failure", id="v1:x"))
     result = await service._run_handler(ctx, ACTION_SPECS["failure.ack"], req, "tok")  # noqa: SLF001
     assert (result.result, result.reason_code) == ("unknown", "LEASE_LOST")
@@ -597,7 +604,7 @@ async def test_request_cancellation_joins_action_handler(monkeypatch: pytest.Mon
             stopped.set()
 
     monkeypatch.setitem(cast("dict[str, Any]", actions.HANDLERS), "failure.ack", slow)
-    ctx = service._context("admin", str(uuid.uuid4()), None)  # noqa: SLF001
+    ctx = service._context(ADMIN.access, str(uuid.uuid4()), None)  # noqa: SLF001
     req = OpsActionRequest(action="failure.ack", target=OpsActionTarget(kind="failure", id="v1:x"))
     task = asyncio.create_task(
         service._run_handler(ctx, ACTION_SPECS["failure.ack"], req, "tok")  # noqa: SLF001
@@ -643,3 +650,120 @@ def test_idempotency_header_is_required_in_openapi(
     [header] = [p for p in operation["parameters"] if p["name"] == "Idempotency-Key"]
     assert header["required"] is True
     assert header["in"] == "header"
+
+
+@pytest.mark.parametrize("action", ["run.cancel", "run.force_terminate"])
+@pytest.mark.parametrize("outcome", ["unknown", "accepted", "expired"])
+def test_revocation_precedes_replay_lookup_and_recovery(
+    harness: tuple[TestClient, _Dagster, FakeActionStore], action: str, outcome: str
+) -> None:
+    from dataclasses import replace
+
+    client, dagster, store = harness
+    key = str(uuid.uuid4())
+    body = {"action": action, "target": {"kind": "run", "id": RUN_ID},
+            "reason": "운영 중단 확인", "confirm_text": RUN_ID[:8]}
+    dagster.down = outcome != "accepted"
+    assert _post(client, body, key).json()["data"]["result"] == (
+        "accepted" if outcome == "accepted" else "unknown"
+    )
+    row_key = ("local-dev", key)
+    if outcome == "expired":
+        store.rows[row_key] = replace(store.rows[row_key], state="in_progress", result=None)
+        store.expired.add(row_key)
+    before = store.rows[row_key]
+    dagster.down, dagster.status = False, "CANCELED"
+    dagster.calls.clear()
+    app = cast("Any", client.app)
+    app.state.settings.admin_destructive_enabled = False
+    replay = _post(client, body, key)
+    assert (replay.status_code, replay.json()["code"]) == (403, "DESTRUCTIVE_DISABLED")
+    for response in (
+        client.get(f"/v1/ops/actions/{key}"),
+        client.post(f"/v1/ops/actions/{key}/recover", json={"confirm_text": RUN_ID[:8]}),
+    ):
+        assert (response.status_code, response.json()["code"]) == (404, "ACTION_NOT_FOUND")
+    assert not dagster.calls
+    assert not store.resolved
+    assert store.rows[row_key] == before
+
+
+def test_capabilities_and_lists_follow_current_access(
+    harness: tuple[TestClient, _Dagster, FakeActionStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kortravelmap.api.routers import ops_live
+
+    client, _, _ = harness
+    app = cast("Any", client.app)
+    raw = MagicMock()
+    raw.execution_options = AsyncMock(return_value=MagicMock())
+    engine = MagicMock()
+    engine.connect.return_value.__aenter__.return_value = raw
+    monkeypatch.setattr(app.state.ops_live_hub, "engine", engine)
+    monkeypatch.setattr(ops_live, "read_live_position", AsyncMock(return_value=("0", "ledger")))
+
+    def advertised() -> list[str]:
+        response = client.get("/v1/ops/capabilities")
+        assert response.status_code == 200
+        return list(response.json()["data"]["actions"])
+
+    assert advertised() == sorted(ACTION_SPECS)
+    app.state.settings.admin_destructive_enabled = False
+    assert advertised() == sorted(set(ACTION_SPECS) - {"run.cancel", "run.force_terminate"})
+    def current() -> OpsOperatorContext:
+        return context
+
+    app.dependency_overrides[require_ops_operator] = current
+    for actor, scopes in [(OPS_ACTOR, frozenset({"ops:read"})), ("local-dev", frozenset())]:
+        context = OpsOperatorContext(actor=actor, scopes=scopes)
+        assert advertised() == []
+        principal = ActionPrincipal(actor, True, True, scopes)
+        assert not run_allowed_actions(facts=_facts("STARTED"), principal=principal)
+        assert not failure_allowed_actions(state="open", mute_until=None, principal=principal)
+        assert not schedule_allowed_actions(
+            status="RUNNING", default_status=None, principal=principal,
+        )
+        assert not sensor_allowed_actions(status="STOPPED", principal=principal)
+        assert not job_allowed_actions(
+            job_name="feature_sync", settings=app.state.settings, principal=principal,
+        )
+
+
+def test_demotion_hides_same_actor_and_denies_legacy_commands(
+    harness: tuple[TestClient, _Dagster, FakeActionStore],
+) -> None:
+    client, dagster, store = harness
+    key = str(uuid.uuid4())
+    body = {"action": "run.cancel", "target": {"kind": "run", "id": RUN_ID},
+            "reason": "운영 중단 확인"}
+    dagster.down = True
+    assert _post(client, body, key).status_code == 202
+    dagster.calls.clear()
+    dagster.down, dagster.status = False, "CANCELED"
+    app = cast("Any", client.app)
+    app.dependency_overrides[require_ops_operator] = lambda: OpsOperatorContext(actor="local-dev")
+    assert _post(client, body, key).status_code == 403
+    assert client.get(f"/v1/ops/actions/{key}").status_code == 403
+    assert client.post(f"/v1/ops/actions/{key}/recover", json={}).status_code == 403
+    response = client.post(
+        "/v1/ops/pipeline/schedules/hourly/commands", json={"command": "start"},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert response.status_code == 403
+    assert len(store.rows) == 1
+    assert not store.resolved
+    assert not dagster.calls
+
+
+def test_common_reexecution_rechecks_repository_before_launch(
+    harness: tuple[TestClient, _Dagster, FakeActionStore],
+) -> None:
+    client, dagster, _ = harness
+    dagster.status = "FAILURE"
+    result = _post(
+        client, {"action": "run.reexecute", "target": {"kind": "run", "id": RUN_ID}},
+        str(uuid.uuid4()),
+    )
+    assert (result.status_code, result.json()["code"]) == (404, "RUN_NOT_FOUND")
+    assert dagster.calls == ["KtOpsRunForAction", "KtOpsRunsByTag", "None"]
+    assert not dagster.launches

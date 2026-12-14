@@ -187,6 +187,30 @@ async def test_common_writers_persist_with_the_runtime_login(
     assert geo.last_error_status == 503
 
 
+async def test_audit_log_returns_the_matched_request_id(api_runtime_engine: AsyncEngine) -> None:
+    original, recovered, target = (str(uuid.uuid4()) for _ in range(3))
+    async with AsyncSession(api_runtime_engine) as session:
+        row_id = await session.scalar(
+            text(
+                "INSERT INTO ops.ops_action (actor, action_id, action, target_kind, target_id, "
+                "tier, request_fingerprint, state, result, attempt, request_id, "
+                "recovered_request_id) "
+                "VALUES ('admin', gen_random_uuid(), 'failure.ack', 'failure', :target, "
+                "0, 'fp', 'done', 'accepted', 2, :original, :recovered) RETURNING id"
+            ),
+            {"target": target, "original": original, "recovered": recovered},
+        )
+        for request_id in (recovered, original, None):
+            rows, _ = await list_ops_logs(session, source="audit", request_id=request_id, q=target)
+            assert [(row.log_id, row.request_id) for row in rows] == [
+                (f"a_{row_id}", request_id or original)
+            ]
+        unrelated, _ = await list_ops_logs(
+            session, source="audit", request_id=str(uuid.uuid4()), q=target
+        )
+        assert unrelated == []
+
+
 async def test_record_ops_log_is_transactional_and_filters_work(
     migrated_engine: AsyncEngine, api_runtime_engine: AsyncEngine
 ) -> None:

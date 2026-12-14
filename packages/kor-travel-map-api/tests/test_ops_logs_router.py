@@ -547,6 +547,11 @@ def test_inbound_list_passes_filters(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls[0]["min_status"] == 400
     assert calls[0]["route"] == "issues"
     assert body["data"]["items"][0]["route"] == "/v1/admin/issues/{issue_id}/geocode"
+    response = _secured_client().get(
+        "/v1/ops/calls/inbound", headers=_service(_READ, "ops:read")
+    )
+    assert response.status_code == 200
+    assert response.json()["data"]["items"][0]["actor"] is None
 
 
 @pytest.mark.unit
