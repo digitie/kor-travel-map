@@ -222,7 +222,9 @@ def test_logs_cursor_round_trip_and_tamper_and_reuse(monkeypatch: pytest.MonkeyP
     assert calls[-1]["after"] == (_NOW, "l_" + "a" * 32)
 
     payload, _, sig = cursor.partition(".")
-    tampered = client.get("/v1/ops/logs", params={"q": "x", "cursor": payload + ".A" + sig[1:]})
+    first_char = "B" if sig[0] == "A" else "A"
+    tampered_cursor = f"{payload}.{first_char}{sig[1:]}"
+    tampered = client.get("/v1/ops/logs", params={"q": "x", "cursor": tampered_cursor})
     assert tampered.status_code == 422
     assert tampered.headers["content-type"].startswith("application/problem+json")
     assert tampered.json()["code"] == "CURSOR_TAMPERED"
