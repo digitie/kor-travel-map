@@ -18,8 +18,6 @@ ADR-045 D-1 defense-in-depth (ADR-005 amendment): 운영 인증의 **1차 책임
 from __future__ import annotations
 
 import hashlib
-import hmac
-import ipaddress
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,6 +25,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
+from kortravelcommon.auth import constant_time_equal, peer_in_networks
 from kortravelmap.infra.public_api_keys import (
     cached_active_public_api_key_hashes,
     public_api_key_matches,
@@ -119,7 +118,7 @@ _OPS_CANCEL_PATH_PATTERN = re.compile(
 #: ``ops:logs`` token이 닿는 exact 경로(설계 §10.1) — 로그·타임라인·호출 한 건. 다른 ops 경로는
 #: 이 token으로 읽지 못한다(endpoint scope 검사보다 앞의 경로 결박).
 _OPS_LOGS_PATH_PATTERN = re.compile(
-    r"\A/v1/ops/(?:logs|timeline/[^/]+|calls/(?!outbound\Z|inbound\Z)[^/]+)\Z"
+    r"\A/v1/ops/(?:logs|system-logs|timeline/[^/]+|calls/(?!outbound\Z|inbound\Z)[^/]+)\Z"
 )
 #: 관리자 세션(BFF)의 운영 scope — Map 역할 정책은 하나뿐이다(관리자 = 운영자).
 OPS_ADMIN_SCOPES: frozenset[str] = frozenset({"ops:read", "ops:logs", "ops:metrics"})
@@ -251,18 +250,8 @@ def _settings(request: Request) -> ApiSettings:
 
 
 def _peer_is_trusted(request: Request, settings: ApiSettings) -> bool:
-    peer_host = request.client.host if request.client is not None else ""
-    try:
-        peer = ipaddress.ip_address(peer_host)
-    except ValueError:
-        return False
-    for raw_network in settings.admin_trusted_proxy_cidrs:
-        try:
-            if peer in ipaddress.ip_network(raw_network, strict=False):
-                return True
-        except ValueError:
-            continue
-    return False
+    peer_host = request.client.host if request.client is not None else None
+    return peer_in_networks(peer_host, settings.admin_trusted_proxy_cidrs)
 
 
 def _admin_proxy_secret_matches(
@@ -274,7 +263,7 @@ def _admin_proxy_secret_matches(
     if expected is None:
         return True
     actual = (provided or request.headers.get(ADMIN_PROXY_SECRET_HEADER) or "").strip()
-    return bool(actual) and hmac.compare_digest(actual, expected.get_secret_value())
+    return bool(actual) and constant_time_equal(actual, expected.get_secret_value())
 
 
 def resolve_admin_proxy_context(
@@ -368,7 +357,7 @@ def _assert_manual_feature_create_authorized(
     if (
         expected_digest is None
         or supplied_digest is None
-        or not hmac.compare_digest(supplied_digest, expected_digest)
+        or not constant_time_equal(supplied_digest, expected_digest)
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -501,14 +490,14 @@ def require_ops_operator(
 
     read_expected = settings.ops_read_token
     cancel_expected = settings.ops_cancel_token
-    read_matches = read_expected is not None and hmac.compare_digest(
+    read_matches = read_expected is not None and constant_time_equal(
         token, read_expected.get_secret_value()
     )
-    cancel_matches = cancel_expected is not None and hmac.compare_digest(
+    cancel_matches = cancel_expected is not None and constant_time_equal(
         token, cancel_expected.get_secret_value()
     )
     logs_expected = settings.ops_logs_token
-    logs_matches = logs_expected is not None and hmac.compare_digest(
+    logs_matches = logs_expected is not None and constant_time_equal(
         token, logs_expected.get_secret_value()
     )
     if not read_matches and not cancel_matches and not logs_matches:
@@ -624,12 +613,12 @@ def build_request_id_trust(settings: ApiSettings) -> Callable[[Request], bool]:
             return True
         ops_token = (request.headers.get(OPS_TOKEN_HEADER) or "").strip()
         if ops_token and any(
-            hmac.compare_digest(_sha256_hex(ops_token), digest) for digest in ops_digests
+            constant_time_equal(_sha256_hex(ops_token), digest) for digest in ops_digests
         ):
             return True
         service_token = (request.headers.get(SERVICE_TOKEN_HEADER) or "").strip()
         return bool(service_token) and any(
-            hmac.compare_digest(_sha256_hex(service_token), digest)
+            constant_time_equal(_sha256_hex(service_token), digest)
             for digest in service_digests
         )
 
@@ -660,7 +649,7 @@ def require_ops_fixture_principal(
             f"{OPS_TOKEN_HEADER} 헤더가 필요합니다.",
         )
     expected = settings.ops_fixture_token
-    if expected is None or not hmac.compare_digest(token, expected.get_secret_value()):
+    if expected is None or not constant_time_equal(token, expected.get_secret_value()):
         raise _ops_auth_error(
             status.HTTP_403_FORBIDDEN,
             "OPS_TOKEN_INVALID",
@@ -697,7 +686,7 @@ def service_token_matches(request: Request, token: str | None = None) -> bool:
     headers = getattr(request, "headers", {})
     header_value = headers.get(SERVICE_TOKEN_HEADER) if hasattr(headers, "get") else None
     provided = token or header_value or ""
-    return hmac.compare_digest(provided, expected.get_secret_value())
+    return constant_time_equal(provided, expected.get_secret_value())
 
 
 async def require_service_token(
@@ -760,7 +749,7 @@ async def require_cache_target_service_principal(
         (
             entry
             for entry in settings.cache_target_service_principals
-            if hmac.compare_digest(entry.token_sha256, digest)
+            if constant_time_equal(entry.token_sha256, digest)
         ),
         None,
     )
@@ -807,7 +796,7 @@ async def _require_scoped_service_principal(
             supplied_ops_digest = _token_digest(supplied_ops_token)
             known_other_principal = known_other_principal or any(
                 other_secret is not None
-                and hmac.compare_digest(
+                and constant_time_equal(
                     supplied_ops_digest,
                     _token_digest(other_secret.get_secret_value()),
                 )
@@ -831,7 +820,7 @@ async def _require_scoped_service_principal(
         supplied_authorization = request.headers.get("Authorization") or ""
         scheme, _, credential = supplied_authorization.partition(" ")
         if settings.metrics_token is not None and scheme.casefold() == "bearer":
-            known_other_principal = known_other_principal or hmac.compare_digest(
+            known_other_principal = known_other_principal or constant_time_equal(
                 credential.strip().encode("utf-8"),
                 settings.metrics_token.get_secret_value().encode("utf-8"),
             )
@@ -849,7 +838,7 @@ async def _require_scoped_service_principal(
         )
     settings = _settings(request)
     digest = _token_digest(token)
-    if expected_digest is not None and hmac.compare_digest(digest, expected_digest):
+    if expected_digest is not None and constant_time_equal(digest, expected_digest):
         return CurationSnapshotServicePrincipalContext(
             principal_id=principal_id,
             scopes=frozenset({scope}),
@@ -858,7 +847,7 @@ async def _require_scoped_service_principal(
     # 403과 401의 경계는 기동 distinctness 검증과 같은 단일 목록이다. 목록에 있는 다른
     # scope의 유효 자격 증명이면 "권한 없음"이고, 어디에도 없으면 "인증 실패"다.
     known_other_scope = any(
-        hmac.compare_digest(digest, credential.sha256)
+        constant_time_equal(digest, credential.sha256)
         for credential in inbound_credentials(settings)
         if credential.scope != scope
     )
@@ -1123,7 +1112,7 @@ def require_metrics_token(request: Request) -> None:
     scheme_matches = scheme.lower() == METRICS_AUTHORIZATION_SCHEME.lower()
     credential_bytes = credential.strip().encode("utf-8")
     expected_bytes = expected.get_secret_value().encode("utf-8")
-    if not scheme_matches or not hmac.compare_digest(credential_bytes, expected_bytes):
+    if not scheme_matches or not constant_time_equal(credential_bytes, expected_bytes):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=(

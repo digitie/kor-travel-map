@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +17,7 @@ from kortravelmap.infra.ops_repo import (
     OpsIntegrityIssuePage,
 )
 from kortravelmap.infra.status_repo import StatusCounts
+from sqlalchemy.exc import SQLAlchemyError
 
 from kortravelmap.api.app import create_app
 from kortravelmap.api.db import get_read_snapshot_session, get_session
@@ -197,6 +199,20 @@ def test_consistency_and_issue_lists_pass_filters(
     assert issues.json()["data"]["items"][0]["message"] == "좌표 없음"
     assert issues.json()["data"]["items"][0]["last_seen_at"] == "2026-06-04T00:00:00Z"
     assert issues.json()["meta"]["page"]["page_size"] == 5
+
+
+@pytest.mark.unit
+def test_health_deep_hides_database_errors(
+    client: TestClient, session: _FakeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    execute = AsyncMock(side_effect=SQLAlchemyError("private-marker"))
+    monkeypatch.setattr(session, "execute", execute, raising=False)
+    response = client.get("/v1/ops/health-deep")
+    assert response.status_code == 503
+    assert "private-marker" not in response.text
+    checks = response.json()["data"]["checks"]
+    assert [item["status"] for item in checks] == ["error", "error", "ok"]
+    assert checks[2]["detail"].startswith("미점검")
 
 
 @pytest.mark.unit

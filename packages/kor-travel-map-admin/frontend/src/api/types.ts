@@ -2094,6 +2094,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/dagster/run-details/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ops Run */
+        get: operations["get_ops_run_v1_ops_dagster_run_details__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/dagster/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ops Schedules */
+        get: operations["get_ops_schedules_v1_ops_dagster_schedules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ops/datasets": {
         parameters: {
             query?: never;
@@ -2180,6 +2214,40 @@ export interface paths {
          * @description 기존 ops read principal로 후보 목록만 조회한다. 판정·병합 권한은 제공하지 않는다.
          */
         get: operations["ops_dedup_reviews_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 실패 서명 목록 */
+        get: operations["list_failures_v1_ops_failures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/failures/{signature}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 실패 서명 상세 */
+        get: operations["failure_detail_v1_ops_failures__signature__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2692,6 +2760,23 @@ export interface paths {
          * @description run은 스케줄이 가리키는 job을 현재 설정으로 1회 즉시 실행하고, start/stop은 스케줄 상태를 전환하며, reset은 코드 기본 상태로 되돌린다. 이 경로는 공용 운영 동작 `POST /v1/ops/actions`와 같은 쓰기 경로(common ActionStore — 같은 멱등 규칙·같은 감사 `ops_action`)를 지난다: run → `job.launch`(target schedule), start/stop → `schedule.start`/`schedule.stop`, reset → `schedule.reset`. 그래서 tier 확인도 같다 — `reset`·`run`은 사유 5자 이상이 필요하다(없으면 422 `REASON_REQUIRED`).
          */
         post: operations["post_pipeline_schedule_command_v1_ops_pipeline_schedules__schedule_name__commands_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 호스트·컨테이너·Dagster·데이터베이스 자원 상태 */
+        get: operations["resources_v1_ops_resources_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12247,6 +12332,44 @@ export interface components {
             /** Kind */
             kind: string;
         };
+        /** OpsAlertDelivery */
+        OpsAlertDelivery: {
+            /** At */
+            at: string | null;
+            /** Channel */
+            channel: string;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "sent" | "failed" | "suppressed" | "disabled" | "pending";
+        };
+        /**
+         * OpsAllowedAction
+         * @description 서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.
+         */
+        OpsAllowedAction: {
+            /** Action */
+            action: string;
+            /** Confirm Phrase */
+            confirm_phrase?: string | null;
+            /** Disabled Reason */
+            disabled_reason?: string | null;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /** Label Key */
+            label_key?: string | null;
+            /**
+             * Tier
+             * @enum {integer}
+             */
+            tier: 0 | 1 | 2 | 3;
+        };
         /** OpsCallRecord */
         OpsCallRecord: {
             /**
@@ -12306,6 +12429,29 @@ export interface components {
             /** Topics */
             topics: string[];
         };
+        /** OpsConcurrency */
+        OpsConcurrency: {
+            /** Active */
+            active: number;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @default unknown
+             * @enum {string}
+             */
+            kind: "pool" | "tag" | "unknown";
+            /** Pending Steps */
+            pending_steps: number;
+            /**
+             * Scope
+             * @default unknown
+             * @enum {string}
+             */
+            scope: "app" | "instance" | "unknown";
+            /** Slots */
+            slots: number | null;
+        };
         /**
          * OpsConsistencyReportRecord
          * @description consistency report HTTP 표현.
@@ -12348,6 +12494,51 @@ export interface components {
         OpsConsistencyReportsListResponse: {
             data: components["schemas"]["OpsConsistencyReportsData"];
             meta: components["schemas"]["Meta"];
+        };
+        /** OpsContainer */
+        OpsContainer: {
+            /** Cpu Pct */
+            cpu_pct: number | null;
+            /** Health */
+            health: string | null;
+            /** Host */
+            host: string;
+            /** Mem Bytes */
+            mem_bytes: number | null;
+            /** Mem Limit Bytes */
+            mem_limit_bytes: number | null;
+            /** Name */
+            name: string;
+            /** Net Rx Bps */
+            net_rx_bps: number | null;
+            /** Net Tx Bps */
+            net_tx_bps: number | null;
+            /**
+             * Sampled
+             * @default true
+             */
+            sampled: boolean;
+            /**
+             * Shared Network
+             * @default false
+             */
+            shared_network: boolean;
+            /** State */
+            state: string | null;
+        };
+        /** OpsDatabase */
+        OpsDatabase: {
+            /** Dead Tuple Top */
+            dead_tuple_top: components["schemas"]["OpsDeadTuples"][];
+            /**
+             * Lock Waits
+             * @description 현재 DB에서 잠금을 기다리는 고유 세션 수
+             */
+            lock_waits: number;
+            /** Long Transactions */
+            long_transactions: components["schemas"]["OpsTransaction"][];
+            /** Size Bytes */
+            size_bytes: number;
         };
         /**
          * OpsDatasetCatalogInfo
@@ -12917,6 +13108,15 @@ export interface components {
             data: components["schemas"]["OpsDatasetsGridData"];
             meta: components["schemas"]["Meta"];
         };
+        /** OpsDeadTuples */
+        OpsDeadTuples: {
+            /** Last Autovacuum */
+            last_autovacuum: string | null;
+            /** N Dead Tup */
+            n_dead_tup: number;
+            /** Table */
+            table: string;
+        };
         /**
          * OpsDedupFpStatsRecord
          * @description dedup 검토 큐 FP 통계.
@@ -12936,6 +13136,17 @@ export interface components {
             rejected: number;
             /** Resolved */
             resolved: number;
+        };
+        /** OpsDisk */
+        OpsDisk: {
+            /** Avail Bytes */
+            avail_bytes?: number | null;
+            /** Mount */
+            mount: string;
+            /** Total Bytes */
+            total_bytes: number | null;
+            /** Used Bytes */
+            used_bytes: number | null;
         };
         /** OpsEnvelope[InboundRequestList] */
         OpsEnvelope_InboundRequestList_: {
@@ -12962,6 +13173,16 @@ export interface components {
             data: components["schemas"]["OpsCapabilities"];
             meta: components["schemas"]["OpsMeta"];
         };
+        /** OpsEnvelope[OpsFailureList] */
+        OpsEnvelope_OpsFailureList_: {
+            data: components["schemas"]["OpsFailureList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsFailureSignature] */
+        OpsEnvelope_OpsFailureSignature_: {
+            data: components["schemas"]["OpsFailureSignature"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /** OpsEnvelope[OpsLivePollData] */
         OpsEnvelope_OpsLivePollData_: {
             data: components["schemas"]["OpsLivePollData"];
@@ -12977,10 +13198,152 @@ export interface components {
             data: components["schemas"]["OpsOutboundCallsData"];
             meta: components["schemas"]["OpsMeta"];
         };
+        /** OpsEnvelope[OpsResources] */
+        OpsEnvelope_OpsResources_: {
+            data: components["schemas"]["OpsResources"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsRunDetail] */
+        OpsEnvelope_OpsRunDetail_: {
+            data: components["schemas"]["OpsRunDetail"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsScheduleList] */
+        OpsEnvelope_OpsScheduleList_: {
+            data: components["schemas"]["OpsScheduleList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /** OpsEnvelope[TimelineData] */
         OpsEnvelope_TimelineData_: {
             data: components["schemas"]["TimelineData"];
             meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsFailureAck */
+        OpsFailureAck: {
+            /** At */
+            at: string;
+            /** By */
+            by: string;
+            /** Memo */
+            memo?: string | null;
+        };
+        /**
+         * OpsFailureChainException
+         * @description `message`는 가린 원문 1줄(300자 상한) — `ops:logs`가 없으면 응답에서 뺀다(§10.1).
+         *
+         *     JSON 키는 `class`다(Python 필드는 `class_`). 직렬화는 `by_alias=True`(FastAPI 기본).
+         */
+        OpsFailureChainException: {
+            /** App Frame */
+            app_frame?: string | null;
+            /** Class */
+            class: string;
+            /**
+             * Level
+             * @constant
+             */
+            level: "exception";
+            /** Message */
+            message?: string | null;
+            /** Sqlstate */
+            sqlstate?: string | null;
+        };
+        /** OpsFailureChainRun */
+        OpsFailureChainRun: {
+            /** At */
+            at: string | null;
+            /** Code */
+            code: string;
+            /**
+             * Level
+             * @constant
+             */
+            level: "run";
+        };
+        /** OpsFailureChainStep */
+        OpsFailureChainStep: {
+            /** At */
+            at: string | null;
+            /** Attempt */
+            attempt: number | null;
+            /**
+             * Level
+             * @constant
+             */
+            level: "step";
+            /** Step Key */
+            step_key: string;
+        };
+        /** OpsFailureChainUpstream */
+        OpsFailureChainUpstream: {
+            /** Call Id */
+            call_id: string;
+            /**
+             * Level
+             * @constant
+             */
+            level: "upstream";
+            /** Operation */
+            operation?: string | null;
+            /** Quota State */
+            quota_state?: string | null;
+            /** Result Code */
+            result_code?: string | null;
+            /** Status */
+            status: number | null;
+            /** Target */
+            target: string;
+        };
+        /**
+         * OpsFailureList
+         * @description `GET {ops}/failures`의 `data`(cursor는 `meta.page`).
+         */
+        OpsFailureList: {
+            /** Items */
+            items: components["schemas"]["OpsFailureSignature"][];
+        };
+        /**
+         * OpsFailureSignature
+         * @description 실패 서명 하나(§4.6). `sample_message`는 `ops:logs`가 없으면 뺀다(§10.1).
+         */
+        OpsFailureSignature: {
+            ack: components["schemas"]["OpsFailureAck"] | null;
+            /** Allowed Actions */
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
+            /** Count 24H */
+            count_24h: number;
+            /** Count Total */
+            count_total: number;
+            delivery: components["schemas"]["OpsAlertDelivery"] | null;
+            /** Error Class */
+            error_class: string | null;
+            /** First Seen At */
+            first_seen_at: string;
+            /** Job Keys */
+            job_keys: string[];
+            /** Last Run Id */
+            last_run_id: string | null;
+            /** Last Seen At */
+            last_seen_at: string;
+            /** Mute Until */
+            mute_until: string | null;
+            /** Reason */
+            reason: string;
+            /** Sample Message */
+            sample_message?: string | null;
+            /** Signature */
+            signature: string;
+            /** Sqlstate */
+            sqlstate: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "acked" | "muted" | "resolved";
+            /** Step Key */
+            step_key: string | null;
+            /** Upstream */
+            upstream: string | null;
         };
         /**
          * OpsHealthCheck
@@ -13017,6 +13380,30 @@ export interface components {
         OpsHealthDeepResponse: {
             data: components["schemas"]["OpsHealthDeepData"];
             meta: components["schemas"]["Meta"];
+        };
+        /** OpsHost */
+        OpsHost: {
+            /** Cpu Pct */
+            cpu_pct: number | null;
+            /** Disks */
+            disks: components["schemas"]["OpsDisk"][] | null;
+            /** Host */
+            host: string;
+            /** Load1 */
+            load1: number | null;
+            /** Mem Total Bytes */
+            mem_total_bytes: number | null;
+            /** Mem Used Bytes */
+            mem_used_bytes: number | null;
+            psi: components["schemas"]["OpsPressure"] | null;
+            /** Sampled At */
+            sampled_at: string;
+            /**
+             * Source
+             * @default prometheus
+             * @constant
+             */
+            source: "prometheus";
         };
         /**
          * OpsIntegrityIssueCountsRecord
@@ -13327,6 +13714,28 @@ export interface components {
             total?: number | null;
         };
         /**
+         * OpsPressure
+         * @description 커널의 10초 이동평균과 수집기 누적 초의 2분 변화율을 구분한다.
+         */
+        OpsPressure: {
+            /** Cpu Some Avg10 */
+            cpu_some_avg10?: number | null;
+            /** Cpu Some Pct 2M */
+            cpu_some_pct_2m?: number | null;
+            /** Io Full Avg10 */
+            io_full_avg10?: number | null;
+            /** Io Full Pct 2M */
+            io_full_pct_2m?: number | null;
+            /** Io Some Avg10 */
+            io_some_avg10?: number | null;
+            /** Io Some Pct 2M */
+            io_some_pct_2m?: number | null;
+            /** Mem Some Avg10 */
+            mem_some_avg10?: number | null;
+            /** Mem Some Pct 2M */
+            mem_some_pct_2m?: number | null;
+        };
+        /**
          * OpsProblem
          * @description M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).
          */
@@ -13375,6 +13784,210 @@ export interface components {
             used: number;
         };
         /**
+         * OpsResources
+         * @description GET {ops}/resources의 data. 제공하는 원천은 meta.sources에 선언한다.
+         */
+        OpsResources: {
+            /** Concurrency */
+            concurrency: components["schemas"]["OpsConcurrency"][] | null;
+            /** Containers */
+            containers: components["schemas"]["OpsContainer"][] | null;
+            db: components["schemas"]["OpsDatabase"] | null;
+            /** Hosts */
+            hosts: components["schemas"]["OpsHost"][] | null;
+            run_queue: components["schemas"]["OpsRunQueue"] | null;
+            valkey: components["schemas"]["OpsValkey"] | null;
+        };
+        /** OpsRun */
+        OpsRun: {
+            /** Attempt */
+            attempt: number | null;
+            /** Created At */
+            created_at: string | null;
+            /** Elapsed Ms */
+            elapsed_ms: number | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Job Key */
+            job_key: string;
+            /** Max Runtime Ms */
+            max_runtime_ms: number | null;
+            /** Parent Run Id */
+            parent_run_id: string | null;
+            process: components["schemas"]["OpsRunProcess"] | null;
+            /** Root Run Id */
+            root_run_id: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Src Ver */
+            src_ver?: string | null;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "QUEUED" | "NOT_STARTED" | "STARTING" | "STARTED" | "CANCELING" | "SUCCESS" | "FAILURE" | "CANCELED";
+            /** Tags */
+            tags: {
+                [key: string]: string;
+            };
+            trigger: components["schemas"]["OpsRunTrigger"] | null;
+        };
+        /**
+         * OpsRunDetail
+         * @description `GET {ops}/dagster/runs/{run_id}`의 `data`.
+         */
+        OpsRunDetail: {
+            /** Allowed Actions */
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
+            /** Event Cursor */
+            event_cursor: string | null;
+            failure: components["schemas"]["OpsRunFailure"] | null;
+            run: components["schemas"]["OpsRun"];
+            /** Same Signature Count 30D */
+            same_signature_count_30d: number | null;
+            /** Signature */
+            signature: string | null;
+            stall: components["schemas"]["OpsRunStallSummary"] | null;
+            /** Steps */
+            steps: components["schemas"]["OpsStep"][];
+        };
+        /**
+         * OpsRunFailure
+         * @description 원인 사슬 — 바깥(run) → 안(upstream) 순서.
+         */
+        OpsRunFailure: {
+            /** Chain */
+            chain: (components["schemas"]["OpsFailureChainRun"] | components["schemas"]["OpsFailureChainStep"] | components["schemas"]["OpsFailureChainException"] | components["schemas"]["OpsFailureChainUpstream"])[];
+            /** Reason */
+            reason: string;
+        };
+        /** OpsRunProcess */
+        OpsRunProcess: {
+            /** Container */
+            container: string | null;
+            /** Host */
+            host: string | null;
+            /** Pid */
+            pid: number | null;
+        };
+        /** OpsRunQueue */
+        OpsRunQueue: {
+            /**
+             * Counts Scope
+             * @default unknown
+             * @enum {string}
+             */
+            counts_scope: "app" | "instance" | "unknown";
+            /** In Progress */
+            in_progress: number | null;
+            /**
+             * Limit Scope
+             * @default unknown
+             * @enum {string}
+             */
+            limit_scope: "app" | "instance" | "unknown";
+            /** Max Concurrent */
+            max_concurrent: number | null;
+            /** Queued */
+            queued: number | null;
+        };
+        /**
+         * OpsRunStallSummary
+         * @description 실행 상세의 정체 요약. 원인 추정은 `GET .../stall`(`OpsStallEstimate`).
+         */
+        OpsRunStallSummary: {
+            /** Basis */
+            basis: string;
+            /** Suspected */
+            suspected: boolean;
+            /** Threshold Ms */
+            threshold_ms: number | null;
+        };
+        /**
+         * OpsRunTrigger
+         * @description `kind`: `schedule`·`sensor`·`manual`·`reexecution`(열린 값).
+         */
+        OpsRunTrigger: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name?: string | null;
+        };
+        /** OpsScheduleFlags */
+        OpsScheduleFlags: {
+            /** Overdue */
+            overdue: boolean;
+            /** Override */
+            override: boolean;
+        };
+        /**
+         * OpsScheduleHold
+         * @description `kind`: `freeze`·`rotation`(열린 값). `source`: 앱 hold 원천(`x.map.freeze` 등).
+         */
+        OpsScheduleHold: {
+            /** Kind */
+            kind: string;
+            /** Reason Code */
+            reason_code: string;
+            /** Since */
+            since: string | null;
+            /** Source */
+            source: string;
+            /** Until */
+            until: string | null;
+        };
+        /**
+         * OpsScheduleItem
+         * @description 스케줄·센서 하나(§4.8a). 조작 상태는 (`repository`, `code_location`, `kind`, `name`)로
+         *     구별한다 — job이 없는 센서도 위치·저장소로 따로 잠긴다. 둘 다 없으면 UI가 조작을 막는다.
+         */
+        OpsScheduleItem: {
+            /** Allowed Actions */
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
+            /** Code Location */
+            code_location?: string | null;
+            /** Cron */
+            cron?: string | null;
+            /** Default Status */
+            default_status: ("RUNNING" | "STOPPED") | null;
+            flags: components["schemas"]["OpsScheduleFlags"];
+            /** Holds */
+            holds: components["schemas"]["OpsScheduleHold"][];
+            /** Job Key */
+            job_key: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "schedule" | "sensor";
+            last_tick: components["schemas"]["OpsTickSummary"] | null;
+            /** Name */
+            name: string;
+            /** Next Tick At */
+            next_tick_at: string | null;
+            /** Repository */
+            repository?: string | null;
+            /** Src Ver */
+            src_ver: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "RUNNING" | "STOPPED";
+            /** Timezone */
+            timezone?: string | null;
+        };
+        /**
+         * OpsScheduleList
+         * @description `GET {ops}/dagster/schedules`의 `data`.
+         */
+        OpsScheduleList: {
+            /** Items */
+            items: components["schemas"]["OpsScheduleItem"][];
+        };
+        /**
          * OpsSourceStatus
          * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
          */
@@ -13390,6 +14003,74 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "stale" | "unavailable";
+        };
+        /** OpsStep */
+        OpsStep: {
+            /** Attempts */
+            attempts: components["schemas"]["OpsStepAttempt"][];
+            /** Ended At */
+            ended_at: string | null;
+            /** Src Ver */
+            src_ver?: string | null;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "PENDING" | "RUNNING" | "RETRYING" | "SUCCEEDED" | "FAILED" | "SKIPPED";
+            /** Step Key */
+            step_key: string;
+        };
+        /** OpsStepAttempt */
+        OpsStepAttempt: {
+            /** Ended At */
+            ended_at: string | null;
+            /** Error Class */
+            error_class?: string | null;
+            /** N */
+            n: number;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "PENDING" | "RUNNING" | "RETRYING" | "SUCCEEDED" | "FAILED" | "SKIPPED";
+        };
+        /**
+         * OpsTickSummary
+         * @description 마지막 tick. `status`는 Dagster tick 상태(`SUCCESS`·`FAILURE`·`SKIPPED`·`STARTED`).
+         */
+        OpsTickSummary: {
+            /** At */
+            at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Status */
+            status: string;
+        };
+        /** OpsTransaction */
+        OpsTransaction: {
+            /** Application Name */
+            application_name: string | null;
+            /** Pid */
+            pid: number;
+            /** Query Fingerprint */
+            query_fingerprint: string | null;
+            /** State */
+            state: string | null;
+            /** Xact Age Ms */
+            xact_age_ms: number;
+        };
+        /** OpsValkey */
+        OpsValkey: {
+            /** Connected Clients */
+            connected_clients: number | null;
+            /** Used Memory */
+            used_memory: number | null;
         };
         /**
          * PageMeta
@@ -23972,8 +24653,26 @@ export interface operations {
                     "application/json": components["schemas"]["OpsEnvelope_OpsActionRecord_"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -24811,6 +25510,126 @@ export interface operations {
             };
         };
     };
+    get_ops_run_v1_ops_dagster_run_details__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsRunDetail_"];
+                };
+            };
+            /** @description X-Kor-Travel-Map-Ops-Token 누락 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description token 불일치 또는 token에 결박되지 않은 scope/method/exact path 요청 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description X-Kor-Travel-Map-Ops-Scope 누락 또는 알 수 없는 scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_ops_schedules_v1_ops_dagster_schedules_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsScheduleList_"];
+                };
+            };
+            /** @description X-Kor-Travel-Map-Ops-Token 누락 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description token 불일치 또는 token에 결박되지 않은 scope/method/exact path 요청 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description X-Kor-Travel-Map-Ops-Scope 누락 또는 알 수 없는 scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     list_datasets_grid_v1_ops_datasets_get: {
         parameters: {
             query?: never;
@@ -25150,6 +25969,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DedupReviewListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_failures_v1_ops_failures_get: {
+        parameters: {
+            query?: {
+                state?: ("open" | "acked" | "muted" | "resolved") | null;
+                include_canceled?: boolean;
+                cursor?: string | null;
+                page_size?: number;
+            };
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsFailureList_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    failure_detail_v1_ops_failures__signature__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다. */
+                "X-Kor-Travel-Map-Ops-Scope"?: string | null;
+            };
+            path: {
+                signature: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsFailureSignature_"];
                 };
             };
             /** @description Validation Error */
@@ -26976,6 +27884,62 @@ export interface operations {
                 };
             };
             /** @description 저장소 또는 Dagster transport 장애 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    resources_v1_ops_resources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsResources_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Service Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

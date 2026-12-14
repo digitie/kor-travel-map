@@ -12,11 +12,11 @@
    ``mismatch``(409 ``IDEMPOTENCY_KEY_MISMATCH``) · ``new``(처리).
 3. 처리기 실행(lease heartbeat 20초) → 결과 5종 → ``ActionStore.complete``(결과 저장 +
    원장 ``action`` 이벤트가 한 transaction). Dagster 응답을 못 받으면 ``unknown``(202)이다.
-4. ``GET {ops}/actions/{id}``("결과 확인") — 같은 actor의 기록. ``unknown``이면 상위를 다시
+4. ``GET {ops}/actions/{id}`` — 소유자와 현재 권한을 확인하고 ``unknown``이면 상위를 다시
    조회해 결과가 정해지면 **다시 실행하지 않고** common ``ActionStore.resolve_unknown``으로
    확정한다(``resolved_by = requery``, 시도 수 그대로 — 예: 응답을 잃은 취소인데 run이 이미
    ``CANCELING``). 정해지지 않으면 현재 판정(``observed``)만 준다. ``POST .../recover``도 먼저 같은
-   재조회로 확정을 시도하고, 정해지지 않을 때만 역할·tier를 **그 시점에 다시** 확인한 뒤
+   권한으로 재조회를 시도하고, 정해지지 않을 때만 사유·확인 문구를 다시 확인한 뒤
    ``reopen_for_recover``로 새 시도를 열어 같은 처리기를 recover 모드로 다시 부른다. Map 동작은
    모두 재전송이 안전하다(run 상태 재조회·원본 run당 고정 재실행 키·파생 제출 키·schedule claim
    fencing). 저장된 ``params``에 가림 표식이 있으면 ``blocked``(``RECOVERY_NEEDS_OPERATOR``).
@@ -65,7 +65,8 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
 from kortravelcommon import dagster_ops
-from kortravelcommon.dagster_ops import RunAction, RunControlError, execute_run_action
+from kortravelcommon.ops import dagster_actions, failure_actions
+from kortravelcommon.ops.action_handler import ActionAccess
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
     ActionRecord,
@@ -99,6 +100,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api import dagster_schedule_service
+from kortravelmap.api.auth import OPS_ACTOR
 from kortravelmap.api.ops_failures import emit_signature_event
 
 if TYPE_CHECKING:
@@ -135,7 +137,6 @@ _LAUNCH_LOCK_WAIT_SECONDS: Final[int] = 140
 #: 동작 찾기→실행 직렬화 advisory 잠금 namespace(ASCII ``KTMA``; 원장 ``KTML``과 다르다).
 ACTION_LOCK_NAMESPACE: Final[int] = 1263816001
 MUTE_DEFAULT_HOURS: Final[int] = 24
-MUTE_MAX_HOURS: Final[int] = 168
 MEMO_MAX_CHARS: Final[int] = 500
 #: common 재실행이 대체 run에 다는 원본 run tag(``execute_run_action``).
 OPERATOR_SOURCE_RUN_TAG: Final[str] = "kortravel/operator-source-run"
@@ -190,14 +191,25 @@ class ActionPrincipal:
     actor: str
     can_operate: bool
     can_destructive: bool
+    scopes: frozenset[str] = frozenset({"ops:read"})
+
+    @property
+    def access(self) -> ActionAccess:
+        names = frozenset(
+            name for name, spec in ACTION_SPECS.items()
+            if self.can_operate and self.actor != OPS_ACTOR
+            and (self.can_destructive or not spec.destructive)
+        )
+        return ActionAccess(self.actor, self.scopes, names)
 
 
 def role_problem(spec: ActionSpec, principal: ActionPrincipal) -> str | None:
-    if not principal.can_operate:
-        return "FORBIDDEN"
-    if spec.destructive and not principal.can_destructive:
+    access = principal.access
+    if access.permits(spec.action):
+        return None
+    if spec.destructive and not principal.can_destructive and access.visible(ACTION_SPECS):
         return "DESTRUCTIVE_DISABLED"
-    return None
+    return "FORBIDDEN"
 
 
 # allowed_actions -----------------------------------------------------------
@@ -207,16 +219,13 @@ def _allowed(
     disabled: str | None,
     *,
     confirm_phrase: str | None = None,
-) -> OpsAllowedAction:
-    spec = ACTION_SPECS[action]
-    reason = role_problem(spec, principal) or disabled
-    return OpsAllowedAction(
-        action=action,
-        tier=spec.tier,
-        disabled_reason=reason,
-        confirm_phrase=confirm_phrase,
-        label_key=f"ops.action.{action}",
-    )
+) -> list[OpsAllowedAction]:
+    return [
+        item.model_copy(update={
+            "confirm_phrase": confirm_phrase, "label_key": f"ops.action.{action}",
+        })
+        for item in principal.access.allowed(action, disabled)
+    ]
 
 
 #: Map 도메인 기록과 묶인 run의 tag — common ``has_app_state``(설계 §4.9)의 Map 정의다.
@@ -306,7 +315,9 @@ def run_allowed_actions(*, facts: RunFacts, principal: ActionPrincipal) -> list[
     끝나지 않은 run의 강제 종료 tier 3·재실행)를 Map 앱 상태와 역할로 거른다. 판정은 표시용이며
     실행·recover 때 다시 본다."""
     return [
-        _allowed(
+        item
+        for name in dagster_ops.OPS_RUN_ACTION_NAMES.values()
+        for item in _allowed(
             name,
             principal,
             run_action_disabled(name, facts),
@@ -314,7 +325,6 @@ def run_allowed_actions(*, facts: RunFacts, principal: ActionPrincipal) -> list[
                 force_terminate_phrase(facts.run_id) if name == "run.force_terminate" else None
             ),
         )
-        for name in dagster_ops.OPS_RUN_ACTION_NAMES.values()
     ]
 
 
@@ -327,17 +337,19 @@ def failure_allowed_actions(
 ) -> list[OpsAllowedAction]:
     """실패 서명(§4.6)의 ``allowed_actions``."""
     current = now or datetime.now(UTC)
-    muted = state == "muted" and mute_until is not None and mute_until > current
-    return [
-        _allowed(
-            "failure.ack",
-            principal,
-            "ALREADY_ACKED" if state == "acked"
-            else "SIGNATURE_RESOLVED" if state == "resolved" else None,
-        ),
-        _allowed("failure.mute", principal, None),
-        _allowed("failure.unmute", principal, None if muted else "NOT_MUTED"),
-    ]
+    if state == "muted" and (mute_until is None or mute_until <= current):
+        state = "open"
+    # Map은 확인·해소 뒤에도 음소거할 수 있고 해제 사유는 실제 음소거 여부로 정한다.
+    items = failure_actions.failure_allowed_actions(principal.access, state)
+    for item in items:
+        item.label_key = f"ops.action.{item.action}"
+        if item.action == "failure.mute":
+            item.disabled_reason = None
+        elif item.action == "failure.unmute":
+            item.disabled_reason = None if state == "muted" else "NOT_MUTED"
+        elif state == "resolved":
+            item.disabled_reason = "SIGNATURE_RESOLVED"
+    return items
 
 
 def schedule_allowed_actions(
@@ -345,17 +357,17 @@ def schedule_allowed_actions(
 ) -> list[OpsAllowedAction]:
     """스케줄(§4.8a)의 ``allowed_actions``."""
     return [
-        _allowed("schedule.start", principal,
+        *_allowed("schedule.start", principal,
                  "ALREADY_RUNNING" if status == "RUNNING" else None),
-        _allowed("schedule.stop", principal,
+        *_allowed("schedule.stop", principal,
                  "ALREADY_STOPPED" if status == "STOPPED" else None),
-        _allowed(
+        *_allowed(
             "schedule.reset",
             principal,
             None if status is not None and default_status is not None and status != default_status
             else "NOT_OVERRIDDEN",
         ),
-        _allowed("job.launch", principal, None),
+        *_allowed("job.launch", principal, None),
     ]
 
 
@@ -363,8 +375,8 @@ def sensor_allowed_actions(
     *, status: str | None, principal: ActionPrincipal
 ) -> list[OpsAllowedAction]:
     return [
-        _allowed("sensor.start", principal, "ALREADY_RUNNING" if status == "RUNNING" else None),
-        _allowed("sensor.stop", principal, "ALREADY_STOPPED" if status == "STOPPED" else None),
+        *_allowed("sensor.start", principal, "ALREADY_RUNNING" if status == "RUNNING" else None),
+        *_allowed("sensor.stop", principal, "ALREADY_STOPPED" if status == "STOPPED" else None),
     ]
 
 
@@ -372,7 +384,7 @@ def job_allowed_actions(
     *, job_name: str, settings: ApiSettings, principal: ActionPrincipal
 ) -> list[OpsAllowedAction]:
     launchable = job_name in settings.ops_launchable_jobs
-    return [_allowed("job.launch", principal, None if launchable else "JOB_NOT_LAUNCHABLE")]
+    return _allowed("job.launch", principal, None if launchable else "JOB_NOT_LAUNCHABLE")
 
 
 # 처리기 --------------------------------------------------------------------
@@ -418,7 +430,7 @@ class ActionContext:
     graphql: MapDagsterGraphQL
     settings: ApiSettings
     http_client: httpx.AsyncClient
-    actor: str
+    access: ActionAccess
     action_id: str
     request_id: str | None
     recover: bool = False
@@ -500,22 +512,20 @@ async def _run_reexecute(
         if existing:
             effect = {"run_id": str(existing[0]["runId"]), "source_run_id": run_id}
             return _accepted(spec, effect) if ctx.recover else _unchanged(effect)
-        try:
-            new_run = await execute_run_action(
-                ctx.graphql.run_action_graphql(),
-                run_id=UUID(run_id),
-                action=RunAction.REEXECUTE,
-                location_name=ctx.graphql.location,
-                repository_name=ctx.graphql.repository,
-                app_state_tags=MAP_APP_STATE_TAGS,
-            )
-        except RunControlError as exc:
-            if exc.code == "run_not_found":
-                return _rejected("RUN_NOT_FOUND", 404)
-            if exc.code == "action_unavailable":
-                return _blocked("REEXECUTE_UNAVAILABLE", {"run_id": run_id})
+        control = dagster_actions.DagsterActions(
+            location=ctx.graphql.location, repository=ctx.graphql.repository,
+            app_state_tags=MAP_APP_STATE_TAGS,
+        )
+        decision = await control.execute(
+            ctx.graphql.run_action_graphql(), ctx.access, _dagster_request(req)
+        )
+        if decision.code == "ACTION_UNAVAILABLE":
+            return _blocked("REEXECUTE_UNAVAILABLE", {"run_id": run_id})
+        if decision.result == "rejected":
+            return _rejected(decision.code or "ACTION_UNKNOWN", decision.rejected_status)
+        if decision.result != "accepted" or not decision.effect:
             return _unknown("DAGSTER_UNAVAILABLE", {"run_id": run_id})
-    return _accepted(spec, {"run_id": str(new_run), "source_run_id": run_id})
+    return _accepted(spec, {"run_id": decision.effect["run_id"], "source_run_id": run_id})
 
 
 async def _job_launch(ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest) -> HandlerResult:
@@ -525,13 +535,13 @@ async def _job_launch(ctx: ActionContext, spec: ActionSpec, req: OpsActionReques
     if job_name not in ctx.settings.ops_launchable_jobs:
         return _blocked("JOB_NOT_LAUNCHABLE", {"job_name": job_name})
     location = ctx.graphql.location
-    request_id = dagster_submission_key(location, ctx.actor, ctx.action_id)
+    request_id = dagster_submission_key(location, ctx.access.actor, ctx.action_id)
     tags = [
         {"key": "dagster/code_location", "value": location},
         *(
             {"key": key, "value": value}
             for key, value in run_tags(
-                action_id=ctx.action_id, actor=ctx.actor, request_id=ctx.request_id
+                action_id=ctx.action_id, actor=ctx.access.actor, request_id=ctx.request_id
             ).items()
         ),
     ]
@@ -580,7 +590,7 @@ async def _schedule_command(
                     session=session,
                     schedule_name=schedule_name,
                     body=DagsterScheduleCommandRequest(reason=req.reason),
-                    actor=ctx.actor,
+                    actor=ctx.access.actor,
                     mutation_guard=guard,
                 )
             return dagster_schedule_service.mutate_schedule_state(
@@ -597,7 +607,7 @@ async def _schedule_command(
                 session,
                 schedule_name=schedule_name,
                 command=command,
-                actor=ctx.actor,
+                actor=ctx.access.actor,
                 reason=req.reason,
                 request_details={"command": command},
                 command_id=UUID(ctx.action_id),
@@ -768,7 +778,7 @@ async def _failure_action(
                     "WHERE signature = :signature"
                 ),
                 {
-                    "actor": ctx.actor,
+                    "actor": ctx.access.actor,
                     "memo": redact_text(memo)[:MEMO_MAX_CHARS] if isinstance(memo, str) else None,
                     "signature": signature,
                 },
@@ -840,31 +850,38 @@ def confirm_phrase_for(spec: ActionSpec, req: OpsActionRequest) -> str | None:
     return force_terminate_phrase(req.target.id) if spec.tier == 3 else None
 
 
+def _dagster_request(req: OpsActionRequest) -> OpsActionRequest:
+    """기존 Map UUID 입력 형식은 유지하고 공용 제어기에만 정규형을 넘긴다."""
+    if req.target.kind != "run":
+        return req
+    target = req.target.model_copy(update={"id": str(UUID(req.target.id))})
+    return req.model_copy(update={"target": target})
+
+
 def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
     """target·매개변수 판정(저장 전). 거절 코드 또는 ``None``."""
     if req.target.kind not in spec.target_kinds:
         return "TARGET_KIND_INVALID"
     if not req.target.id or len(req.target.id) > 200:
         return "TARGET_INVALID"
-    if spec.action.startswith("run."):
+    if spec.action in dagster_actions.DAGSTER_TARGETS:
         try:
-            UUID(req.target.id)
+            error = dagster_actions.validate_dagster_action(_dagster_request(req))
         except ValueError:
             return "TARGET_INVALID"
-    allowed_params: frozenset[str] = frozenset()
-    if spec.action == "failure.ack":
-        allowed_params = frozenset({"memo"})
-        memo = req.params.get("memo")
-        if memo is not None and (not isinstance(memo, str) or len(memo) > MEMO_MAX_CHARS):
-            return "PARAM_INVALID"
-    elif spec.action == "failure.mute":
-        allowed_params = frozenset({"hours"})
-        hours = req.params.get("hours", MUTE_DEFAULT_HOURS)
-        if type(hours) is not int or not 1 <= hours <= MUTE_MAX_HOURS:
-            return "PARAM_INVALID"
-    if set(req.params) - allowed_params:
-        return "PARAM_INVALID"
-    return None
+        if error:
+            return "TARGET_INVALID" if error == "BAD_TARGET" else "PARAM_INVALID"
+        return None
+    if spec.action in failure_actions.FAILURE_TARGETS:
+        # 저장·응답에는 Map의 failure와 원문 params를 보존한다. null 메모는 생략과 같다.
+        params = req.params
+        if spec.action == "failure.ack" and params.get("memo") is None:
+            params = {key: value for key, value in params.items() if key != "memo"}
+        kind = failure_actions.FAILURE_TARGETS[spec.action]
+        target = req.target.model_copy(update={"kind": kind})
+        adapted = req.model_copy(update={"target": target, "params": params})
+        return "PARAM_INVALID" if failure_actions.validate_failure_action(adapted) else None
+    return "PARAM_INVALID" if req.params else None
 
 
 # 서비스 --------------------------------------------------------------------
@@ -963,7 +980,7 @@ class OpsActionService:
 
     def _context(
         self,
-        actor: str,
+        access: ActionAccess,
         action_id: str,
         request_id: str | None,
         *,
@@ -977,7 +994,7 @@ class OpsActionService:
             graphql=self.graphql,
             settings=self.settings,
             http_client=self.http_client,
-            actor=actor,
+            access=access,
             action_id=action_id,
             request_id=request_id,
             recover=recover,
@@ -1062,7 +1079,7 @@ class OpsActionService:
                 for attempt in range(2):  # 일시 오류 한 번은 다시 시도한다(lease는 60초)
                     try:
                         renewed = await self.store.renew(
-                            actor=ctx.actor, action_id=ctx.action_id, token=token
+                            actor=ctx.access.actor, action_id=ctx.action_id, token=token
                         )
                         break
                     except Exception:  # noqa: BLE001 — 두 번 다 실패하면 잃은 것으로 본다
@@ -1170,6 +1187,9 @@ class OpsActionService:
         )
         if begin.kind == "replay":
             assert begin.record is not None
+            denied = self._record_problem(principal, begin.record, action_id, request_id)
+            if denied is not None:
+                return denied
             return self._replay(begin.record, request_id, started)
         if begin.kind == "in_progress":
             return _problem(result=None, code=IDEMPOTENCY_IN_PROGRESS, status=409,
@@ -1180,7 +1200,7 @@ class OpsActionService:
                             request_id=request_id, action_id=action_id,
                             title="같은 Idempotency-Key가 다른 요청에 쓰였습니다.")
         assert begin.token is not None
-        ctx = self._context(principal.actor, action_id, request_id, session=session)
+        ctx = self._context(principal.access, action_id, request_id, session=session)
         result = await self._run_handler(ctx, spec, req, begin.token)
         await self._complete(principal.actor, action_id, begin.token, result)
         return self._outcome(action_id=action_id, req=req, result=result,
@@ -1217,6 +1237,46 @@ class OpsActionService:
         return self._outcome(action_id=record.action_id, req=req, result=result,
                              request_id=request_id, started=started, headers=REPLAY_HEADERS)
 
+    @staticmethod
+    def _record_problem(
+        principal: ActionPrincipal, record: ActionRecord | None, key: str, request_id: str
+    ) -> ActionHttpResult | None:
+        if record is None or record.actor != principal.actor or record.action_id != key:
+            return _problem(result=None, code="ACTION_NOT_FOUND", status=404,
+                            request_id=request_id, action_id=key,
+                            title="동작을 찾을 수 없습니다.")
+        spec = ACTION_SPECS.get(record.action)
+        if spec is None or not principal.access.can_read(record):
+            code = role_problem(spec, principal) if spec else None
+            return _problem(result="rejected", code=code or "FORBIDDEN", status=403,
+                            request_id=request_id, action_id=key, title=_TITLES["rejected"])
+        if record.target_kind not in spec.target_kinds or record.tier != spec.tier:
+            return _problem(result=None, code="RECOVERY_NEEDS_OPERATOR", status=409,
+                            request_id=request_id, action_id=key,
+                            title="저장된 동작의 종류나 등급이 달라졌습니다.")
+        return None
+
+    async def _lookup(
+        self, principal: ActionPrincipal, action_id: str, request_id: str
+    ) -> ActionRecord | ActionHttpResult:
+        allowed = frozenset(principal.access.visible(ACTION_SPECS))
+        if not allowed:
+            return _problem(result="rejected", code="FORBIDDEN", status=403,
+                            request_id=request_id, action_id=action_id, title=_TITLES["rejected"])
+        try:
+            key = parse_idempotency_key(action_id)
+        except ValueError:
+            key = ""
+        # 행 잠금과 lease 만료 처리 전에 같은 조회에서 현재 권한을 검사한다.
+        record = (
+            await self.store.get(principal.actor, key, allowed_actions=allowed) if key else None
+        )
+        denied = self._record_problem(principal, record, key or action_id, request_id)
+        if denied is not None:
+            return denied
+        assert record is not None
+        return record
+
     async def get(
         self, *, principal: ActionPrincipal, action_id: str, request_id: str
     ) -> ActionHttpResult:
@@ -1227,15 +1287,10 @@ class OpsActionService:
         현재 판정(``observed``)만 싣고 ``unknown``으로 둔다 — 그때는 ``recover``가 다시 실행한다.
         """
         started = time.monotonic()
-        try:
-            key = parse_idempotency_key(action_id)
-        except ValueError:
-            key = ""
-        record = await self.store.get(principal.actor, key) if key else None
-        if record is None:
-            return _problem(result=None, code="ACTION_NOT_FOUND", status=404,
-                            request_id=request_id, action_id=action_id,
-                            title="동작을 찾을 수 없습니다.")
+        record = await self._lookup(principal, action_id, request_id)
+        if isinstance(record, ActionHttpResult):
+            return record
+        key = record.action_id
         observed = None
         if record.result == "unknown":
             try:
@@ -1246,6 +1301,9 @@ class OpsActionService:
                 observed = requery.observed
                 resolved = await self._resolve(record, requery, request_id)
                 if resolved is not None:
+                    denied = self._record_problem(principal, resolved, key, request_id)
+                    if denied is not None:
+                        return denied
                     record = resolved
         view = OpsActionRecord(
             action_id=record.action_id,
@@ -1340,7 +1398,10 @@ class OpsActionService:
             request_id=request_id,
         )
         if resolved is None:
-            return await self.store.get(record.actor, record.action_id)
+            # 경합 뒤에도 앞에서 권한을 확인한 동작만 다시 읽는다.
+            return await self.store.get(
+                record.actor, record.action_id, allowed_actions=frozenset({record.action}),
+            )
         return resolved
 
     async def recover(
@@ -1355,15 +1416,10 @@ class OpsActionService:
         ``resolve_unknown``으로 확정한다. 정해지지 않을 때만(다시 보내야 효과를 알 수 있다) 역할·
         tier를 그 시점에 다시 본 뒤 ``reopen_for_recover``로 새 시도를 열어 처리기를 다시 부른다."""
         started = time.monotonic()
-        try:
-            key = parse_idempotency_key(action_id)
-        except ValueError:
-            key = ""
-        record = await self.store.get(principal.actor, key) if key else None
-        if record is None:
-            return _problem(result=None, code="ACTION_NOT_FOUND", status=404,
-                            request_id=request_id, action_id=action_id,
-                            title="동작을 찾을 수 없습니다.")
+        record = await self._lookup(principal, action_id, request_id)
+        if isinstance(record, ActionHttpResult):
+            return record
+        key = record.action_id
         if record.result != "unknown":
             return _problem(result=None, code="ACTION_NOT_UNKNOWN", status=409,
                             request_id=request_id, action_id=key,
@@ -1382,6 +1438,10 @@ class OpsActionService:
             requery = None  # 재조회도 못 하면 다시 보내 본다(처리기가 같은 판정으로 unknown을 낸다)
         if requery is not None and requery.resolution is not None:
             resolved = await self._resolve(record, requery, request_id)
+            if resolved is not None:
+                denied = self._record_problem(principal, resolved, key, request_id)
+                if denied is not None:
+                    return denied
             if resolved is not None and resolved.state == "in_progress":
                 return _problem(result=None, code=IDEMPOTENCY_IN_PROGRESS, status=409,
                                 request_id=request_id, action_id=key,
@@ -1418,7 +1478,7 @@ class OpsActionService:
         if params_need_operator(record):
             result = _blocked("RECOVERY_NEEDS_OPERATOR")
         else:
-            ctx = self._context(principal.actor, key, request_id, recover=True)
+            ctx = self._context(principal.access, key, request_id, recover=True)
             result = await self._run_handler(ctx, spec, req, token)
         await self._complete(principal.actor, key, token, result)
         return self._outcome(action_id=key, req=req, result=result, request_id=request_id,

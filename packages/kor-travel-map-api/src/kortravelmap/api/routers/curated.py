@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from kortravelcommon.pg_errors import original_sqlstate
 from kortravelmap.infra import curated_repo
 from pydantic import (
     BaseModel,
@@ -636,7 +637,7 @@ _UNPROCESSABLE_SQLSTATES = frozenset({"22P02", "23502", "23001", "23503", "23514
 
 def _rule_command_error(exc: DBAPIError) -> HTTPException:
     message = str(exc.orig)
-    sqlstate = getattr(exc.orig, "sqlstate", None)
+    sqlstate = original_sqlstate(exc)
     if sqlstate == "40001":
         raise exc
     if "rule revision mismatch" in message:
@@ -659,7 +660,7 @@ def _rule_command_error(exc: DBAPIError) -> HTTPException:
 
 def _theme_command_error(exc: DBAPIError) -> HTTPException:
     message = str(exc.orig)
-    sqlstate = getattr(exc.orig, "sqlstate", None)
+    sqlstate = original_sqlstate(exc)
     if sqlstate == "40001":
         raise exc
     if "theme revision mismatch" in message:
@@ -682,7 +683,7 @@ def _theme_command_error(exc: DBAPIError) -> HTTPException:
 
 def _source_command_error(exc: DBAPIError) -> HTTPException:
     message = str(exc.orig)
-    sqlstate = getattr(exc.orig, "sqlstate", None)
+    sqlstate = original_sqlstate(exc)
     if sqlstate == "40001":
         raise exc
     if "source revision mismatch" in message:

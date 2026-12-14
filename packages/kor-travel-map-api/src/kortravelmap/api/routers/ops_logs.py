@@ -19,8 +19,8 @@ scope(설계 §10.1): 로그·타임라인·호출 한 건은 ``ops:logs``, 호�
 관리자 세션(BFF)은 둘 다 갖는다. 서비스 token은 token에 결박된 scope 하나뿐이다.
 
 옛 ``/v1/ops/system-logs``·``/v1/ops/api-call-logs``는 PinVi 관리자 화면이 아직 부르므로
-**deprecated 얇은 별칭**으로 남긴다(같은 새 표를 읽는다, 옛 응답 모양, ``ops:read``). PinVi가 새
-경로로 옮기면 지운다.
+**deprecated 얇은 별칭**으로 남긴다(옛 응답 모양, 각각 ``ops:logs``·``ops:read``).
+PinVi가 새 경로로 옮기면 지운다.
 """
 
 from __future__ import annotations
@@ -38,7 +38,9 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.context import request_id_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
-from kortravelcommon.ops.events import read_live_cursor, read_watermark
+from kortravelcommon.ops.events import read_live_position
+from kortravelcommon.ops.live import can_read_audit
+from kortravelcommon.ops.log_query import merge_timeline
 from kortravelcommon.ops.models import (
     Instant,
     OpsCallRecord,
@@ -341,8 +343,7 @@ async def get_ops_logs(
     if source == "system" and cursor is None:
         # 로그와 cursor를 같은 snapshot에서 읽는다. 이후의 새 로그는 원장이 전달한다.
         conn = await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        _purged, ledger_id = await read_watermark(conn, MAP_LEDGER.schema)
-        live_cursor = await read_live_cursor(conn, MAP_LEDGER.schema)
+        live_cursor, ledger_id = await read_live_position(conn, MAP_LEDGER.schema)
     rows, has_more = await list_ops_logs(
         session,
         source=source,
@@ -401,7 +402,7 @@ def _request_item(row: OpsRequestRow) -> TimelineItem:
         at=row.at,
         app=APP_NAME,
         kind="request",
-        ref=row.request_log_id,
+        ref=row.request_id,
         summary=f"{row.method} {row.route} → {row.status}{code} ({row.duration_ms}ms)",
         level=_status_level(row.status),
     )
@@ -501,15 +502,23 @@ async def _peer_timeline(
                                 reason="UPSTREAM_STATUS")
     try:
         payload = response.json()
-        raw_items = payload["data"]["items"]
-        items = _PEER_ITEMS.validate_python(raw_items)
+        data = payload["data"]
+        if not isinstance(data, dict) or data.get("request_id", request_id) != request_id:
+            raise ValueError("요청 ID가 일치하지 않습니다.")
+        items = _PEER_ITEMS.validate_python(data["items"])
     except (ValueError, KeyError, TypeError, ValidationError):
         return [], OpsSourceStatus(name=peer.app, status="unavailable", checked_at=checked,
                                 reason="BAD_RESPONSE")
     # 항목의 앱 이름은 설정이 정한다(peer가 다른 앱을 사칭하지 못한다). summary는 한 번 더 가린다.
     return (
         [
-            item.model_copy(update={"app": peer.app, "summary": redact_text(item.summary)})
+            item.model_copy(
+                update={
+                    "app": peer.app,
+                    "summary": redact_text(item.summary),
+                    "ref": request_id if item.kind == "request" else item.ref,
+                }
+            )
             for item in items
         ],
         OpsSourceStatus(name=peer.app, status="ok", checked_at=checked),
@@ -571,9 +580,9 @@ async def get_ops_timeline(
         )
         items.extend(peer_items)
         sources.extend(peer_sources)
-    items.sort(key=lambda item: (item.at, item.app, item.kind, item.ref))
+    items = merge_timeline(items, limit=_TIMELINE_MAX_ITEMS)
     return OpsEnvelope[TimelineData](
-        data=TimelineData(request_id=request_id, items=items[:_TIMELINE_MAX_ITEMS]),
+        data=TimelineData(request_id=request_id, items=items),
         meta=_ops_meta(request, started, sources=sources),
     )
 
@@ -675,7 +684,7 @@ async def get_inbound_calls(
                     route=row.route,
                     status=row.status,
                     duration_ms=row.duration_ms,
-                    actor=row.actor,
+                    actor=row.actor if can_read_audit(_principal.scopes) else None,
                     client=row.client,
                     bytes_out=row.bytes_out,
                     error_code=row.error_code,
@@ -790,7 +799,7 @@ class ApiCallLogsResponse(_Model):
 async def get_system_logs(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
-    _principal: Annotated[OpsOperatorContext, Depends(_require_read)],
+    _principal: Annotated[OpsOperatorContext, Depends(_require_logs)],
     level: Annotated[LegacyLogLevel | None, Query()] = None,
     source: Annotated[str | None, Query(max_length=200)] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,

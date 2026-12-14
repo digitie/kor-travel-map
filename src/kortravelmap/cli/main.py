@@ -44,6 +44,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from kortravelcommon.pg_errors import original_sqlstate
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -801,7 +802,7 @@ async def _cmd_reconcile_abandon(args: argparse.Namespace) -> int:
         return 1
     except DBAPIError as exc:
         # 원문(SQL·DSN 조각)은 싣지 않는다.
-        sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        sqlstate = original_sqlstate(exc)
         print(
             f"reconcile-abandon: DB 오류 {type(exc).__name__} sqlstate={sqlstate}",
             file=sys.stderr,

@@ -10,9 +10,14 @@ import functools
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from time import perf_counter
 
 from fastapi import Request
+from kortravelcommon.prometheus_http import (
+    HttpObservation,
+    instrument_http,
+    metric_method,
+    metric_route,
+)
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
@@ -209,67 +214,40 @@ class PrometheusMetrics:
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         """Record count, in-flight gauge and latency for one HTTP request."""
-        started_at = perf_counter()
-        method = request.method
-        # 진입 시점(라우팅 전)에는 ``scope['route']``가 비어 있어 best-effort 매칭만 가능하다.
-        # 이 잠정 path는 요청 중 발생하는 DB 쿼리 라벨(ContextVar)에만 쓰고, HTTP 메트릭의
-        # 최종 path 라벨은 call_next 이후(라우팅 완료) ``scope['route']``로 다시 확정한다.
+        # DB 계측은 라우팅 전의 잠정 템플릿을 사용한다.
         labels = RequestMetricLabels(
-            method=method,
+            method=metric_method(request.method),
             path=_route_path(request),
             surface=_route_surface(request.url.path),
         )
+
+        def in_progress(method: str, delta: int) -> None:
+            self.requests_in_progress.labels(method=method, surface=labels.surface).inc(delta)
+
+        def observe(sample: HttpObservation, response: Response | None) -> None:
+            # 성공·예외 모두 라우팅이 끝난 뒤의 외부 템플릿으로 기록한다.
+            route = {
+                "method": sample.method,
+                "path": _route_path(request),
+                "surface": labels.surface,
+            }
+            if sample.exception_type:
+                self.request_exceptions_total.labels(
+                    **route, exception_type=sample.exception_type
+                ).inc()
+            result = {**route, "status_code": str(sample.status_code)}
+            self.requests_total.labels(**result).inc()
+            self.request_duration_seconds.labels(**result).observe(sample.duration_seconds)
+            size = _response_size_bytes(response)
+            if size is not None:
+                self.response_size_bytes.labels(**result).observe(size)
+
         token = _set_request_metric_labels(labels)
-        in_progress = self.requests_in_progress.labels(
-            method=labels.method,
-            surface=labels.surface,
-        )
-        in_progress.inc()
-        status_code = 500
-        response: Response | None = None
         try:
-            response = await call_next(request)
-            status_code = response.status_code
-            return response
-        except Exception as exc:
-            # 엔드포인트 예외가 전파될 시점에는 ``scope['route']``가 채워져 있어, 진입 시점의
-            # 잠정 path(best-effort) 대신 매칭된 라우트 템플릿으로 다시 확정한다(finally의
-            # 성공 메트릭과 동일한 path 해석). 잠정값을 쓰면 __unmatched__로 떨어질 수 있다.
-            self.request_exceptions_total.labels(
-                method=labels.method,
-                path=_route_path(request),
-                surface=labels.surface,
-                exception_type=type(exc).__name__,
-            ).inc()
-            raise
+            return await instrument_http(
+                labels.method, lambda: call_next(request), observe, in_progress=in_progress
+            )
         finally:
-            duration_seconds = max(0.0, perf_counter() - started_at)
-            status = str(status_code)
-            # 라우팅 완료 후 ``scope['route']`` 기준으로 path 라벨을 확정한다. 진입 시점의
-            # 잠정값은 일부 라우트(예: /health, /v1/categories)에서 __unmatched__로 떨어질 수
-            # 있어, 매칭된 실제 라우트 템플릿으로 다시 해석한다(매칭 실패 시 __unmatched__ 유지).
-            path = _route_path(request)
-            self.requests_total.labels(
-                method=labels.method,
-                path=path,
-                surface=labels.surface,
-                status_code=status,
-            ).inc()
-            self.request_duration_seconds.labels(
-                method=labels.method,
-                path=path,
-                surface=labels.surface,
-                status_code=status,
-            ).observe(duration_seconds)
-            response_size = _response_size_bytes(response)
-            if response_size is not None:
-                self.response_size_bytes.labels(
-                    method=labels.method,
-                    path=path,
-                    surface=labels.surface,
-                    status_code=status,
-                ).observe(response_size)
-            in_progress.dec()
             _reset_request_metric_labels(token)
 
     def observe_db_query(
@@ -348,24 +326,8 @@ def route_template(request: Request) -> str:
 
 
 def _route_path(request: Request) -> str:
-    # FastAPI 0.139+는 include_router를 지연 해석하며 ``scope['route'].path``에는
-    # 상대 템플릿(`/categories`)을 두고, prefix가 반영된 외부 계약 경로는 effective
-    # context에 둔다. 라우트 전체 scan 없이 이 최종 템플릿을 우선 사용한다.
-    fastapi_scope = request.scope.get("fastapi")
-    if isinstance(fastapi_scope, dict):
-        effective_route = fastapi_scope.get("effective_route_context")
-        effective_path = getattr(effective_route, "path", None)
-        if isinstance(effective_path, str) and effective_path:
-            return effective_path
-    route = request.scope.get("route")
-    path = getattr(route, "path", None)
-    if isinstance(path, str) and path:
-        # starlette 버전/라우팅 경로에 따라 ``route.path``가 mount prefix(root_path)를 제외한
-        # 상대 템플릿일 수 있어 같은 라우트가 ``/categories`` vs ``/v1/categories``로 갈린다.
-        # root_path를 합쳐 full 템플릿으로 정규화한다(이미 포함됐으면 그대로 둔다).
-        root_path = request.scope.get("root_path") or ""
-        if root_path and not path.startswith(root_path):
-            return f"{root_path}{path}"
+    path = metric_route(request.scope, unmatched="", include_root=True)
+    if path:
         return path
     for candidate in request.app.routes:
         match, _child_scope = candidate.matches(request.scope)

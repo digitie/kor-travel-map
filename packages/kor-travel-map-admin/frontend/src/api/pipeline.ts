@@ -76,8 +76,6 @@ export type PipelineExecutionCancelRequest =
   Schemas["PipelineCancellationRequest"];
 export type PipelineEventsListResponse = Schemas["PipelineEventsListResponse"];
 export type PipelineJobEventRecord = Schemas["PipelineJobEventRecord"];
-export type PipelineDagsterRunsResponse =
-  Schemas["PipelineDagsterRunsResponse"];
 export type PipelineDatasetsCatalogResponse =
   Schemas["OpsDatasetsGridResponse"];
 export type PipelineJobPrecheckResponse =
@@ -225,16 +223,6 @@ function fetchEvents(
   );
 }
 
-function fetchDagsterRuns(
-  limit: number,
-  signal?: AbortSignal,
-): Promise<PipelineDagsterRunsResponse> {
-  return getJson<PipelineDagsterRunsResponse>(
-    pathWithQuery("/v1/ops/pipeline/dagster-runs", { limit }),
-    { signal },
-  );
-}
-
 function fetchSchedules(
   signal?: AbortSignal,
 ): Promise<PipelineSchedulesResponse> {
@@ -330,17 +318,6 @@ export function usePipelineEvents(params: PipelineEventsParams) {
       : ["pipeline", "events", "paged", filters, cursor],
     queryFn: ({ signal }) => fetchEvents(params, signal),
     staleTime: 3_000,
-  });
-}
-
-export function usePipelineDagsterRuns(limit = 20) {
-  // 순수 Dagster 실패는 WS로 오지 않으므로(스냅샷이 job-연결 run만 파생)
-  // 보조 패널은 GraphQL 폴링을 유지한다(설계 §1).
-  return useQuery<PipelineDagsterRunsResponse, Error>({
-    queryKey: ["pipeline", "dagster-runs", limit],
-    queryFn: ({ signal }) => fetchDagsterRuns(limit, signal),
-    refetchInterval: 30_000,
-    staleTime: 5_000,
   });
 }
 
@@ -695,33 +672,4 @@ function invalidatePipelineDatasetQueries(
 ) {
   void queryClient.invalidateQueries({ queryKey: ["ops-datasets"] });
   void queryClient.invalidateQueries({ queryKey: ["ops-dataset"] });
-}
-
-/**
- * `GET /ops/pipeline/dagster-runs/{run_id}` — C3c 정본(#690). 구 그룹과 달리
- * 404/502/503은 problem+json으로 온다(200 degrade 아님) — 오류는
- * `ApiClientError.status`로 구분한다.
- */
-export function usePipelineDagsterRunDetail(
-  runId: string | null,
-  params: { page_size?: number; after?: string | null } = {},
-) {
-  return useQuery<PipelineDagsterRunDetailResponse, Error>({
-    queryKey: ["pipeline", "dagster-run", runId, params],
-    queryFn: ({ signal }) => {
-      if (!runId) {
-        throw new Error("run_id가 필요합니다.");
-      }
-      return getJson<PipelineDagsterRunDetailResponse>(
-        pathWithQuery(
-          `/v1/ops/pipeline/dagster-runs/${encodeURIComponent(runId)}`,
-          { page_size: params.page_size, after: params.after },
-        ),
-        { signal },
-      );
-    },
-    enabled: Boolean(runId),
-    staleTime: 5_000,
-    retry: false,
-  });
 }

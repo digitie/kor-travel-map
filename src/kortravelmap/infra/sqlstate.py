@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from kortravelcommon.pg_errors import driver_sqlstate, explicit_pg_chain
+
 __all__ = ["LOCK_NOT_AVAILABLE", "sqlstate_of"]
 
 LOCK_NOT_AVAILABLE = "55P03"
@@ -20,19 +22,9 @@ def sqlstate_of(error: BaseException) -> str | None:
     겹친 다른 예외일 수 있다.
     """
 
-    current: BaseException | None = error
-    seen: set[int] = set()
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        for candidate in (
-            current,
-            getattr(current, "orig", None),
-            getattr(current, "__cause__", None),
-        ):
-            if candidate is None:
-                continue
-            value = getattr(candidate, "sqlstate", None) or getattr(candidate, "pgcode", None)
+    for current in explicit_pg_chain(error):
+        for candidate in (current, getattr(current, "orig", None), current.__cause__):
+            value = driver_sqlstate(candidate, pgcode=True)
             if value is not None:
-                return str(value)
-        current = getattr(current, "orig", None) or getattr(current, "__cause__", None)
+                return value
     return None

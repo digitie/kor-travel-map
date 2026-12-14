@@ -44,7 +44,6 @@
 """
 
 import asyncio
-import email.utils
 import functools
 import json
 import logging
@@ -59,6 +58,7 @@ from urllib.parse import quote
 
 import httpx
 import wikipediaapi
+from kortravelcommon.backoff import exponential_delay, retry_after_seconds
 from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.core.wikipedia_match import WIKIPEDIA_MATCH_RULE_VERSION
 from kortravelmap.dto import kst_now
@@ -195,18 +195,11 @@ class _WikimediaWaitTooLong(RuntimeError):
 
 def _retry_after_seconds(value: str | None, *, now: datetime | None = None) -> float | None:
     """``Retry-After``(초 또는 HTTP 날짜) → 기다릴 초. 없거나 읽을 수 없으면 ``None``."""
-    if value is None:
-        return None
-    text = value.strip()
-    if text.isdigit():
-        return float(text)
-    try:
-        when = email.utils.parsedate_to_datetime(text)
-    except (TypeError, ValueError):
-        return None
-    if when.tzinfo is None:
-        return None
-    return max(0.0, (when - (now or datetime.now(UTC))).total_seconds())
+    if value is not None:
+        text = value.strip()
+        if text.isdigit() and (not text.isascii() or len(text) > 9):
+            return float(text)
+    return retry_after_seconds(value, now=now or datetime.now(UTC))
 
 
 class ExtractFollowedRedirect(RuntimeError):
@@ -308,7 +301,7 @@ def _raise_error_body(payload: object, response: httpx.Response) -> None:
 
 def _backoff(attempt: int) -> float:
     """지수 대기(5·10·20초) — 원천이 기다릴 시간을 말하지 않았을 때."""
-    return _BACKOFF_BASE_SECONDS * float(2**attempt)
+    return exponential_delay(_BACKOFF_BASE_SECONDS, attempt)
 
 
 class _WikimediaUpstream:

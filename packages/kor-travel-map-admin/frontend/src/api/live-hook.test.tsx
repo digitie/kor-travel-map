@@ -5,7 +5,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useOpsLiveInvalidation } from "./live";
+import { useMapLogLive, useOpsLiveInvalidation } from "./live";
+import { subscribeMapOps } from "./map-ops";
 
 type Sent = { type: string; id?: string; subs?: Array<Record<string, unknown>> };
 
@@ -332,6 +333,31 @@ describe("useOpsLiveInvalidation (common useOpsLive)", () => {
     await waitFor(() => expect(result.current.state).toBe("unauthorized"));
     expect(pollCalls).toBe(1);
     expect(FakeSocket.instances).toHaveLength(0);
+  });
+
+  it.each(["ticket", "poll"])("로그 %s 403 뒤 화면 권한을 폐기하고 재연결을 멈춘다", async mode => {
+    const deny = vi.fn();
+    const stop = subscribeMapOps(deny);
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+      if (mode === "poll" && String(input).includes("live-ticket")) return Response.json({ live_disabled: true });
+      return new Response(null, { status: 403 });
+    });
+    vi.stubGlobal("fetch", request);
+    const hook = renderHook(() => useMapLogLive({
+      enabled: true,
+      subs: [{ name: "system", topic: "log.tail", since: "9", ledgerId: "ledger-1", filter: { source: "system" } }],
+      onEvent: vi.fn(),
+      onReset: vi.fn(),
+    }));
+    try {
+      await waitFor(() => expect(deny).toHaveBeenCalledTimes(1));
+      expect(hook.result.current.state).toBe("unauthorized");
+      expect(request).toHaveBeenCalledTimes(mode === "poll" ? 2 : 1);
+      expect(FakeSocket.instances).toHaveLength(0);
+    } finally {
+      hook.unmount();
+      stop();
+    }
   });
 
   it("topic이 없으면 연결하지 않고 disabled다", () => {

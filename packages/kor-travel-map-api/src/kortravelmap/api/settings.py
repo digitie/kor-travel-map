@@ -861,7 +861,8 @@ class ApiSettings(BaseSettings):
         description=(
             "서버 간 ``ops:logs`` scope 전용 API-only token(공용 운영 콘솔 §10.1). "
             "``X-Kor-Travel-Map-Ops-Token`` + ``X-Kor-Travel-Map-Ops-Scope: ops:logs``로 "
-            "``GET /v1/ops/logs``·``/v1/ops/timeline/{request_id}``·``/v1/ops/calls/{call_id}``"
+            "``GET /v1/ops/logs``·``/v1/ops/system-logs``·"
+            "``/v1/ops/timeline/{request_id}``·``/v1/ops/calls/{call_id}``"
             "만 읽는다(PinVi 운영 화면·다른 앱의 타임라인 병합). read/cancel/fixture token과 "
             "독립이고 서로 달라야 한다. 미설정이면 이 principal이 없다."
         ),
@@ -1391,6 +1392,12 @@ class ApiSettings(BaseSettings):
             "앱당 2초·전체 4초). 임의 URL은 받지 않는다(SSRF). env "
             "``KOR_TRAVEL_MAP_API_OPS_TIMELINE_PEERS``(JSON 배열)."
         ),
+    )
+    ops_prometheus_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("KT_OPS_PROMETHEUS_URL", "ops_prometheus_url"),
+        exclude=True,
+        repr=False,
     )
     ops_live_ticket_secret: SecretStr | None = Field(
         default=None,

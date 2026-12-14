@@ -551,6 +551,21 @@ def test_ops_operator_keeps_trusted_frontend_actor() -> None:
 
 
 @pytest.mark.unit
+def test_admin_proxy_skips_bad_cidr_and_rejects_non_ascii_secret() -> None:
+    settings = _api_settings(
+        admin_proxy_secret=SecretStr("proxy-secret"),
+        admin_trusted_proxy_cidrs=["invalid", "192.0.2.7/24"],
+    )
+    request = _ops_request(
+        settings, peer="192.0.2.10", headers={ADMIN_ACTOR_HEADER: "admin-actor"}
+    )
+    assert resolve_admin_proxy_context(request, settings, "é") is None
+    context = resolve_admin_proxy_context(request, settings, "proxy-secret")
+    assert context is not None
+    assert context.actor == "admin-actor"
+
+
+@pytest.mark.unit
 def test_ops_operator_uses_constant_time_token_and_server_actor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -565,7 +580,7 @@ def test_ops_operator_uses_constant_time_token_and_server_actor(
         compared.append((left, right))
         return left == right
 
-    monkeypatch.setattr("kortravelmap.api.auth.hmac.compare_digest", _compare)
+    monkeypatch.setattr("kortravelcommon.auth.hmac.compare_digest", _compare)
     request = _ops_request(
         settings,
         headers={ADMIN_ACTOR_HEADER: "spoofed"},

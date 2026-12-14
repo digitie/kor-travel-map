@@ -41,6 +41,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, Final, cast
 
+from kortravelcommon.dagster_deadline import run_start_or_now
 from kortravelmap.client import AddressValidationFinding, AsyncKorTravelMapClient
 from kortravelmap.core.exceptions import GeoRequestError, IntegrityFindingPersistenceError
 from kortravelmap.core.ids import make_integrity_finding_key, make_source_record_key
@@ -512,14 +513,7 @@ def _run_clock_start(context: Any, fallback: float) -> float:
     if not run_id or not callable(get_record):
         return fallback
     record = get_record(run_id)
-    start_time = getattr(record, "start_time", None)
-    if isinstance(start_time, bool) or not isinstance(start_time, int | float):
-        return fallback
-    started = float(start_time)
-    # 0·음수·무한·미래 시각은 run 시작으로 믿지 않는다 — 상한 계산을 망가뜨린다.
-    if not math.isfinite(started) or started <= 0 or started > fallback:
-        return fallback
-    return started
+    return run_start_or_now(getattr(record, "start_time", None), now=fallback)
 
 
 def _run_max_runtime_seconds(context: Any) -> int | None:

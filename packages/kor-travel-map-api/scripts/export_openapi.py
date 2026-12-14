@@ -34,12 +34,11 @@ from __future__ import annotations
 
 import argparse
 import copy
-import json
-import sys
 from pathlib import Path
 from typing import Any, Literal, cast
 
 from fastapi import FastAPI
+from kortravelcommon.openapi import check_openapi, render_openapi, write_openapi
 
 from kortravelmap.api.route_policy import RoutePolicy, build_route_policy_matrix
 
@@ -429,40 +428,30 @@ def _profile_spec(
     return user_openapi_spec(spec, app=app)
 
 
+def _build_spec(profile: OpenApiProfile) -> dict[str, Any]:
+    app = _load_app()
+    return _profile_spec(app, app.openapi(), profile)
+
+
 def export(output: Path, *, profile: OpenApiProfile = "admin") -> dict[str, Any]:
     """Generate the selected OpenAPI spec and write it to `output`."""
-    app = _load_app()
-    spec = _profile_spec(app, app.openapi(), profile)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        json.dumps(spec, indent=2, sort_keys=True, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    spec = _build_spec(profile)
+    write_openapi(output, render_openapi(spec, trailing_newline=False))
     return spec
 
 
 def check(output: Path, *, profile: OpenApiProfile = "admin") -> int:
     """Compare selected OpenAPI spec against `output`. Exit 1 if drift."""
-    if not output.exists():
-        print(f"missing: {output}", file=sys.stderr)
-        print("hint: run without --check to generate first.", file=sys.stderr)
-        return 1
-    app = _load_app()
-    current = json.dumps(
-        _profile_spec(app, app.openapi(), profile),
-        indent=2,
-        sort_keys=True,
-        ensure_ascii=False,
+    return check_openapi(
+        output,
+        lambda: render_openapi(_build_spec(profile), trailing_newline=False),
+        ignore_outer_whitespace=True,
+        missing_message=f"missing: {output}\nhint: run without --check to generate first.",
+        stale_message=(
+            f"OpenAPI drift detected in {output}.\n"
+            "  - Run scripts/export_openapi.py to regenerate, then commit."
+        ),
     )
-    saved = output.read_text(encoding="utf-8")
-    if current.strip() == saved.strip():
-        return 0
-    print(
-        f"OpenAPI drift detected in {output}.\n"
-        "  - Run scripts/export_openapi.py to regenerate, then commit.",
-        file=sys.stderr,
-    )
-    return 1
 
 
 def _output_for_profile(args: argparse.Namespace, profile: OpenApiProfile) -> Path:

@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { adminDocumentTitle } from "@/lib/admin-nav";
 import { Suspense } from "react";
 
+import { MapControlSession } from "@/components/map-ops-controls";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { PipelineClient } from "./pipeline-client";
@@ -42,7 +43,9 @@ function PipelineFallback() {
 export default function OpsPipelinePage() {
   return (
     <Suspense fallback={<PipelineFallback />}>
-      <PipelineClient />
+      <MapControlSession>
+        <PipelineClient />
+      </MapControlSession>
     </Suspense>
   );
 }

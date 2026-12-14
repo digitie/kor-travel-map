@@ -36,6 +36,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from kortravelcommon.pg_errors import original_sqlstate
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -673,7 +674,7 @@ async def execute_transition_batch(
                 TransitionItemOutcome(item.feature_id, item.action, "conflict", str(exc)[:200])
             )
         except (MergeError, DBAPIError) as exc:
-            sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+            sqlstate = original_sqlstate(exc)
             outcomes.append(
                 TransitionItemOutcome(
                     item.feature_id,

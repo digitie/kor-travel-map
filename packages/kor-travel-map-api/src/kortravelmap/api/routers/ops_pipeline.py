@@ -128,6 +128,7 @@ from kortravelmap.api.pipeline_cancellation_schema import (
 from kortravelmap.api.response import Meta, ProblemDetail, make_meta
 from kortravelmap.api.response import request_id as response_request_id
 from kortravelmap.api.routers.ops_actions import action_principal, get_ops_action_service
+from kortravelmap.api.routers.ops_dagster_reads import router as dagster_reads_router
 
 __all__ = [
     "router",
@@ -143,8 +144,11 @@ __all__ = [
 ]
 
 
-router = APIRouter(
-    prefix="/ops/pipeline",
+router = APIRouter(prefix="/ops", responses=OPS_AUTH_ERROR_RESPONSES)
+router.include_router(dagster_reads_router)
+
+pipeline = APIRouter(
+    prefix="/pipeline",
     tags=["ops-pipeline"],
     responses=OPS_AUTH_ERROR_RESPONSES,
 )
@@ -1127,7 +1131,7 @@ async def _execute_audited_schedule_command(
 # =============================================================================
 
 
-@router.get(
+@pipeline.get(
     "/overview",
     response_model=PipelineOverviewResponse,
     summary="파이프라인 상태 스트립 집계",
@@ -1232,7 +1236,7 @@ def _parse_dagster_overview(
     )
 
 
-@router.get(
+@pipeline.get(
     "/executions",
     response_model=PipelineExecutionsListResponse,
     summary="root 실행 타임라인",
@@ -1430,7 +1434,7 @@ async def _load_execution_detail(
     )
 
 
-@router.get(
+@pipeline.get(
     "/executions/{kind}/{execution_id}",
     response_model=PipelineExecutionDetailResponse,
     summary="실행 상세 (+이벤트 cursor, 연결 개체)",
@@ -1492,7 +1496,7 @@ async def _cancel_execution(
     )
 
 
-@router.post(
+@pipeline.post(
     "/executions/import_job/{execution_id}/cancel",
     response_model=PipelineCancellationResponse,
     summary="canonical import-job 실행 계층 취소",
@@ -1515,7 +1519,7 @@ async def cancel_import_job_execution(
     )
 
 
-@router.post(
+@pipeline.post(
     "/executions/update_request/{execution_id}/cancel",
     response_model=PipelineCancellationResponse,
     summary="canonical update-request 실행 계층 취소",
@@ -1538,7 +1542,7 @@ async def cancel_update_request_execution(
     )
 
 
-@router.get(
+@pipeline.get(
     "/events",
     response_model=PipelineEventsListResponse,
     summary="전역 job 이벤트 스트림",
@@ -1612,7 +1616,7 @@ async def list_pipeline_events(
     )
 
 
-@router.get("/dagster-summary", response_model=DagsterSummaryResponse)
+@pipeline.get("/dagster-summary", response_model=DagsterSummaryResponse)
 async def get_pipeline_dagster_summary(request: Request) -> DagsterSummaryResponse:
     """공용 대시보드용 Map code location 상태. 영속 명령·작업 큐 계약과 독립적이다."""
     settings = _settings_from_request(request)
@@ -1624,7 +1628,7 @@ async def get_pipeline_dagster_summary(request: Request) -> DagsterSummaryRespon
     )
 
 
-@router.get(
+@pipeline.get(
     "/dagster-runs",
     response_model=PipelineDagsterRunsResponse,
     summary="보조 패널용 최근 Dagster run",
@@ -1723,7 +1727,7 @@ async def list_dagster_runs(
     )
 
 
-@router.get(
+@pipeline.get(
     "/prechecks/mois-source-sync",
     response_model=PipelineJobPrecheckResponse,
     summary="MOIS source sync 선행 job freshness 확인",
@@ -1766,7 +1770,7 @@ async def get_mois_source_sync_precheck(
     )
 
 
-@router.get(
+@pipeline.get(
     "/dagster-runs/{run_id:path}",
     response_model=DagsterRunDetailResponse,
     summary="Dagster run event/failure 상세",
@@ -1838,7 +1842,7 @@ async def get_pipeline_dagster_run_detail(
 # =============================================================================
 
 
-@router.get(
+@pipeline.get(
     "/schedules",
     response_model=PipelineSchedulesResponse,
     summary="스케줄 목록 (override 병합) + sensor 상태",
@@ -1924,7 +1928,7 @@ async def list_pipeline_schedules(
     )
 
 
-@router.patch(
+@pipeline.patch(
     "/schedules/{schedule_name}",
     response_model=PipelineScheduleCommandResponse,
     summary="스케줄 cron 수정 (null = override 삭제)",
@@ -2064,7 +2068,7 @@ def _legacy_schedule_response(result: ActionHttpResult, started_at: float) -> Re
     )
 
 
-@router.post(
+@pipeline.post(
     "/schedules/{schedule_name}/commands",
     response_model=PipelineScheduleCommandResponse,
     summary="스케줄 명령 실행 — {command: run|start|stop|reset} (운영 동작 facade)",
@@ -2102,7 +2106,7 @@ async def post_pipeline_schedule_command(
     return _legacy_schedule_response(result, started_at)
 
 
-@router.post(
+@pipeline.post(
     "/schedules/{schedule_name}/claims/{command_id}/resolve",
     response_model=PipelineScheduleClaimResolutionResponse,
     summary="결과 불명 schedule claim 수동 확인 및 해제",
@@ -2179,7 +2183,7 @@ async def resolve_pipeline_schedule_claim(
 # =============================================================================
 
 
-@router.post(
+@pipeline.post(
     "/requests",
     response_model=FeatureUpdateRequestCreateResponse,
     status_code=status.HTTP_201_CREATED,
@@ -2250,7 +2254,7 @@ async def create_pipeline_update_request(
     return result
 
 
-@router.post(
+@pipeline.post(
     "/requests/preview",
     response_model=FeatureUpdateRequestPreviewResponse,
     status_code=status.HTTP_200_OK,
@@ -2271,7 +2275,7 @@ async def preview_pipeline_update_request(
         raise to_http_exception(exc) from exc
 
 
-@router.post(
+@pipeline.post(
     "/requests/{request_id}/run-now",
     response_model=FeatureUpdateRequestMutationResponse,
     status_code=status.HTTP_200_OK,
@@ -2305,3 +2309,6 @@ async def run_pipeline_update_request_now(
         started_at=started_at,
         status_url_prefix=_UPDATE_REQUEST_STATUS_URL_PREFIX,
     )
+
+
+router.include_router(pipeline)

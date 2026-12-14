@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { MapOpsSession } from "@/components/map-ops-session";
 import { adminDocumentTitle } from "@/lib/admin-nav";
 
 import { ConsistencyClient } from "./consistency-client";
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function ConsistencyPage() {
-  return <ConsistencyClient />;
+  return <MapOpsSession><ConsistencyClient /></MapOpsSession>;
 }

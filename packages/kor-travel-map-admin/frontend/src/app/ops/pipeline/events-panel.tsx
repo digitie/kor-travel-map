@@ -3,24 +3,22 @@
 
 import { isPipelineErrorEvent } from "@kor-travel/ui/collection-pipeline";
 import { DagsterLogControls } from "@kor-travel/ui/dagster-workbench";
+import { OpsListError, redactText, useOpsCursorList } from "@kor-travel/ui/ops";
 import { type ColumnDef } from "@kor-travel/ui/virtual-table";
 import { useMemo, useState } from "react";
 
+import { mapOps } from "@/api/map-ops";
 import {
   type ExecutionKind,
   type JobEventLevel,
   type PipelineDagsterRunDetailResponse,
   type PipelineJobEventRecord,
-  usePipelineDagsterRunDetail,
-  usePipelineDagsterRuns,
   usePipelineEvents,
 } from "@/api/pipeline";
-import { EmptyState } from "@/components/empty-state";
-import { EntityLink } from "@/components/entity-link";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { CursorPager } from "@/components/pagination-bar";
 import { SectionCard } from "@/components/section-card";
-import { LevelBadge, StatusBadge } from "@/components/status-badge";
+import { LevelBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -316,261 +314,79 @@ export function PipelineEventsPanel({
   );
 }
 
-const DAGSTER_RUN_EVENT_PAGE_SIZE = 50;
+type Detail = PipelineDagsterRunDetailResponse["data"];
 
-/** C3c 정본(#690) — `GET /ops/pipeline/dagster-runs/{run_id}` 소비 상세. */
-export function DagsterRunDetail({ runId }: { runId: string }) {
-  const [cursorStack, setCursorStack] = useState<string[]>([]);
-  // "오류 로그만 보기"는 로그 페이지(cursor)를 넘겨도 유지한다 — 목록 컴포넌트는 페이지
-  // 로딩 중 언마운트되므로 상태는 여기 둔다. 다른 run으로 바뀌면 처음 상태로 돌린다.
-  const [errorFilter, setErrorFilter] = useState({ runId, errorsOnly: false });
-  const errorsOnly = errorFilter.runId === runId && errorFilter.errorsOnly;
-  const after = cursorStack.at(-1) ?? null;
-  const detail = usePipelineDagsterRunDetail(runId, {
-    page_size: DAGSTER_RUN_EVENT_PAGE_SIZE,
-    after,
-  });
-  const data = detail.data?.data;
+// Map API의 after는 한 쪽의 실패 원인과 이벤트를 함께 가리킨다.
+// 오류 필터는 서버 검색이 아니므로 같은 쪽을 유지하며 화면에서만 적용한다.
+export function DagsterRunDetail({ runId, refreshKey }: { runId: string; refreshKey?: number }) {
+  return <RunEventPage key={runId} runId={runId} refreshKey={refreshKey} />;
+}
+
+function RunEventPage({ runId, refreshKey }: { runId: string; refreshKey?: number }) {
+  const [errorsOnly, setErrorsOnly] = useState(false);
+  const page = useOpsCursorList(async ({ pageSize, cursor }, signal) => {
+    const { data } = await mapOps.read<Detail>(
+      signal, "/pipeline/dagster-runs/" + encodeURIComponent(runId), { page_size: pageSize, after: cursor },
+    );
+    if (data.status !== "ok" || (data.run && data.run.run_id !== runId) ||
+        !Array.isArray(data.events) || data.events.length > pageSize ||
+        (data.event_has_more && (!data.event_cursor?.trim() || data.event_cursor === cursor))) {
+      throw new Error("실행 로그 응답을 확인하세요.");
+    }
+    const events = data.events.map(event => ({
+      message: event.message ? redactText(event.message) : NULL_GLYPH,
+      label: redactText(event.level ?? event.event_type),
+      error: isPipelineErrorEvent(event) || /FAIL/i.test(event.dagster_event_type ?? event.event_type),
+    }));
+    const reason = data.failure_reason && redactText(data.failure_reason);
+    return { items: [{ events, reason }], nextCursor: data.event_has_more ? data.event_cursor : null };
+  }, runId, { filterKey: runId, pageSize: 50, refreshKey });
+  const current = page.status === "error" ? undefined : page.items[0];
+  const visible = current?.events.filter(event => !errorsOnly || event.error) ?? [];
+  const next = page.nextCursor;
+
   return (
     <div
-      aria-busy={detail.isLoading || undefined}
+      aria-busy={page.status === "loading" || undefined}
       className="mt-2 space-y-2 border-l-2 border-border pl-3"
       data-testid={`pipeline-dagster-run-detail-${runId}`}
       id={`pipeline-dagster-run-detail-${runId}`}
     >
-      {detail.isLoading ? (
-        <div className="space-y-2">
-          <Skeleton className="h-4 w-2/3" />
-          <Skeleton className="h-4 w-1/2" />
-        </div>
-      ) : null}
-      {detail.isError ? (
+      {page.status === "loading" && !current && <Skeleton className="h-4 w-2/3" />}
+      {page.status === "error" && <OpsListError message="Dagster run 상세 호출 실패" onRetry={page.reload} />}
+      {current?.reason && (
         <Alert variant="destructive">
-          <AlertTitle>Dagster run 상세 호출 실패</AlertTitle>
-          <AlertDescription className="break-all">
-            {detail.error.message}
-          </AlertDescription>
+          <AlertTitle>실패 원인</AlertTitle>
+          <AlertDescription className="break-all">{current.reason}</AlertDescription>
         </Alert>
-      ) : null}
-      {data ? (
+      )}
+      {current && (
         <div className="space-y-2 text-sm">
-          {data.failure_reason ? (
-            <Alert variant="destructive">
-              <AlertTitle>실패 원인</AlertTitle>
-              <AlertDescription className="break-all">
-                {data.failure_reason}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          <DagsterRunEventList
+          <DagsterLogControls
             errorsOnly={errorsOnly}
-            events={data.events}
-            hasMore={Boolean(data.event_has_more)}
-            pageSize={DAGSTER_RUN_EVENT_PAGE_SIZE}
-            runId={runId}
-            onFilter={(next) => setErrorFilter({ runId, errorsOnly: next })}
+            onFilter={setErrorsOnly}
+            onFirstPage={page.cursor ? page.goFirst : undefined}
+            onNextPage={next ? () => page.goNext(next) : undefined}
           />
-          {data.event_has_more ? (
-            /*
-              P1-5: 전환 중에는 native `disabled` 대신 `loading` — 방금 누른 버튼이 탭 순서에서
-              빠지면 포커스가 body로 떨어져 돌아갈 자리를 잃는다. cursor가 없어 구조적으로 못
-              넘기는 경우만 진짜 disabled다.
-            */
-            <Button
-              disabled={!data.event_cursor}
-              loading={Boolean(data.event_cursor) && detail.isFetching}
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={() =>
-                data.event_cursor
-                  ? setCursorStack((stack) => [
-                      ...stack,
-                      data.event_cursor as string,
-                    ])
-                  : undefined
-              }
-            >
-              다음 로그 페이지
-            </Button>
-          ) : null}
-          {cursorStack.length > 0 ? (
-            <Button
-              size="sm"
-              type="button"
-              variant="ghost"
-              onClick={() => setCursorStack([])}
-            >
-              첫 로그 페이지
-            </Button>
-          ) : null}
+          {errorsOnly && !visible.length && (
+            <p className="text-text-secondary" role="status">
+              {next
+                ? `이 페이지(${page.pageSize}건)에 오류 로그가 없습니다. 다음 로그 페이지를 확인하세요.`
+                : "이 페이지에 오류 로그가 없습니다."}
+            </p>
+          )}
+          {visible.length > 0 && (
+            <ul className="space-y-1">
+              {withOccurrenceKeys(visible, event => JSON.stringify([runId, event])).map(({ key, value }) => (
+                <li className="flex flex-wrap items-center gap-2" key={key}>
+                  <span className="font-mono text-2xs text-text-secondary">{value.label}</span>
+                  <span className="break-all">{value.message}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      ) : null}
-    </div>
-  );
-}
-
-type DagsterRunEvent = NonNullable<
-  NonNullable<PipelineDagsterRunDetailResponse["data"]>["events"]
->[number];
-
-/**
- * 오류 로그 판정. Common `isPipelineErrorEvent`(error·ERROR·CRITICAL)에 API의
- * `_is_failure_event`(`api/dagster_graphql.py`)와 같은 "event type에 FAIL" 기준을 더한다 —
- * `STEP_FAILURE`·`RUN_FAILURE`는 level이 ERROR가 아닐 수 있다.
- */
-function isDagsterErrorEvent(event: DagsterRunEvent): boolean {
-  return (
-    isPipelineErrorEvent(event) ||
-    /FAIL/i.test(event.dagster_event_type ?? event.event_type)
-  );
-}
-
-function DagsterRunEventList({
-  runId,
-  events,
-  errorsOnly,
-  onFilter,
-  hasMore,
-  pageSize,
-}: {
-  runId: string;
-  events: NonNullable<PipelineDagsterRunDetailResponse["data"]>["events"];
-  errorsOnly: boolean;
-  onFilter: (errorsOnly: boolean) => void;
-  hasMore: boolean;
-  pageSize: number;
-}) {
-  const visibleEvents = (events ?? []).filter(
-    (event) => !errorsOnly || isDagsterErrorEvent(event),
-  );
-  return (
-    <>
-      <DagsterLogControls errorsOnly={errorsOnly} onFilter={onFilter} />
-      {errorsOnly && visibleEvents.length === 0 ? (
-        <p className="text-text-secondary" role="status">
-          {hasMore
-            ? `이 페이지(${pageSize}건)에 오류 로그가 없습니다. 다음 로그 페이지를 확인하세요.`
-            : "이 페이지에 오류 로그가 없습니다."}
-        </p>
-      ) : null}
-      {visibleEvents.length > 0 ? (
-        <ul className="space-y-1">
-          {withOccurrenceKeys(visibleEvents, (event) =>
-            JSON.stringify([runId, event]),
-          ).map(({ key, value: event }) => (
-            <li className="flex flex-wrap items-center gap-2" key={key}>
-              <span className="font-mono text-2xs text-text-secondary">
-                {event.level ?? event.event_type}
-              </span>
-              <span className="break-all">{event.message ?? NULL_GLYPH}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </>
-  );
-}
-
-export function DagsterRunsPanel() {
-  const runs = usePipelineDagsterRuns(20);
-  const data = runs.data?.data;
-  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
-
-  function renderDagsterRunsPanelState() {
-    return (data?.runs ?? []).map((run) => {
-      const expanded = expandedRunId === run.run_id;
-      const detailId = `pipeline-dagster-run-detail-${run.run_id}`;
-      return (
-        <li className="py-2 text-sm" key={run.run_id}>
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={run.status} />
-            <span className="truncate font-medium">
-              {run.job_name ?? NULL_GLYPH}
-            </span>
-            <EntityLink id={run.run_id} kind="dagsterRun" newTab>
-              {shortId(run.run_id, 8)}
-            </EntityLink>
-            <span className="text-xs text-text-secondary">
-              {run.start_time
-                ? formatDateTime(new Date(run.start_time * 1000).toISOString())
-                : NULL_GLYPH}
-            </span>
-            <Button
-              aria-controls={expanded ? detailId : undefined}
-              aria-expanded={expanded}
-              aria-label={`run ${shortId(run.run_id, 8)} 상세 ${
-                expanded ? "닫기" : "열기"
-              }`}
-              size="sm"
-              type="button"
-              variant="ghost"
-              onClick={() =>
-                setExpandedRunId((current) =>
-                  current === run.run_id ? null : run.run_id,
-                )
-              }
-            >
-              {expanded ? "상세 닫기" : "상세"}
-            </Button>
-          </div>
-          {expanded ? <DagsterRunDetail runId={run.run_id} /> : null}
-        </li>
-      );
-    });
-  }
-  function renderDagsterRunsPanelState1() {
-    return data && data.status !== "ok" ? (
-      <Alert
-        variant={data.status === "unavailable" ? "destructive" : "warning"}
-      >
-        <AlertTitle>
-          {data.status === "unavailable"
-            ? "Dagster 연결 불가"
-            : "Dagster 상태 확인 필요"}
-        </AlertTitle>
-        <AlertDescription>
-          {(data.errors ?? []).length > 0
-            ? (data.errors ?? []).join(" / ")
-            : "Dagster webserver 상태를 확인하세요."}
-        </AlertDescription>
-      </Alert>
-    ) : null;
-  }
-  return (
-    <div data-testid="pipeline-dagster-runs-panel">
-      <SectionCard
-        contentClassName="space-y-3"
-        description="적재 작업을 만들지 못하고 죽은 순수 Dagster 실패를 확인하는 보조 패널입니다 — 상세는 Dagster UI에서 봅니다."
-        title="Dagster 실행 (보조)"
-      >
-        {runs.isError ? (
-          <Alert variant="destructive">
-            <AlertTitle>Dagster run 목록을 불러오지 못했습니다</AlertTitle>
-            <AlertDescription>{runs.error.message}</AlertDescription>
-          </Alert>
-        ) : null}
-        {runs.isLoading ? (
-          <div aria-busy="true" className="space-y-2">
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="h-4 w-2/3" />
-          </div>
-        ) : null}
-        {renderDagsterRunsPanelState1()}
-        {data && (data.runs ?? []).length === 0 && data.status === "ok" ? (
-          <EmptyState
-            description="Dagster에서 실행이 시작되면 최근 20건이 여기에 표시됩니다."
-            size="sm"
-            title="최근 run이 없습니다."
-          />
-        ) : null}
-        {data && (data.runs ?? []).length > 0 ? (
-          <ul className="divide-y divide-border">
-            {renderDagsterRunsPanelState()}
-          </ul>
-        ) : null}
-      </SectionCard>
+      )}
     </div>
   );
 }

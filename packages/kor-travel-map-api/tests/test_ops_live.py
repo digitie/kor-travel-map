@@ -7,11 +7,12 @@ from kortravelcommon.ops.live import DEFAULT_TOPICS
 from pydantic import SecretStr, ValidationError
 
 from kortravelmap.api.app import create_app
-from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext
+from kortravelmap.api.auth import OPS_ACTOR, OPS_ADMIN_SCOPES, OpsOperatorContext
 from kortravelmap.api.route_policy import build_route_policy_matrix
 from kortravelmap.api.routers.ops_live import (
     MAP_LIVE_AUDIENCE,
     MAP_LIVE_TOPICS,
+    _topics_for,
     build_ops_live_hub,
     ops_live_principal,
 )
@@ -23,12 +24,17 @@ _SECRET = "Xq7-ops-live-ticket-unit-9vB2kLm4Rt8"
 
 
 def test_admin_session_gets_all_ops_scopes_and_service_token_only_read() -> None:
-    admin = ops_live_principal(OpsOperatorContext(actor="admin"))
+    admin = ops_live_principal(OpsOperatorContext(actor="admin", scopes=OPS_ADMIN_SCOPES))
+    assert not ops_live_principal(OpsOperatorContext(actor="admin")).scopes
+    assert "action" in _topics_for(admin, DEFAULT_TOPICS)
     assert admin.scopes == frozenset({"ops:read", "ops:logs", "ops:metrics"})
     service = ops_live_principal(
         OpsOperatorContext(actor=OPS_ACTOR, scopes=frozenset({"ops:read"}))
     )
     assert service.scopes == frozenset({"ops:read"})
+    topics = _topics_for(service, DEFAULT_TOPICS)
+    assert "dagster.run" in topics
+    assert {"action", "log.tail", "dagster.run_log"}.isdisjoint(topics)
 
 
 @pytest.mark.parametrize("scopes", [frozenset(), frozenset({"ops:logs"})])
@@ -131,8 +137,10 @@ def test_live_http_routes_are_in_openapi_and_require_operator() -> None:
     paths = app.openapi()["paths"]
     assert "get" in paths["/v1/ops/live/events"]
     assert "get" in paths["/v1/ops/capabilities"]
+    assert paths["/v1/ops/resources"]["get"]["security"] == [{"AdminBFF": []}]
     assert "/v1/ops/live" not in paths
     rows = {row.path: row for row in build_route_policy_matrix(app)}
     assert {"/v1/ops/live", "/v1/ops/live/events", "/v1/ops/capabilities"} <= set(rows)
     assert rows["/v1/ops/live/events"].observed_enforcement == ("require_ops_operator",)
     assert rows["/v1/ops/capabilities"].observed_enforcement == ("require_ops_operator",)
+    assert rows["/v1/ops/resources"].observed_enforcement == ("require_ops_operator",)

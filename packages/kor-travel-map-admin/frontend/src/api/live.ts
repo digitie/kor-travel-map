@@ -14,6 +14,7 @@
 
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
+  isOpsAccessDenied,
   useOpsLive,
   type OpsLivePollData,
   type OpsLiveState,
@@ -26,6 +27,7 @@ import { subscribeAdminLogout } from "@/lib/admin-auth-events";
 
 import { invalidateOpsDatasetQueries } from "./datasets";
 import { publicUrlEnv } from "./env";
+import { invalidateMapOps } from "./map-ops";
 
 export type OpsLiveConnectionState =
   | "disabled"
@@ -110,8 +112,8 @@ const POLL_PATH = "/api/proxy/v1/ops/live/events";
 const TICKET_PATH = "/api/ops/live-ticket";
 
 class OpsLiveAuthError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(readonly status: number) {
+    super(status === 401 ? "ops live 로그인이 필요합니다." : "ops live 권한이 없습니다.");
     this.name = "OpsLiveAuthError";
   }
 }
@@ -222,14 +224,15 @@ function planSubscriptions(topics: readonly OpsLiveTopic[]): PlannedSubscription
   return [...byKey.values()];
 }
 
-async function fetchOpsLiveTicket(): Promise<string> {
+async function fetchOpsLiveTicket(signal?: AbortSignal): Promise<string> {
   const response = await fetch(TICKET_PATH, {
+    signal,
     method: "POST",
     headers: { Accept: "application/json" },
     cache: "no-store",
     credentials: "same-origin",
   });
-  if (response.status === 401) throw new OpsLiveAuthError("ops live 로그인이 필요합니다.");
+  if (isOpsAccessDenied(response)) throw new OpsLiveAuthError(response.status);
   if (!response.ok) throw new Error(`ops live ticket 발급 실패 (${response.status})`);
   const body = (await response.json()) as { data?: { ticket?: unknown }; live_disabled?: unknown };
   if (body.live_disabled === true) throw new OpsLiveDisabledError();
@@ -247,7 +250,7 @@ async function fetchLiveCursor(): Promise<LiveCursor> {
     cache: "no-store",
     credentials: "same-origin",
   });
-  if (response.status === 401) throw new OpsLiveAuthError("ops live 로그인이 필요합니다.");
+  if (isOpsAccessDenied(response)) throw new OpsLiveAuthError(response.status);
   if (!response.ok) throw new Error(`ops live cursor 조회 실패 (${response.status})`);
   const body = (await response.json()) as { meta?: { live_cursor?: unknown; ledger_id?: unknown } };
   const since = body.meta?.live_cursor;
@@ -257,14 +260,15 @@ async function fetchLiveCursor(): Promise<LiveCursor> {
   return { since, ledgerId: typeof body.meta?.ledger_id === "string" ? body.meta.ledger_id : null };
 }
 
-async function pollOpsLive(subsParam: string): Promise<OpsLivePollData> {
+async function pollOpsLive(subsParam: string, signal?: AbortSignal): Promise<OpsLivePollData> {
   const url = `${POLL_PATH}?subs=${encodeURIComponent(subsParam)}&max_events=500`;
   const response = await fetch(url, {
+    signal,
     headers: { Accept: "application/json" },
     cache: "no-store",
     credentials: "same-origin",
   });
-  if (response.status === 401) throw new OpsLiveAuthError("ops live 로그인이 필요합니다.");
+  if (isOpsAccessDenied(response)) throw new OpsLiveAuthError(response.status);
   if (!response.ok) throw new Error(`ops live polling 실패 (${response.status})`);
   const body = (await response.json()) as { data: OpsLivePollData };
   return body.data;
@@ -557,6 +561,7 @@ function useLiveCursor(
         if (cancelled) return;
         setLastError(errorText(error));
         if (error instanceof OpsLiveAuthError) {
+          invalidateMapOps();
           setLoggedOut(true);
           return;
         }
@@ -632,10 +637,11 @@ function useLiveHandlers(
     },
     [restartCursor, setLastError],
   );
-  const getTicket = useCallback(async () => {
+  const getTicket = useCallback(async (signal?: AbortSignal) => {
     try {
-      return await fetchOpsLiveTicket();
+      return await fetchOpsLiveTicket(signal);
     } catch (error) {
+      if (signal?.aborted) throw error;
       if (error instanceof OpsLiveAuthError) setLoggedOut(true);
       if (error instanceof OpsLiveDisabledError) setLiveDisabled(true);
       setLastError(errorText(error));
@@ -644,10 +650,11 @@ function useLiveHandlers(
   }, [setLastError, setLoggedOut, setLiveDisabled]);
   // 원장 polling(WS 대체·`transport: "polling"`) — 세션이 끝났으면 재시도하지 않고 로그인 필요로 둔다.
   const poll = useCallback(
-    async (subsParam: string) => {
+    async (subsParam: string, signal?: AbortSignal) => {
       try {
-        return await pollOpsLive(subsParam);
+        return await pollOpsLive(subsParam, signal);
       } catch (error) {
+        if (signal?.aborted) throw error;
         if (error instanceof OpsLiveAuthError) setLoggedOut(true);
         setLastError(errorText(error));
         throw error;
@@ -722,6 +729,7 @@ export function useOpsLiveInvalidation({
   const url = useMemo(() => buildOpsLiveUrl(), []);
   const common = {
     ...handlers,
+    onDenied: invalidateMapOps,
     subs,
     // cursor를 얻기 전에는 연결하지 않는다 — since 없는 원장 구독은 보내지지 않고 상태만 "실시간"이 된다.
     enabled: wanted && cursor !== null,
@@ -746,35 +754,24 @@ export function useMapLogLive(
   options: Pick<UseOpsLiveOptions, "subs" | "onEvent" | "onReset" | "enabled">,
 ) {
   const [pollingOnly, setPollingOnly] = useState(false);
-  const [loggedOut, setLoggedOut] = useState(false);
-  useEffect(() => subscribeAdminLogout(() => setLoggedOut(true)), []);
-
-  const getTicket = async () => {
+  const getTicket = async (signal?: AbortSignal) => {
     try {
-      return await fetchOpsLiveTicket();
+      return await fetchOpsLiveTicket(signal);
     } catch (error) {
-      if (error instanceof OpsLiveDisabledError) setPollingOnly(true);
-      if (error instanceof OpsLiveAuthError) setLoggedOut(true);
+      if (!signal?.aborted && error instanceof OpsLiveDisabledError) setPollingOnly(true);
       throw error;
     }
   };
-  const poll = async (subscriptions: string) => {
-    try {
-      return await pollOpsLive(subscriptions);
-    } catch (error) {
-      if (error instanceof OpsLiveAuthError) setLoggedOut(true);
-      throw error;
-    }
-  };
+  // 로그아웃은 상위 MapOpsSession이 처리한다. 구독·ticket·폴링 거절도 같은 화면을 폐기한다.
   const common = {
     ...options,
-    enabled: options.enabled && !OPS_LIVE_DISABLED && !loggedOut,
-    poll,
+    enabled: options.enabled && !OPS_LIVE_DISABLED,
+    onDenied: invalidateMapOps,
+    poll: pollOpsLive,
   };
-  const live = useOpsLive(
+  return useOpsLive(
     pollingOnly || (typeof window !== "undefined" && !("WebSocket" in window))
       ? { ...common, transport: "polling" }
       : { ...common, url: buildOpsLiveUrl(), getTicket },
   );
-  return loggedOut ? { ...live, state: "unauthorized" as const } : live;
 }

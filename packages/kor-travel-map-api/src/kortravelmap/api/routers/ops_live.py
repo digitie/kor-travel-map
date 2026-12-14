@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Final, cast
 
 from fastapi import APIRouter, Depends, Request, Response
-from kortravelcommon.ops.events import read_live_cursor, read_watermark
+from kortravelcommon.ops.events import read_live_position
 from kortravelcommon.ops.live import (
     DEFAULT_TOPICS,
     LiveHub,
@@ -38,10 +38,14 @@ from kortravelcommon.ops.live import (
     build_live_router,
 )
 from kortravelcommon.ops.models import OpsCapabilities, OpsEnvelope, OpsMeta
+from kortravelcommon.ops.resource_reader import ResourceReader
+from kortravelcommon.ops.resource_router import build_resource_router, can_read_resources
 
 from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
+from kortravelmap.api.dagster_graphql import DagsterUrlConfigurationError, dagster_urls
 from kortravelmap.api.ops_actions import ACTION_SPECS
 from kortravelmap.api.response import request_id as response_request_id
+from kortravelmap.api.routers.ops_actions import action_principal
 from kortravelmap.api.settings import ops_live_ticket_secret_is_usable
 
 if TYPE_CHECKING:
@@ -65,9 +69,7 @@ LEDGER_SCHEMA: Final[str] = "ops"
 #: ticket ``aud``(설계 §5.2 ``<app>-ops-live``). BFF 발급기와 같은 값이어야 한다.
 MAP_LIVE_AUDIENCE: Final[str] = "map-ops-live"
 
-#: 관리자 세션(BFF)이 갖는 scope. 역할 정책은 Map 하나뿐(관리자 = 운영자)이다.
-_ADMIN_SCOPES: Final[frozenset[str]] = frozenset({"ops:read", "ops:logs", "ops:metrics"})
-#: ``ops:read`` 서비스 토큰(PinVi → Map)은 원장 topic(``log.tail`` 제외)만 본다(설계 §10.1).
+#: 서비스 토큰은 감사·로그를 제외한 일반 읽기만 허용한다.
 _SERVICE_READ_SCOPES: Final[frozenset[str]] = frozenset({"ops:read"})
 
 #: Map 원장 topic — 생산 지점은 alembic 475(trigger)와 POI target 처리기(``poi_cache_target``).
@@ -173,16 +175,47 @@ def ops_live_principal(
     """
     if context.actor == OPS_ACTOR:
         return Principal(sub=context.actor, scopes=context.scopes & _SERVICE_READ_SCOPES)
-    return Principal(sub=context.actor, scopes=context.scopes or _ADMIN_SCOPES)
+    return Principal(sub=context.actor, scopes=context.scopes)
 
 
 def _topics_for(principal: Principal, topics: Iterable[TopicSpec]) -> list[str]:
-    return sorted(spec.name for spec in topics if spec.scope in principal.scopes)
+    return sorted(spec.name for spec in topics if spec.permits(principal.scopes))
 
 
-def build_ops_live_router(hub: LiveHub) -> APIRouter:
+# Manager의 N150 호스트 네트워크 대상만 관측한다.
+_RESOURCE_TARGETS = (
+    ("n150", "kor-travel-map-api-latest"),
+    ("n150", "kor-travel-map-ui-latest"),
+    ("n150", "kor-travel-map-dagster-code-server-latest"),
+    ("n150", "kor-travel-map-valkey"),
+    ("n150", "kor-travel-shared-postgres"),
+    ("n150", "kor-travel-dagster-webserver"),
+    ("n150", "kor-travel-dagster-daemon"),
+)
+
+
+def build_ops_live_router(hub: LiveHub, settings: ApiSettings) -> APIRouter:
     """``{ops}`` 접두(``/v1/ops``) 아래에 붙인다."""
     router = build_live_router(hub, authenticate=ops_live_principal, issue_tickets=False)
+
+    try:
+        dagster = dagster_urls(settings).graphql_url.removesuffix("/graphql")
+    except DagsterUrlConfigurationError:
+        dagster = ""
+    router.include_router(
+        build_resource_router(
+            ResourceReader(
+                lambda: hub.engine,
+                prometheus_url=settings.ops_prometheus_url.strip(),
+                dagster_url=dagster,
+                container_targets=_RESOURCE_TARGETS,
+                shared_network_targets=_RESOURCE_TARGETS,
+                psi_unsupported_hosts=("odroid",),
+            ),
+            authenticate=ops_live_principal,
+            request_id=response_request_id,
+        )
+    )
 
     @router.get(
         "/capabilities",
@@ -206,15 +239,21 @@ def build_ops_live_router(hub: LiveHub) -> APIRouter:
         async with hub.engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             async with conn.begin():
-                _purged, ledger_id = await read_watermark(conn, LEDGER_SCHEMA)
-                cursor = await read_live_cursor(conn, LEDGER_SCHEMA)
+                cursor, ledger_id = await read_live_position(conn, LEDGER_SCHEMA)
         response.headers["Cache-Control"] = "no-store"
+        capabilities = ["live"]
+        if "ops:read" in principal.scopes:
+            capabilities.extend(("dagster", "failures"))
+        if can_read_resources(principal.scopes):
+            capabilities.append("resources")
         return OpsEnvelope[OpsCapabilities](
             data=OpsCapabilities(
-                capabilities=["live"],
+                capabilities=capabilities,
                 topics=_topics_for(principal, hub.topics.values()),
                 # 운영 동작 ``POST {ops}/actions``(PR2) — 서비스 토큰은 동작을 하지 못한다.
-                actions=sorted(ACTION_SPECS) if principal.sub != OPS_ACTOR else [],
+                actions=action_principal(
+                    request, OpsOperatorContext(actor=principal.sub, scopes=principal.scopes)
+                ).access.visible(sorted(ACTION_SPECS)),
             ),
             meta=OpsMeta(
                 request_id=response_request_id(request),

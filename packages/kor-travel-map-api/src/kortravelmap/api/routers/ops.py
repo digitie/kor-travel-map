@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from time import perf_counter
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from kortravelcommon.health import ProbeFailure, bounded_probe, readiness_status_code
 from kortravelmap.infra import feature_identity
 from kortravelmap.infra.ops_repo import (
     OpsConsistencyReport,
@@ -24,7 +25,6 @@ from kortravelmap.infra.status_repo import (
 )
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api.db import get_read_snapshot_session, get_session
@@ -286,22 +286,21 @@ class OpsHealthDeepResponse(BaseModel):
 
 
 async def _check_database(session: AsyncSession) -> OpsHealthCheck:
-    try:
-        await session.execute(text("SELECT 1"))
-    except SQLAlchemyError as exc:
-        return OpsHealthCheck(component="database", status="error", detail=str(exc)[:200])
+    probe = await bounded_probe(lambda: session.execute(text("SELECT 1")))
+    if isinstance(probe, ProbeFailure):
+        return OpsHealthCheck(component="database", status="error", detail=probe.error_type)
     return OpsHealthCheck(component="database", status="ok")
 
 
 async def _check_postgis(session: AsyncSession) -> OpsHealthCheck:
-    try:
-        version = (
-            await session.execute(
-                text("SELECT extversion FROM pg_extension WHERE extname = 'postgis'")
-            )
-        ).scalar_one_or_none()
-    except SQLAlchemyError as exc:
-        return OpsHealthCheck(component="postgis", status="error", detail=str(exc)[:200])
+    probe = await bounded_probe(
+        lambda: session.execute(
+            text("SELECT extversion FROM pg_extension WHERE extname = 'postgis'")
+        )
+    )
+    if isinstance(probe, ProbeFailure):
+        return OpsHealthCheck(component="postgis", status="error", detail=probe.error_type)
+    version = probe.value.scalar_one_or_none()
     if version is None:
         return OpsHealthCheck(
             component="postgis", status="error", detail="postgis extension 미설치"
@@ -311,15 +310,22 @@ async def _check_postgis(session: AsyncSession) -> OpsHealthCheck:
 
 async def _check_prewarm(session: AsyncSession) -> OpsHealthCheck:
     """pg_prewarm 확장/autoprewarm 상태(정보용, T-102). opt-in이라 degrade 안 함."""
-    try:
-        present = (
-            await session.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'pg_prewarm'"))
-        ).scalar_one_or_none() is not None
-        spl = (
-            await session.execute(text("SELECT current_setting('shared_preload_libraries', true)"))
-        ).scalar_one_or_none() or ""
-    except SQLAlchemyError as exc:
-        return OpsHealthCheck(component="prewarm", status="ok", detail=f"미점검: {str(exc)[:120]}")
+
+    async def read_prewarm() -> tuple[bool, str]:
+        extension = await session.execute(
+            text("SELECT 1 FROM pg_extension WHERE extname = 'pg_prewarm'")
+        )
+        libraries = await session.execute(
+            text("SELECT current_setting('shared_preload_libraries', true)")
+        )
+        return extension.scalar_one_or_none() is not None, libraries.scalar_one_or_none() or ""
+
+    probe = await bounded_probe(read_prewarm)
+    if isinstance(probe, ProbeFailure):
+        return OpsHealthCheck(
+            component="prewarm", status="ok", detail=f"미점검: {probe.error_type}"
+        )
+    present, spl = probe.value
     autoprewarm = "pg_prewarm" in spl
     return OpsHealthCheck(
         component="prewarm",
@@ -352,8 +358,7 @@ async def get_ops_health_deep(
         await _check_prewarm(session),
     ]
     overall = "ok" if all(check.status == "ok" for check in checks) else "degraded"
-    if overall != "ok":
-        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    response.status_code = readiness_status_code(overall == "ok")
     return OpsHealthDeepResponse(
         data=OpsHealthDeepData(status=overall, checks=checks),
         meta=make_meta(started_at=started_at),

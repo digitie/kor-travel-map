@@ -1,4 +1,4 @@
-import { sanitizeLocalPath as commonSanitizeLocalPath } from "@kor-travel/ui/navigation";
+import { createLoginPathSanitizer } from "@kor-travel/ui/navigation";
 import type { NextRequest } from "next/server";
 
 import { SESSION_COOKIE_NAME } from "./session-cookie";
@@ -264,10 +264,7 @@ export function clearLoginFailures(request: RequestLike): void {
   loginFailures.delete(loginAttemptKey(request));
 }
 
-export function sanitizeLocalPath(raw: string | null | undefined, fallback = "/"): string {
-  const safe = commonSanitizeLocalPath(raw);
-  return safe === "/" && raw !== "/" ? commonSanitizeLocalPath(fallback) : safe;
-}
+export const sanitizeLocalPath = createLoginPathSanitizer();
 
 async function verifyPassword(password: string, encoded: string): Promise<boolean> {
   const parts = encoded.split("$");

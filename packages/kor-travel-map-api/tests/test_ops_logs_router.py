@@ -151,24 +151,18 @@ def _patch_logs(
 
     phases: list[str] = []
 
-    async def _watermark(_conn: object, schema: str) -> tuple[int, str]:
+    async def _position(_conn: object, schema: str) -> tuple[str, str]:
         assert schema == "ops"
-        phases.append("watermark")
-        return 3, "3da03a0b-5aae-4575-a040-07fdc3bcf028"
-
-    async def _cursor(_conn: object, schema: str) -> str:
-        assert schema == "ops"
-        phases.append("cursor")
-        return "7"
+        phases.append("position")
+        return "7", "3da03a0b-5aae-4575-a040-07fdc3bcf028"
 
     async def _list(_session: object, **kwargs: Any) -> tuple[list[OpsLogRow], bool]:
         if assert_live_order:
-            assert phases[-2:] == ["watermark", "cursor"]
+            assert phases == ["position"]
         calls.append(kwargs)
         return rows, has_more
 
-    monkeypatch.setattr(router_mod, "read_watermark", _watermark)
-    monkeypatch.setattr(router_mod, "read_live_cursor", _cursor)
+    monkeypatch.setattr(router_mod, "read_live_position", _position)
     monkeypatch.setattr(router_mod, "list_ops_logs", _list)
     return calls
 
@@ -228,7 +222,9 @@ def test_logs_cursor_round_trip_and_tamper_and_reuse(monkeypatch: pytest.MonkeyP
     assert calls[-1]["after"] == (_NOW, "l_" + "a" * 32)
 
     payload, _, sig = cursor.partition(".")
-    tampered = client.get("/v1/ops/logs", params={"q": "x", "cursor": payload + ".A" + sig[1:]})
+    first_char = "B" if sig[0] == "A" else "A"
+    tampered_cursor = f"{payload}.{first_char}{sig[1:]}"
+    tampered = client.get("/v1/ops/logs", params={"q": "x", "cursor": tampered_cursor})
     assert tampered.status_code == 422
     assert tampered.headers["content-type"].startswith("application/problem+json")
     assert tampered.json()["code"] == "CURSOR_TAMPERED"
@@ -470,7 +466,9 @@ def test_timeline_merges_local_records_and_a_called_peer(monkeypatch: pytest.Mon
         ("map", "log"),
         ("map", "action"),
     ]
+    assert body["data"]["items"][0]["ref"] == _RID
     peer = body["data"]["items"][2]
+    assert peer["ref"] == _RID
     assert peer["app"] == "geo"  # 설정이 정한 앱 이름 — peer 응답의 app은 믿지 않는다
     assert "abc.def" not in peer["summary"]
     assert {source["name"]: source["status"] for source in body["meta"]["sources"]} == {
@@ -514,6 +512,10 @@ async def _async(value: Any) -> Any:
     [
         (lambda _r: httpx.Response(503), "UPSTREAM_STATUS"),
         (lambda _r: httpx.Response(200, content=b"not json"), "BAD_RESPONSE"),
+        (
+            lambda _r: httpx.Response(200, json={"data": {"request_id": "other", "items": []}}),
+            "BAD_RESPONSE",
+        ),
         (lambda r: (_ for _ in ()).throw(httpx.ConnectTimeout("t", request=r)), "TIMEOUT"),
         (lambda r: (_ for _ in ()).throw(httpx.ConnectError("x", request=r)), "UNREACHABLE"),
     ],
@@ -547,6 +549,11 @@ def test_inbound_list_passes_filters(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls[0]["min_status"] == 400
     assert calls[0]["route"] == "issues"
     assert body["data"]["items"][0]["route"] == "/v1/admin/issues/{issue_id}/geocode"
+    response = _secured_client().get(
+        "/v1/ops/calls/inbound", headers=_service(_READ, "ops:read")
+    )
+    assert response.status_code == 200
+    assert response.json()["data"]["items"][0]["actor"] is None
 
 
 @pytest.mark.unit
@@ -555,10 +562,14 @@ def test_deprecated_system_logs_alias_keeps_the_old_shape_and_filters_request_id
 ) -> None:
     calls = _patch_logs(monkeypatch, [_log_row()], has_more=False)
     client = _secured_client()
+    for scope in ("ops:read", "ops:logs"):
+        denied = client.get("/v1/ops/system-logs", headers=_service(_READ, scope))
+        assert denied.status_code == 403
+    assert not calls
     response = client.get(
         "/v1/ops/system-logs",
         params={"level": "error", "source": "providers.kma", "request_id": _RID},
-        headers={**_service(_READ, "ops:read"), "X-Request-ID": _RID},
+        headers={**_service(_LOGS, "ops:logs"), "X-Request-ID": _RID},
     )
     assert response.status_code == 200, response.text
     assert calls[0]["exact_level"] == "ERROR"
@@ -569,6 +580,9 @@ def test_deprecated_system_logs_alias_keeps_the_old_shape_and_filters_request_id
     assert item["level"] == "error"
     assert item["source"] == "providers.kma"
     assert item["created_at"]
+    assert "actor" not in item
+    assert item["detail"]["token"] == "[REDACTED]"
+    assert "abcdef" not in item["message"]
     # PinVi가 보낸 요청 ID(ops token = 믿는 peer)를 그대로 쓴다 — PinVi의 meta provenance 검사.
     assert body["meta"]["request_id"] == _RID
 
@@ -586,3 +600,70 @@ def test_deprecated_api_call_logs_alias_reads_request_log(monkeypatch: pytest.Mo
     assert item["path"] == "/v1/admin/issues/{issue_id}/geocode"
     assert item["status_code"] == 200
     assert json.dumps(item)
+
+
+def test_resources_bff_only_and_internal_dagster(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kortravelcommon.ops import resource_snapshot
+
+    requests: list[str] = []
+
+    async def fail_db(_engine: object) -> None:
+        raise RuntimeError("private-db")
+
+    async def upstream(_transport: object, request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(503, text="private-details")
+
+    monkeypatch.setattr(resource_snapshot, "read_database", fail_db)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", upstream)
+    monkeypatch.setenv("KT_OPS_PROMETHEUS_URL", "http://metrics.test")
+    settings = _settings(
+        admin_proxy_secret=SecretStr(_PROXY_SECRET),
+        ops_read_token=SecretStr(_READ),
+        ops_cancel_token=SecretStr(_CANCEL),
+        ops_fixture_token=SecretStr(_FIXTURE),
+        ops_logs_token=SecretStr(_LOGS),
+        dagster_url="http://public.test",
+        dagster_internal_graphql_url="http://internal.test/graphql",
+        dagster_allowed_hosts=["public.test", "internal.test"],
+    )
+    assert "metrics.test" not in repr(settings)
+    assert "ops_prometheus_url" not in settings.model_dump()
+    client = _client(settings)
+    path = "/v1/ops/resources"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=_service(_READ, "ops:read")).status_code == 403
+    assert client.get(path + "?query=injected", headers=_bff()).status_code == 422
+    assert not requests
+    response = client.get(path, headers=_bff())
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert "private-" not in response.text
+    assert ".test" not in response.text
+    assert {s["name"] for s in response.json()["meta"]["sources"]} == {
+        "dagster",
+        "prometheus",
+        "postgres",
+    }
+    assert "http://internal.test/graphql" in requests
+    assert any(url.startswith("http://metrics.test/") for url in requests)
+    assert len(requests) == 2
+
+
+def test_resources_capability_follows_principal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from kortravelmap.api.routers import ops_live
+
+    connection = MagicMock()
+    connection.execution_options = AsyncMock(return_value=connection)
+    engine = MagicMock()
+    engine.connect.return_value.__aenter__.return_value = connection
+    monkeypatch.setattr("kortravelmap.api.db._get_engine", lambda: engine)
+    monkeypatch.setattr(ops_live, "read_live_position", AsyncMock(return_value=("1", _RID)))
+    client = _secured_client()
+    path = "/v1/ops/capabilities"
+    service = client.get(path, headers=_service(_READ, "ops:read"))
+    admin = client.get(path, headers=_bff())
+    assert "resources" not in service.json()["data"]["capabilities"]
+    assert "resources" in admin.json()["data"]["capabilities"]

@@ -35,6 +35,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from kortravelcommon.pg_errors import original_sqlstate
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -136,7 +137,7 @@ def _constraint_name(error: DBAPIError) -> str | None:
 def _raise_purge_error(error: DBAPIError) -> None:
     """DB contract를 도메인 오류로 보존한다. 모르는 것은 **그대로 던진다.**"""
 
-    sqlstate = getattr(error.orig, "sqlstate", None)
+    sqlstate = original_sqlstate(error)
     if sqlstate not in {"23514", "42501"}:
         raise error
     mapped = _PURGE_ERROR_BY_CONSTRAINT.get(_constraint_name(error) or "")

@@ -1061,6 +1061,20 @@ def test_update_request_journal_is_shared_between_runner_and_spec() -> None:
     assert '"restored"' not in settle
 
 
+def _registration(function: ast.FunctionDef, name: str) -> ast.Call:
+    calls = [
+        call
+        for call in function.decorator_list
+        if isinstance(call, ast.Call)
+        and (
+            (isinstance(call.func, ast.Name) and call.func.id == name)
+            or (isinstance(call.func, ast.Attribute) and call.func.attr == name)
+        )
+    ]
+    assert len(calls) == 1, (function.name, name)
+    return calls[0]
+
+
 def test_update_request_spec_observes_the_queue_sensor_run_read_only() -> None:
     """barrier는 run tag로 본다 — sensor·Map location·request·generation. Dagster는 읽기만 한다."""
 
@@ -1078,10 +1092,29 @@ def test_update_request_spec_observes_the_queue_sensor_run_read_only() -> None:
         "sensorName !== QUEUE_SENSOR_NAME",
     ):
         assert marker in dagster
-    # 이름은 Dagster 정의와 같아야 한다.
-    sensors = _read(DAGSTER_SRC / "sensors.py")
-    assert re.search(r'@(?:single_process_)?job\(\s*name="feature_update_request_worker"', sensors)
-    assert 'name="feature_update_request_queue_sensor",' in sensors
+    # 공용 팩토리의 작업 이름과 sensor가 참조하는 작업을 같은 정의에서 확인한다.
+    functions = {
+        node.name: node
+        for node in ast.parse(_read(DAGSTER_SRC / "sensors.py")).body
+        if isinstance(node, ast.FunctionDef)
+    }
+    worker = functions["feature_update_request_worker_job"]
+    sensor = functions["feature_update_request_queue_sensor"]
+    job_call = _registration(worker, "job")
+    assert isinstance(job_call.func, ast.Attribute)
+    factory = job_call.func.value
+    assert isinstance(factory, ast.Call)
+    assert isinstance(factory.func, ast.Name)
+    assert factory.func.id == "JobFactory"
+    assert ast.literal_eval(factory.args[0]) == "map"
+    job_args = {kw.arg: kw.value for kw in job_call.keywords}
+    assert ast.literal_eval(job_args["name"]) == "feature_update_request_worker"
+    sensor_call = _registration(sensor, "sensor")
+    sensor_args = {kw.arg: kw.value for kw in sensor_call.keywords}
+    assert ast.literal_eval(sensor_args["name"]) == "feature_update_request_queue_sensor"
+    target = sensor_args["job"]
+    assert isinstance(target, ast.Name)
+    assert target.id == worker.name
     assert 'QUEUE_WORKER_JOB = "feature_update_request_worker" as const;' in dagster
     assert 'QUEUE_SENSOR_NAME = "feature_update_request_queue_sensor" as const;' in dagster
     location = re.search(r"location_name: (\S+)", _read(ROOT / "docker" / "workspace.yaml"))

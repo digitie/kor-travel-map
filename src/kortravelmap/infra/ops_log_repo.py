@@ -269,7 +269,9 @@ SELECT 'a_' || id::text AS log_id, {_AUDIT_LEVEL_SQL} AS level, created_at AS at
        'ops.action' AS logger, action AS event,
        action || ' ' || target_kind || ':' || target_id || ' → ' || COALESCE(result, state)
            || COALESCE(' — ' || reason, '') AS message,
-       request_id, NULL::text AS run_id, actor,
+       CASE WHEN recovered_request_id = CAST(:request_id AS text)
+            THEN recovered_request_id ELSE request_id END AS request_id,
+       NULL::text AS run_id, actor,
        jsonb_build_object('action_id', action_id, 'tier', tier, 'state', state,
                           'result', result, 'reason_code', reason_code,
                           'http_status', http_status, 'dry_run', dry_run,
@@ -358,18 +360,13 @@ async def list_ops_logs(
         request_id=request_id,
         run_id=run_id,
     )
-    keyset = ""
-    if after is not None:
-        keyset = (
-            f" AND ({at_column}, {key_column}) < "
-            "(CAST(:after_at AS timestamptz), CAST(:after_key AS text))"
-        )
-        params["after_at"] = after[0]
-        params["after_key"] = after[1]
-    sql = f"{select_sql}{keyset} ORDER BY {at_column} DESC, {key_column} DESC LIMIT :limit"
-    params["limit"] = limit + 1
-    rows = (await session.execute(text(sql), params)).all()
-    return [_row_to_log(source, row) for row in rows[:limit]], len(rows) > limit
+    from kortravelcommon.ops.log_query import read_log_rows
+
+    rows, more = await read_log_rows(
+        session, select_sql, params, at_column=at_column, key_column=key_column,
+        after=after, page_size=limit,
+    )
+    return [_row_to_log(source, row) for row in rows], more
 
 
 async def count_ops_logs(

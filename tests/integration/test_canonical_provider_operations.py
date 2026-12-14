@@ -54,9 +54,9 @@ from kortravelmap.dagster.feature_operation_tracking import (
     run_tracked_feature_asset,
 )
 from kortravelmap.dagster.schedules import (
+    FEATURE_LOAD_JOBS,
     FEATURE_LOAD_SCHEDULE_SPECS,
     FeatureLoadScheduleSpec,
-    _feature_load_definition_tags,
     _feature_load_schedule_tags,
 )
 from sqlalchemy import text
@@ -336,6 +336,12 @@ def _tracking_guard(
         dagster_run_id=run_id,
         trigger_kind=trigger_kind,
     )
+
+
+def _job_definition_tags(spec: FeatureLoadScheduleSpec) -> Mapping[str, str]:
+    """공용 팩토리로 만든 실제 job에서 수동 실행이 상속하는 태그를 읽는다."""
+    (job,) = (item for item in FEATURE_LOAD_JOBS if item.name == spec.job_name)
+    return job.tags
 
 
 def _schedule_spec(job_name: str) -> FeatureLoadScheduleSpec:
@@ -2884,14 +2890,14 @@ def test_feature_load_schedule_tags_carry_trigger_kind() -> None:
     schedule로 뜬 run에는 ``kor_travel_map.trigger_kind``가 항상 있다.
 
     trigger tag가 없는 실재 모양은 job 정의 tag만 상속하는 job 단위 수동 launch다 —
-    ``_feature_load_definition_tags``는 operation_key(+ 런타임 상한)만 찍는다.
+    job 정의에는 operation_key가 있고 trigger_kind는 없다.
     """
     specs = {spec.job_name: spec for spec in FEATURE_LOAD_SCHEDULE_SPECS}
     assert specs, "feature-load schedule spec이 비었다"
     for spec in specs.values():
         assert _feature_load_schedule_tags(spec)[_TRIGGER_KIND_TAG] == "schedule"
-        assert _TRIGGER_KIND_TAG not in _feature_load_definition_tags(spec)
-        assert _feature_load_definition_tags(spec)[_OPERATION_KEY_TAG] == spec.job_name
+        assert _TRIGGER_KIND_TAG not in _job_definition_tags(spec)
+        assert _job_definition_tags(spec)[_OPERATION_KEY_TAG] == spec.job_name
 
 
 async def test_run_without_trigger_tag_is_tracked_not_silently_dropped(
@@ -3269,7 +3275,7 @@ async def test_manual_job_launch_inherits_the_manifest_from_definition_tags(
     client = AsyncKorTravelMapClient(migrated_engine)
     spec = _schedule_spec("feature_place_knps_points_job")
     tags = {
-        **_feature_load_definition_tags(spec),
+        **_job_definition_tags(spec),
         _ADMIN_MANUAL_TRIGGER_TAG: "admin-ui",
     }
     assert _TRIGGER_KIND_TAG not in tags

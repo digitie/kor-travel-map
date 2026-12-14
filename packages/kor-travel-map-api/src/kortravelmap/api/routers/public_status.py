@@ -14,6 +14,7 @@ import os
 from time import perf_counter
 
 from fastapi import APIRouter
+from kortravelcommon.health import liveness
 from pydantic import BaseModel, ConfigDict
 
 from kortravelmap import __version__ as KOR_TRAVEL_MAP_VERSION
@@ -66,7 +67,7 @@ async def get_public_health() -> PublicHealthResponse:
     """liveness — 의존 없이 항상 ``status='ok'`` 200. deep readiness는 후속."""
     started_at = perf_counter()
     return PublicHealthResponse(
-        data=HealthData(status="ok", service="kor-travel-map"),
+        data=HealthData(**liveness(service="kor-travel-map")),
         meta=make_meta(started_at=started_at),
     )
 

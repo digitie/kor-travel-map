@@ -41,6 +41,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 
 import httpx
+from kortravelcommon.backoff import exponential_delay
 from kortravelmap.infra.outbound_http import (
     CONCIERGE_CALL_TARGET,
     DATAGOKR_CALL_TARGET,
@@ -495,15 +496,17 @@ def _transport_retry_delay(exc: BaseException, attempt: int) -> float | None:
         if attempt >= _TRANSPORT_BUSY_ATTEMPTS:
             return None
         backoff = min(
-            _transport_busy_jitter(_TRANSPORT_BUSY_BASE_DELAY_SECONDS * (2.0 ** (attempt - 1))),
+            _transport_busy_jitter(
+                exponential_delay(_TRANSPORT_BUSY_BASE_DELAY_SECONDS, attempt - 1)
+            ),
             _TRANSPORT_RETRY_AFTER_CAP_SECONDS,
         )
     elif _transport_retryable(exc):
         if attempt >= upstream_retry.DEFAULT_UPSTREAM_ATTEMPTS:
             return None
-        backoff = min(
-            _TRANSPORT_RETRY_BASE_DELAY_SECONDS * (2.0 ** (attempt - 1)),
-            upstream_retry.DEFAULT_UPSTREAM_MAX_DELAY_SECONDS,
+        backoff = exponential_delay(
+            _TRANSPORT_RETRY_BASE_DELAY_SECONDS, attempt - 1,
+            cap=upstream_retry.DEFAULT_UPSTREAM_MAX_DELAY_SECONDS,
         )
     else:
         return None

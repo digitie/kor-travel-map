@@ -93,6 +93,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Final, TypeVar
 
+from kortravelcommon.backoff import exponential_delay
+
 __all__ = [
     "DEFAULT_MAX_RETRY_AFTER_SECONDS",
     "DEFAULT_UPSTREAM_ATTEMPTS",
@@ -259,7 +261,7 @@ def active_run_retry_budget() -> RetryBudget | None:
 
 
 def _backoff_delay(attempt: int, *, base_delay: float, max_delay: float) -> float:
-    return min(max_delay, base_delay * (2.0 ** (attempt - 1)))
+    return exponential_delay(base_delay, attempt - 1, cap=max_delay)
 
 
 def _retry_delay(

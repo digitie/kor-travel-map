@@ -61,6 +61,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
+from kortravelcommon.pg_errors import original_sqlstate
 from pydantic import ValidationError
 from sqlalchemy import bindparam, event, text
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -4987,7 +4988,7 @@ async def _transition_provider_lifecycle_from_state(
         async with session.begin_nested():
             await session.execute(text(_TRANSITION_FEATURE_STATE_SQL), params)
     except DBAPIError as exc:
-        sqlstate = getattr(exc.orig, "sqlstate", None)
+        sqlstate = original_sqlstate(exc)
         error_text = str(exc.orig)
         if (
             sqlstate == "23514"
@@ -5157,7 +5158,7 @@ async def _retire_provider_chunk(
         async with session.begin_nested():
             await _execute_provider_retire_batch(session, params)
     except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) not in _RETRYABLE_TRANSITION_SQLSTATES:
+        if original_sqlstate(exc) not in _RETRYABLE_TRANSITION_SQLSTATES:
             raise
         retired = 0
         for feature_id, provider_dataset_id in chunk:

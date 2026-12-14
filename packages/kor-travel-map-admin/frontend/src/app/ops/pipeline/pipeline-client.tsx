@@ -26,6 +26,7 @@ import { statusLabel, toneFor } from "@/lib/status-label";
 import { ExecutionDetailPanel } from "./execution-detail-panel";
 import { ExecutionTimeline, type TimelineFilters } from "./execution-timeline";
 import { PipelineEventsPanel } from "./events-panel";
+import { MapScheduleBoard } from "@/components/map-dagster-controls";
 import { CommonDagsterPanel } from "@/components/common-dagster-panel";
 import { parseExecutionParam } from "./pipeline-shared";
 import {
@@ -611,12 +612,15 @@ export function PipelineClient() {
             />
           </TabsContent>
           <TabsContent className="mt-4" value="schedules">
-            <SchedulePanel
-              highlightSchedule={urlSchedule ?? undefined}
-              onHighlightSchedule={(scheduleName) => {
-                updateUrl({ schedule: scheduleName, tab: "schedules" });
-              }}
-            />
+            <div className="space-y-6">
+              <MapScheduleBoard />
+              <SchedulePanel
+                highlightSchedule={urlSchedule ?? undefined}
+                onHighlightSchedule={(scheduleName) => {
+                  updateUrl({ schedule: scheduleName, tab: "schedules" });
+                }}
+              />
+            </div>
           </TabsContent>
         </Tabs>
       </div>

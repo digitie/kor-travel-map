@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from kortravelcommon.pg_errors import original_sqlstate
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
 from kortravelmap.dto.geo_dataset import GeoApplied, GeoLoadContext
 from kortravelmap.infra.feature_repo import FeatureLoadResult
@@ -113,8 +114,7 @@ def _retryable_load_failure(error: Exception) -> bool:
         return False
     if error.connection_invalidated:
         return True
-    original = error.orig
-    sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+    sqlstate = original_sqlstate(error, pgcode=True)
     return sqlstate in {"40001", "40P01", "55P03", "53300", "57P01", "57P02", "57P03"} or (
         isinstance(sqlstate, str) and sqlstate.startswith("08")
     )

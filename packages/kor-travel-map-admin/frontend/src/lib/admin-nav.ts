@@ -11,9 +11,15 @@ export const MAP_OPS_ROUTES = {
   dagster: "/ops/dagster",
   schedules: "/ops/pipeline?tab=schedules",
   datasets: "/ops/datasets",
+  resources: "/ops/resources",
   calls: "/ops/logs?tab=api",
   logs: "/ops/logs",
 } as const;
+
+// 권한 확인 뒤에만 노출하는 운영 화면과 상세 링크.
+export const MAP_FAILURES_HREF = "/ops/failures";
+export const mapRunHref = (id: string) => MAP_OPS_ROUTES.dagster + "?run=" + encodeURIComponent(id);
+export const mapFailureHref = (id: string) => MAP_FAILURES_HREF + "?signature=" + encodeURIComponent(id);
 
 const extensions = [
   { href: "/ops/pipeline", label: "파이프라인" },
@@ -29,7 +35,7 @@ type OpsHref =
   | (typeof extensions)[number]["href"];
 
 const opsGroups = opsMenuGroups({
-  capabilities: ["overview", "dagster", "datasets", "calls", "logs"],
+  capabilities: ["overview", "dagster", "datasets", "resources", "calls", "logs"],
   routes: MAP_OPS_ROUTES,
   extensions: extensions.map((item) => ({ ...item, id: item.href })),
 });

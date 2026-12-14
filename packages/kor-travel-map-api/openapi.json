@@ -22654,6 +22654,122 @@
         "title": "OpsActionTarget",
         "type": "object"
       },
+      "OpsAlertDelivery": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "status": {
+            "enum": [
+              "sent",
+              "failed",
+              "suppressed",
+              "disabled",
+              "pending"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "status",
+          "at",
+          "error_code"
+        ],
+        "title": "OpsAlertDelivery",
+        "type": "object"
+      },
+      "OpsAllowedAction": {
+        "additionalProperties": false,
+        "description": "서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "confirm_phrase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Phrase"
+          },
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "label_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Key"
+          },
+          "tier": {
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "title": "Tier",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "tier"
+        ],
+        "title": "OpsAllowedAction",
+        "type": "object"
+      },
       "OpsCallRecord": {
         "additionalProperties": false,
         "properties": {
@@ -22840,6 +22956,65 @@
         "title": "OpsCapabilities",
         "type": "object"
       },
+      "OpsConcurrency": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "minimum": 0.0,
+            "title": "Active",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "default": "unknown",
+            "enum": [
+              "pool",
+              "tag",
+              "unknown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "pending_steps": {
+            "minimum": 0.0,
+            "title": "Pending Steps",
+            "type": "integer"
+          },
+          "scope": {
+            "default": "unknown",
+            "enum": [
+              "app",
+              "instance",
+              "unknown"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "slots": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slots"
+          }
+        },
+        "required": [
+          "key",
+          "slots",
+          "active",
+          "pending_steps"
+        ],
+        "title": "OpsConcurrency",
+        "type": "object"
+      },
       "OpsConsistencyReportRecord": {
         "additionalProperties": false,
         "description": "consistency report HTTP 표현.",
@@ -22932,6 +23107,162 @@
           "meta"
         ],
         "title": "OpsConsistencyReportsListResponse",
+        "type": "object"
+      },
+      "OpsContainer": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_pct": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Pct"
+          },
+          "health": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "mem_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Bytes"
+          },
+          "mem_limit_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Limit Bytes"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "net_rx_bps": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Rx Bps"
+          },
+          "net_tx_bps": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Tx Bps"
+          },
+          "sampled": {
+            "default": true,
+            "title": "Sampled",
+            "type": "boolean"
+          },
+          "shared_network": {
+            "default": false,
+            "title": "Shared Network",
+            "type": "boolean"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "name",
+          "host",
+          "cpu_pct",
+          "mem_bytes",
+          "mem_limit_bytes",
+          "net_rx_bps",
+          "net_tx_bps",
+          "state",
+          "health"
+        ],
+        "title": "OpsContainer",
+        "type": "object"
+      },
+      "OpsDatabase": {
+        "additionalProperties": false,
+        "properties": {
+          "dead_tuple_top": {
+            "items": {
+              "$ref": "#/components/schemas/OpsDeadTuples"
+            },
+            "title": "Dead Tuple Top",
+            "type": "array"
+          },
+          "lock_waits": {
+            "description": "현재 DB에서 잠금을 기다리는 고유 세션 수",
+            "minimum": 0.0,
+            "title": "Lock Waits",
+            "type": "integer"
+          },
+          "long_transactions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsTransaction"
+            },
+            "title": "Long Transactions",
+            "type": "array"
+          },
+          "size_bytes": {
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "long_transactions",
+          "lock_waits",
+          "dead_tuple_top",
+          "size_bytes"
+        ],
+        "title": "OpsDatabase",
         "type": "object"
       },
       "OpsDatasetCatalogInfo": {
@@ -24443,6 +24774,38 @@
         "title": "OpsDatasetsGridResponse",
         "type": "object"
       },
+      "OpsDeadTuples": {
+        "additionalProperties": false,
+        "properties": {
+          "last_autovacuum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Autovacuum"
+          },
+          "n_dead_tup": {
+            "minimum": 0.0,
+            "title": "N Dead Tup",
+            "type": "integer"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "n_dead_tup",
+          "last_autovacuum"
+        ],
+        "title": "OpsDeadTuples",
+        "type": "object"
+      },
       "OpsDedupFpStatsRecord": {
         "additionalProperties": false,
         "description": "dedup 검토 큐 FP 통계.",
@@ -24500,6 +24863,58 @@
           "fp_rate"
         ],
         "title": "OpsDedupFpStatsRecord",
+        "type": "object"
+      },
+      "OpsDisk": {
+        "additionalProperties": false,
+        "properties": {
+          "avail_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avail Bytes"
+          },
+          "mount": {
+            "title": "Mount",
+            "type": "string"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          },
+          "used_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Bytes"
+          }
+        },
+        "required": [
+          "mount",
+          "used_bytes",
+          "total_bytes"
+        ],
+        "title": "OpsDisk",
         "type": "object"
       },
       "OpsEnvelope_InboundRequestList_": {
@@ -24587,6 +25002,40 @@
         "title": "OpsEnvelope[OpsCapabilities]",
         "type": "object"
       },
+      "OpsEnvelope_OpsFailureList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsFailureList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsFailureList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsFailureSignature_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsFailureSignature"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsFailureSignature]",
+        "type": "object"
+      },
       "OpsEnvelope_OpsLivePollData_": {
         "additionalProperties": false,
         "properties": {
@@ -24638,6 +25087,57 @@
         "title": "OpsEnvelope[OpsOutboundCallsData]",
         "type": "object"
       },
+      "OpsEnvelope_OpsResources_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsResources"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsResources]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsRunDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsRunDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsRunDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsScheduleList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsScheduleList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsScheduleList]",
+        "type": "object"
+      },
       "OpsEnvelope_TimelineData_": {
         "additionalProperties": false,
         "properties": {
@@ -24653,6 +25153,430 @@
           "meta"
         ],
         "title": "OpsEnvelope[TimelineData]",
+        "type": "object"
+      },
+      "OpsFailureAck": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          }
+        },
+        "required": [
+          "by",
+          "at"
+        ],
+        "title": "OpsFailureAck",
+        "type": "object"
+      },
+      "OpsFailureChainException": {
+        "additionalProperties": false,
+        "description": "`message`는 가린 원문 1줄(300자 상한) — `ops:logs`가 없으면 응답에서 뺀다(§10.1).\n\nJSON 키는 `class`다(Python 필드는 `class_`). 직렬화는 `by_alias=True`(FastAPI 기본).",
+        "properties": {
+          "app_frame": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Frame"
+          },
+          "class": {
+            "title": "Class",
+            "type": "string"
+          },
+          "level": {
+            "const": "exception",
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "sqlstate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sqlstate"
+          }
+        },
+        "required": [
+          "level",
+          "class"
+        ],
+        "title": "OpsFailureChainException",
+        "type": "object"
+      },
+      "OpsFailureChainRun": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "level": {
+            "const": "run",
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "code",
+          "at"
+        ],
+        "title": "OpsFailureChainRun",
+        "type": "object"
+      },
+      "OpsFailureChainStep": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "level": {
+            "const": "step",
+            "title": "Level",
+            "type": "string"
+          },
+          "step_key": {
+            "title": "Step Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "step_key",
+          "attempt",
+          "at"
+        ],
+        "title": "OpsFailureChainStep",
+        "type": "object"
+      },
+      "OpsFailureChainUpstream": {
+        "additionalProperties": false,
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "level": {
+            "const": "upstream",
+            "title": "Level",
+            "type": "string"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "quota_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota State"
+          },
+          "result_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Code"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "call_id",
+          "target",
+          "status"
+        ],
+        "title": "OpsFailureChainUpstream",
+        "type": "object"
+      },
+      "OpsFailureList": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/failures`의 `data`(cursor는 `meta.page`).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsFailureSignature"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsFailureList",
+        "type": "object"
+      },
+      "OpsFailureSignature": {
+        "additionalProperties": false,
+        "description": "실패 서명 하나(§4.6). `sample_message`는 `ops:logs`가 없으면 뺀다(§10.1).",
+        "properties": {
+          "ack": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsFailureAck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowed_actions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsAllowedAction"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "count_24h": {
+            "minimum": 0.0,
+            "title": "Count 24H",
+            "type": "integer"
+          },
+          "count_total": {
+            "minimum": 0.0,
+            "title": "Count Total",
+            "type": "integer"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsAlertDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "first_seen_at": {
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "job_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Job Keys",
+            "type": "array"
+          },
+          "last_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Id"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "mute_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mute Until"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sample_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Message"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "sqlstate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sqlstate"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "acked",
+              "muted",
+              "resolved"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Key"
+          },
+          "upstream": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream"
+          }
+        },
+        "required": [
+          "signature",
+          "state",
+          "job_keys",
+          "reason",
+          "step_key",
+          "error_class",
+          "sqlstate",
+          "upstream",
+          "first_seen_at",
+          "last_seen_at",
+          "count_24h",
+          "count_total",
+          "last_run_id",
+          "ack",
+          "mute_until",
+          "delivery",
+          "allowed_actions"
+        ],
+        "title": "OpsFailureSignature",
         "type": "object"
       },
       "OpsHealthCheck": {
@@ -24733,6 +25657,109 @@
           "meta"
         ],
         "title": "OpsHealthDeepResponse",
+        "type": "object"
+      },
+      "OpsHost": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_pct": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Pct"
+          },
+          "disks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpsDisk"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disks"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "load1": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Load1"
+          },
+          "mem_total_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Total Bytes"
+          },
+          "mem_used_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Used Bytes"
+          },
+          "psi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsPressure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sampled_at": {
+            "title": "Sampled At",
+            "type": "string"
+          },
+          "source": {
+            "const": "prometheus",
+            "default": "prometheus",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "cpu_pct",
+          "load1",
+          "mem_used_bytes",
+          "mem_total_bytes",
+          "psi",
+          "disks",
+          "sampled_at"
+        ],
+        "title": "OpsHost",
         "type": "object"
       },
       "OpsIntegrityIssueCountsRecord": {
@@ -25528,6 +26555,110 @@
         "title": "OpsPageMeta",
         "type": "object"
       },
+      "OpsPressure": {
+        "additionalProperties": false,
+        "description": "커널의 10초 이동평균과 수집기 누적 초의 2분 변화율을 구분한다.",
+        "properties": {
+          "cpu_some_avg10": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Some Avg10"
+          },
+          "cpu_some_pct_2m": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Some Pct 2M"
+          },
+          "io_full_avg10": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Io Full Avg10"
+          },
+          "io_full_pct_2m": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Io Full Pct 2M"
+          },
+          "io_some_avg10": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Io Some Avg10"
+          },
+          "io_some_pct_2m": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Io Some Pct 2M"
+          },
+          "mem_some_avg10": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Some Avg10"
+          },
+          "mem_some_pct_2m": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Some Pct 2M"
+          }
+        },
+        "title": "OpsPressure",
+        "type": "object"
+      },
       "OpsProblem": {
         "additionalProperties": true,
         "description": "M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).",
@@ -25663,6 +26794,803 @@
         "title": "OpsQuotaUsage",
         "type": "object"
       },
+      "OpsResources": {
+        "additionalProperties": false,
+        "description": "GET {ops}/resources의 data. 제공하는 원천은 meta.sources에 선언한다.",
+        "properties": {
+          "concurrency": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpsConcurrency"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concurrency"
+          },
+          "containers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpsContainer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Containers"
+          },
+          "db": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsDatabase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hosts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpsHost"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hosts"
+          },
+          "run_queue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsRunQueue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valkey": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsValkey"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hosts",
+          "containers",
+          "concurrency",
+          "run_queue",
+          "db",
+          "valkey"
+        ],
+        "title": "OpsResources",
+        "type": "object"
+      },
+      "OpsRun": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Ms"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "job_key": {
+            "title": "Job Key",
+            "type": "string"
+          },
+          "max_runtime_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Runtime Ms"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
+          "process": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsRunProcess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Run Id"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "src_ver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Src Ver"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "NOT_STARTED",
+              "STARTING",
+              "STARTED",
+              "CANCELING",
+              "SUCCESS",
+              "FAILURE",
+              "CANCELED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "object"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsRunTrigger"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "job_key",
+          "status",
+          "created_at",
+          "started_at",
+          "ended_at",
+          "elapsed_ms",
+          "max_runtime_ms",
+          "trigger",
+          "parent_run_id",
+          "root_run_id",
+          "attempt",
+          "tags",
+          "process"
+        ],
+        "title": "OpsRun",
+        "type": "object"
+      },
+      "OpsRunDetail": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/dagster/runs/{run_id}`의 `data`.",
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsAllowedAction"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "event_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Cursor"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsRunFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "$ref": "#/components/schemas/OpsRun"
+          },
+          "same_signature_count_30d": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same Signature Count 30D"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
+          "stall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsRunStallSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/OpsStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run",
+          "steps",
+          "stall",
+          "failure",
+          "signature",
+          "same_signature_count_30d",
+          "event_cursor",
+          "allowed_actions"
+        ],
+        "title": "OpsRunDetail",
+        "type": "object"
+      },
+      "OpsRunFailure": {
+        "additionalProperties": false,
+        "description": "원인 사슬 — 바깥(run) → 안(upstream) 순서.",
+        "properties": {
+          "chain": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OpsFailureChainRun"
+                },
+                {
+                  "$ref": "#/components/schemas/OpsFailureChainStep"
+                },
+                {
+                  "$ref": "#/components/schemas/OpsFailureChainException"
+                },
+                {
+                  "$ref": "#/components/schemas/OpsFailureChainUpstream"
+                }
+              ]
+            },
+            "title": "Chain",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "chain"
+        ],
+        "title": "OpsRunFailure",
+        "type": "object"
+      },
+      "OpsRunProcess": {
+        "additionalProperties": false,
+        "properties": {
+          "container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pid"
+          }
+        },
+        "required": [
+          "container",
+          "pid",
+          "host"
+        ],
+        "title": "OpsRunProcess",
+        "type": "object"
+      },
+      "OpsRunQueue": {
+        "additionalProperties": false,
+        "properties": {
+          "counts_scope": {
+            "default": "unknown",
+            "enum": [
+              "app",
+              "instance",
+              "unknown"
+            ],
+            "title": "Counts Scope",
+            "type": "string"
+          },
+          "in_progress": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Progress"
+          },
+          "limit_scope": {
+            "default": "unknown",
+            "enum": [
+              "app",
+              "instance",
+              "unknown"
+            ],
+            "title": "Limit Scope",
+            "type": "string"
+          },
+          "max_concurrent": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Concurrent"
+          },
+          "queued": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queued"
+          }
+        },
+        "required": [
+          "queued",
+          "in_progress",
+          "max_concurrent"
+        ],
+        "title": "OpsRunQueue",
+        "type": "object"
+      },
+      "OpsRunStallSummary": {
+        "additionalProperties": false,
+        "description": "실행 상세의 정체 요약. 원인 추정은 `GET .../stall`(`OpsStallEstimate`).",
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "suspected": {
+            "title": "Suspected",
+            "type": "boolean"
+          },
+          "threshold_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold Ms"
+          }
+        },
+        "required": [
+          "suspected",
+          "basis",
+          "threshold_ms"
+        ],
+        "title": "OpsRunStallSummary",
+        "type": "object"
+      },
+      "OpsRunTrigger": {
+        "additionalProperties": false,
+        "description": "`kind`: `schedule`·`sensor`·`manual`·`reexecution`(열린 값).",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "OpsRunTrigger",
+        "type": "object"
+      },
+      "OpsScheduleFlags": {
+        "additionalProperties": false,
+        "properties": {
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "override": {
+            "title": "Override",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "override",
+          "overdue"
+        ],
+        "title": "OpsScheduleFlags",
+        "type": "object"
+      },
+      "OpsScheduleHold": {
+        "additionalProperties": false,
+        "description": "`kind`: `freeze`·`rotation`(열린 값). `source`: 앱 hold 원천(`x.map.freeze` 등).",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason_code": {
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "kind",
+          "reason_code",
+          "since",
+          "until",
+          "source"
+        ],
+        "title": "OpsScheduleHold",
+        "type": "object"
+      },
+      "OpsScheduleItem": {
+        "additionalProperties": false,
+        "description": "스케줄·센서 하나(§4.8a). 조작 상태는 (`repository`, `code_location`, `kind`, `name`)로\n구별한다 — job이 없는 센서도 위치·저장소로 따로 잠긴다. 둘 다 없으면 UI가 조작을 막는다.",
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsAllowedAction"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "code_location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Location"
+          },
+          "cron": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cron"
+          },
+          "default_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "RUNNING",
+                  "STOPPED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Status"
+          },
+          "flags": {
+            "$ref": "#/components/schemas/OpsScheduleFlags"
+          },
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/OpsScheduleHold"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "job_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Key"
+          },
+          "kind": {
+            "enum": [
+              "schedule",
+              "sensor"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_tick": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsTickSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_tick_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Tick At"
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository"
+          },
+          "src_ver": {
+            "title": "Src Ver",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "RUNNING",
+              "STOPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "job_key",
+          "status",
+          "default_status",
+          "flags",
+          "holds",
+          "last_tick",
+          "next_tick_at",
+          "src_ver",
+          "allowed_actions"
+        ],
+        "title": "OpsScheduleItem",
+        "type": "object"
+      },
+      "OpsScheduleList": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/dagster/schedules`의 `data`.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsScheduleItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsScheduleList",
+        "type": "object"
+      },
       "OpsSourceStatus": {
         "additionalProperties": false,
         "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
@@ -25703,6 +27631,283 @@
           "checked_at"
         ],
         "title": "OpsSourceStatus",
+        "type": "object"
+      },
+      "OpsStep": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/OpsStepAttempt"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "src_ver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Src Ver"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "RETRYING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step_key": {
+            "title": "Step Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_key",
+          "status",
+          "started_at",
+          "ended_at",
+          "attempts"
+        ],
+        "title": "OpsStep",
+        "type": "object"
+      },
+      "OpsStepAttempt": {
+        "additionalProperties": false,
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "n": {
+            "minimum": 1.0,
+            "title": "N",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "RETRYING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "started_at",
+          "ended_at",
+          "status"
+        ],
+        "title": "OpsStepAttempt",
+        "type": "object"
+      },
+      "OpsTickSummary": {
+        "additionalProperties": false,
+        "description": "마지막 tick. `status`는 Dagster tick 상태(`SUCCESS`·`FAILURE`·`SKIPPED`·`STARTED`).",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "at",
+          "run_id",
+          "error_code"
+        ],
+        "title": "OpsTickSummary",
+        "type": "object"
+      },
+      "OpsTransaction": {
+        "additionalProperties": false,
+        "properties": {
+          "application_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Name"
+          },
+          "pid": {
+            "minimum": 0.0,
+            "title": "Pid",
+            "type": "integer"
+          },
+          "query_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Fingerprint"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "xact_age_ms": {
+            "minimum": 0.0,
+            "title": "Xact Age Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid",
+          "xact_age_ms",
+          "state",
+          "application_name",
+          "query_fingerprint"
+        ],
+        "title": "OpsTransaction",
+        "type": "object"
+      },
+      "OpsValkey": {
+        "additionalProperties": false,
+        "properties": {
+          "connected_clients": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected Clients"
+          },
+          "used_memory": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Memory"
+          }
+        },
+        "required": [
+          "used_memory",
+          "connected_clients"
+        ],
+        "title": "OpsValkey",
         "type": "object"
       },
       "PageMeta": {
@@ -49053,6 +51258,16 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -49062,6 +51277,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -50832,6 +53057,196 @@
         ]
       }
     },
+    "/v1/ops/dagster/run-details/{run_id}": {
+      "get": {
+        "operationId": "get_ops_run_v1_ops_dagster_run_details__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsRunDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Token 누락"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "token 불일치 또는 token에 결박되지 않은 scope/method/exact path 요청"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Scope 누락 또는 알 수 없는 scope"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "Get Ops Run",
+        "tags": [
+          "ops-pipeline"
+        ]
+      }
+    },
+    "/v1/ops/dagster/schedules": {
+      "get": {
+        "operationId": "get_ops_schedules_v1_ops_dagster_schedules_get",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsScheduleList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Token 누락"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "token 불일치 또는 token에 결박되지 않은 scope/method/exact path 요청"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Scope 누락 또는 알 수 없는 scope"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "Get Ops Schedules",
+        "tags": [
+          "ops-pipeline"
+        ]
+      }
+    },
     "/v1/ops/datasets": {
       "get": {
         "description": "freshness SLA, Dagster 실제 다음 schedule tick, 최신 DB-recorded execution, 각 `provider_dataset_id`에 귀속된 integrity issue 집계를 batch 조회한다. provider-only issue group은 만들지 않는다. `eligible_after`는 backoff/rate-limit 시각이며 `schedule.next_scheduled_at`과 의미가 다르다.",
@@ -51598,6 +54013,218 @@
         "summary": "List Reviews",
         "tags": [
           "ops-dedup"
+        ]
+      }
+    },
+    "/v1/ops/failures": {
+      "get": {
+        "operationId": "list_failures_v1_ops_failures_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "acked",
+                    "muted",
+                    "resolved"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_canceled",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Canceled",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsFailureList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "실패 서명 목록",
+        "tags": [
+          "ops-failures"
+        ]
+      }
+    },
+    "/v1/ops/failures/{signature}": {
+      "get": {
+        "operationId": "failure_detail_v1_ops_failures__signature__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "signature",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "pattern": "^[a-zA-Z0-9_:-][a-zA-Z0-9_.:@-]*$",
+              "title": "Signature",
+              "type": "string"
+            }
+          },
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsFailureSignature_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "실패 서명 상세",
+        "tags": [
+          "ops-failures"
         ]
       }
     },
@@ -54865,6 +57492,70 @@
         "tags": [
           "ops-pipeline"
         ]
+      }
+    },
+    "/v1/ops/resources": {
+      "get": {
+        "operationId": "resources_v1_ops_resources_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsResources_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          }
+        ],
+        "summary": "호스트·컨테이너·Dagster·데이터베이스 자원 상태"
       }
     },
     "/v1/ops/rest-area-food/review": {

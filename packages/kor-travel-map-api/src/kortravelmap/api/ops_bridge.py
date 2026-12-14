@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx
+from kortravelcommon.backoff import bridge_backoff
 from kortravelcommon.ops.dagster_bridge import DagsterBridge, DagsterUnavailable, Fenced
 from kortravelcommon.ops.events import LedgerConfig, emit_events
 from kortravelcommon.ops.models import to_kst_iso
@@ -407,10 +408,10 @@ class MapOpsBridge:
                     await self._set_dependency("dagster", "unavailable", "DAGSTER_UNAVAILABLE")
                 except Exception:  # noqa: BLE001 — 상태 이벤트 실패가 루프를 멈추지 않는다
                     logger.debug("dependency.health 기록 실패", exc_info=True)
-                interval, backoff = backoff, min(backoff * 2, 60.0)
+                interval, backoff = bridge_backoff(backoff)
             except Exception:  # noqa: BLE001 — 한 주기의 실패가 lifespan task를 죽이지 않는다
                 logger.warning("브리지 주기 실패", exc_info=True)
-                interval, backoff = backoff, min(backoff * 2, 60.0)
+                interval, backoff = bridge_backoff(backoff)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=interval)
         await self.bridge.step_down()

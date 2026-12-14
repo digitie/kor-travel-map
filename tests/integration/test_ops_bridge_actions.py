@@ -663,7 +663,7 @@ async def test_rejected_is_not_stored_and_unknown_recovers(
     demoted = ActionPrincipal(actor=ADMIN.actor, can_operate=True, can_destructive=False)
     forbidden = await service.recover(principal=demoted, action_id=key, request_id="r4",
                                       confirm_text=None)
-    assert (forbidden.status_code, forbidden.body["code"]) == (403, "DESTRUCTIVE_DISABLED")
+    assert (forbidden.status_code, forbidden.body["code"]) == (404, "ACTION_NOT_FOUND")
     dagster.unavailable = False
     recovered = await service.recover(principal=ADMIN, action_id=key, request_id="r5",
                                       confirm_text=None)

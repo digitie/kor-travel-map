@@ -78,6 +78,7 @@ def action_principal(
         actor=context.actor,
         can_operate=context.actor != OPS_ACTOR,
         can_destructive=settings.admin_destructive_enabled,
+        scopes=context.scopes,
     )
 
 
@@ -212,7 +213,7 @@ async def post_ops_action(
     "/actions/{action_id}",
     response_model=OpsEnvelope[OpsActionRecord],
     summary="운영 동작 상태(같은 actor만) — unknown이면 상위 현재 판정 포함",
-    responses={404: _PROBLEM},
+    responses={403: _PROBLEM, 404: _PROBLEM, 409: _PROBLEM},
 )
 async def get_ops_action(
     request: Request,

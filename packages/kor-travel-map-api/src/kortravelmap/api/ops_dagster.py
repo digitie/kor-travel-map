@@ -39,7 +39,7 @@ from kortravelcommon.dagster_ops import GraphQL
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 
-from kortravelmap.api.dagster_graphql import REPOSITORY_RUN_TAG_KEY
+from kortravelmap.api.dagster_graphql import REPOSITORY_RUN_TAG_KEY, tick_window_variables
 
 __all__ = [
     "IDEMPOTENT_REQUEST_TAG",
@@ -218,7 +218,9 @@ mutation KtOpsLaunchRun($params: ExecutionParams!) {
 }
 """,
     "KtOpsCatalogStates": """
-query KtOpsCatalogStates($repositorySelector: RepositorySelector!) {
+query KtOpsCatalogStates(
+  $repositorySelector: RepositorySelector!, $scheduleTicksAfter: Float!, $sensorTicksAfter: Float!
+) {
   repositoryOrError(repositorySelector: $repositorySelector) {
     __typename
     ... on Repository {
@@ -230,7 +232,9 @@ query KtOpsCatalogStates($repositorySelector: RepositorySelector!) {
           id
           selectorId
           status
-          ticks(limit: 1) { status timestamp runIds error { className } }
+          ticks(limit: 1, afterTimestamp: $scheduleTicksAfter) {
+            status timestamp runIds error { className }
+          }
         }
         futureTicks(limit: 1) { results { timestamp } }
       }
@@ -241,7 +245,9 @@ query KtOpsCatalogStates($repositorySelector: RepositorySelector!) {
           id
           selectorId
           status
-          ticks(limit: 1) { status timestamp runIds error { className } }
+          ticks(limit: 1, afterTimestamp: $sensorTicksAfter) {
+            status timestamp runIds error { className }
+          }
         }
       }
     }
@@ -435,6 +441,9 @@ class MapDagsterGraphQL:
         document = MAP_OPERATIONS.get(operation)
         if document is None:
             raise ValueError(f"등록되지 않은 operation: {operation}")
+        # 브리지 폴링과 sensor 조작 전 조회 모두 요청 시점의 같은 창을 적용한다.
+        if operation == "KtOpsCatalogStates":
+            variables = {**variables, **tick_window_variables()}
         variables = self._inject_run_scope(operation, variables)
         payload = await self._post(document, variables, operation)
         data = payload.get("data") if isinstance(payload, dict) else None

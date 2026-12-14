@@ -23,6 +23,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import Response
+from kortravelcommon.pg_errors import original_sqlstate
 from kortravelmap.curation_import import (
     CURATION_CSV_HEADERS,
     CURATION_CSV_MAX_BYTES,
@@ -1242,7 +1243,7 @@ _UNPROCESSABLE_SQLSTATES = frozenset({"22P02", "23502", "23001", "23503", "23514
 
 def _import_plan_command_error(exc: DBAPIError) -> HTTPException:
     message = str(exc.orig)
-    sqlstate = getattr(exc.orig, "sqlstate", None)
+    sqlstate = original_sqlstate(exc)
     if sqlstate == "40001":
         raise exc
     if sqlstate == "P0002":
@@ -1270,7 +1271,7 @@ def _import_plan_command_error(exc: DBAPIError) -> HTTPException:
 
 def _collection_command_error(exc: DBAPIError) -> HTTPException:
     message = str(exc.orig)
-    sqlstate = getattr(exc.orig, "sqlstate", None)
+    sqlstate = original_sqlstate(exc)
     if sqlstate == "40001":
         raise exc
     if "collection revision mismatch" in message:
@@ -1290,7 +1291,7 @@ def _collection_command_error(exc: DBAPIError) -> HTTPException:
 
 def _item_command_error(exc: DBAPIError) -> HTTPException:
     message = str(exc.orig)
-    sqlstate = getattr(exc.orig, "sqlstate", None)
+    sqlstate = original_sqlstate(exc)
     if sqlstate == "40001":
         raise exc
     if "item identity or revision changed" in message:
@@ -1391,7 +1392,7 @@ def _theme_candidate_transition_view(
 
 def _candidate_command_error(exc: DBAPIError) -> HTTPException:
     message = str(exc.orig)
-    sqlstate = getattr(exc.orig, "sqlstate", None)
+    sqlstate = original_sqlstate(exc)
     if "revision mismatch" in message or "expected candidate revision" in message:
         return HTTPException(status_code=412, detail="candidate revision이 변경됐습니다.")
     if sqlstate == "23505":

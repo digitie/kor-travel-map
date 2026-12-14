@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { MapOpsSession } from "@/components/map-ops-session";
 import { adminDocumentTitle } from "@/lib/admin-nav";
 
 import { CacheTargetStreamsClient } from "./cache-target-streams-client";
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function CacheTargetStreamsPage() {
-  return <CacheTargetStreamsClient />;
+  return <MapOpsSession><CacheTargetStreamsClient /></MapOpsSession>;
 }
