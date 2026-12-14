@@ -16,6 +16,11 @@ export const MAP_OPS_ROUTES = {
   logs: "/ops/logs",
 } as const;
 
+// 권한 확인 뒤에만 노출하는 운영 화면과 상세 링크.
+export const MAP_FAILURES_HREF = "/ops/failures";
+export const mapRunHref = (id: string) => MAP_OPS_ROUTES.dagster + "?run=" + encodeURIComponent(id);
+export const mapFailureHref = (id: string) => MAP_FAILURES_HREF + "?signature=" + encodeURIComponent(id);
+
 const extensions = [
   { href: "/ops/pipeline", label: "파이프라인" },
   { href: "/admin/offline-uploads", label: "오프라인 업로드" },

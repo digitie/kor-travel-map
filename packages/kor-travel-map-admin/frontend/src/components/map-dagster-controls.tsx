@@ -1,0 +1,83 @@
+"use client";
+
+import {
+  RunDetail, ScheduleBoard, useOpsQuery, type OpsRunDetail, type OpsScheduleList,
+} from "@kor-travel/ui/ops";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { mapOps } from "@/api/map-ops";
+import { mapAllowedActions, type MapAccess } from "@/api/map-ops-actions";
+import { MAP_OPS_ROUTES, mapFailureHref, mapRunHref } from "@/lib/admin-nav";
+
+import { useMapAccess, useMapControls } from "./map-ops-controls";
+
+function useDagsterControls(access: MapAccess, refresh: () => void) {
+  const cache = useQueryClient();
+  return useMapControls(access, () => {
+    refresh();
+    for (const key of ["schedules", "overview", "dagster-runs"]) {
+      void cache.invalidateQueries({ queryKey: ["pipeline", key] });
+    }
+  });
+}
+
+function Run({ runId, access }: { runId: string; access: MapAccess }) {
+  const detail = useOpsQuery(["run", runId], async signal => {
+    const { data, meta } = await mapOps.read<OpsRunDetail>(signal, "/dagster/runs/" + encodeURIComponent(runId));
+    if (data.run.run_id !== runId) throw new Error("실행 ID가 일치하지 않습니다.");
+    return { data: { ...data, allowed_actions: mapAllowedActions(access, "run", data.allowed_actions) }, meta };
+  });
+  const controls = useDagsterControls(access, detail.refresh);
+  return (
+    <RunDetail
+      {...controls} data={detail.data?.data ?? null} meta={detail.data?.meta}
+      links={{ run: mapRunHref, signature: access.capabilities.has("failures") ? mapFailureHref : undefined }}
+      loading={detail.loading} error={detail.failed ? "실행 상세를 불러오지 못했습니다." : undefined}
+      onRetry={detail.retry}
+    />
+  );
+}
+
+export function MapRunControls({ runId }: { runId: string }) {
+  const access = useMapAccess();
+  if (!access?.capabilities.has("dagster") || !/^[a-zA-Z0-9_-]{1,128}$/.test(runId)) return null;
+  return <Run key={runId} runId={runId} access={access} />;
+}
+
+function Board({ access }: { access: MapAccess }) {
+  const board = useOpsQuery("schedules", async signal => {
+    const { data, meta } = await mapOps.read<OpsScheduleList>(signal, "/dagster/schedules");
+    // Map 명령의 대상은 종류와 이름뿐이다. 저장소만 다른 동명 대상에는 명령을 보내지 않는다.
+    const keys = data.items.map(item => JSON.stringify([item.kind, item.name]));
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
+    for (const key of keys) {
+      if (seen.has(key)) repeated.add(key);
+      seen.add(key);
+    }
+    const items = data.items.map((item, index) => ({
+      ...item,
+      allowed_actions: repeated.has(keys[index]) ? [] : mapAllowedActions(access, item.kind, item.allowed_actions),
+    }));
+    return { items, meta };
+  });
+  const controls = useDagsterControls(access, board.refresh);
+  return (
+    <ScheduleBoard
+      {...controls} items={board.data?.items ?? null} meta={board.data?.meta}
+      links={{
+        run: mapRunHref,
+        schedule: item => item.kind === "schedule"
+          ? MAP_OPS_ROUTES.schedules + "&schedule=" + encodeURIComponent(item.name)
+          : MAP_OPS_ROUTES.dagster,
+      }}
+      loading={board.loading} error={board.failed ? "스케줄·센서를 불러오지 못했습니다." : undefined}
+      onRetry={board.retry}
+    />
+  );
+}
+
+export function MapScheduleBoard() {
+  const access = useMapAccess();
+  return access?.capabilities.has("dagster") ? <Board access={access} /> : null;
+}

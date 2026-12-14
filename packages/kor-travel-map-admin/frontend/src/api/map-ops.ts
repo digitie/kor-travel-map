@@ -31,7 +31,8 @@ export async function verifyMapOps(signal: AbortSignal) {
     cache: "no-store",
     redirect: "error",
   });
-  return response.status === 204 ? "map-admin" : null;
+  const revision = response.headers.get("X-Map-Session-Revision");
+  return response.status === 204 && revision && /^[a-f0-9]{64}$/.test(revision) ? revision : null;
 }
 
 const getMapOps: OpsGet = <T>(path: string, params = {}, signal?: AbortSignal) =>

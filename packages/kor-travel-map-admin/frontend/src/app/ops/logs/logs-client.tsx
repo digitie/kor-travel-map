@@ -66,19 +66,92 @@ function logsHref(value: string) {
   return url.pathname + url.search;
 }
 
+// 실시간 탭은 요청 ID 서버 필터와 원천별 커서·검색을 지원한다.
+function logPageReader(logRequestId: string): LogExplorerProps["fetchPage"] {
+  return async ({ filters, cursor, pageSize }, signal) => {
+    const { data, meta } = await mapOps.read<{ items: OpsLogRecord[] }>(signal, "/logs", {
+      ...filters, cursor, page_size: pageSize, request_id: logRequestId || undefined,
+    });
+    if (data.items.length > pageSize || new Set(data.items.map(row => row.log_id)).size !== data.items.length ||
+        (meta.page?.next_cursor != null && (!meta.page.next_cursor || meta.page.next_cursor === cursor))) {
+      throw new Error("로그 목록을 확인하세요.");
+    }
+    const items = data.items.map(row => {
+      if (row.source !== filters.source || (logRequestId && row.request_id !== logRequestId)) {
+        throw new Error("로그 조회 조건이 일치하지 않습니다.");
+      }
+      return publicLog(row);
+    });
+    return { items, nextCursor: meta.page?.next_cursor, sources: meta.sources,
+      liveCursor: meta.live_cursor, ledgerId: meta.ledger_id };
+  };
+}
+
 export function LogsClient({
   initialTab,
   initialLevel,
 }: { initialTab?: string; initialLevel?: string } = {}) {
   const params = useSearchParams();
-  const active = selectedTab(params ? params.get("tab") : initialTab, params ? params.get("level") ?? undefined : initialLevel);
-  return <LogsTabs tab={active} initialLevel={initialLevel} />;
+  const level = params ? params.get("level") ?? undefined : initialLevel;
+  const active = selectedTab(params ? params.get("tab") : initialTab, level);
+  return <LogsTabs key={level} tab={active} initialLevel={level} />;
+}
+
+type LogCursor = OpsLogSnapshot & { requestId: string };
+
+function hasPosition(snapshot: OpsLogSnapshot): snapshot is OpsLogSnapshot & { liveCursor: string; ledgerId: string } {
+  return !!snapshot.liveCursor && /^\d+$/.test(snapshot.liveCursor) && !!snapshot.ledgerId?.trim();
+}
+
+function useLogSubscription({ enabled, feed, logCursor, logRequestId, restart, setLiveError }: {
+  enabled: boolean;
+  feed: ReturnType<typeof createOpsLogTailFeed>;
+  logCursor: LogCursor | null;
+  logRequestId: string;
+  restart: () => void;
+  setLiveError: (reason: string) => void;
+}) {
+  const ready = enabled && logCursor && hasPosition(logCursor) && logCursor.filters.source === "system"
+    && logCursor.requestId === logRequestId;
+  return useMapLogLive({
+    enabled: Boolean(ready),
+    subs: ready
+      ? [{
+          name: logSubscriptionName(logCursor.filters),
+          topic: "log.tail",
+          filter: logTailFilter(logCursor.filters),
+          since: logCursor.liveCursor,
+          ledgerId: logCursor.ledgerId,
+        }]
+      : [],
+    onEvent: (name, event) => {
+      if (!ready || event.topic !== "log.tail" ||
+          name !== logSubscriptionName(logCursor.filters)) return;
+      const row = logRecordFromLiveEvent(event);
+      if (!row || row.source !== "system" || (logRequestId && row.request_id !== logRequestId)) return;
+      try {
+        feed.push({ ...event, data: publicLog(row) });
+      } catch {
+        setLiveError("error:INVALID_EVENT");
+      }
+    },
+    onReset: (name, reason) => {
+      if (!ready || name !== logSubscriptionName(logCursor.filters)) return;
+      if (reason.startsWith("error:")) {
+        if (/^error:(?:SCOPE_DENIED|FORBIDDEN|UNAUTHORIZED)$/.test(reason)) invalidateMapOps();
+        setLiveError(reason);
+        return;
+      }
+      // 원장 교체 시 기존 대기열과 구독을 버리고 새 첫 쪽의 위치로 연결한다.
+      restart();
+    },
+  });
 }
 
 function LogsTabs({ tab, initialLevel }: { tab: string; initialLevel?: string }) {
   const router = useRouter();
   const [feed] = useState(createOpsLogTailFeed);
-  const [logCursor, setLogCursor] = useState<OpsLogSnapshot & { requestId: string } | null>(null);
+  const [logCursor, setLogCursor] = useState<LogCursor | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [listRefresh, setListRefresh] = useState(0);
   const [liveError, setLiveError] = useState<string | null>(null);
@@ -104,69 +177,17 @@ function LogsTabs({ tab, initialLevel }: { tab: string; initialLevel?: string })
     source: "system",
     min_level: isOpsLogLevel(normalizedLevel) ? normalizedLevel : undefined,
   }));
-  const ready = logCursor?.liveCursor && /^\d+$/.test(logCursor.liveCursor) && logCursor.ledgerId?.trim() &&
-    logCursor.filters.source === "system" && logCursor.requestId === logRequestId;
-  const live = useMapLogLive({
-    enabled: tab === "system" && !liveError && Boolean(ready),
-    subs: ready && logCursor.liveCursor
-      ? [{
-          name: logSubscriptionName(logCursor.filters),
-          topic: "log.tail",
-          filter: logTailFilter(logCursor.filters),
-          since: logCursor.liveCursor,
-          ledgerId: logCursor.ledgerId,
-        }]
-      : [],
-    onEvent: (name, event) => {
-      if (event.topic !== "log.tail" || !logCursor || logCursor.requestId !== logRequestId ||
-          name !== logSubscriptionName(logCursor.filters)) return;
-      const row = logRecordFromLiveEvent(event);
-      if (!row || row.source !== "system" || (logRequestId && row.request_id !== logRequestId)) return;
-      try {
-        feed.push({ ...event, data: publicLog(row) });
-      } catch {
-        setLiveError("error:INVALID_EVENT");
-      }
-    },
-    onReset: (name, reason) => {
-      if (!logCursor || name !== logSubscriptionName(logCursor.filters)) return;
-      if (reason.startsWith("error:")) {
-        if (/^error:(?:SCOPE_DENIED|FORBIDDEN|UNAUTHORIZED)$/.test(reason)) invalidateMapOps();
-        setLiveError(reason);
-        return;
-      }
-      // 원장 교체 시 기존 대기열과 구독을 버리고 새 첫 쪽의 위치로 연결한다.
-      restart();
-    },
+  const live = useLogSubscription({
+    enabled: tab === "system" && !liveError,
+    feed, logCursor, logRequestId, restart, setLiveError,
   });
 
   const handleSnapshot = useCallback((snapshot: OpsLogSnapshot) => {
     setLogCursor({ ...snapshot, requestId: logRequestId });
-    if (snapshot.filters.source === "system" &&
-        (!snapshot.liveCursor || !/^\d+$/.test(snapshot.liveCursor) || !snapshot.ledgerId?.trim())) {
+    if (snapshot.filters.source === "system" && !hasPosition(snapshot)) {
       setLiveError("error:SNAPSHOT_INVALID");
-      return;
     }
   }, [logRequestId]);
-
-  // 실시간 탭은 요청 ID 서버 필터와 원천별 커서·검색을 지원한다.
-  const fetchLogs: LogExplorerProps["fetchPage"] = async ({ filters, cursor, pageSize }, signal) => {
-    const { data, meta } = await mapOps.read<{ items: OpsLogRecord[] }>(signal, "/logs", {
-      ...filters, cursor, page_size: pageSize, request_id: logRequestId || undefined,
-    });
-    if (data.items.length > pageSize || new Set(data.items.map(row => row.log_id)).size !== data.items.length ||
-        (meta.page?.next_cursor != null && (!meta.page.next_cursor || meta.page.next_cursor === cursor))) {
-      throw new Error("로그 목록을 확인하세요.");
-    }
-    const items = data.items.map(row => {
-      if (row.source !== filters.source || (logRequestId && row.request_id !== logRequestId)) {
-        throw new Error("로그 조회 조건이 일치하지 않습니다.");
-      }
-      return publicLog(row);
-    });
-    return { items, nextCursor: meta.page?.next_cursor, sources: meta.sources,
-      liveCursor: meta.live_cursor, ledgerId: meta.ledger_id };
-  };
 
   const calls = mapCalls(inboundMethod, inboundRoute, inboundStatus);
 
@@ -219,7 +240,7 @@ function LogsTabs({ tab, initialLevel }: { tab: string; initialLevel?: string })
               }
               setFilters(next);
             }}
-            fetchPage={fetchLogs}
+            fetchPage={logPageReader(logRequestId)}
             live={filters.source === "system" ? feed : undefined}
             liveState={filters.source === "system" ? (liveError ? "offline" : live.state) : undefined}
             refreshKey={listRefresh}

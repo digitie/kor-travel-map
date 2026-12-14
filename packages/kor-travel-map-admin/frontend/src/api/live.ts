@@ -561,6 +561,7 @@ function useLiveCursor(
         if (cancelled) return;
         setLastError(errorText(error));
         if (error instanceof OpsLiveAuthError) {
+          invalidateMapOps();
           setLoggedOut(true);
           return;
         }
@@ -728,6 +729,7 @@ export function useOpsLiveInvalidation({
   const url = useMemo(() => buildOpsLiveUrl(), []);
   const common = {
     ...handlers,
+    onDenied: invalidateMapOps,
     subs,
     // cursor를 얻기 전에는 연결하지 않는다 — since 없는 원장 구독은 보내지지 않고 상태만 "실시간"이 된다.
     enabled: wanted && cursor !== null,

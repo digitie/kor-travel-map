@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { MapOpsSession } from "@/components/map-ops-session";
 import { adminDocumentTitle } from "@/lib/admin-nav";
 
 import { Suspense } from "react";
@@ -30,12 +31,14 @@ export default async function OpsDatasetsPage({
   const params = (await searchParams) ?? {};
   return (
     <Suspense>
-      <DatasetsClient
-        initialPanel={firstParam(params.panel)}
-        initialProviderDatasetId={firstParam(params.provider_dataset_id)}
-        initialSyncScope={firstParam(params.sync_scope)}
-        initialOperationKey={firstParam(params.operation_key)}
-      />
+      <MapOpsSession>
+        <DatasetsClient
+          initialPanel={firstParam(params.panel)}
+          initialProviderDatasetId={firstParam(params.provider_dataset_id)}
+          initialSyncScope={firstParam(params.sync_scope)}
+          initialOperationKey={firstParam(params.operation_key)}
+        />
+      </MapOpsSession>
     </Suspense>
   );
 }

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { loadTimeline, timelineLinks } from "@/app/ops/logs/console";
 import { MapOpsSession } from "@/components/map-ops-session";
 import { publishAdminLogout, subscribeAdminLogout } from "@/lib/admin-auth-events";
 
+import { usePipelineOverview } from "./pipeline";
 import { getJson } from "./client";
 import { mapCalls, mapOps } from "./map-ops";
 
@@ -60,7 +61,7 @@ it("Map 상관 ID와 요청 행을 연결하고 다른 앱의 호출 링크와 �
 });
 
 it.each([401, 403])("조회 거절 %i는 현재 탭의 운영 화면만 폐기한다", async status => {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204, headers: { "X-Map-Session-Revision": "a".repeat(64) } })));
   vi.mocked(getJson).mockRejectedValue({ status });
   const logout = vi.fn();
   const stop = subscribeAdminLogout(logout);
@@ -78,4 +79,29 @@ it.each([401, 403])("조회 거절 %i는 현재 탭의 운영 화면만 폐기�
   } finally {
     stop();
   }
+});
+
+function PipelineSample() {
+  const { data } = usePipelineOverview();
+  return <span>{data?.meta.request_id ?? "조회 중"}</span>;
+}
+
+it("페이지가 돌아올 때 세션이 바뀌면 이전 개요 캐시를 버리고 403을 재시도하지 않는다", async () => {
+  let revision = "a".repeat(64);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, {
+    status: 204, headers: { "X-Map-Session-Revision": revision },
+  })));
+  let rejectRead!: (error: Error) => void;
+  vi.mocked(getJson)
+    .mockResolvedValueOnce({ meta: { request_id: "old-request" } })
+    .mockImplementationOnce(() => new Promise((_, reject) => { rejectRead = reject; }));
+  render(<MapOpsSession><PipelineSample /></MapOpsSession>);
+  await screen.findByText("old-request");
+  revision = "b".repeat(64);
+  fireEvent(window, new Event("focus"));
+  await waitFor(() => expect(getJson).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("old-request")).toBeNull();
+  act(() => rejectRead(Object.assign(new Error("거절"), { status: 403 })));
+  await screen.findByRole("alert");
+  expect(getJson).toHaveBeenCalledTimes(2);
 });

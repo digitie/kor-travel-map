@@ -8,6 +8,8 @@ import type { DagsterSnapshot } from "@kor-travel/ui/dagster-model";
 import { isOpsAccessDenied, OpsListError } from "@kor-travel/ui/ops";
 
 import { DagsterRunDetail } from "@/app/ops/pipeline/events-panel";
+import { MapRunControls } from "@/components/map-dagster-controls";
+import { MapOpsLinks } from "@/components/map-ops-controls";
 import { mapOps } from "@/api/map-ops";
 import type { components } from "@/api/types";
 import {
@@ -64,6 +66,7 @@ export function CommonDagsterPanel() {
   const data = query.data?.data;
   const base = data?.dagster_url.replace(/\/$/, "") ?? "";
   return <section className="map-common-surface min-w-0" aria-label="Dagster 운영 상태" data-testid="pipeline-dagster-runs-panel">
+    <MapOpsLinks />
     <DagsterOperations snapshot={query.data?.snapshot ?? null}
       error={query.isError ? "Dagster 연결을 확인하지 못했습니다. 마지막 정상 조회를 표시합니다." : undefined}
       loading={query.isFetching} onRefresh={() => { void query.refetch(); }}
@@ -76,6 +79,7 @@ export function CommonDagsterPanel() {
         <h3 className="font-semibold">{run.jobName}</h3>
         <p className="break-all">실행 ID: <code>{run.runId}</code></p>
         <p>상태: {run.status} · 실행 시간 상한: {run.maxRuntimeSeconds ? `${run.maxRuntimeSeconds}초` : "미확인"}</p>
+        <MapRunControls runId={run.runId} />
         <DagsterRunDetail runId={run.runId} refreshKey={query.dataUpdatedAt} />
       </div> : null}
       testId="map-common-dagster" />
