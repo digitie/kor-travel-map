@@ -266,7 +266,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       page,
     }) => {
       await page.setViewportSize(viewport);
-      await page.goto("/ops/logs");
+      await page.goto("/ops/logs?tab=system");
       const refresh = page
         .locator('[data-slot="admin-shell-actions"]')
         .getByRole("button", { name: "새로고침" });
@@ -336,7 +336,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       page,
     }) => {
       await page.setViewportSize(viewport);
-      await page.goto("/ops/logs");
+      await page.goto("/ops/logs?tab=system");
       for (const label of ["검색", "최소 수준"]) {
         const field = page.getByLabel(label, { exact: true });
         await expect(field).toBeVisible();
@@ -361,7 +361,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     page,
   }) => {
     await page.setViewportSize(MOBILE);
-    await page.goto("/ops/logs");
+    await page.goto("/ops/logs?tab=system");
     const refresh = page
       .locator('[data-slot="admin-shell-actions"]')
       .getByRole("button", { name: "새로고침" });
@@ -375,7 +375,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     page,
   }) => {
     await page.setViewportSize(MOBILE);
-    await page.goto("/ops/logs");
+    await page.goto("/ops/logs?tab=system");
     const header = page.locator('[data-slot="admin-shell-header"]');
     const refresh = header
       .locator('[data-slot="admin-shell-actions"]')
