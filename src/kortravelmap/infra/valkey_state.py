@@ -1190,7 +1190,9 @@ class ValkeyStateStore:
             except StateStoreUnavailable as exc:
                 if not exc.retryable or tries >= self._retries:
                     raise
-                delay = exponential_delay(self._retry_base, tries, cap=WRITE_RETRY_MAX_DELAY_SECONDS)
+                delay = exponential_delay(
+                    self._retry_base, tries, cap=WRITE_RETRY_MAX_DELAY_SECONDS
+                )
                 budget.seconds_left -= time.monotonic() - started + delay
                 if budget.seconds_left < 0:
                     raise

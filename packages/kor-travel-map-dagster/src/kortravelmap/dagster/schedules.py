@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from kortravelcommon.dagster import RecoveryPolicy
 from kortravelcommon.dagster_jobs import JobFactory
@@ -68,6 +68,11 @@ from .run_priority import run_priority_tags
 from .run_scope import map_owned_runs_filter
 from .schedule_defaults import default_schedule_status
 from .schedule_overrides import cron_for_schedule
+
+if TYPE_CHECKING:
+    from dagster._core.definitions.unresolved_asset_job_definition import (
+        UnresolvedAssetJobDefinition,
+    )
 
 KST_TIMEZONE: Final[str] = "Asia/Seoul"
 """Dagster provider schedule execution timezone."""
@@ -602,9 +607,9 @@ def _run_cap_seconds(spec: FeatureLoadScheduleSpec) -> int | None:
     return spec.max_runtime_seconds or spec.hard_runtime_seconds
 
 
-def _feature_load_job(spec: FeatureLoadScheduleSpec):
+def _feature_load_job(spec: FeatureLoadScheduleSpec) -> UnresolvedAssetJobDefinition:
     policy = RecoveryPolicy(max_runtime_seconds=_run_cap_seconds(spec) or 21_600)
-    return JobFactory("map", policy).asset_job(
+    job: UnresolvedAssetJobDefinition = JobFactory("map", policy).asset_job(
         spec.job_name,
         selection=[spec.asset],
         description=spec.description,
@@ -615,6 +620,7 @@ def _feature_load_job(spec: FeatureLoadScheduleSpec):
         },
         config=_resolved_run_config(spec),
     )
+    return job
 
 
 def _feature_load_schedule_tags(

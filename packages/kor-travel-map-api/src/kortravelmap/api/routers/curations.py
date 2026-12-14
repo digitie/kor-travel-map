@@ -24,7 +24,6 @@ from fastapi import (
 )
 from fastapi.responses import Response
 from kortravelcommon.pg_errors import original_sqlstate
-
 from kortravelmap.curation_import import (
     CURATION_CSV_HEADERS,
     CURATION_CSV_MAX_BYTES,

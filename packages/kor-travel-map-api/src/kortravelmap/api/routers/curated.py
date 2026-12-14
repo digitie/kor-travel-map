@@ -11,7 +11,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from kortravelcommon.pg_errors import original_sqlstate
-
 from kortravelmap.infra import curated_repo
 from pydantic import (
     BaseModel,

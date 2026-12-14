@@ -496,7 +496,9 @@ def _transport_retry_delay(exc: BaseException, attempt: int) -> float | None:
         if attempt >= _TRANSPORT_BUSY_ATTEMPTS:
             return None
         backoff = min(
-            _transport_busy_jitter(exponential_delay(_TRANSPORT_BUSY_BASE_DELAY_SECONDS, attempt - 1)),
+            _transport_busy_jitter(
+                exponential_delay(_TRANSPORT_BUSY_BASE_DELAY_SECONDS, attempt - 1)
+            ),
             _TRANSPORT_RETRY_AFTER_CAP_SECONDS,
         )
     elif _transport_retryable(exc):
