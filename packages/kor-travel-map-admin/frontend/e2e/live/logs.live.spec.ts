@@ -28,17 +28,24 @@ async function expectPanel(page: Page, emptyText: string) {
 
 test.describe("로그·요청 타임라인 live canonical surface", () => {
   test("system/API 목록을 실제 REST 응답으로 렌더한다", async ({ page }) => {
-    const systemResponse = waitForGet(page, "/v1/ops/logs");
+    const consoleResponse = waitForGet(page, "/v1/ops/logs");
     const apiResponse = waitForGet(page, "/v1/ops/calls/inbound");
 
     await page.goto("/ops/logs");
 
-    expect((await systemResponse).ok()).toBeTruthy();
+    expect((await consoleResponse).ok()).toBeTruthy();
     await expect(
       page.getByRole("heading", { level: 1, name: "로그·요청 타임라인" }),
     ).toBeVisible({ timeout: TIMEOUT });
     await expect(page.getByLabel("로그 검색", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "로그 목록" })).toHaveAttribute("aria-busy", "false");
+    const systemResponse = page.waitForResponse((response) =>
+      response.request().method() === "GET" &&
+      apiPath(response) === "/v1/ops/logs" &&
+      new URL(response.url()).searchParams.get("source") === "system",
+    );
     await page.getByRole("tab", { name: "실시간 로그" }).click();
+    expect((await systemResponse).ok()).toBeTruthy();
     await expect(page.getByRole("tab", { name: "시스템", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "API 호출", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Job events" })).toHaveCount(0);

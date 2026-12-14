@@ -754,7 +754,17 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "로그·요청 타임라인" }),
     ).toBeVisible();
-    await expect(page.getByLabel("로그 검색", { exact: true })).toBeVisible();
+    const consoleRow = page.locator('[data-slot="ops-log-row"]').first();
+    await page.getByLabel("로그 검색", { exact: true }).fill("mock.checkpoint");
+    await expect(consoleRow).toContainText("mocked system log");
+    await page.setViewportSize({ width: 320, height: 800 });
+    await consoleRow.focus();
+    await consoleRow.press("Enter");
+    const detail = page.getByRole("dialog", { name: "선택 로그 상세" });
+    await expect(detail.getByText("mocked timeline log")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(consoleRow).toBeFocused();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("tab", { name: "실시간 로그" }).click();
     await expect(page.getByLabel("쪽 크기")).toBeVisible();
     await expect(page.getByRole("tab", { name: "시스템", exact: true })).toBeVisible();
