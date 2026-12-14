@@ -1,9 +1,10 @@
 "use client";
 
 import { OutboundCallTable, type OpsCallRecord, type OpsEnvelope } from "@kor-travel/ui/ops";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useState } from "react";
 
 import { getJson } from "@/api/client";
 import { AdminShell } from "@/components/admin-shell";
@@ -12,13 +13,17 @@ import { Button } from "@/components/ui/button";
 
 export default function CallDetailPage() {
   const { callId } = useParams<{ callId: string }>();
+  // 세션 경계가 상세 화면을 닫으면 이전 계정의 조회 결과도 함께 폐기한다.
+  const [details] = useState(() => new QueryClient({
+    defaultOptions: { queries: { gcTime: 0, retry: false } },
+  }));
   const query = useQuery({
     queryKey: ["ops", "call", callId],
     queryFn: ({ signal }) => getJson<OpsEnvelope<OpsCallRecord>>(
       `/v1/ops/calls/${encodeURIComponent(callId)}`,
       { signal },
     ),
-  });
+  }, details);
   const call = query.data?.data;
 
   return (
