@@ -141,6 +141,7 @@ from kortravelmap.api.routers.admin_features import (
     AdminManualFeatureCanonicalJSONResponse,
 )
 from kortravelmap.api.routers.ops_actions import router as ops_actions_router
+from kortravelmap.api.routers.ops_failures import router as ops_failures_router
 from kortravelmap.api.routers.ops_live import build_ops_live_hub, build_ops_live_router
 from kortravelmap.api.settings import ApiSettings
 from kortravelmap.api.transport_state_service import close_state_store
@@ -233,7 +234,11 @@ _OPS_OBSERVABILITY_PATHS = frozenset(
         "/v1/ops/calls/{call_id}",
         "/v1/ops/consistency/issues",
         "/v1/ops/consistency/reports",
+        "/v1/ops/dagster/runs/{run_id}",
+        "/v1/ops/dagster/schedules",
         "/v1/ops/dedup-reviews",
+        "/v1/ops/failures",
+        "/v1/ops/failures/{signature}",
         "/v1/ops/health-deep",
         "/v1/ops/logs",
         "/v1/ops/metrics",
@@ -1551,6 +1556,11 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         # schema 이름이 겹치지 않는다 — capabilities·polling 대체를 OpenAPI에 그대로 싣는다
         # (WS는 OpenAPI 밖, common 계약 설계 §5가 정본).
         application.include_router(build_ops_live_router(ops_live_hub, settings), prefix="/v1/ops")
+        application.include_router(
+            ops_failures_router,
+            prefix="/v1/ops",
+            dependencies=observability_dependencies,
+        )
         # 공용 운영 동작(common ActionStore, 설계 §4.9) — 동작별 역할은 서비스가 다시 본다.
         application.include_router(
             ops_actions_router,

@@ -1,0 +1,227 @@
+"""공용 Dagster 화면의 Map 인증·저장소 격리·동작 정책. 외부 요청은 전부 대체한다."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import dagster_graphql.schema
+import graphql
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from kortravelcommon.ops.models import OpsEnvelope, OpsRunDetail, OpsScheduleList
+
+from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
+from kortravelmap.api.routers import ops_dagster_reads as reads
+from kortravelmap.api.routers import ops_pipeline
+from kortravelmap.api.settings import ApiSettings
+
+pytestmark = pytest.mark.unit
+RUN = "12345678-1234-1234-1234-123456789012"
+DETAIL = f"/v1/ops/dagster/runs/{RUN}"
+BOARD = "/v1/ops/dagster/schedules"
+SCOPE = {"repositoryName": "repo", "repositoryLocationName": "map"}
+
+
+def test_read_documents() -> None:
+    schema = dagster_graphql.schema.create_schema().graphql_schema
+    for query in (reads._RUN, reads._SCHEDULES):
+        document = graphql.parse(query)
+        assert graphql.validate(schema, document) == []
+        operation = graphql.get_operation_ast(document)
+        assert operation is not None
+        assert operation.operation == graphql.OperationType.QUERY
+
+
+@pytest.fixture
+def data() -> dict[str, Any]:
+    state = {
+        **SCOPE,
+        "status": "RUNNING",
+        "ticks": [{"timestamp": 100, "status": "SUCCESS", "runIds": [RUN]}],
+        "nextTick": {"timestamp": 200},
+    }
+    return {
+        "runOrError": {
+            "__typename": "Run",
+            "runId": RUN,
+            "jobName": "sync",
+            "status": "STARTED",
+            "repositoryOrigin": dict(SCOPE),
+            "canTerminate": True,
+            "mode": "default",
+            "solidSelection": None,
+            "stepKeysToExecute": None,
+            "assetSelectionCount": 0,
+            "assetCheckSelectionCount": 0,
+            "startTime": 100,
+            "updateTime": 120,
+            "tags": [
+                {"key": "kor_travel_map.operation_key", "value": "private-value"},
+                {"key": "dagster/schedule_name", "value": "daily"},
+            ],
+            "stepStats": [
+                {
+                    "stepKey": "collect",
+                    "status": "SUCCESS",
+                    "startTime": 105,
+                    "endTime": 109,
+                    "attempts": [{"startTime": 105, "endTime": 109}],
+                }
+            ],
+        },
+        "repositoryOrError": {
+            "__typename": "Repository",
+            "name": "repo",
+            "location": {"name": "map"},
+            "schedules": [
+                {
+                    "name": "daily",
+                    "defaultStatus": "STOPPED",
+                    "pipelineName": "sync",
+                    "executionTimezone": "Asia/Seoul",
+                    "cronSchedule": "0 1 * * *",
+                    "canReset": True,
+                    "scheduleState": dict(state),
+                }
+            ],
+            "sensors": [
+                {
+                    "name": "geo",
+                    "targets": [],
+                    "defaultStatus": "RUNNING",
+                    "canReset": False,
+                    "sensorState": dict(state),
+                }
+            ],
+        },
+    }
+
+
+@pytest.fixture
+def client(data: dict[str, Any]) -> Iterator[TestClient]:
+    app = FastAPI()
+    app.state.settings = ApiSettings(
+        _env_file=None,
+        admin_destructive_enabled=True,
+        dagster_repository_name="repo",
+        dagster_repository_location_name="map",
+        dagster_url="http://dagster.example:12702",
+        dagster_allowed_hosts=["dagster.example"],
+    )
+    app.include_router(ops_pipeline.router, prefix="/v1")
+    app.dependency_overrides[require_ops_operator] = lambda: OpsOperatorContext(
+        "admin", frozenset({"ops:read"})
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "http://dagster.example:12702/graphql"
+        body = json.loads(request.content)
+        if body["query"] == reads._RUN:
+            assert body["variables"] == {"runId": RUN}
+        else:
+            assert body["query"] == reads._SCHEDULES
+            assert body["variables"] == {"repositorySelector": SCOPE}
+        return httpx.Response(200, json={"data": data})
+
+    app.state.ops_dagster_client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    with TestClient(app) as test:
+        yield test
+        assert test.portal
+        test.portal.call(app.state.ops_dagster_client.aclose)
+
+
+def test_run_policy_and_projection(client: TestClient, data: dict[str, Any]) -> None:
+    result = client.get(DETAIL)
+    assert result.status_code == 200
+    assert "private-value" not in result.text
+    reply = OpsEnvelope[OpsRunDetail].model_validate_json(result.content)
+    assert reply.meta.generated_at
+    assert reply.data.run.run_id == RUN
+    assert reply.data.run.job_key == "map:sync"
+    assert result.headers["cache-control"] == "no-store"
+    assert reply.data.run.trigger is not None
+    assert reply.data.run.trigger.name == "daily"
+    assert reply.data.steps[0].attempts[0].status == "SUCCEEDED"
+    actions = {a.action: a for a in reply.data.allowed_actions}
+    assert actions["run.cancel"].disabled_reason == "PIPELINE_CANCEL_REQUIRED"
+    assert actions["run.force_terminate"].tier == 3
+    assert actions["run.force_terminate"].confirm_phrase == RUN[:8]
+    assert isinstance(client.app, FastAPI)
+    client.app.state.settings.admin_destructive_enabled = False
+    data["runOrError"]["status"] = "FAILURE"
+    data["runOrError"]["stepStats"][0]["status"] = "FAILURE"
+    failed = client.get(DETAIL).json()["data"]
+    assert failed["failure"]["chain"][1]["step_key"] == "collect"
+    [retry] = failed["allowed_actions"]
+    assert retry["action"] == "run.reexecute"
+    assert retry["disabled_reason"] == "APP_STATE"
+
+
+def test_schedule_and_sensor_actions(client: TestClient, data: dict[str, Any]) -> None:
+    reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
+    assert reply.meta.generated_at
+    daily, geo = reply.data.items
+    assert (daily.kind, daily.job_key, daily.cron) == ("schedule", "map:sync", "0 1 * * *")
+    assert daily.last_tick is not None
+    assert daily.last_tick.run_id == RUN
+    assert daily.next_tick_at is not None
+    assert daily.next_tick_at.timestamp() == 200
+    assert daily.flags.override
+    assert {a.action: a.disabled_reason for a in daily.allowed_actions} == {
+        "schedule.start": "ALREADY_RUNNING",
+        "schedule.stop": None,
+        "schedule.reset": None,
+        "job.launch": None,
+    }
+    assert (geo.kind, geo.code_location, geo.repository, geo.job_key) == (
+        "sensor",
+        "map",
+        "repo",
+        None,
+    )
+    assert {a.action for a in geo.allowed_actions} == {"sensor.start", "sensor.stop"}
+    schedules = data["repositoryOrError"]["schedules"]
+    schedules.append(schedules[0])
+    first, second, sensor = client.get(BOARD).json()["data"]["items"]
+    assert not first["allowed_actions"]
+    assert not second["allowed_actions"]
+    assert sensor["allowed_actions"]
+
+
+@pytest.mark.parametrize("path", [DETAIL, BOARD])
+def test_read_scope_only(client: TestClient, path: str) -> None:
+    assert isinstance(client.app, FastAPI)
+    overrides = client.app.dependency_overrides
+    overrides[require_ops_operator] = lambda: OpsOperatorContext(OPS_ACTOR, frozenset({"ops:read"}))
+    payload = client.get(path, headers={"X-Actor": "admin"}).json()["data"]
+    for row in payload.get("items", [payload]):
+        assert row["allowed_actions"] == []
+    overrides[require_ops_operator] = lambda: OpsOperatorContext(OPS_ACTOR, frozenset({"ops:logs"}))
+    assert client.get(path).status_code == 403
+    overrides.clear()
+    client.app.state.settings = ApiSettings(_env_file=None, admin_proxy_secret="test-only")
+    assert client.get(path, headers={"X-Actor": "admin"}).status_code == 401
+
+
+def test_foreign_or_malformed(client: TestClient, data: dict[str, Any]) -> None:
+    run = data["runOrError"]
+    run["repositoryOrigin"]["repositoryName"] = "private-value"
+    assert client.get(DETAIL).status_code == 404
+    run["repositoryOrigin"] = SCOPE
+    run["runId"] = "other"
+    assert client.get(DETAIL).status_code == 404
+    run["runId"] = RUN
+    run["tags"] = None
+    assert client.get(DETAIL).status_code == 502
+    repo = data["repositoryOrError"]
+    repo["sensors"][0]["sensorState"]["repositoryLocationName"] = "other"
+    assert client.get(BOARD).status_code == 502
+    repo["location"]["name"] = "private-value"
+    error = client.get(BOARD)
+    assert error.status_code == 502
+    assert "private-value" not in error.text
+    assert client.get("/v1/ops/dagster/runs/bad%20id").status_code == 422

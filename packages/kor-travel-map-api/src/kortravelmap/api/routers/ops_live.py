@@ -241,11 +241,14 @@ def build_ops_live_router(hub: LiveHub, settings: ApiSettings) -> APIRouter:
             async with conn.begin():
                 cursor, ledger_id = await read_live_position(conn, LEDGER_SCHEMA)
         response.headers["Cache-Control"] = "no-store"
+        capabilities = ["live"]
+        if "ops:read" in principal.scopes:
+            capabilities.extend(("dagster", "failures"))
+        if can_read_resources(principal.scopes):
+            capabilities.append("resources")
         return OpsEnvelope[OpsCapabilities](
             data=OpsCapabilities(
-                capabilities=(
-                    ["live", "resources"] if can_read_resources(principal.scopes) else ["live"]
-                ),
+                capabilities=capabilities,
                 topics=_topics_for(principal, hub.topics.values()),
                 # 운영 동작 ``POST {ops}/actions``(PR2) — 서비스 토큰은 동작을 하지 못한다.
                 actions=action_principal(
