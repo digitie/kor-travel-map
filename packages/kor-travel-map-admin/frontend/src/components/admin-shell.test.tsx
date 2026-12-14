@@ -103,7 +103,7 @@ it("help와 actions는 상단 바 동작 영역에, meta는 본문 맨 위 한 �
   expect(screen.getByRole("main").contains(meta)).toBe(true);
 });
 
-it("nav는 25개 링크이고 현재 경로를 aria-current로 표시한다", () => {
+it("nav는 26개 링크이고 현재 경로를 aria-current로 표시한다", () => {
   render(
     <AdminShellFrame>
       <AdminShell title="중복 검토">
@@ -112,7 +112,7 @@ it("nav는 25개 링크이고 현재 경로를 aria-current로 표시한다", ()
     </AdminShellFrame>,
   );
   const nav = screen.getByTestId("map-common-menu");
-  expect(within(nav).getAllByRole("link")).toHaveLength(25);
+  expect(within(nav).getAllByRole("link")).toHaveLength(26);
   const current = within(nav).getByRole("link", { name: "중복 검토" });
   expect(current.getAttribute("aria-current")).toBe("page");
   expect(current.getAttribute("href")).toBe("/admin/features/dedup-reviews");
@@ -201,6 +201,7 @@ it("로그인 화면은 셸 없이 그린다", () => {
 });
 
 it.each([
+  ["/ops/resources", "", "자원·실시간 지표"],
   ["/ops/logs", "", "로그·요청 타임라인"],
   ["/ops/logs", "tab=api", "API 호출"],
   ["/ops/logs/calls/1", "", "API 호출"],

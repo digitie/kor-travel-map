@@ -64,6 +64,7 @@ describe("admin nav 정본", () => {
       { href: "/ops/dagster", label: "Dagster 카탈로그" },
       { href: "/ops/pipeline?tab=schedules", label: "스케줄·센서" },
       { href: "/ops/datasets", label: "데이터셋 신선도" },
+      { href: "/ops/resources", label: "자원·실시간 지표" },
     ]);
     expect(ADMIN_NAV_GROUPS.find(g => g.group === "앱 확장 칸")?.items).toEqual([
       { href: "/ops/pipeline", label: "파이프라인" },
@@ -80,6 +81,6 @@ describe("admin nav 정본", () => {
       group.items.map((item) => item.href),
     );
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs).toHaveLength(25);
+    expect(hrefs).toHaveLength(26);
   });
 });

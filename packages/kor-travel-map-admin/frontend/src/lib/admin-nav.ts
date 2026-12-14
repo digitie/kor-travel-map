@@ -11,6 +11,7 @@ export const MAP_OPS_ROUTES = {
   dagster: "/ops/dagster",
   schedules: "/ops/pipeline?tab=schedules",
   datasets: "/ops/datasets",
+  resources: "/ops/resources",
   calls: "/ops/logs?tab=api",
   logs: "/ops/logs",
 } as const;
@@ -29,7 +30,7 @@ type OpsHref =
   | (typeof extensions)[number]["href"];
 
 const opsGroups = opsMenuGroups({
-  capabilities: ["overview", "dagster", "datasets", "calls", "logs"],
+  capabilities: ["overview", "dagster", "datasets", "resources", "calls", "logs"],
   routes: MAP_OPS_ROUTES,
   extensions: extensions.map((item) => ({ ...item, id: item.href })),
 });

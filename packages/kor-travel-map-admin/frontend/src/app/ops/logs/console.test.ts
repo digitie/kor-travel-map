@@ -1,7 +1,7 @@
 import type { OpsLogQuery, OpsLogRecord } from "@kor-travel/ui/ops";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { createLogReader } from "./console";
+import { createLogReader, loadTimeline, timelineLinks } from "./console";
 
 const read = vi.hoisted(() => vi.fn());
 vi.mock("@/api/client", () => ({
@@ -111,4 +111,21 @@ it("표본에서 비공개 상세와 작업자 정보를 제거한다", async ()
   const page = await createLogReader()({ ...query, source: "system" }, signal);
   expect(page.data.items[0]).not.toHaveProperty("actor");
   expect(page.data.items[0]).not.toHaveProperty("detail");
+});
+
+it("이전 요청 행의 참조만 바꾸고 Map 호출 상세 링크를 보존한다", async () => {
+  const id = "legacy-trace";
+  const call = "c_" + "a".repeat(32);
+  const item = { app: "map", at: meta.generated_at, summary: "조회" };
+  const items = [
+    { ...item, kind: "request", ref: "r_legacy" },
+    { ...item, kind: "call", ref: call },
+  ];
+  read.mockResolvedValueOnce({ data: { request_id: id, items }, meta });
+  const result = await loadTimeline(id, signal);
+  expect(result.data.items.map((row) => row.ref)).toEqual([id, call]);
+  expect(timelineLinks.refHref?.(result.data.items[1]!)).toBe("/ops/logs/calls/" + call);
+  expect(timelineLinks.refHref?.({ ...result.data.items[1]!, app: "other" })).toBeUndefined();
+  read.mockResolvedValueOnce({ data: { request_id: "other", items }, meta });
+  await expect(loadTimeline(id, signal)).rejects.toThrow();
 });
