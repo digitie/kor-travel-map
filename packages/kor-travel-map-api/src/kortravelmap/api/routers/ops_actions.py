@@ -181,7 +181,7 @@ _IDEMPOTENCY_HEADER_DOC: Final[dict[str, Any]] = {
         403: _PROBLEM,
         404: _PROBLEM,
         409: _PROBLEM,
-        422: _PROBLEM,
+        422: {**_PROBLEM, "description": "Unprocessable Content"},
     },
 )
 async def post_ops_action(
@@ -238,7 +238,7 @@ async def get_ops_action(
         403: _PROBLEM,
         404: _PROBLEM,
         409: _PROBLEM,
-        422: _PROBLEM,
+        422: {**_PROBLEM, "description": "Unprocessable Content"},
     },
 )
 async def recover_ops_action(

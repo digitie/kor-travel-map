@@ -458,7 +458,7 @@ def _augment_problem_responses(schema: dict[str, Any]) -> None:
 
     paths = schema.get("paths", {})
     if isinstance(paths, dict):
-        for path_item in paths.values():
+        for path, path_item in paths.items():
             if not isinstance(path_item, dict):
                 continue
             for method, operation in path_item.items():
@@ -468,6 +468,14 @@ def _augment_problem_responses(schema: dict[str, Any]) -> None:
                 for code, response in list(responses.items()):
                     if not isinstance(response, dict):
                         continue
+                    # Common 라우터가 FastAPI에 맡긴 422 문구는 Python 3.12와 3.13에서 다르다.
+                    if (
+                        code == "422"
+                        and method == "get"
+                        and path in {"/v1/ops/live/events", "/v1/ops/resources"}
+                        and response.get("description") == "Unprocessable Entity"
+                    ):
+                        response["description"] = "Unprocessable Content"
                     if code == "default" or (code.isdigit() and int(code) >= 400):
                         response.setdefault("description", _PROBLEM_DEFAULT_DESCRIPTION)
                         response["content"] = _problem_content(

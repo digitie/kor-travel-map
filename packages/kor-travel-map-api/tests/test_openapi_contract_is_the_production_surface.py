@@ -22,6 +22,7 @@ flag의 코드 기본값은 `True`(local-dev)이고 Docker image 기본 profile�
 from __future__ import annotations
 
 import ast
+import http.client
 import json
 import os
 from pathlib import Path
@@ -214,6 +215,25 @@ def test_the_contract_matches_the_surface_the_exporter_produces() -> None:
 
     application = create_app(ApiSettings(_env_file=None))
     assert set(application.openapi()["paths"]) == set(_contract()["paths"])
+
+
+def test_ops_422_descriptions_match_contract_on_python_312(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python 3.12의 기본 상태 문구로도 운영 API의 422 응답 계약이 같아야 한다."""
+    from kortravelmap.api.app import create_app
+    from kortravelmap.api.settings import ApiSettings
+
+    monkeypatch.setitem(http.client.responses, 422, "Unprocessable Entity")
+    paths = create_app(ApiSettings(_env_file=None)).openapi()["paths"]
+    expected = _contract()["paths"]
+    for path, method in (
+        ("/v1/ops/actions", "post"),
+        ("/v1/ops/actions/{action_id}/recover", "post"),
+        ("/v1/ops/live/events", "get"),
+        ("/v1/ops/resources", "get"),
+    ):
+        response = paths[path][method]["responses"]["422"]
+        assert response["description"] == "Unprocessable Content", path
+        assert response == expected[path][method]["responses"]["422"]
 
 
 def test_no_mount_flag_can_add_a_path_the_contract_lacks() -> None:
