@@ -234,7 +234,7 @@ _OPS_OBSERVABILITY_PATHS = frozenset(
         "/v1/ops/calls/{call_id}",
         "/v1/ops/consistency/issues",
         "/v1/ops/consistency/reports",
-        "/v1/ops/dagster/runs/{run_id}",
+        "/v1/ops/dagster/run-details/{run_id}",
         "/v1/ops/dagster/schedules",
         "/v1/ops/dedup-reviews",
         "/v1/ops/failures",

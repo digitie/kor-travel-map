@@ -59,7 +59,7 @@ function setup(children: ReactNode, actions: string[] = ["failure.ack"], session
       case "/api/proxy/v1/ops/failures":
         return searchParams.has("cursor") ? response({ items: [] }) : response({ items: [failure] }, "c:2");
       case "/api/proxy/v1/ops/failures/" + encodeURIComponent(signature): return response(config.detail);
-      case "/api/proxy/v1/ops/dagster/runs/run-a": return response(config.run);
+      case "/api/proxy/v1/ops/dagster/run-details/run-a": return response(config.run);
       case "/api/proxy/v1/ops/dagster/schedules": return response({ items: config.schedules });
       default: return commands(path, init);
     }

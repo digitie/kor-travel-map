@@ -140,7 +140,7 @@ def _step(row: dict[str, Any]) -> ops.OpsStep:
     )
 
 
-@router.get("/runs/{run_id}")
+@router.get("/run-details/{run_id}")
 async def get_ops_run(
     request: Request,
     response: Response,

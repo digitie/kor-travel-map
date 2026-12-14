@@ -2094,7 +2094,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/ops/dagster/runs/{run_id}": {
+    "/v1/ops/dagster/run-details/{run_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2102,7 +2102,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Ops Run */
-        get: operations["get_ops_run_v1_ops_dagster_runs__run_id__get"];
+        get: operations["get_ops_run_v1_ops_dagster_run_details__run_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -25510,7 +25510,7 @@ export interface operations {
             };
         };
     };
-    get_ops_run_v1_ops_dagster_runs__run_id__get: {
+    get_ops_run_v1_ops_dagster_run_details__run_id__get: {
         parameters: {
             query?: never;
             header?: {

@@ -379,7 +379,7 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/ops/live": RoutePolicy.OPERATOR,
     "/v1/ops/live/events": RoutePolicy.OPERATOR,
     "/v1/ops/capabilities": RoutePolicy.OPERATOR,
-    "/v1/ops/dagster/runs/{run_id}": RoutePolicy.OPERATOR,
+    "/v1/ops/dagster/run-details/{run_id}": RoutePolicy.OPERATOR,
     "/v1/ops/dagster/schedules": RoutePolicy.OPERATOR,
     "/v1/ops/failures": RoutePolicy.OPERATOR,
     "/v1/ops/failures/{signature}": RoutePolicy.OPERATOR,

@@ -53057,9 +53057,9 @@
         ]
       }
     },
-    "/v1/ops/dagster/runs/{run_id}": {
+    "/v1/ops/dagster/run-details/{run_id}": {
       "get": {
-        "operationId": "get_ops_run_v1_ops_dagster_runs__run_id__get",
+        "operationId": "get_ops_run_v1_ops_dagster_run_details__run_id__get",
         "parameters": [
           {
             "in": "path",

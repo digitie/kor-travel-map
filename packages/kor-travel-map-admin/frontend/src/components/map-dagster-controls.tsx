@@ -24,7 +24,7 @@ function useDagsterControls(access: MapAccess, refresh: () => void) {
 
 function Run({ runId, access }: { runId: string; access: MapAccess }) {
   const detail = useOpsQuery(["run", runId], async signal => {
-    const { data, meta } = await mapOps.read<OpsRunDetail>(signal, "/dagster/runs/" + encodeURIComponent(runId));
+    const { data, meta } = await mapOps.read<OpsRunDetail>(signal, "/dagster/run-details/" + encodeURIComponent(runId));
     if (data.run.run_id !== runId) throw new Error("실행 ID가 일치하지 않습니다.");
     return { data: { ...data, allowed_actions: mapAllowedActions(access, "run", data.allowed_actions) }, meta };
   });

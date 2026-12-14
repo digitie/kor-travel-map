@@ -21,7 +21,7 @@ from kortravelmap.api.settings import ApiSettings
 
 pytestmark = pytest.mark.unit
 RUN = "12345678-1234-1234-1234-123456789012"
-DETAIL = f"/v1/ops/dagster/runs/{RUN}"
+DETAIL = f"/v1/ops/dagster/run-details/{RUN}"
 BOARD = "/v1/ops/dagster/schedules"
 SCOPE = {"repositoryName": "repo", "repositoryLocationName": "map"}
 
@@ -250,4 +250,4 @@ def test_foreign_or_malformed(client: TestClient, data: dict[str, Any]) -> None:
     error = client.get(BOARD)
     assert error.status_code == 502
     assert "private-value" not in error.text
-    assert client.get("/v1/ops/dagster/runs/bad%20id").status_code == 422
+    assert client.get("/v1/ops/dagster/run-details/bad%20id").status_code == 422
