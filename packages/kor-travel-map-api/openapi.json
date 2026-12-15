@@ -9579,6 +9579,17 @@
           "lon": {
             "title": "Lon",
             "type": "number"
+          },
+          "singleton": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeatureSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "한 건짜리 집계의 직접 선택용 마커. 여러 건이면 null."
           }
         },
         "required": [
@@ -34124,6 +34135,14 @@
             ],
             "description": "원천 메뉴 수정일(lastDtime) 가운데 가장 늦은 날.",
             "title": "Menu Updated On"
+          },
+          "menus": {
+            "description": "전체 메뉴와 매장 안내. 0원은 무료가 아닌 가격 미제공이다.",
+            "items": {
+              "$ref": "#/components/schemas/RestAreaMenuItemState"
+            },
+            "title": "Menus",
+            "type": "array"
           },
           "natural_key": {
             "title": "Natural Key",

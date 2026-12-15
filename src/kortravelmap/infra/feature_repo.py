@@ -1629,6 +1629,30 @@ def feature_match_binds(feature_match: FeatureMatch | None = None) -> dict[str, 
     }
 
 
+def _discovery_filter_sql(alias: str) -> str:
+    """현재 지도와 검색에만 적용한다. 원본 상세·기록은 보존한다."""
+    if not alias.isidentifier():
+        raise ValueError("feature alias must be a SQL identifier")
+    return f"""
+  AND ({alias}.kind <> 'event' OR {alias}.feature_id NOT IN (
+    SELECT e.feature_id FROM feature.feature_events AS e
+    WHERE e.ends_on < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')::date
+  ))
+  AND ({alias}.category <> '06050000' OR {alias}.feature_id NOT IN (
+    SELECT candidate.feature_id
+    FROM feature.public_features AS candidate
+    JOIN feature.feature_places AS cp ON cp.feature_id = candidate.feature_id
+    JOIN feature.public_features AS airport
+      ON airport.category = '06050000'
+     AND airport.name = regexp_replace(candidate.name, '(국제)?공항$', '국제공항')
+     AND x_extension.ST_DWithin(airport.coord_5179, candidate.coord_5179, 3000)
+    JOIN feature.feature_places AS ap ON ap.feature_id = airport.feature_id
+    WHERE candidate.category = '06050000' AND cp.place_kind = 'youtube_place_candidate'
+      AND ap.place_kind = 'airport'
+  ))
+"""
+
+
 def _bbox_attribute_filter_sql(feature_alias: str) -> str:
     """kind/category/provider/장소 속성/선택자 공통 필터 (items 경량/geometry + cluster 공유).
 
@@ -1646,7 +1670,7 @@ def _bbox_attribute_filter_sql(feature_alias: str) -> str:
   AND (
     CAST(:categories AS text[]) IS NULL
     OR {feature_alias}.category = ANY(CAST(:categories AS text[]))
-  ){_feature_match_filter_sql(feature_alias)}
+  ){_feature_match_filter_sql(feature_alias)}{_discovery_filter_sql(feature_alias)}
   AND (
     CAST(:providers AS text[]) IS NULL
     OR EXISTS (
@@ -1903,6 +1927,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
     point_rows = f"""
     SELECT
         cluster_point.{code_col} AS cluster_key,
+        cluster_point.feature_id,
         x_extension.ST_X(cluster_point.coord) AS lon,
         x_extension.ST_Y(cluster_point.coord) AS lat
     FROM feature.feature_cluster_points AS cluster_point
@@ -1915,6 +1940,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
     notice_rows = f"""
   SELECT
       f.{code_col},
+      any_value(f.feature_id),
       count(*),
       count(*),
       sum(x_extension.ST_X(f.coord)),
@@ -1927,8 +1953,10 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
 {_bbox_attribute_filter_sql("f")}{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
   GROUP BY f.{code_col}"""
     final = """
+, grouped AS (
 SELECT
     cluster_key,
+    any_value(member_id) AS member_id,
     CAST(sum(n) AS bigint) AS feature_count,
     sum(sum_lon) / CAST(NULLIF(sum(n_coord), 0) AS double precision) AS lon,
     sum(sum_lat) / CAST(NULLIF(sum(n_coord), 0) AS double precision) AS lat
@@ -1936,11 +1964,25 @@ FROM arm_totals
 GROUP BY cluster_key
 ORDER BY feature_count DESC, cluster_key
 LIMIT :limit
+)
+SELECT g.*,
+    CASE WHEN g.feature_count = 1 THEN (
+        SELECT jsonb_build_object(
+            'feature_id', s.feature_id, 'feature_uuid', s.feature_id,
+            'name', s.name, 'kind', s.kind, 'category', s.category,
+            'lon', g.lon, 'lat', g.lat, 'marker_icon', s.marker_icon,
+            'marker_color', s.marker_color
+        )
+        FROM feature.public_features AS s WHERE s.feature_id = g.member_id
+    ) END AS singleton
+FROM grouped AS g
+ORDER BY g.feature_count DESC, g.cluster_key
 """
     if not include_geometry_arm:
         return f"""
 WITH arm_totals AS (
-  SELECT cluster_key, count(*) AS n, count(lon) AS n_coord, sum(lon) AS sum_lon, sum(lat) AS sum_lat
+  SELECT cluster_key, any_value(feature_id) AS member_id,
+         count(*) AS n, count(lon) AS n_coord, sum(lon) AS sum_lon, sum(lat) AS sum_lat
   FROM ({point_rows}
   ) AS parallel_safe_rows
   GROUP BY cluster_key
@@ -1955,6 +1997,7 @@ WITH arm_totals AS (
 WITH clipped AS MATERIALIZED (
   SELECT
       cluster_point.{code_col} AS cluster_key,
+        cluster_point.feature_id,
       x_extension.ST_PointOnSurface(
         x_extension.ST_Intersection(COALESCE(clip_route.geom, clip_area.geom), {env})
       ) AS marker_coord
@@ -1969,11 +2012,13 @@ WITH clipped AS MATERIALIZED (
 {_bbox_attribute_filter_sql("cluster_point")}
 ),
 arm_totals AS (
-  SELECT cluster_key, count(*) AS n, count(lon) AS n_coord, sum(lon) AS sum_lon, sum(lat) AS sum_lat
+  SELECT cluster_key, any_value(feature_id) AS member_id,
+         count(*) AS n, count(lon) AS n_coord, sum(lon) AS sum_lon, sum(lat) AS sum_lat
   FROM ({point_rows}
     UNION ALL
     SELECT
         cluster_point.{code_col},
+        cluster_point.feature_id,
         x_extension.ST_X(cluster_point.marker_point),
         x_extension.ST_Y(cluster_point.marker_point)
     FROM feature.feature_cluster_points AS cluster_point
@@ -1984,6 +2029,7 @@ arm_totals AS (
   UNION ALL
   SELECT
       cluster_key,
+      any_value(feature_id),
       count(*),
       count(x_extension.ST_X(marker_coord)),
       sum(x_extension.ST_X(marker_coord)),
@@ -2139,6 +2185,7 @@ async def cluster_features_in_bbox(
         {
             "cluster_key": str(row["cluster_key"]),
             "feature_count": int(row["feature_count"]),
+            **({"singleton": row["singleton"]} if row.get("singleton") else {}),
             "lon": float(row["lon"]),
             "lat": float(row["lat"]),
         }
@@ -2186,7 +2233,7 @@ WITH candidates AS (
         OR f.category = ANY(CAST(:categories AS text[]))
       )
       AND {place_attribute_filter_sql("f")}
-{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
+{_discovery_filter_sql("f")}{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
 )
 """
 
@@ -2686,7 +2733,7 @@ WITH name_candidates AS MATERIALIZED (
       -- 1위를 차지해 핀·동선에 쓸 수 없었다). route·area는 geometry가 위치이고, notice·price는
       -- 원래 점 없이 행정구역에 걸리는 kind라 그대로 둔다.
       AND (f.coord IS NOT NULL OR f.kind NOT IN ('place', 'event'))
-{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
+{_discovery_filter_sql("f")}{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
 ),
 filtered AS (
     SELECT
@@ -3265,7 +3312,7 @@ page AS (
         )
       )
       AND {place_attribute_filter_sql("f")}
-{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
+{_discovery_filter_sql("f")}{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
       AND {cursor_predicate}{candidate_order}
   ) AS candidate
   ORDER BY {page_order}
@@ -9345,6 +9392,8 @@ async def search_features(
         alias_name = (
             await session.execute(text(_SEARCH_ALIAS_LOOKUP_SQL), {"alias_key": q_compact})
         ).scalar_one_or_none()
+        if not alias_name and q_compact.endswith("공항") and not q_compact.endswith("국제공항"):
+            alias_name = q_compact.removesuffix("공항") + "국제공항"
         region = await _resolve_search_region(session, contract.q)
         # 검색어 전체가 분류 낱말이면 그 업종이 이름에 낱말을 품은 다른 업종보다 앞이다.
         intent_categories = list(search_query_category_intent(contract.q)) or None
