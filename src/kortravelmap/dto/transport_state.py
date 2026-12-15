@@ -221,6 +221,10 @@ class RestAreaFoodState(_StateModel):
         default=None, description="0보다 큰 가격의 중앙값(짝수 개면 낮은 쪽)."
     )
     price_max: int | None = None
+    menus: list[RestAreaMenuItemState] = Field(
+        default_factory=list,
+        description="전체 메뉴와 매장 안내. 0원은 무료가 아닌 가격 미제공이다."
+    )
     featured: list[RestAreaMenuItemState] = Field(
         description="대표 → 프리미엄 → 추천 순, 같은 무리는 가격 순. 최대 12."
     )

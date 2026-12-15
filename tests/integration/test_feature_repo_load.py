@@ -94,7 +94,12 @@ async def _canonical_id(session: AsyncSession, legacy_ref: str) -> str:
 async def _bundle(seed: str = "FEST-REPO-001") -> FeatureBundle:
     # 자연키는 TourAPI contentid — 이름은 동일하게 두고(검색 테스트 전제)
     # contentid에 seed를 넣어 feature를 구분한다.
-    item = festival_item(seed, "서울 봄꽃 축제", overview="봄꽃 축제 상세.")
+    item = festival_item(
+        seed,
+        "서울 봄꽃 축제",
+        ends_on=datetime.now(_KST).date() + timedelta(days=1),
+        overview="봄꽃 축제 상세.",
+    )
     return (await festival_bundles([item], fetched_at=_FETCHED))[0]
 
 

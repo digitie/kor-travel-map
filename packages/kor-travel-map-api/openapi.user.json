@@ -727,6 +727,17 @@
           "lon": {
             "title": "Lon",
             "type": "number"
+          },
+          "singleton": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeatureSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "한 건짜리 집계의 직접 선택용 마커. 여러 건이면 null."
           }
         },
         "required": [

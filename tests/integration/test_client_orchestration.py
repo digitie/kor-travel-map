@@ -58,7 +58,12 @@ _TRUNCATE_SQL = (
 )
 
 
-_FEST = festival_item("FEST-CLIENT-001", "서울 봄꽃 축제", overview="봄꽃 축제 상세.")
+_FEST = festival_item(
+    "FEST-CLIENT-001",
+    "서울 봄꽃 축제",
+    ends_on=datetime.now(_KST).date() + timedelta(days=1),
+    overview="봄꽃 축제 상세.",
+)
 
 
 @dataclass(frozen=True)

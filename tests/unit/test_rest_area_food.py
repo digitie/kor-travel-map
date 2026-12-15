@@ -209,6 +209,8 @@ def test_summarize_menus_is_deterministic() -> None:
     summary = summarize_menus(menus)
     assert summary == summarize_menus(tuple(reversed(menus)))
     assert summary.menu_count == 8
+    assert len(summary.menus) == 8
+    assert {i.name for i in summary.menus} == {m.name for m in menus}
     # 0원 행은 대표에 넣지 않는다.
     zero = summarize_menus((_menu("9", "자율식당", 0, best=True), _menu("1", "우동", 7000)))
     assert zero.featured == ()
@@ -396,6 +398,7 @@ def test_rest_area_food_states_link_and_summarize() -> None:
     assert state.std_rest_code == "000001"
     assert state.direction_code == "down"
     assert state.featured[0].name == "소떡소떡"
+    assert state.menus == state.featured
     assert state.featured[0].tags == ["best"]
     assert state.source_collected_at == collected
     assert state.attribution == "한국도로공사"

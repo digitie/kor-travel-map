@@ -5,15 +5,15 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "2119792dfd83a0ab781da2fe2b172557778cd66bd2945f257358ba3b376dc027"
+      "sha256": "c856e744ae37ea42e80a0df584e4388bb88be9b230bb183f89d07e105d263bcc"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "1210f2af3ab4d99fdb6a477b47f59ed27f3e5a444cb6d34b5c01b2f01999173e"
+      "sha256": "2896b19c5a9866281fb886ec18df7fb5bd96c476b179d4a999d7178f876d4da7"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "1da81cc1c8daa2cba8d21f0957e83b65e1207623a00e29c1e8e46bf786ac149e"
+      "sha256": "f9cacce033a63e04e92169656178f7383005a79866e1ff78cbb3cda0736f1051"
     }
   },
   "revisions": [
@@ -336,6 +336,11 @@
       "date": "2026-12-14",
       "task": "T-OPS-CONSOLE Map #1668",
       "change": "ec3500b에서 admin 운영 조회 GET 5건과 Ops* 스키마 38개를 추가했다. 기존 GET /v1/ops/actions/{action_id}의 응답에 403·409 ProblemDetail을 명시했다. 기존 스키마·보안 정의와 user·service 파일은 불변이다."
+    },
+    {
+      "date": "2026-12-15",
+      "task": "지도 단일 마커와 휴게소 메뉴",
+      "change": "세 표면의 선택 필드 추가를 반영한다. 기존 개수와 요약은 유지한다."
     }
   ],
   "surfaces": {
@@ -347,7 +352,7 @@
         "enum_changes": 11,
         "status_changes": 1,
         "error_changes": 0,
-        "schema_changes": 20,
+        "schema_changes": 21,
         "deferred": 2
       },
       "added": [
@@ -627,6 +632,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref union에 FuelStationTransportRef(kind=fuel_station, natural_key, state_feature_id) 추가 — 주유소 place만",
           "basis": "ADR-114 결정 7 ② 닫힘(2026-12-05 소유자 — 주유소는 PG place) — PG 주유소 place → Map 주유소 상태(/v1/service/transport/fuel-stations/{state_feature_id})로 가는 typed 키. additive 판별 union 멤버, 모르는 kind 무시"
+        },
+        {
+          "operation": "GET /v1/features/in-bounds",
+          "detail": "ClusterSummary.singleton에 단일 장소 마커를 추가한다.",
+          "basis": "한 건인 지역은 확대하지 않고 선택할 수 있다."
         }
       ],
       "deferred": [
@@ -652,7 +662,7 @@
         "enum_changes": 1,
         "status_changes": 0,
         "error_changes": 0,
-        "schema_changes": 8,
+        "schema_changes": 10,
         "deferred": 1
       },
       "added": [
@@ -854,6 +864,16 @@
           "operation": "GET /v1/service/transport/status",
           "detail": "TransportDatasetStatus.freshness.join(TransportJoinStatus | null) — 휴게소 유가 데이터셋의 휴게소 연결 비율·판정(ok·degraded·unavailable)",
           "basis": "ADR-136 관측(소유자 승인 2026-12-02) — additive 선택 필드, 다른 데이터셋은 null"
+        },
+        {
+          "operation": "GET /v1/service/transport/rest-areas/{feature_id}",
+          "detail": "RestAreaFoodState.menus에 전체 메뉴를 추가한다.",
+          "basis": "대표·계절 요약과 기존 상태의 역직렬화를 유지한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}",
+          "detail": "RestAreaFoodState.menus에 전체 메뉴를 추가한다.",
+          "basis": "대표·계절 요약과 기존 상태의 역직렬화를 유지한다."
         }
       ],
       "deferred": [
@@ -873,7 +893,7 @@
         "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 8,
-        "schema_changes": 38,
+        "schema_changes": 41,
         "deferred": 2
       },
       "added": [
@@ -1425,6 +1445,21 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref union에 FuelStationTransportRef(kind=fuel_station, natural_key, state_feature_id) 추가 — 주유소 place만",
           "basis": "ADR-114 결정 7 ② 닫힘(2026-12-05 소유자 — 주유소는 PG place) — PG 주유소 place → Map 주유소 상태(/v1/service/transport/fuel-stations/{state_feature_id})로 가는 typed 키. additive 판별 union 멤버, 모르는 kind 무시"
+        },
+        {
+          "operation": "GET /v1/features/in-bounds",
+          "detail": "ClusterSummary.singleton에 단일 장소 마커를 추가한다.",
+          "basis": "한 건인 지역은 확대하지 않고 선택할 수 있다."
+        },
+        {
+          "operation": "GET /v1/service/transport/rest-areas/{feature_id}",
+          "detail": "RestAreaFoodState.menus에 전체 메뉴를 추가한다.",
+          "basis": "대표·계절 요약과 기존 상태의 역직렬화를 유지한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}",
+          "detail": "RestAreaFoodState.menus에 전체 메뉴를 추가한다.",
+          "basis": "대표·계절 요약과 기존 상태의 역직렬화를 유지한다."
         }
       ],
       "deferred": [

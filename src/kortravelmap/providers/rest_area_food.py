@@ -434,6 +434,7 @@ class MenuSummary:
     price_min: int | None
     price_median: int | None
     price_max: int | None
+    menus: tuple[MenuItem, ...]
     featured: tuple[MenuItem, ...]
     seasonal: tuple[MenuItem, ...]
     menu_updated_on: date | None
@@ -488,6 +489,12 @@ def summarize_menus(menus: Sequence[TransportRestAreaFoodMenu]) -> MenuSummary:
         price_min=prices[0] if prices else None,
         price_median=int(statistics.median_low(prices)) if prices else None,
         price_max=prices[-1] if prices else None,
+        menus=tuple(
+            _item(menu)
+            for menu in sorted(
+                menus, key=lambda m: (m.name, m.price is None, m.price, _tags(m), m.season or "")
+            )
+        ),
         featured=tuple(_item(menu) for menu in featured[:FEATURED_MENU_LIMIT]),
         seasonal=tuple(_item(menu) for menu in seasonal[:SEASONAL_MENU_LIMIT]),
         menu_updated_on=max(updated) if updated else None,

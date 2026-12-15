@@ -370,7 +370,13 @@ async def test_explain_with_selectors_keeps_fragment_in_filter(
         },
     )
     assert any("^@" in line for line in lines)
-    assert not any("SubPlan" in line and "cluster_point" in line for line in lines)
+    # 종료 행사와 중복 공항은 feature_id 집합을 한 번 해시한다. 선택자 자체가
+    # 행마다 하위 쿼리를 호출하는 계획은 여전히 허용하지 않는다.
+    for line in lines:
+        if "cluster_point" in line:
+            assert "SubPlan" not in re.sub(
+                r"cluster_point\.feature_id = \(hashed SubPlan \d+\)", "", line
+            )
 
 
 # ─── 선택도 추정 (리뷰 A Medium) ─────────────────────────────────────────────────
