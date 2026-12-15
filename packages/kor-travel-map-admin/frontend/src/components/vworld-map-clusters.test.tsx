@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -12,6 +12,24 @@ import { VWorldFeatureClusters, VWorldServerClusters, type ClusterFeatureInput, 
 // WebGL과 지도 이동만 대역으로 두고 화면 병합은 설치된 VWorld ClusterLayer를 거친다.
 vi.mock("maplibre-gl", async importOriginal => ({
   ...(await importOriginal<typeof import("maplibre-gl")>()),
+  Popup: class {
+    private root = document.createElement("div");
+    private close?: () => void;
+    setLngLat() { return this; }
+    setDOMContent(node: HTMLElement) {
+      this.root.className = "maplibregl-popup";
+      this.root.append(node);
+      return this;
+    }
+    once(_type: string, close: () => void) { this.close = close; return this; }
+    isOpen() { return this.root.isConnected; }
+    addTo() {
+      document.body.append(this.root);
+      this.root.querySelector("button")?.focus();
+      return this;
+    }
+    remove() { this.root.remove(); this.close?.(); }
+  },
   Marker: class {
     constructor(private options: { element: HTMLElement }) {}
     getElement() { return this.options.element; }
@@ -84,6 +102,7 @@ it.each(["Enter", " "])("키보드 %s 확대 후 지역이 둘로 분리돼도 �
     <VWorldServerClusters clusters={[region, near]} />
   </MapStoreContext>);
   const merged = await screen.findByRole("button", { name: /12345건/ });
+  expect(merged.hasAttribute("data-kt-map-bubble")).toBe(true);
   merged.focus();
   fireEvent.keyDown(merged, { key });
   expect(map.easeTo).toHaveReturnedWith(map.getCanvas());
@@ -298,4 +317,27 @@ it("상세가 없거나 건수가 다르면 기존 확대를 유지하고 이전
   fireEvent.click(original);
   expect(map.easeTo).toHaveBeenCalledTimes(3);
   expect(select).not.toHaveBeenCalled();
+});
+
+it("동명 장소를 ID로 구분하고 Escape로 원래 마커에 초점을 돌린다", async () => {
+  const { store } = fixture(16);
+  const select = vi.fn();
+  const point = { feature_id: "a", kind: "place", name: "매장", lon: 127, lat: 37 };
+  render(<MapStoreContext value={store}>
+    <VWorldFeatureClusters features={[point, { ...point, feature_id: "b" }]} onSelectFeature={select} />
+  </MapStoreContext>);
+  const [trigger] = await screen.findAllByRole("button", { name: "매장 (place)" });
+  const rows = () => within(screen.getByRole("group", { name: /겹친 지점/ }))
+    .getAllByRole("button", { name: "장소 매장" });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(rows().map(row => row.dataset.featureId)).toEqual(["a", "b"]);
+  expect(document.activeElement).toBe(rows()[0]);
+  fireEvent.keyDown(rows()[0], { key: "Escape" });
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.queryByRole("group")).toBeNull();
+  fireEvent.click(trigger);
+  fireEvent.click(rows()[1]);
+  expect(select.mock.calls).toEqual([["b"]]);
+  expect(screen.queryByRole("group")).toBeNull();
 });

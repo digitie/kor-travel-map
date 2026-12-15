@@ -57,7 +57,8 @@ function setup(children: ReactNode, actions: string[] = ["failure.ack"], session
       case "/api/proxy/v1/ops/capabilities":
         return response({ capabilities: config.capabilities, actions: config.actions, topics: [] });
       case "/api/proxy/v1/ops/failures":
-        return searchParams.has("cursor") ? response({ items: [] }) : response({ items: [failure] }, "c:2");
+        if (!searchParams.has("cursor")) return response({ items: [failure] }, "c:2");
+        return searchParams.get("cursor") === "c:2" ? response({ items: [] }, "c:3") : response({ items: [] });
       case "/api/proxy/v1/ops/failures/" + encodeURIComponent(signature): return response(config.detail);
       case "/api/proxy/v1/ops/dagster/run-details/run-a": return response(config.run);
       case "/api/proxy/v1/ops/dagster/schedules": return response({ items: config.schedules });
@@ -235,4 +236,26 @@ it("실행 강제 종료는 서버 확인 문구와 사유가 일치한 뒤에�
     action: "run.force_terminate", target: { kind: "run", id: "run-a" },
     reason: "작업 정체 확인", confirm_text: "run-a",
   });
+});
+
+it("빈 쪽에서도 다음 커서를 따르고 크기나 필터를 바꾸면 첫 쪽으로 돌아간다", async () => {
+  const { request } = setup(<MapFailures />);
+  const latest = () => new URL(request.mock.calls.filter(([url]) => url.includes("/failures?"))
+    .at(-1)![0], "https://local.invalid").searchParams;
+  await screen.findByRole("link", { name: signature });
+  fireEvent.click(screen.getByRole("button", { name: /다음/ }));
+  await waitFor(() => expect(screen.queryByRole("link", { name: signature })).toBeNull());
+  expect(latest().get("cursor")).toBe("c:2");
+  fireEvent.click(await screen.findByRole("button", { name: /다음/ }));
+  await waitFor(() => expect(latest().get("cursor")).toBe("c:3"));
+  fireEvent.change(await screen.findByLabelText("쪽 크기"), { target: { value: "20" } });
+  await screen.findByRole("link", { name: signature });
+  expect(latest().get("page_size")).toBe("20");
+  expect(latest().has("cursor")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: /다음/ }));
+  await waitFor(() => expect(latest().get("cursor")).toBe("c:2"));
+  fireEvent.click(await screen.findByRole("switch", { name: "사람이 한 취소 포함" }));
+  await waitFor(() => expect(latest().has("include_canceled")).toBe(true));
+  expect(latest().get("page_size")).toBe("20");
+  expect(latest().has("cursor")).toBe(false);
 });

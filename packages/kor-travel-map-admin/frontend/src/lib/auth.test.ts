@@ -142,3 +142,16 @@ it.each(["/%09/attacker.test", "/%0a/attacker.test", "/%0d/attacker.test", "/%25
     expect(new URL(sanitizeLocalPath(raw), "https://local.test").origin).toBe("https://local.test");
   },
 );
+
+it.each([100_000, 2_000_001])("Map 발급 해시 %i회 검증과 잘못된 반복 수 거부", async iterations => {
+  const input = { username: " admin ", password: "검증용 문자열" };
+  const hash = await hashAdminPasswordForEnv(input.password, new Uint8Array(16).fill(255), iterations);
+  const verify = (value: string) => verifyAdminLogin(input, {
+    KOR_TRAVEL_MAP_UI_ADMIN_PASSWORD_HASH: value,
+    KOR_TRAVEL_MAP_UI_SESSION_SECRET: "x".repeat(32),
+  });
+  await expect(verify(hash)).resolves.toBe("ok");
+  for (const invalid of ["99999", "4294967296"]) {
+    await expect(verify(hash.replace(String(iterations), invalid))).resolves.toBe("invalid");
+  }
+});
