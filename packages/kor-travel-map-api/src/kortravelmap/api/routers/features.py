@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import json
 import logging
 from collections.abc import Sequence
 from datetime import datetime
@@ -2120,6 +2121,12 @@ async def get_feature(
         session, canonical_id, public_only=True
     )
     digest = place_attribute_repo.place_attribute_digest(attributes)
+    if (row["detail"] or {}).get("place_kind") == "youtube_place_candidate":
+        videos = await feature_repo.public_place_videos(session, canonical_id)
+        if videos:
+            # 다른 후보의 영상 변경도 대표 상세의 캐시를 무효화한다.
+            digest = _supplement_digest(digest, json.dumps(videos, sort_keys=True))
+            row = {**row, "detail": {**row["detail"], "videos": videos}}
     if row["kind"] == "event":
         # 축제 visitor_info는 저장값이 아니라 읽기 투영이라 row_revision 없이 생겼다 — 투영 판을
         # ETag에 섞어 배포 전 캐시(304)가 새 본문을 가리지 않게 한다(ADR-126).

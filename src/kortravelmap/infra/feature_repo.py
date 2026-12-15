@@ -1653,6 +1653,63 @@ def _discovery_filter_sql(alias: str) -> str:
 """
 
 
+_VIDEO_PLACES_SQL = """
+SELECT v.feature_id, v.category, v.name, v.address ->> 'road' AS road,
+       x_extension.ST_X(v.coord) AS lon, x_extension.ST_Y(v.coord) AS lat
+FROM feature.feature_primary_sources AS fps
+JOIN feature.public_features AS v ON v.feature_id = fps.feature_id
+JOIN feature.feature_places AS p ON p.feature_id = v.feature_id
+WHERE COALESCE(fps.provider, '') = 'kor-travel-concierge-youtube'
+  AND p.place_kind = 'youtube_place_candidate' AND v.coord IS NOT NULL
+"""
+
+# 후보 ID는 영상에 종속된다. 같은 이름·분류·도로명·정확한 좌표만 지도에서
+# 한 번 센다. 원본/일정 참조는 유지하고, 대표가 내려가면 다음 공개 후보가 남는다.
+_VIDEO_REPEAT_IDS_SQL = f"""
+SELECT feature_id FROM (
+    SELECT feature_id, row_number() OVER (
+        PARTITION BY name, category, road, lon, lat ORDER BY feature_id
+    ) AS position
+    FROM ({_VIDEO_PLACES_SQL}
+          AND v.coord OPERATOR(x_extension.&&) {_bbox_envelope_sql()}) AS video_place
+) AS ranked WHERE position > 1
+"""
+
+
+async def public_place_videos(
+    session: AsyncSession, feature_id: str
+) -> list[dict[str, Any]]:
+    """지도 대표와 같은 공개 영상 후보에서 동영상별 근거를 모은다."""
+    result = await session.execute(
+        text(f"""
+        WITH videos AS NOT MATERIALIZED ({_VIDEO_PLACES_SQL})
+        SELECT p.facility_info ->> 'youtube_video_id' AS video_id,
+               p.facility_info ->> 'youtube_video_title' AS title,
+               p.facility_info ->> 'youtube_channel_title' AS channel,
+               p.facility_info ->> 'timestamp_start' AS start
+        FROM videos a JOIN videos b
+          ON a.lon = b.lon AND a.lat = b.lat AND a.name = b.name
+         AND a.category = b.category AND a.road IS NOT DISTINCT FROM b.road
+        JOIN feature.feature_places p ON p.feature_id = b.feature_id
+        WHERE a.feature_id = :feature_id
+        ORDER BY video_id, start, b.feature_id
+        """),
+        {"feature_id": feature_id},
+    )
+    videos: dict[str, dict[str, Any]] = {}
+    for row in result.mappings():
+        key = row["video_id"]
+        if not key:
+            continue
+        video = videos.setdefault(
+            key,
+            {"video_id": key, "title": row["title"], "channel": row["channel"], "starts": []},
+        )
+        if row["start"] and row["start"] not in video["starts"]:
+            video["starts"].append(row["start"])
+    return list(videos.values())
+
+
 def _bbox_attribute_filter_sql(feature_alias: str) -> str:
     """kind/category/provider/장소 속성/선택자 공통 필터 (items 경량/geometry + cluster 공유).
 
@@ -1671,6 +1728,9 @@ def _bbox_attribute_filter_sql(feature_alias: str) -> str:
     CAST(:categories AS text[]) IS NULL
     OR {feature_alias}.category = ANY(CAST(:categories AS text[]))
   ){_feature_match_filter_sql(feature_alias)}{_discovery_filter_sql(feature_alias)}
+  AND ({feature_alias}.kind <> 'place' OR {feature_alias}.feature_id NOT IN (
+    {_VIDEO_REPEAT_IDS_SQL}
+  ))
   AND (
     CAST(:providers AS text[]) IS NULL
     OR EXISTS (
