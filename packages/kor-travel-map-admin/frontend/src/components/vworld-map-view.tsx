@@ -1184,8 +1184,8 @@ export function VWorldFeatureClusters({
   );
   const geometryDataRef = useRef(geometryData);
 
-  // source data 갱신 (features prop 변경 시).
-  useEffect(() => {
+  // 예약된 프레임이 새 데이터와 이전 타일을 함께 읽지 않도록 페인트 전에 교체한다.
+  useLayoutEffect(() => {
     if (map === null) return;
     const source = map.getSource(CLUSTER_SOURCE_ID) as
       | maplibregl.GeoJSONSource
@@ -1321,9 +1321,18 @@ function useFeaturePointMarkers({
   useEffect(() => {
     if (map === null) return;
     const SRC = CLUSTER_SOURCE_ID;
-    // 마커 클릭 시 이전 화면이 아니라 마지막으로 계산한 겹침 그룹을 조회한다.
-    let coincidentGroups = new Map<string, CoincidentEntry[]>();
     const markers = new Map<string, MapLibreMarker>();
+    // DOM 마커가 잠시 남아도 현재 데이터로 완성한 프레임의 요소와 그룹만 선택한다.
+    let frame: {
+      source: maplibregl.GeoJSONSource;
+      data: GeoJSON.FeatureCollection<GeoJSON.Point>;
+      groups: Map<string, CoincidentEntry[]>;
+    } | null = null;
+    const currentFrame = () =>
+      frame && frame.data === clusterSourceConfigRef.current.data && frame.source === map.getSource(SRC)
+        ? frame : null;
+    const currentMarkerFrame = (id: string, element: HTMLElement) =>
+      element.isConnected && markers.get(id)?.getElement() === element ? currentFrame() : null;
     let onScreen = new Set<string>();
     // ref.current를 effect 시작 시 한 번 캡처해 cleanup에서도 같은 Map을 쓴다
     // (react-hooks/exhaustive-deps: cleanup에서 ref.current 직접 읽기 경고 회피).
@@ -1360,10 +1369,13 @@ function useFeaturePointMarkers({
     const { showCoincidentPopup, showClusterSelectionPopup, closePopup } = createFeaturePicker(
       map, setPicker, featureId => onSelectRef.current?.(featureId),
       () => { selectionGenerationRef.current += 1; },
+      currentFrame,
     );
 
     const updateMarkers = () => {
-      if (!map.getSource(SRC) || !map.isStyleLoaded()) return;
+      const source = map.getSource<maplibregl.GeoJSONSource>(SRC);
+      if (!source || !map.isStyleLoaded() || !map.isSourceLoaded(SRC)) return;
+      const data = clusterSourceConfigRef.current.data;
       const next = new Set<string>();
       const selectedId = selectedFeatureIdRef.current;
       pointElements.clear();
@@ -1387,7 +1399,7 @@ function useFeaturePointMarkers({
         uniqueRendered.push(feat);
       }
       // 겹침 그룹 선계산: 화면 픽셀 셀(≈마커 크기)로 point feature를 묶는다. zoom마다
-      // 픽셀 위치가 바뀌므로 update마다 다시 계산하고, 클릭 핸들러는 ref로 최신값을 읽는다.
+      // 픽셀 위치가 바뀌므로 갱신할 때마다 다시 계산하고, 클릭 시 완성된 프레임에서 읽는다.
       const OVERLAP_PX = MAP_MARKERS.transportSize;
       const cellGroups = new Map<string, CoincidentEntry[]>();
       for (const feat of uniqueRendered) {
@@ -1421,7 +1433,6 @@ function useFeaturePointMarkers({
         }
         for (const e of arr) coincident.set(e.feature_id, arr);
       }
-      coincidentGroups = coincident;
       for (const feat of uniqueRendered) {
         if (feat.geometry.type !== "Point") continue;
         const coords = feat.geometry.coordinates as [number, number];
@@ -1440,9 +1451,11 @@ function useFeaturePointMarkers({
             element.dataset.lat = String(coords[1]);
             element.dataset.pointCount = String(count);
             bindSelection(element, () => {
+              const current = currentMarkerFrame(id, element);
+              if (!current) return;
               // 확대와 목록 조회가 같은 선택에 속할 때만 결과를 반영한다.
               const generation = ++selectionGenerationRef.current;
-              const source = map.getSource(SRC) as maplibregl.GeoJSONSource;
+              const { source } = current;
               const currentClusterId = Number(element.dataset.clusterId);
               const currentPointCount = Number(element.dataset.pointCount) || 0;
               const currentCoords: [number, number] = [
@@ -1451,7 +1464,7 @@ function useFeaturePointMarkers({
               ];
               const stillCurrent = () =>
                 generation === selectionGenerationRef.current &&
-                element.isConnected && markers.get(id)?.getElement() === element && source === map.getSource(SRC) &&
+                currentMarkerFrame(id, element)?.source === source &&
                 Number(element.dataset.lon) === currentCoords[0] &&
                 Number(element.dataset.lat) === currentCoords[1];
               const openSelection = () => {
@@ -1499,7 +1512,7 @@ function useFeaturePointMarkers({
           const priceLabel = priceMarkerLabel(
             priceSummariesRef.current.get(featureId),
           );
-          const coincidentGroup = coincidentGroups.get(featureId);
+          const coincidentGroup = coincident.get(featureId);
           const coincidentCount = coincidentGroup ? coincidentGroup.length : 1;
           const { title, ariaLabel, transport, placeName } = markerPresentation(
             String(props.name), String(props.kind), String(props.category), priceLabel,
@@ -1528,9 +1541,9 @@ function useFeaturePointMarkers({
               title,
               badgeCount: coincidentCount,
               onClick: () => {
-                // 겹친 그룹이 2개 이상이면 선택 팝업, 단일이면 바로 선택(ref로 최신값).
-                const grp = coincidentGroups.get(featureId);
-                if (grp && grp.length > 1) {
+                const grp = currentMarkerFrame(id, element)?.groups.get(featureId);
+                if (!grp) return;
+                if (grp.length > 1) {
                   selectionGenerationRef.current += 1;
                   showCoincidentPopup(grp, element);
                 } else onSelectRef.current?.(featureId);
@@ -1567,6 +1580,7 @@ function useFeaturePointMarkers({
         }
       }
       onScreen = next;
+      frame = { source, data, groups: coincident };
     };
 
     const scheduleUpdate = () => {
@@ -1604,6 +1618,7 @@ function useFeaturePointMarkers({
       if (schedulePointMarkerUpdateRef.current === scheduleUpdate) {
         schedulePointMarkerUpdateRef.current = null;
       }
+      frame = null;
       if (raf !== 0) cancelAnimationFrame(raf);
       map.off("moveend", scheduleUpdate);
       map.off("sourcedata", handleSourceData);
@@ -1631,6 +1646,7 @@ function useFeaturePointMarkers({
 }
 
 type FeaturePicker = {
+  isCurrent: () => boolean;
   map: MapLibreMap;
   popup: MapLibrePopup;
   container: HTMLDivElement;
@@ -1644,6 +1660,7 @@ function createFeaturePicker(
   setPicker: React.Dispatch<React.SetStateAction<FeaturePicker | null>>,
   onSelect: (featureId: string) => void,
   invalidateSelection: () => void,
+  currentFrame: () => { source: maplibregl.GeoJSONSource; data: GeoJSON.FeatureCollection } | null,
 ) {
   // 겹친 좌표의 feature들을 나열해 선택하게 하는 팝업. 동일 좌표(같은 지점의
   // 여러 feature처럼)나 근접해 마커가 겹치는 경우, 마커 클릭이 이 팝업으로 분기한다.
@@ -1653,6 +1670,9 @@ function createFeaturePicker(
     opener: HTMLElement,
     lngLat: [number, number] = [group[0].lon, group[0].lat],
   ) => {
+    const frame = currentFrame();
+    if (!frame) return;
+    const { source, data } = frame;
     activePopup?.remove();
     const container = document.createElement("div");
     container.style.width = "min(16rem, calc(100vw - 4rem))";
@@ -1670,7 +1690,12 @@ function createFeaturePicker(
       }
       setPicker(current => current?.popup === popup ? null : current);
     });
-    setPicker({ map, popup, container, group, opener });
+    // 포털을 붙이거나 행을 선택하기 직전에 지도와 원본이 그대로인지 다시 확인한다.
+    const isCurrent = () => {
+      const current = currentFrame();
+      return activePopup === popup && current?.source === source && current.data === data;
+    };
+    setPicker({ map, popup, container, group, opener, isCurrent });
   };
 
   const showClusterSelectionPopup = (
@@ -1711,7 +1736,7 @@ function FeaturePickerPortal({ picker, onSelectFeature }: {
 }) {
   // 첫 버튼에 초점을 주고 위치를 계산할 때 포털의 내용이 이미 있어야 한다.
   useLayoutEffect(() => {
-    if (!picker.popup.isOpen()) picker.popup.addTo(picker.map);
+    if (picker.isCurrent() && !picker.popup.isOpen()) picker.popup.addTo(picker.map);
   }, [picker]);
 
   return createPortal(
@@ -1722,7 +1747,7 @@ function FeaturePickerPortal({ picker, onSelectFeature }: {
       popupRoot={node => node.closest(".maplibregl-popup")}
       onDismiss={() => picker.popup.remove()}
       onSelect={item => {
-        onSelectFeature?.(item.feature_id);
+        if (picker.isCurrent()) onSelectFeature?.(item.feature_id);
         picker.popup.remove();
       }}
       renderItem={item => (
