@@ -377,6 +377,9 @@ def _malformed_run_detail_payload(case: str) -> dict[str, Any]:
         run["runId"] = ""
     elif case == "mismatched_run_id":
         run["runId"] = "other-run"
+    elif case == "missing_event_run_id":
+        assert isinstance(event_connection, dict)
+        event_connection["events"] = [{"runId": "run-1"}, {"message": "no owner"}]
     elif case == "foreign_event":
         assert isinstance(event_connection, dict)
         event_connection["events"] = [{"runId": "other", "message": "foreign"}]
@@ -2256,6 +2259,7 @@ def test_dagster_run_detail_returns_page_local_structured_failure(
                         "events": [
                             {
                                 "__typename": "RunFailureEvent",
+                                "runId": "run-1",
                                 "message": "run failed",
                                 "timestamp": "1710000030.0",
                                 "level": "ERROR",
@@ -2478,6 +2482,7 @@ def test_dagster_run_detail_upstream_response_error_is_problem_502(
         "empty_run_id",
         "mismatched_run_id",
         "foreign_event",
+        "missing_event_run_id",
         "non_object_connection",
         "missing_events",
         "non_boolean_has_more",

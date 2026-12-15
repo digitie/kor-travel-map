@@ -51,7 +51,7 @@ class FakeDagster:
     unavailable: bool = False
     terminate_typename: str = "TerminateRunSuccess"
     event_reads: list[tuple[str, Any]] = field(default_factory=list)
-    first_pages: dict[str, dict[str, Any]] = field(default_factory=dict)
+    event_page: Callable[[str, str | None], dict[str, Any]] | None = None
     tag_runs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def add_run(
@@ -93,8 +93,10 @@ class FakeDagster:
             run_id = variables["runId"]
             events = self.events.get(run_id, [])
             self.event_reads.append((run_id, variables.get("afterCursor")))
-            if variables.get("afterCursor") is None and run_id in self.first_pages:
-                return httpx.Response(200, json={"data": {"logsForRun": self.first_pages[run_id]}})
+            if self.event_page is not None:
+                page = self.event_page(run_id, variables.get("afterCursor"))
+                if page:
+                    return httpx.Response(200, json={"data": {"logsForRun": page}})
             data: dict[str, Any] = {
                 "logsForRun": {
                     "__typename": "EventConnection",
@@ -517,13 +519,17 @@ async def test_failover_prepares_failure_detail_before_recording(
     assert comp["app_frame"] == "kortravelmap.providers.kma:fetch_forecast"
 
 
-async def test_foreign_event_defers_only_its_run_and_retries_the_same_window(
-    make_bridge: Builder, migrated_engine: AsyncEngine, clean_ops: None
+@pytest.mark.parametrize("missing", [True, False])
+async def test_unverified_event_defers_only_its_run_and_retries_the_same_window(
+    make_bridge: Builder, migrated_engine: AsyncEngine, clean_ops: None, missing: bool,
 ) -> None:
     bridge, dagster, telegram = make_bridge()
     bad, good = str(uuid.uuid4()), str(uuid.uuid4())
     mixed = _step_failure(bad, 1)
-    mixed[-1]["runId"] = good
+    if missing:
+        del mixed[-1]["runId"]
+    else:
+        mixed[-1]["runId"] = good
     dagster.add_run(bad, "FAILURE", update=9_999_900_000.0, events=mixed)
     dagster.add_run(good, "SUCCESS", update=9_999_901_000.0)
     dagster.runs[good]["jobName"] = "other_job"  # 같은 작업의 후속 성공은 이전 실패를 해소한다.
@@ -550,7 +556,7 @@ async def test_foreign_event_defers_only_its_run_and_retries_the_same_window(
     assert len(telegram.sent) == 1
 
 
-@pytest.mark.parametrize("mismatch", ["run_id", "cursor"])
+@pytest.mark.parametrize("mismatch", ["run_id", "missing", "cursor"])
 async def test_inconsistent_replay_never_finishes_from_partial_cache(
     make_bridge: Builder, migrated_engine: AsyncEngine, clean_ops: None, mismatch: str,
 ) -> None:
@@ -561,11 +567,19 @@ async def test_inconsistent_replay_never_finishes_from_partial_cache(
     dagster.add_run(bad, "FAILURE", update=9_999_900_000.0, events=_step_failure(bad, 1))
     dagster.add_run(good, "SUCCESS", update=9_999_901_000.0)
     dagster.runs[good]["jobName"] = "other_job"  # 같은 작업의 후속 성공은 이전 실패를 해소한다.
-    dagster.first_pages[bad] = {
-        "__typename": "EventConnection", "hasMore": False,
-        "events": _step_failure(good if mismatch == "run_id" else bad, 1),
-        "cursor": "drift" if mismatch == "cursor" else _cursor(2),
-    }
+
+    def inconsistent_page(run_id: str, after: str | None) -> dict[str, Any]:
+        if run_id != bad or after is not None:
+            return {}
+        events = _step_failure(good if mismatch == "run_id" else bad, 1)
+        if mismatch == "missing":
+            del events[-1]["runId"]
+        return {
+            "__typename": "EventConnection", "hasMore": False, "events": events,
+            "cursor": "drift" if mismatch == "cursor" else _cursor(2),
+        }
+
+    dagster.event_page = inconsistent_page
     for _ in range(4):
         assert await bridge.cycle() is not None
     assert len(await _events(migrated_engine, "dagster.run", good)) == 1
@@ -579,11 +593,61 @@ async def test_inconsistent_replay_never_finishes_from_partial_cache(
         assert (await conn.scalars(text("SELECT run_id FROM ops.ops_run_summary"))).all() == [good]
         assert not (await conn.execute(text("SELECT 1 FROM ops.ops_failure_signature"))).first()
 
-    dagster.first_pages.clear()
+    dagster.event_page = None
     stats = await bridge.cycle()
     assert stats is not None
     assert stats.run_ids == [bad]
     assert stats.finished == 1
+    assert len(telegram.sent) == 1
+
+
+async def test_failure_replay_resumes_beyond_one_hundred_thousand_events(
+    make_bridge: Builder, migrated_engine: AsyncEngine, clean_ops: None,
+) -> None:
+    """원장 꼬리는 매 주기 다시 읽되, 상세는 200쪽 상한 이후 201쪽부터 이어 간다."""
+    bridge, dagster, telegram = make_bridge()
+    run_id = str(uuid.uuid4())
+    await _seed_unfinished(migrated_engine, run_id)
+    dagster.add_run(run_id, "FAILURE", update=9_999_900_000.0)
+
+    def event_page(owner: str, after: str | None) -> dict[str, Any]:
+        assert owner == run_id
+        end = {"__typename": "EventConnection", "hasMore": False, "cursor": "end"}
+        if after in {"opaque-cursor", "100000"}:
+            return {**end, "events": [{"runId": owner, "message": "last"}]}
+        offset = int(after or 0)
+        events = [{"runId": owner, "message": "progress"}] * 500
+        if not offset:
+            events[:2] = _step_failure(owner, 1)
+        return {
+            "__typename": "EventConnection", "hasMore": True,
+            "cursor": str(offset + len(events)), "events": events,
+        }
+
+    dagster.event_page = event_page
+    first = await bridge.cycle()
+    assert first is not None
+    assert not first.run_ids
+    assert not telegram.sent
+    async with migrated_engine.connect() as conn:
+        assert (await conn.execute(text(
+            "SELECT log_cursor, finished FROM ops.ops_bridge_run WHERE run_id = :r"
+        ), {"r": run_id})).one() == ("opaque-cursor", False)
+    second = await bridge.cycle()
+    assert second is not None
+    assert second.finished == 1
+    assert [after for _, after in dagster.event_reads] == [
+        "opaque-cursor", None, *(str(i) for i in range(500, 100_000, 500)),
+        "opaque-cursor", "100000",
+    ]
+    async with migrated_engine.connect() as conn:
+        assert (await conn.execute(text(
+            "SELECT log_cursor, finished FROM ops.ops_bridge_run WHERE run_id = :r"
+        ), {"r": run_id})).one() == ("end", True)
+        components = (await conn.execute(
+            text("SELECT components FROM ops.ops_failure_signature")
+        )).scalar_one()
+    assert components["app_frame"] == "kortravelmap.providers.kma:fetch_forecast"
     assert len(telegram.sent) == 1
 
 

@@ -25,8 +25,11 @@ import type { Page } from "@playwright/test";
  * 사용: live-invalidation 화면을 mount하는 **모든** mocked spec의 `test.beforeEach`에서
  * `await installInertOpsLiveWebSocket(page)`를 `page.goto` 전에 호출한다.
  */
-export async function installInertOpsLiveWebSocket(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+export async function installInertOpsLiveWebSocket(
+  page: Page,
+  { mockCapabilities = false }: { mockCapabilities?: boolean } = {},
+): Promise<void> {
+  await page.addInitScript((useMockCapabilities) => {
     // 이미 스텁이 깔렸으면(재진입) 재정의하지 않는다.
     if ((window as unknown as { __opsLiveWsStubbed?: boolean }).__opsLiveWsStubbed) {
       return;
@@ -90,12 +93,15 @@ export async function installInertOpsLiveWebSocket(page: Page): Promise<void> {
 
     // common ops live 어댑터는 소켓 전에 capabilities(live_cursor)와 BFF ticket을 읽고, cursor를 얻으면
     // 화면 query를 한 번 무효화한다. mocked spec의 "정확히 N회" 단언을 흔들지 않게 두 요청을
-    // 끝나지 않는 promise로 묶는다 — hook은 "connecting"에 머문다.
+    // 끝나지 않는 promise로 묶는다. 셸 권한을 시험할 때는 capabilities만 page.route로 보낸다.
     const nativeFetch = window.fetch.bind(window);
     window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = input instanceof Request ? input.url : String(input);
       const pathname = new URL(raw, window.location.href).pathname;
-      if (pathname === "/api/proxy/v1/ops/capabilities" || pathname === "/api/ops/live-ticket") {
+      if (
+        pathname === "/api/ops/live-ticket" ||
+        (!useMockCapabilities && pathname === "/api/proxy/v1/ops/capabilities")
+      ) {
         return new Promise<Response>(() => undefined);
       }
       return nativeFetch(input, init);
@@ -106,5 +112,5 @@ export async function installInertOpsLiveWebSocket(page: Page): Promise<void> {
       window as unknown as { __nativeWebSocket?: typeof WebSocket }
     ).__nativeWebSocket = NativeWebSocket;
     window.WebSocket = SelectiveWebSocket;
-  });
+  }, mockCapabilities);
 }

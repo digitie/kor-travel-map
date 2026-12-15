@@ -35,7 +35,7 @@ from typing import Any, Final
 
 import httpx
 from kortravelcommon.dagster_ops import GraphQL
-from kortravelcommon.dagster_run_scope import matches_run
+from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.dagster_bridge import OPERATIONS as COMMON_OPERATIONS
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable, DeferBridgeRun
@@ -65,7 +65,7 @@ IDEMPOTENT_REQUEST_TAG: Final[str] = "kortravel/idempotent-request"
 _MAX_RESPONSE_BYTES: Final[int] = 4 * 1024 * 1024
 _TOTAL_TIMEOUT_SECONDS: Final[float] = 10.0
 _CACHE_SIZE: Final[int] = 4096
-#: 실패 run 상세(처음부터 읽기)의 쪽 크기·상한(500 × 200 = 이벤트 10만). common 브리지 page_limit와
+#: 실패 run 상세의 쪽 크기·주기별 상한(500 × 200 = 이벤트 10만). common 브리지 page_limit와
 #: 같은 500 — 실패 이벤트의 원인 사슬(stack 포함)이 실려도 응답 상한 4 MiB 안에 들게.
 _DETAIL_PAGE_LIMIT: Final[int] = 500
 _DETAIL_MAX_PAGES: Final[int] = 200
@@ -620,7 +620,9 @@ class MapDagsterGraphQL:
                 slot.tags_known = isinstance(item.get("tags"), list)
             return
         run_id = variables.get("runId")
-        if not isinstance(run_id, str):
+        if not isinstance(run_id, str) or not run_id.strip():
+            if operation == "KtOpsRunEvents":
+                raise DeferBridgeRun("EVENT_RUN_MISMATCH")
             return
         if operation == "KtOpsBridgeRunScope":
             if matches_run(
@@ -645,9 +647,7 @@ class MapDagsterGraphQL:
         if not isinstance(conn, dict) or conn.get("__typename") != "EventConnection":
             raise DeferBridgeRun("EVENT_CONNECTION_UNVERIFIED")
         events = conn.get("events")
-        if not isinstance(events, list) or any(
-            not isinstance(event, dict) or event.get("runId") != run_id for event in events
-        ):
+        if not matches_run_events(events, run_id):
             raise DeferBridgeRun("EVENT_RUN_MISMATCH")
         cursor = conn.get("cursor")
         if not isinstance(cursor, str) or not cursor.strip():
@@ -657,10 +657,13 @@ class MapDagsterGraphQL:
         except EventCursorError as exc:
             raise DeferBridgeRun("EVENT_CURSOR_INVALID") from exc
 
-        # 소속을 확인한 실행만 캐시한다. 겹쳐 읽기나 재시작으로 쪽이 이어지지 않으면
-        # 이전 실패 정보를 섞지 않고 종료 준비 때 처음부터 다시 확인한다.
+        # 소속을 확인한 실행만 캐시한다. 처음부터 읽은 이력이 없으면 종료 준비 때 복원한다.
         observation = self._cache.get(run_id)
         if observation is None:
+            return
+        # 주기마다 원장의 꼬리를 겹쳐 읽어도 처음부터 검증한 연속 구간은 잃지 않는다.
+        # 다른 위치의 쪽도 위에서 검증하지만 그 내용을 중간에 이어 붙이지는 않는다.
+        if observation.from_start and not observation.complete and after != observation.cursor:
             return
         if after is None or after != observation.cursor:
             observation = RunObservation(
@@ -676,11 +679,11 @@ class MapDagsterGraphQL:
         return self._cache.get(run_id)
 
     async def ensure_observation(self, run_id: str) -> RunObservation:
-        """연속된 전체 관찰이 없으면 처음부터 읽는다. 상한 도달은 완료가 아니다."""
+        """한 주기에 정해진 쪽만 읽고, 다음 주기에는 검증된 마지막 위치에서 계속한다."""
         observation = await self.ensure_tags(run_id)
         if observation.complete:
             return observation
-        cursor: str | None = None
+        cursor = observation.cursor if observation.from_start else None
         for _ in range(_DETAIL_MAX_PAGES):
             await self.execute(
                 "KtOpsRunEvents",

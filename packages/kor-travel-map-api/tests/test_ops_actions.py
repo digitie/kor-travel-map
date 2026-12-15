@@ -841,8 +841,13 @@ async def test_bridge_rechecks_stored_runs_in_the_configured_repository() -> Non
         assert not await bridge._owns_stored_run(RUN_ID, f"{LOCATION}:job")
 
 
-@pytest.mark.parametrize("event", [{"runId": "other"}, {}, None])
-async def test_event_observation_rejects_another_run_before_caching(event: object) -> None:
+@pytest.mark.parametrize(("requested", "event"), [
+    (RUN_ID, {"runId": "other"}), (RUN_ID, {}), (RUN_ID, None),
+    (None, {"runId": RUN_ID}), (" ", {"runId": " "}),
+])
+async def test_event_observation_rejects_unverified_run_before_caching(
+    requested: str | None, event: object,
+) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": {"logsForRun": {
             "__typename": "EventConnection", "events": [event], "hasMore": False, "cursor": "1",
@@ -853,7 +858,7 @@ async def test_event_observation_rejects_another_run_before_caching(event: objec
             http, "http://d/graphql", location=LOCATION, repository=REPOSITORY
         )
         with pytest.raises(DeferBridgeRun, match="EVENT_RUN_MISMATCH"):
-            await graphql.execute("KtOpsRunEvents", {"runId": RUN_ID})
+            await graphql.execute("KtOpsRunEvents", {"runId": requested})
         assert graphql.observation(RUN_ID) is None
 
 
@@ -886,8 +891,14 @@ async def test_detail_limit_never_marks_partial_history_complete(
     monkeypatch.setattr("kortravelmap.api.ops_dagster._DETAIL_MAX_PAGES", 1)
 
     def handler(request: httpx.Request) -> httpx.Response:
+        after = json.loads(request.content)["variables"]["afterCursor"]
+        if after is None:
+            page = {"events": [{"runId": RUN_ID}], "cursor": "next", "hasMore": True}
+        else:
+            assert after == "next"
+            page = {"events": [{"runId": RUN_ID}, {}], "cursor": "end", "hasMore": False}
         return httpx.Response(200, json={"data": {"logsForRun": {
-            "__typename": "EventConnection", "events": [], "cursor": "next", "hasMore": True,
+            "__typename": "EventConnection", **page,
         }}})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
@@ -899,3 +910,8 @@ async def test_detail_limit_never_marks_partial_history_complete(
         observation = graphql.observation(RUN_ID)
         assert observation is not None
         assert not observation.complete
+        assert observation.cursor == "next"
+        # 이어 읽는 쪽도 한 행의 소속이 빠지면 이전 관찰까지 버린다.
+        with pytest.raises(DeferBridgeRun, match="EVENT_RUN_MISMATCH"):
+            await graphql.ensure_observation(RUN_ID)
+        assert graphql.observation(RUN_ID) is None

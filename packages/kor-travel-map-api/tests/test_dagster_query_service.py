@@ -140,6 +140,7 @@ async def test_run_detail_service_parses_event_page_and_forwards_cursor(
                         "events": [
                             {
                                 "__typename": "RunFailureEvent",
+                                "runId": "run-1",
                                 "message": "failed",
                                 "timestamp": "1710000030.0",
                                 "level": "ERROR",

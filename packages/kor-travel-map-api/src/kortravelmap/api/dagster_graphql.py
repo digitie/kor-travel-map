@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-from kortravelcommon.dagster_run_scope import matches_run
+from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.dagster_events import EventCursorError, next_event_cursor
 from kortravelmap.core.dagster_asset_labels import DAGSTER_ASSET_KOREAN_LABELS
@@ -879,11 +879,7 @@ def parse_run_detail(
                 message="Dagster Run event cursor를 사용할 수 없습니다.",
             )
 
-        if any(
-            not isinstance(event, dict)
-            or ("runId" in event and event["runId"] != expected_run_id)
-            for event in raw_events
-        ):
+        if not matches_run_events(raw_events, expected_run_id):
             return _run_detail_error(
                 dagster_urls=dagster_urls,
                 checked_at=checked_at,
