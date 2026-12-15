@@ -36,6 +36,7 @@ from typing import Annotated, Any, Final, Literal, TypeVar, assert_never
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from kortravelmap.category import public_feature_display_name
+from kortravelmap.core import kst_now
 from kortravelmap.core.exceptions import (
     FeatureSearchCursorError,
     FeatureSearchCursorInvalidError,
@@ -51,6 +52,7 @@ from kortravelmap.dto import (
     PlaceVisitorInfo,
     PlaceVisitorSupplement,
     ProviderVisitorSupplement,
+    opening_status,
 )
 from kortravelmap.dto.area import AreaKind
 from kortravelmap.dto.visitor_info import PlaceImage
@@ -2155,9 +2157,21 @@ async def get_feature(
         else:
             # 읽기 kill switch — 표를 읽지 않고, 감춘 본문을 투영 판으로 ETag에 남긴다.
             digest = _gallery_off_digest(digest)
+    # 실효 열에는 운영자 재정의가 이미 반영돼 있다. 조회 순간의 상태는 원본과 분리하고
+    # 같은 행의 영업 종료 직후에도 이전 304가 반환되지 않게 한다.
+    hours_key = {"place": "business_hours", "event": "opening_hours"}.get(row["kind"])
+    cache_headers: dict[str, str] = {}
+    if hours_key and row["detail"].get(hours_key) is not None:
+        current = opening_status(row["detail"], kst_now())
+        row = {**row, "detail": {**row["detail"], "opening_status": current}}
+        digest = _supplement_digest(digest, "opening-status:" + current)
+        cache_headers["Cache-Control"] = "no-cache"
     etag = revision_digest_etag(revision, digest)
     if expected == etag:
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})
+        return Response(
+            status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, **cache_headers}
+        )
+    response.headers.update(cache_headers)
     curations = await curation_repo.list_curation_items_by_feature_ids(
         session, feature_ids=[canonical_id], public_only=True
     )
