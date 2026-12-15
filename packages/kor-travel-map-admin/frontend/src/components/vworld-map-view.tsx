@@ -33,6 +33,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { FEATURE_CLUSTER_MAX_ZOOM } from "@/api/features";
 import {
   priceMarkerLabel,
   type ClusterPriceSummaryPoint,
@@ -889,17 +890,75 @@ export interface ServerClusterInput {
   feature_count: number;
   lon: number;
   lat: number;
+  singleton?: ClusterFeatureInput | null;
 }
 
-// 서버 집계는 개별 Feature와 별도 색인으로 묶는다. 지역 키 하나는 한 번만 센다.
-function serverPoints(clusters: readonly ServerClusterInput[]): ClusterPoint[] {
+// 단일 마커도 같은 색인에 넣어 인접 지역과 겹치면 원래 건수로 합산한다.
+function serverPoints(clusters: readonly ServerClusterInput[]) {
   const points = new Map<string, ClusterPoint>();
-  for (const { cluster_key: id, lon, lat, feature_count: count } of clusters) {
+  const singletons = new Map<string, ClusterFeatureInput>();
+  const featureIds = new Set<string>();
+  for (const { cluster_key: id, lon, lat, feature_count: count, singleton } of clusters) {
     if (!id || points.has(id) || !Number.isFinite(lon) || !Number.isFinite(lat) ||
         !Number.isSafeInteger(count) || count <= 0) continue;
+    if (count === 1 && typeof singleton?.feature_id === "string" && singleton.feature_id.trim()) {
+      if (featureIds.has(singleton.feature_id)) continue;
+      featureIds.add(singleton.feature_id);
+      singletons.set(id, singleton);
+    }
     points.set(id, { id, lngLat: [lon, lat], count });
   }
-  return [...points.values()];
+  return { points: [...points.values()], singletons };
+}
+
+// Map 분류 06은 교통이다. 서버 단일 마커와 개별 Feature에 같은 크기·이름·가격 규칙을 쓴다.
+function markerPresentation(name: string, kind: string, category: string, priceLabel: string | null) {
+  const title = `${name} (${kind})`;
+  return {
+    title,
+    ariaLabel: priceLabel ? `${title} ${priceLabel.replace(/\n/g, " ")}` : title,
+    transport: category.startsWith("06") || kind === "price" || Boolean(priceLabel),
+    placeName: kind === "place" && !priceLabel ? name : undefined,
+  };
+}
+
+function ServerFeatureMarker({ map, point, feature, selected, onSelect }: {
+  map: MapLibreMap;
+  point: ClusterPoint;
+  feature: ClusterFeatureInput;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const marker = useRef<MapLibreMarker | null>(null);
+  const { feature_id: id, marker_icon: markerIcon, marker_color: markerColor } = feature;
+  const priceLabel = priceMarkerLabel(feature.price_summary);
+  const { title, ariaLabel, transport, placeName } = markerPresentation(
+    feature.name, feature.kind, feature.category ?? "", priceLabel,
+  );
+
+  useLayoutEffect(() => {
+    const element = createFeatureMarkerElement({
+      title, markerIcon, markerColor, transport, placeName, priceLabel,
+    });
+    element.dataset.featureId = id;
+    element.setAttribute("aria-label", ariaLabel);
+    marker.current = new maplibregl.Marker({ element });
+    return () => {
+      marker.current?.remove();
+      marker.current = null;
+    };
+  }, [map, id, title, markerIcon, markerColor, transport, placeName, priceLabel, ariaLabel]);
+
+  useLayoutEffect(() => {
+    const instance = marker.current;
+    if (!instance) return;
+    instance.setLngLat(point.lngLat);
+    const element = instance.getElement();
+    if (!element.isConnected) instance.addTo(map);
+    setSelectedOutline(element, selected);
+    return bindSelection(element, () => onSelect(id));
+  });
+  return null;
 }
 
 function ServerBubble({ map, center, members, expansion }: {
@@ -938,18 +997,34 @@ function ServerBubble({ map, center, members, expansion }: {
   return null;
 }
 
-export function VWorldServerClusters({ clusters }: { clusters: readonly ServerClusterInput[] }) {
+export function VWorldServerClusters({ clusters, selectedFeatureId, onSelectFeature }: {
+  clusters: readonly ServerClusterInput[];
+  selectedFeatureId?: string | null;
+  onSelectFeature?: (id: string) => void;
+}) {
   const map = useMap();
-  const points = useMemo(() => serverPoints(clusters), [clusters]);
+  // 관리자 API가 줌 13까지 지역 집계를 보내므로 서버 버블만 그 경계까지 겹침을 막는다.
+  const { points, singletons } = useMemo(() => serverPoints(clusters), [clusters]);
   if (!map || !points.length) return null;
   return (
     <ClusterLayer
       points={points}
       radius={MAP_MARKERS.clusterRadius}
-      maxZoom={MAP_MARKERS.clusterMaxZoom}
-      renderMarker={point => (
-        <ServerBubble map={map} center={point.lngLat} members={[{ properties: point }]} />
-      )}
+      maxZoom={FEATURE_CLUSTER_MAX_ZOOM}
+      renderMarker={point => {
+        const feature = singletons.get(String(point.id));
+        return feature && onSelectFeature ? (
+          <ServerFeatureMarker
+            map={map}
+            point={point}
+            feature={feature}
+            selected={selectedFeatureId === feature.feature_id}
+            onSelect={onSelectFeature}
+          />
+        ) : (
+          <ServerBubble map={map} center={point.lngLat} members={[{ properties: point }]} />
+        );
+      }}
       renderCluster={(group, _regions, index) => {
         const id = group.properties.cluster_id;
         if (id == null) return null;
@@ -1498,7 +1573,6 @@ export function VWorldFeatureClusters({
         } else {
           const featureId = String(props.feature_id);
           const id = `pt-${featureId}`;
-          const title = `${String(props.name)} (${String(props.kind)})`;
           const markerIcon = (props.marker_icon as string | null) ?? undefined;
           const markerColor =
             (props.marker_color as string | null) ?? undefined;
@@ -1507,10 +1581,9 @@ export function VWorldFeatureClusters({
           );
           const coincidentGroup = coincidentGroupsRef.current.get(featureId);
           const coincidentCount = coincidentGroup ? coincidentGroup.length : 1;
-          // Map 분류 06은 교통이다. 가격 표시는 계열·단위·관측일을 그대로 유지한다.
-          const transport = String(props.category).startsWith("06") ||
-            props.kind === "price" || Boolean(priceLabel);
-          const placeName = props.kind === "place" && !priceLabel ? String(props.name) : undefined;
+          const { title, ariaLabel, transport, placeName } = markerPresentation(
+            String(props.name), String(props.kind), String(props.category), priceLabel,
+          );
           const renderKey = JSON.stringify({
             transport,
             placeName,
@@ -1543,10 +1616,7 @@ export function VWorldFeatureClusters({
             });
             element.dataset.renderKey = renderKey;
             element.setAttribute("role", "button");
-            element.setAttribute(
-              "aria-label",
-              priceLabel ? `${title} ${priceLabel.replace(/\n/g, " ")}` : title,
-            );
+            element.setAttribute("aria-label", ariaLabel);
             marker = new maplibregl.Marker({ element }).setLngLat(coords);
             markers.set(id, marker);
             if (wasOnScreen) marker.addTo(map);
@@ -1554,9 +1624,6 @@ export function VWorldFeatureClusters({
             // 캐시 HIT — 위치 갱신 + name/kind 변경 시 title/aria refresh(#500 (a)).
             marker.setLngLat(coords);
             const element = marker.getElement();
-            const ariaLabel = priceLabel
-              ? `${title} ${priceLabel.replace(/\n/g, " ")}`
-              : title;
             if (element.getAttribute("aria-label") !== ariaLabel) {
               element.title = ariaLabel;
               element.setAttribute("aria-label", ariaLabel);

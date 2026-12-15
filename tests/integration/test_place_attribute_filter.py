@@ -359,10 +359,17 @@ async def test_admin_reads_apply_the_same_filter(
             session, min_lon=min_lon, min_lat=min_lat, max_lon=max_lon, max_lat=max_lat,
             attributes=["barrier_free", "pet_friendly"],
         )
+        clusters = await admin_feature_repo.cluster_admin_features_in_bbox(
+            session, min_lon=min_lon, min_lat=min_lat, max_lon=max_lon, max_lat=max_lat,
+            cluster_unit="sigungu", attributes=["barrier_free", "pet_friendly"],
+        )
         listed = await admin_feature_repo.list_admin_features(
             session, q="속성필터테스트박물관", search_scope="feature",
             attributes=["barrier_free"], page_size=50,
         )
+    cluster = next(row for row in clusters if row["cluster_key"] == "26440")
+    assert cluster["feature_count"] == 1
+    assert cluster["singleton"]["feature_uuid"] == ids[_BOTH]
     assert _ours(ids, [str(row["feature_id"]) for row in items]) == {_BOTH}
     codes = {str(row["feature_id"]): list(row["attribute_codes"]) for row in items}
     assert codes[ids[_BOTH]] == ["barrier_free", "pet_friendly"]

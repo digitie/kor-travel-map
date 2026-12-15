@@ -7,7 +7,7 @@ import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MapStore, MapStoreContext } from "vworld-map-web";
 
-import { VWorldFeatureClusters, VWorldServerClusters, type ClusterFeatureInput } from "./vworld-map-view";
+import { VWorldFeatureClusters, VWorldServerClusters, type ClusterFeatureInput, type ServerClusterInput } from "./vworld-map-view";
 
 // WebGL과 지도 이동만 대역으로 두고 화면 병합은 설치된 VWorld ClusterLayer를 거친다.
 vi.mock("maplibre-gl", async importOriginal => ({
@@ -121,20 +121,20 @@ it("인접한 지역은 키마다 한 번 합산하고 확대·필터 교체 뒤
   expect(merged.isConnected).toBe(false);
   expect(single.textContent).toBe("4건");
   fireEvent.keyDown(single, { key: " " });
-  expect(map.easeTo).toHaveBeenLastCalledWith({ center: [127.5, 37], zoom: 10 });
+  expect(map.easeTo).toHaveBeenLastCalledWith({ center: [127.5, 37], zoom: 11 });
   unmount();
   expect(screen.queryByRole("button")).toBeNull();
   fireEvent.click(single);
   expect(map.easeTo).toHaveBeenCalledTimes(2);
 });
 
-it("13단계에서 반경 44px 안쪽만 합치고 같은 지역의 숫자와 위치는 초점을 유지하며 바꾼다", async () => {
-  const { store, map } = fixture(13);
+it.each([11, 12, 13])("서버 집계 줌 %i에서 44px 안쪽만 합치고 갱신 시 초점을 유지한다", async zoom => {
+  const { store, map } = fixture(zoom);
   const view = (px: number, count: number) => (
     <MapStoreContext value={store}>
       <VWorldServerClusters clusters={[
         { ...region, feature_count: count },
-        { ...near, lon: region.lon + px * 360 / (512 * 2 ** 13) },
+        { ...near, lon: region.lon + px * 360 / (512 * 2 ** zoom) },
       ]} />
     </MapStoreContext>
   );
@@ -148,10 +148,10 @@ it("13단계에서 반경 44px 안쪽만 합치고 같은 지역의 숫자와 �
   expect(document.activeElement).toBe(button);
   fireEvent.click(button);
   expect(map.easeTo).toHaveBeenCalledTimes(1);
-  expect(map.easeTo).toHaveBeenCalledWith({ center: [127, 37], zoom: 15 });
+  expect(map.easeTo).toHaveBeenCalledWith({ center: [127, 37], zoom: zoom + 3 });
 });
 
-it("같은 지역도 병합 상한 위에서는 각각 표시하고 클릭 확대는 17에서 멈춘다", async () => {
+it("서버 집계 상한 위에서는 지역을 분리하고 클릭 확대는 17에서 멈춘다", async () => {
   const { store, map } = fixture(16);
   render(<MapStoreContext value={store}>
     <VWorldServerClusters clusters={[region, near]} />
@@ -180,14 +180,16 @@ it("장소·교통·가격의 실제 크기와 가격 정보를 유지하며 같
     <VWorldFeatureClusters features={features} onSelectFeature={vi.fn()} />
   </MapStoreContext>);
   const place = await screen.findByRole("button", { name: "장소 (place)" });
-  expect([place.style.width, place.style.fontSize]).toEqual(["22px", "13px"]);
+  expect([place.style.width, place.style.fontSize]).toEqual(["33px", "19.5px"]);
   const station = screen.getByRole("button", { name: "역 (place)" });
-  expect([station.style.width, station.style.fontSize]).toEqual(["24px", "14px"]);
+  expect([station.style.width, station.style.fontSize]).toEqual(["36px", "21px"]);
   const price = screen.getByRole("button", { name: /주유소.*휘 1,820/ });
-  expect(price.style.width).toBe("24px");
+  expect(price.style.width).toBe("36px");
   expect(screen.getAllByRole("button").map(node => node.dataset.featureId).sort())
     .toEqual(["a", "b", "c", "d"]);
-  expect(map.getSource("kor-feature-clusters")?.data.features).toHaveLength(3);
+  const source = map.getSource("kor-feature-clusters");
+  expect(source).toMatchObject({ clusterRadius: 44, clusterMaxZoom: 11 });
+  expect(source?.data.features).toHaveLength(3);
 });
 
 it("개별 Feature 묶음도 중복 타일을 빼고 원본 개수와 풀림 줌을 쓴다", async () => {
@@ -210,4 +212,90 @@ it("개별 Feature 묶음도 중복 타일을 빼고 원본 개수와 풀림 줌
   finishZoom();
   await waitFor(() => expect(bubble.isConnected).toBe(false));
   expect(document.activeElement).toBe(map.getCanvas());
+});
+
+const singleton = {
+  feature_id: "poi-1", kind: "place", name: "청주공항", category: "06030300",
+  lon: region.lon, lat: region.lat, marker_icon: "airport",
+};
+const one = { ...region, feature_count: 1, singleton };
+
+it("서버 단일 건은 지역 키 대신 실제 Feature를 선택하고 이동·선택 갱신에도 초점을 유지한다", async () => {
+  const { store, map } = fixture(8);
+  const select = vi.fn();
+  const next = vi.fn();
+  const view = (lon: number, selected: string | null, onSelectFeature: (id: string) => void) => (
+    <StrictMode>
+      <MapStoreContext value={store}>
+        <VWorldServerClusters
+          clusters={[{ ...one, lon }, one, { ...one, cluster_key: "duplicate" }]}
+          selectedFeatureId={selected}
+          onSelectFeature={onSelectFeature}
+        />
+      </MapStoreContext>
+    </StrictMode>
+  );
+  const { rerender, unmount } = render(view(127, null, select));
+  const button = await screen.findByRole("button", { name: "청주공항 (place)" });
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(button.dataset.featureId).toBe("poi-1");
+  expect([button.style.width, button.style.fontSize, button.tabIndex]).toEqual(["36px", "21px", 0]);
+  button.focus();
+  fireEvent.click(button);
+  expect(select.mock.calls).toEqual([["poi-1"]]);
+  rerender(view(127.25, "poi-1", next));
+  await waitFor(() => expect(button.dataset.center).toBe("[127.25,37]"));
+  expect(button.style.outline).not.toBe("");
+  expect(document.activeElement).toBe(button);
+  for (const key of ["Enter", " "]) fireEvent.keyDown(button, { key });
+  expect(next.mock.calls).toEqual([["poi-1"], ["poi-1"]]);
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(map.easeTo).not.toHaveBeenCalled();
+  unmount();
+  fireEvent.click(button);
+  expect(next).toHaveBeenCalledTimes(2);
+});
+
+it("단일 건과 인접 집계는 합산해 확대하고, 분리된 단일 건만 바로 선택한다", async () => {
+  const { store, map, finishZoom } = fixture(8);
+  const select = vi.fn();
+  render(<MapStoreContext value={store}>
+    <VWorldServerClusters clusters={[one, one, near]} onSelectFeature={select} />
+  </MapStoreContext>);
+  const bubble = await screen.findByRole("button", { name: /클러스터 5건/ });
+  expect(bubble.dataset.featureCount).toBe("5");
+  expect(JSON.parse(bubble.dataset.clusterKeys!).sort()).toEqual(["a", "b"]);
+  bubble.focus();
+  fireEvent.keyDown(bubble, { key: "Enter" });
+  expect(map.easeTo).toHaveReturnedWith(map.getCanvas());
+  expect(select).not.toHaveBeenCalled();
+  finishZoom();
+  const marker = await screen.findByRole("button", { name: "청주공항 (place)" });
+  expect(screen.getByRole("button", { name: /클러스터 4건/ })).toBeDefined();
+  fireEvent.keyDown(marker, { key: " " });
+  expect(select).toHaveBeenCalledWith("poi-1");
+  expect(map.easeTo).toHaveBeenCalledTimes(1);
+});
+
+it("상세가 없거나 건수가 다르면 기존 확대를 유지하고 이전 선택 핸들러를 제거한다", async () => {
+  const { store, map } = fixture(8);
+  const select = vi.fn();
+  const view = (item: ServerClusterInput) => (
+    <MapStoreContext value={store}>
+      <VWorldServerClusters clusters={[item]} onSelectFeature={select} />
+    </MapStoreContext>
+  );
+  const { rerender } = render(view(one));
+  const original = await screen.findByRole("button", { name: "청주공항 (place)" });
+  for (const item of [
+    { ...one, feature_count: 2 }, { ...one, singleton: null },
+    { ...one, singleton: { ...singleton, feature_id: " " } },
+  ]) {
+    rerender(view(item));
+    const bubble = await screen.findByRole("button", { name: new RegExp(item.feature_count + "건") });
+    fireEvent.click(bubble);
+  }
+  fireEvent.click(original);
+  expect(map.easeTo).toHaveBeenCalledTimes(3);
+  expect(select).not.toHaveBeenCalled();
 });

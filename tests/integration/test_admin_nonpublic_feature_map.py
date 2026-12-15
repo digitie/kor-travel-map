@@ -5,8 +5,13 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
+from kortravelmap.api.app import create_app
+from kortravelmap.api.db import get_read_snapshot_session, get_session
+from kortravelmap.api.settings import ApiSettings
 from sqlalchemy import text
 
 from kortravelmap.core.ids import make_payload_hash, make_source_record_key
@@ -20,6 +25,7 @@ from kortravelmap.infra import (
 )
 from tests.integration._feature_ids import feature_uuid
 from tests.integration._subtype_seed import seed_feature_subtype
+from tests.integration.conftest import as_api_runtime
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -244,6 +250,9 @@ async def test_admin_bbox_and_cluster_include_nonpublic_statuses(
         lifecycle_states=["active"],
         publication_states=["suppressed"],
     )
+    marker = suppressed_cluster[0].pop("singleton")
+    assert marker["feature_uuid"] == ids["admin-map-suppressed"]
+    assert marker["name"] == "admin-map-suppressed"
     assert suppressed_cluster == [
         {
             "cluster_key": "11",
@@ -260,9 +269,100 @@ async def test_admin_bbox_and_cluster_include_nonpublic_statuses(
         **_BBOX,
         price_stale_hide_days=None,
     )
-    assert {str(row["feature_id"]) for row in public_rows} == {
-        ids["admin-map-published"]
-    }
+    assert {str(row["feature_id"]) for row in public_rows} == {ids["admin-map-published"]}
+
+
+async def test_admin_singleton_http_roundtrip(
+    migrated_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """관리자 인증·필터를 통과한 단건만 집계 한 번으로 상세 선택할 수 있다."""
+    expected = await _insert_feature(
+        migrated_session, label="admin-singleton", publication_state="suppressed"
+    )
+    await _insert_feature(migrated_session, label="admin-neighbour")
+    await migrated_session.flush()
+
+    proxy = "test-only-admin-cluster-proxy-0000000000"
+    app = create_app(
+        ApiSettings(
+            _env_file=None,
+            admin_routes_enabled=True,
+            admin_proxy_secret=proxy,
+            ops_telemetry_enabled=False,
+            prometheus_metrics_enabled=False,
+        )
+    )
+    app.dependency_overrides[get_session] = lambda: migrated_session
+    app.dependency_overrides[get_read_snapshot_session] = lambda: migrated_session
+    execute = AsyncMock(wraps=migrated_session.execute)
+    monkeypatch.setattr(migrated_session, "execute", execute)
+    path = "/v1/admin/features/in-bounds"
+    params: dict[str, str | int | float] = {**_BBOX, "zoom": 12, "kind": "place"}
+    async with (
+        migrated_session.begin_nested(),
+        as_api_runtime(migrated_session),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://map.test"
+        ) as client,
+    ):
+        execute.reset_mock()
+        denied = await client.get(path, params=params)
+        assert denied.status_code == 403
+        execute.assert_not_awaited()
+        client.headers.update(
+            {
+                "X-Kor-Travel-Map-Admin-Proxy-Secret": proxy,
+                "X-Kor-Travel-Map-Actor": "admin:cluster-test",
+            }
+        )
+        grouped = await client.get(path, params=params)
+        assert grouped.status_code == 200
+        (cluster,) = grouped.json()["data"]["clusters"]
+        assert cluster["feature_count"] == 2
+        assert cluster["singleton"] is None
+        assert expected not in grouped.text
+
+        params.update(publication_state="suppressed", category="06020000")
+        execute.reset_mock()
+        response = await client.get(path, params=params)
+        assert response.status_code == 200
+        execute.assert_awaited_once()
+        data = response.json()["data"]
+        assert data["mode"] == "clusters"
+        assert data["items"] == []
+        assert not data["truncated"]
+        assert data["coverage"]["returned"] == 1
+        (cluster,) = data["clusters"]
+        assert cluster["feature_count"] == 1
+        marker = cluster["singleton"]
+        assert marker["feature_id"] == expected
+        assert marker["name"] == "admin-singleton"
+        assert marker["lon"] == cluster["lon"]
+        assert marker["lat"] == cluster["lat"]
+
+        items = await client.get(path, params={**params, "zoom": 14})
+        assert items.status_code == 200
+        (item,) = items.json()["data"]["items"]
+        assert marker == {
+            key: item[key]
+            for key in (
+                "feature_id",
+                "name",
+                "kind",
+                "category",
+                "lon",
+                "lat",
+                "marker_icon",
+                "marker_color",
+            )
+        }
+        detail = await client.get(f"/v1/admin/features/{marker['feature_id']}")
+        assert detail.status_code == 200
+        assert detail.json()["data"]["feature"]["feature_id"] == expected
+
+        empty = await client.get(path, params={**params, "provider": "nonexistent"})
+        assert empty.status_code == 200
+        assert empty.json()["data"]["clusters"] == []
 
 
 async def test_admin_bbox_geometry_membership_is_serialization_only(
@@ -329,6 +429,12 @@ async def test_admin_bbox_geometry_membership_is_serialization_only(
     )
     assert len(clusters) == 1
     assert clusters[0]["feature_count"] == 1
+    marker = clusters[0]["singleton"]
+    assert marker["feature_uuid"] == hidden_route_id
+    assert marker["kind"] == "route"
+    assert marker["lon"] == pytest.approx(light[0]["lon"])
+    assert marker["lat"] == pytest.approx(light[0]["lat"])
+    assert "geometry" not in marker
 
 
 async def test_admin_price_card_and_map_summary_include_nonpublic_feature(

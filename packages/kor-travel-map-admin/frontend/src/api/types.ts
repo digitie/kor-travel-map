@@ -4284,6 +4284,30 @@ export interface components {
             lat: number;
             /** Lon */
             lon: number;
+            /** @description 필터 적용 후 정확히 한 건인 집계의 직접 선택용 마커. */
+            singleton?: components["schemas"]["AdminFeatureClusterMarker"] | null;
+        };
+        /**
+         * AdminFeatureClusterMarker
+         * @description 단일 행정구역 마커. 선·면도 bbox 교차 대표점만 내리고 원본 도형은 싣지 않는다.
+         */
+        AdminFeatureClusterMarker: {
+            /** Category */
+            category: string;
+            /** Feature Id */
+            feature_id: string;
+            /** Kind */
+            kind: string;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Marker Color */
+            marker_color?: string | null;
+            /** Marker Icon */
+            marker_icon?: string | null;
+            /** Name */
+            name: string;
         };
         /**
          * AdminFeatureCoordInput

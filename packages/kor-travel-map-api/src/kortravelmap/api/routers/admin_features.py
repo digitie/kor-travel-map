@@ -236,12 +236,30 @@ class AdminFeatureMapItem(BaseModel):
     )
 
 
+class AdminFeatureClusterMarker(BaseModel):
+    """단일 행정구역 마커. 선·면도 bbox 교차 대표점만 내리고 원본 도형은 싣지 않는다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    feature_id: str
+    kind: str
+    name: str
+    category: str
+    lon: float
+    lat: float
+    marker_icon: str | None = None
+    marker_color: str | None = None
+
+
 class AdminFeatureCluster(BaseModel):
     """Admin base Feature의 canonical 행정구역 rollup."""
 
     model_config = ConfigDict(extra="forbid")
 
     cluster_key: str
+    singleton: AdminFeatureClusterMarker | None = Field(
+        default=None, description="필터 적용 후 정확히 한 건인 집계의 직접 선택용 마커."
+    )
     feature_count: int
     lon: float
     lat: float
@@ -953,6 +971,17 @@ def _record(row: AdminFeatureRow) -> AdminFeatureRecord:
     )
 
 
+def _map_cluster(row: dict[str, Any]) -> AdminFeatureCluster:
+    """집계 키와 상세 선택용 UUID는 서로 다른 식별자다(T-VN-32C)."""
+    cluster = dict(row)
+    marker = cluster.pop("singleton", None)
+    if cluster["feature_count"] == 1 and marker is not None:
+        projected = uuid_substituted_row(marker)
+        projected.pop("feature_uuid")
+        cluster["singleton"] = AdminFeatureClusterMarker(**projected)
+    return AdminFeatureCluster(**cluster)
+
+
 def _map_item(row: dict[str, Any]) -> AdminFeatureMapItem:
     """지도 item 조립 — 응답 feature_id를 UUID 정본으로 치환한다 (T-VN-32C PR-2).
 
@@ -1409,10 +1438,7 @@ async def list_admin_features_in_bounds(
                 attributes=attributes,
             )
             truncated = len(raw_clusters) > max_items
-            # cluster row에는 feature_id가 없어 T-VN-32C 치환 대상이 아니다.
-            clusters = [
-                AdminFeatureCluster(**row) for row in raw_clusters[:max_items]
-            ]
+            clusters = [_map_cluster(row) for row in raw_clusters[:max_items]]
             return AdminFeaturesInBoundsResponse(
                 data=AdminFeaturesInBoundsData(
                     mode="clusters",

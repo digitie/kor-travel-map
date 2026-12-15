@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "c856e744ae37ea42e80a0df584e4388bb88be9b230bb183f89d07e105d263bcc"
+      "sha256": "c599c026d6937c69127f297467193022f2742775b39d0530b9f9b34a698d1f88"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -341,6 +341,11 @@
       "date": "2026-12-15",
       "task": "지도 단일 마커와 휴게소 메뉴",
       "change": "세 표면의 선택 필드 추가를 반영한다. 기존 개수와 요약은 유지한다."
+    },
+    {
+      "date": "2026-12-15",
+      "task": "관리자 지도 단건 선택",
+      "change": "필터 적용 후 한 건인 집계에 선택용 마커를 추가한다. user·service 명세는 그대로 유지한다."
     }
   ],
   "surfaces": {
@@ -893,7 +898,7 @@
         "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 8,
-        "schema_changes": 41,
+        "schema_changes": 42,
         "deferred": 2
       },
       "added": [
@@ -1330,6 +1335,11 @@
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.attributes({code,label,group}) + ETag에 공개 속성 digest(속성 없으면 종전 \"<revision>\")",
           "basis": "ADR-121 R3: 장소 속성 필터·코드 additive — 미지정 시 기존 동작·caller 불변"
+        },
+        {
+          "operation": "GET /v1/admin/features/in-bounds",
+          "detail": "AdminFeatureCluster.singleton에 단건의 UUID·대표점·표시 정보를 담는다.",
+          "basis": "관리자 전용 필터와 도형 교차 조건을 적용하고 다건 집계에서는 구성원을 노출하지 않는다."
         },
         {
           "operation": "GET /v1/admin/features/in-bounds",

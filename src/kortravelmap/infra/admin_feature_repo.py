@@ -921,12 +921,15 @@ _ADMIN_CLUSTER_CODE_COLUMNS: Final[dict[str, str]] = {
 
 
 def _admin_cluster_bbox_sql(code_column: str) -> str:
+    # 원본 재조회 없이 그룹당 마커 한 건 분량만 보관한다. any_value가
+    # 같은 행을 가리키는 단건에서만 LIMIT 뒤에 JSON을 조립한다.
     envelope = _admin_bbox_envelope_sql()
     return f"""
 WITH geo_hits AS ({_admin_geometry_hits_sql()}),
 candidates AS (
   SELECT
       f.{code_column} AS cluster_key,
+      f.feature_id, f.name, f.kind, f.category, f.marker_icon, f.marker_color,
       f.coord AS marker_coord
   FROM feature.features AS f
   WHERE f.{code_column} IS NOT NULL
@@ -935,6 +938,7 @@ candidates AS (
   UNION ALL
   SELECT
       f.{code_column} AS cluster_key,
+      f.feature_id, f.name, f.kind, f.category, f.marker_icon, f.marker_color,
       x_extension.ST_PointOnSurface(
         x_extension.ST_Intersection(fg.geom, {envelope})
       ) AS marker_coord
@@ -942,17 +946,34 @@ candidates AS (
   JOIN feature.features AS f ON f.feature_id = fg.feature_id
   WHERE f.{code_column} IS NOT NULL
 {_admin_bbox_filters_sql("f")}
+),
+grouped AS (
+  SELECT
+      cluster_key,
+      count(*) AS feature_count,
+      any_value(feature_id) AS feature_id,
+      any_value(name) AS name,
+      any_value(kind) AS kind,
+      any_value(category) AS category,
+      any_value(marker_icon) AS marker_icon,
+      any_value(marker_color) AS marker_color,
+      avg(x_extension.ST_X(marker_coord)) AS lon,
+      avg(x_extension.ST_Y(marker_coord)) AS lat
+  FROM candidates
+  WHERE marker_coord IS NOT NULL
+  GROUP BY cluster_key
+  ORDER BY feature_count DESC, cluster_key
+  LIMIT :limit
 )
 SELECT
-    cluster_key,
-    count(*) AS feature_count,
-    avg(x_extension.ST_X(marker_coord)) AS lon,
-    avg(x_extension.ST_Y(marker_coord)) AS lat
-FROM candidates
-WHERE marker_coord IS NOT NULL
-GROUP BY cluster_key
-ORDER BY feature_count DESC, cluster_key
-LIMIT :limit
+    g.cluster_key, g.feature_count, g.lon, g.lat,
+    CASE WHEN g.feature_count = 1 THEN jsonb_build_object(
+        'feature_uuid', g.feature_id, 'name', g.name, 'kind', g.kind,
+        'category', g.category, 'marker_icon', g.marker_icon, 'marker_color', g.marker_color,
+        'lon', g.lon, 'lat', g.lat
+    ) END AS singleton
+FROM grouped AS g
+ORDER BY g.feature_count DESC, g.cluster_key
 """
 
 
@@ -2255,6 +2276,7 @@ async def cluster_admin_features_in_bbox(
             "feature_count": int(row["feature_count"]),
             "lon": float(row["lon"]),
             "lat": float(row["lat"]),
+            "singleton": row["singleton"],
         }
         for row in rows
     ]
