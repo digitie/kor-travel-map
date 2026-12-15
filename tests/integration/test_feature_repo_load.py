@@ -528,6 +528,28 @@ async def test_video_place_rollup_and_sources(migrated_session: AsyncSession) ->
     assert sum(c["feature_count"] for c in clusters) == 3
     assert len(await feature_repo.get_public_feature_rows_by_ids(migrated_session, ids)) == 5
 
+    # 최소 ID에 없는 속성·행정코드 때문에 나머지 적격 영상까지 누락되면 안 된다.
+    from tests.integration.test_place_attribute_filter import _link, _map_dataset
+
+    other = max(ids[:3])
+    dataset = await _map_dataset(migrated_session, "video_test_barrier", "barrier_free")
+    await _link(
+        migrated_session, feature_id=other, dataset_id=dataset, entity_id="video-bf",
+        role="enrichment",
+    )
+    matches = await feature_repo.features_in_bbox(
+        migrated_session, attributes=["barrier_free"], **box
+    )
+    assert [str(row["feature_id"]) for row in matches] == [other]
+    await migrated_session.execute(
+        text("UPDATE feature.features SET sido_code = NULL WHERE feature_id = :id"),
+        {"id": min(ids[:3])},
+    )
+    clusters = await feature_repo.cluster_features_in_bbox(
+        migrated_session, cluster_unit="sido", **box
+    )
+    assert sum(c["feature_count"] for c in clusters) == 3
+
 
 async def test_kor_travel_concierge_revert_reactivates_tombstoned_feature(
     migrated_session: AsyncSession,

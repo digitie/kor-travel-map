@@ -1654,7 +1654,7 @@ def _discovery_filter_sql(alias: str) -> str:
 
 
 _VIDEO_PLACES_SQL = """
-SELECT v.feature_id, v.category, v.name, v.address ->> 'road' AS road,
+SELECT v.feature_id, v.category, v.coord, v.name, v.address ->> 'road' AS road,
        x_extension.ST_X(v.coord) AS lon, x_extension.ST_Y(v.coord) AS lat
 FROM feature.feature_primary_sources AS fps
 JOIN feature.public_features AS v ON v.feature_id = fps.feature_id
@@ -1663,15 +1663,43 @@ WHERE COALESCE(fps.provider, '') = 'kor-travel-concierge-youtube'
   AND p.place_kind = 'youtube_place_candidate' AND v.coord IS NOT NULL
 """
 
+def _source_selection_sql(feature_alias: str) -> str:
+    if not feature_alias.isidentifier():
+        raise ValueError("feature alias must be a SQL identifier")
+    return f"""
+  AND (
+    CAST(:providers AS text[]) IS NULL
+    OR EXISTS (
+      SELECT 1
+      FROM provider_sync.source_links AS pl
+      JOIN provider_sync.source_entities AS pr
+        ON pr.source_entity_key = pl.source_entity_key
+      JOIN provider_sync.provider_datasets AS pd
+        ON pd.provider_dataset_id = pr.provider_dataset_id
+      WHERE pl.feature_id = {feature_alias}.feature_id
+        AND pl.source_role = 'primary'
+        AND pd.provider = ANY(CAST(:providers AS text[]))
+    )
+  )
+  AND {place_attribute_filter_sql(feature_alias)}
+"""
+
+
 # 후보 ID는 영상에 종속된다. 같은 이름·분류·도로명·정확한 좌표만 지도에서
 # 한 번 센다. 원본/일정 참조는 유지하고, 대표가 내려가면 다음 공개 후보가 남는다.
-_VIDEO_REPEAT_IDS_SQL = f"""
+def _video_repeat_ids_sql(code_col: str | None) -> str:
+    if code_col is not None and not code_col.isidentifier():
+        raise ValueError("invalid cluster code column")
+    area = f"AND v.{code_col} IS NOT NULL" if code_col else ""
+    return f"""
 SELECT feature_id FROM (
     SELECT feature_id, row_number() OVER (
         PARTITION BY name, category, road, lon, lat ORDER BY feature_id
     ) AS position
     FROM ({_VIDEO_PLACES_SQL}
-          AND v.coord OPERATOR(x_extension.&&) {_bbox_envelope_sql()}) AS video_place
+          AND v.coord OPERATOR(x_extension.&&) {_bbox_envelope_sql()}
+          {area}
+          {_source_selection_sql("v")}) AS video_place
 ) AS ranked WHERE position > 1
 """
 
@@ -1688,7 +1716,8 @@ async def public_place_videos(
                p.facility_info ->> 'youtube_channel_title' AS channel,
                p.facility_info ->> 'timestamp_start' AS start
         FROM videos a JOIN videos b
-          ON a.lon = b.lon AND a.lat = b.lat AND a.name = b.name
+          ON b.coord OPERATOR(x_extension.&&) a.coord
+         AND a.lon = b.lon AND a.lat = b.lat AND a.name = b.name
          AND a.category = b.category AND a.road IS NOT DISTINCT FROM b.road
         JOIN feature.feature_places p ON p.feature_id = b.feature_id
         WHERE a.feature_id = :feature_id
@@ -1710,7 +1739,9 @@ async def public_place_videos(
     return list(videos.values())
 
 
-def _bbox_attribute_filter_sql(feature_alias: str) -> str:
+def _bbox_attribute_filter_sql(
+    feature_alias: str, *, code_col: str | None = None, places: bool = True
+) -> str:
     """kind/category/provider/장소 속성/선택자 공통 필터 (items 경량/geometry + cluster 공유).
 
     세 변형이 같은 SQL을 재사용해 이중 복제를 제거한다(ADR-073 D-9-4). NULL 배열이면
@@ -1722,30 +1753,21 @@ def _bbox_attribute_filter_sql(feature_alias: str) -> str:
     """
     if not feature_alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
+    dedup = ""
+    if places:
+        dedup = f"""
+  AND ({feature_alias}.kind <> 'place' OR {feature_alias}.feature_id NOT IN (
+    {_video_repeat_ids_sql(code_col)}
+  ))
+"""
     return f"""
   AND (CAST(:kinds AS text[]) IS NULL OR {feature_alias}.kind = ANY(CAST(:kinds AS text[])))
   AND (
     CAST(:categories AS text[]) IS NULL
     OR {feature_alias}.category = ANY(CAST(:categories AS text[]))
   ){_feature_match_filter_sql(feature_alias)}{_discovery_filter_sql(feature_alias)}
-  AND ({feature_alias}.kind <> 'place' OR {feature_alias}.feature_id NOT IN (
-    {_VIDEO_REPEAT_IDS_SQL}
-  ))
-  AND (
-    CAST(:providers AS text[]) IS NULL
-    OR EXISTS (
-      SELECT 1
-      FROM provider_sync.source_links AS pl
-      JOIN provider_sync.source_entities AS pr
-        ON pr.source_entity_key = pl.source_entity_key
-      JOIN provider_sync.provider_datasets AS pd
-        ON pd.provider_dataset_id = pr.provider_dataset_id
-      WHERE pl.feature_id = {feature_alias}.feature_id
-        AND pl.source_role = 'primary'
-        AND pd.provider = ANY(CAST(:providers AS text[]))
-    )
-  )
-  AND {place_attribute_filter_sql(feature_alias)}
+{dedup}
+{_source_selection_sql(feature_alias)}
 """
 
 
@@ -1996,7 +2018,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
       AND cluster_point.{code_col} IS NOT NULL
       AND cluster_point.coord IS NOT NULL
       AND cluster_point.coord OPERATOR(x_extension.&&) {env}
-{_bbox_attribute_filter_sql("cluster_point")}"""
+{_bbox_attribute_filter_sql("cluster_point", code_col=code_col)}"""
     notice_rows = f"""
   SELECT
       f.{code_col},
@@ -2010,7 +2032,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
     AND f.coord IS NOT NULL
     AND f.coord OPERATOR(x_extension.&&) {env}
     AND f.kind = 'notice'
-{_bbox_attribute_filter_sql("f")}{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
+{_bbox_attribute_filter_sql("f", places=False)}{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
   GROUP BY f.{code_col}"""
     final = """
 , grouped AS (
@@ -2069,7 +2091,7 @@ WITH clipped AS MATERIALIZED (
   WHERE TRUE{geometry_filter}
     AND NOT ({inside})
     AND x_extension.ST_Intersects(COALESCE(clip_route.geom, clip_area.geom), {env})
-{_bbox_attribute_filter_sql("cluster_point")}
+{_bbox_attribute_filter_sql("cluster_point", places=False)}
 ),
 arm_totals AS (
   SELECT cluster_key, any_value(feature_id) AS member_id,
@@ -2083,7 +2105,7 @@ arm_totals AS (
         x_extension.ST_Y(cluster_point.marker_point)
     FROM feature.feature_cluster_points AS cluster_point
     WHERE {inside}{geometry_filter}
-{_bbox_attribute_filter_sql("cluster_point")}
+{_bbox_attribute_filter_sql("cluster_point", places=False)}
   ) AS parallel_safe_rows
   GROUP BY cluster_key
   UNION ALL
