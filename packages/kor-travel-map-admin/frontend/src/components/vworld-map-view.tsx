@@ -30,6 +30,7 @@ import type {
 } from "maplibre-gl";
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -1271,6 +1272,13 @@ export function VWorldFeatureClusters({
     map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
     priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
   });
+
+  // 필터 교체 시 이전 목록의 버튼이 남지 않도록 지도 데이터를 갱신하기 전에 닫는다.
+  // 목록을 새로 열거나 같은 데이터로 다시 렌더링할 때는 유지한다.
+  const closePreviousPicker = useEffectEvent(() => picker?.popup.remove());
+  useLayoutEffect(() => {
+    closePreviousPicker();
+  }, [map, data]);
 
   // 선택 변경 시 마커 풀/레이어를 건드리지 않고, 현재 떠 있는 point/label element의
   // outline만 다시 칠한다(#500 (c)). render마다 가벼우므로 deps에 selectedFeatureId만 둔다.

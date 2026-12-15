@@ -421,3 +421,29 @@ it("후속 선택이 있으면 늦은 확대 응답으로 지도를 이동하지
   await act(async () => { finishZoom(16); });
   expect(map.easeTo).not.toHaveBeenCalled();
 });
+
+it("필터로 사라진 장소의 열린 목록을 닫고 남은 마커만 선택한다", async () => {
+  const { store } = fixture(16);
+  const select = vi.fn();
+  const point = { feature_id: "a", kind: "place", name: "시장", lon: 127, lat: 37 };
+  const features = [point, { ...point, feature_id: "b", name: "서점" }];
+  const view = (items: ClusterFeatureInput[]) => <MapStoreContext value={store}>
+    <VWorldFeatureClusters features={items} onSelectFeature={select} />
+  </MapStoreContext>;
+  const { rerender } = render(view(features));
+  fireEvent.click(await screen.findByRole("button", { name: "시장 (place)" }));
+  const row = screen.getByRole("button", { name: "장소 서점" });
+  const popup = row.closest(".maplibregl-popup");
+  expect(popup?.isConnected).toBe(true);
+  rerender(view(features));
+  expect(row.isConnected).toBe(true);
+
+  rerender(view([point]));
+  expect(popup?.isConnected).toBe(false);
+  expect(screen.queryByRole("group")).toBeNull();
+  fireEvent.click(row);
+  expect(select).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "서점 (place)" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "시장 (place)" }));
+  expect(select.mock.calls).toEqual([["a"]]);
+});
