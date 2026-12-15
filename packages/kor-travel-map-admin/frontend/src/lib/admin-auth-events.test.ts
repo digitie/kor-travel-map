@@ -134,6 +134,7 @@ describe("admin auth browser events", () => {
     window.dispatchEvent(new StorageEvent("storage", { key: "other" }));
     expect(listener).not.toHaveBeenCalled();
     window.dispatchEvent(logout);
+    expect(isAdminLogoutPending()).toBe(false);
     unsubscribe();
     window.dispatchEvent(logout);
     expect(listener).toHaveBeenCalledTimes(1);

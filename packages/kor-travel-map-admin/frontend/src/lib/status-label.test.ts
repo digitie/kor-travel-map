@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   STATUS_LABELS,
   STATUS_TONE,
+  httpStatusTone,
   normalizeStatusKey,
   statusLabel,
   toneFor,
@@ -65,5 +66,26 @@ describe("status 어휘 정본", () => {
     expect(toneFor("cancelled")).toBe("neutral");
     expect(toneFor("canceled")).toBe("neutral");
     expect(toneFor("cancel-failed")).toBe("destructive");
+  });
+
+  it("미등록 상태와 빈 값은 원문 또는 빈 라벨로 중립 표시한다", () => {
+    for (const value of [" Future-State ", "  ", "", null, undefined]) {
+      expect(statusLabel(value)).toBe(value ?? "");
+      expect(toneFor(value)).toBe("neutral");
+    }
+  });
+
+  it("관리자 HTTP 배지의 문자열 파싱과 경곗값을 유지한다", () => {
+    expect(httpStatusTone(null)).toBe("neutral");
+    expect(httpStatusTone("")).toBe("neutral");
+    expect(httpStatusTone("bad")).toBe("neutral");
+    expect(httpStatusTone(299)).toBe("neutral");
+    expect(httpStatusTone("300")).toBe("info");
+    expect(httpStatusTone(399)).toBe("info");
+    expect(httpStatusTone("400")).toBe("warning");
+    expect(httpStatusTone(499)).toBe("warning");
+    expect(httpStatusTone("500 error")).toBe("destructive");
+    expect(httpStatusTone(599)).toBe("destructive");
+    expect(httpStatusTone(600)).toBe("destructive");
   });
 });

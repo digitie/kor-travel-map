@@ -2,6 +2,13 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import {
+  expectAdminDrawerClosed,
+  expectAdminDrawerLeft,
+  expectAdminShellHeader,
+  expectAdminShellNavigation,
+  expectAdminShellWidth,
+} from "./ops-browser-test";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 type ProblemDetail = components["schemas"]["ProblemDetail"];
@@ -60,8 +67,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       await expect(heading).toHaveAttribute("title", "모니터링 - 로그·요청 타임라인");
 
       // 한 줄: 상단 바 높이는 48px 안팎이고 제목은 줄바꿈하지 않는다.
-      const headerBox = await header.boundingBox();
-      expect(headerBox?.height).toBeLessThanOrEqual(56);
+      await expectAdminShellHeader(header);
       const lineHeight = await heading.evaluate((element) =>
         Number.parseFloat(window.getComputedStyle(element).lineHeight),
       );
@@ -86,10 +92,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       await expect(page.getByText("admin", { exact: true })).toHaveCount(0);
 
       await expect(page).toHaveTitle("모니터링 - 로그·요청 타임라인 | kor-travel-map");
-      const documentWidth = await page.evaluate(
-        () => document.documentElement.scrollWidth,
-      );
-      expect(documentWidth).toBeLessThanOrEqual(viewport.width);
+      await expectAdminShellWidth(page, { width: viewport.width });
     });
   }
 
@@ -139,12 +142,10 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
   test("desktop: 좌측 rail이 보이고 모바일 메뉴 버튼은 숨는다", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     await page.goto("/ops/logs");
-    const rail = page.locator('[data-slot="admin-shell-rail"]');
-    await expect(rail).toBeVisible();
+    const { rail } = await expectAdminShellNavigation(page, "desktop");
     await expect(
       rail.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link"),
     ).toHaveCount(25);
-    await expect(page.locator('[data-slot="admin-shell-menu-button"]')).toBeHidden();
     const railBox = await rail.boundingBox();
     expect(railBox?.x).toBe(0);
   });
@@ -154,7 +155,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await page.goto("/ops/logs");
 
     // 닫힌 상태: rail도 메뉴 목록도 화면에 없다(상단을 메뉴가 차지하지 않는다).
-    await expect(page.locator('[data-slot="admin-shell-rail"]')).toBeHidden();
+    const { menuButton } = await expectAdminShellNavigation(page, "mobile");
     await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toHaveCount(0);
     const headerBox = await page
       .locator('[data-slot="admin-shell-header"]')
@@ -163,7 +164,6 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     expect(headerBox?.y).toBe(0);
     expect(mainBox?.y).toBeLessThanOrEqual((headerBox?.height ?? 0) + 1);
 
-    const menuButton = page.locator('[data-slot="admin-shell-menu-button"]');
     await expect(menuButton).toHaveAttribute("aria-label", "메뉴 열기");
     await menuButton.click();
 
@@ -179,9 +179,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
         ),
       ),
     );
-    await expect.poll(async () => (await drawer.boundingBox())?.x).toBe(0);
-    const drawerBox = await drawer.boundingBox();
-    expect(drawerBox?.width).toBeLessThanOrEqual(280);
+    await expectAdminDrawerLeft(drawer);
     const menu = drawer.getByRole("navigation", { name: "주요 메뉴" });
     await expect(menu.getByRole("link")).toHaveCount(25);
     await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveAttribute(
@@ -193,7 +191,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
 
     // 닫기 버튼으로 닫힌다.
     await drawer.getByRole("button", { name: "메뉴 닫기" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expectAdminDrawerClosed(page.getByRole("dialog"), "absent");
 
     // 다시 열고 메뉴 항목으로 이동하면 닫힌 채 새 페이지가 뜬다.
     await menuButton.click();
@@ -203,7 +201,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "앱 확장 칸 - 정합성 점검",
     );
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expectAdminDrawerClosed(page.getByRole("dialog"), "absent");
   });
 
   // drawer 메뉴로 이동하면 포커스는 새 화면의 본문(#main-content)에 남아야 한다. 셸이 페이지마다
@@ -239,7 +237,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
         "앱 확장 칸 - 정합성 점검",
       );
       // drawer 닫힘 애니메이션과 그 뒤 포커스 복귀가 모두 끝난 다음에 본다.
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expectAdminDrawerClosed(page.getByRole("dialog"), "absent");
       await waitForAnimations(page);
 
       await expect
