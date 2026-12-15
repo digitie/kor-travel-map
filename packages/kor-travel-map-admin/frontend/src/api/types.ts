@@ -7485,6 +7485,8 @@ export interface components {
             lat: number;
             /** Lon */
             lon: number;
+            /** @description 한 건짜리 집계의 직접 선택용 마커. 여러 건이면 null. */
+            singleton?: components["schemas"]["FeatureSummary"] | null;
         };
         /**
          * ContainingAreaSummary
@@ -16451,6 +16453,11 @@ export interface components {
              * @description 원천 메뉴 수정일(lastDtime) 가운데 가장 늦은 날.
              */
             menu_updated_on?: string | null;
+            /**
+             * Menus
+             * @description 전체 메뉴와 매장 안내. 0원은 무료가 아닌 가격 미제공이다.
+             */
+            menus?: components["schemas"]["RestAreaMenuItemState"][];
             /** Natural Key */
             natural_key: string;
             /** Price Max */

@@ -856,8 +856,13 @@ async def test_actual_lexicographic_notice_row_wins_across_reads_and_reconcile(
         cluster_unit="sido",
         kinds=["notice"],
     )
+    assert len(clusters) == 1
+    singleton = clusters[0]["singleton"]
+    assert {singleton["feature_id"]} == expected_ids
+    assert singleton["kind"] == "notice"
     assert clusters == [
         {
+            "singleton": singleton,
             "cluster_key": "11",
             "feature_count": 1,
             "lon": 127.1,
@@ -2385,8 +2390,13 @@ async def test_public_active_reads_share_latest_and_ended_notice_filter(
         cluster_unit="sido",
         kinds=["notice"],
     )
+    assert len(clusters) == 1
+    singleton = clusters[0]["singleton"]
+    assert {singleton["feature_id"]} == expected_ids
+    assert singleton["kind"] == "notice"
     assert clusters == [
         {
+            "singleton": singleton,
             "cluster_key": "11",
             "feature_count": 1,
             "lon": 127.1,

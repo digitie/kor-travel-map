@@ -592,6 +592,9 @@ class ClusterSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     cluster_key: str
+    singleton: FeatureSummary | None = Field(
+        default=None, description="한 건짜리 집계의 직접 선택용 마커. 여러 건이면 null."
+    )
     feature_count: int
     lon: float
     lat: float

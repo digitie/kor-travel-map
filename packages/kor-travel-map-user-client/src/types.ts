@@ -774,6 +774,8 @@ export interface components {
             lat: number;
             /** Lon */
             lon: number;
+            /** @description 한 건짜리 집계의 직접 선택용 마커. 여러 건이면 null. */
+            singleton?: components["schemas"]["FeatureSummary"] | null;
         };
         /**
          * ContainingAreaSummary
