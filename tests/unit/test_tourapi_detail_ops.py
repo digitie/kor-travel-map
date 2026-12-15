@@ -259,6 +259,11 @@ def test_attraction_bundle_carries_ops_in_raw_and_visitor_info() -> None:
     )[0]
     plain = asyncio.run(tourapi_attractions_to_bundles([_Item("100")], fetched_at=_FETCHED))[0]
     assert with_details.source_record.raw_data[TOURAPI_DETAIL_RAW_KEY] == ops
+    hours = with_details.feature.model_dump(mode="json")["detail"]["business_hours"]
+    assert hours["source_text"] == "상시"
+    assert hours["partial"] is True
+    assert hours["periods"] == []
+    assert plain.feature.model_dump(mode="json")["detail"]["business_hours"] is None
     info = with_details.feature.detail.facility_info["visitor_info"]  # type: ignore[union-attr]
     assert info == {
         "source": "tourapi",

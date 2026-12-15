@@ -210,6 +210,11 @@ def test_museum_visitor_info_keeps_hours_fees_and_intro() -> None:
         "transport": "4호선 이촌역",
     }
     raw = bundle.source_record.raw_data
+    hours = bundle.feature.model_dump(mode="json")["detail"]["business_hours"]
+    assert hours["source_text"] == item.rstde_info
+    assert hours["day_groups"]["weekday_close"] == "1800"
+    assert hours["day_groups"]["holiday_close"] == "25:00"
+    assert hours["day_groups"]["saturday_open"] is None
     assert raw["reference_date"] == "2026-03-01"
     assert raw["fclty_intrcn"] == "<p>한국 최대의 박물관</p>"
 

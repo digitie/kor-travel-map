@@ -69,6 +69,7 @@ from kortravelmap.dto import (
     FeatureBundle,
     FeatureFileSource,
     FeatureKind,
+    OpeningHours,
     PlaceDetail,
     PlaceImage,
     PlaceVisitorInfo,
@@ -995,6 +996,14 @@ async def _attraction_to_bundle(
     )
     phone = normalize_phone_number(item.tel)
     license_code = (item.copyright_division_code or "").strip() or None
+    visitor = tourapi_visitor_info(
+        detail_ops,
+        overview=item.overview,
+        primary_image=item.first_image,
+        primary_thumbnail=item.first_image2,
+        license_code=license_code,
+        modified_time=item.modified_time,
+    )
     facility_info: dict[str, Any] = {
         "tourapi_content_id": content_id,
         "tourapi_content_type_id": item.content_type_id,
@@ -1007,14 +1016,7 @@ async def _attraction_to_bundle(
         "attribution": _ATTRIBUTION,
         "license": _KOGL_LICENSE.get(license_code or "", license_code),
         "modified_time": _iso(item.modified_time),
-        VISITOR_INFO_KEY: tourapi_visitor_info(
-            detail_ops,
-            overview=item.overview,
-            primary_image=item.first_image,
-            primary_thumbnail=item.first_image2,
-            license_code=license_code,
-            modified_time=item.modified_time,
-        ),
+        VISITOR_INFO_KEY: visitor,
     }
     feature = Feature(
         feature_id=feature_id,
@@ -1032,6 +1034,11 @@ async def _attraction_to_bundle(
                 (item.content_type_id or "").strip(), ATTRACTION_PLACE_KIND
             ),
             phones=[phone] if phone else [],
+            # "상시" 등 자유 문구로 요일·종료 시각을 추정하지 않는다.
+            business_hours=(
+                OpeningHours(source_text=visitor.usage_hours, partial=True)
+                if visitor and visitor.usage_hours else None
+            ),
             facility_info={k: v for k, v in facility_info.items() if v is not None},
         ),
     )
