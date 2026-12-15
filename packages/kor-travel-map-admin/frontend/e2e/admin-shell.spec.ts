@@ -145,7 +145,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     const { rail } = await expectAdminShellNavigation(page, "desktop");
     await expect(
       rail.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link"),
-    ).toHaveCount(25);
+    ).toHaveCount(26);
     const railBox = await rail.boundingBox();
     expect(railBox?.x).toBe(0);
   });
@@ -181,7 +181,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     );
     await expectAdminDrawerLeft(drawer);
     const menu = drawer.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(25);
+    await expect(menu.getByRole("link")).toHaveCount(26);
     await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveAttribute(
       "aria-current",
       "page",
