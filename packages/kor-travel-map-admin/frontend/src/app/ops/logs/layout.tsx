@@ -1,1 +1,1 @@
-export { MapOpsSession as default } from "@/components/map-ops-session";
+export { MapControlSession as default } from "@/components/map-ops-controls";

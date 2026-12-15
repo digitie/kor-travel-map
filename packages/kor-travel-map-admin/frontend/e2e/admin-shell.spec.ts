@@ -1,7 +1,14 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import {
+  expectAdminDrawerClosed,
+  expectAdminDrawerLeft,
+  expectAdminShellHeader,
+  expectAdminShellNavigation,
+  expectAdminShellWidth,
+} from "./ops-browser-test";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 type ProblemDetail = components["schemas"]["ProblemDetail"];
@@ -15,6 +22,20 @@ const BACKEND_UNAVAILABLE: ProblemDetail = {
   type: "https://kor-travel-map/errors/service-unavailable",
 };
 
+const CAPABILITIES = "**/api/proxy/v1/ops/capabilities";
+
+function menuAccess(capabilities: string[]) {
+  return async (route: Route) => {
+    expect(route.request().method()).toBe("GET");
+    await route.fulfill({
+      json: {
+        data: { ops_contract: 1, capabilities, topics: [], actions: [] },
+        meta: { duration_ms: 1, request_id: "e2e-admin-shell" },
+      },
+    });
+  };
+}
+
 const DESKTOP = { width: 1280, height: 800 } as const;
 const MOBILE = { width: 390, height: 844 } as const;
 
@@ -23,11 +44,11 @@ const MOBILE = { width: 390, height: 844 } as const;
  * - 맨 위는 한 줄 상단 바: h1 = "영역 - 페이지", 페이지 설명은 같은 줄에 작게(앱 설명 없음).
  * - lg 미만은 상단 바 메뉴 버튼 → 좌측 drawer. 메뉴 이동 시 닫힌다.
  * - 버튼 테두리(FS-7.8): 쉴 때 outline 없음, Tab 포커스 때 2px outline 하나, 누를 때 테두리 불변.
- * 이 계약은 backend 상태와 무관하므로 모든 BFF REST를 503으로 막고 셸만 본다.
+ * 셸은 실제 세션 확인 뒤 조회 권한에 따라 메뉴를 연다. 권한 외 BFF 요청은 503으로 막는다.
  */
 test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
   test.beforeEach(async ({ page }) => {
-    await installInertOpsLiveWebSocket(page);
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
     await page.route("**/api/proxy/**", async (route) => {
       const request = route.request();
       if (request.method() !== "GET") {
@@ -41,6 +62,9 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
         status: 503,
       });
     });
+    await page.route(CAPABILITIES, menuAccess([
+      "live", "dagster", "failures", "resources", "overview", "datasets", "calls", "logs",
+    ]));
   });
 
   for (const viewport of [
@@ -60,8 +84,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       await expect(heading).toHaveAttribute("title", "모니터링 - 로그·요청 타임라인");
 
       // 한 줄: 상단 바 높이는 48px 안팎이고 제목은 줄바꿈하지 않는다.
-      const headerBox = await header.boundingBox();
-      expect(headerBox?.height).toBeLessThanOrEqual(56);
+      await expectAdminShellHeader(header);
       const lineHeight = await heading.evaluate((element) =>
         Number.parseFloat(window.getComputedStyle(element).lineHeight),
       );
@@ -86,10 +109,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       await expect(page.getByText("admin", { exact: true })).toHaveCount(0);
 
       await expect(page).toHaveTitle("모니터링 - 로그·요청 타임라인 | kor-travel-map");
-      const documentWidth = await page.evaluate(
-        () => document.documentElement.scrollWidth,
-      );
-      expect(documentWidth).toBeLessThanOrEqual(viewport.width);
+      await expectAdminShellWidth(page, { width: viewport.width });
     });
   }
 
@@ -136,15 +156,36 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     });
   }
 
+  test("호출 전용 계정은 API 호출과 앱 확장만 보고 로그 링크는 보지 못한다", async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.route(CAPABILITIES, menuAccess(["calls"]));
+    await page.goto("/ops/logs");
+    await expect(page.getByText("이 화면의 조회 권한이 없습니다.")).toBeVisible();
+    const menu = page.getByRole("navigation", { name: "주요 메뉴" });
+    await expect(menu.getByRole("link")).toHaveCount(20);
+    await expect(menu.getByRole("link", { name: "API 호출" })).toBeVisible();
+    await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveCount(0);
+    await expect(menu.getByRole("link", { name: "정합성 점검" })).toBeVisible();
+  });
+
+  test("권한 조회가 실패하면 운영 링크를 숨기고 앱 확장은 유지한다", async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.unroute(CAPABILITIES);
+    await page.goto("/ops/logs");
+    await expect(page.getByRole("button", { name: "세션 다시 확인" })).toBeVisible();
+    const menu = page.getByRole("navigation", { name: "주요 메뉴" });
+    await expect(menu.getByRole("link")).toHaveCount(19);
+    await expect(menu.locator('a[href^="/ops/logs"]')).toHaveCount(0);
+    await expect(menu.getByRole("link", { name: "정합성 점검" })).toBeVisible();
+  });
+
   test("desktop: 좌측 rail이 보이고 모바일 메뉴 버튼은 숨는다", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     await page.goto("/ops/logs");
-    const rail = page.locator('[data-slot="admin-shell-rail"]');
-    await expect(rail).toBeVisible();
+    const { rail } = await expectAdminShellNavigation(page, "desktop");
     await expect(
       rail.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link"),
-    ).toHaveCount(25);
-    await expect(page.locator('[data-slot="admin-shell-menu-button"]')).toBeHidden();
+    ).toHaveCount(26);
     const railBox = await rail.boundingBox();
     expect(railBox?.x).toBe(0);
   });
@@ -154,7 +195,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await page.goto("/ops/logs");
 
     // 닫힌 상태: rail도 메뉴 목록도 화면에 없다(상단을 메뉴가 차지하지 않는다).
-    await expect(page.locator('[data-slot="admin-shell-rail"]')).toBeHidden();
+    const { menuButton } = await expectAdminShellNavigation(page, "mobile");
     await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toHaveCount(0);
     const headerBox = await page
       .locator('[data-slot="admin-shell-header"]')
@@ -163,7 +204,6 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     expect(headerBox?.y).toBe(0);
     expect(mainBox?.y).toBeLessThanOrEqual((headerBox?.height ?? 0) + 1);
 
-    const menuButton = page.locator('[data-slot="admin-shell-menu-button"]');
     await expect(menuButton).toHaveAttribute("aria-label", "메뉴 열기");
     await menuButton.click();
 
@@ -179,11 +219,9 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
         ),
       ),
     );
-    await expect.poll(async () => (await drawer.boundingBox())?.x).toBe(0);
-    const drawerBox = await drawer.boundingBox();
-    expect(drawerBox?.width).toBeLessThanOrEqual(280);
+    await expectAdminDrawerLeft(drawer);
     const menu = drawer.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(25);
+    await expect(menu.getByRole("link")).toHaveCount(26);
     await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -193,7 +231,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
 
     // 닫기 버튼으로 닫힌다.
     await drawer.getByRole("button", { name: "메뉴 닫기" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expectAdminDrawerClosed(page.getByRole("dialog"), "absent");
 
     // 다시 열고 메뉴 항목으로 이동하면 닫힌 채 새 페이지가 뜬다.
     await menuButton.click();
@@ -203,7 +241,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "앱 확장 칸 - 정합성 점검",
     );
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expectAdminDrawerClosed(page.getByRole("dialog"), "absent");
   });
 
   // drawer 메뉴로 이동하면 포커스는 새 화면의 본문(#main-content)에 남아야 한다. 셸이 페이지마다
@@ -239,7 +277,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
         "앱 확장 칸 - 정합성 점검",
       );
       // drawer 닫힘 애니메이션과 그 뒤 포커스 복귀가 모두 끝난 다음에 본다.
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expectAdminDrawerClosed(page.getByRole("dialog"), "absent");
       await waitForAnimations(page);
 
       await expect

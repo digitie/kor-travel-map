@@ -84,7 +84,9 @@ it("실패함은 서버 커서와 상세·실행 링크를 쓰고 승인된 확�
     .toBe("/ops/failures?signature=v1%3A123456abcdef");
   expect(screen.getByRole("link", { name: "마지막 실패 실행" }).getAttribute("href")).toBe("/ops/dagster?run=run-a");
   expect(screen.queryByRole("button", { name: "음소거" })).toBeNull();
-  fireEvent.change(screen.getByLabelText("확인 메모(선택)"), { target: { value: "점검 완료" } });
+  const memo = screen.getByLabelText<HTMLInputElement>("확인 메모(선택)");
+  fireEvent.change(memo, { target: { value: "점검 완료" } });
+  await waitFor(() => expect(memo.value).toBe("점검 완료"));
   fireEvent.click(screen.getByRole("button", { name: "확인 처리" }));
   await waitFor(() => expect(commands).toHaveBeenCalledTimes(1));
   const [path, init] = commands.mock.calls[0];

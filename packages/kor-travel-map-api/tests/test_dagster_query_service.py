@@ -83,6 +83,7 @@ async def test_summary_service_parses_repository_and_run_payload(
                     "results": [
                         {
                             "runId": "run-1",
+                            "repositoryOrigin": _MAP_RUN_ORIGIN,
                             "jobName": "job",
                             "status": "SUCCESS",
                             "tags": [],
@@ -111,8 +112,12 @@ async def test_summary_service_parses_repository_and_run_payload(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("cursor", "has_more"),
+    [("cursor-1", True), ("cursor-0", False), (" x ", True), ("x" * 2048, True)]
+)
 async def test_run_detail_service_parses_event_page_and_forwards_cursor(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, cursor: str, has_more: bool,
 ) -> None:
     async def _post(**kwargs: object) -> dict[str, object]:
         assert kwargs["variables"] == {
@@ -130,11 +135,12 @@ async def test_run_detail_service_parses_event_page_and_forwards_cursor(
                     "tags": [],
                     "repositoryOrigin": _MAP_RUN_ORIGIN,
                     "eventConnection": {
-                        "cursor": "cursor-1",
-                        "hasMore": True,
+                        "cursor": cursor,
+                        "hasMore": has_more,
                         "events": [
                             {
                                 "__typename": "RunFailureEvent",
+                                "runId": "run-1",
                                 "message": "failed",
                                 "timestamp": "1710000030.0",
                                 "level": "ERROR",
@@ -163,15 +169,16 @@ async def test_run_detail_service_parses_event_page_and_forwards_cursor(
         )
 
     assert response.data.status == "ok"
-    assert response.data.event_cursor == "cursor-1"
-    assert response.data.event_has_more is True
+    assert response.data.event_cursor == cursor
+    assert response.data.event_has_more is has_more
     assert response.data.failure_reason == "RuntimeError: boom"
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cursor", [None, "", "   ", "previous", "x" * 2049, 1])
 async def test_run_detail_service_fails_closed_on_malformed_pagination(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, cursor: object,
 ) -> None:
     async def _post(**_kwargs: object) -> dict[str, object]:
         return {
@@ -183,7 +190,7 @@ async def test_run_detail_service_fails_closed_on_malformed_pagination(
                     "tags": [],
                     "repositoryOrigin": _MAP_RUN_ORIGIN,
                     "eventConnection": {
-                        "cursor": None,
+                        "cursor": cursor,
                         "hasMore": True,
                         "events": [],
                     },
@@ -198,9 +205,10 @@ async def test_run_detail_service_fails_closed_on_malformed_pagination(
             client=client,
             run_id="run-1",
             page_size=5,
-            after=None,
+            after="previous",
         )
 
+    assert "previous" not in str(response.data.errors)
     assert response.data.status == "error"
     assert response.data.run is None
     assert response.data.events == []

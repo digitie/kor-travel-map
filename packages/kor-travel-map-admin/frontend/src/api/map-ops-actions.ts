@@ -16,6 +16,7 @@ export async function readMapAccess(signal: AbortSignal) {
   if (!Array.isArray(data.capabilities) || !Array.isArray(data.actions)) return null;
   return {
     capabilities: new Set(data.capabilities),
+    topics: new Set(Array.isArray(data.topics) ? data.topics : []),
     actions: new Set(data.actions),
     revision: JSON.stringify([session, opsCapabilitiesKey(data)]),
   };

@@ -7,9 +7,10 @@ function loadBrowserTest() {
   const local = createRequire(__filename);
   const helper = "@kor-travel/ui/ops-browser-test";
   const source = pathToFileURL(local.resolve(helper)).href;
+  const shell = new URL("./admin-shell-browser-test.js", source).href;
   const hook = registerHooks({
     resolve(id, context, next) {
-      if (id === "@playwright/test" && context.parentURL === source) {
+      if (id === "@playwright/test" && (context.parentURL === source || context.parentURL === shell)) {
         return next(id, { ...context, parentURL: pathToFileURL(__filename).href });
       }
       return next(id, context);
@@ -22,4 +23,12 @@ function loadBrowserTest() {
   }
 }
 
-export const { expectCallTimeline, expectInboundCall } = loadBrowserTest();
+export const {
+  expectAdminDrawerClosed,
+  expectAdminDrawerLeft,
+  expectAdminShellHeader,
+  expectAdminShellNavigation,
+  expectAdminShellWidth,
+  expectCallTimeline,
+  expectInboundCall,
+} = loadBrowserTest();

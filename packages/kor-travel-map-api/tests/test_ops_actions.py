@@ -17,6 +17,7 @@ import httpx
 import pytest
 from _ops_fakes import FakeActionStore
 from fastapi.testclient import TestClient
+from kortravelcommon.ops.dagster_bridge import DeferBridgeRun
 from kortravelcommon.ops.models import OpsActionRequest, OpsActionTarget
 
 from kortravelmap.api.app import create_app
@@ -81,10 +82,18 @@ def test_role_problem() -> None:
         ("run.cancel", ("run", RUN_ID), {}, None),
         ("run.cancel", ("job", RUN_ID), {}, "TARGET_KIND_INVALID"),
         ("run.cancel", ("run", "not-a-uuid"), {}, "TARGET_INVALID"),
+        ("failure.mute", ("failure", "v1:x"), {}, None),
+        ("failure.mute", ("failure", "v1:x"), {"hours": True}, "PARAM_INVALID"),
+        ("failure.mute", ("failure", "v1:x"), {"hours": None}, "PARAM_INVALID"),
+        ("failure.mute", ("failure", "v1:x"), {"hours": 1}, None),
         ("failure.mute", ("failure", "v1:x"), {"hours": 168}, None),
         ("failure.mute", ("failure", "v1:x"), {"hours": 169}, "PARAM_INVALID"),
         ("failure.mute", ("failure", "v1:x"), {"hours": 0}, "PARAM_INVALID"),
         ("failure.mute", ("failure", "v1:x"), {"hours": "24"}, "PARAM_INVALID"),
+        ("failure.ack", ("failure_signature", "v1:x"), {}, "TARGET_KIND_INVALID"),
+        ("failure.ack", ("failure", "v1:x"), {}, None),
+        ("failure.ack", ("failure", "v1:x"), {"memo": None}, None),
+        ("failure.ack", ("failure", "v1:x"), {"memo": None, "extra": 0}, "PARAM_INVALID"),
         ("failure.ack", ("failure", "v1:x"), {"memo": "m" * 500}, None),
         ("failure.ack", ("failure", "v1:x"), {"memo": "m" * 501}, "PARAM_INVALID"),
         ("failure.unmute", ("failure", "v1:x"), {"extra": 1}, "PARAM_INVALID"),
@@ -96,7 +105,9 @@ def test_validate_request(
 ) -> None:
     req = OpsActionRequest(action=action, target=OpsActionTarget(kind=target[0], id=target[1]),
                         params=params)
+    original = req.model_dump()
     assert validate_request(ACTION_SPECS[action], req) == expected
+    assert req.model_dump() == original
 
 
 def _facts(
@@ -767,3 +778,140 @@ def test_common_reexecution_rechecks_repository_before_launch(
     assert (result.status_code, result.json()["code"]) == (404, "RUN_NOT_FOUND")
     assert dagster.calls == ["KtOpsRunForAction", "KtOpsRunsByTag", "None"]
     assert not dagster.launches
+
+
+@pytest.mark.parametrize("field", ["repositoryName", "repositoryLocationName", "missing", "runId"])
+async def test_foreign_runs_do_not_seed_observations_or_actions(field: str) -> None:
+    origin = {"repositoryName": REPOSITORY, "repositoryLocationName": LOCATION}
+    if field in origin:
+        origin[field] = "other"
+    run = {
+        "__typename": "Run",
+        "runId": "other" if field == "runId" else "r",
+        "repositoryOrigin": None if field == "missing" else origin,
+        "tags": [{"key": "secret", "value": "foreign"}],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        name = json.loads(request.content)["operationName"]
+        assert name != "KtOpsRunEvents"
+        return httpx.Response(200, json={"data": {
+            "runsOrError": {"__typename": "Runs", "results": [run]},
+            "runOrError": run,
+        }})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        graphql = MapDagsterGraphQL(http, "http://d/graphql", location=LOCATION,
+                                    repository=REPOSITORY)
+        await graphql.execute("KtOpsRunsUpdatedSince", {"filter": {}, "limit": 10})
+        if field != "runId":
+            assert await graphql.find_runs_by_tag("k", "v") == []
+        assert graphql.observation("r") is None
+        assert await graphql.run_for_action("r") is None
+        with pytest.raises(DeferBridgeRun, match="RUN_SCOPE_UNVERIFIED"):
+            await graphql.ensure_observation("r")
+        assert graphql.observation("r") is None
+
+
+async def test_bridge_rechecks_stored_runs_in_the_configured_repository() -> None:
+    from sqlalchemy.pool import NullPool
+
+    from kortravelmap.api.ops_bridge import MapOpsBridge
+
+    origin = {"repositoryName": REPOSITORY, "repositoryLocationName": LOCATION}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["operationName"] == "KtOpsBridgeRunScope"
+        assert body["variables"] == {"runId": RUN_ID}
+        return httpx.Response(200, json={"data": {"pipelineRunOrError": {
+            "__typename": "Run", "runId": RUN_ID, "jobName": "job", "repositoryOrigin": origin,
+        }}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        graphql = MapDagsterGraphQL(
+            http, "http://d/graphql", location=LOCATION, repository=REPOSITORY
+        )
+        bridge = MapOpsBridge(
+            engine=MagicMock(), leader_engine=MagicMock(pool=MagicMock(spec=NullPool)),
+            graphql=graphql, dispatcher=MagicMock(),
+        ).bridge
+        assert await bridge._owns_stored_run(RUN_ID, f"{LOCATION}:job")
+        origin["repositoryName"] = "other"
+        assert not await bridge._owns_stored_run(RUN_ID, f"{LOCATION}:job")
+
+
+@pytest.mark.parametrize(("requested", "event"), [
+    (RUN_ID, {"runId": "other"}), (RUN_ID, {}), (RUN_ID, None),
+    (None, {"runId": RUN_ID}), (" ", {"runId": " "}),
+])
+async def test_event_observation_rejects_unverified_run_before_caching(
+    requested: str | None, event: object,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": {"logsForRun": {
+            "__typename": "EventConnection", "events": [event], "hasMore": False, "cursor": "1",
+        }}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        graphql = MapDagsterGraphQL(
+            http, "http://d/graphql", location=LOCATION, repository=REPOSITORY
+        )
+        with pytest.raises(DeferBridgeRun, match="EVENT_RUN_MISMATCH"):
+            await graphql.execute("KtOpsRunEvents", {"runId": requested})
+        assert graphql.observation(RUN_ID) is None
+
+
+@pytest.mark.parametrize("page", [
+    {"__typename": "RunNotFoundError"},
+    {"events": None},
+    {"cursor": None},
+    {"hasMore": "false"},
+    {"hasMore": True, "cursor": "before"},
+])
+async def test_invalid_event_page_discards_cached_detail(page: dict[str, Any]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": {"logsForRun": {
+            "__typename": "EventConnection", "events": [], "cursor": "end", "hasMore": False,
+            **page,
+        }}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        graphql = MapDagsterGraphQL(http, "http://d/graphql", location=LOCATION,
+                                    repository=REPOSITORY)
+        graphql._slot(RUN_ID).complete = True
+        with pytest.raises(DeferBridgeRun):
+            await graphql.execute("KtOpsRunEvents", {"runId": RUN_ID, "afterCursor": "before"})
+        assert graphql.observation(RUN_ID) is None
+
+
+async def test_detail_limit_never_marks_partial_history_complete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("kortravelmap.api.ops_dagster._DETAIL_MAX_PAGES", 1)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        after = json.loads(request.content)["variables"]["afterCursor"]
+        if after is None:
+            page = {"events": [{"runId": RUN_ID}], "cursor": "next", "hasMore": True}
+        else:
+            assert after == "next"
+            page = {"events": [{"runId": RUN_ID}, {}], "cursor": "end", "hasMore": False}
+        return httpx.Response(200, json={"data": {"logsForRun": {
+            "__typename": "EventConnection", **page,
+        }}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        graphql = MapDagsterGraphQL(http, "http://d/graphql", location=LOCATION,
+                                    repository=REPOSITORY)
+        graphql._slot(RUN_ID).tags_known = True
+        with pytest.raises(DeferBridgeRun, match="EVENT_PAGE_LIMIT"):
+            await graphql.ensure_observation(RUN_ID)
+        observation = graphql.observation(RUN_ID)
+        assert observation is not None
+        assert not observation.complete
+        assert observation.cursor == "next"
+        # 이어 읽는 쪽도 한 행의 소속이 빠지면 이전 관찰까지 버린다.
+        with pytest.raises(DeferBridgeRun, match="EVENT_RUN_MISMATCH"):
+            await graphql.ensure_observation(RUN_ID)
+        assert graphql.observation(RUN_ID) is None

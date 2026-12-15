@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,14 +18,73 @@ function loginControlsDisabled(root: ParentNode): (boolean | undefined)[] {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("LoginForm", () => {
-  it("submit uses current form values instead of stale React state", async () => {
+  it("공통 로그인 화면은 Map 테마와 관리자 기본값을 유지한다", () => {
+    render(<LoginForm nextPath="/" />);
+    const main = screen.getByRole("main");
+    expect(main.matches("[data-kt-surface].map-common-surface")).toBe(true);
+    expect(main.contains(screen.getByTestId("map-common-login"))).toBe(true);
+    expect(screen.getByRole("heading", { name: "관리자 로그인" })).toBeTruthy();
+    expect(screen.getByText("kor-travel-map admin")).toBeTruthy();
+    expect(screen.getByText("kor-travel-map admin · 내부 전용 콘솔")).toBeTruthy();
+    expect(screen.getByDisplayValue("admin")).toBeTruthy();
+  });
+
+  it("로그인 실패 시 미확정 요청을 유지하고 성공 시에만 도메인 키를 지운다", async () => {
+    const key = "kor-travel-map:idempotency:admin.feature.patch:frozen-submission";
+    const other = "kor-travel-map:idempotency:other";
+    const original = window.location.href;
+    const historyLength = window.history.length;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ ok: true, next: "/#login-ok" }));
+    vi.stubGlobal("fetch", fetchMock);
+    sessionStorage.setItem(key, "pending");
+    sessionStorage.setItem(other, "preserved");
+    try {
+      render(<LoginForm nextPath="/" />);
+      const input = screen.getByLabelText("비밀번호") as HTMLInputElement;
+      const form = screen.getByRole("button", { name: "로그인" }).closest("form")!;
+      input.value = "synthetic-input";
+      fireEvent.submit(form);
+      await screen.findByText("아이디 또는 비밀번호가 올바르지 않습니다.");
+      expect(sessionStorage.getItem(key)).toBe("pending");
+      input.value = "retry-input";
+      fireEvent.submit(form);
+      await waitFor(() => expect(window.location.hash).toBe("#login-ok"));
+      // jsdom의 location.replace를 덮어쓰지 않고 실제 해시 이동과 방문 기록을 확인한다.
+      expect(window.history.length).toBe(historyLength);
+      expect(sessionStorage.getItem(key)).toBeNull();
+      expect(sessionStorage.getItem(other)).toBe("preserved");
+    } finally {
+      sessionStorage.removeItem(key);
+      sessionStorage.removeItem(other);
+      window.history.replaceState(null, "", original);
+    }
+  });
+
+  it.each([
+    [403, "허용되지 않은 요청입니다. 로그인 화면을 새로고침하세요."],
+    [429, "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."],
+    [503, "로그인 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."],
+  ] as const)("BFF 오류 %i는 공통 안내만 표시한다", async (status, message) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "private detail" }, { status })));
+    render(<LoginForm nextPath="/" />);
+    const input = screen.getByLabelText("비밀번호") as HTMLInputElement;
+    input.value = "synthetic-input";
+    fireEvent.submit(input.form!);
+    await screen.findByText(message);
+    expect(screen.queryByText(/private detail/)).toBeNull();
+  });
+
+  it("현재 입력값과 검증된 복귀 경로를 Map BFF에 제출한다", async () => {
     const fetchMock = vi.fn(async () => new Response("{}", { status: 401 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<LoginForm nextPath="/" />);
+    render(<LoginForm nextPath="//outside.invalid/admin" />);
 
     const passwordInput = screen.getByLabelText("비밀번호") as HTMLInputElement;
     passwordInput.value = "typed-secret";
@@ -34,7 +95,9 @@ describe("LoginForm", () => {
     fireEvent.submit(form as HTMLFormElement);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/auth/login");
+    expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({
       username: "admin",
       password: "typed-secret",

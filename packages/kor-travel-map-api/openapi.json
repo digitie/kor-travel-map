@@ -1647,6 +1647,17 @@
           "lon": {
             "title": "Lon",
             "type": "number"
+          },
+          "singleton": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminFeatureClusterMarker"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "필터 적용 후 정확히 한 건인 집계의 직접 선택용 마커."
           }
         },
         "required": [
@@ -1656,6 +1667,68 @@
           "lat"
         ],
         "title": "AdminFeatureCluster",
+        "type": "object"
+      },
+      "AdminFeatureClusterMarker": {
+        "additionalProperties": false,
+        "description": "단일 행정구역 마커. 선·면도 bbox 교차 대표점만 내리고 원본 도형은 싣지 않는다.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "feature_id": {
+            "title": "Feature Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "marker_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker Color"
+          },
+          "marker_icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker Icon"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature_id",
+          "kind",
+          "name",
+          "category",
+          "lon",
+          "lat"
+        ],
+        "title": "AdminFeatureClusterMarker",
         "type": "object"
       },
       "AdminFeatureCoordInput": {

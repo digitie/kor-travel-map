@@ -107,6 +107,7 @@ query KorTravelMapDagsterSummary(
     ... on Runs {
       results {
         runId
+        repositoryOrigin { repositoryLocationName repositoryName }
         jobName
         status
         startTime
@@ -124,6 +125,7 @@ query KorTravelMapDagsterSummary(
     ... on Runs {
       results {
         runId
+        repositoryOrigin { repositoryLocationName repositoryName }
         jobName
         status
         startTime
@@ -160,6 +162,7 @@ query KorTravelMapDagsterRunDetail(
         events {
           __typename
           ... on MessageEvent {
+            runId
             message
             timestamp
             level
@@ -366,7 +369,7 @@ async def get_summary(
         overrides=overrides,
     )
     recent_runs, run_counts, run_errors = dagster_graphql.merge_recent_active_runs(
-        data, recent_limit=page_size
+        data, recent_limit=page_size, dagster_urls=urls
     )
     errors = [*repository_errors, *run_errors]
     if not repository_errors and not _valid_summary_repository(
@@ -464,6 +467,7 @@ async def get_run_detail(
             dagster_urls=urls,
             checked_at=checked_at,
             expected_run_id=run_id,
+            after=after,
         ),
         started_at=started_at,
     )

@@ -10,7 +10,9 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
+from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
+from kortravelcommon.ops.dagster_events import EventCursorError, next_event_cursor
 from kortravelmap.core.dagster_asset_labels import DAGSTER_ASSET_KOREAN_LABELS
 from kortravelmap.core.feature_operation import EXECUTION_SCOPES_TAG
 
@@ -621,6 +623,7 @@ ACTIVE_RUN_LIMIT = 1000
 def parse_runs(
     raw_runs: JsonDict,
     *,
+    dagster_urls: DagsterUrls,
     limit: int = ACTIVE_RUN_LIMIT,
 ) -> tuple[list[DagsterRunSummary], dict[str, int], list[str]]:
     """불완전·손상된 조회를 빈 정상 결과로 바꾸지 않는다."""
@@ -641,22 +644,34 @@ def parse_runs(
             or status not in _RUN_STATUSES
         ):
             return [], {}, ["Dagster run identity/status가 올바르지 않습니다."]
+        if not matches_run(
+            raw,
+            location=dagster_urls.repository_location_name,
+            repository=dagster_urls.repository_name,
+        ):
+            continue
         runs.append(_parse_run_summary(raw))
-    return runs, dict(Counter(run.status for run in runs)), []
+    # 저장소 선필터와 실제 소속이 다르면 일부 결과임을 알리고 동기화 사전 검사는 중단한다.
+    errors = [] if len(runs) == len(results) else ["Dagster run 저장소가 일치하지 않습니다."]
+    return runs, dict(Counter(run.status for run in runs)), errors
 
 
 def merge_recent_active_runs(
     data: JsonDict,
     *,
     recent_limit: int,
+    dagster_urls: DagsterUrls,
 ) -> tuple[list[DagsterRunSummary], dict[str, int], list[str]]:
     """최근 페이지 밖 활성 run을 별도 조회해 합치고 run id로 중복을 제거한다."""
-    recent, _, errors = parse_runs(as_dict(data.get("runsOrError")), limit=recent_limit)
-    active, _, active_errors = parse_runs(as_dict(data.get("activeRunsOrError")))
+    recent, _, errors = parse_runs(
+        as_dict(data.get("runsOrError")), limit=recent_limit, dagster_urls=dagster_urls
+    )
+    raw_active = as_dict(data.get("activeRunsOrError"))
+    active, _, active_errors = parse_runs(raw_active, dagster_urls=dagster_urls)
     errors.extend(active_errors)
     if any(run.status not in ACTIVE_RUN_STATUSES for run in active):
         errors.append("활성 run 조회에 종료된 실행이 포함됐습니다.")
-    if len(active) >= ACTIVE_RUN_LIMIT:
+    if len(_list(raw_active.get("results"))) >= ACTIVE_RUN_LIMIT:
         errors.append("활성 run 조회 상한에 도달했습니다. 전체 목록을 확인할 수 없습니다.")
     merged = {run.run_id: run for run in active}
     merged.update({run.run_id: run for run in recent})
@@ -769,6 +784,7 @@ def parse_run_detail(
     dagster_urls: DagsterUrls,
     checked_at: datetime,
     expected_run_id: str,
+    after: str | None,
 ) -> DagsterRunDetailData:
     typename = _string(raw_run.get("__typename"))
     if typename == "Run":
@@ -794,7 +810,12 @@ def parse_run_detail(
         # ``.dagster/repository``가 오지 않는다(``REPOSITORY_RUN_TAG_KEY`` 참고).
         # origin이 없으면 소속을 증명할 수 없으므로 역시 없는 것으로 답한다.
         run_origin = run_repository_origin(raw_run)
-        if run_origin != dagster_urls.repository_selector():
+        if not matches_run(
+            raw_run,
+            location=dagster_urls.repository_location_name,
+            repository=dagster_urls.repository_name,
+            expected_run_id=expected_run_id,
+        ):
             observed = (
                 "origin 없음"
                 if run_origin is None
@@ -847,20 +868,24 @@ def parse_run_detail(
                 checked_at=checked_at,
                 message="Dagster Run events가 배열이 아닙니다.",
             )
-        if raw_has_more and (
-            not raw_cursor or len(raw_cursor) > _MAX_EVENT_CURSOR_LENGTH
-        ):
+        try:
+            next_event_cursor(after=after, has_more=raw_has_more, cursor=raw_cursor)
+            if raw_cursor is not None and len(raw_cursor) > _MAX_EVENT_CURSOR_LENGTH:
+                raise EventCursorError
+        except EventCursorError:
             return _run_detail_error(
                 dagster_urls=dagster_urls,
                 checked_at=checked_at,
-                message=(
-                    "뒤 event page가 있지만 재사용 가능한 event cursor가 없습니다."
-                ),
+                message="Dagster Run event cursor를 사용할 수 없습니다.",
             )
 
-        events = [
-            _parse_run_event(raw_event) for raw_event in raw_events
-        ]
+        if not matches_run_events(raw_events, expected_run_id):
+            return _run_detail_error(
+                dagster_urls=dagster_urls,
+                checked_at=checked_at,
+                message="Dagster Run 이벤트의 실행을 확인할 수 없습니다.",
+            )
+        events = [_parse_run_event(raw_event) for raw_event in raw_events]
         failure_events = _run_failures(events)
         return DagsterRunDetailData(
             status="ok",
@@ -871,6 +896,7 @@ def parse_run_detail(
             events=events,
             failure_reason=(failure_events[-1].message if failure_events else None),
             failure_events=failure_events,
+            # 마지막 쪽에도 Dagster가 반환한 원시 위치를 보존한다.
             event_cursor=raw_cursor,
             event_has_more=raw_has_more,
         )

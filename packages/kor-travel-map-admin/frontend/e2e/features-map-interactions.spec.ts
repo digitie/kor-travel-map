@@ -63,6 +63,7 @@ function makeAdminFeaturesInBoundsResponse(
   items: AdminFeatureMapItem[],
   clustered = false,
 ): AdminFeaturesInBoundsResponse {
+  const single = items.length === 1 ? items[0] : undefined;
   return {
     data: {
       clusters:
@@ -71,6 +72,18 @@ function makeAdminFeaturesInBoundsResponse(
               {
                 cluster_key: "1100000000",
                 feature_count: items.length,
+                singleton: single
+                  ? {
+                      feature_id: single.feature_id,
+                      name: single.name,
+                      kind: single.kind,
+                      category: single.category,
+                      marker_icon: single.marker_icon,
+                      marker_color: single.marker_color,
+                      lon: single.lon ?? 126.978,
+                      lat: single.lat ?? 37.5665,
+                    }
+                  : null,
                 lat: items[0]?.lat ?? 37.5665,
                 lon: items[0]?.lon ?? 126.978,
               },
@@ -836,16 +849,63 @@ test.describe("/features map interactions", () => {
     });
 
     await page.goto("/features");
+    // 12 → 15에서 서버 클러스터가 개별 마커로 교체된다.
+    await setMapZoom(page, 12, [126.978, 37.5665]);
     await expect.poll(() => requests.cluster).toBeGreaterThanOrEqual(1);
     const cluster = page.getByRole("button", { name: /feature 클러스터 4건/ });
     await expect(cluster).toBeVisible();
+    await expect(cluster).toHaveText("4건");
+    await expect(cluster).toHaveCSS("width", "44px");
+    await expect(cluster).toHaveCSS("height", "44px");
 
     await tabFromMapCanvas(page);
     await expect(cluster).toBeFocused();
     const zoomBefore = await mapZoom(page);
     expect(Number.isFinite(zoomBefore)).toBe(true);
     await page.keyboard.press("Enter");
-    await expect.poll(() => mapZoom(page)).toBeGreaterThan(zoomBefore + 1);
+    await expect.poll(() => mapZoom(page)).toBeCloseTo(zoomBefore + 3, 1);
+    await expect.poll(() => requests.list).toBeGreaterThanOrEqual(1);
+    await expect(page.getByRole("button", { name: `${MOCK_NAME} 1 (place)` })).toBeVisible();
+    await expect(cluster).toHaveCount(0);
+    await expect(page.locator("canvas.maplibregl-canvas")).toBeFocused();
+  });
+
+  test("행정구역 단건 — 확대 없이 마커로 상세를 열고 포커스를 복원한다", async ({
+    page,
+  }) => {
+    const requests = await mockFeatureRoutes(page);
+    await page.goto("/features");
+    await page.getByTestId("kind-filter").getByRole("button", {
+      name: "place",
+      exact: true,
+    }).click();
+    const cluster = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith("/v1/admin/features/in-bounds") &&
+        url.searchParams.get("zoom") === "12" &&
+        url.searchParams.getAll("kind").includes("place");
+    });
+    await setMapZoom(page, 12, [126.978, 37.5665]);
+    await cluster;
+    await expect(page.getByText("1개 지역 · 1건 집계", { exact: true })).toBeVisible();
+    const marker = page.getByRole("button", { name: `${MOCK_NAME} (place)` });
+    await expect(marker).toBeVisible();
+    await tabFromMapCanvas(page);
+    await expect(marker).toBeFocused();
+    const detail = page.waitForRequest((request) =>
+      decodeURIComponent(new URL(request.url()).pathname).endsWith(
+        `/v1/admin/features/${FEATURE_ID}`,
+      ),
+    );
+    await page.keyboard.press("Enter");
+    await detail;
+    const panel = page.getByTestId("feature-detail-panel");
+    await expect(panel.getByText(FEATURE_ID)).toBeVisible();
+    expect(await mapZoom(page)).toBeCloseTo(12, 1);
+    expect(requests.list).toBe(0);
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(marker).toBeFocused();
   });
 
   test("키보드 — Tab으로 마커에 포커스하고 Enter로 선택한다", async ({
@@ -859,6 +919,8 @@ test.describe("/features map interactions", () => {
     await expect.poll(() => requests.list).toBeGreaterThanOrEqual(1);
     const marker = page.getByRole("button", { name: `${MOCK_NAME} (place)` });
     await expect(marker).toBeVisible();
+    await expect(marker).toHaveCSS("width", "33px");
+    await expect(marker).toHaveCSS("font-size", "19.5px");
 
     await tabFromMapCanvas(page);
     await expect(marker).toBeFocused();
@@ -1048,6 +1110,7 @@ test.describe("/features map interactions", () => {
     await expect(page.getByText("경 1,650")).toBeVisible();
     await expect(page.getByText("고 2,050")).toBeVisible();
     const priceMarker = page.getByRole("button", { name: /서울주유소 유가/ });
+    await expect(priceMarker).toHaveCSS("width", "36px");
     await expect(priceMarker).toContainText("휘 1,820 · 과거 6/26");
     await expect(priceMarker).toContainText("경 1,650");
     await expect(priceMarker).not.toContainText("경 1,650 · 과거");

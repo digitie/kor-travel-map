@@ -15,9 +15,8 @@ Dagster GraphQL 경로는 이 모듈 하나다.
   :meth:`MapDagsterGraphQL.run_for_action`이
   ``None``(run_not_found)으로 거절한다.
 - **관찰 캐시**: 확장 응답에서 run별 tag·실패 이벤트를 run_id 키의 유계 dict에 둔다. 브리지가 run
-  종료 콜백에서 읽는다. 재시작·leader 이전으로 캐시가 비었으면 콜백은 transaction 안에서 네트워크를
-  쓰지 않고 상세를 **요청**만 한다 — 다음 주기 첫 조회(transaction 전)가 로그를 처음부터 쪽마다
-  다시 읽는다(:meth:`MapDagsterGraphQL.ensure_observation`, 최대 3회 뒤엔 빈 구성 요소로 기록).
+  종료를 기록하기 전에 마지막 위치와 대조한다. 재시작·leader 이전으로 이력이 끊긴 실패 실행은
+  transaction 밖에서 처음부터 읽고 검증할 수 없으면 해당 실행만 다음 주기로 미룬다.
 - **``launchIdempotentRun`` 호환**: common ``execute_run_action``(원본 run당 재실행 1회 고정 키)과
   ``job.launch``(파생 제출 키)는 kor-travel-common 확장 webserver의 ``launchIdempotentRun``을 쓴다.
   공유 Dagster webserver가 그 확장 없이 떠 있으면(필드 없음 검증 오류) 같은 요청 식별자를 run tag
@@ -36,14 +35,16 @@ from typing import Any, Final
 
 import httpx
 from kortravelcommon.dagster_ops import GraphQL
+from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
-from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+from kortravelcommon.ops.dagster_bridge import OPERATIONS as COMMON_OPERATIONS
+from kortravelcommon.ops.dagster_bridge import DagsterUnavailable, DeferBridgeRun
+from kortravelcommon.ops.dagster_events import EventCursorError, next_event_cursor
 
 from kortravelmap.api.dagster_graphql import REPOSITORY_RUN_TAG_KEY, tick_window_variables
 
 __all__ = [
     "IDEMPOTENT_REQUEST_TAG",
-    "DETAIL_ATTEMPTS",
     "MAP_OPERATIONS",
     "RUN_FILTER_OPERATIONS",
     "FailureObservation",
@@ -64,13 +65,10 @@ IDEMPOTENT_REQUEST_TAG: Final[str] = "kortravel/idempotent-request"
 _MAX_RESPONSE_BYTES: Final[int] = 4 * 1024 * 1024
 _TOTAL_TIMEOUT_SECONDS: Final[float] = 10.0
 _CACHE_SIZE: Final[int] = 4096
-#: 실패 run 상세(처음부터 읽기)의 쪽 크기·상한(500 × 200 = 이벤트 10만). common 브리지 page_limit와
+#: 실패 run 상세의 쪽 크기·주기별 상한(500 × 200 = 이벤트 10만). common 브리지 page_limit와
 #: 같은 500 — 실패 이벤트의 원인 사슬(stack 포함)이 실려도 응답 상한 4 MiB 안에 들게.
 _DETAIL_PAGE_LIMIT: Final[int] = 500
 _DETAIL_MAX_PAGES: Final[int] = 200
-_PREFETCH_PER_CYCLE: Final[int] = 5
-#: 실패 상세를 기다리며 브리지 주기를 되돌리는 최대 횟수(넘으면 빈 구성 요소로 기록).
-DETAIL_ATTEMPTS: Final[int] = 3
 #: Dagster wrapper를 벗기는 깊이(common ``signature.MAX_CAUSE_DEPTH``와 같다).
 _CAUSE_DEPTH: Final[int] = 8
 #: stack을 함께 읽는 원인 깊이(앱 frame은 대개 첫 두세 단계 안에 있다 — 응답 크기 상한).
@@ -90,6 +88,7 @@ _ERROR_TREE: Final[str] = _error_tree()
 #: 브리지·동작이 보내는 문서 전부(이름 = operation 이름). ``test_ops_dagster_graphql_schema``가
 #: 설치된 dagster-graphql 스키마로 모두 검증한다.
 MAP_OPERATIONS: Final[Mapping[str, str]] = {
+    "KtOpsBridgeRunScope": COMMON_OPERATIONS["KtOpsBridgeRunScope"],
     # common 브리지 operation의 확장 — common이 읽는 field는 그대로, tags만 더한다.
     "KtOpsRunsUpdatedSince": """
 query KtOpsRunsUpdatedSince($filter: RunsFilter!, $cursor: String, $limit: Int!) {
@@ -315,6 +314,7 @@ class RunObservation:
     from_start: bool = False
     #: 처음부터 끝까지(``hasMore`` 거짓) 다 읽었는가 — 거짓이면 종료 콜백이 다시 읽는다.
     complete: bool = False
+    cursor: str | None = None
 
     @property
     def failure(self) -> FailureObservation | None:
@@ -400,10 +400,6 @@ class MapDagsterGraphQL:
         self._cache: OrderedDict[str, RunObservation] = OrderedDict()
         self._cache_size = cache_size
         self._idempotent_supported: bool | None = None
-        self._detail_attempts: dict[str, int] = {}
-        self._detail_wanted: set[str] = set()
-        self._tag_attempts: dict[str, int] = {}
-        self._tags_wanted: set[str] = set()
 
     # 전송 ------------------------------------------------------------------
     async def _post(
@@ -450,10 +446,6 @@ class MapDagsterGraphQL:
         if not isinstance(data, dict) or payload.get("errors"):
             raise DagsterUnavailable("GRAPHQL_ERROR")
         self._observe(operation, variables, data)
-        if operation == "KtOpsRunsUpdatedSince":
-            # 브리지 주기의 첫 조회 — fenced transaction을 열기 **전**이다. 종료 콜백이 요청한
-            # 실패 상세를 여기서 읽는다(콜백은 transaction 안에서 네트워크를 쓰지 않는다).
-            await self._prefetch_wanted_details()
         return data
 
     def _inject_run_scope(
@@ -536,11 +528,8 @@ class MapDagsterGraphQL:
             raise DagsterUnavailable(str(result.get("__typename") or "NO_RESULT"))
         runs: list[dict[str, Any]] = []
         for item in result.get("results") or []:
-            origin = item.get("repositoryOrigin") or {} if isinstance(item, dict) else {}
-            if (
-                isinstance(item, dict)
-                and origin.get("repositoryLocationName") == self.location
-                and origin.get("repositoryName") == self.repository
+            if isinstance(item, dict) and matches_run(
+                item, location=self.location, repository=self.repository
             ):
                 runs.append(item)
         return runs
@@ -597,11 +586,8 @@ class MapDagsterGraphQL:
             if run.get("__typename") == "RunNotFoundError":
                 return None
             raise DagsterUnavailable(str(run.get("__typename") or "NO_RESULT"))
-        origin = run.get("repositoryOrigin") or {}
-        if (
-            run.get("runId") != run_id
-            or origin.get("repositoryLocationName") != self.location
-            or origin.get("repositoryName") != self.repository
+        if not matches_run(
+            run, location=self.location, repository=self.repository, expected_run_id=run_id
         ):
             return None
         return run
@@ -621,105 +607,116 @@ class MapDagsterGraphQL:
     def _observe(self, operation: str, variables: Mapping[str, Any], data: dict[str, Any]) -> None:
         if operation == "KtOpsRunsUpdatedSince":
             result = data.get("runsOrError") or {}
+            if not isinstance(result, dict) or result.get("__typename") != "Runs":
+                return
             for item in result.get("results") or []:
-                if isinstance(item, dict) and item.get("runId"):
-                    slot = self._slot(str(item["runId"]))
-                    slot.tags = _tags(item.get("tags"))
-                    slot.tags_known = True
+                if not isinstance(item, dict) or not isinstance(item.get("runId"), str):
+                    continue
+                if not matches_run(item, location=self.location, repository=self.repository):
+                    self._cache.pop(item["runId"], None)
+                    continue
+                slot = self._slot(item["runId"])
+                slot.tags = _tags(item.get("tags"))
+                slot.tags_known = isinstance(item.get("tags"), list)
+            return
+        run_id = variables.get("runId")
+        if not isinstance(run_id, str) or not run_id.strip():
+            if operation == "KtOpsRunEvents":
+                raise DeferBridgeRun("EVENT_RUN_MISMATCH")
+            return
+        if operation == "KtOpsBridgeRunScope":
+            if matches_run(
+                data.get("pipelineRunOrError"), location=self.location,
+                repository=self.repository, expected_run_id=run_id,
+            ):
+                self._slot(run_id)
+            else:
+                self._cache.pop(run_id, None)
         elif operation == "KtOpsRunEvents":
-            conn = data.get("logsForRun") or {}
-            run_id = variables.get("runId")
-            if conn.get("__typename") == "EventConnection" and isinstance(run_id, str):
-                fresh = run_id not in self._cache or not self._cache[run_id].from_start
-                observation = self._slot(run_id)
-                if fresh and variables.get("afterCursor") is None:
-                    observation.from_start = True
-                _observe_events(observation, conn.get("events"))
-                if observation.from_start and not conn.get("hasMore"):
-                    observation.complete = True
+            try:
+                self._observe_page(run_id, variables.get("afterCursor"), data.get("logsForRun"))
+            except DeferBridgeRun:
+                self._cache.pop(run_id, None)
+                raise
+
+    def _observe_page(self, run_id: str, after: str | None, conn: object) -> None:
+        """페이지 전체의 소속과 진행을 검증한 뒤에만 관찰을 갱신한다."""
+        if isinstance(conn, dict) and conn.get("__typename") == "PythonError":
+            # 실제 Dagster 장애는 전체 브리지의 기존 backoff·상태 보고 경로를 유지한다.
+            raise DagsterUnavailable("PythonError")
+        if not isinstance(conn, dict) or conn.get("__typename") != "EventConnection":
+            raise DeferBridgeRun("EVENT_CONNECTION_UNVERIFIED")
+        events = conn.get("events")
+        if not matches_run_events(events, run_id):
+            raise DeferBridgeRun("EVENT_RUN_MISMATCH")
+        cursor = conn.get("cursor")
+        if not isinstance(cursor, str) or not cursor.strip():
+            raise DeferBridgeRun("EVENT_CURSOR_INVALID")
+        try:
+            more = next_event_cursor(after=after, has_more=conn.get("hasMore"), cursor=cursor)
+        except EventCursorError as exc:
+            raise DeferBridgeRun("EVENT_CURSOR_INVALID") from exc
+
+        # 소속을 확인한 실행만 캐시한다. 처음부터 읽은 이력이 없으면 종료 준비 때 복원한다.
+        observation = self._cache.get(run_id)
+        if observation is None:
+            return
+        # 주기마다 원장의 꼬리를 겹쳐 읽어도 처음부터 검증한 연속 구간은 잃지 않는다.
+        # 다른 위치의 쪽도 위에서 검증하지만 그 내용을 중간에 이어 붙이지는 않는다.
+        if observation.from_start and not observation.complete and after != observation.cursor:
+            return
+        if after is None or after != observation.cursor:
+            observation = RunObservation(
+                run_id=run_id, tags=observation.tags, tags_known=observation.tags_known,
+                from_start=after is None,
+            )
+            self._cache[run_id] = observation
+        _observe_events(observation, events)
+        observation.cursor = cursor
+        observation.complete = observation.from_start and more is None
 
     def observation(self, run_id: str) -> RunObservation | None:
         return self._cache.get(run_id)
 
     async def ensure_observation(self, run_id: str) -> RunObservation:
-        """캐시가 run의 tag·실패 이벤트를 처음부터 끝까지 갖지 못했으면 다시 읽는다.
-
-        로그는 ``KtOpsRunEvents``로 처음(``afterCursor`` 없음)부터 ``hasMore``가 거짓이 될 때까지
-        쪽마다 읽는다(실패·상한 초과 표지는 긴 run의 **끝**에 있다). 쪽 상한
-        (:data:`_DETAIL_MAX_PAGES`)에 닿거나 run이 사라졌으면 가진 것으로 끝낸다.
-        """
-        cached = self._cache.get(run_id)
-        if cached is not None and cached.complete and cached.tags_known:
-            return cached
+        """한 주기에 정해진 쪽만 읽고, 다음 주기에는 검증된 마지막 위치에서 계속한다."""
         observation = await self.ensure_tags(run_id)
         if observation.complete:
             return observation
-        observation.from_start = False
-        observation.complete = False
-        cursor: str | None = None
+        cursor = observation.cursor if observation.from_start else None
         for _ in range(_DETAIL_MAX_PAGES):
-            page = await self.execute(
+            await self.execute(
                 "KtOpsRunEvents",
                 {"runId": run_id, "afterCursor": cursor, "limit": _DETAIL_PAGE_LIMIT},
             )
-            conn = page.get("logsForRun") or {}
-            if conn.get("__typename") != "EventConnection" or not conn.get("hasMore"):
-                break
-            cursor = conn.get("cursor") or cursor
-        observation.complete = True
-        return observation
+            current = self._cache.get(run_id)
+            if current is None or not current.from_start or not current.tags_known:
+                raise DeferBridgeRun("EVENT_HISTORY_UNVERIFIED")
+            if current.complete:
+                return current
+            cursor = current.cursor
+        raise DeferBridgeRun("EVENT_PAGE_LIMIT")
 
     async def ensure_tags(self, run_id: str) -> RunObservation:
         """run tag만(trigger 유도). 이미 읽었으면 그대로."""
-        observation = self._slot(run_id)
-        if observation.tags_known:
+        observation = self._cache.get(run_id)
+        if observation is not None and observation.tags_known:
             return observation
         data = await self.execute("KtOpsRunTags", {"runId": run_id})
-        run = data.get("runOrError") or {}
-        if run.get("__typename") == "Run":
-            observation.tags = _tags(run.get("tags"))
-        observation.tags_known = True  # 사라진 run도 "읽음"(빈 tag)으로 둔다
+        run = data.get("runOrError")
+        if (
+            not isinstance(run, dict) or run.get("__typename") != "Run"
+            or not matches_run(
+                run, location=self.location, repository=self.repository, expected_run_id=run_id
+            )
+            or not isinstance(run.get("tags"), list)
+        ):
+            self._cache.pop(run_id, None)
+            raise DeferBridgeRun("RUN_SCOPE_UNVERIFIED")
+        observation = self._slot(run_id)
+        observation.tags = _tags(run["tags"])
+        observation.tags_known = True
         return observation
-
-    # 종료 콜백 → 다음 주기 prefetch ------------------------------------------
-    def request_detail(self, run_id: str) -> bool:
-        """콜백이 상세 없는 실패 run을 만났다. 다음 주기에 다시 시도할 것이면 True.
-
-        :data:`DETAIL_ATTEMPTS`번 실패하면 False — 콜백은 가진 것(빈 구성 요소)으로 기록한다.
-        한 run이 브리지를 영영 붙잡지 않는다.
-        """
-        attempts = self._detail_attempts.get(run_id, 0)
-        if attempts >= DETAIL_ATTEMPTS:
-            return False
-        self._detail_attempts[run_id] = attempts + 1
-        self._detail_wanted.add(run_id)
-        while len(self._detail_attempts) > self._cache_size:
-            self._detail_attempts.pop(next(iter(self._detail_attempts)))
-        return True
-
-    def request_tags(self, run_id: str) -> bool:
-        """tag를 모르는 성공 run(재시작 직후 다음 주기에 끝난 run). 한 번만 기다린다."""
-        if self._tag_attempts.get(run_id, 0) >= 1:
-            return False
-        self._tag_attempts[run_id] = 1
-        self._tags_wanted.add(run_id)
-        while len(self._tag_attempts) > self._cache_size:
-            self._tag_attempts.pop(next(iter(self._tag_attempts)))
-        return True
-
-    async def _prefetch_wanted_details(self) -> None:
-        for run_id in list(self._detail_wanted)[:_PREFETCH_PER_CYCLE]:
-            self._detail_wanted.discard(run_id)
-            try:
-                await self.ensure_observation(run_id)
-            except DagsterUnavailable as exc:
-                logger.warning("실패 run 상세 읽기 실패 run_id=%s code=%s", run_id, exc)
-        for run_id in list(self._tags_wanted)[:_PREFETCH_PER_CYCLE]:
-            self._tags_wanted.discard(run_id)
-            try:
-                await self.ensure_tags(run_id)
-            except DagsterUnavailable as exc:
-                logger.warning("run tag 읽기 실패 run_id=%s code=%s", run_id, exc)
 
 
 def _field_missing(errors: object, name: str) -> bool:

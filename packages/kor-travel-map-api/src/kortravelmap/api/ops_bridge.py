@@ -25,7 +25,7 @@ import logging
 import os
 import socket
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
@@ -36,6 +36,7 @@ from kortravelcommon.ops.events import LedgerConfig, emit_events
 from kortravelcommon.ops.models import to_kst_iso
 from sqlalchemy import text
 
+from kortravelmap.api.ops_dagster import RunObservation
 from kortravelmap.api.ops_failures import (
     AlertDispatcher,
     DeliveryKey,
@@ -54,7 +55,6 @@ __all__ = [
     "MAP_LEDGER",
     "BridgeRuntime",
     "CatalogSnapshot",
-    "DetailPending",
     "MapOpsBridge",
     "leader_engine_for",
     "parse_catalog",
@@ -70,10 +70,6 @@ MAP_LEDGER: Final[LedgerConfig] = LedgerConfig(
     runtime_roles=("ktm_feature_runtime",),
     maintenance_roles=("ktm_feature_service",),
 )
-
-class DetailPending(Exception):
-    """실패 run의 상세를 다음 주기 prefetch로 기다린다(이 주기의 쓰기는 rollback됐다)."""
-
 
 _TERMINAL_FAILURE: Final[frozenset[str]] = frozenset({"FAILURE", "CANCELED"})
 
@@ -235,6 +231,8 @@ class MapOpsBridge:
             cfg=MAP_LEDGER,
             graphql=graphql,
             code_locations=(self.location,),
+            repositories={self.location: graphql.repository},
+            prepare_finished=self._prepare_finished,
             on_run_finished=self._on_run_finished,
             hub=hub,
             leader_id=leader_id or f"map-api-{socket.gethostname()}-{os.getpid()}",
@@ -248,30 +246,29 @@ class MapOpsBridge:
         self._state_epoch: int | None = None
         self._next_periodic = 0.0
 
-    # 콜백(fenced transaction 안) --------------------------------------------
-    async def _on_run_finished(self, db: AsyncConnection, run: BridgeRun) -> None:
-        """fenced transaction 안 — 네트워크를 쓰지 않는다(ROW 잠금을 쥔 채 GraphQL을 기다리지 않게).
+    async def _prepare_finished(self, run: BridgeRun, cursor: str | None) -> dict[str, Any] | None:
+        """원장 잠금 전에 필요한 상세를 확정한다. 불완전한 실행만 다음 주기로 미룬다."""
+        try:
+            if run.status in _TERMINAL_FAILURE:
+                observation = await self.graphql.ensure_observation(run.run_id)
+                if not observation.complete or observation.cursor != cursor:
+                    # 다음 주기의 일부 쪽만 붙여 서로 다른 이력을 완성하지 않는다.
+                    observation.from_start = False
+                    observation.complete = False
+                    return None
+            else:
+                observation = await self.graphql.ensure_tags(run.run_id)
+        except DagsterUnavailable:
+            logger.warning("종료 상세 조회 실패로 실행 기록을 보류한다")
+            return None
+        # 이후 실행의 조회가 캐시를 갱신하거나 밀어내도 검증한 관찰만 기록한다.
+        return {"observation": replace(observation, tags=dict(observation.tags))}
 
-        실패 run의 상세가 캐시에 처음부터 끝까지 없으면(재시작·leader 이전) 상세를 요청하고
-        :class:`DetailPending`으로 이 주기를 되돌린다. 다음 주기 첫 조회(transaction 전)가 로그를
-        읽는다. 같은 run은 ``DETAIL_ATTEMPTS``번까지만 기다리고, 그 뒤에는 가진 것(빈 구성 요소,
-        ``failure_reason`` = tag 또는 ``UNKNOWN``)으로 기록한다.
-        """
-        observation = self.graphql.observation(run.run_id)
-        needs_failure = run.status in _TERMINAL_FAILURE
-        if (
-            needs_failure
-            and (observation is None or not observation.complete or not observation.tags_known)
-            and self.graphql.request_detail(run.run_id)
-        ):
-            raise DetailPending(run.run_id)
-        if (
-            not needs_failure
-            and (observation is None or not observation.tags_known)
-            and self.graphql.request_tags(run.run_id)
-        ):
-            # 성공 run도 trigger(tag)를 모르면 한 번만 기다린다(그 뒤엔 manual로 기록).
-            raise DetailPending(run.run_id)
+    async def _on_run_finished(self, db: AsyncConnection, run: BridgeRun) -> None:
+        """같은 fenced transaction 안에서는 준비한 관찰만 쓰고 네트워크를 호출하지 않는다."""
+        observation = (run.terminal_payload or {}).get("observation")
+        if not isinstance(observation, RunObservation) or observation.run_id != run.run_id:
+            raise RuntimeError("준비된 실행 관찰이 없습니다.")
         outcome = await record_run_finished(
             db, run, observation, alerts_enabled=self.dispatcher.alerter.enabled
         )
@@ -394,9 +391,6 @@ class MapOpsBridge:
                 if stats is not None:
                     interval = self.active_interval if stats.open_runs else self.idle_interval
                 backoff = 1.0
-            except DetailPending as pending:
-                logger.info("실패 run 상세를 기다린다 run_id=%s — 주기를 되돌렸다", pending)
-                interval = self.active_interval
             except Fenced:
                 # 60초 작업의 fencing 실패도 여기 온다 — 브리지 본 주기와 같이 내려놓는다.
                 await self.bridge.step_down()

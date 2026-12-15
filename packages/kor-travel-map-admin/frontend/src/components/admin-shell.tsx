@@ -13,7 +13,6 @@ import {
   LayersIcon,
   LinkIcon,
   ListChecksIcon,
-  LogOutIcon,
   MapIcon,
   MapPinnedIcon,
   RadarIcon,
@@ -26,13 +25,16 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {
+  AdminBrandLink,
+  AdminLogoutButton,
   AdminPageTitle,
   AdminShell as CommonAdminShell,
 } from "@kor-travel/ui/admin-shell";
 import { AppMenu, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useRef, useState, type ReactNode } from "react";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 
+import { MapMenuSession, useMenuCapabilities } from "@/components/map-menu-session";
 import { HelpTip } from "@/components/help-tip";
 import {
   beginAdminLogout,
@@ -40,7 +42,7 @@ import {
   publishAdminLogout,
 } from "@/lib/admin-auth-events";
 import {
-  ADMIN_NAV_GROUPS,
+  visibleAdminNavGroups,
   activeAdminNavItem,
   type AdminNavHref,
 } from "@/lib/admin-nav";
@@ -80,25 +82,20 @@ function MapMenuLink(props: AppMenuLinkProps) {
   return <Link {...props} />;
 }
 
-const COMMON_MENU_GROUPS = ADMIN_NAV_GROUPS.map((group) => ({
-  id: group.group ?? "root",
-  label: group.group ?? undefined,
-  items: group.items.map(({ href, label }) => {
-    const Icon = NAV_ICONS[href];
-    return {
-      id: href,
-      href,
-      label,
-      icon: <Icon aria-hidden="true" className="size-4" />,
-    };
-  }),
-}));
-
 function MapMenu({ location }: { location: string }) {
+  const capabilities = useMenuCapabilities();
+  const groups = useMemo(() => visibleAdminNavGroups(capabilities).map(group => ({
+    id: group.group ?? "root",
+    label: group.group ?? undefined,
+    items: group.items.map(({ href, label }) => {
+      const Icon = NAV_ICONS[href];
+      return { id: href, href, label, icon: <Icon aria-hidden="true" className="size-4" /> };
+    }),
+  })), [capabilities]);
   return (
     <AppMenu
       selection="solid"
-      groups={COMMON_MENU_GROUPS}
+      groups={groups}
       activeItemId={activeAdminNavItem(location)?.href ?? null}
       label="주요 메뉴"
       linkComponent={MapMenuLink}
@@ -124,13 +121,6 @@ const SHELL_LABELS = {
   collapseRail: "좌측 메뉴 접기",
   expandRail: "좌측 메뉴 펼치기",
 } as const;
-
-/**
- * Rail footer row 레시피 (design.md §Macrostructure N3 · M9).
- * flat row · 30px · 500 · hover paper-2 · pressed rules 색 · focus는 base의 단일 outline.
- */
-const railRowClass =
-  "relative flex h-control-sm shrink-0 items-center gap-2.5 rounded-control px-3 text-xs font-medium whitespace-nowrap text-text-secondary transition-[color,background-color] duration-fast ease-out hover:bg-surface-subtle hover:text-text-primary active:bg-surface-muted";
 
 /** 상단 바 동작의 모든 버튼에 모바일 터치 표적 하한(44px)을 건다. */
 const shellActionTouchTargetClasses =
@@ -173,11 +163,25 @@ const SHELL_FREE_PATHS: ReadonlySet<string> = new Set(["/login"]);
 export function AdminShellFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (SHELL_FREE_PATHS.has(pathname)) return children;
+  return <MapMenuSession><ShellContent pathname={pathname}>{children}</ShellContent></MapMenuSession>;
+}
+
+function ShellContent({ pathname, children }: { pathname: string; children: ReactNode }) {
   const activeItem = activeAdminNavItem(pathname);
   return (
     <CommonAdminShell
       area={activeItem?.section}
-      brand={({ collapsed }) => <MapBrand collapsed={collapsed} />}
+      brand={({ collapsed }) => (
+        <AdminBrandLink
+          ariaLabel="kor-travel-map"
+          brand="kor-travel-map"
+          className="rounded-control text-text-primary"
+          collapsed={collapsed}
+          compact="ktm"
+          href="/"
+          linkComponent={MapMenuLink}
+        />
+      )}
       collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
       labels={SHELL_LABELS}
       mainId={MAIN_CONTENT_ID}
@@ -260,35 +264,11 @@ export function AdminShell({
   );
 }
 
-/** 타이포 워드마크 — 아이콘 타일·앱 설명 없음(M9). 접힘 rail에서는 축약형 `ktm`. */
-function MapBrand({ collapsed }: { collapsed: boolean }) {
-  return (
-    <Link
-      aria-label="kor-travel-map"
-      className="flex min-w-0 items-baseline rounded-control text-text-primary no-underline hover:no-underline"
-      href="/"
-      title={collapsed ? "kor-travel-map" : undefined}
-    >
-      <span
-        className={cn(
-          "truncate font-semibold tracking-tight",
-          collapsed ? "text-xs" : "text-sm",
-        )}
-      >
-        {collapsed ? "ktm" : "kor-travel-map"}
-      </span>
-    </Link>
-  );
-}
-
 function ButtonLogout({ collapsed = false }: { collapsed?: boolean }) {
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const inFlight = useRef(false);
+  // 버튼 자체의 중복 클릭은 공통 셸이, 탭의 401 이동과 로그아웃 경합은 Map이 막는다.
   async function logout() {
-    if (inFlight.current || !beginAdminLogout()) return;
-    inFlight.current = true;
-    setBusy(true);
+    if (!beginAdminLogout()) return;
     setError(null);
     try {
       const response = await fetch("/api/auth/logout", {
@@ -301,36 +281,14 @@ function ButtonLogout({ collapsed = false }: { collapsed?: boolean }) {
     } catch {
       cancelPendingAdminLogout();
       setError("로그아웃하지 못했습니다. 다시 시도해 주세요.");
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
     }
   }
   return (
-    <div className={cn(collapsed && "flex flex-col items-center")}>
-      <button
-        aria-busy={busy}
-        aria-disabled={busy}
-        aria-label={collapsed ? "로그아웃" : undefined}
-        className={cn(
-          railRowClass,
-          collapsed ? "size-control justify-center gap-0 px-0" : "w-full",
-        )}
-        title={collapsed ? "로그아웃" : undefined}
-        type="button"
-        onClick={() => void logout()}
-      >
-        <LogOutIcon
-          aria-hidden="true"
-          className="size-4 shrink-0 text-icon-default"
-        />
-        <span className={cn(collapsed && "sr-only")}>로그아웃</span>
-      </button>
-      {error ? (
-        <p role="alert" className="px-2 text-xs text-destructive">
-          {error}
-        </p>
-      ) : null}
-    </div>
+    <AdminLogoutButton
+      className="rounded-control text-text-secondary hover:bg-surface-subtle hover:text-text-primary active:bg-surface-muted [&_svg]:text-icon-default"
+      collapsed={collapsed}
+      error={error}
+      onLogout={logout}
+    />
   );
 }

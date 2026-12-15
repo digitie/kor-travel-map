@@ -7,6 +7,7 @@ import {
   adminAreaFor,
   adminDocumentTitle,
   formatAreaTitle,
+  visibleAdminNavGroups,
 } from "./admin-nav";
 
 describe("admin nav 정본", () => {
@@ -83,4 +84,14 @@ describe("admin nav 정본", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
     expect(hrefs).toHaveLength(26);
   });
+});
+
+it("권한 확인 전에도 앱 확장과 제목을 보존하고 호출과 저장 로그는 독립적으로 표시한다", () => {
+  const links = (caps: string[]) => visibleAdminNavGroups(caps).flatMap(g => g.items.map(i => i.href));
+  expect(links([])).toContain("/ops/pipeline");
+  expect(links([])).not.toContain("/ops/logs");
+  expect(links(["calls"])).toContain("/ops/logs?tab=api");
+  expect(links(["calls", "live"])).not.toContain("/ops/logs");
+  expect(links(["logs"])).toContain("/ops/logs");
+  expect(links(["logs"])).not.toContain("/ops/logs?tab=api");
 });

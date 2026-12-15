@@ -895,7 +895,11 @@ function FeatureMapWorkspace({
               onMoveEnd={updateViewportFromMap}
             >
               {clusterMode ? (
-                <VWorldServerClusters clusters={clusterItems} />
+                <VWorldServerClusters
+                  clusters={clusterItems}
+                  selectedFeatureId={selectedFeatureId}
+                  onSelectFeature={setSelectedFeatureId}
+                />
               ) : (
                 <VWorldFeatureClusters
                   features={featureItems}

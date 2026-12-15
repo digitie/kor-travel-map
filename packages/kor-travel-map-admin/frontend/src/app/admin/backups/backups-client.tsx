@@ -12,6 +12,7 @@ import {
   useBackups,
   useCreateBackupMutation,
 } from "@/api/backups";
+import { useMenuCapabilities } from "@/components/map-menu-session";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { DetailList, type DetailItem } from "@/components/detail-list";
@@ -180,6 +181,7 @@ function OperationResult({
   result: BackupOperationResponse | null;
   onDismiss: () => void;
 }) {
+  const capabilities = useMenuCapabilities();
   if (!result) {
     return null;
   }
@@ -200,14 +202,14 @@ function OperationResult({
           />
         ) : null}
       </AlertDescription>
-      <AlertActions>
+      {capabilities.includes("logs") && <AlertActions>
         <Link
           className={buttonVariants({ size: "sm", variant: "outline" })}
           href="/ops/logs?tab=system"
         >
           운영 로그에서 실행 확인
         </Link>
-      </AlertActions>
+      </AlertActions>}
       <AlertAction>
         <Button
           aria-label="결과 닫기"

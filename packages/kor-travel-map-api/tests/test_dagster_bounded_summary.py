@@ -5,11 +5,21 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from kortravelmap.api.dagster_graphql import merge_recent_active_runs, parse_runs, post_graphql
+from kortravelmap.api.dagster_graphql import (
+    DagsterUrls,
+    merge_recent_active_runs,
+    parse_runs,
+    post_graphql,
+)
+
+_URLS = DagsterUrls("http://d", "http://d/graphql", "__repository__", "map")
 
 
 def row(run_id: str, status: str, time: float) -> dict[str, object]:
-    return {"runId": run_id, "status": status, "jobName": "map_job", "startTime": time, "tags": []}
+    return {
+        "runId": run_id, "status": status, "jobName": "map_job", "startTime": time, "tags": [],
+        "repositoryOrigin": _URLS.repository_selector(),
+    }
 
 
 def test_old_active_run_is_visible_after_recent_successes() -> None:
@@ -19,7 +29,7 @@ def test_old_active_run_is_visible_after_recent_successes() -> None:
             "runsOrError": {"__typename": "Runs", "results": recent},
             "activeRunsOrError": {"__typename": "Runs", "results": [row("old", "STARTED", 1)]},
         },
-        recent_limit=30,
+        recent_limit=30, dagster_urls=_URLS,
     )
     assert not errors
     assert len(runs) == 31
@@ -29,15 +39,45 @@ def test_old_active_run_is_visible_after_recent_successes() -> None:
 
 @pytest.mark.parametrize("results", [None, {}, "bad", True, [None], [{"runId": "x", "status": []}]])
 def test_malformed_runs_never_look_healthy(results: object) -> None:
-    runs, counts, errors = parse_runs({"__typename": "Runs", "results": results}, limit=3)
+    runs, counts, errors = parse_runs(
+        {"__typename": "Runs", "results": results}, limit=3, dagster_urls=_URLS
+    )
     assert errors
     assert not runs
     assert not counts
 
 
+def test_repository_prefilter_cannot_prove_run_ownership() -> None:
+    foreign = row("foreign", "STARTED", 1)
+    foreign["repositoryOrigin"] = {**_URLS.repository_selector(), "repositoryName": "other"}
+    runs, counts, errors = parse_runs(
+        {"__typename": "Runs", "results": [foreign]}, dagster_urls=_URLS
+    )
+    assert not runs
+    assert not counts
+    assert errors
+
+
+def test_active_limit_counts_foreign_rows_before_projection() -> None:
+    foreign = {**row("foreign", "STARTED", 1), "repositoryOrigin": None}
+    runs, counts, errors = merge_recent_active_runs(
+        {
+            "runsOrError": {"__typename": "Runs", "results": []},
+            "activeRunsOrError": {
+                "__typename": "Runs", "results": [foreign] * 999 + [row("local", "STARTED", 2)]
+            },
+        },
+        recent_limit=30, dagster_urls=_URLS,
+    )
+    assert [run.run_id for run in runs] == ["local"]
+    assert counts == {"STARTED": 1}
+    assert any("상한" in error for error in errors)
+
+
 def test_response_exceeding_query_limit_is_rejected() -> None:
     assert parse_runs(
-        {"__typename": "Runs", "results": [row(str(i), "STARTED", 1) for i in range(4)]}, limit=3
+        {"__typename": "Runs", "results": [row(str(i), "STARTED", 1) for i in range(4)]},
+        limit=3, dagster_urls=_URLS,
     )[2]
 
 
@@ -47,7 +87,7 @@ def test_terminal_transition_wins_over_active_sample() -> None:
             "runsOrError": {"__typename": "Runs", "results": [row("same", "SUCCESS", 2)]},
             "activeRunsOrError": {"__typename": "Runs", "results": [row("same", "STARTED", 1)]},
         },
-        recent_limit=30,
+        recent_limit=30, dagster_urls=_URLS,
     )
     assert not errors
     assert len(runs) == 1
