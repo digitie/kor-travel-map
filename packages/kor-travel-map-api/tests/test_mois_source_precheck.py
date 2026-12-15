@@ -51,6 +51,10 @@ def _payload(
                 "results": [
                     {
                         "runId": "source-sync-1",
+                        "repositoryOrigin": {
+                            "repositoryLocationName": "kortravelmap.dagster.definitions",
+                            "repositoryName": "__repository__",
+                        },
                         "jobName": mois_source_precheck.MOIS_SOURCE_SYNC_JOB_NAME,
                         "status": status,
                         "startTime": _CHECKED_AT.timestamp() - 180,

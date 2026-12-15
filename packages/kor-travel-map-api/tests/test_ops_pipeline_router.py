@@ -377,6 +377,9 @@ def _malformed_run_detail_payload(case: str) -> dict[str, Any]:
         run["runId"] = ""
     elif case == "mismatched_run_id":
         run["runId"] = "other-run"
+    elif case == "foreign_event":
+        assert isinstance(event_connection, dict)
+        event_connection["events"] = [{"runId": "other", "message": "foreign"}]
     elif case == "non_object_connection":
         run["eventConnection"] = []
     elif case == "missing_events":
@@ -397,6 +400,9 @@ def _malformed_run_detail_payload(case: str) -> dict[str, Any]:
     elif case == "empty_next_cursor":
         assert isinstance(event_connection, dict)
         event_connection.update({"cursor": "", "hasMore": True})
+    elif case == "repeated_next_cursor":
+        assert isinstance(event_connection, dict)
+        event_connection.update({"cursor": "private-previous", "hasMore": True})
     elif case == "oversized_next_cursor":
         assert isinstance(event_connection, dict)
         event_connection.update({"cursor": "c" * 2049, "hasMore": True})
@@ -774,6 +780,7 @@ _RUNS_GRAPHQL_PAYLOAD: dict[str, Any] = {
             "results": [
                 {
                     "runId": "run-1",
+                    "repositoryOrigin": _MAP_RUN_ORIGIN,
                     "jobName": "feature_place_transport_airports_job",
                     "status": "FAILURE",
                     "startTime": 1.0,
@@ -783,6 +790,7 @@ _RUNS_GRAPHQL_PAYLOAD: dict[str, Any] = {
                 },
                 {
                     "runId": "run-2",
+                    "repositoryOrigin": _MAP_RUN_ORIGIN,
                     "jobName": "feature_place_transport_airports_job",
                     "status": "SUCCESS",
                     "startTime": 3.0,
@@ -2469,6 +2477,7 @@ def test_dagster_run_detail_upstream_response_error_is_problem_502(
         "missing_run_id",
         "empty_run_id",
         "mismatched_run_id",
+        "foreign_event",
         "non_object_connection",
         "missing_events",
         "non_boolean_has_more",
@@ -2476,6 +2485,7 @@ def test_dagster_run_detail_upstream_response_error_is_problem_502(
         "non_string_cursor",
         "missing_next_cursor",
         "empty_next_cursor",
+        "repeated_next_cursor",
         "oversized_next_cursor",
     ],
 )
@@ -2489,7 +2499,9 @@ def test_dagster_run_detail_rejects_malformed_run_as_problem_502(
 
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
-    response = client.get("/v1/ops/pipeline/dagster-runs/run-1")
+    response = client.get(
+        "/v1/ops/pipeline/dagster-runs/run-1", params={"after": "private-previous"}
+    )
 
     assert response.status_code == 502
     assert response.headers["content-type"].startswith("application/problem+json")
@@ -2497,6 +2509,7 @@ def test_dagster_run_detail_rejects_malformed_run_as_problem_502(
     assert problem["code"] == "DAGSTER_QUERY_FAILED"
     assert problem["details"]["run_id"] == "run-1"
     assert problem["details"]["errors"]
+    assert "private-previous" not in str(problem["details"])
 
 
 @pytest.mark.unit
@@ -2545,6 +2558,7 @@ def test_mois_source_sync_precheck_filters_exact_job_and_checks_fresh_success(
                     "results": [
                         {
                             "runId": "mois-source-run-1",
+                            "repositoryOrigin": _MAP_RUN_ORIGIN,
                             "jobName": "mois_localdata_source_sync",
                             "status": "SUCCESS",
                             "startTime": now - 120,

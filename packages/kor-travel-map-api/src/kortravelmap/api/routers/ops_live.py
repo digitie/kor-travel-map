@@ -21,12 +21,12 @@ from __future__ import annotations
 import logging
 import secrets
 import time
-from collections.abc import Iterable
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Final, cast
 
 from fastapi import APIRouter, Depends, Request, Response
+from kortravelcommon.ops.capabilities import build_ops_capabilities
 from kortravelcommon.ops.events import read_live_position
 from kortravelcommon.ops.live import (
     DEFAULT_TOPICS,
@@ -39,7 +39,7 @@ from kortravelcommon.ops.live import (
 )
 from kortravelcommon.ops.models import OpsCapabilities, OpsEnvelope, OpsMeta
 from kortravelcommon.ops.resource_reader import ResourceReader
-from kortravelcommon.ops.resource_router import build_resource_router, can_read_resources
+from kortravelcommon.ops.resource_router import build_resource_router
 
 from kortravelmap.api.auth import OPS_ACTOR, OpsOperatorContext, require_ops_operator
 from kortravelmap.api.dagster_graphql import DagsterUrlConfigurationError, dagster_urls
@@ -178,9 +178,6 @@ def ops_live_principal(
     return Principal(sub=context.actor, scopes=context.scopes)
 
 
-def _topics_for(principal: Principal, topics: Iterable[TopicSpec]) -> list[str]:
-    return sorted(spec.name for spec in topics if spec.permits(principal.scopes))
-
 
 # Manager의 N150 호스트 네트워크 대상만 관측한다.
 _RESOURCE_TARGETS = (
@@ -241,19 +238,20 @@ def build_ops_live_router(hub: LiveHub, settings: ApiSettings) -> APIRouter:
             async with conn.begin():
                 cursor, ledger_id = await read_live_position(conn, LEDGER_SCHEMA)
         response.headers["Cache-Control"] = "no-store"
-        capabilities = ["live"]
-        if "ops:read" in principal.scopes:
-            capabilities.extend(("dagster", "failures"))
-        if can_read_resources(principal.scopes):
-            capabilities.append("resources")
+        access = action_principal(
+            request, OpsOperatorContext(actor=principal.sub, scopes=principal.scopes)
+        ).access
         return OpsEnvelope[OpsCapabilities](
-            data=OpsCapabilities(
-                capabilities=capabilities,
-                topics=_topics_for(principal, hub.topics.values()),
-                # 운영 동작 ``POST {ops}/actions``(PR2) — 서비스 토큰은 동작을 하지 못한다.
-                actions=action_principal(
-                    request, OpsOperatorContext(actor=principal.sub, scopes=principal.scopes)
-                ).access.visible(sorted(ACTION_SPECS)),
+            data=build_ops_capabilities(
+                access,
+                capabilities=(
+                    "live", "dagster", "failures", "resources",
+                    "overview", "datasets", "calls", "logs",
+                ),
+                topics=sorted(hub.topics.values(), key=lambda spec: spec.name),
+                actions=sorted(ACTION_SPECS),
+                # WS 티켓 설정과 무관하게 같은 라우터에 HTTP polling이 등록된다.
+                live_enabled=True,
             ),
             meta=OpsMeta(
                 request_id=response_request_id(request),

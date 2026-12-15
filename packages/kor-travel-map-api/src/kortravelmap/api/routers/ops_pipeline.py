@@ -640,6 +640,7 @@ query KorTravelMapPipelineOverview(
     ... on Runs {
       results {
         runId
+        repositoryOrigin { repositoryLocationName repositoryName }
         jobName
         status
         startTime
@@ -670,6 +671,7 @@ query KorTravelMapPipelineDagsterRuns(
     ... on Runs {
       results {
         runId
+        repositoryOrigin { repositoryLocationName repositoryName }
         jobName
         status
         startTime
@@ -687,6 +689,7 @@ query KorTravelMapPipelineDagsterRuns(
     ... on Runs {
       results {
         runId
+        repositoryOrigin { repositoryLocationName repositoryName }
         jobName
         status
         startTime
@@ -1218,7 +1221,7 @@ def _parse_dagster_overview(
         ),
     )
     recent_runs, run_counts, run_errors = dagster_graphql.parse_runs(
-        dagster_graphql.as_dict(data.get("runsOrError")),
+        dagster_graphql.as_dict(data.get("runsOrError")), dagster_urls=dagster_urls,
     )
     errors = [*repository_errors, *run_errors]
     sensors = [sensor for repository in repositories for sensor in repository.sensors]
@@ -1711,7 +1714,7 @@ async def list_dagster_runs(
             meta=make_meta(started_at=started_at),
         )
     runs, run_counts, run_errors = dagster_graphql.merge_recent_active_runs(
-        data, recent_limit=limit
+        data, recent_limit=limit, dagster_urls=dagster_urls
     )
     return PipelineDagsterRunsResponse(
         data=PipelineDagsterRunsData(

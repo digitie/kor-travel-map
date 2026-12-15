@@ -650,7 +650,9 @@ def test_resources_bff_only_and_internal_dagster(monkeypatch: pytest.MonkeyPatch
     assert len(requests) == 2
 
 
-def test_resources_capability_follows_principal(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_registered_capabilities_follow_principal_without_ws(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from unittest.mock import AsyncMock, MagicMock
 
     from kortravelmap.api.routers import ops_live
@@ -665,5 +667,37 @@ def test_resources_capability_follows_principal(monkeypatch: pytest.MonkeyPatch)
     path = "/v1/ops/capabilities"
     service = client.get(path, headers=_service(_READ, "ops:read"))
     admin = client.get(path, headers=_bff())
-    assert "resources" not in service.json()["data"]["capabilities"]
-    assert "resources" in admin.json()["data"]["capabilities"]
+    assert service.status_code == admin.status_code == 200
+    read = service.json()["data"]
+    full = admin.json()["data"]
+    assert read["capabilities"] == ["live", "dagster", "failures", "overview", "datasets", "calls"]
+    assert full["capabilities"] == [
+        "live", "dagster", "failures", "resources", "overview", "datasets", "calls", "logs",
+    ]
+    assert not read["actions"]
+    assert "dagster.run" in read["topics"]
+    restricted = {"action", "log.tail", "dagster.run_log"}
+    assert restricted.isdisjoint(read["topics"])
+    assert restricted.issubset(full["topics"])
+    assert full["actions"]
+    for endpoint in (path, "/v1/ops/live/events"):
+        assert client.get(endpoint, headers=_service(_LOGS, "ops:logs")).status_code == 403
+        assert client.get(endpoint, headers=_service(_CANCEL, "ops:cancel")).status_code == 403
+
+
+def test_audit_log_is_not_part_of_read_or_cancel_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    calls = _patch_logs(
+        monkeypatch, [replace(_log_row(), source="audit", actor="admin")], has_more=False
+    )
+    client = _secured_client()
+    path = "/v1/ops/logs?source=audit"
+    for headers in (_service(_READ, "ops:read"), _service(_CANCEL, "ops:cancel")):
+        assert client.get(path, headers=headers).status_code == 403
+    assert not calls
+    for headers in (_bff(), _service(_LOGS, "ops:logs")):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 200
+        assert response.json()["data"]["items"][0]["actor"] == "admin"
+        assert calls[-1]["source"] == "audit"

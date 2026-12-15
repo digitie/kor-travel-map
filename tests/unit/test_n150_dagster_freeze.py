@@ -394,6 +394,33 @@ def _run(job: str = "feature_place_mois_licenses_job") -> dict[str, str]:
     return {"runId": "r1", "status": "STARTED", "jobName": job}
 
 
+def _active_rows(result: dict[str, Any]) -> list[dict[str, str]]:
+    def gql(**kwargs: Any) -> dict[str, Any]:
+        assert "MANAGED" in kwargs["variables"]["runsFilter"]["statuses"]
+        return {
+            "repositoryOrError": {"__typename": "Repository"},
+            "runsOrError": {"__typename": "Runs", **result},
+        }
+
+    return list(freeze.active_runs(gql, _TARGET))
+
+
+@pytest.mark.parametrize("result", [{}, {"results": None}, {"results": {}}, {"results": [{}]}])
+def test_freeze_rejects_incomplete_observation(result: dict[str, Any]) -> None:
+    with pytest.raises(freeze.FreezeError):
+        _active_rows(result)
+
+
+def test_freeze_checks_raw_limit_before_state_exception() -> None:
+    rows = [
+        {**_run("weather_state_current"), "runId": str(i), "status": "MANAGED"}
+        for i in range(200)
+    ]
+    assert not freeze.awaited_runs(_active_rows({"results": rows[:-1]}), keep_state=True)
+    with pytest.raises(freeze.FreezeError, match="상한"):
+        _active_rows({"results": rows})
+
+
 # --------------------------------------------------------------------------- freeze/unfreeze
 
 

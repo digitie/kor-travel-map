@@ -473,10 +473,21 @@ def active_runs(gql: Gql, target: Target) -> list[dict[str, str]]:
     if repo.get("__typename") != "Repository":
         # location 이름이 틀리면 tag filter가 조용히 0건이 된다 — 그것을 "run 0"으로 읽지 않는다.
         raise FreezeError(f"code location을 찾지 못했다: {repo.get('__typename')}")
-    runs = data.get("runsOrError") or {}
-    if runs.get("__typename") != "Runs":
-        raise FreezeError(f"run 목록을 읽지 못했다: {runs.get('__typename')}")
-    return list(runs.get("results") or [])
+    runs = data.get("runsOrError")
+    if not isinstance(runs, dict) or runs.get("__typename") != "Runs":
+        raise FreezeError("run 목록을 읽지 못했다")
+    rows = runs.get("results")
+    # 상태 적재 작업을 빼기 전에 잘린 목록부터 거부한다.
+    if not isinstance(rows, list) or len(rows) >= RUN_LIST_LIMIT:
+        raise FreezeError("run 목록이 불완전하거나 조회 상한에 도달했다")
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or not all(isinstance(row.get(k), str) and row[k].strip() for k in ("runId", "jobName"))
+            or row.get("status") not in NONTERMINAL_RUN_STATUSES
+        ):
+            raise FreezeError("run 행이 올바르지 않다")
+    return rows
 
 
 def awaited_runs(runs: Iterable[dict[str, str]], *, keep_state: bool) -> list[dict[str, str]]:

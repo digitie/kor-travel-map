@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from kortravelcommon.dagster_run_scope import matches_run
 from kortravelcommon.ops import models as ops
 
 from kortravelmap.api import dagster_graphql, ops_actions
@@ -151,10 +152,9 @@ async def get_ops_run(
     row = dagster_graphql.as_dict(data.get("runOrError"))
     if row.get("__typename") not in ("Run", "RunNotFoundError"):
         raise _error()
-    if (
-        row.get("__typename") != "Run"
-        or row.get("runId") != run_id
-        or dagster_graphql.run_repository_origin(row) != urls.repository_selector()
+    if row.get("__typename") != "Run" or not matches_run(
+        row, location=urls.repository_location_name, repository=urls.repository_name,
+        expected_run_id=run_id,
     ):
         raise _error("DAGSTER_RUN_NOT_FOUND", 404)
     try:

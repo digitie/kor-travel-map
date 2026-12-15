@@ -65,7 +65,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
 from kortravelcommon import dagster_ops
-from kortravelcommon.ops import dagster_actions, failure_actions
+from kortravelcommon.ops import dagster_actions
 from kortravelcommon.ops.action_handler import ActionAccess
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
@@ -87,6 +87,13 @@ from kortravelcommon.ops.actions import (
     run_tags,
 )
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+from kortravelcommon.ops.failure_actions import (
+    FAILURE_TARGETS,
+    validate_failure_alias,
+)
+from kortravelcommon.ops.failure_actions import (
+    failure_allowed_actions as common_failure_allowed_actions,
+)
 from kortravelcommon.ops.models import (
     OpsActionOutcome,
     OpsActionRequest,
@@ -340,7 +347,7 @@ def failure_allowed_actions(
     if state == "muted" and (mute_until is None or mute_until <= current):
         state = "open"
     # Map은 확인·해소 뒤에도 음소거할 수 있고 해제 사유는 실제 음소거 여부로 정한다.
-    items = failure_actions.failure_allowed_actions(principal.access, state)
+    items = common_failure_allowed_actions(principal.access, state)
     for item in items:
         item.label_key = f"ops.action.{item.action}"
         if item.action == "failure.mute":
@@ -872,15 +879,10 @@ def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
         if error:
             return "TARGET_INVALID" if error == "BAD_TARGET" else "PARAM_INVALID"
         return None
-    if spec.action in failure_actions.FAILURE_TARGETS:
-        # 저장·응답에는 Map의 failure와 원문 params를 보존한다. null 메모는 생략과 같다.
-        params = req.params
-        if spec.action == "failure.ack" and params.get("memo") is None:
-            params = {key: value for key, value in params.items() if key != "memo"}
-        kind = failure_actions.FAILURE_TARGETS[spec.action]
-        target = req.target.model_copy(update={"kind": kind})
-        adapted = req.model_copy(update={"target": target, "params": params})
-        return "PARAM_INVALID" if failure_actions.validate_failure_action(adapted) else None
+    if spec.action in FAILURE_TARGETS:
+        # 별칭은 검증에만 사용한다. 원장과 지문은 Map 요청 원문을 유지한다.
+        error = validate_failure_alias(req, expected_kind="failure")
+        return "PARAM_INVALID" if error else None
     return "PARAM_INVALID" if req.params else None
 
 

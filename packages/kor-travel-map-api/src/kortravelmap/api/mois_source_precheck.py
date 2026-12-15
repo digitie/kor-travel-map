@@ -48,6 +48,7 @@ query KorTravelMapMoisSourceSyncPrecheck(
     ... on Runs {
       results {
         runId
+        repositoryOrigin { repositoryLocationName repositoryName }
         jobName
         status
         startTime
@@ -145,7 +146,7 @@ async def fetch_mois_source_sync_precheck(
             status_code=502,
         )
     runs, _counts, run_errors = dagster_graphql.parse_runs(
-        dagster_graphql.as_dict(data.get("runsOrError"))
+        dagster_graphql.as_dict(data.get("runsOrError")), dagster_urls=dagster_urls
     )
     if run_errors:
         raise MoisSourceSyncPrecheckError(
