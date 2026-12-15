@@ -125,7 +125,7 @@ class PlaceDetail(BaseModel):
     place_kind: str = "place"            # fuel_station / rest_area / beach / recreation_forest / museum / parking / license_place ...
     phones: list[str] = Field(default_factory=list, max_length=3)
     reviews_link: dict[str, AnyUrl] = Field(default_factory=dict)
-    business_hours: FeatureOpeningHours | None = None
+    business_hours: StoredHours | None = None
     facility_info: dict[str, Any] = Field(default_factory=dict)
     license_date: date | None = None
     biz_number: str | None = None
@@ -144,7 +144,7 @@ class EventDetail(BaseModel):
     starts_on: date | None = None
     ends_on: date | None = None
     timezone: str = "Asia/Seoul"
-    opening_hours: FeatureOpeningHours | None = None
+    opening_hours: StoredHours | None = None
     venue_name: str | None = None
     tel: str | None = None
     content_id: str | None = None
@@ -255,28 +255,8 @@ geometry는 `feature.feature_areas.geom` (`MULTIPOLYGON(4326)` NOT NULL).
 
 ## 10. 영업시간
 
-```python
-class OpeningTime(BaseModel):
-    day: int = Field(ge=0, le=6)         # 0 = Sunday (Google Places)
-    time: str = Field(pattern=r"^([01]\d|2[0-3])[0-5]\d$")  # HHMM
-
-class OpeningPeriod(BaseModel):
-    open: OpeningTime
-    close: OpeningTime | None = None      # None만 24/7 (open=일요일 0000)
-
-class SpecialOpeningDay(BaseModel):
-    date: date
-    is_closed: bool = False
-    periods: list[OpeningPeriod] | None = None
-    exceptional_hours: bool = True
-
-class FeatureOpeningHours(BaseModel):
-    timezone: str = "Asia/Seoul"
-    open_now: bool | None = None
-    periods: list[OpeningPeriod] = Field(default_factory=list)
-    special_days: list[SpecialOpeningDay] = Field(default_factory=list)
-    weekday_text: list[str] = Field(default_factory=list)
-```
+장소의 `feature.feature_places.business_hours`와 행사의 `feature.feature_events.opening_hours`는
+선택적 JSONB다. 형식과 조회 시점 판정은 [영업시간](feature-opening-hours.md)을 따른다.
 
 ## 11. `SourceRecord`
 

@@ -215,7 +215,7 @@ OpenAPI 연동 규칙은 `docs/architecture/openapi-admin-contract.md` §9,
 ## 7. 4 schema
 
 - `feature` — `features`, `feature_*_details`, `feature_files`,
-  `feature_opening_periods`, `feature_special_days`,
+  `feature_places`(장소 영업시간), `feature_events`(행사 운영시간),
   `feature_price_values` (`feature_weather_values`는 ADR-105 migration `402`로 DROP),
   `feature_merge_history`, `feature_overrides`.
 - `provider_sync` — `source_records`, `source_links`, `provider_sync_state`.

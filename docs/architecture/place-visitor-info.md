@@ -37,8 +37,8 @@
 2. **저장 위치는 `facility_info["visitor_info"]`.** `PlaceDetail`의 validator가 그 키를 `PlaceVisitorInfo`로
    검증·정규화한다(맞지 않으면 `ValidationError`, 출처뿐인 빈 안내는 키째 뺀다). `facility_info`는 DB에서 통째
    jsonb라 **DB 컬럼·protocol 함수·migration이 바뀌지 않는다.**
-3. **원문 그대로.** 태그·HTML entity·공백만 정리한다. 요약·재작성·번역 없음. 박물관 평일·공휴일 시각은
-   `business_hours`(요일 구간)로 바꾸지 않는다 — "공휴일"은 요일이 아니다. `HH:MM`으로 맞춘 한 줄 원문이다.
+3. **원문 그대로.** 태그·HTML entity·공백만 정리한다. 요약·재작성·번역 없음. 박물관 운영 시각의 원문 안내를 유지하고
+   `business_hours`에도 평일·공휴일별 측정값을 담는다. 공휴일 값을 일요일에 대입하지 않는다.
 4. **이미지 라이선스는 이미지마다, fail-closed.** `PlaceImage.license`(`ContentLicense`)는 공공누리 유형 0~4가
    있어야 한다. `derivatives_allowed`·`commercial_allowed`는 유형에서 결정된다(3·4유형 → 변경 금지). 유형을 모르는
    이미지는 담지 않는다. 원본 URL만 참조하고 Map은 썸네일을 만들지 않는다.
