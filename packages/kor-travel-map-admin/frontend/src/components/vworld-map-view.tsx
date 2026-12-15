@@ -1063,6 +1063,7 @@ export function VWorldFeatureClusters({
 }) {
   const map = useMap();
   const onSelectRef = useRef(onSelectFeature);
+  const selectionGenerationRef = useRef(0);
   const selectedFeatureIdRef = useRef<string | null>(selectedFeatureId);
   const priceSummariesRef = useRef(
     new Map<string, readonly ClusterPriceSummaryPoint[]>(),
@@ -1092,7 +1093,10 @@ export function VWorldFeatureClusters({
   );
 
   useLayoutEffect(() => {
-    onSelectRef.current = onSelectFeature;
+    onSelectRef.current = onSelectFeature && (featureId => {
+      selectionGenerationRef.current += 1;
+      onSelectFeature(featureId);
+    });
     selectedFeatureIdRef.current = selectedFeatureId;
     const summaries = new Map<string, readonly ClusterPriceSummaryPoint[]>();
     for (const feature of dedupedFeatures) {
@@ -1147,6 +1151,11 @@ export function VWorldFeatureClusters({
     }),
     [dedupedFeatures, selectedAreaId, showAreaGeometry],
   );
+  // 선택이나 데이터가 교체돼도 지도에서 같은 마커와 좌표를 재사용할 수 있다.
+  useLayoutEffect(() => {
+    selectionGenerationRef.current += 1;
+  }, [map, data, selectedFeatureId]);
+
   const clusterSourceConfigRef = useRef({
     data,
     clusterRadius,
@@ -1260,7 +1269,7 @@ export function VWorldFeatureClusters({
 
   const picker = useFeaturePointMarkers({
     map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
-    priceSummariesRef, onSelectRef, schedulePointMarkerUpdateRef,
+    priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
   });
 
   // 선택 변경 시 마커 풀/레이어를 건드리지 않고, 현재 떠 있는 point/label element의
@@ -1282,7 +1291,7 @@ export function VWorldFeatureClusters({
 // 지도 인스턴스가 바뀔 때만 점 마커 풀을 교체한다. 데이터와 선택은 기존 참조를 통해 갱신한다.
 function useFeaturePointMarkers({
   map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
-  priceSummariesRef, onSelectRef, schedulePointMarkerUpdateRef,
+  priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
 }: {
   map: MapLibreMap | null;
   clusterSourceConfigRef: React.RefObject<{
@@ -1295,6 +1304,7 @@ function useFeaturePointMarkers({
   selectedFeatureIdRef: React.RefObject<string | null>;
   priceSummariesRef: React.RefObject<Map<string, readonly ClusterPriceSummaryPoint[]>>;
   onSelectRef: React.RefObject<((featureId: string) => void) | undefined>;
+  selectionGenerationRef: React.RefObject<number>;
   schedulePointMarkerUpdateRef: React.RefObject<(() => void) | null>;
 }) {
   const [picker, setPicker] = useState<FeaturePicker | null>(null);
@@ -1341,6 +1351,7 @@ function useFeaturePointMarkers({
 
     const { showCoincidentPopup, showClusterSelectionPopup, closePopup } = createFeaturePicker(
       map, setPicker, featureId => onSelectRef.current?.(featureId),
+      () => { selectionGenerationRef.current += 1; },
     );
 
     const updateMarkers = () => {
@@ -1421,6 +1432,8 @@ function useFeaturePointMarkers({
             element.dataset.lat = String(coords[1]);
             element.dataset.pointCount = String(count);
             bindSelection(element, () => {
+              // 확대와 목록 조회가 같은 선택에 속할 때만 결과를 반영한다.
+              const generation = ++selectionGenerationRef.current;
               const source = map.getSource(SRC) as maplibregl.GeoJSONSource;
               const currentClusterId = Number(element.dataset.clusterId);
               const currentPointCount = Number(element.dataset.pointCount) || 0;
@@ -1429,6 +1442,7 @@ function useFeaturePointMarkers({
                 Number(element.dataset.lat),
               ];
               const stillCurrent = () =>
+                generation === selectionGenerationRef.current &&
                 element.isConnected && markers.get(id)?.getElement() === element && source === map.getSource(SRC) &&
                 Number(element.dataset.lon) === currentCoords[0] &&
                 Number(element.dataset.lat) === currentCoords[1];
@@ -1508,8 +1522,10 @@ function useFeaturePointMarkers({
               onClick: () => {
                 // 겹친 그룹이 2개 이상이면 선택 팝업, 단일이면 바로 선택(ref로 최신값).
                 const grp = coincidentGroups.get(featureId);
-                if (grp && grp.length > 1) showCoincidentPopup(grp, element);
-                else onSelectRef.current?.(featureId);
+                if (grp && grp.length > 1) {
+                  selectionGenerationRef.current += 1;
+                  showCoincidentPopup(grp, element);
+                } else onSelectRef.current?.(featureId);
               },
             });
             element.dataset.renderKey = renderKey;
@@ -1600,7 +1616,7 @@ function useFeaturePointMarkers({
     };
   }, [
     map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
-    priceSummariesRef, onSelectRef, schedulePointMarkerUpdateRef,
+    priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
   ]);
 
   return picker;
@@ -1619,6 +1635,7 @@ function createFeaturePicker(
   map: MapLibreMap,
   setPicker: React.Dispatch<React.SetStateAction<FeaturePicker | null>>,
   onSelect: (featureId: string) => void,
+  invalidateSelection: () => void,
 ) {
   // 겹친 좌표의 feature들을 나열해 선택하게 하는 팝업. 동일 좌표(같은 지점의
   // 여러 feature처럼)나 근접해 마커가 겹치는 경우, 마커 클릭이 이 팝업으로 분기한다.
@@ -1639,7 +1656,10 @@ function createFeaturePicker(
     }).setLngLat(lngLat).setDOMContent(container);
     activePopup = popup;
     popup.once("close", () => {
-      if (activePopup === popup) activePopup = null;
+      if (activePopup === popup) {
+        activePopup = null;
+        invalidateSelection();
+      }
       setPicker(current => current?.popup === popup ? null : current);
     });
     setPicker({ map, popup, container, group, opener });
