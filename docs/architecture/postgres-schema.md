@@ -284,9 +284,6 @@ subtype 테이블 자체가 kind로 갈리므로 `WHERE kind=...` 부분 조건�
 stored `tstzrange`다. 발효 전 철회(`end < start`)는 `empty`로 표현하지만, active
 notice 조회는 미래 경고를 보존하기 위해 기존 `valid_end_time` 비교를 사용한다.
 
-| 테이블 | 인덱스 |
-|--------|--------|
-
 ### 4.5 weather/price current projection
 
 | 인덱스 | 컬럼 | 비고 |
