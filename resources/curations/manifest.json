@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "generated_on": "2026-07-31",
+  "generated_on": "2026-12-16",
   "encoding": "UTF-8",
   "delimiter": ",",
   "csv_columns": [
@@ -30,8 +30,9 @@
     "manifest.json 자체는 자기참조 해시 문제를 피하기 위해 files 목록에서 제외한다.",
     "expected_rows는 복합 공식 항목의 기존 Feature 다중 연결을 펼친 membership 행 수다.",
     "source_component_key는 Feature 연결과 독립적인 membership 식별자다.",
-    "metadata_json.feature_match_confidence/reasons가 운영 DB read-only 매칭 근거를 보존한다.",
-    "feature_id가 빈 행은 공식 항목을 DB에 미연결 상태로 보존한다.",
+    "2026-12-16에 운영 Map의 공개 Feature UUID로 검증했다.",
+    "대표 지점은 metadata_json.feature_match_confidence=representative로 구분한다.",
+    "공식 위치에서 새로 만든 장소의 좌표 근거는 location-evidence.csv에 보존한다.",
     "등대 CSV는 행별 provenance sidecar의 SHA-256과 ordered identity를 함께 결박한다."
   ],
   "files": [
@@ -41,7 +42,7 @@
       "expected_rows": null,
       "source_name": "저장소 큐레이션 데이터 설명",
       "source_url": null,
-      "sha256": "b2c08d0307a7d1853c2cb50d3682bd3fa7f10486ca751dd2e44e52fb4a30e514"
+      "sha256": "69d6fc445598b79651762283c059bc8fdd20fc833f101d96d77f37c58e0c9501"
     },
     {
       "path": "template.csv",
@@ -54,58 +55,70 @@
     {
       "path": "korean-tourism-100-2023-2024.csv",
       "kind": "official_seed",
-      "expected_rows": 110,
+      "expected_rows": 129,
       "official_items": 100,
-      "linked_rows": 49,
-      "unresolved_rows": 61,
+      "linked_rows": 129,
+      "unresolved_rows": 0,
       "source_name": "문화체육관광부·한국관광공사 2023~2024 한국관광 100선",
       "source_url": "https://www.mcst.go.kr/site/s_notice/press/pressView.jsp?pSeq=19905",
       "source_download_url": "https://mcst.go.kr/servlets/eduport/front/upload/UplDownloadFile?pFileName=%281213%29%EB%AC%B8%EC%B2%B4%EB%B6%80%EB%B3%B4%EB%8F%84%EC%9E%90%EB%A3%8C-2023-2024_%ED%95%9C%EA%B5%AD%EA%B4%80%EA%B4%91_100%EC%84%A0_%EB%B0%9C%ED%91%9C.pdf&pPath=0302000000&pRealName=20221213092808809385740974_PRESS20221213092808849370.pdf",
-      "sha256": "d1aa4d61e2efefd81b3c94c792e2bb64932b848f76856d17c6a728e4c6db4944"
+      "sha256": "a5975aa1983743e3854405dc87af35a030d23f2e0526338662d3a6b3238bcf9f"
     },
     {
       "path": "korean-tourism-100-2025-2026.csv",
       "kind": "official_seed",
-      "expected_rows": 114,
+      "expected_rows": 141,
       "official_items": 100,
-      "linked_rows": 55,
-      "unresolved_rows": 59,
+      "linked_rows": 141,
+      "unresolved_rows": 0,
       "source_name": "문화체육관광부·한국관광공사 2025~2026 한국관광 100선",
       "source_url": "https://korean.visitkorea.or.kr/other/other_list.do?otdid=622bcd99-84fa-11e8-8165-020027310001",
       "source_download_url": "https://www.mcst.go.kr/servlets/eduport/front/upload/UplDownloadFile?pFileName=%280120%29%EB%AC%B8%EC%B2%B4%EB%B6%80%EB%B3%B4%EB%8F%84%EC%9E%90%EB%A3%8C-2025-2026_%ED%95%9C%EA%B5%AD%EA%B4%80%EA%B4%91_100%EC%84%A0_%EB%B0%9C%ED%91%9C.pdf&pPath=0302000000&pRealName=20250121091819797522427349_PRESS20250121091819798355.pdf",
-      "sha256": "6221cf1b37d52eeb6af941412e2b0fb4ec5a8feab8bef97d87c8fc8e482ff002"
+      "sha256": "0c453be06877c011e524bc4859d17ecb68f65cb8e7a3d9576d63687a1d72cf35"
     },
     {
       "path": "heritage-visit-campaign.csv",
       "kind": "official_seed",
       "expected_rows": 85,
       "official_items": 85,
-      "linked_rows": 67,
-      "unresolved_rows": 18,
+      "linked_rows": 85,
+      "unresolved_rows": 0,
       "source_name": "국가유산진흥원 국가유산 방문 캠페인",
-      "source_url": "https://www.kh.or.kr/visit/kor/html/static/10way.do?key=2407110024",
+      "source_url": "https://www.kh.or.kr/visit/kor/html/static/10way.do?key=2608070001",
       "machine_source_pattern": "https://www.kh.or.kr/visit/kor/road/position/{route_number}/list.do",
-      "sha256": "9171ae926b4c974455612a0a949480222125b12b00cb45834a975716194e126d"
+      "sha256": "b2e14276e31606290962effc38d5cee62783af5e88f86d5783871bde587243bf",
+      "theme_source_urls": [
+        "https://www.kh.or.kr/visit/kor/road/1/view.do?key=2408220001",
+        "https://www.kh.or.kr/visit/kor/road/10/view.do?key=2408220010",
+        "https://www.kh.or.kr/visit/kor/road/2/view.do?key=2408220002",
+        "https://www.kh.or.kr/visit/kor/road/3/view.do?key=2408220003",
+        "https://www.kh.or.kr/visit/kor/road/4/view.do?key=2408220004",
+        "https://www.kh.or.kr/visit/kor/road/5/view.do?key=2408220005",
+        "https://www.kh.or.kr/visit/kor/road/6/view.do?key=2408220006",
+        "https://www.kh.or.kr/visit/kor/road/7/view.do?key=2408220007",
+        "https://www.kh.or.kr/visit/kor/road/8/view.do?key=2408220008",
+        "https://www.kh.or.kr/visit/kor/road/9/view.do?key=2408220009"
+      ]
     },
     {
       "path": "arboretum-garden-stamp-tour-2026.csv",
       "kind": "official_seed",
       "expected_rows": 72,
       "official_items": 72,
-      "linked_rows": 43,
-      "unresolved_rows": 29,
+      "linked_rows": 72,
+      "unresolved_rows": 0,
       "source_name": "한국수목원정원관리원 2026 수목원·정원 스탬프투어 아름다운 동행",
       "source_url": "https://www.koagi.or.kr/www/user/bbs/BD_selectBbs.do?q_bbsDocNo=A00000000604421koagi&q_bbsSn=1001",
       "source_download_url": "https://www.koagi.or.kr/component/file/ND_fileDownload.do?q_fileSn=32329&q_fileId=80a900dcedfb41a2b168a164d1e2059c2",
-      "sha256": "cdee3c84cb4f38e66ded455a9b40fbfa4186e8d386ecf4f07d2caabc5f76989b"
+      "sha256": "adc977f9cbf7b985250e8ad9161a1614f60bc27507d5bc2fb390350dc4feec5e"
     },
     {
       "path": "lighthouse-stamp-tour.csv",
       "kind": "official_seed",
       "expected_rows": 105,
       "official_items": 105,
-      "linked_rows": 2,
-      "unresolved_rows": 103,
+      "linked_rows": 105,
+      "unresolved_rows": 0,
       "source_name": "해양수산부·한국항로표지기술원 등대 스탬프투어",
       "source_url": "https://www.lighthouse-museum.or.kr/sea/passport",
       "theme_source_urls": [
@@ -116,9 +129,88 @@
         "https://www.lighthouse-museum.or.kr/sea/passport/heal/list",
         "https://www.lighthouse-museum.or.kr/sea/passport/sunrise/list"
       ],
-      "sha256": "48576418799dd52d3c789bdfdcd791fd3b127d52f9af7e38aaaf8d42175d4273",
+      "sha256": "16aa5e798515767ab542bec1a334e468052989f5d90cafaf578f8c70de77a3d7",
       "provenance_path": "lighthouse-stamp-tour.provenance.json",
-      "provenance_sha256": "075f6c06ac73899052173e72cb1d6f0129b93127980074a0483904f981ed5b81"
+      "provenance_sha256": "a6a02c57dd9a6cea716cd2cc1e1fafc515810aa53d04f656343df826ad6154ef"
+    },
+    {
+      "path": "heritage-visit-campaign-passport-2.csv",
+      "kind": "official_seed",
+      "source_name": "국가유산진흥원 국가유산 방문자 여권 2",
+      "source_url": "https://www.kh.or.kr/visit/kor/html/static/10way.do?key=2608070001",
+      "expected_rows": 25,
+      "linked_rows": 25,
+      "unresolved_rows": 0,
+      "official_items": 25,
+      "theme_source_urls": [
+        "https://www.kh.or.kr/visit/kor/road/11/view.do?key=2608100001",
+        "https://www.kh.or.kr/visit/kor/road/12/view.do?key=2609010001",
+        "https://www.kh.or.kr/visit/kor/road/13/view.do?key=2609010002"
+      ],
+      "sha256": "5f554dd17a3ccb7a75174b2f2a056f827c3ec1fdac44231eb247d3c7ec35268b"
+    },
+    {
+      "path": "korean-tourism-100-2013-2014.csv",
+      "kind": "official_seed",
+      "source_name": "문화체육관광부·한국관광공사 2013-2014 한국관광 100선",
+      "source_url": "https://www.mcst.go.kr/site/s_notice/press/pressView.jsp?pSeq=12281",
+      "expected_rows": 104,
+      "linked_rows": 104,
+      "unresolved_rows": 0,
+      "official_items": 100,
+      "sha256": "8db88e0f6cb0cc7fa05f202b74f76a2f4b5294f87d2f3b1f11bfb02024a8a199"
+    },
+    {
+      "path": "korean-tourism-100-2015-2016.csv",
+      "kind": "official_seed",
+      "source_name": "문화체육관광부·한국관광공사 2015-2016 한국관광 100선",
+      "source_url": "https://www.mcst.go.kr/site/s_notice/press/pressView.jsp?pSeq=14140",
+      "expected_rows": 108,
+      "linked_rows": 108,
+      "unresolved_rows": 0,
+      "official_items": 100,
+      "sha256": "81be6db44209633816df0555f49452fa579dc0208ccc1fba543cf9be3c813957"
+    },
+    {
+      "path": "korean-tourism-100-2017-2018.csv",
+      "kind": "official_seed",
+      "source_name": "문화체육관광부·한국관광공사 2017-2018 한국관광 100선",
+      "source_url": "https://www.mcst.go.kr/site/s_notice/press/pressView.jsp?pSeq=15825",
+      "expected_rows": 117,
+      "linked_rows": 117,
+      "unresolved_rows": 0,
+      "official_items": 100,
+      "sha256": "c7ad23a5f17ef128889fc808eec1ac8b17911f7865799a363d4989af745ab3d1"
+    },
+    {
+      "path": "korean-tourism-100-2019-2020.csv",
+      "kind": "official_seed",
+      "source_name": "문화체육관광부·한국관광공사 2019-2020 한국관광 100선",
+      "source_url": "https://www.mcst.go.kr/site/s_notice/press/pressView.jsp?pSeq=17057",
+      "expected_rows": 113,
+      "linked_rows": 113,
+      "unresolved_rows": 0,
+      "official_items": 100,
+      "sha256": "b37125c9a8526dd2a2f46245219778103680f3836a6905d5d8f6e4ab70e30e44"
+    },
+    {
+      "path": "korean-tourism-100-2021-2022.csv",
+      "kind": "official_seed",
+      "source_name": "문화체육관광부·한국관광공사 2021-2022 한국관광 100선",
+      "source_url": "https://www.mcst.go.kr/site/s_notice/press/pressView.jsp?pSeq=18628",
+      "expected_rows": 117,
+      "linked_rows": 117,
+      "unresolved_rows": 0,
+      "official_items": 100,
+      "sha256": "7d01601187ea08b4a3bd5b10c634b4763f7c740ae31e4c753a848fe32b195f97"
+    },
+    {
+      "path": "location-evidence.csv",
+      "kind": "location_evidence",
+      "expected_rows": 75,
+      "source_name": "공식 위치로 신규 등록한 거점의 좌표 및 출처",
+      "source_url": null,
+      "sha256": "7923dee4b91a5363a59744a0458fded8a1ee2d9c7cb046b754ef23103945707a"
     }
   ]
 }

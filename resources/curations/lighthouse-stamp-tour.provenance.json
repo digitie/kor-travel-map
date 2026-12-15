@@ -2674,19 +2674,23 @@
     },
     {
       "collection_key": "lighthouse-stamp-tour:healing-lighthouses:season-5",
-      "confidence": "high",
+      "confidence": "medium-high",
       "derivation": "document",
       "input_coordinate": null,
-      "normalized_address": "제주특별자치도 제주시 조천읍 북촌리",
-      "observed_at": "2026-07-31T09:21:15+09:00",
+      "normalized_address": "제주특별자치도 제주시 조천읍 북촌리 1363-1",
+      "observed_at": "2026-12-16T06:46:00+09:00",
       "probe_coordinate": null,
       "probe_offset_m": 0,
-      "rationale": "지번 미확인 — 리(里) 단위까지만 채웠다. 좌표 출처 없음(KHOA 항로표지가 아닌 제주 민간 등명대).",
+      "rationale": "등대 목록의 393-8은 정지오코딩 결과가 없어 등록문화유산 제1호 북촌리 등명대 지번 1363-1을 Geo로 확인했다. 필지 위치이며 도장함 좌표는 아니다.",
       "resolved_coordinate": null,
       "returned_address": [
         {
           "kind": "official_document",
           "text": "제주특별자치도 제주시 조천읍 북촌리"
+        },
+        {
+          "kind": "official_document",
+          "text": "제주특별자치도 제주시 조천읍 북촌리 1363-1"
         }
       ],
       "source_component_key": "primary",
@@ -2694,7 +2698,8 @@
       "source_reference": "국가유산포털 제주특별자치도 등록문화유산 \"북촌리 등명대\" 소재지 \"제주특별자치도 제주시\" https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaKdcd=25&ccbaAsno=00010500&ccbaCtcd=50 + 공식 스탬프 지점명 자체가 \"조천읍 북촌리\"",
       "source_type": "official_document",
       "source_urls": [
-        "https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaKdcd=25&ccbaAsno=00010500&ccbaCtcd=50"
+        "https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaKdcd=25&ccbaAsno=00010500&ccbaCtcd=50",
+        "https://statnorth.kr/heritage/25-50-0000010000500"
       ]
     },
     {
@@ -3453,5 +3458,5 @@
     }
   ],
   "schema_version": 1,
-  "source_csv_sha256": "48576418799dd52d3c789bdfdcd791fd3b127d52f9af7e38aaaf8d42175d4273"
+  "source_csv_sha256": "16aa5e798515767ab542bec1a334e468052989f5d90cafaf578f8c70de77a3d7"
 }
