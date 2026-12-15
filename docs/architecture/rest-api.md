@@ -393,6 +393,9 @@ POST /v1/features/batch                 # trip_card 5-state batch, cap≤200 (Se
   경고 표시로 다룬다. 공개 상세(`GET /v1/features/{feature_id}`)는 `area_kind`·`route_type`(detail 값의
   사본, 해당 kind가 아니면 null)을 함께 싣는다. 상세 ETag는 `row_revision` 기반이라 배포 직후 304 재검증 소비자는 새
   필드 없는 본문을 들고 있을 수 있다 — 없으면 `detail.area_kind`를 읽는다.
+- 공개 지도 범위 조회의 Concierge 영상 후보는 이름·범주·도로명·좌표가 같고 조회 조건에 맞는 공개 후보 중 가장 작은 ID만 표시한다.
+  단건 상세의 `detail.videos[]`는 같은 후보군의 영상 ID(`video_id`), 제목(`title`), 채널(`channel`),
+  중복을 뺀 시작 시각 목록(`starts`)이다. 영상 변경은 ETag에도 반영한다. 영상이 없으면 필드를 생략한다.
 - 단건과 batch의 각 Feature 상세는 `curations[]`와 `observations[]`를 함께 반환한다.
   `observations[]`는 Feature에 연결된 provider entity별 **현재 immutable payload 전부**이며,
   여러 `source_role='primary'` 관측도 버리지 않는다. payload의 과거 version은
