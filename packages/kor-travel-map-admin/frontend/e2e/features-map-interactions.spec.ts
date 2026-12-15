@@ -887,6 +887,7 @@ test.describe("/features map interactions", () => {
     });
     await setMapZoom(page, 12, [126.978, 37.5665]);
     await cluster;
+    await expect(page.getByText("1개 지역 · 1건 집계", { exact: true })).toBeVisible();
     const marker = page.getByRole("button", { name: `${MOCK_NAME} (place)` });
     await expect(marker).toBeVisible();
     await tabFromMapCanvas(page);

@@ -154,7 +154,11 @@ async def _insert_feature(
     )
     # T-VN-35(ADR-086): kind별 값·geometry의 정본은 subtype이다.
     await seed_feature_subtype(
-        session, feature_id=feature_id, kind=kind, geom_wkt=geom_wkt
+        session,
+        feature_id=feature_id,
+        kind=kind,
+        geom_wkt=geom_wkt,
+        detail={"area_kind": "area"} if kind == "area" else None,
     )
     return feature_id
 
@@ -269,7 +273,9 @@ async def test_admin_bbox_and_cluster_include_nonpublic_statuses(
         **_BBOX,
         price_stale_hide_days=None,
     )
-    assert {str(row["feature_id"]) for row in public_rows} == {ids["admin-map-published"]}
+    assert {str(row["feature_id"]) for row in public_rows} == {
+        ids["admin-map-published"]
+    }
 
 
 async def test_admin_singleton_http_roundtrip(
@@ -434,6 +440,33 @@ async def test_admin_bbox_geometry_membership_is_serialization_only(
     assert marker["kind"] == "route"
     assert marker["lon"] == pytest.approx(light[0]["lon"])
     assert marker["lat"] == pytest.approx(light[0]["lat"])
+    assert "geometry" not in marker
+
+
+async def test_admin_area_singleton_uses_clipped_point(migrated_session: AsyncSession) -> None:
+    area_id = await _insert_feature(
+        migrated_session,
+        label="admin-single-area",
+        kind="area",
+        lon=None,
+        lat=None,
+        geom_wkt="POLYGON((126 37,127 37,127 38,126 38,126 37))",
+    )
+    async with migrated_session.begin_nested(), as_api_runtime(migrated_session):
+        (cluster,) = await admin_feature_repo.cluster_admin_features_in_bbox(
+            migrated_session,
+            min_lon=_BBOX["min_lon"],
+            min_lat=_BBOX["min_lat"],
+            max_lon=_BBOX["max_lon"],
+            max_lat=_BBOX["max_lat"],
+            cluster_unit="sigungu",
+            kinds=["area"],
+        )
+    marker = cluster["singleton"]
+    assert marker["feature_uuid"] == area_id
+    assert marker["kind"] == "area"
+    assert _BBOX["min_lon"] <= marker["lon"] <= _BBOX["max_lon"]
+    assert _BBOX["min_lat"] <= marker["lat"] <= _BBOX["max_lat"]
     assert "geometry" not in marker
 
 
