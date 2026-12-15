@@ -23,6 +23,7 @@ import { useCallback, useDeferredValue, useState } from "react";
 
 import { invalidateMapOps, mapCalls, mapOps } from "@/api/map-ops";
 import { useMapLogLive } from "@/api/live";
+import { useMapAccess } from "@/components/map-ops-controls";
 import { AdminShell } from "@/components/admin-shell";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { ShellActionLabel } from "@/components/shell-action-label";
@@ -94,7 +95,18 @@ export function LogsClient({
   const params = useSearchParams();
   const level = params ? params.get("level") ?? undefined : initialLevel;
   const active = selectedTab(params ? params.get("tab") : initialTab, level);
-  return <LogsTabs key={level} tab={active} initialLevel={level} />;
+  const access = useMapAccess();
+  if (!access?.capabilities.has(active === "api" ? "calls" : "logs")) {
+    return <p role="alert">이 화면의 조회 권한이 없습니다.</p>;
+  }
+  const logs = access.capabilities.has("logs");
+  return (
+    <LogsTabs
+      key={level} tab={active} initialLevel={level}
+      showLogs={logs} showCalls={access.capabilities.has("calls")}
+      canTail={logs && access.capabilities.has("live") && access.topics.has("log.tail")}
+    />
+  );
 }
 
 type LogCursor = OpsLogSnapshot & { requestId: string };
@@ -148,12 +160,11 @@ function useLogSubscription({ enabled, feed, logCursor, logRequestId, restart, s
   });
 }
 
-function LogsTabs({ tab, initialLevel }: { tab: string; initialLevel?: string }) {
-  const router = useRouter();
+// 탭 이동 시 구독 위치는 초기화하되 요청 ID와 조회 조건은 유지한다.
+function useSystemLogs(tab: string, canTail: boolean, initialLevel?: string) {
   const [feed] = useState(createOpsLogTailFeed);
   const [logCursor, setLogCursor] = useState<LogCursor | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [listRefresh, setListRefresh] = useState(0);
   const [liveError, setLiveError] = useState<string | null>(null);
   function restart() {
     setLiveError(null);
@@ -165,20 +176,14 @@ function LogsTabs({ tab, initialLevel }: { tab: string; initialLevel?: string })
     restart();
     setRequestId(value);
   }
-  const [method, setMethod] = useState("");
-  const [route, setRoute] = useState("");
-  const [status, setStatus] = useState("");
   const logRequestId = requestId.trim();
-  const inboundMethod = useDeferredValue(method.trim().toUpperCase());
-  const inboundRoute = useDeferredValue(route.trim());
-  const inboundStatus = status.trim();
   const normalizedLevel = initialLevel?.toUpperCase();
   const [filters, setFilters] = useState<OpsLogFilters>(() => ({
     source: "system",
     min_level: isOpsLogLevel(normalizedLevel) ? normalizedLevel : undefined,
   }));
   const live = useLogSubscription({
-    enabled: tab === "system" && !liveError,
+    enabled: canTail && tab === "system" && !liveError,
     feed, logCursor, logRequestId, restart, setLiveError,
   });
 
@@ -189,7 +194,41 @@ function LogsTabs({ tab, initialLevel }: { tab: string; initialLevel?: string })
     }
   }, [logRequestId]);
 
-  const calls = mapCalls(inboundMethod, inboundRoute, inboundStatus);
+  const showTail = canTail && filters.source === "system";
+
+  const explorerProps: LogExplorerProps = {
+    sources: ["system", "request", "audit"],
+    filters,
+    onFiltersChange(next) {
+      if (next.source !== filters.source || next.min_level !== filters.min_level) {
+        setLogCursor(null);
+        setLiveError(null);
+      }
+      setFilters(next);
+    },
+    fetchPage: logPageReader(logRequestId),
+    live: showTail ? feed : undefined,
+    liveState: showTail ? (liveError ? "offline" : live.state) : undefined,
+    lastEventAt: live.lastEventAt,
+    requestHref,
+    onSnapshot: canTail ? handleSnapshot : undefined,
+  };
+  return {
+    requestId, changeRequestId, liveError, restart, explorerProps,
+    explorerKey: `${logRequestId}:${refreshKey}`,
+  };
+}
+
+function LogsTabs({ tab, initialLevel, showLogs, showCalls, canTail }: {
+  tab: string;
+  initialLevel?: string;
+  showLogs: boolean;
+  showCalls: boolean;
+  canTail: boolean;
+}) {
+  const router = useRouter();
+  const [listRefresh, setListRefresh] = useState(0);
+  const logs = useSystemLogs(tab, canTail, initialLevel);
 
   return (
     <AdminShell
@@ -202,78 +241,79 @@ function LogsTabs({ tab, initialLevel }: { tab: string; initialLevel?: string })
         </Button>
       )}
     >
-      {tab !== "console" && (
+      {showLogs && tab !== "console" && (
         <RequestExplorer className="mb-4" onOpen={(id) => router.push(requestHref(id))} />
       )}
       <Tabs value={tab} onValueChange={(value) => {
         router.push(logsHref(value), { scroll: false });
-        restart();
+        logs.restart();
       }}>
         <TabsList variant="line">
-          <TabsTrigger value="console">로그</TabsTrigger>
-          <TabsTrigger value="system">실시간 로그</TabsTrigger>
-          <TabsTrigger value="api">API 호출</TabsTrigger>
+          {showLogs && <TabsTrigger value="console">로그</TabsTrigger>}
+          {showLogs && <TabsTrigger value="system">실시간 로그</TabsTrigger>}
+          {showCalls && <TabsTrigger value="api">API 호출</TabsTrigger>}
         </TabsList>
-        <TabsContent className="mt-4 space-y-4" value="console">
+        {showLogs && <TabsContent className="mt-4 space-y-4" value="console">
           <LogConsole />
-        </TabsContent>
-        <TabsContent className="mt-4 space-y-4" value="system">
+        </TabsContent>}
+        {showLogs && <TabsContent className="mt-4 space-y-4" value="system">
           <FilterBar>
             <FilterField label="요청 ID">
-              <Input aria-label="system log request ID" value={requestId} onChange={(event) => changeRequestId(event.target.value)} />
+              <Input
+                aria-label="system log request ID"
+                value={logs.requestId}
+                onChange={(event) => logs.changeRequestId(event.target.value)}
+              />
             </FilterField>
           </FilterBar>
-          {liveError && (
+          {logs.liveError && (
             <div>
-              <OpsLiveRejection reason={liveError} />
-              <Button type="button" onClick={restart}>다시 연결</Button>
+              <OpsLiveRejection reason={logs.liveError} />
+              <Button type="button" onClick={logs.restart}>다시 연결</Button>
             </div>
           )}
-          <LogExplorer
-            key={`${logRequestId}:${refreshKey}`}
-            sources={["system", "request", "audit"]}
-            filters={filters}
-            onFiltersChange={next => {
-              if (next.source !== filters.source || next.min_level !== filters.min_level) {
-                setLogCursor(null);
-                setLiveError(null);
-              }
-              setFilters(next);
-            }}
-            fetchPage={logPageReader(logRequestId)}
-            live={filters.source === "system" ? feed : undefined}
-            liveState={filters.source === "system" ? (liveError ? "offline" : live.state) : undefined}
-            refreshKey={listRefresh}
-            lastEventAt={live.lastEventAt}
-            requestHref={requestHref}
-            onSnapshot={handleSnapshot}
-          />
-        </TabsContent>
-        <TabsContent className="mt-4 space-y-4" value="api">
-          <FilterBar>
-            <FilterField label="방식">
-              <Input aria-label="api log method" value={method} onChange={(event) => setMethod(event.target.value)} />
-            </FilterField>
-            <FilterField label="경로">
-              <Input aria-label="api log path" value={route} onChange={(event) => setRoute(event.target.value)} />
-            </FilterField>
-            <FilterField label="최소 상태 코드">
-              <Input aria-label="api log min status" aria-invalid={!calls} inputMode="numeric" value={status} onChange={(event) => setStatus(event.target.value)} />
-            </FilterField>
-          </FilterBar>
-          {!calls ? (
-            <p role="alert">최소 상태 코드는 100부터 599까지 입력하세요.</p>
-          ) : (
-            <CallExplorer
-              key={JSON.stringify([inboundMethod, inboundRoute, inboundStatus])}
-              defaultTab="inbound"
-              refreshKey={listRefresh}
-              {...calls}
-              requestHref={requestHref}
-            />
-          )}
-        </TabsContent>
+          <LogExplorer key={logs.explorerKey} {...logs.explorerProps} refreshKey={listRefresh} />
+        </TabsContent>}
+        {showCalls && <CallsTab refreshKey={listRefresh} showLogs={showLogs} />}
       </Tabs>
     </AdminShell>
+  );
+}
+
+// 탭 본문이 닫혀도 입력값은 유지하고, 호출 권한을 잃으면 함께 폐기한다.
+function CallsTab({ refreshKey, showLogs }: { refreshKey: number; showLogs: boolean }) {
+  const [method, setMethod] = useState("");
+  const [route, setRoute] = useState("");
+  const [status, setStatus] = useState("");
+  const inboundMethod = useDeferredValue(method.trim().toUpperCase());
+  const inboundRoute = useDeferredValue(route.trim());
+  const inboundStatus = status.trim();
+  const calls = mapCalls(inboundMethod, inboundRoute, inboundStatus);
+
+  return (
+    <TabsContent className="mt-4 space-y-4" value="api">
+      <FilterBar>
+        <FilterField label="방식">
+          <Input aria-label="api log method" value={method} onChange={(event) => setMethod(event.target.value)} />
+        </FilterField>
+        <FilterField label="경로">
+          <Input aria-label="api log path" value={route} onChange={(event) => setRoute(event.target.value)} />
+        </FilterField>
+        <FilterField label="최소 상태 코드">
+          <Input aria-label="api log min status" aria-invalid={!calls} inputMode="numeric" value={status} onChange={(event) => setStatus(event.target.value)} />
+        </FilterField>
+      </FilterBar>
+      {!calls ? (
+        <p role="alert">최소 상태 코드는 100부터 599까지 입력하세요.</p>
+      ) : (
+        <CallExplorer
+          key={JSON.stringify([inboundMethod, inboundRoute, inboundStatus])}
+          defaultTab="inbound"
+          refreshKey={refreshKey}
+          {...calls}
+          requestHref={showLogs ? requestHref : undefined}
+        />
+      )}
+    </TabsContent>
   );
 }

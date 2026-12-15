@@ -79,6 +79,18 @@ export const ADMIN_NAV_GROUPS = [
 
 export type AdminNavHref = (typeof ADMIN_NAV_GROUPS)[number]["items"][number]["href"];
 
+const registered = new Set<string>(Object.values(MAP_OPS_ROUTES));
+
+// 제목·활성 경로 판정은 정본을 유지하고 메뉴 링크만 현재 권한으로 좁힌다.
+export function visibleAdminNavGroups(capabilities: readonly string[]) {
+  const allowed = new Set(opsMenuGroups({ capabilities, routes: MAP_OPS_ROUTES })
+    .flatMap(group => group.items.map(item => item.href)));
+  return ADMIN_NAV_GROUPS.map(group => ({
+    ...group,
+    items: group.items.filter(({ href }) => !registered.has(href) || allowed.has(href)),
+  })).filter(group => group.items.length > 0);
+}
+
 const ADMIN_NAV_ITEMS = ADMIN_NAV_GROUPS.flatMap((group) =>
   group.items.map((item) => ({ ...item, section: group.section })),
 );

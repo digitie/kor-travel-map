@@ -5,9 +5,16 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { mapOps } from "@/api/map-ops";
+import { useMapAccess } from "@/components/map-ops-controls";
 import { AdminShell } from "@/components/admin-shell";
 
 export default function CallDetailPage() {
+  const access = useMapAccess();
+  if (!access?.capabilities.has("logs")) return <p role="alert">로그 조회 권한이 없습니다.</p>;
+  return <CallDetail showCalls={access.capabilities.has("calls")} />;
+}
+
+function CallDetail({ showCalls }: { showCalls: boolean }) {
   const { callId } = useParams<{ callId: string }>();
   const query = useOpsQuery(callId, async signal => {
     if (!/^c_[a-f0-9]{32}$/.test(callId)) throw new Error("호출 ID를 확인하세요.");
@@ -18,7 +25,7 @@ export default function CallDetailPage() {
 
   return (
     <AdminShell title="API 호출 상세" description={callId}>
-      <Link href="/ops/logs?tab=api" className="mb-4 inline-block underline">API 호출로 돌아가기</Link>
+      {showCalls && <Link href="/ops/logs?tab=api" className="mb-4 inline-block underline">API 호출로 돌아가기</Link>}
       {query.failed ? (
         <OpsListError message="호출 기록을 불러오지 못했습니다." onRetry={query.retry} />
       ) : (

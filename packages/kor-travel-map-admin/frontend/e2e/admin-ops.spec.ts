@@ -204,6 +204,13 @@ async function mockCategories(page: Page) {
 }
 
 async function mockOpsLogs(page: Page) {
+  await page.route("**/api/proxy/v1/ops/capabilities", route => fulfillJson(route, {
+    data: {
+      ops_contract: 1, capabilities: ["overview", "datasets", "dagster", "calls", "logs", "live"],
+      topics: ["log.tail"], actions: [],
+    },
+    meta: MOCK_LOG_META,
+  }));
   await page.route("**/api/proxy/v1/ops/logs**", async (route) => {
     const request = route.request();
     const apiPath = bffApiPath(request.url());
@@ -777,6 +784,24 @@ test.describe("admin/ops pages", () => {
       await expectCallTimeline(page, link, href, "Map inbound trace");
     });
   }
+
+  test("호출 읽기만 가능하면 로그 메뉴와 직접 조회를 차단한다", async ({ page }) => {
+    const restricted: string[] = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (/\/api\/proxy\/v1\/ops\/(logs|timeline)(\/|$)/.test(path)) restricted.push(path);
+    });
+    await page.route("**/api/proxy/v1/ops/capabilities", route => fulfillJson(route, {
+      data: { ops_contract: 1, capabilities: ["calls"], topics: [], actions: [] },
+      meta: MOCK_LOG_META,
+    }));
+    await page.goto("/ops/logs?tab=api");
+    await expect(page.getByRole("table", { name: "인바운드 요청" })).toBeVisible();
+    await expect(page.locator('a[href="/ops/logs"], a[href^="/ops/logs/request/"]')).toHaveCount(0);
+    await page.goto("/ops/logs/request/" + INBOUND_REQUEST_ID);
+    await expect(page.getByText("로그 조회 권한이 없습니다.")).toBeVisible();
+    expect(restricted).toEqual([]);
+  });
 
   test("/v1/ops/logs", async ({ page }) => {
     await page.goto("/ops/logs");

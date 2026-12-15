@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { useMapAccess } from "@/components/map-ops-controls";
 import { AdminShell } from "@/components/admin-shell";
 
 import { loadTimeline, timelineLinks } from "../../console";
@@ -30,6 +31,8 @@ function MapCorrelationTimeline({ requestId }: { requestId: string }) {
 
 export default function LogRequestPage() {
   const { requestId } = useParams<{ requestId: string }>();
+  const access = useMapAccess();
+  if (!access?.capabilities.has("logs")) return <p role="alert">로그 조회 권한이 없습니다.</p>;
   return (
     <AdminShell title="요청 타임라인" description={requestId}>
       <Link href="/ops/logs" className="mb-4 inline-block underline">운영 로그로 돌아가기</Link>

@@ -836,16 +836,25 @@ test.describe("/features map interactions", () => {
     });
 
     await page.goto("/features");
+    // 12 → 14에서 서버 클러스터가 개별 마커로 교체된다.
+    await setMapZoom(page, 12, [126.978, 37.5665]);
     await expect.poll(() => requests.cluster).toBeGreaterThanOrEqual(1);
     const cluster = page.getByRole("button", { name: /feature 클러스터 4건/ });
     await expect(cluster).toBeVisible();
+    await expect(cluster).toHaveText("4건");
+    await expect(cluster).toHaveCSS("width", "44px");
+    await expect(cluster).toHaveCSS("height", "44px");
 
     await tabFromMapCanvas(page);
     await expect(cluster).toBeFocused();
     const zoomBefore = await mapZoom(page);
     expect(Number.isFinite(zoomBefore)).toBe(true);
     await page.keyboard.press("Enter");
-    await expect.poll(() => mapZoom(page)).toBeGreaterThan(zoomBefore + 1);
+    await expect.poll(() => mapZoom(page)).toBeCloseTo(zoomBefore + 2, 1);
+    await expect.poll(() => requests.list).toBeGreaterThanOrEqual(1);
+    await expect(page.getByRole("button", { name: `${MOCK_NAME} 1 (place)` })).toBeVisible();
+    await expect(cluster).toHaveCount(0);
+    await expect(page.locator("canvas.maplibregl-canvas")).toBeFocused();
   });
 
   test("키보드 — Tab으로 마커에 포커스하고 Enter로 선택한다", async ({
@@ -859,6 +868,8 @@ test.describe("/features map interactions", () => {
     await expect.poll(() => requests.list).toBeGreaterThanOrEqual(1);
     const marker = page.getByRole("button", { name: `${MOCK_NAME} (place)` });
     await expect(marker).toBeVisible();
+    await expect(marker).toHaveCSS("width", "22px");
+    await expect(marker).toHaveCSS("font-size", "13px");
 
     await tabFromMapCanvas(page);
     await expect(marker).toBeFocused();
@@ -1048,6 +1059,7 @@ test.describe("/features map interactions", () => {
     await expect(page.getByText("경 1,650")).toBeVisible();
     await expect(page.getByText("고 2,050")).toBeVisible();
     const priceMarker = page.getByRole("button", { name: /서울주유소 유가/ });
+    await expect(priceMarker).toHaveCSS("width", "24px");
     await expect(priceMarker).toContainText("휘 1,820 · 과거 6/26");
     await expect(priceMarker).toContainText("경 1,650");
     await expect(priceMarker).not.toContainText("경 1,650 · 과거");

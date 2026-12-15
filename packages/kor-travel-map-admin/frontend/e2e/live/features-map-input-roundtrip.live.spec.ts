@@ -360,45 +360,43 @@ async function serverClustersMatchRenderedState(
       const elements = Array.from(
         document.querySelectorAll<HTMLElement>(markerSelector),
       );
-      if (elements.length !== clusters.length) return false;
-      const byKey = new Map<string, HTMLElement>();
-      for (const element of elements) {
-        const key = element.dataset.clusterKey;
-        if (!key || byKey.has(key)) return false;
-        byKey.set(key, element);
-      }
-
+      const remaining = new Map(clusters.map(row => [row.cluster_key, row]));
+      if (remaining.size !== clusters.length) return false;
       const containerRect = container.getBoundingClientRect();
-      for (const cluster of clusters) {
-        const element = byKey.get(cluster.cluster_key);
-        if (!element) return false;
-        const label =
-          cluster.feature_count >= 1_000_000
-            ? `${(cluster.feature_count / 1_000_000).toFixed(1)}M`
-            : cluster.feature_count >= 10_000
-              ? `${Math.round(cluster.feature_count / 1000)}k`
-              : cluster.feature_count >= 1000
-                ? `${(cluster.feature_count / 1000).toFixed(1)}k`
-                : String(cluster.feature_count);
-        if (
-          element.getAttribute("aria-label") !==
-            `feature 클러스터 ${cluster.feature_count}건` ||
-          element.textContent !== label
-        ) {
-          return false;
+      for (const element of elements) {
+        const keys: unknown = JSON.parse(element.dataset.clusterKeys ?? "null");
+        if (!Array.isArray(keys) || keys.length === 0) return false;
+        let count = 0;
+        let x = 0;
+        let y = 0;
+        for (const key of keys) {
+          const row = remaining.get(key);
+          if (!row) return false;
+          remaining.delete(key);
+          count += row.feature_count;
+          // 병합의 화면 중심은 지역 좌표의 평균이다. 건수만 Feature 수로 합산한다.
+          const point = map.project([row.lon, row.lat]);
+          x += point.x;
+          y += point.y;
         }
-        const expected = map.project([cluster.lon, cluster.lat]);
+        if (keys.length === 1 && element.dataset.clusterKey !== keys[0]) return false;
+        if (element.dataset.featureCount !== String(count) ||
+            element.getAttribute("aria-label") !== `feature 클러스터 ${count}건 — 눌러 확대` ||
+            element.tabIndex !== 0) return false;
         const rect = element.getBoundingClientRect();
         const actualX = rect.left + rect.width / 2 - containerRect.left;
         const actualY = rect.top + rect.height / 2 - containerRect.top;
         if (
-          Math.abs(actualX - expected.x) > 1.5 ||
-          Math.abs(actualY - expected.y) > 1.5
-        ) {
-          return false;
-        }
+          rect.width !== 44 || rect.height !== 44 ||
+          Math.abs(actualX - x / keys.length) > 1.5 ||
+          Math.abs(actualY - y / keys.length) > 1.5
+        ) return false;
+        // 구현의 표시 함수를 재사용하지 않고 원래 응답에서 기대하는 축약값을 검증한다.
+        const expected = count < 10_000 ? `${count}건` :
+          `${count < 100_000 ? Math.trunc(count / 1000) / 10 : Math.trunc(count / 10_000)}만건`;
+        if (element.textContent !== expected) return false;
       }
-      return true;
+      return remaining.size === 0;
     },
     {
       clusters,
@@ -409,7 +407,7 @@ async function serverClustersMatchRenderedState(
   );
 }
 
-/** 서버 cluster 응답의 key/count/centroid 전체와 DOM marker 집합을 exact 비교한다. */
+/** 서버 지역 전부가 화면에 한 번씩 반영되고 병합별 총수와 중심이 일치하는지 확인한다. */
 async function waitForExactServerClusters(
   page: Page,
   clusters: readonly AdminFeatureMapCluster[],

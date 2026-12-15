@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const navigation = vi.hoisted(() => ({ pathname: "/admin/features/dedup-reviews", query: "" }));
@@ -9,18 +9,33 @@ vi.mock("next/navigation", () => ({
   usePathname: () => navigation.pathname,
 }));
 
+vi.mock("@/api/map-ops-actions", () => ({ readMapAccess: vi.fn() }));
+
+import { invalidateMapOps } from "@/api/map-ops";
+import { readMapAccess } from "@/api/map-ops-actions";
+import { cancelPendingAdminLogout, isAdminLogoutPending } from "@/lib/admin-auth-events";
 import { AdminShell, AdminShellFrame } from "./admin-shell";
 import { ShellActionLabel } from "./shell-action-label";
 
 const STORAGE_KEY = "kor-travel-map:sidebar-collapsed";
 
+const admin = {
+  capabilities: new Set(["overview", "dagster", "datasets", "resources", "calls", "logs"]),
+  topics: new Set<string>(), actions: new Set<string>(), revision: "admin",
+};
+
 beforeEach(() => {
+  vi.mocked(readMapAccess).mockReset().mockResolvedValue(null);
   navigation.pathname = "/admin/features/dedup-reviews";
   navigation.query = "";
   window.localStorage.clear();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  cancelPendingAdminLogout();
+  vi.unstubAllGlobals();
+});
 
 it("상단 바 h1은 '영역 - 페이지' 한 줄이고 설명은 상단 바에 작게 둔다", () => {
   render(
@@ -103,7 +118,8 @@ it("help와 actions는 상단 바 동작 영역에, meta는 본문 맨 위 한 �
   expect(screen.getByRole("main").contains(meta)).toBe(true);
 });
 
-it("nav는 26개 링크이고 현재 경로를 aria-current로 표시한다", () => {
+it("관리자 확인 뒤 nav는 26개 링크이고 현재 경로를 aria-current로 표시한다", async () => {
+  vi.mocked(readMapAccess).mockResolvedValue(admin);
   render(
     <AdminShellFrame>
       <AdminShell title="중복 검토">
@@ -112,6 +128,8 @@ it("nav는 26개 링크이고 현재 경로를 aria-current로 표시한다", ()
     </AdminShellFrame>,
   );
   const nav = screen.getByTestId("map-common-menu");
+  expect(nav.querySelector('a[href="/ops/logs"]')).toBeNull();
+  await within(nav).findByRole("link", { name: "로그·요청 타임라인" });
   expect(within(nav).getAllByRole("link")).toHaveLength(26);
   const current = within(nav).getByRole("link", { name: "중복 검토" });
   expect(current.getAttribute("aria-current")).toBe("page");
@@ -127,16 +145,50 @@ it("rail 접힘은 기존 키와 '1'/'0' 형식을 유지한다", () => {
       </AdminShell>
     </AdminShellFrame>,
   );
+  const rail = document.querySelector<HTMLElement>('[data-slot="admin-shell-rail"]')!;
+  const brand = () => within(rail).getByRole("link", { name: "kor-travel-map" });
+  expect(brand().dataset.slot).toBe("admin-brand-link");
+  expect(brand().getAttribute("href")).toBe("/");
+  expect(brand().textContent).toBe("kor-travel-map");
   fireEvent.click(screen.getByRole("button", { name: "좌측 메뉴 접기" }));
   expect(window.localStorage.getItem(STORAGE_KEY)).toBe("1");
-  const rail = document.querySelector('[data-slot="admin-shell-rail"]');
-  expect(rail?.getAttribute("data-collapsed")).toBe("true");
-  // 접힌 rail에서도 로그아웃은 접근성 이름을 가진 아이콘 버튼으로 남는다.
-  expect(
-    within(rail as HTMLElement).getByRole("button", { name: "로그아웃" }),
-  ).toBeTruthy();
+  expect(rail.getAttribute("data-collapsed")).toBe("true");
+  const compact = within(rail).getByRole("link", { name: "ktm — kor-travel-map" });
+  expect(compact.textContent).toBe("ktm");
+  expect(compact.title).toBe("kor-travel-map");
+  expect(compact.getAttribute("href")).toBe("/");
+  const logout = within(rail).getByRole("button", { name: "로그아웃" });
+  expect(logout.dataset.slot).toBe("admin-logout-button");
+  expect(logout.title).toBe("로그아웃");
   fireEvent.click(screen.getByRole("button", { name: "좌측 메뉴 펼치기" }));
   expect(window.localStorage.getItem(STORAGE_KEY)).toBe("0");
+});
+
+it("로그아웃 대기 중 중복 요청을 막고 실패하면 Map의 이동 잠금을 풀어 재시도한다", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const request = vi.fn().mockReturnValueOnce(pending.promise)
+    .mockRejectedValueOnce(new Error("private network detail"));
+  vi.stubGlobal("fetch", request);
+  render(<AdminShellFrame>본문</AdminShellFrame>);
+  const logout = screen.getByRole("button", { name: "로그아웃" });
+  fireEvent.click(logout);
+  expect(isAdminLogoutPending()).toBe(true);
+  expect(logout.getAttribute("aria-busy")).toBe("true");
+  fireEvent.click(logout);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith("/api/auth/logout", {
+    method: "POST", signal: expect.any(AbortSignal),
+  });
+  pending.resolve(new Response("private server detail", { status: 503 }));
+  const message = "로그아웃하지 못했습니다. 다시 시도해 주세요.";
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  expect(logout.getAttribute("aria-busy")).toBe("false");
+  expect(isAdminLogoutPending()).toBe(false);
+  fireEvent.click(logout);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(isAdminLogoutPending()).toBe(false);
 });
 
 it("모바일 메뉴 버튼은 좌측 drawer를 열고 링크를 누르면 닫는다", () => {
@@ -155,6 +207,11 @@ it("모바일 메뉴 버튼은 좌측 drawer를 열고 링크를 누르면 닫�
   fireEvent.click(menuButton);
   const dialog = screen.getByRole("dialog", { name: "주요 메뉴" });
   expect(dialog.getAttribute("data-slot")).toBe("admin-shell-drawer");
+  const brand = within(dialog).getByRole("link", { name: "kor-travel-map" });
+  expect(brand.textContent).toBe("kor-travel-map");
+  expect(brand.getAttribute("href")).toBe("/");
+  expect(within(dialog).getByRole("button", { name: "로그아웃" }).dataset.slot)
+    .toBe("admin-logout-button");
   const link = within(dialog).getByRole("link", { name: "이슈" });
   fireEvent.click(link, { button: 0 });
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -208,10 +265,26 @@ it.each([
   ["/ops/logs/request/1", "", "로그·요청 타임라인"],
   ["/ops/pipeline", "tab=schedules", "스케줄·센서"],
   ["/ops/pipeline", "schedule=foo", "스케줄·센서"],
-])("운영 메뉴 %s?%s는 한 항목만 선택한다", (pathname, query, label) => {
+])("운영 메뉴 %s?%s는 한 항목만 선택한다", async (pathname, query, label) => {
+  vi.mocked(readMapAccess).mockResolvedValue(admin);
   Object.assign(navigation, { pathname, query });
   render(<AdminShellFrame>검사</AdminShellFrame>);
   const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
+  await within(nav).findByRole("link", { name: label });
   expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   expect(within(nav).getByRole("link", { name: label }).getAttribute("aria-current")).toBe("page");
+});
+
+it("운영 권한을 회수하면 앱 확장을 유지하고 재확인한 링크만 다시 표시한다", async () => {
+  vi.mocked(readMapAccess).mockResolvedValueOnce(admin)
+    .mockResolvedValueOnce({ ...admin, revision: "reader", capabilities: new Set(["calls"]) });
+  render(<AdminShellFrame>검사</AdminShellFrame>);
+  const nav = screen.getByTestId("map-common-menu");
+  await within(nav).findByRole("link", { name: "로그·요청 타임라인" });
+  act(() => invalidateMapOps());
+  expect(nav.querySelector('a[href="/ops/logs"]')).toBeNull();
+  expect(nav.querySelector('a[href="/ops/pipeline"]')).toBeTruthy();
+  fireEvent.focus(window);
+  await within(nav).findByRole("link", { name: "API 호출" });
+  expect(nav.querySelector('a[href="/ops/logs"]')).toBeNull();
 });
