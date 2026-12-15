@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
-from .opening_hours import FeatureOpeningHours
+from .opening_hours import StoredHours
 from .transport_ref import TRANSPORT_REF_KEY, PlaceTransportRef
 from .visitor_info import VISITOR_INFO_KEY, PlaceVisitorInfo
 
@@ -31,7 +31,7 @@ class PlaceDetail(BaseModel):
     )
     phones: list[str] = Field(default_factory=list, max_length=3)
     reviews_link: dict[str, AnyUrl] = Field(default_factory=dict)
-    business_hours: FeatureOpeningHours | None = None
+    business_hours: StoredHours | None = None
     facility_info: dict[str, Any] = Field(
         default_factory=dict,
         description=(

@@ -1,79 +1,53 @@
-"""영업시간 DTO (``docs/architecture/feature-opening-hours.md`` +
-``docs/architecture/feature-model.md §10``).
-
-Google Places 호환 형태:
-- ``day`` 0=Sunday ~ 6=Saturday
-- ``time`` "HHMM" (24h, leading zero)
-- ``periods`` open/close 쌍의 리스트
-- 24/7는 close=None + open=(day=0, time="0000")
-"""
+"""장소·행사 공용 영업시간. 저장 형식과 시각 판정은 Common에서 관리한다."""
 
 from __future__ import annotations
 
-from datetime import date
-from typing import Annotated
+from collections.abc import Mapping
+from datetime import date, datetime
+from typing import Annotated, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field
+from kortravelcommon.opening_hours import (
+    FeatureOpeningHours,
+    OpeningHours,
+    OpeningPeriod,
+    OpeningTime,
+    SpecialOpeningDay,
+    decode_hours,
+    encode_hours,
+    evaluate_hours,
+)
+from pydantic import PlainSerializer, ValidationError
 
 __all__ = [
     "OpeningTime",
     "OpeningPeriod",
     "SpecialOpeningDay",
     "FeatureOpeningHours",
+    "OpeningHours",
+    "StoredHours",
+    "opening_status",
+]
+
+# 구형 다섯 필드에는 확장 기본값을 덧붙이지 않고, 확장형은 저장 시 잘리지 않게 한다.
+StoredHours: TypeAlias = Annotated[
+    FeatureOpeningHours | OpeningHours, PlainSerializer(encode_hours, when_used="json")
 ]
 
 
-_TIME_HHMM = r"^([01]\d|2[0-3])[0-5]\d$"
-
-
-class OpeningTime(BaseModel):
-    """영업 시각 (Google Places 호환)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    day: Annotated[int, Field(ge=0, le=6, description="0=일요일 ~ 6=토요일.")]
-    time: Annotated[str, Field(pattern=_TIME_HHMM, description="``HHMM`` 형식 (24h).")]
-
-
-class OpeningPeriod(BaseModel):
-    """영업 한 구간 (open ~ close).
-
-    ``close=None`` + ``open.day=0`` + ``open.time="0000"``는 24/7 표시.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    open: OpeningTime
-    close: OpeningTime | None = None
-
-
-class SpecialOpeningDay(BaseModel):
-    """특정 날짜의 예외 영업 (휴무 / 단축 / 연장)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    date: date
-    is_closed: bool = False
-    periods: list[OpeningPeriod] | None = None
-    exceptional_hours: bool = True
-
-
-class FeatureOpeningHours(BaseModel):
-    """Feature의 영업시간 묶음."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    timezone: str = Field(
-        default="Asia/Seoul",
-        description="대한민국 운영 환경에서는 항상 Asia/Seoul (ADR-019).",
-    )
-    open_now: bool | None = Field(
-        default=None,
-        description="provider가 알려준 즉시 영업 여부 (스냅샷). 본 라이브러리가 계산하지 않음.",
-    )
-    periods: list[OpeningPeriod] = Field(default_factory=list)
-    special_days: list[SpecialOpeningDay] = Field(default_factory=list)
-    weekday_text: list[str] = Field(
-        default_factory=list,
-        description="UI 표시용 사람이 읽기 쉬운 요일 텍스트 (예: ``'월요일: 09:00 ~ 22:00'``).",
-    )
+def opening_status(
+    detail: Mapping[str, object],
+    at: datetime,
+    *,
+    date_classes: Mapping[
+        date, Literal["weekday", "saturday", "sunday", "holiday", "unknown"]
+    ] | None = None,
+) -> Literal["open", "closed", "unknown"]:
+    """재정의가 반영된 조회용 detail에서 판정한다. 옛 모순 자료는 원형을 두고 미상으로 본다."""
+    value = detail.get("business_hours", detail.get("opening_hours"))
+    if value is None:
+        return "unknown"
+    try:
+        hours = decode_hours(value)
+    except ValidationError:
+        return "unknown"
+    return evaluate_hours(hours, at, date_classes=date_classes)

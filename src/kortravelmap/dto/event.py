@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .opening_hours import FeatureOpeningHours
+from .opening_hours import StoredHours
 
 __all__ = ["EventDetail"]
 
@@ -28,7 +28,7 @@ class EventDetail(BaseModel):
         default="Asia/Seoul",
         description="ADR-019 — KST 기본.",
     )
-    opening_hours: FeatureOpeningHours | None = None
+    opening_hours: StoredHours | None = None
     venue_name: str | None = None
     tel: str | None = None
     content_id: str | None = Field(
