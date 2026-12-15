@@ -2096,3 +2096,48 @@ def test_effective_hours_and_time_sensitive_etag(
     }
     row["detail"] = {key: None}
     assert dbless_client.get(path).json()["data"]["detail"] == {key: None}
+
+
+@pytest.mark.unit
+def test_video_evidence_changes_public_detail_etag(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kortravelmap.api.routers import features as features_mod
+
+    videos = [{"video_id": "a", "starts": ["00:03"]}]
+
+    async def _row(*_args: Any) -> dict[str, Any]:
+        return {
+            "feature_id": "f1", "feature_uuid": _expected_uuid("f1"), "kind": "place",
+            "name": "문암생태공원", "category": "01000000", "lon": 127.4, "lat": 36.6,
+            "address": {}, "detail": {"place_kind": "youtube_place_candidate"},
+            "urls": {}, "legal_dong_code": None, "sido_code": None, "sigungu_code": None,
+            "marker_icon": "marker", "marker_color": "P-10", "row_revision": 1,
+            "updated_at": "2026-12-02T00:00:00+09:00", "deleted_at": None,
+        }
+
+    async def _videos(*_args: Any) -> list[dict[str, Any]]:
+        return videos
+
+    async def _curations(_session: Any, **_kw: Any) -> dict[str, tuple[Any, ...]]:
+        return {}
+
+    _patch_resolved_identity(monkeypatch, feature_id="f1")
+    _patch_feature_attributes(monkeypatch)
+    monkeypatch.setattr(features_mod.feature_repo, "get_public_feature_row", _row)
+    monkeypatch.setattr(features_mod.feature_repo, "public_place_videos", _videos)
+    monkeypatch.setattr(
+        features_mod.curation_repo, "list_curation_items_by_feature_ids", _curations
+    )
+    _override_sessions(client)
+    try:
+        first = client.get("/v1/features/f1")
+        assert first.json()["data"]["detail"]["videos"] == videos
+        headers = {"If-None-Match": first.headers["ETag"]}
+        assert client.get("/v1/features/f1", headers=headers).status_code == 304
+        videos.append({"video_id": "b", "starts": []})
+        latest = client.get("/v1/features/f1", headers=headers)
+        assert latest.status_code == 200
+        assert latest.json()["data"]["detail"]["videos"] == videos
+    finally:
+        client.app.dependency_overrides.clear()

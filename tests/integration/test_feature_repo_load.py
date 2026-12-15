@@ -504,6 +504,53 @@ async def _retire_concierge_items(
     )
 
 
+async def test_video_place_rollup_and_sources(migrated_session: AsyncSession) -> None:
+    items = [_concierge_item(candidate_id=9400 + i) for i in range(5)]
+    for item in items:
+        item["place"]["address"]["sido_code"] = "50"
+    items[1]["evidence"]["timestamp_start"] = "00:02:00"
+    items[2]["youtube"]["video_id"] = "other-video"
+    items[3]["place"]["longitude"] += 0.001
+    items[4]["place"]["name"] = "성산일출봉 매표소"
+    bundles = await kor_travel_concierge_items_to_bundles(items, fetched_at=_FETCHED)
+    await feature_repo.load_bundles(migrated_session, bundles)
+    box = dict(min_lon=126.9, max_lon=127.0, min_lat=33.3, max_lat=33.6)
+    rows = await feature_repo.features_in_bbox(migrated_session, **box)
+    assert len(rows) == 3
+    ids = [await _canonical_id(migrated_session, b.feature.feature_id) for b in bundles]
+    assert {str(row["feature_id"]) for row in rows} == {min(ids[:3]), *ids[3:]}
+    videos = await feature_repo.public_place_videos(migrated_session, ids[0])
+    assert len(videos) == 2
+    assert sorted(len(v["starts"]) for v in videos) == [1, 2]
+    clusters = await feature_repo.cluster_features_in_bbox(
+        migrated_session, cluster_unit="sido", **box
+    )
+    assert sum(c["feature_count"] for c in clusters) == 3
+    assert len(await feature_repo.get_public_feature_rows_by_ids(migrated_session, ids)) == 5
+
+    # 최소 ID에 없는 속성·행정코드 때문에 나머지 적격 영상까지 누락되면 안 된다.
+    from tests.integration.test_place_attribute_filter import _link, _map_dataset
+
+    other = max(ids[:3])
+    dataset = await _map_dataset(migrated_session, "video_test_barrier", "barrier_free")
+    await _link(
+        migrated_session, feature_id=other, dataset_id=dataset, entity_id="video-bf",
+        role="enrichment",
+    )
+    matches = await feature_repo.features_in_bbox(
+        migrated_session, attributes=["barrier_free"], **box
+    )
+    assert [str(row["feature_id"]) for row in matches] == [other]
+    await migrated_session.execute(
+        text("UPDATE feature.features SET sido_code = NULL WHERE feature_id = :id"),
+        {"id": min(ids[:3])},
+    )
+    clusters = await feature_repo.cluster_features_in_bbox(
+        migrated_session, cluster_unit="sido", **box
+    )
+    assert sum(c["feature_count"] for c in clusters) == 3
+
+
 async def test_kor_travel_concierge_revert_reactivates_tombstoned_feature(
     migrated_session: AsyncSession,
 ) -> None:
