@@ -108,6 +108,9 @@ async def _locked(request: Request, session: AsyncSession, fid: UUID) -> dict[st
     row = await _get(session, fid, lock=True)
     if expected != row["revision"]:
         raise HTTPException(412, "조사 결과가 바뀌었습니다. 다시 조회해 주세요.")
+    # 선점·재조사와 같은 행 잠금 안에서 확인한다. 진행 중인 임대를 회수하지 않는다.
+    if row["status"] in ("queued", "running"):
+        raise HTTPException(409, "대기·실행 중인 조사는 변경할 수 없습니다.")
     return row
 
 

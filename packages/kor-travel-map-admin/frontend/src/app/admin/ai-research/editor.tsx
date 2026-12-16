@@ -150,7 +150,13 @@ function Photos({ place, busy, submit }: Props) {
   );
 }
 
-export function Editor({ place, busy, submit }: Props) {
+export function Editor({
+  place,
+  busy,
+  submit,
+  editing,
+  onEdit,
+}: Props & { editing: boolean; onEdit: () => void }) {
   const [draft, setDraft] = useState<Result>(() =>
     structuredClone(place.result),
   );
@@ -158,7 +164,10 @@ export function Editor({ place, busy, submit }: Props) {
     draft.opening_hours ? JSON.stringify(draft.opening_hours, null, 2) : "",
   );
   const [invalid, setInvalid] = useState(false);
-  const put = (value: Partial<Result>) => setDraft({ ...draft, ...value });
+  const put = (value: Partial<Result>) => {
+    onEdit();
+    setDraft({ ...draft, ...value });
+  };
   const waiting = place.status === "queued" || place.status === "running";
   return (
     <div className="space-y-5">
@@ -172,7 +181,7 @@ export function Editor({ place, busy, submit }: Props) {
         <Button
           type="button"
           variant="outline"
-          disabled={busy || waiting}
+          disabled={busy || waiting || editing}
           onClick={() => submit({ place, action: "refresh" })}
         >
           다시 조사
@@ -183,7 +192,7 @@ export function Editor({ place, busy, submit }: Props) {
           조사를 완료하지 못했습니다. 이전 결과가 있으면 그대로 표시합니다.
         </p>
       )}
-      <Photos place={place} busy={busy} submit={submit} />
+      <Photos place={place} busy={busy || waiting || editing} submit={submit} />
       <form
         action={() => {
           try {
@@ -255,7 +264,10 @@ export function Editor({ place, busy, submit }: Props) {
                 rows={7}
                 className="font-mono text-xs"
                 value={hours}
-                onChange={(e) => setHours(e.target.value)}
+                onChange={(e) => {
+                  onEdit();
+                  setHours(e.target.value);
+                }}
               />
             </label>
           </details>
@@ -293,6 +305,7 @@ export function Editor({ place, busy, submit }: Props) {
             <Button
               type="button"
               variant="destructive"
+              disabled={editing}
               onClick={() => submit({ action: "delete", place })}
             >
               조사 결과 삭제

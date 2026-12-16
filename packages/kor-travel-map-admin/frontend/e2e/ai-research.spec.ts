@@ -11,7 +11,14 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
     status: "completed",
     name: "솔숲 한옥",
     category: "숙박",
-    photos: [],
+    photos: [
+      {
+        photo_id: "f117b57f-bec4-47a5-a10d-82b94e32020e",
+        content_type: "image/png",
+        source_url: "https://example.org/photo",
+        caption: "솔숲 한옥 마당 · 테스트 사진",
+      },
+    ],
     requested_at: now,
     updated_at: now,
     completed_at: now,
@@ -32,40 +39,127 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
   };
   let items = [place];
   const actions: string[] = [];
+  const root = "/api/proxy/v1/admin/ai-research";
+  const detail = root + "/" + place.feature_id;
+  const photo = detail + "/photos/" + place.photos[0].photo_id;
   await page.route("**/api/proxy/**", async (route) => {
-    if (!route.request().url().includes("/admin/ai-research"))
-      return route.fulfill({ json: { data: { capabilities: [] } } });
     const req = route.request();
-    if (req.method() === "GET")
+    const path = new URL(req.url()).pathname;
+    if (!path.startsWith(root))
+      return route.fulfill({ json: { data: { capabilities: [] } } });
+    if (req.method() === "GET" && path === photo)
+      return route.fulfill({
+        contentType: "image/png",
+        body: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      });
+    if (req.method() === "GET" && path === root)
       return route.fulfill({ json: { data: { items, total: items.length } } });
     expect(req.headers()["if-match"]).toBe('"' + place.revision + '"');
-    actions.push(req.method());
-    if (req.method() === "PATCH") place.result = req.postDataJSON().result;
-    if (req.method() === "DELETE") items = [];
+    expect(place.status).toBe("completed");
+    actions.push(req.method() + " " + path);
+    if (req.method() === "DELETE" && path === detail) {
+      items = [];
+      return route.fulfill({
+        json: { data: { feature_id: place.feature_id, deleted: true } },
+      });
+    }
+    if (req.method() === "PATCH" && path === detail)
+      place.result = { ...place.result, ...req.postDataJSON().result };
+    else if (req.method() === "POST" && path === detail + "/refresh")
+      place.status = "queued";
+    else if (req.method() === "DELETE" && path === photo)
+      place.photos = [];
+    else throw new Error("예상하지 않은 조사 요청");
     place.revision++;
-    return route.fulfill({ json: { data: place } });
+    return route.fulfill({
+      status: req.method() === "POST" ? 202 : 200,
+      json: { data: place },
+    });
   });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const confirm = (name: string) =>
+    page
+      .getByRole("alertdialog")
+      .getByRole("button", { name, exact: true })
+      .click();
   await page.goto("/admin/ai-research");
   const description = page.getByLabel("장소 설명");
+  const remove = button("사진 삭제");
+  const refresh = button("다시 조사");
+  const save = button("수정 저장");
+  const deleteResult = button("조사 결과 삭제");
   await expect(description).toHaveValue(place.result.description!);
   await expect(page.getByText("20:00 ~ 다음 날 02:00")).toBeVisible();
+  await expect(remove).toBeEnabled();
   await page.screenshot({ path: info.outputPath("research.png") });
+
+  await description.fill("저장하지 않은 설명");
+  await expect(remove).toBeDisabled();
+  await expect(refresh).toBeDisabled();
+  await expect(deleteResult).toBeDisabled();
+  await button("새로고침").click();
+  await confirm("취소");
+  await expect(description).toHaveValue("저장하지 않은 설명");
+  await button("수정 취소").click();
+  await confirm("수정 내용 버리기");
+  await expect(description).toHaveValue(place.result.description!);
+  await expect(remove).toBeEnabled();
+  expect(actions).toEqual([]);
+
+  await page.getByText("상세 운영시간 편집").click();
+  const hours = page.getByLabel("상세 운영시간 · JSON");
+  await hours.fill("");
+  await expect(remove).toBeDisabled();
+  await button("검색").click();
+  await confirm("취소");
+  await expect(hours).toHaveValue("");
+  await button("수정 취소").click();
+  await confirm("수정 내용 버리기");
+  await expect(hours).toHaveValue(/2000/);
+
   await description.fill("직접 수정한 설명");
-  await page.getByRole("button", { name: "수정 저장" }).click();
+  await save.click();
   await expect.poll(() => place.result.description).toBe("직접 수정한 설명");
+  await expect(refresh).toBeEnabled();
+  await refresh.click();
+  await confirm("다시 조사");
   await expect(
-    page.getByRole("status").filter({ hasText: "변경 사항" }),
+    page.getByRole("button", { name: /솔숲 한옥.*대기/ }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "다시 조사" }).click();
-  await page
-    .getByRole("button", { name: "다시 조사", exact: true })
-    .last()
-    .click();
-  await expect.poll(() => actions.length).toBe(2);
-  await page.getByRole("button", { name: "조사 결과 삭제" }).click();
-  await page.getByRole("button", { name: "결과 삭제", exact: true }).click();
+  for (const control of [remove, refresh, save, deleteResult])
+    await expect(control).toBeDisabled();
+
+  place.status = "running";
+  place.revision++;
+  await button("새로고침").click();
+  await expect(
+    page.getByRole("button", { name: /솔숲 한옥.*조사 중/ }),
+  ).toBeVisible();
+  await expect(remove).toBeDisabled();
+  await expect(description).toHaveValue("직접 수정한 설명");
+
+  place.status = "completed";
+  place.revision++;
+  place.result.description = "재조사한 설명";
+  await button("새로고침").click();
+  await expect(description).toHaveValue("재조사한 설명");
+  await remove.click();
+  await confirm("사진 삭제");
+  await expect(remove).toHaveCount(0);
+  await expect(description).toHaveValue("재조사한 설명");
+  await deleteResult.click();
+  await confirm("결과 삭제");
   await expect(
     page.getByText("조건에 맞는 조사 요청이 없습니다."),
   ).toBeVisible();
-  expect(actions).toEqual(["PATCH", "POST", "DELETE"]);
+  expect(actions).toEqual([
+    "PATCH " + detail,
+    "POST " + detail + "/refresh",
+    "DELETE " + photo,
+    "DELETE " + detail,
+  ]);
 });

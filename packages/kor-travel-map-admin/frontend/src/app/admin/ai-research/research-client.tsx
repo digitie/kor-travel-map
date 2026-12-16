@@ -71,6 +71,9 @@ function Queue({
 export function ResearchClient() {
   const [query, setQuery] = useState({ q: "", status: "", offset: 0 });
   const [selected, setSelected] = useState("");
+  // 목록이 갱신돼도 편집을 시작한 판으로 저장해 다른 사람의 수정을 덮어쓰지 않는다.
+  const [editing, setEditing] = useState<Place | null>(null);
+  const [draftKey, setDraftKey] = useState(0);
   const cache = useQueryClient();
   const confirm = useConfirm();
   const list = useQuery({
@@ -88,6 +91,7 @@ export function ResearchClient() {
           setQuery({ ...query, offset: query.offset - 20 });
       }
       await cache.invalidateQueries({ queryKey: ["place-research"] });
+      if (action.action === "save") setEditing(null);
     },
   });
   async function submit(cmd: Change) {
@@ -105,9 +109,28 @@ export function ResearchClient() {
     }
     change.mutate(cmd);
   }
+  async function discard() {
+    if (change.isPending) return false;
+    if (!editing) return true;
+    if (
+      !(await confirm({
+        title: "수정한 내용을 버릴까요?",
+        description: "저장하지 않은 내용은 사라집니다.",
+        confirmLabel: "수정 내용 버리기",
+        destructive: true,
+      }))
+    )
+      return false;
+    setEditing(null);
+    setDraftKey((value) => value + 1);
+    change.reset();
+    return true;
+  }
   const page = list.data?.data;
   const current =
-    page?.items.find((row) => row.feature_id === selected) ?? page?.items[0];
+    editing ??
+    page?.items.find((row) => row.feature_id === selected) ??
+    page?.items[0];
   return (
     <AdminShell
       title="AI 장소 조사"
@@ -117,7 +140,10 @@ export function ResearchClient() {
           type="button"
           variant="outline"
           loading={list.isFetching}
-          onClick={() => void list.refetch()}
+          disabled={change.isPending}
+          onClick={async () => {
+            if (await discard()) void list.refetch();
+          }}
         >
           <RefreshCwIcon />
           새로고침
@@ -126,7 +152,10 @@ export function ResearchClient() {
     >
       <form
         className="mb-4 flex flex-wrap gap-2"
-        action={(fields) => {
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          if (!(await discard())) return;
           setQuery({
             q: String(fields.get("q") ?? ""),
             status: String(fields.get("status") ?? ""),
@@ -158,7 +187,9 @@ export function ResearchClient() {
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <Button type="submit">검색</Button>
+        <Button type="submit" disabled={change.isPending}>
+          검색
+        </Button>
       </form>
       {list.isPending && <p role="status">조사 목록을 불러오는 중입니다.</p>}
       {list.isError && (
@@ -175,12 +206,27 @@ export function ResearchClient() {
           변경 사항을 반영했습니다.
         </p>
       )}
-      {page && page.total === 0 && (
+      {editing && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <p role="status">
+            저장하거나 수정을 취소한 뒤 다시 조사하거나 삭제할 수 있습니다.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={change.isPending}
+            onClick={() => void discard()}
+          >
+            수정 취소
+          </Button>
+        </div>
+      )}
+      {page && page.total === 0 && !editing && (
         <p className="py-12 text-center text-sm text-muted-foreground">
           조건에 맞는 조사 요청이 없습니다.
         </p>
       )}
-      {page && page.total > 0 && (
+      {page && (page.total > 0 || editing) && (
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)]">
           <div className="overflow-hidden rounded-lg border">
             <div className="flex items-center justify-between gap-3 border-b px-3 py-2">
@@ -192,10 +238,11 @@ export function ResearchClient() {
                   size="sm"
                   type="button"
                   variant="outline"
-                  disabled={query.offset === 0}
-                  onClick={() =>
-                    setQuery({ ...query, offset: query.offset - 20 })
-                  }
+                  disabled={change.isPending || query.offset === 0}
+                  onClick={async () => {
+                    if (await discard())
+                      setQuery({ ...query, offset: query.offset - 20 });
+                  }}
                 >
                   이전
                 </Button>
@@ -203,10 +250,11 @@ export function ResearchClient() {
                   size="sm"
                   type="button"
                   variant="outline"
-                  disabled={query.offset + 20 >= page.total}
-                  onClick={() =>
-                    setQuery({ ...query, offset: query.offset + 20 })
-                  }
+                  disabled={change.isPending || query.offset + 20 >= page.total}
+                  onClick={async () => {
+                    if (await discard())
+                      setQuery({ ...query, offset: query.offset + 20 });
+                  }}
                 >
                   다음
                 </Button>
@@ -216,7 +264,8 @@ export function ResearchClient() {
               <Queue
                 rows={page.items}
                 current={current?.feature_id}
-                open={(id) => {
+                open={async (id) => {
+                  if (id === current?.feature_id || !(await discard())) return;
                   setSelected(id);
                   change.reset();
                 }}
@@ -225,7 +274,14 @@ export function ResearchClient() {
           </div>
           {current && (
             <Editor
-              key={current.feature_id + "-" + current.revision}
+              key={`${current.feature_id}-${current.revision}-${draftKey}`}
+              editing={editing !== null}
+              onEdit={() => {
+                if (!editing) {
+                  change.reset();
+                  setEditing(current);
+                }
+              }}
               place={current}
               busy={change.isPending}
               submit={(cmd) => void submit(cmd)}

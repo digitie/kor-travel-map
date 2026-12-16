@@ -39,6 +39,7 @@ NOW = datetime.now(UTC)
 TICKET = {"feature_id": FID, "status": "queued", "revision": 5}
 ROW = dict(
     TICKET,
+    status="completed",
     name="장소",
     category="01040100",
     result={"closed": False},
@@ -117,7 +118,9 @@ def test_authenticated_read_and_patch(client: TestClient, monkeypatch: pytest.Mo
     edit = AsyncMock()
     monkeypatch.setattr(repo, "edit", edit)
     assert client.get(ADMIN, headers=SCOPE).status_code == 403
-    assert client.get(ADMIN + "?status=queued&q=장소", headers=HEADERS).json()["data"]["total"] == 1
+    assert (
+        client.get(ADMIN + "?status=completed&q=장소", headers=HEADERS).json()["data"]["total"] == 1
+    )
     assert client.get(DETAIL, headers=HEADERS).headers["ETag"] == '"5"'
     body = {"result": {"description": "편집"}}
     assert client.patch(DETAIL, json=body, headers=HEADERS).status_code == 428
@@ -166,3 +169,25 @@ def test_photo_is_private_and_scoped(client: TestClient, monkeypatch: pytest.Mon
     assert photo.await_args is not None
     assert photo.await_args.args[1:] == (FID, photo_id)
     assert client.delete(path, headers=MATCH).status_code == 404
+
+
+@pytest.mark.parametrize("state", ["queued", "running"])
+def test_busy_research_is_read_only(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    detail = AsyncMock(return_value=dict(ROW, status=state))
+    monkeypatch.setattr(repo, "detail", detail)
+    writes = [AsyncMock() for _ in range(4)]
+    for name, fn in zip(("edit", "remove_photo", "remove", "refresh"), writes, strict=True):
+        monkeypatch.setattr(repo, name, fn)
+    body = {"result": {"description": "편집"}}
+    assert client.get(DETAIL, headers=HEADERS).status_code == 200
+    detail.reset_mock()
+    assert client.patch(DETAIL, json=body, headers=MATCH).status_code == 409
+    assert client.delete(f"{DETAIL}/photos/{uuid4()}", headers=MATCH).status_code == 409
+    assert client.delete(DETAIL, headers=MATCH).status_code == 409
+    assert client.post(DETAIL + "/refresh", headers=MATCH).status_code == 409
+    assert detail.await_count == 4
+    assert all(call.kwargs == {"lock": True} for call in detail.await_args_list)
+    for fn in writes:
+        fn.assert_not_awaited()

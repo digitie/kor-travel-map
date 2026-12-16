@@ -130,7 +130,7 @@ it("관리자 확인 뒤 nav는 26개 링크이고 현재 경로를 aria-current
   const nav = screen.getByTestId("map-common-menu");
   expect(nav.querySelector('a[href="/ops/logs"]')).toBeNull();
   await within(nav).findByRole("link", { name: "로그·요청 타임라인" });
-  expect(within(nav).getAllByRole("link")).toHaveLength(26);
+  expect(within(nav).getAllByRole("link")).toHaveLength(27);
   const current = within(nav).getByRole("link", { name: "중복 검토" });
   expect(current.getAttribute("aria-current")).toBe("page");
   expect(current.getAttribute("href")).toBe("/admin/features/dedup-reviews");

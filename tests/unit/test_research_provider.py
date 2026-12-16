@@ -39,18 +39,24 @@ def test_research_contract() -> None:
         _HOURS,
     )
     result = research._parse(answer)
-    assert result.opening_hours and result.opening_hours.periods[0].duration_minutes == 360
-    assert result.closed is False and result.booking_urls == ["https://stay.kr/rooms/3"]
+    assert result.opening_hours
+    assert result.opening_hours.periods[0].duration_minutes == 360
+    assert result.closed is False
+    assert result.booking_urls == ["https://stay.kr/rooms/3"]
     assert result.homepage_url == "https://hotel.kr/"
-    assert result.recommended_menus and result.recommended_menus[0].price == "3,000원"
-    assert result.signature_menus and result.signature_menus[0].price is None
+    assert result.recommended_menus
+    assert result.recommended_menus[0].price == "3,000원"
+    assert result.signature_menus
+    assert result.signature_menus[0].price is None
     prompt = research._prompt(_PLACE)
-    assert "private" not in prompt and "전주시" in prompt and "폐업" in prompt
+    assert "private" not in prompt
+    assert "전주시" in prompt
+    assert "폐업" in prompt
 
 
 @pytest.mark.parametrize("body", ["잘못된 JSON", '{"description":"A","closed":"false"}'])
 def test_invalid_research(body: str) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="validation error"):
         research._parse(SearchResult(body, None, ()))
 
 

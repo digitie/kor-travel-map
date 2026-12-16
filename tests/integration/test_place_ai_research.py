@@ -233,3 +233,24 @@ async def test_source_change_and_expired_last_attempt(migrated_session: AsyncSes
     assert row["error_code"] == "LEASE_EXPIRED"
     assert row["status"] == "failed"
     assert row["photos"] == []
+
+
+async def test_hidden_place_keeps_admin_record_but_cannot_run(
+    migrated_session: AsyncSession,
+) -> None:
+    s = migrated_session
+    fid = await _place(s, "suppressed")
+    # 요청 직후 비공개로 전환된 상황을 원천 변경 없이 구성한다.
+    await s.execute(
+        text("INSERT INTO feature.place_ai_research(feature_id) VALUES (:id)"), {"id": fid}
+    )
+    assert await repo.submit(s, fid) is None
+    assert await repo.claim(s, gallery=True, wikipedia=True) is None
+    row = await repo.detail(s, fid)
+    assert row is not None
+    assert row["status"] == "failed"
+    assert row["error_code"] == "PLACE_UNAVAILABLE"
+    assert not await repo.refresh(s, fid)
+    rows, total = await repo.listing(s, str(fid), "failed", 10, 0)
+    assert total == 1
+    assert rows == [row]

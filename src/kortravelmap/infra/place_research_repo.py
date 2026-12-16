@@ -13,10 +13,9 @@ from kortravelmap.dto.visitor_info import PlaceImage
 from kortravelmap.infra import place_gallery_repo, wikipedia_repo
 from kortravelmap.place_research.models import ResearchOutput, ResearchResult
 
-_PUBLIC = """f.kind='place' AND f.lifecycle_state='active'
-    AND f.publication_state='published' AND f.quality_state='valid'"""
+# 비공개로 바뀐 요청도 관리자에게는 남긴다. 접수·실행은 공개 뷰의 세 상태 축을 따른다.
 _BUMP = "revision=nextval('feature.place_ai_revision'), updated_at=clock_timestamp()"
-_JOIN = """FROM feature.place_ai_research r JOIN feature.features f USING(feature_id)"""
+_ADMIN_JOIN = "FROM feature.place_ai_research AS r JOIN feature.features AS f USING(feature_id)"
 _COLUMNS = """r.feature_id, f.name, f.category, r.status, r.revision, r.result,
     r.requested_at, r.updated_at, r.completed_at, r.error_code,
     COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -28,9 +27,10 @@ _COLUMNS = """r.feature_id, f.name, f.category, r.status, r.revision, r.result,
 async def submit(session: AsyncSession, fid: UUID) -> dict[str, Any] | None:
     # 충돌 뒤 별도 문장으로 새 snapshot에서 확인한다. 읽기 재시도는 revision도 바꾸지 않는다.
     await session.execute(
-        text(f"""
+        text("""
         INSERT INTO feature.place_ai_research(feature_id)
-        SELECT f.feature_id FROM feature.features f WHERE f.feature_id=:fid AND {_PUBLIC}
+        SELECT f.feature_id FROM feature.public_features AS f
+        WHERE f.feature_id=:fid AND f.kind='place'
         ON CONFLICT (feature_id) DO NOTHING
     """),
         {"fid": fid},
@@ -38,9 +38,10 @@ async def submit(session: AsyncSession, fid: UUID) -> dict[str, Any] | None:
     row = (
         (
             await session.execute(
-                text(f"""
-        SELECT r.feature_id,r.status,r.revision {_JOIN}
-        WHERE r.feature_id=:fid AND {_PUBLIC}
+                text("""
+        SELECT r.feature_id,r.status,r.revision FROM feature.place_ai_research AS r
+        JOIN feature.public_features AS f USING(feature_id)
+        WHERE r.feature_id=:fid AND f.kind='place'
     """),
                 {"fid": fid},
             )
@@ -52,7 +53,7 @@ async def submit(session: AsyncSession, fid: UUID) -> dict[str, Any] | None:
 
 
 async def detail(session: AsyncSession, fid: UUID, *, lock: bool = False) -> dict[str, Any] | None:
-    sql = f"SELECT {_COLUMNS} {_JOIN} WHERE r.feature_id=:fid"
+    sql = f"SELECT {_COLUMNS} {_ADMIN_JOIN} WHERE r.feature_id=:fid"
     row = (
         (await session.execute(text(sql + (" FOR UPDATE OF r" if lock else "")), {"fid": fid}))
         .mappings()
@@ -65,7 +66,7 @@ async def listing(
     session: AsyncSession, query: str, status: str | None, limit: int, offset: int
 ) -> tuple[list[dict[str, Any]], int]:
     where = (
-        _JOIN
+        _ADMIN_JOIN
         + """ WHERE (CAST(:state AS text) IS NULL OR r.status=:state)
         AND (strpos(lower(f.name), lower(:q))>0 OR cast(r.feature_id AS text)=:q)"""
     )
@@ -127,10 +128,10 @@ async def refresh(session: AsyncSession, fid: UUID) -> bool:
     # 이 경로는 INSERT를 하지 않는다. 성공했던 결과는 새 조사 성공까지 유지한다.
     return (
         await session.scalar(
-            text(f"""UPDATE feature.place_ai_research r SET {_BUMP},
-        status='queued', claim_id=NULL, attempts=0, error_code=NULL, available_at=now()
-        FROM feature.features f WHERE r.feature_id=:fid AND f.feature_id=r.feature_id
-        AND {_PUBLIC} AND r.status IN ('completed','failed') RETURNING r.feature_id"""),
+            text(f"""UPDATE feature.place_ai_research AS r
+        SET status='queued', claim_id=NULL, attempts=0, error_code=NULL, available_at=now(), {_BUMP}
+        FROM feature.public_features AS f WHERE r.feature_id=:fid AND f.feature_id=r.feature_id
+        AND f.kind='place' AND r.status IN ('completed','failed') RETURNING r.feature_id"""),
             {"fid": fid},
         )
         is not None
@@ -144,11 +145,13 @@ async def claim(
     row = (
         (
             await session.execute(
-                text(f"""
+                text("""
         SELECT r.feature_id, f.name, f.category, f.address, f.row_revision,
             x_extension.st_y(f.coord) AS latitude, x_extension.st_x(f.coord) AS longitude,
-            ({_PUBLIC}) AS eligible, r.attempts
-        {_JOIN} WHERE r.status IN ('queued','running') AND r.available_at <= now()
+            (f.feature_id IS NOT NULL) AS eligible, r.attempts
+        FROM feature.place_ai_research AS r
+        LEFT JOIN feature.public_features AS f ON f.feature_id=r.feature_id AND f.kind='place'
+        WHERE r.status IN ('queued','running') AND r.available_at <= now()
         ORDER BY r.available_at, r.feature_id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
     """)
             )
@@ -221,10 +224,10 @@ async def finish(
             is not None
         )
     changed = await session.scalar(
-        text(f"""UPDATE feature.place_ai_research r SET {_BUMP},
-        status='completed', completed_at=now(), claim_id=NULL, error_code=NULL,
-        result=CAST(:data AS jsonb)
-        FROM feature.features f WHERE f.feature_id=r.feature_id AND {_PUBLIC}
+        text(f"""UPDATE feature.place_ai_research AS r
+        SET status='completed', completed_at=now(), claim_id=NULL, error_code=NULL,
+        result=CAST(:data AS jsonb), {_BUMP}
+        FROM feature.public_features AS f WHERE f.feature_id=r.feature_id AND f.kind='place'
         AND f.row_revision=r.source_revision AND {owner}
         RETURNING r.feature_id"""),
         {**args, "data": output.result.model_dump_json(exclude_none=True)},
