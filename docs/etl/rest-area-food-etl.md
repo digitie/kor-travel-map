@@ -75,6 +75,39 @@ PinVi 휴게소·고속도로 주유소 상세에 음식 정보가 없다. 한�
    비거나 일부만 와도 Valkey 교체 거부(ShrinkGuard 90%)가 막는다. 0원 행은 대표·계절 목록에서 빼고, 합친 메뉴의
    같은 (이름, 가격)은 한 번만 둔다.
 
+## 추천 메뉴 전달과 전환 순서 (2026-12-16)
+
+Transport의 `rest-area-food` 각 항목에서 `recommended_menus`만 추가로 읽는다. 표준 코드별로
+같은 항목의 현재 메뉴와 이름이 일치하는 추천만 남긴다. 앞뒤 공백, 빈 이름, 중복, 0원 매장 안내를
+제외하고 가격 미상은 기존 메뉴 규칙대로 허용한다. 첫 등장 순서로 최대 세 개를 전달한다.
+같은 행선지의 0615 코드와 0502 전용 코드가 합쳐지면 0615 추천부터 채운다. 방향이 충돌하는
+코드의 추천은 합치지 않는다. 도로공사 원천의 `is_recommended`, 메뉴 태그 및 대표·계절 순위는 유지한다.
+Map은 검색을 실행하지 않으며 추천 근거나 외부 URL을 새로 저장하지 않는다.
+
+먹거리 상태에만 문자열 배열을 추가한다. 기존 `menus` 확장과 같이 Valkey의
+`transport.rest_area_food` 키 버전과 세대·신선도·교체 거부 기준은 유지한다.
+필드가 없는 이전 export와 이전 Valkey 값은 빈 배열로 읽는다. 명시된 값의 자료형이 문자열 배열과
+다르면 기존 계약 오류 처리를 따른다. Valkey에서 읽을 때도 동일 세대의 메뉴로 한 번 더 제한한다.
+
+| 서비스 상세 GET 경로 | PinVi가 읽는 추천명 |
+|---|---|
+| `/v1/service/transport/rest-areas/{feature_id}` | `data.food.recommended_menus` |
+| `/v1/service/transport/fuel-stations/{feature_id}` | `data.rest_area_food.rest_area.recommended_menus` |
+
+두 경로는 같은 `RestAreaFoodState`를 사용한다. 먹거리 자체가 없으면 기존처럼 블록이
+`null`이다. 주유소에서는 같은 방향의 자동 짝만 노출한다. 검토 짝, 목록, PG 장소 정보,
+사용자용 OpenAPI에는 추천을 추가하지 않는다. PinVi 계약은
+[서비스 OpenAPI](../../packages/kor-travel-map-api/openapi.service.json)다.
+
+1. Transport의 새 항목 필드는 구버전 Map 수집기가 무시한다. **Map API 인스턴스를 모두 먼저 갱신**하고
+   이전 먹거리 세대에서 `recommended_menus: []`와 기존 대표 메뉴가 함께 나오는지 확인한다.
+2. Map Dagster를 갱신한 뒤 Transport의 새 export가 준비되면 `transport_state_rest_area_food`를
+   한 번 실행한다. 새 세대와 두 상세 경로의 추천 순서, 반대 방향 격리, 검토 짝 제외를 확인한다.
+3. **롤백** 시 새 적재를 중지하고 진행 중인 새 실행이 남지 않았는지 확인한다. 구버전 Dagster로
+   먹거리를 한 번 다시 적재하고 추천 키가 없는 세대로 교체된 것을 확인한 뒤 API를 되돌린다.
+   구버전 API는 `extra="forbid"` 때문에 빈 배열이라도 새 키가 있으면 먹거리 블록 전체를 생략한다.
+   재적재가 실패하면 새 API를 유지하고 원인을 확인한다. Valkey 키를 직접 삭제하거나 교체 거부를 우회하지 않는다.
+
 ## 대안 검토
 
 - **PinVi가 transport를 직접 부른다**: PinVi는 Map 서비스 API만 쓰고(ADR-106·114) transport export는 Map 토큰·접속

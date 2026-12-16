@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Final, Literal
 
+from kortravelmap.dto.transport_state import current_menu_picks
 from kortravelmap.providers.kor_travel_transport import (
     TransportRestArea,
     TransportRestAreaFood,
@@ -125,6 +126,18 @@ class RestAreaLink:
         return self.food is not None and self.confidence >= REST_AREA_LINK_AUTO_CONFIDENCE
 
 
+def _compatible_picks(primary: TransportRestAreaFood, source: TransportRestAreaFood) -> bool:
+    """이름과 행선지가 같아도 방향이나 노선이 충돌하는 옛 코드의 추천은 제외한다."""
+    if source.direction and source.direction != primary.direction:
+        return False
+    if _route_relation(primary.route_code, source.route_code) == "conflict":
+        return False
+    # 0502가 함양처럼 복수 노선을 쉼표로 구분해 주는 경우가 있다.
+    routes = {s.strip() for s in (primary.route_name or "").split(",") if s.strip()}
+    other = {s.strip() for s in (source.route_name or "").split(",") if s.strip()}
+    return not routes or not other or not routes.isdisjoint(other)
+
+
 def link_rest_areas(
     areas: Iterable[tuple[str, str]],
     foods: Iterable[TransportRestAreaFood],
@@ -149,11 +162,21 @@ def link_rest_areas(
         elif len(classified) == 1 and menu_only:
             # 0615 코드 하나 + 0502에만 있는 옛 코드(2026-11-27 함양 000551 ↔ 000161). 코드·방향은
             # 0615, 메뉴는 합치되 같은 (이름, 가격)은 한 번만 둔다.
+            primary = classified[0]
+            menus = _dedupe_menus(
+                primary.menus + tuple(menu for food in menu_only for menu in food.menus)
+            )
+            # 같은 행선지의 0615 추천을 우선하고 방향이 충돌하는 옛 코드의 추천은 섞지 않는다.
+            picks = (
+                name
+                for source in (primary, *menu_only)
+                if _compatible_picks(primary, source)
+                for name in source.recommended_menus
+            )
             merged = replace(
-                classified[0],
-                menus=_dedupe_menus(
-                    classified[0].menus
-                    + tuple(menu for food in menu_only for menu in food.menus)
+                primary, menus=menus,
+                recommended_menus=tuple(
+                    current_menu_picks(picks, {menu.name for menu in menus if menu.price != 0})
                 ),
             )
             first[natural_key] = RestAreaLink(

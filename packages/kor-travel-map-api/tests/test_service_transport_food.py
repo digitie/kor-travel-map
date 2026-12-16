@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from typing import Any
@@ -79,6 +80,11 @@ def _food(
         coord=StateCoordinate(lon=128.2, lat=36.4), std_rest_code="000101", ex_name=name,
         route_code="0010", route_name="경부선", direction_code=direction, link_method="name_exact",
         link_confidence=1.0, menu_count=2, price_min=4500, price_median=4500, price_max=9000,
+        menus=[
+            RestAreaMenuItemState(name="소떡소떡", price=4500, tags=["best"], season="all_year"),
+            RestAreaMenuItemState(name="국밥", price=9000, tags=[]),
+        ],
+        recommended_menus=["국밥", "소떡소떡"],
         featured=[
             RestAreaMenuItemState(name="소떡소떡", price=4500, tags=["best"], season="all_year")
         ],
@@ -128,7 +134,10 @@ _VALUES: dict[str, dict[str, str]] = {
                 _pair(_STATION_LOCAL, "상서현대셀프", 190.0, 0.3, "distance_only"),
             ],
         ).model_dump_json(),
-        _REST_UP: _food(_REST_UP, "사천휴게소(순천방향)", "up").model_dump_json(),
+        # 이전 세대에는 추천 키가 없었다.
+        _REST_UP: _food(_REST_UP, "사천휴게소(순천방향)", "up").model_dump_json(
+            exclude={"recommended_menus"}
+        ),
     },
     "transport.fuel_stations": {
         _STATION_DOWN: _station(_STATION_DOWN, "YM21유통 사천(하)주유소/충전소").model_dump_json(),
@@ -195,6 +204,7 @@ def test_rest_area_detail_carries_the_food_summary(client: TestClient) -> None:
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["food"]["std_rest_code"] == "000101"
+    assert data["food"]["recommended_menus"] == ["국밥", "소떡소떡"]
     assert data["food"]["featured"][0] == {
         "name": "소떡소떡", "price": 4500, "tags": ["best"], "season": "all_year",
     }
@@ -202,6 +212,23 @@ def test_rest_area_detail_carries_the_food_summary(client: TestClient) -> None:
     assert data["food_freshness"]["dataset"] == "transport.rest_area_food"
     # 검토 짝(automatic=false)은 서비스 응답에 싣지 않는다.
     assert [entry["automatic"] for entry in data["food"]["stations"]] == [True]
+
+
+def test_old_food_without_picks_uses_empty_list(client: TestClient) -> None:
+    data = client.get(f"/v1/service/transport/rest-areas/{_REST_UP}").json()["data"]
+    assert data["food"]["recommended_menus"] == []
+    assert data["food"]["featured"][0]["name"] == "소떡소떡"
+
+
+def test_food_read_rechecks_picks_against_stored_menus(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = _VALUES["transport.rest_area_food"]
+    raw = json.loads(values[_REST_DOWN])
+    raw["recommended_menus"] = ["반대 방향", "소떡소떡", "소떡소떡", "국밥"]
+    monkeypatch.setitem(values, _REST_DOWN, json.dumps(raw))
+    data = client.get(f"/v1/service/transport/rest-areas/{_REST_DOWN}").json()["data"]
+    assert data["food"]["recommended_menus"] == ["소떡소떡", "국밥"]
 
 
 def test_rest_area_without_a_link_or_dataset_keeps_the_detail(client: TestClient) -> None:
@@ -219,6 +246,8 @@ def test_fuel_station_detail_pairs_the_same_direction_rest_area(client: TestClie
     data = client.get(f"/v1/service/transport/fuel-stations/{_STATION_DOWN}").json()["data"]
     paired = data["rest_area_food"]
     assert paired["rest_area"]["feature_id"] == _REST_DOWN
+    assert paired["rest_area"]["recommended_menus"] == ["국밥", "소떡소떡"]
+    assert [pair["automatic"] for pair in paired["rest_area"]["stations"]] == [True]
     assert paired["method"] == "name_updown_nearest"
     assert paired["confidence"] >= 0.8
     assert paired["distance_m"] == 14.0
@@ -343,4 +372,5 @@ def test_an_old_rest_area_id_still_finds_the_rest_area(client: TestClient) -> No
     data = response.json()["data"]
     assert data["item"]["feature_id"] == _REST_DOWN
     assert data["food"]["std_rest_code"] == "000101"
+    assert data["food"]["recommended_menus"] == ["국밥", "소떡소떡"]
     assert client.get("/v1/service/transport/rest-areas/f_global_p_unknown").status_code == 404

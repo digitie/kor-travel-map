@@ -16435,8 +16435,7 @@ export interface components {
          *
          *     ``feature_id``는 같은 휴게소의 :class:`RestAreaState` ``feature_id``다(데이터셋
          *     ``transport.rest_area_food``). 값은 transport ``rest-area-food`` export에서 결정적으로 계산한다
-         *     — LLM을 쓰지
-         *     않는다.
+         *     — Map은 별도 검색이나 추천 생성을 하지 않는다.
          */
         RestAreaFoodState: {
             /**
@@ -16493,6 +16492,11 @@ export interface components {
             price_median?: number | null;
             /** Price Min */
             price_min?: number | null;
+            /**
+             * Recommended Menus
+             * @description Transport 추천 순서대로 이 방향의 판매 메뉴명 최대 3개. 도로공사 추천 태그와 별개이며 추천이 없거나 이전 수집본이면 빈 배열.
+             */
+            recommended_menus?: string[];
             /**
              * Rest Area Name
              * @description 휴게소 표시 이름(RestAreaState.name과 같다).
