@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -13,7 +14,12 @@ from typing import Any
 
 import pytest
 
-from kortravelmap.dto.transport_state import FuelStationState, StateAddress, StateCoordinate
+from kortravelmap.dto.transport_state import (
+    FuelStationState,
+    RestAreaMenuRecommendationState,
+    StateAddress,
+    StateCoordinate,
+)
 from kortravelmap.providers import kor_travel_transport as transport
 from kortravelmap.providers.kor_travel_transport import (
     TransportRestArea,
@@ -58,10 +64,15 @@ def _food(
     direction: Any = "down",
     menus: tuple[TransportRestAreaFoodMenu, ...] = (),
     picks: tuple[str, ...] = (),
+    unmatched: tuple[str, ...] = (),
 ) -> TransportRestAreaFood:
     return TransportRestAreaFood(
         std_rest_code=code, name=name, facility_class=cls, direction=direction,
-        route_code="0010", route_name="경부선", menus=menus, recommended_menus=picks,
+        route_code="0010", route_name="경부선", menus=menus,
+        menu_recommendations=tuple(
+            RestAreaMenuRecommendationState(name=name, matched=name in picks)
+            for name in (*picks, *unmatched)
+        ),
     )
 
 
@@ -110,6 +121,7 @@ def test_golden_rest_area_food_parses() -> None:
     assert foods[1].facility_class == "gas_station"
     assert foods[1].menus == ()
     assert foods[0].recommended_menus == ()
+    assert foods[0].menu_recommendations == ()
 
 
 def test_picks_keep_export_order_and_only_current_menu_names() -> None:
@@ -124,12 +136,90 @@ def test_picks_keep_export_order_and_only_current_menu_names() -> None:
     food = transport.parse_rest_area_food(item)
     assert food.recommended_menus == ("라면", "떡", "우동")
     assert [m.name for m in food.menus if m.is_recommended] == ["국밥"]
+    assert all(pick.matched for pick in food.menu_recommendations)
+    assert tuple(pick.name for pick in food.menu_recommendations) == food.recommended_menus
+
+
+def test_guidance_only_code_cannot_supply_web_picks_after_merge() -> None:
+    item = json.loads(GOLDEN.read_text("utf-8"))["items"][0]
+    item["menus"] = [{"seq": "1", "name": "매장 안내", "price": 0}]
+    item["menu_recommendations"] = [{"name": "군밤", "matched": False}]
+    primary = transport.parse_rest_area_food(item)
+    assert primary.menu_recommendations == ()
+    other = replace(
+        primary, std_rest_code="000162", facility_class=None, menus=(_menu("2", "우동", None),),
+        menu_recommendations=(RestAreaMenuRecommendationState(name="우동", matched=True),),
+    )
+    linked = link_rest_areas([("area", primary.name)], [primary, other])["area"].food
+    assert linked is not None
+    assert linked.menu_recommendations == other.menu_recommendations
+    assert [menu.price for menu in linked.menus] == [0, None]
+
+
+def test_nfc_menu_keys_keep_official_spelling_and_first_pick_order() -> None:
+    item = json.loads(GOLDEN.read_text("utf-8"))["items"][0]
+    official = unicodedata.normalize("NFD", "우동")
+    item["menus"] = [
+        {"seq": str(i), "name": name, "price": price}
+        for i, (name, price) in enumerate([
+            ("매장 안내", 0), ("우동", 0), (official, None), ("국밥", 8000),
+        ])
+    ]
+    item["menu_recommendations"] = [
+        {"name": unicodedata.normalize("NFD", "매장 안내"), "matched": False},
+        {"name": "우동", "matched": True},
+        {"name": official, "matched": True},
+        {"name": "군밤", "matched": False},
+        {"name": unicodedata.normalize("NFD", "군밤"), "matched": False},
+        {"name": unicodedata.normalize("NFD", "국밥"), "matched": False},
+        {"name": unicodedata.normalize("NFD", "국밥"), "matched": True},
+    ]
+    food = transport.parse_rest_area_food(item)
+    assert [(p.name, p.matched) for p in food.menu_recommendations] == [
+        (official, True), ("군밤", False), ("국밥", True),
+    ]
+    assert food.recommended_menus == (official, "국밥")
+    del item["menu_recommendations"]
+    item["recommended_menus"] = ["우동", official, unicodedata.normalize("NFD", "매장 안내")]
+    assert transport.parse_rest_area_food(item).recommended_menus == (official,)
+
+
+def test_matching_keeps_only_safe_consistent_rows_and_one_shared_limit() -> None:
+    item = json.loads(GOLDEN.read_text("utf-8"))["items"][0]
+    item["menus"] = [
+        {"seq": str(i), "name": name, "price": price}
+        for i, (name, price) in enumerate([("국밥", 8000), ("우동", None), ("매장", 0)])
+    ]
+    item["recommended_menus"] = ["국밥"]
+    item["menu_recommendations"] = [
+        None, "국밥", {}, {"name": 1, "matched": False},
+        {"name": "국밥", "matched": "true"}, {"name": "국밥", "matched": 1},
+        {"name": "단종", "matched": True}, {"name": "국밥", "matched": False},
+        {"name": "매장", "matched": True}, {"name": "매장", "matched": False},
+        {"name": "설명", "matched": False, "reason": "추가 정보"},
+        *({"name": name, "matched": False} for name in (
+            " ", "https://example.com", "www.example.com", "<태그>", "가" * 201, "줄\n바꿈",
+        )),
+        {"name": " 호두과자 ", "matched": False}, {"name": "호두과자", "matched": False},
+        {"name": "우동", "matched": True}, {"name": "꽈배기", "matched": False},
+        {"name": "국밥", "matched": True},
+    ]
+    food = transport.parse_rest_area_food(item)
+    assert [(pick.name, pick.matched) for pick in food.menu_recommendations] == [
+        ("호두과자", False), ("우동", True), ("꽈배기", False),
+    ]
+    assert food.recommended_menus == ("우동",)
+    assert not transport.parse_rest_area_food({**item, "menus": []}).menu_recommendations
+    empty = transport.parse_rest_area_food({**item, "menu_recommendations": []})
+    assert empty.recommended_menus == ()
 
 
 @pytest.mark.parametrize(
     ("change", "match"),
     [
         ({"menus": None}, "menus"),
+        ({"menu_recommendations": None}, "menu_recommendations"),
+        ({"menu_recommendations": "국밥"}, "menu_recommendations"),
         ({"recommended_menus": None}, "recommended_menus"),
         ({"recommended_menus": "우동"}, "recommended_menus"),
         ({"recommended_menus": ["우동", {"name": "국밥"}]}, "recommended_menus"),
@@ -196,13 +286,61 @@ def test_a_menu_only_code_is_merged_into_the_single_classified_code() -> None:
     assert link.candidates == ("000161", "000551")
 
 
+def test_another_code_cannot_rescue_a_stale_match() -> None:
+    item = json.loads(GOLDEN.read_text("utf-8"))["items"][0]
+    item["menu_recommendations"] = [{"name": "다른 코드 메뉴", "matched": True}]
+    primary = transport.parse_rest_area_food(item)
+    other = replace(
+        primary, std_rest_code="000161", facility_class=None,
+        menus=(_menu("1", "다른 코드 메뉴", 9000),), menu_recommendations=(),
+    )
+    linked = link_rest_areas([("area", primary.name)], [primary, other])["area"].food
+    assert linked is not None
+    assert "다른 코드 메뉴" in {m.name for m in linked.menus}
+    assert linked.menu_recommendations == ()
+
+
+@pytest.mark.parametrize(
+    ("direction", "route_code", "route_name"),
+    [("up", "0010", "경부선"), (None, "9999", "경부선"), (None, None, "다른노선")],
+)
+def test_conflicting_legacy_menu_cannot_hide_an_unmatched_pick(
+    direction: str | None, route_code: str | None, route_name: str,
+) -> None:
+    name = "함양(대전)휴게소"
+    primary = _food(
+        "000551", name, menus=(_menu("1", "우동", 6000),),
+        picks=("우동",), unmatched=("약과",),
+    )
+    conflicting = replace(
+        _food("000162", name, cls=None, direction=direction,
+              menus=(_menu("2", "약과", 2000, best=True, season="summer"),),
+              picks=("약과",), unmatched=("튀김",)),
+        route_code=route_code, route_name=route_name,
+    )
+    [state] = rest_area_food_states(
+        [_area("함양(대전)")], [conflicting, primary],
+        collected_at=datetime(2026, 12, 17, tzinfo=UTC),
+    )
+    assert [(p.name, p.matched) for p in state.menu_recommendations] == [
+        ("우동", True), ("약과", False),
+    ]
+    assert state.recommended_menus == ["우동"]
+    assert [m.name for m in state.menus] == ["우동"]
+    assert state.menu_count == 1
+    assert state.price_min == 6000
+    assert state.featured == []
+    assert state.seasonal == []
+
+
 def test_merged_picks_prefer_primary_and_do_not_cross_directions() -> None:
     foods = [
-        _food("000161", "함양(대전)휴게소", cls=None, direction=None,
-              menus=(_menu("1", "국밥", 9000),), picks=("국밥",)),
-        _food("000551", "함양(대전)휴게소", menus=(_menu("2", "우동", 6000),), picks=("우동",)),
         _food("000162", "함양(대전)휴게소", cls=None, direction="up",
-              menus=(_menu("3", "반대쪽", 6000),), picks=("반대쪽",)),
+              menus=(_menu("3", "반대쪽", 6000),), picks=("반대쪽",), unmatched=("튀김",)),
+        _food("000161", "함양(대전)휴게소", cls=None, direction=None,
+              menus=(_menu("1", "국밥", 9000),), picks=("국밥",), unmatched=("찰떡",)),
+        _food("000551", "함양(대전)휴게소", menus=(_menu("2", "우동", 6000),),
+              picks=("우동",), unmatched=("국밥", "약과")),
         _food("000552", "함양(통영)휴게소", direction="up",
               menus=(_menu("4", "떡", 3000),), picks=("떡",)),
     ]
@@ -210,6 +348,11 @@ def test_merged_picks_prefer_primary_and_do_not_cross_directions() -> None:
         [_area("함양(대전)"), _area("함양(통영)")], foods,
         collected_at=datetime(2026, 12, 16, tzinfo=UTC),
     )
+    down = next(s for s in states if s.std_rest_code == "000551")
+    assert {m.name for m in down.menus} == {"국밥", "우동"}
+    assert [(p.name, p.matched) for p in down.menu_recommendations] == [
+        ("우동", True), ("약과", False), ("국밥", True),
+    ]
     assert {s.std_rest_code: s.recommended_menus for s in states} == {
         "000551": ["우동", "국밥"], "000552": ["떡"],
     }
@@ -226,12 +369,15 @@ def test_legacy_recommendations_exclude_conflicting_routes(
     primary = replace(_food("000551", name), route_name="통영대전선")
     legacy = replace(
         _food("000161", name, cls=None, direction=None,
-              menus=(_menu("1", "국밥", 9000),), picks=("국밥",)),
+              menus=(_menu("1", "국밥", 9000),), picks=("국밥",), unmatched=("군밤",)),
         route_name=route, route_code=code,
     )
     linked = link_rest_areas([("area", name)], [primary, legacy])["area"].food
     assert linked is not None
     assert list(linked.recommended_menus) == expected
+    assert [p.name for p in linked.menu_recommendations if not p.matched] == (
+        ["군밤"] if expected else []
+    )
 
 
 def test_ambiguous_names_and_shared_codes_are_not_linked() -> None:

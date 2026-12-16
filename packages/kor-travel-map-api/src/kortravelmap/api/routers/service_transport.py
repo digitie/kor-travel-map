@@ -932,6 +932,9 @@ def _parse_food(value: bytes | str | None, feature_id: str) -> RestAreaFoodState
     except ValidationError:
         _LOGGER.warning("휴게소 먹거리 값 모양이 다르다: %s", feature_id)
         return None
+    if food.feature_id != feature_id:
+        _LOGGER.warning("휴게소 먹거리의 상태 ID가 조회 키와 다르다.")
+        return None
     return food.model_copy(
         update={"stations": [station for station in food.stations if station.automatic]}
     )
