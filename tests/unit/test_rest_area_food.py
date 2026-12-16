@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -56,10 +57,11 @@ def _food(
     cls: Any = "rest_area",
     direction: Any = "down",
     menus: tuple[TransportRestAreaFoodMenu, ...] = (),
+    picks: tuple[str, ...] = (),
 ) -> TransportRestAreaFood:
     return TransportRestAreaFood(
         std_rest_code=code, name=name, facility_class=cls, direction=direction,
-        route_code="0010", route_name="경부선", menus=menus,
+        route_code="0010", route_name="경부선", menus=menus, recommended_menus=picks,
     )
 
 
@@ -107,12 +109,30 @@ def test_golden_rest_area_food_parses() -> None:
     assert foods[0].menus[0].menu_updated_on == date(2026, 1, 9)
     assert foods[1].facility_class == "gas_station"
     assert foods[1].menus == ()
+    assert foods[0].recommended_menus == ()
+
+
+def test_picks_keep_export_order_and_only_current_menu_names() -> None:
+    item = json.loads(GOLDEN.read_text("utf-8"))["items"][0]
+    item["menus"] = [
+        {"seq": str(i), "name": name, "price": price, "is_recommended": i == 0}
+        for i, (name, price) in enumerate(
+            [("국밥", 8000), ("우동", None), ("라면", 5000), ("떡", 2000), ("매장", 0)]
+        )
+    ]
+    item["recommended_menus"] = ["단종", "매장", " ", " 라면 ", "라면", "떡", "우동", "국밥"]
+    food = transport.parse_rest_area_food(item)
+    assert food.recommended_menus == ("라면", "떡", "우동")
+    assert [m.name for m in food.menus if m.is_recommended] == ["국밥"]
 
 
 @pytest.mark.parametrize(
     ("change", "match"),
     [
         ({"menus": None}, "menus"),
+        ({"recommended_menus": None}, "recommended_menus"),
+        ({"recommended_menus": "우동"}, "recommended_menus"),
+        ({"recommended_menus": ["우동", {"name": "국밥"}]}, "recommended_menus"),
         ({"facility_class": "toilet"}, "facility_class"),
         ({"direction": "left"}, "direction"),
         ({"std_rest_code": ""}, "std_rest_code"),
@@ -174,6 +194,44 @@ def test_a_menu_only_code_is_merged_into_the_single_classified_code() -> None:
     assert link.food.std_rest_code == "000551"
     assert [menu.name for menu in link.food.menus] == ["국밥"]
     assert link.candidates == ("000161", "000551")
+
+
+def test_merged_picks_prefer_primary_and_do_not_cross_directions() -> None:
+    foods = [
+        _food("000161", "함양(대전)휴게소", cls=None, direction=None,
+              menus=(_menu("1", "국밥", 9000),), picks=("국밥",)),
+        _food("000551", "함양(대전)휴게소", menus=(_menu("2", "우동", 6000),), picks=("우동",)),
+        _food("000162", "함양(대전)휴게소", cls=None, direction="up",
+              menus=(_menu("3", "반대쪽", 6000),), picks=("반대쪽",)),
+        _food("000552", "함양(통영)휴게소", direction="up",
+              menus=(_menu("4", "떡", 3000),), picks=("떡",)),
+    ]
+    states = rest_area_food_states(
+        [_area("함양(대전)"), _area("함양(통영)")], foods,
+        collected_at=datetime(2026, 12, 16, tzinfo=UTC),
+    )
+    assert {s.std_rest_code: s.recommended_menus for s in states} == {
+        "000551": ["우동", "국밥"], "000552": ["떡"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("code", "route", "expected"),
+    [(None, "다른노선", []), (None, "통영대전선, 중부선", ["국밥"]), ("9999", "통영대전선", [])],
+)
+def test_legacy_recommendations_exclude_conflicting_routes(
+    code: str | None, route: str, expected: list[str],
+) -> None:
+    name = "함양(대전)휴게소"
+    primary = replace(_food("000551", name), route_name="통영대전선")
+    legacy = replace(
+        _food("000161", name, cls=None, direction=None,
+              menus=(_menu("1", "국밥", 9000),), picks=("국밥",)),
+        route_name=route, route_code=code,
+    )
+    linked = link_rest_areas([("area", name)], [primary, legacy])["area"].food
+    assert linked is not None
+    assert list(linked.recommended_menus) == expected
 
 
 def test_ambiguous_names_and_shared_codes_are_not_linked() -> None:

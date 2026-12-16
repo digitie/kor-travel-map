@@ -1085,6 +1085,9 @@ async def test_linked_rest_areas_carry_the_krex_code_and_the_state_job_summarize
     from kortravelmap.dagster.transport_state import TRANSPORT_STATE_SPECS
 
     food = _golden("rest-area-food.json")
+    row = food["items"][0]
+    names = [menu["name"] for menu in row["menus"]]
+    row["recommended_menus"] = ["판매 종료", names[2], names[0], names[2]]
     responses = {
         "/v1/service/exports/rest-areas": {
             **_golden("rest-areas.json"), "has_more": False, "next_cursor": None,
@@ -1105,6 +1108,8 @@ async def test_linked_rest_areas_carry_the_krex_code_and_the_state_job_summarize
     state = RestAreaFoodState.model_validate_json(item.value)
     assert state.std_rest_code == "000341"
     assert state.menu_count == 4
+    assert state.recommended_menus == [names[2], names[0]]
+    assert json.loads(item.value)["recommended_menus"] == [names[2], names[0]]
     assert state.featured[0].tags == ["best"]
     assert state.source_collected_at == datetime.fromisoformat(
         food["collection"]["last_success_at"].replace("Z", "+00:00")

@@ -14,10 +14,11 @@ Map Dagster의 ``transport_state_*`` job이 이 모델의 JSON을 Valkey 세대 
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 __all__ = [
     "AirportState",
@@ -32,6 +33,7 @@ __all__ = [
     "RestAreaStationPairState",
     "StateAddress",
     "StateCoordinate",
+    "current_menu_picks",
 ]
 
 
@@ -191,13 +193,24 @@ class RestAreaStationPairState(_StateModel):
     automatic: bool = Field(description="true면 주유소 상세에 이 휴게소 먹거리가 보인다.")
 
 
+def current_menu_picks(names: Iterable[str], available: set[str]) -> list[str]:
+    """해당 방향의 판매 메뉴만 남기고 첫 추천 순서를 유지한다."""
+    picks: list[str] = []
+    for raw in names:
+        name = raw.strip()
+        if name and name in available and name not in picks:
+            picks.append(name)
+            if len(picks) == 3:
+                break
+    return picks
+
+
 class RestAreaFoodState(_StateModel):
     """휴게소 하나의 먹거리 요약과 한국도로공사 표준 코드 연결(ADR-127).
 
     ``feature_id``는 같은 휴게소의 :class:`RestAreaState` ``feature_id``다(데이터셋
     ``transport.rest_area_food``). 값은 transport ``rest-area-food`` export에서 결정적으로 계산한다
-    — LLM을 쓰지
-    않는다.
+    — Map은 별도 검색이나 추천 생성을 하지 않는다.
     """
 
     feature_id: str
@@ -225,6 +238,14 @@ class RestAreaFoodState(_StateModel):
         default_factory=list,
         description="전체 메뉴와 매장 안내. 0원은 무료가 아닌 가격 미제공이다."
     )
+    recommended_menus: list[str] = Field(
+        default_factory=list,
+        max_length=3,
+        description=(
+            "Transport 추천 순서대로 이 방향의 판매 메뉴명 최대 3개. "
+            "도로공사 추천 태그와 별개이며 추천이 없거나 이전 수집본이면 빈 배열."
+        ),
+    )
     featured: list[RestAreaMenuItemState] = Field(
         description="대표 → 프리미엄 → 추천 순, 같은 무리는 가격 순. 최대 12."
     )
@@ -243,6 +264,15 @@ class RestAreaFoodState(_StateModel):
             "자동·검토가 모두 있고, 서비스 응답에는 자동(automatic=true)만 싣는다."
         ),
     )
+
+    @field_validator("recommended_menus", mode="before")
+    @classmethod
+    def _current_picks(cls, value: object, info: ValidationInfo) -> list[str]:
+        # Valkey를 읽을 때도 같은 세대의 전체 메뉴와 대조한다. 0원은 매장 안내다.
+        if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+            raise ValueError("추천 메뉴는 문자열 배열이어야 합니다.")
+        menus = info.data.get("menus", [])
+        return current_menu_picks(value, {menu.name for menu in menus if menu.price != 0})
 
 
 class RestAreaFuelPriceState(_StateModel):

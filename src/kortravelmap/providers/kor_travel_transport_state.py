@@ -478,6 +478,7 @@ def rest_area_food_states(
             price_median=summary.price_median,
             price_max=summary.price_max,
             menus=[_menu_item(item) for item in summary.menus],
+            recommended_menus=list(link.food.recommended_menus),
             featured=[_menu_item(item) for item in summary.featured],
             seasonal=[_menu_item(item) for item in summary.seasonal],
             menu_updated_on=summary.menu_updated_on,
