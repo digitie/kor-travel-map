@@ -68,7 +68,7 @@ function Queue({
   );
 }
 
-export function ResearchClient() {
+function useResearch() {
   const [query, setQuery] = useState({ q: "", status: "", offset: 0 });
   const [selected, setSelected] = useState("");
   // 목록이 갱신돼도 편집을 시작한 판으로 저장해 다른 사람의 수정을 덮어쓰지 않는다.
@@ -131,6 +131,47 @@ export function ResearchClient() {
     editing ??
     page?.items.find((row) => row.feature_id === selected) ??
     page?.items[0];
+  return {
+    list,
+    query,
+    setQuery,
+    change,
+    editing,
+    current,
+    draftKey,
+    setEditing,
+    page,
+    discard,
+    submit,
+    setSelected,
+  };
+}
+
+export function ResearchClient() {
+  const {
+    list,
+    query,
+    setQuery,
+    change,
+    editing,
+    current,
+    draftKey,
+    setEditing,
+    page,
+    discard,
+    submit,
+    setSelected,
+  } = useResearch();
+  async function search(fields: FormData) {
+    if (!(await discard())) return;
+    setQuery({
+      q: String(fields.get("q") ?? ""),
+      status: String(fields.get("status") ?? ""),
+      offset: 0,
+    });
+    setSelected("");
+    change.reset();
+  }
   return (
     <AdminShell
       title="AI 장소 조사"
@@ -152,17 +193,8 @@ export function ResearchClient() {
     >
       <form
         className="mb-4 flex flex-wrap gap-2"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          if (!(await discard())) return;
-          setQuery({
-            q: String(fields.get("q") ?? ""),
-            status: String(fields.get("status") ?? ""),
-            offset: 0,
-          });
-          setSelected("");
-          change.reset();
+        action={(fields) => {
+          void search(fields);
         }}
       >
         <Input

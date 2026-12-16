@@ -547,8 +547,8 @@ class CurationCollectionPatchRequest(BaseModel):
     # ``None`` default는 필드 생략 sentinel로만 쓰며 명시적 JSON null은 거절한다.
     theme_id: UUID = None  # type: ignore[assignment]
     source_id: UUID | None = None
-    title: str = Field(default=None, min_length=1, max_length=300)  # type: ignore[assignment]
-    edition_key: str = Field(default=None, max_length=100)  # type: ignore[assignment]
+    title: str = Field(default=None, min_length=1, max_length=300)
+    edition_key: str = Field(default=None, max_length=100)
     description: str | None = None
     status: ActiveCollectionStatus = None  # type: ignore[assignment]
     visibility: CollectionVisibility = None  # type: ignore[assignment]
@@ -652,15 +652,15 @@ class CurationItemPatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     feature_id: str | None = Field(default=None, min_length=1)
-    external_item_id: str = Field(default=None, min_length=1, max_length=300)  # type: ignore[assignment]
-    external_component_id: str = Field(  # type: ignore[assignment]
+    external_item_id: str = Field(default=None, min_length=1, max_length=300)
+    external_component_id: str = Field(
         default=None, min_length=1, max_length=300
     )
-    place_name: str = Field(default=None, min_length=1, max_length=500)  # type: ignore[assignment]
+    place_name: str = Field(default=None, min_length=1, max_length=500)
     address_hint: str | None = Field(default=None, max_length=1000)
     source_record_key: str | None = None
     status: ActiveItemStatus = None  # type: ignore[assignment]
-    sort_order: int = Field(  # type: ignore[assignment]
+    sort_order: int = Field(
         default=None, ge=0, le=CURATION_INTEGER_MAX
     )
     item_title: str | None = None
