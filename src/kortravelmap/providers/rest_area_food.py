@@ -126,8 +126,8 @@ class RestAreaLink:
         return self.food is not None and self.confidence >= REST_AREA_LINK_AUTO_CONFIDENCE
 
 
-def _compatible_picks(primary: TransportRestAreaFood, source: TransportRestAreaFood) -> bool:
-    """이름과 행선지가 같아도 방향이나 노선이 충돌하는 옛 코드의 추천은 제외한다."""
+def _compatible_food_source(primary: TransportRestAreaFood, source: TransportRestAreaFood) -> bool:
+    """이름과 행선지가 같아도 방향이나 노선이 충돌하는 옛 코드는 제외한다."""
     if source.direction and source.direction != primary.direction:
         return False
     if _route_relation(primary.route_code, source.route_code) == "conflict":
@@ -163,16 +163,11 @@ def link_rest_areas(
             # 0615 코드 하나 + 0502에만 있는 옛 코드(2026-11-27 함양 000551 ↔ 000161). 코드·방향은
             # 0615, 메뉴는 합치되 같은 (이름, 가격)은 한 번만 둔다.
             primary = classified[0]
-            menus = _dedupe_menus(
-                primary.menus + tuple(menu for food in menu_only for menu in food.menus)
-            )
-            # 같은 행선지의 0615 추천을 우선하고 방향이 충돌하는 옛 코드의 추천은 섞지 않는다.
-            picks = (
-                pick
-                for source in (primary, *menu_only)
-                if _compatible_picks(primary, source)
-                for pick in source.menu_recommendations
-            )
+            # 판매 목록과 추천을 같은 코드에서 모아야 반대편 판매명이 미일치 추천을 지우지 않는다.
+            sources = [primary]
+            sources.extend(food for food in menu_only if _compatible_food_source(primary, food))
+            menus = _dedupe_menus(tuple(menu for source in sources for menu in source.menus))
+            picks = (pick for source in sources for pick in source.menu_recommendations)
             merged = replace(
                 primary, menus=menus,
                 menu_recommendations=tuple(current_menu_recommendations(picks, menus)),

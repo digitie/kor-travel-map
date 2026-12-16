@@ -255,6 +255,39 @@ def test_another_code_cannot_rescue_a_stale_match() -> None:
     assert linked.menu_recommendations == ()
 
 
+@pytest.mark.parametrize(
+    ("direction", "route_code", "route_name"),
+    [("up", "0010", "경부선"), (None, "9999", "경부선"), (None, None, "다른노선")],
+)
+def test_conflicting_legacy_menu_cannot_hide_an_unmatched_pick(
+    direction: str | None, route_code: str | None, route_name: str,
+) -> None:
+    name = "함양(대전)휴게소"
+    primary = _food(
+        "000551", name, menus=(_menu("1", "우동", 6000),),
+        picks=("우동",), unmatched=("약과",),
+    )
+    conflicting = replace(
+        _food("000162", name, cls=None, direction=direction,
+              menus=(_menu("2", "약과", 2000, best=True, season="summer"),),
+              picks=("약과",), unmatched=("튀김",)),
+        route_code=route_code, route_name=route_name,
+    )
+    [state] = rest_area_food_states(
+        [_area("함양(대전)")], [conflicting, primary],
+        collected_at=datetime(2026, 12, 17, tzinfo=UTC),
+    )
+    assert [(p.name, p.matched) for p in state.menu_recommendations] == [
+        ("우동", True), ("약과", False),
+    ]
+    assert state.recommended_menus == ["우동"]
+    assert [m.name for m in state.menus] == ["우동"]
+    assert state.menu_count == 1
+    assert state.price_min == 6000
+    assert state.featured == []
+    assert state.seasonal == []
+
+
 def test_merged_picks_prefer_primary_and_do_not_cross_directions() -> None:
     foods = [
         _food("000162", "함양(대전)휴게소", cls=None, direction="up",
@@ -271,6 +304,7 @@ def test_merged_picks_prefer_primary_and_do_not_cross_directions() -> None:
         collected_at=datetime(2026, 12, 16, tzinfo=UTC),
     )
     down = next(s for s in states if s.std_rest_code == "000551")
+    assert {m.name for m in down.menus} == {"국밥", "우동"}
     assert [(p.name, p.matched) for p in down.menu_recommendations] == [
         ("우동", True), ("약과", False), ("국밥", True),
     ]
