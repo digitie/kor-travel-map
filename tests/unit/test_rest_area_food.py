@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -137,6 +138,50 @@ def test_picks_keep_export_order_and_only_current_menu_names() -> None:
     assert [m.name for m in food.menus if m.is_recommended] == ["국밥"]
     assert all(pick.matched for pick in food.menu_recommendations)
     assert tuple(pick.name for pick in food.menu_recommendations) == food.recommended_menus
+
+
+def test_guidance_only_code_cannot_supply_web_picks_after_merge() -> None:
+    item = json.loads(GOLDEN.read_text("utf-8"))["items"][0]
+    item["menus"] = [{"seq": "1", "name": "매장 안내", "price": 0}]
+    item["menu_recommendations"] = [{"name": "군밤", "matched": False}]
+    primary = transport.parse_rest_area_food(item)
+    assert primary.menu_recommendations == ()
+    other = replace(
+        primary, std_rest_code="000162", facility_class=None, menus=(_menu("2", "우동", None),),
+        menu_recommendations=(RestAreaMenuRecommendationState(name="우동", matched=True),),
+    )
+    linked = link_rest_areas([("area", primary.name)], [primary, other])["area"].food
+    assert linked is not None
+    assert linked.menu_recommendations == other.menu_recommendations
+    assert [menu.price for menu in linked.menus] == [0, None]
+
+
+def test_nfc_menu_keys_keep_official_spelling_and_first_pick_order() -> None:
+    item = json.loads(GOLDEN.read_text("utf-8"))["items"][0]
+    official = unicodedata.normalize("NFD", "우동")
+    item["menus"] = [
+        {"seq": str(i), "name": name, "price": price}
+        for i, (name, price) in enumerate([
+            ("매장 안내", 0), ("우동", 0), (official, None), ("국밥", 8000),
+        ])
+    ]
+    item["menu_recommendations"] = [
+        {"name": unicodedata.normalize("NFD", "매장 안내"), "matched": False},
+        {"name": "우동", "matched": True},
+        {"name": official, "matched": True},
+        {"name": "군밤", "matched": False},
+        {"name": unicodedata.normalize("NFD", "군밤"), "matched": False},
+        {"name": unicodedata.normalize("NFD", "국밥"), "matched": False},
+        {"name": unicodedata.normalize("NFD", "국밥"), "matched": True},
+    ]
+    food = transport.parse_rest_area_food(item)
+    assert [(p.name, p.matched) for p in food.menu_recommendations] == [
+        (official, True), ("군밤", False), ("국밥", True),
+    ]
+    assert food.recommended_menus == (official, "국밥")
+    del item["menu_recommendations"]
+    item["recommended_menus"] = ["우동", official, unicodedata.normalize("NFD", "매장 안내")]
+    assert transport.parse_rest_area_food(item).recommended_menus == (official,)
 
 
 def test_matching_keeps_only_safe_consistent_rows_and_one_shared_limit() -> None:

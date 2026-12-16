@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from typing import Any
@@ -261,6 +262,33 @@ def test_both_details_recheck_the_same_ranked_food(
         assert food["recommended_menus"] == ["소떡소떡"]
         assert food["menus"] == raw["menus"]
         assert food["featured"] == raw["featured"]
+
+
+@pytest.mark.parametrize("guidance_only", [True, False])
+def test_both_details_recheck_guidance_and_nfc_in_cached_food(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, guidance_only: bool,
+) -> None:
+    values = _VALUES["transport.rest_area_food"]
+    raw = json.loads(values[_REST_DOWN])
+    raw["menus"][0].update(name="매장 안내", price=0)
+    if guidance_only:
+        raw["menus"] = raw["menus"][:1]
+        raw["menu_count"] = 1
+    raw["menu_recommendations"] = [
+        {"name": unicodedata.normalize("NFD", "매장 안내"), "matched": False},
+        {"name": "군밤", "matched": False},
+        {"name": unicodedata.normalize("NFD", "국밥"), "matched": True},
+    ]
+    monkeypatch.setitem(values, _REST_DOWN, json.dumps(raw))
+    rest = client.get(f"/v1/service/transport/rest-areas/{_REST_DOWN}").json()["data"]
+    station = client.get(f"/v1/service/transport/fuel-stations/{_STATION_DOWN}").json()["data"]
+    expected = [] if guidance_only else [
+        {"name": "군밤", "matched": False}, {"name": "국밥", "matched": True},
+    ]
+    for food in (rest["food"], station["rest_area_food"]["rest_area"]):
+        assert food["menu_recommendations"] == expected
+        assert food["recommended_menus"] == ([] if guidance_only else ["국밥"])
+        assert food["menus"] == raw["menus"]
 
 
 def test_unmatched_only_never_restores_outdated_legacy_names(

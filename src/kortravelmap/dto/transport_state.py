@@ -15,6 +15,7 @@ Map Dagster의 ``transport_state_*`` job이 이 모델의 JSON을 Valkey 세대 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Literal, Protocol
@@ -238,12 +239,17 @@ def current_menu_recommendations(
 ) -> list[RestAreaMenuRecommendationState]:
     """표준 코드별 수집, 코드 병합과 Valkey 읽기에 같은 방향의 판매 목록을 적용한다."""
     listed: set[str] = set()
-    available: set[str] = set()
+    available: dict[str, str] = {}
     for menu in menus:
-        listed.add(menu.name)
+        official = menu.name.strip()
+        if not official:
+            continue
+        key = unicodedata.normalize("NFC", official)
+        listed.add(key)
+        # 0원 안내는 미일치 추천에서도 제외한다. 가격 미상인 메뉴의 공식 표기는 유지한다.
         if menu.price != 0:
-            available.add(menu.name)
-    if not listed:
+            available[key] = official
+    if not available:
         return []
     picks: dict[str, RestAreaMenuRecommendationState] = {}
     for row in rows:
@@ -256,15 +262,17 @@ def current_menu_recommendations(
         if not isinstance(raw, str) or not isinstance(matched, bool):
             continue
         name = raw.strip()
-        if not name or name in picks or not name.isprintable():
+        key = unicodedata.normalize("NFC", name)
+        if not key or key in picks or not name.isprintable():
             continue
         if matched:
-            if name not in available:
+            if key not in available:
                 continue
-        elif name in listed or len(name) > 200 or re.search(r"(?i)https?:|www\.|[<>@]|://", name):
+            name = available[key]
+        elif key in listed or len(name) > 200 or re.search(r"(?i)https?:|www\.|[<>@]|://", name):
             # 미일치 음식은 판매 여부를 알 수 없다. 공식 메뉴나 매장 안내로 승격하지 않는다.
             continue
-        picks[name] = RestAreaMenuRecommendationState(name=name, matched=matched)
+        picks[key] = RestAreaMenuRecommendationState(name=name, matched=matched)
         if len(picks) == 3:
             break
     return list(picks.values())
