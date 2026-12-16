@@ -1,0 +1,238 @@
+"use client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { RefreshCwIcon } from "lucide-react";
+import {
+  changePlace,
+  listPlaces,
+  statusLabel,
+  type Change,
+  type Place,
+} from "@/api/place-research";
+import { AdminShell } from "@/components/admin-shell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { NativeSelectOption } from "@/components/ui/native-select-option";
+import { useConfirm } from "@/components/confirm-dialog";
+import { Editor } from "./editor";
+
+const message = {
+  refresh: [
+    "다시 조사할까요?",
+    "새 조사에 비용이 발생하며 성공하면 직접 편집한 내용도 바뀝니다.",
+    "다시 조사",
+  ],
+  delete: [
+    "조사 결과를 삭제할까요?",
+    "저장된 사진도 삭제합니다. 원본 장소와 여행 일정은 유지합니다.",
+    "결과 삭제",
+  ],
+  remove: [
+    "사진 한 장을 삭제할까요?",
+    "저장한 사진은 되돌릴 수 없습니다.",
+    "사진 삭제",
+  ],
+};
+
+function Queue({
+  rows,
+  current,
+  open,
+}: {
+  rows: Place[];
+  current?: string;
+  open: (id: string) => void;
+}) {
+  return (
+    <ul className="divide-y">
+      {rows.map((row) => (
+        <li key={row.feature_id}>
+          <button
+            type="button"
+            className="flex min-h-14 w-full items-center justify-between gap-4 p-3 text-left text-sm hover:bg-muted aria-pressed:bg-accent"
+            aria-pressed={current === row.feature_id}
+            onClick={() => open(row.feature_id)}
+          >
+            <span className="min-w-0 break-words font-medium">
+              {row.name}
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                {row.category}
+              </span>
+            </span>
+            <span className="shrink-0 text-xs">{statusLabel[row.status]}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ResearchClient() {
+  const [query, setQuery] = useState({ q: "", status: "", offset: 0 });
+  const [selected, setSelected] = useState("");
+  const cache = useQueryClient();
+  const confirm = useConfirm();
+  const list = useQuery({
+    queryKey: ["place-research", query],
+    queryFn: ({ signal }) =>
+      listPlaces(query.q, query.status, query.offset, signal),
+    refetchOnWindowFocus: false,
+  });
+  const change = useMutation({
+    mutationFn: changePlace,
+    onSuccess: async (_, action) => {
+      if (action.action === "delete") {
+        setSelected("");
+        if (list.data?.data.items.length === 1 && query.offset > 0)
+          setQuery({ ...query, offset: query.offset - 20 });
+      }
+      await cache.invalidateQueries({ queryKey: ["place-research"] });
+    },
+  });
+  async function submit(cmd: Change) {
+    if (cmd.action !== "save") {
+      const [title, description, confirmLabel] = message[cmd.action];
+      if (
+        !(await confirm({
+          title,
+          description,
+          confirmLabel,
+          destructive: cmd.action !== "refresh",
+        }))
+      )
+        return;
+    }
+    change.mutate(cmd);
+  }
+  const page = list.data?.data;
+  const current =
+    page?.items.find((row) => row.feature_id === selected) ?? page?.items[0];
+  return (
+    <AdminShell
+      title="AI 장소 조사"
+      description="Pinvi 여행에서 요청한 장소의 조사 결과와 사진을 관리합니다."
+      actions={
+        <Button
+          type="button"
+          variant="outline"
+          loading={list.isFetching}
+          onClick={() => void list.refetch()}
+        >
+          <RefreshCwIcon />
+          새로고침
+        </Button>
+      }
+    >
+      <form
+        className="mb-4 flex flex-wrap gap-2"
+        action={(fields) => {
+          setQuery({
+            q: String(fields.get("q") ?? ""),
+            status: String(fields.get("status") ?? ""),
+            offset: 0,
+          });
+          setSelected("");
+          change.reset();
+        }}
+      >
+        <Input
+          key={"name-" + query.q}
+          defaultValue={query.q}
+          name="q"
+          className="max-w-sm"
+          aria-label="장소 검색"
+          placeholder="장소명 또는 장소 ID"
+          maxLength={200}
+        />
+        <NativeSelect
+          key={"status-" + query.status}
+          defaultValue={query.status}
+          name="status"
+          aria-label="조사 상태"
+        >
+          <NativeSelectOption value="">전체 상태</NativeSelectOption>
+          {Object.entries(statusLabel).map(([value, label]) => (
+            <NativeSelectOption key={value} value={value}>
+              {label}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <Button type="submit">검색</Button>
+      </form>
+      {list.isPending && <p role="status">조사 목록을 불러오는 중입니다.</p>}
+      {list.isError && (
+        <p role="alert">조사 목록을 읽을 수 없습니다. 새로고침해 주세요.</p>
+      )}
+      {change.isError && (
+        <p role="alert" className="mb-3 text-sm text-destructive">
+          처리하지 못했습니다. 입력 형식과 권한을 확인하고 최신 내용을 다시
+          불러오세요.
+        </p>
+      )}
+      {change.isSuccess && (
+        <p role="status" className="mb-3 text-sm">
+          변경 사항을 반영했습니다.
+        </p>
+      )}
+      {page && page.total === 0 && (
+        <p className="py-12 text-center text-sm text-muted-foreground">
+          조건에 맞는 조사 요청이 없습니다.
+        </p>
+      )}
+      {page && page.total > 0 && (
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)]">
+          <div className="overflow-hidden rounded-lg border">
+            <div className="flex items-center justify-between gap-3 border-b px-3 py-2">
+              <span className="text-sm">
+                총 {page.total.toLocaleString()}곳
+              </span>
+              <div className="flex gap-1">
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  disabled={query.offset === 0}
+                  onClick={() =>
+                    setQuery({ ...query, offset: query.offset - 20 })
+                  }
+                >
+                  이전
+                </Button>
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  disabled={query.offset + 20 >= page.total}
+                  onClick={() =>
+                    setQuery({ ...query, offset: query.offset + 20 })
+                  }
+                >
+                  다음
+                </Button>
+              </div>
+            </div>
+            <div className="max-h-64 overflow-y-auto lg:max-h-[70vh]">
+              <Queue
+                rows={page.items}
+                current={current?.feature_id}
+                open={(id) => {
+                  setSelected(id);
+                  change.reset();
+                }}
+              />
+            </div>
+          </div>
+          {current && (
+            <Editor
+              key={current.feature_id + "-" + current.revision}
+              place={current}
+              busy={change.isPending}
+              submit={(cmd) => void submit(cmd)}
+            />
+          )}
+        </div>
+      )}
+    </AdminShell>
+  );
+}

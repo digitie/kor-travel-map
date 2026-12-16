@@ -56,6 +56,7 @@ const NAV_ICONS: Record<AdminNavHref, LucideIcon> = {
   "/admin/features/dedup-reviews": GitCompareArrowsIcon,
   "/admin/manual-provider-dedup": GitCompareArrowsIcon,
   "/admin/features/enrichment-reviews": LinkIcon,
+  "/admin/ai-research": SparklesIcon,
   "/admin/issues": AlertTriangleIcon,
   "/admin/features/curated": SparklesIcon,
   "/admin/curations/candidates": ListChecksIcon,

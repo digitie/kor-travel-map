@@ -55,6 +55,7 @@ export const ADMIN_NAV_GROUPS = [
       { href: "/admin/features/dedup-reviews", label: "중복 검토" },
       { href: "/admin/manual-provider-dedup", label: "수동/provider 중복 판정" },
       { href: "/admin/features/enrichment-reviews", label: "보강 검토" },
+      { href: "/admin/ai-research", label: "AI 장소 조사" },
       { href: "/admin/issues", label: "이슈" },
       { href: "/admin/features/curated", label: "큐레이션 관리" },
       { href: "/admin/curations/candidates", label: "큐레이션 후보 검토" },

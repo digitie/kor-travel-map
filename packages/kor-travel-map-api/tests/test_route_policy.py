@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from fastapi import FastAPI
 
@@ -52,6 +54,7 @@ _HERMETIC_ENV_VARS = (
     "KOR_TRAVEL_MAP_API_OPS_FIXTURE_TOKEN",
     "KOR_TRAVEL_MAP_API_OPS_PRINCIPAL_REQUIRED",
     "KOR_TRAVEL_MAP_API_SERVICE_TOKEN",
+    "KOR_TRAVEL_MAP_API_PINVI_AI_RESEARCH_TOKEN_SHA256",
     "KOR_TRAVEL_MAP_API_CURSOR_SIGNING_SECRET",
     "KOR_TRAVEL_MAP_API_VWORLD_API_KEY",
 )
@@ -66,7 +69,7 @@ def _hermetic_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def _representative_settings(**overrides: object) -> ApiSettings:
     """전 surface 활성 + dummy secret의 대표 구성 (local-dev)."""
 
-    values: dict[str, object] = {
+    values: dict[str, Any] = {
         "profile": "local-dev",
         "debug_routes_enabled": True,
         "features_routes_enabled": True,
@@ -281,6 +284,7 @@ def test_enforcement_is_identity_not_name_based() -> None:
     # 못 한다(정책 미충족 → 실패). 실제 callable은 정확히 기록됨을 함께 확인한다.
     from types import SimpleNamespace
 
+    from kortravelmap.api import auth
     from kortravelmap.api import route_policy as module
 
     def require_public_api_key() -> None:  # noqa: D401 — same __name__ impostor.
@@ -292,7 +296,7 @@ def test_enforcement_is_identity_not_name_based() -> None:
     assert module._observed_enforcement(impostor_root) == ()
 
     real_dep = SimpleNamespace(
-        call=module.require_public_api_key,
+        call=auth.require_public_api_key,
         dependencies=[],
     )
     real_root = SimpleNamespace(dependencies=[real_dep])
@@ -362,6 +366,7 @@ def test_service_policy_covers_feature_batch_and_service_surfaces() -> None:
         "/v1/service/feature-alias-maps/checksum",
         "/v1/service/feature-reference-reconciliations",
         "/v1/service/feature-reference-reconciliations/{event_id}/acks",
+        "/v1/service/features/{feature_id}/ai-research",
         "/v1/service/admin-features",
         "/v1/service/admin-features/{feature_id}",
         "/v1/service/feature-requests",
@@ -398,6 +403,8 @@ def test_service_policy_covers_feature_batch_and_service_surfaces() -> None:
             expected_enforcement = {"require_curation_cutover_service_principal"}
         elif row.path.startswith("/v1/service/curation-"):
             expected_enforcement = {"require_curation_snapshot_service_principal"}
+        elif row.path == "/v1/service/features/{feature_id}/ai-research":
+            expected_enforcement = {"require_pinvi_ai_research_service_principal"}
         elif row.path in {"/v1/service/admin-features", "/v1/service/admin-features/{feature_id}"}:
             expected_enforcement = {"require_pinvi_admin_features_read_service_principal"}
         elif row.path == "/v1/service/feature-requests":

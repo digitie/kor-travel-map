@@ -39,6 +39,7 @@ from kortravelmap.infra import (
 from kortravelmap.infra.db import assert_runtime_db_privilege_boundary
 from kortravelmap.infra.feature_subtype import SubtypeDetailError
 from kortravelmap.infra.public_read_budget import ReadBudgetExceeded
+from kortravelmap.place_research.worker import research_worker
 from kortravelmap.settings import KorTravelMapSettings
 from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -105,6 +106,7 @@ from kortravelmap.api.routers import (
     admin_manual_provider_dedup_cases_router,
     admin_restore_router,
     admin_theme_attach_router,
+    ai_research,
     categories_router,
     curations_router,
     dedup_review_router,
@@ -920,12 +922,12 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        from kortravelmap.api.db import get_engine
+
         core_settings = KorTravelMapSettings()
         # ADR-131 kill switch — 공개 상세가 위키백과 보조 안내를 읽을지(env는 재기동 때 반영).
         application.state.wikipedia_enabled = core_settings.wikipedia_enabled
         if core_settings.runtime_db_preflight_required:
-            from kortravelmap.api.db import get_engine
-
             await assert_runtime_db_privilege_boundary(
                 await get_engine(),
                 expected_login="ktm_feature_service",
@@ -948,7 +950,10 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
                 "Dagster 실패 서명·경보가 남지 않는다"
             )
         try:
-            yield
+            async with research_worker(
+                core_settings, settings.ai_research_worker_enabled, get_engine
+            ):
+                yield
         finally:
             if bridge_runtime is not None:
                 await bridge_runtime.close()
@@ -1400,6 +1405,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             prefix="/v1",
         )
         application.include_router(service_admin_features_router, prefix="/v1")
+        application.include_router(ai_research.service_router, prefix="/v1")
         application.include_router(
             service_curation_snapshots_router,
             prefix="/v1",
@@ -1438,6 +1444,9 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
 
     if admin_routes_enabled:
         admin_dependencies = [Depends(require_admin_frontend)]
+        application.include_router(
+            ai_research.admin_router, prefix="/v1", dependencies=admin_dependencies
+        )
         application.include_router(
             admin_auth_router,
             prefix="/v1",

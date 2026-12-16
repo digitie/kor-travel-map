@@ -24,6 +24,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/ai-research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Place Research */
+        get: operations["list_place_research_v1_admin_ai_research_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ai-research/{feature_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Place Research */
+        get: operations["get_place_research_v1_admin_ai_research__feature_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Place Research */
+        delete: operations["delete_place_research_v1_admin_ai_research__feature_id__delete"];
+        options?: never;
+        head?: never;
+        /** Edit Place Research */
+        patch: operations["edit_place_research_v1_admin_ai_research__feature_id__patch"];
+        trace?: never;
+    };
+    "/v1/admin/ai-research/{feature_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Research Photo */
+        get: operations["get_research_photo_v1_admin_ai_research__feature_id__photos__photo_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Research Photo */
+        delete: operations["delete_research_photo_v1_admin_ai_research__feature_id__photos__photo_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ai-research/{feature_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Place Research */
+        post: operations["refresh_place_research_v1_admin_ai_research__feature_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/auth-events": {
         parameters: {
             query?: never;
@@ -3430,6 +3501,26 @@ export interface paths {
         put?: never;
         /** Submit Feature Request Route */
         post: operations["submit_feature_request_route_v1_service_feature_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/service/features/{feature_id}/ai-research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Place Research
+         * @description 여행·사용자 정보를 받지 않고 공개 장소별로 한 번만 접수한다.
+         */
+        post: operations["request_place_research_v1_service_features__feature_id__ai_research_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12252,6 +12343,51 @@ export interface components {
             meta: components["schemas"]["OfflineUploadWriteMeta"];
         };
         /**
+         * OpeningHours
+         * @description 원문, 일부만 알려진 일정, 날짜 분류별 측정값이 필요한 경우의 확장 저장 형식.
+         */
+        OpeningHours: {
+            day_groups?: components["schemas"]["_DayGroups"] | null;
+            /** Open Now */
+            open_now?: boolean | null;
+            /**
+             * Partial
+             * @default false
+             */
+            partial: boolean;
+            /** Periods */
+            periods?: components["schemas"]["OpeningPeriod"][];
+            /** Source Text */
+            source_text?: string | null;
+            /** Special Days */
+            special_days?: components["schemas"]["SpecialOpeningDay"][];
+            /**
+             * Timezone
+             * @default Asia/Seoul
+             */
+            timezone: string;
+            /** Weekday Text */
+            weekday_text?: string[];
+        };
+        /**
+         * OpeningPeriod
+         * @description 자정 이후 종료는 종료 요일을 명시한다. 끝이 없는 일요일 00시는 연중무휴다.
+         */
+        OpeningPeriod: {
+            close?: components["schemas"]["OpeningTime"] | null;
+            open: components["schemas"]["OpeningTime"];
+        };
+        /**
+         * OpeningTime
+         * @description 장소의 현지 요일과 HHMM 시각.
+         */
+        OpeningTime: {
+            /** Day */
+            day: number;
+            /** Time */
+            time: string;
+        };
+        /**
          * OpsActionOutcome
          * @description 동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.
          */
@@ -15403,6 +15539,13 @@ export interface components {
              */
             update_enabled: boolean;
         };
+        /** Price */
+        Price: {
+            /** Name */
+            name: string;
+            /** Price */
+            price?: string | null;
+        };
         /**
          * PriceCardData
          * @description ``GET /features/{feature_id}/price`` data payload.
@@ -16361,6 +16504,134 @@ export interface components {
              */
             locations?: string[] | null;
         };
+        /** ResearchDeleted */
+        ResearchDeleted: {
+            /** Deleted */
+            deleted: boolean;
+            /**
+             * Feature Id
+             * Format: uuid
+             */
+            feature_id: string;
+        };
+        /** ResearchDetail */
+        ResearchDetail: {
+            /** Category */
+            category: string;
+            /** Completed At */
+            completed_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Feature Id
+             * Format: uuid
+             */
+            feature_id: string;
+            /** Name */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["ResearchPhoto"][];
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            result: components["schemas"]["ResearchResult"];
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ResearchPage */
+        ResearchPage: {
+            /** Items */
+            items: components["schemas"]["ResearchDetail"][];
+            /** Total */
+            total: number;
+        };
+        /** ResearchPatch */
+        ResearchPatch: {
+            result: components["schemas"]["ResearchResult"];
+        };
+        /** ResearchPhoto */
+        ResearchPhoto: {
+            /** Caption */
+            caption: string | null;
+            /** Content Type */
+            content_type: string;
+            /**
+             * Photo Id
+             * Format: uuid
+             */
+            photo_id: string;
+            /** Source Url */
+            source_url: string;
+        };
+        /** ResearchResponse[ResearchDeleted] */
+        ResearchResponse_ResearchDeleted_: {
+            data: components["schemas"]["ResearchDeleted"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** ResearchResponse[ResearchDetail] */
+        ResearchResponse_ResearchDetail_: {
+            data: components["schemas"]["ResearchDetail"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** ResearchResponse[ResearchPage] */
+        ResearchResponse_ResearchPage_: {
+            data: components["schemas"]["ResearchPage"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** ResearchResponse[ResearchTicket] */
+        ResearchResponse_ResearchTicket_: {
+            data: components["schemas"]["ResearchTicket"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** ResearchResult */
+        ResearchResult: {
+            /** Booking Urls */
+            booking_urls?: string[] | null;
+            /** Closed */
+            closed?: boolean | null;
+            /** Description */
+            description?: string | null;
+            /** Homepage Url */
+            homepage_url?: string | null;
+            opening_hours?: components["schemas"]["OpeningHours"] | null;
+            /** Prices */
+            prices?: components["schemas"]["Price"][] | null;
+            /** Recommended Menus */
+            recommended_menus?: components["schemas"]["Price"][] | null;
+            /** Review Summary */
+            review_summary?: string | null;
+            /** Signature Menus */
+            signature_menus?: components["schemas"]["Price"][] | null;
+            /** Sources */
+            sources?: string[] | null;
+        };
+        /** ResearchTicket */
+        ResearchTicket: {
+            /**
+             * Feature Id
+             * Format: uuid
+             */
+            feature_id: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed";
+        };
         /** RestAreaDetailData */
         RestAreaDetailData: {
             /** @description 한국도로공사 메뉴 요약과 표준 코드 연결(ADR-127). 연결하지 못했거나 먹거리 데이터셋을 읽지 못하면 null. */
@@ -16931,6 +17202,29 @@ export interface components {
              * @enum {string}
              */
             type: "sigungu_by_radius";
+        };
+        /**
+         * SpecialOpeningDay
+         * @description 일자별 휴무 또는 대체 영업 구간. 예외일의 시작 요일은 해당 날짜와 같아야 한다.
+         */
+        SpecialOpeningDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Exceptional Hours
+             * @default true
+             */
+            exceptional_hours: boolean;
+            /**
+             * Is Closed
+             * @default false
+             */
+            is_closed: boolean;
+            /** Periods */
+            periods?: components["schemas"]["OpeningPeriod"][] | null;
         };
         /**
          * StateAddress
@@ -17951,6 +18245,21 @@ export interface components {
              */
             wikidata_id: string;
         };
+        /** _DayGroups */
+        _DayGroups: {
+            /** Holiday Close */
+            holiday_close?: string | null;
+            /** Holiday Open */
+            holiday_open?: string | null;
+            /** Saturday Close */
+            saturday_close?: string | null;
+            /** Saturday Open */
+            saturday_open?: string | null;
+            /** Weekday Close */
+            weekday_close?: string | null;
+            /** Weekday Open */
+            weekday_open?: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -17976,6 +18285,305 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicHealthResponse"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_place_research_v1_admin_ai_research_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                status?: ("queued" | "running" | "completed" | "failed") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchResponse_ResearchPage_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_place_research_v1_admin_ai_research__feature_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchResponse_ResearchDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    delete_place_research_v1_admin_ai_research__feature_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path: {
+                feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchResponse_ResearchDeleted_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    edit_place_research_v1_admin_ai_research__feature_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path: {
+                feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchResponse_ResearchDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_research_photo_v1_admin_ai_research__feature_id__photos__photo_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feature_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    delete_research_photo_v1_admin_ai_research__feature_id__photos__photo_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path: {
+                feature_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchResponse_ResearchDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    refresh_place_research_v1_admin_ai_research__feature_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path: {
+                feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchResponse_ResearchDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
@@ -30074,6 +30682,46 @@ export interface operations {
             };
             /** @description M04 queue credential/activation 전 */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    request_place_research_v1_service_features__feature_id__ai_research_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchResponse_ResearchTicket_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

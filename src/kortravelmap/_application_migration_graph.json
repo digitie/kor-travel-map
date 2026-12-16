@@ -453,6 +453,12 @@
         "477_ops_telemetry_logs"
       ],
       "revision": "478_lotte_hotel_brand_alias"
+    },
+    {
+      "down_revision": [
+        "478_lotte_hotel_brand_alias"
+      ],
+      "revision": "479_place_ai_research"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"
