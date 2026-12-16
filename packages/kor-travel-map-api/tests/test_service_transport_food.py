@@ -136,7 +136,7 @@ _VALUES: dict[str, dict[str, str]] = {
         ).model_dump_json(),
         # 이전 세대에는 추천 키가 없었다.
         _REST_UP: _food(_REST_UP, "사천휴게소(순천방향)", "up").model_dump_json(
-            exclude={"recommended_menus"}
+            exclude={"recommended_menus", "menu_recommendations"}
         ),
     },
     "transport.fuel_stations": {
@@ -217,6 +217,7 @@ def test_rest_area_detail_carries_the_food_summary(client: TestClient) -> None:
 def test_old_food_without_picks_uses_empty_list(client: TestClient) -> None:
     data = client.get(f"/v1/service/transport/rest-areas/{_REST_UP}").json()["data"]
     assert data["food"]["recommended_menus"] == []
+    assert data["food"]["menu_recommendations"] == []
     assert data["food"]["featured"][0]["name"] == "소떡소떡"
 
 
@@ -225,10 +226,67 @@ def test_food_read_rechecks_picks_against_stored_menus(
 ) -> None:
     values = _VALUES["transport.rest_area_food"]
     raw = json.loads(values[_REST_DOWN])
+    raw.pop("menu_recommendations")
     raw["recommended_menus"] = ["반대 방향", "소떡소떡", "소떡소떡", "국밥"]
     monkeypatch.setitem(values, _REST_DOWN, json.dumps(raw))
     data = client.get(f"/v1/service/transport/rest-areas/{_REST_DOWN}").json()["data"]
     assert data["food"]["recommended_menus"] == ["소떡소떡", "국밥"]
+    assert data["food"]["menu_recommendations"] == [
+        {"name": "소떡소떡", "matched": True}, {"name": "국밥", "matched": True},
+    ]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_both_details_recheck_the_same_ranked_food(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, legacy: bool,
+) -> None:
+    values = _VALUES["transport.rest_area_food"]
+    raw = json.loads(values[_REST_DOWN])
+    expected = [{"name": "소떡소떡", "matched": True}]
+    if legacy:
+        raw.pop("menu_recommendations")
+        raw["recommended_menus"] = ["단종", "소떡소떡"]
+    else:
+        expected.insert(0, {"name": "옥수수빵", "matched": False})
+        raw["menu_recommendations"] = [
+            {"name": "없는 메뉴", "matched": True}, {"name": "국밥", "matched": False},
+            {"name": "https://example.com", "matched": False}, {"name": "국밥", "matched": 1},
+            *expected, *expected,
+        ]
+    monkeypatch.setitem(values, _REST_DOWN, json.dumps(raw))
+    rest = client.get(f"/v1/service/transport/rest-areas/{_REST_DOWN}").json()["data"]
+    station = client.get(f"/v1/service/transport/fuel-stations/{_STATION_DOWN}").json()["data"]
+    for food in (rest["food"], station["rest_area_food"]["rest_area"]):
+        assert food["menu_recommendations"] == expected
+        assert food["recommended_menus"] == ["소떡소떡"]
+        assert food["menus"] == raw["menus"]
+        assert food["featured"] == raw["featured"]
+
+
+def test_unmatched_only_never_restores_outdated_legacy_names(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = _VALUES["transport.rest_area_food"]
+    raw = json.loads(values[_REST_DOWN])
+    for picks in ([], [{"name": "옛날과자", "matched": False}]):
+        raw["menu_recommendations"] = picks
+        monkeypatch.setitem(values, _REST_DOWN, json.dumps(raw))
+        food = client.get(f"/v1/service/transport/rest-areas/{_REST_DOWN}").json()["data"]["food"]
+        assert food["menu_recommendations"] == picks
+        assert food["recommended_menus"] == []
+
+
+def test_mismatched_food_id_never_leaks_recommendations_to_either_detail(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = _VALUES["transport.rest_area_food"]
+    raw = json.loads(values[_REST_DOWN])
+    raw["feature_id"] = _REST_UP
+    monkeypatch.setitem(values, _REST_DOWN, json.dumps(raw))
+    rest = client.get(f"/v1/service/transport/rest-areas/{_REST_DOWN}").json()["data"]
+    station = client.get(f"/v1/service/transport/fuel-stations/{_STATION_DOWN}").json()["data"]
+    assert rest["food"] is None
+    assert station["rest_area_food"] is None
 
 
 def test_rest_area_without_a_link_or_dataset_keeps_the_detail(client: TestClient) -> None:

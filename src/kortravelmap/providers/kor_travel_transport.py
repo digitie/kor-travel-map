@@ -46,7 +46,11 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final, Literal
 
-from kortravelmap.dto.transport_state import current_menu_picks
+from kortravelmap.dto.transport_state import (
+    RestAreaMenuRecommendationState,
+    current_menu_recommendations,
+    menu_recommendation_rows,
+)
 
 __all__ = [
     "DATASET_KEY_AIRPORTS",
@@ -567,7 +571,11 @@ class TransportRestAreaFood:
     route_code: str | None
     route_name: str | None
     menus: tuple[TransportRestAreaFoodMenu, ...]
-    recommended_menus: tuple[str, ...] = ()
+    menu_recommendations: tuple[RestAreaMenuRecommendationState, ...] = ()
+
+    @property
+    def recommended_menus(self) -> tuple[str, ...]:
+        return tuple(pick.name for pick in self.menu_recommendations if pick.matched)
 
 
 @dataclass(frozen=True, slots=True)
@@ -941,11 +949,11 @@ def parse_rest_area_food(item: Mapping[str, Any]) -> TransportRestAreaFood:
             season=_choice(menu, "season", mwhere, _FOOD_SEASONS),
             menu_updated_on=_iso_date(menu, "menu_updated_on", mwhere),
         ))
-    picks = item.get("recommended_menus", [])
-    if not isinstance(picks, list) or not all(isinstance(name, str) for name in picks):
-        raise TransportExportContractError(f"{where}.recommended_menus: 문자열 배열이어야 한다.")
-    # 같은 이름의 옛 코드와 합치기 전에 각 표준 코드의 실제 메뉴로 먼저 제한한다.
-    available = {entry.name for entry in menus if entry.price != 0}
+    try:
+        rows = menu_recommendation_rows(item)
+    except ValueError as exc:
+        raise TransportExportContractError(f"{where}.{exc}") from exc
+    # 다른 표준 코드의 메뉴로 잘못된 일치 항목이 살아나지 않도록 병합 전에 대조한다.
     return TransportRestAreaFood(
         std_rest_code=_required_text(item, "std_rest_code", where).strip(),
         name=_required_text(item, "name", where).strip(),
@@ -954,7 +962,7 @@ def parse_rest_area_food(item: Mapping[str, Any]) -> TransportRestAreaFood:
         route_code=_text(item, "route_code", where),
         route_name=_text(item, "route_name", where),
         menus=tuple(menus),
-        recommended_menus=tuple(current_menu_picks(picks, available)),
+        menu_recommendations=tuple(current_menu_recommendations(rows, menus)),
     )
 
 

@@ -33,7 +33,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Final, Literal
 
-from kortravelmap.dto.transport_state import current_menu_picks
+from kortravelmap.dto.transport_state import current_menu_recommendations
 from kortravelmap.providers.kor_travel_transport import (
     TransportRestArea,
     TransportRestAreaFood,
@@ -168,16 +168,14 @@ def link_rest_areas(
             )
             # 같은 행선지의 0615 추천을 우선하고 방향이 충돌하는 옛 코드의 추천은 섞지 않는다.
             picks = (
-                name
+                pick
                 for source in (primary, *menu_only)
                 if _compatible_picks(primary, source)
-                for name in source.recommended_menus
+                for pick in source.menu_recommendations
             )
             merged = replace(
                 primary, menus=menus,
-                recommended_menus=tuple(
-                    current_menu_picks(picks, {menu.name for menu in menus if menu.price != 0})
-                ),
+                menu_recommendations=tuple(current_menu_recommendations(picks, menus)),
             )
             first[natural_key] = RestAreaLink(
                 natural_key, name, 0.95, "name_merged", merged,

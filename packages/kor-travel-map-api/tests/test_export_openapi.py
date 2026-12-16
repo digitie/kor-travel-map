@@ -112,6 +112,7 @@ def test_user_openapi_spec_filters_internal_routes_and_prunes_schemas() -> None:
 
     schemas = user["components"]["schemas"]
     assert "RestAreaFoodState" not in schemas
+    assert "RestAreaMenuRecommendationState" not in schemas
     assert "FeatureBatchResponse" not in schemas
     assert "CacheTargetClaimResponse" not in schemas
     assert "CacheTargetEventRecord" not in schemas
@@ -391,6 +392,16 @@ def test_service_openapi_spec_contains_service_routes_and_prunes_user_routes() -
 
     schemas = service["components"]["schemas"]
     food = schemas["RestAreaFoodState"]
+    ranked = food["properties"]["menu_recommendations"]
+    assert ranked["type"] == "array"
+    assert ranked["maxItems"] == 3
+    assert "menu_recommendations" not in food["required"]
+    assert _refs(ranked) == {"RestAreaMenuRecommendationState"}
+    entry = schemas["RestAreaMenuRecommendationState"]
+    assert set(entry["required"]) == {"name", "matched"}
+    assert entry["additionalProperties"] is False
+    assert entry["properties"]["name"]["type"] == "string"
+    assert entry["properties"]["matched"]["type"] == "boolean"
     picks = food["properties"]["recommended_menus"]
     assert picks["type"] == "array"
     assert picks["items"]["type"] == "string"
