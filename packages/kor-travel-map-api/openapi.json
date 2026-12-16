@@ -34756,6 +34756,15 @@
             "title": "Menu Count",
             "type": "integer"
           },
+          "menu_recommendations": {
+            "description": "Transport 추천 순서대로 일치·미일치를 합쳐 최대 3개. matched=false인 음식은 공식 메뉴에서 판매 여부를 확인할 수 없다.",
+            "items": {
+              "$ref": "#/components/schemas/RestAreaMenuRecommendationState"
+            },
+            "maxItems": 3,
+            "title": "Menu Recommendations",
+            "type": "array"
+          },
           "menu_updated_on": {
             "anyOf": [
               {
@@ -34816,7 +34825,7 @@
             "title": "Price Min"
           },
           "recommended_menus": {
-            "description": "Transport 추천 순서대로 이 방향의 판매 메뉴명 최대 3개. 도로공사 추천 태그와 별개이며 추천이 없거나 이전 수집본이면 빈 배열.",
+            "description": "menu_recommendations 중 matched=true인 판매 메뉴명만 추천 순서대로 최대 3개. 도로공사 추천 태그와 별개이며 일치하는 추천이 없으면 빈 배열.",
             "items": {
               "type": "string"
             },
@@ -35217,6 +35226,28 @@
           "tags"
         ],
         "title": "RestAreaMenuItemState",
+        "type": "object"
+      },
+      "RestAreaMenuRecommendationState": {
+        "additionalProperties": false,
+        "description": "Transport가 이 방향의 도로공사 메뉴와 대조한 추천 음식.",
+        "properties": {
+          "matched": {
+            "description": "이 방향의 현행 판매 목록과 일치하면 true.",
+            "title": "Matched",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "일치하면 공식 메뉴명, 미일치하면 웹에서 확인한 음식명.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "matched"
+        ],
+        "title": "RestAreaMenuRecommendationState",
         "type": "object"
       },
       "RestAreaOut": {

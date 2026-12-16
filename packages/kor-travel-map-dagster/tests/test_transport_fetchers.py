@@ -1087,7 +1087,12 @@ async def test_linked_rest_areas_carry_the_krex_code_and_the_state_job_summarize
     food = _golden("rest-area-food.json")
     row = food["items"][0]
     names = [menu["name"] for menu in row["menus"]]
-    row["recommended_menus"] = ["판매 종료", names[2], names[0], names[2]]
+    expected = [
+        {"name": names[2], "matched": True}, {"name": "쑥찰떡", "matched": False},
+        {"name": names[0], "matched": True},
+    ]
+    row["menu_recommendations"] = [{"name": "판매 종료", "matched": True}, *expected]
+    row["recommended_menus"] = [names[2], names[0]]
     responses = {
         "/v1/service/exports/rest-areas": {
             **_golden("rest-areas.json"), "has_more": False, "next_cursor": None,
@@ -1108,6 +1113,7 @@ async def test_linked_rest_areas_carry_the_krex_code_and_the_state_job_summarize
     state = RestAreaFoodState.model_validate_json(item.value)
     assert state.std_rest_code == "000341"
     assert state.menu_count == 4
+    assert json.loads(item.value)["menu_recommendations"] == expected
     assert state.recommended_menus == [names[2], names[0]]
     assert json.loads(item.value)["recommended_menus"] == [names[2], names[0]]
     assert state.featured[0].tags == ["best"]

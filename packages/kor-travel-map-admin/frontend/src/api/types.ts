@@ -16743,6 +16743,11 @@ export interface components {
             /** Menu Count */
             menu_count: number;
             /**
+             * Menu Recommendations
+             * @description Transport 추천 순서대로 일치·미일치를 합쳐 최대 3개. matched=false인 음식은 공식 메뉴에서 판매 여부를 확인할 수 없다.
+             */
+            menu_recommendations?: components["schemas"]["RestAreaMenuRecommendationState"][];
+            /**
              * Menu Updated On
              * @description 원천 메뉴 수정일(lastDtime) 가운데 가장 늦은 날.
              */
@@ -16765,7 +16770,7 @@ export interface components {
             price_min?: number | null;
             /**
              * Recommended Menus
-             * @description Transport 추천 순서대로 이 방향의 판매 메뉴명 최대 3개. 도로공사 추천 태그와 별개이며 추천이 없거나 이전 수집본이면 빈 배열.
+             * @description menu_recommendations 중 matched=true인 판매 메뉴명만 추천 순서대로 최대 3개. 도로공사 추천 태그와 별개이며 일치하는 추천이 없으면 빈 배열.
              */
             recommended_menus?: string[];
             /**
@@ -16916,6 +16921,22 @@ export interface components {
              * @description 대표(bestfoodyn)·프리미엄·추천 표시.
              */
             tags: ("best" | "premium" | "recommended")[];
+        };
+        /**
+         * RestAreaMenuRecommendationState
+         * @description Transport가 이 방향의 도로공사 메뉴와 대조한 추천 음식.
+         */
+        RestAreaMenuRecommendationState: {
+            /**
+             * Matched
+             * @description 이 방향의 현행 판매 목록과 일치하면 true.
+             */
+            matched: boolean;
+            /**
+             * Name
+             * @description 일치하면 공식 메뉴명, 미일치하면 웹에서 확인한 음식명.
+             */
+            name: string;
         };
         /** RestAreaOut */
         RestAreaOut: {
