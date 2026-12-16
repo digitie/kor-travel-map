@@ -2005,6 +2005,100 @@ def test_public_feature_models_apply_parking_display_name() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(("kind", "key"), [("place", "business_hours"), ("event", "opening_hours")])
+def test_effective_hours_and_time_sensitive_etag(
+    dbless_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    key: str,
+) -> None:
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    from kortravelmap.infra.admin_feature_repo import _override_payload_for_change
+
+    from kortravelmap.api.routers import features
+
+    old = {
+        "open_now": False,
+        "periods": [{"open": {"day": 5, "time": "2000"}, "close": {"day": 6, "time": "0200"}}],
+    }
+    row: dict[str, Any] = {
+        "feature_id": "f1",
+        "feature_uuid": _expected_uuid("f1"),
+        "kind": kind,
+        "name": "야간 개장",
+        "category": "01020101",
+        "lon": None,
+        "lat": None,
+        "address": {},
+        "detail": {key: old},
+        "urls": {},
+        "legal_dong_code": None,
+        "sido_code": None,
+        "sigungu_code": None,
+        "marker_icon": None,
+        "marker_color": None,
+        "row_revision": 1,
+        "updated_at": "2026-12-18T00:00:00+09:00",
+        "deleted_at": None,
+    }
+    _patch_resolved_identity(monkeypatch, feature_id="f1")
+    _patch_feature_attributes(monkeypatch)
+    monkeypatch.setattr(
+        features.feature_repo, "get_public_feature_row", AsyncMock(return_value=row)
+    )
+    monkeypatch.setattr(
+        features.curation_repo, "list_curation_items_by_feature_ids", AsyncMock(return_value={})
+    )
+    when = datetime(2026, 12, 18, 16, tzinfo=UTC)  # 토요일 01시
+    monkeypatch.setattr(features, "kst_now", lambda: when)
+    path = "/v1/features/f1"
+    response = dbless_client.get(path)
+    assert response.status_code == 200
+    assert response.json()["data"]["detail"] == {key: old, "opening_status": "open"}
+    assert row["detail"] == {key: old}
+    assert response.headers["Cache-Control"] == "no-cache"
+    headers = {"If-None-Match": response.headers["ETag"]}
+    assert dbless_client.get(path, headers=headers).status_code == 304
+    when = when.replace(hour=17)
+    closed = dbless_client.get(path, headers=headers)
+    assert closed.status_code == 200
+    assert closed.headers["ETag"] != response.headers["ETag"]
+    assert closed.json()["data"]["detail"]["opening_status"] == "closed"
+
+    # 실제 운영자 입력 경계로 만든 휴무를 실효 열로 읽는다. 원천 스냅샷은 무시한다.
+    when = when.replace(hour=16)
+    values, _ = _override_payload_for_change(
+        feature_id="f1",
+        feature_uuid=_expected_uuid("f1"),
+        kind=kind,
+        payload={
+            "detail": {
+                key: {
+                    **old,
+                    "open_now": True,
+                    "special_days": [{"date": "2026-12-19", "is_closed": True}],
+                }
+            }
+        },
+        include_required_create_fields=False,
+    )
+    row["detail"] = {key: values[f"{kind}.{key}"], "payload": {key: old}}
+    assert dbless_client.get(path).json()["data"]["detail"] == {
+        key: values[f"{kind}.{key}"],
+        "opening_status": "closed",
+    }
+    row["detail"] = {key: {"periods": [{"open": {"day": 5, "time": "2000"}}]}}
+    assert dbless_client.get(path).json()["data"]["detail"] == {
+        **row["detail"],
+        "opening_status": "unknown",
+    }
+    row["detail"] = {key: None}
+    assert dbless_client.get(path).json()["data"]["detail"] == {key: None}
+
+
+@pytest.mark.unit
 def test_video_evidence_changes_public_detail_etag(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

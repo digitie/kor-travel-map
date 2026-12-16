@@ -11,6 +11,7 @@ dedup queue baseline 대비 현재 ``core.scoring`` 점수 회귀를 WARN으로 
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta, timezone
 from hashlib import md5
 from typing import TYPE_CHECKING
@@ -1242,17 +1243,15 @@ async def test_f6_detects_same_day_opening_hours_conflict(
         migrated_session,
         feature_id=violation_feature_id,
         kind="place",
-        detail={
-            "place_kind": "restaurant",
-            "business_hours": {
-                "periods": [
-                    {
-                        "open": {"day": 1, "time": "1800"},
-                        "close": {"day": 1, "time": "0900"},
-                    }
-                ]
-            },
-        },
+        detail={"place_kind": "restaurant"},
+    )
+    # 새 DTO가 거부하는 옛 모순 자료는 DB에서 직접 재현한다.
+    await migrated_session.execute(
+        text("UPDATE feature.feature_places SET business_hours = CAST(:hours AS jsonb) "
+             "WHERE feature_id = CAST(:id AS uuid)"),
+        {"id": violation_feature_id, "hours": json.dumps({"periods": [{
+            "open": {"day": 1, "time": "1800"}, "close": {"day": 1, "time": "0900"},
+        }]})},
     )
     await migrated_session.flush()
 
@@ -1265,8 +1264,9 @@ async def test_f6_detects_same_day_opening_hours_conflict(
     assert report.severity_max == "ERROR"
 
 
+@pytest.mark.parametrize("always", [False, True])
 async def test_f6_allows_normal_247_and_overnight_periods(
-    migrated_session: AsyncSession,
+    migrated_session: AsyncSession, always: bool,
 ) -> None:
     clean_feature_id = _fixture_feature_uuid("f6-clean")
     migrated_session.add(
@@ -1285,7 +1285,7 @@ async def test_f6_allows_normal_247_and_overnight_periods(
         detail={
             "place_kind": "restaurant",
             "business_hours": {
-                "periods": [
+                "periods": [{"open": {"day": 0, "time": "0000"}, "close": None}] if always else [
                     {
                         "open": {"day": 1, "time": "0900"},
                         "close": {"day": 1, "time": "1800"},
@@ -1294,7 +1294,6 @@ async def test_f6_allows_normal_247_and_overnight_periods(
                         "open": {"day": 5, "time": "2200"},
                         "close": {"day": 6, "time": "0200"},
                     },
-                    {"open": {"day": 0, "time": "0000"}, "close": None},
                 ],
                 "special_days": [
                     {

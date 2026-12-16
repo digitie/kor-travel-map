@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterable
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
+from kortravelcommon.opening_hours import decode_hours, weekly_rows
 
-from kortravelmap.dto import FeatureBundle, FeatureKind, SourceRole
+from kortravelmap.dto import FeatureBundle, FeatureKind, SourceRole, opening_status
+from kortravelmap.infra.feature_repo import _provider_field_patch_payload
 from kortravelmap.providers.standard_data import (
     DATASET_KEY_PARKING_LOTS,
     PARKING_CATEGORY,
@@ -40,6 +43,13 @@ class _Parking:
     longitude: float | None
     phone_number: str | None
     instt_code: str | None
+    oper_day: str | None = None
+    weekday_oper_open_hhmm: str | None = None
+    weekday_oper_colse_hhmm: str | None = None
+    sat_oper_oper_open_hhmm: str | None = None
+    sat_oper_close_hhmm: str | None = None
+    holiday_oper_open_hhmm: str | None = None
+    holiday_close_open_hhmm: str | None = None
     raw: Any = field(default_factory=dict)
 
 
@@ -149,3 +159,45 @@ def test_parking_ignores_institution_code_for_identity() -> None:
     # 번호가 없으면 기관 코드가 아니라 이름::도로명이다 — 기관 코드는 시설마다 다르지 않다.
     assert bundle.source_record.source_entity_id == f"{item.prkplce_nm}::{item.rdnmadr}"
     assert bundle.source_link.source_role == SourceRole.PRIMARY
+
+
+@pytest.mark.unit
+def test_parking_overnight_and_unmeasured_days() -> None:
+    item = replace(
+        _P1,
+        oper_day="평일+공휴일",
+        weekday_oper_open_hhmm="20:00",
+        weekday_oper_colse_hhmm="0200",
+        sat_oper_oper_open_hhmm="10:00",
+        holiday_oper_open_hhmm="09:00",
+        holiday_close_open_hhmm="24:00",
+    )
+    old, new = parking_lots_to_bundles([_P1, item], fetched_at=_now())
+    assert old.feature.feature_id == new.feature.feature_id
+    assert old.source_record.raw_payload_hash != new.source_record.raw_payload_hash
+    assert "oper_day" not in old.source_record.raw_data
+    assert "sat_oper_close_hhmm" not in new.source_record.raw_data
+    assert new.source_record.raw_data["sat_oper_oper_open_hhmm"] == "10:00"
+    assert old.feature.model_dump(mode="json")["detail"]["business_hours"] is None
+    detail = new.feature.model_dump(mode="json")["detail"]
+    patch, _ = _provider_field_patch_payload(new.feature, feature_uuid="a", parent_feature_id=None)
+    assert json.loads(patch)["place.business_hours"] == detail["business_hours"]
+    hours = decode_hours(detail["business_hours"])
+    assert weekly_rows(hours)[5]["text"] == "정보 없음"
+    assert weekly_rows(hours)[6]["text"] == "정보 없음"
+    saturday = datetime(2026, 12, 19, 1, tzinfo=KST)
+    assert opening_status(detail, saturday) == "unknown"
+    assert opening_status(detail, saturday, date_classes={date(2026, 12, 18): "weekday"}) == "open"
+    assert opening_status(detail, saturday.replace(hour=12),
+                          date_classes={saturday.date(): "saturday"}) == "unknown"
+    assert opening_status(detail, saturday.replace(hour=23),
+                          date_classes={saturday.date(): "holiday"}) == "open"
+
+
+@pytest.mark.unit
+def test_parking_preserves_unstructured_days_without_inventing_hours() -> None:
+    [bundle] = parking_lots_to_bundles([replace(_P1, oper_day="매일")], fetched_at=_now())
+    detail = bundle.feature.model_dump(mode="json")["detail"]
+    assert detail["business_hours"]["source_text"] == "매일"
+    assert detail["business_hours"]["partial"] is True
+    assert opening_status(detail, _now()) == "unknown"

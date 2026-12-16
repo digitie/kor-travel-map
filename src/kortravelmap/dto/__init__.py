@@ -65,9 +65,11 @@ from .notice import (
 )
 from .opening_hours import (
     FeatureOpeningHours,
+    OpeningHours,
     OpeningPeriod,
     OpeningTime,
     SpecialOpeningDay,
+    opening_status,
 )
 from .place import PlaceDetail
 from .price import PriceValue
@@ -150,6 +152,8 @@ __all__ = [
     "OpeningPeriod",
     "SpecialOpeningDay",
     "FeatureOpeningHours",
+    "OpeningHours",
+    "opening_status",
     # detail kinds
     "PlaceDetail",
     # place 방문 안내 (ADR-126)

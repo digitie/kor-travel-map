@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -12,6 +12,24 @@ import { VWorldFeatureClusters, VWorldServerClusters, type ClusterFeatureInput, 
 // WebGL과 지도 이동만 대역으로 두고 화면 병합은 설치된 VWorld ClusterLayer를 거친다.
 vi.mock("maplibre-gl", async importOriginal => ({
   ...(await importOriginal<typeof import("maplibre-gl")>()),
+  Popup: class {
+    private root = document.createElement("div");
+    private close?: () => void;
+    setLngLat() { return this; }
+    setDOMContent(node: HTMLElement) {
+      this.root.className = "maplibregl-popup";
+      this.root.append(node);
+      return this;
+    }
+    once(_type: string, close: () => void) { this.close = close; return this; }
+    isOpen() { return this.root.isConnected; }
+    addTo() {
+      document.body.append(this.root);
+      this.root.querySelector("button")?.focus();
+      return this;
+    }
+    remove() { this.root.remove(); this.close?.(); }
+  },
   Marker: class {
     constructor(private options: { element: HTMLElement }) {}
     getElement() { return this.options.element; }
@@ -37,6 +55,7 @@ function fixture(zoom: number) {
   type EaseTo = (options: { center: [number, number]; zoom: number }) => Element | null;
   const easeTo = vi.fn<EaseTo>(() => document.activeElement);
   const getClusterExpansionZoom = vi.fn().mockResolvedValue(16);
+  const getClusterLeaves = vi.fn();
   const map = {
     on: (name: string, listener: EventListener | string) => {
       if (typeof listener === "function") events.addEventListener(name, listener);
@@ -50,9 +69,11 @@ function fixture(zoom: number) {
       getWest: () => 126, getEast: () => 128, getSouth: () => 36, getNorth: () => 38,
     }),
     isStyleLoaded: () => true,
+    isSourceLoaded: vi.fn(() => true),
     addSource: (id: string, source: { data: GeoJSON.FeatureCollection }) =>
       sources.set(id, Object.assign(source, {
         getClusterExpansionZoom,
+        getClusterLeaves,
         setData: (data: GeoJSON.FeatureCollection) => { source.data = data; },
       })),
     getSource: (id: string) => sources.get(id),
@@ -72,7 +93,8 @@ function fixture(zoom: number) {
       events.dispatchEvent(new Event("moveend"));
     });
   }
-  return { store, map, finishZoom };
+  const idle = () => { events.dispatchEvent(new Event("idle")); };
+  return { store, map, finishZoom, getClusterExpansionZoom, getClusterLeaves, idle };
 }
 
 const region = { cluster_key: "a", lon: 127, lat: 37, feature_count: 12_341 };
@@ -84,6 +106,7 @@ it.each(["Enter", " "])("키보드 %s 확대 후 지역이 둘로 분리돼도 �
     <VWorldServerClusters clusters={[region, near]} />
   </MapStoreContext>);
   const merged = await screen.findByRole("button", { name: /12345건/ });
+  expect(merged.hasAttribute("data-kt-map-bubble")).toBe(true);
   merged.focus();
   fireEvent.keyDown(merged, { key });
   expect(map.easeTo).toHaveReturnedWith(map.getCanvas());
@@ -298,4 +321,183 @@ it("상세가 없거나 건수가 다르면 기존 확대를 유지하고 이전
   fireEvent.click(original);
   expect(map.easeTo).toHaveBeenCalledTimes(3);
   expect(select).not.toHaveBeenCalled();
+});
+
+it("동명 장소를 ID로 구분하고 Escape로 원래 마커에 초점을 돌린다", async () => {
+  const { store } = fixture(16);
+  const select = vi.fn();
+  const point = { feature_id: "a", kind: "place", name: "매장", lon: 127, lat: 37 };
+  render(<MapStoreContext value={store}>
+    <VWorldFeatureClusters features={[point, { ...point, feature_id: "b" }]} onSelectFeature={select} />
+  </MapStoreContext>);
+  const [trigger] = await screen.findAllByRole("button", { name: "매장 (place)" });
+  const rows = () => within(screen.getByRole("group", { name: /겹친 지점/ }))
+    .getAllByRole("button", { name: "장소 매장" });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(rows().map(row => row.dataset.featureId)).toEqual(["a", "b"]);
+  expect(document.activeElement).toBe(rows()[0]);
+  fireEvent.keyDown(rows()[0], { key: "Escape" });
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.queryByRole("group")).toBeNull();
+  fireEvent.click(trigger);
+  fireEvent.click(rows()[1]);
+  expect(select.mock.calls).toEqual([["b"]]);
+  expect(screen.queryByRole("group")).toBeNull();
+});
+
+function clusterLeaves(prefix: string) {
+  return [1, 2].map(index => ({
+    type: "Feature", geometry: { type: "Point", coordinates: [127, 37] },
+    properties: { feature_id: prefix + index, name: prefix + index, kind: "place" },
+  }));
+}
+
+async function pendingClusterSelection() {
+  const { store, map, getClusterLeaves, getClusterExpansionZoom, idle } = fixture(17);
+  const select = vi.fn();
+  map.querySourceFeatures.mockReturnValue([1, 2].map(id => ({
+    type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [127 + id / 10, 37] },
+    properties: { cluster: true, cluster_id: id, point_count: id + 1 },
+  })));
+  getClusterExpansionZoom.mockResolvedValue(NaN);
+  let resolveFirst!: (leaves: ReturnType<typeof clusterLeaves>) => void;
+  const first = new Promise<ReturnType<typeof clusterLeaves>>(resolve => { resolveFirst = resolve; });
+  getClusterLeaves.mockImplementation((id: number) => id === 1 ? first : Promise.resolve(clusterLeaves("B")));
+  const view = () => <MapStoreContext value={store}>
+    <VWorldFeatureClusters features={[]} onSelectFeature={select} />
+  </MapStoreContext>;
+  const { rerender } = render(view());
+  const a = await screen.findByRole("button", { name: /클러스터 2건/ });
+  const b = screen.getByRole("button", { name: /클러스터 3건/ });
+  return {
+    a, b, map, select, getClusterExpansionZoom, getClusterLeaves, idle,
+    replaceData: () => rerender(view()),
+    finishFirst: async (size = 2) => {
+      await act(async () => { resolveFirst(clusterLeaves("A").slice(0, size)); });
+    },
+  };
+}
+
+it("나중에 고른 묶음 B의 목록을 늦게 도착한 A가 교체하지 않는다", async () => {
+  const { a, b, finishFirst, getClusterLeaves } = await pendingClusterSelection();
+  fireEvent.click(a);
+  await waitFor(() => expect(getClusterLeaves).toHaveBeenCalledWith(1, 2, 0));
+  fireEvent.click(b);
+  const row = await screen.findByText("B1");
+  await finishFirst();
+  expect(screen.getByText("B1")).toBe(row);
+  expect(screen.queryByText("A1")).toBeNull();
+});
+
+it("목록을 닫은 뒤에는 대기 중인 다른 묶음의 단일 결과도 선택하지 않는다", async () => {
+  const { a, b, select, finishFirst, getClusterLeaves } = await pendingClusterSelection();
+  fireEvent.click(b);
+  const row = await screen.findByText("B1");
+  fireEvent.click(a);
+  await waitFor(() => expect(getClusterLeaves).toHaveBeenCalledWith(1, 2, 0));
+  fireEvent.keyDown(row, { key: "Escape" });
+  expect(screen.queryByRole("group")).toBeNull();
+  await finishFirst(1);
+  expect(select).not.toHaveBeenCalled();
+});
+
+it("데이터를 교체하면 같은 마커와 좌표에서도 이전 조회를 무시한다", async () => {
+  const { a, replaceData, finishFirst, getClusterLeaves } = await pendingClusterSelection();
+  fireEvent.click(a);
+  await waitFor(() => expect(getClusterLeaves).toHaveBeenCalledWith(1, 2, 0));
+  replaceData();
+  await finishFirst();
+  expect(a.isConnected).toBe(true);
+  expect(screen.queryByRole("group")).toBeNull();
+});
+
+it("후속 선택이 있으면 늦은 확대 응답으로 지도를 이동하지 않는다", async () => {
+  const { a, b, map, getClusterExpansionZoom } = await pendingClusterSelection();
+  let finishZoom!: (zoom: number) => void;
+  getClusterExpansionZoom.mockReturnValueOnce(new Promise<number>(resolve => { finishZoom = resolve; }));
+  map.getZoom = () => 10;
+  fireEvent.click(a);
+  fireEvent.click(b);
+  await screen.findByText("B1");
+  await act(async () => { finishZoom(16); });
+  expect(map.easeTo).not.toHaveBeenCalled();
+});
+
+it("필터로 사라진 장소의 열린 목록을 닫고 남은 마커만 선택한다", async () => {
+  const { store } = fixture(16);
+  const select = vi.fn();
+  const point = { feature_id: "a", kind: "place", name: "시장", lon: 127, lat: 37 };
+  const features = [
+    point, { ...point, feature_id: "b", name: "서점" },
+    { ...point, feature_id: "c", name: "카페", lon: 127.2 },
+  ];
+  const view = (items: ClusterFeatureInput[]) => <MapStoreContext value={store}>
+    <VWorldFeatureClusters features={items} onSelectFeature={select} />
+  </MapStoreContext>;
+  const { rerender } = render(view(features));
+  const oldGroup = await screen.findByRole("button", { name: "시장 (place)" });
+  const oldSingle = screen.getByRole("button", { name: "카페 (place)" });
+  fireEvent.click(oldGroup);
+  const row = screen.getByRole("button", { name: "장소 서점" });
+  const popup = row.closest(".maplibregl-popup");
+  expect(popup?.isConnected).toBe(true);
+  rerender(view(features));
+  expect(row.isConnected).toBe(true);
+
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    rerender(view([point]));
+    expect(popup?.isConnected).toBe(false);
+    expect(oldGroup.isConnected && oldSingle.isConnected).toBe(true);
+    fireEvent.click(row);
+    fireEvent.click(oldGroup);
+    expect(screen.queryByRole("group")).toBeNull();
+    fireEvent.keyDown(oldSingle, { key: "Enter" });
+    expect(select).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersToNextFrame(); });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(oldGroup.isConnected || oldSingle.isConnected).toBe(false);
+  fireEvent.click(oldGroup);
+  fireEvent.click(oldSingle);
+  expect(screen.queryByRole("group")).toBeNull();
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "시장 (place)" }));
+  expect(select.mock.calls).toEqual([["a"]]);
+});
+
+it("교체 전 군집은 새 프레임이 준비되기 전까지 조회와 확대를 시작하지 않는다", async () => {
+  const { a, map, replaceData, getClusterExpansionZoom, getClusterLeaves, idle } = await pendingClusterSelection();
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    map.isSourceLoaded.mockReturnValue(false);
+    replaceData();
+    fireEvent.click(a);
+    expect(getClusterExpansionZoom).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersToNextFrame(); });
+    fireEvent.keyDown(a, { key: "Enter" });
+    expect(getClusterExpansionZoom).not.toHaveBeenCalled();
+    expect(getClusterLeaves).not.toHaveBeenCalled();
+    map.isSourceLoaded.mockReturnValue(true);
+    idle();
+    act(() => { vi.advanceTimersToNextFrame(); });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(a.isConnected).toBe(true);
+  fireEvent.click(a);
+  expect(getClusterExpansionZoom).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(getClusterLeaves).toHaveBeenCalledTimes(1));
+});
+
+it("지도 원본이 제거되면 열려 있던 목록의 행을 선택할 수 없다", async () => {
+  const { b, map, select } = await pendingClusterSelection();
+  fireEvent.click(b);
+  const row = await screen.findByText("B1");
+  map.removeSource("kor-feature-clusters");
+  fireEvent.click(row);
+  expect(select).not.toHaveBeenCalled();
+  expect(screen.queryByRole("group")).toBeNull();
 });

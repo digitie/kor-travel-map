@@ -35,6 +35,7 @@
 @import "@kor-travel/ui/ops-log-console.css";
 @import "@kor-travel/ui/ops-call-explorer.css";
 @import "@kor-travel/ui/map-controls.css";
+@import "@kor-travel/ui/map-presentation.css";
 @source "../../../../../node_modules/@kor-travel/ui/dist";
 
 @custom-variant data-checked {
@@ -477,6 +478,10 @@
   --kt-border: var(--border);
   --kt-radius-control: var(--radius-control);
   --kt-control-line: var(--control-line);
+  --kt-radius-panel: var(--radius-panel);
+  --kt-shadow-elevated: var(--shadow-elevated);
+  --kt-brand-hover: var(--brand-hover);
+  --kt-brand-foreground: var(--brand-foreground);
   --kt-brand: var(--brand);
   --kt-brand-tint: var(--brand-tint);
   --kt-focus: var(--focus);
@@ -485,3 +490,8 @@
    0.2.3)이 소유한다 — 예전 `.map-common-menu[data-collapsed]` 접힘 규칙은 AppMenu `compact`로 대체됐다.
    버튼 상태(hover/active/focus/disabled)는 여기서 전역으로 선언하지 않는다(FS-7.8): focus는 위
    `@layer base`의 `:focus-visible` 하나와 공통 Button recipe의 같은 값 outline뿐이다. */
+
+/* MapLibre의 닫기 버튼이 겹친 지점 수를 가리지 않도록 한다. */
+.map-overlap-popup [data-slot="map-overlap-heading"] {
+  padding-inline-end: 2rem;
+}

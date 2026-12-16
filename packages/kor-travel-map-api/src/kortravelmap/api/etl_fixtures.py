@@ -827,6 +827,13 @@ class _Parking:
     longitude: float | None
     phone_number: str | None
     instt_code: str | None
+    oper_day: str | None = None
+    weekday_oper_open_hhmm: str | None = None
+    weekday_oper_colse_hhmm: str | None = None
+    sat_oper_oper_open_hhmm: str | None = None
+    sat_oper_close_hhmm: str | None = None
+    holiday_oper_open_hhmm: str | None = None
+    holiday_close_open_hhmm: str | None = None
     raw: Any = None
 
 

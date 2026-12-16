@@ -9,11 +9,14 @@ import {
 } from "@kor-travel-map/map-marker-react";
 import {
   MAP_MARKERS,
-  clusterBubbleFontSize,
-  clusterBubbleText,
-  clusterCountLabel,
   clusterFlyZoom,
 } from "@kor-travel/ui/map-markers";
+import {
+  focusClusterCanvas,
+  MapOverlapPicker,
+  sumClusterCounts,
+  updateClusterBubble,
+} from "@kor-travel/ui/map-presentation";
 // maplibre-gl 6은 default export를 없앴다(보안 권고 GHSA-jrc7-96c5-q579 대응으로
 // 5.x에서 올라왔다). 이 파일은 `maplibregl`을 값(`new maplibregl.Marker`)과
 // 타입 네임스페이스(`maplibregl.GeoJSONSource`) 양쪽으로 쓰므로 namespace
@@ -27,12 +30,15 @@ import type {
 } from "maplibre-gl";
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { FEATURE_CLUSTER_MAX_ZOOM } from "@/api/features";
 import {
   priceMarkerLabel,
@@ -413,23 +419,13 @@ function setSelectedOutline(element: HTMLElement, selected: boolean): void {
 
 function setClusterCount(element: HTMLElement, count: number) {
   if (element.dataset.featureCount === String(count)) return;
-  const text = clusterBubbleText(count, "건");
-  element.dataset.featureCount = String(count);
-  element.textContent = text;
-  element.style.fontSize = `${clusterBubbleFontSize(text)}px`;
-  element.setAttribute("aria-label", `feature 클러스터 ${clusterCountLabel(count, "건")} — 눌러 확대`);
+  updateClusterBubble(element, {
+    count, unit: "건", label: quantity => `feature 클러스터 ${quantity} — 눌러 확대`,
+  });
 }
 
 function createClusterElement(count: number): HTMLDivElement {
   const element = document.createElement("div");
-  const diameter = `${MAP_MARKERS.clusterSize}px`;
-  Object.assign(element.style, {
-    width: diameter, height: diameter, boxSizing: "border-box",
-    display: "flex", alignItems: "center", justifyContent: "center",
-    borderRadius: "50%", background: "var(--brand)", color: "var(--brand-foreground)",
-    fontWeight: "700", lineHeight: "1", letterSpacing: "-0.02em", whiteSpace: "nowrap",
-    boxShadow: "0 0 0 2px var(--card), var(--shadow-elevated)", userSelect: "none",
-  });
   setClusterCount(element, count);
   return element;
 }
@@ -444,9 +440,7 @@ function zoomIntoCluster(
   const zoom = Math.min(map.getMaxZoom(), clusterFlyZoom(current, expansion));
   if (zoom <= current) return false;
   // 확대 시 사라질 버튼에 아직 초점이 있을 때만 지도에서 키보드 탐색을 이어 간다.
-  if (trigger.ownerDocument.activeElement === trigger) {
-    map.getCanvas().focus({ preventScroll: true });
-  }
+  focusClusterCanvas(trigger, map.getCanvas());
   map.easeTo({ center, zoom });
   return true;
 }
@@ -972,7 +966,7 @@ function ServerBubble({ map, center, members, expansion }: {
   const keys = members.map(({ properties }) => String(properties.id));
   const membership = JSON.stringify(keys);
   const single = keys.length === 1 ? keys[0] : undefined;
-  const count = members.reduce((sum, { properties }) => sum + Number(properties.count), 0);
+  const count = sumClusterCounts(members, ({ properties }) => properties.count);
 
   // React가 지역·병합 키로 재사용하는 마커는 위치와 표시값만 갱신해 초점을 보존한다.
   useLayoutEffect(() => () => {
@@ -981,6 +975,11 @@ function ServerBubble({ map, center, members, expansion }: {
   }, [map]);
 
   useLayoutEffect(() => {
+    if (count === null) {
+      marker.current?.remove();
+      marker.current = null;
+      return;
+    }
     if (!marker.current) {
       marker.current = new maplibregl.Marker({ element: createClusterElement(count), anchor: "center" })
         .setLngLat([lon, lat]).addTo(map);
@@ -1065,6 +1064,7 @@ export function VWorldFeatureClusters({
 }) {
   const map = useMap();
   const onSelectRef = useRef(onSelectFeature);
+  const selectionGenerationRef = useRef(0);
   const selectedFeatureIdRef = useRef<string | null>(selectedFeatureId);
   const priceSummariesRef = useRef(
     new Map<string, readonly ClusterPriceSummaryPoint[]>(),
@@ -1073,10 +1073,6 @@ export function VWorldFeatureClusters({
   // 시 마커 풀을 건드리지 않고 outline만 토글한다(#500 (c)).
   const pointElementsRef = useRef(new Map<string, HTMLElement>());
   const labelElementsRef = useRef(new Map<string, HTMLElement>());
-  // 겹친 마커 선택: 같은 화면 픽셀 셀에 묶인 point feature 그룹(feature_id → 그룹)과
-  // 현재 떠 있는 선택 팝업을 추적한다(동일 좌표 등 겹침 분기).
-  const coincidentGroupsRef = useRef(new Map<string, CoincidentEntry[]>());
-  const popupRef = useRef<MapLibrePopup | null>(null);
   const schedulePointMarkerUpdateRef = useRef<(() => void) | null>(null);
   // 같은 feature_id가 중복 유입돼도(tile 경계 중복, keepPreviousData 전환 등) 마커/
   // 도형이 겹쳐 중복으로 보이지 않도록 렌더 입력을 feature_id로 dedup한다(첫 항목
@@ -1098,7 +1094,10 @@ export function VWorldFeatureClusters({
   );
 
   useLayoutEffect(() => {
-    onSelectRef.current = onSelectFeature;
+    onSelectRef.current = onSelectFeature && (featureId => {
+      selectionGenerationRef.current += 1;
+      onSelectFeature(featureId);
+    });
     selectedFeatureIdRef.current = selectedFeatureId;
     const summaries = new Map<string, readonly ClusterPriceSummaryPoint[]>();
     for (const feature of dedupedFeatures) {
@@ -1153,6 +1152,11 @@ export function VWorldFeatureClusters({
     }),
     [dedupedFeatures, selectedAreaId, showAreaGeometry],
   );
+  // 선택이나 데이터가 교체돼도 지도에서 같은 마커와 좌표를 재사용할 수 있다.
+  useLayoutEffect(() => {
+    selectionGenerationRef.current += 1;
+  }, [map, data, selectedFeatureId]);
+
   const clusterSourceConfigRef = useRef({
     data,
     clusterRadius,
@@ -1180,8 +1184,8 @@ export function VWorldFeatureClusters({
   );
   const geometryDataRef = useRef(geometryData);
 
-  // source data 갱신 (features prop 변경 시).
-  useEffect(() => {
+  // 예약된 프레임이 새 데이터와 이전 타일을 함께 읽지 않도록 페인트 전에 교체한다.
+  useLayoutEffect(() => {
     if (map === null) return;
     const source = map.getSource(CLUSTER_SOURCE_ID) as
       | maplibregl.GeoJSONSource
@@ -1264,11 +1268,71 @@ export function VWorldFeatureClusters({
     };
   }, [map]);
 
+  const picker = useFeaturePointMarkers({
+    map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
+    priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
+  });
+
+  // 필터 교체 시 이전 목록의 버튼이 남지 않도록 지도 데이터를 갱신하기 전에 닫는다.
+  // 목록을 새로 열거나 같은 데이터로 다시 렌더링할 때는 유지한다.
+  const closePreviousPicker = useEffectEvent(() => picker?.popup.remove());
+  useLayoutEffect(() => {
+    closePreviousPicker();
+  }, [map, data]);
+
+  // 선택 변경 시 마커 풀/레이어를 건드리지 않고, 현재 떠 있는 point/label element의
+  // outline만 다시 칠한다(#500 (c)). render마다 가벼우므로 deps에 selectedFeatureId만 둔다.
+  useEffect(() => {
+    for (const [featureId, element] of pointElementsRef.current) {
+      setSelectedOutline(element, selectedFeatureId === featureId);
+    }
+    for (const [featureId, element] of labelElementsRef.current) {
+      setSelectedOutline(element, selectedFeatureId === featureId);
+    }
+  }, [selectedFeatureId]);
+
+  return picker && picker.map === map
+    ? <FeaturePickerPortal picker={picker} onSelectFeature={onSelectFeature} />
+    : null;
+}
+
+// 지도 인스턴스가 바뀔 때만 점 마커 풀을 교체한다. 데이터와 선택은 기존 참조를 통해 갱신한다.
+function useFeaturePointMarkers({
+  map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
+  priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
+}: {
+  map: MapLibreMap | null;
+  clusterSourceConfigRef: React.RefObject<{
+    data: GeoJSON.FeatureCollection<GeoJSON.Point>;
+    clusterRadius: number;
+    clusterMaxZoom: number;
+  }>;
+  pointElementsRef: React.RefObject<Map<string, HTMLElement>>;
+  labelElementsRef: React.RefObject<Map<string, HTMLElement>>;
+  selectedFeatureIdRef: React.RefObject<string | null>;
+  priceSummariesRef: React.RefObject<Map<string, readonly ClusterPriceSummaryPoint[]>>;
+  onSelectRef: React.RefObject<((featureId: string) => void) | undefined>;
+  selectionGenerationRef: React.RefObject<number>;
+  schedulePointMarkerUpdateRef: React.RefObject<(() => void) | null>;
+}) {
+  const [picker, setPicker] = useState<FeaturePicker | null>(null);
+
   // source/layer + 마커 풀 생애주기 (map 1회).
   useEffect(() => {
     if (map === null) return;
     const SRC = CLUSTER_SOURCE_ID;
     const markers = new Map<string, MapLibreMarker>();
+    // DOM 마커가 잠시 남아도 현재 데이터로 완성한 프레임의 요소와 그룹만 선택한다.
+    let frame: {
+      source: maplibregl.GeoJSONSource;
+      data: GeoJSON.FeatureCollection<GeoJSON.Point>;
+      groups: Map<string, CoincidentEntry[]>;
+    } | null = null;
+    const currentFrame = () =>
+      frame && frame.data === clusterSourceConfigRef.current.data && frame.source === map.getSource(SRC)
+        ? frame : null;
+    const currentMarkerFrame = (id: string, element: HTMLElement) =>
+      element.isConnected && markers.get(id)?.getElement() === element ? currentFrame() : null;
     let onScreen = new Set<string>();
     // ref.current를 effect 시작 시 한 번 캡처해 cleanup에서도 같은 Map을 쓴다
     // (react-hooks/exhaustive-deps: cleanup에서 ref.current 직접 읽기 경고 회피).
@@ -1302,153 +1366,16 @@ export function VWorldFeatureClusters({
       });
     };
 
-    // 겹친 좌표의 feature들을 나열해 선택하게 하는 팝업. 동일 좌표(같은 지점의
-    // 여러 feature처럼)나 근접해 마커가 겹치는 경우, 마커 클릭이 이 팝업으로 분기한다.
-    const showCoincidentPopup = (
-      group: CoincidentEntry[],
-      lngLat: [number, number] = [group[0].lon, group[0].lat],
-    ) => {
-      popupRef.current?.remove();
-      const container = document.createElement("div");
-      container.style.minWidth = "248px";
-      container.style.font = "13px/1.4 system-ui, -apple-system, sans-serif";
-      container.style.color = "#111827";
-      container.style.background = "#ffffff";
-      const header = document.createElement("div");
-      header.style.display = "flex";
-      header.style.alignItems = "center";
-      header.style.justifyContent = "space-between";
-      header.style.gap = "10px";
-      header.style.padding = "2px 2px 10px";
-      const title = document.createElement("div");
-      title.textContent = "겹친 지점";
-      title.style.fontSize = "13px";
-      title.style.fontWeight = "800";
-      title.style.letterSpacing = "0";
-      title.style.color = "#0f172a";
-      const count = document.createElement("span");
-      count.textContent = `${group.length}개`;
-      count.style.flex = "0 0 auto";
-      count.style.borderRadius = "9999px";
-      count.style.background = "#e0f2fe";
-      count.style.border = "1px solid #bae6fd";
-      count.style.color = "#075985";
-      count.style.fontSize = "11px";
-      count.style.fontWeight = "800";
-      count.style.lineHeight = "1";
-      count.style.padding = "5px 8px";
-      header.append(title, count);
-      container.appendChild(header);
-      const list = document.createElement("div");
-      list.style.display = "flex";
-      list.style.flexDirection = "column";
-      list.style.gap = "4px";
-      list.style.maxHeight = "260px";
-      list.style.overflowY = "auto";
-      for (const f of group) {
-        const color = coincidentEntryColor(f);
-        const row = document.createElement("button");
-        row.type = "button";
-        row.dataset.featureId = f.feature_id;
-        row.style.display = "flex";
-        row.style.alignItems = "center";
-        row.style.gap = "8px";
-        row.style.width = "100%";
-        row.style.minHeight = "42px";
-        row.style.padding = "8px 9px";
-        row.style.border = "1px solid #e5e7eb";
-        row.style.borderRadius = "8px";
-        row.style.background = "#ffffff";
-        row.style.boxShadow = "0 1px 2px rgba(15, 23, 42, 0.06)";
-        row.style.cursor = "pointer";
-        row.style.textAlign = "left";
-        row.style.font = "inherit";
-        row.style.color = "inherit";
-        row.style.transition =
-          "background 120ms ease, border-color 120ms ease, box-shadow 120ms ease";
-        row.setAttribute("aria-label", `${featureKindLabel(f.kind)} ${f.name}`);
-        row.addEventListener("mouseenter", () => {
-          row.style.background = "#f8fafc";
-          row.style.borderColor = color;
-          row.style.boxShadow = "0 4px 12px rgba(15, 23, 42, 0.12)";
-        });
-        row.addEventListener("mouseleave", () => {
-          row.style.background = "#ffffff";
-          row.style.borderColor = "#e5e7eb";
-          row.style.boxShadow = "0 1px 2px rgba(15, 23, 42, 0.06)";
-        });
-        const colorDot = document.createElement("span");
-        colorDot.style.flex = "0 0 auto";
-        colorDot.style.width = "9px";
-        colorDot.style.height = "9px";
-        colorDot.style.borderRadius = "9999px";
-        colorDot.style.background = color;
-        colorDot.style.boxShadow = `0 0 0 3px ${color}22`;
-        const kindBadge = document.createElement("span");
-        kindBadge.textContent = featureKindLabel(f.kind);
-        kindBadge.style.flex = "0 0 auto";
-        kindBadge.style.fontSize = "10px";
-        kindBadge.style.fontWeight = "800";
-        kindBadge.style.lineHeight = "1";
-        kindBadge.style.padding = "4px 6px";
-        kindBadge.style.borderRadius = "9999px";
-        kindBadge.style.background = `${color}1f`;
-        kindBadge.style.color = color;
-        kindBadge.style.border = `1px solid ${color}33`;
-        const nameSpan = document.createElement("span");
-        nameSpan.textContent = f.name;
-        nameSpan.style.flex = "1 1 auto";
-        nameSpan.style.minWidth = "0";
-        nameSpan.style.whiteSpace = "nowrap";
-        nameSpan.style.overflow = "hidden";
-        nameSpan.style.textOverflow = "ellipsis";
-        nameSpan.style.fontWeight = "650";
-        row.append(colorDot, kindBadge, nameSpan);
-        row.addEventListener("click", () => {
-          onSelectRef.current?.(f.feature_id);
-          popupRef.current?.remove();
-        });
-        list.appendChild(row);
-      }
-      container.appendChild(list);
-      popupRef.current = new maplibregl.Popup({
-        closeButton: true,
-        closeOnClick: false,
-        maxWidth: "260px",
-      })
-        .setLngLat(lngLat)
-        .setDOMContent(container)
-        .addTo(map);
-    };
-
-    const showClusterSelectionPopup = (
-      source: maplibregl.GeoJSONSource,
-      clusterId: number,
-      lngLat: [number, number],
-      pointCount: number,
-    ) => {
-      const limit = Math.max(1, Math.min(pointCount, 100));
-      void source
-        .getClusterLeaves(clusterId, limit, 0)
-        .then((leaves) => {
-          const group = coincidentEntriesFromPointFeatures(
-            leaves as Array<
-              GeoJSON.Feature<GeoJSON.Point, GeoJSON.GeoJsonProperties>
-            >,
-          );
-          if (group.length === 1) {
-            onSelectRef.current?.(group[0].feature_id);
-            return;
-          }
-          if (group.length > 1) showCoincidentPopup(group, lngLat);
-        })
-        .catch(() => {
-          /* 클러스터가 사라졌으면 무시 */
-        });
-    };
+    const { showCoincidentPopup, showClusterSelectionPopup, closePopup } = createFeaturePicker(
+      map, setPicker, featureId => onSelectRef.current?.(featureId),
+      () => { selectionGenerationRef.current += 1; },
+      currentFrame,
+    );
 
     const updateMarkers = () => {
-      if (!map.getSource(SRC) || !map.isStyleLoaded()) return;
+      const source = map.getSource<maplibregl.GeoJSONSource>(SRC);
+      if (!source || !map.isStyleLoaded() || !map.isSourceLoaded(SRC)) return;
+      const data = clusterSourceConfigRef.current.data;
       const next = new Set<string>();
       const selectedId = selectedFeatureIdRef.current;
       pointElements.clear();
@@ -1472,7 +1399,7 @@ export function VWorldFeatureClusters({
         uniqueRendered.push(feat);
       }
       // 겹침 그룹 선계산: 화면 픽셀 셀(≈마커 크기)로 point feature를 묶는다. zoom마다
-      // 픽셀 위치가 바뀌므로 update마다 다시 계산하고, 클릭 핸들러는 ref로 최신값을 읽는다.
+      // 픽셀 위치가 바뀌므로 갱신할 때마다 다시 계산하고, 클릭 시 완성된 프레임에서 읽는다.
       const OVERLAP_PX = MAP_MARKERS.transportSize;
       const cellGroups = new Map<string, CoincidentEntry[]>();
       for (const feat of uniqueRendered) {
@@ -1506,7 +1433,6 @@ export function VWorldFeatureClusters({
         }
         for (const e of arr) coincident.set(e.feature_id, arr);
       }
-      coincidentGroupsRef.current = coincident;
       for (const feat of uniqueRendered) {
         if (feat.geometry.type !== "Point") continue;
         const coords = feat.geometry.coordinates as [number, number];
@@ -1525,7 +1451,11 @@ export function VWorldFeatureClusters({
             element.dataset.lat = String(coords[1]);
             element.dataset.pointCount = String(count);
             bindSelection(element, () => {
-              const source = map.getSource(SRC) as maplibregl.GeoJSONSource;
+              const current = currentMarkerFrame(id, element);
+              if (!current) return;
+              // 확대와 목록 조회가 같은 선택에 속할 때만 결과를 반영한다.
+              const generation = ++selectionGenerationRef.current;
+              const { source } = current;
               const currentClusterId = Number(element.dataset.clusterId);
               const currentPointCount = Number(element.dataset.pointCount) || 0;
               const currentCoords: [number, number] = [
@@ -1533,7 +1463,8 @@ export function VWorldFeatureClusters({
                 Number(element.dataset.lat),
               ];
               const stillCurrent = () =>
-                markers.get(id)?.getElement() === element && source === map.getSource(SRC) &&
+                generation === selectionGenerationRef.current &&
+                currentMarkerFrame(id, element)?.source === source &&
                 Number(element.dataset.lon) === currentCoords[0] &&
                 Number(element.dataset.lat) === currentCoords[1];
               const openSelection = () => {
@@ -1543,6 +1474,8 @@ export function VWorldFeatureClusters({
                   currentClusterId,
                   currentCoords,
                   currentPointCount,
+                  element,
+                  stillCurrent,
                 );
               };
               void source
@@ -1579,7 +1512,7 @@ export function VWorldFeatureClusters({
           const priceLabel = priceMarkerLabel(
             priceSummariesRef.current.get(featureId),
           );
-          const coincidentGroup = coincidentGroupsRef.current.get(featureId);
+          const coincidentGroup = coincident.get(featureId);
           const coincidentCount = coincidentGroup ? coincidentGroup.length : 1;
           const { title, ariaLabel, transport, placeName } = markerPresentation(
             String(props.name), String(props.kind), String(props.category), priceLabel,
@@ -1608,10 +1541,12 @@ export function VWorldFeatureClusters({
               title,
               badgeCount: coincidentCount,
               onClick: () => {
-                // 겹친 그룹이 2개 이상이면 선택 팝업, 단일이면 바로 선택(ref로 최신값).
-                const grp = coincidentGroupsRef.current.get(featureId);
-                if (grp && grp.length > 1) showCoincidentPopup(grp);
-                else onSelectRef.current?.(featureId);
+                const grp = currentMarkerFrame(id, element)?.groups.get(featureId);
+                if (!grp) return;
+                if (grp.length > 1) {
+                  selectionGenerationRef.current += 1;
+                  showCoincidentPopup(grp, element);
+                } else onSelectRef.current?.(featureId);
               },
             });
             element.dataset.renderKey = renderKey;
@@ -1645,6 +1580,7 @@ export function VWorldFeatureClusters({
         }
       }
       onScreen = next;
+      frame = { source, data, groups: coincident };
     };
 
     const scheduleUpdate = () => {
@@ -1682,13 +1618,13 @@ export function VWorldFeatureClusters({
       if (schedulePointMarkerUpdateRef.current === scheduleUpdate) {
         schedulePointMarkerUpdateRef.current = null;
       }
+      frame = null;
       if (raf !== 0) cancelAnimationFrame(raf);
       map.off("moveend", scheduleUpdate);
       map.off("sourcedata", handleSourceData);
       map.off("idle", scheduleUpdate);
       map.off("styledata", handleStyleData);
-      popupRef.current?.remove();
-      popupRef.current = null;
+      closePopup();
       for (const marker of markers.values()) marker.remove();
       markers.clear();
       pointElements.clear();
@@ -1701,19 +1637,134 @@ export function VWorldFeatureClusters({
         // 지도가 teardown 중일 수 있다.
       }
     };
-    // features 변경은 위 setData effect로 반영하므로 deps는 map 생애만.
-  }, [map]);
+  }, [
+    map, clusterSourceConfigRef, pointElementsRef, labelElementsRef, selectedFeatureIdRef,
+    priceSummariesRef, onSelectRef, selectionGenerationRef, schedulePointMarkerUpdateRef,
+  ]);
 
-  // 선택 변경 시 마커 풀/레이어를 건드리지 않고, 현재 떠 있는 point/label element의
-  // outline만 다시 칠한다(#500 (c)). render마다 가벼우므로 deps에 selectedFeatureId만 둔다.
-  useEffect(() => {
-    for (const [featureId, element] of pointElementsRef.current) {
-      setSelectedOutline(element, selectedFeatureId === featureId);
-    }
-    for (const [featureId, element] of labelElementsRef.current) {
-      setSelectedOutline(element, selectedFeatureId === featureId);
-    }
-  }, [selectedFeatureId]);
+  return picker;
+}
 
-  return null;
+type FeaturePicker = {
+  isCurrent: () => boolean;
+  map: MapLibreMap;
+  popup: MapLibrePopup;
+  container: HTMLDivElement;
+  group: CoincidentEntry[];
+  opener: HTMLElement;
+};
+
+// 지도마다 팝업을 하나만 유지하고 늦게 도착한 결과는 현재 마커에서만 연다.
+function createFeaturePicker(
+  map: MapLibreMap,
+  setPicker: React.Dispatch<React.SetStateAction<FeaturePicker | null>>,
+  onSelect: (featureId: string) => void,
+  invalidateSelection: () => void,
+  currentFrame: () => { source: maplibregl.GeoJSONSource; data: GeoJSON.FeatureCollection } | null,
+) {
+  // 겹친 좌표의 feature들을 나열해 선택하게 하는 팝업. 동일 좌표(같은 지점의
+  // 여러 feature처럼)나 근접해 마커가 겹치는 경우, 마커 클릭이 이 팝업으로 분기한다.
+  let activePopup: MapLibrePopup | null = null;
+  const showCoincidentPopup = (
+    group: CoincidentEntry[],
+    opener: HTMLElement,
+    lngLat: [number, number] = [group[0].lon, group[0].lat],
+  ) => {
+    const frame = currentFrame();
+    if (!frame) return;
+    const { source, data } = frame;
+    activePopup?.remove();
+    const container = document.createElement("div");
+    container.style.width = "min(16rem, calc(100vw - 4rem))";
+    const popup = new maplibregl.Popup({
+      className: "map-overlap-popup",
+      closeButton: true,
+      closeOnClick: false,
+      maxWidth: "min(18rem, calc(100vw - 2rem))",
+    }).setLngLat(lngLat).setDOMContent(container);
+    activePopup = popup;
+    popup.once("close", () => {
+      if (activePopup === popup) {
+        activePopup = null;
+        invalidateSelection();
+      }
+      setPicker(current => current?.popup === popup ? null : current);
+    });
+    // 포털을 붙이거나 행을 선택하기 직전에 지도와 원본이 그대로인지 다시 확인한다.
+    const isCurrent = () => {
+      const current = currentFrame();
+      return activePopup === popup && current?.source === source && current.data === data;
+    };
+    setPicker({ map, popup, container, group, opener, isCurrent });
+  };
+
+  const showClusterSelectionPopup = (
+    source: maplibregl.GeoJSONSource,
+    clusterId: number,
+    lngLat: [number, number],
+    pointCount: number,
+    opener: HTMLElement,
+    stillCurrent: () => boolean,
+  ) => {
+    const limit = Math.max(1, Math.min(pointCount, 100));
+    void source
+      .getClusterLeaves(clusterId, limit, 0)
+      .then((leaves) => {
+        if (!stillCurrent()) return;
+        const group = coincidentEntriesFromPointFeatures(
+          leaves as Array<
+            GeoJSON.Feature<GeoJSON.Point, GeoJSON.GeoJsonProperties>
+          >,
+        );
+        if (group.length === 1) {
+          onSelect(group[0].feature_id);
+          return;
+        }
+        if (group.length > 1) showCoincidentPopup(group, opener, lngLat);
+      })
+      .catch(() => {
+        /* 클러스터가 사라졌으면 무시 */
+      });
+  };
+
+  return { showCoincidentPopup, showClusterSelectionPopup, closePopup: () => activePopup?.remove() };
+}
+
+function FeaturePickerPortal({ picker, onSelectFeature }: {
+  picker: FeaturePicker;
+  onSelectFeature?: (featureId: string) => void;
+}) {
+  // 첫 버튼에 초점을 주고 위치를 계산할 때 포털의 내용이 이미 있어야 한다.
+  useLayoutEffect(() => {
+    if (picker.isCurrent() && !picker.popup.isOpen()) picker.popup.addTo(picker.map);
+  }, [picker]);
+
+  return createPortal(
+    <MapOverlapPicker
+      items={picker.group}
+      itemKey={item => item.feature_id}
+      opener={picker.opener}
+      popupRoot={node => node.closest(".maplibregl-popup")}
+      onDismiss={() => picker.popup.remove()}
+      onSelect={item => {
+        if (picker.isCurrent()) onSelectFeature?.(item.feature_id);
+        picker.popup.remove();
+      }}
+      renderItem={item => (
+        <>
+          <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: coincidentEntryColor(item) }} />
+          <span className="shrink-0 rounded-full bg-surface-muted px-1.5 py-1 text-2xs font-semibold">
+            {featureKindLabel(item.kind)}
+          </span>{" "}
+          <span className="min-w-0 font-medium" ref={node => {
+            // 지도 선택·검증은 같은 이름의 장소도 버튼의 feature_id로 구별한다.
+            const button = node?.closest("button");
+            if (button) button.dataset.featureId = item.feature_id;
+          }}>{item.name}</span>
+        </>
+      )}
+    />,
+    picker.container,
+  );
 }

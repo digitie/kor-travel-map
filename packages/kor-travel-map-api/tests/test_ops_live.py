@@ -120,6 +120,39 @@ def test_allowed_origins_default_only_without_env(monkeypatch: pytest.MonkeyPatc
     ]
 
 
+def test_live_origins_preserve_explicit_spelling_and_exact_matching() -> None:
+    settings = ApiSettings(
+        _env_file=None,
+        ops_live_allowed_origins=[
+            " https://Admin.example:443/ ",
+            "http://dev.example:8080///",
+            "http://[::1]:12705",
+        ],
+    )
+    allowed = build_ops_live_hub(settings).allowed_origins
+    assert allowed == {
+        "https://Admin.example:443",
+        "http://dev.example:8080",
+        "http://[::1]:12705",
+    }
+    assert "https://admin.example" not in allowed
+    assert "https://Admin.example" not in allowed
+    assert "https://admin.example:443" not in allowed
+    assert "http://dev.example:8081" not in allowed
+
+
+def test_invalid_live_origins_do_not_enable_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    invalid = (
+        "null, *, https://*.example https://admin.example/path https://admin.example? "
+        "https://admin.example# https://user@admin.example https://admin.example:65536 "
+        "https://127.1 wss://admin.example"
+    )
+    monkeypatch.setenv("KT_OPS_LIVE_ALLOWED_ORIGINS", invalid)
+    assert not build_ops_live_hub(ApiSettings(_env_file=None)).allowed_origins
+    monkeypatch.setenv("KT_OPS_LIVE_ALLOWED_ORIGINS", invalid + ", https://ok.example/")
+    assert ApiSettings(_env_file=None).ops_live_allowed_origins == ["https://ok.example"]
+
+
 def test_ticket_secret_reads_shared_env_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KT_OPS_LIVE_TICKET_SECRET", _SECRET)
     settings = ApiSettings(_env_file=None)

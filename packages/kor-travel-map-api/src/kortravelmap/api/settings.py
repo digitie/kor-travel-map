@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 
+from kortravelcommon.origins import normalize_origin
 from pydantic import (
     AliasChoices,
     BaseModel,
@@ -1496,7 +1497,10 @@ class ApiSettings(BaseSettings):
         if isinstance(value, str):
             value = [part for part in value.replace(",", " ").split() if part]
         if isinstance(value, list | tuple):
-            return [str(item).strip().rstrip("/") for item in value if str(item).strip()]
+            # 기존 HTTP 설정과 정확 일치를 유지한다. 대소문자·기본 포트를 바꾸면
+            # 허용하지 않았던 브라우저 Origin까지 일치할 수 있어 검증만 공통화한다.
+            origins = (str(item).strip().rstrip("/") for item in value)
+            return [origin for origin in origins if normalize_origin(origin, http="allow")]
         return value
 
     ops_live_accept_close_settle_seconds: float = Field(

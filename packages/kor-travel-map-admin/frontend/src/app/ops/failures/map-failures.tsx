@@ -1,10 +1,10 @@
 "use client";
 
 import {
-  FailureInbox, FailureSignatureDetail, OPS_DEFAULT_PAGE_SIZE, OpsListError, useOpsQuery,
-  type FailureInboxFilters, type OpsFailureList, type OpsFailureSignature,
+  FailureInbox, FailureSignatureDetail, OpsListError, useOpsQuery,
+  type OpsFailureList, type OpsFailureSignature,
 } from "@kor-travel/ui/ops";
-import { useState } from "react";
+import { useOpsFailurePaging } from "@kor-travel/ui/ops-failure-paging";
 
 import { mapOps } from "@/api/map-ops";
 import { mapAllowedActions, type MapAccess } from "@/api/map-ops-actions";
@@ -16,9 +16,8 @@ function visibleFailure(access: MapAccess, item: OpsFailureSignature) {
 }
 
 function Inbox({ access }: { access: MapAccess }) {
-  const [filters, setFilters] = useState<FailureInboxFilters>({});
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [pageSize, setPageSize] = useState(OPS_DEFAULT_PAGE_SIZE);
+  const { cursor, ...paging } = useOpsFailurePaging();
+  const { filters, pageSize } = paging;
   const list = useOpsQuery(["failures", filters.state ?? null, !!filters.include_canceled, cursor, pageSize], async signal => {
     const { data, meta } = await mapOps.read<OpsFailureList>(signal, "/failures", {
       ...filters, cursor, page_size: pageSize,
@@ -33,9 +32,7 @@ function Inbox({ access }: { access: MapAccess }) {
     <FailureInbox
       {...controls}
       items={list.data?.items ?? null} meta={list.data?.meta}
-      filters={filters} onFiltersChange={next => { setCursor(null); setFilters(next); }}
-      hasPrev={cursor !== null} onFirst={() => setCursor(null)} onNext={setCursor}
-      pageSize={pageSize} onPageSize={size => { setCursor(null); setPageSize(size); }}
+      {...paging}
       links={{ signature: mapFailureHref, run: access.capabilities.has("dagster") ? mapRunHref : undefined }}
       loading={list.loading} error={list.failed ? "실패 목록을 불러오지 못했습니다." : undefined}
       onRetry={list.retry}

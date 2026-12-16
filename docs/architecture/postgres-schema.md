@@ -84,8 +84,6 @@ rollback 조건은 ADR-075와 [`../deploy.md`](../deploy.md)를 따른다.
 | `features_detailed` (view) | — | core + subtype 5종에서 `detail`/`geom`을 조립하는 단일 정본. `public_features`는 이 뷰 위의 `active AND deleted_at IS NULL` projection이다 |
 | `feature_versions` | `(feature_id, version)` | provider version 0과 user_request version 1 snapshot 보존; payload JSONB |
 | `feature_files` | `file_id` | feature_id FK CASCADE; UNIQUE (storage_backend,bucket,object_key); file_type CHECK |
-| `feature_opening_periods` | `(feature_id, period_index)` | start_weekday (0-6), start_time (HHMM regex), duration_minutes (1~10080) |
-| `feature_special_days` | `(feature_id, special_date)` | is_closed, periods JSONB |
 | `feature_weather_values` | `weather_value_key` | immutable fact; canonical `provider_dataset_id`와 non-null source entity/record revision, `target_at`/`known_at`를 가진다. UNIQUE (feature_id,provider_dataset_id,weather_domain,forecast_style,metric_key,target_at,source_record_key) |
 | `current_weather_summary` | `(feature_id,provider_dataset_id,weather_domain,forecast_style,metric_key)` | 값을 복제하지 않는 current fact pointer; selected fact와 successful projection receipt를 복합 FK로 참조하고 `refresh_after`를 보관한다 |
 | `feature_price_values` | `price_value_key` | immutable fact; canonical `provider_dataset_id`와 non-null source entity/record revision, `observed_at`/`known_at`; UNIQUE (feature_id,provider_dataset_id,price_domain,product_key,observed_at,source_record_key) |
@@ -286,11 +284,6 @@ subtype 테이블 자체가 kind로 갈리므로 `WHERE kind=...` 부분 조건�
 stored `tstzrange`다. 발효 전 철회(`end < start`)는 `empty`로 표현하지만, active
 notice 조회는 미래 경고를 보존하기 위해 기존 `valid_end_time` 비교를 사용한다.
 
-| 테이블 | 인덱스 |
-|--------|--------|
-| `feature_opening_periods` | (start_weekday, start_time) |
-| `feature_special_days` | (special_date) |
-
 ### 4.5 weather/price current projection
 
 | 인덱스 | 컬럼 | 비고 |
@@ -380,9 +373,6 @@ notice 조회는 미래 경고를 보존하기 위해 기존 `valid_end_time` �
 | `feature_{places,events,notices,routes,areas}` | `ck_feature_*_kind` | 각 subtype의 kind 상수 (`kind = 'place'` 등) |
 | `feature_events` | `ck_feature_events_period` | starts_on ≤ ends_on (NULL 허용) |
 | `feature_notices` | `ck_feature_notices_severity` | NULL or 0-5 |
-| `feature_opening_periods` | `ck_opening_weekday` | 0-6 |
-| `feature_opening_periods` | `ck_opening_time` | regex `^([01]\d|2[0-3])[0-5]\d$` |
-| `feature_opening_periods` | `ck_opening_duration` | 0 < n ≤ 10080 |
 | `source_links` | `ck_source_links_confidence` | 0-100 |
 | `source_links` | `ck_source_links_role` | SourceRole 8종 |
 | `source_entities` | `ck_source_entities_seen_order` | first_seen_at ≤ last_seen_at |
@@ -450,8 +440,6 @@ notice 조회는 미래 경고를 보존하기 위해 기존 `valid_end_time` �
 | `feature_files.source_record_key` → `source_records` | SET NULL | source 정리해도 파일은 유지 |
 | `feature_{places,events,notices,routes,areas}.(feature_id, kind)` → `features.(feature_id, kind)` | CASCADE | 배타 arc — subtype 행이 있는 동안 core kind 변경을 막는다 |
 | `feature_{places,events,notices,routes,areas}.(feature_id, feature_uuid)` → `features.(feature_id, feature_uuid)` | CASCADE | identity 사본 일치 (`feature_aliases`와 같은 규칙) |
-| `feature_opening_periods.feature_id` → `features` | CASCADE | |
-| `feature_special_days.feature_id` → `features` | CASCADE | |
 | `feature_weather_values.feature_id` → `features` | CASCADE | |
 | `feature_weather_values.(source_record_key,source_entity_key,known_at)` → `source_records` | RESTRICT | immutable weather fact가 exact raw revision을 보존 |
 | `feature_weather_values.(source_entity_key,provider_dataset_id)` → `source_entities` | RESTRICT | fact producer의 canonical dataset 소유 보존 |

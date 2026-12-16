@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from typing import Any, cast
 
 import pytest
@@ -19,7 +20,18 @@ def test_generate_public_api_key_uses_vworld_wire_shape() -> None:
     api_key = generate_public_api_key()
 
     assert len(api_key) == 32
+    assert api_key.isascii()
     assert api_key.isalnum()
+
+
+@pytest.mark.unit
+def test_existing_utf8_hash_and_case_sensitive_lookup() -> None:
+    previous = sha256("기존-AbC".encode()).hexdigest()
+    active = frozenset({previous})
+    assert hash_public_api_key("  기존-AbC  ") == previous
+    assert public_api_key_matches("  기존-AbC  ", active)
+    assert not public_api_key_matches("기존-abc", active)
+    assert not public_api_key_matches("기존-AbC", frozenset())
 
 
 @pytest.mark.unit

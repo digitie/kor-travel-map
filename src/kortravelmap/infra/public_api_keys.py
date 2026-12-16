@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import hmac
-import secrets
-import string
 from dataclasses import dataclass
 from datetime import datetime
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 from uuid import UUID, uuid4
 
+from kortravelcommon.public_api_keys import generate_public_api_key, hash_public_api_key
 from sqlalchemy import text
 
 if TYPE_CHECKING:
@@ -33,8 +31,6 @@ __all__ = [
     "revoke_public_api_key",
 ]
 
-PUBLIC_API_KEY_LENGTH: Final[int] = 32
-PUBLIC_API_KEY_ALPHABET: Final[str] = string.ascii_letters + string.digits
 PublicApiKeyState = Literal["active", "revoked"]
 
 
@@ -81,19 +77,6 @@ SELECT public_api_key_id::text AS public_api_key_id,
        revoked_by
   FROM ops.public_api_keys
 """
-
-
-def generate_public_api_key() -> str:
-    """32자 영숫자 Map 전용 key를 생성한다."""
-
-    return "".join(
-        secrets.choice(PUBLIC_API_KEY_ALPHABET)
-        for _ in range(PUBLIC_API_KEY_LENGTH)
-    )
-
-
-def hash_public_api_key(api_key: str) -> str:
-    return hashlib.sha256(api_key.strip().encode("utf-8")).hexdigest()
 
 
 def public_api_key_matches(api_key: str, key_hashes: frozenset[str]) -> bool:

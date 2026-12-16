@@ -51,6 +51,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Final, Generic, Protocol, TypeVar, runtime_checkable
 
+from kortravelcommon.opening_hours import OpeningHours, from_day_groups
 from pydantic import ValidationError
 
 from kortravelmap.category import (
@@ -295,6 +296,23 @@ def _hours_range(label: str, start: str | None, end: str | None) -> str | None:
     return f"{label} {opened}~{closed}"
 
 
+def _standard_hours(raw: Mapping[str, Any]) -> OpeningHours | None:
+    """공공데이터의 철자와 시각 원문을 보존한다. 공휴일을 일요일로 대체하지 않는다."""
+    note = clean_text(raw.get("oper_day") or raw.get("rstde_info"))
+    hours = from_day_groups(
+        weekday_open=raw.get("weekday_oper_open_hhmm"),
+        weekday_close=raw.get("weekday_oper_colse_hhmm"),
+        saturday_open=raw.get("sat_oper_oper_open_hhmm"),
+        saturday_close=raw.get("sat_oper_close_hhmm"),
+        holiday_open=raw.get("holiday_oper_open_hhmm"),
+        holiday_close=raw.get("holiday_close_open_hhmm"),
+        source_text=note,
+    )
+    if hours.day_groups and any(v and v.strip() for v in hours.day_groups.model_dump().values()):
+        return hours
+    return OpeningHours(source_text=note, partial=True) if note else None
+
+
 def _museum_visitor_info(
     *,
     reference_date: date | None,
@@ -313,9 +331,9 @@ def _museum_visitor_info(
 ) -> PlaceVisitorInfo:
     """박물관 표준데이터 1행의 방문 안내(원문 그대로, 시각만 ``HH:MM``로 맞춘다).
 
-    평일·공휴일 시각은 요일 구간이 아니라 원천의 두 묶음이라 ``business_hours``(요일별 구간)로
-    바꾸지 않는다 — "공휴일"은 요일이 아니다. 화면에는 원문 한 줄로 보인다. 요금 0은 무료다
-    (값 없음은 ``None``이라 담지 않는다). 인자는 record 속성으로만 받는다 — replay lint가 변환기의
+    평일·공휴일 묶음은 ``business_hours.day_groups``에 따로 보존하고 안내문도 유지한다.
+    요금 0은 무료다(값 없음은 ``None``이라 담지 않는다). 인자는 record 속성으로만 받는다.
+    replay lint가 변환기의
     record 사용을 속성 접근으로만 본다.
     """
     hours = [
@@ -463,6 +481,7 @@ async def _museum_to_bundle(
         detail=PlaceDetail(
             feature_id=feature_id,
             place_kind=MUSEUM_PLACE_KIND,
+            business_hours=_standard_hours(raw_data),
             phones=[phone] if phone else [],
             facility_info={
                 k: v
@@ -566,6 +585,7 @@ async def _standard_place_to_bundle(
     fallback_coord: Coordinate | None = None,
     coord_precision_digits: int | None = None,
     urls: FeatureUrls | None = None,
+    business_hours: OpeningHours | None = None,
 ) -> FeatureBundle:
     """data.go.kr 표준데이터 place 1건 → ``FeatureBundle`` 공용 조립(관광지/주차장).
 
@@ -635,6 +655,7 @@ async def _standard_place_to_bundle(
         detail=PlaceDetail(
             feature_id=feature_id,
             place_kind=place_kind,
+            business_hours=business_hours,
             phones=[phone] if phone else [],
             facility_info={k: v for k, v in facility_info.items() if v is not None},
         ),
@@ -868,6 +889,18 @@ PARKING_MARKER_COLOR: Final[str] = "P-13"
 _DEFAULT_PARKING_ICON: Final[str] = "parking"
 
 
+# 새 필드가 없던 원본의 재생 해시를 보존한다.
+_PARKING_HOURS_RAW_KEYS: Final = (
+    "oper_day",
+    "weekday_oper_open_hhmm",
+    "weekday_oper_colse_hhmm",
+    "sat_oper_oper_open_hhmm",
+    "sat_oper_close_hhmm",
+    "holiday_oper_open_hhmm",
+    "holiday_close_open_hhmm",
+)
+
+
 @runtime_checkable
 class PublicParkingLotItem(Protocol):
     """전국주차장표준데이터 1 row 입력 shape (``PublicParkingLot``)."""
@@ -879,6 +912,13 @@ class PublicParkingLotItem(Protocol):
     lnmadr: str | None
     prkcmprt: int | None
     parkingchrge_info: str | None
+    oper_day: str | None
+    weekday_oper_open_hhmm: str | None
+    weekday_oper_colse_hhmm: str | None
+    sat_oper_oper_open_hhmm: str | None
+    sat_oper_close_hhmm: str | None
+    holiday_oper_open_hhmm: str | None
+    holiday_close_open_hhmm: str | None
     latitude: float | None
     longitude: float | None
     phone_number: str | None
@@ -909,11 +949,21 @@ async def _parking_to_bundle(
         "lnmadr": item.lnmadr,
         "prkcmprt": item.prkcmprt,
         "parkingchrge_info": item.parkingchrge_info,
+        "oper_day": item.oper_day,
+        "weekday_oper_open_hhmm": item.weekday_oper_open_hhmm,
+        "weekday_oper_colse_hhmm": item.weekday_oper_colse_hhmm,
+        "sat_oper_oper_open_hhmm": item.sat_oper_oper_open_hhmm,
+        "sat_oper_close_hhmm": item.sat_oper_close_hhmm,
+        "holiday_oper_open_hhmm": item.holiday_oper_open_hhmm,
+        "holiday_close_open_hhmm": item.holiday_close_open_hhmm,
         "latitude": str(item.latitude) if item.latitude is not None else None,
         "longitude": str(item.longitude) if item.longitude is not None else None,
         "phone_number": item.phone_number,
         "instt_code": item.instt_code,
     }
+    for key in _PARKING_HOURS_RAW_KEYS:
+        if raw_data[key] is None:
+            del raw_data[key]
     return await _standard_place_to_bundle(
         name=name,
         natural_key=natural_key,
@@ -921,6 +971,7 @@ async def _parking_to_bundle(
         entity_type=_PARKING_ENTITY_TYPE,
         category=PARKING_CATEGORY,
         place_kind=PARKING_PLACE_KIND,
+        business_hours=_standard_hours(raw_data),
         road_text=road_text,
         legal_text=legal_text,
         latitude=item.latitude,

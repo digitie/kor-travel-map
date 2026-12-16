@@ -1198,34 +1198,8 @@ WHERE status = 'active' AND deleted_at IS NULL;
 
 ## 7. 영업시간
 
-```sql
-CREATE TABLE feature.feature_opening_periods (
-  feature_id        TEXT NOT NULL REFERENCES feature.features(feature_id) ON DELETE CASCADE,
-  period_index      SMALLINT NOT NULL,
-  start_weekday     SMALLINT NOT NULL,                -- 0=Sunday (Google Places)
-  start_time        CHAR(4) NOT NULL,                 -- 'HHMM'
-  duration_minutes  INTEGER NOT NULL,
-  timezone          TEXT NOT NULL DEFAULT 'Asia/Seoul',
-  payload           JSONB NOT NULL DEFAULT '{}'::jsonb,
-  PRIMARY KEY (feature_id, period_index),
-  CONSTRAINT ck_opening_weekday CHECK (start_weekday BETWEEN 0 AND 6),
-  CONSTRAINT ck_opening_time CHECK (start_time ~ '^([01]\d|2[0-3])[0-5]\d$'),
-  CONSTRAINT ck_opening_duration CHECK (duration_minutes > 0 AND duration_minutes <= 10080)
-);
-
-CREATE INDEX idx_opening_start ON feature.feature_opening_periods (start_weekday, start_time);
-
-CREATE TABLE feature.feature_special_days (
-  feature_id     TEXT NOT NULL REFERENCES feature.features(feature_id) ON DELETE CASCADE,
-  special_date   DATE NOT NULL,
-  is_closed      BOOLEAN NOT NULL,
-  periods        JSONB,
-  payload        JSONB NOT NULL DEFAULT '{}'::jsonb,
-  PRIMARY KEY (feature_id, special_date)
-);
-
-CREATE INDEX idx_special_date ON feature.feature_special_days (special_date);
-```
+장소의 `feature.feature_places.business_hours`와 행사의 `feature.feature_events.opening_hours`는
+선택적 JSONB다. 형식과 조회 시점 판정은 [영업시간](feature-opening-hours.md)을 따른다.
 
 ## 8. price immutable fact와 current summary (weather는 ADR-105로 제거)
 
