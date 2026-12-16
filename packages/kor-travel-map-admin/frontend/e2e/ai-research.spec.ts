@@ -70,8 +70,7 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
       place.result = { ...place.result, ...req.postDataJSON().result };
     else if (req.method() === "POST" && path === detail + "/refresh")
       place.status = "queued";
-    else if (req.method() === "DELETE" && path === photo)
-      place.photos = [];
+    else if (req.method() === "DELETE" && path === photo) place.photos = [];
     else throw new Error("예상하지 않은 조사 요청");
     place.revision++;
     return route.fulfill({
@@ -93,7 +92,10 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
   const save = button("수정 저장");
   const deleteResult = button("조사 결과 삭제");
   await expect(description).toHaveValue(place.result.description!);
-  await expect(page.getByText("20:00 ~ 다음 날 02:00")).toBeVisible();
+  const friday = page.getByRole("button", {
+    name: /금요일 20:00 – 다음 날 02:00/,
+  });
+  await expect(friday).toBeVisible();
   await expect(remove).toBeEnabled();
   await page.screenshot({ path: info.outputPath("research.png") });
 
@@ -110,8 +112,8 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
   await expect(remove).toBeEnabled();
   expect(actions).toEqual([]);
 
-  await page.getByText("상세 운영시간 편집").click();
-  const hours = page.getByLabel("상세 운영시간 · JSON");
+  await friday.click();
+  const hours = page.getByLabel("금요일 1구간 시작");
   await hours.fill("");
   await expect(remove).toBeDisabled();
   await button("검색").click();
@@ -119,12 +121,29 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
   await expect(hours).toHaveValue("");
   await button("수정 취소").click();
   await confirm("수정 내용 버리기");
-  await expect(hours).toHaveValue(/2000/);
+  await expect(friday).toBeVisible();
+  await friday.click();
+  await hours.fill("19:30");
+  await expect(
+    page.getByRole("button", { name: /금요일 19:30 – 다음 날 02:00/ }),
+  ).toBeVisible();
+  await page
+    .locator('[data-slot="opening-hours-editor"]')
+    .screenshot({ path: info.outputPath("hours.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .locator('[data-slot="opening-hours-editor"]')
+    .screenshot({ path: info.outputPath("hours-mobile.png") });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1360, height: 900 });
 
   await description.fill("직접 수정한 설명");
   await save.click();
   await expect.poll(() => place.result.description).toBe("직접 수정한 설명");
   await expect(refresh).toBeEnabled();
+  expect(place.result.opening_hours?.periods?.[0]?.open.time).toBe("1930");
   await refresh.click();
   await confirm("다시 조사");
   await expect(

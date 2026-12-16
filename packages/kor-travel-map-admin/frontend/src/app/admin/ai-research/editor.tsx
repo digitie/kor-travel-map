@@ -1,6 +1,6 @@
 "use client";
 
-import { OpeningHoursList } from "@kor-travel/ui/opening-hours";
+import { OpeningHoursEditor } from "@kor-travel/ui/opening-hours-editor";
 import Image from "next/image";
 import { formatDateTime } from "@/lib/format";
 import { useState } from "react";
@@ -160,10 +160,7 @@ export function Editor({
   const [draft, setDraft] = useState<Result>(() =>
     structuredClone(place.result),
   );
-  const [hours, setHours] = useState(() =>
-    draft.opening_hours ? JSON.stringify(draft.opening_hours, null, 2) : "",
-  );
-  const [invalid, setInvalid] = useState(false);
+  const [hoursError, setHoursError] = useState<string | null>(null);
   const put = (value: Partial<Result>) => {
     onEdit();
     setDraft({ ...draft, ...value });
@@ -195,23 +192,8 @@ export function Editor({
       <Photos place={place} busy={busy || waiting || editing} submit={submit} />
       <form
         action={() => {
-          try {
-            const opening_hours = hours.trim() ? JSON.parse(hours) : null;
-            if (
-              opening_hours !== null &&
-              (Array.isArray(opening_hours) ||
-                typeof opening_hours !== "object")
-            )
-              throw Error();
-            setInvalid(false);
-            submit({
-              action: "save",
-              place,
-              result: { ...draft, opening_hours },
-            });
-          } catch {
-            setInvalid(true);
-          }
+          if (!hoursError && !busy && !waiting)
+            submit({ action: "save", place, result: draft });
         }}
       >
         <fieldset disabled={busy || waiting} className="space-y-4 text-sm">
@@ -249,31 +231,25 @@ export function Editor({
               onChange={(e) => put({ review_summary: e.target.value || null })}
             />
           </label>
-          <HoursSummary data={draft.opening_hours} />
-          <details open={invalid || undefined}>
-            <summary className="cursor-pointer font-medium">
-              상세 운영시간 편집
-            </summary>
-            <p className="my-2 text-xs text-muted-foreground">
-              일요일은 0, 토요일은 6입니다. 자정을 넘기면 종료 요일을 다음 날로
-              입력하세요.
-            </p>
-            <label className="block space-y-1">
-              상세 운영시간 · JSON
-              <Textarea
-                rows={7}
-                className="font-mono text-xs"
-                value={hours}
-                onChange={(e) => {
-                  onEdit();
-                  setHours(e.target.value);
-                }}
-              />
-            </label>
-          </details>
-          {invalid && (
-            <p role="alert">운영시간은 JSON 객체로 입력하거나 비워 주세요.</p>
-          )}
+          <OpeningHoursEditor
+            defaultValue={place.result.opening_hours ?? null}
+            onErrorChange={(message) => {
+              onEdit();
+              setHoursError(message);
+            }}
+            onChange={(next) =>
+              put({
+                opening_hours: next
+                  ? {
+                      ...next,
+                      partial: next.partial ?? false,
+                      timezone: next.timezone ?? "Asia/Seoul",
+                      special_days: place.result.opening_hours?.special_days,
+                    }
+                  : null,
+              })
+            }
+          />
           {costs.map(([key, label]) => (
             <PriceList
               key={key}
@@ -310,7 +286,9 @@ export function Editor({
             >
               조사 결과 삭제
             </Button>
-            <Button type="submit">수정 저장</Button>
+            <Button type="submit" disabled={!!hoursError}>
+              수정 저장
+            </Button>
           </div>
         </fieldset>
       </form>
@@ -340,24 +318,5 @@ function Links({
         }}
       />
     </label>
-  );
-}
-
-function HoursSummary({ data }: { data: Result["opening_hours"] }) {
-  const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
-  const clock = (time: string) => time.slice(0, 2) + ":" + time.slice(2);
-  const week = data?.periods?.map(({ open, close }) => ({
-    label: weekdays[open.day] + "요일",
-    value: close
-      ? clock(open.time) +
-        " ~ " +
-        (open.day === close.day ? "" : "다음 날 ") +
-        clock(close.time)
-      : "연중무휴 24시간",
-  }));
-  return week?.length ? (
-    <OpeningHoursList week={week} />
-  ) : (
-    <p className="text-muted-foreground">확인된 주간 운영시간이 없습니다.</p>
   );
 }
