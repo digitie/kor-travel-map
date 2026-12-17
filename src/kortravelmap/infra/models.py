@@ -2307,6 +2307,11 @@ class PlaceAiPhotoRow(Base):
             name="place_ai_photos_feature_id_fkey",
             ondelete="CASCADE",
         ),
+        ForeignKey(
+            "feature.features.feature_id",
+            name="fk_place_ai_photos_feature",
+            ondelete="CASCADE",
+        ),
         primary_key=True,
     )
     photo_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)

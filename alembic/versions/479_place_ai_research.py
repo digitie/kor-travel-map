@@ -52,7 +52,10 @@ _DDL: Final[tuple[str, ...]] = (
         content_type text NOT NULL CHECK (content_type IN ('image/jpeg','image/png','image/webp')),
         content bytea NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 5242880),
         PRIMARY KEY (feature_id, photo_id),
-        UNIQUE (feature_id, position)
+        UNIQUE (feature_id, position),
+        -- 수동 장소 삭제 복구 기록은 feature.features를 직접 참조하는 행만 수집한다.
+        CONSTRAINT fk_place_ai_photos_feature FOREIGN KEY (feature_id)
+            REFERENCES feature.features(feature_id) ON DELETE CASCADE
     )
     """,
 )

@@ -26672,6 +26672,14 @@ ALTER TABLE ONLY feature.manual_feature_purge_records
 
 
 --
+-- Name: place_ai_photos fk_place_ai_photos_feature; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_ai_photos
+    ADD CONSTRAINT fk_place_ai_photos_feature FOREIGN KEY (feature_id) REFERENCES feature.features(feature_id) ON DELETE CASCADE;
+
+
+--
 -- Name: feature_price_values fk_price_value_source_dataset; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
 --
 

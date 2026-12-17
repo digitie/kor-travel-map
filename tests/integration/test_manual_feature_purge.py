@@ -260,6 +260,65 @@ async def test_a_mistaken_creation_is_purged_and_its_rows_are_captured(
     assert record["identity_released"] is True
 
 
+@pytest.mark.parametrize("reason", ["mistaken_creation", "erasure_required"])
+async def test_place_ai_photos_follow_manual_purge_capture_policy(
+    migrated_engine: AsyncEngine, reason: str
+) -> None:
+    """조사 아래의 사진도 잘못 만든 장소의 복구점에 담고, 삭제 의무가 있으면 남기지 않는다."""
+    pair = await _seed_manual(migrated_engine)
+    feature_uuid = _manual_uuid(pair)
+    actor = str(pair["actor"])
+    params = {"fid": feature_uuid}
+    async with migrated_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO feature.place_ai_research (feature_id, status, completed_at)"
+                " VALUES (CAST(:fid AS uuid), 'completed', now())"
+            ),
+            params,
+        )
+        # 원본 바이트와 출처를 포함한 행 전체를 비교한다. bytea 표기는 DB 설정을 따른다.
+        photo = await connection.scalar(
+            text(
+                "INSERT INTO feature.place_ai_photos AS p"
+                " (feature_id, photo_id, position, source_url, caption, content_type, content)"
+                " VALUES (CAST(:fid AS uuid), x_extension.gen_random_uuid(), 0,"
+                " 'https://example.invalid/place.jpg', '장소 입구', 'image/jpeg',"
+                " decode('ffd8ff0001ffd9', 'hex')) RETURNING to_jsonb(p)"
+            ),
+            params,
+        )
+        assert isinstance(photo, dict)
+
+    await _purge_via_repo(
+        migrated_engine,
+        feature_uuid=feature_uuid,
+        reason_code=reason,
+        release_identity=reason == "mistaken_creation",
+        actor=actor,
+        command_id=await _purge_command(migrated_engine, actor),
+    )
+
+    async with migrated_engine.connect() as connection:
+        assert not await connection.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM feature.place_ai_photos WHERE feature_id = :fid)"
+                " OR EXISTS (SELECT 1 FROM feature.place_ai_research WHERE feature_id = :fid)"
+            ),
+            params,
+        )
+    record = await _record(migrated_engine, feature_uuid)
+    captured = record["captured_rows"]
+    if reason == "erasure_required":
+        assert captured is None
+        assert record["captured_row_count"] == 0
+        return
+    assert isinstance(captured, dict)
+    assert captured["feature.place_ai_research"][0]["feature_id"] == feature_uuid
+    assert captured["feature.place_ai_photos"] == [photo]
+    assert record["captured_row_count"] == sum(len(rows) for rows in captured.values())
+
+
 async def test_purging_releases_the_identity_so_the_same_place_can_be_remade(
     migrated_engine: AsyncEngine,
 ) -> None:
