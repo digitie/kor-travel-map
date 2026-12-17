@@ -16,6 +16,11 @@
   - `changes` job(`scripts/ci_integration_scope.py scope`)이 PR 머지 커밋의 `HEAD^1..HEAD` 경로가 전부 문서
     (`docs/backup-restore.md` 제외 — 통합 시험이 읽는다)·`changelog.d/`·admin frontend·map-marker-react·frontend
     workflow일 때만 integration 실행을 건너뛴다. push와 판정 실패는 언제나 실행. 최근 머지 PR 60개 중 8개가 해당.
+- concurrency: 여섯 PR 차단 workflow 모두 group을 `workflow + (PR 번호 || ref)`로, `cancel-in-progress`를
+  `github.event_name == 'pull_request'`로 — 대체된 PR run은 취소하고 main push는 취소하지 않는다(종전 다섯은 ref
+  단위 `true`라 main push끼리도 취소했고, 공통 프론트엔드 정책 workflow는 concurrency가 없었다). 가벼운 workflow의
+  path filter는 넣지 않았다 — `openapi`·`frontend`·`docker-images`는 required/legacy check라 저장소 시험이 `paths:`
+  부재를 고정한다(`test_openapi_and_frontend_workflows_create_checks_for_every_pr`, `test_the_workflow_has_no_path_filter`).
 - 시험: `tests/unit/test_ci_integration_scope.py`(허용 목록·판정·통합 시험이 읽는 문서 탐지), `test_ci_workflows.py`
   구조 단언 갱신, `test_gate_script_mirrors_ci.py` 면제 두 건(job 간 배선·coverage 합산 — `mv `와 같은 이유).
 - 다음: 머지 뒤 실제 런의 job·step 시간으로 전후를 비교한다. integration(17분)이 새 임계 경로면 후속 PR에서
