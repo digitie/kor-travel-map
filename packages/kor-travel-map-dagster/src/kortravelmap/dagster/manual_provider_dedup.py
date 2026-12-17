@@ -42,9 +42,7 @@ from dagster import (
 )
 
 from .run_priority import run_priority_tags
-from .schedule_defaults import default_schedule_status
-from .schedule_overrides import cron_for_schedule
-from .schedules import KST_TIMEZONE
+from .schedule_factory import map_schedule
 
 __all__ = [
     "MANUAL_PROVIDER_DEDUP_JOBS",
@@ -163,15 +161,10 @@ MANUAL_PROVIDER_DEDUP_JOBS: Final[list[JobDefinition]] = [
 #: 분 단위로 쏟아지지 않는다. prod는 M05 판정을 받으므로 기본 RUNNING이다
 #: (``schedule_defaults``, 2026-12-04). 받지 않을 환경에서는 stop한다.
 MANUAL_PROVIDER_DEDUP_SCHEDULES: Final[list[ScheduleDefinition]] = [
-    ScheduleDefinition(
+    map_schedule(
         name="manual_provider_dedup_detection_daily_schedule",
         job=manual_provider_dedup_detection_job,
-        cron_schedule=cron_for_schedule(
-            "manual_provider_dedup_detection_daily_schedule",
-            "20 4 * * *",
-        ),
-        execution_timezone=KST_TIMEZONE,
-        default_status=default_schedule_status("manual_provider_dedup_detection_daily_schedule"),
+        default_cron="20 4 * * *",
         tags=MANUAL_PROVIDER_DEDUP_JOB_TAGS,
         description="manual/provider dedup 후보 탐지를 매일 04:20 KST에 실행한다.",
     )

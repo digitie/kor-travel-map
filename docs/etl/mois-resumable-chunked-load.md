@@ -74,7 +74,7 @@ run 하나는 `KOR_TRAVEL_MAP_MOIS_LOAD_RUN_BUDGET_SECONDS`(기본 14,400초=4�
 남긴다. `feature_place_mois_licenses_continuation_sensor`(기본 STOPPED)가 가장 최근 run 하나만
 보고, 성공·`budget_exhausted`면 **같은 run_config**로 다음 run을 띄운다. 실패한 run은 잇지
 않는다 — 사람이 원인을 본 뒤 다시 띄우면 그 자리부터 이어진다. 월간 schedule은 활성 run과
-겹치면 tick을 합친다(`coalesce_active_runs`).
+겹치면 tick을 합친다(공용 `schedule_factory` 합치기 — `kortravelmap.dagster.schedule_factory`).
 
 업종별 Dagster partition도 검토했다. partition은 asset 정체성·operation membership·큐 runner·
 schedule 표·admin UI가 모두 의존하는 축을 바꾼다. 시간 상한 + 내용 재개는 그 축을 그대로 두고
