@@ -1,6 +1,8 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
+import { CAPABILITIES, fullMenuAccess } from "./menu-access";
+import { installInertOpsLiveWebSocket } from "./ws-isolation";
 import { bffApiPath } from "./bff-api-path";
 
 // 손으로 쓴 record shape 대신 **생성된 OpenAPI 스키마**에 바인딩한다(admin-ops.spec 패턴).
@@ -409,13 +411,7 @@ async function mockHomeHappyPath(page: Page) {
   );
 }
 
-// admin-shell.tsx NAV_GROUPS와 정확히 1:1로 거울처럼 박는다 (그룹 순서 그대로 평탄화).
-// nav item이 추가/삭제되면 이 표와 toHaveCount(25)가 함께 깨져 테스트가 drift를 잡는다.
-// 2026-08-19: 이 거울 표가 실제로 drift를 잡아 놓고도 갱신되지 않은 채 남아 있었다 —
-// `큐레이션 후보`(#767231d2 curation candidate review UI)와 `캐시 전파`(#0acf3f61 cache
-// target stream recovery console)가 NAV_GROUPS에 들어오면서 링크 수가 17 → 19가 됐는데
-// 표는 17에 머물러 있었다(리디자인 이전 main에서도 같은 이유로 실패). 두 route 모두
-// 존치하는 canonical 화면이므로 정본은 source의 19개이고, 여기 표를 그쪽에 맞춘다.
+// 전체 권한에서 기대하는 메뉴를 실제 구현과 독립적으로 검증한다.
 const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "운영 홈", href: "/" },
   // [Feature 관리]
@@ -424,6 +420,7 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "중복 검토", href: "/admin/features/dedup-reviews" },
   { label: "수동/provider 중복 판정", href: "/admin/manual-provider-dedup" },
   { label: "보강 검토", href: "/admin/features/enrichment-reviews" },
+  { label: "AI 장소 조사", href: "/admin/ai-research" },
   { label: "이슈", href: "/admin/issues" },
   { label: "큐레이션 관리", href: "/admin/features/curated" },
   { label: "큐레이션 후보 검토", href: "/admin/curations/candidates" },
@@ -433,6 +430,8 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "Dagster 카탈로그", href: "/ops/dagster" },
   { label: "스케줄·센서", href: "/ops/pipeline?tab=schedules" },
   { label: "데이터셋 신선도", href: "/ops/datasets" },
+  { label: "자원·실시간 지표", href: "/ops/resources" },
+  // [모니터링]
   { label: "API 호출", href: "/ops/logs?tab=api" },
   { label: "로그·요청 타임라인", href: "/ops/logs" },
   // [앱 확장 칸]
@@ -458,6 +457,11 @@ const NAV_GROUP_HEADERS = [
 ] as const;
 
 test.describe("home page (/) — nav + metric/status depth", () => {
+  test.beforeEach(async ({ page }) => {
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+    await page.route(CAPABILITIES, fullMenuAccess);
+  });
+
   for (const viewport of [
     { name: "desktop", width: 1280, height: 800, columns: 4 },
     { name: "tablet", width: 768, height: 1024, columns: 2 },
@@ -495,7 +499,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       const navigation = isDesktop
         ? page.getByRole("navigation", { name: "주요 메뉴" })
         : page.getByRole("dialog").getByRole("navigation", { name: "주요 메뉴" });
-      await expect(navigation.getByRole("link")).toHaveCount(25);
+      await expect(navigation.getByRole("link")).toHaveCount(NAV_ITEMS.length);
       await expect(
         navigation.getByRole("link", { name: "파이프라인", exact: true }),
       ).toBeVisible();
@@ -543,11 +547,10 @@ test.describe("home page (/) — nav + metric/status depth", () => {
     });
   }
 
-  test("admin shell: 25개 nav 링크가 그룹과 함께 정확한 href로 렌더(audit gap 보강)", async ({
+  test("전체 권한에서 각 메뉴의 그룹과 링크 경로가 일치한다", async ({
     page,
   }) => {
-    // shell 구조 단언 — 모든 query가 실패/빈 응답이어도 AdminShell은 query 상태와
-    // 독립적으로 렌더되므로 route mock이 필요 없다.
+    await mockHomeHappyPath(page);
     await page.goto("/");
 
     const navigation = page.getByRole("navigation");
@@ -560,8 +563,7 @@ test.describe("home page (/) — nav + metric/status depth", () => {
       await expect(link).toHaveAttribute("href", href);
     }
 
-    // nav 링크는 정확히 25개 — source NAV_GROUPS 기준.
-    await expect(navigation.getByRole("link")).toHaveCount(25);
+    await expect(navigation.getByRole("link")).toHaveCount(NAV_ITEMS.length);
 
     // 그룹 헤더(비링크)가 렌더된다 — 작업 지향 nav 그룹.
     for (const header of NAV_GROUP_HEADERS) {

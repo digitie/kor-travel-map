@@ -118,7 +118,7 @@ it("help와 actions는 상단 바 동작 영역에, meta는 본문 맨 위 한 �
   expect(screen.getByRole("main").contains(meta)).toBe(true);
 });
 
-it("관리자 확인 뒤 nav는 26개 링크이고 현재 경로를 aria-current로 표시한다", async () => {
+it("관리자 확인 뒤 nav는 27개 링크이고 현재 경로를 aria-current로 표시한다", async () => {
   vi.mocked(readMapAccess).mockResolvedValue(admin);
   render(
     <AdminShellFrame>
@@ -130,7 +130,7 @@ it("관리자 확인 뒤 nav는 26개 링크이고 현재 경로를 aria-current
   const nav = screen.getByTestId("map-common-menu");
   expect(nav.querySelector('a[href="/ops/logs"]')).toBeNull();
   await within(nav).findByRole("link", { name: "로그·요청 타임라인" });
-  expect(within(nav).getAllByRole("link")).toHaveLength(26);
+  expect(within(nav).getAllByRole("link")).toHaveLength(27);
   const current = within(nav).getByRole("link", { name: "중복 검토" });
   expect(current.getAttribute("aria-current")).toBe("page");
   expect(current.getAttribute("href")).toBe("/admin/features/dedup-reviews");

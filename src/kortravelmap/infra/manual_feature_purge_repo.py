@@ -60,7 +60,7 @@ _REASON_CODES: Final[frozenset[str]] = frozenset(
 
 
 class ManualFeaturePurgeBlocked(ValueError):
-    """불변 증거가 이 Feature의 identity를 인용하고 있어 지울 수 없다 — 409.
+    """불변 증거가 삭제를 막거나 기존 삭제 영수증과 요청 사유가 다르다 — 409.
 
     `theme_feature_candidates`·`feature_reference_reconciliation_events`·
     `manual_provider_dedup_cases`가 `ON DELETE RESTRICT`로 참조한다. 그 셋이 막는 것은
@@ -80,7 +80,7 @@ class ManualFeaturePurgeValidationError(ValueError):
 class ManualFeaturePurgeOutcome:
     """purge 영수증.
 
-    `outcome`이 `already_purged`면 이미 처리된 것을 다시 부른 것이다 — 프로시저가
+    `outcome`이 `already_purged`면 같은 사유로 이미 처리된 것을 다시 부른 것이다 — 프로시저가
     멱등이므로 오류가 아니다. 그때 담긴 수치는 **원래 purge의 것**이다.
     """
 
@@ -185,9 +185,20 @@ async def purge_manual_feature(
         _raise_purge_error(error)
         raise
 
-    return ManualFeaturePurgeOutcome(
+    receipt = ManualFeaturePurgeOutcome(
         purge_id=str(row["o_purge_id"]),
         outcome=str(row["o_outcome"]),
         captured_relation_count=int(row["o_captured_relation_count"]),
         captured_row_count=int(row["o_captured_row_count"]),
     )
+    if receipt.already_purged:
+        # 오등록은 원본 Feature를 반드시 담고, 삭제 의무는 아무 행도 남기지 않는다.
+        original_reason = (
+            "mistaken_creation" if receipt.captured_row_count > 0 else "erasure_required"
+        )
+        if reason_code != original_reason:
+            raise ManualFeaturePurgeBlocked(
+                f"기존 삭제 영수증은 변경할 수 없습니다. 기존 사유는 {original_reason}, "
+                f"요청 사유는 {reason_code}입니다. 이번 요청으로 삭제를 수행하지 않았습니다."
+            )
+    return receipt

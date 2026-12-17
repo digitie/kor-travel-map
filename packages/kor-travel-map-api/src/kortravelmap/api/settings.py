@@ -104,6 +104,11 @@ _INBOUND_RAW_CREDENTIALS: tuple[tuple[str, str, str, str], ...] = (
 )
 _INBOUND_DIGEST_CREDENTIALS: tuple[tuple[str, str, str], ...] = (
     (
+        "PinVi AI research token digest",
+        "pinvi_ai_research_token_sha256",
+        "pinvi:ai-research:submit",
+    ),
+    (
         "PinVi admin features read token digest",
         "pinvi_admin_features_read_token_sha256",
         "pinvi:admin-features:read",
@@ -732,6 +737,13 @@ class ApiSettings(BaseSettings):
             "JSON 배열 ``KOR_TRAVEL_MAP_API_CACHE_TARGET_SERVICE_PRINCIPALS``."
         ),
     )
+    ai_research_worker_enabled: bool = False
+    pinvi_ai_research_token_sha256: str | None = Field(
+        default=None,
+        min_length=64,
+        max_length=64,
+        description="PinVi 장소 조사 요청 전용 ServiceToken의 소문자 SHA-256 digest.",
+    )
     pinvi_admin_features_read_token_sha256: str | None = Field(
         default=None,
         min_length=64,
@@ -1127,6 +1139,7 @@ class ApiSettings(BaseSettings):
         return self
 
     @field_validator(
+        "pinvi_ai_research_token_sha256",
         "pinvi_admin_features_read_token_sha256",
         "pinvi_curation_snapshot_token_sha256",
         "pinvi_curation_cutover_mapping_token_sha256",

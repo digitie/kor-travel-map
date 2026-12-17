@@ -7205,6 +7205,52 @@
         "title": "ProblemDetailError",
         "type": "object"
       },
+      "ResearchResponse_ResearchTicket_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ResearchTicket"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "ResearchResponse[ResearchTicket]",
+        "type": "object"
+      },
+      "ResearchTicket": {
+        "properties": {
+          "feature_id": {
+            "format": "uuid",
+            "title": "Feature Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature_id",
+          "status",
+          "revision"
+        ],
+        "title": "ResearchTicket",
+        "type": "object"
+      },
       "RestAreaDetailData": {
         "additionalProperties": false,
         "properties": {
@@ -13259,6 +13305,64 @@
         "summary": "Submit Feature Request Route",
         "tags": [
           "service-feature-requests"
+        ]
+      }
+    },
+    "/v1/service/features/{feature_id}/ai-research": {
+      "post": {
+        "description": "여행·사용자 정보를 받지 않고 공개 장소별로 한 번만 접수한다.",
+        "operationId": "request_place_research_v1_service_features__feature_id__ai_research_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "feature_id",
+            "required": true,
+            "schema": {
+              "title": "Feature Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchResponse_ResearchTicket_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Request Place Research",
+        "tags": [
+          "service-ai-research"
         ]
       }
     },

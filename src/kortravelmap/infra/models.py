@@ -56,8 +56,11 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Numeric,
+    PrimaryKeyConstraint,
+    Sequence,
     SmallInteger,
     String,
     Text,
@@ -117,6 +120,8 @@ __all__ = [
     "FeatureReferenceReconciliationSubscriptionRow",
     "FeatureReferenceReconciliationLeaseRow",
     "FeatureAliasRow",
+    "PlaceAiResearchRow",
+    "PlaceAiPhotoRow",
     "ProviderDatasetRow",
     "ProviderDatasetOperationRow",
     "ProviderDatasetOperationScopeRow",
@@ -2206,6 +2211,115 @@ class PlaceGalleryImageRow(Base):
     refreshed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+
+
+class PlaceAiResearchRow(Base):
+    """Pinvi가 요청한 장소별 조사 상태와 결과(migration 479)."""
+
+    __tablename__ = "place_ai_research"
+    __table_args__ = (
+        PrimaryKeyConstraint(name=conv("place_ai_research_pkey")),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed')",
+            name=conv("place_ai_research_status_check"),
+        ),
+        CheckConstraint(
+            "attempts BETWEEN 0 AND 3",
+            name=conv("place_ai_research_attempts_check"),
+        ),
+        CheckConstraint(
+            "jsonb_typeof(result) = 'object'",
+            name=conv("place_ai_research_result_check"),
+        ),
+        CheckConstraint(
+            "(status = 'running') = (claim_id IS NOT NULL)",
+            name=conv("place_ai_research_check"),
+        ),
+        Index(
+            "ix_place_ai_due",
+            "available_at",
+            "feature_id",
+            postgresql_where=text("status IN ('queued','running')"),
+        ),
+        Index("ix_place_ai_recent", text("updated_at DESC"), "feature_id"),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey(
+            "feature.features.feature_id",
+            name="place_ai_research_feature_id_fkey",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    # 479의 OWNED BY 시퀀스는 Alembic이 SERIAL로 인식하므로 server_default를 중복 선언하지 않는다.
+    revision: Mapped[int] = mapped_column(
+        BigInteger, Sequence("place_ai_revision", schema="feature"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'queued'"))
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    claim_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False))
+    source_revision: Mapped[int | None] = mapped_column(BigInteger)
+    attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))
+    result: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    error_code: Mapped[str | None] = mapped_column(Text)
+
+
+class PlaceAiPhotoRow(Base):
+    """장소 조사에 속하는 사진과 출처(migration 479). 원천 사진과 별도로 보관한다."""
+
+    __tablename__ = "place_ai_photos"
+    __table_args__ = (
+        PrimaryKeyConstraint(name=conv("place_ai_photos_pkey")),
+        UniqueConstraint("feature_id", "position", name="place_ai_photos_feature_id_position_key"),
+        CheckConstraint(
+            "position BETWEEN 0 AND 4",
+            name=conv("place_ai_photos_position_check"),
+        ),
+        CheckConstraint(
+            "content_type IN ('image/jpeg', 'image/png', 'image/webp')",
+            name=conv("place_ai_photos_content_type_check"),
+        ),
+        CheckConstraint(
+            "octet_length(content) BETWEEN 1 AND 5242880",
+            name=conv("place_ai_photos_content_check"),
+        ),
+        {"schema": "feature"},
+    )
+
+    feature_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey(
+            "feature.place_ai_research.feature_id",
+            name="place_ai_photos_feature_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKey(
+            "feature.features.feature_id",
+            name="fk_place_ai_photos_feature",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    photo_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    caption: Mapped[str | None] = mapped_column(Text)
+    content_type: Mapped[str] = mapped_column(Text, nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
 
 class FeatureClusterPointRow(Base):

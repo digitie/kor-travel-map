@@ -75,6 +75,7 @@ FORWARD_ONLY_REVISIONS = (
     "476_ops_failure_signatures",
     "477_ops_telemetry_logs",
     "478_lotte_hotel_brand_alias",
+    "479_place_ai_research",
 )
 
 

@@ -161,6 +161,21 @@ _COMMAND_REGISTRY: Final[dict[OperationKey, CommandPolicy]] = {
     # 같은 키가 **다른 라우트의** terminal 결과로 replay된다. 내부 writer가
     # field override로 통일된 것과 무관하게 이름은 라우트별로 갈라 둔다
     # (admin UI의 idempotency slot 이름도 이 이름을 그대로 쓴다).
+    ("POST", "/v1/service/features/{feature_id}/ai-research"): _resource(
+        "장소 정본 키의 유일 제약으로 기존 요청을 그대로 반환한다."
+    ),
+    ("PATCH", "/v1/admin/ai-research/{feature_id}"): _resource(
+        "If-Match로 조사 결과의 수동 편집을 보호한다."
+    ),
+    ("DELETE", "/v1/admin/ai-research/{feature_id}"): _resource(
+        "If-Match로 조사 행과 종속 사진 삭제를 보호한다."
+    ),
+    ("DELETE", "/v1/admin/ai-research/{feature_id}/photos/{photo_id}"): _resource(
+        "If-Match로 조사 행에 속한 사진 삭제를 보호한다."
+    ),
+    ("POST", "/v1/admin/ai-research/{feature_id}/refresh"): _resource(
+        "If-Match로 기존 요청의 재조사 상태 전이를 보호한다."
+    ),
     ("POST", "/v1/admin/features"): _domain(
         "admin.feature.create.manual-v1",
         _MUTATION_RESULT,

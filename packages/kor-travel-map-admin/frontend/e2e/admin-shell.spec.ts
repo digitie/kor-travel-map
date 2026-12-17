@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
@@ -9,6 +9,7 @@ import {
   expectAdminShellNavigation,
   expectAdminShellWidth,
 } from "./ops-browser-test";
+import { CAPABILITIES, fullMenuAccess, menuAccess } from "./menu-access";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 type ProblemDetail = components["schemas"]["ProblemDetail"];
@@ -21,20 +22,6 @@ const BACKEND_UNAVAILABLE: ProblemDetail = {
   title: "mocked backend unavailable",
   type: "https://kor-travel-map/errors/service-unavailable",
 };
-
-const CAPABILITIES = "**/api/proxy/v1/ops/capabilities";
-
-function menuAccess(capabilities: string[]) {
-  return async (route: Route) => {
-    expect(route.request().method()).toBe("GET");
-    await route.fulfill({
-      json: {
-        data: { ops_contract: 1, capabilities, topics: [], actions: [] },
-        meta: { duration_ms: 1, request_id: "e2e-admin-shell" },
-      },
-    });
-  };
-}
 
 const DESKTOP = { width: 1280, height: 800 } as const;
 const MOBILE = { width: 390, height: 844 } as const;
@@ -62,9 +49,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
         status: 503,
       });
     });
-    await page.route(CAPABILITIES, menuAccess([
-      "live", "dagster", "failures", "resources", "overview", "datasets", "calls", "logs",
-    ]));
+    await page.route(CAPABILITIES, fullMenuAccess);
   });
 
   for (const viewport of [
@@ -162,10 +147,13 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await page.goto("/ops/logs");
     await expect(page.getByText("이 화면의 조회 권한이 없습니다.")).toBeVisible();
     const menu = page.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(20);
+    await expect(menu.getByRole("link")).toHaveCount(21);
     await expect(menu.getByRole("link", { name: "API 호출" })).toBeVisible();
     await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveCount(0);
     await expect(menu.getByRole("link", { name: "정합성 점검" })).toBeVisible();
+    await expect(menu.getByRole("link", { name: "AI 장소 조사" })).toHaveAttribute(
+      "href", "/admin/ai-research",
+    );
   });
 
   test("권한 조회가 실패하면 운영 링크를 숨기고 앱 확장은 유지한다", async ({ page }) => {
@@ -174,9 +162,12 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await page.goto("/ops/logs");
     await expect(page.getByRole("button", { name: "세션 다시 확인" })).toBeVisible();
     const menu = page.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(19);
+    await expect(menu.getByRole("link")).toHaveCount(20);
     await expect(menu.locator('a[href^="/ops/logs"]')).toHaveCount(0);
     await expect(menu.getByRole("link", { name: "정합성 점검" })).toBeVisible();
+    await expect(menu.getByRole("link", { name: "AI 장소 조사" })).toHaveAttribute(
+      "href", "/admin/ai-research",
+    );
   });
 
   test("desktop: 좌측 rail이 보이고 모바일 메뉴 버튼은 숨는다", async ({ page }) => {
@@ -185,7 +176,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     const { rail } = await expectAdminShellNavigation(page, "desktop");
     await expect(
       rail.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link"),
-    ).toHaveCount(26);
+    ).toHaveCount(27);
     const railBox = await rail.boundingBox();
     expect(railBox?.x).toBe(0);
   });
@@ -221,7 +212,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     );
     await expectAdminDrawerLeft(drawer);
     const menu = drawer.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(26);
+    await expect(menu.getByRole("link")).toHaveCount(27);
     await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveAttribute(
       "aria-current",
       "page",

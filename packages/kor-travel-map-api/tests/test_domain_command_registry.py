@@ -48,7 +48,8 @@ def test_every_openapi_write_operation_has_exact_static_policy() -> None:
     # 2026-11-05 #668: 부재를 영구 중단하는 Feature 조정 1개를 추가했다.
     # 2026-11-18 81 → 83: T-READ-04 transport 묶음 근처 읽기 POST 둘(쓰기 아님 — `_query`).
     # 2026-12-12 83 → 85: 공용 운영 동작 POST /v1/ops/actions·recover(common ActionStore).
-    assert len(writes) == 85
+    # PinVi 장소 조사 요청과 관리자 변경 4종.
+    assert len(writes) == 90
 
 
 def test_registered_domain_and_specialized_ledgers_have_stable_operation_names() -> None:
@@ -122,7 +123,7 @@ def test_generic_domain_ledger_is_admin_bff_only() -> None:
         method, path = key
         assert method in _WRITE_METHODS
         if path.startswith("/v1/admin/"):
-            expected_security = (
+            expected_security: list[dict[str, list[str]]] = (
                 [{"AdminBFF": [], "AdminFeatureCreateBFF": []}]
                 if key
                 in {

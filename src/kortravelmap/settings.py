@@ -87,6 +87,13 @@ class KorTravelMapSettings(BaseSettings):
         env_ignore_empty=True,
     )
 
+    place_research_api_key: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        exclude=True,
+        description="요청한 장소만 조사하는 GPT-6 Luna 인증 키",
+    )
+
     # ── PostgreSQL (ADR-007) ─────────────────────────────────────────────
     pg_dsn: SecretStr | None = Field(
         default=None,

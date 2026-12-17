@@ -17955,6 +17955,73 @@ CREATE TABLE feature.manual_feature_purge_records (
 ALTER TABLE feature.manual_feature_purge_records OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: place_ai_photos; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.place_ai_photos (
+    feature_id uuid NOT NULL,
+    photo_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    source_url text NOT NULL,
+    caption text,
+    content_type text NOT NULL,
+    content bytea NOT NULL,
+    CONSTRAINT place_ai_photos_content_check CHECK (((octet_length(content) >= 1) AND (octet_length(content) <= 5242880))),
+    CONSTRAINT place_ai_photos_content_type_check CHECK ((content_type = ANY (ARRAY['image/jpeg'::text, 'image/png'::text, 'image/webp'::text]))),
+    CONSTRAINT place_ai_photos_position_check CHECK ((("position" >= 0) AND ("position" <= 4)))
+);
+
+
+ALTER TABLE feature.place_ai_photos OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: place_ai_research; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE feature.place_ai_research (
+    feature_id uuid NOT NULL,
+    revision bigint NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    completed_at timestamp with time zone,
+    available_at timestamp with time zone DEFAULT now() NOT NULL,
+    claim_id uuid,
+    source_revision bigint,
+    attempts smallint DEFAULT 0 NOT NULL,
+    result jsonb DEFAULT '{}'::jsonb NOT NULL,
+    error_code text,
+    CONSTRAINT place_ai_research_attempts_check CHECK (((attempts >= 0) AND (attempts <= 3))),
+    CONSTRAINT place_ai_research_check CHECK (((status = 'running'::text) = (claim_id IS NOT NULL))),
+    CONSTRAINT place_ai_research_result_check CHECK ((jsonb_typeof(result) = 'object'::text)),
+    CONSTRAINT place_ai_research_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text])))
+);
+
+
+ALTER TABLE feature.place_ai_research OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: place_ai_revision; Type: SEQUENCE; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE SEQUENCE feature.place_ai_revision
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE feature.place_ai_revision OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: place_ai_revision; Type: SEQUENCE OWNED BY; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER SEQUENCE feature.place_ai_revision OWNED BY feature.place_ai_research.revision;
+
+
+--
 -- Name: place_attributes; Type: TABLE; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -18413,7 +18480,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -21111,6 +21178,13 @@ CREATE TABLE provider_sync.theme_attach_watermarks (
 ALTER TABLE provider_sync.theme_attach_watermarks OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: place_ai_research revision; Type: DEFAULT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_ai_research ALTER COLUMN revision SET DEFAULT nextval('feature.place_ai_revision'::regclass);
+
+
+--
 -- Name: import_jobs queue_sequence; Type: DEFAULT; Schema: ops; Owner: ktm_feature_schema_owner
 --
 
@@ -21467,6 +21541,30 @@ ALTER TABLE ONLY feature.provider_field_shadow_policies
 
 ALTER TABLE ONLY feature.representative_source_priorities
     ADD CONSTRAINT pk_representative_source_priorities PRIMARY KEY (category, provider_dataset_id);
+
+
+--
+-- Name: place_ai_photos place_ai_photos_feature_id_position_key; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_ai_photos
+    ADD CONSTRAINT place_ai_photos_feature_id_position_key UNIQUE (feature_id, "position");
+
+
+--
+-- Name: place_ai_photos place_ai_photos_pkey; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_ai_photos
+    ADD CONSTRAINT place_ai_photos_pkey PRIMARY KEY (feature_id, photo_id);
+
+
+--
+-- Name: place_ai_research place_ai_research_pkey; Type: CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_ai_research
+    ADD CONSTRAINT place_ai_research_pkey PRIMARY KEY (feature_id);
 
 
 --
@@ -23495,6 +23593,20 @@ CREATE INDEX idx_theme_feature_candidates_source_entity ON feature.theme_feature
 --
 
 CREATE INDEX idx_theme_feature_candidates_state_keyset ON feature.theme_feature_candidates USING btree (review_state, eligibility_present, updated_at DESC, candidate_id DESC) WHERE (disposition = 'active'::text);
+
+
+--
+-- Name: ix_place_ai_due; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_place_ai_due ON feature.place_ai_research USING btree (available_at, feature_id) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
+
+
+--
+-- Name: ix_place_ai_recent; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ix_place_ai_recent ON feature.place_ai_research USING btree (updated_at DESC, feature_id);
 
 
 --
@@ -26560,6 +26672,14 @@ ALTER TABLE ONLY feature.manual_feature_purge_records
 
 
 --
+-- Name: place_ai_photos fk_place_ai_photos_feature; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_ai_photos
+    ADD CONSTRAINT fk_place_ai_photos_feature FOREIGN KEY (feature_id) REFERENCES feature.features(feature_id) ON DELETE CASCADE;
+
+
+--
 -- Name: feature_price_values fk_price_value_source_dataset; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
@@ -26597,6 +26717,22 @@ ALTER TABLE ONLY feature.representative_source_priorities
 
 ALTER TABLE ONLY feature.theme_feature_candidates
     ADD CONSTRAINT fk_theme_feature_candidates_source_record FOREIGN KEY (source_entity_key, source_record_key) REFERENCES provider_sync.source_records(source_entity_key, source_record_key) ON DELETE RESTRICT;
+
+
+--
+-- Name: place_ai_photos place_ai_photos_feature_id_fkey; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_ai_photos
+    ADD CONSTRAINT place_ai_photos_feature_id_fkey FOREIGN KEY (feature_id) REFERENCES feature.place_ai_research(feature_id) ON DELETE CASCADE;
+
+
+--
+-- Name: place_ai_research place_ai_research_feature_id_fkey; Type: FK CONSTRAINT; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY feature.place_ai_research
+    ADD CONSTRAINT place_ai_research_feature_id_fkey FOREIGN KEY (feature_id) REFERENCES feature.features(feature_id) ON DELETE CASCADE;
 
 
 --

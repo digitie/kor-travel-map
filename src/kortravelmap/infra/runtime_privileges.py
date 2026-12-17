@@ -79,6 +79,8 @@ _FEATURE_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "place_wikipedia_matches": ("SELECT", "INSERT", "UPDATE", "DELETE"),
     # 463(ADR-131): 관리자 차단 목록. 런타임은 읽기만 한다(넣기는 운영자 SQL — 소유자 롤).
     "place_wikipedia_blocks": ("SELECT",),
+    "place_ai_research": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+    "place_ai_photos": ("SELECT", "INSERT", "DELETE"),
     # place_gallery_images(ADR-130): 관광사진 장소 이미지. Dagster job(런타임)이 전량
     # 교체하고 공개 상세가 읽는다.
     "place_gallery_images": ("SELECT", "INSERT", "UPDATE", "DELETE"),
