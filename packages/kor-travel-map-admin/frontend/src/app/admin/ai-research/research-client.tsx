@@ -9,6 +9,8 @@ import {
   type Change,
   type Place,
 } from "@/api/place-research";
+import { useAdminLeaveGuard } from "@/components/admin-leave-guard";
+import { ShellActionLabel } from "@/components/shell-action-label";
 import { AdminShell } from "@/components/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -126,6 +128,7 @@ function useResearch() {
     change.reset();
     return true;
   }
+  useAdminLeaveGuard(editing !== null || change.isPending, discard);
   const page = list.data?.data;
   const current =
     editing ??
@@ -186,8 +189,8 @@ export function ResearchClient() {
             if (await discard()) void list.refetch();
           }}
         >
-          <RefreshCwIcon />
-          새로고침
+          <RefreshCwIcon data-icon="inline-start" />
+          <ShellActionLabel>새로고침</ShellActionLabel>
         </Button>
       }
     >

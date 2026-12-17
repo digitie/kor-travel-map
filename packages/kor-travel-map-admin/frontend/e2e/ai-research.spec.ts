@@ -1,9 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import type { Place } from "../src/api/place-research";
 
-test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인한다", async ({
-  page,
-}, info) => {
+async function mockResearch(page: Page) {
   const now = "2026-12-17T02:00:00Z";
   const place: Place = {
     feature_id: "84b3c218-a31a-4fb2-bc9c-9036236bfb6f",
@@ -85,6 +83,13 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
       .getByRole("alertdialog")
       .getByRole("button", { name, exact: true })
       .click();
+  return { place, actions, button, confirm, detail, photo };
+}
+
+test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인한다", async ({
+  page,
+}, info) => {
+  const { place, actions, button, confirm, detail, photo } = await mockResearch(page);
   await page.goto("/admin/ai-research");
   const description = page.getByLabel("장소 설명");
   const remove = button("사진 삭제");
@@ -181,4 +186,80 @@ test("요청한 장소의 결과를 수정하고 재조사와 삭제를 확인�
     "DELETE " + photo,
     "DELETE " + detail,
   ]);
+});
+
+test("메뉴·로고·로그아웃과 브라우저 새로고침을 취소하면 미저장 초안을 유지한다", async ({
+  page,
+}) => {
+  const { button, confirm, actions } = await mockResearch(page);
+  await page.goto("/admin/ai-research");
+  const description = page.getByLabel("장소 설명");
+  await description.fill("떠나기 전 초안");
+  const home = page.getByRole("link", { name: "운영 홈", exact: true });
+  for (const trigger of [
+    home,
+    page.getByRole("link", { name: "kor-travel-map", exact: true }),
+    button("로그아웃"),
+  ]) {
+    await trigger.click();
+    await confirm("취소");
+    await expect(description).toHaveValue("떠나기 전 초안");
+  }
+
+  const warning = page.waitForEvent("dialog");
+  // 취소한 탐색은 load 이벤트가 없으므로 브라우저에서 직접 새로고침한다.
+  await page.evaluate(() => { window.setTimeout(() => location.reload(), 0); });
+  const dialog = await warning;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await expect(description).toHaveValue("떠나기 전 초안");
+  expect(actions).toEqual([]);
+
+  await button("수정 저장").click();
+  await expect(button("다시 조사")).toBeEnabled();
+  await home.click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(actions).toHaveLength(1);
+});
+
+test("모바일 메뉴 이동은 미완성 영업시간도 보호하고 폐기 확인 뒤에만 이동한다", async ({
+  page,
+}) => {
+  const { button, confirm, actions } = await mockResearch(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/ai-research");
+  await page.getByRole("button", { name: /금요일 20:00/ }).click();
+  const hours = page.getByLabel("금요일 1구간 시작");
+  await hours.fill("");
+  const menu = button("메뉴 열기");
+  const home = page.getByRole("link", { name: "운영 홈", exact: true });
+  await menu.click();
+  await home.click();
+  await confirm("취소");
+  if (await home.isVisible()) await page.keyboard.press("Escape");
+  await expect(hours).toHaveValue("");
+  await expect(button("수정 저장")).toBeDisabled();
+  await menu.click();
+  await home.click();
+  await confirm("수정 내용 버리기");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(actions).toEqual([]);
+});
+
+test("관리자 화면 내 뒤로 가기를 취소하면 입력이 남고 폐기하면 이전 화면으로 돌아간다", async ({
+  page,
+}) => {
+  const { confirm, actions } = await mockResearch(page);
+  await page.goto("/");
+  await page.getByRole("link", { name: "AI 장소 조사", exact: true }).click();
+  const description = page.getByLabel("장소 설명");
+  await description.fill("뒤로 가기 전 초안");
+  await page.evaluate(() => history.back());
+  await confirm("취소");
+  await expect(description).toHaveValue("뒤로 가기 전 초안");
+  await page.evaluate(() => history.back());
+  await confirm("수정 내용 버리기");
+  await expect(page).toHaveURL(/\/$/);
+  expect(actions).toEqual([]);
 });

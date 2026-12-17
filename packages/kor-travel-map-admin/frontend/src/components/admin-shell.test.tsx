@@ -118,7 +118,7 @@ it("help와 actions는 상단 바 동작 영역에, meta는 본문 맨 위 한 �
   expect(screen.getByRole("main").contains(meta)).toBe(true);
 });
 
-it("관리자 확인 뒤 nav는 26개 링크이고 현재 경로를 aria-current로 표시한다", async () => {
+it("관리자 확인 뒤 nav는 27개 링크이고 현재 경로를 aria-current로 표시한다", async () => {
   vi.mocked(readMapAccess).mockResolvedValue(admin);
   render(
     <AdminShellFrame>

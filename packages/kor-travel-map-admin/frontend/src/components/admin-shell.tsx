@@ -34,6 +34,7 @@ import { AppMenu, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 
+import { AdminLeaveProvider, useAdminLeaveRequest } from "@/components/admin-leave-guard";
 import { MapMenuSession, useMenuCapabilities } from "@/components/map-menu-session";
 import { HelpTip } from "@/components/help-tip";
 import {
@@ -80,7 +81,19 @@ const NAV_ICONS: Record<AdminNavHref, LucideIcon> = {
 };
 
 function MapMenuLink(props: AppMenuLinkProps) {
-  return <Link {...props} />;
+  const guard = useAdminLeaveRequest();
+  return (
+    <Link
+      {...props}
+      onNavigate={(event) => {
+        const leave = guard?.current();
+        if (!leave) return;
+        event.preventDefault();
+        if (props.href !== window.location.pathname + window.location.search)
+          void leave(props.href);
+      }}
+    />
+  );
 }
 
 function MapMenu({ location }: { location: string }) {
@@ -164,7 +177,13 @@ const SHELL_FREE_PATHS: ReadonlySet<string> = new Set(["/login"]);
 export function AdminShellFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (SHELL_FREE_PATHS.has(pathname)) return children;
-  return <MapMenuSession><ShellContent pathname={pathname}>{children}</ShellContent></MapMenuSession>;
+  return (
+    <AdminLeaveProvider>
+      <MapMenuSession>
+        <ShellContent pathname={pathname}>{children}</ShellContent>
+      </MapMenuSession>
+    </AdminLeaveProvider>
+  );
 }
 
 function ShellContent({ pathname, children }: { pathname: string; children: ReactNode }) {
@@ -266,9 +285,12 @@ export function AdminShell({
 }
 
 function ButtonLogout({ collapsed = false }: { collapsed?: boolean }) {
+  const guard = useAdminLeaveRequest();
   const [error, setError] = useState<string | null>(null);
   // 버튼 자체의 중복 클릭은 공통 셸이, 탭의 401 이동과 로그아웃 경합은 Map이 막는다.
   async function logout() {
+    const leave = guard?.current();
+    if (leave && !(await leave())) return;
     if (!beginAdminLogout()) return;
     setError(null);
     try {
