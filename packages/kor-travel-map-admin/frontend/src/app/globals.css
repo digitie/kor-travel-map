@@ -504,7 +504,10 @@
   --brand-tint: var(--_kt-rail-active-bg);
   --background: var(--_kt-rail-bg);
   --foreground: var(--_kt-rail-fg);
+  --popover: var(--_kt-rail-bg);
   --popover-foreground: var(--_kt-rail-fg);
+  --secondary: var(--_kt-rail-hover);
+  --secondary-foreground: var(--_kt-rail-fg);
   --card-foreground: var(--_kt-rail-fg);
   --muted: var(--_kt-rail-hover);
   --muted-foreground: var(--_kt-rail-muted);

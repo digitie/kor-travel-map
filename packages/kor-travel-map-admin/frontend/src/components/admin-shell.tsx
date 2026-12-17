@@ -30,7 +30,7 @@ import {
   AdminPageTitle,
   AdminShell as CommonAdminShell,
 } from "@kor-travel/ui/admin-shell";
-import { AdminIdentity, adminIdentityRoles } from "@kor-travel/ui/admin-identity";
+import { ADMIN_ROLE, AdminIdentity, adminIdentityRoles } from "@kor-travel/ui/admin-identity";
 import { AppMenu, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState, type ReactNode } from "react";
@@ -291,12 +291,15 @@ export function AdminShell({
 /** rail 하단 계정·권한(공용 AdminIdentity). 역할은 BFF 세션 역할을 API가 판정한 `GET /v1/admin/me`다. */
 function MapIdentity({ collapsed = false }: { collapsed?: boolean }) {
   const identity = useAdminIdentity();
+  // 확인 중에는 "권한 없음"을 잠깐 보이지 않게 비워 둔다. `/me`가 없는 옛 API나 일시 오류는
+  // 역할 모델 이전과 같은 단일 관리자(공용 과도기 표시 `ADMIN_ROLE`)로 보인다.
+  if (identity.isPending) return null;
   const data = identity.data?.data;
   return (
     <AdminIdentity
       collapsed={collapsed}
       name={data?.actor}
-      roles={adminIdentityRoles(data?.roles ?? [])}
+      roles={data ? adminIdentityRoles(data.roles) : [ADMIN_ROLE]}
       testId="map-admin-identity"
     />
   );

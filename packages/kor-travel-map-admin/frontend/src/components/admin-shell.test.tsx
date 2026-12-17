@@ -13,7 +13,10 @@ vi.mock("@/api/map-ops-actions", () => ({ readMapAccess: vi.fn() }));
 // rail 하단 AdminIdentity는 `GET /v1/admin/me`(react-query)를 읽는다. 셸 시험은 세션을 고정한다.
 const identity = vi.hoisted(() => ({ roles: ["viewer", "operator", "admin"] as string[] }));
 vi.mock("@/api/adminSettings", () => ({
-  useAdminIdentity: () => ({ data: { data: { actor: "map-admin", roles: identity.roles } } }),
+  useAdminIdentity: () => ({
+    isPending: false, isSuccess: true, isError: false,
+    data: { data: { actor: "map-admin", roles: identity.roles } },
+  }),
 }));
 
 import { invalidateMapOps } from "@/api/map-ops";

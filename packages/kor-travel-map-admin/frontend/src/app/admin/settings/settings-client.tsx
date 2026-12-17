@@ -25,11 +25,14 @@ import { Button } from "@/components/ui/button";
  */
 export function AdminSettingsClient() {
   const identity = useAdminIdentity();
-  const roles = identity.data?.data.roles;
-  // 역할을 아직 모르면 API 판정에 맡긴다(관리자가 아니면 API가 403으로 막는다).
-  const isAdmin = roles === undefined || roles.includes("admin");
+  // 역할을 확인하기 전에는 쓰기를 열지 않는다. `/v1/admin/me` 자체가 실패하면(옛 API 등) API의
+  // 판정에 맡긴다 — 관리자가 아니면 API가 403으로 막는다.
+  const isAdmin = identity.isSuccess
+    ? identity.data.data.roles.includes("admin")
+    : identity.isError;
+  const roleKnown = identity.isSuccess || identity.isError;
   const apiKeys = usePublicApiKeys();
-  const authEvents = useAdminAuthEvents(isAdmin);
+  const authEvents = useAdminAuthEvents(roleKnown && isAdmin);
   const createKey = useCreatePublicApiKeyMutation();
   const revokeKey = useRevokePublicApiKeyMutation();
   const keyRows = useMemo(
@@ -87,7 +90,9 @@ export function AdminSettingsClient() {
           description="최근 로그인·로그아웃 시도와 결과입니다."
           title="로그인 감사"
         >
-          {isAdmin ? (
+          {!roleKnown ? (
+            <AuthEventTable loading rows={[]} />
+          ) : isAdmin ? (
             <AuthEventTable
               error={authEvents.isError ? true : undefined}
               loading={authEvents.isLoading}
