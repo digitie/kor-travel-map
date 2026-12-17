@@ -78,6 +78,14 @@ class _Record:
 
 
 async def test_sibling_candidates_enqueued(migrated_session: AsyncSession) -> None:
+    # 공유 DB에 먼저 커밋된 행만 제외한다. 이름이나 상태로 좁히면 잘못 추가된 행을 놓친다.
+    existing_features = (
+        await migrated_session.scalars(text("SELECT feature_id FROM feature.features"))
+    ).all()
+    existing_reviews = (
+        await migrated_session.scalars(text("SELECT review_id FROM ops.dedup_review_queue"))
+    ).all()
+
     # 같은 사업장(이름/좌표 동일)이 두 식음 슬러그로 등록 → sibling.
     await load_mois_license_features_bulk(
         migrated_session,
@@ -99,13 +107,18 @@ async def test_sibling_candidates_enqueued(migrated_session: AsyncSession) -> No
                 # 그대로 흘리면 그 계약이 조용히 깨지므로 읽는 자리에서 text로
                 # 고정한다 — 값의 축은 그대로 정본 키다.
                 "SELECT CAST(feature_id AS text) AS feature_id, name, category, "
-                "x_extension.ST_X(coord) lon, x_extension.ST_Y(coord) lat "
-                # 0097이 `deleted_at`을 물리 삭제했다 — lifecycle 축으로 읽는다.
-                "FROM feature.features WHERE lifecycle_state = 'active'"
-            )
+                "x_extension.ST_X(coord) lon, x_extension.ST_Y(coord) lat, "
+                "lifecycle_state, publication_state, quality_state "
+                "FROM feature.features WHERE feature_id <> ALL(CAST(:existing AS uuid[]))"
+            ),
+            {"existing": existing_features},
         )
     ).all()
     assert len(rows) == 2
+    for row in rows:
+        assert (row.lifecycle_state, row.publication_state, row.quality_state) == (
+            "active", "published", "valid"
+        )
 
     from decimal import Decimal
 
@@ -137,12 +150,17 @@ async def test_sibling_candidates_enqueued(migrated_session: AsyncSession) -> No
     await migrated_session.flush()
     assert queue.inserted == 1
 
-    # 큐 적재 확인 + FK 정합(두 feature 존재).
-    cnt = (
+    # 새 대기 항목 하나가 바로 위 두 장소를 참조해야 한다.
+    review = (
         await migrated_session.execute(
-            text("SELECT count(*) FROM ops.dedup_review_queue WHERE status='pending'")
+            text(
+                "SELECT status, CAST(feature_id_a AS text) AS a, CAST(feature_id_b AS text) AS b "
+                "FROM ops.dedup_review_queue WHERE review_id <> ALL(CAST(:existing AS uuid[]))"
+            ),
+            {"existing": existing_reviews},
         )
-    ).scalar_one()
-    assert int(cnt) == 1
+    ).one()
+    assert review.status == "pending"
+    assert {review.a, review.b} == {row.feature_id for row in rows}
     assert await get_feature_row(migrated_session, candidates[0].feature_id_a) is not None
     assert await get_feature_row(migrated_session, candidates[0].feature_id_b) is not None

@@ -24,7 +24,17 @@ _COLUMNS = """r.feature_id, f.name, f.category, r.status, r.revision, r.result,
         FROM feature.place_ai_photos p WHERE p.feature_id=r.feature_id), '[]'::jsonb) AS photos"""
 
 
+async def _lock_place(session: AsyncSession, fid: UUID) -> None:
+    # purge는 원천 장소를 FOR UPDATE로 잠근 뒤 복구 자료를 읽는다. 조사 행보다 먼저
+    # 같은 장소를 잠가야 삭제가 조사 쓰기의 커밋을 기다린 다음 자료를 수집한다.
+    await session.execute(
+        text("SELECT 1 FROM feature.features WHERE feature_id=:fid FOR KEY SHARE"),
+        {"fid": fid},
+    )
+
+
 async def submit(session: AsyncSession, fid: UUID) -> dict[str, Any] | None:
+    await _lock_place(session, fid)
     # 충돌 뒤 별도 문장으로 새 snapshot에서 확인한다. 읽기 재시도는 revision도 바꾸지 않는다.
     await session.execute(
         text("""
@@ -53,6 +63,8 @@ async def submit(session: AsyncSession, fid: UUID) -> dict[str, Any] | None:
 
 
 async def detail(session: AsyncSession, fid: UUID, *, lock: bool = False) -> dict[str, Any] | None:
+    if lock:
+        await _lock_place(session, fid)
     sql = f"SELECT {_COLUMNS} {_ADMIN_JOIN} WHERE r.feature_id=:fid"
     row = (
         (await session.execute(text(sql + (" FOR UPDATE OF r" if lock else "")), {"fid": fid}))
@@ -81,6 +93,7 @@ async def listing(
 
 
 async def edit(session: AsyncSession, fid: UUID, result: ResearchResult) -> None:
+    await _lock_place(session, fid)
     # 수동 편집을 마지막 쓰기로 확정하고 진행 중인 작업의 소유권을 만료시킨다.
     await session.execute(
         text(f"""UPDATE feature.place_ai_research SET {_BUMP},
@@ -91,6 +104,7 @@ async def edit(session: AsyncSession, fid: UUID, result: ResearchResult) -> None
 
 
 async def remove(session: AsyncSession, fid: UUID) -> None:
+    await _lock_place(session, fid)
     await session.execute(
         text("DELETE FROM feature.place_ai_research WHERE feature_id=:fid"), {"fid": fid}
     )
@@ -108,6 +122,7 @@ async def photo(session: AsyncSession, fid: UUID, photo_id: UUID) -> tuple[bytes
 
 
 async def remove_photo(session: AsyncSession, fid: UUID, photo_id: UUID) -> bool:
+    await _lock_place(session, fid)
     # 재조사와 같은 행을 잠근다. 사진 삭제는 마지막 조사 결과나 작업 소유권을 바꾸지 않는다.
     deleted = await session.scalar(
         text("""DELETE FROM feature.place_ai_photos
@@ -127,6 +142,7 @@ async def remove_photo(session: AsyncSession, fid: UUID, photo_id: UUID) -> bool
 
 
 async def refresh(session: AsyncSession, fid: UUID) -> bool:
+    await _lock_place(session, fid)
     # 이 경로는 INSERT를 하지 않는다. 성공했던 결과는 새 조사 성공까지 유지한다.
     return (
         await session.scalar(
@@ -144,6 +160,8 @@ async def claim(
     session: AsyncSession, *, gallery: bool, wikipedia: bool
 ) -> tuple[UUID, dict[str, Any]] | None:
     # available_at은 queued의 재시도 시각, running의 임대 만료 시각이다.
+    # 비공개 장소도 선점 후 실패 처리해야 하므로 공개 뷰와 별도로 원천 행을 먼저 잠근다.
+    # 두 잠금 모두 이 짧은 선점 트랜잭션에서 끝나며 외부 조사 중에는 유지하지 않는다.
     row = (
         (
             await session.execute(
@@ -151,10 +169,13 @@ async def claim(
         SELECT r.feature_id, f.name, f.category, f.address, f.row_revision,
             x_extension.st_y(f.coord) AS latitude, x_extension.st_x(f.coord) AS longitude,
             (f.feature_id IS NOT NULL) AS eligible, r.attempts
-        FROM feature.place_ai_research AS r
+        FROM feature.features AS parent
+        JOIN feature.place_ai_research AS r ON r.feature_id=parent.feature_id
         LEFT JOIN feature.public_features AS f ON f.feature_id=r.feature_id AND f.kind='place'
         WHERE r.status IN ('queued','running') AND r.available_at <= now()
-        ORDER BY r.available_at, r.feature_id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
+        ORDER BY r.available_at, r.feature_id LIMIT 1
+        FOR KEY SHARE OF parent SKIP LOCKED
+        FOR UPDATE OF r SKIP LOCKED
     """)
             )
         )
@@ -211,6 +232,7 @@ async def claim(
 async def finish(
     session: AsyncSession, fid: UUID, token: UUID, output: ResearchOutput | None
 ) -> bool:
+    await _lock_place(session, fid)
     owner = """r.feature_id=:fid AND r.status='running' AND r.claim_id=:token
         AND r.available_at>clock_timestamp()"""
     args = {"fid": fid, "token": token}

@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from kortravelmap.infra import place_research_repo as repo
+from kortravelmap.infra.manual_feature_purge_repo import PURGE_OPERATION, purge_manual_feature
 from kortravelmap.place_research.models import DownloadedPhoto, ResearchOutput, ResearchResult
 from tests.integration._subtype_seed import seed_feature_subtype
 
@@ -225,6 +226,139 @@ async def committed_place(migrated_engine: AsyncEngine) -> AsyncIterator[UUID]:
             assert deleted == fid
 
 
+@pytest.mark.parametrize("action", ["edit", "remove_photo", "refresh", "remove", "claim", "finish"])
+async def test_manual_purge_captures_committed_research(
+    committed_place: UUID,
+    migrated_engine: AsyncEngine,
+    api_runtime_engine: AsyncEngine,
+    action: str,
+) -> None:
+    """삭제가 쓰기 커밋을 기다린 다음 복구 자료를 읽어야 한다."""
+    fid = committed_place
+    sessions = async_sessionmaker(api_runtime_engine)
+    async with sessions.begin() as s:
+        assert await repo.submit(s, fid)
+        token = None if action == "claim" else await _claim(s)
+        if token is not None and action != "finish":
+            assert await repo.finish(s, fid, token, _output("one"))
+
+    # 삭제 명령과 수동 장소 예약은 삭제 트랜잭션 안에만 만들고 검증 후 함께 롤백한다.
+    async with AsyncSession(migrated_engine) as purge:
+        await purge.execute(text("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"))
+        actor = f"admin:purge-{fid}"
+        command = text("""
+            INSERT INTO ops.domain_commands(actor, operation, idempotency_key, request_fingerprint)
+            VALUES (:actor, :op, x_extension.gen_random_uuid(), repeat('d', 64))
+            RETURNING command_id""")
+        create_id = await purge.scalar(
+            command, {"actor": actor, "op": "admin.manual-feature-create.manual-v1"}
+        )
+        await purge.execute(
+            text("""INSERT INTO feature.manual_feature_identity_claims
+                (feature_id, feature_kind, name_key, lon_e6, lat_e6,
+                 claimed_by_command_id, claim_basis, claimed_at)
+                VALUES (:fid, 'place', '조사 시험', 127000000, 37000000,
+                        :command, 'manual_create', clock_timestamp())"""),
+            {"fid": fid, "command": create_id},
+        )
+        command_id = await purge.scalar(command, {"actor": actor, "op": PURGE_OPERATION})
+        assert command_id is not None
+        waiter = await purge.scalar(text("SELECT pg_backend_pid()"))
+        async with asyncio.TaskGroup() as tasks, sessions.begin() as writer:
+            if action == "claim":
+                await _claim(writer)
+            elif action == "finish":
+                assert token is not None
+                assert await repo.finish(writer, fid, token, _output())
+            else:
+                before = await repo.detail(writer, fid, lock=True)
+                assert before
+                if action == "edit":
+                    await repo.edit(writer, fid, ResearchResult(description="수정"))
+                elif action == "refresh":
+                    assert await repo.refresh(writer, fid)
+                elif action == "remove":
+                    await repo.remove(writer, fid)
+                else:
+                    photo_id = UUID(before["photos"][0]["photo_id"])
+                    assert await repo.remove_photo(writer, fid, photo_id)
+            expected = await repo.detail(writer, fid)
+            tasks.create_task(
+                purge_manual_feature(
+                    purge,
+                    feature_uuid=str(fid),
+                    reason_code="mistaken_creation",
+                    release_identity=True,
+                    actor=actor,
+                    command_id=command_id,
+                )
+            )
+            # 실제 잠금 대기를 확인한 뒤 커밋한다. 시간 지연으로 순서를 추정하지 않는다.
+            async with asyncio.timeout(5):
+                for _ in range(300):
+                    if await writer.scalar(
+                        text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:waiter))"),
+                        {"waiter": waiter},
+                    ):
+                        break
+                    await asyncio.sleep(0.01)
+                else:
+                    pytest.fail("수동 삭제가 조사 쓰기 트랜잭션을 기다리지 않았다")
+        captured = await purge.scalar(
+            text(
+                "SELECT captured_rows FROM feature.manual_feature_purge_records "
+                "WHERE feature_id=:fid"
+            ),
+            {"fid": fid},
+        )
+        assert captured
+        if action == "remove":
+            assert expected is None
+            assert "feature.place_ai_research" not in captured
+            assert "feature.place_ai_photos" not in captured
+            return
+        assert expected
+        row = captured["feature.place_ai_research"][0]
+        assert row["status"] == expected["status"]
+        assert row["revision"] == expected["revision"]
+        assert row["result"] == expected["result"]
+        assert [p["photo_id"] for p in captured.get("feature.place_ai_photos", [])] == [
+            p["photo_id"] for p in expected["photos"]
+        ]
+
+
+async def test_claim_skips_locked_parent_before_locking_research(
+    committed_place: UUID,
+    migrated_engine: AsyncEngine,
+    api_runtime_engine: AsyncEngine,
+    migrated_session: AsyncSession,
+) -> None:
+    fid = committed_place
+    sessions = async_sessionmaker(api_runtime_engine)
+    async with sessions.begin() as s:
+        assert await repo.submit(s, fid)
+    async with AsyncSession(migrated_engine) as purge:
+        await purge.execute(
+            text("SELECT 1 FROM feature.features WHERE feature_id=:fid FOR UPDATE"), {"fid": fid}
+        )
+        async with sessions.begin() as worker, asyncio.timeout(3):
+            assert await repo.claim(worker, gallery=False, wikipedia=False) is None
+            assert await purge.scalar(
+                text(
+                    "SELECT 1 FROM feature.place_ai_research WHERE feature_id=:fid "
+                    "FOR UPDATE NOWAIT"
+                ),
+                {"fid": fid},
+            )
+        # 삭제 대상을 건너뛰고 같은 큐의 다른 장소는 선점한다.
+        async with asyncio.timeout(3):
+            other = await _place(migrated_session)
+            assert await repo.submit(migrated_session, other)
+            job = await repo.claim(migrated_session, gallery=False, wikipedia=False)
+            assert job
+            assert job[1]["feature_id"] == str(other)
+
+
 async def test_concurrent_submission_and_skip_locked(
     committed_place: UUID, api_runtime_engine: AsyncEngine
 ) -> None:
@@ -245,7 +379,7 @@ async def test_concurrent_submission_and_skip_locked(
 
 
 async def test_worker_does_not_claim_without_key_and_releases_connection(
-    committed_place: UUID, api_runtime_engine: AsyncEngine
+    committed_place: UUID, api_runtime_engine: AsyncEngine, migrated_engine: AsyncEngine
 ) -> None:
     from pydantic import SecretStr
 
@@ -269,6 +403,14 @@ async def test_worker_does_not_claim_without_key_and_releases_connection(
             "images",
             "wikipedia_url",
         }
+        # 외부 호출 중에는 별도 연결에서 원천과 조사 행을 모두 즉시 잠글 수 있다.
+        async with migrated_engine.begin() as other:
+            assert await other.scalar(
+                text("""SELECT 1 FROM feature.features f
+                    JOIN feature.place_ai_research r USING(feature_id)
+                    WHERE f.feature_id=:fid FOR UPDATE OF f, r NOWAIT"""),
+                {"fid": fid},
+            )
         # 크기 1인 풀에서 조사 중에도 다른 트랜잭션이 가능해야 한다.
         async with sessions.begin() as s:
             row = await repo.detail(s, fid)

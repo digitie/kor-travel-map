@@ -19,6 +19,7 @@ from kortravelmap.infra.manual_feature_purge_repo import (
     PURGE_OPERATION,
     ManualFeaturePurgeBlocked,
     ManualFeaturePurgeNotManual,
+    ManualFeaturePurgeOutcome,
     ManualFeaturePurgeValidationError,
     purge_manual_feature,
 )
@@ -176,7 +177,7 @@ async def _purge_via_repo(
     release_identity: bool,
     actor: str,
     command_id: int,
-) -> object:
+) -> ManualFeaturePurgeOutcome:
     async with (
         AsyncSession(engine, expire_on_commit=False) as session,
         session.begin(),
@@ -215,17 +216,88 @@ async def _direct_claim_update(engine: AsyncEngine, feature_uuid: str, clause: s
         )
 
 
+async def _seed_research_photo(
+    engine: AsyncEngine, feature_uuid: str
+) -> dict[str, object]:
+    """기존 수동 장소에만 조사와 사진을 붙여 별도의 장소 쌍을 남기지 않는다."""
+    params = {"fid": feature_uuid}
+    async with engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO feature.place_ai_research (feature_id, status, completed_at)"
+                " VALUES (CAST(:fid AS uuid), 'completed', now())"
+            ),
+            params,
+        )
+        # 원본 바이트와 출처를 포함한 행 전체를 비교한다. bytea 표기는 DB 설정을 따른다.
+        photo = await connection.scalar(
+            text(
+                "INSERT INTO feature.place_ai_photos AS p"
+                " (feature_id, photo_id, position, source_url, caption, content_type, content)"
+                " VALUES (CAST(:fid AS uuid), x_extension.gen_random_uuid(), 0,"
+                " 'https://example.invalid/place.jpg', '장소 입구', 'image/jpeg',"
+                " decode('ffd8ff0001ffd9', 'hex')) RETURNING to_jsonb(p)"
+            ),
+            params,
+        )
+        assert isinstance(photo, dict)
+        return photo
+
+
+async def _assert_purge_replay(
+    engine: AsyncEngine,
+    *,
+    feature_uuid: str,
+    actor: str,
+    command_id: int,
+    record: dict[str, object],
+    changed_reason: str,
+) -> None:
+    """같은 영수증을 재사용할 수 있지만 삭제 사유를 바꾸거나 추가 삭제할 수 없다."""
+    async with engine.connect() as connection:
+        assert not await connection.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM feature.place_ai_photos WHERE feature_id = :fid)"
+                " OR EXISTS (SELECT 1 FROM feature.place_ai_research WHERE feature_id = :fid)"
+            ),
+            {"fid": feature_uuid},
+        )
+
+    async def replay(reason: str) -> ManualFeaturePurgeOutcome:
+        return await _purge_via_repo(
+            engine,
+            feature_uuid=feature_uuid,
+            reason_code=reason,
+            release_identity=bool(record["identity_released"]),
+            actor=actor,
+            command_id=command_id,
+        )
+
+    original_reason = str(record["reason_code"])
+    same = await replay(original_reason)
+    assert same.already_purged
+    assert same.purge_id == str(record["purge_id"])
+    with pytest.raises(ManualFeaturePurgeBlocked) as blocked:
+        await replay(changed_reason)
+    message = str(blocked.value)
+    assert original_reason in message
+    assert changed_reason in message
+    assert "기존 삭제 영수증은 변경할 수 없습니다" in message
+    assert "삭제를 수행하지 않았습니다" in message
+    assert await _record(engine, feature_uuid) == record
+
+
 async def test_a_mistaken_creation_is_purged_and_its_rows_are_captured(
     migrated_engine: AsyncEngine,
 ) -> None:
     """지우기 전에 cascade로 사라질 행을 담는다 — 그것이 이 설계의 복구점이다.
 
-    담을 relation을 손으로 적지 않으므로, 자식이 늘어도 목록 갱신을 잊어 데이터를 잃는
-    일이 없다. 여기서는 **core + subtype이 최소한 담겼는지**로 그 유도가 살아 있음을 본다.
+    장소와 하위 유형뿐 아니라 조사에 딸린 사진 원본과 출처까지 모두 복구할 수 있어야 한다.
     """
 
     pair = await _seed_manual(migrated_engine)
     feature_uuid = _manual_uuid(pair)
+    photo = await _seed_research_photo(migrated_engine, feature_uuid)
     command_id = await _purge_command(migrated_engine, str(pair["actor"]))
 
     async with (
@@ -258,65 +330,17 @@ async def test_a_mistaken_creation_is_purged_and_its_rows_are_captured(
     assert record["captured_row_count"] >= 2
     assert record["reason_code"] == "mistaken_creation"
     assert record["identity_released"] is True
-
-
-@pytest.mark.parametrize("reason", ["mistaken_creation", "erasure_required"])
-async def test_place_ai_photos_follow_manual_purge_capture_policy(
-    migrated_engine: AsyncEngine, reason: str
-) -> None:
-    """조사 아래의 사진도 잘못 만든 장소의 복구점에 담고, 삭제 의무가 있으면 남기지 않는다."""
-    pair = await _seed_manual(migrated_engine)
-    feature_uuid = _manual_uuid(pair)
-    actor = str(pair["actor"])
-    params = {"fid": feature_uuid}
-    async with migrated_engine.begin() as connection:
-        await connection.execute(
-            text(
-                "INSERT INTO feature.place_ai_research (feature_id, status, completed_at)"
-                " VALUES (CAST(:fid AS uuid), 'completed', now())"
-            ),
-            params,
-        )
-        # 원본 바이트와 출처를 포함한 행 전체를 비교한다. bytea 표기는 DB 설정을 따른다.
-        photo = await connection.scalar(
-            text(
-                "INSERT INTO feature.place_ai_photos AS p"
-                " (feature_id, photo_id, position, source_url, caption, content_type, content)"
-                " VALUES (CAST(:fid AS uuid), x_extension.gen_random_uuid(), 0,"
-                " 'https://example.invalid/place.jpg', '장소 입구', 'image/jpeg',"
-                " decode('ffd8ff0001ffd9', 'hex')) RETURNING to_jsonb(p)"
-            ),
-            params,
-        )
-        assert isinstance(photo, dict)
-
-    await _purge_via_repo(
-        migrated_engine,
-        feature_uuid=feature_uuid,
-        reason_code=reason,
-        release_identity=reason == "mistaken_creation",
-        actor=actor,
-        command_id=await _purge_command(migrated_engine, actor),
-    )
-
-    async with migrated_engine.connect() as connection:
-        assert not await connection.scalar(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM feature.place_ai_photos WHERE feature_id = :fid)"
-                " OR EXISTS (SELECT 1 FROM feature.place_ai_research WHERE feature_id = :fid)"
-            ),
-            params,
-        )
-    record = await _record(migrated_engine, feature_uuid)
-    captured = record["captured_rows"]
-    if reason == "erasure_required":
-        assert captured is None
-        assert record["captured_row_count"] == 0
-        return
-    assert isinstance(captured, dict)
     assert captured["feature.place_ai_research"][0]["feature_id"] == feature_uuid
     assert captured["feature.place_ai_photos"] == [photo]
     assert record["captured_row_count"] == sum(len(rows) for rows in captured.values())
+    await _assert_purge_replay(
+        migrated_engine,
+        feature_uuid=feature_uuid,
+        actor=str(pair["actor"]),
+        command_id=command_id,
+        record=record,
+        changed_reason="erasure_required",
+    )
 
 
 async def test_purging_releases_the_identity_so_the_same_place_can_be_remade(
@@ -369,6 +393,7 @@ async def test_keeping_the_identity_still_blocks_recreation(
     pair = await _seed_manual(migrated_engine)
     feature_uuid = _manual_uuid(pair)
     claim = await _claim(migrated_engine, feature_uuid)
+    await _seed_research_photo(migrated_engine, feature_uuid)
     command_id = await _purge_command(migrated_engine, str(pair["actor"]))
 
     async with (
@@ -390,6 +415,14 @@ async def test_keeping_the_identity_still_blocks_recreation(
     # payload 부재는 결손이 아니라 의도다.
     assert record["captured_rows"] is None
     assert record["identity_released"] is False
+    await _assert_purge_replay(
+        migrated_engine,
+        feature_uuid=feature_uuid,
+        actor=str(pair["actor"]),
+        command_id=command_id,
+        record=record,
+        changed_reason="mistaken_creation",
+    )
 
     with pytest.raises(DBAPIError) as duplicate:
         await _reclaim_exact_identity(migrated_engine, claim, actor=str(pair["actor"]))
