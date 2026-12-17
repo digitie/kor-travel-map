@@ -486,6 +486,34 @@
   --kt-brand-tint: var(--brand-tint);
   --kt-focus: var(--focus);
 }
+/* 공용 브랜드 rail(AdminShell `railTone="brand"`, `data-kt-surface="rail"`, 공용 AC-7) 안에서는
+   Map 의미 토큰과 shadcn alias도 rail 값(`--_kt-rail-*`, Map `--brand` 색상에서 계산)으로 다시
+   계산한다. 그래야 rail 안의 전역 focus 링(`--focus`)과 shadcn 계열 버튼이 어두운 면에서 읽힌다.
+   rail 안의 Map 부품은 `kt-` 유틸리티만 쓴다. */
+[data-kt-surface="rail"] {
+  --surface-page: var(--_kt-rail-bg);
+  --card: var(--_kt-rail-bg);
+  --surface-subtle: var(--_kt-rail-hover);
+  --surface-muted: var(--_kt-rail-press);
+  --text-primary: var(--_kt-rail-fg);
+  --text-secondary: var(--_kt-rail-muted);
+  --text-tertiary: var(--_kt-rail-muted);
+  --icon-default: var(--_kt-rail-muted);
+  --control-line: var(--_kt-rail-muted);
+  --focus: var(--_kt-rail-focus);
+  --brand-tint: var(--_kt-rail-active-bg);
+  --background: var(--_kt-rail-bg);
+  --foreground: var(--_kt-rail-fg);
+  --popover-foreground: var(--_kt-rail-fg);
+  --card-foreground: var(--_kt-rail-fg);
+  --muted: var(--_kt-rail-hover);
+  --muted-foreground: var(--_kt-rail-muted);
+  --accent: var(--_kt-rail-hover);
+  --accent-foreground: var(--_kt-rail-fg);
+  --border: var(--_kt-rail-border);
+  --input: var(--_kt-rail-muted);
+  --ring: var(--_kt-rail-focus);
+}
 /* 관리자 셸(rail·drawer·한 줄 상단 바)과 접힘 rail의 아이콘 메뉴는 공통 `AdminShell`(@kor-travel/ui
    0.2.3)이 소유한다 — 예전 `.map-common-menu[data-collapsed]` 접힘 규칙은 AppMenu `compact`로 대체됐다.
    버튼 상태(hover/active/focus/disabled)는 여기서 전역으로 선언하지 않는다(FS-7.8): focus는 위

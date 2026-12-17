@@ -3,8 +3,13 @@
  * 셸(`components/admin-shell.tsx`)은 여기에 아이콘만 붙이고, 페이지 metadata는
  * `adminDocumentTitle`로 상단 바와 같은 "영역 - 페이지" 형식의 문서 제목을 만든다.
  * 그룹 헤더는 비링크이며 href는 존치하는 canonical 화면만 가리킨다.
+ * rail 메뉴는 공용 `buildAdminMenu`(홈 → 도메인 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 → 시스템,
+ * 시스템 항목 이름은 공용 표준)로 만든다(`mapAdminMenu`).
  */
+import { buildAdminMenu } from "@kor-travel/ui/admin-menu";
+import type { AppMenuGroup } from "@kor-travel/ui/app-menu";
 import { activeOpsMenuId, opsMenuGroups } from "@kor-travel/ui/ops";
+import type { ReactNode } from "react";
 
 export const MAP_OPS_ROUTES = {
   overview: "/ops",
@@ -40,16 +45,9 @@ const opsGroups = opsMenuGroups({
   extensions: extensions.map((item) => ({ ...item, id: item.href })),
 });
 
-export const ADMIN_NAV_GROUPS = [
-  {
-    group: null,
-    section: "개요",
-    items: [{ href: "/", label: "운영 홈" }],
-  },
-  {
-    group: "Feature 관리",
-    section: "Feature 관리",
-    items: [
+const HOME_ITEMS = [{ href: "/", label: "운영 홈" }] as const;
+const FEATURE_GROUP = "Feature 관리";
+const FEATURE_ITEMS = [
       { href: "/features", label: "Feature 지도" },
       { href: "/admin/features", label: "Feature 목록" },
       { href: "/admin/features/dedup-reviews", label: "중복 검토" },
@@ -60,7 +58,24 @@ export const ADMIN_NAV_GROUPS = [
       { href: "/admin/features/curated", label: "큐레이션 관리" },
       { href: "/admin/curations/candidates", label: "큐레이션 후보 검토" },
       { href: "/curated-features", label: "큐레이션 지도" },
-    ],
+] as const;
+// 이름은 공용 `ADMIN_SYSTEM_MENU_LABELS`와 같다(메뉴는 helper가 라벨을 채운다).
+const SYSTEM_ITEMS = [
+  { href: "/admin/files", label: "파일 관리" },
+  { href: "/admin/backups", label: "백업" },
+  { href: "/admin/settings", label: "설정" },
+] as const;
+
+export const ADMIN_NAV_GROUPS = [
+  {
+    group: null,
+    section: "개요",
+    items: HOME_ITEMS,
+  },
+  {
+    group: FEATURE_GROUP,
+    section: FEATURE_GROUP,
+    items: FEATURE_ITEMS,
   },
   ...opsGroups.map(({ label, items }) => ({
     group: label ?? null,
@@ -70,26 +85,48 @@ export const ADMIN_NAV_GROUPS = [
   {
     group: "시스템",
     section: "시스템",
-    items: [
-      { href: "/admin/files", label: "파일 관리" },
-      { href: "/admin/backups", label: "백업" },
-      { href: "/admin/settings", label: "설정" },
-    ],
+    items: SYSTEM_ITEMS,
   },
 ] as const;
 
 export type AdminNavHref = (typeof ADMIN_NAV_GROUPS)[number]["items"][number]["href"];
 
-const registered = new Set<string>(Object.values(MAP_OPS_ROUTES));
+type NavIcon = (href: AdminNavHref) => ReactNode;
 
-// 제목·활성 경로 판정은 정본을 유지하고 메뉴 링크만 현재 권한으로 좁힌다.
-export function visibleAdminNavGroups(capabilities: readonly string[]) {
-  const allowed = new Set(opsMenuGroups({ capabilities, routes: MAP_OPS_ROUTES })
-    .flatMap(group => group.items.map(item => item.href)));
-  return ADMIN_NAV_GROUPS.map(group => ({
+/**
+ * rail 메뉴. 제목·활성 경로 판정은 정본(`ADMIN_NAV_GROUPS`)을 유지하고, 운영 메뉴 링크만 현재
+ * 권한(capabilities)으로 좁힌다. 항목 id는 href다(`activeAdminNavItem`과 맞춘다).
+ */
+export function mapAdminMenu(
+  capabilities: readonly string[],
+  icon: NavIcon = () => undefined,
+): AppMenuGroup[] {
+  const link = ({ href, label }: { href: AdminNavHref; label: string }) => ({
+    id: href, href, label, icon: icon(href),
+  });
+  const ops = opsMenuGroups({
+    capabilities,
+    routes: MAP_OPS_ROUTES,
+    extensions: extensions.map((item) => ({ ...item, id: item.href })),
+  }).map((group) => ({
     ...group,
-    items: group.items.filter(({ href }) => !registered.has(href) || allowed.has(href)),
-  })).filter(group => group.items.length > 0);
+    items: group.items.map((item) =>
+      link({ href: item.href as AdminNavHref, label: item.label }),
+    ),
+  }));
+  const system = (href: (typeof SYSTEM_ITEMS)[number]["href"]) => ({
+    id: href, href, icon: icon(href),
+  });
+  return buildAdminMenu({
+    home: HOME_ITEMS.map(link),
+    domains: [{ id: "features", label: FEATURE_GROUP, items: FEATURE_ITEMS.map(link) }],
+    ops,
+    system: {
+      files: system("/admin/files"),
+      backup: system("/admin/backups"),
+      settings: system("/admin/settings"),
+    },
+  });
 }
 
 const ADMIN_NAV_ITEMS = ADMIN_NAV_GROUPS.flatMap((group) =>

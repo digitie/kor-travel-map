@@ -1,6 +1,8 @@
 import type { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 
+import { ADMIN_ROLES_HEADER, sessionRolesHeader } from "@/lib/admin-roles";
+
 const INTERNAL_BASE =
   process.env.KOR_TRAVEL_MAP_API_INTERNAL_URL ?? "http://127.0.0.1:12701";
 const ADMIN_PROXY_SECRET_ENV = "KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET";
@@ -28,6 +30,8 @@ export async function recordAuthAuditEvent(
     "content-type": "application/json",
     "idempotency-key": randomUUID(),
     "x-kor-travel-map-actor": AUTH_AUDIT_ACTOR,
+    // production API는 역할 헤더가 없는 BFF 요청을 거부한다(fail-closed). 기록 쓰기는 조회자 등급이다.
+    [ADMIN_ROLES_HEADER]: sessionRolesHeader(),
   });
   const proxySecret = process.env[ADMIN_PROXY_SECRET_ENV]?.trim();
   if (proxySecret) {

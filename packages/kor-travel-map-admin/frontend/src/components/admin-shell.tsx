@@ -30,10 +30,12 @@ import {
   AdminPageTitle,
   AdminShell as CommonAdminShell,
 } from "@kor-travel/ui/admin-shell";
+import { AdminIdentity, adminIdentityRoles } from "@kor-travel/ui/admin-identity";
 import { AppMenu, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 
+import { useAdminIdentity } from "@/api/adminSettings";
 import { AdminLeaveProvider, useAdminLeaveRequest } from "@/components/admin-leave-guard";
 import { MapMenuSession, useMenuCapabilities } from "@/components/map-menu-session";
 import { HelpTip } from "@/components/help-tip";
@@ -43,7 +45,7 @@ import {
   publishAdminLogout,
 } from "@/lib/admin-auth-events";
 import {
-  visibleAdminNavGroups,
+  mapAdminMenu,
   activeAdminNavItem,
   type AdminNavHref,
 } from "@/lib/admin-nav";
@@ -98,14 +100,10 @@ function MapMenuLink(props: AppMenuLinkProps) {
 
 function MapMenu({ location }: { location: string }) {
   const capabilities = useMenuCapabilities();
-  const groups = useMemo(() => visibleAdminNavGroups(capabilities).map(group => ({
-    id: group.group ?? "root",
-    label: group.group ?? undefined,
-    items: group.items.map(({ href, label }) => {
-      const Icon = NAV_ICONS[href];
-      return { id: href, href, label, icon: <Icon aria-hidden="true" className="size-4" /> };
-    }),
-  })), [capabilities]);
+  const groups = useMemo(() => mapAdminMenu(capabilities, (href) => {
+    const Icon = NAV_ICONS[href];
+    return <Icon aria-hidden="true" className="size-4" />;
+  }), [capabilities]);
   return (
     <AppMenu
       selection="solid"
@@ -195,7 +193,7 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         <AdminBrandLink
           ariaLabel="kor-travel-map"
           brand="kor-travel-map"
-          className="rounded-control text-text-primary"
+          className="rounded-kt-control text-kt-text-primary"
           collapsed={collapsed}
           compact="ktm"
           href="/"
@@ -211,7 +209,13 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         </Suspense>
       }
       navigationKey={pathname}
-      railFooter={({ collapsed }) => <ButtonLogout collapsed={collapsed} />}
+      railFooter={({ collapsed }) => (
+        <>
+          <MapIdentity collapsed={collapsed} />
+          <ButtonLogout collapsed={collapsed} />
+        </>
+      )}
+      railTone="brand"
       testId="map-admin-shell"
       title={activeItem?.label}
     >
@@ -284,6 +288,20 @@ export function AdminShell({
   );
 }
 
+/** rail 하단 계정·권한(공용 AdminIdentity). 역할은 BFF 세션 역할을 API가 판정한 `GET /v1/admin/me`다. */
+function MapIdentity({ collapsed = false }: { collapsed?: boolean }) {
+  const identity = useAdminIdentity();
+  const data = identity.data?.data;
+  return (
+    <AdminIdentity
+      collapsed={collapsed}
+      name={data?.actor}
+      roles={adminIdentityRoles(data?.roles ?? [])}
+      testId="map-admin-identity"
+    />
+  );
+}
+
 function ButtonLogout({ collapsed = false }: { collapsed?: boolean }) {
   const guard = useAdminLeaveRequest();
   const [error, setError] = useState<string | null>(null);
@@ -308,7 +326,7 @@ function ButtonLogout({ collapsed = false }: { collapsed?: boolean }) {
   }
   return (
     <AdminLogoutButton
-      className="rounded-control text-text-secondary hover:bg-surface-subtle hover:text-text-primary active:bg-surface-muted [&_svg]:text-icon-default"
+      className="rounded-kt-control text-kt-text-secondary hover:bg-kt-surface-subtle hover:text-kt-text-primary active:bg-kt-surface-muted [&_svg]:text-kt-icon"
       collapsed={collapsed}
       error={error}
       onLogout={logout}

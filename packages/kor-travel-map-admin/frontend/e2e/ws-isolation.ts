@@ -24,12 +24,19 @@ import type { Page } from "@playwright/test";
  *
  * 사용: live-invalidation 화면을 mount하는 **모든** mocked spec의 `test.beforeEach`에서
  * `await installInertOpsLiveWebSocket(page)`를 `page.goto` 전에 호출한다.
+ *
+ * 셸 rail 하단 계정·권한(`AdminIdentity`)은 모든 화면에서 `GET /v1/admin/me`를 읽는다. 각 spec의
+ * fail-close BFF guard가 이 요청 때문에 깨지지 않도록 같은 fetch 가로채기에서 고정 세션
+ * (`identityRoles`, 기본 세 역할 전부)을 돌려준다. `identityRoles: null`이면 가로채지 않는다.
  */
 export async function installInertOpsLiveWebSocket(
   page: Page,
-  { mockCapabilities = false }: { mockCapabilities?: boolean } = {},
+  {
+    mockCapabilities = false,
+    identityRoles = ["viewer", "operator", "admin"],
+  }: { mockCapabilities?: boolean; identityRoles?: readonly string[] | null } = {},
 ): Promise<void> {
-  await page.addInitScript((useMockCapabilities) => {
+  await page.addInitScript(({ useMockCapabilities, roles }) => {
     // 이미 스텁이 깔렸으면(재진입) 재정의하지 않는다.
     if ((window as unknown as { __opsLiveWsStubbed?: boolean }).__opsLiveWsStubbed) {
       return;
@@ -104,6 +111,14 @@ export async function installInertOpsLiveWebSocket(
       ) {
         return new Promise<Response>(() => undefined);
       }
+      if (roles !== null && pathname === "/api/proxy/v1/admin/me") {
+        return Promise.resolve(
+          Response.json({
+            data: { actor: "e2e-admin", roles },
+            meta: { duration_ms: 1, request_id: "e2e-admin-me" },
+          }),
+        );
+      }
       return nativeFetch(input, init);
     };
 
@@ -112,5 +127,5 @@ export async function installInertOpsLiveWebSocket(
       window as unknown as { __nativeWebSocket?: typeof WebSocket }
     ).__nativeWebSocket = NativeWebSocket;
     window.WebSocket = SelectiveWebSocket;
-  }, mockCapabilities);
+  }, { useMockCapabilities: mockCapabilities, roles: identityRoles });
 }
