@@ -1,3 +1,14 @@
+# Common 프런트엔드 1.5.0
+
+- 제작 커밋 ddee2322418d5e71678e5dc9947d2cf1d15fc7d3 (CI run 50096754889, 태그 ui-v1.5.0·tokens-v1.5.0)
+- 카탈로그 및 정책 36d305bfbc091f011ca37a8d2de949c47095c438
+- Python 1.7.0 `py-v1.7.0` 태그(ddee2322418d5e71678e5dc9947d2cf1d15fc7d3)
+- kor-travel-tokens-1.5.0.tgz SHA-256 fe5d6cbf7f5b1fb4ccad89a72afd712df8051a917a083e49013f53ccc1e2d53e
+- kor-travel-ui-1.5.0.tgz SHA-256 800bae176e978b4eeaa7e266d882ae448999d79c2b1f1b78999ffed230a87d63
+- 설정 구역(`./settings`)·`./admin-identity`·`./admin-menu`과 brand rail 채택(PR #1684)
+
+## 이전 적용 기록
+
 # Common 프런트엔드 1.4.0
 
 - 제작 커밋 da4e37ac580bafdf89514d05074ffb501c4d8f6b
