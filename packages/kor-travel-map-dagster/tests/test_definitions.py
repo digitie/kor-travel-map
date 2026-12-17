@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -21,6 +23,7 @@ from dagster._core.remote_origin import (
     RemoteRepositoryOrigin,
 )
 from dagster._utils.schedules import cron_string_iterator
+from kortravelcommon.dagster import PROJECT_TAG
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_DATASETS
 from kortravelmap.providers.knps import PROVIDER_NAME as KNPS_PROVIDER_NAME
 from kortravelmap.settings import KorTravelMapSettings
@@ -35,6 +38,11 @@ from kortravelmap.dagster.feature_operation_tracking import (
 from kortravelmap.dagster.resources import PROVIDER_RECORD_RESOURCE_SPECS
 from kortravelmap.dagster.run_scope import MAP_CODE_LOCATION_NAME
 from kortravelmap.dagster.schedule_defaults import default_schedule_status
+from kortravelmap.dagster.schedule_factory import (
+    MAP_SCHEDULE_PROJECT,
+    QUEUED_STALE_FLOOR_SECONDS,
+    queued_stale_after_seconds,
+)
 from kortravelmap.dagster.schedules import (
     _KNPS_GEOMETRY_SCHEDULE,
     _KNPS_POINT_SCHEDULE,
@@ -414,7 +422,7 @@ def test_shared_job_schedules_are_exactly_the_knps_dataset_families() -> None:
         for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS)
         if spec.job_name in knps_jobs and spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
     }
-    assert SHARED_JOB_FEATURE_LOAD_SCHEDULES == expected
+    assert expected == SHARED_JOB_FEATURE_LOAD_SCHEDULES
     assert expected
 
 
@@ -443,20 +451,93 @@ def test_knps_dataset_schedule_is_not_coalesced_by_a_sibling_dataset_run() -> No
 
 
 def test_every_other_map_schedule_coalesces() -> None:
-    """공용 ``schedule_factory``를 거친 schedule만 있다 — 공유 job 예외 밖은 전부 합친다."""
+    """공유 job 예외 밖의 모든 schedule은 run 없이는 run을 내고, 같은 job run이 돌면 합친다.
+
+    대조(run 없음 → 요청 1건)가 있어야 다른 이유로 skip하는 schedule이 이 검사를 공허하게
+    통과하지 못한다.
+    """
+    seen = 0
     for schedule in defs.get_repository_def().schedule_defs:
         if schedule.name in SHARED_JOB_FEATURE_LOAD_SCHEDULES:
             continue
         job = defs.resolve_job_def(schedule.job_name)
         with DagsterInstance.local_temp() as instance:
+            with build_schedule_context(instance=instance) as context:
+                idle = schedule.evaluate_tick(context)
+            assert len(idle.run_requests or []) == 1, (schedule.name, idle.skip_message)
             instance.create_run_for_job(
                 job,
                 status=DagsterRunStatus.STARTED,
                 remote_job_origin=_remote_origin(job.name),
             )
             with build_schedule_context(instance=instance) as context:
-                tick = schedule.evaluate_tick(context)
-        assert tick.run_requests == [], schedule.name
+                busy = schedule.evaluate_tick(context)
+        assert busy.run_requests == [], schedule.name
+        seen += 1
+    assert seen > 0
+
+
+def test_not_started_and_managed_runs_do_not_block_the_tick() -> None:
+    """공용 ``ACTIVE_STATUSES`` 밖 — launch 전에 남은 NOT_STARTED는 tick을 영원히 막으면 안 된다."""
+    schedule = defs.resolve_schedule_def(
+        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+    )
+    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+
+    with DagsterInstance.local_temp() as instance:
+        for run_status in (DagsterRunStatus.NOT_STARTED, DagsterRunStatus.MANAGED):
+            instance.create_run_for_job(
+                job, status=run_status, remote_job_origin=_remote_origin(job.name)
+            )
+        with build_schedule_context(instance=instance) as context:
+            tick = schedule.evaluate_tick(context)
+
+    assert tick.skip_message is None
+    assert len(tick.run_requests) == 1
+
+
+def test_origin_less_run_with_the_map_project_tag_blocks_the_tick() -> None:
+    """remote origin이 없는 run은 공용 ``kortravelcommon/project=map`` tag로 Map 소유를 판정한다."""
+    schedule = defs.resolve_schedule_def(
+        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+    )
+    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+
+    with DagsterInstance.local_temp() as instance:
+        instance.create_run_for_job(
+            job, status=DagsterRunStatus.STARTED, tags={PROJECT_TAG: MAP_SCHEDULE_PROJECT}
+        )
+        with build_schedule_context(instance=instance) as context:
+            tick = schedule.evaluate_tick(context)
+
+    assert tick.run_requests == []
+
+
+def test_a_long_queued_run_alone_does_not_block_forever() -> None:
+    """멈춘 QUEUED run 하나만 남으면 cron 최소 간격 세 배(하한 30분) 뒤 한 번 더 띄운다."""
+    schedule = defs.resolve_schedule_def(
+        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+    )
+    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+    # 하루 6회(4시간 간격) → 12시간.
+    assert queued_stale_after_seconds(schedule.cron_schedule) == 3 * 4 * 3600
+    assert queued_stale_after_seconds("*/10 * * * *") == QUEUED_STALE_FLOOR_SECONDS
+
+    with DagsterInstance.local_temp() as instance:
+        instance.create_run_for_job(
+            job, status=DagsterRunStatus.QUEUED, remote_job_origin=_remote_origin(job.name)
+        )
+        with build_schedule_context(instance=instance) as context:
+            fresh = schedule.evaluate_tick(context)
+        later = time.time() + 13 * 3600
+        with (
+            patch("kortravelcommon.dagster.wall_clock", return_value=later),
+            build_schedule_context(instance=instance) as context,
+        ):
+            stale = schedule.evaluate_tick(context)
+
+    assert fresh.run_requests == []
+    assert len(stale.run_requests) == 1
 
 
 def test_coalescing_schedule_requests_run_without_non_terminal_run() -> None:
@@ -715,7 +796,12 @@ def test_datagokr_file_data_schedules_cover_all_curated_datasets() -> None:
             continue
         schedule = defs.resolve_schedule_def(spec.schedule_name)
         assert schedule.tags["kor_travel_map.operation_key"] == spec.job_name
-        tick = schedule.evaluate_tick(build_schedule_context())
+        # 합치기(공용 schedule_factory)가 run storage를 읽으므로 instance가 있어야 한다.
+        with (
+            DagsterInstance.local_temp() as instance,
+            build_schedule_context(instance=instance) as context,
+        ):
+            tick = schedule.evaluate_tick(context)
         assert len(tick.run_requests) == 1
         assert tick.run_requests[0].run_config == {
             "resources": {
