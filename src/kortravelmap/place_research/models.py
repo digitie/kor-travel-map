@@ -103,3 +103,5 @@ class DownloadedPhoto(StrictModel):
 class ResearchOutput(StrictModel):
     result: ResearchResult
     photos: list[DownloadedPhoto] = Field(default_factory=list, max_length=5)
+    # 재조사에서 사진을 교체할 때만 쓰는 내부 신호다. 결과 JSON에는 저장하지 않는다.
+    photos_incomplete: bool = Field(default=False, exclude=True)

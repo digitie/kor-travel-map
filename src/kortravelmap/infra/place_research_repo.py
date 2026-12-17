@@ -243,8 +243,17 @@ async def finish(
                 {"fid": fid},
             )
         ).all()
-        urls = {item.source_url for item in output.photos}
-        keep = [item for item in old if item.source_url not in urls][: 5 - len(output.photos)]
+        photos = output.photos
+        if output.photos_incomplete and old:
+            # 장애 때는 같은 주소만 교체하고, 후순위·대체 사진은 빈 자리에만 넣는다.
+            existing = {item.source_url for item in old}
+            replacements = [p for p in photos if p.source_url in existing]
+            additions = [p for p in photos if p.source_url not in existing]
+            photos = replacements + additions[: 5 - len(old)]
+            if not photos:
+                return True
+        urls = {item.source_url for item in photos}
+        keep = [item for item in old if item.source_url not in urls][: 5 - len(photos)]
         await session.execute(
             text("""DELETE FROM feature.place_ai_photos WHERE feature_id=:fid
             AND NOT(photo_id=ANY(CAST(:keep AS uuid[])))"""),
@@ -255,9 +264,6 @@ async def finish(
             text("""INSERT INTO feature.place_ai_photos
             (feature_id,photo_id,position,source_url,caption,content_type,content)
             VALUES (:fid,:id,:pos,:source_url,:caption,:content_type,:content)"""),
-            [
-                dict(fid=fid, id=uuid4(), pos=next(slots), **photo.model_dump())
-                for photo in output.photos
-            ],
+            [dict(fid=fid, id=uuid4(), pos=next(slots), **photo.model_dump()) for photo in photos],
         )
     return True

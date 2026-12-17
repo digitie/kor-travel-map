@@ -5,14 +5,18 @@ from __future__ import annotations
 import asyncio
 import io
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from kortravelcommon.ai_search import SearchResult
 from PIL import Image
+from pydantic import SecretStr
 
 from kortravelmap.dto.visitor_info import PlaceImage, kogl_license
+from kortravelmap.place_research import research
 from kortravelmap.place_research.models import ResearchOutput, ResearchResult
-from kortravelmap.place_research.photos import download_photos
+from kortravelmap.place_research.photos import download_photo_batch, download_photos
 from kortravelmap.settings import KorTravelMapSettings
 
 pytestmark = pytest.mark.unit
@@ -73,6 +77,40 @@ async def test_verified_images_are_bounded_deduplicated_and_ready_for_storage(
     assert output.photos[0].content_type == "image/jpeg"
     assert "김지호" in (output.photos[0].caption or "")
     assert "공공누리 제1유형" in (output.photos[0].caption or "")
+
+
+@pytest.mark.parametrize("failure", [None, "503", "timeout"])
+async def test_research_reports_incomplete_even_with_five_photos(
+    settings: KorTravelMapSettings, monkeypatch: pytest.MonkeyPatch, failure: str | None
+) -> None:
+    from functools import partial
+
+    urls = [f"{_CMS}/cms2/website/63/{n}63.jpg" for n in range(1, 7)]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        index = urls.index(str(request.url))
+        if index == 0 and failure == "503":
+            return httpx.Response(503)
+        if index == 0 and failure == "timeout":
+            raise httpx.ReadTimeout("timeout")
+        return httpx.Response(
+            200, headers={"Content-Type": "image/jpeg"}, content=_jpeg(index * 30)
+        )
+
+    answer = SearchResult('{"description":"조사 완료"}', None, ())
+    monkeypatch.setattr(research, "search", AsyncMock(return_value=answer))
+    monkeypatch.setattr(
+        research,
+        "download_photo_batch",
+        partial(download_photo_batch, transport=httpx.MockTransport(respond)),
+    )
+    output = await research.research_place(
+        dict(_PLACE, images=[_image(url) for url in urls]),
+        settings.model_copy(update={"place_research_api_key": SecretStr("test-only")}),
+    )
+    assert [p.source_url for p in output.photos] == (urls[1:] if failure else urls[:5])
+    assert output.photos_incomplete is (failure is not None)
+    assert "photos_incomplete" not in output.model_dump()
 
 
 async def test_model_links_unverified_and_restricted_images_are_never_requested(

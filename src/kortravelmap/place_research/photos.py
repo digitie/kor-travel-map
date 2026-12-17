@@ -243,6 +243,12 @@ async def _representative(
     return _commons_photo(file_page, names[0])
 
 
+@dataclass(frozen=True, slots=True)
+class PhotoBatch:
+    photos: list[DownloadedPhoto]
+    incomplete: bool
+
+
 async def download_photos(
     place: Mapping[str, Any],
     settings: KorTravelMapSettings,
@@ -250,6 +256,17 @@ async def download_photos(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[DownloadedPhoto]:
     """승인 자료만 시도하고, 한 장도 검증하지 못하면 빈 목록으로 조사 결과를 보존한다."""
+    return (await download_photo_batch(place, settings, transport=transport)).photos
+
+
+async def download_photo_batch(
+    place: Mapping[str, Any],
+    settings: KorTravelMapSettings,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> PhotoBatch:
+    """후순위 사진으로 다섯 장을 채워도 앞선 내려받기 실패를 저장 단계에 알린다."""
+    incomplete = False
     downloaded: list[DownloadedPhoto] = []
     digests: set[bytes] = set()
     async with outbound_async_client(
@@ -263,6 +280,7 @@ async def download_photos(
     ) as client:
 
         async def add(photo: _Photo) -> None:
+            nonlocal incomplete
             try:
                 data, mime = await _get(client, photo.url)
                 digest = hashlib.sha256(data).digest()
@@ -278,7 +296,7 @@ async def download_photos(
                 Image.DecompressionBombError,
                 Image.DecompressionBombWarning,
             ):
-                return
+                incomplete = True
 
         try:
             async with asyncio.timeout(30):
@@ -300,5 +318,5 @@ async def download_photos(
             OverflowError,
         ):
             # 선택 자료의 장애로 유료 조사를 재실행하지 않는다. 취소는 호출자에게 전파한다.
-            pass
-    return downloaded
+            incomplete = True
+    return PhotoBatch(downloaded, incomplete)

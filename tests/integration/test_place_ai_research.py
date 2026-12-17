@@ -124,6 +124,57 @@ async def test_retry_lease_and_partial_photo_preservation(migrated_session: Asyn
     )
 
 
+async def test_incomplete_refresh_cannot_displace_saved_photos(
+    migrated_session: AsyncSession,
+) -> None:
+    s = migrated_session
+    fid = await _place(s)
+    await repo.submit(s, fid)
+    assert await repo.finish(s, fid, await _claim(s), _output("1", "2", "3", "4", "5"))
+    before = await repo.detail(s, fid)
+    assert before
+    retained = before["photos"]
+    first = retained[0]
+
+    # 1번의 일시 장애로 6번까지 내려받아도 원래 1번 사진과 설명을 잃지 않는다.
+    for sources in (("2", "3", "4", "5", "6"), ("fallback",)):
+        assert await repo.refresh(s, fid)
+        partial = _output(*sources)
+        partial.photos_incomplete = True
+        partial.result.description = "새 조사"
+        assert await repo.finish(s, fid, await _claim(s), partial)
+        row = await repo.detail(s, fid)
+        assert row
+        assert row["status"] == "completed"
+        assert row["result"] == {"description": "새 조사"}
+        retained = row["photos"]
+        assert retained[0] == first
+        assert [p["source_url"] for p in retained] == [p["source_url"] for p in before["photos"]]
+        assert await repo.photo(s, fid, UUID(first["photo_id"])) == (
+            b"\xff\xd8\xffabc",
+            "image/jpeg",
+        )
+
+    # 한 자리가 비면 새 사진 한 장만 추가한다. 기존 사진의 위치와 설명은 그대로 둔다.
+    assert await repo.remove_photo(s, fid, UUID(retained[-1]["photo_id"]))
+    assert await repo.refresh(s, fid)
+    additions = _output("6", "7")
+    additions.photos_incomplete = True
+    assert await repo.finish(s, fid, await _claim(s), additions)
+    filled = await repo.detail(s, fid)
+    assert filled
+    assert filled["photos"][:-1] == retained[:-1]
+    assert filled["photos"][-1]["source_url"] == additions.photos[0].source_url
+
+    # 모든 사진을 정상적으로 받은 재조사는 새 목록으로 교체한다.
+    assert await repo.refresh(s, fid)
+    complete = _output("2", "3", "4", "5", "6")
+    assert await repo.finish(s, fid, await _claim(s), complete)
+    row = await repo.detail(s, fid)
+    assert row
+    assert [p["source_url"] for p in row["photos"]] == [p.source_url for p in complete.photos]
+
+
 async def test_concurrent_submission_and_skip_locked(
     migrated_engine: AsyncEngine, api_runtime_engine: AsyncEngine
 ) -> None:
