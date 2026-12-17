@@ -6,6 +6,8 @@
 - kor-travel-tokens-1.4.0.tgz SHA-256 bff7468418abcc12a6c20ccab257c387500f254a5155138340b824df128aef41
 - kor-travel-ui-1.4.0.tgz SHA-256 68ce2f25c8ff187f21f6a49c6613c5455daa77032f128b99da61362e74bb25e2
 - kor-travel-toast-1.4.0.tgz SHA-256 ea0d1692c1dd0c121d262ed254e99765b7f0b3e08edce909a4886623b4c7d72c
+  (2026-12-17 제거 — Map은 `@kor-travel/toast`를 import한 적이 없다. 알림은 `@kor-travel/ui/notifications`
+  `notificationProps` + sonner `Toaster`(`src/components/ui/sonner.tsx`) 한 경로다.)
 
 ## 이전 적용 기록
 

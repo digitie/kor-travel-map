@@ -763,13 +763,17 @@ price는 성공 cursor의 적재값 전체가 실제 당일 관측값일 때만 
 `loaded_at`과 같은 KST 날짜여야 하므로, 전일 값만 또는 날짜가 섞인 성공 run은 다음 정식
 schedule을 막지 않는다.
 
-(이력, ADR-114 결정 7 이전) 고속도로 돌발 notice schedule은 고빈도 snapshot에만 opt-in한 tick coalescing도 적용했다 — 같은 장치는 산림청 산사태 예보 schedule에 남는다. 같은
-`provider`/`dataset_key`(`kor-travel-transport`/`transport_highway_incidents`) tag의 run이 `QUEUED`, `STARTING`,
-`STARTED`, `CANCELING` 중 하나면 새 `RunRequest`를 만들지 않고 기존 run id와 상태를
-Dagster tick의 skip 사유로 남긴다. 따라서 10분보다 실행이 길어도 scheduled run backlog가
-계속 늘지 않는다. 조회와 run 생성 사이의 경합 또는 tag가 없는 수동 실행까지 원자적으로 막는
-장치는 아니며, 그 경우에도 DB advisory lock이 실제 동시 실행과 snapshot 적용 순서 역전을
-막는다. 이 coalescing은 다른 저빈도 provider schedule에는 적용하지 않는다.
+(이력, ADR-114 결정 7 이전) 고속도로 돌발 notice schedule은 고빈도 snapshot에만 opt-in한 tick coalescing도 적용했다.
+2026-12-17부터 tick 합치기는 opt-in이 아니라 **모든 Map schedule의 기본값**이다: schedule은 전부
+`kortravelmap.dagster.schedule_factory.map_schedule` → 공용 `kortravelcommon.dagster_schedules.schedule_factory`
+(`coalescing_schedule`)로 만들고, 같은 job의 run이 `QUEUED`, `STARTING`, `STARTED`, `CANCELING` 중 하나면(수동 run
+포함, 소유는 run의 code location origin 또는 `kortravelcommon/project=map` tag) 새 `RunRequest`를 만들지 않는다. skip
+사유는 공용 기본 문구이고 막은 run id·상태는 싣지 않는다(공용 공백). 따라서 주기보다 실행이 길어도 scheduled run
+backlog가 늘지 않는다. dequeue되지 않는 QUEUED run 하나가 시계를 영원히 막지 않도록, cron 최소 간격 세 배(하한
+30분)보다 오래 QUEUED인 run만 남으면 한 번 더 띄운다(공용 `queued_stale_after_seconds`). 예외는 run_config만 바꿔 같은 job을 나눠 쓰는 KNPS dataset schedule
+(`SHARED_JOB_FEATURE_LOAD_SCHEDULES`) — job 단위로 합치면 2분 뒤 dataset tick이 앞 run에 합쳐져 그 달 적재가 빠지므로
+합치지 않는다. 조회와 run 생성 사이의 경합까지 원자적으로 막는 장치는 아니며, 그 경우에도 DB advisory lock이 실제
+동시 실행과 적용 순서 역전을 막는다.
 
 로컬 `npm run admin:stack`은 사전 준비된 loopback `kor_travel_map_dagster` DB의 dedicated
 login/owner/권한·membership·application DB 분리를 읽기 전용으로 확인하고,

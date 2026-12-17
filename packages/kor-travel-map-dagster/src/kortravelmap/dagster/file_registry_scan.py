@@ -36,15 +36,12 @@ from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
     OpExecutionContext,
     RetryPolicy,
-    ScheduleDefinition,
     job,
     op,
 )
 
 from .run_priority import run_priority_tags
-from .schedule_defaults import default_schedule_status
-from .schedule_overrides import cron_for_schedule
-from .schedules import KST_TIMEZONE
+from .schedule_factory import KST_TIMEZONE, map_schedule
 
 __all__ = [
     "FILE_REGISTRY_SCAN_JOBS",
@@ -214,15 +211,10 @@ def managed_file_scan_job() -> None:
 
 
 FILE_REGISTRY_SCAN_SCHEDULES: Final = [
-    ScheduleDefinition(
+    map_schedule(
         name="managed_file_scan_six_hourly_schedule",
         job=managed_file_scan_job,
-        cron_schedule=cron_for_schedule(
-            "managed_file_scan_six_hourly_schedule",
-            "0 */6 * * *",
-        ),
-        execution_timezone=KST_TIMEZONE,
-        default_status=default_schedule_status("managed_file_scan_six_hourly_schedule"),
+        default_cron="0 */6 * * *",
         tags=FILE_REGISTRY_SCAN_JOB_TAGS,
         description="파일 registry scan을 6시간 주기로 실행한다.",
     )

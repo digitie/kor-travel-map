@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
@@ -20,11 +21,6 @@ from kortravelmap.settings import KorTravelMapSettings
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
     AssetsDefinition,
-    DagsterRunStatus,
-    RunRequest,
-    ScheduleDefinition,
-    ScheduleEvaluationContext,
-    SkipReason,
 )
 
 from .assets import (
@@ -65,27 +61,12 @@ from .feature_operation_tracking import (
 )
 from .mcst_features import feature_place_mcst_culture
 from .run_priority import run_priority_tags
-from .run_scope import map_owned_runs_filter
-from .schedule_defaults import default_schedule_status
-from .schedule_overrides import cron_for_schedule
+from .schedule_factory import KST_TIMEZONE, map_schedule
 
 if TYPE_CHECKING:
     from dagster._core.definitions.unresolved_asset_job_definition import (
         UnresolvedAssetJobDefinition,
     )
-
-KST_TIMEZONE: Final[str] = "Asia/Seoul"
-"""Dagster provider schedule execution timezone."""
-
-_COALESCING_RUN_STATUSES: Final[tuple[DagsterRunStatus, ...]] = (
-    DagsterRunStatus.QUEUED,
-    DagsterRunStatus.NOT_STARTED,
-    DagsterRunStatus.MANAGED,
-    DagsterRunStatus.STARTING,
-    DagsterRunStatus.STARTED,
-    DagsterRunStatus.CANCELING,
-)
-"""고빈도 schedule의 다음 tick을 막아야 하는 미종료 run 상태."""
 
 _FRESHNESS_RUN_MAX_RUNTIME_SECONDS: Final[int] = 7_200
 """고아 run 회수가 중요한 notice/OpiNet job의 개별 실행 상한."""
@@ -101,7 +82,6 @@ class FeatureLoadScheduleSpec:
     cron_schedule: str
     description: str
     run_config: Mapping[str, Any] | None = None
-    coalesce_active_runs: bool = False
     max_runtime_seconds: int | None = None
     hard_runtime_seconds: int | None = None
     """pool 안 적재 run의 Dagster run 상한(``dagster/max_runtime``)만 줄인다.
@@ -300,9 +280,9 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
             "MOIS 인허가 place Feature 월 1회 재개형 적재 시작(ADR-108). run 하나는 시간 "
             "상한까지만 가고, 나머지는 feature_place_mois_licenses_continuation_sensor가 잇는다."
         ),
-        # 이어 달리기 run이 도는 중에 월간 tick이 오면 겹쳐 띄우지 않는다 — 재개형이라
-        # 겹쳐도 틀리지는 않지만 GEO_HEAVY pool 뒤에 같은 일을 하나 더 줄 세울 뿐이다.
-        coalesce_active_runs=True,
+        # 이어 달리기 run이 도는 중에 월간 tick이 오면 겹쳐 띄우지 않는다(공용 합치기 —
+        # ``schedule_factory``) — 재개형이라 겹쳐도 틀리지는 않지만 GEO_HEAVY pool 뒤에 같은
+        # 일을 하나 더 줄 세울 뿐이다.
     ),
     # KNPS: ``0089_tvn33_expand_seed``가 이 두 operation에 각각 dataset 5개를
     # 결박하지만 asset은 run 1회에 ``knps_*_dataset_key`` resource가 가리키는 1개만
@@ -372,7 +352,6 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         schedule_name="feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
         cron_schedule="20 1,5,9,13,17,21 * * *",
         description="산림청 산사태 예보발령·해제 notice 하루 6회 적재(C05D).",
-        coalesce_active_runs=True,
         max_runtime_seconds=_FRESHNESS_RUN_MAX_RUNTIME_SECONDS,
     ),
     FeatureLoadScheduleSpec(
@@ -642,39 +621,6 @@ FEATURE_LOAD_JOBS: Final = [_feature_load_job(spec) for spec in FEATURE_LOAD_SCH
 """정기 Feature 적재 schedule이 실행하는 asset job 목록."""
 
 
-def _coalescing_execution_fn(
-    spec: FeatureLoadScheduleSpec,
-) -> Callable[[ScheduleEvaluationContext], RunRequest | SkipReason]:
-    """같은 provider/dataset의 미종료 run이 있으면 이번 tick을 합친다."""
-    schedule_tags = _feature_load_schedule_tags(spec)
-    run_config = _resolved_run_config(spec)
-
-    def _evaluate(context: ScheduleEvaluationContext) -> RunRequest | SkipReason:
-        # schedule context에는 code location이 없다 — location 상수 대신 Map job이 스스로 다는
-        # operation key tag로 좁힌다(공유 plane의 다른 프로젝트 run에는 없다).
-        active_runs = context.instance.get_runs(
-            filters=map_owned_runs_filter(
-                job_name=spec.job_name,
-                statuses=_COALESCING_RUN_STATUSES,
-                tags={"kor_travel_map.operation_key": spec.job_name},
-            ),
-            limit=1,
-        )
-        if active_runs:
-            active_run = active_runs[0]
-            return SkipReason(
-                f"{spec.job_name}의 {active_run.status.value} "
-                f"run({active_run.run_id})이 있어 이번 tick을 생략함"
-            )
-
-        return RunRequest(
-            run_config=run_config,
-            tags=schedule_tags,
-        )
-
-    return _evaluate
-
-
 #: 자동 적재를 **끈** provider. 이름을 여기 두는 것 자체가 결정의 기록이다.
 #:
 #: `default_status=STOPPED`만으로는 "기본값이 중지"가 아니다 — Dagster UI에서 한 번
@@ -767,22 +713,38 @@ _BASE_SCHEDULE_NAME_BY_JOB: Final = {
     spec.job_name: spec.schedule_name for spec in FEATURE_LOAD_SCHEDULE_SPECS
 }
 
-FEATURE_LOAD_SCHEDULES: Final = [
-    ScheduleDefinition(
-        name=spec.schedule_name,
-        job=_FEATURE_LOAD_JOBS_BY_NAME[spec.job_name],
-        cron_schedule=cron_for_schedule(spec.schedule_name, spec.cron_schedule),
-        execution_timezone=KST_TIMEZONE,
-        default_status=default_schedule_status(spec.schedule_name),
-        run_config=None if spec.coalesce_active_runs else _resolved_run_config(spec),
-        execution_fn=(_coalescing_execution_fn(spec) if spec.coalesce_active_runs else None),
-        tags=_feature_load_schedule_tags(spec),
-        description=spec.description,
-    )
+_SCHEDULED_FEATURE_LOAD_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = tuple(
+    spec
     for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS)
     if spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
     # KNPS dataset schedule은 기본 spec을 끄면 함께 꺼진다 — 시계 절반만 남지 않게.
     and _BASE_SCHEDULE_NAME_BY_JOB[spec.job_name] not in DISABLED_FEATURE_LOAD_SCHEDULES
+)
+
+_JOB_SCHEDULE_COUNTS: Final = Counter(spec.job_name for spec in _SCHEDULED_FEATURE_LOAD_SPECS)
+
+SHARED_JOB_FEATURE_LOAD_SCHEDULES: Final[frozenset[str]] = frozenset(
+    spec.schedule_name
+    for spec in _SCHEDULED_FEATURE_LOAD_SPECS
+    if _JOB_SCHEDULE_COUNTS[spec.job_name] > 1
+)
+"""run_config만 바꿔 같은 job을 함께 쓰는 schedule — 공용 합치기(job 이름 단위)에서 뺀다.
+
+KNPS dataset schedule이 그렇다(같은 job, 2분 간격). job 단위로 합치면 앞 dataset run이
+대기·실행 중일 때 뒤 dataset tick이 합쳐져 그 달 적재가 빠진다(``schedule_factory`` docstring).
+"""
+
+FEATURE_LOAD_SCHEDULES: Final = [
+    map_schedule(
+        name=spec.schedule_name,
+        job=_FEATURE_LOAD_JOBS_BY_NAME[spec.job_name],
+        default_cron=spec.cron_schedule,
+        coalesce=spec.schedule_name not in SHARED_JOB_FEATURE_LOAD_SCHEDULES,
+        run_config=_resolved_run_config(spec),
+        tags=_feature_load_schedule_tags(spec),
+        description=spec.description,
+    )
+    for spec in _SCHEDULED_FEATURE_LOAD_SPECS
 ]
 """Provider별 KST cron schedule 목록.
 

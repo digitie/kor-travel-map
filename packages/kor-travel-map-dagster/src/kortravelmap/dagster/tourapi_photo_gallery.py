@@ -32,7 +32,6 @@ from dagster import (
     AssetSelection,
     Failure,
     MaterializeResult,
-    ScheduleDefinition,
     asset,
     define_asset_job,
 )
@@ -47,9 +46,7 @@ from .assets import (
 )
 from .provider_fetchers import fetch_tourapi_photo_gallery_rows
 from .run_priority import run_priority_tags
-from .schedule_defaults import default_schedule_status
-from .schedule_overrides import cron_for_schedule
-from .schedules import KST_TIMEZONE
+from .schedule_factory import KST_TIMEZONE, map_schedule
 from .upstream_requests import counting_upstream_requests
 
 if TYPE_CHECKING:
@@ -159,13 +156,11 @@ _JOB = define_asset_job(
 TOURAPI_PHOTO_GALLERY_ASSETS: Final = [tourapi_photo_gallery_place_images]
 TOURAPI_PHOTO_GALLERY_JOBS: Final = [_JOB]
 TOURAPI_PHOTO_GALLERY_SCHEDULES: Final = [
-    ScheduleDefinition(
+    map_schedule(
         name=_SCHEDULE_NAME,
         job=_JOB,
-        cron_schedule=cron_for_schedule(_SCHEDULE_NAME, "15 6 * * 1"),
-        execution_timezone=KST_TIMEZONE,
+        default_cron="15 6 * * 1",
         # 다른 provider 적재처럼 배포만으로 돌지 않는다 — 운영자가 켠다.
-        default_status=default_schedule_status(_SCHEDULE_NAME),
         tags=_JOB_TAGS,
         description="TourAPI 관광사진 장소 이미지 보강 주 1회(월 06:15 KST). 기본 STOPPED.",
     )
