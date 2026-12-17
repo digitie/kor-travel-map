@@ -51,6 +51,9 @@ dev = [
   "pytest-asyncio>=0.23",
   "pytest-cov>=5",
   "pytest-timeout>=2.3",
+  # CI unit job이 `-n auto --dist loadfile`로 4 vCPU를 쓴다(api 시험 2천여 건이 시험마다
+  # `create_app`을 새로 조립해 단일 프로세스로 20분 넘게 걸렸다, 2026-12-17).
+  "pytest-xdist>=3.6",
   "hypothesis>=6.100",
   "jsonschema>=4.23",
   "markdown-it-py>=3",

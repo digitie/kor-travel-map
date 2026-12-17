@@ -62,7 +62,6 @@ from dagster import (
     Int,
     Noneable,
     OpExecutionContext,
-    ScheduleDefinition,
     String,
     op,
 )
@@ -76,9 +75,7 @@ from .provider_fetchers import (
 )
 from .quota_exhaustion import raise_terminal_if_provider_schema_drift
 from .run_priority import run_priority_tags
-from .schedule_defaults import default_schedule_status
-from .schedule_overrides import cron_for_schedule
-from .schedules import KST_TIMEZONE
+from .schedule_factory import KST_TIMEZONE, map_schedule
 from .upstream_requests import (
     UPSTREAM_REQUESTS_METADATA_KEY,
     counting_upstream_requests,
@@ -881,15 +878,10 @@ MOIS_SOURCE_SYNC_CRON: Final[str] = "0 4 * * 1"
 """원천 파일 DB 갱신 코드 기본 cron(주 1회). 큐 우선순위 분류(``run_priority``)도 이 값을 본다."""
 
 MOIS_SOURCE_SYNC_SCHEDULES: Final = [
-    ScheduleDefinition(
+    map_schedule(
         name="mois_localdata_source_sync_weekly_schedule",
         job=mois_localdata_source_sync_job,
-        cron_schedule=cron_for_schedule(
-            "mois_localdata_source_sync_weekly_schedule",
-            MOIS_SOURCE_SYNC_CRON,
-        ),
-        execution_timezone=KST_TIMEZONE,
-        default_status=default_schedule_status("mois_localdata_source_sync_weekly_schedule"),
+        default_cron=MOIS_SOURCE_SYNC_CRON,
         tags=MOIS_SOURCE_SYNC_JOB_TAGS,
         description=(
             "MOIS LOCALDATA 소스 DB를 주 1회(월 04:00 KST) 갱신한다."

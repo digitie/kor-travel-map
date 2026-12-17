@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -21,6 +23,7 @@ from dagster._core.remote_origin import (
     RemoteRepositoryOrigin,
 )
 from dagster._utils.schedules import cron_string_iterator
+from kortravelcommon.dagster import PROJECT_TAG
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_DATASETS
 from kortravelmap.providers.knps import PROVIDER_NAME as KNPS_PROVIDER_NAME
 from kortravelmap.settings import KorTravelMapSettings
@@ -35,6 +38,11 @@ from kortravelmap.dagster.feature_operation_tracking import (
 from kortravelmap.dagster.resources import PROVIDER_RECORD_RESOURCE_SPECS
 from kortravelmap.dagster.run_scope import MAP_CODE_LOCATION_NAME
 from kortravelmap.dagster.schedule_defaults import default_schedule_status
+from kortravelmap.dagster.schedule_factory import (
+    MAP_SCHEDULE_PROJECT,
+    QUEUED_STALE_FLOOR_SECONDS,
+    queued_stale_after_seconds,
+)
 from kortravelmap.dagster.schedules import (
     _KNPS_GEOMETRY_SCHEDULE,
     _KNPS_POINT_SCHEDULE,
@@ -43,6 +51,7 @@ from kortravelmap.dagster.schedules import (
     FEATURE_LOAD_SCHEDULES,
     KNPS_DATASET_SCHEDULE_SPECS,
     KST_TIMEZONE,
+    SHARED_JOB_FEATURE_LOAD_SCHEDULES,
     knps_schedule_binding,
 )
 
@@ -328,6 +337,12 @@ def _remote_origin(job_name: str, location_name: str = MAP_CODE_LOCATION_NAME) -
 
 
 def test_coalescing_schedule_skips_while_a_run_is_non_terminal() -> None:
+    """공용 ``coalescing_schedule``(``schedule_factory``)의 미종료 상태에서 tick을 합친다.
+
+    공용 ``ACTIVE_STATUSES``는 QUEUED·STARTING·STARTED·CANCELING이다. 옛 Map 자체 합치기는
+    NOT_STARTED·MANAGED도 셌다 — NOT_STARTED는 launch 전에 남은 run이라 영원히 tick을 막을 수
+    있었고, MANAGED는 Map이 쓰지 않는 외부 관리 run이다.
+    """
     schedule = defs.resolve_schedule_def(
         "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
     )
@@ -336,8 +351,6 @@ def test_coalescing_schedule_skips_while_a_run_is_non_terminal() -> None:
     with DagsterInstance.local_temp() as instance:
         for run_status in (
             DagsterRunStatus.QUEUED,
-            DagsterRunStatus.NOT_STARTED,
-            DagsterRunStatus.MANAGED,
             DagsterRunStatus.STARTING,
             DagsterRunStatus.STARTED,
             DagsterRunStatus.CANCELING,
@@ -352,17 +365,15 @@ def test_coalescing_schedule_skips_while_a_run_is_non_terminal() -> None:
             with build_schedule_context(instance=instance) as context:
                 tick = schedule.evaluate_tick(context)
 
-            assert tick.run_requests == []
+            assert tick.run_requests == [], run_status
             assert tick.skip_message is not None
-            assert run_status.value in tick.skip_message
             instance.delete_run(run.run_id)
 
 
 def test_coalescing_ignores_other_tenant_run() -> None:
-    """공유 plane: 다른 프로젝트의 같은 이름 job run은 Map tag가 없어 tick을 막지 않는다.
+    """공유 plane: 다른 프로젝트의 같은 이름 job run은 tick을 막지 않는다.
 
-    schedule context에는 code location이 없으므로 location 상수가 아니라 Map job이 스스로
-    다는 ``kor_travel_map.operation_key``로 좁힌다.
+    공용 합치기는 run의 remote origin code location을 ``MAP_CODE_LOCATION_NAME``과 대조한다.
     """
 
     schedule = defs.resolve_schedule_def(
@@ -401,6 +412,137 @@ def test_coalescing_ignores_untagged_run() -> None:
 
     assert tick.skip_message is None
     assert len(tick.run_requests) == 1
+
+
+def test_shared_job_schedules_are_exactly_the_knps_dataset_families() -> None:
+    """job 단위 합치기를 빼는 것은 run_config만 바꿔 같은 job을 나눠 쓰는 schedule뿐이다."""
+    knps_jobs = {spec.job_name for spec in KNPS_DATASET_SCHEDULE_SPECS}
+    expected = {
+        spec.schedule_name
+        for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS)
+        if spec.job_name in knps_jobs and spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
+    }
+    assert expected == SHARED_JOB_FEATURE_LOAD_SCHEDULES
+    assert expected
+
+
+def test_knps_dataset_schedule_is_not_coalesced_by_a_sibling_dataset_run() -> None:
+    """같은 job의 앞 dataset run이 돌고 있어도 뒤 dataset tick은 run을 낸다(월 적재 누락 방지)."""
+    sibling = next(
+        spec for spec in KNPS_DATASET_SCHEDULE_SPECS
+        if spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
+    )
+    schedule = defs.resolve_schedule_def(sibling.schedule_name)
+    job = defs.resolve_job_def(sibling.job_name)
+
+    with DagsterInstance.local_temp() as instance:
+        instance.create_run_for_job(
+            job,
+            status=DagsterRunStatus.STARTED,
+            tags={"kor_travel_map.operation_key": job.name},
+            remote_job_origin=_remote_origin(job.name),
+        )
+        with build_schedule_context(instance=instance) as context:
+            tick = schedule.evaluate_tick(context)
+
+    assert tick.skip_message is None
+    assert len(tick.run_requests) == 1
+    assert tick.run_requests[0].run_config == dict(sibling.run_config or {})
+
+
+def test_every_other_map_schedule_coalesces() -> None:
+    """공유 job 예외 밖의 모든 schedule은 run 없이는 run을 내고, 같은 job run이 돌면 합친다.
+
+    대조(run 없음 → 요청 1건)가 있어야 다른 이유로 skip하는 schedule이 이 검사를 공허하게
+    통과하지 못한다.
+    """
+    seen = 0
+    for schedule in defs.get_repository_def().schedule_defs:
+        if schedule.name in SHARED_JOB_FEATURE_LOAD_SCHEDULES:
+            continue
+        job = defs.resolve_job_def(schedule.job_name)
+        with DagsterInstance.local_temp() as instance:
+            with build_schedule_context(instance=instance) as context:
+                idle = schedule.evaluate_tick(context)
+            assert len(idle.run_requests or []) == 1, (schedule.name, idle.skip_message)
+            instance.create_run_for_job(
+                job,
+                status=DagsterRunStatus.STARTED,
+                remote_job_origin=_remote_origin(job.name),
+            )
+            with build_schedule_context(instance=instance) as context:
+                busy = schedule.evaluate_tick(context)
+        assert busy.run_requests == [], schedule.name
+        seen += 1
+    assert seen > 0
+
+
+def test_not_started_and_managed_runs_do_not_block_the_tick() -> None:
+    """공용 ``ACTIVE_STATUSES`` 밖 — launch 전에 남은 NOT_STARTED는 tick을 영원히 막으면 안 된다."""
+    schedule = defs.resolve_schedule_def(
+        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+    )
+    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+
+    with DagsterInstance.local_temp() as instance:
+        for run_status in (DagsterRunStatus.NOT_STARTED, DagsterRunStatus.MANAGED):
+            instance.create_run_for_job(
+                job, status=run_status, remote_job_origin=_remote_origin(job.name)
+            )
+        with build_schedule_context(instance=instance) as context:
+            tick = schedule.evaluate_tick(context)
+
+    assert tick.skip_message is None
+    assert len(tick.run_requests) == 1
+
+
+def test_origin_less_run_with_the_map_project_tag_blocks_the_tick() -> None:
+    """remote origin이 없는 run은 공용 ``kortravelcommon/project=map`` tag로 Map 소유를 판정한다."""
+    schedule = defs.resolve_schedule_def(
+        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+    )
+    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+
+    with DagsterInstance.local_temp() as instance:
+        instance.create_run_for_job(
+            job, status=DagsterRunStatus.STARTED, tags={PROJECT_TAG: MAP_SCHEDULE_PROJECT}
+        )
+        with build_schedule_context(instance=instance) as context:
+            tick = schedule.evaluate_tick(context)
+
+    assert tick.run_requests == []
+
+
+def test_a_never_firing_cron_override_falls_back_to_the_floor() -> None:
+    """범위 검사만 통과한 발화 없는 cron(4월 31일)이 location 로드를 깨지 않는다."""
+    assert queued_stale_after_seconds("0 0 31 4 *") == QUEUED_STALE_FLOOR_SECONDS
+
+
+def test_a_long_queued_run_alone_does_not_block_forever() -> None:
+    """멈춘 QUEUED run 하나만 남으면 cron 최소 간격 세 배(하한 30분) 뒤 한 번 더 띄운다."""
+    schedule = defs.resolve_schedule_def(
+        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+    )
+    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+    # 하루 6회(4시간 간격) → 12시간.
+    assert queued_stale_after_seconds(schedule.cron_schedule) == 3 * 4 * 3600
+    assert queued_stale_after_seconds("*/10 * * * *") == QUEUED_STALE_FLOOR_SECONDS
+
+    with DagsterInstance.local_temp() as instance:
+        instance.create_run_for_job(
+            job, status=DagsterRunStatus.QUEUED, remote_job_origin=_remote_origin(job.name)
+        )
+        with build_schedule_context(instance=instance) as context:
+            fresh = schedule.evaluate_tick(context)
+        later = time.time() + 13 * 3600
+        with (
+            patch("kortravelcommon.dagster.wall_clock", return_value=later),
+            build_schedule_context(instance=instance) as context,
+        ):
+            stale = schedule.evaluate_tick(context)
+
+    assert fresh.run_requests == []
+    assert len(stale.run_requests) == 1
 
 
 def test_coalescing_schedule_requests_run_without_non_terminal_run() -> None:
@@ -588,7 +730,7 @@ def test_every_schedule_firing_faster_than_its_own_recovery_bound_is_protected()
     그래서 요구를 **유도**한다: 발화 간격이 전역 회수 상한보다 짧으면
     (= 다음 run이 뜰 때 이전 run이 아직 회수되지 않을 수 있으면)
 
-      - `coalesce_active_runs` — 미종료 run이 있으면 tick을 생략한다
+      - 합치기(공유 job 예외가 아님) — 미종료 run이 있으면 tick을 생략한다
       - `max_runtime_seconds` — 전역보다 이른 자체 상한
 
     둘을 모두 요구한다. 세 출처(cron 문자열 · 전역 상한 · spec의 두 필드)를 엮으므로
@@ -604,10 +746,11 @@ def test_every_schedule_firing_faster_than_its_own_recovery_bound_is_protected()
         if interval >= global_timeout:
             # 다음 발화 전에 전역 상한이 이미 run을 회수한다.
             continue
-        if not spec.coalesce_active_runs or spec.max_runtime_seconds is None:
+        coalesces = spec.schedule_name not in SHARED_JOB_FEATURE_LOAD_SCHEDULES
+        if not coalesces or spec.max_runtime_seconds is None:
             unprotected.append(
                 f"{spec.job_name}(간격 {interval:.0f}s < 전역 {global_timeout}s, "
-                f"coalesce={spec.coalesce_active_runs}, "
+                f"coalesce={coalesces}, "
                 f"max_runtime={spec.max_runtime_seconds})"
             )
             continue
@@ -658,7 +801,12 @@ def test_datagokr_file_data_schedules_cover_all_curated_datasets() -> None:
             continue
         schedule = defs.resolve_schedule_def(spec.schedule_name)
         assert schedule.tags["kor_travel_map.operation_key"] == spec.job_name
-        tick = schedule.evaluate_tick(build_schedule_context())
+        # 합치기(공용 schedule_factory)가 run storage를 읽으므로 instance가 있어야 한다.
+        with (
+            DagsterInstance.local_temp() as instance,
+            build_schedule_context(instance=instance) as context,
+        ):
+            tick = schedule.evaluate_tick(context)
         assert len(tick.run_requests) == 1
         assert tick.run_requests[0].run_config == {
             "resources": {

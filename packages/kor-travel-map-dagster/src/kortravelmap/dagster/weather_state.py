@@ -120,9 +120,7 @@ from dagster import (
 
 from . import upstream_retry
 from .run_priority import run_priority_tags
-from .schedule_defaults import default_schedule_status
-from .schedule_overrides import cron_for_schedule
-from .schedules import KST_TIMEZONE
+from .schedule_factory import KST_TIMEZONE, map_schedule
 from .upstream_requests import (
     UPSTREAM_REQUESTS_METADATA_KEY,
     counting_upstream_requests,
@@ -1987,12 +1985,10 @@ WEATHER_STATE_JOBS: Final[tuple[JobDefinition, ...]] = tuple(
 )
 
 WEATHER_STATE_SCHEDULES: Final[tuple[ScheduleDefinition, ...]] = tuple(
-    ScheduleDefinition(
+    map_schedule(
         name=spec.schedule_name,
         job=job_definition,
-        cron_schedule=cron_for_schedule(spec.schedule_name, spec.cron_schedule),
-        execution_timezone=KST_TIMEZONE,
-        default_status=default_schedule_status(spec.schedule_name),
+        default_cron=spec.cron_schedule,
         tags={**WEATHER_STATE_JOB_TAGS, MAX_RUNTIME_SECONDS_TAG: str(spec.max_runtime_seconds)},
         description=spec.description,
     )
