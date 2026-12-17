@@ -111,8 +111,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-13 common dev10 — `/v1/ops/capabilities`·`/v1/ops/live/events` admin added 2건.
     # 2026-12-14 Map #1668 — admin 조회 5건·동작 조회 오류 응답 2개 반영.
     # 2026-12-15 관리자 지도 단건 마커 — full-admin만 재고정(pending 유지).
+    # 2026-12-18 Map #1684 — admin `/v1/admin/me`·common py 1.7.0 운영 동작 모델(full-admin만).
     "openapi-diff-v1.json": (
-        "95cba0e3ed728610787e159c62c3443ca1d3763c63a64483c8d0272ecac9d46b"
+        "e0cf17fce3d5b7ce0acd2978e0b39e7ac803980bfdd5541e7c7a1591a220fec1"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -154,7 +155,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-14 Map #1668 — full-admin 지문 갱신(pending 유지).
     # 2026-12-15 관리자 지도 단건 마커 — full-admin만 재고정(pending 유지).
     "consumer-rollout-v1.json": (
-        "9bae5cb20af2d0ae419f0abd5dd2f8b7df0dd546735b6ca525cc2d8acab44c4c"
+        "00125c52b4761f2836f2243752b57275289fe23dcb6dd3c64f7bfef2e426888e"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"
