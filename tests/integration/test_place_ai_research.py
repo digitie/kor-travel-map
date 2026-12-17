@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -207,40 +208,51 @@ async def test_incomplete_refresh_cannot_displace_saved_photos(
     assert [p["source_url"] for p in row["photos"]] == [p.source_url for p in complete.photos]
 
 
-async def test_concurrent_submission_and_skip_locked(
-    migrated_engine: AsyncEngine, api_runtime_engine: AsyncEngine
-) -> None:
+@pytest.fixture
+async def committed_place(migrated_engine: AsyncEngine) -> AsyncIterator[UUID]:
+    # 별도 API 연결에서도 보이도록 커밋한 장소는 migrated_session의 롤백 대상이 아니다.
     async with AsyncSession(migrated_engine) as admin, admin.begin():
         fid = await _place(admin)
+    try:
+        yield fid
+    finally:
+        # 이 시험의 원천만 지운다. 하위 유형·조사·사진은 FK로 함께 정리된다.
+        async with AsyncSession(migrated_engine) as admin, admin.begin():
+            deleted = await admin.scalar(
+                text("DELETE FROM feature.features WHERE feature_id = :id RETURNING feature_id"),
+                {"id": fid},
+            )
+            assert deleted == fid
+
+
+async def test_concurrent_submission_and_skip_locked(
+    committed_place: UUID, api_runtime_engine: AsyncEngine
+) -> None:
+    fid = committed_place
     sessions = async_sessionmaker(api_runtime_engine)
 
     async def submit() -> dict[str, Any] | None:
         async with sessions.begin() as s:
             return await repo.submit(s, fid)
 
-    try:
-        a, b = await asyncio.gather(submit(), submit())
-        assert a
-        assert a == b
-        async with sessions.begin() as first, sessions.begin() as second:
-            await _claim(first)
-            async with asyncio.timeout(3):
-                assert await repo.claim(second, gallery=False, wikipedia=False) is None
-    finally:
-        async with sessions.begin() as s:
-            await repo.remove(s, fid)
+    a, b = await asyncio.gather(submit(), submit())
+    assert a
+    assert a == b
+    async with sessions.begin() as first, sessions.begin() as second:
+        await _claim(first)
+        async with asyncio.timeout(3):
+            assert await repo.claim(second, gallery=False, wikipedia=False) is None
 
 
 async def test_worker_does_not_claim_without_key_and_releases_connection(
-    migrated_engine: AsyncEngine, api_runtime_engine: AsyncEngine
+    committed_place: UUID, api_runtime_engine: AsyncEngine
 ) -> None:
     from pydantic import SecretStr
 
     from kortravelmap.place_research.worker import run_once
     from kortravelmap.settings import KorTravelMapSettings
 
-    async with AsyncSession(migrated_engine) as admin, admin.begin():
-        fid = await _place(admin)
+    fid = committed_place
     sessions = async_sessionmaker(api_runtime_engine)
     cfg = KorTravelMapSettings.model_construct(place_research_api_key=None)
 
@@ -267,28 +279,24 @@ async def test_worker_does_not_claim_without_key_and_releases_connection(
     async def fail(place: dict[str, Any], settings: KorTravelMapSettings) -> ResearchOutput:
         raise ValueError("외부 오류 원문")
 
-    try:
-        async with sessions.begin() as s:
-            ticket = await repo.submit(s, fid)
-        assert not await run_once(sessions, cfg, provider)
-        async with sessions.begin() as s:
-            assert await repo.submit(s, fid) == ticket
-        cfg = cfg.model_copy(update={"place_research_api_key": SecretStr("test-only")})
-        async with asyncio.timeout(5):
-            assert await run_once(sessions, cfg, provider)
-        async with sessions.begin() as s:
-            assert await repo.refresh(s, fid)
-        assert await run_once(sessions, cfg, fail)
-        async with sessions.begin() as s:
-            row = await repo.detail(s, fid)
-            assert row is not None
-            assert row["status"] == "queued"
-            assert row["error_code"] == "RESEARCH_FAILED"
-            assert row["result"] == {"description": "조사 결과"}
-            assert len(row["photos"]) == 1
-    finally:
-        async with sessions.begin() as s:
-            await repo.remove(s, fid)
+    async with sessions.begin() as s:
+        ticket = await repo.submit(s, fid)
+    assert not await run_once(sessions, cfg, provider)
+    async with sessions.begin() as s:
+        assert await repo.submit(s, fid) == ticket
+    cfg = cfg.model_copy(update={"place_research_api_key": SecretStr("test-only")})
+    async with asyncio.timeout(5):
+        assert await run_once(sessions, cfg, provider)
+    async with sessions.begin() as s:
+        assert await repo.refresh(s, fid)
+    assert await run_once(sessions, cfg, fail)
+    async with sessions.begin() as s:
+        row = await repo.detail(s, fid)
+        assert row is not None
+        assert row["status"] == "queued"
+        assert row["error_code"] == "RESEARCH_FAILED"
+        assert row["result"] == {"description": "조사 결과"}
+        assert len(row["photos"]) == 1
 
 
 async def test_source_change_and_expired_last_attempt(migrated_session: AsyncSession) -> None:
