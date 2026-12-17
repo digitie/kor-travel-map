@@ -1,4 +1,8 @@
-"""``/admin`` 인증 감사 기록과 public API key 관리 라우터."""
+"""``/admin`` 인증 감사 기록, public API key 관리, 현재 관리 세션(``/me``) 라우터.
+
+역할 등급(:mod:`kortravelmap.api.admin_roles`): 키 목록·``/me``는 조회자, 키 발급·폐기와 로그인 기록
+열람은 관리자다. 로그인 기록 쓰기는 BFF 인증 경계가 남기므로 조회자 세션도 쓸 수 있다.
+"""
 
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from kortravelmap.infra.public_api_keys import (
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kortravelmap.api.admin_roles import AdminRole, ordered_roles
 from kortravelmap.api.auth import AdminProxyContext, require_admin_frontend
 from kortravelmap.api.db import get_session
 from kortravelmap.api.domain_command_service import (
@@ -100,6 +105,22 @@ class AdminAuthEventListResponse(BaseModel):
 
 
 PublicApiKeyState = Literal["active", "revoked"]
+
+
+class AdminIdentityData(BaseModel):
+    """공용 ``AdminIdentity``가 rail 하단에 보여 줄 현재 actor와 실효 역할(낮은 권한부터)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    actor: str
+    roles: list[AdminRole]
+
+
+class AdminIdentityResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    data: AdminIdentityData
+    meta: Meta
 
 
 class PublicApiKeyRecord(BaseModel):
@@ -308,5 +329,21 @@ async def post_revoke_public_api_key(
     await commit_domain_command_transaction(session)
     return PublicApiKeyResponse(
         data=_key_record(item),
+        meta=make_meta(started_at=started_at),
+    )
+
+
+@router.get("/me", response_model=AdminIdentityResponse)
+async def get_admin_me(
+    context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
+) -> AdminIdentityResponse:
+    """현재 관리 세션의 actor와 역할. 역할 판정은 다른 admin route와 같은 가드를 쓴다."""
+
+    started_at = perf_counter()
+    return AdminIdentityResponse(
+        data=AdminIdentityData(
+            actor=context.actor,
+            roles=ordered_roles(context.roles),
+        ),
         meta=make_meta(started_at=started_at),
     )
