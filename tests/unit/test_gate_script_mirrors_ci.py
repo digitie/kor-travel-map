@@ -54,6 +54,18 @@ _EXEMPT: dict[str, str] = {
         "이상 매치되지 않고 감사가 즉시 실패한다."
     ),
     "echo ": "안내 출력은 게이트가 아니다 — 실패를 만들 수 없으므로 미러링 대상이 아니다.",
+    "python scripts/ci_integration_scope.py ": (
+        "ci.yml의 job 사이 배선이다 — `scope`는 PR 변경 경로로 integration 실행을 건너뛸지 "
+        "정하고, `verdict`는 그 실행 job의 결과(needs.*.result)를 required check로 옮긴다. "
+        "로컬은 언제나 integration 전체를 돌고 job 결과라는 입력이 없어 대응물이 없다. "
+        "판정 규칙은 tests/unit/test_ci_integration_scope.py가 고정한다."
+    ),
+    "python -m coverage ": (
+        "unit 3.13과 integration job의 coverage 원시 데이터를 합산해 pyproject `fail_under`를 "
+        "판정한다(ci.yml integration-gate). 로컬은 두 suite를 따로 돌아 합산 입력이 없다 — "
+        "`mv `와 같은 job 간 전달이고, 임계 값은 "
+        "test_documented_integration_coverage_threshold_matches_pyproject가 고정한다."
+    ),
 }
 
 
