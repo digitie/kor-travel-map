@@ -169,6 +169,27 @@ def test_invalid_header_is_rejected_even_in_development(raw: str) -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("template", "concrete", "expected"),
+    [
+        ("/admin/auth-events", "/v1/admin/auth-events", "/v1/admin/auth-events"),
+        (
+            "/admin/public-api-keys/{public_api_key_id}/revoke",
+            "/v1/admin/public-api-keys/pak_1/revoke",
+            "/v1/admin/public-api-keys/{public_api_key_id}/revoke",
+        ),
+        ("/v1/admin/me", "/v1/admin/me", "/v1/admin/me"),
+        ("/runs/{run_id:path}", "/v1/ops/runs/a/b", "/runs/{run_id:path}"),
+    ],
+)
+def test_route_path_restores_include_prefix(template: str, concrete: str, expected: str) -> None:
+    from kortravelmap.api.auth import _route_path
+
+    request = SimpleNamespace(scope={"route": SimpleNamespace(path=template), "path": concrete})
+    assert _route_path(request) == expected
+
+
+@pytest.mark.unit
 def test_admin_me_returns_actor_and_ordered_roles(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(monkeypatch)
     response = client.get("/v1/admin/me", headers=_bff("operator"))

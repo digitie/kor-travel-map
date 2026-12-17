@@ -264,9 +264,25 @@ def _settings(request: Request) -> ApiSettings:
 
 
 def _route_path(request: Request) -> str | None:
+    """요청에 맞은 route의 전체 경로 template(``/v1/admin/public-api-keys/{id}/revoke`` 형식).
+
+    FastAPI 0.136+의 lazy include는 ``scope["route"].path``에 include prefix(``/v1`` 등)가 빠진
+    상대 template을 둔다. template의 segment 수만큼 실제 경로 뒤를 template으로 바꾸고 앞쪽은 실제
+    경로의 prefix를 그대로 붙인다(prefix에는 path parameter가 없다). ``:path`` 변환자는 segment
+    수를 알 수 없어 template만 돌려준다 — 그런 route는 역할 override를 두지 않는다.
+    """
     scope = getattr(request, "scope", None) or {}
-    path = getattr(scope.get("route"), "path", None)
-    return path if isinstance(path, str) else None
+    template = getattr(scope.get("route"), "path", None)
+    if not isinstance(template, str):
+        return None
+    concrete = scope.get("path")
+    if not isinstance(concrete, str) or ":path}" in template:
+        return template
+    tail = [part for part in template.split("/") if part]
+    parts = [part for part in concrete.split("/") if part]
+    if len(parts) <= len(tail):
+        return template
+    return "/" + "/".join(parts[: len(parts) - len(tail)] + tail)
 
 
 def _authorize_admin_roles(request: Request, settings: ApiSettings) -> frozenset[str]:
