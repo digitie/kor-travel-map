@@ -66,6 +66,10 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
         in dagster_test["run"]
     )
     assert "--cov-fail-under=80" in dagster_test["run"]
+    # 세 suite 모두 파일 단위로 4 vCPU에 나눈다(2026-12-17). api 시험은 시험마다 app을 새로
+    # 조립해 단일 프로세스로 20분을 넘겼다. 파일 단위라 한 파일 안의 순서·module fixture는 같다.
+    for test_run in (main_test, api_test["run"], dagster_test["run"]):
+        assert "-n auto --dist loadfile" in test_run
 
     preserve = unit_steps["Preserve unit coverage data (latest Python only)"]
     assert preserve["if"] == "matrix.python-version == '3.13'"
@@ -75,33 +79,75 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     assert upload["with"]["name"] == "coverage-unit-data"
     assert upload["with"]["path"] == "coverage-unit"
 
+    # 통합 시험 실행 job은 unit을 기다리지 않는다 — 범위 판정(`changes`)만 기다린다.
+    changes = jobs["changes"]
+    assert changes["outputs"] == {"integration": "${{ steps.scope.outputs.integration }}"}
+    assert _steps_by_name(changes)["통합 시험 범위 판정"]["run"] == (
+        "python scripts/ci_integration_scope.py scope"
+    )
     integration = jobs["integration"]
-    assert integration["name"] == "pytest integration (PostGIS, ${{ matrix.lane }})"
-    assert integration["needs"] == "unit"
+    assert integration["name"] == "pytest integration run (PostGIS, ${{ matrix.lane }})"
+    assert integration["needs"] == "changes"
+    assert integration["if"] == "needs.changes.outputs.integration == 'true'"
     # lane은 공용 instance digest다(ADR-118). digest의 정본은 `_postgis_image.py`다 —
     # 워크플로가 그 값과 갈리면 CI가 prod major·collation이 아닌 이미지를 시험한다.
     assert integration["strategy"]["fail-fast"] is False
     assert integration["strategy"]["matrix"] == {"include": _POSTGIS_LANES}
     assert integration["env"] == {POSTGIS_IMAGE_ENV: "${{ matrix.image }}"}
     integration_steps = _steps_by_name(integration)
-    download = integration_steps["Download unit coverage data"]
-    assert download["with"]["name"] == upload["with"]["name"]
-    assert integration_steps["Restore unit coverage data"]["run"] == (
-        "mv coverage-unit .coverage"
-    )
     integration_test = integration_steps[
         "Run integration tests (testcontainers PostGIS via Docker)"
     ]["run"]
     assert "pytest tests/integration -q" in integration_test
     assert "--cov=src/kortravelmap" in integration_test
-    assert "--cov-append" in integration_test
-    assert "--cov-report=xml" in integration_test
-    assert "--cov-fail-under=0" not in integration_test
+    # 임계는 이 run의 몫(integration만)이 아니라 합산에서 판정한다 — pytest-cov가 pyproject
+    # `fail_under`를 integration 몫에 걸지 않게 0으로 끈다.
+    assert "--cov-fail-under=0" in integration_test
+    assert "--cov-append" not in integration_test
     # 멈춘 시험 하나가 6시간 job 취소까지 흔적 없이 runner를 잡지 않게 — 시험 단위 상한(이름과
     # stack을 찍는 thread 방식)과 job 상한을 함께 둔다(2026-11-21).
     assert "--timeout=600 --timeout-method=thread" in integration_test
     assert 0 < int(integration["timeout-minutes"]) <= 120
-    combined_upload = integration_steps["Upload combined coverage XML"]
+    assert integration_steps["Preserve integration coverage data"]["run"] == (
+        "mv .coverage coverage-integration"
+    )
+    integration_upload = integration_steps["Upload integration coverage data"]
+    assert integration_upload["with"]["name"] == (
+        "coverage-integration-data-${{ matrix.lane }}"
+    )
+    assert integration_upload["with"]["path"] == "coverage-integration"
+
+    # required check `pytest integration (PostGIS, pg18)`은 판정 job이 낸다. 실행이 통과했거나
+    # 범위 판정이 건너뛰라고 했을 때만 통과하고, 실행했다면 unit 3.13 + integration coverage를
+    # 합산해 pyproject `fail_under`를 판정한다.
+    gate = jobs["integration-gate"]
+    assert gate["name"] == "pytest integration (PostGIS, ${{ matrix.lane }})"
+    assert gate["needs"] == ["changes", "unit", "integration"]
+    assert gate["if"] == "${{ !cancelled() }}"
+    assert [lane["lane"] for lane in gate["strategy"]["matrix"]["include"]] == [
+        lane["lane"] for lane in _POSTGIS_LANES
+    ]
+    gate_steps = _steps_by_name(gate)
+    assert gate_steps["Integration run verdict"]["run"] == (
+        "python scripts/ci_integration_scope.py verdict "
+        '"${{ needs.integration.result }}" "${{ needs.changes.outputs.integration }}"'
+    )
+    assert "if" not in gate_steps["Integration run verdict"]
+    downloads = {
+        step["with"]["name"]
+        for step in gate["steps"]
+        if str(step.get("uses", "")).startswith("actions/download-artifact")
+    }
+    assert downloads == {upload["with"]["name"], integration_upload["with"]["name"]}
+    combine = gate_steps["Combine unit + integration coverage (fail_under)"]
+    assert combine["if"] == "needs.integration.result == 'success'"
+    assert combine["run"].splitlines() == [
+        "python -m coverage combine coverage-unit coverage-integration",
+        "python -m coverage report --show-missing",
+        "python -m coverage xml",
+    ]
+    assert "fail-under" not in combine["run"]
+    combined_upload = gate_steps["Upload combined coverage XML"]
     assert "!cancelled()" in combined_upload["if"]
     # upload-artifact@v4는 같은 이름의 두 번째 업로드를 거부한다 — leg마다 이름이 다르다.
     assert combined_upload["with"]["name"] == "coverage-xml-${{ matrix.lane }}"
@@ -111,10 +157,11 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     # 측정 harness가 required CI로 돌아온다(scoped write 기준선이 그랬다).
     uploads = [
         step
-        for step in integration["steps"]
+        for job in (integration, gate)
+        for step in job["steps"]
         if str(step.get("uses", "")).startswith("actions/upload-artifact")
     ]
-    assert uploads
+    assert len(uploads) == 2
     assert all(step["with"].get("if-no-files-found") != "error" for step in uploads)
 
     fixture = jobs["fixture-replay"]
@@ -277,3 +324,28 @@ def test_dagster_job_installs_the_remaining_provider_pins(dist: str) -> None:
     assert pin.findall(by_name[_PROVIDER_INSTALL_STEP]["run"]) == pyproject
     dagster_tests = steps.index("Run kor-travel-map-dagster unit tests")
     assert steps.index(_PROVIDER_INSTALL_STEP) < dagster_tests
+
+
+@pytest.mark.unit
+def test_blocking_workflows_cancel_superseded_pr_runs_but_never_main_pushes() -> None:
+    """runner 대기열의 큰 몫은 같은 PR의 대체된 run이었다(2026-12-17).
+
+    PR run은 같은 PR의 새 push가 취소하고, push(main·integration) run은 취소하지 않는다 —
+    머지마다 main 판정이 남아야 한다. group은 workflow마다 다르고 PR 번호(없으면 ref)로 묶는다.
+    """
+
+    groups: set[str] = set()
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        triggers = workflow.get(True) or workflow.get("on") or {}
+        if "pull_request" not in triggers:
+            continue
+        concurrency = workflow.get("concurrency")
+        assert isinstance(concurrency, dict), path.name
+        assert concurrency["cancel-in-progress"] == (
+            "${{ github.event_name == 'pull_request' }}"
+        ), path.name
+        group = concurrency["group"]
+        assert "${{ github.event.pull_request.number || github.ref }}" in group, path.name
+        groups.add(group)
+    assert len(groups) >= 6

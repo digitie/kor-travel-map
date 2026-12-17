@@ -6,6 +6,17 @@ name: ci
 #   자동 부팅한다 — n150 공용 instance digest(`postgis/postgis:18-3.6`, ADR-118·ADR-103).
 # - fixture replay: `tests/fixtures/`가 생기면 항상 별도 job에서 실행한다.
 # - coverage: ADR-032 단계적 상향 schedule, 현재 fail_under=80 (pyproject.toml).
+#
+# 소요 시간(2026-12-17 측정, 성공 런 20개 중앙값 56분): unit job 셋이 각자 api 시험
+# 2,087건을 한 프로세스로 돌려 20~29분을 썼고(시험마다 `create_app` 약 1초), integration은
+# unit이 끝나야 시작해 17분을 더했다. 지금은
+# - unit의 세 pytest를 pytest-xdist(`-n auto --dist loadfile`, runner 4 vCPU)로 돌린다.
+#   파일 단위 분배라 한 파일의 시험 순서·module fixture는 종전과 같다.
+# - integration 실행(`integration`)은 unit을 기다리지 않는다. unit 3.13과 integration의
+#   coverage 원시 데이터를 판정 job(`integration-gate`)이 합산해 fail_under를 판정하고,
+#   이 판정 job이 required check 이름 `pytest integration (PostGIS, pg18)`을 낸다.
+# - 문서·조각·admin frontend만 바꾼 PR은 integration 실행을 건너뛴다(`changes`,
+#   `scripts/ci_integration_scope.py`). 판정 job은 그때도 결과를 낸다.
 
 on:
   push:
@@ -15,10 +26,33 @@ on:
 
 # 동일 PR/branch 안에서 push 연속 시 이전 실행을 취소해 CI 시간 절약.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # PR은 같은 PR의 새 push가 이전 run을 취소한다(runner 대기열의 큰 몫이 대체된 run이었다).
+  # main·integration push는 취소하지 않는다 — 머지마다 main 판정이 남아야 한다.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    # 통합 시험을 건너뛸지 판정한다. push·판정 실패는 언제나 "돈다"다.
+    name: 통합 시험 범위 판정
+    runs-on: ubuntu-latest
+    outputs:
+      integration: ${{ steps.scope.outputs.integration }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PR 머지 커밋의 첫 부모(base tip)와의 diff만 본다.
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: 통합 시험 범위 판정
+        id: scope
+        run: python scripts/ci_integration_scope.py scope
+
   unit:
     name: pytest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -79,7 +113,7 @@ jobs:
 
       - name: Run unit + lint tests
         run: |
-          pytest tests/unit tests/lint -q \
+          pytest tests/unit tests/lint -q -n auto --dist loadfile \
             --cov=src/kortravelmap --cov-report=term-missing --cov-report=xml \
             --cov-fail-under=0
 
@@ -88,7 +122,7 @@ jobs:
         env:
           COVERAGE_FILE: .coverage.api
         run: |
-          pytest packages/kor-travel-map-api/tests/ -q \
+          pytest packages/kor-travel-map-api/tests/ -q -n auto --dist loadfile \
             --cov=packages/kor-travel-map-api/src/kortravelmap/api \
             --cov-report=term --cov-fail-under=70
 
@@ -116,7 +150,7 @@ jobs:
         env:
           COVERAGE_FILE: .coverage.dagster
         run: |
-          pytest packages/kor-travel-map-dagster/tests/ -q \
+          pytest packages/kor-travel-map-dagster/tests/ -q -n auto --dist loadfile \
             --cov=packages/kor-travel-map-dagster/src/kortravelmap/dagster \
             --cov-report=term --cov-fail-under=80
 
@@ -140,10 +174,14 @@ jobs:
     # instance superuser bootstrap을 CI가 미리 본다. 다음 major 이행 때는 matrix에
     # 이행 lane을 잠시 더한다. digest의 정본은 `tests/integration/_postgis_image.py`이고
     # `tests/unit/test_ci_workflows.py`가 여기 값과 대조한다.
-    name: pytest integration (PostGIS, ${{ matrix.lane }})
-    needs: unit
+    #
+    # 이 job은 시험만 돌린다 — unit을 기다리지 않는다. required check 이름과 coverage 합산
+    # 판정은 아래 `integration-gate`가 낸다.
+    name: pytest integration run (PostGIS, ${{ matrix.lane }})
+    needs: changes
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
-    # 정상 런은 35분 안팎이다. 시험 하나가 멈춰도 GitHub 기본 상한(6시간)까지 runner를 잡지
+    # 정상 런은 20분 안팎이다. 시험 하나가 멈춰도 GitHub 기본 상한(6시간)까지 runner를 잡지
     # 않게 job 상한을 둔다 — 시험 단위 상한(아래 --timeout)이 먼저 걸리는 것이 정상 경로다.
     timeout-minutes: 90
     strategy:
@@ -181,14 +219,6 @@ jobs:
         run: |
           pip install -c docker/constraints-dagster.txt -e packages/kor-travel-map-dagster
 
-      - name: Download unit coverage data
-        uses: actions/download-artifact@v4
-        with:
-          name: coverage-unit-data
-
-      - name: Restore unit coverage data
-        run: mv coverage-unit .coverage
-
       - name: Run integration tests (testcontainers PostGIS via Docker)
         # Docker는 ubuntu-latest runner에서 자동 제공.
         # 통합 테스트는 conftest의 pg_container fixture가 PostGIS 컨테이너 자동 부팅.
@@ -203,14 +233,90 @@ jobs:
         # 시험 하나 상한 10분(pytest-timeout, thread 방식). 2026-11-19~20 한 시험이 강제 계획을
         # 실행하다 6시간 멈춰 job이 취소될 때까지 흔적을 남기지 않았다 — thread 방식은 상한에
         # 걸린 시험 이름과 모든 thread의 stack을 찍고 끝낸다.
+        #
+        # 이 run의 coverage는 integration 몫만이라 여기서는 임계를 판정하지 않는다(=0) —
+        # pyproject `fail_under`는 unit 3.13 몫과 합산한 뒤 `integration-gate`가 판정한다.
         run: |
           pytest tests/integration -q \
             --timeout=600 --timeout-method=thread \
-            --cov=src/kortravelmap --cov-append \
-            --cov-report=term-missing --cov-report=xml
+            --cov=src/kortravelmap --cov-report=term \
+            --cov-fail-under=0
+
+      - name: Preserve integration coverage data
+        run: mv .coverage coverage-integration
+
+      - name: Upload integration coverage data
+        uses: actions/upload-artifact@v4
+        with:
+          # leg마다 이름이 달라야 한다 — upload-artifact@v4는 같은 이름의 두 번째
+          # 업로드를 거부한다.
+          name: coverage-integration-data-${{ matrix.lane }}
+          path: coverage-integration
+          if-no-files-found: ignore
+          retention-days: 7
+
+  integration-gate:
+    # required check `pytest integration (PostGIS, pg18)`의 정본. 통합 실행이 통과했거나
+    # (`changes`가 건너뛰라고 했을 때만) 건너뛰었는지 보고, 실행했다면 unit 3.13과 통합의
+    # coverage 원시 데이터를 합산해 pyproject `fail_under`(ADR-032)를 판정한다. 종전에는
+    # integration이 unit을 `needs`로 기다려 이 합산을 pytest `--cov-append`로 했다.
+    name: pytest integration (PostGIS, ${{ matrix.lane }})
+    needs: [changes, unit, integration]
+    # unit·integration이 실패하거나 건너뛰어도 판정은 낸다(취소된 run은 제외).
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: pg18
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            docker/constraints-dagster.txt
+            packages/kor-travel-map-api/pyproject.toml
+            packages/kor-travel-map-dagster/pyproject.toml
+
+      - name: Integration run verdict
+        run: python scripts/ci_integration_scope.py verdict "${{ needs.integration.result }}" "${{ needs.changes.outputs.integration }}"
+
+      - name: Install package + dev extras (coverage)
+        if: needs.integration.result == 'success'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -c docker/constraints-dagster.txt -e ".[dev]"
+
+      - name: Download unit coverage data
+        if: needs.integration.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-unit-data
+
+      - name: Download integration coverage data
+        if: needs.integration.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-integration-data-${{ matrix.lane }}
+
+      - name: Combine unit + integration coverage (fail_under)
+        # 두 job은 같은 checkout 경로에서 돌아 원시 데이터의 파일 경로가 같다.
+        # `coverage report`가 pyproject `fail_under`를 판정한다(미달 시 exit 2).
+        if: needs.integration.result == 'success'
+        run: |
+          python -m coverage combine coverage-unit coverage-integration
+          python -m coverage report --show-missing
+          python -m coverage xml
 
       - name: Upload combined coverage XML
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.integration.result == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           # leg마다 이름이 달라야 한다 — upload-artifact@v4는 같은 이름의 두 번째
