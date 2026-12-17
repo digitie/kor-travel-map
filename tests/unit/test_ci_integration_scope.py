@@ -34,7 +34,7 @@ def test_paths_the_integration_suite_never_reads_skip_it(paths: list[str]) -> No
         # 통합 시험(test_evidence_restore.py)이 직접 읽는 유일한 문서.
         ["docs/backup-restore.md"],
         ["docs/tasks.md", "src/kortravelmap/core/ids.py"],
-        ["alembic/versions/0001_x.py"],
+        ["alembic/env.py"],
         ["tests/integration/test_x.py"],
         ["packages/kor-travel-map-api/openapi.json"],
         ["packages/kor-travel-map-user-client/src/index.ts"],
