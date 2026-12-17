@@ -879,13 +879,23 @@ def _dagster_request(req: OpsActionRequest) -> OpsActionRequest:
     return req.model_copy(update={"target": target})
 
 
+#: Map이 자체 처리기로 실행하는 Dagster 동작. common py 1.7.0은 ``job.launch``(대상 job)와
+#: ``schedule.reset``을 ``DAGSTER_TARGETS``에 더했지만, Map은 스케줄 행의 ``job.launch``(대상
+#: schedule → 감사 schedule 서비스)와 ``schedule.reset``을 자기 처리기로 유지한다. 그래서 이 둘은
+#: common 검사(대상 종류가 하나로 고정됨)를 거치지 않는다.
+_MAP_OWNED_DAGSTER_ACTIONS: Final[frozenset[str]] = frozenset({"job.launch", "schedule.reset"})
+
+
 def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
     """target·매개변수 판정(저장 전). 거절 코드 또는 ``None``."""
     if req.target.kind not in spec.target_kinds:
         return "TARGET_KIND_INVALID"
     if not req.target.id or len(req.target.id) > 200:
         return "TARGET_INVALID"
-    if spec.action in dagster_actions.DAGSTER_TARGETS:
+    if (
+        spec.action in dagster_actions.DAGSTER_TARGETS
+        and spec.action not in _MAP_OWNED_DAGSTER_ACTIONS
+    ):
         try:
             error = dagster_actions.validate_dagster_action(_dagster_request(req))
         except ValueError:
