@@ -22,6 +22,7 @@ QUEUED인 run만 남았으면 공용 ``queued_stale_after_seconds`` 규칙대로
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from itertools import islice, pairwise
 from typing import Any, Final
@@ -44,6 +45,8 @@ __all__ = [
     "queued_stale_after_seconds",
 ]
 
+_LOGGER = logging.getLogger(__name__)
+
 KST_TIMEZONE: Final[str] = "Asia/Seoul"
 """Map schedule 실행 시간대."""
 
@@ -63,18 +66,29 @@ _CRON_PROBE_FIRES: Final[int] = 64
 
 
 def queued_stale_after_seconds(cron_schedule: str) -> float:
-    """cron 최소 발화 간격의 ``QUEUED_STALE_PERIODS``배, 하한 ``QUEUED_STALE_FLOOR_SECONDS``."""
-    fires = list(
-        islice(
-            cron_string_iterator(
-                start_timestamp=_CRON_PROBE_START,
-                cron_string=cron_schedule,
-                execution_timezone=KST_TIMEZONE,
-            ),
-            _CRON_PROBE_FIRES,
+    """cron 최소 발화 간격의 ``QUEUED_STALE_PERIODS``배, 하한 ``QUEUED_STALE_FLOOR_SECONDS``.
+
+    측정은 code location 로드 시점이다. 운영 UI가 저장한 override가 범위 검사만 통과하고 실제로는
+    발화하지 않는 cron(예: ``0 0 31 4 *``)이면 측정이 실패한다 — 그 schedule 하나 때문에 location
+    전체가 로드되지 않게 하한으로 물러난다(Dagster는 그런 cron도 정의로 받고 발화하지 않을 뿐이다).
+    """
+    try:
+        fires = list(
+            islice(
+                cron_string_iterator(
+                    start_timestamp=_CRON_PROBE_START,
+                    cron_string=cron_schedule,
+                    execution_timezone=KST_TIMEZONE,
+                ),
+                _CRON_PROBE_FIRES,
+            )
         )
-    )
-    shortest = min((later - earlier).total_seconds() for earlier, later in pairwise(fires))
+        shortest = min((later - earlier).total_seconds() for earlier, later in pairwise(fires))
+    except Exception:  # noqa: BLE001 — 측정 실패가 location 로드를 막지 않게(위 docstring)
+        _LOGGER.warning(
+            "cron 간격을 잴 수 없어 멈춘 QUEUED 상한을 하한으로 둡니다: %r", cron_schedule
+        )
+        return QUEUED_STALE_FLOOR_SECONDS
     return max(QUEUED_STALE_PERIODS * shortest, QUEUED_STALE_FLOOR_SECONDS)
 
 

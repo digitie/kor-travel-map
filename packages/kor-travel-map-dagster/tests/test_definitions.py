@@ -513,6 +513,11 @@ def test_origin_less_run_with_the_map_project_tag_blocks_the_tick() -> None:
     assert tick.run_requests == []
 
 
+def test_a_never_firing_cron_override_falls_back_to_the_floor() -> None:
+    """범위 검사만 통과한 발화 없는 cron(4월 31일)이 location 로드를 깨지 않는다."""
+    assert queued_stale_after_seconds("0 0 31 4 *") == QUEUED_STALE_FLOOR_SECONDS
+
+
 def test_a_long_queued_run_alone_does_not_block_forever() -> None:
     """멈춘 QUEUED run 하나만 남으면 cron 최소 간격 세 배(하한 30분) 뒤 한 번 더 띄운다."""
     schedule = defs.resolve_schedule_def(
