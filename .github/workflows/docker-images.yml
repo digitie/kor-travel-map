@@ -25,8 +25,10 @@ on:
     branches: [main, integration/t-vn]
 
 concurrency:
-  group: docker-images-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # PR은 같은 PR의 새 push가 이전 run을 취소한다(runner 대기열의 큰 몫이 대체된 run이었다).
+  # main·integration push는 취소하지 않는다 — 머지마다 main 판정이 남아야 한다.
+  group: docker-images-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

@@ -324,3 +324,28 @@ def test_dagster_job_installs_the_remaining_provider_pins(dist: str) -> None:
     assert pin.findall(by_name[_PROVIDER_INSTALL_STEP]["run"]) == pyproject
     dagster_tests = steps.index("Run kor-travel-map-dagster unit tests")
     assert steps.index(_PROVIDER_INSTALL_STEP) < dagster_tests
+
+
+@pytest.mark.unit
+def test_blocking_workflows_cancel_superseded_pr_runs_but_never_main_pushes() -> None:
+    """runner 대기열의 큰 몫은 같은 PR의 대체된 run이었다(2026-12-17).
+
+    PR run은 같은 PR의 새 push가 취소하고, push(main·integration) run은 취소하지 않는다 —
+    머지마다 main 판정이 남아야 한다. group은 workflow마다 다르고 PR 번호(없으면 ref)로 묶는다.
+    """
+
+    groups: set[str] = set()
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        triggers = workflow.get(True) or workflow.get("on") or {}
+        if "pull_request" not in triggers:
+            continue
+        concurrency = workflow.get("concurrency")
+        assert isinstance(concurrency, dict), path.name
+        assert concurrency["cancel-in-progress"] == (
+            "${{ github.event_name == 'pull_request' }}"
+        ), path.name
+        group = concurrency["group"]
+        assert "${{ github.event.pull_request.number || github.ref }}" in group, path.name
+        groups.add(group)
+    assert len(groups) >= 6
