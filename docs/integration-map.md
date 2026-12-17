@@ -123,6 +123,10 @@
   secret은 `PUT|GET /v1/ops/contract-fixtures/c6c-cancel-probe/{transaction_id}`와
   `POST .../{transaction_id}/finalize` + `ops:fixture`에만 결박하고, actor는 코드 상수
   `service:docker-manager`다. fixture token은 read/cancel token이나 PinVi 권한을 넓히지 않는다.
+- 관리자 BFF 요청에는 세션 기준 역할 `X-Kor-Travel-Map-Roles`(`viewer`·`operator`·`admin`, BFF 환경
+  `KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES`)가 붙는다. production API는 이 헤더가 없거나 틀리면 `403`이다.
+  서비스 token principal은 역할이 없고 위 결박만 따른다. 등급 표는
+  `docs/architecture/admin-login-proxy-public-api-keys.md` 2026-12-17 개정.
 - 이 principal은 canonical datasets/pipeline router에만 적용한다. 기존 trusted frontend BFF는
   그대로 통과하고 `/v1/admin/*`, legacy unguarded ops, frontend BFF 인증 권한은 얻지 않는다.
 - map API는 `KOR_TRAVEL_MAP_API_OPS_READ_TOKEN`,
