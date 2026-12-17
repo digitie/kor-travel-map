@@ -62,7 +62,7 @@ class _FakeSession:
         return None
 
 
-def _client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def _client(monkeypatch: pytest.MonkeyPatch, **overrides: Any) -> TestClient:
     from kortravelmap.api.routers import admin_auth
 
     now = datetime(2026, 12, 17, tzinfo=UTC)
@@ -83,7 +83,7 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(admin_auth, "create_public_api_key", _create_key)
     monkeypatch.setattr(admin_auth, "list_admin_auth_events", _list_events)
 
-    app = create_app(_settings())
+    app = create_app(_settings(**overrides))
 
     async def _session() -> AsyncIterator[_FakeSession]:
         yield _FakeSession()
@@ -190,6 +190,41 @@ def test_route_path_restores_include_prefix(template: str, concrete: str, expect
 
 
 @pytest.mark.unit
+def test_route_path_ignores_reverse_proxy_root_path() -> None:
+    from kortravelmap.api.auth import _route_path
+
+    request = SimpleNamespace(
+        scope={
+            "route": SimpleNamespace(path="/admin/public-api-keys"),
+            "path": "/api/v1/admin/public-api-keys",
+            "root_path": "/api",
+        }
+    )
+    assert _route_path(request) == "/v1/admin/public-api-keys"
+
+
+@pytest.mark.unit
+def test_identity_only_proxy_resolution_never_raises_on_roles() -> None:
+    # request-id 신뢰 판정(가장 바깥 middleware)·public key 우회는 역할과 무관하다 — 틀린 역할
+    # 헤더가 거기서 HTTPException(→ 500)이 되면 안 된다.
+    from kortravelmap.api.auth import resolve_admin_proxy_context
+
+    settings = _settings()
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(settings=settings)),
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={**_bff("nonsense")},
+        method="POST",
+        scope={"path": "/v1/admin/public-api-keys"},
+    )
+    context = resolve_admin_proxy_context(request, settings)
+    assert context is not None
+    assert context.roles == frozenset()
+    with pytest.raises(HTTPException):
+        resolve_admin_proxy_context(request, settings, authorize_roles=True)
+
+
+@pytest.mark.unit
 def test_admin_me_returns_actor_and_ordered_roles(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(monkeypatch)
     response = client.get("/v1/admin/me", headers=_bff("operator"))
@@ -237,6 +272,29 @@ def test_destructive_guard_requires_admin_role() -> None:
         require_admin_destructive_enabled(request(frozenset({"viewer", "operator"})))
     assert exc.value.status_code == 403
     require_admin_destructive_enabled(request(ALL_ROLES))
+    # 역할을 판정하지 않은 요청: 개발은 기존 kill-switch만, production은 거부(fail-closed).
+    require_admin_destructive_enabled(request(None))
+    production = ApiSettings.model_construct(profile="production", admin_destructive_enabled=True)
+    unjudged = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(settings=production)), state=SimpleNamespace()
+    )
+    with pytest.raises(HTTPException) as exc:
+        require_admin_destructive_enabled(unjudged)
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.unit
+def test_operator_gets_403_on_real_destructive_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    # include 의존성(require_admin_frontend)이 route 의존성(파괴적 guard)보다 먼저 역할을 둔다.
+    client = _client(monkeypatch, admin_destructive_enabled=True)
+    for roles in ("viewer", "operator"):
+        response = client.post(
+            "/v1/admin/files/1/purge",
+            json={},
+            headers={**_bff(roles), "Idempotency-Key": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+        )
+        assert response.status_code == 403
+        assert response.json()["code"] == "ADMIN_ROLE_FORBIDDEN"
 
 
 @pytest.mark.unit

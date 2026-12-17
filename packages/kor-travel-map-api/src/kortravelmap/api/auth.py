@@ -278,6 +278,10 @@ def _route_path(request: Request) -> str | None:
     concrete = scope.get("path")
     if not isinstance(concrete, str) or ":path}" in template:
         return template
+    # Starlette는 ``root_path``(reverse proxy prefix)를 ``scope["path"]`` 앞에 둔다 — 앱 경로가 아니다.
+    root_path = scope.get("root_path")
+    if isinstance(root_path, str) and root_path and concrete.startswith(root_path):
+        concrete = concrete[len(root_path):]
     tail = [part for part in template.split("/") if part]
     parts = [part for part in concrete.split("/") if part]
     if len(parts) <= len(tail):
@@ -318,8 +322,15 @@ def resolve_admin_proxy_context(
     request: Request,
     settings: ApiSettings,
     proxy_secret: str | None = None,
+    *,
+    authorize_roles: bool = False,
 ) -> AdminProxyContext | None:
     """신뢰할 수 있는 admin frontend proxy 요청이면 actor를 반환한다.
+
+    ``authorize_roles=True``(ops route 인증)면 세션 역할을 읽어 route 등급과 대조하고, 거부는
+    ``HTTPException(403)``이다. 기본값(``False``)은 BFF 신원만 본다 — request-id 신뢰 판정(가장
+    바깥 middleware, route가 아직 없다)·public key 우회·service principal 판별처럼 역할과 무관한
+    호출부가 쓰며, 그때 ``roles``는 빈 집합이다.
 
     ``admin_proxy_secret``이 설정되지 않은 개발/테스트 환경에서는 기존 localhost
     직접 호출을 유지한다. 운영/로컬 실사용은 gitignored ``.env``에 secret을 넣어
@@ -331,16 +342,17 @@ def resolve_admin_proxy_context(
     if settings.admin_proxy_secret is None:
         if settings.is_production:
             return None
-        return AdminProxyContext(
-            actor="local-dev", roles=_authorize_admin_roles(request, settings)
-        )
-    if not _peer_is_trusted(request, settings):
-        return None
-    if not _admin_proxy_secret_matches(request, settings, proxy_secret):
-        return None
-    actor = (request.headers.get(ADMIN_ACTOR_HEADER) or "").strip()
-    if not actor:
-        return None
+        actor = "local-dev"
+    else:
+        if not _peer_is_trusted(request, settings):
+            return None
+        if not _admin_proxy_secret_matches(request, settings, proxy_secret):
+            return None
+        actor = (request.headers.get(ADMIN_ACTOR_HEADER) or "").strip()
+        if not actor:
+            return None
+    if not authorize_roles:
+        return AdminProxyContext(actor=actor, roles=frozenset())
     # BFF 인증을 통과한 뒤의 역할 거부는 403이다(서비스 token 경로로 넘기지 않는다).
     return AdminProxyContext(actor=actor, roles=_authorize_admin_roles(request, settings))
 
@@ -529,6 +541,7 @@ def require_ops_operator(
             request,
             settings,
             admin_proxy_secret,
+            authorize_roles=True,
         )
         if frontend is not None:
             _note_actor(request, frontend.actor)
@@ -1202,10 +1215,16 @@ def require_admin_destructive_enabled(request: Request) -> None:
     파괴적 작업은 관리자 역할 전용이다. 역할은 router 의존성(``require_admin_frontend``)이 먼저
     ``request.state.admin_roles``에 둔다.
     """
+    settings = _settings(request)
     roles = getattr(getattr(request, "state", None), "admin_roles", None)
     if roles is not None:
         require_route_role(roles, ADMIN)
-    settings = _settings(request)
+    elif settings.is_production:
+        # 역할을 판정하지 않은 경로(BFF 의존성 누락 등)에서 파괴적 작업을 열지 않는다.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="관리자 역할을 확인할 수 없어 파괴적 작업을 거부합니다.",
+        )
     if not settings.admin_destructive_enabled:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
