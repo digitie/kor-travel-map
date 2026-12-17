@@ -424,10 +424,10 @@ async def test_store_patch_after_head_changes_nothing(migrated_engine: AsyncEngi
     """common "배포 전 ``store_patch_sql``"이 head(+ACL 조정) 뒤에 아무것도 바꾸지 않는다.
 
     475 사이드카(dev10 ``store_upgrade_sql``)에 480이 py 1.7.0 ``store_patch_sql``(운영자 확정
-    열·CHECK·대상별 색인·새 감사 함수·열 권한)을 얹었으므로 patch가 맞추는 모양을 이미 갖는다. ``migrated_engine``은 api-entrypoint와
-    같이 ACL 조정까지 마친 DB다 — 조정기가 runtime 열 권한을 dev10 목록대로 다시 주지
-    않으면 patch가 그 열 권한을 되살려 여기서 지문이 달라진다. patch는 migration과 같은
-    역할(schema owner)로 두 번 돌린다(멱등).
+    열·CHECK·대상별 색인·새 감사 함수·열 권한)을 얹었으므로 patch가 맞추는 모양을 이미 갖는다.
+    ``migrated_engine``은 api-entrypoint와 같이 ACL 조정까지 마친 DB다 — 조정기가 runtime 열
+    권한을 최신 목록대로 다시 주지 않으면 patch가 그 열 권한을 되살려 여기서 지문이 달라진다.
+    patch는 migration과 같은 역할(schema owner)로 두 번 돌린다(멱등).
     """
     patch = store_patch_sql(_ledger_config())
     async with migrated_engine.connect() as conn:

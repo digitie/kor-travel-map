@@ -278,7 +278,8 @@ def _route_path(request: Request) -> str | None:
     concrete = scope.get("path")
     if not isinstance(concrete, str) or ":path}" in template:
         return template
-    # Starlette는 ``root_path``(reverse proxy prefix)를 ``scope["path"]`` 앞에 둔다 — 앱 경로가 아니다.
+    # Starlette는 ``root_path``(reverse proxy prefix)를 ``scope["path"]`` 앞에 둔다.
+    # 그 prefix는 앱 경로가 아니다.
     root_path = scope.get("root_path")
     if isinstance(root_path, str) and root_path and concrete.startswith(root_path):
         concrete = concrete[len(root_path):]

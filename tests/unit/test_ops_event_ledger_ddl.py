@@ -102,7 +102,9 @@ def test_475_plus_480_reach_the_pinned_common_store_shape() -> None:
 
 
 def test_acl_reconciler_regrants_every_frozen_runtime_ops_action_column() -> None:
-    """ACL 조정기는 runtime 표 권한을 전부 거둔 뒤 다시 준다 — 열 목록이 최신 열 권한(480 패치)과 같아야 한다.
+    """ACL 조정기는 runtime 표 권한을 전부 거둔 뒤 다시 준다.
+
+    열 목록이 최신 열 권한(480 패치)과 같아야 한다.
 
     빠지면 api-entrypoint 조정 뒤 runtime이 그 열을 못 고친다(dev10 ``resolve_unknown``의
     ``resolved_*``).
