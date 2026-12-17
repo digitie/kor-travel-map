@@ -247,19 +247,89 @@ test("모바일 메뉴 이동은 미완성 영업시간도 보호하고 폐기 �
   expect(actions).toEqual([]);
 });
 
-test("관리자 화면 내 뒤로 가기를 취소하면 입력이 남고 폐기하면 이전 화면으로 돌아간다", async ({
-  page,
-}) => {
-  const { confirm, actions } = await mockResearch(page);
+async function openResearchFromIssues(page: Page) {
+  // 첫 확인창이 떠 있는 동안 두 번 뒤로 가도 같은 문서 안에서 이동할 수 있게 한다.
   await page.goto("/");
+  await page.getByRole("link", { name: "이슈", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/issues$/);
   await page.getByRole("link", { name: "AI 장소 조사", exact: true }).click();
   const description = page.getByLabel("장소 설명");
   await description.fill("뒤로 가기 전 초안");
-  await page.evaluate(() => history.back());
-  await confirm("취소");
+  return description;
+}
+
+async function cancelTwoBrowserBacks(page: Page, message: string) {
+  // 두 호출 사이에 DOM을 조회하거나 입력하면 Chromium의 방문 기록 취소 권한이
+  // 다시 생겨 실제 두 번째 뒤로 가기(cancelable=false)를 시험하지 못한다.
+  const traversals = await page.evaluateHandle(() => {
+    const flags: boolean[] = [];
+    const browser = window as Window & { navigation?: EventTarget };
+    browser.navigation?.addEventListener("navigate", (event) => {
+      if ("navigationType" in event && event.navigationType === "traverse" &&
+          "userInitiated" in event && event.userInitiated) {
+        flags.push(event.cancelable);
+      }
+    });
+    return flags;
+  });
+  const firstPrompt = page.waitForEvent("dialog");
+  const firstBack = page.goBack({ waitUntil: "commit" });
+  const first = await firstPrompt;
+  const secondPrompt = page.waitForEvent("dialog");
+  const secondBack = page.goBack({ waitUntil: "commit" });
+  await first.dismiss();
+  const second = await secondPrompt;
+  await second.dismiss();
+  await Promise.all([firstBack, secondBack]);
+  for (const dialog of [first, second]) {
+    expect(dialog.type()).toBe("confirm");
+    expect(dialog.message()).toContain(message);
+  }
+  expect(await traversals.jsonValue()).toEqual([true, false]);
+  await expect(page).toHaveURL(/\/admin\/ai-research$/);
+}
+
+test("연속 뒤로 가기를 취소해도 초안이 남고 승인하면 한 번에 이전 화면으로 이동한다", async ({
+  page,
+}) => {
+  const { actions } = await mockResearch(page);
+  const description = await openResearchFromIssues(page);
+  const length = await page.evaluate(() => history.length);
+  await cancelTwoBrowserBacks(page, "저장하지 않은");
   await expect(description).toHaveValue("뒤로 가기 전 초안");
-  await page.evaluate(() => history.back());
-  await confirm("수정 내용 버리기");
-  await expect(page).toHaveURL(/\/$/);
+  expect(await page.evaluate(() => history.length)).toBe(length);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/issues$/);
   expect(actions).toEqual([]);
+});
+
+test("저장 응답 대기 중 연속 뒤로 가기를 취소해도 저장 요청은 한 번만 완료된다", async ({
+  page,
+}) => {
+  const { actions, button, detail } = await mockResearch(page);
+  const description = await openResearchFromIssues(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**" + detail, async (route) => {
+    if (route.request().method() === "PATCH") await pending;
+    await route.fallback();
+  });
+  try {
+    const request = page.waitForRequest((req) => req.method() === "PATCH");
+    await button("수정 저장").click();
+    await request;
+    await expect(description).toBeDisabled();
+    await cancelTwoBrowserBacks(page, "처리하고 있습니다");
+    await expect(description).toHaveValue("뒤로 가기 전 초안");
+    await expect(description).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page.getByText("변경 사항을 반영했습니다.")).toBeVisible();
+  await expect(description).toBeEnabled();
+  await expect(description).toHaveValue("뒤로 가기 전 초안");
+  expect(actions).toEqual(["PATCH " + detail]);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/issues$/);
 });

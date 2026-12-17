@@ -128,7 +128,7 @@ function useResearch() {
     change.reset();
     return true;
   }
-  useAdminLeaveGuard(editing !== null || change.isPending, discard);
+  useAdminLeaveGuard(editing !== null, change.isPending, discard);
   const page = list.data?.data;
   const current =
     editing ??

@@ -113,15 +113,47 @@ async def test_retry_lease_and_partial_photo_preservation(migrated_session: Asyn
     assert rows[0]["photos"][0]["caption"] == "촬영자와 이용 조건"
     photo_id = UUID(rows[0]["photos"][0]["photo_id"])
     assert await repo.photo(s, fid, photo_id) == (b"\xff\xd8\xffabc", "image/jpeg")
+    # 이전 성공 사진만 지워도 마지막 재조사 실패와 기존 결과가 그대로 보여야 한다.
+    assert await repo.remove_photo(s, fid, photo_id)
+    assert await repo.photo(s, fid, photo_id) is None
+    after = await repo.detail(s, fid)
+    assert after
+    assert after["revision"] > rows[0]["revision"]
+    assert after["status"] == "failed"
+    assert after["error_code"] == "RESEARCH_FAILED"
+    assert after["completed_at"] == rows[0]["completed_at"]
+    assert after["result"] == rows[0]["result"]
+    assert after["photos"] == rows[0]["photos"][1:]
+    assert not await repo.remove_photo(s, fid, photo_id)
+    assert await repo.detail(s, fid) == after
     assert await repo.refresh(s, fid)
     token = await _claim(s)
-    assert await repo.remove_photo(s, fid, photo_id)
-    assert not await repo.finish(s, fid, token, _output("one"))
+    assert not await repo.finish(s, fid, stale, _output("one"))
+    assert await repo.finish(s, fid, token, _output())
     assert await repo.photo(s, fid, photo_id) is None
     await repo.remove(s, fid)
     assert not await s.scalar(
         text("SELECT count(*) FROM feature.place_ai_photos WHERE feature_id=:id"), {"id": fid}
     )
+
+
+async def test_photo_delete_preserves_active_claim(migrated_session: AsyncSession) -> None:
+    s = migrated_session
+    fid = await _place(s)
+    await repo.submit(s, fid)
+    assert await repo.finish(s, fid, await _claim(s), _output("one"))
+    assert await repo.refresh(s, fid)
+    queued = await repo.detail(s, fid)
+    assert queued
+    photo_id = UUID(queued["photos"][0]["photo_id"])
+    assert not await repo.remove_photo(s, fid, photo_id)
+    assert await repo.detail(s, fid) == queued
+    owner = await _claim(s)
+    running = await repo.detail(s, fid)
+    assert not await repo.remove_photo(s, fid, photo_id)
+    assert await repo.detail(s, fid) == running
+    assert await repo.finish(s, fid, owner, _output())
+    assert await repo.photo(s, fid, photo_id) is not None
 
 
 async def test_incomplete_refresh_cannot_displace_saved_photos(

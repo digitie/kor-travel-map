@@ -108,17 +108,19 @@ async def photo(session: AsyncSession, fid: UUID, photo_id: UUID) -> tuple[bytes
 
 
 async def remove_photo(session: AsyncSession, fid: UUID, photo_id: UUID) -> bool:
+    # 재조사와 같은 행을 잠근다. 사진 삭제는 마지막 조사 결과나 작업 소유권을 바꾸지 않는다.
     deleted = await session.scalar(
         text("""DELETE FROM feature.place_ai_photos
-        WHERE feature_id=:fid AND photo_id=:photo_id RETURNING photo_id"""),
+        WHERE feature_id=:fid AND photo_id=:photo_id AND EXISTS (
+            SELECT 1 FROM feature.place_ai_research
+            WHERE feature_id=:fid AND status IN ('completed','failed') FOR UPDATE
+        ) RETURNING photo_id"""),
         {"fid": fid, "photo_id": photo_id},
     )
     if deleted is None:
         return False
-    # 관리자가 지운 사진을 실행 중인 작업이 되살리지 못하도록 임대를 회수한다.
     await session.execute(
-        text(f"""UPDATE feature.place_ai_research SET {_BUMP},
-        status='completed', claim_id=NULL, error_code=NULL WHERE feature_id=:fid"""),
+        text(f"UPDATE feature.place_ai_research SET {_BUMP} WHERE feature_id=:fid"),
         {"fid": fid},
     )
     return True
