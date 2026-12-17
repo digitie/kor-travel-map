@@ -1,10 +1,21 @@
-import type { NextRequest } from "next/server";
-import { randomUUID } from "node:crypto";
+/**
+ * 관리 UI 로그인·로그아웃 감사 기록 — 공용 `@kor-travel/ui/admin-auth-audit` 위의 Map 설정 층.
+ *
+ * 기록은 예외를 던지지 않고 대기 상한(3초) 뒤에는 반환한다 — 로그인 가용성은 감사 저장에 의존하지
+ * 않는다. Map이 정하는 값만 둔다: 내부 API 주소·경로(`/v1/admin/auth-events`), 행위자·proxy 비밀
+ * 헤더, 신뢰 프록시 설정, 실패 경고 문구(사용자명·헤더·비밀은 싣지 않는다).
+ */
+import {
+  auditContextFromRequest,
+  createAuthAuditRecorder,
+  createHttpAuthAuditSink,
+  type AuthAuditEvent,
+} from "@kor-travel/ui/admin-auth-audit";
+import type { HeaderReader } from "@kor-travel/ui/admin-request";
 
-const INTERNAL_BASE =
-  process.env.KOR_TRAVEL_MAP_API_INTERNAL_URL ?? "http://127.0.0.1:12701";
+import { trustedProxyHopsFromEnv } from "./auth";
+
 const ADMIN_PROXY_SECRET_ENV = "KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET";
-const TRUST_PROXY_HEADERS_ENV = "KOR_TRAVEL_MAP_UI_TRUST_PROXY_HEADERS";
 const AUTH_AUDIT_ACTOR = "ui-auth";
 /**
  * 감사 기록 요청의 상한. 로그인/로그아웃은 감사 저장에 의존하지 않는다 —
@@ -12,84 +23,49 @@ const AUTH_AUDIT_ACTOR = "ui-auth";
  */
 const AUTH_AUDIT_TIMEOUT_MS = 3_000;
 
-type AuthAuditEvent = {
-  attemptedUsername?: string | null;
-  eventType: "login" | "logout";
-  nextPath?: string | null;
-  outcome: "succeeded" | "failed" | "denied";
-  reason?: string | null;
-};
+type MapAuthAuditEvent = Pick<
+  AuthAuditEvent,
+  "attemptedUsername" | "eventType" | "nextPath" | "outcome" | "reason"
+>;
 
+function internalBase(): string {
+  return process.env.KOR_TRAVEL_MAP_API_INTERNAL_URL ?? "http://127.0.0.1:12701";
+}
+
+const record = createAuthAuditRecorder({
+  send: createHttpAuthAuditSink({
+    url: () => new URL("/v1/admin/auth-events", internalBase()),
+    headers: () => {
+      const headers: Record<string, string> = {
+        "x-kor-travel-map-actor": AUTH_AUDIT_ACTOR,
+      };
+      const proxySecret = process.env[ADMIN_PROXY_SECRET_ENV]?.trim();
+      if (proxySecret) {
+        headers["x-kor-travel-map-admin-proxy-secret"] = proxySecret;
+      }
+      return headers;
+    },
+  }),
+  timeoutMs: AUTH_AUDIT_TIMEOUT_MS,
+  // 감사 기록 누락을 남긴다. 사용자명·header·proxy secret은 싣지 않는다(원인 분류만).
+  onFailure: (event, cause) => {
+    console.warn(`[auth-audit] ${event.eventType}/${event.outcome} 감사 기록 실패: ${cause}`);
+  },
+});
+
+/**
+ * 감사 행 하나를 보낸다. 클라이언트 IP는 신뢰 프록시 설정이 있을 때만 채운다. 브라우저가 보낸
+ * `x-request-id`는 상관 키를 위조할 수 있으므로 감사 행에 싣지 않는다(공용 기본값).
+ */
 export async function recordAuthAuditEvent(
-  request: NextRequest,
-  event: AuthAuditEvent,
+  request: { headers: HeaderReader },
+  event: MapAuthAuditEvent,
 ): Promise<void> {
-  const headers = new Headers({
-    "content-type": "application/json",
-    "idempotency-key": randomUUID(),
-    "x-kor-travel-map-actor": AUTH_AUDIT_ACTOR,
+  await record({
+    ...event,
+    ...auditContextFromRequest(request, {
+      trustedProxyHops: trustedProxyHopsFromEnv(),
+      realIpHeader: "x-real-ip",
+    }),
   });
-  const proxySecret = process.env[ADMIN_PROXY_SECRET_ENV]?.trim();
-  if (proxySecret) {
-    headers.set("x-kor-travel-map-admin-proxy-secret", proxySecret);
-  }
-  try {
-    const target = new URL("/v1/admin/auth-events", INTERNAL_BASE);
-    const response = await fetch(target, {
-      method: "POST",
-      headers,
-      cache: "no-store",
-      signal: AbortSignal.timeout(AUTH_AUDIT_TIMEOUT_MS),
-      body: JSON.stringify({
-        attempted_username: event.attemptedUsername?.trim() || null,
-        client_ip: clientIpFromRequest(request),
-        event_type: event.eventType,
-        next_path: event.nextPath ?? null,
-        outcome: event.outcome,
-        reason: event.reason ?? null,
-        request_id: request.headers.get("x-request-id"),
-        user_agent: request.headers.get("user-agent"),
-      }),
-    });
-    if (!response.ok) {
-      warnAuditNotRecorded(event, `HTTP ${response.status}`);
-    }
-  } catch (error) {
-    // Login/logout availability must not depend on audit persistence.
-    warnAuditNotRecorded(
-      event,
-      error instanceof Error ? error.name : "unknown error",
-    );
-  }
-}
-
-/** 감사 기록 누락을 남긴다. 사용자명·header·proxy secret은 싣지 않는다. */
-function warnAuditNotRecorded(event: AuthAuditEvent, cause: string): void {
-  console.warn(
-    `[auth-audit] ${event.eventType}/${event.outcome} 감사 기록 실패: ${cause}`,
-  );
-}
-
-function clientIpFromRequest(request: NextRequest): string | null {
-  if (!trustProxyHeaders()) {
-    return null;
-  }
-  return (
-    lastForwardedValue(request.headers.get("x-forwarded-for")) ??
-    firstForwardedValue(request.headers.get("x-real-ip"))
-  );
-}
-
-function firstForwardedValue(value: string | null): string | null {
-  return value?.split(",")[0]?.trim() || null;
-}
-
-function lastForwardedValue(value: string | null): string | null {
-  const parts = value?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
-  return parts.length > 0 ? (parts[parts.length - 1] ?? null) : null;
-}
-
-function trustProxyHeaders(): boolean {
-  const value = process.env[TRUST_PROXY_HEADERS_ENV]?.trim().toLowerCase();
-  return value === "1" || value === "true" || value === "yes" || value === "on";
 }

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+# kor-travel-map: 저장소 루트 alembic-lint.toml 로 복사한다. tests/lint/
+# test_migration_revision_ids_fit_the_version_column.py·test_alembic_path_literals.py를 옮긴 것이다.
+version = 1
+alembic_root = "alembic"
+versions = ["alembic/versions"]
+width = 32
+scan = ["src", "tests", "scripts", "packages", "alembic", "docker", ".github"]
+suffixes = [".py", ".sh"]
+path_dirs = ["versions", "legacy_versions", "retired_versions/0200-0236", "baseline"]
+require_path_literals = true  # 원본 시험의 `assert checked`

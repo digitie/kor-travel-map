@@ -2,7 +2,8 @@
 
 같은 CLI 명령(같은 provider+dataset, 같은 feature merge 등)이 다중 워커/세션에서
 중복 실행되지 않도록 PostgreSQL advisory lock으로 직렬화한다. ``infra.advisory_lock``
-위의 얇은 래퍼 + CLI 명령용 lock key 컨벤션(SPRINT-4 §2.8).
+위의 얇은 래퍼 + CLI 명령용 lock key 컨벤션(SPRINT-4 §2.8). 키 문자열은 공용
+``kortravelcommon.pg_advisory.mutex_key``로 만든다(같은 ``command:part:...`` 규약 — 값이 같다).
 
 lock key 컨벤션
 ---------------
@@ -30,12 +31,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from kortravelcommon.pg_advisory import mutex_key
+
 from kortravelmap.infra.advisory_lock import advisory_lock, try_advisory_lock
 
 if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
-    from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 __all__ = [
     "mutex_lock",
@@ -48,26 +51,28 @@ __all__ = [
 
 def import_lock_key(provider: str, dataset_key: str) -> str:
     """``ktmctl import <provider> <dataset>`` mutex 키."""
-    return f"import:{provider}:{dataset_key}"
+    return mutex_key("import", provider, dataset_key)
 
 
 def dedup_merge_lock_key(target_id: str) -> str:
     """``ktmctl dedup-merge`` mutex 키. ``target_id`` = ``review_id``(병합
     대상 후보쌍 식별자). 값은 lock에 불투명 — 같은 후보 병합 중복 실행만 차단."""
-    return f"dedup-merge:{target_id}"
+    return mutex_key("dedup-merge", target_id)
 
 
 def alembic_upgrade_lock_key() -> str:
     """``alembic upgrade head`` 다중 워커 중복 차단 mutex 키."""
-    return "alembic-upgrade"
+    return mutex_key("alembic-upgrade")
 
 
 def mutex_lock(
-    session: AsyncSession, key: str
+    session: AsyncConnection | AsyncSession, key: str
 ) -> AbstractAsyncContextManager[None]:
     """CLI 명령 mutex (**blocking**). ``infra.advisory_lock`` 래퍼.
 
     다른 실행이 같은 키 lock을 잡고 있으면 해제될 때까지 대기한다. exit 시 unlock.
+    ``session``은 ``AsyncConnection``이나 ``AsyncSession(bind=AsyncConnection)``이다
+    (engine에 묶인 session은 ``TypeError`` — ``kortravelcommon.pg_advisory`` 규칙).
 
     >>> key = import_lock_key("python-mois-api", "bulk")
     >>> async with mutex_lock(session, key):  # doctest: +SKIP
@@ -77,7 +82,7 @@ def mutex_lock(
 
 
 def try_mutex_lock(
-    session: AsyncSession, key: str
+    session: AsyncConnection | AsyncSession, key: str
 ) -> AbstractAsyncContextManager[bool]:
     """CLI 명령 mutex (**non-blocking**). ``infra.advisory_lock`` 래퍼.
 

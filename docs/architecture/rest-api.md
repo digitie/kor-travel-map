@@ -576,8 +576,11 @@ GET/PUT/DELETE /v1/admin/poi-cache-targets/{external_system}/{target_key}  # 복
 # PinVi는 admin/AdminBFF를 사용하지 않고 아래 ServiceToken resource만 사용한다.
 GET/POST /v1/admin/backups   GET /v1/admin/backups/{backup_id}
 DELETE /v1/admin/backups/{backup_id}                   # 🆕 정리 lifecycle
+GET    /v1/admin/backups/history   GET /v1/admin/backups/history/{role}/{backup_id}[?verify=true]
+#   Manager가 공용 엔진(manifest v1)으로 만든 map_app·map_dagster DB 백업 이력 — 읽기 전용.
 # retired POST /v1/admin/restore/{backup_id}[/swap]는 OpenAPI 밖 compatibility URI이며
-# 인증 뒤 410 RESTORE_UNSUPPORTED만 반환한다. backup artifact는 audit-only다.
+# 인증 뒤 410 RESTORE_UNSUPPORTED만 반환한다. 복원 교체는 Manager만 실행한다
+# (docs/backup-restore.md §공용 엔진 v1 DB 백업 이력).
 GET    /v1/admin/features/dedup-reviews   PATCH /v1/admin/features/dedup-reviews/{review_id}        # 🔁 복수+param
 GET    /v1/admin/features/enrichment-reviews   PATCH /v1/admin/features/enrichment-reviews/{review_id} # 🔁
 GET    /v1/admin/issues   GET/PATCH /v1/admin/issues/{issue_id}                  # 🔁 noun 일치

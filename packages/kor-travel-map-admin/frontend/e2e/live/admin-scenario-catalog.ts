@@ -338,7 +338,12 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
     id: "backups",
     route: "/admin/backups",
     readyHeading: "백업",
-    readApis: ["/v1/admin/backups", "/v1/admin/backups/{backup_id}"],
+    readApis: [
+      "/v1/admin/backups",
+      "/v1/admin/backups/{backup_id}",
+      "/v1/admin/backups/history",
+      "/v1/admin/backups/history/{role}/{backup_id}",
+    ],
     writeApis: [
       writeApi("POST", "/v1/admin/backups"),
       writeApi("DELETE", "/v1/admin/backups/{backup_id}", "destructive"),

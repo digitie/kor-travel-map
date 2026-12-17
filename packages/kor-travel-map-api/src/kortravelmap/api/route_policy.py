@@ -267,6 +267,8 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/admin/feature-commands/reconcile": RoutePolicy.OPERATOR,
     "/v1/admin/backups": RoutePolicy.OPERATOR,
     "/v1/admin/backups/{backup_id}": RoutePolicy.OPERATOR,
+    "/v1/admin/backups/history": RoutePolicy.OPERATOR,
+    "/v1/admin/backups/history/{role}/{backup_id}": RoutePolicy.OPERATOR,
     "/v1/admin/curated-source-rules": RoutePolicy.OPERATOR,
     "/v1/admin/curated-source-rules/{rule_id}": RoutePolicy.OPERATOR,
     "/v1/admin/curated-sources": RoutePolicy.OPERATOR,

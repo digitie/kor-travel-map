@@ -17,10 +17,9 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
+      # 원장·조각·alembic·운영 정보 가림 검사는 common 재사용 workflow(`common-repo-tooling.yml`)로
+      # 옮겼다 — 이 job은 base diff가 필요 없어 기본 얕은 checkout을 쓴다.
       - uses: actions/checkout@v4
-        with:
-          # task 원장 삭제 게이트가 base와의 diff를 본다.
-          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -32,32 +31,6 @@ jobs:
             docker/constraints-dagster.txt
             packages/kor-travel-map-api/pyproject.toml
             packages/kor-travel-map-dagster/pyproject.toml
-
-      - name: task 원장 체크박스 삭제 게이트
-        # tasks.md에서 체크박스 줄이 삭제되면 tasks-done.md 이관이 함께 있어야 한다.
-        # 선례: 6d671ef1 평면화가 해제 조건을 지운 다음 날 완료 처리가 일어났다.
-        # push 이벤트에서 origin/main과 HEAD가 같으면 diff가 비어 게이트가 no-op이
-        # 된다(R2-S11) — push에는 event.before(직전 tip)를 첫 후보로 준다. 브랜치
-        # 생성 등으로 before가 all-zero면 스크립트가 origin/main으로 내려간다.
-        run: python scripts/check_task_ledger_deletions.py "${{ github.event.before || '' }}" "origin/${{ github.base_ref || 'main' }}"
-
-      - name: journal·CHANGELOG 조각 규칙 (docs/tasks-rule.md §9)
-        # PR은 정본(docs/journal.md·CHANGELOG.md)에 줄을 더하지 않고 조각을 더한다 — 접기 PR(조각
-        # 삭제)·§8 archive 분리만 예외. main에 이미 있는 조각 수정도 거절한다. push(main)에는 돌리지
-        # 않는다: 접기 PR 머지 자체가 정본을 바꾸고, 규칙은 PR 단위다.
-        if: github.event_name == 'pull_request'
-        run: python scripts/check_fragment_policy.py "origin/${{ github.base_ref }}"
-
-      - name: journal·CHANGELOG 조각 형식 (docs/tasks-rule.md §9.1)
-        # 형식이 틀린 조각은 접기 PR에서야 드러나면 이미 머지된 남의 PR을 고쳐야 한다. unit의
-        # tests/lint/test_doc_fragments_are_valid.py와 같은 검사를 lint job에서도 먼저 건다.
-        run: python scripts/assemble_fragments.py --check
-
-      - name: docs prod-endpoint redaction guard (#508)
-        # 커밋된 docs에 prod 도메인(digitie.mywire.org)·사설 호스트 IP(192.168.x.x)가
-        # 새지 않도록 검사. 실제 값은 gitignored .env/.env.prod·ops note에만. 위반 시 exit 1.
-        # stdlib + git만 사용 — 패키지 설치 전에도 동작하지만 setup-python 뒤에 둔다.
-        run: python scripts/check_prod_redaction.py
 
       - name: provider 핀이 provider main에 머지된 커밋인지
         # PR head SHA로 핀한 채 머지되면 provider PR이 rebase·squash되는 순간 그 커밋이 어느

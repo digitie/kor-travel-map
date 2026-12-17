@@ -38,6 +38,8 @@ import { FormField } from "@/components/ui/form-field";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 import { statusLabel } from "@/lib/status-label";
 
+import { DbBackupHistory } from "./db-backup-history";
+
 const byteFormatter = new Intl.NumberFormat("ko-KR");
 
 function formatBytes(value: number): string {
@@ -244,7 +246,7 @@ function ExecutionOptionsPanel({
 }) {
   return (
     <SectionCard
-      description="기본은 command plan만 생성합니다. restore와 hot swap은 300 recovery 형식이 정의될 때까지 지원하지 않습니다."
+      description="기본은 command plan만 생성합니다. restore와 hot swap은 Map에서 실행하지 않습니다(복원 교체는 Manager 몫)."
       headingLevel={2}
       title="실행 옵션"
     >
@@ -375,7 +377,7 @@ export function BackupsClient() {
           </Button>
         </>
       }
-      description="cold backup artifact를 확인하고 필요한 백업 command를 실행합니다."
+      description="standalone cold backup artifact와 Manager DB 백업 이력을 확인합니다."
       meta={
         backups.data ? (
           <>
@@ -451,6 +453,8 @@ export function BackupsClient() {
             <BackupDetail backup={selected} />
           </div>
         </div>
+
+        <DbBackupHistory />
       </div>
     </AdminShell>
   );

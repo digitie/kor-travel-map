@@ -1,9 +1,9 @@
 # Common 공용화 통합 브랜치 (임시 — 릴리스 아님)
 
-- 통합 브랜치 `claude/commonize-integration` 커밋 8b0797fe765762623ac8b14041634a75d29638a1 (main f3342f8 + common PR #228 #229 #231 #232 #235 #236 #239 #243 #249)
+- 통합 브랜치 `claude/commonize-integration` 커밋 b260b923ead9c4d2e34779860c7f78f68eac5890 (main ddee232 — #228 #229 #243 포함 — + common PR #231 #232 #235 #236 #239 #249)
 - Python도 같은 커밋에 고정. 버전 문자열은 1.4.0 그대로라 lock integrity로 구분한다. common 릴리스가 나오면 릴리스 산출물로 다시 고정한다.
 - kor-travel-tokens-1.4.0.tgz SHA-256 fdc68b6a080479cd86452cf66c945d6f4a8250a1be07956a01f284ee446f409c
-- kor-travel-ui-1.4.0.tgz SHA-256 6491caef1dc8f724ec876fd66a12be645c94f1f3104f0cf8f1411a1d4a4763ce
+- kor-travel-ui-1.4.0.tgz SHA-256 27a62a5a7b2a7b2083d00ba2a477569dcc5739556869f1e03754e66dfa6e4eac
 - kor-travel-toast-1.4.0.tgz SHA-256 8701d17c85939c6b2cc7e3719983b765a5d6b7f71bf0e2e410e854e1d1c6fcfe
 
 ## 이전 적용 기록

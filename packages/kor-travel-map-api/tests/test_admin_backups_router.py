@@ -396,6 +396,11 @@ def test_admin_backup_routes_mounted_in_openapi(client: TestClient) -> None:
     assert "/v1/admin/restore/{backup_id}/swap" not in spec["paths"]
     assert "/v1/admin/backups/restore/{backup_id}" not in spec["paths"]
     assert "restore_url" not in spec["components"]["schemas"]["BackupRecord"]["properties"]
+    assert "/v1/admin/backups/history" in spec["paths"]
+    assert "/v1/admin/backups/history/{role}/{backup_id}" in spec["paths"]
+    # 이력은 읽기 전용이다 — 공용 엔진 artifact를 만들거나 지우는 경로는 없다.
+    assert set(spec["paths"]["/v1/admin/backups/history"]) == {"get"}
+    assert set(spec["paths"]["/v1/admin/backups/history/{role}/{backup_id}"]) == {"get"}
 
 
 @pytest.mark.unit
@@ -947,7 +952,7 @@ def test_create_backup_rejects_existing_unreserved_custom_destination_before_eff
 
 
 @pytest.mark.unit
-def test_restore_and_swap_are_gone_until_a_300_recovery_format_exists(
+def test_restore_and_swap_are_gone_because_map_does_not_restore(
     client: TestClient,
 ) -> None:
     restore = client.post(
@@ -1169,3 +1174,155 @@ def test_backup_registry_events_use_each_authenticated_principal(
         ("upsert", "delete-principal", None),
         ("deleted", "delete-principal", None),
     ]
+
+
+# --- 공용 엔진 v1 DB 백업 이력(Manager 백업, 읽기 전용) ------------------------------------
+
+_ENGINE_BACKUP_ID = "20261217T030000Z-1a2b3c4d"
+
+
+def _write_engine_artifact(root: Path, role: str, backup_id: str) -> None:
+    directory = root / role / backup_id
+    directory.mkdir(parents=True)
+    dump = b"PGDMP-test"
+    (directory / "db.dump").write_bytes(dump)
+    (directory / "evidence.jsonl").write_bytes(b"{}\n")
+    manifest = {
+        "kind": "kor-travel-db-backup",
+        "schema_version": 1,
+        "backup_id": backup_id,
+        "role": role,
+        "created_at": "2026-12-17T03:00:00Z",
+        "duration_ms": 10,
+        "database": {
+            "name": "kor_travel_map",
+            "oid": 16384,
+            "owner": "kor_travel_map",
+            "server_version": "18.1",
+            "server_version_num": 180001,
+            "size_bytes": 1000,
+            "encoding": "UTF8",
+            "locale_provider": "libc",
+            "collate": "C.UTF-8",
+            "ctype": "C.UTF-8",
+            "tablespace": "pg_default",
+        },
+        "source": {"instance": "shared-postgres", "system_identifier": "7412"},
+        "schema_revision": "476_ops_failure_signatures",
+        "dump": {
+            "format": "custom",
+            "compression": "zstd:3",
+            "filename": "db.dump",
+            "size_bytes": len(dump),
+            "sha256": hashlib.sha256(dump).hexdigest(),
+            "toc_sha256": "0" * 64,
+            "toc_entries": 1,
+            "owners": ["kor_travel_map"],
+            "pg_dump_major": 18,
+            "pg_restore_major": 18,
+            "no_owner": False,
+        },
+        "retention": "default",
+        "labels": {},
+    }
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (directory / "SHA256SUMS").write_text(
+        "".join(
+            f"{hashlib.sha256(item.read_bytes()).hexdigest()}  {item.name}\n"
+            for item in sorted(directory.iterdir())
+        ),
+        encoding="utf-8",
+    )
+
+
+def _history_client(db_root: Path | None, legacy_root: Path) -> TestClient:
+    return TestClient(
+        create_app(
+            ApiSettings(
+                admin_proxy_secret=None,
+                backup_root=legacy_root,
+                db_backup_root=db_root,
+                db_backup_expected_interval_hours=24.0,
+            )
+        )
+    )
+
+
+@pytest.mark.unit
+def test_db_backup_history_unconfigured_is_empty(tmp_path: Path) -> None:
+    client = _history_client(None, tmp_path)
+
+    response = client.get("/v1/admin/backups/history")
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["configured"] is False
+    assert data["items"] == []
+    assert data["roles"] == ["map_app", "map_dagster"]
+
+    detail = client.get(f"/v1/admin/backups/history/map_app/{_ENGINE_BACKUP_ID}")
+    assert detail.status_code == 404
+    assert detail.json()["code"] == "DB_BACKUP_NOT_FOUND"
+
+
+@pytest.mark.unit
+def test_db_backup_history_lists_engine_artifacts(tmp_path: Path) -> None:
+    db_root = tmp_path / "db-backups"
+    _write_engine_artifact(db_root, "map_app", _ENGINE_BACKUP_ID)
+    # 같은 이름의 standalone artifact가 있어도 /history는 이력 경로로 잡힌다.
+    _write_artifact(tmp_path, "history")
+    client = _history_client(db_root, tmp_path)
+
+    response = client.get("/v1/admin/backups/history")
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["configured"] is True
+    assert data["expected_interval_hours"] == 24.0
+    assert [(i["role"], i["backup_id"], i["state"]) for i in data["items"]] == [
+        ("map_app", _ENGINE_BACKUP_ID, "available")
+    ]
+    assert data["items"][0]["sha256"] == hashlib.sha256(b"PGDMP-test").hexdigest()
+
+
+@pytest.mark.unit
+def test_db_backup_history_detail_verifies_on_request(tmp_path: Path) -> None:
+    db_root = tmp_path / "db-backups"
+    _write_engine_artifact(db_root, "map_app", _ENGINE_BACKUP_ID)
+    client = _history_client(db_root, tmp_path)
+    url = f"/v1/admin/backups/history/map_app/{_ENGINE_BACKUP_ID}"
+
+    plain = client.get(url)
+    assert plain.status_code == 200
+    assert plain.json()["data"]["verify"] is None
+    files = {f["name"]: f["engine"] for f in plain.json()["data"]["files"]}
+    assert files["evidence.jsonl"] is False
+    assert files["db.dump"] is True
+
+    verified = client.get(url, params={"verify": "true"})
+    assert verified.status_code == 200
+    verify = verified.json()["data"]["verify"]
+    assert verify == {"ok": True, "level": "quick", "trusted": None, "findings": []}
+
+    (db_root / "map_app" / _ENGINE_BACKUP_ID / "db.dump").write_bytes(b"tampered")
+    tampered = client.get(url, params={"verify": "true"}).json()["data"]["verify"]
+    assert tampered["ok"] is False
+    assert {f["code"] for f in tampered["findings"]} == {"CHECKSUM_MISMATCH"}
+
+
+@pytest.mark.unit
+def test_db_backup_history_detail_rejects_foreign_role_and_bad_id(
+    tmp_path: Path,
+) -> None:
+    client = _history_client(tmp_path, tmp_path)
+
+    foreign = client.get(f"/v1/admin/backups/history/pinvi_app/{_ENGINE_BACKUP_ID}")
+    assert foreign.status_code == 422
+    assert foreign.json()["code"] == "INVALID_DB_BACKUP_REF"
+
+    bad_id = client.get("/v1/admin/backups/history/map_app/..%2Fprod")
+    assert bad_id.status_code in {404, 422}
+
+    missing = client.get(f"/v1/admin/backups/history/map_dagster/{_ENGINE_BACKUP_ID}")
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "DB_BACKUP_NOT_FOUND"

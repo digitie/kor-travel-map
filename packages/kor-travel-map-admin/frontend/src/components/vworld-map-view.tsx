@@ -11,6 +11,7 @@ import {
   MAP_MARKERS,
   clusterFlyZoom,
 } from "@kor-travel/ui/map-markers";
+import { DEFAULT_MAPLIBRE_WORKER_URL } from "@kor-travel/ui/map-engine";
 import {
   focusClusterCanvas,
   MapOverlapPicker,
@@ -45,7 +46,7 @@ import {
   type ClusterPriceSummaryPoint,
 } from "@/lib/price-marker-label";
 import { scheduleKstMidnightTicks } from "@/lib/price-freshness";
-import { buildVWorldStyle, isVWorldApiKeyConfigured } from "@/lib/vworld-style";
+import { isVWorldApiKeyConfigured, keylessMapStyle } from "@/lib/vworld-style";
 import {
   ClusterLayer,
   type ClusterPoint,
@@ -68,14 +69,15 @@ import {
 //: item을 돌려줬고 source `_data`에도 들어 있었다). raster는 worker를 쓰지
 //: 않아 멀쩡했기 때문에 '지도는 나오는데 feature만 사라진다'로 보였다.
 //:
-//: 파일은 `scripts/copy-maplibre-worker.mjs`가 `predev`/`prebuild`에서
-//: `public/maplibre/`로 복사한다(상류 문서의 Turbopack 절). 이 호출은 지도를
+//: 파일은 공용 `@kor-travel/ui/copy-maplibre-worker.mjs`가 `predev`/`prebuild`에서
+//: `public/maplibre/`로 복사하고, 경로는 공용 `DEFAULT_MAPLIBRE_WORKER_URL`
+//: (`/maplibre/maplibre-gl-worker.mjs`)이다(상류 문서의 Turbopack 절). 이 호출은 지도를
 //: 만들기 전에 한 번만 돌면 되므로 모듈 스코프에 둔다. 지도 생성 자체는
 //: upstream VWorldMapView가 맡는다.
-maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+maplibregl.setWorkerUrl(DEFAULT_MAPLIBRE_WORKER_URL);
 
 // 같은 style 참조를 유지해 무관한 재렌더가 upstream setStyle/소스 재생성을 일으키지 않는다.
-const UNCONFIGURED_MAP_STYLE = buildVWorldStyle(undefined);
+const UNCONFIGURED_MAP_STYLE = keylessMapStyle();
 
 const CLUSTER_SOURCE_ID = "kor-feature-clusters";
 const GEOMETRY_SOURCE_ID = "kor-feature-geometries";

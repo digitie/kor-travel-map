@@ -716,11 +716,13 @@ async def _cmd_dedup_merge(args: argparse.Namespace) -> int:
     engine = make_async_engine(_resolve_dsn(args))
     try:
         # advisory lock으로 같은 review 병합 중복 실행 차단(ADR-039). lock은 별도
-        # 세션이 보유하고, 실제 병합은 client가 자체 transaction에서 수행한다.
+        # connection이 보유하고, 실제 병합은 client가 자체 transaction에서 수행한다.
+        # session lock은 연결 하나에 고정된 executor만 받는다(engine에 묶인 session은
+        # TypeError — kortravelcommon.pg_advisory).
         async with (
-            AsyncSession(engine) as lock_session,
+            engine.connect() as lock_connection,
             try_mutex_lock(
-                lock_session, dedup_merge_lock_key(args.review_id)
+                lock_connection, dedup_merge_lock_key(args.review_id)
             ) as acquired,
         ):
             if not acquired:

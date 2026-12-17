@@ -12,7 +12,7 @@
 3. `docs/sprints/README.md` — Sprint 1~5 + ADR-034 9단계 순서
 4. `docs/architecture/architecture.md` 목차 — 의존 방향, 데이터 흐름
 5. `docs/resume.md` — "다음 한 작업"
-6. 최신 journal 3건 — 직전 컨텍스트(접히지 않은 조각 `python scripts/assemble_fragments.py --print journal`
+6. 최신 journal 3건 — 직전 컨텍스트(접히지 않은 조각 `python ../kor-travel-common/tools/fragments.py --root . print journal`
    → `docs/journal.md` 상단, `docs/tasks-rule.md` §9.4)
 7. 관련 ADR (`docs/adr/README.md` — ADR 목록·번호 색인·다음 후보 번호의 정본)
 8. 직결 docs (provider 추가면 `docs/architecture/provider-contract.md`, 현재 sprint면

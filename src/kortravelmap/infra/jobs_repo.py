@@ -1163,7 +1163,11 @@ async def claim_next_import_job(session: AsyncSession) -> ImportJob | None:
     대기하지 않고 ``None``을 반환한다 (``SKIP LOCKED``로 row 경합도 회피).
     commit은 호출자 책임 — claim 후 작업 수행, 종료 시 ``finish_import_job``.
     """
-    async with try_advisory_lock(session, IMPORT_QUEUE_ADVISORY_KEY) as acquired:
+    # claim 동안만 쥐고 곧바로 놓는다(본문이 transaction을 끝내지 않는다) — 열린
+    # transaction의 연결을 넘긴다. engine에 묶인 session은 공용 helper가 받지 않는다.
+    async with try_advisory_lock(
+        await session.connection(), IMPORT_QUEUE_ADVISORY_KEY
+    ) as acquired:
         if not acquired:
             return None
         result = await session.execute(text(_CLAIM_JOB_SQL))

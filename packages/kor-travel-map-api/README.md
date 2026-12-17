@@ -107,6 +107,8 @@ shadcn/ui generated source + `@kor-travel-map/map-marker-react` (ADR-029). 자�
 | `KOR_TRAVEL_MAP_API_BACKUP_SCRIPT_PATH` | `scripts/docker-backup.sh` | backup command plan이 호출하는 script path |
 | `KOR_TRAVEL_MAP_API_BACKUP_COMMAND_ENABLED` | `false` | `POST /admin/backups`의 host command 실행 허용 여부. false면 plan-only |
 | `KOR_TRAVEL_MAP_API_BACKUP_COMMAND_TIMEOUT_SECONDS` | `1800` | opt-in host command 실행 timeout |
+| `KOR_TRAVEL_MAP_API_DB_BACKUP_ROOT` | (미설정) | Manager가 공용 엔진(manifest v1)으로 만드는 DB 백업 root(`<root>/<role>/<backup_id>/`)의 읽기 전용 mount. 미설정이면 `/admin/backups/history`가 `configured=false`·빈 이력 |
+| `KOR_TRAVEL_MAP_API_DB_BACKUP_EXPECTED_INTERVAL_HOURS` | (미설정) | `map_app`·`map_dagster` 기대 백업 간격(시간). 있으면 admin 이력 표가 신선도 경고를 낸다. Manager cron 주기와 맞춘다 |
 | `KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET` | (운영 필수, root `.env`) | API와 frontend가 함께 읽는 admin REST BFF 검증·ops-live 60초 ticket HMAC server-only secret(32자 이상). API package `.env`에는 두지 않음 |
 | `KOR_TRAVEL_MAP_API_OPS_PRINCIPAL_REQUIRED` | `false` | `true`면 API 시작 시 non-empty read/cancel/fixture token 3종을 필수로 요구한다. n150 production은 `true`, 로컬 opt-out만 `false` |
 | `KOR_TRAVEL_MAP_API_OPS_READ_TOKEN` | (선택, API package `.env`) | PinVi server의 canonical datasets/pipeline `GET` 전용 token. 로컬 `required=false`에서는 3종을 모두 비워야 비활성이다. 활성화 시 cancel/fixture token과 함께 모든 공백을 금지한 32자 이상이며 admin BFF/service token과도 서로 달라야 한다 |

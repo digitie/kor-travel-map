@@ -25,11 +25,10 @@ _KEY = import_lock_key("python-mois-api", "mois_license_features_bulk")
 
 
 async def test_try_mutex_excludes_concurrent_run(pg_engine: AsyncEngine) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     async with (
-        AsyncSession(pg_engine) as s1,
-        AsyncSession(pg_engine) as s2,
+        pg_engine.connect() as s1,
+        pg_engine.connect() as s2,
     ):
         async with try_mutex_lock(s1, _KEY) as acquired1:
             assert acquired1 is True
@@ -42,11 +41,10 @@ async def test_try_mutex_excludes_concurrent_run(pg_engine: AsyncEngine) -> None
 
 
 async def test_blocking_mutex_releases(pg_engine: AsyncEngine) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     async with (
-        AsyncSession(pg_engine) as s1,
-        AsyncSession(pg_engine) as s2,
+        pg_engine.connect() as s1,
+        pg_engine.connect() as s2,
     ):
         async with mutex_lock(s1, _KEY), try_mutex_lock(s2, _KEY) as held:
             assert held is False
@@ -55,11 +53,10 @@ async def test_blocking_mutex_releases(pg_engine: AsyncEngine) -> None:
 
 
 async def test_distinct_keys_independent(pg_engine: AsyncEngine) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     other = import_lock_key("python-knps-api", "bulk")
     async with (
-        AsyncSession(pg_engine) as s1,
+        pg_engine.connect() as s1,
         try_mutex_lock(s1, _KEY) as a,
         try_mutex_lock(s1, other) as b,
     ):

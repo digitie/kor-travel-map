@@ -94,6 +94,7 @@ from dataclasses import dataclass, field
 from typing import Final, TypeVar
 
 from kortravelcommon.backoff import exponential_delay
+from kortravelcommon.provider_errors import QUOTA_FAILURE_KINDS
 
 __all__ = [
     "DEFAULT_MAX_RETRY_AFTER_SECONDS",
@@ -131,8 +132,11 @@ PROVIDER_BOUNDARY_BASE_DELAY_SECONDS: Final[float] = 15.0
 장애에 대한 독립 시행**이 되도록 간격을 벌린다. 비용은 비례 예산의 hard cap이
 묶는다(32 × 15s = 480s/run backoff 상한)."""
 
-NONRETRYABLE_FAILURE_KINDS: Final[frozenset[str]] = frozenset({"quota", "rate_limit"})
-"""``retryable=True``여도 재시도하지 않는 failure_kind — 일일 쿼터 보호."""
+NONRETRYABLE_FAILURE_KINDS: Final[frozenset[str]] = QUOTA_FAILURE_KINDS
+"""``retryable=True``여도 재시도하지 않는 failure_kind — 일일 쿼터 보호.
+
+정본은 ``kortravelcommon.provider_errors.QUOTA_FAILURE_KINDS``(``quota``·``rate_limit``)다 —
+``MAP_POLICY``의 한도 판정과 같은 집합이다."""
 
 DEFAULT_MAX_RETRY_AFTER_SECONDS: Final[float] = 120.0
 """상류가 ``Retry-After``로 이보다 오래 기다리라고 하면 이 run 안에서 기다리지 않는다.

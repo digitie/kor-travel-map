@@ -85,7 +85,7 @@ NOT NULL, reverse_outcome text CHECK IN (called, geocoded, not_called), stamped_
 (직전 head `406_feature_write_gate`(ADR-111); forward-only; 토큰 형식 CHECK `dv1-`/`dd1-` + 32 hex; `SET ROLE ktm_feature_schema_owner` 아래 DDL, `OWNER TO`, RESET ROLE 없음,
 receipt head CHECK에 407 추가; lint 4종 `tests/lint/test_migrations_keep_the_schema_owner_role.py`·
 `test_routine_ddl_runs_under_its_owner_role.py`·`test_receipt_head_check_covers_the_graph_head.py`·
-`test_migration_revision_ids_fit_the_version_column.py`). ORM `infra/models.py` `FeatureGeocodeStampRow`.
+revision id 폭은 common `alembic_lint.py`(`alembic-lint.toml`, CI `common-repo-tooling.yml`)). ORM `infra/models.py` `FeatureGeocodeStampRow`.
 
 repo `infra/feature_geocode_stamp_repo.py`(T-GR-01 구현): `upsert_stamps(session, *, current: DatasetRef | None,
 outcomes: Mapping[feature_id, ReverseOutcome]) -> int`(current 또는 `current.data_token`이 None이면 0건 — 쓰지도 덮지도

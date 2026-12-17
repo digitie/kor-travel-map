@@ -14,7 +14,7 @@
 1. 자기 worktree로 이동 (예: Claude → `F:\dev\kor-travel-map-claude`).
 2. `CLAUDE.md`/`AGENTS.md` → `SKILL.md` → `docs/sprints/README.md` →
    `docs/resume.md`("다음 한 작업") → 최신 journal 3건(접히지 않은 조각
-   `python scripts/assemble_fragments.py --print journal` → `docs/journal.md` 상단) → 관련 ADR.
+   `python ../kor-travel-common/tools/fragments.py --root . print journal` → `docs/journal.md` 상단) → 관련 ADR.
 3. `codegraph sync`(init 아님) — 인덱스 증분 동기. 컴포넌트(특히 `Feature` DTO /
    `make_feature_id` / provider 변환) 수정 전 `codegraph impact`/`callers`로 영향도
    확인.

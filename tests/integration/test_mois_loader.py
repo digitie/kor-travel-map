@@ -421,7 +421,6 @@ async def test_run_bulk_job_skips_when_lock_held(
     migrated_engine: AsyncEngine,
     migrated_session: AsyncSession,
 ) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession as _Session
 
     from kortravelmap.infra.advisory_lock import advisory_lock
     from kortravelmap.mois import _bulk_advisory_key  # type: ignore[attr-defined]
@@ -429,7 +428,7 @@ async def test_run_bulk_job_skips_when_lock_held(
 
     # 다른 connection(별도 세션)이 같은 키 lock 보유 → run은 skip.
     async with (
-        _Session(migrated_engine) as holder,
+        migrated_engine.connect() as holder,
         advisory_lock(holder, _bulk_advisory_key(DATASET_KEY_BULK)),
     ):
         result = await run_mois_license_bulk_job(

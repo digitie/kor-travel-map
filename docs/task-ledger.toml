@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+# kor-travel-map: docs/task-ledger.toml 로 복사한다. scripts/task_ledger_lint.py·
+# check_task_ledger_deletions.py·archive_task_ledger_section.py와 tests/lint/test_task_ledger_conventions.py
+# 마커 검사를 옮긴 것이다.
+version = 1
+
+[ids]
+task = 'T-[A-Z0-9][A-Z0-9-]*'
+criterion = '[A-Z]\d{1,2}'
+
+[ledger]
+active = "docs/tasks.md"
+done = "docs/tasks-done.md"
+active_markers = [" ", "~"]
+done_min_chars = 40
+watched = ["docs/tasks-acceptance.md"]
+archive_dir = "docs/archive"
+
+[archive]
+ledger = "docs/tasks-acceptance.md"
+index_anchor = "과거 기록 아카이브"
+max_bytes = 225280
+header = """# tasks-acceptance 아카이브 — `{label}` (완료)
+
+> `{label}`의 해제 조건 원문이다. 절은 닫혔고, live 문서
+> [`{ledger_link}`]({ledger_link})가 220 KiB(225,280 bytes)
+> 상한에 닿아 `docs/tasks-rule.md` §8대로 분리했다({today}).
+>
+> **본문은 바이트 단위로 보존했다** — 옮기기만 했고 한 글자도 고치지 않았다
+> (파일 끝 빈 줄만 하나로 정규화).
+>
+> **분리 전에 쟀다.** 이 절의 fence 마커 {fence_markers}개({parity}), 시작·끝 경계 모두
+> fence 밖, 그리고 옮긴 뒤 두 파일의 체크박스 파싱 결과 합이 옮기기 전과 **다중집합으로 같음**.
+>
+> 과거 검색은 `rg <패턴> docs/archive/`.
+
+"""
+stub = "닫힌 절이다. 해제 조건 원문은 [archive/{archive_name}](archive/{archive_name})로 옮겼다({today}, 규약 §8 — 원장이 220 KiB 상한에 닿았다)."
+index_row = "> | `{label}` (완료) | [archive/{archive_name}](archive/{archive_name}) | 약 {kib} KB |"

@@ -36,8 +36,9 @@ airkorea·datagokr·krairport·krex·opinet·krheritage·mois·vworld는 붙이�
 그래서 속성 하나에만 걸면 그 provider들에서 **한 번도 발화하지 않는다**(종전에는
 가장 좁은 분모인 에어코리아 500/일이 그 예였다 — 2026-10-01 ADR-105로 Map은 에어코리아를
 부르지 않는다, ``docs/etl/upstream-quota.md``). 그 구멍을
-:data:`QUOTA_EXCEPTION_TYPES`(예외 타입)와 :data:`RESULT_CODE_QUOTA_ATTRIBUTES`(datagokr·
-krheritage·mois의 결과 코드 ``22``, 2026-11-24)가 메운다.
+:data:`~.provider_error_policy.QUOTA_EXCEPTION_TYPES`(예외 타입)와
+:data:`~.provider_error_policy.RESULT_CODE_QUOTA_ATTRIBUTES`(datagokr·krheritage·mois의 결과 코드
+``22``, 2026-11-24)가 메운다.
 
 **이 기제가 실재한다는 근거.** Dagster 1.13.18 ``_core/execution/plan/utils.py``의
 ``op_execution_error_boundary``가 그 자리다::
@@ -65,12 +66,20 @@ run 수준 재시도는 별개 축인데 이 배포에는 없다 — ``docker/da
 ``ProviderDatasetRefreshFailure``로 감싸면서 ``failure_kind``를 메시지 문자열로
 녹인다. 그러나 그 자리는 ``raise failure from cause``이므로 원 예외가
 ``__cause__``에 남는다. 여기서는 그 연쇄를 걷는다.
+
+**판정과 ``Failure`` 변환은 공용이다(2026-12-17).** 한도·형식 변경 판정은
+``kortravelcommon.provider_errors``(``MAP_POLICY.find_quota_exhaustion``·``find_schema_drift``),
+재시도를 끈 ``Failure``는 ``kortravelcommon.dagster_retry.terminal_failure``가 만든다 — 원식이 이
+모듈이었다. Map이 더하는 것은 관측 요청 수(``spend``) metadata와 기존 metadata key
+(``provider_error``·``failure_kind``)다. 원식과 달라진 점 — 탐색이 ``__cause__``·``__context__``를
+모두 따르고 ExceptionGroup 하위까지 본다(원식은 ``__cause__ or __context__`` 한 경로). 그리고
+설명·metadata 문구는 공용 가림(``ops.redaction``)을 지난다.
 """
 
 from __future__ import annotations
 
-from typing import Final
-
+from kortravelcommon.dagster_retry import terminal_failure
+from kortravelcommon.provider_errors import Verdict, find_schema_drift
 from kortravelmap.providers.kor_travel_transport import (
     TransportExportContractError,
     TransportExportFailure,
@@ -78,12 +87,13 @@ from kortravelmap.providers.kor_travel_transport import (
 
 from dagster import Failure
 
+from . import provider_error_policy
+from .provider_error_policy import QUOTA_EXCEPTION_TYPES
 from .transport_http_metrics import transport_http_metadata
 from .upstream_requests import (
     UPSTREAM_REQUESTS_METADATA_KEY,
     observed_upstream_requests,
 )
-from .upstream_retry import NONRETRYABLE_FAILURE_KINDS
 
 __all__ = [
     "QUOTA_EXCEPTION_TYPES",
@@ -94,168 +104,68 @@ __all__ = [
     "raise_terminal_if_transport_unrecoverable",
 ]
 
-#: HTTP 상태를 실어 나르는 속성 이름 — provider lib마다 다르다(실측: visitkorea 등은
-#: ``status_code``, 일부는 ``http_status``).
-_HTTP_STATUS_ATTRIBUTES: Final[tuple[str, ...]] = ("status_code", "http_status")
-
-#: ``failure_kind``를 붙이지 않는 lib의 쿼터 예외 — ``(top-level 모듈, 클래스 이름)``.
-#:
-#: 모듈까지 함께 보는 이유는 이름이 겹치기 때문이다(krheritage의 ``RateLimitError``는
-#: 한 단어짜리 이름이다). 클래스를 직접 import하지 않는 이유는 이 판정이 **실패
-#: 경로에서만** 돌기 때문이다 — 여기서 provider 패키지를 import하면 실패 원인 규명이
-#: import 오류로 바뀔 수 있다. 실물 lib과의 계약은 contract 테스트가 고정한다.
-#:
-#: **여기 없는 것과 그 이유:**
-#:
-#: - ``krheritage.RateLimitError`` — upstream 신호가 아니다. docstring이
-#:   "local rate limiting cannot schedule a request"이고 lib 안에서 raise되는 자리가
-#:   없다. krheritage의 쿼터 신호는 예외 타입이 아니라 ``ApiErrorResponse.code == "22"``다
-#:   (:data:`RESULT_CODE_QUOTA_ATTRIBUTES`). keyless khs.go.kr 경로(본체 detail)는 그 봉투를
-#:   주지 않으므로 "4 × ~3,950 = 15,800요청"은 여전히 이 기제로 닫히지 않는다.
-#: - ``krairport.KrairportRateLimitError`` — 429와 resultCode를 같은 타입으로 던지며
-#:   **어느 쪽인지 알려 주는 속성이 없다**(``_http.py:208``/``:225``). 가를 수단이
-#:   없어 넣지 않는다.
-#: - ``datagokr`` · ``mois`` · ``krmois`` — 쿼터 전용 예외 자체가 없다(datagokr·mois는 결과
-#:   코드로 잡는다 — :data:`RESULT_CODE_QUOTA_ATTRIBUTES`).
-#:
-#: 2026-10-01 — ``("airkorea", "AirKoreaRateLimitError")``를 뺐다(ADR-105: Map은 에어코리아를
-#: 부르지 않는다). 2026-10-02 — ``("krex", "KrexQuotaExceededError")``·
-#: ``("opinet", "OpinetRateLimitError")``도 뺐다(ADR-106: 그 데이터는 kor-travel-transport
-#: export에서 받고 상류 쿼터는 transport가 진다). 남은 선언이 없어 집합이 비었다 —
-#: ``failure_kind`` 경로는 그대로 산다. 새 쿼터 예외는 여기 ``(모듈, 클래스)``로 더한다.
-QUOTA_EXCEPTION_TYPES: Final[frozenset[tuple[str, str]]] = frozenset()
-
-#: data.go.kr 공통 오류 코드 중 **일일 한도 초과**
-#: (``LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR``). 같은 코드를 krforest
-#: (``_http.py``의 ``code == "22"``)·kma(``resultCode 22``)가 이미 쿼터로 읽는다.
-DATA_GO_KR_QUOTA_RESULT_CODES: Final[frozenset[str]] = frozenset({"22"})
-
-#: 같은 오류의 메시지 토큰. 게이트웨이가 ``cmmMsgHeader.returnAuthMsg``에 이 문자열을 싣는다.
-_DATA_GO_KR_QUOTA_MESSAGE_TOKEN: Final[str] = "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS"
-
-#: ``failure_kind``를 붙이지 않는 lib이 결과 코드를 싣는 속성 — ``top-level 모듈 → 속성 이름``.
-#:
-#: 2026-11-24(감사 §1.3 P1) provider 소스로 확인한 사실(핀 SHA 기준):
-#:
-#: - ``datagokr`` — ``ApiErrorResponse.code``. ``services/openapi.py``·``standard.py``의
-#:   ``_raise_for_error``가 header ``resultCode``/``returnReasonCode``를 그대로 싣는다.
-#:   HTTP 오류는 ``TransportError.status_code``(429는 아래에서 따로 거른다).
-#: - ``krheritage`` — ``ApiErrorResponse.code``. ``services/_payload.py``가
-#:   ``cmmMsgHeader.returnReasonCode``(없으면 ``returnAuthMsg``)를 싣는다. 종전 주석의
-#:   "krheritage는 쿼터 소진을 알려 주지 않는다"는 ``RateLimitError``만 본 판단이었다 —
-#:   data.go.kr 게이트웨이 경로(행사 ``by_month``)는 이 봉투로 22를 준다.
-#: - ``mois`` — ``MoisError.result_code``. ``parser.py``의 ``_raise_for_result``가 22를
-#:   ``MoisRequestError``로 던진다(인증 20·21·30~33, 서버 04·99와 구분된다).
-#:
-#: 셋 다 provider를 고치지 않고 판정할 수 있다 — 신호(코드·메시지)는 이미 예외에 있고, 빠져
-#: 있던 것은 Map 쪽 분류였다. 모듈을 한정하는 이유는 ``code``가 흔한 속성 이름이라서다.
-RESULT_CODE_QUOTA_ATTRIBUTES: Final[dict[str, str]] = {
-    "datagokr": "code",
-    "krheritage": "code",
-    "mois": "result_code",
-}
-
-
-def _http_status(exc: BaseException) -> int | None:
-    """예외가 들고 있는 HTTP 상태. 없으면 ``None``."""
-
-    for name in _HTTP_STATUS_ATTRIBUTES:
-        value = getattr(exc, name, None)
-        if isinstance(value, int):
-            return value
-    return None
-
-
-def _declares_quota_identity(exc: BaseException) -> bool:
-    """``(모듈, 클래스)`` 선언 집합에 걸리는가 — MRO 전체를 본다."""
-
-    for klass in type(exc).__mro__:
-        module = getattr(klass, "__module__", "").split(".", 1)[0]
-        if (module, klass.__name__) in QUOTA_EXCEPTION_TYPES:
-            return True
-    return False
-
-
-def _declares_quota_result_code(exc: BaseException) -> bool:
-    """``failure_kind`` 없는 lib(datagokr·krheritage·mois)의 결과 코드가 일일 한도 초과인가."""
-
-    module = type(exc).__module__.split(".", 1)[0]
-    attribute = RESULT_CODE_QUOTA_ATTRIBUTES.get(module)
-    if attribute is None:
-        return False
-    code = getattr(exc, attribute, None)
-    if code is not None and str(code).strip() in DATA_GO_KR_QUOTA_RESULT_CODES:
-        return True
-    return _DATA_GO_KR_QUOTA_MESSAGE_TOKEN in str(exc).upper()
-
-
-def _is_daily_quota_exhaustion(exc: BaseException) -> bool:
-    """이 예외가 **다음 창까지 회복되지 않는** 한도 초과인가.
-
-    HTTP 429는 아니다 — 초·분 단위로 풀리고, 이 저장소 schedule의 다수가 월 1회라
-    거기서 재시도를 끄면 한 달을 잃는다.
-    """
-
-    if _http_status(exc) == 429:
-        return False
-    if getattr(exc, "failure_kind", None) in NONRETRYABLE_FAILURE_KINDS:
-        return True
-    return _declares_quota_identity(exc) or _declares_quota_result_code(exc)
-
 
 def quota_exhaustion_cause(exc: BaseException) -> BaseException | None:
-    """예외 연쇄에서 일일 쿼터 소진을 뜻하는 원 예외를 찾는다.
+    """예외 연쇄에서 일일 쿼터 소진을 뜻하는 원 예외를 찾는다(``MAP_POLICY`` 판정).
 
-    ``__cause__``(명시적 ``raise ... from``)를 먼저 보고 없으면
-    ``__context__``(암묵 연쇄)를 따라간다. 순환 연쇄에서 멈추도록 방문한 예외를
-    기억한다 — 이 함수는 실패 경로에서만 도므로 여기서 무한 루프를 내면 원인 규명
-    자체가 불가능해진다.
+    ``__cause__``·``__context__``·ExceptionGroup 하위를 한 번씩 본다. 순환 연쇄에서도 멈춘다 —
+    이 함수는 실패 경로에서만 도므로 여기서 무한 루프를 내면 원인 규명 자체가 불가능해진다.
+    정책은 호출 때 모듈에서 찾는다 — 시험이 선언을 더한 정책으로 바꿔 끼울 수 있다.
     """
 
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        if _is_daily_quota_exhaustion(current):
-            return current
-        current = current.__cause__ or current.__context__
-    return None
+    return provider_error_policy.MAP_POLICY.find_quota_exhaustion(exc)
+
+
+def _spend_metadata() -> dict[str, str]:
+    """실패한 step은 output을 내지 않으므로 ``add_output_metadata``로 실은 분자가 사라진다.
+
+    하필 **쿼터 소진이야말로** "얼마나 쓰고 죽었나"를 알아야 하는 실패다. Failure metadata는
+    output이 아니라 실패 이벤트에 붙으므로 남는다. 세지 않은 경로는 싣지 않는다("0건"으로 보이지
+    않게).
+    """
+
+    observed = observed_upstream_requests()
+    return {} if observed is None else {UPSTREAM_REQUESTS_METADATA_KEY: str(observed)}
+
+
+def _terminal(exc: BaseException, cause: BaseException) -> Failure:
+    """공용 ``terminal_failure``에 Map metadata(기존 key·``spend``)를 더한 ``Failure``."""
+
+    policy = provider_error_policy.MAP_POLICY
+    provider = type(cause).__module__.split(".", 1)[0]
+    failure = terminal_failure(exc, provider=provider, policy=policy)
+    if failure is None:  # pragma: no cover - 호출자가 원인을 찾은 뒤에만 부른다
+        raise AssertionError("재시도로 낫지 않는 실패의 원인을 찾았는데 판정이 비었다")
+    verdict = policy.classify(exc)
+    if verdict is Verdict.QUOTA:
+        failure_kind = str(getattr(cause, "failure_kind", "") or "unclassified")
+    else:
+        failure_kind = "schema_drift"
+    return Failure(
+        description=failure.description,
+        metadata={
+            **failure.metadata,
+            # 원식의 key — 사후 판독·시험이 이 이름을 읽는다.
+            "failure_kind": failure_kind,
+            "provider_error": type(cause).__name__,
+            **_spend_metadata(),
+        },
+        allow_retries=False,
+    )
 
 
 def raise_terminal_if_quota_exhausted(exc: BaseException) -> None:
     """일일 쿼터 소진이면 step 재시도를 끈 :class:`dagster.Failure`로 바꿔 던진다.
 
     아니면 **아무것도 하지 않는다** — 호출자가 원 예외를 그대로 재던져 기존 실패
-    분류 경로를 탄다. 간헐 장애와 HTTP 429의 재시도는 그대로 남는다.
+    분류 경로를 탄다. 간헐 장애와 HTTP 429의 재시도는 그대로 남는다. 한도는 다음 창(data.go.kr은
+    자정 KST)에서 리셋되므로 같은 run 안의 재시도는 성공할 수 없고 요청만 더 쓴다.
     """
 
     cause = quota_exhaustion_cause(exc)
     if cause is None:
         return
-    failure_kind = str(getattr(cause, "failure_kind", "") or "unclassified")
-    # 실패한 step은 output을 내지 않으므로 `add_output_metadata`로 실은 분자가
-    # 사라진다. 하필 **쿼터 소진이야말로** "얼마나 쓰고 죽었나"를 알아야 하는
-    # 실패다. Failure metadata는 output이 아니라 실패 이벤트에 붙으므로 남는다.
-    observed = observed_upstream_requests()
-    spend: dict[str, str] = (
-        {} if observed is None else {UPSTREAM_REQUESTS_METADATA_KEY: str(observed)}
-    )
-    raise Failure(
-        description=(
-            f"upstream 일일 쿼터 소진({failure_kind}) — step 재시도를 끈다. "
-            "한도는 다음 창(data.go.kr은 자정 KST)에서 리셋되므로 같은 run 안의 "
-            "재시도는 성공할 수 없고 요청만 더 쓴다. 다음 schedule이 다시 온다. "
-            f"원 예외: {type(cause).__name__}: {cause}"
-        ),
-        metadata={
-            "failure_kind": failure_kind,
-            "provider_error": type(cause).__name__,
-            "provider_module": type(cause).__module__.split(".", 1)[0],
-            "step_retries_suppressed": "true",
-            **spend,
-        },
-        allow_retries=False,
-    ) from exc
+    raise _terminal(exc, cause) from exc
 
 
 def raise_terminal_if_transport_unrecoverable(exc: BaseException) -> None:
@@ -308,7 +218,7 @@ def raise_terminal_if_transport_unrecoverable(exc: BaseException) -> None:
 
 
 def provider_schema_drift_cause(exc: BaseException) -> BaseException | None:
-    """예외 사슬(``__cause__``·``__context__``)에서 provider 형식 변경(schema drift) 오류를 찾는다.
+    """예외 사슬에서 provider 형식 변경(schema drift) 오류를 찾는다(공용 ``find_schema_drift``).
 
     2026-12-03 provider 일괄 drift guard 판정이다. 다음 중 하나면 형식 변경이다.
 
@@ -321,47 +231,21 @@ def provider_schema_drift_cause(exc: BaseException) -> BaseException | None:
     예외(snapshot 불완전 등)로 바꿔 던져도 원인은 같은 형식 변경이다.
     """
 
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        if getattr(current, "result_code", None) == "SCHEMA_DRIFT":
-            return current
-        if type(current).__name__.endswith("SchemaDriftError") and (
-            getattr(current, "retryable", None) is not True
-        ):
-            return current
-        current = current.__cause__ or current.__context__
-    return None
+    return find_schema_drift(exc)
 
 
 def raise_terminal_if_provider_schema_drift(exc: BaseException) -> None:
     """provider 원천 형식 변경이면 step 재시도를 끈 :class:`dagster.Failure`로 바꿔 던진다.
 
     ``FEATURE_LOAD_RETRY_POLICY``(최대 3회)는 쿼터·transport 말고는 모든 예외를 다시 돈다. 형식
-    변경은 같은 응답을 다시 받아도 같다 — 재시도는 원천 호출(과 일일 한도)만 세 배로 쓴다. 아니면
-    **아무것도 하지 않는다** — 호출자가 원 예외를 그대로 재던진다.
+    변경은 같은 응답을 다시 받아도 같다 — 재시도는 원천 호출(과 일일 한도)만 세 배로 쓴다.
+    라이브러리 alias 표를 원천에 맞추고 핀을 올려야 풀린다. 아니면 **아무것도 하지 않는다** —
+    호출자가 원 예외를 그대로 재던진다. 같은 사슬에 일일 한도 소진도 있으면 공용 판정 순서대로
+    한도 소진 ``Failure``가 된다(둘 다 재시도를 끈다).
     """
 
     cause = provider_schema_drift_cause(exc)
     if cause is None:
         return
-    observed = observed_upstream_requests()
-    spend: dict[str, str] = (
-        {} if observed is None else {UPSTREAM_REQUESTS_METADATA_KEY: str(observed)}
-    )
-    raise Failure(
-        description=(
-            "provider 원천 형식 변경(schema drift) — 같은 응답을 다시 받아도 같으므로 "
-            "step 재시도를 끈다. 라이브러리 alias 표를 원천에 맞추고 핀을 올려야 풀린다. "
-            f"원 예외: {type(cause).__name__}: {cause}"
-        ),
-        metadata={
-            "failure_kind": "schema_drift",
-            "provider_error": type(cause).__name__,
-            "provider_module": type(cause).__module__.split(".", 1)[0],
-            "step_retries_suppressed": "true",
-            **spend,
-        },
-        allow_retries=False,
-    ) from exc
+    quota = quota_exhaustion_cause(exc)
+    raise _terminal(exc, cause if quota is None else quota) from exc

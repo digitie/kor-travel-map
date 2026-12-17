@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
@@ -432,10 +431,8 @@ def test_patch_merged_uses_advisory_lock(
 
     seen_lock: list[str] = []
 
-    @asynccontextmanager
-    async def _lock(_session: Any, key: str) -> AsyncIterator[None]:
+    async def _lock(_session: Any, key: str) -> None:
         seen_lock.append(key)
-        yield None
 
     async def _merge(_session: Any, review_id: str, **kwargs: Any) -> MergeOutcome:
         assert review_id == "review-1"
@@ -451,7 +448,7 @@ def test_patch_merged_uses_advisory_lock(
             queue_updated=True,
         )
 
-    monkeypatch.setattr(router_mod, "advisory_lock", _lock)
+    monkeypatch.setattr(router_mod, "xact_advisory_lock", _lock)
     monkeypatch.setattr(router_mod, "merge_dedup_review", _merge)
 
     response = client.patch(
@@ -477,14 +474,13 @@ def test_patch_merged_not_found_returns_404(
 ) -> None:
     from kortravelmap.api.routers import dedup_review as router_mod
 
-    @asynccontextmanager
-    async def _lock(_session: Any, _key: str) -> AsyncIterator[None]:
-        yield None
+    async def _lock(_session: Any, _key: str) -> None:
+        return None
 
     async def _merge(_session: Any, review_id: str, **_kwargs: Any) -> MergeOutcome:
         raise MergeNotFoundError(f"review_id 없음 — {review_id!r}")
 
-    monkeypatch.setattr(router_mod, "advisory_lock", _lock)
+    monkeypatch.setattr(router_mod, "xact_advisory_lock", _lock)
     monkeypatch.setattr(router_mod, "merge_dedup_review", _merge)
 
     response = client.patch(
@@ -503,14 +499,13 @@ def test_patch_merged_conflict_returns_409(
 ) -> None:
     from kortravelmap.api.routers import dedup_review as router_mod
 
-    @asynccontextmanager
-    async def _lock(_session: Any, _key: str) -> AsyncIterator[None]:
-        yield None
+    async def _lock(_session: Any, _key: str) -> None:
+        return None
 
     async def _merge(_session: Any, _review_id: str, **_kwargs: Any) -> MergeOutcome:
         raise MergeConflictError("이미 검토된 후보(status='merged')")
 
-    monkeypatch.setattr(router_mod, "advisory_lock", _lock)
+    monkeypatch.setattr(router_mod, "xact_advisory_lock", _lock)
     monkeypatch.setattr(router_mod, "merge_dedup_review", _merge)
 
     response = client.patch(
@@ -529,14 +524,13 @@ def test_patch_merged_unknown_merge_error_hides_internal_message(
 ) -> None:
     from kortravelmap.api.routers import dedup_review as router_mod
 
-    @asynccontextmanager
-    async def _lock(_session: Any, _key: str) -> AsyncIterator[None]:
-        yield None
+    async def _lock(_session: Any, _key: str) -> None:
+        return None
 
     async def _merge(_session: Any, _review_id: str, **_kwargs: Any) -> MergeOutcome:
         raise MergeError("internal merge detail")
 
-    monkeypatch.setattr(router_mod, "advisory_lock", _lock)
+    monkeypatch.setattr(router_mod, "xact_advisory_lock", _lock)
     monkeypatch.setattr(router_mod, "merge_dedup_review", _merge)
 
     response = client.patch(

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { buildProxyTarget, ProxyTargetError } from "./proxy";
+import { BffTargetError } from "@kor-travel/ui/admin-bff";
+
+import { buildMapProxyTarget as buildProxyTarget } from "./proxy";
 
 function expectProxyTargetError(
   action: () => unknown,
   status: 400 | 502,
-  code: ProxyTargetError["code"],
+  code: BffTargetError["code"],
 ) {
-  expect(action).toThrow(ProxyTargetError);
+  expect(action).toThrow(BffTargetError);
   try {
     action();
   } catch (error) {
@@ -15,7 +17,7 @@ function expectProxyTargetError(
   }
 }
 
-describe("buildProxyTarget", () => {
+describe("buildMapProxyTarget", () => {
   it("valid internal http base에 대해 internal origin target만 만든다", () => {
     const target = buildProxyTarget(
       ["v1", "admin", "features"],
@@ -87,4 +89,24 @@ describe("buildProxyTarget", () => {
       "ADMIN_PROXY_TARGET_REJECTED",
     );
   });
+});
+
+describe("buildMapProxyTarget Map 허용 경로", () => {
+  it.each(["/health", "/version"])("%s는 정확히 일치할 때만 연다", (pathname) => {
+    const target = buildProxyTarget(
+      pathname.slice(1).split("/"),
+      "",
+      "http://127.0.0.1:12701",
+    );
+    expect(target.pathname).toBe(pathname);
+  });
+
+  it.each([["..", "v1"], ["v1", ".."], ["health", "x"]])(
+    "dot segment·허용 밖 경로 %s/%s는 400으로 거부한다",
+    (first, second) => {
+      expect(() =>
+        buildProxyTarget([first, second], "", "http://127.0.0.1:12701"),
+      ).toThrow(BffTargetError);
+    },
+  );
 });

@@ -66,22 +66,35 @@ class _SharedLockTable:
         return len(self._held)
 
 
+class _Scalar:
+    def scalar(self) -> None:
+        return None
+
+
 class _FakeSession:
-    """`advisory_lock`이 쓰는 두 문장만 이해하는 session."""
+    """`xact_advisory_lock`이 쓰는 문장과 transaction 끝(commit)만 이해하는 session.
+
+    gate lock은 transaction-level이다 — executor phase transaction이 끝날 때 풀린다.
+    그래서 worker는 gate를 나온 뒤 `commit()`으로 phase 끝을 흉내 낸다.
+    """
 
     def __init__(self, table: _SharedLockTable) -> None:
         self._table = table
+        self._xact_locks: list[int] = []
 
     async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
         sql = str(statement)
         lock_id = int((params or {})["lock_id"])
-        if "pg_advisory_lock" in sql:
+        if "pg_advisory_xact_lock" in sql:
             await self._table.acquire(lock_id)
-        elif "pg_advisory_unlock" in sql:
-            await self._table.release(lock_id)
-        else:  # pragma: no cover - 이 검사가 보는 문장은 둘뿐이다.
+            self._xact_locks.append(lock_id)
+        else:  # pragma: no cover - 이 검사가 보는 문장은 하나뿐이다.
             raise AssertionError(f"예상하지 못한 문장: {sql}")
-        return None
+        return _Scalar()
+
+    async def commit(self) -> None:
+        while self._xact_locks:
+            await self._table.release(self._xact_locks.pop())
 
 
 @pytest.mark.asyncio
@@ -94,11 +107,13 @@ async def test_gated_work_never_overlaps_across_sessions() -> None:
 
     async def worker() -> None:
         nonlocal overlap, inside
-        async with provider_rate_gate(_FakeSession(table), KREX_RATE_GATE):
+        session = _FakeSession(table)
+        async with provider_rate_gate(session, KREX_RATE_GATE):
             inside += 1
             overlap = max(overlap, inside)
             await asyncio.sleep(0.02)
             inside -= 1
+        await session.commit()
 
     await asyncio.gather(*(worker() for _ in range(4)))
 
@@ -121,8 +136,10 @@ async def test_the_handover_leaves_a_gap_so_the_seam_does_not_burst() -> None:
     entered: list[float] = []
 
     async def worker() -> None:
-        async with provider_rate_gate(_FakeSession(table), KREX_RATE_GATE):
+        session = _FakeSession(table)
+        async with provider_rate_gate(session, KREX_RATE_GATE):
             entered.append(asyncio.get_running_loop().time())
+        await session.commit()
 
     await asyncio.gather(*(worker() for _ in range(3)))
 

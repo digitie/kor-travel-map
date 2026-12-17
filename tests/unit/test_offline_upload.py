@@ -502,9 +502,8 @@ def _patch_offline_job_repos(
     *,
     lock_acquired: bool = True,
 ) -> None:
-    @asynccontextmanager
-    async def _try_advisory_lock(_session: object, _key: str) -> AsyncIterator[bool]:
-        yield lock_acquired
+    async def _try_xact_advisory_lock(_session: object, _key: str) -> bool:
+        return lock_acquired
 
     async def _get_offline_upload(_session: object, upload_id: str) -> OfflineUpload | None:
         return calls.upload if upload_id == calls.upload.upload_id else None
@@ -645,7 +644,9 @@ def _patch_offline_job_repos(
         calls.load_state = status
         return calls._replace_upload(state=status)
 
-    monkeypatch.setattr(offline_upload_mod, "try_advisory_lock", _try_advisory_lock)
+    monkeypatch.setattr(
+        offline_upload_mod, "try_xact_advisory_lock", _try_xact_advisory_lock
+    )
     monkeypatch.setattr(offline_upload_mod, "get_offline_upload", _get_offline_upload)
     monkeypatch.setattr(
         offline_upload_mod,

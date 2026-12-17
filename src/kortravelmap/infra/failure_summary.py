@@ -81,6 +81,10 @@ _SECRET_ASSIGNMENT = re.compile(
 _URL_QUERY = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://[^\s?#'\"<>]+)\?[^\s#'\"<>]*")
 _URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^/\s:@]+:[^/\s@]+@")
 _BEARER = re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=\-]+")
+#: 인증·쿠키 header 값은 scheme과 관계없이 줄 끝까지 통째로 걷는다 — ``Authorization: Basic …``·
+#: ``Digest …``·``Cookie: a=b; c=d``의 뒤 토큰이 한 토큰 규칙(``_SECRET_ASSIGNMENT``)을 빠져나갔다
+#: (common 가림 규칙과 같은 범위, 공용화 2단계 점검).
+_AUTH_HEADER = re.compile(r"(?im)\b((?:proxy-)?authorization|cookie|set-cookie)(\s*:\s*)[^\r\n]*")
 _WHITESPACE = re.compile(r"\s+")
 
 
@@ -92,7 +96,8 @@ def redact_failure_text(text: str, *, limit: int = MAX_FAILURE_MESSAGE_CHARS) ->
     cleaned = _URL_CREDENTIALS.sub(r"\1***@", cleaned)
     cleaned = _URL_QUERY.sub(r"\1?…", cleaned)
     # bearer 먼저 — ``Authorization: Bearer x``에서 할당 규칙이 ``Bearer``만 가리고 토큰을 남기지
-    # 않게 한다.
+    # 않게 한다. header 형식(``이름: 값``)은 그보다 먼저 줄 끝까지 가린다.
+    cleaned = _AUTH_HEADER.sub(r"\1\2***", cleaned)
     cleaned = _BEARER.sub(r"\1***", cleaned)
     cleaned = _SECRET_ASSIGNMENT.sub(r"\1***", cleaned)
     cleaned = _WHITESPACE.sub(" ", cleaned).strip()

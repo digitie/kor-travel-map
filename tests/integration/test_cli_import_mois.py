@@ -128,7 +128,7 @@ async def test_cli_import_mois_skips_when_locked(
 
     # 다른 세션이 import advisory lock을 쥐고 있으면 CLI job은 즉시 skip.
     async with (
-        AsyncSession(migrated_engine) as holder,
+        migrated_engine.connect() as holder,
         advisory_lock(holder, key),
     ):
         rc = await args.func(args)  # type: ignore[attr-defined]

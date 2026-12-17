@@ -143,6 +143,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/backups/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Db Backup History
+         * @description Manager가 공용 엔진으로 만든 Map DB 백업 이력(읽기 전용, 최신순).
+         *
+         *     ``/{backup_id}``보다 먼저 선언해야 ``history``가 standalone backup id로 잡히지 않는다.
+         */
+        get: operations["list_db_backup_history_v1_admin_backups_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/backups/history/{role}/{backup_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Db Backup History Item
+         * @description DB 백업 한 개의 manifest·파일 목록. ``verify=true``면 엔진 ``quick`` 검증을 붙인다.
+         *
+         *     quick 검증은 덤프 전체 sha256을 다시 계산하므로 큰 덤프에서는 수 초 이상 걸린다.
+         *     복원 계획·실행은 Manager 몫이라 여기서 만들지 않는다.
+         */
+        get: operations["get_db_backup_history_item_v1_admin_backups_history__role___backup_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/backups/{backup_id}": {
         parameters: {
             query?: never;
@@ -9280,6 +9325,139 @@ export interface components {
         DagsterSummaryResponse: {
             data: components["schemas"]["DagsterSummaryData"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * DbBackupDetailData
+         * @description ``GET /admin/backups/history/{role}/{backup_id}`` data.
+         */
+        DbBackupDetailData: {
+            /** Files */
+            files: components["schemas"]["DbBackupFile"][];
+            /** Manifest */
+            manifest?: {
+                [key: string]: unknown;
+            } | null;
+            record: components["schemas"]["DbBackupRecord"];
+            verify?: components["schemas"]["DbBackupVerify"] | null;
+        };
+        /**
+         * DbBackupDetailResponse
+         * @description ``GET /admin/backups/history/{role}/{backup_id}`` response.
+         */
+        DbBackupDetailResponse: {
+            data: components["schemas"]["DbBackupDetailData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /**
+         * DbBackupFile
+         * @description artifact 안 파일. ``engine=false``는 RustFS·증거 JSONL 같은 앱 부가 파일.
+         */
+        DbBackupFile: {
+            /** Engine */
+            engine: boolean;
+            /** Name */
+            name: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /**
+         * DbBackupFinding
+         * @description 엔진 검증 finding(가린 한 줄 메시지).
+         */
+        DbBackupFinding: {
+            /** Blocking */
+            blocking: boolean;
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * DbBackupHistoryData
+         * @description ``GET /admin/backups/history`` data.
+         */
+        DbBackupHistoryData: {
+            /**
+             * Configured
+             * @description DB 백업 root(``KOR_TRAVEL_MAP_API_DB_BACKUP_ROOT``)가 설정됐는지.
+             */
+            configured: boolean;
+            /** Expected Interval Hours */
+            expected_interval_hours?: number | null;
+            /** Items */
+            items: components["schemas"]["DbBackupRecord"][];
+            /** Roles */
+            roles: string[];
+        };
+        /**
+         * DbBackupHistoryResponse
+         * @description ``GET /admin/backups/history`` response.
+         */
+        DbBackupHistoryResponse: {
+            data: components["schemas"]["DbBackupHistoryData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /**
+         * DbBackupRecord
+         * @description 공용 엔진 v1 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.
+         *
+         *     ``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를
+         *     내므로 nullable 필드도 required로 둔다(TS 형식 일치).
+         */
+        DbBackupRecord: {
+            /** Backup Id */
+            backup_id: string;
+            /** Created At */
+            created_at: string | null;
+            /** Database */
+            database: string | null;
+            /** Labels */
+            labels: {
+                [key: string]: string;
+            };
+            /** Pinned */
+            pinned: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Retention */
+            retention: ("default" | "scheduled" | "pinned") | null;
+            /** Role */
+            role: string;
+            /** Schema Revision */
+            schema_revision: string | null;
+            /** Server Version */
+            server_version: string | null;
+            /** Sha256 */
+            sha256: string | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /** Source Instance */
+            source_instance: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "unreadable";
+        };
+        /**
+         * DbBackupVerify
+         * @description 엔진 ``quick`` 검증 결과(manifest·``SHA256SUMS`` 전체·덤프 sha256).
+         */
+        DbBackupVerify: {
+            /** Findings */
+            findings: components["schemas"]["DbBackupFinding"][];
+            /**
+             * Level
+             * @constant
+             */
+            level: "quick";
+            /** Ok */
+            ok: boolean;
+            /**
+             * Trusted
+             * @description 신뢰 검사는 복원 실행자(Manager)의 검사라 앱에서는 항상 null.
+             */
+            trusted?: boolean | null;
         };
         /**
          * DedupFeatureRecord
@@ -18756,6 +18934,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackupOperationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_db_backup_history_v1_admin_backups_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DbBackupHistoryResponse"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_db_backup_history_item_v1_admin_backups_history__role___backup_id__get: {
+        parameters: {
+            query?: {
+                verify?: boolean;
+            };
+            header?: never;
+            path: {
+                role: string;
+                backup_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DbBackupDetailResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1573,6 +1573,25 @@ class ApiSettings(BaseSettings):
         le=21600.0,
         description="Backup command execution timeout seconds.",
     )
+    db_backup_root: Path | None = Field(
+        default=None,
+        description=(
+            "Manager가 공용 엔진(``kortravelcommon.db_backup`` manifest v1)으로 만드는 "
+            "DB 백업 root(``<root>/<role>/<backup_id>/``). 읽기 전용 mount를 가리킨다. "
+            "None이면 ``GET /admin/backups/history``가 빈 이력과 ``configured=false``를 "
+            "돌려준다. Map은 이 root에 쓰지 않는다."
+        ),
+    )
+    db_backup_expected_interval_hours: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=24.0 * 31,
+        description=(
+            "Map 역할(``map_app``·``map_dagster``)의 기대 백업 간격(시간). 값이 있으면 "
+            "admin 이력 표가 최신 백업이 1.25배를 넘을 때 신선도 경고를 낸다. 주기 정본은 "
+            "Manager cron이므로 그 값과 맞춰 둔다."
+        ),
+    )
 
     @property
     def is_production(self) -> bool:

@@ -22,14 +22,15 @@ from time import monotonic, perf_counter
 from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, Request
+from kortravelcommon.web.read_budget import apply_statement_budget_sync
 from kortravelmap.infra.db import make_async_engine
 from kortravelmap.infra.public_read_budget import (
     PUBLIC_READ_DEADLINE_INFO_KEY,
     ReadBudgetExceeded,
-    public_read_statement_timeout_ms,
+    public_read_deadline,
 )
 from kortravelmap.settings import KorTravelMapSettings
-from sqlalchemy import event, text
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.pool import AsyncAdaptedQueuePool
 from sqlalchemy.util import queue as sqla_queue
@@ -327,13 +328,14 @@ async def _public_read_budget(
 def _apply_budget_on_begin(
     session: Session, _transaction: SessionTransaction, connection: Connection
 ) -> None:
-    """transaction이 연결을 얻은 직후 남은 시간을 ``statement_timeout``으로 건다(왕복 1)."""
-    timeout_ms = public_read_statement_timeout_ms(session)  # type: ignore[arg-type]
-    if timeout_ms is None:
-        return
-    connection.execute(
-        text("SELECT set_config('statement_timeout', :timeout, true)"),
-        {"timeout": f"{timeout_ms}ms"},
+    """transaction이 연결을 얻은 직후 남은 시간을 ``statement_timeout``으로 건다(왕복 1).
+
+    계산·SQL은 공용 ``kortravelcommon.web.read_budget.apply_statement_budget_sync``다. 마감은
+    ``session.info``에서 꺼내 ``deadline=``으로 명시한다 — 없으면 ``None``(공용 문맥 값을 보지
+    않는다). ``lock_timeout``은 건드리지 않는다. 여유·바닥은 공용 기본값(0.3초·250 ms)과 같다.
+    """
+    apply_statement_budget_sync(
+        connection, public_read_deadline(session), lock_timeout_ms=None
     )
 
 

@@ -28,12 +28,11 @@ _SNAPSHOT_GC_KEY = "cache-target-snapshot-gc"
 
 
 async def test_try_lock_mutual_exclusion_and_release(pg_engine: AsyncEngine) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     # 두 독립 세션 = 두 connection (advisory lock은 connection 단위).
     async with (
-        AsyncSession(pg_engine) as s1,
-        AsyncSession(pg_engine) as s2,
+        pg_engine.connect() as s1,
+        pg_engine.connect() as s2,
     ):
         async with try_advisory_lock(s1, _KEY) as acquired1:
             assert acquired1 is True
@@ -49,11 +48,10 @@ async def test_try_lock_mutual_exclusion_and_release(pg_engine: AsyncEngine) -> 
 
 
 async def test_blocking_lock_releases_on_exit(pg_engine: AsyncEngine) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     async with (
-        AsyncSession(pg_engine) as s1,
-        AsyncSession(pg_engine) as s2,
+        pg_engine.connect() as s1,
+        pg_engine.connect() as s2,
     ):
         async with advisory_lock(s1, _KEY), try_advisory_lock(s2, _KEY) as acquired:
             # 보유 중 → 둘째 세션 try는 실패.
@@ -64,14 +62,13 @@ async def test_blocking_lock_releases_on_exit(pg_engine: AsyncEngine) -> None:
 
 
 async def test_same_session_reentrant_via_int_key(pg_engine: AsyncEngine) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     from kortravelmap.infra.advisory_lock import advisory_lock_key
 
     lock_id = advisory_lock_key(_KEY)
     # int 키도 동일 동작 (해싱 생략).
     async with (
-        AsyncSession(pg_engine) as s1,
+        pg_engine.connect() as s1,
         try_advisory_lock(s1, lock_id) as acquired,
     ):
         assert acquired is True
@@ -81,11 +78,10 @@ async def test_client_provider_run_lock_excludes_other_process_path(
     pg_engine: AsyncEngine,
 ) -> None:
     """client 공개 lock이 독립 connection의 동일 provider 실행을 막고 해제한다."""
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     key = "provider-run:test-provider"
     client = AsyncKorTravelMapClient(pg_engine)
-    async with AsyncSession(pg_engine) as competitor:
+    async with pg_engine.connect() as competitor:
         async with (
             client.provider_run_lock(key),
             try_advisory_lock(competitor, key) as acquired,
@@ -107,7 +103,7 @@ async def test_provider_run_lock_body_runs_on_the_dagster_single_connection_pool
     연결을 쥔 탓에 그 자리에서 ``QueuePool limit of size 1 overflow 0``으로 죽었다.
     실제 Dagster runtime login으로 같은 pool 모양의 engine을 만들어 그 순서를 재현한다.
     """
-    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.ext.asyncio import create_async_engine
 
     from kortravelmap.providers.kor_travel_transport import (
         DATASET_KEY_HIGHWAY_INCIDENTS,
@@ -125,7 +121,7 @@ async def test_provider_run_lock_body_runs_on_the_dagster_single_connection_pool
     client = AsyncKorTravelMapClient(engine)
     try:
         # advisory lock은 database 단위다 — 경쟁자는 runtime engine과 같은 DB에 붙는다.
-        async with AsyncSession(migrated_engine) as competitor:
+        async with migrated_engine.connect() as competitor:
             async with client.provider_run_lock(key):
                 watermark = await client.get_notice_snapshot_watermark(
                     provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,

@@ -286,8 +286,9 @@ CLI `codegraph callers`/`impact`/`callees`. 신규 파일만 추가하고 기존
    git diff --cached -U0 | grep -nEi '(api[_-]?key|secret|password|passwd|token|pbkdf2_sha256|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY)' \
      && echo '⛔ 의심 항목 — 푸시 중지' || echo '✅ 일반 비밀 패턴 없음'
    ```
-3. **docs redaction 가드** — `python scripts/check_prod_redaction.py` (tracked docs에
-   prod 도메인/IP 없음; pre-commit·CI에도 박혀 있음).
+3. **docs redaction 가드** — `python ../kor-travel-common/tools/check_prod_redaction.py --root .
+   --patterns .prod-redaction-patterns --scope docs --staged` (docs에 prod 도메인/IP 없음; 정책은
+   `.prod-redaction-patterns`, pre-commit·CI `common-repo-tooling.yml`에도 박혀 있음).
 4. **프로젝트별 민감값 스캔** — `docs/deploy-runbook.local.md` §6의 "푸시 전 추가 스캔"
    grep으로 prod 호스트 IP·도메인·SSH 사용자·관리자 비번 등 **map 구체 민감값**도 검색
    (그 값들은 런북에만 두고 커밋 파일엔 절대 적지 않는다 — `<prod-host>` 등 placeholder만).
@@ -300,10 +301,11 @@ CLI `codegraph callers`/`impact`/`callees`. 신규 파일만 추가하고 기존
 - [ ] `pytest -q` (unit + integration 일부) 통과
 - [ ] `ruff check .` / `mypy --strict` / `lint-imports` 통과
 - [ ] **GitHub Actions CI green 통과 후 머지** (ADR-038, 2026-05-27 재활성화) —
-      `.github/workflows/{ci,lint,openapi}.yml` 모두 통과 + 1 review approval.
+      `.github/workflows/{ci,lint,openapi,common-repo-tooling}.yml` 모두 통과 + 1 review approval.
 - [ ] **journal 조각** `docs/journal.d/<브랜치의 / 를 - 로>.md` 추가 — `docs/journal.md`는 직접 고치지
       않는다(첫 줄 `## YYYY-MM-DD — 제목`, 후속 단계는 `- 다음:` 줄). 조각은 docs 전용 접기 PR이
-      `scripts/assemble_fragments.py --apply`로 머지 순서대로 정본 상단에 접는다. 정본은 `docs/tasks-rule.md` §9.
+      `python ../kor-travel-common/tools/fragments.py --root . apply`로 머지 순서대로 정본 상단에 접는다.
+      정본은 `docs/tasks-rule.md` §9.
 - [ ] `docs/resume.md`는 PR마다 고치지 않는다 — 접기 PR·소유자 우선순위 변경 때만(§9.3). 열린 후속 작업은
       `docs/tasks.md`.
       ↳ journal·resume는 2026-07-26 이후만 담는다. 과거 기록은 `docs/archive/`(읽기 전용)로 분리했으며

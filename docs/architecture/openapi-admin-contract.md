@@ -153,7 +153,7 @@ list 성공 예:
 | `admin-dedup` | `/admin/features/dedup-reviews` | 중복 검토 |
 | `admin-issues` | `/admin/issues` | 주소/정합성 이슈 운영 처리(목록/단건/PATCH 7 action). T-DA-13 구현 완료. admin UI는 T-212b 후속 |
 | `admin-offline` | `/admin/offline-uploads` | 오프라인 파일 업로드/검증/적재 |
-| `admin-backups` | `/admin/backups` | audit-only backup artifact 조회·생성. retire된 restore URI는 인증 뒤 `410` |
+| `admin-backups` | `/admin/backups` | audit-only standalone backup artifact 조회·생성 + Manager DB 백업(공용 엔진 v1) 이력 읽기(`/history`). retire된 restore URI는 인증 뒤 `410` |
 | `ops-datasets` | `/ops/datasets` | provider×dataset 상태·정책·fixture preview 통합 |
 | `ops-pipeline` | `/ops/pipeline` | 실행·event·Dagster·schedule 조회와 조작 통합 |
 | `ops` | `/ops` | metrics, consistency, health-deep, system/API log 관측 read |

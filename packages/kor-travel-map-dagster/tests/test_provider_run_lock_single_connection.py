@@ -15,22 +15,15 @@ lock이 연결을 쥐는 성질은 그대로 지킨다(그것이 결함의 원�
 
 from __future__ import annotations
 
-import importlib
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
+from kortravelcommon import pg_advisory
 from kortravelmap.client import AsyncKorTravelMapClient
 from sqlalchemy import event, text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-
-from kortravelmap import client as client_module
-
-# `kortravelmap.infra`가 같은 이름의 함수를 재노출하므로 모듈은 이름으로 가져온다.
-advisory_lock_module = importlib.import_module("kortravelmap.infra.advisory_lock")
 
 _KEY = "provider-run:test:single-connection"
 
@@ -55,32 +48,22 @@ def _single_connection_engine(db_path: Path) -> AsyncEngine:
 def lock_events(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """PostgreSQL 전용 lock SQL을 연결을 실제로 쥐는 SQLite 대역으로 바꾼다.
 
-    수정 후 경로는 ``connection_advisory_lock``이 부르는 infra의 획득·해제 한 문장을,
-    수정 전 경로(그리고 큐 결합 경로)는 ``advisory_lock``을 쓴다 — 둘 다 바꿔야 수정
-    전 코드에서도 같은 pool timeout이 재현된다. 대역도 lock 문장을 executor에서
-    실행하므로 session이면 그 순간 pool에서 연결을 꺼내 lock 구간 내내 쥔다.
+    ``connection_advisory_lock``은 공용 ``kortravelcommon.pg_advisory``로 위임하고, 공용
+    helper의 lock 문장은 모두 ``_scalar`` 한 곳을 지난다 — 그 자리를 바꾼다. 대역도 lock
+    문장을 executor에서 실행하므로 session이면 그 순간 pool에서 연결을 꺼내 lock 구간
+    내내 쥔다. 기록 키는 문자열 키가 아니라 lock id다(공용 helper가 미리 해싱한다).
     """
     events: list[str] = []
 
-    async def _acquire(executor: Any, key: str | int) -> None:
-        await executor.execute(text("SELECT 1"))
-        events.append(f"lock:{key}")
+    async def _scalar(conn: Any, sql: str, lock_id: int) -> Any:
+        await conn.execute(text("SELECT 1"))
+        if "pg_advisory_unlock" in sql:
+            events.append("unlock")
+            return True
+        events.append("lock")
+        return None
 
-    async def _release(executor: Any, key: str | int) -> None:
-        await executor.execute(text("SELECT 1"))
-        events.append(f"unlock:{key}")
-
-    @asynccontextmanager
-    async def _holding_lock(executor: Any, key: str | int) -> AsyncIterator[None]:
-        await _acquire(executor, key)
-        try:
-            yield
-        finally:
-            await _release(executor, key)
-
-    monkeypatch.setattr(advisory_lock_module, "acquire_session_advisory_lock", _acquire)
-    monkeypatch.setattr(advisory_lock_module, "release_session_advisory_lock", _release)
-    monkeypatch.setattr(client_module, "advisory_lock", _holding_lock)
+    monkeypatch.setattr(pg_advisory, "_scalar", _scalar)
     return events
 
 
@@ -103,7 +86,7 @@ async def test_locked_body_db_calls_reuse_the_single_pooled_connection(
             # 갇히지 않는다).
             async with observer.connect() as conn:
                 assert (await conn.execute(text("SELECT v FROM marker"))).scalar_one() == 1
-        assert lock_events == [f"lock:{_KEY}", f"unlock:{_KEY}"]
+        assert lock_events == ["lock", "unlock"]
 
         # lock 밖에서는 원래 engine-bound factory로 돌아온다.
         async with client._session_factory() as session:
@@ -146,7 +129,7 @@ async def test_locked_body_failure_discards_the_lock_connection(
             await _fail_inside_lock()
 
         assert client._session_factory is unpinned
-        assert lock_events == [f"lock:{_KEY}"]
+        assert lock_events == ["lock"]
         assert invalidated == [1]
         # 버린 자리에 새 연결이 생긴다 — 막혀 있으면 pool timeout으로 죽는다.
         async with client._session_factory() as again:
@@ -171,12 +154,14 @@ async def test_lock_release_failure_discards_the_connection_and_raises(
         class _UnlockFailed(RuntimeError):
             pass
 
-        async def _failing_release(_executor: Any, _key: str | int) -> None:
-            raise _UnlockFailed
+        locking_scalar = pg_advisory._scalar
 
-        monkeypatch.setattr(
-            advisory_lock_module, "release_session_advisory_lock", _failing_release
-        )
+        async def _failing_release(conn: Any, sql: str, lock_id: int) -> Any:
+            if "pg_advisory_unlock" in sql:
+                raise _UnlockFailed
+            return await locking_scalar(conn, sql, lock_id)
+
+        monkeypatch.setattr(pg_advisory, "_scalar", _failing_release)
 
         async def _run() -> None:
             # 두 번째 context는 lock 진입 뒤에 평가된다 — lock 연결에 묶인 factory다.

@@ -649,6 +649,20 @@ async function mockBackupOperations(page: Page) {
       return;
     }
 
+    if (request.method() === "GET" && apiPath === "/v1/admin/backups/history") {
+      // Manager DB 백업 이력 — root 미설정(기본). 이력 표는 그려지지 않는다.
+      await fulfillJson(route, {
+        data: {
+          configured: false,
+          roles: ["map_app", "map_dagster"],
+          expected_interval_hours: null,
+          items: [],
+        },
+        meta: { duration_ms: 1, request_id: "e2e-db-backup-history" },
+      });
+      return;
+    }
+
     throw new Error(`Unhandled backups route: ${request.method()} ${apiPath}`);
   });
 

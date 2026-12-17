@@ -1,34 +1,23 @@
+import { BffTargetError, createBffHandler } from "@kor-travel/ui/admin-bff";
 import { NextRequest } from "next/server";
 
-import { adminUsernameFromEnv, requestHasValidSession } from "@/lib/auth";
-import {
-  appendManualFeatureCreateHeaders,
-  buildProxyRequestInit,
-  buildProxyTarget,
-  forwardedProxyHeaders,
-  ProxyTargetError,
-} from "@/lib/proxy";
+import { verifyAdminRequest } from "@/lib/auth";
 import { ManualFeatureCreateCredentialError } from "@/lib/manual-feature-create";
-
-const INTERNAL_BASE =
-  process.env.KOR_TRAVEL_MAP_API_INTERNAL_URL ?? "http://127.0.0.1:12701";
-const FORWARDED_RESPONSE_HEADERS = [
-  // 운영 실시간 polling·capabilities(`live_cursor`)는 no-store다 — BFF가 캐시 지시를 지우면 중간 캐시가 옛 cursor를 줄 수 있다.
-  "cache-control",
-  "content-type",
-  "content-disposition",
-  "etag",
-  "idempotency-replayed",
-  "location",
-  "retry-after",
-  "x-request-id",
-] as const;
+import {
+  buildMapProxyTarget,
+  manualFeatureCreateHeaders,
+  MAP_PROXY_PUBLIC_PATH_PREFIX,
+  MAP_PROXY_TARGETS,
+  mapProxyInternalBase,
+  mapProxyPrincipalHeaders,
+} from "@/lib/proxy";
 
 function problemJson(
   status: number,
   code: string,
   detail: string,
   title = detail,
+  headers?: Record<string, string>,
 ): Response {
   const requestId = crypto.randomUUID();
   return Response.json(
@@ -45,48 +34,46 @@ function problemJson(
       status,
       headers: {
         "Content-Type": "application/problem+json",
+        "Cache-Control": "no-store",
         "X-Request-ID": requestId,
+        ...headers,
       },
     },
   );
 }
 
-function forwardedResponseHeaders(source: Headers): Array<[string, string]> {
-  const headers = FORWARDED_RESPONSE_HEADERS.flatMap(
-    (name): Array<[string, string]> => {
-      const value = source.get(name);
-      return value === null ? [] : [[name, value]];
-    },
-  );
-  return source.has("content-type")
-    ? headers
-    : [...headers, ["content-type", "application/json"]];
-}
+// route가 먼저 검증한 내부 경로를 인가 단계(수동 생성 token 판정)에 넘긴다.
+const targetPaths = new WeakMap<Request, string>();
 
-async function proxy(
-  request: NextRequest,
-  context: { params: Promise<{ path: string[] }> },
-) {
-  const params = await context.params;
-  let target: URL;
-  try {
-    target = buildProxyTarget(params.path, request.nextUrl.search, INTERNAL_BASE);
-  } catch (error) {
-    if (error instanceof ProxyTargetError) {
-      return problemJson(error.status, error.code, error.message);
+/**
+ * 공용 BFF handler. 요청·응답 헤더 허용 목록, 요청 ID 재발급, 취소(499)·연결 실패(502)는 공용 계약이다.
+ * 내부 API의 3xx(FastAPI 끝 슬래시 307 등)는 내부 경로를 `/api/proxy` 접두로 바꾼 것만 전달하고,
+ * 다른 origin을 가리키면 502로 닫는다. 생성 응답(201)의 `Location`도 같은 규칙으로 바꾼다.
+ */
+const proxy = createBffHandler({
+  ...MAP_PROXY_TARGETS,
+  internalBase: () => mapProxyInternalBase(),
+  publicPathPrefix: MAP_PROXY_PUBLIC_PATH_PREFIX,
+  allowRedirects: true,
+  authorize: async (request) => {
+    const session = await verifyAdminRequest(request);
+    if (session.status === "invalid") {
+      return Response.json({ error: "AUTH_REQUIRED" }, { status: 401 });
     }
-    throw error;
-  }
-  if (!(await requestHasValidSession(request))) {
-    return Response.json({ error: "AUTH_REQUIRED" }, { status: 401 });
-  }
-  try {
-    let headers: Headers;
+    if (session.status !== "valid") {
+      return problemJson(
+        503,
+        "ADMIN_SESSION_UNAVAILABLE",
+        "Admin session could not be verified.",
+        "Admin session unavailable",
+        { "Retry-After": "5" },
+      );
+    }
+    let manualHeaders: Record<string, string>;
     try {
-      headers = appendManualFeatureCreateHeaders(
-        forwardedProxyHeaders(request.headers, adminUsernameFromEnv()),
+      manualHeaders = manualFeatureCreateHeaders(
         request.method,
-        target.pathname,
+        targetPaths.get(request) ?? "",
       );
     } catch (error) {
       if (error instanceof ManualFeatureCreateCredentialError) {
@@ -99,29 +86,33 @@ async function proxy(
       }
       throw error;
     }
-    const response = await fetch(target, {
-      ...buildProxyRequestInit(
-        request.method,
-        headers,
-        request.body,
-        request.signal,
-      ),
-      redirect: "manual",
-    });
-    return new Response(response.body, {
-      status: response.status,
-      headers: forwardedResponseHeaders(response.headers),
-    });
+    return {
+      headers: { ...mapProxyPrincipalHeaders(session.subject), ...manualHeaders },
+    };
+  },
+});
+
+async function handle(
+  request: NextRequest,
+  context: { params: Promise<{ path: string[] }> },
+) {
+  const { path } = await context.params;
+  try {
+    // 공용 handler도 같은 검증을 하지만, Map 오류 본문(problem+json·request_id)과 다시 인코딩할 수 없는
+    // segment(URIError)의 400 정규화를 위해 먼저 확인한다. credential 조립·fetch 전에 닫힌다.
+    const target = buildMapProxyTarget(path, request.nextUrl.search, mapProxyInternalBase());
+    targetPaths.set(request, target.pathname);
   } catch (error) {
-    if (request.signal.aborted) {
-      return new Response(null, { status: 499 });
+    if (error instanceof BffTargetError) {
+      return problemJson(error.status, error.code, error.message);
     }
     throw error;
   }
+  return proxy(request, path);
 }
 
-export const GET = proxy;
-export const POST = proxy;
-export const PUT = proxy;
-export const PATCH = proxy;
-export const DELETE = proxy;
+export const GET = handle;
+export const POST = handle;
+export const PUT = handle;
+export const PATCH = handle;
+export const DELETE = handle;

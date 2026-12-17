@@ -258,11 +258,19 @@ def test_a_cyclic_cause_chain_terminates() -> None:
 
 
 def _declare_quota_exception(monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
-    """선언 집합이 지금은 비어 있다(ADR-106) — 기제를 재려고 시험용 선언 하나를 끼운다."""
-    from kortravelmap.dagster import quota_exhaustion
+    """선언 집합이 지금은 비어 있다(ADR-106) — 기제를 재려고 시험용 선언 하나를 끼운다.
+
+    2026-12-17부터 선언은 ``MAP_POLICY``(공용 ``ProviderErrorPolicy``) 안에 있다 — 상수가 아니라
+    정책에 선언을 더해 바꿔 끼운다(판정은 호출 때 정책을 모듈에서 찾는다).
+    """
+    from kortravelmap.dagster import provider_error_policy
 
     pair = ("fakeprovider", "FakeQuotaExceededError")
-    monkeypatch.setattr(quota_exhaustion, "QUOTA_EXCEPTION_TYPES", frozenset({pair}))
+    monkeypatch.setattr(
+        provider_error_policy,
+        "MAP_POLICY",
+        provider_error_policy.MAP_POLICY.extend(quota_types={pair}),
+    )
     return pair
 
 
@@ -489,11 +497,22 @@ def test_the_guard_is_not_bypassed_by_an_unimported_symbol() -> None:
 
 
 def test_the_guard_module_reuses_the_declared_nonretryable_set() -> None:
-    """분류 집합의 정본은 하나여야 한다 — 층마다 다른 집합을 두면 둘이 된다."""
+    """분류 집합의 정본은 하나여야 한다 — 층마다 다른 집합을 두면 둘이 된다.
 
+    2026-12-17부터 정본은 공용 ``kortravelcommon.provider_errors.QUOTA_FAILURE_KINDS``다 — 쿼터
+    판정(``MAP_POLICY``)이 그것을 쓰고, ``upstream_retry``의 재시도 거절 집합도 같은 객체여야 한다.
+    """
+
+    from kortravelcommon import provider_errors
+
+    from kortravelmap.dagster import upstream_retry
+
+    assert upstream_retry.NONRETRYABLE_FAILURE_KINDS is provider_errors.QUOTA_FAILURE_KINDS, (
+        "`upstream_retry`가 쿼터 분류 집합을 따로 정의하면 공용 쿼터 판정과 갈라진다."
+    )
     source = (_PACKAGE / "quota_exhaustion.py").read_text(encoding="utf-8")
-    assert "from .upstream_retry import NONRETRYABLE_FAILURE_KINDS" in source, (
-        "쿼터 분류 집합을 이 모듈이 따로 정의하면 `upstream_retry`와 갈라진다."
+    assert "frozenset(" not in source, (
+        "쿼터 판정 모듈이 분류 집합을 따로 정의한다 — 공용 판정(`MAP_POLICY`)과 갈라진다."
     )
 
 

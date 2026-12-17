@@ -4,8 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DELETE, GET, POST } from "./route";
 
 vi.mock("@/lib/auth", () => ({
-  adminUsernameFromEnv: () => "proxy-test-admin",
-  requestHasValidSession: () => Promise.resolve(true),
+  verifyAdminRequest: () =>
+    Promise.resolve({
+      status: "valid",
+      subject: "proxy-test-admin",
+      sid: "proxy-test-sid",
+      issuedAt: 0,
+      expiresAt: 0,
+    }),
 }));
 
 describe("admin API proxy response headers", () => {
@@ -207,8 +213,9 @@ describe("admin API proxy response headers", () => {
     expect(response.status).toBe(201);
     expect(response.headers.get("etag")).toBe(entityTag);
     expect(response.headers.get("idempotency-replayed")).toBe("true");
+    // 내부 경로 Location은 브라우저가 닿는 BFF 접두로 바꿔 전달한다(공용 admin-bff publicPathPrefix).
     expect(response.headers.get("location")).toBe(
-      `/v1/admin/features/${featureId}`,
+      `/api/proxy/v1/admin/features/${featureId}`,
     );
     expect(response.headers.get("x-request-id")).toBe("manual-create-request");
     expect(response.headers.get("x-upstream-internal")).toBeNull();
@@ -225,7 +232,7 @@ describe("admin API proxy response headers", () => {
     expect(forwarded.get("x-kor-travel-map-actor")).toBe("proxy-test-admin");
   });
 
-  it("manual feature create redirect는 follow하지 않고 응답 자체만 전달한다", async () => {
+  it("manual feature create의 외부 origin redirect는 follow하지 않고 위치를 노출하지 않는다", async () => {
     vi.stubEnv(
       "KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET",
       "manual-feature-admin-proxy-secret",
@@ -265,8 +272,33 @@ describe("admin API proxy response headers", () => {
     expect(forwarded.get("x-kor-travel-map-admin-feature-create-token")).toBe(
       "manual-feature-create-token-route-test-0001",
     );
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(redirectLocation);
+    // 내부 origin 밖을 가리키는 리디렉션은 공용 BFF가 502로 닫는다(위치 미노출).
+    expect(response.status).toBe(502);
+    expect(response.headers.get("location")).toBeNull();
+    expect(JSON.stringify(await response.json())).not.toContain("example.invalid");
+  });
+
+  it("내부 API의 끝 슬래시 307은 BFF 접두 경로로 바꿔 브라우저에 넘긴다", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(null, {
+        status: 307,
+        headers: { Location: "http://127.0.0.1:12701/v1/admin/features/?page_size=20" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const request = new NextRequest(
+      "http://127.0.0.1:12705/api/proxy/v1/admin/features?page_size=20",
+    );
+
+    const response = await GET(request, {
+      params: Promise.resolve({ path: ["v1", "admin", "features"] }),
+    });
+
+    expect(fetchMock.mock.calls[0]?.[1]?.redirect).toBe("manual");
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      "/api/proxy/v1/admin/features/?page_size=20",
+    );
   });
 
   it.each(["approve", "reject"] as const)(

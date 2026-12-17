@@ -16,67 +16,72 @@
 from __future__ import annotations
 
 import re
-import sys
+from collections.abc import Iterator
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS = REPO_ROOT / "docs" / "tasks.md"
 TASKS_DONE = REPO_ROOT / "docs" / "tasks-done.md"
 ACCEPTANCE = REPO_ROOT / "docs" / "tasks-acceptance.md"
 
-sys.path.insert(0, str(REPO_ROOT / "scripts"))
+# 마커 규약(`[ ]`·`[~]`만, 활성 원장의 `[x]` 금지)·malformed 체크박스·조용한 삭제는
+# common `tools/task_ledger.py`(`lint`·`deletions`)가 `common-repo-tooling.yml`의
+# task-ledger job에서 본다(설정 `docs/task-ledger.toml`, common
+# `docs/runbooks/repo-tooling.md` §5). 이 파일은 그 도구에 없는 **Map 고유 규약**(열린 task의
+# 해제 조건 기록·entry 길이·원장 fence 짝)만 남긴다. CI unit job에는 common checkout이
+# 없으므로 아래 읽기는 이 파일 안에 둔다 — 규약 판정(malformed 거절 등)은 하지 않고 내용 줄과
+# ID만 읽는다.
 
-from task_ledger_lint import parse_checkboxes  # noqa: E402
+_CHECKBOX = re.compile(r"^\s*(?:-|(?P<number>\d{1,3})\.)\s+\[(?P<state>[ x~/])\]\s+(?P<text>.*)$")
+_TASK_ID = re.compile(r"[*`]*\b(T-[A-Z0-9][A-Z0-9-]*)\b")
+_SECTION_HEADING = re.compile(r"^## (?P<title>.+?)\s*$")
+_FENCE = re.compile(r"^(```|~~~)")
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
-_ALLOWED_MARKERS = frozenset({" ", "~"})
-"""``docs/tasks-rule.md`` §4는 ``[ ]``·``[x]``·``[~]`` 셋을 정의한다.
 
-활성 파일에는 ``[x]``가 올 수 없으므로(아래 참조) 남는 것은 둘뿐이다. 규약에 없는
-``[/]``가 한때 6개 항목에 쓰였다 — 정의되지 않은 마커는 읽는 사람마다 다르게 해석한다.
-"""
+def _content_lines(text: str) -> Iterator[tuple[str, str | None]]:
+    """(내용 줄, 그 줄이 속한 `## ` 절의 task ID) — fence·HTML 주석 안은 내용이 아니다."""
+
+    without_comments = _HTML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    in_fence, marker = False, ""
+    section: str | None = None
+    for line in without_comments.splitlines():
+        fence = _FENCE.match(line.strip())
+        if fence:
+            if not in_fence:
+                in_fence, marker = True, fence.group(1)
+            elif line.strip().startswith(marker):
+                in_fence = False
+            continue
+        if in_fence:
+            continue
+        heading = _SECTION_HEADING.match(line)
+        if heading:
+            found = _TASK_ID.search(heading.group("title"))
+            section = found.group(1) if found else None
+        # 절 제목 줄 자신도 그 절에 귀속한다 — 체크박스가 없는 절도 이름은 보인다.
+        yield line, section
 
 
 def _items() -> list[tuple[str, str]]:
-    """활성 원장의 (marker, task) 목록 — 파싱 정본은 scripts/task_ledger_lint.py.
+    """활성 원장의 (marker, task) 목록 — 체크박스 줄에 직접 적힌 task ID만."""
 
-    종전 정규식은 열 0의 non-bold 항목만 봤다(R2-S2) — 들여쓰기·bold·backtick
-    변형이 세 테스트 전부에서 보이지 않았다. 공유 파서는 fence/주석도 제외하고
-    malformed 표기는 오류로 만든다.
-    """
-    text = TASKS.read_text(encoding="utf-8")
-    return [
-        (item.state, item.task_id)
-        for item in parse_checkboxes(text, source="docs/tasks.md")
-        if item.task_id is not None
-    ]
-
-
-def test_active_backlog_uses_defined_markers_only() -> None:
-    """``tasks.md``는 ``tasks-rule.md`` §4가 정의한 마커만 쓴다."""
-    items = _items()
-    assert items, "docs/tasks.md에서 backlog 항목을 하나도 읽지 못했다"
-    undefined = sorted(
-        {f"[{marker}] {task}" for marker, task in items if marker not in _ALLOWED_MARKERS}
-    )
-    assert not undefined, (
-        "docs/tasks-rule.md §4에 없는 status 마커다 — "
-        f"미완료는 `[ ]`, 부분완료는 `[~]`를 쓸 것: {undefined}"
-    )
+    items: list[tuple[str, str]] = []
+    for line, _ in _content_lines(TASKS.read_text(encoding="utf-8")):
+        match = _CHECKBOX.match(line)
+        if match is None:
+            continue
+        task = _TASK_ID.search(match.group("text"))
+        if task is not None:
+            items.append((match.group("state"), task.group(1)))
+    return items
 
 
-def test_completed_items_live_in_the_done_ledger() -> None:
-    """완료 항목은 활성 파일이 아니라 ``tasks-done.md``가 소유한다.
-
-    ``tasks.md`` 서문은 "완료되지 않은 작업만 나열한다"이고 ``tasks-rule.md`` §4는
-    ``[x]``를 ``tasks-done.md`` 소관으로 정의한다. 그런데 두 항목이 완료 원장에
-    엔트리 없이 활성 파일에서만 ``[x]``로 표시된 적이 있다. 완료 원장을 거치지 않는
-    완료 표시는 아무도 검토하지 않는다.
-    """
-    completed = sorted({task for marker, task in _items() if marker == "x"})
-    assert not completed, (
-        "docs/tasks.md에 완료 표시가 남아 있다 — 근거와 함께 docs/tasks-done.md로 "
-        f"이관하거나, 해제 조건이 실제로 충족되지 않았다면 열린 상태로 되돌릴 것: {completed}"
-    )
+def test_active_backlog_is_readable() -> None:
+    """읽기가 비면 아래 검사는 아무것도 증명하지 못한다."""
+    assert _items(), "docs/tasks.md에서 backlog 항목을 하나도 읽지 못했다"
 
 
 def test_every_open_task_has_recorded_acceptance_criteria() -> None:
@@ -223,4 +228,67 @@ def test_active_entries_do_not_duplicate_acceptance_bodies() -> None:
         "tasks-rule.md §5: entry 본문이 상한을 넘는다 — "
         f"{_MAX_ENTRY_BODY}자 이하로 줄이고 해제 조건은 tasks-acceptance.md가 소유한다: "
         f"{too_long_body}"
+    )
+
+
+# ── 해제 조건 원장이 읽히는 상태로 남아 있는가 ──
+# (종전 test_deletion_gate_sees_live_clauses.py 2층)
+#
+# 삭제 게이트(common `task_ledger.py deletions`)는 fence 밖 내용만 감시한다. fence가 깨지면
+# 뒤따르는 절이 통째로 감시 밖이 된다 — `3b11c9757`이 인용 블록 안쪽에 내용을 끼워 넣어
+# 그렇게 됐다.
+
+
+def test_the_real_ledger_has_balanced_fences() -> None:
+    """원장의 fence가 짝이 맞고, 여는 쪽만 언어 태그를 단다."""
+    lines = ACCEPTANCE.read_text(encoding="utf-8").splitlines()
+    depth, marker, opened = 0, "", []
+    for number, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        match = _FENCE.match(stripped)
+        if not match:
+            continue
+        if depth == 0:
+            depth, marker = 1, match.group(1)
+            opened.append((number, stripped))
+        elif stripped.startswith(marker):
+            depth = 0
+            assert stripped == marker, (
+                f"L{number}: 닫는 fence가 언어 태그를 달고 있다 ({stripped!r}) — "
+                f"짝이 어긋나 여는 자리로 읽혔다는 신호다. 열린 자리: L{opened[-1][0]}"
+            )
+    assert depth == 0, f"닫히지 않은 fence가 있다 — 마지막으로 연 자리: L{opened[-1][0]}"
+
+
+@pytest.mark.parametrize(
+    "task",
+    ["T-VN-LEDGER-ARCHIVE", "T-VN-QUEUE-QUOTA", "T-VN-KREX-TPS-FANOUT"],
+)
+def test_the_sections_that_were_invisible_are_now_parsed(task: str) -> None:
+    """2026-09-16 이전에 fence 안에 갇혀 있던 절의 번호 조문이 감시 대상에서 실제로 읽힌다.
+
+    원장만 보지 않고 감시 대상 전체(`docs/archive/tasks-acceptance-*.md` 포함)를 본다 — 닫힌 절을
+    규약 §8대로 아카이브로 옮기는 것은 사라진 것이 아니라 옮겨진 것이고, 삭제 게이트도 아카이브를
+    읽는다(`docs/task-ledger.toml` `watched`·`archive_dir`).
+    """
+    watched = [ACCEPTANCE, *sorted(ACCEPTANCE.parent.glob("archive/tasks-acceptance-*.md"))]
+    seen_section: list[str] = []
+    clauses = 0
+    for path in watched:
+        content = list(_content_lines(path.read_text(encoding="utf-8")))
+        if any(section == task for _, section in content):
+            seen_section.append(path.name)
+        clauses += sum(
+            1
+            for line, section in content
+            if section == task
+            and (match := _CHECKBOX.match(line)) is not None
+            and match.group("number") is not None
+        )
+    assert seen_section, (
+        f"`## {task}` 절이 감시 대상 어디에서도 보이지 않는다 (찾아본 곳 {len(watched)}개)"
+    )
+    assert clauses, (
+        f"{task}의 절은 {seen_section}에서 보이는데 번호 해제 조문이 하나도 읽히지 않았다 — "
+        "제목만 남고 조문이 어디에서도 안 보이면 게이트가 지킬 것이 없다"
     )

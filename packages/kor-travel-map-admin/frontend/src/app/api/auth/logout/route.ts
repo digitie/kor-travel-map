@@ -3,10 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { recordAuthAuditEvent } from "@/lib/auth-audit";
 import {
   SESSION_COOKIE_NAME,
+  adminSession,
   adminUsernameFromEnv,
-  expiredSessionCookieOptions,
   requestHasSameOrigin,
-  revokeSessionCookieValue,
 } from "@/lib/auth";
 
 export async function POST(request: NextRequest) {
@@ -19,7 +18,21 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({ error: "INVALID_ORIGIN" }, { status: 403 });
   }
-  await revokeSessionCookieValue(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  // `revoked`·`ignored`(이 앱이 서명하지 않은 값)면 쿠키를 지운다. `unavailable`이면 폐기가 기록되지
+  // 않아 복사된 쿠키가 계속 유효하므로 쿠키를 남기고 503으로 다시 시도하게 한다(공용 계약).
+  const revoked = await adminSession.revoke(adminSession.readCookie(request), request);
+  if (revoked === "unavailable") {
+    await recordAuthAuditEvent(request, {
+      attemptedUsername: adminUsernameFromEnv(),
+      eventType: "logout",
+      outcome: "failed",
+      reason: "revocation_unavailable",
+    });
+    return NextResponse.json(
+      { error: "AUTH_UNAVAILABLE" },
+      { status: 503, headers: { "Retry-After": "5" } },
+    );
+  }
   await recordAuthAuditEvent(request, {
     attemptedUsername: adminUsernameFromEnv(),
     eventType: "logout",
@@ -27,6 +40,6 @@ export async function POST(request: NextRequest) {
     reason: "user_logout",
   });
   const response = NextResponse.json({ ok: true });
-  response.cookies.set(SESSION_COOKIE_NAME, "", expiredSessionCookieOptions(request));
+  response.cookies.set(SESSION_COOKIE_NAME, "", adminSession.expiredCookieOptions(request));
   return response;
 }

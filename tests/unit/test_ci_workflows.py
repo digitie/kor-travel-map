@@ -277,3 +277,64 @@ def test_dagster_job_installs_the_remaining_provider_pins(dist: str) -> None:
     assert pin.findall(by_name[_PROVIDER_INSTALL_STEP]["run"]) == pyproject
     dagster_tests = steps.index("Run kor-travel-map-dagster unit tests")
     assert steps.index(_PROVIDER_INSTALL_STEP) < dagster_tests
+
+
+#: common 재사용 workflow로 옮긴 저장소 도구(common `docs/runbooks/repo-tooling.md`).
+#: job → (재사용 workflow, 설정 입력 이름, 설정 파일).
+_COMMON_TOOLING_JOBS = {
+    "fragments": ("fragments-check.yml", "config", "docs/fragments.toml"),
+    "task-ledger": ("task-ledger-check.yml", "config", "docs/task-ledger.toml"),
+    "alembic": ("alembic-check.yml", "config", "alembic-lint.toml"),
+    "redaction": ("redaction-check.yml", "patterns-file", ".prod-redaction-patterns"),
+}
+
+
+@pytest.mark.unit
+def test_repo_tooling_runs_through_pinned_common_workflows() -> None:
+    """조각·원장·alembic·가림 검사가 같은 불변 common commit의 재사용 workflow로 돈다.
+
+    `uses:@<SHA>`(workflow 정의)와 `common-ref`(검사기 도구)가 갈리면 한 job이 서로 다른 두 판의
+    common을 섞어 쓴다. 설정 파일이 없으면 재사용 workflow가 실패하므로 존재도 함께 본다.
+    """
+
+    workflow = yaml.safe_load(_read(".github/workflows/common-repo-tooling.yml"))
+    triggers = workflow.get("on") or workflow.get(True)
+    assert {"push", "pull_request"} <= set(triggers)
+    jobs = workflow["jobs"]
+    assert set(jobs) == set(_COMMON_TOOLING_JOBS)
+    shas: set[str] = set()
+    for job_id, (reusable, key, config) in _COMMON_TOOLING_JOBS.items():
+        job = jobs[job_id]
+        match = re.fullmatch(
+            rf"digitie/kor-travel-common/\.github/workflows/{re.escape(reusable)}@([0-9a-f]{{40}})",
+            job["uses"],
+        )
+        assert match is not None, job_id
+        assert job["with"]["common-ref"] == match.group(1), job_id
+        assert job["with"][key] == config, job_id
+        assert (ROOT / config).is_file(), config
+        shas.add(match.group(1))
+    assert len(shas) == 1, f"common-repo-tooling.yml이 서로 다른 common commit을 섞는다: {shas}"
+    # 종전 도구는 docs/만 보았다 — 전체 트리 전환은 기존 위반을 정리한 별도 PR(repo-tooling.md §3).
+    assert jobs["redaction"]["with"]["scope"] == "docs"
+    assert jobs["alembic"]["with"]["require-path-literals"] is True
+
+
+@pytest.mark.unit
+def test_retired_local_repo_tools_are_not_called_from_workflows() -> None:
+    """common으로 옮긴 Map 사본 스크립트를 workflow가 다시 부르지 않는다."""
+
+    retired = (
+        "assemble_fragments.py",
+        "check_fragment_policy.py",
+        "task_ledger_lint.py",
+        "check_task_ledger_deletions.py",
+        "archive_task_ledger_section.py",
+        "check_journal_update.py",
+        "check_prod_redaction.py",
+    )
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8")
+        for name in retired:
+            assert f"python scripts/{name}" not in text, f"{path.name}: scripts/{name}"
+            assert not (ROOT / "scripts" / name).exists(), name

@@ -13,6 +13,7 @@
  *   결정해야 한다.
  */
 
+import { TypedConfirmField, typedConfirmMatches } from "@kor-travel/ui/typed-confirm-field";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import {
@@ -219,8 +220,9 @@ function CaseDecisionPanel({
   const destructive = isDestructiveDecision(decision);
   const trimmedReason = reason.trim();
   const reasonMissing = trimmedReason.length === 0;
+  // 공용 판정(공백·대소문자 보정 없음)을 쓴다. 화면 보조일 뿐 서버가 판정 입력을 다시 검사한다.
   const confirmationMissing =
-    destructive && confirmation.trim() !== DESTRUCTIVE_CONFIRMATION;
+    destructive && !typedConfirmMatches(confirmation, DESTRUCTIVE_CONFIRMATION);
   const alreadyResolved = data.status === "terminal";
   const blocked = reasonMissing || confirmationMissing || alreadyResolved;
 
@@ -268,15 +270,14 @@ function CaseDecisionPanel({
         {reasonMissing ? <p role="alert">사유를 입력해야 한다.</p> : null}
 
         {destructive ? (
-          <label>
-            이 판정은 <strong>되돌릴 수 없다.</strong> 실행하려면{" "}
-            <code>{DESTRUCTIVE_CONFIRMATION}</code>를 그대로 입력한다.
-            <input
-              type="text"
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-            />
-          </label>
+          <TypedConfirmField
+            phrase={DESTRUCTIVE_CONFIRMATION}
+            value={confirmation}
+            onChange={setConfirmation}
+            label={`확인 문구 입력: ${DESTRUCTIVE_CONFIRMATION}`}
+            heading="되돌릴 수 없는 판정"
+            description="이 판정은 되돌릴 수 없다. 실행하려면 아래 문구를 그대로 입력한다."
+          />
         ) : null}
 
         <button
