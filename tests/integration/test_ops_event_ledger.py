@@ -8,8 +8,9 @@ Map이 정한 것만 본다.
 - 도메인 row trigger(import job·job event)와 heartbeat 갱신 제외.
 - runtime LOGIN은 ``emit_event``만 부를 수 있고 원장·pending·sequence를 직접 쓰지 못한다.
 - POI target receipt: 쓰기와 같은 transaction의 이벤트 seq를 commit 뒤 읽는다.
-- common py 0.1.0.dev10: 475(+ACL 조정) 뒤 ``store_patch_sql``은 catalog를 바꾸지 않는다(배포 전
-  patch가 이미 들어 있다), 단일 LOGIN의 ``ops_action`` 보존 삭제·재조회 확정이 감사 보호를 통과한다.
+- 고정한 common(py 1.7.0): head(475 + 480 패치, ACL 조정) 뒤 ``store_patch_sql``은 catalog를 바꾸지
+  않는다(배포 전 patch가 이미 들어 있다), 단일 LOGIN의 ``ops_action`` 보존 삭제·재조회 확정·운영자
+  확정이 감사 보호를 통과한다.
 """
 
 from __future__ import annotations
@@ -419,11 +420,11 @@ SELECT pg_catalog.jsonb_build_object(
 """
 
 
-async def test_dev10_store_patch_after_475_changes_nothing(migrated_engine: AsyncEngine) -> None:
-    """common dev10 "배포 전 ``store_patch_sql``"이 475(+ACL 조정) 뒤에 아무것도 바꾸지 않는다.
+async def test_store_patch_after_head_changes_nothing(migrated_engine: AsyncEngine) -> None:
+    """common "배포 전 ``store_patch_sql``"이 head(+ACL 조정) 뒤에 아무것도 바꾸지 않는다.
 
-    475 사이드카는 dev10 ``store_upgrade_sql`` 출력이라 patch가 맞추는 모양(재조회 확정
-    열·정비 역할 UPDATE·새 감사 함수)을 이미 갖는다. ``migrated_engine``은 api-entrypoint와
+    475 사이드카(dev10 ``store_upgrade_sql``)에 480이 py 1.7.0 ``store_patch_sql``(운영자 확정
+    열·CHECK·대상별 색인·새 감사 함수·열 권한)을 얹었으므로 patch가 맞추는 모양을 이미 갖는다. ``migrated_engine``은 api-entrypoint와
     같이 ACL 조정까지 마친 DB다 — 조정기가 runtime 열 권한을 dev10 목록대로 다시 주지
     않으면 patch가 그 열 권한을 되살려 여기서 지문이 달라진다. patch는 migration과 같은
     역할(schema owner)로 두 번 돌린다(멱등).
@@ -442,7 +443,12 @@ async def test_dev10_store_patch_after_475_changes_nothing(migrated_engine: Asyn
             await transaction.rollback()
     assert after == before
     columns = {(entry[0], entry[1]) for entry in before["columns"]}
-    assert {("ops_action", "resolved_by"), ("ops_action", "resolved_request_id")} <= columns
+    assert {
+        ("ops_action", "resolved_by"),
+        ("ops_action", "resolved_request_id"),
+        ("ops_action", "resolution_actor"),
+        ("ops_action", "resolution_reason"),
+    } <= columns
 
 
 async def test_single_login_purges_and_resolves_ops_action_through_the_audit_guard(
@@ -462,6 +468,7 @@ async def test_single_login_purges_and_resolves_ops_action_through_the_audit_gua
         "expired-old": ("in_progress", None, None, -2 * day, 3 * day),
         "leased-old": ("in_progress", None, None, timedelta(hours=1), 3 * day),
         "unknown-new": ("done", "unknown", 202, None, timedelta(0)),
+        "unknown-operator": ("done", "unknown", 202, None, timedelta(0)),
     }
     try:
         async with api_runtime_engine.begin() as conn:
@@ -501,6 +508,16 @@ async def test_single_login_purges_and_resolves_ops_action_through_the_audit_gua
                 ),
                 {"actor": actor},
             )
+            # py 1.7.0 운영자 확정 — ACL 조정 뒤에도 runtime이 새 열을 고칠 수 있다(480).
+            await conn.execute(
+                text(
+                    "UPDATE ops.ops_action SET result = 'accepted', http_status = 200, "
+                    "resolved_by = 'operator', resolution_actor = 'admin', "
+                    "resolution_reason = 'probe', updated_at = now() "
+                    "WHERE actor = :actor AND target_id = 'unknown-operator'"
+                ),
+                {"actor": actor},
+            )
             remaining = {
                 row.target_id: (row.state, row.result, row.resolved_by)
                 for row in await conn.execute(
@@ -514,6 +531,7 @@ async def test_single_login_purges_and_resolves_ops_action_through_the_audit_gua
         assert remaining == {
             "leased-old": ("in_progress", None, None),
             "unknown-new": ("done", "accepted", "requery"),
+            "unknown-operator": ("done", "accepted", "operator"),
         }
     finally:
         async with api_runtime_engine.begin() as conn:
