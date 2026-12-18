@@ -2,6 +2,7 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import { CAPABILITIES, fullMenuAccess } from "./menu-access";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 /**
@@ -1761,7 +1762,9 @@ async function installPipelineMocks(
 
 test.describe("/ops/pipeline", () => {
   test.beforeEach(async ({ page }) => {
-    await installInertOpsLiveWebSocket(page);
+    // 화면은 `MapControlSession`이 세션과 capabilities를 확인한 뒤에만 그려진다.
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+    await page.route(CAPABILITIES, fullMenuAccess);
   });
 
   test("상태 스트립 + root 타임라인(projected_job 분리 표시)", async ({
@@ -3457,6 +3460,8 @@ test.describe("/ops/pipeline", () => {
     await installPipelineMocks(page, { scheduleActionStatus: "error" });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
 
+    // 즉시 실행은 tier 2 운영 동작이라 사유 5자 이상이 필수다(8612c715f).
+    await page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill("e2e manual run");
     await page
       .getByRole("button", { name: `${SCHEDULE_NAME} 즉시 실행` })
       .click();
@@ -3490,6 +3495,8 @@ test.describe("/ops/pipeline", () => {
     });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
 
+    // 즉시 실행은 tier 2 운영 동작이라 사유 5자 이상이 필수다(8612c715f).
+    await page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill("e2e manual run");
     await page
       .getByRole("button", { name: `${SCHEDULE_NAME} 즉시 실행` })
       .click();
@@ -3667,6 +3674,8 @@ test.describe("/ops/pipeline", () => {
     });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
 
+    // 즉시 실행은 tier 2 운영 동작이라 사유 5자 이상이 필수다(8612c715f).
+    await page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill("e2e manual run");
     await page
       .getByRole("button", { name: `${SCHEDULE_NAME} 즉시 실행` })
       .click();
@@ -3730,6 +3739,8 @@ test.describe("/ops/pipeline", () => {
     });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
 
+    // 즉시 실행은 tier 2 운영 동작이라 사유 5자 이상이 필수다(8612c715f).
+    await page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill("e2e manual run");
     await page
       .getByRole("button", { name: `${SCHEDULE_NAME} 즉시 실행` })
       .click();
@@ -3803,6 +3814,8 @@ test.describe("/ops/pipeline", () => {
     });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
 
+    // 즉시 실행은 tier 2 운영 동작이라 사유 5자 이상이 필수다(8612c715f).
+    await page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill("e2e manual run");
     await page
       .getByRole("button", { name: `${SCHEDULE_NAME} 즉시 실행` })
       .click();
@@ -3859,6 +3872,8 @@ test.describe("/ops/pipeline", () => {
     });
     await page.goto(`/ops/pipeline?schedule=${SCHEDULE_NAME}`);
 
+    // 즉시 실행은 tier 2 운영 동작이라 사유 5자 이상이 필수다(8612c715f).
+    await page.getByLabel("명령 사유 (즉시 실행·기본값 복귀는 필수)").fill("e2e manual run");
     await page
       .getByRole("button", { name: `${SCHEDULE_NAME} 즉시 실행` })
       .click();

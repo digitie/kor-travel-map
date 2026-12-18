@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import { CAPABILITIES, fullMenuAccess } from "./menu-access";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 type ProblemDetail = components["schemas"]["ProblemDetail"];
@@ -26,7 +27,9 @@ test.describe("home page (/)", () => {
     // 세부 happy/error payload는 home-nav.spec.ts가 생성 OpenAPI 타입에
     // 바인딩해 검증하므로, 여기서는 navigation 목적지까지 모든 BFF REST와
     // ops-live WebSocket을 차단해 mocked suite가 실 backend에 닿지 않게 한다.
-    await installInertOpsLiveWebSocket(page);
+    // 운영 메뉴 링크(데이터셋 신선도 등)와 운영 화면 본문은 capabilities 확인 뒤에만 열린다.
+    // capabilities만 전체 조회 권한으로 응답하고 나머지 BFF GET은 503으로 둔다.
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
     await page.route("**/api/proxy/**", async (route) => {
       const request = route.request();
       const apiPath = bffApiPath(request.url());
@@ -41,6 +44,7 @@ test.describe("home page (/)", () => {
         status: 503,
       });
     });
+    await page.route(CAPABILITIES, fullMenuAccess);
   });
 
   test("운영 홈 shell + 주요 운영 내비 링크 렌더", async ({ page }) => {
@@ -96,6 +100,11 @@ test.describe("home page (/)", () => {
 
   test("홈에서 새 운영 화면으로 이동", async ({ page }) => {
     await page.goto("/");
+    // rail 메뉴는 hydration과 capabilities 응답 뒤 운영 그룹을 다시 짜 링크 노드가 바뀐다. 권한 링크가
+    // 보인 뒤(재배치 완료) 누른다 — 그 전에 누른 클릭은 부하가 크면 이동 없이 사라졌다.
+    await expect(
+      page.getByRole("link", { name: "데이터셋 신선도", exact: true }),
+    ).toBeVisible();
     await page.getByRole("link", { name: "파이프라인", exact: true }).click();
     await expect(page).toHaveURL(/\/ops\/pipeline$/);
     await expect(

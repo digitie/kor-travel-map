@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
+import { CAPABILITIES, fullMenuAccess } from "./menu-access";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 type ProblemDetail = components["schemas"]["ProblemDetail"];
@@ -24,7 +25,9 @@ const BACKEND_UNAVAILABLE: ProblemDetail = {
  */
 test.describe("PR #617/#613 후속 UI", () => {
   test.beforeEach(async ({ page }) => {
-    await installInertOpsLiveWebSocket(page);
+    // 운영 화면(로그·파이프라인)은 `MapControlSession`이 세션과 capabilities를 확인한 뒤에만
+    // 본문을 그린다. capabilities를 503에 묶으면 본문이 영영 열리지 않으므로 메뉴 권한 응답을 준다.
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
     await page.route("**/api/proxy/**", async (route) => {
       const request = route.request();
       const apiPath = bffApiPath(request.url());
@@ -39,6 +42,7 @@ test.describe("PR #617/#613 후속 UI", () => {
         status: 503,
       });
     });
+    await page.route(CAPABILITIES, fullMenuAccess);
   });
 
   test("운영 로그 — system/API 두 canonical stream만 노출", async ({ page }) => {
@@ -77,7 +81,10 @@ test.describe("PR #617/#613 후속 UI", () => {
 
   test("파이프라인 — 스케줄 컨트롤 렌더", async ({ page }) => {
     await page.goto("/ops/pipeline?tab=schedules");
-    await expect(page.getByRole("heading", { name: "스케줄" })).toBeVisible();
+    // 상단 바 h1("수집 파이프라인 - 스케줄·센서")도 "스케줄"을 포함하므로 패널 제목은 exact로 찾는다.
+    await expect(
+      page.getByRole("heading", { name: "스케줄", exact: true }),
+    ).toBeVisible();
   });
 
 });
