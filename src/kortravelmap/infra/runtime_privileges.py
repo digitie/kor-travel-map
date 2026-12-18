@@ -910,8 +910,9 @@ _SEAL_SCHEMA_OWNER_ACL = (
 
 #: runtime이 ``ops.ops_action``에서 고칠 수 있는 상태 열. common ``store_upgrade_sql``의
 #: runtime 열 권한과 같은 순서·같은 집합이다(``tests/unit/test_ops_event_ledger_ddl.py``가
-#: 475 사이드카와 대조한다). 조정기의 ``REVOKE ALL ON ALL TABLES``는 열 권한까지 거둬
-#: 가므로 여기 빠진 열은 조정 뒤 runtime이 못 고친다(dev10 재조회 확정 ``resolved_*``).
+#: 최신 열 권한인 480 사이드카 — common py 1.7.0 ``store_patch_sql`` — 와 대조한다).
+#: 조정기의 ``REVOKE ALL ON ALL TABLES``는 열 권한까지 거둬 가므로 여기 빠진 열은 조정 뒤
+#: runtime이 못 고친다(dev10 재조회 확정 ``resolved_*``, py 1.7.0 운영자 확정 ``resolution_*``).
 OPS_ACTION_RUNTIME_UPDATE_COLUMNS: Final[tuple[str, ...]] = (
     "state",
     "result",
@@ -924,6 +925,8 @@ OPS_ACTION_RUNTIME_UPDATE_COLUMNS: Final[tuple[str, ...]] = (
     "recovered_request_id",
     "resolved_by",
     "resolved_request_id",
+    "resolution_actor",
+    "resolution_reason",
     "updated_at",
 )
 

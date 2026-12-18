@@ -141,6 +141,14 @@ async function installCacheStreamRoutes(
     if (apiPath.startsWith("/v1/service/cache-target")) {
       throw new Error(`service route 직접 호출 금지: ${apiPath}`);
     }
+    // 셸 rail 하단 AdminIdentity가 모든 화면에서 현재 세션을 읽는다.
+    if (request.method() === "GET" && apiPath === "/v1/admin/me") {
+      await fulfillJson(route, {
+        data: { actor: "e2e-admin", roles: ["viewer", "operator", "admin"] },
+        meta: { duration_ms: 1, request_id: "e2e-admin-me" },
+      });
+      return;
+    }
     if (request.method() === "GET" && apiPath === STREAMS_PATH) {
       await fulfillJson(route, {
         data: { items: [streamFixture()] },

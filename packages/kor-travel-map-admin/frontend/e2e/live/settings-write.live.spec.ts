@@ -125,11 +125,19 @@ async function revokeActivePublicApiKeysByLabel(
 }
 
 test.describe("/admin/settings live write", () => {
-  test("settings page loads key and audit tables", async ({ page }) => {
+  test("settings page loads key and audit sections", async ({ page }) => {
     await page.goto("/admin/settings");
     await expectSettingsReady(page);
-    await expect(page.getByRole("table").first()).toBeVisible(T);
-    await expect(page.getByRole("table").nth(1)).toBeVisible(T);
+    // 공용 구역은 행이 없으면 표 대신 빈 안내를 그린다 — 두 구역이 로딩·오류가 아닌 상태인지만 본다.
+    const keyPanel = page.locator('[data-slot="public-api-key-panel"]');
+    await expect(
+      keyPanel.locator('[data-slot="public-api-key-row"], [data-slot="public-api-key-empty"]').first(),
+    ).toBeVisible(T);
+    await expect(page.locator('[data-slot="auth-event-table"]')).toHaveAttribute(
+      "data-state",
+      /^(ready|empty)$/,
+      T,
+    );
   });
 
   test("UI creates a public API key, API sees it, then UI/API see revoke", async ({
@@ -177,7 +185,7 @@ test.describe("/admin/settings live write", () => {
         true,
       );
 
-      const row = page.getByRole("row", { name: new RegExp(label) });
+      const row = page.locator('[data-slot="public-api-key-row"]', { hasText: label });
       const revokeResponsePromise = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -186,15 +194,29 @@ test.describe("/admin/settings live write", () => {
           ),
         { timeout: FLOW_TIMEOUT },
       );
+      // 공용 패널은 폐기 전에 확인창을 띄운다.
       await row.getByRole("button", { name: "폐기" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "폐기", exact: true }).click();
       const revokeResponse = await revokeResponsePromise;
       expect(revokeResponse.status()).toBe(200);
+      await expect(row).toHaveAttribute("data-state", "revoked", T);
+      // 폐기 버튼이 사라진 뒤에도 포커스가 body로 빠지지 않고 결과 안내에 남아야 한다(목록 새로 받기가
+      // 300ms보다 늦어도 — 어댑터가 목록을 다시 받은 뒤에 폐기를 끝낸다).
+      await expect(page.getByText("공개 API 키를 폐기했습니다.")).toBeVisible(T);
+      await page.waitForTimeout(500);
+      expect(
+        await page.evaluate(
+          () =>
+            document.activeElement !== null &&
+            document.activeElement !== document.body,
+        ),
+      ).toBe(true);
 
       items = await listPublicApiKeys(page);
       expect(
         items.find((item) => item.public_api_key_id === createdId)?.state,
       ).toBe("revoked");
-      await expect(row).toContainText("revoked", T);
+      await expect(row).toContainText("폐기됨", T);
     } finally {
       if (createdId) {
         await revokePublicApiKey(page, createdId);

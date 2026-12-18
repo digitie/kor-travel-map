@@ -9,10 +9,14 @@ migration**을 쓴다(common이 주는 ``store_patch_sql`` 같은 멱등 패치�
 예외는 한 번뿐이었다: 475가 어떤 영속 DB에도 적용되기 전(CI·testcontainers만) common py
 0.1.0.dev10으로 핀을 올리면서 사이드카를 dev10 생성기 출력으로 다시 얼렸다(475 docstring
 "사이드카 판" 절). 475가 배포된 뒤에는 이 예외를 다시 쓰지 않는다.
+
+common py 1.7.0(운영자 확정)이 그 첫 판올림이다. 475 사이드카는 그대로(sha256 고정) 두고
+480이 ``store_patch_sql``을 얼렸다. 아래 시험은 "475 + 480 = 지금 고정한 common 저장 모양"을 본다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import re
 import sys
@@ -27,13 +31,15 @@ from kortravelmap.infra.runtime_privileges import OPS_ACTION_RUNTIME_UPDATE_COLU
 
 pytestmark = pytest.mark.unit
 
-_MIGRATION = (
-    Path(__file__).resolve().parents[2] / "alembic" / "versions" / "475_ops_event_ledger.py"
-)
+_VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
+_MIGRATION = _VERSIONS / "475_ops_event_ledger.py"
+_PATCH_MIGRATION = _VERSIONS / "480_ops_action_resolution.py"
+#: 475 사이드카는 배포됐으므로 다시 얼리지 않는다 — 바뀌면 새 forward migration을 쓴다.
+_FROZEN_475_SHA256 = "29717d055021566b740ed3b5ff6a1c0261ce55bf6fc2ac8224af68e3774f28f6"
 
 
-def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("_rev475_ops_event_ledger", _MIGRATION)
+def _load(path: Path = _MIGRATION) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"_rev_{path.stem}", path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -51,45 +57,61 @@ def _config(module: ModuleType) -> LedgerConfig:
     )
 
 
-def test_frozen_ledger_ddl_matches_pinned_common_generator() -> None:
-    module = _load()
-    cfg = _config(module)
-    expected = tuple(ledger_upgrade_sql(cfg) + store_upgrade_sql(cfg))
-    assert module.common_ledger_statements() == expected
+def test_frozen_475_sidecar_is_unchanged() -> None:
+    raw = _MIGRATION.with_name("_475_common_ledger_ddl.sql").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == _FROZEN_475_SHA256
 
 
-def test_pinned_store_patch_is_already_contained_in_the_frozen_upgrade() -> None:
-    """dev10 배포 전 필수 ``store_patch_sql``이 475 안에 이미 들어 있다(따로 얼리지 않은 이유).
+def test_480_sidecar_matches_pinned_common_store_patch() -> None:
+    """480은 고정한 common(py 1.7.0)의 ``store_patch_sql``을 475와 같은 설정으로 얼렸다."""
+    cfg = _config(_load())
+    assert _load(_PATCH_MIGRATION).common_store_patch_statements() == tuple(store_patch_sql(cfg))
 
-    patch의 감사 보호 함수·권한 문장은 사이드카에 **같은 문장**으로 있고,
-    ``ADD COLUMN IF NOT EXISTS`` 열은 ``ops_action`` CREATE TABLE에 있다. 실제 PG18에서 patch가
-    catalog를 바꾸지 않는지는 ``tests/integration/test_ops_event_ledger.py``가 본다.
+
+def test_475_plus_480_reach_the_pinned_common_store_shape() -> None:
+    """지금 common 생성기가 새로 만들 모양 중 475에 없는 문장은 480 패치가 맞춘다.
+
+    원장 DDL은 475 그대로다. 저장 DDL에서 바뀐 문장은 (1) 480에 같은 문장으로 있거나
+    (2) ``ops_action`` CREATE TABLE(새 열은 480의 ``ADD COLUMN IF NOT EXISTS``, 새 CHECK는 480의
+    ``ADD CONSTRAINT``)이거나 (3) 대상별 색인(480의 ``CREATE INDEX IF NOT EXISTS``)이다.
+    실제 PG에서 head 뒤 ``store_patch_sql``이 catalog를 바꾸지 않는지는 통합 시험이 본다.
     """
     module = _load()
+    cfg = _config(module)
     frozen = set(module.common_ledger_statements())
-    patch = store_patch_sql(_config(module))
-    alters = [statement for statement in patch if statement.startswith("ALTER TABLE")]
-    assert alters
-    assert {statement for statement in patch if statement not in alters} <= frozen
-    create_action = next(
-        statement for statement in frozen if statement.startswith("CREATE TABLE ops.ops_action (")
-    )
-    for alter in alters:
-        assert alter.startswith("ALTER TABLE ops.ops_action ADD COLUMN IF NOT EXISTS ")
-        column = alter.removeprefix("ALTER TABLE ops.ops_action ADD COLUMN IF NOT EXISTS ")
-        assert re.search(rf"^\s+{re.escape(column.split()[0])}\s", create_action, re.MULTILINE)
+    patch = _load(_PATCH_MIGRATION).common_store_patch_statements()
+    assert set(ledger_upgrade_sql(cfg)) <= frozen
+    added = [
+        statement
+        for statement in store_upgrade_sql(cfg)
+        if statement not in frozen and statement not in patch
+    ]
+    create_action = next(s for s in added if s.startswith("CREATE TABLE ops.ops_action ("))
+    index = next(s for s in added if s.startswith("CREATE INDEX ops_action_target_idx "))
+    assert set(added) == {create_action, index}
+    assert index.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1) in patch
+    old_create = next(s for s in frozen if s.startswith("CREATE TABLE ops.ops_action ("))
+    columns = re.findall(r"^\s+([a-z_]+)\s+\S", create_action, re.MULTILINE)
+    for column in columns:
+        in_old = re.search(rf"^\s+{column}\s", old_create, re.MULTILINE)
+        added_by_patch = any(
+            s.startswith(f"ALTER TABLE ops.ops_action ADD COLUMN IF NOT EXISTS {column} ")
+            for s in patch
+        )
+        assert in_old or added_by_patch, column
 
 
 def test_acl_reconciler_regrants_every_frozen_runtime_ops_action_column() -> None:
-    """ACL 조정기는 runtime 표 권한을 전부 거둔 뒤 다시 준다 — 열 목록이 475와 같아야 한다.
+    """ACL 조정기는 runtime 표 권한을 전부 거둔 뒤 다시 준다.
+
+    열 목록이 최신 열 권한(480 패치)과 같아야 한다.
 
     빠지면 api-entrypoint 조정 뒤 runtime이 그 열을 못 고친다(dev10 ``resolve_unknown``의
     ``resolved_*``).
     """
-    module = _load()
     grants = [
         match.group(1)
-        for statement in module.common_ledger_statements()
+        for statement in _load(_PATCH_MIGRATION).common_store_patch_statements()
         if (
             match := re.fullmatch(
                 r'GRANT UPDATE \(([a-z_, ]+)\) ON TABLE ops\.ops_action TO "ktm_feature_runtime"',

@@ -224,6 +224,7 @@ def build_ops_live_router(hub: LiveHub, settings: ApiSettings) -> APIRouter:
         request: Request,
         response: Response,
         principal: Annotated[Principal, Depends(ops_live_principal)],
+        context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
     ) -> OpsEnvelope[OpsCapabilities]:
         """공용 계약 ``GET {ops}/capabilities``(설계 §13.1-3).
 
@@ -239,7 +240,9 @@ def build_ops_live_router(hub: LiveHub, settings: ApiSettings) -> APIRouter:
                 cursor, ledger_id = await read_live_position(conn, LEDGER_SCHEMA)
         response.headers["Cache-Control"] = "no-store"
         access = action_principal(
-            request, OpsOperatorContext(actor=principal.sub, scopes=principal.scopes)
+            request,
+            # 세션 역할로 보이는 동작을 좁힌다(조회자는 동작 없음, 운영자는 tier 3 제외).
+            OpsOperatorContext(actor=principal.sub, scopes=principal.scopes, roles=context.roles),
         ).access
         return OpsEnvelope[OpsCapabilities](
             data=build_ops_capabilities(

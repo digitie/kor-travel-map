@@ -48,6 +48,24 @@ describe("admin API proxy response headers", () => {
     expect(forwarded.get("x-kor-travel-map-ops-token")).toBeNull();
   });
 
+  it("세션 역할은 서버 설정에서 넣고 브라우저가 보낸 역할 헤더는 버린다", async () => {
+    vi.stubEnv("KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES", "operator");
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      void input;
+      void init;
+      return Promise.resolve(Response.json({ data: {}, meta: {} }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const request = new NextRequest("http://127.0.0.1:12705/api/proxy/v1/admin/me", {
+      headers: { "X-Kor-Travel-Map-Roles": "admin" },
+    });
+
+    await GET(request, { params: Promise.resolve({ path: ["v1", "admin", "me"] }) });
+
+    const forwarded = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(forwarded.get("x-kor-travel-map-roles")).toBe("viewer,operator");
+  });
+
   it("응답 allowlist만 브라우저에 전달한다", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       void input;

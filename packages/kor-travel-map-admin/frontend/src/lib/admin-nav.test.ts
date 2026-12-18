@@ -7,7 +7,7 @@ import {
   adminAreaFor,
   adminDocumentTitle,
   formatAreaTitle,
-  visibleAdminNavGroups,
+  mapAdminMenu,
 } from "./admin-nav";
 
 describe("admin nav 정본", () => {
@@ -87,11 +87,27 @@ describe("admin nav 정본", () => {
 });
 
 it("권한 확인 전에도 앱 확장과 제목을 보존하고 호출과 저장 로그는 독립적으로 표시한다", () => {
-  const links = (caps: string[]) => visibleAdminNavGroups(caps).flatMap(g => g.items.map(i => i.href));
+  const links = (caps: string[]) => mapAdminMenu(caps).flatMap(g => g.items.map(i => i.href));
   expect(links([])).toContain("/ops/pipeline");
   expect(links([])).not.toContain("/ops/logs");
   expect(links(["calls"])).toContain("/ops/logs?tab=api");
   expect(links(["calls", "live"])).not.toContain("/ops/logs");
   expect(links(["logs"])).toContain("/ops/logs");
   expect(links(["logs"])).not.toContain("/ops/logs?tab=api");
+});
+
+it("rail 메뉴는 공용 buildAdminMenu 순서·이름을 따르고 nav 정본과 같은 링크를 낸다", () => {
+  const all = ["overview", "dagster", "datasets", "resources", "calls", "logs"];
+  const menu = mapAdminMenu(all);
+  expect(menu.map((group) => [group.id, group.label ?? null])).toEqual([
+    ["home", null],
+    ["features", "Feature 관리"],
+    ["ops-pipeline", "수집 파이프라인"],
+    ["ops-monitoring", "모니터링"],
+    ["ops-extensions", "앱 확장 칸"],
+    ["system", "시스템"],
+  ]);
+  const flat = (groups: readonly { items: readonly { label?: string; href?: string }[] }[]) =>
+    groups.flatMap((group) => group.items.map(({ href, label }) => ({ href, label })));
+  expect(flat(menu)).toEqual(flat(ADMIN_NAV_GROUPS));
 });

@@ -92,3 +92,34 @@ same-origin `/api/geo/*` BFF만 호출하고, BFF는 server runtime
 `KOR_TRAVEL_GEO_API_KEY`의 ASCII 영숫자 32자 발급 형식을 검증한 뒤
 `X-KTG-API-Key` header로만 geo에 전달한다. browser query의 `key`는 버리며 공개 build
 alias와 VWorld provider key는 credential source가 될 수 없다.
+
+## 개정 (2026-12-17, 관리자 기준 역할 — common ADR-024)
+
+결정 1의 단일 계정은 유지하되, 세션에 공용 기준 역할 `viewer`(조회자) ⊂ `operator`(운영자) ⊂
+`admin`(관리자)을 붙인다(정본: kor-travel-common `docs/standards/admin-console.md` AC-10~15,
+Python `kortravelcommon.admin_roles`).
+
+- BFF(Next.js 서버)가 `KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES`(쉼표 구분, 없거나 비면 `admin`)를 읽어
+  위계를 펼친 값을 `X-Kor-Travel-Map-Roles`로 API에 넘긴다. `/api/proxy`와 로그인 감사 기록 요청이
+  모두 보낸다. 브라우저가 보낸 같은 헤더는 proxy 허용 목록에서 버린다. 형식이 틀린 설정은 `invalid`를
+  보내 API가 403으로 거부하게 한다(조용히 `admin`으로 올리지 않는다).
+- API는 BFF 인증(CIDR + proxy secret + actor)을 통과한 요청에서만 이 헤더를 읽는다
+  (`require_admin_frontend`, `require_ops_operator`의 BFF 경로). production에서 헤더가 없거나 비었거나
+  모르는 역할이면 403이다. 개발 환경은 헤더가 **없을 때만** 세 역할 전부(기존 단일 관리자)다.
+  운영자가 `curl`로 admin API를 부를 때도 production에서는 이 헤더가 필요하다.
+- route 등급은 route policy의 `operator` 정책 route 안에서 나눈다(`kortravelmap.api.admin_roles`).
+  기본은 method — 읽기는 `viewer`, 그 밖은 `operator`. 예외는 `ADMIN_ROLE_OVERRIDES`에만 두며
+  `assert_route_policy_wiring`이 그 항목이 실제 route·method를 가리키는지 검사한다.
+
+| 경로 | 최소 역할 |
+| --- | --- |
+| admin·ops 읽기(GET), `GET /v1/admin/me`, `GET /v1/admin/public-api-keys` | viewer |
+| admin·ops 쓰기(POST·PUT·PATCH·DELETE), ops 동작 tier 0~2(실행·일정·센서·취소·실패 음소거) | operator |
+| `POST /v1/admin/public-api-keys`, `POST …/{id}/revoke`, `GET /v1/admin/auth-events` | admin |
+| `require_admin_destructive_enabled`가 거는 파괴적 작업, ops 동작 tier 3(`run.force_terminate`) | admin |
+| `POST /v1/admin/auth-events`(BFF 로그인 경계 기록) | viewer |
+
+- ops 서비스 token(`ops:read`·`ops:cancel`·`ops:logs`)은 역할이 없고 기존 결박 규칙만 따른다.
+- `GET /v1/admin/me`는 `{actor, roles}`(낮은 권한부터)를 돌려주며 rail 하단 공용 `AdminIdentity`가 쓴다.
+- 설정 화면은 공용 `PublicApiKeyPanel`·`AuthEventTable`(UI 1.5.0)을 쓰고, 관리자가 아닌 세션은 키
+  쓰기를 막고 로그인 기록을 요청하지 않는다. API가 같은 등급으로 다시 막는다.

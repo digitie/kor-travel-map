@@ -9,7 +9,10 @@ ADR-045 D-1 defense-in-depth (ADR-005 amendment): 운영 인증의 **1차 책임
   (intranet/dev 하위호환).
 - ``require_ops_operator`` — canonical datasets/pipeline과 ops 관측 read에 trusted
   frontend BFF, read-only principal 또는 exact import-job cancel principal만 허용.
-- ``require_admin_destructive_enabled`` — 파괴적 ``/admin`` 작업 kill-switch.
+- ``require_admin_destructive_enabled`` — 파괴적 ``/admin`` 작업 kill-switch(관리자 역할 필요).
+- 관리자 역할(``viewer`` ⊂ ``operator`` ⊂ ``admin``) — BFF가 넘긴 ``X-Kor-Travel-Map-Roles``를
+  ``require_admin_frontend``·``require_ops_operator``가 route 등급
+  (:mod:`kortravelmap.api.admin_roles`)과 대조한다.
 
 ``APIKeyHeader``를 ``Security``로 의존하므로 OpenAPI ``securitySchemes``에 자동
 선언되고, 적용된 엔드포인트에 ``security`` 요구가 기록된다(계약 문서화).
@@ -32,6 +35,13 @@ from kortravelmap.infra.public_api_keys import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kortravelmap.api.admin_roles import (
+    ADMIN,
+    ALL_ROLES,
+    require_route_role,
+    required_route_role,
+    resolve_request_roles,
+)
 from kortravelmap.api.db import get_public_api_key_session, get_session
 from kortravelmap.api.response import ProblemDetail
 from kortravelmap.api.settings import CacheTargetServiceScope, inbound_credentials
@@ -121,7 +131,7 @@ _OPS_CANCEL_PATH_PATTERN = re.compile(
 _OPS_LOGS_PATH_PATTERN = re.compile(
     r"\A/v1/ops/(?:logs|system-logs|timeline/[^/]+|calls/(?!outbound\Z|inbound\Z)[^/]+)\Z"
 )
-#: 관리자 세션(BFF)의 운영 scope — Map 역할 정책은 하나뿐이다(관리자 = 운영자).
+#: 관리자 세션(BFF)의 읽기 scope. 동작 권한은 세션 역할(``OpsOperatorContext.roles``)로 따로 본다.
 OPS_ADMIN_SCOPES: frozenset[str] = frozenset({"ops:read", "ops:logs", "ops:metrics"})
 _OPS_FIXTURE_PATH_PATTERN = re.compile(
     r"\A/v1/ops/contract-fixtures/c6c-cancel-probe/"
@@ -172,9 +182,10 @@ _ops_token_scheme = APIKeyHeader(
 
 @dataclass(frozen=True, slots=True)
 class AdminProxyContext:
-    """Next.js admin frontend proxy가 주입한 운영자 컨텍스트."""
+    """Next.js admin frontend proxy가 주입한 운영자 컨텍스트와 실효 역할(위계를 펼친 집합)."""
 
     actor: str
+    roles: frozenset[str] = ALL_ROLES
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,12 +201,14 @@ class AdminManualFeatureCreateContext:
 class OpsOperatorContext:
     """ops route가 신뢰한 audit actor 컨텍스트와 운영 scope 집합(공용 운영 콘솔 §10.1).
 
-    관리자 세션(BFF)은 Map 역할 정책상 운영자 전체 scope를, 서비스 token은 token에 결박된
-    scope 하나를 갖는다.
+    관리자 세션(BFF)은 읽기 scope 전체와 세션 역할(``roles``)을, 서비스 token은 token에 결박된
+    scope 하나와 빈 역할을 갖는다. 동작 권한은 ``roles``로 다시 본다(``ops_actions`` — 서비스
+    actor는 역할과 무관하게 동작을 하지 못한다).
     """
 
     actor: str
     scopes: frozenset[str] = frozenset()
+    roles: frozenset[str] = ALL_ROLES
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,6 +263,45 @@ def _settings(request: Request) -> ApiSettings:
     return request.app.state.settings  # type: ignore[no-any-return]
 
 
+def _route_path(request: Request) -> str | None:
+    """요청에 맞은 route의 전체 경로 template(``/v1/admin/public-api-keys/{id}/revoke`` 형식).
+
+    FastAPI 0.136+의 lazy include는 ``scope["route"].path``에 include prefix(``/v1`` 등)가 빠진
+    상대 template을 둔다. template의 segment 수만큼 실제 경로 뒤를 template으로 바꾸고 앞쪽은 실제
+    경로의 prefix를 그대로 붙인다(prefix에는 path parameter가 없다). ``:path`` 변환자는 segment
+    수를 알 수 없어 template만 돌려준다 — 그런 route는 역할 override를 두지 않는다.
+    """
+    scope = getattr(request, "scope", None) or {}
+    template = getattr(scope.get("route"), "path", None)
+    if not isinstance(template, str):
+        return None
+    concrete = scope.get("path")
+    if not isinstance(concrete, str) or ":path}" in template:
+        return template
+    # Starlette는 ``root_path``(reverse proxy prefix)를 ``scope["path"]`` 앞에 둔다.
+    # 그 prefix는 앱 경로가 아니다.
+    root_path = scope.get("root_path")
+    if isinstance(root_path, str) and root_path and concrete.startswith(root_path):
+        concrete = concrete[len(root_path):]
+    tail = [part for part in template.split("/") if part]
+    parts = [part for part in concrete.split("/") if part]
+    if len(parts) <= len(tail):
+        return template
+    return "/" + "/".join(parts[: len(parts) - len(tail)] + tail)
+
+
+def _authorize_admin_roles(request: Request, settings: ApiSettings) -> frozenset[str]:
+    """BFF 요청의 역할을 읽고 route 등급과 대조한다. 결과는 ``request.state.admin_roles``에 둔다."""
+
+    roles = resolve_request_roles(request, settings)
+    method = getattr(request, "method", None) or "GET"
+    require_route_role(roles, required_route_role(method, _route_path(request)))
+    state = getattr(request, "state", None)
+    if state is not None:
+        state.admin_roles = roles
+    return roles
+
+
 def _peer_is_trusted(request: Request, settings: ApiSettings) -> bool:
     peer_host = request.client.host if request.client is not None else None
     return peer_in_networks(peer_host, settings.admin_trusted_proxy_cidrs)
@@ -271,8 +323,15 @@ def resolve_admin_proxy_context(
     request: Request,
     settings: ApiSettings,
     proxy_secret: str | None = None,
+    *,
+    authorize_roles: bool = False,
 ) -> AdminProxyContext | None:
     """신뢰할 수 있는 admin frontend proxy 요청이면 actor를 반환한다.
+
+    ``authorize_roles=True``(ops route 인증)면 세션 역할을 읽어 route 등급과 대조하고, 거부는
+    ``HTTPException(403)``이다. 기본값(``False``)은 BFF 신원만 본다 — request-id 신뢰 판정(가장
+    바깥 middleware, route가 아직 없다)·public key 우회·service principal 판별처럼 역할과 무관한
+    호출부가 쓰며, 그때 ``roles``는 빈 집합이다.
 
     ``admin_proxy_secret``이 설정되지 않은 개발/테스트 환경에서는 기존 localhost
     직접 호출을 유지한다. 운영/로컬 실사용은 gitignored ``.env``에 secret을 넣어
@@ -284,15 +343,19 @@ def resolve_admin_proxy_context(
     if settings.admin_proxy_secret is None:
         if settings.is_production:
             return None
-        return AdminProxyContext(actor="local-dev")
-    if not _peer_is_trusted(request, settings):
-        return None
-    if not _admin_proxy_secret_matches(request, settings, proxy_secret):
-        return None
-    actor = (request.headers.get(ADMIN_ACTOR_HEADER) or "").strip()
-    if not actor:
-        return None
-    return AdminProxyContext(actor=actor)
+        actor = "local-dev"
+    else:
+        if not _peer_is_trusted(request, settings):
+            return None
+        if not _admin_proxy_secret_matches(request, settings, proxy_secret):
+            return None
+        actor = (request.headers.get(ADMIN_ACTOR_HEADER) or "").strip()
+        if not actor:
+            return None
+    if not authorize_roles:
+        return AdminProxyContext(actor=actor, roles=frozenset())
+    # BFF 인증을 통과한 뒤의 역할 거부는 403이다(서비스 token 경로로 넘기지 않는다).
+    return AdminProxyContext(actor=actor, roles=_authorize_admin_roles(request, settings))
 
 
 def require_admin_frontend(
@@ -317,7 +380,9 @@ def require_admin_frontend(
                     "사용할 수 없습니다."
                 ),
             )
-        return AdminProxyContext(actor="local-dev")
+        return AdminProxyContext(
+            actor="local-dev", roles=_authorize_admin_roles(request, settings)
+        )
     if not _peer_is_trusted(request, settings):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -335,7 +400,7 @@ def require_admin_frontend(
             detail=f"{ADMIN_ACTOR_HEADER} 헤더가 필요합니다.",
         )
     _note_actor(request, actor)
-    return AdminProxyContext(actor=actor)
+    return AdminProxyContext(actor=actor, roles=_authorize_admin_roles(request, settings))
 
 
 def _assert_manual_feature_create_authorized(
@@ -477,10 +542,13 @@ def require_ops_operator(
             request,
             settings,
             admin_proxy_secret,
+            authorize_roles=True,
         )
         if frontend is not None:
             _note_actor(request, frontend.actor)
-            return OpsOperatorContext(actor=frontend.actor, scopes=OPS_ADMIN_SCOPES)
+            return OpsOperatorContext(
+                actor=frontend.actor, scopes=OPS_ADMIN_SCOPES, roles=frontend.roles
+            )
 
     if token is None or token == "":
         raise _ops_auth_error(
@@ -533,7 +601,7 @@ def require_ops_operator(
             "token에 결박된 scope, method와 exact path가 일치하지 않습니다.",
         )
     _note_actor(request, OPS_ACTOR)
-    return OpsOperatorContext(actor=OPS_ACTOR, scopes=frozenset({scope}))
+    return OpsOperatorContext(actor=OPS_ACTOR, scopes=frozenset({scope}), roles=frozenset())
 
 
 def require_ops_scope(required: str) -> Callable[..., OpsOperatorContext]:
@@ -1143,8 +1211,21 @@ def require_metrics_token(request: Request) -> None:
 
 
 def require_admin_destructive_enabled(request: Request) -> None:
-    """``admin_destructive_enabled=False``면 파괴적 admin 작업을 403으로 차단한다."""
+    """``admin_destructive_enabled=False``면 파괴적 admin 작업을 403으로 차단한다.
+
+    파괴적 작업은 관리자 역할 전용이다. 역할은 router 의존성(``require_admin_frontend``)이 먼저
+    ``request.state.admin_roles``에 둔다.
+    """
     settings = _settings(request)
+    roles = getattr(getattr(request, "state", None), "admin_roles", None)
+    if roles is not None:
+        require_route_role(roles, ADMIN)
+    elif settings.is_production:
+        # 역할을 판정하지 않은 경로(BFF 의존성 누락 등)에서 파괴적 작업을 열지 않는다.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="관리자 역할을 확인할 수 없어 파괴적 작업을 거부합니다.",
+        )
     if not settings.admin_destructive_enabled:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
