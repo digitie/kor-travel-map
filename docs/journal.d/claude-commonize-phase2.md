@@ -27,4 +27,7 @@
   suite 309건. 뺀 46건의 근거는 `docs/architecture/common-admin-ui-adoption.md` "mocked e2e 범위 회복".
 - 남은 일: live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·`ops-c7-read-auth`를 새 화면 selector로 다시 쓰고 옛 쓰기
   route 삭제(별도 PR).
+- guardian flock 시험(`test_orchestrator_guardian_lock_is_not_inherited_by_external_child`): main에도 있던 부하 의존 flaky(main CI
+  run 50228450728에서도 실패), 같은 PR에서 함께 고침 — SIGKILL 뒤 lock을 쥔 coproc의 비동기 종료를 `--nonblock`이 앞질렀다.
+  재획득을 `--wait 5`로(상속 회귀면 외부 자식이 30초 쥐므로 그대로 잡힌다).
 
