@@ -60,6 +60,19 @@ _EXEMPT: dict[str, str] = {
         "로컬은 언제나 integration 전체를 돌고 job 결과라는 입력이 없어 대응물이 없다. "
         "판정 규칙은 tests/unit/test_ci_integration_scope.py가 고정한다."
     ),
+    "python scripts/ci_mocked_e2e_scope.py ": (
+        "frontend.yml의 job 사이 배선이다 — `scope`는 PR 변경 경로로 mocked e2e 실행을 건너뛸지 "
+        "정하고, `verdict`는 그 실행 job의 결과(needs.*.result)를 check `admin mocked e2e`로 "
+        "옮긴다. job 결과라는 입력이 로컬에 없다. 판정 규칙은 "
+        "tests/unit/test_ci_mocked_e2e_scope.py가 고정한다."
+    ),
+    "bash scripts/ci-mocked-e2e.sh": (
+        "admin mocked e2e 전체 suite. runner가 **clean exact-HEAD git checkout**을 요구한다"
+        "(HEAD를 archive해 frontend 이미지를 빌드하고 build-info revision·source digest를 대조). "
+        "이 스크립트는 dirty 작업본을 tar로 복사해 돌고 Windows worktree의 `.git`은 WSL에서 "
+        "읽히지 않아 같은 전제를 만들 수 없다. 로컬 재현은 Linux clean clone에서 같은 스크립트를 "
+        "직접 부른다(docs/dev-environment.md §8.1.2)."
+    ),
     "python -m coverage ": (
         "unit 3.13과 integration job의 coverage 원시 데이터를 합산해 pyproject `fail_under`를 "
         "판정한다(ci.yml integration-gate). 로컬은 두 suite를 따로 돌아 합산 입력이 없다 — "

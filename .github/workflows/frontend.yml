@@ -123,3 +123,86 @@ jobs:
           NEXT_PUBLIC_KOR_TRAVEL_MAP_DAGSTER_URL: http://127.0.0.1:12302
           NEXT_PUBLIC_KOR_TRAVEL_GEO_BASE_URL: http://127.0.0.1:12201
         run: npx --yes npm@12.0.1 -w packages/kor-travel-map-admin/frontend run build
+
+  # ── admin mocked e2e ────────────────────────────────────────────────────────────
+  # mocked(route-intercepted) Playwright e2e 전체 suite. 종전에는 위 `e2e:list`(로드 검사)만
+  # 돌아 spec이 화면 변경을 따라가지 못한 채 묵었다(#1686에서 327개 중 92개 실패를 정리).
+  # 판정은 저장소 checkpoint runner(checkpoint D)가 한다 — exact HEAD frontend 이미지 빌드,
+  # 내부망 read-only 컨테이너, 외부 HTTP/WS deny proxy, `e2e/mocked-failure-manifest.json`
+  # 대조(새 실패·새 flaky·새 skip·stale known failure·인벤토리 불일치 = 실패).
+  # 실행 환경은 `scripts/ci-mocked-e2e.sh`가 고정한다(Playwright 공식 이미지, exact Node).
+  # 로컬 재현도 같은 스크립트다(docs/dev-environment.md §8.1.2).
+  #
+  # 세 job은 ci.yml의 integration 판정과 같은 모양이다 — workflow 단위 path filter를 쓰면
+  # check가 사라지므로, 범위 판정(`mocked-e2e-scope`) → 실행(`mocked-e2e`, 관련 경로가 바뀐
+  # PR과 push에서만) → 판정(`mocked-e2e-gate`, 언제나 check `admin mocked e2e`를 낸다).
+  mocked-e2e-scope:
+    name: mocked e2e 범위 판정
+    runs-on: ubuntu-latest
+    outputs:
+      e2e: ${{ steps.scope.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PR 머지 커밋의 첫 부모(base tip)와의 diff만 본다.
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: mocked e2e 범위 판정
+        id: scope
+        run: python scripts/ci_mocked_e2e_scope.py scope
+
+  mocked-e2e:
+    name: admin mocked e2e run
+    needs: mocked-e2e-scope
+    if: needs.mocked-e2e-scope.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: npm cache (컨테이너 안 npm ci가 쓴다)
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: mocked-e2e-npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            mocked-e2e-npm-${{ runner.os }}-
+
+      - name: admin mocked e2e (checkpoint D, Playwright 공식 이미지)
+        env:
+          MOCKED_E2E_ARTIFACT_DIR: ${{ runner.temp }}/mocked-e2e-artifacts
+          MOCKED_E2E_WORKERS: "4"
+        run: bash scripts/ci-mocked-e2e.sh
+
+      - name: 실패 증거 업로드(HTML report·trace·mocked-failure-report.json)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-mocked-e2e-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mocked-e2e-artifacts
+          if-no-files-found: warn
+          retention-days: 14
+
+  mocked-e2e-gate:
+    # check `admin mocked e2e`의 정본. 실행 job이 통과했거나, 범위 판정이 건너뛰라고 했을
+    # 때만 건너뛰었는지 본다. 실행 job이 실패하거나 건너뛰어도 판정은 낸다(취소된 run 제외).
+    name: admin mocked e2e
+    needs: [mocked-e2e-scope, mocked-e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: mocked e2e verdict
+        run: python scripts/ci_mocked_e2e_scope.py verdict "${{ needs.mocked-e2e.result }}" "${{ needs.mocked-e2e-scope.outputs.e2e }}"

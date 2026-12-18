@@ -1034,9 +1034,14 @@ try {
   }
 } catch (error) {
   runnerFailure = `runner_${runnerPhase}_failed`;
+  // 메시지는 runner가 직접 만든 문장이고, 컨테이너 로그를 담는 진단은 이미
+  // compactDiagnostic이 비밀 값을 가린다. 이름만 찍으면 CI에서 어느 단계가 왜 죽었는지
+  // 알 수 없다(로그에 `runner_setup_failed: Error`만 남았다).
   console.error(
     `[mocked-checkpoint] ${runnerFailure}: ${
-      error instanceof Error ? error.name : "unknown_error"
+      error instanceof Error
+        ? compactDiagnostic(`${error.name}: ${error.message}`)
+        : "unknown_error"
     }`,
   );
 } finally {
