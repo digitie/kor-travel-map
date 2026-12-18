@@ -427,3 +427,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   지도에서 요청하지 않은 종류의 공간 연산을 생략한다. 목록의 2만 행 선조회는 로컬 실측에서 느려져 제외했다.
   배포 뒤 시도 집계와 이름 정렬 목록의 운영 지연을 다시 측정한다. 후보 ILIKE 비용은 별도로 추적한다.
+
+- [ ] T-BASE-IMAGES — **[향후] 모든 컨테이너 이미지를 common T-510 권장 베이스로 통일 + 발견 사항 최적화(권장안, 강제 아님)**
+
+  common [베이스 이미지 권장안](https://github.com/digitie/kor-travel-common/blob/main/docs/standards/container-base-images.md)(T-510)대로
+  api·dagster의 tagless `python@sha256:57cd7c3a…`를 새 baseline 후보 provenance 절차로 `python:3.12-slim-trixie@sha256:<index>`로,
+  frontend를 `node:26.13.1-trixie-slim`으로. 크기 M.

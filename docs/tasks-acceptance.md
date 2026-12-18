@@ -2446,3 +2446,20 @@ n150 읽기 전용 같은 SQL 비교에서 고친 순위의 1위는 각각 03060
 - [ ] 로컬 prod 규모(61만 Feature)에서 위 네 문장의 개선 전/후 p50·p95와 추가 색인의 쓰기 비용과 채택 여부을 PR에 적는다.
 - [ ] 배포 뒤 n150 delta 창(1시간 이상)에서 관리자 시도 집계의 call당 실행 시간이 200 ms 미만이고, 이름 정렬 목록의 call당
   최대가 2 s 미만이다.
+
+## T-BASE-IMAGES
+
+근거: common PR #271 [`docs/standards/container-base-images.md`](https://github.com/digitie/kor-travel-common/blob/main/docs/standards/container-base-images.md)
+(권장안 — SHOULD 이하, common이 검사·강제하지 않는다) §3 권장 베이스·§4 digest·§6 구성 원칙·§7 QEMU·§8.2 Map 개선 항목, 조사 원자료는
+common `docs/tasks/T-510-container-base-image-uniformity.md`. **[향후]** — 착수 시점은 다음에 Dockerfile을 손볼 때다. 크기 M.
+현황: api·dagster가 tagless `python@sha256:57cd7c3a…`(application 300 baseline provenance — tag 재해석 금지, base reference·id를
+OCI label로 남기고 Manager `map_application_candidate`가 base를 비교한다), frontend가 `node:26.13.1-bookworm-slim@sha256:5df79989…`.
+`57cd7c3a`가 index digest인지 amd64 manifest digest인지는 확인하지 않았다. Map 이미지는 amd64 전용(`docker-images.yml`)이라 QEMU 이득은 작다.
+c7-playwright 시험 이미지는 범위 밖(common §1.2).
+
+- [ ] api·dagster 이미지가 새 baseline 후보 provenance 절차를 거쳐 `python:3.12-slim-trixie@sha256:<multi-arch index digest>`를
+  builder·runtime 둘 다 같은 digest로 쓴다. OCI label의 base reference·id와 Manager `map_application_candidate` 비교가 새 값으로
+  통과하고, PR 본문에 `docker buildx imagetools inspect` 출력(index digest·platform 목록)을 남긴다. 옛 `57cd7c3a`의 정체(index/manifest)도 적는다.
+- [ ] frontend 이미지가 `node:26.13.1-trixie-slim@sha256:<index digest>`를 쓰고 `next build`가 `$BUILDPLATFORM` 단계에서 돈다(common §7.1).
+- [ ] 옮기면서 발견한 최적화(다단계·non-root·런타임 최소 패키지 — common §6)를 적용하거나, 남기는 차이는 common §10 형식으로 이유를 한 줄 적는다.
+- [ ] 고른 digest를 common T-510 §최근 채택 digest 표에 한 줄 남긴다(common 문서 PR).
