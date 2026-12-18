@@ -186,6 +186,24 @@ function Detail({
   );
 }
 
+/**
+ * 딥링크 판정. 목록이 도착했는데 링크한 행이 없으면 경고하고 상세·조작을 열지 않는다(fail-closed). 옛 tuple 링크가
+ * 있는데 key를 만들 수 없으면(provider_dataset_id 형식 오류 등) 조용히 버리지 않고 같은 경고를 낸다. 상세(쓰기 동작
+ * 포함)는 목록이 그 key를 담고 있다고 **확인한 뒤에만** 연다 — 목록 로딩 중·조회 실패에도 열지 않는다.
+ */
+function datasetLinkState(
+  params: URLSearchParams,
+  selectedKey: string | null,
+  items: readonly OpsDatasetItem[] | undefined,
+): { invalidLink: boolean; linkConfirmed: boolean } {
+  const brokenLegacyLink = !params.get("dataset") && params.has("provider_dataset_id") && selectedKey === null;
+  const listed = Boolean(selectedKey && items?.some((item) => item.dataset_key === selectedKey));
+  return {
+    invalidLink: brokenLegacyLink || Boolean(selectedKey && items && !listed),
+    linkConfirmed: listed,
+  };
+}
+
 export function FreshnessClient() {
   const access = useMapAccess();
   const router = useRouter();
@@ -214,16 +232,7 @@ export function FreshnessClient() {
     [pathname, router, searchParams],
   );
 
-  // 목록이 도착했는데 링크한 행이 없으면 상세·조작을 열지 않는다(fail-closed).
-  // 옛 tuple 링크가 있는데 key를 만들 수 없으면(provider_dataset_id 형식 오류 등) 조용히 버리지 않고 같은 경고를 낸다.
-  const brokenLegacyLink = !searchParams.get("dataset") && searchParams.has("provider_dataset_id") && selectedKey === null;
-  const invalidLink = brokenLegacyLink || Boolean(
-    selectedKey && list.data && !list.data.data.items.some((item) => item.dataset_key === selectedKey),
-  );
-  // 상세(쓰기 동작 포함)는 목록이 그 key를 담고 있다고 **확인한 뒤에만** 연다 — 목록 로딩 중·조회 실패에도 열지 않는다.
-  const linkConfirmed = Boolean(
-    selectedKey && list.data?.data.items.some((item) => item.dataset_key === selectedKey),
-  );
+  const { invalidLink, linkConfirmed } = datasetLinkState(searchParams, selectedKey, list.data?.data.items);
   const items = useMemo(
     () => (access && list.data ? list.data.data.items.map((item) => rowActions(access, item)) : null),
     [access, list.data],
