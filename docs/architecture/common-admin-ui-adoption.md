@@ -103,7 +103,7 @@ integrity는 common 카탈로그 `16147592`와 일치), 공용 workflow·`common
 ### mocked e2e 범위 회복
 
 2단계에서 옛 화면 spec 124건(`ops-pipeline.spec.ts` 75·`ops-datasets.spec.ts` 49)을 지워 mocked suite가 327→212건이 됐었다.
-같은 이름의 두 파일을 공용 화면 기준으로 다시 써서 **100건**(pipeline 63·datasets 37)을 되돌렸다(suite 314건). 공통 mock은
+같은 이름의 두 파일을 공용 화면 기준으로 다시 써서 **101건**(pipeline 63·datasets 38)을 되돌렸다(suite 315건). 공통 mock은
 `e2e/ops-common-mock.ts`. 공용 부품 내부 규칙(확인 대화 tier·사유 5자·멱등 키 수명·결과 5종 문구·초안 rebase)은 common UI 시험이
 정본이고, Map spec은 배선(경로·query·URL·선택·권한 필터)과 Map 고유 화면(상태 스트립·큐 sensor 게이트·전역 이벤트 필터)을 본다.
 

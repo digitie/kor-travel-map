@@ -23,8 +23,8 @@
 - 1.6.1 채택: roles fail-closed(AC-17 — `useMapAdminRoles`, rail "권한 확인 불가", `AdminRolesNotice`, 설정 `hasAdminRole`),
   `extensionsLabel` "지도 데이터", 백업 목록 `BackupHistoryTable`(consumers §13). 요청 생성 버튼이 상단 바에서 권한 context에
   닿지 않아 그려지지 않던 결함을 본문으로 옮겨 고쳤다.
-- mocked e2e: 지운 옛 화면 spec 124건 중 아직 있는 동작을 공용 화면 기준으로 다시 써서 97건(pipeline 61·datasets 36) 회복,
-  suite 309건. 뺀 46건의 근거는 `docs/architecture/common-admin-ui-adoption.md` "mocked e2e 범위 회복".
+- mocked e2e: 지운 옛 화면 spec 124건 중 아직 있는 동작을 공용 화면 기준으로 다시 써서 101건(pipeline 63·datasets 38) 회복,
+  suite 315건. 뺀 46건의 근거는 `docs/architecture/common-admin-ui-adoption.md` "mocked e2e 범위 회복".
 - 남은 일: live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·`ops-c7-read-auth`를 새 화면 selector로 다시 쓰고 옛 쓰기
   route 삭제(별도 PR).
 - guardian flock 시험(`test_orchestrator_guardian_lock_is_not_inherited_by_external_child`): main에도 있던 부하 의존 flaky(main CI
