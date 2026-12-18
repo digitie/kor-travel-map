@@ -107,7 +107,8 @@ integrity는 common 카탈로그 `16147592`와 일치), 공용 workflow·`common
 `e2e/ops-common-mock.ts`. 공용 부품 내부 규칙(확인 대화 tier·사유 5자·멱등 키 수명·결과 5종 문구·초안 rebase)은 common UI 시험이
 정본이고, Map spec은 배선(경로·query·URL·선택·권한 필터)과 Map 고유 화면(상태 스트립·큐 sensor 게이트·전역 이벤트 필터)을 본다.
 
-다시 쓴 동작(옛 시험 → 새 시험 묶음): 상태 스트립·빈 버킷 0·큐 sensor 중지/unknown/missing/Dagster 불가 fail-closed·RUNNING에서만 생성,
+다시 쓴 동작(옛 시험 → 새 시험 묶음; 새 실행 배지의 기준 행·순서 비교는 Map `countNewerWorkItems`라 새 시험 2건이 본다 —
+첫 쪽을 떠날 때의 맨 위 행 기준, 새 작업 0건이면 안내 없음): 상태 스트립·빈 버킷 0·큐 sensor 중지/unknown/missing/Dagster 불가 fail-closed·RUNNING에서만 생성,
 Dagster degrade 중 목록 유지, 필터 query·URL 복원·Back/Forward·잘못된 값 딥링크, dataset tuple 칩·scope prerequisite·자연키 폐기,
 cursor 다음 쪽·새 작업 수·필터 변경 시 cursor 폐기, 행 클릭 상세(구성원·연결·이벤트)·실패 원인·닫기 초점·history 복원·A→B 격리,
 취소 진행 중 차단·재시도 불가 표시, 지금 실행 변경 없음·응답 유실 같은 키·결과 미상 확인, 스케줄 선택 URL·딥링크·즉시 실행 사유·
@@ -126,15 +127,16 @@ Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·�
 | 스케줄 명령 진행 중 다른 명령 함께 차단 | 화면 단 교차 잠금이 없다 — 동작마다 상태 key가 따로고, 같은 대상 동시 변경은 서버가 막는다(`TARGET_UNRESOLVED`·`IDEMPOTENCY_IN_PROGRESS`) |
 | 같은 render terminal double click 첫 결과 보존, 502 뒤 다른 cron 성공이 이전 오류 제거, terminal 감사 성공 뒤 사유 비움, 요청 dialog 이전 pending 응답 덮어쓰기·생성 pending 중 닫기/중복 POST (5) | 공용 `ActionButton`·`ConfirmAction` 내부 규칙(pending 잠금·동작별 상태·닫을 때 입력 초기화) — common 시험 |
 | 요청 dialog 열린 뒤 catalog 장애 재확인·사라진 membership·MOIS 초기 precheck 뒤 장애·MOIS precheck 조회 실패·MOIS TTL·MOIS scope 경고 (6) | 화면 precheck 조회(`/pipeline/prechecks/mois-source-sync`)를 부르지 않는다 — 서버가 제출 때 다시 판정해 `blocked`/`rejected` 이유 코드(`SOURCE_NOT_READY` 등)로 돌려준다(새 시험 "제출 시점의 막힘", "서버가 막은 요청 생성") |
-| UTC 날짜 딥링크 datetime-local 표시, 잘못된 날짜 딥링크 서버 필터 제외 (2) | 생성 시각 필터가 ISO 문자열 입력으로 바뀌어 화면이 날짜를 해석하지 않는다(서버가 형식 검사) |
+| UTC 날짜 딥링크 datetime-local 표시 (1) | 생성 시각 필터가 ISO 문자열 입력으로 바뀌었다. 잘못된·입력 중 날짜는 ISO 모양일 때만 조회에 싣고 history를 쌓지 않는다(새 시험) |
 | 타임라인 provider dataset ID 입력 직후 scope focus·blur (1) | 실행 타임라인의 dataset 자유 입력칸이 없어지고 딥링크 조건 칩이 됐다. 같은 입력이 남은 전역 이벤트 탭은 새 시험이 본다 |
+| 상세 원 행이 필터로 사라지면 닫기 초점을 첫 표시 행으로 (1) | 대응 코드(`pipeline-client.tsx` 첫 행 fallback)는 남아 있지만 공용 목록에서 "필터 변경 + 상세 유지" 경로를 결정적으로 만들기 어렵다 — 원래 행 초점 복귀는 새 시험이 본다(남은 공백) |
 | 비활성 동작 버튼 hover tooltip (1, 사유 접근성 설명은 다시 씀) | 공용 동작 버튼은 tooltip 대신 보이는 사유 + `aria-describedby`다 |
-| 12건 cursor DOM total-order, 새 실행 배지 created_at/id/kind 순서·50+ 상한 (2) | 순서는 서버 cursor 순서를 공용 `VirtualTable`이 그대로 그린다. 50+ 표기는 공용 `WorkItemList` 시험. Map은 cursor 전달·새 작업 수만 본다(새 시험) |
+| 12건 cursor DOM total-order (1) | 순서는 서버 cursor 순서를 공용 `VirtualTable`이 그대로 그린다. Map은 cursor 전달만 본다 |
 | 데이터셋 상태 요약 page-global 오염 문자열 (1) | Map projection 요약 코드가 없어졌다 — 요약은 공용 `DatasetFreshness`가 행에서 센다 |
 | 정책 작성 중 refetch draft 보존, exact scope 전환 중 draft 보존, CAS 409 뒤 reload가 stale 오류 지움 (3) | 공용 `PolicyEditor` 초안 규칙(rebase·reload) — common 시험. 충돌→rebase 한 경로는 새 시험이 본다 |
 | BIGINT max revision 소진, concurrent create loser source_kind 강제 (2) | 서버 판정(`REVISION_EXHAUSTED` 등 이유 코드) — API 시험 범위 |
 | 진입 전 active 작업 terminal 전이 polling, 상태 폴링 오류 명시 (2) | 화면 인라인 상태 추적·polling이 없어졌다 — 행 `active_work_item` 링크와 live 무효화로 본다 |
 | scope capability active external 첫 실행, grid에만 남은 external scope, scope history page limit, 삭제된 external scope, dataset-wide 기본 state 행, 잔존 scope 실행 안 함 (6) | scope별 실행 가능 판정이 서버 `allowed_actions`(dataset_key 단위)로 옮겨졌다 — 화면은 이유만 그린다(새 시험 "서버가 막은 갱신") |
-| browser Back으로 drawer 닫기 초점 복귀, 비딥링크 Escape 닫기, 선택 행이 필터로 사라진 뒤 닫기 초점 (3) | 상세가 drawer가 아니라 옆 패널이고 선택은 `router.replace`라 Back·Escape 닫기가 없다 |
+| (datasets) browser Back으로 drawer 닫기 초점 복귀, 비딥링크 Escape 닫기, 선택 행이 필터로 사라진 뒤 닫기 초점 (3) | datasets 상세는 drawer가 아니라 옆 패널이고 선택은 `router.replace`라 Back·Escape 닫기가 없다(pipeline은 `push`라 Back으로 닫히고 새 시험이 본다) |
 | 표준데이터 공개 파일(ADR-132) 행·상세 라벨 (1) | 라벨은 서버 `label`·`dimensions`가 준다 — Map 라벨 표가 없어졌다 |
 
