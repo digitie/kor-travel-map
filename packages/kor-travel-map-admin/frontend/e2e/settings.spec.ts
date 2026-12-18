@@ -8,6 +8,7 @@ import { installInertOpsLiveWebSocket } from "./ws-isolation";
  * `/admin/settings` — 공용 `PublicApiKeyPanel`·`AuthEventTable` 채택(mocked).
  * - 폐기는 확인창을 거치고, 목록 새로 받기가 300ms보다 늦어도 포커스가 body로 빠지지 않는다.
  * - 관리자가 아닌 세션은 키를 만들거나 폐기할 수 없고 로그인 기록을 요청하지 않는다.
+ * - `/v1/admin/me`의 `roles`가 없거나 틀리면(AC-17) 화면이 던지지 않고 최소 권한 + 다시 시도 안내로 남는다.
  */
 
 type KeyRecord = {
@@ -124,4 +125,36 @@ test.describe("/admin/settings", () => {
     await expect(page.getByText("로그인 기록은 관리자만 볼 수 있습니다.")).toBeVisible();
     expect(state.authEventCalls).toBe(0);
   });
+
+  for (const scenario of [
+    { name: "roles가 없는", data: { actor: "e2e-admin" } },
+    { name: "roles가 배열이 아닌", data: { actor: "e2e-admin", roles: "admin" } },
+  ]) {
+    test(`${scenario.name} /v1/admin/me는 던지지 않고 권한 확인 불가·다시 시도 안내로 최소 권한이다`, async ({ page }) => {
+      await installInertOpsLiveWebSocket(page, { mockCapabilities: true, identityRoles: null });
+      const state = { keys: [KEY], authEventCalls: 0 };
+      await mockSettings(page, state);
+      let identityCalls = 0;
+      // mockSettings 뒤에 건 route가 먼저 받는다.
+      await page.route("**/api/proxy/v1/admin/me", async (route) => {
+        identityCalls += 1;
+        await json(route, { data: scenario.data, meta: { duration_ms: 1, request_id: "e2e-me" } });
+      });
+      await page.goto("/admin/settings");
+
+      await expect(page.getByRole("heading", { level: 2, name: "공개 API 키" })).toBeVisible();
+      await expect(page.getByTestId("map-admin-identity")).toContainText("권한 확인 불가");
+      const notice = page.getByTestId("map-admin-roles-notice");
+      await expect(notice).toBeVisible();
+      await expect(notice).toHaveAttribute("role", "alert");
+      await expect(page.getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
+      await expect(page.locator('[data-slot="public-api-key-revoke"]')).toHaveCount(0);
+      expect(state.authEventCalls).toBe(0);
+
+      const before = identityCalls;
+      await notice.getByRole("button", { name: "다시 시도" }).click();
+      await expect.poll(() => identityCalls).toBeGreaterThan(before);
+      await expect(notice).toBeVisible();
+    });
+  }
 });
