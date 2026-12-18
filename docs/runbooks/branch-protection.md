@@ -63,6 +63,7 @@ pytest integration (PostGIS, pg18)
 pytest fixture replay
 openapi-drift
 type-check + next build (Node 20)
+admin mocked e2e
 ```
 
 `pytest (Python X)` check 이름은 branch protection 호환을 위해 유지하지만, 실제
@@ -83,6 +84,13 @@ job이 unit을 기다리지 않고 돌리고, 판정 job이 그 결과와 unit 3
 (`scripts/ci_integration_scope.py`) 판정 job은 그때도 성공으로 check를 낸다 — workflow 단위
 path filter가 아니라 job 안의 판정이라 required check가 사라지지 않는다. required로 넣는 이름은
 종전 그대로이고, `... run ...` 이름은 required로 넣지 않는다(건너뛴 PR에서 생성되지 않는다).
+
+2026-12-18부터 `admin mocked e2e`(`frontend.yml`의 `mocked-e2e-gate`)는 admin frontend mocked
+Playwright e2e 전체 suite의 **판정 job**이다. 실행은 `admin mocked e2e run` job이 admin frontend·
+이미지 빌드 입력·OpenAPI 등 관련 경로가 바뀐 PR과 모든 push에서만 하고
+(`scripts/ci_mocked_e2e_scope.py`), 판정 job은 건너뛴 PR에서도 성공으로 check를 낸다 — 위
+integration 판정과 같은 이유로 required에는 판정 job 이름만 넣는다(`... run`은 넣지 않는다).
+실행 방식·manifest 판정·로컬 재현은 `docs/dev-environment.md` §8.1.2.
 
 `openapi-drift`와 `type-check + next build (Node 20)`은 path filter를 제거해 모든 PR에서
 생성된다. frontend check 이름의 `Node 20`은 branch protection의 legacy identity일 뿐이며 실제

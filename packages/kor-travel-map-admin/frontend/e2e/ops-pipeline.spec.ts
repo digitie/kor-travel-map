@@ -3279,7 +3279,9 @@ test.describe("/ops/pipeline", () => {
       .getByRole("button", { name: "동일 요청 재확인" })
       .click();
 
-    expect(counters.scheduleKeys).toHaveLength(3);
+    // 클릭은 요청이 mock에 닿기 전에 끝난다. 세 번째 재확인 요청이 기록될 때까지 기다린 뒤
+    // 같은 키·본문인지 본다(즉시 읽으면 부하에서 2건만 보였다 — CI mocked e2e 실측).
+    await expect.poll(() => counters.scheduleKeys.length).toBe(3);
     expect(counters.scheduleKeys[1]).toBe(counters.scheduleKeys[0]);
     expect(counters.scheduleKeys[2]).toBe(counters.scheduleKeys[0]);
     expect(counters.commandBodies[1]).toEqual(counters.commandBodies[0]);
