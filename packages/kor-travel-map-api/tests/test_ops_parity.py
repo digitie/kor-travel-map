@@ -137,6 +137,38 @@ def test_history_and_operator_resolution(harness: tuple[TestClient, FakeActionSt
     assert missing.status_code == 404
 
 
+def test_resolve_refuses_schedule_claim_still_running(
+    harness: tuple[TestClient, FakeActionStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """claim이 안전 확인 시각 전이면 확정하지 않는다 — 기록은 결과 미상 그대로다."""
+    client, store = harness
+    key = anyio.run(_unknown, store, "schedule.stop", "schedule", "daily")
+    until = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+
+    async def _pending(self: Any, _key: str, _session: Any) -> Any:
+        return until
+
+    monkeypatch.setattr(OpsActionService, "_pending_schedule_claim", _pending)
+    refused = client.post(
+        f"/v1/ops/actions/{key}/resolve",
+        json={"resolution": "not_applied", "reason": "Dagster에서 STOPPED 아님 확인"},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "CLAIM_NOT_RESOLVABLE"
+    assert client.get(f"/v1/ops/actions/{key}").json()["data"]["result"] == "unknown"
+
+    async def _unavailable(self: Any, _key: str, _session: Any) -> Any:
+        return "unavailable"
+
+    monkeypatch.setattr(OpsActionService, "_pending_schedule_claim", _unavailable)
+    down = client.post(
+        f"/v1/ops/actions/{key}/resolve",
+        json={"resolution": "not_applied", "reason": "Dagster에서 STOPPED 아님 확인"},
+    )
+    assert down.status_code == 503
+    assert client.get(f"/v1/ops/actions/{key}").json()["data"]["result"] == "unknown"
+
+
 @pytest.mark.parametrize(
     ("body", "code"),
     [

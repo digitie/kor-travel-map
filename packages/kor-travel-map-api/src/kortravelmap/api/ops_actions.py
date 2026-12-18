@@ -1766,6 +1766,19 @@ class OpsActionService:
         if not _reason_has_text(text_reason):
             return _problem(result="rejected", code="REASON_REQUIRED", status=422,
                             request_id=request_id, action_id=key, title=_TITLES["rejected"])
+        # 스케줄 명령의 claim이 아직 안전 확인 시각 전이면 확정하지 않는다. 기록을 먼저
+        # 확정하면 실제 명령이 뒤늦게 반영돼도 장부는 "미반영"이고, 풀지 못한 claim이 그
+        # 스케줄을 잠근다(command_id = action_id).
+        pending = await self._pending_schedule_claim(key, session)
+        if pending == "unavailable":
+            return _problem(result=None, code="DAGSTER_UNAVAILABLE", status=503,
+                            request_id=request_id, action_id=key,
+                            title="스케줄 claim 상태를 확인할 수 없습니다.")
+        if pending is not None:
+            return _problem(result=None, code="CLAIM_NOT_RESOLVABLE", status=409,
+                            request_id=request_id, action_id=key,
+                            title=(f"아직 실행 중일 수 있어 {pending.isoformat()} 뒤에 "
+                                   "확정할 수 있습니다."))
         # common resolve_by_operator는 (동작, 대상 kind) 쌍으로 거른다 — 한 동작이 대상 kind
         # 둘(job.launch: job·schedule)이면 kind마다 한 번 더 부른다.
         owner = actor or principal.actor
@@ -1809,6 +1822,24 @@ class OpsActionService:
             200, {"data": outcome.model_dump(mode="json"), "meta": _meta(request_id, started)}
         )
 
+    async def _pending_schedule_claim(
+        self, key: str, session: AsyncSession | None
+    ) -> datetime | Literal["unavailable"] | None:
+        """claim이 아직 해소할 수 없으면 해소 가능 시각(저장소 오류면 ``"unavailable"``)."""
+        if session is None and self.engine is None:
+            return None
+        async with contextlib.AsyncExitStack() as stack:
+            if session is None:
+                session = await stack.enter_async_context(
+                    AsyncSession(self.engine, expire_on_commit=False)
+                )
+            try:
+                return await dagster_schedule_service.pending_schedule_claim_resolvable_at(
+                    session, command_id=UUID(key)
+                )
+            except dagster_schedule_service.DagsterScheduleStorageUnavailable:
+                return "unavailable"
+
     async def _resolve_schedule_claim(
         self,
         record: ActionRecord,
@@ -1835,11 +1866,15 @@ class OpsActionService:
                     actor=resolver,
                     reason=reason,
                 )
-            except (
-                dagster_schedule_service.DagsterScheduleClaimNotFound,
-                dagster_schedule_service.DagsterScheduleClaimResolutionConflict,
-            ):
-                # claim이 이미 풀렸거나(정상 완료·다른 해소) 같은 해소가 기록돼 있다.
+            except dagster_schedule_service.DagsterScheduleClaimNotFound:
+                # claim이 이미 풀렸다(정상 완료·다른 해소).
+                return
+            except dagster_schedule_service.DagsterScheduleClaimResolutionConflict as exc:
+                # 안전 확인 시각 전 claim은 사전 확인이 막는다. 여기 오는 것은 이미 해소됐거나
+                # 결과가 확정된 claim이다.
+                logger.warning(
+                    "schedule claim 해제 건너뜀 action_id=%s: %s", record.action_id, exc
+                )
                 return
             except dagster_schedule_service.DagsterScheduleStorageUnavailable:
                 logger.warning("schedule claim 해제 실패(저장소) action_id=%s", record.action_id)
