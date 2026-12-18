@@ -1160,9 +1160,12 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "백업" }),
     ).toBeVisible();
+    // standalone 백업 목록은 공용 BackupHistoryTable(caption "백업 목록")이다 — 아래 Manager DB 이력 표의
+    // "생성 시각"과 섞이지 않게 표로 좁힌다.
+    const backupTable = page.getByRole("table", { name: "백업 목록" });
     for (const column of ["백업 ID", "생성", "상태", "크기"]) {
       await expect(
-        page.getByRole("columnheader", { name: column }),
+        backupTable.getByRole("columnheader", { name: column, exact: true }),
       ).toBeVisible();
     }
     // 목록 + manifest 상세(선택 없음 시 첫 행을 detail로 노출)

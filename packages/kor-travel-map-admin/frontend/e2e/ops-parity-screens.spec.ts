@@ -136,7 +136,7 @@ test.describe("공용 운영 화면 배선", () => {
   const seen: string[] = [];
   test.beforeEach(async ({ page }) => {
     seen.length = 0;
-    await installInertOpsLiveWebSocket(page);
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
     await mockOps(page, seen);
   });
 
@@ -165,7 +165,7 @@ test.describe("공용 운영 화면 쓰기 배선", () => {
   const seen: string[] = [];
   test.beforeEach(async ({ page }) => {
     seen.length = 0;
-    await installInertOpsLiveWebSocket(page);
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
   });
 
   test("작업 상세의 '지금 실행'(tier 0)은 공용 동작 요청 하나를 멱등 키와 함께 보낸다", async ({ page }) => {

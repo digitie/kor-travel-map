@@ -282,7 +282,9 @@ export async function installOpsMock(page: Page, overrides: Partial<OpsMockState
     resolveAction: (actionId) => ok({ action: "resolve", action_id: actionId, target: { kind: "x", id: "x" }, result: "accepted", reason_code: null, effect: null }),
     ...overrides,
   };
-  await installInertOpsLiveWebSocket(page);
+  // capabilities는 아래 route가 답한다 — 기본 스텁(mockCapabilities false)은 그 fetch를 끝내지 않아 운영 세션이
+  // "세션과 권한을 확인하고 있습니다"에 멈춘다.
+  await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
   await page.route("**/api/proxy/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
