@@ -1,6 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
 import { pbkdf2Sync, randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { createRequire } from "node:module";
 import { connect as connectTcp, isIP } from "node:net";
@@ -157,6 +163,25 @@ if (
 ) {
   console.error("현재 frontend source digest를 계산할 수 없습니다.");
   process.exit(2);
+}
+// 선택: Playwright 산출물(HTML report·trace·screenshot·mocked-failure-report.json)을 runtime
+// 디렉터리 정리 **전에** 이 경로로 복사한다. CI가 실패 증거를 artifact로 올리는 통로다
+// (`scripts/ci-mocked-e2e.sh`). 이 값이 없으면 종전처럼 산출물은 정리와 함께 사라진다.
+// 저장소 안을 가리키면 사후 `git status` 검사와 다음 실행의 clean 전제가 깨지므로 거부한다.
+const artifactExportDirectory = process.env.MOCKED_E2E_ARTIFACT_DIR;
+if (artifactExportDirectory !== undefined) {
+  const resolvedExport = path.resolve(artifactExportDirectory);
+  const relativeToRepo = path.relative(repoRoot, resolvedExport);
+  if (
+    !path.isAbsolute(artifactExportDirectory) ||
+    relativeToRepo === "" ||
+    (!relativeToRepo.startsWith("..") && !path.isAbsolute(relativeToRepo))
+  ) {
+    console.error(
+      "MOCKED_E2E_ARTIFACT_DIR는 저장소 밖의 절대 경로여야 합니다.",
+    );
+    process.exit(2);
+  }
 }
 const adminUsername = process.env.E2E_ADMIN_USERNAME ?? "admin";
 const adminPassword = process.env.E2E_ADMIN_PASSWORD;
@@ -925,7 +950,9 @@ try {
       playwrightCli,
       "test",
       ...playwrightArgs,
-      "--reporter=list,./e2e/mocked-failure-reporter.ts",
+      artifactExportDirectory === undefined
+        ? "--reporter=list,./e2e/mocked-failure-reporter.ts"
+        : "--reporter=list,html,./e2e/mocked-failure-reporter.ts",
     ],
     {
       env: {
@@ -949,6 +976,8 @@ try {
         NEXT_PUBLIC_VWORLD_API_KEY: "",
         E2E_STORAGE_STATE: storageStatePath,
         PLAYWRIGHT_ARTIFACT_ROOT: playwrightArtifactRoot,
+        PLAYWRIGHT_HTML_OUTPUT_DIR: path.join(playwrightArtifactRoot, "report"),
+        PLAYWRIGHT_HTML_OPEN: "never",
       },
       stdio: "inherit",
     },
@@ -1011,6 +1040,19 @@ try {
     }`,
   );
 } finally {
+  if (artifactExportDirectory !== undefined) {
+    try {
+      cpSync(playwrightArtifactRoot, artifactExportDirectory, {
+        force: true,
+        recursive: true,
+      });
+    } catch (error) {
+      // Playwright가 시작도 못 했으면 복사할 산출물이 없다 — 그건 이미 runner 실패다.
+      if (playwrightChild || error?.code !== "ENOENT") {
+        markCleanupFailure("artifact_export_failed");
+      }
+    }
+  }
   await cleanup();
 }
 const outcome = classifyMockedCheckpointOutcome({
