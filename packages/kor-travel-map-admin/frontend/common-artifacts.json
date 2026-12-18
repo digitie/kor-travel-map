@@ -1,8 +1,8 @@
 {
   "status": "CANDIDATE_NOT_RELEASED",
-  "candidate": "ops-console-ui-1.6.0-release-pr257-7a6c193550fc",
+  "candidate": "ops-console-ui-1.6.1-pre-pr256-a6bfdc3071fb",
   "sources": {
-    "common": "7a6c193550fc4e905316aeb62b5dfa46ada08380",
+    "common": "a6bfdc3071fbb52b71243275c46c5779b7891664",
     "maplibre-vworld-react": "34b6b8be140d0256253eb7a631480c52b4ac6de2",
     "lightningcss": "748651cbd845971e65c411166ddee101745dab21",
     "serde-content": "18e53fcf6f8ace093a292891b34fa3411192617d",
@@ -17,7 +17,7 @@
     "@kor-travel/ui": {
       "version": "1.6.0",
       "filename": "kor-travel-ui-1.6.0.tgz",
-      "integrity": "sha512-mutyy5IIUK0pi05B0g+OhA7Pv/vYH/HzidpNbz7tXZ97R4K5DwtKmytYAmp1LABzL7PRN2i67azW3uPlKKyi3w=="
+      "integrity": "sha512-dBCCjdYEcePCnpZ5hrona+UjM439vbEusNVqB3jRoqBruHnkl/fePP2OWGqwos6yvqkRefF1FZSbuTO07CcMqg=="
     },
     "lightningcss": {
       "version": "1.33.0+nativecss.fix.4",
