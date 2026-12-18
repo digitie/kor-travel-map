@@ -55,7 +55,22 @@ async function fulfillJson(route: Route, body: unknown, status = 200) {
   await route.fulfill({ body: JSON.stringify(body), contentType: "application/json", status });
 }
 
-async function mockOps(page: Page, seen: string[]) {
+type MockOptions = {
+  /** `GET /v1/ops/capabilities`의 actions(조회 전용 세션은 빈 목록). */
+  actions?: string[];
+  /** 작업 행 동작(기본: 취소 tier 2·지금 실행 tier 0). */
+  workItemActions?: Array<Record<string, unknown>>;
+  /** 스케줄 대상 이력 행. */
+  history?: Array<Record<string, unknown>>;
+  /** 쓰기 요청 본문을 모은다(`POST /v1/ops/actions*`). */
+  posts?: Array<{ path: string; body: unknown; idempotencyKey: string | null }>;
+};
+
+const ALL_ACTIONS = ["request.create", "request.cancel", "request.dispatch", "schedule.set_cron",
+  "schedule.clear_cron", "dataset.refresh", "dataset.policy_update", "x.map.dataset_preview"];
+
+async function mockOps(page: Page, seen: string[], options: MockOptions = {}) {
+  const workItem = { ...WORK_ITEM, allowed_actions: options.workItemActions ?? WORK_ITEM.allowed_actions };
   await page.route("**/api/proxy/v1/**", async (route) => {
     const request = route.request();
     const path = bffApiPath(request.url());
@@ -66,17 +81,23 @@ async function mockOps(page: Page, seen: string[]) {
           ops_contract: 1,
           capabilities: ["dagster", "datasets", "work_items", "live"],
           topics: [],
-          actions: ["request.create", "request.cancel", "request.dispatch", "schedule.set_cron",
-            "schedule.clear_cron", "dataset.refresh", "dataset.policy_update", "x.map.dataset_preview"],
+          actions: options.actions ?? ALL_ACTIONS,
         },
         meta: META,
       });
     }
+    if (request.method() === "POST" && path.startsWith("/v1/ops/actions")) {
+      options.posts?.push({ path, body: request.postDataJSON(), idempotencyKey: request.headers()["idempotency-key"] ?? null });
+      return fulfillJson(route, { data: { result: "accepted", reason_code: null, effect: null }, meta: META });
+    }
     if (path === "/v1/ops/work-items") {
-      return fulfillJson(route, { data: { items: [WORK_ITEM] }, meta: { ...META, page: { page_size: 50, next_cursor: null } } });
+      return fulfillJson(route, { data: { items: [workItem] }, meta: { ...META, page: { page_size: 50, next_cursor: null } } });
     }
     if (path === `/v1/ops/work-items/update_request/${REQUEST_ID}`) {
-      return fulfillJson(route, { data: { item: WORK_ITEM, members: [], related: [], events: [] }, meta: META });
+      return fulfillJson(route, { data: { item: workItem, members: [], related: [], events: [] }, meta: META });
+    }
+    if (path === "/v1/ops/actions" && options.history) {
+      return fulfillJson(route, { data: { items: options.history }, meta: { ...META, page: { page_size: 20, next_cursor: null } } });
     }
     if (path === `/v1/ops/work-items/update_request/${REQUEST_ID}/events` || path === "/v1/ops/actions") {
       return fulfillJson(route, { data: { items: [] }, meta: { ...META, page: { page_size: 20, next_cursor: null } } });
@@ -95,7 +116,7 @@ async function mockOps(page: Page, seen: string[]) {
             status: "RUNNING", default_status: "STOPPED", cron: "0 1 * * *", timezone: "Asia/Seoul",
             flags: { override: true, overdue: false }, holds: [], last_tick: null, next_tick_at: null,
             src_ver: "x", default_cron: "0 1 * * *", override_cron: null, override_effective: null,
-            allowed_actions: [{ action: "schedule.set_cron", tier: 2, params: [{ name: "cron", label: "cron", kind: "cron", required: true }] }],
+            allowed_actions: [{ action: "schedule.set_cron", tier: 2, params: [{ name: "cron", label: "cron 식", kind: "cron", required: true }] }],
           }],
         },
         meta: META,
@@ -137,5 +158,95 @@ test.describe("공용 운영 화면 배선", () => {
     await page.goto(`/ops/datasets?dataset=${encodeURIComponent(DATASET_KEY)}`);
     await expect(page.getByTestId("ops-datasets-freshness")).toBeVisible();
     expect(seen).toContain("GET /v1/ops/freshness/datasets");
+  });
+});
+
+test.describe("공용 운영 화면 쓰기 배선", () => {
+  const seen: string[] = [];
+  test.beforeEach(async ({ page }) => {
+    seen.length = 0;
+    await installInertOpsLiveWebSocket(page);
+  });
+
+  test("작업 상세의 '지금 실행'(tier 0)은 공용 동작 요청 하나를 멱등 키와 함께 보낸다", async ({ page }) => {
+    const posts: NonNullable<MockOptions["posts"]> = [];
+    await mockOps(page, seen, {
+      posts,
+      workItemActions: [{ action: "request.cancel", tier: 2 }, { action: "request.dispatch", tier: 0 }],
+    });
+    await page.goto(`/ops/pipeline?execution=${encodeURIComponent(`update_request:${REQUEST_ID}`)}`);
+    const detail = page.getByTestId("pipeline-work-item-detail");
+    await detail.getByRole("button", { name: "지금 실행" }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].path).toBe("/v1/ops/actions");
+    expect(posts[0].body).toMatchObject({ action: "request.dispatch", target: { id: REQUEST_ID } });
+    expect(posts[0].idempotencyKey).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  test("작업 취소(tier 2)는 사유를 받아 request.cancel로 보낸다", async ({ page }) => {
+    const posts: NonNullable<MockOptions["posts"]> = [];
+    await mockOps(page, seen, { posts });
+    await page.goto(`/ops/pipeline?execution=${encodeURIComponent(`update_request:${REQUEST_ID}`)}`);
+    const detail = page.getByTestId("pipeline-work-item-detail");
+    await detail.getByRole("button", { name: "작업 취소" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByLabel(/사유/).fill("e2e 취소 사유 확인");
+    await dialog.locator('button[data-slot="alert-dialog-action"]').click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].body).toMatchObject({
+      action: "request.cancel",
+      target: { id: REQUEST_ID },
+      reason: "e2e 취소 사유 확인",
+    });
+  });
+
+  test("조회 전용 세션(capabilities actions 비어 있음)은 작업 행 동작을 그리지 않는다", async ({ page }) => {
+    await mockOps(page, seen, { actions: [] });
+    await page.goto(`/ops/pipeline?execution=${encodeURIComponent(`update_request:${REQUEST_ID}`)}`);
+    const detail = page.getByTestId("pipeline-work-item-detail");
+    await expect(detail.getByRole("heading", { level: 2 })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "지금 실행" })).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "작업 취소" })).toHaveCount(0);
+  });
+
+  test("스케줄 cron 변경은 매개변수 명세 입력을 schedule.set_cron params로 보낸다", async ({ page }) => {
+    const posts: NonNullable<MockOptions["posts"]> = [];
+    await mockOps(page, seen, { posts });
+    await page.goto("/ops/pipeline?tab=schedules&schedule=daily");
+    const row = page.locator('[data-schedule-key="schedule:daily"]');
+    await row.getByRole("button", { name: "cron 변경" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByLabel("cron 식").fill("0 2 * * *");
+    await dialog.getByLabel(/사유/).fill("e2e cron 변경 사유");
+    await dialog.locator('button[data-slot="alert-dialog-action"]').click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].body).toMatchObject({
+      action: "schedule.set_cron",
+      target: { kind: "schedule", id: "daily" },
+      params: { cron: "0 2 * * *" },
+    });
+  });
+
+  test("동작 이력의 결과 미상 행은 운영자 확정 본문(resolution·reason)만 resolve로 보낸다", async ({ page }) => {
+    const posts: NonNullable<MockOptions["posts"]> = [];
+    const actionId = "33333333-3333-4333-8333-333333333333";
+    await mockOps(page, seen, {
+      posts,
+      history: [{
+        action: "schedule.set_cron", action_id: actionId, actor: "admin", attempt: 1,
+        created_at: GENERATED, updated_at: GENERATED, result: "unknown", state: "done", tier: 2,
+        target: { kind: "schedule", id: "daily" }, reason: "이전 변경", reason_code: null, resolved_by: null,
+      }],
+    });
+    await page.goto("/ops/pipeline?tab=schedules&schedule=daily");
+    const history = page.getByTestId("schedule-action-history");
+    await history.getByRole("button", { name: "결과 확인 처리" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByLabel("확인 결과").selectOption("not_applied");
+    await dialog.getByLabel(/확인 근거/).fill("Dagster에서 override 없음 확인");
+    await dialog.getByRole("button", { name: "기록하고 확정" }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].path).toBe(`/v1/ops/actions/${actionId}/resolve`);
+    expect(posts[0].body).toEqual({ resolution: "not_applied", reason: "Dagster에서 override 없음 확인", actor: "admin" });
   });
 });
