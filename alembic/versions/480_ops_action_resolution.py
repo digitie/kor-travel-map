@@ -1,43 +1,17 @@
-"""운영 동작 운영자 확정·대상별 감사 이력 — common ``store_patch_sql``(parity §3.1)을 얼려 적용한다.
+"""운영 동작 표(``ops.ops_action``)를 common py 1.7.0 저장 모양으로 맞춘다(운영자 확정).
 
-Revision ID: 480_ops_action_resolution
-Revises: 479_place_ai_research
+common py 1.7.0의 ``ActionStore``는 운영자 확정 열(``resolution_actor``·``resolution_reason``,
+``resolved_by = 'operator'``)과 대상별 감사 이력 색인(``ops_action_target_idx``)을 읽고 쓴다.
+common은 이미 만든 스키마에 **앱을 올리기 전에** ``store_patch_sql(cfg)``를 적용하라고 한다.
+475는 dev10 생성기 출력을 얼렸으므로 그 모양을 바꾸는 이 forward migration이 패치를 얼린다.
 
-왜 필요한가. 공용 운영 콘솔 화면 동등성(kor-travel-common
-``docs/architecture/ops-console-parity.md`` §3.1·§4 Map 1)은 ``ops_action``에 두 가지를 더한다.
-
-- **운영자 확정**: 결과 미상(``unknown``) 동작을 운영자가 대상 상태를 보고 "반영됨/미반영"으로
-  확정한다(``POST {ops}/actions/{id}/resolve``). 감사 행에 ``resolved_by = 'operator'``·
-  ``resolution_actor``·``resolution_reason``(가림)을 남긴다. 옛 Map schedule claim 해소
-  (``ops.dagster_schedule_claim_resolutions``)를 공용 감사 행이 대신한다.
-- **대상별 감사 이력**: ``GET {ops}/actions?target_kind=&target_id=``의 색인
-  ``ops_action_target_idx (target_kind, target_id, created_at DESC, id DESC)``.
-
-``ActionStore``가 새 열을 읽으므로 **API를 올리기 전에** 이 migration이 돌아야 한다(api-entrypoint가
-``alembic upgrade head``를 먼저 한다).
-
-무엇을 하는가.
-
-1. ``_480_common_store_patch.sql`` — 고정한 common의 ``store_patch_sql(cfg)``를 475와 같은
-   ``LedgerConfig``로 생성한 결과를 **그대로** 얼린 사본
-   (``tests/unit/test_ops_event_ledger_ddl.py``가 생성기 출력과 바이트 비교한다).
-   475 사이드카는 배포된 뒤라 고치지 않는다(475 docstring "사이드카 판" 절의 규칙).
-   patch는 멱등이다(``ADD COLUMN IF NOT EXISTS``·제약 DROP 뒤 ADD·
-   ``CREATE INDEX IF NOT EXISTS``·``CREATE OR REPLACE``·GRANT).
-   - ``resolved_by`` CHECK를 ``('requery', 'operator')``로 넓힌다(475의 열 CHECK 이름
-     ``ops_action_resolved_by_check``를 지우고 같은 이름으로 다시 만든다).
-   - 감사 보호 trigger 함수를 운영자 확정 열까지 지키는 정의로 바꾼다.
-   - runtime 역할의 열 UPDATE 권한에 ``resolution_actor``·``resolution_reason``을 더한다(ACL
-     조정기 ``OPS_ACTION_RUNTIME_UPDATE_COLUMNS``도 같은 목록).
-2. receipt head CHECK에 480을 더한다.
-
-잠금·시간. ``ops.ops_action``에 ``ACCESS EXCLUSIVE``(ALTER TABLE)와 색인 생성의 ``SHARE`` 잠금을
-commit까지 잡는다. 운영 동작 표라 행 수가 작고 쓰기는 운영자 버튼뿐이다. ``lock_timeout`` 5초,
-문장 상한 30초.
-
-되돌리기. forward-only.
-
-마지막 문장은 ``SET ROLE ktm_feature_schema_owner``다(alembic_version UPDATE가 그 롤로 돈다).
+- ``_480_common_store_patch.sql``은 고정한 common(py-v1.7.0, ddee232)의 ``store_patch_sql``을
+  475와 같은 ``LedgerConfig``로 **생성한 결과를 그대로** 얼린 사본이다
+  (``tests/unit/test_ops_event_ledger_ddl.py``가 생성기 출력과 바이트 비교한다).
+- 패치는 멱등이다(``ADD COLUMN IF NOT EXISTS``·``DROP CONSTRAINT IF EXISTS``·
+  ``CREATE INDEX IF NOT EXISTS``·``CREATE OR REPLACE FUNCTION``·GRANT). 운영자가 배포 전에 손으로
+  ``store_patch_sql``을 먼저 돌렸어도 이 revision은 그대로 통과한다.
+- ACL 조정기(``kortravelmap.infra.runtime_privileges``)의 runtime 열 권한 목록도 같은 열을 담는다.
 """
 
 from __future__ import annotations
@@ -59,12 +33,6 @@ _SCHEMA_OWNER: Final[str] = "ktm_feature_schema_owner"
 
 #: common 생성기 출력의 문장 구분자(475와 같다).
 COMMON_STATEMENT_SEPARATOR: Final[str] = "-- ktm:statement"
-
-#: 475와 같은 원장 설정(시험이 이 값으로 생성기를 다시 돌린다).
-LEDGER_NAMESPACE_KEY: Final[int] = 1263816012
-LEDGER_RUNTIME_ROLES: Final[tuple[str, ...]] = ("ktm_feature_runtime",)
-LEDGER_MAINTENANCE_ROLES: Final[tuple[str, ...]] = ("ktm_feature_service",)
-
 COMMON_STORE_PATCH_SIDECAR: Final[Path] = Path(__file__).with_name("_480_common_store_patch.sql")
 
 
@@ -185,12 +153,10 @@ _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
     _RECEIPT_HEAD_CHECK_SQL,
     "SET ROLE " + _SCHEMA_OWNER,
 )
-_LOCK_TIMEOUT_MS: Final[int] = 5000
-_STATEMENT_TIMEOUT_CAP_MS: Final[int] = 30000
 
 
 def upgrade() -> None:
-    """운영자 확정 열·대상 색인·감사 보호 함수·권한을 맞추고 허용 이력에 480을 더한다."""
+    """운영 동작 표에 운영자 확정 열·제약·색인을 더하고 허용 이력에 480을 추가한다."""
     bind = op.get_bind()
     settings = {
         str(name): str(value)
@@ -201,10 +167,7 @@ def upgrade() -> None:
             )
         ).all()
     }
-    for name, cap in (
-        ("lock_timeout", _LOCK_TIMEOUT_MS),
-        ("statement_timeout", _STATEMENT_TIMEOUT_CAP_MS),
-    ):
+    for name, cap in (("lock_timeout", 5000), ("statement_timeout", 30000)):
         prior = int(settings[name])
         bind.execute(
             text("SELECT set_config(:name,:value,true)"),
@@ -218,5 +181,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """되돌리지 않는다 — 운영자 확정 감사 행을 지우지 않는다."""
+    """운영자 확정 감사 기록을 지우지 않는다."""
     raise RuntimeError("480_ops_action_resolution is forward-only")

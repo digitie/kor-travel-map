@@ -1,3 +1,5 @@
+import type { AdminBaselineRole } from "@kor-travel/ui/admin-identity";
+import type { AuthEventRow, PublicApiKeyRow } from "@kor-travel/ui/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -53,6 +55,56 @@ export type AdminAuthEventListResponse = {
   meta: { page_size?: number | null };
 };
 
+/** 공용 `AdminIdentity`용 현재 관리 세션(`GET /v1/admin/me`). 역할은 낮은 권한부터다. */
+export type AdminIdentityRecord = {
+  actor: string;
+  roles: AdminBaselineRole[];
+};
+
+export type AdminIdentityResponse = {
+  data: AdminIdentityRecord;
+  meta: Record<string, unknown>;
+};
+
+export function useAdminIdentity() {
+  return useQuery<AdminIdentityResponse, Error>({
+    queryKey: ["admin-settings", "me"],
+    queryFn: ({ signal }) =>
+      getJson<AdminIdentityResponse>("/v1/admin/me", { signal }),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/** Map 감사 이벤트 → 공용 `AuthEventRow`. `succeeded`만 성공이고 `failed`·`denied`는 실패다. */
+export function toAuthEventRow(record: AdminAuthEventRecord): AuthEventRow {
+  const client = [record.client_ip, record.user_agent]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" · ");
+  return {
+    id: record.auth_event_id,
+    at: record.created_at,
+    type: record.event_type,
+    outcome: record.outcome === "succeeded" ? "success" : "failure",
+    username: record.attempted_username ?? null,
+    reason: record.reason ?? null,
+    client: client || null,
+  };
+}
+
+/** Map 공개 API 키 메타데이터 → 공용 `PublicApiKeyRow`. */
+export function toPublicApiKeyRow(record: PublicApiKeyRecord): PublicApiKeyRow {
+  return {
+    id: record.public_api_key_id,
+    label: record.label ?? null,
+    keyHint: record.key_hint,
+    state: record.state,
+    createdAt: record.created_at,
+    revokedAt: record.revoked_at ?? null,
+  };
+}
+
 export function usePublicApiKeys() {
   return useQuery<PublicApiKeyListResponse, Error>({
     queryKey: ["admin-settings", "public-api-keys"],
@@ -65,8 +117,10 @@ export function usePublicApiKeys() {
   });
 }
 
-export function useAdminAuthEvents() {
+/** 로그인 기록은 관리자만 읽는다 — 관리자가 아닌 세션은 `enabled=false`로 요청하지 않는다. */
+export function useAdminAuthEvents(enabled = true) {
   return useQuery<AdminAuthEventListResponse, Error>({
+    enabled,
     queryKey: ["admin-settings", "auth-events"],
     queryFn: ({ signal }) =>
       getJson<AdminAuthEventListResponse>(

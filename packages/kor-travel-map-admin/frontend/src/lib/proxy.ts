@@ -11,6 +11,7 @@ import {
   type BffTargetOptions,
 } from "@kor-travel/ui/admin-bff";
 
+import { ADMIN_ROLES_HEADER, sessionRolesHeader } from "@/lib/admin-roles";
 import {
   ADMIN_FEATURE_CREATE_PATH,
   ADMIN_FEATURE_CREATE_TOKEN_HEADER,
@@ -72,6 +73,9 @@ export function mapProxyPrincipalHeaders(
 ): Record<string, string | undefined> {
   return {
     "X-Kor-Travel-Map-Actor": actor,
+    // 세션 역할 — API가 조회 viewer·운영 operator·설정/키/파괴적 작업 admin으로 가른다. 브라우저가 보낸
+    // 같은 헤더는 공용 BFF 헤더 허용 목록에서 이미 버려진다.
+    [ADMIN_ROLES_HEADER]: sessionRolesHeader(env),
     "X-Kor-Travel-Map-Admin-Proxy-Secret": env[ADMIN_PROXY_SECRET_ENV]?.trim() || undefined,
   };
 }

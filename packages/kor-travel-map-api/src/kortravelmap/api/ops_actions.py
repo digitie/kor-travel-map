@@ -109,6 +109,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api import dagster_schedule_service
+from kortravelmap.api.admin_roles import ADMIN, ALL_ROLES, OPERATOR
 from kortravelmap.api.auth import OPS_ACTOR
 from kortravelmap.api.ops_failures import emit_signature_event
 
@@ -221,8 +222,9 @@ ACTION_SPECS: Final[Mapping[str, ActionSpec]] = {
 class ActionPrincipal:
     """동작 역할 판정 입력(설계 §10 "동작 권한" — 앱 역할 정책).
 
-    Map의 역할은 둘이다: 관리자 BFF 세션(운영 동작 가능)과 ``ops:read``·``ops:cancel`` 서비스
-    토큰(동작 불가). 파괴적 동작(run 취소·강제 종료)은 배포 kill-switch
+    principal은 둘이다: 관리자 BFF 세션(``roles``의 기준 역할로 판정)과 ``ops:read``·``ops:cancel``
+    서비스 토큰(동작 불가). 세션은 ``operator`` 이상이 동작을 하고, tier 3(강제 종료)은 ``admin``만
+    한다(공용 AC-12). 파괴적 동작(run 취소·강제 종료)은 배포 kill-switch
     ``admin_destructive_enabled``가 켜진 배포에서만 된다.
     """
 
@@ -230,21 +232,33 @@ class ActionPrincipal:
     can_operate: bool
     can_destructive: bool
     scopes: frozenset[str] = frozenset({"ops:read"})
+    #: 세션의 기준 역할(위계를 펼친 집합).
+    roles: frozenset[str] = ALL_ROLES
+
+    def role_allows(self, spec: ActionSpec) -> bool:
+        if not self.can_operate or self.actor == OPS_ACTOR or OPERATOR not in self.roles:
+            return False
+        return spec.tier < ADMIN_ACTION_TIER or ADMIN in self.roles
 
     @property
     def access(self) -> ActionAccess:
         names = frozenset(
             name for name, spec in ACTION_SPECS.items()
-            if self.can_operate and self.actor != OPS_ACTOR
-            and (self.can_destructive or not spec.destructive)
+            if self.role_allows(spec) and (self.can_destructive or not spec.destructive)
         )
         return ActionAccess(self.actor, self.scopes, names, tiers=MAP_ACTION_TIERS)
+
+
+#: 이 tier 이상의 동작(실행 강제 종료)은 관리자 역할 전용이다.
+ADMIN_ACTION_TIER: Final[int] = 3
 
 
 def role_problem(spec: ActionSpec, principal: ActionPrincipal) -> str | None:
     access = principal.access
     if access.permits(spec.action):
         return None
+    if not principal.role_allows(spec):
+        return "FORBIDDEN"
     if spec.destructive and not principal.can_destructive and access.visible(ACTION_SPECS):
         return "DESTRUCTIVE_DISABLED"
     return "FORBIDDEN"
@@ -1018,6 +1032,13 @@ def _dagster_request(req: OpsActionRequest) -> OpsActionRequest:
     return req.model_copy(update={"target": target})
 
 
+#: Map이 자체 처리기로 실행하는 Dagster 동작. common py 1.7.0은 ``job.launch``(대상 job)와
+#: ``schedule.reset``을 ``DAGSTER_TARGETS``에 더했지만, Map은 스케줄 행의 ``job.launch``(대상
+#: schedule → 감사 schedule 서비스)와 ``schedule.reset``을 자기 처리기로 유지한다. 그래서 이 둘은
+#: common 검사(대상 종류가 하나로 고정됨)를 거치지 않는다.
+_MAP_OWNED_DAGSTER_ACTIONS: Final[frozenset[str]] = frozenset({"job.launch", "schedule.reset"})
+
+
 def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
     """target·매개변수 판정(저장 전). 거절 코드 또는 ``None``."""
     if req.target.kind not in spec.target_kinds:
@@ -1035,7 +1056,10 @@ def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
         # 명세가 DB(카탈로그·정책 문서)에 달려 있다 — 서비스가 저장 전에 비동기로 다시 검사한다
         # (:meth:`OpsActionService._check_params`).
         return None
-    if spec.action in dagster_actions.DAGSTER_TARGETS:
+    if (
+        spec.action in dagster_actions.DAGSTER_TARGETS
+        and spec.action not in _MAP_OWNED_DAGSTER_ACTIONS
+    ):
         try:
             error = dagster_actions.validate_dagster_action(_dagster_request(req))
         except ValueError:

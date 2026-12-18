@@ -10,12 +10,13 @@ migration**을 쓴다(common이 주는 ``store_patch_sql`` 같은 멱등 패치�
 0.1.0.dev10으로 핀을 올리면서 사이드카를 dev10 생성기 출력으로 다시 얼렸다(475 docstring
 "사이드카 판" 절). 475가 배포된 뒤에는 이 예외를 다시 쓰지 않는다.
 
-첫 forward patch는 480(parity 운영자 확정·대상 색인)이다 — 475 사이드카의 저장 표 부분은 그대로
-두고 480 사이드카가 그 판의 ``store_patch_sql``을 얼린다.
+common py 1.7.0(운영자 확정)이 그 첫 판올림이다. 475 사이드카는 그대로(sha256 고정) 두고
+480이 ``store_patch_sql``을 얼렸다. 아래 시험은 "475 + 480 = 지금 고정한 common 저장 모양"을 본다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import re
 import sys
@@ -30,13 +31,15 @@ from kortravelmap.infra.runtime_privileges import OPS_ACTION_RUNTIME_UPDATE_COLU
 
 pytestmark = pytest.mark.unit
 
-_MIGRATION = (
-    Path(__file__).resolve().parents[2] / "alembic" / "versions" / "475_ops_event_ledger.py"
-)
+_VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
+_MIGRATION = _VERSIONS / "475_ops_event_ledger.py"
+_PATCH_MIGRATION = _VERSIONS / "480_ops_action_resolution.py"
+#: 475 사이드카는 배포됐으므로 다시 얼리지 않는다 — 바뀌면 새 forward migration을 쓴다.
+_FROZEN_475_SHA256 = "29717d055021566b740ed3b5ff6a1c0261ce55bf6fc2ac8224af68e3774f28f6"
 
 
-def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("_rev475_ops_event_ledger", _MIGRATION)
+def _load(path: Path = _MIGRATION) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"_rev_{path.stem}", path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -54,78 +57,61 @@ def _config(module: ModuleType) -> LedgerConfig:
     )
 
 
-_MIGRATION_480 = _MIGRATION.with_name("480_ops_action_resolution.py")
-
-#: 475 사이드카의 저장 표 부분(dev10 ``store_upgrade_sql``)이 담고 있던 문장 수와 바이트 지문.
-#: 배포된 뒤라 고치지 않는다 — 판올림의 변화는 480처럼 새 forward migration이 얼린다.
-_FROZEN_475_STATEMENTS = 64
+def test_frozen_475_sidecar_is_unchanged() -> None:
+    raw = _MIGRATION.with_name("_475_common_ledger_ddl.sql").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == _FROZEN_475_SHA256
 
 
-def _load_480() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("_rev480_ops_action_resolution", _MIGRATION_480)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+def test_480_sidecar_matches_pinned_common_store_patch() -> None:
+    """480은 고정한 common(py 1.7.0)의 ``store_patch_sql``을 475와 같은 설정으로 얼렸다."""
+    cfg = _config(_load())
+    assert _load(_PATCH_MIGRATION).common_store_patch_statements() == tuple(store_patch_sql(cfg))
 
 
-def test_frozen_ledger_ddl_matches_pinned_common_generator() -> None:
-    """원장 부분은 지금 생성기와 같고, 저장 표 부분은 475 판 그대로 얼어 있다."""
-    module = _load()
-    cfg = _config(module)
-    frozen = module.common_ledger_statements()
-    ledger = tuple(ledger_upgrade_sql(cfg))
-    assert len(frozen) == _FROZEN_475_STATEMENTS
-    assert frozen[: len(ledger)] == ledger
+def test_475_plus_480_reach_the_pinned_common_store_shape() -> None:
+    """지금 common 생성기가 새로 만들 모양 중 475에 없는 문장은 480 패치가 맞춘다.
 
-
-def test_frozen_store_patch_matches_pinned_common_generator() -> None:
-    """480이 얼린 ``store_patch_sql``이 고정한 common 생성기 출력과 같다."""
-    module = _load_480()
-    cfg = LedgerConfig(
-        namespace_key=module.LEDGER_NAMESPACE_KEY,
-        schema="ops",
-        runtime_roles=module.LEDGER_RUNTIME_ROLES,
-        maintenance_roles=module.LEDGER_MAINTENANCE_ROLES,
-    )
-    assert cfg == _config(_load())
-    assert module.common_store_patch_statements() == tuple(store_patch_sql(cfg))
-
-
-def test_475_plus_480_covers_the_current_store_upgrade() -> None:
-    """새로 만드는 DB의 ``store_upgrade_sql``과 475+480이 같은 모양에 닿는다(문장 수준).
-
-    지금 생성기의 저장 표 문장 중 475에 없는 것은 480 patch의 문장이거나, 475의
-    ``CREATE TABLE ops.ops_action``(+ patch의 ADD COLUMN)으로 맞춰지는 표 정의뿐이다. 실제 PG18
-    catalog 동등은 통합 시험이 본다.
+    원장 DDL은 475 그대로다. 저장 DDL에서 바뀐 문장은 (1) 480에 같은 문장으로 있거나
+    (2) ``ops_action`` CREATE TABLE(새 열은 480의 ``ADD COLUMN IF NOT EXISTS``, 새 CHECK는 480의
+    ``ADD CONSTRAINT``)이거나 (3) 대상별 색인(480의 ``CREATE INDEX IF NOT EXISTS``)이다.
+    실제 PG에서 head 뒤 ``store_patch_sql``이 catalog를 바꾸지 않는지는 통합 시험이 본다.
     """
     module = _load()
     cfg = _config(module)
     frozen = set(module.common_ledger_statements())
-    patch = set(_load_480().common_store_patch_statements())
-    missing = [s for s in store_upgrade_sql(cfg) if s not in frozen and s not in patch]
-    table = [s for s in missing if s.startswith("CREATE TABLE ops.ops_action (")]
-    index = [s for s in missing if "ops_action_target_idx" in s]
-    assert len(table) == 1
-    assert len(index) == 1
-    assert sorted(missing) == sorted(table + index)
-    for column in ("resolution_actor", "resolution_reason"):
-        assert column in table[0]
-        assert any(f"ADD COLUMN IF NOT EXISTS {column} " in s for s in patch)
-    assert index[0].replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1) in patch
+    patch = _load(_PATCH_MIGRATION).common_store_patch_statements()
+    assert set(ledger_upgrade_sql(cfg)) <= frozen
+    added = [
+        statement
+        for statement in store_upgrade_sql(cfg)
+        if statement not in frozen and statement not in patch
+    ]
+    create_action = next(s for s in added if s.startswith("CREATE TABLE ops.ops_action ("))
+    index = next(s for s in added if s.startswith("CREATE INDEX ops_action_target_idx "))
+    assert set(added) == {create_action, index}
+    assert index.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1) in patch
+    old_create = next(s for s in frozen if s.startswith("CREATE TABLE ops.ops_action ("))
+    columns = re.findall(r"^\s+([a-z_]+)\s+\S", create_action, re.MULTILINE)
+    for column in columns:
+        in_old = re.search(rf"^\s+{column}\s", old_create, re.MULTILINE)
+        added_by_patch = any(
+            s.startswith(f"ALTER TABLE ops.ops_action ADD COLUMN IF NOT EXISTS {column} ")
+            for s in patch
+        )
+        assert in_old or added_by_patch, column
 
 
 def test_acl_reconciler_regrants_every_frozen_runtime_ops_action_column() -> None:
-    """ACL 조정기는 runtime 표 권한을 전부 거둔 뒤 다시 준다 — 열 목록이 480(마지막 patch)과
-    같아야 한다.
+    """ACL 조정기는 runtime 표 권한을 전부 거둔 뒤 다시 준다.
 
-    빠지면 api-entrypoint 조정 뒤 runtime이 그 열을 못 고친다(운영자 확정 ``resolution_*``).
+    열 목록이 최신 열 권한(480 패치)과 같아야 한다.
+
+    빠지면 api-entrypoint 조정 뒤 runtime이 그 열을 못 고친다(dev10 ``resolve_unknown``의
+    ``resolved_*``).
     """
     grants = [
         match.group(1)
-        for statement in _load_480().common_store_patch_statements()
+        for statement in _load(_PATCH_MIGRATION).common_store_patch_statements()
         if (
             match := re.fullmatch(
                 r'GRANT UPDATE \(([a-z_, ]+)\) ON TABLE ops\.ops_action TO "ktm_feature_runtime"',

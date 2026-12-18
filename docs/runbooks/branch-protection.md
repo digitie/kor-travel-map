@@ -76,6 +76,14 @@ digest(PostgreSQL 18 + PostGIS 3.6, glibc)다. 2026-10-28에 PG16 `alpine`·`gli
 (`pytest integration (PostGIS)`·`(PostGIS, alpine)`·`(PostGIS, glibc)`) 대신 위 이름을
 넣는다 — 옛 이름은 더 이상 생성되지 않아 required로 남기면 모든 PR이 영원히 대기한다.
 
+2026-12-17부터 `pytest integration (PostGIS, pg18)`은 시험을 직접 돌리는 job이 아니라
+**판정 job**(`ci.yml`의 `integration-gate`)이 낸다. 시험은 `pytest integration run (PostGIS, pg18)`
+job이 unit을 기다리지 않고 돌리고, 판정 job이 그 결과와 unit 3.13 + integration coverage 합산
+(`fail_under`)을 본다. 문서·`changelog.d/`·admin frontend만 바꾼 PR은 run job을 건너뛰지만
+(`scripts/ci_integration_scope.py`) 판정 job은 그때도 성공으로 check를 낸다 — workflow 단위
+path filter가 아니라 job 안의 판정이라 required check가 사라지지 않는다. required로 넣는 이름은
+종전 그대로이고, `... run ...` 이름은 required로 넣지 않는다(건너뛴 PR에서 생성되지 않는다).
+
 `openapi-drift`와 `type-check + next build (Node 20)`은 path filter를 제거해 모든 PR에서
 생성된다. frontend check 이름의 `Node 20`은 branch protection의 legacy identity일 뿐이며 실제
 workflow와 toolchain 계약은 exact Node 22.23.1/npm 12.0.1이다. DTO/admin router/frontend 변경이

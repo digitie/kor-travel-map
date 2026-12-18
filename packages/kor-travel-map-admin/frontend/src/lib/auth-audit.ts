@@ -15,6 +15,8 @@ import type { HeaderReader } from "@kor-travel/ui/admin-request";
 
 import { trustedProxyHopsFromEnv } from "./auth";
 
+import { ADMIN_ROLES_HEADER, sessionRolesHeader } from "@/lib/admin-roles";
+
 const ADMIN_PROXY_SECRET_ENV = "KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET";
 const AUTH_AUDIT_ACTOR = "ui-auth";
 /**
@@ -38,6 +40,8 @@ const record = createAuthAuditRecorder({
     headers: () => {
       const headers: Record<string, string> = {
         "x-kor-travel-map-actor": AUTH_AUDIT_ACTOR,
+        // production API는 역할 헤더가 없는 BFF 요청을 거부한다(fail-closed). 기록 쓰기는 조회자 등급이다.
+        [ADMIN_ROLES_HEADER]: sessionRolesHeader(),
       };
       const proxySecret = process.env[ADMIN_PROXY_SECRET_ENV]?.trim();
       if (proxySecret) {

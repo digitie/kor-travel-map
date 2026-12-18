@@ -173,6 +173,9 @@ _UNMAPPED_TABLE_COLUMNS: dict[
         ("recovered_request_id", "text", False),
         ("resolved_by", "text", False),
         ("resolved_request_id", "text", False),
+        # 480(common py 1.7.0 store_patch) — 운영자 확정.
+        ("resolution_actor", "text", False),
+        ("resolution_reason", "text", False),
         ("created_at", "timestamp with time zone", True),
         ("updated_at", "timestamp with time zone", True),
         # 480 — common parity 운영자 확정(store_patch_sql ADD COLUMN, 표 끝에 붙는다).
@@ -498,6 +501,8 @@ _UNMAPPED_TABLE_CONSTRAINTS: dict[tuple[str, str], set[tuple[str, str]]] = {
         ("ops_action_done_has_result", "c"),
         ("ops_action_in_progress_shape", "c"),
         ("ops_action_http_status", "c"),
+        # 480 — 운영자 확정 열 모양(재조회 확정 CHECK는 열 제약이라 여기 없다).
+        ("ops_action_operator_resolution", "c"),
     },
     ("ops", "ops_log"): {
         ("ops_log_pkey", "p"),

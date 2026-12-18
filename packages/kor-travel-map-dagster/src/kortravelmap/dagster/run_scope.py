@@ -14,10 +14,12 @@ run을 싣는다. ``instance.get_runs``·``get_run_records``·``get_run_ids``를
   location 이름이 ``MAP_CODE_LOCATION_NAME``과 같다는 데 기댄다 — 그래서 쓰는 쪽(reconcile
   sensor)은 평가 context의 ``code_location_origin``과 대조해 다르면 실패한다.
 - ``map_owned_runs_filter``: Map job이 스스로 다는 ``kor_travel_map.*`` tag로 좁힌다. location
-  이름에 기대지 않는다. schedule 평가 context에는 code location이 없어 대조할 수 없으므로,
-  coalescing schedule은 이것을 쓴다(2026-10-01 n150 실측: 당시 weather summary run 1,000건 전부
-  ``kor_travel_map.job_kind``를 달고 있었다 — 그 schedule은 같은 날 weather 제거(ADR-105)로
-  사라졌고, 지금 쓰는 쪽은 ``schedules``의 coalescing feature-load schedule이다).
+  이름에 기대지 않는다. 평가 context에 code location이 없는 곳(MOIS 이어 달리기·geo 릴리스 센서)이
+  이것을 쓴다.
+
+schedule tick 합치기는 여기를 거치지 않는다 — 공용 ``schedule_factory``(``kortravelcommon.dagster.
+has_active_run``)가 run의 remote origin code location을 ``MAP_CODE_LOCATION_NAME``과 대조해
+좁힌다(``schedule_factory`` 모듈).
 
 두 filter와 location 대조는 ``kortravelcommon.dagster_run_scope``가 소유한다(2026-12-17 공용화 —
 원식이 이 모듈이었다). 이 모듈은 Map의 location·tag 접두사를 고정한 얇은 위임이다. 공용으로 옮기며

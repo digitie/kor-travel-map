@@ -84,13 +84,15 @@ def _settings(request: Request) -> ApiSettings:
 def action_principal(
     request: Request, context: OpsOperatorContext
 ) -> ActionPrincipal:
-    """ops 인증 → 동작 역할. 서비스 토큰(``ops:read``·``ops:cancel``)은 동작을 하지 못한다."""
+    """ops 인증 → 동작 역할. 서비스 토큰(``ops:read``·``ops:cancel``)은 역할이 없어 동작을 하지
+    못하고, 관리자 세션은 BFF가 넘긴 기준 역할로 판정한다."""
     settings = _settings(request)
     return ActionPrincipal(
         actor=context.actor,
         can_operate=context.actor != OPS_ACTOR,
         can_destructive=settings.admin_destructive_enabled,
         scopes=context.scopes,
+        roles=context.roles,
     )
 
 

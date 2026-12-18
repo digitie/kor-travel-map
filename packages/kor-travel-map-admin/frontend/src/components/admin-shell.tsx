@@ -30,10 +30,13 @@ import {
   AdminPageTitle,
   AdminShell as CommonAdminShell,
 } from "@kor-travel/ui/admin-shell";
+import { ADMIN_ROLE, AdminIdentity, adminIdentityRoles } from "@kor-travel/ui/admin-identity";
 import { AppMenu, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
+import { QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState, type ReactNode } from "react";
+import { Suspense, use, useMemo, useState, type ReactNode } from "react";
 
+import { useAdminIdentity } from "@/api/adminSettings";
 import { AdminLeaveProvider, useAdminLeaveRequest } from "@/components/admin-leave-guard";
 import { MapMenuSession, useMenuCapabilities } from "@/components/map-menu-session";
 import { HelpTip } from "@/components/help-tip";
@@ -43,7 +46,7 @@ import {
   publishAdminLogout,
 } from "@/lib/admin-auth-events";
 import {
-  visibleAdminNavGroups,
+  mapAdminMenu,
   activeAdminNavItem,
   type AdminNavHref,
 } from "@/lib/admin-nav";
@@ -98,14 +101,10 @@ function MapMenuLink(props: AppMenuLinkProps) {
 
 function MapMenu({ location }: { location: string }) {
   const capabilities = useMenuCapabilities();
-  const groups = useMemo(() => visibleAdminNavGroups(capabilities).map(group => ({
-    id: group.group ?? "root",
-    label: group.group ?? undefined,
-    items: group.items.map(({ href, label }) => {
-      const Icon = NAV_ICONS[href];
-      return { id: href, href, label, icon: <Icon aria-hidden="true" className="size-4" /> };
-    }),
-  })), [capabilities]);
+  const groups = useMemo(() => mapAdminMenu(capabilities, (href) => {
+    const Icon = NAV_ICONS[href];
+    return <Icon aria-hidden="true" className="size-4" />;
+  }), [capabilities]);
   return (
     <AppMenu
       selection="solid"
@@ -195,7 +194,7 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         <AdminBrandLink
           ariaLabel="kor-travel-map"
           brand="kor-travel-map"
-          className="rounded-control text-text-primary"
+          className="rounded-kt-control text-kt-text-primary"
           collapsed={collapsed}
           compact="ktm"
           href="/"
@@ -211,7 +210,13 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         </Suspense>
       }
       navigationKey={pathname}
-      railFooter={({ collapsed }) => <ButtonLogout collapsed={collapsed} />}
+      railFooter={({ collapsed }) => (
+        <>
+          <MapIdentity collapsed={collapsed} />
+          <ButtonLogout collapsed={collapsed} />
+        </>
+      )}
+      railTone="brand"
       testId="map-admin-shell"
       title={activeItem?.label}
     >
@@ -237,6 +242,13 @@ export function AdminShell({
 }: AdminShellProps) {
   const pathname = usePathname();
   const area = section ?? activeAdminNavItem(pathname)?.section;
+  // 상단 바 동작은 공용 `AdminPageTitle`이 레이아웃의 셸로 올려 그리므로 이 페이지의 provider 밖에서
+  // 렌더된다. 운영 화면은 `MapOpsSession`이 세션 전용 QueryClient를 두기 때문에, 그대로 두면 상단 바의
+  // 요청 생성 dialog는 앱 루트 캐시를, 본문(타임라인·상세)은 세션 캐시를 따로 보고 서로의 무효화가
+  // 닿지 않는다. 페이지가 보는 QueryClient를 상단 바 동작에 다시 건다. QueryClient 외 페이지 context
+  // (`MapControlSession`의 Access·OpsActionStateProvider 등)는 여전히 상단 바에 닿지 않으므로
+  // 그것이 필요한 동작은 상단 바가 아니라 본문에 둔다.
+  const queryClient = use(QueryClientContext);
   // md 미만에서는 상단 바 동작 라벨이 숨어(`ShellActionLabel`) 32px 아이콘 버튼만 남는다.
   // 터치 표적 하한 44px(WCAG 2.5.5)을 그 폭에서만 min-size로 보장한다 — 데스크톱 밀도는
   // 그대로다. 상단 바는 min-h-12(48px)라 한 줄을 유지한다.
@@ -251,7 +263,11 @@ export function AdminShell({
             {help}
           </HelpTip>
         ) : null}
-        {actions}
+        {actions && queryClient ? (
+          <QueryClientProvider client={queryClient}>{actions}</QueryClientProvider>
+        ) : (
+          actions
+        )}
       </div>
     ) : undefined;
 
@@ -284,6 +300,23 @@ export function AdminShell({
   );
 }
 
+/** rail 하단 계정·권한(공용 AdminIdentity). 역할은 BFF 세션 역할을 API가 판정한 `GET /v1/admin/me`다. */
+function MapIdentity({ collapsed = false }: { collapsed?: boolean }) {
+  const identity = useAdminIdentity();
+  // 확인 중에는 "권한 없음"을 잠깐 보이지 않게 비워 둔다. `/me`가 없는 옛 API나 일시 오류는
+  // 역할 모델 이전과 같은 단일 관리자(공용 과도기 표시 `ADMIN_ROLE`)로 보인다.
+  if (identity.isPending) return null;
+  const data = identity.data?.data;
+  return (
+    <AdminIdentity
+      collapsed={collapsed}
+      name={data?.actor}
+      roles={data ? adminIdentityRoles(data.roles) : [ADMIN_ROLE]}
+      testId="map-admin-identity"
+    />
+  );
+}
+
 function ButtonLogout({ collapsed = false }: { collapsed?: boolean }) {
   const guard = useAdminLeaveRequest();
   const [error, setError] = useState<string | null>(null);
@@ -308,7 +341,7 @@ function ButtonLogout({ collapsed = false }: { collapsed?: boolean }) {
   }
   return (
     <AdminLogoutButton
-      className="rounded-control text-text-secondary hover:bg-surface-subtle hover:text-text-primary active:bg-surface-muted [&_svg]:text-icon-default"
+      className="rounded-kt-control text-kt-text-secondary hover:bg-kt-surface-subtle hover:text-kt-text-primary active:bg-kt-surface-muted [&_svg]:text-kt-icon"
       collapsed={collapsed}
       error={error}
       onLogout={logout}

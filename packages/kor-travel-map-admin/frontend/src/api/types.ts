@@ -1261,6 +1261,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admin Me
+         * @description 현재 관리 세션의 actor와 역할. 역할 판정은 다른 admin route와 같은 가드를 쓴다.
+         */
+        get: operations["get_admin_me_v1_admin_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/offline-uploads": {
         parameters: {
             query?: never;
@@ -5417,6 +5437,21 @@ export interface components {
          */
         AdminFeaturesListResponse: {
             data: components["schemas"]["AdminFeaturesListData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /**
+         * AdminIdentityData
+         * @description 공용 ``AdminIdentity``가 rail 하단에 보여 줄 현재 actor와 실효 역할(낮은 권한부터).
+         */
+        AdminIdentityData: {
+            /** Actor */
+            actor: string;
+            /** Roles */
+            roles: ("viewer" | "operator" | "admin")[];
+        };
+        /** AdminIdentityResponse */
+        AdminIdentityResponse: {
+            data: components["schemas"]["AdminIdentityData"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -23974,6 +24009,35 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    get_admin_me_v1_admin_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminIdentityResponse"];
                 };
             };
             /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */

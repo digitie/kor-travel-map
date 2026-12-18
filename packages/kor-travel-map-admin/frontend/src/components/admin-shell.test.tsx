@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const navigation = vi.hoisted(() => ({ pathname: "/admin/features/dedup-reviews", query: "" }));
@@ -10,6 +11,14 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/api/map-ops-actions", () => ({ readMapAccess: vi.fn() }));
+// rail 하단 AdminIdentity는 `GET /v1/admin/me`(react-query)를 읽는다. 셸 시험은 세션을 고정한다.
+const identity = vi.hoisted(() => ({ roles: ["viewer", "operator", "admin"] as string[] }));
+vi.mock("@/api/adminSettings", () => ({
+  useAdminIdentity: () => ({
+    isPending: false, isSuccess: true, isError: false,
+    data: { data: { actor: "map-admin", roles: identity.roles } },
+  }),
+}));
 
 import { invalidateMapOps } from "@/api/map-ops";
 import { readMapAccess } from "@/api/map-ops-actions";
@@ -28,6 +37,7 @@ beforeEach(() => {
   vi.mocked(readMapAccess).mockReset().mockResolvedValue(null);
   navigation.pathname = "/admin/features/dedup-reviews";
   navigation.query = "";
+  identity.roles = ["viewer", "operator", "admin"];
   window.localStorage.clear();
 });
 
@@ -116,6 +126,34 @@ it("help와 actions는 상단 바 동작 영역에, meta는 본문 맨 위 한 �
   const meta = document.querySelector('[data-slot="admin-shell-meta"]');
   expect(meta?.textContent).toBe("저장소 /backups");
   expect(screen.getByRole("main").contains(meta)).toBe(true);
+});
+
+it("상단 바 동작은 레이아웃이 아니라 페이지가 보는 QueryClient를 쓴다", () => {
+  // 운영 화면은 `MapOpsSession`이 세션 전용 QueryClient를 둔다. 상단 바 동작(요청 생성 dialog)이
+  // 레이아웃의 루트 캐시를 보면 본문 mutation의 무효화가 닿지 않는다.
+  const root = new QueryClient();
+  const session = new QueryClient();
+  const seen: QueryClient[] = [];
+  function Probe() {
+    seen.push(useQueryClient());
+    return <button type="button">요청 생성</button>;
+  }
+  render(
+    <QueryClientProvider client={root}>
+      <AdminShellFrame>
+        <QueryClientProvider client={session}>
+          <AdminShell actions={<Probe />} title="파이프라인">
+            <p>본문</p>
+          </AdminShell>
+        </QueryClientProvider>
+      </AdminShellFrame>
+    </QueryClientProvider>,
+  );
+  const actions = document.querySelector('[data-slot="admin-shell-actions"]');
+  if (!(actions instanceof HTMLElement)) throw new Error("동작 영역이 없다");
+  expect(within(actions).getByRole("button", { name: "요청 생성" })).toBeTruthy();
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.every((client) => client === session)).toBe(true);
 });
 
 it("관리자 확인 뒤 nav는 27개 링크이고 현재 경로를 aria-current로 표시한다", async () => {
@@ -287,4 +325,16 @@ it("운영 권한을 회수하면 앱 확장을 유지하고 재확인한 링크
   fireEvent.focus(window);
   await within(nav).findByRole("link", { name: "API 호출" });
   expect(nav.querySelector('a[href="/ops/logs"]')).toBeNull();
+});
+
+it("rail은 브랜드 색 면이고 하단에 계정과 권한 라벨을 보인다", () => {
+  identity.roles = ["viewer", "operator"];
+  render(<AdminShellFrame>본문</AdminShellFrame>);
+  const rail = document.querySelector('[data-slot="admin-shell-rail"]');
+  expect(rail?.getAttribute("data-tone")).toBe("brand");
+  expect(rail?.getAttribute("data-kt-surface")).toBe("rail");
+  const who = screen.getByTestId("map-admin-identity");
+  expect(who.textContent).toContain("map-admin");
+  expect(who.textContent).toContain("조회자, 운영자");
+  expect(who.textContent).not.toContain("operator");
 });

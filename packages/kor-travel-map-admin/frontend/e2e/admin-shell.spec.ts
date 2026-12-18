@@ -108,10 +108,6 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     ["/ops/cache-target-streams", "앱 확장 칸 - 캐시 전파 스트림"],
   ] as const) {
     test(`SSR 상단 바 제목 = hydration 뒤 제목: ${route}`, async ({ page }) => {
-      const response = await page.request.get(route);
-      expect(response.status()).toBe(200);
-      expect(ssrHeadings(await response.text())).toEqual([title]);
-
       // 파서가 넣은 SSR h1부터 hydration 뒤 h1까지 상단 바 제목이 거친 모든 값을 기록한다.
       await page.addInitScript(() => {
         const seen: string[] = [];
@@ -128,7 +124,12 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
           subtree: true,
         });
       });
-      await page.goto(route);
+      // SSR HTML은 같은 문서 navigation 응답 본문에서 읽는다. 별도 `page.request`는 mocked
+      // checkpoint의 deny proxy를 거쳐 502가 되므로(브라우저 navigation만 self-owned origin
+      // bypass를 탄다) 쓰지 않는다.
+      const response = await page.goto(route);
+      expect(response?.status()).toBe(200);
+      expect(ssrHeadings((await response?.text()) ?? "")).toEqual([title]);
       const heading = page.getByRole("heading", { level: 1 });
       await expect(heading).toHaveText(title);
       await expect(page).toHaveTitle(`${title} | kor-travel-map`);

@@ -597,9 +597,10 @@ def test_no_instance_run_read_escapes_the_map_code_location() -> None:
             count, violations = unscoped_instance_reads(path.read_text(encoding="utf-8"))
             assert violations == [], (path.relative_to(_ROOT).as_posix(), violations)
             seen += count
-    # 하한: 지금 있는 조회를 **본** 것 — reconcile sensor 둘(run 수·page), feature-load
-    # coalescing schedule. 새 조회가 늘면 올린다.
-    # weather summary schedule은 ADR-105로 지워져 관측값이 3이다.
+    # 하한: 지금 있는 조회를 **본** 것 — reconcile sensor 둘(run 수·page), MOIS 이어 달리기·
+    # geo 릴리스 센서. 새 조회가 늘면 올린다. schedule 합치기는 공용 ``schedule_factory``
+    # (``kortravelcommon.dagster.has_active_run``)로 옮겼다 — 그쪽은 run의 code location
+    # origin을 ``MAP_CODE_LOCATION_NAME``과 대조해 좁힌다(``schedule_factory``).
     assert seen >= 3, seen
 
 

@@ -4040,6 +4040,51 @@
         "title": "AdminFeaturesListResponse",
         "type": "object"
       },
+      "AdminIdentityData": {
+        "additionalProperties": false,
+        "description": "공용 ``AdminIdentity``가 rail 하단에 보여 줄 현재 actor와 실효 역할(낮은 권한부터).",
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "enum": [
+                "viewer",
+                "operator",
+                "admin"
+              ],
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actor",
+          "roles"
+        ],
+        "title": "AdminIdentityData",
+        "type": "object"
+      },
+      "AdminIdentityResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AdminIdentityData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "AdminIdentityResponse",
+        "type": "object"
+      },
       "AdminInBoundsCoverage": {
         "additionalProperties": false,
         "description": "Admin in-bounds 결과 상한과 반환 건수.",
@@ -50141,6 +50186,43 @@
         "summary": "Resolve Manual Provider Dedup Case Route",
         "tags": [
           "admin-manual-provider-dedup-cases"
+        ]
+      }
+    },
+    "/v1/admin/me": {
+      "get": {
+        "description": "현재 관리 세션의 actor와 역할. 역할 판정은 다른 admin route와 같은 가드를 쓴다.",
+        "operationId": "get_admin_me_v1_admin_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminIdentityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          }
+        ],
+        "summary": "Get Admin Me",
+        "tags": [
+          "admin-auth"
         ]
       }
     },

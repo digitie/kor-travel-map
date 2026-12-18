@@ -13,6 +13,10 @@
   배선≠정책 gap은 ``KNOWN_WIRING_EXCEPTIONS`` ledger에 소유 task와 함께
   명시하며, 해당 task가 gap을 닫으면 stale entry가 CI에서 실패해 ledger가
   줄어들도록 강제한다.
+- ``operator`` 정책 route 안의 관리자 역할 등급(조회자·운영자·관리자)은
+  :mod:`kortravelmap.api.admin_roles`가 method 기본값과 ``ADMIN_ROLE_OVERRIDES``로 정한다.
+  ``assert_route_policy_wiring``은 그 override가 실제 ``operator`` route·method를 가리키는지도
+  확인한다(가리키는 route가 사라진 stale 항목은 실패).
 - WebSocket ``/v1/ops/live``는 kor-travel-common ``ops.live`` hub가 accept 전에 ``Origin``
   허용 목록과 1회용 ticket(``kt1.``)을 직접 검증한다(router 의존성이 없다). 그래서 그
   endpoint가 common 모듈의 것일 때만 ``kortravelcommon_ops_live_ticket``을 enforcement로
@@ -38,6 +42,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi.routing import APIWebSocketRoute
 from starlette.routing import WebSocketRoute
 
+from kortravelmap.api.admin_roles import ADMIN_ROLE_OVERRIDES
 from kortravelmap.api.auth import (
     require_admin_frontend,
     require_admin_manual_feature_create,
@@ -264,6 +269,7 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/features/{feature_id}/observations/{source_entity_key}/history": (RoutePolicy.OPERATOR),
     # -- operator — admin BFF(trusted proxy secret+actor) 표면.
     "/v1/admin/auth-events": RoutePolicy.OPERATOR,
+    "/v1/admin/me": RoutePolicy.OPERATOR,
     "/v1/admin/feature-commands/reconcile": RoutePolicy.OPERATOR,
     "/v1/admin/backups": RoutePolicy.OPERATOR,
     "/v1/admin/backups/{backup_id}": RoutePolicy.OPERATOR,
@@ -614,6 +620,25 @@ def _wiring_satisfied(row: RoutePolicyMatrixRow) -> bool:
     raise RoutePolicyError(f"unknown route policy: {row.policy!r}")  # pragma: no cover
 
 
+def _role_override_problems(matrix: tuple[RoutePolicyMatrixRow, ...]) -> list[str]:
+    """``ADMIN_ROLE_OVERRIDES``가 실제 ``operator`` route·method만 가리키는지 확인한다."""
+
+    mounted = {row.path for row in matrix}
+    operator_methods: dict[str, set[str]] = {}
+    for row in matrix:
+        if row.policy is RoutePolicy.OPERATOR:
+            operator_methods.setdefault(row.path, set()).update(row.methods)
+    # admin router를 끈 profile에서는 검사할 route가 없다 — 같은 prefix route가 있을 때만 본다.
+    admin_mounted = any(path.startswith("/v1/admin/") for path in mounted)
+    return [
+        f"{method} {path}: ADMIN_ROLE_OVERRIDES entry does not match an operator route "
+        "— remove or fix the role override"
+        for method, path in sorted(ADMIN_ROLE_OVERRIDES)
+        if (path in mounted or admin_mounted)
+        and method not in operator_methods.get(path, set())
+    ]
+
+
 def assert_route_policy_wiring(app: FastAPI) -> tuple[RoutePolicyMatrixRow, ...]:
     """정책-배선 일치를 검증하고 matrix를 반환한다 (CI gate).
 
@@ -624,7 +649,7 @@ def assert_route_policy_wiring(app: FastAPI) -> tuple[RoutePolicyMatrixRow, ...]
 
     matrix = build_route_policy_matrix(app)
     exceptions_by_path = {entry.path: entry for entry in KNOWN_WIRING_EXCEPTIONS}
-    problems: list[str] = []
+    problems: list[str] = _role_override_problems(matrix)
     for row in matrix:
         satisfied = _wiring_satisfied(row)
         exception = exceptions_by_path.get(row.path)

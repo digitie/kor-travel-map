@@ -95,15 +95,12 @@ from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
     Failure,
     OpExecutionContext,
-    ScheduleDefinition,
     op,
 )
 
 from .assets import MAP_POOL_PREFIX
 from .run_priority import run_priority_tags
-from .schedule_defaults import default_schedule_status
-from .schedule_overrides import cron_for_schedule
-from .schedules import KST_TIMEZONE
+from .schedule_factory import KST_TIMEZONE, map_schedule
 from .upstream_requests import note_upstream_request
 
 if TYPE_CHECKING:
@@ -1052,14 +1049,12 @@ def place_wikipedia_supplements_job() -> None:
 WIKIPEDIA_JOBS: Final = (place_wikipedia_supplements_job,)
 
 WIKIPEDIA_SCHEDULES: Final = (
-    ScheduleDefinition(
+    map_schedule(
         name=PLACE_WIKIPEDIA_SCHEDULE_NAME,
         job=place_wikipedia_supplements_job,
-        cron_schedule=cron_for_schedule(PLACE_WIKIPEDIA_SCHEDULE_NAME, "10 3 6 * *"),
-        execution_timezone=KST_TIMEZONE,
+        default_cron="10 3 6 * *",
         # 기본 STOPPED — 내부 테스트 단계는 소량 수동 실행만 하고, 표본 감사가 끝난 뒤에 켠다
         # (ADR-131 §7).
-        default_status=default_schedule_status(PLACE_WIKIPEDIA_SCHEDULE_NAME),
         tags={**PLACE_WIKIPEDIA_JOB_TAGS, MAX_RUNTIME_SECONDS_TAG: str(_MAX_RUNTIME_SECONDS)},
         description="위키백과 보조 안내 월간 판정·신선도 확인(매월 6일 03:10 KST, 기본 STOPPED).",
     ),

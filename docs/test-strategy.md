@@ -774,14 +774,21 @@ backfill은 row `ctid`도 바꾸지 않아야 한다. 같은 `collected_at`에�
 1. Python 3.11/3.12/3.13 matrix가 메인 unit/lint 테스트를 실행한다. 부분 측정치에는
    `fail_under=0`을 적용하고 Python 3.13 원시 coverage만 artifact로 보존한다.
 2. 같은 matrix에서 API 70%, Dagster 80% coverage를 메인 파일과 분리해 독립 판정한다.
-3. 세 matrix가 모두 성공한 뒤 PostGIS integration job이 Python 3.13 원시 데이터를
-   내려받아 integration 측정을 append하고 메인 전체 `fail_under=80`을 판정한다.
-4. fixture replay는 별도 job으로 실행한다. lint, OpenAPI drift, frontend build/type gate는
+   세 suite 모두 pytest-xdist `-n auto --dist loadfile`로 파일 단위 병렬 실행한다 —
+   한 파일 안의 시험 순서·module fixture는 단일 프로세스와 같다. 전역 상태를 파일 사이로
+   넘기는 시험은 이 분배에서 깨지므로 쓰지 않는다.
+3. PostGIS integration 실행 job(`pytest integration run (PostGIS, pg18)`)은 unit을 기다리지
+   않고 돌며 자기 원시 coverage를 보존한다(이 run 몫에는 `fail_under=0`). 판정 job
+   (`pytest integration (PostGIS, pg18)`, required)이 unit 3.13과 integration 원시 데이터를
+   합산해 메인 전체 `fail_under=80`을 판정한다.
+4. 문서·`changelog.d/`·admin frontend만 바꾼 PR은 integration 실행을 건너뛴다
+   (`scripts/ci_integration_scope.py`, 판정은 `tests/unit/test_ci_integration_scope.py`가 고정).
+   판정 job은 그때도 결과를 내며, 건너뛸 근거가 없는데 실행이 없으면 실패한다.
+5. fixture replay는 별도 job으로 실행한다. lint, OpenAPI drift, frontend build/type gate는
    각 전용 workflow가 모든 PR에서 실행한다.
 
-실패한 integration도 생성된 combined `coverage.xml`을 분석 artifact로 보존하되, 파일이
-생성되기 전 실패와 취소는 안전하게 건너뛴다. slow/live 외부 서비스 검증은 정규 PR gate와
-분리한다.
+combined `coverage.xml`은 integration 실행이 통과했을 때 판정 job이 분석 artifact로 보존한다.
+slow/live 외부 서비스 검증은 정규 PR gate와 분리한다.
 
 ## 10. 회귀 차단 룰 (PR block 사유)
 

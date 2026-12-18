@@ -1,10 +1,25 @@
-# Common 공용화 통합 브랜치 (임시 — 릴리스 아님)
+# Common 프런트엔드 1.6.0 (임시 — 릴리스 PR #257 head)
 
-- 통합 브랜치 `claude/commonize-integration` 커밋 b260b923ead9c4d2e34779860c7f78f68eac5890 (main ddee232 — #228 #229 #243 포함 — + common PR #231 #232 #235 #236 #239 #249)
-- Python도 같은 커밋에 고정. 버전 문자열은 1.4.0 그대로라 lock integrity로 구분한다. common 릴리스가 나오면 릴리스 산출물로 다시 고정한다.
-- kor-travel-tokens-1.4.0.tgz SHA-256 fdc68b6a080479cd86452cf66c945d6f4a8250a1be07956a01f284ee446f409c
-- kor-travel-ui-1.4.0.tgz SHA-256 27a62a5a7b2a7b2083d00ba2a477569dcc5739556869f1e03754e66dfa6e4eac
-- kor-travel-toast-1.4.0.tgz SHA-256 8701d17c85939c6b2cc7e3719983b765a5d6b7f71bf0e2e410e854e1d1c6fcfe
+- **임시 고정** — common 릴리스 PR #257(`claude/release-py-1.8.0`) head `7a6c193550fc4e905316aeb62b5dfa46ada08380`에서
+  Linux 컨테이너(node 26.13.1·npm 12.0.1)로 `npm pack`한 산출물이다. 태그 `ui-v1.6.0`·`tokens-v1.6.0`·`py-v1.8.0`이 나오면
+  공식 산출물로 바꾼다(버전 문자열은 같고 integrity로 구분).
+- Python `kor-travel-common` 같은 커밋(1.8.0 후보).
+- kor-travel-tokens-1.6.0.tgz SHA-256 1c90705cb11ab4f3b8e5e7c4178760ad52554b05d497236e25eba7446e74c313
+- kor-travel-ui-1.6.0.tgz SHA-256 45ae1a75344fdecb3012ae79d8ece7ef1fdcdc107daf44bdbe56d327f54b270c
+- vworld-map-web·core·rn 1.1.0 — maplibre-vworld-react `34b6b8be140d0256253eb7a631480c52b4ac6de2` 릴리스 asset
+  (`vworld-map-web@1.1.0`). integrity는 `common-artifacts.json`.
+- 공용화 2단계 채택(PR #1685): 운영 화면 동등성·`MapStatusOverlay`·관리 세션/BFF.
+
+## 이전 적용 기록
+
+# Common 프런트엔드 1.5.0
+
+- 제작 커밋 ddee2322418d5e71678e5dc9947d2cf1d15fc7d3 (CI run 50096754889, 태그 ui-v1.5.0·tokens-v1.5.0)
+- 카탈로그 및 정책 36d305bfbc091f011ca37a8d2de949c47095c438
+- Python 1.7.0 `py-v1.7.0` 태그(ddee2322418d5e71678e5dc9947d2cf1d15fc7d3)
+- kor-travel-tokens-1.5.0.tgz SHA-256 fe5d6cbf7f5b1fb4ccad89a72afd712df8051a917a083e49013f53ccc1e2d53e
+- kor-travel-ui-1.5.0.tgz SHA-256 800bae176e978b4eeaa7e266d882ae448999d79c2b1f1b78999ffed230a87d63
+- 설정 구역(`./settings`)·`./admin-identity`·`./admin-menu`과 brand rail 채택(PR #1684)
 
 ## 이전 적용 기록
 
@@ -16,6 +31,8 @@
 - kor-travel-tokens-1.4.0.tgz SHA-256 bff7468418abcc12a6c20ccab257c387500f254a5155138340b824df128aef41
 - kor-travel-ui-1.4.0.tgz SHA-256 68ce2f25c8ff187f21f6a49c6613c5455daa77032f128b99da61362e74bb25e2
 - kor-travel-toast-1.4.0.tgz SHA-256 ea0d1692c1dd0c121d262ed254e99765b7f0b3e08edce909a4886623b4c7d72c
+  (2026-12-17 제거 — Map은 `@kor-travel/toast`를 import한 적이 없다. 알림은 `@kor-travel/ui/notifications`
+  `notificationProps` + sonner `Toaster`(`src/components/ui/sonner.tsx`) 한 경로다.)
 
 ## 이전 적용 기록
 
