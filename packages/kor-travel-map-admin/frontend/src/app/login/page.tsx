@@ -2,11 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { LoginForm } from "@/components/login-form";
-import {
-  SESSION_COOKIE_NAME,
-  sanitizeLocalPath,
-  verifySessionCookieValueNow,
-} from "@/lib/auth";
+import { SESSION_COOKIE_NAME, adminSession, sanitizeLocalPath } from "@/lib/auth";
 
 export default async function LoginPage({
   searchParams,
@@ -19,7 +15,7 @@ export default async function LoginPage({
   );
   const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
   const session = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (await verifySessionCookieValueNow(session, process.env, headerStore)) {
+  if ((await adminSession.verify(session, headerStore)).status === "valid") {
     redirect(nextPath);
   }
   return <LoginForm nextPath={nextPath} />;

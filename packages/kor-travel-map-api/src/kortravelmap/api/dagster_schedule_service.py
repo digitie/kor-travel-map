@@ -887,6 +887,38 @@ async def _assert_schedule_claim_mutation_allowed(
         )
 
 
+async def pending_schedule_claim_resolvable_at(
+    session: AsyncSession,
+    *,
+    command_id: UUID,
+) -> datetime | None:
+    """그 명령의 활성 claim이 아직 안전 확인 시각 전이면 그 시각, 아니면(없음·해소 가능) ``None``.
+
+    운영자 확정(``POST {ops}/actions/{id}/resolve``)이 동작 기록을 먼저 확정한 뒤 claim을 풀지
+    못하면, 장부는 "미반영"인데 실제 명령은 뒤늦게 반영될 수 있고 claim이 남아 그 스케줄이
+    잠긴다. 그래서 확정 **전에** 본다.
+    """
+
+    try:
+        result = await session.execute(
+            text(
+                """
+                SELECT resolvable_after
+                FROM ops.dagster_schedule_active_claims
+                WHERE command_id = CAST(:command_id AS uuid)
+                  AND resolvable_after > clock_timestamp()
+                """
+            ),
+            {"command_id": str(command_id)},
+        )
+        row = result.one_or_none()
+    except SQLAlchemyError as exc:
+        raise DagsterScheduleStorageUnavailable(
+            "schedule claim 상태를 확인할 수 없습니다."
+        ) from exc
+    return cast("datetime", row.resolvable_after) if row is not None else None
+
+
 async def resolve_schedule_active_claim(
     session: AsyncSession,
     *,

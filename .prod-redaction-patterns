@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+# Map 운영 정보 가림 정책(#508) — common tools/check_prod_redaction.py가 읽는다(repo-tooling.md §3).
+# 종전 scripts/check_prod_redaction.py의 두 규칙을 그대로 옮겼다. 실제 값은 gitignored .env/.env.prod·
+# ops note에만 두고 문서에는 자리표시자(<prod-host-alias> / <prod-host-ip> / <*-host>)를 쓴다.
+#
+# common 기본 정책의 PRIVATE-IPV4(10/8·172.16/12 포함)·SERVICE-ENDPOINT 등은 아직 넣지 않았다 —
+# docs/에 WSL·docker bridge 주소와 공개 공공 API 호스트가 기존에 적혀 있어 즉시 빨개진다.
+# 기존 문서를 정리한 뒤 규칙 확대와 scope 전체 전환(workflow scope: .)을 별도 PR로 한다.
+version = 1
+
+[[patterns]]
+id = "MAP-PROD-DOMAIN"
+regex = '''(?i)digitie\.mywire\.org'''
+
+[[patterns]]
+id = "PRIVATE-HOST-IPV4"
+regex = '''(?<![\w.])192\.168\.[0-9]{1,3}\.[0-9]{1,3}(?!\w|\.[0-9])'''

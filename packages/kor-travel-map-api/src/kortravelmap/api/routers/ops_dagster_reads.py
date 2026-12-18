@@ -1,26 +1,59 @@
-"""Map 운영 화면의 읽기 전용 Dagster 투영. 명령 판정은 실행기와 공유한다."""
+"""Map 운영 화면의 읽기 전용 Dagster 투영 — 공용 읽기 router(parity §3.5)의 reader.
+
+경로·envelope·problem+json은 common ``build_ops_read_router``가 맞추고
+(``GET {ops}/dagster/runs/{id}``·``GET {ops}/dagster/schedules``, 조립은
+:mod:`kortravelmap.api.routers.ops_read`), 이 모듈은 조회 몸체만 갖는다. 명령 판정은
+실행기와 공유한다(:mod:`kortravelmap.api.ops_actions`).
+
+스케줄 행은 운영 cron override(parity G5 — ``default_cron``·``override_cron``·
+``override_effective``·``note``)와 ``schedule.set_cron``·``schedule.clear_cron``
+동작을 싣는다. override 저장소(Map DB)를 못 읽으면 override 칸을 비우고(판정 불가)
+``meta.sources``에 ``map_db`` 불통을 남긴다.
+"""
 
 from __future__ import annotations
 
+import re
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import perf_counter, time
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from fastapi import Depends, Request
 from kortravelcommon.dagster_run_scope import matches_run
 from kortravelcommon.ops import models as ops
+from kortravelcommon.ops.read_router import OpsReadError, OpsReadQuery, OpsReadResult
+from kortravelcommon.ops.redaction import redact_text
 
-from kortravelmap.api import dagster_graphql, ops_actions
+from kortravelmap.api import dagster_graphql, dagster_schedule_service, ops_actions
 from kortravelmap.api.auth import OpsOperatorContext, require_ops_scope
 from kortravelmap.api.dagster_http import settings_from_request
 from kortravelmap.api.ops_failures import trigger_of
-from kortravelmap.api.response import request_id
 from kortravelmap.api.routers.ops_actions import action_principal, ops_dagster_client
 
-router = APIRouter(prefix="/dagster", tags=["ops-pipeline"])
-_Read = Annotated[OpsOperatorContext, Depends(require_ops_scope("ops:read"))]
+_RUN_ID: Final = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
+
+
+@dataclass(frozen=True)
+class MapReadPrincipal:
+    """공용 읽기 router의 주체 — 인증 결과와 요청(설정·Dagster client·DB)을 함께 쥔다."""
+
+    request: Request
+    context: OpsOperatorContext
+
+    @property
+    def action(self) -> ops_actions.ActionPrincipal:
+        return action_principal(self.request, self.context)
+
+
+async def read_principal(
+    request: Request,
+    context: Annotated[OpsOperatorContext, Depends(require_ops_scope("ops:read"))],
+) -> MapReadPrincipal:
+    """``build_ops_read_router(authenticate=...)`` — ``ops:read`` scope가 있어야 한다."""
+    return MapReadPrincipal(request, context)
 
 # 로그 본문·오류 원문·실행 설정을 조회하지 않는다. 실행 판정 필드는 KtOpsRunForAction과 같다.
 _RUN = """
@@ -59,7 +92,9 @@ query MapOpsSchedules(
         name defaultStatus canReset minIntervalSeconds targets { pipelineName }
         sensorState {
           ...MapOpsState
-          ticks(limit: 1, afterTimestamp: $sensorTicksAfter) { status timestamp runIds }
+          ticks(limit: 1, afterTimestamp: $sensorTicksAfter) {
+            status timestamp runIds error { message }
+          }
         }
       }
     }
@@ -71,8 +106,9 @@ fragment MapOpsState on InstigationState {
 """
 
 
-def _error(code: str = "DAGSTER_QUERY_FAILED", status: int = 502) -> HTTPException:
-    return HTTPException(status, detail={"code": code, "message": "Dagster 조회에 실패했습니다."})
+def _error(code: str = "DAGSTER_QUERY_FAILED", status: int = 503) -> OpsReadError:
+    """Dagster 응답을 믿을 수 없다(형식·저장소 불일치) — 원문 없이 분류 코드만."""
+    return OpsReadError(status, code)
 
 
 async def _read(
@@ -81,7 +117,11 @@ async def _read(
 ) -> tuple[dagster_graphql.DagsterUrls, dict[str, Any], ops.OpsMeta]:
     started = perf_counter()
     try:
-        urls = dagster_graphql.dagster_urls(settings_from_request(request))
+        settings = settings_from_request(request)
+    except Exception as exc:  # noqa: BLE001 — 설정 오류는 원천 불통으로 본다
+        raise _error("DAGSTER_UNAVAILABLE") from exc
+    try:
+        urls = dagster_graphql.dagster_urls(settings)
         payload = await dagster_graphql.post_graphql(
             client=ops_dagster_client(request),
             graphql_url=urls.graphql_url,
@@ -94,7 +134,7 @@ async def _read(
             query=_RUN if run_id is not None else _SCHEDULES,
         )
     except httpx.RequestError as exc:
-        raise _error("DAGSTER_UNAVAILABLE", 503) from exc
+        raise _error("DAGSTER_UNAVAILABLE") from exc
     except (httpx.HTTPStatusError, ValueError) as exc:
         raise _error() from exc
     data = payload.get("data")
@@ -102,7 +142,7 @@ async def _read(
         raise _error()
     now = datetime.now(UTC)
     meta = ops.OpsMeta(
-        request_id=request_id(request),
+        request_id="-",
         duration_ms=int((perf_counter() - started) * 1000),
         generated_at=now,
         sources=[ops.OpsSourceStatus(name="dagster", status="ok", checked_at=now)],
@@ -141,13 +181,13 @@ def _step(row: dict[str, Any]) -> ops.OpsStep:
     )
 
 
-@router.get("/run-details/{run_id}")
-async def get_ops_run(
-    request: Request,
-    response: Response,
-    context: _Read,
-    run_id: Annotated[str, Path(pattern=r"^[a-zA-Z0-9_-]{1,128}$")],
-) -> ops.OpsEnvelope[ops.OpsRunDetail]:
+async def read_run(query: OpsReadQuery) -> OpsReadResult:
+    """``GET {ops}/dagster/runs/{run_id}`` reader(옛 ``/dagster/run-details/{id}``)."""
+    principal: MapReadPrincipal = query.principal
+    request, context = principal.request, principal.context
+    run_id = query.path["run_id"]
+    if not _RUN_ID.match(run_id):
+        raise OpsReadError(422, "INVALID_QUERY")
     urls, data, meta = await _read(request, run_id)
     row = dagster_graphql.as_dict(data.get("runOrError"))
     if row.get("__typename") not in ("Run", "RunNotFoundError"):
@@ -156,7 +196,7 @@ async def get_ops_run(
         row, location=urls.repository_location_name, repository=urls.repository_name,
         expected_run_id=run_id,
     ):
-        raise _error("DAGSTER_RUN_NOT_FOUND", 404)
+        raise OpsReadError(404, "NOT_FOUND")
     try:
         if (
             not isinstance(row.get("tags"), list)
@@ -237,8 +277,17 @@ async def get_ops_run(
         )
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError) as exc:
         raise _error() from exc
-    response.headers["Cache-Control"] = "no-store"
-    return ops.OpsEnvelope(data=detail, meta=meta)
+    return OpsReadResult(data=detail, sources=meta.sources, generated_at=meta.generated_at)
+
+
+def _tick_error(tick: dict[str, Any]) -> str | None:
+    """sensor tick 오류의 가린 첫 줄(300자). 원문 stack은 싣지 않는다."""
+    error = tick.get("error")
+    message = error.get("message") if isinstance(error, dict) else None
+    if not isinstance(message, str) or not message.strip():
+        return None
+    first = redact_text(message.strip().splitlines()[0])
+    return first[:300]
 
 
 def _schedule(
@@ -246,6 +295,7 @@ def _schedule(
     principal: ops_actions.ActionPrincipal,
     kind: Literal["schedule", "sensor"],
     row: dict[str, Any],
+    overrides: dict[str, str] | None,
 ) -> ops.OpsScheduleItem:
     state = row[f"{kind}State"]
     if (
@@ -255,13 +305,30 @@ def _schedule(
     ):
         raise _error()
     status, default = state["status"], row["defaultStatus"]
+    cron = row.get("cronSchedule")
+    default_cron: str | None = None
+    override_cron: str | None = None
+    override_effective: bool | None = None
+    note: str | None = None
     if kind == "schedule":
+        default_cron = dagster_graphql.default_cron_for_schedule(row["name"], cron)
+        note = dagster_graphql.schedule_note(row["name"], default_cron)
+        if overrides is not None:
+            override_cron = overrides.get(row["name"])
+            override_effective = None if override_cron is None else override_cron == cron
         job = row.get("pipelineName")
         allowed = ops_actions.schedule_allowed_actions(
             status=status,
             default_status=default,
             principal=principal,
+            override_cron=override_cron,
+            current_cron=cron,
         )
+        if overrides is None:
+            # override 저장소를 못 읽었다 — 저장·해제 판정을 하지 않는다.
+            for item in allowed:
+                if item.action in ("schedule.set_cron", "schedule.clear_cron"):
+                    item.disabled_reason = "OVERRIDE_STORE_UNAVAILABLE"
         if not job:
             allowed = [item for item in allowed if item.action != "job.launch"]
     else:
@@ -272,11 +339,13 @@ def _schedule(
     if state["ticks"]:
         tick = state["ticks"][0]
         runs = tick.get("runIds")
+        message = _tick_error(tick)
         last = ops.OpsTickSummary(
             status=tick["status"],
             at=_instant(tick["timestamp"]),
             run_id=runs[0] if runs else None,
-            error_code=None,
+            error_code="TICK_FAILED" if message else None,
+            error_message=message,
         )
     next_tick_at = None
     if kind == "schedule":
@@ -296,7 +365,7 @@ def _schedule(
         repository=urls.repository_name,
         code_location=urls.repository_location_name,
         job_key=f"{urls.repository_location_name}:{job}" if job else None,
-        cron=row.get("cronSchedule"),
+        cron=cron,
         timezone=row.get("executionTimezone"),
         flags=ops.OpsScheduleFlags(override=row["canReset"], overdue=False),
         holds=[],
@@ -304,16 +373,36 @@ def _schedule(
         next_tick_at=next_tick_at,
         src_ver=f"{status}:{last.at.isoformat() if last and last.at else ''}",
         allowed_actions=allowed,
+        default_cron=default_cron,
+        override_cron=override_cron,
+        override_effective=override_effective,
+        note=note,
     )
 
 
-@router.get("/schedules")
-async def get_ops_schedules(
-    request: Request,
-    response: Response,
-    context: _Read,
-) -> ops.OpsEnvelope[ops.OpsScheduleList]:
+async def _schedule_overrides(request: Request) -> dict[str, str] | None:
+    """운영 cron override(Map DB). 못 읽으면 None — 화면은 override 판정 불가로 그린다."""
+    loader = getattr(request.app.state, "ops_schedule_overrides_loader", None)
+    try:
+        if loader is not None:
+            result: dict[str, str] = await loader()
+            return result
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        from kortravelmap.api.db import get_engine
+
+        async with AsyncSession(await get_engine()) as session:
+            return await dagster_schedule_service.schedule_overrides(session)
+    except Exception:  # noqa: BLE001 — 저장소 불통은 판정 불가로만 드러낸다
+        return None
+
+
+async def read_schedules(query: OpsReadQuery) -> OpsReadResult:
+    """``GET {ops}/dagster/schedules`` reader."""
+    principal_view: MapReadPrincipal = query.principal
+    request, context = principal_view.request, principal_view.context
     urls, data, meta = await _read(request)
+    overrides = await _schedule_overrides(request)
     repo = dagster_graphql.as_dict(data.get("repositoryOrError"))
     if (
         repo.get("__typename") != "Repository"
@@ -324,8 +413,12 @@ async def get_ops_schedules(
         raise _error()
     principal = action_principal(request, context)
     try:
-        items = [_schedule(urls, principal, "schedule", row) for row in repo["schedules"]]
-        items.extend(_schedule(urls, principal, "sensor", row) for row in repo["sensors"])
+        items = [
+            _schedule(urls, principal, "schedule", row, overrides) for row in repo["schedules"]
+        ]
+        items.extend(
+            _schedule(urls, principal, "sensor", row, overrides) for row in repo["sensors"]
+        )
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError) as exc:
         raise _error() from exc
     # 명령 대상은 종류와 이름뿐이다. 중복이면 어느 행에도 동작을 제시하지 않는다.
@@ -333,5 +426,16 @@ async def get_ops_schedules(
     for item in items:
         if counts[item.kind, item.name] != 1:
             item.allowed_actions.clear()
-    response.headers["Cache-Control"] = "no-store"
-    return ops.OpsEnvelope(data=ops.OpsScheduleList(items=items), meta=meta)
+    now = meta.generated_at or datetime.now(UTC)
+    sources = [
+        *(meta.sources or []),
+        ops.OpsSourceStatus(
+            name="map_db",
+            status="ok" if overrides is not None else "unavailable",
+            checked_at=now,
+            reason=None if overrides is not None else "OVERRIDE_STORE_UNAVAILABLE",
+        ),
+    ]
+    return OpsReadResult(
+        data=ops.OpsScheduleList(items=items), sources=sources, generated_at=meta.generated_at
+    )

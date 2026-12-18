@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { MapFailures } from "@/app/ops/failures/map-failures";
 import { MapRunControls, MapScheduleBoard } from "./map-dagster-controls";
-import { MapControlSession, MapOpsLinks } from "./map-ops-controls";
+import { MapControlSession, MapOpsLinks, useMapControls } from "./map-ops-controls";
 
 const at = "2026-12-14T12:00:00+09:00";
 const signature = "v1:123456abcdef";
@@ -60,7 +60,7 @@ function setup(children: ReactNode, actions: string[] = ["failure.ack"], session
         if (!searchParams.has("cursor")) return response({ items: [failure] }, "c:2");
         return searchParams.get("cursor") === "c:2" ? response({ items: [] }, "c:3") : response({ items: [] });
       case "/api/proxy/v1/ops/failures/" + encodeURIComponent(signature): return response(config.detail);
-      case "/api/proxy/v1/ops/dagster/run-details/run-a": return response(config.run);
+      case "/api/proxy/v1/ops/dagster/runs/run-a": return response(config.run);
       case "/api/proxy/v1/ops/dagster/schedules": return response({ items: config.schedules });
       default: return commands(path, init);
     }
@@ -77,6 +77,16 @@ function setup(children: ReactNode, actions: string[] = ["failure.ack"], session
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  // 동작 상태 저장소는 확정 전 의도를 sessionStorage에 남긴다(parity G3) — 시험끼리 섞이지 않게 비운다.
+  window.sessionStorage.clear();
+});
+
+it("확정 전 동작 의도는 탭 sessionStorage에 남는다(새로고침 뒤 같은 키로만 재전송)", async () => {
+  const { config } = setup(<MapFailures signature={signature} />);
+  config.denial = 403;
+  fireEvent.click(await screen.findByRole("button", { name: "확인 처리" }));
+  await screen.findByText(/세션 또는 권한/);
+  expect(Object.keys(window.sessionStorage).some(key => key.length > 0)).toBe(true);
 });
 
 it("실패함은 서버 커서와 상세·실행 링크를 쓰고 승인된 확인만 Map 대상에 보낸다", async () => {
@@ -258,4 +268,15 @@ it("빈 쪽에서도 다음 커서를 따르고 크기나 필터를 바꾸면 �
   await waitFor(() => expect(latest().has("include_canceled")).toBe(true));
   expect(latest().get("page_size")).toBe("20");
   expect(latest().has("cursor")).toBe(false);
+});
+
+it("동작 처리기는 refresh가 바뀌어도 같은 참조다 — 공용 표 열 memo가 깨지면 열린 확인 대화가 닫힌다", () => {
+  const access = { capabilities: new Set<string>(), topics: new Set<string>(), actions: new Set<string>(), revision: "r" };
+  const { result, rerender } = renderHook(({ refresh }) => useMapControls(access, refresh), {
+    initialProps: { refresh: () => undefined },
+  });
+  const first = result.current;
+  rerender({ refresh: () => undefined });
+  expect(result.current.actions).toBe(first.actions);
+  expect(result.current).toBe(first);
 });

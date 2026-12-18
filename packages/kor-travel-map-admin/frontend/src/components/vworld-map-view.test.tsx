@@ -2,6 +2,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { VWorldMapView as SharedVWorldMapView } from "vworld-map-web";
+import { mapStatusFallback } from "@kor-travel/ui/map-engine";
 import { VWorldMapView } from "./vworld-map-view";
 
 vi.mock("vworld-map-web", () => ({
@@ -62,4 +63,36 @@ it("실제 키는 upstream 기본 VWorld style을 사용하고 키 변경 시 �
   rerender(<VWorldMapView apiKey="" center={center} zoom={14} />);
   expect(lastProps().apiKey).toBe("");
   expect(lastProps().mapStyle).toMatchObject({ sources: {} });
+});
+
+it("지도 표시 불가는 공용 판(MapStatusOverlay)으로 — 엔진 load 상한·로딩 판·errorFallback을 넘기고 옛 fallback은 쓰지 않는다", () => {
+  const { container } = render(
+    <VWorldMapView apiKey="fixture-key" center={center} zoom={14} testId="map" />,
+  );
+  const props = lastProps();
+  expect(props.loadTimeoutMs).toBe(15_000);
+  expect(props.errorFallback).toBe(mapStatusFallback);
+  expect(props.loadingSkeleton).toBeTruthy();
+  expect(props).not.toHaveProperty("fallback");
+  // 판은 position:absolute로 가장 가까운 위치 지정 조상을 덮는다 — 감싼 영역이 그 조상이고 초점을 돌려받는다.
+  const region = container.querySelector('[data-testid="map"]') as HTMLElement;
+  expect(region.getAttribute("role")).toBe("region");
+  expect(region.getAttribute("tabindex")).toBe("-1");
+  expect(region.style.position).toBe("relative");
+});
+
+it("호출자가 준 position은 그대로 둔다", () => {
+  const { container } = render(
+    <VWorldMapView apiKey="" center={center} zoom={14} testId="map" style={{ position: "absolute" }} />,
+  );
+  const region = container.querySelector('[data-testid="map"]') as HTMLElement;
+  expect(region.style.position).toBe("absolute");
+});
+
+it("지도 화면의 absolute 배치 class는 inline position으로 덮지 않는다", () => {
+  const { container } = render(
+    <VWorldMapView apiKey="" center={center} zoom={14} testId="map" className="absolute inset-0 h-full w-full" />,
+  );
+  const region = container.querySelector('[data-testid="map"]') as HTMLElement;
+  expect(region.style.position).toBe("");
 });

@@ -18,8 +18,9 @@
   Dagster는 run이 요구하는 resource만 초기화하므로
   ``kor_travel_map_client``·provider record resource·geo client는 이 run에서 만들어지지 않는다.
   DB connection도, upstream 호출도 생길 자리가 없다.
-- op 모듈은 ``dagster``와 표준 라이브러리 typing 외에 아무것도 import하지 않는다 — Map의
-  infra·provider 코드에 닿을 이름이 이 모듈에 없다.
+- op 모듈(``kortravelcommon.dagster_probe_job``)은 ``dagster``와 표준 라이브러리
+  ``collections``·``typing`` 외에 아무것도 import하지 않는다 — Map의 infra·provider 코드에 닿을
+  이름이 그 모듈에 없다.
 - run config가 없다. 게이트는 config 없이 launch한다.
 - ``kor_travel_map.operation_key`` tag가 없다. 그래서 feature operation 상태 sensor와 reconcile
   sensor는 이 run을 ``panel_only``로 보고 ``ops.import_jobs``에 행을 만들지 않는다
@@ -35,68 +36,46 @@
 것은 의도다 — 2026-09-11 사고는 바로 그 로컬 쓰기 자리가 봉인된 ``DAGSTER_HOME``으로 가서 모든
 run이 실패한 것이었다. 탐침이 그 자리에 실제로 한 번 쓰고 끝나야 그 축이 실측된다.
 
-이 성질은 ``tests/lint/test_run_completion_gate_measures_what_it_claims.py``가 게이트의 기본
-탐침 이름에서 출발해 Definitions의 job을 풀어 결박한다(이름이 아니라 성질).
+이 성질은 ``tests/lint/test_run_completion_gate_measures_what_it_claims.py``가 게이트의 고정
+실행 인자(``--probe-job``)에서 출발해 Definitions의 job을 풀어 결박한다(이름이 아니라 성질).
+
+job은 ``kortravelcommon.dagster_probe_job.heartbeat_probe_job``이 만든다(2026-12-17 공용화 — 원식이
+이 모듈이었다). Map이 정하는 것은 job 이름과 범위 tag뿐이다. 공용으로 옮기며 op 이름이
+``emit_run_heartbeat``에서 ``<job>_emit``(``map_run_heartbeat_emit``)으로 바뀌었다 — op 이름에
+기대는 sensor·화면은 없다. ``dagster/max_runtime``(300초)은 공용이 고정으로 단다.
 """
 
-# ``from __future__ import annotations``를 쓰지 않는다 — Dagster가 op의 ``context`` 주석을
-# 실제 타입으로 검사하므로 문자열 주석이면 정의 시점에 거부한다(maintenance.py와 같다).
 from typing import Final
 
-from dagster import MAX_RUNTIME_SECONDS_TAG, OpExecutionContext, in_process_executor, job, op
+from kortravelcommon.dagster_probe_job import heartbeat_probe_job
+
+from dagster import JobDefinition
 
 __all__ = [
     "RUN_HEARTBEAT_JOBS",
     "RUN_HEARTBEAT_JOB_NAME",
     "RUN_HEARTBEAT_JOB_TAGS",
-    "emit_run_heartbeat_op",
     "run_heartbeat_job",
 ]
 
 RUN_HEARTBEAT_JOB_NAME: Final[str] = "map_run_heartbeat"
-"""게이트(``scripts/dagster_run_completion_gate.py``)의 기본 탐침 job 이름."""
-
-#: 회수 상한. 이 run은 수 초면 끝난다 — 5분을 넘겨 STARTED로 남아 있으면 그것 자체가 고장이고,
-#: ``run_monitoring``이 전역 6시간이 아니라 이 상한으로 슬롯을 돌려준다.
-_RUN_HEARTBEAT_MAX_RUNTIME_SECONDS: Final[int] = 300
+"""게이트(``scripts/dagster_run_completion_gate.py``)의 고정 탐침 job 이름."""
 
 RUN_HEARTBEAT_JOB_TAGS: Final[dict[str, str]] = {
     "kor_travel_map.job_scope": "maintenance",
     "kor_travel_map.job_kind": "run_heartbeat",
-    MAX_RUNTIME_SECONDS_TAG: str(_RUN_HEARTBEAT_MAX_RUNTIME_SECONDS),
-    # 공용 큐 우선순위(배치 0). 이 모듈은 상대 import를 하지 않으므로(탐침 import
-    # 허용 목록) ``run_priority_tags`` 대신 값을 적는다 — ``tests/test_run_priority.py``가
-    # 표와 대조한다.
+    # 공용 큐 우선순위(배치 0). ``run_priority_tags`` 대신 값을 적는다 —
+    # ``tests/test_run_priority.py``가 표와 대조한다.
     "dagster/priority": "0",
 }
-"""탐침 job tag. ``kor_travel_map.operation_key``를 일부러 달지 않는다(모듈 docstring)."""
+"""탐침 job의 범위 tag. ``kor_travel_map.operation_key``를 일부러 달지 않는다(모듈 docstring).
+회수 상한 ``dagster/max_runtime``은 공용 factory가 고정(300초)으로 더한다."""
 
-
-@op(
-    name="emit_run_heartbeat",
-    description="아무것도 읽거나 쓰지 않고 run id만 출력한다 — run 실행 경로 탐침.",
+# in-process executor(run 하나 = 프로세스 하나) — 공용 factory가 고른다.
+run_heartbeat_job: Final[JobDefinition] = heartbeat_probe_job(
+    RUN_HEARTBEAT_JOB_NAME, tags=RUN_HEARTBEAT_JOB_TAGS
 )
-def emit_run_heartbeat_op(context: OpExecutionContext) -> dict[str, str]:
-    """run 경로가 step 실행과 출력 기록까지 닿았음을 남긴다."""
-    context.log.info("run heartbeat: run_id=%s", context.run_id)
-    return {"run_id": context.run_id}
-
-
-# in-process executor(run 하나 = 프로세스 하나). ``kortravelcommon.dagster_runtime
-# .SINGLE_PROCESS_EXECUTOR``와 같은 객체지만 이 op 모듈은 dagster 밖을 import하지 않는다(위 설명).
-@job(
-    executor_def=in_process_executor,
-    name=RUN_HEARTBEAT_JOB_NAME,
-    tags=RUN_HEARTBEAT_JOB_TAGS,
-    description=(
-        "run 완주 게이트 탐침. resource·run config·upstream 호출·DB 쓰기 없이 수 초 안에 "
-        "끝나며, launch부터 종결 이벤트까지 run 실행 경로만 지난다. schedule이 없다."
-    ),
-)
-def run_heartbeat_job() -> None:
-    """``scripts/dagster_run_completion_gate.py``가 GraphQL로 띄우는 탐침 job."""
-    emit_run_heartbeat_op()
-
+"""``scripts/dagster_run_completion_gate.py``가 GraphQL로 띄우는 탐침 job."""
 
 RUN_HEARTBEAT_JOBS: Final = [run_heartbeat_job]
 """Definitions에 싣는 탐침 job 목록. schedule은 없다 — 게이트가 필요할 때만 띄운다."""

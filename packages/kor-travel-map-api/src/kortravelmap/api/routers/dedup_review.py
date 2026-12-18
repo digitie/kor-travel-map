@@ -20,7 +20,7 @@ from kortravelmap.infra.admin_feature_repo import (
     merge_dedup_review,
     set_dedup_review_decision,
 )
-from kortravelmap.infra.advisory_lock import advisory_lock
+from kortravelmap.infra.advisory_lock import xact_advisory_lock
 from kortravelmap.infra.merge_repo import (
     MergeConflictError,
     MergeError,
@@ -563,10 +563,12 @@ async def decide_review(
                     detail=str(exc),
                 ) from exc
         try:
-            async with (
-                domain_command_transaction(session),
-                advisory_lock(session, f"dedup-merge:{review_id}"),
-            ):
+            # 같은 후보 병합 직렬화(ADR-039 `dedup-merge:{id}` 키)는 transaction-level lock
+            # 이다 — domain command transaction이 commit·rollback될 때 풀린다. session
+            # lock은 본문 실패(MergeError) 때 연결을 버려 같은 transaction의 command 기록을
+            # 깨뜨리고(kortravelcommon.pg_advisory 규칙), commit 전에 풀려 경합 창도 남긴다.
+            async with domain_command_transaction(session):
+                await xact_advisory_lock(session, f"dedup-merge:{review_id}")
                 outcome = await merge_dedup_review(
                     session,
                     review_id,

@@ -115,7 +115,8 @@
   5. 유실 위험이 더 크면 `codex/<topic>-save` 같은 **draft 보존 PR**을 먼저 만들고,
      본 PR에서 후속으로 범위를 정리한다.
 - **보안 게이트**: emergency 보존 PR이어도 push 전에는 `*.local.md`/실제 `.env` staged 여부,
-  일반 민감값 패턴 검사, `scripts/check_prod_redaction.py`, prod-specific literal scan을 통과시킨다.
+  일반 민감값 패턴 검사, 운영 정보 가림 검사(`python ../kor-travel-common/tools/check_prod_redaction.py --root .
+  --patterns .prod-redaction-patterns --scope docs --staged`), prod-specific literal scan을 통과시킨다.
 
 ## C. 도메인 계약 (자연키 / 스키마 / upstream)
 

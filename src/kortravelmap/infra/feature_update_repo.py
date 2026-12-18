@@ -1368,7 +1368,9 @@ async def _enqueue_feature_update_request(
         dataset_memberships=plan.dataset_memberships,
     )
     if plan.run_mode == "now":
-        async with try_advisory_lock(session, scope_lock_key) as acquired:
+        # 잡았다 곧바로 놓는 probe다(본문이 transaction을 끝내지 않는다) — 열린 transaction의
+        # 연결을 넘긴다. engine에 묶인 session은 공용 helper가 받지 않는다.
+        async with try_advisory_lock(await session.connection(), scope_lock_key) as acquired:
             if not acquired:
                 raise FeatureUpdateLockBusy(lock_key=scope_lock_key)
 

@@ -64,7 +64,7 @@ identity table은 `AGENTS.md` §식별자가 정본이다.
 3. `docs/sprints/README.md` — Sprint 1~5 계획 + ADR-034 9단계 순서
 4. `docs/architecture/architecture.md` — 의존 방향
 5. `docs/resume.md` — 다음 한 작업
-6. 최신 journal 3건 — 아직 접히지 않은 조각(`python scripts/assemble_fragments.py --print journal`,
+6. 최신 journal 3건 — 아직 접히지 않은 조각(`python ../kor-travel-common/tools/fragments.py --root . print journal`,
    머지 순서) → `docs/journal.md` 상단 순(`docs/tasks-rule.md` §9.4)
    (5·6은 2026-07-26 전면 감사 이후만 담는다. 그 이전 기록은 `docs/archive/`로 분리했고
    각 파일 상단 "과거 기록 아카이브" 표가 인덱스다 — 과거 검색은 `rg <패턴> docs/archive/`.

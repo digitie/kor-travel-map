@@ -128,7 +128,7 @@ from kortravelmap.api.pipeline_cancellation_schema import (
 from kortravelmap.api.response import Meta, ProblemDetail, make_meta
 from kortravelmap.api.response import request_id as response_request_id
 from kortravelmap.api.routers.ops_actions import action_principal, get_ops_action_service
-from kortravelmap.api.routers.ops_dagster_reads import router as dagster_reads_router
+from kortravelmap.api.routers.ops_read import build_map_read_routers
 
 __all__ = [
     "router",
@@ -145,7 +145,8 @@ __all__ = [
 
 
 router = APIRouter(prefix="/ops", responses=OPS_AUTH_ERROR_RESPONSES)
-router.include_router(dagster_reads_router)
+# 공용 읽기 경로(parity §3.5) — dagster runs·schedules·work-items·freshness datasets.
+router.include_router(build_map_read_routers())
 
 pipeline = APIRouter(
     prefix="/pipeline",

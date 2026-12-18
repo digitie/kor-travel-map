@@ -120,6 +120,11 @@ def test_redaction_removes_secrets_and_sql_body() -> None:
         "authKey: SECRET1",  # KMA
         "crtfc_key=SECRET1",  # 공공데이터 계열
         "HTTP 503 for url 'https://host/p/SECRETPATH?serviceKey=SECRET1'",
+        # 인증·쿠키 header는 scheme과 관계없이 값 전체를 가린다(Basic의 자격 증명 토큰이 샜다).
+        "request failed\nAuthorization: Basic SECRET1\nretry",
+        "Proxy-Authorization: Digest username=\"u\", response=\"SECRET1\"",
+        "Cookie: session=SECRET1; theme=dark",
+        "set-cookie: sid=SECRET1; Path=/",
     ],
 )
 def test_provider_key_parameters_never_survive(text: str) -> None:

@@ -175,11 +175,24 @@ def _step_commands(lines: list[str], begin: int, stop: int) -> list[str]:
     return commands
 
 
+#: kor-travel-common 재사용 workflow → 그 job이 돌리는 common 도구(`common-repo-tooling.yml`).
+#: job-level ``uses:``라 ``run:`` 스텝이 없어도 게이트다 — 로컬은 형제 checkout의 같은 도구를
+#: 돌려야 한다. 여기 없는 common 재사용 workflow(frontend-consumer-guard 등)는 종전대로
+#: 미러 대상 밖이다.
+_COMMON_REUSABLE_TOOLS: dict[str, str] = {
+    "fragments-check.yml": "tools/fragments.py",
+    "task-ledger-check.yml": "tools/task_ledger.py",
+    "alembic-check.yml": "tools/alembic_lint.py",
+    "redaction-check.yml": "tools/check_prod_redaction.py",
+}
+
+
 def _workflow_commands() -> dict[str, list[str]]:
     """차단 워크플로의 ``run:`` 명령을 모은다.
 
     스텝 경계는 ``- name:`` **또는 이름 없는 ``- run:``**(변이 D)에서 시작해 다음
     스텝 시작까지다. 고정 크기 창으로 자르면 주석이 길 때 스텝을 통째로 놓친다.
+    common 재사용 workflow job은 ``common <도구 경로>`` 의사 명령으로 센다.
     """
 
     found: dict[str, list[str]] = {}
@@ -194,6 +207,13 @@ def _workflow_commands() -> dict[str, list[str]]:
         commands: list[str] = []
         for begin, stop in zip(starts, starts[1:], strict=False):
             commands.extend(_step_commands(lines, begin, stop))
+        for line in lines:
+            reusable = re.match(
+                r"^\s*uses:\s*digitie/kor-travel-common/\.github/workflows/([\w.-]+)@",
+                line,
+            )
+            if reusable is not None and reusable.group(1) in _COMMON_REUSABLE_TOOLS:
+                commands.append(f"common {_COMMON_REUSABLE_TOOLS[reusable.group(1)]}")
         found[path.name] = commands
     return found
 
@@ -268,6 +288,8 @@ def _identifying_fragments(command: str) -> list[str] | None:
                 break
         return fragments
     if command.startswith("uses "):
+        return [command.split(maxsplit=1)[1]]
+    if command.startswith("common "):
         return [command.split(maxsplit=1)[1]]
     if "export_openapi.py" in command:
         # `--check`가 빠지면 검사가 아니라 재작성이 된다 — 로컬이 drift를 만들고도

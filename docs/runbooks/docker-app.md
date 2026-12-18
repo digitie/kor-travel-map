@@ -403,6 +403,14 @@ C=$(docker ps --filter label=com.docker.compose.service=dagster --format '{{.Nam
 docker exec -i "$C" python3 - --json < scripts/dagster_run_completion_gate.py
 ```
 
+게이트 본체는 공용 `kortravelcommon.dagster_run_completion`이고(2026-12-17 공용화), 이 스크립트는
+Map 고정 인자(location `kortravelmap.dagster.definitions`·탐침 `map_run_heartbeat`·gate tag
+`kor_travel_map.gate_kind`·DSN/port env 이름)만 붙여 넘긴다. 같은 것을 직접 부르려면
+`docker exec -i "$C" python -I -m kortravelcommon.dagster_run_completion --location kortravelmap.dagster.definitions --probe-job map_run_heartbeat --gate-tag kor_travel_map.gate_kind --dsn-env KOR_TRAVEL_MAP_DAGSTER_PG_URL --port-env KOR_TRAVEL_MAP_DAGSTER_PORT --json`이다.
+daemon heartbeat 유예는 `--heartbeat-tolerance-seconds`(기본 1800)이고, 컨테이너에
+`DAGSTER_DAEMON_HEARTBEAT_TOLERANCE`가 있으면 스크립트가 그 값을 인자로 옮긴다. run 하한은 gate tag
+key가 달린 run과 탐침 job 이름의 run을 빼고 센다.
+
 게이트는 매번 **새 탐침 run 하나**를 GraphQL로 띄우고 `SUCCESS`를 기다린다. 이것은 실제 run
 launcher 경로다(큐 → launcher → worker → step → 종결 이벤트). 기본 탐침은 `map_run_heartbeat`
 (`kortravelmap.dagster.run_heartbeat`)이고, 아무 일도 하지 않는 전용 job이다.
@@ -417,11 +425,12 @@ launcher 경로다(큐 → launcher → worker → step → 종결 이벤트). �
 `local_artifact_storage` 아래에 남기는 작은 파일뿐이다. 뒤의 파일은 의도다. 사고 자리였던
 로컬 쓰기를 실제로 한 번 해 본다.
 
-`--probe-job`으로 다른 job을 줄 수 있지만 **일을 하는 job을 주지 않는다.** 종전 탐침
+`--probe-job`을 뒤에 붙여 다른 job을 줄 수 있지만 **일을 하는 job을 주지 않는다.** 종전 탐침
 `cache_target_snapshot_gc`는 prod에서 한 번도 돈 적 없는 GC였다. 첫 실행이 최대 2,000 batch를
 지우며 600초 상한을 넘길 수 있었다. 기본 탐침이 일을 할 수 없다는 성질은
-`tests/lint/test_run_completion_gate_measures_what_it_claims.py`가 잰다. 이 테스트는 이름이 아니라
-요구 resource·config·op import·in-process 완주를 본다.
+`tests/lint/test_run_completion_gate_measures_what_it_claims.py`가 스크립트의 고정 인자에서 출발해
+잰다. 이 테스트는 이름이 아니라 요구 resource·config·op import·in-process 완주를 본다. 탐침 job은
+공용 `kortravelcommon.dagster_probe_job.heartbeat_probe_job`이 만들고 op 이름은 `map_run_heartbeat_emit`이다.
 
 exit code: `0` 통과, `1` 판정 실패, `2` env/config 부재, `3` 관측 불가(GraphQL·location·탐침 job
 부재). exit 3에 "job이 없습니다: map_run_heartbeat"가 찍히면 배포된 이미지가 이 job보다 오래된

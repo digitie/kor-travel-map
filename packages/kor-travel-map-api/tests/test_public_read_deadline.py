@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from kortravelcommon.web import read_budget as common_read_budget
 from kortravelmap.infra import public_read_budget
 
 from kortravelmap.api import db as api_db
@@ -118,7 +119,8 @@ class _FakeSession:
 def test_statement_timeout_is_remaining_minus_margin_with_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(public_read_budget.time, "monotonic", lambda: 100.0)
+    # 계산은 공용 ``kortravelcommon.web.read_budget``이 한다 — 그 모듈의 시계를 고정한다.
+    monkeypatch.setattr(common_read_budget, "monotonic", lambda: 100.0)
 
     def ms(deadline: float | None) -> int | None:
         return public_read_budget.public_read_statement_timeout_ms(

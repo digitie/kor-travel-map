@@ -249,7 +249,7 @@ def build_ops_live_router(hub: LiveHub, settings: ApiSettings) -> APIRouter:
                 access,
                 capabilities=(
                     "live", "dagster", "failures", "resources",
-                    "overview", "datasets", "calls", "logs",
+                    "overview", "datasets", "calls", "logs", "work_items",
                 ),
                 topics=sorted(hub.topics.values(), key=lambda spec: spec.name),
                 actions=sorted(ACTION_SPECS),

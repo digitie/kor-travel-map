@@ -935,10 +935,23 @@ OPS_ACTION_RUNTIME_UPDATE_COLUMNS: Final[tuple[str, ...]] = (
 #: 여기서 다시 주는 것은 인벤토리에 "runtime이 원장에 할 수 있는 일"을 한 곳에 적어 두기 위해서다.
 #: 정비 역할(``ktm_feature_service``)의 열 권한은 runtime REVOKE 대상이 아니다 —
 #: migration이 준 것이 남는다.
+#: 480(운영자 확정) 전 DB의 열 목록 — 475~479에서 조정기가 돌면 없는 열에 권한을 줄 수 없다.
+_OPS_ACTION_PRE_480_COLUMNS: Final[tuple[str, ...]] = tuple(
+    column
+    for column in OPS_ACTION_RUNTIME_UPDATE_COLUMNS
+    if column not in ("resolution_actor", "resolution_reason")
+)
+
 _OPS_LEDGER_ACL = (
     "DO $ops_ledger_acl$ BEGIN "
-    "IF pg_catalog.to_regclass('ops.ops_action') IS NOT NULL THEN "
+    "IF pg_catalog.to_regclass('ops.ops_action') IS NULL THEN RETURN; END IF; "
+    "IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute "
+    "WHERE attrelid = 'ops.ops_action'::regclass AND attname = 'resolution_reason' "
+    "AND NOT attisdropped) THEN "
     f"GRANT UPDATE ({', '.join(OPS_ACTION_RUNTIME_UPDATE_COLUMNS)}) ON TABLE ops.ops_action "
+    "TO ktm_feature_runtime; "
+    "ELSE "
+    f"GRANT UPDATE ({', '.join(_OPS_ACTION_PRE_480_COLUMNS)}) ON TABLE ops.ops_action "
     "TO ktm_feature_runtime; END IF; "
     "END $ops_ledger_acl$",
     "GRANT EXECUTE ON FUNCTION ops.emit_event(...) TO ktm_feature_runtime",

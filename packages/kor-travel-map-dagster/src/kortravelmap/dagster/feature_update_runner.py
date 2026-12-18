@@ -22,7 +22,7 @@ from kortravelmap.core.feature_operation import (
     DEDICATED_JOB_ONLY_SKIP_REASON,
     ProviderDatasetOperationMembership,
 )
-from kortravelmap.infra.advisory_lock import advisory_lock
+from kortravelmap.infra.advisory_lock import xact_advisory_lock
 from kortravelmap.infra.feature_update_executor import (
     ProviderDatasetRefreshFailure,
     ProviderDatasetRefreshResult,
@@ -170,19 +170,23 @@ async def provider_rate_gate(session: AsyncSession, gate: str | None) -> AsyncIt
     "평균"이 아니라 "어느 1초 창에서도"이므로 이음매도 창 안이다.
 
     blocking lock을 쓴다. 건너뛰면 요청이 사라지거나 재큐잉 비용이 드는데, gate를
-    쓰는 fetcher는 수 초짜리라 기다리는 편이 싸다. run이 죽으면 session이 끊기고
-    session-level advisory lock은 Postgres가 자동으로 놓는다.
+    쓰는 fetcher는 수 초짜리라 기다리는 편이 싸다.
+
+    **transaction-level lock이다.** ``session``은 executor phase transaction 안의 session이고
+    lock은 그 transaction이 끝날 때(commit·rollback) 풀린다 — 교대 간격(sleep)은 그보다 앞이다.
+    session-level lock은 본문 실패 때 공용 helper(``kortravelcommon.pg_advisory``)가 executor
+    connection을 버려 executor의 request·scope lock과 실패 기록 쓰기까지 잃는다.
     """
 
     cooldown = PROVIDER_RATE_GATES.get(gate) if gate is not None else None
     if cooldown is None:
         yield
         return
-    async with advisory_lock(session, f"provider-rate-gate:{gate}"):
-        try:
-            yield
-        finally:
-            await asyncio.sleep(cooldown)
+    await xact_advisory_lock(session, f"provider-rate-gate:{gate}")
+    try:
+        yield
+    finally:
+        await asyncio.sleep(cooldown)
 
 
 @dataclass(frozen=True, slots=True)

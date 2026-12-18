@@ -22,7 +22,7 @@
   §11.2·§14 + fact base `track2-factbase.md` §A2·§A3. **본 ADR 본문이 정본**이다 — 아래 "(설계 §x)"는 출처 표기일
   뿐이고 판단에 필요한 내용(두 선택지·게이트·수치)은 본문에 풀어 적었다. 설계 파일은 scratchpad에만 있어 보존
   여부는 소유자 결정이다(Manager ADR-58 작성 시 첨부 여부). 본 ADR은 그중 **Map 저장소가 책임지는 것**만 적는다.
-- 표기: LAN 주소 리터럴은 적지 않는다 — 저장소 `scripts/check_prod_redaction.py`(#508, `lint.yml`·pre-commit)가
+- 표기: LAN 주소 리터럴은 적지 않는다 — 저장소 운영 정보 가림 검사(#508, `.prod-redaction-patterns` + common `check_prod_redaction.py`, CI·pre-commit)가
   committed docs의 사설 IP를 거부한다. 호스트는 이름(`n150`·`odroid`)으로 쓰고 실제 주소는 Manager root `.env`·
   registry(`config/docker-targets.yml` `hosts:` — 2026-10-14 Manager #476부터 존재)에만 있다. 교차 저장소 ADR 번호(Manager
   ADR-58·geo ADR-070·transport ADR-014)는 고정 번호이고 2026-10-13 초안 시점에는 병렬 PR이었으나 **2026-10-13에 셋 다

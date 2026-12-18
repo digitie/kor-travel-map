@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from kortravelmap.core.sync_scope import DATASET_WIDE_SYNC_SCOPE
-from kortravelmap.infra.advisory_lock import try_advisory_lock
+from kortravelmap.infra.advisory_lock import try_xact_advisory_lock
 from kortravelmap.infra.feature_operation_repo import (
     resolve_feature_operation_dataset_membership,
 )
@@ -348,7 +348,7 @@ async def run_mois_license_bulk_job(
 ) -> MoisBulkJobResult:
     """Step A bulk 적재를 **advisory lock + import_jobs 추적**으로 감싼 오케스트레이션.
 
-    1. ``try_advisory_lock("import:python-mois-api:<dataset_key>")`` — 단일 워커
+    1. ``try_xact_advisory_lock("import:python-mois-api:<dataset_key>")`` — 단일 워커
        직렬화. 다른 워커가 이미 적재 중이면 대기하지 않고
        ``MoisBulkJobResult(acquired=False)``로 즉시 반환(skip).
     2. ``start_provider_dataset_import_job`` — typed pair의 running 작업 row 생성.
@@ -361,38 +361,40 @@ async def run_mois_license_bulk_job(
     기록도 함께 사라진다. 작업 기록을 데이터 실패와 독립적으로 영속화하려면
     ``AsyncKorTravelMapClient.run_mois_license_bulk_job``(분리 transaction)을 쓴다.
     """
-    async with try_advisory_lock(session, _bulk_advisory_key(dataset_key)) as acquired:
-        if not acquired:
-            return MoisBulkJobResult(acquired=False)
-        job = await start_provider_dataset_import_job(
+    # transaction-level lock — 호출자 transaction이 끝날 때 풀린다. 실패를 같은
+    # transaction에 기록(failed job)하므로 본문 실패 때 연결을 버리는 session lock은 쓰지 않는다.
+    acquired = await try_xact_advisory_lock(session, _bulk_advisory_key(dataset_key))
+    if not acquired:
+        return MoisBulkJobResult(acquired=False)
+    job = await start_provider_dataset_import_job(
+        session,
+        kind=_BULK_JOB_KIND,
+        payload={"dataset_key": dataset_key},
+        source_checksum=source_checksum,
+        dataset_membership=await _dataset_membership(
+            session, dataset_key, _BULK_OPERATION_KEY
+        ),
+        trigger_kind="system",
+    )
+    try:
+        sync = await sync_mois_license_features_bulk(
             session,
-            kind=_BULK_JOB_KIND,
-            payload={"dataset_key": dataset_key},
-            source_checksum=source_checksum,
-            dataset_membership=await _dataset_membership(
-                session, dataset_key, _BULK_OPERATION_KEY
-            ),
-            trigger_kind="system",
+            records,
+            fetched_at=fetched_at,
+            dataset_key=dataset_key,
+            reverse_geocoder=reverse_geocoder,
+            address_resolver=address_resolver,
+            batch_size=batch_size,
         )
-        try:
-            sync = await sync_mois_license_features_bulk(
-                session,
-                records,
-                fetched_at=fetched_at,
-                dataset_key=dataset_key,
-                reverse_geocoder=reverse_geocoder,
-                address_resolver=address_resolver,
-                batch_size=batch_size,
-            )
-        except Exception as exc:
-            # 작업을 failed로 표시 후 원래 예외를 re-raise. 같은 transaction을
-            # 호출자가 rollback하면 이 기록도 사라진다(docstring 참조).
-            await finish_import_job(
-                session, job.job_id, status="failed", error_message=str(exc)
-            )
-            raise
-        finished = await finish_import_job(session, job.job_id, status="done")
-        return MoisBulkJobResult(acquired=True, job=finished or job, sync=sync)
+    except Exception as exc:
+        # 작업을 failed로 표시 후 원래 예외를 re-raise. 같은 transaction을
+        # 호출자가 rollback하면 이 기록도 사라진다(docstring 참조).
+        await finish_import_job(
+            session, job.job_id, status="failed", error_message=str(exc)
+        )
+        raise
+    finished = await finish_import_job(session, job.job_id, status="done")
+    return MoisBulkJobResult(acquired=True, job=finished or job, sync=sync)
 
 
 # -- Step B: incremental(history) 적재 + cursor 전진 ----------------------
@@ -443,7 +445,7 @@ async def run_mois_license_incremental_job(
 ) -> MoisIncrementalJobResult:
     """Step B 증분 적재를 advisory lock + import_jobs + cursor 전진으로 감싼다.
 
-    1. ``try_advisory_lock("import:python-mois-api:<dataset_key>")`` — 단일 워커
+    1. ``try_xact_advisory_lock("import:python-mois-api:<dataset_key>")`` — 단일 워커
        직렬화. 미획득 시 ``MoisIncrementalJobResult(acquired=False)``로 skip.
     2. ``start_provider_dataset_import_job`` — typed pair의 running 작업 row.
     3. ``load_mois_license_features_incremental`` — batched upsert(prune 없음).
@@ -455,53 +457,55 @@ async def run_mois_license_incremental_job(
     **transaction 주의**: 본 함수는 한 ``session``에서 작업·데이터·cursor를 함께
     수행한다. 호출자가 rollback하면 cursor 전진/failed 기록도 함께 사라진다.
     """
-    async with try_advisory_lock(session, _bulk_advisory_key(dataset_key)) as acquired:
-        if not acquired:
-            return MoisIncrementalJobResult(acquired=False)
-        job = await start_provider_dataset_import_job(
+    # transaction-level lock — 호출자 transaction이 끝날 때 풀린다. 실패를 같은
+    # transaction에 기록(failed job)하므로 본문 실패 때 연결을 버리는 session lock은 쓰지 않는다.
+    acquired = await try_xact_advisory_lock(session, _bulk_advisory_key(dataset_key))
+    if not acquired:
+        return MoisIncrementalJobResult(acquired=False)
+    job = await start_provider_dataset_import_job(
+        session,
+        kind=_INCREMENTAL_JOB_KIND,
+        payload={"dataset_key": dataset_key, "sync_scope": sync_scope},
+        source_checksum=source_checksum,
+        dataset_membership=await _dataset_membership(
+            session, dataset_key, _INCREMENTAL_JOB_KIND
+        ),
+        trigger_kind="system",
+    )
+    try:
+        load = await load_mois_license_features_incremental(
             session,
-            kind=_INCREMENTAL_JOB_KIND,
-            payload={"dataset_key": dataset_key, "sync_scope": sync_scope},
-            source_checksum=source_checksum,
-            dataset_membership=await _dataset_membership(
-                session, dataset_key, _INCREMENTAL_JOB_KIND
-            ),
-            trigger_kind="system",
+            records,
+            fetched_at=fetched_at,
+            dataset_key=dataset_key,
+            reverse_geocoder=reverse_geocoder,
+            address_resolver=address_resolver,
+            batch_size=batch_size,
         )
-        try:
-            load = await load_mois_license_features_incremental(
-                session,
-                records,
-                fetched_at=fetched_at,
-                dataset_key=dataset_key,
-                reverse_geocoder=reverse_geocoder,
-                address_resolver=address_resolver,
-                batch_size=batch_size,
-            )
-        except Exception as exc:
-            await record_sync_failure(
-                session,
-                provider=PROVIDER_NAME,
-                dataset_key=dataset_key,
-                operation_key=_INCREMENTAL_JOB_KIND,
-                sync_scope=sync_scope,
-            )
-            await finish_import_job(
-                session, job.job_id, status="failed", error_message=str(exc)
-            )
-            raise
-        state = await record_sync_success(
+    except Exception as exc:
+        await record_sync_failure(
             session,
             provider=PROVIDER_NAME,
             dataset_key=dataset_key,
             operation_key=_INCREMENTAL_JOB_KIND,
             sync_scope=sync_scope,
-            cursor=new_cursor,
         )
-        finished = await finish_import_job(session, job.job_id, status="done")
-        return MoisIncrementalJobResult(
-            acquired=True, job=finished or job, load=load, sync_state=state
+        await finish_import_job(
+            session, job.job_id, status="failed", error_message=str(exc)
         )
+        raise
+    state = await record_sync_success(
+        session,
+        provider=PROVIDER_NAME,
+        dataset_key=dataset_key,
+        operation_key=_INCREMENTAL_JOB_KIND,
+        sync_scope=sync_scope,
+        cursor=new_cursor,
+    )
+    finished = await finish_import_job(session, job.job_id, status="done")
+    return MoisIncrementalJobResult(
+        acquired=True, job=finished or job, load=load, sync_state=state
+    )
 
 
 # -- Step C: 폐업/취소 feature 비활성화 ----------------------------------
@@ -542,7 +546,7 @@ async def run_mois_license_closed_job(
 ) -> MoisClosedJobResult:
     """Step C 폐업 처리를 advisory lock + import_jobs + cursor 전진으로 감싼다.
 
-    1. ``try_advisory_lock("import:python-mois-api:mois_license_features_closed")``
+    1. ``try_xact_advisory_lock("import:python-mois-api:mois_license_features_closed")``
        — 단일 워커 직렬화. 미획득 시 ``MoisClosedJobResult(acquired=False)``로 skip.
     2. ``start_provider_dataset_import_job`` →
        ``close_mois_license_features``(비활성화) → cursor 전진(closed dataset) → ``done``.
@@ -552,53 +556,53 @@ async def run_mois_license_closed_job(
     inactivation 대상은 ``target_dataset_key``(feature가 사는 dataset, 보통 bulk),
     cursor/lock/job은 ``mois_license_features_closed`` 기준. 한 transaction.
     """
-    async with try_advisory_lock(
-        session, _bulk_advisory_key(DATASET_KEY_CLOSED)
-    ) as acquired:
-        if not acquired:
-            return MoisClosedJobResult(acquired=False)
-        job = await start_provider_dataset_import_job(
-            session,
-            kind=_CLOSED_JOB_KIND,
-            payload={
-                "dataset_key": DATASET_KEY_CLOSED,
-                "target_dataset_key": target_dataset_key,
-                "sync_scope": sync_scope,
-            },
-            source_checksum=source_checksum,
-            dataset_membership=await _dataset_membership(
-                session, DATASET_KEY_CLOSED, _CLOSED_JOB_KIND
-            ),
-            trigger_kind="system",
+    # transaction-level lock — 호출자 transaction이 끝날 때 풀린다. 실패를 같은
+    # transaction에 기록(failed job)하므로 본문 실패 때 연결을 버리는 session lock은 쓰지 않는다.
+    acquired = await try_xact_advisory_lock(session, _bulk_advisory_key(DATASET_KEY_CLOSED))
+    if not acquired:
+        return MoisClosedJobResult(acquired=False)
+    job = await start_provider_dataset_import_job(
+        session,
+        kind=_CLOSED_JOB_KIND,
+        payload={
+            "dataset_key": DATASET_KEY_CLOSED,
+            "target_dataset_key": target_dataset_key,
+            "sync_scope": sync_scope,
+        },
+        source_checksum=source_checksum,
+        dataset_membership=await _dataset_membership(
+            session, DATASET_KEY_CLOSED, _CLOSED_JOB_KIND
+        ),
+        trigger_kind="system",
+    )
+    try:
+        retired = await close_mois_license_features(
+            session, records, target_dataset_key=target_dataset_key
         )
-        try:
-            retired = await close_mois_license_features(
-                session, records, target_dataset_key=target_dataset_key
-            )
-        except Exception as exc:
-            await record_sync_failure(
-                session,
-                provider=PROVIDER_NAME,
-                dataset_key=DATASET_KEY_CLOSED,
-                operation_key=_CLOSED_JOB_KIND,
-                sync_scope=sync_scope,
-            )
-            await finish_import_job(
-                session, job.job_id, status="failed", error_message=str(exc)
-            )
-            raise
-        state = await record_sync_success(
+    except Exception as exc:
+        await record_sync_failure(
             session,
             provider=PROVIDER_NAME,
             dataset_key=DATASET_KEY_CLOSED,
             operation_key=_CLOSED_JOB_KIND,
             sync_scope=sync_scope,
-            cursor=new_cursor,
         )
-        finished = await finish_import_job(session, job.job_id, status="done")
-        return MoisClosedJobResult(
-            acquired=True,
-            job=finished or job,
-            retired=retired,
-            sync_state=state,
+        await finish_import_job(
+            session, job.job_id, status="failed", error_message=str(exc)
         )
+        raise
+    state = await record_sync_success(
+        session,
+        provider=PROVIDER_NAME,
+        dataset_key=DATASET_KEY_CLOSED,
+        operation_key=_CLOSED_JOB_KIND,
+        sync_scope=sync_scope,
+        cursor=new_cursor,
+    )
+    finished = await finish_import_job(session, job.job_id, status="done")
+    return MoisClosedJobResult(
+        acquired=True,
+        job=finished or job,
+        retired=retired,
+        sync_state=state,
+    )

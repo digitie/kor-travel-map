@@ -9,7 +9,6 @@ from kortravelmap.api.settings import ApiSettings
 
 _LEGACY_OPERATIONS = {
     ("get", "/v1/ops/dagster/summary"),
-    ("get", "/v1/ops/dagster/runs/{run_id}"),
     ("post", "/v1/ops/dagster/nux-seen"),
     ("patch", "/v1/ops/dagster/schedules/{schedule_name}"),
     ("post", "/v1/ops/dagster/schedules/{schedule_name}/default"),
@@ -41,7 +40,9 @@ _LEGACY_OPERATIONS = {
 
 @pytest.mark.unit
 def test_legacy_admin_ops_operations_are_removed() -> None:
-    assert len(_LEGACY_OPERATIONS) == 28
+    # ``GET /v1/ops/dagster/runs/{run_id}``는 옛 Map 실행 상세(C6B에서 지움)였다가 공용 운영 계약
+    # 경로(``OpsRunDetail``, parity §3.5 읽기 router)로 다시 쓰인다 — 목록에서 뺐다.
+    assert len(_LEGACY_OPERATIONS) == 27
     spec = create_app(ApiSettings()).openapi()
 
     for method, path in _LEGACY_OPERATIONS:

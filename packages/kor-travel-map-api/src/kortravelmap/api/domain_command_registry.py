@@ -554,6 +554,11 @@ _COMMAND_REGISTRY: Final[dict[OperationKey, CommandPolicy]] = {
         "ops-action.recover",
         "unknown 동작만 새 시도 토큰으로 재개 — 같은 ops_action 행이 재실행 경계",
     ),
+    ("POST", "/v1/ops/actions/{action_id}/resolve"): _specialized(
+        "ops-action.resolve",
+        "unknown 동작만 운영자 확정 — 같은 ops_action 행에 resolved_by=operator·해소자·사유가 "
+        "한 번만 붙는다(감사 보호 trigger)",
+    ),
     (
         "POST",
         "/v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve",

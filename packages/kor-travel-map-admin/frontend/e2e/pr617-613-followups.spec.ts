@@ -76,15 +76,12 @@ test.describe("PR #617/#613 후속 UI", () => {
 
   test("파이프라인 — 실행 타임라인 렌더", async ({ page }) => {
     await page.goto("/ops/pipeline");
-    await expect(page.getByRole("heading", { name: "실행 타임라인" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "실행 타임라인" })).toBeVisible();
   });
 
   test("파이프라인 — 스케줄 컨트롤 렌더", async ({ page }) => {
     await page.goto("/ops/pipeline?tab=schedules");
-    // 상단 바 h1("수집 파이프라인 - 스케줄·센서")도 "스케줄"을 포함하므로 패널 제목은 exact로 찾는다.
-    await expect(
-      page.getByRole("heading", { name: "스케줄", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "스케줄" })).toBeVisible();
   });
 
 });

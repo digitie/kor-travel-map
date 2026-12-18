@@ -233,14 +233,20 @@ vitest_on_native_fs() {
   "
 }
 
+echo "===== common-repo-tooling.yml"
+# 조각·원장·alembic·가림 검사는 common 재사용 workflow가 돌린다(common `docs/runbooks/repo-tooling.md`).
+# 로컬은 형제 checkout의 같은 도구를 쓴다 — `COMMON_ROOT`가 workflow에 고정한 commit과 같은 ref여야
+# 한다. 도구는 `git`을 쓴다. 워크트리의 `.git`이 Windows 경로를 담고 있어 WSL/컨테이너에서는
+# "not a git repository"로 죽는다 — Git Bash 쪽에서 돌려야 한다.
+COMMON_ROOT="${KTM_COMMON_ROOT:-$ROOT/../kor-travel-common}"
+run_gate "조각 형식" host_py 'python -X utf8 "$COMMON_ROOT/tools/fragments.py" --root . check'
+run_gate "조각 규칙" host_py 'python -X utf8 "$COMMON_ROOT/tools/fragments.py" --root . policy --base origin/main'
+run_gate "task 원장 규약" host_py 'python -X utf8 "$COMMON_ROOT/tools/task_ledger.py" --root . lint'
+run_gate "task 원장 삭제 게이트" host_py 'python -X utf8 "$COMMON_ROOT/tools/task_ledger.py" --root . deletions --base origin/main'
+run_gate "alembic 규약" host_py 'python -X utf8 "$COMMON_ROOT/tools/alembic_lint.py" --root . --require-path-literals'
+run_gate "운영 정보 가림" host_py 'python -X utf8 "$COMMON_ROOT/tools/check_prod_redaction.py" --root . --patterns .prod-redaction-patterns --scope docs --all'
+
 echo "===== lint.yml"
-# 이 스크립트는 `git ls-files`를 쓴다. 워크트리의 `.git`이 Windows 경로를 담고 있어
-# WSL/컨테이너에서는 "not a git repository"로 죽는다 — Git Bash 쪽에서 돌려야 한다.
-run_gate "check_prod_redaction" host_py 'python scripts/check_prod_redaction.py'
-run_gate "task 원장 삭제 게이트" host_py 'python scripts/check_task_ledger_deletions.py "" origin/main'
-# journal·CHANGELOG 조각 규칙(docs/tasks-rule.md §9.5) — base...HEAD diff라 git이 필요하다.
-run_gate "조각 규칙" host_py 'python scripts/check_fragment_policy.py origin/main'
-run_gate "조각 형식" host_py 'python scripts/assemble_fragments.py --check'
 # provider 핀이 provider 기본 브랜치에 머지된 커밋인지 — GitHub 공개 저장소의 커밋 그래프를 받는다.
 run_gate "provider 핀 머지 여부" host_py 'python scripts/check_provider_pins_merged.py'
 run_gate "ruff check (CI 경로)" py 'python -m ruff check src tests packages/kor-travel-map-api/src packages/kor-travel-map-api/tests packages/kor-travel-map-dagster/src packages/kor-travel-map-dagster/tests'

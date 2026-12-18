@@ -95,34 +95,22 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
     id: "pipeline",
     route: "/ops/pipeline",
     readyHeading: "파이프라인",
+    // 실행 타임라인·스케줄·갱신 요청은 공용 운영 계약(parity §3.2, 쓰기는 `POST /v1/ops/actions` 한 길)이다.
     readApis: [
       "/v1/ops/pipeline/overview",
-      "/v1/ops/pipeline/executions",
-      "/v1/ops/pipeline/executions/{kind}/{execution_id}",
+      "/v1/ops/work-items",
+      "/v1/ops/work-items/{kind}/{item_id}",
+      "/v1/ops/work-items/{kind}/{item_id}/events",
       "/v1/ops/pipeline/events",
       "/v1/ops/pipeline/dagster-runs",
       "/v1/ops/pipeline/dagster-runs/{run_id}",
-      "/v1/ops/pipeline/schedules",
-      "/v1/ops/datasets",
-      "/v1/ops/pipeline/prechecks/mois-source-sync",
+      "/v1/ops/dagster/schedules",
+      "/v1/ops/pipeline/request-actions",
+      "/v1/ops/actions",
     ],
     writeApis: [
-      writeApi("POST", "/v1/ops/pipeline/requests"),
-      writeApi("POST", "/v1/ops/pipeline/requests/preview"),
-      writeApi("POST", "/v1/ops/pipeline/requests/{request_id}/run-now"),
-      writeApi(
-        "POST",
-        "/v1/ops/pipeline/executions/{kind}/{execution_id}/cancel",
-      ),
-      writeApi("PATCH", "/v1/ops/pipeline/schedules/{schedule_name}"),
-      writeApi(
-        "POST",
-        "/v1/ops/pipeline/schedules/{schedule_name}/commands",
-      ),
-      writeApi(
-        "POST",
-        "/v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve",
-      ),
+      writeApi("POST", "/v1/ops/actions"),
+      writeApi("POST", "/v1/ops/actions/{action_id}/resolve"),
     ],
     reflectedSurfaces: ["/ops/datasets", "/features", "/ops/logs"],
   },
@@ -130,17 +118,12 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
     id: "datasets",
     route: "/ops/datasets",
     readyHeading: "데이터셋 신선도",
+    // 옛 `/v1/ops/datasets` 그리드는 PinVi가 읽어 남았고 화면은 공용 `/v1/ops/freshness/datasets`를 쓴다.
     readApis: [
-      "/v1/ops/datasets",
-      // ADR-088: detail은 canonical id 경로다(`/detail` 자연키 라우트는 삭제됐다).
-      "/v1/ops/datasets/{provider_dataset_id}",
-      "/v1/ops/pipeline/executions",
+      "/v1/ops/freshness/datasets",
+      "/v1/ops/freshness/datasets/{dataset_key}",
     ],
-    writeApis: [
-      writeApi("PUT", "/v1/ops/datasets/refresh-policy"),
-      writeApi("POST", "/v1/ops/datasets/{provider_dataset_id}/preview"),
-      writeApi("POST", "/v1/ops/pipeline/requests"),
-    ],
+    writeApis: [writeApi("POST", "/v1/ops/actions")],
     reflectedSurfaces: ["/ops/pipeline", "/features/{feature_id}"],
   },
   {
@@ -338,7 +321,12 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
     id: "backups",
     route: "/admin/backups",
     readyHeading: "백업",
-    readApis: ["/v1/admin/backups", "/v1/admin/backups/{backup_id}"],
+    readApis: [
+      "/v1/admin/backups",
+      "/v1/admin/backups/{backup_id}",
+      "/v1/admin/backups/history",
+      "/v1/admin/backups/history/{role}/{backup_id}",
+    ],
     writeApis: [
       writeApi("POST", "/v1/admin/backups"),
       writeApi("DELETE", "/v1/admin/backups/{backup_id}", "destructive"),

@@ -463,7 +463,7 @@ async def test_execute_next_request_runs_provider_and_syncs_target_links(
         assert scope.target_ids == (target.target_id,)
 
         async with (
-            AsyncSession(migrated_engine, expire_on_commit=False) as competitor,
+            migrated_engine.connect() as competitor,
             competitor.begin(),
             try_advisory_lock(competitor, scope_lock_key) as acquired,
         ):
@@ -1285,7 +1285,7 @@ async def test_execute_next_lock_busy_keeps_request_queued_and_rerunnable(
         )
 
     async with (
-        AsyncSession(migrated_engine, expire_on_commit=False) as holder,
+        migrated_engine.connect() as holder,
         holder.begin(),
         try_advisory_lock(holder, scope_lock_key) as acquired,
     ):
@@ -1382,7 +1382,7 @@ async def test_preclaimed_running_request_requeues_when_scope_lock_is_busy(
         )
 
     async with (
-        AsyncSession(migrated_engine, expire_on_commit=False) as holder,
+        migrated_engine.connect() as holder,
         holder.begin(),
         try_advisory_lock(holder, scope_lock_key) as acquired,
     ):
@@ -1470,7 +1470,7 @@ async def test_request_lease_loser_touches_only_queued_run_key_and_can_retry(
         )
 
     async with (
-        AsyncSession(migrated_engine, expire_on_commit=False) as holder,
+        migrated_engine.connect() as holder,
         holder.begin(),
         try_advisory_lock(holder, request_lock_key) as acquired,
     ):
@@ -1542,7 +1542,7 @@ async def test_request_lease_loser_does_not_touch_active_running_owner(
         raise AssertionError("request lease loser must not call the runner")
 
     async with (
-        AsyncSession(migrated_engine, expire_on_commit=False) as holder,
+        migrated_engine.connect() as holder,
         holder.begin(),
         try_advisory_lock(holder, request_lock_key) as acquired,
     ):
@@ -1604,7 +1604,7 @@ async def test_cancelled_error_releases_scope_lock_on_same_connection(
         )
 
     async with (
-        AsyncSession(migrated_engine, expire_on_commit=False) as competitor,
+        migrated_engine.connect() as competitor,
         competitor.begin(),
         try_advisory_lock(competitor, scope_lock_key) as acquired,
     ):

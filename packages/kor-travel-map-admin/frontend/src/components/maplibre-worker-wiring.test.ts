@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { DEFAULT_MAPLIBRE_WORKER_URL } from "@kor-travel/ui/map-engine";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -16,26 +18,30 @@ import { describe, expect, it } from "vitest";
  *
  * 그래서 이 검사들은 이름을 손으로 적지 않고 **세 조각이 서로 맞는지**를 센다:
  * 복사 스크립트가 옮기는 파일 목록, 소스가 가리키는 URL, 빌드 훅. 하나만 바뀌어도
- * 빨개진다.
+ * 빨개진다. 복사 스크립트와 worker 경로는 공용 `@kor-travel/ui`
+ * (`copy-maplibre-worker.mjs`·`DEFAULT_MAPLIBRE_WORKER_URL`)가 준다.
  */
 
 const FRONTEND_ROOT = path.resolve(__dirname, "..", "..");
-const SCRIPT = path.join(FRONTEND_ROOT, "scripts", "copy-maplibre-worker.mjs");
+const SCRIPT = createRequire(path.join(FRONTEND_ROOT, "package.json")).resolve(
+  "@kor-travel/ui/copy-maplibre-worker.mjs",
+);
 const MAP_VIEW = path.join(FRONTEND_ROOT, "src", "components", "vworld-map-view.tsx");
 const PACKAGE_JSON = path.join(FRONTEND_ROOT, "package.json");
 
 function copiedFileNames(): string[] {
   const source = readFileSync(SCRIPT, "utf8");
-  const match = source.match(/WORKER_FILES\s*=\s*\[([^\]]+)\]/);
+  const match = source.match(/WORKER_FILES\s*=\s*(?:Object\.freeze\(\s*)?\[([^\]]+)\]/);
   if (match === null) throw new Error("복사 스크립트에서 WORKER_FILES를 찾지 못했다");
   return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 }
 
 function configuredWorkerUrl(): string {
   const source = readFileSync(MAP_VIEW, "utf8");
-  const match = source.match(/setWorkerUrl\(\s*"([^"]+)"\s*\)/);
-  if (match === null) throw new Error("vworld-map-view.tsx가 setWorkerUrl을 부르지 않는다");
-  return match[1];
+  if (!/setWorkerUrl\(\s*DEFAULT_MAPLIBRE_WORKER_URL\s*\)/.test(source)) {
+    throw new Error("vworld-map-view.tsx가 공용 DEFAULT_MAPLIBRE_WORKER_URL로 setWorkerUrl을 부르지 않는다");
+  }
+  return DEFAULT_MAPLIBRE_WORKER_URL;
 }
 
 describe("maplibre worker 배선", () => {
@@ -64,8 +70,13 @@ describe("maplibre worker 배선", () => {
   it("스크립트를 실제로 돌리면 두 파일이 모두 생긴다", () => {
     // 선언이 아니라 **효과**를 센다 — 설치된 maplibre가 그 파일들을 더 이상 내보내지
     // 않으면(경로/이름 변경) 여기서 빨개진다. 그때는 배선 전체를 다시 봐야 한다.
+    // 공용 스크립트는 cwd(앱)의 package.json 기준으로 maplibre-gl을 찾으므로 cwd는 이 앱으로 두고
+    // 대상만 임시 디렉터리로 돌린다.
     const workdir = mkdtempSync(path.join(tmpdir(), "maplibre-worker-"));
-    execFileSync(process.execPath, [SCRIPT], { cwd: workdir, stdio: "pipe" });
+    execFileSync(process.execPath, [SCRIPT, "--dest", path.join(workdir, "public", "maplibre")], {
+      cwd: FRONTEND_ROOT,
+      stdio: "pipe",
+    });
     for (const file of copiedFileNames()) {
       expect(existsSync(path.join(workdir, "public", "maplibre", file))).toBe(true);
     }

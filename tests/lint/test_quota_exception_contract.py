@@ -1,8 +1,8 @@
 """선언한 쿼터 예외가 **실물 provider lib에 실재하는지** 결박한다.
 
-``quota_exhaustion``은 provider 패키지를 import하지 않고 ``(모듈, 클래스 이름)``
-쌍으로 판정한다. 그 선택에는 이유가 있다 — 이 판정은 **실패 경로에서만** 돌고,
-거기서 provider 패키지를 import하면 실패 원인 규명이 import 오류로 바뀐다.
+쿼터 판정(``provider_error_policy.MAP_POLICY``)은 provider 패키지를 import하지 않고
+``(모듈, 클래스 이름)`` 쌍으로 판정한다. 그 선택에는 이유가 있다 — 이 판정은
+**실패 경로에서만** 돌고, 거기서 provider 패키지를 import하면 실패 원인 규명이 import 오류로 바뀐다.
 
 대가는 **오타가 조용하다**는 것이다. 이름을 하나 잘못 적으면 판정이 영원히
 발화하지 않는데 테스트는 초록이다. 합성 대역으로 쓴 단언은 그 오타를 잡지 못한다 —
@@ -32,7 +32,7 @@ _GUARD = (
     / "src"
     / "kortravelmap"
     / "dagster"
-    / "quota_exhaustion.py"
+    / "provider_error_policy.py"
 )
 
 #: 형제 체크아웃 루트 후보.

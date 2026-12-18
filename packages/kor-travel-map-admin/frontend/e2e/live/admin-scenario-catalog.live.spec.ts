@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-import type { components } from "../../src/api/types";
 import {
   ADMIN_SURFACES,
   type AdminLiveScenario,
@@ -73,7 +72,7 @@ test.describe("admin live scenario catalog", () => {
     }
   });
 
-  test("pipeline live UI calls datasets catalog and conditional MOIS precheck", async ({
+  test("pipeline live UI reads the request.create action spec", async ({
     page,
   }) => {
     const observed = new Set<string>();
@@ -91,69 +90,21 @@ test.describe("admin live scenario catalog", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "파이프라인" }),
     ).toBeVisible(READY);
-    // 전제 1: overview 자체가 성공해야 한다. 실패하면 화면은 비활성 버튼만 남겨
-    // 아래 단언이 원인 없는 15초 timeout이 된다 — 여기서 상태 코드로 끝낸다.
     const overview = await overviewResponse;
     if (!overview.ok()) {
       throw new Error(
         `전제 미충족: GET /v1/ops/pipeline/overview가 HTTP ${overview.status()}로 실패했다`,
       );
     }
-    // 전제 2: 갱신 요청 dialog(= `/v1/ops/datasets` 호출)는 큐 sensor가 RUNNING으로
-    // 확인될 때만 렌더된다. overview가 도착하면 둘 중 하나가 반드시 보이므로 먼저
-    // 그것을 기다리고, 차단 alert면 datasets 관측 timeout 대신 원인을 그대로 낸다.
-    const queueAlert = page.getByTestId("queue-sensor-alert");
-    const createButton = page.getByRole("button", {
-      name: "갱신 요청 생성",
-      exact: true,
-    });
-    await expect(queueAlert.or(createButton)).toBeVisible(READY);
-    if (await queueAlert.isVisible()) {
-      throw new Error(
-        `전제 미충족: 큐 sensor 차단 alert가 떠 있어 갱신 요청 dialog가 렌더되지 않는다 — ${(
-          await queueAlert.innerText()
-        ).replace(/\s+/g, " ")}`,
-      );
-    }
+    // 갱신 요청 생성은 서버가 내려 준 `request.create` 명세(scope 6종·catalog 연쇄 선택)대로 그린다.
+    // 큐 sensor가 멈춰 있으면 버튼은 `QUEUE_SENSOR_STOPPED`로 비활성이지만 보인다. MOIS 선행 sync는
+    // 서버가 실행 때 다시 확인한다(`SOURCE_NOT_READY`) — 화면 precheck 호출은 없어졌다.
     await expect
-      .poll(() => observed.has("GET /v1/ops/datasets"), READY)
+      .poll(() => observed.has("GET /v1/ops/pipeline/request-actions"), READY)
       .toBe(true);
-
-    await page.getByRole("button", { name: "갱신 요청 생성" }).click();
-    const dialog = page.getByRole("dialog", { name: "갱신 요청 생성" });
-    const catalog = await page.evaluate(async () => {
-      const response = await fetch("/api/proxy/v1/ops/datasets", {
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      return (await response.json()) as components["schemas"]["OpsDatasetsGridResponse"];
-    });
-    const moisRow = catalog.data.items.find(
-      (row) =>
-        row.catalog_state === "canonical" &&
-        row.mutable &&
-        row.catalog?.is_refreshable === true &&
-        row.provider.toLowerCase().includes("mois"),
-    );
-    expect(moisRow, "live canonical MOIS refresh dataset is required").toBeDefined();
-    if (!moisRow) {
-      throw new Error("live canonical MOIS refresh dataset is required");
-    }
-    // T-VN-33/ADR-088: the dialog accepts the canonical provider_dataset_id
-    // selected from /v1/ops/datasets; provider and dataset_key are projections.
-    await dialog
-      .getByLabel("대상 데이터셋")
-      .selectOption(String(moisRow.provider_dataset_id));
-
-    await expect
-      .poll(
-        () =>
-          observed.has(
-            "GET /v1/ops/pipeline/prechecks/mois-source-sync",
-          ),
-        READY,
-      )
-      .toBe(true);
+    await expect(
+      page.getByRole("button", { name: "갱신 요청 생성", exact: true }),
+    ).toBeVisible(READY);
   });
 
   test("representative live route smoke follows the scenario catalog", async ({

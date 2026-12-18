@@ -56,3 +56,87 @@ TypeScript는 현재 peer 호환 때문에 5.9.3, Node 타입은 runtime 22에 �
 | `components/ui/button.tsx` | `@kor-travel/ui/button`(`loading`·`disabledReason` title) | `focusableWhenDisabled`(aria-disabled+tooltip·`aria-describedby`), 라벨만 흐려 포커스 링 대비 유지, 모바일 icon 44px, 비활성 사유 hover |
 | `components/ui/badge-variants.ts` | `@kor-travel/ui/badge` `tone` | `info` tone, 불투명 `*-tint`(공용 `tone=error`는 alpha — design.md M4), `h-6 rounded-control text-2xs` 칩 규격 |
 | Dagster schedule(`schedule_factory.map_schedule`) | `dagster_schedules.schedule_factory` | schedule 단위 기본 상태, 합치기 끄기·합치기 키(job 대신 tag/run_config — KNPS 공유 job), skip 사유에 막은 run id·상태 |
+
+## 공용화 2단계 — 화면 동등성(parity) 이관 (2026-12-18)
+
+common 통합판(`b260b923`, parity PR #249 구현 포함 — 2026-12-18 1.8.0 후보 `7a6c193`로 재고정)의 `docs/architecture/ops-console-parity.md` §4 Map 체크리스트를 옮겼다.
+
+| 항목 | 지금 | 남은 공백 |
+|---|---|---|
+| 1. migration | `480_ops_action_resolution` — common `store_patch_sql` 출력을 `_480_common_store_patch.sql`로 얼려 적용(운영자 확정 열·`ops_action_target_idx`·감사 보호 함수·runtime 열 권한). ACL 조정기 열 목록도 같이 | 없음. 배포 전 `alembic upgrade head` 필수 |
+| 2. 읽기 | common `build_ops_read_router`에 Map reader: `GET /v1/ops/dagster/runs/{id}`(옛 `/run-details/{id}` 삭제)·`/dagster/schedules`(cron override 필드·`schedule.set_cron`/`clear_cron`)·`/work-items*`·`/freshness/datasets*` | 데이터셋 신선도는 `{ops}/datasets`가 아니라 `{ops}/freshness/datasets` — 옛 그리드 `GET /v1/ops/datasets`를 PinVi가 읽는다. PinVi 이관 뒤 합친다 |
+| 3. 쓰기 | Map `OpsActionService`를 넓혔다(공용 router로 갈아타지 않음 — tier·역할·claim fencing·recover 의미 보존): `schedule.set_cron`·`clear_cron`, `request.create`(scope 6종 `OpsActionParam` 명세·catalog `when`·dry-run·MOIS 서버 재검사 `SOURCE_NOT_READY`)·`request.cancel`·`request.dispatch`, `dataset.refresh`(+dry-run)·`dataset.policy_update`·`x.map.dataset_preview`(tier 0, dry-run만). `GET /v1/ops/actions?target_kind=&target_id=`·`POST /v1/ops/actions/{id}/resolve` | 스케줄 run-now는 공용 `target`(job) 재정의가 아니라 schedule 대상 `job.launch`로 남는다(schedule 실행 설정 보존). schedule claim 표(`dagster_schedule_active_claims`·`claim_resolutions`)는 도메인 fencing으로 남고, resolve가 같은 판정으로 claim도 푼다 |
+| 4~5. 작업 단위 | `import_job`·`update_request`를 `OpsWorkItem`으로 투영. 생성 동작 명세는 `GET /v1/ops/pipeline/request-actions`(Map 보조) | 이벤트 `min_level`은 Map 원장이 수준 **일치** 필터라 그 수준만 보인다. 전역 이벤트 탭(`/pipeline/events`)은 공용 계약이 없어 Map 화면으로 남는다 |
+| 6. 데이터셋 | 행 `dimensions`·`issues`·`next_run_at`·`active_work_item`·비활성 이유 10종, 상세 `scopes`·`recent_work_items`·`recent_events`·`policy_document` | `quota`·`completeness`·관측 주기 p50은 Map에 원천이 없어 null |
+| 7. 화면 | `ScheduleBoard`(selectedKey `?schedule=`)·`WorkItemList`/`WorkItemDetail`·`DatasetFreshness`/`DatasetDetail`/`PolicyEditor`·`ActionHistory`+resolve·`createOpsActionStateStore({ storage: sessionStorage })`. 옛 `schedule-panel`·`request-dialog`·`execution-timeline`·`execution-detail-panel`·`datasets-client` 등 삭제 | MOIS 선행 sync 화면 경고가 없다(서버 재검사로 막는다). live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·`ops-c7-read-auth`는 옛 화면 selector라 다시 써야 한다 |
+
+옛 쓰기 route(`PATCH`/`commands`/`claims/{id}/resolve` 스케줄, `POST /pipeline/requests`·`preview`·`run-now`,
+`POST .../update_request/{id}/cancel`, `GET /pipeline/schedules`, `GET /pipeline/prechecks/mois-source-sync`,
+`PUT /datasets/refresh-policy`, `POST /datasets/{id}/preview`)는 관리자 화면이 더 부르지 않지만 서버에는 남겼다 —
+위 live e2e를 새 화면으로 옮긴 뒤 지운다. PinVi가 읽는 `GET /pipeline/overview`·`/executions*`·
+`POST .../import_job/{id}/cancel`·`GET /v1/ops/datasets`·`/datasets/{id}`는 PinVi 이관 전까지 계약으로 남는다.
+
+## 공용화 2단계 — common 1.8.0(py)·ui 1.6.0 재고정 (2026-12-18)
+
+| 항목 | 채택 | 남김·미룸 |
+|---|---|---|
+| 지도 표시 불가(#255) | `vworld-map-web`·`core` 1.1.0(릴리스 asset) + `VWorldMapView`의 `loadTimeoutMs`(15초)·`loadingSkeleton=<MapStatusOverlay state="loading" onRetry>`·`errorFallback=mapStatusFallback`. 감싼 영역 `role=region`·`tabIndex=-1` | 키 없는 배경을 쓰므로 `missing-api-key`는 오지 않는다. 원본 오류 기록(`createMapStatusFallback({ onFailure })`)은 하지 않는다(키가 URL 경로에 있다). 타일 401/403(`isVWorldTileError`)은 기존 `onError` 그대로 |
+| 고아 run 단일 닫기(#253) | Map은 `kortravelcommon.dagster_heartbeat:code_server_probe`의 reaper를 쓰므로 1.8.0으로 올리면 `close_orphan_run`이 적용된다 | Map은 `native_incarnation_recovery_sensor`를 쓰지 않는다 |
+| 가림(#229·#253) | Python·UI를 같은 판(1.8.0·1.6.0)으로 함께 올렸다 — 따옴표 값은 `"[REDACTED]"` | — |
+| ops store downgrade(#254) | 해당 없음 — Map 480은 forward-only(`tests/unit/test_migration_forward_only.py`)라 `store_patch_downgrade_sql`을 걸지 않는다 | — |
+| 카탈로그 asset 설명·job trigger(#252) | 해당 없음 — Map은 공용 `{ops}/dagster/catalog`·`/dagster/jobs/{key}` reader를 아직 내지 않는다(화면은 `DagsterOperations` 요약) | 카탈로그·job reader를 낼 때 `description`을 가린 뒤 300자로 자른다(parity §5 "Dagster GraphQL 읽기 몸체" 단계) |
+| 백업 엔진 directory format·manifest v2 | — | common 1.8.0 범위 밖(별도 PR) |
+
+## 공용화 2단계 — common 1.8.1(py)·ui 1.6.1 정식 고정과 mocked e2e 범위 회복 (2026-12-18)
+
+정식 고정: Python `kor-travel-common @ …@ca529b50`(태그 `py-v1.8.1`), npm `@kor-travel/ui`·`tokens` 1.6.1(GitHub Release asset,
+integrity는 common 카탈로그 `16147592`와 일치), 공용 workflow·`common-ref`는 카탈로그 동기화 커밋 `16147592`(#264).
+`@kor-travel/toast`는 Map이 import하지 않아 vendor하지 않는다.
+
+| 항목 | 채택 |
+|---|---|
+| roles fail-closed(AC-17, consumers §12) | `useMapAdminRoles()` = `useAdminIdentity` + 공용 `useAdminRoles`(봉투를 벗긴 2xx 본문만, 요청 실패·로딩은 `pending`). rail 계정은 확인 전 비워 두고(옛 `[ADMIN_ROLE]` 표시 제거) 형식 오류·요청 실패는 "권한 확인 불가", 형식 오류면 본문 위 `AdminRolesNotice`(다시 시도). 설정 화면 쓰기 권한은 `hasAdminRole(roles, "admin")` — `roles` 없는 응답에서 던지던 줄. 서버 `AdminIdentityRecord.roles`는 이미 필수 필드다 |
+| 메뉴 그룹 이름(consumers §11) | `opsMenuGroups({ extensionsLabel: "지도 데이터" })` — 그룹 id `ops-extensions` 그대로 |
+| 백업 목록(consumers §13) | standalone 백업 목록 `DataTable` → 공용 `BackupHistoryTable`(`columns` 백업 ID·생성·상태·크기, `stateLabels`는 Map `statusLabel`·tone 옮김, `onRowClick`·`isRowActive` 상세, `getRowLabel`=백업 ID, 정수 B·KB·MB `formatSize`, `sortable`). 백업 ID는 줄이지 않는다. 빈 목록 두 번째 줄 안내는 한 줄 `emptyText`로 합쳤다 |
+| 요청 생성 버튼 | `RequestCreateAction`을 상단 바에서 본문으로 옮겼다 — 상단 바는 레이아웃 셸이 그려 `MapControlSession`(권한·동작 저장소) context에 닿지 않아 버튼이 늘 그려지지 않았다 |
+
+### mocked e2e 범위 회복
+
+2단계에서 옛 화면 spec 124건(`ops-pipeline.spec.ts` 75·`ops-datasets.spec.ts` 49)을 지워 mocked suite가 327→212건이 됐었다.
+같은 이름의 두 파일을 공용 화면 기준으로 다시 써서 **101건**(pipeline 63·datasets 38)을 되돌렸다(suite 315건). 공통 mock은
+`e2e/ops-common-mock.ts`. 공용 부품 내부 규칙(확인 대화 tier·사유 5자·멱등 키 수명·결과 5종 문구·초안 rebase)은 common UI 시험이
+정본이고, Map spec은 배선(경로·query·URL·선택·권한 필터)과 Map 고유 화면(상태 스트립·큐 sensor 게이트·전역 이벤트 필터)을 본다.
+
+다시 쓴 동작(옛 시험 → 새 시험 묶음; 새 실행 배지의 기준 행·순서 비교는 Map `countNewerWorkItems`라 새 시험 2건이 본다 —
+첫 쪽을 떠날 때의 맨 위 행 기준, 새 작업 0건이면 안내 없음): 상태 스트립·빈 버킷 0·큐 sensor 중지/unknown/missing/Dagster 불가 fail-closed·RUNNING에서만 생성,
+Dagster degrade 중 목록 유지, 필터 query·URL 복원·Back/Forward·잘못된 값 딥링크, dataset tuple 칩·scope prerequisite·자연키 폐기,
+cursor 다음 쪽·새 작업 수·필터 변경 시 cursor 폐기, 행 클릭 상세(구성원·연결·이벤트)·실패 원인·닫기 초점·history 복원·A→B 격리,
+취소 진행 중 차단·재시도 불가 표시, 지금 실행 변경 없음·응답 유실 같은 키·결과 미상 확인, 스케줄 선택 URL·딥링크·즉시 실행 사유·
+cron 변경/해제·502 같은 키·거부 뒤 새 키·접수 뒤 반영 대기·결과 미상 운영자 확정, 요청 생성 범위 전환·미리보기 무효화·재오픈
+초기화·우선순위 정수/범위·명세 장애 fail-closed·서버 막힘·활성 요청 재사용, 전역 이벤트 tuple 딥링크·scope 원자 제거·focus 유지·
+Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·이슈 필터·진행/최근 작업 링크·원천 degrade·빈 목록·조회 실패,
+상세 범위·cursor JSON·최근 작업/이벤트·이슈 링크·닫기·카탈로그 전용 행·옛 tuple 딥링크+정책 탭·잘못된 딥링크 3종 fail-closed,
+정책 저장 revision·정수 검증·revision 충돌 rebase·편집 불가·권한 없음, fixture 미리보기·권한 없음, 지금 갱신·응답 유실 같은 키·
+막힘·변경 없음·반영 대기·dry-run 계획·서버 비활성 사유 3종.
+
+사라진 기능이라 다시 쓰지 않은 시험(근거):
+
+| 옛 시험 | 근거 |
+|---|---|
+| 스케줄 409 active command ID claim 복구, 응답 유실 claim lease, schedule signature 재스캔, 409 active ID 없음, cron terminal audit 실패 복구 UI, cron PATCH 409 claim, terminal audit 실패 claim 잠금, claim 해제 응답 유실·503·422 (10) | Map 전용 schedule command claim 화면 모델이 없어졌다. 공용 동작 원장(`POST /v1/ops/actions` + 멱등 키, 결과 미상 → 결과 확인·운영자 확정 `/resolve`)이 대신하고 그 규칙은 common `ops-action-*` 시험이 본다. 서버 claim fencing은 API 시험 범위 |
+| 스케줄 명령 진행 중 다른 명령 함께 차단 | 화면 단 교차 잠금이 없다 — 동작마다 상태 key가 따로고, 같은 대상 동시 변경은 서버가 막는다(`TARGET_UNRESOLVED`·`IDEMPOTENCY_IN_PROGRESS`) |
+| 같은 render terminal double click 첫 결과 보존, 502 뒤 다른 cron 성공이 이전 오류 제거, terminal 감사 성공 뒤 사유 비움, 요청 dialog 이전 pending 응답 덮어쓰기·생성 pending 중 닫기/중복 POST (5) | 공용 `ActionButton`·`ConfirmAction` 내부 규칙(pending 잠금·동작별 상태·닫을 때 입력 초기화) — common 시험 |
+| 요청 dialog 열린 뒤 catalog 장애 재확인·사라진 membership·MOIS 초기 precheck 뒤 장애·MOIS precheck 조회 실패·MOIS TTL·MOIS scope 경고 (6) | 화면 precheck 조회(`/pipeline/prechecks/mois-source-sync`)를 부르지 않는다 — 서버가 제출 때 다시 판정해 `blocked`/`rejected` 이유 코드(`SOURCE_NOT_READY` 등)로 돌려준다(새 시험 "제출 시점의 막힘", "서버가 막은 요청 생성") |
+| UTC 날짜 딥링크 datetime-local 표시 (1) | 생성 시각 필터가 ISO 문자열 입력으로 바뀌었다. 잘못된·입력 중 날짜는 ISO 모양일 때만 조회에 싣고 history를 쌓지 않는다(새 시험) |
+| 타임라인 provider dataset ID 입력 직후 scope focus·blur (1) | 실행 타임라인의 dataset 자유 입력칸이 없어지고 딥링크 조건 칩이 됐다. 같은 입력이 남은 전역 이벤트 탭은 새 시험이 본다 |
+| 상세 원 행이 필터로 사라지면 닫기 초점을 첫 표시 행으로 (1) | 대응 코드(`pipeline-client.tsx` 첫 행 fallback)는 남아 있지만 공용 목록에서 "필터 변경 + 상세 유지" 경로를 결정적으로 만들기 어렵다 — 원래 행 초점 복귀는 새 시험이 본다(남은 공백) |
+| 비활성 동작 버튼 hover tooltip (1, 사유 접근성 설명은 다시 씀) | 공용 동작 버튼은 tooltip 대신 보이는 사유 + `aria-describedby`다 |
+| 12건 cursor DOM total-order (1) | 순서는 서버 cursor 순서를 공용 `VirtualTable`이 그대로 그린다. Map은 cursor 전달만 본다 |
+| 데이터셋 상태 요약 page-global 오염 문자열 (1) | Map projection 요약 코드가 없어졌다 — 요약은 공용 `DatasetFreshness`가 행에서 센다 |
+| 정책 작성 중 refetch draft 보존, exact scope 전환 중 draft 보존, CAS 409 뒤 reload가 stale 오류 지움 (3) | 공용 `PolicyEditor` 초안 규칙(rebase·reload) — common 시험. 충돌→rebase 한 경로는 새 시험이 본다 |
+| BIGINT max revision 소진, concurrent create loser source_kind 강제 (2) | 서버 판정(`REVISION_EXHAUSTED` 등 이유 코드) — API 시험 범위 |
+| 진입 전 active 작업 terminal 전이 polling, 상태 폴링 오류 명시 (2) | 화면 인라인 상태 추적·polling이 없어졌다 — 행 `active_work_item` 링크와 live 무효화로 본다 |
+| scope capability active external 첫 실행, grid에만 남은 external scope, scope history page limit, 삭제된 external scope, dataset-wide 기본 state 행, 잔존 scope 실행 안 함 (6) | scope별 실행 가능 판정이 서버 `allowed_actions`(dataset_key 단위)로 옮겨졌다 — 화면은 이유만 그린다(새 시험 "서버가 막은 갱신") |
+| (datasets) browser Back으로 drawer 닫기 초점 복귀, 비딥링크 Escape 닫기, 선택 행이 필터로 사라진 뒤 닫기 초점 (3) | datasets 상세는 drawer가 아니라 옆 패널이고 선택은 `router.replace`라 Back·Escape 닫기가 없다(pipeline은 `push`라 Back으로 닫히고 새 시험이 본다) |
+| 표준데이터 공개 파일(ADR-132) 행·상세 라벨 (1) | 라벨은 서버 `label`·`dimensions`가 준다 — Map 라벨 표가 없어졌다 |
+

@@ -5,16 +5,20 @@ repos:
     hooks:
       - id: kor-travel-map-journal-required
         name: journal fragment (docs/journal.d/*.md) required for staged src/tests changes
-        entry: python scripts/check_journal_update.py
+        # common tools/check_journal_update.py(형제 checkout ../kor-travel-common, 같은 ref) — repo-tooling.md §7.
+        entry: python ../kor-travel-common/tools/check_journal_update.py --staged
         language: python
         pass_filenames: false
         always_run: true
 
       - id: kor-travel-map-prod-redaction
         name: no prod endpoint details in committed docs (#508)
-        entry: python scripts/check_prod_redaction.py
+        # common tools/check_prod_redaction.py + 저장소 정책 .prod-redaction-patterns. staged index blob만
+        # 본다(CI redaction job과 같은 scope: docs) — repo-tooling.md §3.
+        entry: python ../kor-travel-common/tools/check_prod_redaction.py --root . --patterns .prod-redaction-patterns --scope docs --staged
         language: python
-        files: ^docs/.*\.(md|mdx|txt|rst)$
+        pass_filenames: false
+        files: ^docs/
 
       - id: kor-travel-map-ruff-format-check
         name: ruff format --check

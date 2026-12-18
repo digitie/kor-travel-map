@@ -211,7 +211,7 @@ test.describe("C7 datasets read + ops live auth (actual browser, live)", () => {
 
     await page.goto("/ops/pipeline");
     await expect(
-      page.getByRole("heading", { level: 1, name: "앱 확장 칸 - 파이프라인", exact: true }),
+      page.getByRole("heading", { level: 1, name: "지도 데이터 - 파이프라인", exact: true }),
     ).toBeVisible(READY);
     const pipelineRefresh = shellRefreshButton(page);
     await expect(pipelineRefresh).toBeEnabled(READY);

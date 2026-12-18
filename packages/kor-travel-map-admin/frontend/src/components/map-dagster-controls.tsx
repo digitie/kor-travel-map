@@ -1,9 +1,10 @@
 "use client";
 
 import {
-  RunDetail, ScheduleBoard, useOpsQuery, type OpsRunDetail, type OpsScheduleList,
+  RunDetail, ScheduleBoard, useOpsQuery, type OpsRunDetail, type OpsScheduleItem, type OpsScheduleList,
 } from "@kor-travel/ui/ops";
 import { useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 
 import { mapOps } from "@/api/map-ops";
 import { mapAllowedActions, type MapAccess } from "@/api/map-ops-actions";
@@ -11,6 +12,14 @@ import { MAP_OPS_ROUTES, mapFailureHref, mapRunHref } from "@/lib/admin-nav";
 import { SCHEDULE_TICK_WINDOW_LABEL, SENSOR_TICK_WINDOW_LABEL } from "@/lib/dagster-tick-window";
 
 import { useMapAccess, useMapControls } from "./map-ops-controls";
+
+// 공용 표의 열 memo 의존성이라 모듈 상수로 둔다(`useMapControls` 주석).
+const SCHEDULE_LINKS = {
+  run: mapRunHref,
+  // 센서도 스케줄 탭의 `?schedule=sensor:<이름>` 딥링크로 연다(그 대상 이력이 함께 보인다).
+  schedule: (item: OpsScheduleItem) =>
+    MAP_OPS_ROUTES.schedules + "&schedule=" + encodeURIComponent(item.kind === "schedule" ? item.name : `sensor:${item.name}`),
+};
 
 function useDagsterControls(access: MapAccess, refresh: () => void) {
   const cache = useQueryClient();
@@ -24,15 +33,17 @@ function useDagsterControls(access: MapAccess, refresh: () => void) {
 
 function Run({ runId, access }: { runId: string; access: MapAccess }) {
   const detail = useOpsQuery(["run", runId], async signal => {
-    const { data, meta } = await mapOps.read<OpsRunDetail>(signal, "/dagster/run-details/" + encodeURIComponent(runId));
+    const { data, meta } = await mapOps.read<OpsRunDetail>(signal, "/dagster/runs/" + encodeURIComponent(runId));
     if (data.run.run_id !== runId) throw new Error("실행 ID가 일치하지 않습니다.");
     return { data: { ...data, allowed_actions: mapAllowedActions(access, "run", data.allowed_actions) }, meta };
   });
   const controls = useDagsterControls(access, detail.refresh);
+  const failures = access.capabilities.has("failures");
+  const links = useMemo(() => ({ run: mapRunHref, signature: failures ? mapFailureHref : undefined }), [failures]);
   return (
     <RunDetail
       {...controls} data={detail.data?.data ?? null} meta={detail.data?.meta}
-      links={{ run: mapRunHref, signature: access.capabilities.has("failures") ? mapFailureHref : undefined }}
+      links={links}
       loading={detail.loading} error={detail.failed ? "실행 상세를 불러오지 못했습니다." : undefined}
       onRetry={detail.retry}
     />
@@ -45,7 +56,13 @@ export function MapRunControls({ runId }: { runId: string }) {
   return <Run key={runId} runId={runId} access={access} />;
 }
 
-function Board({ access }: { access: MapAccess }) {
+type BoardSelection = {
+  /** 강조할 행(`scheduleItemKey` = `<kind>:<name>`, deep link `?schedule=`). */
+  selectedKey?: string | null;
+  onSelect?: (item: OpsScheduleItem) => void;
+};
+
+function Board({ access, selectedKey, onSelect }: { access: MapAccess } & BoardSelection) {
   const board = useOpsQuery("schedules", async signal => {
     const { data, meta } = await mapOps.read<OpsScheduleList>(signal, "/dagster/schedules");
     // Map 명령의 대상은 종류와 이름뿐이다. 저장소만 다른 동명 대상에는 명령을 보내지 않는다.
@@ -70,20 +87,16 @@ function Board({ access }: { access: MapAccess }) {
       </p>
       <ScheduleBoard
         {...controls} items={board.data?.items ?? null} meta={board.data?.meta}
-        links={{
-          run: mapRunHref,
-          schedule: item => item.kind === "schedule"
-            ? MAP_OPS_ROUTES.schedules + "&schedule=" + encodeURIComponent(item.name)
-            : MAP_OPS_ROUTES.dagster,
-        }}
+        links={SCHEDULE_LINKS}
         loading={board.loading} error={board.failed ? "스케줄·센서를 불러오지 못했습니다." : undefined}
         onRetry={board.retry}
+        selectedKey={selectedKey} onSelect={onSelect}
       />
     </section>
   );
 }
 
-export function MapScheduleBoard() {
+export function MapScheduleBoard(selection: BoardSelection = {}) {
   const access = useMapAccess();
-  return access?.capabilities.has("dagster") ? <Board access={access} /> : null;
+  return access?.capabilities.has("dagster") ? <Board access={access} {...selection} /> : null;
 }

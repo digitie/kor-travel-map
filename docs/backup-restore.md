@@ -97,6 +97,53 @@ DB dump에는 민감한 운영 데이터가 들어갈 수 있다. artifact와 ma
 끝난다. retire된 HTTP URI는 `410 RESTORE_UNSUPPORTED`를 반환한다. 이 fail-closed
 동작을 우회하기 위해 DB나 Docker volume을 직접 변경해서는 안 된다.
 
+## 공용 엔진 v1 DB 백업 이력 — Manager 백업, Map은 읽기만 (2026-12-17)
+
+common의 DB 백업 엔진(`kortravelcommon.db_backup`·`db_restore_swap`, common
+`docs/architecture/backup-restore.md`)은 **DB 하나 = 백업 하나**로
+`<root>/<role>/<backup_id>/{db.dump, manifest.json, SHA256SUMS}`(manifest v1)를 만든다.
+공용 instance에서 백업·검증·보존 정리·복원 교체를 실행하는 것은 **Manager뿐**이다(설계 §2
+실행 주체 표). Map은 DB가 둘이라 역할도 둘이다.
+
+| 역할 | DB |
+|---|---|
+| `map_app` | application DB(`kor_travel_map`) |
+| `map_dagster` | Dagster metadata DB(`kor_travel_map_dagster`) |
+
+RustFS tar·증거 JSONL은 같은 artifact 디렉터리의 **부가 파일**로 둘 수 있고 `SHA256SUMS`가
+덮는다. 그 형식과 복원은 엔진 비목표다.
+
+Map이 채택한 것:
+
+- `GET /v1/admin/backups/history` — 두 역할의 v1 artifact 이력(엔진 `list_backups`,
+  manifest만 읽음). 깨진 artifact는 목록을 실패시키지 않고 `unreadable`로 보인다.
+- `GET /v1/admin/backups/history/{role}/{backup_id}[?verify=true]` — manifest·파일 목록,
+  요청 시 엔진 `quick` 검증(manifest·`SHA256SUMS` 전체·덤프 sha256). 신뢰 검사
+  (`TrustPolicy`)는 복원 실행자의 blocking 검사라 앱에서는 하지 않고 `trusted: null`이다.
+- admin `/admin/backups`의 "DB 백업 이력 (Manager)" — 공용 `BackupHistoryTable`
+  (`@kor-travel/ui/backup-restore`)과 상세·quick 검증.
+- 설정: `KOR_TRAVEL_MAP_API_DB_BACKUP_ROOT`(Manager 백업 root를 **읽기 전용** mount, 미설정이면
+  `configured=false`·빈 이력), `KOR_TRAVEL_MAP_API_DB_BACKUP_EXPECTED_INTERVAL_HOURS`(신선도
+  경고, Manager cron 주기와 맞춘다).
+
+Map이 채택하지 않은 것과 이유:
+
+- **복원 교체·되돌림·latch 해소·이전 DB 삭제·drill** — 공용 instance의 파괴적 동작은 Manager만
+  실행한다. Map API 역할은 superuser가 아니고(엔진 `INSUFFICIENT_PRIVILEGE`) 앱 이미지에는
+  `psql`·`pg_restore`가 없다. retire된 `/v1/admin/restore/*`는 그대로 `410 RESTORE_UNSUPPORTED`다.
+- **읽기 전용 복원 계획(`plan_restore_swap`)** — 엔진 계획은 `PgTools`로 대상 instance에
+  `psql`을 실행하고 `pg_restore --list`로 TOC를 재계산하며, 실행 역할의 superuser 여부·역할
+  목록·WAL·공간을 읽는다. Map API에서 계산하면 항상 `INSUFFICIENT_PRIVILEGE`가 섞인 다른 계획이
+  되므로 운영자가 본 계획과 Manager가 실행할 계획이 갈린다. Manager가 계획을 읽는 경로를 내기
+  전까지 Map은 계획 화면을 두지 않는다.
+- **백업 생성·보존 정리** — Manager cron 몫이다. Map 앱 컨테이너는 백업 root에 쓰지 않는다.
+- **`scripts/docker-backup.sh` 교체** — standalone 스택의 cold backup은 앱 DB·Dagster DB·RustFS
+  tar·증거 JSONL을 writer 정지·domain-command fence·marker와 함께 **한 artifact**로 묶는다.
+  엔진은 DB 하나 단위이고 writer 정지(`drain`)·부가 파일·command 원장 marker를 갖지 않으므로
+  이 스크립트를 대체하지 못한다. 그대로 둔다(위 §Artifact 의미).
+- **복원 뒤 `evidence_restore` epoch 증가** — Manager `smoke` hook 명령으로 둔다(설계 §9).
+  Map 쪽 명령은 아래 §복원본을 받았을 때의 `repair_restored_database`다.
+
 ## application `300` 전환과의 구분
 
 기존 production application DB의 `0236_tvn41s_compaction_drained → 300` in-place handoff는

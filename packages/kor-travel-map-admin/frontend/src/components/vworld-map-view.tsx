@@ -12,6 +12,12 @@ import {
   clusterFlyZoom,
 } from "@kor-travel/ui/map-markers";
 import {
+  DEFAULT_MAPLIBRE_WORKER_URL,
+  MapStatusOverlay,
+  mapStatusFallback,
+  useMapRetry,
+} from "@kor-travel/ui/map-engine";
+import {
   focusClusterCanvas,
   MapOverlapPicker,
   sumClusterCounts,
@@ -45,7 +51,7 @@ import {
   type ClusterPriceSummaryPoint,
 } from "@/lib/price-marker-label";
 import { scheduleKstMidnightTicks } from "@/lib/price-freshness";
-import { buildVWorldStyle, isVWorldApiKeyConfigured } from "@/lib/vworld-style";
+import { isVWorldApiKeyConfigured, keylessMapStyle } from "@/lib/vworld-style";
 import {
   ClusterLayer,
   type ClusterPoint,
@@ -68,14 +74,19 @@ import {
 //: item을 돌려줬고 source `_data`에도 들어 있었다). raster는 worker를 쓰지
 //: 않아 멀쩡했기 때문에 '지도는 나오는데 feature만 사라진다'로 보였다.
 //:
-//: 파일은 `scripts/copy-maplibre-worker.mjs`가 `predev`/`prebuild`에서
-//: `public/maplibre/`로 복사한다(상류 문서의 Turbopack 절). 이 호출은 지도를
+//: 파일은 공용 `@kor-travel/ui/copy-maplibre-worker.mjs`가 `predev`/`prebuild`에서
+//: `public/maplibre/`로 복사하고, 경로는 공용 `DEFAULT_MAPLIBRE_WORKER_URL`
+//: (`/maplibre/maplibre-gl-worker.mjs`)이다(상류 문서의 Turbopack 절). 이 호출은 지도를
 //: 만들기 전에 한 번만 돌면 되므로 모듈 스코프에 둔다. 지도 생성 자체는
 //: upstream VWorldMapView가 맡는다.
-maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+maplibregl.setWorkerUrl(DEFAULT_MAPLIBRE_WORKER_URL);
 
 // 같은 style 참조를 유지해 무관한 재렌더가 upstream setStyle/소스 재생성을 일으키지 않는다.
-const UNCONFIGURED_MAP_STYLE = buildVWorldStyle(undefined);
+const UNCONFIGURED_MAP_STYLE = keylessMapStyle();
+
+//: 엔진이 스타일(`style.load`)까지 기다리는 상한. 넘으면 공용 판이 `load-timeout`을 보인다. 스타일 뒤
+//: 타일이 멈추는 경우는 로딩 판의 지연 안내(`slowAfterMs`, 기본 20초)가 맡는다.
+const MAP_LOAD_TIMEOUT_MS = 15_000;
 
 const CLUSTER_SOURCE_ID = "kor-feature-clusters";
 const GEOMETRY_SOURCE_ID = "kor-feature-geometries";
@@ -136,17 +147,30 @@ export function VWorldMapView({
 }: VWorldMapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const configuredKey = isVWorldApiKeyConfigured(apiKey) ? apiKey.trim() : "";
+  // 지연 안내의 "다시 시도"는 지도만 다시 만든다(attempt가 엔진 key).
+  const { attempt, retry } = useMapRetry();
+  // 공용 판(`MapStatusOverlay`)은 position:absolute로 가장 가까운 위치 지정 조상을 덮는다 — 이 영역이 그 조상이다.
+  // 호출자가 이미 위치를 정했으면(지도 화면은 `absolute inset-0`) 그대로 두고, 아니면 relative를 준다.
+  // tabIndex=-1: 다시 시도 뒤 판이 사라질 때 초점이 이 영역으로 돌아온다.
+  const positioned =
+    style?.position !== undefined ||
+    /(^|\s)(absolute|relative|fixed|sticky)(\s|$)/.test(className ?? "");
   return (
     <div
       ref={containerRef}
+      role="region"
+      aria-label="지도"
+      tabIndex={-1}
       className={className}
       data-testid={testId}
       style={{
+        ...(positioned ? null : { position: "relative" as const }),
         ...style,
         touchAction: onLongPress ? "none" : style?.touchAction,
       }}
     >
       <SharedVWorldMapView
+        key={attempt}
         apiKey={configuredKey}
         mapStyle={configuredKey ? undefined : UNCONFIGURED_MAP_STYLE}
         center={center}
@@ -169,11 +193,11 @@ export function VWorldMapView({
         }}
         onMoveEnd={(event) => onMoveEnd?.(event.target)}
         onError={onError}
-        fallback={
-          <p role="status">
-            지도를 표시할 수 없습니다. 지도 키와 브라우저 설정을 확인하세요.
-          </p>
-        }
+        // 키 없는 배경(`mapStyle`)을 쓰므로 `missing-api-key`는 오지 않는다. 원본 오류·URL(키가 경로 조각에
+        // 있다)은 판에 그리지 않는다 — 기록이 필요해지면 `createMapStatusFallback({ onFailure })`로 code만 남긴다.
+        loadTimeoutMs={MAP_LOAD_TIMEOUT_MS}
+        loadingSkeleton={<MapStatusOverlay state="loading" onRetry={retry} />}
+        errorFallback={mapStatusFallback}
       >
         <MapLongPress onLongPress={onLongPress} />
         {children}

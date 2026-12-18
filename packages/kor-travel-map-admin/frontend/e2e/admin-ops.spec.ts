@@ -649,6 +649,20 @@ async function mockBackupOperations(page: Page) {
       return;
     }
 
+    if (request.method() === "GET" && apiPath === "/v1/admin/backups/history") {
+      // Manager DB 백업 이력 — root 미설정(기본). 이력 표는 그려지지 않는다.
+      await fulfillJson(route, {
+        data: {
+          configured: false,
+          roles: ["map_app", "map_dagster"],
+          expected_interval_hours: null,
+          items: [],
+        },
+        meta: { duration_ms: 1, request_id: "e2e-db-backup-history" },
+      });
+      return;
+    }
+
     throw new Error(`Unhandled backups route: ${request.method()} ${apiPath}`);
   });
 
@@ -1146,9 +1160,12 @@ test.describe("admin/ops pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "백업" }),
     ).toBeVisible();
+    // standalone 백업 목록은 공용 BackupHistoryTable(caption "백업 목록")이다 — 아래 Manager DB 이력 표의
+    // "생성 시각"과 섞이지 않게 표로 좁힌다.
+    const backupTable = page.getByRole("table", { name: "백업 목록" });
     for (const column of ["백업 ID", "생성", "상태", "크기"]) {
       await expect(
-        page.getByRole("columnheader", { name: column }),
+        backupTable.getByRole("columnheader", { name: column, exact: true }),
       ).toBeVisible();
     }
     // 목록 + manifest 상세(선택 없음 시 첫 행을 detail로 노출)

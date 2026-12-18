@@ -1,4 +1,5 @@
 import type { AdminBaselineRole } from "@kor-travel/ui/admin-identity";
+import { useAdminRoles } from "@kor-travel/ui/admin-roles-notice";
 import type { AuthEventRow, PublicApiKeyRow } from "@kor-travel/ui/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -74,6 +75,20 @@ export function useAdminIdentity() {
     staleTime: 5 * 60_000,
     retry: false,
   });
+}
+
+/**
+ * `/v1/admin/me`의 역할을 공용 parser로 읽는다(AC-17 fail-closed). 봉투(`data`)를 벗긴 본문만 넘긴다 —
+ * 응답 전체를 넘기면 모든 응답이 형식 오류가 된다. 성공(2xx) 응답만 해석한다: 로딩·요청 실패(5xx·연결 실패)는
+ * `pending`(역할 없음, 안내 없음)으로 두고 기존 처리(401은 로그인 이동)에 맡긴다. 권한 판단은 반드시
+ * `hasAdminRole(roles, …)`로 한다(본문 `roles` 배열을 직접 읽지 않는다).
+ */
+export function useMapAdminRoles() {
+  const identity = useAdminIdentity();
+  const roles = useAdminRoles(identity.isSuccess ? identity.data.data : undefined, {
+    pending: !identity.isSuccess,
+  });
+  return { identity, roles };
 }
 
 /** Map 감사 이벤트 → 공용 `AuthEventRow`. `succeeded`만 성공이고 `failed`·`denied`는 실패다. */

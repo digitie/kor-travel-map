@@ -94,6 +94,8 @@ describe("admin nav 라벨 = 페이지 제목 (SSR·hydration 제목 일치)", (
       expect(shellTitles.length).toBeGreaterThan(0);
       expect(new Set(shellTitles)).toEqual(new Set([label]));
     },
+    // 페이지 module을 처음 import하는 경우(파이프라인·로그)는 병렬 실행 부하에서 5초를 넘길 수 있다.
+    20_000,
   );
 
   it("검사 대상은 nav 27개 전부다", () => {

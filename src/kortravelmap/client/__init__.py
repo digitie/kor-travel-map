@@ -92,6 +92,7 @@ from kortravelmap.infra.advisory_lock import (
     connection_advisory_lock,
     discard_connection_on_failure,
     try_advisory_lock,
+    xact_advisory_lock,
 )
 from kortravelmap.infra.batch_dag import (
     BatchDagCancellationWon,
@@ -1007,13 +1008,14 @@ class AsyncKorTravelMapClient:
 
         feature update runner가 executor transaction에 결합한 client
         (``_transaction_bound``)는 이미 그 executor connection 하나에 묶여 있으므로
-        종전처럼 그 session에서 lock만 잡는다.
+        그 transaction에 **transaction-level** lock(``pg_advisory_xact_lock``)을 건다.
+        lock은 executor phase transaction이 끝날 때(commit·rollback) 풀린다. session lock을
+        쓰면 본문 실패 때 공용 helper가 executor connection을 버려(executor의 request·scope
+        lock과 실패 기록 쓰기가 함께 사라진다) 안 된다.
         """
         if self._transaction_bound:
-            async with (
-                self._session_factory() as session,
-                advisory_lock(session, key),
-            ):
+            async with self._session_factory() as session:
+                await xact_advisory_lock(session, key)
                 yield
             return
 
@@ -2472,7 +2474,7 @@ class AsyncKorTravelMapClient:
     ) -> MoisBulkJobResult:
         """MOIS Step A bulk 적재를 advisory lock + import_jobs 추적으로 실행.
 
-        단일 워커 직렬화(``try_advisory_lock``)로 다른 워커가 적재 중이면
+        단일 워커 직렬화(``try_xact_advisory_lock``)로 다른 워커가 적재 중이면
         ``acquired=False``로 skip한다. 획득 시 ``import_jobs`` 작업을 running으로
         시작 → ``batch_size`` streaming 변환·upsert·snapshot prune → done/failed
         종료. 한 transaction — 실패 시 데이터와 작업 기록이 함께 rollback된다
@@ -3577,9 +3579,10 @@ class AsyncKorTravelMapClient:
                                         error_message=message,
                                     )
             finally:
-                # advisory_lock의 unlock SELECT도 autobegin하므로 connection을
-                # 반환하기 전에 명시적으로 commit한다.
-                if session.in_transaction():
+                # 남은 session transaction은 반환 전에 닫는다. lock 본문이 실패하면 공용
+                # helper가 connection을 버렸으므로(server가 lock을 푼다) commit하지 않는다 —
+                # 버린 connection에서의 commit 실패가 원래 예외를 가리지 않게.
+                if session.in_transaction() and not connection.invalidated:
                     await session.commit()
         if result is None:
             raise RuntimeError("batch DAG phase orchestration produced no result")

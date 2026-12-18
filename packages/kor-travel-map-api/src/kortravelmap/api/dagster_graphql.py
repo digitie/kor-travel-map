@@ -54,6 +54,7 @@ __all__ = [
     "repository_connection",
     "repository_guard_error",
     "run_repository_origin",
+    "schedule_note",
     "tick_window_variables",
 ]
 
@@ -452,6 +453,11 @@ def _schedule_note(schedule_name: str, default_cron: str | None) -> str | None:
         "upstream 일일 한도 대비 소비량은 schedule마다 다릅니다 — "
         "실측 한도는 docs/etl/upstream-quota.md에 있습니다."
     )
+
+
+def schedule_note(schedule_name: str, default_cron: str | None) -> str | None:
+    """공용 스케줄 행 ``note``(parity G5)에 싣는 같은 한 줄."""
+    return _schedule_note(schedule_name, default_cron)
 
 
 def default_cron_for_schedule(schedule_name: str, current_cron: str | None) -> str | None:

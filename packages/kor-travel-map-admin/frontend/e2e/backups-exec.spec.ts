@@ -66,6 +66,17 @@ function makeBackupOperation(
   };
 }
 
+/** Manager DB 백업 이력 — root 미설정(기본). 이력 표는 그려지지 않는다. */
+const UNCONFIGURED_DB_BACKUP_HISTORY = {
+  data: {
+    configured: false,
+    roles: ["map_app", "map_dagster"],
+    expected_interval_hours: null,
+    items: [],
+  },
+  meta: { duration_ms: 1, request_id: "e2e-db-backup-history" },
+};
+
 test.describe("admin/backups backup-only execution", () => {
   test("명시 opt-in만 execute:true로 전송하고 restore/swap control은 노출하지 않는다", async ({
     page,
@@ -81,6 +92,10 @@ test.describe("admin/backups backup-only execution", () => {
       if (request.method() === "POST" && apiPath === "/v1/admin/backups") {
         backupBody = request.postDataJSON() as BackupRunRequest;
         await fulfillJson(route, makeBackupOperation());
+        return;
+      }
+      if (request.method() === "GET" && apiPath === "/v1/admin/backups/history") {
+        await fulfillJson(route, UNCONFIGURED_DB_BACKUP_HISTORY);
         return;
       }
       throw new Error(`Unhandled backups route: ${request.method()} ${apiPath}`);
@@ -107,7 +122,7 @@ test.describe("admin/backups backup-only execution", () => {
     await expect(page.getByLabel("restore command 실행")).toHaveCount(0);
     await expect(page.getByLabel("swap command 실행")).toHaveCount(0);
     await expect(
-      page.getByText("restore와 hot swap은 300 recovery 형식이 정의될 때까지 지원하지 않습니다."),
+      page.getByText("restore와 hot swap은 Map에서 실행하지 않습니다(복원 교체는 Manager 몫)."),
     ).toBeVisible();
   });
 
@@ -125,6 +140,10 @@ test.describe("admin/backups backup-only execution", () => {
       if (request.method() === "POST" && apiPath === "/v1/admin/backups") {
         backupBody = request.postDataJSON() as BackupRunRequest;
         await fulfillJson(route, makeBackupOperation({ message: "backup command planned", status: "planned" }));
+        return;
+      }
+      if (request.method() === "GET" && apiPath === "/v1/admin/backups/history") {
+        await fulfillJson(route, UNCONFIGURED_DB_BACKUP_HISTORY);
         return;
       }
       throw new Error(`Unhandled backups route: ${request.method()} ${apiPath}`);
@@ -149,6 +168,10 @@ test.describe("admin/backups backup-only execution", () => {
       const apiPath = bffApiPath(request.url());
       if (request.method() === "GET" && apiPath === "/v1/admin/backups") {
         await fulfillJson(route, makeBackupList({ command_enabled: false, items: [] }));
+        return;
+      }
+      if (request.method() === "GET" && apiPath === "/v1/admin/backups/history") {
+        await fulfillJson(route, UNCONFIGURED_DB_BACKUP_HISTORY);
         return;
       }
       throw new Error(`Unhandled backups route: ${request.method()} ${apiPath}`);

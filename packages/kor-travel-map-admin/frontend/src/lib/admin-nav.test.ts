@@ -29,8 +29,8 @@ describe("admin nav 정본", () => {
     ["/features/abc-123", "Feature 관리"],
     ["/admin/features/new", "Feature 관리"],
     ["/admin/features/dedup-reviews", "Feature 관리"],
-    ["/ops/pipeline", "앱 확장 칸"],
-    ["/admin/ops/geo-releases", "앱 확장 칸"],
+    ["/ops/pipeline", "지도 데이터"],
+    ["/admin/ops/geo-releases", "지도 데이터"],
     ["/ops/logs", "모니터링"],
     ["/admin/settings", "시스템"],
   ])("%s의 영역은 %s", (pathname, area) => {
@@ -67,7 +67,7 @@ describe("admin nav 정본", () => {
       { href: "/ops/datasets", label: "데이터셋 신선도" },
       { href: "/ops/resources", label: "자원·실시간 지표" },
     ]);
-    expect(ADMIN_NAV_GROUPS.find(g => g.group === "앱 확장 칸")?.items).toEqual([
+    expect(ADMIN_NAV_GROUPS.find(g => g.group === "지도 데이터")?.items).toEqual([
       { href: "/ops/pipeline", label: "파이프라인" },
       { href: "/admin/offline-uploads", label: "오프라인 업로드" },
       { href: "/admin/poi-cache-targets", label: "POI 캐시 대상" },
@@ -104,7 +104,7 @@ it("rail 메뉴는 공용 buildAdminMenu 순서·이름을 따르고 nav 정본�
     ["features", "Feature 관리"],
     ["ops-pipeline", "수집 파이프라인"],
     ["ops-monitoring", "모니터링"],
-    ["ops-extensions", "앱 확장 칸"],
+    ["ops-extensions", "지도 데이터"],
     ["system", "시스템"],
   ]);
   const flat = (groups: readonly { items: readonly { label?: string; href?: string }[] }[]) =>

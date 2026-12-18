@@ -10,13 +10,14 @@ run 완주를 본다"는 주장만 남는다 — 이 저장소가 반복한 실�
 그 기록은 acceptance §T-VN-DAGSTER-STORAGE에 있다. 여기서 잡는 것은 **그 술어가
 조용히 사라지는 것**이다.
 
-탐침 job만은 이름이 아니라 **성질**을 잰다(아래 "탐침 job의 성질") — 게이트의 기본 탐침을
+탐침 job만은 이름이 아니라 **성질**을 잰다(아래 "탐침 job의 성질") — 게이트의 고정 탐침을
 배포되는 Definitions에서 풀어, 일을 할 수 없는 job인지 resource·config·import·실행으로 본다.
 """
 
 from __future__ import annotations
 
 import ast
+import importlib.util
 import inspect
 import time
 from pathlib import Path
@@ -36,7 +37,20 @@ pytestmark = [
 ]
 
 _ROOT = Path(__file__).resolve().parents[2]
+#: Map의 고정 실행 인자를 담은 얇은 진입점.
 _GATE = _ROOT / "scripts" / "dagster_run_completion_gate.py"
+
+
+def _gate_impl() -> Path:
+    """판정 본체 — 2026-12-17부터 ``kortravelcommon.dagster_run_completion``이 소유한다.
+
+    import하지 않고 소스 위치만 찾는다(판정 이름은 소스의 리터럴에서 읽는다).
+    """
+
+    spec = importlib.util.find_spec("kortravelcommon.dagster_run_completion")
+    assert spec is not None, "kortravelcommon.dagster_run_completion이 없다"
+    assert spec.origin, "kortravelcommon.dagster_run_completion의 소스 위치가 없다"
+    return Path(spec.origin)
 
 #: 게이트가 반드시 재야 하는 축. 각각이 2026-09-11 사고의 한 겹이거나, 형제
 #: 저장소가 18시간 멈춘 기제의 한 겹이다.
@@ -79,7 +93,7 @@ def _judged_check_names() -> set[str]:
     쪽에서 그 루프를 펴서 첫 인자를 리터럴로 만들었고, 여기서는 그 자리만 본다.
     """
 
-    tree = ast.parse(_GATE.read_text(encoding="utf-8"))
+    tree = ast.parse(_gate_impl().read_text(encoding="utf-8"))
     names: set[str] = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef):
@@ -111,6 +125,7 @@ def _calls_require(node: ast.AST) -> bool:
 def test_the_gate_source_parses() -> None:
     """유도의 전제. 파싱되지 않으면 아래 단언이 무엇도 재지 못한다."""
     assert _GATE.is_file(), f"{_GATE}가 없다"
+    assert _gate_impl().is_file()
     judged = _judged_check_names()
     assert len(judged) >= len(_REQUIRED_CHECKS), (
         f"`require(...)` 호출을 {len(judged)}개만 찾았다 — 유도가 낡았다. 찾은 것="
@@ -136,7 +151,7 @@ def test_the_gate_reads_the_live_config_not_the_repo_copy() -> None:
     파일이었다. 이 게이트는 그 실수를 구조적으로 못 하게 한다 — 컨테이너 안의
     `$DAGSTER_HOME/dagster.yaml`을 읽는다.
     """
-    source = _GATE.read_text(encoding="utf-8")
+    source = _gate_impl().read_text(encoding="utf-8")
     assert "DAGSTER_HOME" in source
     assert 'posixpath.join(dagster_home, "dagster.yaml")' in source, (
         "게이트가 live config 경로를 `$DAGSTER_HOME`에서 유도하지 않는다 — "
@@ -152,7 +167,7 @@ def test_the_gate_reads_the_live_config_not_the_repo_copy() -> None:
 # (2026-10-02 적대 리뷰). 종전 검사는 그 job **이름**이 기본값인지만 봤다 — 이름이 맞는
 # 동안 job이 무엇을 하든 초록이었다.
 #
-# 여기서는 이름을 적지 않는다. 게이트가 실제로 쓰는 기본값(``--probe-job``의 default)에서
+# 여기서는 이름을 적지 않는다. 게이트가 실제로 쓰는 값(Map 고정 인자 ``--probe-job``)에서
 # 출발해 배포되는 ``defs``의 job을 풀고, 그 job이 **일을 할 수 없다**는 성질을 잰다.
 #
 # - 요구 resource ⊆ ``{"io_manager"}`` — Dagster는 run이 요구하는 resource만 초기화한다.
@@ -165,7 +180,7 @@ def test_the_gate_reads_the_live_config_not_the_repo_copy() -> None:
 # - pool·retry policy가 없다 — pool은 탐침을 적재 뒤에 줄 세우고 retry는 실패를 가린다.
 #
 # **red 재현**(2026-10-02, WSL dagster 1.13.16에서 이 함수들을 직접 호출해 확인). 게이트의
-# ``_DEFAULT_PROBE_JOB``을 ``"cache_target_snapshot_gc"``로 되돌리면 resource 검사
+# 고정 탐침(당시 ``_DEFAULT_PROBE_JOB``)을 ``"cache_target_snapshot_gc"``로 되돌리면 resource 검사
 # (``kor_travel_map_client``), import 검사(``kortravelmap.infra.*``·상대 import), pool/retry
 # 검사(``MAINTENANCE_RETRY_POLICY``), in-process 검사(전제 실패) 넷이 빨개진다. config 검사와
 # operation key 검사는 초록으로 남는다 — 그 job의 config는 전부 기본값이 있고 operation key
@@ -187,48 +202,67 @@ _PROBE_ALLOWED_IMPORT_ROOTS = frozenset({"__future__", "typing", "collections", 
 _PROBE_MAX_SECONDS = 30.0
 
 
-def _gate_default_probe_job() -> str:
-    """게이트가 **실제로** launch하는 기본 탐침 — ``--probe-job``의 ``default``를 푼다.
+def _gate_fixed_args() -> list[str]:
+    """Map 진입점이 공용 게이트에 넘기는 **고정 실행 인자**(``GATE_ARGS``)를 소스에서 푼다.
 
-    상수 이름이 아니라 argparse가 쓰는 값을 따른다. default가 상수를 가리키면 모듈
-    최상위 대입에서 그 값을 읽는다.
+    원소가 상수 이름이면 모듈 최상위 대입에서 그 값을 읽는다. 공용 게이트에는 기본 탐침이 없다
+    (``--probe-job``이 필수) — 그래서 argparse 기본값이 아니라 Map이 실제로 넘기는 값을 따른다.
     """
 
     tree = ast.parse(_GATE.read_text(encoding="utf-8"))
     constants: dict[str, str] = {}
+    fixed: ast.expr | None = None
     for node in tree.body:
-        if (
-            isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-        ):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    constants[target.id] = node.value.value
-    defaults: list[str | None] = []
-    for node in ast.walk(tree):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "add_argument"
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and node.args[0].value == "--probe-job"
-        ):
+        if not isinstance(node, ast.Assign):
             continue
-        for keyword in node.keywords:
-            if keyword.arg != "default":
+        for target in node.targets:
+            if not isinstance(target, ast.Name):
                 continue
-            value = keyword.value
-            if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                defaults.append(value.value)
-            elif isinstance(value, ast.Name):
-                defaults.append(constants.get(value.id))
-            else:
-                defaults.append(None)
-    assert len(defaults) == 1, f"`--probe-job` 정의를 하나로 찾지 못했다: {defaults}"
-    assert defaults[0], "`--probe-job` 기본값을 문자열로 풀지 못했다 — 유도가 낡았다."
-    return defaults[0]
+            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                constants[target.id] = node.value.value
+            if target.id == "GATE_ARGS":
+                fixed = node.value
+    assert isinstance(fixed, ast.Tuple | ast.List), "`GATE_ARGS`를 튜플로 찾지 못했다"
+    values: list[str] = []
+    for element in fixed.elts:
+        if isinstance(element, ast.Constant) and isinstance(element.value, str):
+            values.append(element.value)
+        elif isinstance(element, ast.Name) and element.id in constants:
+            values.append(constants[element.id])
+        else:
+            raise AssertionError(f"`GATE_ARGS` 원소를 문자열로 풀지 못했다: {ast.unparse(element)}")
+    return values
+
+
+def _fixed_arg(flag: str) -> str:
+    args = _gate_fixed_args()
+    positions = [index for index, value in enumerate(args) if value == flag]
+    assert len(positions) == 1, f"`{flag}`를 고정 인자에서 하나로 찾지 못했다: {args}"
+    assert positions[0] + 1 < len(args), f"`{flag}` 뒤에 값이 없다"
+    return args[positions[0] + 1]
+
+
+def _gate_default_probe_job() -> str:
+    """게이트가 **실제로** launch하는 탐침 — 고정 인자의 ``--probe-job`` 값."""
+
+    return _fixed_arg("--probe-job")
+
+
+def test_the_entrypoint_hands_the_fixed_args_to_the_common_gate() -> None:
+    """진입점이 고정 인자를 실제로 공용 게이트 앞에 붙인다 — 상수만 있고 안 넘기면 무의미하다."""
+
+    spec = importlib.util.spec_from_file_location("_map_run_completion_gate", _GATE)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    fixed = _gate_fixed_args()
+    argv = module.gate_argv(["--json"], {})
+    assert argv == [*fixed, "--json"]
+    assert _fixed_arg("--location") == "kortravelmap.dagster.definitions"
+    assert _fixed_arg("--gate-tag").startswith("kor_travel_map.")
+    with_env = module.gate_argv([], {"DAGSTER_DAEMON_HEARTBEAT_TOLERANCE": "300"})
+    assert with_env == [*fixed, "--heartbeat-tolerance-seconds", "300"]
 
 
 @pytest.fixture(scope="module")
@@ -238,7 +272,7 @@ def probe_job() -> Any:
     name = _gate_default_probe_job()
     names = {job.name for job in defs.resolve_all_job_defs()}
     assert name in names, (
-        f"게이트의 기본 탐침 `{name}`이 배포되는 Definitions에 없다 — 게이트가 exit 3"
+        f"게이트의 고정 탐침 `{name}`이 배포되는 Definitions에 없다 — 게이트가 exit 3"
         "(탐침 job 부재)로 끝난다."
     )
     return defs.resolve_job_def(name)

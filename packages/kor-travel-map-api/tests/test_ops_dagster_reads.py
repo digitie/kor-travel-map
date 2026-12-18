@@ -21,7 +21,7 @@ from kortravelmap.api.settings import ApiSettings
 
 pytestmark = pytest.mark.unit
 RUN = "12345678-1234-1234-1234-123456789012"
-DETAIL = f"/v1/ops/dagster/run-details/{RUN}"
+DETAIL = f"/v1/ops/dagster/runs/{RUN}"
 BOARD = "/v1/ops/dagster/schedules"
 SCOPE = {"repositoryName": "repo", "repositoryLocationName": "map"}
 
@@ -135,6 +135,13 @@ def client(data: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Iterator[Te
         return httpx.Response(200, json={"data": data})
 
     app.state.ops_dagster_client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    overrides: dict[str, str] = {}
+
+    async def load_overrides() -> dict[str, str]:
+        return overrides
+
+    app.state.ops_schedule_overrides = overrides
+    app.state.ops_schedule_overrides_loader = load_overrides
     with TestClient(app) as test:
         yield test
         assert test.portal
@@ -182,8 +189,17 @@ def test_schedule_and_sensor_actions(client: TestClient, data: dict[str, Any]) -
         "schedule.start": "ALREADY_RUNNING",
         "schedule.stop": None,
         "schedule.reset": None,
+        "schedule.set_cron": None,
+        "schedule.clear_cron": "NO_CRON_OVERRIDE",
         "job.launch": None,
     }
+    [set_cron] = [a for a in daily.allowed_actions if a.action == "schedule.set_cron"]
+    assert set_cron.params is not None
+    assert set_cron.params[0].kind == "cron"
+    assert set_cron.params[0].default == "0 1 * * *"
+    assert (daily.default_cron, daily.override_cron, daily.override_effective) == (
+        "0 1 * * *", None, None,
+    )
     assert (geo.kind, geo.code_location, geo.repository, geo.job_key) == (
         "sensor",
         "map",
@@ -242,12 +258,40 @@ def test_foreign_or_malformed(client: TestClient, data: dict[str, Any]) -> None:
     assert client.get(DETAIL).status_code == 404
     run["runId"] = RUN
     run["tags"] = None
-    assert client.get(DETAIL).status_code == 502
+    assert client.get(DETAIL).status_code == 503
     repo = data["repositoryOrError"]
     repo["sensors"][0]["sensorState"]["repositoryLocationName"] = "other"
-    assert client.get(BOARD).status_code == 502
+    assert client.get(BOARD).status_code == 503
     repo["location"]["name"] = "private-value"
     error = client.get(BOARD)
-    assert error.status_code == 502
+    assert error.status_code == 503
     assert "private-value" not in error.text
-    assert client.get("/v1/ops/dagster/run-details/bad%20id").status_code == 422
+    assert client.get("/v1/ops/dagster/runs/bad%20id").status_code == 422
+    assert client.get("/v1/ops/dagster/run-details/" + RUN).status_code == 404
+
+
+def test_schedule_cron_override_projection(client: TestClient) -> None:
+    """parity G5 — 저장된 override·실제 반영 여부·해제 가능, 저장소 불통이면 판정 불가."""
+    assert isinstance(client.app, FastAPI)
+    client.app.state.ops_schedule_overrides["daily"] = "*/30 * * * *"
+    reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
+    daily = reply.data.items[0]
+    assert (daily.override_cron, daily.override_effective) == ("*/30 * * * *", False)
+    actions = {a.action: a for a in daily.allowed_actions}
+    assert actions["schedule.clear_cron"].disabled_reason is None
+    assert actions["schedule.set_cron"].params is not None
+    assert actions["schedule.set_cron"].params[0].default == "*/30 * * * *"
+    assert reply.meta.sources is not None
+    assert {s.name: s.status for s in reply.meta.sources}["map_db"] == "ok"
+
+    async def broken() -> dict[str, str]:
+        raise RuntimeError("db down")
+
+    client.app.state.ops_schedule_overrides_loader = broken
+    reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
+    daily = reply.data.items[0]
+    assert daily.override_effective is None
+    actions = {a.action: a.disabled_reason for a in daily.allowed_actions}
+    assert actions["schedule.set_cron"] == "OVERRIDE_STORE_UNAVAILABLE"
+    assert reply.meta.sources is not None
+    assert {s.name: s.status for s in reply.meta.sources}["map_db"] == "unavailable"

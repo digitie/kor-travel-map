@@ -105,7 +105,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     ["/", "개요 - 운영 홈"],
     ["/admin/manual-provider-dedup", "Feature 관리 - 수동/provider 중복 판정"],
     ["/admin/curations/candidates", "Feature 관리 - 큐레이션 후보 검토"],
-    ["/ops/cache-target-streams", "앱 확장 칸 - 캐시 전파 스트림"],
+    ["/ops/cache-target-streams", "지도 데이터 - 캐시 전파 스트림"],
   ] as const) {
     test(`SSR 상단 바 제목 = hydration 뒤 제목: ${route}`, async ({ page }) => {
       // 파서가 넣은 SSR h1부터 hydration 뒤 h1까지 상단 바 제목이 거친 모든 값을 기록한다.
@@ -231,7 +231,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await drawer.getByRole("link", { name: "정합성 점검", exact: true }).click();
     await expect(page).toHaveURL(/\/ops\/consistency$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "앱 확장 칸 - 정합성 점검",
+      "지도 데이터 - 정합성 점검",
     );
     await expectAdminDrawerClosed(page.getByRole("dialog"), "absent");
   });
@@ -266,7 +266,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
       }
       await expect(page).toHaveURL(/\/ops\/consistency$/);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-        "앱 확장 칸 - 정합성 점검",
+        "지도 데이터 - 정합성 점검",
       );
       // drawer 닫힘 애니메이션과 그 뒤 포커스 복귀가 모두 끝난 다음에 본다.
       await expectAdminDrawerClosed(page.getByRole("dialog"), "absent");

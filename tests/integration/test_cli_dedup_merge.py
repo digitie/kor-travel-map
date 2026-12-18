@@ -195,7 +195,7 @@ async def test_cli_dedup_merge_skips_when_locked(
     )
     key = dedup_merge_lock_key(review_id)
     async with (
-        AsyncSession(migrated_engine) as holder,
+        migrated_engine.connect() as holder,
         advisory_lock(holder, key),
     ):
         rc = await args.func(args)  # type: ignore[attr-defined]

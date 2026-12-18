@@ -2,7 +2,7 @@
 import { opsNavLabel } from "@kor-travel/ui/ops";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (list + inspector rail) · design-system: design.md · designed-as-app
 
-import { PlayIcon, RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 
@@ -23,18 +23,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatCount } from "@/lib/format";
 import { statusLabel, toneFor } from "@/lib/status-label";
 
-import { ExecutionDetailPanel } from "./execution-detail-panel";
-import { ExecutionTimeline, type TimelineFilters } from "./execution-timeline";
-import { PipelineEventsPanel } from "./events-panel";
-import { MapScheduleBoard } from "@/components/map-dagster-controls";
+import type { WorkItemFilters } from "@/api/map-ops-parity";
 import { CommonDagsterPanel } from "@/components/common-dagster-panel";
+
+import { PipelineEventsPanel } from "./events-panel";
 import { parseExecutionParam } from "./pipeline-shared";
+import { SchedulesTab } from "./schedules-tab";
 import {
   type UrlUpdates,
   useOwnedSearchParams,
 } from "./use-owned-search-params";
-import { RequestCreateDialog } from "./request-dialog";
-import { SchedulePanel } from "./schedule-panel";
+import { RequestCreateAction, WorkItemsPanel } from "./work-items-panel";
 
 const QUEUE_SENSOR_NAME = "feature_update_request_queue_sensor";
 
@@ -50,6 +49,17 @@ interface InitialFilters {
   parentJobId?: string;
 }
 
+type TimelineFilters = Pick<
+  WorkItemFilters,
+  | "kind"
+  | "status"
+  | "created_from"
+  | "created_to"
+  | "sync_scope"
+  | "operation_key"
+  | "provider_dataset_id"
+>;
+
 function normalizeTimelineFilters(initial: InitialFilters): TimelineFilters {
   return {
     kind:
@@ -64,11 +74,11 @@ function normalizeTimelineFilters(initial: InitialFilters): TimelineFilters {
       initial.status === "cancelled"
         ? initial.status
         : undefined,
-    providerDatasetId: initial.providerDatasetId,
-    syncScope: initial.syncScope,
-    operationKey: initial.operationKey,
-    createdFrom: initial.createdFrom,
-    createdTo: initial.createdTo,
+    provider_dataset_id: initial.providerDatasetId,
+    sync_scope: initial.syncScope,
+    operation_key: initial.operationKey,
+    created_from: initial.createdFrom,
+    created_to: initial.createdTo,
   };
 }
 
@@ -489,6 +499,14 @@ export function PipelineClient() {
   });
   const timelineLoadBatchId = searchParams.get("load_batch_id") ?? undefined;
   const timelineParentJobId = searchParams.get("parent_job_id") ?? undefined;
+  const workItemFilters = useMemo<WorkItemFilters>(
+    () => ({
+      ...timelineFilters,
+      load_batch_id: timelineLoadBatchId,
+      parent_job_id: timelineParentJobId,
+    }),
+    [timelineFilters, timelineLoadBatchId, timelineParentJobId],
+  );
 
   useEffect(() => {
     if (selected || !focusAfterCloseRef.current) {
@@ -497,15 +515,15 @@ export function PipelineClient() {
     focusAfterCloseRef.current = false;
     const focusExecutionId = focusReturnExecutionIdRef.current;
     const frame = requestAnimationFrame(() => {
+      const rows = [
+        ...document.querySelectorAll<HTMLElement>("[data-work-item-key]"),
+      ];
       const originalRow = focusExecutionId
-        ? document.querySelector<HTMLElement>(
-            `[data-testid="pipeline-execution-row-${focusExecutionId}"]`,
-          )
+        ? (rows.find((row) =>
+            row.dataset.workItemKey?.endsWith(`:${focusExecutionId}`),
+          ) ?? null)
         : null;
-      const fallback =
-        document.querySelector<HTMLElement>(
-          '[data-testid^="pipeline-execution-row-"]',
-        ) ?? document.querySelector<HTMLElement>('[aria-label="실행 종류"]');
+      const fallback = rows[0] ?? null;
       (originalRow ?? fallback)?.focus();
     });
     return () => cancelAnimationFrame(frame);
@@ -532,20 +550,6 @@ export function PipelineClient() {
             <RefreshCwIcon data-icon="inline-start" />
             <ShellActionLabel>새로고침</ShellActionLabel>
           </Button>
-          {queueOperational ? (
-            <RequestCreateDialog onCreated={selectExecution} />
-          ) : (
-            <Button
-              aria-label="갱신 요청 생성 (큐 sensor 확인 필요)"
-              disabled
-              disabledReason="큐 sensor가 RUNNING으로 확인될 때까지 새 갱신 요청을 만들지 않습니다."
-              focusableWhenDisabled
-              type="button"
-            >
-              <PlayIcon data-icon="inline-start" />
-              <ShellActionLabel>갱신 요청 생성</ShellActionLabel>
-            </Button>
-          )}
         </div>
       }
       description="실행 타임라인·전역 이벤트·스케줄·갱신 요청을 한 화면에서 관측하고 조작합니다."
@@ -553,6 +557,14 @@ export function PipelineClient() {
       section={tab === "schedules" ? "수집 파이프라인" : undefined}
     >
       <div className="space-y-6">
+        {/* 요청 생성은 본문에 둔다 — 상단 바 동작은 레이아웃 셸에서 렌더되어 이 페이지의 운영 세션
+            context(`MapControlSession`의 권한·동작 저장소)에 닿지 않는다(`AdminShell` 주석). */}
+        <div className="flex flex-wrap items-start justify-end gap-2" data-testid="pipeline-request-create">
+          <RequestCreateAction
+            queueOperational={queueOperational}
+            onCreated={(kind, id) => selectExecution(kind as ExecutionKind, id)}
+          />
+        </div>
         <OverviewStrip overview={overview} />
 
         <Tabs
@@ -567,39 +579,18 @@ export function PipelineClient() {
             <TabsTrigger value="schedules">스케줄</TabsTrigger>
           </TabsList>
           <TabsContent className="mt-4" value="executions">
-            <div
-              className={
-                selected
-                  ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_var(--rail)]"
-                  : "space-y-6"
-              }
-            >
-              <div className="min-w-0 space-y-6">
-                <ExecutionTimeline
-                  initialFilters={timelineFilters}
-                  initialLoadBatchId={timelineLoadBatchId}
-                  initialParentJobId={timelineParentJobId}
-                  selectedExecutionId={selected?.id ?? null}
-                  onSelectExecution={selectExecution}
-                  onUrlChange={updateUrl}
-                />
-                <CommonDagsterPanel />
-              </div>
-              {selected ? (
-                <div className="min-w-0">
-                  <ExecutionDetailPanel
-                    key={`${selected.kind}:${selected.id}`}
-                    executionId={selected.id}
-                    kind={selected.kind}
-                    queueOperational={queueOperational}
-                    onClose={() => {
-                      focusAfterCloseRef.current = true;
-                      updateUrl({ execution: null });
-                    }}
-                    onSelectExecution={selectExecution}
-                  />
-                </div>
-              ) : null}
+            <div className="space-y-6">
+              <WorkItemsPanel
+                filters={workItemFilters}
+                selected={selected}
+                onSelect={(kind, id) => selectExecution(kind as ExecutionKind, id)}
+                onClose={() => {
+                  focusAfterCloseRef.current = true;
+                  updateUrl({ execution: null });
+                }}
+                onUrlChange={updateUrl}
+              />
+              <CommonDagsterPanel />
             </div>
           </TabsContent>
           <TabsContent className="mt-4" value="events">
@@ -612,15 +603,12 @@ export function PipelineClient() {
             />
           </TabsContent>
           <TabsContent className="mt-4" value="schedules">
-            <div className="space-y-6">
-              <MapScheduleBoard />
-              <SchedulePanel
-                highlightSchedule={urlSchedule ?? undefined}
-                onHighlightSchedule={(scheduleName) => {
-                  updateUrl({ schedule: scheduleName, tab: "schedules" });
-                }}
-              />
-            </div>
+            <SchedulesTab
+              scheduleParam={urlSchedule}
+              onSelect={(value) => {
+                updateUrl({ schedule: value, tab: "schedules" });
+              }}
+            />
           </TabsContent>
         </Tabs>
       </div>

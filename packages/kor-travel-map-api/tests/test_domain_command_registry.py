@@ -49,7 +49,8 @@ def test_every_openapi_write_operation_has_exact_static_policy() -> None:
     # 2026-11-18 81 → 83: T-READ-04 transport 묶음 근처 읽기 POST 둘(쓰기 아님 — `_query`).
     # 2026-12-12 83 → 85: 공용 운영 동작 POST /v1/ops/actions·recover(common ActionStore).
     # PinVi 장소 조사 요청과 관리자 변경 4종.
-    assert len(writes) == 90
+    # 2026-12-18 90 → 91: POST /v1/ops/actions/{action_id}/resolve(parity 운영자 확정).
+    assert len(writes) == 91
 
 
 def test_registered_domain_and_specialized_ledgers_have_stable_operation_names() -> None:

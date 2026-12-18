@@ -1,20 +1,20 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   sanitizeLocalPath,
-  checkLoginRateLimit,
-  clearLoginFailures,
   createSessionCookieValue,
   hashAdminPasswordForEnv,
-  recordLoginFailure,
+  loginRateLimitBucket,
   requestHasSameOrigin,
   verifyAdminLogin,
   verifySessionCookieValue,
 } from "./auth";
 
-type AuthRequest = Parameters<typeof checkLoginRateLimit>[0];
+type AuthRequest = Parameters<typeof requestHasSameOrigin>[0];
 
 const TRUST_PROXY_HEADERS_ENV = "KOR_TRAVEL_MAP_UI_TRUST_PROXY_HEADERS";
+// 공용 isStrongSessionSecret는 한 글자 반복·예시 값을 약한 비밀로 거절한다.
+const TEST_SESSION_SECRET = "map-admin-auth-test-session-secret-0001";
 
 function requestWithHeaders(headers: Record<string, string>): AuthRequest {
   const normalized = new Map(
@@ -30,53 +30,39 @@ function requestWithHeaders(headers: Record<string, string>): AuthRequest {
 }
 
 describe("admin auth helpers", () => {
-  afterEach(() => {
-    clearLoginFailures(requestWithHeaders({ "x-forwarded-for": "198.51.100.10" }));
-    clearLoginFailures(requestWithHeaders({ "x-forwarded-for": "spoof, 10.0.0.9" }));
-    delete process.env[TRUST_PROXY_HEADERS_ENV];
-    clearLoginFailures(requestWithHeaders({}));
-  });
-
   it("X-Forwarded-For는 기본값에서 로그인 rate-limit 우회에 쓰이지 않는다", () => {
-    const now = 1_800_000_000_000;
-    for (let index = 0; index < 5; index += 1) {
-      recordLoginFailure(
-        requestWithHeaders({ "x-forwarded-for": `198.51.100.${index}` }),
-        now + index,
-      );
-    }
-
-    const result = checkLoginRateLimit(
-      requestWithHeaders({ "x-forwarded-for": "203.0.113.55" }),
-      now + 5,
+    const buckets = new Set(
+      [0, 1, 2, 3, 4, 55].map((index) =>
+        loginRateLimitBucket(
+          requestWithHeaders({ "x-forwarded-for": `198.51.100.${index}` }),
+          {},
+        ),
+      ),
     );
 
-    expect(result.allowed).toBe(false);
+    // 신뢰 프록시가 없으면 모든 시도가 한 버킷(local)에 쌓여 XFF를 바꿔도 제한을 피하지 못한다.
+    expect([...buckets]).toEqual(["local"]);
   });
 
   it("신뢰 proxy header opt-in 시 X-Forwarded-For 오른쪽 엔트리로 rate-limit을 묶는다", () => {
-    process.env[TRUST_PROXY_HEADERS_ENV] = "true";
-    const now = 1_800_000_000_000;
-    for (let index = 0; index < 5; index += 1) {
-      recordLoginFailure(
-        requestWithHeaders({ "x-forwarded-for": `spoof-${index}, 10.0.0.9` }),
-        now + index,
-      );
-    }
-
-    const result = checkLoginRateLimit(
-      requestWithHeaders({ "x-forwarded-for": "another-spoof, 10.0.0.9" }),
-      now + 5,
+    const env = { [TRUST_PROXY_HEADERS_ENV]: "true" };
+    const buckets = new Set(
+      ["spoof-0", "spoof-1", "another-spoof"].map((spoof) =>
+        loginRateLimitBucket(
+          requestWithHeaders({ "x-forwarded-for": `${spoof}, 10.0.0.9` }),
+          env,
+        ),
+      ),
     );
 
-    expect(result.allowed).toBe(false);
+    expect([...buckets]).toEqual(["ip:10.0.0.9"]);
   });
 
   it("username이 달라도 비밀번호 검증 결과를 합쳐 invalid로 처리한다", async () => {
     const env = {
       KOR_TRAVEL_MAP_UI_ADMIN_USERNAME: "admin",
       KOR_TRAVEL_MAP_UI_ADMIN_PASSWORD_HASH: await hashAdminPasswordForEnv("not-a-secret"),
-      KOR_TRAVEL_MAP_UI_SESSION_SECRET: "x".repeat(32),
+      KOR_TRAVEL_MAP_UI_SESSION_SECRET: TEST_SESSION_SECRET,
     };
 
     await expect(
@@ -111,8 +97,8 @@ describe("requestHasSameOrigin (CSRF origin check)", () => {
     const all: Record<string, string | null> = { origin };
     return {
       headers: { get: (n: string) => all[n.toLowerCase()] ?? null },
-      nextUrl: { host: "internal:12705", protocol: "http:" },
-    } as AuthRequest;
+      url: "http://internal:12705/api/auth/login",
+    };
   }
   const env = {
     KOR_TRAVEL_MAP_UI_PUBLIC_ORIGINS:
@@ -148,10 +134,75 @@ it.each([100_000, 2_000_001])("Map 발급 해시 %i회 검증과 잘못된 반�
   const hash = await hashAdminPasswordForEnv(input.password, new Uint8Array(16).fill(255), iterations);
   const verify = (value: string) => verifyAdminLogin(input, {
     KOR_TRAVEL_MAP_UI_ADMIN_PASSWORD_HASH: value,
-    KOR_TRAVEL_MAP_UI_SESSION_SECRET: "x".repeat(32),
+    KOR_TRAVEL_MAP_UI_SESSION_SECRET: TEST_SESSION_SECRET,
   });
   await expect(verify(hash)).resolves.toBe("ok");
   for (const invalid of ["99999", "4294967296"]) {
     await expect(verify(hash.replace(String(iterations), invalid))).resolves.toBe("invalid");
   }
+});
+
+describe("공용 admin-session 이관 호환", () => {
+  async function hmac(payload: string, secret: string): Promise<string> {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const signature = new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)),
+    );
+    return Buffer.from(signature).toString("base64url");
+  }
+
+  it("이관 전 Map 구현이 발급한 형식의 쿠키를 그대로 검증한다(재로그인 불필요)", async () => {
+    const env = {
+      KOR_TRAVEL_MAP_UI_ADMIN_USERNAME: "admin",
+      KOR_TRAVEL_MAP_UI_SESSION_SECRET: TEST_SESSION_SECRET,
+    };
+    const userAgent = "legacy-browser/1.0";
+    const source = requestWithHeaders({ "user-agent": userAgent });
+    const iat = 1_800_000_000;
+    // 이관 전 auth.ts의 createSessionCookieValue와 같은 필드 순서·서명이다.
+    const payload = {
+      aud: "kor-travel-map-admin",
+      exp: iat + 8 * 60 * 60,
+      fp: await hmac(`fingerprint:${userAgent}`, TEST_SESSION_SECRET),
+      iat,
+      sid: Buffer.from(new Uint8Array(32).fill(7)).toString("base64url"),
+      sub: "admin",
+      v: 1,
+    };
+    const payloadPart = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    const cookie = `${payloadPart}.${await hmac(payloadPart, TEST_SESSION_SECRET)}`;
+
+    await expect(
+      verifySessionCookieValue(cookie, env, (iat + 60) * 1000, source),
+    ).resolves.toBe(true);
+    // 다른 계정·다른 UA로는 통과하지 않는다(expectedSubject·fp 결박 유지).
+    await expect(
+      verifySessionCookieValue(
+        cookie,
+        { ...env, KOR_TRAVEL_MAP_UI_ADMIN_USERNAME: "other" },
+        (iat + 60) * 1000,
+        source,
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      verifySessionCookieValue(
+        cookie,
+        env,
+        (iat + 60) * 1000,
+        requestWithHeaders({ "user-agent": "other-browser" }),
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("Sec-Fetch-Site: cross-site는 Origin이 없어도 거절한다", () => {
+    expect(
+      requestHasSameOrigin(requestWithHeaders({ "sec-fetch-site": "cross-site" }), {}),
+    ).toBe(false);
+  });
 });

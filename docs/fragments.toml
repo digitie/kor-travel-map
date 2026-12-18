@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+# kor-travel-map: docs/fragments.toml 로 복사한다. 기존 scripts/assemble_fragments.py·
+# check_fragment_policy.py(docs/tasks-rule.md §9) 동작을 옮긴 것이다.
+version = 1
+
+[[target]]
+name = "journal"
+directory = "docs/journal.d"
+document = "docs/journal.md"
+first_line = '^## \S'
+insert = "after-h1"
+max_bytes = 225280  # docs/tasks-rule.md §8 상한 220 KiB
+direct_edit = "headings"
+archive_prefix = "docs/archive/journal-"
+
+[[target]]
+name = "changelog"
+directory = "changelog.d"
+document = "CHANGELOG.md"
+first_line = '^## \S'
+insert = "after-h1"
+direct_edit = "headings"
+
+[[companion]]
+path = "docs/resume.md"
+rule = "free"

@@ -13,135 +13,60 @@ step 프로세스는 살아 있었지만 ``/proc/<pid>/io``의 ``rchar``가 1분
 ``recv``/``send``를 세지 않는다 — 처음 판(#1357)은 파일 I/O만 봐서, 2026-10-23 MCST run이 geo를
 수만 번 부르는 동안 15분마다 오탐했다(그 run은 2시간 40분에 성공).
 
-경고는 멈춤 한 번에 한 번(진척이 다시 보이면 재무장), 블록 하나에 최대 ``_MAX_WARNINGS``번이다 —
+경고는 멈춤 한 번에 한 번(진척이 다시 보이면 재무장), 블록 하나에 최대 3번이다 —
 조용한 단계(대용량 파일 파싱 등)의 오탐이 뒤의 진짜 멈춤을 가리지 않고, event log를 덤프로 채우지도
 않는다. run을 실패시키거나 취소하지 않는다(진단만). ``/proc/self/io``가 없으면 activity 표시만 본다.
+
+감시 자체는 ``kortravelcommon.stall_watchdog``가 소유한다(2026-12-17 공용화 — 원식이 이 모듈과
+:mod:`kortravelmap.core.activity`였다). 이 모듈은 경고 머리말(``적재 step``)을 고정하고, import 시점
+(step 프로세스마다 code location을 import하는 자리)에 모든 SQLAlchemy Engine 문장을 진척으로
+표시하도록 건다(``track_sqlalchemy_statements``). 표시기는 core와 같은 공용 기본 ``activity``다.
 """
 
 from __future__ import annotations
 
-import asyncio
-import io
-import logging
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from typing import Any, Final
 
-from kortravelmap.core import activity
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from kortravelcommon.stall_watchdog import (
+    DEFAULT_STALL_AFTER_SECONDS,
+    process_io_bytes,
+    track_sqlalchemy_statements,
+)
+from kortravelcommon.stall_watchdog import stall_watchdog as _common_stall_watchdog
 
 __all__ = ["DEFAULT_STALL_AFTER_SECONDS", "process_io_bytes", "stall_watchdog"]
 
-#: 이 시간 동안 진척 신호가 그대로면 멈춤으로 본다. geo 호출 하나의 read 상한(수십 초)보다
-#: 충분히 길어야 느린 응답을 멈춤으로 오인하지 않는다.
-DEFAULT_STALL_AFTER_SECONDS: Final[float] = 900.0
-
-_STACK_LIMIT: Final[int] = 40
-_LOGGER = logging.getLogger(__name__)
-_MAX_TASKS: Final[int] = 50
+_LABEL: Final[str] = "적재 step"
 _MAX_WARNINGS: Final[int] = 3
 
-
-_SELF_READ_BYTES = 0
-"""``process_io_bytes``가 ``/proc/self/io``를 읽느라 늘린 ``rchar`` 누계."""
-
-
-def process_io_bytes() -> int | None:
-    """이 프로세스의 파일 I/O 바이트(``rchar+wchar``, 소켓 송수신 제외). 없으면 None.
-
-    ``/proc/self/io``를 읽는 것 자체가 ``rchar``를 읽은 바이트만큼 늘린다(적대 리뷰 실측 — 호출마다
-    +106). 그대로 두면 감시가 매 poll마다 "움직였다"고 보고 영원히 울리지 않는다. 내용이 만들어지는
-    시점의 ``rchar``에는 **이전** 읽기까지만 들어 있으므로 이전 읽기의 누계를 뺀다.
-    """
-    global _SELF_READ_BYTES
-    try:
-        with open("/proc/self/io", "rb") as handle:
-            raw = handle.read()
-    except OSError:
-        return None
-    already = _SELF_READ_BYTES
-    _SELF_READ_BYTES += len(raw)
-    fields = dict(line.split(b":", 1) for line in raw.splitlines() if b":" in line)
-    try:
-        return int(fields[b"rchar"]) + int(fields[b"wchar"]) - already
-    except (KeyError, ValueError):
-        return None
-
-
-def _mark_db_statement(*_args: Any, **_kwargs: Any) -> None:
-    activity.mark()
-
-
 # DB 문장도 진척이다(asyncpg 소켓 I/O는 ``rchar``에 안 잡힌다). 모든 Engine(async engine의 sync 쪽
-# 포함)에 한 번 건다.
-if not event.contains(Engine, "before_cursor_execute", _mark_db_statement):
-    event.listen(Engine, "before_cursor_execute", _mark_db_statement)
+# 포함)에 한 번 건다 — 여러 번 불러도 한 번만 걸린다.
+track_sqlalchemy_statements()
 
 
-def _progress(io_bytes: Callable[[], int | None]) -> tuple[int | None, int]:
-    return io_bytes(), activity.snapshot()
-
-
-def _task_dump(current: asyncio.Task[Any] | None) -> str:
-    tasks = [task for task in asyncio.all_tasks() if task is not current]
-    out = io.StringIO()
-    out.write(f"task {len(tasks)}개")
-    if len(tasks) > _MAX_TASKS:
-        out.write(f"(앞 {_MAX_TASKS}개만)")
-    out.write("\n")
-    for task in tasks[:_MAX_TASKS]:
-        task.print_stack(limit=_STACK_LIMIT, file=out)
-    return out.getvalue()
-
-
-@asynccontextmanager
-async def stall_watchdog(
+def stall_watchdog(
     log: Any,
     *,
     stall_after_seconds: float = DEFAULT_STALL_AFTER_SECONDS,
     poll_seconds: float = 30.0,
     io_bytes: Callable[[], int | None] = process_io_bytes,
     clock: Callable[[], float] = time.monotonic,
-) -> AsyncIterator[None]:
-    """블록이 도는 동안 I/O 정지를 감시한다.
+) -> AbstractAsyncContextManager[None]:
+    """블록이 도는 동안 진척 정지를 감시한다(``async with``).
 
-    ``log``는 ``warning(msg, *args)``를 가진 logger(보통 ``context.log``). None이면 모듈 logger.
+    ``log``는 ``warning(msg, *args)``를 가진 logger(보통 ``context.log``).
+    None이면 공용 모듈 logger.
     """
-    logger: Any = _LOGGER if log is None else log
 
-    async def _watch() -> None:
-        last = _progress(io_bytes)
-        moved_at = clock()
-        reported = False
-        warnings = 0
-        while warnings < _MAX_WARNINGS:
-            await asyncio.sleep(poll_seconds)
-            now = _progress(io_bytes)
-            if now != last:
-                last, moved_at, reported = now, clock(), False
-                continue
-            idle = clock() - moved_at
-            if not reported and idle >= stall_after_seconds:
-                reported = True
-                warnings += 1
-                try:
-                    logger.warning(
-                        "적재 step이 %.0f초 동안 진척 신호(파일 I/O·geo·DB·상류 요청) 없이 "
-                        "멈춰 있다(%d/%d) — asyncio task 스택:\n%s",
-                        idle,
-                        warnings,
-                        _MAX_WARNINGS,
-                        _task_dump(asyncio.current_task()),
-                    )
-                except Exception:  # noqa: BLE001 — 진단이 적재 결과를 바꾸면 안 된다
-                    _LOGGER.exception("stall watchdog 로그 실패")
-
-    watcher = asyncio.create_task(_watch(), name="kortravelmap-stall-watchdog")
-    try:
-        yield
-    finally:
-        watcher.cancel()
-        with suppress(asyncio.CancelledError):
-            await watcher
+    return _common_stall_watchdog(
+        log,
+        stall_after_seconds=stall_after_seconds,
+        poll_seconds=poll_seconds,
+        max_warnings=_MAX_WARNINGS,
+        io_bytes=io_bytes,
+        clock=clock,
+        label=_LABEL,
+    )

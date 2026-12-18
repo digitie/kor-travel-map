@@ -236,17 +236,22 @@ _OPS_OBSERVABILITY_PATHS = frozenset(
         "/v1/ops/calls/{call_id}",
         "/v1/ops/consistency/issues",
         "/v1/ops/consistency/reports",
-        "/v1/ops/dagster/run-details/{run_id}",
+        "/v1/ops/dagster/runs/{run_id}",
         "/v1/ops/dagster/schedules",
         "/v1/ops/dedup-reviews",
         "/v1/ops/failures",
         "/v1/ops/failures/{signature}",
+        "/v1/ops/freshness/datasets",
+        "/v1/ops/freshness/datasets/{dataset_key}",
         "/v1/ops/health-deep",
         "/v1/ops/logs",
         "/v1/ops/metrics",
         "/v1/ops/resources",
         "/v1/ops/system-logs",
         "/v1/ops/timeline/{request_id}",
+        "/v1/ops/work-items",
+        "/v1/ops/work-items/{kind}/{item_id}",
+        "/v1/ops/work-items/{kind}/{item_id}/events",
     }
 )
 _OPS_CANCEL_PATH = "/v1/ops/pipeline/executions/import_job/{execution_id}/cancel"

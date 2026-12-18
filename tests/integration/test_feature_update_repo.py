@@ -481,7 +481,6 @@ async def test_enqueue_now_raises_when_scope_lock_is_held(
     migrated_engine: AsyncEngine,
     migrated_session: AsyncSession,
 ) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     # scope에 실린 feature id도 정본 축이다 — 재키 뒤 resolver가
     # ``unnest(CAST(:feature_ids AS uuid[]))``로 받으므로 uuid가 아니면 제출이 거절된다.
@@ -510,7 +509,7 @@ async def test_enqueue_now_raises_when_scope_lock_is_held(
     )
 
     async with (
-        AsyncSession(migrated_engine, expire_on_commit=False) as holder,
+        migrated_engine.connect() as holder,
         holder.begin(),
         advisory_lock(holder, lock_key),
     ):

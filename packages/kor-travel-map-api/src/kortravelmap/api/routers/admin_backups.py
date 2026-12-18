@@ -1,9 +1,15 @@
 """``/admin/backups`` 운영 라우터 (T-209e-c).
 
-The router exposes audit-preserving cold backup artifacts and opt-in backup
-commands. `300` recovery has no supported restore or hot-swap format yet;
-retired URI handlers therefore fail closed and are intentionally absent from
-the public OpenAPI contract.
+The router exposes audit-preserving standalone cold backup artifacts and
+opt-in backup commands, plus a read-only history of the shared-engine DB
+backups (``kortravelcommon.db_backup`` manifest v1) that Manager writes for the
+``map_app``·``map_dagster`` roles.
+
+Map does not restore. On the shared instance the destructive restore swap
+(staging → rename → rollback) belongs to Manager only (common
+``docs/architecture/backup-restore.md`` §2·§9); the retired restore URIs
+therefore stay fail-closed (410) and are absent from the public OpenAPI
+contract.
 """
 
 from __future__ import annotations
@@ -29,10 +35,15 @@ from kortravelmap.core.managed_file_states import MANAGED_FILE_LOCATION_BACKUP_R
 from kortravelmap.infra import file_registry
 from kortravelmap.infra.advisory_lock import advisory_lock_key
 from kortravelmap.infra.backup import (
+    MAP_DB_BACKUP_ROLES,
     BackupArtifact,
     BackupArtifactError,
+    DbBackupNotFoundError,
+    DbBackupRootError,
     backup_artifact,
+    db_backup_detail,
     list_backup_artifacts,
+    list_db_backups,
     validate_backup_id,
 )
 from kortravelmap.infra.domain_command_execution_repo import (
@@ -74,6 +85,8 @@ __all__ = [
     "BackupDetailResponse",
     "BackupDeleteResponse",
     "BackupOperationResponse",
+    "DbBackupHistoryResponse",
+    "DbBackupDetailResponse",
 ]
 
 router = APIRouter(prefix="/admin/backups", tags=["admin-backups"])
@@ -250,6 +263,107 @@ class BackupOperationResponse(BaseModel):
     meta: Meta
 
 
+class DbBackupRecord(BaseModel):
+    """공용 엔진 v1 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.
+
+    ``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를
+    내므로 nullable 필드도 required로 둔다(TS 형식 일치).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: str
+    backup_id: str
+    state: Literal["available", "unreadable"]
+    reason: str | None
+    pinned: bool
+    created_at: str | None
+    database: str | None
+    size_bytes: int | None
+    sha256: str | None
+    schema_revision: str | None
+    server_version: str | None
+    source_instance: str | None
+    retention: Literal["default", "scheduled", "pinned"] | None
+    labels: dict[str, str]
+
+
+class DbBackupHistoryData(BaseModel):
+    """``GET /admin/backups/history`` data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    configured: bool = Field(
+        description="DB 백업 root(``KOR_TRAVEL_MAP_API_DB_BACKUP_ROOT``)가 설정됐는지."
+    )
+    roles: list[str]
+    expected_interval_hours: float | None = None
+    items: list[DbBackupRecord]
+
+
+class DbBackupHistoryResponse(BaseModel):
+    """``GET /admin/backups/history`` response."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    data: DbBackupHistoryData
+    meta: Meta
+
+
+class DbBackupFinding(BaseModel):
+    """엔진 검증 finding(가린 한 줄 메시지)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    blocking: bool
+    message: str
+
+
+class DbBackupVerify(BaseModel):
+    """엔진 ``quick`` 검증 결과(manifest·``SHA256SUMS`` 전체·덤프 sha256)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ok: bool
+    level: Literal["quick"]
+    trusted: bool | None = Field(
+        default=None,
+        description="신뢰 검사는 복원 실행자(Manager)의 검사라 앱에서는 항상 null.",
+    )
+    findings: list[DbBackupFinding]
+
+
+class DbBackupFile(BaseModel):
+    """artifact 안 파일. ``engine=false``는 RustFS·증거 JSONL 같은 앱 부가 파일."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    size_bytes: int
+    engine: bool
+
+
+class DbBackupDetailData(BaseModel):
+    """``GET /admin/backups/history/{role}/{backup_id}`` data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record: DbBackupRecord
+    manifest: dict[str, Any] | None = None
+    files: list[DbBackupFile]
+    verify: DbBackupVerify | None = None
+
+
+class DbBackupDetailResponse(BaseModel):
+    """``GET /admin/backups/history/{role}/{backup_id}`` response."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    data: DbBackupDetailData
+    meta: Meta
+
+
 def _settings(request: Request) -> ApiSettings:
     settings = getattr(request.app.state, "settings", None)
     return settings if isinstance(settings, ApiSettings) else ApiSettings()
@@ -287,16 +401,49 @@ def _backup_error(exc: BackupArtifactError) -> HTTPException:
 
 
 def _restore_unsupported() -> HTTPException:
-    """old lineage restore/swap command surface는 format 설계 전까지 완전히 닫는다."""
+    """Map API는 복원하지 않는다 — restore/swap command surface는 완전히 닫는다.
+
+    공용 instance의 파괴적 복원 교체는 Manager만 실행한다(common
+    ``backup-restore.md`` §2 실행 주체 표). Map은 이력(``/admin/backups/history``)만 본다.
+    """
 
     return HTTPException(
         status_code=status.HTTP_410_GONE,
         detail={
             "code": "RESTORE_UNSUPPORTED",
             "message": (
-                "300 baseline recovery format이 아직 정의·검증되지 않아 restore와 "
-                "hot swap은 지원하지 않습니다."
+                "Map API는 restore와 hot swap을 실행하지 않습니다. DB 복원 교체는 "
+                "Manager(ktdctl)가 공용 엔진으로 실행합니다."
             ),
+            "details": {},
+        },
+    )
+
+
+def _db_backup_invalid(exc: BackupArtifactError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail={
+            "code": "INVALID_DB_BACKUP_REF",
+            "message": str(exc),
+            "details": {"roles": list(MAP_DB_BACKUP_ROLES)},
+        },
+    )
+
+
+def _db_backup_not_found(message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail={"code": "DB_BACKUP_NOT_FOUND", "message": message, "details": {}},
+    )
+
+
+def _db_backup_root_unreadable(exc: DbBackupRootError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail={
+            "code": "DB_BACKUP_ROOT_UNREADABLE",
+            "message": str(exc),
             "details": {},
         },
     )
@@ -1000,6 +1147,83 @@ async def list_backups(request: Request) -> BackupListResponse:
     )
 
 
+@router.get("/history", response_model=DbBackupHistoryResponse)
+async def list_db_backup_history(request: Request) -> DbBackupHistoryResponse:
+    """Manager가 공용 엔진으로 만든 Map DB 백업 이력(읽기 전용, 최신순).
+
+    ``/{backup_id}``보다 먼저 선언해야 ``history``가 standalone backup id로 잡히지 않는다.
+    """
+    started_at = perf_counter()
+    settings = _settings(request)
+    root = settings.db_backup_root
+    items: list[DbBackupRecord] = []
+    if root is not None:
+        try:
+            records = await asyncio.to_thread(list_db_backups, root)
+        except DbBackupRootError as exc:
+            raise _db_backup_root_unreadable(exc) from exc
+        items = [DbBackupRecord.model_validate(record.to_json()) for record in records]
+    return DbBackupHistoryResponse(
+        data=DbBackupHistoryData(
+            configured=root is not None,
+            roles=list(MAP_DB_BACKUP_ROLES),
+            expected_interval_hours=settings.db_backup_expected_interval_hours,
+            items=items,
+        ),
+        meta=make_meta(started_at=started_at),
+    )
+
+
+@router.get(
+    "/history/{role}/{backup_id}",
+    response_model=DbBackupDetailResponse,
+)
+async def get_db_backup_history_item(
+    request: Request,
+    role: str,
+    backup_id: str,
+    verify: bool = False,
+) -> DbBackupDetailResponse:
+    """DB 백업 한 개의 manifest·파일 목록. ``verify=true``면 엔진 ``quick`` 검증을 붙인다.
+
+    quick 검증은 덤프 전체 sha256을 다시 계산하므로 큰 덤프에서는 수 초 이상 걸린다.
+    복원 계획·실행은 Manager 몫이라 여기서 만들지 않는다.
+    """
+    started_at = perf_counter()
+    settings = _settings(request)
+    root = settings.db_backup_root
+    if root is None:
+        raise _db_backup_not_found(
+            "DB 백업 root가 설정되지 않았습니다(KOR_TRAVEL_MAP_API_DB_BACKUP_ROOT)."
+        )
+    try:
+        detail = await asyncio.to_thread(
+            db_backup_detail, root, role, backup_id, verify=verify
+        )
+    except DbBackupNotFoundError as exc:
+        raise _db_backup_not_found(str(exc)) from exc
+    except DbBackupRootError as exc:
+        raise _db_backup_root_unreadable(exc) from exc
+    except BackupArtifactError as exc:
+        raise _db_backup_invalid(exc) from exc
+    return DbBackupDetailResponse(
+        data=DbBackupDetailData(
+            record=DbBackupRecord.model_validate(detail.record),
+            manifest=detail.manifest,
+            files=[
+                DbBackupFile(name=f.name, size_bytes=f.size_bytes, engine=f.engine)
+                for f in detail.files
+            ],
+            verify=(
+                DbBackupVerify.model_validate(detail.verify)
+                if detail.verify is not None
+                else None
+            ),
+        ),
+        meta=make_meta(started_at=started_at),
+    )
+
+
 @router.get("/{backup_id}", response_model=BackupDetailResponse)
 async def get_backup(request: Request, backup_id: str) -> BackupDetailResponse:
     """Return one backup artifact."""
@@ -1342,7 +1566,7 @@ async def create_backup(
     summary="사용 중단된 restore endpoint",
     responses={
         status.HTTP_410_GONE: {
-            "description": "300 baseline recovery format이 정의되기 전까지 restore는 지원하지 않음"
+            "description": "Map API는 restore를 실행하지 않음(복원 교체는 Manager 몫)"
         }
     },
 )
@@ -1364,7 +1588,7 @@ async def restore_backup(
     summary="사용 중단된 restore hot-swap endpoint",
     responses={
         status.HTTP_410_GONE: {
-            "description": "300 baseline recovery format이 정의되기 전까지 hot swap은 지원하지 않음"
+            "description": "Map API는 hot swap을 실행하지 않음(복원 교체는 Manager 몫)"
         }
     },
 )

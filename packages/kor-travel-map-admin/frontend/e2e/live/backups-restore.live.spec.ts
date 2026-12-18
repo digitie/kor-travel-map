@@ -52,7 +52,7 @@ test.describe("/admin/backups live backup-only operations", () => {
     await expect(page.getByLabel("restore command 실행")).toHaveCount(0);
     await expect(page.getByLabel("swap command 실행")).toHaveCount(0);
     await expect(
-      page.getByText("restore와 hot swap은 300 recovery 형식이 정의될 때까지 지원하지 않습니다."),
+      page.getByText("restore와 hot swap은 Map에서 실행하지 않습니다(복원 교체는 Manager 몫)."),
     ).toBeVisible(T);
     await expect(page.getByText(/plan only|execute enabled/).first()).toBeVisible(T);
   });
