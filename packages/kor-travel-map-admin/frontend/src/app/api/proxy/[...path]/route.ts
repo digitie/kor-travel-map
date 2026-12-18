@@ -92,27 +92,44 @@ const proxy = createBffHandler({
   },
 });
 
-async function handle(
-  request: NextRequest,
-  context: { params: Promise<{ path: string[] }> },
-) {
-  const { path } = await context.params;
+/**
+ * 공용 handler도 같은 검증을 하지만, Map 오류 본문(problem+json·request_id)과 다시 인코딩할 수 없는
+ * segment(URIError)의 400 정규화를 위해 먼저 확인한다. credential 조립·fetch 전에 닫힌다.
+ */
+function checkTarget(path: string[], request: NextRequest): string | Response {
   try {
-    // 공용 handler도 같은 검증을 하지만, Map 오류 본문(problem+json·request_id)과 다시 인코딩할 수 없는
-    // segment(URIError)의 400 정규화를 위해 먼저 확인한다. credential 조립·fetch 전에 닫힌다.
-    const target = buildMapProxyTarget(path, request.nextUrl.search, mapProxyInternalBase());
-    targetPaths.set(request, target.pathname);
+    return buildMapProxyTarget(path, request.nextUrl.search, mapProxyInternalBase()).pathname;
   } catch (error) {
     if (error instanceof BffTargetError) {
       return problemJson(error.status, error.code, error.message);
     }
     throw error;
   }
+}
+
+/** 읽기(GET): 검증만 하고 상태를 남기지 않는다 — 수동 생성 credential은 POST에만 붙는다. */
+export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ path: string[] }> },
+) {
+  const { path } = await context.params;
+  const checked = checkTarget(path, request);
+  return checked instanceof Response ? checked : proxy(request, path);
+}
+
+/** 쓰기: 검증한 내부 경로를 인가 단계(수동 생성 token 판정)에 넘긴다. */
+async function handleWrite(
+  request: NextRequest,
+  context: { params: Promise<{ path: string[] }> },
+) {
+  const { path } = await context.params;
+  const checked = checkTarget(path, request);
+  if (checked instanceof Response) return checked;
+  targetPaths.set(request, checked);
   return proxy(request, path);
 }
 
-export const GET = handle;
-export const POST = handle;
-export const PUT = handle;
-export const PATCH = handle;
-export const DELETE = handle;
+export const POST = handleWrite;
+export const PUT = handleWrite;
+export const PATCH = handleWrite;
+export const DELETE = handleWrite;

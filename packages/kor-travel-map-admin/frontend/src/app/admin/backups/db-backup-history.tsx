@@ -54,47 +54,72 @@ function VerifyResult({ verify }: { verify: NonNullable<DbBackupDetail["verify"]
   );
 }
 
+function detailItems(record: DbBackupDetail["record"]): DetailItem[] {
+  return [
+    { label: "역할", value: record.role, mono: true },
+    { label: "생성", value: formatDateTime(record.created_at ?? null), numeric: true },
+    { label: "DB", value: record.database ?? null, mono: true },
+    { label: "덤프 크기", value: formatBytes(record.size_bytes), numeric: true },
+    { label: "schema revision", value: record.schema_revision ?? null, mono: true },
+    { label: "PostgreSQL", value: record.server_version ?? null },
+    { label: "원본 instance", value: record.source_instance ?? null },
+    { label: "보존", value: record.retention ?? null },
+    { label: "sha256", value: record.sha256 ?? null, mono: true, copyable: true },
+  ];
+}
+
+function DbBackupDetailBody({ detail }: { detail: DbBackupDetail }) {
+  return (
+    <div className="flex flex-col gap-3">
+      {detail.record.state === "unreadable" ? (
+        <Alert variant="destructive">
+          <AlertTitle>manifest를 읽을 수 없습니다</AlertTitle>
+          <AlertDescription>
+            <code className="text-xs">{detail.record.reason ?? "MANIFEST_INVALID"}</code>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <DetailList items={detailItems(detail.record)} layout="inline" />
+      {detail.verify ? <VerifyResult verify={detail.verify} /> : null}
+      <div className="flex flex-col gap-1">
+        <span className="text-2xs font-medium text-text-secondary">파일</span>
+        <ul className="flex flex-col gap-1 text-xs" aria-label="DB 백업 파일">
+          {detail.files.map((file) => (
+            <li className="flex items-center gap-2" key={file.name}>
+              <span className="font-mono">{file.name}</span>
+              <span className="tabular-nums text-text-secondary">
+                {formatBytes(file.size_bytes)}
+              </span>
+              {file.engine ? null : <Badge variant="neutral">부가 파일</Badge>}
+            </li>
+          ))}
+        </ul>
+      </div>
+      {detail.manifest ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-2xs font-medium text-text-secondary">manifest</span>
+          <JsonViewer aria-label="DB backup manifest" maxHeight="sm" value={detail.manifest} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function DbBackupDetailCard({ selected }: { selected: DbBackupRef }) {
   const [verifyRequested, setVerifyRequested] = useState(false);
   const plain = useDbBackupDetail(selected, false);
   const verified = useDbBackupDetail(verifyRequested ? selected : null, true);
   const detail = (verifyRequested ? verified.data : undefined)?.data ?? plain.data?.data;
   const error = plain.error ?? verified.error;
-
-  const items: DetailItem[] = detail
-    ? [
-        { label: "역할", value: detail.record.role, mono: true },
-        {
-          label: "생성",
-          value: formatDateTime(detail.record.created_at ?? null),
-          numeric: true,
-        },
-        { label: "DB", value: detail.record.database ?? null, mono: true },
-        { label: "덤프 크기", value: formatBytes(detail.record.size_bytes), numeric: true },
-        { label: "schema revision", value: detail.record.schema_revision ?? null, mono: true },
-        { label: "PostgreSQL", value: detail.record.server_version ?? null },
-        { label: "원본 instance", value: detail.record.source_instance ?? null },
-        { label: "보존", value: detail.record.retention ?? null },
-        { label: "sha256", value: detail.record.sha256 ?? null, mono: true, copyable: true },
-      ]
-    : [];
+  const verify = () => {
+    if (verifyRequested) void verified.refetch();
+    else setVerifyRequested(true);
+  };
 
   return (
     <SectionCard
       actions={
-        <Button
-          loading={verified.isFetching}
-          size="sm"
-          type="button"
-          variant="outline"
-          onClick={() => {
-            if (verifyRequested) {
-              void verified.refetch();
-            } else {
-              setVerifyRequested(true);
-            }
-          }}
-        >
+        <Button loading={verified.isFetching} size="sm" type="button" variant="outline" onClick={verify}>
           <ShieldCheckIcon data-icon="inline-start" />
           quick 검증
         </Button>
@@ -110,38 +135,7 @@ function DbBackupDetailCard({ selected }: { selected: DbBackupRef }) {
         </Alert>
       ) : null}
       {detail ? (
-        <div className="flex flex-col gap-3">
-          {detail.record.state === "unreadable" ? (
-            <Alert variant="destructive">
-              <AlertTitle>manifest를 읽을 수 없습니다</AlertTitle>
-              <AlertDescription>
-                <code className="text-xs">{detail.record.reason ?? "MANIFEST_INVALID"}</code>
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          <DetailList items={items} layout="inline" />
-          {detail.verify ? <VerifyResult verify={detail.verify} /> : null}
-          <div className="flex flex-col gap-1">
-            <span className="text-2xs font-medium text-text-secondary">파일</span>
-            <ul className="flex flex-col gap-1 text-xs" aria-label="DB 백업 파일">
-              {detail.files.map((file) => (
-                <li className="flex items-center gap-2" key={file.name}>
-                  <span className="font-mono">{file.name}</span>
-                  <span className="tabular-nums text-text-secondary">
-                    {formatBytes(file.size_bytes)}
-                  </span>
-                  {file.engine ? null : <Badge variant="neutral">부가 파일</Badge>}
-                </li>
-              ))}
-            </ul>
-          </div>
-          {detail.manifest ? (
-            <div className="flex flex-col gap-1">
-              <span className="text-2xs font-medium text-text-secondary">manifest</span>
-              <JsonViewer aria-label="DB backup manifest" maxHeight="sm" value={detail.manifest} />
-            </div>
-          ) : null}
-        </div>
+        <DbBackupDetailBody detail={detail} />
       ) : plain.isLoading ? (
         <p className="text-xs text-text-tertiary">불러오는 중…</p>
       ) : null}

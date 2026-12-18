@@ -66,7 +66,7 @@ const FILTER_FIELDS: readonly FilterField[] = [
 const CREATE_TARGET = { kind: "work_item", id: "update_request" } as const;
 const QUEUE_SENSOR_STOPPED = "QUEUE_SENSOR_STOPPED";
 
-export function workItemHref(kind: string, itemId: string): string {
+function workItemHref(kind: string, itemId: string): string {
   return `/ops/pipeline?execution=${encodeURIComponent(`${kind}:${itemId}`)}`;
 }
 

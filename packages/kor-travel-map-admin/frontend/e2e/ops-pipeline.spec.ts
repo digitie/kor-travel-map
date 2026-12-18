@@ -506,7 +506,7 @@ test.describe("/ops/pipeline 작업 상세", () => {
     await confirmButton(page).click();
     await expect(actions.locator('[data-slot="ops-action-result"]')).toHaveAttribute("data-value", "unknown");
     await expect(actions.getByRole("button", { name: "지금 실행" })).toBeDisabled();
-    await actions.getByRole("button", { name: "결과 확인" }).click();
+    await actions.getByRole("button", { name: "결과 확인", exact: true }).click();
     await expect(actions.locator('[data-slot="ops-action-result"]')).toHaveAttribute("data-value", "accepted");
     expect(checks).toBe(1);
     expect(state.posts).toHaveLength(1);

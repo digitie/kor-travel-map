@@ -17,13 +17,13 @@ import { MapScheduleBoard } from "@/components/map-dagster-controls";
 import { useMapAccess, useMapControls } from "@/components/map-ops-controls";
 
 /** URL 값 → `scheduleItemKey`. */
-export function scheduleKeyFromParam(value: string | null): string | null {
+function scheduleKeyFromParam(value: string | null): string | null {
   if (!value) return null;
   return value.startsWith("sensor:") || value.startsWith("schedule:") ? value : `schedule:${value}`;
 }
 
 /** 행 → URL 값(스케줄은 이름 그대로 — 옛 deep link와 같다). */
-export function scheduleParamFromItem(item: Pick<OpsScheduleItem, "kind" | "name">): string {
+function scheduleParamFromItem(item: Pick<OpsScheduleItem, "kind" | "name">): string {
   return item.kind === "schedule" ? item.name : `sensor:${item.name}`;
 }
 

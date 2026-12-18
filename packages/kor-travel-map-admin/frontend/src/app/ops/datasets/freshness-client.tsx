@@ -55,7 +55,7 @@ function issuesHref(key: string): string {
 }
 
 /** 옛 deep link(`provider_dataset_id`·`sync_scope`·`operation_key`) → `dataset_key`. */
-export function legacyDatasetKey(params: URLSearchParams): string | null {
+function legacyDatasetKey(params: URLSearchParams): string | null {
   const id = Number(params.get("provider_dataset_id") ?? "");
   const scope = params.get("sync_scope")?.trim();
   if (!Number.isSafeInteger(id) || id < 1 || !scope) return null;
