@@ -1,14 +1,12 @@
-# Common 프런트엔드 1.6.x (임시 — 1.8.1 후보 PR #256 head)
+# Common 프런트엔드 1.6.1 (정식 — Python 1.8.1과 같은 릴리스)
 
-- **임시 고정** — common PR #256(1.8.1 후보, `claude/followup-p3-deferred`) head `a6bfdc3071fbb52b71243275c46c5779b7891664`에서
-  Linux 컨테이너(node 26.13.1·npm 12.0.1)로 `npm pack`한 산출물이다. 태그 `py-v1.8.1`·`ui-v1.6.1`이 나오면(소유자: 1.8.0을 건너뛰고 1.8.1로)
-  공식 산출물로 바꾼다(버전 문자열은 같고 integrity로 구분).
-- Python `kor-travel-common` 같은 커밋(1.8.0 후보).
-- kor-travel-tokens-1.6.0.tgz SHA-256 1c90705cb11ab4f3b8e5e7c4178760ad52554b05d497236e25eba7446e74c313
-- kor-travel-ui-1.6.0.tgz SHA-256 d0b4a9c26ecfc40b13b5db91132d939972a04e12ec167de020bcd4e523b6190a
+- 제작 커밋 `ca529b50ebd9927924f54f7bb13b8f7bb27dd29f`(태그 `py-v1.8.1`·`ui-v1.6.1`·`tokens-v1.6.1`), 카탈로그 동기화
+  `16147592bdc30fef2ced74b69162579edeb1498e`(common #264). tgz는 GitHub Release asset을 그대로 받았다(integrity는 카탈로그와 일치).
+- kor-travel-tokens-1.6.1.tgz SHA-256 ad155b20d974091f036c5cac8842058bf4841daa845a0f02765abacba9e04cf9
+- kor-travel-ui-1.6.1.tgz SHA-256 c672ba079b85f1580bef83c8f4006878c8b08b9fe2629623624f0c7be0dbb7c7
 - vworld-map-web·core·rn 1.1.0 — maplibre-vworld-react `34b6b8be140d0256253eb7a631480c52b4ac6de2` 릴리스 asset
   (`vworld-map-web@1.1.0`). integrity는 `common-artifacts.json`.
-- 공용화 2단계 채택(PR #1685): 운영 화면 동등성·`MapStatusOverlay`·관리 세션/BFF.
+- 공용화 2단계 채택(PR #1685): 운영 화면 동등성·`MapStatusOverlay`·관리 세션/BFF·roles fail-closed(AC-17)·BackupHistoryTable 열.
 
 ## 이전 적용 기록
 
