@@ -155,7 +155,6 @@ def test_resolve_refuses_schedule_claim_still_running(
     )
     assert refused.status_code == 409, refused.text
     assert refused.json()["code"] == "CLAIM_NOT_RESOLVABLE"
-    assert client.get(f"/v1/ops/actions/{key}").json()["data"]["result"] == "unknown"
 
     async def _unavailable(self: Any, _key: str, _session: Any) -> Any:
         return "unavailable"
@@ -166,7 +165,24 @@ def test_resolve_refuses_schedule_claim_still_running(
         json={"resolution": "not_applied", "reason": "Dagster에서 STOPPED 아님 확인"},
     )
     assert down.status_code == 503
-    assert client.get(f"/v1/ops/actions/{key}").json()["data"]["result"] == "unknown"
+    assert down.json()["code"] == "CLAIM_STATE_UNAVAILABLE"
+
+    # 두 번 모두 기록을 확정하지 않았다 — claim이 풀린 뒤에는 같은 동작을 확정할 수 있다.
+    async def _clear(self: Any, _key: str, _session: Any) -> Any:
+        return None
+
+    monkeypatch.setattr(OpsActionService, "_pending_schedule_claim", _clear)
+    monkeypatch.setattr(OpsActionService, "_resolve_schedule_claim", _noop_release)
+    resolved = client.post(
+        f"/v1/ops/actions/{key}/resolve",
+        json={"resolution": "not_applied", "reason": "Dagster에서 STOPPED 아님 확인"},
+    )
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["data"]["result"] == "blocked"
+
+
+async def _noop_release(*_args: Any, **_kwargs: Any) -> None:
+    return None
 
 
 @pytest.mark.parametrize(
