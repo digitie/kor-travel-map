@@ -30,6 +30,7 @@ import { useOpsLiveInvalidation } from "@/api/live";
 import { mapAllowedActions, type MapAccess } from "@/api/map-ops-actions";
 import {
   datasetKey,
+  parseDatasetKey,
   useFreshnessDataset,
   useFreshnessDatasets,
 } from "@/api/map-ops-parity";
@@ -55,11 +56,22 @@ function issuesHref(key: string): string {
 }
 
 /** 옛 deep link(`provider_dataset_id`·`sync_scope`·`operation_key`) → `dataset_key`. */
-function legacyDatasetKey(params: URLSearchParams): string | null {
+/**
+ * 옛 deep link(`provider_dataset_id`·`sync_scope`·`operation_key`) → `dataset_key`. operation이 없으면 목록에서 같은
+ * (dataset, 범위)인 행이 **하나뿐일 때만** 그 행으로 연다(옛 화면과 같다 — 여럿이면 고르지 않는다).
+ */
+function legacyDatasetKey(params: URLSearchParams, items: readonly OpsDatasetItem[] | undefined): string | null {
   const id = Number(params.get("provider_dataset_id") ?? "");
   const scope = params.get("sync_scope")?.trim();
   if (!Number.isSafeInteger(id) || id < 1 || !scope) return null;
-  return datasetKey(id, scope, params.get("operation_key")?.trim() || null);
+  const operation = params.get("operation_key")?.trim() || null;
+  const fallback = datasetKey(id, scope, operation);
+  if (operation || !items) return fallback;
+  const matches = items.filter((item) => {
+    const parsed = parseDatasetKey(item.dataset_key);
+    return parsed?.providerDatasetId === id && parsed.syncScope === scope;
+  });
+  return matches.length === 1 ? (matches[0]?.dataset_key ?? fallback) : fallback;
 }
 
 /** 미리보기·생성 결과 표시(`effect.plan`·`effect.preview`·`effect.work_item`). */
@@ -212,7 +224,7 @@ export function FreshnessClient() {
   const queryClient = useQueryClient();
   const live = useOpsLiveInvalidation({ topics: OPS_DATASET_LIVE_TOPICS });
   const list = useFreshnessDatasets();
-  const selectedKey = searchParams.get("dataset") ?? legacyDatasetKey(searchParams);
+  const selectedKey = searchParams.get("dataset") ?? legacyDatasetKey(searchParams, list.data?.data.items);
   const panel = searchParams.get("panel") ?? undefined;
   const controls = useMapControls(access as MapAccess, () => {
     void queryClient.invalidateQueries({ queryKey: ["ops-dataset"] });

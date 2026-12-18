@@ -2474,7 +2474,7 @@ class AsyncKorTravelMapClient:
     ) -> MoisBulkJobResult:
         """MOIS Step A bulk 적재를 advisory lock + import_jobs 추적으로 실행.
 
-        단일 워커 직렬화(``try_advisory_lock``)로 다른 워커가 적재 중이면
+        단일 워커 직렬화(``try_xact_advisory_lock``)로 다른 워커가 적재 중이면
         ``acquired=False``로 skip한다. 획득 시 ``import_jobs`` 작업을 running으로
         시작 → ``batch_size`` streaming 변환·upsert·snapshot prune → done/failed
         종료. 한 transaction — 실패 시 데이터와 작업 기록이 함께 rollback된다

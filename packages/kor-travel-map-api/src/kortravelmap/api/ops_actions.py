@@ -1771,7 +1771,7 @@ class OpsActionService:
         # 스케줄을 잠근다(command_id = action_id).
         pending = await self._pending_schedule_claim(key, session)
         if pending == "unavailable":
-            return _problem(result=None, code="DAGSTER_UNAVAILABLE", status=503,
+            return _problem(result=None, code="CLAIM_STATE_UNAVAILABLE", status=503,
                             request_id=request_id, action_id=key,
                             title="스케줄 claim 상태를 확인할 수 없습니다.")
         if pending is not None:

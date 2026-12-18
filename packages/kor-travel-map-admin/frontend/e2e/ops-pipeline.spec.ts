@@ -332,8 +332,10 @@ test.describe("/ops/pipeline 실행 타임라인 필터·URL", () => {
     await expect(row(page, "update_request", REQUEST_ID)).toBeVisible();
     await workList(page).getByRole("button", { name: "다음" }).click();
     await expect(row(page, "update_request", OTHER_REQUEST_ID)).toBeVisible();
-    // 첫 쪽 재조회(새 작업 세기)가 끝날 때까지 기다린 뒤 본다.
+    // 첫 쪽 재조회(새 작업 세기) 응답이 그려질 시간을 준 뒤에도 안내가 없어야 한다. 같은 흐름에서 새 작업이 있으면
+    // 안내가 뜬다는 것은 바로 위 시험이 본다 — 여기서는 기다린 뒤 0건을 확인한다.
     await expect.poll(() => (state.queries.get("/v1/ops/work-items") ?? []).filter((q) => !q.has("cursor")).length).toBeGreaterThan(1);
+    await page.waitForLoadState("networkidle");
     await expect(workList(page).locator('[data-slot="work-item-newer"]')).toHaveCount(0);
   });
 

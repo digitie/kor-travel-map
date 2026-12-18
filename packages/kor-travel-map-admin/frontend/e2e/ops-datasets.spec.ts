@@ -257,6 +257,13 @@ test.describe("/ops/datasets 상세·딥링크", () => {
     await expect(gridRow(page, DATASET_KEY)).toHaveAttribute("aria-current", "true");
   });
 
+  test("operation 없는 옛 tuple 딥링크는 그 범위의 유일한 행을 연다", async ({ page }) => {
+    await openDatasets(page, `${DATASETS}?provider_dataset_id=101&sync_scope=dataset_wide`);
+    await expect(detail(page).getByRole("heading", { name: "고속도로 돌발" })).toBeVisible();
+    await expect(gridRow(page, DATASET_KEY)).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("invalid-dataset-deep-link")).toHaveCount(0);
+  });
+
   for (const scenario of [
     { name: "목록에 없는 dataset key", url: datasetUrl("999|*|dataset_wide") },
     { name: "목록에 없는 옛 tuple", url: `${DATASETS}?provider_dataset_id=101&sync_scope=no_such_scope` },
