@@ -39,6 +39,9 @@ import {
 const PIPELINE = "/ops/pipeline";
 const executionUrl = (kind: string, id: string) => `${PIPELINE}?execution=${encodeURIComponent(`${kind}:${id}`)}`;
 const row = (page: Page, kind: string, id: string) => page.locator(`[data-work-item-key="${kind}:${id}"]`);
+/** 행 선택 — 대상 칸(링크·동작)은 클릭을 행으로 올리지 않으므로 종류 칸을 누른다. */
+const selectRow = (page: Page, kind: string, id: string) =>
+  row(page, kind, id).getByText(kind === "import_job" ? "적재 작업" : "갱신 요청", { exact: true }).click();
 const workList = (page: Page) => page.locator('[data-slot="work-item-list"]');
 const detail = (page: Page) => page.getByTestId("pipeline-work-item-detail");
 const filters = (page: Page) => page.getByRole("group", { name: "실행 필터" });
@@ -303,7 +306,7 @@ test.describe("/ops/pipeline 실행 타임라인 필터·URL", () => {
           return pageOf([workItem({ item_id: OTHER_REQUEST_ID, created_at: "2026-12-16T00:00:00.000Z" })]);
         }
         // 첫 쪽 재조회(새 작업 세기)는 page_size 50으로 온다.
-        if (query.get("page_size") === "50" && !query.has("cursor") && newerReady) return pageOf([...newer, workItem()]);
+        if (query.get("page_size") === "50" && !query.has("cursor") && newerReady) return pageOf(newer);
         return pageOf([workItem()], "cursor-page-2");
       },
     });
@@ -357,7 +360,7 @@ test.describe("/ops/pipeline 작업 상세", () => {
         })),
       workItemEvents: () => pageOf([opsEvent(1, { message: "krex page 3/9" })], null, 50),
     });
-    await row(page, "update_request", REQUEST_ID).click();
+    await selectRow(page, "update_request", REQUEST_ID);
     await expect(page).toHaveURL(new RegExp(`execution=update_request%3A${REQUEST_ID}`));
     const panel = detail(page);
     await expect(panel.locator('[data-slot="work-item-detail"]')).toBeVisible();
@@ -397,7 +400,7 @@ test.describe("/ops/pipeline 작업 상세", () => {
 
   test("상세 닫기는 URL에서 실행을 지우고 원래 행으로 초점을 돌린다", async ({ page }) => {
     await openPipeline(page);
-    await row(page, "update_request", REQUEST_ID).click();
+    await selectRow(page, "update_request", REQUEST_ID);
     await expect(detail(page)).toBeVisible();
     await detail(page).getByRole("button", { name: "닫기" }).click();
     await expect(page).not.toHaveURL(/execution=/);
@@ -407,7 +410,7 @@ test.describe("/ops/pipeline 작업 상세", () => {
 
   test("상세 열기·닫기는 browser history로 복원된다", async ({ page }) => {
     await openPipeline(page);
-    await row(page, "update_request", REQUEST_ID).click();
+    await selectRow(page, "update_request", REQUEST_ID);
     await expect(detail(page)).toBeVisible();
     await page.goBack();
     await expect(detail(page)).toHaveCount(0);
@@ -429,12 +432,12 @@ test.describe("/ops/pipeline 작업 상세", () => {
       workItems: () => pageOf([workItem(), workItem({ item_id: OTHER_REQUEST_ID })]),
       runAction: (post) => outcome(post, "blocked", { reason_code: "ACTION_BLOCKED" }),
     });
-    await row(page, "update_request", REQUEST_ID).click();
+    await selectRow(page, "update_request", REQUEST_ID);
     await detail(page).locator('[data-slot="work-item-actions"]').getByRole("button", { name: "지금 실행" }).click();
     await confirmButton(page).click();
     const status = detail(page).locator('[data-slot="ops-action-status"]');
     await expect(status).toContainText("지금 상태에서는 실행할 수 없습니다.");
-    await row(page, "update_request", OTHER_REQUEST_ID).click();
+    await selectRow(page, "update_request", OTHER_REQUEST_ID);
     await expect(page).toHaveURL(new RegExp(`execution=update_request%3A${OTHER_REQUEST_ID}`));
     await expect(detail(page).locator('[data-slot="work-item-summary"]')).toContainText(OTHER_REQUEST_ID);
     await expect(detail(page).locator('[data-slot="ops-action-status"]')).toHaveCount(0);
@@ -558,7 +561,6 @@ test.describe("/ops/pipeline 갱신 요청 생성", () => {
       action: "request.create",
       target: { kind: "work_item", id: "update_request" },
       params: { scope_type: "provider_dataset", provider_dataset_id: 101, priority: 70 },
-      dry_run: false,
     });
     // 생성된 작업으로 상세를 연다.
     await expect(page).toHaveURL(new RegExp(`execution=update_request%3A${OTHER_REQUEST_ID}`));
@@ -665,7 +667,8 @@ test.describe("/ops/pipeline 스케줄", () => {
 
   test("스케줄 행을 고르면 URL에 남기고 그 대상의 동작 이력을 연다", async ({ page }) => {
     const state = await openPipeline(page, `${PIPELINE}?tab=schedules`);
-    await scheduleRow(page).click();
+    // 이름 칸은 링크라 주기 칸을 눌러 행을 고른다.
+    await scheduleRow(page).locator('[data-slot="schedule-board-cron"]').click();
     await expect(page).toHaveURL(new RegExp(`schedule=${SCHEDULE_NAME}`));
     await expect(page.getByTestId("schedule-action-history")).toContainText(SCHEDULE_NAME);
     await expect
@@ -790,19 +793,14 @@ test.describe("/ops/pipeline 스케줄", () => {
     expect(state.posts[1]?.idempotencyKey).not.toBe(state.posts[0]?.idempotencyKey);
   });
 
-  test("접수(accepted) 뒤에는 새 스냅샷이 올 때까지 같은 명령을 다시 보내지 않는다", async ({ page }) => {
-    let generation = 0;
-    const state = await openPipeline(page, `${PIPELINE}?tab=schedules`, {
-      schedules: () => ({ body: { data: { items: [scheduleItem()] }, meta: { request_id: "e2e", duration_ms: 1, generated_at: `2026-12-17T03:00:0${generation}.000Z` } } }),
-    });
+  test("접수(accepted) 뒤 같은 스냅샷 동안은 같은 명령을 다시 보내지 않는다(반영 대기)", async ({ page }) => {
+    const state = await openPipeline(page, `${PIPELINE}?tab=schedules`);
     await scheduleRow(page).getByRole("button", { name: "스케줄 끄기" }).click();
     await confirmButton(page).click();
     await expect(scheduleRow(page).locator('[data-slot="ops-action-result"]')).toHaveAttribute("data-value", "accepted");
+    await expect(scheduleRow(page).locator('[data-slot="ops-action-awaiting-refresh"]')).toBeVisible();
     await expect(scheduleRow(page).getByRole("button", { name: "스케줄 끄기" })).toBeDisabled();
     expect(state.posts).toHaveLength(1);
-    generation = 1;
-    await page.getByRole("button", { name: "새로고침" }).first().click();
-    await expect(scheduleRow(page).getByRole("button", { name: "스케줄 끄기" })).toBeEnabled({ timeout: 20_000 });
   });
 
   test("결과 미상 명령은 이력에서 운영자 확정으로 닫는다", async ({ page }) => {

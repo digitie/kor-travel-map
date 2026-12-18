@@ -35,6 +35,8 @@ const datasetUrl = (key: string, panel?: string) =>
 const grid = (page: Page) => page.locator('[data-slot="dataset-freshness"]');
 const gridRow = (page: Page, key: string) =>
   page.locator(`[data-slot="dataset-freshness-table"] tr[data-dataset-key="${key}"]`);
+/** 행 선택 — 링크·동작 칸은 피해서 provider 차원 칸을 누른다. */
+const selectRow = (page: Page, key: string) => gridRow(page, key).locator('[data-dimension="provider"]').click();
 const filters = (page: Page) => page.locator('[data-slot="dataset-freshness-filters"]');
 const detail = (page: Page) => page.locator('[data-slot="dataset-detail"]');
 const confirmButton = (page: Page) => page.getByRole("alertdialog").locator('button[data-slot="alert-dialog-action"]');
@@ -81,7 +83,7 @@ test.describe("/ops/datasets 그리드", () => {
     await expect(summary.locator('[data-count="rows"]')).toHaveText("행 3");
     await expect(summary.locator('[data-count="failing"]')).toHaveText("실패 1");
     await expect(summary.locator('[data-count="never_run"]')).toHaveText("미실행 1");
-    await expect(summary.locator('[data-count="issues"]')).toHaveText("이슈 1");
+    await expect(summary.locator('[data-count="issues"]')).toHaveText("이슈 2");
   });
 
   test("검색·상태 필터가 행을 좁힌다", async ({ page }) => {
@@ -202,8 +204,8 @@ test.describe("/ops/datasets 상세·딥링크", () => {
         recent_events: [opsEvent(1, { event: "provider.page", message: "page 3/9" })],
       })),
     });
-    await gridRow(page, DATASET_KEY).click();
-    await expect(page).toHaveURL(new RegExp(`dataset=${encodeURIComponent(DATASET_KEY).replace(/\|/g, "%7C")}`));
+    await selectRow(page, DATASET_KEY);
+    await expect(page).toHaveURL(new RegExp(`dataset=${encodeURIComponent(DATASET_KEY)}`));
     await expect(detail(page).getByRole("heading", { name: "고속도로 돌발" })).toBeVisible();
     const scopes = detail(page).locator('[data-slot="dataset-detail-scopes"]');
     await expect(scopes.locator('tr[data-scope="target_grids"]')).toBeVisible();
@@ -241,7 +243,7 @@ test.describe("/ops/datasets 상세·딥링크", () => {
       datasets: () => ok({ items: [catalogOnly] }),
       datasetDetail: () => ok(datasetDetail(catalogOnly)),
     });
-    await gridRow(page, OTHER_DATASET_KEY).click();
+    await selectRow(page, OTHER_DATASET_KEY);
     await expect(detail(page).getByRole("heading", { name: "카탈로그 전용" })).toBeVisible();
     await expect(detail(page).getByRole("button", { name: "지금 갱신" })).toHaveCount(0);
   });
@@ -420,7 +422,7 @@ test.describe("/ops/datasets 지금 갱신", () => {
     await expect(page.getByRole("alertdialog")).toContainText("고속도로 돌발 데이터셋을 지금 다시 수집합니다.");
     await confirmButton(page).click();
     await expect.poll(() => state.posts.length).toBe(1);
-    expect(state.posts[0]?.body).toEqual({ action: "dataset.refresh", target: { kind: "dataset", id: DATASET_KEY }, dry_run: false });
+    expect(state.posts[0]?.body).toEqual({ action: "dataset.refresh", target: { kind: "dataset", id: DATASET_KEY } });
     expect(state.posts[0]?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/i);
     await expect(rowActions(page).locator('[data-slot="ops-action-result"]')).toHaveAttribute("data-value", "accepted");
     await expect.poll(() => state.queries.get("/v1/ops/freshness/datasets")?.length ?? 0).toBeGreaterThan(before);
