@@ -100,6 +100,11 @@ test.describe("home page (/)", () => {
 
   test("홈에서 새 운영 화면으로 이동", async ({ page }) => {
     await page.goto("/");
+    // rail 메뉴는 hydration과 capabilities 응답 뒤 운영 그룹을 다시 짜 링크 노드가 바뀐다. 권한 링크가
+    // 보인 뒤(재배치 완료) 누른다 — 그 전에 누른 클릭은 부하가 크면 이동 없이 사라졌다.
+    await expect(
+      page.getByRole("link", { name: "데이터셋 신선도", exact: true }),
+    ).toBeVisible();
     await page.getByRole("link", { name: "파이프라인", exact: true }).click();
     await expect(page).toHaveURL(/\/ops\/pipeline$/);
     await expect(

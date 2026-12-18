@@ -245,7 +245,9 @@ export function AdminShell({
   // 상단 바 동작은 공용 `AdminPageTitle`이 레이아웃의 셸로 올려 그리므로 이 페이지의 provider 밖에서
   // 렌더된다. 운영 화면은 `MapOpsSession`이 세션 전용 QueryClient를 두기 때문에, 그대로 두면 상단 바의
   // 요청 생성 dialog는 앱 루트 캐시를, 본문(타임라인·상세)은 세션 캐시를 따로 보고 서로의 무효화가
-  // 닿지 않는다. 페이지가 보는 QueryClient를 상단 바 동작에 다시 건다.
+  // 닿지 않는다. 페이지가 보는 QueryClient를 상단 바 동작에 다시 건다. QueryClient 외 페이지 context
+  // (`MapControlSession`의 Access·OpsActionStateProvider 등)는 여전히 상단 바에 닿지 않으므로
+  // 그것이 필요한 동작은 상단 바가 아니라 본문에 둔다.
   const queryClient = use(QueryClientContext);
   // md 미만에서는 상단 바 동작 라벨이 숨어(`ShellActionLabel`) 32px 아이콘 버튼만 남는다.
   // 터치 표적 하한 44px(WCAG 2.5.5)을 그 폭에서만 min-size로 보장한다 — 데스크톱 밀도는

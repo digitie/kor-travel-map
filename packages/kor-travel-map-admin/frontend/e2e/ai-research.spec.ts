@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { Place } from "../src/api/place-research";
+import { fullMenuAccess } from "./menu-access";
 
 async function mockResearch(page: Page) {
   const now = "2026-12-17T02:00:00Z";
@@ -52,6 +53,10 @@ async function mockResearch(page: Page) {
           meta: { duration_ms: 1, request_id: "e2e-admin-me" },
         },
       });
+    // 셸 메뉴는 capabilities 응답 뒤 운영 그룹을 다시 짠다. 전체 조회 권한을 주고, 메뉴를 누르는
+    // 시험은 그 재배치가 끝난 뒤(권한 링크가 보인 뒤) 누른다(`waitForSettledMenu`).
+    if (req.method() === "GET" && path === "/api/proxy/v1/ops/capabilities")
+      return fullMenuAccess(route);
     if (!path.startsWith(root))
       return route.fulfill({ json: { data: { capabilities: [] } } });
     if (req.method() === "GET" && path === photo)
@@ -256,9 +261,23 @@ test("모바일 메뉴 이동은 미완성 영업시간도 보호하고 폐기 �
   expect(actions).toEqual([]);
 });
 
+/**
+ * rail 메뉴는 hydration(Suspense fallback 교체)과 capabilities 응답 뒤 운영 그룹 재배치로 링크 노드가
+ * 바뀐다. 부하가 큰 전체 실행에서 그 사이에 누른 클릭은 이동 없이 사라졌다. 권한으로만 열리는 링크가
+ * 보이면 두 교체가 모두 끝난 것이다.
+ */
+async function waitForSettledMenu(page: Page) {
+  await expect(
+    page
+      .getByRole("navigation", { name: "주요 메뉴" })
+      .getByRole("link", { name: "데이터셋 신선도", exact: true }),
+  ).toBeVisible();
+}
+
 async function openResearchFromIssues(page: Page) {
   // 첫 확인창이 떠 있는 동안 두 번 뒤로 가도 같은 문서 안에서 이동할 수 있게 한다.
   await page.goto("/");
+  await waitForSettledMenu(page);
   await page.getByRole("link", { name: "이슈", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/issues$/);
   await page.getByRole("link", { name: "AI 장소 조사", exact: true }).click();
