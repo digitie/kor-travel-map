@@ -151,12 +151,15 @@ test.describe("공용 운영 화면 배선", () => {
   test("스케줄 탭은 공용 스케줄 보드와 고른 대상의 동작 이력을 그린다", async ({ page }) => {
     await page.goto("/ops/pipeline?tab=schedules&schedule=daily");
     await expect(page.getByTestId("schedule-action-history")).toBeVisible();
+    // 이력은 URL에서 바로 그려지고 보드는 권한 확인 뒤 따로 읽는다 — 행이 보일 때까지 기다린다(부하에서 flaky).
+    await expect(page.locator('[data-schedule-key="schedule:daily"]')).toBeVisible();
     expect(seen).toContain("GET /v1/ops/dagster/schedules");
   });
 
   test("데이터셋 신선도는 ?dataset= 로 상세를 연다", async ({ page }) => {
     await page.goto(`/ops/datasets?dataset=${encodeURIComponent(DATASET_KEY)}`);
     await expect(page.getByTestId("ops-datasets-freshness")).toBeVisible();
+    await expect(page.locator(`tr[data-dataset-key="${DATASET_KEY}"]`)).toBeVisible();
     expect(seen).toContain("GET /v1/ops/freshness/datasets");
   });
 });
