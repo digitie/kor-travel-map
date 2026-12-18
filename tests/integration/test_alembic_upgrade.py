@@ -175,6 +175,9 @@ _UNMAPPED_TABLE_COLUMNS: dict[
         ("resolved_request_id", "text", False),
         ("created_at", "timestamp with time zone", True),
         ("updated_at", "timestamp with time zone", True),
+        # 480 — common parity 운영자 확정(store_patch_sql ADD COLUMN, 표 끝에 붙는다).
+        ("resolution_actor", "text", False),
+        ("resolution_reason", "text", False),
     },
     ("ops", "ops_log"): {
         ("log_id", "text", True),
@@ -727,6 +730,7 @@ _UNMAPPED_TABLE_INDEXES: dict[tuple[str, str], set[str]] = {
         "ops_action_actor_key",
         "ops_action_created_idx",
         "ops_action_request_idx",
+        "ops_action_target_idx",
     },
     ("ops", "ops_log"): {
         "ops_log_pkey",

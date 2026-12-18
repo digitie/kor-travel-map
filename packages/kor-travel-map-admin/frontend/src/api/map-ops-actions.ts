@@ -3,6 +3,7 @@
 import {
   createOpsActionAdapter,
   opsCapabilitiesKey,
+  type OpsActionResolve,
   type OpsAllowedAction,
   type OpsCapabilities,
 } from "@kor-travel/ui/ops";
@@ -27,9 +28,14 @@ export type MapAccess = NonNullable<Awaited<ReturnType<typeof readMapAccess>>>;
 // Map의 서비스 토큰과 배포별 파괴적 동작 제한은 서버가 판정한다. 행의 비활성 사유와 확인 문구도 유지한다.
 const supported = {
   run: new Set(["run.cancel", "run.force_terminate", "run.reexecute"]),
-  schedule: new Set(["schedule.start", "schedule.stop", "schedule.reset", "job.launch"]),
+  schedule: new Set([
+    "schedule.start", "schedule.stop", "schedule.reset", "schedule.set_cron", "schedule.clear_cron", "job.launch",
+  ]),
   sensor: new Set(["sensor.start", "sensor.stop"]),
   failure: new Set(["failure.ack", "failure.mute", "failure.unmute"]),
+  // parity §3.2·§3.3 — 작업 행(import_job·update_request)·생성(work_item)·데이터셋 행.
+  work_item: new Set(["request.create", "request.cancel", "request.dispatch"]),
+  dataset: new Set(["dataset.refresh", "dataset.policy_update", "x.map.dataset_preview"]),
 };
 
 export function mapAllowedActions(access: MapAccess, kind: keyof typeof supported, row: OpsAllowedAction[]) {
@@ -37,22 +43,29 @@ export function mapAllowedActions(access: MapAccess, kind: keyof typeof supporte
 }
 
 export function mapActionAdapter(access: MapAccess, signal: AbortSignal) {
-  return createOpsActionAdapter({
-    failureTargetKind: "failure",
-    async request(path, init) {
-      // 확인창을 띄운 동안 권한이 바뀌거나 탭을 떠났으면 제출과 결과 조회 모두 중단한다.
-      signal.throwIfAborted();
-      const current = await readMapAccess(signal);
-      signal.throwIfAborted();
-      if (current?.revision !== access.revision) {
-        invalidateMapOps();
-        throw new Error("운영 권한을 다시 확인하세요.");
-      }
-      const response = await fetch("/api/proxy/v1/ops" + path, {
-        ...init, credentials: "same-origin", redirect: "error", signal,
-      });
-      if (response.status === 401 || response.status === 403) invalidateMapOps();
-      return response;
-    },
-  });
+  async function request(path: string, init: RequestInit) {
+    // 확인창을 띄운 동안 권한이 바뀌거나 탭을 떠났으면 제출과 결과 조회 모두 중단한다.
+    signal.throwIfAborted();
+    const current = await readMapAccess(signal);
+    signal.throwIfAborted();
+    if (current?.revision !== access.revision) {
+      invalidateMapOps();
+      throw new Error("운영 권한을 다시 확인하세요.");
+    }
+    const response = await fetch("/api/proxy/v1/ops" + path, {
+      ...init, credentials: "same-origin", redirect: "error", signal,
+    });
+    if (response.status === 401 || response.status === 403) invalidateMapOps();
+    return response;
+  }
+  const base = createOpsActionAdapter({ failureTargetKind: "failure", request });
+  /** 결과 미상 운영자 확정(`POST /v1/ops/actions/{id}/resolve`, parity §3.1). */
+  const resolve: OpsActionResolve = async (actionId, body) =>
+    base.readResponse(await request("/actions/" + encodeURIComponent(actionId) + "/resolve", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    }));
+  return { ...base, resolve };
 }

@@ -60,7 +60,7 @@ function setup(children: ReactNode, actions: string[] = ["failure.ack"], session
         if (!searchParams.has("cursor")) return response({ items: [failure] }, "c:2");
         return searchParams.get("cursor") === "c:2" ? response({ items: [] }, "c:3") : response({ items: [] });
       case "/api/proxy/v1/ops/failures/" + encodeURIComponent(signature): return response(config.detail);
-      case "/api/proxy/v1/ops/dagster/run-details/run-a": return response(config.run);
+      case "/api/proxy/v1/ops/dagster/runs/run-a": return response(config.run);
       case "/api/proxy/v1/ops/dagster/schedules": return response({ items: config.schedules });
       default: return commands(path, init);
     }
@@ -77,6 +77,16 @@ function setup(children: ReactNode, actions: string[] = ["failure.ack"], session
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  // 동작 상태 저장소는 확정 전 의도를 sessionStorage에 남긴다(parity G3) — 시험끼리 섞이지 않게 비운다.
+  window.sessionStorage.clear();
+});
+
+it("확정 전 동작 의도는 탭 sessionStorage에 남는다(새로고침 뒤 같은 키로만 재전송)", async () => {
+  const { config } = setup(<MapFailures signature={signature} />);
+  config.denial = 403;
+  fireEvent.click(await screen.findByRole("button", { name: "확인 처리" }));
+  await screen.findByText(/세션 또는 권한/);
+  expect(Object.keys(window.sessionStorage).some(key => key.length > 0)).toBe(true);
 });
 
 it("실패함은 서버 커서와 상세·실행 링크를 쓰고 승인된 확인만 Map 대상에 보낸다", async () => {

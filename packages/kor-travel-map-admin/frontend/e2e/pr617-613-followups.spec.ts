@@ -72,12 +72,12 @@ test.describe("PR #617/#613 후속 UI", () => {
 
   test("파이프라인 — 실행 타임라인 렌더", async ({ page }) => {
     await page.goto("/ops/pipeline");
-    await expect(page.getByRole("heading", { name: "실행 타임라인" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "실행 타임라인" })).toBeVisible();
   });
 
   test("파이프라인 — 스케줄 컨트롤 렌더", async ({ page }) => {
     await page.goto("/ops/pipeline?tab=schedules");
-    await expect(page.getByRole("heading", { name: "스케줄" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "스케줄" })).toBeVisible();
   });
 
 });

@@ -67,6 +67,7 @@ from uuid import UUID
 from kortravelcommon import dagster_ops
 from kortravelcommon.ops import dagster_actions
 from kortravelcommon.ops.action_handler import ActionAccess
+from kortravelcommon.ops.action_params import validate_action_params
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
     ActionRecord,
@@ -74,11 +75,11 @@ from kortravelcommon.ops.action_store import (
     params_need_operator,
 )
 from kortravelcommon.ops.actions import (
-    DEFAULT_ACTION_TIERS,
     IDEMPOTENCY_IN_PROGRESS,
     IDEMPOTENCY_KEY_MISMATCH,
     MIN_REASON_CHARS,
     action_problem,
+    action_tiers,
     check_confirmation,
     dagster_submission_key,
     force_terminate_phrase,
@@ -96,6 +97,7 @@ from kortravelcommon.ops.failure_actions import (
 )
 from kortravelcommon.ops.models import (
     OpsActionOutcome,
+    OpsActionParam,
     OpsActionRequest,
     OpsActionTarget,
     OpsAllowedAction,
@@ -120,12 +122,17 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ACTION_SPECS",
+    "MAP_ACTION_TIERS",
+    "MAP_DRY_RUN_ACTIONS",
+    "MAP_EXTRA_ACTION_TIERS",
     "ActionHttpResult",
     "ActionPrincipal",
     "ActionSpec",
     "HandlerResult",
     "OpsActionRecord",
+    "OpsActionStatusRecord",
     "OpsActionService",
+    "allowed_action",
     "failure_allowed_actions",
     "job_allowed_actions",
     "run_allowed_actions",
@@ -159,10 +166,22 @@ class ActionSpec:
     asynchronous: bool = False
 
 
+#: Map 확장 동작(parity §3.1 — ``x.<app>.<name>``). fixture ETL 미리보기는 효과가 없어 tier 0이고
+#: dry-run으로만 받는다.
+MAP_EXTRA_ACTION_TIERS: Final[Mapping[str, int]] = {"x.map.dataset_preview": 0}
+MAP_ACTION_TIERS: Final[Mapping[str, int]] = action_tiers(MAP_EXTRA_ACTION_TIERS)
+#: dry-run(효과 없는 계획)을 받는 동작. 미리보기는 tier 0으로 저장한다(common router와 같다).
+MAP_DRY_RUN_ACTIONS: Final[frozenset[str]] = frozenset(
+    {"request.create", "dataset.refresh", "x.map.dataset_preview"}
+)
+#: dry-run으로만 받는 동작(실제 실행이 없다).
+MAP_DRY_RUN_ONLY_ACTIONS: Final[frozenset[str]] = frozenset({"x.map.dataset_preview"})
+
+
 def _spec(
     action: str, *kinds: str, destructive: bool = False, asynchronous: bool = False
 ) -> ActionSpec:
-    return ActionSpec(action, DEFAULT_ACTION_TIERS[action], frozenset(kinds), destructive,
+    return ActionSpec(action, MAP_ACTION_TIERS[action], frozenset(kinds), destructive,
                       asynchronous)
 
 
@@ -176,11 +195,23 @@ ACTION_SPECS: Final[Mapping[str, ActionSpec]] = {
         _spec("schedule.start", "schedule"),
         _spec("schedule.stop", "schedule"),
         _spec("schedule.reset", "schedule"),
+        _spec("schedule.set_cron", "schedule"),
+        _spec("schedule.clear_cron", "schedule"),
         _spec("sensor.start", "sensor"),
         _spec("sensor.stop", "sensor"),
         _spec("failure.ack", "failure"),
         _spec("failure.mute", "failure"),
         _spec("failure.unmute", "failure"),
+        # 갱신 요청·실행 단위(parity §3.1·§3.2). 생성 대상은 ``work_item``/``update_request``(범주),
+        # 취소·즉시 실행은 작업 행 대상(kind = ``import_job``·``update_request``, id = uuid) — 공용
+        # ``WorkItemList``가 행 대상으로 보낸다.
+        _spec("request.create", "work_item", asynchronous=True),
+        _spec("request.cancel", "import_job", "update_request"),
+        _spec("request.dispatch", "update_request"),
+        # 데이터셋(parity §3.3). 대상 id는 :func:`kortravelmap.api.ops_parity.dataset_key`.
+        _spec("dataset.refresh", "dataset", asynchronous=True),
+        _spec("dataset.policy_update", "dataset"),
+        _spec("x.map.dataset_preview", "dataset"),
     )
 }
 
@@ -207,7 +238,7 @@ class ActionPrincipal:
             if self.can_operate and self.actor != OPS_ACTOR
             and (self.can_destructive or not spec.destructive)
         )
-        return ActionAccess(self.actor, self.scopes, names)
+        return ActionAccess(self.actor, self.scopes, names, tiers=MAP_ACTION_TIERS)
 
 
 def role_problem(spec: ActionSpec, principal: ActionPrincipal) -> str | None:
@@ -220,6 +251,17 @@ def role_problem(spec: ActionSpec, principal: ActionPrincipal) -> str | None:
 
 
 # allowed_actions -----------------------------------------------------------
+def allowed_action(
+    action: str,
+    principal: ActionPrincipal,
+    disabled: str | None,
+    *,
+    confirm_phrase: str | None = None,
+) -> list[OpsAllowedAction]:
+    """역할로 거른 ``allowed_actions`` 항목(없으면 빈 목록) — 다른 투영 모듈이 쓴다."""
+    return _allowed(action, principal, disabled, confirm_phrase=confirm_phrase)
+
+
 def _allowed(
     action: str,
     principal: ActionPrincipal,
@@ -359,10 +401,49 @@ def failure_allowed_actions(
     return items
 
 
+#: 운영 cron override의 분 필드 제한(``dagster_schedule_service._MIN_CRON_MINUTE_STEP``와 같다).
+CRON_MIN_MINUTE_STEP: Final[int] = 10
+
+SET_CRON_PARAMS: Final[tuple[OpsActionParam, ...]] = (
+    OpsActionParam(
+        name="cron",
+        label="cron(분 시 일 월 요일)",
+        kind="cron",
+        required=True,
+        max_length=120,
+        min_minute_step=CRON_MIN_MINUTE_STEP,
+        help=(
+            f"분 필드는 0~59 단일 값 또는 */N(N ≥ {CRON_MIN_MINUTE_STEP}). 저장 뒤 code location을 "
+            "다시 읽어야 반영된다."
+        ),
+    ),
+)
+
+
 def schedule_allowed_actions(
-    *, status: str | None, default_status: str | None, principal: ActionPrincipal
+    *,
+    status: str | None,
+    default_status: str | None,
+    principal: ActionPrincipal,
+    override_cron: str | None = None,
+    current_cron: str | None = None,
 ) -> list[OpsAllowedAction]:
-    """스케줄(§4.8a)의 ``allowed_actions``."""
+    """스케줄(§4.8a)의 ``allowed_actions``.
+
+    cron override(parity G5): ``schedule.set_cron``(params ``cron``)·``schedule.clear_cron``(저장된
+    override가 있을 때만). ``job.launch``는 Map 스케줄 행에서 **schedule 대상**으로 보낸다 — 그
+    스케줄의 실행 설정·execution scope manifest로 1회 실행하는 종전 run-now라서다(공용
+    ``target`` 재정의로 job에 보내면 schedule 실행 설정을 잃는다).
+    """
+    set_cron = [
+        item.model_copy(update={
+            "params": [
+                param.model_copy(update={"default": override_cron or current_cron})
+                for param in SET_CRON_PARAMS
+            ],
+        })
+        for item in _allowed("schedule.set_cron", principal, None)
+    ]
     return [
         *_allowed("schedule.start", principal,
                  "ALREADY_RUNNING" if status == "RUNNING" else None),
@@ -373,6 +454,12 @@ def schedule_allowed_actions(
             principal,
             None if status is not None and default_status is not None and status != default_status
             else "NOT_OVERRIDDEN",
+        ),
+        *set_cron,
+        *_allowed(
+            "schedule.clear_cron",
+            principal,
+            None if override_cron is not None else "NO_CRON_OVERRIDE",
         ),
         *_allowed("job.launch", principal, None),
     ]
@@ -572,9 +659,12 @@ async def _schedule_command(
     ctx: ActionContext,
     spec: ActionSpec,
     req: OpsActionRequest,
-    command: Literal["start", "stop", "reset", "run"],
+    command: Literal["start", "stop", "reset", "run", "update", "default"],
 ) -> HandlerResult:
-    """종전 감사 schedule 서비스(claim fencing·감사 이벤트) 경유. ``command_id`` = ``action_id``."""
+    """종전 감사 schedule 서비스(claim fencing·감사 이벤트) 경유. ``command_id`` = ``action_id``.
+
+    ``update``·``default``는 cron override 저장·삭제(``schedule.set_cron``·``schedule.clear_cron``,
+    parity G5)다 — 저장 뒤 code location reload까지 서비스가 한다."""
     schedule_name = req.target.id
     settings, client = ctx.settings, ctx.http_client
     async with contextlib.AsyncExitStack() as stack:
@@ -588,6 +678,29 @@ async def _schedule_command(
         def operation(
             guard: dagster_schedule_service.ScheduleMutationGuard,
         ) -> Awaitable[DagsterScheduleCommandResponse]:
+            if command == "update":
+                from kortravelmap.api.dagster_schema import DagsterScheduleOverrideRequest
+
+                return dagster_schedule_service.update_schedule(
+                    settings=settings,
+                    client=client,
+                    session=session,
+                    schedule_name=schedule_name,
+                    body=DagsterScheduleOverrideRequest(
+                        cron_schedule=str(req.params["cron"]).strip(),
+                        reason=req.reason,
+                    ),
+                    actor=ctx.access.actor,
+                    mutation_guard=guard,
+                )
+            if command == "default":
+                return dagster_schedule_service.reset_schedule_default(
+                    settings=settings,
+                    client=client,
+                    session=session,
+                    schedule_name=schedule_name,
+                    mutation_guard=guard,
+                )
             if command == "run":
                 from kortravelmap.api.dagster_schema import DagsterScheduleCommandRequest
 
@@ -616,10 +729,19 @@ async def _schedule_command(
                 command=command,
                 actor=ctx.access.actor,
                 reason=req.reason,
-                request_details={"command": command},
+                request_details=(
+                    {"cron_schedule": str(req.params["cron"]).strip()}
+                    if command == "update"
+                    else {"target": "code_default"}
+                    if command == "default"
+                    else {"command": command}
+                ),
                 command_id=UUID(ctx.action_id),
                 operation=operation,
             )
+        except dagster_schedule_service.DagsterScheduleValidationError:
+            # 저장 전 판정(cron 형식·스케줄 없음) — 효과가 없었다.
+            return _rejected("PARAM_INVALID_CRON" if command == "update" else "SCHEDULE_INVALID")
         except dagster_schedule_service.DagsterScheduleIdempotencyConflict as exc:
             conflict = {
                 "command_id": str(exc.command_id),
@@ -681,6 +803,29 @@ async def _schedule_state(
     command = req.action.split(".", 1)[1]
     assert command in ("start", "stop", "reset")
     return await _schedule_command(ctx, spec, req, command)  # type: ignore[arg-type]
+
+
+async def _schedule_cron(
+    ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
+) -> HandlerResult:
+    """``schedule.set_cron``·``schedule.clear_cron`` — 종전 PATCH ``/schedules/{name}`` 길."""
+    return await _schedule_command(
+        ctx, spec, req, "update" if req.action == "schedule.set_cron" else "default"
+    )
+
+
+def _deferred(name: str) -> Handler:
+    """도메인 동작 처리기(:mod:`kortravelmap.api.ops_work_actions`)를 호출 때 불러온다 — 그
+    모듈은 갱신 요청·취소·데이터셋 서비스를 import하므로 이 모듈과 순환하지 않게 한다."""
+
+    async def call(ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest) -> HandlerResult:
+        from kortravelmap.api import ops_work_actions
+
+        handler: Handler = getattr(ops_work_actions, name)
+        return await handler(ctx, spec, req)
+
+    call.__name__ = name
+    return call
 
 
 async def _sensor_toggle(
@@ -833,11 +978,19 @@ HANDLERS: Final[Mapping[str, Handler]] = {
     "schedule.start": _schedule_state,
     "schedule.stop": _schedule_state,
     "schedule.reset": _schedule_state,
+    "schedule.set_cron": _schedule_cron,
+    "schedule.clear_cron": _schedule_cron,
     "sensor.start": _sensor_toggle,
     "sensor.stop": _sensor_toggle,
     "failure.ack": _failure_action,
     "failure.mute": _failure_action,
     "failure.unmute": _failure_action,
+    "request.create": _deferred("request_create"),
+    "request.cancel": _deferred("request_cancel"),
+    "request.dispatch": _deferred("request_dispatch"),
+    "dataset.refresh": _deferred("dataset_refresh"),
+    "dataset.policy_update": _deferred("dataset_policy_update"),
+    "x.map.dataset_preview": _deferred("dataset_preview"),
 }
 
 
@@ -871,6 +1024,17 @@ def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
         return "TARGET_KIND_INVALID"
     if not req.target.id or len(req.target.id) > 200:
         return "TARGET_INVALID"
+    if spec.action in MAP_DRY_RUN_ONLY_ACTIONS and not req.dry_run:
+        return "DRY_RUN_REQUIRED"
+    if spec.action == "job.launch" and req.target.kind == "schedule":
+        # Map 스케줄 행의 run-now(그 스케줄의 실행 설정) — common job 실행기 밖의 Map 경로다.
+        return "PARAM_INVALID" if req.params else None
+    if spec.action == "schedule.set_cron":
+        return validate_action_params(SET_CRON_PARAMS, req.params)
+    if spec.action in DOMAIN_PARAM_ACTIONS:
+        # 명세가 DB(카탈로그·정책 문서)에 달려 있다 — 서비스가 저장 전에 비동기로 다시 검사한다
+        # (:meth:`OpsActionService._check_params`).
+        return None
     if spec.action in dagster_actions.DAGSTER_TARGETS:
         try:
             error = dagster_actions.validate_dagster_action(_dagster_request(req))
@@ -886,8 +1050,16 @@ def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:
     return "PARAM_INVALID" if req.params else None
 
 
+#: 매개변수 명세가 DB 상태(카탈로그·정책)에 달린 동작 — :mod:`kortravelmap.api.ops_work_actions`
+#: ``param_error``가 저장 전에 검사한다.
+DOMAIN_PARAM_ACTIONS: Final[frozenset[str]] = frozenset(
+    {"request.create", "dataset.policy_update", "x.map.dataset_preview", "dataset.refresh",
+     "request.cancel", "request.dispatch"}
+)
+
+
 # 서비스 --------------------------------------------------------------------
-class OpsActionRecord(BaseModel):
+class OpsActionStatusRecord(BaseModel):
     """``GET {ops}/actions/{action_id}`` 본문 ``data`` — 저장된 동작과 (unknown이면) 현재 판정."""
 
     model_config = ConfigDict(extra="forbid")
@@ -906,9 +1078,17 @@ class OpsActionRecord(BaseModel):
     created_at: datetime
     updated_at: datetime
     #: ``requery``면 이 결과는 다시 실행하지 않고 상위를 다시 조회해 확정한 것이다(common
-    #: ``ActionStore.resolve_unknown``). recover로 다시 실행한 결과는 ``None``이다.
-    resolved_by: Literal["requery"] | None = None
+    #: ``ActionStore.resolve_unknown``), ``operator``면 운영자가 대상 상태를 보고 확정했다
+    #: (``POST .../resolve``). recover로 다시 실행한 결과는 ``None``이다.
+    resolved_by: Literal["requery", "operator"] | None = None
+    resolution_actor: str | None = None
+    resolution_reason: str | None = None
     observed: dict[str, Any] | None = None
+
+
+#: 옛 이름(시험·재수출). 공용 대상별 이력 ``OpsActionRecord``와 schema 이름이 겹치지 않게 Map
+#: 상태 조회 모델은 ``OpsActionStatusRecord``다.
+OpsActionRecord = OpsActionStatusRecord
 
 
 @dataclass
@@ -1141,11 +1321,19 @@ class OpsActionService:
             confirm_text=confirm_text,
             confirm_phrase=confirm_phrase_for(spec, req),
             dry_run=req.dry_run,
-            dry_run_supported=False,
+            dry_run_supported=spec.action in MAP_DRY_RUN_ACTIONS,
         )
         if confirm is not None:
             return spec, 422, confirm
         return spec, 0, None
+
+    async def _check_params(self, req: OpsActionRequest) -> str | None:
+        """DB 상태에 달린 매개변수 명세 검사(저장 전 — 거절은 저장하지 않는다)."""
+        if req.action not in DOMAIN_PARAM_ACTIONS:
+            return None
+        from kortravelmap.api import ops_work_actions
+
+        return await ops_work_actions.param_error(self, req)
 
     async def submit(
         self,
@@ -1172,10 +1360,13 @@ class OpsActionService:
         if req.reason is not None:
             req = req.model_copy(update={"reason": redact_text(req.reason)})
         if (
-            code is None and spec is not None and spec.tier >= 2
+            code is None and spec is not None and spec.tier >= 2 and not req.dry_run
             and not _reason_has_text(req.reason)
         ):
             code, status = "REASON_REQUIRED", 422
+        if code is None and spec is not None:
+            code = await self._check_params(req)
+            status = 404 if code is not None and code.endswith("NOT_FOUND") else 422
         if code is not None or spec is None:
             return _problem(result="rejected", code=code or "ACTION_UNKNOWN", status=status or 422,
                             request_id=request_id, action_id=action_id,
@@ -1184,7 +1375,8 @@ class OpsActionService:
             actor=principal.actor,
             action_id=action_id,
             body=req.model_dump(mode="json"),
-            tier=spec.tier,
+            # 미리보기(dry-run)는 효과가 없어 tier 0으로 남긴다(common router와 같은 규칙).
+            tier=0 if req.dry_run else spec.tier,
             request_id=request_id,
         )
         if begin.kind == "replay":
@@ -1252,7 +1444,8 @@ class OpsActionService:
             code = role_problem(spec, principal) if spec else None
             return _problem(result="rejected", code=code or "FORBIDDEN", status=403,
                             request_id=request_id, action_id=key, title=_TITLES["rejected"])
-        if record.target_kind not in spec.target_kinds or record.tier != spec.tier:
+        expected_tier = 0 if record.dry_run else spec.tier
+        if record.target_kind not in spec.target_kinds or record.tier != expected_tier:
             return _problem(result=None, code="RECOVERY_NEEDS_OPERATOR", status=409,
                             request_id=request_id, action_id=key,
                             title="저장된 동작의 종류나 등급이 달라졌습니다.")
@@ -1307,7 +1500,7 @@ class OpsActionService:
                     if denied is not None:
                         return denied
                     record = resolved
-        view = OpsActionRecord(
+        view = OpsActionStatusRecord(
             action_id=record.action_id,
             action=record.action,
             target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
@@ -1321,7 +1514,11 @@ class OpsActionService:
             request_id=record.request_id,
             created_at=record.created_at,
             updated_at=record.updated_at,
-            resolved_by="requery" if record.resolved_by == "requery" else None,
+            resolved_by=(
+                record.resolved_by if record.resolved_by in ("requery", "operator") else None
+            ),
+            resolution_actor=record.resolution_actor,
+            resolution_reason=record.resolution_reason,
             observed=observed,
         )
         return ActionHttpResult(
@@ -1485,3 +1682,151 @@ class OpsActionService:
         await self._complete(principal.actor, key, token, result)
         return self._outcome(action_id=key, req=req, result=result, request_id=request_id,
                              started=started)
+
+    # 대상별 감사 이력·운영자 확정(parity §3.1) ---------------------------------------
+    async def history(
+        self,
+        *,
+        principal: ActionPrincipal,
+        target_kind: str,
+        target_id: str,
+        page_size: int,
+        before: tuple[str, int] | None,
+    ) -> tuple[list[ActionRecord], tuple[str, int] | None] | None:
+        """대상 하나의 감사 이력(최신 순). 현재 주체가 실행할 수 있는 그 대상 kind의 동작만.
+
+        동작 권한이 하나도 없으면 ``None``(403). 다른 actor의 행도 보인다(재생·복구는 불가 —
+        조회·복구는 같은 actor만)."""
+        visible = principal.access.visible(ACTION_SPECS)
+        if not visible:
+            return None
+        allowed = frozenset(
+            name for name in visible if target_kind in ACTION_SPECS[name].target_kinds
+        )
+        return await self.store.list_for_target(
+            target_kind, target_id, allowed_actions=allowed, limit=page_size, before=before
+        )
+
+    async def resolve(
+        self,
+        *,
+        principal: ActionPrincipal,
+        action_id: str,
+        actor: str | None,
+        resolution: Literal["applied", "not_applied"],
+        reason: str,
+        request_id: str,
+        session: AsyncSession | None = None,
+    ) -> ActionHttpResult:
+        """결과 미상(``unknown``)을 운영자가 대상 상태를 보고 확정한다.
+
+        ``applied`` → ``accepted``, ``not_applied`` → ``blocked``
+        (``OPERATOR_CONFIRMED_NOT_APPLIED``).
+        해소자는 원래 actor가 아니어도 되지만 그 동작 권한이 있어야 한다. 스케줄 동작이면 Map
+        schedule claim(그 스케줄의 후속 조작을 막는 도메인 fencing, ``command_id = action_id``)도
+        같은 판정으로 해제한다 — 옛 ``POST /schedules/{name}/claims/{id}/resolve``의 대체다.
+        """
+        started = time.monotonic()
+        visible = principal.access.visible(ACTION_SPECS)
+        if not visible:
+            return _problem(result="rejected", code="FORBIDDEN", status=403,
+                            request_id=request_id, action_id=action_id,
+                            title=_TITLES["rejected"])
+        try:
+            key = parse_idempotency_key(action_id)
+        except ValueError:
+            return _problem(result=None, code="ACTION_NOT_FOUND", status=404,
+                            request_id=request_id, action_id=action_id,
+                            title="동작을 찾을 수 없습니다.")
+        text_reason = redact_text(reason.strip())
+        if not _reason_has_text(text_reason):
+            return _problem(result="rejected", code="REASON_REQUIRED", status=422,
+                            request_id=request_id, action_id=key, title=_TITLES["rejected"])
+        # common resolve_by_operator는 (동작, 대상 kind) 쌍으로 거른다 — 한 동작이 대상 kind
+        # 둘(job.launch: job·schedule)이면 kind마다 한 번 더 부른다.
+        owner = actor or principal.actor
+        record: ActionRecord | None = None
+        state: str = "not_found"
+        for kinds in _target_kind_rounds(visible):
+            state, record = await self.store.resolve_by_operator(
+                owner, key, resolver=principal.actor, resolution=resolution,
+                reason=text_reason, targets=kinds, request_id=request_id,
+            )
+            if state != "not_found":
+                break
+        if record is None or state == "not_found":
+            return _problem(result=None, code="ACTION_NOT_FOUND", status=404,
+                            request_id=request_id, action_id=key,
+                            title="동작을 찾을 수 없습니다.")
+        if state == "dry_run":
+            return _problem(result=None, code="ACTION_NOT_RESOLVABLE", status=409,
+                            request_id=request_id, action_id=key,
+                            title="미리보기 동작은 확정하지 않습니다.")
+        if state == "in_progress":
+            return _problem(result=None, code=IDEMPOTENCY_IN_PROGRESS, status=409,
+                            request_id=request_id, action_id=key,
+                            title="같은 동작을 처리하는 중입니다.")
+        if state == "not_unknown":
+            return _problem(result=None, code="ACTION_NOT_UNKNOWN", status=409,
+                            request_id=request_id, action_id=key,
+                            title="결과를 모르는 동작만 확정할 수 있습니다.")
+        if record.target_kind == "schedule":
+            await self._resolve_schedule_claim(record, resolution, principal.actor,
+                                               text_reason, session)
+        outcome = OpsActionOutcome(
+            action_id=record.action_id,
+            action=record.action,
+            target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
+            result=record.result or "unknown",
+            effect=record.effect,
+            reason_code=record.reason_code,
+        )
+        return ActionHttpResult(
+            200, {"data": outcome.model_dump(mode="json"), "meta": _meta(request_id, started)}
+        )
+
+    async def _resolve_schedule_claim(
+        self,
+        record: ActionRecord,
+        resolution: Literal["applied", "not_applied"],
+        resolver: str,
+        reason: str,
+        session: AsyncSession | None,
+    ) -> None:
+        """그 동작이 잡은 schedule claim이 남아 있으면 같은 판정으로 푼다(없으면 그대로)."""
+        async with contextlib.AsyncExitStack() as stack:
+            if session is None:
+                session = await stack.enter_async_context(
+                    AsyncSession(self.engine, expire_on_commit=False)
+                )
+            try:
+                await dagster_schedule_service.resolve_schedule_active_claim(
+                    session,
+                    schedule_name=record.target_id,
+                    command_id=UUID(record.action_id),
+                    resolution=(
+                        "confirmed_applied" if resolution == "applied"
+                        else "confirmed_not_applied"
+                    ),
+                    actor=resolver,
+                    reason=reason,
+                )
+            except (
+                dagster_schedule_service.DagsterScheduleClaimNotFound,
+                dagster_schedule_service.DagsterScheduleClaimResolutionConflict,
+            ):
+                # claim이 이미 풀렸거나(정상 완료·다른 해소) 같은 해소가 기록돼 있다.
+                return
+            except dagster_schedule_service.DagsterScheduleStorageUnavailable:
+                logger.warning("schedule claim 해제 실패(저장소) action_id=%s", record.action_id)
+
+
+def _target_kind_rounds(visible: list[str]) -> list[dict[str, str]]:
+    """``resolve_by_operator`` ``targets``(동작 → kind 하나)를 kind가 둘인 동작까지 나눈다."""
+    rounds: list[dict[str, str]] = []
+    for name in visible:
+        for index, kind in enumerate(sorted(ACTION_SPECS[name].target_kinds)):
+            while len(rounds) <= index:
+                rounds.append({})
+            rounds[index][name] = kind
+    return rounds

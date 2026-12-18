@@ -459,6 +459,12 @@
         "478_lotte_hotel_brand_alias"
       ],
       "revision": "479_place_ai_research"
+    },
+    {
+      "down_revision": [
+        "479_place_ai_research"
+      ],
+      "revision": "480_ops_action_resolution"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

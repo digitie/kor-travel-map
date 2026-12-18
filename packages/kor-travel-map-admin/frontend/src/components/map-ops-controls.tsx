@@ -1,15 +1,18 @@
 "use client";
 
 import {
+  clearOpsActionStorage,
+  createOpsActionStateStore,
   OpsActionStateProvider,
   useOpsActionStateStore,
   opsNavLabel,
   type OpsActionHandlers,
 } from "@kor-travel/ui/ops";
-import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { MapOpsSession } from "@/components/map-ops-session";
 import { mapActionAdapter, readMapAccess, type MapAccess } from "@/api/map-ops-actions";
+import { subscribeAdminLogout } from "@/lib/admin-auth-events";
 import { MAP_FAILURES_HREF, MAP_OPS_ROUTES } from "@/lib/admin-nav";
 
 const Access = createContext<MapAccess | null>(null);
@@ -27,11 +30,29 @@ export function MapControlSession({ children }: { children: ReactNode }) {
     <MapOpsSession verify={verify}>
       {access && (
         <Access.Provider key={access.revision} value={access}>
-          <OpsActionStateProvider>{children}</OpsActionStateProvider>
+          <ActionState owner={access.revision}>{children}</ActionState>
         </Access.Provider>
       )}
     </MapOpsSession>
   );
+}
+
+/**
+ * 동작 상태 저장소 — 확정되지 않은 의도(같은 키·본문으로만 다시 보낸다)를 탭 범위 `sessionStorage`에 남긴다
+ * (parity G3). 새로고침 뒤에도 결과 미상 요청이 고정된다. 세션 revision이 주인이라 다른 로그인과 섞이지 않는다.
+ */
+function ActionState({ owner, children }: { owner: string; children: ReactNode }) {
+  const store = useMemo(
+    () => createOpsActionStateStore({
+      storage: typeof window === "undefined" ? null : window.sessionStorage,
+      namespace: "map-ops",
+      owner,
+    }),
+    [owner],
+  );
+  // 로그아웃하면 남긴 의도를 모두 지운다(다음 운영자가 이어받지 않게).
+  useEffect(() => subscribeAdminLogout(() => clearOpsActionStorage(window.sessionStorage)), []);
+  return <OpsActionStateProvider store={store}>{children}</OpsActionStateProvider>;
 }
 
 export function useMapControls(access: MapAccess, refresh: () => void) {
@@ -50,6 +71,7 @@ export function useMapControls(access: MapAccess, refresh: () => void) {
   const actions: OpsActionHandlers = {
     run: request => adapter().run(request),
     checkStatus: id => adapter().checkStatus(id),
+    resolve: (id, body) => adapter().resolve(id, body),
     onResult: ({ result }) => {
       if (!lifetime.current?.signal.aborted && (result === "accepted" || result === "unchanged")) refresh();
     },

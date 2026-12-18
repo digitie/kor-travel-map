@@ -910,7 +910,7 @@ _SEAL_SCHEMA_OWNER_ACL = (
 
 #: runtime이 ``ops.ops_action``에서 고칠 수 있는 상태 열. common ``store_upgrade_sql``의
 #: runtime 열 권한과 같은 순서·같은 집합이다(``tests/unit/test_ops_event_ledger_ddl.py``가
-#: 475 사이드카와 대조한다). 조정기의 ``REVOKE ALL ON ALL TABLES``는 열 권한까지 거둬
+#: 475·480 사이드카와 대조한다). 조정기의 ``REVOKE ALL ON ALL TABLES``는 열 권한까지 거둬
 #: 가므로 여기 빠진 열은 조정 뒤 runtime이 못 고친다(dev10 재조회 확정 ``resolved_*``).
 OPS_ACTION_RUNTIME_UPDATE_COLUMNS: Final[tuple[str, ...]] = (
     "state",
@@ -924,6 +924,8 @@ OPS_ACTION_RUNTIME_UPDATE_COLUMNS: Final[tuple[str, ...]] = (
     "recovered_request_id",
     "resolved_by",
     "resolved_request_id",
+    "resolution_actor",
+    "resolution_reason",
     "updated_at",
 )
 
@@ -932,10 +934,23 @@ OPS_ACTION_RUNTIME_UPDATE_COLUMNS: Final[tuple[str, ...]] = (
 #: 여기서 다시 주는 것은 인벤토리에 "runtime이 원장에 할 수 있는 일"을 한 곳에 적어 두기 위해서다.
 #: 정비 역할(``ktm_feature_service``)의 열 권한은 runtime REVOKE 대상이 아니다 —
 #: migration이 준 것이 남는다.
+#: 480(운영자 확정) 전 DB의 열 목록 — 475~479에서 조정기가 돌면 없는 열에 권한을 줄 수 없다.
+_OPS_ACTION_PRE_480_COLUMNS: Final[tuple[str, ...]] = tuple(
+    column
+    for column in OPS_ACTION_RUNTIME_UPDATE_COLUMNS
+    if column not in ("resolution_actor", "resolution_reason")
+)
+
 _OPS_LEDGER_ACL = (
     "DO $ops_ledger_acl$ BEGIN "
-    "IF pg_catalog.to_regclass('ops.ops_action') IS NOT NULL THEN "
+    "IF pg_catalog.to_regclass('ops.ops_action') IS NULL THEN RETURN; END IF; "
+    "IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute "
+    "WHERE attrelid = 'ops.ops_action'::regclass AND attname = 'resolution_reason' "
+    "AND NOT attisdropped) THEN "
     f"GRANT UPDATE ({', '.join(OPS_ACTION_RUNTIME_UPDATE_COLUMNS)}) ON TABLE ops.ops_action "
+    "TO ktm_feature_runtime; "
+    "ELSE "
+    f"GRANT UPDATE ({', '.join(_OPS_ACTION_PRE_480_COLUMNS)}) ON TABLE ops.ops_action "
     "TO ktm_feature_runtime; END IF; "
     "END $ops_ledger_acl$",
     "GRANT EXECUTE ON FUNCTION ops.emit_event(...) TO ktm_feature_runtime",

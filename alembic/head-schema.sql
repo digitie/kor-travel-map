@@ -13940,12 +13940,15 @@ BEGIN
     RAISE EXCEPTION 'ops_action: 완료된 감사 행은 지울 수 없다'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
-  -- 재조회 확정 표시는 unknown → 확정 전이에서만 붙는다(위조·떼기 금지).
+  -- 확정 표시(재조회·운영자)는 unknown → 확정 전이에서만 붙는다(위조·떼기 금지).
   IF (NEW.resolved_by IS DISTINCT FROM OLD.resolved_by
-      OR NEW.resolved_request_id IS DISTINCT FROM OLD.resolved_request_id)
+      OR NEW.resolved_request_id IS DISTINCT FROM OLD.resolved_request_id
+      OR NEW.resolution_actor IS DISTINCT FROM OLD.resolution_actor
+      OR NEW.resolution_reason IS DISTINCT FROM OLD.resolution_reason)
      AND NOT (OLD.state = 'done' AND OLD.result = 'unknown' AND NEW.state = 'done'
-              AND NEW.result IS DISTINCT FROM 'unknown' AND NEW.resolved_by = 'requery') THEN
-    RAISE EXCEPTION 'ops_action: 재조회 확정 표시는 unknown 확정에서만 바꿀 수 있다'
+              AND NEW.result IS DISTINCT FROM 'unknown'
+              AND NEW.resolved_by IN ('requery', 'operator')) THEN
+    RAISE EXCEPTION 'ops_action: 확정 표시는 unknown 확정에서만 바꿀 수 있다'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
   -- 정비 역할(표 소유자 아님)은 purge 전 lease 만료 시도를 unknown(202)으로 확정하는 것만 한다.
@@ -18480,7 +18483,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text, '480_ops_action_resolution'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -20041,11 +20044,14 @@ CREATE TABLE ops.ops_action (
     resolved_request_id text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    resolution_actor text,
+    resolution_reason text,
     CONSTRAINT ops_action_attempt_check CHECK ((attempt >= 1)),
     CONSTRAINT ops_action_done_has_result CHECK (((state <> 'done'::text) OR (result IS NOT NULL))),
     CONSTRAINT ops_action_http_status CHECK (((http_status IS NULL) OR ((http_status >= 200) AND (http_status <= 599)))),
     CONSTRAINT ops_action_in_progress_shape CHECK (((state <> 'in_progress'::text) OR ((result IS NULL) AND (lease_until IS NOT NULL) AND (attempt_token IS NOT NULL)))),
-    CONSTRAINT ops_action_resolved_by_check CHECK ((resolved_by = 'requery'::text)),
+    CONSTRAINT ops_action_operator_resolution CHECK ((((NOT (resolved_by IS DISTINCT FROM 'operator'::text)) = (resolution_actor IS NOT NULL)) AND ((resolution_reason IS NULL) OR (resolved_by = 'operator'::text)))),
+    CONSTRAINT ops_action_resolved_by_check CHECK ((resolved_by = ANY (ARRAY['requery'::text, 'operator'::text]))),
     CONSTRAINT ops_action_result_check CHECK ((result = ANY (ARRAY['accepted'::text, 'unchanged'::text, 'blocked'::text, 'unknown'::text]))),
     CONSTRAINT ops_action_state_check CHECK ((state = ANY (ARRAY['in_progress'::text, 'done'::text]))),
     CONSTRAINT ops_action_tier_check CHECK (((tier >= 0) AND (tier <= 3)))
@@ -24391,6 +24397,13 @@ CREATE INDEX ops_action_created_idx ON ops.ops_action USING btree (created_at);
 --
 
 CREATE INDEX ops_action_request_idx ON ops.ops_action USING btree (request_id) WHERE (request_id IS NOT NULL);
+
+
+--
+-- Name: ops_action_target_idx; Type: INDEX; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX ops_action_target_idx ON ops.ops_action USING btree (target_kind, target_id, created_at DESC, id DESC);
 
 
 --
@@ -31137,6 +31150,20 @@ GRANT UPDATE(resolved_request_id) ON TABLE ops.ops_action TO ktm_feature_runtime
 
 GRANT UPDATE(updated_at) ON TABLE ops.ops_action TO ktm_feature_runtime;
 GRANT UPDATE(updated_at) ON TABLE ops.ops_action TO ktm_feature_service;
+
+
+--
+-- Name: COLUMN ops_action.resolution_actor; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(resolution_actor) ON TABLE ops.ops_action TO ktm_feature_runtime;
+
+
+--
+-- Name: COLUMN ops_action.resolution_reason; Type: ACL; Schema: ops; Owner: ktm_feature_schema_owner
+--
+
+GRANT UPDATE(resolution_reason) ON TABLE ops.ops_action TO ktm_feature_runtime;
 
 
 --

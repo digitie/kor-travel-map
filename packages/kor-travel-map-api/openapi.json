@@ -22928,6 +22928,24 @@
         "title": "OpeningTime",
         "type": "object"
       },
+      "OpsActionHistory": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/actions`의 `data`(cursor는 `meta.page`).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsActionRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsActionHistory",
+        "type": "object"
+      },
       "OpsActionOutcome": {
         "additionalProperties": false,
         "description": "동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.",
@@ -22988,9 +23006,214 @@
         "title": "OpsActionOutcome",
         "type": "object"
       },
+      "OpsActionParam": {
+        "additionalProperties": false,
+        "description": "동작 매개변수 하나의 명세(parity §3.1).\n\nUI는 명세대로 그리고 서버는 같은 명세로 다시 검사한다.\n\n- `when`: `{다른 매개변수 이름: [허용 값…]}`. 모두 맞을 때만 보이고 보낸다(숨은 값은 거절).\n- `min`·`max`: integer·number 값 범위. `max_length`: text·textarea·cron·list 항목 길이.\n- `max_items`: list 항목 수 상한. list는 줄바꿈·쉼표로 나눈 문자열 목록이다.\n- `min_minute_step`: cron 분 필드 제한(단일 값 또는 `*/N`, N ≥ 이 값).",
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "textarea",
+              "integer",
+              "number",
+              "select",
+              "boolean",
+              "cron",
+              "list"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "max_items": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Items"
+          },
+          "max_length": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Length"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "min_minute_step": {
+            "anyOf": [
+              {
+                "maximum": 59.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Minute Step"
+          },
+          "name": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpsActionParamOption"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "kind"
+        ],
+        "title": "OpsActionParam",
+        "type": "object"
+      },
+      "OpsActionParamOption": {
+        "additionalProperties": false,
+        "description": "select 선택지. `when`이 있으면 그 조건이 맞을 때만 보이고 허용된다(연쇄 선택).",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "OpsActionParamOption",
+        "type": "object"
+      },
       "OpsActionRecord": {
         "additionalProperties": false,
-        "description": "``GET {ops}/actions/{action_id}`` 본문 ``data`` — 저장된 동작과 (unknown이면) 현재 판정.",
+        "description": "대상별 감사 이력 한 행(`GET {ops}/actions?target_kind=&target_id=`). `reason`은 가린 값.",
         "properties": {
           "action": {
             "title": "Action",
@@ -23000,14 +23223,23 @@
             "title": "Action Id",
             "type": "string"
           },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
           "attempt": {
+            "minimum": 1.0,
             "title": "Attempt",
             "type": "integer"
           },
           "created_at": {
-            "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "effect": {
             "anyOf": [
@@ -23021,32 +23253,21 @@
             ],
             "title": "Effect"
           },
-          "http_status": {
+          "reason": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Http Status"
-          },
-          "observed": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed"
+            "title": "Reason"
           },
           "reason_code": {
             "anyOf": [
               {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
                 "type": "string"
               },
               {
@@ -23066,10 +23287,35 @@
             ],
             "title": "Request Id"
           },
+          "resolution_actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Actor"
+          },
+          "resolution_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Reason"
+          },
           "resolved_by": {
             "anyOf": [
               {
-                "const": "requery",
+                "enum": [
+                  "requery",
+                  "operator"
+                ],
                 "type": "string"
               },
               {
@@ -23108,11 +23354,16 @@
             "$ref": "#/components/schemas/OpsActionTarget"
           },
           "tier": {
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
             "title": "Tier",
             "type": "integer"
           },
           "updated_at": {
-            "format": "date-time",
             "title": "Updated At",
             "type": "string"
           }
@@ -23121,14 +23372,11 @@
           "action_id",
           "action",
           "target",
+          "actor",
           "tier",
           "state",
           "result",
-          "http_status",
-          "reason_code",
-          "effect",
           "attempt",
-          "request_id",
           "created_at",
           "updated_at"
         ],
@@ -23206,6 +23454,215 @@
         "title": "OpsActionRequest",
         "type": "object"
       },
+      "OpsActionResolution": {
+        "additionalProperties": false,
+        "description": "`POST {ops}/actions/{action_id}/resolve` 본문.\n\n결과 미상(`unknown`)을 운영자가 대상 상태를 확인해 확정한다.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "reason": {
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          },
+          "resolution": {
+            "enum": [
+              "applied",
+              "not_applied"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolution",
+          "reason"
+        ],
+        "title": "OpsActionResolution",
+        "type": "object"
+      },
+      "OpsActionStatusRecord": {
+        "additionalProperties": false,
+        "description": "``GET {ops}/actions/{action_id}`` 본문 ``data`` — 저장된 동작과 (unknown이면) 현재 판정.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "resolution_actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Actor"
+          },
+          "resolution_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Reason"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "requery",
+                  "operator"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "unchanged",
+                  "blocked",
+                  "unknown",
+                  "rejected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "state": {
+            "enum": [
+              "in_progress",
+              "done"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/OpsActionTarget"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "action",
+          "target",
+          "tier",
+          "state",
+          "result",
+          "http_status",
+          "reason_code",
+          "effect",
+          "attempt",
+          "request_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "OpsActionStatusRecord",
+        "type": "object"
+      },
       "OpsActionTarget": {
         "additionalProperties": false,
         "properties": {
@@ -23278,7 +23735,7 @@
       },
       "OpsAllowedAction": {
         "additionalProperties": false,
-        "description": "서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.",
+        "description": "서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.\n\n`target`이 있으면 UI는 행 대상 대신 이 대상으로 보낸다(예: 스케줄 행의 `job.launch` → job).\n`params`가 있으면 UI가 확인 단계 안에 입력 칸을 그린다(parity §3.1).",
         "properties": {
           "action": {
             "title": "Action",
@@ -23322,6 +23779,30 @@
               }
             ],
             "title": "Label Key"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpsActionParam"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsActionTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tier": {
             "enum": [
@@ -23486,6 +23967,80 @@
           "ended_at"
         ],
         "title": "OpsCallRecord",
+        "type": "object"
+      },
+      "OpsCancellation": {
+        "additionalProperties": false,
+        "description": "작업 취소 상태. `failed_members`·`failed_runs`는 취소하지 못한 구성원 키·Dagster run id다.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsWorkItemError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failed_members": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed Members",
+            "type": "array"
+          },
+          "failed_runs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed Runs",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "requested",
+              "in_progress",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unresolved": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Unresolved",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "OpsCancellation",
         "type": "object"
       },
       "OpsCapabilities": {
@@ -23683,6 +24238,17 @@
       "OpsContainer": {
         "additionalProperties": false,
         "properties": {
+          "container_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container Id"
+          },
           "cpu_pct": {
             "anyOf": [
               {
@@ -23709,6 +24275,17 @@
           "host": {
             "title": "Host",
             "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
           },
           "mem_bytes": {
             "anyOf": [
@@ -23767,6 +24344,17 @@
             "title": "Sampled",
             "type": "boolean"
           },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service"
+          },
           "shared_network": {
             "default": false,
             "title": "Shared Network",
@@ -23782,6 +24370,17 @@
               }
             ],
             "title": "State"
+          },
+          "status_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Text"
           }
         },
         "required": [
@@ -23836,6 +24435,52 @@
         "title": "OpsDatabase",
         "type": "object"
       },
+      "OpsDatasetActual": {
+        "additionalProperties": false,
+        "properties": {
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "observed_interval_p50_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Interval P50 Ms"
+          }
+        },
+        "required": [
+          "last_success_at",
+          "last_attempt_at",
+          "observed_interval_p50_ms"
+        ],
+        "title": "OpsDatasetActual",
+        "type": "object"
+      },
       "OpsDatasetCatalogInfo": {
         "additionalProperties": false,
         "description": "ETL 카탈로그가 아는 dataset 메타.",
@@ -23877,6 +24522,76 @@
           "preview"
         ],
         "title": "OpsDatasetCatalogInfo",
+        "type": "object"
+      },
+      "OpsDatasetCompleteness": {
+        "additionalProperties": false,
+        "properties": {
+          "quarantined_rows": {
+            "minimum": 0.0,
+            "title": "Quarantined Rows",
+            "type": "integer"
+          },
+          "ratio": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Ratio",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ratio",
+          "quarantined_rows"
+        ],
+        "title": "OpsDatasetCompleteness",
+        "type": "object"
+      },
+      "OpsDatasetDetail": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/datasets/{dataset_key}`의 `data`.",
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/OpsDatasetItem"
+          },
+          "policy_document": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsPolicyDocument"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recent_events": {
+            "items": {
+              "$ref": "#/components/schemas/OpsRunEvent"
+            },
+            "title": "Recent Events",
+            "type": "array"
+          },
+          "recent_work_items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsWorkItem"
+            },
+            "title": "Recent Work Items",
+            "type": "array"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/OpsDatasetScope"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "item",
+          "scopes",
+          "recent_work_items",
+          "recent_events"
+        ],
+        "title": "OpsDatasetDetail",
         "type": "object"
       },
       "OpsDatasetDetailData": {
@@ -24366,6 +25081,30 @@
         "title": "OpsDatasetExecution",
         "type": "object"
       },
+      "OpsDatasetFlags": {
+        "additionalProperties": false,
+        "properties": {
+          "cooldown": {
+            "title": "Cooldown",
+            "type": "boolean"
+          },
+          "quarantined": {
+            "title": "Quarantined",
+            "type": "boolean"
+          },
+          "quota_exhausted": {
+            "title": "Quota Exhausted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "quarantined",
+          "cooldown",
+          "quota_exhausted"
+        ],
+        "title": "OpsDatasetFlags",
+        "type": "object"
+      },
       "OpsDatasetFreshness": {
         "additionalProperties": false,
         "description": "정책 SLA와 마지막 성공으로 서버가 계산한 freshness.",
@@ -24613,6 +25352,257 @@
           "dataset_issues"
         ],
         "title": "OpsDatasetGridRow",
+        "type": "object"
+      },
+      "OpsDatasetIssues": {
+        "additionalProperties": false,
+        "properties": {
+          "open_count": {
+            "minimum": 0.0,
+            "title": "Open Count",
+            "type": "integer"
+          },
+          "severity_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Severity Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "open_count"
+        ],
+        "title": "OpsDatasetIssues",
+        "type": "object"
+      },
+      "OpsDatasetItem": {
+        "additionalProperties": false,
+        "description": "데이터셋 하나(§4.8a). 실제 갱신·미리보기(`dry_run: true`)는 각자 `allowed_actions` 항목.\n\n`dimensions`는 같은 데이터셋을 범위별로 나눈 행의 식별 차원이다(parity G8). `dataset_key`는\n차원까지 포함해 행마다 유일해야 한다.",
+        "properties": {
+          "active_work_item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsWorkItemRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actual": {
+            "$ref": "#/components/schemas/OpsDatasetActual"
+          },
+          "allowed_actions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsAllowedAction"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "completeness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsDatasetCompleteness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "consecutive_failures": {
+            "minimum": 0.0,
+            "title": "Consecutive Failures",
+            "type": "integer"
+          },
+          "cooldown_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooldown Until"
+          },
+          "dataset_key": {
+            "title": "Dataset Key",
+            "type": "string"
+          },
+          "dimensions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsDimension"
+            },
+            "title": "Dimensions",
+            "type": "array"
+          },
+          "flags": {
+            "$ref": "#/components/schemas/OpsDatasetFlags"
+          },
+          "issues": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsDatasetIssues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "latest_work_item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsWorkItemRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/OpsDatasetPolicy"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsQuotaUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Schedule Names",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "fresh",
+              "due",
+              "stale",
+              "failing",
+              "unknown",
+              "never_run",
+              "disabled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_key",
+          "label",
+          "state",
+          "flags",
+          "policy",
+          "actual",
+          "consecutive_failures",
+          "cooldown_until",
+          "quota",
+          "completeness",
+          "allowed_actions"
+        ],
+        "title": "OpsDatasetItem",
+        "type": "object"
+      },
+      "OpsDatasetList": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/datasets`의 `data`.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsDatasetItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsDatasetList",
+        "type": "object"
+      },
+      "OpsDatasetPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "expected_interval_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Interval Ms"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sla_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sla Ms"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "revision",
+          "expected_interval_ms",
+          "sla_ms"
+        ],
+        "title": "OpsDatasetPolicy",
         "type": "object"
       },
       "OpsDatasetPreviewBudget": {
@@ -25141,6 +26131,93 @@
         "title": "OpsDatasetScheduleSummary",
         "type": "object"
       },
+      "OpsDatasetScope": {
+        "additionalProperties": false,
+        "description": "데이터셋 상세의 범위 하나(parity G8). `cursor`는 가린 수집 cursor JSON.",
+        "properties": {
+          "consecutive_failures": {
+            "minimum": 0.0,
+            "title": "Consecutive Failures",
+            "type": "integer"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "eligible_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible After"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_failure_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failure At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "state": {
+            "enum": [
+              "fresh",
+              "due",
+              "stale",
+              "failing",
+              "unknown",
+              "never_run",
+              "disabled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "state",
+          "last_success_at",
+          "last_failure_at",
+          "consecutive_failures"
+        ],
+        "title": "OpsDatasetScope",
+        "type": "object"
+      },
       "OpsDatasetScopeRefreshCapability": {
         "additionalProperties": false,
         "description": "직접 갱신 요청에서 선택 가능한 effective sync scope 계약.",
@@ -25436,6 +26513,38 @@
         "title": "OpsDedupFpStatsRecord",
         "type": "object"
       },
+      "OpsDimension": {
+        "additionalProperties": false,
+        "description": "행을 나누는 차원 하나(예: provider·sync_scope·operation). 키는 열 식별자다.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value"
+        ],
+        "title": "OpsDimension",
+        "type": "object"
+      },
       "OpsDisk": {
         "additionalProperties": false,
         "properties": {
@@ -25505,6 +26614,23 @@
         "title": "OpsEnvelope[InboundRequestList]",
         "type": "object"
       },
+      "OpsEnvelope_OpsActionHistory_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsActionHistory"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsActionHistory]",
+        "type": "object"
+      },
       "OpsEnvelope_OpsActionOutcome_": {
         "additionalProperties": false,
         "properties": {
@@ -25522,11 +26648,11 @@
         "title": "OpsEnvelope[OpsActionOutcome]",
         "type": "object"
       },
-      "OpsEnvelope_OpsActionRecord_": {
+      "OpsEnvelope_OpsActionStatusRecord_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OpsActionRecord"
+            "$ref": "#/components/schemas/OpsActionStatusRecord"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -25536,7 +26662,7 @@
           "data",
           "meta"
         ],
-        "title": "OpsEnvelope[OpsActionRecord]",
+        "title": "OpsEnvelope[OpsActionStatusRecord]",
         "type": "object"
       },
       "OpsEnvelope_OpsCallRecord_": {
@@ -25571,6 +26697,40 @@
           "meta"
         ],
         "title": "OpsEnvelope[OpsCapabilities]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsDatasetDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsDatasetDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsDatasetDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsDatasetList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsDatasetList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsDatasetList]",
         "type": "object"
       },
       "OpsEnvelope_OpsFailureList_": {
@@ -25707,6 +26867,74 @@
           "meta"
         ],
         "title": "OpsEnvelope[OpsScheduleList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsWorkItemDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsWorkItemDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsWorkItemDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsWorkItemEvents_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsWorkItemEvents"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsWorkItemEvents]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsWorkItemList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsWorkItemList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsWorkItemList]",
+        "type": "object"
+      },
+      "OpsEnvelope_RequestActionList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RequestActionList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[RequestActionList]",
         "type": "object"
       },
       "OpsEnvelope_TimelineData_": {
@@ -27126,6 +28354,95 @@
         "title": "OpsPageMeta",
         "type": "object"
       },
+      "OpsPolicyDocument": {
+        "additionalProperties": false,
+        "description": "편집할 수 있는 정책(parity G8). 필드 명세는 동작 매개변수와 같은 모양이다.\n\n저장은 `dataset.policy_update`(params `expected_revision`·`values`). `values`는 **보이는\n필드 전체**를 담은 문서이고(부분 갱신이 아니다) 비운 선택 필드는 `null`(= 값 지움)이다.\n조건(`when`)으로 숨은 필드는 보내지 않으며 서버는 그 값을 지운다. 서버는\n`validate_action_params(fields, values)`로 검사한다. `revision`이 None이면 아직 정책이\n없다(생성). `editable`이 거짓이면 `disabled_reason`을 보인다.",
+        "properties": {
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/OpsActionParam"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "pattern": "^(0|[1-9][0-9]{0,18})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "fields",
+          "values",
+          "editable"
+        ],
+        "title": "OpsPolicyDocument",
+        "type": "object"
+      },
       "OpsPressure": {
         "additionalProperties": false,
         "description": "커널의 10초 이동평균과 수집기 누적 초의 2분 변화율을 구분한다.",
@@ -27330,6 +28647,37 @@
           "message"
         ],
         "title": "OpsProblemFieldError",
+        "type": "object"
+      },
+      "OpsProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "ratio": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          }
+        },
+        "title": "OpsProgress",
         "type": "object"
       },
       "OpsQuotaUsage": {
@@ -27714,6 +29062,67 @@
         "title": "OpsRunDetail",
         "type": "object"
       },
+      "OpsRunEvent": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/dagster/runs/{run_id}/events` 항목 — 로그 레코드(§4.8)의 부분집합 + `step_key`.\n\n서버 step 필터는 `?step_key=`(여러 번 줄 수 있다)다. `message`는 가린 원문(2 KiB 상한).",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "DEBUG",
+              "INFO",
+              "WARNING",
+              "ERROR",
+              "CRITICAL"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "log_id": {
+            "title": "Log Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "step_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Key"
+          }
+        },
+        "required": [
+          "log_id",
+          "at",
+          "level",
+          "step_key",
+          "event"
+        ],
+        "title": "OpsRunEvent",
+        "type": "object"
+      },
       "OpsRunFailure": {
         "additionalProperties": false,
         "description": "원인 사슬 — 바깥(run) → 안(upstream) 순서.",
@@ -28024,6 +29433,17 @@
             ],
             "title": "Cron"
           },
+          "default_cron": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Cron"
+          },
           "default_status": {
             "anyOf": [
               {
@@ -28092,6 +29512,39 @@
               }
             ],
             "title": "Next Tick At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "override_cron": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Cron"
+          },
+          "override_effective": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Effective"
           },
           "repository": {
             "anyOf": [
@@ -28339,7 +29792,7 @@
       },
       "OpsTickSummary": {
         "additionalProperties": false,
-        "description": "마지막 tick. `status`는 Dagster tick 상태(`SUCCESS`·`FAILURE`·`SKIPPED`·`STARTED`).",
+        "description": "마지막 tick. `status`는 Dagster tick 상태(`SUCCESS`·`FAILURE`·`SKIPPED`·`STARTED`).\n\n`error_message`는 서버가 가린 한 줄(300자 상한)이다.",
         "properties": {
           "at": {
             "anyOf": [
@@ -28363,6 +29816,18 @@
               }
             ],
             "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
           },
           "run_id": {
             "anyOf": [
@@ -28479,6 +29944,454 @@
           "connected_clients"
         ],
         "title": "OpsValkey",
+        "type": "object"
+      },
+      "OpsWorkItem": {
+        "additionalProperties": false,
+        "description": "Dagster run 위에 앱이 묶는 작업 단위(갱신 요청·import job·crawl run 등, parity §3.2).\n\n`kind`는 앱 범주, `(kind, item_id)`가 앱 안에서 유일하다. `run`은 대표 Dagster run.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "allowed_actions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsAllowedAction"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "cancellation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsCancellation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "dimensions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsDimension"
+            },
+            "title": "Dimensions",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsWorkItemError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsWorkItemRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsWorkItemRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "canceling",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "kind",
+          "item_id",
+          "status",
+          "created_at"
+        ],
+        "title": "OpsWorkItem",
+        "type": "object"
+      },
+      "OpsWorkItemDetail": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/work-items/{kind}/{item_id}`의 `data`. 이벤트 다음 쪽은 `.../events?cursor=`.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OpsRunEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "events_next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events Next Cursor"
+          },
+          "item": {
+            "$ref": "#/components/schemas/OpsWorkItem"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/OpsWorkItemMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/OpsWorkItemRelation"
+            },
+            "title": "Related",
+            "type": "array"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "OpsWorkItemDetail",
+        "type": "object"
+      },
+      "OpsWorkItemError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "OpsWorkItemError",
+        "type": "object"
+      },
+      "OpsWorkItemEvents": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/work-items/{kind}/{item_id}/events`의 `data`(cursor는 `meta.page`).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsRunEvent"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsWorkItemEvents",
+        "type": "object"
+      },
+      "OpsWorkItemList": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/work-items`의 `data`(cursor는 `meta.page`).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsWorkItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsWorkItemList",
+        "type": "object"
+      },
+      "OpsWorkItemMember": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsWorkItemError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "status"
+        ],
+        "title": "OpsWorkItemMember",
+        "type": "object"
+      },
+      "OpsWorkItemRef": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "item_id",
+          "status"
+        ],
+        "title": "OpsWorkItemRef",
+        "type": "object"
+      },
+      "OpsWorkItemRelation": {
+        "additionalProperties": false,
+        "description": "연결된 항목.\n\n`relation`은 `parent`·`child`·`projected`·`batch`·`request`·`run` 등(열린 값).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation",
+          "kind",
+          "id"
+        ],
+        "title": "OpsWorkItemRelation",
+        "type": "object"
+      },
+      "OpsWorkItemRun": {
+        "additionalProperties": false,
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "QUEUED",
+                  "NOT_STARTED",
+                  "STARTING",
+                  "STARTED",
+                  "CANCELING",
+                  "SUCCESS",
+                  "FAILURE",
+                  "CANCELED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "run_id",
+          "status"
+        ],
+        "title": "OpsWorkItemRun",
         "type": "object"
       },
       "PageMeta": {
@@ -34401,6 +36314,24 @@
           "lines"
         ],
         "title": "RailStationTransportRef",
+        "type": "object"
+      },
+      "RequestActionList": {
+        "additionalProperties": false,
+        "description": "``GET {ops}/pipeline/request-actions``의 ``data`` — 생성 동작 항목.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsAllowedAction"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RequestActionList",
         "type": "object"
       },
       "RescanData": {
@@ -52894,6 +54825,84 @@
       }
     },
     "/v1/ops/actions": {
+      "get": {
+        "description": "``?target_kind=&target_id=&page_size=&cursor=`` — 현재 주체가 실행할 수 있는 그 대상 kind\n동작만. 다른 actor의 행도 보인다(재생·복구는 같은 actor만). cursor는 ``ops.cursor`` 서명.",
+        "operationId": "list_ops_action_history_v1_ops_actions_get",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionHistory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsToken": []
+          }
+        ],
+        "summary": "대상별 운영 동작 감사 이력(최신 순, parity §3.1)",
+        "tags": [
+          "ops-actions"
+        ]
+      },
       "post": {
         "description": "결과 5종: accepted(200·202) · unchanged(200) · blocked(409) · unknown(202) ·\nrejected(422·403·404).\n\n409는 ``code``로 구별한다 — 동작 이유 코드(blocked) · ``IDEMPOTENCY_IN_PROGRESS`` ·\n``IDEMPOTENCY_KEY_MISMATCH``. 같은 actor·키·본문의 재시도는 저장 결과를 같은 상태로 재생한다.",
         "operationId": "post_ops_action_v1_ops_actions_post",
@@ -53060,7 +55069,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionRecord_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionStatusRecord_"
                 }
               }
             },
@@ -53261,6 +55270,125 @@
           }
         ],
         "summary": "결과를 모르는(unknown) 동작을 상위 상태로 확정(역할·tier 재확인)",
+        "tags": [
+          "ops-actions"
+        ]
+      }
+    },
+    "/v1/ops/actions/{action_id}/resolve": {
+      "post": {
+        "description": "``applied`` → ``accepted``, ``not_applied`` → ``blocked``\n(``OPERATOR_CONFIRMED_NOT_APPLIED``).\n스케줄 동작이면 그 schedule claim도 같은 판정으로 푼다(옛 claim resolve의 대체).",
+        "operationId": "resolve_ops_action_v1_ops_actions__action_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "title": "Action Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpsActionResolution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsToken": []
+          }
+        ],
+        "summary": "결과 미상(unknown) 동작을 운영자 확인으로 확정(반영·미반영 + 사유)",
         "tags": [
           "ops-actions"
         ]
@@ -54865,20 +56993,10 @@
         ]
       }
     },
-    "/v1/ops/dagster/run-details/{run_id}": {
+    "/v1/ops/dagster/runs/{run_id}": {
       "get": {
-        "operationId": "get_ops_run_v1_ops_dagster_run_details__run_id__get",
+        "operationId": "ops_read_run_v1_ops_dagster_runs__run_id__get",
         "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[a-zA-Z0-9_-]{1,128}$",
-              "title": "Run Id",
-              "type": "string"
-            }
-          },
           {
             "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
             "in": "header",
@@ -54927,7 +57045,17 @@
                 }
               }
             },
-            "description": "token 불일치 또는 token에 결박되지 않은 scope/method/exact path 요청"
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "content": {
@@ -54937,7 +57065,7 @@
                 }
               }
             },
-            "description": "X-Kor-Travel-Map-Ops-Scope 누락 또는 알 수 없는 scope"
+            "description": "Unprocessable Content"
           },
           "default": {
             "content": {
@@ -54959,15 +57087,15 @@
             "OpsToken": []
           }
         ],
-        "summary": "Get Ops Run",
+        "summary": "실행 상세",
         "tags": [
-          "ops-pipeline"
+          "ops-read"
         ]
       }
     },
     "/v1/ops/dagster/schedules": {
       "get": {
-        "operationId": "get_ops_schedules_v1_ops_dagster_schedules_get",
+        "operationId": "ops_read_schedules_v1_ops_dagster_schedules_get",
         "parameters": [
           {
             "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
@@ -55017,7 +57145,17 @@
                 }
               }
             },
-            "description": "token 불일치 또는 token에 결박되지 않은 scope/method/exact path 요청"
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "content": {
@@ -55027,7 +57165,7 @@
                 }
               }
             },
-            "description": "X-Kor-Travel-Map-Ops-Scope 누락 또는 알 수 없는 scope"
+            "description": "Unprocessable Content"
           },
           "default": {
             "content": {
@@ -55049,9 +57187,9 @@
             "OpsToken": []
           }
         ],
-        "summary": "Get Ops Schedules",
+        "summary": "스케줄·센서",
         "tags": [
-          "ops-pipeline"
+          "ops-read"
         ]
       }
     },
@@ -56033,6 +58171,206 @@
         "summary": "실패 서명 상세",
         "tags": [
           "ops-failures"
+        ]
+      }
+    },
+    "/v1/ops/freshness/datasets": {
+      "get": {
+        "operationId": "ops_read_datasets_v1_ops_freshness_datasets_get",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsDatasetList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Token 누락"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "데이터셋 신선도",
+        "tags": [
+          "ops-read"
+        ]
+      }
+    },
+    "/v1/ops/freshness/datasets/{dataset_key}": {
+      "get": {
+        "operationId": "ops_read_dataset_v1_ops_freshness_datasets__dataset_key__get",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsDatasetDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Token 누락"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "데이터셋 상세",
+        "tags": [
+          "ops-read"
         ]
       }
     },
@@ -58485,6 +60823,97 @@
         ]
       }
     },
+    "/v1/ops/pipeline/request-actions": {
+      "get": {
+        "operationId": "get_request_actions_v1_ops_pipeline_request_actions_get",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_RequestActionList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Token 누락"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "token 불일치 또는 token에 결박되지 않은 scope/method/exact path 요청"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Scope 누락 또는 알 수 없는 scope"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "갱신 요청 생성 동작(대상 재정의·매개변수 명세)",
+        "tags": [
+          "ops-read",
+          "ops-pipeline"
+        ]
+      }
+    },
     "/v1/ops/pipeline/requests": {
       "post": {
         "description": "6-type scope union(feature_ids/center_radius/sigungu_by_radius/bbox/provider_dataset/cache_target_keys) + reason 감사 사유 + priority 계약을 전량 승계한다. operator는 인증된 ops principal actor를 사용한다. 단, PinVi cache_target_keys는 source head와 queued outbox를 같은 transaction에 남기는 ServiceToken /v1/service/refresh-requests만 사용한다. 카탈로그 refreshable 검증과 run_mode=now의 동일 scope advisory lock(409 + Retry-After)을 포함한다.",
@@ -59712,6 +62141,306 @@
         "summary": "요청 타임라인(앱 간 병합, 깊이 1)",
         "tags": [
           "ops"
+        ]
+      }
+    },
+    "/v1/ops/work-items": {
+      "get": {
+        "operationId": "ops_read_work_items_v1_ops_work_items_get",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsWorkItemList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Token 누락"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "작업 목록",
+        "tags": [
+          "ops-read"
+        ]
+      }
+    },
+    "/v1/ops/work-items/{kind}/{item_id}": {
+      "get": {
+        "operationId": "ops_read_work_item_v1_ops_work_items__kind___item_id__get",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsWorkItemDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Token 누락"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "작업 상세",
+        "tags": [
+          "ops-read"
+        ]
+      }
+    },
+    "/v1/ops/work-items/{kind}/{item_id}/events": {
+      "get": {
+        "operationId": "ops_read_work_item_events_v1_ops_work_items__kind___item_id__events_get",
+        "parameters": [
+          {
+            "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+            "in": "header",
+            "name": "X-Kor-Travel-Map-Ops-Scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "service principal을 사용할 때 GET은 `ops:read`(로그·타임라인·호출 한 건은 `ops:logs`), exact import-job cancel POST는 `ops:cancel`이 필수다. 권한은 scope 문자열이 아니라 각각의 secret과 method/exact path 결박으로 판정한다. trusted admin frontend BFF 인증에는 이 헤더가 필요하지 않다.",
+              "title": "X-Kor-Travel-Map-Ops-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsWorkItemEvents_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "X-Kor-Travel-Map-Ops-Token 누락"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          },
+          {
+            "OpsScope": [],
+            "OpsToken": []
+          }
+        ],
+        "summary": "작업 이벤트",
+        "tags": [
+          "ops-read"
         ]
       }
     },

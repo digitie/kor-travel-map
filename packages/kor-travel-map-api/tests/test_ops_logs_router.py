@@ -670,9 +670,12 @@ def test_registered_capabilities_follow_principal_without_ws(
     assert service.status_code == admin.status_code == 200
     read = service.json()["data"]
     full = admin.json()["data"]
-    assert read["capabilities"] == ["live", "dagster", "failures", "overview", "datasets", "calls"]
+    assert read["capabilities"] == [
+        "live", "dagster", "failures", "overview", "datasets", "calls", "work_items",
+    ]
     assert full["capabilities"] == [
         "live", "dagster", "failures", "resources", "overview", "datasets", "calls", "logs",
+        "work_items",
     ]
     assert not read["actions"]
     assert "dagster.run" in read["topics"]

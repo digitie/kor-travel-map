@@ -173,3 +173,63 @@ class FakeActionStore:
             attempt=record.attempt + 1, recovered_request_id=request_id,
         )
         return token
+
+    async def list_for_target(
+        self,
+        target_kind: str,
+        target_id: str,
+        *,
+        allowed_actions: frozenset[str],
+        limit: int = 50,
+        before: tuple[str, int] | None = None,
+    ) -> tuple[list[ActionRecord], tuple[str, int] | None]:
+        """대상별 이력 — 최신 순(만든 순서의 역), keyset은 (시각, 삽입 순번)."""
+        rows = [
+            (index, record) for index, record in enumerate(self.rows.values())
+            if record.target_kind == target_kind and record.target_id == target_id
+            and record.action in allowed_actions
+        ]
+        rows.reverse()
+        if before is not None:
+            rows = [(index, record) for index, record in rows if index < before[1]]
+        page = rows[:limit]
+        after = (page[-1][1].created_at.isoformat(), page[-1][0]) if len(rows) > limit else None
+        return [record for _, record in page], after
+
+    async def resolve_by_operator(
+        self,
+        actor: str,
+        action_id: str,
+        *,
+        resolver: str,
+        resolution: str,
+        reason: str,
+        targets: Mapping[str, str],
+        request_id: str | None = None,
+    ) -> tuple[str, ActionRecord | None]:
+        key = (actor, action_id)
+        record = self.rows.get(key)
+        if record is None or targets.get(record.action) != record.target_kind:
+            return "not_found", None
+        if record.dry_run:
+            return "dry_run", record
+        if record.state == "in_progress":
+            if key not in self.expired:
+                return "in_progress", record
+            record = self._unknown(key)
+        if record.result != "unknown":
+            return "not_unknown", record
+        applied = resolution == "applied"
+        resolved = replace(
+            record,
+            result="accepted" if applied else "blocked",
+            http_status=200 if applied else 409,
+            effect=None,
+            reason_code=None if applied else "OPERATOR_CONFIRMED_NOT_APPLIED",
+            resolved_by="operator",
+            resolved_request_id=request_id,
+            resolution_actor=resolver,
+            resolution_reason=reason,
+        )
+        self.rows[key] = resolved
+        return "resolved", resolved

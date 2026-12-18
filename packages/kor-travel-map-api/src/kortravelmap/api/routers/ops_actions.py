@@ -12,13 +12,24 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+from datetime import datetime
 from typing import Annotated, Any, Final
 
 import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from kortravelcommon.ops.action_store import ActionStore
-from kortravelcommon.ops.models import OpsActionOutcome, OpsActionRequest, OpsEnvelope, OpsProblem
+from kortravelcommon.ops.action_store import ActionRecord, ActionStore
+from kortravelcommon.ops.cursor import CursorTampered, query_fingerprint
+from kortravelcommon.ops.models import (
+    OpsActionHistory,
+    OpsActionOutcome,
+    OpsActionRequest,
+    OpsActionResolution,
+    OpsActionTarget,
+    OpsEnvelope,
+    OpsProblem,
+)
+from kortravelcommon.ops.models import OpsActionRecord as CommonActionRecord
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,8 +39,8 @@ from kortravelmap.api.db import get_session
 from kortravelmap.api.ops_actions import (
     ActionHttpResult,
     ActionPrincipal,
-    OpsActionRecord,
     OpsActionService,
+    OpsActionStatusRecord,
 )
 from kortravelmap.api.ops_bridge import MAP_LEDGER
 from kortravelmap.api.ops_dagster import MapDagsterGraphQL
@@ -38,6 +49,7 @@ from kortravelmap.api.settings import ApiSettings
 
 __all__ = [
     "OpsActionRecoverRequest",
+    "OpsActionResolution",
     "action_principal",
     "get_ops_action_service",
     "ops_dagster_client",
@@ -211,7 +223,7 @@ async def post_ops_action(
 
 @router.get(
     "/actions/{action_id}",
-    response_model=OpsEnvelope[OpsActionRecord],
+    response_model=OpsEnvelope[OpsActionStatusRecord],
     summary="운영 동작 상태(같은 actor만) — unknown이면 상위 현재 판정 포함",
     responses={403: _PROBLEM, 404: _PROBLEM, 409: _PROBLEM},
 )
@@ -253,5 +265,150 @@ async def recover_ops_action(
         action_id=action_id,
         request_id=response_request_id(request),
         confirm_text=body.confirm_text if body is not None else None,
+    )
+    return _response(result)
+
+
+def _history_record(record: ActionRecord) -> CommonActionRecord:
+    return CommonActionRecord(
+        action_id=record.action_id,
+        action=record.action,
+        target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
+        actor=record.actor,
+        tier=record.tier,
+        dry_run=record.dry_run,
+        state=record.state,
+        result=record.result,
+        reason_code=record.reason_code,
+        reason=record.reason,
+        effect=record.effect,
+        attempt=record.attempt,
+        request_id=record.request_id,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+        resolved_by=record.resolved_by,
+        resolution_actor=record.resolution_actor,
+        resolution_reason=record.resolution_reason,
+    )
+
+
+def _history_problem(request: Request, status: int, code: str) -> JSONResponse:
+    body = OpsProblem(
+        title="동작 이력을 읽을 수 없습니다.", status=status, code=code,
+        request_id=response_request_id(request),
+    )
+    return JSONResponse(
+        body.model_dump(mode="json", exclude_none=True), status_code=status,
+        media_type="application/problem+json", headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get(
+    "/actions",
+    response_model=OpsEnvelope[OpsActionHistory],
+    summary="대상별 운영 동작 감사 이력(최신 순, parity §3.1)",
+    responses={403: _PROBLEM, 422: {**_PROBLEM, "description": "Unprocessable Content"}},
+)
+async def list_ops_action_history(
+    request: Request,
+    context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
+    service: Annotated[OpsActionService, Depends(get_ops_action_service)],
+) -> Any:
+    """``?target_kind=&target_id=&page_size=&cursor=`` — 현재 주체가 실행할 수 있는 그 대상 kind
+    동작만. 다른 actor의 행도 보인다(재생·복구는 같은 actor만). cursor는 ``ops.cursor`` 서명."""
+    from time import monotonic
+
+    from kortravelmap.api.routers.ops_logs import _cursor_codec
+
+    started = monotonic()
+    query = request.query_params
+    target_kind = query.get("target_kind") or ""
+    target_id = query.get("target_id") or ""
+    cursor = query.get("cursor")
+    try:
+        page_size = int(query.get("page_size", "50"))
+    except ValueError:
+        page_size = 0
+    if (
+        not 0 < len(target_kind) <= 64 or not 0 < len(target_id) <= 256
+        or not 1 <= page_size <= 200
+        or any(len(query.getlist(key)) > 1 for key in query)
+        or not set(query) <= {"target_kind", "target_id", "page_size", "cursor"}
+    ):
+        return _history_problem(request, 422, "INVALID_QUERY")
+    codec = _cursor_codec(request)
+    fingerprint = query_fingerprint(
+        "created_at_desc", {"target_kind": target_kind, "target_id": target_id}
+    )
+    before: tuple[str, int] | None = None
+    if cursor is not None:
+        try:
+            raw = codec.decode(cursor, kind="ops.actions", fingerprint=fingerprint)
+            if (
+                not isinstance(raw, list) or len(raw) != 2 or not isinstance(raw[0], str)
+                or type(raw[1]) is not int
+            ):
+                raise CursorTampered("cursor 값이 올바르지 않습니다.")
+            datetime.fromisoformat(raw[0])
+            before = (raw[0], raw[1])
+        except (CursorTampered, ValueError):
+            return _history_problem(request, 422, CursorTampered.code)
+    page = await service.history(
+        principal=action_principal(request, context),
+        target_kind=target_kind,
+        target_id=target_id,
+        page_size=page_size,
+        before=before,
+    )
+    if page is None:
+        return _history_problem(request, 403, "FORBIDDEN")
+    records, after = page
+    next_cursor = None if after is None else codec.encode(
+        kind="ops.actions", fingerprint=fingerprint, key=[after[0], after[1]]
+    )
+    data = OpsActionHistory(items=[_history_record(record) for record in records])
+    return JSONResponse(
+        {
+            "data": data.model_dump(mode="json"),
+            "meta": {
+                "request_id": response_request_id(request),
+                "duration_ms": int((monotonic() - started) * 1000),
+                "page": {"page_size": page_size, "next_cursor": next_cursor},
+            },
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post(
+    "/actions/{action_id}/resolve",
+    response_model=OpsEnvelope[OpsActionOutcome],
+    summary="결과 미상(unknown) 동작을 운영자 확인으로 확정(반영·미반영 + 사유)",
+    responses={
+        403: _PROBLEM,
+        404: _PROBLEM,
+        409: _PROBLEM,
+        422: {**_PROBLEM, "description": "Unprocessable Content"},
+    },
+)
+async def resolve_ops_action(
+    request: Request,
+    action_id: str,
+    body: OpsActionResolution,
+    context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
+    service: Annotated[OpsActionService, Depends(get_ops_action_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> Any:
+    """``applied`` → ``accepted``, ``not_applied`` → ``blocked``
+    (``OPERATOR_CONFIRMED_NOT_APPLIED``).
+    스케줄 동작이면 그 schedule claim도 같은 판정으로 푼다(옛 claim resolve의 대체)."""
+    result = await service.resolve(
+        principal=action_principal(request, context),
+        action_id=action_id,
+        actor=body.actor,
+        resolution=body.resolution,
+        reason=body.reason,
+        request_id=response_request_id(request),
+        session=session,
     )
     return _response(result)

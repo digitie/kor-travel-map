@@ -56,3 +56,22 @@ TypeScript는 현재 peer 호환 때문에 5.9.3, Node 타입은 runtime 22에 �
 | `components/ui/button.tsx` | `@kor-travel/ui/button`(`loading`·`disabledReason` title) | `focusableWhenDisabled`(aria-disabled+tooltip·`aria-describedby`), 라벨만 흐려 포커스 링 대비 유지, 모바일 icon 44px, 비활성 사유 hover |
 | `components/ui/badge-variants.ts` | `@kor-travel/ui/badge` `tone` | `info` tone, 불투명 `*-tint`(공용 `tone=error`는 alpha — design.md M4), `h-6 rounded-control text-2xs` 칩 규격 |
 | Dagster schedule(`schedule_factory.map_schedule`) | `dagster_schedules.schedule_factory` | schedule 단위 기본 상태, 합치기 끄기·합치기 키(job 대신 tag/run_config — KNPS 공유 job), skip 사유에 막은 run id·상태 |
+
+## 공용화 2단계 — 화면 동등성(parity) 이관 (2026-12-18)
+
+common 통합판(`b260b923`, parity PR #249 구현 포함)의 `docs/architecture/ops-console-parity.md` §4 Map 체크리스트를 옮겼다.
+
+| 항목 | 지금 | 남은 공백 |
+|---|---|---|
+| 1. migration | `480_ops_action_resolution` — common `store_patch_sql` 출력을 `_480_common_store_patch.sql`로 얼려 적용(운영자 확정 열·`ops_action_target_idx`·감사 보호 함수·runtime 열 권한). ACL 조정기 열 목록도 같이 | 없음. 배포 전 `alembic upgrade head` 필수 |
+| 2. 읽기 | common `build_ops_read_router`에 Map reader: `GET /v1/ops/dagster/runs/{id}`(옛 `/run-details/{id}` 삭제)·`/dagster/schedules`(cron override 필드·`schedule.set_cron`/`clear_cron`)·`/work-items*`·`/freshness/datasets*` | 데이터셋 신선도는 `{ops}/datasets`가 아니라 `{ops}/freshness/datasets` — 옛 그리드 `GET /v1/ops/datasets`를 PinVi가 읽는다. PinVi 이관 뒤 합친다 |
+| 3. 쓰기 | Map `OpsActionService`를 넓혔다(공용 router로 갈아타지 않음 — tier·역할·claim fencing·recover 의미 보존): `schedule.set_cron`·`clear_cron`, `request.create`(scope 6종 `OpsActionParam` 명세·catalog `when`·dry-run·MOIS 서버 재검사 `SOURCE_NOT_READY`)·`request.cancel`·`request.dispatch`, `dataset.refresh`(+dry-run)·`dataset.policy_update`·`x.map.dataset_preview`(tier 0, dry-run만). `GET /v1/ops/actions?target_kind=&target_id=`·`POST /v1/ops/actions/{id}/resolve` | 스케줄 run-now는 공용 `target`(job) 재정의가 아니라 schedule 대상 `job.launch`로 남는다(schedule 실행 설정 보존). schedule claim 표(`dagster_schedule_active_claims`·`claim_resolutions`)는 도메인 fencing으로 남고, resolve가 같은 판정으로 claim도 푼다 |
+| 4~5. 작업 단위 | `import_job`·`update_request`를 `OpsWorkItem`으로 투영. 생성 동작 명세는 `GET /v1/ops/pipeline/request-actions`(Map 보조) | 이벤트 `min_level`은 Map 원장이 수준 **일치** 필터라 그 수준만 보인다. 전역 이벤트 탭(`/pipeline/events`)은 공용 계약이 없어 Map 화면으로 남는다 |
+| 6. 데이터셋 | 행 `dimensions`·`issues`·`next_run_at`·`active_work_item`·비활성 이유 10종, 상세 `scopes`·`recent_work_items`·`recent_events`·`policy_document` | `quota`·`completeness`·관측 주기 p50은 Map에 원천이 없어 null |
+| 7. 화면 | `ScheduleBoard`(selectedKey `?schedule=`)·`WorkItemList`/`WorkItemDetail`·`DatasetFreshness`/`DatasetDetail`/`PolicyEditor`·`ActionHistory`+resolve·`createOpsActionStateStore({ storage: sessionStorage })`. 옛 `schedule-panel`·`request-dialog`·`execution-timeline`·`execution-detail-panel`·`datasets-client` 등 삭제 | MOIS 선행 sync 화면 경고가 없다(서버 재검사로 막는다). live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·`ops-c7-read-auth`는 옛 화면 selector라 다시 써야 한다 |
+
+옛 쓰기 route(`PATCH`/`commands`/`claims/{id}/resolve` 스케줄, `POST /pipeline/requests`·`preview`·`run-now`,
+`POST .../update_request/{id}/cancel`, `GET /pipeline/schedules`, `GET /pipeline/prechecks/mois-source-sync`,
+`PUT /datasets/refresh-policy`, `POST /datasets/{id}/preview`)는 관리자 화면이 더 부르지 않지만 서버에는 남겼다 —
+위 live e2e를 새 화면으로 옮긴 뒤 지운다. PinVi가 읽는 `GET /pipeline/overview`·`/executions*`·
+`POST .../import_job/{id}/cancel`·`GET /v1/ops/datasets`·`/datasets/{id}`는 PinVi 이관 전까지 계약으로 남는다.

@@ -388,14 +388,23 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/ops/live": RoutePolicy.OPERATOR,
     "/v1/ops/live/events": RoutePolicy.OPERATOR,
     "/v1/ops/capabilities": RoutePolicy.OPERATOR,
-    "/v1/ops/dagster/run-details/{run_id}": RoutePolicy.OPERATOR,
+    # 공용 읽기 router(parity §3.5) — Map reader. 데이터셋 신선도는 옛 그리드와 경로가 겹쳐
+    # ``/freshness`` 아래에 둔다(PinVi 이관 뒤 합친다).
+    "/v1/ops/dagster/runs/{run_id}": RoutePolicy.OPERATOR,
     "/v1/ops/dagster/schedules": RoutePolicy.OPERATOR,
+    "/v1/ops/work-items": RoutePolicy.OPERATOR,
+    "/v1/ops/work-items/{kind}/{item_id}": RoutePolicy.OPERATOR,
+    "/v1/ops/work-items/{kind}/{item_id}/events": RoutePolicy.OPERATOR,
+    "/v1/ops/freshness/datasets": RoutePolicy.OPERATOR,
+    "/v1/ops/freshness/datasets/{dataset_key}": RoutePolicy.OPERATOR,
+    "/v1/ops/pipeline/request-actions": RoutePolicy.OPERATOR,
     "/v1/ops/failures": RoutePolicy.OPERATOR,
     "/v1/ops/failures/{signature}": RoutePolicy.OPERATOR,
     # -- operator — 공용 운영 동작(common ActionStore, 설계 §4.9). 역할은 동작마다 다시 본다.
     "/v1/ops/actions": RoutePolicy.OPERATOR,
     "/v1/ops/actions/{action_id}": RoutePolicy.OPERATOR,
     "/v1/ops/actions/{action_id}/recover": RoutePolicy.OPERATOR,
+    "/v1/ops/actions/{action_id}/resolve": RoutePolicy.OPERATOR,
     # -- operator — 존치 ops 관측 read(BFF 또는 ops:read principal).
     "/v1/ops/metrics": RoutePolicy.OPERATOR,
     "/v1/ops/resources": RoutePolicy.OPERATOR,
