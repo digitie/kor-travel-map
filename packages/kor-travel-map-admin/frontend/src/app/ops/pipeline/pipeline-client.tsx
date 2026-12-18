@@ -550,10 +550,6 @@ export function PipelineClient() {
             <RefreshCwIcon data-icon="inline-start" />
             <ShellActionLabel>새로고침</ShellActionLabel>
           </Button>
-          <RequestCreateAction
-            queueOperational={queueOperational}
-            onCreated={(kind, id) => selectExecution(kind as ExecutionKind, id)}
-          />
         </div>
       }
       description="실행 타임라인·전역 이벤트·스케줄·갱신 요청을 한 화면에서 관측하고 조작합니다."
@@ -561,6 +557,14 @@ export function PipelineClient() {
       section={tab === "schedules" ? "수집 파이프라인" : undefined}
     >
       <div className="space-y-6">
+        {/* 요청 생성은 본문에 둔다 — 상단 바 동작은 레이아웃 셸에서 렌더되어 이 페이지의 운영 세션
+            context(`MapControlSession`의 권한·동작 저장소)에 닿지 않는다(`AdminShell` 주석). */}
+        <div className="flex flex-wrap items-start justify-end gap-2" data-testid="pipeline-request-create">
+          <RequestCreateAction
+            queueOperational={queueOperational}
+            onCreated={(kind, id) => selectExecution(kind as ExecutionKind, id)}
+          />
+        </div>
         <OverviewStrip overview={overview} />
 
         <Tabs
