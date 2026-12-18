@@ -15,10 +15,14 @@
 # **의도적으로 제외한 것**(CI에서도 안 돈다):
 #   - `lint.yml` `ruff format --check` — `if: false`. 이 저장소는 자동 format을
 #     쓰지 않는다(286 파일이 재포맷 대상). 켜지면 여기에도 넣어야 한다.
-#   - Playwright e2e — API·DB·admin 서버 기동이 필요해 CI 워크플로에도 없다.
-#     n150에서 돌린다(`docs/dev-environment.md`). **이 스크립트가 green이어도
-#     e2e는 검증되지 않았다.** vitest는 2026-08-09에 CI와 여기 둘 다에 넣었다 —
-#     그 전까지 36파일 286케이스가 어느 게이트에도 걸려 있지 않았다.
+#   - Playwright **live** e2e — API·DB·admin 서버 기동이 필요해 CI 워크플로에도 없다.
+#     n150에서 돌린다(`docs/dev-environment.md`). vitest는 2026-08-09에 CI와 여기 둘 다에
+#     넣었다 — 그 전까지 36파일 286케이스가 어느 게이트에도 걸려 있지 않았다.
+#   - Playwright **mocked** e2e 전체 suite — CI(`frontend.yml` `admin mocked e2e`)에서는
+#     돈다(2026-12-18~). 여기서는 돌리지 않는다: runner가 clean exact-HEAD git checkout을
+#     요구하는데 이 스크립트는 dirty 작업본 사본에서 돈다. Linux clean clone에서
+#     `bash scripts/ci-mocked-e2e.sh`로 따로 재현한다(docs/dev-environment.md §8.1.2).
+#     **이 스크립트가 green이어도 mocked e2e는 검증되지 않았다.**
 #
 # **여기서 재현 불가한 것**(로컬 하네스의 한계 — 반드시 인지하고 있어야 한다):
 #   - Python 3.11/3.12 매트릭스: 컨테이너는 3.13 하나다.

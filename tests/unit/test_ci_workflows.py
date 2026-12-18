@@ -231,6 +231,7 @@ def test_branch_protection_runbook_tracks_t203_required_checks() -> None:
         "pytest fixture replay",
         "openapi-drift",
         "type-check + next build (Node 20)",
+        "admin mocked e2e",
     ]:
         assert check_name in runbook
 

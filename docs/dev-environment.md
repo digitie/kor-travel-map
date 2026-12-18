@@ -399,6 +399,52 @@ sudo 권한은 실행 직전 `sudo -n true`로 다시 확인한다. 접속 자�
 부재로 해석하지 않는다. C7 실행·복구·evidence 절차는
 [`C7 production live E2E 실행·복구`](runbooks/c7-prod-live-e2e.md)가 정본이다.
 
+#### 8.1.2 mocked e2e 전체 suite — CI job `admin mocked e2e`와 로컬 재현
+
+mocked(route-intercepted) e2e(`playwright.config.ts`, `e2e/**` 중 `live/` 제외)는 2026-12-18부터
+CI가 **실행**한다(`frontend.yml`). 그 전에는 `e2e:list` 로드 검사만 돌아 spec이 화면 변경을 따라가지
+못한 채 묵었다(#1686에서 327개 중 92개 실패 정리).
+
+- **job 셋**(ci.yml integration 판정과 같은 모양): `mocked e2e 범위 판정`
+  (`scripts/ci_mocked_e2e_scope.py scope`) → `admin mocked e2e run`(관련 경로가 바뀐 PR과 모든
+  push에서만) → **`admin mocked e2e`**(판정 job, 언제나 check를 낸다 — 건너뛴 PR에서도 성공으로
+  보고하므로 required check로 넣어도 사라지지 않는다). 관련 경로는 admin frontend 전체·
+  `map-marker-react`·`openapi.json`·루트 npm 입력·frontend 이미지 빌드 입력·이 실행 스크립트다
+  (목록 정본은 스크립트, 누락은 `tests/unit/test_ci_mocked_e2e_scope.py`가 Dockerfile COPY에서
+  거꾸로 잡는다).
+- **실행**: `scripts/ci-mocked-e2e.sh`가 Playwright 공식 이미지(`@playwright/test`와 같은 판,
+  digest 고정 — 판이 어긋나면 시작 전에 실패) 안에서 exact Node(frontend 이미지와 같은 node
+  digest에서 꺼낸 바이너리)로 저장소 checkpoint runner(`npm run e2e:mocked:checkpoint -- D`)를 돈다.
+  runner는 exact HEAD를 `git archive`해 frontend 이미지를 빌드하고 `--internal` 네트워크의
+  read-only 컨테이너로 띄운 뒤 build-info revision·source digest를 대조한다. 브라우저는 그
+  origin만 직접 열고 다른 HTTP/WS는 deny proxy로 간다 — 접근이 1회라도 있으면 실패다.
+- **판정**(`e2e/mocked-failure-reporter.ts` ↔ `e2e/mocked-failure-manifest.json`): 새 실패, 새
+  flaky(CI는 retry 1회 — 재시도에서 통과해도 manifest에 없으면 실패), 새 skip, manifest의 known
+  failure가 이제 통과(stale), 시험 개수·인벤토리 SHA-256 불일치 중 하나라도 있으면 실패다.
+  **시험을 추가·삭제·개명한 PR은 manifest의 `discoveredTests`·`testInventorySha256`을 함께
+  갱신해야 한다** — 실패 시 올라가는 `mocked-failure-report.json`의 `discoveredTests`·
+  `observedTestInventorySha256` 값을 확인해 옮긴다(실패·flaky가 0인지 먼저 본다).
+- **산출물**: 실패하면 HTML report(`report/`)·trace·screenshot(`test-results/`)·
+  `mocked-failure-report.json`을 artifact `admin-mocked-e2e-<attempt>`로 올린다. trace는
+  `npx playwright show-trace <zip>`, report는 `npx playwright show-report <dir>`로 본다.
+- **시간**: 아래 로컬 실측 참고. 샤딩하지 않는다 — reporter가 suite 전체 인벤토리를 한 번에
+  대조하는 설계라 샤드마다 판정할 수 없다.
+
+로컬 재현(CI와 같은 스크립트·같은 이미지). runner가 clean exact-HEAD git checkout을 요구하므로
+Windows worktree(`.git`이 Windows 경로)가 아니라 **Linux/WSL native fs clean clone**에서 돈다.
+브라우저는 Playwright 컨테이너 안에서 뜬다(§8.1의 "WSL에서 Playwright 금지"는 호스트 브라우저
+얘기다).
+
+```bash
+git clone --branch <branch> --single-branch https://github.com/digitie/kor-travel-map.git ~/ktm-mocked
+cd ~/ktm-mocked
+MOCKED_E2E_ARTIFACT_DIR=$HOME/ktm-mocked-artifacts bash scripts/ci-mocked-e2e.sh
+# 선택: MOCKED_E2E_WORKERS(기본 4), MOCKED_E2E_NPM_CACHE(기본 ~/.npm), MOCKED_E2E_PORT(기본 12795)
+```
+
+`scripts/verify-all-gates.sh`는 이 suite를 돌리지 않는다(dirty 작업본 사본에서 돌아 runner 전제를
+만들 수 없다) — mocked e2e를 건드린 변경은 위 명령으로 따로 확인한다.
+
 ### 8.2 디버그 UI 서버 기동 실패 시 1회 점검표
 
 같은 명령을 여러 번 재시도하지 말고 아래 순서로 확인한다. 반복 실패 패턴과 복구법은
