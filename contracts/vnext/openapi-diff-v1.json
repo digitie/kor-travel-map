@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "233f8f33ba5c81a991c90c747afa72c97877f736ebc936c9d330ddb661ccc750"
+      "sha256": "1d2f3ee6ea40645950383fac35760a044208b21581895df96ae044c469288dfe"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -346,6 +346,11 @@
       "date": "2026-12-15",
       "task": "관리자 지도 단건 선택",
       "change": "필터 적용 후 한 건인 집계에 선택용 마커를 추가한다. user·service 명세는 그대로 유지한다."
+    },
+    {
+      "date": "2026-12-18",
+      "task": "공용화 2단계(#1685)",
+      "change": "baseline sha256 재고정(admin만, user·service 불변). 공용 운영 화면 동등성 채택: work-items·freshness datasets reader, 운영 동작 대상 이력·운영자 확정, 갱신 요청 동작 명세, DB 백업 v1 이력 2 operation을 더하고 `GET /v1/ops/dagster/run-details/{run_id}`를 공용 계약 경로 `GET /v1/ops/dagster/runs/{run_id}`로 옮겼다(OpsEnvelope[OpsActionRecord] 스키마는 OpsActionStatusRecord로 대체). PinVi admin 재vendor 대상이다."
     }
   ],
   "surfaces": {
@@ -892,7 +897,7 @@
     },
     "admin": {
       "counts": {
-        "added": 29,
+        "added": 39,
         "removed": 12,
         "renamed": 0,
         "enum_changes": 7,
@@ -1050,8 +1055,8 @@
           "applied": true
         },
         {
-          "target_operation": "GET /v1/ops/dagster/run-details/{run_id}",
-          "basis": "T-OPS-CONSOLE Map #1668: Dagster 실행 상세",
+          "target_operation": "GET /v1/ops/dagster/runs/{run_id}",
+          "basis": "T-OPS-CONSOLE Map #1668: Dagster 실행 상세 — 공용화 2단계(#1685)에서 공용 read router 계약 경로 `/dagster/runs/{run_id}`로 옮겼다(parity §4 Map 2)",
           "applied": true
         },
         {
@@ -1072,6 +1077,56 @@
         {
           "target_operation": "GET /v1/ops/resources",
           "basis": "T-OPS-CONSOLE Map #1668: 관리 BFF 전용 자원 현황",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/admin/backups/history",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 공용 DB 백업 엔진 v1 이력 읽기(admin, 백업·복원은 Manager 몫)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/admin/backups/history/{role}/{backup_id}",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 공용 DB 백업 v1 이력 상세·quick 검증(admin)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/actions",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 대상별 운영 동작 감사 이력(ActionHistory, operator)",
+          "applied": true
+        },
+        {
+          "target_operation": "POST /v1/ops/actions/{action_id}/resolve",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 결과 미상 운영 동작의 운영자 확정(480 열, operator)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/freshness/datasets",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 공용 데이터셋 신선도 reader(OpsDatasetList)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/freshness/datasets/{dataset_key}",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 공용 데이터셋 상세 reader(OpsDatasetDetail)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/pipeline/request-actions",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 갱신 요청 동작 명세(request.create 매개변수·선택지)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/work-items",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 공용 작업 목록 reader(import_job·update_request를 kind로)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/work-items/{kind}/{item_id}",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 공용 작업 상세 reader",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/ops/work-items/{kind}/{item_id}/events",
+          "basis": "공용화 2단계(#1685, common py 1.8.0·ops-console parity §4 Map): 공용 작업 이벤트 reader",
           "applied": true
         }
       ],
