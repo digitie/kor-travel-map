@@ -55,28 +55,40 @@ function ActionState({ owner, children }: { owner: string; children: ReactNode }
   return <OpsActionStateProvider store={store}>{children}</OpsActionStateProvider>;
 }
 
+/**
+ * 공용 운영 화면에 넘길 동작 처리기. **참조가 렌더마다 같아야 한다** — 공용 표(`ScheduleBoard`·`WorkItemList`·
+ * `DatasetFreshness` 등)는 `actions`를 열 정의 memo 의존성으로 쓰고, TanStack `flexRender`는 열의 `cell` 함수를
+ * 컴포넌트 타입으로 그린다. 처리기가 새 객체면 부모가 다시 그려질 때마다(overview 주기 조회 등) 동작 칸이 다시
+ * mount되어 열려 있던 확인 대화가 닫혔다(CI 부하에서 cron 변경 대화가 사라진 원인). `refresh`는 ref로 최신 값만 읽는다.
+ */
 export function useMapControls(access: MapAccess, refresh: () => void) {
   const actionStore = useOpsActionStateStore() ?? undefined;
   const lifetime = useRef<AbortController | null>(null);
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
     return () => controller.abort();
   }, []);
-  function adapter() {
-    const controller = lifetime.current;
-    if (!controller) throw new Error("운영 세션을 확인하세요.");
-    return mapActionAdapter(access, controller.signal);
-  }
-  const actions: OpsActionHandlers = {
-    run: request => adapter().run(request),
-    checkStatus: id => adapter().checkStatus(id),
-    resolve: (id, body) => adapter().resolve(id, body),
-    onResult: ({ result }) => {
-      if (!lifetime.current?.signal.aborted && (result === "accepted" || result === "unchanged")) refresh();
-    },
-  };
-  return { actionStore, actions };
+  const actions = useMemo<OpsActionHandlers>(() => {
+    function adapter() {
+      const controller = lifetime.current;
+      if (!controller) throw new Error("운영 세션을 확인하세요.");
+      return mapActionAdapter(access, controller.signal);
+    }
+    return {
+      run: request => adapter().run(request),
+      checkStatus: id => adapter().checkStatus(id),
+      resolve: (id, body) => adapter().resolve(id, body),
+      onResult: ({ result }) => {
+        if (!lifetime.current?.signal.aborted && (result === "accepted" || result === "unchanged")) refreshRef.current();
+      },
+    };
+  }, [access]);
+  return useMemo(() => ({ actionStore, actions }), [actionStore, actions]);
 }
 
 export function MapOpsLinks() {

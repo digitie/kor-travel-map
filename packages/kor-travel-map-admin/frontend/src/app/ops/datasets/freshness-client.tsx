@@ -77,6 +77,15 @@ function DryRunEffect({ effect }: { effect: Record<string, unknown> }) {
   );
 }
 
+// 공용 표의 열 memo 의존성이라 모듈 상수로 둔다(`useMapControls` 주석 — 새 객체면 동작 칸이 다시 mount된다).
+const DETAIL_LINKS = { workItem: workItemHref, run: mapRunHref, issues: issuesHref };
+const LIST_LINKS = {
+  dataset: (key: string) => `/ops/datasets?dataset=${encodeURIComponent(key)}`,
+  workItem: workItemHref,
+  issues: (item: OpsDatasetItem) => issuesHref(item.dataset_key),
+};
+const renderDryRunPlan = (_item: OpsDatasetItem, effect: Record<string, unknown>) => <DryRunEffect effect={effect} />;
+
 function rowActions(access: MapAccess, item: OpsDatasetItem): OpsDatasetItem {
   return {
     ...item,
@@ -162,7 +171,7 @@ function Detail({
       meta={detail.data?.meta}
       panel={panel}
       onPanelChange={onPanelChange}
-      links={{ workItem: workItemHref, run: mapRunHref, issues: issuesHref }}
+      links={DETAIL_LINKS}
       extraPanels={
         data
           ? [{ key: PREVIEW_PANEL, label: "fixture 미리보기", render: () => <PreviewPanel detail={data} actions={controls.actions} /> }]
@@ -262,12 +271,8 @@ export function FreshnessClient() {
               listSources={["map_db", "dagster"]}
               selectedKey={selectedKey}
               onSelect={(item) => updateUrl({ dataset: item.dataset_key, panel: null })}
-              links={{
-                dataset: (key) => `/ops/datasets?dataset=${encodeURIComponent(key)}`,
-                workItem: workItemHref,
-                issues: (item) => issuesHref(item.dataset_key),
-              }}
-              renderDryRunPlan={(_item, effect) => <DryRunEffect effect={effect} />}
+              links={LIST_LINKS}
+              renderDryRunPlan={renderDryRunPlan}
               loading={list.isLoading}
               error={list.isError ? "데이터셋 목록을 불러오지 못했습니다." : null}
               onRetry={() => void list.refetch()}
