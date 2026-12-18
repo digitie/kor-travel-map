@@ -407,6 +407,8 @@ test.describe("admin/features list depth", () => {
     // 눌림 상태와, 눌린 버튼이 쉬는 버튼과 다른 채움으로 보이는지를 검증한다.
     const backgroundOf = (locator: typeof ascButton) =>
       locator.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const borderOf = (locator: typeof ascButton) =>
+      locator.evaluate((element) => getComputedStyle(element).borderTopColor);
     await sortSelect.hover();
     await expect(sortSelect).toHaveValue("name");
     await expect(ascButton).toHaveAttribute("aria-pressed", "true");
@@ -414,9 +416,13 @@ test.describe("admin/features list depth", () => {
     for (const button of [ascButton, descButton]) {
       await expect(button).toHaveAttribute("data-variant", "outline");
     }
+    // 공통 눌림 recipe는 배경(accent)과 테두리(primary)를 함께 바꾼다 — 둘 다 쉬는 버튼과 달라야 한다.
     const pressedBackground = await backgroundOf(ascButton);
     const restBackground = await backgroundOf(descButton);
+    const pressedBorder = await borderOf(ascButton);
+    const restBorder = await borderOf(descButton);
     expect(pressedBackground).not.toBe(restBackground);
+    expect(pressedBorder).not.toBe(restBorder);
     await expect.poll(() => mocks.lastSearch()?.get("sort")).toBe("name");
     expect(mocks.lastSearch()?.get("order")).toBe("asc");
 
@@ -433,8 +439,10 @@ test.describe("admin/features list depth", () => {
     await sortSelect.hover();
     await expect(descButton).toHaveAttribute("aria-pressed", "true");
     await expect(descButton).toHaveCSS("background-color", pressedBackground);
+    await expect(descButton).toHaveCSS("border-top-color", pressedBorder);
     await expect(ascButton).toHaveAttribute("aria-pressed", "false");
     await expect(ascButton).toHaveCSS("background-color", restBackground);
+    await expect(ascButton).toHaveCSS("border-top-color", restBorder);
     for (const button of [ascButton, descButton]) {
       await expect(button).toHaveAttribute("data-variant", "outline");
     }

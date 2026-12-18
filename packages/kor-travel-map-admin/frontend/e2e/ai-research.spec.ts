@@ -57,8 +57,24 @@ async function mockResearch(page: Page) {
     // 시험은 그 재배치가 끝난 뒤(권한 링크가 보인 뒤) 누른다(`waitForSettledMenu`).
     if (req.method() === "GET" && path === "/api/proxy/v1/ops/capabilities")
       return fullMenuAccess(route);
-    if (!path.startsWith(root))
-      return route.fulfill({ json: { data: { capabilities: [] } } });
+    if (!path.startsWith(root)) {
+      // 그 밖의 셸·이웃 화면 조회는 모양이 틀린 200 대신 명시적 503으로 닫는다(모양이 틀린 200은
+      // `/me`처럼 셸 렌더를 깨뜨린다). 조사 API 밖 쓰기는 이 시험에서 일어나면 안 된다.
+      if (req.method() !== "GET")
+        throw new Error(`AI 장소 조사 spec에서 예상하지 않은 BFF 요청: ${req.method()} ${path}`);
+      return route.fulfill({
+        status: 503,
+        contentType: "application/problem+json",
+        body: JSON.stringify({
+          type: "https://kor-travel-map/errors/service-unavailable",
+          title: "mocked backend unavailable",
+          status: 503,
+          detail: "mocked backend unavailable",
+          code: "SERVICE_UNAVAILABLE",
+          request_id: "e2e-ai-research-backend-unavailable",
+        }),
+      });
+    }
     if (req.method() === "GET" && path === photo)
       return route.fulfill({
         contentType: "image/png",
