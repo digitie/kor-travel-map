@@ -30,13 +30,14 @@ import {
   AdminPageTitle,
   AdminShell as CommonAdminShell,
 } from "@kor-travel/ui/admin-shell";
-import { ADMIN_ROLE, AdminIdentity, adminIdentityRoles } from "@kor-travel/ui/admin-identity";
+import { AdminIdentity, adminIdentityRoles } from "@kor-travel/ui/admin-identity";
+import { AdminRolesNotice } from "@kor-travel/ui/admin-roles-notice";
 import { AppMenu, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
 import { QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, use, useMemo, useState, type ReactNode } from "react";
 
-import { useAdminIdentity } from "@/api/adminSettings";
+import { useMapAdminRoles } from "@/api/adminSettings";
 import { AdminLeaveProvider, useAdminLeaveRequest } from "@/components/admin-leave-guard";
 import { MapMenuSession, useMenuCapabilities } from "@/components/map-menu-session";
 import { HelpTip } from "@/components/help-tip";
@@ -220,6 +221,7 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
       testId="map-admin-shell"
       title={activeItem?.label}
     >
+      <MapRolesNotice />
       {children}
     </CommonAdminShell>
   );
@@ -300,19 +302,35 @@ export function AdminShell({
   );
 }
 
-/** rail 하단 계정·권한(공용 AdminIdentity). 역할은 BFF 세션 역할을 API가 판정한 `GET /v1/admin/me`다. */
+/**
+ * rail 하단 계정·권한(공용 AdminIdentity). 역할은 BFF 세션 역할을 API가 판정한 `GET /v1/admin/me`다.
+ * 확인 중에는 비워 둔다(관리자로 미리 보이지 않는다). 응답 형식이 틀리면 "권한 확인 불가", `/me` 자체가
+ * 실패하면(옛 API·일시 오류) 역할을 알 수 없으므로 같은 "권한 확인 불가"로 보인다 — 관리자로 가정하지 않는다.
+ */
 function MapIdentity({ collapsed = false }: { collapsed?: boolean }) {
-  const identity = useAdminIdentity();
-  // 확인 중에는 "권한 없음"을 잠깐 보이지 않게 비워 둔다. `/me`가 없는 옛 API나 일시 오류는
-  // 역할 모델 이전과 같은 단일 관리자(공용 과도기 표시 `ADMIN_ROLE`)로 보인다.
+  const { identity, roles } = useMapAdminRoles();
   if (identity.isPending) return null;
-  const data = identity.data?.data;
+  const actor = identity.data?.data?.actor;
   return (
     <AdminIdentity
       collapsed={collapsed}
-      name={data?.actor}
-      roles={data ? adminIdentityRoles(data.roles) : [ADMIN_ROLE]}
+      name={typeof actor === "string" ? actor : undefined}
+      roles={roles.status === "pending" ? [] : adminIdentityRoles(roles)}
+      rolesStatus={roles.status === "pending" ? "malformed" : roles.status}
       testId="map-admin-identity"
+    />
+  );
+}
+
+/** `/v1/admin/me` 역할 형식 오류 안내(AC-17). 셸·로그아웃·읽기 화면은 그대로 두고 본문 위에 보인다. */
+function MapRolesNotice() {
+  const { identity, roles } = useMapAdminRoles();
+  return (
+    <AdminRolesNotice
+      onRetry={() => void identity.refetch()}
+      retrying={identity.isFetching}
+      status={roles.status}
+      testId="map-admin-roles-notice"
     />
   );
 }

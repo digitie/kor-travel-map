@@ -12,13 +12,26 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/api/map-ops-actions", () => ({ readMapAccess: vi.fn() }));
 // rail 하단 AdminIdentity는 `GET /v1/admin/me`(react-query)를 읽는다. 셸 시험은 세션을 고정한다.
-const identity = vi.hoisted(() => ({ roles: ["viewer", "operator", "admin"] as string[] }));
-vi.mock("@/api/adminSettings", () => ({
-  useAdminIdentity: () => ({
-    isPending: false, isSuccess: true, isError: false,
-    data: { data: { actor: "map-admin", roles: identity.roles } },
-  }),
+// `body`를 바꾸면 응답 형식 오류(AC-17)를, `failed`를 켜면 `/me` 요청 실패를 흉내 낸다.
+const identity = vi.hoisted(() => ({
+  roles: ["viewer", "operator", "admin"] as string[],
+  body: undefined as unknown,
+  failed: false,
+  refetch: (() => undefined) as () => void,
 }));
+vi.mock("@/api/adminSettings", async () => {
+  const { useAdminRoles } = await import("@kor-travel/ui/admin-roles-notice");
+  return {
+    useMapAdminRoles: () => {
+      const body = identity.body ?? { actor: "map-admin", roles: identity.roles };
+      const query = identity.failed
+        ? { isPending: false, isSuccess: false, isError: true, isFetching: false, data: undefined }
+        : { isPending: false, isSuccess: true, isError: false, isFetching: false, data: { data: body } };
+      const roles = useAdminRoles(query.isSuccess ? body : undefined, { pending: !query.isSuccess });
+      return { identity: { ...query, refetch: identity.refetch }, roles };
+    },
+  };
+});
 
 import { invalidateMapOps } from "@/api/map-ops";
 import { readMapAccess } from "@/api/map-ops-actions";
@@ -38,6 +51,9 @@ beforeEach(() => {
   navigation.pathname = "/admin/features/dedup-reviews";
   navigation.query = "";
   identity.roles = ["viewer", "operator", "admin"];
+  identity.body = undefined;
+  identity.failed = false;
+  identity.refetch = () => undefined;
   window.localStorage.clear();
 });
 
@@ -278,7 +294,7 @@ it("셸은 레이아웃에 한 번 있고 페이지가 바뀌어도 같은 노�
   expect(screen.getByRole("main")).toBe(main);
   expect(within(main).getByText("정합성")).toBeTruthy();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-    "앱 확장 칸 - 정합성 점검",
+    "지도 데이터 - 정합성 점검",
   );
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
 });
@@ -337,4 +353,38 @@ it("rail은 브랜드 색 면이고 하단에 계정과 권한 라벨을 보인�
   expect(who.textContent).toContain("map-admin");
   expect(who.textContent).toContain("조회자, 운영자");
   expect(who.textContent).not.toContain("operator");
+});
+
+it("identity 응답에 roles가 없으면 던지지 않고 권한 확인 불가와 다시 시도 안내를 보인다(AC-17)", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const refetch = vi.fn();
+  identity.body = { actor: "map-admin" };
+  identity.refetch = refetch;
+  render(<AdminShellFrame><p>본문</p></AdminShellFrame>);
+  expect(screen.getByText("본문")).toBeTruthy();
+  const who = screen.getByTestId("map-admin-identity");
+  expect(who.textContent).toContain("권한 확인 불가");
+  expect(who.textContent).not.toMatch(/조회자|운영자/);
+  const notice = screen.getByTestId("map-admin-roles-notice");
+  expect(notice.getAttribute("role")).toBe("alert");
+  fireEvent.click(within(notice).getByRole("button", { name: "다시 시도" }));
+  expect(refetch).toHaveBeenCalledTimes(1);
+  warn.mockRestore();
+});
+
+it("identity 요청이 실패하면 관리자로 가정하지 않고 안내 없이 권한 확인 불가로 보인다", () => {
+  identity.failed = true;
+  render(<AdminShellFrame><p>본문</p></AdminShellFrame>);
+  const who = screen.getByTestId("map-admin-identity");
+  expect(who.textContent).toContain("권한 확인 불가");
+  // 이름이 없으면 공용 기본 이름("관리자 계정")이 보인다 — 역할 라벨(조회자·운영자·관리자 목록)은 없다.
+  expect(who.textContent).not.toMatch(/조회자|운영자|관리자(?! 계정)/);
+  expect(screen.queryByTestId("map-admin-roles-notice")).toBeNull();
+});
+
+it("빈 roles는 서버가 말한 권한 없음이다 — 형식 오류 안내를 띄우지 않는다", () => {
+  identity.roles = [];
+  render(<AdminShellFrame><p>본문</p></AdminShellFrame>);
+  expect(screen.getByTestId("map-admin-identity").textContent).toContain("권한 없음");
+  expect(screen.queryByTestId("map-admin-roles-notice")).toBeNull();
 });

@@ -1,7 +1,12 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
-import { type ColumnDef } from "@kor-travel/ui/virtual-table";
+import {
+  BackupHistoryTable,
+  type BackupBadgeTone,
+  type BackupStateLabel,
+} from "@kor-travel/ui/backup-restore";
+import type { BackupHistoryRow } from "@kor-travel/ui/backup-restore-model";
 import { ArchiveIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
@@ -30,13 +35,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DataTable,
-  type DataTableColumnMeta,
-} from "@/components/ui/data-table";
 import { FormField } from "@/components/ui/form-field";
-import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
-import { statusLabel } from "@/lib/status-label";
+import { NULL_GLYPH, formatCount, formatDateTime } from "@/lib/format";
+import { statusLabel, toneFor, type StatusTone } from "@/lib/status-label";
 
 import { DbBackupHistory } from "./db-backup-history";
 
@@ -268,42 +269,45 @@ function ExecutionOptionsPanel({
   );
 }
 
-function useBackupColumns(): ColumnDef<BackupRecord, unknown>[] {
-  return useMemo<ColumnDef<BackupRecord, unknown>[]>(
-    () => [
-      {
-        accessorKey: "backup_id",
-        header: "백업 ID",
-        cell: ({ row }) => (
-          <span className="font-mono text-xs">
-            {shortId(row.original.backup_id, 20)}
-          </span>
-        ),
-      },
-      {
-        accessorKey: "created_at_utc",
-        header: "생성",
-        enableSorting: true,
-        cell: ({ row }) => formatDateTime(row.original.created_at_utc),
-      },
-      {
-        accessorKey: "manifest_status",
-        header: "상태",
-        enableSorting: true,
-        cell: ({ row }) => (
-          <StatusBadge status={row.original.manifest_status} />
-        ),
-      },
-      {
-        accessorKey: "byte_size",
-        header: "크기",
-        enableSorting: true,
-        meta: { align: "right" } satisfies DataTableColumnMeta,
-        cell: ({ row }) => formatBytes(row.original.byte_size),
-      },
-    ],
-    [],
+/** 공용 이력 표 행 — 원본 artifact를 실어 행 선택이 원본을 받는다(consumers §13). */
+type BackupRow = BackupHistoryRow & { raw: BackupRecord };
+
+// 표준 열(백업 ID·생성·상태·크기). 컴포넌트 밖 상수 — 렌더마다 새 배열이면 표가 정렬을 다시 계산한다.
+const BACKUP_COLUMNS = ["backup_id", "created_at", "state", "size"] as const;
+const BACKUP_HEADER_LABELS = { backup_id: "백업 ID", created_at: "생성", state: "상태", size: "크기" };
+
+/** Map 상태 tone → 공용 백업 배지 tone. */
+const BACKUP_TONES: Record<StatusTone, BackupBadgeTone> = {
+  success: "ok",
+  warning: "warn",
+  destructive: "error",
+  info: "info",
+  neutral: "neutral",
+};
+
+/**
+ * `manifest_status`(`ok`·`missing`·`invalid`, mock `complete` 등)는 공용 기본 표기가 없으므로 Map 상태 표기
+ * (`statusLabel`·`toneFor`)를 그대로 옮긴다 — 목록에 나온 값마다 만들어 모르는 값도 Map 문구로 보인다.
+ */
+function manifestStateLabels(items: readonly BackupRecord[]): Record<string, BackupStateLabel> {
+  return Object.fromEntries(
+    items.map((item) => [
+      item.manifest_status,
+      { label: statusLabel(item.manifest_status), tone: BACKUP_TONES[toneFor(item.manifest_status)] },
+    ]),
   );
+}
+
+function toBackupRow(record: BackupRecord): BackupRow {
+  return {
+    // 행에 역할이 없다(artifact 하나에 database 여러 개) — 열은 보이지 않는 고정값이다.
+    role: "map",
+    backup_id: record.backup_id,
+    created_at: record.created_at_utc,
+    state: record.manifest_status,
+    size_bytes: record.byte_size,
+    raw: record,
+  };
 }
 
 export function BackupsClient() {
@@ -335,7 +339,8 @@ export function BackupsClient() {
     void backups.refetch();
   };
 
-  const columns = useBackupColumns();
+  const rows = useMemo(() => items.map(toBackupRow), [items]);
+  const stateLabels = useMemo(() => manifestStateLabels(items), [items]);
 
   const submitBackup = () => {
     createBackup.mutate(
@@ -432,19 +437,20 @@ export function BackupsClient() {
             }
             title="백업 목록"
           >
-            <DataTable
-              columns={columns}
-              data={items}
-              emptyState={{
-                title: "백업이 없습니다.",
-                description:
-                  "상단 백업 버튼으로 첫 artifact를 만들 수 있습니다.",
-              }}
-              getRowId={(row) => row.backup_id}
+            <BackupHistoryTable<BackupRow>
+              caption="백업 목록"
+              columns={BACKUP_COLUMNS}
+              emptyText="백업이 없습니다. 상단 백업 버튼으로 첫 artifact를 만들 수 있습니다."
+              formatSize={(bytes) => (bytes == null ? NULL_GLYPH : formatBytes(bytes))}
+              formatTime={(iso) => formatDateTime(iso)}
+              getRowLabel={(row) => row.backup_id}
+              headerLabels={BACKUP_HEADER_LABELS}
               isLoading={backups.isLoading}
               isRowActive={(row) => selected?.backup_id === row.backup_id}
-              manualSorting={false}
+              items={rows}
               onRowClick={(row) => setSelectedId(row.backup_id)}
+              sortable
+              stateLabels={stateLabels}
             />
           </SectionCard>
 

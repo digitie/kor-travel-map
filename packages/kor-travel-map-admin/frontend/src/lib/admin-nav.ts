@@ -3,7 +3,7 @@
  * 셸(`components/admin-shell.tsx`)은 여기에 아이콘만 붙이고, 페이지 metadata는
  * `adminDocumentTitle`로 상단 바와 같은 "영역 - 페이지" 형식의 문서 제목을 만든다.
  * 그룹 헤더는 비링크이며 href는 존치하는 canonical 화면만 가리킨다.
- * rail 메뉴는 공용 `buildAdminMenu`(홈 → 도메인 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 → 시스템,
+ * rail 메뉴는 공용 `buildAdminMenu`(홈 → 도메인 → 수집 파이프라인 → 모니터링 → 지도 데이터(공용 그룹 id `ops-extensions`) → 시스템,
  * 시스템 항목 이름은 공용 표준)로 만든다(`mapAdminMenu`).
  */
 import { buildAdminMenu } from "@kor-travel/ui/admin-menu";
@@ -39,10 +39,14 @@ type OpsHref =
   | (typeof MAP_OPS_ROUTES)[keyof typeof MAP_OPS_ROUTES]
   | (typeof extensions)[number]["href"];
 
+/** 앱 전용 링크 그룹(공용 id `ops-extensions`)의 표시 이름(ui 1.6.1 `extensionsLabel`, consumers §11). */
+export const MAP_EXTENSIONS_LABEL = "지도 데이터";
+
 const opsGroups = opsMenuGroups({
   capabilities: ["overview", "dagster", "datasets", "resources", "calls", "logs"],
   routes: MAP_OPS_ROUTES,
   extensions: extensions.map((item) => ({ ...item, id: item.href })),
+  extensionsLabel: MAP_EXTENSIONS_LABEL,
 });
 
 const HOME_ITEMS = [{ href: "/", label: "운영 홈" }] as const;
@@ -108,6 +112,7 @@ export function mapAdminMenu(
     capabilities,
     routes: MAP_OPS_ROUTES,
     extensions: extensions.map((item) => ({ ...item, id: item.href })),
+    extensionsLabel: MAP_EXTENSIONS_LABEL,
   }).map((group) => ({
     ...group,
     items: group.items.map((item) =>

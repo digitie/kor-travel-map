@@ -1,6 +1,7 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
+import { hasAdminRole } from "@kor-travel/ui/admin-identity";
 import { AuthEventTable, PublicApiKeyPanel, SettingsSection } from "@kor-travel/ui/settings";
 import { RefreshCwIcon } from "lucide-react";
 import { useMemo } from "react";
@@ -9,8 +10,8 @@ import {
   toAuthEventRow,
   toPublicApiKeyRow,
   useAdminAuthEvents,
-  useAdminIdentity,
   useCreatePublicApiKeyMutation,
+  useMapAdminRoles,
   usePublicApiKeys,
   useRevokePublicApiKeyMutation,
 } from "@/api/adminSettings";
@@ -24,12 +25,11 @@ import { Button } from "@/components/ui/button";
  * 다시 막는다(키 발급·폐기와 로그인 기록 열람은 관리자 전용).
  */
 export function AdminSettingsClient() {
-  const identity = useAdminIdentity();
+  const { identity, roles } = useMapAdminRoles();
   // 역할을 확인하기 전에는 쓰기를 열지 않는다. `/v1/admin/me` 자체가 실패하면(옛 API 등) API의
-  // 판정에 맡긴다 — 관리자가 아니면 API가 403으로 막는다.
-  const isAdmin = identity.isSuccess
-    ? identity.data.data.roles.includes("admin")
-    : identity.isError;
+  // 판정에 맡긴다 — 관리자가 아니면 API가 403으로 막는다. 성공 응답의 `roles`가 없거나 틀리면
+  // 공용 parser가 역할 없음(최소 권한)으로 읽는다(AC-17 — 예전에는 여기서 화면이 던졌다).
+  const isAdmin = identity.isSuccess ? hasAdminRole(roles, "admin") : identity.isError;
   const roleKnown = identity.isSuccess || identity.isError;
   const apiKeys = usePublicApiKeys();
   const authEvents = useAdminAuthEvents(roleKnown && isAdmin);
