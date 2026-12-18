@@ -3,7 +3,6 @@
 import {
   createOpsActionAdapter,
   opsCapabilitiesKey,
-  type OpsActionResolve,
   type OpsAllowedAction,
   type OpsCapabilities,
 } from "@kor-travel/ui/ops";
@@ -58,14 +57,7 @@ export function mapActionAdapter(access: MapAccess, signal: AbortSignal) {
     if (response.status === 401 || response.status === 403) invalidateMapOps();
     return response;
   }
-  const base = createOpsActionAdapter({ failureTargetKind: "failure", request });
-  /** 결과 미상 운영자 확정(`POST /v1/ops/actions/{id}/resolve`, parity §3.1). */
-  const resolve: OpsActionResolve = async (actionId, body) =>
-    base.readResponse(await request("/actions/" + encodeURIComponent(actionId) + "/resolve", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(body),
-      cache: "no-store",
-    }));
-  return { ...base, resolve };
+  // 결과 미상 운영자 확정(`POST /v1/ops/actions/{id}/resolve`, parity §3.1)과 대상 이력은 공용 adapter(ui 1.6.0)가 맡는다 —
+  // 본문을 resolution·reason·actor로만 좁혀 보낸다.
+  return createOpsActionAdapter({ failureTargetKind: "failure", request });
 }

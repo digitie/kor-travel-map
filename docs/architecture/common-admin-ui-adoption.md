@@ -59,7 +59,7 @@ TypeScript는 현재 peer 호환 때문에 5.9.3, Node 타입은 runtime 22에 �
 
 ## 공용화 2단계 — 화면 동등성(parity) 이관 (2026-12-18)
 
-common 통합판(`b260b923`, parity PR #249 구현 포함)의 `docs/architecture/ops-console-parity.md` §4 Map 체크리스트를 옮겼다.
+common 통합판(`b260b923`, parity PR #249 구현 포함 — 2026-12-18 1.8.0 후보 `7a6c193`로 재고정)의 `docs/architecture/ops-console-parity.md` §4 Map 체크리스트를 옮겼다.
 
 | 항목 | 지금 | 남은 공백 |
 |---|---|---|
@@ -75,3 +75,14 @@ common 통합판(`b260b923`, parity PR #249 구현 포함)의 `docs/architecture
 `PUT /datasets/refresh-policy`, `POST /datasets/{id}/preview`)는 관리자 화면이 더 부르지 않지만 서버에는 남겼다 —
 위 live e2e를 새 화면으로 옮긴 뒤 지운다. PinVi가 읽는 `GET /pipeline/overview`·`/executions*`·
 `POST .../import_job/{id}/cancel`·`GET /v1/ops/datasets`·`/datasets/{id}`는 PinVi 이관 전까지 계약으로 남는다.
+
+## 공용화 2단계 — common 1.8.0(py)·ui 1.6.0 재고정 (2026-12-18)
+
+| 항목 | 채택 | 남김·미룸 |
+|---|---|---|
+| 지도 표시 불가(#255) | `vworld-map-web`·`core` 1.1.0(릴리스 asset) + `VWorldMapView`의 `loadTimeoutMs`(15초)·`loadingSkeleton=<MapStatusOverlay state="loading" onRetry>`·`errorFallback=mapStatusFallback`. 감싼 영역 `role=region`·`tabIndex=-1` | 키 없는 배경을 쓰므로 `missing-api-key`는 오지 않는다. 원본 오류 기록(`createMapStatusFallback({ onFailure })`)은 하지 않는다(키가 URL 경로에 있다). 타일 401/403(`isVWorldTileError`)은 기존 `onError` 그대로 |
+| 고아 run 단일 닫기(#253) | Map은 `kortravelcommon.dagster_heartbeat:code_server_probe`의 reaper를 쓰므로 1.8.0으로 올리면 `close_orphan_run`이 적용된다 | Map은 `native_incarnation_recovery_sensor`를 쓰지 않는다 |
+| 가림(#229·#253) | Python·UI를 같은 판(1.8.0·1.6.0)으로 함께 올렸다 — 따옴표 값은 `"[REDACTED]"` | — |
+| ops store downgrade(#254) | 해당 없음 — Map 480은 forward-only(`tests/unit/test_migration_forward_only.py`)라 `store_patch_downgrade_sql`을 걸지 않는다 | — |
+| 카탈로그 asset 설명·job trigger(#252) | 해당 없음 — Map은 공용 `{ops}/dagster/catalog`·`/dagster/jobs/{key}` reader를 아직 내지 않는다(화면은 `DagsterOperations` 요약) | 카탈로그·job reader를 낼 때 `description`을 가린 뒤 300자로 자른다(parity §5 "Dagster GraphQL 읽기 몸체" 단계) |
+| 백업 엔진 directory format·manifest v2 | — | common 1.8.0 범위 밖(별도 PR) |
