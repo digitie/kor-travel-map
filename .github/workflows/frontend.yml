@@ -161,7 +161,9 @@ jobs:
     needs: mocked-e2e-scope
     if: needs.mocked-e2e-scope.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 실측 job 6.5분(suite 3.4분). step timeout을 job보다 짧게 둬, 멈춘 실행도 job이 살아남아
+    # 아래 실패 증거 업로드가 돈다(job timeout은 이후 step을 돌리지 않는다).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -177,6 +179,7 @@ jobs:
         env:
           MOCKED_E2E_ARTIFACT_DIR: ${{ runner.temp }}/mocked-e2e-artifacts
           MOCKED_E2E_WORKERS: "4"
+        timeout-minutes: 22
         run: bash scripts/ci-mocked-e2e.sh
 
       - name: 실패 증거 업로드(HTML report·trace·mocked-failure-report.json)
@@ -199,10 +202,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
+      # runner 이미지의 python3로 충분하다(표준 라이브러리만 쓴다) — 건너뛴 PR에서도 도는 job이라 가볍게 둔다.
       - name: mocked e2e verdict
-        run: python scripts/ci_mocked_e2e_scope.py verdict "${{ needs.mocked-e2e.result }}" "${{ needs.mocked-e2e-scope.outputs.e2e }}"
+        run: python3 scripts/ci_mocked_e2e_scope.py verdict "${{ needs.mocked-e2e.result }}" "${{ needs.mocked-e2e-scope.outputs.e2e }}"

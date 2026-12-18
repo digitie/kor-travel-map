@@ -33,6 +33,7 @@ _FRONTEND = "packages/kor-travel-map-admin/frontend"
         ["package-lock.json"],
         ["package.json"],
         [".npmrc"],
+        [".gitattributes"],
         ["docker/frontend.Dockerfile"],
         ["scripts/ci-mocked-e2e.sh"],
         ["scripts/ci_mocked_e2e_scope.py"],
@@ -102,6 +103,13 @@ def test_every_repository_script_the_runner_imports_is_relevant() -> None:
     assert [path for path in paths if not scope.e2e_needed([path])] == []
 
 
+def test_changed_paths_report_both_sides_of_a_rename() -> None:
+    """rename 감지가 켜져 있으면 frontend 밖으로 옮긴 파일의 원래 경로가 사라진다."""
+
+    source = (_ROOT / "scripts" / "ci_mocked_e2e_scope.py").read_text(encoding="utf-8")
+    assert '"--no-renames"' in source
+
+
 def test_non_pull_request_events_always_run_the_suite() -> None:
     assert scope.scope("push") is True
     assert scope.scope("") is True
@@ -153,6 +161,6 @@ def test_frontend_workflow_wires_scope_run_and_verdict() -> None:
     assert gate_job["if"] == "${{ !cancelled() }}"
     gate_commands = " ".join(step.get("run", "") for step in gate_job["steps"])
     assert (
-        "python scripts/ci_mocked_e2e_scope.py verdict "
+        "python3 scripts/ci_mocked_e2e_scope.py verdict "
         '"${{ needs.mocked-e2e.result }}" "${{ needs.mocked-e2e-scope.outputs.e2e }}"'
     ) in gate_commands

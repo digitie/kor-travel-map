@@ -9,6 +9,8 @@ admin frontend mocked Playwright e2e 전체 suite(``scripts/ci-mocked-e2e.sh``)�
 ``scope``
     ``pull_request``에서만 변경 경로를 본다. 머지 커밋(``refs/pull/N/merge``)의 첫 부모는
     base tip이라 ``git diff HEAD^1 HEAD``가 PR이 바꾼 경로 전부다(``fetch-depth: 2``).
+    ``--no-renames``로 이동의 **원래 경로도** 본다 — rename 감지가 켜져 있으면 새 경로만
+    나와, frontend 밖으로 파일을 옮긴 PR이 e2e를 건너뛴다.
     경로 **하나라도** 아래 관련 목록에 들면 ``e2e=true``다. push·판정 실패·빈 목록은
     언제나 ``true``(fail-open — 시험을 더 도는 쪽으로만 틀린다).
 
@@ -50,6 +52,8 @@ MOCKED_E2E_RELEVANT = re.compile(
     r"|\.nvmrc$"
     # frontend 이미지 빌드 입력.
     r"|\.dockerignore$"
+    # runner는 `git archive HEAD`로 빌드 컨텍스트를 만든다 — eol·export-ignore가 바이트를 바꾼다.
+    r"|\.gitattributes$"
     r"|docker/frontend\.Dockerfile$"
     r"|docker/install-healthcheck-curl\.sh$"
     r"|scripts/frontend-build-inputs\.mjs$"
@@ -76,7 +80,7 @@ def e2e_needed(paths: Sequence[str]) -> bool:
 def _changed_paths() -> list[str] | None:
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-only", "HEAD^1", "HEAD"],
+            ["git", "diff", "--no-renames", "--name-only", "HEAD^1", "HEAD"],
             check=True,
             capture_output=True,
             text=True,

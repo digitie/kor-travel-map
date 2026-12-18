@@ -140,14 +140,14 @@ test.describe("/features", () => {
     await page.goto("/");
     // rail 메뉴는 hydration과 capabilities 응답 뒤 다시 짜여 링크 노드가 바뀐다. 그 사이에 누른
     // 클릭은 부하가 크면 이동 없이 사라졌다(CI mocked e2e 실측, home.spec과 같은 경합). 이동이
-    // 일어날 때까지 클릭을 다시 시도한다 — 링크가 끝내 이동시키지 못하면 그대로 실패한다.
+    // 일어날 때까지 클릭을 다시 시도한다(최대 10초) — 링크가 끝내 이동시키지 못하면 실패한다.
     const featureMapLink = page
       .getByRole("navigation")
       .getByRole("link", { name: "Feature 지도", exact: true });
     await expect(async () => {
       await featureMapLink.click();
       await expect(page).toHaveURL(/\/features$/, { timeout: 3_000 });
-    }).toPass();
+    }).toPass({ timeout: 10_000 });
     await expect(
       page.getByRole("heading", { level: 1, name: "Feature 지도" }),
     ).toBeVisible();
