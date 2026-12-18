@@ -402,27 +402,21 @@ test.describe("admin/features list depth", () => {
     const ascButton = page.getByRole("button", { name: "asc" });
     const descButton = page.getByRole("button", { name: "desc" });
 
-    // 공통 recipe의 클래스명과 무관하게 선택 상태와 기존 브랜드 채움을 검증한다.
-    const brandBackground = await ascButton.evaluate((element) => {
-      const brand = getComputedStyle(element).getPropertyValue("--brand").trim();
-      const probe = document.createElement("span");
-      probe.style.backgroundColor = "var(--brand)";
-      element.append(probe);
-      const color = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return { brand, color };
-    });
-    // hover 색상 대신 선택 상태의 기본 채움을 대조한다.
+    // 공통 UI 0.2.9부터 토글 눌림은 `aria-pressed` 하나가 정본이고 variant는 outline으로
+    // 고정이다(앱 쪽 default↔outline 전환은 5811aa203에서 지웠다). 클래스명과 무관하게
+    // 눌림 상태와, 눌린 버튼이 쉬는 버튼과 다른 채움으로 보이는지를 검증한다.
+    const backgroundOf = (locator: typeof ascButton) =>
+      locator.evaluate((element) => getComputedStyle(element).backgroundColor);
     await sortSelect.hover();
-    expect(brandBackground.brand).not.toBe("");
-    expect(brandBackground.color).not.toBe("rgba(0, 0, 0, 0)");
     await expect(sortSelect).toHaveValue("name");
     await expect(ascButton).toHaveAttribute("aria-pressed", "true");
-    await expect(ascButton).toHaveAttribute("data-variant", "default");
-    await expect(ascButton).toHaveCSS("background-color", brandBackground.color);
     await expect(descButton).toHaveAttribute("aria-pressed", "false");
-    await expect(descButton).toHaveAttribute("data-variant", "outline");
-    await expect(descButton).not.toHaveCSS("background-color", brandBackground.color);
+    for (const button of [ascButton, descButton]) {
+      await expect(button).toHaveAttribute("data-variant", "outline");
+    }
+    const pressedBackground = await backgroundOf(ascButton);
+    const restBackground = await backgroundOf(descButton);
+    expect(pressedBackground).not.toBe(restBackground);
     await expect.poll(() => mocks.lastSearch()?.get("sort")).toBe("name");
     expect(mocks.lastSearch()?.get("order")).toBe("asc");
 
@@ -438,11 +432,12 @@ test.describe("admin/features list depth", () => {
     await descButton.click();
     await sortSelect.hover();
     await expect(descButton).toHaveAttribute("aria-pressed", "true");
-    await expect(descButton).toHaveAttribute("data-variant", "default");
-    await expect(descButton).toHaveCSS("background-color", brandBackground.color);
+    await expect(descButton).toHaveCSS("background-color", pressedBackground);
     await expect(ascButton).toHaveAttribute("aria-pressed", "false");
-    await expect(ascButton).toHaveAttribute("data-variant", "outline");
-    await expect(ascButton).not.toHaveCSS("background-color", brandBackground.color);
+    await expect(ascButton).toHaveCSS("background-color", restBackground);
+    for (const button of [ascButton, descButton]) {
+      await expect(button).toHaveAttribute("data-variant", "outline");
+    }
     await expect.poll(() => mocks.lastSearch()?.get("order")).toBe("desc");
     expect(mocks.lastSearch()?.get("sort")).toBe("updated_at");
 

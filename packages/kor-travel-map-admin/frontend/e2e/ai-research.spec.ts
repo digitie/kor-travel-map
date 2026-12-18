@@ -43,6 +43,15 @@ async function mockResearch(page: Page) {
   await page.route("**/api/proxy/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
+    // 셸 rail 하단 AdminIdentity는 모든 화면에서 현재 세션(`GET /v1/admin/me`)을 읽는다.
+    // capabilities 모양으로 답하면 roles가 없어 셸 렌더가 깨진다.
+    if (req.method() === "GET" && path === "/api/proxy/v1/admin/me")
+      return route.fulfill({
+        json: {
+          data: { actor: "e2e-admin", roles: ["viewer", "operator", "admin"] },
+          meta: { duration_ms: 1, request_id: "e2e-admin-me" },
+        },
+      });
     if (!path.startsWith(root))
       return route.fulfill({ json: { data: { capabilities: [] } } });
     if (req.method() === "GET" && path === photo)

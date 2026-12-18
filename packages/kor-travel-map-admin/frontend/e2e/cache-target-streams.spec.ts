@@ -1,6 +1,7 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 import { bffApiPath } from "./bff-api-path";
+import { fullMenuAccess } from "./menu-access";
 
 const STREAMS_PATH = "/v1/ops/cache-target-streams";
 const DEAD_LIST_PATH = "/v1/ops/cache-target-event-dead-letters";
@@ -147,6 +148,11 @@ async function installCacheStreamRoutes(
         data: { actor: "e2e-admin", roles: ["viewer", "operator", "admin"] },
         meta: { duration_ms: 1, request_id: "e2e-admin-me" },
       });
+      return;
+    }
+    // 셸 메뉴와 운영 세션은 capabilities를 읽는다. 이 화면 계약과 무관하므로 전체 조회 권한을 준다.
+    if (request.method() === "GET" && apiPath === "/v1/ops/capabilities") {
+      await fullMenuAccess(route);
       return;
     }
     if (request.method() === "GET" && apiPath === STREAMS_PATH) {
