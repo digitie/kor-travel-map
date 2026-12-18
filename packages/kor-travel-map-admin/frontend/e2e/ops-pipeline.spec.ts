@@ -140,7 +140,7 @@ test.describe("/ops/pipeline 상태 스트립·큐 sensor 게이트", () => {
     const create = page.getByTestId("pipeline-request-create").getByRole("button", { name: "갱신 요청 생성" });
     await expect(create).toBeDisabled();
     // 사유는 버튼의 접근 가능한 설명으로 잇는다(공용 disabled_reason 규칙).
-    await expect(create).toHaveAccessibleDescription(/QUEUE_SENSOR_STOPPED/);
+    await expect(create).toHaveAccessibleDescription("지금 상태에서는 실행할 수 없습니다.");
   });
 
   for (const scenario of [
@@ -306,7 +306,8 @@ test.describe("/ops/pipeline 실행 타임라인 필터·URL", () => {
           return pageOf([workItem({ item_id: OTHER_REQUEST_ID, created_at: "2026-12-16T00:00:00.000Z" })]);
         }
         // 첫 쪽 재조회(새 작업 세기)는 page_size 50으로 온다.
-        if (query.get("page_size") === "50" && !query.has("cursor") && newerReady) return pageOf(newer);
+        // 기준은 첫 쪽을 떠날 때의 맨 위 행(REQUEST_ID)이다 — 그 앞의 3건만 새 작업이다.
+        if (query.get("page_size") === "50" && !query.has("cursor") && newerReady) return pageOf([...newer, workItem()], "cursor-page-2");
         return pageOf([workItem()], "cursor-page-2");
       },
     });
@@ -319,6 +320,33 @@ test.describe("/ops/pipeline 실행 타임라인 필터·URL", () => {
     await expect(row(page, "update_request", "66666666-6666-4666-8666-000000000000")).toHaveCount(0);
     await jump.click();
     await expect(workList(page).locator('[data-slot="work-item-page"]')).toHaveText(/^1쪽/);
+  });
+
+  test("뒤 쪽을 보는 동안 새 작업이 없으면 새 작업 안내를 띄우지 않는다", async ({ page }) => {
+    const state = await openPipeline(page, PIPELINE, {
+      workItems: (query) =>
+        query.get("cursor") === "cursor-page-2"
+          ? pageOf([workItem({ item_id: OTHER_REQUEST_ID, created_at: "2026-12-16T00:00:00.000Z" })])
+          : pageOf([workItem()], "cursor-page-2"),
+    });
+    await expect(row(page, "update_request", REQUEST_ID)).toBeVisible();
+    await workList(page).getByRole("button", { name: "다음" }).click();
+    await expect(row(page, "update_request", OTHER_REQUEST_ID)).toBeVisible();
+    // 첫 쪽 재조회(새 작업 세기)가 끝날 때까지 기다린 뒤 본다.
+    await expect.poll(() => (state.queries.get("/v1/ops/work-items") ?? []).filter((q) => !q.has("cursor")).length).toBeGreaterThan(1);
+    await expect(workList(page).locator('[data-slot="work-item-newer"]')).toHaveCount(0);
+  });
+
+  test("생성 시각 입력 중의 미완성 값은 조회에 싣지 않고 history도 쌓지 않는다", async ({ page }) => {
+    const state = await openPipeline(page);
+    await expect(row(page, "update_request", REQUEST_ID)).toBeVisible();
+    const historyLength = await page.evaluate(() => window.history.length);
+    await filters(page).getByLabel("생성 시작(ISO)").pressSequentially("2026-12-0");
+    await expect(page).toHaveURL(/created_from=2026-12-0/);
+    expect(await page.evaluate(() => window.history.length)).toBe(historyLength);
+    for (const query of state.queries.get("/v1/ops/work-items") ?? []) expect(query.has("created_from")).toBe(false);
+    await filters(page).getByLabel("생성 시작(ISO)").pressSequentially("1T00:00:00+09:00");
+    await expect.poll(() => lastQuery(state, "/v1/ops/work-items")?.get("created_from")).toBe("2026-12-01T00:00:00+09:00");
   });
 
   test("필터를 바꾸면 이전 cursor를 버리고 첫 쪽부터 조회한다", async ({ page }) => {

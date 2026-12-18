@@ -215,8 +215,14 @@ export function FreshnessClient() {
   );
 
   // 목록이 도착했는데 링크한 행이 없으면 상세·조작을 열지 않는다(fail-closed).
-  const invalidLink = Boolean(
+  // 옛 tuple 링크가 있는데 key를 만들 수 없으면(provider_dataset_id 형식 오류 등) 조용히 버리지 않고 같은 경고를 낸다.
+  const brokenLegacyLink = !searchParams.get("dataset") && searchParams.has("provider_dataset_id") && selectedKey === null;
+  const invalidLink = brokenLegacyLink || Boolean(
     selectedKey && list.data && !list.data.data.items.some((item) => item.dataset_key === selectedKey),
+  );
+  // 상세(쓰기 동작 포함)는 목록이 그 key를 담고 있다고 **확인한 뒤에만** 연다 — 목록 로딩 중·조회 실패에도 열지 않는다.
+  const linkConfirmed = Boolean(
+    selectedKey && list.data?.data.items.some((item) => item.dataset_key === selectedKey),
   );
   const items = useMemo(
     () => (access && list.data ? list.data.data.items.map((item) => rowActions(access, item)) : null),
@@ -278,7 +284,7 @@ export function FreshnessClient() {
               onRetry={() => void list.refetch()}
             />
           </div>
-          {selectedKey && !invalidLink ? (
+          {selectedKey && linkConfirmed ? (
             <div className="min-w-0">
               <Detail
                 key={selectedKey}

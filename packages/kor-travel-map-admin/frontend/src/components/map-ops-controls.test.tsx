@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { MapFailures } from "@/app/ops/failures/map-failures";
 import { MapRunControls, MapScheduleBoard } from "./map-dagster-controls";
-import { MapControlSession, MapOpsLinks } from "./map-ops-controls";
+import { MapControlSession, MapOpsLinks, useMapControls } from "./map-ops-controls";
 
 const at = "2026-12-14T12:00:00+09:00";
 const signature = "v1:123456abcdef";
@@ -268,4 +268,15 @@ it("빈 쪽에서도 다음 커서를 따르고 크기나 필터를 바꾸면 �
   await waitFor(() => expect(latest().has("include_canceled")).toBe(true));
   expect(latest().get("page_size")).toBe("20");
   expect(latest().has("cursor")).toBe(false);
+});
+
+it("동작 처리기는 refresh가 바뀌어도 같은 참조다 — 공용 표 열 memo가 깨지면 열린 확인 대화가 닫힌다", () => {
+  const access = { capabilities: new Set<string>(), topics: new Set<string>(), actions: new Set<string>(), revision: "r" };
+  const { result, rerender } = renderHook(({ refresh }) => useMapControls(access, refresh), {
+    initialProps: { refresh: () => undefined },
+  });
+  const first = result.current;
+  rerender({ refresh: () => undefined });
+  expect(result.current.actions).toBe(first.actions);
+  expect(result.current).toBe(first);
 });

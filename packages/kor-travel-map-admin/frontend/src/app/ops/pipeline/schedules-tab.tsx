@@ -10,7 +10,7 @@
  */
 
 import { ActionHistory, type OpsScheduleItem } from "@kor-travel/ui/ops";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { useActionHistory } from "@/api/map-ops-parity";
 import { MapScheduleBoard } from "@/components/map-dagster-controls";
@@ -33,6 +33,9 @@ function History({ target }: { target: { kind: string; id: string } }) {
   const [stack, setStack] = useState<string[]>([]);
   const query = useActionHistory(target, pageSize, stack.at(-1) ?? null);
   const controls = useMapControls(access as NonNullable<typeof access>, () => void query.refetch());
+  // 공용 ActionHistory 열 memo 의존성 — 새 함수면 열린 운영자 확정 대화가 부모 재렌더에 닫힌다.
+  const refetch = query.refetch;
+  const onResolved = useCallback(() => void refetch(), [refetch]);
   return (
     <section aria-label="운영 동작 이력" className="grid gap-2" data-testid="schedule-action-history">
       <h3 className="text-sm font-semibold">
@@ -45,7 +48,7 @@ function History({ target }: { target: { kind: string; id: string } }) {
         error={query.isError ? "동작 이력을 불러오지 못했습니다." : null}
         onRetry={() => void query.refetch()}
         resolve={controls.actions.resolve}
-        onResolved={() => void query.refetch()}
+        onResolved={onResolved}
         pager={{
           hasPrev: stack.length > 0,
           nextCursor: query.data?.meta.page?.next_cursor,

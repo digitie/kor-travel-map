@@ -21,6 +21,7 @@ import type {
   OpsDatasetList,
   OpsEnvelope,
   OpsEventMinLevel,
+  OpsWorkItem,
   OpsWorkItemDetail,
   OpsWorkItemEvents,
   OpsWorkItemList,
@@ -65,15 +66,28 @@ export function useWorkItems(filters: WorkItemFilters, pageSize: number, cursor:
   });
 }
 
-/** 뒤 쪽을 보는 동안 그 뒤에 생긴 작업 수(첫 쪽에서 센다, 50 이상이면 50+). */
-export function useNewerWorkItems(filters: WorkItemFilters, since: string | null) {
+/** 첫 쪽을 떠날 때의 첫 쪽 맨 위 행 — 새 작업 수의 기준. */
+export type NewerBaseline = { kind: string; item_id: string; created_at: string };
+
+/**
+ * 지금 첫 쪽(서버 순서 = 생성 최신순)에서 기준 행보다 앞에 있는 작업 수. 기준 행이 보이면 그 앞의 행 수이고(같은
+ * `created_at`도 서버 순서로 가른다), 보이지 않으면(첫 쪽 밖으로 밀렸다) 기준보다 늦게 생긴 행 수다 — 50 이상이면 50+.
+ */
+export function countNewerWorkItems(items: readonly OpsWorkItem[], baseline: NewerBaseline): number {
+  const index = items.findIndex((item) => item.kind === baseline.kind && item.item_id === baseline.item_id);
+  if (index >= 0) return index;
+  const threshold = Date.parse(baseline.created_at);
+  return items.filter((item) => Date.parse(item.created_at) > threshold).length;
+}
+
+/** 뒤 쪽을 보는 동안 그 뒤에 생긴 작업 수(첫 쪽에서 센다). */
+export function useNewerWorkItems(filters: WorkItemFilters, baseline: NewerBaseline | null) {
   return useQuery<number, Error>({
-    queryKey: ["pipeline", "executions", "live", "work-items-newer", filters, since],
-    enabled: since !== null,
+    queryKey: ["pipeline", "executions", "live", "work-items-newer", filters, baseline],
+    enabled: baseline !== null,
     queryFn: async ({ signal }) => {
       const { data } = await read<OpsWorkItemList>("/work-items", { ...filters, page_size: 50 }, signal);
-      const threshold = Date.parse(since ?? "");
-      return data.items.filter((item) => Date.parse(item.created_at) > threshold).length;
+      return baseline ? countNewerWorkItems(data.items, baseline) : 0;
     },
   });
 }

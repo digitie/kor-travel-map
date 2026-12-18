@@ -24,11 +24,12 @@ import {
   type WorkItemChip,
 } from "@kor-travel/ui/ops";
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { mapAllowedActions } from "@/api/map-ops-actions";
 import {
   datasetKey,
+  type NewerBaseline,
   useActionHistory,
   useNewerWorkItems,
   useRequestCreateActions,
@@ -64,7 +65,9 @@ const FILTER_FIELDS: readonly FilterField[] = [
 ];
 
 const CREATE_TARGET = { kind: "work_item", id: "update_request" } as const;
-const QUEUE_SENSOR_STOPPED = "QUEUE_SENSOR_STOPPED";
+// 큐 sensor를 RUNNING으로 확인하지 못한 모든 경우(로딩·조회 실패·중지·누락·Dagster 불가). 구체 원인은 상태 스트립의
+// 경보가 보인다 — 버튼 사유는 공용 문구("지금 상태에서는 실행할 수 없습니다.")로 둔다(날 코드가 보이지 않게).
+const QUEUE_NOT_CONFIRMED = "ACTION_BLOCKED";
 
 function workItemHref(kind: string, itemId: string): string {
   return `/ops/pipeline?execution=${encodeURIComponent(`${kind}:${itemId}`)}`;
@@ -138,7 +141,7 @@ export function RequestCreateAction({
   // 큐 sensor가 RUNNING으로 확인되기 전에는 새 요청을 만들지 않는다(대기열에 쌓여 영영 처리되지 않을 수 있다).
   const allowed: OpsAllowedAction = queueOperational
     ? real
-    : { ...real, disabled_reason: real.disabled_reason ?? QUEUE_SENSOR_STOPPED };
+    : { ...real, disabled_reason: real.disabled_reason ?? QUEUE_NOT_CONFIRMED };
   return (
     <OpsScreenAction
       allowed={allowed}
@@ -177,7 +180,7 @@ export interface WorkItemsPanelProps {
   selected: Selected;
   onSelect: (kind: string, itemId: string) => void;
   onClose: () => void;
-  onUrlChange: (updates: Record<string, string | null>) => void;
+  onUrlChange: (updates: Record<string, string | null>, mode?: "push" | "replace") => void;
 }
 
 function useCursorStack(resetKey: string) {
@@ -203,6 +206,9 @@ function SelectedDetail({ selected, onClose }: { selected: NonNullable<Selected>
   const history = useCursorStack(`${selected.kind}:${selected.id}:${historyPageSize}`);
   const target = useMemo(() => ({ kind: selected.kind, id: selected.id }), [selected.kind, selected.id]);
   const historyQuery = useActionHistory(target, historyPageSize, history.cursor);
+  // 공용 ActionHistory의 열 memo 의존성 — 렌더마다 새 함수면 열린 확인 대화가 목록 주기 조회에 닫힌다.
+  const refetchHistory = historyQuery.refetch;
+  const onHistoryResolved = useCallback(() => void refetchHistory(), [refetchHistory]);
   const controls = useMapControls(access as NonNullable<typeof access>, () => {
     void queryClient.invalidateQueries({ queryKey: ["pipeline", "execution", selected.kind, selected.id] });
     void queryClient.invalidateQueries({ queryKey: ["pipeline", "executions"] });
@@ -249,7 +255,7 @@ function SelectedDetail({ selected, onClose }: { selected: NonNullable<Selected>
           error={historyQuery.isError ? "동작 이력을 불러오지 못했습니다." : null}
           onRetry={() => void historyQuery.refetch()}
           resolve={controls.actions.resolve}
-          onResolved={() => void historyQuery.refetch()}
+          onResolved={onHistoryResolved}
           pager={{
             hasPrev: history.pageIndex > 0,
             nextCursor: historyQuery.data?.meta.page?.next_cursor,
@@ -264,15 +270,40 @@ function SelectedDetail({ selected, onClose }: { selected: NonNullable<Selected>
   );
 }
 
-export function WorkItemsPanel({ filters, selected, onSelect, onClose, onUrlChange }: WorkItemsPanelProps) {
+// 서버 `datetime.fromisoformat`이 받는 모양만 조회에 싣는다(입력 중인 미완성 값으로 422를 만들지 않는다).
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+function isoOrUndefined(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed && ISO_INSTANT.test(trimmed) && !Number.isNaN(Date.parse(trimmed)) ? trimmed : undefined;
+}
+
+export function WorkItemsPanel({ filters: urlFilters, selected, onSelect, onClose, onUrlChange }: WorkItemsPanelProps) {
   const access = useMapAccess();
   const queryClient = useQueryClient();
+  const filters = useMemo<WorkItemFilters>(
+    () => ({
+      ...urlFilters,
+      created_from: isoOrUndefined(urlFilters.created_from),
+      created_to: isoOrUndefined(urlFilters.created_to),
+    }),
+    [urlFilters],
+  );
   const [pageSize, setPageSize] = useState(OPS_DEFAULT_PAGE_SIZE);
   const filterKey = JSON.stringify([filters, pageSize]);
   const pages = useCursorStack(filterKey);
   const list = useWorkItems(filters, pageSize, pages.cursor);
-  const firstCreatedAt = pages.cursor ? (list.data?.data.items[0]?.created_at ?? null) : null;
-  const newer = useNewerWorkItems(filters, firstCreatedAt);
+  // 새 작업 수의 기준은 **첫 쪽을 떠날 때의 첫 쪽 맨 위 행**이다(뒤 쪽 첫 행이 아니다 — 그보다 첫 쪽 전부가 새것이다).
+  const [baseline, setBaseline] = useState<{ key: string; ref: NewerBaseline | null }>({ key: filterKey, ref: null });
+  const baselineRef = baseline.key === filterKey && pages.cursor ? baseline.ref : null;
+  const newer = useNewerWorkItems(filters, baselineRef);
+  const nextPage = (cursor: string) => {
+    if (pages.pageIndex === 0) {
+      const top = list.data?.data.items[0];
+      setBaseline({ key: filterKey, ref: top ? { kind: top.kind, item_id: top.item_id, created_at: top.created_at } : null });
+    }
+    pages.next(cursor);
+  };
   const controls = useMapControls(access as NonNullable<typeof access>, () => {
     void queryClient.invalidateQueries({ queryKey: ["pipeline", "executions"] });
     void queryClient.invalidateQueries({ queryKey: ["pipeline", "execution"] });
@@ -296,13 +327,18 @@ export function WorkItemsPanel({ filters, selected, onSelect, onClose, onUrlChan
     }
     return out;
   }, [filters, onUrlChange]);
+  // 공용 WorkItemList는 items가 바뀔 때마다 선택 행으로 스크롤한다 — 렌더마다 새 배열이면 주기 조회마다 끌려간다.
+  const items = useMemo(
+    () =>
+      access && list.data
+        ? list.data.data.items.map((item) => ({
+            ...item,
+            allowed_actions: mapAllowedActions(access, "work_item", item.allowed_actions ?? []),
+          }))
+        : null,
+    [access, list.data],
+  );
   if (!access) return null;
-  const items = list.data
-    ? list.data.data.items.map((item) => ({
-        ...item,
-        allowed_actions: mapAllowedActions(access, "work_item", item.allowed_actions ?? []),
-      }))
-    : null;
   return (
     <div
       className={selected ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_var(--rail)]" : "space-y-6"}
@@ -323,24 +359,27 @@ export function WorkItemsPanel({ filters, selected, onSelect, onClose, onUrlChan
               label="실행 필터"
               fields={FILTER_FIELDS}
               values={{
-                kind: filters.kind, status: filters.status,
-                created_from: filters.created_from, created_to: filters.created_to,
+                kind: urlFilters.kind, status: urlFilters.status,
+                created_from: urlFilters.created_from, created_to: urlFilters.created_to,
               }}
-              onChange={(values) =>
-                onUrlChange({
+              onChange={(values) => {
+                const next = {
                   kind: typeof values.kind === "string" && values.kind ? values.kind : null,
                   status: typeof values.status === "string" && values.status ? values.status : null,
                   created_from: typeof values.created_from === "string" && values.created_from ? values.created_from : null,
                   created_to: typeof values.created_to === "string" && values.created_to ? values.created_to : null,
-                })
-              }
+                };
+                // 선택 필드는 조사 단계라 history에 남기고(push), 시각 문자열은 글자마다 history를 쌓지 않게 바꿔 쓴다.
+                const selectChanged = next.kind !== (filters.kind ?? null) || next.status !== (filters.status ?? null);
+                onUrlChange(next, selectChanged ? "push" : "replace");
+              }}
             />
           }
           pager={{
             hasPrev: pages.pageIndex > 0,
             nextCursor: list.data?.meta.page?.next_cursor,
             onFirst: pages.first,
-            onNext: pages.next,
+            onNext: nextPage,
             pageIndex: pages.pageIndex,
             pageSize,
             onPageSize: setPageSize,

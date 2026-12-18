@@ -260,7 +260,7 @@ test.describe("/ops/datasets 상세·딥링크", () => {
   for (const scenario of [
     { name: "목록에 없는 dataset key", url: datasetUrl("999|*|dataset_wide") },
     { name: "목록에 없는 옛 tuple", url: `${DATASETS}?provider_dataset_id=101&sync_scope=no_such_scope` },
-    { name: "잘못된 provider dataset ID", url: `${DATASETS}?provider_dataset_id=abc&sync_scope=dataset_wide&dataset=abc` },
+    { name: "잘못된 provider dataset ID", url: `${DATASETS}?provider_dataset_id=abc&sync_scope=dataset_wide` },
   ]) {
     test(`${scenario.name} 딥링크는 다른 행으로 대체하지 않고 상세·조작을 막는다`, async ({ page }) => {
       await openDatasets(page, scenario.url);
@@ -269,6 +269,13 @@ test.describe("/ops/datasets 상세·딥링크", () => {
       await expect(gridRow(page, DATASET_KEY)).not.toHaveAttribute("aria-current", "true");
     });
   }
+
+  test("목록 조회가 실패하면 링크한 상세·조작을 열지 않는다", async ({ page }) => {
+    const state = await openDatasets(page, datasetUrl(DATASET_KEY), { datasets: () => problem(500, "INTERNAL") });
+    await expect(grid(page).getByRole("alert")).toContainText("데이터셋 목록을 불러오지 못했습니다.");
+    await expect(detail(page)).toHaveCount(0);
+    expect([...state.queries.keys()].some((path) => path.startsWith("/v1/ops/freshness/datasets/"))).toBe(false);
+  });
 
   test("상세 조회 실패는 오류와 다시 시도를 보인다", async ({ page }) => {
     let fail = true;

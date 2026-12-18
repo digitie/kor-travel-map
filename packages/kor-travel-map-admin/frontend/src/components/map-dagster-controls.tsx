@@ -16,9 +16,9 @@ import { useMapAccess, useMapControls } from "./map-ops-controls";
 // 공용 표의 열 memo 의존성이라 모듈 상수로 둔다(`useMapControls` 주석).
 const SCHEDULE_LINKS = {
   run: mapRunHref,
-  schedule: (item: OpsScheduleItem) => item.kind === "schedule"
-    ? MAP_OPS_ROUTES.schedules + "&schedule=" + encodeURIComponent(item.name)
-    : MAP_OPS_ROUTES.dagster,
+  // 센서도 스케줄 탭의 `?schedule=sensor:<이름>` 딥링크로 연다(그 대상 이력이 함께 보인다).
+  schedule: (item: OpsScheduleItem) =>
+    MAP_OPS_ROUTES.schedules + "&schedule=" + encodeURIComponent(item.kind === "schedule" ? item.name : `sensor:${item.name}`),
 };
 
 function useDagsterControls(access: MapAccess, refresh: () => void) {
