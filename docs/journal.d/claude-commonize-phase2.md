@@ -18,3 +18,13 @@
 - 다음: common 1.8.0 릴리스(태그·카탈로그) 뒤 Python·npm 정식 핀으로 바꾸고 ready. live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·
   `ops-c7-read-auth`를 새 화면 selector로 다시 쓴 뒤 옛 쓰기 route를 지운다. pre-commit journal 훅이 새 조각(A)만 인정한다 — 같은 조각을
   이어 고치는 브랜치는 common 쪽 공백.
+- 2026-12-18 1.8.1 정식 고정: common `py-v1.8.1`(`ca529b50`)·ui/tokens 1.6.1 Release asset(카탈로그 `16147592`와 integrity 일치)으로
+  임시 고정(#256 head `a6bfdc3`·workflow `7a6c193`)을 바꿨다. main #1688(CI `admin mocked e2e`)을 합쳤다.
+- 1.6.1 채택: roles fail-closed(AC-17 — `useMapAdminRoles`, rail "권한 확인 불가", `AdminRolesNotice`, 설정 `hasAdminRole`),
+  `extensionsLabel` "지도 데이터", 백업 목록 `BackupHistoryTable`(consumers §13). 요청 생성 버튼이 상단 바에서 권한 context에
+  닿지 않아 그려지지 않던 결함을 본문으로 옮겨 고쳤다.
+- mocked e2e: 지운 옛 화면 spec 124건 중 아직 있는 동작을 공용 화면 기준으로 다시 써서 97건(pipeline 61·datasets 36) 회복,
+  suite 309건. 뺀 46건의 근거는 `docs/architecture/common-admin-ui-adoption.md` "mocked e2e 범위 회복".
+- 남은 일: live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·`ops-c7-read-auth`를 새 화면 selector로 다시 쓰고 옛 쓰기
+  route 삭제(별도 PR).
+
