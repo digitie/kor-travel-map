@@ -1976,8 +1976,11 @@ wait
     try:
         os.kill(process.pid, signal.SIGKILL)
         process.wait(timeout=5)
+        # SIGKILL 뒤 lock을 쥔 coproc(`flock … sh`)은 stdin EOF를 받아야 끝난다.
+        # 그 종료는 비동기라 `--nonblock`은 부하에서 먼저 와서 실패했다(main CI flaky).
+        # 상속이면 외부 자식이 30초 동안 쥐므로 5초 대기는 회귀를 그대로 잡는다.
         reacquired = subprocess.run(
-            ["flock", "--exclusive", "--nonblock", str(lock_path), "true"],
+            ["flock", "--exclusive", "--wait", "5", str(lock_path), "true"],
             check=False,
             capture_output=True,
             text=True,
