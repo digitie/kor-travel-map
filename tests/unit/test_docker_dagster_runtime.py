@@ -6646,7 +6646,10 @@ def test_runtime_docker_images_are_multistage_and_non_root() -> None:
     dagster = _dockerfile("dagster.Dockerfile")
     frontend = _dockerfile("frontend.Dockerfile")
 
-    base = "python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+    base = (
+        "python:3.12-slim-trixie@sha256:"
+        "d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+    )
     for image in (api, dagster):
         assert image.count(f"FROM {base} AS ") == 2
         assert f"ARG KOR_TRAVEL_MAP_BASE_IMAGE_REFERENCE={base}\n" in image
