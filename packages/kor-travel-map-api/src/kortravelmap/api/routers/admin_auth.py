@@ -360,7 +360,7 @@ async def run_admin_check(
     """서버에서 허용한 읽기 전용 점검만 실행한다."""
 
     async def database() -> bool:
-        return await session.scalar(text("SELECT 1")) == 1
+        return bool(await session.scalar(text("SELECT 1")) == 1)
 
     try:
         return await CheckRegistry({"database": database}).run(check_id)
