@@ -46,6 +46,16 @@ jobs:
           pip install -c docker/constraints-dagster.txt -e ".[dev]"
           pip install -c docker/constraints-dagster.txt -e packages/kor-travel-map-api
           pip install -c docker/constraints-dagster.txt -e packages/kor-travel-map-dagster
+          # Dagster 수집기가 직접 참조하는 모듈만 설치한다. 고정 버전의 출처는 앱 선언 한 곳이다.
+          python - <<'PYTHON' > "$RUNNER_TEMP/map-lint-providers.txt"
+          import tomllib
+          from pathlib import Path
+          providers = tomllib.loads(Path("pyproject.toml").read_text())["project"]["optional-dependencies"]["providers"]
+          for name in ("python-datagokr-api", "python-krforest-api", "python-knps-api[geo]", "python-krmount-api"):
+              requirement, = [entry for entry in providers if entry.startswith(name + " @ ")]
+              print(requirement)
+          PYTHON
+          pip install -c docker/constraints-dagster.txt -r "$RUNNER_TEMP/map-lint-providers.txt"
 
       - name: ruff check (style + lint rules)
         # pyproject.toml [tool.ruff.lint] select rules.
