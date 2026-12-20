@@ -3,7 +3,6 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (map) · design-system: design.md · designed-as-app
 
-import { useMapBasemap } from "@kor-travel/ui/map-engine";
 import {
   createMarkerElement,
   resolveMarkerColor,
@@ -16,6 +15,7 @@ import {
   DEFAULT_MAPLIBRE_WORKER_URL,
   MapStatusOverlay,
   mapStatusFallback,
+  useMapBasemap,
   useMapRetry,
 } from "@kor-travel/ui/map-engine";
 import {
