@@ -2,15 +2,29 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
+from kortravelcommon.testing.prometheus import (
+    assert_rules_metrics_exposed,
+    run_promtool_check,
+    run_promtool_test,
+)
 
 from kortravelmap.api.app import create_app
 from kortravelmap.api.prometheus import _route_path
 from kortravelmap.api.settings import ApiSettings
+
+RULES = Path(__file__).resolve().parents[3] / "deploy/prometheus/alerts.yml"
+
+
+@pytest.mark.unit
+def test_alert_rules_with_promtool() -> None:
+    run_promtool_check(RULES).assert_ok()
+    run_promtool_test(RULES, RULES.parent / "tests/alerts_test.yml").assert_ok()
 
 
 def _metric_lines(body: str, metric: str) -> list[str]:
@@ -283,6 +297,7 @@ def test_metrics_endpoint_requires_bearer_token_when_configured() -> None:
     )
     assert granted.status_code == 200
     assert granted.headers["content-type"].startswith("text/plain")
+    assert_rules_metrics_exposed(RULES, granted.text)
 
 
 @pytest.mark.unit
