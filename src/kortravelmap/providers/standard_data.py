@@ -2057,7 +2057,7 @@ async def _rural_village_to_bundle(
         legal_text=legal_text,
         address_geocoder=address_geocoder,
     )
-    supplemental = item.raw.get("village_sources", {})
+    supplemental = (item.raw or {}).get("village_sources", {})
     # 원천 raw(Map이 싣는 필드만, 모델 필드 이름 그대로 — replay가 되살린다).
     # 대표자명(``rprsntv_nm``)은 키조차 두지 않는다.
     raw_data: dict[str, Any] = {
