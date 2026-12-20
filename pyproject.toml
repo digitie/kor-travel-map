@@ -24,7 +24,7 @@ classifiers = [
 # v2 설계 단계 — dependencies는 코드 작성 단계에서 ADR과 함께 확정.
 # 아래는 ADR-007/008/...에서 합의된 1차 스택의 placeholder.
 dependencies = [
-  "kor-travel-common @ git+https://github.com/digitie/kor-travel-common@8b67a15edb3a8b2644a0526f9d3950dddc027163#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common @ git+https://github.com/digitie/kor-travel-common@bb84a156bec1303ebc87a3ed6e4f478e58dcb6bb#subdirectory=packages/py/kor-travel-common",
   "pillow>=12",  # 요청 장소 사진의 형식·크기 확인과 전체 디코딩
   "httpx>=0.27,<1",  # 요청 장소 사진 수집
   "pydantic>=2.7",
