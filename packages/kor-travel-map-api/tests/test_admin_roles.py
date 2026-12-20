@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from kortravelmap.infra.public_api_keys import PublicApiKeyCreateResult, PublicApiKeyRow
 from pydantic import SecretStr
@@ -349,3 +349,19 @@ def test_database_check(monkeypatch: pytest.MonkeyPatch) -> None:
     assert failed == {"id": "database", "status": "failed", "elapsed_ms": failed["elapsed_ms"]}
     assert result == {"id": "database", "status": "ok", "elapsed_ms": result["elapsed_ms"]}
     assert result["elapsed_ms"] >= 0
+
+
+@pytest.mark.unit
+def test_database_check_response_schema() -> None:
+    from kortravelmap.api.routers import admin_auth
+
+    app = FastAPI()
+    app.include_router(admin_auth.router)
+    spec = app.openapi()
+    response = spec["paths"]["/admin/api-checks/{check_id}"]["post"]["responses"]["200"]
+    assert response["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/CheckResult"
+    }
+    schema = spec["components"]["schemas"]["CheckResult"]
+    assert schema["required"] == ["id", "status", "elapsed_ms"]
+    assert schema["properties"]["status"]["enum"] == ["ok", "failed", "timeout", "unconfigured"]

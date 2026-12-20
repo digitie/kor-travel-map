@@ -11,7 +11,8 @@ from time import perf_counter
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from kortravelcommon.admin_checks import CheckRegistry, CheckResult
+from kortravelcommon.admin_checks import CheckRegistry, Status
+from kortravelcommon.admin_checks import CheckResult as CommonCheckResult
 from kortravelmap.infra.auth_event_repo import (
     AdminAuthEventOutcome,
     AdminAuthEventRow,
@@ -351,12 +352,19 @@ async def get_admin_me(
     )
 
 
-@router.post("/api-checks/{check_id}")
+# Python 3.11에서 Pydantic은 공용 모듈의 typing.TypedDict를 응답 스키마로 읽지 못한다.
+class CheckResult(BaseModel):
+    id: str
+    status: Status
+    elapsed_ms: float
+
+
+@router.post("/api-checks/{check_id}", response_model=CheckResult)
 async def run_admin_check(
     check_id: str,
     _context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
     session: Annotated[AsyncSession, Depends(get_session)],
-) -> CheckResult:
+) -> CommonCheckResult:
     """서버에서 허용한 읽기 전용 점검만 실행한다."""
 
     async def database() -> bool:
