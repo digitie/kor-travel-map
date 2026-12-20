@@ -1,0 +1,5 @@
+version = 1
+alert_prefix = "KorTravelMap"
+jobs = ["kor-travel-map-api"]
+tests = "deploy/prometheus/tests/alerts_test.yml"
+traffic_counters = ["kor_travel_map_http_requests_total"]

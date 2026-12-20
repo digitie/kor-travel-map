@@ -350,3 +350,29 @@ async def test_official_current_shelter_archive_becomes_22_map_places() -> None:
     assert jungcheong.coord is not None
     assert float(jungcheong.coord.lon) == pytest.approx(128.4604, abs=1e-6)
     assert float(jungcheong.coord.lat) == pytest.approx(38.120567, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_official_shelter_map_coordinates_match_common_shp() -> None:
+    """단일 레이어 실자료만 대조한다. 원천 식별자와 시설명 보정은 제공자 계약에 둔다."""
+    # Common 1.9 requires pyshp 3 for strict reads. The provider also supports 2.x.
+    pytest.importorskip("shapefile", minversion="3")
+    from kortravelcommon.geoio import read_shp
+
+    archive = OFFICIAL_ARCHIVE.read_bytes()
+    points = read_shp(archive)["features"]
+    bundles = await knps_point_records_to_bundles(
+        await _public_records(archive),
+        dataset_key=SHELTER_DATASET,
+        fetched_at=FETCHED_AT,
+        reverse_geocoder=fixture_address,
+    )
+    assert len(points) == len(bundles) == 22
+    for point, bundle in zip(points, bundles, strict=True):
+        assert point["properties"]["시설물"] == bundle.source_record.raw_data["시설물"]
+        assert point["geometry"]["type"] == "Point"
+        coord = bundle.feature.coord
+        assert coord is not None
+        assert [float(coord.lon), float(coord.lat)] == pytest.approx(
+            point["geometry"]["coordinates"], abs=1e-7
+        )

@@ -3828,15 +3828,27 @@ async def fetch_knps_geosites(settings: KorTravelMapSettings) -> AsyncIterator[A
 async def fetch_krmount_points(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
     from krmount import OPEN_APIS, MountClient
 
+    # 승인은 자료 번호별이다. 요청 전에 목록을 검사하고 SDK 추가 항목은 자동 채택하지 않는다.
+    raw_ids = settings.krmount_point_dataset_ids
+    if not re.fullmatch(r"[0-9]{8}(?:,[0-9]{8}){0,16}", raw_ids):
+        raise ValueError("KOMOUNT: 잘못된 숲길 지점 자료 번호 목록")
+    numbers = raw_ids.split(",")
+    if len(set(numbers)) != len(numbers) or not set(numbers).issubset(OPEN_APIS):
+        raise ValueError("KOMOUNT: 중복 또는 미등록 숲길 지점 자료 번호")
+
     secret = settings.data_go_kr_service_key
     if not secret:
         raise ProviderCredentialMissing("KOMOUNT service key required")
     async with MountClient(
         transport=_travel_transport(KRMOUNT_CALL_TARGET), service_key=secret.get_secret_value()
     ) as client:
-        for number in OPEN_APIS:
+        for number in numbers:
+            observed = False
             async for record in client.iter_records(number):
+                observed = True
                 yield number, record
+            if not observed:
+                raise ValueError(f"KOMOUNT {number}: 빈 지점 응답")
 
 
 async def fetch_krmount_courses(settings: KorTravelMapSettings) -> AsyncIterator[Any]:

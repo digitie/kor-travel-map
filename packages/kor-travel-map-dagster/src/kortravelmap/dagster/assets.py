@@ -3303,11 +3303,14 @@ async def _load_snapshot_batches(
         "bool | str", await _resource_value(context, "strict_address", default="strict")
     )
 
+    # 숲길 지점은 승인 목록만 갱신하므로 전체 봉인과 누락 finding 종료를 생략한다.
+    complete = not replay and dataset_key != "krmount_points"
+
     async def _load_all(
         items: AsyncIterable[Sequence[Any]], geo: GeoLoadContext | None
     ) -> FeatureLoadResult:
         return await client.load_feature_bundle_batches(
-            items, curation_dataset=None if replay else (provider, dataset_key), geo=geo
+            items, curation_dataset=(provider, dataset_key) if complete else None, geo=geo
         )
 
     result = await load_feature_bundle_batches_for_dagster(
@@ -3318,7 +3321,7 @@ async def _load_snapshot_batches(
         dataset_key=dataset_key,
         strict_address=strict_address,
         load_all=_load_all,
-        authoritative_snapshot_complete=not replay,
+        authoritative_snapshot_complete=complete,
         **(await _geo_run_inputs(context, geo_applied)),
     )
     if not replay:
@@ -3861,6 +3864,8 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
     async def batches() -> AsyncIterator[Sequence[Any]]:
         seen: set[str] = set()
         skipped = 0
+        point_rows: Counter[str] = Counter()
+        usable_points: Counter[str] = Counter()
         async for rows in _record_batches(context, key, batch_size=32):
             bundles = []
             if routes:
@@ -3893,6 +3898,9 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
                     address_geocoder=_address_geocoder(context),
                 )
                 skipped += len(rows) - len(bundles)
+                if key == "krmount_points":
+                    point_rows.update(number for number, _ in rows)
+                    usable_points.update(b.source_record.raw_data["dataset_id"] for b in bundles)
             for bundle in bundles:
                 identity = bundle.source_record.source_entity_id
                 if identity in seen:
@@ -3900,6 +3908,15 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
                 seen.add(identity)
             if bundles:
                 yield bundles
+        if key == "krmount_points":
+            # 한 자료의 지점이 여러 묶음에 걸칠 수 있어 임시 저장이 끝날 때 검사한다.
+            for number, count in point_rows.items():
+                context.log.info(f"{key} {number}: {usable_points[number]}/{count} usable points")
+            missing = point_rows.keys() - usable_points.keys()
+            if missing:
+                raise Failure(
+                    description=f"{key}: no usable points for {', '.join(sorted(missing))}"
+                )
         if key == "datagokr_visiting_breweries" and skipped:
             raise Failure(description=f"{key}: incomplete conversion")
         if not seen:
