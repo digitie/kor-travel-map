@@ -68,6 +68,7 @@ const SYSTEM_ITEMS = [
   { href: "/admin/files", label: "파일 관리" },
   { href: "/admin/backups", label: "백업" },
   { href: "/admin/settings", label: "설정" },
+  { href: "/admin/api-test", label: "API 점검" },
 ] as const;
 
 const SECURITY_ITEMS = [
@@ -137,6 +138,7 @@ export function mapAdminMenu(
       files: system("/admin/files"),
       backup: system("/admin/backups"),
       settings: system("/admin/settings"),
+      apiCheck: system("/admin/api-test"),
     },
   });
 }

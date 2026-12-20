@@ -445,6 +445,9 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "파일 관리", href: "/admin/files" },
   { label: "백업", href: "/admin/backups" },
   { label: "설정", href: "/admin/settings" },
+  { label: "API 점검", href: "/admin/api-test" },
+  { label: "로그인·관리자 감사", href: "/admin/settings/audit" },
+  { label: "비밀번호·키", href: "/admin/settings/credentials" },
 ];
 
 // nav 그룹 헤더(비링크) — NAV_GROUPS의 그룹명.
@@ -454,6 +457,7 @@ const NAV_GROUP_HEADERS = [
   "모니터링",
   "지도 데이터",
   "시스템",
+  "보안·감사",
 ] as const;
 
 test.describe("home page (/) — nav + metric/status depth", () => {

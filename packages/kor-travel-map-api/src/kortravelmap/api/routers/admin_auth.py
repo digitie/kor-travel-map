@@ -11,6 +11,7 @@ from time import perf_counter
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from kortravelcommon.admin_checks import CheckRegistry, CheckResult
 from kortravelmap.infra.auth_event_repo import (
     AdminAuthEventOutcome,
     AdminAuthEventRow,
@@ -25,6 +26,7 @@ from kortravelmap.infra.public_api_keys import (
     revoke_public_api_key,
 )
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kortravelmap.api.admin_roles import AdminRole, ordered_roles
@@ -347,3 +349,20 @@ async def get_admin_me(
         ),
         meta=make_meta(started_at=started_at),
     )
+
+
+@router.post("/api-checks/{check_id}")
+async def run_admin_check(
+    check_id: str,
+    _context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CheckResult:
+    """서버에서 허용한 읽기 전용 점검만 실행한다."""
+
+    async def database() -> bool:
+        return await session.scalar(text("SELECT 1")) == 1
+
+    try:
+        return await CheckRegistry({"database": database}).run(check_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="등록되지 않은 점검입니다.") from None

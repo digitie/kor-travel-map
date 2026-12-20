@@ -82,7 +82,7 @@ describe("admin nav 정본", () => {
       group.items.map((item) => item.href),
     );
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs).toHaveLength(29);
+    expect(hrefs).toHaveLength(30);
   });
 });
 

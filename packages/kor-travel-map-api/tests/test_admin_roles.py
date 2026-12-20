@@ -325,3 +325,27 @@ def test_stale_role_override_fails_route_policy_gate(monkeypatch: pytest.MonkeyP
     )
     with pytest.raises(RoutePolicyError, match="ADMIN_ROLE_OVERRIDES"):
         assert_route_policy_wiring(app)
+
+
+@pytest.mark.unit
+def test_database_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(monkeypatch)
+    path = "/v1/admin/api-checks/"
+    calls = []
+
+    async def scalar(_session: object, statement: object) -> int:
+        calls.append(str(statement))
+        if len(calls) > 1:
+            raise RuntimeError("private connection details")
+        return 1
+
+    monkeypatch.setattr(_FakeSession, "scalar", scalar, raising=False)
+    assert client.post(path + "database", headers=_bff("operator")).status_code == 403
+    assert client.post(path + "Database", headers=_bff("admin")).status_code == 404
+    assert not calls
+    result = client.post(path + "database", headers=_bff("admin")).json()
+    assert calls == ["SELECT 1"]
+    failed = client.post(path + "database", headers=_bff("admin")).json()
+    assert failed == {"id": "database", "status": "failed", "elapsed_ms": failed["elapsed_ms"]}
+    assert result == {"id": "database", "status": "ok", "elapsed_ms": result["elapsed_ms"]}
+    assert result["elapsed_ms"] >= 0

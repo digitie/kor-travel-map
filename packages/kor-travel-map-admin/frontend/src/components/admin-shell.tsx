@@ -83,6 +83,7 @@ const NAV_ICONS: Record<AdminNavHref, LucideIcon> = {
   "/admin/backups": ArchiveIcon,
   "/admin/settings/audit": SettingsIcon,
   "/admin/settings/credentials": SettingsIcon,
+  "/admin/api-test": ActivityIcon,
   "/admin/settings": SettingsIcon,
 };
 
