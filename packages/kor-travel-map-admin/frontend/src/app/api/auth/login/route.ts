@@ -1,3 +1,4 @@
+import { verifyAdminLogin } from "@/lib/password-rotation";
 import { readBoundedJsonObject } from "@kor-travel/ui/admin-request";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -10,7 +11,6 @@ import {
   loginRateLimitBucket,
   requestHasSameOrigin,
   sanitizeLocalPath,
-  verifyAdminLogin,
 } from "@/lib/auth";
 
 /** 로그인 본문 상한. 사용자명·비밀번호·이동 경로만 받으므로 4KiB면 충분하다. */

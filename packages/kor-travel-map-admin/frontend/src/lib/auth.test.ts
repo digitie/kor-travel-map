@@ -1,3 +1,4 @@
+import { verifyAdminLogin } from "@/lib/password-rotation";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,7 +7,6 @@ import {
   hashAdminPasswordForEnv,
   loginRateLimitBucket,
   requestHasSameOrigin,
-  verifyAdminLogin,
   verifySessionCookieValue,
 } from "./auth";
 
