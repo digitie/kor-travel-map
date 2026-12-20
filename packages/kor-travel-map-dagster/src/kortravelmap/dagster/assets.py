@@ -3900,6 +3900,8 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
                 seen.add(identity)
             if bundles:
                 yield bundles
+        if key == "datagokr_visiting_breweries" and skipped:
+            raise Failure(description=f"{key}: incomplete conversion")
         if not seen:
             raise Failure(description=f"{key}: empty conversion")
         context.log.info(f"{key}: {len(seen)} features, {skipped} non-spatial or invalid records")

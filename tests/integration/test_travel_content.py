@@ -72,3 +72,72 @@ async def test_representative_course_membership(migrated_session: AsyncSession) 
     page = await get_curation_service_collection_snapshot(migrated_session, collection_id=cid)
     assert page
     assert page.item_count == 0
+
+
+async def test_brewery_address_correction(migrated_session: AsyncSession) -> None:
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from kortravelmap.infra.curation_repo import get_curation_service_collection_snapshot
+    from kortravelmap.infra.feature_repo import load_bundles
+    from kortravelmap.infra.travel_collections import (
+        reconcile_brewery_memberships,
+        seed_travel_items,
+    )
+    from kortravelmap.providers.travel_content import place_bundles
+
+    session = migrated_session
+    cid = await session.scalar(
+        text(
+            "SELECT collection_id::text FROM feature.curation_collections "
+            "WHERE collection_key='visiting-breweries'"
+        )
+    )
+    assert cid
+
+    async def refresh(*roads: str) -> None:
+        ids = set()
+        for road in roads:
+            row = SimpleNamespace(
+                raw={
+                    "상호명": "양조장",
+                    "주소": road,
+                    "홈페이지": "",
+                    "주종": "탁주",
+                    "양조장상시방문가능여부": "Y",
+                    "양조장예약방문가능여부": "N",
+                    "양조장선정유효기간년도": "2026",
+                }
+            )
+            batch = await place_bundles(
+                "datagokr_visiting_breweries", [row], fetched_at=datetime.now(UTC)
+            )
+            await load_bundles(session, batch)
+            await seed_travel_items(session, batch)
+            ids.add(batch[0].source_record.source_entity_id)
+        await reconcile_brewery_memberships(session, ids)
+
+    await refresh("이전 주소", "운영자 주소")
+    await session.execute(
+        text("""UPDATE feature.curation_items SET operator_updated_at=now()
+        WHERE collection_id=CAST(:cid AS uuid) AND address_hint='운영자 주소'"""),
+        {"cid": cid},
+    )
+    for current in ["수정 주소", "수정 주소", "이전 주소"]:
+        await refresh(current)
+        await refresh()
+        page = await get_curation_service_collection_snapshot(session, collection_id=cid)
+        assert page
+        assert page.item_count == 2
+        states = (
+            await session.execute(
+                text("""SELECT address_hint,source_present
+            FROM feature.curation_items WHERE collection_id=CAST(:cid AS uuid)"""),
+                {"cid": cid},
+            )
+        ).all()
+        assert dict(states) == {
+            "운영자 주소": True,
+            "이전 주소": current == "이전 주소",
+            "수정 주소": current == "수정 주소",
+        }

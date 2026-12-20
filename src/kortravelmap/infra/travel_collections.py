@@ -87,3 +87,30 @@ async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle
             )
     if rows:
         await session.execute(_INSERT, list(rows.values()))
+
+
+async def reconcile_brewery_memberships(session: AsyncSession, entity_ids: set[str]) -> None:
+    """전체 명단 적재 후 시스템이 연결한 항목만 숨기거나 복원한다."""
+    if not entity_ids:
+        return
+    await session.execute(
+        text("""
+        WITH changed AS (
+            UPDATE feature.curation_items i
+            SET source_present = NOT i.source_present, source_updated_at = now(),
+                updated_at = now(), row_revision = i.row_revision + 1
+            FROM feature.curation_collections c, feature.curation_link_decisions d
+            WHERE c.collection_key = 'visiting-breweries' AND c.archived_at IS NULL
+              AND i.collection_id = c.collection_id AND i.archived_at IS NULL
+              AND i.external_component_id = 'primary' AND i.external_item_id LIKE '15048756:%'
+              AND i.status = 'included' AND i.operator_updated_at IS NULL
+              AND d.decision_id = i.accepted_link_decision_id
+              AND d.actor = 'system:travel-content' AND d.resolver_version = 'official-travel-v1'
+              AND i.source_present <> (i.external_item_id = ANY(CAST(:ids AS text[])))
+            RETURNING i.collection_id
+        )
+        UPDATE feature.curation_collections SET updated_at = now(), row_revision = row_revision + 1
+        WHERE collection_id IN (SELECT collection_id FROM changed)
+        """),
+        {"ids": [f"15048756:{key}" for key in entity_ids]},
+    )

@@ -1931,6 +1931,7 @@ class AsyncKorTravelMapClient:
                 # spool 되살리기(unpickle)도 fence 아래지만 upsert에 비해 무시할 만하다. 받기
                 # 루프를 이 transaction 안으로 다시 들이지 말 것(ADR-113). 다시 연 시도는 spool을
                 # 처음부터 다시 읽는다 — 받기(fetch·역지오코딩)는 되풀이하지 않는다.
+                brewery_ids: set[str] = set()
                 for spooled in spool.batches():
                     result = result.merge(await load_bundles(session, spooled, geo=geo))
                     if curation_dataset in {
@@ -1940,6 +1941,16 @@ class AsyncKorTravelMapClient:
                         from kortravelmap.infra.travel_collections import seed_travel_items
 
                         await seed_travel_items(session, spooled)
+                        if curation_dataset[1] == "datagokr_visiting_breweries":
+                            brewery_ids.update(
+                                b.source_record.source_entity_id
+                                for b in spooled
+                                if b.source_record.dataset_key == curation_dataset[1]
+                            )
+                if brewery_ids:
+                    from kortravelmap.infra.travel_collections import reconcile_brewery_memberships
+
+                    await reconcile_brewery_memberships(session, brewery_ids)
                 if curation_dataset is not None:
                     provider, dataset_key = curation_dataset
                     result = result.merge(
