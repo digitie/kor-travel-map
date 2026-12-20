@@ -1,6 +1,7 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
+import { StorageObjectList, StorageObjectName, storageListState } from "@kor-travel/ui/storage";
 import { type ColumnDef } from "@kor-travel/ui/virtual-table";
 import {
   FileIcon,
@@ -531,14 +532,10 @@ function useFilesClientController() {
         accessorKey: "path",
         header: "파일",
         cell: ({ row }) => (
-          <span className="flex items-center gap-1.5 font-mono text-xs">
-            {row.original.is_directory ? (
-              <FolderIcon className="size-3.5 shrink-0 text-text-secondary" />
-            ) : (
-              <FileIcon className="size-3.5 shrink-0 text-text-secondary" />
-            )}
-            {shortId(basename(row.original.path), 28)}
-          </span>
+          <StorageObjectName
+            kind={row.original.is_directory ? "directory" : "file"}
+            name={shortId(basename(row.original.path), 28)}
+          />
         ),
       },
       {
@@ -833,34 +830,37 @@ function FilesClientView({
             description={`${formatCount(total, { loading: files.isLoading })}건`}
             title="파일 목록"
           >
-            <DataTable
-              columns={columns}
-              data={items}
-              emptyState={{
-                title: "조건에 맞는 파일이 없습니다.",
-                description:
-                  "필터를 비우거나 재스캔을 실행해 최신 상태를 반영하세요.",
-                action: (
-                  <Button
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                    onClick={() => patch(EMPTY_FILTERS)}
-                  >
-                    필터 초기화
-                  </Button>
-                ),
-              }}
-              error={files.error}
-              errorTitle="파일 목록을 불러오지 못했습니다"
-              getRowId={(row) => String(row.file_id)}
-              isError={files.isError}
-              isLoading={files.isLoading}
-              isRowActive={(row) => row.file_id === selectedId}
-              manualSorting={false}
-              onRetry={() => files.refetch()}
-              onRowClick={(row) => setSelectedId(row.file_id)}
-            />
+            <StorageObjectList
+              rows={items}
+              state={storageListState(files.isLoading, files.error)}
+              size={{ bytes: (row) => row.byte_size, format: formatBytes }}
+              onRetry={() => void files.refetch()}
+              empty={
+                <EmptyState
+                  title="조건에 맞는 파일이 없습니다."
+                  description="필터를 비우거나 재스캔을 실행해 최신 상태를 반영하세요."
+                  action={
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                      onClick={() => patch(EMPTY_FILTERS)}
+                    >
+                      필터 초기화
+                    </Button>
+                  }
+                />
+              }
+            >
+              <DataTable
+                columns={columns}
+                data={items}
+                getRowId={(row) => String(row.file_id)}
+                isRowActive={(row) => row.file_id === selectedId}
+                manualSorting={false}
+                onRowClick={(row) => setSelectedId(row.file_id)}
+              />
+            </StorageObjectList>
             <OffsetPager
               ariaPrefix="파일"
               currentCount={items.length}
