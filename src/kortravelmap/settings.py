@@ -317,6 +317,10 @@ class KorTravelMapSettings(BaseSettings):
             "resource가 참조한다."
         ),
     )
+    krmount_point_dataset_ids: str = Field(
+        default="15097947,15098010",
+        description="활용 승인을 받은 KOMOUNT 숲길 지점 자료 번호 목록(쉼표 구분, 최대 17개).",
+    )
     seoul_open_data_api_key: SecretStr | None = Field(
         default=None,
         description=(

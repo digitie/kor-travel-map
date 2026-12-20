@@ -3303,11 +3303,14 @@ async def _load_snapshot_batches(
         "bool | str", await _resource_value(context, "strict_address", default="strict")
     )
 
+    # 숲길 지점은 승인 목록만 갱신하므로 전체 봉인과 누락 finding 종료를 생략한다.
+    complete = not replay and dataset_key != "krmount_points"
+
     async def _load_all(
         items: AsyncIterable[Sequence[Any]], geo: GeoLoadContext | None
     ) -> FeatureLoadResult:
         return await client.load_feature_bundle_batches(
-            items, curation_dataset=None if replay else (provider, dataset_key), geo=geo
+            items, curation_dataset=(provider, dataset_key) if complete else None, geo=geo
         )
 
     result = await load_feature_bundle_batches_for_dagster(
@@ -3318,7 +3321,7 @@ async def _load_snapshot_batches(
         dataset_key=dataset_key,
         strict_address=strict_address,
         load_all=_load_all,
-        authoritative_snapshot_complete=not replay,
+        authoritative_snapshot_complete=complete,
         **(await _geo_run_inputs(context, geo_applied)),
     )
     if not replay:
