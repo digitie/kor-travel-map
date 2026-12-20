@@ -73,3 +73,37 @@ async def test_course_ids_can_repeat_at_different_points() -> None:
     ]
     bundles = await place_bundles("krmount_points", rows, fetched_at=NOW)
     assert len({b.feature.feature_id for b in bundles}) == 2
+
+
+async def test_forward_geocoding_respects_each_forest_rows_conflicts() -> None:
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from kortravelmap.dto import Address, Coordinate
+
+    calls: list[str | None] = []
+
+    async def locate(address: Address) -> Coordinate:
+        calls.append(address.road)
+        return Coordinate(lon=Decimal("127.1"), lat=Decimal("37.1"))
+
+    rows = [
+        SimpleNamespace(
+            source_id=str(index),
+            name="숲",
+            raw={},
+            tel=None,
+            longitude=None,
+            latitude=None,
+            address=f"서울특별시 종로구 종로 {index}",
+            jibun_address=None,
+            coordinate_conflict=index == 1,
+            address_conflict=index == 2,
+        )
+        for index in (1, 2, 3)
+    ]
+    bundles = await place_bundles(
+        "krforest_welfare", rows, fetched_at=NOW, address_geocoder=locate
+    )
+    assert calls == ["서울특별시 종로구 종로 3"]
+    assert [bundle.feature.coord is not None for bundle in bundles] == [False, False, True]

@@ -363,6 +363,7 @@ _GOLDEN: dict[str, list[tuple[_Convert, list[Any]]]] = {
                     "PublicRuralExperienceVillage",
                     {
                         "exprnVilageNm": "양구마을어촌체험휴양마을",
+                        "raw": {"village_sources": {"is_eutteum": True, "program": "갯벌"}},
                         "ctprvnNm": "전남광주통합특별시",
                         "signguNm": "해남군",
                         "exprnSe": "어촌생활체험+만들기체험",

@@ -22,6 +22,7 @@ from kortravelmap.dto import (
     SourceRole,
 )
 from kortravelmap.dto.route import ROUTE_TYPE_FOREST_TRAIL, ROUTE_TYPE_HIKING_COURSE
+from kortravelmap.geocoding import AddressGeocoder
 from kortravelmap.providers.krex import REST_AREA_CATEGORY
 from kortravelmap.providers.krforest import FOREST_ROUTE_CATEGORY
 from kortravelmap.providers.standard_data import (
@@ -92,6 +93,14 @@ def village_sources(
         r.model_copy(update={"raw": {**r.raw, "village_sources": extra[k]}}) if k in extra else r
         for r, k in zip(records, keys, strict=True)
     ]
+
+
+def _eligible_geocoder(
+    info: Mapping[str, Any], geocoder: AddressGeocoder | None
+) -> AddressGeocoder | None:
+    if info.get("coordinate_conflict") or info.get("address_conflict"):
+        return None
+    return geocoder
 
 
 async def place_bundles(
@@ -212,11 +221,7 @@ async def place_bundles(
                 marker_color="P-06",
                 fetched_at=fetched_at,
                 reverse_geocoder=reverse_geocoder,
-                address_geocoder=(
-                    None
-                    if info.get("coordinate_conflict") or info.get("address_conflict")
-                    else address_geocoder
-                ),
+                address_geocoder=_eligible_geocoder(info, address_geocoder),
                 address_resolver=None,
                 urls=_homepage_urls(url),
             )
