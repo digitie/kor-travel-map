@@ -2233,6 +2233,11 @@ async def fetch_standard_rural_experience_villages(
             client.rural_experience_village,
             label="datagokr rural_experience_village file",
         )
+        from kortravelmap.providers.travel_content import village_sources
+
+        rural = [x.raw async for x in client.file_data.iter_file_all("datagokr_rural_villages")]
+        best = [x.raw async for x in client.file_data.iter_file_all("datagokr_eutteum_villages")]
+        records = village_sources(records, rural, best)
     finally:
         try:
             await client.aclose()
@@ -3601,10 +3606,10 @@ async def _durunubi_list(
         if before_call is not None:
             before_call()
         note_upstream_request()
-        page = await hub.call(
-            "durunubi", operation, {}, page_no=page_no, num_of_rows=_DURUNUBI_PAGE_SIZE
+        page = await hub.service("durunubi").typed.call(
+            operation, {}, page_no=page_no, num_of_rows=_DURUNUBI_PAGE_SIZE
         )
-        items = [dict(row) for row in page.items]
+        items = [dict(row.raw) for row in page.items]
         total = tourapi_declared_total_count(
             page, label=f"두루누비 {operation}", error=DurunubiSnapshotIncomplete
         )
@@ -3734,3 +3739,103 @@ async def fetch_tourapi_durunubi_courses(
         )
     for record in results:
         yield record
+
+
+async def fetch_datagokr_river_museums(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from datagokr import DataGoKrClient
+
+    async with DataGoKrClient(timeout=60, max_rps=1) as client:
+        async for row in client.file_data.iter_file_all("datagokr_river_museums"):
+            yield row
+
+
+async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from datagokr import DataGoKrClient
+
+    async with DataGoKrClient(timeout=60, max_rps=1) as client:
+        async for row in client.file_data.iter_file_all("datagokr_visiting_breweries"):
+            yield row
+
+
+async def fetch_krforest_welfare(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from krforest import ForestClient
+
+    async with ForestClient(files_only=True) as client:
+        for institution in await client.travel.forest_welfare_institutions():
+            yield institution
+
+
+async def fetch_knps_geosites(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from knps import KnpsClient
+
+    async with KnpsClient() as client:
+        for place in await client.files.read_place_records("geosites"):
+            yield place
+
+
+async def fetch_krmount_points(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from krmount import OPEN_APIS, MountClient
+
+    secret = settings.data_go_kr_service_key
+    if not secret:
+        raise ProviderCredentialMissing("KOMOUNT service key required")
+    async with MountClient(service_key=secret.get_secret_value()) as client:
+        for number in OPEN_APIS:
+            async for record in client.iter_records(number):
+                yield number, record
+
+
+async def fetch_krmount_courses(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from itertools import islice
+
+    from krmount import GPX_DATASETS, MountClient, iter_gpx
+
+    async with MountClient() as client:
+        for number in GPX_DATASETS:
+            tracks = iter_gpx(await client.download(number))
+            while batch := await asyncio.to_thread(list, islice(tracks, 32)):
+                for track in batch:
+                    yield number, track
+
+
+async def fetch_transport_shelters(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """Transport mobility exports use offset and a snapshot timestamp, not cursors."""
+    base_url, headers = _transport_connection(settings)
+    path = "/v1/service/exports/mobility/shelters"
+    budget = _transport_run_budget()
+    offset = 0
+    stamp = None
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
+        base_url=base_url,
+        timeout=transport_http_timeout(settings),
+        headers=headers,
+    ) as client:
+        for _ in range(_TRANSPORT_MAX_PAGES):
+            response = await _transport_get(
+                client,
+                path,
+                {"limit": 500, "offset": offset},
+                budget=budget,
+                response_byte_limit=4 * 1024 * 1024,
+            )
+            page = _transport_json(response, path)
+            if (
+                not isinstance(page, dict)
+                or not isinstance(page.get("has_more"), bool)
+                or not isinstance(page.get("items"), list)
+                or not 0 < len(page["items"]) <= 500
+            ):
+                raise TransportExportContractError("invalid shelters page")
+            collected = page.get("collected_at")
+            if not isinstance(collected, str) or not collected or (stamp and stamp != collected):
+                raise TransportExportContractError("inconsistent shelters snapshot")
+            stamp = collected
+            for row in page["items"]:
+                if not isinstance(row, dict) or row.get("facility_type") != "rest_area":
+                    raise TransportExportContractError("invalid shelter")
+                yield row
+                offset += 1
+            if not page["has_more"]:
+                return
+        raise TransportExportContractError("shelters page limit exceeded")

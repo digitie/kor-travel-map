@@ -46,12 +46,17 @@ from .assets import (
     run_feature_geometry_knps_records,
     run_feature_notice_krforest_landslide_forecast_issues,
     run_feature_place_datagokr_file_data,
+    run_feature_place_datagokr_river_museums,
+    run_feature_place_datagokr_visiting_breweries,
     run_feature_place_khoa_beaches,
+    run_feature_place_knps_geosites,
     run_feature_place_knps_points,
     run_feature_place_kor_travel_concierge_youtube,
     run_feature_place_krforest_arboretums,
     run_feature_place_krforest_recreation_forests,
+    run_feature_place_krforest_welfare,
     run_feature_place_krheritage_items,
+    run_feature_place_krmount_points,
     run_feature_place_mois_licenses,
     run_feature_place_standard_city_parks,
     run_feature_place_standard_museums,
@@ -66,9 +71,11 @@ from .assets import (
     run_feature_place_transport_fuel_stations,
     run_feature_place_transport_rail_stations,
     run_feature_place_transport_rest_areas,
+    run_feature_place_transport_shelters,
     run_feature_place_visitkorea_tourist_attractions,
     run_feature_route_krforest_dulle_trails,
     run_feature_route_krforest_mountain_trails,
+    run_feature_route_krmount_courses,
     run_feature_route_tourapi_durunubi_courses,
 )
 from .mcst_features import run_feature_place_mcst_culture
@@ -76,8 +83,11 @@ from .mois_chunked_load import resolve_mois_load_plan
 from .mois_source_sync import ensure_mois_source_db_fresh
 from .provider_fetchers import (
     fetch_datagokr_file_data_records,
+    fetch_datagokr_river_museums,
+    fetch_datagokr_visiting_breweries,
     fetch_khoa_beaches,
     fetch_knps_geometry_records,
+    fetch_knps_geosites,
     fetch_knps_point_records,
     fetch_kor_travel_concierge_youtube_features,
     fetch_krforest_arboretums,
@@ -85,8 +95,11 @@ from .provider_fetchers import (
     fetch_krforest_landslide_forecast_issues,
     fetch_krforest_mountain_trails,
     fetch_krforest_recreation_forests,
+    fetch_krforest_welfare,
     fetch_krheritage_events,
     fetch_krheritage_items,
+    fetch_krmount_courses,
+    fetch_krmount_points,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
     fetch_standard_city_parks,
@@ -103,6 +116,7 @@ from .provider_fetchers import (
     fetch_transport_fuel_stations,
     fetch_transport_rail_stations,
     fetch_transport_rest_areas_linked,
+    fetch_transport_shelters,
     fetch_visitkorea_festivals,
     fetch_visitkorea_tourist_attractions,
 )
@@ -818,6 +832,48 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         asset_key="feature_place_krforest_arboretums",
     ),
     *_operation_specs(
+        "feature_place_krforest_welfare_job",
+        run=run_feature_place_krforest_welfare,
+        resources=_records("krforest_welfare", fetch_krforest_welfare),
+        asset_key="feature_place_krforest_welfare",
+    ),
+    *_operation_specs(
+        "feature_place_knps_geosites_job",
+        run=run_feature_place_knps_geosites,
+        resources=_records("knps_geosites", fetch_knps_geosites),
+        asset_key="feature_place_knps_geosites",
+    ),
+    *_operation_specs(
+        "feature_place_datagokr_river_museums_job",
+        run=run_feature_place_datagokr_river_museums,
+        resources=_records("datagokr_river_museums", fetch_datagokr_river_museums),
+        asset_key="feature_place_datagokr_river_museums",
+    ),
+    *_operation_specs(
+        "feature_place_datagokr_visiting_breweries_job",
+        run=run_feature_place_datagokr_visiting_breweries,
+        resources=_records("datagokr_visiting_breweries", fetch_datagokr_visiting_breweries),
+        asset_key="feature_place_datagokr_visiting_breweries",
+    ),
+    *_operation_specs(
+        "feature_place_transport_shelters_job",
+        run=run_feature_place_transport_shelters,
+        resources=_records("transport_shelters", fetch_transport_shelters),
+        asset_key="feature_place_transport_shelters",
+    ),
+    *_operation_specs(
+        "feature_place_krmount_points_job",
+        run=run_feature_place_krmount_points,
+        resources=_records("krmount_points", fetch_krmount_points),
+        asset_key="feature_place_krmount_points",
+    ),
+    *_operation_specs(
+        "feature_route_krmount_courses_job",
+        run=run_feature_route_krmount_courses,
+        resources=_records("krmount_courses", fetch_krmount_courses),
+        asset_key="feature_route_krmount_courses",
+    ),
+    *_operation_specs(
         "feature_route_krforest_mountain_trails_job",
         run=run_feature_route_krforest_mountain_trails,
         resources=_records("krforest_mountain_trails", fetch_krforest_mountain_trails),
@@ -891,9 +947,7 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
     *_operation_specs(
         "feature_place_visitkorea_tourist_attractions_job",
         run=run_feature_place_visitkorea_tourist_attractions,
-        resources=_records(
-            "visitkorea_tourist_attractions", fetch_visitkorea_tourist_attractions
-        ),
+        resources=_records("visitkorea_tourist_attractions", fetch_visitkorea_tourist_attractions),
         asset_key="feature_place_visitkorea_tourist_attractions",
     ),
     *_operation_specs(

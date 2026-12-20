@@ -1223,6 +1223,126 @@ async def feature_place_krforest_arboretums(
     return await run_tracked_feature_asset(context, run_feature_place_krforest_arboretums)
 
 
+async def run_feature_place_krforest_welfare(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await _travel_snapshot(context, "krforest_welfare")
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krforest_welfare"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_krforest_welfare(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_krforest_welfare)
+
+
+async def run_feature_place_knps_geosites(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await _travel_snapshot(context, "knps_geosites")
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"knps_geosites"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_knps_geosites(context: AssetExecutionContext) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_knps_geosites)
+
+
+async def run_feature_place_datagokr_river_museums(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await _travel_snapshot(context, "datagokr_river_museums")
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"datagokr_river_museums"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_datagokr_river_museums(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_datagokr_river_museums)
+
+
+async def run_feature_place_datagokr_visiting_breweries(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await _travel_snapshot(context, "datagokr_visiting_breweries")
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"datagokr_visiting_breweries"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_datagokr_visiting_breweries(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_datagokr_visiting_breweries)
+
+
+async def run_feature_place_transport_shelters(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await _travel_snapshot(context, "transport_shelters")
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"transport_shelters"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_transport_shelters(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_transport_shelters)
+
+
+async def run_feature_place_krmount_points(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await _travel_snapshot(context, "krmount_points")
+
+
+@asset(
+    group_name="features_place",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krmount_points"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_place_krmount_points(context: AssetExecutionContext) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_place_krmount_points)
+
+
+async def run_feature_route_krmount_courses(
+    context: AssetExecutionContext,
+) -> DagsterFeatureLoadResult:
+    return await _travel_snapshot(context, "krmount_courses")
+
+
+@asset(
+    group_name="features_route",
+    required_resource_keys=_COMMON_RESOURCE_KEYS | {"krmount_courses"},
+    retry_policy=FEATURE_LOAD_RETRY_POLICY,
+    pool=GEO_HEAVY_POOL,
+)
+async def feature_route_krmount_courses(context: AssetExecutionContext) -> DagsterFeatureLoadResult:
+    return await run_tracked_feature_asset(context, run_feature_route_krmount_courses)
+
+
 async def run_feature_route_krforest_mountain_trails(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
@@ -3128,6 +3248,13 @@ FEATURE_LOAD_ASSETS: Final = [
     feature_geometry_knps_records,
     feature_place_krforest_recreation_forests,
     feature_place_krforest_arboretums,
+    feature_place_krforest_welfare,
+    feature_place_knps_geosites,
+    feature_place_datagokr_river_museums,
+    feature_place_datagokr_visiting_breweries,
+    feature_place_transport_shelters,
+    feature_place_krmount_points,
+    feature_route_krmount_courses,
     feature_route_krforest_mountain_trails,
     feature_route_krforest_dulle_trails,
     feature_route_tourapi_durunubi_courses,
@@ -3714,3 +3841,72 @@ async def _resource_value(
     if inspect.isawaitable(value):
         return await cast(Awaitable[object], value)
     return value
+
+
+async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterFeatureLoadResult:
+    import asyncio
+
+    from kortravelmap.providers.travel_content import (
+        PLACES,
+        InvalidTrack,
+        mountain_route,
+        place_bundles,
+    )
+
+    fetched = await _fetched_at(context)
+    routes = key == "krmount_courses"
+    provider = "python-krmount-api" if routes else PLACES[key][0]
+    reverse = _reverse_geocoder(context)
+
+    async def batches() -> AsyncIterator[Sequence[Any]]:
+        seen: set[str] = set()
+        skipped = 0
+        async for rows in _record_batches(context, key, batch_size=32):
+            bundles = []
+            if routes:
+                for number, track in rows:
+                    try:
+                        bundle = await asyncio.to_thread(
+                            mountain_route, number, track, fetched_at=fetched
+                        )
+                    except InvalidTrack:
+                        skipped += 1
+                        continue
+                    if reverse and bundle.feature.coord:
+                        address = await reverse(bundle.feature.coord)
+                        if address is not None:
+                            bundle = bundle.model_copy(
+                                update={
+                                    "feature": bundle.feature.model_copy(
+                                        update={"address": address}
+                                    )
+                                }
+                            )
+                    bundles.append(bundle)
+            else:
+                bundles = await place_bundles(
+                    key,
+                    rows,
+                    fetched_at=fetched,
+                    reverse_geocoder=reverse,
+                    address_geocoder=_address_geocoder(context),
+                )
+                skipped += len(rows) - len(bundles)
+            for bundle in bundles:
+                identity = bundle.source_record.source_entity_id
+                if identity in seen:
+                    raise Failure(description=f"{key}: duplicate identity")
+                seen.add(identity)
+            if bundles:
+                yield bundles
+        if not seen:
+            raise Failure(description=f"{key}: empty conversion")
+        context.log.info(f"{key}: {len(seen)} features, {skipped} non-spatial or invalid records")
+
+    return await _load_snapshot_batches(
+        context,
+        provider=provider,
+        dataset_key=key,
+        batches=batches(),
+        geo_applied=GeoApplied(reverse=True, geocode=not routes),
+    )

@@ -586,6 +586,7 @@ async def _rest_area_item_to_bundle(
         state_feature_id=rest_area_state_feature_id(natural_key),
         std_rest_code=ex_code if ex_code and ex_code.isdigit() and len(ex_code) == 6 else None,
     ).model_dump(mode="json")
+    raw_data["facility_type"] = "service_area"
     raw_data[TRANSPORT_REF_KEY] = transport_ref
     if direction_label != item.direction:
         # 원천 이름에서 유도한 방향 표시도 hash에 넣는다 — 규칙이 바뀌면 다시 쓰인다.
@@ -629,6 +630,7 @@ async def _rest_area_item_to_bundle(
             facility_info={
                 # 출력 키 "highway_name"은 PlaceDetail 계약 유지 — 값은 provider
                 # ``RestArea.route_name``에서 읽고, 비어 있으면 한국도로공사 노선명(ADR-127).
+                "facility_type": "service_area",
                 "direction": direction_label,
                 "highway_name": item.route_name or ex_route_name,
                 **({"ex_link": ex_link} if ex_link is not None else {}),
