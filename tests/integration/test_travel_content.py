@@ -141,3 +141,58 @@ async def test_brewery_address_correction(migrated_session: AsyncSession) -> Non
             "이전 주소": current == "이전 주소",
             "수정 주소": current == "수정 주소",
         }
+
+
+async def test_highway_facility_viewport_filters(migrated_session: AsyncSession) -> None:
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from kortravelmap.infra.admin_feature_repo import (
+        admin_features_in_bbox,
+        cluster_admin_features_in_bbox,
+    )
+    from kortravelmap.infra.feature_repo import load_bundles
+    from kortravelmap.providers.krex import rest_areas_to_bundles
+    from kortravelmap.providers.travel_content import place_bundles
+
+    now = datetime.now(UTC)
+    service = SimpleNamespace(
+        name="서산휴게소",
+        route_name="서해안고속도로",
+        direction="목포",
+        lat=36.78,
+        lon=126.65,
+        phone_number=None,
+    )
+    shelter = dict(
+        name="쉼터", provider_id="1", facility_type="rest_area", latitude=36.79, longitude=126.66
+    )
+    await load_bundles(migrated_session, await rest_areas_to_bundles([service], fetched_at=now))
+    await load_bundles(
+        migrated_session, await place_bundles("transport_shelters", [shelter], fetched_at=now)
+    )
+    await migrated_session.execute(
+        text("UPDATE feature.features SET sido_code='44' WHERE kind='place'")
+    )
+    for facility, marker in [("rest_area", "highway-rest-area"), ("service_area", "fast-food")]:
+        [row] = await admin_features_in_bbox(
+            migrated_session,
+            min_lon=126,
+            max_lon=127,
+            min_lat=36,
+            max_lat=37,
+            travel_place=facility,
+        )
+        assert row["facility_type"] == facility
+        assert row["marker_icon"] == marker
+        [cluster] = await cluster_admin_features_in_bbox(
+            migrated_session,
+            min_lon=126,
+            max_lon=127,
+            min_lat=36,
+            max_lat=37,
+            travel_place=facility,
+            cluster_unit="sido",
+        )
+        assert cluster["feature_count"] == 1
+        assert cluster["singleton"]["marker_icon"] == marker

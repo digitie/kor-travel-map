@@ -15,6 +15,7 @@ import { JsonViewer } from "@/components/json-viewer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { travelPlaceLabel } from "@/lib/travel-map";
 import { NULL_GLYPH, formatCount, formatDateTime, shortId } from "@/lib/format";
 
 type DetailRecord = Record<string, unknown>;
@@ -260,10 +261,16 @@ function AreaDetailPanel({
 
 function RouteDetailPanel({ feature }: { feature: FeatureKindDetail }) {
   const detail = feature.detail;
+  const payload = objectValue(detail, "payload") ?? {};
   return (
     <PanelShell description="구간, 거리, 난이도 등 route 메타" title="Route">
       <InfoRows
         rows={[
+          ["상위 길", textValue(payload, "route_name")],
+          ["길 ID", textValue(payload, "route_idx")],
+          ["산 이름", textValue(payload, "mountain_name")],
+          ["경로 출처", textValue(detail, "geometry_source")],
+          ["데이터셋", textValue(payload, "dataset_id")],
           ["종류", textValue(detail, "route_type")],
           ["거리", formatDistance(numberValue(detail, "total_distance_meters"))],
           ["예상 시간", formatDuration(numberValue(detail, "expected_duration_minutes"))],
@@ -426,6 +433,21 @@ export function FeatureKindDetailPanel({
   }
   if (feature.kind === "route") {
     return <RouteDetailPanel feature={feature} />;
+  }
+  const info = objectValue(feature.detail, "facility_info") ?? {};
+  const label = travelPlaceLabel(info.facility_type, info.is_eutteum);
+  if (feature.kind === "place" && label) {
+    return (
+      <PanelShell title={label} description={feature.name ?? feature.category ?? ""}>
+        <InfoRows rows={[
+          ["노선", textValue(info, "route_name") ?? textValue(info, "highway_name") ?? textValue(info, "route_no")],
+          ["방향", textValue(info, "direction")],
+          ["주차 면수", textValue(info, "parking_spaces")],
+          ["선정 연도", textValue(info, "eutteum_year")],
+          ["체험 프로그램", textValue(info, "program")],
+        ]} />
+      </PanelShell>
+    );
   }
   if (isMoisPlaceDetail(feature)) {
     return <MoisPlaceDetailPanel feature={feature} />;

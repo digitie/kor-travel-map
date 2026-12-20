@@ -101,6 +101,9 @@ export interface AdminFeaturesInBoundsParams extends FeatureClustersParams {
   lifecycleStates?: FeatureLifecycleState[];
   publicationStates?: FeaturePublicationState[];
   qualityStates?: FeatureQualityState[];
+  geometrySource?: string;
+  datasetId?: string;
+  travelPlace?: "service_area" | "rest_area" | "eutteum";
   includeGeometry?: boolean;
 }
 
@@ -126,6 +129,9 @@ export function adminFeaturesInBoundsPath(
     lifecycle_state: params.lifecycleStates,
     publication_state: params.publicationStates,
     quality_state: params.qualityStates,
+    geometry_source: params.geometrySource,
+    dataset_id: params.datasetId,
+    travel_place: params.travelPlace,
     // zoom은 cluster/items 모드 공통으로 항상 전송한다(계약 대칭 + 서버 관측).
     // items 모드에서 zoom을 생략하면 소비자(예: live acceptance의 in-bounds
     // predicate)가 요청의 zoom 문맥을 알 수 없다 — cluster 모드에서만 보내던
@@ -164,6 +170,9 @@ export function adminFeaturesInBboxQueryKey(
     params.lifecycleStates ?? [],
     params.publicationStates ?? [],
     params.qualityStates ?? [],
+    params.geometrySource,
+    params.datasetId,
+    params.travelPlace,
     options.clustered ? false : (params.includeGeometry ?? false),
   ] as const;
 }
