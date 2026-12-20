@@ -25,6 +25,8 @@ const BACKEND_UNAVAILABLE: ProblemDetail = {
 
 const DESKTOP = { width: 1280, height: 800 } as const;
 const MOBILE = { width: 390, height: 844 } as const;
+const BASE_LINKS = 23; // 운영 권한과 무관한 홈·도메인·앱 확장·시스템·보안 메뉴
+const FULL_LINKS = BASE_LINKS + 7;
 
 /**
  * 공통 관리자 셸(@kor-travel/ui 0.2.3 `AdminShell`) 채택 계약.
@@ -148,7 +150,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await page.goto("/ops/logs");
     await expect(page.getByText("이 화면의 조회 권한이 없습니다.")).toBeVisible();
     const menu = page.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(23);
+    await expect(menu.getByRole("link")).toHaveCount(BASE_LINKS + 1);
     await expect(menu.getByRole("link", { name: "API 호출" })).toBeVisible();
     await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveCount(0);
     await expect(menu.getByRole("link", { name: "정합성 점검" })).toBeVisible();
@@ -163,7 +165,10 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await page.goto("/ops/logs");
     await expect(page.getByRole("button", { name: "세션 다시 확인" })).toBeVisible();
     const menu = page.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(22);
+    await expect(menu.getByRole("link")).toHaveCount(BASE_LINKS);
+    await expect(menu.getByRole("link", { name: "API 점검" })).toHaveAttribute(
+      "href", "/admin/api-test",
+    );
     await expect(menu.locator('a[href^="/ops/logs"]')).toHaveCount(0);
     await expect(menu.getByRole("link", { name: "정합성 점검" })).toBeVisible();
     await expect(menu.getByRole("link", { name: "AI 장소 조사" })).toHaveAttribute(
@@ -177,7 +182,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     const { rail } = await expectAdminShellNavigation(page, "desktop");
     await expect(
       rail.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link"),
-    ).toHaveCount(29);
+    ).toHaveCount(FULL_LINKS);
     const railBox = await rail.boundingBox();
     expect(railBox?.x).toBe(0);
   });
@@ -213,7 +218,7 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     );
     await expectAdminDrawerLeft(drawer);
     const menu = drawer.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(29);
+    await expect(menu.getByRole("link")).toHaveCount(FULL_LINKS);
     await expect(menu.getByRole("link", { name: "로그·요청 타임라인" })).toHaveAttribute(
       "aria-current",
       "page",
