@@ -2,7 +2,7 @@
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
 import { hasAdminRole } from "@kor-travel/ui/admin-identity";
-import { AdminPasswordSettings, SettingsWorkspace, AuthEventTable, PublicApiKeyPanel, SettingsSection } from "@kor-travel/ui/settings";
+import { AdminPasswordSection, SettingsWorkspace, AuthEventSection, PublicApiKeyPanel, SettingsBoundary } from "@kor-travel/ui/settings";
 import { RefreshCwIcon } from "lucide-react";
 import { useMemo } from "react";
 
@@ -26,26 +26,20 @@ import { Button } from "@/components/ui/button";
  */
 export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
   const { identity, roles } = useMapAdminRoles();
-  // 역할을 확인하기 전에는 쓰기를 열지 않는다. `/v1/admin/me` 자체가 실패하면(옛 API 등) API의
-  // 판정에 맡긴다 — 관리자가 아니면 API가 403으로 막는다. 성공 응답의 `roles`가 없거나 틀리면
-  // 공용 parser가 역할 없음(최소 권한)으로 읽는다(AC-17 — 예전에는 여기서 화면이 던졌다).
-  const isAdmin = identity.isSuccess ? hasAdminRole(roles, "admin") : identity.isError;
-  const roleKnown = identity.isSuccess || identity.isError;
-  const apiKeys = usePublicApiKeys();
-  const authEvents = useAdminAuthEvents(view !== "credentials" && roleKnown && isAdmin);
+  const actor = identity.isSuccess ? identity.data.data?.actor : null;
+  const sessionKey = actor ? JSON.stringify([actor, roles.roles]) : null;
+  const isAdmin = !!sessionKey && hasAdminRole(roles, "admin");
+  const apiKeys = usePublicApiKeys(sessionKey);
+  const authEvents = useAdminAuthEvents(view !== "credentials" && isAdmin ? sessionKey : null);
   const createKey = useCreatePublicApiKeyMutation();
   const revokeKey = useRevokePublicApiKeyMutation();
   const keyRows = useMemo(
     () => (apiKeys.data?.data.items ?? []).map(toPublicApiKeyRow),
     [apiKeys.data],
   );
-  const eventRows = useMemo(
-    () => (authEvents.data?.data.items ?? []).map(toAuthEventRow),
-    [authEvents.data],
-  );
-
   const refresh = () => {
-    void apiKeys.refetch();
+    if (sessionKey) void apiKeys.refetch();
+    else void identity.refetch();
     if (view !== "credentials" && isAdmin) void authEvents.refetch();
   };
   const refreshing = apiKeys.isFetching || authEvents.isFetching;
@@ -69,13 +63,10 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
       <SettingsWorkspace sections={{
         credentials: view !== "audit" && (
           <div className="grid min-w-0 gap-5">
-            {identity.isSuccess && isAdmin && identity.data?.data.actor ? (
-              <SettingsSection title="관리자 비밀번호" description="현재 비밀번호와 다른 12자 이상의 새 비밀번호를 입력하세요.">
-                <AdminPasswordSettings sessionKey={identity.data?.data.actor} />
-              </SettingsSection>
-            ) : null}
+            {isAdmin ? <AdminPasswordSection sessionKey={sessionKey} /> : null}
             {/* 생성 버튼 문구 "랜덤 생성"은 공용 기본값이다 — live e2e(settings-write)가 이 문구를 누른다. */}
             <PublicApiKeyPanel
+              key={sessionKey}
               canEdit={isAdmin}
               error={apiKeys.isError ? true : undefined}
               keys={keyRows}
@@ -96,27 +87,47 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
           </div>
         ),
         audit: view !== "credentials" && (
-          <SettingsSection
-            description="최근 로그인·로그아웃 시도와 결과입니다."
-            title="로그인 감사"
-          >
-            {!roleKnown ? (
-              <AuthEventTable loading rows={[]} />
-            ) : isAdmin ? (
-              <AuthEventTable
-                error={authEvents.isError ? true : undefined}
-                loading={authEvents.isLoading}
-                rows={eventRows}
-                onRetry={() => void authEvents.refetch()}
-              />
-            ) : (
-              <p className="text-sm text-text-secondary">
-                로그인 기록은 관리자만 볼 수 있습니다.
-              </p>
-            )}
-          </SettingsSection>
+          <LoginAudit
+            sessionKey={sessionKey}
+            isAdmin={isAdmin}
+            pending={identity.isPending}
+            failed={identity.isError}
+            authEvents={authEvents}
+          />
         ),
       }} />
     </AdminShell>
+  );
+}
+
+function LoginAudit({ sessionKey, isAdmin, pending, failed, authEvents }: {
+  sessionKey: string | null;
+  isAdmin: boolean;
+  pending: boolean;
+  failed: boolean;
+  authEvents: ReturnType<typeof useAdminAuthEvents>;
+}) {
+  const eventRows = useMemo(
+    () => (authEvents.data?.response.data.items ?? []).map(toAuthEventRow),
+    [authEvents.data],
+  );
+
+  return (
+    <SettingsBoundary
+      sessionKey={sessionKey}
+      state={pending ? "loading" : !isAdmin ? "denied" : authEvents.isError ? "error" : authEvents.isLoading ? "loading" : "ready"}
+      loadingMessage="로그인 기록을 불러오는 중입니다."
+      deniedMessage={failed ? "관리 권한을 확인하지 못했습니다." : "로그인 기록은 관리자만 볼 수 있습니다."}
+      errorMessage="로그인 기록을 불러오지 못했습니다."
+      onRetry={() => void authEvents.refetch()}
+    >
+      <AuthEventSection
+        title="로그인 감사"
+        description="최근 로그인·로그아웃 시도와 결과입니다."
+        sessionKey={sessionKey}
+        rowsSessionKey={authEvents.data?.sessionKey ?? null}
+        rows={eventRows}
+      />
+    </SettingsBoundary>
   );
 }

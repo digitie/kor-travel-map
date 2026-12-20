@@ -126,6 +126,25 @@ test.describe("/admin/settings", () => {
     expect(state.authEventCalls).toBe(0);
   });
 
+  test("사용자 확인 실패 시 키와 로그인 기록을 요청하지 않고 재시도할 수 있다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true, identityRoles: null });
+    const state = { keys: [KEY], authEventCalls: 0 };
+    await mockSettings(page, state);
+    let keyCalls = 0;
+    await page.route("**/api/proxy/v1/admin/public-api-keys", async (route) => {
+      keyCalls += 1;
+      await route.fallback();
+    });
+    await page.route("**/api/proxy/v1/admin/me", async (route) => {
+      await json(route, { error: { code: "UNAVAILABLE" } }, 503);
+    });
+    await page.goto("/admin/settings");
+    await expect(page.getByText("관리 권한을 확인하지 못했습니다.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "새로고침", exact: true }).first()).toBeEnabled();
+    expect([keyCalls, state.authEventCalls]).toEqual([0, 0]);
+  });
+
   for (const scenario of [
     { name: "roles가 없는", data: { actor: "e2e-admin" } },
     { name: "roles가 배열이 아닌", data: { actor: "e2e-admin", roles: "admin" } },

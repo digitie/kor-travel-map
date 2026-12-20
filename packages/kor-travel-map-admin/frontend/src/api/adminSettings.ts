@@ -120,9 +120,11 @@ export function toPublicApiKeyRow(record: PublicApiKeyRecord): PublicApiKeyRow {
   };
 }
 
-export function usePublicApiKeys() {
+export function usePublicApiKeys(sessionKey: string | null) {
   return useQuery<PublicApiKeyListResponse, Error>({
-    queryKey: ["admin-settings", "public-api-keys"],
+    queryKey: ["admin-settings", "public-api-keys", sessionKey],
+    enabled: sessionKey !== null,
+    gcTime: 0,
     queryFn: ({ signal }) =>
       getJson<PublicApiKeyListResponse>(
         pathWithQuery("/v1/admin/public-api-keys", { page_size: 100 }),
@@ -133,15 +135,18 @@ export function usePublicApiKeys() {
 }
 
 /** 로그인 기록은 관리자만 읽는다 — 관리자가 아닌 세션은 `enabled=false`로 요청하지 않는다. */
-export function useAdminAuthEvents(enabled = true) {
-  return useQuery<AdminAuthEventListResponse, Error>({
-    enabled,
-    queryKey: ["admin-settings", "auth-events"],
-    queryFn: ({ signal }) =>
-      getJson<AdminAuthEventListResponse>(
+export function useAdminAuthEvents(sessionKey: string | null) {
+  return useQuery({
+    enabled: sessionKey !== null,
+    queryKey: ["admin-settings", "auth-events", sessionKey],
+    gcTime: 0,
+    queryFn: async ({ signal }) => ({
+      sessionKey,
+      response: await getJson<AdminAuthEventListResponse>(
         pathWithQuery("/v1/admin/auth-events", { page_size: 100 }),
         { signal },
       ),
+    }),
     staleTime: 10_000,
   });
 }
