@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminSettingsPage() {
-  return <MapOpsSession><AdminSettingsClient title="비밀번호·키" view="credentials" /></MapOpsSession>;
+  return <MapOpsSession clearOnFocus><AdminSettingsClient title="비밀번호·키" view="credentials" /></MapOpsSession>;
 }

@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminSettingsPage() {
-  return <MapOpsSession><AdminSettingsClient title="설정" /></MapOpsSession>;
+  return <MapOpsSession clearOnFocus><AdminSettingsClient title="설정" /></MapOpsSession>;
 }

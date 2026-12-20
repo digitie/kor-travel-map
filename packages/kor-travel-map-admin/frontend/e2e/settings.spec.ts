@@ -188,6 +188,29 @@ test.describe("/admin/settings", () => {
     await expect(page.locator('[data-slot="public-api-key-value"]')).toHaveCount(0);
   });
 
+  test("창 복귀 시 인증 결과를 기다리는 동안 이전 키와 조작을 즉시 숨긴다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+    await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
+    await page.goto("/admin/settings");
+    const issue = page.getByRole("button", { name: "랜덤 생성" });
+    await issue.click();
+    const value = page.locator('[data-slot="public-api-key-value"]');
+    await expect(value).toHaveText("K".repeat(32));
+    let reject!: () => void;
+    const delayed = new Promise<void>((done) => { reject = done; });
+    await page.route("**/api/auth/session", async route => {
+      await delayed;
+      await route.fulfill({ status: 401 });
+    }, { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(value).toHaveCount(0);
+    await expect(issue).toHaveCount(0);
+    reject();
+    await page.getByRole("button", { name: "세션 다시 확인" }).click();
+    await expect(issue).toBeEnabled();
+    await expect(value).toHaveCount(0);
+  });
+
   for (const scenario of [
     { name: "roles가 없는", data: { actor: "e2e-admin" } },
     { name: "roles가 배열이 아닌", data: { actor: "e2e-admin", roles: "admin" } },

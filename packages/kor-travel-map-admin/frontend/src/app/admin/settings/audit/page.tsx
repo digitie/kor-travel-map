@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminSettingsPage() {
-  return <MapOpsSession><AdminSettingsClient title="로그인·관리자 감사" view="audit" /></MapOpsSession>;
+  return <MapOpsSession clearOnFocus><AdminSettingsClient title="로그인·관리자 감사" view="audit" /></MapOpsSession>;
 }

@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function ApiTestPage() {
-  return <MapOpsSession><ApiTestClient /></MapOpsSession>;
+  return <MapOpsSession clearOnFocus><ApiTestClient /></MapOpsSession>;
 }

@@ -31,12 +31,13 @@ function SessionQueries({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-export function MapOpsSession({ children, verify = verifyMapOps }: {
+export function MapOpsSession({ children, clearOnFocus = false, verify = verifyMapOps }: {
+  clearOnFocus?: boolean;
   children: ReactNode;
   verify?: typeof verifyMapOps;
 }) {
   return (
-    <OpsSessionBoundary scopeKey="map-admin" verify={verify} subscribe={subscribeMapOps}>
+    <OpsSessionBoundary clearOnFocus={clearOnFocus} scopeKey="map-admin" verify={verify} subscribe={subscribeMapOps}>
       <SessionQueries>{children}</SessionQueries>
     </OpsSessionBoundary>
   );
