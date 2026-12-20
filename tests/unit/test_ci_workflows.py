@@ -309,7 +309,14 @@ def test_lint_job_refuses_provider_pins_not_merged_upstream() -> None:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "dist", ["python-khoa-api", "python-krforest-api", "python-krheritage-api", "python-mois-api"]
+    "dist",
+    [
+        "python-khoa-api",
+        "python-krmount-api",
+        "python-krforest-api",
+        "python-krheritage-api",
+        "python-mois-api",
+    ],
 )
 def test_dagster_job_installs_the_remaining_provider_pins(dist: str) -> None:
     """prod 이미지는 ``.[providers]`` 전부를 깐다 — CI dagster 시험도 같은 핀의 실제 lib으로 돌아야
