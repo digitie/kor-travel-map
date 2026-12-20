@@ -226,6 +226,60 @@
             "total_pages"
           ]
         },
+        "datagokr.models.ParkingFacility": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "model_config",
+            "parkng_chrge_se",
+            "parkng_chrge_se_nm",
+            "prk_center_id",
+            "prk_cmprt_co",
+            "prk_manage_agent",
+            "prk_manage_agent_nm",
+            "prk_plce_adres",
+            "prk_plce_adres_sido",
+            "prk_plce_adres_sigungu",
+            "prk_plce_entrc_la",
+            "prk_plce_entrc_lo",
+            "prk_plce_nm",
+            "raw"
+          ]
+        },
+        "datagokr.models.ParkingOperation": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "basic_info",
+            "friday",
+            "fxamt_info",
+            "holiday",
+            "model_config",
+            "monday",
+            "opertn_bs_free_time",
+            "prk_center_id",
+            "raw",
+            "saturday",
+            "sunday",
+            "thursday",
+            "tuesday",
+            "wednesday"
+          ]
+        },
+        "datagokr.models.ParkingRealtime": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "model_config",
+            "pkfc_available_parking_lots_total",
+            "pkfc_parking_lots_total",
+            "prk_center_id",
+            "raw"
+          ]
+        },
         "datagokr.models.PublicCityPark": {
           "external_bases": [
             "BaseModel"
@@ -631,6 +685,7 @@
         "datagokr.services.file_data.FileDataCatalogEntry": {
           "external_bases": [],
           "members": [
+            "csv_columns",
             "detail_url",
             "endpoint_url",
             "freshness_note",
@@ -652,12 +707,18 @@
           "members": [
             "ansan_world_restaurants",
             "datasets",
+            "eutteum_villages",
             "gyeonggi_muslim_friendly_restaurants",
             "iter_all",
+            "iter_file_all",
             "iter_pages",
             "jeju_local_restaurants",
             "list",
-            "seoul_bookstores"
+            "parking_facilities",
+            "river_museums",
+            "rural_villages",
+            "seoul_bookstores",
+            "visiting_breweries"
           ]
         },
         "datagokr.services.openapi.AgriWeatherService": {
@@ -734,6 +795,14 @@
             "items",
             "num_of_rows",
             "total_pages"
+          ]
+        },
+        "datagokr.services.parking_info.ParkingInfoService": {
+          "external_bases": [],
+          "members": [
+            "facilities",
+            "operations",
+            "realtime"
           ]
         },
         "datagokr.services.standard.CityParkService": {
@@ -900,7 +969,7 @@
         }
       },
       "package": "datagokr",
-      "pinned_sha": "16847729b71ad42dd626f4ac5241113f03e85ea7"
+      "pinned_sha": "15663cd1d3db64ddd52d0ba6776b4aeeb72a127e"
     },
     "python-khoa-api": {
       "classes": {
@@ -1855,7 +1924,7 @@
         }
       },
       "package": "knps",
-      "pinned_sha": "157c9f749077dd658793f6cef85bb9bf618ca45e"
+      "pinned_sha": "ec44def1d31f947e577fed569c582537dc3eae4b"
     },
     "python-krforest-api": {
       "classes": {
@@ -1989,6 +2058,7 @@
             "forest_services",
             "forest_spatial_trails",
             "forest_trail_file_features",
+            "forest_welfare_institutions",
             "kid_forest_centers",
             "mountain_stories",
             "mountain_weather",
@@ -2282,6 +2352,25 @@
             "year"
           ]
         },
+        "krforest.models.ForestWelfareInstitution": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "address",
+            "address_conflict",
+            "coordinate_conflict",
+            "jibun_address",
+            "latitude",
+            "legal_code",
+            "longitude",
+            "model_config",
+            "name",
+            "raw",
+            "source_id",
+            "tel"
+          ]
+        },
         "krforest.models.LandslideForecastIssue": {
           "external_bases": [
             "BaseModel"
@@ -2447,7 +2536,7 @@
         }
       },
       "package": "krforest",
-      "pinned_sha": "afdfab3161000ff4efa2b4f0ba74c8a328d29581"
+      "pinned_sha": "d88a87b76b7530db91698eed15042163dd540367"
     },
     "python-krheritage-api": {
       "classes": {
@@ -4477,6 +4566,22 @@
             "traveler_info"
           ]
         },
+        "visitkorea.service_models.DurunubiRouteItem": {
+          "external_bases": [
+            "BaseModel"
+          ],
+          "members": [
+            "brd_div",
+            "created_time",
+            "description",
+            "model_config",
+            "modified_time",
+            "name",
+            "raw",
+            "route_idx",
+            "summary"
+          ]
+        },
         "visitkorea.service_models.GoCampingItem": {
           "external_bases": [
             "BaseModel"
@@ -4604,10 +4709,11 @@
         }
       },
       "package": "visitkorea",
-      "pinned_sha": "548bd51eaf3777d33efc6d4771f3a4bef6b7c074"
+      "pinned_sha": "d3fe2c6c1b8c8a9f3ac580458123d5d62a745131"
     }
   },
   "providers_without_protocols": {
+    "python-krmount-api": "travel_content는 Record와 GPX Track을 직접 소비하며 Protocol 결박이 없다. 실제 모델로 변환을 시험한다.",
     "python-mcst-api": "``providers/mcst.py``는 typed 모델이 아니라 CSV row(``Mapping[str, Any]``)를 받는다. 결박할 ``Protocol``이 없으므로 표면 대조 대상이 아니다 — 이 경계의 취약점은 모델 속성이 아니라 CSV 컬럼 이름이다.",
     "seoulgokr": "서울 책방 fetcher는 typed ``SeoulBookstore``의 속성이 아니라 ``raw`` 원천 행(``Mapping[str, Any]``)을 ``providers/datagokr_file_data.py`` dialect로 넘긴다. 결박할 ``Protocol``이 없다 — 열 누락은 라이브러리의 ``SeoulBookstoreSchemaError``가 거절한다."
   },
