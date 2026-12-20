@@ -81,6 +81,8 @@ const NAV_ICONS: Record<AdminNavHref, LucideIcon> = {
   "/ops/consistency": RadarIcon,
   "/admin/files": FolderTreeIcon,
   "/admin/backups": ArchiveIcon,
+  "/admin/settings/audit": SettingsIcon,
+  "/admin/settings/credentials": SettingsIcon,
   "/admin/settings": SettingsIcon,
 };
 

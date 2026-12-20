@@ -172,7 +172,7 @@ it("상단 바 동작은 레이아웃이 아니라 페이지가 보는 QueryClie
   expect(seen.every((client) => client === session)).toBe(true);
 });
 
-it("관리자 확인 뒤 nav는 27개 링크이고 현재 경로를 aria-current로 표시한다", async () => {
+it("관리자 확인 뒤 nav는 29개 링크이고 현재 경로를 aria-current로 표시한다", async () => {
   vi.mocked(readMapAccess).mockResolvedValue(admin);
   render(
     <AdminShellFrame>
@@ -184,7 +184,7 @@ it("관리자 확인 뒤 nav는 27개 링크이고 현재 경로를 aria-current
   const nav = screen.getByTestId("map-common-menu");
   expect(nav.querySelector('a[href="/ops/logs"]')).toBeNull();
   await within(nav).findByRole("link", { name: "로그·요청 타임라인" });
-  expect(within(nav).getAllByRole("link")).toHaveLength(27);
+  expect(within(nav).getAllByRole("link")).toHaveLength(29);
   const current = within(nav).getByRole("link", { name: "중복 검토" });
   expect(current.getAttribute("aria-current")).toBe("page");
   expect(current.getAttribute("href")).toBe("/admin/features/dedup-reviews");

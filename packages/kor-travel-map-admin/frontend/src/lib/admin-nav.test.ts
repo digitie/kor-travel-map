@@ -82,7 +82,7 @@ describe("admin nav 정본", () => {
       group.items.map((item) => item.href),
     );
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs).toHaveLength(27);
+    expect(hrefs).toHaveLength(29);
   });
 });
 
@@ -106,6 +106,7 @@ it("rail 메뉴는 공용 buildAdminMenu 순서·이름을 따르고 nav 정본�
     ["ops-monitoring", "모니터링"],
     ["ops-extensions", "지도 데이터"],
     ["system", "시스템"],
+    ["admin-security", "보안·감사"],
   ]);
   const flat = (groups: readonly { items: readonly { label?: string; href?: string }[] }[]) =>
     groups.flatMap((group) => group.items.map(({ href, label }) => ({ href, label })));
