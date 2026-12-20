@@ -14,7 +14,8 @@ async def test_travel_catalog(migrated_session: AsyncSession) -> None:
 
 
 async def test_representative_course_membership(migrated_session: AsyncSession) -> None:
-    from datetime import UTC, datetime
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
 
     from krmount import Point, Track
 
@@ -24,6 +25,7 @@ async def test_representative_course_membership(migrated_session: AsyncSession) 
     from kortravelmap.providers.travel_content import mountain_route
 
     courses = []
+    tracks = []
     for n in [1, 2]:
         member = f"100대명산/가리산/가리산_{n}.gpx"
         track = Track(
@@ -32,6 +34,7 @@ async def test_representative_course_membership(migrated_session: AsyncSession) 
             member,
             ((Point(127.1, 37.2, None), Point(127.2, 37.2, None)),),
         )
+        tracks.append(track)
         courses.append(mountain_route("15098177", track, fetched_at=datetime.now(UTC)))
     await load_bundles(migrated_session, courses)
     await seed_travel_items(migrated_session, courses)
@@ -48,6 +51,16 @@ async def test_representative_course_membership(migrated_session: AsyncSession) 
     [item] = page.items
     assert item.feature_kind == "route"
     assert item.item_title == "가리산"
+    changed = mountain_route(
+        "15098177",
+        replace(tracks[0], name="새 코스명"),
+        fetched_at=datetime.now(UTC) + timedelta(seconds=1),
+    )
+    await load_bundles(migrated_session, [changed])
+    await seed_travel_items(migrated_session, [changed])
+    page = await get_curation_service_collection_snapshot(migrated_session, collection_id=cid)
+    assert page
+    assert page.items[0].source_record_key == changed.source_record.source_record_key
     await migrated_session.execute(
         text(
             "UPDATE feature.curation_items SET status='rejected' "

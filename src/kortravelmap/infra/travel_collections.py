@@ -36,9 +36,28 @@ WITH added AS (
            'official-travel-v1',jsonb_build_object('source_record_key',source_record_key,
            'external_item_id',external_item_id),'system:travel-content'
     FROM added WHERE feature_id IS NOT NULL
+), refreshed AS (
+    UPDATE feature.curation_items i
+    SET source_record_key=rec.source_record_key, source_updated_at=now(),
+        updated_at=now(), row_revision=i.row_revision+1
+    FROM feature.curation_collections c, provider_sync.source_records rec,
+         provider_sync.source_records prior, provider_sync.source_entity_heads head,
+         feature.curation_link_decisions decision
+    WHERE c.collection_key=:collection AND c.archived_at IS NULL
+      AND i.collection_id=c.collection_id AND i.external_item_id=:external_id
+      AND i.external_component_id='primary' AND i.archived_at IS NULL
+      AND i.status='included' AND i.operator_updated_at IS NULL
+      AND decision.decision_id=i.accepted_link_decision_id
+      AND decision.resolver_version='official-travel-v1'
+      AND rec.source_record_key=:source_key AND prior.source_record_key=i.source_record_key
+      AND rec.source_entity_key=prior.source_entity_key
+      AND head.current_source_record_key=rec.source_record_key
+      AND head.source_entity_key=rec.source_entity_key
+      AND rec.source_record_key<>prior.source_record_key
+    RETURNING i.collection_id
 )
 UPDATE feature.curation_collections SET updated_at=now(),row_revision=row_revision+1
-WHERE collection_id IN (SELECT collection_id FROM added)
+WHERE collection_id IN (SELECT collection_id FROM added UNION SELECT collection_id FROM refreshed)
 """)
 
 

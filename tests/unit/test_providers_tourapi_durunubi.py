@@ -131,11 +131,11 @@ async def test_shape_falls_back_to_geometry_without_source_cycle() -> None:
     assert bundle.feature.detail.payload["shape_basis"] == "geometry"
 
 
-async def test_close_segments_join_far_segments_do_not_claim_direction() -> None:
+async def test_touching_and_distant_segments_keep_boundaries() -> None:
     near = ((129.1400, 35.1100), (129.1500, 35.1150))  # 첫 세그먼트 끝과 같은 점에서 이어진다
     (joined,) = await durunubi_courses_to_bundles([_record((_LINE, near))], fetched_at=_AT)
-    assert shapely_wkt.loads(joined.feature.geom).geom_type == "LineString"
-    assert joined.feature.detail.payload["course_direction"] == COURSE_DIRECTION_SOURCE_GPX
+    assert len(shapely_wkt.loads(joined.feature.geom).geoms) == 2
+    assert "course_direction" not in joined.feature.detail.payload
 
     far = ((129.2000, 35.2000), (129.2100, 35.2050))
     (split,) = await durunubi_courses_to_bundles(

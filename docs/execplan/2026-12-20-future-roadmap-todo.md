@@ -131,3 +131,23 @@
 
 ## 연계 참고 (`kor-travel-transport` 협업)
 - `kor-travel-transport`에서 추가 예정인 **전국 졸음쉼터**(`ex.co.kr`)가 휴게소 export(`facility_type: 'service_area'`(휴게소) | `'rest_area'`(졸음쉼터))로 넘어오면, `map`과 `pinvi`의 휴게소 보기에서 휴게소(`service_area`)와 졸음쉼터(`rest_area`)를 모두 표시하되 서로 다른 마커로 구분해야 한다.
+
+## #1691 구현 및 검증 기록
+
+481의 신규 작업 이름은 `feature_{place|route}_{dataset}_job`이다. 모두 전국 단위 갱신이다. 위 조사표는 착수 당시 기록이며 아래는 구현 후의 수집 계약이다.
+
+| dataset | 입력 | 처리 |
+|---|---|---|
+| krmount_courses | KOMOUNT GPX 6종 | route, geometry_source=krmount_gpx. 자료 번호와 원본 member, 구간 수, 도형 지문을 보존한다. 한국 범위를 벗어난 트랙과 유효선이 없는 트랙을 제외한다. |
+| krmount_points | KOMOUNT OpenAPI 17종 | place, 자료 번호·원천 ID·숲길 ID·위치로 구분한다. 15108066 등 좌표나 이름을 확인할 수 없는 행은 제외 수에 합산한다. |
+| krforest_welfare | 15061976 | 장소·전화번호와 원천 충돌 표시. 좌표 또는 주소 충돌을 자동 지오코딩으로 덮지 않는다. |
+| knps_geosites | 15137890 | 대표주소·지질공원명·구분, 유효 WGS84 쌍을 사용한다. |
+| datagokr_river_museums | 15006197 | 주소 지오코딩, 전화번호·운영시간·주요시설·구간을 제공한다. |
+| datagokr_visiting_breweries | 15048756 | 주소 지오코딩, 주종·방문 방식·유효기간과 홈페이지를 보존한다. |
+| transport_shelters | /v1/service/exports/mobility/shelters | 같은 수집 시각의 offset 페이지, facility_type=rest_area. 기존 /rest-areas의 휴게소는 service_area다. |
+
+기존 두루누비 작업은 typed routeList·courseList를 읽고 연결한다. 공개 route 요약에 route_idx, route_name, dataset_id, mountain_name을 더했다. 지도에서 KOMOUNT와 산림청 SHP를 구분할 수 있도록 원천을 독립적으로 보존한다. 15098177의 공식 폴더 이름당 처음 적재된 유효 코스 하나와 15048756의 자체 장소만 선정한다. 같은 원천의 갱신은 원본 참조만 바꾸며 운영자의 연결·거절은 보존한다. 사라진 행을 자동으로 은퇴시키지 않는다.
+
+15013113의 기존 적재 시 15132811, 15117119를 함께 읽는다. 양쪽 유일 일치만 facility_info의 program, program_type, is_eutteum, eutteum_year에 담는다. 미매칭은 알 수 없음으로 남긴다. 대표자명은 저장하지 않는다.
+
+실제 운영 적재와 UI는 확인하지 않았다. 키가 필요한 두루누비와 KOMOUNT OpenAPI는 대역 응답으로 시험했다. 공개 파일 실측에서는 지질명소 한 곳과 산림복지기관 한 곳의 원천 좌표 쌍이 유효하지 않았다. 강문화관과 양조장에는 원천 좌표가 없으며 주소 지오코더 연결 전에는 좌표가 비어 있다.

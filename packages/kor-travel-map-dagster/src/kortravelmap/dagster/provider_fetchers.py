@@ -3849,9 +3849,13 @@ async def fetch_krmount_courses(settings: KorTravelMapSettings) -> AsyncIterator
     ) as client:
         for number in GPX_DATASETS:
             tracks = iter_gpx(await client.download(number))
+            count = 0
             while batch := await asyncio.to_thread(list, islice(tracks, 32)):
+                count += len(batch)
                 for track in batch:
                     yield number, track
+            if not count:
+                raise ValueError(f"KOMOUNT {number}: empty GPX archive")
 
 
 async def fetch_transport_shelters(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
@@ -3886,6 +3890,12 @@ async def fetch_transport_shelters(settings: KorTravelMapSettings) -> AsyncItera
             collected = page.get("collected_at")
             if not isinstance(collected, str) or not collected or (stamp and stamp != collected):
                 raise TransportExportContractError("inconsistent shelters snapshot")
+            try:
+                timestamp = datetime.fromisoformat(collected)
+            except ValueError as exc:
+                raise TransportExportContractError("invalid shelter timestamp") from exc
+            if timestamp.utcoffset() != timedelta(0):
+                raise TransportExportContractError("shelter timestamp must be UTC")
             stamp = collected
             for row in page["items"]:
                 if not isinstance(row, dict) or row.get("facility_type") != "rest_area":

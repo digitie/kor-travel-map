@@ -212,7 +212,11 @@ async def place_bundles(
                 marker_color="P-06",
                 fetched_at=fetched_at,
                 reverse_geocoder=reverse_geocoder,
-                address_geocoder=address_geocoder,
+                address_geocoder=(
+                    None
+                    if info.get("coordinate_conflict") or info.get("address_conflict")
+                    else address_geocoder
+                ),
                 address_resolver=None,
                 urls=_homepage_urls(url),
             )
