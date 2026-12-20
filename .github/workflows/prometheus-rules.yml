@@ -1,0 +1,17 @@
+name: Prometheus alerts
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  alerts:
+    uses: digitie/kor-travel-common/.github/workflows/prometheus-rules-check.yml@6bb9d09412436f67277fe1faaaff0caf5b673f43
+    with:
+      name: map-alerts
+      common-ref: 6bb9d09412436f67277fe1faaaff0caf5b673f43
+      config: deploy/prometheus/lint.toml
