@@ -218,6 +218,7 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         </>
       )}
       railTone="brand"
+      railService="map"
       testId="map-admin-shell"
       title={activeItem?.label}
     >

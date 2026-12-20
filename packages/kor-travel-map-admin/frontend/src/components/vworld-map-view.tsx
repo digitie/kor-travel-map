@@ -3,6 +3,7 @@
 "use client";
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench (map) · design-system: design.md · designed-as-app
 
+import { useMapBasemap } from "@kor-travel/ui/map-engine";
 import {
   createMarkerElement,
   resolveMarkerColor,
@@ -145,6 +146,7 @@ export function VWorldMapView({
   onMoveEnd,
   onError,
 }: VWorldMapViewProps) {
+  const basemap = useMapBasemap({ initialLayer: layerType });
   const containerRef = useRef<HTMLDivElement | null>(null);
   const configuredKey = isVWorldApiKeyConfigured(apiKey) ? apiKey.trim() : "";
   // 지연 안내의 "다시 시도"는 지도만 다시 만든다(attempt가 엔진 key).
@@ -175,7 +177,7 @@ export function VWorldMapView({
         mapStyle={configuredKey ? undefined : UNCONFIGURED_MAP_STYLE}
         center={center}
         zoom={zoom}
-        layerType={layerType}
+        {...basemap.mapProps}
         minZoom={minZoom}
         maxZoom={maxZoom}
         navigation={navigation}
@@ -202,6 +204,7 @@ export function VWorldMapView({
         <MapLongPress onLongPress={onLongPress} />
         {children}
       </SharedVWorldMapView>
+      {configuredKey ? basemap.controls : null}
     </div>
   );
 }
