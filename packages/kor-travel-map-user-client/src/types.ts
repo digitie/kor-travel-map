@@ -2337,6 +2337,8 @@ export interface components {
          * @description ``kind=route`` 공개 요약(ADR-128). route가 아니면 응답에 ``route=null``.
          */
         RouteSummaryOut: {
+            /** Dataset Id */
+            dataset_id?: string | null;
             /**
              * Difficulty
              * @description 원천 등급을 옮긴 값. 원천에 등급이 없거나 척도가 불명이면 null.
@@ -2354,11 +2356,19 @@ export interface components {
             duration_minutes?: number | null;
             /** @description 도착점(본선의 끝). `loop`이면 출발점과 같다. 방향 미정 route는 null. */
             end?: components["schemas"]["RouteEndpointOut"] | null;
+            /** Geometry Source */
+            geometry_source?: string | null;
             /**
              * Length M
              * @description route 길이(m). 등산 코스는 그린 선 전체의 WGS84 측지 길이(`shape=network`이면 갈래 포함).
              */
             length_m?: number | null;
+            /** Mountain Name */
+            mountain_name?: string | null;
+            /** Route Idx */
+            route_idx?: string | null;
+            /** Route Name */
+            route_name?: string | null;
             /**
              * Route Type
              * @description `hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등.

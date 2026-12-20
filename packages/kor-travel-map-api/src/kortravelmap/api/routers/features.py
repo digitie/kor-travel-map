@@ -248,6 +248,7 @@ class RouteSummaryOut(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    geometry_source: str | None = None
     route_idx: str | None = None
     route_name: str | None = None
     mountain_name: str | None = None
@@ -1090,6 +1091,7 @@ def _route_out(summary: route_summary_repo.PublicRouteSummary) -> RouteSummaryOu
     shape = summary.shape
     difficulty = summary.difficulty
     return RouteSummaryOut(
+        geometry_source=summary.geometry_source,
         route_idx=summary.route_idx,
         route_name=summary.route_name,
         mountain_name=summary.mountain_name,

@@ -5075,12 +5075,20 @@ export interface components {
             attribute_codes?: string[];
             /** Category */
             category: string;
+            /** Dataset Id */
+            dataset_id?: string | null;
+            /** Facility Type */
+            facility_type?: string | null;
             /** Feature Id */
             feature_id: string;
             /** Geometry */
             geometry?: {
                 [key: string]: unknown;
             } | null;
+            /** Geometry Source */
+            geometry_source?: string | null;
+            /** Is Eutteum */
+            is_eutteum?: boolean | null;
             /** Kind */
             kind: string;
             /** Lat */
@@ -5096,6 +5104,8 @@ export interface components {
             marker_color?: string | null;
             /** Marker Icon */
             marker_icon?: string | null;
+            /** Mountain Name */
+            mountain_name?: string | null;
             /** Name */
             name: string;
             /** Price Summary */
@@ -5110,6 +5120,10 @@ export interface components {
              * @enum {string}
              */
             quality_state: "valid" | "quarantined";
+            /** Route Idx */
+            route_idx?: string | null;
+            /** Route Name */
+            route_name?: string | null;
         };
         /**
          * AdminFeaturePatchRequest
@@ -18082,6 +18096,8 @@ export interface components {
          * @description ``kind=route`` 공개 요약(ADR-128). route가 아니면 응답에 ``route=null``.
          */
         RouteSummaryOut: {
+            /** Dataset Id */
+            dataset_id?: string | null;
             /**
              * Difficulty
              * @description 원천 등급을 옮긴 값. 원천에 등급이 없거나 척도가 불명이면 null.
@@ -18099,11 +18115,19 @@ export interface components {
             duration_minutes?: number | null;
             /** @description 도착점(본선의 끝). `loop`이면 출발점과 같다. 방향 미정 route는 null. */
             end?: components["schemas"]["RouteEndpointOut"] | null;
+            /** Geometry Source */
+            geometry_source?: string | null;
             /**
              * Length M
              * @description route 길이(m). 등산 코스는 그린 선 전체의 WGS84 측지 길이(`shape=network`이면 갈래 포함).
              */
             length_m?: number | null;
+            /** Mountain Name */
+            mountain_name?: string | null;
+            /** Route Idx */
+            route_idx?: string | null;
+            /** Route Name */
+            route_name?: string | null;
             /**
              * Route Type
              * @description `hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등.
@@ -22609,6 +22633,9 @@ export interface operations {
                 category?: string[] | null;
                 /** @description primary provider 반복 필터. */
                 provider?: string[] | null;
+                geometry_source?: string | null;
+                dataset_id?: string | null;
+                travel_place?: ("service_area" | "rest_area" | "eutteum") | null;
                 zoom?: number | null;
                 cluster_unit?: ("sido" | "sigungu" | "eupmyeondong") | null;
                 max_items?: number;
@@ -27360,7 +27387,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -27428,7 +27455,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -27946,7 +27973,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -28014,7 +28041,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30158,7 +30185,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30226,7 +30253,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30294,7 +30321,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;

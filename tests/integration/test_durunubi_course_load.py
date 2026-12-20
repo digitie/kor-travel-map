@@ -78,6 +78,20 @@ async def test_durunubi_course_summary_exposes_source_direction(
     walk = summaries[ids["IT_WALK"]]
     assert walk.route_type == "walking_course"
     assert (walk.route_idx, walk.route_name) == ("T_ROUTE_IT", "시험길")
+    assert (walk.geometry_source, walk.dataset_id) == ("tourapi_durunubi_gpx", "15101974")
+
+    from kortravelmap.infra.admin_feature_repo import admin_features_in_bbox
+
+    for source, dataset, matches in [
+        ("tourapi_durunubi_gpx", "15101974", True),
+        ("krmount_gpx", "15101974", False),
+        ("tourapi_durunubi_gpx", "15098177", False),
+    ]:
+        rows = await admin_features_in_bbox(
+            migrated_session, min_lon=126.9, min_lat=37.4, max_lon=127.1, max_lat=37.6,
+            geometry_source=source, dataset_id=dataset,
+        )
+        assert any(row["route_idx"] == "T_ROUTE_IT" for row in rows) is matches
     assert walk.difficulty == "hard"
     assert walk.duration_minutes == 55
     assert walk.duration_basis == "source"

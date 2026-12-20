@@ -3032,6 +3032,28 @@
             "title": "Category",
             "type": "string"
           },
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
+          "facility_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility Type"
+          },
           "feature_id": {
             "title": "Feature Id",
             "type": "string"
@@ -3047,6 +3069,28 @@
               }
             ],
             "title": "Geometry"
+          },
+          "geometry_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry Source"
+          },
+          "is_eutteum": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Eutteum"
           },
           "kind": {
             "title": "Kind",
@@ -3104,6 +3148,17 @@
             ],
             "title": "Marker Icon"
           },
+          "mountain_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mountain Name"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3138,6 +3193,28 @@
             ],
             "title": "Quality State",
             "type": "string"
+          },
+          "route_idx": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Idx"
+          },
+          "route_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Name"
           }
         },
         "required": [
@@ -38212,6 +38289,17 @@
             ],
             "description": "도착점(본선의 끝). `loop`이면 출발점과 같다. 방향 미정 route는 null."
           },
+          "geometry_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry Source"
+          },
           "length_m": {
             "anyOf": [
               {
@@ -47588,6 +47676,63 @@
               ],
               "description": "primary provider 반복 필터.",
               "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "geometry_source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Geometry Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dataset Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "travel_place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "service_area",
+                    "rest_area",
+                    "eutteum"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Travel Place"
             }
           },
           {

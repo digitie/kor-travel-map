@@ -8180,6 +8180,17 @@
             ],
             "description": "도착점(본선의 끝). `loop`이면 출발점과 같다. 방향 미정 route는 null."
           },
+          "geometry_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry Source"
+          },
           "length_m": {
             "anyOf": [
               {

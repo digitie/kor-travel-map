@@ -744,6 +744,22 @@ def _admin_bbox_filters_sql(alias: str) -> str:
         AND pd.provider = ANY(CAST(:providers AS text[]))
     )
   )
+  AND (
+    (CAST(:geometry_source AS text) IS NULL AND CAST(:dataset_id AS text) IS NULL)
+    OR EXISTS (
+      SELECT 1 FROM feature.feature_routes r WHERE r.feature_id = {alias}.feature_id
+        AND (CAST(:geometry_source AS text) IS NULL OR r.geometry_source = :geometry_source)
+        AND (CAST(:dataset_id AS text) IS NULL OR r.payload ->> 'dataset_id' = :dataset_id)
+    )
+  )
+  AND (
+    CAST(:travel_place AS text) IS NULL OR EXISTS (
+      SELECT 1 FROM feature.feature_places p WHERE p.feature_id = {alias}.feature_id
+        AND CASE WHEN :travel_place = 'eutteum'
+          THEN p.facility_info -> 'is_eutteum' = 'true'::jsonb
+          ELSE p.facility_info ->> 'facility_type' = :travel_place END
+    )
+  )
   AND {place_attribute_filter_sql(alias)}
 """
 
@@ -903,12 +919,21 @@ SELECT
     c.lifecycle_state,
     c.publication_state,
     c.quality_state,
+    r.geometry_source,
+    r.payload ->> 'dataset_id' AS dataset_id,
+    r.payload ->> 'route_idx' AS route_idx,
+    r.payload ->> 'route_name' AS route_name,
+    r.payload ->> 'mountain_name' AS mountain_name,
+    p.facility_info ->> 'facility_type' AS facility_type,
+    p.facility_info -> 'is_eutteum' = 'true'::jsonb AS is_eutteum,
     c.geometry,
     c.area_square_meters,
     price_summaries.price_summary,
     {place_attribute_codes_sql("c", public_only=False)} AS attribute_codes
 FROM candidates AS c
 LEFT JOIN price_summaries USING (feature_id)
+LEFT JOIN feature.feature_routes r ON r.feature_id = c.feature_id
+LEFT JOIN feature.feature_places p ON p.feature_id = c.feature_id
 ORDER BY c.feature_id
 """
 
@@ -2189,6 +2214,9 @@ async def admin_features_in_bbox(
     lifecycle_states: Sequence[str] | None = None,
     publication_states: Sequence[str] | None = None,
     quality_states: Sequence[str] | None = None,
+    geometry_source: str | None = None,
+    dataset_id: str | None = None,
+    travel_place: str | None = None,
     kinds: Sequence[str] | None = None,
     categories: Sequence[str] | None = None,
     providers: Sequence[str] | None = None,
@@ -2216,6 +2244,9 @@ async def admin_features_in_bbox(
                 "lifecycle_states": _normalize_values(lifecycle_states),
                 "publication_states": _normalize_values(publication_states),
                 "quality_states": _normalize_values(quality_states),
+                "geometry_source": geometry_source,
+                "dataset_id": dataset_id,
+                "travel_place": travel_place,
                 "kinds": _normalize_values(kinds),
                 "categories": _normalize_values(categories),
                 "providers": _normalize_values(providers),
@@ -2239,6 +2270,9 @@ async def cluster_admin_features_in_bbox(
     lifecycle_states: Sequence[str] | None = None,
     publication_states: Sequence[str] | None = None,
     quality_states: Sequence[str] | None = None,
+    geometry_source: str | None = None,
+    dataset_id: str | None = None,
+    travel_place: str | None = None,
     kinds: Sequence[str] | None = None,
     categories: Sequence[str] | None = None,
     providers: Sequence[str] | None = None,
@@ -2262,6 +2296,9 @@ async def cluster_admin_features_in_bbox(
                 "lifecycle_states": _normalize_values(lifecycle_states),
                 "publication_states": _normalize_values(publication_states),
                 "quality_states": _normalize_values(quality_states),
+                "geometry_source": geometry_source,
+                "dataset_id": dataset_id,
+                "travel_place": travel_place,
                 "kinds": _normalize_values(kinds),
                 "categories": _normalize_values(categories),
                 "providers": _normalize_values(providers),

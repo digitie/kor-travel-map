@@ -49,6 +49,7 @@ class PublicRouteSummary:
     start_name: str | None
     end: tuple[float, float] | None
     end_name: str | None
+    geometry_source: str | None = None
     route_idx: str | None = None
     route_name: str | None = None
     mountain_name: str | None = None
@@ -62,6 +63,7 @@ SELECT
     f.detail ->> 'total_distance_meters' AS total_distance_meters,
     f.detail ->> 'expected_duration_minutes' AS expected_duration_minutes,
     f.detail ->> 'difficulty' AS difficulty,
+    f.detail ->> 'geometry_source' AS geometry_source,
     f.detail -> 'payload' ->> 'route_idx' AS route_idx,
     f.detail -> 'payload' ->> 'route_name' AS route_name,
     f.detail -> 'payload' ->> 'mountain_name' AS mountain_name,
@@ -155,6 +157,7 @@ async def list_public_route_summaries(
             start_name=row["begin_name"],
             end=_point(row["end_lon"], row["end_lat"]) if directed else None,
             end_name=row["end_name"],
+            geometry_source=row.get("geometry_source"),
             route_idx=row.get("route_idx"),
             route_name=row.get("route_name"),
             mountain_name=row.get("mountain_name"),

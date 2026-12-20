@@ -227,6 +227,13 @@ class AdminFeatureMapItem(BaseModel):
     lifecycle_state: Literal["active", "retired"]
     publication_state: Literal["draft", "published", "suppressed"]
     quality_state: Literal["valid", "quarantined"]
+    geometry_source: str | None = None
+    dataset_id: str | None = None
+    route_idx: str | None = None
+    route_name: str | None = None
+    mountain_name: str | None = None
+    facility_type: str | None = None
+    is_eutteum: bool | None = None
     geometry: dict[str, Any] | None = None
     area_square_meters: float | None = None
     price_summary: list[PricePointOut] | None = None
@@ -1401,6 +1408,9 @@ async def list_admin_features_in_bounds(
         list[str] | None,
         Query(description="primary provider 반복 필터."),
     ] = None,
+    geometry_source: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    dataset_id: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    travel_place: Literal["service_area", "rest_area", "eutteum"] | None = None,
     zoom: Annotated[int | None, Query(ge=0, le=24)] = None,
     cluster_unit: Annotated[ClusterUnit | None, Query()] = None,
     max_items: Annotated[int, Query(ge=1, le=2000)] = 1000,
@@ -1431,6 +1441,9 @@ async def list_admin_features_in_bounds(
                 lifecycle_states=lifecycle_filter,
                 publication_states=publication_filter,
                 quality_states=quality_filter,
+                geometry_source=geometry_source,
+                dataset_id=dataset_id,
+                travel_place=travel_place,
                 kinds=kind,
                 categories=category,
                 providers=provider,
@@ -1466,6 +1479,9 @@ async def list_admin_features_in_bounds(
             lifecycle_states=lifecycle_filter,
             publication_states=publication_filter,
             quality_states=quality_filter,
+            geometry_source=geometry_source,
+            dataset_id=dataset_id,
+            travel_place=travel_place,
             kinds=kind,
             categories=category,
             providers=provider,
