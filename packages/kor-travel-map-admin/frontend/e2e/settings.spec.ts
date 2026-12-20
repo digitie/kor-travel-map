@@ -34,12 +34,13 @@ async function json(route: Route, body: unknown, status = 200, delayMs = 0) {
   await route.fulfill({ status, json: body });
 }
 
-async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCalls: number }) {
+async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCalls: number; keyCalls?: number }) {
   await page.route("**/api/proxy/**", async (route) => {
     const request = route.request();
     const path = bffApiPath(request.url());
     const meta = { duration_ms: 1, request_id: "e2e-settings" };
     if (request.method() === "GET" && path === "/v1/admin/public-api-keys") {
+      state.keyCalls = (state.keyCalls ?? 0) + 1;
       // 폐기 뒤 목록 새로 받기를 공용 패널의 포커스 보정 시간(300ms)보다 늦게 끝낸다.
       const revoked = state.keys.some((key) => key.state === "revoked");
       await json(route, { data: { items: state.keys }, meta }, 200, revoked ? 900 : 0);
@@ -128,21 +129,63 @@ test.describe("/admin/settings", () => {
 
   test("사용자 확인 실패 시 키와 로그인 기록을 요청하지 않고 재시도할 수 있다", async ({ page }) => {
     await installInertOpsLiveWebSocket(page, { mockCapabilities: true, identityRoles: null });
-    const state = { keys: [KEY], authEventCalls: 0 };
+    const state = { keys: [KEY], authEventCalls: 0, keyCalls: 0 };
     await mockSettings(page, state);
-    let keyCalls = 0;
-    await page.route("**/api/proxy/v1/admin/public-api-keys", async (route) => {
-      keyCalls += 1;
-      await route.fallback();
-    });
+    let restored = false;
     await page.route("**/api/proxy/v1/admin/me", async (route) => {
-      await json(route, { error: { code: "UNAVAILABLE" } }, 503);
+      if (restored) await json(route, { data: { actor: "e2e-admin", roles: ["admin"] }, meta: {} });
+      else await json(route, { error: { code: "UNAVAILABLE" } }, 503);
     });
     await page.goto("/admin/settings");
     await expect(page.getByText("관리 권한을 확인하지 못했습니다.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "새로고침", exact: true }).first()).toBeEnabled();
-    expect([keyCalls, state.authEventCalls]).toEqual([0, 0]);
+    expect([state.keyCalls, state.authEventCalls]).toEqual([0, 0]);
+    restored = true;
+    await page.getByRole("button", { name: "새로고침", exact: true }).first().click();
+    await expect.poll(() => state.keyCalls).toBeGreaterThan(0);
+    await expect.poll(() => state.authEventCalls).toBeGreaterThan(0);
+  });
+
+  test("다른 탭 로그아웃 뒤 같은 계정으로 돌아와도 이전 발급 값을 숨긴다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true, identityRoles: ["admin"] });
+    const state = { keys: [KEY], authEventCalls: 0 };
+    await mockSettings(page, state);
+    await page.goto("/admin/settings");
+    await page.getByRole("button", { name: "랜덤 생성" }).click();
+    const value = page.locator('[data-slot="public-api-key-value"]');
+    await expect(value).toHaveText("K".repeat(32));
+    const before = state.authEventCalls;
+    await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "ktm:admin-logout" })));
+    await expect(value).toHaveCount(0);
+    await page.getByRole("button", { name: "세션 다시 확인" }).click();
+    await expect.poll(() => state.authEventCalls).toBeGreaterThan(before);
+    await expect(value).toHaveCount(0);
+  });
+
+  test("발급 응답이 로그아웃보다 늦어도 이전 평문 키를 다시 열지 않는다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+    const state = { keys: [KEY], authEventCalls: 0 };
+    await mockSettings(page, state);
+    let finish!: () => void;
+    const waiting = new Promise<void>((done) => { finish = done; });
+    let started = false;
+    await page.route("**/api/proxy/**", async route => {
+      if (route.request().method() === "POST" && bffApiPath(route.request().url()) === "/v1/admin/public-api-keys") {
+        started = true;
+        await waiting;
+      }
+      await route.fallback();
+    });
+    await page.goto("/admin/settings");
+    await page.getByRole("button", { name: "랜덤 생성" }).click();
+    await expect.poll(() => started).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "ktm:admin-logout" })));
+    await page.getByRole("button", { name: "세션 다시 확인" }).click();
+    await expect(page.getByRole("button", { name: "랜덤 생성" })).toBeEnabled();
+    const late = page.waitForResponse(r => r.request().method() === "POST" && bffApiPath(r.url()) === "/v1/admin/public-api-keys");
+    finish();
+    await late;
+    await expect(page.locator('[data-slot="public-api-key-value"]')).toHaveCount(0);
   });
 
   for (const scenario of [
