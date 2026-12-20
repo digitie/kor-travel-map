@@ -886,7 +886,7 @@ async def test_head_retires_every_operation_of_the_transport_moved_datasets(
     assert enabled == [], f"은퇴한 dataset의 operation이 켜져 있다: {enabled}"
     assert not [e for e in retired if e.is_active]
 
-    # 438(ADR-120)이 더한 기준정보 dataset은 옮겨 온 것이 아니다 — 아래 별도 검사가 잰다.
+    # 438·481에서 더한 기준정보 dataset은 옮겨 온 것이 아니다 — 아래 별도 검사가 잰다.
     moved = [
         e
         for e in catalog
@@ -904,17 +904,18 @@ async def test_head_retires_every_operation_of_the_transport_moved_datasets(
             assert kinds == set(), (entry.dataset_key, kinds)
 
 
-_TRANSPORT_REFERENCE_PLACE_DATASETS: dict[str, str] = {
-    "transport_rail_stations": "feature_place_transport_rail_stations_job",
-    "transport_ferry_ports": "feature_place_transport_ferry_ports_job",
+_TRANSPORT_REFERENCE_PLACE_DATASETS: dict[str, tuple[str, bool]] = {
+    "transport_rail_stations": ("feature_place_transport_rail_stations_job", True),
+    "transport_ferry_ports": ("feature_place_transport_ferry_ports_job", True),
+    "transport_shelters": ("feature_place_transport_shelters_job", False),
 }
-"""438(ADR-120)이 넣은 transport 기준정보 place dataset → refresh operation(= Dagster job)."""
+"""transport 기준정보 place dataset → (Dagster job, preview 제공 여부)."""
 
 
 async def test_head_catalogs_the_transport_reference_place_datasets(
     seed_session: AsyncSession,
 ) -> None:
-    """438: 철도역·항구 dataset이 카탈로그에 있고, refresh·preview가 켜져 있고, refresh는
+    """철도역·항구(438)는 preview도 제공하고 졸음쉼터(481)는 refresh만 제공한다. refresh는
     dataset_wide scope로 실행 가능하며, 코드의 handler binding과 같은 key다(ADR-088 — 실행 가능
     집합의 정본은 DB 카탈로그다)."""
 
@@ -924,7 +925,7 @@ async def test_head_catalogs_the_transport_reference_place_datasets(
         if entry.provider == "kor-travel-transport"
     }
     bound = set(feature_operation_handler_keys())
-    for dataset_key, job in _TRANSPORT_REFERENCE_PLACE_DATASETS.items():
+    for dataset_key, (job, has_preview) in _TRANSPORT_REFERENCE_PLACE_DATASETS.items():
         entry = catalog[dataset_key]
         assert entry.is_active, dataset_key
         assert entry.source_kind == "internal", dataset_key
@@ -932,7 +933,10 @@ async def test_head_catalogs_the_transport_reference_place_datasets(
         enabled = {
             (op.operation_key, op.operation_kind) for op in entry.operations if op.is_enabled
         }
-        assert enabled == {(job, "refresh"), (f"{job}.preview", "preview")}, (dataset_key, enabled)
+        expected = {(job, "refresh")}
+        if has_preview:
+            expected.add((f"{job}.preview", "preview"))
+        assert enabled == expected, (dataset_key, enabled)
         refresh = next(op for op in entry.operations if op.operation_kind == "refresh")
         assert "dataset_wide" in refresh.sync_scopes, (dataset_key, refresh.sync_scopes)
         assert job in bound, job
