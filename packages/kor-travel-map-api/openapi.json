@@ -7051,14 +7051,10 @@
                 "type": "number"
               },
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
               },
               {
                 "type": "integer"
-              },
-              {
-                "type": "string"
               }
             ],
             "title": "Lat"
@@ -7069,14 +7065,10 @@
                 "type": "number"
               },
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
               },
               {
                 "type": "integer"
-              },
-              {
-                "type": "string"
               }
             ],
             "title": "Lon"
@@ -9046,14 +9038,10 @@
                 "type": "number"
               },
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
               },
               {
                 "type": "integer"
-              },
-              {
-                "type": "string"
               }
             ],
             "title": "Radius Km"
@@ -38157,6 +38145,17 @@
         "additionalProperties": false,
         "description": "``kind=route`` 공개 요약(ADR-128). route가 아니면 응답에 ``route=null``.",
         "properties": {
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
           "difficulty": {
             "anyOf": [
               {
@@ -38224,6 +38223,39 @@
             ],
             "description": "route 길이(m). 등산 코스는 그린 선 전체의 WGS84 측지 길이(`shape=network`이면 갈래 포함).",
             "title": "Length M"
+          },
+          "mountain_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mountain Name"
+          },
+          "route_idx": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Idx"
+          },
+          "route_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Name"
           },
           "route_type": {
             "description": "`hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등.",
@@ -57147,7 +57179,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           },
           "default": {
             "content": {
@@ -57247,7 +57279,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           },
           "default": {
             "content": {
@@ -58328,7 +58360,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           },
           "default": {
             "content": {
@@ -58428,7 +58460,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           },
           "default": {
             "content": {
@@ -62298,7 +62330,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           },
           "default": {
             "content": {
@@ -62398,7 +62430,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           },
           "default": {
             "content": {
@@ -62498,7 +62530,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           },
           "default": {
             "content": {

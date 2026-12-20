@@ -248,6 +248,10 @@ class RouteSummaryOut(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    route_idx: str | None = None
+    route_name: str | None = None
+    mountain_name: str | None = None
+    dataset_id: str | None = None
     route_type: str = Field(
         description=(
             "`hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`"
@@ -1086,6 +1090,10 @@ def _route_out(summary: route_summary_repo.PublicRouteSummary) -> RouteSummaryOu
     shape = summary.shape
     difficulty = summary.difficulty
     return RouteSummaryOut(
+        route_idx=summary.route_idx,
+        route_name=summary.route_name,
+        mountain_name=summary.mountain_name,
+        dataset_id=summary.dataset_id,
         route_type=summary.route_type,
         length_m=summary.length_m,
         duration_minutes=summary.duration_minutes,

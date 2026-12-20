@@ -298,6 +298,7 @@ async def _course_bundle(
             round(source_distance_m, 1) if source_distance_m is not None else None
         ),
         "source_level": level,
+        "dataset_id": "15101974",
         "route_idx": _text(record.course.get("routeIdx")),
         "route_name": route_name,
         "sigun": _text(record.course.get("sigun")),

@@ -77,7 +77,9 @@ class _Hub:
         page_rows = tuple(rows[start : start + num_of_rows])
         raw: dict[str, Any] = {} if type(self).omit_total else {"totalCount": str(declared)}
         return SimpleNamespace(
-            items=tuple(SimpleNamespace(raw=row) for row in page_rows),
+            items=tuple(
+                SimpleNamespace(raw=row, route_idx=row.get("routeIdx")) for row in page_rows
+            ),
             total_count=len(page_rows) if type(self).omit_total else declared,
             raw=raw,
         )

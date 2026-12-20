@@ -49,6 +49,7 @@ from kortravelmap.infra.outbound_http import (
     KNPS_CALL_TARGET,
     KRFOREST_CALL_TARGET,
     KRHERITAGE_CALL_TARGET,
+    KRMOUNT_CALL_TARGET,
     MCST_CALL_TARGET,
     TRANSPORT_CALL_TARGET,
     VISITKOREA_CALL_TARGET,
@@ -196,6 +197,13 @@ __all__ = [
     "fetch_visitkorea_tourist_attractions",
     "fetch_tourapi_photo_gallery_rows",
     "TourApiPhotoGalleryIncomplete",
+    "fetch_krforest_welfare",
+    "fetch_knps_geosites",
+    "fetch_datagokr_river_museums",
+    "fetch_datagokr_visiting_breweries",
+    "fetch_transport_shelters",
+    "fetch_krmount_points",
+    "fetch_krmount_courses",
     "fetch_tourapi_durunubi_courses",
     "DurunubiSnapshotIncomplete",
     "VisitKoreaAttractionSnapshotIncomplete",
@@ -3609,7 +3617,7 @@ async def _durunubi_list(
         page = await hub.service("durunubi").typed.call(
             operation, {}, page_no=page_no, num_of_rows=_DURUNUBI_PAGE_SIZE
         )
-        items = [dict(row.raw) for row in page.items]
+        items = [dict(row.raw, routeIdx=row.route_idx) for row in page.items]
         total = tourapi_declared_total_count(
             page, label=f"두루누비 {operation}", error=DurunubiSnapshotIncomplete
         )
@@ -3741,10 +3749,43 @@ async def fetch_tourapi_durunubi_courses(
         yield record
 
 
+async def _send_counted(
+    transport: httpx.AsyncBaseTransport, request: httpx.Request
+) -> httpx.Response:
+    note_upstream_request()
+    return await transport.handle_async_request(request)
+
+
+class _TravelTransport(httpx.AsyncBaseTransport):
+    """SDK 내부의 페이지·파일·재시도도 실제 요청마다 센다."""
+
+    def __init__(
+        self,
+        inner: httpx.AsyncBaseTransport,
+        send: Callable[[httpx.Request], Awaitable[httpx.Response]],
+    ) -> None:
+        self.inner = inner
+        self.send = send
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return await self.send(request)
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
+def _travel_transport(target: str) -> _TravelTransport:
+    inner = outbound_provider_transport(target) or httpx.AsyncHTTPTransport()
+    return _TravelTransport(inner, partial(_send_counted, inner))
+
+
 async def fetch_datagokr_river_museums(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
     from datagokr import DataGoKrClient
 
-    async with DataGoKrClient(timeout=60, max_rps=1) as client:
+    async with (
+        _travel_transport(DATAGOKR_CALL_TARGET) as logged,
+        DataGoKrClient(http_transport=logged, timeout=60, max_rps=1) as client,
+    ):
         async for row in client.file_data.iter_file_all("datagokr_river_museums"):
             yield row
 
@@ -3752,7 +3793,10 @@ async def fetch_datagokr_river_museums(settings: KorTravelMapSettings) -> AsyncI
 async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
     from datagokr import DataGoKrClient
 
-    async with DataGoKrClient(timeout=60, max_rps=1) as client:
+    async with (
+        _travel_transport(DATAGOKR_CALL_TARGET) as logged,
+        DataGoKrClient(http_transport=logged, timeout=60, max_rps=1) as client,
+    ):
         async for row in client.file_data.iter_file_all("datagokr_visiting_breweries"):
             yield row
 
@@ -3760,7 +3804,10 @@ async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> A
 async def fetch_krforest_welfare(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
     from krforest import ForestClient
 
-    async with ForestClient(files_only=True) as client:
+    async with (
+        _travel_transport(KRFOREST_CALL_TARGET) as logged,
+        ForestClient(http_transport=logged, files_only=True) as client,
+    ):
         for institution in await client.travel.forest_welfare_institutions():
             yield institution
 
@@ -3768,7 +3815,12 @@ async def fetch_krforest_welfare(settings: KorTravelMapSettings) -> AsyncIterato
 async def fetch_knps_geosites(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
     from knps import KnpsClient
 
-    async with KnpsClient() as client:
+    async with (
+        _travel_transport(KNPS_CALL_TARGET) as logged,
+        KnpsClient(
+            http_transport=logged,
+        ) as client,
+    ):
         for place in await client.files.read_place_records("geosites"):
             yield place
 
@@ -3779,7 +3831,9 @@ async def fetch_krmount_points(settings: KorTravelMapSettings) -> AsyncIterator[
     secret = settings.data_go_kr_service_key
     if not secret:
         raise ProviderCredentialMissing("KOMOUNT service key required")
-    async with MountClient(service_key=secret.get_secret_value()) as client:
+    async with MountClient(
+        transport=_travel_transport(KRMOUNT_CALL_TARGET), service_key=secret.get_secret_value()
+    ) as client:
         for number in OPEN_APIS:
             async for record in client.iter_records(number):
                 yield number, record
@@ -3790,7 +3844,9 @@ async def fetch_krmount_courses(settings: KorTravelMapSettings) -> AsyncIterator
 
     from krmount import GPX_DATASETS, MountClient, iter_gpx
 
-    async with MountClient() as client:
+    async with MountClient(
+        transport=_travel_transport(KRMOUNT_CALL_TARGET),
+    ) as client:
         for number in GPX_DATASETS:
             tracks = iter_gpx(await client.download(number))
             while batch := await asyncio.to_thread(list, islice(tracks, 32)):
@@ -3817,7 +3873,7 @@ async def fetch_transport_shelters(settings: KorTravelMapSettings) -> AsyncItera
                 path,
                 {"limit": 500, "offset": offset},
                 budget=budget,
-                response_byte_limit=4 * 1024 * 1024,
+                response_byte_limit=2 * 1024 * 1024,
             )
             page = _transport_json(response, path)
             if (

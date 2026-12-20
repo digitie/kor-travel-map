@@ -122,6 +122,13 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_standard_city_parks",
         "fetch_standard_rural_experience_villages",
         # ADR-130 두루누비 — 목록 두 개(`_durunubi_list`)와 코스별 GPX를 호출마다 센다.
+        "fetch_krforest_welfare",
+        "fetch_knps_geosites",
+        "fetch_datagokr_river_museums",
+        "fetch_datagokr_visiting_breweries",
+        "fetch_transport_shelters",
+        "fetch_krmount_points",
+        "fetch_krmount_courses",
         "fetch_tourapi_durunubi_courses",
         "fetch_visitkorea_attraction_details",
         "fetch_visitkorea_detail_ops",
@@ -228,7 +235,8 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: GPX 내려받기를 호출마다 센다.
 #: 2026-12-02 44 그대로: 서울 책방(`fetch_seoul_open_data_bookstores`)이 `seoulgokr` client로
 #: 옮겼다 — 페이지마다 세던 것을 httpx request hook(`_per_request_hooks`)이 시도마다 센다.
-_EXPECTED_FULLY_COUNTED: int = 44
+#: 관광 7종은 SDK transport 또는 Transport export 요청 시도마다 센다.
+_EXPECTED_FULLY_COUNTED: int = 51
 
 
 def _module_trees() -> dict[str, ast.Module]:

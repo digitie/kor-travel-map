@@ -21,7 +21,7 @@ from kortravelmap.dto import (
     SourceRecord,
     SourceRole,
 )
-from kortravelmap.dto.route import ROUTE_TYPE_HIKING_COURSE
+from kortravelmap.dto.route import ROUTE_TYPE_FOREST_TRAIL, ROUTE_TYPE_HIKING_COURSE
 from kortravelmap.providers.krex import REST_AREA_CATEGORY
 from kortravelmap.providers.krforest import FOREST_ROUTE_CATEGORY
 from kortravelmap.providers.standard_data import (
@@ -262,7 +262,7 @@ def mountain_route(number: str, track: Any, *, fetched_at: datetime) -> FeatureB
     )
     detail = RouteDetail(
         feature_id=fid,
-        route_type=ROUTE_TYPE_HIKING_COURSE,
+        route_type=ROUTE_TYPE_HIKING_COURSE if len(lines) == 1 else ROUTE_TYPE_FOREST_TRAIL,
         geometry_source="krmount_gpx",
         geometry_status="provided",
         total_distance_meters=Decimal(str(round(geodesic_length_m(geom), 1))),

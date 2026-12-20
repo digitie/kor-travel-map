@@ -1933,6 +1933,13 @@ class AsyncKorTravelMapClient:
                 # 처음부터 다시 읽는다 — 받기(fetch·역지오코딩)는 되풀이하지 않는다.
                 for spooled in spool.batches():
                     result = result.merge(await load_bundles(session, spooled, geo=geo))
+                    if curation_dataset in {
+                        ("python-krmount-api", "krmount_courses"),
+                        ("python-datagokr-api", "datagokr_visiting_breweries"),
+                    }:
+                        from kortravelmap.infra.travel_collections import seed_travel_items
+
+                        await seed_travel_items(session, spooled)
                 if curation_dataset is not None:
                     provider, dataset_key = curation_dataset
                     result = result.merge(

@@ -77,6 +77,7 @@ async def test_durunubi_course_summary_exposes_source_direction(
 
     walk = summaries[ids["IT_WALK"]]
     assert walk.route_type == "walking_course"
+    assert (walk.route_idx, walk.route_name) == ("T_ROUTE_IT", "시험길")
     assert walk.difficulty == "hard"
     assert walk.duration_minutes == 55
     assert walk.duration_basis == "source"

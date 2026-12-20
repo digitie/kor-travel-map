@@ -3884,8 +3884,9 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
                             )
                     bundles.append(bundle)
             else:
-                bundles = await place_bundles(
-                    key,
+                bundles = await _transform_reusing_geo(
+                    context,
+                    partial(place_bundles, key),
                     rows,
                     fetched_at=fetched,
                     reverse_geocoder=reverse,
@@ -3908,5 +3909,5 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
         provider=provider,
         dataset_key=key,
         batches=batches(),
-        geo_applied=GeoApplied(reverse=True, geocode=not routes),
+        geo_applied=GeoApplied(reverse=True, geocode=False),
     )

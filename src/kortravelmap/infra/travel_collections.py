@@ -1,0 +1,70 @@
+"""공식 명단을 같은 적재 트랜잭션에서 collection membership으로 넣는다."""
+
+from collections.abc import Sequence
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from kortravelmap.dto import FeatureBundle
+
+# 산은 공식 100대 명산 디렉터리로만 식별한다. 대표 코스는 봉우리로 바꾸지 않는다.
+# 운영자가 연결하거나 제외한 item을 다시 쓰지 않는다.
+_INSERT = text("""
+WITH added AS (
+    INSERT INTO feature.curation_items
+        (collection_id, feature_id, external_item_id, external_component_id,
+         place_name, address_hint, status, curation_relation, source_record_key,
+         item_title, accepted_link_decision_id)
+    SELECT c.collection_id, link.feature_id, :external_id, 'primary',
+           :name, :address, 'included', 'primary_stop', rec.source_record_key,
+           :name, CASE WHEN link.feature_id IS NOT NULL THEN gen_random_uuid() END
+    FROM feature.curation_collections c
+    LEFT JOIN provider_sync.source_records rec ON rec.source_record_key=:source_key
+    LEFT JOIN provider_sync.source_links link ON link.source_entity_key=rec.source_entity_key
+        AND link.source_role='primary'
+    WHERE c.collection_key=:collection AND c.archived_at IS NULL
+    ON CONFLICT (collection_id,external_item_id,external_component_id) DO NOTHING
+    RETURNING collection_id,curation_item_id,feature_id,source_record_key,
+              accepted_link_decision_id,external_item_id
+), decisions AS (
+    INSERT INTO feature.curation_link_decisions (
+        decision_id,curation_item_id,feature_id,decision_kind,match_basis,
+        resolver_version,evidence,actor
+    )
+    SELECT accepted_link_decision_id,curation_item_id,feature_id,'accepted','source_rule',
+           'official-travel-v1',jsonb_build_object('source_record_key',source_record_key,
+           'external_item_id',external_item_id),'system:travel-content'
+    FROM added WHERE feature_id IS NOT NULL
+)
+UPDATE feature.curation_collections SET updated_at=now(),row_revision=row_revision+1
+WHERE collection_id IN (SELECT collection_id FROM added)
+""")
+
+
+async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle]) -> None:
+    """feature-curation-write 잠금 안에서만 호출한다."""
+    rows: dict[str, dict[str, Any]] = {}
+    for bundle in batch:
+        src = bundle.source_record
+        if src.dataset_key == "krmount_courses":
+            name = src.raw_data.get("mountain_name")
+            if not name or name in rows or src.raw_data.get("dataset_id") != "15098177":
+                continue
+            rows[name] = dict(
+                collection="forest-top-100",
+                external_id=f"15098177:{name}",
+                name=name,
+                address=None,
+                source_key=src.source_record_key,
+            )
+        elif src.dataset_key == "datagokr_visiting_breweries":
+            rows[src.source_entity_id] = dict(
+                collection="visiting-breweries",
+                external_id=f"15048756:{src.source_entity_id}",
+                name=bundle.feature.name,
+                address=bundle.feature.address.road,
+                source_key=src.source_record_key,
+            )
+    if rows:
+        await session.execute(_INSERT, list(rows.values()))

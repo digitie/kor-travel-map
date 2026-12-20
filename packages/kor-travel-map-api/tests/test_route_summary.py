@@ -108,3 +108,10 @@ def test_batch_trip_card_carries_route_only_for_found_items() -> None:
     missing = features_router.FeatureBatchMissingItem(state="missing", feature_id="x")
     assert features_router._with_trip_card_route(missing, _summary("x")) is missing
     assert features_router._with_trip_card_route(found, None) is found
+
+
+def test_public_route_group_fields() -> None:
+    route = features_router._route_out(
+        _summary("demo", route_idx="T1", route_name="남파랑길", dataset_id="15101974")
+    )
+    assert (route.route_idx, route.route_name, route.dataset_id) == ("T1", "남파랑길", "15101974")

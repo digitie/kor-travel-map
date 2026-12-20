@@ -1158,3 +1158,24 @@ async def test_rest_area_food_pages_must_share_one_collection(
     with pytest.raises(TransportExportNotCurrent, match="세대"):
         _ = [item async for item in fetch_transport_rest_area_food(_settings())]
 
+
+async def test_shelter_export_offsets_and_types(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/service/exports/mobility/shelters"
+        offset = request.url.params["offset"]
+        return httpx.Response(
+            200,
+            stream=httpx.ByteStream(
+                json.dumps(
+                    dict(
+                        collected_at="2026-12-20T00:00:00Z",
+                        has_more=offset == "0",
+                        items=[dict(provider_id=offset, facility_type="rest_area", name="쉼터")],
+                    )
+                ).encode()
+            ),
+        )
+
+    _install(monkeypatch, handler)
+    rows = [r async for r in provider_fetchers.fetch_transport_shelters(_settings())]
+    assert [r["provider_id"] for r in rows] == ["0", "1"]
