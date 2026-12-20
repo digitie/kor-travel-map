@@ -9609,7 +9609,7 @@ export interface components {
         };
         /**
          * DbBackupRecord
-         * @description 공용 엔진 v1 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.
+         * @description 공용 엔진 v2 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.
          *
          *     ``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를
          *     내므로 nullable 필드도 required로 둔다(TS 형식 일치).
@@ -9621,6 +9621,10 @@ export interface components {
             created_at: string | null;
             /** Database */
             database: string | null;
+            /** Dump Format */
+            dump_format: ("custom" | "directory") | null;
+            /** File Count */
+            file_count: number | null;
             /** Labels */
             labels: {
                 [key: string]: string;
@@ -9635,10 +9639,14 @@ export interface components {
             role: string;
             /** Schema Revision */
             schema_revision: string | null;
+            /** Schema Version */
+            schema_version: number | null;
             /** Server Version */
             server_version: string | null;
             /** Sha256 */
             sha256: string | null;
+            /** Sha256 Kind */
+            sha256_kind: ("file" | "content_digest") | null;
             /** Size Bytes */
             size_bytes: number | null;
             /** Source Instance */

@@ -2,7 +2,7 @@
 
 The router exposes audit-preserving standalone cold backup artifacts and
 opt-in backup commands, plus a read-only history of the shared-engine DB
-backups (``kortravelcommon.db_backup`` manifest v1) that Manager writes for the
+backups (``kortravelcommon.db_backup`` manifest v2) that Manager writes for the
 ``map_app``·``map_dagster`` roles.
 
 Map does not restore. On the shared instance the destructive restore swap
@@ -264,7 +264,7 @@ class BackupOperationResponse(BaseModel):
 
 
 class DbBackupRecord(BaseModel):
-    """공용 엔진 v1 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.
+    """공용 엔진 v2 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.
 
     ``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를
     내므로 nullable 필드도 required로 둔다(TS 형식 일치).
@@ -281,6 +281,10 @@ class DbBackupRecord(BaseModel):
     database: str | None
     size_bytes: int | None
     sha256: str | None
+    sha256_kind: Literal["file", "content_digest"] | None
+    schema_version: int | None
+    dump_format: Literal["custom", "directory"] | None
+    file_count: int | None
     schema_revision: str | None
     server_version: str | None
     source_instance: str | None

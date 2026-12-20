@@ -115,7 +115,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-18 Map #1685 — 공용 운영 reader·run 상세 경로 이동(full-admin만).
     # 2026-12-20 Map #1691 — 코스 출처, 지도 여행 필터와 관리자 API 점검, Pinvi 재검증 대기.
     "openapi-diff-v1.json": (
-        "3ced24c40f17722ae1bd5c4cdcf3dc23d96f1115a215257c6f54d038cd92c288"
+        "c8d73ecad3978b9d75b32faf55f25a5a7a7bb02514ff4dfe22f46f78e6da3f7d"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -159,7 +159,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-18 Map #1685 — 공용화 2단계 full-admin 지문(pending 유지).
     # 2026-12-20 Map #1691 — 코스 출처, 지도 여행 필터와 관리자 API 점검, Pinvi 재검증 대기.
     "consumer-rollout-v1.json": (
-        "218aaff8b15ebad6a53f95ce540cdd12cb3ad22594585f2e6e5f6ad6f01ae5c6"
+        "c98c7fbc834435d871ba64b017cd93ebf3f64fc05e42da66351ee19a5291abb0"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

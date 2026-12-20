@@ -14540,7 +14540,7 @@
       },
       "DbBackupRecord": {
         "additionalProperties": false,
-        "description": "공용 엔진 v1 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.\n\n``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를\n내므로 nullable 필드도 required로 둔다(TS 형식 일치).",
+        "description": "공용 엔진 v2 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.\n\n``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를\n내므로 nullable 필드도 required로 둔다(TS 형식 일치).",
         "properties": {
           "backup_id": {
             "title": "Backup Id",
@@ -14567,6 +14567,32 @@
               }
             ],
             "title": "Database"
+          },
+          "dump_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "custom",
+                  "directory"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dump Format"
+          },
+          "file_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Count"
           },
           "labels": {
             "additionalProperties": {
@@ -14621,6 +14647,17 @@
             ],
             "title": "Schema Revision"
           },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
           "server_version": {
             "anyOf": [
               {
@@ -14642,6 +14679,21 @@
               }
             ],
             "title": "Sha256"
+          },
+          "sha256_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "file",
+                  "content_digest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256 Kind"
           },
           "size_bytes": {
             "anyOf": [
@@ -14684,6 +14736,10 @@
           "database",
           "size_bytes",
           "sha256",
+          "sha256_kind",
+          "schema_version",
+          "dump_format",
+          "file_count",
           "schema_revision",
           "server_version",
           "source_instance",
