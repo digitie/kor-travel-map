@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { act, renderHook } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   type OwnedQueryState,
   reconcileCommittedQuery,
   recordOwnedWrite,
+  useOwnedSearchParams,
 } from "./use-owned-search-params";
 
 const start: OwnedQueryState = { committed: "", query: "", writes: [] };
@@ -60,4 +63,29 @@ describe("reconcileCommittedQuery", () => {
     const state = writeAll("a=1");
     expect(reconcileCommittedQuery(state, "")).toBe(state);
   });
+});
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/ops/pipeline",
+  // 상세를 여는 transition이 아직 반영되지 않은 상태를 유지한다.
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+it("라우터 반영 전에 뒤로 가도 상세를 닫고 다음 입력은 복원된 URL을 기준으로 한다", () => {
+  window.history.replaceState(null, "", "/ops/pipeline");
+  const { result, unmount } = renderHook(() => useOwnedSearchParams(() => undefined));
+  try {
+    act(() => result.current.updateUrl({ execution: "update_request:1" }));
+    expect(result.current.searchParams.get("execution")).toBe("update_request:1");
+    act(() => {
+      window.history.replaceState(null, "", "/ops/pipeline");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(result.current.searchParams.has("execution")).toBe(false);
+    act(() => result.current.updateUrl({ tab: "events" }));
+    expect(window.location.search).toBe("?tab=events");
+  } finally {
+    unmount();
+    window.history.replaceState(null, "", "/");
+  }
 });

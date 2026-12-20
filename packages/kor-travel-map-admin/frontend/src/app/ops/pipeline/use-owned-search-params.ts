@@ -15,13 +15,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  * 간헐 실패 — n150 stress 실측에서 scope가 한 번도 요청에 실리지 않았다).
  *
  * 여기서는 화면이 쓴 query를 **같은 렌더에서** 상태로 들고, router commit은 우리 쓰기의 반영
- * (중간 상태 포함)이면 무시하고, 우리가 쓴 적 없는 commit만 외부 이동(Back/Forward·Link·다른
- * 코드의 history 변경)으로 받아들인다.
+ * (중간 상태 포함)이면 무시하고, Back/Forward는 popstate에서 즉시 복원하고 외부 이동(Link·다른
+ * 코드의 history 변경)은 router commit으로 받아들인다.
  */
 export interface OwnedQueryState {
   /** 마지막으로 본 router commit의 query. */
   committed: string;
-  /** 화면이 읽는 query — 우리 쓰기는 즉시, 외부 이동은 commit 때 반영된다. */
+  /** 화면이 읽는 query — 우리 쓰기와 뒤로·앞으로 가기는 즉시 반영된다. */
   query: string;
   /** 아직 다 반영되지 않은 우리 쓰기(쓴 순서). 마지막 쓰기가 commit되면 비운다. */
   writes: string[];
@@ -82,9 +82,13 @@ export function useOwnedSearchParams(normalize: NormalizeQuery): {
   }, [state.query]);
 
   useEffect(() => {
-    // Back/Forward는 우리 쓰기와 무관하다 — 다음 commit을 외부 이동으로 받는다.
-    const onPopState = () =>
-      setStored((current) => ({ ...current, writes: [] }));
+    // push 직후 뒤로 가면 router의 committed 값은 바뀌지 않을 수 있다.
+    // popstate 시점의 실제 URL을 즉시 복원하고 대기 중인 쓰기를 버린다.
+    const onPopState = () => {
+      const query = new URLSearchParams(window.location.search).toString();
+      queryRef.current = query;
+      setStored((current) => ({ ...current, query, writes: [] }));
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
