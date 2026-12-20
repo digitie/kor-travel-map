@@ -130,4 +130,4 @@
 ---
 
 ## 연계 참고 (`kor-travel-transport` 협업)
-- `kor-travel-transport`에서 추가 예정인 **전국 졸음쉼터**(`ex.co.kr`)가 휴게소 export(`facility_type: 'rest_area' | 'drowsy_shelter'`)로 넘어오면, `map`과 `pinvi`의 휴게소 보기에서 휴게소와 졸음쉼터를 모두 표시하되 서로 다른 마커로 구분해야 한다.
+- `kor-travel-transport`에서 추가 예정인 **전국 졸음쉼터**(`ex.co.kr`)가 휴게소 export(`facility_type: 'service_area'`(휴게소) | `'rest_area'`(졸음쉼터))로 넘어오면, `map`과 `pinvi`의 휴게소 보기에서 휴게소(`service_area`)와 졸음쉼터(`rest_area`)를 모두 표시하되 서로 다른 마커로 구분해야 한다.
