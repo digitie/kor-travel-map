@@ -65,8 +65,11 @@ from .mois_chunked_load import MoisLoadPlan, resolve_mois_load_plan
 from .mois_source_sync import ensure_mois_source_db_fresh
 from .provider_fetchers import (
     fetch_datagokr_file_data_records,
+    fetch_datagokr_river_museums,
+    fetch_datagokr_visiting_breweries,
     fetch_khoa_beaches,
     fetch_knps_geometry_records,
+    fetch_knps_geosites,
     fetch_knps_point_records,
     fetch_kor_travel_concierge_youtube_features,
     fetch_krforest_arboretums,
@@ -74,8 +77,11 @@ from .provider_fetchers import (
     fetch_krforest_landslide_forecast_issues,
     fetch_krforest_mountain_trails,
     fetch_krforest_recreation_forests,
+    fetch_krforest_welfare,
     fetch_krheritage_events,
     fetch_krheritage_items,
+    fetch_krmount_courses,
+    fetch_krmount_points,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
     fetch_standard_city_parks,
@@ -92,6 +98,7 @@ from .provider_fetchers import (
     fetch_transport_fuel_stations,
     fetch_transport_rail_stations,
     fetch_transport_rest_areas_linked,
+    fetch_transport_shelters,
     fetch_visitkorea_festivals,
     fetch_visitkorea_tourist_attractions,
 )
@@ -262,6 +269,51 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         note="수목원은 SHP file 다운로드/파싱(provider geo extra 필요할 수 있음).",
     ),
     ProviderRecordResourceSpec(
+        resource_key="krforest_welfare",
+        provider_package="python-krforest-api",
+        dataset_key="krforest_welfare",
+        note="산림복지진흥원 소속기관",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="knps_geosites",
+        provider_package="python-knps-api",
+        dataset_key="knps_geosites",
+        note="국가지질공원 지질명소",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="datagokr_river_museums",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_river_museums",
+        note="강문화관",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="datagokr_visiting_breweries",
+        provider_package="python-datagokr-api",
+        dataset_key="datagokr_visiting_breweries",
+        note="찾아가는 양조장",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="transport_shelters",
+        provider_package="kor-travel-transport",
+        dataset_key="transport_shelters",
+        setting_names=("kor_travel_transport_base_url", "kor_travel_transport_service_token"),
+        note="졸음쉼터",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="krmount_points",
+        provider_package="python-krmount-api",
+        dataset_key="krmount_points",
+        setting_names=("data_go_kr_service_key",),
+        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
+        note="숲길 POI",
+    ),
+    ProviderRecordResourceSpec(
+        resource_key="krmount_courses",
+        provider_package="python-krmount-api",
+        dataset_key="krmount_courses",
+        note="숲길 GPX 코스",
+    ),
+    ProviderRecordResourceSpec(
         resource_key="krforest_mountain_trails",
         provider_package="python-krforest-api",
         dataset_key="krforest_mountain_trails",
@@ -326,8 +378,7 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         provider_package="python-datagokr-api",
         dataset_key="datagokr_rural_experience_villages",
         note=(
-            "전국농어촌체험휴양마을표준데이터(15013113) 포털 공개 파일 — 서비스키 "
-            "불필요(ADR-132)."
+            "전국농어촌체험휴양마을표준데이터(15013113) 포털 공개 파일 — 서비스키 불필요(ADR-132)."
         ),
     ),
     ProviderRecordResourceSpec(
@@ -896,6 +947,50 @@ PROVIDER_RECORD_RESOURCE_DEFINITIONS["krforest_arboretums"] = (
     )
 )
 
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["krforest_welfare"] = build_provider_record_live_resource(
+    next(
+        spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "krforest_welfare"
+    ),
+    fetch_krforest_welfare,
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["knps_geosites"] = build_provider_record_live_resource(
+    next(spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "knps_geosites"),
+    fetch_knps_geosites,
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["datagokr_river_museums"] = (
+    build_provider_record_live_resource(
+        next(
+            spec
+            for spec in PROVIDER_RECORD_RESOURCE_SPECS
+            if spec.resource_key == "datagokr_river_museums"
+        ),
+        fetch_datagokr_river_museums,
+    )
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["datagokr_visiting_breweries"] = (
+    build_provider_record_live_resource(
+        next(
+            spec
+            for spec in PROVIDER_RECORD_RESOURCE_SPECS
+            if spec.resource_key == "datagokr_visiting_breweries"
+        ),
+        fetch_datagokr_visiting_breweries,
+    )
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["transport_shelters"] = build_provider_record_live_resource(
+    next(
+        spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "transport_shelters"
+    ),
+    fetch_transport_shelters,
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["krmount_points"] = build_provider_record_live_resource(
+    next(spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "krmount_points"),
+    fetch_krmount_points,
+)
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["krmount_courses"] = build_provider_record_live_resource(
+    next(spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "krmount_courses"),
+    fetch_krmount_courses,
+)
 _KRFOREST_MOUNTAIN_TRAILS_SPEC: ProviderRecordResourceSpec = next(
     spec
     for spec in PROVIDER_RECORD_RESOURCE_SPECS

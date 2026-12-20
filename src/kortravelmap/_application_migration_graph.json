@@ -465,6 +465,12 @@
         "479_place_ai_research"
       ],
       "revision": "480_ops_action_resolution"
+    },
+    {
+      "down_revision": [
+        "480_ops_action_resolution"
+      ],
+      "revision": "481_travel_content"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

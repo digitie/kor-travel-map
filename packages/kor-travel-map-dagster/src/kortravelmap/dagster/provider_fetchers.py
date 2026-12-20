@@ -49,6 +49,7 @@ from kortravelmap.infra.outbound_http import (
     KNPS_CALL_TARGET,
     KRFOREST_CALL_TARGET,
     KRHERITAGE_CALL_TARGET,
+    KRMOUNT_CALL_TARGET,
     MCST_CALL_TARGET,
     TRANSPORT_CALL_TARGET,
     VISITKOREA_CALL_TARGET,
@@ -196,6 +197,13 @@ __all__ = [
     "fetch_visitkorea_tourist_attractions",
     "fetch_tourapi_photo_gallery_rows",
     "TourApiPhotoGalleryIncomplete",
+    "fetch_krforest_welfare",
+    "fetch_knps_geosites",
+    "fetch_datagokr_river_museums",
+    "fetch_datagokr_visiting_breweries",
+    "fetch_transport_shelters",
+    "fetch_krmount_points",
+    "fetch_krmount_courses",
     "fetch_tourapi_durunubi_courses",
     "DurunubiSnapshotIncomplete",
     "VisitKoreaAttractionSnapshotIncomplete",
@@ -2233,6 +2241,11 @@ async def fetch_standard_rural_experience_villages(
             client.rural_experience_village,
             label="datagokr rural_experience_village file",
         )
+        from kortravelmap.providers.travel_content import village_sources
+
+        rural = [x.raw async for x in client.file_data.iter_file_all("datagokr_rural_villages")]
+        best = [x.raw async for x in client.file_data.iter_file_all("datagokr_eutteum_villages")]
+        records = village_sources(records, rural, best)
     finally:
         try:
             await client.aclose()
@@ -3601,10 +3614,10 @@ async def _durunubi_list(
         if before_call is not None:
             before_call()
         note_upstream_request()
-        page = await hub.call(
-            "durunubi", operation, {}, page_no=page_no, num_of_rows=_DURUNUBI_PAGE_SIZE
+        page = await hub.service("durunubi").typed.call(
+            operation, {}, page_no=page_no, num_of_rows=_DURUNUBI_PAGE_SIZE
         )
-        items = [dict(row) for row in page.items]
+        items = [dict(row.raw, routeIdx=row.route_idx) for row in page.items]
         total = tourapi_declared_total_count(
             page, label=f"두루누비 {operation}", error=DurunubiSnapshotIncomplete
         )
@@ -3734,3 +3747,161 @@ async def fetch_tourapi_durunubi_courses(
         )
     for record in results:
         yield record
+
+
+async def _send_counted(
+    transport: httpx.AsyncBaseTransport, request: httpx.Request
+) -> httpx.Response:
+    note_upstream_request()
+    return await transport.handle_async_request(request)
+
+
+class _TravelTransport(httpx.AsyncBaseTransport):
+    """SDK 내부의 페이지·파일·재시도도 실제 요청마다 센다."""
+
+    def __init__(
+        self,
+        inner: httpx.AsyncBaseTransport,
+        send: Callable[[httpx.Request], Awaitable[httpx.Response]],
+    ) -> None:
+        self.inner = inner
+        self.send = send
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return await self.send(request)
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
+def _travel_transport(target: str) -> _TravelTransport:
+    inner = outbound_provider_transport(target) or httpx.AsyncHTTPTransport()
+    return _TravelTransport(inner, partial(_send_counted, inner))
+
+
+async def fetch_datagokr_river_museums(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from datagokr import DataGoKrClient
+
+    async with (
+        _travel_transport(DATAGOKR_CALL_TARGET) as logged,
+        DataGoKrClient(http_transport=logged, timeout=60, max_rps=1) as client,
+    ):
+        async for row in client.file_data.iter_file_all("datagokr_river_museums"):
+            yield row
+
+
+async def fetch_datagokr_visiting_breweries(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from datagokr import DataGoKrClient
+
+    async with (
+        _travel_transport(DATAGOKR_CALL_TARGET) as logged,
+        DataGoKrClient(http_transport=logged, timeout=60, max_rps=1) as client,
+    ):
+        async for row in client.file_data.iter_file_all("datagokr_visiting_breweries"):
+            yield row
+
+
+async def fetch_krforest_welfare(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from krforest import ForestClient
+
+    async with (
+        _travel_transport(KRFOREST_CALL_TARGET) as logged,
+        ForestClient(http_transport=logged, files_only=True) as client,
+    ):
+        for institution in await client.travel.forest_welfare_institutions():
+            yield institution
+
+
+async def fetch_knps_geosites(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from knps import KnpsClient
+
+    async with (
+        _travel_transport(KNPS_CALL_TARGET) as logged,
+        KnpsClient(
+            http_transport=logged,
+        ) as client,
+    ):
+        for place in await client.files.read_place_records("geosites"):
+            yield place
+
+
+async def fetch_krmount_points(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from krmount import OPEN_APIS, MountClient
+
+    secret = settings.data_go_kr_service_key
+    if not secret:
+        raise ProviderCredentialMissing("KOMOUNT service key required")
+    async with MountClient(
+        transport=_travel_transport(KRMOUNT_CALL_TARGET), service_key=secret.get_secret_value()
+    ) as client:
+        for number in OPEN_APIS:
+            async for record in client.iter_records(number):
+                yield number, record
+
+
+async def fetch_krmount_courses(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    from itertools import islice
+
+    from krmount import GPX_DATASETS, MountClient, iter_gpx
+
+    async with MountClient(
+        transport=_travel_transport(KRMOUNT_CALL_TARGET),
+    ) as client:
+        for number in GPX_DATASETS:
+            tracks = iter_gpx(await client.download(number))
+            count = 0
+            while batch := await asyncio.to_thread(list, islice(tracks, 32)):
+                count += len(batch)
+                for track in batch:
+                    yield number, track
+            if not count:
+                raise ValueError(f"KOMOUNT {number}: empty GPX archive")
+
+
+async def fetch_transport_shelters(settings: KorTravelMapSettings) -> AsyncIterator[Any]:
+    """Transport mobility exports use offset and a snapshot timestamp, not cursors."""
+    base_url, headers = _transport_connection(settings)
+    path = "/v1/service/exports/mobility/shelters"
+    budget = _transport_run_budget()
+    offset = 0
+    stamp = None
+    async with outbound_async_client(
+        target=TRANSPORT_CALL_TARGET,
+        base_url=base_url,
+        timeout=transport_http_timeout(settings),
+        headers=headers,
+    ) as client:
+        for _ in range(_TRANSPORT_MAX_PAGES):
+            response = await _transport_get(
+                client,
+                path,
+                {"limit": 500, "offset": offset},
+                budget=budget,
+                response_byte_limit=2 * 1024 * 1024,
+            )
+            page = _transport_json(response, path)
+            if (
+                not isinstance(page, dict)
+                or not isinstance(page.get("has_more"), bool)
+                or not isinstance(page.get("items"), list)
+                or not 0 < len(page["items"]) <= 500
+            ):
+                raise TransportExportContractError("invalid shelters page")
+            collected = page.get("collected_at")
+            if not isinstance(collected, str) or not collected or (stamp and stamp != collected):
+                raise TransportExportContractError("inconsistent shelters snapshot")
+            try:
+                timestamp = datetime.fromisoformat(collected)
+            except ValueError as exc:
+                raise TransportExportContractError("invalid shelter timestamp") from exc
+            if timestamp.utcoffset() != timedelta(0):
+                raise TransportExportContractError("shelter timestamp must be UTC")
+            stamp = collected
+            for row in page["items"]:
+                if not isinstance(row, dict) or row.get("facility_type") != "rest_area":
+                    raise TransportExportContractError("invalid shelter")
+                yield row
+                offset += 1
+            if not page["has_more"]:
+                return
+        raise TransportExportContractError("shelters page limit exceeded")

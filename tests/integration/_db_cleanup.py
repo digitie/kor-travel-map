@@ -54,7 +54,8 @@ TRUNCATE
     feature.curation_import_rows,
     feature.curation_import_batches,
     feature.curation_items,
-    feature.curation_collections
+    ops.curation_cutover_identity_mappings,
+    ops.curation_import_collection_effects
 RESTART IDENTITY CASCADE
 """
 
@@ -63,7 +64,7 @@ async def truncate_committed_test_rows(
     session: AsyncSession,
     statement: str,
 ) -> None:
-    """테스트 savepoint 안에서 curation 전체와 committed fixture를 원자적으로 비운다.
+    """테스트 savepoint 안에서 curation 테스트 행과 committed fixture를 원자적으로 비운다.
 
     운영 append-only trigger는 그대로 유지한다. cleanup 도중 실패하면 savepoint
     rollback이 ``DISABLE TRIGGER``까지 되돌리므로 trigger가 비활성화된 채 남지 않는다.
@@ -100,6 +101,14 @@ async def truncate_committed_test_rows(
         # 즉시 origin으로 복원한다.
         await session.execute(text("SET LOCAL session_replication_role = replica"))
         await session.execute(text(_CURATION_RESET_SQL))
+        # 481이 발행한 두 컬렉션은 세션 공용이다. 컬렉션을 참조하는 이력은
+        # 위에서 함께 비우고, 테스트가 만든 컬렉션만 삭제한다.
+        await session.execute(
+            text(
+                "DELETE FROM feature.curation_collections "
+                "WHERE collection_key NOT IN ('forest-top-100', 'visiting-breweries')"
+            )
+        )
         await session.execute(text(statement))
         # 호출부의 TRUNCATE가 지나간 **뒤**에 쓸어야 한다 — 그 전에는 아직 부모가
         # 살아 있어서 고아가 아니다.

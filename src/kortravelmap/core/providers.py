@@ -33,6 +33,7 @@ CANONICAL_PROVIDER_NAMES: Final[tuple[str, ...]] = (
     "python-kma-api",
     "python-krheritage-api",
     "python-krforest-api",
+    "python-krmount-api",
     "python-knps-api",
     "python-krex-api",
     "python-khoa-api",

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from kortravelmap.infra.public_api_keys import PublicApiKeyCreateResult, PublicApiKeyRow
 from pydantic import SecretStr
@@ -325,3 +325,43 @@ def test_stale_role_override_fails_route_policy_gate(monkeypatch: pytest.MonkeyP
     )
     with pytest.raises(RoutePolicyError, match="ADMIN_ROLE_OVERRIDES"):
         assert_route_policy_wiring(app)
+
+
+@pytest.mark.unit
+def test_database_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(monkeypatch)
+    path = "/v1/admin/api-checks/"
+    calls = []
+
+    async def scalar(_session: object, statement: object) -> int:
+        calls.append(str(statement))
+        if len(calls) > 1:
+            raise RuntimeError("private connection details")
+        return 1
+
+    monkeypatch.setattr(_FakeSession, "scalar", scalar, raising=False)
+    assert client.post(path + "database", headers=_bff("operator")).status_code == 403
+    assert client.post(path + "Database", headers=_bff("admin")).status_code == 404
+    assert not calls
+    result = client.post(path + "database", headers=_bff("admin")).json()
+    assert calls == ["SELECT 1"]
+    failed = client.post(path + "database", headers=_bff("admin")).json()
+    assert failed == {"id": "database", "status": "failed", "elapsed_ms": failed["elapsed_ms"]}
+    assert result == {"id": "database", "status": "ok", "elapsed_ms": result["elapsed_ms"]}
+    assert result["elapsed_ms"] >= 0
+
+
+@pytest.mark.unit
+def test_database_check_response_schema() -> None:
+    from kortravelmap.api.routers import admin_auth
+
+    app = FastAPI()
+    app.include_router(admin_auth.router)
+    spec = app.openapi()
+    response = spec["paths"]["/admin/api-checks/{check_id}"]["post"]["responses"]["200"]
+    assert response["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/CheckResult"
+    }
+    schema = spec["components"]["schemas"]["CheckResult"]
+    assert schema["required"] == ["id", "status", "elapsed_ms"]
+    assert schema["properties"]["status"]["enum"] == ["ok", "failed", "timeout", "unconfigured"]

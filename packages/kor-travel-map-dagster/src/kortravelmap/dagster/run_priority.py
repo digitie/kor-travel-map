@@ -94,6 +94,13 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_geometry_knps_records_job": BATCH_PRIORITY,  # 매월(dataset별)
     "feature_place_krforest_recreation_forests_job": BATCH_PRIORITY,  # 매월
     "feature_place_krforest_arboretums_job": BATCH_PRIORITY,  # 매월
+    "feature_place_krforest_welfare_job": BATCH_PRIORITY,
+    "feature_place_knps_geosites_job": BATCH_PRIORITY,
+    "feature_place_datagokr_river_museums_job": BATCH_PRIORITY,
+    "feature_place_datagokr_visiting_breweries_job": BATCH_PRIORITY,
+    "feature_place_transport_shelters_job": BATCH_PRIORITY,
+    "feature_place_krmount_points_job": BATCH_PRIORITY,
+    "feature_route_krmount_courses_job": BATCH_PRIORITY,
     "feature_route_krforest_mountain_trails_job": BATCH_PRIORITY,  # 매월
     "feature_route_krforest_dulle_trails_job": BATCH_PRIORITY,  # 매월
     "feature_route_tourapi_durunubi_courses_job": BATCH_PRIORITY,  # 매월(ADR-130)

@@ -246,7 +246,8 @@ def test_handler_registry_is_key_to_handler_only() -> None:
     # 2026-11-29 29 → 31: 도시공원·농어촌체험휴양마을 표준데이터(ADR-132, migration 464).
     # 2026-11-29 31 → 32: TourAPI 고캠핑(ADR-130, migration 466).
     # 2026-11-29 32 → 33: TourAPI 두루누비 코스(ADR-130, migration 467).
-    assert len(FEATURE_OPERATION_HANDLERS) == 33
+    # 여행 콘텐츠 장소 6종과 산행 코스 1종 추가.
+    assert len(FEATURE_OPERATION_HANDLERS) == 40
     assert feature_operation_handler_keys() == frozenset(FEATURE_OPERATION_HANDLERS)
     binding = resolve_feature_operation_handler("feature_place_knps_points_job")
     assert binding.job_name == "feature_place_knps_points_job"

@@ -3032,6 +3032,28 @@
             "title": "Category",
             "type": "string"
           },
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
+          "facility_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility Type"
+          },
           "feature_id": {
             "title": "Feature Id",
             "type": "string"
@@ -3047,6 +3069,28 @@
               }
             ],
             "title": "Geometry"
+          },
+          "geometry_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry Source"
+          },
+          "is_eutteum": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Eutteum"
           },
           "kind": {
             "title": "Kind",
@@ -3104,6 +3148,17 @@
             ],
             "title": "Marker Icon"
           },
+          "mountain_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mountain Name"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3138,6 +3193,28 @@
             ],
             "title": "Quality State",
             "type": "string"
+          },
+          "route_idx": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Idx"
+          },
+          "route_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Name"
           }
         },
         "required": [
@@ -9639,6 +9716,35 @@
         "title": "CenterRadiusScope",
         "type": "object"
       },
+      "CheckResult": {
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "failed",
+              "timeout",
+              "unconfigured"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "elapsed_ms"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
       "ClusterMeta": {
         "additionalProperties": false,
         "description": "Map clustering metadata.",
@@ -14434,7 +14540,7 @@
       },
       "DbBackupRecord": {
         "additionalProperties": false,
-        "description": "공용 엔진 v1 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.\n\n``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를\n내므로 nullable 필드도 required로 둔다(TS 형식 일치).",
+        "description": "공용 엔진 v2 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.\n\n``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를\n내므로 nullable 필드도 required로 둔다(TS 형식 일치).",
         "properties": {
           "backup_id": {
             "title": "Backup Id",
@@ -14461,6 +14567,32 @@
               }
             ],
             "title": "Database"
+          },
+          "dump_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "custom",
+                  "directory"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dump Format"
+          },
+          "file_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Count"
           },
           "labels": {
             "additionalProperties": {
@@ -14515,6 +14647,17 @@
             ],
             "title": "Schema Revision"
           },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
           "server_version": {
             "anyOf": [
               {
@@ -14536,6 +14679,21 @@
               }
             ],
             "title": "Sha256"
+          },
+          "sha256_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "file",
+                  "content_digest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256 Kind"
           },
           "size_bytes": {
             "anyOf": [
@@ -14578,6 +14736,10 @@
           "database",
           "size_bytes",
           "sha256",
+          "sha256_kind",
+          "schema_version",
+          "dump_format",
+          "file_count",
           "schema_revision",
           "server_version",
           "source_instance",
@@ -38157,6 +38319,17 @@
         "additionalProperties": false,
         "description": "``kind=route`` 공개 요약(ADR-128). route가 아니면 응답에 ``route=null``.",
         "properties": {
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
           "difficulty": {
             "anyOf": [
               {
@@ -38213,6 +38386,17 @@
             ],
             "description": "도착점(본선의 끝). `loop`이면 출발점과 같다. 방향 미정 route는 null."
           },
+          "geometry_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry Source"
+          },
           "length_m": {
             "anyOf": [
               {
@@ -38224,6 +38408,39 @@
             ],
             "description": "route 길이(m). 등산 코스는 그린 선 전체의 WGS84 측지 길이(`shape=network`이면 갈래 포함).",
             "title": "Length M"
+          },
+          "mountain_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mountain Name"
+          },
+          "route_idx": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Idx"
+          },
+          "route_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Name"
           },
           "route_type": {
             "description": "`hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등.",
@@ -41570,6 +41787,64 @@
         "summary": "Refresh Place Research",
         "tags": [
           "admin-ai-research"
+        ]
+      }
+    },
+    "/v1/admin/api-checks/{check_id}": {
+      "post": {
+        "description": "서버에서 허용한 읽기 전용 점검만 실행한다.",
+        "operationId": "run_admin_check_v1_admin_api_checks__check_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          }
+        ],
+        "summary": "Run Admin Check",
+        "tags": [
+          "admin-auth"
         ]
       }
     },
@@ -47556,6 +47831,63 @@
               ],
               "description": "primary provider 반복 필터.",
               "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "geometry_source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Geometry Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dataset Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "travel_place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "service_area",
+                    "rest_area",
+                    "eutteum"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Travel Place"
             }
           },
           {

@@ -5,18 +5,23 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "1d2f3ee6ea40645950383fac35760a044208b21581895df96ae044c469288dfe"
+      "sha256": "7e766123af3db68c5aa88beaf56411dd84f8418f983dcfd1b1ae254db0fbc79e"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "2896b19c5a9866281fb886ec18df7fb5bd96c476b179d4a999d7178f876d4da7"
+      "sha256": "590d5b21306edc643de5c04dac347881f8ab19596ce27546fc59250df3c1f163"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "2019edc5704cdf6065fde02152a60bdbb93c6b2716e0f43255f715979a0edd0e"
+      "sha256": "829a06b4e263bc9111907e130a4dd5fcab369f4bff4a56f814f470d0b677a73b"
     }
   },
   "revisions": [
+    {
+      "date": "2026-12-20",
+      "task": "Map #1691",
+      "change": "세 표면의 RouteSummaryOut에 경로 출처·자료 번호·상위 길·산 이름을 선택 필드로 추가했다. 관리자 지도 조회에 여행 필터와 경량 분류를 추가했다. 기존 operation과 전환 항목 수는 유지한다. Pinvi 재검증 전까지 두 영수증은 pending으로 둔다."
+    },
     {
       "date": "2026-11-05",
       "task": "Pinvi #668 / Map #1451 / ADR-119",

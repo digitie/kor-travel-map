@@ -563,6 +563,7 @@ async def museums_to_bundles(
 
 async def _standard_place_to_bundle(
     *,
+    provider_name: str = _PROVIDER_NAME,
     name: str,
     natural_key: str,
     dataset_key: str,
@@ -626,7 +627,7 @@ async def _standard_place_to_bundle(
 
     payload_hash = make_payload_hash(raw_data)
     source_record_key = make_source_record_key(
-        provider=_PROVIDER_NAME,
+        provider=provider_name,
         dataset_key=dataset_key,
         source_entity_type=entity_type,
         source_entity_id=natural_key,
@@ -636,7 +637,7 @@ async def _standard_place_to_bundle(
         bjd_code=bjd_code,
         kind=FeatureKind.PLACE.value,
         category=category,
-        source_type=f"{_PROVIDER_NAME}:{dataset_key}",
+        source_type=f"{provider_name}:{dataset_key}",
         source_natural_key=natural_key,
     )
     phone = normalize_phone_number(phone_raw)
@@ -661,7 +662,7 @@ async def _standard_place_to_bundle(
         ),
     )
     source_record = SourceRecord(
-        provider=normalize_provider_name(_PROVIDER_NAME),
+        provider=normalize_provider_name(provider_name),
         dataset_key=dataset_key,
         source_entity_type=entity_type,
         source_entity_id=natural_key,
@@ -2056,9 +2057,11 @@ async def _rural_village_to_bundle(
         legal_text=legal_text,
         address_geocoder=address_geocoder,
     )
+    supplemental = (item.raw or {}).get("village_sources", {})
     # 원천 raw(Map이 싣는 필드만, 모델 필드 이름 그대로 — replay가 되살린다).
     # 대표자명(``rprsntv_nm``)은 키조차 두지 않는다.
     raw_data: dict[str, Any] = {
+        "raw": {"village_sources": supplemental} if supplemental else {},
         "exprn_vilage_nm": item.exprn_vilage_nm,
         "ctprvn_nm": item.ctprvn_nm,
         "signgu_nm": item.signgu_nm,
@@ -2092,6 +2095,7 @@ async def _rural_village_to_bundle(
         longitude=None,
         phone_raw=item.phone_number,
         facility_info={
+            **supplemental,
             "exprn_se": _meaningful_text(item.exprn_se),
             "exprn_cn": _meaningful_text(item.exprn_cn),
             "hold_fclty": _meaningful_text(item.hold_fclty),

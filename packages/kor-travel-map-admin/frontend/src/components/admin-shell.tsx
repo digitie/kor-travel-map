@@ -81,6 +81,9 @@ const NAV_ICONS: Record<AdminNavHref, LucideIcon> = {
   "/ops/consistency": RadarIcon,
   "/admin/files": FolderTreeIcon,
   "/admin/backups": ArchiveIcon,
+  "/admin/settings/audit": SettingsIcon,
+  "/admin/settings/credentials": SettingsIcon,
+  "/admin/api-test": ActivityIcon,
   "/admin/settings": SettingsIcon,
 };
 
@@ -218,6 +221,7 @@ function ShellContent({ pathname, children }: { pathname: string; children: Reac
         </>
       )}
       railTone="brand"
+      railService="map"
       testId="map-admin-shell"
       title={activeItem?.label}
     >

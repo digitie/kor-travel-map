@@ -144,6 +144,9 @@ _MUTATION_RESULT = "응답 유실 뒤 같은 actor가 terminal 결과를 재생�
 _DESTRUCTIVE_RESULT = "파괴적 side effect를 응답 유실 뒤 다시 실행하지 않아야 하는 command"
 
 _COMMAND_REGISTRY: Final[dict[OperationKey, CommandPolicy]] = {
+    ("POST", "/v1/admin/api-checks/{check_id}"): _query(
+        "관리자 연결 점검은 등록된 읽기 전용 질의만 실행한다.",
+    ),
     ("POST", "/v1/admin/auth-events"): _domain(
         "admin.auth-event.create",
         "감사 event append 중복을 actor-scoped terminal 결과로 억제",

@@ -34,6 +34,7 @@ __all__ = [
     "KHOA_CALL_TARGET",
     "KNPS_CALL_TARGET",
     "KRFOREST_CALL_TARGET",
+    "KRMOUNT_CALL_TARGET",
     "KRHERITAGE_CALL_TARGET",
     "MCST_CALL_TARGET",
     "MOIS_CALL_TARGET",
@@ -71,6 +72,7 @@ DATAGOKR_CALL_TARGET: Final[str] = "datagokr"
 KHOA_CALL_TARGET: Final[str] = "khoa"
 KNPS_CALL_TARGET: Final[str] = "knps"
 KRFOREST_CALL_TARGET: Final[str] = "krforest"
+KRMOUNT_CALL_TARGET: Final[str] = "krmount"
 KRHERITAGE_CALL_TARGET: Final[str] = "krheritage"
 MCST_CALL_TARGET: Final[str] = "mcst"
 MOIS_CALL_TARGET: Final[str] = "mois"

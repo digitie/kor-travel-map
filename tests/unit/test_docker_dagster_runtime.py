@@ -6646,14 +6646,20 @@ def test_runtime_docker_images_are_multistage_and_non_root() -> None:
     dagster = _dockerfile("dagster.Dockerfile")
     frontend = _dockerfile("frontend.Dockerfile")
 
-    assert "FROM python@sha256:" in api
+    base = (
+        "python:3.12-slim-trixie@sha256:"
+        "d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+    )
+    for image in (api, dagster):
+        assert image.count(f"FROM {base} AS ") == 2
+        assert f"ARG KOR_TRAVEL_MAP_BASE_IMAGE_REFERENCE={base}\n" in image
+        assert f"ARG KOR_TRAVEL_MAP_BASE_IMAGE_ID={base.split('@')[1]}\n" in image
     assert " AS builder" in api
     assert " AS runtime" in api
     assert "USER appuser" in api
     assert _script("docker/api-entrypoint.sh").startswith("#!/bin/sh\n")
     assert "-e ." not in api
 
-    assert "FROM python@sha256:" in dagster
     assert " AS builder" in dagster
     assert " AS runtime" in dagster
     assert "USER appuser" in dagster
@@ -6662,11 +6668,11 @@ def test_runtime_docker_images_are_multistage_and_non_root() -> None:
     assert "-e ." not in dagster
 
     node_base = (
-        "node:26.13.1-bookworm-slim@sha256:"
-        "5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1"
+        "node:26.13.1-trixie-slim@sha256:"
+        "abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5"
     )
-    assert f"FROM {node_base} AS deps" in frontend
-    assert f"FROM {node_base} AS builder" in frontend
+    assert f"FROM --platform=$BUILDPLATFORM {node_base} AS deps" in frontend
+    assert f"FROM --platform=$BUILDPLATFORM {node_base} AS builder" in frontend
     assert f"FROM {node_base} AS runner" in frontend
     assert "COPY --from=deps /app/package.json ./package.json" in frontend
     # 공통 guard 도구 규칙(T-417)이 받는 RUN 실행 파일만 쓰도록 이미지 내장

@@ -9,7 +9,7 @@ ADR-128 코스 모델을 그대로 쓴다(코스 하나 = 원천이 정한 코�
 
 - ``route_type`` = ``walking_course``(``brdDiv=DNWW``)·``cycling_course``(``DNBW``).
 - ``geom`` = GPX 점을 그 순서대로 이은 선. GPX 점 순서가 코스 진행 방향이다. 세그먼트(``trkseg``)
-  가 여럿이면 끝과 다음 처음이 ``_SEGMENT_JOIN_MAX_M`` 안일 때만 한 선으로 잇고, 그보다 떨어지면
+  가 여럿이면 간격에 관계없이 원천 구간을 보존한다. 결과는
   ``MULTILINESTRING``으로 두고 진행 방향을 주장하지 않는다(공개 출발/도착을 내지 않는다).
 - ``coord`` = 출발점(GPX 첫 점). 역지오도 출발점으로 하고, 법정동을 못 얻으면 선 중간점으로 다시
   묻는다(해안 코스 들머리 — 산림청 코스와 같은 규칙).
@@ -106,8 +106,6 @@ _MINUTES_PER_KM_RANGE: Final[dict[str, tuple[float, float]]] = {
     _CYCLING: (1.0, 20.0),
 }
 
-_SEGMENT_JOIN_MAX_M: Final[float] = 50.0
-"""GPX 세그먼트 사이 틈이 이보다 작으면 한 선으로 잇는다(기록기 끊김)."""
 _LOOP_CLOSE_MAX_M: Final[float] = 100.0
 """원천 순환 여부가 없을 때 시종점이 이 안이면 ``loop``로 본다."""
 
@@ -165,17 +163,8 @@ def _clean_segment(points: Sequence[Point]) -> list[Point]:
 
 
 def _lines(segments: Sequence[Sequence[Point]]) -> list[list[Point]]:
-    """세그먼트 → 선 목록. 틈이 작은 이웃 세그먼트는 하나로 잇는다(순서 보존)."""
-    lines: list[list[Point]] = []
-    for segment in segments:
-        points = _clean_segment(segment)
-        if not points:
-            continue
-        if lines and _distance_m(lines[-1][-1], points[0]) <= _SEGMENT_JOIN_MAX_M:
-            lines[-1].extend(points[1:] if lines[-1][-1] == points[0] else points)
-            continue
-        lines.append(points)
-    return [line for line in lines if len(line) >= 2]
+    """같은 좌표로 끝나고 시작해도 GPX 구간 경계를 보존한다."""
+    return [points for segment in segments if len(points := _clean_segment(segment)) >= 2]
 
 
 def _gpx_digest(segments: Sequence[Sequence[Point]]) -> dict[str, Any]:
@@ -186,6 +175,7 @@ def _gpx_digest(segments: Sequence[Sequence[Point]]) -> dict[str, Any]:
     return {
         "point_count": len(points),
         "segment_count": len(segments),
+        "segment_sizes": [len(segment) for segment in segments],
         "bbox": (
             [round(min(lons), 7), round(min(lats), 7), round(max(lons), 7), round(max(lats), 7)]
             if points
@@ -298,6 +288,7 @@ async def _course_bundle(
             round(source_distance_m, 1) if source_distance_m is not None else None
         ),
         "source_level": level,
+        "dataset_id": "15101974",
         "route_idx": _text(record.course.get("routeIdx")),
         "route_name": route_name,
         "sigun": _text(record.course.get("sigun")),

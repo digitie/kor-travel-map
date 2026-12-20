@@ -9,7 +9,6 @@
  * 쿠키 형식(`base64url(payload).base64url(HMAC)`, payload `aud·exp·fp·iat·sid·sub·v`)은 이관 전
  * Map 구현과 같으므로 같은 비밀이면 이관 전에 발급한 쿠키도 그대로 검증된다(재로그인 불필요).
  */
-import { verifyAdminPassword } from "@kor-travel/ui/admin-password";
 import {
   createLoginGuard,
   createMemoryLoginRateLimitStore,
@@ -24,7 +23,6 @@ import {
 import {
   createAdminSession,
   createMemoryRevocationStore,
-  isStrongSessionSecret,
   type AdminSession,
   type SessionRequest,
   type SessionSource,
@@ -38,7 +36,6 @@ export { SESSION_COOKIE_NAME };
 export const SESSION_TTL_SECONDS = 8 * 60 * 60;
 
 const ADMIN_USERNAME_ENV = "KOR_TRAVEL_MAP_UI_ADMIN_USERNAME";
-const ADMIN_PASSWORD_HASH_ENV = "KOR_TRAVEL_MAP_UI_ADMIN_PASSWORD_HASH";
 const SESSION_SECRET_ENV = "KOR_TRAVEL_MAP_UI_SESSION_SECRET";
 const TRUST_PROXY_HEADERS_ENV = "KOR_TRAVEL_MAP_UI_TRUST_PROXY_HEADERS";
 // TLS 종단 리버스 프록시(HAProxy 등)가 X-Forwarded-Proto를 주입하지 않아 요청 origin이 http로
@@ -77,23 +74,6 @@ function createMapAdminSession(env: Env, now?: () => number): AdminSession {
 
 /** 요청 처리용 세션. 비밀·계정은 요청마다 `process.env`에서 다시 읽는다. */
 export const adminSession = createMapAdminSession(process.env);
-
-export async function verifyAdminLogin(
-  input: { username: string; password: string },
-  env: Env = process.env,
-): Promise<LoginVerification> {
-  const expectedUsername = adminUsernameFromEnv(env);
-  const passwordHash = env[ADMIN_PASSWORD_HASH_ENV]?.trim();
-  const sessionSecret = env[SESSION_SECRET_ENV]?.trim();
-  if (!passwordHash || !isStrongSessionSecret(sessionSecret)) {
-    return "misconfigured";
-  }
-  // Map 발급 기본값은 31만 회다. 기존 Web Crypto의 unsigned long 범위로 설정 해시만 검증한다.
-  const passwordMatches = await verifyAdminPassword(input.password, passwordHash, 0xffff_ffff);
-  return input.username.trim() === expectedUsername && passwordMatches
-    ? "ok"
-    : "invalid";
-}
 
 /** 시험·운영 도구용 `pbkdf2_sha256$반복$salt$hash` 생성. 검증은 공용 `verifyAdminPassword`가 한다. */
 export async function hashAdminPasswordForEnv(

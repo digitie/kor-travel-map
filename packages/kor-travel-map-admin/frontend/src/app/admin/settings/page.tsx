@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminSettingsPage() {
-  return <AdminSettingsClient />;
+  return <AdminSettingsClient title="설정" />;
 }

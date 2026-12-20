@@ -77,6 +77,7 @@ FORWARD_ONLY_REVISIONS = (
     "478_lotte_hotel_brand_alias",
     "479_place_ai_research",
     "480_ops_action_resolution",
+    "481_travel_content",
 )
 
 

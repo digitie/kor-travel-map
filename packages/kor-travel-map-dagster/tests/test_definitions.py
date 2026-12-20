@@ -227,6 +227,13 @@ def test_offline_upload_load_default_resources_registered() -> None:
 
 # T-RV-04b: provider별 live fetcher가 연결된 resource key. 나머지는 guard.
 _LIVE_PROVIDER_RESOURCE_KEYS = {
+    "krforest_welfare",
+    "knps_geosites",
+    "datagokr_river_museums",
+    "datagokr_visiting_breweries",
+    "transport_shelters",
+    "krmount_points",
+    "krmount_courses",
     "transport_fuel_stations",
     "transport_rest_areas",
     "transport_rail_stations",

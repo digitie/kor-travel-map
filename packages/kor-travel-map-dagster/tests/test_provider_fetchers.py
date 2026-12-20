@@ -234,6 +234,11 @@ class _FakeDataGoKrClient:
         self.city_park = _FakeStandardFileService(
             [_park_row("1", "가공원"), _park_row("2", "나공원")]
         )
+        async def empty_files(slug: str) -> Any:
+            for row in []:
+                yield row
+
+        self.file_data = SimpleNamespace(iter_file_all=empty_files)
         self.rural_experience_village = _FakeStandardFileService([object(), object()])
         self.recreation_forest = _FakeStandardFileService([object(), object()])
         _FakeDataGoKrClient.instances.append(self)
@@ -1664,6 +1669,7 @@ def test_rural_village_fetch_drops_representative_name_at_the_boundary(
 
     def _init(self: Any, **kwargs: Any) -> None:
         original_init(self, **kwargs)
+
         self.rural_experience_village = _FakeStandardFileService(list(rows))
 
     monkeypatch.setattr(fake, "__init__", _init)

@@ -289,12 +289,18 @@ def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     # live e2e 실행 이미지도 engine-strict 설치 전에 같은 정확 Node를 PATH 앞에 둔다.
     c7 = dockerfiles["c7-playwright.Dockerfile"]
     exact_node = re.search(
-        r"^FROM (node:26\.13\.1-bookworm-slim@sha256:[0-9a-f]{64}) AS exact-node$",
+        r"^FROM (node:26\.13\.1-trixie-slim@sha256:[0-9a-f]{64}) AS exact-node$",
         c7,
         re.MULTILINE,
     )
     assert exact_node is not None
-    assert f"FROM {exact_node.group(1)} AS deps" in dockerfiles["frontend.Dockerfile"]
+    image = exact_node.group(1)
+    frontend = dockerfiles["frontend.Dockerfile"].splitlines()
+    for stage in ("deps", "builder"):
+        assert f"FROM --platform=$BUILDPLATFORM {image} AS {stage}" in frontend
+    assert f"FROM {image} AS runner" in frontend
+    mocked = (ROOT / "scripts/ci-mocked-e2e.sh").read_text(encoding="utf-8")
+    assert f'readonly NODE_IMAGE="{image}"' in mocked.splitlines()
     copy_node = "COPY --from=exact-node /usr/local/bin/node /usr/local/bin/node"
     assert c7.index(copy_node) < c7.index(install_token)
     assert install_token in workflow

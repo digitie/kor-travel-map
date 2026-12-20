@@ -89,6 +89,13 @@ describe("admin nav 라벨 = 페이지 제목 (SSR·hydration 제목 일치)", (
 
       expect(metadataTitle(pageSource, href)).toBe(label);
 
+      if (href === "/admin/settings" || href.startsWith("/admin/settings/")) {
+        expect(pageSource).toContain(`<AdminSettingsClient title="${label}"`);
+        const client = readFileSync(join(APP_DIR, "admin/settings/settings-client.tsx"), "utf8");
+        expect(client).toMatch(/<AdminShell\s+title=\{title\}/);
+        expect(activeAdminNavItem(href)?.label).toBe(label);
+        return;
+      }
       const shellTitles = [pageFile, ...relativeImports(pageFile, pageSource)]
         .flatMap((file) => adminShellTitles(readFileSync(file, "utf8")));
       expect(shellTitles.length).toBeGreaterThan(0);
@@ -98,7 +105,7 @@ describe("admin nav 라벨 = 페이지 제목 (SSR·hydration 제목 일치)", (
     20_000,
   );
 
-  it("검사 대상은 nav 27개 전부다", () => {
-    expect(NAV_ITEMS).toHaveLength(27);
+  it("검사 대상은 nav 30개 전부다", () => {
+    expect(NAV_ITEMS).toHaveLength(30);
   });
 });

@@ -56,16 +56,19 @@ class _Hub:
         self.closed = False
         type(self).instances.append(self)
 
+    def service(self, service: str) -> Any:
+        assert service == "durunubi"
+        return SimpleNamespace(typed=self)
+
     async def call(
         self,
-        service: str,
         operation: str,
         params: dict[str, Any],
         *,
         page_no: int,
         num_of_rows: int,
     ) -> Any:
-        assert service == "durunubi"
+        service = "durunubi"
         self.calls.append((service, operation, page_no, num_of_rows))
         rows = type(self).courses if operation == "courseList" else type(self).routes
         start = (page_no - 1) * num_of_rows
@@ -74,7 +77,9 @@ class _Hub:
         page_rows = tuple(rows[start : start + num_of_rows])
         raw: dict[str, Any] = {} if type(self).omit_total else {"totalCount": str(declared)}
         return SimpleNamespace(
-            items=page_rows,
+            items=tuple(
+                SimpleNamespace(raw=row, route_idx=row.get("routeIdx")) for row in page_rows
+            ),
             total_count=len(page_rows) if type(self).omit_total else declared,
             raw=raw,
         )

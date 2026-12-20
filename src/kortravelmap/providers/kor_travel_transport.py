@@ -889,6 +889,8 @@ def parse_fuel_station(item: Mapping[str, Any]) -> TransportFuelStation:
 
 def parse_rest_area(item: Mapping[str, Any]) -> TransportRestArea:
     where = "rest-areas.item"
+    if item.get("facility_type", "service_area") != "service_area":
+        raise TransportExportContractError("rest-areas.item: invalid facility_type")
     return TransportRestArea(
         natural_key=_required_text(item, "natural_key", where),
         name=_required_text(item, "name", where),

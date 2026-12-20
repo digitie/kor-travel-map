@@ -268,6 +268,7 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/features/{feature_id}/sources": RoutePolicy.OPERATOR,
     "/v1/features/{feature_id}/observations/{source_entity_key}/history": (RoutePolicy.OPERATOR),
     # -- operator — admin BFF(trusted proxy secret+actor) 표면.
+    "/v1/admin/api-checks/{check_id}": RoutePolicy.OPERATOR,
     "/v1/admin/auth-events": RoutePolicy.OPERATOR,
     "/v1/admin/me": RoutePolicy.OPERATOR,
     "/v1/admin/feature-commands/reconcile": RoutePolicy.OPERATOR,

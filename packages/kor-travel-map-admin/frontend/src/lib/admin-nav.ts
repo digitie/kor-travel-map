@@ -68,6 +68,12 @@ const SYSTEM_ITEMS = [
   { href: "/admin/files", label: "파일 관리" },
   { href: "/admin/backups", label: "백업" },
   { href: "/admin/settings", label: "설정" },
+  { href: "/admin/api-test", label: "API 점검" },
+] as const;
+
+const SECURITY_ITEMS = [
+  { href: "/admin/settings/audit", label: "로그인·관리자 감사" },
+  { href: "/admin/settings/credentials", label: "비밀번호·키" },
 ] as const;
 
 export const ADMIN_NAV_GROUPS = [
@@ -91,6 +97,7 @@ export const ADMIN_NAV_GROUPS = [
     section: "시스템",
     items: SYSTEM_ITEMS,
   },
+  { group: "보안·감사", section: "보안·감사", items: SECURITY_ITEMS },
 ] as const;
 
 export type AdminNavHref = (typeof ADMIN_NAV_GROUPS)[number]["items"][number]["href"];
@@ -126,10 +133,12 @@ export function mapAdminMenu(
     home: HOME_ITEMS.map(link),
     domains: [{ id: "features", label: FEATURE_GROUP, items: FEATURE_ITEMS.map(link) }],
     ops,
+    security: { audit: link(SECURITY_ITEMS[0]), credentials: link(SECURITY_ITEMS[1]) },
     system: {
       files: system("/admin/files"),
       backup: system("/admin/backups"),
       settings: system("/admin/settings"),
+      apiCheck: system("/admin/api-test"),
     },
   });
 }

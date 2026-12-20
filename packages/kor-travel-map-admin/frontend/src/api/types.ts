@@ -95,6 +95,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/api-checks/{check_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Admin Check
+         * @description 서버에서 허용한 읽기 전용 점검만 실행한다.
+         */
+        post: operations["run_admin_check_v1_admin_api_checks__check_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/auth-events": {
         parameters: {
             query?: never;
@@ -5075,12 +5095,20 @@ export interface components {
             attribute_codes?: string[];
             /** Category */
             category: string;
+            /** Dataset Id */
+            dataset_id?: string | null;
+            /** Facility Type */
+            facility_type?: string | null;
             /** Feature Id */
             feature_id: string;
             /** Geometry */
             geometry?: {
                 [key: string]: unknown;
             } | null;
+            /** Geometry Source */
+            geometry_source?: string | null;
+            /** Is Eutteum */
+            is_eutteum?: boolean | null;
             /** Kind */
             kind: string;
             /** Lat */
@@ -5096,6 +5124,8 @@ export interface components {
             marker_color?: string | null;
             /** Marker Icon */
             marker_icon?: string | null;
+            /** Mountain Name */
+            mountain_name?: string | null;
             /** Name */
             name: string;
             /** Price Summary */
@@ -5110,6 +5140,10 @@ export interface components {
              * @enum {string}
              */
             quality_state: "valid" | "quarantined";
+            /** Route Idx */
+            route_idx?: string | null;
+            /** Route Name */
+            route_name?: string | null;
         };
         /**
          * AdminFeaturePatchRequest
@@ -7779,6 +7813,18 @@ export interface components {
              */
             type: "center_radius";
         };
+        /** CheckResult */
+        CheckResult: {
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "failed" | "timeout" | "unconfigured";
+        };
         /**
          * ClusterMeta
          * @description Map clustering metadata.
@@ -9563,7 +9609,7 @@ export interface components {
         };
         /**
          * DbBackupRecord
-         * @description 공용 엔진 v1 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.
+         * @description 공용 엔진 v2 artifact 이력 행 — ``kortravelcommon.db_backup.BackupRecord.to_json()``.
          *
          *     ``@kor-travel/ui/backup-restore-model``의 ``BackupRecord``와 같은 형식이다. 엔진이 모든 키를
          *     내므로 nullable 필드도 required로 둔다(TS 형식 일치).
@@ -9575,6 +9621,10 @@ export interface components {
             created_at: string | null;
             /** Database */
             database: string | null;
+            /** Dump Format */
+            dump_format: ("custom" | "directory") | null;
+            /** File Count */
+            file_count: number | null;
             /** Labels */
             labels: {
                 [key: string]: string;
@@ -9589,10 +9639,14 @@ export interface components {
             role: string;
             /** Schema Revision */
             schema_revision: string | null;
+            /** Schema Version */
+            schema_version: number | null;
             /** Server Version */
             server_version: string | null;
             /** Sha256 */
             sha256: string | null;
+            /** Sha256 Kind */
+            sha256_kind: ("file" | "content_digest") | null;
             /** Size Bytes */
             size_bytes: number | null;
             /** Source Instance */
@@ -18082,6 +18136,8 @@ export interface components {
          * @description ``kind=route`` 공개 요약(ADR-128). route가 아니면 응답에 ``route=null``.
          */
         RouteSummaryOut: {
+            /** Dataset Id */
+            dataset_id?: string | null;
             /**
              * Difficulty
              * @description 원천 등급을 옮긴 값. 원천에 등급이 없거나 척도가 불명이면 null.
@@ -18099,11 +18155,19 @@ export interface components {
             duration_minutes?: number | null;
             /** @description 도착점(본선의 끝). `loop`이면 출발점과 같다. 방향 미정 route는 null. */
             end?: components["schemas"]["RouteEndpointOut"] | null;
+            /** Geometry Source */
+            geometry_source?: string | null;
             /**
              * Length M
              * @description route 길이(m). 등산 코스는 그린 선 전체의 WGS84 측지 길이(`shape=network`이면 갈래 포함).
              */
             length_m?: number | null;
+            /** Mountain Name */
+            mountain_name?: string | null;
+            /** Route Idx */
+            route_idx?: string | null;
+            /** Route Name */
+            route_name?: string | null;
             /**
              * Route Type
              * @description `hiking_course`(원천 구간을 이은 등산 코스) · `walking_course`·`cycling_course`(두루누비 걷기·자전거 코스, ADR-130) · `hiking_trail` · `trekking` 등.
@@ -19509,6 +19573,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResearchResponse_ResearchDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    run_admin_check_v1_admin_api_checks__check_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResult"];
                 };
             };
             /** @description Validation Error */
@@ -22609,6 +22713,9 @@ export interface operations {
                 category?: string[] | null;
                 /** @description primary provider 반복 필터. */
                 provider?: string[] | null;
+                geometry_source?: string | null;
+                dataset_id?: string | null;
+                travel_place?: ("service_area" | "rest_area" | "eutteum") | null;
                 zoom?: number | null;
                 cluster_unit?: ("sido" | "sigungu" | "eupmyeondong") | null;
                 max_items?: number;

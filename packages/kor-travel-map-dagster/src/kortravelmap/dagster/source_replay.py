@@ -94,6 +94,9 @@ def datagokr_model_from_raw(model_name: str) -> Callable[[dict[str, Any]], Any]:
 
     def _from_raw(raw_data: dict[str, Any]) -> Any:
         datagokr = importlib.import_module("datagokr")
+        if model_name == "PublicRuralExperienceVillage" and "village_sources" in raw_data:
+            raw_data = dict(raw_data)
+            raw_data["raw"] = {"village_sources": raw_data.pop("village_sources")}
         return getattr(datagokr, model_name).model_validate(raw_data)
 
     return _from_raw

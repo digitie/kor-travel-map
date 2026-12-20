@@ -96,7 +96,10 @@ def _write_engine_artifact(
         (directory / name).write_bytes(data)
     manifest = {
         "kind": "kor-travel-db-backup",
-        "schema_version": 1,
+        "schema_version": 2,
+        "files": [
+            {"path": "db.dump", "size_bytes": len(dump), "sha256": hashlib.sha256(dump).hexdigest()}
+        ],
         "backup_id": backup_id,
         "role": role,
         "created_at": f"{backup_id[:4]}-{backup_id[4:6]}-{backup_id[6:8]}T"
@@ -123,7 +126,10 @@ def _write_engine_artifact(
         "dump": {
             "format": "custom",
             "compression": "zstd:3",
-            "filename": "db.dump",
+            "path": "db.dump",
+            "jobs": 1,
+            "file_count": 1,
+            "table_count": 1,
             "size_bytes": len(dump),
             "sha256": hashlib.sha256(dump).hexdigest(),
             "toc_sha256": "0" * 64,

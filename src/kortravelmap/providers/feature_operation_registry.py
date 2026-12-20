@@ -53,6 +53,15 @@ def _handler(job_name: str, asset_key: str) -> FeatureOperationHandlerBinding:
 
 
 _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
+    _handler("feature_place_krforest_welfare_job", "feature_place_krforest_welfare"),
+    _handler("feature_place_knps_geosites_job", "feature_place_knps_geosites"),
+    _handler("feature_place_datagokr_river_museums_job", "feature_place_datagokr_river_museums"),
+    _handler(
+        "feature_place_datagokr_visiting_breweries_job", "feature_place_datagokr_visiting_breweries"
+    ),
+    _handler("feature_place_transport_shelters_job", "feature_place_transport_shelters"),
+    _handler("feature_place_krmount_points_job", "feature_place_krmount_points"),
+    _handler("feature_route_krmount_courses_job", "feature_route_krmount_courses"),
     _handler(
         "feature_place_transport_fuel_stations_job",
         "feature_place_transport_fuel_stations",

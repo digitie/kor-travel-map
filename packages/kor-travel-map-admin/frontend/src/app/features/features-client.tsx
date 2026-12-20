@@ -79,6 +79,7 @@ import {
   VWorldMapView,
   VWorldServerClusters,
 } from "@/components/vworld-map-view";
+import { travelGroup, travelOptions } from "@/lib/travel-map";
 import { NULL_GLYPH } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isVWorldApiKeyConfigured } from "@/lib/vworld-style";
@@ -336,6 +337,7 @@ function useFeaturesClientController() {
   const resetFeatureKinds = useMapStore((state) => state.resetFeatureKinds);
 
   const [bbox, setBbox] = useState<Bbox | null>(null);
+  const [travelFilter, setTravelFilter] = useState("");
   const [providerFilter, setProviderFilter] = useState<string>("");
   const [lifecycleStateFilter, setLifecycleStateFilter] =
     useState<AxisFilter<FeatureLifecycleState>>("");
@@ -400,6 +402,7 @@ function useFeaturesClientController() {
     {
       ...(bbox ?? { min_lon: 0, min_lat: 0, max_lon: 0, max_lat: 0 }),
       kinds: kindFilter.length > 0 ? kindFilter : undefined,
+      ...travelOptions[travelFilter],
       provider: selectedFilterValues(effectiveProvider),
       lifecycleStates: selectedFilterValues(lifecycleStateFilter),
       publicationStates: selectedFilterValues(publicationStateFilter),
@@ -413,6 +416,7 @@ function useFeaturesClientController() {
     {
       ...(bbox ?? { min_lon: 0, min_lat: 0, max_lon: 0, max_lat: 0 }),
       kinds: kindFilter.length > 0 ? kindFilter : undefined,
+      ...travelOptions[travelFilter],
       provider: selectedFilterValues(effectiveProvider),
       lifecycleStates: selectedFilterValues(lifecycleStateFilter),
       publicationStates: selectedFilterValues(publicationStateFilter),
@@ -440,6 +444,17 @@ function useFeaturesClientController() {
   const [tableSorting, setTableSorting] = useState<SortingState>([
     { id: "name", desc: false },
   ]);
+  function selectTravel(value: string) {
+    setTravelFilter(value);
+    setSelectedFeatureId(null);
+    const option = travelOptions[value];
+    if (option) {
+      const kind = option.travelPlace ? "place" : "route";
+      useMapStore.setState({ activeFeatureKinds: new Set([kind]) });
+      setProviderFilter("");
+    }
+    setTableSorting([{ id: option?.geometrySource ? "travel" : "name", desc: false }]);
+  }
   const featureColumns = useMemo<ColumnDef<AdminFeatureMapItem, unknown>[]>(
     () => [
       {
@@ -458,6 +473,19 @@ function useFeaturesClientController() {
             {row.original.name}
           </Link>
         ),
+      },
+      {
+        id: "travel",
+        accessorFn: travelGroup,
+        header: "길·산 / 시설",
+        sortDescFirst: false,
+        sortFn: (a, b) =>
+          (travelGroup(a.original) ?? "").localeCompare(travelGroup(b.original) ?? "", "ko") ||
+          a.original.name.localeCompare(b.original.name, "ko", { numeric: true }),
+        cell: ({ row }) => {
+          const label = travelGroup(row.original);
+          return label ? <Badge variant="neutral">{label}</Badge> : NULL_GLYPH;
+        },
       },
       {
         accessorKey: "kind",
@@ -551,6 +579,8 @@ function useFeaturesClientController() {
     providerOptions,
     publicationStateFilter,
     qualityStateFilter,
+    travelFilter,
+    selectTravel,
     resetFeatureKinds,
     selectedFeatureId,
     setFeatureViewMode,
@@ -590,6 +620,8 @@ function FeatureMapToolbar({
   providerOptions,
   publicationStateFilter,
   qualityStateFilter,
+  travelFilter,
+  selectTravel,
   resetFeatureKinds,
   setLifecycleStateFilter,
   setProviderFilter,
@@ -609,6 +641,8 @@ function FeatureMapToolbar({
   | "providerOptions"
   | "publicationStateFilter"
   | "qualityStateFilter"
+  | "travelFilter"
+  | "selectTravel"
   | "resetFeatureKinds"
   | "setLifecycleStateFilter"
   | "setProviderFilter"
@@ -637,11 +671,32 @@ function FeatureMapToolbar({
             };
           })}
           value={Array.from(activeFeatureKinds)}
-          onToggle={(kind) => toggleFeatureKind(kind as FeatureKind)}
-          onReset={resetFeatureKinds}
+          onToggle={(kind) => {
+            if (travelFilter) selectTravel("");
+            toggleFeatureKind(kind as FeatureKind);
+          }}
+          onReset={() => {
+            if (travelFilter) selectTravel("");
+            resetFeatureKinds();
+          }}
           resetDisabled={isDefaultKindFilter}
           resetTitle={`기본 종류(${DEFAULT_FEATURE_MAP_KINDS.join("·")})만 선택된 상태입니다`}
         />
+        <FilterField htmlFor="travel-filter" label="여행">
+          <NativeSelect
+            id="travel-filter"
+            aria-label="여행 자료 필터"
+            size="sm"
+            className="w-48"
+            value={travelFilter}
+            onChange={(event) => selectTravel(event.target.value)}
+          >
+            <NativeSelectOption value="">여행 필터 없음</NativeSelectOption>
+            {Object.keys(travelOptions).map((label) => (
+              <NativeSelectOption key={label} value={label}>{label}</NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </FilterField>
         <FilterField htmlFor="feature-provider-filter" label="소스">
           <NativeSelect
             aria-label="소스 필터"
@@ -841,6 +896,15 @@ function FeatureMapWorkspace({
   | "updateViewportFromMap"
   | "viewport"
 >) {
+  const mapItems = useMemo(() => featureItems.map((item) => {
+    const group = travelGroup(item);
+    if (!group) return item;
+    return {
+      ...item,
+      name: group + " · " + item.name,
+      marker_icon: item.is_eutteum ? "star" : item.marker_icon,
+    };
+  }), [featureItems]);
   return (
     <div className="flex flex-col gap-4">
       {/* 지도 탭은 Enter/Space로 확정한다. 포커스 이동만으로 지도를 열어 상세 포커스를 빼앗지 않는다. */}
@@ -902,7 +966,7 @@ function FeatureMapWorkspace({
                 />
               ) : (
                 <VWorldFeatureClusters
-                  features={featureItems}
+                  features={mapItems}
                   selectedFeatureId={selectedFeatureId}
                   showAreaGeometry={showAreaGeometry}
                   onSelectFeature={setSelectedFeatureId}
@@ -988,6 +1052,8 @@ function FeaturesClientView({
   providerOptions,
   publicationStateFilter,
   qualityStateFilter,
+  travelFilter,
+  selectTravel,
   resetFeatureKinds,
   selectedFeatureId,
   setFeatureViewMode,
@@ -1023,6 +1089,8 @@ function FeaturesClientView({
           lifecycleStateFilter={lifecycleStateFilter}
           providerOptions={providerOptions}
           publicationStateFilter={publicationStateFilter}
+          travelFilter={travelFilter}
+          selectTravel={selectTravel}
           qualityStateFilter={qualityStateFilter}
           resetFeatureKinds={resetFeatureKinds}
           setLifecycleStateFilter={setLifecycleStateFilter}

@@ -1,3 +1,16 @@
+# Common UI 1.7.0과 Python 1.9.0
+
+- [제작 커밋](https://github.com/digitie/kor-travel-common/commit/bb84a156bec1303ebc87a3ed6e4f478e58dcb6bb) `bb84a156bec1303ebc87a3ed6e4f478e58dcb6bb` · [제작 기록](https://github.com/digitie/kor-travel-common/blob/6bb9d09412436f67277fe1faaaff0caf5b673f43/docs/evidence/releases/ops-console-ui-1.7.0-catalog.md)
+- [카탈로그와 정책](https://github.com/digitie/kor-travel-common/pull/279) `6bb9d09412436f67277fe1faaaff0caf5b673f43`. 원장의 상태 표기는 카탈로그와 같다. 공개 자산, CI 제작 파일과 설치할 파일을 바이트 단위로 대조했다.
+- 지도 패키지 1.2.0은 [MapLibre VWorld #39](https://github.com/digitie/maplibre-vworld-react/pull/39)의 `579d692dc94140829d1c025744f3418cb25284e6`을 사용한다.
+- `kor-travel-tokens-1.7.0.tgz` SHA-256 `0c195972bd15fc4162d3f33a634817122623a8f2b755c521dd2ece74418042ba`
+- `kor-travel-ui-1.7.0.tgz` SHA-256 `aba22be0869495ede8675b03bce7d1f7959875b5821a04163c823f8391dde46d`
+- `vworld-map-core-1.2.0.tgz` SHA-256 `229f981afe9494682600ddca521b8b78fbfbe47f5d1a2909d5e052a70a4c536d`
+- `vworld-map-rn-1.2.0.tgz` SHA-256 `ac0b72a671185ba7693ab0763fe234656b906c6e7790b229c1d52411866dee33`
+- `vworld-map-web-1.2.0.tgz` SHA-256 `495e271e0769818a84c4abcade427bc02c0de638b5cef4a90f3cdf95b108cd21`
+
+## 이전 기록
+
 # Common 프런트엔드 1.6.1 (정식 — Python 1.8.1과 같은 릴리스)
 
 - 제작 커밋 `ca529b50ebd9927924f54f7bb13b8f7bb27dd29f`(태그 `py-v1.8.1`·`ui-v1.6.1`·`tokens-v1.6.1`), 카탈로그 동기화

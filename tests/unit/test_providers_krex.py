@@ -216,6 +216,7 @@ def test_rest_areas_feature_metadata() -> None:
     assert detail.phones == ["041-1234-5678"]  # type: ignore[union-attr]
     facility = detail.facility_info  # type: ignore[union-attr]
     assert facility["direction"] == "부산방향"
+    assert facility["facility_type"] == "service_area"
     assert facility["highway_name"] == "서해안고속도로"
 
 

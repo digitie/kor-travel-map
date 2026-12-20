@@ -128,3 +128,38 @@ async def test_cleanup_sweeps_provider_claims_whose_feature_is_gone(
         )
     ).scalar_one()
     assert kept == 1, "부모가 살아 있는 claim까지 거뒀다 — 그러면 상태가 조용히 사라진다"
+
+
+async def test_cleanup_preserves_migrated_travel_collections(
+    migrated_session: AsyncSession,
+) -> None:
+    """481의 실제 공개 컬렉션은 그대로 두고 같은 테마의 테스트 행만 지운다."""
+    session = migrated_session
+    catalog = text(
+        """
+        SELECT collection_key, collection_id, theme_id, source_id
+        FROM feature.curation_collections
+        WHERE collection_key IN ('forest-top-100', 'visiting-breweries', 'cleanup-probe')
+          AND status = 'published' AND visibility = 'public'
+        ORDER BY collection_key
+        """
+    )
+    before = (await session.execute(catalog)).all()
+    assert [row.collection_key for row in before] == ["forest-top-100", "visiting-breweries"]
+    await session.execute(
+        text(
+            """
+            INSERT INTO feature.curation_collections
+                (collection_key, theme_id, source_id, title, status, visibility)
+            SELECT 'cleanup-probe', theme_id, source_id, title, status, visibility
+            FROM feature.curation_collections WHERE collection_key = 'forest-top-100'
+            """
+        )
+    )
+    assert len((await session.execute(catalog)).all()) == 3
+
+    await truncate_committed_test_rows(
+        session, "TRUNCATE feature.features RESTART IDENTITY CASCADE"
+    )
+
+    assert (await session.execute(catalog)).all() == before

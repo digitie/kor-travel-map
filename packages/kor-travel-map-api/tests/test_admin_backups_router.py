@@ -1176,7 +1176,7 @@ def test_backup_registry_events_use_each_authenticated_principal(
     ]
 
 
-# --- 공용 엔진 v1 DB 백업 이력(Manager 백업, 읽기 전용) ------------------------------------
+# --- 공용 엔진 v2 DB 백업 이력(Manager 백업, 읽기 전용) ------------------------------------
 
 _ENGINE_BACKUP_ID = "20261217T030000Z-1a2b3c4d"
 
@@ -1189,7 +1189,10 @@ def _write_engine_artifact(root: Path, role: str, backup_id: str) -> None:
     (directory / "evidence.jsonl").write_bytes(b"{}\n")
     manifest = {
         "kind": "kor-travel-db-backup",
-        "schema_version": 1,
+        "schema_version": 2,
+        "files": [
+            {"path": "db.dump", "size_bytes": len(dump), "sha256": hashlib.sha256(dump).hexdigest()}
+        ],
         "backup_id": backup_id,
         "role": role,
         "created_at": "2026-12-17T03:00:00Z",
@@ -1200,6 +1203,9 @@ def _write_engine_artifact(root: Path, role: str, backup_id: str) -> None:
             "owner": "kor_travel_map",
             "server_version": "18.1",
             "server_version_num": 180001,
+            "postgis_version": "3.6.1",
+            "locale": None,
+            "icu_rules": None,
             "size_bytes": 1000,
             "encoding": "UTF8",
             "locale_provider": "libc",
@@ -1212,7 +1218,10 @@ def _write_engine_artifact(root: Path, role: str, backup_id: str) -> None:
         "dump": {
             "format": "custom",
             "compression": "zstd:3",
-            "filename": "db.dump",
+            "path": "db.dump",
+            "jobs": 1,
+            "file_count": 1,
+            "table_count": 1,
             "size_bytes": len(dump),
             "sha256": hashlib.sha256(dump).hexdigest(),
             "toc_sha256": "0" * 64,
@@ -1283,6 +1292,10 @@ def test_db_backup_history_lists_engine_artifacts(tmp_path: Path) -> None:
         ("map_app", _ENGINE_BACKUP_ID, "available")
     ]
     assert data["items"][0]["sha256"] == hashlib.sha256(b"PGDMP-test").hexdigest()
+    assert data["items"][0]["sha256_kind"] == "file"
+    assert data["items"][0]["dump_format"] == "custom"
+    assert data["items"][0]["file_count"] == 1
+    assert data["items"][0]["schema_version"] == 2
 
 
 @pytest.mark.unit

@@ -436,6 +436,12 @@ _TEST_ROW = _Village(
 
 
 @pytest.mark.unit
+def test_rural_village_without_raw_metadata() -> None:
+    [bundle] = villages_to_bundles([replace(_YANGGU, raw=None)], fetched_at=_now())
+    assert bundle.feature.name == _YANGGU.exprn_vilage_nm
+
+
+@pytest.mark.unit
 def test_rural_village_feature_fields() -> None:
     bundle = villages_to_bundles([_YANGGU], fetched_at=_now())[0]
     feature = bundle.feature
