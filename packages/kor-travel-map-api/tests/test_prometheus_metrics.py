@@ -290,6 +290,9 @@ def test_metrics_endpoint_requires_bearer_token_when_configured() -> None:
     )
     assert wrong_scheme.status_code == 401
 
+    # 라벨이 없는 빈 counter만으로는 선택자 오타를 검출할 수 없다.
+    assert client.get("/health").status_code == 200
+    app.state.prometheus_metrics.observe_db_pool_wait(1.0)
     # Prometheus scrape_config `authorization`(type Bearer) 경로.
     granted = client.get(
         "/metrics",
