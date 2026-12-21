@@ -1,7 +1,7 @@
 # Playwright 이미지의 Node는 major만 고정된 apt 판이다. 루트 engines가 정확 Node(.nvmrc,
 # ADR-124)이고 .npmrc가 engine-strict이므로, 같은 정확 Node 바이너리를 공식 이미지에서
 # 가져와 PATH 앞(/usr/local/bin)에 둔다. 브라우저·Playwright 의존성은 base 그대로다.
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS exact-node
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS exact-node
 
 FROM mcr.microsoft.com/playwright:v1.65.0-noble@sha256:6e3fb709361521eb27161606e6da6d2674e5e89fa16516cb37d6fdd91372273d
 
