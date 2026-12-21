@@ -79,20 +79,6 @@ from kortravelmap.providers.kor_travel_concierge import (
     kor_travel_concierge_latest_items,
     kor_travel_concierge_upsert_count,
 )
-from kortravelmap.providers.kor_travel_transport import (
-    DATASET_KEY_AIRPORTS,
-    DATASET_KEY_FERRY_PORTS,
-    DATASET_KEY_FUEL_STATIONS,
-    DATASET_KEY_RAIL_STATIONS,
-    DATASET_KEY_REST_AREAS,
-    KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-)
-from kortravelmap.providers.krairport import airports_to_bundles
-from kortravelmap.providers.krex import (
-    REST_AREA_SOURCE_ENTITY_TYPE,
-    plan_rest_area_identity_renames,
-    rest_areas_to_bundles,
-)
 from kortravelmap.providers.krforest import (
     DATASET_KEY_ARBORETUMS as KRFOREST_ARBORETUMS_DATASET_KEY,
 )
@@ -148,9 +134,6 @@ from kortravelmap.providers.mois import (
 from kortravelmap.providers.mois import (
     PROVIDER_NAME as MOIS_PROVIDER_NAME,
 )
-from kortravelmap.providers.opinet import (
-    stations_to_bundles,
-)
 from kortravelmap.providers.standard_data import (
     CITY_PARK_ENTITY_TYPE,
     DATASET_KEY_CITY_PARKS,
@@ -182,10 +165,6 @@ from kortravelmap.providers.tourapi_gocamping import (
     DATASET_KEY_TOURAPI_GOCAMPING,
     GOCAMPING_ENTITY_TYPE,
     gocamping_sites_to_bundles,
-)
-from kortravelmap.providers.transport_reference_places import (
-    ferry_ports_to_bundles,
-    rail_stations_to_bundles,
 )
 from kortravelmap.providers.visitkorea import (
     DATASET_KEY_VISITKOREA_FESTIVALS,
@@ -341,142 +320,6 @@ _COMMON_RESOURCE_KEYS: Final[set[str]] = {
 }
 
 
-async def run_feature_place_transport_fuel_stations(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """오피넷 주유소(transport export)를 place Feature로 적재한다.
-
-    transport가 전국 주유소를 8시간마다 수집해 두므로 Map은 OpiNet 쿼터·scope를 신경 쓰지
-    않는다(ADR-106). export는 마지막 성공 수집 근처에 본 주유소만 내므로 완전 snapshot이다.
-    """
-    records = await _record_list(context, "transport_fuel_stations")
-    fetched_at = await _fetched_at(context)
-    bundles = await _transform_reusing_geo(
-        context,
-        stations_to_bundles,
-        records,
-        fetched_at=fetched_at,
-        reverse_geocoder=_reverse_geocoder(context),
-    )
-    result = await _load(
-        context,
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset_key=DATASET_KEY_FUEL_STATIONS,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-    metadata = fuel_station_payload_change_metadata(result)
-    _add_output_metadata(context, metadata)
-    ratio = metadata["fuel_station_payload_changed_ratio"]
-    if isinstance(ratio, float) and ratio > FUEL_STATION_PAYLOAD_CHANGED_WARN_RATIO:
-        # 매일 적재에서 바뀌는 주유소는 소수다. 높으면 원천에 새 휘발 키가 생겼거나
-        # payload 모양이 바뀐 배포 직후(1회 전량)다 — 앞이면 휘발 키 상수에 더한다.
-        context.log.warning(
-            f"주유소 payload 변경 비율 {ratio:.1%}"
-            f"({metadata['fuel_station_payload_changed']}/{metadata['fuel_station_payload_total']})"
-            f"이 {FUEL_STATION_PAYLOAD_CHANGED_WARN_RATIO:.0%}를 넘는다 — "
-            "배포 직후 1회 전량이 아니면 원천 raw에 새 휘발 키가 생겼는지 본다"
-            "(providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS)."
-        )
-    return result
-
-
-FUEL_STATION_PAYLOAD_CHANGED_WARN_RATIO: Final[float] = 0.3
-"""주유소 payload 변경 비율 경고 문턱 — prod 실측 7주 간격 3.3%, 하루 간격은 그보다 작다."""
-
-
-def fuel_station_payload_change_metadata(result: DagsterFeatureLoadResult) -> dict[str, object]:
-    """payload가 바뀐 주유소 수 / 전체 — 카탈로그 payload가 안정한지 보는 관측값.
-
-    가격·판촉 키를 payload에서 뺀 뒤(``providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS``)
-    적재마다 바뀌는 주유소는 소수다(prod 2026-12-05 실측 7주 간격 3.3%). 바뀐 payload만 새 source
-    record를 남기므로 ``source_records_inserted``가 분자다(새 주유소 포함). 이 비율이 다시 1에
-    가까워지면 원천에 새 휘발 키가 생긴 것이다.
-    """
-    total = result.load.bundles_total
-    changed = result.load.source_records_inserted
-    return {
-        "fuel_station_payload_total": total,
-        "fuel_station_payload_changed": changed,
-        "fuel_station_payload_changed_ratio": round(changed / total, 4) if total else 0.0,
-    }
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"transport_fuel_stations"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_transport_fuel_stations(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_transport_fuel_stations)
-
-
-async def run_feature_place_transport_rest_areas(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """고속도로 휴게소(transport export)를 place Feature로 적재한다.
-
-    ADR-136: 자연키가 ``이름::::`` → ``이름::노선::방향``으로 한 번 바뀌는 적재는 옛 Feature를
-    퇴역시키고 새 Feature를 만든다(PG 정체를 옮기는 장치가 없다). 그 짝을 적재 전에 WARNING으로
-    남긴다 — 소비자(PinVi) 재매핑과 운영 확인이 쓴다(``docs/etl/rest-area-fuel-link.md`` §5).
-    """
-    records = await _record_list(context, "transport_rest_areas")
-    fetched_at = await _fetched_at(context)
-    bundles = await _transform_reusing_geo(
-        context,
-        rest_areas_to_bundles,
-        records,
-        fetched_at=fetched_at,
-        reverse_geocoder=_reverse_geocoder(context),
-    )
-    renames, ambiguous = plan_rest_area_identity_renames(
-        await _current_source_entity_ids(
-            context, KOR_TRAVEL_TRANSPORT_PROVIDER_NAME, DATASET_KEY_REST_AREAS
-        ),
-        (bundle.source_record.source_entity_id for bundle in bundles),
-    )
-    if renames or ambiguous:
-        context.log.warning(
-            "휴게소 정체 변화(ADR-136): %d곳이 새 자연키로 다시 만들어지고 옛 Feature는 퇴역한다. "
-            "모호 %d곳. 짝(옛 → 새): %s; 모호: %s",
-            len(renames),
-            len(ambiguous),
-            "; ".join(f"{old} -> {new}" for old, new in sorted(renames.items())),
-            ", ".join(ambiguous) or "-",
-        )
-    return await _load(
-        context,
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset_key=DATASET_KEY_REST_AREAS,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        # ADR-136: transport가 뺀 휴게소와 키가 바뀐 옛 휴게소(이름::::)는 이 완전 snapshot에
-        # 없으므로 퇴역한다(철도역·항구와 같다). 급감 가드는 두지 않는다 — 한 번의 키 변화는
-        # 옛 215를 모두 퇴역시키고 새 215를 만드는 정상 경로다(transport 쪽 0건·급감 보호는
-        # export가 한다).
-        source_entity_type=REST_AREA_SOURCE_ENTITY_TYPE,
-        retire_absent_from_snapshot=True,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS
-    | {"transport_rest_areas"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_transport_rest_areas(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_transport_rest_areas)
-
-
 async def _current_source_entity_ids(
     context: AssetExecutionContext, provider: str, dataset_key: str
 ) -> frozenset[str]:
@@ -491,88 +334,6 @@ async def _current_source_entity_ids(
         return frozenset()
     records, _expected = await read(provider=provider, dataset_key=dataset_key)
     return frozenset(record.source_entity_id for record in records)
-
-
-async def run_feature_place_transport_rail_stations(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """도시·광역철도 역(transport 기준정보 export)을 역마다 place Feature 하나로 적재한다(ADR-120).
-
-    원천은 노선마다 한 행이라 변환기가 같은 역을 묶는다 — 묶음은 전체 집합을 봐야 하므로 batch로
-    나누지 않고 한 번에 변환한다(전국 약 1천 행).
-    """
-    records = await _record_list(context, "transport_rail_stations")
-    fetched_at = await _fetched_at(context)
-    bundles = await _transform_reusing_geo(
-        context,
-        rail_stations_to_bundles,
-        records,
-        fetched_at=fetched_at,
-        reverse_geocoder=_reverse_geocoder(context),
-        existing_natural_keys=await _current_source_entity_ids(
-            context, KOR_TRAVEL_TRANSPORT_PROVIDER_NAME, DATASET_KEY_RAIL_STATIONS
-        ),
-    )
-    return await _load(
-        context,
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset_key=DATASET_KEY_RAIL_STATIONS,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        # transport가 뺀 역(또는 anchor가 바뀐 옛 자연키)은 이번 완전 snapshot에 없으므로 퇴역한다.
-        source_entity_type="rail_station",
-        retire_absent_from_snapshot=True,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"transport_rail_stations"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_transport_rail_stations(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_transport_rail_stations)
-
-
-async def run_feature_place_transport_ferry_ports(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """여객선 항구(transport 기준정보 export)를 place Feature로 적재한다(ADR-120)."""
-    records = await _record_list(context, "transport_ferry_ports")
-    fetched_at = await _fetched_at(context)
-    bundles = await _transform_reusing_geo(
-        context,
-        ferry_ports_to_bundles,
-        records,
-        fetched_at=fetched_at,
-        reverse_geocoder=_reverse_geocoder(context),
-    )
-    return await _load(
-        context,
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset_key=DATASET_KEY_FERRY_PORTS,
-        bundles=bundles,
-        authoritative_snapshot_complete=True,
-        source_entity_type="ferry_port",
-        retire_absent_from_snapshot=True,
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"transport_ferry_ports"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_transport_ferry_ports(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_transport_ferry_ports)
 
 
 #: 상세를 받지 못해 이번 run에서 뺄 수 있는 국가유산 수의 상한 — 비율(2%). 절대 수
@@ -1291,24 +1052,6 @@ async def feature_place_datagokr_visiting_breweries(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
     return await run_tracked_feature_asset(context, run_feature_place_datagokr_visiting_breweries)
-
-
-async def run_feature_place_transport_shelters(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await _travel_snapshot(context, "transport_shelters")
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS | {"transport_shelters"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_transport_shelters(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_transport_shelters)
 
 
 async def run_feature_place_krmount_points(
@@ -3020,42 +2763,6 @@ async def feature_place_khoa_beaches(
     return await run_tracked_feature_asset(context, run_feature_place_khoa_beaches)
 
 
-async def run_feature_place_transport_airports(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    """국내 운영 공항(transport export)을 place Feature로 적재한다."""
-    fetched_at = await _fetched_at(context)
-
-    async def _bundle_batches() -> AsyncIterator[Sequence[Any]]:
-        async for records in _record_batches(context, "transport_airports", batch_size=100):
-            yield await _transform_reusing_geo(
-                context,
-                airports_to_bundles,
-                records, fetched_at=fetched_at, reverse_geocoder=_reverse_geocoder(context)
-            )
-
-    return await _load_snapshot_batches(
-        context,
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset_key=DATASET_KEY_AIRPORTS,
-        batches=_bundle_batches(),
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
-
-
-@asset(
-    group_name="features_place",
-    required_resource_keys=_COMMON_RESOURCE_KEYS
-    | {"transport_airports"},
-    retry_policy=FEATURE_LOAD_RETRY_POLICY,
-    pool=GEO_HEAVY_POOL,
-)
-async def feature_place_transport_airports(
-    context: AssetExecutionContext,
-) -> DagsterFeatureLoadResult:
-    return await run_tracked_feature_asset(context, run_feature_place_transport_airports)
-
-
 async def run_feature_place_kor_travel_concierge_youtube(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
@@ -3237,10 +2944,6 @@ async def feature_event_visitkorea_festivals(
 
 
 FEATURE_LOAD_ASSETS: Final = [
-    feature_place_transport_fuel_stations,
-    feature_place_transport_rest_areas,
-    feature_place_transport_rail_stations,
-    feature_place_transport_ferry_ports,
     feature_place_krheritage_items,
     feature_event_krheritage_events,
     feature_place_mois_licenses,
@@ -3252,7 +2955,6 @@ FEATURE_LOAD_ASSETS: Final = [
     feature_place_knps_geosites,
     feature_place_datagokr_river_museums,
     feature_place_datagokr_visiting_breweries,
-    feature_place_transport_shelters,
     feature_place_krmount_points,
     feature_route_krmount_courses,
     feature_route_krforest_mountain_trails,
@@ -3270,7 +2972,6 @@ FEATURE_LOAD_ASSETS: Final = [
     feature_place_tourapi_gocamping,
     feature_place_datagokr_file_data,
     feature_place_khoa_beaches,
-    feature_place_transport_airports,
     feature_place_kor_travel_concierge_youtube,
     feature_event_visitkorea_festivals,
 ]

@@ -1,5 +1,7 @@
 # kor-travel-map
 
+> [ADR-138](docs/adr/138-map-retires-transport.md) 이후 교통 조회는 소비자가 원천에 직접 요청한다. Map은 기존 장소 검색과 참조 키를 보존한다.
+
 `kor-travel-map`은 대한민국 국내 여행 데이터를 수집해 하나의 `Feature` 계약으로
 정규화하고, PostgreSQL/PostGIS에 저장한 뒤 REST/OpenAPI로 제공하는 독립 데이터
 프로그램이다. 내부 Python 라이브러리(`kortravelmap`)와 운영용 API/backend, admin UI를

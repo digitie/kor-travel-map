@@ -471,6 +471,12 @@
         "480_ops_action_resolution"
       ],
       "revision": "481_travel_content"
+    },
+    {
+      "down_revision": [
+        "481_travel_content"
+      ],
+      "revision": "482_retire_transport_operations"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

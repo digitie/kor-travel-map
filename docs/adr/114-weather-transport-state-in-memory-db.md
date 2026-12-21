@@ -1,6 +1,6 @@
 # ADR-114 — weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다
 
-> [ADR-137](../adr/137-map-retires-weather-relay.md) 이후 Weather 중계와 적재 절차는 과거 기록이다. 소비자 전환 전에는 배포하지 않는다. 교통 범위는 유지한다.
+> ADR-137·[ADR-138](../adr/138-map-retires-transport.md) 이후 Weather·Transport 중계와 적재 절차는 과거 기록이다. 소비자 전환 전에 배포하지 않는다.
 
 - 상태: accepted(2026-12-04, 소유자) — **범위는 ADR-135로 축소**: Map Valkey에 드는 것은 PinVi **기본 화면 값**(지도
   레이어·마커·가격 라벨·주유소 현재가·휴게소 유가/먹거리·날씨 배지·날짜 칩·카드 한 줄 날씨)이다. 결정의 "PinVi는 Map

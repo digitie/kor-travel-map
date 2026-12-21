@@ -490,9 +490,6 @@ def test_docker_compose_isolates_provider_credentials_from_api() -> None:
     shared_provider_keys = {
         "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY",
         "KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY",
-        # ADR-106: OpiNet·KREX·공항은 kor-travel-transport export에서 받는다.
-        "KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_BASE_URL",
-        "KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_SERVICE_TOKEN",
     }
     all_provider_keys = shared_provider_keys | {"KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH"}
 

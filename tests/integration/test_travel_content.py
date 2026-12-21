@@ -144,33 +144,15 @@ async def test_brewery_address_correction(migrated_session: AsyncSession) -> Non
 
 
 async def test_highway_facility_viewport_filters(migrated_session: AsyncSession) -> None:
-    from datetime import UTC, datetime
-    from types import SimpleNamespace
 
     from kortravelmap.infra.admin_feature_repo import (
         admin_features_in_bbox,
         cluster_admin_features_in_bbox,
     )
     from kortravelmap.infra.feature_repo import load_bundles
-    from kortravelmap.providers.krex import rest_areas_to_bundles
-    from kortravelmap.providers.travel_content import place_bundles
+    from tests.integration._historical_places import historical_place
 
-    now = datetime.now(UTC)
-    service = SimpleNamespace(
-        name="서산휴게소",
-        route_name="서해안고속도로",
-        direction="목포",
-        lat=36.78,
-        lon=126.65,
-        phone_number=None,
-    )
-    shelter = dict(
-        name="쉼터", provider_id="1", facility_type="rest_area", latitude=36.79, longitude=126.66
-    )
-    await load_bundles(migrated_session, await rest_areas_to_bundles([service], fetched_at=now))
-    await load_bundles(
-        migrated_session, await place_bundles("transport_shelters", [shelter], fetched_at=now)
-    )
+    await load_bundles(migrated_session, [historical_place(2), historical_place(3)])
     await migrated_session.execute(
         text("UPDATE feature.features SET sido_code='44' WHERE kind='place'")
     )

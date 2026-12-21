@@ -66,8 +66,6 @@ def test_feature_load_asset_keys_registered() -> None:
         key.to_user_string() for key in defs.resolve_asset_graph().get_all_asset_keys()
     }
     assert {
-        "feature_place_transport_fuel_stations",
-        "feature_place_transport_rest_areas",
         "feature_place_krheritage_items",
         "feature_event_krheritage_events",
         "feature_place_mois_licenses",
@@ -87,7 +85,6 @@ def test_feature_load_asset_keys_registered() -> None:
         "feature_place_visitkorea_tourist_attractions",
         "feature_place_datagokr_file_data",
         "feature_place_khoa_beaches",
-        "feature_place_transport_airports",
         "feature_place_kor_travel_concierge_youtube",
         "feature_notice_krforest_landslide_forecast_issues",
         "feature_place_mcst_culture",
@@ -101,12 +98,6 @@ def test_feature_load_asset_keys_registered() -> None:
 #: 하나의 정책을 바꿔도 검사가 "그럴 수 있지"로 지나가거나, 반대로 정당한 예외
 #: 하나 때문에 검사를 통째로 느슨하게 만든다.
 _RETRY_POLICY_EXCEPTIONS: dict[str, str] = {
-    "feature_place_transport_fuel_stations": (
-        "OpiNet은 run당 호출 예산(기본 140)을 쓰는데 step 재시도는 asset을 처음부터 "
-        "다시 실행해 그 예산을 전부 다시 쓴다. 무료키 일일 한도가 300회라 "
-        "max_retries=3이면 하루 최악 560회다. 이 모드는 시군 윈도를 날짜로 "
-        "회전시키므로 올바른 재시도 주기는 60초가 아니라 다음 스케줄이다."
-    ),
     "feature_place_mois_licenses": (
         "ADR-108 재개형 적재 — 재시도는 commit된 chunk를 건너뛰고 이어 가므로 여러 번일 "
         "이유가 없다(max_retries=1, 5분 뒤). 같은 원인으로 반복 실패하면 사람이 본다 — "
@@ -231,13 +222,8 @@ _LIVE_PROVIDER_RESOURCE_KEYS = {
     "knps_geosites",
     "datagokr_river_museums",
     "datagokr_visiting_breweries",
-    "transport_shelters",
     "krmount_points",
     "krmount_courses",
-    "transport_fuel_stations",
-    "transport_rest_areas",
-    "transport_rail_stations",
-    "transport_ferry_ports",
     "krheritage_items",
     "krheritage_events",
     "mois_license_records",
@@ -257,7 +243,6 @@ _LIVE_PROVIDER_RESOURCE_KEYS = {
     "standard_rural_experience_villages",
     "datagokr_file_data_records",
     "khoa_beaches",
-    "transport_airports",
     "visitkorea_festivals",
     "visitkorea_tourist_attractions",
     "tourapi_gocamping",

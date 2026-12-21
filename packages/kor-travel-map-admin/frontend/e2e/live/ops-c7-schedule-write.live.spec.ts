@@ -83,13 +83,8 @@ type DagsterAttestation = {
   expected: string;
 };
 
-// 실수로 tick이 나가도 upstream 호출이 0인 schedule이어야 한다. 공항 fetcher
-// (`provider_fetchers.py::fetch_transport_airports`)는 krairport의 번들 정적 데이터만
-// 읽는다(keyless, network 없음). 기본 STOPPED이고 `DISABLED_FEATURE_LOAD_SCHEDULES`에
-// 없다. 옛 KMA 시간 단위 schedule은 2026-09-09에 사라졌고 Map은 weather를 더 적재하지
-// 않는다(ADR-104/105).
 const SAFE_SCHEDULE =
-  "feature_place_transport_airports_monthly_schedule" as const;
+  "__no_approved_schedule__" as const;
 const SCHEDULES_PATH = "/v1/ops/pipeline/schedules";
 const TEST_TIMEOUT = 12 * 60 * 1000;
 const STATE_WAIT_TIMEOUT = 2 * 60 * 1000;
@@ -162,6 +157,9 @@ function requireScheduleGates(testInfo: TestInfo): void {
     missing.length > 0,
     `${missing.join(", ")}=1이 없어서 schedule destructive 시나리오 전체를 실행하지 않습니다.`,
   );
+  if (String(SAFE_SCHEDULE) === "__no_approved_schedule__") {
+    throw new Error("C7 writes blocked: no approved zero-upstream target");
+  }
   test.skip(
     process.env.E2E_C7_SCHEDULE !== SAFE_SCHEDULE,
     `E2E_C7_SCHEDULE은 exact allowlist ${SAFE_SCHEDULE}이어야 합니다.`,

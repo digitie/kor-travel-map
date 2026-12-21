@@ -41,6 +41,8 @@ _ROOT: Final = Path(__file__).resolve().parents[2]
 _PROD_NOW: Final = "409_geo_release_item_reasons"
 _BEFORE: Final = "418_creation_protocol"
 _AFTER: Final = "419_retire_pg_transport_values"
+_BEFORE_PLACE_RETIREMENT: Final = "481_travel_content"
+_PLACE_RETIREMENT: Final = "482_retire_transport_operations"
 
 _T0: Final = datetime(2026, 10, 24, 0, 0, tzinfo=UTC)
 
@@ -771,4 +773,41 @@ async def test_419_rejects_a_target_membership_inserted_while_it_runs(
     finally:
         await inserter.close()
         await holder.close()
+        await connection.close()
+
+
+async def test_482_refuses_queued_place_refresh_without_partial_retirement(
+    db_at_418: tuple[Config, str],
+) -> None:
+    """활성 작업이 있으면 481과 실행 카탈로그를 함께 보존한다."""
+    from sqlalchemy.exc import DBAPIError
+
+    config, dsn = db_at_418
+    with alembic_schema_owner_role():
+        await asyncio.to_thread(command.upgrade, config, _BEFORE_PLACE_RETIREMENT)
+    connection = await _connect(dsn)
+    try:
+        member = await connection.fetchrow(
+            """
+            SELECT scope.provider_dataset_id, scope.sync_scope, scope.operation_key
+              FROM provider_sync.provider_dataset_operation_scopes AS scope
+             WHERE scope.operation_key = 'feature_place_transport_shelters_job'
+               AND scope.sync_scope = 'dataset_wide'
+            """
+        )
+        assert member is not None
+        async with connection.transaction():
+            await _insert_member_job(connection, member, "482-in-flight-probe")
+        with (
+            alembic_schema_owner_role(),
+            pytest.raises(DBAPIError, match="unfinished transport job"),
+        ):
+            await asyncio.to_thread(command.upgrade, config, _PLACE_RETIREMENT)
+        assert await _version(connection) == _BEFORE_PLACE_RETIREMENT
+        assert await connection.fetchval(
+            "SELECT is_enabled FROM provider_sync.provider_dataset_operations "
+            "WHERE operation_key = $1",
+            member["operation_key"],
+        )
+    finally:
         await connection.close()

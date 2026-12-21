@@ -48,7 +48,6 @@ _NEWLY_ENABLED = (
     "feature_place_standard_traditional_markets_monthly_schedule",
     "feature_place_krheritage_items_monthly_schedule",
     "feature_place_kor_travel_concierge_youtube_monthly_schedule",
-    "feature_place_transport_fuel_stations_weekly_schedule",
 )
 
 _RUNNING_SCHEDULES = (
@@ -74,21 +73,11 @@ _RUNNING_SCHEDULES = (
     "feature_place_standard_museums_monthly_schedule",
     "feature_place_standard_parking_lots_monthly_schedule",
     "feature_place_standard_tourist_attractions_monthly_schedule",
-    "feature_place_transport_airports_monthly_schedule",
-    "feature_place_transport_ferry_ports_weekly_schedule",
-    "feature_place_transport_rail_stations_weekly_schedule",
-    "feature_place_transport_rest_areas_weekly_schedule",
     "feature_route_krforest_dulle_trails_monthly_schedule",
     "feature_route_krforest_mountain_trails_monthly_schedule",
     "managed_file_scan_six_hourly_schedule",
     "manual_provider_dedup_detection_daily_schedule",
     "mois_localdata_source_sync_weekly_schedule",
-    "transport_state_airports_schedule",
-    "transport_state_fuel_stations_schedule",
-    "transport_state_highway_incidents_schedule",
-    "transport_state_rest_area_food_schedule",
-    "transport_state_rest_area_fuel_prices_schedule",
-    "transport_state_rest_areas_schedule",
     *_NEWLY_ENABLED,
 )
 
@@ -108,18 +97,6 @@ _SENSORS = (
 )
 
 _RUN_STATUS_SENSORS = {name for name, kind, _ in _SENSORS if kind == "RUN_STATUS"}
-
-#: Valkey 상태 적재 schedule(ADR-114) — Map PG를 읽지도 쓰지도 않아 freeze가 멈추지 않는다.
-_STATE_SCHEDULES = frozenset(
-    {
-        "transport_state_airports_schedule",
-        "transport_state_fuel_stations_schedule",
-        "transport_state_highway_incidents_schedule",
-        "transport_state_rest_area_food_schedule",
-        "transport_state_rest_area_fuel_prices_schedule",
-        "transport_state_rest_areas_schedule",
-    }
-)
 
 
 #: 코드 기본값이 RUNNING인 것(n150에서는 모두 저장 상태가 있다 — canReset true).
@@ -372,10 +349,10 @@ def _stops(fake: _FakeDagster) -> list[str]:
 
 
 def _assert_frozen(fake: _FakeDagster) -> None:
-    """Valkey 상태 schedule만 RUNNING이고 나머지 Map instigator는 전부 STOPPED다."""
+    """Map instigator는 전부 STOPPED다."""
 
     running = {name for (_, name), status in _map_statuses(fake).items() if status == "RUNNING"}
-    assert running == _STATE_SCHEDULES
+    assert not running
 
 
 def _run(job: str = "feature_place_mois_licenses_job") -> dict[str, str]:
@@ -399,12 +376,12 @@ def test_freeze_rejects_incomplete_observation(result: dict[str, Any]) -> None:
         _active_rows(result)
 
 
-def test_freeze_checks_raw_limit_before_state_exception() -> None:
+def test_freeze_checks_raw_limit_including_legacy_runs() -> None:
     rows = [
         {**_run("transport_state_fuel_stations"), "runId": str(i), "status": "MANAGED"}
         for i in range(200)
     ]
-    assert not freeze.awaited_runs(_active_rows({"results": rows[:-1]}), keep_state=True)
+    assert len(_active_rows({"results": rows[:-1]})) == 199
     with pytest.raises(freeze.FreezeError, match="상한"):
         _active_rows({"results": rows})
 
@@ -428,7 +405,7 @@ def test_freeze_stops_every_map_instigator_and_unfreeze_restores_the_exact_snaps
     document = json.loads(snapshot.read_text(encoding="utf-8"))
     assert document["format"] == "ktm-dagster-freeze/v1"
     assert document["location"] == _MAP
-    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 55
+    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 44
     recorded = {(e["kind"], e["name"]): e["status"] for e in document["instigators"]}
     assert recorded == before
 
@@ -454,78 +431,6 @@ def test_newly_enabled_schedules_are_frozen_and_restored(tmp_path: Path, name: s
     assert fake.status("schedule", name) == "STOPPED"
     assert _unfreeze(fake, snapshot) == 0
     assert fake.status("schedule", name) == "RUNNING"
-
-
-def test_valkey_state_schedules_keep_running_and_their_runs_are_not_awaited(
-    tmp_path: Path,
-) -> None:
-    """``transport_state_*``는 Map PG에 닿지 않는다 — 멈추면 상태만 낡는다.
-
-    멈춘 채 두면 창 동안 낡고, Dagster가 놓친 tick을 따라잡지 않아 하루 한 번 도는 것은 unfreeze
-    뒤 다음 cron까지 낡는다. 그 run이 창 안에서 계속 떠도 freeze는 그것을 기다리지 않는다.
-    """
-
-    fake = _FakeDagster()
-    before = _map_statuses(fake)
-    fake.runs = [_run("transport_state_fuel_stations"), _run("transport_state_highway_incidents")]
-    clock = _Clock()
-    snapshot = tmp_path / "freeze.json"
-
-    assert _freeze(fake, snapshot, clock) == 0
-    _assert_frozen(fake)
-    assert not set(_stops(fake)) & _STATE_SCHEDULES
-    # 상태 적재 run을 기다리지 않는다 — settle과 두 번째 tick만.
-    assert clock.sleeps == [90.0, 30.0]
-
-    fake.calls.clear()
-    assert _unfreeze(fake, snapshot) == 0
-    assert _map_statuses(fake) == before
-    assert not {call.split(":", 1)[1] for call in fake.calls} & _STATE_SCHEDULES
-
-
-def test_state_schedules_stopped_by_an_earlier_freeze_are_restored(tmp_path: Path) -> None:
-    """이 예외 이전 판의 freeze(상태 schedule을 RUNNING으로 적고 멈췄다)도 이어 하고 되살린다."""
-
-    fake = _FakeDagster()
-    fake.runs = [_run()]
-    snapshot = tmp_path / "freeze.json"
-    assert _freeze(fake, snapshot, wait_timeout=0.0) == 1
-    for name in _STATE_SCHEDULES:
-        fake.state[(_MAP, "schedule", name)]["status"] = "STOPPED"
-
-    fake.runs = []
-    assert _freeze(fake, snapshot, resume=True) == 0
-    assert _unfreeze(fake, snapshot) == 0
-    assert {name for name in _STATE_SCHEDULES if fake.status("schedule", name) == "RUNNING"} == (
-        _STATE_SCHEDULES
-    )
-
-
-def test_resume_does_not_refuse_a_state_schedule_turned_on_in_the_window(tmp_path: Path) -> None:
-    """상태 schedule은 freeze 대상이 아니다 — 창 안에서 켜져도 이어 하기를 막지 않는다."""
-
-    fake = _FakeDagster()
-    locations = fake.state[(_MAP, "schedule", "transport_state_airports_schedule")]
-    locations["status"] = "STOPPED"
-    fake.runs = [_run()]
-    snapshot = tmp_path / "freeze.json"
-    assert _freeze(fake, snapshot, wait_timeout=0.0) == 1
-    locations["status"] = "RUNNING"
-
-    fake.runs = []
-    assert _freeze(fake, snapshot, resume=True) == 0
-    assert locations["status"] == "RUNNING"
-
-
-def test_state_prefixes_match_the_fixture_state_schedules() -> None:
-    """가짜 webserver의 n150 구성에서 도구가 건너뛰는 것은 상태 schedule 6개뿐이다.
-
-    이름 규칙이 code location 정의와 맞는지(그리고 그 job이 Map PG에 닿지 않는지)는
-    ``packages/kor-travel-map-dagster/tests/test_freeze_skips_state_jobs.py``가 본다.
-    """
-
-    names = {*_RUNNING_SCHEDULES, *(name for name, _, _ in _SENSORS)}
-    assert {name for name in names if freeze.is_state_job(name)} == _STATE_SCHEDULES
 
 
 def test_run_status_sensors_stop_last_after_runs_drain_and_ticks_settle(tmp_path: Path) -> None:
@@ -691,7 +596,6 @@ def test_refused_freeze_changes_nothing_and_offers_no_rollback(
     rotation = tmp_path / "rotation.json"
     assert freeze.main(["freeze", "--snapshot", str(rotation)], gql=fake) == 3
     out = capsys.readouterr().out
-    assert "회전 전용 파일에 --include-state를 붙여라" in out
     assert "rollback" not in out
     assert not rotation.exists()
     assert not fake.calls
@@ -737,58 +641,24 @@ def test_resumed_snapshot_gets_the_rollback_hint_when_the_webserver_fails(
     assert f"rollback: 접으려면 unfreeze --snapshot {snapshot}" in out
 
 
-def test_include_state_stops_state_schedules_and_awaits_their_runs(tmp_path: Path) -> None:
-    """code-server 회전은 돌던 상태 run을 끊는다 — ``--include-state``는 그것도 멈추고 기다린다.
-
-    run worker는 code-server의 자식이라 회전이 함께 죽인다. 끊긴 run의 Valkey 적재 잠금은 TTL(run
-    상한 + 660초)까지 남아 그동안 뒤 run이 "잠금 — 건너뜀"으로 끝나고 상태가 낡는다.
-    """
-
+@pytest.mark.parametrize("include", [False, True])
+def test_freeze_drains_even_legacy_runs(tmp_path: Path, include: bool) -> None:
     fake = _FakeDagster()
+    legacy = "transport_state_rest_area_food_schedule"
+    fake._add(_MAP, "schedule", legacy, "RUNNING")
     before = _map_statuses(fake)
     food = _run("transport_state_rest_area_food")
     fake.run_script = [[food], [food], []]
     clock = _Clock()
     snapshot = tmp_path / "rotation.json"
 
-    assert _freeze(fake, snapshot, clock, include_state=True) == 0
+    assert _freeze(fake, snapshot, clock, include_state=include) == 0
     assert "RUNNING" not in _map_statuses(fake).values()
-    assert set(_stops(fake)) >= _STATE_SCHEDULES
+    assert legacy in _stops(fake)
     # 상태 run 대기 poll 둘, settle, 두 번째 SKIPPED tick.
     assert clock.sleeps == [30.0, 30.0, 90.0, 30.0]
 
     assert _unfreeze(fake, snapshot) == 0
-    assert _map_statuses(fake) == before
-
-
-def test_rotation_inside_a_window_with_include_state_touches_only_state_schedules(
-    tmp_path: Path,
-) -> None:
-    """창 안의 회전은 회전 전용 파일 + ``--include-state`` — 창이 남긴 상태 schedule만 멈춘다.
-
-    회전 스냅샷에는 상태 schedule만 RUNNING으로 적히므로 회전 끝 unfreeze는 그것만 되살리고 창은
-    얼어 있는 채 남는다. 창 스냅샷 파일은 건드리지 않는다.
-    """
-
-    fake = _FakeDagster()
-    before = _map_statuses(fake)
-    window = tmp_path / "window.json"
-    assert _freeze(fake, window) == 0
-    window_text = window.read_text(encoding="utf-8")
-    fake.calls.clear()
-
-    rotation = tmp_path / "rotation.json"
-    assert _freeze(fake, rotation, include_state=True) == 0
-    assert set(_stops(fake)) == _STATE_SCHEDULES
-    assert "RUNNING" not in _map_statuses(fake).values()
-
-    fake.calls.clear()
-    assert _unfreeze(fake, rotation) == 0
-    assert {call.split(":", 1)[1] for call in fake.calls} == _STATE_SCHEDULES
-    _assert_frozen(fake)
-    assert window.read_text(encoding="utf-8") == window_text
-
-    assert _unfreeze(fake, window) == 0
     assert _map_statuses(fake) == before
 
 
@@ -804,21 +674,9 @@ def test_include_state_on_a_fully_frozen_location_is_refused(
 
     rotation = tmp_path / "rotation.json"
     assert _freeze(fake, rotation, include_state=True) == 3
-    assert "회전의 freeze·unfreeze 단계를 빼라" in capsys.readouterr().out
+    assert "이미 얼어" in capsys.readouterr().out
     assert not rotation.exists()
     assert not fake.calls
-
-
-def test_freeze_ok_reports_state_runs_it_did_not_wait_for(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """``FREEZE_OK``는 Map PG writer 정지다 — 돌고 있는 상태 run 수를 따로 적는다."""
-
-    fake = _FakeDagster()
-    fake.runs = [_run("transport_state_fuel_stations"), _run("transport_state_highway_incidents")]
-    assert _freeze(fake, tmp_path / "freeze.json") == 0
-    out = capsys.readouterr().out
-    assert "active_runs=0 state_runs=2(기다리지 않음)" in out
 
 
 def test_unfreeze_waits_for_the_location_to_load_after_a_rotation(tmp_path: Path) -> None:
@@ -953,7 +811,7 @@ def test_unfreeze_reports_missing_names_and_starts_run_status_sensors_first(
     snapshot = tmp_path / "freeze.json"
     assert _freeze(fake, snapshot) == 0
     # 창 안의 배포가 schedule 하나의 이름을 지웠다.
-    del fake.state[(_MAP, "schedule", "transport_state_airports_schedule")]
+    del fake.state[(_MAP, "schedule", "consistency_dedup_refresh_daily_schedule")]
     fake.calls.clear()
 
     assert _unfreeze(fake, snapshot) == 1
@@ -1201,9 +1059,7 @@ def test_transport_retries_5xx_and_non_json_then_succeeds(server: str) -> None:
     assert sleeps == [2, 5]
 
 
-def test_transport_does_not_follow_redirects_with_credentials(
-    server: str, tmp_path: Path
-) -> None:
+def test_transport_does_not_follow_redirects_with_credentials(server: str, tmp_path: Path) -> None:
     auth = tmp_path / "auth"
     auth.write_text("user:pw\n", encoding="utf-8")
     _Handler.replies = [(307, b"", {"location": "http://elsewhere.invalid/graphql"})]

@@ -67,19 +67,11 @@ def test_provider_direct_marker_icons_are_renderable_by_ts() -> None:
     from kortravelmap.providers import (
         FESTIVAL_MARKER_ICON,
         LANDSLIDE_FORECAST_MARKER_ICON,
-        OPINET_STATION_MARKER_ICON,
-        REST_AREA_MARKER_ICON,
-        TRAFFIC_NOTICE_MARKER_ICON,
     )
-    from kortravelmap.providers.krex import REST_AREA_PRICE_MARKER_ICON
 
     emitted = {
         FESTIVAL_MARKER_ICON,
         LANDSLIDE_FORECAST_MARKER_ICON,
-        OPINET_STATION_MARKER_ICON,
-        REST_AREA_MARKER_ICON,
-        REST_AREA_PRICE_MARKER_ICON,
-        TRAFFIC_NOTICE_MARKER_ICON,
     }
     missing = sorted(emitted - _ts_maki_glyph_keys())
     assert not missing, (

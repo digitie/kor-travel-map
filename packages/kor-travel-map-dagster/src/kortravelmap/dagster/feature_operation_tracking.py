@@ -45,17 +45,15 @@ from dagster import MAX_RUNTIME_SECONDS_TAG, InitResourceContext, resource
 from .quota_exhaustion import (
     raise_terminal_if_provider_schema_drift,
     raise_terminal_if_quota_exhausted,
-    raise_terminal_if_transport_unrecoverable,
 )
+from .run_deadline import run_deadline
 from .stall_watchdog import stall_watchdog
-from .transport_http_metrics import observing_transport_http, transport_http_metadata
 from .upstream_requests import (
     UPSTREAM_REQUESTS_METADATA_KEY,
     counting_upstream_requests,
     observed_upstream_requests,
 )
 from .upstream_retry import sharing_run_retry_budget
-from .upstream_signal import run_deadline
 
 _T = TypeVar("_T")
 _MISSING = object()
@@ -600,9 +598,6 @@ def _log_spend_on_failure(context: Any) -> None:
 
     한 번도 세지 않았으면 아무것도 남기지 않는다. "세지 않았다"를 "0번 썼다"로
     보이게 하는 것이 이 저장소가 이미 한 번 낸 사고다.
-
-    transport export를 불렀으면 요청 계측(``transport_http_*``·``transport_server_*``)도 한 줄로
-    남긴다 — 503 code·timeout으로 끝난 run에서 "어디서 느렸나"를 답할 자리가 이것뿐이다.
     """
 
     log = getattr(context, "log", None)
@@ -615,12 +610,6 @@ def _log_spend_on_failure(context: Any) -> None:
             "실패로 끝났지만 upstream 요청은 나갔다 (%s=%d)",
             UPSTREAM_REQUESTS_METADATA_KEY,
             observed,
-        )
-    transport = transport_http_metadata()
-    if transport:
-        warning(
-            "실패로 끝난 run의 transport 요청 계측: %s",
-            " ".join(f"{key}={value}" for key, value in transport.items()),
         )
 
 
@@ -646,14 +635,12 @@ async def run_tracked_feature_asset(
     **Failure metadata**에 싣고(output이 아니라 실패 이벤트에 붙으므로 남는다),
     그 밖의 실패는 아래 :func:`_log_spend_on_failure`가 경고 로그로 남긴다.
     """
-    # 재시도 예산도 step(run 경계) 하나에 하나다 — 이 안의 transport fetcher가 나눠 쓴다.
     # I/O 없이 멈춘 step은 task 스택을 남긴다(2026-10-23 MCST 3.5시간 무이벤트,
     # :mod:`~.stall_watchdog`).
     async with stall_watchdog(getattr(context, "log", None)):
         with (
             counting_upstream_requests(),
             sharing_run_retry_budget(),
-            observing_transport_http(),
             feature_load_run_scope(feature_load_scope_for_run(context)),
         ):
             guard = await ensure_authoritative_feature_operation_guard(
@@ -666,7 +653,6 @@ async def run_tracked_feature_asset(
                 except Exception as exc:
                     _log_spend_on_failure(context)
                     raise_terminal_if_quota_exhausted(exc)
-                    raise_terminal_if_transport_unrecoverable(exc)
                     raise_terminal_if_provider_schema_drift(exc)
                     raise
             membership = _single_membership_for_asset(guard)
@@ -677,7 +663,6 @@ async def run_tracked_feature_asset(
                 await _append_failed_attempt(context, guard, membership, exc)
                 _log_spend_on_failure(context)
                 raise_terminal_if_quota_exhausted(exc)
-                raise_terminal_if_transport_unrecoverable(exc)
                 raise_terminal_if_provider_schema_drift(exc)
                 raise
             mutation = await guard.client.finish_dagster_feature_membership(

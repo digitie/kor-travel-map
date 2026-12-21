@@ -75,10 +75,6 @@ TRANSIENT_RESULT_CODES: Final[dict[str, tuple[str, frozenset[str]]]] = {
 #: - ``datagokr`` · ``mois`` · ``krmois`` — 쿼터 전용 예외 자체가 없다(datagokr·mois는 결과
 #:   코드로 잡는다 — :data:`RESULT_CODE_QUOTA_ATTRIBUTES`).
 #:
-#: 2026-10-01 — ``("airkorea", "AirKoreaRateLimitError")``를 뺐다(ADR-105: Map은 에어코리아를
-#: 부르지 않는다). 2026-10-02 — ``("krex", "KrexQuotaExceededError")``·
-#: ``("opinet", "OpinetRateLimitError")``도 뺐다(ADR-106: 그 데이터는 kor-travel-transport
-#: export에서 받고 상류 쿼터는 transport가 진다). 남은 선언이 없어 집합이 비었다 —
 #: ``failure_kind`` 경로는 그대로 산다. 새 쿼터 예외는 여기 ``(모듈, 클래스)``로 더한다.
 QUOTA_EXCEPTION_TYPES: Final[frozenset[tuple[str, str]]] = frozenset()
 

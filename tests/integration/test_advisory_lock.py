@@ -105,11 +105,6 @@ async def test_provider_run_lock_body_runs_on_the_dagster_single_connection_pool
     """
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    from kortravelmap.providers.kor_travel_transport import (
-        DATASET_KEY_HIGHWAY_INCIDENTS,
-        KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-    )
-
     key = "provider-run:test:dagster-single-connection"
     engine = create_async_engine(
         dagster_runtime_engine.url,
@@ -124,8 +119,8 @@ async def test_provider_run_lock_body_runs_on_the_dagster_single_connection_pool
         async with migrated_engine.connect() as competitor:
             async with client.provider_run_lock(key):
                 watermark = await client.get_notice_snapshot_watermark(
-                    provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-                    dataset_key=DATASET_KEY_HIGHWAY_INCIDENTS,
+                    provider="kor-travel-transport",
+                    dataset_key="transport_highway_incidents",
                     source_entity_type="traffic_notice",
                 )
                 assert watermark is None or watermark.utcoffset() is not None

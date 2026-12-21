@@ -66,12 +66,6 @@ from .assets import (
     run_feature_place_standard_tourist_attractions,
     run_feature_place_standard_traditional_markets,
     run_feature_place_tourapi_gocamping,
-    run_feature_place_transport_airports,
-    run_feature_place_transport_ferry_ports,
-    run_feature_place_transport_fuel_stations,
-    run_feature_place_transport_rail_stations,
-    run_feature_place_transport_rest_areas,
-    run_feature_place_transport_shelters,
     run_feature_place_visitkorea_tourist_attractions,
     run_feature_route_krforest_dulle_trails,
     run_feature_route_krforest_mountain_trails,
@@ -111,12 +105,6 @@ from .provider_fetchers import (
     fetch_standard_traditional_markets,
     fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
-    fetch_transport_airports,
-    fetch_transport_ferry_ports,
-    fetch_transport_fuel_stations,
-    fetch_transport_rail_stations,
-    fetch_transport_rest_areas_linked,
-    fetch_transport_shelters,
     fetch_visitkorea_festivals,
     fetch_visitkorea_tourist_attractions,
 )
@@ -164,9 +152,7 @@ class RunnerResources:
 PROVIDER_RATE_GATES: Final[Mapping[str, float]] = MappingProxyType({})
 """프로세스를 가로지르는 provider 단위 rate gate — 이름 → 교대 간격(초).
 
-**현재 선언된 gate는 없다.** 유일한 사용자였던 krex(초당 5건)는 ADR-106으로 Map이 직접
-부르지 않게 되었다 — 휴게소·돌발은 kor-travel-transport export에서 받고, 상류 rate는
-transport가 지킨다. 장치는 남긴다: 새 rate-limited provider가 생기면 여기 한 줄로 켠다.
+현재 선언된 gate는 없다. rate-limited provider가 생기면 여기에 등록한다.
 
 **왜 advisory lock인가.** 같은 Postgres를 보는 모든 worker run이 이 키를 두고
 경합하므로, Dagster 설정이나 프로세스 수와 무관하게 성립한다.
@@ -766,30 +752,6 @@ def _operation_specs(
 
 _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
     *_operation_specs(
-        "feature_place_transport_fuel_stations_job",
-        run=run_feature_place_transport_fuel_stations,
-        resources=_records("transport_fuel_stations", fetch_transport_fuel_stations),
-        asset_key="feature_place_transport_fuel_stations",
-    ),
-    *_operation_specs(
-        "feature_place_transport_rest_areas_job",
-        run=run_feature_place_transport_rest_areas,
-        resources=_records("transport_rest_areas", fetch_transport_rest_areas_linked),
-        asset_key="feature_place_transport_rest_areas",
-    ),
-    *_operation_specs(
-        "feature_place_transport_rail_stations_job",
-        run=run_feature_place_transport_rail_stations,
-        resources=_records("transport_rail_stations", fetch_transport_rail_stations),
-        asset_key="feature_place_transport_rail_stations",
-    ),
-    *_operation_specs(
-        "feature_place_transport_ferry_ports_job",
-        run=run_feature_place_transport_ferry_ports,
-        resources=_records("transport_ferry_ports", fetch_transport_ferry_ports),
-        asset_key="feature_place_transport_ferry_ports",
-    ),
-    *_operation_specs(
         "feature_place_krheritage_items_job",
         run=run_feature_place_krheritage_items,
         resources=_records("krheritage_items", fetch_krheritage_items),
@@ -854,12 +816,6 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         run=run_feature_place_datagokr_visiting_breweries,
         resources=_records("datagokr_visiting_breweries", fetch_datagokr_visiting_breweries),
         asset_key="feature_place_datagokr_visiting_breweries",
-    ),
-    *_operation_specs(
-        "feature_place_transport_shelters_job",
-        run=run_feature_place_transport_shelters,
-        resources=_records("transport_shelters", fetch_transport_shelters),
-        asset_key="feature_place_transport_shelters",
     ),
     *_operation_specs(
         "feature_place_krmount_points_job",
@@ -970,12 +926,6 @@ _OPERATION_RUNNER_SPEC_ROWS: Final[tuple[FeatureUpdateRunnerSpec, ...]] = (
         run=run_feature_place_khoa_beaches,
         resources=_records("khoa_beaches", fetch_khoa_beaches),
         asset_key="feature_place_khoa_beaches",
-    ),
-    *_operation_specs(
-        "feature_place_transport_airports_job",
-        run=run_feature_place_transport_airports,
-        resources=_records("transport_airports", fetch_transport_airports),
-        asset_key="feature_place_transport_airports",
     ),
     *_operation_specs(
         "feature_place_kor_travel_concierge_youtube_job",

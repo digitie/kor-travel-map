@@ -5,10 +5,6 @@ from datagokr import PublicRuralExperienceVillage
 from krmount import Record, parse_gpx
 from shapely import from_wkt
 
-from kortravelmap.providers.kor_travel_transport import (
-    TransportExportContractError,
-    parse_rest_area,
-)
 from kortravelmap.providers.travel_content import mountain_route, place_bundles, village_sources
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
@@ -46,25 +42,6 @@ def test_gpx_keeps_segments_and_source_namespace() -> None:
     assert len(from_wkt(a.feature.geom).geoms) == 2
     assert a.source_record.raw_data["mountain_name"] is None
 
-
-async def test_shelters_are_not_service_areas() -> None:
-    row = dict(
-        name="쉼터",
-        provider_id="1",
-        facility_type="rest_area",
-        latitude=37.1,
-        longitude=127.1,
-        parking_spaces=0,
-    )
-    [shelter] = await place_bundles("transport_shelters", [row], fetched_at=NOW)
-    assert shelter.feature.marker_icon != "fast-food"
-    assert shelter.feature.detail.facility_info["parking_spaces"] == 0
-    with pytest.raises(TransportExportContractError):
-        parse_rest_area(row)
-    with pytest.raises(ValueError, match="invalid shelter type"):
-        await place_bundles(
-            "transport_shelters", [dict(row, facility_type="service_area")], fetched_at=NOW
-        )
 
 
 async def test_course_ids_can_repeat_at_different_points() -> None:

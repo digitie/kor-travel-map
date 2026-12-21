@@ -16,12 +16,6 @@ from kortravelmap.infra.feature_update_executor import (
 )
 from kortravelmap.providers.feature_operation_registry import feature_operation_handler_keys
 from kortravelmap.providers.knps import PROVIDER_NAME as KNPS_PROVIDER_NAME
-from kortravelmap.providers.kor_travel_transport import (
-    DATASET_KEY_FUEL_STATIONS as OPINET_STATION_DATASET_KEY,
-)
-from kortravelmap.providers.kor_travel_transport import (
-    KOR_TRAVEL_TRANSPORT_PROVIDER_NAME as OPINET_PROVIDER_NAME,
-)
 from kortravelmap.providers.mois import DATASET_KEY_BULK
 from kortravelmap.providers.mois import PROVIDER_NAME as MOIS_PROVIDER_NAME
 from kortravelmap.settings import KorTravelMapSettings
@@ -34,7 +28,6 @@ from kortravelmap.dagster.feature_update_runner import (
     RunnerResources,
 )
 from kortravelmap.dagster.mcst_features import MCST_FEATURE_ASSETS
-from kortravelmap.dagster.provider_fetchers import ProviderCredentialMissing
 
 
 @dataclass(frozen=True)
@@ -67,7 +60,7 @@ def _scope(
     dataset_key: str = "places",
     scope_type: str = "provider_dataset",
     sync_scope: str | None = "dataset_wide",
-    operation_key: str = "feature_place_transport_fuel_stations_job",
+    operation_key: str = "feature_place_krforest_arboretums_job",
 ) -> ProviderDatasetRefreshScope:
     request_scope: dict[str, object]
     if scope_type == "provider_dataset":
@@ -138,10 +131,10 @@ async def test_feature_update_asset_runner_dispatches_asset_spec() -> None:
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=_resources,
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -151,17 +144,17 @@ async def test_feature_update_asset_runner_dispatches_asset_spec() -> None:
     assert called == [
         {
             "records": ("a", "b"),
-            "asset_key": "feature_place_transport_fuel_stations",
+            "asset_key": "feature_place_krforest_arboretums",
             "membership": ProviderDatasetOperationMembership(
                 provider_dataset_id=1,
                 sync_scope="dataset_wide",
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
             ),
         }
     ]
     assert result.provider == "demo"
     assert result.dataset_key == "places"
-    assert result.operation_key == "feature_place_transport_fuel_stations_job"
+    assert result.operation_key == "feature_place_krforest_arboretums_job"
     assert result.loaded_feature_ids == ("feature-1", "feature-2")
     assert result.loaded_count == 2
     assert result.metadata is not None
@@ -194,10 +187,10 @@ async def test_feature_update_asset_runner_direct_raw_path_has_zero_tracking() -
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_raw,
                 resources=lambda _settings, _scope: RunnerResources({}),
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -258,10 +251,10 @@ async def test_feature_update_asset_runner_closes_resources_when_bind_fails(
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=_resources,
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -307,10 +300,10 @@ async def test_feature_update_asset_runner_keeps_unbound_evidence_client(
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=lambda _settings, _scope: RunnerResources({}),
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -336,10 +329,10 @@ async def test_feature_update_asset_runner_types_resource_initialization_failure
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=_resources,
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -363,10 +356,10 @@ async def test_generic_run_failure_uses_effective_external_system_scope() -> Non
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=lambda _settings, _scope: RunnerResources({}),
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -375,10 +368,10 @@ async def test_generic_run_failure_uses_effective_external_system_scope() -> Non
         await runner(
             cast(Any, object()),
             _scope(
-                provider=OPINET_PROVIDER_NAME,
-                dataset_key=OPINET_STATION_DATASET_KEY,
+                provider="python-krforest-api",
+                dataset_key="krforest_arboretums",
                 sync_scope="external_system:tripmate",
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
             ),
         )
 
@@ -393,7 +386,7 @@ async def test_feature_update_asset_runner_preserves_typed_failure_when_teardown
     failure = ProviderDatasetRefreshFailure(
         provider_dataset_id=1,
         sync_scope="dataset_wide",
-        operation_key="feature_place_transport_fuel_stations_job",
+        operation_key="feature_place_krforest_arboretums_job",
         message="provider failed",
     )
 
@@ -409,10 +402,10 @@ async def test_feature_update_asset_runner_preserves_typed_failure_when_teardown
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=lambda _settings, _scope: RunnerResources({}, (_teardown,)),
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -440,10 +433,10 @@ async def test_feature_update_asset_runner_types_teardown_failure_after_success(
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=lambda _settings, _scope: RunnerResources({}, (_teardown,)),
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -474,15 +467,15 @@ async def test_feature_update_asset_runner_rejects_unknown_operation_key() -> No
         await runner(object(), _scope(operation_key="feature_unknown_job"))
 
 
-async def test_feature_update_asset_runner_runs_targeted_transport_fuel_requests() -> None:
-    """OpiNet 쿼터 보호용 targeted 생략은 ADR-106으로 사라졌다 — transport export는 쿼터가 없다."""
+async def test_feature_update_asset_runner_runs_targeted_dataset_requests() -> None:
+    """대상을 지정한 요청도 지정된 적재 handler에 전달한다."""
     called: list[str] = []
 
     async def _run(context: object) -> _FakeAssetResult:
-        called.extend(cast(Any, cast(Any, context).resources).transport_fuel_stations)
+        called.extend(cast(Any, cast(Any, context).resources).krforest_arboretums)
         return _FakeAssetResult(
-            provider=OPINET_PROVIDER_NAME,
-            dataset_key=OPINET_STATION_DATASET_KEY,
+            provider="python-krforest-api",
+            dataset_key="krforest_arboretums",
             feature_ids=("station-1",),
         )
 
@@ -492,12 +485,12 @@ async def test_feature_update_asset_runner_runs_targeted_transport_fuel_requests
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=lambda _s, _scope: RunnerResources(
-                    {"transport_fuel_stations": ("fetched",)}
+                    {"krforest_arboretums": ("fetched",)}
                 ),
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -505,10 +498,10 @@ async def test_feature_update_asset_runner_runs_targeted_transport_fuel_requests
     result = await runner(
         object(),
         _scope(
-            provider=OPINET_PROVIDER_NAME,
-            dataset_key=OPINET_STATION_DATASET_KEY,
+            provider="python-krforest-api",
+            dataset_key="krforest_arboretums",
             scope_type="center_radius",
-            operation_key="feature_place_transport_fuel_stations_job",
+            operation_key="feature_place_krforest_arboretums_job",
         ),
     )
 
@@ -521,10 +514,10 @@ async def test_feature_update_asset_runner_allows_opinet_provider_wide_refresh()
 
     async def _run(context: object) -> _FakeAssetResult:
         context_any = cast(Any, context)
-        called.extend(cast(Any, context_any.resources).opinet_records)
+        called.extend(cast(Any, context_any.resources).arboretum_records)
         return _FakeAssetResult(
-            provider=OPINET_PROVIDER_NAME,
-            dataset_key=OPINET_STATION_DATASET_KEY,
+            provider="python-krforest-api",
+            dataset_key="krforest_arboretums",
             feature_ids=("station-1",),
         )
 
@@ -532,7 +525,7 @@ async def test_feature_update_asset_runner_allows_opinet_provider_wide_refresh()
         _settings: KorTravelMapSettings,
         _scope: ProviderDatasetRefreshScope,
     ) -> RunnerResources:
-        return RunnerResources({"opinet_records": ("fetched",)})
+        return RunnerResources({"arboretum_records": ("fetched",)})
 
     runner = FeatureUpdateAssetRunner(
         common_resources={},
@@ -540,10 +533,10 @@ async def test_feature_update_asset_runner_allows_opinet_provider_wide_refresh()
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_run,
                 resources=_resources,
-                asset_key="feature_place_transport_fuel_stations",
+                asset_key="feature_place_krforest_arboretums",
             ),
         ),
     )
@@ -551,8 +544,8 @@ async def test_feature_update_asset_runner_allows_opinet_provider_wide_refresh()
     result = await runner(
         object(),
         _scope(
-            provider=OPINET_PROVIDER_NAME,
-            dataset_key=OPINET_STATION_DATASET_KEY,
+            provider="python-krforest-api",
+            dataset_key="krforest_arboretums",
         ),
     )
 
@@ -765,37 +758,6 @@ def test_default_runner_covers_every_canonical_operation_handler() -> None:
     assert frozenset(runner._specs) == feature_operation_handler_keys()  # noqa: SLF001
 
 
-async def test_transport_missing_token_is_typed_before_any_request() -> None:
-    runner = FeatureUpdateAssetRunner(
-        common_resources={
-            "kor_travel_map_client": object(),
-            "reverse_geocoder": None,
-            "fetched_at": None,
-            "strict_address": "off",
-        },
-        log=_Log(),
-        settings_factory=lambda: KorTravelMapSettings.model_construct(
-            kor_travel_transport_base_url="http://127.0.0.1:14001",
-            kor_travel_transport_service_token=None,
-            kor_travel_transport_page_size=500,
-            kor_travel_transport_timeout_seconds=30.0,
-        ),
-    )
-
-    with pytest.raises(ProviderDatasetRefreshFailure) as exc_info:
-        await runner(
-            object(),
-            _scope(
-                provider=OPINET_PROVIDER_NAME,
-                dataset_key=OPINET_STATION_DATASET_KEY,
-                operation_key="feature_place_transport_fuel_stations_job",
-            ),
-        )
-
-    failure = exc_info.value
-    assert failure.provider_dataset_id == 1
-    assert isinstance(failure.__cause__, ProviderCredentialMissing)
-    assert "KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_SERVICE_TOKEN" in str(failure.__cause__)
 
 
 # -- spec 카탈로그 무결성 --------------------------------------------------
@@ -821,14 +783,14 @@ def test_runner_rejects_two_specs_claiming_the_same_operation_key() -> None:
     """
     duplicated = tuple(
         FeatureUpdateRunnerSpec(
-            operation_key="feature_place_transport_fuel_stations_job",
+            operation_key="feature_place_krforest_arboretums_job",
             run=_unused_run,
             resources=_empty_resources,
             asset_key=asset_key,
         )
         for asset_key in (
-            "feature_place_transport_fuel_stations",
-            "feature_place_transport_rest_areas",
+            "feature_place_krforest_arboretums",
+            "feature_place_krforest_recreation_forests",
         )
     )
 
@@ -864,17 +826,17 @@ async def test_runner_rejects_a_spec_whose_asset_key_is_not_the_handler_asset() 
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_transport_fuel_stations_job",
+                operation_key="feature_place_krforest_arboretums_job",
                 run=_unused_run,
                 resources=_empty_resources,
                 # 실재하는 asset이지만 이 operation의 handler asset은 아니다.
-                asset_key="feature_place_transport_rest_areas",
+                asset_key="feature_place_krforest_recreation_forests",
             ),
         ),
     )
 
     with pytest.raises(RuntimeError, match="asset_key가 canonical operation handler와 다름"):
-        await runner(object(), _scope(operation_key="feature_place_transport_fuel_stations_job"))
+        await runner(object(), _scope(operation_key="feature_place_krforest_arboretums_job"))
 
 
 def test_mcst_runner_rejects_a_member_that_maps_to_no_registered_slug(

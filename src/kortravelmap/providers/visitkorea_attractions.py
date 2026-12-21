@@ -257,8 +257,7 @@ TOURAPI_LCLS2_CATEGORY: Final[Mapping[str, PlaceCategoryCode]] = {
 정의서), VE06~VE10·VE12는 문화시설(14), LS·AC·VE10은 레포츠(28)에서 온다
 (``docs/etl/visitkorea-tourist-attraction-etl.md`` §3.1)."""
 
-#: 적재하지 않는 2단계 — 교통시설(VE11: 공항·기차역·여객선·휴게소·지하철)은 transport 원천
-#: (``kor-travel-transport``)이 정본이라, TourAPI 행을 더하면 dedup 쌍 없이 중복 place가 된다.
+#: VE11 교통시설은 기존 장소와 겹쳐 독립 적재하지 않는다. 교통 연동 종료 뒤에도 과거 ID를 보존한다.
 _SKIPPED_LCLS2: Final[frozenset[str]] = frozenset({"VE11"})
 
 

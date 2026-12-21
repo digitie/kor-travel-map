@@ -11,17 +11,8 @@ usage:
 옛 ``~/freeze.py``는 산사태 schedule과 update-request 큐 sensor 둘만 멈췄다. PG에 쓰는 나머지
 Map instigator(MOIS·consistency·GC·file scan·feature 적재 schedule 등 약 42개)는 그대로 돌았다
 (수집 실패 감사 2026-11-23 §1.4, §4 #10). 이 도구는 **Map code location 하나의** schedule·sensor
-전체를 대상으로 한다. 다른 location(PinVi·concierge)은 읽지도 바꾸지도 않는다. 기본 예외는 Map PG에
-쓰지 않는 Valkey 상태 적재 schedule(``transport_state_*``, ADR-114)이다 —
-멈추지 않고 그 run도 기다리지 않는다(``STATE_JOB_PREFIXES``). 멈추면 창 동안과 창 뒤 다음 cron까지
-PinVi가 보는 교통 상태가 낡는다. 그래서 ``FREEZE_OK``는 "Map location 정지"가 아니라 "Map PG
-writer 정지"다 — 상태 run은 계속 뜨고 돈다(``after:`` 줄의 ``state_runs``).
-
-``--include-state``는 그 schedule도 멈추고 그 run도 기다린다. code-server를 다시 띄우는 회전과 공용
-PG 재생성 창에 쓴다 — 회전은 돌던 상태 run을 끊는다(``DefaultRunLauncher``의 run worker는
-code-server의 자식이다). 끊긴 run의 Valkey 적재 잠금은 TTL(run 상한 + 660초)까지 남아 그동안 뒤
-run이 "잠금 — 건너뜀"으로 끝난다. 상태 run도 run 프로세스가 정의를 import할 때 Map PG
-(``ops.dagster_schedule_overrides``)를 읽으므로 PG가 없으면 시작하지 못한다.
+전체를 대상으로 한다. 다른 location(PinVi·concierge)은 읽지도 바꾸지도 않는다.
+--include-state는 호환용이며 모든 Map run을 기다린다.
 
 freeze
   0. 스냅샷 경로는 절대 경로만 받는다(다른 cwd에서 다시 돌려 엉뚱한 새 스냅샷을 쓰지 않게).
@@ -32,12 +23,8 @@ freeze
      아무것도 되살리지 못한다.
   1. 모든 schedule·sensor의 상태·코드 기본값·저장 상태 여부를 스냅샷 파일에 남긴다
      (0600, 임시 파일 → fsync → rename).
-  2. launcher(schedule 전부와 RUN_STATUS가 아닌 sensor, ``--include-state``가 없으면 Valkey 상태
-     schedule 제외)를 멈춘다. 하나라도 실패하면 run-status sensor는 켜 둔 채 1로 끝난다(계속 도는
-     launcher가 낸 run을 관찰할 sensor가 남아야 한다).
-  3. Map run 중 끝나지 않은 것(QUEUED·NOT_STARTED·STARTING·STARTED·MANAGED·CANCELING,
-     ``--include-state``가 없으면 Valkey 상태 적재 run 제외)이 0이 될 때까지 기다린다(진행 표시,
-     ``--wait-timeout``).
+  2. 모든 launcher를 멈춘다. 실패 시 관찰 sensor를 유지한다.
+  3. Map의 활성 run이 0이 될 때까지 기다린다.
   4. run-status sensor가 마지막 terminal 사건을 DB에 반영했는지 본다 — ``--settle``초 뒤, 켜진
      run-status sensor마다 run이 0이 된 뒤 사유 없는 SKIPPED(처리할 사건 없음) tick을 서로 다른 두
      시각에 볼 때까지. 사유 있는 SKIPPED는 사건 하나를 처리한 tick이다(failure sensor).
@@ -45,7 +32,7 @@ freeze
      completion job run을 **낸다**. 새 run이 있으면 3으로 돌아간다.
   5. run-status sensor를 멈추고 run을 다시 센다. 그 사이 run이 생겼으면 방금 멈춘 run-status
      sensor를 되살리고 1로 끝난다.
-  6. (기본은 Valkey 상태 schedule 말고) 전부 STOPPED이고 기다리는 run이 0이면 ``FREEZE_OK``(0).
+  6. 전부 STOPPED이고 기다리는 run이 0이면 ``FREEZE_OK``(0).
      대기 초과·실패는 ``FREEZE_INCOMPLETE``(1)이고, ``--resume``으로 같은 명령을 다시 돌리면 이어
      한다. 1·2로 끝났고 이번 호출이 스냅샷을 썼거나 ``--resume``으로 이어 받았으면 ``rollback:``
      줄로 되돌리는 길을 적는다.
@@ -63,9 +50,7 @@ unfreeze
   ``<FILE>.restored-<UTC>``로 옮긴다. 스냅샷 때 RUNNING이 코드 기본값 덕(저장 행 없음)이었는데
   회전이 그 기본값을 STOPPED로 내렸으면 되살리지 않고 ``reset``한다(코드가 내린 결정을 따른다).
   ``--max-age-hours``(기본 48)보다 오래된 스냅샷은 거부한다.
-  창 안에 놓친 cron tick은 Dagster가 따라잡지 않는다. Valkey 상태 schedule은 기본 freeze가 멈추지
-  않으므로 대개 할 일이 없다 — ``--include-state``나 이 예외 이전 판이 멈춘 스냅샷이면(스냅샷
-  RUNNING·지금 STOPPED) 다른 것과 같이 되살린다. 회전 직후에는 location이 다시 로드되기 전이라
+  창 안에 놓친 cron tick은 Dagster가 따라잡지 않는다. 회전 직후에는 location이 다시 로드되기 전이라
   webserver가 ``RepositoryNotFoundError``를 낸다 — 그동안 ``--location-wait``초(기본 300)까지
   기다린다. 1·2로 끝나고 스냅샷이 남으면 location이 (일부) 얼어 있다는 ``retry:`` 줄을 적는다.
 
@@ -126,23 +111,6 @@ EXIT_OK = 0
 EXIT_INCOMPLETE = 1
 EXIT_ERROR = 2
 EXIT_REFUSED = 3
-
-#: Valkey 상태 적재(ADR-114 ``transport_state`` 모듈)의 job·schedule 이름 접두어.
-#: 이 job은 Map PG에 쓰지 않는다(``kor_travel_map_client``를 요구하지 않고 operation tag가 없어
-#: run-status sensor도 PG에 반영하지 않는다). 읽기는 하나 있다 — Map run은 모두 run 프로세스가
-#: 정의를 import할 때 ``ops.dagster_schedule_overrides``를 읽고, 운영 compose는 그것을 필수로 둬
-#: PG에 닿지 못하면 run이 시작하지 못한다. 기본 freeze는 이 schedule을 멈추지 않고 run 대기에서 이
-#: run을 세지 않는다 — 멈추면 창 동안 PinVi가 보는 교통 상태가 낡고, 하루 한 번 도는 것은
-#: unfreeze 뒤에도 다음 cron까지(최대 약 24시간) 낡는다(Dagster는 놓친 tick을 따라잡지 않는다).
-#: 접두어와 정의의 대조는
-#: ``packages/kor-travel-map-dagster/tests/test_freeze_skips_state_jobs.py``가 한다.
-STATE_JOB_PREFIXES = ("transport_state_",)
-
-
-def is_state_job(name: object) -> bool:
-    """Valkey 상태 적재 job 또는 그 schedule의 이름인가."""
-
-    return isinstance(name, str) and name.startswith(STATE_JOB_PREFIXES)
 
 
 class Gql(Protocol):
@@ -369,12 +337,6 @@ class Instigator:
 
         return self.kind == "sensor" and self.sensor_type == "RUN_STATUS"
 
-    @property
-    def is_state(self) -> bool:
-        """Valkey 상태 적재 schedule — freeze 대상이 아니다(``STATE_JOB_PREFIXES``)."""
-
-        return self.kind == "schedule" and is_state_job(self.name)
-
 
 @dataclass(frozen=True)
 class Target:
@@ -404,9 +366,7 @@ def _repository(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_instigators(gql: Gql, target: Target) -> dict[str, Instigator]:
-    repo = _repository(
-        gql(query=_REPOSITORY_QUERY, variables={"s": target.repository_selector()})
-    )
+    repo = _repository(gql(query=_REPOSITORY_QUERY, variables={"s": target.repository_selector()}))
     try:
         return _parse_instigators(repo)
     except (KeyError, TypeError, AttributeError) as exc:
@@ -477,7 +437,7 @@ def active_runs(gql: Gql, target: Target) -> list[dict[str, str]]:
     if not isinstance(runs, dict) or runs.get("__typename") != "Runs":
         raise FreezeError("run 목록을 읽지 못했다")
     rows = runs.get("results")
-    # 상태 적재 작업을 빼기 전에 잘린 목록부터 거부한다.
+    # 관측 상한에 걸린 목록을 거부한다.
     if not isinstance(rows, list) or len(rows) >= RUN_LIST_LIMIT:
         raise FreezeError("run 목록이 불완전하거나 조회 상한에 도달했다")
     for row in rows:
@@ -488,18 +448,6 @@ def active_runs(gql: Gql, target: Target) -> list[dict[str, str]]:
         ):
             raise FreezeError("run 행이 올바르지 않다")
     return rows
-
-
-def awaited_runs(runs: Iterable[dict[str, str]], *, keep_state: bool) -> list[dict[str, str]]:
-    """freeze가 기다리는 run — ``keep_state``면 Valkey 상태 적재 run을 뺀다."""
-
-    return [run for run in runs if not (keep_state and is_state_job(run.get("jobName")))]
-
-
-def writer_runs(gql: Gql, target: Target, *, keep_state: bool = True) -> list[dict[str, str]]:
-    """끝나지 않은 Map run 중 freeze가 기다리는 것."""
-
-    return awaited_runs(active_runs(gql, target), keep_state=keep_state)
 
 
 def _ok(data: dict[str, Any], field: str, ok_type: str) -> None:
@@ -661,11 +609,7 @@ def _absolute(path: Path) -> Path:
 
 def _summary(items: dict[str, Instigator]) -> str:
     running = sum(1 for item in items.values() if item.status == "RUNNING")
-    state = sum(1 for item in items.values() if item.is_state and item.status == "RUNNING")
-    return (
-        f"instigators={len(items)} running={running} stopped={len(items) - running} "
-        f"(running 중 Valkey 상태 schedule={state} — --include-state 없이는 freeze 대상 아님)"
-    )
+    return f"instigators={len(items)} running={running} stopped={len(items) - running}"
 
 
 def _runs_line(runs: Sequence[dict[str, str]]) -> str:
@@ -685,7 +629,6 @@ def cmd_status(gql: Gql, target: Target, snapshot: Path | None) -> int:
     print(f"location={target.location} {_summary(items)}")
     for item in sorted(items.values(), key=lambda value: value.key):
         extra = f" [{item.sensor_type}]" if item.sensor_type else ""
-        extra += " [Valkey 상태 — freeze 대상 아님]" if item.is_state else ""
         print(f"  {item.status:<8} {item.key}{extra}")
     drift = _override_lines(items, ())
     print(f"overrides (지금 상태 != 코드 기본값)={len(drift)}")
@@ -723,19 +666,11 @@ def _stop_all(gql: Gql, items: Iterable[Instigator]) -> list[str]:
     return failed
 
 
-def _running(
-    items: dict[str, Instigator], *, observers: bool, keep_state: bool = True
-) -> list[Instigator]:
-    """freeze가 멈출 RUNNING instigator — ``keep_state``면 Valkey 상태 schedule은 빠진다."""
+def _running(items: dict[str, Instigator], *, observers: bool) -> list[Instigator]:
+    """freeze가 멈출 RUNNING instigator."""
 
     return sorted(
-        (
-            i
-            for i in items.values()
-            if i.status == "RUNNING"
-            and i.is_observer == observers
-            and not (keep_state and i.is_state)
-        ),
+        (i for i in items.values() if i.status == "RUNNING" and i.is_observer == observers),
         key=lambda i: i.key,
     )
 
@@ -748,13 +683,13 @@ class _Clocks:
 
 
 def _wait_runs_zero(
-    gql: Gql, target: Target, deadline: float, poll: float, clocks: _Clocks, keep_state: bool
+    gql: Gql, target: Target, deadline: float, poll: float, clocks: _Clocks
 ) -> list[dict[str, str]]:
-    runs = writer_runs(gql, target, keep_state=keep_state)
+    runs = active_runs(gql, target)
     while runs and clocks.monotonic() < deadline:
         print(f"  {_runs_line(runs)} — {int(deadline - clocks.monotonic())}s left")
         clocks.sleep(poll)
-        runs = writer_runs(gql, target, keep_state=keep_state)
+        runs = active_runs(gql, target)
     return runs
 
 
@@ -813,7 +748,6 @@ def cmd_freeze(
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> int:
     clocks = _Clocks(monotonic=clock, wall=wall, sleep=sleep)
-    keep_state = not include_state
     _absolute(snapshot)
 
     # 파일 검사를 webserver에 묻기 전에 한다 — 이미 있는 남의 파일(창 스냅샷)은 webserver가 오류를
@@ -842,9 +776,7 @@ def cmd_freeze(
         stray = sorted(
             key
             for key, item in items.items()
-            if item.status == "RUNNING"
-            and recorded.status(key) != "RUNNING"
-            and not (keep_state and item.is_state)
+            if item.status == "RUNNING" and recorded.status(key) != "RUNNING"
         )
         if stray:
             print("REFUSE: 스냅샷이 RUNNING으로 적지 않은 instigator가 지금 RUNNING이다:")
@@ -853,7 +785,7 @@ def cmd_freeze(
             print("그것을 멈추면 unfreeze가 되살리지 못한다. 누가 켰는지 확인하라.")
             return EXIT_REFUSED
         print(f"snapshot resumed: {snapshot} (taken_at={recorded.taken_at.isoformat()})")
-        again = _running(items, observers=False, keep_state=keep_state)
+        again = _running(items, observers=False)
         if again:
             # 스냅샷이 RUNNING으로 적은 것은 거부하지 않고 다시 멈춘다. 앞선 시도가 멈추지 못한 것과
             # 창 안에서 누가 다시 켠 것은 여기서 갈리지 않으므로 이름을 남긴다.
@@ -868,27 +800,17 @@ def cmd_freeze(
             for key, item in sorted(items.items())
             if item.is_observer and item.status != "RUNNING" and recorded.status(key) == "RUNNING"
         ]
-        if orphaned and not dry_run and writer_runs(gql, target, keep_state=keep_state):
+        if orphaned and not dry_run and active_runs(gql, target):
             # 앞선 시도가 run-status sensor를 멈춘 뒤 run이 생겼다 — 관찰부터 되살린다.
             for item in orphaned:
                 restore(gql, target, item)
                 print(f"  restored {item.key} (run이 있는데 run-status sensor가 꺼져 있었다)")
             items = list_instigators(gql, target)
     else:
-        if not _running(items, observers=False, keep_state=keep_state):
+        if not _running(items, observers=False):
             print("REFUSE: RUNNING launcher가 하나도 없다 — 이미 얼어 있는 것으로 보인다.")
             print("이 상태를 스냅샷하면 unfreeze가 아무것도 되살리지 못한다.")
             print("기존 스냅샷 경로를 확인하라. 아무것도 바꾸지 않았다.")
-            if keep_state:
-                print(
-                    "운영 창 안의 회전이면 회전 전용 파일에 --include-state를 붙여라 — Valkey 상태 "
-                    "schedule만 멈추고 그 run을 기다린다(창 freeze가 나머지를 덮는다)."
-                )
-            else:
-                print(
-                    "운영 창 안의 회전이면 창 freeze가 상태 schedule까지 멈췄다 — 끊길 상태 run이 "
-                    "없으니 회전의 freeze·unfreeze 단계를 빼라."
-                )
             return EXIT_REFUSED
         if dry_run:
             print(f"would write snapshot: {snapshot}")
@@ -896,19 +818,13 @@ def cmd_freeze(
             write_snapshot(snapshot, snapshot_document(target, items, now()))
             print(f"snapshot written: {snapshot}")
 
-    launchers = _running(items, observers=False, keep_state=keep_state)
-    kept = sum(1 for item in items.values() if item.is_state and item.status == "RUNNING")
+    launchers = _running(items, observers=False)
     print(f"phase 1: stop {len(launchers)} launcher(s) (schedules + non-run-status sensors)")
-    if keep_state:
-        print(
-            f"  keep {kept} Valkey state schedule(s) running — Map PG에 쓰지 않고 그 run은 "
-            "기다리지 않는다(code-server 회전 전이면 --include-state)"
-        )
     if dry_run:
         for item in launchers:
             print(f"  would stop {item.key}")
         observers = _running(items, observers=True)
-        print(_runs_line(writer_runs(gql, target, keep_state=keep_state)))
+        print(_runs_line(active_runs(gql, target)))
         print(f"phase 3 would stop {len(observers)} run-status sensor(s) after runs drain")
         for item in observers:
             print(f"  would stop {item.key}")
@@ -924,7 +840,7 @@ def cmd_freeze(
     deadline = clocks.monotonic() + wait_timeout
     while True:
         print("phase 2: wait for Map runs to finish")
-        runs = _wait_runs_zero(gql, target, deadline, poll, clocks, keep_state)
+        runs = _wait_runs_zero(gql, target, deadline, poll, clocks)
         if runs:
             print(f"  timeout: {_runs_line(runs)}")
             print("run-status sensor는 켜 둔다(끝나는 run을 DB에 반영).")
@@ -932,19 +848,17 @@ def cmd_freeze(
             print(f"FREEZE_INCOMPLETE active_runs={len(runs)}")
             return EXIT_INCOMPLETE
         drained_at = clocks.wall()
-        print("  active_runs=0" + (" (Valkey 상태 적재 run 제외)" if keep_state else ""))
+        print("  active_runs=0")
         observers = _running(list_instigators(gql, target), observers=True)
         if not observers:
             break
         print(f"phase 3: settle {int(settle)}s, then confirm run-status sensor ticks")
         clocks.sleep(settle)
-        lagging = _observers_caught_up(
-            gql, target, observers, drained_at, deadline, poll, clocks
-        )
+        lagging = _observers_caught_up(gql, target, observers, drained_at, deadline, poll, clocks)
         if lagging:
             print(f"FREEZE_INCOMPLETE run-status sensors not caught up: {lagging}")
             return EXIT_INCOMPLETE
-        runs = writer_runs(gql, target, keep_state=keep_state)
+        runs = active_runs(gql, target)
         if not runs:
             break
         # feature_operation_success_sensor가 completion job run을 냈다 — 다시 기다린다.
@@ -952,8 +866,7 @@ def cmd_freeze(
 
     print(f"phase 4: stop {len(observers)} run-status sensor(s)")
     failed = _stop_all(gql, observers)
-    current = active_runs(gql, target)
-    runs = awaited_runs(current, keep_state=keep_state)
+    runs = active_runs(gql, target)
     if runs:
         # 멈추기 직전에 낸 run — 관찰할 sensor를 되살린다.
         print(f"  run appeared while stopping run-status sensors: {_runs_line(runs)}")
@@ -965,14 +878,9 @@ def cmd_freeze(
         return EXIT_INCOMPLETE
 
     after = list_instigators(gql, target)
-    still = sorted(
-        key
-        for key, item in after.items()
-        if item.status == "RUNNING" and not (keep_state and item.is_state)
-    )
-    # FREEZE_OK는 Map PG writer 정지다 — 기다리지 않은 상태 run은 따로 적는다(계속 뜬다).
-    state_runs = f" state_runs={len(current) - len(runs)}(기다리지 않음)" if keep_state else ""
-    print(f"after: {_summary(after)} {_runs_line(runs)}{state_runs}")
+    still = sorted(key for key, item in after.items() if item.status == "RUNNING")
+    # 모든 Map launcher·sensor 정지와 활성 run 0을 함께 확인한다.
+    print(f"after: {_summary(after)} {_runs_line(runs)}")
     if failed or still:
         print(f"FREEZE_INCOMPLETE failed={failed} still_running={still}")
         return EXIT_INCOMPLETE
@@ -1149,7 +1057,7 @@ def build_parser() -> argparse.ArgumentParser:
     freeze.add_argument(
         "--include-state",
         action="store_true",
-        help="Valkey 상태 schedule도 멈추고 그 run도 기다린다(code-server 회전·공용 PG 재생성)",
+        help="호환용 옵션. 항상 모든 Map 작업을 기다린다.",
     )
     unfreeze = sub.add_parser("unfreeze", help="스냅샷의 RUNNING만 복원")
     unfreeze.add_argument("--snapshot", type=Path, required=True)

@@ -39,7 +39,6 @@ __all__ = [
     "MCST_CALL_TARGET",
     "MOIS_CALL_TARGET",
     "OperationOf",
-    "TRANSPORT_CALL_TARGET",
     "VISITKOREA_CALL_TARGET",
     "TransportWrapper",
     "aclose_outbound_transport",
@@ -60,7 +59,6 @@ TransportWrapper = Callable[
 #: 호출 로그 ``target`` 이름(안정 식별자). 타임라인 병합 설정(``ops_timeline_peers[].targets``)이
 #: 이 이름으로 다른 kor-travel 앱을 찾는다 — 바꾸면 그 설정도 바꾼다.
 GEO_CALL_TARGET: Final[str] = "kor-travel-geo"
-TRANSPORT_CALL_TARGET: Final[str] = "kor-travel-transport"
 CONCIERGE_CALL_TARGET: Final[str] = "kor-travel-concierge"
 DAGSTER_CALL_TARGET: Final[str] = "dagster"
 

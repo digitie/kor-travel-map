@@ -610,12 +610,12 @@ def test_state_ingest_has_no_weather_jobs_timers_or_credentials() -> None:
     schedules = {schedule.name for schedule in repository.schedule_defs}
     targets = {schedule.job_name for schedule in repository.schedule_defs}
     sensors = {sensor.name for sensor in repository.sensor_defs}
-    assert "transport_state_highway_incidents" in jobs & targets
-    assert "transport_state_highway_incidents_schedule" in schedules
+    assert "feature_notice_krforest_landslide_forecast_issues_job" in jobs & targets
+    retired_jobs = ("weather_state_", "transport_state_", "feature_place_transport_")
     assert not any(
-        name.startswith("weather_state_") for name in jobs | schedules | targets | sensors
+        name.startswith(retired_jobs) for name in jobs | schedules | targets | sensors
     )
     fields = KorTravelMapSettings.model_fields
-    assert "kor_travel_transport_service_token" in fields
+    assert not any("transport" in name or name.startswith("valkey_") for name in fields)
     retired = ("kor_travel_weather_", "weather_daily_", "weather_forecast_")
     assert not any(name.startswith(retired) for name in fields)

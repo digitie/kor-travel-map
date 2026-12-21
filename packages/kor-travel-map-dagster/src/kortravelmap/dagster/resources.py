@@ -93,12 +93,6 @@ from .provider_fetchers import (
     fetch_standard_traditional_markets,
     fetch_tourapi_durunubi_courses,
     fetch_tourapi_gocamping_sites,
-    fetch_transport_airports,
-    fetch_transport_ferry_ports,
-    fetch_transport_fuel_stations,
-    fetch_transport_rail_stations,
-    fetch_transport_rest_areas_linked,
-    fetch_transport_shelters,
     fetch_visitkorea_festivals,
     fetch_visitkorea_tourist_attractions,
 )
@@ -170,50 +164,6 @@ class _ProviderRecordIterable:
 
 
 PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
-    ProviderRecordResourceSpec(
-        resource_key="transport_fuel_stations",
-        provider_package="kor-travel-transport",
-        dataset_key="transport_fuel_stations",
-        setting_names=("kor_travel_transport_base_url", "kor_travel_transport_service_token"),
-        note=(
-            "오피넷 전국 주유소(transport 브라우저 수집본). place job이 쓴다 — 유가 PG 적재는 "
-            "ADR-114 결정 7로 퇴역했다."
-        ),
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="transport_rest_areas",
-        provider_package="kor-travel-transport",
-        dataset_key="transport_rest_areas",
-        setting_names=("kor_travel_transport_base_url", "kor_travel_transport_service_token"),
-        note="고속도로 휴게소 기준정보(data.go.kr 표준데이터, transport 수집).",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="transport_rail_stations",
-        provider_package="kor-travel-transport",
-        dataset_key="transport_rail_stations",
-        setting_names=("kor_travel_transport_base_url", "kor_travel_transport_service_token"),
-        note=(
-            "도시·광역철도 역 기준정보(KRIC dataset 1294, transport 저변동 기준정보 snapshot "
-            "export — ADR-120)."
-        ),
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="transport_ferry_ports",
-        provider_package="kor-travel-transport",
-        dataset_key="transport_ferry_ports",
-        setting_names=("kor_travel_transport_base_url", "kor_travel_transport_service_token"),
-        note=(
-            "여객선 항구 기준정보(국내선박운항정보, transport 저변동 기준정보 snapshot export — "
-            "ADR-120)."
-        ),
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="transport_airports",
-        provider_package="kor-travel-transport",
-        dataset_key="transport_airports",
-        setting_names=("kor_travel_transport_base_url", "kor_travel_transport_service_token"),
-        note="국내 운영 공항 전체(transport의 krairport 번들 메타데이터).",
-    ),
     ProviderRecordResourceSpec(
         resource_key="krheritage_items",
         provider_package="python-krheritage-api",
@@ -291,13 +241,6 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         provider_package="python-datagokr-api",
         dataset_key="datagokr_visiting_breweries",
         note="찾아가는 양조장",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="transport_shelters",
-        provider_package="kor-travel-transport",
-        dataset_key="transport_shelters",
-        setting_names=("kor_travel_transport_base_url", "kor_travel_transport_service_token"),
-        note="졸음쉼터",
     ),
     ProviderRecordResourceSpec(
         resource_key="krmount_points",
@@ -719,66 +662,6 @@ live fetcher가 연결된 provider는 아래에서 guard를 live resource로 교
 """
 
 
-_TRANSPORT_FUEL_STATIONS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "transport_fuel_stations"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["transport_fuel_stations"] = (
-    build_provider_record_live_resource(
-        _TRANSPORT_FUEL_STATIONS_SPEC,
-        fetch_transport_fuel_stations,
-    )
-)
-
-_TRANSPORT_REST_AREAS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "transport_rest_areas"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["transport_rest_areas"] = (
-    build_provider_record_live_resource(
-        _TRANSPORT_REST_AREAS_SPEC,
-        fetch_transport_rest_areas_linked,
-    )
-)
-
-_TRANSPORT_RAIL_STATIONS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "transport_rail_stations"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["transport_rail_stations"] = (
-    build_provider_record_live_resource(
-        _TRANSPORT_RAIL_STATIONS_SPEC,
-        fetch_transport_rail_stations,
-    )
-)
-
-_TRANSPORT_FERRY_PORTS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "transport_ferry_ports"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["transport_ferry_ports"] = (
-    build_provider_record_live_resource(
-        _TRANSPORT_FERRY_PORTS_SPEC,
-        fetch_transport_ferry_ports,
-    )
-)
-
-_TRANSPORT_AIRPORTS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "transport_airports"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["transport_airports"] = (
-    build_provider_record_live_resource(
-        _TRANSPORT_AIRPORTS_SPEC,
-        fetch_transport_airports,
-    )
-)
-
 _KRHERITAGE_EVENTS_SPEC: ProviderRecordResourceSpec = next(
     spec
     for spec in PROVIDER_RECORD_RESOURCE_SPECS
@@ -976,12 +859,6 @@ PROVIDER_RECORD_RESOURCE_DEFINITIONS["datagokr_visiting_breweries"] = (
         ),
         fetch_datagokr_visiting_breweries,
     )
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["transport_shelters"] = build_provider_record_live_resource(
-    next(
-        spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "transport_shelters"
-    ),
-    fetch_transport_shelters,
 )
 PROVIDER_RECORD_RESOURCE_DEFINITIONS["krmount_points"] = build_provider_record_live_resource(
     next(spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "krmount_points"),
