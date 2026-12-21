@@ -18,6 +18,7 @@ import {
   useMapBasemap,
   useMapRetry,
 } from "@kor-travel/ui/map-engine";
+import { MapMarkerSkipLink, MapMarkerSkipTarget } from "@kor-travel/ui/map-marker-skip";
 import {
   focusClusterCanvas,
   MapOverlapPicker,
@@ -38,6 +39,7 @@ import type {
 import {
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -146,6 +148,7 @@ export function VWorldMapView({
   onMoveEnd,
   onError,
 }: VWorldMapViewProps) {
+  const skipId = useId();
   const basemap = useMapBasemap({ initialLayer: layerType });
   const containerRef = useRef<HTMLDivElement | null>(null);
   const configuredKey = isVWorldApiKeyConfigured(apiKey) ? apiKey.trim() : "";
@@ -171,6 +174,7 @@ export function VWorldMapView({
         touchAction: onLongPress ? "none" : style?.touchAction,
       }}
     >
+      <MapMarkerSkipLink targetId={skipId} label="지도 건너뛰기" />
       <SharedVWorldMapView
         key={attempt}
         apiKey={configuredKey}
@@ -204,6 +208,7 @@ export function VWorldMapView({
         <MapLongPress onLongPress={onLongPress} />
         {children}
       </SharedVWorldMapView>
+      <MapMarkerSkipTarget id={skipId} />
       {configuredKey ? basemap.controls : null}
     </div>
   );

@@ -1796,6 +1796,34 @@ def test_freshness_unknown_without_explicit_sla_and_disabled_precedes_never_run(
     assert due.overdue_by_seconds == 0
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("delta_us", "expected", "seconds"),
+    [(-1, "fresh", 0), (0, "overdue", 0), (1, "overdue", 0), (1_900_000, "overdue", 1)],
+)
+def test_freshness_exact_deadline(delta_us: int, expected: str, seconds: int) -> None:
+    from kortravelmap.api.ops_dataset_service import _freshness
+
+    due = _NOW + timedelta(hours=1)
+    actual = _freshness(
+        _state(last_success_at=_NOW), _policy(), now=due + timedelta(microseconds=delta_us)
+    )
+    assert actual.state == expected
+    assert actual.due_at == due
+    assert actual.overdue_by_seconds == seconds
+    assert actual.is_overdue == (delta_us >= 0)
+
+
+@pytest.mark.unit
+def test_freshness_without_success_or_policy() -> None:
+    from kortravelmap.api.ops_dataset_service import _freshness
+
+    never = _freshness(None, _policy(), now=_NOW)
+    assert (never.state, never.sla_seconds, never.due_at) == ("never_run", 3600, None)
+    assert _freshness(None, None, now=_NOW).state == "never_run"
+    assert _freshness(_state(last_success_at=_NOW), None, now=_NOW).state == "unknown"
+
+
 def _membership_catalog_entry(
     *,
     provider_dataset_id: int = 42,
