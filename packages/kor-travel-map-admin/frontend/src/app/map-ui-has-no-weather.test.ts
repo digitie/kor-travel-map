@@ -10,10 +10,8 @@ import { DEFAULT_FEATURE_MAP_KINDS } from "@/state/map";
  * Map UI는 weather 기능을 제공하지 않는다 (owner 결정 2026-10-01 — 날씨 정본은
  * kor-travel-weather, Map은 `weather` kind **정의**만 남긴다).
  *
- * 금지할 kind는 손으로 적지 않고 core enum(`kortravelmap.dto._enums.FeatureKind`)에서
- * 읽는다 — 정의는 남고 기능만 빠졌으므로 그 값이 곧 weather 신원이다. 선택지 쪽은
- * "weather 없음"만이 아니라 "core kind 집합 − weather와 **정확히 같음**"을 센다. 목록을
- * 비워 초록을 만드는 길을 막기 위해서다.
+ * Common enum 전체와 일치함을 Python 계약 시험에서 검증하는 스냅샷을 읽는다.
+ * 화면의 선택지는 이 목록에서 weather만 뺀 집합이어야 한다.
  *
  * main에서 빨개지는 자리(2026-10-01 이 브랜치 이전):
  * - `src/state/map.ts` `DEFAULT_FEATURE_MAP_KINDS = ["weather", "notice"]`
@@ -28,18 +26,12 @@ import { DEFAULT_FEATURE_MAP_KINDS } from "@/state/map";
 const FRONTEND_ROOT = path.resolve(__dirname, "..", "..");
 const SRC_ROOT = path.join(FRONTEND_ROOT, "src");
 const REPO_ROOT = path.resolve(FRONTEND_ROOT, "..", "..", "..");
-const CORE_ENUMS = path.join(REPO_ROOT, "src", "kortravelmap", "dto", "_enums.py");
+const CORE_ENUMS = path.join(REPO_ROOT, "tests", "unit", "common_feature_kinds.json");
 const GENERATED_TYPES = path.join(SRC_ROOT, "api", "types.ts");
 
 function coreFeatureKinds(): Map<string, string> {
-  const source = readFileSync(CORE_ENUMS, "utf8");
-  const body = source.match(/class FeatureKind\(StrEnum\):([\s\S]*?)\n\n\n/);
-  if (body === null) throw new Error("core FeatureKind enum을 찾지 못했다");
-  const members = new Map<string, string>();
-  for (const m of body[1].matchAll(/^\s+([A-Z_]+)\s*=\s*"([a-z_]+)"/gm)) {
-    members.set(m[1], m[2]);
-  }
-  return members;
+  const kinds: Record<string, string> = JSON.parse(readFileSync(CORE_ENUMS, "utf8"));
+  return new Map(Object.entries(kinds));
 }
 
 function weatherKind(): string {

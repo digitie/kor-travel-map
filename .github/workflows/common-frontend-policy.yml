@@ -14,9 +14,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   common-policy:
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@167e20f0fa6000f9e4b76c7b4467a52db9d4f89b
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
     with:
-      common-ref: 167e20f0fa6000f9e4b76c7b4467a52db9d4f89b
+      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
       frontends: >-
         [{"package":"packages/kor-travel-map-admin/frontend/package.json","lock":"package-lock.json","workspace":"packages/kor-travel-map-admin/frontend","profile":"web"}]
       toolchain-manifests: >-

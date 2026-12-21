@@ -73,7 +73,7 @@ _PIN_RE = re.compile(
     r"(?P<repo>[a-z0-9-]+)\.git@(?P<sha>[0-9a-f]{40})\""
 )
 _COMMON_PIN_RE = re.compile(
-    r'\s*"kor-travel-common @ git\+https://github\.com/digitie/kor-travel-common@'
+    r'\s*"kor-travel-common\[feature\] @ git\+https://github\.com/digitie/kor-travel-common@'
     r'[0-9a-f]{40}#subdirectory=packages/py/kor-travel-common"\s*,?\s*'
 )
 
@@ -104,7 +104,7 @@ def test_every_root_git_dependency_is_read_as_a_pin() -> None:
     """모든 루트 git 의존성을 전체 커밋 SHA로 고정한다.
 
     Provider 핀은 표면·문서·머지 여부 검사에서 함께 읽는다. 공용 라이브러리는
-    모노레포 안의 Python 패키지 경로까지 검증한다.
+    Feature 의존성과 모노레포 안의 Python 패키지 경로까지 검증한다.
     """
     unread = [
         line.strip()
