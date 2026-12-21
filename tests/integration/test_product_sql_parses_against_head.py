@@ -65,7 +65,8 @@ _PACKAGES: Final[tuple[str, ...]] = (
 _MINIMUM_STATEMENTS: Final[dict[str, int]] = {
     "kortravelmap.infra": 300,
     # 475에서 옛 `/v1/ops/live` polling SQL이 사라져 api 직접 SQL은 몇 개뿐이다(수집 생존만 본다).
-    "kortravelmap.api": 3,
+    # 482에서 휴게소 재매핑 쿼리 둘을 제거했다. 남은 두 문장은 아래에서 이름도 확인한다.
+    "kortravelmap.api": 2,
 }
 
 #: 문장으로 볼 시작 토큰. 조각(컬럼 목록·CTE 본문·술어)은 여기 걸리지 않는다.
@@ -511,6 +512,10 @@ async def test_every_product_sql_statement_parses_against_the_head_schema(
             "editable 설치의 finder hook은 `pkgutil.walk_packages`가 열거하지 못한다 — "
             "`_PACKAGES`에 그 이름을 직접 적어야 한다."
         )
+    assert {
+        "kortravelmap.api.provider_catalog._CATALOG_SQL",
+        "kortravelmap.api.provider_catalog._ACTIVE_REFRESH_OPERATION_BINDINGS_SQL",
+    } <= statements.keys()
     skipped = _fragments(statements)
 
     failures: list[str] = []
