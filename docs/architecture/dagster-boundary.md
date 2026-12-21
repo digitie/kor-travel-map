@@ -105,8 +105,6 @@ Dagster asset으로 연결한다. provider API 호출은 resource가 record iter
 
 | asset 이름 | resource key | dataset_key | group |
 |-----------|--------------|-------------|-------|
-| `feature_place_transport_fuel_stations` | `transport_fuel_stations` | `transport_fuel_stations` | `features_place` |
-| `feature_place_transport_rest_areas` | `transport_rest_areas` | `transport_rest_areas` | `features_place` |
 | `feature_place_krheritage_items` | `krheritage_items` | `krheritage_heritage_features` | `features_place` |
 | `feature_event_krheritage_events` | `krheritage_events` | `krheritage_event_list` | `features_event` |
 | `feature_place_mois_licenses` | `mois_license_records` | `mois_license_features_bulk` 기본 | `features_place` |
@@ -125,7 +123,6 @@ Dagster asset으로 연결한다. provider API 호출은 resource가 record iter
 | `feature_place_standard_rural_experience_villages` | `standard_rural_experience_villages` | `datagokr_rural_experience_villages` | `features_place` |
 | `feature_place_visitkorea_tourist_attractions` | `visitkorea_tourist_attractions` | `visitkorea_tourist_attractions` | `features_place` |
 | `feature_place_khoa_beaches` | `khoa_beaches` | `khoa_beaches` | `features_place` |
-| `feature_place_transport_airports` | `transport_airports` | `transport_airports` | `features_place` |
 | `feature_event_visitkorea_festivals` | `visitkorea_festivals` | `visitkorea_festivals` | `features_event` |
 | `feature_place_kor_travel_concierge_youtube` | `kor_travel_concierge_youtube_features` | `youtube_place_candidates` | `features_place` |
 | `feature_place_datagokr_file_data` | `datagokr_file_data_records` + `datagokr_file_data_dataset_key` | `datagokr_*` fileData 4종 (`DATAGOKR_FILEDATA_DATASETS`) | `features_place` |
@@ -140,14 +137,7 @@ notice asset, 매분 weather current summary schedule은 2026-10-01 ADR-104·ADR
 T-VN-40부터 별도 curated overlay asset group은 제거됐다. provider full-snapshot의 authoritative
 terminal receipt가 source observation과 candidate generation을 같은 transaction에서 실행한다.
 
-> **2026-10-24 ADR-114 결정 7(1단계, migration `419_retire_pg_transport_values`)** — 유가(주유소·휴게소)·고속도로 돌발의 PG 적재(asset·job·schedule·resource·preview)는 퇴역했고 그 Feature는 `retired`·`suppressed`다. 현재 값은 Valkey `transport_state_*`와 `/v1/service/transport/*`가 준다. 아래 유가·돌발 서술은 이력이다. 장소(주유소·휴게소·공항 place) 적재는 그대로다.
-
-`transport_*` asset 여섯(주유소 place/price, 휴게소 place/price, 고속도로 돌발, 공항)은 2026-10-02
-ADR-106부터 provider 라이브러리(OpiNet·KREX·krairport)가 아니라 kor-travel-transport의 내부 export
-(`GET /v1/service/exports/*`, transport ADR-013)를 읽는다. provider는 `kor-travel-transport`
-(`source_kind=internal`)다. export가 404(토큰·접속 주소·버전)·503(근거 수집 이력 없음·실패·stale)이거나
-`collection` 플래그가 서 있거나 완전 snapshot이 0건이면 fetcher가 `failure_kind`를 가진 예외로 실패하고,
-그 run은 아무것도 적재·삭제·종료하지 않는다. 공항은 §10의 월 1회 schedule이 있다.
+> ADR-138 이후 교통 전용 asset, 일정, sensor, resource와 export 호출은 없다.
 
 `kortravelmap.providers.datagokr_file_data`는 공용
 `feature_place_datagokr_file_data` asset 하나를 사용한다. 정기 실행은
@@ -273,7 +263,6 @@ kor-travel-map Dagster의 asset/job 이름 **명명 가이드라인**이다. 실
 |-----------|-------------|-------|
 | `feature_event_visitkorea_festivals` | `visitkorea_festivals` | `features_event` |
 | `feature_place_mois_licenses` | `mois_license_features_bulk` | `features_place` |
-| `feature_place_transport_fuel_stations` | `transport_fuel_stations` | `features_place` |
 | `feature_place_khoa_beaches` | `khoa_beaches` | `features_place` |
 | `feature_place_krheritage_items` | `krheritage_heritage_features` | `features_place` |
 | `feature_area_krheritage_gis_spca` (forward-looking) | `krheritage_gis_spca` | `features_area` |
@@ -281,7 +270,6 @@ kor-travel-map Dagster의 asset/job 이름 **명명 가이드라인**이다. 실
 | `feature_place_krforest_recreation_forests` | `krforest_recreation_forests` | `features_place` |
 | `feature_route_krforest_mountain_trails` | `krforest_mountain_trails` | `features_route` |
 | `feature_route_krforest_dulle_trails` | `krforest_dulle_trails` | `features_route` |
-| `feature_place_transport_rest_areas` | `transport_rest_areas` | `features_place` |
 | `feature_notice_krforest_landslide_forecast_issues` (C05D) | `krforest_landslide_forecast_issues` | `features_notice` |
 | `feature_dedup_review` | (운영) | `features_quality` |
 | `feature_consistency_reports` | (운영, T-201) | `features_quality` |
@@ -457,7 +445,6 @@ Map sensor 14개가 하루 약 4만 1천 tick(거의 전부 건너뜀)을 남겼
 | `feature_update_request_failure_sensor` | 30초(기본) | 120초 | worker run 실패(하루 몇 건). request가 `running`으로 2분 더 남을 수 있다 |
 | `feature_operation_{queued,starting,started,canceling,success,failure,canceled}_sensor` | 30초(기본) | 120초 | Map run 상태 이벤트. tick당 run 5건(Dagster `DAGSTER_RUN_STATUS_SENSOR_PROCESS_LIMIT`, panel-only 포함) → 상태마다 시간당 약 150 run(n150 최대 61/시간), operation 이벤트는 tick당 하나라 시간당 30건 |
 | `feature_operation_reconciliation_sensor` | 30초 | 300초 | 놓친 이벤트·active root 뒷받침. 확정 지연 300초·멈춤 900초보다 촘촘할 이유가 없다 |
-| `failed_transport_state_run_sensor` | 30초(기본) | 300초 | transport 상태 job 실패(7일 65건). 알림(ERROR 로그)이 최대 5분 늦다 |
 | ~~`mcst_job_failure_sensor`·`mcst_job_canceled_sensor`~~ | 30초(기본) | 300초 → **삭제** | 월 1회 MCST job. 2026-12-12 alembic 476에서 퇴역 — Dagster 실패는 API 운영 콘솔 브리지(실패 서명·경보)가 본다 |
 | `mois_load_continuation_sensor`·`kor_travel_geo_release_sensor` | 300초 | 300초 | 그대로 |
 
@@ -467,12 +454,10 @@ Map sensor 14개가 하루 약 4만 1천 tick(거의 전부 건너뜀)을 남겼
 run executor는 kortravelcommon 0.1.0.dev5 `dagster_runtime`을 쓴다. `DefaultRunLauncher`는 run마다 code location을 다시
 import하는 run worker를 띄우고, `multiprocess_executor`는 step마다 자식 프로세스를 하나 더 띄워 import를 반복한다.
 
-- 재시도 대기가 없는 job — transport·weather 상태 job 12개, `feature_operation_completion`,
+- 재시도 대기가 없는 job — `feature_operation_completion`,
   `feature_update_request_worker`, `map_run_heartbeat`, `full_load_batch_consistency_gate`, `offline_upload_load`,
   `place_wikipedia_supplements`, `tourapi_photo_gallery_images_job` — 은 `single_process_job`·
-  `SINGLE_PROCESS_EXECUTOR`(run 하나 = 프로세스 하나)다. 상태 job의 Valkey 재시도는 op 안에서 기다리고
-  `seconds_to_wait=0`으로 요청한다(`upstream_signal.retry_state_store_outage`) — in-process executor의 재시도 대기는
-  종료 요청·run 상한 취소를 막기 때문이다.
+  `SINGLE_PROCESS_EXECUTOR`(run 하나 = 프로세스 하나)다.
 - 재시도 대기(`RetryPolicy(delay=...)`)가 있는 job — 적재 asset job, `consistency_dedup_refresh`,
   `cache_target_snapshot_gc`, `managed_file_scan`, `manual_provider_dedup_detection`, `mois_localdata_source_sync` —
   은 Definitions 기본 `RETRY_WAIT_EXECUTOR`(종전 `multiprocess_executor.configured({"max_concurrent": 1})`와 같다)다.
@@ -560,8 +545,6 @@ standalone·격리 live 환경에서 daemon을 띄우면 기본 RUNNING schedule
 | schedule | asset job | cron | 비고 |
 |----------|-----------|------|------|
 | `feature_event_visitkorea_festivals_daily_schedule` | `feature_event_visitkorea_festivals_job` | `35 4 * * *` | TourAPI 축제·행사 매일(유일한 축제 원천, 2026-11-10 — 표준데이터 축제·보강 job 퇴역) |
-| `feature_place_transport_fuel_stations_weekly_schedule` | `feature_place_transport_fuel_stations_job` | `35 0 * * *` | 주유소 place 매일 00:35 KST — 이름의 weekly는 역사(geo-heavy pool, transport export, 바뀐 주유소만 — 가격·판촉 키는 payload에서 뺀다) |
-| `feature_place_transport_rest_areas_weekly_schedule` | `feature_place_transport_rest_areas_job` | `20 4 * * 1` | 휴게소 place 주 1회(transport export) |
 | `feature_route_krforest_mountain_trails_monthly_schedule` | `feature_route_krforest_mountain_trails_job` | `25 4 4 * *` | 산림청 등산로 월 1회(C05A) |
 | `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `35 4 4 * *` | 산림청 둘레길 월 1회(C05A) |
 | `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | `20 1,5,9,13,17,21 * * *` | 산림청 산사태 예보발령·해제 하루 6회(C05D) |
@@ -739,7 +722,7 @@ provider 동시성도 같은 파일에서 실제로 강제한다. `concurrency.p
 `granularity: run`이 schedule·수동 실행을 포함한 instance 전역 동시 실행을 pool마다 1개로 제한한다.
 Dagster DB에 운영자가 별도 pool 값을 수동 입력해야만 성립하는 계약이 아니다. 2026-10-02 ADR-106으로
 OpiNet 쿼터 pool(`kor_travel_map.opinet_api`)은 사라졌다 — 상류 쿼터는 kor-travel-transport가 진다.
-역지오코딩을 하는 적재(주유소·휴게소 place 포함)는 `kor_travel_map.kor_travel_geo` pool을 선언한다.
+역지오코딩을 하는 적재는 `kor_travel_map.kor_travel_geo` pool을 선언한다.
 (2026-10-24 ADR-114 결정 7로 돌발 PG 적재와 함께 그 pool·DB lock은 사라졌다 — 아래 두 단락은 이력이다.) 고속도로 돌발 notice의 `kor_travel_map.highway_incident_snapshot` pool은 10분 schedule보다 실행이 길 때
 이전/newer snapshot의 load·reconcile 순서가 역전되는 것을 막는다. 다만 targeted feature update worker는
 asset 함수를 직접 호출하므로 pool만으로는 모든 실행 경로를 포괄하지 못한다. 돌발 notice는 dataset 전용

@@ -1,5 +1,7 @@
 # krex-rest-area-feature-etl.md — 한국도로공사 휴게소 ETL
 
+> [ADR-138](../adr/138-map-retires-transport.md) 이후 교통 연동·적재는 과거 기록이다. 일반 장소 및 참조 ID는 유지한다.
+
 > **부분 제거(2026-10-01, ADR-105).** 휴게소 **기상**(`krex_rest_area_weather`, `WeatherValue`)은 Map에서
 > 지워졌다 — §2.3, §5 기상 적재, `weather_krex_rest_area` schedule 행과 `feature_weather_values` 언급은 **기록**이다
 > (해당 표는 migration `402`가 DROP). 휴게소 place·유가·교통 notice는 아래 ADR-106 머리말을 따른다.

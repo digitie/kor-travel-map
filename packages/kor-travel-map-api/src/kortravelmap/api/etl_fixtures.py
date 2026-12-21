@@ -29,22 +29,6 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Final
 
 from kortravelmap.providers.khoa import beaches_to_bundles
-from kortravelmap.providers.kor_travel_transport import (
-    DATASET_KEY_AIRPORTS,
-    DATASET_KEY_FERRY_PORTS,
-    DATASET_KEY_FUEL_STATIONS,
-    DATASET_KEY_RAIL_STATIONS,
-    DATASET_KEY_REST_AREAS,
-    KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-    parse_ferry_port,
-    parse_fuel_station,
-    parse_rail_station,
-    parse_rest_area,
-)
-from kortravelmap.providers.krairport import airports_to_bundles
-from kortravelmap.providers.krex import (
-    rest_areas_to_bundles,
-)
 from kortravelmap.providers.krforest import (
     arboretums_to_bundles,
     dulle_trails_to_bundles,
@@ -56,9 +40,6 @@ from kortravelmap.providers.krforest_safety import (
 )
 from kortravelmap.providers.mcst import (
     file_rows_to_bundles,
-)
-from kortravelmap.providers.opinet import (
-    stations_to_bundles,
 )
 from kortravelmap.providers.standard_data import (
     city_parks_to_bundles,
@@ -73,10 +54,6 @@ from kortravelmap.providers.tourapi_durunubi import (
     durunubi_courses_to_bundles,
 )
 from kortravelmap.providers.tourapi_gocamping import gocamping_sites_to_bundles
-from kortravelmap.providers.transport_reference_places import (
-    ferry_ports_to_bundles,
-    rail_stations_to_bundles,
-)
 from kortravelmap.providers.visitkorea import tourapi_festivals_to_bundles
 from kortravelmap.providers.visitkorea_attractions import tourapi_attractions_to_bundles
 
@@ -160,134 +137,6 @@ def _tourapi_festival_fixture() -> Sequence[_TourApiFestival]:
 
 async def _convert_tourapi_festivals(items: Sequence[Any]) -> list[Any]:
     bundles = await tourapi_festivals_to_bundles(items, fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
-# ── kor-travel-transport 주유소·휴게소 fixture (ADR-106) ─────────────────
-#
-# 유가·돌발 preview는 ADR-114 결정 7(migration 419)로 그 dataset과 함께 퇴역했다.
-#
-# 아래 fixture는 transport export JSON 모양 그대로이고 실 파서(``kor_travel_transport``)를
-# 지난다 — preview가 실제 계약과 갈라지지 않게 한다.
-
-
-def _transport_fuel_station_json(
-    uni_id: str,
-    name: str,
-    brand: str,
-    address: str,
-    lon: float,
-    lat: float,
-    prices: dict[str, int | None],
-) -> dict[str, Any]:
-    observed = "2026-05-28T03:00:00Z"
-    return {
-        "natural_key": uni_id,
-        "source": "opinet_browser",
-        "name": name,
-        "brand_code": brand,
-        "brand_name": None,
-        "phone": "02-1234-5678",
-        "address": address,
-        "longitude": lon,
-        "latitude": lat,
-        "is_self": True,
-        "is_24h": False,
-        "has_carwash": True,
-        "has_maintenance": False,
-        "has_cvs": False,
-        "first_seen_at": observed,
-        "last_seen_at": observed,
-        "prices": [
-            {"product_code": code, "price": price, "provider_updated_at": observed,
-             "observed_at": observed, "collected_at": observed}
-            for code, price in prices.items()
-        ],
-        "raw": {"UNI_ID": uni_id, "OS_NM": name},
-    }
-
-
-def _transport_fuel_stations_fixture() -> Sequence[Any]:
-    return [
-        parse_fuel_station(_transport_fuel_station_json(
-            "A0000001", "SK주유소 강남점", "SKE", "서울특별시 강남구 테헤란로 100",
-            127.0376, 37.4979, {"B027": 1820, "D047": 1650, "K015": None},
-        )),
-        parse_fuel_station(_transport_fuel_station_json(
-            "A0000002", "GS칼텍스 부산점", "GSC", "부산광역시 해운대구 해운대로 200",
-            129.1604, 35.1587, {"B027": 1790, "C004": 1100},
-        )),
-    ]
-
-
-async def _convert_transport_fuel_stations(items: Sequence[Any]) -> list[Any]:
-    bundles = await stations_to_bundles(items, fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
-def _transport_rest_areas_fixture() -> Sequence[Any]:
-    return [
-        parse_rest_area({
-            "natural_key": "서산휴게소::서해안고속도로::부산방향", "source": "krex_rest_area",
-            "name": "서산휴게소", "route_name": "서해안고속도로", "direction": "부산방향",
-            "latitude": 36.78, "longitude": 126.65, "phone_number": "041-1234-5678",
-            "has_gas_station": True, "has_lpg_station": False, "has_ev_charger": True,
-            "raw": {"restAreaNm": "서산휴게소"},
-        }),
-        parse_rest_area({
-            "natural_key": "경주휴게소::경부고속도로::서울방향", "source": "krex_rest_area",
-            "name": "경주휴게소", "route_name": "경부고속도로", "direction": "서울방향",
-            "latitude": 35.84, "longitude": 129.22, "phone_number": "054-7491234",
-            "raw": {"restAreaNm": "경주휴게소"},
-        }),
-    ]
-
-
-async def _convert_transport_rest_areas(items: Sequence[Any]) -> list[Any]:
-    bundles = await rest_areas_to_bundles(items, fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
-def _transport_rail_stations_fixture() -> Sequence[Any]:
-    # 서울역 두 노선 행은 한 Feature로 묶인다(ADR-120) — preview에서 묶음 규칙이 보인다.
-    return [
-        parse_rail_station({
-            "natural_key": "서울교통공사|1호선|133|서울역", "source": "kric_file",
-            "name": "서울역", "operator_name": "서울교통공사", "line_name": "1호선",
-            "station_number": "133", "latitude": 37.5546, "longitude": 126.9706,
-            "operator_code": None, "line_code": None, "station_code": None,
-            "code_station_name": None, "code_collected_at": None, "code_active": False,
-            "mapping_method": None, "mapping_revision": "r1", "admin": None,
-        }),
-        parse_rail_station({
-            "natural_key": "한국철도공사|경의중앙선|P313|서울역", "source": "kric_file",
-            "name": "서울역", "operator_name": "한국철도공사", "line_name": "경의중앙선",
-            "station_number": "P313", "latitude": 37.5572, "longitude": 126.9696,
-            "operator_code": None, "line_code": None, "station_code": None,
-            "code_station_name": None, "code_collected_at": None, "code_active": False,
-            "mapping_method": None, "mapping_revision": "r1", "admin": None,
-        }),
-    ]
-
-
-async def _convert_transport_rail_stations(items: Sequence[Any]) -> list[Any]:
-    bundles = await rail_stations_to_bundles(list(items), fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
-def _transport_ferry_ports_fixture() -> Sequence[Any]:
-    return [
-        parse_ferry_port({
-            "natural_key": "datagokr_maritime:INC", "source": "datagokr_maritime",
-            "port_id": "INC", "name": "인천항", "latitude": 37.4517, "longitude": 126.5996,
-            "location_source": "komsa", "location_point_count": 1,
-            "manual_location_revision": None, "admin": None,
-        }),
-    ]
-
-
-async def _convert_transport_ferry_ports(items: Sequence[Any]) -> list[Any]:
-    bundles = await ferry_ports_to_bundles(list(items), fetched_at=_now())
     return [b.model_dump(mode="json") for b in bundles]
 
 
@@ -1055,44 +904,6 @@ async def _convert_beaches(items: Sequence[Any]) -> list[Any]:
     return [b.model_dump(mode="json") for b in bundles]
 
 
-@dataclass(frozen=True)
-class _AirportCoordinate:
-    """provider `Coordinate`(`.lat`/`.lon` float) 중첩 객체 흉내."""
-
-    lat: float
-    lon: float
-
-
-@dataclass(frozen=True)
-class _Airport:
-    """`AirportMetadataItem` Protocol 준수 (transport ``airports`` export item 모양)."""
-
-    code: str
-    name_korean: str | None
-    name_english: str
-    icao_code: str | None
-    municipality: str | None
-    coordinate: Any
-
-
-def _airport_fixture() -> Sequence[_Airport]:
-    return [
-        _Airport(
-            code="ICN",
-            name_korean="인천국제공항",
-            name_english="Incheon International Airport",
-            icao_code="RKSI",
-            municipality="인천광역시",
-            coordinate=_AirportCoordinate(lat=37.4602, lon=126.4407),
-        ),
-    ]
-
-
-async def _convert_airports(items: Sequence[Any]) -> list[Any]:
-    bundles = await airports_to_bundles(items, fetched_at=_now())
-    return [b.model_dump(mode="json") for b in bundles]
-
-
 # MCST 파일데이터 CSV row fixture — 방언별 대표 1개씩 (T-220 재배선, #395).
 # 컬럼/값 모양은 2026-06-12 live CSV 실측 샘플 기반.
 
@@ -1191,38 +1002,6 @@ class EtlFixtureEntry:
 
 
 FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
-    EtlFixtureEntry(
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset=DATASET_KEY_FUEL_STATIONS,
-        variant="FeatureBundle",
-        description="주유소 place Feature (transport export, ADR-106).",
-        build_fixture=_transport_fuel_stations_fixture,
-        convert=_convert_transport_fuel_stations,
-    ),
-    EtlFixtureEntry(
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset=DATASET_KEY_REST_AREAS,
-        variant="FeatureBundle",
-        description="고속도로 휴게소 place Feature (transport export, ADR-106).",
-        build_fixture=_transport_rest_areas_fixture,
-        convert=_convert_transport_rest_areas,
-    ),
-    EtlFixtureEntry(
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset=DATASET_KEY_RAIL_STATIONS,
-        variant="FeatureBundle",
-        description="도시·광역철도 역 place Feature (transport 기준정보 export, ADR-120).",
-        build_fixture=_transport_rail_stations_fixture,
-        convert=_convert_transport_rail_stations,
-    ),
-    EtlFixtureEntry(
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset=DATASET_KEY_FERRY_PORTS,
-        variant="FeatureBundle",
-        description="여객선 항구 place Feature (transport 기준정보 export, ADR-120).",
-        build_fixture=_transport_ferry_ports_fixture,
-        convert=_convert_transport_ferry_ports,
-    ),
     EtlFixtureEntry(
         provider="python-krforest-api",
         dataset="krforest_recreation_forests",
@@ -1350,14 +1129,6 @@ FIXTURE_REGISTRY: Final[tuple[EtlFixtureEntry, ...]] = (
         description="해양수산부 해수욕장정보 → place Feature (ADR-034 보조). T-RV-55.",
         build_fixture=_beach_fixture,
         convert=_convert_beaches,
-    ),
-    EtlFixtureEntry(
-        provider=KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-        dataset=DATASET_KEY_AIRPORTS,
-        variant="FeatureBundle",
-        description="국내 운영 공항 → place Feature (transport export, ADR-106).",
-        build_fixture=_airport_fixture,
-        convert=_convert_airports,
     ),
     EtlFixtureEntry(
         provider="python-mcst-api",

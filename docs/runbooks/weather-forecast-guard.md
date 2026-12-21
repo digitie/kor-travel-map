@@ -1,6 +1,6 @@
 # weather 예보 거부 기준 운영 (Valkey 상태, 2026-12-12 개정 뒤)
 
-> [ADR-137](../adr/137-map-retires-weather-relay.md) 이후 Weather 중계와 적재 절차는 과거 기록이다. 소비자 전환 전에는 배포하지 않는다. 교통 범위는 유지한다.
+> ADR-137·[ADR-138](../adr/138-map-retires-transport.md) 이후 Weather·Transport 중계와 적재 절차는 과거 기록이다. 소비자 전환 전에 배포하지 않는다.
 
 정본 결정은 [`docs/etl/weather-forecast-incremental-ingest.md`](../etl/weather-forecast-incremental-ingest.md) 결정 11,
 거부 기준(D4)은 [`docs/architecture/weather-transport-valkey-state.md`](../architecture/weather-transport-valkey-state.md)다.

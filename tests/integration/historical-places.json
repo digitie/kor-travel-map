@@ -1,0 +1,240 @@
+[
+  {
+    "feature": {
+      "feature_id": "f_global_p_ec5865344aca52da",
+      "provider_natural_key": "지평선휴게소::서해안고속도로::부산방향",
+      "kind": "place",
+      "name": "지평선휴게소",
+      "coord": {
+        "lon": "126.9",
+        "lat": "36.1"
+      },
+      "coord_precision_digits": 6,
+      "category": "06040101",
+      "marker_icon": "fast-food",
+      "marker_color": "P-06",
+      "detail": {
+        "feature_id": "f_global_p_ec5865344aca52da",
+        "place_kind": "rest_area",
+        "facility_info": {
+          "facility_type": "service_area",
+          "direction": "부산방향",
+          "highway_name": "서해안고속도로",
+          "transport_ref": {
+            "kind": "rest_area",
+            "natural_key": "지평선휴게소::서해안고속도로::부산방향",
+            "state_feature_id": "f_global_p_ec5865344aca52da",
+            "std_rest_code": null
+          }
+        }
+      }
+    },
+    "source_record": {
+      "provider": "kor-travel-transport",
+      "dataset_key": "transport_rest_areas",
+      "source_entity_type": "rest_area",
+      "source_entity_id": "지평선휴게소::서해안고속도로::부산방향",
+      "raw_payload_hash": "0ae0cd4ff80db278f332d5b6eed3c3f5",
+      "raw_data": {
+        "natural_key": "지평선휴게소::서해안고속도로::부산방향",
+        "name": "지평선휴게소",
+        "display_name": "지평선휴게소",
+        "route_name": "서해안고속도로",
+        "direction": "부산방향",
+        "lon": "126.9",
+        "lat": "36.1",
+        "phone_number": null,
+        "facility_type": "service_area",
+        "transport_ref": {
+          "kind": "rest_area",
+          "natural_key": "지평선휴게소::서해안고속도로::부산방향",
+          "state_feature_id": "f_global_p_ec5865344aca52da",
+          "std_rest_code": null
+        }
+      },
+      "fetched_at": "2026-12-20T00:00:00Z",
+      "source_record_key": "sr_374ddf9759cbf1fe282a"
+    },
+    "source_link": {
+      "feature_id": "f_global_p_ec5865344aca52da",
+      "source_record_key": "sr_374ddf9759cbf1fe282a",
+      "source_role": "primary",
+      "match_method": "natural_key",
+      "confidence": 100
+    }
+  },
+  {
+    "feature": {
+      "feature_id": "f_global_p_931c41cf0470519c",
+      "provider_natural_key": "묵은가격휴게소::서해안고속도로::부산방향",
+      "kind": "place",
+      "name": "묵은가격휴게소",
+      "coord": {
+        "lon": "127.1",
+        "lat": "36.3"
+      },
+      "coord_precision_digits": 6,
+      "category": "06040101",
+      "marker_icon": "fast-food",
+      "marker_color": "P-06",
+      "detail": {
+        "feature_id": "f_global_p_931c41cf0470519c",
+        "place_kind": "rest_area",
+        "facility_info": {
+          "facility_type": "service_area",
+          "direction": "부산방향",
+          "highway_name": "서해안고속도로",
+          "transport_ref": {
+            "kind": "rest_area",
+            "natural_key": "묵은가격휴게소::서해안고속도로::부산방향",
+            "state_feature_id": "f_global_p_931c41cf0470519c",
+            "std_rest_code": null
+          }
+        }
+      }
+    },
+    "source_record": {
+      "provider": "kor-travel-transport",
+      "dataset_key": "transport_rest_areas",
+      "source_entity_type": "rest_area",
+      "source_entity_id": "묵은가격휴게소::서해안고속도로::부산방향",
+      "raw_payload_hash": "f16b6e9a987b32dfd458819cf4c3b3d3",
+      "raw_data": {
+        "natural_key": "묵은가격휴게소::서해안고속도로::부산방향",
+        "name": "묵은가격휴게소",
+        "display_name": "묵은가격휴게소",
+        "route_name": "서해안고속도로",
+        "direction": "부산방향",
+        "lon": "127.1",
+        "lat": "36.3",
+        "phone_number": null,
+        "facility_type": "service_area",
+        "transport_ref": {
+          "kind": "rest_area",
+          "natural_key": "묵은가격휴게소::서해안고속도로::부산방향",
+          "state_feature_id": "f_global_p_931c41cf0470519c",
+          "std_rest_code": null
+        }
+      },
+      "fetched_at": "2026-12-20T00:00:00Z",
+      "source_record_key": "sr_89fc13f56fcb6e2cb94c"
+    },
+    "source_link": {
+      "feature_id": "f_global_p_931c41cf0470519c",
+      "source_record_key": "sr_89fc13f56fcb6e2cb94c",
+      "source_role": "primary",
+      "match_method": "natural_key",
+      "confidence": 100
+    }
+  },
+  {
+    "feature": {
+      "feature_id": "f_global_p_2de17b32fc4ae1c5",
+      "provider_natural_key": "서산휴게소::서해안고속도로::목포",
+      "kind": "place",
+      "name": "서산휴게소",
+      "coord": {
+        "lon": "126.65",
+        "lat": "36.78"
+      },
+      "coord_precision_digits": 6,
+      "category": "06040101",
+      "marker_icon": "fast-food",
+      "marker_color": "P-06",
+      "detail": {
+        "feature_id": "f_global_p_2de17b32fc4ae1c5",
+        "place_kind": "rest_area",
+        "facility_info": {
+          "facility_type": "service_area",
+          "direction": "목포",
+          "highway_name": "서해안고속도로",
+          "transport_ref": {
+            "kind": "rest_area",
+            "natural_key": "서산휴게소::서해안고속도로::목포",
+            "state_feature_id": "f_global_p_2de17b32fc4ae1c5",
+            "std_rest_code": null
+          }
+        }
+      }
+    },
+    "source_record": {
+      "provider": "kor-travel-transport",
+      "dataset_key": "transport_rest_areas",
+      "source_entity_type": "rest_area",
+      "source_entity_id": "서산휴게소::서해안고속도로::목포",
+      "raw_payload_hash": "b31af9da3f1060f8b1b56b2bc1503827",
+      "raw_data": {
+        "natural_key": "서산휴게소::서해안고속도로::목포",
+        "name": "서산휴게소",
+        "display_name": "서산휴게소",
+        "route_name": "서해안고속도로",
+        "direction": "목포",
+        "lon": "126.65",
+        "lat": "36.78",
+        "phone_number": null,
+        "facility_type": "service_area",
+        "transport_ref": {
+          "kind": "rest_area",
+          "natural_key": "서산휴게소::서해안고속도로::목포",
+          "state_feature_id": "f_global_p_2de17b32fc4ae1c5",
+          "std_rest_code": null
+        }
+      },
+      "fetched_at": "2026-12-20T00:00:00Z",
+      "source_record_key": "sr_7000537d26116ac287a9"
+    },
+    "source_link": {
+      "feature_id": "f_global_p_2de17b32fc4ae1c5",
+      "source_record_key": "sr_7000537d26116ac287a9",
+      "source_role": "primary",
+      "match_method": "natural_key",
+      "confidence": 100
+    }
+  },
+  {
+    "feature": {
+      "feature_id": "f_global_p_173c151060c03e27",
+      "provider_natural_key": "1",
+      "kind": "place",
+      "name": "쉼터",
+      "coord": {
+        "lon": "126.66",
+        "lat": "36.79"
+      },
+      "coord_precision_digits": 6,
+      "category": "06040101",
+      "marker_icon": "highway-rest-area",
+      "marker_color": "P-06",
+      "detail": {
+        "feature_id": "f_global_p_173c151060c03e27",
+        "place_kind": "drowsy_shelter",
+        "facility_info": {
+          "facility_type": "rest_area"
+        }
+      }
+    },
+    "source_record": {
+      "provider": "kor-travel-transport",
+      "dataset_key": "transport_shelters",
+      "source_entity_type": "drowsy_shelter",
+      "source_entity_id": "1",
+      "raw_payload_hash": "77a85934af3b760f789e9187610de213",
+      "raw_data": {
+        "name": "쉼터",
+        "provider_id": "1",
+        "facility_type": "rest_area",
+        "latitude": 36.79,
+        "longitude": 126.66
+      },
+      "fetched_at": "2026-12-20T00:00:00Z",
+      "source_record_key": "sr_d6da6a14cf40ead025ad"
+    },
+    "source_link": {
+      "feature_id": "f_global_p_173c151060c03e27",
+      "source_record_key": "sr_d6da6a14cf40ead025ad",
+      "source_role": "primary",
+      "match_method": "natural_key",
+      "confidence": 100
+    }
+  }
+]

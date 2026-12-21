@@ -1,29 +1,16 @@
-"""transport place asset의 pool과 code location pool 이름공간 정적 회귀 테스트.
-
-주유소·휴게소 **가격** asset과 고속도로 돌발 asset은 ADR-114 결정 7(1단계, migration 419)로
-퇴역했다 — 그 현재 상태는 Valkey(`transport_state_*`)가 든다. 그래서 price→place ``deps``
-엣지와 돌발 snapshot pool 검사는 대상이 사라졌다. live DB·materialize 없음.
-"""
-
-from __future__ import annotations
+"""퇴역한 상태 작업과 pool 이름공간의 회귀 검사."""
 
 import pytest
 
-from kortravelmap.dagster.assets import (
-    GEO_HEAVY_POOL,
-    feature_place_transport_fuel_stations,
-)
-
-
-def test_fuel_station_place_load_is_geo_heavy() -> None:
-    """주유소 place(약 1.2만 곳 역지오코딩)는 geo pool로 직렬화한다."""
-    assert feature_place_transport_fuel_stations.node_def.pool == GEO_HEAVY_POOL
+from kortravelmap.dagster.assets import GEO_HEAVY_POOL
 
 
 def test_retired_transport_value_assets_are_gone() -> None:
     """유가·돌발 PG asset이 다시 생기지 않는다(ADR-114 결정 7)."""
     from kortravelmap.dagster import assets
 
+    keys = {asset.key.to_user_string() for asset in assets.FEATURE_LOAD_ASSETS}
+    assert not any("transport_" in key for key in keys)
     for name in (
         "feature_price_transport_fuel_stations",
         "feature_price_transport_rest_areas",

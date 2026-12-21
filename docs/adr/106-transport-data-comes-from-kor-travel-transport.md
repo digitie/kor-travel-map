@@ -1,5 +1,7 @@
 # ADR-106: 주유소·유가·휴게소·고속도로 돌발·공항은 kor-travel-transport export에서 받는다
 
+> [ADR-138](../adr/138-map-retires-transport.md) 이후 교통 연동·적재는 과거 기록이다. 일반 장소 및 참조 ID는 유지한다.
+
 - 상태: accepted
 - 날짜: 2026-10-02
 - 결정자: 소유자

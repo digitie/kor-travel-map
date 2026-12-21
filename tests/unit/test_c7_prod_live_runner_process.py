@@ -45,7 +45,7 @@ kill -s {signal_name} "$$"
     assert marker.read_text(encoding="ascii") == str(expected_status)
 
 
-def test_runner_missing_docker_fails_before_state_mutation(tmp_path: Path) -> None:
+def test_retired_target_blocks_runner_before_docker_or_state_mutation(tmp_path: Path) -> None:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     for command in ("dirname", "git", "python3", "timeout"):
@@ -62,8 +62,25 @@ def test_runner_missing_docker_fails_before_state_mutation(tmp_path: Path) -> No
     )
 
     assert result.returncode != 0
-    assert "required command is missing: docker" in result.stderr
+    assert "C7 writes blocked: no approved zero-upstream target" in result.stderr
+    assert "required command is missing" not in result.stderr
     assert "BLOCKED.json" not in result.stderr
+
+
+def test_docker_preflight_still_rejects_a_missing_binary(tmp_path: Path) -> None:
+    """Exercise only the tool guard without overriding the production write fence."""
+    script = RUNNER.read_text(encoding="utf-8")
+    helpers = script[script.index("die() {") : script.index("initialize_state_paths() {")]
+    result = subprocess.run(
+        ["/bin/bash", "-c", helpers + "\nrequire_command docker"],
+        capture_output=True,
+        env={"PATH": str(tmp_path)},
+        text=True,
+        timeout=5,
+    )
+    assert result.returncode != 0
+    assert "required command is missing: docker" in result.stderr
+    assert not list(tmp_path.iterdir())
 
 
 def test_lifecycle_terminates_term_resistant_child_with_bounded_wait() -> None:
@@ -121,7 +138,7 @@ def test_lifecycle_fake_docker_removes_exact_residual_container(
     marker = tmp_path / "removed"
     timeout_script = fake_bin / "timeout"
     timeout_script.write_text(
-        "#!/bin/sh\nshift 2\nexec \"$@\"\n",
+        '#!/bin/sh\nshift 2\nexec "$@"\n',
         encoding="utf-8",
     )
     timeout_script.chmod(0o700)

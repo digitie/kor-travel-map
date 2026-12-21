@@ -13,12 +13,7 @@ RUNNING 행)를 정본으로 삼았다 — 그래서 ``reset``(저장 행 삭제
 저장된 행은 drift다: 운영자가 일부러 바꾼 예외(override)만 남기고, 회전은 ``reset``으로 코드
 기본값에 수렴한다(``scripts/n150/dagster-freeze.py`` unfreeze).
 
-목록은 2026-12-04 n150 Map location 읽기 전용 감사(Dagster GraphQL)에서 코드 기본 STOPPED·저장
-RUNNING이던 schedule 48개 전부와 기존 기본 RUNNING인 consistency/dedup refresh다. 48개 모두 의도
-근거가 있었다 (feature 적재 = 2026-11 운영자 활성·2026-11-24 소유자 결정 6개, 수집 실패 감사
-2026-11-23 §1.1 "정상"; Valkey 상태 = ADR-114 D7/W8 "운영 enable 전까지 STOPPED"의 enable 완료;
-maintenance = 각 정의의 "운영 enable 전까지 STOPPED"의 enable 완료).
-일별 요약과 남은 Weather 일정 6개 종료 후 기본 RUNNING은 42개다. 대조는
+이전 감사 목록에서 일별 요약·Weather 및 교통 적재 일정을 제외한 기본 RUNNING은 31개다. 대조는
 ``tests/test_schedule_defaults.py``.
 
 **여기 없는 것**: sensor(기본값은 각 정의가 갖는다 — MOIS continuation sensor는 캠페인 동안만 켜는
@@ -77,21 +72,9 @@ RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
         "feature_place_standard_special_streets_monthly_schedule",
         "feature_place_standard_tourist_attractions_monthly_schedule",
         "feature_place_standard_traditional_markets_monthly_schedule",
-        "feature_place_transport_airports_monthly_schedule",
-        "feature_place_transport_ferry_ports_weekly_schedule",
-        "feature_place_transport_fuel_stations_weekly_schedule",
-        "feature_place_transport_rail_stations_weekly_schedule",
-        "feature_place_transport_rest_areas_weekly_schedule",
         "feature_place_visitkorea_tourist_attractions_daily_schedule",
         "feature_route_krforest_dulle_trails_monthly_schedule",
         "feature_route_krforest_mountain_trails_monthly_schedule",
-        # Valkey 상태 적재(ADR-114) — PinVi가 읽는 교통 상태
-        "transport_state_airports_schedule",
-        "transport_state_fuel_stations_schedule",
-        "transport_state_highway_incidents_schedule",
-        "transport_state_rest_area_food_schedule",
-        "transport_state_rest_area_fuel_prices_schedule",
-        "transport_state_rest_areas_schedule",
         # maintenance·운영 보조
         "cache_target_snapshot_gc_hourly_schedule",
         "consistency_dedup_refresh_daily_schedule",

@@ -122,7 +122,6 @@ from kortravelmap.api.routers import (
     ops_geo_releases_router,
     ops_logs_router,
     ops_pipeline_router,
-    ops_rest_area_food_router,
     ops_router,
     place_attributes_router,
     poi_cache_targets_router,
@@ -136,7 +135,6 @@ from kortravelmap.api.routers import (
     service_feature_alias_maps_router,
     service_feature_reference_reconciliations_router,
     service_feature_requests_router,
-    service_transport_router,
 )
 from kortravelmap.api.routers.admin_features import (
     AdminManualFeatureCanonicalJSONResponse,
@@ -145,7 +143,6 @@ from kortravelmap.api.routers.ops_actions import router as ops_actions_router
 from kortravelmap.api.routers.ops_failures import router as ops_failures_router
 from kortravelmap.api.routers.ops_live import build_ops_live_hub, build_ops_live_router
 from kortravelmap.api.settings import ApiSettings
-from kortravelmap.api.transport_state_service import close_state_store
 
 __all__ = ["app", "create_app"]
 
@@ -968,7 +965,6 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             ops_dagster_client = getattr(application.state, "ops_dagster_client", None)
             if isinstance(ops_dagster_client, httpx.AsyncClient):
                 await ops_dagster_client.aclose()
-            await close_state_store()
             offline_upload_store = getattr(application.state, "offline_upload_store", None)
             offline_upload_s3_client = getattr(offline_upload_store, "s3_client", None)
             offline_upload_close = getattr(offline_upload_s3_client, "close", None)
@@ -1424,12 +1420,6 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             service_feature_alias_maps_router,
             prefix="/v1",
         )
-        # ADR-114 — Valkey transport 현재 상태 service read. route-level service token gate
-        # (라우터 자체 dependency). Valkey 장애는 이 라우터만 503이다.
-        application.include_router(
-            service_transport_router,
-            prefix="/v1",
-        )
         application.include_router(
             service_feature_requests_router,
             prefix="/v1",
@@ -1607,12 +1597,6 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     if ops_routes_enabled:
         application.include_router(
             ops_datasets_router,
-            prefix="/v1",
-            dependencies=[Depends(require_ops_operator)],
-        )
-        # ADR-127 — 휴게소 먹거리 연결·주유소 짝 검토(Valkey read only).
-        application.include_router(
-            ops_rest_area_food_router,
             prefix="/v1",
             dependencies=[Depends(require_ops_operator)],
         )

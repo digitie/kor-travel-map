@@ -865,7 +865,7 @@ async def test_head_retires_every_operation_of_the_transport_moved_datasets(
     seed_session: AsyncSession,
 ) -> None:
     """404는 옛 dataset의 operation을 **종류 불문** 끈다 — preview만 살아 있으면 은퇴한 dataset이
-    운영 화면에서 미리보기로 남는다(ADR-106 리뷰 M7, 402와 같은 규율). 새 dataset은 켜져 있다.
+    운영 화면에서 미리보기로 남는다(ADR-106 리뷰 M7, 402). 482부터 신규 적재도 꺼져 있다.
 
     하한은 본 것에 건다: 옛 dataset 여섯이 시드에 보이고 그중 preview operation 행이 실제로 있어야
     이 검사가 preview를 잰다.
@@ -897,11 +897,9 @@ async def test_head_retires_every_operation_of_the_transport_moved_datasets(
     for entry in moved:
         kinds = {op.operation_kind for op in entry.operations if op.is_enabled}
         assert entry.is_active, entry.dataset_key
+        assert not kinds, (entry.dataset_key, kinds)
         if _TRANSPORT_PLACE_KIND in entry.produces:
-            assert {"refresh", "preview"} <= kinds, (entry.dataset_key, kinds)
-        else:
-            # ADR-114 결정 7(migration 419): 유가·돌발 PG 적재는 operation이 전부 꺼졌다.
-            assert kinds == set(), (entry.dataset_key, kinds)
+            assert {"refresh", "preview"} <= {op.operation_kind for op in entry.operations}
 
 
 _TRANSPORT_REFERENCE_PLACE_DATASETS: dict[str, tuple[str, bool]] = {
@@ -915,9 +913,7 @@ _TRANSPORT_REFERENCE_PLACE_DATASETS: dict[str, tuple[str, bool]] = {
 async def test_head_catalogs_the_transport_reference_place_datasets(
     seed_session: AsyncSession,
 ) -> None:
-    """철도역·항구(438)는 preview도 제공하고 졸음쉼터(481)는 refresh만 제공한다. refresh는
-    dataset_wide scope로 실행 가능하며, 코드의 handler binding과 같은 key다(ADR-088 — 실행 가능
-    집합의 정본은 DB 카탈로그다)."""
+    """482 이후에도 438·481의 이력과 scope는 유지하되 실행은 금지한다."""
 
     catalog = {
         entry.dataset_key: entry
@@ -930,16 +926,15 @@ async def test_head_catalogs_the_transport_reference_place_datasets(
         assert entry.is_active, dataset_key
         assert entry.source_kind == "internal", dataset_key
         assert _TRANSPORT_PLACE_KIND in entry.produces, dataset_key
-        enabled = {
-            (op.operation_key, op.operation_kind) for op in entry.operations if op.is_enabled
-        }
+        assert not any(op.is_enabled for op in entry.operations)
+        retained = {(op.operation_key, op.operation_kind) for op in entry.operations}
         expected = {(job, "refresh")}
         if has_preview:
             expected.add((f"{job}.preview", "preview"))
-        assert enabled == expected, (dataset_key, enabled)
+        assert retained == expected, (dataset_key, retained)
         refresh = next(op for op in entry.operations if op.operation_kind == "refresh")
         assert "dataset_wide" in refresh.sync_scopes, (dataset_key, refresh.sync_scopes)
-        assert job in bound, job
+        assert job not in bound, job
 
 
 #: 449(2026-11-10 축제 원천 TourAPI 전환)이 퇴역시킨 축제 dataset — 표준데이터 축제와, TourAPI

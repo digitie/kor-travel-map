@@ -24,18 +24,8 @@ import {
 // request 하나 → Map queue sensor(`feature_update_request_queue_sensor`)가 집음 → 공유 plane의
 // `feature_update_request_worker` run → API terminal `done` + Dagster run `SUCCESS`.
 //
-// 대상은 **외부 provider 호출이 0인** dataset 하나로 고정한다: `kor-travel-transport` /
-// `transport_airports`, operation `feature_place_transport_airports_job`. fetcher
-// (`provider_fetchers.py::fetch_transport_airports`)는 같은 호스트의 kor-travel-transport
-// 내부 export(`GET /v1/service/exports/airports`, krairport 번들 정적 공항 목록)를 한 번 부른다 —
-// 외부 provider·data.go.kr 쿼터 0이지만 **transport가 떠 있고 Map의 export 토큰이 맞아야**
-// 한다(ADR-106). 그 경로 하나만 허용됨을 `tests/unit/test_c7_prod_live_runner_contract.py`가 결박한다.
 //
-// **이것은 실제 prod 쓰기다.** worker가 번들 공항(2026-10 기준 활성 15곳)을 place feature로
-// 적재한다 — 같은 번들이면 같은 feature로 수렴하는 idempotent upsert이고(authoritative
-// snapshot), 주소는 kor-travel-geo reverse geocode로 채운다(내부 서비스, data.go.kr 쿼터 0).
-// 지울 것이 없으므로 "복원"은 소유 request가 terminal이고 그 run이 증명됐다는 뜻이다.
-//
+// 승인 대상 퇴역으로 실제 쓰기는 차단한다.
 // scope는 `provider_dataset` × `dataset_wide`다 — 이 dataset이 선언한 유일한 scope라 정확히
 // 한 membership만 고정된다. 같은 membership에 다른 활성 request가 있으면 API가 409
 // (`ACTIVE_SCOPE_CONFLICT`)로 거절하므로, 만들기 전에 그 dataset의 active execution이 없음을
@@ -54,9 +44,9 @@ type PipelineCancellationResponse =
   components["schemas"]["PipelineCancellationResponse"];
 
 /** 러너가 `E2E_C7_UPDATE_REQUEST_OPERATION`으로 같은 값을 선언해야 실행한다. */
-const SAFE_UPDATE_OPERATION = "feature_place_transport_airports_job" as const;
-const SAFE_PROVIDER = "kor-travel-transport" as const;
-const SAFE_DATASET_KEY = "transport_airports" as const;
+const SAFE_UPDATE_OPERATION = "__no_approved_operation__" as const;
+const SAFE_PROVIDER = "__no_approved_provider__" as const;
+const SAFE_DATASET_KEY = "__no_approved_dataset__" as const;
 const DATASET_WIDE_SYNC_SCOPE = "dataset_wide" as const;
 
 const PIPELINE_REQUESTS_PATH = "/v1/ops/pipeline/requests";
@@ -125,6 +115,10 @@ function requireUpdateRequestGates(testInfo: TestInfo): void {
   );
   // opt-in이 있으면 나머지 전제는 skip이 아니라 실패다 — 러너 아래에서 조용히 건너뛰면
   // 기준 5가 증명 없이 초록이 된다(러너는 journal `restored`도 따로 요구한다).
+  // 승인된 외부 호출 0 대상이 없어 직접 실행도 차단한다.
+  if (String(SAFE_UPDATE_OPERATION) === "__no_approved_operation__") {
+    throw new Error("C7 writes blocked: no approved zero-upstream target");
+  }
   const missing = ["E2E_LIVE_ALLOW_PROD", "E2E_ADMIN_WRITE"].filter(
     (name) => process.env[name] !== "1",
   );
@@ -391,7 +385,7 @@ async function settleOwnedRequestAfterFailure(
 }
 
 test.describe("C7 feature update request → queue sensor → worker run live E2E", () => {
-  test("krairport exact scope request를 queue sensor가 집어 worker run이 SUCCESS로 끝난다", async ({
+  test("승인 대상 exact scope request를 queue sensor가 집어 worker run이 SUCCESS로 끝난다", async ({
     page,
   }, testInfo) => {
     requireUpdateRequestGates(testInfo);

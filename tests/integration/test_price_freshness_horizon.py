@@ -28,7 +28,7 @@ from kortravelmap.dto import SourceRecord
 from kortravelmap.dto._enums import FeatureKind, PriceDomain
 from kortravelmap.dto.price import PriceValue
 from kortravelmap.infra import feature_repo, price_repo
-from kortravelmap.providers.krex import rest_areas_to_bundles
+from tests.integration._historical_places import historical_place
 from tests.integration.perf_gate import assert_uses_index, explain_plan
 
 if TYPE_CHECKING:
@@ -102,17 +102,6 @@ def _price_value(
     )
 
 
-class _RestArea:
-    """`KrexRestAreaItem` Protocol — 좌표 보유 anchor place."""
-
-    name = "지평선휴게소"
-    route_name = "서해안고속도로"
-    direction = "부산방향"
-    lat = 36.10
-    lon = 126.90
-    phone_number = None
-
-
 async def _append_price_response(
     session: AsyncSession,
     values: list[PriceValue],
@@ -173,7 +162,7 @@ async def test_stale_price_hidden_from_current_but_kept_in_history(
     migrated_session: AsyncSession,
 ) -> None:
     now = datetime.now(tz=_KST)
-    bundles = await rest_areas_to_bundles([_RestArea()], fetched_at=now)
+    bundles = [historical_place(0)]
     await feature_repo.load_bundles(migrated_session, bundles)
     ingest_ref = bundles[0].feature.feature_id
     feature_id = await _canonical_feature_id(migrated_session, ingest_ref)
@@ -229,7 +218,7 @@ async def test_price_card_series_queries_use_identity_indexes(
 ) -> None:
     """current/history index가 각 series 정렬 access path에 적격인지 고정한다."""
     now = datetime.now(tz=_KST)
-    bundles = await rest_areas_to_bundles([_RestArea()], fetched_at=now)
+    bundles = [historical_place(0)]
     await feature_repo.load_bundles(migrated_session, bundles)
     ingest_ref = bundles[0].feature.feature_id
     feature_id = await _canonical_feature_id(migrated_session, ingest_ref)
@@ -290,12 +279,7 @@ async def test_stale_only_feature_is_stale_and_current_empty(
     """지평선 밖 관측만 있으면 current가 비고 is_stale=True — 두 신호가 일치한다."""
     now = datetime.now(tz=_KST)
 
-    class _StaleArea(_RestArea):
-        name = "묵은가격휴게소"
-        lat = 36.30
-        lon = 127.10
-
-    bundles = await rest_areas_to_bundles([_StaleArea()], fetched_at=now)
+    bundles = [historical_place(1)]
     await feature_repo.load_bundles(migrated_session, bundles)
     ingest_ref = bundles[0].feature.feature_id
     feature_id = await _canonical_feature_id(migrated_session, ingest_ref)
@@ -324,7 +308,7 @@ async def test_stale_price_excluded_from_bbox_price_summary(
     migrated_session: AsyncSession,
 ) -> None:
     now = datetime.now(tz=_KST)
-    bundles = await rest_areas_to_bundles([_RestArea()], fetched_at=now)
+    bundles = [historical_place(0)]
     await feature_repo.load_bundles(migrated_session, bundles)
     feature = bundles[0].feature
     assert feature.coord is not None

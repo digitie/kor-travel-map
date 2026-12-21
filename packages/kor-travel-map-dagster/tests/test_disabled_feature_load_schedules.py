@@ -79,7 +79,6 @@ PROD_ENABLED_2026_11_24 = frozenset(
         "feature_place_standard_traditional_markets_monthly_schedule",
         "feature_place_krheritage_items_monthly_schedule",
         "feature_place_kor_travel_concierge_youtube_monthly_schedule",
-        "feature_place_transport_fuel_stations_weekly_schedule",
     }
 )
 

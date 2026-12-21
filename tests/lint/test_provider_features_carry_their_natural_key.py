@@ -93,26 +93,13 @@ def test_the_provider_modules_are_found() -> None:
 
     assert len(_MODULES) >= 15, [_relative(p) for p in _MODULES]
     names = {p.name for p in _MODULES}
-    for expected in ("opinet.py", "krex.py", "offline_upload.py"):
+    for expected in ("mois.py", "knps.py", "offline_upload.py"):
         assert expected in names, f"{expected}를 찾지 못했다 — 탐색 경로가 옮겨졌다"
 
 
 #: ``Feature``를 만들지 않는 provider 모듈 — identity claim이 없어 이 규약의 대상이 아니다.
 #: 목록에 올리는 일 자체가 결정의 기록이다(이유를 적는다).
 _NON_FEATURE_MODULES: dict[str, str] = {
-    "src/kortravelmap/providers/kor_travel_transport_state.py": (
-        "ADR-114 Valkey 상태 값을 만든다 — PG Feature·identity claim이 없다. 자연키는 값의 "
-        "``natural_key``에 싣고, id 계산은 PG 변환과 같은 입력임을 단위 검사가 대조한다."
-    ),
-    "src/kortravelmap/providers/rest_area_state_ids.py": (
-        "ADR-136 Valkey 휴게소 **상태** id(``bjd_code=None``) 계산만 한다 — PG Feature·identity "
-        "claim이 없다. PG 휴게소 place의 자연키는 ``krex``가 Feature에 싣는다."
-    ),
-    "src/kortravelmap/providers/fuel_station_state_ids.py": (
-        "Valkey 주유소 **상태** id(``bjd_code=None``) 계산만 한다 — "
-        "PG Feature·identity claim이 없다. "
-        "PG 주유소 place의 자연키는 ``opinet``이 Feature에 싣는다."
-    ),
 }
 
 

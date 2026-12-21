@@ -23,7 +23,6 @@ from kortravelmap.dto import (
 )
 from kortravelmap.dto.route import ROUTE_TYPE_FOREST_TRAIL, ROUTE_TYPE_HIKING_COURSE
 from kortravelmap.geocoding import AddressGeocoder
-from kortravelmap.providers.krex import REST_AREA_CATEGORY
 from kortravelmap.providers.krforest import FOREST_ROUTE_CATEGORY
 from kortravelmap.providers.standard_data import (
     MUSEUM_CATEGORY,
@@ -48,7 +47,6 @@ PLACES = {
         TOURIST_ATTRACTION_CATEGORY,
         "beer",
     ),
-    "transport_shelters": ("kor-travel-transport", "drowsy_shelter", REST_AREA_CATEGORY, "parking"),
     "krmount_points": ("python-krmount-api", "trail_poi", TOURIST_ATTRACTION_CATEGORY, "mountain"),
 }
 
@@ -117,28 +115,7 @@ async def place_bundles(
     for obj in records:
         tel = road = legal = lat = lon = url = None
         info: dict[str, Any] = {}
-        if dataset == "transport_shelters":
-            raw = dict(obj)
-            if raw.get("facility_type") != "rest_area":
-                raise ValueError("invalid shelter type")
-            key, name = raw["provider_id"], raw["name"]
-            road, legal = raw.get("road_address"), raw.get("lot_address")
-            lon, lat = raw.get("longitude"), raw.get("latitude")
-            info = {
-                k: raw.get(k)
-                for k in (
-                    "facility_type",
-                    "route_no",
-                    "route_name",
-                    "direction",
-                    "parking_spaces",
-                    "has_toilet",
-                    "amenities",
-                    "reference_date",
-                    "cctv_count",
-                )
-            }
-        elif dataset.startswith("datagokr_"):
+        if dataset.startswith("datagokr_"):
             raw = dict(obj.raw)
             road = raw["주소"].strip()
             if dataset == "datagokr_river_museums":

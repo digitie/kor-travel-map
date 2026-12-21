@@ -5,15 +5,7 @@
 운항 시간표 …)는 Map이 싣지 않는다 — 소비자(PinVi 서버)가 transport의 토큰 보호 service export를
 **직접** 부른다. 이 모델은 그때 쓸 transport 쪽 키를 typed로 준다.
 
-고속도로 휴게소 place(ADR-136)도 같은 필드를 쓴다 — ``kind="rest_area"``는 transport 휴게소
-키(= Map 휴게소 키)와 Map **휴게소 상태** id(``/v1/service/transport/rest-areas/{id}``, PG
-feature_id와 다른 네임스페이스)를 주어 소비자가 지오 검색 없이 휴게소 유가·먹거리 상세로 가게
-한다.
-
-주유소 place(06020000, ADR-114 결정 7 ② — 2026-12-05 소유자: PG place로 남는다)도 같다 —
-``kind="fuel_station"``은 오피넷 주유소 ID(``uni_id``)와 Map **주유소 상태** id
-(``/v1/service/transport/fuel-stations/{id}``)를 주어 소비자가 검색·지도에서 연 주유소에 현재가·
-편의시설 상세를 붙이게 한다.
+휴게소·주유소의 과거 상태 id는 원천 키와 함께 보존한다. Map 상태 조회는 종료됐다.
 
 저장 위치는 ``PlaceDetail.facility_info["transport_ref"]``이고 ``PlaceDetail``이 그 키를 이 모델로
 검증·정규화한다(DB 컬럼·protocol 함수 불변 — ``visitor_info``와 같은 방식, ADR-126). 공개 상세
@@ -196,9 +188,7 @@ class FerryPortTransportRef(BaseModel):
 class RestAreaTransportRef(BaseModel):
     """고속도로 휴게소(06040101) — transport 휴게소 키와 Map 휴게소 상태 id(ADR-136).
 
-    PG 휴게소 place의 ``feature_id``(UUID)와 Valkey 휴게소 상태의 id(``f_global_p_…``)는 다른
-    네임스페이스다. 이 키로 소비자가 지오 검색 없이 휴게소 상태 상세
-    (``GET /v1/service/transport/rest-areas/{state_feature_id}`` — 휴게소 유가·먹거리)로 간다.
+    기존 상태 id는 장소 feature_id와 별개인 이력 식별자다.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -213,7 +203,7 @@ class RestAreaTransportRef(BaseModel):
     )
     state_feature_id: _Key = Field(
         description=(
-            "Map 휴게소 상태 id — `GET /v1/service/transport/rest-areas/{id}`의 id. 같은 "
+            "과거 상태 id. 같은 "
             "`natural_key`에서 결정적으로 나온다(PG feature_id와 다르다)."
         ),
     )
@@ -235,10 +225,7 @@ class RestAreaTransportRef(BaseModel):
 class FuelStationTransportRef(BaseModel):
     """주유소(06020000) — 오피넷 주유소 ID와 Map 주유소 상태 id.
 
-    PG 주유소 place의 ``feature_id``(UUID)와 Valkey 주유소 상태의 id(``f_global_p_…``)는 다른
-    네임스페이스다. 이 키로 소비자가 지오 검색 없이 주유소 상태 상세
-    (``GET /v1/service/transport/fuel-stations/{state_feature_id}`` — 유종별 현재가·
-    편의시설)로 간다.
+    기존 상태 id는 장소 feature_id와 별개인 이력 식별자다.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -252,7 +239,7 @@ class FuelStationTransportRef(BaseModel):
     )
     state_feature_id: _Key = Field(
         description=(
-            "Map 주유소 상태 id — `GET /v1/service/transport/fuel-stations/{id}`의 id. 같은 "
+            "과거 상태 id. 같은 "
             "`natural_key`에서 결정적으로 나온다(PG feature_id와 다르다)."
         ),
     )

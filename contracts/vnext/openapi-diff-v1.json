@@ -5,15 +5,15 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "27c3db4e530c72fd5c7b718f1f8a183abcb45b33d23807bbf0060b04d5033266"
+      "sha256": "ed5f793c95d7c694dcc49a66155ff67e21cbfdf1c6f5a40543ee2a8d4d783901"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "590d5b21306edc643de5c04dac347881f8ab19596ce27546fc59250df3c1f163"
+      "sha256": "381c85f6e68d24423b02d35342d5d436f3d6daecd1e86a8dc4988969bacc9551"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "2f5063d328e20b8e59a1c35c6220bc345660125bf3e3eecda95b3d77df3e3fa4"
+      "sha256": "4b975ac9983e0f36ddb6bf720f2d5206542b51272a4c5a33a84bbed119187863"
     }
   },
   "revisions": [
@@ -361,6 +361,11 @@
       "date": "2026-12-21",
       "task": "Map #1706",
       "change": "Weather 중계 5개 경로와 전용 스키마를 service·admin에서 제거했다. user는 그대로다. PinVi 등 소비자 전환과 계약 재고정 전 배포하지 않는다."
+    },
+    {
+      "date": "2026-12-21",
+      "task": "Map #1707",
+      "change": "Transport 서비스 12경로와 운영자 검토 1경로 종료. 사용자 장소의 기존 식별자 설명만 정정하고 소비자 재고정 전까지 pending 유지."
     }
   ],
   "surfaces": {
@@ -676,13 +681,13 @@
     },
     "service": {
       "counts": {
-        "added": 17,
-        "removed": 5,
+        "added": 5,
+        "removed": 17,
         "renamed": 0,
         "enum_changes": 1,
         "status_changes": 0,
         "error_changes": 0,
-        "schema_changes": 10,
+        "schema_changes": 3,
         "deferred": 1
       },
       "added": [
@@ -708,76 +713,6 @@
           "applied": true
         },
         {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/fuel-stations",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/fuel-stations/{feature_id}",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/fuel-stations/{feature_id}/price-history",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/rest-areas",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/rest-areas/{feature_id}",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/highway-incidents",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/highway-incidents/{feature_id}",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/airports",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/airports/{feature_id}",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
-          "kind": "operation",
-          "target_operation": "GET /v1/service/transport/status",
-          "detail": "Valkey 세대 교체 상태에서 읽는 transport 현재 상태(ADR-114 1단계). service token, Valkey 장애는 이 표면만 503.",
-          "basis": "ADR-114",
-          "applied": true
-        },
-        {
           "target_operation": "GET /v1/service/admin-features",
           "basis": "PR #1414: 기존 admin DTO/query를 공유하는 별도 digest read principal; write/legacy 권한 확대 없음",
           "applied": true
@@ -785,16 +720,6 @@
         {
           "target_operation": "GET /v1/service/admin-features/{feature_id}",
           "basis": "PR #1414: 기존 admin DTO/query를 공유하는 별도 digest read principal; write/legacy 권한 확대 없음",
-          "applied": true
-        },
-        {
-          "target_operation": "POST /v1/service/transport/fuel-stations/near-batch",
-          "basis": "T-READ-04: 여행 교통 반경 조회를 중심 최대 60곳 한 요청으로 — additive, 기존 route 불변",
-          "applied": true
-        },
-        {
-          "target_operation": "POST /v1/service/transport/highway-incidents/near-batch",
-          "basis": "T-READ-04: 여행 교통 반경 조회를 중심 최대 60곳 한 요청으로 — additive, 기존 route 불변",
           "applied": true
         }
       ],
@@ -828,6 +753,78 @@
           "basis": "Map #1706",
           "applied": true,
           "detail": "Weather 원천 직접 조회로 전환 후 중계를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/fuel-stations",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}/price-history",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/rest-areas",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/rest-areas/{feature_id}",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/highway-incidents",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/highway-incidents/{feature_id}",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/airports",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/airports/{feature_id}",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "GET /v1/service/transport/status",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "POST /v1/service/transport/fuel-stations/near-batch",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
+        },
+        {
+          "operation": "POST /v1/service/transport/highway-incidents/near-batch",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
         }
       ],
       "renamed": [],
@@ -842,24 +839,9 @@
       "error_changes": [],
       "schema_changes": [
         {
-          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}/price-history",
-          "detail": "transport T4 계약 정렬 — query cursor(불투명, cursor 요청의 transport 409는 응답 409 TRANSPORT_PRICE_HISTORY_CURSOR_EXPIRED로 처음부터), limit=페이지 전체 행 수, history에 source_status·source_collected_at·has_more·next_cursor, 행별 collected_at nullable, reason enum 4개 추가",
-          "basis": "ADR-114"
-        },
-        {
           "operation": "GET /v1/service/admin-features",
           "detail": "선택 query search_scope(all|feature, 기본 all)",
           "basis": "PR #1445/#1448: PinVi #643 관리자 읽기 — 기본값 유지, 기존 caller 불변"
-        },
-        {
-          "operation": "GET /v1/service/transport/rest-areas/{feature_id}",
-          "detail": "응답 data에 nullable food/rest_area_food·food_freshness 추가(기본 null) — 한국도로공사 메뉴 요약",
-          "basis": "ADR-127: additive — 기존 필드·caller 불변"
-        },
-        {
-          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}",
-          "detail": "응답 data에 nullable food/rest_area_food·food_freshness 추가(기본 null) — 한국도로공사 메뉴 요약",
-          "basis": "ADR-127: additive — 기존 필드·caller 불변"
         },
         {
           "operation": "POST /v1/features/batch",
@@ -870,26 +852,6 @@
           "operation": "POST /v1/features/batch",
           "detail": "공유 `Meta` 스키마에 선택 필드 `feature_match`(`FeatureMatchMeta`) — service operation은 이 키를 내지 않는다",
           "basis": "ADR-134: `Meta`는 모든 표면이 공유한다 — 스키마만 additive, service 응답 값 불변(키 생략)"
-        },
-        {
-          "operation": "GET /v1/service/transport/rest-areas",
-          "detail": "RestAreaOut.fuel_prices: RestAreaFuelPriceState | null → RestAreaFuelPriceState[](기본 []); RestAreaOut.fuel_link(RestAreaFuelLinkState | null) 추가; RestAreaFuelPriceState.match_key 제거·std_rest_code·route_code 추가; TransportFreshness.join(TransportJoinStatus | null) 추가",
-          "basis": "ADR-136 — 휴게소 유가는 0615 표준 코드로 잇고 양방향 휴게소는 주유소가 둘이다. 파괴적: PinVi가 `fuel_prices`를 단일 객체로 소비한다 — 두 모양을 받는 PinVi 파서가 먼저 배포돼야 한다(설계 §5 단계 0). join은 붙는 행이 없을 때 ok로 보이지 않게 한다"
-        },
-        {
-          "operation": "GET /v1/service/transport/status",
-          "detail": "TransportDatasetStatus.freshness.join(TransportJoinStatus | null) — 휴게소 유가 데이터셋의 휴게소 연결 비율·판정(ok·degraded·unavailable)",
-          "basis": "ADR-136 관측(소유자 승인 2026-12-02) — additive 선택 필드, 다른 데이터셋은 null"
-        },
-        {
-          "operation": "GET /v1/service/transport/rest-areas/{feature_id}",
-          "detail": "RestAreaFoodState.menus에 전체 메뉴를 추가한다.",
-          "basis": "대표·계절 요약과 기존 상태의 역직렬화를 유지한다."
-        },
-        {
-          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}",
-          "detail": "RestAreaFoodState.menus에 전체 메뉴를 추가한다.",
-          "basis": "대표·계절 요약과 기존 상태의 역직렬화를 유지한다."
         }
       ],
       "deferred": [
@@ -903,13 +865,13 @@
     },
     "admin": {
       "counts": {
-        "added": 39,
-        "removed": 12,
+        "added": 38,
+        "removed": 13,
         "renamed": 0,
         "enum_changes": 7,
         "status_changes": 6,
         "error_changes": 8,
-        "schema_changes": 42,
+        "schema_changes": 35,
         "deferred": 2
       },
       "added": [
@@ -1043,11 +1005,6 @@
         {
           "target_operation": "GET /v1/admin/theme-attach-decisions",
           "basis": "ADR-121 §7.2: MCST 붙임 판정 읽기 전용 목록(operator)",
-          "applied": true
-        },
-        {
-          "target_operation": "GET /v1/ops/rest-area-food/review",
-          "basis": "ADR-127: 휴게소 먹거리 연결·주유소 짝 검토 목록(operator, Valkey read only)",
           "applied": true
         },
         {
@@ -1207,6 +1164,12 @@
           "applied": true,
           "detail": "같은 파일을 preview/commit에서 재해석하는 legacy dry_run flow. immutable import plan 2단계 계약으로 대체한다.",
           "basis": "T-VN-40C"
+        },
+        {
+          "operation": "GET /v1/ops/rest-area-food/review",
+          "basis": "Map #1707",
+          "applied": true,
+          "detail": "Transport 직접 조회 전환 후 Map 중계와 운영자 검토 경로를 종료한다."
         }
       ],
       "renamed": [],
@@ -1413,16 +1376,6 @@
           "basis": "PinVi 추천 여행 주변 축제: 바쁜 달 시도 첫 페이지 밖 근처 축제 누락 해소 — additive, 미지정 시 기존 동작·caller 불변"
         },
         {
-          "operation": "GET /v1/service/transport/rest-areas/{feature_id}",
-          "detail": "응답 data에 nullable food/rest_area_food·food_freshness 추가(기본 null)",
-          "basis": "ADR-127: additive — 기존 필드·caller 불변"
-        },
-        {
-          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}",
-          "detail": "응답 data에 nullable food/rest_area_food·food_freshness 추가(기본 null)",
-          "basis": "ADR-127: additive — 기존 필드·caller 불변"
-        },
-        {
           "operation": "GET /v1/features/in-bounds",
           "detail": "FeatureSummary.route(RouteSummaryOut | null) — kind=route 요약(ADR-128). bbox·search·area contained 목록도 같은 FeatureSummary",
           "basis": "ADR-128: 등산 코스 거리·소요시간·출발점 — additive, route 아닌 항목은 null"
@@ -1493,21 +1446,6 @@
           "basis": "transport 상세는 PinVi 서버가 transport를 직접 부른다(ADR-135 §3, 2026-12-02) — additive 필드·스키마 4개, 기존 필드 의미 불변(facility_info에 transport_ref 키는 이번에 처음 생김), 모르는 `kind`는 무시"
         },
         {
-          "operation": "GET /v1/service/transport/rest-areas",
-          "detail": "RestAreaOut.fuel_prices: RestAreaFuelPriceState | null → RestAreaFuelPriceState[](기본 []); RestAreaOut.fuel_link(RestAreaFuelLinkState | null) 추가; RestAreaFuelPriceState.match_key 제거·std_rest_code·route_code 추가; TransportFreshness.join(TransportJoinStatus | null) 추가",
-          "basis": "ADR-136 — 휴게소 유가는 0615 표준 코드로 잇고 양방향 휴게소는 주유소가 둘이다. 파괴적: PinVi가 `fuel_prices`를 단일 객체로 소비한다 — 두 모양을 받는 PinVi 파서가 먼저 배포돼야 한다(설계 §5 단계 0). join은 붙는 행이 없을 때 ok로 보이지 않게 한다"
-        },
-        {
-          "operation": "GET /v1/service/transport/status",
-          "detail": "TransportDatasetStatus.freshness.join(TransportJoinStatus | null) — 휴게소 유가 데이터셋의 휴게소 연결 비율·판정(ok·degraded·unavailable)",
-          "basis": "ADR-136 관측(소유자 승인 2026-12-02) — additive 선택 필드, 다른 데이터셋은 null"
-        },
-        {
-          "operation": "GET /v1/ops/rest-area-food/review",
-          "detail": "RestAreaFoodReviewData에 fuel_linked_count·fuel_link_reviews(FuelLinkReview[])·fuel_price_count·fuel_price_error·unlinked_fuel_prices(UnlinkedFuelPrice[]) 추가",
-          "basis": "ADR-136 — 휴게소 유가 연결의 검토 후보와 어느 휴게소에도 붙지 않은 유가 행을 기존 검토 표면에 보인다(additive)"
-        },
-        {
           "operation": "GET /v1/features/{feature_id}",
           "detail": "FeatureDetailResponse.transport_ref union에 RestAreaTransportRef(kind=rest_area, natural_key, state_feature_id, std_rest_code|null) 추가 — 고속도로 휴게소 place만",
           "basis": "ADR-136·ADR-135 §3 — PG 휴게소 place → Map 휴게소 상태(/v1/service/transport/rest-areas/{state_feature_id})로 가는 typed 키(PinVi #849). additive 판별 union 멤버, 모르는 kind 무시"
@@ -1521,16 +1459,6 @@
           "operation": "GET /v1/features/in-bounds",
           "detail": "ClusterSummary.singleton에 단일 장소 마커를 추가한다.",
           "basis": "한 건인 지역은 확대하지 않고 선택할 수 있다."
-        },
-        {
-          "operation": "GET /v1/service/transport/rest-areas/{feature_id}",
-          "detail": "RestAreaFoodState.menus에 전체 메뉴를 추가한다.",
-          "basis": "대표·계절 요약과 기존 상태의 역직렬화를 유지한다."
-        },
-        {
-          "operation": "GET /v1/service/transport/fuel-stations/{feature_id}",
-          "detail": "RestAreaFoodState.menus에 전체 메뉴를 추가한다.",
-          "basis": "대표·계절 요약과 기존 상태의 역직렬화를 유지한다."
         }
       ],
       "deferred": [

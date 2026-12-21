@@ -114,9 +114,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-18 Map #1684 — admin `/v1/admin/me`·common py 1.7.0 운영 동작 모델(full-admin만).
     # 2026-12-18 Map #1685 — 공용 운영 reader·run 상세 경로 이동(full-admin만).
     # 2026-12-20 Map #1691 — 코스 출처, 지도 여행 필터와 관리자 API 점검, Pinvi 재검증 대기.
-    # Map #1706 — Weather 중계 종료, service·admin 갱신과 소비자 전환 대기.
+    # Map #1707 — 교통 중계 종료, 사용자 식별자 설명 정정과 소비자 전환 대기.
     "openapi-diff-v1.json": (
-        "cf34ebe99c5f8fe525d3d4371bf3fa1862ad24f2f515e4b3e81ba52ae66cf6c1"
+        "a7a05d0326acb20ce02c574317e4f2a2344d0d21162941c22ffc6d5e15d381a2"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -159,9 +159,9 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # 2026-12-15 관리자 지도 단건 마커 — full-admin만 재고정(pending 유지).
     # 2026-12-18 Map #1685 — 공용화 2단계 full-admin 지문(pending 유지).
     # 2026-12-20 Map #1691 — 코스 출처, 지도 여행 필터와 관리자 API 점검, Pinvi 재검증 대기.
-    # Map #1706 — Weather 중계 종료, service·admin 갱신과 소비자 전환 대기.
+    # Map #1707 — 교통 중계 종료, 사용자 식별자 설명 정정과 소비자 전환 대기.
     "consumer-rollout-v1.json": (
-        "bdeba7eb52fcb1923a9a09df7d6e05a714c8f3603fa1fc23abceb4f1c5ac88b7"
+        "e7090f1549afc93d4e0deaeab73bc2091efaabd7470e4f690203227a5600c378"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"
