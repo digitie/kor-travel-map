@@ -61,6 +61,11 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from kortravelcommon.feature import (
+    MAX_FEATURE_REF_LENGTH,
+    FeatureIdentityRefError,
+    validate_feature_ref,
+)
 from sqlalchemy import text
 
 from kortravelmap.core.ids import feature_uuid_from_legacy, make_feature_uuid
@@ -92,19 +97,8 @@ __all__ = [
 ]
 
 
-MAX_FEATURE_REF_LENGTH: Final[int] = 256
-"""경계가 수용하는 feature 참조 문자열 최대 길이.
-
-옛 weather batch 경계 상한(256, ADR-105로 제거)에서 이어받은 값 — legacy id는
-실측 최대 수십 자, canonical UUID는 36자다.
-"""
-
 _CANONICAL_UUID_LENGTH: Final[int] = 36
 _UUID_HYPHEN_POSITIONS: Final[tuple[int, ...]] = (8, 13, 18, 23)
-
-
-class FeatureIdentityRefError(ValueError):
-    """경계가 받은 feature 참조 문자열이 형식 계약을 위반했다 (HTTP 422 대응)."""
 
 
 class FeatureIdentityAnchorError(RuntimeError):
@@ -256,25 +250,6 @@ def _parse_canonical_uuid(ref: str) -> str | None:
     return str(parsed)
 
 
-def validate_feature_ref(ref: str) -> str:
-    """경계 참조 문자열의 형식 계약 검증 — 위반 시 :class:`FeatureIdentityRefError`.
-
-    alias canonical CHECK(``alias <> '' AND alias = btrim(alias)``)와 같은
-    규칙에 길이 상한을 더한다. 통과한 문자열을 그대로 반환한다.
-    """
-    if not ref:
-        raise FeatureIdentityRefError("feature 참조는 비어 있을 수 없습니다.")
-    if ref != ref.strip():
-        raise FeatureIdentityRefError(
-            "feature 참조는 앞뒤 공백 없이 전달해야 합니다 (canonical alias 계약)."
-        )
-    if len(ref) > MAX_FEATURE_REF_LENGTH:
-        raise FeatureIdentityRefError(
-            f"feature 참조는 {MAX_FEATURE_REF_LENGTH}자 이하여야 합니다."
-        )
-    return ref
-
-
 # UUID 정본 조회 — features가 정본이고 alias table은 경계 해석 입구다.
 # 309 재키 뒤 alias 행에는 uuid 사본이 없다(shadow DROP) — 정본은
 # ``features.feature_id``(uuid) 하나이고, 출력 별칭 ``feature_uuid``는 유지한다.
@@ -355,9 +330,7 @@ LEFT JOIN feature.feature_aliases AS a
 """
 
 
-async def resolve_feature_identity(
-    session: AsyncSession, ref: str
-) -> FeatureIdentity | None:
+async def resolve_feature_identity(session: AsyncSession, ref: str) -> FeatureIdentity | None:
     """경계가 받은 참조(legacy alias 또는 canonical UUID)를 정본 키 쌍으로 해석.
 
     해석 규칙 (결정적 우선순위):
@@ -389,11 +362,7 @@ async def resolve_feature_identity(
     canonical_uuid = _parse_canonical_uuid(ref)
     if canonical_uuid is not None:
         row = (
-            (
-                await session.execute(
-                    text(_RESOLVE_BY_UUID_SQL), {"feature_uuid": canonical_uuid}
-                )
-            )
+            (await session.execute(text(_RESOLVE_BY_UUID_SQL), {"feature_uuid": canonical_uuid}))
             .mappings()
             .first()
         )
@@ -402,11 +371,7 @@ async def resolve_feature_identity(
                 feature_id=str(row["feature_id"]),
                 feature_uuid=str(row["feature_uuid"]),
             )
-    row = (
-        (await session.execute(text(_RESOLVE_BY_ALIAS_SQL), {"alias": ref}))
-        .mappings()
-        .first()
-    )
+    row = (await session.execute(text(_RESOLVE_BY_ALIAS_SQL), {"alias": ref})).mappings().first()
     if row is None:
         return None
     return FeatureIdentity(
@@ -415,9 +380,7 @@ async def resolve_feature_identity(
     )
 
 
-async def get_feature_uuid_map(
-    session: AsyncSession, feature_ids: Sequence[str]
-) -> dict[str, str]:
+async def get_feature_uuid_map(session: AsyncSession, feature_ids: Sequence[str]) -> dict[str, str]:
     """정본 키 목록 → ``{feature_id: feature_uuid}`` map (존재 확인 + 표기 정규화).
 
     309 재키 뒤 ``_FEATURE_UUID_MAP_SQL``의 WHERE가 ``uuid[]`` 바인드라 **입력은
@@ -432,11 +395,7 @@ async def get_feature_uuid_map(
     if not normalized:
         return {}
     rows = (
-        (
-            await session.execute(
-                text(_FEATURE_UUID_MAP_SQL), {"feature_ids": normalized}
-            )
-        )
+        (await session.execute(text(_FEATURE_UUID_MAP_SQL), {"feature_ids": normalized}))
         .mappings()
         .all()
     )
@@ -514,11 +473,7 @@ async def resolve_feature_identities_bulk(
     alias_refs = [ref for ref in unique_refs if ref not in resolved]
     if alias_refs:
         rows = (
-            (
-                await session.execute(
-                    text(_RESOLVE_BULK_BY_ALIAS_SQL), {"aliases": alias_refs}
-                )
-            )
+            (await session.execute(text(_RESOLVE_BULK_BY_ALIAS_SQL), {"aliases": alias_refs}))
             .mappings()
             .all()
         )
@@ -530,9 +485,7 @@ async def resolve_feature_identities_bulk(
     return resolved
 
 
-def resolved_uuid_or_none(
-    ref: str, resolved: Mapping[str, FeatureIdentity]
-) -> str | None:
+def resolved_uuid_or_none(ref: str, resolved: Mapping[str, FeatureIdentity]) -> str | None:
     """해석된 정본 키(uuid 문자열)를 돌려주고, 없으면 ``None``.
 
     **왜 ``None``인가.** 309 재키 뒤 batch/CSV 조회 표면의 **대상 열이 전부
@@ -577,8 +530,10 @@ async def feature_uuid_in_use(session: AsyncSession, value: str) -> bool:
     if _parse_canonical_uuid(value) is None:
         return False
     row = (
-        await session.execute(text(_FEATURE_UUID_EXISTS_SQL), {"feature_uuid": value})
-    ).mappings().one()
+        (await session.execute(text(_FEATURE_UUID_EXISTS_SQL), {"feature_uuid": value}))
+        .mappings()
+        .one()
+    )
     return bool(row["in_use"])
 
 
@@ -611,9 +566,7 @@ async def legacy_id_for_filter(session: AsyncSession, ref: str | None) -> str | 
     return identity.feature_id if identity is not None else ref
 
 
-async def canonical_feature_id_for_filter(
-    session: AsyncSession, ref: str | None
-) -> str | None:
+async def canonical_feature_id_for_filter(session: AsyncSession, ref: str | None) -> str | None:
     """**uuid 자리**에 바인드할 feature 참조를 정본 키로 고정한다 (T-VN-39).
 
     받는 것은 canonical uuid와 legacy ``f_*`` 주소 둘 다다 — 운영자가 손에 쥔
@@ -640,9 +593,7 @@ async def canonical_feature_id_for_filter(
         return identity.feature_id
     if _parse_canonical_uuid(ref) is not None:
         return ref
-    raise FeatureIdentityRefError(
-        f"feature 참조 {ref!r}는 이 시스템의 Feature를 가리키지 않습니다"
-    )
+    raise FeatureIdentityRefError(f"feature 참조 {ref!r}는 이 시스템의 Feature를 가리키지 않습니다")
 
 
 async def count_features_missing_identity(

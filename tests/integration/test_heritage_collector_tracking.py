@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 from dagster import DagsterRunStatus
+from kortravelcommon.feature.dto import _time as dto_time
 from kortravelmap.dagster.assets import run_feature_place_krheritage_items
 from kortravelmap.dagster.feature_operation_sensors import _apply_run_record
 from kortravelmap.dagster.feature_operation_tracking import (
@@ -29,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import kortravelmap.client as client_module
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.dto import Address
-from kortravelmap.dto import _time as dto_time
 from kortravelmap.dto.geo_dataset import DatasetRef
 from kortravelmap.infra.application_schema_head import application_schema_head
 from kortravelmap.infra.db import make_async_engine
@@ -390,10 +390,7 @@ async def test_real_heritage_asset_tracking_and_read_committed_seal(
             },
         )
         assert len(sync_rows) == 1
-        assert (
-            sync_rows[0]["cursor"]["loaded_at"]
-            == _AT.isoformat()
-        )
+        assert sync_rows[0]["cursor"]["loaded_at"] == _AT.isoformat()
         receipt = await _readonly(
             admin,
             "SELECT * FROM ops.curation_provider_snapshot_receipts "
