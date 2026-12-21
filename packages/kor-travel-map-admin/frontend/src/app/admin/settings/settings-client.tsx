@@ -39,7 +39,7 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
   });
   const sessionKey = checking || guard.expired ? null : readyKey;
   const isAdmin = !!sessionKey && hasAdminRole(roles, "admin");
-  const apiKeys = usePublicApiKeys(sessionKey);
+  const apiKeys = usePublicApiKeys(view === "audit" ? null : sessionKey);
   const authEvents = useAdminAuthEvents(view !== "credentials" && isAdmin ? sessionKey : null);
   const createKey = useCreatePublicApiKeyMutation();
   const revokeKey = useRevokePublicApiKeyMutation();
@@ -51,8 +51,8 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
     if (!isAdmin || !guard.isCurrent()) throw new Error("관리자 세션을 다시 확인하세요.");
   }
   const refresh = () => {
-    if (sessionKey) void apiKeys.refetch();
-    else void identity.refetch();
+    if (!sessionKey) void identity.refetch();
+    else if (view !== "audit") void apiKeys.refetch();
     if (view !== "credentials" && isAdmin) void authEvents.refetch();
   };
   const refreshing = apiKeys.isFetching || authEvents.isFetching;
@@ -60,7 +60,9 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
   return (
     <AdminShell
       title={title}
-      description="관리자 로그인 감사 기록과 VWorld 호환 public API key를 관리합니다."
+      description={view === "audit" ? "관리 화면 로그인·로그아웃 기록"
+        : isAdmin ? "관리자 비밀번호와 VWorld 호환 공개 API 키를 관리합니다."
+        : "VWorld 호환 공개 API 키 상태를 확인합니다."}
       actions={
         <Button
           loading={refreshing}
@@ -75,7 +77,7 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
     >
       <SettingsWorkspace sections={{
         credentials: view !== "audit" && (
-          <div className="grid min-w-0 gap-5">
+          <>
             {isAdmin ? (
               <div onSubmitCapture={guard.guardPasswordSubmit}>
                 <AdminPasswordSection sessionKey={sessionKey} />
@@ -106,27 +108,25 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
                 await apiKeys.refetch();
               }}
             />
-          </div>
+          </>
         ),
-        audit: view !== "credentials" && (
-          <LoginAudit
-            sessionKey={sessionKey}
-            isAdmin={isAdmin}
-            pending={identity.isPending}
-            failed={identity.isError}
-            authEvents={authEvents}
-          />
+        audit: view !== "credentials" && isAdmin && (
+          <LoginAudit sessionKey={sessionKey} authEvents={authEvents} />
         ),
-      }} />
+      }}>
+        {view !== "credentials" && !isAdmin ? (
+          <SettingsBoundary sessionKey={sessionKey}
+            state={identity.isPending ? "loading" : "denied"}
+            loadingMessage="로그인 기록을 불러오는 중입니다."
+            deniedMessage={identity.isError ? "관리 권한을 확인하지 못했습니다." : "로그인 기록은 관리자만 볼 수 있습니다."} />
+        ) : null}
+      </SettingsWorkspace>
     </AdminShell>
   );
 }
 
-function LoginAudit({ sessionKey, isAdmin, pending, failed, authEvents }: {
+function LoginAudit({ sessionKey, authEvents }: {
   sessionKey: string | null;
-  isAdmin: boolean;
-  pending: boolean;
-  failed: boolean;
   authEvents: ReturnType<typeof useAdminAuthEvents>;
 }) {
   const eventRows = useMemo(
@@ -137,14 +137,13 @@ function LoginAudit({ sessionKey, isAdmin, pending, failed, authEvents }: {
   return (
     <SettingsBoundary
       sessionKey={sessionKey}
-      state={pending ? "loading" : !isAdmin ? "denied" : authEvents.isError ? "error" : authEvents.isLoading ? "loading" : "ready"}
+      state={authEvents.isError ? "error" : authEvents.isLoading ? "loading" : "ready"}
       loadingMessage="로그인 기록을 불러오는 중입니다."
-      deniedMessage={failed ? "관리 권한을 확인하지 못했습니다." : "로그인 기록은 관리자만 볼 수 있습니다."}
       errorMessage="로그인 기록을 불러오지 못했습니다."
       onRetry={() => void authEvents.refetch()}
     >
       <AuthEventSection
-        title="로그인 감사"
+        title="로그인 기록"
         description="최근 로그인·로그아웃 시도와 결과입니다."
         sessionKey={sessionKey}
         rowsSessionKey={authEvents.data?.sessionKey ?? null}

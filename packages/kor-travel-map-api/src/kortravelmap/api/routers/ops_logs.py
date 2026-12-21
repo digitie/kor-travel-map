@@ -50,7 +50,9 @@ from kortravelcommon.ops.models import (
     OpsOutboundTargetStats,
     OpsPageMeta,
     OpsSourceStatus,
+    TimelineKind,
 )
+from kortravelcommon.ops.models import LogLevel as LevelName
 from kortravelcommon.ops.redaction import redact_text, redact_value
 from kortravelmap.infra.ops_log_repo import (
     LogLevel,
@@ -106,9 +108,7 @@ _TIMELINE_MAX_ITEMS: Final[int] = 2000
 _REQUEST_ID_PATTERN: Final[str] = r"^[A-Za-z0-9_.:-]{1,128}$"
 _CALL_ID_PATTERN: Final[str] = r"^c_[0-9a-f]{32}$"
 
-LevelName = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 LogSourceParam = Literal["system", "request", "audit", "run"]
-TimelineKind = Literal["request", "call", "log", "action", "run_event"]
 
 _require_logs = require_ops_scope("ops:logs")
 _require_read = require_ops_scope("ops:read")

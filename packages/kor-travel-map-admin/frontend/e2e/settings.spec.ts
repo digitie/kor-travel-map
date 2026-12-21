@@ -89,7 +89,7 @@ test.describe("/admin/settings", () => {
     await page.goto("/admin/settings");
 
     await expect(page.getByRole("heading", { level: 2, name: "공개 API 키" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "로그인 감사" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "로그인 기록" })).toBeVisible();
     // 감사 outcome `denied`는 공용 행의 실패로 표시한다.
     const eventRow = page.locator('[data-slot="auth-event-row"]', { hasText: "e2e-denied-reason" });
     await expect(eventRow).toHaveAttribute("data-outcome", "failure");
