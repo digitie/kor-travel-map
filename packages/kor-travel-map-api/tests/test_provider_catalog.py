@@ -247,7 +247,9 @@ def test_handler_registry_is_key_to_handler_only() -> None:
     # 2026-11-29 31 → 32: TourAPI 고캠핑(ADR-130, migration 466).
     # 2026-11-29 32 → 33: TourAPI 두루누비 코스(ADR-130, migration 467).
     # 여행 콘텐츠 장소 6종과 산행 코스 1종 추가.
-    assert len(FEATURE_OPERATION_HANDLERS) == 40
+    # 2026-12-21 40 → 34: 교통 장소 6종은 Transport에서만 적재한다(migration 482).
+    assert len(FEATURE_OPERATION_HANDLERS) == 34
+    assert not any(key.startswith("feature_place_transport_") for key in FEATURE_OPERATION_HANDLERS)
     assert feature_operation_handler_keys() == frozenset(FEATURE_OPERATION_HANDLERS)
     binding = resolve_feature_operation_handler("feature_place_knps_points_job")
     assert binding.job_name == "feature_place_knps_points_job"
