@@ -1,0 +1,33 @@
+name: Common adoption
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: common-adoption-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: consumer
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: digitie/kor-travel-common
+          ref: 3d279d7144474cfc58d89bba5af19a1e1973743b
+          path: common
+          persist-credentials: false
+      - name: Check Common manifest and dependency scopes
+        shell: bash
+        run: python3 -IB consumer/scripts/check_common_adoption.py common
