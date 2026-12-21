@@ -98,9 +98,6 @@ from kortravelmap.api.routers.service_admin_features import (
 from kortravelmap.api.routers.service_transport import (
     service_router as service_transport_router,
 )
-from kortravelmap.api.routers.service_weather import (
-    service_router as service_weather_router,
-)
 
 __all__ = [
     "service_admin_features_router",
@@ -145,7 +142,6 @@ __all__ = [
     "service_curation_snapshots_router",
     "service_feature_alias_maps_router",
     "service_transport_router",
-    "service_weather_router",
     "service_feature_requests_router",
     "service_feature_reference_reconciliations_router",
     "curations_router",

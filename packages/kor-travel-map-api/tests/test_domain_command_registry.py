@@ -51,7 +51,8 @@ def test_every_openapi_write_operation_has_exact_static_policy() -> None:
     # PinVi 장소 조사 요청과 관리자 변경 4종.
     # 2026-12-18 90 → 91: POST /v1/ops/actions/{action_id}/resolve(parity 운영자 확정).
     # 관리자 API 연결 점검은 읽기 전용 POST다.
-    assert len(writes) == 92
+    # Weather 상태 조회 batch 종료.
+    assert len(writes) == 91
     assert command_policy("POST", "/v1/admin/api-checks/{check_id}").kind == CommandPolicyKind.QUERY
 
 
