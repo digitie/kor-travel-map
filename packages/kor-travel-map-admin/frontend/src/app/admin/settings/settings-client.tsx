@@ -20,12 +20,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { Button } from "@/components/ui/button";
 
-/**
- * 설정 화면 — 공용 `@kor-travel/ui/settings` 구역(공개 API 키·로그인 기록)에 Map 응답 봉투·멱등 키
- * 어댑터를 주입한다. 쓰기 권한은 `GET /v1/admin/me`의 역할(관리자)로 판단하고, API도 같은 등급으로
- * 다시 막는다(키 발급·폐기와 로그인 기록 열람은 관리자 전용).
- */
-export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
+function useSettingsAccess() {
   const { identity, roles } = useMapAdminRoles();
   const actor = identity.isSuccess ? identity.data?.data?.actor : null;
   const readyKey = typeof actor === "string" && actor.trim() ? JSON.stringify([actor, roles.roles]) : null;
@@ -39,6 +34,23 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
   });
   const sessionKey = checking || guard.expired ? null : readyKey;
   const isAdmin = !!sessionKey && hasAdminRole(roles, "admin");
+  return { identity, guard, sessionKey, isAdmin };
+}
+
+function settingsDescription(audit: boolean, isAdmin: boolean) {
+  if (audit) return "관리 화면 로그인·로그아웃 기록";
+  return isAdmin
+    ? "관리자 비밀번호와 VWorld 호환 공개 API 키를 관리합니다."
+    : "VWorld 호환 공개 API 키 상태를 확인합니다.";
+}
+
+/**
+ * 설정 화면 — 공용 `@kor-travel/ui/settings` 구역(공개 API 키·로그인 기록)에 Map 응답 봉투·멱등 키
+ * 어댑터를 주입한다. 쓰기 권한은 `GET /v1/admin/me`의 역할(관리자)로 판단하고, API도 같은 등급으로
+ * 다시 막는다(키 발급·폐기와 로그인 기록 열람은 관리자 전용).
+ */
+export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
+  const { identity, guard, sessionKey, isAdmin } = useSettingsAccess();
   const apiKeys = usePublicApiKeys(view === "audit" ? null : sessionKey);
   const authEvents = useAdminAuthEvents(view !== "credentials" && isAdmin ? sessionKey : null);
   const createKey = useCreatePublicApiKeyMutation();
@@ -60,9 +72,7 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
   return (
     <AdminShell
       title={title}
-      description={view === "audit" ? "관리 화면 로그인·로그아웃 기록"
-        : isAdmin ? "관리자 비밀번호와 VWorld 호환 공개 API 키를 관리합니다."
-        : "VWorld 호환 공개 API 키 상태를 확인합니다."}
+      description={settingsDescription(view === "audit", isAdmin)}
       actions={
         <Button
           loading={refreshing}
