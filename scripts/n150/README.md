@@ -164,8 +164,9 @@ BLOCKED가 남아 있으면 이유와 함께 멈춘다 — runbook `admin-featur
 `dagster-freeze.py`는 운영 창(회전·R4·공용 PG 재생성) 동안 Map의 자동 writer를 멈추는 도구다. 표준
 라이브러리만 쓰고 host `python3`로 돈다. 대상은 **Map code location 하나**(`kortravelmap.dagster.definitions`)이고
 PinVi·concierge location은 읽지도 바꾸지도 않는다. run 조회도 Map repository tag로 좁힌다. Map PG에 쓰지 않는
-Valkey 상태 적재 schedule(`weather_state_*`·`transport_state_*`, ADR-114)은 기본으로 멈추지 않고 그 run도 기다리지
-않는다 — 멈추면 창 동안과 창 뒤 다음 cron까지(하루 한 번 도는 것은 최대 약 24시간) PinVi가 보는 날씨·교통 상태가
+[ADR-137](../../docs/adr/137-map-retires-weather-relay.md) 전환 시 기존 날씨 일정은 별도로 먼저 정지하고 실행을 비운다.
+Valkey 상태 적재 schedule(`transport_state_*`, ADR-114)은 기본으로 멈추지 않고 그 run도 기다리지
+않는다 — 멈추면 창 동안과 창 뒤 다음 cron까지(하루 한 번 도는 것은 최대 약 24시간) PinVi가 보는 교통 상태가
 낡는다(Dagster는 놓친 tick을 따라잡지 않는다). 접두어가 그 job만 가리키고 그 job에 Map PG 쓰기 길(resource·operation
 tag·settings DSN)이 없다는 것은 `packages/kor-travel-map-dagster/tests/test_freeze_skips_state_jobs.py`가 정의와
 소스로 대조한다. 읽기는 하나 있다 — Map run은 모두 run 프로세스가 정의를 import할 때
@@ -266,7 +267,7 @@ tag·settings DSN)이 없다는 것은 `packages/kor-travel-map-dagster/tests/te
   새 `unfreeze`는 **지금 코드 기본값이 RUNNING일 때만** `reset`하고 아니면 `start`하므로, 배포 전(기본 STOPPED
   정의)에 쓰면 48개를 `start`로 되살리고(저장된 RUNNING 행 + `override` 줄) 배포 뒤 첫 회전의 `unfreeze`가 그것을
   `reset`으로 거둔다. 48개를 끄는 것은 배포 전에 **손으로** `reset`(Dagster UI·GraphQL)하는 경우뿐이다 — 하지 않는다.
-- **⚠️ 되돌리기(rollback) 주의.** 이 변경 배포 뒤 첫 새 `unfreeze`가 48개의 저장 행을 지운다(코드 기본값으로 돈다).
+- **#1631 당시 되돌리기 기록(ADR-137 전환에는 적용하지 않는다).** 이 변경 배포 뒤 첫 새 `unfreeze`가 48개의 저장 행을 지운다(코드 기본값으로 돈다).
   그 뒤 Map code-server를 이 변경 이전(#1631 이전) image로 되돌리면 48개가 **모두 STOPPED**가 된다 — PinVi가 읽는
   Valkey 날씨·교통 상태 schedule 13개(`weather_state_*`·`transport_state_*`)를 포함한다. 되돌리기 전에 둘 중 하나를
   한다: (a) 되돌린 뒤 48개를 `start`한다(저장된 RUNNING 행 — 다음 정방향 배포 뒤 회전이 `reset`으로 거둔다), 또는

@@ -12,9 +12,9 @@ usage:
 Map instigator(MOIS·consistency·GC·file scan·feature 적재 schedule 등 약 42개)는 그대로 돌았다
 (수집 실패 감사 2026-11-23 §1.4, §4 #10). 이 도구는 **Map code location 하나의** schedule·sensor
 전체를 대상으로 한다. 다른 location(PinVi·concierge)은 읽지도 바꾸지도 않는다. 기본 예외는 Map PG에
-쓰지 않는 Valkey 상태 적재 schedule(``weather_state_*``·``transport_state_*``, ADR-114)이다 —
+쓰지 않는 Valkey 상태 적재 schedule(``transport_state_*``, ADR-114)이다 —
 멈추지 않고 그 run도 기다리지 않는다(``STATE_JOB_PREFIXES``). 멈추면 창 동안과 창 뒤 다음 cron까지
-PinVi가 보는 날씨·교통 상태가 낡는다. 그래서 ``FREEZE_OK``는 "Map location 정지"가 아니라 "Map PG
+PinVi가 보는 교통 상태가 낡는다. 그래서 ``FREEZE_OK``는 "Map location 정지"가 아니라 "Map PG
 writer 정지"다 — 상태 run은 계속 뜨고 돈다(``after:`` 줄의 ``state_runs``).
 
 ``--include-state``는 그 schedule도 멈추고 그 run도 기다린다. code-server를 다시 띄우는 회전과 공용
@@ -127,16 +127,16 @@ EXIT_INCOMPLETE = 1
 EXIT_ERROR = 2
 EXIT_REFUSED = 3
 
-#: Valkey 상태 적재(ADR-114 ``weather_state``·``transport_state`` 모듈)의 job·schedule 이름 접두어.
+#: Valkey 상태 적재(ADR-114 ``transport_state`` 모듈)의 job·schedule 이름 접두어.
 #: 이 job은 Map PG에 쓰지 않는다(``kor_travel_map_client``를 요구하지 않고 operation tag가 없어
 #: run-status sensor도 PG에 반영하지 않는다). 읽기는 하나 있다 — Map run은 모두 run 프로세스가
 #: 정의를 import할 때 ``ops.dagster_schedule_overrides``를 읽고, 운영 compose는 그것을 필수로 둬
 #: PG에 닿지 못하면 run이 시작하지 못한다. 기본 freeze는 이 schedule을 멈추지 않고 run 대기에서 이
-#: run을 세지 않는다 — 멈추면 창 동안 PinVi가 보는 날씨·교통 상태가 낡고, 하루 한 번 도는 것은
+#: run을 세지 않는다 — 멈추면 창 동안 PinVi가 보는 교통 상태가 낡고, 하루 한 번 도는 것은
 #: unfreeze 뒤에도 다음 cron까지(최대 약 24시간) 낡는다(Dagster는 놓친 tick을 따라잡지 않는다).
 #: 접두어와 정의의 대조는
 #: ``packages/kor-travel-map-dagster/tests/test_freeze_skips_state_jobs.py``가 한다.
-STATE_JOB_PREFIXES = ("weather_state_", "transport_state_")
+STATE_JOB_PREFIXES = ("transport_state_",)
 
 
 def is_state_job(name: object) -> bool:

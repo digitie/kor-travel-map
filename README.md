@@ -33,9 +33,9 @@ v1 구현은 `v1` 브랜치에 보존되어 있고, main은 v2 재시작 이후�
 
 `kor-travel-map`이 맡는 일:
 
-- 여행 지도 객체 `Feature` 7종: `place`, `event`, `notice`, `price`, `weather`, `route`, `area`
+- 여행 지도 객체 `Feature` 종류 정의 7종(`weather`는 이력용): `place`, `event`, `notice`, `price`, `weather`, `route`, `area`
 - 결정적 `feature_id`와 provider 원천 `SourceRecord`/`SourceLink`
-- provider model을 `FeatureBundle`, `WeatherValue`, `PriceValue`, `FeatureFile`로 정규화
+- provider model을 `FeatureBundle`, `PriceValue`, `FeatureFile`로 정규화
 - PostgreSQL/PostGIS schema, Alembic migration, raw SQL repository
 - RustFS/MinIO 등 S3 호환 객체 저장소에 이미지/문서 메타데이터 연결
 - 독립 Dagster provider sync, feature update queue, consistency job

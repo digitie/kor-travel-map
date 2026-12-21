@@ -137,7 +137,7 @@ baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다
     - 측정 없는 성능 전용 migration을 하지 않는다 → [sh-snapshot-path-retirement.md](docs/architecture/sh-snapshot-path-retirement.md)(ADR-117) §2.4
     - catalog를 읽는 코드는 PG major를 숫자로 박지 않는다 → [postgres-18-baseline.md](docs/architecture/postgres-18-baseline.md)(ADR-118) 결정 3
     - 기능을 걷는 migration·재도입 방지 시험은 대상을 이름이 아니라 정체성·kind·효과로 고른다 → [kma-load-removal.md](docs/etl/kma-load-removal.md)(ADR-104) 결정 2·5, [weather-functionality-removal.md](docs/architecture/weather-functionality-removal.md)(ADR-105) 결정 4·5
-    - 다른 호스트의 서비스(geo·transport·weather)를 부르는 HTTP client는 timeout 팩토리로만 만든다 → [geo-transport-odroid-host-move.md](docs/architecture/geo-transport-odroid-host-move.md)(종전 ADR-110) 결정 3
+    - 다른 호스트의 서비스(geo·transport)를 부르는 HTTP client는 timeout 팩토리로만 만든다 → [geo-transport-odroid-host-move.md](docs/architecture/geo-transport-odroid-host-move.md)(종전 ADR-110) 결정 3
     - 운영 주소는 Map 문서·`.env.example`에 복제하지 않고, n150 스크립트의 DB instance 값은 API 컨테이너 DSN에서 유도한다 → 같은 문서 결정 1, [map-db-on-shared-postgres-instance.md](docs/architecture/map-db-on-shared-postgres-instance.md)(ADR-103) "이 저장소에서 바뀐 것"
     - 새 geo 의존 operation은 `GEO_DEPENDENT_OPERATION_KEYS`에 함께 넣는다 → [geo-dataset-release-regeocoding.md](docs/etl/geo-dataset-release-regeocoding.md)(ADR-109) 결정 3
     - 역지오코더를 넘기는 적재 asset은 공통 재사용 helper를 거친다 → [stored-geo-reuse-for-unchanged-rows.md](docs/etl/stored-geo-reuse-for-unchanged-rows.md)(종전 ADR-116) 결정 5

@@ -71,12 +71,6 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "transport_state_rest_areas": BATCH_PRIORITY,  # 매일
     "transport_state_airports": BATCH_PRIORITY,  # 매일
     "transport_state_rest_area_food": BATCH_PRIORITY,  # 매일
-    "weather_state_current": REALTIME_PRIORITY,  # 매시 :25·:40
-    "weather_state_forecast_ultra_short": HOURLY_PRIORITY,  # 매시
-    "weather_state_forecast_short": HOURLY_PRIORITY,  # 3시간
-    "weather_state_forecast_external": HOURLY_PRIORITY,  # 3시간
-    "weather_state_forecast_mid": HOURLY_PRIORITY,  # 하루 4회
-    "weather_state_locations": BATCH_PRIORITY,  # 매일
     # ── feature 적재(PG) ─────────────────────────────────────────────────
     "feature_notice_krforest_landslide_forecast_issues_job": HOURLY_PRIORITY,  # 하루 6회
     "feature_event_visitkorea_festivals_job": BATCH_PRIORITY,  # 매일

@@ -71,13 +71,6 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "transport_state_highway_incidents_schedule": "3-59/10 * * * *",
     "transport_state_airports_schedule": "53 4 * * *",
     "transport_state_rest_area_food_schedule": "7 5 * * *",
-    # ADR-114 2단계 — Valkey weather 상태 적재(dagster `WEATHER_STATE_SPECS`와 같은 값).
-    "weather_state_locations_schedule": "37 4 * * *",
-    "weather_state_current_schedule": "25,40 * * * *",
-    "weather_state_forecast_ultra_short_schedule": "48 * * * *",
-    "weather_state_forecast_short_schedule": "50 2-23/3 * * *",
-    "weather_state_forecast_mid_schedule": "50 6,7,18,19 * * *",
-    "weather_state_forecast_external_schedule": "55 */3 * * *",
     "mois_localdata_source_sync_weekly_schedule": "0 4 * * 1",
     "feature_place_transport_fuel_stations_weekly_schedule": "35 0 * * *",
     "feature_place_transport_rest_areas_weekly_schedule": "20 4 * * 1",

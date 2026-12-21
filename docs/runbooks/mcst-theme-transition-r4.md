@@ -29,7 +29,7 @@
 | # | 누가 | 무엇 | 되돌림 |
 |---|---|---|---|
 | 1 | deploy | Map 448 포함 SHA로 회전(attach mode `off`) | 회전 규칙대로 |
-| 2 | deploy | **동결**: `dagster-freeze.py freeze --snapshot <창 스냅샷>`(§2.2) — Map location의 RUNNING schedule·sensor **전부**(feature 적재·queue sensor·`consistency_dedup_refresh_daily_schedule`·MOIS·GC·file scan 포함)를 스냅샷 뒤 멈추고 Map run 0까지 기다린다. Map PG를 쓰지 않는 Valkey 상태 schedule(`weather_state_*`·`transport_state_*`)만 계속 돈다. `FREEZE_OK` 확인(§2.2 "창 전에 끝낼 것" 먼저). 관리자 쓰기(M05 manual dedup 결정·feature PATCH·병합 큐 적용·"지금 실행"·offline upload·schedule 켜기)도 창 동안 멈춘다. 국가유산 367쌍 큐가 돌고 있지 않음을 확인 | 해제 |
+| 2 | deploy | **동결**: `dagster-freeze.py freeze --snapshot <창 스냅샷>`(§2.2) — Map location의 RUNNING schedule·sensor **전부**(feature 적재·queue sensor·`consistency_dedup_refresh_daily_schedule`·MOIS·GC·file scan 포함)를 스냅샷 뒤 멈추고 Map run 0까지 기다린다. Map PG를 쓰지 않는 Valkey 상태 schedule(`transport_state_*`)만 계속 돈다. `FREEZE_OK` 확인(§2.2 "창 전에 끝낼 것" 먼저). 관리자 쓰기(M05 manual dedup 결정·feature PATCH·병합 큐 적용·"지금 실행"·offline upload·schedule 켜기)도 창 동안 멈춘다. 국가유산 367쌍 큐가 돌고 있지 않음을 확인 | 해제 |
 | 3 | deploy | map DB 백업(pg_dump) — 되돌림 기준점 | — |
 | 4 | R4 | 새 계획 `ktmctl mcst-theme-plan --samples 50 [--exclude <dataset>:<action> …] --ids-out … --plan-out plan.json`(읽기 전용) → 목록별 action 수·정밀도 표본·제외 행 수·PinVi 참조 수 보고. 제외는 §2.1 | 없음(읽기) |
 | 5 | coordinator | 표본 승인, 제외 목록·`plan_sha256` 확정 | — |
@@ -155,13 +155,13 @@ python3 ~/dagster-freeze.py unfreeze --snapshot "$HOME/r4-freeze.json"        # 
   `FREEZE_OK` 뒤 RUNNING은 Valkey 상태 schedule뿐이어야 한다. `--resume`은 스냅샷이 RUNNING으로 적지 **않은** 것이
   켜졌을 때만 거부(3)하고, 스냅샷이 RUNNING으로 적은 것(prod에서는 Map schedule 대부분)이 다시 켜졌으면 거부하지
   않고 `note:` 줄에 이름을 남기며 다시 멈춘다.
-- **Valkey 상태 schedule은 멈추지 않는다**: `weather_state_*`·`transport_state_*`(ADR-114)는 Map PG에 쓰지 않는다
+- **Valkey 상태 schedule은 멈추지 않는다**: `transport_state_*`(ADR-114)는 Map PG에 쓰지 않는다
   (`kor_travel_map_client` 없음, job·schedule에 operation tag 없음, 상태 모듈에 settings DSN 사용 없음 — Dagster 패키지
   시험 `test_freeze_skips_state_jobs.py`가 정의와 소스로 대조한다). 읽기는 하나 있다 — Map run은 모두 run 프로세스가
   정의를 import할 때 `ops.dagster_schedule_overrides`를 읽는다(운영은 필수). 이 창에서는 PG가 떠 있으므로 해가
   없다. 멈추면 창 동안, 그리고 Dagster가 놓친 tick을 따라잡지 않아 unfreeze 뒤에도 다음 cron까지(하루 한 번 도는
-  `weather_state_locations`·`transport_state_rest_areas`·`transport_state_airports`는 최대 약 24시간) PinVi가 보는
-  날씨·교통 상태가 낡는다. 그래서 2단계 freeze는 그 schedule을 그대로 두고 그 run도 기다리지 않는다(옛 도구도 멈추지
+  `transport_state_rest_areas`·`transport_state_airports`는 최대 약 24시간) PinVi가 보는
+  교통 상태가 낡는다. 그래서 2단계 freeze는 그 schedule을 그대로 두고 그 run도 기다리지 않는다(옛 도구도 멈추지
   않았다) — `FREEZE_OK`는 "Map PG writer 정지"이고 마지막 `after:` 줄의 `state_runs=N(기다리지 않음)`이 그때 돌던 상태
   run 수다. 그 run을 끊는 8단계 회전은 위 "창 전에 끝낼 것"대로 `--include-state`로 덮는다. #1541 판 도구로 이미
   멈춘 창이면 unfreeze가 스냅샷대로 되살린다.

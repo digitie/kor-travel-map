@@ -1,4 +1,4 @@
-"""상류(transport·weather) 상태 신호 — Valkey 상태 적재 job이 같은 말로 남긴다.
+"""상류(transport) 상태 신호 — Valkey 상태 적재 job이 같은 말로 남긴다.
 
 2026-11-23 수집 실패 감사(``docs/reports/2026-11-23-collection-failure-audit.md`` §1.3·§3·§4 #9)가
 본 것: 같은 "상류가 오래됐다"가 weather에서는 초록(200 + ``source_status=stale``이면 교체하고
@@ -14,10 +14,8 @@ spec의 경고 임계 ``stale_alert_after``다. 임계는 읽기 쪽 계약 ``da
 ``freshness.stale``)보다 낮다 — 소비자가 stale을 받기 전에 운영자가 빨간 run을 먼저 본다.
 
 - **상류 미준비**(503 — transport code 503 전부 포함 — ·``collection`` stale/실패 플래그·무응답·HTTP
-  층 재시도를 다 쓴 5xx·429·snapshot 만료 반복·weather export 읽기 자리를 못 잡음·run 상한 안에
+  층 재시도를 다 쓴 5xx·429·snapshot 만료 반복·run 상한 안에
   순회를 끝낼 수 없음)는 이번 tick을 건너뛴다(step 재시도 없음, 세대 유지).
-- **상류 stale이지만 값이 왔다**(weather 200 + ``stale``)는 그대로 교체한다 — 지금 세대보다 나쁘지
-  않다.
 - **비정상 집합 거부**(0건·급감, ADR-114 D4)와 transport 0건 export는 데이터 보호라 계속 거부한다.
 - 어느 경우든 결과 metadata에 상류 상태와 서비스 세대 나이를 싣고, run tag
   :data:`UPSTREAM_STATE_TAG`·:data:`STALE_ALERT_TAG`를 언제나 쓴다(재실행이 낡은 tag를 물려받지
@@ -87,7 +85,7 @@ STALE_ALERT_TAG: Final[str] = "kor_travel_map.upstream_stale_alert"
 
 UPSTREAM_OK: Final[str] = "ok"
 UPSTREAM_STALE: Final[str] = "stale"
-"""값은 왔고 교체했다. 원천이 스스로 stale이라고 알렸다(weather 200 + ``source_status=stale``)."""
+"""값은 왔고 교체했다. 원천이 스스로 stale이라고 알렸다(상류 200 + ``source_status=stale``)."""
 UPSTREAM_NOT_READY: Final[str] = "not_ready"
 """이번 tick을 건너뛰었다. 세대는 그대로다."""
 UPSTREAM_REFUSED: Final[str] = "refused"
@@ -154,7 +152,7 @@ AGE_BASIS_SOURCE: Final[str] = "source"
 """원천 수집 시각 기준(없으면 적재·재확인 시각) — transport처럼 원천 시각이 그 데이터셋 주기를
 따를 때."""
 AGE_BASIS_LOADED: Final[str] = "loaded"
-"""Map 적재·304 재확인 시각 기준 — weather처럼 원천 시각이 다른 데이터셋의 가장 늦은 원천(하루 두 번
+"""Map 적재·304 재확인 시각 기준 — 원천 시각이 다른 데이터셋의 가장 늦은 원천(하루 두 번
 도는 지역 관측망 등)에 끌려가 그 데이터셋 주기를 말하지 않을 때. "Map이 이 데이터셋을 얼마나 오래
 새로 받지 못했나"를 잰다."""
 
@@ -164,7 +162,7 @@ def served_age_seconds(
 ) -> float | None:
     """서비스 세대의 원천 나이(초). 원천 수집 시각이 없으면 적재 시각으로 잰다.
 
-    원천 수집 시각이 없는 세대(공항·weather 위치 roster)는 원천이 304로 "그대로다"라고 다시 확인한
+    원천 수집 시각이 없는 세대(공항 등)는 원천이 304로 "그대로다"라고 다시 확인한
     시각(``checked_at``)이 적재 시각보다 늦으면 그것으로 잰다. 세대가 없으면(첫 적재 전) ``None``.
     """
     if meta is None:
@@ -269,20 +267,8 @@ def raise_if_stale(metadata: dict[str, Any]) -> None:
         if metadata.get("served_generation")
         else "서비스할 세대가 없다(첫 적재 전)"
     )
-    served_alert = metadata.get("served_alert_reason")
-    if served_alert:
-        # weather 예보: 나이와 따로 서비스 세대의 유효성으로 켠 경고(weather_state 2026-12-12).
-        what = {
-            "served_forecast_expired": "서비스 예보 세대가 만료됐다",
-            "served_forecast_below_min": "서비스 예보의 유효 위치가 절대 하한 아래로 줄었다",
-        }.get(str(served_alert), str(served_alert))
-        served = (
-            f"{what}(세대 {metadata.get('served_generation') or metadata.get('generation') or '-'}"
-            f", 유효 {metadata.get('served_valid_count')}/{metadata.get('served_count')}곳, "
-            f"최근 최대 {metadata.get('served_recent_max')}곳, 원천 나이 {age}초)"
-        )
     hint = {
-        UPSTREAM_NOT_READY: "상류가 준비되지 않았다 — 상류(transport·weather) 수집·export를 본다.",
+        UPSTREAM_NOT_READY: "상류가 준비되지 않았다 — 상류(transport) 수집·export를 본다.",
         UPSTREAM_REFUSED: (
             "원천 집합을 거부했다 — 원천이 정말 줄었다면 allow_shrink로 한 번 받아들이고, 아니면 "
             "상류를 고친다."
@@ -290,11 +276,6 @@ def raise_if_stale(metadata: dict[str, Any]) -> None:
         UPSTREAM_STALE: "값은 받아 교체했으나 원천 자체가 오래됐다 — 상류 수집을 본다.",
         UPSTREAM_OK: "값은 받아 교체했으나 원천 수집 시각이 오래됐다 — 상류 수집을 본다.",
     }.get(str(state), "")
-    if served_alert:
-        hint = (
-            "weather가 예보 회차를 내지 않거나 줄었다 — weather 예보 수집·export를 본다. 증분은 "
-            "계속 받고 거부된 전량은 증분 뒤 1시간 이상 간격으로 다시 해 본다(full_backoff)."
-        )
     raise Failure(
         description=(
             f"{metadata.get('dataset', '')}: {served}. 상류 {state}"

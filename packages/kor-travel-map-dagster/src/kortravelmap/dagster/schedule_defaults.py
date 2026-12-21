@@ -17,7 +17,8 @@ RUNNING 행)를 정본으로 삼았다 — 그래서 ``reset``(저장 행 삭제
 RUNNING이던 schedule 48개 전부와 기존 기본 RUNNING인 consistency/dedup refresh다. 48개 모두 의도
 근거가 있었다 (feature 적재 = 2026-11 운영자 활성·2026-11-24 소유자 결정 6개, 수집 실패 감사
 2026-11-23 §1.1 "정상"; Valkey 상태 = ADR-114 D7/W8 "운영 enable 전까지 STOPPED"의 enable 완료;
-maintenance = 각 정의의 "운영 enable 전까지 STOPPED"의 enable 완료). 대조는
+maintenance = 각 정의의 "운영 enable 전까지 STOPPED"의 enable 완료).
+일별 요약과 남은 Weather 일정 6개 종료 후 기본 RUNNING은 42개다. 대조는
 ``tests/test_schedule_defaults.py``.
 
 **여기 없는 것**: sensor(기본값은 각 정의가 갖는다 — MOIS continuation sensor는 캠페인 동안만 켜는
@@ -84,19 +85,13 @@ RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
         "feature_place_visitkorea_tourist_attractions_daily_schedule",
         "feature_route_krforest_dulle_trails_monthly_schedule",
         "feature_route_krforest_mountain_trails_monthly_schedule",
-        # Valkey 상태 적재(ADR-114) — PinVi가 읽는 날씨·교통 상태
+        # Valkey 상태 적재(ADR-114) — PinVi가 읽는 교통 상태
         "transport_state_airports_schedule",
         "transport_state_fuel_stations_schedule",
         "transport_state_highway_incidents_schedule",
         "transport_state_rest_area_food_schedule",
         "transport_state_rest_area_fuel_prices_schedule",
         "transport_state_rest_areas_schedule",
-        "weather_state_current_schedule",
-        "weather_state_forecast_external_schedule",
-        "weather_state_forecast_mid_schedule",
-        "weather_state_forecast_short_schedule",
-        "weather_state_forecast_ultra_short_schedule",
-        "weather_state_locations_schedule",
         # maintenance·운영 보조
         "cache_target_snapshot_gc_hourly_schedule",
         "consistency_dedup_refresh_daily_schedule",

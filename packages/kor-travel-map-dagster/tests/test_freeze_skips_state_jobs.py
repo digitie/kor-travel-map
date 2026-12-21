@@ -2,8 +2,8 @@
 
 ## 왜
 
-``scripts/n150/dagster-freeze.py``는 Map PG writer를 멈추는 도구다. ``weather_state_*``·
-``transport_state_*`` schedule(ADR-114)까지 멈추면 창 동안 PinVi가 보는 날씨·교통 상태가 낡고,
+``scripts/n150/dagster-freeze.py``는 Map PG writer를 멈추는 도구다.
+``transport_state_*`` schedule(ADR-114)까지 멈추면 창 동안 PinVi가 보는 교통 상태가 낡고,
 Dagster가 놓친 tick을 따라잡지 않아 하루 한 번 도는 것은 unfreeze 뒤에도 다음 cron까지(최대 약
 24시간) 낡는다(#1541 리뷰). 그래서 도구는 ``--include-state`` 없이는 이름 접두어
 (``STATE_JOB_PREFIXES``)로 그 schedule을 멈추지 않고 그 run을 기다리지 않는다.
@@ -32,10 +32,9 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from kortravelmap.dagster import transport_state, weather_state
+from kortravelmap.dagster import transport_state
 from kortravelmap.dagster.definitions import defs
 from kortravelmap.dagster.transport_state import TRANSPORT_STATE_SPECS
-from kortravelmap.dagster.weather_state import WEATHER_STATE_SPECS
 
 _SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "n150" / "dagster-freeze.py"
 _OPERATION_KEY_TAG = "kor_travel_map.operation_key"
@@ -53,7 +52,7 @@ def _freeze_tool() -> ModuleType:
 
 def test_state_prefixes_name_exactly_the_valkey_state_jobs_and_schedules() -> None:
     tool = _freeze_tool()
-    specs = (*WEATHER_STATE_SPECS, *TRANSPORT_STATE_SPECS)
+    specs = TRANSPORT_STATE_SPECS
     repository = defs.get_repository_def()
 
     jobs = {job.name for job in defs.resolve_all_job_defs() if tool.is_state_job(job.name)}
@@ -88,7 +87,7 @@ def test_state_jobs_do_not_write_map_pg() -> None:
 
 
 def test_state_job_modules_do_not_open_map_pg_from_settings() -> None:
-    for module in (weather_state, transport_state):
+    for module in (transport_state,):
         source = inspect.getsource(module)
         assert "pg_dsn" not in source, module.__name__
         assert "AsyncKorTravelMapClient" not in source, module.__name__

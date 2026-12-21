@@ -67,6 +67,7 @@ from kortravelmap.providers.feature_operation_registry import (
     feature_operation_handler_keys,
     resolve_feature_operation_handler,
 )
+from kortravelmap.settings import KorTravelMapSettings
 
 from kortravelmap.dagster.definitions import defs
 from kortravelmap.dagster.feature_update_runner import FeatureUpdateAssetRunner
@@ -600,3 +601,21 @@ def test_kept_notice_loaders_are_still_launchable() -> None:
         if spec.asset_key not in binding.asset_keys:
             missing.append(f"{operation_key}: runner asset {spec.asset_key} ≠ {binding.asset_keys}")
     assert not missing, f"날씨가 아닌 notice 적재가 사라졌다: {missing}"
+
+
+def test_state_ingest_has_no_weather_jobs_timers_or_credentials() -> None:
+    """Valkey 적재는 PG 카탈로그 operation이 아니어서 실제 실행 정의도 대조한다."""
+    repository = defs.get_repository_def()
+    jobs = {job.name for job in defs.resolve_all_job_defs()}
+    schedules = {schedule.name for schedule in repository.schedule_defs}
+    targets = {schedule.job_name for schedule in repository.schedule_defs}
+    sensors = {sensor.name for sensor in repository.sensor_defs}
+    assert "transport_state_highway_incidents" in jobs & targets
+    assert "transport_state_highway_incidents_schedule" in schedules
+    assert not any(
+        name.startswith("weather_state_") for name in jobs | schedules | targets | sensors
+    )
+    fields = KorTravelMapSettings.model_fields
+    assert "kor_travel_transport_service_token" in fields
+    retired = ("kor_travel_weather_", "weather_daily_", "weather_forecast_")
+    assert not any(name.startswith(retired) for name in fields)

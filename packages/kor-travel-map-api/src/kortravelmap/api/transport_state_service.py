@@ -68,7 +68,7 @@ def state_unavailable(message: str) -> HTTPException:
 
 
 def shared_state_store() -> ValkeyStateStore:
-    """프로세스 단위 store(transport·weather 표면이 함께 쓴다).
+    """프로세스 단위 transport 상태 저장소.
 
     설정이 없으면 :class:`StateStoreError`.
 

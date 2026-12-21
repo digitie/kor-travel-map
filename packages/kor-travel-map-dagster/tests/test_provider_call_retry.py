@@ -309,7 +309,7 @@ async def test_retry_after_longer_than_the_run_can_wait_is_not_retried(
 
 
 def test_fetcher_budget_follows_settings_and_leaves_the_run_budget_alone() -> None:
-    """settings로 재시도를 끌 수 있어야 하고(0), 같은 run의 transport·weather 예산을
+    """settings로 재시도를 끌 수 있어야 하고(0), 같은 run의 transport 예산을
     넓히지 않는다."""
 
     off = _settings(

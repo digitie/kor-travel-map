@@ -41,7 +41,6 @@ __all__ = [
     "OperationOf",
     "TRANSPORT_CALL_TARGET",
     "VISITKOREA_CALL_TARGET",
-    "WEATHER_CALL_TARGET",
     "TransportWrapper",
     "aclose_outbound_transport",
     "install_outbound_transport_wrapper",
@@ -62,7 +61,6 @@ TransportWrapper = Callable[
 #: 이 이름으로 다른 kor-travel 앱을 찾는다 — 바꾸면 그 설정도 바꾼다.
 GEO_CALL_TARGET: Final[str] = "kor-travel-geo"
 TRANSPORT_CALL_TARGET: Final[str] = "kor-travel-transport"
-WEATHER_CALL_TARGET: Final[str] = "kor-travel-weather"
 CONCIERGE_CALL_TARGET: Final[str] = "kor-travel-concierge"
 DAGSTER_CALL_TARGET: Final[str] = "dagster"
 

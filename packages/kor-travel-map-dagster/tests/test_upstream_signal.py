@@ -20,10 +20,6 @@ from kortravelmap.providers.kor_travel_transport import (
     TransportSnapshotExpired,
     TransportSourceInconsistent,
 )
-from kortravelmap.providers.kor_travel_weather import (
-    WeatherExportMissing,
-    WeatherExportNotReady,
-)
 
 from kortravelmap.dagster import upstream_signal
 from kortravelmap.dagster.upstream_signal import (
@@ -67,7 +63,6 @@ def _meta(collected: datetime | None, loaded: datetime) -> GenerationMeta:
             TransportSourceInconsistent("503", code="EXPORT_SOURCE_INCONSISTENT"),
             "transport_source_inconsistent",
         ),
-        (WeatherExportNotReady("503"), "weather_not_ready"),
         (httpx.ConnectTimeout("connect"), "upstream_unreachable:ConnectTimeout"),
         (httpx.RemoteProtocolError("끊김"), "upstream_unreachable:RemoteProtocolError"),
         (
@@ -90,7 +85,6 @@ def test_waitable_upstream_failures_are_not_ready(error: Exception, kind: str) -
         TransportExportHidden("404"),
         TransportExportEmpty("0건"),  # 데이터 보호 — 거부 규칙이 따로 본다
         TransportExportContractError("모양"),
-        WeatherExportMissing("404"),
         StateStoreUnavailable("Valkey"),  # Map 쪽 실패다
         RuntimeError("버그"),
         httpx.UnsupportedProtocol("scheme 없는 주소"),  # Map 설정 오류
@@ -106,7 +100,6 @@ def test_terminal_or_map_side_failures_are_not_upstream_not_ready(error: Excepti
 
 
 def _contract_over_a_retryable_cause() -> None:
-    # weather ``_read_all_pages``가 순회 도중 422를 두 번 보면 이렇게 올린다.
     raise TransportExportContractError("두 번째도 422") from TransportExportNotCurrent("503")
 
 
@@ -117,7 +110,7 @@ def test_a_contract_error_decides_even_over_a_retryable_cause() -> None:
 
 
 def _wrapped() -> None:
-    raise RuntimeError("감싼 예외") from WeatherExportNotReady("503")
+    raise RuntimeError("감싼 예외") from TransportExportNotCurrent("503")
 
 
 def _failed_while_handling() -> None:
@@ -130,7 +123,7 @@ def _failed_while_handling() -> None:
 def test_the_cause_chain_decides_but_unrelated_context_does_not() -> None:
     with pytest.raises(RuntimeError) as wrapped:
         _wrapped()
-    assert upstream_not_ready_kind(wrapped.value) == "weather_not_ready"
+    assert upstream_not_ready_kind(wrapped.value) == "transport_not_current"
     with pytest.raises(RuntimeError) as unrelated:
         _failed_while_handling()
     assert unrelated.value.__context__ is not None
@@ -150,7 +143,7 @@ def test_served_age_prefers_the_source_collection_and_falls_back_to_the_load() -
 
 
 def test_loaded_basis_ignores_an_old_source_time() -> None:
-    # weather: 원천 시각은 가장 늦은 원천에 끌려가므로 Map 적재·재확인 시각으로 잰다.
+    # 원천 시각은 가장 늦은 원천에 끌려가므로 Map 적재·재확인 시각으로 잰다.
     meta = _meta(NOW - timedelta(hours=20), NOW - timedelta(minutes=10))
     assert served_age_seconds(meta, now=NOW) == 20 * 3600
     assert served_age_seconds(meta, now=NOW, basis="loaded") == 600
@@ -210,7 +203,7 @@ def test_every_state_past_the_age_fails_and_says_why(state: str) -> None:
         reason="transport_not_current",
     )
     with pytest.raises(Failure) as excinfo:
-        raise_if_stale({"dataset": "weather.current", **metadata})
+        raise_if_stale({"dataset": "transport.highway_incidents", **metadata})
     description = str(excinfo.value.description)
     assert "18000초" in description
     assert "10800초" in description

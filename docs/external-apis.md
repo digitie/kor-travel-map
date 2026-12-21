@@ -58,16 +58,16 @@ find . -type f \\( -name '.env*' -o -name '*.yml' -o -name '*.yaml' \\
 
 ## 2. 환경변수 카탈로그
 
+[ADR-137](adr/137-map-retires-weather-relay.md) 이후 Map에 Weather 관리자 자격을 전달하지 않는다. KMA·AirKorea 전용 키도 필요 없다.
+
 | 변수 | 사용 provider | 발급처 | 비고 |
 |------|--------------|--------|------|
-| `KMA_API_KEY` | python-kma-api | 기상청 API허브 (apihub.kma.go.kr) | 무료, 호출 한도 있음 |
 | `VISITKOREA_SERVICE_KEY` | python-visitkorea-api | data.go.kr (TourAPI) | URL-encoded |
 | `KRHERITAGE_API_KEY` | python-krheritage-api | 국가유산청 OpenAPI | |
-| `KRFOREST_API_KEY` | python-krforest-api | 산림청 / 산림청 산악기상 | |
+| `KRFOREST_API_KEY` | python-krforest-api | 산림청 | |
 | ~~`KNPS_SERVICE_KEY`~~ | ~~python-knps-api~~ | — | **사용 안 함**. ADR-028 amendment + knps-api PR#4 (keyless). §3.8.1 참조 |
 | ~~`KREX_API_KEY`~~ | ~~python-krex-api~~ | — | **Map은 사용 안 함**(ADR-106 — kor-travel-transport export에서 받는다) |
 | `KHOA_API_KEY` | python-khoa-api | 국립해양조사원 | 해수욕장/해양지수 |
-| `AIRKOREA_API_KEY` | python-airkorea-api | 한국환경공단 AirKorea | 대기질 |
 | ~~`OPINET_API_KEY`~~ | ~~python-opinet-api~~ | — | **Map은 사용 안 함**(ADR-106 — kor-travel-transport export에서 받는다) |
 | `DATAGOKR_API_KEY` | python-datagokr-api, data.go.kr-standard | data.go.kr 표준데이터 | 최우선 |
 | `DATA_GO_KR_SERVICE_KEY` | 동일 | 동일 | 폴백 1 |
@@ -160,12 +160,12 @@ root `KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY`이고, UI에는 server runtime
 
 ### 3.7 AirKorea
 
-1. data.go.kr "한국환경공단 에어코리아" 검색
-2. `AIRKOREA_API_KEY` 환경변수
+Map은 AirKorea를 호출하지 않는다(ADR-105). 별도 키를 설정하지 않는다.
+
 
 ### 3.8 산림청 (krforest)
 
-1. data.go.kr "산림청" 검색 — 여러 dataset (휴양림, 산악기상 등)
+1. data.go.kr "산림청" 검색 — 여러 dataset (휴양림, 산사태 등)
 2. `KRFOREST_API_KEY` 환경변수
 
 ### 3.8.1 국립공원공단 (KNPS, `python-knps-api`) — **keyless (auth 불필요)**
