@@ -87,6 +87,7 @@ groups:
           up{job="kor-travel-map-api"} == 1
           unless on(job, instance, host) (
             kor_travel_map_db_pool_overflow{job="kor-travel-map-api"}
+            and on(job, instance, host) kor_travel_map_db_pool_wait_seconds_count{job="kor-travel-map-api"}
             and on(job, instance, host) kor_travel_map_db_pool_wait_seconds_bucket{job="kor-travel-map-api",le="1.0"}
             and on(job, instance, host) kor_travel_map_db_pool_wait_seconds_bucket{job="kor-travel-map-api",le="10.0"}
           )
@@ -95,4 +96,4 @@ groups:
           severity: warning
         annotations:
           summary: "Map DB 풀 관측 지표 누락"
-          description: "API 수집은 성공하지만 풀 상태 또는 대기 버킷이 없어 풀 경보를 평가할 수 없다. 배포 버전과 계측 등록을 확인한다."
+          description: "API 수집은 성공하지만 풀 상태, 대기 횟수 또는 대기 버킷이 없어 풀 경보를 평가할 수 없다. 배포 버전과 계측 등록을 확인한다."

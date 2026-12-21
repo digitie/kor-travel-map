@@ -68,11 +68,14 @@ BUILD_CONTEXT_ARCHIVE="$(mktemp "${TMPDIR:-/tmp}/kor-travel-map-buildx.XXXXXX.ta
 # writer가 고아로 남는다(부하 중 n150에서 실제로 났다: 테스트의 가짜 git이 몇 시간 CPU를 썼다).
 # job 표는 fork와 같은 명령 안에서 채워지고 trap은 명령 사이에서만 돌므로 이 경주가 없다.
 cleanup() {
+  trap '' INT TERM
   local writers
   writers="$(jobs -p)"
   if [[ -n "$writers" ]]; then
+    # fork와 exec 사이에는 부모의 TERM 처리기를 물려받아 TERM 하나로 종료가 보장되지 않는다.
+    # 유일한 자식은 삭제 예정인 임시 tar에만 쓰며, 종료를 회수한 다음 그 파일을 버린다.
     # shellcheck disable=SC2086 # pid 목록을 낱개 인자로 넘긴다.
-    kill $writers >/dev/null 2>&1 || true
+    kill -KILL $writers >/dev/null 2>&1 || true
     # shellcheck disable=SC2086
     wait $writers >/dev/null 2>&1 || true
   fi

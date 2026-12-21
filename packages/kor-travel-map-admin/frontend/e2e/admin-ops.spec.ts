@@ -830,7 +830,8 @@ test.describe("admin/ops pages", () => {
     await expectLogControls(page);
     await consoleRow.focus();
     await consoleRow.press("Enter");
-    const detail = await expectMobileLogDetail(page);
+    await expectMobileLogDetail(page);
+    const detail = page.getByRole("dialog", { name: "선택 로그 상세" });
     await expect(detail.getByText("mocked timeline log")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(consoleRow).toBeFocused();

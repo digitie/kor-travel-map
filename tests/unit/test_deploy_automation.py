@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -409,20 +410,30 @@ def _run_until_terminated(
         if process.poll() is None:
             os.kill(process.pid, signal.SIGTERM)
         stdout, stderr = process.communicate(timeout=10)
-    finally:
-        if process.poll() is None:
+    except BaseException:
+        # 부모가 먼저 끝나도 같은 프로세스 그룹의 자식이 stderr를 잡고 있을 수 있다.
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=5)
+        process.communicate(timeout=5)
+        raise
     return process.returncode, stdout, stderr
 
 
 @pytest.mark.unit
 @pytest.mark.timeout(60)
+@pytest.mark.parametrize("ignore_term", [False, True])
 def test_buildx_cleans_partial_archive_when_materialization_is_terminated(
     tmp_path: Path,
+    ignore_term: bool,
 ) -> None:
     env, temp_dir, docker_log, writer_pid = _fake_build_tools(tmp_path)
 
+    if ignore_term:
+        git = tmp_path / "bin" / "git"
+        original = git.read_text(encoding="utf-8")
+        git.write_text(
+            original.replace("parent=$PPID", "trap '' TERM; parent=$PPID"), encoding="utf-8"
+        )
     status, stdout, stderr = _run_until_terminated(
         ROOT / "scripts" / "docker-buildx.sh", env, temp_dir
     )

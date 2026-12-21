@@ -207,6 +207,8 @@ tests:
         values: '1x35 0x3'
       - series: 'kor_travel_map_db_pool_overflow{job="kor-travel-map-api"}'
         values: '0x39'
+      - series: 'kor_travel_map_db_pool_wait_seconds_count{job="kor-travel-map-api"}'
+        values: '0x39'
       - series: 'kor_travel_map_db_pool_wait_seconds_bucket{job="kor-travel-map-api",le="1.0"}'
         values: '0x39'
       - series: 'kor_travel_map_db_pool_wait_seconds_bucket{job="kor-travel-map-api",le="10.0"}'
@@ -221,7 +223,35 @@ tests:
           - exp_labels: {severity: "warning", job: "kor-travel-map-api"}
             exp_annotations:
               summary: "Map DB 풀 관측 지표 누락"
-              description: "API 수집은 성공하지만 풀 상태 또는 대기 버킷이 없어 풀 경보를 평가할 수 없다. 배포 버전과 계측 등록을 확인한다."
+              description: "API 수집은 성공하지만 풀 상태, 대기 횟수 또는 대기 버킷이 없어 풀 경보를 평가할 수 없다. 배포 버전과 계측 등록을 확인한다."
+      - eval_time: 33m
+        alertname: KorTravelMapDbPoolMetricsMissing
+        exp_alerts: []
+
+  # 버킷이 모두 있어도 관측 수가 없으면 두 대기 경보를 평가할 수 없다.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kor-travel-map-api"}'
+        values: '1x35 0x3'
+      - series: 'kor_travel_map_db_pool_overflow{job="kor-travel-map-api"}'
+        values: '0x39'
+      - series: 'kor_travel_map_db_pool_wait_seconds_count{job="kor-travel-map-api"}'
+        values: '_x31 0x7'
+      - series: 'kor_travel_map_db_pool_wait_seconds_bucket{job="kor-travel-map-api",le="1.0"}'
+        values: '0x39'
+      - series: 'kor_travel_map_db_pool_wait_seconds_bucket{job="kor-travel-map-api",le="10.0"}'
+        values: '0x39'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: KorTravelMapDbPoolMetricsMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: KorTravelMapDbPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: "warning", job: "kor-travel-map-api"}
+            exp_annotations:
+              summary: "Map DB 풀 관측 지표 누락"
+              description: "API 수집은 성공하지만 풀 상태, 대기 횟수 또는 대기 버킷이 없어 풀 경보를 평가할 수 없다. 배포 버전과 계측 등록을 확인한다."
       - eval_time: 33m
         alertname: KorTravelMapDbPoolMetricsMissing
         exp_alerts: []
