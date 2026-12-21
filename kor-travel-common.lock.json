@@ -1,0 +1,38 @@
+{
+  "schema": "kor-travel-common.consumer-manifest.v1",
+  "repo": "kor-travel-map",
+  "app": "packages/kor-travel-map-admin/frontend",
+  "tokens": {
+    "version": "1.7.3",
+    "override": null
+  },
+  "ui": {
+    "version": "1.7.3"
+  },
+  "python": {
+    "version": "1.9.2"
+  },
+  "lockfiles": [
+    {
+      "kind": "npm",
+      "path": "package-lock.json",
+      "scope": "packages/kor-travel-map-admin/frontend"
+    },
+    {
+      "kind": "requirements",
+      "path": "docker/constraints-dagster.txt",
+      "scope": "docker"
+    }
+  ],
+  "contrast": {
+    "baseline": null,
+    "dark": false
+  },
+  "ux_gate": {
+    "baseline": null
+  },
+  "openapi": {
+    "exceptions": []
+  },
+  "exceptions": []
+}

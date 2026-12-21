@@ -2,7 +2,7 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { components } from "../src/api/types";
 import { bffApiPath } from "./bff-api-path";
-import { expectCallTimeline, expectInboundCall } from "./ops-browser-test";
+import { expectCallTimeline, expectInboundCall, expectLogControls, expectMobileLogDetail } from "./ops-browser-test";
 import { mockOpsDatasetCatalog } from "./ops-dataset-catalog-mock";
 
 // 손으로 쓴 record shape 대신 **생성된 OpenAPI 스키마**에 바인딩한다(#308 리뷰).
@@ -827,9 +827,10 @@ test.describe("admin/ops pages", () => {
     await page.getByLabel("로그 검색", { exact: true }).fill("mock.checkpoint");
     await expect(consoleRow).toContainText("mocked system log");
     await page.setViewportSize({ width: 320, height: 800 });
+    await expectLogControls(page);
     await consoleRow.focus();
     await consoleRow.press("Enter");
-    const detail = page.getByRole("dialog", { name: "선택 로그 상세" });
+    const detail = await expectMobileLogDetail(page);
     await expect(detail.getByText("mocked timeline log")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(consoleRow).toBeFocused();

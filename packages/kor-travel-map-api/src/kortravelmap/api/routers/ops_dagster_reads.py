@@ -22,6 +22,7 @@ from typing import Annotated, Any, Final, Literal
 
 import httpx
 from fastapi import Depends, Request
+from kortravelcommon.dagster_diagnostics import step_status
 from kortravelcommon.dagster_run_scope import matches_run
 from kortravelcommon.ops import models as ops
 from kortravelcommon.ops.read_router import OpsReadError, OpsReadQuery, OpsReadResult
@@ -155,14 +156,9 @@ def _instant(value: float | None) -> datetime | None:
 
 
 def _step(row: dict[str, Any]) -> ops.OpsStep:
-    statuses: dict[str | None, ops.StepStatus] = {
-        None: "PENDING",
-        "SUCCESS": "SUCCEEDED",
-        "FAILURE": "FAILED",
-        "SKIPPED": "SKIPPED",
-        "IN_PROGRESS": "RUNNING",
-    }
-    status = statuses[row["status"]]
+    status = step_status(row["status"])
+    if status is None:
+        raise KeyError(row["status"])
     attempts = row["attempts"]
     return ops.OpsStep(
         step_key=row["stepKey"],

@@ -861,6 +861,7 @@ function FeatureMapToolbar({
 }
 
 function FeatureMapWorkspace({
+  clusterScope,
   clusterItems,
   clusterMode,
   clustersQuery,
@@ -895,7 +896,8 @@ function FeatureMapWorkspace({
   | "tableSorting"
   | "updateViewportFromMap"
   | "viewport"
->) {
+> & { clusterScope: string }) {
+  const activeQuery = clusterMode ? clustersQuery : featuresQuery;
   const mapItems = useMemo(() => featureItems.map((item) => {
     const group = travelGroup(item);
     if (!group) return item;
@@ -954,6 +956,10 @@ function FeatureMapWorkspace({
               navigation
               scale
               testId="map-canvas-container"
+              clusterResult={{
+                scope: clusterScope, viewport, failed: activeQuery.isError,
+                ready: activeQuery.isSuccess && !activeQuery.isPlaceholderData && activeQuery.fetchStatus === "idle",
+              }}
               zoom={viewport.zoom}
               onLoad={updateViewportFromMap}
               onMoveEnd={updateViewportFromMap}
@@ -1102,6 +1108,8 @@ function FeaturesClientView({
         />
 
         <FeatureMapWorkspace
+          clusterScope={JSON.stringify([[...activeFeatureKinds], effectiveProvider, travelFilter,
+            lifecycleStateFilter, publicationStateFilter, qualityStateFilter, selectedFeatureId])}
           clusterItems={clusterItems}
           clusterMode={clusterMode}
           clustersQuery={clustersQuery}

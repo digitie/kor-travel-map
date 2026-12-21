@@ -160,7 +160,7 @@ jobs:
     name: admin mocked e2e run
     needs: mocked-e2e-scope
     if: needs.mocked-e2e-scope.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 실측 job 6.5분(suite 3.4분). step timeout을 job보다 짧게 둬, 멈춘 실행도 job이 살아남아
     # 아래 실패 증거 업로드가 돈다(job timeout은 이후 step을 돌리지 않는다).
     timeout-minutes: 30

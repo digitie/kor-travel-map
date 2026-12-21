@@ -7,7 +7,7 @@ import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MapStore, MapStoreContext } from "vworld-map-web";
 
-import { VWorldFeatureClusters, VWorldServerClusters, type ClusterFeatureInput, type ServerClusterInput } from "./vworld-map-view";
+import { ClusterZoomStatus, VWorldFeatureClusters, VWorldServerClusters, type ClusterFeatureInput, type ServerClusterInput } from "./vworld-map-view";
 
 // WebGL과 지도 이동만 대역으로 두고 화면 병합은 설치된 VWorld ClusterLayer를 거친다.
 vi.mock("maplibre-gl", async importOriginal => ({
@@ -144,7 +144,7 @@ it("인접한 지역은 키마다 한 번 합산하고 확대·필터 교체 뒤
   expect(merged.isConnected).toBe(false);
   expect(single.textContent).toBe("4건");
   fireEvent.keyDown(single, { key: " " });
-  expect(map.easeTo).toHaveBeenLastCalledWith({ center: [127.5, 37], zoom: 11 });
+  expect(map.easeTo).toHaveBeenLastCalledWith({ center: [127.5, 37], zoom: 11 }, expect.objectContaining({ featureExpansion: expect.any(Object) }));
   unmount();
   expect(screen.queryByRole("button")).toBeNull();
   fireEvent.click(single);
@@ -171,7 +171,7 @@ it.each([11, 12, 13])("서버 집계 줌 %i에서 44px 안쪽만 합치고 갱�
   expect(document.activeElement).toBe(button);
   fireEvent.click(button);
   expect(map.easeTo).toHaveBeenCalledTimes(1);
-  expect(map.easeTo).toHaveBeenCalledWith({ center: [127, 37], zoom: zoom + 3 });
+  expect(map.easeTo).toHaveBeenCalledWith({ center: [127, 37], zoom: zoom + 3 }, expect.objectContaining({ featureExpansion: expect.any(Object) }));
 });
 
 it("서버 집계 상한 위에서는 지역을 분리하고 클릭 확대는 17에서 멈춘다", async () => {
@@ -182,7 +182,7 @@ it("서버 집계 상한 위에서는 지역을 분리하고 클릭 확대는 17
   const buttons = await screen.findAllByRole("button");
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[0]);
-  expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 17 }));
+  expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 17 }), expect.objectContaining({ featureExpansion: expect.any(Object) }));
 });
 
 it("장소·교통·가격의 실제 크기와 가격 정보를 유지하며 같은 ID와 도형에 점을 겹치지 않는다", async () => {
@@ -229,7 +229,7 @@ it("개별 Feature 묶음도 중복 타일을 빼고 원본 개수와 풀림 줌
   expect(bubble.textContent).toBe("12만건");
   bubble.focus();
   fireEvent.keyDown(bubble, { key: " " });
-  await waitFor(() => expect(map.easeTo).toHaveBeenCalledWith({ center: [127, 37], zoom: 16 }));
+  await waitFor(() => expect(map.easeTo).toHaveBeenCalledWith({ center: [127, 37], zoom: 16 }, expect.objectContaining({ featureExpansion: expect.any(Object) })));
   expect(map.easeTo).toHaveReturnedWith(map.getCanvas());
   map.querySourceFeatures.mockReturnValue([]);
   finishZoom();
@@ -500,4 +500,36 @@ it("지도 원본이 제거되면 열려 있던 목록의 행을 선택할 수 �
   fireEvent.click(row);
   expect(select).not.toHaveBeenCalled();
   expect(screen.queryByRole("group")).toBeNull();
+});
+
+it("최종 범위의 조회가 끝나면 보이는 표식만 읽고 이동 중 필터가 바뀌면 취소한다", async () => {
+  const { store, map } = fixture(14);
+  const root = document.createElement("div");
+  const box = new DOMRect(0, 0, 300, 200);
+  root.getBoundingClientRect = () => box;
+  root.innerHTML = '<b class="maplibregl-marker" data-feature-id="a"></b><b class="maplibregl-marker" data-kt-map-bubble data-feature-count="120"></b><b class="maplibregl-marker" data-feature-id="b"></b>';
+  for (const [i, el] of Array.from(root.children).entries()) {
+    el.getBoundingClientRect = () => new DOMRect(i * 200, 10, 20, 20);
+  }
+  Object.assign(map, {
+    getContainer: () => root, isMoving: () => false, loaded: () => true,
+    getCenter: () => ({ lng: 127, lat: 37 }),
+  });
+  const handlers = new Map<string, EventListener>();
+  vi.spyOn(map, "on").mockImplementation((name, handler) => {
+    if (typeof handler === "function") handlers.set(name, handler);
+  });
+  const view = (scope: string, ready: boolean) => <MapStoreContext value={store}>
+    <ClusterZoomStatus viewport={{ lon: 127, lat: 37, zoom: 14 }} scope={scope} ready={ready} failed={false} />
+  </MapStoreContext>;
+  const { rerender } = render(view("first", false));
+  const event = Object.assign(new Event("moveend"), { featureExpansion: { center: [127, 37], zoom: 14 } });
+  act(() => { handlers.get("movestart")!(event); handlers.get("moveend")!(event); });
+  expect(screen.getByRole("status").textContent).toBe("");
+  rerender(view("first", true));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("지점 1개와 묶음 1개"));
+  act(() => handlers.get("movestart")!(event));
+  rerender(view("other", true));
+  act(() => handlers.get("moveend")!(event));
+  expect(screen.getByRole("status").textContent).toBe("");
 });

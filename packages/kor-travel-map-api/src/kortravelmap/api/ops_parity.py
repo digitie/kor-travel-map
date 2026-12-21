@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from typing import Any, Final, Literal
 from uuid import UUID
 
+from kortravelcommon.dagster_diagnostics import run_phase
 from kortravelcommon.ops import models as ops
 from kortravelcommon.ops.redaction import redact_text
 
@@ -48,9 +49,6 @@ REQUEST_CREATE_TARGET: Final[ops.OpsActionTarget] = ops.OpsActionTarget(
 )
 _KEY_SEPARATOR: Final[str] = "|"
 _NO_OPERATION: Final[str] = "*"
-_RUN_STATUSES: Final[frozenset[str]] = frozenset(
-    {"QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING", "SUCCESS", "FAILURE", "CANCELED"}
-)
 _TERMINAL: Final[frozenset[str]] = frozenset({"done", "failed", "cancelled"})
 
 
@@ -168,7 +166,7 @@ def _run(run_id: str | None, status: str | None) -> ops.OpsWorkItemRun | None:
         return None
     return ops.OpsWorkItemRun(
         run_id=run_id,
-        status=status if status in _RUN_STATUSES else None,
+        status=status if run_phase(status) != "unknown" else None,
     )
 
 

@@ -89,7 +89,7 @@ test.describe("/admin/settings", () => {
     await page.goto("/admin/settings");
 
     await expect(page.getByRole("heading", { level: 2, name: "공개 API 키" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "로그인 감사" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "로그인 기록" })).toBeVisible();
     // 감사 outcome `denied`는 공용 행의 실패로 표시한다.
     const eventRow = page.locator('[data-slot="auth-event-row"]', { hasText: "e2e-denied-reason" });
     await expect(eventRow).toHaveAttribute("data-outcome", "failure");
@@ -212,6 +212,7 @@ test.describe("/admin/settings", () => {
   });
 
   for (const scenario of [
+    { name: "최상위 null인", data: null },
     { name: "roles가 없는", data: { actor: "e2e-admin" } },
     { name: "roles가 배열이 아닌", data: { actor: "e2e-admin", roles: "admin" } },
   ]) {
@@ -223,7 +224,7 @@ test.describe("/admin/settings", () => {
       // mockSettings 뒤에 건 route가 먼저 받는다.
       await page.route("**/api/proxy/v1/admin/me", async (route) => {
         identityCalls += 1;
-        await json(route, { data: scenario.data, meta: { duration_ms: 1, request_id: "e2e-me" } });
+        await json(route, scenario.data === null ? null : { data: scenario.data, meta: { duration_ms: 1, request_id: "e2e-me" } });
       });
       await page.goto("/admin/settings");
 

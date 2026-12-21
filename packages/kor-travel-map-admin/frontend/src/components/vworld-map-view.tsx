@@ -18,6 +18,7 @@ import {
   useMapBasemap,
   useMapRetry,
 } from "@kor-travel/ui/map-engine";
+import { MapMarkerSkipLink, MapMarkerSkipTarget, useClusterZoomAnnouncement } from "@kor-travel/ui/map-marker-skip";
 import {
   focusClusterCanvas,
   MapOverlapPicker,
@@ -38,6 +39,7 @@ import type {
 import {
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -122,6 +124,7 @@ interface VWorldMapViewProps {
   }) => void;
   onLoad?: (map: MapLibreMap) => void;
   onMoveEnd?: (map: MapLibreMap) => void;
+  clusterResult?: ClusterResult;
   onError?: (event: maplibregl.ErrorEvent) => void;
 }
 
@@ -144,8 +147,10 @@ export function VWorldMapView({
   onLongPress,
   onLoad,
   onMoveEnd,
+  clusterResult,
   onError,
 }: VWorldMapViewProps) {
+  const skipId = useId();
   const basemap = useMapBasemap({ initialLayer: layerType });
   const containerRef = useRef<HTMLDivElement | null>(null);
   const configuredKey = isVWorldApiKeyConfigured(apiKey) ? apiKey.trim() : "";
@@ -171,6 +176,7 @@ export function VWorldMapView({
         touchAction: onLongPress ? "none" : style?.touchAction,
       }}
     >
+      <MapMarkerSkipLink targetId={skipId} label="지도 건너뛰기" />
       <SharedVWorldMapView
         key={attempt}
         apiKey={configuredKey}
@@ -202,8 +208,10 @@ export function VWorldMapView({
         errorFallback={mapStatusFallback}
       >
         <MapLongPress onLongPress={onLongPress} />
+        {clusterResult && <ClusterZoomStatus {...clusterResult} />}
         {children}
       </SharedVWorldMapView>
+      <MapMarkerSkipTarget id={skipId} />
       {configuredKey ? basemap.controls : null}
     </div>
   );
@@ -457,6 +465,93 @@ function createClusterElement(count: number): HTMLDivElement {
   return element;
 }
 
+interface ClusterResult {
+  scope: string;
+  viewport: { lon: number; lat: number; zoom: number };
+  ready: boolean;
+  failed: boolean;
+}
+
+// 서버 묶음에서 개별 지점으로 전환해도 이동과 최종 조회의 연결은 유지한다.
+export function ClusterZoomStatus({ scope, viewport, ready, failed }: ClusterResult) {
+  const map = useMap();
+  const { begin, status } = useClusterZoomAnnouncement(scope);
+  const [arrival, setArrival] = useState<{
+    task: ReturnType<typeof begin>; range: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (!map) return;
+    type Target = { center: [number, number]; zoom: number };
+    let pending: { task: ReturnType<typeof begin>; target: Target } | undefined;
+    const start = (event: object) => {
+      pending?.task.cancel();
+      setArrival(null);
+      const target = (event as { featureExpansion?: Target }).featureExpansion;
+      pending = target ? { task: begin(), target } : undefined;
+    };
+    const finish = (event: object) => {
+      if (!pending || pending.target !== (event as { featureExpansion?: Target }).featureExpansion) return;
+      const { task, target } = pending;
+      const { lng, lat } = map.getCenter();
+      if (Math.abs(map.getZoom() - target.zoom) > 1e-6 ||
+          Math.abs(lng - target.center[0]) > 1e-5 || Math.abs(lat - target.center[1]) > 1e-5) {
+        task.cancel();
+        return;
+      }
+      const range = JSON.stringify([lng, lat, map.getZoom()]);
+      task.moved(range);
+      setArrival({ task, range });
+    };
+    map.on("movestart", start);
+    map.on("moveend", finish);
+    return () => {
+      pending?.task.cancel();
+      map.off("movestart", start);
+      map.off("moveend", finish);
+    };
+  }, [map, begin]);
+
+  const range = JSON.stringify([viewport.lon, viewport.lat, viewport.zoom]);
+  useEffect(() => {
+    if (!map || !arrival || arrival.range !== range) return;
+    if (failed) return arrival.task.cancel();
+    if (!ready) return;
+    // 새 조회의 source 교체와 마커 풀 갱신이 끝난 프레임에서만 실제 표시를 센다.
+    let frame = 0;
+    const read = () => {
+      if (map.isMoving() || !map.loaded()) return;
+      const root = map.getContainer();
+      const bounds = root.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      let points = 0;
+      let clusters = 0;
+      for (const marker of root.querySelectorAll<HTMLElement>(
+        ".maplibregl-marker[data-feature-id], .maplibregl-marker[data-kt-map-bubble]",
+      )) {
+        const box = marker.getBoundingClientRect();
+        if (!box.width || !box.height || box.right <= bounds.left || box.left >= bounds.right ||
+            box.bottom <= bounds.top || box.top >= bounds.bottom ||
+            marker.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) === false) continue;
+        if (marker.hasAttribute("data-kt-map-bubble")) clusters++;
+        else points++;
+      }
+      arrival.task.displayed(range, { points, clusters });
+      map.off("idle", schedule);
+    };
+    function schedule() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(read); });
+    }
+    map.on("idle", schedule);
+    schedule();
+    return () => {
+      map.off("idle", schedule);
+      cancelAnimationFrame(frame);
+    };
+  }, [map, arrival, range, ready, failed]);
+  return status;
+}
+
 function zoomIntoCluster(
   map: MapLibreMap,
   trigger: HTMLElement,
@@ -468,7 +563,7 @@ function zoomIntoCluster(
   if (zoom <= current) return false;
   // 확대 시 사라질 버튼에 아직 초점이 있을 때만 지도에서 키보드 탐색을 이어 간다.
   focusClusterCanvas(trigger, map.getCanvas());
-  map.easeTo({ center, zoom });
+  map.easeTo({ center, zoom }, { featureExpansion: { center, zoom } });
   return true;
 }
 

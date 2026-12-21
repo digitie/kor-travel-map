@@ -2,9 +2,9 @@
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
 import { hasAdminRole } from "@kor-travel/ui/admin-identity";
-import { AdminPasswordSection, SettingsWorkspace, AuthEventSection, PublicApiKeyPanel, SettingsBoundary } from "@kor-travel/ui/settings";
+import { AdminPasswordSection, SettingsWorkspace, AuthEventSection, PublicApiKeyPanel, SettingsBoundary, useSettingsSessionGuard } from "@kor-travel/ui/settings";
 import { RefreshCwIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import {
   toAuthEventRow,
@@ -15,9 +15,34 @@ import {
   usePublicApiKeys,
   useRevokePublicApiKeyMutation,
 } from "@/api/adminSettings";
+import { subscribeMapOps } from "@/api/map-ops";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { Button } from "@/components/ui/button";
+
+function useSettingsAccess() {
+  const { identity, roles } = useMapAdminRoles();
+  const actor = identity.isSuccess ? identity.data?.data?.actor : null;
+  const readyKey = typeof actor === "string" && actor.trim() ? JSON.stringify([actor, roles.roles]) : null;
+  // 상위 MapOpsSession(clearOnFocus)이 검증 후 이 화면과 캐시를 새로 만든다.
+  // 그 직전의 동기 제출과 이미 시작된 키 발급의 지연 완료도 막는다.
+  const [checking, setChecking] = useState(false);
+  const guard = useSettingsSessionGuard({
+    sessionKey: readyKey,
+    subscribe: subscribeMapOps,
+    recheck: () => setChecking(true),
+  });
+  const sessionKey = checking || guard.expired ? null : readyKey;
+  const isAdmin = !!sessionKey && hasAdminRole(roles, "admin");
+  return { identity, guard, sessionKey, isAdmin };
+}
+
+function settingsDescription(audit: boolean, isAdmin: boolean) {
+  if (audit) return "관리 화면 로그인·로그아웃 기록";
+  return isAdmin
+    ? "관리자 비밀번호와 VWorld 호환 공개 API 키를 관리합니다."
+    : "VWorld 호환 공개 API 키 상태를 확인합니다.";
+}
 
 /**
  * 설정 화면 — 공용 `@kor-travel/ui/settings` 구역(공개 API 키·로그인 기록)에 Map 응답 봉투·멱등 키
@@ -25,11 +50,8 @@ import { Button } from "@/components/ui/button";
  * 다시 막는다(키 발급·폐기와 로그인 기록 열람은 관리자 전용).
  */
 export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
-  const { identity, roles } = useMapAdminRoles();
-  const actor = identity.isSuccess ? identity.data.data?.actor : null;
-  const sessionKey = actor ? JSON.stringify([actor, roles.roles]) : null;
-  const isAdmin = !!sessionKey && hasAdminRole(roles, "admin");
-  const apiKeys = usePublicApiKeys(sessionKey);
+  const { identity, guard, sessionKey, isAdmin } = useSettingsAccess();
+  const apiKeys = usePublicApiKeys(view === "audit" ? null : sessionKey);
   const authEvents = useAdminAuthEvents(view !== "credentials" && isAdmin ? sessionKey : null);
   const createKey = useCreatePublicApiKeyMutation();
   const revokeKey = useRevokePublicApiKeyMutation();
@@ -37,9 +59,12 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
     () => (apiKeys.data?.data.items ?? []).map(toPublicApiKeyRow),
     [apiKeys.data],
   );
+  function requireCurrentAdmin() {
+    if (!isAdmin || !guard.isCurrent()) throw new Error("관리자 세션을 다시 확인하세요.");
+  }
   const refresh = () => {
-    if (sessionKey) void apiKeys.refetch();
-    else void identity.refetch();
+    if (!sessionKey) void identity.refetch();
+    else if (view !== "audit") void apiKeys.refetch();
     if (view !== "credentials" && isAdmin) void authEvents.refetch();
   };
   const refreshing = apiKeys.isFetching || authEvents.isFetching;
@@ -47,7 +72,7 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
   return (
     <AdminShell
       title={title}
-      description="관리자 로그인 감사 기록과 VWorld 호환 public API key를 관리합니다."
+      description={settingsDescription(view === "audit", isAdmin)}
       actions={
         <Button
           loading={refreshing}
@@ -62,8 +87,12 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
     >
       <SettingsWorkspace sections={{
         credentials: view !== "audit" && (
-          <div className="grid min-w-0 gap-5">
-            {isAdmin ? <AdminPasswordSection sessionKey={sessionKey} /> : null}
+          <>
+            {isAdmin ? (
+              <div onSubmitCapture={guard.guardPasswordSubmit}>
+                <AdminPasswordSection sessionKey={sessionKey} />
+              </div>
+            ) : null}
             {/* 생성 버튼 문구 "랜덤 생성"은 공용 기본값이다 — live e2e(settings-write)가 이 문구를 누른다. */}
             <PublicApiKeyPanel
               key={sessionKey}
@@ -73,38 +102,41 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
               labelPlaceholder="예: production-service"
               loading={apiKeys.isLoading}
               onCreate={async ({ label }) => {
+                requireCurrentAdmin();
                 const result = await createKey.mutateAsync({ label: label || null });
+                requireCurrentAdmin();
                 await apiKeys.refetch();
+                requireCurrentAdmin();
                 return { key: result.data.key };
               }}
               onRetry={() => void apiKeys.refetch()}
               onRevoke={async (id) => {
+                requireCurrentAdmin();
                 await revokeKey.mutateAsync(id);
+                requireCurrentAdmin();
                 // 목록을 새로 받은 뒤에 끝내야 폐기 버튼이 사라진 다음 결과 안내로 포커스가 옮겨진다.
                 await apiKeys.refetch();
               }}
             />
-          </div>
+          </>
         ),
-        audit: view !== "credentials" && (
-          <LoginAudit
-            sessionKey={sessionKey}
-            isAdmin={isAdmin}
-            pending={identity.isPending}
-            failed={identity.isError}
-            authEvents={authEvents}
-          />
+        audit: view !== "credentials" && isAdmin && (
+          <LoginAudit sessionKey={sessionKey} authEvents={authEvents} />
         ),
-      }} />
+      }}>
+        {view !== "credentials" && !isAdmin ? (
+          <SettingsBoundary sessionKey={sessionKey}
+            state={identity.isPending ? "loading" : "denied"}
+            loadingMessage="로그인 기록을 불러오는 중입니다."
+            deniedMessage={identity.isError ? "관리 권한을 확인하지 못했습니다." : "로그인 기록은 관리자만 볼 수 있습니다."} />
+        ) : null}
+      </SettingsWorkspace>
     </AdminShell>
   );
 }
 
-function LoginAudit({ sessionKey, isAdmin, pending, failed, authEvents }: {
+function LoginAudit({ sessionKey, authEvents }: {
   sessionKey: string | null;
-  isAdmin: boolean;
-  pending: boolean;
-  failed: boolean;
   authEvents: ReturnType<typeof useAdminAuthEvents>;
 }) {
   const eventRows = useMemo(
@@ -115,14 +147,13 @@ function LoginAudit({ sessionKey, isAdmin, pending, failed, authEvents }: {
   return (
     <SettingsBoundary
       sessionKey={sessionKey}
-      state={pending ? "loading" : !isAdmin ? "denied" : authEvents.isError ? "error" : authEvents.isLoading ? "loading" : "ready"}
+      state={authEvents.isError ? "error" : authEvents.isLoading ? "loading" : "ready"}
       loadingMessage="로그인 기록을 불러오는 중입니다."
-      deniedMessage={failed ? "관리 권한을 확인하지 못했습니다." : "로그인 기록은 관리자만 볼 수 있습니다."}
       errorMessage="로그인 기록을 불러오지 못했습니다."
       onRetry={() => void authEvents.refetch()}
     >
       <AuthEventSection
-        title="로그인 감사"
+        title="로그인 기록"
         description="최근 로그인·로그아웃 시도와 결과입니다."
         sessionKey={sessionKey}
         rowsSessionKey={authEvents.data?.sessionKey ?? null}

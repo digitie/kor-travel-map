@@ -97,14 +97,16 @@ export function markerIconLabel(value: string): string {
   return `${resolveMarkerLabel(value)} · ${value}`;
 }
 
-export function readableTextColor(hexColor: string): "#111827" | "#ffffff" {
-  const normalized = hexColor.replace("#", "");
-  if (normalized.length !== 6) return "#111827";
-  const red = Number.parseInt(normalized.slice(0, 2), 16);
-  const green = Number.parseInt(normalized.slice(2, 4), 16);
-  const blue = Number.parseInt(normalized.slice(4, 6), 16);
-  const luminance = (0.299 * red + 0.587 * green + 0.114 * blue) / 255;
-  return luminance > 0.62 ? "#111827" : "#ffffff";
+export function readableTextColor(hexColor: string): "#000000" | "#ffffff" {
+  const normalized = hexColor.replace(/^#/, "");
+  if (!/^[\da-f]{6}$/i.test(normalized)) return "#000000";
+  const channel = (offset: number) => {
+    const c = Number.parseInt(normalized.slice(offset, offset + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  // WCAG 상대 휘도에 대해 검정과 흰색 중 대비가 큰 쪽을 고른다.
+  const luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? "#000000" : "#ffffff";
 }
 
 export function markerColorSelectStyle(markerColor: string): CSSProperties {

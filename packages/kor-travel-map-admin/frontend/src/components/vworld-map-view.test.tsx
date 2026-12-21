@@ -96,3 +96,17 @@ it("지도 화면의 absolute 배치 class는 inline position으로 덮지 않�
   const region = container.querySelector('[data-testid="map"]') as HTMLElement;
   expect(region.style.position).toBe("");
 });
+
+it("한 페이지의 각 지도에서 건너뛰기는 자신의 도착점으로 이동한다", () => {
+  const { getAllByRole, container } = render(<>
+    <VWorldMapView apiKey="" center={center} zoom={14} />
+    <VWorldMapView apiKey="" center={center} zoom={13} />
+  </>);
+  const targets = container.querySelectorAll('[data-slot="map-marker-skip-target"]');
+  const links = getAllByRole("link", { name: "지도 건너뛰기" });
+  expect(links).toHaveLength(2);
+  links.forEach((link, index) => {
+    link.click();
+    expect(document.activeElement).toBe(targets[index]);
+  });
+});

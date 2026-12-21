@@ -18,8 +18,8 @@ from kortravelcommon.prometheus_http import (
     metric_method,
     metric_route,
 )
+from kortravelcommon.web.metrics_response import metrics_response
 from prometheus_client import (
-    CONTENT_TYPE_LATEST,
     CollectorRegistry,
     Counter,
     Gauge,
@@ -27,7 +27,6 @@ from prometheus_client import (
     Histogram,
     PlatformCollector,
     ProcessCollector,
-    generate_latest,
 )
 from starlette.responses import Response
 from starlette.routing import Match
@@ -304,10 +303,7 @@ class PrometheusMetrics:
 
     def response(self) -> Response:
         """Return the current registry in Prometheus exposition format."""
-        return Response(
-            content=generate_latest(self.registry),
-            media_type=CONTENT_TYPE_LATEST,
-        )
+        return metrics_response(self.registry)
 
 
 def _set_request_metric_labels(

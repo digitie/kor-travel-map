@@ -6,11 +6,12 @@ DB 조회 조립·freshness 계산·orphan mutation 가드를 router에서 분�
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import overload
 from urllib.parse import quote, urlencode
 
 import httpx
+from kortravelcommon.sync_freshness import FreshnessInputs, freshness_state
 from kortravelmap.core import kst_now
 from kortravelmap.core.sync_scope import (
     DATASET_WIDE_SYNC_SCOPE,
@@ -53,6 +54,7 @@ from kortravelmap.api.ops_dataset_schedule import (
     load_dataset_schedule_index,
 )
 from kortravelmap.api.ops_dataset_schema import (
+    FreshnessState,
     OpsDatasetCatalogInfo,
     OpsDatasetDetailData,
     OpsDatasetEventHistory,
@@ -437,52 +439,43 @@ def _freshness(
     *,
     now: datetime,
 ) -> OpsDatasetFreshness:
-    if policy is not None and not policy.enabled:
-        return OpsDatasetFreshness(
-            state="disabled",
-            basis="disabled",
-            sla_seconds=None,
-            due_at=None,
-            is_overdue=False,
-            overdue_by_seconds=0,
-        )
-    if state is None or state.last_success_at is None:
-        return OpsDatasetFreshness(
-            state="never_run",
-            basis=(
-                "policy_stale_after"
-                if policy is not None and policy.stale_after_minutes is not None
-                else "unknown"
-            ),
-            sla_seconds=(
-                policy.stale_after_minutes * 60
-                if policy is not None and policy.stale_after_minutes is not None
-                else None
-            ),
-            due_at=None,
-            is_overdue=False,
-            overdue_by_seconds=0,
-        )
-    if policy is None or policy.stale_after_minutes is None:
-        return OpsDatasetFreshness(
-            state="unknown",
-            basis="unknown",
-            sla_seconds=None,
-            due_at=None,
-            is_overdue=False,
-            overdue_by_seconds=0,
-        )
-    sla_seconds = policy.stale_after_minutes * 60
-    due_at = state.last_success_at + timedelta(seconds=sla_seconds)
-    is_overdue = now >= due_at
-    overdue_seconds = max(0, int((now - due_at).total_seconds()))
+    enabled = policy is None or policy.enabled
+    success = state.last_success_at if state is not None else None
+    minutes = policy.stale_after_minutes if enabled and policy is not None else None
+    sla = minutes * 60 if minutes is not None else None
+    due = success + timedelta(seconds=sla) if success is not None and sla is not None else None
+    # Map은 마지막 성공이 없으면 never_run, 성공했어도 명시적인 SLA가 없으면 unknown이다.
+    # 예정 시각 자체를 비교해 큰 SLA에서도 마이크로초 경계를 반올림하지 않는다.
+    def aware(value: datetime | None) -> datetime | None:
+        if value is None or value.tzinfo is not None:
+            return value
+        return value.replace(tzinfo=UTC)
+
+    status = freshness_state(
+        FreshnessInputs(
+            enabled=enabled,
+            ever_attempted=success is not None,
+            last_success_at=aware(success),
+            next_due_at=aware(due),
+        ),
+        now=now if now.tzinfo else now.replace(tzinfo=UTC),
+    )
+    overdue = status == "due"
+    if status == "disabled":
+        label: FreshnessState = "disabled"
+    elif status == "never_run":
+        label = "never_run"
+    elif sla is None:
+        label = "unknown"
+    else:
+        label = "overdue" if overdue else "fresh"
     return OpsDatasetFreshness(
-        state="overdue" if is_overdue else "fresh",
-        basis="policy_stale_after",
-        sla_seconds=sla_seconds,
-        due_at=due_at,
-        is_overdue=is_overdue,
-        overdue_by_seconds=overdue_seconds,
+        state=label,
+        basis="disabled" if not enabled else "policy_stale_after" if sla is not None else "unknown",
+        sla_seconds=sla,
+        due_at=due,
+        is_overdue=overdue,
+        overdue_by_seconds=max(0, int((now - due).total_seconds())) if due is not None else 0,
     )
 
 

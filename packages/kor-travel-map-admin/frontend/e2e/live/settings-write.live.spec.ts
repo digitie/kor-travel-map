@@ -84,7 +84,7 @@ async function expectSettingsReady(page: Page): Promise<void> {
     page.getByRole("heading", { level: 2, name: "공개 API 키" }),
   ).toBeVisible(T);
   await expect(
-    page.getByRole("heading", { level: 2, name: "로그인 감사" }),
+    page.getByRole("heading", { level: 2, name: "로그인 기록" }),
   ).toBeVisible(T);
 }
 

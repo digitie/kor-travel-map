@@ -16,3 +16,16 @@ regex = '''(?i)digitie\.mywire\.org'''
 [[patterns]]
 id = "PRIVATE-HOST-IPV4"
 regex = '''(?<![\w.])192\.168\.[0-9]{1,3}\.[0-9]{1,3}(?!\w|\.[0-9])'''
+
+# Common 전체 문서 검사에 쓸 추가 규칙
+[[patterns]]
+id = "PRIVATE-IPV6"
+regex = '''(?i)(?<![\w:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):[0-9a-f:]+(?:%[a-z0-9_-]+)?(?![\w:])'''
+
+[[patterns]]
+id = "DYNAMIC-DNS"
+regex = '''(?i)(?<![\w.-])(?:[a-z0-9][a-z0-9-]*\.)+(?:iptime\.org|duckdns\.org|ddns\.net|myddns\.me)(?![\w-]|\.[\w-])'''
+
+[[patterns]]
+id = "PRODUCTION-HOST"
+regex = '''(?i)(?<![\w.-])(?:prod|production)[.-](?:[a-z0-9][a-z0-9-]*\.)+(?:com|net|org|kr|io|dev)(?![\w-]|\.[\w-])'''

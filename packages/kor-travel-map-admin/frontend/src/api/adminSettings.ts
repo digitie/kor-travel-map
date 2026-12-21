@@ -67,11 +67,20 @@ export type AdminIdentityResponse = {
   meta: Record<string, unknown>;
 };
 
+export async function readAdminIdentity(signal: AbortSignal) {
+  try {
+    return await getJson<AdminIdentityResponse | null>("/v1/admin/me", { signal });
+  } catch (error) {
+    // 성공 응답의 JSON 구문 오류만 형식 오류로 전달한다. HTTP·취소·전송 오류는 유지한다.
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
 export function useAdminIdentity() {
-  return useQuery<AdminIdentityResponse, Error>({
+  return useQuery({
     queryKey: ["admin-settings", "me"],
-    queryFn: ({ signal }) =>
-      getJson<AdminIdentityResponse>("/v1/admin/me", { signal }),
+    queryFn: ({ signal }) => readAdminIdentity(signal),
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -85,7 +94,7 @@ export function useAdminIdentity() {
  */
 export function useMapAdminRoles() {
   const identity = useAdminIdentity();
-  const roles = useAdminRoles(identity.isSuccess ? identity.data.data : undefined, {
+  const roles = useAdminRoles(identity.isSuccess ? identity.data?.data ?? null : undefined, {
     pending: !identity.isSuccess,
   });
   return { identity, roles };
