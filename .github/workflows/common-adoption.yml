@@ -29,11 +29,14 @@ jobs:
           ref: 3d279d7144474cfc58d89bba5af19a1e1973743b
           path: common
           persist-credentials: false
-      - name: Check document links and new private references
-        working-directory: consumer
-        env:
-          DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 -IB scripts/check_common_docs.py ../common "$DOCS_BASE"
-      - name: Check Common manifest and dependency scopes
+      - name: Check Common adoption
         shell: bash
-        run: python3 -IB consumer/scripts/check_common_adoption.py common
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          cd consumer && python3 -IB ../common/tools/consumer_adoption.py --base "$BASE" \
+          --repo kor-travel-map --app packages/kor-travel-map-admin/frontend \
+          --lock npm package-lock.json packages/kor-travel-map-admin/frontend \
+          --lock requirements docker/constraints-dagster.txt docker \
+          --palette packages/kor-travel-map-admin/frontend/src/app/globals.css both text-primary text-secondary surface-page \
+          --ux packages/kor-travel-map-admin/frontend

@@ -258,6 +258,10 @@ def _is_exempt(command: str) -> bool:
     )
 
 
+_ADOPTION_CI = 'cd consumer && python3 -IB ../common/tools/consumer_adoption.py --base "$BASE" '
+_ADOPTION_LOCAL = 'python3 -IB "${COMMON_ROOT}/tools/consumer_adoption.py" --base origin/main '
+
+
 def _identifying_fragments(command: str) -> list[str] | None:
     """스텝을 유일하게 식별하는 조각들. 하나라도 스크립트에 없으면 누락이다."""
 
@@ -265,6 +269,12 @@ def _identifying_fragments(command: str) -> list[str] | None:
         tokens = shlex.split(command)
     except ValueError:
         return None
+    # npm 잠금 인자가 npm 실행 명령으로 분류되기 전에 전체 채택 인자를 대조한다.
+    if command.startswith(_ADOPTION_CI):
+        return [
+            "tools/consumer_adoption.py",
+            "--base origin/main " + command.removeprefix(_ADOPTION_CI),
+        ]
     npm_index = next(
         (i for i, token in enumerate(tokens) if re.fullmatch(r"npm(?:@[0-9][^ ]*)?", token)),
         None,
@@ -507,6 +517,20 @@ def test_gate_script_covers_every_ci_blocking_command() -> None:
         "무방비가 된다. _identifying_fragments에 규칙을 넣거나 _EXEMPT에 이유를 "
         "적어라:\n" + "\n".join(unrecognized)
     )
+
+
+def test_common_adoption_mirrors_all_consumer_arguments() -> None:
+    """CI와 로컬이 같은 범위를 단일 호출로 검사해야 한다."""
+    [command] = _workflow_commands()["common-adoption.yml"]
+    [line] = [entry for entry in _gate_lines() if "tools/consumer_adoption.py" in entry]
+    _, runner, invocation = shlex.split(line)[1:]
+    assert runner == "host_py"
+    assert invocation.startswith(_ADOPTION_LOCAL)
+    assert command.startswith(_ADOPTION_CI)
+    args = shlex.split(command.removeprefix(_ADOPTION_CI))
+    assert shlex.split(invocation.removeprefix(_ADOPTION_LOCAL)) == args
+    assert args.count("--lock") == 2
+    assert args.count("--palette") == args.count("--ux") == 1
 
 
 def test_blocking_workflows_are_discovered_not_hardcoded() -> None:

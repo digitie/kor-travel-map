@@ -2,9 +2,9 @@
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
 import { hasAdminRole } from "@kor-travel/ui/admin-identity";
-import { AdminPasswordSection, SettingsWorkspace, AuthEventSection, PublicApiKeyPanel, SettingsBoundary } from "@kor-travel/ui/settings";
+import { AdminPasswordSection, SettingsWorkspace, AuthEventSection, PublicApiKeyPanel, SettingsBoundary, useSettingsSessionGuard } from "@kor-travel/ui/settings";
 import { RefreshCwIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import {
   toAuthEventRow,
@@ -15,6 +15,7 @@ import {
   usePublicApiKeys,
   useRevokePublicApiKeyMutation,
 } from "@/api/adminSettings";
+import { subscribeMapOps } from "@/api/map-ops";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,16 @@ import { Button } from "@/components/ui/button";
 export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
   const { identity, roles } = useMapAdminRoles();
   const actor = identity.isSuccess ? identity.data?.data?.actor : null;
-  const sessionKey = actor ? JSON.stringify([actor, roles.roles]) : null;
+  const readyKey = typeof actor === "string" && actor.trim() ? JSON.stringify([actor, roles.roles]) : null;
+  // 상위 MapOpsSession(clearOnFocus)이 검증 후 이 화면과 캐시를 새로 만든다.
+  // 그 직전의 동기 제출과 이미 시작된 키 발급의 지연 완료도 막는다.
+  const [checking, setChecking] = useState(false);
+  const guard = useSettingsSessionGuard({
+    sessionKey: readyKey,
+    subscribe: subscribeMapOps,
+    recheck: () => setChecking(true),
+  });
+  const sessionKey = checking || guard.expired ? null : readyKey;
   const isAdmin = !!sessionKey && hasAdminRole(roles, "admin");
   const apiKeys = usePublicApiKeys(sessionKey);
   const authEvents = useAdminAuthEvents(view !== "credentials" && isAdmin ? sessionKey : null);
@@ -37,6 +47,9 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
     () => (apiKeys.data?.data.items ?? []).map(toPublicApiKeyRow),
     [apiKeys.data],
   );
+  function requireCurrentAdmin() {
+    if (!isAdmin || !guard.isCurrent()) throw new Error("관리자 세션을 다시 확인하세요.");
+  }
   const refresh = () => {
     if (sessionKey) void apiKeys.refetch();
     else void identity.refetch();
@@ -63,7 +76,11 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
       <SettingsWorkspace sections={{
         credentials: view !== "audit" && (
           <div className="grid min-w-0 gap-5">
-            {isAdmin ? <AdminPasswordSection sessionKey={sessionKey} /> : null}
+            {isAdmin ? (
+              <div onSubmitCapture={guard.guardPasswordSubmit}>
+                <AdminPasswordSection sessionKey={sessionKey} />
+              </div>
+            ) : null}
             {/* 생성 버튼 문구 "랜덤 생성"은 공용 기본값이다 — live e2e(settings-write)가 이 문구를 누른다. */}
             <PublicApiKeyPanel
               key={sessionKey}
@@ -73,13 +90,18 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
               labelPlaceholder="예: production-service"
               loading={apiKeys.isLoading}
               onCreate={async ({ label }) => {
+                requireCurrentAdmin();
                 const result = await createKey.mutateAsync({ label: label || null });
+                requireCurrentAdmin();
                 await apiKeys.refetch();
+                requireCurrentAdmin();
                 return { key: result.data.key };
               }}
               onRetry={() => void apiKeys.refetch()}
               onRevoke={async (id) => {
+                requireCurrentAdmin();
                 await revokeKey.mutateAsync(id);
+                requireCurrentAdmin();
                 // 목록을 새로 받은 뒤에 끝내야 폐기 버튼이 사라진 다음 결과 안내로 포커스가 옮겨진다.
                 await apiKeys.refetch();
               }}

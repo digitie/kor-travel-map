@@ -9,9 +9,8 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 from kortravelcommon.testing.prometheus import (
+    assert_promtool_rules,
     assert_rules_metrics_exposed,
-    run_promtool_check,
-    run_promtool_test,
 )
 
 from kortravelmap.api.app import create_app
@@ -23,8 +22,7 @@ RULES = Path(__file__).resolve().parents[3] / "deploy/prometheus/alerts.yml"
 
 @pytest.mark.unit
 def test_alert_rules_with_promtool() -> None:
-    run_promtool_check(RULES).assert_ok()
-    run_promtool_test(RULES, RULES.parent / "tests/alerts_test.yml").assert_ok()
+    assert_promtool_rules(RULES, RULES.parent / "tests/alerts_test.yml")
 
 
 def _metric_lines(body: str, metric: str) -> list[str]:
@@ -290,6 +288,13 @@ def test_metrics_endpoint_requires_bearer_token_when_configured() -> None:
     )
     assert wrong_scheme.status_code == 401
 
+    duplicate = client.get(
+        "/metrics",
+        headers=[("Authorization", f"Bearer {_METRICS_TOKEN}"), ("Authorization", "Bearer wrong")],
+    )
+    assert duplicate.status_code == 401
+    assert _METRICS_TOKEN not in duplicate.text
+
     # 라벨이 없는 빈 counter만으로는 선택자 오타를 검출할 수 없다.
     assert client.get("/health").status_code == 200
     app.state.prometheus_metrics.observe_db_pool_wait(1.0)
@@ -301,6 +306,18 @@ def test_metrics_endpoint_requires_bearer_token_when_configured() -> None:
     assert granted.status_code == 200
     assert granted.headers["content-type"].startswith("text/plain")
     assert_rules_metrics_exposed(RULES, granted.text)
+
+
+@pytest.mark.unit
+def test_metrics_local_token_may_be_short_but_must_match() -> None:
+    app = create_app(
+        ApiSettings(
+            _env_file=None, profile="local-dev", features_routes_enabled=False, metrics_token="dev"
+        )
+    )
+    client = TestClient(app)
+    assert client.get("/metrics", headers={"Authorization": "Bearer dev"}).status_code == 200
+    assert client.get("/metrics", headers={"Authorization": "Bearer devx"}).status_code == 401
 
 
 @pytest.mark.unit
@@ -322,8 +339,6 @@ def test_metrics_non_ascii_authorization_fails_closed_401_not_500() -> None:
     # 넣으면 TypeError(→500)가 난다. dependency를 직접 호출해(httpx가 client측에서
     # 비-ASCII 헤더를 막으므로 Starlette 디코드 결과를 재현) 401 fail-closed를
     # 검증한다.
-    from types import SimpleNamespace
-
     from fastapi import HTTPException
 
     from kortravelmap.api.auth import require_metrics_token
@@ -334,12 +349,15 @@ def test_metrics_non_ascii_authorization_fails_closed_401_not_500() -> None:
         metrics_token=_METRICS_TOKEN,
     )
     # latin-1 디코드 결과와 동일한, code point 0xFF/0xFE를 담은 헤더 값.
-    request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(settings=settings)),
-        headers={"Authorization": "Bearer ÿþ-not-the-token"},
+    request = Request(
+        {
+            "type": "http",
+            "app": SimpleNamespace(state=SimpleNamespace(settings=settings)),
+            "headers": [(b"authorization", b"Bearer \xff\xfe-not-the-token")],
+        }
     )
     with pytest.raises(HTTPException) as excinfo:
-        require_metrics_token(request)  # type: ignore[arg-type]
+        require_metrics_token(request)
     assert excinfo.value.status_code == 401
 
 

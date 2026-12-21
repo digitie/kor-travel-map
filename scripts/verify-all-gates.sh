@@ -239,8 +239,7 @@ echo "===== common-repo-tooling.yml"
 # 한다. 도구는 `git`을 쓴다. 워크트리의 `.git`이 Windows 경로를 담고 있어 WSL/컨테이너에서는
 # "not a git repository"로 죽는다 — Git Bash 쪽에서 돌려야 한다.
 COMMON_ROOT="${KTM_COMMON_ROOT:-$ROOT/../kor-travel-common}"
-run_gate "문서 링크와 가림" host_py 'python -IB scripts/check_common_docs.py "$COMMON_ROOT" origin/main'
-run_gate "Common 의존성 계약" host_py 'python -IB scripts/check_common_adoption.py "$COMMON_ROOT"'
+run_gate "Common 채택 계약" host_py 'python3 -IB "${COMMON_ROOT}/tools/consumer_adoption.py" --base origin/main --repo kor-travel-map --app packages/kor-travel-map-admin/frontend --lock npm package-lock.json packages/kor-travel-map-admin/frontend --lock requirements docker/constraints-dagster.txt docker --palette packages/kor-travel-map-admin/frontend/src/app/globals.css both text-primary text-secondary surface-page --ux packages/kor-travel-map-admin/frontend'
 run_gate "조각 형식" host_py 'python -X utf8 "$COMMON_ROOT/tools/fragments.py" --root . check'
 run_gate "조각 규칙" host_py 'python -X utf8 "$COMMON_ROOT/tools/fragments.py" --root . policy --base origin/main'
 run_gate "task 원장 규약" host_py 'python -X utf8 "$COMMON_ROOT/tools/task_ledger.py" --root . lint'

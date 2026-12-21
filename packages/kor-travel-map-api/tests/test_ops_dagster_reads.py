@@ -295,3 +295,13 @@ def test_schedule_cron_override_projection(client: TestClient) -> None:
     assert actions["schedule.set_cron"] == "OVERRIDE_STORE_UNAVAILABLE"
     assert reply.meta.sources is not None
     assert {s.name: s.status for s in reply.meta.sources}["map_db"] == "unavailable"
+
+
+def test_step_projection_preserves_attempts_and_rejects_unknown() -> None:
+    row = {"stepKey": "load", "status": "IN_PROGRESS", "attempts": [{}, {}]}
+    step = reads._step(row)
+    assert step.status == "RUNNING"
+    assert [attempt.status for attempt in step.attempts] == ["FAILED", "RUNNING"]
+    assert reads._step({**row, "status": None}).status == "PENDING"
+    with pytest.raises(KeyError):
+        reads._step({**row, "status": "NEW"})

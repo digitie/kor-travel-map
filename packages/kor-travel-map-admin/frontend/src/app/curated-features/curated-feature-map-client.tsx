@@ -717,6 +717,11 @@ function CuratedFeatureMapClientView({
                 navigation
                 scale
                 testId="curated-map-canvas-container"
+                clusterResult={{
+                  scope: JSON.stringify([themeSlug, editionKey, provider, search, selectedFeatureId]),
+                  viewport, failed: groupsQuery.isError,
+                  ready: groupsQuery.isSuccess && !groupsQuery.isPlaceholderData && groupsQuery.fetchStatus === "idle",
+                }}
                 zoom={viewport.zoom}
                 onLoad={updateViewportFromMap}
                 onMoveEnd={updateViewportFromMap}

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import Depends, Header, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
 from kortravelcommon.auth import constant_time_equal, peer_in_networks
+from kortravelcommon.web.metrics_auth import MIN_METRICS_TOKEN_LENGTH, matches_metrics_bearer
 from kortravelmap.infra.public_api_keys import (
     cached_active_public_api_key_hashes,
     public_api_key_matches,
@@ -1191,17 +1192,9 @@ def require_metrics_token(request: Request) -> None:
                 ),
             )
         return
-    provided = request.headers.get("Authorization") or ""
-    scheme, _, credential = provided.partition(" ")
-    # RFC7235 — auth-scheme은 대소문자 무관. Starlette은 헤더를 latin-1로
-    # 디코드하므로 비-ASCII Authorization 값을 그대로 ``hmac.compare_digest(str,
-    # str)``에 넣으면 TypeError(→500)가 난다. UTF-8 bytes로 비교해 잘못된 헤더가
-    # 500이 아니라 401로 fail-closed되게 한다(latin-1 디코드는 code point 0~255만
-    # 내므로 UTF-8 인코딩은 항상 성공한다).
-    scheme_matches = scheme.lower() == METRICS_AUTHORIZATION_SCHEME.lower()
-    credential_bytes = credential.strip().encode("utf-8")
-    expected_bytes = expected.get_secret_value().encode("utf-8")
-    if not scheme_matches or not constant_time_equal(credential_bytes, expected_bytes):
+    # 운영 최소 길이와 RFC 6750 형식은 설정이 검증한다. 개발용 짧은 토큰도 정확히 비교한다.
+    minimum = MIN_METRICS_TOKEN_LENGTH if settings.is_production else 1
+    if not matches_metrics_bearer(request, expected.get_secret_value(), min_length=minimum):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=(
