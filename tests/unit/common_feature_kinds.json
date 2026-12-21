@@ -1,0 +1,9 @@
+{
+  "PLACE": "place",
+  "EVENT": "event",
+  "NOTICE": "notice",
+  "PRICE": "price",
+  "WEATHER": "weather",
+  "ROUTE": "route",
+  "AREA": "area"
+}

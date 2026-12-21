@@ -1,6 +1,8 @@
 """The public Map modules expose the exact Common types, not ORM subclasses."""
 
+import json
 from importlib import import_module
+from pathlib import Path
 
 import pytest
 
@@ -41,3 +43,13 @@ def test_common_exports() -> None:
         local = import_module("kortravelmap." + name)
         for key in shared.__all__:
             assert getattr(local, key) is getattr(shared, key), (name, key)
+
+
+@pytest.mark.unit
+def test_ui_feature_kind_contract() -> None:
+    from kortravelcommon.feature.dto._enums import FeatureKind
+
+    snapshot = Path(__file__).with_name("common_feature_kinds.json")
+    assert json.loads(snapshot.read_text(encoding="utf-8")) == {
+        name: kind.value for name, kind in FeatureKind.__members__.items()
+    }
