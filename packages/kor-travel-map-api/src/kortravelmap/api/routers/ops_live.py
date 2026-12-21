@@ -184,7 +184,6 @@ _RESOURCE_TARGETS = (
     ("n150", "kor-travel-map-api-latest"),
     ("n150", "kor-travel-map-ui-latest"),
     ("n150", "kor-travel-map-dagster-code-server-latest"),
-    ("n150", "kor-travel-map-valkey"),
     ("n150", "kor-travel-shared-postgres"),
     ("n150", "kor-travel-dagster-webserver"),
     ("n150", "kor-travel-dagster-daemon"),

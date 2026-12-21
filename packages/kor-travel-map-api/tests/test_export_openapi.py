@@ -348,19 +348,6 @@ def test_service_openapi_spec_contains_service_routes_and_prunes_user_routes() -
         "/v1/service/feature-requests",
         "/v1/service/refresh-requests",
         "/v1/service/refresh-requests/{request_id}",
-        # ADR-114 1단계 — Valkey transport 현재 상태 read.
-        "/v1/service/transport/airports",
-        "/v1/service/transport/airports/{feature_id}",
-        "/v1/service/transport/fuel-stations",
-        "/v1/service/transport/fuel-stations/near-batch",
-        "/v1/service/transport/fuel-stations/{feature_id}",
-        "/v1/service/transport/fuel-stations/{feature_id}/price-history",
-        "/v1/service/transport/highway-incidents",
-        "/v1/service/transport/highway-incidents/near-batch",
-        "/v1/service/transport/highway-incidents/{feature_id}",
-        "/v1/service/transport/rest-areas",
-        "/v1/service/transport/rest-areas/{feature_id}",
-        "/v1/service/transport/status",
     }
     assert set(service["components"]["securitySchemes"]) == {
         "OpsScope",
@@ -386,25 +373,12 @@ def test_service_openapi_spec_contains_service_routes_and_prunes_user_routes() -
         assert service["paths"][path][method]["security"] == expected_security
 
     schemas = service["components"]["schemas"]
-    food = schemas["RestAreaFoodState"]
-    ranked = food["properties"]["menu_recommendations"]
-    assert ranked["type"] == "array"
-    assert ranked["maxItems"] == 3
-    assert "menu_recommendations" not in food["required"]
-    assert _refs(ranked) == {"RestAreaMenuRecommendationState"}
-    entry = schemas["RestAreaMenuRecommendationState"]
-    assert set(entry["required"]) == {"name", "matched"}
-    assert entry["additionalProperties"] is False
-    assert entry["properties"]["name"]["type"] == "string"
-    assert entry["properties"]["matched"]["type"] == "boolean"
-    picks = food["properties"]["recommended_menus"]
-    assert picks["type"] == "array"
-    assert picks["items"]["type"] == "string"
-    assert picks["maxItems"] == 3
-    assert "recommended_menus" not in food["required"]
-    assert food["additionalProperties"] is False
-    assert _refs(schemas["RestAreaDetailData"]["properties"]["food"]) == {"RestAreaFoodState"}
-    assert _refs(schemas["PairedRestAreaFood"]["properties"]["rest_area"]) == {"RestAreaFoodState"}
+    for spec in (app.openapi(), service):
+        assert not any(path.startswith("/v1/service/transport/") for path in spec["paths"])
+        assert "/v1/ops/rest-area-food/review" not in spec["paths"]
+        assert not {"RestAreaFoodState", "TransportFreshness", "AirportDetailResponse"} & set(
+            spec["components"]["schemas"]
+        )
     assert "FeatureBatchResponse" in schemas
     assert "CacheTargetClaimResponse" in schemas
     snapshot_data = schemas["CacheTargetSnapshotData"]
