@@ -88,14 +88,16 @@ async def advance_edited_membership(
 
 async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle]) -> None:
     """feature-curation-write 잠금 안에서만 호출한다."""
-    rows: dict[str, dict[str, Any]] = {}
+    # 산마다 첫 코스만 추가된다. 기존 대표 원천이 뒤에 올 수 있어 갱신 후보는
+    # 산명이 아닌 원천 식별자로 구분하고 SQL에서 기존 연결과 같은 원천만 갱신한다.
+    rows: dict[tuple[str, str], dict[str, Any]] = {}
     for bundle in batch:
         src = bundle.source_record
         if src.dataset_key == "krmount_courses":
             name = src.raw_data.get("mountain_name")
-            if not name or name in rows or src.raw_data.get("dataset_id") != "15098177":
+            if not name or src.raw_data.get("dataset_id") != "15098177":
                 continue
-            rows[name] = dict(
+            rows[src.dataset_key, src.source_entity_id] = dict(
                 collection="forest-top-100",
                 external_id=f"15098177:{name}",
                 name=name,
@@ -103,7 +105,7 @@ async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle
                 source_key=src.source_record_key,
             )
         elif src.dataset_key == "datagokr_visiting_breweries":
-            rows[src.source_entity_id] = dict(
+            rows[src.dataset_key, src.source_entity_id] = dict(
                 collection="visiting-breweries",
                 external_id=f"15048756:{src.source_entity_id}",
                 name=bundle.feature.name,

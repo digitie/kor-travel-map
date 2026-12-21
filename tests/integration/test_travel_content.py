@@ -145,16 +145,21 @@ async def test_representative_course_membership(travel_runtime: AsyncSession) ->
         replace(tracks[0], name="새 코스명"),
         fetched_at=datetime.now(UTC) + timedelta(seconds=1),
     )
-    await load_bundles(travel_runtime, [changed])
-    await seed_travel_items(travel_runtime, [changed])
+    # 같은 산의 다른 코스가 먼저 와도 원래 대표 코스를 갱신한다.
+    reordered = [courses[1], changed]
+    await load_bundles(travel_runtime, reordered)
+    await seed_travel_items(travel_runtime, reordered)
     page = await _snapshot(travel_runtime, cid)
     [updated] = page.items
     assert updated.curation_item_id == item.curation_item_id
     assert updated.feature_uuid == item.feature_uuid
     assert updated.source_record_key == changed.source_record.source_record_key
     assert updated.source_record_key != item.source_record_key
-    assert updated.row_revision > item.row_revision
-    assert page.row_revision > first.row_revision
+    assert updated.row_revision == item.row_revision + 1
+    assert page.row_revision == first.row_revision + 1
+    await load_bundles(travel_runtime, reordered)
+    await seed_travel_items(travel_runtime, reordered)
+    assert await _snapshot(travel_runtime, cid) == page
     assert page.item_set_hash != first.item_set_hash
     await travel_runtime.execute(
         text(
