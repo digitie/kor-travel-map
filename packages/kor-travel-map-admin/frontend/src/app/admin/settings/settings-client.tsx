@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
  */
 export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
   const { identity, roles } = useMapAdminRoles();
-  const actor = identity.isSuccess ? identity.data.data?.actor : null;
+  const actor = identity.isSuccess ? identity.data?.data?.actor : null;
   const sessionKey = actor ? JSON.stringify([actor, roles.roles]) : null;
   const isAdmin = !!sessionKey && hasAdminRole(roles, "admin");
   const apiKeys = usePublicApiKeys(sessionKey);

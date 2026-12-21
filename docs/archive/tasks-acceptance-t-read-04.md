@@ -17,7 +17,7 @@
 
 ## T-READ-04
 
-[읽기 성능 계획](/docs/reports/2026-11-17-read-performance-plan.md) §8이 변경 내용·의존·배포 단위·검증·위험을 적는다. 해제 조건은 이 절이 소유한다.
+[읽기 성능 계획](../reports/2026-11-17-read-performance-plan.md) §8이 변경 내용·의존·배포 단위·검증·위험을 적는다. 해제 조건은 이 절이 소유한다.
 
 - [x] 점 60개 요청의 Valkey 왕복이 3번 이하이고 `HMGET`이 읽는 id가 limit+1개 이하다(계수 시험).
   — 2026-12-04: `tests/integration/test_valkey_transport_state.py::test_near_batch_is_three_round_trips_and_reads_at_most_limit_plus_one_values`(#1516).

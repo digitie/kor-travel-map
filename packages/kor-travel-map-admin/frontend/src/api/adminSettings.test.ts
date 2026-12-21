@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { toAuthEventRow, toPublicApiKeyRow } from "./adminSettings";
+import { readAdminIdentity, toAuthEventRow, toPublicApiKeyRow } from "./adminSettings";
 
 describe("설정 화면 어댑터", () => {
   it("감사 이벤트를 공용 AuthEventRow로 바꾸고 denied·failed는 실패로 본다", () => {
@@ -48,4 +48,22 @@ describe("설정 화면 어댑터", () => {
       revokedAt: "2026-12-17T01:00:00+00:00",
     });
   });
+});
+
+it("identity는 최상위 null과 비JSON 성공을 HTTP·전송 실패와 구분한다", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const read = () => readAdminIdentity(new AbortController().signal);
+  try {
+    for (const body of ["null", "<html>", ""]) {
+      fetcher.mockResolvedValueOnce(new Response(body));
+      await expect(read()).resolves.toBeNull();
+    }
+    fetcher.mockResolvedValueOnce(new Response("denied", { status: 403 }));
+    await expect(read()).rejects.toMatchObject({ status: 403 });
+    fetcher.mockRejectedValueOnce(new TypeError("disconnected"));
+    await expect(read()).rejects.toThrow("disconnected");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

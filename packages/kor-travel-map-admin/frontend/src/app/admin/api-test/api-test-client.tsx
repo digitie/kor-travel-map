@@ -8,7 +8,7 @@ import { AdminShell } from "@/components/admin-shell";
 
 export function ApiTestClient() {
   const { identity, roles } = useMapAdminRoles();
-  const actor = identity.data?.data.actor;
+  const actor = identity.isSuccess ? identity.data?.data?.actor : null;
   return (
     <AdminShell
       title="API 점검"

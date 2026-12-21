@@ -31,4 +31,6 @@ export const {
   expectAdminShellWidth,
   expectCallTimeline,
   expectInboundCall,
+  expectLogControls,
+  expectMobileLogDetail,
 } = loadBrowserTest();

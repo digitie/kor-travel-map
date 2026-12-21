@@ -212,6 +212,7 @@ test.describe("/admin/settings", () => {
   });
 
   for (const scenario of [
+    { name: "최상위 null인", data: null },
     { name: "roles가 없는", data: { actor: "e2e-admin" } },
     { name: "roles가 배열이 아닌", data: { actor: "e2e-admin", roles: "admin" } },
   ]) {
@@ -223,7 +224,7 @@ test.describe("/admin/settings", () => {
       // mockSettings 뒤에 건 route가 먼저 받는다.
       await page.route("**/api/proxy/v1/admin/me", async (route) => {
         identityCalls += 1;
-        await json(route, { data: scenario.data, meta: { duration_ms: 1, request_id: "e2e-me" } });
+        await json(route, scenario.data === null ? null : { data: scenario.data, meta: { duration_ms: 1, request_id: "e2e-me" } });
       });
       await page.goto("/admin/settings");
 

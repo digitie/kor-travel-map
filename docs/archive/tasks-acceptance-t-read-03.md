@@ -17,7 +17,7 @@
 
 ## T-READ-03
 
-[읽기 성능 계획](/docs/reports/2026-11-17-read-performance-plan.md) §8이 변경 내용·의존·배포 단위·검증·위험을 적는다. 해제 조건은 이 절이 소유한다. 운영 반영은 PinVi `T-READ-PIN-04` 뒤다.
+[읽기 성능 계획](../reports/2026-11-17-read-performance-plan.md) §8이 변경 내용·의존·배포 단위·검증·위험을 적는다. 해제 조건은 이 절이 소유한다. 운영 반영은 PinVi `T-READ-PIN-04` 뒤다.
 
 - [x] OpenAPI 세 파일이 바뀌지 않았다(`export_openapi.py --check`). 바꿔야만 한다면 이 작업을 멈추고 계획 §8.1의
   "Map+PinVi 한 회전"으로 다시 계획한다.
