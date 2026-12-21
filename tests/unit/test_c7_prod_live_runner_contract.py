@@ -39,12 +39,8 @@ _RETIRED_CHAIN_MARKERS = (
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "scripts" / "run-c7-prod-live-e2e.sh"
 RUNTIME = ROOT / "scripts" / "lib" / "c7_prod_runtime.py"
-LIVE_DIR = (
-    ROOT / "packages" / "kor-travel-map-admin" / "frontend" / "e2e" / "live"
-)
-DAGSTER_SRC = (
-    ROOT / "packages" / "kor-travel-map-dagster" / "src" / "kortravelmap" / "dagster"
-)
+LIVE_DIR = ROOT / "packages" / "kor-travel-map-admin" / "frontend" / "e2e" / "live"
+DAGSTER_SRC = ROOT / "packages" / "kor-travel-map-dagster" / "src" / "kortravelmap" / "dagster"
 
 #: C7 blocking gate가 도는 spec 목록. **테스트가** 적는다(러너에서 파생하면 항등식이다).
 #: KMA exact-scope 3-spec(active/empty/cap)은 2026-10-01 퇴역했다(ADR-104/105).
@@ -56,13 +52,8 @@ _EXPECTED_C7_SPECS = (
     "e2e/live/ops-c7-update-request-write.live.spec.ts",
 )
 _UPDATE_REQUEST_SPEC = "ops-c7-update-request-write.live.spec.ts"
-#: schedule-write가 실제로 조작하는 schedule. 실수로 tick이 나가도 **외부 provider** 호출이
-#: 0이어야 한다 — 공항 fetcher는 kor-travel-transport의 공항 export 하나만 읽고, transport는
-#: 그것을 krairport 번들 정적 목록에서 낸다(ADR-106, transport ADR-013).
-_EXPECTED_SAFE_SCHEDULE = "feature_place_transport_airports_monthly_schedule"
-#: update-request spec이 실제로 request를 만드는 operation. 이것도 upstream 호출이 0이어야
-#: 한다 — 이름이 아니라 operation → fetcher 배선과 fetcher 본문의 효과로 본다.
-_EXPECTED_SAFE_UPDATE_OPERATION = "feature_place_transport_airports_job"
+_EXPECTED_SAFE_SCHEDULE = "__no_approved_schedule__"
+_EXPECTED_SAFE_UPDATE_OPERATION = "__no_approved_operation__"
 
 
 def _read(path: Path) -> str:
@@ -118,9 +109,9 @@ def test_final_runner_anchors_host_login_and_causal_poi_spec() -> None:
     assert 'python3 "$SCRIPT_DIR/audit-c7-prod-live-state.py"' in script
     assert 'REPOSITORY_COMMIT="$E2E_C7_EXPECTED_GIT_COMMIT"' in script
     assert "require_command git" not in script
-    assert 'response.status != 200' in script
+    assert "response.status != 200" in script
     assert 'response.headers.get("Set-Cookie")' in script
-    assert 'poi-cache-targets-write.live.spec.ts' in script
+    assert "poi-cache-targets-write.live.spec.ts" in script
     assert 'state_is_exact_restored poi "$POI_STATE_FILE"' in script
     # causal POI spec 선택은 한글 제목이 아니라 안정 tag grep으로 고정한다.
     assert '"@c7-causal"' in script
@@ -133,9 +124,9 @@ def test_final_restore_probe_parses_problem_json_and_requires_exact_404() -> Non
 
     assert 'contentType.toLowerCase().includes("json")' in script
     assert 'startsWith("application/problem+json")' in script
-    assert 'item.result.status === 404' in script
+    assert "item.result.status === 404" in script
     assert 'item.result.body.code === "NOT_FOUND"' in script
-    assert 'item.count === 0' in script
+    assert "item.count === 0" in script
 
 
 def test_poi_cleanup_is_journaled_and_conditional() -> None:
@@ -144,33 +135,33 @@ def test_poi_cleanup_is_journaled_and_conditional() -> None:
 
     assert '"target_put_intent"' in helper
     assert 'headers: { "If-Match": entityTag }' in helper
-    assert 'result.status === 412' in helper
+    assert "result.status === 412" in helper
     assert '"delete_conflict"' in helper
     assert '"create_put_intent"' in poi_spec
     assert '"update_put_intent"' in poi_spec
     assert '"cleanup_delete_intent"' in poi_spec
     assert "@c7-causal" in poi_spec
-    assert 'deleted.status === 412' in poi_spec
-    assert 'sameSocketReceipts' in poi_spec
+    assert "deleted.status === 412" in poi_spec
+    assert "sameSocketReceipts" in poi_spec
 
 
 def test_target_recreation_and_response_loss_are_durable() -> None:
     helper = _read(LIVE_DIR / "_ops-c7-admin-api.ts")
 
-    assert 'target_history: TargetJournalRef[]' in helper
-    assert 'state.targetHistory.push({ ...target })' in helper
-    assert 'state.targets[index] = target' in helper
+    assert "target_history: TargetJournalRef[]" in helper
+    assert "state.targetHistory.push({ ...target })" in helper
+    assert "state.targets[index] = target" in helper
     assert 'status: "put_response_lost"' in helper
     assert 'status: "put_replay_pending"' in helper
     assert '"target_put_replay_response_lost"' in helper
-    assert 'recoverUnresolvedTargetIntents' in helper
+    assert "recoverUnresolvedTargetIntents" in helper
     assert 'kind: "target_intent_recovery"' in helper
     # 응답 유실 intent 하나라도 정체를 증명하지 못하면 어떤 target도 지우지 않는다.
     assert "const canDeleteTargets = targetRecovery.complete;" in helper
-    assert 'preservedForManualCleanup' in helper
+    assert "preservedForManualCleanup" in helper
     assert "targetId === previousTarget.targetId" in helper
     assert "identity.entityTag === previousTarget.entityTag" in helper
-    assert 'identity.lockVersion !== 1' in helper
+    assert "identity.lockVersion !== 1" in helper
     assert 'item.status === "deleted"' in helper
 
 
@@ -193,8 +184,7 @@ def test_previous_journal_is_validated_before_non_overwriting_merge() -> None:
     assert "state.allTargetRefs.set(key, item);" not in merge[:target_merge]
     # placeholder는 러너가 깔아 두는 **정확한** 꼴만 받는다(exactJson).
     assert (
-        'const ORCHESTRATOR_PLACEHOLDER = { phase: "orchestrator_pending", version: 1 };'
-        in helper
+        'const ORCHESTRATOR_PLACEHOLDER = { phase: "orchestrator_pending", version: 1 };' in helper
     )
     assert "exactJson(record, ORCHESTRATOR_PLACEHOLDER)" in helper
 
@@ -282,7 +272,7 @@ def test_runner_uses_fixed_root_owned_atomic_state() -> None:
     atomic = _section(script, "atomic_replace_state()", "runtime_is_private_direct_child()")
 
     assert 'FIXED_STATE_ROOT="/var/lib/kor-travel-map/c7-prod-live-e2e"' in script
-    assert 'XDG_STATE_HOME override is forbidden' in script
+    assert "XDG_STATE_HOME override is forbidden" in script
     assert '"$(stat -c \'%u:%g:%a\' -- "$STATE_ROOT")" == "0:0:700"' in script
     assert 'BLOCKED_FILE="$STATE_ROOT/BLOCKED.json"' in script
     assert 'LOCK_FILE="$STATE_ROOT/orchestrator.lock"' in script
@@ -332,19 +322,10 @@ def test_runner_uses_attested_immutable_playwright_executor_and_redacted_evidenc
     dockerignore = _read(ROOT / ".dockerignore")
     compose = _read(ROOT / "docker-compose.yml")
     config = _read(
-        ROOT
-        / "packages"
-        / "kor-travel-map-admin"
-        / "frontend"
-        / "playwright.live.config.ts"
+        ROOT / "packages" / "kor-travel-map-admin" / "frontend" / "playwright.live.config.ts"
     )
     reporter = _read(
-        ROOT
-        / "packages"
-        / "kor-travel-map-admin"
-        / "frontend"
-        / "e2e"
-        / "c7-redacted-reporter.ts"
+        ROOT / "packages" / "kor-travel-map-admin" / "frontend" / "e2e" / "c7-redacted-reporter.ts"
     )
     admin_helper = _read(
         ROOT
@@ -369,8 +350,8 @@ def test_runner_uses_attested_immutable_playwright_executor_and_redacted_evidenc
     assert "--pull=false" in build_script
     assert "**/*.tsbuildinfo" in dockerignore
     assert "**/*.local.md" in dockerignore
-    assert 'io.kortravelmap.c7.repository-commit' in dockerfile
-    assert 'io.kortravelmap.c7.playwright-base' in dockerfile
+    assert "io.kortravelmap.c7.repository-commit" in dockerfile
+    assert "io.kortravelmap.c7.playwright-base" in dockerfile
     for image_dockerfile in ("api.Dockerfile", "dagster.Dockerfile", "frontend.Dockerfile"):
         source = _read(ROOT / "docker" / image_dockerfile)
         assert 'LABEL org.opencontainers.image.revision="$KOR_TRAVEL_MAP_GIT_COMMIT"' in source
@@ -399,10 +380,10 @@ def test_runner_uses_attested_immutable_playwright_executor_and_redacted_evidenc
     assert "version: 1;" in admin_helper
     assert 'state.get("version") != 1' in script
     assert '"$TARGET_STATE_FILE" \\\n  \'{"phase":"orchestrator_pending","version":1}\'' in script
-    assert 'process.env.E2E_C7_TARGET_STATE_FILE' in admin_helper
+    assert "process.env.E2E_C7_TARGET_STATE_FILE" in admin_helper
     assert 'export E2E_C7_TARGET_STATE_FILE="$TARGET_STATE_FILE"' in script
-    assert 'docker create --pull=never' in script
-    assert 'docker start --attach --interactive' in script
+    assert "docker create --pull=never" in script
+    assert "docker start --attach --interactive" in script
     assert "--network bridge --ipc private" in script
     assert "--network host" not in script
     assert "--ipc host" not in script
@@ -413,7 +394,7 @@ def test_runner_uses_attested_immutable_playwright_executor_and_redacted_evidenc
     assert "--security-opt no-new-privileges" in script
     assert "--cap-drop ALL" in script
     assert 'kill -0 "$LOCK_GUARD_PID"' in script
-    assert 'ACTIVE_COMMAND_PID=$!' in script
+    assert "ACTIVE_COMMAND_PID=$!" in script
     _assert_in_order(
         lifecycle,
         'kill -TERM -- "-$pgid"',
@@ -426,10 +407,7 @@ def test_runner_uses_attested_immutable_playwright_executor_and_redacted_evidenc
     assert 'trace: redactedEvidence ? "off"' in config
     assert 'screenshot: redactedEvidence ? "off"' in config
     assert '"./e2e/c7-redacted-reporter.ts"' in config
-    assert (
-        'path.join(\n  "/tmp",\n  `kor-travel-map-c7-test-results-${process.pid}`'
-        in config
-    )
+    assert 'path.join(\n  "/tmp",\n  `kor-travel-map-c7-test-results-${process.pid}`' in config
     assert "outputDir: redactedEvidence" in config
     assert "? c7RawOutputDir" in config
     assert ': path.join(artifactRoot, "test-results")' in config
@@ -455,9 +433,7 @@ def test_runner_preserves_recovery_state_on_failure_and_runs_full_audit() -> Non
     # 거절 분기다.
     assert finish.count("status == 0 && ORCHESTRATOR_VERIFIED == 1") >= 3
     assert finish.count("container_clean == 1 && evidence_preserved == 1") >= 2
-    assert finish.index('rm -f -- "$E2E_STORAGE_STATE"') < finish.index(
-        'rm -rf -- "$RUNTIME_DIR"'
-    )
+    assert finish.index('rm -f -- "$E2E_STORAGE_STATE"') < finish.index('rm -rf -- "$RUNTIME_DIR"')
 
 
 def test_runner_requires_distinct_recreated_target_history() -> None:
@@ -482,10 +458,10 @@ def test_causal_poi_put_response_loss_is_exact_and_fail_closed() -> None:
 
     _assert_in_order(
         recovery,
-        '`${phase}_put_response_lost`',
+        "`${phase}_put_response_lost`",
         "const rediscovered = await fetchTarget(page)",
         "assertExactIntendedTarget(",
-        '`${phase}_put_replay_intent`',
+        "`${phase}_put_replay_intent`",
         "result = await put()",
         "const exactRead = await fetchTarget(page)",
     )
@@ -649,7 +625,7 @@ def test_runner_env_contract_still_rejects_each_kept_identity(name: str) -> None
     [
         # 2026-09-09에 사라진 옛 KMA schedule — 러너가 이것을 다시 받으면 안 된다.
         "feature_weather_kma_short_forecast_hourly_schedule",
-        "feature_place_transport_airports_monthly_schedule_typo",
+        "__no_approved_schedule___typo",
     ],
 )
 def test_runner_env_contract_rejects_a_non_allowlisted_schedule(schedule: str) -> None:
@@ -666,316 +642,6 @@ def test_runner_runs_exactly_the_expected_c7_specs() -> None:
     assert specs == _EXPECTED_C7_SPECS
     for spec in specs:
         assert (ROOT / "packages" / "kor-travel-map-admin" / "frontend" / spec).is_file()
-
-
-def test_safe_schedule_is_one_live_zero_upstream_schedule_everywhere() -> None:
-    """allowlist schedule이 실재하고 꺼져 있지 않으며, 세 사본이 같은 값이다.
-
-    옛 KMA schedule은 2026-09-09에 사라졌는데 러너·spec은 그 이름을 계속 들고 있어서 C7이
-    그날부터 돌 수 없었다. 이름을 소스에서 읽어 정의 쪽(``schedules.py``)과 대조한다.
-    """
-
-    script = _read(RUNNER)
-    spec = _read(LIVE_DIR / "ops-c7-schedule-write.live.spec.ts")
-    schedules = _read(DAGSTER_SRC / "schedules.py")
-    fetchers = _read(DAGSTER_SRC / "provider_fetchers.py")
-
-    runner_value = re.search(r'^readonly SAFE_SCHEDULE="([^"]+)"$', script, re.MULTILINE)
-    remote_value = re.search(r'^const SAFE_SCHEDULE = "([^"]+)";$', script, re.MULTILINE)
-    spec_value = re.search(r'const SAFE_SCHEDULE =\s*"([^"]+)" as const;', spec)
-    assert runner_value is not None
-    assert remote_value is not None
-    assert spec_value is not None
-    values = {runner_value.group(1), remote_value.group(1), spec_value.group(1)}
-    assert values == {_EXPECTED_SAFE_SCHEDULE}
-
-    # 정의가 정확히 하나 있고, 자동 적재를 끈 목록에 없다.
-    assert schedules.count(f'schedule_name="{_EXPECTED_SAFE_SCHEDULE}"') == 1
-    disabled = _section(
-        schedules,
-        "DISABLED_FEATURE_LOAD_SCHEDULES: Final[frozenset[str]] = frozenset(",
-        "\n)\n",
-    )
-    assert _EXPECTED_SAFE_SCHEDULE not in disabled
-    # 그 schedule이 돌리는 job의 fetcher는 upstream 호출이 0이다 — 이름이 아니라
-    # schedule → job → operation 배선을 따라가 fetcher 본문의 효과로 본다.
-    job_name = _schedule_job_name(schedules, _EXPECTED_SAFE_SCHEDULE)
-    fetcher_name = _operation_fetcher_name(
-        _read(DAGSTER_SRC / "feature_update_runner.py"), job_name
-    )
-    assert _zero_upstream_violations(fetchers, fetcher_name) == []
-
-
-# -- 기준 5: exact-scope request → queue sensor → worker run (upstream 0) -----------
-
-
-def _schedule_job_name(schedules_source: str, schedule_name: str) -> str:
-    """``schedules.py``에서 그 schedule이 돌리는 job 이름을 AST로 읽는다."""
-
-    found = []
-    for node in ast.walk(ast.parse(schedules_source)):
-        if not isinstance(node, ast.Call):
-            continue
-        keywords = {item.arg: item.value for item in node.keywords if item.arg}
-        name = keywords.get("schedule_name")
-        job = keywords.get("job_name")
-        if (
-            isinstance(name, ast.Constant)
-            and name.value == schedule_name
-            and isinstance(job, ast.Constant)
-            and isinstance(job.value, str)
-        ):
-            found.append(job.value)
-    assert len(found) == 1, f"schedule→job 배선이 정확히 하나가 아니다: {found}"
-    return found[0]
-
-
-def _operation_resource(runner_source: str, operation_key: str) -> tuple[str, str]:
-    """``feature_update_runner.py``의 operation 배선에서 (resource key, fetcher 이름)을 읽는다.
-
-    ``_operation_specs(<op>, ..., resources=_records("<key>", <fetcher>))`` 꼴만 받는다. 다른
-    resource factory(scope별 분기, budget 등)로 배선되면 fetcher 하나로 효과를 말할 수 없으니
-    실패한다(fail-closed).
-    """
-
-    found: list[tuple[str, str]] = []
-    for node in ast.walk(ast.parse(runner_source)):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "_operation_specs"
-        ):
-            continue
-        keys = [arg.value for arg in node.args if isinstance(arg, ast.Constant)]
-        if operation_key not in keys:
-            continue
-        resources = next(
-            (item.value for item in node.keywords if item.arg == "resources"), None
-        )
-        if not (
-            isinstance(resources, ast.Call)
-            and isinstance(resources.func, ast.Name)
-            and resources.func.id == "_records"
-            and len(resources.args) == 2
-            and isinstance(resources.args[0], ast.Constant)
-            and isinstance(resources.args[0].value, str)
-            and isinstance(resources.args[1], ast.Name)
-        ):
-            raise AssertionError("operation이 단일 `_records(<key>, <fetcher>)`로 배선되지 않았다")
-        found.append((resources.args[0].value, resources.args[1].id))
-    assert len(found) == 1, f"operation 배선이 정확히 하나가 아니다: {found}"
-    return found[0]
-
-
-def _operation_fetcher_name(runner_source: str, operation_key: str) -> str:
-    return _operation_resource(runner_source, operation_key)[1]
-
-
-#: 외부 provider에 닿지 않는 호출만. 여기 없는 호출은 위반이다(헬퍼를 거친 우회도 막는다).
-#: transport 헬퍼는 같은 플랫폼 내부 서비스로 가는 경로다 — 그중 요청을 보내는
-#: ``_transport_get``은 아래에서 **공항 export 경로로만** 허용한다(ADR-106).
-#: ``_transport_run_budget``은 run 공유 재시도 장부를 꺼낼 뿐이고, ``_transport_json``은 이미 받은
-#: 응답 본문을 JSON으로 읽을 뿐이다 — 둘 다 요청을 보내지 않는다(2026-10-04).
-_ZERO_UPSTREAM_NAME_CALLS = frozenset(
-    {
-        "cast",
-        "dict",
-        "_transport_connection",
-        "_transport_get",
-        "_transport_json",
-        "_transport_run_budget",
-        "parse_airports",
-        # timeout 값을 만들 뿐 요청을 보내지 않는다(ADR-110 결정 3, T-MAP-02).
-        "transport_http_timeout",
-        # transport client 생성(호출 로그 단일 생성 지점, 공용 운영 콘솔 PR3) — 요청은
-        # ``_transport_get``만 보낸다.
-        "outbound_async_client",
-    }
-)
-#: ``RetryBudget``은 재시도 횟수 장부를 만들 뿐 요청을 보내지 않는다(요청은 ``_transport_get``).
-_ZERO_UPSTREAM_ATTRIBUTE_CALLS = frozenset({"AsyncClient", "json", "aclose", "RetryBudget"})
-#: ``_transport_get``이 부를 수 있는 유일한 경로 상수.
-_ZERO_UPSTREAM_TRANSPORT_PATH = "EXPORT_PATH_AIRPORTS"
-
-
-def _is_transport_get(call: ast.AST) -> bool:
-    return (
-        isinstance(call, ast.Call)
-        and isinstance(call.func, ast.Name)
-        and call.func.id == "_transport_get"
-    )
-
-
-def _is_transport_client(context: ast.withitem) -> bool:
-    """transport용 client 생성 — ``httpx.AsyncClient(...)`` 또는 호출 로그 단일 생성 지점
-    ``outbound_async_client(target=TRANSPORT_CALL_TARGET, ...)``(공용 운영 콘솔 PR3)."""
-    expr = context.context_expr
-    if not isinstance(expr, ast.Call):
-        return False
-    if (
-        isinstance(expr.func, ast.Attribute)
-        and expr.func.attr == "AsyncClient"
-        and isinstance(expr.func.value, ast.Name)
-        and expr.func.value.id == "httpx"
-    ):
-        return True
-    return (
-        isinstance(expr.func, ast.Name)
-        and expr.func.id == "outbound_async_client"
-        and any(
-            keyword.arg == "target"
-            and isinstance(keyword.value, ast.Name)
-            and keyword.value.id == "TRANSPORT_CALL_TARGET"
-            for keyword in expr.keywords
-        )
-    )
-
-
-def _zero_upstream_violations(fetchers_source: str, fetcher_name: str) -> list[str]:
-    """fetcher 본문에서 upstream에 닿을 수 있는 자리를 모은다(빈 목록 = upstream 0).
-
-    이름이 아니라 효과에 건다.
-
-    - 요청을 세는 자리(``note_upstream_request``)를 직접 부르면 다른 요청이 있다는 뜻이다.
-    - ``await``는 세션 정리(``aclose``)와 공항 export로 가는 ``_transport_get``만 허용한다.
-      ``_transport_get``의 경로 인자가 공항 export 상수가 아니면 위반이다.
-    - ``async with``는 transport용 ``httpx.AsyncClient`` 하나만, ``async for``는 없어야 한다.
-    - 호출은 위 허용 목록만 — 새 헬퍼를 거쳐 우회하면 여기서 빨개진다.
-    """
-
-    functions = [
-        node
-        for node in ast.walk(ast.parse(fetchers_source))
-        if isinstance(node, ast.AsyncFunctionDef) and node.name == fetcher_name
-    ]
-    assert len(functions) == 1, f"fetcher 정의가 정확히 하나가 아니다: {fetcher_name}"
-    violations: list[str] = []
-    for node in ast.walk(functions[0]):
-        if isinstance(node, ast.AsyncFor):
-            violations.append(f"async iteration at line {node.lineno}")
-        elif isinstance(node, ast.AsyncWith):
-            if not all(_is_transport_client(item) for item in node.items):
-                violations.append(
-                    f"async context other than the transport client at line {node.lineno}"
-                )
-        elif isinstance(node, ast.Await):
-            awaited = node.value
-            if _is_transport_get(awaited):
-                assert isinstance(awaited, ast.Call)
-                path = awaited.args[1] if len(awaited.args) > 1 else None
-                if not (isinstance(path, ast.Name) and path.id == _ZERO_UPSTREAM_TRANSPORT_PATH):
-                    violations.append(
-                        f"transport request off the airport export at line {node.lineno}"
-                    )
-            elif not (
-                isinstance(awaited, ast.Call)
-                and isinstance(awaited.func, ast.Attribute)
-                and awaited.func.attr == "aclose"
-            ):
-                violations.append(f"await other than aclose/airport export at line {node.lineno}")
-        if isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Name):
-                if func.id not in _ZERO_UPSTREAM_NAME_CALLS:
-                    violations.append(f"call {func.id} at line {node.lineno}")
-            elif isinstance(func, ast.Attribute):
-                if func.attr not in _ZERO_UPSTREAM_ATTRIBUTE_CALLS:
-                    violations.append(f"call .{func.attr} at line {node.lineno}")
-            else:
-                violations.append(f"dynamic call at line {node.lineno}")
-    return violations
-
-
-def _with_statement_appended(fetchers_source: str, fetcher_name: str, statement: str) -> str:
-    """실제 fetcher 본문 끝에 문장 하나를 덧붙인 소스(검사기를 빨갛게 만들어 보는 용도)."""
-
-    tree = ast.parse(fetchers_source)
-    function = next(
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.AsyncFunctionDef) and node.name == fetcher_name
-    )
-    injected = ast.parse(f"async def _probe():\n    {statement}\n").body[0]
-    assert isinstance(injected, ast.AsyncFunctionDef)
-    function.body.extend(injected.body)
-    return ast.unparse(ast.fix_missing_locations(tree))
-
-
-def test_update_request_operation_is_one_zero_upstream_operation_everywhere() -> None:
-    """request를 만드는 operation이 러너·spec에서 같고, 그 fetcher는 upstream 호출이 0이다."""
-
-    script = _read(RUNNER)
-    spec = _read(LIVE_DIR / _UPDATE_REQUEST_SPEC)
-    runner_value = re.search(
-        r'^readonly SAFE_UPDATE_OPERATION="([^"]+)"$', script, re.MULTILINE
-    )
-    spec_value = re.search(r'const SAFE_UPDATE_OPERATION = "([^"]+)" as const;', spec)
-    assert runner_value is not None
-    assert spec_value is not None
-    assert {runner_value.group(1), spec_value.group(1)} == {
-        _EXPECTED_SAFE_UPDATE_OPERATION
-    }
-
-    resource_key, fetcher_name = _operation_resource(
-        _read(DAGSTER_SRC / "feature_update_runner.py"),
-        _EXPECTED_SAFE_UPDATE_OPERATION,
-    )
-    assert _zero_upstream_violations(
-        _read(DAGSTER_SRC / "provider_fetchers.py"), fetcher_name
-    ) == []
-
-    # spec이 grid에서 고르는 provider·dataset이 그 resource의 provider·dataset과 같다.
-    declared = []
-    for node in ast.walk(ast.parse(_read(DAGSTER_SRC / "resources.py"))):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "ProviderRecordResourceSpec"
-        ):
-            continue
-        keywords = {
-            item.arg: item.value.value
-            for item in node.keywords
-            if item.arg and isinstance(item.value, ast.Constant)
-        }
-        if keywords.get("resource_key") == resource_key:
-            declared.append((keywords.get("provider_package"), keywords.get("dataset_key")))
-    assert len(declared) == 1
-    provider, dataset_key = declared[0]
-    assert f'const SAFE_PROVIDER = "{provider}" as const;' in spec
-    assert f'const SAFE_DATASET_KEY = "{dataset_key}" as const;' in spec
-
-
-@pytest.mark.parametrize(
-    "statement",
-    [
-        "await client.departures()",
-        "note_upstream_request()",
-        "async for page in client.iter_pages(client.departures):\n        pass",
-        "_fetch_more(client)",
-        "await _transport_get(client, EXPORT_PATH_FUEL_STATIONS, {}, budget=budget)",
-        "async with httpx_mock.AsyncClient() as other:\n        pass",
-    ],
-)
-def test_zero_upstream_check_turns_red_on_an_upstream_call(statement: str) -> None:
-    """검사기가 항진명제가 아님을 실제 fetcher에 upstream 호출을 하나 심어 보인다."""
-
-    _, fetcher_name = _operation_resource(
-        _read(DAGSTER_SRC / "feature_update_runner.py"),
-        _EXPECTED_SAFE_UPDATE_OPERATION,
-    )
-    mutated = _with_statement_appended(
-        _read(DAGSTER_SRC / "provider_fetchers.py"), fetcher_name, statement
-    )
-    assert _zero_upstream_violations(mutated, fetcher_name) != []
-
-
-def test_operation_resolution_rejects_an_unwired_operation() -> None:
-    with pytest.raises(AssertionError):
-        _operation_resource(
-            _read(DAGSTER_SRC / "feature_update_runner.py"),
-            _EXPECTED_SAFE_UPDATE_OPERATION + "_typo",
-        )
 
 
 @pytest.mark.parametrize(
@@ -1011,17 +677,11 @@ def test_update_request_journal_is_shared_between_runner_and_spec() -> None:
     spec = _read(LIVE_DIR / _UPDATE_REQUEST_SPEC)
 
     assert 'REQUEST_STATE_FILE="$RUNTIME_DIR/journals/requests.json"' in script
-    assert (
-        '"$REQUEST_STATE_FILE" \\\n  \'{"phase":"orchestrator_pending","version":1}\''
-        in script
-    )
+    assert '"$REQUEST_STATE_FILE" \\\n  \'{"phase":"orchestrator_pending","version":1}\'' in script
     assert 'export E2E_C7_REQUEST_STATE_FILE="$REQUEST_STATE_FILE"' in script
     assert 'state_is_exact_restored requests "$REQUEST_STATE_FILE"' in script
     assert "process.env.E2E_C7_REQUEST_STATE_FILE" in spec
-    assert (
-        'const ORCHESTRATOR_PLACEHOLDER = { phase: "orchestrator_pending", version: 1 };'
-        in spec
-    )
+    assert 'const ORCHESTRATOR_PLACEHOLDER = { phase: "orchestrator_pending", version: 1 };' in spec
     # 키 집합: spec의 TS type과 러너의 exact_dict가 같아야 한다(한쪽만 바뀌면 빨갛다).
     type_block = _section(spec, "type RequestJournal = {", "\n};")
     spec_keys = set(re.findall(r"^  ([a-z_]+): ", type_block, re.MULTILINE))
@@ -1037,9 +697,7 @@ def test_update_request_journal_is_shared_between_runner_and_spec() -> None:
     assert len(spec_keys) == 14
     assert 'state.get("terminal_status") == "done"' in requests_branch
     assert 'state.get("dagster_run_status") == "SUCCESS"' in requests_branch
-    assert 'state.get("sensor_name") == "feature_update_request_queue_sensor"' in (
-        requests_branch
-    )
+    assert 'state.get("sensor_name") == "feature_update_request_queue_sensor"' in (requests_branch)
     # journal은 다른 C7 journal과 같은 fsync·atomic rename 순서로 쓴다.
     _assert_in_order(
         _section(spec, "async function writeRequestJournal(", "\n}\n"),
@@ -1145,9 +803,7 @@ def _credential_file(tmp_path: Path, content: bytes, mode: int = 0o600) -> Path:
 
 def test_runner_env_contract_accepts_a_private_basic_auth_file(tmp_path: Path) -> None:
     path = _credential_file(tmp_path, b"c7-runner:s3cr3t:with-colon\n")
-    accepted = _run_c7_environment_validation(
-        {**_C7_ENV, "E2E_DAGSTER_BASIC_AUTH_FILE": str(path)}
-    )
+    accepted = _run_c7_environment_validation({**_C7_ENV, "E2E_DAGSTER_BASIC_AUTH_FILE": str(path)})
     assert accepted.returncode == 0, accepted.stderr
     assert "s3cr3t" not in accepted.stdout + accepted.stderr
 
@@ -1171,9 +827,7 @@ def test_runner_env_contract_rejects_an_unsafe_basic_auth_file(
         alias = tmp_path / "alias"
         alias.symlink_to(path)
         path = alias
-    rejected = _run_c7_environment_validation(
-        {**_C7_ENV, "E2E_DAGSTER_BASIC_AUTH_FILE": str(path)}
-    )
+    rejected = _run_c7_environment_validation({**_C7_ENV, "E2E_DAGSTER_BASIC_AUTH_FILE": str(path)})
     assert rejected.returncode == 1
     assert "Dagster Basic Auth file is unsafe" in rejected.stderr
     assert "s3cr3t" not in rejected.stdout + rejected.stderr
@@ -1214,3 +868,44 @@ def test_basic_auth_reaches_the_dagster_post_only_by_read_only_mount() -> None:
     assert re.search(r"\bE2E_DAGSTER_BASIC_AUTH_FILE E2E", script) is None
 
 
+def test_no_approved_c7_writes_even_with_explicit_opt_in() -> None:
+    runner = _read(RUNNER)
+    message = "C7 writes blocked: no approved zero-upstream target"
+    before_tools = runner.split("require_command python3", 1)[0]
+    guard = before_tools[before_tools.index('[[ "$SAFE_SCHEDULE" !=') :]
+    assert message in guard
+    for name, value, spec, gate in (
+        (
+            "SAFE_SCHEDULE",
+            "__no_approved_schedule__",
+            "ops-c7-schedule-write.live.spec.ts",
+            "requireScheduleGates",
+        ),
+        (
+            "SAFE_UPDATE_OPERATION",
+            "__no_approved_operation__",
+            _UPDATE_REQUEST_SPEC,
+            "requireUpdateRequestGates",
+        ),
+    ):
+        assert f'readonly {name}="{value}"' in before_tools
+        source = _read(LIVE_DIR / spec)
+        assert re.search(rf'const {name} =\s*"{value}"', source)
+        _assert_in_order(
+            source,
+            f"function {gate}",
+            f'String({name}) === "{value}"',
+            f'throw new Error("{message}")',
+            f"{gate}(testInfo);",
+        )
+        # 다른 하나를 바꿔도 승인 전이면 docker 검사 이전 거부한다.
+        cmd = _bash_function(runner, "die") + guard
+        result = subprocess.run(
+            ["bash", "-c", cmd],
+            env={"SAFE_SCHEDULE": "other", "SAFE_UPDATE_OPERATION": "other", name: value},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 1
+        assert message in result.stderr

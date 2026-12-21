@@ -5,8 +5,7 @@ location 전체를 다시 import한다. ``multiprocess_executor``는 여기에 s
 띄워 같은 import를 반복한다. 그래서:
 
 - 재시도 대기(``RetryPolicy(delay=...)``)가 없는 job은 ``SINGLE_PROCESS_EXECUTOR``(in-process — run
-  하나 = 프로세스 하나)다. 상태 job은 Valkey 재시도를 op 안에서 기다린다
-  (``upstream_signal.retry_state_store_outage``).
+  하나 = 프로세스 하나)다.
 - 재시도 대기가 있는 job(적재 asset·maintenance·MOIS·파일 스캔)은 ``RETRY_WAIT_EXECUTOR``다 —
   in-process executor는 그 대기 동안 종료 요청을 보지 않는다.
 

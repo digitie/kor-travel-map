@@ -32,7 +32,8 @@ Docker 이미지는 `docker/dagster.yaml`을 `DAGSTER_HOME`에 포함한다. 이
 PostgreSQL-backed instance config를 쓴다.
 
 
-> **2026-10-24 ADR-114 결정 7(1단계, migration `419_retire_pg_transport_values`)** — 유가(주유소·휴게소)·고속도로 돌발의 PG 적재(asset·job·schedule·resource·preview)는 퇴역했고 그 Feature는 `retired`·`suppressed`다. 현재 값은 Valkey `transport_state_*`와 `/v1/service/transport/*`가 준다. 아래 유가·돌발 서술은 이력이다. 장소(주유소·휴게소·공항 place) 적재는 그대로다.
+> ADR-138 이후 Map은 교통 작업을 등록하지 않는다. 장소 이력은 남는다.
+
 ## 패키지 설치 기준
 
 `kor-travel-map-dagster`는 독립 code location으로 clean install될 수 있어야 한다.
@@ -70,9 +71,6 @@ PostgreSQL-backed instance config를 쓴다.
 
 provider record resource:
 
-- `transport_fuel_stations`
-- `transport_rest_areas`
-- `transport_airports`
 - `krheritage_items`
 - `krheritage_events`
 - `mois_license_records`
@@ -106,9 +104,6 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 
 | resource | provider package | kor-travel-map env | source env |
 |----------|------------------|----------------|------------|
-| `transport_fuel_stations` | `kor-travel-transport` | `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_BASE_URL`, `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_SERVICE_TOKEN` | transport `TRANSPORT_SERVICE_EXPORT_TOKEN`(같은 값) |
-| `transport_rest_areas` | `kor-travel-transport` | 위와 같음 | 위와 같음 |
-| `transport_airports` | `kor-travel-transport` | 위와 같음 | 위와 같음 |
 | `krheritage_items` | `python-krheritage-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `krheritage_events` | `python-krheritage-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `mois_license_records` | `python-mois-api` | `KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH` | 없음 |
@@ -131,75 +126,6 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | `visitkorea_tourist_attractions` | `python-visitkorea-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `kor_travel_concierge_youtube_features` | `kor-travel-concierge` | `KOR_TRAVEL_MAP_KOR_TRAVEL_CONCIERGE_BASE_URL`, `KOR_TRAVEL_MAP_KOR_TRAVEL_CONCIERGE_API_KEY` | 없음(DB `read` 키 발급) |
 
-### kor-travel-transport export (ADR-106)
-
-`transport_*` resource는 provider 라이브러리가 아니라 같은 호스트의 kor-travel-transport
-`GET /v1/service/exports/{fuel-stations,rest-areas,rest-area-fuel-prices,highway-incidents/active,airports}`를
-읽는다. 설정의 정본은 `kortravelmap.settings.KorTravelMapSettings`다.
-
-| env | 기본값 | 뜻 |
-|-----|--------|----|
-| `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_BASE_URL` | 없음(필수) | scheme+host[:port]만. 운영(host network)은 `http://127.0.0.1:14001`, repo compose는 `http://host.docker.internal:14001` |
-| `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_SERVICE_TOKEN` | 없음(필수) | header `X-Kor-Travel-Transport-Service-Token`. transport `TRANSPORT_SERVICE_EXPORT_TOKEN`과 같은 값(32자 이상) |
-| `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_PAGE_SIZE` | `500` | 현재 집합 export(주유소·휴게소·휴게소 유가) cursor 페이지 크기(1~1000, transport `MAX_PAGE_SIZE`) |
-| `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_REFERENCE_PAGE_SIZE` | `2000` | 기준정보 snapshot export(철도역·항구) 페이지 크기(1~5000, transport 상한) |
-| `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_TIMEOUT_SECONDS` | `30.0` | 요청 하나의 httpx timeout(0.2~120) |
-
-빈 문자열은 미설정과 같다(compose `${X:-}`) — 요청 전에 `ProviderCredentialMissing`으로 실패한다.
-transport는 token **그리고 접속 peer 주소**(`SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`, 기본 loopback)가 맞아야
-응답하고 아니면 404로 경로를 숨긴다(`Host` header는 보지 않는다). 실패는 `failure_kind`로 가른다:
-
-| failure_kind | 원인 | step 재시도 |
-|--------------|------|-------------|
-| `transport_hidden` | 404 — token·peer 주소·export 없는 버전 | **끈다**(`retryable=False` → `Failure(allow_retries=False)`) |
-| `transport_not_current` | code가 없거나 모르는 code의 503, 200 본문 `collection`이 이력 없음·실패·stale, 돌발 `collected_at` 30분 초과 | **재시도 대상**(`retryable=True`, HTTP 층에서는 바로 다시 부르지 않는다) |
-| `transport_source_not_current`·`transport_no_history`·`transport_incidents_not_current`·`transport_empty_set` | 503 `code`가 `EXPORT_SOURCE_NOT_CURRENT`·`EXPORT_NO_HISTORY`·`EXPORT_INCIDENTS_NOT_CURRENT`·`EXPORT_EMPTY_SET` | HTTP 층은 다시 부르지 않는다. feature 적재: **재시도 대상**(60·180·420초). Valkey 상태 job: 나이 기준 혼합 — 서비스 세대 원천 나이가 경고 기준 안이면 초록 건너뜀, 넘으면 재시도 없는 실패(ADR-106 2026-11-24 개정). `Retry-After`는 힌트라 대기에 쓰지 않는다 |
-| `transport_busy`·`transport_prepare_timeout`·`transport_transient_db` | 503 `code`가 `EXPORT_BUSY`·`EXPORT_PREPARE_TIMEOUT`·`TRANSIENT_DB` | HTTP 층에서 첫 요청 포함 4번(다시 묻기 3번, 대기 `max(5·10·20초 ±20%, Retry-After)`) 묻고, 다 쓰면 feature 적재는 **재시도 대상**, 상태 job은 나이 기준 혼합. `Retry-After`가 한 번 대기 상한 60초를 **넘으면** 기다리지 않는다(`retry_after_exceeds_cap`, 상태 job `outcome=upstream_busy_over_cap`) — transport `EXPORT_PREPARE_TIMEOUT` 기본값이 지금 60초라 그 값이 오르면 준비 시간 초과는 이 경로로 간다 |
-| `transport_export_disabled`·`transport_export_too_large` | 503 `code`가 `EXPORT_DISABLED`(transport 설정으로 꺼짐)·`EXPORT_TOO_LARGE`(export 상한 초과) | **끈다** — 설정·데이터가 바뀌기 전에는 같다 |
-| `transport_source_inconsistent` | 503 `code`가 `EXPORT_SOURCE_INCONSISTENT`(transport 근거끼리 불일치) | HTTP 층에서는 다시 묻지 않는다. Valkey 상태 job은 **다음 tick**(producer 권장 — 나이 기준 혼합), feature 적재는 **재시도 대상**(60·180·420초 — producer는 같은 run 안의 재시도로는 대개 풀리지 않는다고 보지만, 주·월 job에게 "다음 tick"은 한 주라 마지막 시도가 `Retry-After` 300초 뒤에 오는 run 안 기회를 의도적으로 둔다) |
-| `transport_request_rejected` | 400·422 — Map 질의(`limit`·`cursor`)를 transport가 거절 | 끈다 |
-| `transport_empty` | 완전 snapshot export(주유소·휴게소·휴게소 유가·공항)가 0건 | 끈다 |
-| `transport_contract` | 필수 필드·타입·페이지·cursor 계약 위반 | 끈다 |
-| `transport_malformed_upstream` | 본문이 JSON이 아니다 | 끈다 |
-
-#### transport 상태 job metadata 키
-
-| key | 뜻 | 모를 때 |
-|-----|----|---------|
-| `upstream_state` | `ok`·`stale`·`not_ready`·`refused` | — |
-| `upstream_reason`·`failure_kind` | 미준비·거부의 분류(`transport_source_not_current`·`upstream_unreachable:ReadTimeout` 등). `failure_kind`는 건너뜀·거부 결과에만 | `upstream_reason`은 `""` |
-| `outcome` | (`skipped=upstream_not_ready`에만) 미준비 세부: `upstream_source_not_current`·`upstream_busy_exhausted`·`upstream_busy_over_cap`·`upstream_not_ready` | — |
-| `skipped` | `upstream_not_ready`·`refused`·`unchanged`·`locked` | key 없음(교체한 run) |
-| `transport_problem_code`·`transport_retry_after_seconds`·`transport_retry_after_cap_seconds` | (`skipped=upstream_not_ready`에만) 503 problem `code`·`Retry-After`(힌트)·HTTP 층 한 번 대기 상한 | `""`·`-1` |
-| `served_generation`·`served_source_collected_at`·`served_age_seconds`·`served_age_basis` | 서비스 세대·원천 수집 시각·판정 나이(초)·나이 기준(`source`·`loaded`) | `""`·`-1` |
-| `stale_alert_after_seconds`·`stale_alert` | 경고 임계(초)·넘었는가(넘으면 run 실패) | — |
-| `checked` | `skipped=unchanged`에서 확인 시각(`checked_at`)을 세대 meta에 적었는가 | — |
-| `transport_http_requests`·`transport_http_ms_total`·`transport_http_ms_max`·`transport_http_first_ms` | 이 run이 transport에 보낸 요청 수·걸린 시간 합·최대·첫 요청(ms) | key 없음 |
-| `transport_http_statuses`·`transport_http_retries`·`transport_http_retry_sleep_seconds` | 상태별 응답 수(`200=3,503=1`)·HTTP 층 재시도 수·대기 합(초) | key 없음 |
-| `transport_server_timed`·`transport_server_app_ms_total`·`transport_server_app_ms_max`·`transport_server_sql_ms_total` | transport `Server-Timing`(app·sql)을 실은 응답 수와 그 합·최대(ms) | key 없음 |
-| `upstream_requests_min` | 요청 수의 하한 | key 없음 |
-
-**모르는 값 규칙**: 서비스 세대·나이 key(`served_*`·`stale_alert*`·`upstream_state`)는 상류를 본 모든 결과에 싣는다.
-transport 503 key(`transport_problem_code`·`transport_retry_after_seconds`·`transport_retry_after_cap_seconds`)와 `outcome`은
-`skipped=upstream_not_ready` 결과에만 싣고 거기서는 언제나 싣는다(모르면 문자열 `""`·수 `-1`). `failure_kind`는 건너뜀·거부
-결과에만 있다. 재지 않은 계측(`transport_http_*`·`transport_server_*`·`upstream_requests_min`)은 key를 싣지 않는다 — "세지
-않았다"를 0으로 읽지 않게(`upstream_requests` 모듈 docstring). run tag `kor_travel_map.upstream_state`·
-`kor_travel_map.upstream_stale_alert`는 결과 metadata가 나온 run(교체·건너뜀·거부, `skipped=unchanged` 포함)에 쓴다 —
-`locked`와, 그 전에 실패로 끝난 run(404·계약 위반·`EXPORT_DISABLED`·`EXPORT_TOO_LARGE`·JSON 아님)에는 없다.
-
-step 재시도를 끄는 자리는 asset 경계 `run_tracked_feature_asset`의
-`quota_exhaustion.raise_terminal_if_transport_unrecoverable`이다(쿼터 소진과 같은 방식). **큐 경로
-(`feature_update_request_worker`)는 다르다** — 실패한 update request는 어떤 원인이든(503 포함) 그 request로
-끝나고 다시 큐에 넣지 않는다. 다음 schedule이나 새 request가 다시 돈다(2026-10-04 결정: 503 재큐잉은 하지
-않는다).
-
-전송 오류와 408·429·500·502·504는 HTTP 층에서 같은 요청으로 다시 부른다(경계당 2회, 429는 `Retry-After`를
-따르고 60초를 넘으면 다시 부르지 않는다). 다시 보내는 것은 언제나 **같은 요청(같은 cursor)**이다 — step
-재시도는 첫 페이지부터다(transport ADR-013 결정 3, ADR-106 2026-11-24 개정). 그 재시도는 **run 하나에 예산
-하나**다 —
-asset step과 큐 run(`execute_feature_update_request`, scope 여러 개)이 `upstream_retry.sharing_run_retry_budget`을
-열고 그 안의 transport fetcher가 모두 나눠 쓴다.
-
 ## Feature load schedules
 
 모든 schedule은 `execution_timezone="Asia/Seoul"`이며, 같은 시각에 외부 API 호출이
@@ -208,9 +134,6 @@ asset step과 큐 run(`execute_feature_update_request`, scope 여러 개)이 `up
 | schedule | job | cron |
 |----------|-----|------|
 | `feature_event_visitkorea_festivals_daily_schedule` | `feature_event_visitkorea_festivals_job` | `35 4 * * *` |
-| `feature_place_transport_fuel_stations_weekly_schedule` | `feature_place_transport_fuel_stations_job` | `35 0 * * *` |
-| `feature_place_transport_rest_areas_weekly_schedule` | `feature_place_transport_rest_areas_job` | `20 4 * * 1` |
-| `feature_place_transport_airports_monthly_schedule` | `feature_place_transport_airports_job` | `5 5 4 * *` |
 | `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `15 2 2 * *` |
 | `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `25 3 2 * *` |
 | `feature_place_mois_licenses_monthly_schedule` | `feature_place_mois_licenses_job` | `35 4 2 * *` |
@@ -231,9 +154,8 @@ n150 공용 Dagster instance(Map·PinVi·concierge)의 run 큐는 instance 전�
 
 | 값 | 뜻 | Map job |
 |---|---|---|
-| 10 | 현황(관측·상태)을 1시간 미만 주기로 갱신하는 정기 수집·상태 적재 | `transport_state_highway_incidents`(10분) |
-| 5 | 시간 단위로 바뀌는 값(가격·예보 등)을 하루 미만 주기로 갱신하는 정기 수집(1시간 미만이어도 현황이 아니면 5) | `transport_state_fuel_stations`·`transport_state_rest_area_fuel_prices`(매시), `feature_notice_krforest_landslide_forecast_issues_job`(하루 6회) |
-| 0 | 하루 이상 주기·backfill·전체 재적재·정리·유지보수·검증·큐·수동 | 나머지 전부(매일·매주·매월 feature 적재, 매일 상태 적재, 매시 GC·6시간 file scan 같은 정리, 큐 worker, offline upload, 탐침) |
+| 5 | 하루 미만 주기의 정기 수집 | `feature_notice_krforest_landslide_forecast_issues_job`(하루 6회) |
+| 0 | 하루 이상 주기·backfill·전체 재적재·정리·유지보수·검증·큐·수동 | 나머지 전부(매일·매주·매월 feature 적재, 매시 GC·6시간 file scan 같은 정리, 큐 worker, offline upload, 탐침) |
 
 - 표는 `kortravelmap.dagster.run_priority.JOB_RUN_PRIORITIES` 하나다. 값은 **job 정의 tag에만** 달려
   schedule·sensor·launchpad·관리자 "지금 실행"(GraphQL `launchRun`)·재실행 run에 모두 실린다.

@@ -1,5 +1,7 @@
 # 휴게소 ↔ 휴게소 유가 연결과 휴게소 정체 (ADR-136)
 
+> [ADR-138](../adr/138-map-retires-transport.md) 이후 교통 연동·적재는 과거 기록이다. 일반 장소 및 참조 ID는 유지한다.
+
 상태: 정체 축 accepted(2026-12-02 소유자 결정), 연결·관측 설계 proposed(Claude). 결정의 축은 [ADR-136](../adr/136-rest-area-identity-and-fuel-link.md)이고 이 문서는
 규칙·실측·배포·되돌리기·관측의 세부다. 관련: [rest-area-food-etl.md](rest-area-food-etl.md)(ADR-127, 0615 연결),
 [weather-transport-valkey-state.md](../architecture/weather-transport-valkey-state.md)(ADR-114, Valkey 상태).

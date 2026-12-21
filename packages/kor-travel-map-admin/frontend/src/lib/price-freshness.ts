@@ -1,8 +1,7 @@
 const KST_TIME_ZONE = "Asia/Seoul";
 /**
- * OpiNet 주유소 가격 도메인. provider로 고르면 안 된다 — 2026-10-02(ADR-106)부터 OpiNet 주유소와
- * 휴게소 유가가 같은 provider(`kor-travel-transport`)에서 오므로 휴게소 유가에도 OpiNet
- * "과거 날짜" 표식이 붙는다. 도메인은 원천의 의미라서 provider가 바뀌어도 그대로다.
+ * 저장된 주유소와 휴게소 유가는 제공자가 같아 가격 도메인으로 구별한다.
+ * OpiNet 주유소에만 과거 날짜 표식을 붙인다.
  */
 const OPINET_PRICE_DOMAIN = "opinet_gas_station";
 const KST_UTC_OFFSET_MS = 9 * 60 * 60 * 1_000;

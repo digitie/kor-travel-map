@@ -1,5 +1,7 @@
 # 교통 조회를 Transport로 옮기는 순서
 
+> [ADR-138](../adr/138-map-retires-transport.md) 이후 교통 연동·적재는 과거 기록이다. 일반 장소 및 참조 ID는 유지한다.
+
 2026-12-21 기준. Weather 전환과 별개로 진행한다. Transport 전용 Valkey와 Fuel·EV 조회 구현은 [Transport PR 453](https://github.com/digitie/kor-travel-transport/pull/453)에서 시작한다. 이 문서는 Map의 교통 기능을 끄는 명령이나 완료 기록이 아니다.
 
 ## 서비스 경계

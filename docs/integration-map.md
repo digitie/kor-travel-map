@@ -27,7 +27,7 @@
 | **PinVi** | 사용자 여행 계획/협업/공유 서비스 — feature **consumer** | n150: postgres 공용 **11000**(DB `pinvi`) · api **12801** · dagster 12802 · web 12805 (PinVi 저장소 자체 기본값은 api 9021 · web 9022) | PinVi README, ADR-047 |
 | **kor-travel-concierge** | YouTube 콘텐츠 → 장소 후보 추출/검수 — feature 후보 **provider**. 현 코드/provider 이름은 `kor-travel-concierge` 계열 | API **12601** · MCP 12602 · web 12605 | kor-travel-concierge `.env.example` / `docs/feature-export-api.md` |
 | **kor-travel-docker-manager** | 공용 인프라 일괄 관리(docker-compose+Web UI) — **공용 PostGIS**(map 포함, ADR-103)·RustFS·관측 스택 소유 | PostGIS 공용 **11000**(map 전용 12700은 이전 창에서 퇴역, 아래 ⚠️) · RustFS S3 **12101**/console 12105 · Prometheus 12102 · cAdvisor 12103 · Grafana 12104(ADR-48 대역 예외 — Manager `docs/ports.md`; 옛 표기 12401/12301/12205는 낡은 값이었고 `12301`은 이제 transport gateway다) | kor-travel-docker-manager README, ADR-052 amendment, docker-manager ADR-35·ADR-53 |
-| **kor-travel-transport** | 교통 데이터 수집·저장(오피넷 주유소·유가, 고속도로 돌발·휴게소·휴게소 유가, 공항 주차·메타데이터) — Map 주유소·휴게소·돌발·공항 feature의 **provider**(ADR-106) | **2026-10-14부터 호스트 odroid**(ADR-110 사실 갱신 절): 소비자는 **API gateway `12301`**을 부른다(odroid backend `12302`·frontend `12303`; 옛 n150 backend `14001`은 n150에 없다) · 공개 `pr-api` 경유 export 불가. 운영 origin 정본은 Manager compose 기본값(`KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_BASE_URL`, Manager #476) + root `.env`; Manager ADR-58 R2(proposed) 뒤에는 registry `hosts:` 파생 기본값뿐이고 root `.env`의 URL 재정의는 `targets validate`가 거부한다(키·토큰만 `.env`). Map 저장소에는 주소를 적지 않는다 | kor-travel-transport ADR-013·ADR-014(proposed), Manager ADR-58 "잠정 시행", `docs/openapi.json` |
+| **kor-travel-transport** | 소비자가 직접 조회한다. Map은 기존 장소와 참조 ID만 보존한다(ADR-138). | Map에서 연결하지 않음 |
 | (보조) kor-travel-geo | geocoding REST v2 정본. 현 API/env 표기는 kor-travel-geo 계열. **ADR-109(accepted, 2026-10-16 구현)**: Map은 `POST /v2/dataset/version`의 데이터 토큰 `data_token`(`dd1-`, geo ADR-069 — 그 저장소에서 accepted) **동등성** 소비자 — 다르면 릴리스 센서(기본 STOPPED)/`/detect`가 재지오코딩 계획을 만들고, 없으면 계획 없이 Skip, 첫 토큰은 기준선. 운영은 [`runbooks/geo-release-regeocode.md`](runbooks/geo-release-regeocode.md). **2026-10-14~15부터 호스트 odroid**(ADR-110 사실 갱신 절; API 12501·UI 12505, geo Dagster는 odroid 자체 plane), 포트 불변 — 운영 origin 정본은 Manager compose 기본값 `KOR_TRAVEL_MAP_DOCKER_GEO_BASE_URL`(Map 서비스 4곳, Manager #476/#479) + root `.env`; Manager ADR-58 R2(proposed) 뒤에는 registry `hosts:` 파생 기본값뿐이고 `.env` URL 재정의는 validate가 거부. n150 geo 컨테이너는 단계 11 전까지 남아 있으나 Map은 부르지 않는다 | **12501** | ADR-046/047, ADR-109, ADR-110·geo ADR-070(proposed) |
 
 > ⚠️ **n150 prod의 PostgreSQL은 공용 instance 하나다 (ADR-103, Manager ADR-53).**
@@ -74,10 +74,6 @@
 ```
 [공공 API provider 라이브러리들]──────────────┐
                                               ▼ (krtour Dagster live fetch)
-[kor-travel-transport :12301] ──(service export pull, ADR-106)──┐
-   GET /v1/service/exports/{fuel-stations,rest-areas,          │
-       rest-area-fuel-prices,rest-area-food,                   │
-       highway-incidents/active,airports}                      ▼
 [kor-travel-concierge :12601] ──(REST export pull)──▶ [kor-travel-map :12701]
    GET /api/v1/features/{snapshot|changes}        feature_id 생성·dedup·정합성
    (krtour Dagster가 주기 pull, ADR-053)                │
@@ -182,11 +178,8 @@
   바뀌면 in-process로 계획을 만들고 전용 feature load job을 RunRequest로 띄운다(큐 `feature_update_requests` 아님).
   재빌드(토큰 동일)는 0건, `data_token` 없음은 Skip, 첫 토큰은 기준선. MOIS 항목은 센서가 내지 않는다(운영자 수동).
   주기·Skip 조건·전이 규칙은 ADR-109 결정 5, 운영은 [`runbooks/geo-release-regeocode.md`](runbooks/geo-release-regeocode.md).
-- **Map → geo·transport가 LAN을 건넌다(2026-10-14~15 이전 실행, [종전 ADR-110](architecture/geo-transport-odroid-host-move.md) proposed — 사실 갱신 절).** 두 피호출자는
-  odroid에 있고(geo `12501`, transport API gateway `12301` — 위 transport 박스의 포트) 화살표는
-  n150 → odroid LAN이며, 피호출자 다운은 RST가 아니라 **timeout**이다 — client timeout은 connect/read로 나뉜다(T-MAP-02):
-  connect **4 s**(geo·transport 공통), read·write·pool geo **10 s**·transport **30 s**. 생성 지점은 팩토리
-  `geo_http_timeout`·`transport_http_timeout`만 쓴다(lint 강제; file:line은 ADR-110 컨텍스트 3). 값의 자리는 오늘 Manager compose 기본값 +
+- Geo 호출은 LAN 지연을 고려해 `geo_http_timeout`을 쓴다. 연결은 4초, 읽기·쓰기·pool은 10초다.
+  Manager compose 기본값과
   root `.env`이고, Manager ADR-58 R2(proposed) 뒤에는 registry `hosts:` 파생 기본값뿐이라 root `.env`의
   URL 재정의는 `targets validate`가 거부한다 — Map 저장소에는 주소를 적지 않는다(#508 redaction
   guard도 같은 뜻). geo 키 검증의 의미는 바뀌지 않는다(오늘도 대조된다 — ADR-110 컨텍스트 4; geo 재적재 뒤 재발급만
@@ -213,7 +206,6 @@ PinVi admin Feature 목록·단건의 별도 service read 계약은
 | kor-travel-map 운영 로그·타임라인·호출 한 건 (`/v1/ops/logs`, `/v1/ops/system-logs`, `/v1/ops/timeline/{request_id}`, `/v1/ops/calls/{call_id}`) | AdminBFF 또는 `X-Kor-Travel-Map-Ops-Token`(**`KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN`**) + `X-Kor-Travel-Map-Ops-Scope: ops:logs` — logs token은 이 네 경로(GET)에만 결박, `ops:read` token은 403 | 공용 운영 envelope `{data, meta}`(`meta.page.next_cursor` = 서명 cursor), `system-logs`는 옛 응답 모양 | RFC7807(`CURSOR_TAMPERED` 422 포함) |
 | kor-travel-map C6c contract fixture (`/v1/ops/contract-fixtures/c6c-cancel-probe/*`) | Docker Manager만 `X-Kor-Travel-Map-Ops-Token` + `X-Kor-Travel-Map-Ops-Scope: ops:fixture`; AdminBFF·PinVi·read/cancel token은 불허 | `{data, meta}` durable fixture receipt | RFC7807 `problem+json` |
 | kor-travel-concierge export (`/api/v1/features/*`) | DB `read` scope `X-API-Key` | **무-envelope** `{items, next_cursor, has_more}` (내부 export 단순 계약) | HTTP status |
-| kor-travel-transport export (`/v1/service/exports/*`) | `X-Kor-Travel-Transport-Service-Token`(32자+, transport `TRANSPORT_SERVICE_EXPORT_TOKEN` = Map `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_SERVICE_TOKEN`) **그리고** 접속 peer 주소(transport `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`, 기본 loopback — `Host` header는 보지 않는다). 어긋나면 404로 경로를 숨긴다. Map 쪽 base URL은 `KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_BASE_URL`(운영: **2026-10-14부터 odroid transport API gateway `12301`** — 값은 Manager compose 기본값/root `.env`; gateway가 `/v1/service/exports/*`를 n150 LAN 주소에만 연다(XFF 불가, peer = Map code-server의 LAN 주소). 2026-10-15 실측: 토큰 200·무토큰 404 — ADR-110 사실 갱신 절 3) | **무-envelope**. 주유소·휴게소·휴게소 유가는 `{items, next_cursor, has_more, collection}` cursor 페이지, 돌발은 `{collected_at, items, collection}` 활성 집합 전체, 공항은 `{generated_at, items}`. 근거 수집 이력 없음·실패·stale이면 모든 export가 503 | RFC7807 `problem+json`(+ 가산 `code`·`Retry-After`, 2026-11-24). Map은 `failure_kind`(`transport_hidden`·`transport_not_current`·`transport_empty`·`transport_contract`·`transport_malformed_upstream`·503 code별 10종(T4 전용 `EXPORT_QUERY_TIMEOUT` 제외)·`transport_request_rejected`)로 가른다 — packages/kor-travel-map-dagster/README.md, ADR-106 2026-11-24 개정 |
 | PinVi 자체 API (`:9021`) | 쿠키 세션/OAuth | PinVi 자체 `Envelope` | PinVi 자체 |
 
 **공개 read의 prod 자격 증명 — 지금은 service token뿐이다(소유자 결정 2026-12-04).** prod Map
@@ -597,8 +589,7 @@ echo 예외가 아니라, admin provenance가 해석된 Feature identity/evidenc
 | PinVi canonical ops | 본 repo `docs/reports/system-structure-api-schema-review-2026-07-16.md` D-11/F-17 + 본 문서 §2 principal 계약 | PinVi admin client·provider-sync proxy·contract test와 `docs/integrations/kor-travel-map-rest-api.md` |
 | PinVi T-130 공개 해수욕장/축제 뷰 | 본 repo `docs/architecture/public-views-api.md` + `openapi.user.json`(T-222b 구현) | PinVi `docs/api/public.md` / `docs/kor-travel-map-requirements.md` §6 |
 | canonical curation item → PinVi curated trip plans | 본 repo ADR-092 + service `openapi.service.json`의 `/v1/service/curation-items/{curation_item_id}/detail-snapshot`; 전용 `pinvi:curation-snapshot:read` ServiceToken만 허용하고 AdminBFF secret/CIDR은 공유하지 않음 | PinVi `docs/kor-travel-map-requirements.md`의 canonical curation item import 절과 vendored service contract |
-| kor-travel-transport service export | kor-travel-transport `docs/openapi.json`(CI `export_openapi.py --check`) + ADR-013. Map이 필요하면 transport API를 바꾼다(pin 없음). 휴게소 먹거리 `rest-area-food`(KREX 0615·0502)는 ADR-127 | 본 repo `providers/kor_travel_transport.py`의 엄격 런타임 검증 + 대표 응답 `tests/unit/golden/kor-travel-transport/`(ADR-106) |
-| **transport 현재 상태(ADR-114 1단계)** | 본 repo ADR-114 "구현 설계 — 1단계" D6 + `openapi.service.json`의 `/v1/service/transport/*` 10 route(service token). 값은 Valkey(Manager Map Valkey 서비스, env `KOR_TRAVEL_MAP_VALKEY_URL`) — Valkey 장애는 이 표면만 503. 가격 추이는 transport T4 `GET /v1/service/exports/fuel-stations/{station_key}/price-history`(transport ADR-013·`docs/map-service-price-history.md`)를 요청 시 한 페이지씩 전한다 — Map `product_code`/`since`/`until`→transport `product`/`from`/`to`, cursor 불투명 전달(다음 페이지는 같은 `product_code`), cursor 요청의 transport 409는 HTTP 409 `TRANSPORT_PRICE_HISTORY_CURSOR_EXPIRED`(처음부터 다시), 그 밖의 실패는 현재가 + `history.status=unavailable`(이유; unavailable은 이력의 끝이 아니다). 운영에서 켜려면 Manager compose `kor-travel-map-api` 서비스에 transport 주소·토큰·`KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_ENABLED`를 더하는 PR이 필요하고, 순서는 Map 머지 → PinVi service·admin 재vendor → pair 회전(preflight가 digest 불일치를 거부)이다(ADR-114 D6) | PinVi(전환 예정, ADR-114 이행 순서 4) |
+| 교통 정보 | 소비자 직접 조회(ADR-138) | Map 전용 export·상태 중계 없음 |
 | Weather 중계 종료 | [ADR-137](adr/137-map-retires-weather-relay.md) | 기존 서비스 경로 5개를 쓰는 소비자의 직접 조회 전환과 계약 검증 후 배포 |
 | kor-travel-concierge feature export | kor-travel-concierge `docs/feature-export-api.md`(로컬 경로는 `F:\dev\kor-travel-concierge`, 프로젝트명은 `kor-travel-concierge`) | 본 repo: `docs/etl/concierge-feature-etl.md` + `providers/kor_travel_concierge.py` docstring |
 | PinVi 사용자 제안 연동(합의 5건) | 본 repo `docs/architecture/rest-api.md` (구 ADR-051) | PinVi `docs/integrations/kor-travel-map-rest-api.md` §7 |
@@ -717,7 +708,7 @@ Pinvi 소비자 PR은 이 owner 계약이 병합된 뒤 admin OpenAPI를 exact v
     `ops.ops_*` 기록에 그대로 남는다(PinVi의 meta provenance 검사가 계속 맞는다).
   - **기록**: `ops.ops_request_log`(오류·느린 요청 ≥1초·쓰기 전부, 읽기 10%), `ops.ops_log`(WARNING 이상 + 같은 transaction의
     `log.tail` 원장 이벤트; 도메인 감사성 로그는 `record_ops_log`가 도메인 transaction 안에서), `ops.ops_call_log`(Map이 만드는 httpx
-    client 전부 — target `kor-travel-geo`·`kor-travel-transport`·`kor-travel-concierge`·`dagster`·`wikipedia`·
+    client 전부 — target `kor-travel-geo`·`kor-travel-concierge`·`dagster`·`wikipedia`·
     `seoul-open-data`, 타임라인 peer는 앱 이름). provider 라이브러리 내부 client는 아직 계측하지 않는다(라이브러리에 client 주입점이
     필요 — 후속).
   - **API**: `GET /v1/ops/logs?source=system|request|audit|run`(`run`은 Dagster 브리지 전 501), `GET /v1/ops/timeline/{request_id}`
