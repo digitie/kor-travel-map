@@ -48,3 +48,23 @@ def test_guard_rejects_nonsense_configuration_and_counts() -> None:
         SnapshotShrinkGuard(baseline_min=0)
     with pytest.raises(ValueError, match="음수"):
         DEFAULT_SNAPSHOT_SHRINK_GUARD.refusal(previous=-1, current=0)
+
+
+def test_custom_ratio_keeps_float_ceiling_and_exact_reason() -> None:
+    guard = SnapshotShrinkGuard(max_drop_ratio=0.18)
+    # 150 * (1 - 0.18)은 123보다 조금 크다. 유리수 하한 123과 구별한다.
+    assert guard.refusal(previous=150, current=123) == (
+        "직전 150건 중 27건이 빠진다 — 남는 123건이 하한 124건(82%) 미만이다. 원천 목록이 잘렸는지 "
+        "확인하고, 원천이 진짜로 줄었으면 그 run 한 번만 가드를 끈다."
+    )
+    assert guard.refusal(previous=150, current=124) is None
+
+
+@pytest.mark.parametrize("previous", [19, 20, 21, 22, 23, 24, 2**50, 2**50 + 1, 2**54])
+def test_default_guard_preserves_ceiling(previous: int) -> None:
+    import math
+
+    floor = math.ceil(previous * 0.8)
+    guard = DEFAULT_SNAPSHOT_SHRINK_GUARD
+    assert guard.refusal(previous=previous, current=floor) is None
+    assert (guard.refusal(previous=previous, current=floor - 1) is not None) == (previous >= 20)

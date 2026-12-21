@@ -19,9 +19,11 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from time import monotonic, perf_counter
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, Request
+from kortravelcommon.pool_status import read_pool_status
 from kortravelcommon.web.read_budget import apply_statement_budget_sync
 from kortravelmap.infra.db import make_async_engine
 from kortravelmap.infra.public_read_budget import (
@@ -39,7 +41,7 @@ from sqlalchemy.util import safe_reraise
 from kortravelmap.api.request_timing import current_request_db_timing
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
     from typing import Any
 
     from sqlalchemy.engine import Connection
@@ -145,7 +147,34 @@ def pool_status() -> tuple[int, int] | None:
     overflow = getattr(pool, "overflow", None)
     if not callable(checkedout) or not callable(overflow):
         return None
-    return int(checkedout()), int(overflow())
+    # 두 항목만 순서대로 관측한다. Common의 부분 실패와 달리 Map은 첫 예외를
+    # 그대로 올리며, 첫 관측이 실패하면 overflow를 호출하지 않는다.
+    failure: Exception | None = None
+    checked: int | None = None
+
+    def observe(method: Callable[[], Any]) -> int | None:
+        nonlocal failure, checked
+        if failure is not None:
+            return None
+        try:
+            value = int(method())
+        except Exception as exc:
+            failure = exc
+            return None
+        if checked is None:
+            checked = value
+        return value
+
+    status = read_pool_status(
+        SimpleNamespace(checkedout=lambda: observe(checkedout), overflow=lambda: observe(overflow))
+    )
+    if failure is not None:
+        raise failure
+    # Common은 음수 checkedout을 누락 처리하지만 기존 지표는 변환한 원값을 쓴다.
+    used = status.checkedout if status.checkedout is not None else checked
+    assert used is not None
+    assert status.overflow is not None
+    return used, status.overflow
 
 
 def _get_engine() -> AsyncEngine:

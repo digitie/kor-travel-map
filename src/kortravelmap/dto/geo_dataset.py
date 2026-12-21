@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Literal
 
+from kortravelcommon.geo_data_version import DATA_TOKEN_PATTERN
 from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
@@ -36,7 +37,6 @@ __all__ = [
 #: geo 계약의 토큰 형식(geo ``dto/v2.py`` ``_VERSION_TOKEN_PATTERN``·``_DATA_TOKEN_PATTERN``).
 #: migration 407의 CHECK와 같은 식이다 — 형식이 틀린 값이 비교 키가 되면 모든 행이 영구 stale이다.
 VERSION_TOKEN_PATTERN: Final[str] = r"^dv1-[0-9a-f]{32}$"
-DATA_TOKEN_PATTERN: Final[str] = r"^dd1-[0-9a-f]{32}$"
 
 ReverseOutcome = Literal["called", "geocoded", "not_called"]
 """스탬프의 ``reverse_outcome``. ``not_called``만 토큰 비교 대상이 아니다(ADR-109 결정 1)."""
