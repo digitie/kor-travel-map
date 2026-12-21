@@ -119,6 +119,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, handler: Any) -> list[httpx.Reques
 async def test_fuel_stations_follow_the_cursor_with_the_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(provider_fetchers, "_TRANSPORT_MAX_PAGES", 2)
     body = _golden("fuel-stations.json")
     first, second = body["items"]
     pages = {
@@ -308,6 +309,7 @@ async def test_the_page_loop_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None
 async def test_a_non_advancing_cursor_is_a_contract_violation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(provider_fetchers, "_TRANSPORT_MAX_PAGES", 2)
     body = {**_golden("rest-area-fuel-prices.json"), "has_more": True, "next_cursor": "3"}
     _install(monkeypatch, lambda request: httpx.Response(200, json=body))
     with pytest.raises(TransportExportContractError, match="next_cursor"):
@@ -552,6 +554,7 @@ async def test_a_total_count_drifting_mid_walk_is_refused(
 async def test_a_cycling_reference_cursor_is_a_contract_violation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(provider_fetchers, "_TRANSPORT_MAX_PAGES", 3)
     body = _golden("rail-stations.json")
     following = {None: "A", "A": "B", "B": "A"}
 

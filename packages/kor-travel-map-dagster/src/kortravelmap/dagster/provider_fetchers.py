@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 
 import httpx
 from kortravelcommon.backoff import exponential_delay
+from kortravelcommon.page_progress import check_page_progress
 from kortravelmap.infra.outbound_http import (
     CONCIERGE_CALL_TARGET,
     DATAGOKR_CALL_TARGET,
@@ -888,6 +889,26 @@ class TransportExportUnchanged(Exception):  # noqa: N818 — 실패가 아니라
         self.last_success_at = last_success_at
 
 
+def _advance_transport_cursor(
+    path: str, page_number: int, cursor: str | None, next_cursor: str, earlier: set[str]
+) -> str:
+    """직전과의 반복과 더 긴 순환을 모두 상한 초과보다 먼저 거부한다."""
+    progress = check_page_progress(
+        cursor, next_cursor, page_number=page_number, max_pages=_TRANSPORT_MAX_PAGES, has_next=True
+    )
+    if next_cursor in earlier or progress.repeated:
+        raise TransportExportContractError(
+            f"{path}: next_cursor {next_cursor!r}가 이미 지난 cursor다(순환)."
+        )
+    if progress.limit_exceeded:
+        raise TransportExportContractError(
+            f"{path}: {_TRANSPORT_MAX_PAGES}페이지를 넘었다 — cursor 계약 이상."
+        )
+    if cursor is not None:
+        earlier.add(cursor)
+    return next_cursor
+
+
 async def _iter_transport_export(
     settings: KorTravelMapSettings,
     path: str,
@@ -917,7 +938,7 @@ async def _iter_transport_export(
         timeout=transport_http_timeout(settings),
         headers=headers,
     ) as client:
-        for _page_number in range(_TRANSPORT_MAX_PAGES):
+        for page_number in range(1, _TRANSPORT_MAX_PAGES + 1):
             params: dict[str, Any] = {"limit": settings.kor_travel_transport_page_size}
             if cursor is not None:
                 params["cursor"] = cursor
@@ -939,15 +960,8 @@ async def _iter_transport_export(
             if not page.has_more:
                 break
             assert page.next_cursor is not None  # parse_export_page가 보장한다.
-            if page.next_cursor in seen_cursors or page.next_cursor == cursor:
-                raise TransportExportContractError(
-                    f"{path}: next_cursor {page.next_cursor!r}가 이미 지난 cursor다(순환)."
-                )
-            seen_cursors.add(page.next_cursor)
-            cursor = page.next_cursor
-        else:
-            raise TransportExportContractError(
-                f"{path}: {_TRANSPORT_MAX_PAGES}페이지를 넘었다 — cursor 계약 이상."
+            cursor = _advance_transport_cursor(
+                path, page_number, cursor, page.next_cursor, seen_cursors
             )
     if total == 0:
         raise TransportExportEmpty(
@@ -974,7 +988,7 @@ async def _read_transport_reference_snapshot(
     total_count: int | None = None
     items: list[Any] = []
     stale_warned = False
-    for _page_number in range(_TRANSPORT_MAX_PAGES):
+    for page_number in range(1, _TRANSPORT_MAX_PAGES + 1):
         # transport는 cursor에 limit을 결박한다 — 모든 페이지에 같은 limit을 보낸다.
         params: dict[str, Any] = {"limit": settings.kor_travel_transport_reference_page_size}
         if cursor is not None:
@@ -1001,15 +1015,8 @@ async def _read_transport_reference_snapshot(
         if not page.has_more:
             break
         assert page.next_cursor is not None  # parse_reference_page가 보장한다.
-        if page.next_cursor in seen_cursors or page.next_cursor == cursor:
-            raise TransportExportContractError(
-                f"{path}: next_cursor {page.next_cursor!r}가 이미 지난 cursor다(순환)."
-            )
-        seen_cursors.add(page.next_cursor)
-        cursor = page.next_cursor
-    else:
-        raise TransportExportContractError(
-            f"{path}: {_TRANSPORT_MAX_PAGES}페이지를 넘었다 — cursor 계약 이상."
+        cursor = _advance_transport_cursor(
+            path, page_number, cursor, page.next_cursor, seen_cursors
         )
     if len(items) != total_count:
         raise TransportExportContractError(

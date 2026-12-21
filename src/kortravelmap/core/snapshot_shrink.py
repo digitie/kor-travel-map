@@ -18,6 +18,8 @@ import math
 from dataclasses import dataclass
 from typing import Final
 
+from kortravelcommon.snapshot_shrink import check_snapshot_shrink
+
 __all__ = [
     "DEFAULT_SNAPSHOT_SHRINK_GUARD",
     "SnapshotShrinkGuard",
@@ -58,9 +60,30 @@ class SnapshotShrinkGuard:
             raise ValueError("개수는 음수일 수 없다.")
         if previous < self.baseline_min or current >= previous:
             return None
-        floor = math.ceil(previous * (1.0 - self.max_drop_ratio))
-        if current >= floor:
-            return None
+        # 기본 비율에서 2**50 이하의 0.8*n은 정수 경계(간격 0.2)를 넘지 않는다.
+        # 5의 배수는 정확한 정수로 반올림된다. 그 밖에는 기존 float 하한을 보존한다.
+        if (
+            type(previous) is int
+            and type(current) is int
+            and type(self.baseline_min) is int
+            and self.baseline_min >= 1
+            and type(self.max_drop_ratio) is float
+            and self.max_drop_ratio == 0.2
+            and previous <= 2**50
+        ):
+            result = check_snapshot_shrink(
+                previous,
+                current,
+                min_previous=self.baseline_min,
+                max_drop_ratio=self.max_drop_ratio,
+            )
+            if not result.below_floor:
+                return None
+            floor = result.floor
+        else:
+            floor = math.ceil(previous * (1.0 - self.max_drop_ratio))
+            if current >= floor:
+                return None
         return (
             f"직전 {previous}건 중 {previous - current}건이 빠진다 — 남는 {current}건이 "
             f"하한 {floor}건({1.0 - self.max_drop_ratio:.0%}) 미만이다. 원천 목록이 잘렸는지 "

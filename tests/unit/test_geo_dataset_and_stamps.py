@@ -563,3 +563,12 @@ def test_road_name_code_is_kept_only_with_its_road_text_or_its_management_number
     )
     assert fields == ()
     assert mixed.road_name_code is None
+
+
+def test_dataset_schema_keeps_release_and_data_formats_distinct() -> None:
+    fields = DatasetRef.model_json_schema()["properties"]
+    assert fields["version_token"]["pattern"] == r"^dv1-[0-9a-f]{32}$"
+    assert fields["data_token"]["anyOf"] == [
+        {"type": "string", "pattern": r"^dd1-[0-9a-f]{32}$"},
+        {"type": "null"},
+    ]
