@@ -1,6 +1,9 @@
-"""ADR-114 D4 비정상 집합 거부 판정과 상태 키 규칙 — 순수 함수만(Valkey 없이)."""
+"""ADR-114 D4 비정상 집합 거부 판정과 상태 키 규칙 — 실제 Valkey 없이 검사한다."""
 
 from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from unittest.mock import Mock
 
 import pytest
 
@@ -8,6 +11,7 @@ from kortravelmap.infra.valkey_state import (
     STATE_KEY_PREFIX,
     ShrinkGuard,
     StateStoreNotConfigured,
+    ValkeyStateStore,
     effective_shrink_floor,
     evaluate_shrink_guard,
     make_valkey_client,
@@ -153,7 +157,7 @@ def test_malformed_url_is_not_configured_and_does_not_echo_the_password() -> Non
 def test_schema_versions_are_per_dataset() -> None:
     """ADR-136: 값 모양이 바뀐 휴게소·휴게소 유가만 v2다.
 
-    weather·다른 transport는 v1에 남는다.
+    과거 weather 키와 다른 transport는 v1에 남는다.
     """
     assert state_schema_version("transport.rest_areas") == 2
     assert state_schema_version("transport.rest_area_fuel_prices") == 2
@@ -194,3 +198,20 @@ def test_served_valid_count_caps_only_the_ratio_floor() -> None:
     declared = ShrinkGuard(min_ratio=0.8, baseline_min=50, allow_empty_below_baseline=True)
     assert evaluate_shrink_guard([385], 0, declared, served_valid_count=0) is not None
     assert evaluate_shrink_guard([40], 0, declared, served_valid_count=40) is None
+
+
+@pytest.mark.asyncio
+async def test_rest_area_join_reads_only_the_requested_transport_generation() -> None:
+    """Weather 증분 병합 종료 뒤에도 휴게소 조인·먹거리 검토용 세대 읽기를 보존한다."""
+    async def scan(key: str, *, count: int) -> AsyncIterator[tuple[bytes, bytes]]:
+        assert key == "ktm:state:v2:transport.rest_areas:g1:items"
+        yield b"area-1", b"one"
+        yield b"area-2", b"two"
+
+    client = Mock(spec_set=["hscan_iter"])
+    client.hscan_iter = scan
+    store = ValkeyStateStore(client)
+    assert await store.generation_items("transport.rest_areas", "g1") == {
+        "area-1": b"one",
+        "area-2": b"two",
+    }

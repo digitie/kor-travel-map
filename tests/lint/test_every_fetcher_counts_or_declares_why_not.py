@@ -139,16 +139,10 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_visitkorea_tourist_attractions",
         # ADR-130 관광사진 목록 — 페이지마다 `note_upstream_request()`.
         "fetch_tourapi_photo_gallery_rows",
-        # ADR-114 2단계 — weather Map export(W1·W2·W3·W5)를 Valkey 상태로 받는 fetcher. 시도마다
-        # `_weather_request_once`가 센다.
         # ADR-131 — 위키백과 보조 안내의 Wikidata `wbgetentities`와 MediaWiki 판 상태
         # (`prop=info|revisions`). 둘 다 `_WikimediaUpstream.wikimedia_call`이 시도마다 센다.
         "fetch_wikidata_entities",
         "fetch_wikipedia_revision_status",
-        "fetch_weather_current",
-        "fetch_weather_daily_summaries",
-        "fetch_weather_forecasts",
-        "fetch_weather_locations",
         # fetcher 이름은 아니지만 **같은 종류의 upstream 다운로드**라 게이트 안에
         # 둔다. MOIS Phase A는 slug마다 LOCALDATA 파일을 받는다 — 접두사로 유도하면
         # 이것이 통째로 게이트 밖이었다(2·3차 리뷰).
@@ -236,7 +230,8 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 2026-12-02 44 그대로: 서울 책방(`fetch_seoul_open_data_bookstores`)이 `seoulgokr` client로
 #: 옮겼다 — 페이지마다 세던 것을 httpx request hook(`_per_request_hooks`)이 시도마다 센다.
 #: 관광 7종은 SDK transport 또는 Transport export 요청 시도마다 센다.
-_EXPECTED_FULLY_COUNTED: int = 51
+#: Map #1706 — Weather export 진입점 4개 종료.
+_EXPECTED_FULLY_COUNTED: int = 47
 
 
 def _module_trees() -> dict[str, ast.Module]:

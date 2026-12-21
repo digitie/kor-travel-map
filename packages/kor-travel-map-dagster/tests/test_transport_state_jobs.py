@@ -324,7 +324,7 @@ async def test_misconfigured_base_url_is_not_an_upstream_outage() -> None:
 @pytest.mark.parametrize(
     ("status", "kind"), [(500, "upstream_http_500"), (429, "upstream_http_429")]
 )
-async def test_transport_server_errors_are_not_ready_like_weather(status: int, kind: str) -> None:
+async def test_transport_server_errors_are_not_ready(status: int, kind: str) -> None:
     request = httpx.Request("GET", "http://transport/v1/service/exports/fuel-stations")
     error = httpx.HTTPStatusError(
         "status", request=request, response=httpx.Response(status, request=request)
@@ -434,7 +434,7 @@ async def test_an_unchanged_collection_skips_the_walk_and_the_swap() -> None:
     assert metadata["source_collected_at"] == _COLLECTED.isoformat()
     assert metadata["full_walk_interval_seconds"] == 6 * 3600
     assert 3500 <= metadata["generation_age_seconds"] <= 3700
-    # 바뀌지 않았음을 확인한 시각을 세대 meta에 남긴다(weather 304와 같은 checked_at).
+    # 바뀌지 않았음을 확인한 시각을 세대 meta에 남긴다(checked_at).
     assert store.touched == [(TRANSPORT_STATE_SPECS[0].dataset.name, "20261124T000500Z-aaaaaaaa")]
     assert metadata["checked"] is True
     # 바뀌지 않았어도 서비스 세대 나이는 잰다 — 원천이 오래 그대로면 결국 빨갛게 된다.

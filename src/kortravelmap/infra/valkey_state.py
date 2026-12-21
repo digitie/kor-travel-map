@@ -1,6 +1,6 @@
 """``kortravelmap.infra.valkey_state`` — Valkey 세대 교체 상태 저장소 (ADR-114).
 
-transport(이후 weather)의 **현재 상태**를 Valkey(Redis 호환)에 데이터셋별 **세대** 단위로 담는다.
+transport의 **현재 상태**를 Valkey(Redis 호환)에 데이터셋별 **세대** 단위로 담는다.
 쓰는 쪽은 Map Dagster run 프로세스, 읽는 쪽은 Map API 프로세스다 — 같은 저장소를 보는 두 프로세스.
 키 설계·교체 순서·거부 기준의 정본은 ADR-114 "구현 설계 — 1단계" D2~D5이고, 이 모듈은 그 구현이다.
 
@@ -39,7 +39,6 @@ import inspect
 import json
 import logging
 import math
-import random
 import re
 import secrets
 import time
@@ -108,7 +107,7 @@ STATE_SCHEMA_VERSIONS: Final[Mapping[str, int]] = MappingProxyType(
     }
 )
 """값 모양이 바뀐 데이터셋의 값 스키마 버전. 값 모양이 바뀐 데이터셋**만** 올린다 — 전역으로 올리면
-모든 데이터셋(weather 포함)이 다시 채워질 때까지 비어 보인다. 버전은 내리지 않는다."""
+모든 데이터셋이 다시 채워질 때까지 비어 보인다. 버전은 내리지 않는다."""
 
 
 def state_schema_version(dataset: str) -> int:
@@ -406,7 +405,10 @@ class JoinCounts:
 
 @dataclass(frozen=True, slots=True)
 class GenerationMeta:
-    """세대 하나의 신선도·크기(ADR-114 D5)."""
+    """세대 하나의 신선도·크기(ADR-114 D5).
+
+    옛 Weather 세대의 선택 필드는 저장 형식 호환을 위해 유지한다.
+    """
 
     dataset: str
     generation: str
@@ -698,15 +700,6 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) 
 return 0
 """
 
-# KEYS[1]=자리 키. ARGV[1]=token ARGV[2]=ms. 내 token일 때만 만료를 늘린다.
-_RENEW_LEASE_SCRIPT: Final[str] = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
-return 0
-"""
-
-_lease_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
-"""공용 읽기 자리 대기(테스트가 바꾼다)."""
-
 
 # -- client --------------------------------------------------------------------
 
@@ -862,7 +855,7 @@ class ValkeyStateStore:
             )
 
     async def generation_items(self, dataset: str, generation: str) -> dict[str, bytes]:
-        """세대의 모든 값(``id`` → 값 bytes). 증분 병합의 기준을 읽는다(ADR-122).
+        """세대의 모든 값(``id`` → 값 bytes). 교통 상태 조인과 휴게소 먹거리 검토에 쓴다.
 
         ``HSCAN``으로 나눠 읽는다(한 응답에 수십 MB를 싣지 않는다). 세대 키는 쓰고 나면 바뀌지
         않으므로 나눠 읽어도 한 세대의 값이다. 읽는 사이 세대가 grace 만료로 사라지면 덜 읽힌
@@ -875,29 +868,6 @@ class ValkeyStateStore:
             ):
                 values[_text(key)] = value if isinstance(value, bytes) else str(value).encode()
         return values
-
-    async def generation_members(
-        self, dataset: str, generation: str
-    ) -> dict[tuple[str, str], datetime]:
-        """세대의 멤버십 장부(ADR-122). 개수는 호출자가 ``meta.member_count``와 맞춘다."""
-        members: dict[tuple[str, str], datetime] = {}
-        async with _unavailable_on_error("멤버십 읽기"):
-            async for key, value in self._client.hscan_iter(
-                state_key(dataset, generation, "members"), count=500
-            ):
-                try:
-                    location_id, provider = json.loads(_text(key))
-                    at = datetime.fromisoformat(_text(value))
-                except (ValueError, TypeError) as exc:
-                    raise StateStoreUnavailable(
-                        f"{dataset}/{generation} 멤버십 장부가 깨졌다."
-                    ) from exc
-                if at.utcoffset() is None:
-                    raise StateStoreUnavailable(
-                        f"{dataset}/{generation} 멤버십 시각에 timezone이 없다."
-                    )
-                members[(str(location_id), str(provider))] = at
-        return members
 
     async def page_ids(
         self, dataset: str, generation: str, *, after: str | None, limit: int
@@ -1143,33 +1113,6 @@ class ValkeyStateStore:
         except ValueError as exc:
             raise StateStoreUnavailable(f"{dataset} recent_counts가 깨졌다.") from exc
 
-    async def full_refused_at(self, dataset: str) -> datetime | None:
-        """마지막으로 전량 교체가 거부된 시각(:meth:`mark_full_refused`). 없거나 만료됐으면
-        ``None``.
-
-        깨진 값은 없는 것으로 본다 — 이 표지는 "전량 재시도를 잠시 미룬다"는 최선의 힌트라 그것
-        때문에 적재를 멈추지 않는다.
-        """
-        async with _unavailable_on_error("전량 거부 표지 읽기"):
-            raw = await _resolve(self._client.get(state_key(dataset, "full_refused")))
-        if raw is None:
-            return None
-        try:
-            at = datetime.fromisoformat(_text(raw))
-        except ValueError:
-            return None
-        return at if at.utcoffset() is not None else None
-
-    async def mark_full_refused(self, dataset: str, at: datetime, ttl_seconds: int) -> None:
-        """전량 교체가 거부됐다고 적는다(TTL). 예보 적재가 주기 전량을 이 시각부터 잠시 미루고
-        증분 사슬을 이어 가게 한다(ADR-122 2026-12-12 개정). 세대·포인터와 무관한 키다."""
-        if ttl_seconds < 1:
-            raise ValueError("ttl_seconds는 1 이상이어야 한다.")
-        async with _unavailable_on_error("전량 거부 표지 쓰기"):
-            await _resolve(
-                self._client.set(state_key(dataset, "full_refused"), _iso(at), ex=ttl_seconds)
-            )
-
     # -- 쓰기 ------------------------------------------------------------------
 
     async def _retrying(
@@ -1257,69 +1200,6 @@ class ValkeyStateStore:
                 dataset,
                 type(exc).__name__,
             )
-
-    @asynccontextmanager
-    async def shared_lease(
-        self,
-        name: str,
-        *,
-        ttl_seconds: float,
-        wait_seconds: float,
-        poll_seconds: float = 3.0,
-    ) -> AsyncIterator[bool]:
-        """여러 적재가 나눠 쓰는 자리 하나(동시성 1). ``wait_seconds`` 안에 못 잡으면 ``False``.
-
-        데이터셋 잠금(:meth:`load_lock`)과 달리 **기다린다** — 같은 원천을 읽는 서로 다른
-        데이터셋의 적재를 줄 세우는 용도다(weather export 읽기 경합, 2026-11-24). 잡은 동안
-        ``ttl_seconds/3``마다 만료를 늘리므로 TTL은 짧게 둔다 — 프로세스가 죽으면 그만큼 뒤에
-        풀린다. 갱신이 실패하면(자리를 잃었다) 경고만 남긴다. 읽기는 멱등이라 겹쳐도 데이터가
-        틀어지지 않고, 경합이 다시 생길 뿐이다.
-        """
-        key = state_key(name, "lease")
-        token = secrets.token_hex(16)
-        ttl_ms = max(1_000, int(ttl_seconds * 1_000))
-        give_up = time.monotonic() + max(0.0, wait_seconds)
-        while True:
-            async with _unavailable_on_error("공용 자리"):
-                acquired = bool(await self._client.set(key, token, nx=True, px=ttl_ms))
-            remaining = give_up - time.monotonic()
-            if acquired or remaining <= 0:
-                break
-            await _lease_sleep(min(remaining, poll_seconds * random.uniform(0.5, 1.5)))  # noqa: S311
-        if not acquired:
-            yield False
-            return
-
-        async def _renew() -> None:
-            while True:
-                await asyncio.sleep(ttl_seconds / 3)
-                kept: object = None
-                try:
-                    async with _unavailable_on_error("공용 자리 갱신"):
-                        kept = await _resolve(
-                            self._client.eval(_RENEW_LEASE_SCRIPT, 1, key, token, ttl_ms)
-                        )
-                except StateStoreError:
-                    pass  # 일시 장애 — 다음 갱신이 다시 본다
-                if kept == 0:
-                    _LOGGER.warning("공용 자리 %s를 잃었다(만료) — 읽기는 계속한다.", name)
-                    return
-
-        renewer = asyncio.create_task(_renew())
-        try:
-            yield True
-        finally:
-            renewer.cancel()
-            # 갱신 task를 기다리되 그 결과(취소·예외)가 바깥 흐름을 바꾸지 않게 한다 — 바깥 task가
-            # 취소 중이어도 해제는 한다(실패하면 TTL로 풀린다).
-            await asyncio.wait({renewer})
-            if not renewer.cancelled() and renewer.exception() is not None:
-                _LOGGER.warning("공용 자리 %s 갱신이 멈췄다: %r", name, renewer.exception())
-            try:
-                async with _unavailable_on_error("공용 자리 해제"):
-                    await _resolve(self._client.eval(_RELEASE_LOCK_SCRIPT, 1, key, token))
-            except StateStoreError:
-                _LOGGER.warning("공용 자리 %s를 풀지 못했다 — TTL로 풀린다.", name)
 
     async def swap(
         self,

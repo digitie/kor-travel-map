@@ -40,7 +40,6 @@ from kortravelmap.dagster.schedules import (
     KST_TIMEZONE,
 )
 from kortravelmap.dagster.transport_state import TRANSPORT_STATE_SPECS
-from kortravelmap.dagster.weather_state import WEATHER_STATE_SPECS
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:Parameter `owners` of initializer `SensorDefinition.__init__`"
@@ -82,7 +81,7 @@ def _rule_priority(crons: list[str]) -> int:
     여럿이면 가장 잦은 것으로 본다. 규칙의 "기준 자료는 주기와 무관하게 0"은 여기서 보지
     않는다 — 하루 미만 주기의 수집 job은 모두 현황·가격·예보라 해당이 없다(새로 생기면 이
     함수가 5·10을 요구하므로 사람이 판단해 예외를 둔다). 10은 현황(관측·상태)만이다 — 1시간 미만
-    주기 job 둘(고속도로 돌발·weather 현재)은 모두 현황이라 주기만으로 판정해도 같다.
+    주기 job(고속도로 돌발)은 현황이라 주기만으로 판정해도 같다.
     """
     intervals = [interval for cron in crons if (interval := _mean_interval(cron)) is not None]
     shortest = min(intervals, default=None)
@@ -98,7 +97,7 @@ def _collection_crons() -> dict[str, list[str]]:
     crons: dict[str, list[str]] = defaultdict(list)
     for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS):
         crons[spec.job_name].append(spec.cron_schedule)
-    for state_spec in (*TRANSPORT_STATE_SPECS, *WEATHER_STATE_SPECS):
+    for state_spec in TRANSPORT_STATE_SPECS:
         crons[state_spec.job_name].append(state_spec.cron_schedule)
     # MOIS LOCALDATA 원천 파일 DB 갱신도 정기 수집이다(feature 적재 전 단계).
     crons["mois_localdata_source_sync"].append(MOIS_SOURCE_SYNC_CRON)
@@ -159,14 +158,10 @@ def test_realtime_and_hourly_sets_are_the_reviewed_ones() -> None:
     by_value: dict[int, set[str]] = defaultdict(set)
     for name, value in JOB_RUN_PRIORITIES.items():
         by_value[value].add(name)
-    assert by_value[10] == {"transport_state_highway_incidents", "weather_state_current"}
+    assert by_value[10] == {"transport_state_highway_incidents"}
     assert by_value[5] == {
         "transport_state_fuel_stations",
         "transport_state_rest_area_fuel_prices",
-        "weather_state_forecast_ultra_short",
-        "weather_state_forecast_short",
-        "weather_state_forecast_external",
-        "weather_state_forecast_mid",
         "feature_notice_krforest_landslide_forecast_issues_job",
     }
 

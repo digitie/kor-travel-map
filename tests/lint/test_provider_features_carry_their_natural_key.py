@@ -113,10 +113,6 @@ _NON_FEATURE_MODULES: dict[str, str] = {
         "PG Feature·identity claim이 없다. "
         "PG 주유소 place의 자연키는 ``opinet``이 Feature에 싣는다."
     ),
-    "src/kortravelmap/providers/kor_travel_weather_state.py": (
-        "ADR-114 2단계 Valkey weather 상태 값을 만든다 — PG weather feature는 ADR-105가 지웠다. "
-        "자연키(weather location_id)는 값의 ``location_id``에 싣는다."
-    ),
 }
 
 

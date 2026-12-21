@@ -1,7 +1,7 @@
 """`scripts/n150/dagster-freeze.py` — Map location 전체 freeze/unfreeze (감사 §4 #10).
 
 GraphQL은 가짜 webserver(아래 ``_FakeDagster``)가 받는다. instigator 목록은 2026-11-24
-n150 Map location의 실제 구성(schedule 49 · sensor 12, 읽기 전용 조회)을 옮긴 것이고,
+n150 Map 구성을 본떠 Weather 퇴역을 반영했다(schedule 43 · sensor 12).
 미기동이던 schedule 6개는 소유자 결정으로 켠 뒤의 상태(RUNNING)다. 다른 location
 (PinVi·concierge)의 instigator도 같은 webserver에 있어 그것을 건드리지 않는지 본다.
 """
@@ -89,12 +89,6 @@ _RUNNING_SCHEDULES = (
     "transport_state_rest_area_food_schedule",
     "transport_state_rest_area_fuel_prices_schedule",
     "transport_state_rest_areas_schedule",
-    "weather_state_current_schedule",
-    "weather_state_forecast_external_schedule",
-    "weather_state_forecast_mid_schedule",
-    "weather_state_forecast_short_schedule",
-    "weather_state_forecast_ultra_short_schedule",
-    "weather_state_locations_schedule",
     *_NEWLY_ENABLED,
 )
 
@@ -124,12 +118,6 @@ _STATE_SCHEDULES = frozenset(
         "transport_state_rest_area_food_schedule",
         "transport_state_rest_area_fuel_prices_schedule",
         "transport_state_rest_areas_schedule",
-        "weather_state_current_schedule",
-        "weather_state_forecast_external_schedule",
-        "weather_state_forecast_mid_schedule",
-        "weather_state_forecast_short_schedule",
-        "weather_state_forecast_ultra_short_schedule",
-        "weather_state_locations_schedule",
     }
 )
 
@@ -413,7 +401,7 @@ def test_freeze_rejects_incomplete_observation(result: dict[str, Any]) -> None:
 
 def test_freeze_checks_raw_limit_before_state_exception() -> None:
     rows = [
-        {**_run("weather_state_current"), "runId": str(i), "status": "MANAGED"}
+        {**_run("transport_state_fuel_stations"), "runId": str(i), "status": "MANAGED"}
         for i in range(200)
     ]
     assert not freeze.awaited_runs(_active_rows({"results": rows[:-1]}), keep_state=True)
@@ -440,7 +428,7 @@ def test_freeze_stops_every_map_instigator_and_unfreeze_restores_the_exact_snaps
     document = json.loads(snapshot.read_text(encoding="utf-8"))
     assert document["format"] == "ktm-dagster-freeze/v1"
     assert document["location"] == _MAP
-    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 61
+    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 55
     recorded = {(e["kind"], e["name"]): e["status"] for e in document["instigators"]}
     assert recorded == before
 
@@ -471,7 +459,7 @@ def test_newly_enabled_schedules_are_frozen_and_restored(tmp_path: Path, name: s
 def test_valkey_state_schedules_keep_running_and_their_runs_are_not_awaited(
     tmp_path: Path,
 ) -> None:
-    """``weather_state_*``·``transport_state_*``는 Map PG에 닿지 않는다 — 멈추면 상태만 낡는다.
+    """``transport_state_*``는 Map PG에 닿지 않는다 — 멈추면 상태만 낡는다.
 
     멈춘 채 두면 창 동안 낡고, Dagster가 놓친 tick을 따라잡지 않아 하루 한 번 도는 것은 unfreeze
     뒤 다음 cron까지 낡는다. 그 run이 창 안에서 계속 떠도 freeze는 그것을 기다리지 않는다.
@@ -479,7 +467,7 @@ def test_valkey_state_schedules_keep_running_and_their_runs_are_not_awaited(
 
     fake = _FakeDagster()
     before = _map_statuses(fake)
-    fake.runs = [_run("weather_state_current"), _run("transport_state_highway_incidents")]
+    fake.runs = [_run("transport_state_fuel_stations"), _run("transport_state_highway_incidents")]
     clock = _Clock()
     snapshot = tmp_path / "freeze.json"
 
@@ -517,7 +505,7 @@ def test_resume_does_not_refuse_a_state_schedule_turned_on_in_the_window(tmp_pat
     """상태 schedule은 freeze 대상이 아니다 — 창 안에서 켜져도 이어 하기를 막지 않는다."""
 
     fake = _FakeDagster()
-    locations = fake.state[(_MAP, "schedule", "weather_state_locations_schedule")]
+    locations = fake.state[(_MAP, "schedule", "transport_state_airports_schedule")]
     locations["status"] = "STOPPED"
     fake.runs = [_run()]
     snapshot = tmp_path / "freeze.json"
@@ -530,7 +518,7 @@ def test_resume_does_not_refuse_a_state_schedule_turned_on_in_the_window(tmp_pat
 
 
 def test_state_prefixes_match_the_fixture_state_schedules() -> None:
-    """가짜 webserver의 n150 구성에서 도구가 건너뛰는 것은 상태 schedule 12개뿐이다.
+    """가짜 webserver의 n150 구성에서 도구가 건너뛰는 것은 상태 schedule 6개뿐이다.
 
     이름 규칙이 code location 정의와 맞는지(그리고 그 job이 Map PG에 닿지 않는지)는
     ``packages/kor-travel-map-dagster/tests/test_freeze_skips_state_jobs.py``가 본다.
@@ -758,8 +746,8 @@ def test_include_state_stops_state_schedules_and_awaits_their_runs(tmp_path: Pat
 
     fake = _FakeDagster()
     before = _map_statuses(fake)
-    forecast = _run("weather_state_forecast_short")
-    fake.run_script = [[forecast], [forecast], []]
+    food = _run("transport_state_rest_area_food")
+    fake.run_script = [[food], [food], []]
     clock = _Clock()
     snapshot = tmp_path / "rotation.json"
 
@@ -827,7 +815,7 @@ def test_freeze_ok_reports_state_runs_it_did_not_wait_for(
     """``FREEZE_OK``는 Map PG writer 정지다 — 돌고 있는 상태 run 수를 따로 적는다."""
 
     fake = _FakeDagster()
-    fake.runs = [_run("weather_state_current"), _run("transport_state_highway_incidents")]
+    fake.runs = [_run("transport_state_fuel_stations"), _run("transport_state_highway_incidents")]
     assert _freeze(fake, tmp_path / "freeze.json") == 0
     out = capsys.readouterr().out
     assert "active_runs=0 state_runs=2(기다리지 않음)" in out
@@ -965,7 +953,7 @@ def test_unfreeze_reports_missing_names_and_starts_run_status_sensors_first(
     snapshot = tmp_path / "freeze.json"
     assert _freeze(fake, snapshot) == 0
     # 창 안의 배포가 schedule 하나의 이름을 지웠다.
-    del fake.state[(_MAP, "schedule", "weather_state_locations_schedule")]
+    del fake.state[(_MAP, "schedule", "transport_state_airports_schedule")]
     fake.calls.clear()
 
     assert _unfreeze(fake, snapshot) == 1
@@ -1008,7 +996,7 @@ def test_code_default_running_is_reset_and_only_overrides_are_started(
 def test_after_default_flip_unfreeze_resets_everything_but_the_campaign_sensor(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """2026-12-04 기본값 전환 뒤: 47개 schedule은 reset으로 RUNNING, 일부러 켠 sensor만 start.
+    """2026-12-04 기본값 전환 뒤: 표본의 schedule은 reset으로 RUNNING, 일부러 켠 sensor만 start.
 
     스냅샷은 전환 전(기본 STOPPED)에 찍고 회전이 새 정의를 실었다 — 지금 정의의 기본값을 본다.
     """

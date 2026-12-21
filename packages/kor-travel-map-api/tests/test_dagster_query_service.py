@@ -333,3 +333,13 @@ def test_runs_filter_keeps_caller_fields_and_ands_the_repository_tag() -> None:
         "pipelineName": "job",
         "tags": [own_tag, extra_tag],
     }
+
+
+@pytest.mark.unit
+def test_schedule_catalog_has_no_weather_defaults() -> None:
+    """운영 화면은 없어진 일정의 초기화 기준을 제공하지 않는다."""
+    defaults = dagster_graphql._DEFAULT_SCHEDULE_CRONS
+    assert not any(name.startswith("weather_state_") for name in defaults)
+    assert dagster_graphql.default_cron_for_schedule(
+        "transport_state_highway_incidents_schedule", None
+    ) == "3-59/10 * * * *"

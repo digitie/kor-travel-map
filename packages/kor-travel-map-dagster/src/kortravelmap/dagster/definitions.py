@@ -61,7 +61,6 @@ from .transport_state import (
     TRANSPORT_STATE_SCHEDULES,
     TRANSPORT_STATE_SENSORS,
 )
-from .weather_state import WEATHER_STATE_JOBS, WEATHER_STATE_SCHEDULES
 from .wikipedia import WIKIPEDIA_JOBS, WIKIPEDIA_SCHEDULES
 
 REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
@@ -237,7 +236,6 @@ defs = Definitions(
             *RUN_HEARTBEAT_JOBS,
             *FEATURE_OPERATION_COMPLETION_JOBS,
             *TRANSPORT_STATE_JOBS,
-            *WEATHER_STATE_JOBS,
             *WIKIPEDIA_JOBS,
             *TOURAPI_PHOTO_GALLERY_JOBS,
         ],
@@ -249,7 +247,6 @@ defs = Definitions(
         *MANUAL_PROVIDER_DEDUP_SCHEDULES,
         *FILE_REGISTRY_SCAN_SCHEDULES,
         *TRANSPORT_STATE_SCHEDULES,
-        *WEATHER_STATE_SCHEDULES,
         *WIKIPEDIA_SCHEDULES,
         *TOURAPI_PHOTO_GALLERY_SCHEDULES,
     ],

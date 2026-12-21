@@ -1,5 +1,7 @@
 # ADR-135 — transport·weather가 원천인 상세 정보는 PinVi가 원천 서비스에서 직접 읽는다 — Map은 장소와 조인 키를 낸다
 
+> [ADR-137](../adr/137-map-retires-weather-relay.md) 이후 Weather 중계와 적재 절차는 과거 기록이다. 소비자 전환 전에는 배포하지 않는다. 교통 범위는 유지한다.
+
 - 상태: accepted
 - 날짜: 2026-12-02
 - 결정자: 소유자(정책 — 2026-12-02), Claude(문서)

@@ -724,8 +724,8 @@ async def load_transport_state(
                     )
                 except TransportExportUnchanged:
                     assert served is not None  # unchanged_since가 있었다
-                    # 원천이 그대로임을 확인한 시각을 세대 meta에 남긴다(weather 304와 같은
-                    # checked_at). 판정 나이는 원천 수집 시각 기준이라 그대로다 — 기록일 뿐이다.
+                    # 원천이 그대로임을 확인한 시각을 세대 meta에 남긴다(checked_at).
+                    # 판정 나이는 원천 수집 시각 기준이라 그대로다 — 기록일 뿐이다.
                     # 기록이라 실패가 run 색을 정하지 않게 한다(retire_other_versions와 같다).
                     checked_at = datetime.now(UTC)
                     try:
@@ -1016,7 +1016,7 @@ async def _await_notification(result: Awaitable[object]) -> None:
 
 
 @run_failure_sensor(
-    # 이름이 상태 job 접두사(transport_state_·weather_state_)로 시작하면 n150 동결 도구
+    # 이름이 상태 job 접두사(transport_state_)로 시작하면 n150 동결 도구
     # (scripts/n150/dagster-freeze.py is_state_job)가 상태 job으로 읽는다 — 접두사를 피한다.
     name="failed_transport_state_run_sensor",
     monitored_jobs=list(TRANSPORT_STATE_JOBS),

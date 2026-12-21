@@ -228,8 +228,8 @@ def provider_call_retry_budget(
 
     settings의 비율·하한(``provider_upstream_retry_budget_*``)으로 만든 비례 예산이고, 상한은
     :data:`~.upstream_retry.MAX_UPSTREAM_RUN_RETRY_BUDGET`이다. **run 경계가 연 공유 예산은 쓰지
-    않는다**(적대 리뷰 2026-11-24): 공유 예산은 기본 8로 열려 있어 넓히면 같은 run의 transport·
-    weather 호출까지 상한이 함께 올라가고, 넓히지 않고 나눠 쓰면 운영자가 settings로 재시도를
+    않는다**(적대 리뷰 2026-11-24): 공유 예산은 기본 8로 열려 있어 넓히면 같은 run의 transport
+    호출까지 상한이 함께 올라가고, 넓히지 않고 나눠 쓰면 운영자가 settings로 재시도를
     끄는(0) 스위치가 먹지 않는다. KHOA가 처음부터 쓰던 방식(fetcher마다 비례 예산)이다 — 큐 run
     하나가 dataset 여러 개를 돌면 dataset마다 하나씩이고, 그 수는 요청의 membership 수로 묶인다.
     """
