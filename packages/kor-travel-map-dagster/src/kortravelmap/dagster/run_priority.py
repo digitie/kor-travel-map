@@ -64,23 +64,11 @@ RUN_PRIORITY_VALUES: Final[frozenset[int]] = frozenset(
 """규칙이 허용하는 값. 이 밖의 값(음수·10 초과·중간값)은 두지 않는다."""
 
 JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
-    # ── 상태 적재(Valkey, ADR-114) ─────────────────────────────────────────
-    "transport_state_highway_incidents": REALTIME_PRIORITY,  # 10분마다
-    "transport_state_fuel_stations": HOURLY_PRIORITY,  # 매시
-    "transport_state_rest_area_fuel_prices": HOURLY_PRIORITY,  # 매시
-    "transport_state_rest_areas": BATCH_PRIORITY,  # 매일
-    "transport_state_airports": BATCH_PRIORITY,  # 매일
-    "transport_state_rest_area_food": BATCH_PRIORITY,  # 매일
     # ── feature 적재(PG) ─────────────────────────────────────────────────
     "feature_notice_krforest_landslide_forecast_issues_job": HOURLY_PRIORITY,  # 하루 6회
     "feature_event_visitkorea_festivals_job": BATCH_PRIORITY,  # 매일
     "feature_place_visitkorea_tourist_attractions_job": BATCH_PRIORITY,  # 매일
     "feature_place_tourapi_gocamping_job": BATCH_PRIORITY,  # 매주
-    "feature_place_transport_fuel_stations_job": BATCH_PRIORITY,  # 매일
-    "feature_place_transport_rest_areas_job": BATCH_PRIORITY,  # 매주
-    "feature_place_transport_rail_stations_job": BATCH_PRIORITY,  # 매주
-    "feature_place_transport_ferry_ports_job": BATCH_PRIORITY,  # 매주
-    "feature_place_transport_airports_job": BATCH_PRIORITY,  # 매월
     "feature_place_krheritage_items_job": BATCH_PRIORITY,  # 매월
     "feature_event_krheritage_events_job": BATCH_PRIORITY,  # 매월
     "feature_place_mois_licenses_job": BATCH_PRIORITY,  # 매월 + 이어 달리기
@@ -92,7 +80,6 @@ JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     "feature_place_knps_geosites_job": BATCH_PRIORITY,
     "feature_place_datagokr_river_museums_job": BATCH_PRIORITY,
     "feature_place_datagokr_visiting_breweries_job": BATCH_PRIORITY,
-    "feature_place_transport_shelters_job": BATCH_PRIORITY,
     "feature_place_krmount_points_job": BATCH_PRIORITY,
     "feature_route_krmount_courses_job": BATCH_PRIORITY,
     "feature_route_krforest_mountain_trails_job": BATCH_PRIORITY,  # 매월

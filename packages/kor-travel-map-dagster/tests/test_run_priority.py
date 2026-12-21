@@ -39,7 +39,6 @@ from kortravelmap.dagster.schedules import (
     KNPS_DATASET_SCHEDULE_SPECS,
     KST_TIMEZONE,
 )
-from kortravelmap.dagster.transport_state import TRANSPORT_STATE_SPECS
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:Parameter `owners` of initializer `SensorDefinition.__init__`"
@@ -97,8 +96,6 @@ def _collection_crons() -> dict[str, list[str]]:
     crons: dict[str, list[str]] = defaultdict(list)
     for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS):
         crons[spec.job_name].append(spec.cron_schedule)
-    for state_spec in TRANSPORT_STATE_SPECS:
-        crons[state_spec.job_name].append(state_spec.cron_schedule)
     # MOIS LOCALDATA 원천 파일 DB 갱신도 정기 수집이다(feature 적재 전 단계).
     crons["mois_localdata_source_sync"].append(MOIS_SOURCE_SYNC_CRON)
     return dict(crons)
@@ -140,7 +137,7 @@ def test_table_only_uses_rule_values() -> None:
     assert sorted(RUN_PRIORITY_VALUES) == [0, 5, 10]
     # 음수(다른 테넌트 뒤로 밀림)·10 초과(다른 테넌트 굶김)는 규칙 밖이다.
     assert min(JOB_RUN_PRIORITIES.values()) == 0
-    assert max(JOB_RUN_PRIORITIES.values()) == 10
+    assert max(JOB_RUN_PRIORITIES.values()) == 5
 
 
 def test_collection_jobs_follow_their_code_cron_period() -> None:
@@ -158,10 +155,8 @@ def test_realtime_and_hourly_sets_are_the_reviewed_ones() -> None:
     by_value: dict[int, set[str]] = defaultdict(set)
     for name, value in JOB_RUN_PRIORITIES.items():
         by_value[value].add(name)
-    assert by_value[10] == {"transport_state_highway_incidents"}
+    assert not by_value[10]
     assert by_value[5] == {
-        "transport_state_fuel_stations",
-        "transport_state_rest_area_fuel_prices",
         "feature_notice_krforest_landslide_forecast_issues_job",
     }
 
@@ -183,8 +178,9 @@ def test_probe_and_completion_jobs_carry_batch_priority() -> None:
 def test_unknown_job_fails_loudly() -> None:
     with pytest.raises(KeyError, match="JOB_RUN_PRIORITIES"):
         run_priority_tags("feature_place_not_classified_job")
-    assert run_priority.run_priority_tags("transport_state_highway_incidents") == {
-        RUN_PRIORITY_TAG: "10"
+    job = "feature_notice_krforest_landslide_forecast_issues_job"
+    assert run_priority.run_priority_tags(job) == {
+        RUN_PRIORITY_TAG: "5"
     }
 
 

@@ -56,11 +56,6 @@ from .tourapi_photo_gallery import (
     TOURAPI_PHOTO_GALLERY_JOBS,
     TOURAPI_PHOTO_GALLERY_SCHEDULES,
 )
-from .transport_state import (
-    TRANSPORT_STATE_JOBS,
-    TRANSPORT_STATE_SCHEDULES,
-    TRANSPORT_STATE_SENSORS,
-)
 from .wikipedia import WIKIPEDIA_JOBS, WIKIPEDIA_SCHEDULES
 
 REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
@@ -72,10 +67,6 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "offline_upload_store",
     "fetched_at",
     "strict_address",
-    "transport_fuel_stations",
-    "transport_rest_areas",
-    "transport_rail_stations",
-    "transport_ferry_ports",
     "krheritage_items",
     "krheritage_events",
     "mois_license_records",
@@ -91,7 +82,6 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "knps_geosites",
     "datagokr_river_museums",
     "datagokr_visiting_breweries",
-    "transport_shelters",
     "krmount_points",
     "krmount_courses",
     "krforest_mountain_trails",
@@ -108,7 +98,6 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "datagokr_file_data_records",
     "datagokr_file_data_dataset_key",
     "khoa_beaches",
-    "transport_airports",
     "visitkorea_festivals",
     "visitkorea_tourist_attractions",
     "tourapi_gocamping",
@@ -235,7 +224,6 @@ defs = Definitions(
             *MANUAL_PROVIDER_DEDUP_JOBS,
             *RUN_HEARTBEAT_JOBS,
             *FEATURE_OPERATION_COMPLETION_JOBS,
-            *TRANSPORT_STATE_JOBS,
             *WIKIPEDIA_JOBS,
             *TOURAPI_PHOTO_GALLERY_JOBS,
         ],
@@ -246,14 +234,12 @@ defs = Definitions(
         *MOIS_SOURCE_SYNC_SCHEDULES,
         *MANUAL_PROVIDER_DEDUP_SCHEDULES,
         *FILE_REGISTRY_SCAN_SCHEDULES,
-        *TRANSPORT_STATE_SCHEDULES,
         *WIKIPEDIA_SCHEDULES,
         *TOURAPI_PHOTO_GALLERY_SCHEDULES,
     ],
     sensors=[
         *FEATURE_UPDATE_SENSORS,
         *FEATURE_OPERATION_TRACKING_SENSORS,
-        *TRANSPORT_STATE_SENSORS,
         mois_load_continuation_sensor,
         kor_travel_geo_release_sensor,
     ],

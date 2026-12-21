@@ -61,31 +61,11 @@ PROVIDER_MODEL_BINDINGS: Final[Mapping[str, str]] = {
 """
 
 
-def _transport_reason(dataclass_name: str) -> str:
-    return (
-        "kor-travel-transport export를 파싱한 first-party dataclass"
-        f"(``kor_travel_transport.{dataclass_name}``)가 만족한다 — Map은 provider 라이브러리를 "
-        "import하지 않는다(ADR-106). 결박은 "
-        "``tests/unit/test_providers_kor_travel_transport.py``가 isinstance로 고정한다."
-    )
-
-
 PROTOCOLS_WITHOUT_PROVIDER_MODEL: Final[Mapping[str, str]] = {
     # provider 모델이 직접 만족하지 않는 Protocol과 그 사유.
     # 사유 없이 여기에 넣는 것은 게이트를 무력화하는 것과 같다 — 반드시 근거를 적는다.
-    "krairport.AirportMetadataItem": _transport_reason("TransportAirport"),
-    "krex.KrexRestAreaItem": _transport_reason("TransportRestArea"),
-    "krex.KrexRestAreaFuelPriceRecord": _transport_reason("TransportRestAreaFuelPrice"),
-    "krex.KrexTrafficNoticeItem": _transport_reason("TransportHighwayIncident"),
-    "opinet.OpinetStationItem": _transport_reason("TransportFuelStation"),
-    "opinet.OpinetStationWithPrices": _transport_reason("TransportFuelStation"),
-    "opinet.OpinetStationPriceRow": _transport_reason("TransportFuelPrice"),
 }
 """provider 실모델과 결박되지 않는 Protocol과 그 사유.
-
-kor-travel-transport export 계약 shape(opinet·krex·krairport — ADR-106)다. provider 실모델이
-아니라 ``providers.kor_travel_transport``의 dataclass가 만족한다. (visitkorea 축제 매처·매칭 결과
-shape는 2026-11-10 축제 enrichment와 함께 제거했다.)
 
 (옛 kma 전부 — raw dict 기반 row — 와 airkorea·krex 휴게소 기상·krforest 산악기상/
 산불위험 Protocol은 ADR-105로 weather 기능과 함께 제거했다.)

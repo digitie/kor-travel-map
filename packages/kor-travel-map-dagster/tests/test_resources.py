@@ -543,18 +543,6 @@ def test_provider_record_resource_env_mapping() -> None:
     assert specs["visitkorea_festivals"].kor_travel_map_env_names == (
         "KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY",
     )
-    # ADR-106: transport export resource 셋은 같은 연결 설정(base URL + token)을 쓴다
-    # (유가·돌발 PG resource는 ADR-114 결정 7로 퇴역했다).
-    for key in (
-        "transport_fuel_stations",
-        "transport_rest_areas",
-        "transport_airports",
-    ):
-        assert specs[key].kor_travel_map_env_names == (
-            "KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_BASE_URL",
-            "KOR_TRAVEL_MAP_KOR_TRAVEL_TRANSPORT_SERVICE_TOKEN",
-        ), key
-        assert specs[key].provider_package == "kor-travel-transport", key
     assert specs["mois_license_records"].kor_travel_map_env_names == (
         "KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH",
     )

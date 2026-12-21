@@ -95,14 +95,6 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_knps_geometry_records",
         "fetch_knps_point_records",
         "fetch_kor_travel_concierge_youtube_features",
-        "fetch_transport_airports",
-        "fetch_transport_ferry_ports",
-        "fetch_transport_rail_stations",
-        "fetch_transport_rest_area_food",
-        "fetch_transport_rest_area_fuel_prices",
-        "fetch_transport_rest_areas",
-        "fetch_transport_rest_areas_linked",
-        "fetch_transport_highway_incidents",
         "fetch_krforest_arboretums",
         "fetch_krforest_dulle_trails",
         "fetch_krforest_landslide_forecast_issues",
@@ -112,7 +104,6 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_krheritage_items",
         "fetch_mcst_culture_records",
         "fetch_mois_license_records",
-        "fetch_transport_fuel_stations",
         "fetch_seoul_open_data_bookstores",
         "fetch_standard_museums",
         "fetch_standard_parking_lots",
@@ -126,7 +117,6 @@ _EXPECTED_FETCHERS: frozenset[str] = frozenset(
         "fetch_knps_geosites",
         "fetch_datagokr_river_museums",
         "fetch_datagokr_visiting_breweries",
-        "fetch_transport_shelters",
         "fetch_krmount_points",
         "fetch_krmount_courses",
         "fetch_tourapi_durunubi_courses",
@@ -231,7 +221,8 @@ _ENTRYPOINT_PREFIXES: tuple[str, ...] = (
 #: 옮겼다 — 페이지마다 세던 것을 httpx request hook(`_per_request_hooks`)이 시도마다 센다.
 #: 관광 7종은 SDK transport 또는 Transport export 요청 시도마다 센다.
 #: Map #1706 — Weather export 진입점 4개 종료.
-_EXPECTED_FULLY_COUNTED: int = 47
+#: Map #1707 — 수집기 10개 제거. 남은 진입점 전수를 대조한다.
+_EXPECTED_FULLY_COUNTED: int = 37
 
 
 def _module_trees() -> dict[str, ast.Module]:

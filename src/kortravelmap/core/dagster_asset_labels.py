@@ -5,8 +5,6 @@ from __future__ import annotations
 from typing import Final
 
 DAGSTER_ASSET_KOREAN_LABELS: Final[dict[str, str]] = {
-    "feature_place_transport_fuel_stations": "주유소 위치",
-    "feature_place_transport_rest_areas": "고속도로 휴게소",
     "feature_place_krheritage_items": "국가유산",
     "feature_event_krheritage_events": "국가유산 행사",
     "feature_place_mois_licenses": "인허가 장소",
@@ -18,7 +16,6 @@ DAGSTER_ASSET_KOREAN_LABELS: Final[dict[str, str]] = {
     "feature_place_knps_geosites": "국가지질공원 지질명소",
     "feature_place_datagokr_river_museums": "강문화관",
     "feature_place_datagokr_visiting_breweries": "찾아가는 양조장",
-    "feature_place_transport_shelters": "졸음쉼터",
     "feature_place_krmount_points": "숲길 POI",
     "feature_route_krmount_courses": "숲길 GPX 코스",
     "feature_route_krforest_mountain_trails": "산림청 등산로",
@@ -36,9 +33,6 @@ DAGSTER_ASSET_KOREAN_LABELS: Final[dict[str, str]] = {
     "feature_place_tourapi_gocamping": "캠핑장(고캠핑)",
     "feature_place_datagokr_file_data": "공공 파일 장소",
     "feature_place_khoa_beaches": "해수욕장",
-    "feature_place_transport_airports": "공항",
-    "feature_place_transport_rail_stations": "철도역",
-    "feature_place_transport_ferry_ports": "여객선 항구",
     "feature_place_kor_travel_concierge_youtube": "영상 기반 장소 후보",
     "feature_event_visitkorea_festivals": "축제·행사(TourAPI)",
     "feature_place_mcst_culture": "문화시설 파일데이터",

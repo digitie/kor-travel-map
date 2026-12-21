@@ -49,15 +49,13 @@ def test_frequent_jobs_run_in_a_single_process() -> None:
     frequent = [
         name
         for name in names
-        if name.startswith("transport_state_")
-        or name
-        in {
+        if name in {
             "feature_operation_completion",
             "feature_update_request_worker",
             "map_run_heartbeat",
         }
     ]
-    assert len(frequent) == 9
+    assert len(frequent) == 3
     assert {names[name] for name in frequent} == {SINGLE_PROCESS_EXECUTOR.name}
 
 

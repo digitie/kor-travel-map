@@ -14,25 +14,16 @@ gateway 신규 생성 금지 (ADR-006).
 | ``khoa`` | python-khoa-api | 해수욕장 place |
 | ``knps`` | python-knps-api | 국립공원 file dataset |
 | ``kor_travel_concierge`` | kor-travel-concierge | YouTube 장소 후보 |
-| ``kor_travel_transport`` | kor-travel-transport | transport export 계약·파서(ADR-106) |
-| ``kor_travel_transport_state`` | kor-travel-transport | export → Valkey 상태 값(ADR-114) |
-| ``krairport`` | kor-travel-transport | 공항 메타데이터 |
-| ``krex`` | kor-travel-transport | 휴게소·휴게소 유가·고속도로 돌발 |
 | ``krforest`` | python-krforest-api | 휴양림·수목원·등산로·둘레길 |
 | ``krforest_safety`` | python-krforest-api | 산사태 예보 notice |
 | ``krheritage`` | python-krheritage-api | 국가유산 place/area/event |
 | ``mcst`` | python-mcst-api | 문체부 파일데이터 CSV |
 | ``mois`` | python-mois-api | 인허가 LOCALDATA lifecycle |
-| ``opinet`` | kor-travel-transport | 주유소·유가 |
-| ``rest_area_food`` | kor-travel-transport | 휴게소 KREX 코드 연결·메뉴 요약·주유소 짝(ADR-127) |
-| ``rest_area_state_ids`` | kor-travel-transport | 휴게소 Valkey 상태 id(ADR-136) |
-| ``fuel_station_state_ids`` | kor-travel-transport | 주유소 Valkey 상태 id |
 | ``standard_data`` | data.go.kr 표준데이터 | 표준데이터 5종 |
-| ``travel_content`` | krmount·knps·krforest·datagokr·Transport | 숲길·관광 장소·졸음쉼터 |
+| ``travel_content`` | krmount·knps·krforest·datagokr | 숲길·관광 장소 |
 | ``tourapi_durunubi`` | python-visitkorea-api | TourAPI 두루누비 걷기·자전거 코스 route(ADR-130) |
 | ``tourapi_gocamping`` | python-visitkorea-api | TourAPI 고캠핑 캠핑장 place(ADR-130) |
 | ``tourapi_photo_gallery`` | python-visitkorea-api | 관광사진 보조 이미지(ADR-130) |
-| ``transport_reference_places`` | kor-travel-transport | 철도역·여객선 항구 place(ADR-120) |
 | ``visitkorea`` | python-visitkorea-api | TourAPI 축제·행사 event(유일한 축제 원천) |
 | ``visitkorea_attractions`` | python-visitkorea-api | TourAPI 관광지 place(#1459) |
 | ``wikipedia`` | Wikipedia-API(PyPI) + Wikidata | 위키백과 보조 안내 장소↔문서 매칭(ADR-131) |
@@ -98,34 +89,6 @@ from kortravelmap.providers.kor_travel_concierge import (
     KOR_TRAVEL_CONCIERGE_YOUTUBE_CATEGORY_FALLBACK,
     KorTravelConciergeFeatureItem,
     kor_travel_concierge_items_to_bundles,
-)
-from kortravelmap.providers.kor_travel_transport import (
-    DATASET_KEY_AIRPORTS,
-    DATASET_KEY_FUEL_PRICES,
-    DATASET_KEY_FUEL_STATIONS,
-    DATASET_KEY_HIGHWAY_INCIDENTS,
-    DATASET_KEY_REST_AREA_FUEL_PRICES,
-    DATASET_KEY_REST_AREAS,
-    KOR_TRAVEL_TRANSPORT_PROVIDER_NAME,
-    TransportExportContractError,
-)
-from kortravelmap.providers.krairport import (
-    AIRPORT_CATEGORY,
-    AIRPORT_MARKER_COLOR,
-    AirportMetadataItem,
-    airports_to_bundles,
-)
-from kortravelmap.providers.krex import (
-    REST_AREA_CATEGORY,
-    REST_AREA_MARKER_COLOR,
-    REST_AREA_MARKER_ICON,
-    TRAFFIC_NOTICE_CATEGORY,
-    TRAFFIC_NOTICE_MARKER_COLOR,
-    TRAFFIC_NOTICE_MARKER_ICON,
-    KrexRestAreaItem,
-    KrexTrafficNoticeItem,
-    rest_areas_to_bundles,
-    traffic_notices_to_bundles,
 )
 from kortravelmap.providers.krforest import (
     ARBORETUM_CATEGORY,
@@ -211,17 +174,6 @@ from kortravelmap.providers.mois import (
 )
 from kortravelmap.providers.mois import (
     PROVIDER_NAME as MOIS_PROVIDER_NAME,
-)
-from kortravelmap.providers.opinet import (
-    OPINET_PRODUCT_KEY_MAP,
-    OPINET_PRODUCT_NAME_KO,
-    OPINET_STATION_CATEGORY,
-    OPINET_STATION_MARKER_COLOR,
-    OPINET_STATION_MARKER_ICON,
-    OpinetStationItem,
-    OpinetStationWithPrices,
-    station_prices_to_features_and_values,
-    stations_to_bundles,
 )
 from kortravelmap.providers.standard_data import (
     CITY_PARK_CATEGORY,
@@ -340,20 +292,6 @@ __all__ = [
     "DATASET_KEY_BEACHES",
     "BEACH_CATEGORY",
     "BEACH_MARKER_COLOR",
-    # kor-travel-transport export 계약 (ADR-106)
-    "KOR_TRAVEL_TRANSPORT_PROVIDER_NAME",
-    "DATASET_KEY_FUEL_STATIONS",
-    "DATASET_KEY_FUEL_PRICES",
-    "DATASET_KEY_REST_AREAS",
-    "DATASET_KEY_REST_AREA_FUEL_PRICES",
-    "DATASET_KEY_HIGHWAY_INCIDENTS",
-    "DATASET_KEY_AIRPORTS",
-    "TransportExportContractError",
-    # 공항 (원천 kor-travel-transport)
-    "AirportMetadataItem",
-    "airports_to_bundles",
-    "AIRPORT_CATEGORY",
-    "AIRPORT_MARKER_COLOR",
     # visitkorea 축제·행사 (2026-11-10 — TourAPI contentTypeId 15 → event 1차, 유일한 축제 원천)
     "VisitKoreaFestivalItem",
     "tourapi_festivals_to_bundles",
@@ -398,11 +336,6 @@ __all__ = [
     "LANDSLIDE_FORECAST_SOURCE_ENTITY_TYPE",
     "LANDSLIDE_FORECAST_MARKER_ICON",
     "LANDSLIDE_FORECAST_MARKER_COLOR",
-    # opinet 주유소·유가 (원천 kor-travel-transport)
-    "OpinetStationItem",
-    "OpinetStationWithPrices",
-    "station_prices_to_features_and_values",
-    "stations_to_bundles",
     "MCST_EXCLUDED_FILE_DATASETS",
     "MCST_FILE_DATASETS",
     "MCST_MARKER_COLOR",
@@ -410,22 +343,6 @@ __all__ = [
     "McstDatasetSpec",
     "file_rows_to_bundles",
     "parse_kcisa_coordinates",
-    "OPINET_PRODUCT_KEY_MAP",
-    "OPINET_PRODUCT_NAME_KO",
-    "OPINET_STATION_CATEGORY",
-    "OPINET_STATION_MARKER_ICON",
-    "OPINET_STATION_MARKER_COLOR",
-    # krex (PR#45 — Sprint 2 §2.4 multi-kind; 휴게소 기상은 ADR-105로 제거)
-    "KrexRestAreaItem",
-    "KrexTrafficNoticeItem",
-    "rest_areas_to_bundles",
-    "traffic_notices_to_bundles",
-    "REST_AREA_CATEGORY",
-    "TRAFFIC_NOTICE_CATEGORY",
-    "REST_AREA_MARKER_ICON",
-    "REST_AREA_MARKER_COLOR",
-    "TRAFFIC_NOTICE_MARKER_ICON",
-    "TRAFFIC_NOTICE_MARKER_COLOR",
     # mois (Sprint 4a — MOIS 인허가 LOCALDATA, ADR-024/034 ⑦)
     "MoisLicensePlaceRecord",
     "license_record_to_bundle",

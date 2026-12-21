@@ -59,25 +59,8 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
     _handler(
         "feature_place_datagokr_visiting_breweries_job", "feature_place_datagokr_visiting_breweries"
     ),
-    _handler("feature_place_transport_shelters_job", "feature_place_transport_shelters"),
     _handler("feature_place_krmount_points_job", "feature_place_krmount_points"),
     _handler("feature_route_krmount_courses_job", "feature_route_krmount_courses"),
-    _handler(
-        "feature_place_transport_fuel_stations_job",
-        "feature_place_transport_fuel_stations",
-    ),
-    _handler(
-        "feature_place_transport_rest_areas_job",
-        "feature_place_transport_rest_areas",
-    ),
-    _handler(
-        "feature_place_transport_rail_stations_job",
-        "feature_place_transport_rail_stations",
-    ),
-    _handler(
-        "feature_place_transport_ferry_ports_job",
-        "feature_place_transport_ferry_ports",
-    ),
     _handler("feature_place_krheritage_items_job", "feature_place_krheritage_items"),
     _handler("feature_event_krheritage_events_job", "feature_event_krheritage_events"),
     _handler("feature_place_mois_licenses_job", "feature_place_mois_licenses"),
@@ -133,7 +116,6 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
     ),
     _handler("feature_place_tourapi_gocamping_job", "feature_place_tourapi_gocamping"),
     _handler("feature_place_khoa_beaches_job", "feature_place_khoa_beaches"),
-    _handler("feature_place_transport_airports_job", "feature_place_transport_airports"),
     _handler(
         "feature_place_kor_travel_concierge_youtube_job",
         "feature_place_kor_travel_concierge_youtube",

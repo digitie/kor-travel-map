@@ -49,12 +49,6 @@ from .assets import (
     feature_place_standard_tourist_attractions,
     feature_place_standard_traditional_markets,
     feature_place_tourapi_gocamping,
-    feature_place_transport_airports,
-    feature_place_transport_ferry_ports,
-    feature_place_transport_fuel_stations,
-    feature_place_transport_rail_stations,
-    feature_place_transport_rest_areas,
-    feature_place_transport_shelters,
     feature_place_visitkorea_tourist_attractions,
     feature_route_krforest_dulle_trails,
     feature_route_krforest_mountain_trails,
@@ -227,43 +221,6 @@ def _datagokr_file_data_schedule_specs() -> tuple[FeatureLoadScheduleSpec, ...]:
 
 
 FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
-    # 아래 둘(과 공항)은 kor-travel-transport export를 읽는다(ADR-106). 상류 쿼터는 transport가
-    # 지고, Map은 transport 수집 주기 뒤에 맞춘다. 유가·돌발 PG 적재는 ADR-114 결정 7(1단계,
-    # migration 419)로 퇴역했다 — 그 현재 상태는 Valkey(`transport_state`)가 든다.
-    FeatureLoadScheduleSpec(
-        asset=feature_place_transport_fuel_stations,
-        job_name="feature_place_transport_fuel_stations_job",
-        schedule_name="feature_place_transport_fuel_stations_weekly_schedule",
-        # 이름의 ``weekly``는 역사다 — 이름을 바꾸면 prod의 RUNNING instigator가 로드할 수 없는
-        # 행으로 남는다(docs/runbooks/docker-app.md "날씨 제거 배포의 전제").
-        # 주기는 아래 cron이 정본이다.
-        # 매일 00:35 KST — 02:15~06:15 월·주간 적재 띠와 05:45~07:00 창을 피한다. 원천 payload에서
-        # 가격·판촉 키를 빼(providers.opinet.OPINET_STATION_VOLATILE_RAW_KEYS) 바뀐 주유소만 쓰고
-        # 역지오코딩하므로 몇 분이다. 배포 뒤 첫 적재만 payload 모양이 바뀌어 전량(약 75분)이다.
-        cron_schedule="35 0 * * *",
-        description="주유소 place Feature 매일 적재(transport export, 바뀐 주유소만 쓴다).",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_transport_rest_areas,
-        job_name="feature_place_transport_rest_areas_job",
-        schedule_name="feature_place_transport_rest_areas_weekly_schedule",
-        cron_schedule="20 4 * * 1",
-        description="고속도로 휴게소 place Feature 주 1회 적재(transport export).",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_transport_rail_stations,
-        job_name="feature_place_transport_rail_stations_job",
-        schedule_name="feature_place_transport_rail_stations_weekly_schedule",
-        cron_schedule="30 4 * * 1",
-        description="도시·광역철도 역 place 주 1회 적재(transport 기준정보, ADR-120).",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_transport_ferry_ports,
-        job_name="feature_place_transport_ferry_ports_job",
-        schedule_name="feature_place_transport_ferry_ports_weekly_schedule",
-        cron_schedule="40 4 * * 1",
-        description="여객선 항구 place Feature 주 1회 적재(transport 기준정보 export, ADR-120).",
-    ),
     FeatureLoadScheduleSpec(
         asset=feature_place_krheritage_items,
         job_name="feature_place_krheritage_items_job",
@@ -355,13 +312,6 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         schedule_name="feature_place_datagokr_visiting_breweries_monthly_schedule",
         cron_schedule="15 3 13 * *",
         description="찾아가는 양조장 월 1회 적재.",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_transport_shelters,
-        job_name="feature_place_transport_shelters_job",
-        schedule_name="feature_place_transport_shelters_monthly_schedule",
-        cron_schedule="15 3 14 * *",
-        description="졸음쉼터 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_krmount_points,
@@ -487,13 +437,6 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         schedule_name="feature_place_khoa_beaches_monthly_schedule",
         cron_schedule="55 4 4 * *",
         description="해양수산부 해수욕장정보 place Feature 월 1회 적재.",
-    ),
-    FeatureLoadScheduleSpec(
-        asset=feature_place_transport_airports,
-        job_name="feature_place_transport_airports_job",
-        schedule_name="feature_place_transport_airports_monthly_schedule",
-        cron_schedule="5 5 4 * *",
-        description="공항 place Feature 월 1회 적재(transport export).",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_kor_travel_concierge_youtube,
