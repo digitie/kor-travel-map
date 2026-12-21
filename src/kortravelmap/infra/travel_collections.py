@@ -10,6 +10,7 @@ from kortravelmap.dto import FeatureBundle
 
 # 산은 공식 100대 명산 디렉터리로만 식별한다. 대표 코스는 봉우리로 바꾸지 않는다.
 # 운영자가 연결하거나 제외한 item을 다시 쓰지 않는다.
+# 수집 역할은 컬렉션을 조회만 한다. 공개 스냅샷은 항목 revision을 포함한 item_set_hash로 갱신된다.
 _INSERT = text("""
 WITH added AS (
     INSERT INTO feature.curation_items
@@ -25,7 +26,7 @@ WITH added AS (
         AND link.source_role='primary'
     WHERE c.collection_key=:collection AND c.archived_at IS NULL
     ON CONFLICT (collection_id,external_item_id,external_component_id) DO NOTHING
-    RETURNING collection_id,curation_item_id,feature_id,source_record_key,
+    RETURNING curation_item_id,feature_id,source_record_key,
               accepted_link_decision_id,external_item_id
 ), decisions AS (
     INSERT INTO feature.curation_link_decisions (
@@ -36,29 +37,53 @@ WITH added AS (
            'official-travel-v1',jsonb_build_object('source_record_key',source_record_key,
            'external_item_id',external_item_id),'system:travel-content'
     FROM added WHERE feature_id IS NOT NULL
-), refreshed AS (
-    UPDATE feature.curation_items i
-    SET source_record_key=rec.source_record_key, source_updated_at=now(),
-        updated_at=now(), row_revision=i.row_revision+1
-    FROM feature.curation_collections c, provider_sync.source_records rec,
-         provider_sync.source_records prior, provider_sync.source_entity_heads head,
-         feature.curation_link_decisions decision
-    WHERE c.collection_key=:collection AND c.archived_at IS NULL
-      AND i.collection_id=c.collection_id AND i.external_item_id=:external_id
-      AND i.external_component_id='primary' AND i.archived_at IS NULL
-      AND i.status='included' AND i.operator_updated_at IS NULL
-      AND decision.decision_id=i.accepted_link_decision_id
-      AND decision.resolver_version='official-travel-v1'
-      AND rec.source_record_key=:source_key AND prior.source_record_key=i.source_record_key
-      AND rec.source_entity_key=prior.source_entity_key
-      AND head.current_source_record_key=rec.source_record_key
-      AND head.source_entity_key=rec.source_entity_key
-      AND rec.source_record_key<>prior.source_record_key
-    RETURNING i.collection_id
 )
-UPDATE feature.curation_collections SET updated_at=now(),row_revision=row_revision+1
-WHERE collection_id IN (SELECT collection_id FROM added UNION SELECT collection_id FROM refreshed)
+UPDATE feature.curation_items i
+SET source_record_key=rec.source_record_key, source_updated_at=now(),
+    updated_at=now(), row_revision=i.row_revision+1
+FROM feature.curation_collections c, provider_sync.source_records rec,
+     provider_sync.source_records prior, provider_sync.source_entity_heads head,
+     feature.curation_link_decisions decision
+WHERE c.collection_key=:collection AND c.archived_at IS NULL
+  AND i.collection_id=c.collection_id AND i.external_item_id=:external_id
+  AND i.external_component_id='primary' AND i.archived_at IS NULL
+  AND i.status='included' AND i.operator_updated_at IS NULL
+  AND decision.decision_id=i.accepted_link_decision_id
+  AND decision.resolver_version='official-travel-v1'
+  AND rec.source_record_key=:source_key AND prior.source_record_key=i.source_record_key
+  AND rec.source_entity_key=prior.source_entity_key
+  AND head.current_source_record_key=rec.source_record_key
+  AND head.source_entity_key=rec.source_entity_key
+  AND rec.source_record_key<>prior.source_record_key
 """)
+
+
+async def advance_edited_membership(
+    session: AsyncSession, dataset: str, previous_key: str, current_key: str
+) -> None:
+    """원천 전환으로 편집 항목이 숨겨지거나 다시 보일 때만 버전을 올린다.
+
+    공개 조건은 항목에 고정된 키와 원천의 현재 키가 같아야 한다. 운영자가
+    편집한 내용, 연결 결정과 고정 키는 그대로 두고 이전 키로의 복귀도 처리한다.
+    """
+    await session.execute(
+        text("""
+        UPDATE feature.curation_items AS i
+        SET row_revision = i.row_revision + 1
+        FROM feature.curation_collections AS c
+        WHERE c.collection_key = :collection AND i.collection_id = c.collection_id
+          AND i.source_record_key IN (:previous_key, :current_key)
+          AND i.operator_updated_at IS NOT NULL
+          AND i.status = 'included' AND i.archived_at IS NULL AND i.source_present
+        """),
+        {
+            "collection": (
+                "forest-top-100" if dataset == "krmount_courses" else "visiting-breweries"
+            ),
+            "previous_key": previous_key,
+            "current_key": current_key,
+        },
+    )
 
 
 async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle]) -> None:
@@ -95,22 +120,17 @@ async def reconcile_brewery_memberships(session: AsyncSession, entity_ids: set[s
         return
     await session.execute(
         text("""
-        WITH changed AS (
-            UPDATE feature.curation_items i
-            SET source_present = NOT i.source_present, source_updated_at = now(),
-                updated_at = now(), row_revision = i.row_revision + 1
-            FROM feature.curation_collections c, feature.curation_link_decisions d
-            WHERE c.collection_key = 'visiting-breweries' AND c.archived_at IS NULL
-              AND i.collection_id = c.collection_id AND i.archived_at IS NULL
-              AND i.external_component_id = 'primary' AND i.external_item_id LIKE '15048756:%'
-              AND i.status = 'included' AND i.operator_updated_at IS NULL
-              AND d.decision_id = i.accepted_link_decision_id
-              AND d.actor = 'system:travel-content' AND d.resolver_version = 'official-travel-v1'
-              AND i.source_present <> (i.external_item_id = ANY(CAST(:ids AS text[])))
-            RETURNING i.collection_id
-        )
-        UPDATE feature.curation_collections SET updated_at = now(), row_revision = row_revision + 1
-        WHERE collection_id IN (SELECT collection_id FROM changed)
+        UPDATE feature.curation_items i
+        SET source_present = NOT i.source_present, source_updated_at = now(),
+            updated_at = now(), row_revision = i.row_revision + 1
+        FROM feature.curation_collections c, feature.curation_link_decisions d
+        WHERE c.collection_key = 'visiting-breweries' AND c.archived_at IS NULL
+          AND i.collection_id = c.collection_id AND i.archived_at IS NULL
+          AND i.external_component_id = 'primary' AND i.external_item_id LIKE '15048756:%'
+          AND i.status = 'included' AND i.operator_updated_at IS NULL
+          AND d.decision_id = i.accepted_link_decision_id
+          AND d.actor = 'system:travel-content' AND d.resolver_version = 'official-travel-v1'
+          AND i.source_present <> (i.external_item_id = ANY(CAST(:ids AS text[])))
         """),
         {"ids": [f"15048756:{key}" for key in entity_ids]},
     )
