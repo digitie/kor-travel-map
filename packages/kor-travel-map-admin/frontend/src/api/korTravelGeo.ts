@@ -126,7 +126,9 @@ const SETTLED_GEOCODE_MIN_CONFIDENCE = 0.6;
  * 사람이 고르지 않아도 되는 정지오코딩 후보. 없으면 null이고, 목록에서 고르게 한다.
  *
  * geo가 모호하다고 답했거나, 신뢰도가 하한에 못 미치거나, 최고 신뢰도가 같은 후보들의
- * 법정동코드가 갈리면(번지 없이 리 이름만 물은 경우) 정해지지 않은 것이다.
+ * 행정구역이 갈리면(번지 없이 리 이름만 물은 경우) 정해지지 않은 것이다. 10자리 법정동코드로
+ * 비교하고, 그것을 가진 후보가 없으면 시군구코드로 비교한다. 적재의
+ * `_best_geocode_candidate`와 같은 규칙이다.
  */
 export function settledGeocodeCandidate(
   response: KorTravelGeoResponse,
@@ -137,12 +139,22 @@ export function settledGeocodeCandidate(
   const best = Math.max(0, ...response.candidates.map(confidence));
   if (best < SETTLED_GEOCODE_MIN_CONFIDENCE) return null;
   const tied = response.candidates.filter((item) => confidence(item) === best);
-  const codes = new Set(
-    tied
-      .map((item) => korTravelGeoCodesFromCandidate(item).legal_dong_code)
-      .filter((code) => code !== undefined),
-  );
-  return codes.size <= 1 ? (tied[0] ?? null) : null;
+  const codeReaders = [
+    (codes: KorTravelGeoCodes) =>
+      codes.legal_dong_code?.length === 10 ? codes.legal_dong_code : undefined,
+    (codes: KorTravelGeoCodes) => codes.sigungu_code,
+  ];
+  for (const read of codeReaders) {
+    const coded = tied.filter(
+      (item) => read(korTravelGeoCodesFromCandidate(item)) !== undefined,
+    );
+    if (coded.length === 0) continue;
+    const distinct = new Set(
+      coded.map((item) => read(korTravelGeoCodesFromCandidate(item))),
+    );
+    return distinct.size === 1 ? (coded[0] ?? null) : null;
+  }
+  return tied[0] ?? null;
 }
 
 export function korTravelGeoCandidateToCoord(

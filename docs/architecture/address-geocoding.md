@@ -138,7 +138,8 @@ async with httpx.AsyncClient(base_url=settings.kor_travel_geo_base_url) as http:
 
 매핑은 §4. `status != "OK"`/결과 없음/(reverse) `max_distance_m` 초과/(geocode)
 `min_confidence` 미달/(geocode) geo가 `ambiguous`라고 답함/(geocode) 최고 신뢰도가 같은
-후보들의 법정동코드가 갈림(번지 없이 리 이름만 물은 경우)이면 `None`. geocode의 하한은
+후보들의 행정구역이 갈림(번지 없이 리 이름만 물은 경우)이면 `None`. 10자리 법정동코드로 비교하고, 그것을 가진 후보가
+없으면(행정동 이름, 길 이름) 시군구코드로 비교한다. geocode의 하한은
 `ADDRESS_CODE_MIN_CONFIDENCE`(0.6)가 기본값이다. geo는 행정구역을 하나로 정하지 못한 지번에
 0.5 이하를, 이름이 비슷한 다른 길에는 닮은 정도(0.42부터)를 준다. 좌표를 핀으로 쓰는 하한은 따로 0.9다(`ADDRESS_PIN_MIN_CONFIDENCE`). `None`을
 받은 호출자는 다음 경로로 간다. 오프라인 업로드는 좌표 역지오코딩으로 코드를 구한다. 그것도 안

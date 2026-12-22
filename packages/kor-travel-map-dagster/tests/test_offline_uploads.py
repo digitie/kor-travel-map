@@ -7,7 +7,6 @@ from typing import Any
 
 import httpx
 import pytest
-from kortravelmap import geocoding
 from kortravelmap.client import IntegrityFindingSyncResult
 from kortravelmap.dto import Address
 from kortravelmap.infra import outbound_http
@@ -16,6 +15,7 @@ from kortravelmap.infra.jobs_repo import ImportJob
 from kortravelmap.infra.offline_upload_repo import OfflineUpload
 from kortravelmap.offline_upload import OfflineUploadLoadResult
 
+from kortravelmap import geocoding
 from kortravelmap.dagster.offline_uploads import offline_upload_load_job
 
 pytestmark = pytest.mark.filterwarnings(

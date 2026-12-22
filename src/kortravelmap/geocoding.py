@@ -948,17 +948,32 @@ def _candidate_bjd_code(candidate: KraddrCandidateV2) -> str | None:
         return None
 
 
+def _candidate_sigungu_code(candidate: KraddrCandidateV2) -> str | None:
+    """후보의 시군구코드. 없으면 법정동코드 자리의 앞 다섯 자리를 쓴다."""
+    address, region = candidate.address, candidate.region
+    raw = (address.legal_dong_code if address else None) or (region.bjd_cd if region else None)
+    return _five_digits_or_none(region.sig_cd if region else None) or _five_digits_or_none(
+        raw[:5] if raw else None
+    )
+
+
 def _best_geocode_candidate(usable: Sequence[KraddrCandidateV2]) -> KraddrCandidateV2 | None:
-    """신뢰도가 가장 높은 후보. 그런 후보들의 법정동코드가 갈리면 ``None``이다.
+    """신뢰도가 가장 높은 후보. 그런 후보들의 행정구역이 갈리면 ``None``이다.
 
     번지 없이 리 이름만 물으면 geo는 전국의 같은 이름을 모두 0.98로, ``ambiguous`` 표시 없이 준다.
-    첫 후보를 고르면 추측이다. 코드가 없는 후보는 세지 않는다.
+    첫 후보를 고르면 추측이다. 법정동코드로 비교하고, 그것을 가진 후보가 하나도 없으면(행정동
+    이름은 8자리 코드로 오고 길 이름은 코드 없이 온다) 시군구코드로 비교한다. 비교한 코드가 없는
+    후보는 세지 않으며, 코드가 있는 후보를 먼저 고른다.
     """
     if not usable:
         return None
-    best = max(usable, key=lambda c: c.confidence)
-    tied = {_candidate_bjd_code(c) for c in usable if c.confidence == best.confidence}
-    return best if len(tied - {None}) <= 1 else None
+    top = max(c.confidence for c in usable)
+    tied = [c for c in usable if c.confidence == top]
+    for code_of in (_candidate_bjd_code, _candidate_sigungu_code):
+        coded = [(code, c) for c in tied if (code := code_of(c)) is not None]
+        if coded:
+            return coded[0][1] if len({code for code, _ in coded}) == 1 else None
+    return tied[0]
 
 
 GeocodeDiscardReason = Literal["ambiguous", "low_confidence", "not_found"]
@@ -976,10 +991,10 @@ def _geocode_discard_reason(
     """``geocode_response_to_address``가 행정코드를 내지 못한 답이 왜 버려졌는가."""
     if _is_ambiguous(response):
         return "ambiguous"
-    coded = [c for c in response.candidates if _candidate_bjd_code(c) is not None]
-    if response.status != _STATUS_OK or not coded:
+    found = [c for c in response.candidates if c.address is not None]
+    if response.status != _STATUS_OK or not found:
         return "not_found"
-    usable = [c for c in coded if c.confidence >= min_confidence]
+    usable = [c for c in found if c.confidence >= min_confidence]
     if not usable:
         return "low_confidence"
     return "ambiguous" if _best_geocode_candidate(usable) is None else "not_found"
@@ -995,7 +1010,7 @@ def geocode_response_to_coordinate(
     ``status != "OK"`` 이거나 모호한 답이거나 좌표 있는 candidate가 없으면 ``None``.
     ``confidence``가 ``min_confidence`` 미만인 candidate는 제외하고, 남은 것 중
     confidence 최댓값 candidate의 ``point.lon/lat``을 좌표로 옮긴다. 최댓값이 같은 후보들의
-    법정동코드가 갈리면 ``None``이다. 이전
+    행정구역이 갈리면 ``None``이다. 이전
     pre-ADR-062 응답(``point.x/y``)은 REST 파서에서만 호환 fallback으로 받는다.
     """
     if response.status != _STATUS_OK or not response.candidates or _is_ambiguous(response):
@@ -1026,7 +1041,7 @@ def geocode_response_to_address(
     structured ``address.legal_dong_code``/``region.bjd_cd``만 사용한다. 좌표만
     필요하면 ``geocode_response_to_coordinate``를 사용한다. geo가 모호하다고 밝힌 답은 신뢰도와
     상관없이 버린다. 후보마다 행정코드가 달라 어느 것을 골라도 추측이다. 표시가 없어도 최고
-    신뢰도 후보들의 법정동코드가 갈리면 같은 이유로 버린다.
+    신뢰도 후보들의 행정구역이 갈리면 같은 이유로 버린다.
     """
     if response.status != _STATUS_OK or not response.candidates or _is_ambiguous(response):
         return None

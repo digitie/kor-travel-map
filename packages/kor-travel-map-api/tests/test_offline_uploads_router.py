@@ -1565,7 +1565,6 @@ def test_validate_offline_upload_asks_geo_once_more_and_reports_discards(
 ) -> None:
     """geo가 한 번 거절하면 다시 묻고, 정하지 못한 주소 수를 응답에 싣는다."""
     from kortravelmap import geocoding
-
     from kortravelmap.api.routers import offline_uploads as router_mod
 
     body = b"name,lon,lat,address\nA,126.9,37.5,somewhere\n"

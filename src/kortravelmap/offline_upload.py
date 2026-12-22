@@ -80,8 +80,8 @@ if TYPE_CHECKING:
 
     from kortravelmap.geocoding import (
         AddressResolver,
-        GeocodeDiscardReason,
         GeoCallStats,
+        GeocodeDiscardReason,
         ReverseGeocoder,
     )
 

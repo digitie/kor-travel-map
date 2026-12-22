@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
@@ -2226,6 +2226,46 @@ def test_tied_best_candidates_with_different_codes_are_dropped(
     assert (coord is not None) is (code is not None)
 
 
+@pytest.mark.parametrize(
+    ("codes", "sigungu_code", "lon"),
+    [
+        # 중앙동: 행정동 이름이라 8자리 코드로 온다. 시군구가 다르면 버린다.
+        ([("41115550", "41115"), ("26110510", "26110")], None, None),
+        # 시군구코드가 없으면 8자리 코드의 앞 다섯 자리로 비교한다.
+        ([("41115550", None), ("26110510", None)], None, None),
+        # 중앙로: 길 이름만 물어 법정동코드가 없다.
+        ([(None, "41115"), (None, "26110")], None, None),
+        # 같은 시군구면 정해진 것이다.
+        ([(None, "41115"), (None, "41115")], "41115", 127.0),
+        # 코드 없는 후보가 먼저 와도 코드 있는 후보를 고른다.
+        ([(None, None), ("4377034021", "43770")], "43770", 127.1),
+        ([(None, None), (None, "41115")], "41115", 127.1),
+        # 비교할 것이 하나도 없으면 전처럼 첫 후보다.
+        ([(None, None), (None, None)], None, 127.0),
+    ],
+)
+def test_tied_candidates_without_a_dong_code_are_compared_by_sigungu(
+    codes: list[tuple[str | None, str | None]], sigungu_code: str | None, lon: float | None
+) -> None:
+    response = _GeoResp(
+        candidates=tuple(
+            _CandV2(
+                confidence=0.98,
+                match_kind="region",
+                address=replace(_FULL_ADDR_ROAD, legal_dong_code=dong),
+                region=replace(_FULL_REGION, bjd_cd=dong, sig_cd=sigungu),
+                point=_Point(lon=127.0 + index / 10, lat=37.0),
+            )
+            for index, (dong, sigungu) in enumerate(codes)
+        )
+    )
+    address = geocode_response_to_address(response)
+    coord = geocode_response_to_coordinate(response)
+    assert (address.sigungu_code if address is not None else None) == sigungu_code
+    assert (address is None) is (lon is None)
+    assert (float(coord.lon) if coord is not None else None) == lon
+
+
 def test_response_converters_use_the_code_floor_by_default() -> None:
     """변환 함수를 바로 부르는 곳(관리자 이슈)도 하한을 받는다."""
     low, enough = (
@@ -2262,6 +2302,7 @@ def _run_statuses(
 
     monkeypatch.setattr(asyncio, "sleep", _sleep)
     calls: list[int] = []
+    errors: list[GeoRequestError] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         status, headers = script[len(calls)]
@@ -2269,18 +2310,17 @@ def _run_statuses(
         body = _OK_REGIONS if status == 200 else {"code": "E0200"}
         return httpx.Response(status, headers=headers, json=body)
 
-    async def _run() -> bool:
+    async def _run() -> None:
         async with _mock_client(handler) as http:
             client = _geo_client(http, transient_attempts=attempts)
             try:
                 await client.regions_within_radius(lon=126.978, lat=37.5665)
             except GeoRequestError as exc:
-                assert exc.upstream_unavailable
-                return False
-            return True
+                errors.append(exc)
 
-    succeeded = asyncio.run(_run())
-    return len(calls), sleeps, succeeded
+    asyncio.run(_run())
+    assert all(error.upstream_unavailable for error in errors)
+    return len(calls), sleeps, not errors
 
 
 @pytest.mark.parametrize(

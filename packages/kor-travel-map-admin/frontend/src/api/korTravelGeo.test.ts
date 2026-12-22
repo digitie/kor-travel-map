@@ -89,6 +89,11 @@ describe("settledGeocodeCandidate", () => {
     expect(answer([first, at(0.95, "1111011900"), at(0.95)])).toBe(first);
   });
 
+  it("코드 없는 후보가 먼저 와도 코드 있는 후보를 고른다", () => {
+    const coded = at(0.98, "4377034021");
+    expect(answer([at(0.98), coded])).toBe(coded);
+  });
+
   it.each([
     ["모호하다고 답함", [at(0.95, "1111011900")], true],
     ["신뢰도가 하한에 못 미침", [at(0.59, "1111011900")], false],
@@ -96,6 +101,11 @@ describe("settledGeocodeCandidate", () => {
     [
       "동점 후보의 법정동이 다름",
       [at(0.98, "4311025021"), at(0.98, "4413025022")],
+      false,
+    ],
+    [
+      "행정동 이름이라 8자리 코드뿐이고 시군구가 다름",
+      [at(0.98, "41115550"), at(0.98, "26110510")],
       false,
     ],
     ["후보가 없음", [], false],
