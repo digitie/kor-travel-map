@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence, S
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 
 from kortravelcommon.deadline import DeadlineExceeded, call_with_deadline
 from kortravelcommon.pg_errors import pg_error_info
@@ -210,7 +210,6 @@ _EVENT_STATUSES: Final[tuple[DagsterRunStatus, ...]] = (
     DagsterRunStatus.FAILURE,
     DagsterRunStatus.CANCELED,
 )
-_T = TypeVar("_T")
 _OPERATION_KEY_TAG: Final[str] = "kor_travel_map.operation_key"
 _TRIGGER_KIND_TAG: Final[str] = "kor_travel_map.trigger_kind"
 _ADMIN_MANUAL_TRIGGER_TAG: Final[str] = "kor_travel_map.admin_manual_trigger"
@@ -653,14 +652,14 @@ class _Tick:
         if self.failures <= _MAX_FAILURE_LOG_LINES:
             self.context.log.error(message, *args)
 
-    def read_storage(self, call: Callable[[], _T], deadline: float) -> _T:
+    def read_storage[T](self, call: Callable[[], T], deadline: float) -> T:
         """run storage 동기 읽기를 worker 하나짜리 slot에서 page 마감까지만 기다린다."""
         remaining = self.remaining(deadline)
         if remaining <= 0:
             raise DeadlineExceeded("page deadline already passed")
         return call_with_deadline(call, timeout_seconds=remaining, slots=_STORAGE_SLOTS)
 
-    async def call(self, deadline: float, factory: Callable[[], Awaitable[_T]]) -> _T:
+    async def call[T](self, deadline: float, factory: Callable[[], Awaitable[T]]) -> T:
         """client 호출 하나. 그 안에서 여는 트랜잭션마다 서버 쪽 상한이 page 마감에서 유도된다."""
         remaining = self.remaining(deadline)
         if remaining < FEATURE_OPERATION_MIN_CALL_SECONDS:
@@ -1759,7 +1758,7 @@ def _positive_int(value: object, *, name: str) -> int:
     return value
 
 
-def _run_async(awaitable: Coroutine[Any, Any, _T]) -> _T:
+def _run_async[T](awaitable: Coroutine[Any, Any, T]) -> T:
     try:
         asyncio.get_running_loop()
     except RuntimeError:

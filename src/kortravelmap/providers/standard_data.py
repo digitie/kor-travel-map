@@ -49,7 +49,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Final, Generic, Protocol, TypeVar, runtime_checkable
+from typing import Any, Final, Protocol, runtime_checkable
 
 from kortravelcommon.opening_hours import OpeningHours, from_day_groups
 from pydantic import ValidationError
@@ -149,8 +149,6 @@ __all__ = [
     "RURAL_EXPERIENCE_VILLAGE_MARKER_COLOR",
     "SHARED_COORDINATE_MIN_ROWS",
 ]
-
-_ItemT = TypeVar("_ItemT")
 
 
 # -- 상수 -----------------------------------------------------------------
@@ -1431,14 +1429,14 @@ def _coord_key(coord: Coordinate | None) -> tuple[Decimal, Decimal] | None:
 
 
 @dataclass(frozen=True)
-class StandardRowSelection(Generic[_ItemT]):
+class StandardRowSelection[ItemT]:
     """표준데이터 snapshot에서 변환할 행과 거른 사유별 수.
 
     ``rows``는 ``(행, 자연키)``를 입력 순서로 둔다. asset은 수를 metadata로 남기고 가드(좌표 결측
     비율)에 쓴다 — 변환 함수도 같은 선택을 다시 돌린다(같은 입력이면 같은 결과).
     """
 
-    rows: tuple[tuple[_ItemT, str], ...]
+    rows: tuple[tuple[ItemT, str], ...]
     excluded_kinds: Mapping[str, int] = field(default_factory=dict)
     test_rows: int = 0
     test_row_names: tuple[str, ...] = ()

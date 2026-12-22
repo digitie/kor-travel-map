@@ -25,7 +25,8 @@
 #     **이 스크립트가 green이어도 mocked e2e는 검증되지 않았다.**
 #
 # **여기서 재현 불가한 것**(로컬 하네스의 한계 — 반드시 인지하고 있어야 한다):
-#   - Python 3.11/3.12 매트릭스: 컨테이너는 3.13 하나다.
+#   - Python 버전: CI와 운영 이미지는 3.12다. `KTM_BATTERY_IMAGE`도 3.12여야 하며, 다르면
+#     시작하자마자 멈춘다.
 #   - **작업본 바이트 ≠ 커밋 바이트**: 이 스크립트는 워크트리를 tar로 복사한다. CI는
 #     git checkout이다. `.gitattributes`가 `* text=auto eol=lf`라 git은 LF로 저장하는데
 #     Windows에서 파일을 재생성하면 작업본에 CRLF가 남고, 그 상태로 바이트 해시를
@@ -233,6 +234,11 @@ vitest_on_native_fs() {
   "
 }
 
+if ! py 'python -c "import sys; sys.exit(sys.version_info[:2] != (3, 12))"'; then
+  echo "FATAL: $IMAGE를 실행하지 못했거나 Python 3.12가 아니다. CI와 같은 3.12 이미지를 KTM_BATTERY_IMAGE로 준다."
+  exit 98
+fi
+
 echo "===== common-repo-tooling.yml"
 # 조각·원장·alembic·가림 검사는 common 재사용 workflow가 돌린다(common `docs/runbooks/repo-tooling.md`).
 # 로컬은 형제 checkout의 같은 도구를 쓴다 — `COMMON_ROOT`가 workflow에 고정한 commit과 같은 ref여야
@@ -319,7 +325,6 @@ run_gate "선언한 이미지가 모두 산출됐다" docker_images_count
 echo
 if [ ${#FAILED[@]} -eq 0 ]; then
   echo "미러링한 CI 차단 스텝을 모두 통과했다."
-  echo "주의: Python 3.11/3.12 매트릭스는 로컬에서 재현하지 않는다(컨테이너는 3.13)."
   exit 0
 fi
 echo "실패한 게이트 ${#FAILED[@]}개:"

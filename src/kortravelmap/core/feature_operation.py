@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Final, Literal, TypeAlias
+from typing import Any, Final, Literal
 
 from kortravelmap.core.sync_scope import parse_canonical_sync_scope
 
-ExecutionState: TypeAlias = Literal["queued", "running", "done", "failed", "cancelled"]
-TriggerKind: TypeAlias = Literal[
+ExecutionState = Literal["queued", "running", "done", "failed", "cancelled"]
+TriggerKind = Literal[
     "schedule", "manual", "sensor", "update_request", "backfill", "system"
 ]
-DagsterFeatureRunStatus: TypeAlias = Literal[
+DagsterFeatureRunStatus = Literal[
     "QUEUED",
     "NOT_STARTED",
     "MANAGED",
@@ -23,8 +23,8 @@ DagsterFeatureRunStatus: TypeAlias = Literal[
     "FAILURE",
     "CANCELED",
 ]
-DagsterFeatureOperationOutcome: TypeAlias = Literal["applied", "noop", "blocked"]
-DagsterFeatureOperationBlockReason: TypeAlias = Literal["cancellation", "terminal"]
+DagsterFeatureOperationOutcome = Literal["applied", "noop", "blocked"]
+DagsterFeatureOperationBlockReason = Literal["cancellation", "terminal"]
 
 FEATURE_OPERATION_ROOT_KIND = "provider_feature_load_run"
 FEATURE_OPERATION_MEMBER_KIND = "provider_feature_load"
@@ -328,7 +328,7 @@ class DagsterFeatureOperationMutation:
     block_reason: DagsterFeatureOperationBlockReason | None = None
 
 
-FeatureOperationAbandonOutcome: TypeAlias = Literal[
+FeatureOperationAbandonOutcome = Literal[
     "recorded_without_root", "cancellation", "terminal", "run_active", "closed"
 ]
 """``abandon_dagster_feature_run``가 DB 상태를 보고 한 일(ADR-112 결정 4 표).

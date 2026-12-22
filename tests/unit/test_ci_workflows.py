@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -35,8 +36,10 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     jobs = workflow["jobs"]
 
     unit = jobs["unit"]
-    assert unit["name"] == "pytest (Python ${{ matrix.python-version }})"
-    assert unit["strategy"]["matrix"]["python-version"] == ["3.11", "3.12", "3.13"]
+    # required check 이름이다. 버전 반복은 없다 — 모든 단계가 조건 없이 돈다.
+    assert unit["name"] == "pytest (Python 3.12)"
+    assert "strategy" not in unit
+    assert all("if" not in step for step in unit["steps"])
     unit_steps = _steps_by_name(unit)
     node_setup = unit_steps["Set up Node 26.13.1"]
     assert node_setup["uses"] == "actions/setup-node@v4"
@@ -71,11 +74,9 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     for test_run in (main_test, api_test["run"], dagster_test["run"]):
         assert "-n auto --dist loadfile" in test_run
 
-    preserve = unit_steps["Preserve unit coverage data (latest Python only)"]
-    assert preserve["if"] == "matrix.python-version == '3.13'"
+    preserve = unit_steps["Preserve unit coverage data"]
     assert preserve["run"] == "mv .coverage coverage-unit"
-    upload = unit_steps["Upload unit coverage data (latest Python only)"]
-    assert upload["if"] == "matrix.python-version == '3.13'"
+    upload = unit_steps["Upload unit coverage data"]
     assert upload["with"]["name"] == "coverage-unit-data"
     assert upload["with"]["path"] == "coverage-unit"
 
@@ -118,7 +119,7 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     assert integration_upload["with"]["path"] == "coverage-integration"
 
     # required check `pytest integration (PostGIS, pg18)`은 판정 job이 낸다. 실행이 통과했거나
-    # 범위 판정이 건너뛰라고 했을 때만 통과하고, 실행했다면 unit 3.13 + integration coverage를
+    # 범위 판정이 건너뛰라고 했을 때만 통과하고, 실행했다면 unit + integration coverage를
     # 합산해 pyproject `fail_under`를 판정한다.
     gate = jobs["integration-gate"]
     assert gate["name"] == "pytest integration (PostGIS, ${{ matrix.lane }})"
@@ -169,6 +170,46 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     fixture_run = _steps_by_name(fixture)["Run fixture replay tests"]["run"]
     assert "[ -d tests/fixtures ]" in fixture_run
     assert "pytest tests/fixtures -q --no-cov" in fixture_run
+
+
+#: CI·정적 검사·운영 이미지가 함께 쓰는 Python. 올릴 때 이 값과 아래가 읽는 파일을 같이 바꾼다.
+_PYTHON = "3.12"
+
+
+@pytest.mark.unit
+def test_every_workflow_and_static_check_uses_the_production_python() -> None:
+    """시험·정적 검사가 운영 이미지와 다른 Python에서 돌지 않는다."""
+
+    seen: list[str] = []
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for job_id, job in workflow.get("jobs", {}).items():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/setup-python@"):
+                    where = f"{path.name}:{job_id}"
+                    seen.append(where)
+                    assert step["with"]["python-version"] == _PYTHON, where
+    assert set(seen) >= {
+        "ci.yml:unit",
+        "ci.yml:integration",
+        "lint.yml:lint",
+        "openapi.yml:openapi-drift",
+    }
+
+    for manifest in (
+        "pyproject.toml",
+        "packages/kor-travel-map-api/pyproject.toml",
+        "packages/kor-travel-map-dagster/pyproject.toml",
+    ):
+        config = tomllib.loads(_read(manifest))
+        assert config["project"]["requires-python"] == f">={_PYTHON}", manifest
+        assert config["tool"]["ruff"]["target-version"] == f"py{_PYTHON.replace('.', '')}", manifest
+        assert config["tool"]["mypy"]["python_version"] == _PYTHON, manifest
+
+    for dockerfile in ("docker/api.Dockerfile", "docker/dagster.Dockerfile"):
+        versions = re.findall(r"^FROM python:(\d+\.\d+)[-@.]", _read(dockerfile), re.MULTILINE)
+        assert versions, dockerfile
+        assert set(versions) == {_PYTHON}, dockerfile
 
 
 #: 통합 suite의 lane(ADR-118). 값의 정본은 `tests/integration/_postgis_image.py`다.
@@ -224,9 +265,7 @@ def test_branch_protection_runbook_tracks_t203_required_checks() -> None:
 
     for check_name in [
         "lint",
-        "pytest (Python 3.11)",
         "pytest (Python 3.12)",
-        "pytest (Python 3.13)",
         "pytest integration (PostGIS, pg18)",
         "pytest fixture replay",
         "openapi-drift",
