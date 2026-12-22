@@ -241,6 +241,23 @@ class KorTravelMapSettings(BaseSettings):
             raise ValueError("wikipedia_user_agent에 제어 문자가 있다")
         return value.strip()
 
+    reverse_geocode_cache_enabled: bool = Field(
+        default=False,
+        description=(
+            "True면 적재의 좌표→주소 조회 결과를 ``cache_valkey_url``의 Valkey에 저장해 다음 "
+            "run에서 다시 쓴다. 꺼져 있거나 Valkey가 답하지 않으면 geo를 직접 부른다. "
+            "env ``KOR_TRAVEL_MAP_REVERSE_GEOCODE_CACHE_ENABLED``."
+        ),
+    )
+    cache_valkey_url: SecretStr | None = Field(
+        default=None,
+        description=(
+            "캐시 전용 Valkey 접속 주소(``redis://[:비밀번호@]호스트:포트/번호``). 지워져도 되는 "
+            "값만 둔다. 퇴역한 ``KOR_TRAVEL_MAP_VALKEY_URL``(교통 상태용)과 다른 설정이다. "
+            "env ``KOR_TRAVEL_MAP_CACHE_VALKEY_URL``."
+        ),
+    )
+
     @field_validator("kor_travel_geo_base_url")
     @classmethod
     def _validate_kor_travel_geo_base_url(

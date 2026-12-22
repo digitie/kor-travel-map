@@ -27,7 +27,7 @@ from tests.integration.test_state_lifecycle_protocol_entry import (
     owned_scalar_resource_bounds as owned_scalar_resource_bounds,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(25)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(25, func_only=True)]
 _P = "SELECT ops.lock_scoped_feature_write_protocol(true)"
 _FINAL = "CALL feature.finalize_provider_curation_root(CAST(:root AS uuid),NULL,NULL,NULL,NULL)"
 

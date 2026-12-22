@@ -29,7 +29,7 @@ from tests.integration.test_tvn_m03_import_child_issuance import (
 )
 from tests.integration.test_tvn_m03_manual_curation import _collection, _command
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(35)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(35, func_only=True)]
 _IMPORT = "kortravelmap:curation-import"
 _PROTOCOL = "SELECT ops.lock_scoped_feature_write_protocol(true)"
 

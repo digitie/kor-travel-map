@@ -28,7 +28,7 @@ from kortravelmap.infra import (
     feature_repo,
     public_views_repo,
 )
-from kortravelmap.infra.feature_repo import feature_match_binds
+from kortravelmap.infra.feature_repo import bbox_arm_binds, feature_match_binds
 from kortravelmap.infra.poi_cache_target_repo import upsert_poi_cache_target
 from tests.integration._subtype_seed import seed_feature_subtype
 from tests.integration.perf_gate import explain_plan, index_names
@@ -591,6 +591,7 @@ async def test_public_bbox_geometry_arms_use_ready_partial_indexes(
     await migrated_session.execute(text("ANALYZE feature.feature_routes"))
     await migrated_session.execute(text("ANALYZE feature.feature_areas"))
     await migrated_session.execute(text("ANALYZE feature.features"))
+    await migrated_session.execute(text("ANALYZE feature.feature_cluster_points"))
 
     plan = await explain_plan(
         migrated_session,
@@ -605,6 +606,7 @@ async def test_public_bbox_geometry_arms_use_ready_partial_indexes(
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
+            **bbox_arm_binds(["route", "area"]),
             "cursor_feature_id": None,
             "limit": 100,
             "price_stale_hide_days": 4,
@@ -633,13 +635,16 @@ async def test_public_bbox_geometry_arms_use_ready_partial_indexes(
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
+            **bbox_arm_binds(["place"]),
             "cursor_feature_id": None,
             "limit": 100,
             "price_stale_hide_days": 4,
         },
         planner_default=True,
     )
-    assert "idx_features_coord_gist" in index_names(point_plan), index_names(point_plan)
+    assert "idx_feature_cluster_points_coord_gist" in index_names(point_plan), index_names(
+        point_plan
+    )
 
 
 async def test_public_festival_views_use_projection(migrated_session: AsyncSession) -> None:

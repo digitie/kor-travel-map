@@ -23,7 +23,7 @@ from tests.integration._owned_pg import (
 )
 from tests.integration._owned_pg import scalar_engines as scalar_engines
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(35)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(35, func_only=True)]
 
 
 async def _seed(admin: Any) -> UUID:

@@ -14,3 +14,9 @@
 - PR에서 도는 workflow를 모두 `ci.yml`이 부르고 `gate`가 결과를 모은다. 건너뜀은 `changes`가 필요 없다고 한 통합
   시험과 mocked e2e만 인정한다. 필수 검사 설정이 `gate`로 바뀔 때까지 옛 이름 7개도 그대로 나온다. 옮기는
   순서는 `docs/runbooks/branch-protection.md` §4에 있다.
+- `changes`가 PR의 변경 파일을 바르게 가리는지는 common의 정책 검사가 보지 않아 따로 확인했다. main에 병합된 최근
+  PR 40건에서 `git diff --no-renames HEAD^1 HEAD`의 목록을 GitHub의 PR 변경 목록과 비교했다. 38건은 같았고 2건
+  (#1708, #1723)은 GitHub 쪽에만 파일이 더 있었다. 먼저 병합된 PR 위에 쌓았던 것이라 그 파일은 이미 main에 있었다.
+  빠뜨린 파일은 없다. 이 40건에 지금 규칙을 적용하면 통합 시험은 3건, mocked e2e는 13건에서 건너뛴다.
+- base가 main이 아닌 PR은 범위를 줄이지 않는다. base를 바꿔도 CI가 다시 돌지 않아, 다른 branch와 비교해 건너뛴
+  결과가 main으로 옮긴 뒤에도 성공으로 남기 때문이다.

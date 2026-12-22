@@ -25,7 +25,7 @@ from sqlalchemy import text
 from kortravelmap.category import category_subtree_prefix
 from kortravelmap.core.feature_match import parse_feature_match
 from kortravelmap.infra import feature_repo
-from kortravelmap.infra.feature_repo import feature_match_binds
+from kortravelmap.infra.feature_repo import bbox_arm_binds, feature_match_binds
 from tests.integration._feature_ids import feature_uuid
 from tests.integration._subtype_seed import seed_feature_subtype
 
@@ -290,6 +290,10 @@ def _strip_fragment(sql: str) -> str:
     stripped = sql
     for alias in ("f", "cluster_point"):
         stripped = stripped.replace(feature_repo._feature_match_filter_sql(alias), "")
+    # 갈래를 통째로 끄는 조건에도 선택자가 있다. 옛 ``kinds`` 부분만 남긴다.
+    for kind in ("place", "notice"):
+        selectable = feature_repo._kind_selectable_sql(kind)
+        stripped = stripped.replace(selectable, selectable.partition("\n")[0])
     assert stripped != sql
     assert ":whole_kinds" not in stripped
     return stripped
@@ -344,6 +348,8 @@ async def test_explain_without_selectors_equals_sql_without_fragment(
         ),
         "cluster-all": (feature_repo._CLUSTER_BBOX_SQL_BY_UNIT["sido"], _CLUSTER_PARAMS),
     }[statement]
+    if statement.startswith("items"):
+        params = {**params, **bbox_arm_binds(kinds)}
     with_fragment = await _explain_lines(
         migrated_session, sql, {**params, "kinds": kinds, **feature_match_binds()}
     )

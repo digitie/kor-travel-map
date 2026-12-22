@@ -26,7 +26,7 @@ from tests.integration.test_state_lifecycle_protocol_entry import (
     owned_scalar_resource_bounds as owned_scalar_resource_bounds,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(40)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(40, func_only=True)]
 _TRANSITION = """CALL feature.transition_feature_state(
     :feature,'retired','suppressed','valid',:revision,CAST(:context AS jsonb),NULL,NULL)"""
 _OWN_PROTOCOL_MODES = """SELECT mode FROM pg_locks WHERE pid=pg_backend_pid()

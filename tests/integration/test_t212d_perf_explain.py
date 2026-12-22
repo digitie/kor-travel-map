@@ -32,6 +32,7 @@ from kortravelmap.infra.feature_repo import (  # noqa: PLC2701 - EXPLAIN 대상
     _FEATURE_SEARCH_BY_SCORE_SQL,
     _FEATURES_IN_BBOX_SQL,
     _NEARBY_COORD_DISTANCE_SQL,
+    bbox_arm_binds,
     feature_match_binds,
 )
 from tests.integration.perf_gate import seed_uuid_namespace
@@ -615,7 +616,8 @@ def _assert_uses_index(plan: dict[str, Any], *expected: str) -> None:
     )
 
 
-_COORD_SPATIAL_INDEXES = ("idx_features_coord_gist", "idx_features_coord")
+#: 목록도 id를 좁은 표에서 고른다(483).
+_COORD_SPATIAL_INDEXES = ("idx_feature_cluster_points_coord_gist",)
 #: T-READ-10 후속(alembic 455): 집계는 좁은 집계 표의 GiST를 탄다.
 _CLUSTER_SPATIAL_INDEXES = ("idx_feature_cluster_points_coord_gist",)
 _CLUSTER_GEOMETRY_INDEXES = ("idx_feature_cluster_points_bounds_gist",)
@@ -924,6 +926,7 @@ async def test_t212d_feature_hot_reads_use_spatial_and_search_indexes(
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
+            **bbox_arm_binds(["place", "event"]),
             "cursor_feature_id": None,
             "limit": 200,
             "price_stale_hide_days": 4,
@@ -1093,6 +1096,7 @@ async def test_t212d_planner_selects_representative_indexes_without_seqscan_hint
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
+            **bbox_arm_binds(["place", "event"]),
             "cursor_feature_id": None,
             "limit": 200,
             "price_stale_hide_days": 4,

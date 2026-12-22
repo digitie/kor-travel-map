@@ -229,7 +229,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+          ref: 450f50ceafdf110adc4866e456c11ab979371869
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -271,7 +271,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: unit · api 결과 판정
-        uses: digitie/kor-travel-common/.github/actions/gate@18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+        uses: digitie/kor-travel-common/.github/actions/gate@450f50ceafdf110adc4866e456c11ab979371869
         with:
           needs: ${{ toJSON(needs) }}
 
@@ -295,7 +295,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+          ref: 450f50ceafdf110adc4866e456c11ab979371869
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -389,7 +389,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+          ref: 450f50ceafdf110adc4866e456c11ab979371869
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -486,7 +486,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+          ref: 450f50ceafdf110adc4866e456c11ab979371869
           path: .kt-common
           sparse-checkout: tools/shard_tests.py
           sparse-checkout-cone-mode: false
@@ -627,7 +627,7 @@ jobs:
         run: |
           echo "needs=$(jq -ce --arg job "$JOB" '{changes, ($job): .[$job]}' <<<"$NEEDS")" >> "$GITHUB_OUTPUT"
 
-      - uses: digitie/kor-travel-common/.github/actions/gate@18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+      - uses: digitie/kor-travel-common/.github/actions/gate@450f50ceafdf110adc4866e456c11ab979371869
         with:
           needs: ${{ steps.result.outputs.needs }}
           skippable: ${{ matrix.skippable }}
@@ -657,7 +657,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: digitie/kor-travel-common/.github/actions/gate@18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+      - uses: digitie/kor-travel-common/.github/actions/gate@450f50ceafdf110adc4866e456c11ab979371869
         with:
           needs: ${{ toJSON(needs) }}
           skippable: |

@@ -39,7 +39,7 @@ from tests.integration.test_state_lifecycle_protocol_entry import (
 )
 from tests.integration.test_tvn_m05_manual_provider_dedup import _open_command
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(40)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(40, func_only=True)]
 _CALLS = {
     "author": """CALL feature.author_feature_field_overrides(
         :feature,:revision,:actor,'field-416',:command,CAST(:values AS jsonb),'{}',

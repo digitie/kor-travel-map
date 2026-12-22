@@ -146,8 +146,12 @@ ORDER BY feature_id
 
 
 def test_count_matching_rows_sql_rejects_drifted_terminal_limit() -> None:
-    with pytest.raises(ValueError, match="exactly one LIMIT :limit"):
+    with pytest.raises(ValueError, match="exactly 1 LIMIT :limit"):
         _count_matching_rows_sql("SELECT 1 LIMIT :other_limit", "limit")
+    arms = "(SELECT 1 LIMIT :limit) UNION ALL (SELECT 2 LIMIT :limit)"
+    with pytest.raises(ValueError, match="exactly 1 LIMIT :limit"):
+        _count_matching_rows_sql(arms, "limit")
+    assert "LIMIT" not in _count_matching_rows_sql(arms, "limit", 2)
 
 
 def test_batch_viewport_uses_selected_database_ids() -> None:

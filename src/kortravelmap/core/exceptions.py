@@ -159,14 +159,21 @@ class GeoRequestError(KorTravelMapError):
     ``upstream_unavailable``은 **geo가 지금 답할 수 없었다**(transport 실패·5xx)인지를
     가른다. 참이면 같은 요청을 나중에 다시 보내면 지나갈 수 있다 — 재개형 적재(MOIS,
     ADR-108)는 이것을 보고 실패를 "geo 불가 정지"로 다뤄 잠시 뒤 이어 달린다. 거짓(응답 계약
-    오류·4xx)은 다시 보내도 같은 결과다.
+    오류·4xx)은 다시 보내도 같은 결과다. ``status_code``는 geo가 HTTP 오류로 답했을 때의 상태다.
 
     HTTP 502 매핑.
     """
 
-    def __init__(self, message: str, *, upstream_unavailable: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        upstream_unavailable: bool = False,
+        status_code: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.upstream_unavailable = upstream_unavailable
+        self.status_code = status_code
 
 
 class IntegrityFindingPersistenceError(KorTravelMapError):

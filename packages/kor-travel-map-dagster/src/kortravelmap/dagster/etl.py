@@ -477,6 +477,7 @@ async def load_feature_bundles_for_dagster(
     geo_load = _geo_load_context(geo_applied, current_dataset, geo_stats)
     # run 빈 답 가드(ADR-109 결정 4) — 적재 **전**에 본다. 문턱을 넘으면 아무것도 쓰지 않고
     # 실패한다.
+    await _confirm_geo_behind_cache(geo_stats)
     _raise_if_empty_answers_exceeded(
         geo_applied, geo_stats, dataset_key=dataset_key, ratio=empty_reverse_ratio
     )
@@ -784,6 +785,7 @@ async def load_feature_bundle_batches_for_dagster(
             # 않는다 — `load_all`이 돌아온 뒤에 세면 이미 commit된 소실을 뒤늦게 신고하는
             # 꼴이 된다.
             # run 빈 답 가드(ADR-109 결정 4) — 같은 자리(전부 흘린 뒤, 쓰기 전)에서 본다.
+            await _confirm_geo_behind_cache(geo_stats)
             _raise_if_empty_answers_exceeded(geo_applied, geo_stats, dataset_key=dataset_key)
             if _dataset_was_lost(
                 dropped=dropped_feature_count, observed=validation.total
@@ -994,6 +996,12 @@ def _geo_load_context(
     )
 
 
+async def _confirm_geo_behind_cache(geo_stats: GeoCallStats | None) -> None:
+    """캐시가 답한 run의 빈 답이 geo 장애 때문이 아닌지, 쓰기 전에 마지막으로 확인한다."""
+    if geo_stats is not None and geo_stats.confirm_empty_answers is not None:
+        await geo_stats.confirm_empty_answers()
+
+
 def _raise_if_empty_answers_exceeded(
     geo_applied: GeoApplied | None,
     geo_stats: GeoCallStats | None,
@@ -1005,14 +1013,15 @@ def _raise_if_empty_answers_exceeded(
 
     ``ratio``가 None이면 settings 문턱(``mois_geocode_degraded_ratio``)을 쓴다.
 
-    분모는 ``calls['reverse']``(좌표 있는 행만 reverse로 간다), 분자는 행 단위 최종 빈 답
-    ``empty[REVERSE_RESULT_EMPTY_KEY]``(region fallback까지 비었을 때) — 둘 다
-    run 전체 누적이다. 문턱·표본 하한은 MOIS와 같은 :mod:`.geocode_ratio`다. MOIS는 이 wrapper에
+    분모는 ``calls['reverse']``(좌표 있는 행만 reverse로 간다)와 캐시가 답한 좌표의 합이다. 캐시가
+    답한 좌표를 빼면 매번 다시 묻는 빈 답만 남아, geo가 멀쩡해도 문턱을 넘는다. 분자는 행 단위
+    최종 빈 답 ``empty[REVERSE_RESULT_EMPTY_KEY]``(region fallback까지 비었을 때) — 둘 다 run 전체
+    누적이다. 문턱·표본 하한은 MOIS와 같은 :mod:`.geocode_ratio`다. MOIS는 이 wrapper에
     ``geo_stats``를 넘기지 않으므로 여기 걸리지 않는다 — 자기 루프에서 degraded로 끝낸다.
     """
     if geo_applied is None or not geo_applied.reverse or geo_stats is None:
         return
-    total = geo_stats.calls.get("reverse", 0)
+    total = geo_stats.calls.get("reverse", 0) + geo_stats.cache.get("hit", 0)
     empty = geo_stats.empty.get(REVERSE_RESULT_EMPTY_KEY, 0)
     if ratio is None:
         ratio = KorTravelMapSettings().mois_geocode_degraded_ratio
@@ -1057,12 +1066,12 @@ def geo_run_metadata(
             current_dataset.data_token if current_dataset is not None else None,
             observed,
         )
-    # 저장값 재사용 계수(ADR-116) — run 누적이다(같은 resource 계수를 가리킨다).
+    # 저장값 재사용(ADR-116)과 캐시 계수 — run 누적이다(같은 resource 계수를 가리킨다).
     reuse = (
         {
             name: value
             for name, value in geo_stats.as_metadata().items()
-            if name.startswith("geo_reuse_")
+            if name.startswith(("geo_reuse_", "geo_cache_"))
         }
         if geo_stats is not None
         else {}

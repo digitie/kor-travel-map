@@ -191,6 +191,7 @@ function makeValidationMeta(
     duration_ms: 1,
     encoding: "utf-8",
     error_rows: 0,
+    geo_discarded: null,
     headers: ["name", "lon", "lat"],
     issues: [],
     job_id: OFFLINE_VALIDATION_JOB_ID,
