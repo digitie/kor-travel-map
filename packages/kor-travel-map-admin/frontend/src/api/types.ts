@@ -11861,6 +11861,27 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /**
+         * OfflineUploadGeoDiscardedRecord
+         * @description 주소로 행정코드를 정하지 못한 행 수(이유별). 좌표가 있으면 좌표로 구한다.
+         */
+        OfflineUploadGeoDiscardedRecord: {
+            /**
+             * Ambiguous
+             * @description 행정구역을 하나로 정하지 못함
+             */
+            ambiguous: number;
+            /**
+             * Low Confidence
+             * @description 신뢰도가 기준에 못 미침
+             */
+            low_confidence: number;
+            /**
+             * Not Found
+             * @description 찾지 못함
+             */
+            not_found: number;
+        };
+        /**
          * OfflineUploadLaunchMeta
          * @description Dagster load 실행 응답 metadata.
          */
@@ -12020,9 +12041,14 @@ export interface components {
             encoding: string;
             /** Error Rows */
             error_rows: number;
+            /** @description geo 없이 검증했거나 이 값이 생기기 전의 결과이면 null */
+            geo_discarded: components["schemas"]["OfflineUploadGeoDiscardedRecord"] | null;
             /** Headers */
             headers: string[];
-            /** Issues */
+            /**
+             * Issues
+             * @description 지오코더가 답하지 못해 검증이 멈추면 `validation_job_failed` 하나에 멈춘 행을 적는다
+             */
             issues: components["schemas"]["OfflineUploadValidationIssueRecord"][];
             /** Job Id */
             job_id: string | null;

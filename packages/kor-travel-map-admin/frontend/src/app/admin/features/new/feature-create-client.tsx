@@ -36,6 +36,7 @@ import {
   korTravelGeoCandidateToCoord,
   korTravelGeoCodesFromCandidate,
   reverseGeocode,
+  settledGeocodeCandidate,
   type KorTravelGeoCandidate,
 } from "@/api/korTravelGeo";
 import { AdminShell } from "@/components/admin-shell";
@@ -465,12 +466,34 @@ function korTravelGeoCandidateAddressText(
   );
 }
 
+/** 지오코딩 후보가 채우는 칸. 검색어(`geocodeQuery`)는 제출하지 않으므로 넣지 않는다. */
+type GeoFilledValues = Partial<
+  Pick<
+    FeatureCreateFormState,
+    | "addressAdmin"
+    | "addressLegal"
+    | "addressRoad"
+    | "adminDongCode"
+    | "lat"
+    | "legalDongCode"
+    | "lon"
+    | "roadNameCode"
+    | "sidoCode"
+    | "sigunguCode"
+  >
+>;
+
+const COORD_FIELDS: ReadonlySet<string> = new Set(["lon", "lat"]);
+
 interface FeatureCreateState {
   form: FeatureCreateFormState;
+  /** 앞에서 고른 후보가 채우고 사람이 손대지 않은 칸. 다음 후보에 값이 없으면 비운다. */
+  geoFilledFields: readonly (keyof GeoFilledValues)[];
   formError: string | null;
   fieldErrors: Partial<Record<FeatureCreateField, string>>;
   korTravelGeoError: string | null;
   korTravelGeoCandidates: KorTravelGeoCandidate[];
+  korTravelGeoNeedsChoice: boolean;
   korTravelGeoPending: boolean;
   selectedKorTravelGeoKey: string | null;
   createdFeatureId: string | null;
@@ -481,10 +504,21 @@ type FeatureCreateAction =
       type: "patch-form";
       patch: Partial<FeatureCreateFormState>;
       clearErrors?: FeatureCreateField[];
-      selectedCandidateKey?: string;
+    }
+  | {
+      type: "apply-candidate";
+      candidateKey: string;
+      geocodeQuery: string;
+      values: GeoFilledValues;
     }
   | { type: "geo-start" }
-  | { type: "geo-success"; candidates: KorTravelGeoCandidate[] }
+  | {
+      type: "geo-success";
+      candidates: KorTravelGeoCandidate[];
+      /** 지금 좌표로 물은 답이면 true. 좌표는 사람이 정한 것이 되어 비우지 않는다. */
+      askedByCoord?: boolean;
+      needsChoice?: boolean;
+    }
   | { type: "geo-error"; message: string }
   | { type: "reset" }
   | { type: "submit-start" }
@@ -498,14 +532,27 @@ type FeatureCreateAction =
 function initialFeatureCreateState(): FeatureCreateState {
   return {
     form: initialForm(),
+    geoFilledFields: [],
     formError: null,
     fieldErrors: {},
     korTravelGeoError: null,
     korTravelGeoCandidates: [],
+    korTravelGeoNeedsChoice: false,
     korTravelGeoPending: false,
     selectedKorTravelGeoKey: null,
     createdFeatureId: null,
   };
+}
+
+function withoutTouched(
+  fields: FeatureCreateState["geoFilledFields"],
+  touched: ReadonlySet<string>,
+): FeatureCreateState["geoFilledFields"] {
+  const coordTouched = touched.has("lon") || touched.has("lat");
+  return fields.filter(
+    (field) =>
+      !touched.has(field) && !(coordTouched && COORD_FIELDS.has(field)),
+  );
 }
 
 function featureCreateReducer(
@@ -521,9 +568,36 @@ function featureCreateReducer(
       return {
         ...state,
         form: { ...state.form, ...action.patch },
+        // 사람이 고친 칸은 더는 후보의 값이 아니다. 좌표는 두 칸이 한 값이다.
+        geoFilledFields: withoutTouched(
+          state.geoFilledFields,
+          new Set(Object.keys(action.patch)),
+        ),
         fieldErrors,
-        selectedKorTravelGeoKey:
-          action.selectedCandidateKey ?? state.selectedKorTravelGeoKey,
+      };
+    }
+    case "apply-candidate": {
+      const values: GeoFilledValues = { ...action.values };
+      for (const field of state.geoFilledFields) {
+        values[field] ??= "";
+      }
+      const fieldErrors = { ...state.fieldErrors };
+      if (action.values.lon !== undefined) {
+        delete fieldErrors.lon;
+        delete fieldErrors.lat;
+      }
+      return {
+        ...state,
+        form: {
+          ...state.form,
+          ...values,
+          ...(action.geocodeQuery ? { geocodeQuery: action.geocodeQuery } : {}),
+        },
+        geoFilledFields: Object.keys(
+          action.values,
+        ) as (keyof GeoFilledValues)[],
+        fieldErrors,
+        selectedKorTravelGeoKey: action.candidateKey,
       };
     }
     case "geo-start":
@@ -532,13 +606,30 @@ function featureCreateReducer(
         korTravelGeoError: null,
         korTravelGeoPending: true,
       };
-    case "geo-success":
+    case "geo-success": {
+      let { form, geoFilledFields } = state;
+      if (action.askedByCoord) {
+        geoFilledFields = withoutTouched(geoFilledFields, COORD_FIELDS);
+        if (action.candidates.length === 0) {
+          // 이 좌표의 주소를 모른다. 앞 후보의 주소와 코드는 다른 곳의 값일 수 있다.
+          const cleared: GeoFilledValues = {};
+          for (const field of geoFilledFields) {
+            cleared[field] = "";
+          }
+          form = { ...form, ...cleared };
+          geoFilledFields = [];
+        }
+      }
       return {
         ...state,
+        form,
+        geoFilledFields,
         korTravelGeoCandidates: action.candidates,
+        korTravelGeoNeedsChoice: action.needsChoice ?? false,
         korTravelGeoPending: false,
         selectedKorTravelGeoKey: null,
       };
+    }
     case "geo-error":
       return {
         ...state,
@@ -575,6 +666,7 @@ function useFeatureCreateClientController() {
     formError,
     korTravelGeoCandidates,
     korTravelGeoError,
+    korTravelGeoNeedsChoice,
     korTravelGeoPending,
     selectedKorTravelGeoKey,
   } = state;
@@ -674,13 +766,13 @@ function useFeatureCreateClientController() {
     const addressLegal = fieldText(address.legal);
     const addressRoad = fieldText(address.road);
     dispatch({
-      type: "patch-form",
-      selectedCandidateKey: korTravelGeoCandidateKey(candidate),
-      patch: {
+      type: "apply-candidate",
+      candidateKey: korTravelGeoCandidateKey(candidate),
+      geocodeQuery: addressText,
+      values: {
         ...(addressAdmin !== undefined ? { addressAdmin } : {}),
         ...(addressLegal !== undefined ? { addressLegal } : {}),
         ...(addressRoad !== undefined ? { addressRoad } : {}),
-        ...(addressText ? { geocodeQuery: addressText } : {}),
         ...(codes.admin_dong_code
           ? { adminDongCode: codes.admin_dong_code }
           : {}),
@@ -697,7 +789,6 @@ function useFeatureCreateClientController() {
             }
           : {}),
       },
-      clearErrors: nextCoord ? ["lon", "lat"] : undefined,
     });
     if (nextCoord && mapRef.current) {
       mapRef.current.easeTo({
@@ -715,7 +806,11 @@ function useFeatureCreateClientController() {
       const selectedCoord = parseCoord(form);
       const response = await reverseGeocode(selectedCoord);
       if (requestId !== geoRequestIdRef.current) return;
-      dispatch({ type: "geo-success", candidates: response.candidates });
+      dispatch({
+        type: "geo-success",
+        askedByCoord: true,
+        candidates: response.candidates,
+      });
       if (response.candidates[0]) {
         applyCandidate(response.candidates[0]);
       }
@@ -739,9 +834,14 @@ function useFeatureCreateClientController() {
     try {
       const response = await geocodeAddress(query, form.geocodeType);
       if (requestId !== geoRequestIdRef.current) return;
-      dispatch({ type: "geo-success", candidates: response.candidates });
-      if (response.candidates[0]) {
-        applyCandidate(response.candidates[0]);
+      const settled = settledGeocodeCandidate(response);
+      dispatch({
+        type: "geo-success",
+        candidates: response.candidates,
+        needsChoice: settled === null && response.candidates.length > 0,
+      });
+      if (settled) {
+        applyCandidate(settled);
       }
     } catch (error) {
       if (requestId !== geoRequestIdRef.current) return;
@@ -827,6 +927,7 @@ function useFeatureCreateClientController() {
     formMarkerIconOptions,
     korTravelGeoCandidates,
     korTravelGeoError,
+    korTravelGeoNeedsChoice,
     korTravelGeoPending,
     mapRef,
     nearby,
@@ -921,6 +1022,7 @@ function FeatureCreateLocationWorkspace({
   fieldErrors,
   form,
   korTravelGeoCandidates,
+  korTravelGeoNeedsChoice,
   korTravelGeoPending,
   mapRef,
   nearby,
@@ -940,6 +1042,7 @@ function FeatureCreateLocationWorkspace({
   | "fieldErrors"
   | "form"
   | "korTravelGeoCandidates"
+  | "korTravelGeoNeedsChoice"
   | "korTravelGeoPending"
   | "mapRef"
   | "nearby"
@@ -1056,13 +1159,18 @@ function FeatureCreateLocationWorkspace({
               </Button>
             </div>
           </div>
+          {korTravelGeoNeedsChoice && selectedKorTravelGeoKey === null ? (
+            <p className="text-xs text-text-secondary" role="status">
+              주소를 하나로 정하지 못했습니다. 아래에서 맞는 곳을 고르세요.
+            </p>
+          ) : null}
           {korTravelGeoCandidates.length > 0 ? (
             <div
               aria-label="지오코딩 후보"
               className="-mx-3 flex flex-col divide-y divide-border border-t border-border pt-1"
               role="group"
             >
-              {korTravelGeoCandidates.slice(0, 4).map((candidate) => {
+              {korTravelGeoCandidates.map((candidate) => {
                 const candidateCoord = korTravelGeoCandidateToCoord(candidate);
                 const address = candidate.address;
                 const candidateKey = korTravelGeoCandidateKey(candidate);
@@ -1350,6 +1458,7 @@ function FeatureCreateClientView({
   formMarkerIconOptions,
   korTravelGeoCandidates,
   korTravelGeoError,
+  korTravelGeoNeedsChoice,
   korTravelGeoPending,
   mapRef,
   nearby,
@@ -1388,6 +1497,7 @@ function FeatureCreateClientView({
           fieldErrors={fieldErrors}
           form={form}
           korTravelGeoCandidates={korTravelGeoCandidates}
+          korTravelGeoNeedsChoice={korTravelGeoNeedsChoice}
           korTravelGeoPending={korTravelGeoPending}
           mapRef={mapRef}
           nearby={nearby}

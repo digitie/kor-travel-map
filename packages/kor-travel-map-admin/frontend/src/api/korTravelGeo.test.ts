@@ -4,6 +4,7 @@ import {
   korTravelGeoCandidateToAddressRecord,
   korTravelGeoCandidateToCoord,
   korTravelGeoCodesFromCandidate,
+  settledGeocodeCandidate,
   type KorTravelGeoCandidate,
 } from "./korTravelGeo";
 
@@ -65,5 +66,55 @@ describe("korTravelGeoCandidateToAddressRecord", () => {
       sido_name: "서울특별시",
       sigungu_name: "종로구",
     });
+  });
+});
+
+describe("settledGeocodeCandidate", () => {
+  const at = (
+    confidence: number | undefined,
+    legal_dong_code?: string,
+  ): KorTravelGeoCandidate => ({ address: { legal_dong_code }, confidence });
+  const answer = (
+    candidates: KorTravelGeoCandidate[],
+    ambiguous?: boolean,
+  ) => settledGeocodeCandidate({ ambiguous, candidates, status: "OK" });
+
+  it("신뢰도가 가장 높은 후보를 고른다", () => {
+    const best = at(0.95, "1111011900");
+    expect(answer([at(0.7, "1111012000"), best])).toBe(best);
+  });
+
+  it("같은 법정동의 동점과 코드 없는 동점 후보는 정해진 답이다", () => {
+    const first = at(0.95, "1111011900");
+    expect(answer([first, at(0.95, "1111011900"), at(0.95)])).toBe(first);
+  });
+
+  it("코드 없는 후보가 먼저 와도 코드 있는 후보를 고른다", () => {
+    const coded = at(0.98, "4377034021");
+    expect(answer([at(0.98), coded])).toBe(coded);
+  });
+
+  it.each([
+    ["모호하다고 답함", [at(0.95, "1111011900")], true],
+    ["신뢰도가 하한에 못 미침", [at(0.59, "1111011900")], false],
+    ["신뢰도가 없음", [at(undefined, "1111011900")], false],
+    [
+      "동점 후보의 법정동이 다름",
+      [at(0.98, "4311025021"), at(0.98, "4413025022")],
+      false,
+    ],
+    [
+      "행정동 이름이라 8자리 코드뿐이고 시군구가 다름",
+      [at(0.98, "41115550"), at(0.98, "26110510")],
+      false,
+    ],
+    ["후보가 없음", [], false],
+  ])("%s → 사람이 고른다", (_name, candidates, ambiguous) => {
+    expect(answer(candidates, ambiguous)).toBeNull();
+  });
+
+  it("하한과 같으면 쓴다", () => {
+    const edge = at(0.6, "1111011900");
+    expect(answer([edge])).toBe(edge);
   });
 });

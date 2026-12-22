@@ -4,6 +4,9 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.geocoding import (
+    GEO_LOAD_TRANSIENT_ATTEMPTS,
+    GEO_UPLOAD_RETRY_BUDGET_SECONDS,
+    GeoCallStats,
     KorTravelGeoRestClient,
     fetch_current_dataset,
     geo_http_timeout,
@@ -50,6 +53,7 @@ async def load_offline_upload_op(context: OpExecutionContext) -> dict[str, objec
     )
 
     settings = KorTravelMapSettings()
+    stats = GeoCallStats()
     if settings.kor_travel_geo_base_url:
         from kortravelmap.geocoding import GEO_CALL_TARGET
         from kortravelmap.infra.outbound_http import outbound_async_client
@@ -62,6 +66,10 @@ async def load_offline_upload_op(context: OpExecutionContext) -> dict[str, objec
             kraddr = KorTravelGeoRestClient(
                 http,
                 api_key=settings.kor_travel_geo_api_key,
+                stats=stats,
+                # 한 행만 실패해도 업로드 전체가 실패하므로 잠깐의 거절은 다시 묻는다.
+                transient_attempts=GEO_LOAD_TRANSIENT_ATTEMPTS,
+                retry_budget_seconds=GEO_UPLOAD_RETRY_BUDGET_SECONDS,
             )
             # run-scoped 현재 토큰(ADR-109 결정 2) — asset·큐 runner와 같은 팩토리. 적재 경로의
             # stale 분기·스탬프에 쓰는 것은 T-GR-03이다; 여기서는 어느 geo 데이터셋으로 적재했는지
@@ -82,6 +90,10 @@ async def load_offline_upload_op(context: OpExecutionContext) -> dict[str, objec
             dagster_run_id=context.run_id,
         )
     metadata = result.as_metadata()
+    if stats.total_calls:
+        # 실패하면 output metadata가 남지 않으므로 로그에도 적는다.
+        context.log.info(stats.summary())
+        metadata.update(stats.as_metadata())
     metadata["geo_data_token"] = (
         current_dataset.data_token
         if current_dataset is not None and current_dataset.data_token is not None

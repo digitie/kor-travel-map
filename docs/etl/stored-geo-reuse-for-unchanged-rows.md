@@ -12,6 +12,9 @@
   부른다"를 고친다), **ADR-110**(geo가 odroid로 옮겨 CPU가 작아졌다 — ReadTimeout의 원인), **ADR-113**(spool: 받기·변환은
   쓰기 transaction 밖)
 
+- 개정(2026-12-22, 소유자): 조건 "payload가 바뀐 행은 geo를 부른다"를 "좌표가 그대로면 저장된 주소를 쓴다"로 바꿨다. 이 문서의 재사용은 그대로 두고, 원문이 바뀐 행은
+  [주소 조회 캐시](../architecture/reverse-geocode-cache.md)가 geo의 원래 답을 돌려준다. 그 캐시가 꺼져 있으면 전처럼 geo를 부른다.
+
 ## 컨텍스트
 
 비-MOIS feature 적재는 run마다 **모든** 좌표를 역지오코딩한다 — payload가 지난 run과 같아도. 그런데 그 답은 거의 다
@@ -126,7 +129,7 @@ asset이 helper를 거치는지는 lint(`tests/lint/test_reverse_geocoding_asset
 
 - **좌표 키 영속 캐시(원 답 저장)**: 스탬프 표에 원 reverse 답을 더하면 payload와 무관하게 좌표·토큰으로 정확히 재사용할 수
   있다. 마이그레이션과 롤아웃 1회 전량 기록이 필요하고, 소유자 조건 "payload가 바뀐 행은 geo를 부른다"보다 넓다. 지금은
-  저장 주소 열로 충분하다.
+  저장 주소 열로 충분하다. (2026-12-22 개정: 소유자가 조건을 바꿔 [Valkey에 두는 방식](../architecture/reverse-geocode-cache.md)으로 만들었다. 스키마는 바꾸지 않는다.)
 - **좌표만으로 저장값 재사용(pass 0 없이)**: payload가 바뀐 행도 옛 병합 주소를 받는다(provider 병합이 `geo or provider`
   꼴이면 틀린 값). 기각.
 - **MOIS처럼 unchanged 행을 적재에서 빼고 관측만 전진**: 주소 검증 finding의 관측이 빠져 stale-close가 그 finding을 닫는다.

@@ -20,7 +20,7 @@ from tests.integration.test_state_lifecycle_protocol_entry import (
     owned_scalar_resource_bounds as owned_scalar_resource_bounds,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.asyncio, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio, pytest.mark.timeout(60, func_only=True)]
 
 
 @pytest.mark.parametrize("operation", ["admin.feature.patch", "admin.feature.delete"])

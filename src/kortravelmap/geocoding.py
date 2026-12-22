@@ -48,8 +48,9 @@ import contextlib
 import logging
 import math
 import re
+import time
 from collections import Counter, OrderedDict, deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -63,6 +64,7 @@ from typing import (
     runtime_checkable,
 )
 
+from kortravelcommon.provider_errors import parse_retry_after
 from pydantic import SecretStr
 
 from kortravelmap.core import activity
@@ -142,6 +144,7 @@ def _raise_for_status_sanitized(resp: httpx.Response) -> None:
             # 5xx·408·429는 geo가 지금 답하지 못한 것이다(504 게이트웨이 시간 초과·부하 차단) —
             # 다른 4xx는 다시 보내도 같다.
             upstream_unavailable=status >= 500 or status in (408, 429),
+            status_code=status,
         )
     # except 블록 **밖에서** 던진다. 안에서 던지면 ``from None``으로도 ``__context__``에
     # 원본(=key가 든 URL 문자열)이 남아, ``__context__``를 따라가는 로거·리포터로 샌다.
@@ -177,13 +180,17 @@ def _parse_response_sanitized[GeoResponseT](
 
 
 __all__ = [
+    "ADDRESS_CODE_MIN_CONFIDENCE",
+    "GEOCODE_DISCARD_REASONS",
     "GEO_CALL_TARGET",
     # 비동기 콜러블 계약 (docs/architecture/address-geocoding.md §2)
     "AddressGeocoder",
     "AddressResolver",
     "ObservedReverseGeocoder",
     "PrefetchingReverseGeocoder",
+    "ReverseGeocodeCache",
     "ReverseGeocodeObservation",
+    "ReverseGeocodeOptions",
     "ReverseGeocoder",
     "cached_address_resolver",
     "cached_reverse_geocoder",
@@ -255,6 +262,36 @@ class ObservedReverseGeocoder(Protocol):
     async def __call__(self, coord: Coordinate) -> Address | None: ...
 
     async def observe(self, coord: Coordinate) -> ReverseGeocodeObservation: ...
+
+
+@dataclass(frozen=True)
+class ReverseGeocodeOptions:
+    """역지오코딩 답을 바꾸는 조회 옵션. run을 넘는 캐시의 키에 모두 들어간다."""
+
+    radius_m: int | None = None
+    max_distance_m: float | None = None
+    region_fallback_radius_km: float | None = None
+
+
+class ReverseGeocodeCache(Protocol):
+    """run을 넘어 사는 역지오코딩 캐시. 호출자가 만들어 넣는다(라이브러리는 갖지 않는다, ADR-030).
+
+    두 메서드 모두 예외를 내지 않는다. 캐시가 답하지 못하면 ``get``은 None이고, 호출자는 geo를
+    부른다.
+    """
+
+    async def get(
+        self, coord: Coordinate, options: ReverseGeocodeOptions
+    ) -> ReverseGeocodeObservation | None: ...
+
+    async def put(
+        self,
+        coord: Coordinate,
+        options: ReverseGeocodeOptions,
+        observation: ReverseGeocodeObservation,
+        *,
+        dataset: DatasetRef | None,
+    ) -> None: ...
 
 
 # -- 역지오코딩 결과 캐싱 (async) ---------------------------------------------
@@ -552,6 +589,11 @@ def _text_has_location_number(text_value: str | None) -> bool:
 #: 위치로 쓰기에 거칠다(#1459 §4 적대 리뷰).
 ADDRESS_PIN_MIN_CONFIDENCE: Final[float] = 0.9
 
+#: 주소 정지오코딩 답을 **쓰는** 가장 낮은 하한. 주소로 행정코드를 구하는 모든 경로의 기본값이다.
+#: kor-travel-geo는 행정구역을 하나로 정하지 못한 지번에 0.5 이하를 준다. 외부 답(0.65, 0.70)과
+#: 이름이 바뀐 읍·면(0.7)은 통과한다.
+ADDRESS_CODE_MIN_CONFIDENCE: Final[float] = 0.6
+
 
 def address_has_location_number(address: Address) -> bool:
     """도로명 또는 지번 주소에 건물번호·지번 낱말이 있는가 — 점으로 찍을 만큼 구체적인가.
@@ -581,16 +623,17 @@ async def geocode_missing_coordinate(
 
 
 def cached_address_resolver(resolver: AddressResolver) -> AddressResolver:
-    """``AddressResolver``를 표시 주소 문자열 기준으로 메모이즈한다.
+    """``AddressResolver``를 (도로명, 지번) 주소 쌍 기준으로 메모이즈한다.
 
     CSV/TSV나 provider batch에는 같은 도로명/지번 주소가 반복될 수 있다. ``None``
-    결과도 캐시해 같은 실패 주소를 반복 호출하지 않는다.
+    결과도 캐시해 같은 실패 주소를 반복 호출하지 않는다. 도로명만 키로 쓰면 지번이 없는 행의
+    ``None``이 도로명이 같고 지번이 있는 다음 행에도 나간다.
     """
-    cache: dict[str, Address | None] = {}
+    cache: dict[tuple[str, str], Address | None] = {}
 
     async def _cached(address: Address) -> Address | None:
-        key = (address.road or address.legal or address.admin or "").strip()
-        if not key:
+        key = ((address.road or "").strip(), (address.legal or "").strip())
+        if not any(key):
             return None
         if key not in cache:
             cache[key] = await resolver(address)
@@ -924,31 +967,97 @@ def reverse_response_to_address(
     )
 
 
+def _is_ambiguous(response: KorTravelGeocodeV2Response) -> bool:
+    """geo가 행정구역을 하나로 정하지 못했다고 밝힌 답인가. 그 필드가 없는 옛 geo는 ``False``다."""
+    return getattr(response, "ambiguous", False) is True
+
+
+def _candidate_bjd_code(candidate: KraddrCandidateV2) -> str | None:
+    """후보의 법정동코드. 없거나 형식이 틀리면 ``None``."""
+    address, region = candidate.address, candidate.region
+    raw = (address.legal_dong_code if address else None) or (region.bjd_cd if region else None)
+    try:
+        return normalize_bjd_code(raw)
+    except ValueError:
+        return None
+
+
+def _candidate_sigungu_code(candidate: KraddrCandidateV2) -> str | None:
+    """후보의 시군구코드. 없으면 법정동코드 자리의 앞 다섯 자리를 쓴다."""
+    address, region = candidate.address, candidate.region
+    raw = (address.legal_dong_code if address else None) or (region.bjd_cd if region else None)
+    return _five_digits_or_none(region.sig_cd if region else None) or _five_digits_or_none(
+        raw[:5] if raw else None
+    )
+
+
+def _best_geocode_candidate(usable: Sequence[KraddrCandidateV2]) -> KraddrCandidateV2 | None:
+    """신뢰도가 가장 높은 후보. 그런 후보들의 행정구역이 갈리면 ``None``이다.
+
+    번지 없이 리 이름만 물으면 geo는 전국의 같은 이름을 모두 0.98로, ``ambiguous`` 표시 없이 준다.
+    첫 후보를 고르면 추측이다. 법정동코드로 비교하고, 그것을 가진 후보가 하나도 없으면(행정동
+    이름은 8자리 코드로 오고 길 이름은 코드 없이 온다) 시군구코드로 비교한다. 비교한 코드가 없는
+    후보는 세지 않으며, 코드가 있는 후보를 먼저 고른다.
+    """
+    if not usable:
+        return None
+    top = max(c.confidence for c in usable)
+    tied = [c for c in usable if c.confidence == top]
+    for code_of in (_candidate_bjd_code, _candidate_sigungu_code):
+        coded = [(code, c) for c in tied if (code := code_of(c)) is not None]
+        if coded:
+            return coded[0][1] if len({code for code, _ in coded}) == 1 else None
+    return tied[0]
+
+
+GeocodeDiscardReason = Literal["ambiguous", "low_confidence", "not_found"]
+#: 주소로 행정코드를 정하지 못한 이유. 한 주소를 여러 번 물었으면 앞의 것을 쓴다.
+GEOCODE_DISCARD_REASONS: Final[tuple[GeocodeDiscardReason, ...]] = (
+    "ambiguous",
+    "low_confidence",
+    "not_found",
+)
+
+
+def _geocode_discard_reason(
+    response: KorTravelGeocodeV2Response, *, min_confidence: float
+) -> GeocodeDiscardReason:
+    """``geocode_response_to_address``가 행정코드를 내지 못한 답이 왜 버려졌는가."""
+    if _is_ambiguous(response):
+        return "ambiguous"
+    found = [c for c in response.candidates if c.address is not None]
+    if response.status != _STATUS_OK or not found:
+        return "not_found"
+    usable = [c for c in found if c.confidence >= min_confidence]
+    if not usable:
+        return "low_confidence"
+    return "ambiguous" if _best_geocode_candidate(usable) is None else "not_found"
+
+
 def geocode_response_to_coordinate(
     response: KorTravelGeocodeV2Response,
     *,
-    min_confidence: float = 0.0,
+    min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
 ) -> Coordinate | None:
     """kor-travel-geo ``POST /v2/geocode`` 응답 → ``Coordinate`` (WGS84).
 
-    ``status != "OK"`` 이거나 좌표 있는 candidate가 없으면 ``None``.
+    ``status != "OK"`` 이거나 모호한 답이거나 좌표 있는 candidate가 없으면 ``None``.
     ``confidence``가 ``min_confidence`` 미만인 candidate는 제외하고, 남은 것 중
-    confidence 최댓값 candidate의 ``point.lon/lat``을 좌표로 옮긴다. 이전
+    confidence 최댓값 candidate의 ``point.lon/lat``을 좌표로 옮긴다. 최댓값이 같은 후보들의
+    행정구역이 갈리면 ``None``이다. 이전
     pre-ADR-062 응답(``point.x/y``)은 REST 파서에서만 호환 fallback으로 받는다.
     """
-    if response.status != _STATUS_OK or not response.candidates:
+    if response.status != _STATUS_OK or not response.candidates or _is_ambiguous(response):
         return None
     usable = [
         c
         for c in response.candidates
         if c.point is not None and c.confidence >= min_confidence
     ]
-    if not usable:
+    best = _best_geocode_candidate(usable)
+    if best is None or best.point is None:
         return None
-    best = max(usable, key=lambda c: c.confidence)
     point = best.point
-    if point is None:  # pragma: no cover — usable 필터로 보장
-        return None
     try:
         return Coordinate(lon=Decimal(str(point.lon)), lat=Decimal(str(point.lat)))
     except (InvalidOperation, ValueError):
@@ -958,34 +1067,29 @@ def geocode_response_to_coordinate(
 def geocode_response_to_address(
     response: KorTravelGeocodeV2Response,
     *,
-    min_confidence: float = 0.0,
+    min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
 ) -> Address | None:
     """kor-travel-geo ``POST /v2/geocode`` 응답 → 행정코드 보강 ``Address``.
 
     주소 문자열을 파싱하지 않고, confidence 필터를 통과한 최상위 candidate의
     structured ``address.legal_dong_code``/``region.bjd_cd``만 사용한다. 좌표만
-    필요하면 ``geocode_response_to_coordinate``를 사용한다.
+    필요하면 ``geocode_response_to_coordinate``를 사용한다. geo가 모호하다고 밝힌 답은 신뢰도와
+    상관없이 버린다. 후보마다 행정코드가 달라 어느 것을 골라도 추측이다. 표시가 없어도 최고
+    신뢰도 후보들의 행정구역이 갈리면 같은 이유로 버린다.
     """
-    if response.status != _STATUS_OK or not response.candidates:
+    if response.status != _STATUS_OK or not response.candidates or _is_ambiguous(response):
         return None
     usable = [
         c
         for c in response.candidates
         if c.address is not None and c.confidence >= min_confidence
     ]
-    if not usable:
+    best = _best_geocode_candidate(usable)
+    if best is None or best.address is None:
         return None
-    best = max(usable, key=lambda c: c.confidence)
     addr = best.address
     region = best.region
-    if addr is None:  # pragma: no cover — usable 필터로 보장
-        return None
-
-    raw_bjd = addr.legal_dong_code or (region.bjd_cd if region else None)
-    try:
-        bjd_code = normalize_bjd_code(raw_bjd)
-    except ValueError:
-        bjd_code = None
+    bjd_code = _candidate_bjd_code(best)
 
     admin_dong_code = addr.admin_dong_code
     if admin_dong_code is not None and not (
@@ -1072,6 +1176,8 @@ class _RestReverseV2Response:
 class _RestGeocodeV2Response:
     status: str
     candidates: tuple[_RestCandidateV2, ...] = field(default_factory=tuple)
+    #: 지번의 행정구역이 둘 이상으로 갈려 하나로 정하지 못했다. 옛 geo의 응답에는 없다.
+    ambiguous: bool = False
     dataset: DatasetRef | None = None
 
 
@@ -1160,6 +1266,7 @@ def _parse_geocode_response(data: dict[str, Any]) -> _RestGeocodeV2Response:
     return _RestGeocodeV2Response(
         status=str(data.get("status", "ERROR")),
         candidates=cands,
+        ambiguous=data.get("ambiguous") is True,
         dataset=_parse_optional_dataset(data),
     )
 
@@ -1314,6 +1421,15 @@ endpoint 키(``reverse``·``regions_within_radius``)와 달리 이것은 역지�
 """
 
 
+_CACHE_KEYS: Final[tuple[str, ...]] = (
+    "hit",
+    "miss",
+    "stored",
+    "corrupt",
+    "error",
+    "bypassed",
+    "unavailable",
+)
 _REUSE_KEYS: Final[tuple[str, ...]] = (
     "skipped",
     "geocoded",
@@ -1384,11 +1500,39 @@ class GeoCallStats:
     실제 HTTP 수는 ``calls``다(provider 캐시가 같은 좌표를 묶으므로 행 수와 다르다).
     """
 
+    cache: Counter[str] = field(default_factory=Counter)
+    """run을 넘는 캐시의 계수. 캐시를 쓰지 않은 run은 비어 있다.
+
+    - ``hit``: 캐시가 답해 geo를 부르지 않은 좌표.
+    - ``miss``: 캐시에 없어 geo를 부른 좌표.
+    - ``stored``: geo 답을 저장한 좌표.
+    - ``corrupt``: 값이 깨져 버리고 geo를 부른 좌표(``miss``에도 센다).
+    - ``error``: 캐시 서버 오류·시간 초과.
+    - ``bypassed``: 서버 오류 뒤 쉬는 동안이거나 geo 자료 버전을 몰라 캐시를 거치지 않은 좌표.
+    - ``unavailable``: 켰는데 접속 주소가 없거나 잘못돼 캐시를 만들지 못함(1). 꺼 둔 run에는 이
+      계수들이 아예 없다.
+    """
+
+    confirm_empty_answers: Callable[[], Awaitable[None]] | None = field(
+        default=None, repr=False, compare=False
+    )
+    """적재 wrapper가 쓰기 직전에 부르는 확인. 캐시를 쓰는 역지오코더가 채운다.
+
+    캐시가 답한 run에 확인하지 않은 빈 답이 남아 있으면 geo가 살아 있는지 묻고, 장애면
+    ``GeoRequestError``를 낸다.
+    """
+
     retries: Counter[str] = field(default_factory=Counter)
     """``endpoint:원인``별 **다시 보낸 시도** 수(``원인`` = 예외 클래스명[+errno] 또는 상태 코드).
 
     ``calls``는 논리 요청당 한 번이라 재시도 끝에 성공한 일시 장애는 거기 남지 않는다. 이 계수가
     없으면 "가끔 끊긴다"의 빈도·원인(거부 errno 111인가, 경로 없음 113인가)을 다시 잃는다.
+    """
+
+    discarded: Counter[str] = field(default_factory=Counter)
+    """주소로 물었지만 행정코드를 정하지 못한 **주소** 수, 이유별(``GEOCODE_DISCARD_REASONS``).
+
+    한 주소를 도로명과 지번으로 두 번 물어도 한 번 센다. 임시 저장된 답을 다시 쓴 행은 세지 않는다.
     """
 
     def record(self, endpoint: str, *, failed: bool) -> None:
@@ -1398,6 +1542,9 @@ class GeoCallStats:
 
     def record_retry(self, endpoint: str, reason: str) -> None:
         self.retries[f"{endpoint}:{reason}"] += 1
+
+    def record_discarded(self, reason: GeocodeDiscardReason) -> None:
+        self.discarded[reason] += 1
 
     def record_empty(self, endpoint: str) -> None:
         self.empty[endpoint] += 1
@@ -1427,9 +1574,19 @@ class GeoCallStats:
         metadata["geo_failures_total"] = sum(self.failures.values())
         metadata["geo_empty_total"] = sum(self.empty.values())
         metadata["geo_retries_total"] = sum(self.retries.values())
+        if self.calls["geocode"]:
+            metadata.update(
+                {f"geo_discarded_{name}": count for name, count in self.discard_counts().items()}
+            )
         if self.reuse:
             metadata.update({f"geo_reuse_{name}": self.reuse[name] for name in _REUSE_KEYS})
+        if self.cache:
+            metadata.update({f"geo_cache_{name}": self.cache[name] for name in _CACHE_KEYS})
         return metadata
+
+    def discard_counts(self) -> dict[GeocodeDiscardReason, int]:
+        """이유별 건수. 0건인 이유도 싣는다."""
+        return {name: self.discarded[name] for name in GEOCODE_DISCARD_REASONS}
 
     def summary(self) -> str:
         """한 줄 요약. **0건도 말한다** — 침묵과 0을 구별할 수 있어야 한다."""
@@ -1439,6 +1596,8 @@ class GeoCallStats:
             if self.reuse
             else ""
         )
+        if self.cache:
+            reuse += " · 캐시 " + " ".join(f"{name}={self.cache[name]}" for name in _CACHE_KEYS)
         if not self.calls:
             return "geo 경계 호출 0건" + reuse
         parts = [
@@ -1451,13 +1610,30 @@ class GeoCallStats:
             if self.retries
             else ""
         )
-        return f"geo 경계 호출 {self.total_calls}건 — " + " ".join(parts) + retries + reuse
+        discarded = (
+            " · 정하지 못한 주소 모호함={ambiguous} 신뢰도 미달={low_confidence}"
+            " 없음={not_found}".format(**self.discard_counts())
+            if self.calls["geocode"]
+            else ""
+        )
+        return (
+            f"geo 경계 호출 {self.total_calls}건 — " + " ".join(parts) + retries + discarded + reuse
+        )
 
 
 #: 일시 장애로 보고 다시 보내는 geo 응답 상태 — 게이트웨이/과부하 계열만(``_post`` 참고).
-_GEO_TRANSIENT_STATUS: Final[frozenset[int]] = frozenset({502, 503, 504})
+#: 429는 geo의 동시 조회 제한이다. 줄에서 기다리다 밀려난 것이라 다시 물으면 된다.
+_GEO_TRANSIENT_STATUS: Final[frozenset[int]] = frozenset({429, 502, 503, 504})
+#: geo가 ``Retry-After``로 이보다 오래 기다리라고 하면 다시 보내지 않고 그 응답으로 끝낸다.
+_GEO_RETRY_AFTER_MAX_SECONDS: Final[float] = 30.0
 #: 적재 resource가 쓰는 총 시도 수(첫 시도 포함) — ``KorTravelGeoRestClient(transient_attempts=…)``.
 GEO_LOAD_TRANSIENT_ATTEMPTS: Final[int] = 3
+#: 업로드 적재 한 실행이 재시도에 쓸 수 있는 시간(초) — 실패한 시도와 대기의 합.
+#: 이 적재는 행마다 geo를 부르며 트랜잭션 하나를 잡고 있다. geo가 계속 밀리면 행마다 늦게
+#: 성공해 실행 상한(6시간)까지 붙잡을 수 있으므로, 이만큼 쓰면 더 다시 묻지 않는다.
+GEO_UPLOAD_RETRY_BUDGET_SECONDS: Final[float] = 600.0
+#: 업로드 검증 한 번이 재시도에 쓸 수 있는 시간(초). 화면이 기다리므로 적재보다 짧다.
+GEO_VALIDATION_RETRY_BUDGET_SECONDS: Final[float] = 60.0
 #: n번째 재시도 전 대기(초) = 이 값 × n.
 _GEO_TRANSIENT_BACKOFF_SECONDS: Final[float] = 2.0
 #: 연결 수립 오류(ConnectError) n번째 재시도 전 대기(초) = 이 값 × n — 10 s·20 s, 총 30 s.
@@ -1518,13 +1694,18 @@ class KorTravelGeoRestClient:
         require_auth: bool = True,
         stats: GeoCallStats | None = None,
         transient_attempts: int = 1,
+        retry_budget_seconds: float | None = None,
     ) -> None:
         """backend-to-backend public API key 인증을 생성 시점에 검증한다.
 
-        ``transient_attempts``는 일시 장애(게이트웨이 5xx·read timeout·요청 중 연결 끊김·
+        ``transient_attempts``는 일시 장애(429·게이트웨이 5xx·read timeout·요청 중 연결 끊김·
         연결 수립 오류 — ``_post_once`` 참고)에 보낼 총 시도 수다.
         기본 1(재시도 없음) — API 기동 검증·대화형 admin route가 프록시 상한보다 오래 붙잡히지
-        않게, 재시도는 적재(Dagster ``reverse_geocoder`` resource)처럼 오래 도는 쪽만 켠다.
+        않게, 재시도는 적재(Dagster ``reverse_geocoder`` resource, 오프라인 업로드, CLI)처럼 오래
+        도는 쪽만 켠다. 오프라인 업로드 검증 API는 행마다 geo를 부르므로 한 번만 다시 보낸다.
+
+        ``retry_budget_seconds``는 이 client가 재시도에 쓸 시간의 합(실패한 시도와 대기)이다. 다음
+        대기가 남은 시간을 넘으면 다시 보내지 않고 그 실패로 끝낸다. 기본 None = 상한 없음.
 
         key는 URL query가 아니라 ``X-KTG-API-Key`` header로만 전송한다. Map은 public
         endpoint만 호출하므로 geo admin trusted-proxy 권한을 요구하거나 위임하지 않는다.
@@ -1541,6 +1722,8 @@ class KorTravelGeoRestClient:
         if transient_attempts < 1:
             raise ValueError("transient_attempts must be >= 1")
         self._transient_attempts = transient_attempts
+        self._retry_budget_seconds = retry_budget_seconds
+        self._retry_spent_seconds = 0.0
         if require_auth:
             self.preflight()
 
@@ -1626,8 +1809,9 @@ class KorTravelGeoRestClient:
         return {"X-KTG-API-Key": self._api_key.get_secret_value().strip()}
 
     async def _post(self, path: str, *, json: dict[str, Any]) -> httpx.Response:
-        """일시 장애(게이트웨이 5xx·read timeout·요청 중 연결 끊김·연결 수립 오류)는
-        ``transient_attempts``까지 다시 보낸다.
+        """일시 장애(429·게이트웨이 5xx·read timeout·요청 중 연결 끊김·연결 수립 오류)는
+        ``transient_attempts``까지 다시 보낸다. 응답에 ``Retry-After``가 있으면 그보다 일찍
+        보내지 않는다. ``_GEO_RETRY_AFTER_MAX_SECONDS``보다 길면 기다리지 않고 실패로 끝낸다.
 
         2026-10-23 MCST 재현에서 odroid 과부하로 ``/v2/regions/within-radius``가 504를 한 번
         냈고, 그 한 번이 10만 행 변환 전체를 끝냈다. 같은 좌표를 몇 초 뒤 다시 물으면 대개
@@ -1645,28 +1829,43 @@ class KorTravelGeoRestClient:
         attempts = self._transient_attempts
         for attempt in range(1, attempts + 1):
             last = attempt == attempts
+            started = time.monotonic()
             try:
                 response = await self._post_once(path, json=json)
             except _TransientGeoRequestError as exc:
-                if last:
+                reason = exc.reason
+                wait = exc.backoff_seconds() * attempt
+                if last or not self._spend_retry_budget(time.monotonic() - started, wait):
                     self._record(path, failed=True)
                     raise
-                reason = exc.reason
-                backoff = exc.backoff_seconds()
             except GeoRequestError:
                 self._record(path, failed=True)
                 raise
             else:
-                if last or response.status_code not in _GEO_TRANSIENT_STATUS:
+                retry_after = parse_retry_after(response.headers.get("Retry-After")) or 0.0
+                wait = max(_GEO_TRANSIENT_BACKOFF_SECONDS * attempt, retry_after)
+                if (
+                    last
+                    or response.status_code not in _GEO_TRANSIENT_STATUS
+                    or retry_after > _GEO_RETRY_AFTER_MAX_SECONDS
+                    or not self._spend_retry_budget(time.monotonic() - started, wait)
+                ):
                     self._record(path, failed=False)
                     return response
                 await response.aclose()
                 reason = str(response.status_code)
-                backoff = _GEO_TRANSIENT_BACKOFF_SECONDS
             if self._stats is not None:
                 self._stats.record_retry(self._endpoint(path), reason)
-            await _asyncio.sleep(backoff * attempt)
+            await _asyncio.sleep(wait)
         raise AssertionError("unreachable")  # pragma: no cover
+
+    def _spend_retry_budget(self, failed_attempt: float, wait: float) -> bool:
+        """재시도 한 번의 시간(실패한 시도 + 대기)을 쓴다. 남은 시간을 넘으면 쓰지 않고 거짓."""
+        spent = self._retry_spent_seconds + failed_attempt + wait
+        if self._retry_budget_seconds is not None and spent > self._retry_budget_seconds:
+            return False
+        self._retry_spent_seconds = spent
+        return True
 
     def _record(self, path: str, *, failed: bool) -> None:
         # **던지기 전에 센다.** 실패한 왕복도 왕복이고, 실패한 run이야말로 그 수가
@@ -1794,6 +1993,10 @@ class KorTravelGeoRestClient:
         if self._stats is not None:
             self._stats.record_empty(endpoint)
 
+    def _note_discarded(self, reason: GeocodeDiscardReason) -> None:
+        if self._stats is not None:
+            self._stats.record_discarded(reason)
+
     async def regions_within_radius(
         self,
         *,
@@ -1820,6 +2023,15 @@ class KorTravelGeoRestClient:
 # -- kor-travel-geo REST client → 콜러블 팩토리 -----------------------------------
 
 
+#: 빈 답 비율을 판정하는 최소 표본(Dagster ``GEOCODE_RATIO_MIN_SAMPLE``)과 같은 수다.
+_EMPTY_ANSWERS_PER_CHECK: Final[int] = 50
+
+#: geo가 살아 있는지 물어보는 고정 기준 좌표(서울시청, 내륙). 이 run에서 답을 아는 좌표와 함께 쓴다.
+GEO_PROBE_REFERENCE: Final[Coordinate] = Coordinate(
+    lon=Decimal("126.9779692"), lat=Decimal("37.5662952")
+)
+
+
 class _KorTravelGeoObservedReverseGeocoder:
     def __init__(
         self,
@@ -1828,26 +2040,91 @@ class _KorTravelGeoObservedReverseGeocoder:
         radius_m: int | None,
         max_distance_m: float | None,
         region_fallback_radius_km: float | None,
+        cache: ReverseGeocodeCache | None = None,
     ) -> None:
         self._client = client
+        self._cache = cache
+        self._known_good: Coordinate | None = None
+        self._unconfirmed_empty = 0
         self._radius_m = radius_m
         self._max_distance_m = max_distance_m
         self._region_fallback_radius_km = region_fallback_radius_km
+        if cache is not None and client._stats is not None:
+            client._stats.confirm_empty_answers = self._confirm_empty_answers
 
     @property
     def stats(self) -> GeoCallStats | None:
         """주입된 client의 경계 계수(없으면 None). 적재 wrapper가 관측 토큰 불일치를 본다."""
         return self._client._stats
 
+    def without_cache(self) -> _KorTravelGeoObservedReverseGeocoder:
+        """같은 client·계수로 언제나 geo에 묻는 역지오코더.
+
+        geo가 살아 있는지를 답으로 판단하는 적재(MOIS 장애 확인)가 쓴다. 캐시가 대신 답하면 geo가
+        빈 답을 내는 장애를 알아채지 못한다.
+        """
+        return _KorTravelGeoObservedReverseGeocoder(
+            self._client,
+            radius_m=self._radius_m,
+            max_distance_m=self._max_distance_m,
+            region_fallback_radius_km=self._region_fallback_radius_km,
+        )
+
     async def observe(self, coord: Coordinate) -> ReverseGeocodeObservation:
-        observation = await self._observe(coord)
+        options = ReverseGeocodeOptions(
+            radius_m=self._radius_m,
+            max_distance_m=self._max_distance_m,
+            region_fallback_radius_km=self._region_fallback_radius_km,
+        )
+        if self._cache is not None:
+            cached = await self._cache.get(coord, options)
+            if cached is not None:
+                self._known_good = coord
+                return cached
+        observation, dataset = await self._observe(coord)
         address = observation.address
         if address is None or address.bjd_code is None:
             # 행 단위 최종 빈 답 — region fallback까지 거친 결과다(run 빈 답 가드의 분자).
             self._client._note_empty(REVERSE_RESULT_EMPTY_KEY)
+            self._unconfirmed_empty += 1
+            if self._unconfirmed_empty >= _EMPTY_ANSWERS_PER_CHECK:
+                await self._confirm_empty_answers()
+        elif self._cache is not None:
+            # 빈 답은 geo의 일시적인 문제일 수 있어 저장하지 않고 매번 묻는다.
+            await self._cache.put(coord, options, observation, dataset=dataset)
         return observation
 
-    async def _observe(self, coord: Coordinate) -> ReverseGeocodeObservation:
+    async def _confirm_empty_answers(self) -> None:
+        """캐시가 답한 좌표가 섞인 run의 빈 답이 geo 장애 때문이 아닌지 확인한다.
+
+        캐시가 답을 채우면 run 전체의 빈 답 비율이 낮아져, geo가 빈 답만 내는 장애가 가려진다.
+        그래서 답을 아는 좌표를 geo에 직접 묻는다. 그 좌표가 비면 ``GEO_PROBE_REFERENCE``도 묻고, 둘
+        다 비면 장애로 보고 run을 멈춘다. 저장된 답은 옛 geo 코드의 것일 수 있다. geo가 바뀌어 그
+        좌표 하나만 빈 답이 된 것을 장애로 보면 다시 실행해도 같은 곳에서 멈춘다. 빈 답
+        ``_EMPTY_ANSWERS_PER_CHECK``건마다, 그리고 적재 wrapper가 쓰기 직전에 한 번 부른다. 빈 답이
+        먼저 오고 캐시의 답이 나중에 오거나 빈 답이 적은 run은 쓰기 직전의 확인이 잡는다. 캐시가
+        답한 적이 없는 run은 전과 똑같이 비율로만 본다.
+        """
+        if self._known_good is None or not self._unconfirmed_empty:
+            return
+        self._unconfirmed_empty = 0
+        for coord in (self._known_good, GEO_PROBE_REFERENCE):
+            observation, _ = await self._observe(coord)
+            if observation.address is not None and observation.address.bjd_code is not None:
+                return
+        raise GeoRequestError(
+            "kor-travel-geo가 전에 답한 좌표와 기준 좌표에 모두 빈 답을 낸다. 장애로 보고 멈춘다.",
+            upstream_unavailable=True,
+        )
+
+    async def _observe(
+        self, coord: Coordinate
+    ) -> tuple[ReverseGeocodeObservation, DatasetRef | None]:
+        """답과 그 답을 낸 geo 자료 버전. 주변 행정구역으로 채운 답은 버전이 None이다.
+
+        주변 행정구역 응답에는 버전이 없고, 도로명·우편번호가 빠진 불완전한 답이다. 그래서 캐시가
+        저장하지 않는다.
+        """
         response = await self._client.reverse(
             float(coord.lon), float(coord.lat), radius_m=self._radius_m
         )
@@ -1864,7 +2141,7 @@ class _KorTravelGeoObservedReverseGeocoder:
         if (
             address is not None and address.bjd_code is not None
         ) or self._region_fallback_radius_km is None:
-            return ReverseGeocodeObservation(address, tuple(names))
+            return ReverseGeocodeObservation(address, tuple(names)), response.dataset
 
         regions = await self._client.regions_within_radius(
             lon=float(coord.lon),
@@ -1880,9 +2157,9 @@ class _KorTravelGeoObservedReverseGeocoder:
         if region_address is None or region_address.bjd_code is None:
             self._client._note_empty("regions_within_radius")
         if address is None or region_address is None:
-            return ReverseGeocodeObservation(
-                region_address or address,
-                tuple(names),
+            return (
+                ReverseGeocodeObservation(region_address or address, tuple(names)),
+                None,
             )
         merged = address.model_copy(
             update={
@@ -1897,7 +2174,7 @@ class _KorTravelGeoObservedReverseGeocoder:
                 or region_address.sigungu_name,
             }
         )
-        return ReverseGeocodeObservation(merged, tuple(names))
+        return ReverseGeocodeObservation(merged, tuple(names)), None
 
     async def __call__(self, coord: Coordinate) -> Address | None:
         return (await self.observe(coord)).address
@@ -2024,26 +2301,28 @@ def kor_travel_geo_reverse_geocoder(
     radius_m: int | None = None,
     max_distance_m: float | None = None,
     region_fallback_radius_km: float | None = None,
+    cache: ReverseGeocodeCache | None = None,
 ) -> ObservedReverseGeocoder:
     """kor-travel-geo REST client → 대표 주소와 후보집합을 보존하는 역지오코더.
 
     일반 ``ReverseGeocoder``처럼 호출하면 대표 ``Address``만 반환하고, ``observe``는
     경계 좌표 검증에 필요한 reverse 후보 전체의 시군구명도 함께 반환한다.
     ``region_fallback_radius_km``를 지정하면 주소 후보가 없을 때 중심 좌표가 포함된
-    행정구역을 조회해 최소 코드를 보강한다.
+    행정구역을 조회해 최소 코드를 보강한다. ``cache``를 주면 저장된 답을 먼저 찾는다.
     """
     return _KorTravelGeoObservedReverseGeocoder(
         client,
         radius_m=radius_m,
         max_distance_m=max_distance_m,
         region_fallback_radius_km=region_fallback_radius_km,
+        cache=cache,
     )
 
 
 def kor_travel_geo_address_geocoder(
     client: KorTravelGeoRestClient,
     *,
-    min_confidence: float = 0.0,
+    min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
     fallback: Literal["none", "api"] = "none",
 ) -> AddressGeocoder:
     """kor-travel-geo REST client → ``AddressGeocoder`` (``Address`` → 좌표) 콜러블.
@@ -2070,13 +2349,14 @@ def kor_travel_geo_address_geocoder(
 def kor_travel_geo_address_resolver(
     client: KorTravelGeoRestClient,
     *,
-    min_confidence: float = 0.0,
+    min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
     fallback: Literal["none", "api"] = "none",
 ) -> AddressResolver:
     """kor-travel-geo REST client → ``AddressResolver`` (주소 → 행정코드 보강) 콜러블.
 
     ``Address.road``가 있으면 road geocode를 먼저 시도하고, ``Address.legal``이
-    있으면 parcel geocode를 fallback으로 시도한다. 둘 다 없으면 ``None``.
+    있으면 parcel geocode를 fallback으로 시도한다. 둘 다 없으면 ``None``. 모호하거나 하한에
+    못 미친 답도 ``None``이라, 호출자는 좌표 역지오코딩 등 자기 다음 경로로 간다.
     """
 
     async def _resolve(address: Address) -> Address | None:
@@ -2087,6 +2367,7 @@ def kor_travel_geo_address_resolver(
             queries.append((address.legal, "parcel"))
         if not queries:
             return None
+        reasons: set[GeocodeDiscardReason] = set()
         for query, addr_type in queries:
             response = await client.geocode(query, type_=addr_type, fallback=fallback)
             resolved = geocode_response_to_address(
@@ -2094,6 +2375,8 @@ def kor_travel_geo_address_resolver(
             )
             if resolved is not None and resolved.bjd_code is not None:
                 return resolved
+            reasons.add(_geocode_discard_reason(response, min_confidence=min_confidence))
+        client._note_discarded(next(r for r in GEOCODE_DISCARD_REASONS if r in reasons))
         return None
 
     return _resolve

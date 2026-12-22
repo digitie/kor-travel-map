@@ -262,9 +262,11 @@ def test_reverse_geocoder_resource_builds_and_closes_client(
         client: tuple[str, _FakeHttpClient],
         *,
         region_fallback_radius_km: float | None = None,
+        cache: object | None = None,
     ) -> object:
         assert client[0] == "kraddr"
         assert region_fallback_radius_km == 0.1
+        assert cache is None  # 기본은 꺼짐
         return sentinel
 
     monkeypatch.setattr(httpx, "AsyncClient", _FakeHttpClient)
@@ -323,6 +325,7 @@ def test_reverse_geocoder_resource_reports_the_geo_call_counts(
         client: tuple[str, _FakeHttpClient],
         *,
         region_fallback_radius_km: float | None = None,
+        cache: object | None = None,
     ) -> object:
         return object()
 

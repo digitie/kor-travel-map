@@ -393,6 +393,54 @@ test.describe("/admin/features/new (mocked routes)", () => {
     await expect(page.getByText("Feature 생성됨")).toHaveCount(0);
   });
 
+  test("정지오코딩 — 같은 이름의 리가 여러 곳이면 채우지 않고 고르게 한다", async ({
+    page,
+  }) => {
+    const village = (sigungu: string, bjdCode: string, lon: number) => ({
+      match_kind: "region",
+      confidence: 0.98,
+      address: {
+        full: `${sigungu} 신흥리`,
+        parcel_address: `${sigungu} 신흥리`,
+        legal_dong_code: bjdCode,
+      },
+      region: { sigungu, sig_cd: bjdCode.slice(0, 5), bjd_cd: bjdCode },
+      point: { lon, lat: 36.5 },
+    });
+    const geoBody: KorTravelGeoResponse = {
+      status: "ok",
+      candidates: [
+        village("가군", "4311025021", 127.1),
+        village("나군", "4413025022", 127.2),
+        village("다군", "4513025023", 127.3),
+        village("라군", "4613025024", 127.4),
+        village("마군", "4713025025", 127.5),
+      ],
+    };
+    await mockGeoRoute(page, "/v2/geocode", geoBody);
+    await mockNearbyRoute(page, () => makeNearbyResponse([]));
+
+    await page.goto("/admin/features/new");
+    await page.getByLabel("주소 검색", { exact: true }).fill("신흥리");
+    await page.getByRole("button", { name: "정지오코딩" }).click();
+
+    const notice = page.getByText("주소를 하나로 정하지 못했습니다", {
+      exact: false,
+    });
+    const lon = page.getByRole("textbox", { name: "경도", exact: true });
+    await expect(notice).toBeVisible();
+    await expect(lon).toHaveValue("");
+
+    // 다섯 번째 후보도 목록에 있어 고를 수 있다.
+    await page
+      .getByLabel("지오코딩 후보")
+      .getByRole("button")
+      .filter({ hasText: "마군 신흥리" })
+      .click();
+    await expect(lon).toHaveValue("127.500000");
+    await expect(notice).toBeHidden();
+  });
+
   test("정지오코딩 — POST :12501/v2/geocode 후보 적용으로 좌표·주소 채움", async ({
     page,
   }) => {
@@ -452,6 +500,162 @@ test.describe("/admin/features/new (mocked routes)", () => {
     await expect(page.getByText("1건")).toBeVisible();
   });
 
+  test("두 번째 후보에 없는 값은 비우고, 사람이 넣은 값은 남긴다", async ({
+    page,
+  }) => {
+    const first: KorTravelGeoResponse = {
+      status: "ok",
+      candidates: [
+        {
+          match_kind: "road",
+          confidence: 0.95,
+          address: {
+            road_address: "서울특별시 중구 세종대로 110",
+            parcel_address: "태평로1가 31",
+            legal_dong_code: "1114010300",
+            road_name_code: "111404166007",
+            admin_dong_code: "1114055000",
+          },
+          region: { sigungu: "중구", sig_cd: "11140", admin_dong: "명동" },
+          point: { lon: 126.9784, lat: 37.5665 },
+        },
+      ],
+    };
+    // 신뢰도가 낮아 자동으로 채우지 않는다. 앞은 좌표만 있고 뒤는 좌표도 없다.
+    const second: KorTravelGeoResponse = {
+      status: "ok",
+      candidates: [
+        {
+          match_kind: "region",
+          confidence: 0.5,
+          address: { parcel_address: "충주시 용대리", legal_dong_code: null },
+          region: { sig_cd: "43130" },
+          point: { lon: 127.7437, lat: 37.1056 },
+        },
+        {
+          match_kind: "region",
+          confidence: 0.5,
+          address: { parcel_address: "음성군 용대리" },
+          region: { sig_cd: "43770" },
+        },
+      ],
+    };
+    let asked = 0;
+    await page.route("**/v2/geocode**", async (route) => {
+      asked += 1;
+      await fulfillJson(route, asked === 1 ? first : second);
+    });
+    await mockNearbyRoute(page, () => makeNearbyResponse([]));
+    const create = await mockCreateRoute(page, async (route) => {
+      await fulfillJson(route, makeCreateResponse(), 201);
+    });
+
+    await page.goto("/admin/features/new");
+    const box = (name: string) =>
+      page.getByRole("textbox", { name, exact: true });
+    const search = page.getByLabel("주소 검색", { exact: true });
+    const pick = (text: string) =>
+      page
+        .getByLabel("지오코딩 후보")
+        .getByRole("button")
+        .filter({ hasText: text })
+        .click();
+    await box("create name").fill("새 장소");
+    await box("사유").fill("e2e 수동 생성");
+    await search.fill("세종대로 110");
+    await page.getByRole("button", { name: "정지오코딩" }).click();
+    await expect(box("create road address")).toHaveValue(
+      "서울특별시 중구 세종대로 110",
+    );
+    await expect(box("경도")).toHaveValue("126.978400");
+    // 후보가 채운 칸을 사람이 고치면 그 값은 남는다.
+    await page.getByLabel("create road name code").fill("111404166008");
+
+    await search.fill("용대리");
+    await page.getByRole("button", { name: "정지오코딩" }).click();
+    await pick("충주시 용대리");
+    await expect(box("경도")).toHaveValue("127.743700");
+    await expect(box("create road address")).toHaveValue("");
+    await expect(page.getByLabel("create road name code")).toHaveValue(
+      "111404166008",
+    );
+
+    await page.getByRole("button", { name: "Feature 생성" }).click();
+    await expect.poll(() => create.count).toBe(1);
+    expect(create.bodies[0]).toMatchObject({
+      coord: { lon: 127.7437, lat: 37.1056 },
+      sigungu_code: "43130",
+      address: { legal: "충주시 용대리" },
+    });
+    expect(create.bodies[0]).not.toHaveProperty("legal_dong_code");
+    expect(create.bodies[0]).not.toHaveProperty("admin_dong_code");
+    expect(create.bodies[0].address).not.toHaveProperty("road");
+    expect(create.bodies[0].address).not.toHaveProperty("bjd_code");
+    expect(create.bodies[0].address).not.toHaveProperty("admin");
+
+    // 좌표가 없는 후보를 고르면 앞 후보의 좌표도 비운다.
+    await pick("음성군 용대리");
+    await expect(box("경도")).toHaveValue("");
+    await expect(box("위도")).toHaveValue("");
+
+    // 사람이 넣은 좌표는 남는다.
+    await fillCoord(page, "127.6", "36.9");
+    await pick("충주시 용대리");
+    await expect(box("경도")).toHaveValue("127.743700");
+    await fillCoord(page, "127.6", "36.9");
+    await pick("음성군 용대리");
+    await expect(box("경도")).toHaveValue("127.6");
+    await expect(box("위도")).toHaveValue("36.9");
+  });
+
+  test("좌표를 옮긴 뒤 역지오코딩이 빈 답이면 앞 후보의 주소와 코드를 비운다", async ({
+    page,
+  }) => {
+    await mockGeoRoute(page, "/v2/geocode", {
+      status: "ok",
+      candidates: [
+        {
+          match_kind: "road",
+          confidence: 0.95,
+          address: {
+            road_address: "서울특별시 중구 세종대로 110",
+            legal_dong_code: "1114010300",
+            road_name_code: "111404166007",
+          },
+          region: { sig_cd: "11140" },
+          point: { lon: 126.9784, lat: 37.5665 },
+        },
+      ],
+    });
+    const reverse = await mockGeoRoute(page, "/v2/reverse", {
+      status: "not_found",
+      candidates: [],
+    });
+    await mockNearbyRoute(page, () => makeNearbyResponse([]));
+
+    await page.goto("/admin/features/new");
+    const box = (name: string) =>
+      page.getByRole("textbox", { name, exact: true });
+    await page.getByLabel("주소 검색", { exact: true }).fill("세종대로 110");
+    await page.getByRole("button", { name: "정지오코딩" }).click();
+    await expect(box("create road address")).toHaveValue(
+      "서울특별시 중구 세종대로 110",
+    );
+    const roadNameCode = page.getByLabel("create road name code");
+    await roadNameCode.fill("111404166008");
+
+    await fillCoord(page, "127.6", "36.9");
+    await page.getByRole("button", { name: "역지오코딩" }).click();
+    await expect.poll(() => reverse.count).toBe(1);
+
+    await expect(box("create road address")).toHaveValue("");
+    await expect(page.getByLabel("create legal dong code")).toHaveValue("");
+    // 사람이 넣은 좌표와 코드는 남는다.
+    await expect(box("경도")).toHaveValue("127.6");
+    await expect(box("위도")).toHaveValue("36.9");
+    await expect(roadNameCode).toHaveValue("111404166008");
+  });
+
   test("지연된 정지오코딩 후보는 응답 대기 중 수정한 코드를 되돌리지 않는다", async ({
     page,
   }) => {
@@ -465,6 +669,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
       candidates: [
         {
           match_kind: "road",
+          confidence: 0.95,
           address: {
             road_address: "서울특별시 중구 세종대로 110",
           },
