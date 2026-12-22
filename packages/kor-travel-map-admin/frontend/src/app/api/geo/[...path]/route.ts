@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 
-import { verifyAdminRequest } from "@/lib/auth";
+import { requestHasSameOrigin, verifyAdminRequest } from "@/lib/auth";
 
 const GEO_BASE =
   process.env.KOR_TRAVEL_GEO_INTERNAL_URL ??
@@ -10,6 +10,8 @@ type GeoProxyRequestInit = RequestInit & { duplex?: "half" };
 const GEO_API_KEY_ENV = "KOR_TRAVEL_GEO_API_KEY";
 const GEO_API_KEY_HEADER = "X-KTG-API-Key";
 const GEO_API_KEY_PATTERN = /^[A-Za-z0-9]{32}$/;
+/** 화면(`src/api/korTravelGeo.ts`)이 쓰는 조회만 중계한다. 새 조회가 필요하면 여기에 더한다. */
+const GEO_PATHS = new Set(["v2/geocode", "v2/reverse", "v2/search"]);
 
 async function proxy(
   request: NextRequest,
@@ -29,7 +31,10 @@ async function proxy(
       headers: { "retry-after": "5", "cache-control": "no-store" },
     });
   }
-  const params = await context.params;
+  const path = (await context.params).path.join("/");
+  if (!GEO_PATHS.has(path) || !requestHasSameOrigin(request)) {
+    return new Response("Forbidden", { status: 403 });
+  }
   const apiKey = process.env[GEO_API_KEY_ENV] ?? "";
   if (!GEO_API_KEY_PATTERN.test(apiKey)) {
     return Response.json(
@@ -40,17 +45,14 @@ async function proxy(
       { status: 503 },
     );
   }
-  const target = buildGeoTarget(params.path, request.nextUrl.search);
-  if (target === null) {
-    return new Response("Forbidden", { status: 403 });
-  }
+  const target = buildGeoTarget(path, request.nextUrl.search);
   const init: GeoProxyRequestInit = {
     method: request.method,
     headers: forwardedHeaders(request.headers, apiKey),
     cache: "no-store",
     signal: request.signal,
   };
-  if (request.method !== "GET" && request.method !== "HEAD" && request.body !== null) {
+  if (request.body !== null) {
     init.body = request.body;
     init.duplex = "half";
   }
@@ -72,20 +74,9 @@ async function proxy(
   });
 }
 
-function buildGeoTarget(
-  path: readonly string[],
-  search: string,
-): URL | null {
-  if (
-    path.length === 0 ||
-    path.some(
-      (segment) => segment.length === 0 || segment === "." || segment === "..",
-    )
-  ) {
-    return null;
-  }
+function buildGeoTarget(path: string, search: string): URL {
   const base = GEO_BASE.endsWith("/") ? GEO_BASE : `${GEO_BASE}/`;
-  const target = new URL(path.map(encodeURIComponent).join("/"), base);
+  const target = new URL(path, base);
   const params = new URLSearchParams(search);
   for (const [key, value] of params) {
     if (key === "key") continue;
@@ -122,5 +113,4 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export const GET = proxy;
 export const POST = proxy;
