@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import subprocess
+import sys
 from typing import Any
 
 import pytest
+from kortravelcommon.stall_watchdog import process_io_bytes as common_process_io_bytes
 
 from kortravelmap.dagster.stall_watchdog import process_io_bytes, stall_watchdog
 
@@ -96,12 +101,48 @@ def test_db_statements_mark_activity() -> None:
     assert activity.snapshot() != before
 
 
+_PROC_IO_PROBE = """
+import json
+import os
+import threading
+
+from kortravelcommon.stall_watchdog import process_io_bytes
+
+idle = [process_io_bytes() for _ in range(6)]
+fd = os.open("/dev/zero", os.O_RDONLY)
+os.read(fd, 4096)
+os.close(fd)
+seen = {"idle": idle, "after_read": process_io_bytes(), "threads": threading.active_count()}
+print(json.dumps(seen))
+"""
+
+
 def test_reading_proc_io_does_not_count_as_progress() -> None:
-    """관측이 관측값을 움직이면 감시는 영원히 울리지 않는다(적대 리뷰 — 호출마다 +106)."""
-    first = process_io_bytes()
-    if first is None:
+    """관측이 관측값을 움직이면 감시는 영원히 울리지 않는다(적대 리뷰 — 호출마다 +106).
+
+    깨끗한 하위 프로세스에서 잰다. ``/proc/self/io``는 프로세스 전체를 세는데, pytest-xdist
+    worker에서는 execnet 수신 스레드가 다음 시험 묶음을 파이프로 받으며 ``rchar``를 늘린다
+    (2026-12-22, +113).
+    """
+    # 하위 프로세스가 재는 함수가 Map이 쓰는 바로 그 함수여야 한다.
+    assert process_io_bytes is common_process_io_bytes
+
+    probe = subprocess.run(
+        [sys.executable, "-c", _PROC_IO_PROBE],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    seen = json.loads(probe.stdout)
+    first = seen["idle"][0]
+    if not os.access("/proc/self/io", os.R_OK):
         pytest.skip("/proc/self/io 없음")
-    assert [process_io_bytes() for _ in range(5)] == [first] * 5
+    assert first is not None, "/proc/self/io를 읽을 수 있는데 I/O 수를 얻지 못했다"
+    assert seen["threads"] == 1
+    assert seen["idle"] == [first] * 6
+    # 상수를 돌려줘도 통과하는 시험이 아니어야 한다 — 실제로 읽은 만큼만 움직인다.
+    assert seen["after_read"] == first + 4096
 
 
 async def test_log_failure_does_not_fail_the_block() -> None:

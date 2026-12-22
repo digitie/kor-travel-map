@@ -286,15 +286,12 @@ Compose env snapshot으로 만든다. production은 Docker Manager controlled tr
 ```
 ~/dev/   (= F:\dev\)
 ├── kor-travel-map/          # 본 repo
-├── python-kma-api/             # 기상청 (단기/초단기/중기/특보)
-├── python-opinet-api/          # 한국석유공사 유가
-├── python-krex-api/            # 한국도로공사 휴게소
 ├── python-datagokr-api/        # data.go.kr 표준데이터 (축제 등)
 ├── python-visitkorea-api/      # VisitKorea TourAPI
 ├── python-knps-api/            # 국립공원공단
 ├── python-krheritage-api/      # 국가유산청
 ├── python-mois-api/            # 행정안전부 인허가
-├── python-airkorea-api/ python-krforest-api/ python-khoa-api/ …
+├── python-krforest-api/ python-khoa-api/ …
 ├── kor-travel-geo/  python-kraddr-base/   # 주소/지오코딩
 └── maplibre-vworld-react/      # frontend VWorld 지도 모델
 ```
@@ -308,9 +305,9 @@ Compose env snapshot으로 만든다. production은 Docker Manager controlled tr
 git URL + commit sha 핀 + 동시 개발(editable install):
 
 ```bash
-# 예: opinet 동시 개발
+# 예: mois 동시 개발
 cd ~/dev/kor-travel-map
-uv pip install -e ../python-opinet-api
+uv pip install -e ../python-mois-api
 ```
 
 `-e`는 editable install. 작업이 끝나면 commit sha로 다시 핀 (`pyproject.toml`

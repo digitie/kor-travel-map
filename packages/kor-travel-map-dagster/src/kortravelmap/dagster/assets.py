@@ -1933,7 +1933,7 @@ def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
 
 
 def tourapi_extra_snapshot_guard(context: AssetExecutionContext) -> SnapshotShrinkGuard | None:
-    """부가 서비스 snapshot의 급감 가드 — override tag가 있으면 ``None``(그 run만 넘긴다)."""
+    """부가 서비스·공식 명단의 급감 가드 — override tag가 있으면 ``None``(그 run만 넘긴다)."""
     if snapshot_shrink_override(context):
         context.log.warning(
             f"run tag {SNAPSHOT_SHRINK_OVERRIDE_TAG}=true — 이번 run은 급감 가드를 넘긴다"
@@ -2993,6 +2993,7 @@ async def _load_snapshot_batches(
     batches: AsyncIterable[Sequence[Any]],
     geo_applied: GeoApplied,
     replay: bool = False,
+    membership_shrink_guard: SnapshotShrinkGuard | None = DEFAULT_SNAPSHOT_SHRINK_GUARD,
 ) -> DagsterFeatureLoadResult:
     """전체 snapshot을 보관하지 않고 기존 단일 transaction·봉인 계약으로 적재한다.
 
@@ -3011,7 +3012,10 @@ async def _load_snapshot_batches(
         items: AsyncIterable[Sequence[Any]], geo: GeoLoadContext | None
     ) -> FeatureLoadResult:
         return await client.load_feature_bundle_batches(
-            items, curation_dataset=(provider, dataset_key) if complete else None, geo=geo
+            items,
+            curation_dataset=(provider, dataset_key) if complete else None,
+            geo=geo,
+            membership_shrink_guard=membership_shrink_guard,
         )
 
     result = await load_feature_bundle_batches_for_dagster(
@@ -3624,10 +3628,26 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
             raise Failure(description=f"{key}: empty conversion")
         context.log.info(f"{key}: {len(seen)} features, {skipped} non-spatial or invalid records")
 
-    return await _load_snapshot_batches(
-        context,
-        provider=provider,
-        dataset_key=key,
-        batches=batches(),
-        geo_applied=GeoApplied(reverse=True, geocode=False),
-    )
+    try:
+        return await _load_snapshot_batches(
+            context,
+            provider=provider,
+            dataset_key=key,
+            batches=batches(),
+            geo_applied=GeoApplied(reverse=True, geocode=False),
+            membership_shrink_guard=tourapi_extra_snapshot_guard(context),
+        )
+    except SnapshotShrinkRefused as exc:
+        # 잘린 명단이면 다시 해도 같다. 원천이 진짜로 줄었으면 운영자가 run tag로 한 번만 넘긴다.
+        description = f"{key}: 숨길 항목이 너무 많아 적재째 되감았다(숨긴 항목 없음) — {exc}"
+        context.log.error(description)
+        raise Failure(
+            description=description,
+            metadata={
+                "terminal_reason": "snapshot_shrink",
+                "shrink_previous": str(exc.previous),
+                "shrink_current": str(exc.current),
+                "shrink_override_tag": SNAPSHOT_SHRINK_OVERRIDE_TAG,
+            },
+            allow_retries=False,
+        ) from exc

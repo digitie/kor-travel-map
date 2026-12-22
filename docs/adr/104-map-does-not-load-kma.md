@@ -4,8 +4,8 @@
 - 날짜: 2026-10-01
 - 결정자: 소유자
 - 관계: ADR-045, ADR-088, ADR-102, ADR-105
-- 설계 문서: [Map의 KMA 적재 제거 — 설계 문서](../etl/kma-load-removal.md) — 세부 스펙·구현 기록의 정본. 이 ADR의 결정 N·§N
-  번호와 절 제목은 그 문서에 그대로 있다.
+- 설계 문서: 없음. `docs/etl/kma-load-removal.md`는 2026-12-22에 지웠다(원문은 git 이력). 계속 지킬 결정은 아래 "계속 지킬 세부 결정"에
+  옮겼고 번호는 그 문서의 것이다.
 
 ## 맥락
 
@@ -37,3 +37,15 @@ dataset 범위 큐 요청, 운영 검증 요청은 그대로 KMA를 불렀다. D
 - 감수하는 것: Map은 KMA 데이터를 스스로 갱신하지 못한다. 이 결정은 변환 계약과 기존 데이터의 읽기를 남겼지만, 이어서
   ADR-105가 그것까지 지웠다.
 - 되돌리려면: 새 ADR과 새 migration으로 한다 — 카탈로그를 끈 migration은 forward-only다.
+
+## 계속 지킬 세부 결정
+
+설계 문서를 지우면서 옮겼다(2026-12-22). 코드와 문서가 인용하는 `ADR-104 결정 N`은 이 번호다.
+
+- **결정 2 — 끌 대상은 이름이 아니라 정체성으로 고른다.** migration `401_retire_map_kma_refresh`는 provider가 `python-kma-api`인
+  dataset의 `refresh`·`feature_load` operation을 모두 끄고, 켜진 행이 남으면 실패한다. API 요청, 운영 화면, 업로드 후보가 모두
+  operation의 켜짐 여부로 이어지므로 이것이 실행 경로를 닫는다.
+- **결정 3 — 카탈로그 행은 지우지 않는다.** operation·scope·dataset 행을 import job, 갱신 요청, sync state가 FK로 가리킨다.
+- **결정 5 — 재도입 방지 시험은 정체성과 효과에 결박한다.** `packages/kor-travel-map-dagster/tests/test_map_dagster_has_no_weather.py`가
+  시드 카탈로그에서 KMA 소유 operation key를 유도해 Dagster 정의·handler·큐가 받지 않는지 보고, 런타임 소스가 KMA client나
+  KMA 서비스 경로를 쓰지 않는지 본다. head DB의 켜진 KMA operation이 0인 것은 `tests/integration/test_provider_catalog.py`가 본다.

@@ -438,6 +438,7 @@ WITH locked_items AS MATERIALIZED (
         operator_updated_by = operator_winner.operator_updated_by,
         operator_updated_at = operator_winner.operator_updated_at,
         updated_at = now(),
+        row_revision = survivor.row_revision + 1,
         archived_at = CASE
             WHEN plan.tombstone_wins THEN operator_winner.archived_at
             ELSE NULL
@@ -467,6 +468,7 @@ WITH locked_items AS MATERIALIZED (
         status = 'archived',
         updated_by = :merge_actor,
         updated_at = now(),
+        row_revision = loser_item.row_revision + 1,
         archived_at = COALESCE(loser_item.archived_at, now()),
         metadata = loser_item.metadata || jsonb_build_object(
             'feature_merge_duplicate_archived', true,
@@ -577,7 +579,8 @@ SET feature_id = CAST(CAST(:master AS text) AS uuid),
         ELSE NULL
     END,
     updated_by = :merge_actor,
-    updated_at = now()
+    updated_at = now(),
+    row_revision = item.row_revision + 1
 FROM candidates AS candidate
 LEFT JOIN decisions AS decision
   ON decision.curation_item_id = candidate.curation_item_id

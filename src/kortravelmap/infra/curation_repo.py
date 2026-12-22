@@ -981,11 +981,27 @@ WHERE i.archived_at IS NULL
   )
 """
 
+# Pinvi는 같은 revision에 ETag가 바뀌면 동기화를 거부한다. 두 여행 명단의 공개
+# 스냅샷만 부모 revision에 모든 항목 revision을 더한다. 관리자 CAS는 부모 원값을 쓴다.
+# 숨김·거절·보관도 합산해야 복원 전후 단조 증가한다. 항목은 물리 삭제나 외부 이동
+# 없이 보관한다. 이동 출발지는 migration:0065 격리 명단뿐이다. 이 전제를 바꾸면
+# 먼저 별도의 영속 revision으로 이관해야 한다.
+_SERVICE_COLLECTION_REVISION_SQL: Final[str] = """
+CASE WHEN collection.collection_key IN ('visiting-breweries', 'forest-top-100')
+     THEN collection.row_revision + (
+         SELECT CAST(COALESCE(sum(member.row_revision), 0) AS bigint)
+         FROM feature.curation_items AS member
+         WHERE member.collection_id = collection.collection_id
+     )
+     ELSE collection.row_revision
+END
+"""
+
 _GET_SERVICE_CURATION_ITEM_SNAPSHOT_SQL: Final[str] = f"""
 WITH collection_row AS (
     SELECT
         collection.collection_id,
-        collection.row_revision,
+        {_SERVICE_COLLECTION_REVISION_SQL} AS row_revision,
         collection.updated_at,
         theme.theme_slug,
         theme.theme_name,
@@ -1051,7 +1067,7 @@ _GET_SERVICE_CURATION_COLLECTION_PAGE_SQL: Final[str] = f"""
 WITH collection_row AS MATERIALIZED (
     SELECT
         collection.collection_id,
-        collection.row_revision,
+        {_SERVICE_COLLECTION_REVISION_SQL} AS row_revision,
         collection.updated_at,
         theme.theme_slug,
         theme.theme_name,

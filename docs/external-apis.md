@@ -117,15 +117,9 @@ root `KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY`이고, UI에는 server runtime
 
 ## 3. provider별 발급 절차 (요약)
 
-### 3.1 기상청 (KMA)
+### 3.1 기상청 (KMA) — 해당 없음
 
-> **2026-10-01부터 Map은 KMA를 부르지 않는다(ADR-104).** 아래는 기록이다. KMA는
-> kor-travel-weather가 소유하고 data.go.kr 키는 weather와 함께 쓴다.
-
-1. https://apihub.kma.go.kr 가입
-2. "마이페이지" → "API 키 발급" → 본 프로젝트용 키 생성
-3. `KMA_API_KEY` 환경변수에 저장
-4. 사용 API: 단기예보(VilageFcstInfoService), 초단기실황, 중기예보, 특보
+Map은 KMA를 부르지 않는다(ADR-104). 키 발급과 호출은 kor-travel-weather가 맡는다.
 
 ### 3.2 TourAPI (VisitKorea)
 
@@ -140,26 +134,18 @@ root `KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY`이고, UI에는 server runtime
 1. https://www.khs.go.kr API 신청 (홈페이지에서 OpenAPI 항목 확인)
 2. `KRHERITAGE_API_KEY` 환경변수
 
-### 3.4 OpiNet
+### 3.4 OpiNet · 3.5 도로공사 (krex) — 해당 없음
 
-1. https://www.opinet.co.kr/api 가입 + 활용 신청
-2. `OPINET_API_KEY` 환경변수
-3. 호출 한도 — 분당 60회 정도 (provider 라이브러리에서 token bucket).
-
-### 3.5 도로공사 (krex)
-
-1. data.go.kr에서 "한국도로공사" 검색 → API 활용 신청
-2. `KREX_API_KEY` 환경변수
+Map은 두 원천을 부르지 않는다(ADR-138). 키 발급과 호출 한도는 kor-travel-transport가 맡는다.
 
 ### 3.6 국립해양조사원 (KHOA)
 
 1. http://www.khoa.go.kr/api 활용 신청
 2. `KHOA_API_KEY` 환경변수
 
-### 3.7 AirKorea
+### 3.7 AirKorea — 해당 없음
 
 Map은 AirKorea를 호출하지 않는다(ADR-105). 별도 키를 설정하지 않는다.
-
 
 ### 3.8 산림청 (krforest)
 
@@ -344,7 +330,6 @@ provider API spec이 변경되면:
 - **Kakao Maps JS SDK**: **미사용** (ADR-026 — PinVi 사용자 UI도
   VWorld/MapLibre 계열로 통일, SPEC V8 v8_3 supersede). 본 항목은 reference로
   유지하되 비용/한도 모니터링 대상이 아니다.
-- **OpiNet**: 분당 한도 — token bucket으로 보호.
 
 ## 9. 운영 모니터링
 
