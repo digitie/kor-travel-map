@@ -92,8 +92,6 @@ structured `legal_dong_code`/`region.bjd_cd`를 보강한다. 좌표 후보가 �
 
 `reverse_geocoder`/`address_resolver`를 받는 변환 함수 (모두 async):
 - `visitkorea.tourapi_festivals_to_bundles` (TourAPI 축제 — 표준데이터 축제는 2026-11-10 퇴역)
-- `opinet.stations_to_bundles` (주유소)
-- `krex.rest_areas_to_bundles` (휴게소)
 - `krheritage.heritage_items_to_bundles` / `heritage_events_to_bundles`
 - `mois.license_records_to_bundles`
 - `knps.knps_point_records_to_bundles` / `knps_geometry_records_to_bundles`
@@ -325,13 +323,10 @@ await load_feature_rows(
 |----------|---------|---------------------|
 | VisitKorea | mapx/mapy (WGS84) | 권장 — areaCode가 표준 코드 아님 |
 | MOIS | EPSG:5174 → WGS84 변환 | 조건부 — `legal_dong_code`가 **없을 때만** 호출(아래 §8.1) |
-| OpiNet | KATEC EPSG:5181 → WGS84 변환 | **필수** — sigun_code가 OpiNet 코드 |
 | KHOA beach | lat/lon (WGS84) | 권장 — sidoNm/gugunNm 한글 |
 | krheritage | longitude/latitude (WGS84, GIS에서) | 권장 |
 | krforest | 위경도 (WGS84) | 권장 |
-| krex | 위경도 (WGS84) | 권장 |
 | standard_data | 위경도 (WGS84, 표준데이터별) | 권장 |
-| KMA weather | 격자 (nx, ny) — 좌표 변환 별도 | 적용 X (관측소 좌표는 별도 reference) |
 | 전화번호 보강 | (좌표 안 다룸) | 적용 X |
 
 ### 8.1 `AdminEvidence` staleness 축 무장 조건 (T-VN-H30C)
@@ -451,7 +446,7 @@ API 키/한도/재시도는 `kor-travel-geo` REST 서비스 책임. 본 라이�
 - [ ] `KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY` 환경변수
       (`X-KTG-API-Key` header로만 전송, geo admin trusted-proxy 권한 미사용)
 - [ ] `kor-travel-geo` REST 서비스 v2(`POST /v2/reverse`, `POST /v2/geocode`)가 운영 환경에서 reachable
-- [ ] reverse geocoder가 MOIS/OpiNet ETL에 주입되어 있는가
+- [ ] reverse geocoder가 MOIS ETL에 주입되어 있는가
 - [ ] `legal_dong_conflict` / `sigungu_code_only` / `not_geocoded` 비율
       모니터링 (Grafana panel)
 - [ ] VWorld API 키 회전 시 `kor-travel-geo`와 `kor-travel-map` 양쪽 env 재설정

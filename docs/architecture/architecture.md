@@ -46,11 +46,11 @@
 │ 독립 PostgreSQL │    │ S3 호환 객체 저장소  │    │ python-*-api     │
 │ + PostGIS 3.6  │    │ (RustFS / MinIO)   │    │ provider clients │
 │ + pg_trgm      │    │                    │    │                  │
-│ + pgcrypto     │    │                    │    │ KMA, VisitKorea, │
-│                │    │                    │    │ MOIS, OpiNet,    │
-│ schema:        │    │                    │    │ KREX, KHOA,      │
+│ + pgcrypto     │    │                    │    │ VisitKorea, MOIS,│
+│                │    │                    │    │ KHOA, KNPS,      │
+│ schema:        │    │                    │    │ MCST, 두루누비,   │
 │ - feature      │    │                    │    │ 국가유산, 산림청, │
-│ - provider_sync│    │                    │    │ AirKorea, KASI,  │
+│ - provider_sync│    │                    │    │ KASI,            │
 │ - ops          │    │                    │    │ data.go.kr, ...  │
 │ - x_extension  │    │                    │    │                  │
 └────────────────┘    └───────────────────┘    └──────────────────┘

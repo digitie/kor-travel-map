@@ -1897,23 +1897,7 @@ operation의 `dataset_wide`는 요청 중복 실행을 막는 조작 identity이
 
 > **2026-10-01(ADR-104): KMA grid 실행 경로는 Map에서 제거됐다.** KMA 적재 operation은
 > 카탈로그에서 꺼졌고(`401_retire_map_kma_refresh`) asset·runner·`kma_weather_client_factory`는 없다.
-> 아래 두 단락은 그 경로가 있던 동안의 계약 기록이다. scope·sync state 행은 이력으로 남는다.
-
-KMA grid operation은 선택 scope의 active target과 설정 extra point를 격자로 해석하고 cap을
-적용한 결과가 0개면 typed preflight failure로 종료한다. 이때 canonical request/job의 failure는
-영속하지만 provider 호출·feature/weather 적재와 `provider_sync_state` row/cursor/성공·실패
-timestamp는 만들거나 바꾸지 않는다. active membership과 요청 scope의 교집합이 사라진 경우도
-같은 의미다. KMA credential 확인, `kma` module import, public `KmaClient` 생성은 이 preflight와
-동일 cursor skip 판정을 모두 통과한 뒤에만 수행하고, 생성한 client만 해당 실행이 닫는다.
-preflight failure의 canonical code `kma.target_scope_empty`는 request/job `failed` 전이와 같은
-transaction에서 `ops.import_job_events`에 정확히 1건 기록한다. terminal request replay는 새
-operation/event/state write 없이 기존 결과를 반환한다.
-
-정규 schedule asset도 선생성 live client가 아니라 `kma_weather_client_factory` resource를
-받는다. factory는 resource 초기화 중 credential 검증·provider import·client 생성을 하지 않으며,
-세 KMA grid asset 각각이 위 preflight를 통과한 뒤 같은 task에서 동기 생성한다. asset이 소유한
-client의 close가 실패해도 이미 발생한 typed provider failure나 `CancelledError` 같은
-`BaseException`을 close 오류로 바꾸지 않는다. primary 오류가 없을 때만 close 오류를 전파한다.
+> scope·sync state 행은 이력으로 남는다.
 
 0057부터 dataset 상세의 exact-scope event 이력은
 `ops.import_job_events.sync_scope` partial B-tree를 직접 읽는다. 이 열은 canonical direct

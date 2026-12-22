@@ -6,8 +6,8 @@
 - 날짜: 2026-10-02
 - 결정자: 소유자
 - 관계: ADR-088, ADR-098, ADR-102, ADR-114, kor-travel-transport ADR-013
-- 설계 문서: [kor-travel-transport export 적재 — 설계 문서](../etl/kor-travel-transport-export-etl.md) — 세부 스펙·구현 기록의
-  정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
+- 설계 문서: 없음. `docs/etl/kor-travel-transport-export-etl.md`는 2026-12-22에 지웠다(원문은 git 이력). 남길 결정은 아래 "계속 지킬 세부
+  결정"에 옮겼고 번호는 그 문서의 것이다. export 계약의 정본은 kor-travel-transport `docs/architecture/service-exports.md`다.
 
 ## 맥락
 
@@ -43,3 +43,16 @@ Map이 transport에서 얻을 수 있는 것은 transport API로 바꾸고, 필�
   않는다. 운영 게이트가 "외부 호출 0"으로 쓰던 operation(공항)이 이제 transport 내부 export를 한 번 부른다.
 - 되돌리려면: rollback 경로는 두지 않았다. 옛 provider 적재·의존·env와 Manager의 키를 같은 변경에서 지웠으므로, 다시
   들이려면 Map과 Manager를 함께 바꿔야 한다.
+
+## 계속 지킬 세부 결정
+
+설계 문서를 지우면서 옮겼다(2026-12-22). 적재는 ADR-138로 끝났지만 이미 저장된 행을 읽으려면 필요한 내용이다.
+
+- **결정 1·2 — 정체성.** 저장된 교통 장소의 provider는 `kor-travel-transport`(`source_kind=internal`)이고 자연키는 옛 provider와 같다.
+  dataset별 자연키는 [transport-reference-places-etl.md](../etl/transport-reference-places-etl.md)의 "저장된 교통 장소의 식별자"에 있다.
+  migration `404`가 옛 dataset의 identity를 새 dataset으로 옮기고 옛 dataset을 껐다. 옛 dataset 행은 이력으로 남는다.
+- **결정 6a — 유가의 관측 시각.** `PriceValue.observed_at`은 transport가 그 값을 현재가로 **마지막으로 확인한** 시각이다. 오피넷이 가격을
+  바꾼 시각은 payload `provider_updated_at`에 있다. 과거 가격 조회의 날짜 표시는 앞의 것을 쓴다. 화면의 "과거 날짜" 표식은 provider가
+  아니라 가격 도메인 `opinet_gas_station`으로 고른다.
+- **결정 6b — 가격 feature의 주소.** 가격 feature는 역지오코딩하지 않고 부모 장소의 행정구역 코드를 이어받았다(코드가 `ADR-106 M5`로
+  인용한다).

@@ -586,7 +586,8 @@ SELECT EXISTS (SELECT 1 FROM upserted)
            NOT EXISTS (SELECT 1 FROM prior)
            OR (SELECT current_source_record_key FROM prior)
               IS DISTINCT FROM :source_record_key
-       ) AS became_current
+       ) AS became_current,
+       (SELECT current_source_record_key FROM prior) AS previous_key
 """
 
 #: 이 source entity의 primary Feature**들**을 묻는다 — 복수형이 요점이다.
@@ -4821,11 +4822,17 @@ async def _upsert_source_record_state(
     # conflict 경로의 DTO key는 current immutable record key와 다를 수 있다.
     # head/link writer는 항상 DB가 확정한 canonical key만 사용해야 한다.
     params["source_record_key"] = str(row["source_record_key"])
-    became_current = bool(
-        (
-            await session.execute(text(_UPSERT_SOURCE_ENTITY_HEAD_SQL), params)
-        ).scalar_one()
-    )
+    head = (await session.execute(text(_UPSERT_SOURCE_ENTITY_HEAD_SQL), params)).one()
+    became_current = bool(head.became_current)
+    if became_current and head.previous_key is not None and record.dataset_key in {
+        "datagokr_visiting_breweries",
+        "krmount_courses",
+    }:
+        from kortravelmap.infra.travel_collections import advance_pinned_memberships
+
+        await advance_pinned_memberships(
+            session, record.dataset_key, head.previous_key, params["source_record_key"]
+        )
     return _SourceRecordUpsertState(
         inserted=inserted,
         became_current=became_current,

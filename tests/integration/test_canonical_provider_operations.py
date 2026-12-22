@@ -23,12 +23,13 @@ import json
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
-from dagster import AssetKey, DagsterRunStatus
+from dagster import AssetKey, DagsterRunStatus, Failure
 from kortravelmap.dagster.assets import _exact_sync_membership
 from kortravelmap.dagster.feature_operation_completion import (
     sweep_succeeded_feature_operations,
@@ -68,6 +69,10 @@ from kortravelmap.core.feature_operation import (
     FeatureOperationInvariantConflict,
     ProviderDatasetOperationMembership,
     TriggerKind,
+)
+from kortravelmap.infra.curation_repo import (
+    CurationServiceCollectionSnapshot,
+    get_curation_service_collection_snapshot,
 )
 from kortravelmap.infra.feature_operation_repo import (
     append_dagster_feature_attempt_event as _append_dagster_feature_attempt_event,
@@ -3542,3 +3547,216 @@ async def test_replay_run_finishes_its_membership_without_a_curation_seal(
             await _delete_committed_feature_tree(migrated_engine, root_id=root_id)
         async with AsyncSession(migrated_engine) as cleanup, cleanup.begin():
             await truncate_committed_test_rows(cleanup, _REPLAY_TRUNCATE_SQL)
+
+
+# -- 두 공식 명단은 서비스 역할로 완료 판정까지 지난다(2026-12-22 운영 권한 오류) ---------------
+
+
+@asynccontextmanager
+async def _travel_collection_runs(
+    engine: AsyncEngine, *, operation_key: str, resource_key: str, collection_key: str, run: Any
+) -> AsyncIterator[Any]:
+    """실제 자산 함수부터 완료 정리까지 서비스 역할로 돌리는 실행기를 낸다.
+
+    운영에서는 명단 적재가 조회 전용 컬렉션을 고치다 멈췄다. 적재 함수만 따로 부르면 그 뒤의
+    봉인과 완료 판정이 같은 역할로 지나가는지 알 수 없어 전체 경로를 여기서 확인한다.
+    """
+    from kortravelmap.dto import Address, Coordinate
+    from tests.integration._db_cleanup import truncate_committed_test_rows
+
+    class _Geocoder:
+        async def __call__(self, _coord: Coordinate) -> Address:
+            return Address(
+                bjd_code="1144012000", sigungu_code="11440", sido_code="11", admin="서교동"
+            )
+
+        async def geocode_address(self, _address: Any) -> Coordinate:
+            return Coordinate(lon=Decimal("126.9221"), lat=Decimal("37.5571"))
+
+    parent_sql = text(
+        "SELECT collection_id, row_revision, updated_at FROM feature.curation_collections "
+        "WHERE collection_key = :collection_key"
+    )
+    client = AsyncKorTravelMapClient(engine)
+    async with AsyncSession(engine) as seed:
+        memberships = await memberships_for_operation(seed, operation_key=operation_key)
+        parent = (await seed.execute(parent_sql, {"collection_key": collection_key})).one()
+    root_ids: list[str] = []
+
+    async def _snapshot() -> CurationServiceCollectionSnapshot:
+        async with AsyncSession(engine) as session:
+            snapshot = await get_curation_service_collection_snapshot(
+                session, collection_id=str(parent.collection_id)
+            )
+            assert snapshot is not None
+            # 부모는 수집 역할이 고칠 수 없는 행이다. 공개 버전만 항목을 따라 오른다.
+            assert (
+                await session.execute(parent_sql, {"collection_key": collection_key})
+            ).one() == parent
+            assert snapshot.row_revision >= parent.row_revision
+            return snapshot
+
+    async def _run(
+        records: list[Any], fetched_at: datetime, *, tags: Mapping[str, str] | None = None
+    ) -> CurationServiceCollectionSnapshot:
+        probe = _DelegatingOperationClient(client)
+        run_id = f"run-travel-{uuid4()}"
+        guard = _tracking_guard(
+            probe, operation_key=operation_key, memberships=memberships, run_id=run_id
+        )
+        context = _tracking_context(guard, retry_number=0)
+        if tags is not None:
+            context.run = SimpleNamespace(tags=dict(tags))
+        setattr(context.resources, resource_key, records)
+        context.resources.reverse_geocoder = _Geocoder()
+        context.resources.fetched_at = fetched_at
+        context.log = SimpleNamespace(
+            info=lambda *_a, **_k: None,
+            warning=lambda *_a, **_k: None,
+            error=lambda message, *_a, **_k: _run.errors.append(message),
+        )
+        context.add_output_metadata = lambda *_a, **_k: None
+        try:
+            await run_tracked_feature_asset(context, run)
+        finally:
+            root_ids.extend(item.operation.root_job_id for item in probe.ensure_mutations[:1])
+        record = _tracking_record(
+            operation_key=operation_key,
+            run_id=run_id,
+            status=DagsterRunStatus.SUCCESS,
+            created_at=datetime(2026, 7, 16, 1, tzinfo=UTC),
+            started_at=datetime(2026, 7, 16, 1, 0, 1, tzinfo=UTC),
+            finished_at=datetime.now(UTC) + timedelta(seconds=1),
+            trigger_kind="manual",
+        )
+        log = _PeriodicLog()
+        _completed, failed = await sweep_succeeded_feature_operations(
+            _PeriodicDagsterInstance([record]), client, log
+        )
+        assert (failed, log.errors) == ([], [])
+        async with AsyncSession(engine) as session:
+            status = await session.scalar(
+                text("SELECT status FROM ops.import_jobs WHERE job_id = CAST(:id AS uuid)"),
+                {"id": root_ids[-1]},
+            )
+        assert status == "done"
+        return await _snapshot()
+
+    _run.errors = []  # type: ignore[attr-defined]
+    _run.snapshot = _snapshot  # type: ignore[attr-defined]
+    try:
+        yield _run
+    finally:
+        # 봉인 영수증이 작업 행을 참조하므로 영수증을 먼저 비운다.
+        async with AsyncSession(engine) as cleanup, cleanup.begin():
+            await truncate_committed_test_rows(
+                cleanup,
+                _REPLAY_TRUNCATE_SQL.replace(
+                    "TRUNCATE ",
+                    "TRUNCATE ops.curation_provider_root_receipts, "
+                    "ops.curation_provider_snapshot_receipts, "
+                    "ops.curation_source_observation_receipts, ",
+                    1,
+                ),
+            )
+        for root_id in root_ids:
+            await _delete_committed_feature_tree(engine, root_id=root_id)
+
+
+def _brewery_rows(*names: str) -> list[SimpleNamespace]:
+    return [
+        SimpleNamespace(
+            raw={
+                "상호명": name,
+                "주소": f"서울특별시 마포구 동교로 {number}",
+                "홈페이지": "",
+                "주종": "탁주",
+                "양조장상시방문가능여부": "Y",
+                "양조장예약방문가능여부": "N",
+                "양조장선정유효기간년도": "2026",
+            }
+        )
+        for number, name in enumerate(names, start=1)
+    ]
+
+
+async def test_visiting_brewery_run_completes_with_the_service_role(
+    migrated_engine: AsyncEngine,
+) -> None:
+    from kortravelmap.dagster.assets import (
+        SNAPSHOT_SHRINK_OVERRIDE_TAG,
+        run_feature_place_datagokr_visiting_breweries,
+    )
+
+    async with _travel_collection_runs(
+        migrated_engine,
+        operation_key="feature_place_datagokr_visiting_breweries_job",
+        resource_key="datagokr_visiting_breweries",
+        collection_key="visiting-breweries",
+        run=run_feature_place_datagokr_visiting_breweries,
+    ) as run:
+        empty = await run.snapshot()
+        first = await run(
+            _brewery_rows("가상 양조장", "가상 주조"), datetime(2026, 12, 1, tzinfo=UTC)
+        )
+        assert {item.item_title for item in first.items} == {"가상 양조장", "가상 주조"}
+        assert first.row_revision > empty.row_revision
+        second = await run(_brewery_rows("가상 양조장"), datetime(2026, 12, 2, tzinfo=UTC))
+        assert [item.item_title for item in second.items] == ["가상 양조장"]
+        assert second.row_revision > first.row_revision
+
+        # 잘린 명단은 숨기지 않고 실행이 실패한다. 이유는 실패 정보와 로그에 남는다.
+        names = [f"가상 양조장 {number}" for number in range(25)]
+        full = await run(_brewery_rows(*names), datetime(2026, 12, 3, tzinfo=UTC))
+        assert full.item_count == 25
+        with pytest.raises(Failure) as refused:
+            await run(_brewery_rows(*names[:3]), datetime(2026, 12, 4, tzinfo=UTC))
+        assert refused.value.allow_retries is False
+        assert refused.value.metadata["terminal_reason"].value == "snapshot_shrink"
+        assert refused.value.metadata["shrink_current"].value == "3"
+        assert [message for message in run.errors if "이번 명단 3곳, 숨길 항목 22건" in message]
+        assert await run.snapshot() == full
+        accepted = await run(
+            _brewery_rows(*names[:3]),
+            datetime(2026, 12, 5, tzinfo=UTC),
+            tags={SNAPSHOT_SHRINK_OVERRIDE_TAG: "true"},
+        )
+        assert accepted.item_count == 3
+        assert accepted.row_revision > full.row_revision
+
+
+async def test_top_100_mountain_run_completes_with_the_service_role(
+    migrated_engine: AsyncEngine,
+) -> None:
+    from kortravelmap.dagster.assets import run_feature_route_krmount_courses
+    from krmount import Point, Track
+
+    def _course(mountain: str, name: str) -> tuple[str, Track]:
+        member = f"100대명산/{mountain}/{mountain}_1.gpx"
+        points = (Point(127.1, 37.2, None), Point(127.2, 37.2, None))
+        return "15098177", Track(member + "#1", name, member, (points,))
+
+    async with _travel_collection_runs(
+        migrated_engine,
+        operation_key="feature_route_krmount_courses_job",
+        resource_key="krmount_courses",
+        collection_key="forest-top-100",
+        run=run_feature_route_krmount_courses,
+    ) as run:
+        empty = await run.snapshot()
+        first = await run(
+            [_course("가리산", "가리산 1코스"), _course("감악산", "감악산 1코스")],
+            datetime(2026, 12, 1, tzinfo=UTC),
+        )
+        assert {item.item_title for item in first.items} == {"가리산", "감악산"}
+        assert first.row_revision > empty.row_revision
+        second = await run(
+            [_course("가리산", "가리산 새 코스"), _course("감악산", "감악산 1코스")],
+            datetime(2026, 12, 2, tzinfo=UTC),
+        )
+        # 코스 이름이 바뀌어도 두 산 모두 남고 바뀐 산만 새 기록을 가리킨다.
+        assert {item.item_title for item in second.items} == {"가리산", "감악산"}
+        keys = [{i.item_title: i.source_record_key for i in page.items} for page in (first, second)]
+        assert keys[0]["감악산"] == keys[1]["감악산"]
+        assert keys[0]["가리산"] != keys[1]["가리산"]
+        assert second.row_revision > first.row_revision

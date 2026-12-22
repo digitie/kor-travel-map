@@ -1,20 +1,20 @@
 # ADR-114 — weather·transport의 현재·예보 상태는 Map이 메모리 DB(Valkey)에 들고, PinVi는 Map REST로 읽는다
 
-> ADR-137·[ADR-138](../adr/138-map-retires-transport.md) 이후 Weather·Transport 중계와 적재 절차는 과거 기록이다. 소비자 전환 전에 배포하지 않는다.
+> ADR-137·[ADR-138](../adr/138-map-retires-transport.md) 이후 Weather·Transport 중계와 적재는 끝났다. 2026-12-21 배포로 운영에도 반영됐다. 아래는 과거 결정의 기록이다.
 
 - 상태: accepted(2026-12-04, 소유자) — **범위는 ADR-135로 축소**: Map Valkey에 드는 것은 PinVi **기본 화면 값**(지도
   레이어·마커·가격 라벨·주유소 현재가·휴게소 유가/먹거리·날씨 배지·날짜 칩·카드 한 줄 날씨)이다. 결정의 "PinVi는 Map
   REST로만 읽는다"는 장소를 열어 보는 깊은 상세에 한해 ADR-135(2026-12-02, accepted)가 대체했다. 남은 중계 잔재(가격 추이
-  프록시, weather `daily_summaries`)의 퇴역과 주유소 place 정본은 설계 문서 "ADR-135 이후 범위" 절이 정본이다.
+  프록시, weather `daily_summaries`)도 ADR-137·138이 함께 끝냈다.
   **결정 7 ②(장소 퇴역)는 2026-12-05 소유자 결정으로 닫혔다 — 주유소도 PG place로 남는다**(휴게소·공항은 ADR-120이 이미
-  취소). 적재 비용은 원천 payload에서 가격·판촉 키를 빼서 푼다(설계 문서 "주유소 정본 — B-2 유지").
+  취소). 적재 비용은 원천 payload에서 가격·판촉 키를 빼서 푼다(아래 "계속 지킬 세부 결정").
   (종전 상태 줄: proposed — 마지막 이행 단계가 배포되면 accepted.)
 - 날짜: 2026-10-23
 - 결정자: 소유자(방향), Claude(문서)
 - 관계: ADR-105, ADR-106, ADR-109
-- 설계 문서: [weather·transport 현재·예보 상태(Valkey) — 설계 문서](../architecture/weather-transport-valkey-state.md) —
-  세부 스펙·구현 기록의 정본. 이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다. 코드가 인용하는 `D1`~`D7`·
-  `W0`~`W8` 번호도 그 문서의 것이다.
+- 설계 문서: 없음. `docs/architecture/weather-transport-valkey-state.md`는 2026-12-22에 지웠다(원문은 git 이력). 남길 결정은 아래 "계속
+  지킬 세부 결정"에 옮겼고 `결정 N`·`D N`은 그 문서의 번호다. 지금의 Valkey 설계는 kor-travel-transport
+  `docs/architecture/transport-valkey.md`와 kor-travel-weather ADR-107이 정본이다.
 
 ## 맥락
 
@@ -32,7 +32,8 @@ Map API와 적재(Dagster run)는 서로 다른 프로세스다. 쓰는 프로�
 ## 결정
 
 - **weather·transport의 현재 값과 지금 이후의 예보는 Map이 든다 — PostgreSQL이 아니라 메모리 DB(Valkey)에.** 과거 시점
-  값은 두지 않는다(예외인 weather 하루 구간 요약과 요청 때 transport에서 읽어 전하는 가격 추이는 설계 문서).
+  값은 두지 않는다. 예외는 둘이었다. weather는 하루 세 구간(아침·점심·저녁)의 요약을 최근 14일 보관했고, 가격 추이는 요청 때 transport에서 읽어 전했다.
+  (ADR-137·138로 둘 다 끝났다.)
 - ~~**PinVi는 이 데이터를 Map REST(service 표면)로만 읽는다.**~~ **(ADR-135가 대체 — 장소를 열어 보는 깊은 상세는 PinVi
   서버가 원천 service export에서 직접 읽는다. 기본 화면 값은 그대로 Map REST로 읽는다.)** 기본 화면 값을 weather에서 직접 부르던 경로는 이행이 끝나면 지운다(weather
   특보는 범위 밖이라 PinVi가 계속 weather에서 직접 읽는다). Map은 응답마다 신선도를 싣고 오래된 값도 그대로 준다 —
@@ -60,7 +61,25 @@ Map API와 적재(Dagster run)는 서로 다른 프로세스다. 쓰는 프로�
 - 감수하는 것: 이 표면의 식별자는 PG Feature의 식별자와 다른 이름공간이라 소비자가 따로 다룬다. 이 표면의 계약이
   바뀌면 PinVi 재vendor가 필요하다. Map은 weather의 관리자 토큰으로 export를 읽는다 — 그 토큰은 weather 관리자 쓰기 권한도
   주므로 Map code-server가 털리면 weather 관리 표면까지 열린다. weather가 읽기 전용 export 토큰을 낼 때까지 받아들인
-  위험이다.
+  위험이다. (2026-12-22: Map이 weather를 부르지 않게 되어 해소됐다 — ADR-137.)
 - 되돌리려면: 전체를 되돌리는 절차는 기록이 없다. 메모리 DB의 내용은 백업 대상이 아니고 원천에서 다시 받는다. PG 퇴역은
   단계마다 다르다 — 첫 단계는 데이터를 지우지 않는 soft-delete라 관리자 재활성화나 새 revision으로 되살릴 수 있고,
   마지막 단계인 물리 삭제는 되돌릴 수 없다.
+
+## 계속 지킬 세부 결정
+
+설계 문서를 지우면서 옮겼다(2026-12-22). 저장된 데이터를 읽거나 같은 구조를 다시 만들 때 필요한 것만 남긴다.
+
+- **결정 7 — PG 교통 데이터의 퇴역은 세 단계다.** ① 유가·돌발 Feature의 soft-delete는 migration `419_retire_pg_transport_values`로
+  끝났다. ② 장소 퇴역은 **하지 않는다**. 휴게소·공항은 [종전 ADR-120](../etl/transport-reference-places-etl.md)이, 주유소는 2026-12-05
+  소유자 결정이 PG place로 남겼다. ③ 퇴역한 가격 행의 물리 삭제는 되돌릴 수 없어 소유자 확인을 받는다(`T-STATE-03`).
+- **결정 6 — transport의 VWorld 법정동코드를 그대로 쓰는 예외는 끝났다.** Map이 메모리 DB에 올린 transport 값에만 적용하기로 한 예외다. transport export에
+  그 코드가 실리지 않아 실제로 쓰인 적이 없고, 적재도 ADR-138로 끝났다. PG에 저장된 교통 장소의 주소는 Map이 geo로 구한 값이라 ADR-109를 그대로 따른다.
+- **주유소를 PG place로 남긴 이유.** 매주 전량을 다시 쓰던 비용은 장소를 PG에 둬서가 아니라, 몇 시간마다 바뀌는 가격과 판촉 문구가
+  장소 payload에 섞여 해시가 매번 달라졌기 때문이다. 실측에서 11,758짝이 모두 바뀌었고, 그 키를 빼면 389짝(3.3%)만 바뀌었다. 자주
+  바뀌는 값은 장소 payload에 넣지 않는다.
+- **D3 — 현재 상태는 세대로 바꾼다.** 새 세대를 다 쓴 뒤 포인터를 옮긴다. 도중에 실패하면 옛 세대가 그대로 보인다. 쓰기 도중 끊긴
+  세대에 만료 시각이 없으면 영구히 남으므로, 키를 쓸 때 만료도 함께 건다.
+- **D3 7 — 데이터셋을 걷을 때는 적재 작업을 먼저 지우고** 배포한 뒤 키를 지운다. 순서를 바꾸면 다음 실행이 되살린다.
+- **D4 — 비정상으로 작은 집합은 받지 않는다.** 절대 하한과, 직전 한 번이 아니라 최근 여러 번의 최댓값을 기준으로 본다. 직전과만
+  비교하면 여러 번에 나눠 줄어드는 것을 놓친다.

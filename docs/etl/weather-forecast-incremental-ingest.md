@@ -1,6 +1,8 @@
 # weather 예보는 `since` 증분을 지금 Valkey 세대에 병합하고, 하루 한 번 전량으로 다시 맞춘다
 
-> ADR-137·[ADR-138](../adr/138-map-retires-transport.md) 이후 Weather·Transport 중계와 적재 절차는 과거 기록이다. 소비자 전환 전에 배포하지 않는다.
+> **과거 결정 기록이다.** 이 적재는 [ADR-137](../adr/137-map-retires-weather-relay.md)로 종료했고 2026-12-21 배포로 운영에 반영됐다. Map에는 이 문서가
+> 설명하는 코드가 없다. `ADR-114 D3`·`D4`·`W3`의 원문은 2026-12-22에 지웠고, 남길 부분은
+> [ADR-114](../adr/114-weather-transport-state-in-memory-db.md)에 있다.
 
 > 이 문서는 종전 **ADR-122**이다. ADR 기준(시스템 전반에 걸치고 되돌리기 어려운 아키텍처 결정)에 들지 않는 기능·원천 단위의 설계 결정이라 2026-12-01에 ADR 목록에서 이 문서로 옮겼다.
 > 본문은 원문 그대로이며 `결정 N`·`§N` 번호와 절 제목도 그대로다 — 코드·문서의 `ADR-122 …` 인용은 이 문서를 가리킨다. 본문의 "이 ADR"은 이 문서를 뜻하고, 상태 표기는 옮길 당시의 기록이다.
@@ -166,7 +168,7 @@
    - **창이 잊는 것(후속 2026-12-12).** 축소 전량은 거부 기준 창(`recent_counts`, 전량 6번)에 들어간다. 큰 전량이 창에서 다
      밀려나면 축소된 크기가 새 최대가 되고 그 뒤로 원래 크기를 지키는 것은 절대 하한뿐이다. 그동안은 예보 run metadata
      `recent_fulls_below_ratio`(창에서 그 창 최대 × 비율 미만인 전량 수)와 매 run 경고 로그가 남는다(run은 초록). 운영 판단과
-     provider 퇴역 시 `allow_shrink` + 하한 코드 변경 절차는 [`runbooks/weather-forecast-guard.md`](../runbooks/weather-forecast-guard.md).
+     provider 퇴역 시 `allow_shrink` + 하한 코드 변경 절차는 `runbooks/weather-forecast-guard.md`(적재 종료로 2026-12-22에 지움).
      `coverage_low`의 비율 기준은 거부 판정과 같은 `ceil`이다.
    - 되돌리기: 이 개정 이전 코드는 `full_refused` 키를 모른다 — TTL 6시간이라 저절로 사라진다.
 

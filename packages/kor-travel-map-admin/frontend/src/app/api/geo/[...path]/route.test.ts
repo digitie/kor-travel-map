@@ -1,11 +1,40 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const { sessionStatus } = vi.hoisted(() => ({ sessionStatus: { value: "valid" } }));
+vi.mock("@/lib/auth", () => ({
+  verifyAdminRequest: () => Promise.resolve({ status: sessionStatus.value }),
+}));
+
 const VALID_GEO_API_KEY = "G".repeat(32);
 
 afterEach(() => {
+  sessionStatus.value = "valid";
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+describe("geo BFF session boundary", () => {
+  it.each([
+    ["invalid", 401],
+    ["misconfigured", 503],
+    ["unavailable", 503],
+  ])("세션이 %s이면 %i로 닫고 Geo를 호출하지 않는다", async (status, expected) => {
+    sessionStatus.value = status;
+    vi.stubEnv("KOR_TRAVEL_GEO_API_KEY", VALID_GEO_API_KEY);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { GET, POST } = await import("./route");
+
+    for (const [handler, method] of [[GET, "GET"], [POST, "POST"]] as const) {
+      const response = await handler(
+        new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test", { method }),
+        { params: Promise.resolve({ path: ["v2", "geocode"] }) },
+      );
+      expect(response.status).toBe(expected);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe("geo BFF credential boundary", () => {
