@@ -50,9 +50,27 @@ describe("로그인 검사 범위", () => {
       "/_next/static/chunks/app.js",
       "/_next/image?url=%2Fa.png&w=64&q=75",
       "/favicon.ico",
+      "/icon.svg",
+      "/icon.svg?icon.0123abcd.svg",
       "/maplibre/maplibre-gl-worker.mjs",
     ]) {
       expect(matches(path)).toBe(false);
+    }
+  });
+
+  it("탭 아이콘은 루트 파일만 검사에서 뺀다", async () => {
+    for (const [path, status] of [
+      ["/api/icon.svg", 401],
+      ["/api/geo/icon.svg", 401],
+      ["/admin/icon.svg", 307],
+      ["/features/icon.svg", 307],
+      ["/icon.svg/item", 307],
+      ["/icon-svg", 307],
+      ["/icon.svgx", 307],
+    ] as const) {
+      expect(matches(path), path).toBe(true);
+      const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
+      expect(response.status, path).toBe(status);
     }
   });
 });
