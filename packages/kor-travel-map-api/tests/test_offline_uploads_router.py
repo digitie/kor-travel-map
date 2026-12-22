@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from kortravelmap.core.exceptions import (
@@ -17,6 +18,7 @@ from kortravelmap.core.exceptions import (
     GeoAuthNotConfiguredError,
     GeoRequestError,
 )
+from kortravelmap.dto import Address
 from kortravelmap.infra.file_store import StoredObject
 from kortravelmap.infra.jobs_repo import ImportJob
 from kortravelmap.infra.offline_upload_repo import (
@@ -1557,6 +1559,90 @@ def test_validate_offline_upload_keeps_typed_geo_problem_code(
 
 
 @pytest.mark.unit
+def test_validate_offline_upload_asks_geo_once_more_and_reports_discards(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """geo가 한 번 거절하면 다시 묻고, 정하지 못한 행 수를 응답에 싣는다."""
+    budgets: list[object] = []
+    from kortravelmap import geocoding
+    from kortravelmap.api.routers import offline_uploads as router_mod
+
+    body = b"name,lon,lat,address\nA,126.9,37.5,somewhere\n"
+    upload = _upload(
+        state="validated",
+        original_filename="features.csv",
+        detected_format="csv",
+        byte_size=len(body),
+        checksum_sha256=hashlib.sha256(body).hexdigest(),
+        validation_job_id="00000000-0000-0000-0000-000000000101",
+    )
+    statuses: list[int] = []
+
+    def _geo(_request: httpx.Request) -> httpx.Response:
+        statuses.append(200 if statuses else 429)
+        return httpx.Response(statuses[-1], json={"status": "NOT_FOUND", "candidates": []})
+
+    def _http(*, target: str, **kwargs: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(_geo), **kwargs)
+
+    async def _get(_session: Any, _upload_id: str) -> OfflineUpload:
+        return upload
+
+    async def _run(_session: Any, _upload_id: str, **kwargs: Any) -> Any:
+        assert await kwargs["address_resolver"](Address(road="세종대로 110")) is None
+        result = validate_offline_tabular_upload(
+            upload,
+            body,
+            provider=_PROVIDER_DISPLAY,
+            dataset_key=_DATASET_KEY_DISPLAY,
+            column_mapping=kwargs["column_mapping"],
+            sample_size=kwargs["sample_size"],
+            checksum_sha256=upload.checksum_sha256,
+        )
+        return replace(result, geo_discarded=kwargs["geo_stats"].discard_counts())
+
+    settings = KorTravelMapSettings(
+        _env_file=None,
+        kor_travel_geo_base_url="http://127.0.0.1:12501",
+        kor_travel_geo_api_key=SecretStr("geo-public-key"),
+    )
+    monkeypatch.setattr(geocoding, "_GEO_TRANSIENT_BACKOFF_SECONDS", 0.0)
+    build_client = router_mod.KorTravelGeoRestClient
+
+    def _client(*args: Any, **kwargs: Any) -> Any:
+        budgets.append(kwargs["retry_budget_seconds"])
+        return build_client(*args, **kwargs)
+
+    monkeypatch.setattr(router_mod, "KorTravelGeoRestClient", _client)
+    monkeypatch.setattr(router_mod, "outbound_async_client", _http)
+    monkeypatch.setattr(router_mod, "get_offline_upload", _get)
+    monkeypatch.setattr(
+        router_mod, "_kor_travel_map_settings_from_request", lambda _request: settings
+    )
+    monkeypatch.setattr(router_mod, "build_offline_upload_store", lambda _settings: _FakeStore())
+    monkeypatch.setattr(router_mod, "run_offline_upload_validation_job", _run)
+
+    response = client.post(
+        f"/v1/admin/offline-uploads/{upload.upload_id}/validate",
+        json={
+            "sample_size": 100,
+            "column_mapping": {"name": "name", "lon": "lon", "lat": "lat", "address": "address"},
+        },
+    )
+
+    assert response.status_code == 200
+    assert statuses == [429, 200]
+    # 화면이 기다리므로 재시도에 쓰는 시간의 합이 짧다.
+    assert budgets == [60.0]
+    assert response.json()["meta"]["geo_discarded"] == {
+        "ambiguous": 0,
+        "low_confidence": 0,
+        "not_found": 1,
+    }
+
+
+@pytest.mark.unit
 def test_validate_rejects_removed_operator_body_field(client: TestClient) -> None:
     # T-VN-20 (ADR-066 D-2): 제거된 body actor 필드를 보내면 extra="forbid"로 422.
     response = client.post(
@@ -1571,9 +1657,19 @@ def test_validate_rejects_removed_operator_body_field(client: TestClient) -> Non
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "saved",
+    [
+        # 이 값이 생기기 전에 저장된 결과.
+        {},
+        {"geo_discarded": None},
+        {"geo_discarded": {"ambiguous": 2, "low_confidence": 1, "not_found": 0}},
+    ],
+)
 def test_get_validation_returns_saved_import_job_payload(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    saved: dict[str, Any],
 ) -> None:
     from kortravelmap.api.routers import offline_uploads as router_mod
 
@@ -1608,6 +1704,7 @@ def test_get_validation_returns_saved_import_job_payload(
                 "issues": [],
                 "bytes_read": 27,
                 "checksum_sha256_actual": "b" * 64,
+                **saved,
             },
             status="done",
             progress=100,
@@ -1623,6 +1720,7 @@ def test_get_validation_returns_saved_import_job_payload(
 
     assert response.status_code == 200
     assert response.json()["meta"]["job_status"] == "done"
+    assert response.json()["meta"]["geo_discarded"] == saved.get("geo_discarded")
 
 
 @pytest.mark.unit

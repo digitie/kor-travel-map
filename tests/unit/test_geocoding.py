@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
@@ -2226,6 +2226,46 @@ def test_tied_best_candidates_with_different_codes_are_dropped(
     assert (coord is not None) is (code is not None)
 
 
+@pytest.mark.parametrize(
+    ("codes", "sigungu_code", "lon"),
+    [
+        # 중앙동: 행정동 이름이라 8자리 코드로 온다. 시군구가 다르면 버린다.
+        ([("41115550", "41115"), ("26110510", "26110")], None, None),
+        # 시군구코드가 없으면 8자리 코드의 앞 다섯 자리로 비교한다.
+        ([("41115550", None), ("26110510", None)], None, None),
+        # 중앙로: 길 이름만 물어 법정동코드가 없다.
+        ([(None, "41115"), (None, "26110")], None, None),
+        # 같은 시군구면 정해진 것이다.
+        ([(None, "41115"), (None, "41115")], "41115", 127.0),
+        # 코드 없는 후보가 먼저 와도 코드 있는 후보를 고른다.
+        ([(None, None), ("4377034021", "43770")], "43770", 127.1),
+        ([(None, None), (None, "41115")], "41115", 127.1),
+        # 비교할 것이 하나도 없으면 전처럼 첫 후보다.
+        ([(None, None), (None, None)], None, 127.0),
+    ],
+)
+def test_tied_candidates_without_a_dong_code_are_compared_by_sigungu(
+    codes: list[tuple[str | None, str | None]], sigungu_code: str | None, lon: float | None
+) -> None:
+    response = _GeoResp(
+        candidates=tuple(
+            _CandV2(
+                confidence=0.98,
+                match_kind="region",
+                address=replace(_FULL_ADDR_ROAD, legal_dong_code=dong),
+                region=replace(_FULL_REGION, bjd_cd=dong, sig_cd=sigungu),
+                point=_Point(lon=127.0 + index / 10, lat=37.0),
+            )
+            for index, (dong, sigungu) in enumerate(codes)
+        )
+    )
+    address = geocode_response_to_address(response)
+    coord = geocode_response_to_coordinate(response)
+    assert (address.sigungu_code if address is not None else None) == sigungu_code
+    assert (address is None) is (lon is None)
+    assert (float(coord.lon) if coord is not None else None) == lon
+
+
 def test_response_converters_use_the_code_floor_by_default() -> None:
     """변환 함수를 바로 부르는 곳(관리자 이슈)도 하한을 받는다."""
     low, enough = (
@@ -2246,3 +2286,184 @@ def test_response_converters_use_the_code_floor_by_default() -> None:
     assert geocode_response_to_coordinate(low) is None
     assert geocode_response_to_address(enough) is not None
     assert geocode_response_to_coordinate(enough) is not None
+
+
+# ─── 동시 조회 제한(429)과 Retry-After ────────────────────────────────────────
+
+
+def _run_statuses(
+    monkeypatch: pytest.MonkeyPatch, script: list[tuple[int, dict[str, str]]], *, attempts: int
+) -> tuple[int, list[float], bool]:
+    """정한 응답을 차례로 주고 (보낸 횟수, 기다린 초, 성공 여부)를 돌려준다."""
+    sleeps: list[float] = []
+
+    async def _sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", _sleep)
+    calls: list[int] = []
+    errors: list[GeoRequestError] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        status, headers = script[len(calls)]
+        calls.append(status)
+        body = _OK_REGIONS if status == 200 else {"code": "E0200"}
+        return httpx.Response(status, headers=headers, json=body)
+
+    async def _run() -> None:
+        async with _mock_client(handler) as http:
+            client = _geo_client(http, transient_attempts=attempts)
+            try:
+                await client.regions_within_radius(lon=126.978, lat=37.5665)
+            except GeoRequestError as exc:
+                errors.append(exc)
+
+    asyncio.run(_run())
+    assert all(error.upstream_unavailable for error in errors)
+    return len(calls), sleeps, not errors
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "waited"),
+    [
+        (429, {"Retry-After": "7"}, 7.0),
+        (503, {"Retry-After": "7"}, 7.0),
+        # 상한과 같으면 기다린다.
+        (429, {"Retry-After": "30"}, 30.0),
+        # 우리 대기보다 짧거나, 없거나, 읽을 수 없으면 우리 대기를 쓴다.
+        (429, {"Retry-After": "0"}, None),
+        (429, {}, None),
+        (429, {"Retry-After": "soon"}, None),
+    ],
+)
+def test_rest_client_waits_for_retry_after(
+    monkeypatch: pytest.MonkeyPatch, status: int, headers: dict[str, str], waited: float | None
+) -> None:
+    import kortravelmap.geocoding as geocoding_module
+
+    calls, sleeps, succeeded = _run_statuses(
+        monkeypatch, [(status, headers), (200, {})], attempts=3
+    )
+    assert (calls, succeeded) == (2, True)
+    assert sleeps == [
+        geocoding_module._GEO_TRANSIENT_BACKOFF_SECONDS if waited is None else waited
+    ]
+
+
+def test_rest_client_does_not_wait_longer_than_the_retry_after_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert _run_statuses(monkeypatch, [(429, {"Retry-After": "31"})], attempts=3) == (1, [], False)
+
+
+def test_rest_client_without_retries_reports_the_limit_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert _run_statuses(monkeypatch, [(429, {"Retry-After": "1"})], attempts=1) == (1, [], False)
+
+
+@pytest.mark.parametrize("failure", ["status", "transport"])
+def test_rest_client_stops_retrying_when_the_retry_budget_is_spent(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """행마다 늦게 성공해도 한 실행이 재시도에 쓰는 시간의 합은 상한을 넘지 않는다."""
+    import kortravelmap.geocoding as geocoding_module
+
+    clock = [0.0]
+    sent = [0]
+
+    async def _sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(asyncio, "sleep", _sleep)
+    monkeypatch.setattr(geocoding_module.time, "monotonic", lambda: clock[0])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # 홀수 번째는 5초를 쓰고 실패하고, 다시 보내면 바로 성공한다.
+        sent[0] += 1
+        if sent[0] % 2 == 0:
+            return httpx.Response(200, json=_OK_REGIONS)
+        clock[0] += 5.0
+        if failure == "transport":
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(429, json={"code": "E0429"})
+
+    async def _run() -> None:
+        async with _mock_client(handler) as http:
+            # 재시도 한 번이 7초(실패한 시도 5초 + 대기 2초)라 두 번까지 들어간다.
+            client = _geo_client(http, transient_attempts=3, retry_budget_seconds=14.0)
+            for _ in range(2):
+                await client.regions_within_radius(lon=126.978, lat=37.5665)
+            with pytest.raises(GeoRequestError) as failed:
+                await client.regions_within_radius(lon=126.978, lat=37.5665)
+            assert failed.value.upstream_unavailable
+
+    asyncio.run(_run())
+    assert sent[0] == 5
+    assert clock[0] == 19.0
+
+
+# ─── 행정코드를 정하지 못한 이유 ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (_geocode_payload(0.5, ambiguous=True), "ambiguous"),
+        (_region_payload((0.98, "4377034021"), (0.98, "4313031021")), "ambiguous"),
+        (_geocode_payload(0.455, ambiguous=False), "low_confidence"),
+        ({"status": "NOT_FOUND", "ambiguous": False, "candidates": []}, "not_found"),
+        # 후보는 있지만 행정코드가 없다.
+        (_region_payload((0.98, None)), "not_found"),
+        (_geocode_payload(1.0), None),
+    ],
+)
+def test_stats_count_why_an_address_was_not_settled(
+    payload: dict[str, Any], reason: str | None
+) -> None:
+    stats = GeoCallStats()
+
+    async def _run() -> None:
+        async with _mock_client(lambda _request: httpx.Response(200, json=payload)) as http:
+            resolver = kor_travel_geo_address_resolver(
+                _geo_client(http, stats=stats), fallback="api"
+            )
+            # 도로명과 지번으로 두 번 물어도 주소 하나로 센다.
+            await resolver(Address(road="충주시 용대1길 1", legal="충주시 용대리 6-1"))
+
+    asyncio.run(_run())
+    expected = {"ambiguous": 0, "low_confidence": 0, "not_found": 0}
+    if reason is not None:
+        expected[reason] = 1
+    assert stats.discard_counts() == expected
+    metadata = stats.as_metadata()
+    assert {name: metadata[f"geo_discarded_{name}"] for name in expected} == expected
+    assert (
+        f"정하지 못한 주소 모호함={expected['ambiguous']}"
+        f" 신뢰도 미달={expected['low_confidence']} 없음={expected['not_found']}"
+    ) in stats.summary()
+
+
+def test_stats_prefer_the_ambiguous_reason_over_not_found() -> None:
+    """도로명은 없고 지번은 모호하면, 사람이 고칠 수 있는 쪽을 적는다."""
+    stats = GeoCallStats()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "road_address" in _body(request):
+            return httpx.Response(200, json={"status": "NOT_FOUND", "candidates": []})
+        return httpx.Response(200, json=_geocode_payload(0.5, ambiguous=True))
+
+    async def _run() -> None:
+        async with _mock_client(handler) as http:
+            resolver = kor_travel_geo_address_resolver(_geo_client(http, stats=stats))
+            await resolver(Address(road="충주시 용대1길 1", legal="충주시 용대리 6-1"))
+
+    asyncio.run(_run())
+    assert stats.discard_counts() == {"ambiguous": 1, "low_confidence": 0, "not_found": 0}
+
+
+def test_stats_leave_out_discards_when_no_address_was_asked() -> None:
+    stats = GeoCallStats()
+    stats.record("reverse", failed=False)
+    assert "정하지 못한 주소" not in stats.summary()
+    assert not [key for key in stats.as_metadata() if key.startswith("geo_discarded_")]

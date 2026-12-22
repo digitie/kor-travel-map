@@ -44,6 +44,8 @@ from kortravelmap.core.offline_upload_states import (
 )
 from kortravelmap.core.sync_scope import parse_canonical_sync_scope
 from kortravelmap.geocoding import (
+    GEO_VALIDATION_RETRY_BUDGET_SECONDS,
+    GeoCallStats,
     KorTravelGeoRestClient,
     geo_http_timeout,
     kor_travel_geo_address_resolver,
@@ -284,6 +286,16 @@ class OfflineUploadValidationRequest(BaseModel):
     # upload은 admin frontend 전용이고 PinVi는 호출하지 않는다.
 
 
+class OfflineUploadGeoDiscardedRecord(BaseModel):
+    """주소로 행정코드를 정하지 못한 행 수(이유별). 좌표가 있으면 좌표로 구한다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ambiguous: int = Field(ge=0, description="행정구역을 하나로 정하지 못함")
+    low_confidence: int = Field(ge=0, description="신뢰도가 기준에 못 미침")
+    not_found: int = Field(ge=0, description="찾지 못함")
+
+
 class OfflineUploadValidationMeta(OfflineUploadPreviewMeta):
     """CSV/TSV validation response metadata."""
 
@@ -292,7 +304,14 @@ class OfflineUploadValidationMeta(OfflineUploadPreviewMeta):
     column_mapping: OfflineUploadColumnMappingRecord
     valid_rows: int
     error_rows: int
-    issues: list[OfflineUploadValidationIssueRecord]
+    issues: list[OfflineUploadValidationIssueRecord] = Field(
+        description=(
+            "지오코더가 답하지 못해 검증이 멈추면 `validation_job_failed` 하나에 멈춘 행을 적는다"
+        )
+    )
+    geo_discarded: OfflineUploadGeoDiscardedRecord | None = Field(
+        description="geo 없이 검증했거나 이 값이 생기기 전의 결과이면 null"
+    )
 
 
 class OfflineUploadWriteResponse(BaseModel):
@@ -525,6 +544,11 @@ def _validation_meta_from_payload(
         valid_rows=_int(payload.get("valid_rows")),
         error_rows=_int(payload.get("error_rows")),
         issues=_issues(payload.get("issues")),
+        geo_discarded=(
+            OfflineUploadGeoDiscardedRecord.model_validate(_dict(payload.get("geo_discarded")))
+            if payload.get("geo_discarded") is not None
+            else None
+        ),
     )
 
 
@@ -1491,9 +1515,15 @@ async def validate_offline_upload_request(
                 base_url=settings.kor_travel_geo_base_url.get_secret_value(),
                 timeout=geo_http_timeout(settings),
             ) as http:
+                geo_stats = GeoCallStats()
                 kraddr = KorTravelGeoRestClient(
                     http,
                     api_key=settings.kor_travel_geo_api_key,
+                    stats=geo_stats,
+                    # 화면이 기다리는 요청이라 한 번만 다시 묻는다. geo가 계속 답하지 못하면 검증을
+                    # 그 행에서 멈춘다.
+                    transient_attempts=2,
+                    retry_budget_seconds=GEO_VALIDATION_RETRY_BUDGET_SECONDS,
                 )
                 async with domain_command_transaction(session):
                     row = await get_offline_upload(session, upload_id)
@@ -1512,6 +1542,7 @@ async def validate_offline_upload_request(
                         operator=context.actor,
                         address_resolver=kor_travel_geo_address_resolver(kraddr, fallback="api"),
                         reverse_geocoder=kor_travel_geo_reverse_geocoder(kraddr),
+                        geo_stats=geo_stats,
                     )
         else:
             async with domain_command_transaction(session):

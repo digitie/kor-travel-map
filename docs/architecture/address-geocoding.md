@@ -138,13 +138,18 @@ async with httpx.AsyncClient(base_url=settings.kor_travel_geo_base_url) as http:
 
 매핑은 §4. `status != "OK"`/결과 없음/(reverse) `max_distance_m` 초과/(geocode)
 `min_confidence` 미달/(geocode) geo가 `ambiguous`라고 답함/(geocode) 최고 신뢰도가 같은
-후보들의 법정동코드가 갈림(번지 없이 리 이름만 물은 경우)이면 `None`. geocode의 하한은
+후보들의 행정구역이 갈림(번지 없이 리 이름만 물은 경우)이면 `None`. 10자리 법정동코드로 비교하고, 그것을 가진 후보가
+없으면(행정동 이름, 길 이름) 시군구코드로 비교한다. geocode의 하한은
 `ADDRESS_CODE_MIN_CONFIDENCE`(0.6)가 기본값이다. geo는 행정구역을 하나로 정하지 못한 지번에
 0.5 이하를, 이름이 비슷한 다른 길에는 닮은 정도(0.42부터)를 준다. 좌표를 핀으로 쓰는 하한은 따로 0.9다(`ADDRESS_PIN_MIN_CONFIDENCE`). `None`을
 받은 호출자는 다음 경로로 간다. 오프라인 업로드는 좌표 역지오코딩으로 코드를 구한다. 그것도 안
 되면 검증은 그 행을 오류로 적고, 적재는 전체를 `load_failed`로 기록한다. MOIS는 좌표
 역지오코딩을 먼저 하므로 코드가 빈 채로 적재한다. 자릿수가 틀린 코드(bjd/sigungu/zipcode/admin_dong)는
 `None`으로 떨어뜨려 `Address` validator 거부를 피한다.
+
+주소로 코드를 정하지 못한 수는 이유별로 센다(`GeoCallStats.discarded`). 모호함(동점 후보의 법정동이
+갈린 것 포함), 신뢰도 미달, 찾지 못함이다. 업로드 검증 응답의 `meta.geo_discarded`와 화면, 업로드 적재의
+output metadata와 로그(`geo_discarded_*`), MOIS CLI의 표준 오류에 나온다.
 
 ### 3.1 v2 REST 응답 → `Address` 매핑 (reverse)
 
@@ -434,7 +439,18 @@ async def enrich_address_from_coordinate(
   └─ 4차: epost API fallback (선택)
 ```
 
-API 키/한도/재시도는 `kor-travel-geo` REST 서비스 책임. 본 라이브러리는 REST 응답만 신뢰.
+외부 제공자의 키, 한도, 재시도는 `kor-travel-geo` REST 서비스 책임이다. 본 라이브러리는 REST 응답만 신뢰한다.
+
+geo 자체가 잠시 답하지 못할 때(429, 502~504, 시간 초과, 연결 끊김)의 재시도는 부르는 쪽이 정한다. 적재(Dagster resource,
+오프라인 업로드, MOIS CLI)는 3번, 화면이 기다리는 업로드 검증은 2번까지 보내고 나머지는 한 번이다. `Retry-After`가 있으면
+그보다 일찍 보내지 않으며, 30초를 넘으면 기다리지 않고 실패로 끝낸다. 업로드 검증은 geo가 끝내 답하지 않으면
+그 행에서 멈추고 몇 번째 줄인지 결과에 적는다. geo가 500을 준 행은 멈추지 않고 그 행의 오류로 적는다. 한 실행이
+재시도에 쓰는 시간(실패한 시도와 대기의 합)은 업로드 적재 10분, 검증 1분까지다(`GEO_UPLOAD_RETRY_BUDGET_SECONDS`,
+`GEO_VALIDATION_RETRY_BUDGET_SECONDS`). 넘으면 그 호출의 실패로 끝낸다.
+
+geo의 동시 조회 대기 상한(`KTG_API_ADMISSION_TIMEOUT_MS`)은 소비자의 가장 짧은 읽기 제한보다 확실히 짧아야 한다. 더 길면
+429가 오기 전에 소비자가 먼저 끊는다. Map의 geo 호출은 모두 `geo_http_timeout`(기본 10초)을 쓰고, PinVi에 이보다 짧은 조회가
+있어 그쪽이 기준이다. 값은 geo에서 켜기 전에 재서 정한다(후보 1.5~2초).
 
 ## 13. 테스트
 

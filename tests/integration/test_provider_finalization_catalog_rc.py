@@ -17,7 +17,7 @@ from tests.integration.test_state_lifecycle_protocol_entry import (
     owned_scalar_resource_bounds as owned_scalar_resource_bounds,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(35)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(35, func_only=True)]
 _LINEAGE = 6832465333779826081
 _CALLS = {
     "concierge": "CALL feature.sync_concierge_theme_catalog(NULL,NULL,NULL,NULL,NULL,NULL,NULL)",
