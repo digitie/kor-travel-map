@@ -76,7 +76,17 @@ _EXEMPT: dict[str, str] = {
         "읽히지 않아 같은 전제를 만들 수 없다. 로컬 재현은 Linux clean clone에서 같은 스크립트를 "
         "직접 부른다(docs/dev-environment.md §8.1.2)."
     ),
+    "python scripts/ci_test_shards.py ": (
+        "ci.yml이 한 suite를 여러 runner로 나눌 때 이 조각이 돌 파일을 고른다. "
+        "로컬은 나누지 않고 같은 pytest 명령으로 전체를 돈다. "
+        "규칙은 tests/unit/test_ci_test_shards.py가 고정한다."
+    ),
+    "python .kt-common/tools/shard_tests.py verify ": (
+        "위 조각들의 합이 전체 시험 목록과 같은지 본다. 로컬은 나누지 않아 합칠 것이 없다."
+    ),
     "python -m coverage ": (
+        "API 조각들의 coverage를 합산해 70%를 판정하고(ci.yml unit-gate — 로컬의 pytest api는 "
+        "같은 70%를 직접 건다), "
         "unit과 integration job의 coverage 원시 데이터를 합산해 pyproject `fail_under`를 "
         "판정한다(ci.yml integration-gate). 로컬은 두 suite를 따로 돌아 합산 입력이 없다 — "
         "`mv `와 같은 job 간 전달이고, 임계 값은 "

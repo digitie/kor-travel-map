@@ -36,8 +36,8 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     jobs = workflow["jobs"]
 
     unit = jobs["unit"]
-    # required check 이름이다. 버전 반복은 없다 — 모든 단계가 조건 없이 돈다.
-    assert unit["name"] == "pytest (Python 3.12)"
+    # 버전 반복은 없다 — 모든 단계가 조건 없이 돈다. required check 이름은 `unit-gate`가 낸다.
+    assert unit["name"] == "pytest unit run (main · dagster)"
     assert "strategy" not in unit
     assert all("if" not in step for step in unit["steps"])
     unit_steps = _steps_by_name(unit)
@@ -58,10 +58,11 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     assert "--cov-report=xml" in main_test
     assert "--cov-fail-under=0" in main_test
 
-    api_test = unit_steps["Run kor-travel-map-api unit tests"]
+    assert "Run kor-travel-map-api unit tests" not in unit_steps
+    api_test = _steps_by_name(jobs["api"])["Run kor-travel-map-api unit tests"]
     assert api_test["env"]["COVERAGE_FILE"] == ".coverage.api"
+    assert "pytest packages/kor-travel-map-api/tests/ -q" in api_test["run"]
     assert "--cov=packages/kor-travel-map-api/src/kortravelmap/api" in api_test["run"]
-    assert "--cov-fail-under=70" in api_test["run"]
     dagster_test = unit_steps["Run kor-travel-map-dagster unit tests"]
     assert dagster_test["env"]["COVERAGE_FILE"] == ".coverage.dagster"
     assert (
@@ -170,6 +171,79 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     fixture_run = _steps_by_name(fixture)["Run fixture replay tests"]["run"]
     assert "[ -d tests/fixtures ]" in fixture_run
     assert "pytest tests/fixtures -q --no-cov" in fixture_run
+
+
+_COMMON_REPOSITORY = "digitie/kor-travel-common"
+
+
+def _shard_count(job: dict[str, Any]) -> int:
+    shards = job["strategy"]["matrix"]["shard"]
+    assert shards == list(range(1, len(shards) + 1))
+    return len(shards)
+
+
+@pytest.mark.unit
+def test_api_tests_are_split_without_losing_tests_or_the_coverage_gate() -> None:
+    """API 시험을 나눠도 같은 설치에서 같은 시험을 모두 돌고, 70% 판정은 합산에서 한다."""
+
+    jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
+    api, unit, gate = jobs["api"], jobs["unit"], jobs["unit-gate"]
+    shards = _shard_count(api)
+    assert api["strategy"]["fail-fast"] is False
+    # 조각 job은 무엇도 기다리지 않고, 조건도 없다.
+    assert not {"needs", "if"} & set(api)
+    assert all("if" not in step for step in api["steps"])
+
+    # 설치가 unit과 갈리면 importorskip 시험이 조용히 빠진다. node는 unit 전용이다.
+    def installs(job: dict[str, Any], before: str) -> list[dict[str, Any]]:
+        steps = job["steps"]
+        stop = [step.get("name") for step in steps].index(before)
+        node_only = {"Set up Node 26.13.1", "Install Next env parser for unit tests"}
+        return [step for step in steps[:stop] if step.get("name") not in node_only]
+
+    assert installs(api, "common 시험 조각 도구") == installs(unit, "Run unit + lint tests")
+
+    api_steps = _steps_by_name(api)
+    plan = api_steps["이 조각의 시험 고르기"]["run"]
+    assert "--suite packages/kor-travel-map-api/tests " in plan
+    assert f"--shard ${{{{ matrix.shard }}}} --shards {shards}" in plan
+    assert api_steps["Upload API shard record"]["with"]["name"] == "shard-api-${{ matrix.shard }}"
+
+    # required check `pytest (Python 3.12)`은 판정 job이 낸다. unit이나 api가 실패·취소·건너뜀이면
+    # 첫 단계가 막고, 조각의 합과 coverage는 그다음에 본다.
+    assert gate["name"] == "pytest (Python 3.12)"
+    assert gate["needs"] == ["unit", "api"]
+    assert gate["if"] == "${{ !cancelled() }}"
+    assert all("if" not in step for step in gate["steps"])
+    gate_steps = _steps_by_name(gate)
+    verdict = gate_steps["unit · api 결과 판정"]
+    assert verdict["uses"].startswith(f"{_COMMON_REPOSITORY}/.github/actions/gate@")
+    assert verdict["with"] == {"needs": "${{ toJSON(needs) }}"}
+    verify = gate_steps["API 조각의 합이 전체와 같은지"]["run"]
+    assert f"verify --records .shards --shards {shards} " in verify
+    combine = gate_steps["Combine API coverage (fail_under 70)"]
+    assert combine["env"] == api_steps["Run kor-travel-map-api unit tests"]["env"]
+    for shard in range(1, shards + 1):
+        assert f".shards/shard-api-{shard}/coverage-api" in combine["run"]
+    assert "python -m coverage report --fail-under=70" in combine["run"]
+    # 로컬은 나누지 않고 전체를 같은 임계로 돈다.
+    local = _read("scripts/verify-all-gates.sh")
+    assert re.search(r"pytest packages/kor-travel-map-api/tests/ .*--cov-fail-under=70", local)
+
+
+@pytest.mark.unit
+def test_shard_tools_and_gate_use_one_pinned_common_commit() -> None:
+    """조각을 정하는 판과 합을 확인하는 판이 다르면 확인이 의미를 잃는다."""
+
+    refs: set[str] = set()
+    for job in yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"].values():
+        for step in job.get("steps", []):
+            if step.get("with", {}).get("repository") == _COMMON_REPOSITORY:
+                refs.add(step["with"]["ref"])
+            if str(step.get("uses", "")).startswith(f"{_COMMON_REPOSITORY}/"):
+                refs.add(step["uses"].rsplit("@", 1)[1])
+    assert len(refs) == 1
+    assert re.fullmatch(r"[0-9a-f]{40}", refs.pop())
 
 
 #: CI·정적 검사·운영 이미지가 함께 쓰는 Python. 올릴 때 이 값과 아래가 읽는 파일을 같이 바꾼다.

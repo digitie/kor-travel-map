@@ -68,7 +68,7 @@ admin mocked e2e
 `pytest (Python 3.13)`은 더 이상 생성되지 않으므로 required에 남기지 않는다.
 
 `pytest (Python 3.12)` check 이름은 branch protection 호환을 위해 유지하지만, 실제
-내용은 unit/lint/admin/dagster unit test다. PostGIS 통합 테스트와 fixture replay는
+내용은 unit/lint/admin/dagster unit test의 판정이다. PostGIS 통합 테스트와 fixture replay는
 별도 check로 분리한다.
 
 PostGIS 통합 테스트는 lane 하나다(ADR-118). `pg18`은 n150 공용 instance가 실제로 도는
@@ -85,6 +85,11 @@ job이 unit을 기다리지 않고 돌리고, 판정 job이 그 결과와 unit +
 (`scripts/ci_integration_scope.py`) 판정 job은 그때도 성공으로 check를 낸다 — workflow 단위
 path filter가 아니라 job 안의 판정이라 required check가 사라지지 않는다. required로 넣는 이름은
 종전 그대로이고, `... run ...` 이름은 required로 넣지 않는다(건너뛴 PR에서 생성되지 않는다).
+
+2026-12-23부터 `pytest (Python 3.12)`도 **판정 job**(`ci.yml`의 `unit-gate`)이 낸다. 시험은
+`pytest unit run (main · dagster)`과 `pytest api run (1/2)`·`(2/2)`가 나눠 돈다. 판정 job은 세 job이 모두
+성공했는지, API 조각의 합이 전체 시험 목록과 같은지, 합산한 API coverage가 70% 이상인지 본다.
+`... run ...` 이름은 required로 넣지 않는다.
 
 2026-12-18부터 `admin mocked e2e`(`frontend.yml`의 `mocked-e2e-gate`)는 admin frontend mocked
 Playwright e2e 전체 suite의 **판정 job**이다. 실행은 `admin mocked e2e run` job이 admin frontend·
