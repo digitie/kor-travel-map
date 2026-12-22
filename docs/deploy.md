@@ -43,15 +43,15 @@ M1S(ARM64) 양쪽 배포를 위한 multi-platform Docker build 절차를 추가�
 > 자체가 실패한다(예전에는 조용히 geo 인스턴스에 붙었다). 자세히는
 > `docs/integration-map.md`.
 
-**호스트 `12xxx` 대역 배치**(2026-08-17 n150 실측). 새 포트를 잡을 때는 자기 프로젝트의
+**호스트 `12xxx` 대역 배치**(2026-08-17 n150 실측, `121xx`~`124xx`는 2026-12-22에 다시 확인). 새 포트를 잡을 때는 자기 프로젝트의
 100번대 안에서 고른다 — 대역을 넘으면 다른 프로젝트와 충돌한다.
 
 | 대역 | 소유 | 사용 중 |
 |---|---|---|
-| `121xx` | RustFS | 12101 S3 · 12105 console |
-| `122xx` | Grafana | 12205 |
-| `123xx` | cAdvisor | 12301 |
-| `124xx` | Prometheus | 12401 |
+| `121xx` | RustFS·관측 스택 | 12101 S3 · 12102 Prometheus · 12103 cAdvisor · 12104 Grafana · 12105 RustFS console |
+| `122xx` | kor-travel-weather | odroid에서 쓴다 |
+| `123xx` | kor-travel-transport | odroid에서 쓴다 |
+| `124xx` | kor-travel-forest | Manager `config/docker-targets.yml`이 예약했다 |
 | `125xx` | kor-travel-geo | **12500 postgres** · 12501 api · 12502 dagster · 12505 ui |
 | `126xx` | kor-travel-concierge | **12600 postgres** · 12601 api · 12602 mcp · 12605 web |
 | **`127xx`** | **kor-travel-map** | **12700 postgres**(이전 창 전까지) · 12701 api · 12702 dagster · 12705 ui |
@@ -85,8 +85,8 @@ pool_waits=… pool_wait_ms=… request_id=…`. query string·header 값·좌�
 보내지 않는 판(PinVi `T-READ-PIN-04`)이 운영에 있기 전에는 이 판을 배포하지 않는다** — 그 전에는 멈춘
 요청 하나가 무거운 질의 세 번이 된다. 되돌림은 세 값 `0`(종전 동작).
 
-`kor-travel-docker-manager` 관측 스택은 Grafana `12205`, cAdvisor Exporter
-`12301`, Prometheus `12401`을 사용한다. 앱은 Prometheus로 능동 연결하지 않고
+`kor-travel-docker-manager` 관측 스택은 Prometheus `12102`, cAdvisor Exporter
+`12103`, Grafana `12104`를 사용한다. 앱은 Prometheus로 능동 연결하지 않고
 pull scrape 대상이 된다.
 
 `/metrics`는 scrape identity 경계다(ADR-066 결정 4, T-VN-02).

@@ -88,7 +88,7 @@
                                                        ops: canonical datasets/pipeline)
 
 [kor-travel-docker-manager] ═══ 인프라 계층(별도 데이터 흐름 없음): PostGIS 4개(125/126/127/128 대역의 x00)·RustFS(12101) 구동/관리
-[kor-travel-docker-manager Prometheus :12401] ┄┄(목표: Authorization Bearer metrics token으로
+[kor-travel-docker-manager Prometheus :12102] ┄┄(목표: Authorization Bearer metrics token으로
        12701 scrape — ADR-066 T-VN-02. 현재 docker-manager prometheus.yml에
        12701 job 없음, 배포 시 인증과 함께 신규 추가)┄▶ [kor-travel-map :12701/metrics]
 ```
@@ -525,7 +525,8 @@ refresh operation이 `401_retire_map_kma_refresh`로 꺼져(ADR-104) exact join�
 지워졌다(ADR-104/105) — 지금은 제출 가능한 `external_system:*` scope가 없어 잠글 대상도 없다. 새 이름을
 선언하면 그 live 실행의 직렬화를 함께 다시 세운다.
 
-**C7 기준 5(queue sensor → worker run)는 `external_system:*` 없이 돈다.** 2026-10-02부터
+**C7 기준 5(queue sensor → worker run)는 지금 실행할 수 없다.** 대상이던 공항 적재 operation을 ADR-138(migration `482`)이 껐다.
+대체 작업을 정하고 따로 승인하기 전까지 C7 쓰기 시험은 차단한다. 아래는 그 전의 기록이다. 2026-10-02부터
 `ops-c7-update-request-write`가 `provider_dataset` × **`dataset_wide`** request 하나를
 krairport 공항(`python-krairport-api` / `krairport_airports`, operation
 `feature_place_krairport_airports_job`)에 낸다. 그 dataset이 선언한 scope가 `dataset_wide`

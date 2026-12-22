@@ -12,10 +12,8 @@
 외부 앱은 사용자가 저장한 POI 주변의 자주 바뀌는 데이터를 최신으로 유지하고 싶다.
 예:
 
-- 주변 유가
 - 주변 휴일/영업일 정보
 - 재난 경고(산사태 예보 등)
-- 교통 유고/공지
 - provider별 최신 상태가 필요한 주변 feature
 
 하지만 전체 feature를 매번 업데이트하면 provider rate limit과 비용을 낭비한다. 또한
@@ -115,8 +113,8 @@ provider마다 갱신 주기가 다르다. cache target에 등록되었다고 �
   `allow_targeted`를 기본값으로 둘 수 있다.
 - filedata 기반 provider는 기본값이 `follow_system`이다. POI 등록 여부로 파일 다운로드/
   파싱을 매번 트리거하지 않는다.
-- 유가/경고처럼 자주 바뀌는 provider는 최적 interval을 짧게 둘 수 있다.
-- 문화유산/휴게소 장소 기본정보처럼 드물게 바뀌는 provider는 target 등록과 무관하게
+- 경고처럼 자주 바뀌는 provider는 최적 interval을 짧게 둘 수 있다.
+- 문화유산 장소 기본정보처럼 드물게 바뀌는 provider는 target 등록과 무관하게
   시스템 schedule이 기본이다.
 
 사용자 override:

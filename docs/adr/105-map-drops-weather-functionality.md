@@ -4,8 +4,8 @@
 - 날짜: 2026-10-01
 - 결정자: 소유자
 - 관계: ADR-088, ADR-102, ADR-104, ADR-114
-- 설계 문서: [Map의 날씨 기능 제거 — 설계 문서](../architecture/weather-functionality-removal.md) — 세부 스펙·구현 기록의 정본.
-  이 ADR의 결정 N·§N 번호와 절 제목은 그 문서에 그대로 있다.
+- 설계 문서: 없음. `docs/architecture/weather-functionality-removal.md`는 2026-12-22에 지웠다(원문은 git 이력). 계속 지킬 결정은
+  아래 "계속 지킬 세부 결정"에 옮겼고 번호는 그 문서의 것이다.
 
 ## 맥락
 
@@ -41,3 +41,19 @@ Feature 정의는 남기라고 결정했다. notice 가운데 지우는 것은 �
 - 감수하는 것: 지운 데이터와 날씨 전용 스키마는 백업 없이 사라졌다.
 - 되돌리려면: 지운 데이터는 되돌릴 수 없다. 정의가 남아 있어 날씨를 다시 들일 때 kind·id 체계를 새로 만들 필요는 없다 —
   ADR-114가 그 정의로 메모리 DB 경로를 들였다.
+
+## 계속 지킬 세부 결정
+
+설계 문서를 지우면서 옮겼다(2026-12-22). 코드와 문서가 인용하는 `ADR-105 결정 N`은 이 번호다.
+
+- **결정 2 — 남는 notice.** 산림청 산사태 예보는 날씨 출처가 아니므로 남는다. notice 공용 스키마(`feature.feature_notices`,
+  `provider_sync.notice_*`)도 남는다. 교통 돌발 notice는 이 결정이 남겼으나 뒤에 ADR-114 결정 7과 ADR-138이 걷었다.
+- **결정 3 — 남는 정의.** kind·category enum(`weather` 포함), `WeatherValue`와 그 enum, category 정의, `make_feature_id`, marker 카탈로그,
+  DB의 kind 허용값이다. `WeatherValue`의 뜻은 [weather-feature-normalization.md](../etl/weather-feature-normalization.md)에 있다.
+- **결정 4 — 지울 대상은 정체성으로 고른다.** migration `402_remove_map_weather_data`는 `capabilities.produces`에 `weather`가 있거나
+  notice이면서 provider가 `python-kma-api`인 dataset을 고른다. 남는 데이터의 계보를 끊게 되면 중단한다. 카탈로그 행과 append-only
+  이력은 남긴다.
+- **결정 5 — 재도입 방지 시험**은 이름이 아니라 kind·provider 정체성과 효과(client import, 적재 함수 호출)에 결박한다. Dagster, API, 관리 화면,
+  migration, 카탈로그에 하나씩 있다.
+- **동결 계약은 고치지 않는다.** `contracts/vnext/target-*-v1.*`는 rev 300 당시의 기록이라 지운 weather 표를 계속 선언한다. 현재 스키마의
+  정본은 alembic head다. `_frozen_h35_*` 함수의 KMA 문구도 해시로 고정한 과거 replay라 남긴다.

@@ -1,6 +1,8 @@
 # transport 기준정보(휴게소·철도역·항구·공항)는 검색되는 Map place로 둔다
 
-> [ADR-138](../adr/138-map-retires-transport.md) 이후 교통 연동·적재는 과거 기록이다. 일반 장소 및 참조 ID는 유지한다.
+> **지금도 유효한 것**: 표시 이름(결정 7), 검색 순위의 "목적지 이름 일치"(결정 9), 공개 상세의 `transport_ref`, 아래 "저장된 교통 장소의 식별자".
+> **끝난 것**: 적재, schedule, 미리보기, Valkey 상태. [ADR-138](../adr/138-map-retires-transport.md)로 종료했고 2026-12-21 배포로 운영에 반영됐다.
+> 본문의 적재·이행 설명은 과거 기록이다. 새 교통 시설의 추가와 변경은 Map에 반영되지 않는다.
 
 > 이 문서는 종전 **ADR-120**이다. ADR 기준(시스템 전반에 걸치고 되돌리기 어려운 아키텍처 결정)에 들지 않는 기능·원천 단위의 설계 결정이라 2026-12-01에 ADR 목록에서 이 문서로 옮겼다.
 > 본문은 원문 그대로이며 `결정 N`·`§N` 번호와 절 제목도 그대로다 — 코드·문서의 `ADR-120 …` 인용은 이 문서를 가리킨다. 본문의 "이 ADR"은 이 문서를 뜻하고, 상태 표기는 옮길 당시의 기록이다.
@@ -9,7 +11,26 @@
 상태: 제안·구현 PR (2026-11-09, Map #1459 후속). 첫 적재 실측 뒤 accepted로 올린다.
 상태 갱신: **accepted** (2026-12-01 소유자 확정. 운영 실측 — 철도역 원천 1,236행·항구 137·휴게소 215·공항 15, 주간 schedule 3회 연속 성공).
 부분 대체: ADR-114 결정 7의 ②단계(장소 퇴역) 가운데 **휴게소·공항 place 퇴역을 취소**한다.
-주유소 place는 2026-12-05 소유자 결정으로 **PG place로 남는다**(ADR-114 결정 7 ② 닫힘 — `weather-transport-valkey-state.md` "주유소 정본 — B-2 유지").
+주유소 place는 2026-12-05 소유자 결정으로 **PG place로 남는다**([ADR-114](../adr/114-weather-transport-state-in-memory-db.md) "계속 지킬 세부 결정").
+
+## 저장된 교통 장소의 식별자
+
+2026-12-22에 지운 공항·휴게소·주유소 적재 문서에서 지금도 필요한 부분만 옮겼다. provider는 모두 `kor-travel-transport`다. 건수는 같은 날 운영
+DB를 읽기 전용으로 센 활성 Feature 수다.
+
+| dataset | 장소 | 분류 / `place_kind` | 자연키 | 활성 |
+|---|---|---|---|---:|
+| `transport_airports` | 공항 | `06050000` / `airport` | IATA 코드 (`ICN`) | 15 |
+| `transport_rail_stations` | 철도역 | `06030300`·`06030200` (결정 5) | anchor 행의 transport 키, `\|`는 `::`로 | 1,236 |
+| `transport_ferry_ports` | 여객항 | `06060000` (결정 6) | `{source}:{port_id}` | 137 |
+| `transport_fuel_stations` | 주유소 | `06020000` / `fuel_station` | 오피넷 `uni_id` | 11,920 |
+| `transport_rest_areas` | 휴게소 | `06040101` / `rest_area` | `name::route_name::direction` ([규칙](rest-area-fuel-link.md)) | 215 |
+
+- 주유소의 `facility_info`에는 셀프 여부, 세차, 편의점, 정비, 상표가 있다. 휴게소에는 노선, 방향, 한국도로공사 코드 연결(`ex_link`)이 있다.
+- 유가와 고속도로 돌발 Feature는 모두 퇴역 상태다(유가 12,041, 돌발 3,127). 과거 가격은 `feature.feature_price_values`에서 읽는다.
+  `KOR_TRAVEL_MAP_PRICE_STALE_HIDE_DAYS`(기본 4일)보다 오래된 관측은 `current`로 내지 않고, 화면은 관측 날짜를 함께 보인다.
+- 오피넷의 `sigun_code`는 법정동 코드가 아니다. 원문에만 있고 주소 판정에 쓰지 않는다.
+- 비활성인 옛 dataset(`krairport_airports`, `krex_*`, `opinet_*`)은 카탈로그에 이력으로 남아 있다.
 
 ## 배경
 

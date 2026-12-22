@@ -60,7 +60,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   정확히 재생성됨). 원인·해제 조건은 `docs/resume.md` 2026-09-20 (2) 항목 참조 —
   요약: PinVi에 실제 커밋 하나 → 새 pinset → `chain17.sh` 재실행.
 
-**weather·transport 메모리 상태(ADR-114 accepted, 범위는 ADR-135로 축소 — 기본 화면 값)** — `T-STATE-01`·`02`는 2026-12-04 `tasks-done.md`로 옮겼다. 남은 퇴역·정본 정리는 설계 문서([architecture/weather-transport-valkey-state.md](architecture/weather-transport-valkey-state.md))의 "ADR-135 이후 범위" 절, 해제 조건은 acceptance의 같은 ID다.
+**weather·transport 메모리 상태(종료)** — ADR-137·138이 Map의 중계와 적재를 끝냈고 2026-12-21 배포로 운영에 반영됐다. 아래 `T-STATE-03`의 ③을 빼면 대상 코드가 Map에 없다. 나머지 항목은 소유자 확인 뒤 "하지 않음"으로 닫는다. 남길 결정은 [ADR-114](adr/114-weather-transport-state-in-memory-db.md)에 있다.
 
 - [ ] T-STATE-VALKEY-GEN-LEAK — **운영 Valkey `transport.fuel_stations` 옛 세대 8개(약 7 MB) 미정리**
 
@@ -88,7 +88,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   payload 정규화 PR #1635). ③ 물리 삭제(퇴역 price 자식 11,820·legacy alias 등)는 관찰 1주·소유자 확인.
 
 - [ ] T-FUEL-PAYLOAD-STABLE — **주유소 place payload 정규화 + 매일 적재(PR #1635)** — 배포 뒤 둘째 적재의
-  `fuel_station_payload_changed_ratio`·run 시간·stamp 수 확인(설계 문서 "주유소 정본 — B-2 유지" §배포 뒤 확인).
+  `fuel_station_payload_changed_ratio`·run 시간·stamp 수 확인. 적재가 끝나(ADR-138) 확인할 실행이 없다.
 
 - [ ] T-TRANSPORT-REF-FUEL — **`transport_ref.kind="fuel_station"`(uni_id + Valkey state id) + PinVi 검색 주유소 가격 카드**
   (소유자 승인 2026-12-05, Map PR #1639 — #1635 위에 쌓음, PinVi 별도 PR).
@@ -428,11 +428,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   지도에서 요청하지 않은 종류의 공간 연산을 생략한다. 목록의 2만 행 선조회는 로컬 실측에서 느려져 제외했다.
   배포 뒤 시도 집계와 이름 정렬 목록의 운영 지연을 다시 측정한다. 후보 ILIKE 비용은 별도로 추적한다.
 
-**숲·산 이전과 옮겨 간 문서 정리(2026-12-22 소유자)** — 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
-
-- [ ] T-DOCS-MOVED — **이미 옮겨 간 weather·transport 문서 조사와 삭제**
-
-  Map에 남은 두 서비스의 문서를 전수 조사해 지울 것, 줄일 것, 남길 것으로 나누고 정리한다. ADR-137·138의 운영 반영이 끝난 기능만 지운다.
+**숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
 
 - [ ] T-FOREST-SOURCE — **숲·산 직접 수집을 forest 내보내기로 바꾼다**
 

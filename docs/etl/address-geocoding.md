@@ -27,8 +27,8 @@ geo 호출면은 `KorTravelGeoRestClient`(`src/kortravelmap/geocoding.py:1175`)�
 `ReverseGeocoder = Callable[[Coordinate], Awaitable[Address | None]]`(`geocoding.py:201`)만 받는다.
 
 **변환 함수 단위 인벤토리**(`src/kortravelmap/providers/`). "항상"은 좌표가 있고 콜러블이 주입됐으면 payload
-변경과 무관하게 부른다는 뜻이다. `address_resolver=`를 **받는 모듈은 7개**(mois·standard_data·
-datagokr_file_data·krforest·krheritage·opinet·krex)이고 그중 krex는 받기만 하고 쓰지 않는다.
+변경과 무관하게 부른다는 뜻이다. `address_resolver=`를 **받는 모듈은 5개**(mois·standard_data·
+datagokr_file_data·krforest·krheritage)다. 교통 변환기(opinet·krex·krairport)는 ADR-138로 지웠다.
 
 | 변환 함수 | reverse | `address_resolver`(`/v2/geocode`) | geo에서 취하는 것 |
 |---|---|---|---|
@@ -39,9 +39,7 @@ datagokr_file_data·krforest·krheritage·opinet·krex)이고 그중 krex는 받
 | krforest `_resolve_address`(`krforest.py:291-338`; 휴양림 `:661`·수목원 `:710`) | 항상 | 받음·**사용**(`:314-315`) | 코드 + `admin/admin_dong_code/road_name_code/zipcode/sido_name/sigungu_name`; `road`는 원문 |
 | datagokr_file_data `_resolve_address`(`datagokr_file_data.py:391-420`) | 항상 | 받음·**사용**(`:401-402`) | 위와 같은 집합; `road`는 원문 |
 | standard_data `_item_to_bundle`(`standard_data.py:263-310`)·`:574-587` | 항상 | 받음·**사용**(`:296-297`, `:586-587`) | 위와 같은 집합; `road/legal`은 원문 |
-| opinet `_station_item_to_bundle`(`opinet.py:393-445`; 공개 `:576-628`) | 항상(place만) | 받음·**사용**(`:431-432`) | `bjd/sigungu/sido/admin/road_name_code`만(`:420-436`); 같은 모듈 price 변환기는 geo 없음 |
-| krex `rest_areas_to_bundles`(`krex.py:472-513`) | 항상(place만) | 받지만 **미사용**(`:496`) | 코드 중심 자기 `Address` 조립; 같은 모듈 price·notice 변환기는 geo 없음 |
-| khoa(`khoa.py:128-145`) · krairport(`krairport.py:113-135`) · mcst(`mcst.py:570-585`) | 항상 | 받지 않음 | 코드 + `admin`(없으면 provider 텍스트)·`admin_dong_code/zipcode/sido_name/sigungu_name` — 자기 `Address` 조립 |
+| khoa(`khoa.py:128-145`) · mcst(`mcst.py:570-585`) | 항상 | 받지 않음 | 코드 + `admin`(없으면 provider 텍스트)·`admin_dong_code/zipcode/sido_name/sigungu_name` — 자기 `Address` 조립 |
 
 **원천 좌표 결측 fallback(`address_geocoder=`, #1459 §4, 2026-11-09).** 축제(당시 `cultural_festivals_to_bundles` — 2026-11-10 퇴역, TourAPI 축제는 원천 좌표가 있다)·
 주차장(`parking_lots_to_bundles`, 공용 `_standard_place_to_bundle`)·국가유산 place(`heritage_items_to_bundles`)는

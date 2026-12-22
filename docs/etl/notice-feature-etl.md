@@ -1,34 +1,26 @@
-# notice-feature-etl.md — 통합 notice ETL (교통/기상/안전/해양)
+# notice-feature-etl.md — 통합 notice ETL
 
-본 문서는 3개 provider의 짧은 수명 공지성 데이터를 `Feature(kind=notice)` +
-`NoticeDetail`로 통합 적재하는 ETL이다.
+공지는 `Feature(kind=notice)` + `NoticeDetail`로 적재한다. **지금 적재하는 원천은 산림청 산사태 예보 하나다.**
 
-> **구현 현황 (2026-08-21)**: notice Feature를 emit하는 변환부는
-> **krex(`traffic_notices_to_bundles` → `krex_traffic_notices`)**,
-> **kma(`weather_alerts_to_notice_bundles` → `kma_weather_alerts`)**,
-> **krforest(`krforest_safety.landslide_forecast_issues_to_bundles` →
-> `krforest_landslide_forecast_issues`, C05D)** 3개다. C05D는 PR #1037로 구현됐고
-> catalog migration `0230`이 2026-08-21 prod에 적용됐다(prod head
-> `0232_tvn37d_notice_empty_range`). C03에서 근거 source가 없던 `khoa_coastal_notices`
-> 계획은 폐기했다. 해양 지수·관측값을 임의 threshold로 notice화하지 않는다.
+> 기상특보(KMA)는 [ADR-105](../adr/105-map-drops-weather-functionality.md)로, 교통 돌발(KREX)은
+> [ADR-114](../adr/114-weather-transport-state-in-memory-db.md) 결정 7과 [ADR-138](../adr/138-map-retires-transport.md)로 걷었다. 두 원천의 필드 매핑, 수집
+> 방법, 주기는 kor-travel-weather와 kor-travel-transport가 맡으므로 2026-12-22에 이 문서에서 지웠다(원문은 git 이력). 두 원천을 위해 만든
+> `notice_type`, 마커, lifecycle 규칙은 공용 정의라 남긴다. 교통 돌발 Feature는 퇴역 상태로 저장되어 있다.
 
 ## 1. 문서 정보
 
 | 항목 | 값 |
 |------|----|
-| provider | `python-krex-api`, `python-kma-api`, `python-krforest-api` |
-| dataset_key | `krex_traffic_notices`, `kma_weather_alerts`, `krforest_landslide_forecast_issues` (셋 다 구현됨) |
+| provider | `python-krforest-api` |
+| dataset_key | `krforest_landslide_forecast_issues` |
 | Feature.kind | `notice` |
 | 상세 테이블 | `feature_notices` |
-| 코드 entrypoint | `kortravelmap.providers.{krex,kma,krforest,khoa}`, `kortravelmap.notices` |
+| 코드 entrypoint | `kortravelmap.providers.krforest_safety` |
 
-## 2. 3 dataset 갱신 주기
+## 2. 갱신 주기
 
-| dataset_key | provider | 갱신 주기 | 이유 |
-|-------------|---------|----------|------|
-| `krex_traffic_notices` | `python-krex-api` | **10분** | 사고/공사/통제 즉시 영향 |
-| `kma_weather_alerts` | `python-kma-api` | **10분** | 특보 발효/해제 짧은 시간 변경 |
-| `krforest_landslide_forecast_issues` | `python-krforest-api` | **하루 6회** (`20 1,5,9,13,17,21 * * *`) | 산사태 발령·해제 — 예보 갱신 주기에 맞춘다 |
+하루 6회(`20 1,5,9,13,17,21 * * *`)다. 산사태 발령·해제가 예보 갱신 주기를 따른다. 해양 지수·관측값을 임의 문턱으로 notice로 만들지
+않는다.
 
 ## 2.5 카테고리 매핑
 
@@ -120,40 +112,10 @@ class NoticeDetail(BaseModel):
 provider 원문 등급은 `payload`. 예시:
 ```python
 severity = 2  # 경보
-payload = {"krex_grade": "Level3", "krex_grade_desc": "차량 통행 통제"}
+payload = {"provider_grade": "Level3"}
 ```
 
 ## 5. dataset별 매핑
-
-### 5.1 krex_traffic_notices
-
-provider `krex.models.Incident`(`openapi/burstInfo/realTimeSms`, apiId 0611 —
-krex#8/PR#9, #378) 기준:
-
-| provider 필드 | NoticeDetail 매핑 |
-|--------------|------------------|
-| `incident_type` (돌발유형명) | `notice_type` (정규화, 실패 시 `traffic` fallback) |
-| — (등급 컬럼 없음) | `severity = None` |
-| `occurred_date` + `occurred_time` | `valid_start_time` (KST; 종료 컬럼 없음 → `valid_end_time = None`) |
-| `route_no`/`route_name`/`point_name`/`direction`/`process_status(_code)` | `payload` 보존 |
-| `message` (smsText) | `payload.description` |
-
-좌표: `latitude`/`longitude`(원천 키 `altitude`가 경도) — 일부 row만 보유.
-있으면 `Feature.coord`, 없으면 coordless(노선/지점/방향이 `raw_address` 단서).
-
-### 5.2 kma_weather_alerts
-
-| provider 필드 | NoticeDetail 매핑 |
-|--------------|------------------|
-| `alert_type` (예: 호우경보) | `notice_type` 정규화 |
-| `level` | `severity` |
-| `effective_time` / `expiration_time` | `valid_*_time` |
-| `affected_areas[]` | `payload.areas` (행정구역 리스트) |
-| `description` | `Feature.detail.description` |
-
-특보는 지역 단위 → 한 알림이 여러 행정구역에 영향. 한 alert를 N개 feature로
-복제하거나, 단일 feature + `payload.affected_areas`로 처리. v2 1차: 후자
-(단일 feature).
 
 ### 5.3 krforest_landslide_forecast_issues _(C05D 구현됨)_
 
@@ -178,6 +140,8 @@ typed model과 시각 정밀도·기관/종류 기반 사건 identity를 먼저 
 notice feature의 정체성은 **발표/스냅샷이 아니라 사건**이다 — 발표 단위 키가
 재발표마다 새 feature를 만들던 중복(prod 6,164건 중 계보 1,317개, ~4.7×)을
 identity 재설계로 해소했다:
+
+아래 두 원천은 지금 적재하지 않는다. 저장된 행과 0046 규칙을 읽을 때만 쓴다.
 
 | dataset | 자연키 (사건 단위) | 라이프사이클 |
 |---------|-------------------|-------------|
@@ -236,119 +200,19 @@ latest 판정은 feature·계보에 연결된 current source record 중
 tuple이 생겨 read에서 winner가 둘 남거나 write lifecycle materialize가 다른 feature를
 남길 수 있으므로 그 방식은 사용하지 않는다.
 
-KREX 조회는 전체 현재 목록 snapshot 계약이다. 요청 page size를 서버가 더 작게 제한해도
-응답 `total_count`까지 모든 페이지를 읽는다. `python-krex-api`의 범용 EX normalizer는
-HTTP 200의 `{}`/message-only/count-only 응답도 빈 `Page`로 만들 수 있으므로, map-side
-lifecycle 경계에서 `page.raw.realTimeSMSList`와 `count`, 페이지 사이 count 불변성까지
-검증한다. count가 그대로여도 수집 중 page boundary가 이동하면 앞 page의 사건이 다음
-page에 중복되고 다른 사건이 누락될 수 있다. 따라서 map 자연키와 같은
-`occurred_date/occurred_time/route_no/direction/point_name/incident_type_code` identity를
-전체 page에서 추적하고, 중복이면 snapshot을 실패시킨다. 자연키 단서가 모두 비면 raw
-payload 전체 hash를 converter와 동일한 fallback으로 쓴다(`series_no`가 raw에 있으면
-hash에 자연스럽게 포함되지만 별도 identity로 취급하지 않는다). 예외·중간 빈 페이지·
-구조 누락·사건 중복처럼 snapshot 완결성을 입증할 수 없는 경우에는
-원자 적재·상태 반영·sync 성공 기록을 하지 않는다.
-
-단일 pass 안에 중복이 없어도 수집 도중 `A,B,C`가 `A,B,D`로 교체되면 count와 unique
-건수만으로 누락을 알아낼 수 없다. destructive 종료 근거는 같은 client로 전체 pagination을
-**연속 2회** 수집하고, 두 pass의 record 수와 lineage identity set이 모두 같을 때만 성립한다.
-각 pass에 위 envelope/count/page/duplicate 검증을 독립 적용하며, 일치 확인 전에는 record를
-한 건도 asset에 yield하지 않는다. 일치하면 더 최신인 두 번째 pass payload를 적재하고,
-불일치하면 `RuntimeError`로 원자적 snapshot apply를 전부 건너뛴다. 반대로 2회 모두 예외 없이
-완결된 **0건 snapshot은 authoritative empty**이므로 `active_lineage_keys=∅`로 알려진 모든
-KREX 계보를 `false`로 전이하고, 다른 active/unknown winner가 없는 Feature를 종료한다. 같은
-payload가 다음 snapshot에 재등장해 source record upsert가 생략되더라도 영속된
-`present=true` 상태가 `valid_end_time`을 지워 자동 복구한다. sync cursor는 bundle 적재,
-scope/member 상태, Feature lifecycle transaction이 모두 성공한 뒤에만 전진한다.
-
-KREX snapshot의 활성 계보 집합은 정렬·중복 제거 후 fingerprint를 만든다. 0046 scope의
-`applied_at`보다 과거인 snapshot은 거부하고, 같은 시각·같은 fingerprint는 멱등 replay로
-허용하지만 같은 시각·다른 fingerprint는 충돌로 실패시킨다. member `changed_at`은
-`present`가 실제로 바뀔 때만 갱신한다. bundle 적재 전에 이 CAS를 검사하고, bundle 적재,
-scope/member 상태 동기화, 중복 정리, 종료·재개를 같은 DB transaction에서 실행하므로 어느
-단계가 실패해도 부분 반영되지 않는다.
-
-이 raw 구조 검증은 종료 오판을 막는 map-side 최소 방어다. `python-krex-api`의 strict snapshot
-envelope와 dependency pin을 정렬한 뒤에도 lifecycle의 destructive 종료 경계에서 독립 검증을
-유지한다. `realTimeSMSList`는 provider 계약대로 다건 list와 단건 object를 모두 허용한다.
-
-10분 schedule보다 한 run이 오래 걸릴 수 있으므로 asset은 `kor_travel_map.krex_notice_snapshot` Dagster
-pool을 사용한다. `docker/dagster.yaml`의 run 단위 기본 한도 1이 snapshot fetch부터
-원자 apply까지 직렬화해, 늦게 끝난 이전 run이 새 snapshot 결과를 다시 덮는 순서 역전을
-막는다. load 전 preflight는 0046 scope의 `applied_at`과 sync cursor의
-`snapshot_applied_at`(구 cursor는 `loaded_at` fallback)을 함께 확인해 과거
-`fetched_at` run을 실패시킨다. 같은 시각 run은 DB transaction 안의 scope CAS로
-넘겨 exact fingerprint replay는 self-heal하고 다른 fingerprint는 충돌로 실패시킨다. 이 CAS가
-우회 호출까지 최종 방어하며, 성공 cursor는 원자 apply 뒤에만 새 watermark를 기록한다.
-
-10분 freshness critical path에서는 KREX row별 reverse geocoding을 하지 않는다. 운영 실측상
-원격 주소 보강이 포함된 run은 약 38분 걸려 다음 schedule보다 늦게 끝났고, 그동안 종료
-notice 반영도 지연됐다. incident의 원천 위·경도는 geocoder 없이도 `Feature.coord`와
-`SourceRecord.raw_latitude/raw_longitude`에 그대로 보존되며, 사건 identity/feature_id도
-행정코드와 무관하다. 따라서 snapshot fetch→원자 적재·상태 반영을 먼저 끝내고 행정구역 주소는
-이 짧은 수명 lifecycle 경로의 필수 조건으로 두지 않는다.
-두 pass 검증으로 KREX HTTP 호출 수는 page 수의 2배가 되지만, 기존 run 대부분을 차지하던
-row별 reverse geocoding을 제거했으므로 10분 cadence 안에서 snapshot 안정성을 우선한다.
-
-`run_feature_notice_krex_traffic_notices`는 targeted feature update worker가 Dagster asset
-pool을 우회해 직접 호출하는 경로도 있으므로, fetch 시작 전부터 원자 apply와 sync cursor 성공
-기록까지 PostgreSQL session advisory lock
-(`provider-run:python-krex-api:krex_traffic_notices`)도 잡는다. 이 session lock은 서로 다른
-process/instance의 KREX fetch 전체를 직렬화하고, 위 전역 transaction lock은 KREX·KMA를
-포함한 모든 notice의 DB 적용을 직렬화한다. pool은 불필요한 run 시작과 lock 대기를 줄인다.
-watermark/CAS는 배포 전 queued run처럼 이미 반영된 과거 snapshot의 재적용을 거부한다.
-process/connection 종료 시 session lock은 자동 해제된다.
+`snapshot` mode는 전체 현재 목록을 받는 원천에 쓴다. 활성 계보 집합의 fingerprint를 만들고, 0046 scope의 `applied_at`보다 과거인
+snapshot은 거부한다. 같은 시각·같은 fingerprint는 멱등 재적용이고, 같은 시각·다른 fingerprint는 충돌로 실패한다. member `changed_at`은
+`present`가 실제로 바뀔 때만 갱신한다. bundle 적재, 상태 동기화, 중복 정리, 종료·재개를 한 transaction에서 실행하므로 부분 반영은 없다.
+지금 이 mode로 적재하는 원천은 없다.
 
 ## 6. 핵심 함수
 
 ```python
-# providers/krex.py
-async def traffic_notice_to_bundle(item, *, fetched_at) -> FeatureBundle:
-    ...
-
-# providers/kma.py
-async def weather_alert_to_bundle(item, *, fetched_at) -> FeatureBundle:
-    ...
-
-# providers/krforest_safety.py  (구현됨 — dataset_key: krforest_landslide_forecast_issues)
+# providers/krforest_safety.py
 def landslide_forecast_issues_to_bundles(
     items: Iterable[LandslideForecastIssueItem], *, fetched_at: datetime
 ) -> list[FeatureBundle]:
     ...
-
-# providers/khoa.py  (planned/미구현 — 현재 beaches_to_bundles(place)만 존재)
-async def coastal_notice_to_bundle(item, *, fetched_at) -> FeatureBundle:
-    ...
-
-# notices.py
-from kortravelmap.dto.etl import EtlJobSpec
-
-def notice_job_specs() -> list[EtlJobSpec]:
-    return [
-        EtlJobSpec(
-            provider="python-krex-api", dataset_key="krex_traffic_notices",
-            source_entity_type="traffic_notice",
-            feature_kind=FeatureKind.NOTICE,
-            full_scan_interval_days=None, interval_minutes=5,
-            suggested_concurrency=1, suggested_group_name="features_notice",
-            description="한국도로공사 교통 공지 (5분)",
-        ),
-        EtlJobSpec(
-            provider="python-kma-api", dataset_key="kma_weather_alerts",
-            source_entity_type="weather_alert",
-            feature_kind=FeatureKind.NOTICE,
-            interval_minutes=10, suggested_group_name="features_notice",
-            ...
-        ),
-        # --- C05D (구현됨) ---
-        EtlJobSpec(
-            provider="python-krforest-api",
-            dataset_key="krforest_landslide_forecast_issues",
-            source_entity_type="landslide_forecast_issue",
-            feature_kind=FeatureKind.NOTICE,
-            interval_minutes=30, ...
-        ),
-    ]
 ```
 
 ## 7. 마커 스타일
@@ -372,8 +236,6 @@ def notice_job_specs() -> list[EtlJobSpec]:
 
 | asset | dataset_key | cron | group |
 |-------|-------------|------|-------|
-| `notice_krex_traffic` | `krex_traffic_notices` | `*/10 * * * *` | `features_notice` |
-| `notice_kma_weather_alerts` | `kma_weather_alerts` | `*/10 * * * *` | `features_notice` |
 | `feature_notice_krforest_landslide_forecast_issues` | `krforest_landslide_forecast_issues` | `20 1,5,9,13,17,21 * * *` | `features_notice` |
 
 ConcurrencyConfig: provider별 `max_concurrent=1`.
@@ -392,8 +254,6 @@ ConcurrencyConfig: provider별 `max_concurrent=1`.
 
 ### fixture
 
-- `krex_traffic_accident.json`, `krex_road_closure.json`, `krex_roadwork.json`
-- `kma_heavy_rain_warning.json`, `kma_earthquake.json`, `kma_heat_wave.json`
 - C05D: `krforest_landslide_issued.json`, `krforest_landslide_released.json`,
   `krforest_landslide_same_lineage_reissued.json`
 
@@ -406,6 +266,5 @@ ConcurrencyConfig: provider별 `max_concurrent=1`.
 
 ## 11. 후속
 
-- KMA 영향예보, 폭염주의보 추가 등급 검토.
 - 산사태 발령의 공식 행정구역 코드/geometry source가 제공될 때만 위치·영역을 보강한다.
 - 알림 자동 전송 (PinVi trip POI가 영향 지역과 겹치면 사용자에게 push).

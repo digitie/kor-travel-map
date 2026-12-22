@@ -1,6 +1,6 @@
 # ADR-136 — 휴게소 정체는 transport와 같은 `name::route::direction`이고, 휴게소 유가는 한국도로공사 표준 코드로 잇는다
 
-> [ADR-138](../adr/138-map-retires-transport.md) 이후 교통 연동·적재는 과거 기록이다. 일반 장소 및 참조 ID는 유지한다.
+> [ADR-138](../adr/138-map-retires-transport.md) 이후 결정 2~4의 적재·연결·배포 순서는 과거 기록이다. 결정 1의 정체 규칙은 저장된 휴게소에 그대로 쓰인다.
 
 - 상태: accepted (2026-12-02 소유자 결정 — 정체 축)
 - 날짜: 2026-12-02
@@ -9,7 +9,7 @@
   ADR-106(transport 원천), ADR-114(Valkey 상태 — PG 휴게소 유가 Feature는 결정 7·migration 419로 이미 퇴역),
   ADR-127(휴게소 ↔ 한국도로공사 코드 연결). 영향 받는 소비자: PinVi(휴게소 `fuel_prices`, 휴게소 Feature를 가리키는
   여행 POI).
-- 설계 문서: [rest-area-fuel-link.md](../etl/rest-area-fuel-link.md) — 규칙·실측·한 번의 정체 변화·배포 순서·되돌리기·관측
+- 설계 문서: [rest-area-fuel-link.md](../etl/rest-area-fuel-link.md) — 정체와 연결 규칙, 실측, 한 번의 정체 변화(적재·관측 부분은 2026-12-22에 지움)
 
 ## 맥락
 

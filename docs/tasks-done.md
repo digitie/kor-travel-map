@@ -1,5 +1,10 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-22 — 옮겨 간 weather·transport 문서 정리
+
+- [x] T-DOCS-MOVED — **weather·transport로 옮겨 간 기능의 문서를 조사해 지우거나 줄였다.** 문서 11개를 지우고, 계속 지킬 결정은 ADR-104·105·106·114에
+  옮겼다. 저장된 교통 장소의 식별자는 `etl/transport-reference-places-etl.md`에 모았다. 문서별 판정과 이유는 acceptance §T-DOCS-MOVED(PR #1710).
+
 ## 2026-12-12 — weather 예보 거부 기준이 만료된 세대를 지키던 실패 모드
 
 - [x] T-WEATHER-FORECAST-EXPIRY-GUARD — **거부된 예보 전량이 증분을 멈추고 만료된 세대를 서비스하던 것(2026-12-09→12-12, 약

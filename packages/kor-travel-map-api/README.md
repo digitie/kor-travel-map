@@ -172,8 +172,8 @@ query 지연 시간 histogram, 프로세스/런타임 기본 메트릭을 반환
 `public`(`/v1/features`, `/v1/categories`, `/v1/providers`, `/v1/public`,
 `/v1/curated-features`), `admin`, `ops`, `debug`, `system`, `other`로 구분한다.
 
-`kor-travel-docker-manager` 관측 스택 기준 포트는 Grafana `12205`, cAdvisor Exporter
-`12301`, Prometheus `12401`다. Prometheus가 `kor-travel-map` API 포트 `12701`의
+`kor-travel-docker-manager` 관측 스택 기준 포트는 Prometheus `12102`, cAdvisor Exporter
+`12103`, Grafana `12104`다. Prometheus가 `kor-travel-map` API 포트 `12701`의
 `/metrics`를 pull scrape하는 구조이며, 앱이 Prometheus로 외부 방향 연결을 만들지는 않는다.
 
 ## 라이선스

@@ -1576,7 +1576,7 @@ proposed ADR-093에서 닫았고, exact checkpoint `2aa17c27`에 API·DB 전문 
 
 ## T-STATE-03
 
-ADR-114 결정 7. 2026-12-04 재작성(설계 문서 "ADR-135 이후 범위"·"열린 결정"). ②는 주유소 place 하나로 좁혔다(휴게소·공항은
+ADR-114 결정 7. 2026-12-04 재작성. ②는 주유소 place 하나로 좁혔다(휴게소·공항은
 ADR-120이 취소).
 
 - [x] ① 코드 PR 머지(유가·돌발 asset 제거, migration 419 통합 검사 — 퇴역·보존·preflight 둘, CI 4세션 초록) → 배포 전
@@ -1593,13 +1593,12 @@ ADR-120이 취소).
   13,269. 사전 문턱 넷(검색 ≥1%·참조 ≥20곳·편집 자산 ≥1·열람 ≥30) 모두 밑돈다. 소유자가 B-1(PG place 퇴역 — Valkey가 유일한 주유소 카탈로그)과 B-2(PG place 유지 + `transport_ref.kind=
   "fuel_station"`(uni_id)) 중 하나를 고른다. B-1이면 PinVi 참조 3행 처리 방침·장소 검색 포기 확인 → 주간 schedule 정지 → 419 방식 soft-delete migration·적재
   job·schedule 제거 → 배포 → 전이 수 journal. B-2면 `transport_ref` kind 추가(설계 `transport-reference-places-etl.md`)로 닫는다.
-  어느 쪽이든 설계 문서 "열린 결정"의 주유소 줄을 닫는다.
 - [ ] ③ 물리 삭제(402 모양 — soft-delete된 약 1.4만 Feature·가격 fact·notice 계보, dataset 비활성, 남은 PG 유가·돌발 변환
   코드와 notice 계보 함수의 돌발 분기 정리): ②(또는 "② 하지 않음") 배포 뒤 관찰 1주 이상·소유자 확인(비가역).
 
 ## T-FUEL-PAYLOAD-STABLE
 
-주유소 place payload 정규화 + 매일 적재(PR #1635, 설계 `weather-transport-valkey-state.md` "주유소 정본 — B-2 유지").
+주유소 place payload 정규화 + 매일 적재(PR #1635). 적재가 끝나(ADR-138) 아래 배포 뒤 확인은 할 수 없다. 이유는 ADR-114 "계속 지킬 세부 결정".
 
 - [ ] PR #1635 머지·배포(적대 리뷰 2인).
 - [ ] 배포 뒤 첫 적재(전량 1회) 다음 적재의 run metadata `fuel_station_payload_changed_ratio`가 낮고(기대 1% 안팎), run 시간이
@@ -1654,7 +1653,7 @@ weather 최대)는 걷는다. 2026-12-04 운영 실측: PinVi `PINVI_KOR_TRAVEL_
   요청이 운영 로그에서 0이다.
 - [ ] PinVi가 기본 화면에서 `weather.forecast_external`을 쓰는지 확인해 적었다. 쓰지 않으면 같은 PR에서 퇴역한다.
 - [ ] Map PR 머지: 데이터셋·job·schedule·묶음 section·설정 제거, OpenAPI 재생성, PinVi 재vendor → 회전.
-- [ ] 퇴역 순서를 지킨다(설계 문서 D3 7): **job·schedule을 지운 배포가 먼저**, 그 뒤 일회 정리로 `current`·`previous`·
+- [ ] 퇴역 순서를 지킨다(ADR-114 D3 7): **job·schedule을 지운 배포가 먼저**, 그 뒤 일회 정리로 `current`·`previous`·
   `recent_counts`(+`lock`)와 current 세대 키·남은 고아를 지운다. job이 남은 채 TTL을 거는 방식은 쓰지 않는다 — 다음 run이
   새 세대를 교체하며 되살린다. 배포 뒤 운영 Valkey에 그 데이터셋 키가 남지 않음(SCAN 실측)과 메모리 감소를 journal에 적는다.
 
@@ -1678,7 +1677,8 @@ ADR-114 "결과"의 받아들인 위험: Map Dagster가 weather **관리자** �
 
 ## T-REST-AREA-IDENTITY
 
-휴게소 키가 transport 키를 따라 한 번 바뀌는 배포(ADR-136, `docs/etl/rest-area-fuel-link.md` §5). 모두 참이면 닫는다:
+휴게소 키가 transport 키를 따라 한 번 바뀌는 배포(ADR-136, `docs/etl/rest-area-fuel-link.md` §5). **2026-12-22 운영 확인**: 새 키의 활성 휴게소 215,
+옛 키의 퇴역 휴게소 215, 휴게소를 가리키는 활성 큐레이션 항목 0. 아래 job·재매핑 도구는 ADR-138로 없어졌다. 모두 참이면 닫는다:
 
 - PinVi가 `fuel_prices` 객체·목록을 모두 받는 판이 Map보다 먼저 운영에 있다. Map 뒤 유가 `join.status`가 `ok`다.
 - transport#324 **전**: §5 "배포 전 참조 수"를 적었다. 소유자 결정(2026-12-02): "큐레이션 목록을 새 ID로 바꾼다" —
@@ -2449,27 +2449,45 @@ n150 읽기 전용 같은 SQL 비교에서 고친 순위의 1위는 각각 03060
 
 ## T-DOCS-MOVED
 
-조사는 아직 하지 않았다. 아래는 2026-12-22에 파일 이름과 머리말만 보고 뽑은 **시작 목록**이며 삭제 판정이 아니다.
+2026-12-22에 닫았다(PR #1710). 지운 문서의 원문은 git 이력에 있다.
 
-| 시작 목록 | 머리말에 적힌 상태 |
-|---|---|
-| `docs/etl/`의 `airkorea-feature-etl.md`, `kma-weather-etl.md`, `kma-load-removal.md`, `weather-feature-normalization.md`, `weather-forecast-incremental-ingest.md` | 제거 또는 퇴역 |
-| `docs/etl/`의 `kor-travel-transport-export-etl.md`, `krairport-feature-etl.md`, `krex-rest-area-feature-etl.md`, `opinet-place-price-etl.md`, `rest-area-food-etl.md`, `rest-area-fuel-link.md`, `transport-reference-places-etl.md` | ADR-138 이후 과거 기록 |
-| `docs/architecture/`의 `weather-functionality-removal.md`, `weather-transport-valkey-state.md`, `transport-separation-plan.md`, `geo-transport-odroid-host-move.md` | 설계 이력 |
-| `docs/runbooks/weather-forecast-guard.md`, `docs/reports/`의 공항·휴게소·교통 증거 보고서 | 확인 필요 |
+**ADR-137·138의 운영 반영 확인(2026-12-22, n150 읽기 전용)**: Map API와 Dagster code-server 이미지의 revision이 `d2e269f3e`(ADR-138 merge 포함)이고
+DB는 alembic 482다. Map 컨테이너에 weather·transport·Valkey 연결 설정이 없고, 카탈로그의 KMA·AirKorea·KREX·OpiNet·KRAirport·transport
+operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설정돼 있다.
 
-- [ ] 이름에 드러나지 않는 문서도 찾는다. `external-apis.md`, `data-model.md`, `rest-api.md`, `upstream-quota.md`, `notice-feature-etl.md`, `docker-app.md`처럼 일부만 해당하는 문서가 있다.
-- [ ] 문서마다 삭제, 축소, 유지 중 하나와 이유를 표로 남긴다. 같은 내용이 weather·transport 저장소에 있는지 확인하고, 없으면 먼저 옮긴다.
-- [ ] ADR은 지우지 않는다. 다른 문서가 세부 설계의 정본이라고 가리키는 경우(ADR-104·105·106·114 등) 남길 결정과 이유를 ADR로 옮긴 뒤 지운다.
-- [ ] `khoa-beach-info-etl.md`는 이름과 달리 지금도 쓰는 해수욕장 수집 문서다. 지우지 않는다.
-- [ ] 유지되는 교통 장소와 `transport_ref`, 과거 가격 조회의 설명은 현재 동작 문서에 남긴다.
-- [ ] 지운 문서를 가리키는 링크와 코드 주석(`src/kortravelmap/dto/weather.py`, `contracts/vnext/openapi-diff-v1.json` 등)을 고치고 링크 검사와 문서 시험을 통과한다.
-- [ ] 닫을 때 ADR-137·138의 운영 반영이 끝났음을 확인한 근거를 적는다.
+| 문서 | 판정 | 이유 |
+|---|---|---|
+| `etl/airkorea-feature-etl.md`, `etl/kma-weather-etl.md` | 삭제 | 코드가 없고 가리키는 곳이 없다. 수집은 weather가 정본이다 |
+| `etl/kma-load-removal.md` | 삭제 | 결정 2·3·5를 ADR-104로 옮겼다 |
+| `architecture/weather-functionality-removal.md` | 삭제 | 결정 2~5와 동결 계약 주의를 ADR-105로 옮겼다 |
+| `etl/kor-travel-transport-export-etl.md` | 삭제 | 정체성·관측 시각을 ADR-106으로 옮겼다. export 계약은 transport `service-exports.md`가 정본이다 |
+| `etl/krairport-feature-etl.md`, `krex-rest-area-feature-etl.md`, `opinet-place-price-etl.md` | 삭제 | 자연키·분류·가격 표시만 `transport-reference-places-etl.md`로 옮겼다 |
+| `architecture/weather-transport-valkey-state.md` | 삭제 | 결정 7과 세대 교체·거부 기준의 이유를 ADR-114로 옮겼다 |
+| `architecture/transport-separation-plan.md` | 삭제 | 이행이 끝난 계획이다. 순서와 복구는 ADR-138에 있다 |
+| `runbooks/weather-forecast-guard.md` | 삭제 | 대상 작업이 없다 |
+| `etl/weather-feature-normalization.md` | 축소 | `WeatherValue` 정의가 코드에 남았고 metric_key 표가 weather 저장소에 없다. 정의만 남겼다 |
+| `etl/rest-area-fuel-link.md` | 축소 | 정체 규칙은 저장된 휴게소에 쓰인다. 연결 규칙의 근거와 실측이 transport 문서에 없다 |
+| `etl/notice-feature-etl.md` | 축소 | 산사태 예보와 공용 정의만 남겼다 |
+| `etl/transport-reference-places-etl.md` | 유지·보강 | 표시 이름, 검색 순위, `transport_ref`가 현행이다. 끝난 부분을 머리말에 적었다 |
+| `etl/weather-forecast-incremental-ingest.md`, `etl/rest-area-food-etl.md` | 유지 | 종전 ADR-122·127의 원문이다. transport 코드가 127을 근거로 인용한다 |
+| `architecture/geo-transport-odroid-host-move.md` | 유지 | geo 주소와 timeout 결정이 현행이다 |
+| `etl/upstream-quota.md` | 유지 | 한도 실측 기록이고 시험이 읽는다. 머리말이 이력 범위를 밝힌다 |
+| `external-apis.md`, `architecture/{provider-contract,data-model,address-geocoding,architecture}.md`, `etl/address-geocoding.md`, `runbooks/docker-app.md`, `integration-map.md`, `deploy.md`, `dev-environment.md`, `poi-cache-update-targets.md` | 해당 부분만 수정 | 없는 적재를 현재형으로 적은 부분을 지웠다 |
+| `architecture/{rest-api,openapi-admin-contract,dagster-boundary,scoped-concurrent-feature-writes}.md`, `test-strategy.md`, `runbooks/c7-prod-live-e2e.md` | 유지 | 카탈로그에 남은 scope 정의와 공용 구조를 설명하고, 제거된 사실이 같은 절에 적혀 있다 |
+| `reports/`, `reviews/`, `archive/`, `sprints/`, `resume.md`의 교통·날씨 기록 | 유지 | 날짜가 있는 증거 기록이다 |
+| `etl/khoa-beach-info-etl.md`, 숲·산 문서 | 유지 | 현행이거나 forest 이전이 끝날 때 정리한다 |
+
+- [x] 이름에 드러나지 않는 문서까지 찾아 위 표에 적었다.
+- [x] 문서마다 판정과 이유를 남겼다. 옮겨 간 저장소에 없는 내용은 지우지 않고 줄인 문서에 남겼다.
+- [x] ADR은 지우지 않았고, 남길 결정과 이유를 ADR로 옮긴 뒤 설계 문서를 지웠다.
+- [x] 유지되는 교통 장소, `transport_ref`, 과거 가격 조회의 설명을 현재 동작 문서에 남겼다.
+- [x] 지운 문서를 가리키는 링크를 고쳤다. `dto/weather.py`와 `openapi-diff-v1.json`이 가리키는 두 문서는 줄여서 남겼으므로 그대로 유효하다.
+- [x] ADR-137·138의 운영 반영 근거를 적었다.
 
 ## T-FOREST-SOURCE
 
 - [ ] 숲길 지점(`krmount_points`)과 GPX 코스(`krmount_courses`)는 Map에서 더 고치지 않고 forest에서 처음부터 만든다(소유자 지시 2026-12-22). #1709의 숲길 과제를 옮겼다. 운영에 두 데이터가 0건임을 확인했으므로 비교 없이 Map의 수집 작업과 일정을 지운다. 그 전까지 월간 일정을 켜지 않는다.
-- [ ] #1709에는 찾아가는 양조장과 공통 명단 수정만 남긴다. 100대 명산 묶음은 forest 내보내기를 받아 처음 채우며, 공통 명단 수정이 먼저 들어가 있어야 한다.
+- [ ] 찾아가는 양조장과 공통 명단 수정(#1709)은 #1710에 묶었다. 100대 명산 묶음은 forest 내보내기를 받아 처음 채우며, 이 수정이 먼저 배포돼 있어야 한다. 배포 뒤 찾아가는 양조장의 첫 수집이 성공하는지 확인한다.
 - [ ] forest 내보내기로 만든 결과와 Map의 직접 수집 결과를 개수, `feature_id`, 좌표, 도형, 이름, 출처로 비교한다. id가 하나라도 다르면 바꾸지 않는다.
 - [ ] 지질명소는 옮기고 국립공원 문화자원은 Map에 둔다(소유자 결정 2026-12-22). 100대 명산 묶음과 경계 계산은 PinVi가 forest를 직접 읽기 전까지 Map이 맡는다.
 - [ ] 코스 계산, 국립공원 우선 규칙, 100대 명산 묶음의 결과가 전과 같다.
