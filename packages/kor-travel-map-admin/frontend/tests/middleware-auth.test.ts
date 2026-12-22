@@ -1,0 +1,56 @@
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { verifyAdminRequest } = vi.hoisted(() => ({ verifyAdminRequest: vi.fn() }));
+vi.mock("../src/lib/auth", async (original) => ({
+  ...(await original<typeof import("../src/lib/auth")>()),
+  verifyAdminRequest,
+}));
+
+import { config, middleware } from "../middleware";
+
+const ORIGIN = "http://127.0.0.1:12705";
+const EXTENSIONS = ["ico", "png", "jpg", "jpeg", "svg", "webp", "gif", "css", "js", "map"];
+const matches = (path: string) =>
+  unstable_doesMiddlewareMatch({ config, url: `${ORIGIN}${path}` });
+
+describe("로그인 검사 범위", () => {
+  beforeEach(() => {
+    verifyAdminRequest.mockReset().mockResolvedValue({ status: "invalid" });
+  });
+
+  it.each([
+    "/api/geo/v2/geocode",
+    "/api/proxy/v1/admin/me",
+    ...EXTENSIONS.flatMap((extension) => [
+      `/api/geo/v2/item.${extension}`,
+      `/api/proxy/v1/item.${extension}`,
+    ]),
+  ])("%s는 세션이 없으면 401이다", async (path) => {
+    expect(matches(path)).toBe(true);
+    const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toEqual({ error: "AUTH_REQUIRED" });
+  });
+
+  it("화면 경로도 확장자와 관계없이 로그인으로 보낸다", async () => {
+    for (const path of ["/admin/features/item.png", "/features/item.js", "/maplibre-item.js"]) {
+      expect(matches(path)).toBe(true);
+      const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
+      expect(response.status).toBe(307);
+      expect(new URL(response.headers.get("location") ?? "").pathname).toBe("/login");
+    }
+  });
+
+  it("공개 정적 파일만 검사에서 뺀다", () => {
+    for (const path of [
+      "/_next/static/chunks/app.js",
+      "/_next/image?url=%2Fa.png&w=64&q=75",
+      "/favicon.ico",
+      "/maplibre/maplibre-gl-worker.mjs",
+    ]) {
+      expect(matches(path)).toBe(false);
+    }
+  });
+});
