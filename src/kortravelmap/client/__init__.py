@@ -1894,6 +1894,7 @@ class AsyncKorTravelMapClient:
         *,
         curation_dataset: tuple[str, str] | None = None,
         geo: GeoLoadContext | None = None,
+        membership_shrink_guard: SnapshotShrinkGuard | None = DEFAULT_SNAPSHOT_SHRINK_GUARD,
     ) -> FeatureLoadResult:
         """async batch stream을 **다 받은 뒤** 한 transaction으로 적재한다(ADR-113).
 
@@ -1904,6 +1905,10 @@ class AsyncKorTravelMapClient:
         단계에만 쥔다 — 종전에는 stream을 transaction 안에서 당겨 fetch·지오코딩 내내 쥐었다
         (2026-10-22 prod 2.5시간+). stream이 실패하면 transaction은 열리지 않고, 쓰기가 실패하면
         전부 rollback한다 — 어느 쪽이든 아무것도 commit되지 않는다.
+
+        ``membership_shrink_guard``는 공식 명단(찾아가는 양조장)에서 빠진 항목을 숨기기 전의 급감
+        가드다. 넘으면 :class:`~kortravelmap.core.snapshot_shrink.SnapshotShrinkRefused`로 적재째
+        되감는다(``None``이면 보지 않는다).
         """
 
         drain_began = monotonic()
@@ -1950,7 +1955,9 @@ class AsyncKorTravelMapClient:
                 if brewery_ids:
                     from kortravelmap.infra.travel_collections import reconcile_brewery_memberships
 
-                    await reconcile_brewery_memberships(session, brewery_ids)
+                    await reconcile_brewery_memberships(
+                        session, brewery_ids, shrink_guard=membership_shrink_guard
+                    )
                 if curation_dataset is not None:
                     provider, dataset_key = curation_dataset
                     result = result.merge(

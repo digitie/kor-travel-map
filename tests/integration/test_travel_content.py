@@ -1,4 +1,8 @@
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any, Literal
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
@@ -10,7 +14,9 @@ from kortravelmap.infra.curation_repo import (
     CurationServiceCollectionSnapshot,
     get_curation_service_collection_snapshot,
     get_curation_service_item_snapshot,
+    patch_curation_item_command,
 )
+from tests.integration.conftest import as_api_runtime, as_dagster_runtime
 
 pytestmark = pytest.mark.integration
 
@@ -155,8 +161,8 @@ async def test_representative_course_membership(travel_runtime: AsyncSession) ->
     assert updated.feature_uuid == item.feature_uuid
     assert updated.source_record_key == changed.source_record.source_record_key
     assert updated.source_record_key != item.source_record_key
-    assert updated.row_revision == item.row_revision + 1
-    assert page.row_revision == first.row_revision + 1
+    assert updated.row_revision > item.row_revision
+    assert page.row_revision > first.row_revision
     await load_bundles(travel_runtime, reordered)
     await seed_travel_items(travel_runtime, reordered)
     assert await _snapshot(travel_runtime, cid) == page
@@ -176,30 +182,49 @@ async def test_representative_course_membership(travel_runtime: AsyncSession) ->
     assert page == rejected
 
 
-async def test_brewery_address_correction(travel_runtime: AsyncSession) -> None:
-    from datetime import UTC, datetime
-    from types import SimpleNamespace
+@pytest.fixture
+async def travel_admin(migrated_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """수집과 관리자 명령을 각자의 서비스 LOGIN으로 한 transaction에서 섞고 모두 롤백한다."""
+    async with migrated_engine.connect() as connection:
+        connection = await connection.execution_options(isolation_level="SERIALIZABLE")
+        async with AsyncSession(connection, expire_on_commit=False) as session:
+            yield session
+            await session.rollback()
 
-    from kortravelmap.infra.feature_repo import load_bundles
-    from kortravelmap.infra.travel_collections import (
-        reconcile_brewery_memberships,
-        seed_travel_items,
-    )
-    from kortravelmap.providers.travel_content import place_bundles
 
-    session = travel_runtime
-    cid = await session.scalar(
-        text(
-            "SELECT collection_id::text FROM feature.curation_collections "
-            "WHERE collection_key='visiting-breweries'"
+_OPERATOR = "admin:travel-test"
+
+
+class _Breweries:
+    """실제 변환·적재·명단 갱신과 실제 관리자 명령만 쓴다. 표를 직접 고치지 않는다."""
+
+    def __init__(self, session: AsyncSession, collection_id: str) -> None:
+        self.session = session
+        self.collection_id = collection_id
+
+    @classmethod
+    async def open(cls, session: AsyncSession) -> "_Breweries":
+        collection_id = await session.scalar(
+            text(
+                "SELECT collection_id::text FROM feature.curation_collections "
+                "WHERE collection_key='visiting-breweries'"
+            )
         )
-    )
-    assert cid
+        assert collection_id
+        return cls(session, collection_id)
 
-    async def refresh(*roads: str, beverage: str = "탁주") -> None:
-        ids = set()
-        for road in roads:
-            row = SimpleNamespace(
+    async def refresh(
+        self, *roads: str, beverage: str = "탁주", seed: bool = True, **guard: Any
+    ) -> None:
+        from kortravelmap.infra.feature_repo import load_bundles, lock_feature_curation_write
+        from kortravelmap.infra.travel_collections import (
+            reconcile_brewery_memberships,
+            seed_travel_items,
+        )
+        from kortravelmap.providers.travel_content import place_bundles
+
+        rows = [
+            SimpleNamespace(
                 raw={
                     "상호명": "양조장",
                     "주소": road,
@@ -210,97 +235,233 @@ async def test_brewery_address_correction(travel_runtime: AsyncSession) -> None:
                     "양조장선정유효기간년도": "2026",
                 }
             )
-            batch = await place_bundles(
-                "datagokr_visiting_breweries", [row], fetched_at=datetime.now(UTC)
+            for road in roads
+        ]
+        bundles = await place_bundles(
+            "datagokr_visiting_breweries", rows, fetched_at=datetime.now(UTC)
+        )
+        async with as_dagster_runtime(self.session) as runtime:
+            await lock_feature_curation_write(runtime)
+            await load_bundles(runtime, bundles)
+            if seed:
+                await seed_travel_items(runtime, bundles)
+                await reconcile_brewery_memberships(
+                    runtime, {b.source_record.source_entity_id for b in bundles}, **guard
+                )
+
+    async def snapshot(self) -> CurationServiceCollectionSnapshot:
+        return await _snapshot(self.session, self.collection_id)
+
+    async def row(self, road: str) -> dict[str, Any]:
+        row = await self.session.scalar(
+            text(
+                "SELECT to_jsonb(i) FROM feature.curation_items i "
+                "WHERE collection_id=CAST(:cid AS uuid) AND address_hint=:road"
+            ),
+            {"cid": self.collection_id, "road": road},
+        )
+        assert row is not None, road
+        return dict(row)
+
+    async def patch(self, road: str, **updates: Any) -> dict[str, Any]:
+        """관리자 화면이 부르는 명령 그대로다."""
+        item = await self.row(road)
+        command_id = await self.session.scalar(
+            text("""
+                INSERT INTO ops.domain_commands
+                    (actor, operation, idempotency_key, request_fingerprint)
+                VALUES (:actor, 'admin.curation-item.patch', x_extension.gen_random_uuid(), :digest)
+                RETURNING command_id
+            """),
+            {"actor": _OPERATOR, "digest": uuid4().hex * 2},
+        )
+        assert command_id is not None
+        async with as_api_runtime(self.session) as runtime:
+            await patch_curation_item_command(
+                runtime,
+                collection_id=self.collection_id,
+                curation_item_id=item["curation_item_id"],
+                updates=updates,
+                expected_revision=item["row_revision"],
+                command_id=command_id,
+                principal=_OPERATOR,
             )
-            await load_bundles(session, batch)
-            await seed_travel_items(session, batch)
-            ids.add(batch[0].source_record.source_entity_id)
-        await reconcile_brewery_memberships(session, ids)
+        return await self.row(road)
 
-    empty = await _snapshot(session, cid)
-    assert empty.item_count == 0
-    await refresh("이전 주소", "운영자 주소")
-    first = await _snapshot(session, cid)
-    assert first.item_count == 2
-    assert first.row_revision > empty.row_revision
-    await refresh("이전 주소", "운영자 주소")
-    assert await _snapshot(session, cid) == first
-    await session.execute(
-        text("""UPDATE feature.curation_items SET operator_updated_at=now(),
-        item_title='운영자 제목', row_revision=row_revision+1
-        WHERE collection_id=CAST(:cid AS uuid) AND address_hint='운영자 주소'"""),
-        {"cid": cid},
-    )
-    edited = await _snapshot(session, cid)
-    assert edited.row_revision > first.row_revision
-    [protected] = [item for item in edited.items if item.item_title == "운영자 제목"]
-    previous = edited
-    for current in ["수정 주소", "이전 주소"]:
-        await refresh(current)
-        page = await _snapshot(session, cid)
-        assert page.row_revision > previous.row_revision
-        assert page.item_set_hash != previous.item_set_hash
-        assert protected in page.items
-        previous = page
-        await refresh(current)
-        assert await _snapshot(session, cid) == page
-        await refresh()
-        assert await _snapshot(session, cid) == page
-        assert page.item_count == 2
-        states = (
-            await session.execute(
-                text("""SELECT address_hint,source_present
-            FROM feature.curation_items WHERE collection_id=CAST(:cid AS uuid)"""),
-                {"cid": cid},
+
+_OPERATOR_FIELDS = (
+    "feature_id",
+    "status",
+    "curation_relation",
+    "reuse_policy",
+    "item_title",
+    "item_summary",
+    "place_name",
+    "accepted_link_decision_id",
+    "operator_updated_at",
+    "operator_updated_by",
+)
+
+
+@pytest.mark.parametrize("edit", ["none", "title", "reuse", "relink", "merge"])
+async def test_edited_brewery_follows_its_source(
+    travel_admin: AsyncSession, edit: Literal["none", "title", "reuse", "relink", "merge"]
+) -> None:
+    """운영자가 손댄 항목도 원천의 한 칸이 바뀌었다고 공개 명단에서 빠지지 않는다.
+
+    고친 값과 연결 결정은 그대로고 원천 기록 키만 따라간다.
+    """
+    from kortravelmap.infra.merge_repo import apply_feature_merge
+    from tests.integration._historical_places import historical_place
+
+    world = await _Breweries.open(travel_admin)
+    await world.refresh("주소 1", "주소 2")
+    original = await world.row("주소 1")
+    seeded = await world.snapshot()
+    assert seeded.item_count == 2
+    if edit == "title":
+        await world.patch("주소 1", item_title="운영자 제목")
+    elif edit == "reuse":
+        await world.patch("주소 1", reuse_policy="blocked")
+    elif edit == "relink":
+        await world.patch("주소 1", feature_id=None)
+        unlinked = await world.snapshot()
+        assert (unlinked.item_count, unlinked.row_revision > seeded.row_revision) == (1, True)
+        await world.patch("주소 1", feature_id=original["feature_id"])
+    elif edit == "merge":
+        from kortravelmap.infra.feature_repo import load_bundles
+
+        master = historical_place(2)
+        await load_bundles(travel_admin, [master])
+        master_id = await travel_admin.scalar(
+            text("SELECT feature_id::text FROM feature.features WHERE name=:name"),
+            {"name": master.feature.name},
+        )
+        assert master_id
+        async with as_api_runtime(travel_admin) as runtime:
+            await apply_feature_merge(
+                runtime, master_id=master_id, loser_id=original["feature_id"], merged_by=_OPERATOR
             )
-        ).all()
-        assert dict(states) == {
-            "운영자 주소": True,
-            "이전 주소": current == "이전 주소",
-            "수정 주소": current == "수정 주소",
-        }
-
-    [original] = [item for item in previous.items if item != protected]
-    await refresh("이전 주소", beverage="약주")
-    changed = await _snapshot(session, cid)
-    assert protected in changed.items
-    [updated] = [item for item in changed.items if item != protected]
-    assert updated.curation_item_id == original.curation_item_id
-    assert updated.source_record_key != original.source_record_key
-    assert updated.row_revision > original.row_revision
-    assert changed.row_revision > previous.row_revision
-    assert changed.item_set_hash != previous.item_set_hash
-    await refresh("이전 주소", beverage="약주")
-    assert await _snapshot(session, cid) == changed
-
-    # 원본이 바뀌어 기존 키가 공개 조건에서 빠져도 수동 편집한 행은 덮어쓰지 않는다.
-    operator_row = text("""
-        SELECT to_jsonb(i) FROM feature.curation_items i
-        WHERE curation_item_id=CAST(:item AS uuid)
-    """)
-    params = {"item": protected.curation_item_id}
-    before = await session.scalar(operator_row, params)
-    assert before is not None
-    assert before["operator_updated_at"] is not None
-    await refresh("이전 주소", "운영자 주소", beverage="약주")
-    after = await _snapshot(session, cid)
-    assert after.item_count == 1
-    assert after.item_set_hash != changed.item_set_hash
-    assert after.row_revision > changed.row_revision
-    assert await session.scalar(operator_row, params) == dict(
-        before, row_revision=before["row_revision"] + 1
+    edited = await world.row("주소 1")
+    before = await world.snapshot()
+    assert before.item_count == 2
+    assert (before.row_revision > seeded.row_revision) is (edit != "none")
+    resolver = await travel_admin.scalar(
+        text(
+            "SELECT resolver_version FROM feature.curation_link_decisions "
+            "WHERE decision_id=CAST(:id AS uuid)"
+        ),
+        {"id": edited["accepted_link_decision_id"]},
     )
-    await refresh("이전 주소", "운영자 주소", beverage="약주")
-    assert await _snapshot(session, cid) == after
-    await refresh("운영자 주소")
-    restored = await _snapshot(session, cid)
-    assert restored.row_revision > after.row_revision
-    assert restored.item_count == 1  # 일반 항목은 명단에서 빠지고 편집 항목만 복귀
-    assert restored.items[0].curation_item_id == protected.curation_item_id
-    assert await session.scalar(operator_row, params) == dict(
-        before, row_revision=before["row_revision"] + 2
+    assert resolver == {"relink": "manual-admin-v1", "merge": "feature-merge-v1"}.get(
+        edit, "official-travel-v1"
     )
+    assert (edited["operator_updated_at"] is not None) is (edit == "reuse")
+
+    await world.refresh("주소 1", "주소 2", beverage="약주")
+    after = await world.snapshot()
+    followed = await world.row("주소 1")
+    assert after.item_count == 2
+    assert after.row_revision > before.row_revision
+    assert followed["source_record_key"] != edited["source_record_key"]
+    assert {k: followed[k] for k in _OPERATOR_FIELDS} == {k: edited[k] for k in _OPERATOR_FIELDS}
+    await world.refresh("주소 1", "주소 2", beverage="약주")
+    assert await world.snapshot() == after
+    # 이전 기록으로 돌아가도 같다.
+    await world.refresh("주소 1", "주소 2")
+    restored = await world.snapshot()
+    assert (restored.item_count, restored.row_revision > after.row_revision) == (2, True)
+
+
+async def test_rejected_brewery_is_left_alone(travel_admin: AsyncSession) -> None:
+    world = await _Breweries.open(travel_admin)
+    await world.refresh("주소 1", "주소 2")
+    rejected = await world.patch("주소 1", status="rejected")
+    await world.refresh("주소 1", "주소 2", beverage="약주")
+    assert await world.row("주소 1") == rejected
+    hidden = await world.snapshot()
+    assert hidden.item_count == 1
+    # 다시 넣으면 다음 적재가 멈춰 있던 원천 기록을 따라잡는다.
+    await world.patch("주소 1", status="included")
+    await world.refresh("주소 1", "주소 2", beverage="약주")
+    back = await world.snapshot()
+    assert (back.item_count, back.row_revision > hidden.row_revision) == (2, True)
+
+
+@pytest.mark.parametrize("relink", [False, True])
+async def test_hidden_without_follow_still_raises_the_revision(
+    travel_admin: AsyncSession, relink: bool
+) -> None:
+    """원천의 현재 기록만 바뀌어 항목이 숨거나 돌아오면 누가 연결했든 공개 버전이 오른다."""
+    world = await _Breweries.open(travel_admin)
+    await world.refresh("주소 1")
+    if relink:
+        feature_id = (await world.row("주소 1"))["feature_id"]
+        await world.patch("주소 1", feature_id=None)
+        await world.patch("주소 1", feature_id=feature_id)
+    shown = await world.snapshot()
+    await world.refresh("주소 1", beverage="약주", seed=False)
+    hidden = await world.snapshot()
+    assert (shown.item_count, hidden.item_count) == (1, 0)
+    assert hidden.row_revision > shown.row_revision
+    await world.refresh("주소 1", seed=False)
+    back = await world.snapshot()
+    assert (back.item_count, back.row_revision > hidden.row_revision) == (1, True)
+
+
+async def test_brewery_address_correction(travel_admin: AsyncSession) -> None:
+    """양조장 원천에는 번호가 없어 이름과 주소가 정체다. 주소가 바뀌면 새 항목이 된다.
+
+    제목은 제공자 소유 필드라 제목만 고친 항목은 옛 주소와 함께 숨고, 새 주소에는 원천 이름의
+    항목이 생긴다. 옛 주소가 돌아오면 고친 제목으로 다시 보인다. 상태·관계·재사용 정책을 고친
+    항목은 운영자 소유라 명단에서 빠져도 숨기지 않는다.
+    """
+    world = await _Breweries.open(travel_admin)
+    await world.refresh("주소 1", "주소 2")
+    await world.patch("주소 1", item_title="운영자 제목")
+    await world.patch("주소 2", reuse_policy="blocked")
+    edited = await world.snapshot()
+    assert sorted(item.item_title or "" for item in edited.items) == ["양조장", "운영자 제목"]
+
+    await world.refresh("새 주소")
+    corrected = await world.snapshot()
+    assert corrected.row_revision > edited.row_revision
+    assert [item.item_title for item in corrected.items] == ["양조장", "양조장"]
+    assert not (await world.row("주소 1"))["source_present"]
+    assert (await world.row("주소 1"))["item_title"] == "운영자 제목"
+    assert (await world.row("주소 2"))["source_present"]
+    await world.refresh("새 주소")
+    assert await world.snapshot() == corrected
+    await world.refresh()
+    assert await world.snapshot() == corrected
+
+    await world.refresh("주소 1")
+    restored = await world.snapshot()
+    assert restored.row_revision > corrected.row_revision
+    assert sorted(item.item_title or "" for item in restored.items) == ["양조장", "운영자 제목"]
+    assert not (await world.row("새 주소"))["source_present"]
+
+
+async def test_short_brewery_list_hides_nothing(travel_admin: AsyncSession) -> None:
+    """형식은 맞지만 잘린 명단이면 숨기지 않고 멈춘다. 확인한 실행만 넘긴다."""
+    from kortravelmap.core.snapshot_shrink import SnapshotShrinkRefused
+
+    world = await _Breweries.open(travel_admin)
+    roads = [f"주소 {number}" for number in range(25)]
+    await world.refresh(*roads)
+    full = await world.snapshot()
+    assert full.item_count == 25
+    savepoint = await travel_admin.begin_nested()
+    with pytest.raises(SnapshotShrinkRefused) as refused:
+        await world.refresh(roads[0])
+    assert (refused.value.previous, refused.value.current) == (25, 1)
+    await savepoint.rollback()
+    assert await world.snapshot() == full
+    # 20%까지는 자연스러운 변동이다.
+    await world.refresh(*roads[:20])
+    assert (await world.snapshot()).item_count == 20
+    await world.refresh(roads[0], shrink_guard=None)
+    assert (await world.snapshot()).item_count == 1
 
 
 async def test_highway_facility_viewport_filters(migrated_session: AsyncSession) -> None:

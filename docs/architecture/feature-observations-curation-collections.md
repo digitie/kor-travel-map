@@ -208,6 +208,11 @@ source record가 없는 projection도 theme/source/feature의 durable external i
 `legacy_projection_id` deferrable FK와 partial unique가 projection과 item 관계를 명시하며,
 Feature merge로 item UUID를 분리해도 관계를 잃지 않는다.
 
+찾아가는 양조장과 100대 명산은 수집이 항목을 직접 넣는다(`infra/travel_collections.py`). 원천 기록이 바뀌면 항목의 `source_record_key`만 같은 원천 개체의 현재 기록으로 옮긴다.
+이 키는 제공자 소유 필드다. 운영자가 고친 값과 연결 결정은 그대로 둔다. 원천의 연결이 항목의 Feature와 다르거나 항목이 제외·거절·보관 상태면 옮기지 않는다. 원천에서 빠진 항목은
+시스템이 연결했고 운영자 소유 필드를 고치지 않은 것만 숨긴다. 명단이 직전보다 20% 넘게 줄면 숨기지 않고 적재째 되감는다(`core/snapshot_shrink.py`,
+확인한 실행만 run tag `kor_travel_map.allow_snapshot_shrink=true`).
+
 Feature merge는 source presence를 OR하고 `source_updated_at`과 `operator_updated_at`을 각각
 provider 필드와 operator override의 독립 revision으로 사용하며 tombstone을 최우선한다.
 import는 advisory→Feature→collection→item, merge는 정렬한 master/loser

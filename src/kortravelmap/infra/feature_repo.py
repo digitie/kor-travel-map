@@ -4828,9 +4828,9 @@ async def _upsert_source_record_state(
         "datagokr_visiting_breweries",
         "krmount_courses",
     }:
-        from kortravelmap.infra.travel_collections import advance_edited_membership
+        from kortravelmap.infra.travel_collections import advance_pinned_memberships
 
-        await advance_edited_membership(
+        await advance_pinned_memberships(
             session, record.dataset_key, head.previous_key, params["source_record_key"]
         )
     return _SourceRecordUpsertState(
