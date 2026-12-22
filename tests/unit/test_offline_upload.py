@@ -745,7 +745,9 @@ async def test_row_without_an_address_answer_takes_the_code_from_the_coordinate(
 ) -> None:
     async with _fake_geo(geo_answer) as (resolver, requests):
         [bundle] = await parse_offline_tabular_feature_bundles_async(
-            (_GEO_HEADER + "충주 장소,127.7437,37.1056,충청북도 충주시 용대리 6-1,row-1\n").encode(),
+            (
+                _GEO_HEADER + "충주 장소,127.7437,37.1056,충청북도 충주시 용대리 6-1,row-1\n"
+            ).encode(),
             detected_format="csv",
             original_filename="features.csv",
             provider="offline-test-provider",
@@ -755,8 +757,10 @@ async def test_row_without_an_address_answer_takes_the_code_from_the_coordinate(
             reverse_geocoder=_reverse_only_chungju,
         )
 
-    # 도로명과 지번으로 한 번씩, 외부 조회를 허용해 물었다.
-    assert [request["fallback"] for request in requests] == ["api", "api"]
+    # 주소 칸은 하나라 도로명으로 한 번만, 외부 조회를 허용해 물었다.
+    assert [(request["road_address"], request["fallback"]) for request in requests] == [
+        ("충청북도 충주시 용대리 6-1", "api")
+    ]
     assert bundle.feature.address.bjd_code == "4313031021"
     assert bundle.feature.address.sigungu_code == "43130"
     # 원래 적힌 주소 글자는 그대로 남는다.
