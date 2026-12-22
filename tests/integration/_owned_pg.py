@@ -38,6 +38,8 @@ _ROOT = Path(__file__).resolve().parents[2]
 #: ``func_only=True``라 본문의 교착만 잰다. 준비 시간을 함께 재면 PC가 붐빌 때 본문을 시작하지도
 #: 못하고 실패한다. 준비가 멈추는 것은 여기서 따로 잡는다.
 _SETUP_TIMEOUT_SECONDS = 600
+#: 연결을 닫는 뒷정리의 상한(초). 위와 같은 이유로 시험의 ``timeout`` 표시가 재지 않는다.
+_TEARDOWN_TIMEOUT_SECONDS = 60
 
 
 @pytest.fixture(scope="module")
@@ -121,8 +123,9 @@ async def scalar_engines(scalar_container):
     try:
         yield admin, runtime
     finally:
-        await runtime.dispose()
-        await admin.dispose()
+        async with asyncio.timeout(_TEARDOWN_TIMEOUT_SECONDS):
+            await runtime.dispose()
+            await admin.dispose()
 
 
 async def _seed(engine, *, reverse: bool = False, unknown: bool = False):

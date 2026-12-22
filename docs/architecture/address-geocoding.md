@@ -448,8 +448,9 @@ geo 자체가 잠시 답하지 못할 때(429, 502~504, 시간 초과, 연결 �
 재시도에 쓰는 시간(실패한 시도와 대기의 합)은 업로드 적재 10분, 검증 1분까지다(`GEO_UPLOAD_RETRY_BUDGET_SECONDS`,
 `GEO_VALIDATION_RETRY_BUDGET_SECONDS`). 넘으면 그 호출의 실패로 끝낸다.
 
-geo의 동시 조회 대기 상한(`KTG_API_ADMISSION_TIMEOUT_MS`)은 Map의 읽기 제한(`KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_TIMEOUT_SECONDS`,
-기본 10초)보다 짧아야 한다. 더 길면 429가 오기 전에 Map이 먼저 끊는다.
+geo의 동시 조회 대기 상한(`KTG_API_ADMISSION_TIMEOUT_MS`)은 소비자의 가장 짧은 읽기 제한보다 확실히 짧아야 한다. 더 길면
+429가 오기 전에 소비자가 먼저 끊는다. Map의 geo 호출은 모두 `geo_http_timeout`(기본 10초)을 쓰고, PinVi에 이보다 짧은 조회가
+있어 그쪽이 기준이다. 값은 geo에서 켜기 전에 재서 정한다(후보 1.5~2초).
 
 ## 13. 테스트
 

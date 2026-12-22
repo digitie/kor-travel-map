@@ -419,6 +419,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   2026-12-23 전의 적재는 geo가 하나로 정하지 못한 답의 행정코드도 저장했다. 원본이 그대로인 행에는 틀린 코드가 남는다. 해제 조건은 acceptance.
 
+- [ ] T-ADMIN-FEATURE-CODE-CHECK — **관리자가 넣은 행정코드와 좌표가 서로 맞는지 서버에서 확인한다**
+
+  지금은 화면만 막고 서버는 코드의 자릿수만 본다. 코드끼리 안 맞으면 422로 거절하고, 좌표와 안 맞으면 등록 뒤 점검 목록에 올린다. 해제 조건은 acceptance.
+
 **숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
 
 - [ ] T-FOREST-SOURCE — **숲·산 직접 수집을 forest 내보내기로 바꾼다**

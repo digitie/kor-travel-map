@@ -483,7 +483,7 @@ type GeoFilledValues = Partial<
   >
 >;
 
-const COORD_FIELDS: readonly string[] = ["lon", "lat"];
+const COORD_FIELDS: ReadonlySet<string> = new Set(["lon", "lat"]);
 
 interface FeatureCreateState {
   form: FeatureCreateFormState;
@@ -546,13 +546,12 @@ function initialFeatureCreateState(): FeatureCreateState {
 
 function withoutTouched(
   fields: FeatureCreateState["geoFilledFields"],
-  touched: readonly string[],
+  touched: ReadonlySet<string>,
 ): FeatureCreateState["geoFilledFields"] {
-  const coordTouched = touched.some((field) => COORD_FIELDS.includes(field));
+  const coordTouched = touched.has("lon") || touched.has("lat");
   return fields.filter(
     (field) =>
-      !touched.includes(field) &&
-      !(coordTouched && COORD_FIELDS.includes(field)),
+      !touched.has(field) && !(coordTouched && COORD_FIELDS.has(field)),
   );
 }
 
@@ -572,7 +571,7 @@ function featureCreateReducer(
         // 사람이 고친 칸은 더는 후보의 값이 아니다. 좌표는 두 칸이 한 값이다.
         geoFilledFields: withoutTouched(
           state.geoFilledFields,
-          Object.keys(action.patch),
+          new Set(Object.keys(action.patch)),
         ),
         fieldErrors,
       };
@@ -607,17 +606,30 @@ function featureCreateReducer(
         korTravelGeoError: null,
         korTravelGeoPending: true,
       };
-    case "geo-success":
+    case "geo-success": {
+      let { form, geoFilledFields } = state;
+      if (action.askedByCoord) {
+        geoFilledFields = withoutTouched(geoFilledFields, COORD_FIELDS);
+        if (action.candidates.length === 0) {
+          // 이 좌표의 주소를 모른다. 앞 후보의 주소와 코드는 다른 곳의 값일 수 있다.
+          const cleared: GeoFilledValues = {};
+          for (const field of geoFilledFields) {
+            cleared[field] = "";
+          }
+          form = { ...form, ...cleared };
+          geoFilledFields = [];
+        }
+      }
       return {
         ...state,
-        geoFilledFields: action.askedByCoord
-          ? withoutTouched(state.geoFilledFields, COORD_FIELDS)
-          : state.geoFilledFields,
+        form,
+        geoFilledFields,
         korTravelGeoCandidates: action.candidates,
         korTravelGeoNeedsChoice: action.needsChoice ?? false,
         korTravelGeoPending: false,
         selectedKorTravelGeoKey: null,
       };
+    }
     case "geo-error":
       return {
         ...state,

@@ -54,7 +54,8 @@ async def _timeout_with_blocker(admin, runtime, holder, *, other_key=False):
 
     async def wait():
         async with AsyncSession(runtime) as session, session.begin():
-            await session.execute(text("SET LOCAL lock_timeout='250ms'"))
+            # 관찰자가 대기를 볼 때까지 버텨야 한다. PC가 붐비면 250ms로는 보기 전에 포기한다.
+            await session.execute(text("SET LOCAL lock_timeout='3s'"))
             if other_key:
                 await session.execute(text("SELECT pg_advisory_xact_lock(1369104691,116)"))
             pid = await session.scalar(text("SELECT pg_backend_pid()"))

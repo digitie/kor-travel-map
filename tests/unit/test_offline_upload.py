@@ -15,7 +15,6 @@ import pytest
 
 import kortravelmap.geocoding as geocoding_mod
 import kortravelmap.offline_upload as offline_upload_mod
-from kortravelmap.core.exceptions import GeoRequestError
 from kortravelmap.core.ids import (
     make_feature_id,
     make_payload_hash,
@@ -947,7 +946,7 @@ async def test_validation_stops_when_geo_keeps_rejecting(monkeypatch: pytest.Mon
 
 
 async def test_a_row_geo_cannot_process_is_that_rows_error() -> None:
-    """geo가 한 주소에만 500을 주면 나머지 행은 계속 검증한다."""
+    """geo가 한 주소에만 HTTP 500을 주면 나머지 행은 계속 검증한다."""
     body = (
         _GEO_HEADER
         + "".join(
@@ -955,23 +954,28 @@ async def test_a_row_geo_cannot_process_is_that_rows_error() -> None:
         )
     ).encode()
 
-    async def _resolve(address: Address) -> Address | None:
-        if address.road is not None and address.road.endswith(" 2"):
-            raise GeoRequestError("geo 500", upstream_unavailable=True, status_code=500)
-        return None
+    def _answer(request: httpx.Request) -> httpx.Response:
+        if "용대1길 2" in json.dumps(json.loads(request.content), ensure_ascii=False):
+            return httpx.Response(500, json={"code": "E0500"})
+        return httpx.Response(200, json={"status": "NOT_FOUND", "candidates": []})
 
-    result = await validate_offline_tabular_upload_async(
-        _csv_upload(body),
-        body,
-        provider="p",
-        dataset_key="d",
-        column_mapping=_GEO_MAPPING,
-        address_resolver=_resolve,
-        reverse_geocoder=_reverse_only_chungju,
-    )
+    async with httpx.AsyncClient(
+        base_url="http://kor-travel-geo.test", transport=httpx.MockTransport(_answer)
+    ) as http:
+        client = KorTravelGeoRestClient(http, require_auth=False, transient_attempts=2)
+        result = await validate_offline_tabular_upload_async(
+            _csv_upload(body),
+            body,
+            provider="p",
+            dataset_key="d",
+            column_mapping=_GEO_MAPPING,
+            address_resolver=kor_travel_geo_address_resolver(client, fallback="api"),
+            reverse_geocoder=_reverse_only_chungju,
+        )
 
     assert (result.valid_rows, result.error_rows) == (2, 1)
-    assert [(issue.row_number, issue.message) for issue in result.issues] == [(3, "geo 500")]
+    assert [issue.row_number for issue in result.issues] == [3]
+    assert "500" in result.issues[0].message
 
 
 async def test_validation_result_carries_the_discard_counts(
