@@ -150,7 +150,10 @@ def _step_commands(lines: list[str], begin: int, stop: int) -> list[str]:
     for entry in block:
         # 로컬 composite action은 임의의 명령을 돌린다 — `run:`만 보면 안 보인다.
         local_action = re.match(r"^\s*(?:- )?uses:\s*(\./[\w./-]+)\s*$", entry)
-        if local_action is not None:
+        # 재사용 workflow는 action이 아니다. `_blocking_workflows`가 그 파일의 명령을 따로 읽는다.
+        if local_action is not None and not local_action.group(1).startswith(
+            "./.github/workflows/"
+        ):
             commands.append(f"uses {local_action.group(1)}")
     for offset, entry in enumerate(block):
         run = re.match(r"^(\s*)(?:- )?run: (.*)$", entry)

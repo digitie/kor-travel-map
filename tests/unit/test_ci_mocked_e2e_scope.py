@@ -37,7 +37,9 @@ _FRONTEND = "packages/kor-travel-map-admin/frontend"
         ["docker/frontend.Dockerfile"],
         ["scripts/ci-mocked-e2e.sh"],
         ["scripts/ci_mocked_e2e_scope.py"],
-        [".github/workflows/frontend.yml"],
+        [".github/workflows/mocked-e2e.yml"],
+        # 범위 판정과 실행을 잇는 곳이다.
+        [".github/workflows/ci.yml"],
         # 하나라도 관련이면 돈다.
         ["docs/tasks.md", f"{_FRONTEND}/src/app/page.tsx"],
         # 빈 목록은 판정 실패로 본다 — 시험을 더 도는 쪽으로 틀린다.
@@ -56,7 +58,7 @@ def test_paths_the_mocked_suite_reads_run_it(paths: list[str]) -> None:
         ["packages/kor-travel-map-api/src/kortravelmap/api/app.py"],
         ["packages/kor-travel-map-dagster/src/kortravelmap/dagster/defs.py"],
         ["tests/integration/test_x.py", "pyproject.toml"],
-        [".github/workflows/ci.yml"],
+        [".github/workflows/frontend.yml"],
         ["docker/api.Dockerfile"],
         # 접두가 같아도 다른 경로다.
         ["packages/kor-travel-map-admin/README.md"],
@@ -135,20 +137,25 @@ def test_verdict(run_result: str, needed: str, passes: bool) -> None:
     assert scope.main(["verdict", run_result, needed]) == (0 if passes else 1)
 
 
-def test_frontend_workflow_wires_scope_run_and_verdict() -> None:
-    """실행 job은 scope가 true일 때만 돌고, 판정 job은 언제나(취소 제외) check를 낸다."""
+def test_ci_workflow_wires_scope_run_and_verdict() -> None:
+    """실행은 scope가 true일 때만 돌고, 건너뛴 이유는 gate가 확인한다."""
 
-    workflow = yaml.safe_load(
-        (_ROOT / ".github" / "workflows" / "frontend.yml").read_text(encoding="utf-8")
-    )
-    jobs = workflow["jobs"]
-    scope_job = jobs["mocked-e2e-scope"]
-    run_job = jobs["mocked-e2e"]
-    gate_job = jobs["mocked-e2e-gate"]
+    workflows = _ROOT / ".github" / "workflows"
+    jobs = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    changes = jobs["changes"]
+    assert changes["outputs"]["e2e"] == "${{ steps.e2e.outputs.e2e }}"
+    [scope_step] = [step for step in changes["steps"] if step.get("id") == "e2e"]
+    assert scope_step["run"] == "python scripts/ci_mocked_e2e_scope.py scope"
 
-    assert scope_job["outputs"]["e2e"] == "${{ steps.scope.outputs.e2e }}"
-    assert run_job["needs"] == "mocked-e2e-scope"
-    assert run_job["if"] == "needs.mocked-e2e-scope.outputs.e2e == 'true'"
+    call = jobs["mocked-e2e"]
+    assert call["needs"] == "changes"
+    assert call["if"] == "needs.changes.outputs.e2e == 'true'"
+    assert call["uses"] == "./.github/workflows/mocked-e2e.yml"
+
+    # 불린 workflow 안의 조건은 gate에 보이지 않는다 — 실행 job에는 조건을 두지 않는다.
+    called = yaml.safe_load((workflows / "mocked-e2e.yml").read_text(encoding="utf-8"))["jobs"]
+    [run_job] = called.values()
+    assert "if" not in run_job
     run_commands = [step.get("run", "") for step in run_job["steps"]]
     assert "bash scripts/ci-mocked-e2e.sh" in run_commands
     upload = next(step for step in run_job["steps"] if step.get("uses", "").startswith(
@@ -156,11 +163,4 @@ def test_frontend_workflow_wires_scope_run_and_verdict() -> None:
     ))
     assert upload["if"] == "failure()"
 
-    assert gate_job["name"] == "admin mocked e2e"
-    assert gate_job["needs"] == ["mocked-e2e-scope", "mocked-e2e"]
-    assert gate_job["if"] == "${{ !cancelled() }}"
-    gate_commands = " ".join(step.get("run", "") for step in gate_job["steps"])
-    assert (
-        "python3 scripts/ci_mocked_e2e_scope.py verdict "
-        '"${{ needs.mocked-e2e.result }}" "${{ needs.mocked-e2e-scope.outputs.e2e }}"'
-    ) in gate_commands
+    assert "mocked-e2e: e2e" in jobs["gate"]["steps"][-1]["with"]["skippable"].splitlines()

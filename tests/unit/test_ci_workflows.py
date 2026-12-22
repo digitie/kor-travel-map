@@ -83,7 +83,7 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
 
     # 통합 시험 실행 job은 unit을 기다리지 않는다 — 범위 판정(`changes`)만 기다린다.
     changes = jobs["changes"]
-    assert changes["outputs"] == {"integration": "${{ steps.scope.outputs.integration }}"}
+    assert changes["outputs"]["integration"] == "${{ steps.scope.outputs.integration }}"
     assert _steps_by_name(changes)["통합 시험 범위 판정"]["run"] == (
         "python scripts/ci_integration_scope.py scope"
     )
@@ -230,7 +230,7 @@ def test_api_tests_are_split_without_losing_tests_or_the_coverage_gate() -> None
     # 첫 단계가 막고, 조각의 합과 coverage는 그다음에 본다.
     assert gate["name"] == "pytest (Python 3.12)"
     assert gate["needs"] == ["unit", "api"]
-    assert gate["if"] == "${{ !cancelled() }}"
+    assert gate["if"] == "always()"
     assert all("if" not in step for step in gate["steps"])
     gate_steps = _steps_by_name(gate)
     verdict = gate_steps["unit · api 결과 판정"]
@@ -493,7 +493,7 @@ def test_repo_tooling_runs_through_pinned_common_workflows() -> None:
 
     workflow = yaml.safe_load(_read(".github/workflows/common-repo-tooling.yml"))
     triggers = workflow.get("on") or workflow.get(True)
-    assert {"push", "pull_request"} <= set(triggers)
+    assert set(triggers) == {"workflow_call", "workflow_dispatch"}
     jobs = workflow["jobs"]
     assert set(jobs) == set(_COMMON_TOOLING_JOBS)
     shas: set[str] = set()
@@ -539,7 +539,8 @@ def test_blocking_workflows_cancel_superseded_pr_runs_but_never_main_pushes() ->
     """runner 대기열의 큰 몫은 같은 PR의 대체된 run이었다(2026-12-17).
 
     PR run은 같은 PR의 새 push가 취소하고, push(main·integration) run은 취소하지 않는다 —
-    머지마다 main 판정이 남아야 한다. group은 workflow마다 다르고 PR 번호(없으면 ref)로 묶는다.
+    머지마다 main 판정이 남아야 한다. PR 번호(없으면 ref)로 묶는다. PR에서 도는 workflow는
+    ci.yml 하나다. 불리는 workflow에 group을 두면 부른 쪽과 겹쳐 서로 취소할 수 있다.
     """
 
     groups: set[str] = set()
@@ -547,6 +548,8 @@ def test_blocking_workflows_cancel_superseded_pr_runs_but_never_main_pushes() ->
         workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
         triggers = workflow.get(True) or workflow.get("on") or {}
         if "pull_request" not in triggers:
+            assert "push" not in triggers, path.name
+            assert "concurrency" not in workflow, path.name
             continue
         concurrency = workflow.get("concurrency")
         assert isinstance(concurrency, dict), path.name
@@ -556,4 +559,68 @@ def test_blocking_workflows_cancel_superseded_pr_runs_but_never_main_pushes() ->
         group = concurrency["group"]
         assert "${{ github.event.pull_request.number || github.ref }}" in group, path.name
         groups.add(group)
-    assert len(groups) >= 6
+    assert len(groups) == 1
+
+
+@pytest.mark.unit
+def test_one_gate_waits_for_every_job_and_hides_no_skip() -> None:
+    """필수 검사 `gate`가 모든 job을 기다리고, 건너뜀은 범위 판정이 정한 둘만 인정한다."""
+
+    jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
+    gate = jobs["gate"]
+    assert not {"name", "strategy"} & set(gate)
+    assert set(gate["needs"]) == set(jobs) - {"gate"}
+    assert gate["if"] == "always()"
+    [step] = gate["steps"]
+    assert step["with"]["needs"] == "${{ toJSON(needs) }}"
+    skippable = dict(line.split(": ") for line in step["with"]["skippable"].splitlines())
+    assert skippable == {"integration": "integration", "mocked-e2e": "e2e"}
+    # 실행 조건이 있는 job은 그 둘과, 늘 결과를 내는 판정 job뿐이다.
+    conditional = {name for name, job in jobs.items() if "if" in job}
+    assert conditional == {
+        *skippable,
+        "unit-gate",
+        "integration-gate",
+        "required-names",
+        "gate",
+    }
+    for name, output in skippable.items():
+        assert jobs[name]["if"] == f"needs.changes.outputs.{output} == 'true'"
+
+    # PR에서 도는 workflow는 모두 ci.yml이 부른다. 불린 workflow의 조건은 gate에 보이지 않는다.
+    called = {job["uses"].rsplit("/", 1)[1] for job in jobs.values() if "uses" in job}
+    others = {path.name for path in (ROOT / ".github/workflows").glob("*.yml")}
+    assert called == others - {"ci.yml", "postgis-only.yml"}
+    for name in called:
+        for job_id, job in yaml.safe_load(_read(f".github/workflows/{name}"))["jobs"].items():
+            assert "if" not in job, f"{name}:{job_id}"
+
+
+@pytest.mark.unit
+def test_old_required_check_names_report_the_same_verdict_until_the_switch() -> None:
+    """저장소 설정이 `gate`로 바뀔 때까지 옛 필수 검사 이름이 사라지면 모든 PR이 막힌다."""
+
+    jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
+    bridge = jobs["required-names"]
+    assert bridge["if"] == "always()"
+    entries = {row["check"]: row for row in bridge["strategy"]["matrix"]["include"]}
+    lane = _POSTGIS_LANES[0]["lane"]
+    names = {
+        *entries,
+        jobs["unit-gate"]["name"],
+        jobs["integration-gate"]["name"].replace("${{ matrix.lane }}", lane),
+        jobs["fixture-replay"]["name"],
+    }
+    assert names == {
+        "lint",
+        "pytest (Python 3.12)",
+        "pytest integration (PostGIS, pg18)",
+        "pytest fixture replay",
+        "openapi-drift",
+        "type-check + next build (Node 20)",
+        "admin mocked e2e",
+    }
+    for row in entries.values():
+        assert row["job"] in bridge["needs"]
+        # 건너뜀을 인정하는 이름은 mocked e2e뿐이다.
+        assert row.get("skippable") == ("mocked-e2e: e2e" if row["job"] == "mocked-e2e" else None)

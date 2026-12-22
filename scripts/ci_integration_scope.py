@@ -39,7 +39,7 @@ INTEGRATION_IRRELEVANT = re.compile(
     r"|README\.md$"
     r"|packages/kor-travel-map-admin/frontend/"
     r"|packages/map-marker-react/"
-    r"|\.github/workflows/(?:frontend|common-frontend-policy)\.yml$"
+    r"|\.github/workflows/(?:frontend|mocked-e2e|common-frontend-policy)\.yml$"
     r")"
 )
 

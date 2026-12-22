@@ -1,7 +1,7 @@
 """CI admin mocked e2e job을 이 PR에서 돌릴지 판정하고, 그 결과를 잇는다.
 
 admin frontend mocked Playwright e2e 전체 suite(``scripts/ci-mocked-e2e.sh``)는 frontend
-이미지 빌드와 브라우저 실행이 들어가 frontend workflow에서 가장 비싼 job이다. 그 suite가
+이미지 빌드와 브라우저 실행이 들어가 화면 검사에서 가장 비싼 job이다. 그 suite가
 읽는 것을 하나도 바꾸지 않은 PR(백엔드·문서만 바꾼 PR)에서는 돌리지 않는다.
 
 두 하위 명령:
@@ -15,7 +15,8 @@ admin frontend mocked Playwright e2e 전체 suite(``scripts/ci-mocked-e2e.sh``)�
     언제나 ``true``(fail-open — 시험을 더 도는 쪽으로만 틀린다).
 
 ``verdict``
-    check ``admin mocked e2e``를 내는 판정 job이 부른다. 실행 job이 ``success``이거나,
+    지금은 ``ci.yml``의 ``gate``가 같은 규칙으로 판정하므로 부르는 곳이 없다. ``ci.yml``의
+    ``required-names``를 지울 때 함께 지운다. 실행 job이 ``success``이거나,
     ``skipped``이면서 ``scope``가 ``false``라고 말했을 때만 통과다. ``scope`` 자체가
     실패해 출력이 비면 실패다(fail-closed).
 
@@ -62,7 +63,7 @@ MOCKED_E2E_RELEVANT = re.compile(
     # 실행 환경과 이 판정 자체.
     r"|scripts/ci-mocked-e2e\.sh$"
     r"|scripts/ci_mocked_e2e_scope\.py$"
-    r"|\.github/workflows/frontend\.yml$"
+    r"|\.github/workflows/(?:mocked-e2e|ci)\.yml$"
     r")"
 )
 

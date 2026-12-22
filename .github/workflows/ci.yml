@@ -19,12 +19,17 @@ name: ci
 #   이 판정 job이 required check 이름 `pytest integration (PostGIS, pg18)`을 낸다.
 # - 문서·조각·admin frontend만 바꾼 PR은 integration 실행을 건너뛴다(`changes`,
 #   `scripts/ci_integration_scope.py`). 판정 job은 그때도 결과를 낸다.
+# - lint·openapi·frontend 등 다른 workflow도 여기서 부르고(2026-12-23), 마지막 `gate`가 모든 결과를
+#   모은다. 필수 검사는 `gate` 하나로 옮긴다.
 
 on:
   push:
     branches: [main, integration/t-vn]
   pull_request:
     branches: [main, integration/t-vn]
+
+permissions:
+  contents: read
 
 # 동일 PR/branch 안에서 push 연속 시 이전 실행을 취소해 CI 시간 절약.
 concurrency:
@@ -35,11 +40,12 @@ concurrency:
 
 jobs:
   changes:
-    # 통합 시험을 건너뛸지 판정한다. push·판정 실패는 언제나 "돈다"다.
-    name: 통합 시험 범위 판정
+    # 통합 시험과 mocked e2e를 건너뛸지 판정한다. push·판정 실패는 언제나 "돈다"다.
+    name: 시험 범위 판정
     runs-on: ubuntu-latest
     outputs:
       integration: ${{ steps.scope.outputs.integration }}
+      e2e: ${{ steps.e2e.outputs.e2e }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,6 +60,10 @@ jobs:
       - name: 통합 시험 범위 판정
         id: scope
         run: python scripts/ci_integration_scope.py scope
+
+      - name: mocked e2e 범위 판정
+        id: e2e
+        run: python scripts/ci_mocked_e2e_scope.py scope
 
   unit:
     # required check 이름은 아래 `unit-gate`가 낸다. API 시험은 `api` job이 나눠 돈다.
@@ -254,7 +264,7 @@ jobs:
     # 전체 시험 목록과 같은지, 합산한 API coverage가 70% 이상인지 본다.
     name: pytest (Python 3.12)
     needs: [unit, api]
-    if: ${{ !cancelled() }}
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -554,3 +564,101 @@ jobs:
           else
             echo "tests/fixtures is absent; fixture replay gate is ready but has no replay suite yet."
           fi
+
+  # ── 다른 workflow의 검사 ─────────────────────────────────────────────────────────
+  # 내용은 각 파일에 있다. 여기서 불러야 gate가 결과를 기다릴 수 있다.
+  lint:
+    uses: ./.github/workflows/lint.yml
+
+  openapi:
+    uses: ./.github/workflows/openapi.yml
+
+  frontend:
+    uses: ./.github/workflows/frontend.yml
+
+  mocked-e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    uses: ./.github/workflows/mocked-e2e.yml
+
+  docker-images:
+    uses: ./.github/workflows/docker-images.yml
+
+  common-adoption:
+    uses: ./.github/workflows/common-adoption.yml
+
+  common-frontend-policy:
+    uses: ./.github/workflows/common-frontend-policy.yml
+
+  common-repo-tooling:
+    uses: ./.github/workflows/common-repo-tooling.yml
+
+  alerts:
+    uses: ./.github/workflows/prometheus-rules.yml
+
+  required-names:
+    # 임시: 저장소 설정의 필수 검사가 `gate`로 바뀔 때까지 옛 이름을 같은 판정으로 낸다. 바뀌면 지운다
+    # (docs/runbooks/branch-protection.md §4).
+    name: ${{ matrix.check }}
+    needs: [changes, lint, openapi, frontend, mocked-e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: lint
+            job: lint
+          - check: openapi-drift
+            job: openapi
+          - check: type-check + next build (Node 20)
+            job: frontend
+          - check: admin mocked e2e
+            job: mocked-e2e
+            skippable: "mocked-e2e: e2e"
+    steps:
+      - name: 이 이름이 대신하는 job의 결과
+        id: result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          JOB: ${{ matrix.job }}
+        run: |
+          echo "needs=$(jq -ce --arg job "$JOB" '{changes, ($job): .[$job]}' <<<"$NEEDS")" >> "$GITHUB_OUTPUT"
+
+      - uses: digitie/kor-travel-common/.github/actions/gate@18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+        with:
+          needs: ${{ steps.result.outputs.needs }}
+          skippable: ${{ matrix.skippable }}
+
+  gate:
+    # 필수 검사는 이것 하나로 옮긴다. 다른 job이 모두 성공해야 통과한다. 건너뛴 job은 `changes`가
+    # 필요 없다고 했을 때만 인정한다. job을 더하면 needs에도 더한다.
+    needs:
+      - changes
+      - unit
+      - api
+      - unit-gate
+      - integration
+      - integration-gate
+      - fixture-replay
+      - lint
+      - openapi
+      - frontend
+      - mocked-e2e
+      - docker-images
+      - common-adoption
+      - common-frontend-policy
+      - common-repo-tooling
+      - alerts
+      - required-names
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: digitie/kor-travel-common/.github/actions/gate@18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+        with:
+          needs: ${{ toJSON(needs) }}
+          skippable: |
+            integration: integration
+            mocked-e2e: e2e

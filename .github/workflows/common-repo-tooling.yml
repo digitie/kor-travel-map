@@ -10,16 +10,9 @@ name: 공통 저장소 도구
 # 대체한다. `uses:@<SHA>`와 `common-ref`는 같은 40자 commit이어야 한다 — 올릴 때 네 곳을 함께 바꾼다.
 
 on:
-  push:
-    branches: [main, integration/t-vn]
-  pull_request:
-    branches: [main, integration/t-vn]
+  # PR과 push 모두 ci.yml이 부르고 gate가 결과를 모은다. 취소도 ci.yml이 맡는다.
+  workflow_call:
   workflow_dispatch:
-
-concurrency:
-  # PR은 같은 PR의 새 push가 이전 run을 취소한다. main·integration push는 취소하지 않는다.
-  group: common-repo-tooling-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

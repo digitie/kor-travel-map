@@ -1,16 +1,11 @@
 name: Common adoption
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  # PR과 push 모두 ci.yml이 부르고 gate가 결과를 모은다. 취소도 ci.yml이 맡는다.
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: common-adoption-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   dependencies:
