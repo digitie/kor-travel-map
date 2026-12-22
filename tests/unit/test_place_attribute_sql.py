@@ -75,13 +75,15 @@ def test_every_attribute_filtered_read_embeds_the_shared_fragment() -> None:
     statements = _filter_sql()
     # 열거가 조용히 줄면(이름이 바뀌어 dict가 비면) 검사가 대상을 잃는다.
     assert len(statements) >= 30
-    fragment = feature_repo.place_attribute_filter_sql("f")
+    fragment = feature_repo.place_attribute_filter_sql("cluster_point")
     for name, sql in statements.items():
         for marker in _FILTER_MARKERS:
             assert marker in sql, f"{name}: 장소 속성 필터 fragment 누락({marker})"
         assert "attributes" in set(text(sql)._bindparams), name
     # fragment 자체도 다시 구현되지 않았는지 — 공개 bbox 경로는 정확히 그 문자열을 품는다.
-    assert fragment in feature_repo._FEATURES_IN_BBOX_SQL
+    # id를 고르는 자리(LIMIT 앞)에 있어야 page가 줄지 않는다.
+    bbox_sql = feature_repo._FEATURES_IN_BBOX_SQL
+    assert fragment in bbox_sql[: bbox_sql.index("LIMIT :limit")]
     # UNION 두 갈래(point·geometry arm)를 가진 SQL은 **갈래마다** 필터가 있어야 한다 — 표식이
     # 어딘가에 하나만 있어도 통과하던 검사는 한 갈래가 빠져도 초록이었다(적대 리뷰).
     two_arm = {

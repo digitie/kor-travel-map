@@ -477,6 +477,8 @@ def _execute_literal(value: object) -> str:
         raise TypeError("bool bind is not expected here")
     if isinstance(value, (int, float)):
         return repr(value)
+    if value == []:
+        return "'{}'"
     raise TypeError(f"unexpected bind value {value!r}")
 
 

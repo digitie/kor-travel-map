@@ -971,10 +971,6 @@ def test_every_composed_public_read_sql_embeds_typed_notice_filter() -> None:
         "_PUBLIC_ACTIVE_NOTICE_IDENTITIES_SQL": (
             feature_repo._PUBLIC_ACTIVE_NOTICE_IDENTITIES_SQL
         ),
-        "_FEATURES_IN_BBOX_SQL": feature_repo._FEATURES_IN_BBOX_SQL,
-        "_FEATURES_IN_BBOX_WITH_GEOMETRY_SQL": (
-            feature_repo._FEATURES_IN_BBOX_WITH_GEOMETRY_SQL
-        ),
         "_FEATURE_SEARCH_CTE_SQL": feature_repo._FEATURE_SEARCH_CTE_SQL,
         "_FEATURE_SEARCH_SCORE_CTE_SQL": feature_repo._FEATURE_SEARCH_SCORE_CTE_SQL,
         **{
@@ -990,6 +986,13 @@ def test_every_composed_public_read_sql_embeds_typed_notice_filter() -> None:
     }
     for name, sql in scalar_sql.items():
         _assert_typed_notice_filter(sql, "f", label=name)
+    # 지도 목록은 좁은 표에서 id를 고를 때(LIMIT 앞) 감산한다 — 뒤에서 거르면 page가 준다.
+    for name, sql in {
+        "_FEATURES_IN_BBOX_SQL": feature_repo._FEATURES_IN_BBOX_SQL,
+        "_FEATURES_IN_BBOX_WITH_GEOMETRY_SQL": feature_repo._FEATURES_IN_BBOX_WITH_GEOMETRY_SQL,
+    }.items():
+        picked = sql[: sql.index("LIMIT :limit")]
+        _assert_typed_notice_filter(picked, "cluster_point", label=name)
     # cluster는 unit별 3종을 dict로 조립 — 각 변형이 같은 계약을 담아야 한다.
     for unit, sql in feature_repo._CLUSTER_BBOX_SQL_BY_UNIT.items():
         _assert_typed_notice_filter(sql, "f", label=f"cluster SQL[{unit}]")
