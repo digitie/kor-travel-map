@@ -576,8 +576,13 @@ async def load_mois_license_records_chunked(
     observed_at = snapshot_at or fetched_at
     # MOIS는 빈 답의 비율과 "좋은 좌표" 확인으로 geo 장애를 가리고, 찾을 수 없는 좌표에 표식을
     # 남긴다. 캐시가 대신 답하면 장애 때의 빈 답이 표식으로 굳을 수 있어 언제나 geo에 묻는다.
-    without_cache = getattr(reverse_geocoder, "without_cache", None)
-    if without_cache is not None:
+    if reverse_geocoder is not None:
+        without_cache = getattr(reverse_geocoder, "without_cache", None)
+        if without_cache is None:
+            raise TypeError(
+                f"{type(reverse_geocoder).__name__}에 without_cache()가 없다. MOIS 적재는 캐시를 "
+                "거치지 않는다고 확인된 역지오코더만 쓴다."
+            )
         reverse_geocoder = cast("ReverseGeocoder", without_cache())
     prefetcher = (
         PrefetchingReverseGeocoder(reverse_geocoder, concurrency=plan.geocode_concurrency)

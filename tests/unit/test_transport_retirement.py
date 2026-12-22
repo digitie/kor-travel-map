@@ -20,7 +20,7 @@ _ADDRESS_CACHE_LINES = {
         "켜려면 캐시 전용 Valkey의 접속 주소를 함께 준다.",
         "# 지워져도 되는 값만 들어간다. "
         "퇴역한 KOR_TRAVEL_MAP_VALKEY_URL(교통 상태용)과 다른 설정이다.",
-        "# KOR_TRAVEL_MAP_CACHE_VALKEY_URL=redis://:CHANGE_ME@127.0.0.1:6379/0",
+        "# KOR_TRAVEL_MAP_CACHE_VALKEY_URL=redis://:CHANGE_ME@127.0.0.1:6379/1",
     ),
     "docker-compose.yml": (
         "KOR_TRAVEL_MAP_CACHE_VALKEY_URL: ${KOR_TRAVEL_MAP_CACHE_VALKEY_URL:-}",

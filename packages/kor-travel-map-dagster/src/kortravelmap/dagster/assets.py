@@ -14,7 +14,7 @@ from collections.abc import (
 )
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, Self, TypedDict, cast
 
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
 from kortravelmap.core.snapshot_shrink import (
@@ -3382,6 +3382,13 @@ class _TokenFirstReverseGeocoder:
     @property
     def stats(self) -> GeoCallStats | None:
         return cast("GeoCallStats | None", getattr(self._inner, "stats", None))
+
+    def without_cache(self) -> Self:
+        """캐시를 뗀 조회기를 같은 순서 보장으로 감싼다.
+
+        안쪽이 캐시를 떼지 못하면 ``AttributeError``로 드러난다.
+        """
+        return type(self)(self._inner.without_cache(), self._before)
 
     async def _ensure_token(self) -> None:
         if not self._ready:

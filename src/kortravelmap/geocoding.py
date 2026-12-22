@@ -1353,6 +1353,7 @@ _CACHE_KEYS: Final[tuple[str, ...]] = (
     "corrupt",
     "error",
     "bypassed",
+    "unavailable",
 )
 _REUSE_KEYS: Final[tuple[str, ...]] = (
     "skipped",
@@ -1433,6 +1434,17 @@ class GeoCallStats:
     - ``corrupt``: 값이 깨져 버리고 geo를 부른 좌표(``miss``에도 센다).
     - ``error``: 캐시 서버 오류·시간 초과.
     - ``bypassed``: 서버 오류 뒤 쉬는 동안이거나 geo 자료 버전을 몰라 캐시를 거치지 않은 좌표.
+    - ``unavailable``: 켰는데 접속 주소가 없거나 잘못돼 캐시를 만들지 못함(1). 꺼 둔 run에는 이
+      계수들이 아예 없다.
+    """
+
+    confirm_empty_answers: Callable[[], Awaitable[None]] | None = field(
+        default=None, repr=False, compare=False
+    )
+    """적재 wrapper가 쓰기 직전에 부르는 확인. 캐시를 쓰는 역지오코더가 채운다.
+
+    캐시가 답한 run에 확인하지 않은 빈 답이 남아 있으면 geo가 살아 있는지 묻고, 장애면
+    ``GeoRequestError``를 낸다.
     """
 
     retries: Counter[str] = field(default_factory=Counter)
@@ -1892,10 +1904,12 @@ class _KorTravelGeoObservedReverseGeocoder:
         self._client = client
         self._cache = cache
         self._known_good: Coordinate | None = None
-        self._empty_since_check = 0
+        self._unconfirmed_empty = 0
         self._radius_m = radius_m
         self._max_distance_m = max_distance_m
         self._region_fallback_radius_km = region_fallback_radius_km
+        if cache is not None and client._stats is not None:
+            client._stats.confirm_empty_answers = self._confirm_empty_answers
 
     @property
     def stats(self) -> GeoCallStats | None:
@@ -1931,25 +1945,26 @@ class _KorTravelGeoObservedReverseGeocoder:
         if address is None or address.bjd_code is None:
             # 행 단위 최종 빈 답 — region fallback까지 거친 결과다(run 빈 답 가드의 분자).
             self._client._note_empty(REVERSE_RESULT_EMPTY_KEY)
-            await self._check_geo_behind_cache()
+            self._unconfirmed_empty += 1
+            if self._unconfirmed_empty >= _EMPTY_ANSWERS_PER_CHECK:
+                await self._confirm_empty_answers()
         elif self._cache is not None:
             # 빈 답은 geo의 일시적인 문제일 수 있어 저장하지 않고 매번 묻는다.
             await self._cache.put(coord, options, observation, dataset=dataset)
         return observation
 
-    async def _check_geo_behind_cache(self) -> None:
-        """캐시가 답한 좌표가 섞인 run에서 빈 답이 쌓이면 geo가 살아 있는지 확인한다.
+    async def _confirm_empty_answers(self) -> None:
+        """캐시가 답한 좌표가 섞인 run의 빈 답이 geo 장애 때문이 아닌지 확인한다.
 
         캐시가 답을 채우면 run 전체의 빈 답 비율이 낮아져, geo가 빈 답만 내는 장애가 가려진다.
-        그래서 빈 답 ``_EMPTY_ANSWERS_PER_CHECK``건마다 답을 아는 좌표를 geo에 직접 묻는다. 그
-        좌표도 비면 장애로 보고 run을 멈춘다. 캐시가 답한 적이 없는 run은 전과 똑같이 비율로만 본다.
+        그래서 답을 아는 좌표를 geo에 직접 묻는다. 그 좌표도 비면 장애로 보고 run을 멈춘다. 빈 답
+        ``_EMPTY_ANSWERS_PER_CHECK``건마다, 그리고 적재 wrapper가 쓰기 직전에 한 번 부른다. 빈 답이
+        먼저 오고 캐시의 답이 나중에 오거나 빈 답이 적은 run은 쓰기 직전의 확인이 잡는다. 캐시가
+        답한 적이 없는 run은 전과 똑같이 비율로만 본다.
         """
-        if self._known_good is None:
+        if self._known_good is None or not self._unconfirmed_empty:
             return
-        self._empty_since_check += 1
-        if self._empty_since_check < _EMPTY_ANSWERS_PER_CHECK:
-            return
-        self._empty_since_check = 0
+        self._unconfirmed_empty = 0
         observation, _ = await self._observe(self._known_good)
         if observation.address is None or observation.address.bjd_code is None:
             raise GeoRequestError(

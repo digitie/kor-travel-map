@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import random
 import time
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -27,6 +26,7 @@ from kortravelmap.dto import Address
 from kortravelmap.geocoding import ReverseGeocodeObservation
 
 if TYPE_CHECKING:
+    import logging
     from collections.abc import Awaitable, Callable
 
     from kortravelmap.dto import Coordinate
@@ -35,7 +35,9 @@ if TYPE_CHECKING:
 
 __all__ = ["CACHE_FORMAT_VERSION", "ValkeyReverseGeocodeCache", "reverse_geocode_cache_key"]
 
-#: 저장하는 값의 모양이 바뀌면 올린다(``Address``의 필드, 아래 JSON). 옛 값은 읽히지 않고 만료된다.
+#: 저장하는 것은 geo 응답이 아니라 변환한 결과다. 그래서 같은 응답에서 나오는 결과가 바뀌면
+#: 올린다. ``Address``의 필드, 아래 JSON의 모양, ``reverse_response_to_address``와 시군구명을 고르는
+#: 규칙(신뢰도·거리 판정을 더하는 것 포함)이 모두 해당한다. 옛 값은 읽히지 않고 만료된다.
 CACHE_FORMAT_VERSION: Final[int] = 1
 
 #: 저장 기간. geo 자료가 바뀌면 키가 달라지므로 정확성은 기간에 기대지 않는다. geo 코드만 바뀌어
@@ -48,11 +50,11 @@ _CONNECT_TIMEOUT_SECONDS: Final[float] = 0.1
 #: geo 한 번(평균 174 ms)보다 오래 기다릴 까닭이 없다.
 _READ_TIMEOUT_SECONDS: Final[float] = 0.15
 #: 오류가 나면 이 시간 동안 캐시를 찾지 않는다. 꺼진 서버를 좌표마다 기다리지 않게 한다.
+#: 서버가 답한 쓰기 거부(메모리 가득 참, 스냅샷 실패)에는 쉬지 않는다. 기다린 시간이 없고, 그
+#: 서버도 읽기에는 답한다.
 _PAUSE_SECONDS: Final[float] = 5.0
 #: 선조회 동시성(기본 8)보다 넉넉하게.
 _MAX_CONNECTIONS: Final[int] = 32
-
-_LOGGER = logging.getLogger(__name__)
 
 
 def reverse_geocode_cache_key(
@@ -90,7 +92,7 @@ def _encode(observation: ReverseGeocodeObservation) -> str:
 
 
 def _decode(raw: bytes | str) -> ReverseGeocodeObservation:
-    """저장값을 되돌린다. 모양이 다르면 ``ValueError``다(pydantic 오류도 그 하위다)."""
+    """저장값을 되돌린다. 모양이 다르면 예외를 낸다."""
     value: Any = json.loads(raw)
     if not isinstance(value, dict) or set(value) != {"address", "sigungu_names"}:
         raise ValueError("역지오코딩 캐시 값의 모양이 다르다")
@@ -116,11 +118,14 @@ class ValkeyReverseGeocodeCache:
         *,
         current_dataset: Callable[[], Awaitable[DatasetRef | None]],
         stats: GeoCallStats,
+        logger: logging.Logger,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = client
         self._current_dataset = current_dataset
         self._stats = stats
+        # Dagster 화면에 나오는 logger(``managed_python_loggers``)를 호출자가 준다.
+        self._logger = logger
         self._clock = clock
         self._lock: asyncio.Lock | None = None
         self._token: str | None = None
@@ -135,6 +140,7 @@ class ValkeyReverseGeocodeCache:
         *,
         current_dataset: Callable[[], Awaitable[DatasetRef | None]],
         stats: GeoCallStats,
+        logger: logging.Logger,
     ) -> ValkeyReverseGeocodeCache:
         from redis.asyncio import Redis
         from redis.asyncio.retry import Retry
@@ -148,7 +154,7 @@ class ValkeyReverseGeocodeCache:
             # 다시 보내지 않는다. geo를 부르는 편이 빠르다.
             retry=Retry(NoBackoff(), 0),
         )
-        return cls(client, current_dataset=current_dataset, stats=stats)
+        return cls(client, current_dataset=current_dataset, stats=stats, logger=logger)
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -164,14 +170,15 @@ class ValkeyReverseGeocodeCache:
                 self._token_read = True
         return self._token
 
-    def _pause(self, error: Exception) -> None:
+    def _note_error(self, error: Exception, *, pause: bool) -> None:
         self._stats.cache["error"] += 1
-        self._paused_until = self._clock() + _PAUSE_SECONDS
+        if pause:
+            self._paused_until = self._clock() + _PAUSE_SECONDS
         if not self._warned:
             self._warned = True
             # 예외 문장에는 접속 주소가 들어갈 수 있어 이름만 남긴다.
-            _LOGGER.warning(
-                "주소 조회 캐시 오류(%s): geo를 직접 부른다. 이후 오류는 계수로만 남긴다.",
+            self._logger.warning(
+                "주소 조회 캐시 오류(%s): 캐시 없이 계속한다. 이후 오류는 계수로만 남긴다.",
                 type(error).__name__,
             )
 
@@ -196,14 +203,14 @@ class ValkeyReverseGeocodeCache:
                 reverse_geocode_cache_key(coord, options, data_token=token)
             )
         except Exception as error:  # noqa: BLE001 - 캐시 오류는 무엇이든 적재를 막지 않는다
-            self._pause(error)
+            self._note_error(error, pause=True)
             return None
         if raw is None:
             self._stats.cache["miss"] += 1
             return None
         try:
             observation = _decode(cast("bytes | str", raw))
-        except ValueError:
+        except Exception:  # noqa: BLE001 - 깊게 중첩된 값의 RecursionError도 깨진 값이다
             self._stats.cache["corrupt"] += 1
             self._stats.cache["miss"] += 1
             return None
@@ -237,6 +244,8 @@ class ValkeyReverseGeocodeCache:
                 ex=_TTL_SECONDS - random.randrange(_TTL_SPREAD_SECONDS),  # noqa: S311
             )
         except Exception as error:  # noqa: BLE001 - 캐시 오류는 무엇이든 적재를 막지 않는다
-            self._pause(error)
+            from redis.exceptions import ResponseError
+
+            self._note_error(error, pause=not isinstance(error, ResponseError))
             return
         self._stats.cache["stored"] += 1

@@ -477,6 +477,7 @@ async def load_feature_bundles_for_dagster(
     geo_load = _geo_load_context(geo_applied, current_dataset, geo_stats)
     # run 빈 답 가드(ADR-109 결정 4) — 적재 **전**에 본다. 문턱을 넘으면 아무것도 쓰지 않고
     # 실패한다.
+    await _confirm_geo_behind_cache(geo_stats)
     _raise_if_empty_answers_exceeded(
         geo_applied, geo_stats, dataset_key=dataset_key, ratio=empty_reverse_ratio
     )
@@ -784,6 +785,7 @@ async def load_feature_bundle_batches_for_dagster(
             # 않는다 — `load_all`이 돌아온 뒤에 세면 이미 commit된 소실을 뒤늦게 신고하는
             # 꼴이 된다.
             # run 빈 답 가드(ADR-109 결정 4) — 같은 자리(전부 흘린 뒤, 쓰기 전)에서 본다.
+            await _confirm_geo_behind_cache(geo_stats)
             _raise_if_empty_answers_exceeded(geo_applied, geo_stats, dataset_key=dataset_key)
             if _dataset_was_lost(
                 dropped=dropped_feature_count, observed=validation.total
@@ -992,6 +994,12 @@ def _geo_load_context(
         # 계수가 없으면 None — geo를 쓰는 run이면 effective_token이 닫힌다(fail closed).
         observed_data_tokens=geo_stats.observed_data_tokens if geo_stats is not None else None,
     )
+
+
+async def _confirm_geo_behind_cache(geo_stats: GeoCallStats | None) -> None:
+    """캐시가 답한 run의 빈 답이 geo 장애 때문이 아닌지, 쓰기 전에 마지막으로 확인한다."""
+    if geo_stats is not None and geo_stats.confirm_empty_answers is not None:
+        await geo_stats.confirm_empty_answers()
 
 
 def _raise_if_empty_answers_exceeded(

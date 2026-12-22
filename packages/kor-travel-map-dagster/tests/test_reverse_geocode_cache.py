@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
+from collections.abc import AsyncIterator
 from decimal import Decimal
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx
 import pytest
-from dagster import Failure
+from dagster import Failure, build_init_resource_context
 from kortravelmap.core.exceptions import GeoRequestError
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.dto.geo_dataset import DatasetRef, GeoApplied
@@ -25,6 +28,7 @@ from kortravelmap.geocoding import (
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import SecretStr
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ResponseError as RedisResponseError
 
 from kortravelmap.dagster import etl, resources
 from kortravelmap.dagster.reverse_geocode_cache import (
@@ -36,6 +40,7 @@ VERSION = "dv1-" + "a" * 32
 DATA = "dd1-" + "b" * 32
 OTHER = "dd1-" + "c" * 32
 POINT = Coordinate(lon=Decimal("126.9240001"), lat=Decimal("37.526"))
+_LOGGER = logging.getLogger("test-reverse-geocode-cache")
 OPTIONS = ReverseGeocodeOptions(region_fallback_radius_km=0.1)
 
 
@@ -46,6 +51,7 @@ class _Store:
         self.values: dict[str, Any] = {}
         self.ttls: list[int] = []
         self.error: Exception | None = None
+        self.refusal: str | None = None
         self.calls = 0
 
     async def get(self, key: str) -> Any:
@@ -58,6 +64,8 @@ class _Store:
         self.calls += 1
         if self.error is not None:
             raise self.error
+        if self.refusal is not None:
+            raise RedisResponseError(self.refusal)
         self.values[key] = value.encode()
         self.ttls.append(ex)
 
@@ -71,6 +79,7 @@ class _Geo:
         self.empty = False
         self.known: set[tuple[float, float]] = set()
         self.region = False
+        self.codeless = False
         self.status = 200
         self.reverse: list[tuple[float, float]] = []
 
@@ -114,6 +123,9 @@ class _Geo:
             "distance_m": 5.0,
             "region": {"sig_cd": "11560", "bjd_cd": "1156010100"},
         }
+        if self.codeless:  # 도로명은 알지만 법정동코드가 없는 답
+            candidate["address"].pop("legal_dong_code")
+            candidate["region"] = None
         return httpx.Response(
             200,
             json={
@@ -139,6 +151,7 @@ class _Run:
                 store,
                 current_dataset=lambda: fetch_current_dataset(client),
                 stats=self.stats,
+                logger=_LOGGER,
                 clock=lambda: self.now,
             )
             if store is not None
@@ -222,11 +235,12 @@ async def test_dataset_switch_during_a_run_stops_the_cache() -> None:
     assert len(store.values) == 1
 
 
-@pytest.mark.parametrize("case", ["empty", "region_only", "no_dataset", "failure"])
+@pytest.mark.parametrize("case", ["empty", "region_only", "region_filled", "no_dataset", "failure"])
 async def test_incomplete_answers_are_not_stored(case: str) -> None:
     geo, store = _Geo(), _Store()
     geo.empty = case in {"empty", "region_only"}
-    geo.region = case == "region_only"
+    geo.region = case in {"region_only", "region_filled"}
+    geo.codeless = case == "region_filled"
     geo.status = 503 if case == "failure" else 200
     geo.answer_token = "bad" if case == "no_dataset" else None
     run = _Run(geo, store)
@@ -236,6 +250,10 @@ async def test_incomplete_answers_are_not_stored(case: str) -> None:
     else:
         observation = await run.geocoder.observe(POINT)
         assert (observation.address is None) == (case == "empty")
+        if case == "region_filled":
+            assert observation.address is not None
+            assert observation.address.road == "서울특별시 영등포구 여의대로 1"
+            assert observation.address.bjd_code == "1156010100"
     assert store.values == {}
 
 
@@ -245,6 +263,7 @@ async def test_incomplete_answers_are_not_stored(case: str) -> None:
         b"\xff\xfe",
         b"{",
         b"[]",
+        b"[" * 200_000,
         b'{"address":{},"sigungu_names":[]}',
         b'{"address":null,"sigungu_names":[]}',
         b'{"address":{"bjd_code":"1156010100"},"sigungu_names":[]}',
@@ -283,6 +302,46 @@ async def test_a_failing_server_costs_one_try_per_pause(
     assert run.stats.cache["stored"] == 1
 
 
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        "OOM command not allowed when used memory > 'maxmemory'.",
+        "MISCONF Valkey is configured to save RDB snapshots, but it's currently unable to persist",
+    ],
+)
+async def test_a_server_that_refuses_writes_still_answers_reads(refusal: str) -> None:
+    """메모리가 찼거나 스냅샷에 실패해 쓰기를 거절해도, 쉬지 않고 저장된 답을 읽는다."""
+    geo, store = _Geo(), _Store()
+    await _Run(geo, store).geocoder.observe(POINT)
+    store.refusal = refusal
+    run = _Run(geo, store)
+    for index in range(3):
+        await run.geocoder.observe(Coordinate(lon=Decimal("127") + index, lat=Decimal("37")))
+        await run.geocoder.observe(POINT)
+    assert run.stats.cache == {"hit": 3, "miss": 3, "error": 3}
+    store.refusal = None
+    await run.geocoder.observe(Coordinate(lon=Decimal("130"), lat=Decimal("37")))
+    assert run.stats.cache["stored"] == 1
+
+
+async def test_the_real_client_never_waits_longer_than_geo() -> None:
+    async def unknown() -> DatasetRef | None:
+        return None
+
+    cache = ValkeyReverseGeocodeCache.from_url(
+        "redis://cache.test:6379/1",
+        current_dataset=unknown,
+        stats=GeoCallStats(),
+        logger=_LOGGER,
+    )
+    options = cache._client.connection_pool.connection_kwargs
+    # geo의 평균 응답은 174 ms다.
+    assert 0 < options["socket_timeout"] <= 0.174
+    assert 0 < options["socket_connect_timeout"] <= 0.174
+    assert options["retry"].get_retries() == 0
+    await cache.aclose()
+
+
 async def test_unknown_geo_dataset_bypasses_the_cache() -> None:
     geo, store = _Geo(), _Store()
 
@@ -290,7 +349,9 @@ async def test_unknown_geo_dataset_bypasses_the_cache() -> None:
         return None
 
     stats = GeoCallStats()
-    cache = ValkeyReverseGeocodeCache(store, current_dataset=unknown, stats=stats)
+    cache = ValkeyReverseGeocodeCache(
+        store, current_dataset=unknown, stats=stats, logger=_LOGGER
+    )
     assert await cache.get(POINT, OPTIONS) is None
     assert dict(stats.cache) == {"bypassed": 1}
     assert store.calls == 0
@@ -334,6 +395,115 @@ async def test_empty_answers_behind_the_cache_are_checked_against_a_known_coordi
     assert checks == (1 if outage else 2)
 
 
+@pytest.mark.parametrize("outage", [True, False])
+@pytest.mark.parametrize(
+    ("order", "empties"), [("hits_first", 49), ("empties_first", 180), ("hits_first", 1)]
+)
+async def test_few_or_early_empty_answers_are_confirmed_before_writing(
+    order: str, empties: int, outage: bool
+) -> None:
+    """빈 답이 50건에 못 미치거나 캐시의 답보다 먼저 와도, 쓰기 전에 geo 장애를 알아챈다."""
+    geo, store = _Geo(), _Store()
+    await _Run(geo, store).geocoder.observe(POINT)
+    run = _Run(geo, store)
+    geo.empty = True
+    if not outage:
+        geo.known = {(float(POINT.lon), float(POINT.lat))}
+    missing = [
+        Coordinate(lon=Decimal("127") + Decimal(index) / 1000, lat=Decimal("37"))
+        for index in range(empties)
+    ]
+    points = [POINT, *missing] if order == "hits_first" else [*missing, POINT]
+    for point in points:
+        await run.geocoder.observe(point)
+    before = len(geo.reverse)
+    with pytest.raises(GeoRequestError) if outage else contextlib.nullcontext():
+        await etl._confirm_geo_behind_cache(run.stats)
+    assert geo.reverse[before:] == [(float(POINT.lon), float(POINT.lat))]
+    if not outage:
+        await etl._confirm_geo_behind_cache(run.stats)  # 확인한 빈 답은 다시 묻지 않는다
+        assert len(geo.reverse) == before + 1
+
+
+async def test_nothing_is_confirmed_without_empty_answers_or_cached_answers() -> None:
+    geo, store = _Geo(), _Store()
+    await etl._confirm_geo_behind_cache(None)
+    first = _Run(geo, store)
+    await first.geocoder.observe(POINT)
+    second = _Run(geo, store)
+    await second.geocoder.observe(POINT)
+    geo.empty = True
+    uncached = _Run(geo, None)
+    await uncached.geocoder.observe(POINT)
+    asked = len(geo.reverse)
+    for run in (first, second, uncached):
+        await etl._confirm_geo_behind_cache(run.stats)
+    assert len(geo.reverse) == asked
+
+
+@pytest.mark.parametrize("batches", [False, True])
+async def test_both_load_wrappers_confirm_before_writing(batches: bool) -> None:
+    """두 적재 wrapper 모두 확인이 실패하면 쓰지 않는다."""
+    stats = GeoCallStats()
+
+    async def outage() -> None:
+        raise GeoRequestError("장애", upstream_unavailable=True)
+
+    stats.confirm_empty_answers = outage
+    common: dict[str, Any] = {
+        "context": SimpleNamespace(run_id="run"),
+        "client": object(),
+        "provider": "p",
+        "dataset_key": "d",
+        "strict_address": "off",
+        "geo_applied": GeoApplied(reverse=True, geocode=False),
+        "geo_stats": stats,
+    }
+    written: list[object] = []
+
+    async def write(stream: Any, _geo: Any) -> Any:
+        if batches:  # client처럼 stream을 다 받은 뒤에 쓴다
+            async for _ in stream:
+                pass
+        written.append(stream)
+
+    async def nothing() -> AsyncIterator[list[Any]]:
+        yield []
+
+    load = (
+        etl.load_feature_bundle_batches_for_dagster(batches=nothing(), load_all=write, **common)
+        if batches
+        else etl.load_feature_bundles_for_dagster(bundles=[], load_all=write, **common)
+    )
+    with pytest.raises(GeoRequestError):
+        await load
+    assert written == []
+
+
+def test_the_reverse_geocoder_resource_uses_the_cache_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """resource가 만든 캐시가 조회기까지 간다."""
+    for name, value in {
+        "KOR_TRAVEL_GEO_BASE_URL": "http://geo.test",
+        "KOR_TRAVEL_GEO_API_KEY": "k" * 16,
+        "REVERSE_GEOCODE_CACHE_ENABLED": "true",
+        "CACHE_VALKEY_URL": "redis://cache.test:6379/1",
+    }.items():
+        monkeypatch.setenv(f"KOR_TRAVEL_MAP_{name}", value)
+    resource_fn: Any = resources.reverse_geocoder_resource.resource_fn
+    resource = resource_fn(build_init_resource_context())
+    geocoder = next(resource)
+    try:
+        assert isinstance(geocoder._cache, ValkeyReverseGeocodeCache)
+        assert geocoder.without_cache()._cache is None
+        # 첫 오류 경고가 Dagster 화면에 나오려면 이 logger여야 한다(docker/dagster.yaml).
+        assert geocoder._cache._logger is resources._LOGGER
+    finally:
+        with pytest.raises(StopIteration):
+            next(resource)
+
+
 def test_cached_answers_count_in_the_empty_answer_ratio() -> None:
     """캐시가 답한 좌표를 빼면, 매번 다시 묻는 빈 답만 남아 멀쩡한 run이 실패한다."""
     stats = GeoCallStats()
@@ -352,17 +522,98 @@ def test_resource_builds_the_cache_only_when_enabled_with_an_address(
     client: Any = object()
     url = SecretStr("redis://:secret@cache.test:6379/0")
     build = resources._reverse_geocode_cache
-    assert build(KorTravelMapSettings(cache_valkey_url=url), client, GeoCallStats()) is None
+    off = GeoCallStats()
+    assert build(KorTravelMapSettings(cache_valkey_url=url), client, off) is None
+    assert not [key for key in off.as_metadata() if key.startswith("geo_cache_")]
     enabled = KorTravelMapSettings(reverse_geocode_cache_enabled=True, cache_valkey_url=None)
-    assert build(enabled, client, GeoCallStats()) is None
+    stats = GeoCallStats()
+    assert build(enabled, client, stats) is None
+    assert stats.as_metadata()["geo_cache_unavailable"] == 1
     assert "KOR_TRAVEL_MAP_CACHE_VALKEY_URL" in caplog.text
     bad = KorTravelMapSettings(
         reverse_geocode_cache_enabled=True, cache_valkey_url=SecretStr("http://:secret@x")
     )
-    assert build(bad, client, GeoCallStats()) is None
+    stats = GeoCallStats()
+    assert build(bad, client, stats) is None
+    assert stats.as_metadata()["geo_cache_unavailable"] == 1
     assert "secret" not in caplog.text
     both = KorTravelMapSettings(reverse_geocode_cache_enabled=True, cache_valkey_url=url)
     assert isinstance(build(both, client, GeoCallStats()), ValkeyReverseGeocodeCache)
+
+
+async def test_the_stored_value_of_a_known_answer_does_not_change() -> None:
+    """같은 geo 응답에서 저장하는 값이 달라지면 ``CACHE_FORMAT_VERSION``을 올린다.
+
+    저장하는 것은 변환한 결과다. 이 시험이 깨지면 기대값만 고치지 말고 버전도 함께 올린다. 그러지
+    않으면 새 코드가 옛 규칙으로 만든 답을 최대 30일 동안 쓴다.
+    """
+
+    def candidate(kind: str, distance: float, **address: str) -> dict[str, Any]:
+        return {
+            "confidence": 0.9,
+            "match_kind": kind,
+            "address": {"full": "전체 주소", **address},
+            "point": {"lon": 126.924, "lat": 37.526},
+            "distance_m": distance,
+            "region": {
+                "sig_cd": "11560",
+                "bjd_cd": "1156011000",
+                "sido": "서울특별시",
+                "sigungu": "영등포구",
+                "legal_dong": "여의도동",
+                "admin_dong": "여의동",
+            },
+        }
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        current = {"version_token": VERSION, "data_token": DATA}
+        if request.url.path == "/v2/dataset/version":
+            return httpx.Response(200, json={"status": "OK", "available": True, "current": current})
+        candidates = [
+            candidate(
+                "road",
+                12.0,
+                road_address="서울특별시 영등포구 여의대로 24",
+                postal_code="07320",
+                legal_dong_code="1156011000",
+                admin_dong_code="1156054000",
+                road_name_code="115602000001",
+            ),
+            candidate(
+                "parcel",
+                3.0,
+                parcel_address="서울특별시 영등포구 여의도동 20",
+                postal_code="07320",
+                legal_dong_code="1156011000",
+                admin_dong_code="1156054000",
+            ),
+        ]
+        return httpx.Response(
+            200, json={"status": "OK", "candidates": candidates, "dataset": current}
+        )
+
+    store = _Store()
+    await _Run(cast("_Geo", answer), store).geocoder.observe(POINT)
+    [(key, value)] = store.values.items()
+    assert key.startswith("ktm:revgeo:1:")
+    assert json.loads(value) == {
+        # 가장 가까운 지번 후보가 대표라 도로명코드는 없다.
+        "address": {
+            "road": "서울특별시 영등포구 여의대로 24",
+            "legal": "서울특별시 영등포구 여의도동 20",
+            "admin": "여의동",
+            "bjd_code": "1156011000",
+            "admin_dong_code": "1156054000",
+            "sigungu_code": "11560",
+            "sido_code": "11",
+            "road_name_code": None,
+            "road_address_management_no": None,
+            "zipcode": "07320",
+            "sido_name": "서울특별시",
+            "sigungu_name": "영등포구",
+        },
+        "sigungu_names": ["영등포구"],
+    }
 
 
 def test_address_round_trips_through_the_stored_json() -> None:

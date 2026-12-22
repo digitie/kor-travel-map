@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import socket
 import time
@@ -64,7 +65,7 @@ def valkey_url() -> Iterator[str]:
 
     container = (
         DockerContainer("valkey/valkey:9.0-alpine")
-        .with_command("valkey-server --save '' --maxmemory 64mb --maxmemory-policy allkeys-lru")
+        .with_command("valkey-server --save '' --maxmemory 64mb --maxmemory-policy volatile-lru")
         .with_exposed_ports(6379)
     )
     with container:
@@ -171,7 +172,10 @@ async def _run(
         rest = KorTravelGeoRestClient(http, require_auth=False, stats=stats)
         cache = (
             ValkeyReverseGeocodeCache.from_url(
-                cache_url, current_dataset=lambda: fetch_current_dataset(rest), stats=stats
+                cache_url,
+                current_dataset=lambda: fetch_current_dataset(rest),
+                stats=stats,
+                logger=logging.getLogger(__name__),
             )
             if cache_url is not None
             else None

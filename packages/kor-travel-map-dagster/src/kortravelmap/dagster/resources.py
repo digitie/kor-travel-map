@@ -1255,15 +1255,18 @@ def _reverse_geocode_cache(
         _LOGGER.warning(
             "주소 조회 캐시가 켜져 있지만 KOR_TRAVEL_MAP_CACHE_VALKEY_URL이 없다. 캐시 없이 돈다."
         )
+        stats.cache["unavailable"] += 1
         return None
     try:
         return ValkeyReverseGeocodeCache.from_url(
             settings.cache_valkey_url.get_secret_value(),
             current_dataset=lambda: fetch_current_dataset(client, logger=_LOGGER),
             stats=stats,
+            logger=_LOGGER,
         )
     except (ValueError, ImportError) as error:
         _LOGGER.warning("주소 조회 캐시를 만들지 못했다(%s). 캐시 없이 돈다.", type(error).__name__)
+        stats.cache["unavailable"] += 1
         return None
 
 
