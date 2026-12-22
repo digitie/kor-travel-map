@@ -203,7 +203,7 @@ def _assert_bounded_event_audit_plan(
     assert sorted_rows <= 64, f"정렬이 유계가 아니다: {sorted_rows}행"
     # 2026-12-22 병렬 실행에서 여기만 한 번 실패했고 재현하지 못했다. 다시 나면 계획이 보이게 한다.
     summary = [
-        (node.get("Node Type"), node.get("Index Name"), node.get("Total Cost"), node.get("Plan Rows"))
+        [node.get(key) for key in ("Node Type", "Index Name", "Total Cost", "Plan Rows")]
         for node in nodes
     ]
     assert any(node.get("Index Name") == expected_index for node in nodes), (
