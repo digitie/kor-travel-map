@@ -87,10 +87,9 @@ jobs:
             packages/kor-travel-map-api/pyproject.toml
             packages/kor-travel-map-dagster/pyproject.toml
 
-      - name: Install package + dev/geo extras
+      - name: Install package + dev extra
         run: |
           python -m pip install --upgrade pip
-          # geo extra는 GDAL system dependency 필요 — Sprint 2부터 별도 GDAL setup job
           pip install -c docker/constraints-dagster.txt -e ".[dev]"
 
       - name: Install kor-travel-map-api (editable)
@@ -210,7 +209,7 @@ jobs:
             packages/kor-travel-map-api/pyproject.toml
             packages/kor-travel-map-dagster/pyproject.toml
 
-      - name: Install package + dev/geo extras
+      - name: Install package + dev extra
         run: |
           python -m pip install --upgrade pip
           pip install -c docker/constraints-dagster.txt -e ".[dev]"

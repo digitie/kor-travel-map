@@ -69,9 +69,6 @@ jobs:
       - name: React Doctor full scan (0 diagnostics)
         run: npx --yes npm@12.0.1 -w packages/kor-travel-map-admin/frontend run doctor
 
-      - name: Next/Sharp optimizer ABI smoke
-        run: npx --yes npm@12.0.1 run verify:next-sharp
-
       - name: admin frontend unit tests (vitest)
         # 이 저장소에는 vitest 스위트 36파일 286케이스가 있는데 **어떤 워크플로도
         # 돌리지 않았다**(적대 리뷰 8라운드 A5). 테스트가 저장소에 있는 것과

@@ -207,12 +207,11 @@ cd /mnt/f/dev
 git clone https://github.com/digitie/kor-travel-map.git
 cd kor-travel-map
 
-# 2) 시스템 의존성 셋업 (GeoPandas/loaders용)
+# 2) 시스템 의존성 셋업
 sudo apt update
 sudo apt install -y \
   build-essential \
   libpq-dev \
-  libgdal-dev gdal-bin \
   libgeos-dev libproj-dev libspatialindex-dev \
   python3-dev
 
@@ -220,10 +219,7 @@ sudo apt install -y \
 curl -LsSf https://astral.sh/uv/install.sh | sh
 uv venv --python 3.11
 source .venv/bin/activate
-uv pip install -e ".[dev,api,geo,providers]"
-
-# 시스템 GDAL과 Python GDAL 버전 매치
-uv pip install "gdal==$(gdal-config --version)"
+uv pip install -e ".[dev,api,providers]"
 
 # .env
 cp .env.example .env
@@ -458,7 +454,6 @@ MOCKED_E2E_ARTIFACT_DIR=$HOME/ktm-mocked-artifacts bash scripts/ci-mocked-e2e.sh
    ```bash
    npx --yes npm@12.0.1 ci --workspaces --include=optional
    npx --yes npm@12.0.1 run verify:npm-tree
-   npx --yes npm@12.0.1 run verify:next-sharp
    ```
 3. Next lockfile 권한 에러가 있으면 `.next`를 지운다:
    ```bash
@@ -553,14 +548,6 @@ newgrp docker
 
 `/mnt/f/...`은 9p 프로토콜이라 random IO가 매우 느리다. 대용량 SHP는 NTFS에
 두되, 처리 중간 cache는 ext4 `/tmp`로.
-
-### 10.5 GeoPandas + GDAL 버전 불일치
-
-```bash
-gdal-config --version           # 시스템 GDAL
-uv pip show gdal                # Python GDAL
-# 두 버전이 다르면 segfault. uv pip install "gdal==$(gdal-config --version)"
-```
 
 ## 10.6 npm 취약점 게이트가 dev 의존성에서 막힐 때
 

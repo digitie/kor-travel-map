@@ -33,8 +33,7 @@
     "audit:dev:known": "node scripts/audit-dev-known-advisories.mjs",
     "verify:npm-tree": "node scripts/verify-npm-tree.mjs",
     "verify:frontend-eslint": "node scripts/verify-frontend-eslint-config.mjs",
-    "verify:react-doctor-config": "node scripts/verify-react-doctor-config.mjs",
-    "verify:next-sharp": "node scripts/verify-next-sharp.mjs"
+    "verify:react-doctor-config": "node scripts/verify-react-doctor-config.mjs"
   },
   "overrides": {
     "source-map-js": "1.2.2",

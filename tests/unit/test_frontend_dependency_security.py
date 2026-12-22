@@ -153,9 +153,6 @@ def test_frontend_security_versions_and_overrides_are_locked() -> None:
     assert root_package["scripts"]["verify:frontend-eslint"] == (
         "node scripts/verify-frontend-eslint-config.mjs"
     )
-    assert root_package["scripts"]["verify:next-sharp"] == (
-        "node scripts/verify-next-sharp.mjs"
-    )
     assert root_package["overrides"]["next"] == {
         "postcss": declared_postcss, "sharp": declared_sharp
     }
@@ -210,9 +207,6 @@ def test_frontend_security_versions_and_overrides_are_locked() -> None:
 @pytest.mark.unit
 def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     root_package = _json(ROOT / "package.json")
-    sharp_smoke = (ROOT / "scripts" / "verify-next-sharp.mjs").read_text(
-        encoding="utf-8"
-    )
     npm_tree_verifier = (ROOT / "scripts" / "verify-npm-tree.mjs").read_text(
         encoding="utf-8"
     )
@@ -232,23 +226,6 @@ def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     npmrc = (ROOT / ".npmrc").read_text(encoding="utf-8").splitlines()
 
     assert "postinstall" not in root_package["scripts"]
-    # ABI 스모크는 **숫자를 박지 않는다.** 기대값을 매니페스트에서 파생해야
-    # 보안 권고 하나가 세 자리를 흔들지 않는다. 그래서 여기서 재는 것은 "무슨
-    # 숫자인가"가 아니라 "숫자를 박지 않았는가 · 설치된 트리를 실제로 읽는가 ·
-    # 최적화를 한 번 돌리는가" 셋이다.
-    assert not re.search(r'const\s+expected\w*Version\s*=\s*"\d', sharp_smoke), (
-        "verify-next-sharp.mjs가 버전을 리터럴로 다시 박았다 — 기대값은 "
-        "매니페스트(frontend dependencies.next · root overrides.next.sharp)에서 "
-        "파생해야 한다."
-    )
-    assert "overrides?.next?.sharp" in sharp_smoke
-    assert (
-        "packages/kor-travel-map-admin/frontend/package.json" in sharp_smoke
-    ), "ABI 스모크가 프론트 매니페스트를 읽지 않는다 — 기대 Next 버전의 출처가 없다"
-    assert 'installedVersion("next")' in sharp_smoke
-    assert 'require("sharp").versions.sharp' in sharp_smoke
-    assert "optimizeImage" in sharp_smoke
-    assert 'contentType: "image/webp"' in sharp_smoke
     assert "const expectedProblems = [" not in npm_tree_verifier
     assert "tree.problems ?? []" in npm_tree_verifier
     assert "tree.problems ?? [],\n  []," in npm_tree_verifier
@@ -258,26 +235,18 @@ def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     assert 'severity(`react-x/${duplicateRule}`)' in eslint_verifier
     assert 'severity("react-x/no-missing-key")' in eslint_verifier
 
-    sharp_copy = (
-        "COPY scripts/verify-next-sharp.mjs ./scripts/verify-next-sharp.mjs"
-    )
     tree_copy = "COPY scripts/verify-npm-tree.mjs ./scripts/verify-npm-tree.mjs"
     npmrc_copy = "COPY .npmrc ./"
     install_token = "npx --yes npm@12.0.1 ci --workspaces"
     tree_token = "npx --yes npm@12.0.1 run verify:npm-tree"
-    verify_token = "npx --yes npm@12.0.1 run verify:next-sharp"
     for dockerfile in dockerfiles.values():
         assert npmrc_copy in dockerfile
-        assert sharp_copy in dockerfile
         assert tree_copy in dockerfile
         assert install_token in dockerfile
         assert tree_token in dockerfile
-        assert verify_token in dockerfile
         assert dockerfile.index(npmrc_copy) < dockerfile.index(install_token)
-        assert dockerfile.index(sharp_copy) < dockerfile.index(install_token)
         assert dockerfile.index(tree_copy) < dockerfile.index(install_token)
         assert dockerfile.index(install_token) < dockerfile.index(tree_token)
-        assert dockerfile.index(tree_token) < dockerfile.index(verify_token)
     # 공통 guard 도구 규칙(node-dockerfiles, T-417): 생산 이미지의 npm ci는
     # 명시 --engine-strict를 요구하고 미지원 옵션(--include=optional 등)을 거부한다.
     assert (
@@ -306,7 +275,6 @@ def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     assert install_token in workflow
     assert tree_token in workflow
     assert "npx --yes npm@12.0.1 run verify:frontend-eslint" in workflow
-    assert verify_token in workflow
     assert npmrc == ["engine-strict=true", "strict-allow-scripts=true"]
     playwright_version = _json(FRONTEND / "package.json")["devDependencies"]["@playwright/test"]
     base = re.search(r"^FROM (\S+)$", dockerfiles["c7-playwright.Dockerfile"], re.MULTILINE)

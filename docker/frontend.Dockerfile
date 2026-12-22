@@ -12,12 +12,10 @@ COPY packages/map-marker-react/package.json ./packages/map-marker-react/package.
 COPY packages/kor-travel-map-admin/frontend/package.json ./packages/kor-travel-map-admin/frontend/package.json
 COPY packages/kor-travel-map-admin/frontend/vendor ./packages/kor-travel-map-admin/frontend/vendor
 COPY packages/kor-travel-map-user-client/package.json ./packages/kor-travel-map-user-client/package.json
-COPY scripts/verify-next-sharp.mjs ./scripts/verify-next-sharp.mjs
 COPY scripts/verify-npm-tree.mjs ./scripts/verify-npm-tree.mjs
 
 RUN npx --yes npm@12.0.1 ci --workspaces --engine-strict \
-    && npx --yes npm@12.0.1 run verify:npm-tree \
-    && npx --yes npm@12.0.1 run verify:next-sharp
+    && npx --yes npm@12.0.1 run verify:npm-tree
 
 FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
 
@@ -40,7 +38,6 @@ COPY .dockerignore ./.dockerignore
 COPY docker/frontend.Dockerfile ./docker/frontend.Dockerfile
 COPY scripts/frontend-build-inputs.mjs ./scripts/frontend-build-inputs.mjs
 COPY scripts/frontend-source-digest.mjs ./scripts/frontend-source-digest.mjs
-COPY scripts/verify-next-sharp.mjs ./scripts/verify-next-sharp.mjs
 COPY scripts/verify-npm-tree.mjs ./scripts/verify-npm-tree.mjs
 
 ARG NEXT_PUBLIC_KOR_TRAVEL_MAP_API=http://127.0.0.1:12701

@@ -21,12 +21,10 @@ COPY packages/kor-travel-map-admin/frontend/package.json ./packages/kor-travel-m
 # workspace의 file:vendor 의존성은 npm ci 전에 exact archive에서 제공해야 한다.
 COPY packages/kor-travel-map-admin/frontend/vendor ./packages/kor-travel-map-admin/frontend/vendor
 COPY packages/kor-travel-map-user-client/package.json ./packages/kor-travel-map-user-client/package.json
-COPY scripts/verify-next-sharp.mjs ./scripts/verify-next-sharp.mjs
 COPY scripts/verify-npm-tree.mjs ./scripts/verify-npm-tree.mjs
 
 RUN npx --yes npm@12.0.1 ci --workspaces --include=optional \
-    && npx --yes npm@12.0.1 run verify:npm-tree \
-    && npx --yes npm@12.0.1 run verify:next-sharp
+    && npx --yes npm@12.0.1 run verify:npm-tree
 
 ARG C7_REPOSITORY_COMMIT
 

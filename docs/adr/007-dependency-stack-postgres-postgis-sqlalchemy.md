@@ -10,7 +10,7 @@
 - **결정**: v2 의존 스택 확정.
   - DB: PostgreSQL 16 + PostGIS 3.5 + pg_trgm + pgcrypto
   - ORM/SQL: SQLAlchemy 2.x async + GeoAlchemy2 + asyncpg + psycopg[binary,pool]>=3.2
-  - 공간: GeoPandas, Shapely 2, GDAL Python binding
+  - 공간: Shapely 2 (2026-12-22 개정: 쓰지 않는 GeoPandas와 GDAL Python binding을 뺐다. SHP는 제공자 라이브러리가 읽는다)
   - 모델: Pydantic v2
   - HTTP (디버그 API): FastAPI + Uvicorn
   - HTTP client: httpx + tenacity

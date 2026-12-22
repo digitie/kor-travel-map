@@ -37,6 +37,11 @@ const config: NextConfig = {
   // `next start` with the full workspace dependency tree.
   output: "standalone",
   outputFileTracingRoot: workspaceRoot,
+  // 이미지 최적화를 쓰지 않으므로 변환 경로와 sharp를 이미지에서 뺀다. 린트와 타입 도구도 담지 않는다.
+  images: { unoptimized: true },
+  outputFileTracingExcludes: {
+    "*": ["**/node_modules/@img/**", "**/node_modules/sharp/**", "**/node_modules/typescript/**", "**/node_modules/eslint/**"],
+  },
 
   // monorepo workspace의 @kor-travel-map/map-marker-react (ADR-029, ADR-043 — private:
   // true, registry 게시 X)를 transpile.

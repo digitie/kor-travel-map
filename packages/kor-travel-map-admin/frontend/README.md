@@ -101,6 +101,5 @@ Redocly 1.34.22를 고정하며, 자체 수정된 하위 의존성을 사용하�
 postinstall 보정은 제거했다. `gen:types:check`로 생성 결과를 비교한다.
 의존성 설치 스크립트는 root `allowScripts`와 `.npmrc`의 `strict-allow-scripts`로 제한하며,
 `verify:npm-tree`는 `npm ls --all --json`의 `problems` 0개를 검사한다.
-`scripts/verify-next-sharp.mjs`는 Next optimizer의 실제 이미지 변환과 크기를 검증한다.
-CI와 frontend/C7 Docker build가 설치 직후 이 검증을 실행한다.
+이미지 최적화(`/_next/image`)는 쓰지 않아 `next.config.ts`에서 껐다.
 Playwright client와 digest로 고정한 C7 browser 이미지는 같은 1.64.1을 사용한다.

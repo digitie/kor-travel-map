@@ -70,7 +70,7 @@ ln -sfn /mnt/f/dev/kor-travel-map/data data
 
 # 메인 라이브러리 설치
 uv venv
-uv pip install -e ".[dev,geo,providers]"
+uv pip install -e ".[dev,providers]"
 
 # PostgreSQL + PostGIS — workstation 기본 topology는 host network다.
 docker compose -f docker-compose.yml -f docker-compose.host.yml up -d postgres

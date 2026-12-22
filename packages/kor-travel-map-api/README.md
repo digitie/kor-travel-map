@@ -36,7 +36,7 @@
 cd ~/dev/kor-travel-map
 
 # 메인 라이브러리 + 디버그 UI 둘 다 editable install
-uv pip install -e ".[dev,geo,providers]"
+uv pip install -e ".[dev,providers]"
 uv pip install -e packages/kor-travel-map-api
 
 # scoped API env와 root 공유 infra env를 검증한 뒤 전체 local stack 실행

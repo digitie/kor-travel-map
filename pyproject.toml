@@ -69,10 +69,6 @@ dev = [
 ]
 # REST API는 별도 패키지로 분리 (ADR-055):
 #   `packages/kor-travel-map-api/`. FastAPI/Uvicorn 의존성은 거기 있다.
-geo = [
-  "geopandas>=1.0",
-  "gdal==3.8.4",  # Python binding은 시스템 libgdal ABI와 patch 버전까지 맞춤
-]
 providers = [
   # provider 라이브러리는 git URL + commit sha 핀 (코드 작성 단계에서 ADR과 함께 확정).
   # 본 라이브러리는 wrapper/adapter 생성 금지 (ADR-006) — provider client 직접 사용.

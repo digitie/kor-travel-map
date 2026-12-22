@@ -230,8 +230,8 @@ MUTATIONS: dict[str, tuple[str, Callable[[str], str] | None]] = {
     "M9 죽은 함수로 게이트 이동": (
         "__script__",
         lambda text: text.replace(
-            'run_gate "verify:next-sharp"       repo "$NPM run verify:next-sharp"',
-            'dead_helper() {\n  repo "$NPM run verify:next-sharp"\n}',
+            'run_gate "admin e2e spec load (--list)" repo "CI=1 $NPM -w $ADMIN run e2e:list"',
+            'dead_helper() {\n  repo "CI=1 $NPM -w $ADMIN run e2e:list"\n}',
             1,
         ),
     ),

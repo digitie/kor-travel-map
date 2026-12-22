@@ -58,7 +58,6 @@ MOCKED_E2E_RELEVANT = re.compile(
     r"|docker/install-healthcheck-curl\.sh$"
     r"|scripts/frontend-build-inputs\.mjs$"
     r"|scripts/frontend-source-digest\.mjs$"
-    r"|scripts/verify-next-sharp\.mjs$"
     r"|scripts/verify-npm-tree\.mjs$"
     # 실행 환경과 이 판정 자체.
     r"|scripts/ci-mocked-e2e\.sh$"

@@ -275,28 +275,9 @@ async with await psycopg.AsyncConnection.connect(pg_dsn) as conn:
 - `psycopg.AsyncConnection`은 SQLAlchemy session과 별도로 관리한다.
 - 대용량 트랜잭션은 `SET LOCAL synchronous_commit = OFF` 고려 (운영 정책 결정).
 
-### 5.3 SHP / GeoJSON (krheritage area boundary 등)
+### 5.3 SHP / GeoJSON
 
-```python
-from osgeo import gdal
-
-# PG_USE_COPY=YES로 COPY 사용
-gdal.VectorTranslate(
-    "PG:" + pg_dsn,
-    "/data/krheritage/gis_spca.shp",
-    options=[
-        "-f", "PostgreSQL",
-        "-nln", "staging.krheritage_spca_raw",
-        "-t_srs", "EPSG:4326",
-        "-lco", "GEOMETRY_NAME=geom",
-        "-lco", "PG_USE_COPY=YES",
-        "-lco", "FID=heritage_id",
-        "-overwrite",
-    ],
-)
-```
-
-CP949 SHP는 `open_options=["ENCODING=CP949"]` 명시 (kor-travel-geo ADR-005 동일).
+SHP와 GeoJSON은 제공자 라이브러리가 읽고 Map은 그 결과를 COPY로 적재한다. Map은 GDAL을 쓰지 않는다.
 
 ### 5.4 적재 쓰기 증폭 — HOT과 같은 값 재기록 (T-MDB-WAL, alembic 474)
 

@@ -295,7 +295,6 @@ run_gate "verify:react-doctor-config" repo "$NPM run verify:react-doctor-config"
 # 그래서 네이티브 fs로 복사해 돌린다 — 안 그러면 이 게이트가 로컬에서 늘 red라
 # 사람이 무시하게 되고, 그러면 게이트가 없는 것과 같다.
 run_gate "admin react-doctor" doctor_on_native_fs
-run_gate "verify:next-sharp"       repo "$NPM run verify:next-sharp"
 # vitest도 NTFS 마운트에서 느리다(react-doctor와 같은 이유). 네이티브 fs 사본에서 돌린다.
 run_gate "admin vitest" vitest_on_native_fs
 # Playwright spec·reporter 로드 검사(실행 없음, 서비스·브라우저 불필요). frontend.yml과 같은 명령.
