@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.dto import Address, Coordinate, FeatureBundle
+from kortravelmap.geocoding import AddressGeocoder
 from kortravelmap.providers.standard_data import _standard_place_to_bundle
 from kortravelmap.providers.travel_content import place_bundles
 from tests.integration._db_cleanup import truncate_committed_test_rows
@@ -35,6 +36,10 @@ _PLACES = {
 }
 
 
+async def _no_answer(_address: Address) -> Coordinate | None:
+    return None
+
+
 async def _locate(address: Address) -> Coordinate | None:
     for kind, query in (("road", address.road), ("parcel", address.legal)):
         found = _PLACES.get((kind, query or ""))
@@ -43,7 +48,9 @@ async def _locate(address: Address) -> Coordinate | None:
     return None
 
 
-async def _breweries(fetched_at: datetime, *, beverage: str = "탁주") -> list[FeatureBundle]:
+async def _breweries(
+    fetched_at: datetime, *, beverage: str = "탁주", geocoder: AddressGeocoder = _locate
+) -> list[FeatureBundle]:
     rows = [
         SimpleNamespace(
             raw={
@@ -64,7 +71,7 @@ async def _breweries(fetched_at: datetime, *, beverage: str = "탁주") -> list[
             ("은척양조장", "경북 상주시 은척면 봉중2길 16-4"),
         )
     ]
-    return await place_bundles(_DATASET, rows, fetched_at=fetched_at, address_geocoder=_locate)
+    return await place_bundles(_DATASET, rows, fetched_at=fetched_at, address_geocoder=geocoder)
 
 
 async def _existing(provider: str, dataset: str, name: str, lon: str, lat: str) -> FeatureBundle:
@@ -220,3 +227,52 @@ async def test_first_collection_reaches_the_review_queue_and_merges_into_existin
     )
     await _daily_dedup(map_client)
     assert await map_client.pending_dedup_reviews() == []
+
+
+async def _located(engine: AsyncEngine) -> set[bool]:
+    return {bool(item["located"]) for item in (await _items(engine)).values()}
+
+
+async def _reviewed(client: AsyncKorTravelMapClient) -> int:
+    await _daily_dedup(client)
+    return len(await client.pending_dedup_reviews())
+
+
+async def test_unlocated_brewery_is_filled_and_reviewed_when_the_same_source_is_located_later(
+    migrated_engine: AsyncEngine, map_client: AsyncKorTravelMapClient
+) -> None:
+    await map_client.load_feature_bundles(
+        [
+            await _existing(
+                "python-visitkorea-api",
+                "visitkorea_tourist_attractions",
+                "해창주조장",
+                "126.53800",
+                "34.51770",
+            )
+        ]
+    )
+    await _collect(map_client, await _breweries(_NOW, geocoder=_no_answer))
+    assert await _located(migrated_engine) == {False}
+    assert await _reviewed(map_client) == 0
+
+    # 원본이 그대로인 다음 수집에서 지오코더가 답하면 채워진다.
+    await _collect(map_client, await _breweries(_NOW + timedelta(days=31)))
+    assert await _located(migrated_engine) == {True}
+    assert await _reviewed(map_client) == 1
+
+
+async def test_brewery_coordinate_lost_with_a_changed_source_comes_back(
+    migrated_engine: AsyncEngine, map_client: AsyncKorTravelMapClient
+) -> None:
+    await _collect(map_client, await _breweries(_NOW))
+    assert await _located(migrated_engine) == {True}
+
+    await _collect(
+        map_client,
+        await _breweries(_NOW + timedelta(days=31), beverage="약주", geocoder=_no_answer),
+    )
+    assert await _located(migrated_engine) == {False}
+
+    await _collect(map_client, await _breweries(_NOW + timedelta(days=62), beverage="약주"))
+    assert await _located(migrated_engine) == {True}
