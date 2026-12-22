@@ -17436,7 +17436,8 @@ CREATE TABLE feature.feature_cluster_points (
     geom_ymin double precision,
     geom_ymax double precision,
     geom_bounds x_extension.geometry(Polygon,4326) GENERATED ALWAYS AS (x_extension.st_makeenvelope(geom_xmin, geom_ymin, geom_xmax, geom_ymax, 4326)) STORED
-);
+)
+WITH (autovacuum_vacuum_scale_factor='0.02', autovacuum_vacuum_insert_scale_factor='0.05', autovacuum_analyze_scale_factor='0.02');
 
 
 ALTER TABLE feature.feature_cluster_points OWNER TO ktm_feature_schema_owner;
@@ -23343,10 +23344,24 @@ CREATE INDEX idx_feature_cluster_points_coord_gist ON feature.feature_cluster_po
 
 
 --
+-- Name: idx_feature_cluster_points_kind_category; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX idx_feature_cluster_points_kind_category ON feature.feature_cluster_points USING btree (kind, category) WHERE public;
+
+
+--
 -- Name: idx_feature_cluster_points_notice_coord_gist; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
 --
 
 CREATE INDEX idx_feature_cluster_points_notice_coord_gist ON feature.feature_cluster_points USING gist (coord) WHERE (public AND ((kind)::text = 'notice'::text) AND (coord IS NOT NULL));
+
+
+--
+-- Name: idx_feature_cluster_points_page; Type: INDEX; Schema: feature; Owner: ktm_feature_schema_owner
+--
+
+CREATE INDEX idx_feature_cluster_points_page ON feature.feature_cluster_points USING btree (feature_id) INCLUDE (coord, kind, category) WHERE public;
 
 
 --

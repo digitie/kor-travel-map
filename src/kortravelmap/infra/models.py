@@ -2346,6 +2346,18 @@ class FeatureClusterPointRow(Base):
             postgresql_where=text("public AND kind = 'notice' AND coord IS NOT NULL"),
         ),
         Index(
+            "idx_feature_cluster_points_page",
+            "feature_id",
+            postgresql_include=["coord", "kind", "category"],
+            postgresql_where=text("public"),
+        ),
+        Index(
+            "idx_feature_cluster_points_kind_category",
+            "kind",
+            "category",
+            postgresql_where=text("public"),
+        ),
+        Index(
             "idx_feature_cluster_points_bounds_gist",
             "geom_bounds",
             postgresql_using="gist",

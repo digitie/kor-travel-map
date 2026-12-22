@@ -1248,7 +1248,7 @@ async def test_alembic_features_indexes_exist(
 
     T-VN-35(alembic 0086): geometry GiST는 core가 아니라 route/area **subtype**에
     있다 — 술어가 subtype 인덱스를 타야 bbox 후보 판정이 seq scan으로 퇴화하지
-    않는다(``_bbox_candidate_predicate_sql``).
+    않는다(``_bbox_geometry_ids_sql``).
     """
     async with pg_engine_with_migrations.connect() as conn:
         idx = {

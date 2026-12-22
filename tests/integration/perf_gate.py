@@ -34,6 +34,7 @@ from kortravelmap.infra.feature_repo import (
     _GET_PUBLIC_FEATURES_BY_IDS_SQL,
     _NEARBY_COORD_DISTANCE_SQL,
     _SERVICE_FEATURE_BATCH_SQL,
+    bbox_arm_binds,
     feature_match_binds,
 )
 
@@ -140,7 +141,7 @@ _BBOX_PARAMS: dict[str, Any] = {
     "providers": None,
     "attributes": None,
     **feature_match_binds(),
-    "video_repeat_ids": [],
+    **bbox_arm_binds(["place", "event"]),
     "cursor_feature_id": None,
     "limit": 200,
     "price_stale_hide_days": 4,
@@ -196,21 +197,24 @@ _CLUSTER_PARAMS: dict[str, Any] = {
     "providers": None,
     "attributes": None,
     **feature_match_binds(),
-    "video_repeat_ids": [],
     "limit": 200,
 }
 
 #: ADR-134 선택자 바인드 — PinVi 기본 묶음(kind 4 전체 + kind별 주유소 ``06020000`` 제외)과
 #: 분류 하나.
 _PINVI_DEFAULT_KINDS: Final[tuple[str, ...]] = ("event", "notice", "place", "price")
-_PINVI_DEFAULT_SELECTOR_BINDS: Final[dict[str, Any]] = feature_match_binds(
-    parse_feature_match(
-        list(_PINVI_DEFAULT_KINDS), [f"{kind}:06020000" for kind in _PINVI_DEFAULT_KINDS]
-    )
+_PINVI_DEFAULT_MATCH: Final = parse_feature_match(
+    list(_PINVI_DEFAULT_KINDS), [f"{kind}:06020000" for kind in _PINVI_DEFAULT_KINDS]
 )
-_CATEGORY_SELECTOR_BINDS: Final[dict[str, Any]] = feature_match_binds(
-    parse_feature_match(["place:02010000"], ["place:06020000"])
-)
+_CATEGORY_MATCH: Final = parse_feature_match(["place:02010000"], ["place:06020000"])
+_PINVI_DEFAULT_SELECTOR_BINDS: Final[dict[str, Any]] = {
+    **feature_match_binds(_PINVI_DEFAULT_MATCH),
+    **bbox_arm_binds(None, _PINVI_DEFAULT_MATCH),
+}
+_CATEGORY_SELECTOR_BINDS: Final[dict[str, Any]] = {
+    **feature_match_binds(_CATEGORY_MATCH),
+    **bbox_arm_binds(None, _CATEGORY_MATCH),
+}
 
 #: 목록도 id를 좁은 표에서 고른다(483).
 _COORD_SPATIAL = ("idx_feature_cluster_points_coord_gist",)

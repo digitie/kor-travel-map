@@ -32,6 +32,7 @@ from kortravelmap.infra.feature_repo import (  # noqa: PLC2701 - EXPLAIN 대상
     _FEATURE_SEARCH_BY_SCORE_SQL,
     _FEATURES_IN_BBOX_SQL,
     _NEARBY_COORD_DISTANCE_SQL,
+    bbox_arm_binds,
     feature_match_binds,
 )
 from tests.integration.perf_gate import seed_uuid_namespace
@@ -925,7 +926,7 @@ async def test_t212d_feature_hot_reads_use_spatial_and_search_indexes(
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
-            "video_repeat_ids": [],
+            **bbox_arm_binds(["place", "event"]),
             "cursor_feature_id": None,
             "limit": 200,
             "price_stale_hide_days": 4,
@@ -978,7 +979,6 @@ async def test_t212d_cluster_hot_reads_use_spatial_index_without_mv(
         "providers": None,
         "attributes": None,
         **feature_match_binds(),
-        "video_repeat_ids": [],
         "limit": 200,
     }
     for cluster_unit in ("sido", "sigungu", "eupmyeondong"):
@@ -1026,7 +1026,6 @@ async def test_t212d_geom_only_cluster_uses_subtype_gist_representatively(
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
-            "video_repeat_ids": [],
             "limit": 200,
         },
         force_index=False,
@@ -1058,7 +1057,6 @@ async def test_t212d_cluster_provider_filter_uses_spatial_index(
         "providers": ["python-visitkorea-api"],
         "attributes": None,
         **feature_match_binds(),
-        "video_repeat_ids": [],
         "limit": 200,
     }
     for cluster_unit in ("sido", "sigungu", "eupmyeondong"):
@@ -1098,7 +1096,7 @@ async def test_t212d_planner_selects_representative_indexes_without_seqscan_hint
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
-            "video_repeat_ids": [],
+            **bbox_arm_binds(["place", "event"]),
             "cursor_feature_id": None,
             "limit": 200,
             "price_stale_hide_days": 4,
