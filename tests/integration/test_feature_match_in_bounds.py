@@ -290,6 +290,10 @@ def _strip_fragment(sql: str) -> str:
     stripped = sql
     for alias in ("f", "cluster_point"):
         stripped = stripped.replace(feature_repo._feature_match_filter_sql(alias), "")
+    # 갈래를 통째로 끄는 조건에도 선택자가 있다. 옛 ``kinds`` 부분만 남긴다.
+    for kind in ("place", "notice"):
+        selectable = feature_repo._kind_selectable_sql(kind)
+        stripped = stripped.replace(selectable, selectable.partition("\n")[0])
     assert stripped != sql
     assert ":whole_kinds" not in stripped
     return stripped
