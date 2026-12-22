@@ -617,6 +617,8 @@ tier-2 100만+ harness **수 분~수십 분(CI 아님)** 을 실측·재확인�
   `diskcache` 의존 차단.
 - 호출자(PinVi)가 필요 시 자체 캐시(Redis/in-process LRU). 단 캐시 무효화
   책임은 호출자.
+- API 응답을 Valkey에 두는 안은 2026-12-22에 측정했고 구현을 보류했다 —
+  [api-response-cache.md](api-response-cache.md).
 
 ### 9.2 PostgreSQL 자체 캐시
 
