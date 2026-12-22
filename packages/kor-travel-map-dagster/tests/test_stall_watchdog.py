@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 from typing import Any
@@ -135,8 +136,9 @@ def test_reading_proc_io_does_not_count_as_progress() -> None:
     )
     seen = json.loads(probe.stdout)
     first = seen["idle"][0]
-    if first is None:
+    if not os.access("/proc/self/io", os.R_OK):
         pytest.skip("/proc/self/io 없음")
+    assert first is not None, "/proc/self/io를 읽을 수 있는데 I/O 수를 얻지 못했다"
     assert seen["threads"] == 1
     assert seen["idle"] == [first] * 6
     # 상수를 돌려줘도 통과하는 시험이 아니어야 한다 — 실제로 읽은 만큼만 움직인다.
