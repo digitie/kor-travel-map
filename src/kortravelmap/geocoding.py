@@ -184,7 +184,9 @@ __all__ = [
     "AddressResolver",
     "ObservedReverseGeocoder",
     "PrefetchingReverseGeocoder",
+    "ReverseGeocodeCache",
     "ReverseGeocodeObservation",
+    "ReverseGeocodeOptions",
     "ReverseGeocoder",
     "cached_address_resolver",
     "cached_reverse_geocoder",
@@ -256,6 +258,36 @@ class ObservedReverseGeocoder(Protocol):
     async def __call__(self, coord: Coordinate) -> Address | None: ...
 
     async def observe(self, coord: Coordinate) -> ReverseGeocodeObservation: ...
+
+
+@dataclass(frozen=True)
+class ReverseGeocodeOptions:
+    """역지오코딩 답을 바꾸는 조회 옵션. run을 넘는 캐시의 키에 모두 들어간다."""
+
+    radius_m: int | None = None
+    max_distance_m: float | None = None
+    region_fallback_radius_km: float | None = None
+
+
+class ReverseGeocodeCache(Protocol):
+    """run을 넘어 사는 역지오코딩 캐시. 호출자가 만들어 넣는다(라이브러리는 갖지 않는다, ADR-030).
+
+    두 메서드 모두 예외를 내지 않는다. 캐시가 답하지 못하면 ``get``은 None이고, 호출자는 geo를
+    부른다.
+    """
+
+    async def get(
+        self, coord: Coordinate, options: ReverseGeocodeOptions
+    ) -> ReverseGeocodeObservation | None: ...
+
+    async def put(
+        self,
+        coord: Coordinate,
+        options: ReverseGeocodeOptions,
+        observation: ReverseGeocodeObservation,
+        *,
+        dataset: DatasetRef | None,
+    ) -> None: ...
 
 
 # -- 역지오코딩 결과 캐싱 (async) ---------------------------------------------
@@ -1346,6 +1378,15 @@ endpoint 키(``reverse``·``regions_within_radius``)와 달리 이것은 역지�
 """
 
 
+_CACHE_KEYS: Final[tuple[str, ...]] = (
+    "hit",
+    "miss",
+    "stored",
+    "corrupt",
+    "error",
+    "bypassed",
+    "unavailable",
+)
 _REUSE_KEYS: Final[tuple[str, ...]] = (
     "skipped",
     "geocoded",
@@ -1416,6 +1457,28 @@ class GeoCallStats:
     실제 HTTP 수는 ``calls``다(provider 캐시가 같은 좌표를 묶으므로 행 수와 다르다).
     """
 
+    cache: Counter[str] = field(default_factory=Counter)
+    """run을 넘는 캐시의 계수. 캐시를 쓰지 않은 run은 비어 있다.
+
+    - ``hit``: 캐시가 답해 geo를 부르지 않은 좌표.
+    - ``miss``: 캐시에 없어 geo를 부른 좌표.
+    - ``stored``: geo 답을 저장한 좌표.
+    - ``corrupt``: 값이 깨져 버리고 geo를 부른 좌표(``miss``에도 센다).
+    - ``error``: 캐시 서버 오류·시간 초과.
+    - ``bypassed``: 서버 오류 뒤 쉬는 동안이거나 geo 자료 버전을 몰라 캐시를 거치지 않은 좌표.
+    - ``unavailable``: 켰는데 접속 주소가 없거나 잘못돼 캐시를 만들지 못함(1). 꺼 둔 run에는 이
+      계수들이 아예 없다.
+    """
+
+    confirm_empty_answers: Callable[[], Awaitable[None]] | None = field(
+        default=None, repr=False, compare=False
+    )
+    """적재 wrapper가 쓰기 직전에 부르는 확인. 캐시를 쓰는 역지오코더가 채운다.
+
+    캐시가 답한 run에 확인하지 않은 빈 답이 남아 있으면 geo가 살아 있는지 묻고, 장애면
+    ``GeoRequestError``를 낸다.
+    """
+
     retries: Counter[str] = field(default_factory=Counter)
     """``endpoint:원인``별 **다시 보낸 시도** 수(``원인`` = 예외 클래스명[+errno] 또는 상태 코드).
 
@@ -1461,6 +1524,8 @@ class GeoCallStats:
         metadata["geo_retries_total"] = sum(self.retries.values())
         if self.reuse:
             metadata.update({f"geo_reuse_{name}": self.reuse[name] for name in _REUSE_KEYS})
+        if self.cache:
+            metadata.update({f"geo_cache_{name}": self.cache[name] for name in _CACHE_KEYS})
         return metadata
 
     def summary(self) -> str:
@@ -1471,6 +1536,8 @@ class GeoCallStats:
             if self.reuse
             else ""
         )
+        if self.cache:
+            reuse += " · 캐시 " + " ".join(f"{name}={self.cache[name]}" for name in _CACHE_KEYS)
         if not self.calls:
             return "geo 경계 호출 0건" + reuse
         parts = [
@@ -1852,6 +1919,15 @@ class KorTravelGeoRestClient:
 # -- kor-travel-geo REST client → 콜러블 팩토리 -----------------------------------
 
 
+#: 빈 답 비율을 판정하는 최소 표본(Dagster ``GEOCODE_RATIO_MIN_SAMPLE``)과 같은 수다.
+_EMPTY_ANSWERS_PER_CHECK: Final[int] = 50
+
+#: geo가 살아 있는지 물어보는 고정 기준 좌표(서울시청, 내륙). 이 run에서 답을 아는 좌표와 함께 쓴다.
+GEO_PROBE_REFERENCE: Final[Coordinate] = Coordinate(
+    lon=Decimal("126.9779692"), lat=Decimal("37.5662952")
+)
+
+
 class _KorTravelGeoObservedReverseGeocoder:
     def __init__(
         self,
@@ -1860,26 +1936,91 @@ class _KorTravelGeoObservedReverseGeocoder:
         radius_m: int | None,
         max_distance_m: float | None,
         region_fallback_radius_km: float | None,
+        cache: ReverseGeocodeCache | None = None,
     ) -> None:
         self._client = client
+        self._cache = cache
+        self._known_good: Coordinate | None = None
+        self._unconfirmed_empty = 0
         self._radius_m = radius_m
         self._max_distance_m = max_distance_m
         self._region_fallback_radius_km = region_fallback_radius_km
+        if cache is not None and client._stats is not None:
+            client._stats.confirm_empty_answers = self._confirm_empty_answers
 
     @property
     def stats(self) -> GeoCallStats | None:
         """주입된 client의 경계 계수(없으면 None). 적재 wrapper가 관측 토큰 불일치를 본다."""
         return self._client._stats
 
+    def without_cache(self) -> _KorTravelGeoObservedReverseGeocoder:
+        """같은 client·계수로 언제나 geo에 묻는 역지오코더.
+
+        geo가 살아 있는지를 답으로 판단하는 적재(MOIS 장애 확인)가 쓴다. 캐시가 대신 답하면 geo가
+        빈 답을 내는 장애를 알아채지 못한다.
+        """
+        return _KorTravelGeoObservedReverseGeocoder(
+            self._client,
+            radius_m=self._radius_m,
+            max_distance_m=self._max_distance_m,
+            region_fallback_radius_km=self._region_fallback_radius_km,
+        )
+
     async def observe(self, coord: Coordinate) -> ReverseGeocodeObservation:
-        observation = await self._observe(coord)
+        options = ReverseGeocodeOptions(
+            radius_m=self._radius_m,
+            max_distance_m=self._max_distance_m,
+            region_fallback_radius_km=self._region_fallback_radius_km,
+        )
+        if self._cache is not None:
+            cached = await self._cache.get(coord, options)
+            if cached is not None:
+                self._known_good = coord
+                return cached
+        observation, dataset = await self._observe(coord)
         address = observation.address
         if address is None or address.bjd_code is None:
             # 행 단위 최종 빈 답 — region fallback까지 거친 결과다(run 빈 답 가드의 분자).
             self._client._note_empty(REVERSE_RESULT_EMPTY_KEY)
+            self._unconfirmed_empty += 1
+            if self._unconfirmed_empty >= _EMPTY_ANSWERS_PER_CHECK:
+                await self._confirm_empty_answers()
+        elif self._cache is not None:
+            # 빈 답은 geo의 일시적인 문제일 수 있어 저장하지 않고 매번 묻는다.
+            await self._cache.put(coord, options, observation, dataset=dataset)
         return observation
 
-    async def _observe(self, coord: Coordinate) -> ReverseGeocodeObservation:
+    async def _confirm_empty_answers(self) -> None:
+        """캐시가 답한 좌표가 섞인 run의 빈 답이 geo 장애 때문이 아닌지 확인한다.
+
+        캐시가 답을 채우면 run 전체의 빈 답 비율이 낮아져, geo가 빈 답만 내는 장애가 가려진다.
+        그래서 답을 아는 좌표를 geo에 직접 묻는다. 그 좌표가 비면 ``GEO_PROBE_REFERENCE``도 묻고, 둘
+        다 비면 장애로 보고 run을 멈춘다. 저장된 답은 옛 geo 코드의 것일 수 있다. geo가 바뀌어 그
+        좌표 하나만 빈 답이 된 것을 장애로 보면 다시 실행해도 같은 곳에서 멈춘다. 빈 답
+        ``_EMPTY_ANSWERS_PER_CHECK``건마다, 그리고 적재 wrapper가 쓰기 직전에 한 번 부른다. 빈 답이
+        먼저 오고 캐시의 답이 나중에 오거나 빈 답이 적은 run은 쓰기 직전의 확인이 잡는다. 캐시가
+        답한 적이 없는 run은 전과 똑같이 비율로만 본다.
+        """
+        if self._known_good is None or not self._unconfirmed_empty:
+            return
+        self._unconfirmed_empty = 0
+        for coord in (self._known_good, GEO_PROBE_REFERENCE):
+            observation, _ = await self._observe(coord)
+            if observation.address is not None and observation.address.bjd_code is not None:
+                return
+        raise GeoRequestError(
+            "kor-travel-geo가 전에 답한 좌표와 기준 좌표에 모두 빈 답을 낸다. 장애로 보고 멈춘다.",
+            upstream_unavailable=True,
+        )
+
+    async def _observe(
+        self, coord: Coordinate
+    ) -> tuple[ReverseGeocodeObservation, DatasetRef | None]:
+        """답과 그 답을 낸 geo 자료 버전. 주변 행정구역으로 채운 답은 버전이 None이다.
+
+        주변 행정구역 응답에는 버전이 없고, 도로명·우편번호가 빠진 불완전한 답이다. 그래서 캐시가
+        저장하지 않는다.
+        """
         response = await self._client.reverse(
             float(coord.lon), float(coord.lat), radius_m=self._radius_m
         )
@@ -1896,7 +2037,7 @@ class _KorTravelGeoObservedReverseGeocoder:
         if (
             address is not None and address.bjd_code is not None
         ) or self._region_fallback_radius_km is None:
-            return ReverseGeocodeObservation(address, tuple(names))
+            return ReverseGeocodeObservation(address, tuple(names)), response.dataset
 
         regions = await self._client.regions_within_radius(
             lon=float(coord.lon),
@@ -1912,9 +2053,9 @@ class _KorTravelGeoObservedReverseGeocoder:
         if region_address is None or region_address.bjd_code is None:
             self._client._note_empty("regions_within_radius")
         if address is None or region_address is None:
-            return ReverseGeocodeObservation(
-                region_address or address,
-                tuple(names),
+            return (
+                ReverseGeocodeObservation(region_address or address, tuple(names)),
+                None,
             )
         merged = address.model_copy(
             update={
@@ -1929,7 +2070,7 @@ class _KorTravelGeoObservedReverseGeocoder:
                 or region_address.sigungu_name,
             }
         )
-        return ReverseGeocodeObservation(merged, tuple(names))
+        return ReverseGeocodeObservation(merged, tuple(names)), None
 
     async def __call__(self, coord: Coordinate) -> Address | None:
         return (await self.observe(coord)).address
@@ -2056,19 +2197,21 @@ def kor_travel_geo_reverse_geocoder(
     radius_m: int | None = None,
     max_distance_m: float | None = None,
     region_fallback_radius_km: float | None = None,
+    cache: ReverseGeocodeCache | None = None,
 ) -> ObservedReverseGeocoder:
     """kor-travel-geo REST client → 대표 주소와 후보집합을 보존하는 역지오코더.
 
     일반 ``ReverseGeocoder``처럼 호출하면 대표 ``Address``만 반환하고, ``observe``는
     경계 좌표 검증에 필요한 reverse 후보 전체의 시군구명도 함께 반환한다.
     ``region_fallback_radius_km``를 지정하면 주소 후보가 없을 때 중심 좌표가 포함된
-    행정구역을 조회해 최소 코드를 보강한다.
+    행정구역을 조회해 최소 코드를 보강한다. ``cache``를 주면 저장된 답을 먼저 찾는다.
     """
     return _KorTravelGeoObservedReverseGeocoder(
         client,
         radius_m=radius_m,
         max_distance_m=max_distance_m,
         region_fallback_radius_km=region_fallback_radius_km,
+        cache=cache,
     )
 
 
