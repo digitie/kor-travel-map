@@ -116,7 +116,7 @@ async def seed_travel_items(session: AsyncSession, batch: Sequence[FeatureBundle
                 collection="visiting-breweries",
                 external_id=f"15048756:{src.source_entity_id}",
                 name=bundle.feature.name,
-                address=bundle.feature.address.road,
+                address=bundle.feature.address.road or bundle.feature.address.legal,
                 source_key=src.source_record_key,
             )
     if rows:

@@ -5403,6 +5403,8 @@ _COORDINATE_BACKFILL_SCOPES: Final[frozenset[tuple[str, str]]] = frozenset({
     ("python-krheritage-api", "krheritage_heritage_features"),
     # 행사 좌표는 장소 Feature·주소에서 온다(#1468 D) — 장소가 나중에 적재되면 같은 원본에 채운다.
     ("python-krheritage-api", "krheritage_event_list"),
+    # 원천에 좌표가 없다. 지오코더가 한 번 답하지 못한 곳도 다음 수집에서 채워 중복 비교에 들어간다.
+    ("python-datagokr-api", "datagokr_visiting_breweries"),
 })
 
 _STORED_COORD_IS_NULL_SQL: Final[str] = """

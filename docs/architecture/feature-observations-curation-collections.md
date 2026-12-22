@@ -213,6 +213,10 @@ Feature merge로 item UUID를 분리해도 관계를 잃지 않는다.
 시스템이 연결했고 운영자 소유 필드를 고치지 않은 것만 숨긴다. 숨길 항목이 20%를 넘으면(주소 표기가 바뀐 경우 포함) 숨기지 않고 적재째 되감는다. 분모는 이번 명단과
 숨길 항목을 더한 수다(`core/snapshot_shrink.py`, 확인한 실행만 run tag `kor_travel_map.allow_snapshot_shrink=true`).
 
+찾아가는 양조장은 수집할 때 기존 장소에 바로 연결하지 않고 새 장소로 넣는다. 같은 곳은 매일 도는 중복 탐지(`consistency_dedup_refresh`)가 TourAPI 관광지·체험마을과
+300 m 안에서 비교해 검토 목록에 올리고, 관리자가 합치면 먼저 있던 장소가 남아 명단 항목이 그 장소를 가리킨다. 좌표가 없는 양조장은 비교되지 않으므로 직접 확인한다.
+원천의 주소 칸에는 도로명과 지번이 섞여 있어 나눠서 묻고, 옛 시도 이름은 지금 이름으로 바꿔 묻는다. 식별 키는 원문 주소로 만든다.
+
 Feature merge는 source presence를 OR하고 `source_updated_at`과 `operator_updated_at`을 각각
 provider 필드와 operator override의 독립 revision으로 사용하며 tombstone을 최우선한다.
 import는 advisory→Feature→collection→item, merge는 정렬한 master/loser
