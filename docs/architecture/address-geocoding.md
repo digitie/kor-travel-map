@@ -128,8 +128,8 @@ async with httpx.AsyncClient(base_url=settings.kor_travel_geo_base_url) as http:
         api_key=settings.kor_travel_geo_api_key,
     )
     reverse = kor_travel_geo_reverse_geocoder(client, max_distance_m=50)
-    resolve = kor_travel_geo_address_resolver(client, min_confidence=0.5)
-    geocode = kor_travel_geo_address_geocoder(client, min_confidence=0.5)
+    resolve = kor_travel_geo_address_resolver(client)
+    geocode = kor_travel_geo_address_geocoder(client)
 
     addr = await reverse(Coordinate(lon=Decimal("127.0"), lat=Decimal("37.5")))
     resolved = await resolve(Address(road="서울특별시 영등포구 여의공원로 120"))
@@ -137,7 +137,12 @@ async with httpx.AsyncClient(base_url=settings.kor_travel_geo_base_url) as http:
 ```
 
 매핑은 §4. `status != "OK"`/결과 없음/(reverse) `max_distance_m` 초과/(geocode)
-`min_confidence` 미달이면 `None`. 자릿수가 틀린 코드(bjd/sigungu/zipcode/admin_dong)는
+`min_confidence` 미달/(geocode) geo가 `ambiguous`라고 답함이면 `None`. geocode의 하한은
+`ADDRESS_CODE_MIN_CONFIDENCE`(0.6)가 기본값이다. geo는 행정구역을 하나로 정하지 못한 지번에
+0.5 이하를 준다. 좌표를 핀으로 쓰는 하한은 따로 0.9다(`ADDRESS_PIN_MIN_CONFIDENCE`). `None`을
+받은 호출자는 다음 경로로 간다. 오프라인 업로드는 좌표 역지오코딩으로 코드를 구한다. 그것도 안
+되면 검증은 그 행을 오류로 적고, 적재는 전체를 `load_failed`로 기록한다. MOIS는 좌표
+역지오코딩을 먼저 하므로 코드가 빈 채로 적재한다. 자릿수가 틀린 코드(bjd/sigungu/zipcode/admin_dong)는
 `None`으로 떨어뜨려 `Address` validator 거부를 피한다.
 
 ### 3.1 v2 REST 응답 → `Address` 매핑 (reverse)

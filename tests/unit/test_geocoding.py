@@ -23,6 +23,8 @@ from pydantic import SecretStr
 from kortravelmap.core.exceptions import GeoRequestError
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.geocoding import (
+    ADDRESS_CODE_MIN_CONFIDENCE,
+    ADDRESS_PIN_MIN_CONFIDENCE,
     GeoCallStats,
     KorTravelGeoRestClient,
     cached_address_resolver,
@@ -2056,3 +2058,87 @@ def test_rest_client_default_does_not_retry() -> None:
 
     asyncio.run(_run())
     assert len(calls) == 1
+
+
+# ─── 하나로 정하지 못한 지번 답은 쓰지 않는다 ─────────────────────────────────
+
+
+def _geocode_payload(
+    *confidences: float, ambiguous: bool | None = None, bjd_code: str = "4377034021"
+) -> dict[str, Any]:
+    """geo ``/v2/geocode`` 응답. ``ambiguous``가 None이면 그 필드가 없는 옛 응답이다."""
+    payload: dict[str, Any] = {
+        "status": "OK",
+        "candidates": [
+            {
+                "confidence": confidence,
+                "match_kind": "parcel",
+                "point": {"lon": 127.4954, "lat": 37.0011},
+                "address": {"full": "충청북도 음성군 삼성면", "legal_dong_code": bjd_code},
+                "region": {"sig_cd": bjd_code[:5], "bjd_cd": bjd_code},
+            }
+            for confidence in confidences
+        ],
+    }
+    if ambiguous is not None:
+        payload["ambiguous"] = ambiguous
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("payload", "kept"),
+    [
+        # geo가 모호하다고 답한 지번. 옛 geo처럼 필드가 없어도 신뢰도로 걸러진다.
+        (_geocode_payload(0.5, ambiguous=True), False),
+        (_geocode_payload(0.5, 0.5, ambiguous=True), False),
+        (_geocode_payload(0.5), False),
+        (_geocode_payload(0.59, ambiguous=False), False),
+        # 신뢰도가 높아도 모호하다고 밝힌 답은 버린다.
+        (_geocode_payload(1.0, 0.7, ambiguous=True), False),
+        # 경계, 외부 답 둘, 이름이 바뀐 읍·면, 정확 일치.
+        (_geocode_payload(0.6, ambiguous=False), True),
+        (_geocode_payload(0.65, ambiguous=False), True),
+        (_geocode_payload(0.7, ambiguous=False), True),
+        (_geocode_payload(1.0), True),
+    ],
+)
+def test_default_floor_drops_undecided_geocode_answers(
+    payload: dict[str, Any], kept: bool
+) -> None:
+    async def _run() -> tuple[Address | None, Coordinate | None]:
+        async with _mock_client(lambda _request: httpx.Response(200, json=payload)) as http:
+            client = _geo_client(http)
+            address = Address(road="충청북도 충주시 삼성면 용대리 6-1")
+            return (
+                await kor_travel_geo_address_resolver(client, fallback="api")(address),
+                await kor_travel_geo_address_geocoder(client, fallback="api")(address),
+            )
+
+    resolved, coord = asyncio.run(_run())
+    assert (resolved is not None) is kept
+    assert (coord is not None) is kept
+    if resolved is not None:
+        assert resolved.bjd_code == "4377034021"
+
+
+def test_address_resolver_tries_the_lot_address_after_an_undecided_road_answer() -> None:
+    """도로명 답이 모호하면 버리고 지번으로 다시 묻는다."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "road_address" in _body(request):
+            return httpx.Response(200, json=_geocode_payload(0.5, ambiguous=True))
+        return httpx.Response(200, json=_geocode_payload(1.0, bjd_code="4313031021"))
+
+    async def _run() -> Address | None:
+        async with _mock_client(handler) as http:
+            resolver = kor_travel_geo_address_resolver(_geo_client(http), fallback="api")
+            return await resolver(Address(road="충주시 삼성면 1", legal="충주시 앙성면 용대리 1"))
+
+    resolved = asyncio.run(_run())
+    assert resolved is not None
+    assert resolved.bjd_code == "4313031021"
+
+
+def test_pin_floor_stays_above_the_code_floor() -> None:
+    assert ADDRESS_CODE_MIN_CONFIDENCE == 0.6
+    assert ADDRESS_PIN_MIN_CONFIDENCE == 0.9
