@@ -18,3 +18,12 @@
 - 휴게소 ↔ 주유소 연결 규칙의 근거와 실측은 transport 문서에 없어 `etl/rest-area-fuel-link.md`에 남겼다. transport로 옮기면 지울 수 있다.
 - 관측 스택 포트 안내를 실제 값(Prometheus 12102, cAdvisor 12103, Grafana 12104)으로 고쳤다. n150에서 듣는 포트와 Manager 설정으로 확인했다.
 - 대상 코드가 없어진 열린 할 일(`T-STATE-VALKEY-GEN-LEAK` 등)은 닫지 않고 표시만 했다. 소유자 확인이 필요하다.
+
+## 2026-12-22 — 간헐적으로 실패하던 멈춤 감시 시험을 고침
+
+- `test_reading_proc_io_does_not_count_as_progress`가 CI에서 가끔 실패했다. `/proc/self/io`는 프로세스 전체를 센다. pytest-xdist worker에서는
+  execnet 수신 스레드가 다음 시험 묶음을 파이프로 받으며 값을 늘린다. 스레드별 I/O와 스택으로 확인했고, xdist 없이는 나타나지 않았다. 제품 코드의 문제는
+  아니다.
+- 스레드가 하나뿐인 하위 프로세스에서 재도록 바꿨다. 실제로 읽은 만큼 값이 늘어나는지도 함께 본다. 호출마다 값이 느는 옛 결함과 상수를 돌려주는 결함을 넣으면
+  모두 실패한다.
+- 다음: kor-travel-common의 `tests/test_stall_watchdog.py`에도 같은 시험이 있다. 같은 방법으로 고친다.
