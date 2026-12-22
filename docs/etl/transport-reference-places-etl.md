@@ -123,7 +123,6 @@ ADR-114는 transport의 **현재값**(유가·돌발)을 Valkey로 옮기고 PG 
   다시 주조된다(옛 Feature 퇴역 + 새 Feature). 노선 추가로는 바뀌지 않는다.
 - 분류는 운영기관으로 가른다 — 한국철도공사가 운영하는 수도권 전철 역(선릉·구로 등)도 기차역이다.
   검색 그룹은 둘 다 1이라 순위에는 영향이 없다.
-- Valkey 휴게소 상태(`/v1/service/transport/rest-areas`)도 같은 표시 이름을 낸다(스키마 불변).
 - 검색 cursor v3은 배포 뒤 VERSION_UNSUPPORTED다(순위 값의 뜻이 바뀌었다).
 
 ## transport 조회 키 (2026-12-02 추가)
@@ -169,7 +168,8 @@ export를 **직접** 부른다(주유소가 먼저 그렇게 간다). PinVi는 �
   모두 덮는다). 선택 칸의 `""`·공백은 null로 바꾼다. 공항 ICAO가 대문자 4자(영숫자)가 아니면 null로 두고 적재는
   계속한다(원문은 `facility_info.icao_code`·raw에 남는다). IATA는 자연키라 엄격하다 — 이상한 행 하나가 주간·월간 적재
   전체를 실패시키지 않게 하는 것이 목적이다.
-- **주유소 `kind="fuel_station"`**(2026-12-05 소유자 승인, `T-TRANSPORT-REF-FUEL`): `natural_key`(오피넷 `uni_id`)와 Map
+- **주유소 `kind="fuel_station"`**(2026-12-05 소유자 승인. 아래의 Map 상태 표면은 ADR-138로 없어졌고 지금은 PinVi가 같은 id로 transport의
+  `/v1/service/transport/fuel-stations/{id}`를 부른다): `natural_key`(오피넷 `uni_id`)와 Map
   주유소 **상태** id `state_feature_id`(`/v1/service/transport/fuel-stations/{id}`, `providers.opinet.fuel_station_state_feature_id`
   — Valkey 상태 값과 같은 함수). 종전 판단("두지 않는다")은 주유소 place 퇴역이 열려 있을 때의 것이었다. 주유소가 PG place로
   남으면서 검색·지도에서 연 주유소(PG UUID)가 현재가 없는 일반 카드로 열리는 결함이 남았고, 이 키가 그 다리다 — 가격은 여전히

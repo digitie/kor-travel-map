@@ -1598,6 +1598,8 @@ ADR-120이 취소).
 
 ## T-FUEL-PAYLOAD-STABLE
 
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
+
 주유소 place payload 정규화 + 매일 적재(PR #1635). 적재가 끝나(ADR-138) 아래 배포 뒤 확인은 할 수 없다. 이유는 ADR-114 "계속 지킬 세부 결정".
 
 - [ ] PR #1635 머지·배포(적대 리뷰 2인).
@@ -1606,6 +1608,8 @@ ADR-120이 취소).
   새 휘발 키를 찾아 `OPINET_STATION_VOLATILE_RAW_KEYS`에 더하고 다시 확인한다.
 
 ## T-TRANSPORT-REF-FUEL
+
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
 
 주유소 place `transport_ref.kind="fuel_station"`(uni_id + Map 주유소 상태 id) + PinVi 검색·지도에서 연 주유소에 가격 카드(소유자
 승인 2026-12-05).
@@ -1616,6 +1620,8 @@ ADR-120이 취소).
   `/v1/service/transport/fuel-stations/{id}`가 200이며, PinVi 검색으로 연 그 주유소 카드에 가격 칸이 보임을 확인한다.
 
 ## T-STATE-VALKEY-GEN-LEAK
+
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
 
 운영 Map Valkey에 `transport.fuel_stations` 옛 세대 8개(약 7 MB)가 grace TTL로 사라지지 않고 남아 있다(journal 2026-12-02 실측).
 `maxmemory 1gb`·`noeviction`이라 쌓이면 교체 쓰기가 실패한다. 모두 참이면 닫는다:
@@ -1629,6 +1635,8 @@ ADR-120이 취소).
   `transport.fuel_stations` 세대가 current·previous(+ grace 안의 것)만 남는 것과 메모리 감소를 journal에 적는다.
 
 ## T-STATE-PRICE-HISTORY-RETIRE
+
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
 
 ADR-135가 지목한 중계 잔재. Map `GET /v1/service/transport/fuel-stations/{id}/price-history`는 코드상 PinVi가 transport T4를
 직접 부를 토큰이 없을 때의 fallback이다. 그런데 **2026-12-04 운영 실측(읽기 전용)**: Map API `KOR_TRAVEL_MAP_TRANSPORT_PRICE_HISTORY_ENABLED=true`,
@@ -1645,6 +1653,8 @@ PinVi transport 토큰 set인데도 PinVi → Map 프록시 호출이 11-05~12-0
 
 ## T-STATE-WEATHER-DAILY-RETIRE
 
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
+
 PinVi ADR-086·weather ADR-107: 지난 날 아침/점심/저녁은 상세라 weather 직결이고 Map `weather.daily_summaries`(운영 18.3 MB,
 weather 최대)는 걷는다. 2026-12-04 운영 실측: PinVi `PINVI_KOR_TRAVEL_MAP_WEATHER_ENABLED=true`, 30일 Map `locations/batch`
 43,262건 — PinVi는 운영에서 Map weather를 실제로 읽으므로 섹션별 소비를 먼저 끊어야 한다. 모두 참이면 닫는다:
@@ -1659,6 +1669,8 @@ weather 최대)는 걷는다. 2026-12-04 운영 실측: PinVi `PINVI_KOR_TRAVEL_
 
 ## T-STATE-WEATHER-READ-TOKEN
 
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
+
 ADR-114 "결과"의 받아들인 위험: Map Dagster가 weather **관리자** 토큰(`KOR_TRAVEL_WEATHER_ADMIN_TOKEN`)으로 W1~W5 export를 읽는다.
 모두 참이면 닫는다:
 
@@ -1668,6 +1680,8 @@ ADR-114 "결과"의 받아들인 위험: Map Dagster가 weather **관리자** �
 
 ## T-STATE-AIRPORTS-SINGLE
 
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
+
 (선택) 공항 15곳의 정본은 PG place(ADR-120) + `transport_ref`다. Valkey `transport.airports`는 시간 민감 값이 없는 두 번째
 카탈로그다. 모두 참이면 닫는다(하지 않기로 하면 소유자 결정과 함께 "하지 않음"으로 닫는다):
 
@@ -1676,6 +1690,8 @@ ADR-114 "결과"의 받아들인 위험: Map Dagster가 weather **관리자** �
   키 정리 확인.
 
 ## T-REST-AREA-IDENTITY
+
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
 
 휴게소 키가 transport 키를 따라 한 번 바뀌는 배포(ADR-136, `docs/etl/rest-area-fuel-link.md` §5). **2026-12-22 운영 확인**: 새 키의 활성 휴게소 215,
 옛 키의 퇴역 휴게소 215, 휴게소를 가리키는 활성 큐레이션 항목 0. 아래 job·재매핑 도구는 ADR-138로 없어졌다. 모두 참이면 닫는다:
@@ -1734,11 +1750,13 @@ MCST `media_famous_place`와 국가유산이 같은 장소를 두 Feature로 낸
 
 ADR-120(2026-11-09, #1459). Map은 transport 휴게소·공항(기존)과 철도역·항구(신규, alembic 438)를 검색되는 place로 둔다.
 
-- [ ] 배포 뒤 휴게소 job 1회: active 215건의 이름이 "…휴게소"꼴이고 "강릉휴게소"·"횡성휴게소"가 1위다.
+- [ ] 운영 검색에서 active 215건의 이름이 "…휴게소"꼴이고 "강릉휴게소"·"횡성휴게소"가 1위다.
 - [ ] "양양국제공항" 검색 1위가 공항 Feature다(운영 `/v1/features/search`).
-- [ ] transport `TRANSPORT_MAP_CURRENT_ENABLED`·철도/해운 기준정보 수집 활성화(Codex) 뒤 철도역·항구 job 1회 성공, 두 weekly schedule start.
-- [ ] 첫 적재 실측(역 행 수 → Feature 수, 좌표 없는 행 수, 항구 수)을 ADR-120 설계 문서(`etl/transport-reference-places-etl.md`)에 적고 ADR-120을 accepted로 올린다.
-- [ ] 일반·고속철도 전용 역(전주·순천·익산·여수엑스포·신경주·안동·단양)과 버스터미널(`/bus-terminals`)의 원천을 소유자와 정한다.
+- [x] transport `TRANSPORT_MAP_CURRENT_ENABLED`·철도/해운 기준정보 수집 활성화(Codex) 뒤 철도역·항구 job 1회 성공, 두 weekly schedule start.
+  ✅ 주간 schedule 3회 연속 성공(2026-12-01, 종전 ADR-120 상태 갱신). 적재는 ADR-138로 끝났다.
+- [x] 첫 적재 실측(역 행 수 → Feature 수, 좌표 없는 행 수, 항구 수)을 ADR-120 설계 문서(`etl/transport-reference-places-etl.md`)에 적고 ADR-120을 accepted로 올린다.
+- [x] ~~일반·고속철도 전용 역(전주·순천·익산·여수엑스포·신경주·안동·단양)과 버스터미널(`/bus-terminals`)의 원천을 소유자와 정한다.~~
+  철회 — 새 교통 시설은 Map에 싣지 않는다(ADR-138). 필요하면 transport에서 정한다.
 
 ## T-MOIS-LODGING-FIRST
 
@@ -2466,10 +2484,10 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 | `architecture/transport-separation-plan.md` | 삭제 | 이행이 끝난 계획이다. 순서와 복구는 ADR-138에 있다 |
 | `runbooks/weather-forecast-guard.md` | 삭제 | 대상 작업이 없다 |
 | `etl/weather-feature-normalization.md` | 축소 | `WeatherValue` 정의가 코드에 남았고 metric_key 표가 weather 저장소에 없다. 정의만 남겼다 |
-| `etl/rest-area-fuel-link.md` | 축소 | 정체 규칙은 저장된 휴게소에 쓰인다. 연결 규칙의 근거와 실측이 transport 문서에 없다 |
+| `etl/rest-area-fuel-link.md` | 축소 | 정체 규칙은 저장된 휴게소에 쓰인다. 연결 규칙의 근거와 실측은 transport `rest-area-links.md`로 옮겼다(transport #461) |
 | `etl/notice-feature-etl.md` | 축소 | 산사태 예보와 공용 정의만 남겼다 |
 | `etl/transport-reference-places-etl.md` | 유지·보강 | 표시 이름, 검색 순위, `transport_ref`가 현행이다. 끝난 부분을 머리말에 적었다 |
-| `etl/weather-forecast-incremental-ingest.md`, `etl/rest-area-food-etl.md` | 유지 | 종전 ADR-122·127의 원문이다. transport 코드가 127을 근거로 인용한다 |
+| `etl/weather-forecast-incremental-ingest.md`, `etl/rest-area-food-etl.md` | 유지 | 종전 ADR-122·127의 기록이다. transport 코드가 127을 근거로 인용한다. 127의 연결 규칙은 transport로 옮겼다 |
 | `architecture/geo-transport-odroid-host-move.md` | 유지 | geo 주소와 timeout 결정이 현행이다 |
 | `etl/upstream-quota.md` | 유지 | 한도 실측 기록이고 시험이 읽는다. 머리말이 이력 범위를 밝힌다 |
 | `external-apis.md`, `architecture/{provider-contract,data-model,address-geocoding,architecture}.md`, `etl/address-geocoding.md`, `runbooks/docker-app.md`, `integration-map.md`, `deploy.md`, `dev-environment.md`, `poi-cache-update-targets.md` | 해당 부분만 수정 | 없는 적재를 현재형으로 적은 부분을 지웠다 |

@@ -15,9 +15,10 @@
 
 - 문서 11개를 지우고 3개를 줄였다. 계속 지킬 결정은 ADR-104·105·106·114로, 저장된 교통 장소의 식별자는
   `etl/transport-reference-places-etl.md`로 옮겼다. 문서별 판정은 acceptance §T-DOCS-MOVED에 있다.
-- 휴게소 ↔ 주유소 연결 규칙의 근거와 실측은 transport 문서에 없어 `etl/rest-area-fuel-link.md`에 남겼다. transport로 옮기면 지울 수 있다.
+- 휴게소 ↔ 주유소 연결 규칙의 근거와 실측은 transport 문서에 없어 새 문서로 옮겼다(transport #461). Map에는 링크와 정체 규칙만 둔다.
 - 관측 스택 포트 안내를 실제 값(Prometheus 12102, cAdvisor 12103, Grafana 12104)으로 고쳤다. n150에서 듣는 포트와 Manager 설정으로 확인했다.
-- 대상 코드가 없어진 열린 할 일(`T-STATE-VALKEY-GEN-LEAK` 등)은 닫지 않고 표시만 했다. 소유자 확인이 필요하다.
+- 대상이 없어진 할 일 8개를 소유자 승인으로 "하지 않음"으로 닫았다. `T-STATE-03`의 물리 삭제와 `T-TRANSPORT-PLACES`의 검색 확인은 남긴다.
+- Map 저장소의 코드, 설정, 환경 변수에는 Valkey가 남아 있지 않다. 문서에는 결정 기록과 날짜가 있는 이력에만 나온다.
 
 ## 2026-12-22 — 간헐적으로 실패하던 멈춤 감시 시험을 고침
 

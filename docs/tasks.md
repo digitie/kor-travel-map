@@ -60,42 +60,13 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   정확히 재생성됨). 원인·해제 조건은 `docs/resume.md` 2026-09-20 (2) 항목 참조 —
   요약: PinVi에 실제 커밋 하나 → 새 pinset → `chain17.sh` 재실행.
 
-**weather·transport 메모리 상태(종료)** — ADR-137·138이 Map의 중계와 적재를 끝냈고 2026-12-21 배포로 운영에 반영됐다. 아래 `T-STATE-03`의 ③을 빼면 대상 코드가 Map에 없다. 나머지 항목은 소유자 확인 뒤 "하지 않음"으로 닫는다. 남길 결정은 [ADR-114](adr/114-weather-transport-state-in-memory-db.md)에 있다.
-
-- [ ] T-STATE-VALKEY-GEN-LEAK — **운영 Valkey `transport.fuel_stations` 옛 세대 8개(약 7 MB) 미정리**
-
-  `noeviction` 아래 쌓이면 쓰기 실패로 번진다. D3 grace TTL 정리 경로의 원인을 찾아 고치고, 남은 옛 세대가 다음 적재로 걷히는 것을 운영에서 확인한다.
-
-- [ ] T-STATE-PRICE-HISTORY-RETIRE — **Map 가격 추이 프록시 퇴역(ADR-135)**
-
-  선행: 운영에서 PinVi가 토큰이 있는데도 프록시를 39회 불렀다(11-05~12-01) — 원인을 찾고 fallback을 지운다. 그 뒤 Map route·설정 제거, 재vendor·Manager env 제거·회전.
-
-- [ ] T-STATE-WEATHER-DAILY-RETIRE — **Map `weather.daily_summaries` 퇴역(+ `forecast_external` 사용 확인)**
-
-  선행: PinVi trip view의 지난 날 요약을 weather 직결로 옮긴다. 그 뒤 데이터셋·job·schedule·묶음 section을 지우고 재vendor·회전·Valkey 키 정리를 확인한다.
-
-- [ ] T-STATE-WEATHER-READ-TOKEN — **Map Dagster의 weather 관리자 토큰을 읽기 전용 export 토큰으로**
-
-  ADR-114 "받아들인 위험" 해소. weather 저장소가 W1~W5 export에 읽기 전용 토큰을 허용한 뒤 Manager가 Map code-server 토큰을 바꾼다.
-
-- [ ] T-STATE-AIRPORTS-SINGLE — **(선택) Valkey `transport.airports` 퇴역 — 공항 카탈로그는 PG place 하나로**
-
-  선행: PinVi 공항 레이어를 PG in-bounds로 그린다. 그 뒤 Map airports route·job을 지운다.
+**weather·transport 메모리 상태(종료)** — ADR-137·138이 Map의 중계와 적재를 끝냈다. 대상이 없어진 할 일 8개는 2026-12-22에 `tasks-done.md`로 옮겼다. 남은 것은 아래
+하나다. 남길 결정은 [ADR-114](adr/114-weather-transport-state-in-memory-db.md)에 있다.
 
 - [ ] T-STATE-03 — **PG transport feature 퇴역: ③ 물리 삭제만 남음**
 
   ① 유가·돌발 퇴역은 419로 운영 적용 완료. ② **하지 않음**(2026-12-05 소유자 — 주유소도 PG place로 남는다, 적재 churn은
   payload 정규화 PR #1635). ③ 물리 삭제(퇴역 price 자식 11,820·legacy alias 등)는 관찰 1주·소유자 확인.
-
-- [ ] T-FUEL-PAYLOAD-STABLE — **주유소 place payload 정규화 + 매일 적재(PR #1635)** — 배포 뒤 둘째 적재의
-  `fuel_station_payload_changed_ratio`·run 시간·stamp 수 확인. 적재가 끝나(ADR-138) 확인할 실행이 없다.
-
-- [ ] T-TRANSPORT-REF-FUEL — **`transport_ref.kind="fuel_station"`(uni_id + Valkey state id) + PinVi 검색 주유소 가격 카드**
-  (소유자 승인 2026-12-05, Map PR #1639 — #1635 위에 쌓음, PinVi 별도 PR).
-
-- [ ] T-REST-AREA-IDENTITY — **휴게소 정체 한 번의 변화(ADR-136): PinVi 파서 → Map → transport#324 → 확인**
-
-  설계 [etl/rest-area-fuel-link.md](etl/rest-area-fuel-link.md) §5. PG 정체 재결박 `T-REST-AREA-IDENTITY-REBIND`는 선택.
 
 **geo 부하 줄이기(소유자 결정 2026-10-23)** — 0단계는 비-MOIS 적재의 저장값 재사용이다(종전 ADR-116).
 
@@ -190,9 +161,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   `provider_event_required_details_v1`(옛 `provider_initial` 생성 격리 포함) 격리만 원천이 채우면 풀고, 장소 없는 옛 KHA는 후계가 있으면 은퇴(provider-contract §7.1). 남은 것: 배포 뒤 수 확인. 해제 조건은 acceptance.
 
-- [ ] T-TRANSPORT-PLACES — **transport 철도역·항구 첫 적재와 남은 교통 거점 원천**
+- [ ] T-TRANSPORT-PLACES — **저장된 휴게소·공항의 검색 순위 확인만 남음**
 
-  ADR-120 Map 쪽은 구현했다. transport T3 export 활성화 뒤 첫 적재·검색 확인, 일반·고속철도 전용 역과 버스터미널 원천이 남았다. 해제 조건은 acceptance.
+  첫 적재는 끝났고, 새 교통 시설은 ADR-138 뒤 Map에 싣지 않는다. 남은 것은 운영 공개 검색 두 가지다. 해제 조건은 acceptance.
 
 - [ ] T-TRANSPORT-REF-OWNED — **`facility_info.transport_ref`를 원천 소유로(운영자 override·수동 생성이 위조 키를 공개하지 못하게)**
 

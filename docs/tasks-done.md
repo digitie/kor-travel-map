@@ -1,5 +1,20 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-22 — ADR-137·138로 대상이 없어진 할 일을 닫음(소유자 승인)
+
+아래는 완료가 아니라 **하지 않음**이다. 대상 코드가 `origin/main` `d2e269f3e`에 없는지 하나씩 확인했다. 운영 Map 컨테이너에도 weather·transport·Valkey 연결 설정이 없다.
+
+- [x] T-STATE-VALKEY-GEN-LEAK — **하지 않음.** 세대를 쓰는 코드와 job이 없다. 누수를 고친 #1618은 머지됐고, 남은 세대는 Map Valkey 컨테이너를 내리면 함께 없어진다.
+- [x] T-STATE-PRICE-HISTORY-RETIRE — **하지 않음.** 가격 추이 route, 프록시, 설정이 ADR-138로 모두 없어졌다. PinVi는 transport를 직접 부른다.
+- [x] T-STATE-WEATHER-DAILY-RETIRE — **하지 않음.** `daily_summaries`와 `forecast_external`의 데이터셋·job·schedule이 ADR-137로 모두 없어졌다.
+- [x] T-STATE-WEATHER-READ-TOKEN — **하지 않음.** Map이 weather를 부르지 않아 바꿀 토큰이 없다. ADR-114의 받아들인 위험도 해소됐다.
+- [x] T-STATE-AIRPORTS-SINGLE — **하지 않음.** Map의 공항 route와 상태 job이 없다. 공항은 저장된 PG place 하나다.
+- [x] T-FUEL-PAYLOAD-STABLE — **남은 확인은 하지 않음.** payload 정규화(#1635)는 머지됐지만 적재가 끝나 둘째 적재를 잴 수 없다. 이유와 실측은 ADR-114에 남겼다.
+- [x] T-TRANSPORT-REF-FUEL — **남은 확인은 하지 않음.** #1639는 머지됐고 `transport_ref`를 내는 코드는 main에 그대로 있다. 운영의 활성 주유소 11,920곳 중 11,864곳에 키가 저장돼 있다(2026-12-22 읽기
+  전용). 확인하려던 Map의 주유소 상태 route가 없어졌고, 가격 카드는 PinVi가 transport로 직접 그린다.
+- [x] T-REST-AREA-IDENTITY — **남은 확인은 하지 않음.** 정체 변화는 끝났다(새 키 활성 215, 옛 키 퇴역 215). 확인하려던 job과 재매핑 도구는 없어졌다. 선택 항목 `T-REST-AREA-IDENTITY-REBIND`도
+  하지 않는다. 옛 휴게소를 가리키는 활성 큐레이션 항목은 0건이다.
+
 ## 2026-12-22 — 옮겨 간 weather·transport 문서 정리
 
 - [x] T-DOCS-MOVED — **weather·transport로 옮겨 간 기능의 문서를 조사해 지우거나 줄였다.** 문서 11개를 지우고, 계속 지킬 결정은 ADR-104·105·106·114에

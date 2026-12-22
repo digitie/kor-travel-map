@@ -9,7 +9,8 @@
   ADR-106(transport 원천), ADR-114(Valkey 상태 — PG 휴게소 유가 Feature는 결정 7·migration 419로 이미 퇴역),
   ADR-127(휴게소 ↔ 한국도로공사 코드 연결). 영향 받는 소비자: PinVi(휴게소 `fuel_prices`, 휴게소 Feature를 가리키는
   여행 POI).
-- 설계 문서: [rest-area-fuel-link.md](../etl/rest-area-fuel-link.md) — 정체와 연결 규칙, 실측, 한 번의 정체 변화(적재·관측 부분은 2026-12-22에 지움)
+- 설계 문서: [rest-area-fuel-link.md](../etl/rest-area-fuel-link.md) — 정체와 한 번의 정체 변화. 연결 규칙과 실측은 2026-12-22에 kor-travel-transport
+  [휴게소 연결 규칙](https://github.com/digitie/kor-travel-transport/blob/main/docs/architecture/rest-area-links.md)로 옮겼다
 
 ## 맥락
 
