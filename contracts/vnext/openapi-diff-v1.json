@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "0b7f6b0d3b79dd61209cce17bb0b9e15f37a8a93c40c9dbfd0eea72aca5738ba"
+      "sha256": "f41a708599126b913b1d972848dfa14bbf2d7ba43387b26365defc60db0562d9"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -13,7 +13,7 @@
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
-      "sha256": "4b975ac9983e0f36ddb6bf720f2d5206542b51272a4c5a33a84bbed119187863"
+      "sha256": "25ee217002164665dd16e8918b58663d6a3254420c2f7d20b29d641bb46c7f35"
     }
   },
   "revisions": [
@@ -371,6 +371,11 @@
       "date": "2026-12-23",
       "task": "Map #1723",
       "change": "파일 검증 결과 `meta.geo_discarded`(주소로 행정코드를 정하지 못한 이유별 건수, null 허용)를 admin에 더했다. user·service는 그대로다."
+    },
+    {
+      "date": "2026-12-23",
+      "task": "Map #1720",
+      "change": "FastAPI·Pydantic 갱신으로 요청 스키마 표기만 바뀌었다. admin은 업로드 파일 필드에 `format: binary`가 붙었고, admin·service는 cache target의 lat·lon·radius_km에서 겹치던 문자열 선택지를 하나로 합쳤다. 받는 값과 응답은 같다."
     }
   ],
   "surfaces": {

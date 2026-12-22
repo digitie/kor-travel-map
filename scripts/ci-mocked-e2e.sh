@@ -45,10 +45,14 @@ cd "$repo_root"
 # 더 나쁘게는 다른 판 브라우저로 "통과"한다. 선언(package.json)과 설치(lock) 둘 다 대조한다.
 declared="$(sed -n 's/^ *"@playwright\/test": "\([^"]*\)".*/\1/p' "$FRONTEND/package.json")"
 locked_version() {
-  # admin frontend가 실제로 resolve하는 사본(workspace 중첩 node_modules)의 lock 판.
-  awk -v key="\"$FRONTEND/node_modules/$1\": {" '
-    index($0, key) { hit = 1; next }
-    hit && /"version":/ { gsub(/[",]/, "", $2); print $2; exit }' package-lock.json
+  # Node가 찾는 순서대로 본다. npm은 같은 판이 하나면 루트에, 여러 판이면 frontend 아래에 둔다.
+  local dir found
+  for dir in "$FRONTEND/node_modules" node_modules; do
+    found="$(awk -v key="    \"$dir/$1\": {" '
+      $0 == key { hit = 1; next }
+      hit && /"version":/ { gsub(/[",]/, "", $2); print $2; exit }' package-lock.json)"
+    [[ -z "$found" ]] || { echo "$found"; return; }
+  done
 }
 [[ "$declared" == "$PLAYWRIGHT_VERSION" ]] ||
   die "@playwright/test 선언($declared)이 이미지 판($PLAYWRIGHT_VERSION)과 다르다"

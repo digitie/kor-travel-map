@@ -6666,7 +6666,7 @@ def test_runtime_docker_images_are_multistage_and_non_root() -> None:
 
     node_base = (
         "node:26.15.1-trixie-slim@sha256:"
-        "abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5"
+        "a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e"
     )
     assert f"FROM --platform=$BUILDPLATFORM {node_base} AS deps" in frontend
     assert f"FROM --platform=$BUILDPLATFORM {node_base} AS builder" in frontend

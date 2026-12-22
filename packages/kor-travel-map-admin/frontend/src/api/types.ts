@@ -5981,6 +5981,7 @@ export interface components {
         Body_create_offline_upload_request_v1_admin_offline_uploads_post: {
             /**
              * File
+             * Format: binary
              * @description JSON/JSONL FeatureBundle 또는 CSV/TSV tabular 파일
              */
             file: string;
@@ -5993,6 +5994,7 @@ export interface components {
         Body_preview_admin_curation_import_v1_admin_curations_imports_preview_post: {
             /**
              * File
+             * Format: binary
              * @description UTF-8 CSV 파일
              */
             file: string;
