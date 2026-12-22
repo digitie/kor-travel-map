@@ -8,14 +8,14 @@ identity다. 자유 문자열이나 과거 alias를 허용하면 같은 대상�
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypeAlias
+from typing import Literal
 
 DATASET_WIDE_SYNC_SCOPE = "dataset_wide"
 TARGET_GRIDS_SYNC_SCOPE = "target_grids"
 EXTERNAL_SYSTEM_SYNC_SCOPE_PREFIX = "external_system:"
 MAX_EXTERNAL_SYSTEM_NAME_LENGTH = 112
 
-SyncScopeKind: TypeAlias = Literal[
+SyncScopeKind = Literal[
     "dataset_wide",
     "target_grids",
     "external_system",

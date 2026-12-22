@@ -77,7 +77,7 @@ _EXEMPT: dict[str, str] = {
         "직접 부른다(docs/dev-environment.md §8.1.2)."
     ),
     "python -m coverage ": (
-        "unit 3.13과 integration job의 coverage 원시 데이터를 합산해 pyproject `fail_under`를 "
+        "unit과 integration job의 coverage 원시 데이터를 합산해 pyproject `fail_under`를 "
         "판정한다(ci.yml integration-gate). 로컬은 두 suite를 따로 돌아 합산 입력이 없다 — "
         "`mv `와 같은 job 간 전달이고, 임계 값은 "
         "test_documented_integration_coverage_threshold_matches_pyproject가 고정한다."

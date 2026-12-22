@@ -91,7 +91,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Final, TypeVar
+from typing import Final
 
 from kortravelcommon.backoff import exponential_delay
 from kortravelcommon.provider_errors import QUOTA_FAILURE_KINDS
@@ -115,7 +115,6 @@ __all__ = [
     "sharing_run_retry_budget",
 ]
 
-T = TypeVar("T")
 
 DEFAULT_UPSTREAM_ATTEMPTS: Final[int] = 2
 DEFAULT_UPSTREAM_BASE_DELAY_SECONDS: Final[float] = 2.0
@@ -358,7 +357,7 @@ def _notify(on_retry: Callable[[str], None] | None, message: str) -> None:
         on_retry(message)
 
 
-def retry_upstream(
+def retry_upstream[T](
     call: Callable[[], T],
     *,
     label: str,
@@ -413,7 +412,7 @@ def retry_upstream(
     raise AssertionError(f"unreachable: {label}")  # pragma: no cover
 
 
-async def retry_upstream_awaitable(
+async def retry_upstream_awaitable[T](
     call: Callable[[], Awaitable[T]],
     *,
     label: str,
@@ -473,7 +472,7 @@ async def retry_upstream_awaitable(
     raise AssertionError(f"unreachable: {label}")  # pragma: no cover
 
 
-async def retry_upstream_async(
+async def retry_upstream_async[T](
     call: Callable[[], T],
     *,
     label: str,

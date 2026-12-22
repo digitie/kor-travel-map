@@ -59,7 +59,6 @@ from typing import (
     Final,
     Literal,
     Protocol,
-    TypeVar,
     cast,
     runtime_checkable,
 )
@@ -82,8 +81,6 @@ if TYPE_CHECKING:
     import httpx
 
     from kortravelmap.settings import KorTravelMapSettings
-
-_GeoResponseT = TypeVar("_GeoResponseT")
 
 
 def geo_http_timeout(settings: KorTravelMapSettings) -> httpx.Timeout:
@@ -152,10 +149,10 @@ def _raise_for_status_sanitized(resp: httpx.Response) -> None:
         raise sanitized
 
 
-def _parse_response_payload(
+def _parse_response_payload[GeoResponseT](
     resp: httpx.Response,
-    parser: Callable[[dict[str, Any]], _GeoResponseT],
-) -> _GeoResponseT:
+    parser: Callable[[dict[str, Any]], GeoResponseT],
+) -> GeoResponseT:
     """Raw provider payload를 짧은 내부 frame 안에서만 파싱한다."""
     payload = resp.json()
     if not isinstance(payload, dict):
@@ -163,10 +160,10 @@ def _parse_response_payload(
     return parser(payload)
 
 
-def _parse_response_sanitized(
+def _parse_response_sanitized[GeoResponseT](
     resp: httpx.Response,
-    parser: Callable[[dict[str, Any]], _GeoResponseT],
-) -> _GeoResponseT:
+    parser: Callable[[dict[str, Any]], GeoResponseT],
+) -> GeoResponseT:
     """2xx JSON/schema 손상을 raw payload 없는 typed provider 오류로 바꾼다."""
     error_type: str | None = None
     try:

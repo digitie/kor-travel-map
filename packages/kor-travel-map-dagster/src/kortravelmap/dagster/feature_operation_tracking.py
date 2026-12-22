@@ -22,7 +22,7 @@ import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Final, TypeVar, cast
+from typing import Any, Final, cast
 
 from kortravelmap.client import (
     AsyncKorTravelMapClient,
@@ -55,7 +55,6 @@ from .upstream_requests import (
 )
 from .upstream_retry import sharing_run_retry_budget
 
-_T = TypeVar("_T")
 _MISSING = object()
 _OPERATION_KEY_TAG = "kor_travel_map.operation_key"
 _TRIGGER_KIND_TAG = "kor_travel_map.trigger_kind"
@@ -613,10 +612,10 @@ def _log_spend_on_failure(context: Any) -> None:
         )
 
 
-async def run_tracked_feature_asset(
+async def run_tracked_feature_asset[T](
     context: Any,
-    run: Callable[[Any], Awaitable[_T]],
-) -> _T:
+    run: Callable[[Any], Awaitable[T]],
+) -> T:
     """single-member public wrapper의 attempt와 completion을 소유한다.
 
     실패 경로는 두 갈래인데(**guard 유무**) 둘 다 같은 asset의 step 경계다. 그래서
