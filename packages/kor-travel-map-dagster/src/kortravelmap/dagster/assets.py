@@ -3639,7 +3639,7 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
         )
     except SnapshotShrinkRefused as exc:
         # 잘린 명단이면 다시 해도 같다. 원천이 진짜로 줄었으면 운영자가 run tag로 한 번만 넘긴다.
-        description = f"{key}: 명단이 직전보다 크게 줄어 적재째 되감았다(숨긴 항목 없음) — {exc}"
+        description = f"{key}: 숨길 항목이 너무 많아 적재째 되감았다(숨긴 항목 없음) — {exc}"
         context.log.error(description)
         raise Failure(
             description=description,

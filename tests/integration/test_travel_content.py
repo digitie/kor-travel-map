@@ -455,6 +455,13 @@ async def test_short_brewery_list_hides_nothing(travel_admin: AsyncSession) -> N
     with pytest.raises(SnapshotShrinkRefused) as refused:
         await world.refresh(roads[0])
     assert (refused.value.previous, refused.value.current) == (25, 1)
+    assert "이번 명단 1곳, 숨길 항목 24건" in str(refused.value)
+    await savepoint.rollback()
+    assert await world.snapshot() == full
+    # 수가 그대로여도 주소 표기가 많이 바뀌면 숨길 항목이 늘어 같은 판정을 받는다.
+    savepoint = await travel_admin.begin_nested()
+    with pytest.raises(SnapshotShrinkRefused, match="이번 명단 25곳, 숨길 항목 7건"):
+        await world.refresh(*(f"새 {road}" for road in roads[:7]), *roads[7:])
     await savepoint.rollback()
     assert await world.snapshot() == full
     # 20%까지는 자연스러운 변동이다.

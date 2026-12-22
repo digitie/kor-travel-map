@@ -6,7 +6,11 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kortravelmap.core.snapshot_shrink import DEFAULT_SNAPSHOT_SHRINK_GUARD, SnapshotShrinkGuard
+from kortravelmap.core.snapshot_shrink import (
+    DEFAULT_SNAPSHOT_SHRINK_GUARD,
+    SnapshotShrinkGuard,
+    SnapshotShrinkRefused,
+)
 from kortravelmap.dto import FeatureBundle
 
 # 산은 공식 100대 명산 디렉터리로만 식별한다. 대표 코스는 봉우리로 바꾸지 않는다.
@@ -140,8 +144,10 @@ async def reconcile_brewery_memberships(
 ) -> None:
     """전체 명단 적재 후 시스템이 연결한 항목만 숨기거나 복원한다.
 
-    형식은 맞지만 잘린 명단이 오면 대부분이 한 번에 숨는다. 숨길 수가 가드 비율을 넘으면
+    형식은 맞지만 잘린 명단이 오면 대부분이 한 번에 숨는다. 이번 명단과 숨길 항목을 더한 수에서
+    숨길 항목이 가드 비율을 넘으면
     :class:`~kortravelmap.core.snapshot_shrink.SnapshotShrinkRefused`를 던져 적재째 되감는다.
+    양조장은 이름과 주소로 구분하므로 주소 표기만 바뀐 곳도 숨길 항목에 든다.
     ``shrink_guard=None``은 운영자가 원천의 감소를 확인한 실행에서만 쓴다.
     """
     if not entity_ids:
@@ -156,7 +162,14 @@ async def reconcile_brewery_memberships(
             ),
             params,
         )
-        shrink_guard.check(previous=len(entity_ids) + int(hidden or 0), current=len(entity_ids))
+        listed, hiding = len(entity_ids), int(hidden or 0)
+        reason = shrink_guard.refusal(previous=listed + hiding, current=listed)
+        if reason is not None:
+            raise SnapshotShrinkRefused(
+                f"이번 명단 {listed}곳, 숨길 항목 {hiding}건(주소 표기가 바뀐 곳 포함). {reason}",
+                previous=listed + hiding,
+                current=listed,
+            )
     await session.execute(
         text(
             """

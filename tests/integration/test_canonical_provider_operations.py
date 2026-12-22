@@ -3714,7 +3714,7 @@ async def test_visiting_brewery_run_completes_with_the_service_role(
         assert refused.value.allow_retries is False
         assert refused.value.metadata["terminal_reason"].value == "snapshot_shrink"
         assert refused.value.metadata["shrink_current"].value == "3"
-        assert [message for message in run.errors if "직전보다 크게 줄어" in message]
+        assert [message for message in run.errors if "이번 명단 3곳, 숨길 항목 22건" in message]
         assert await run.snapshot() == full
         accepted = await run(
             _brewery_rows(*names[:3]),

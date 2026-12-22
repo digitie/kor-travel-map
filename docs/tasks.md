@@ -165,6 +165,14 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   연결된 Feature만 바뀌면(지오코딩 갱신 등) 내용 해시는 바뀌는데 버전은 그대로라 PinVi가 갱신을 거절한다. 두 여행 명단은 항목 행의 변경까지만 반영한다. 방향과 해제 조건은 acceptance.
 
+- [ ] T-CURATION-EXTERNAL-ID-DUP — **`external_item_id`를 바꾼 양조장이 두 번 공개되지 않게 한다**
+
+  관리자 API로 항목의 `external_item_id`를 바꾸면 다음 수집이 같은 양조장을 새 항목으로 넣어 둘 다 공개된다. 바뀐 항목은 원천에서 빠져도 숨지 않는다. 해제 조건은 acceptance.
+
+- [ ] T-FUEL-REF-MISSING — **`transport_ref`가 없는 주유소 56곳을 채우거나 퇴역시킨다**
+
+  키가 없어 PinVi가 가격 카드를 열 수 없다. 오피넷 ID는 Map에 저장돼 있어 채울 수 있지만, 대부분 원천에서 더는 보이지 않는다. 해제 조건은 acceptance.
+
 - [ ] T-TRANSPORT-PLACES — **저장된 휴게소·공항의 검색 순위 확인만 남음**
 
   첫 적재는 끝났고, 새 교통 시설은 ADR-138 뒤 Map에 싣지 않는다. 남은 것은 운영 공개 검색 두 가지다. 해제 조건은 acceptance.
