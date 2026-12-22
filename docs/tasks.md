@@ -161,6 +161,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   `provider_event_required_details_v1`(옛 `provider_initial` 생성 격리 포함) 격리만 원천이 채우면 풀고, 장소 없는 옛 KHA는 후계가 있으면 은퇴(provider-contract §7.1). 남은 것: 배포 뒤 수 확인. 해제 조건은 acceptance.
 
+- [ ] T-CURATION-PUBLIC-REVISION — **공개 명단의 버전을 공개 내용의 변화와 묶는다**
+
+  연결된 Feature만 바뀌면(지오코딩 갱신 등) 내용 해시는 바뀌는데 버전은 그대로라 PinVi가 갱신을 거절한다. 두 여행 명단은 항목 행의 변경까지만 반영한다. 방향과 해제 조건은 acceptance.
+
 - [ ] T-TRANSPORT-PLACES — **저장된 휴게소·공항의 검색 순위 확인만 남음**
 
   첫 적재는 끝났고, 새 교통 시설은 ADR-138 뒤 Map에 싣지 않는다. 남은 것은 운영 공개 검색 두 가지다. 해제 조건은 acceptance.
@@ -403,7 +407,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-FOREST-SOURCE — **숲·산 직접 수집을 forest 내보내기로 바꾼다**
 
-  계획: kor-travel-forest `docs/plans/forest-data-migration.md`. 선행: forest가 n150에서 내보내기를 제공한다. `feature_id`와 내용이 같은지 전부 비교한 뒤 Map의 산림청·국립공원·숲길 수집을 멈춘다.
+  계획: kor-travel-forest `docs/plans/forest-data-migration.md`(병합 전, [forest PR #2](https://github.com/digitie/kor-travel-forest/pull/2)에만 있다). 선행: forest가 n150에서 내보내기를 제공한다. `feature_id`와 내용이 같은지 전부 비교한 뒤 Map의 산림청·국립공원·숲길 수집을 멈춘다.
 
 - [ ] T-FOREST-RETIRE — **숲·산 항목과 그 문서를 Map에서 지운다**
 

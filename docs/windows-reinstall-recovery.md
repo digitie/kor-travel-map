@@ -25,10 +25,8 @@
 - `.env` 파일 (권한 600, 절대 git X)
 - systemd `EnvironmentFile` (운영 노드)
 - provider API 키:
-  - `KMA_API_KEY`
   - `VISITKOREA_SERVICE_KEY`
   - `KRHERITAGE_API_KEY`
-  - `OPINET_API_KEY`
   - `DATAGOKR_API_KEY` (+ `DATA_GO_KR_SERVICE_KEY`, `PUBLIC_DATA_SERVICE_KEY`, `SERVICE_KEY`)
   - `KAKAO_LOCAL_REST_API_KEY`, `NAVER_SEARCH_CLIENT_*`, `GOOGLE_PLACES_API_KEY`
 - 객체 저장소 자격 (`KOR_TRAVEL_MAP_OBJECT_STORE_*`)
@@ -97,7 +95,7 @@ PLAN_ONLY="${PLAN_ONLY:-0}"
 
 echo "[1/5] preflight: 환경변수 확인"
 test -n "${KOR_TRAVEL_MAP_PG_DSN:-}" || { echo "missing KOR_TRAVEL_MAP_PG_DSN"; exit 1; }
-test -n "${KMA_API_KEY:-}" || { echo "missing KMA_API_KEY"; exit 1; }
+test -n "${VISITKOREA_SERVICE_KEY:-}" || { echo "missing VISITKOREA_SERVICE_KEY"; exit 1; }
 # ...
 
 echo "[2/5] preflight: DB 접근 확인"

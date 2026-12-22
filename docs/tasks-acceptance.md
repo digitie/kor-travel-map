@@ -1691,19 +1691,9 @@ ADR-114 "결과"의 받아들인 위험: Map Dagster가 weather **관리자** �
 
 ## T-REST-AREA-IDENTITY
 
-**2026-12-22 닫음 — 하지 않음(소유자 승인).** 대상이 ADR-137·138로 없어졌다. 이유는 `tasks-done.md`. 아래는 닫기 전 조건의 기록이다.
-
-휴게소 키가 transport 키를 따라 한 번 바뀌는 배포(ADR-136, `docs/etl/rest-area-fuel-link.md` §5). **2026-12-22 운영 확인**: 새 키의 활성 휴게소 215,
-옛 키의 퇴역 휴게소 215, 휴게소를 가리키는 활성 큐레이션 항목 0. 아래 job·재매핑 도구는 ADR-138로 없어졌다. 모두 참이면 닫는다:
-
-- PinVi가 `fuel_prices` 객체·목록을 모두 받는 판이 Map보다 먼저 운영에 있다. Map 뒤 유가 `join.status`가 `ok`다.
-- transport#324 **전**: §5 "배포 전 참조 수"를 적었다. 소유자 결정(2026-12-02): "큐레이션 목록을 새 ID로 바꾼다" —
-  재매핑(§5 4a `rest_area_identity_remap` dry-run → 적용 → 확인).
-- transport#324 뒤: 휴게소 job `identity_legacy_aliases == 215`·`identity_legacy_alias_ambiguous == 0`·
-  `identity_quarantined == 0`, 옛 상태 id 상세 200, PG 짝 215·모호 0·퇴역 215, §5 UUID 짝 1) 215·2) 0, 4a 뒤 퇴역
-  휴게소의 활성 큐레이션 항목 = 모호·짝 없음 수.
-- T-REST-AREA-IDENTITY-REBIND(선택): PG 정체 재결박 절차(migration + SECURITY DEFINER)로 옛 UUID를 새 키에 묶는다 —
-  UUID 연속을 원하면 transport#324 전에 머지, 아니면 "하지 않음"으로 닫는다.
+**2026-12-22 닫음 — 하지 않음(소유자 승인).** 휴게소 키가 transport 키를 따라 한 번 바뀌는 배포(ADR-136)였다. 변화는 끝났다. 운영 DB에 새 키의 활성 휴게소 215곳,
+옛 키의 퇴역 휴게소 215곳이 있고, 휴게소를 가리키는 활성 큐레이션 항목은 0건이다(읽기 전용 확인). 나머지 조건은 ADR-138로 없어진 적재 job, 상태 응답, 재매핑 도구를 보는
+것이라 지웠다(원문은 git 이력). UUID를 옛 값으로 되묶는 `T-REST-AREA-IDENTITY-REBIND`도 하지 않는다. 정체 규칙은 `docs/etl/rest-area-fuel-link.md` §3·§5에 있다.
 
 ## T-GEOLOAD-00
 
@@ -1745,6 +1735,20 @@ MCST `media_famous_place`와 국가유산이 같은 장소를 두 Feature로 낸
 - [x] 지역명 접두("안동 ", "영주")를 뗀 이름 일치를 이름 점수에 반영할지 결정하고 근거를 적는다.
   (점수는 바꾸지 않고 같은 이름 규칙의 이름 키에만 — 자기 주소 시도·시군구일 때만, 큐에만. data-model §9.2.)
 - [x] 회귀 테스트가 두 쌍을 고정한다(`tests/unit/test_core_dedup_region_prefix.py`).
+
+## T-CURATION-PUBLIC-REVISION
+
+PinVi는 버전이 같은데 ETag가 다른 명단과, 가진 것보다 버전이 낮은 명단을 거절한다(`curation_collection_import.py`). 지금 버전은 명단 행의 `row_revision`이고, 두 여행
+명단만 항목의 `row_revision` 합을 더한다. 공개 내용에는 연결된 Feature의 이름, 주소, 좌표, 상태도 들어가므로 Feature만 바뀌면 해시만 달라진다. 지금부터 있던 문제다.
+
+방향: 버전을 행의 합이 아니라 **공개 내용의 해시 변화**와 묶는다. 명단마다 마지막으로 낸 해시와 버전을 저장하고, 새 해시가 다르면 버전을 하나 올린다. 올리는 자리는 읽기 요청이
+아니라 쓰기 쪽이다. 후보는 명단·항목·Feature 쓰기 뒤의 정리 단계다. 수집 역할에 명단 행의 쓰기 권한을 주지 않도록 별도 표나 전용 명령을 쓴다.
+
+- [ ] 항목, 연결, 연결된 Feature의 공개 값(이름·주소·좌표·상태) 가운데 무엇이 바뀌어도 버전이 오른다. 내용이 같으면 오르지 않는다.
+- [ ] 두 여행 명단만의 합산 식(`_SERVICE_COLLECTION_REVISION_SQL`)을 없앤다. 모든 명단이 같은 규칙을 쓴다.
+- [ ] 옮길 때 버전이 줄지 않는다. 시작 값은 그때까지 낸 값 이상이다.
+- [ ] 동시 쓰기에서도 버전 하나에 해시가 하나다(동시성 시험).
+- [ ] PinVi가 지오코딩 갱신 뒤의 명단을 실제로 다시 가져온다.
 
 ## T-TRANSPORT-PLACES
 

@@ -32,7 +32,8 @@ Map API와 적재(Dagster run)는 서로 다른 프로세스다. 쓰는 프로�
 ## 결정
 
 - **weather·transport의 현재 값과 지금 이후의 예보는 Map이 든다 — PostgreSQL이 아니라 메모리 DB(Valkey)에.** 과거 시점
-  값은 두지 않는다(예외인 weather 하루 구간 요약과 요청 때 transport에서 읽어 전하는 가격 추이는 설계 문서).
+  값은 두지 않는다. 예외는 둘이었다. weather는 하루 세 구간(아침·점심·저녁)의 요약을 최근 14일 보관했고, 가격 추이는 요청 때 transport에서 읽어 전했다.
+  (ADR-137·138로 둘 다 끝났다.)
 - ~~**PinVi는 이 데이터를 Map REST(service 표면)로만 읽는다.**~~ **(ADR-135가 대체 — 장소를 열어 보는 깊은 상세는 PinVi
   서버가 원천 service export에서 직접 읽는다. 기본 화면 값은 그대로 Map REST로 읽는다.)** 기본 화면 값을 weather에서 직접 부르던 경로는 이행이 끝나면 지운다(weather
   특보는 범위 밖이라 PinVi가 계속 weather에서 직접 읽는다). Map은 응답마다 신선도를 싣고 오래된 값도 그대로 준다 —
@@ -72,6 +73,8 @@ Map API와 적재(Dagster run)는 서로 다른 프로세스다. 쓰는 프로�
 - **결정 7 — PG 교통 데이터의 퇴역은 세 단계다.** ① 유가·돌발 Feature의 soft-delete는 migration `419_retire_pg_transport_values`로
   끝났다. ② 장소 퇴역은 **하지 않는다**. 휴게소·공항은 [종전 ADR-120](../etl/transport-reference-places-etl.md)이, 주유소는 2026-12-05
   소유자 결정이 PG place로 남겼다. ③ 퇴역한 가격 행의 물리 삭제는 되돌릴 수 없어 소유자 확인을 받는다(`T-STATE-03`).
+- **결정 6 — transport의 VWorld 법정동코드를 그대로 쓰는 예외는 끝났다.** Map이 메모리 DB에 올린 transport 값에만 적용하기로 한 예외다. transport export에
+  그 코드가 실리지 않아 실제로 쓰인 적이 없고, 적재도 ADR-138로 끝났다. PG에 저장된 교통 장소의 주소는 Map이 geo로 구한 값이라 ADR-109를 그대로 따른다.
 - **주유소를 PG place로 남긴 이유.** 매주 전량을 다시 쓰던 비용은 장소를 PG에 둬서가 아니라, 몇 시간마다 바뀌는 가격과 판촉 문구가
   장소 payload에 섞여 해시가 매번 달라졌기 때문이다. 실측에서 11,758짝이 모두 바뀌었고, 그 키를 빼면 389짝(3.3%)만 바뀌었다. 자주
   바뀌는 값은 장소 payload에 넣지 않는다.

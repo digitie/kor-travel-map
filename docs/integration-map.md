@@ -88,9 +88,9 @@
                                                        ops: canonical datasets/pipeline)
 
 [kor-travel-docker-manager] ═══ 인프라 계층(별도 데이터 흐름 없음): PostGIS 4개(125/126/127/128 대역의 x00)·RustFS(12101) 구동/관리
-[kor-travel-docker-manager Prometheus :12102] ┄┄(목표: Authorization Bearer metrics token으로
-       12701 scrape — ADR-066 T-VN-02. 현재 docker-manager prometheus.yml에
-       12701 job 없음, 배포 시 인증과 함께 신규 추가)┄▶ [kor-travel-map :12701/metrics]
+[kor-travel-docker-manager Prometheus :12102] ┄┄(Authorization Bearer metrics token으로
+       12701 scrape — ADR-066 T-VN-02. job은 docker-manager prometheus.yml의
+       `kor-travel-map-api`)┄▶ [kor-travel-map :12701/metrics]
 ```
 
 - PinVi ↔ kor-travel-map: **HTTP만**(라이브러리 import·공유 DB 없음, ADR-045/PinVi ADR-026).

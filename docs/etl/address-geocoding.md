@@ -27,8 +27,8 @@ geo 호출면은 `KorTravelGeoRestClient`(`src/kortravelmap/geocoding.py:1175`)�
 `ReverseGeocoder = Callable[[Coordinate], Awaitable[Address | None]]`(`geocoding.py:201`)만 받는다.
 
 **변환 함수 단위 인벤토리**(`src/kortravelmap/providers/`). "항상"은 좌표가 있고 콜러블이 주입됐으면 payload
-변경과 무관하게 부른다는 뜻이다. `address_resolver=`를 **받는 모듈은 5개**(mois·standard_data·
-datagokr_file_data·krforest·krheritage)다. 교통 변환기(opinet·krex·krairport)는 ADR-138로 지웠다.
+변경과 무관하게 부른다는 뜻이다. `address_resolver=`를 **받는 모듈은 7개**(mois·standard_data·
+datagokr_file_data·krforest·krheritage·visitkorea·visitkorea_attractions)다. 교통 변환기(opinet·krex·krairport)는 ADR-138로 지웠다.
 
 | 변환 함수 | reverse | `address_resolver`(`/v2/geocode`) | geo에서 취하는 것 |
 |---|---|---|---|
@@ -39,6 +39,7 @@ datagokr_file_data·krforest·krheritage)다. 교통 변환기(opinet·krex·kra
 | krforest `_resolve_address`(`krforest.py:291-338`; 휴양림 `:661`·수목원 `:710`) | 항상 | 받음·**사용**(`:314-315`) | 코드 + `admin/admin_dong_code/road_name_code/zipcode/sido_name/sigungu_name`; `road`는 원문 |
 | datagokr_file_data `_resolve_address`(`datagokr_file_data.py:391-420`) | 항상 | 받음·**사용**(`:401-402`) | 위와 같은 집합; `road`는 원문 |
 | standard_data `_item_to_bundle`(`standard_data.py:263-310`)·`:574-587` | 항상 | 받음·**사용**(`:296-297`, `:586-587`) | 위와 같은 집합; `road/legal`은 원문 |
+| visitkorea `_festival_to_bundle`(`visitkorea.py`) · visitkorea_attractions `_attraction_to_bundle`(`visitkorea_attractions.py`) | 항상 | 받음·**사용**(reverse None/빈 bjd → 원문 주소) | 코드 + `admin/admin_dong_code/road_name_code/zipcode/sido_name/sigungu_name`; `road/legal`은 원문, 없으면 geo |
 | khoa(`khoa.py:128-145`) · mcst(`mcst.py:570-585`) | 항상 | 받지 않음 | 코드 + `admin`(없으면 provider 텍스트)·`admin_dong_code/zipcode/sido_name/sigungu_name` — 자기 `Address` 조립 |
 
 **원천 좌표 결측 fallback(`address_geocoder=`, #1459 §4, 2026-11-09).** 축제(당시 `cultural_festivals_to_bundles` — 2026-11-10 퇴역, TourAPI 축제는 원천 좌표가 있다)·
@@ -56,7 +57,7 @@ datagokr_file_data·krforest·krheritage)다. 교통 변환기(opinet·krex·kra
 
 | 호출자 | `reverse_geocoder=` | `address_resolver=` |
 |---|---|---|
-| Dagster feature load asset(`packages/kor-travel-map-dagster/src/kortravelmap/dagster/assets.py`, `_reverse_geocoder(context)` 20곳 + `reverse_geocoder=None` 1곳) | 넘김 — 단 `feature_price_transport_fuel_stations`·`…_rest_areas`(`:410-432`, `:533-`)는 좌표만 싣고, `feature_notice_transport_highway_incidents`는 `reverse_geocoder=None`(`:643`) | **넘기지 않음(0건)** — asset·큐 runner 경로의 `geo_applied.geocode`는 MOIS를 포함해 **전부 False** |
+| Dagster feature load asset(`packages/kor-travel-map-dagster/src/kortravelmap/dagster/assets.py`, `_reverse_geocoder(context)`) | 넘김 | **넘기지 않음(0건)** — asset·큐 runner 경로의 `geo_applied.geocode`는 MOIS를 포함해 **전부 False** |
 | 큐 runner(`dagster/feature_update_runner.py:121-126`, 같은 asset run 함수) | resource로 넘김 | 넘기지 않음 |
 | 도시공원·체험마을 asset `feature_place_standard_city_parks`·`feature_place_standard_rural_experience_villages`(ADR-132) | 넘김 | 넘기지 않음 — 전통시장과 같이 **좌표 없거나 무효인 행**과 **서로 다른 키 3행 이상이 나눠 쓰는 대표점 좌표 행**만 공용 `_address_geocoder`로 좌표를 얻고 역지오코딩한다(`geo_applied.geocode=False`; 대표점을 못 바꾸면 정밀도 3자리). 2026-11-30 실측: 적재 대상 도시공원 결측 1·대표점 142행, 체험마을 0. 수요가 max(50, 5%)를 넘으면 변환 전에 멈춘다 |
 | 전통시장 asset `feature_place_standard_traditional_markets`(#1459) | 넘김 | 넘기지 않음 — 대신 **좌표 없는 행만** `address_geocoder=`(`/v2/geocode` → 좌표)로 좌표를 얻고 그 좌표를 역지오코딩한다. 최종 행은 좌표가 있으므로 §2 ③ `called`이고 `geo_applied.geocode=False`가 맞다. 정지오코더는 공용 `_address_geocoder`(#1463, `reverse_geocoder` resource의 `geocode_address`)다. 특화거리 asset도 같다 |
@@ -119,10 +120,9 @@ ADR-109 결정 3). "reverse를 불렀다"는 입력이 갖춰졌다는 뜻이지
 `GEO_DEPENDENT_OPERATION_KEYS: frozenset[str]`를 `DEDICATED_JOB_ONLY_OPERATION_KEYS`(`:33-41`) 옆에 둔다 — 센서(Dagster
 프로세스)와 `/detect`(API 프로세스, `kortravelmap.dagster`를 import하지 않는다)가 같은 값을 읽는다. 그 상수가 사실과
 같다는 것은 lint가 고정한다(`tests/lint/test_geo_heavy_assets_declare_the_pool.py`). **현재 그 lint**는 pool 선언
-결박용이다 — `_passes_reverse_geocoder`(`:81-87`)는 `reverse_geocoder` 키워드의 **존재**만 보고(`assets.py:643`의
-`=None`도 포함), `_geo_heavy_assets()`(`:101-132`)는 asset **이름** → pool을 돌려주며 run 함수와 `@asset`이 같은
-모듈에 있을 때만 잇는다(`feature_notice_transport_highway_incidents`가 빠지는 것은 #1314의 `_run_…_locked` 간접
-호출 때문이지 의도가 아니다). T-GR-04는 pool 술어를 **그대로 두고** ① 별도 술어 `_passes_geo_callable`
+결박용이다 — `_passes_reverse_geocoder`(`:81-87`)는 `reverse_geocoder` 키워드의 **존재**만 보고(값이
+`None`이어도 포함), `_geo_heavy_assets()`(`:101-132`)는 asset **이름** → pool을 돌려주며 run 함수와 `@asset`이 같은
+모듈에 있을 때만 잇는다. T-GR-04는 pool 술어를 **그대로 두고** ① 별도 술어 `_passes_geo_callable`
 (`reverse_geocoder=` 또는 `address_resolver=`에 `None` 상수가 아닌 값) ② asset → `FEATURE_LOAD_SCHEDULE_SPECS.job_name`
 매핑 ③ 모듈 간 참조 허용(또는 그 한계를 단언)을 더해 유도 집합 == 상수(양방향, 집합 동등)를 단언한다. 런타임
 AST 파싱·`tests/` import는 없다. asset별 `geo_applied` 값도 같은 AST 유도로 lint한다(T-GR-02):
@@ -130,10 +130,9 @@ AST 파싱·`tests/` import는 없다. asset별 `geo_applied` 값도 같은 AST 
 `geocode=False`다(§1 호출자 표).
 
 변환 **함수** 단위 lint(T-GR-03, `tests/lint/test_converters_call_geo_when_input_present.py`): `reverse_geocoder=`를
-받는 함수마다 "좌표 있는 record 수 == reverse 호출 수"(opinet·krex는 모듈 단위면 price 변환기 때문에 반드시
-빨갛다 — 함수 단위); `address_resolver=`를 받아 **쓰는** 함수 6모듈(mois·standard_data·datagokr_file_data·
-krforest·krheritage·opinet; §1 표)마다 "reverse None/빈 bjd 또는 좌표 없음 → geocode 1회"; krex는 받되 미사용이므로
-"geocode 0회"를 센다(유도 제외가 아니라 명시 단언 — 쓰기 시작하면 빨갛다).
+받는 함수마다 받은 콜러블을 실제로 부르거나 다른 호출에 넘기는지 AST로 본다(함수 단위 — 한 모듈에 쓰는 함수와 안 쓰는 함수가 섞여도 잡는다).
+`address_resolver=`를 받는 7모듈(§1)은 모두 쓴다. 받되 쓰지 않는 함수가 생기면 그 lint의 `_DECLARED_UNUSED`에 적는다(남아 있는 krex 항목은
+ADR-138로 지운 모듈의 것이다).
 
 ## 3. run-scoped 현재 토큰 (구현 T-GR-01·02)
 

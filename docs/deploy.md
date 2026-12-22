@@ -51,7 +51,7 @@ M1S(ARM64) 양쪽 배포를 위한 multi-platform Docker build 절차를 추가�
 | `121xx` | RustFS·관측 스택 | 12101 S3 · 12102 Prometheus · 12103 cAdvisor · 12104 Grafana · 12105 RustFS console |
 | `122xx` | kor-travel-weather | odroid에서 쓴다 |
 | `123xx` | kor-travel-transport | odroid에서 쓴다 |
-| `124xx` | kor-travel-forest | Manager `config/docker-targets.yml`이 예약했다 |
+| `124xx` | kor-travel-forest(예정) | 배정은 Manager #753에 있고 아직 병합 전이다. 지금 이 대역에서 듣는 서비스는 없다 |
 | `125xx` | kor-travel-geo | **12500 postgres** · 12501 api · 12502 dagster · 12505 ui |
 | `126xx` | kor-travel-concierge | **12600 postgres** · 12601 api · 12602 mcp · 12605 web |
 | **`127xx`** | **kor-travel-map** | **12700 postgres**(이전 창 전까지) · 12701 api · 12702 dagster · 12705 ui |
@@ -96,41 +96,13 @@ pull scrape 대상이 된다.
 compose는 host env `KOR_TRAVEL_MAP_API_METRICS_TOKEN`을 hard-require로 전달한다.
 token 미설정 local-dev는 기존 open scrape를 유지한다.
 
-> **현재 상태(중요)**: `kor-travel-docker-manager`의
-> `config/prometheus/prometheus.yml`에는 아직 **map-api(:12701) scrape job이
-> 없다**(현재 job은 prometheus·cadvisor·kor-travel-geo-api/ui뿐). 즉 위 12701
-> scrape는 "목표"이며, 이 배포에서 **인증과 함께 job을 신규 추가**해야 한다.
+**수집은 이미 연결돼 있다.** Manager의 `config/prometheus/prometheus.yml`에 `kor-travel-map-api` job(`127.0.0.1:12701`, Bearer 인증)이 있다(Manager
+`17d17ff0`, 2026-12-21). 2026-12-22 운영 Prometheus에서 이 대상이 `up`인 것을 확인했다. job은 Manager의 `config/docker-targets.yml`에서 만들어지므로 손으로
+더하거나 고치지 않는다.
 
-**배포 전제 — zero-gap 순서(반드시 이 순서로)**:
-
-1. **먼저** kor-travel-docker-manager에 git 밖의 전용 secret 파일을 read-only로
-   mount하고, Prometheus scrape config에 map-api job을 `credentials_file`과 함께
-   **추가**한다. 변경 전 API(현재 `/metrics` 무인증)는 이 헤더를 무시하므로 이
-   단계는 무해하다. 아래 host secret 파일은 `chmod 600`으로 관리하고 repository
-   안에 만들지 않는다. 추적 중인 `config/prometheus/prometheus.yml`의
-   `credentials:`에 실제 token을 직접 쓰면 안 된다.
-
-   ```yaml
-   - job_name: kor-travel-map-api
-     metrics_path: /metrics
-     authorization:
-       type: Bearer
-       credentials_file: /run/secrets/kor_travel_map_metrics_token
-     static_configs:
-       - targets:
-           - 127.0.0.1:12701
-   ```
-
-   docker-manager compose에는 예를 들어 host의
-   `/etc/kor-travel-map/secrets/metrics-token`을 위 container 경로에 read-only로
-   mount해야 한다. 이 mount가 없는 현재 docker-manager 상태에서는 배포하지 않고
-   선행 변경으로 먼저 반영한다.
-
-2. **그다음** root `.env`에 `KOR_TRAVEL_MAP_API_METRICS_TOKEN`(secret 파일과
-   같은 값)을 넣고 API를 배포한다.
-
-순서를 뒤집으면(토큰 먼저, scrape config 나중) 그 사이 scrape가 401로 gap이
-생긴다 — 조용한 유실이 아니라 scrape 실패로 드러난다.
+token은 Manager `.env`의 `KOR_TRAVEL_MAP_API_METRICS_TOKEN` 하나다. Manager compose가 같은 값을 map-api 환경 변수와 Prometheus의 compose secret
+`kor-travel-map-metrics-token`에 넣는다. 값을 바꾸면 두 컨테이너를 함께 다시 만든다. 한쪽만 바꾸면 수집이 401로 실패한다. `prometheus.yml`에 token을 직접
+쓰지 않는다.
 
 `kor-travel-docker-manager`가 인프라를 이미 구동하는 환경에서는 kor-travel-map의
 local `postgres`/`rustfs` 서비스를 함께 띄우면 포트가 충돌한다. 이 형상은 standalone
@@ -250,6 +222,15 @@ weather 이력을 대신하는 복구책으로 취급하지 않는다.
 실패 또는 identity/lineage ambiguity가 생기면 writer fence를 유지하고 forward-fix candidate를
 새 transaction에서 검증한다. old snapshot, PITR, old image, Alembic downgrade를 통한 rollback은
 허용하지 않는다. lock acquisition timeout과 실제 중단 시간은 별도로 기록한다.
+
+## 이전 이미지로 되돌릴 때의 공개 명단 버전
+
+2026-12-22 수정(#1710)부터 찾아가는 양조장과 100대 명산의 공개 버전은 명단 행의 버전에 항목 버전의 합을 더한 값이다. 그 전 이미지로 되돌리면 공개 버전이 줄어든다(예: 120 →
+1). PinVi는 가진 것보다 낮은 버전을 거절하므로 두 명단의 갱신이 계속 실패한다. 이미 가져온 명단은 그대로 남는다.
+
+- 되도록 되돌리지 않고 앞으로 고친다. 되돌릴 이미지를 새로 만들 수 있으면 `_SERVICE_COLLECTION_REVISION_SQL`의 합산 식은 남긴다.
+- 그 전 이미지로 되돌려야 하면, 되돌린 동안 PinVi에서 두 명단을 새로 가져오지 않는다. 그 이미지는 양조장 수집도 권한 오류로 실패하므로 항목은 바뀌지 않는다.
+- 이 수정이 든 이미지를 다시 배포하면 풀린다. 항목 버전은 DB에 남아 있어 공개 버전이 전과 같거나 높다. DB를 손으로 고치지 않는다.
 
 ## T-VN-33 (0084~0091) 배포 — 단발·forward-only
 
