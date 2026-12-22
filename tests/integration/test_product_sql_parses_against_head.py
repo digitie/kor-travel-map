@@ -294,7 +294,7 @@ _BUILDER_ARGUMENTS: Final[dict[str, Any]] = {
         _optional_filter_arguments
     ),
     "kortravelmap.infra.feature_repo._nearby_sql": _nearby_arguments,
-    "kortravelmap.infra.feature_repo._video_repeat_ids_sql": (
+    "kortravelmap.infra.feature_repo._video_repeats_ctes_sql": (
         lambda module, builder: [
             {"code_col": None},
             *_cluster_code_column_arguments(module, builder),

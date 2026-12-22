@@ -10,13 +10,21 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, Final, cast
 
+import httpx
 import pytest
 from dagster import DagsterRunStatus, DefaultSensorStatus, Failure, RunRequest, SkipReason
 from kortravelmap.client import IntegrityFindingSyncResult
 from kortravelmap.dto import Address, Coordinate, FeatureBundle
+from kortravelmap.geocoding import (
+    GeoCallStats,
+    KorTravelGeoRestClient,
+    ReverseGeocodeObservation,
+    kor_travel_geo_reverse_geocoder,
+)
 from kortravelmap.infra.feature_repo import (
     FeatureLoadResult,
     ProviderEntityReobservationConflict,
@@ -30,6 +38,7 @@ from kortravelmap.providers.mois import (
 )
 from kortravelmap.settings import KorTravelMapSettings
 
+from kortravelmap.dagster import assets
 from kortravelmap.dagster import mois_chunked_load as chunked
 from kortravelmap.dagster.mois_chunked_load import (
     MOIS_LOAD_OUTCOME_BUDGET_EXHAUSTED,
@@ -316,6 +325,9 @@ class _Geocoder:
         self._fail_at_lon = fail_at_lon
         self._empty_at_lon = empty_at_lon
         self._always_empty = always_empty
+
+    def without_cache(self) -> _Geocoder:
+        return self
 
     async def __call__(self, coord: Coordinate) -> Address:
         self.calls.append(coord)
@@ -1011,6 +1023,89 @@ def test_continuation_sensor_waits_while_any_mois_run_is_active() -> None:
     object.__setattr__(context, "_instance", _Instance())
     result = mois_load_continuation_sensor._raw_fn(context)  # noqa: SLF001
     assert isinstance(result, SkipReason)
+
+
+class _DictCache:
+    """run을 넘어 남은 주소 캐시 대역. ``answers``에 있는 좌표만 답한다."""
+
+    def __init__(self, answers: dict[Coordinate, Address]) -> None:
+        self.answers = answers
+        self.reads = 0
+
+    async def get(self, coord: Coordinate, _options: Any) -> ReverseGeocodeObservation | None:
+        self.reads += 1
+        address = self.answers.get(coord)
+        return ReverseGeocodeObservation(address, ()) if address is not None else None
+
+    async def put(self, *_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("빈 답은 저장하지 않는다")
+
+
+async def test_outage_is_not_hidden_by_the_address_cache_in_the_production_wiring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """운영 배선(``assets._reverse_geocoder``)의 조회기로도 MOIS는 캐시를 거치지 않는다.
+
+    940행 중 900행의 답이 캐시에 있고 geo가 빈 답만 내는 장애다. 캐시가 답하면 run이 정상으로
+    끝나고 나머지 40행에 "찾을 수 없는 좌표" 표식이 굳는다.
+    """
+    monkeypatch.setattr(chunked, "MOIS_LOAD_CHUNK_SIZE", 50)
+    records = [row for index in range(20) for row in _land(47, prefix=f"p{index:02d}")]
+    records = [
+        replace(row, mng_no=f"m-{index:05d}", lon=126.9 + index / 100_000)
+        for index, row in enumerate(records)
+    ]
+    known = Address(bjd_code="1111010100", sigungu_code="11110", sido_code="11")
+    cache = _DictCache(
+        {
+            Coordinate(lon=Decimal(str(row.lon)), lat=Decimal(str(row.lat))): known
+            for index, row in enumerate(records)
+            if index % 47 < 45
+        }
+    )
+    assert len(cache.answers) == 900
+
+    def empty(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v2/regions/within-radius":
+            body = {"center": {"lon": 127, "lat": 37}, "radius_km": 0.1}
+            return httpx.Response(200, json={**body, "sido": [], "sigungu": [], "emd": []})
+        return httpx.Response(200, json={"status": "NOT_FOUND", "candidates": []})
+
+    async def current() -> Any:
+        return None
+
+    db = _FakeDb()
+    async with httpx.AsyncClient(
+        base_url="http://geo.test", transport=httpx.MockTransport(empty)
+    ) as http:
+        client = KorTravelGeoRestClient(http, require_auth=False, stats=GeoCallStats())
+        context = SimpleNamespace(
+            resources=SimpleNamespace(
+                reverse_geocoder=kor_travel_geo_reverse_geocoder(
+                    client, region_fallback_radius_km=0.1, cache=cache
+                ),
+                kor_travel_geo_dataset=SimpleNamespace(current=current),
+            )
+        )
+        geocoder = assets._reverse_geocoder(cast(Any, context))  # noqa: SLF001
+        with pytest.raises(Failure, match="upstream"):
+            await _run(
+                records,
+                db,
+                geocoder=cast(Any, geocoder),
+                plan=_plan(full_coverage=True),
+                strict_address="drop",
+            )
+    assert cache.reads == 0
+    assert db.markers == {}
+
+
+async def test_a_geocoder_that_cannot_drop_its_cache_is_refused() -> None:
+    async def geocoder(_coord: Coordinate) -> Address:
+        raise AssertionError("묻기 전에 멈춘다")
+
+    with pytest.raises(TypeError, match="without_cache"):
+        await _run(_snapshot(), _FakeDb(), geocoder=cast(Any, geocoder))
 
 
 # -- HIGH-1: 재개 run에서 빈 답이 정상인 좌표가 조회를 지배해도 막히지 않는다 ------------
@@ -1960,6 +2055,9 @@ class _Geo504:
     def __init__(self, fail_from_lon: float, *, unavailable: bool = True) -> None:
         self._fail_from_lon = fail_from_lon
         self._unavailable = unavailable
+
+    def without_cache(self) -> _Geo504:
+        return self
 
     async def __call__(self, coord: Coordinate) -> Address:
         from kortravelmap.core.exceptions import GeoRequestError

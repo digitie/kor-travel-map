@@ -132,6 +132,21 @@ feature/cluster는 겹침 계산 전에 식별자로 제거한다.
 유지한다. padding 밖으로 이동하면 새 bbox를 요청하므로 화면 밖의 stale marker만 남는
 오류는 허용하지 않는다.
 
+#### 2.4.1 지금의 지도 조회 SQL (2026-12-22, alembic 483)
+
+위 두 예시는 원리를 보이는 옛 모양이다. 실제 SQL은 `feature_repo`의 `features_in_bbox`와 `cluster_features_in_bbox`이고, 다음 규칙을 지킨다.
+
+- **후보는 좁은 표에서 고른다.** `feature_cluster_points`(88 MB)에서 id만 고르고, 넓은 `features`(468 MB)는 고른 행만 PK로 읽는다.
+- **목록의 후보는 셋으로 나눠 고른다**(공지가 아닌 점, 공지, 경로·구역). 한 조건으로 묶지 않는다. 묶으면 `kinds=['place']` 같은 조건에서 planner가 화면 좌표를 빼고 좌표 색인 전체를 훑는다(부산 0.2초 → 3.7초). 갈래마다 id 순으로 `LIMIT`까지만 고른다.
+- **빽빽한 화면은 id 순 색인을, 좁은 화면은 좌표 색인을 쓴다.** `idx_feature_cluster_points_page`가 거르는 열을 담고 있어, 추정이 틀려 끝까지 읽어도 색인 크기만큼만 읽는다. 드문 종류와 분류는 `..._kind_category`로 찾는다.
+- **영상에만 나온 중복 장소의 id는 같은 문장 안에서 배열 하나로 만든다.** 따로 조회하면 READ COMMITTED에서 두 문장 사이에 끼어든 commit 때문에 장소가 사라지거나 두 번 나온다. `NOT IN (하위 조회)`로 두면 묶음 조회가 병렬 집계를 잃으므로, 정렬한 배열을 이분 탐색한다.
+- **요청이 고를 수 없는 종류의 갈래와 계산은 상수 조건으로 끈다**(`:pick_*`, `_kind_selectable_sql`).
+- **그 조회의 묶음 기준은 `COLLATE "C"`로 비교한다.** 같은 값끼리 모으기만 하므로 언어별 정렬이 필요 없다. 기본 정렬 규칙은 1,538행에 80 ms를 썼다.
+- **통계가 없을 때.** 원천 표에 통계가 없어도 속도가 같다. `feature_cluster_points` 자체에 통계가 없으면 전국 목록이 1~2초 걸린다. 자동 분석이 한 번 돌면 없어진다. 이 표의 자동 분석 비율은 `features`처럼 2%다.
+- **두 조회 모두 값에 맞춘 계획을 쓴다**(`plan_cache_mode=force_custom_plan`, 그 transaction 안에서만).
+
+`tests/integration/test_bbox_read_equivalence.py`가 고치기 전 SQL과 결과(항목, 개수, 순서)를 견주고, 조회 중에 끼어든 commit과 계획의 모양을 본다.
+
 ### 2.5 LINESTRING/POLYGON 교차
 
 ```sql
@@ -617,6 +632,10 @@ tier-2 100만+ harness **수 분~수십 분(CI 아님)** 을 실측·재확인�
   `diskcache` 의존 차단.
 - 호출자(PinVi)가 필요 시 자체 캐시(Redis/in-process LRU). 단 캐시 무효화
   책임은 호출자.
+- API 응답을 Valkey에 두는 안은 2026-12-22에 측정했고 구현을 보류했다 —
+  [api-response-cache.md](api-response-cache.md).
+- 적재의 좌표→주소 조회 결과는 Dagster가 Valkey에 둘 수 있다(기본 꺼짐) —
+  [reverse-geocode-cache.md](reverse-geocode-cache.md). 라이브러리에는 끼울 자리만 있다.
 
 ### 9.2 PostgreSQL 자체 캐시
 

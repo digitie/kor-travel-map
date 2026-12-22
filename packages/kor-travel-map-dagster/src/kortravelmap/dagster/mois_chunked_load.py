@@ -37,7 +37,6 @@ from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Se
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from datetime import datetime
-from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, Final, cast
 
@@ -45,9 +44,14 @@ from kortravelcommon.dagster_deadline import run_start_or_now
 from kortravelmap.client import AddressValidationFinding, AsyncKorTravelMapClient
 from kortravelmap.core.exceptions import GeoRequestError, IntegrityFindingPersistenceError
 from kortravelmap.core.ids import make_integrity_finding_key, make_source_record_key
-from kortravelmap.dto import Address, Coordinate, FeatureBundle
+from kortravelmap.dto import Address, FeatureBundle
 from kortravelmap.dto.geo_dataset import DatasetRef, GeoApplied, GeoLoadContext
-from kortravelmap.geocoding import AddressGeocoder, PrefetchingReverseGeocoder, ReverseGeocoder
+from kortravelmap.geocoding import (
+    GEO_PROBE_REFERENCE,
+    AddressGeocoder,
+    PrefetchingReverseGeocoder,
+    ReverseGeocoder,
+)
 from kortravelmap.infra.feature_repo import (
     FeatureLoadResult,
     ProviderEntityReobservationConflict,
@@ -203,11 +207,6 @@ GEO_OUTAGE_MIN_LOOKUPS: Final[int] = 20
 
 GEO_OUTAGE_EMPTY_RATIO: Final[float] = 0.8
 """최근 조회 중 법정동코드 없이 돌아온 비율이 이 이상이면 upstream 장애로 본다."""
-
-GEO_PROBE_REFERENCE: Final[Coordinate] = Coordinate(
-    lon=Decimal("126.9779692"), lat=Decimal("37.5662952")
-)
-"""장애 판정 probe의 기본 좌표(서울시청, 내륙). 이 run에서 답을 받은 좌표가 있으면 그것이 먼저다."""
 
 REOBSERVATION_CONFLICT_RETRIES: Final[int] = 2
 """확인 뒤 entity가 바뀐 chunk를 run 안에서 다시 확인·적재하는 횟수."""
@@ -574,6 +573,16 @@ async def load_mois_license_records_chunked(
     # 같은 snapshot을 다시 돌린 run은 이 시각보다 이미 새로 관측된 행을 다시 쓰지 않는다.
     # marker가 없으면(로컬·테스트) run 시각을 쓴다 — 매 run 재관측하지만 틀리지는 않다.
     observed_at = snapshot_at or fetched_at
+    # MOIS는 빈 답의 비율과 "좋은 좌표" 확인으로 geo 장애를 가리고, 찾을 수 없는 좌표에 표식을
+    # 남긴다. 캐시가 대신 답하면 장애 때의 빈 답이 표식으로 굳을 수 있어 언제나 geo에 묻는다.
+    if reverse_geocoder is not None:
+        without_cache = getattr(reverse_geocoder, "without_cache", None)
+        if without_cache is None:
+            raise TypeError(
+                f"{type(reverse_geocoder).__name__}에 without_cache()가 없다. MOIS 적재는 캐시를 "
+                "거치지 않는다고 확인된 역지오코더만 쓴다."
+            )
+        reverse_geocoder = cast("ReverseGeocoder", without_cache())
     prefetcher = (
         PrefetchingReverseGeocoder(reverse_geocoder, concurrency=plan.geocode_concurrency)
         if reverse_geocoder is not None
