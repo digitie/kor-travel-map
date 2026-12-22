@@ -157,6 +157,9 @@
    `TOURISM_NATURE_BEACH`)로 정렬됐다 — 예전 `01020300`(해안/섬 일반)은 오분류였고
    구 feature는 alembic 0027로 정리한다.
 
+목록과 marker 조회는 해수욕장 id를 먼저 구하고 거기서 출발한다. 목록은 정렬해 한 쪽을 자른 뒤 그 행에만 상세와
+원천을 붙인다(`public_views_repo._PUBLIC_BEACH_MEMBER_CTE_SQL`).
+
 ### 3.2 `FestivalPublicView`
 
 | 필드 | 타입 | 출처 |

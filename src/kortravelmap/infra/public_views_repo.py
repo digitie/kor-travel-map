@@ -197,8 +197,7 @@ JOIN feature.feature_places AS fp ON fp.feature_id = f.feature_id
 #: 정본). ``place_kind``로 판정하면 병합 뒤 대표 원천에 따라 목록에서 빠질 수 있었다. 부분 질의는
 #: dataset 1행 → ``idx_source_entities_provider_dataset`` →
 #: ``idx_source_links_entity``로 약 300행이다.
-_PUBLIC_BEACH_SOURCE_PREDICATE_SQL: Final[str] = """
-f.feature_id IN (
+_PUBLIC_BEACH_MEMBER_SQL: Final[str] = """
     SELECT beach_link.feature_id
     FROM provider_sync.provider_datasets AS beach_dataset
     JOIN provider_sync.source_entities AS beach_entity
@@ -209,19 +208,67 @@ f.feature_id IN (
       AND beach_link.source_role = 'primary'
       AND beach_dataset.is_active
       AND beach_entity.withdrawn_at IS NULL
-)
 """
 
-_PUBLIC_BEACH_BASE_WHERE_SQL: Final[str] = f"""
-{_PUBLIC_BEACH_SOURCE_PREDICATE_SQL}
-  AND (CAST(:sido_code AS text) IS NULL OR f.sido_code = CAST(:sido_code AS text))
+#: 상세(id 하나)는 이 술어로 충분하다.
+_PUBLIC_BEACH_SOURCE_PREDICATE_SQL: Final[str] = f"""
+f.feature_id IN ({_PUBLIC_BEACH_MEMBER_SQL})
+"""
+
+#: 목록과 marker는 해수욕장 id(약 300행)를 먼저 구하고 거기서 출발한다. ``f.feature_id IN (…)``로
+#: 쓰면 공개 view의 표 7개와 합쳐 ``join_collapse_limit``(8)을 넘어 planner가 이 순서를 고르지
+#: 못한다. 그래서 별도 CTE로 두고 FROM의 맨 앞에 놓는다. 한 Feature에 해수욕장 원천이 둘 붙을
+#: 수 있어 ``DISTINCT``가 필요하다.
+_PUBLIC_BEACH_MEMBER_CTE_SQL: Final[str] = f"""beach AS MATERIALIZED (
+    SELECT DISTINCT member.feature_id FROM ({_PUBLIC_BEACH_MEMBER_SQL}) AS member
+)"""
+
+_PUBLIC_BEACH_FROM_SQL: Final[str] = f"""
+FROM beach
+JOIN feature.public_features AS f ON f.feature_id = beach.feature_id
+{_PUBLIC_BEACH_JOIN_SQL}
+"""
+
+_PUBLIC_BEACH_REGION_WHERE_SQL: Final[str] = """
+(CAST(:sido_code AS text) IS NULL OR f.sido_code = CAST(:sido_code AS text))
   AND (
     CAST(:sigungu_code AS text) IS NULL
     OR f.sigungu_code = CAST(:sigungu_code AS text)
   )
 """
 
+#: 목록은 후보를 다 구해 한 쪽을 자른 뒤(``page``) 그 행에만 상세·원천을 붙인다. 바깥 정렬도
+#: ``page``의 열로 한다 — ``f``의 열로 정렬하면 최신순 색인에서 출발하는 계획이 다시 가능해진다.
 _PUBLIC_BEACH_LIST_SQL: Final[str] = f"""
+WITH {_PUBLIC_BEACH_MEMBER_CTE_SQL},
+candidates AS MATERIALIZED (
+    SELECT f.feature_id, f.updated_at
+    {_PUBLIC_BEACH_FROM_SQL}
+    WHERE {_PUBLIC_BEACH_REGION_WHERE_SQL}
+      AND (
+        CAST(:q_pattern AS text) IS NULL
+        OR f.name ILIKE CAST(:q_pattern AS text)
+        OR COALESCE(f.address ->> 'road', '') ILIKE CAST(:q_pattern AS text)
+        OR COALESCE(f.address ->> 'legal', '') ILIKE CAST(:q_pattern AS text)
+        OR COALESCE(f.address ->> 'admin', '') ILIKE CAST(:q_pattern AS text)
+      )
+      AND (
+        CAST(:cursor_updated_at AS timestamptz) IS NULL
+        OR (
+          f.updated_at,
+          f.feature_id
+        ) < (
+          CAST(:cursor_updated_at AS timestamptz),
+          CAST(:cursor_feature_id AS uuid)
+        )
+      )
+),
+page AS MATERIALIZED (
+    SELECT feature_id, updated_at
+    FROM candidates
+    ORDER BY updated_at DESC, feature_id DESC
+    LIMIT :limit
+)
 SELECT
     f.feature_id,
     CAST(f.feature_id AS text) AS feature_uuid,
@@ -241,31 +288,12 @@ SELECT
     f.marker_color,
     sp.source_providers,
     f.updated_at
-FROM feature.public_features AS f
-{_PUBLIC_BEACH_JOIN_SQL}
+FROM page
+JOIN feature.public_features AS f ON f.feature_id = page.feature_id
 {_SOURCE_PROVIDERS_LATERAL_SQL}
 {_PRIMARY_SOURCE_LATERAL_SQL}
 {_PRIMARY_SOURCE_DATASET_JOIN_SQL}
-WHERE {_PUBLIC_BEACH_BASE_WHERE_SQL}
-  AND (
-    CAST(:q_pattern AS text) IS NULL
-    OR f.name ILIKE CAST(:q_pattern AS text)
-    OR COALESCE(f.address ->> 'road', '') ILIKE CAST(:q_pattern AS text)
-    OR COALESCE(f.address ->> 'legal', '') ILIKE CAST(:q_pattern AS text)
-    OR COALESCE(f.address ->> 'admin', '') ILIKE CAST(:q_pattern AS text)
-  )
-  AND (
-    CAST(:cursor_updated_at AS timestamptz) IS NULL
-    OR (
-      f.updated_at,
-      f.feature_id
-    ) < (
-      CAST(:cursor_updated_at AS timestamptz),
-      CAST(:cursor_feature_id AS uuid)
-    )
-  )
-ORDER BY f.updated_at DESC, f.feature_id DESC
-LIMIT :limit
+ORDER BY page.updated_at DESC, page.feature_id DESC
 """
 
 _PUBLIC_BEACH_DETAIL_SQL: Final[str] = f"""
@@ -293,11 +321,12 @@ FROM feature.public_features AS f
 {_SOURCE_PROVIDERS_LATERAL_SQL}
 {_PRIMARY_SOURCE_LATERAL_SQL}
 {_PRIMARY_SOURCE_DATASET_JOIN_SQL}
-WHERE {_PUBLIC_BEACH_BASE_WHERE_SQL}
+WHERE {_PUBLIC_BEACH_SOURCE_PREDICATE_SQL}
   AND f.feature_id = CAST(:feature_id AS uuid)
 """
 
 _PUBLIC_BEACH_MARKERS_SQL: Final[str] = f"""
+WITH {_PUBLIC_BEACH_MEMBER_CTE_SQL}
 SELECT
     f.feature_id,
     CAST(f.feature_id AS text) AS feature_uuid,
@@ -305,9 +334,8 @@ SELECT
     x_extension.ST_X(f.coord) AS lon,
     x_extension.ST_Y(f.coord) AS lat,
     f.sigungu_code
-FROM feature.public_features AS f
-{_PUBLIC_BEACH_JOIN_SQL}
-WHERE {_PUBLIC_BEACH_BASE_WHERE_SQL}
+{_PUBLIC_BEACH_FROM_SQL}
+WHERE {_PUBLIC_BEACH_REGION_WHERE_SQL}
   AND f.coord IS NOT NULL
   AND (
     NOT CAST(:bbox_enabled AS boolean)
@@ -719,10 +747,7 @@ async def get_public_beach(
     row = (
         await session.execute(
             text(_PUBLIC_BEACH_DETAIL_SQL),
-            {
-                **_base_params(),
-                "feature_id": feature_id,
-            },
+            {"feature_id": feature_id},
         )
     ).mappings().first()
     return _beach_row(row) if row is not None else None

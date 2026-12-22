@@ -46,7 +46,13 @@ def test_public_beach_membership_uses_the_mof_dataset() -> None:
     assert "withdrawn_at IS NULL" in predicate
     assert "beach_dataset.is_active" in predicate
     # 소속은 대표·place_kind가 아니라 원천 연결이다(병합 전·후 같은 장소가 한 번).
-    assert "place_kind" not in public_views_repo._PUBLIC_BEACH_BASE_WHERE_SQL
+    for sql in (
+        public_views_repo._PUBLIC_BEACH_LIST_SQL,
+        public_views_repo._PUBLIC_BEACH_DETAIL_SQL,
+        public_views_repo._PUBLIC_BEACH_MARKERS_SQL,
+    ):
+        assert public_views_repo._PUBLIC_BEACH_MEMBER_SQL in sql
+        assert "place_kind" not in sql
 
 
 def test_rule_view_orders_priority_after_liveness_and_before_first_attached() -> None:
