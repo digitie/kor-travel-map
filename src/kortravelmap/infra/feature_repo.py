@@ -9013,7 +9013,8 @@ SELECT DISTINCT ON (line.identity_key)
     line.identity_key,
     f.feature_id,
     CAST(f.feature_uuid AS text) AS feature_uuid,
-    f.name
+    f.name,
+    x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat
 FROM feature.public_features AS f
 JOIN feature.feature_places AS p ON p.feature_id = f.feature_id
 CROSS JOIN LATERAL jsonb_to_recordset(p.facility_info #> '{transport_ref,lines}')

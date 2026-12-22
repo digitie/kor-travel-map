@@ -1390,6 +1390,8 @@ def test_rail_stations_returns_found_keys_and_limits_input(
                 "feature_id": "place1",
                 "feature_uuid": _expected_uuid("place1"),
                 "name": "서울역",
+                "lon": 126.97,
+                "lat": 37.55,
             }
         ]
 
@@ -1401,7 +1403,13 @@ def test_rail_stations_returns_found_keys_and_limits_input(
         assert r.status_code == 200, r.text
         assert r.json()["data"] == {
             "items": [
-                {"identity_key": known, "feature_id": _expected_uuid("place1"), "name": "서울역"}
+                {
+                    "identity_key": known,
+                    "feature_id": _expected_uuid("place1"),
+                    "name": "서울역",
+                    "lon": 126.97,
+                    "lat": 37.55,
+                }
             ]
         }
         assert asked == [[known, unknown]]

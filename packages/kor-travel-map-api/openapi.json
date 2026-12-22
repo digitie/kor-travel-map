@@ -35341,6 +35341,28 @@
             "title": "Identity Key",
             "type": "string"
           },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -35349,7 +35371,9 @@
         "required": [
           "identity_key",
           "feature_id",
-          "name"
+          "name",
+          "lon",
+          "lat"
         ],
         "title": "RailStationPlace",
         "type": "object"

@@ -950,6 +950,8 @@ class RailStationPlace(BaseModel):
     )
     feature_id: str
     name: str
+    lon: float | None
+    lat: float | None
 
 
 class RailStationPlacesData(BaseModel):
@@ -1989,6 +1991,8 @@ async def list_rail_stations_by_identity_key(
                     identity_key=row["identity_key"],
                     feature_id=response_feature_id(row),
                     name=row["name"],
+                    lon=row["lon"],
+                    lat=row["lat"],
                 )
                 for row in rows
             ]

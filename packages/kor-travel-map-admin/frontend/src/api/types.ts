@@ -16738,6 +16738,10 @@ export interface components {
              * @description 요청한 transport 역 키(`transport_ref.lines[].identity_key`)
              */
             identity_key: string;
+            /** Lat */
+            lat: number | null;
+            /** Lon */
+            lon: number | null;
             /** Name */
             name: string;
         };

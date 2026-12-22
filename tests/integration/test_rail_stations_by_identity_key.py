@@ -93,3 +93,4 @@ async def test_finds_public_stations_for_many_keys_in_one_query(
         BUSAN_1: (busan, "부산역"),
     }
     assert len(rows) == 3
+    assert all((row["lon"], row["lat"]) == pytest.approx((126.97, 37.55)) for row in rows)
