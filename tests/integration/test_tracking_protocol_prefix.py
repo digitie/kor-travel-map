@@ -27,7 +27,7 @@ from tests.integration.test_state_lifecycle_protocol_entry import (
     owned_scalar_resource_bounds as owned_scalar_resource_bounds,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(35)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(35, func_only=True)]
 _VERSIONS = Path(__file__).resolve().parents[2] / "alembic/versions"
 
 

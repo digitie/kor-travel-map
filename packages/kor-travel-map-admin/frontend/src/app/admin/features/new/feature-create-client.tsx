@@ -466,8 +466,29 @@ function korTravelGeoCandidateAddressText(
   );
 }
 
+/** 지오코딩 후보가 채우는 칸. 검색어(`geocodeQuery`)는 제출하지 않으므로 넣지 않는다. */
+type GeoFilledValues = Partial<
+  Pick<
+    FeatureCreateFormState,
+    | "addressAdmin"
+    | "addressLegal"
+    | "addressRoad"
+    | "adminDongCode"
+    | "lat"
+    | "legalDongCode"
+    | "lon"
+    | "roadNameCode"
+    | "sidoCode"
+    | "sigunguCode"
+  >
+>;
+
+const COORD_FIELDS: readonly string[] = ["lon", "lat"];
+
 interface FeatureCreateState {
   form: FeatureCreateFormState;
+  /** 앞에서 고른 후보가 채우고 사람이 손대지 않은 칸. 다음 후보에 값이 없으면 비운다. */
+  geoFilledFields: readonly (keyof GeoFilledValues)[];
   formError: string | null;
   fieldErrors: Partial<Record<FeatureCreateField, string>>;
   korTravelGeoError: string | null;
@@ -483,12 +504,19 @@ type FeatureCreateAction =
       type: "patch-form";
       patch: Partial<FeatureCreateFormState>;
       clearErrors?: FeatureCreateField[];
-      selectedCandidateKey?: string;
+    }
+  | {
+      type: "apply-candidate";
+      candidateKey: string;
+      geocodeQuery: string;
+      values: GeoFilledValues;
     }
   | { type: "geo-start" }
   | {
       type: "geo-success";
       candidates: KorTravelGeoCandidate[];
+      /** 지금 좌표로 물은 답이면 true. 좌표는 사람이 정한 것이 되어 비우지 않는다. */
+      askedByCoord?: boolean;
       needsChoice?: boolean;
     }
   | { type: "geo-error"; message: string }
@@ -504,6 +532,7 @@ type FeatureCreateAction =
 function initialFeatureCreateState(): FeatureCreateState {
   return {
     form: initialForm(),
+    geoFilledFields: [],
     formError: null,
     fieldErrors: {},
     korTravelGeoError: null,
@@ -513,6 +542,18 @@ function initialFeatureCreateState(): FeatureCreateState {
     selectedKorTravelGeoKey: null,
     createdFeatureId: null,
   };
+}
+
+function withoutTouched(
+  fields: FeatureCreateState["geoFilledFields"],
+  touched: readonly string[],
+): FeatureCreateState["geoFilledFields"] {
+  const coordTouched = touched.some((field) => COORD_FIELDS.includes(field));
+  return fields.filter(
+    (field) =>
+      !touched.includes(field) &&
+      !(coordTouched && COORD_FIELDS.includes(field)),
+  );
 }
 
 function featureCreateReducer(
@@ -528,9 +569,36 @@ function featureCreateReducer(
       return {
         ...state,
         form: { ...state.form, ...action.patch },
+        // 사람이 고친 칸은 더는 후보의 값이 아니다. 좌표는 두 칸이 한 값이다.
+        geoFilledFields: withoutTouched(
+          state.geoFilledFields,
+          Object.keys(action.patch),
+        ),
         fieldErrors,
-        selectedKorTravelGeoKey:
-          action.selectedCandidateKey ?? state.selectedKorTravelGeoKey,
+      };
+    }
+    case "apply-candidate": {
+      const values: GeoFilledValues = { ...action.values };
+      for (const field of state.geoFilledFields) {
+        values[field] ??= "";
+      }
+      const fieldErrors = { ...state.fieldErrors };
+      if (action.values.lon !== undefined) {
+        delete fieldErrors.lon;
+        delete fieldErrors.lat;
+      }
+      return {
+        ...state,
+        form: {
+          ...state.form,
+          ...values,
+          ...(action.geocodeQuery ? { geocodeQuery: action.geocodeQuery } : {}),
+        },
+        geoFilledFields: Object.keys(
+          action.values,
+        ) as (keyof GeoFilledValues)[],
+        fieldErrors,
+        selectedKorTravelGeoKey: action.candidateKey,
       };
     }
     case "geo-start":
@@ -542,6 +610,9 @@ function featureCreateReducer(
     case "geo-success":
       return {
         ...state,
+        geoFilledFields: action.askedByCoord
+          ? withoutTouched(state.geoFilledFields, COORD_FIELDS)
+          : state.geoFilledFields,
         korTravelGeoCandidates: action.candidates,
         korTravelGeoNeedsChoice: action.needsChoice ?? false,
         korTravelGeoPending: false,
@@ -683,13 +754,13 @@ function useFeatureCreateClientController() {
     const addressLegal = fieldText(address.legal);
     const addressRoad = fieldText(address.road);
     dispatch({
-      type: "patch-form",
-      selectedCandidateKey: korTravelGeoCandidateKey(candidate),
-      patch: {
+      type: "apply-candidate",
+      candidateKey: korTravelGeoCandidateKey(candidate),
+      geocodeQuery: addressText,
+      values: {
         ...(addressAdmin !== undefined ? { addressAdmin } : {}),
         ...(addressLegal !== undefined ? { addressLegal } : {}),
         ...(addressRoad !== undefined ? { addressRoad } : {}),
-        ...(addressText ? { geocodeQuery: addressText } : {}),
         ...(codes.admin_dong_code
           ? { adminDongCode: codes.admin_dong_code }
           : {}),
@@ -706,7 +777,6 @@ function useFeatureCreateClientController() {
             }
           : {}),
       },
-      clearErrors: nextCoord ? ["lon", "lat"] : undefined,
     });
     if (nextCoord && mapRef.current) {
       mapRef.current.easeTo({
@@ -724,7 +794,11 @@ function useFeatureCreateClientController() {
       const selectedCoord = parseCoord(form);
       const response = await reverseGeocode(selectedCoord);
       if (requestId !== geoRequestIdRef.current) return;
-      dispatch({ type: "geo-success", candidates: response.candidates });
+      dispatch({
+        type: "geo-success",
+        askedByCoord: true,
+        candidates: response.candidates,
+      });
       if (response.candidates[0]) {
         applyCandidate(response.candidates[0]);
       }

@@ -236,14 +236,18 @@ weather 이력을 대신하는 복구책으로 취급하지 않는다.
 
 483은 `feature.feature_cluster_points`에 색인 셋을 더한다(#1718). 만드는 동안 이 표의 쓰기가 기다리므로 적재를 멈추고 적용한다.
 
-1. 마이그레이션이 끝나면 **적재를 다시 열기 전에** 아래를 한 번 돌린다. 트랜잭션 안에서는 돌지 않는다.
+1. 마이그레이션이 끝나면 되도록 적재를 다시 열기 전에 아래를 한 번 돌린다. 트랜잭션 안에서는 돌지 않으므로 `-c`를 나눈다.
 
-   ```sql
-   VACUUM (ANALYZE) feature.feature_cluster_points;
+   ```bash
+   psql … -c "SET ROLE ktm_feature_schema_owner" -c "VACUUM (ANALYZE) feature.feature_cluster_points"
    ```
 
+   표의 주인이 `ktm_feature_schema_owner`다. 주인이 아닌 로그인으로 돌리면 `WARNING: permission denied to vacuum …`만 나오고 **건너뛴 채 종료 코드 0**으로 끝난다. 경고가 없는지 확인한다.
+
+   그 전에 돌릴 자리가 없으면(`rot-pair.sh`는 배포가 끝나면 적재를 스스로 다시 연다) 뒤에 돌려도 된다. 일반 VACUUM은 읽기와 쓰기를 막지 않는다.
+
    정리되지 않은 표에서는 도심의 분류 조회가 전보다 느렸고(181 → 320 ms, 개발 PC), 돌린 뒤에는 비슷하거나 빨랐다. 자동 VACUUM은 바로 돌지 않을 수 있다.
-2. 되돌리기는 앞으로 가는 수정뿐이다. downgrade가 없고, 옛 이미지는 마이그레이션 head가 달라 뜨지 못한다. 색인이 문제면 새 마이그레이션에서 지우고, 조회가 문제면 SQL을 고친 새 이미지를 낸다.
+2. Map은 앞으로 고친다. 함께 올린 geo만 되돌릴 수 있다. downgrade가 없고, 옛 이미지는 마이그레이션 head가 달라 뜨지 못한다. 색인이 문제면 새 마이그레이션에서 지우고, 조회가 문제면 SQL을 고친 새 이미지를 낸다.
 
 ## 찾아가는 양조장 첫 수집
 

@@ -6,6 +6,7 @@ ADR-117이 스칼라 정책 시험(`test_provider_field_scalar_projection.py`)�
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,10 @@ from tests.integration._disposable_pg import make_nondurable
 from tests.integration._postgis_image import resolve_postgis_image
 
 _ROOT = Path(__file__).resolve().parents[2]
+#: 준비(전체 마이그레이션과 권한 조정)의 상한(초). 이 fixture를 쓰는 시험의 ``timeout`` 표시는
+#: ``func_only=True``라 본문의 교착만 잰다. 준비 시간을 함께 재면 PC가 붐빌 때 본문을 시작하지도
+#: 못하고 실패한다. 준비가 멈추는 것은 여기서 따로 잡는다.
+_SETUP_TIMEOUT_SECONDS = 600
 
 
 @pytest.fixture(scope="module")
@@ -95,7 +100,8 @@ async def scalar_engines(scalar_container):
     dsn = normalize_async_dsn(scalar_container.get_connection_url())
     config = Config(str(_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(_ROOT / "alembic"))
-    await upgrade_head_with_application_300_bootstrap(config, dsn)
+    async with asyncio.timeout(_SETUP_TIMEOUT_SECONDS):
+        await upgrade_head_with_application_300_bootstrap(config, dsn)
     # 배포의 정본 post-migration ACL 단계. 임의 GRANT로 새 루틴 검사를 우회하지 않는다.
     from kortravelmap.infra.runtime_privileges import reconcile_runtime_privileges
 
@@ -103,7 +109,8 @@ async def scalar_engines(scalar_container):
     previous = os.environ.get("KOR_TRAVEL_MAP_PG_DSN")
     os.environ["KOR_TRAVEL_MAP_PG_DSN"] = runtime_url.render_as_string(False)
     try:
-        await reconcile_runtime_privileges()
+        async with asyncio.timeout(_SETUP_TIMEOUT_SECONDS):
+            await reconcile_runtime_privileges()
     finally:
         if previous is None:
             os.environ.pop("KOR_TRAVEL_MAP_PG_DSN", None)

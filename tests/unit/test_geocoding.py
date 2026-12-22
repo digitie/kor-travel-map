@@ -2362,6 +2362,47 @@ def test_rest_client_without_retries_reports_the_limit_at_once(
     assert _run_statuses(monkeypatch, [(429, {"Retry-After": "1"})], attempts=1) == (1, [], False)
 
 
+@pytest.mark.parametrize("failure", ["status", "transport"])
+def test_rest_client_stops_retrying_when_the_retry_budget_is_spent(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """행마다 늦게 성공해도 한 실행이 재시도에 쓰는 시간의 합은 상한을 넘지 않는다."""
+    import kortravelmap.geocoding as geocoding_module
+
+    clock = [0.0]
+    sent = [0]
+
+    async def _sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(asyncio, "sleep", _sleep)
+    monkeypatch.setattr(geocoding_module.time, "monotonic", lambda: clock[0])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # 홀수 번째는 5초를 쓰고 실패하고, 다시 보내면 바로 성공한다.
+        sent[0] += 1
+        if sent[0] % 2 == 0:
+            return httpx.Response(200, json=_OK_REGIONS)
+        clock[0] += 5.0
+        if failure == "transport":
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(429, json={"code": "E0429"})
+
+    async def _run() -> None:
+        async with _mock_client(handler) as http:
+            # 재시도 한 번이 7초(실패한 시도 5초 + 대기 2초)라 두 번까지 들어간다.
+            client = _geo_client(http, transient_attempts=3, retry_budget_seconds=14.0)
+            for _ in range(2):
+                await client.regions_within_radius(lon=126.978, lat=37.5665)
+            with pytest.raises(GeoRequestError) as failed:
+                await client.regions_within_radius(lon=126.978, lat=37.5665)
+            assert failed.value.upstream_unavailable
+
+    asyncio.run(_run())
+    assert sent[0] == 5
+    assert clock[0] == 19.0
+
+
 # ─── 행정코드를 정하지 못한 이유 ──────────────────────────────────────────────
 
 

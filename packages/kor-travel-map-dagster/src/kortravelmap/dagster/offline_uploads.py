@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from kortravelcommon.dagster_runtime import single_process_job
 from kortravelmap.geocoding import (
     GEO_LOAD_TRANSIENT_ATTEMPTS,
+    GEO_UPLOAD_RETRY_BUDGET_SECONDS,
     GeoCallStats,
     KorTravelGeoRestClient,
     fetch_current_dataset,
@@ -68,6 +69,7 @@ async def load_offline_upload_op(context: OpExecutionContext) -> dict[str, objec
                 stats=stats,
                 # 한 행만 실패해도 업로드 전체가 실패하므로 잠깐의 거절은 다시 묻는다.
                 transient_attempts=GEO_LOAD_TRANSIENT_ATTEMPTS,
+                retry_budget_seconds=GEO_UPLOAD_RETRY_BUDGET_SECONDS,
             )
             # run-scoped 현재 토큰(ADR-109 결정 2) — asset·큐 runner와 같은 팩토리. 적재 경로의
             # stale 분기·스탬프에 쓰는 것은 T-GR-03이다; 여기서는 어느 geo 데이터셋으로 적재했는지

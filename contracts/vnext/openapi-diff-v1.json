@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "ed5f793c95d7c694dcc49a66155ff67e21cbfdf1c6f5a40543ee2a8d4d783901"
+      "sha256": "0b7f6b0d3b79dd61209cce17bb0b9e15f37a8a93c40c9dbfd0eea72aca5738ba"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -366,6 +366,11 @@
       "date": "2026-12-21",
       "task": "Map #1707",
       "change": "Transport 서비스 12경로와 운영자 검토 1경로 종료. 사용자 장소의 기존 식별자 설명만 정정하고 소비자 재고정 전까지 pending 유지."
+    },
+    {
+      "date": "2026-12-23",
+      "task": "Map #1723",
+      "change": "파일 검증 결과 `meta.geo_discarded`(주소로 행정코드를 정하지 못한 이유별 건수, null 허용)를 admin에 더했다. user·service는 그대로다."
     }
   ],
   "surfaces": {

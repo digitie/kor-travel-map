@@ -48,6 +48,7 @@ import contextlib
 import logging
 import math
 import re
+import time
 from collections import Counter, OrderedDict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -143,6 +144,7 @@ def _raise_for_status_sanitized(resp: httpx.Response) -> None:
             # 5xx·408·429는 geo가 지금 답하지 못한 것이다(504 게이트웨이 시간 초과·부하 차단) —
             # 다른 4xx는 다시 보내도 같다.
             upstream_unavailable=status >= 500 or status in (408, 429),
+            status_code=status,
         )
     # except 블록 **밖에서** 던진다. 안에서 던지면 ``from None``으로도 ``__context__``에
     # 원본(=key가 든 URL 문자열)이 남아, ``__context__``를 따라가는 로거·리포터로 샌다.
@@ -1559,6 +1561,12 @@ _GEO_TRANSIENT_STATUS: Final[frozenset[int]] = frozenset({429, 502, 503, 504})
 _GEO_RETRY_AFTER_MAX_SECONDS: Final[float] = 30.0
 #: 적재 resource가 쓰는 총 시도 수(첫 시도 포함) — ``KorTravelGeoRestClient(transient_attempts=…)``.
 GEO_LOAD_TRANSIENT_ATTEMPTS: Final[int] = 3
+#: 업로드 적재 한 실행이 재시도에 쓸 수 있는 시간(초) — 실패한 시도와 대기의 합.
+#: 이 적재는 행마다 geo를 부르며 트랜잭션 하나를 잡고 있다. geo가 계속 밀리면 행마다 늦게
+#: 성공해 실행 상한(6시간)까지 붙잡을 수 있으므로, 이만큼 쓰면 더 다시 묻지 않는다.
+GEO_UPLOAD_RETRY_BUDGET_SECONDS: Final[float] = 600.0
+#: 업로드 검증 한 번이 재시도에 쓸 수 있는 시간(초). 화면이 기다리므로 적재보다 짧다.
+GEO_VALIDATION_RETRY_BUDGET_SECONDS: Final[float] = 60.0
 #: n번째 재시도 전 대기(초) = 이 값 × n.
 _GEO_TRANSIENT_BACKOFF_SECONDS: Final[float] = 2.0
 #: 연결 수립 오류(ConnectError) n번째 재시도 전 대기(초) = 이 값 × n — 10 s·20 s, 총 30 s.
@@ -1619,6 +1627,7 @@ class KorTravelGeoRestClient:
         require_auth: bool = True,
         stats: GeoCallStats | None = None,
         transient_attempts: int = 1,
+        retry_budget_seconds: float | None = None,
     ) -> None:
         """backend-to-backend public API key 인증을 생성 시점에 검증한다.
 
@@ -1627,6 +1636,9 @@ class KorTravelGeoRestClient:
         기본 1(재시도 없음) — API 기동 검증·대화형 admin route가 프록시 상한보다 오래 붙잡히지
         않게, 재시도는 적재(Dagster ``reverse_geocoder`` resource, 오프라인 업로드, CLI)처럼 오래
         도는 쪽만 켠다. 오프라인 업로드 검증 API는 행마다 geo를 부르므로 한 번만 다시 보낸다.
+
+        ``retry_budget_seconds``는 이 client가 재시도에 쓸 시간의 합(실패한 시도와 대기)이다. 다음
+        대기가 남은 시간을 넘으면 다시 보내지 않고 그 실패로 끝낸다. 기본 None = 상한 없음.
 
         key는 URL query가 아니라 ``X-KTG-API-Key`` header로만 전송한다. Map은 public
         endpoint만 호출하므로 geo admin trusted-proxy 권한을 요구하거나 위임하지 않는다.
@@ -1643,6 +1655,8 @@ class KorTravelGeoRestClient:
         if transient_attempts < 1:
             raise ValueError("transient_attempts must be >= 1")
         self._transient_attempts = transient_attempts
+        self._retry_budget_seconds = retry_budget_seconds
+        self._retry_spent_seconds = 0.0
         if require_auth:
             self.preflight()
 
@@ -1748,33 +1762,43 @@ class KorTravelGeoRestClient:
         attempts = self._transient_attempts
         for attempt in range(1, attempts + 1):
             last = attempt == attempts
+            started = time.monotonic()
             try:
                 response = await self._post_once(path, json=json)
             except _TransientGeoRequestError as exc:
-                if last:
-                    self._record(path, failed=True)
-                    raise
                 reason = exc.reason
                 wait = exc.backoff_seconds() * attempt
+                if last or not self._spend_retry_budget(time.monotonic() - started, wait):
+                    self._record(path, failed=True)
+                    raise
             except GeoRequestError:
                 self._record(path, failed=True)
                 raise
             else:
                 retry_after = parse_retry_after(response.headers.get("Retry-After")) or 0.0
+                wait = max(_GEO_TRANSIENT_BACKOFF_SECONDS * attempt, retry_after)
                 if (
                     last
                     or response.status_code not in _GEO_TRANSIENT_STATUS
                     or retry_after > _GEO_RETRY_AFTER_MAX_SECONDS
+                    or not self._spend_retry_budget(time.monotonic() - started, wait)
                 ):
                     self._record(path, failed=False)
                     return response
                 await response.aclose()
                 reason = str(response.status_code)
-                wait = max(_GEO_TRANSIENT_BACKOFF_SECONDS * attempt, retry_after)
             if self._stats is not None:
                 self._stats.record_retry(self._endpoint(path), reason)
             await _asyncio.sleep(wait)
         raise AssertionError("unreachable")  # pragma: no cover
+
+    def _spend_retry_budget(self, failed_attempt: float, wait: float) -> bool:
+        """재시도 한 번의 시간(실패한 시도 + 대기)을 쓴다. 남은 시간을 넘으면 쓰지 않고 거짓."""
+        spent = self._retry_spent_seconds + failed_attempt + wait
+        if self._retry_budget_seconds is not None and spent > self._retry_budget_seconds:
+            return False
+        self._retry_spent_seconds = spent
+        return True
 
     def _record(self, path: str, *, failed: bool) -> None:
         # **던지기 전에 센다.** 실패한 왕복도 왕복이고, 실패한 run이야말로 그 수가

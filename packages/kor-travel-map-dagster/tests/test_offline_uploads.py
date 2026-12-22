@@ -16,6 +16,7 @@ from kortravelmap.infra.offline_upload_repo import OfflineUpload
 from kortravelmap.offline_upload import OfflineUploadLoadResult
 
 from kortravelmap import geocoding
+from kortravelmap.dagster import offline_uploads
 from kortravelmap.dagster.offline_uploads import offline_upload_load_job
 
 pytestmark = pytest.mark.filterwarnings(
@@ -139,10 +140,14 @@ class _AskingClient(_Client):
         return await super().run_offline_upload_load_job(upload_id, **kwargs)
 
 
+@pytest.mark.parametrize("budget_left", [True, False])
 def test_offline_upload_load_job_asks_geo_again_and_reports_discards(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, budget_left: bool
 ) -> None:
-    """geo의 거절 한 번이 적재를 끝내지 않고, 정하지 못한 주소 수가 결과에 남는다."""
+    """geo의 거절 한 번이 적재를 끝내지 않고, 정하지 못한 주소 수가 결과에 남는다.
+
+    재시도에 쓸 시간을 다 썼으면 다시 묻지 않고 실패한다.
+    """
     statuses: list[int] = []
 
     def _geo(request: httpx.Request) -> httpx.Response:
@@ -159,6 +164,9 @@ def test_offline_upload_load_job_asks_geo_again_and_reports_discards(
     monkeypatch.setenv("KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_BASE_URL", "http://kor-travel-geo.test")
     monkeypatch.setenv("KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY", "test-key")
 
+    if not budget_left:
+        monkeypatch.setattr(offline_uploads, "GEO_UPLOAD_RETRY_BUDGET_SECONDS", 0.0)
+
     result = offline_upload_load_job.execute_in_process(
         run_config={
             "ops": {
@@ -168,7 +176,13 @@ def test_offline_upload_load_job_asks_geo_again_and_reports_discards(
             }
         },
         resources={"kor_travel_map_client": _AskingClient(), "offline_upload_store": _Store()},
+        raise_on_error=budget_left,
     )
+
+    if not budget_left:
+        assert not result.success
+        assert statuses == [429]
+        return
 
     assert statuses == [429, 200]
     output = result.output_for_node("load_offline_upload")

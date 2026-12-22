@@ -492,7 +492,7 @@ function ValidationPanel({
         </p>
         {geoDiscarded ? (
           <p className="text-2xs text-text-secondary tabular-nums">
-            주소로 행정코드를 정하지 못한 주소 · 모호함{" "}
+            주소로 행정코드를 정하지 못한 행 · 모호함{" "}
             {formatCount(geoDiscarded.ambiguous)} · 신뢰도 미달{" "}
             {formatCount(geoDiscarded.low_confidence)} · 찾지 못함{" "}
             {formatCount(geoDiscarded.not_found)}

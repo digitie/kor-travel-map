@@ -11862,7 +11862,7 @@ export interface components {
         };
         /**
          * OfflineUploadGeoDiscardedRecord
-         * @description 주소로 행정코드를 정하지 못한 주소 수(이유별). 좌표가 있으면 좌표로 구한다.
+         * @description 주소로 행정코드를 정하지 못한 행 수(이유별). 좌표가 있으면 좌표로 구한다.
          */
         OfflineUploadGeoDiscardedRecord: {
             /**
@@ -12045,7 +12045,10 @@ export interface components {
             geo_discarded: components["schemas"]["OfflineUploadGeoDiscardedRecord"] | null;
             /** Headers */
             headers: string[];
-            /** Issues */
+            /**
+             * Issues
+             * @description 지오코더가 답하지 못해 검증이 멈추면 `validation_job_failed` 하나에 멈춘 행을 적는다
+             */
             issues: components["schemas"]["OfflineUploadValidationIssueRecord"][];
             /** Job Id */
             job_id: string | null;

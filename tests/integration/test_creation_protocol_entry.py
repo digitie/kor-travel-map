@@ -27,7 +27,7 @@ from tests.integration.test_state_lifecycle_protocol_entry import (
 )
 from tests.integration.test_tvn_m05_manual_provider_dedup import _open_command
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(40)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(40, func_only=True)]
 _spec = spec_from_file_location(
     "_integration_418",
     Path(__file__).resolve().parents[2] / "alembic/versions/418_creation_protocol.py",

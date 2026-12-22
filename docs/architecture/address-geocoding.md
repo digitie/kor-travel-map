@@ -444,7 +444,9 @@ async def enrich_address_from_coordinate(
 geo 자체가 잠시 답하지 못할 때(429, 502~504, 시간 초과, 연결 끊김)의 재시도는 부르는 쪽이 정한다. 적재(Dagster resource,
 오프라인 업로드, MOIS CLI)는 3번, 화면이 기다리는 업로드 검증은 2번까지 보내고 나머지는 한 번이다. `Retry-After`가 있으면
 그보다 일찍 보내지 않으며, 30초를 넘으면 기다리지 않고 실패로 끝낸다. 업로드 검증은 geo가 끝내 답하지 않으면
-그 행에서 멈춘다.
+그 행에서 멈추고 몇 번째 줄인지 결과에 적는다. geo가 500을 준 행은 멈추지 않고 그 행의 오류로 적는다. 한 실행이
+재시도에 쓰는 시간(실패한 시도와 대기의 합)은 업로드 적재 10분, 검증 1분까지다(`GEO_UPLOAD_RETRY_BUDGET_SECONDS`,
+`GEO_VALIDATION_RETRY_BUDGET_SECONDS`). 넘으면 그 호출의 실패로 끝낸다.
 
 geo의 동시 조회 대기 상한(`KTG_API_ADMISSION_TIMEOUT_MS`)은 Map의 읽기 제한(`KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_TIMEOUT_SECONDS`,
 기본 10초)보다 짧아야 한다. 더 길면 429가 오기 전에 Map이 먼저 끊는다.

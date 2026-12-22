@@ -1563,7 +1563,8 @@ def test_validate_offline_upload_asks_geo_once_more_and_reports_discards(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """geo가 한 번 거절하면 다시 묻고, 정하지 못한 주소 수를 응답에 싣는다."""
+    """geo가 한 번 거절하면 다시 묻고, 정하지 못한 행 수를 응답에 싣는다."""
+    budgets: list[object] = []
     from kortravelmap import geocoding
     from kortravelmap.api.routers import offline_uploads as router_mod
 
@@ -1607,6 +1608,13 @@ def test_validate_offline_upload_asks_geo_once_more_and_reports_discards(
         kor_travel_geo_api_key=SecretStr("geo-public-key"),
     )
     monkeypatch.setattr(geocoding, "_GEO_TRANSIENT_BACKOFF_SECONDS", 0.0)
+    build_client = router_mod.KorTravelGeoRestClient
+
+    def _client(*args: Any, **kwargs: Any) -> Any:
+        budgets.append(kwargs["retry_budget_seconds"])
+        return build_client(*args, **kwargs)
+
+    monkeypatch.setattr(router_mod, "KorTravelGeoRestClient", _client)
     monkeypatch.setattr(router_mod, "outbound_async_client", _http)
     monkeypatch.setattr(router_mod, "get_offline_upload", _get)
     monkeypatch.setattr(
@@ -1625,6 +1633,8 @@ def test_validate_offline_upload_asks_geo_once_more_and_reports_discards(
 
     assert response.status_code == 200
     assert statuses == [429, 200]
+    # 화면이 기다리므로 재시도에 쓰는 시간의 합이 짧다.
+    assert budgets == [60.0]
     assert response.json()["meta"]["geo_discarded"] == {
         "ambiguous": 0,
         "low_confidence": 0,

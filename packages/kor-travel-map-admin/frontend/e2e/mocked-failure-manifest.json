@@ -2,8 +2,8 @@
   "schemaVersion": 3,
   "baselineMainRevision": "4cbb2f0128ee229bbf76cbb3ae91c4d42614e195",
   "baselineRevision": "0f77940356e48fcf4b59c76e9fc5afcb6e5f8307",
-  "discoveredTests": 320,
-  "testInventorySha256": "af482e3016aba8f42c220c1352043508b713630d3a65096928c108b93dc559fa",
+  "discoveredTests": 322,
+  "testInventorySha256": "1243d48344d93d6b5bf377dd432197a757168089c5653375e021e193f60791c3",
   "allowedSkipped": [],
   "groups": []
 }

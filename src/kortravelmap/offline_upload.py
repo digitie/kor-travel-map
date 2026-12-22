@@ -257,7 +257,7 @@ class OfflineUploadValidationResult:
     issues: tuple[OfflineUploadValidationIssue, ...]
     bytes_read: int
     checksum_sha256: str
-    #: 주소로 행정코드를 정하지 못한 주소 수, 이유별. geo 없이 검증했으면 None이다.
+    #: 주소로 행정코드를 정하지 못한 행 수, 이유별. geo 없이 검증했으면 None이다.
     geo_discarded: Mapping[GeocodeDiscardReason, int] | None = None
 
     @property
@@ -896,9 +896,19 @@ async def validate_offline_tabular_upload_async(
                 reverse_geocoder=reverse_geocoder,
             )
         except Exception as exc:  # noqa: BLE001 - validation issue로 수집
-            if isinstance(exc, GeoRequestError) and exc.upstream_unavailable:
-                # 행의 잘못이 아니다. 남은 행마다 같은 실패를 기다리지 않고 멈춘다.
-                raise
+            if (
+                isinstance(exc, GeoRequestError)
+                and exc.upstream_unavailable
+                and exc.status_code != 500
+            ):
+                # 행의 잘못이 아니다. 남은 행마다 같은 실패를 기다리지 않고 멈춘다. 500은 geo가 그
+                # 주소를 처리하다 낸 오류라 기다리는 시간이 없고, 적재도 그 행에서 실패하므로 행의
+                # 오류로 적는다.
+                raise GeoRequestError(
+                    f"{offset}번째 줄에서 지오코더가 답하지 않아 검증을 멈췄습니다. {exc}",
+                    upstream_unavailable=True,
+                    status_code=exc.status_code,
+                ) from exc
             issues.append(
                 OfflineUploadValidationIssue(
                     severity="error",

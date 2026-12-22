@@ -41,7 +41,7 @@ from tests.integration.test_tvn_m05_manual_provider_dedup import (
     _seed_manual_provider_pair,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(35)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(35, func_only=True)]
 _INDEX = itertools.count()
 _CALLS = {
     "transition_admin_feature_state": """CALL feature.transition_admin_feature_state(

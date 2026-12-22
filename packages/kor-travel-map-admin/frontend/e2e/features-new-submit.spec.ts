@@ -500,6 +500,114 @@ test.describe("/admin/features/new (mocked routes)", () => {
     await expect(page.getByText("1건")).toBeVisible();
   });
 
+  test("두 번째 후보에 없는 값은 비우고, 사람이 넣은 값은 남긴다", async ({
+    page,
+  }) => {
+    const first: KorTravelGeoResponse = {
+      status: "ok",
+      candidates: [
+        {
+          match_kind: "road",
+          confidence: 0.95,
+          address: {
+            road_address: "서울특별시 중구 세종대로 110",
+            parcel_address: "태평로1가 31",
+            legal_dong_code: "1114010300",
+            road_name_code: "111404166007",
+            admin_dong_code: "1114055000",
+          },
+          region: { sigungu: "중구", sig_cd: "11140", admin_dong: "명동" },
+          point: { lon: 126.9784, lat: 37.5665 },
+        },
+      ],
+    };
+    // 신뢰도가 낮아 자동으로 채우지 않는다. 앞은 좌표만 있고 뒤는 좌표도 없다.
+    const second: KorTravelGeoResponse = {
+      status: "ok",
+      candidates: [
+        {
+          match_kind: "region",
+          confidence: 0.5,
+          address: { parcel_address: "충주시 용대리", legal_dong_code: null },
+          region: { sig_cd: "43130" },
+          point: { lon: 127.7437, lat: 37.1056 },
+        },
+        {
+          match_kind: "region",
+          confidence: 0.5,
+          address: { parcel_address: "음성군 용대리" },
+          region: { sig_cd: "43770" },
+        },
+      ],
+    };
+    let asked = 0;
+    await page.route("**/v2/geocode**", async (route) => {
+      asked += 1;
+      await fulfillJson(route, asked === 1 ? first : second);
+    });
+    await mockNearbyRoute(page, () => makeNearbyResponse([]));
+    const create = await mockCreateRoute(page, async (route) => {
+      await fulfillJson(route, makeCreateResponse(), 201);
+    });
+
+    await page.goto("/admin/features/new");
+    const box = (name: string) =>
+      page.getByRole("textbox", { name, exact: true });
+    const search = page.getByLabel("주소 검색", { exact: true });
+    const pick = (text: string) =>
+      page
+        .getByLabel("지오코딩 후보")
+        .getByRole("button")
+        .filter({ hasText: text })
+        .click();
+    await box("create name").fill("새 장소");
+    await box("사유").fill("e2e 수동 생성");
+    await search.fill("세종대로 110");
+    await page.getByRole("button", { name: "정지오코딩" }).click();
+    await expect(box("create road address")).toHaveValue(
+      "서울특별시 중구 세종대로 110",
+    );
+    await expect(box("경도")).toHaveValue("126.978400");
+    // 후보가 채운 칸을 사람이 고치면 그 값은 남는다.
+    await page.getByLabel("create road name code").fill("111404166008");
+
+    await search.fill("용대리");
+    await page.getByRole("button", { name: "정지오코딩" }).click();
+    await pick("충주시 용대리");
+    await expect(box("경도")).toHaveValue("127.743700");
+    await expect(box("create road address")).toHaveValue("");
+    await expect(page.getByLabel("create road name code")).toHaveValue(
+      "111404166008",
+    );
+
+    await page.getByRole("button", { name: "Feature 생성" }).click();
+    await expect.poll(() => create.count).toBe(1);
+    expect(create.bodies[0]).toMatchObject({
+      coord: { lon: 127.7437, lat: 37.1056 },
+      sigungu_code: "43130",
+      address: { legal: "충주시 용대리" },
+    });
+    expect(create.bodies[0]).not.toHaveProperty("legal_dong_code");
+    expect(create.bodies[0]).not.toHaveProperty("admin_dong_code");
+    expect(create.bodies[0].address).not.toHaveProperty("road");
+    expect(create.bodies[0].address).not.toHaveProperty("bjd_code");
+    expect(create.bodies[0].address).not.toHaveProperty("admin");
+
+    // 좌표가 없는 후보를 고르면 앞 후보의 좌표도 비운다.
+    await pick("음성군 용대리");
+    await expect(box("경도")).toHaveValue("");
+    await expect(box("위도")).toHaveValue("");
+
+    // 사람이 넣은 좌표는 남는다.
+    await fillCoord(page, "127.6", "36.9");
+    await pick("충주시 용대리");
+    await expect(box("경도")).toHaveValue("127.743700");
+    await fillCoord(page, "127.6", "36.9");
+    await pick("음성군 용대리");
+    await expect(box("경도")).toHaveValue("127.6");
+    await expect(box("위도")).toHaveValue("36.9");
+  });
+
   test("지연된 정지오코딩 후보는 응답 대기 중 수정한 코드를 되돌리지 않는다", async ({
     page,
   }) => {
