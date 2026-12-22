@@ -1006,9 +1006,9 @@ def _raise_if_empty_answers_exceeded(
     ``ratio``가 None이면 settings 문턱(``mois_geocode_degraded_ratio``)을 쓴다.
 
     분모는 ``calls['reverse']``(좌표 있는 행만 reverse로 간다)와 캐시가 답한 좌표의 합이다. 캐시가
-    답한 좌표를 빼면 매번 다시 묻는 빈 답만 남아, geo가 멀쩡해도 문턱을 넘는다. 분자는 행 단위 최종 빈 답
-    ``empty[REVERSE_RESULT_EMPTY_KEY]``(region fallback까지 비었을 때) — 둘 다
-    run 전체 누적이다. 문턱·표본 하한은 MOIS와 같은 :mod:`.geocode_ratio`다. MOIS는 이 wrapper에
+    답한 좌표를 빼면 매번 다시 묻는 빈 답만 남아, geo가 멀쩡해도 문턱을 넘는다. 분자는 행 단위
+    최종 빈 답 ``empty[REVERSE_RESULT_EMPTY_KEY]``(region fallback까지 비었을 때) — 둘 다 run 전체
+    누적이다. 문턱·표본 하한은 MOIS와 같은 :mod:`.geocode_ratio`다. MOIS는 이 wrapper에
     ``geo_stats``를 넘기지 않으므로 여기 걸리지 않는다 — 자기 루프에서 degraded로 끝낸다.
     """
     if geo_applied is None or not geo_applied.reverse or geo_stats is None:

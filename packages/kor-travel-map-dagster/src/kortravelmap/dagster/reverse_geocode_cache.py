@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from kortravelmap.dto import Address
 from kortravelmap.geocoding import ReverseGeocodeObservation
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 

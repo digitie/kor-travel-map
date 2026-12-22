@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from kortravelmap.dagster import reverse_geocode_cache
 from kortravelmap.dagster.geo_reuse import transform_reusing_stored_geo
 from kortravelmap.dagster.reverse_geocode_cache import ValkeyReverseGeocodeCache
 from sqlalchemy import text
@@ -252,6 +253,14 @@ async def _override_road_code(engine: AsyncEngine) -> None:
         )
 
 
+@pytest.fixture
+def patient(monkeypatch: pytest.MonkeyPatch) -> None:
+    """바쁜 시험 기계에서 읽기가 150 ms를 넘겨 캐시를 쉬는 일이 없게 한다."""
+    monkeypatch.setattr(reverse_geocode_cache, "_CONNECT_TIMEOUT_SECONDS", 5.0)
+    monkeypatch.setattr(reverse_geocode_cache, "_READ_TIMEOUT_SECONDS", 5.0)
+
+
+@pytest.mark.usefixtures("patient")
 async def test_loads_are_identical_with_the_cache_on_and_off(
     clean: AsyncEngine, valkey_url: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -289,6 +298,7 @@ async def test_loads_are_identical_with_the_cache_on_and_off(
             print(f"\ncache {mode}: ", [(r.geo_calls, round(r.seconds, 3)) for r in results])
 
 
+@pytest.mark.usefixtures("patient")
 async def test_the_server_keeps_only_expiring_values(clean: AsyncEngine, valkey_url: str) -> None:
     from redis.asyncio import Redis
 
@@ -314,7 +324,9 @@ async def test_the_server_keeps_only_expiring_values(clean: AsyncEngine, valkey_
 
 
 @pytest.mark.parametrize("kind", ["refused", "silent"])
-async def test_a_dead_or_silent_server_does_not_stop_the_load(clean: AsyncEngine, kind: str) -> None:
+async def test_a_dead_or_silent_server_does_not_stop_the_load(
+    clean: AsyncEngine, kind: str
+) -> None:
     """꺼진 서버와, 연결만 받고 답하지 않는 서버."""
     await _run(clean, _Geo(), _items(), cache_url=None)
     expected = await _state(clean)

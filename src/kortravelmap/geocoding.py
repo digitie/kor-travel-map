@@ -1943,9 +1943,9 @@ class _KorTravelGeoObservedReverseGeocoder:
     async def _check_geo_behind_cache(self) -> None:
         """캐시가 답한 좌표가 섞인 run에서 빈 답이 쌓이면 geo가 살아 있는지 확인한다.
 
-        캐시가 답을 채우면 run 전체의 빈 답 비율이 낮아져, geo가 빈 답만 내는 장애가 가려진다. 그래서
-        빈 답 ``_EMPTY_ANSWERS_PER_CHECK``건마다 답을 아는 좌표를 geo에 직접 묻는다. 그 좌표도 비면
-        장애로 보고 run을 멈춘다. 캐시가 답한 적이 없는 run은 전과 똑같이 비율로만 본다.
+        캐시가 답을 채우면 run 전체의 빈 답 비율이 낮아져, geo가 빈 답만 내는 장애가 가려진다.
+        그래서 빈 답 ``_EMPTY_ANSWERS_PER_CHECK``건마다 답을 아는 좌표를 geo에 직접 묻는다. 그
+        좌표도 비면 장애로 보고 run을 멈춘다. 캐시가 답한 적이 없는 run은 전과 똑같이 비율로만 본다.
         """
         if self._known_good is None:
             return
