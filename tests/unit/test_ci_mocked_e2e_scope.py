@@ -113,8 +113,17 @@ def test_changed_paths_report_both_sides_of_a_rename() -> None:
 
 
 def test_non_pull_request_events_always_run_the_suite() -> None:
-    assert scope.scope("push") is True
-    assert scope.scope("") is True
+    assert scope.scope("push", "") is True
+    assert scope.scope("", "") is True
+
+
+def test_only_pull_requests_into_main_may_skip(monkeypatch: pytest.MonkeyPatch) -> None:
+    """base를 main으로 바꿔도 CI가 다시 돌지 않으므로 쌓은 PR에서는 건너뛰지 않는다."""
+
+    monkeypatch.setattr(scope, "_changed_paths", lambda: ["docs/tasks.md"])
+    assert scope.scope("pull_request", "main") is False
+    assert scope.scope("pull_request", "integration/t-vn") is True
+    assert scope.scope("pull_request", "") is True
 
 
 @pytest.mark.parametrize(
