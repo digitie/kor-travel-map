@@ -108,7 +108,8 @@ async def test_public_beaches_use_place_kind_not_category(migrated_session: Any)
     assert "python-khoa-api" in row.source_providers
 
 
-async def _load_beaches(session: Any, names: list[str]) -> set[str]:
+async def _load_beaches(session: Any, names: list[str]) -> list[str]:
+    """이름마다 해수욕장 하나를 적재하고 정본 id를 같은 순서로 돌려준다."""
     bundles = await beaches_to_bundles(
         [
             _Beach(
@@ -127,23 +128,33 @@ async def _load_beaches(session: Any, names: list[str]) -> set[str]:
     for bundle in bundles:
         await feature_repo.load_bundle(session, bundle)
     await session.flush()
-    return {
+    return [
         await _canonical_uuid_for_alias(session, bundle.feature.feature_id)
         for bundle in bundles
-    }
+    ]
 
 
 async def test_public_beaches_pages_follow_updated_at_without_gaps(
     migrated_session: Any,
 ) -> None:
-    """쪽을 이어 읽으면 최신순으로 한 번씩만 나오고, 상세·원천도 그 행의 것이다."""
-    expected = await _load_beaches(
+    """쪽을 이어 읽으면 최신순(같으면 id 역순)으로 한 번씩만 나오고, 원천도 그 행의 것이다."""
+    loaded = await _load_beaches(
         migrated_session, [f"쪽나눔시험 {index}" for index in range(5)]
     )
+    ids = sorted(loaded)
+    # 최신순이 id 순서와 어긋나고, 갱신 시각이 같은 셋(ids[1]~ids[3])이 쪽 경계에 걸린다.
+    for position, minutes in enumerate((3, 2, 2, 2, 1)):
+        await migrated_session.execute(
+            text(
+                "UPDATE feature.features SET updated_at = :at "
+                "WHERE feature_id = CAST(:id AS uuid)"
+            ),
+            {"at": _FETCHED + timedelta(minutes=minutes), "id": ids[position]},
+        )
 
     seen: list[Any] = []
     cursor: str | None = None
-    while True:
+    for _ in range(len(ids)):
         page = await public_views_repo.list_public_beaches(
             migrated_session, q="쪽나눔시험", page_size=2, cursor=cursor
         )
@@ -151,15 +162,127 @@ async def test_public_beaches_pages_follow_updated_at_without_gaps(
         cursor = page.next_cursor
         if cursor is None:
             break
+    else:
+        pytest.fail("다음 쪽이 끝나지 않는다")
 
-    assert len(seen) == len(expected)
-    assert {row.feature_id for row in seen} == expected
-    keys = [(row.updated_at, row.feature_id) for row in seen]
-    assert keys == sorted(keys, reverse=True)
+    assert [row.feature_id for row in seen] == [ids[0], ids[3], ids[2], ids[1], ids[4]]
     for row in seen:
-        index = row.display_name.split()[1].removesuffix("해수욕장")
+        index = loaded.index(row.feature_id)
         assert row.source_raw_data["image_url"] == f"https://example.test/{index}.jpg"
         assert row.source_dataset_key == "khoa_beaches"
+
+
+async def test_public_beach_with_two_beach_sources_appears_once(migrated_session: Any) -> None:
+    """한 장소에 해수욕장 원천이 둘 붙어도 목록과 지도에 한 번만 나온다."""
+    merged, other = await _load_beaches(migrated_session, ["두원천시험 1", "두원천시험 2"])
+    await migrated_session.execute(
+        text(
+            "INSERT INTO provider_sync.source_links "
+            "(feature_id, source_entity_key, source_role, match_method, confidence) "
+            "SELECT CAST(:merged AS uuid), source_entity_key, source_role, "
+            "match_method, confidence FROM provider_sync.source_links "
+            "WHERE feature_id = CAST(:other AS uuid) AND source_role = 'primary'"
+        ),
+        {"merged": merged, "other": other},
+    )
+
+    page = await public_views_repo.list_public_beaches(migrated_session, q="두원천시험")
+    markers = await public_views_repo.list_public_beach_markers(migrated_session)
+
+    assert sorted(row.feature_id for row in page.items) == sorted([merged, other])
+    assert sorted(row.feature_id for row in markers) == sorted([merged, other])
+
+
+async def _load_filter_beaches(session: Any) -> tuple[str, str, str]:
+    """지역이 다른 둘(가·나)과 좌표 없는 하나(다). 적재 순서는 이름 순서와 다르다."""
+    second, first, third = await _load_beaches(
+        session, ["필터시험 나", "필터시험 가", "필터시험 다"]
+    )
+    for feature_id, sido, sigungu, lon, lat, address in (
+        (first, "26", "26500", 129.118, 35.155, {"road": "가람로 1"}),
+        (second, "51", "51150", 128.908, 37.806, {"legal": "나래동 2"}),
+        (third, "26", "26350", None, None, {"admin": "다솜동 3"}),
+    ):
+        await session.execute(
+            text(
+                "UPDATE feature.features SET sido_code = :sido, sigungu_code = :sigungu, "
+                "address = CAST(:address AS jsonb), "
+                "coord = x_extension.ST_SetSRID(x_extension.ST_MakePoint("
+                "CAST(:lon AS double precision), CAST(:lat AS double precision)), 4326), "
+                "coord_precision_digits = CASE WHEN CAST(:lon AS double precision) IS NULL "
+                "THEN NULL ELSE 6 END "
+                "WHERE feature_id = CAST(:id AS uuid)"
+            ),
+            {
+                "id": feature_id,
+                "sido": sido,
+                "sigungu": sigungu,
+                "lon": lon,
+                "lat": lat,
+                "address": json.dumps(address, ensure_ascii=False),
+            },
+        )
+    return first, second, third
+
+
+async def test_public_beach_list_filters_by_region_and_text(migrated_session: Any) -> None:
+    first, second, third = await _load_filter_beaches(migrated_session)
+
+    async def ids(**filters: Any) -> set[str]:
+        page = await public_views_repo.list_public_beaches(migrated_session, **filters)
+        assert page.next_cursor is None
+        assert len({row.feature_id for row in page.items}) == len(page.items)
+        return {row.feature_id for row in page.items}
+
+    assert await ids() == {first, second, third}
+    assert await ids(sido_code="26") == {first, third}
+    assert await ids(sido_code="51") == {second}
+    assert await ids(sigungu_code="26500") == {first}
+    assert await ids(sido_code="26", sigungu_code="51150") == set()
+    # 이름, 그리고 도로명·법정동·행정동 주소에서 찾는다.
+    assert await ids(q="필터시험 나") == {second}
+    assert await ids(q="가람로") == {first}
+    assert await ids(q="나래동") == {second}
+    assert await ids(q="다솜동") == {third}
+    assert await ids(q="가람로", sido_code="51") == set()
+    assert await ids(q="없는이름") == set()
+
+    page = await public_views_repo.list_public_beaches(migrated_session, q="다솜동")
+    assert (page.items[0].lon, page.items[0].lat) == (None, None)
+
+
+async def test_public_beach_list_page_size_boundary(migrated_session: Any) -> None:
+    """남은 행이 쪽 크기와 같으면 다음 쪽이 없고, 하나라도 많으면 있다."""
+    loaded = await _load_beaches(migrated_session, [f"쪽크기시험 {index}" for index in range(3)])
+
+    exact = await public_views_repo.list_public_beaches(migrated_session, page_size=3)
+    assert len(exact.items) == len(loaded)
+    assert exact.next_cursor is None
+
+    short = await public_views_repo.list_public_beaches(migrated_session, page_size=2)
+    assert len(short.items) == 2
+    assert short.next_cursor is not None
+    rest = await public_views_repo.list_public_beaches(
+        migrated_session, page_size=1, cursor=short.next_cursor
+    )
+    assert rest.next_cursor is None
+    assert {row.feature_id for row in (*short.items, *rest.items)} == set(loaded)
+
+
+async def test_public_beach_markers_filter_sort_and_limit(migrated_session: Any) -> None:
+    """지도 표시는 좌표가 있는 곳만 이름순으로 낸다."""
+    first, second, _without_coord = await _load_filter_beaches(migrated_session)
+
+    async def ids(**filters: Any) -> list[str]:
+        rows = await public_views_repo.list_public_beach_markers(migrated_session, **filters)
+        return [row.feature_id for row in rows]
+
+    assert await ids() == [first, second]
+    assert await ids(max_items=1) == [first]
+    assert await ids(sido_code="26") == [first]
+    assert await ids(sigungu_code="51150") == [second]
+    assert await ids(min_lon=128.0, min_lat=37.0, max_lon=129.0, max_lat=38.0) == [second]
+    assert await ids(min_lon=126.0, min_lat=33.0, max_lon=127.0, max_lat=34.0) == []
 
 
 def _prepared_sql(name: str, sql: str, params: dict[str, Any]) -> tuple[str, str]:
