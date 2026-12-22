@@ -316,6 +316,11 @@ _SCOPE_LIMIT: Final = 50_000
 """원천 겹침 쌍의 scope 상한 — 반경 blocking 쌍은 오른쪽을 왼쪽 반경 안만 읽으므로 이것은
 왼쪽 전체·오른쪽 반경 안 전체를 덮는 안전 상한이다."""
 
+_VISITING_BREWERIES: Final[Mapping[str, object]] = {
+    "provider": "python-datagokr-api",
+    "dataset_key": "datagokr_visiting_breweries",
+}
+
 #: 2026-11-10 원천 겹침 조사(#1468 C)에서 규칙이 없던 쌍. 모두 **검토 큐에 올릴 뿐**이고
 #: 병합은 관리자가 한다. master 자동 선정은 원천 우선순위(``core.scoring.SOURCE_PRIORITY``·
 #: ``DATASET_SOURCE_PRIORITY``)가 정한다 — 휴양림 > 수목원, KNPS 탐방로 > 산림청 등산로.
@@ -481,6 +486,28 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         "right": {
             "provider": "data.go.kr-standard",
             "dataset_key": "datagokr_tourist_attractions",
+            "limit": _SCOPE_LIMIT,
+        },
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_same_name",
+    },
+    # 찾아가는 양조장(64) ↔ TourAPI 관광지. TourAPI도 양조장을 관광지로 싣는다. 2026-12-22 prod
+    # 읽기 전용 비교: 좌표를 얻은 56곳 중 점수로 17쌍(0~104 m), 근접 규칙으로 3쌍이 더 오른다.
+    # 셋은 이름이 다른 같은 곳("시나브로 와이너리(불휘농장)" ↔ "불휘농장" 39 m)이나 같은 운영자의
+    # 시설("신평양조장" ↔ "양조문화원" 0 m)이다. master는 먼저 있던 TourAPI 장소다(dataset 보정).
+    {
+        "left": {**_VISITING_BREWERIES, "limit": _SCOPE_LIMIT},
+        "right": {**_TOURAPI_ATTRACTIONS, "limit": _SCOPE_LIMIT},
+        "max_distance_m": _PLACE_RADIUS_M,
+        "match": "score_or_proximity",
+    },
+    # 찾아가는 양조장 ↔ 체험마을 표준데이터. 양조장이 체험마을로도 등록된다("밝은세상영농조합" ↔
+    # "밝은세상마을" 같은 주소, 9 m).
+    {
+        "left": {**_VISITING_BREWERIES, "limit": _SCOPE_LIMIT},
+        "right": {
+            "provider": "data.go.kr-standard",
+            "dataset_key": "datagokr_rural_experience_villages",
             "limit": _SCOPE_LIMIT,
         },
         "max_distance_m": _PLACE_RADIUS_M,

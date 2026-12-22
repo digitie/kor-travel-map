@@ -212,6 +212,44 @@ async def _cleanup(engine: AsyncEngine, provider_dataset_id: int) -> None:
         )
 
 
+@pytest.fixture
+async def unset_policy_dataset(migrated_engine: AsyncEngine) -> AsyncIterator[int]:
+    """정책 행이 없는 상태의 MOIS bulk dataset id. 끝나면 migration이 넣은 행을 되돌린다.
+
+    alembic 405가 이 dataset에 기본 정책(갱신 기한)을 넣으므로, 치우지 않으면 "처음 만드는
+    PUT"(``expected_revision=None``)이 충돌한다. 앞선 시험이 우연히 지워 준 순서에서만 통과했다.
+    지우기만 하면 이번에는 그 기본 정책을 읽는 다른 파일이 순서를 타므로 원래 행을 되살린다.
+    """
+    dataset_id = await _dataset_id(
+        migrated_engine,
+        provider="python-mois-api",
+        dataset_key="mois_license_features_bulk",
+    )
+    async with AsyncSession(migrated_engine) as session:
+        seeded = await session.scalar(
+            text(
+                "SELECT to_jsonb(policy)::text FROM ops.provider_refresh_policies AS policy"
+                " WHERE provider_dataset_id = :id"
+            ),
+            {"id": dataset_id},
+        )
+    await _cleanup(migrated_engine, dataset_id)
+    try:
+        yield dataset_id
+    finally:
+        await _cleanup(migrated_engine, dataset_id)
+        if seeded is not None:
+            async with AsyncSession(migrated_engine) as session, session.begin():
+                await session.execute(
+                    text(
+                        "INSERT INTO ops.provider_refresh_policies"
+                        " SELECT (jsonb_populate_record("
+                        "NULL::ops.provider_refresh_policies, CAST(:row AS jsonb))).*"
+                    ),
+                    {"row": seeded},
+                )
+
+
 async def test_orphan_policy_and_state_rows_cannot_exist(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -281,13 +319,11 @@ async def test_put_unknown_dataset_id_404_creates_no_policy_row(
 
 async def test_put_catalog_combo_succeeds_on_fresh_session(
     migrated_engine: AsyncEngine,
+    unset_policy_dataset: int,
 ) -> None:
     """카탈로그 조합(정상 경로)도 fresh 세션에서 한 transaction으로 성립한다."""
     provider = "python-mois-api"
-    dataset_key = "mois_license_features_bulk"
-    dataset_id = await _dataset_id(
-        migrated_engine, provider=provider, dataset_key=dataset_key
-    )
+    dataset_id = unset_policy_dataset
     try:
         saved_response = await _put_refresh_policy(
             migrated_engine, provider_dataset_id=dataset_id
@@ -308,17 +344,14 @@ async def test_put_catalog_combo_succeeds_on_fresh_session(
 
 async def test_same_revision_competition_is_cas_and_preserves_winner(
     migrated_engine: AsyncEngine,
+    unset_policy_dataset: int,
 ) -> None:
     """같은 revision을 읽은 두 client 중 하나만 갱신하고 loser는 현재 row를 본다."""
     from kortravelmap.infra.provider_refresh_policy_repo import (
         ProviderRefreshPolicyRevisionConflict,
     )
 
-    provider = "python-mois-api"
-    dataset_key = "mois_license_features_bulk"
-    dataset_id = await _dataset_id(
-        migrated_engine, provider=provider, dataset_key=dataset_key
-    )
+    dataset_id = unset_policy_dataset
     try:
         created = await _put_refresh_policy(
             migrated_engine,
@@ -378,17 +411,14 @@ async def test_same_revision_competition_is_cas_and_preserves_winner(
 
 async def test_create_update_kind_mismatch_and_rollback_do_not_advance_revision(
     migrated_engine: AsyncEngine,
+    unset_policy_dataset: int,
 ) -> None:
     """create/update 종류 불일치와 caller rollback은 값·revision을 보존한다."""
     from kortravelmap.infra.provider_refresh_policy_repo import (
         ProviderRefreshPolicyRevisionConflict,
     )
 
-    provider = "python-mois-api"
-    dataset_key = "mois_license_features_bulk"
-    dataset_id = await _dataset_id(
-        migrated_engine, provider=provider, dataset_key=dataset_key
-    )
+    dataset_id = unset_policy_dataset
     try:
         with pytest.raises(ProviderRefreshPolicyRevisionConflict) as missing:
             await _put_refresh_policy(
@@ -447,13 +477,10 @@ async def test_create_update_kind_mismatch_and_rollback_do_not_advance_revision(
 
 async def test_real_row_lock_competition_returns_http_conflict_and_rollback_winner(
     migrated_engine: AsyncEngine,
+    unset_policy_dataset: int,
 ) -> None:
     """실제 독립 transaction/ASGI 요청이 row lock 뒤 CAS 결과를 관측한다."""
-    provider = "python-mois-api"
-    dataset_key = "mois_license_features_bulk"
-    dataset_id = await _dataset_id(
-        migrated_engine, provider=provider, dataset_key=dataset_key
-    )
+    dataset_id = unset_policy_dataset
     app = _policy_app(migrated_engine)
     pending: set[asyncio.Task[Any]] = set()
     try:
@@ -628,13 +655,10 @@ async def test_real_row_lock_competition_returns_http_conflict_and_rollback_winn
 
 async def test_bigint_revision_round_trip_and_exhaustion_are_typed(
     migrated_engine: AsyncEngine,
+    unset_policy_dataset: int,
 ) -> None:
     """2^53 초과 decimal string과 BIGINT 끝 경계를 HTTP에서 손실 없이 보존한다."""
-    provider = "python-mois-api"
-    dataset_key = "mois_license_features_bulk"
-    dataset_id = await _dataset_id(
-        migrated_engine, provider=provider, dataset_key=dataset_key
-    )
+    dataset_id = unset_policy_dataset
     app = _policy_app(migrated_engine)
     try:
         await _cleanup(migrated_engine, dataset_id)

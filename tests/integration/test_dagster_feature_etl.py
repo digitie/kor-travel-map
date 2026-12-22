@@ -232,6 +232,19 @@ async def _canonical_ids(
     return mapping
 
 
+async def _feature_and_source_counts(engine: Any) -> tuple[int, int]:
+    async with AsyncSession(engine) as session:
+        row = (
+            await session.execute(
+                text(
+                    "SELECT (SELECT count(*) FROM feature.features),"
+                    " (SELECT count(*) FROM provider_sync.source_records)"
+                )
+            )
+        ).one()
+    return int(row[0]), int(row[1])
+
+
 async def test_dagster_assets_validate_coordinates_and_load_to_postgis(
     map_client: AsyncKorTravelMapClient,
     migrated_engine: Any,
@@ -240,6 +253,7 @@ async def test_dagster_assets_validate_coordinates_and_load_to_postgis(
     monkeypatch.setattr(
         dagster_assets, "fetch_visitkorea_attraction_details", _no_tourapi_details
     )
+    features_before, sources_before = await _feature_and_source_counts(migrated_engine)
     results = [
         await _run_asset(
             run_feature_event_visitkorea_festivals,
@@ -347,13 +361,10 @@ async def test_dagster_assets_validate_coordinates_and_load_to_postgis(
         assert row["legal_dong_code"] is not None
         assert row["sigungu_code"] is not None
 
-    async with AsyncSession(migrated_engine) as session:
-        feature_count = await session.scalar(text("SELECT count(*) FROM feature.features"))
-        source_count = await session.scalar(
-            text("SELECT count(*) FROM provider_sync.source_records")
-        )
-    assert feature_count == 6
-    assert source_count == 6
+    # 앞서 돈 파일이 commit해 둔 행이 있을 수 있어 전체 수가 아니라 늘어난 수를 잰다.
+    features_after, sources_after = await _feature_and_source_counts(migrated_engine)
+    assert features_after - features_before == 6
+    assert sources_after - sources_before == 6
 
 
 async def _active_knps_areas(engine: Any) -> list[tuple[str, str, str]]:

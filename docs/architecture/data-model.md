@@ -3169,8 +3169,8 @@ ADR에서 빼고 본 문서로 이관한 provider/ETL·도메인·알고리즘·
   (§9.4)에 1행으로 남긴다. 2026-11-10(#1468)에 (2)·(3)을 바꿨다 — `updated_at`은 적재
   시각이라 거의 항상 달라서 원천 순위가 한 번도 쓰이지 않았다.
 - **쌍 규칙**(Dagster `DEFAULT_DEDUP_SCOPE_PAIRS`): 쌍마다 `max_distance_m`(격자 blocking +
-  반경 컷, 큰 쪽은 DB에서 반경 안만 읽는다), `match: same_name`(정규화 이름이 같으면 점수와
-  무관하게 검토 큐), `match: route_overlap`(선형 겹침 — 왼쪽 선 길이 중 오른쪽 선 버퍼 안
+  반경 컷, 큰 쪽은 DB에서 반경 안만 읽는다), `match: score_or_same_name`(정규화 이름이 같으면 점수와
+  무관하게 검토 큐), `match: score_or_proximity`(같은 범주이고 서로 가장 가까운 짝도 검토 큐), `match: route_overlap`(선형 겹침 — 왼쪽 선 길이 중 오른쪽 선 버퍼 안
   비율)을 둘 수 있다. 모든 쌍은 큐에 올릴 뿐이고 병합은 관리자가 한다.
 
 ### 보관 정책 per-kind (구 ADR-017)

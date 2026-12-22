@@ -418,6 +418,11 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-TEST-PARALLEL-LEFTOVERS — **통합 시험을 병렬로 돌리면 16건이 실패하는 문제**
 
   두 시험 파일이 자료를 남겨, 같은 DB를 쓰는 뒤 시험의 개수 비교가 어긋난다. 순서대로 돌리면(CI) 통과한다. 해제 조건은 acceptance.
+||||||| 6a8c0c42e
+
+- [ ] T-GEO-PARCEL-EUPMYEON — **geo의 지번 조회가 읍면을 비교하지 않는 문제**
+
+  같은 시군구에 이름이 같은 리가 둘이면 다른 읍면의 좌표를 돌려줄 수 있다. geo에서 고친다. 해제 조건은 acceptance.
 
 **숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
 

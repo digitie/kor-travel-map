@@ -486,6 +486,15 @@ def test_source_priority_ranks_sources_added_in_1468() -> None:
         # 캠핑장·음식점: MOIS가 MCST 테마 목록보다 위. 박물관: 표준데이터가 MCST보다 위.
         (("python-mois-api", "mois_license_features_bulk"), ("python-mcst-api", "x")),
         (("data.go.kr-standard", "datagokr_museums"), ("python-mcst-api", "x")),
+        # 찾아가는 양조장 명단과 합치면 먼저 있던 TourAPI·체험마을 장소가 남는다.
+        (
+            ("python-visitkorea-api", "visitkorea_tourist_attractions"),
+            ("python-datagokr-api", "datagokr_visiting_breweries"),
+        ),
+        (
+            ("data.go.kr-standard", "datagokr_rural_experience_villages"),
+            ("python-datagokr-api", "datagokr_visiting_breweries"),
+        ),
         # KNPS 야영장 ↔ MCST 캠핑장 목록.
         (("python-knps-api", "knps_campgrounds"), ("python-mcst-api", "x")),
     ],

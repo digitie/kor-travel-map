@@ -1,5 +1,6 @@
 """공공 관광 파일·숲길·졸음쉼터의 원천별 식별과 Feature 변환."""
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
@@ -10,6 +11,7 @@ from shapely.geometry import LineString, MultiLineString
 
 from kortravelmap.core.ids import make_feature_id, make_payload_hash, make_source_record_key
 from kortravelmap.core.route_course import geodesic_length_m
+from kortravelmap.core.venue_match import current_sido_name
 from kortravelmap.dto import (
     Address,
     Coordinate,
@@ -30,6 +32,7 @@ from kortravelmap.providers.standard_data import (
     _homepage_urls,
     _standard_place_to_bundle,
 )
+from kortravelmap.providers.visitkorea_attractions import _split_address
 
 # dataset → provider, place_kind, category, fallback marker
 PLACES = {
@@ -49,6 +52,23 @@ PLACES = {
     ),
     "krmount_points": ("python-krmount-api", "trail_poi", TOURIST_ATTRACTION_CATEGORY, "mountain"),
 }
+
+
+_ATTACHED_BUILDING_NO = re.compile(r"(?<=[가-힣0-9][로길])(?=\d+(?:-\d+)?(?:[\s,(]|$))")
+"""도로명과 건물번호가 붙은 자리(``것대로5``). ``약목2길``·``매죽헌로1665번길``의 번호는 도로명이라
+가르지 않는다."""
+
+
+def _brewery_address(text: str) -> tuple[str | None, str | None]:
+    """양조장 원문 주소를 지오코더가 찾는 모양의 (도로명, 지번)으로 바꾼다.
+
+    한 칸에 도로명과 지번이 섞여 오고, 지오코더는 옛 시도 이름(전남)과 건물번호를 붙여 쓴 도로명을
+    찾지 못한다. 좌표가 없으면 중복 탐지에서도 빠진다.
+    """
+    sido, _, rest = text.partition(" ")
+    # ``광주시``로 시작하면 경기도 광주시일 수 있다. 전남광주통합특별시로 바꾸지 않고 그대로 묻는다.
+    name = sido if sido == "광주시" else current_sido_name(sido)
+    return _split_address(_ATTACHED_BUILDING_NO.sub(" ", f"{name} {rest}"))
 
 
 def village_sources(
@@ -140,6 +160,9 @@ async def place_bundles(
             if not road:
                 raise ValueError("missing address")
             key = make_payload_hash([name, road])
+            if dataset == "datagokr_visiting_breweries":
+                # 식별 키는 원문 주소로 만든 그대로다.
+                road, legal = _brewery_address(road)
         elif dataset == "krmount_points":
             number, record = obj
             raw = {"dataset_id": number, "record": dict(record.raw)}
