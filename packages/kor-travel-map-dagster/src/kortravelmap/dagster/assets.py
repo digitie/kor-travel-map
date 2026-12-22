@@ -3571,6 +3571,7 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
         skipped = 0
         point_rows: Counter[str] = Counter()
         usable_points: Counter[str] = Counter()
+        unlocated: list[str] = []
         async for rows in _record_batches(context, key, batch_size=32):
             bundles = []
             if routes:
@@ -3611,6 +3612,8 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
                 if identity in seen:
                     raise Failure(description=f"{key}: duplicate identity")
                 seen.add(identity)
+                if bundle.feature.coord is None:
+                    unlocated.append(bundle.feature.name)
             if bundles:
                 yield bundles
         if key == "krmount_points":
@@ -3627,6 +3630,12 @@ async def _travel_snapshot(context: AssetExecutionContext, key: str) -> DagsterF
         if not seen:
             raise Failure(description=f"{key}: empty conversion")
         context.log.info(f"{key}: {len(seen)} features, {skipped} non-spatial or invalid records")
+        if key == "datagokr_visiting_breweries":
+            # 좌표가 없으면 중복 탐지에 오르지 않는다. 운영자가 기존 장소와 직접 비교할 이름이다.
+            context.log.info(
+                f"{key}: 좌표 있음 {len(seen) - len(unlocated)}곳, 없음 {len(unlocated)}곳"
+                + (f" ({', '.join(sorted(unlocated))})" if unlocated else "")
+            )
 
     try:
         return await _load_snapshot_batches(

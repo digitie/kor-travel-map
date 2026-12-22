@@ -411,6 +411,10 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
   지도에서 요청하지 않은 종류의 공간 연산을 생략한다. 목록의 2만 행 선조회는 로컬 실측에서 느려져 제외했다.
   배포 뒤 시도 집계와 이름 정렬 목록의 운영 지연을 다시 측정한다. 후보 ILIKE 비용은 별도로 추적한다.
 
+- [ ] T-GEO-PARCEL-EUPMYEON — **geo의 지번 조회가 읍면을 비교하지 않는 문제**
+
+  같은 시군구에 이름이 같은 리가 둘이면 다른 읍면의 좌표를 돌려줄 수 있다. geo에서 고친다. 해제 조건은 acceptance.
+
 **숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
 
 - [ ] T-FOREST-SOURCE — **숲·산 직접 수집을 forest 내보내기로 바꾼다**
