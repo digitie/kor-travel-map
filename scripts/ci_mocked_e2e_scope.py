@@ -96,7 +96,8 @@ def scope(event_name: str, base_ref: str) -> bool:
         print(f"{event_name or '(event 없음)'} — mocked e2e를 언제나 돈다")
         return True
     if base_ref != "main":
-        # base를 바꿔도 CI가 다시 돌지 않는다. 다른 branch와 비교해 건너뛰면 main으로 옮긴 뒤에도 성공으로 남는다.
+        # base를 바꿔도 CI가 다시 돌지 않는다. 다른 branch와 비교해 건너뛴 결과는
+        # main으로 옮긴 뒤에도 성공으로 남는다.
         print(f"base가 main이 아니다({base_ref!r}) — mocked e2e를 언제나 돈다")
         return True
     paths = _changed_paths()
