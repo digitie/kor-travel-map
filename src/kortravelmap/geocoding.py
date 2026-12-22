@@ -49,7 +49,7 @@ import logging
 import math
 import re
 from collections import Counter, OrderedDict, deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -177,6 +177,7 @@ def _parse_response_sanitized[GeoResponseT](
 
 
 __all__ = [
+    "ADDRESS_CODE_MIN_CONFIDENCE",
     "GEO_CALL_TARGET",
     # 비동기 콜러블 계약 (docs/architecture/address-geocoding.md §2)
     "AddressGeocoder",
@@ -552,6 +553,11 @@ def _text_has_location_number(text_value: str | None) -> bool:
 #: 위치로 쓰기에 거칠다(#1459 §4 적대 리뷰).
 ADDRESS_PIN_MIN_CONFIDENCE: Final[float] = 0.9
 
+#: 주소 정지오코딩 답을 **쓰는** 가장 낮은 하한. 주소로 행정코드를 구하는 모든 경로의 기본값이다.
+#: kor-travel-geo는 행정구역을 하나로 정하지 못한 지번에 0.5 이하를 준다. 외부 답(0.65, 0.70)과
+#: 이름이 바뀐 읍·면(0.7)은 통과한다.
+ADDRESS_CODE_MIN_CONFIDENCE: Final[float] = 0.6
+
 
 def address_has_location_number(address: Address) -> bool:
     """도로명 또는 지번 주소에 건물번호·지번 낱말이 있는가 — 점으로 찍을 만큼 구체적인가.
@@ -581,16 +587,17 @@ async def geocode_missing_coordinate(
 
 
 def cached_address_resolver(resolver: AddressResolver) -> AddressResolver:
-    """``AddressResolver``를 표시 주소 문자열 기준으로 메모이즈한다.
+    """``AddressResolver``를 (도로명, 지번) 주소 쌍 기준으로 메모이즈한다.
 
     CSV/TSV나 provider batch에는 같은 도로명/지번 주소가 반복될 수 있다. ``None``
-    결과도 캐시해 같은 실패 주소를 반복 호출하지 않는다.
+    결과도 캐시해 같은 실패 주소를 반복 호출하지 않는다. 도로명만 키로 쓰면 지번이 없는 행의
+    ``None``이 도로명이 같고 지번이 있는 다음 행에도 나간다.
     """
-    cache: dict[str, Address | None] = {}
+    cache: dict[tuple[str, str], Address | None] = {}
 
     async def _cached(address: Address) -> Address | None:
-        key = (address.road or address.legal or address.admin or "").strip()
-        if not key:
+        key = ((address.road or "").strip(), (address.legal or "").strip())
+        if not any(key):
             return None
         if key not in cache:
             cache[key] = await resolver(address)
@@ -924,31 +931,58 @@ def reverse_response_to_address(
     )
 
 
+def _is_ambiguous(response: KorTravelGeocodeV2Response) -> bool:
+    """geo가 행정구역을 하나로 정하지 못했다고 밝힌 답인가. 그 필드가 없는 옛 geo는 ``False``다."""
+    return getattr(response, "ambiguous", False) is True
+
+
+def _candidate_bjd_code(candidate: KraddrCandidateV2) -> str | None:
+    """후보의 법정동코드. 없거나 형식이 틀리면 ``None``."""
+    address, region = candidate.address, candidate.region
+    raw = (address.legal_dong_code if address else None) or (region.bjd_cd if region else None)
+    try:
+        return normalize_bjd_code(raw)
+    except ValueError:
+        return None
+
+
+def _best_geocode_candidate(usable: Sequence[KraddrCandidateV2]) -> KraddrCandidateV2 | None:
+    """신뢰도가 가장 높은 후보. 그런 후보들의 법정동코드가 갈리면 ``None``이다.
+
+    번지 없이 리 이름만 물으면 geo는 전국의 같은 이름을 모두 0.98로, ``ambiguous`` 표시 없이 준다.
+    첫 후보를 고르면 추측이다. 코드가 없는 후보는 세지 않는다.
+    """
+    if not usable:
+        return None
+    best = max(usable, key=lambda c: c.confidence)
+    tied = {_candidate_bjd_code(c) for c in usable if c.confidence == best.confidence}
+    return best if len(tied - {None}) <= 1 else None
+
+
 def geocode_response_to_coordinate(
     response: KorTravelGeocodeV2Response,
     *,
-    min_confidence: float = 0.0,
+    min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
 ) -> Coordinate | None:
     """kor-travel-geo ``POST /v2/geocode`` 응답 → ``Coordinate`` (WGS84).
 
-    ``status != "OK"`` 이거나 좌표 있는 candidate가 없으면 ``None``.
+    ``status != "OK"`` 이거나 모호한 답이거나 좌표 있는 candidate가 없으면 ``None``.
     ``confidence``가 ``min_confidence`` 미만인 candidate는 제외하고, 남은 것 중
-    confidence 최댓값 candidate의 ``point.lon/lat``을 좌표로 옮긴다. 이전
+    confidence 최댓값 candidate의 ``point.lon/lat``을 좌표로 옮긴다. 최댓값이 같은 후보들의
+    법정동코드가 갈리면 ``None``이다. 이전
     pre-ADR-062 응답(``point.x/y``)은 REST 파서에서만 호환 fallback으로 받는다.
     """
-    if response.status != _STATUS_OK or not response.candidates:
+    if response.status != _STATUS_OK or not response.candidates or _is_ambiguous(response):
         return None
     usable = [
         c
         for c in response.candidates
         if c.point is not None and c.confidence >= min_confidence
     ]
-    if not usable:
+    best = _best_geocode_candidate(usable)
+    if best is None or best.point is None:
         return None
-    best = max(usable, key=lambda c: c.confidence)
     point = best.point
-    if point is None:  # pragma: no cover — usable 필터로 보장
-        return None
     try:
         return Coordinate(lon=Decimal(str(point.lon)), lat=Decimal(str(point.lat)))
     except (InvalidOperation, ValueError):
@@ -958,34 +992,29 @@ def geocode_response_to_coordinate(
 def geocode_response_to_address(
     response: KorTravelGeocodeV2Response,
     *,
-    min_confidence: float = 0.0,
+    min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
 ) -> Address | None:
     """kor-travel-geo ``POST /v2/geocode`` 응답 → 행정코드 보강 ``Address``.
 
     주소 문자열을 파싱하지 않고, confidence 필터를 통과한 최상위 candidate의
     structured ``address.legal_dong_code``/``region.bjd_cd``만 사용한다. 좌표만
-    필요하면 ``geocode_response_to_coordinate``를 사용한다.
+    필요하면 ``geocode_response_to_coordinate``를 사용한다. geo가 모호하다고 밝힌 답은 신뢰도와
+    상관없이 버린다. 후보마다 행정코드가 달라 어느 것을 골라도 추측이다. 표시가 없어도 최고
+    신뢰도 후보들의 법정동코드가 갈리면 같은 이유로 버린다.
     """
-    if response.status != _STATUS_OK or not response.candidates:
+    if response.status != _STATUS_OK or not response.candidates or _is_ambiguous(response):
         return None
     usable = [
         c
         for c in response.candidates
         if c.address is not None and c.confidence >= min_confidence
     ]
-    if not usable:
+    best = _best_geocode_candidate(usable)
+    if best is None or best.address is None:
         return None
-    best = max(usable, key=lambda c: c.confidence)
     addr = best.address
     region = best.region
-    if addr is None:  # pragma: no cover — usable 필터로 보장
-        return None
-
-    raw_bjd = addr.legal_dong_code or (region.bjd_cd if region else None)
-    try:
-        bjd_code = normalize_bjd_code(raw_bjd)
-    except ValueError:
-        bjd_code = None
+    bjd_code = _candidate_bjd_code(best)
 
     admin_dong_code = addr.admin_dong_code
     if admin_dong_code is not None and not (
@@ -1072,6 +1101,8 @@ class _RestReverseV2Response:
 class _RestGeocodeV2Response:
     status: str
     candidates: tuple[_RestCandidateV2, ...] = field(default_factory=tuple)
+    #: 지번의 행정구역이 둘 이상으로 갈려 하나로 정하지 못했다. 옛 geo의 응답에는 없다.
+    ambiguous: bool = False
     dataset: DatasetRef | None = None
 
 
@@ -1160,6 +1191,7 @@ def _parse_geocode_response(data: dict[str, Any]) -> _RestGeocodeV2Response:
     return _RestGeocodeV2Response(
         status=str(data.get("status", "ERROR")),
         candidates=cands,
+        ambiguous=data.get("ambiguous") is True,
         dataset=_parse_optional_dataset(data),
     )
 
@@ -2043,7 +2075,7 @@ def kor_travel_geo_reverse_geocoder(
 def kor_travel_geo_address_geocoder(
     client: KorTravelGeoRestClient,
     *,
-    min_confidence: float = 0.0,
+    min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
     fallback: Literal["none", "api"] = "none",
 ) -> AddressGeocoder:
     """kor-travel-geo REST client → ``AddressGeocoder`` (``Address`` → 좌표) 콜러블.
@@ -2070,13 +2102,14 @@ def kor_travel_geo_address_geocoder(
 def kor_travel_geo_address_resolver(
     client: KorTravelGeoRestClient,
     *,
-    min_confidence: float = 0.0,
+    min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
     fallback: Literal["none", "api"] = "none",
 ) -> AddressResolver:
     """kor-travel-geo REST client → ``AddressResolver`` (주소 → 행정코드 보강) 콜러블.
 
     ``Address.road``가 있으면 road geocode를 먼저 시도하고, ``Address.legal``이
-    있으면 parcel geocode를 fallback으로 시도한다. 둘 다 없으면 ``None``.
+    있으면 parcel geocode를 fallback으로 시도한다. 둘 다 없으면 ``None``. 모호하거나 하한에
+    못 미친 답도 ``None``이라, 호출자는 좌표 역지오코딩 등 자기 다음 경로로 간다.
     """
 
     async def _resolve(address: Address) -> Address | None:

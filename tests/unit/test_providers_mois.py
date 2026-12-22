@@ -17,10 +17,12 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
+import httpx
 import pytest
 
 from kortravelmap.cli.records import MoisLicenseJsonRecord
 from kortravelmap.dto import Address, Coordinate, FeatureKind, SourceRole
+from kortravelmap.geocoding import KorTravelGeoRestClient, kor_travel_geo_address_resolver
 from kortravelmap.providers.mois import (
     EXCLUDED_SERVICE_SLUGS,
     MOIS_MARKER_COLOR,
@@ -263,6 +265,59 @@ async def test_reverse_geocoder_fills_and_dedupes() -> None:
     bundles = await _bundles(recs, reverse_geocoder=geo)
     assert all(b.feature.address.bjd_code == "1111010100" for b in bundles)
     assert geo.calls == 1  # 동일 좌표 → cached_reverse_geocoder로 1회만
+
+
+@pytest.mark.parametrize("coord", [(127.7437, 37.1056), (None, None)], ids=["coord", "no_coord"])
+@pytest.mark.parametrize(
+    "geo_answer",
+    [
+        {
+            "status": "OK",
+            "ambiguous": True,
+            "candidates": [
+                {
+                    "confidence": 0.5,
+                    "match_kind": "parcel",
+                    "address": {
+                        "full": "충청북도 음성군 삼성면 용대리 6-1",
+                        "legal_dong_code": "4377034021",
+                    },
+                    "region": {"sig_cd": "43770", "bjd_cd": "4377034021"},
+                }
+            ],
+        },
+        # 읍·면이나 리가 빠진 지번은 geo가 외부에 묻지 않고 없다고 답한다.
+        {"status": "NOT_FOUND", "ambiguous": False, "candidates": []},
+    ],
+    ids=["ambiguous", "not_found"],
+)
+async def test_row_without_any_code_is_kept_with_an_empty_code(
+    geo_answer: dict[str, Any], coord: tuple[float | None, float | None]
+) -> None:
+    """좌표로도 주소로도 코드를 못 구하면 멈추지 않고, 추측한 코드 대신 빈 값으로 남긴다."""
+    lon, lat = coord
+    rec = _Record(
+        service_slug="bakeries",
+        legal_dong_code=None,
+        lon=lon,
+        lat=lat,
+        road_address=None,
+        lot_address="충청북도 충주시 용대리 6-1",
+    )
+    reverse = _FakeGeocoder(None)
+    async with httpx.AsyncClient(
+        base_url="http://kor-travel-geo.test",
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=geo_answer)),
+    ) as http:
+        resolver = kor_travel_geo_address_resolver(
+            KorTravelGeoRestClient(http, require_auth=False), fallback="api"
+        )
+        [bundle] = await _bundles([rec], reverse_geocoder=reverse, address_resolver=resolver)
+
+    assert reverse.calls == (0 if lon is None else 1)
+    assert bundle.feature.address.bjd_code is None
+    assert bundle.feature.address.sigungu_code is None
+    assert bundle.feature.address.legal == "충청북도 충주시 용대리 6-1"
 
 
 async def test_address_resolver_fills_bjd_without_legal_code_or_coord() -> None:
