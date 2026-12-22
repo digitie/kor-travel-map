@@ -998,6 +998,8 @@ def test_every_composed_public_read_sql_embeds_typed_notice_filter() -> None:
     # cluster는 unit별 3종을 dict로 조립 — 각 변형이 같은 계약을 담아야 한다.
     for unit, sql in feature_repo._CLUSTER_BBOX_SQL_BY_UNIT.items():
         _assert_typed_notice_filter(sql, "f", label=f"cluster SQL[{unit}]")
+        # 없으면 공지를 찾는 join이 고른 분류의 feature를 모두 읽는다.
+        assert "AND f.kind = 'notice'" in sql
     for unit, sql in feature_repo._CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT.items():
         _assert_typed_notice_filter(sql, "f", label=f"point-only cluster SQL[{unit}]")
 

@@ -2098,6 +2098,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
   JOIN feature.public_features AS f ON f.feature_id = notice_point.feature_id
   WHERE notice_point.public
     AND notice_point.kind = 'notice'
+    AND f.kind = 'notice'
     AND {_kind_selectable_sql("notice")}
     AND notice_point.coord IS NOT NULL
     AND notice_point.coord OPERATOR(x_extension.&&) {env}
