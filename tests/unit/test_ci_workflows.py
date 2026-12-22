@@ -101,7 +101,8 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     assert integration["strategy"]["matrix"]["include"] == _POSTGIS_LANES
     assert len(_POSTGIS_LANES) == 1
     integration_plan = _steps_by_name(integration)["이 조각의 시험 고르기"]["run"]
-    assert "--suite tests/integration " in integration_plan
+    # 파일들이 DB 하나를 이어서 쓴다. 순서를 섞으면 앞 파일이 남긴 행이 다른 시험을 깨뜨린다.
+    assert "--suite tests/integration --keep-order " in integration_plan
     assert f"--shard ${{{{ matrix.shard }}}} --shards {shards}" in integration_plan
     assert integration["env"] == {POSTGIS_IMAGE_ENV: "${{ matrix.image }}"}
     integration_steps = _steps_by_name(integration)

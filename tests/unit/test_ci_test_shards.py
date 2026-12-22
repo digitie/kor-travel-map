@@ -6,7 +6,7 @@ import shlex
 
 import pytest
 
-from scripts.ci_test_shards import ignored_files, pytest_addopts
+from scripts.ci_test_shards import ignored_files, ordered_plan, pytest_addopts
 
 pytestmark = pytest.mark.unit
 
@@ -31,3 +31,21 @@ def test_addopts_survive_the_shell_style_split_pytest_uses() -> None:
     value = pytest_addopts(["t/a b.py", "t/c.py"])
     assert "\n" not in value
     assert shlex.split(value) == ["-p", "shard_tests", "--ignore=t/a b.py", "--ignore=t/c.py"]
+
+
+@pytest.mark.parametrize("shards", [1, 2, 3, 5])
+@pytest.mark.parametrize("heavy", ["a", "c", "e"])
+def test_ordered_plan_is_the_full_order_cut_into_non_empty_pieces(shards: int, heavy: str) -> None:
+    files = ["a", "a", "b", "c", "d", "e"]
+    plan = ordered_plan(files, {heavy: 100.0, "b": 1.0}, shards)
+    assert len(plan) == shards
+    assert all(plan)
+    assert [name for piece in plan for name in piece] == ["a", "b", "c", "d", "e"]
+
+
+def test_ordered_plan_balances_time_and_needs_no_duration_file() -> None:
+    files = ["a", "b", "c", "d"]
+    assert ordered_plan(files, {"a": 1, "b": 1, "c": 1, "d": 3}, 2) == [["a", "b", "c"], ["d"]]
+    assert ordered_plan(files, {}, 2) == [["a", "b"], ["c", "d"]]
+    with pytest.raises(ValueError, match="조각"):
+        ordered_plan(files, {}, 5)

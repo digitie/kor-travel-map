@@ -61,7 +61,7 @@ enabled로 둔다. 현재 자동 에이전트 PR에서는 blocker가 아니므�
 1. `gate`를 더한 PR을 병합한다. 그 PR부터 `gate`와 아래 옛 이름이 함께 나온다.
 2. 관리자가 필수 검사에 `gate`를 넣고 아래 옛 이름을 모두 뺀다.
 3. `ci.yml`의 `required-names` job과 `scripts/ci_mocked_e2e_scope.py`의 `verdict`를 지운다. 2보다 먼저
-   지우면 모든 PR이 막힌다. 열려 있던 PR은 main을 합쳐야 `gate`가 생긴다.
+   지우면 모든 PR이 막힌다. 열려 있던 PR은 병합 뒤 새 push가 있어야 `gate`가 생긴다.
 
 옮기기 전까지 T-203 이후 모든 PR에서 항상 생성되는 required check는 다음이다.
 

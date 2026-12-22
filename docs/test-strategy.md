@@ -786,7 +786,8 @@ backfill은 row `ctid`도 바꾸지 않아야 한다. 같은 `collected_at`에�
    판정 job은 그때도 결과를 내며, 건너뛸 근거가 없는데 실행이 없으면 실패한다.
 5. fixture replay는 별도 job으로 실행한다. lint, OpenAPI drift, frontend build/type gate는
    각 전용 workflow를 `ci.yml`이 모든 PR에서 부른다.
-6. 나눈 시험은 `scripts/ci_test_shards.py`가 파일 단위로 고른다. 판정 job은 조각에서 실제로 돈
+6. 나눈 시험은 `scripts/ci_test_shards.py`가 파일 단위로 고른다. integration은 파일들이 DB 하나를
+   이어서 쓰므로 수집 순서를 지키며 앞뒤로 자른다. 판정 job은 조각에서 실제로 돈
    시험의 합이 전체 수집 목록과 같은지 확인한다. 빠지거나 두 번 돈 시험이 있으면 실패한다.
    조각이 고르지 않다는 경고가 나오면 artifact `durations-*`로 `.github/test-durations/`를 갱신한다.
 7. `gate`가 모든 job의 결과를 모은다. 필수 검사는 이것 하나로 옮긴다
