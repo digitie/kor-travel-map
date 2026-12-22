@@ -1756,7 +1756,7 @@ async def public_place_videos(
     return list(videos.values())
 
 
-def _bbox_attribute_filter_sql(feature_alias: str) -> str:
+def _bbox_attribute_filter_sql(feature_alias: str, *, discovery: bool = True) -> str:
     """kind/category/provider/장소 속성/선택자 공통 필터 (items 경량/geometry + cluster 공유).
 
     세 변형이 같은 SQL을 재사용해 이중 복제를 제거한다(ADR-073 D-9-4). NULL 배열이면
@@ -1765,15 +1765,19 @@ def _bbox_attribute_filter_sql(feature_alias: str) -> str:
     ``place_attribute_filter_sql``(ADR-121)이다. 선택자(``match``/``exclude``) 조각은
     ``_feature_match_filter_sql``(ADR-134)이고, 옛 ``:kinds``/``:categories`` 줄은 옛 파라미터가
     사라질 때까지 남는다(한 요청에 둘을 섞지 않는다 — API가 422로 막는다).
+
+    ``discovery=False``는 행사도 장소도 없는 갈래에 쓴다. 끝난 행사와 겹치는 공항을 빼는 조건은
+    그 갈래에서 늘 참인데, 계획 시간만 갈래마다 더 든다.
     """
     if not feature_alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
+    discovery_sql = _discovery_filter_sql(feature_alias) if discovery else ""
     return f"""
   AND (CAST(:kinds AS text[]) IS NULL OR {feature_alias}.kind = ANY(CAST(:kinds AS text[])))
   AND (
     CAST(:categories AS text[]) IS NULL
     OR {feature_alias}.category = ANY(CAST(:categories AS text[]))
-  ){_feature_match_filter_sql(feature_alias)}{_discovery_filter_sql(feature_alias)}
+  ){_feature_match_filter_sql(feature_alias)}{discovery_sql}
 {_source_selection_sql(feature_alias)}
 """
 
@@ -1879,14 +1883,14 @@ price_summaries AS (
 #   끝까지 읽어도 표를 무작위로 읽지 않는다. 드문 kind·분류는 ``..._kind_category``로 찾는다.
 # - 요청이 고를 수 없는 갈래는 ``:pick_*``로 끈다(``bbox_arm_binds``). custom plan에서는 상수라
 #   계획에서 빠진다.
-def _bbox_picked_arm_sql(arm: str, predicate: str) -> str:
+def _bbox_picked_arm_sql(arm: str, predicate: str, *, discovery: bool = False) -> str:
     return f"""(
     SELECT cluster_point.feature_id
     FROM feature.feature_cluster_points AS cluster_point
     WHERE CAST(:{arm} AS boolean)
       AND cluster_point.public
       AND {predicate}
-    {_bbox_attribute_filter_sql("cluster_point")}
+    {_bbox_attribute_filter_sql("cluster_point", discovery=discovery)}
       AND (
         CAST(:cursor_feature_id AS uuid) IS NULL
         OR cluster_point.feature_id > CAST(:cursor_feature_id AS uuid)
@@ -1906,6 +1910,7 @@ _BBOX_POINT_ARM_SQL: Final[str] = _bbox_picked_arm_sql(
         cluster_point.kind <> 'place'
         OR {_not_video_repeat_sql("cluster_point.feature_id")}
       )""",
+    discovery=True,
 )
 _BBOX_NOTICE_ARM_SQL: Final[str] = _bbox_picked_arm_sql(
     "pick_notices",
@@ -8819,7 +8824,8 @@ async def features_in_bbox(
     ADR-012 — 입력 bbox는 4326, 좁은 표 ``feature_cluster_points``의 ``coord`` GIST 인덱스
     (``idx_feature_cluster_points_coord_gist``)를 사용하는 ``&&`` 연산. 공개 여부는 ADR-067
     ``feature.public_features`` projection(active lifecycle + published publication + valid
-    quality)이 결정한다. ``kinds``가 ``None``이면 전체 kind. DTO 매핑은 상위(client) 책임 — 본 repo는 raw row만.
+    quality)이 결정한다. ``kinds``가 ``None``이면 전체 kind. DTO 매핑은 상위(client)
+    책임 — 본 repo는 raw row만.
 
     **``include_geometry``는 직렬화(serialization)만 제어한다** (F-8 / ADR-073 D-9-3):
     후보 술어는 두 변형이 **동일**하다 — point ``coord``가 bbox에 들거나 route/area

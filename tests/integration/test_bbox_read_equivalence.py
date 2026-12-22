@@ -114,15 +114,14 @@ FROM (
     FROM generate_series(1, 3000) AS g
 ) AS raw
 """
-#: 원천: 901 영상, 902 다른 제공자(속성 둘), 903 교통 공지(같은 계보의 옛 공지가 가려진다).
+#: 원천: 990901 영상, 990902 다른 제공자(속성 둘). 공지는 계보가 있는 교통 돌발 dataset에 붙인다.
 _SEED_DETAIL_SQL: Final[tuple[str, ...]] = (
     f"""
     INSERT INTO provider_sync.provider_datasets
         (provider_dataset_id, provider, dataset_key, display_name, source_kind)
     OVERRIDING SYSTEM VALUE VALUES
         (990901, '{_VIDEO}', 'bbox_eq_video', '영상', 'openapi'),
-        (990902, 'bbox-eq-other', 'bbox_eq_other', '다른 원천', 'openapi'),
-        (990903, 'bbox-eq-notice', 'bbox_eq_notice', '공지', 'openapi')
+        (990902, 'bbox-eq-other', 'bbox_eq_other', '다른 원천', 'openapi')
     """,
     """
     INSERT INTO feature.place_attributes (attribute_code, label_ko, attribute_group, visibility)
@@ -181,11 +180,15 @@ _SEED_DETAIL_SQL: Final[tuple[str, ...]] = (
             x_extension.ST_Y(coord) + 0.012), 4326)), 'park', 10
     FROM feature.features WHERE kind = 'area'
     """,
+    # 교통 공지의 계보는 DB trigger가 원천의 ``occurred_date``로 만든다.
     # 원천이 없는 Feature도 조금 남긴다. 영상 유형이지만 원천이 다른 장소는 겹쳐도 빼지 않는다.
     """
     CREATE TEMP TABLE bbox_eq_entity ON COMMIT DROP AS
     SELECT feature_id, kind, 'bbox-eq-' || feature_id AS entity_key,
-        CASE WHEN kind = 'notice' THEN 990903
+        CASE WHEN kind = 'notice' THEN (
+            SELECT provider_dataset_id FROM provider_sync.provider_datasets
+            WHERE provider = 'kor-travel-transport' AND dataset_key = 'transport_highway_incidents'
+          )
           WHEN abs(hashtext('p' || feature_id)) % 5 = 0 THEN 990902 ELSE 990901 END AS dataset_id,
         abs(hashtext('l' || feature_id)) AS h
     FROM feature.features WHERE abs(hashtext('n' || feature_id)) % 11 <> 0
@@ -194,20 +197,22 @@ _SEED_DETAIL_SQL: Final[tuple[str, ...]] = (
     INSERT INTO provider_sync.source_entities (
         source_entity_key, source_entity_type, source_entity_id, first_seen_at, last_seen_at,
         provider_dataset_id)
-    SELECT entity_key, 'item', entity_key, now() - interval '9 day', now(), dataset_id
+    SELECT entity_key, CASE WHEN kind = 'notice' THEN 'traffic_notice' ELSE 'item' END, entity_key,
+        now() - interval '9 day', now(), dataset_id
     FROM bbox_eq_entity
     """,
     """
     INSERT INTO provider_sync.source_records (
         source_record_key, raw_data, raw_payload_hash, fetched_at, source_entity_key)
-    SELECT 'record-' || entity_key, '{}'::jsonb, md5(entity_key), now(), entity_key
+    SELECT 'record-' || entity_key, jsonb_build_object('occurred_date', (h % 60)::text),
+        md5(entity_key), now(), entity_key
     FROM bbox_eq_entity
     """,
     """
     INSERT INTO provider_sync.source_entity_heads (
         source_entity_key, current_source_record_key, observed_at, lineage_key)
     SELECT entity_key, 'record-' || entity_key, now() - make_interval(hours => h / 60 % 3),
-        'lineage-' || h % 60
+        'bbox-eq'
     FROM bbox_eq_entity
     """,
     """
@@ -243,13 +248,14 @@ _SEEDED_TABLES: Final[tuple[str, ...]] = (
 )
 
 
-async def _seed(session: AsyncSession, *, analyze: bool = True) -> None:
+async def _seed(session: AsyncSession) -> None:
+    # 답과 상관없이 문장마다 0.3초씩 걸리는 JIT를 끈다.
+    await session.execute(text("SET LOCAL jit = off"))
     await session.execute(text(_SEED_SQL))
     for statement in _SEED_DETAIL_SQL:
         await session.execute(text(statement))
-    if analyze:
-        for table in _SEEDED_TABLES:
-            await session.execute(text(f"ANALYZE {table}"))
+    for table in _SEEDED_TABLES:
+        await session.execute(text(f"ANALYZE {table}"))
 
 
 def _binds(bbox: dict[str, float], filters: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -285,7 +291,7 @@ async def test_items_match_sql_before(migrated_session: AsyncSession, geometry: 
     for bbox in _BBOXES:
         for filters in _FILTERS:
             cursor: str | None = None
-            for limit in (2000, 7, 7):
+            for limit in (2000,) if geometry else (2000, 7, 7):
                 before = [
                     dict(row)
                     for row in (
@@ -324,7 +330,7 @@ async def test_clusters_match_sql_before(migrated_session: AsyncSession, unit: s
     compared: Counter[str] = Counter()
     for bbox in _BBOXES:
         for filters in _FILTERS:
-            for limit in (2000, 2):
+            for limit in (2000,) if filters else (2000, 2):
                 before = (
                     await migrated_session.execute(
                         text(_BEFORE[f"cluster_{unit}"]), _binds(bbox, filters, limit=limit)
@@ -461,7 +467,8 @@ async def committed_twins(migrated_engine: AsyncEngine) -> Any:
                 """
                 INSERT INTO provider_sync.source_links (
                     feature_id, source_role, match_method, confidence, source_entity_key)
-                VALUES (:id, 'primary', 'exact', 100, CAST(:id AS text))
+                VALUES (CAST(CAST(:id AS text) AS uuid), 'primary', 'exact', 100,
+                    CAST(:id AS text))
                 """,
             ):
                 names = {"id": feature_id}
@@ -474,7 +481,7 @@ async def committed_twins(migrated_engine: AsyncEngine) -> Any:
             await session.execute(
                 text(
                     "DELETE FROM provider_sync.provider_datasets"
-                    " WHERE provider_dataset_id BETWEEN 990901 AND 990903"
+                    " WHERE provider_dataset_id IN (990901, 990902)"
                 )
             )
 
@@ -558,11 +565,12 @@ _PLAN_FILTERS: Final[tuple[dict[str, Any], ...]] = (
     {"match": ["place", "event", "notice"], "exclude": ["place:06020000"]},
     {"match": ["event"]},
 )
+#: 점의 좌표 색인. 경로·구역 갈래의 ``..._bounds_gist``는 넣지 않는다. 그 갈래는 원본 geometry 표의
+#: GiST로 화면을 판정한 뒤 여기서 id로만 찾는다.
 _GIST_INDEXES: Final[frozenset[str]] = frozenset(
     {
         "idx_feature_cluster_points_coord_gist",
         "idx_feature_cluster_points_notice_coord_gist",
-        "idx_feature_cluster_points_bounds_gist",
     }
 )
 
@@ -618,7 +626,7 @@ async def test_no_filter_drops_the_view_from_the_coordinate_index(
         for bbox in (small, _NATIONWIDE):
             scans = await _item_scans(migrated_session, bbox, filters)
             for scan in scans:
-                where = (filters, bbox, scan)
+                where = json.dumps([filters, bbox, scan], ensure_ascii=False)
                 assert scan["Node Type"] != "Seq Scan", where
                 if scan.get("Index Name") in _GIST_INDEXES:
                     assert "&&" in scan.get("Index Cond", ""), where

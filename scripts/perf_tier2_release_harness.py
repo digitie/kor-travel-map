@@ -66,6 +66,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 from kortravelmap.core.search_region import RegionSearch, search_query_category_intent  # noqa: E402
 from kortravelmap.infra.db import make_async_engine, normalize_async_dsn  # noqa: E402
 from kortravelmap.infra.feature_repo import (  # noqa: E402
+    _BBOX_CUSTOM_PLAN_ON_SQL,
     _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT,
     _CLUSTER_BBOX_SQL_BY_UNIT,
     _CLUSTER_HASH_AGGREGATE_ON_SQL,
@@ -411,6 +412,8 @@ async def _prepare_region_search(
     )
 
 
+#: 지도 목록은 후보 세 갈래와 합친 page에 같은 ``LIMIT``를 둔다(483).
+_BBOX_PAGE_LIMIT_COUNT: Final[int] = 4
 _BATCH_CARDINALITY = 200
 _PUBLIC_BATCH_CANDIDATE_PREDICATE_SQL = "kind <> 'notice'"
 _SELECT_PUBLIC_BATCH_IDS_SQL = f"""
@@ -456,22 +459,28 @@ class Viewport:
     params: Mapping[str, Any]
     min_returned_rows: int
     terminal_limit_parameter: str | None = None
+    terminal_limit_count: int = 1
     pre: tuple[str, ...] = ()
 
     @property
     def matched_rows_sql(self) -> str:
         """cursor/filter 적용 후 terminal LIMIT 전 전체 cardinality SQL."""
 
-        return _count_matching_rows_sql(self.sql, self.terminal_limit_parameter)
+        return _count_matching_rows_sql(
+            self.sql, self.terminal_limit_parameter, self.terminal_limit_count
+        )
 
 
-def _count_matching_rows_sql(sql: str, terminal_limit_parameter: str | None) -> str:
+def _count_matching_rows_sql(
+    sql: str, terminal_limit_parameter: str | None, terminal_limit_count: int = 1
+) -> str:
     """production SQL의 terminal LIMIT만 제거해 전체 match count를 만든다.
 
     LATERAL/CTE 내부의 ``LIMIT 1``은 query 의미의 일부이므로 보존한다. 공개 bbox
     SQL처럼 page ``LIMIT``가 candidate CTE 안에 있을 수 있으므로, named terminal
-    placeholder의 **유일한** 출현만 제거한다. 같은 placeholder가 여러 곳이면 어느
-    limit가 page 경계인지 추측하지 않고 fail-close한다. 거리순 nearby의 KNN 후보 상한
+    placeholder의 **유일한** 출현만 제거한다. 갈래마다 page ``LIMIT``를 둔 SQL은 그 수를
+    ``terminal_limit_count``로 밝히고 모두 뗀다. 출현 수가 다르면 어느 limit가 page
+    경계인지 추측하지 않고 fail-close한다. 거리순 nearby의 KNN 후보 상한
     ``FETCH FIRST (:placeholder) ROWS WITH TIES``(T-READ-09)는 page 경계와 같은 placeholder라
     출현 수와 무관하게 함께 뗀다.
     """
@@ -479,11 +488,12 @@ def _count_matching_rows_sql(sql: str, terminal_limit_parameter: str | None) -> 
     matched_sql = sql.rstrip()
     if terminal_limit_parameter is not None:
         terminal_limit = f"LIMIT :{terminal_limit_parameter}"
-        if matched_sql.count(terminal_limit) != 1:
+        if matched_sql.count(terminal_limit) != terminal_limit_count:
             raise ValueError(
-                f"query must contain exactly one {terminal_limit} to count pre-limit rows"
+                f"query must contain exactly {terminal_limit_count} {terminal_limit}"
+                " to count pre-limit rows"
             )
-        matched_sql = matched_sql.replace(terminal_limit, "", 1)
+        matched_sql = matched_sql.replace(terminal_limit, "")
         # 거리순 nearby 후보의 KNN 상한(T-READ-09) — page 경계와 같은 placeholder라 함께 뗀다.
         matched_sql = matched_sql.replace(
             f"FETCH FIRST (:{terminal_limit_parameter}) ROWS WITH TIES", ""
@@ -547,6 +557,8 @@ def _read_baseline_viewports(detail_feature_id: str) -> tuple[Viewport, ...]:
             params=_rows_params(_SEOUL_CITY_HALL_Z14),
             min_returned_rows=1,
             terminal_limit_parameter="limit",
+            terminal_limit_count=_BBOX_PAGE_LIMIT_COUNT,
+            pre=(_BBOX_CUSTOM_PLAN_ON_SQL,),
         ),
         Viewport(
             name="상세 1건",
@@ -567,6 +579,8 @@ def _release_viewports(batch_feature_ids: list[str]) -> tuple[Viewport, ...]:
             params=_SEOUL_DENSE_BBOX,
             min_returned_rows=1,
             terminal_limit_parameter="limit",
+            terminal_limit_count=_BBOX_PAGE_LIMIT_COUNT,
+            pre=(_BBOX_CUSTOM_PLAN_ON_SQL,),
         ),
         Viewport(
             name="전국 low-zoom cluster(sido)",
