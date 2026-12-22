@@ -371,12 +371,17 @@
       "date": "2026-12-23",
       "task": "Map #1723",
       "change": "파일 검증 결과 `meta.geo_discarded`(주소로 행정코드를 정하지 못한 이유별 건수, null 허용)를 admin에 더했다. user·service는 그대로다."
+    },
+    {
+      "date": "2026-12-23",
+      "task": "역 키로 역 장소 찾기",
+      "change": "공개 `GET /v1/features/rail-stations`와 `RailStationPlacesResponse`·`RailStationPlacesData`·`RailStationPlace` 스키마를 user·admin에 더했다. service는 그대로다."
     }
   ],
   "surfaces": {
     "user": {
       "counts": {
-        "added": 3,
+        "added": 4,
         "removed": 15,
         "renamed": 2,
         "enum_changes": 11,
@@ -399,6 +404,11 @@
         {
           "target_operation": "GET /v1/features/{feature_id}/containing-areas",
           "basis": "feature 대표점을 덮는 공개 area — PinVi 장소 상세의 '○○국립공원 안'(public-keyed)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/features/rail-stations",
+          "basis": "transport 역 키로 공개 역 장소 찾기 — PinVi의 앞뒤 역 이동(public-keyed)",
           "applied": true
         }
       ],

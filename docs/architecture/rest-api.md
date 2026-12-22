@@ -377,6 +377,7 @@ GET  /v1/features/{feature_id}/observations/{source_entity_key}/history
 GET  /v1/features/{feature_id}/contained-features   # area 안의 점 feature
 GET  /v1/features/{feature_id}/containing-areas     # 이 feature를 덮는 area (역방향)
 GET  /v1/features/containing-areas?lon=&lat=        # 좌표를 덮는 area
+GET  /v1/features/rail-stations?identity_key=        # transport 역 키로 역 장소 찾기(반복, 1~20개)
 POST /v1/features/batch                 # trip_card 5-state batch, cap≤200 (ServiceToken)
 ```
 - **containing-areas**(2026-11-27): 점(또는 feature 대표점 `coord`)을 **덮는**(`ST_Covers`, 경계 위
@@ -393,6 +394,9 @@ POST /v1/features/batch                 # trip_card 5-state batch, cap≤200 (Se
   경고 표시로 다룬다. 공개 상세(`GET /v1/features/{feature_id}`)는 `area_kind`·`route_type`(detail 값의
   사본, 해당 kind가 아니면 null)을 함께 싣는다. 상세 ETag는 `row_revision` 기반이라 배포 직후 304 재검증 소비자는 새
   필드 없는 본문을 들고 있을 수 있다 — 없으면 `detail.area_kind`를 읽는다.
+- **rail-stations**(2026-12-23): transport의 역 키(`transport_ref.lines[].identity_key`와 같은 형식)를 한 번에 20개까지 받아 그 역의
+  `feature_id`와 `name`을 준다. 공개 장소가 없는 키는 결과에서 빠지며 오류가 아니다. PinVi가 앞뒤 역 이름을 누를 수 있는지
+  정할 때 쓴다. 역은 약 1,300곳이라 분류 색인으로 좁혀 읽고 새 색인은 두지 않는다.
 - 공개 지도 범위 조회의 Concierge 영상 후보는 이름·범주·도로명·좌표가 같고 조회 조건에 맞는 공개 후보 중 가장 작은 ID만 표시한다.
   단건 상세의 `detail.videos[]`는 같은 후보군의 영상 ID(`video_id`), 제목(`title`), 채널(`channel`),
   중복을 뺀 시작 시각 목록(`starts`)이다. 영상 변경은 ETag에도 반영한다. 영상이 없으면 필드를 생략한다.

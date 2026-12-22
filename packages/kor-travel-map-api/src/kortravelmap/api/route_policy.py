@@ -195,6 +195,7 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/features/nearby": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/nearby/by-target": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/containing-areas": RoutePolicy.PUBLIC_KEYED,
+    "/v1/features/rail-stations": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/search": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/{feature_id}": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/{feature_id}/contained-features": RoutePolicy.PUBLIC_KEYED,
