@@ -84,3 +84,53 @@ async def test_forward_geocoding_respects_each_forest_rows_conflicts() -> None:
     )
     assert calls == ["서울특별시 종로구 종로 3"]
     assert [bundle.feature.coord is not None for bundle in bundles] == [False, False, True]
+
+
+async def test_brewery_address_is_asked_by_kind_and_current_province() -> None:
+    from types import SimpleNamespace
+
+    from kortravelmap.dto import Address
+
+    asked: list[tuple[str | None, str | None]] = []
+
+    async def locate(address: Address) -> None:
+        asked.append((address.road, address.legal))
+
+    addresses = [
+        "전남 해남군 화산면 해창길 1",
+        "경기 파주시 적성면 객현리 67-1",
+        "전북특별자치도 무주군 안성면 장무로 1375-7",
+        "경기도 오산시  시장길 63",
+        "충북 청주시 청원구 사천로 18길 5-2",
+    ]
+    rows = [
+        SimpleNamespace(
+            raw={
+                "상호명": "양조장",
+                "주소": address,
+                "홈페이지": "",
+                "주종": "탁주",
+                "양조장상시방문가능여부": "Y",
+                "양조장예약방문가능여부": "N",
+                "양조장선정유효기간년도": "2026",
+            }
+        )
+        for address in addresses
+    ]
+    bundles = await place_bundles(
+        "datagokr_visiting_breweries", rows, fetched_at=NOW, address_geocoder=locate
+    )
+    assert asked == [
+        ("전남광주통합특별시 해남군 화산면 해창길 1", None),
+        (None, "경기도 파주시 적성면 객현리 67-1"),
+        ("전북특별자치도 무주군 안성면 장무로 1375-7", None),
+        ("경기도 오산시 시장길 63", None),
+        ("충청북도 청주시 청원구 사천로 18길 5-2", None),
+    ]
+    assert [(b.feature.address.road, b.feature.address.legal) for b in bundles] == asked
+    # 식별 키는 원문 주소로 만든다 — 표기 규칙을 고쳐도 다른 장소가 되지 않는다.
+    from kortravelmap.core.ids import make_payload_hash
+
+    assert [b.source_record.source_entity_id for b in bundles] == [
+        make_payload_hash(["양조장", address]) for address in addresses
+    ]

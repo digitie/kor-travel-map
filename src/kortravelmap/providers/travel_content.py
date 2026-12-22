@@ -10,6 +10,7 @@ from shapely.geometry import LineString, MultiLineString
 
 from kortravelmap.core.ids import make_feature_id, make_payload_hash, make_source_record_key
 from kortravelmap.core.route_course import geodesic_length_m
+from kortravelmap.core.venue_match import current_sido_name
 from kortravelmap.dto import (
     Address,
     Coordinate,
@@ -30,6 +31,7 @@ from kortravelmap.providers.standard_data import (
     _homepage_urls,
     _standard_place_to_bundle,
 )
+from kortravelmap.providers.visitkorea_attractions import _split_address
 
 # dataset → provider, place_kind, category, fallback marker
 PLACES = {
@@ -140,6 +142,11 @@ async def place_bundles(
             if not road:
                 raise ValueError("missing address")
             key = make_payload_hash([name, road])
+            if dataset == "datagokr_visiting_breweries":
+                # 한 칸에 도로명과 지번이 섞여 오고, 지오코더는 옛 시도 이름(전남)을 찾지 못한다.
+                # 좌표가 없으면 중복 탐지에서도 빠진다. 식별 키는 원문 주소로 만든 그대로다.
+                sido, _, rest = road.partition(" ")
+                road, legal = _split_address(f"{current_sido_name(sido)} {rest}")
         elif dataset == "krmount_points":
             number, record = obj
             raw = {"dataset_id": number, "record": dict(record.raw)}

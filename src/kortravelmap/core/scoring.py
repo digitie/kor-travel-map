@@ -388,6 +388,9 @@ DATASET_SOURCE_PRIORITY: Final[dict[tuple[str, str], int]] = {
     ("python-krforest-api", "krforest_recreation_forests"): 55,
     # 국립공원 안 탐방로는 KNPS가 원장이다 — 산림청 등산로는 그 구간을 다시 적은 것.
     ("python-krforest-api", "krforest_mountain_trails"): 40,
+    # 찾아가는 양조장은 이미 있는 장소에 붙는 선정 명단이라 MCST 테마 목록과 같은 층이다.
+    # TourAPI(30)·체험마을(35)과 합치면 먼저 있던 장소가 남는다.
+    ("python-datagokr-api", "datagokr_visiting_breweries"): 20,
 }
 """dataset 단위 우선순위 보정. ``source_priority``가 provider 값보다 먼저 본다."""
 

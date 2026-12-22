@@ -1363,6 +1363,27 @@ def _default_pair_calls() -> tuple[_Client, dict[_PairKey, dict[str, object]]]:
             300.0,
             "score_or_same_name",
         ),
+        # 찾아가는 양조장 ↔ TourAPI 관광지·체험마을.
+        (
+            (
+                "python-datagokr-api",
+                "datagokr_visiting_breweries",
+                "python-visitkorea-api",
+                "visitkorea_tourist_attractions",
+            ),
+            300.0,
+            "score_or_proximity",
+        ),
+        (
+            (
+                "python-datagokr-api",
+                "datagokr_visiting_breweries",
+                "data.go.kr-standard",
+                "datagokr_rural_experience_villages",
+            ),
+            300.0,
+            "score_or_same_name",
+        ),
     ],
 )
 def test_default_pairs_include_1468_source_overlap_rules(
@@ -1465,7 +1486,8 @@ def test_existing_pairs_keep_their_call_shape() -> None:
     # 2026-12-04 15 → 16: MCST 촬영지 ↔ 국가유산(1 km, same_name, T-DEDUP-MEDIA-HERITAGE).
     # 2026-12-04 16 → 17: TourAPI 해수욕장 ↔ 해양수산부에 score_or_proximity — 탐색 반경 없음,
     # 근접 반경은 규칙 상수 PROXIMITY_RADIUS_M 600 m(ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP).
-    assert sum(1 for options in client.pair_options if options) == 16
+    # 2026-12-22: 찾아가는 양조장 ↔ TourAPI 관광지·체험마을 두 쌍(300 m).
+    assert sum(1 for options in client.pair_options if options) == 18
 
 
 def test_default_trail_rule_uses_route_overlap_with_knps_authoritative() -> None:
