@@ -11,7 +11,7 @@ import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from time import perf_counter
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -802,14 +802,11 @@ async def _find_reusable_active_request(
     )
 
 
-_ScopePlanT = TypeVar(
-    "_ScopePlanT", FeatureUpdateRequestCreateRequest, FeatureUpdateRequestPreviewRequest
-)
-
-
-async def resolve_feature_ids_scope_refs(
-    body: _ScopePlanT, session: AsyncSession
-) -> _ScopePlanT:
+async def resolve_feature_ids_scope_refs[
+    ScopePlanT: (FeatureUpdateRequestCreateRequest, FeatureUpdateRequestPreviewRequest)
+](
+    body: ScopePlanT, session: AsyncSession
+) -> ScopePlanT:
     """feature_ids scope의 참조를 legacy 정본 키로 경계 해석한다 (T-VN-32C PR-2).
 
     값 전환 후 운영자가 응답에서 복사한 UUID를 scope에 넣으면, 해석 없이는

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal, TypeAlias
+from typing import Annotated, Literal
 from uuid import UUID
 
 from kortravelmap.core.cache_target_stream import (
@@ -838,7 +838,7 @@ class CacheTargetSnapshotByteLimitProblem(ProblemDetail):
     details: CacheTargetSnapshotByteLimitDetails
 
 
-CacheTargetSnapshotAdmissionProblem: TypeAlias = Annotated[
+CacheTargetSnapshotAdmissionProblem = Annotated[
     CacheTargetSnapshotItemLimitProblem | CacheTargetSnapshotByteLimitProblem,
     Field(discriminator="code"),
 ]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from time import perf_counter
-from typing import Annotated, Any, Generic, TypeVar
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -88,10 +88,7 @@ class ResearchPage(BaseModel):
     total: int
 
 
-T = TypeVar("T")
-
-
-class ResearchResponse(BaseModel, Generic[T]):
+class ResearchResponse[T](BaseModel):
     data: T
     meta: Meta
 

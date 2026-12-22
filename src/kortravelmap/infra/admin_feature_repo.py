@@ -17,7 +17,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, cast
 
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -385,7 +385,7 @@ class AdminManualFeatureExactDuplicate:
     )
 
 
-AdminManualFeatureCreateResult: TypeAlias = (
+AdminManualFeatureCreateResult = (
     AdminManualFeatureCreated | AdminManualFeatureExactDuplicate
 )
 
@@ -1342,9 +1342,9 @@ _ADMIN_FEATURES_Q_EXACT_UUID_CLAUSE: Final = (
     "AND f.feature_id = CAST(:q_exact_uuid AS uuid)"
 )
 
-AdminFeatureSearchScope: TypeAlias = Literal["all", "feature"]
+AdminFeatureSearchScope = Literal["all", "feature"]
 #: 조각 검색이 바깥 질의에 붙는 방식 — 없음·훑기·후보 id 배열(아래 #1475 설명).
-AdminFeatureQueryPath: TypeAlias = Literal["none", "scan", "hangul_scan", "candidates"]
+AdminFeatureQueryPath = Literal["none", "scan", "hangul_scan", "candidates"]
 
 # #1475 — 조각 검색은 **두 가지 계획 중 하나**로 간다. 둘은 같은 행 집합을 고르고(술어의
 # 뜻이 같다) 비용만 다르다. 그래서 어느 쪽을 고르든 결과는 같다.

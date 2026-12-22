@@ -14,9 +14,7 @@ def test_branch_protection_runbook_tracks_required_checks_and_deferred_checks() 
     runbook = (ROOT / "docs" / "runbooks" / "branch-protection.md").read_text(encoding="utf-8")
 
     assert "Require a pull request before merging" in runbook
-    assert "pytest (Python 3.11)" in runbook
     assert "pytest (Python 3.12)" in runbook
-    assert "pytest (Python 3.13)" in runbook
     assert "lint" in runbook
     assert "openapi-drift" in runbook
     assert "type-check + next build (Node 20)" in runbook

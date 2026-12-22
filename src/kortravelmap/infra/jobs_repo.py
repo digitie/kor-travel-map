@@ -32,7 +32,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, Literal, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from sqlalchemy import text
 
@@ -97,7 +97,7 @@ _GENERIC_IMPORT_RESERVED_KINDS: Final[frozenset[str]] = FEATURE_OPERATION_RESERV
     C6C_CANCEL_PROBE_JOB_KIND,
 }
 
-ImportJobDatasetMembershipMode: TypeAlias = Literal["root", "single", "multiple"]
+ImportJobDatasetMembershipMode = Literal["root", "single", "multiple"]
 
 _RETURN_COLUMNS: Final[str] = (
     "job_id, kind, load_batch_id, parent_job_id, payload, status, progress, "

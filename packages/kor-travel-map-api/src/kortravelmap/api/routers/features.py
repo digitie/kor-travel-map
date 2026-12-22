@@ -33,7 +33,7 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime
 from time import perf_counter
-from typing import Annotated, Any, Final, Literal, TypeVar, assert_never
+from typing import Annotated, Any, Final, Literal, assert_never
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from kortravelmap.category import public_feature_display_name
@@ -1092,14 +1092,11 @@ def _route_out(summary: route_summary_repo.PublicRouteSummary) -> RouteSummaryOu
     )
 
 
-_RouteCarrier = TypeVar(
-    "_RouteCarrier", FeatureSummary, NearbyFeatureSummary, FeatureDetailResponse
-)
-
-
-async def _attach_route_summaries(
-    session: AsyncSession, items: list[_RouteCarrier]
-) -> list[_RouteCarrier]:
+async def _attach_route_summaries[
+    RouteCarrier: (FeatureSummary, NearbyFeatureSummary, FeatureDetailResponse)
+](
+    session: AsyncSession, items: list[RouteCarrier]
+) -> list[RouteCarrier]:
     """``kind=route`` 항목에 공개 route 요약을 붙인다 — 페이지당 조회 1회(ADR-128)."""
     route_ids = [item.feature_id for item in items if item.kind == "route"]
     if not route_ids:
@@ -1471,8 +1468,6 @@ async def _public_feature_row_or_404(
             detail=f"feature 없음: {shown!r}",
         )
     return row
-
-
 
 
 def _curation_item_view(row: curation_repo.CurationItem) -> PublicCurationItemView:

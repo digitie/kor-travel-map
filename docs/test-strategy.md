@@ -60,12 +60,12 @@ def test_visitkorea_festival_fixture_replay(fixture_path): ...
 true`. 단계적 상향 schedule은 아래 표 (구 ADR-032, T-014 코드 작성 단계 진입 시
 전환):
 
-CI의 메인 라이브러리 전체 coverage 판정은 Python 3.13 unit coverage 원시 데이터와 같은 commit의
-PostGIS integration coverage를 합산한 뒤 한 번 수행한다. Python 3.11/3.12 unit job도
-동일 테스트를 실행하되 버전별 부분 측정치만으로 `fail_under`를 판정하지 않는다. DB
+CI의 메인 라이브러리 전체 coverage 판정은 unit coverage 원시 데이터와 같은 commit의
+PostGIS integration coverage를 합산한 뒤 한 번 수행한다. unit job의
+부분 측정치만으로 `fail_under`를 판정하지 않는다. DB
 transaction/repository 코드는 실제 PostgreSQL 경로를 검증하는 integration suite의 실행
-증거가 전체 80% gate에 포함되어야 한다. 별도 배포 패키지인 API와 Dagster는 각 Python
-matrix에서 coverage 파일을 분리해 각각 70%, 80%를 독립 강제한다.
+증거가 전체 80% gate에 포함되어야 한다. 별도 배포 패키지인 API와 Dagster는 unit job에서
+coverage 파일을 분리해 각각 70%, 80%를 독립 강제한다.
 
 | Sprint | 전체 (branch) | `core/` | `providers/` | `infra/client/api/` |
 |--------|---------------|---------|--------------|---------------------|
@@ -771,15 +771,15 @@ backfill은 row `ctid`도 바꾸지 않아야 한다. 같은 `collected_at`에�
 
 정본은 `.github/workflows/ci.yml`이다. PR에서는 다음 순서와 gate를 강제한다.
 
-1. Python 3.11/3.12/3.13 matrix가 메인 unit/lint 테스트를 실행한다. 부분 측정치에는
-   `fail_under=0`을 적용하고 Python 3.13 원시 coverage만 artifact로 보존한다.
-2. 같은 matrix에서 API 70%, Dagster 80% coverage를 메인 파일과 분리해 독립 판정한다.
+1. unit job이 운영 이미지와 같은 Python 3.12로 메인 unit/lint 테스트를 실행한다. 부분 측정치에는
+   `fail_under=0`을 적용하고 원시 coverage를 artifact로 보존한다.
+2. 같은 job에서 API 70%, Dagster 80% coverage를 메인 파일과 분리해 독립 판정한다.
    세 suite 모두 pytest-xdist `-n auto --dist loadfile`로 파일 단위 병렬 실행한다 —
    한 파일 안의 시험 순서·module fixture는 단일 프로세스와 같다. 전역 상태를 파일 사이로
    넘기는 시험은 이 분배에서 깨지므로 쓰지 않는다.
 3. PostGIS integration 실행 job(`pytest integration run (PostGIS, pg18)`)은 unit을 기다리지
    않고 돌며 자기 원시 coverage를 보존한다(이 run 몫에는 `fail_under=0`). 판정 job
-   (`pytest integration (PostGIS, pg18)`, required)이 unit 3.13과 integration 원시 데이터를
+   (`pytest integration (PostGIS, pg18)`, required)이 unit과 integration 원시 데이터를
    합산해 메인 전체 `fail_under=80`을 판정한다.
 4. 문서·`changelog.d/`·admin frontend만 바꾼 PR은 integration 실행을 건너뛴다
    (`scripts/ci_integration_scope.py`, 판정은 `tests/unit/test_ci_integration_scope.py`가 고정).

@@ -38,7 +38,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Final, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 
 from kortravelmap.geocoding import (
     KorTravelGeoRestClient,
@@ -120,7 +120,6 @@ _ACTIVE_STATUSES: Final[tuple[DagsterRunStatus, ...]] = (
     DagsterRunStatus.CANCELING,
 )
 _TERMINAL_ITEM_STATES: Final[frozenset[str]] = frozenset({"done", "failed", "skipped"})
-_T = TypeVar("_T")
 
 
 class RunLookup(Protocol):
@@ -376,7 +375,7 @@ async def evaluate_geo_release_tick(
     )
 
 
-def _run_async(awaitable: Awaitable[_T]) -> _T:
+def _run_async[T](awaitable: Awaitable[T]) -> T:
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -384,7 +383,7 @@ def _run_async(awaitable: Awaitable[_T]) -> _T:
     raise RuntimeError("Dagster sensor 평가는 running event loop 밖에서 호출해야 함.")
 
 
-async def _await(awaitable: Awaitable[_T]) -> _T:
+async def _await[T](awaitable: Awaitable[T]) -> T:
     return await awaitable
 
 
