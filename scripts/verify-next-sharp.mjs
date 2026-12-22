@@ -62,9 +62,9 @@ assert.equal(
   "설치된 Sharp가 선언된 핀과 다릅니다.",
 );
 
-// Next 16.4는 보안 수정과 함께 변환/크기 검사를 별도 모듈로 분리했다.
+// Next 16.5.3에서 sharp 변환 함수는 `sharp.js`에 있고 픽셀 상한 인자는 `maxInputPixels`다.
 const { optimizeImage } = require(
-  "next/dist/server/image-optimizer/transform.js",
+  "next/dist/server/image-optimizer/sharp.js",
 );
 const { getImageSize } = require(
   "next/dist/server/image-optimizer/get-image-size.js",
@@ -80,7 +80,7 @@ const optimized = await optimizeImage({
   quality: 80,
   width: 2,
   height: 2,
-  limitInputPixels: 64,
+  maxInputPixels: 64,
   timeoutInSeconds: 5,
 });
 
