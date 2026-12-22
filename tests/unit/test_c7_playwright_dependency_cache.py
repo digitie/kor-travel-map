@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = (ROOT / "docker" / "c7-playwright.Dockerfile").read_text(encoding="utf-8")
-INSTALL = "npx --yes npm@12.0.1 ci --workspaces"
+INSTALL = "npx --yes npm@12.2.3 ci --workspaces"
 
 
 def _instructions() -> list[str]:

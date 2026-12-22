@@ -182,6 +182,7 @@ _ACTIVE_STATUSES: Final[frozenset[DagsterRunStatus]] = frozenset(
         DagsterRunStatus.MANAGED,
         DagsterRunStatus.STARTING,
         DagsterRunStatus.STARTED,
+        DagsterRunStatus.SUSPENDED,
         DagsterRunStatus.CANCELING,
     }
 )
@@ -1432,6 +1433,9 @@ async def _apply_run_record(
     started_at = _timestamp_datetime(record.start_time, name="Dagster start timestamp")
     finished_at = _timestamp_datetime(record.end_time, name="Dagster finish timestamp")
     status = run.status
+    # 잠시 멈춘 run은 다시 이어진다. 원장에는 실행 중으로 남긴다(DB CHECK는 이 값을 모른다).
+    if status == DagsterRunStatus.SUSPENDED:
+        status = DagsterRunStatus.STARTED
     if status in {DagsterRunStatus.STARTED, DagsterRunStatus.CANCELING} and started_at is None:
         raise FeatureOperationObservationError(
             f"running Dagster run에 start timestamp가 없음: run_id={run.run_id}"

@@ -349,6 +349,7 @@ def _record(
     start_time = None
     if status in {
         DagsterRunStatus.STARTED,
+        DagsterRunStatus.SUSPENDED,
         DagsterRunStatus.CANCELING,
         DagsterRunStatus.SUCCESS,
     }:
@@ -414,6 +415,8 @@ def test_tracking_sensors_are_running_and_event_sensors_monitor_only_map_locatio
         (DagsterRunStatus.MANAGED, "MANAGED", False),
         (DagsterRunStatus.STARTING, "STARTING", False),
         (DagsterRunStatus.STARTED, "STARTED", True),
+        # 잠시 멈춘 run은 다시 이어지므로 원장에는 실행 중으로 남긴다.
+        (DagsterRunStatus.SUSPENDED, "STARTED", True),
         (DagsterRunStatus.CANCELING, "CANCELING", True),
     ],
 )
@@ -744,7 +747,7 @@ def test_insertion_page_bounds_update_timestamp_from_the_watermark_anchor() -> N
     assert filters.updated_after.utcoffset() == timedelta(0)
 
 
-#: dagster 1.13.24(``docker/constraints-dagster.txt``)의 run 상태 전부.
+#: dagster 1.13.35(``docker/constraints-dagster.txt``)의 run 상태 전부.
 #: reconcile page의 하한 filter는 ``status IN (이 집합)``이다 — 공유 host 이미지가 이 집합 밖
 #: 상태를 쓰면 그 run은 page에서 빠진다.
 _PINNED_DAGSTER_RUN_STATUSES = frozenset(
@@ -754,6 +757,7 @@ _PINNED_DAGSTER_RUN_STATUSES = frozenset(
         "MANAGED",
         "STARTING",
         "STARTED",
+        "SUSPENDED",
         "SUCCESS",
         "FAILURE",
         "CANCELING",

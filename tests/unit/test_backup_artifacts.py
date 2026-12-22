@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -186,6 +187,24 @@ def test_list_db_backups_missing_root_is_empty(tmp_path) -> None:
     from kortravelmap.infra.backup import list_db_backups
 
     assert list_db_backups(tmp_path / "absent") == ()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root는 권한 없는 폴더도 읽는다"
+)
+@pytest.mark.parametrize("locked", ["root", "role"])
+def test_list_db_backups_unreadable_directory_is_an_error(tmp_path, locked: str) -> None:
+    from kortravelmap.infra.backup import DbBackupRootError, list_db_backups
+
+    root = tmp_path / "backups"
+    (root / "map_app").mkdir(parents=True)
+    target = root if locked == "root" else root / "map_app"
+    target.chmod(0)
+    try:
+        with pytest.raises(DbBackupRootError):
+            list_db_backups(root)
+    finally:
+        target.chmod(0o700)
 
 
 def test_db_backup_detail_quick_verify_and_extra_files(tmp_path) -> None:

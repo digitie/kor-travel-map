@@ -109,7 +109,7 @@ class TimedAsyncQueuePool(AsyncAdaptedQueuePool):
             _record_pool_wait(perf_counter() - started_at)
 
     def _do_get_within(self, timeout: float, error: type[Exception]) -> ConnectionPoolEntry:
-        """``QueuePool._do_get``(SQLAlchemy 2.0.54)과 같은 판정을 짧은 대기 상한으로(T-READ-03).
+        """``QueuePool._do_get``(SQLAlchemy 2.1.10)과 같은 판정을 짧은 대기 상한으로(T-READ-03).
 
         대기만 짧다 — overflow·연결 생성 판정은 부모와 같다. 상한을 넘으면 ``error``(``PoolBusy``
         또는 ``ReadBudgetExceeded``)를 올린다. 요청을 취소하지 않으므로 연결이 새지 않는다.

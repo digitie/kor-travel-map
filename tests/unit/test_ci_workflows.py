@@ -41,15 +41,15 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     assert "strategy" not in unit
     assert all("if" not in step for step in unit["steps"])
     unit_steps = _steps_by_name(unit)
-    node_setup = unit_steps["Set up Node 26.13.1"]
-    assert node_setup["uses"] == "actions/setup-node@v4"
+    node_setup = unit_steps["Set up Node 26.15.1"]
+    assert node_setup["uses"] == "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
     assert node_setup["with"] == {
-        "node-version": "26.13.1",
+        "node-version": "26.15.1",
         "cache": "npm",
         "cache-dependency-path": "package-lock.json",
     }
     assert unit_steps["Install Next env parser for unit tests"]["run"] == (
-        "npx --yes npm@12.0.1 ci --workspaces=false --omit=dev "
+        "npx --yes npm@12.2.3 ci --workspaces=false --omit=dev "
         "--ignore-scripts --no-audit --no-fund"
     )
     main_test = unit_steps["Run unit + lint tests"]["run"]

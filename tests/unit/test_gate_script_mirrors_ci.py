@@ -46,7 +46,7 @@ _EXEMPT: dict[str, str] = {
     "python -m pip install": "의존성 설치는 컨테이너 이미지가 대신한다.",
     "pip install": "의존성 설치는 컨테이너 이미지가 대신한다(위 항목과 같은 이유).",
     "mv ": "coverage 데이터 이동은 job 간 전달용이라 로컬에 대응물이 없다.",
-    "npx --yes npm@12.0.1 ci": "의존성 설치. 로컬은 이미 설치된 node_modules를 쓴다.",
+    "npx --yes npm@12.2.3 ci": "의존성 설치. 로컬은 이미 설치된 node_modules를 쓴다.",
     "if [ -d tests/fixtures ]": (
         "fixture-replay 스텝은 `if [ -d tests/fixtures ]`로 **자기 자신을 가드**한다. "
         "이 저장소에 tests/fixtures가 없어 CI에서도 echo만 하고 끝난다. 면제 키가 그 "
@@ -833,7 +833,7 @@ def test_exempt_entries_state_a_reason() -> None:
     assert all(len(reason) > 20 for reason in _EXEMPT.values())
 
 
-@pytest.mark.parametrize("npm", ["npm", "npx --yes npm@12.0.1"])
+@pytest.mark.parametrize("npm", ["npm", "npx --yes npm@12.2.3"])
 @pytest.mark.parametrize("selector", ["-w", "--workspace", "--workspace="])
 def test_dependency_gate_identifies_native_and_pinned_npm(npm: str, selector: str) -> None:
     workspace = "packages/kor-travel-map-admin/frontend"

@@ -58,7 +58,7 @@ export async function installInertOpsLiveWebSocket(
 
       readonly url: string;
       // 절대 open되지 않는다 — 영원히 CONNECTING에 머물러 snapshot/update를 emit하지 않음.
-      readyState = 0;
+      readyState: WebSocket["readyState"] = 0;
       bufferedAmount = 0;
       extensions = "";
       protocol = "";

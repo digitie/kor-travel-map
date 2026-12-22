@@ -78,15 +78,15 @@ fallback 용도로만 사용한다. `which node`/`which npm`이 `/mnt/c/Program 
 가리키면 Windows Node가 섞인 상태이므로 WSL nvm Node를 먼저 활성화한다.
 
 ```bash
-# 저장소 루트의 Linux/WSL 셸에서 실행(Node 26.13.1 — 루트 .nvmrc, npm 12.0.1)
+# 저장소 루트의 Linux/WSL 셸에서 실행(Node 26.15.1 — 루트 .nvmrc, npm 12.2.3)
 which node npm              # /home/.../.nvm/... 등 Linux 경로여야 함
-npx --yes npm@12.0.1 ci --workspaces --include=optional
-npx --yes npm@12.0.1 run audit:high
+npx --yes npm@12.2.3 ci --workspaces --include=optional
+npx --yes npm@12.2.3 run audit:high
 cd packages/kor-travel-map-admin/frontend
 cp .env.example .env.local
 $EDITOR .env.local
-npx --yes npm@12.0.1 run gen:types  # ../../kor-travel-map-api/openapi.json -> src/api/types.ts
-npx --yes npm@12.0.1 run dev        # http://127.0.0.1:12705
+npx --yes npm@12.2.3 run gen:types  # ../../kor-travel-map-api/openapi.json -> src/api/types.ts
+npx --yes npm@12.2.3 run dev        # http://127.0.0.1:12705
 ```
 
 `src/api/types.ts`는 `openapi-typescript` 자동 생성 파일이다. 라우터/DTO 변경으로
@@ -96,10 +96,10 @@ npx --yes npm@12.0.1 run dev        # http://127.0.0.1:12705
 
 ### npm 보안·OpenAPI codegen 경계
 
-root install은 선언된 npm 12.0.1로 실행한다. `openapi-typescript` 7과 호환되는
-Redocly 1.34.22를 고정하며, 자체 수정된 하위 의존성을 사용하므로 이전 minimatch override와
+root install은 선언된 npm 12.2.3로 실행한다. `openapi-typescript` 7과 호환되는
+Redocly 1.34.25를 고정하며, 자체 수정된 하위 의존성을 사용하므로 이전 minimatch override와
 postinstall 보정은 제거했다. `gen:types:check`로 생성 결과를 비교한다.
 의존성 설치 스크립트는 root `allowScripts`와 `.npmrc`의 `strict-allow-scripts`로 제한하며,
 `verify:npm-tree`는 `npm ls --all --json`의 `problems` 0개를 검사한다.
 이미지 최적화(`/_next/image`)는 쓰지 않아 `next.config.ts`에서 껐다.
-Playwright client와 digest로 고정한 C7 browser 이미지는 같은 1.64.1을 사용한다.
+Playwright client와 digest로 고정한 C7 browser 이미지는 같은 1.66.1을 사용한다.

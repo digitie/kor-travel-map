@@ -519,7 +519,7 @@ export async function installAppSocketObserver(page: Page): Promise<void> {
       }
 
       override send(
-        data: string | ArrayBufferLike | Blob | ArrayBufferView,
+        data: Parameters<WebSocket["send"]>[0],
       ): void {
         const inspected = inspectWirePayload(data);
         const parsed = inspected.record;

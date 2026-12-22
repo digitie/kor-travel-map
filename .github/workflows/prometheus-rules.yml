@@ -14,8 +14,8 @@ permissions:
 
 jobs:
   alerts:
-    uses: digitie/kor-travel-common/.github/workflows/prometheus-rules-check.yml@8e98114307f909668340200973a3b80cead90969
+    uses: digitie/kor-travel-common/.github/workflows/prometheus-rules-check.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
     with:
       name: map-alerts
-      common-ref: 8e98114307f909668340200973a3b80cead90969
+      common-ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
       config: deploy/prometheus/lint.toml

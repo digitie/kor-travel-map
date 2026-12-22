@@ -6665,7 +6665,7 @@ def test_runtime_docker_images_are_multistage_and_non_root() -> None:
     assert "-e ." not in dagster
 
     node_base = (
-        "node:26.13.1-trixie-slim@sha256:"
+        "node:26.15.1-trixie-slim@sha256:"
         "abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5"
     )
     assert f"FROM --platform=$BUILDPLATFORM {node_base} AS deps" in frontend

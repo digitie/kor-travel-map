@@ -117,6 +117,7 @@ _ACTIVE_STATUSES: Final[tuple[DagsterRunStatus, ...]] = (
     DagsterRunStatus.MANAGED,
     DagsterRunStatus.STARTING,
     DagsterRunStatus.STARTED,
+    DagsterRunStatus.SUSPENDED,
     DagsterRunStatus.CANCELING,
 )
 _TERMINAL_ITEM_STATES: Final[frozenset[str]] = frozenset({"done", "failed", "skipped"})

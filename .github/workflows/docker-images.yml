@@ -39,10 +39,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build every production image
         # `oci` 출력은 registry도 `--load`도 요구하지 않는다 — 빌드가 성공하는지만 본다.
@@ -78,3 +78,6 @@ jobs:
             find "$KOR_TRAVEL_MAP_BUILDX_OCI_DIR" -maxdepth 1 -name '*.oci' -printf '  %f\n' >&2
             exit 1
           fi
+
+      - name: 관리 웹 이미지에 실행 파일만 있다
+        run: bash scripts/check-frontend-image.sh

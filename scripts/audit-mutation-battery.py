@@ -65,7 +65,7 @@ SRC = Path(__file__).resolve().parents[1]
 WORK = Path(tempfile.mkdtemp(prefix="ktm-audit-mutation-"))
 atexit.register(shutil.rmtree, WORK, True)
 
-_NODE_STEP = "      - name: Set up Node 26.13.1"
+_NODE_STEP = "      - name: Set up Node 26.15.1"
 _FIXTURE_BLOCK = (
     "          if [ -d tests/fixtures ]; then\n"
     "            pytest tests/fixtures -q --no-cov\n"
@@ -84,7 +84,7 @@ _NEW_WORKFLOW = (
     "    runs-on: ubuntu-latest\n"
     "    steps:\n"
     "      - name: fake scan\n"
-    "        run: npx --yes npm@12.0.1 run fake-gate-ggg\n"
+    "        run: npx --yes npm@12.2.3 run fake-gate-ggg\n"
 )
 
 
@@ -140,7 +140,7 @@ MUTATIONS: dict[str, tuple[str, Callable[[str], str] | None]] = {
         "frontend.yml",
         _insert_before_node_step(
             "      - name: fake gate\n"
-            "        run: npx --yes npm@12.0.1 run fake-gate-aaa"
+            "        run: npx --yes npm@12.2.3 run fake-gate-aaa"
         ),
     ),
     "B 주석 9줄 낀 스텝": (
@@ -148,7 +148,7 @@ MUTATIONS: dict[str, tuple[str, Callable[[str], str] | None]] = {
         _insert_before_node_step(
             "      - name: fake gate\n"
             + "        # c\n" * 9
-            + "        run: npx --yes npm@12.0.1 run fake-gate-bbb"
+            + "        run: npx --yes npm@12.2.3 run fake-gate-bbb"
         ),
     ),
     "C shell 스크립트 스텝": (
@@ -159,13 +159,13 @@ MUTATIONS: dict[str, tuple[str, Callable[[str], str] | None]] = {
     ),
     "D 이름 없는 스텝": (
         "frontend.yml",
-        _insert_before_node_step("      - run: npx --yes npm@12.0.1 run fake-gate-ddd"),
+        _insert_before_node_step("      - run: npx --yes npm@12.2.3 run fake-gate-ddd"),
     ),
     "E 멀티라인 2번째 명령": (
         "frontend.yml",
         lambda text: text.replace(
-            "npm@12.0.1 -w packages/kor-travel-map-user-client run type-check",
-            "npm@12.0.1 -w packages/kor-travel-map-user-client run fake-gate-eee",
+            "npm@12.2.3 -w packages/kor-travel-map-user-client run type-check",
+            "npm@12.2.3 -w packages/kor-travel-map-user-client run fake-gate-eee",
             1,
         ),
     ),
@@ -311,7 +311,7 @@ MUTATIONS: dict[str, tuple[str, Callable[[str], str] | None]] = {
         lambda text: text.replace(
             "      - name: admin frontend unit tests (vitest)\n", "", 1
         ).replace(
-            "        run: npx --yes npm@12.0.1 -w "
+            "        run: npx --yes npm@12.2.3 -w "
             "packages/kor-travel-map-admin/frontend run test\n",
             "",
             1,
@@ -328,7 +328,7 @@ MUTATIONS: dict[str, tuple[str, Callable[[str], str] | None]] = {
     "R3 CI에서 admin eslint 스텝 삭제": (
         "frontend.yml",
         _drop_script_lines(
-            "        run: npx --yes npm@12.0.1 -w packages/kor-travel-map-admin/frontend run lint"
+            "        run: npx --yes npm@12.2.3 -w packages/kor-travel-map-admin/frontend run lint"
         ),
     ),
     "R4 CI에서 mypy core 스텝 삭제": (

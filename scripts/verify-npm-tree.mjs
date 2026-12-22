@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 
-const expectedNpmVersion = "12.0.1";
+const expectedNpmVersion = "12.2.3";
 
 const npmExecPath = process.env.npm_execpath;
 assert.ok(
