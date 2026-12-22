@@ -473,6 +473,7 @@ function ValidationPanel({
 
   function renderValidationPanelState() {
     if (!selected) return null;
+    const geoDiscarded = validationResult?.meta.geo_discarded;
     return validationResult ? (
       <div className="flex flex-col gap-2 border-t border-border pt-4">
         <p className="text-2xs text-text-secondary tabular-nums">
@@ -489,6 +490,14 @@ function ValidationPanel({
           </span>{" "}
           · <span>{issues.length} issues</span>
         </p>
+        {geoDiscarded ? (
+          <p className="text-2xs text-text-secondary tabular-nums">
+            주소로 행정코드를 정하지 못한 주소 · 모호함{" "}
+            {formatCount(geoDiscarded.ambiguous)} · 신뢰도 미달{" "}
+            {formatCount(geoDiscarded.low_confidence)} · 찾지 못함{" "}
+            {formatCount(geoDiscarded.not_found)}
+          </p>
+        ) : null}
         <DataTable
           columns={validationIssueColumns}
           containerClassName="max-h-72 overflow-auto"

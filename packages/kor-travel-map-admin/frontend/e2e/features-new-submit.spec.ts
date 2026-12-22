@@ -393,6 +393,54 @@ test.describe("/admin/features/new (mocked routes)", () => {
     await expect(page.getByText("Feature 생성됨")).toHaveCount(0);
   });
 
+  test("정지오코딩 — 같은 이름의 리가 여러 곳이면 채우지 않고 고르게 한다", async ({
+    page,
+  }) => {
+    const village = (sigungu: string, bjdCode: string, lon: number) => ({
+      match_kind: "region",
+      confidence: 0.98,
+      address: {
+        full: `${sigungu} 신흥리`,
+        parcel_address: `${sigungu} 신흥리`,
+        legal_dong_code: bjdCode,
+      },
+      region: { sigungu, sig_cd: bjdCode.slice(0, 5), bjd_cd: bjdCode },
+      point: { lon, lat: 36.5 },
+    });
+    const geoBody: KorTravelGeoResponse = {
+      status: "ok",
+      candidates: [
+        village("가군", "4311025021", 127.1),
+        village("나군", "4413025022", 127.2),
+        village("다군", "4513025023", 127.3),
+        village("라군", "4613025024", 127.4),
+        village("마군", "4713025025", 127.5),
+      ],
+    };
+    await mockGeoRoute(page, "/v2/geocode", geoBody);
+    await mockNearbyRoute(page, () => makeNearbyResponse([]));
+
+    await page.goto("/admin/features/new");
+    await page.getByLabel("주소 검색", { exact: true }).fill("신흥리");
+    await page.getByRole("button", { name: "정지오코딩" }).click();
+
+    const notice = page.getByText("주소를 하나로 정하지 못했습니다", {
+      exact: false,
+    });
+    const lon = page.getByRole("textbox", { name: "경도", exact: true });
+    await expect(notice).toBeVisible();
+    await expect(lon).toHaveValue("");
+
+    // 다섯 번째 후보도 목록에 있어 고를 수 있다.
+    await page
+      .getByLabel("지오코딩 후보")
+      .getByRole("button")
+      .filter({ hasText: "마군 신흥리" })
+      .click();
+    await expect(lon).toHaveValue("127.500000");
+    await expect(notice).toBeHidden();
+  });
+
   test("정지오코딩 — POST :12501/v2/geocode 후보 적용으로 좌표·주소 채움", async ({
     page,
   }) => {
@@ -465,6 +513,7 @@ test.describe("/admin/features/new (mocked routes)", () => {
       candidates: [
         {
           match_kind: "road",
+          confidence: 0.95,
           address: {
             road_address: "서울특별시 중구 세종대로 110",
           },

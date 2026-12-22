@@ -38,6 +38,8 @@ export interface KorTravelGeoCandidate {
 }
 
 export interface KorTravelGeoResponse {
+  /** 지번의 행정구역을 하나로 정하지 못했으면 true. 옛 geo의 응답에는 없다. */
+  ambiguous?: boolean;
   candidates: KorTravelGeoCandidate[];
   status: string;
   total?: number;
@@ -115,6 +117,32 @@ export function searchDistricts(
     size: options.size ?? 10,
     ...(options.sigCd ? { sig_cd: options.sigCd } : {}),
   });
+}
+
+/** 정지오코딩 답을 그대로 쓰는 신뢰도 하한. Map 적재의 `ADDRESS_CODE_MIN_CONFIDENCE`와 같다. */
+const SETTLED_GEOCODE_MIN_CONFIDENCE = 0.6;
+
+/**
+ * 사람이 고르지 않아도 되는 정지오코딩 후보. 없으면 null이고, 목록에서 고르게 한다.
+ *
+ * geo가 모호하다고 답했거나, 신뢰도가 하한에 못 미치거나, 최고 신뢰도가 같은 후보들의
+ * 법정동코드가 갈리면(번지 없이 리 이름만 물은 경우) 정해지지 않은 것이다.
+ */
+export function settledGeocodeCandidate(
+  response: KorTravelGeoResponse,
+): KorTravelGeoCandidate | null {
+  if (response.ambiguous) return null;
+  const confidence = (candidate: KorTravelGeoCandidate) =>
+    candidate.confidence ?? 0;
+  const best = Math.max(0, ...response.candidates.map(confidence));
+  if (best < SETTLED_GEOCODE_MIN_CONFIDENCE) return null;
+  const tied = response.candidates.filter((item) => confidence(item) === best);
+  const codes = new Set(
+    tied
+      .map((item) => korTravelGeoCodesFromCandidate(item).legal_dong_code)
+      .filter((code) => code !== undefined),
+  );
+  return codes.size <= 1 ? (tied[0] ?? null) : null;
 }
 
 export function korTravelGeoCandidateToCoord(

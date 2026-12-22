@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 
+import kortravelmap.geocoding as geocoding_mod
 import kortravelmap.offline_upload as offline_upload_mod
 from kortravelmap.core.ids import (
     make_feature_id,
@@ -31,7 +32,9 @@ from kortravelmap.dto import (
     SourceRole,
 )
 from kortravelmap.geocoding import (
+    GEO_LOAD_TRANSIENT_ATTEMPTS,
     AddressResolver,
+    GeoCallStats,
     KorTravelGeoRestClient,
     kor_travel_geo_address_resolver,
 )
@@ -849,3 +852,123 @@ async def test_load_records_the_failure_instead_of_raising(
     assert result.job is not None
     assert result.job.status == "failed"
     assert result.error_message == "row 3: bjd_code가 없고 kor-travel-geo geocode 보강에 실패함"
+
+
+@asynccontextmanager
+async def _limited_geo(
+    rejections: int, *, attempts: int, stats: GeoCallStats | None = None
+) -> AsyncIterator[tuple[AddressResolver, list[int]]]:
+    """처음 ``rejections``번은 429로 거절하고 그다음부터 충주시 답을 주는 가짜 geo."""
+    statuses: list[int] = []
+
+    def _answer(_request: httpx.Request) -> httpx.Response:
+        if len(statuses) < rejections:
+            statuses.append(429)
+            return httpx.Response(429, headers={"Retry-After": "0"}, json={"code": "E0200"})
+        statuses.append(200)
+        candidate = {
+            "confidence": 1.0,
+            "address": {"full": "충주시", "legal_dong_code": "4313031021"},
+            "region": {"sig_cd": "43130", "bjd_cd": "4313031021"},
+        }
+        return httpx.Response(200, json={"status": "OK", "candidates": [candidate]})
+
+    async with httpx.AsyncClient(
+        base_url="http://kor-travel-geo.test", transport=httpx.MockTransport(_answer)
+    ) as http:
+        client = KorTravelGeoRestClient(
+            http, require_auth=False, transient_attempts=attempts, stats=stats
+        )
+        yield kor_travel_geo_address_resolver(client, fallback="api"), statuses
+
+
+@pytest.fixture
+def _no_geo_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(geocoding_mod, "_GEO_TRANSIENT_BACKOFF_SECONDS", 0.0)
+
+
+@pytest.mark.usefixtures("_no_geo_wait")
+async def test_load_survives_a_rejected_geo_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """geo가 한 번 거절해도 업로드 전체가 실패하지 않는다."""
+    body = (_GEO_HEADER + "충주 장소,127.0,37.0,충북 충주시 용대1길 1,row-1\n").encode()
+    upload = _csv_upload(body, state="validated", validation_job_id="job-validation")
+    calls = _FakeOfflineUploadCalls(upload)
+    calls.validation_payload = {"column_mapping": _GEO_MAPPING}
+    _patch_offline_job_repos(monkeypatch, calls)
+    codes: list[str | None] = []
+
+    async def _load_bundles(_session: object, bundles: list[FeatureBundle]) -> FeatureLoadResult:
+        codes.extend(bundle.feature.address.bjd_code for bundle in bundles)
+        return FeatureLoadResult(bundles_total=len(bundles), features_inserted=len(bundles))
+
+    monkeypatch.setattr(offline_upload_mod, "load_bundles", _load_bundles)
+    async with _limited_geo(1, attempts=GEO_LOAD_TRANSIENT_ATTEMPTS) as (resolver, statuses):
+        result = await run_offline_upload_load_job(
+            _NestedSession(),
+            upload.upload_id,
+            store=_MemoryStore({upload.storage_key: body}),
+            address_resolver=resolver,
+            reverse_geocoder=_reverse_only_chungju,
+        )
+
+    assert statuses == [429, 200]
+    assert result.error_message is None
+    assert result.upload.status == "loaded"
+    assert codes == ["4313031021"]
+
+
+@pytest.mark.usefixtures("_no_geo_wait")
+async def test_validation_stops_when_geo_keeps_rejecting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """geo가 답하지 못하는 것은 행의 잘못이 아니다. 남은 행을 묻지 않고 멈춘다."""
+    body = (
+        _GEO_HEADER
+        + "".join(f"장소 {n},127.0,37.0,충북 충주시 용대1길 {n},row-{n}\n" for n in range(1, 6))
+    ).encode()
+    upload = _csv_upload(body)
+    calls = _FakeOfflineUploadCalls(upload)
+    _patch_offline_job_repos(monkeypatch, calls)
+
+    async with _limited_geo(100, attempts=2) as (resolver, statuses):
+        result = await run_offline_upload_validation_job(
+            _NestedSession(),
+            upload.upload_id,
+            store=_MemoryStore({upload.storage_key: body}),
+            column_mapping=_GEO_MAPPING,
+            address_resolver=resolver,
+            reverse_geocoder=_reverse_only_chungju,
+        )
+
+    assert statuses == [429, 429]
+    assert result.upload.status == "validation_failed"
+    assert [issue.code for issue in result.issues] == ["validation_job_failed"]
+    assert "429" in result.issues[0].message
+
+
+async def test_validation_result_carries_the_discard_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = (_GEO_HEADER + "충주 장소,127.7437,37.1056,용대리,row-1\n").encode()
+    upload = _csv_upload(body)
+    calls = _FakeOfflineUploadCalls(upload)
+    _patch_offline_job_repos(monkeypatch, calls)
+    stats = GeoCallStats()
+
+    async with httpx.AsyncClient(
+        base_url="http://kor-travel-geo.test",
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=_GEO_SAME_NAME)),
+    ) as http:
+        client = KorTravelGeoRestClient(http, require_auth=False, stats=stats)
+        result = await run_offline_upload_validation_job(
+            _NestedSession(),
+            upload.upload_id,
+            store=_MemoryStore({upload.storage_key: body}),
+            column_mapping=_GEO_MAPPING,
+            address_resolver=kor_travel_geo_address_resolver(client, fallback="api"),
+            reverse_geocoder=_reverse_only_chungju,
+            geo_stats=stats,
+        )
+
+    assert result.valid_rows == 1
+    expected = {"ambiguous": 1, "low_confidence": 0, "not_found": 0}
+    assert result.geo_discarded == expected
+    assert result.as_payload()["geo_discarded"] == expected

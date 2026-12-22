@@ -21472,6 +21472,37 @@
         "title": "OfflineUploadDetailResponse",
         "type": "object"
       },
+      "OfflineUploadGeoDiscardedRecord": {
+        "additionalProperties": false,
+        "description": "주소로 행정코드를 정하지 못한 주소 수(이유별). 좌표가 있으면 좌표로 구한다.",
+        "properties": {
+          "ambiguous": {
+            "description": "행정구역을 하나로 정하지 못함",
+            "minimum": 0.0,
+            "title": "Ambiguous",
+            "type": "integer"
+          },
+          "low_confidence": {
+            "description": "신뢰도가 기준에 못 미침",
+            "minimum": 0.0,
+            "title": "Low Confidence",
+            "type": "integer"
+          },
+          "not_found": {
+            "description": "찾지 못함",
+            "minimum": 0.0,
+            "title": "Not Found",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ambiguous",
+          "low_confidence",
+          "not_found"
+        ],
+        "title": "OfflineUploadGeoDiscardedRecord",
+        "type": "object"
+      },
       "OfflineUploadLaunchMeta": {
         "additionalProperties": false,
         "description": "Dagster load 실행 응답 metadata.",
@@ -21866,6 +21897,17 @@
             "title": "Error Rows",
             "type": "integer"
           },
+          "geo_discarded": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfflineUploadGeoDiscardedRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "geo 없이 검증했거나 이 값이 생기기 전의 결과이면 null"
+          },
           "headers": {
             "items": {
               "type": "string"
@@ -21950,7 +21992,8 @@
           "column_mapping",
           "valid_rows",
           "error_rows",
-          "issues"
+          "issues",
+          "geo_discarded"
         ],
         "title": "OfflineUploadValidationMeta",
         "type": "object"

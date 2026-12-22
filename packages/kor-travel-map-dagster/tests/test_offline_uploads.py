@@ -5,8 +5,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import httpx
 import pytest
+from kortravelmap import geocoding
 from kortravelmap.client import IntegrityFindingSyncResult
+from kortravelmap.dto import Address
+from kortravelmap.infra import outbound_http
 from kortravelmap.infra.feature_repo import FeatureLoadResult
 from kortravelmap.infra.jobs_repo import ImportJob
 from kortravelmap.infra.offline_upload_repo import OfflineUpload
@@ -123,6 +127,54 @@ def test_offline_upload_load_job_executes_client() -> None:
     assert output["job_status"] == "done"
     assert output["bundles_total"] == 2
     assert output["features_inserted"] == 2
+
+
+class _AskingClient(_Client):
+    """적재 중에 주소 하나를 묻는 client."""
+
+    async def run_offline_upload_load_job(
+        self, upload_id: str, **kwargs: Any
+    ) -> OfflineUploadLoadResult:
+        assert await kwargs["address_resolver"](Address(road="세종대로 110")) is None
+        return await super().run_offline_upload_load_job(upload_id, **kwargs)
+
+
+def test_offline_upload_load_job_asks_geo_again_and_reports_discards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """geo의 거절 한 번이 적재를 끝내지 않고, 정하지 못한 주소 수가 결과에 남는다."""
+    statuses: list[int] = []
+
+    def _geo(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("/geocode"):
+            return httpx.Response(404, json={})
+        statuses.append(200 if statuses else 429)
+        return httpx.Response(statuses[-1], json={"status": "NOT_FOUND", "candidates": []})
+
+    def _http(*, target: str, **kwargs: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(_geo), **kwargs)
+
+    monkeypatch.setattr(outbound_http, "outbound_async_client", _http)
+    monkeypatch.setattr(geocoding, "_GEO_TRANSIENT_BACKOFF_SECONDS", 0.0)
+    monkeypatch.setenv("KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_BASE_URL", "http://kor-travel-geo.test")
+    monkeypatch.setenv("KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY", "test-key")
+
+    result = offline_upload_load_job.execute_in_process(
+        run_config={
+            "ops": {
+                "load_offline_upload": {
+                    "config": {"upload_id": "00000000-0000-0000-0000-000000000001"}
+                }
+            }
+        },
+        resources={"kor_travel_map_client": _AskingClient(), "offline_upload_store": _Store()},
+    )
+
+    assert statuses == [429, 200]
+    output = result.output_for_node("load_offline_upload")
+    assert output["geo_retries_total"] == 1
+    assert output["geo_discarded_not_found"] == 1
+    assert output["geo_discarded_ambiguous"] == 0
 
 
 def test_offline_upload_load_job_fails_on_lock_busy_skip() -> None:

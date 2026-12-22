@@ -146,6 +146,10 @@ async with httpx.AsyncClient(base_url=settings.kor_travel_geo_base_url) as http:
 역지오코딩을 먼저 하므로 코드가 빈 채로 적재한다. 자릿수가 틀린 코드(bjd/sigungu/zipcode/admin_dong)는
 `None`으로 떨어뜨려 `Address` validator 거부를 피한다.
 
+주소로 코드를 정하지 못한 수는 이유별로 센다(`GeoCallStats.discarded`). 모호함(동점 후보의 법정동이
+갈린 것 포함), 신뢰도 미달, 찾지 못함이다. 업로드 검증 응답의 `meta.geo_discarded`와 화면, 업로드 적재의
+output metadata와 로그(`geo_discarded_*`), MOIS CLI의 표준 오류에 나온다.
+
 ### 3.1 v2 REST 응답 → `Address` 매핑 (reverse)
 
 v2 `ReverseV2Response.candidates[]`는 structured field를 직접 제공한다 — vworld
@@ -434,7 +438,15 @@ async def enrich_address_from_coordinate(
   └─ 4차: epost API fallback (선택)
 ```
 
-API 키/한도/재시도는 `kor-travel-geo` REST 서비스 책임. 본 라이브러리는 REST 응답만 신뢰.
+외부 제공자의 키, 한도, 재시도는 `kor-travel-geo` REST 서비스 책임이다. 본 라이브러리는 REST 응답만 신뢰한다.
+
+geo 자체가 잠시 답하지 못할 때(429, 502~504, 시간 초과, 연결 끊김)의 재시도는 부르는 쪽이 정한다. 적재(Dagster resource,
+오프라인 업로드, MOIS CLI)는 3번, 화면이 기다리는 업로드 검증은 2번까지 보내고 나머지는 한 번이다. `Retry-After`가 있으면
+그보다 일찍 보내지 않으며, 30초를 넘으면 기다리지 않고 실패로 끝낸다. 업로드 검증은 geo가 끝내 답하지 않으면
+그 행에서 멈춘다.
+
+geo의 동시 조회 대기 상한(`KTG_API_ADMISSION_TIMEOUT_MS`)은 Map의 읽기 제한(`KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_TIMEOUT_SECONDS`,
+기본 10초)보다 짧아야 한다. 더 길면 429가 오기 전에 Map이 먼저 끊는다.
 
 ## 13. 테스트
 

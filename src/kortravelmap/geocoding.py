@@ -63,6 +63,7 @@ from typing import (
     runtime_checkable,
 )
 
+from kortravelcommon.provider_errors import parse_retry_after
 from pydantic import SecretStr
 
 from kortravelmap.core import activity
@@ -178,6 +179,7 @@ def _parse_response_sanitized[GeoResponseT](
 
 __all__ = [
     "ADDRESS_CODE_MIN_CONFIDENCE",
+    "GEOCODE_DISCARD_REASONS",
     "GEO_CALL_TARGET",
     # 비동기 콜러블 계약 (docs/architecture/address-geocoding.md §2)
     "AddressGeocoder",
@@ -959,6 +961,30 @@ def _best_geocode_candidate(usable: Sequence[KraddrCandidateV2]) -> KraddrCandid
     return best if len(tied - {None}) <= 1 else None
 
 
+GeocodeDiscardReason = Literal["ambiguous", "low_confidence", "not_found"]
+#: 주소로 행정코드를 정하지 못한 이유. 한 주소를 여러 번 물었으면 앞의 것을 쓴다.
+GEOCODE_DISCARD_REASONS: Final[tuple[GeocodeDiscardReason, ...]] = (
+    "ambiguous",
+    "low_confidence",
+    "not_found",
+)
+
+
+def _geocode_discard_reason(
+    response: KorTravelGeocodeV2Response, *, min_confidence: float
+) -> GeocodeDiscardReason:
+    """``geocode_response_to_address``가 행정코드를 내지 못한 답이 왜 버려졌는가."""
+    if _is_ambiguous(response):
+        return "ambiguous"
+    coded = [c for c in response.candidates if _candidate_bjd_code(c) is not None]
+    if response.status != _STATUS_OK or not coded:
+        return "not_found"
+    usable = [c for c in coded if c.confidence >= min_confidence]
+    if not usable:
+        return "low_confidence"
+    return "ambiguous" if _best_geocode_candidate(usable) is None else "not_found"
+
+
 def geocode_response_to_coordinate(
     response: KorTravelGeocodeV2Response,
     *,
@@ -1423,6 +1449,12 @@ class GeoCallStats:
     없으면 "가끔 끊긴다"의 빈도·원인(거부 errno 111인가, 경로 없음 113인가)을 다시 잃는다.
     """
 
+    discarded: Counter[str] = field(default_factory=Counter)
+    """주소로 물었지만 행정코드를 정하지 못한 **주소** 수, 이유별(``GEOCODE_DISCARD_REASONS``).
+
+    한 주소를 도로명과 지번으로 두 번 물어도 한 번 센다. 임시 저장된 답을 다시 쓴 행은 세지 않는다.
+    """
+
     def record(self, endpoint: str, *, failed: bool) -> None:
         self.calls[endpoint] += 1
         if failed:
@@ -1430,6 +1462,9 @@ class GeoCallStats:
 
     def record_retry(self, endpoint: str, reason: str) -> None:
         self.retries[f"{endpoint}:{reason}"] += 1
+
+    def record_discarded(self, reason: GeocodeDiscardReason) -> None:
+        self.discarded[reason] += 1
 
     def record_empty(self, endpoint: str) -> None:
         self.empty[endpoint] += 1
@@ -1459,9 +1494,17 @@ class GeoCallStats:
         metadata["geo_failures_total"] = sum(self.failures.values())
         metadata["geo_empty_total"] = sum(self.empty.values())
         metadata["geo_retries_total"] = sum(self.retries.values())
+        if self.calls["geocode"]:
+            metadata.update(
+                {f"geo_discarded_{name}": count for name, count in self.discard_counts().items()}
+            )
         if self.reuse:
             metadata.update({f"geo_reuse_{name}": self.reuse[name] for name in _REUSE_KEYS})
         return metadata
+
+    def discard_counts(self) -> dict[GeocodeDiscardReason, int]:
+        """이유별 건수. 0건인 이유도 싣는다."""
+        return {name: self.discarded[name] for name in GEOCODE_DISCARD_REASONS}
 
     def summary(self) -> str:
         """한 줄 요약. **0건도 말한다** — 침묵과 0을 구별할 수 있어야 한다."""
@@ -1483,11 +1526,22 @@ class GeoCallStats:
             if self.retries
             else ""
         )
-        return f"geo 경계 호출 {self.total_calls}건 — " + " ".join(parts) + retries + reuse
+        discarded = (
+            " · 정하지 못한 주소 모호함={ambiguous} 신뢰도 미달={low_confidence}"
+            " 없음={not_found}".format(**self.discard_counts())
+            if self.calls["geocode"]
+            else ""
+        )
+        return (
+            f"geo 경계 호출 {self.total_calls}건 — " + " ".join(parts) + retries + discarded + reuse
+        )
 
 
 #: 일시 장애로 보고 다시 보내는 geo 응답 상태 — 게이트웨이/과부하 계열만(``_post`` 참고).
-_GEO_TRANSIENT_STATUS: Final[frozenset[int]] = frozenset({502, 503, 504})
+#: 429는 geo의 동시 조회 제한이다. 줄에서 기다리다 밀려난 것이라 다시 물으면 된다.
+_GEO_TRANSIENT_STATUS: Final[frozenset[int]] = frozenset({429, 502, 503, 504})
+#: geo가 ``Retry-After``로 이보다 오래 기다리라고 하면 다시 보내지 않고 그 응답으로 끝낸다.
+_GEO_RETRY_AFTER_MAX_SECONDS: Final[float] = 30.0
 #: 적재 resource가 쓰는 총 시도 수(첫 시도 포함) — ``KorTravelGeoRestClient(transient_attempts=…)``.
 GEO_LOAD_TRANSIENT_ATTEMPTS: Final[int] = 3
 #: n번째 재시도 전 대기(초) = 이 값 × n.
@@ -1553,10 +1607,11 @@ class KorTravelGeoRestClient:
     ) -> None:
         """backend-to-backend public API key 인증을 생성 시점에 검증한다.
 
-        ``transient_attempts``는 일시 장애(게이트웨이 5xx·read timeout·요청 중 연결 끊김·
+        ``transient_attempts``는 일시 장애(429·게이트웨이 5xx·read timeout·요청 중 연결 끊김·
         연결 수립 오류 — ``_post_once`` 참고)에 보낼 총 시도 수다.
         기본 1(재시도 없음) — API 기동 검증·대화형 admin route가 프록시 상한보다 오래 붙잡히지
-        않게, 재시도는 적재(Dagster ``reverse_geocoder`` resource)처럼 오래 도는 쪽만 켠다.
+        않게, 재시도는 적재(Dagster ``reverse_geocoder`` resource, 오프라인 업로드, CLI)처럼 오래
+        도는 쪽만 켠다. 오프라인 업로드 검증 API는 행마다 geo를 부르므로 한 번만 다시 보낸다.
 
         key는 URL query가 아니라 ``X-KTG-API-Key`` header로만 전송한다. Map은 public
         endpoint만 호출하므로 geo admin trusted-proxy 권한을 요구하거나 위임하지 않는다.
@@ -1658,8 +1713,9 @@ class KorTravelGeoRestClient:
         return {"X-KTG-API-Key": self._api_key.get_secret_value().strip()}
 
     async def _post(self, path: str, *, json: dict[str, Any]) -> httpx.Response:
-        """일시 장애(게이트웨이 5xx·read timeout·요청 중 연결 끊김·연결 수립 오류)는
-        ``transient_attempts``까지 다시 보낸다.
+        """일시 장애(429·게이트웨이 5xx·read timeout·요청 중 연결 끊김·연결 수립 오류)는
+        ``transient_attempts``까지 다시 보낸다. 응답에 ``Retry-After``가 있으면 그보다 일찍
+        보내지 않는다. ``_GEO_RETRY_AFTER_MAX_SECONDS``보다 길면 기다리지 않고 실패로 끝낸다.
 
         2026-10-23 MCST 재현에서 odroid 과부하로 ``/v2/regions/within-radius``가 504를 한 번
         냈고, 그 한 번이 10만 행 변환 전체를 끝냈다. 같은 좌표를 몇 초 뒤 다시 물으면 대개
@@ -1684,20 +1740,25 @@ class KorTravelGeoRestClient:
                     self._record(path, failed=True)
                     raise
                 reason = exc.reason
-                backoff = exc.backoff_seconds()
+                wait = exc.backoff_seconds() * attempt
             except GeoRequestError:
                 self._record(path, failed=True)
                 raise
             else:
-                if last or response.status_code not in _GEO_TRANSIENT_STATUS:
+                retry_after = parse_retry_after(response.headers.get("Retry-After")) or 0.0
+                if (
+                    last
+                    or response.status_code not in _GEO_TRANSIENT_STATUS
+                    or retry_after > _GEO_RETRY_AFTER_MAX_SECONDS
+                ):
                     self._record(path, failed=False)
                     return response
                 await response.aclose()
                 reason = str(response.status_code)
-                backoff = _GEO_TRANSIENT_BACKOFF_SECONDS
+                wait = max(_GEO_TRANSIENT_BACKOFF_SECONDS * attempt, retry_after)
             if self._stats is not None:
                 self._stats.record_retry(self._endpoint(path), reason)
-            await _asyncio.sleep(backoff * attempt)
+            await _asyncio.sleep(wait)
         raise AssertionError("unreachable")  # pragma: no cover
 
     def _record(self, path: str, *, failed: bool) -> None:
@@ -1825,6 +1886,10 @@ class KorTravelGeoRestClient:
     def _note_empty(self, endpoint: str) -> None:
         if self._stats is not None:
             self._stats.record_empty(endpoint)
+
+    def _note_discarded(self, reason: GeocodeDiscardReason) -> None:
+        if self._stats is not None:
+            self._stats.record_discarded(reason)
 
     async def regions_within_radius(
         self,
@@ -2120,6 +2185,7 @@ def kor_travel_geo_address_resolver(
             queries.append((address.legal, "parcel"))
         if not queries:
             return None
+        reasons: set[GeocodeDiscardReason] = set()
         for query, addr_type in queries:
             response = await client.geocode(query, type_=addr_type, fallback=fallback)
             resolved = geocode_response_to_address(
@@ -2127,6 +2193,8 @@ def kor_travel_geo_address_resolver(
             )
             if resolved is not None and resolved.bjd_code is not None:
                 return resolved
+            reasons.add(_geocode_discard_reason(response, min_confidence=min_confidence))
+        client._note_discarded(next(r for r in GEOCODE_DISCARD_REASONS if r in reasons))
         return None
 
     return _resolve

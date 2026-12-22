@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from kortravelmap.core.exceptions import GeoRequestError
 from kortravelmap.core.ids import (
     make_feature_id,
     make_payload_hash,
@@ -77,7 +78,12 @@ from kortravelmap.infra.pipeline_cancellation_types import PipelineCancellationC
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from kortravelmap.geocoding import AddressResolver, ReverseGeocoder
+    from kortravelmap.geocoding import (
+        AddressResolver,
+        GeocodeDiscardReason,
+        GeoCallStats,
+        ReverseGeocoder,
+    )
 
 __all__ = [
     "OfflineUploadColumnMapping",
@@ -251,6 +257,8 @@ class OfflineUploadValidationResult:
     issues: tuple[OfflineUploadValidationIssue, ...]
     bytes_read: int
     checksum_sha256: str
+    #: 주소로 행정코드를 정하지 못한 주소 수, 이유별. geo 없이 검증했으면 None이다.
+    geo_discarded: Mapping[GeocodeDiscardReason, int] | None = None
 
     @property
     def has_errors(self) -> bool:
@@ -276,6 +284,7 @@ class OfflineUploadValidationResult:
             "issues": [issue.as_payload() for issue in self.issues],
             "bytes_read": self.bytes_read,
             "checksum_sha256_actual": self.checksum_sha256,
+            "geo_discarded": dict(self.geo_discarded) if self.geo_discarded is not None else None,
         }
 
 
@@ -324,6 +333,7 @@ async def run_offline_upload_validation_job(
     operator: str | None = None,
     address_resolver: AddressResolver | None = None,
     reverse_geocoder: ReverseGeocoder | None = None,
+    geo_stats: GeoCallStats | None = None,
 ) -> OfflineUploadValidationResult:
     """CSV/TSV 업로드 파일을 검증하고 결과를 ``import_jobs.payload``에 저장한다."""
     upload = await get_offline_upload(session, upload_id)
@@ -466,6 +476,7 @@ async def run_offline_upload_validation_job(
         issues=result.issues,
         bytes_read=result.bytes_read,
         checksum_sha256=result.checksum_sha256,
+        geo_discarded=geo_stats.discard_counts() if geo_stats is not None else None,
     )
     await update_import_job_payload(
         session,
@@ -885,6 +896,9 @@ async def validate_offline_tabular_upload_async(
                 reverse_geocoder=reverse_geocoder,
             )
         except Exception as exc:  # noqa: BLE001 - validation issue로 수집
+            if isinstance(exc, GeoRequestError) and exc.upstream_unavailable:
+                # 행의 잘못이 아니다. 남은 행마다 같은 실패를 기다리지 않고 멈춘다.
+                raise
             issues.append(
                 OfflineUploadValidationIssue(
                     severity="error",

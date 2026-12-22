@@ -36,6 +36,7 @@ import {
   korTravelGeoCandidateToCoord,
   korTravelGeoCodesFromCandidate,
   reverseGeocode,
+  settledGeocodeCandidate,
   type KorTravelGeoCandidate,
 } from "@/api/korTravelGeo";
 import { AdminShell } from "@/components/admin-shell";
@@ -471,6 +472,7 @@ interface FeatureCreateState {
   fieldErrors: Partial<Record<FeatureCreateField, string>>;
   korTravelGeoError: string | null;
   korTravelGeoCandidates: KorTravelGeoCandidate[];
+  korTravelGeoNeedsChoice: boolean;
   korTravelGeoPending: boolean;
   selectedKorTravelGeoKey: string | null;
   createdFeatureId: string | null;
@@ -484,7 +486,11 @@ type FeatureCreateAction =
       selectedCandidateKey?: string;
     }
   | { type: "geo-start" }
-  | { type: "geo-success"; candidates: KorTravelGeoCandidate[] }
+  | {
+      type: "geo-success";
+      candidates: KorTravelGeoCandidate[];
+      needsChoice?: boolean;
+    }
   | { type: "geo-error"; message: string }
   | { type: "reset" }
   | { type: "submit-start" }
@@ -502,6 +508,7 @@ function initialFeatureCreateState(): FeatureCreateState {
     fieldErrors: {},
     korTravelGeoError: null,
     korTravelGeoCandidates: [],
+    korTravelGeoNeedsChoice: false,
     korTravelGeoPending: false,
     selectedKorTravelGeoKey: null,
     createdFeatureId: null,
@@ -536,6 +543,7 @@ function featureCreateReducer(
       return {
         ...state,
         korTravelGeoCandidates: action.candidates,
+        korTravelGeoNeedsChoice: action.needsChoice ?? false,
         korTravelGeoPending: false,
         selectedKorTravelGeoKey: null,
       };
@@ -575,6 +583,7 @@ function useFeatureCreateClientController() {
     formError,
     korTravelGeoCandidates,
     korTravelGeoError,
+    korTravelGeoNeedsChoice,
     korTravelGeoPending,
     selectedKorTravelGeoKey,
   } = state;
@@ -739,9 +748,14 @@ function useFeatureCreateClientController() {
     try {
       const response = await geocodeAddress(query, form.geocodeType);
       if (requestId !== geoRequestIdRef.current) return;
-      dispatch({ type: "geo-success", candidates: response.candidates });
-      if (response.candidates[0]) {
-        applyCandidate(response.candidates[0]);
+      const settled = settledGeocodeCandidate(response);
+      dispatch({
+        type: "geo-success",
+        candidates: response.candidates,
+        needsChoice: settled === null && response.candidates.length > 0,
+      });
+      if (settled) {
+        applyCandidate(settled);
       }
     } catch (error) {
       if (requestId !== geoRequestIdRef.current) return;
@@ -827,6 +841,7 @@ function useFeatureCreateClientController() {
     formMarkerIconOptions,
     korTravelGeoCandidates,
     korTravelGeoError,
+    korTravelGeoNeedsChoice,
     korTravelGeoPending,
     mapRef,
     nearby,
@@ -921,6 +936,7 @@ function FeatureCreateLocationWorkspace({
   fieldErrors,
   form,
   korTravelGeoCandidates,
+  korTravelGeoNeedsChoice,
   korTravelGeoPending,
   mapRef,
   nearby,
@@ -940,6 +956,7 @@ function FeatureCreateLocationWorkspace({
   | "fieldErrors"
   | "form"
   | "korTravelGeoCandidates"
+  | "korTravelGeoNeedsChoice"
   | "korTravelGeoPending"
   | "mapRef"
   | "nearby"
@@ -1056,13 +1073,18 @@ function FeatureCreateLocationWorkspace({
               </Button>
             </div>
           </div>
+          {korTravelGeoNeedsChoice && selectedKorTravelGeoKey === null ? (
+            <p className="text-xs text-text-secondary" role="status">
+              주소를 하나로 정하지 못했습니다. 아래에서 맞는 곳을 고르세요.
+            </p>
+          ) : null}
           {korTravelGeoCandidates.length > 0 ? (
             <div
               aria-label="지오코딩 후보"
               className="-mx-3 flex flex-col divide-y divide-border border-t border-border pt-1"
               role="group"
             >
-              {korTravelGeoCandidates.slice(0, 4).map((candidate) => {
+              {korTravelGeoCandidates.map((candidate) => {
                 const candidateCoord = korTravelGeoCandidateToCoord(candidate);
                 const address = candidate.address;
                 const candidateKey = korTravelGeoCandidateKey(candidate);
@@ -1350,6 +1372,7 @@ function FeatureCreateClientView({
   formMarkerIconOptions,
   korTravelGeoCandidates,
   korTravelGeoError,
+  korTravelGeoNeedsChoice,
   korTravelGeoPending,
   mapRef,
   nearby,
@@ -1388,6 +1411,7 @@ function FeatureCreateClientView({
           fieldErrors={fieldErrors}
           form={form}
           korTravelGeoCandidates={korTravelGeoCandidates}
+          korTravelGeoNeedsChoice={korTravelGeoNeedsChoice}
           korTravelGeoPending={korTravelGeoPending}
           mapRef={mapRef}
           nearby={nearby}
