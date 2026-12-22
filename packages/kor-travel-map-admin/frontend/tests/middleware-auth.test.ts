@@ -20,21 +20,23 @@ describe("로그인 검사 범위", () => {
     verifyAdminRequest.mockReset().mockResolvedValue({ status: "invalid" });
   });
 
-  it.each([
-    "/api/geo/v2/geocode",
-    "/api/proxy/v1/admin/me",
-    ...EXTENSIONS.flatMap((extension) => [
-      `/api/geo/v2/item.${extension}`,
-      `/api/proxy/v1/item.${extension}`,
-    ]),
-  ])("%s는 세션이 없으면 401이다", async (path) => {
-    expect(matches(path)).toBe(true);
-    const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
-    expect(response.status).toBe(401);
-    await expect(response.json()).resolves.toEqual({ error: "AUTH_REQUIRED" });
+  it("API는 세션이 없으면 401이다", async () => {
+    for (const path of [
+      "/api/geo/v2/geocode",
+      "/api/proxy/v1/admin/me",
+      ...EXTENSIONS.flatMap((extension) => [
+        `/api/geo/v2/item.${extension}`,
+        `/api/proxy/v1/item.${extension}`,
+      ]),
+    ]) {
+      expect(matches(path), path).toBe(true);
+      const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
+      expect(response.status, path).toBe(401);
+      await expect(response.json()).resolves.toEqual({ error: "AUTH_REQUIRED" });
+    }
   });
 
-  it("화면 경로도 확장자와 관계없이 로그인으로 보낸다", async () => {
+  it("화면은 세션이 없으면 로그인으로 보낸다", async () => {
     for (const path of ["/admin/features/item.png", "/features/item.js", "/maplibre-item.js"]) {
       expect(matches(path)).toBe(true);
       const response = await middleware(new NextRequest(`${ORIGIN}${path}`));
