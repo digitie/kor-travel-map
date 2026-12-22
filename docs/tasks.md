@@ -418,7 +418,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 - [ ] T-TEST-PARALLEL-LEFTOVERS — **통합 시험을 병렬로 돌리면 16건이 실패하는 문제**
 
   두 시험 파일이 자료를 남겨, 같은 DB를 쓰는 뒤 시험의 개수 비교가 어긋난다. 순서대로 돌리면(CI) 통과한다. 해제 조건은 acceptance.
-||||||| 6a8c0c42e
 
 - [ ] T-GEO-PARCEL-EUPMYEON — **geo의 지번 조회가 읍면을 비교하지 않는 문제**
 
