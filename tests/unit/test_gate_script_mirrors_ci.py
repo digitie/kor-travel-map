@@ -84,14 +84,17 @@ _EXEMPT: dict[str, str] = {
     "python .kt-common/tools/shard_tests.py verify ": (
         "위 조각들의 합이 전체 시험 목록과 같은지 본다. 로컬은 나누지 않아 합칠 것이 없다."
     ),
-    "python -m coverage ": (
-        "API 조각들의 coverage를 합산해 70%를 판정하고(ci.yml unit-gate — 로컬의 pytest api는 "
-        "같은 70%를 직접 건다), "
-        "unit과 integration job의 coverage 원시 데이터를 합산해 pyproject `fail_under`를 "
-        "판정한다(ci.yml integration-gate). 로컬은 두 suite를 따로 돌아 합산 입력이 없다 — "
-        "`mv `와 같은 job 간 전달이고, 임계 값은 "
-        "test_documented_integration_coverage_threshold_matches_pyproject가 고정한다."
+    "python -m coverage combine ": (
+        "job이 나눠 잰 coverage 원시 데이터를 합친다. 로컬은 나누지 않아 합칠 것이 없다 — "
+        "`mv `와 같은 job 간 전달이다. 합친 뒤의 임계는 면제가 아니다(아래 두 항목)."
     ),
+    "python -m coverage report --show-missing": (
+        "unit과 integration을 합산해 pyproject `fail_under`를 판정한다(ci.yml integration-gate). "
+        "로컬은 두 suite를 따로 돌아 합산 입력이 없다. 임계 값은 "
+        "test_documented_integration_coverage_threshold_matches_pyproject가 고정한다. "
+        "`report --fail-under=N`은 면제하지 않는다 — 같은 임계가 로컬 pytest에 있어야 한다."
+    ),
+    "python -m coverage xml": "분석용 산출물을 만들 뿐이고 아무것도 판정하지 않는다.",
 }
 
 
@@ -371,6 +374,10 @@ def _identifying_fragments(command: str) -> list[str] | None:
         if gate is not None and gate.group(1) != "0":
             fragments.append(f"--cov-fail-under={gate.group(1)}")
         return fragments
+    if command.startswith("python -m coverage report"):
+        # 나눠 돈 suite의 임계는 합산에서 판정한다. 로컬은 같은 임계를 pytest에 직접 건다.
+        gate = re.search(r"--fail-under=(\d+)", command)
+        return [f"--cov-fail-under={gate.group(1)}"] if gate is not None else None
     if command.startswith("ruff check"):
         # 경로를 전부 요구한다. `ruff check` 하나만 보면 로컬이 7경로 중 1개로
         # 좁혀도 통과한다(적대 리뷰 7라운드 변이 N3).

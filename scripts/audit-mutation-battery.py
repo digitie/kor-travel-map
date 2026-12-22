@@ -21,7 +21,7 @@ D   이름 없는 스텝(``- run:``)
 E   멀티라인 ``run: |``의 두 번째 명령
 G   새 차단 워크플로 파일이 통째로 추가
 H   스텝의 자기 가드(``if [ -d … ]``) 제거
-I   coverage 임계 drift
+I   coverage 임계 drift(API 합산·Dagster)와 합산 임계 제거
 J·K 게이트 스크립트가 자기 게이트를 삭제
 L   게이트 스크립트가 integration 게이트를 삭제
 M5  ``on: [push, pull_request]`` 배열 트리거 워크플로
@@ -178,7 +178,16 @@ MUTATIONS: dict[str, tuple[str, Callable[[str], str] | None]] = {
     ),
     "I coverage 임계 drift": (
         "ci.yml",
-        lambda text: text.replace("--cov-fail-under=70", "--cov-fail-under=99", 1),
+        # API 시험은 나눠 돌아 합산 단계(`coverage report`)가 임계를 가진다.
+        lambda text: text.replace("report --fail-under=70", "report --fail-under=99", 1),
+    ),
+    "I2 dagster coverage 임계 drift": (
+        "ci.yml",
+        lambda text: text.replace("--cov-fail-under=80", "--cov-fail-under=99", 1),
+    ),
+    "I3 합산 coverage 임계 제거": (
+        "ci.yml",
+        lambda text: text.replace("coverage report --fail-under=70", "coverage report", 1),
     ),
     "J 스크립트에서 게이트 삭제(user-client gen)": (
         "__script__",
