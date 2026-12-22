@@ -53,8 +53,8 @@ function isPublicPath(pathname: string): boolean {
   );
 }
 
+// 공개 정적 파일은 정해진 경로만 제외한다. `icon.svg`는 `src/app/icon.svg`(탭 아이콘)다.
+// `public/maplibre/`는 prebuild가 복사하는 공개 라이브러리 worker다. `public/`에 다른 공개 파일을 더하면 여기에도 적는다.
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|.*\\.(?:ico|png|jpg|jpeg|svg|webp|gif|css|js|map)$).*)",
-  ],
+  matcher: ["/((?!_next/static/|_next/image|favicon\\.ico$|icon\\.svg$|maplibre/).*)"],
 };

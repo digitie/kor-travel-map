@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 
+import { verifyAdminRequest } from "@/lib/auth";
+
 const GEO_BASE =
   process.env.KOR_TRAVEL_GEO_INTERNAL_URL ??
   process.env.NEXT_PUBLIC_KOR_TRAVEL_GEO_BASE_URL ??
@@ -13,6 +15,20 @@ async function proxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
+  // middleware와 별도로 route에서도 세션을 확인한 뒤에만 서버 자격으로 호출한다.
+  const session = await verifyAdminRequest(request);
+  if (session.status === "invalid") {
+    return Response.json(
+      { error: "AUTH_REQUIRED" },
+      { status: 401, headers: { "cache-control": "no-store" } },
+    );
+  }
+  if (session.status !== "valid") {
+    return new Response(null, {
+      status: 503,
+      headers: { "retry-after": "5", "cache-control": "no-store" },
+    });
+  }
   const params = await context.params;
   const apiKey = process.env[GEO_API_KEY_ENV] ?? "";
   if (!GEO_API_KEY_PATTERN.test(apiKey)) {

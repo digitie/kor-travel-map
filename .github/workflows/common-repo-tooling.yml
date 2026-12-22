@@ -27,37 +27,37 @@ permissions:
 jobs:
   fragments:
     # journal·CHANGELOG 조각 형식(check)과 PR diff 규칙(policy) — docs/tasks-rule.md §9, docs/fragments.toml.
-    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@8e98114307f909668340200973a3b80cead90969
     with:
       name: fragments
-      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      common-ref: 8e98114307f909668340200973a3b80cead90969
       config: docs/fragments.toml
 
   task-ledger:
     # 원장 마커·malformed 체크박스(lint)와 조용한 삭제 차단(deletions) — docs/tasks-rule.md §8, docs/task-ledger.toml.
     # 선례: 6d671ef1 평면화가 해제 조건을 지운 다음 날 완료 처리가 일어났다.
-    uses: digitie/kor-travel-common/.github/workflows/task-ledger-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/task-ledger-check.yml@8e98114307f909668340200973a3b80cead90969
     with:
       name: task ledger
-      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      common-ref: 8e98114307f909668340200973a3b80cead90969
       config: docs/task-ledger.toml
 
   alembic:
     # revision id 폭(alembic_version.version_num 32자)·중복·없는 down_revision과 alembic 경로 리터럴 — alembic-lint.toml.
-    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@8e98114307f909668340200973a3b80cead90969
     with:
       name: alembic
-      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      common-ref: 8e98114307f909668340200973a3b80cead90969
       config: alembic-lint.toml
       require-path-literals: true
 
   redaction:
     # 커밋된 문서에 운영 도메인·사설 주소가 새지 않게 한다(#508) — .prod-redaction-patterns.
     # 종전 도구는 docs/만 보았으므로 scope: docs로 시작한다. 전체 트리 전환은 기존 위반을 정리한 뒤 별도 PR.
-    uses: digitie/kor-travel-common/.github/workflows/redaction-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/redaction-check.yml@8e98114307f909668340200973a3b80cead90969
     with:
       name: redaction
-      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      common-ref: 8e98114307f909668340200973a3b80cead90969
       patterns-file: .prod-redaction-patterns
       scope: docs
       changed-only: false
