@@ -945,7 +945,9 @@ class RailStationPlace(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    identity_key: str = Field(description="요청한 transport 역 키(`transport_ref.lines[].identity_key`)")
+    identity_key: str = Field(
+        description="요청한 transport 역 키(`transport_ref.lines[].identity_key`)"
+    )
     feature_id: str
     name: str
 
@@ -956,7 +958,10 @@ class RailStationPlacesData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[RailStationPlace] = Field(
-        description="공개 장소를 찾은 키만 담는다. 없는 키는 빠진다. 같은 역의 여러 노선 키는 같은 feature_id다."
+        description=(
+            "공개 장소를 찾은 키만 담는다. 없는 키는 빠진다. "
+            "같은 역의 여러 노선 키는 같은 feature_id다."
+        )
     )
 
 

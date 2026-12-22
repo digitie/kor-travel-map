@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "0b7f6b0d3b79dd61209cce17bb0b9e15f37a8a93c40c9dbfd0eea72aca5738ba"
+      "sha256": "1da17b45bab7fbe082616aeba414e746d663dbd760089b373986d0efb417f9a3"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "381c85f6e68d24423b02d35342d5d436f3d6daecd1e86a8dc4988969bacc9551"
+      "sha256": "dc5eb8365d3564d01edfaefe572f8bef71a374de99ae054bccc24354fe78b70c"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",

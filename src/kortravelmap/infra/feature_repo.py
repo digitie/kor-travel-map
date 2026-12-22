@@ -9005,8 +9005,9 @@ async def areas_containing_point(
     return [dict(row) for row in rows]
 
 
-#: transport 역 키(``transport_ref.lines[].identity_key``)로 찾는 공개 역. 역(지하철역·기차역)은 약 1,300곳이라
-#: 분류 색인(``idx_features_kind_category``)으로 좁힌 뒤 노선을 펴서 비교한다. 새 색인은 두지 않는다.
+#: transport 역 키(``transport_ref.lines[].identity_key``)로 찾는 공개 역. 역(지하철역·기차역)은
+#: 약 1,300곳이라 분류 색인(``idx_features_kind_category``)으로 좁힌 뒤 노선을 펴서 비교한다.
+#: 새 색인은 두지 않는다.
 _RAIL_STATIONS_BY_IDENTITY_KEY_SQL: Final[str] = """
 SELECT DISTINCT ON (line.identity_key)
     line.identity_key,

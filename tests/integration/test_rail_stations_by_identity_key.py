@@ -73,7 +73,9 @@ async def test_finds_public_stations_for_many_keys_in_one_query(
     seoul = await _station(migrated_session, "서울역", [SEOUL_1, SEOUL_4], category="06030300")
     busan = await _station(migrated_session, "부산역", [BUSAN_1])
     await _station(migrated_session, "키 없는 역", [])
-    await _station(migrated_session, "숨긴 역", ["숨김|1호선|1|숨김"], publication_state="suppressed")
+    await _station(
+        migrated_session, "숨긴 역", ["숨김|1호선|1|숨김"], publication_state="suppressed"
+    )
     await _station(migrated_session, "역 아님", ["식당|1호선|1|식당"], category="02010100")
     await migrated_session.flush()
 

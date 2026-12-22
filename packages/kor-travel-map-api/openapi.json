@@ -35328,6 +35328,69 @@
         "title": "RailStationLineRef",
         "type": "object"
       },
+      "RailStationPlace": {
+        "additionalProperties": false,
+        "description": "transport 역 키 하나에 대응하는 공개 역 장소.",
+        "properties": {
+          "feature_id": {
+            "title": "Feature Id",
+            "type": "string"
+          },
+          "identity_key": {
+            "description": "요청한 transport 역 키(`transport_ref.lines[].identity_key`)",
+            "title": "Identity Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "identity_key",
+          "feature_id",
+          "name"
+        ],
+        "title": "RailStationPlace",
+        "type": "object"
+      },
+      "RailStationPlacesData": {
+        "additionalProperties": false,
+        "description": "``GET /features/rail-stations`` data.",
+        "properties": {
+          "items": {
+            "description": "공개 장소를 찾은 키만 담는다. 없는 키는 빠진다. 같은 역의 여러 노선 키는 같은 feature_id다.",
+            "items": {
+              "$ref": "#/components/schemas/RailStationPlace"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RailStationPlacesData",
+        "type": "object"
+      },
+      "RailStationPlacesResponse": {
+        "additionalProperties": false,
+        "description": "``GET /features/rail-stations`` 응답.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RailStationPlacesData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "RailStationPlacesResponse",
+        "type": "object"
+      },
       "RailStationTransportRef": {
         "additionalProperties": false,
         "description": "철도역(06030300 기차역·06030200 지하철역) — 역 Feature 하나에 묶인 노선 전부.",
@@ -50562,6 +50625,75 @@
           }
         ],
         "summary": "외부 POI/cache target key 기준 주변 feature 목록",
+        "tags": [
+          "features"
+        ]
+      }
+    },
+    "/v1/features/rail-stations": {
+      "get": {
+        "operationId": "list_rail_stations_by_identity_key_v1_features_rail_stations_get",
+        "parameters": [
+          {
+            "description": "transport 역 키 반복(1~20개).",
+            "in": "query",
+            "name": "identity_key",
+            "required": true,
+            "schema": {
+              "description": "transport 역 키 반복(1~20개).",
+              "items": {
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "title": "Identity Key",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RailStationPlacesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "키가 없거나 20개를 넘거나 400자를 넘음"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "PublicApiKey": []
+          },
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "transport 역 키로 공개 역 장소 찾기",
         "tags": [
           "features"
         ]

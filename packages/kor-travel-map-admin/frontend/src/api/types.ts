@@ -1793,6 +1793,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/features/rail-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** transport 역 키로 공개 역 장소 찾기 */
+        get: operations["list_rail_stations_by_identity_key_v1_features_rail_stations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/features/search": {
         parameters: {
             query?: never;
@@ -16710,6 +16727,40 @@ export interface components {
             station_number?: string | null;
         };
         /**
+         * RailStationPlace
+         * @description transport 역 키 하나에 대응하는 공개 역 장소.
+         */
+        RailStationPlace: {
+            /** Feature Id */
+            feature_id: string;
+            /**
+             * Identity Key
+             * @description 요청한 transport 역 키(`transport_ref.lines[].identity_key`)
+             */
+            identity_key: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * RailStationPlacesData
+         * @description ``GET /features/rail-stations`` data.
+         */
+        RailStationPlacesData: {
+            /**
+             * Items
+             * @description 공개 장소를 찾은 키만 담는다. 없는 키는 빠진다. 같은 역의 여러 노선 키는 같은 feature_id다.
+             */
+            items: components["schemas"]["RailStationPlace"][];
+        };
+        /**
+         * RailStationPlacesResponse
+         * @description ``GET /features/rail-stations`` 응답.
+         */
+        RailStationPlacesResponse: {
+            data: components["schemas"]["RailStationPlacesData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /**
          * RailStationTransportRef
          * @description 철도역(06030300 기차역·06030200 지하철역) — 역 Feature 하나에 묶인 노선 전부.
          */
@@ -24196,6 +24247,47 @@ export interface operations {
                 };
             };
             /** @description cursor/sort/radius 오류 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_rail_stations_by_identity_key_v1_features_rail_stations_get: {
+        parameters: {
+            query: {
+                /** @description transport 역 키 반복(1~20개). */
+                identity_key: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RailStationPlacesResponse"];
+                };
+            };
+            /** @description 키가 없거나 20개를 넘거나 400자를 넘음 */
             422: {
                 headers: {
                     [name: string]: unknown;
