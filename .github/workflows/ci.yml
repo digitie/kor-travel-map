@@ -264,7 +264,7 @@ jobs:
     # 전체 시험 목록과 같은지, 합산한 API coverage가 70% 이상인지 본다.
     name: pytest (Python 3.12)
     needs: [unit, api]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -602,7 +602,7 @@ jobs:
     # (docs/runbooks/branch-protection.md §4).
     name: ${{ matrix.check }}
     needs: [changes, lint, openapi, frontend, mocked-e2e]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -653,7 +653,7 @@ jobs:
       - common-repo-tooling
       - alerts
       - required-names
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

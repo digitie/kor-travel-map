@@ -231,7 +231,7 @@ def test_api_tests_are_split_without_losing_tests_or_the_coverage_gate() -> None
     # 첫 단계가 막고, 조각의 합과 coverage는 그다음에 본다.
     assert gate["name"] == "pytest (Python 3.12)"
     assert gate["needs"] == ["unit", "api"]
-    assert gate["if"] == "always()"
+    assert gate["if"] == "${{ !cancelled() }}"
     assert all("if" not in step for step in gate["steps"])
     gate_steps = _steps_by_name(gate)
     verdict = gate_steps["unit · api 결과 판정"]
@@ -571,7 +571,7 @@ def test_one_gate_waits_for_every_job_and_hides_no_skip() -> None:
     gate = jobs["gate"]
     assert not {"name", "strategy"} & set(gate)
     assert set(gate["needs"]) == set(jobs) - {"gate"}
-    assert gate["if"] == "always()"
+    assert gate["if"] == "${{ !cancelled() }}"
     [step] = gate["steps"]
     assert step["with"]["needs"] == "${{ toJSON(needs) }}"
     skippable = dict(line.split(": ") for line in step["with"]["skippable"].splitlines())
@@ -603,7 +603,7 @@ def test_old_required_check_names_report_the_same_verdict_until_the_switch() -> 
 
     jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
     bridge = jobs["required-names"]
-    assert bridge["if"] == "always()"
+    assert bridge["if"] == "${{ !cancelled() }}"
     entries = {row["check"]: row for row in bridge["strategy"]["matrix"]["include"]}
     lane = _POSTGIS_LANES[0]["lane"]
     names = {
