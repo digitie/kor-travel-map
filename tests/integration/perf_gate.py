@@ -140,6 +140,7 @@ _BBOX_PARAMS: dict[str, Any] = {
     "providers": None,
     "attributes": None,
     **feature_match_binds(),
+    "video_repeat_ids": [],
     "cursor_feature_id": None,
     "limit": 200,
     "price_stale_hide_days": 4,
@@ -195,6 +196,7 @@ _CLUSTER_PARAMS: dict[str, Any] = {
     "providers": None,
     "attributes": None,
     **feature_match_binds(),
+    "video_repeat_ids": [],
     "limit": 200,
 }
 
@@ -210,7 +212,8 @@ _CATEGORY_SELECTOR_BINDS: Final[dict[str, Any]] = feature_match_binds(
     parse_feature_match(["place:02010000"], ["place:06020000"])
 )
 
-_COORD_SPATIAL = ("idx_features_coord_gist", "idx_features_coord")
+#: 목록도 id를 좁은 표에서 고른다(483).
+_COORD_SPATIAL = ("idx_feature_cluster_points_coord_gist",)
 #: T-READ-10 후속(alembic 455): 저배율 집계는 좁은 집계 표의 GiST를 탄다.
 _CLUSTER_SPATIAL = ("idx_feature_cluster_points_coord_gist",)
 _COORD_5179_SPATIAL = ("idx_features_coord_5179_gist", "idx_features_coord_5179")

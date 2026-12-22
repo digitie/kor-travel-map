@@ -615,7 +615,8 @@ def _assert_uses_index(plan: dict[str, Any], *expected: str) -> None:
     )
 
 
-_COORD_SPATIAL_INDEXES = ("idx_features_coord_gist", "idx_features_coord")
+#: 목록도 id를 좁은 표에서 고른다(483).
+_COORD_SPATIAL_INDEXES = ("idx_feature_cluster_points_coord_gist",)
 #: T-READ-10 후속(alembic 455): 집계는 좁은 집계 표의 GiST를 탄다.
 _CLUSTER_SPATIAL_INDEXES = ("idx_feature_cluster_points_coord_gist",)
 _CLUSTER_GEOMETRY_INDEXES = ("idx_feature_cluster_points_bounds_gist",)
@@ -924,6 +925,7 @@ async def test_t212d_feature_hot_reads_use_spatial_and_search_indexes(
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
+            "video_repeat_ids": [],
             "cursor_feature_id": None,
             "limit": 200,
             "price_stale_hide_days": 4,
@@ -976,6 +978,7 @@ async def test_t212d_cluster_hot_reads_use_spatial_index_without_mv(
         "providers": None,
         "attributes": None,
         **feature_match_binds(),
+        "video_repeat_ids": [],
         "limit": 200,
     }
     for cluster_unit in ("sido", "sigungu", "eupmyeondong"):
@@ -1023,6 +1026,7 @@ async def test_t212d_geom_only_cluster_uses_subtype_gist_representatively(
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
+            "video_repeat_ids": [],
             "limit": 200,
         },
         force_index=False,
@@ -1054,6 +1058,7 @@ async def test_t212d_cluster_provider_filter_uses_spatial_index(
         "providers": ["python-visitkorea-api"],
         "attributes": None,
         **feature_match_binds(),
+        "video_repeat_ids": [],
         "limit": 200,
     }
     for cluster_unit in ("sido", "sigungu", "eupmyeondong"):
@@ -1093,6 +1098,7 @@ async def test_t212d_planner_selects_representative_indexes_without_seqscan_hint
             "providers": None,
             "attributes": None,
             **feature_match_binds(),
+            "video_repeat_ids": [],
             "cursor_feature_id": None,
             "limit": 200,
             "price_stale_hide_days": 4,

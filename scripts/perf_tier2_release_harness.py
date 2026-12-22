@@ -106,6 +106,7 @@ _SEOUL_DENSE_BBOX = {
     "providers": None,
     "attributes": None,
     **feature_match_binds(),
+    "video_repeat_ids": [],
     "cursor_feature_id": None,
     "limit": 200,
     "price_stale_hide_days": 4,
@@ -120,6 +121,7 @@ _NATIONWIDE_LOWZOOM_BBOX = {
     "providers": None,
     "attributes": None,
     **feature_match_binds(),
+    "video_repeat_ids": [],
     "limit": 200,
 }
 _NEARBY_100KM = {
@@ -211,6 +213,7 @@ def _cluster_params(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
         "providers": None,
         "attributes": None,
         **feature_match_binds(),
+        "video_repeat_ids": [],
         "limit": _PINVI_MAX_ITEMS,
     }
 

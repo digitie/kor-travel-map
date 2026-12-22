@@ -1379,6 +1379,7 @@ def _bbox_candidate_predicate_sql(feature_alias: str) -> str:
     그래서 GiST가 붙어 있는 subtype 테이블을 직접 참조하되, 두 arm이 모두
     ``{feature_alias}`` 한 테이블에 대한 indexable 술어로 남는 형태를 고른다:
 
+    - 부르는 쪽은 좁은 표 ``feature_cluster_points``다(``coord``·``kind`` 열이 같다).
     - geometry 교차 후보는 **비상관 ``ARRAY(SELECT ...)``**(InitPlan — 쿼리당 1회
       평가, bbox로 이미 좁혀진 작은 집합)로 뽑아 ``feature_id = ANY(...)``로 건다.
       PK 인덱스를 타므로 planner가 coord GiST arm과 **BitmapOr**로 결합할 수 있다
@@ -1386,6 +1387,9 @@ def _bbox_candidate_predicate_sql(feature_alias: str) -> str:
       route/area의 state는 parent에 있으므로, 여기서는 DB 소유 cache ``public_ready``를
       명시해 subtype partial GiST의 predicate를 만족시킨다. outer public view는 여전히
       3축 membership의 최종 fence다.
+    - coord arm을 notice와 그 밖으로 나눈다. 좁은 표의 GiST가 둘로 나뉘어 있어(notice는 공개
+      감산 조건이 따로 있어 455가 뺐고, 483이 작은 색인을 더했다), 나눠 적어야 두 색인과 PK를
+      **BitmapOr**로 묶는다. 묶지 못하면 PK 순서로 전 행을 훑는다.
     - coord arm은 route/area를 **kind로** 배제한다. 0086 이후 geometry 없는
       route/area는 표현 불가능하고(subtype geom이 NOT NULL, 마이그레이션 preflight가
       기존 행을 fail-close로 거른다) DTO도 구성 시점에 막으므로, 종전의
@@ -1399,7 +1403,12 @@ def _bbox_candidate_predicate_sql(feature_alias: str) -> str:
     (
       {feature_alias}.coord IS NOT NULL
       AND {feature_alias}.coord OPERATOR(x_extension.&&) {env}
-      AND {feature_alias}.kind NOT IN ('route', 'area')
+      AND {feature_alias}.kind NOT IN ('route', 'area', 'notice')
+    )
+    OR (
+      {feature_alias}.coord IS NOT NULL
+      AND {feature_alias}.coord OPERATOR(x_extension.&&) {env}
+      AND {feature_alias}.kind = 'notice'
     )
     OR {feature_alias}.feature_id = ANY (
       ARRAY(
@@ -1630,16 +1639,12 @@ def feature_match_binds(feature_match: FeatureMatch | None = None) -> dict[str, 
     }
 
 
-def _discovery_filter_sql(alias: str) -> str:
-    """현재 지도와 검색에만 적용한다. 원본 상세·기록은 보존한다."""
-    if not alias.isidentifier():
-        raise ValueError("feature alias must be a SQL identifier")
-    return f"""
-  AND ({alias}.kind <> 'event' OR {alias}.feature_id NOT IN (
+#: 지도와 검색에서 빼는 Feature id. 둘 다 정해진 종류의 id만 낸다(행사, 공항 장소).
+_ENDED_EVENT_IDS_SQL: Final[str] = """
     SELECT e.feature_id FROM feature.feature_events AS e
     WHERE e.ends_on < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')::date
-  ))
-  AND ({alias}.category <> '06050000' OR {alias}.feature_id NOT IN (
+"""
+_DUPLICATE_AIRPORT_IDS_SQL: Final[str] = """
     SELECT candidate.feature_id
     FROM feature.public_features AS candidate
     JOIN feature.feature_places AS cp ON cp.feature_id = candidate.feature_id
@@ -1650,19 +1655,31 @@ def _discovery_filter_sql(alias: str) -> str:
     JOIN feature.feature_places AS ap ON ap.feature_id = airport.feature_id
     WHERE candidate.category = '06050000' AND cp.place_kind = 'youtube_place_candidate'
       AND ap.place_kind = 'airport'
-  ))
 """
 
 
-_VIDEO_PLACES_SQL = """
+def _discovery_filter_sql(alias: str) -> str:
+    """현재 지도와 검색에만 적용한다. 원본 상세·기록은 보존한다."""
+    if not alias.isidentifier():
+        raise ValueError("feature alias must be a SQL identifier")
+    return f"""
+  AND ({alias}.kind <> 'event' OR {alias}.feature_id NOT IN ({_ENDED_EVENT_IDS_SQL}  ))
+  AND ({alias}.category <> '06050000' OR {alias}.feature_id NOT IN ({_DUPLICATE_AIRPORT_IDS_SQL}  ))
+"""
+
+
+def _video_places_sql(sources: str = "feature.feature_primary_sources") -> str:
+    """공개된 영상 후보 장소. ``sources``는 ``(feature_id, provider)``를 내는 관계 이름이다."""
+    return f"""
 SELECT v.feature_id, v.category, v.coord, v.name, v.address ->> 'road' AS road,
        x_extension.ST_X(v.coord) AS lon, x_extension.ST_Y(v.coord) AS lat
-FROM feature.feature_primary_sources AS fps
+FROM {sources} AS fps
 JOIN feature.public_features AS v ON v.feature_id = fps.feature_id
 JOIN feature.feature_places AS p ON p.feature_id = v.feature_id
 WHERE COALESCE(fps.provider, '') = 'kor-travel-concierge-youtube'
   AND p.place_kind = 'youtube_place_candidate' AND v.coord IS NOT NULL
 """
+
 
 def _source_selection_sql(feature_alias: str) -> str:
     if not feature_alias.isidentifier():
@@ -1688,16 +1705,30 @@ def _source_selection_sql(feature_alias: str) -> str:
 
 # 후보 ID는 영상에 종속된다. 같은 이름·분류·도로명·정확한 좌표만 지도에서
 # 한 번 센다. 원본/일정 참조는 유지하고, 대표가 내려가면 다음 공개 후보가 남는다.
+#
+# 본 조회의 ``NOT IN`` 하위 조회로 두지 않고 먼저 실행해 id 배열을 넘긴다(``_video_repeat_ids``).
+# 하위 조회 안에 ``Gather``가 생기면 그것을 품은 scan이 parallel worker로 내려가지 못해, 전국 묶음
+# 조회가 병렬 집계를 잃고 49만 행을 색인으로 하나씩 읽었다(prod 2026-12-22: 830 ms → 310 ms).
+#
+# - 묶는 열은 ``COLLATE "C"``로 비교한다. 같은지만 보면 되는데 DB 기본 정렬 규칙은 1,538행을
+#   줄 세우는 데 80 ms를 썼다. 두 규칙 모두 바이트가 같아야 같다고 보므로 묶음은 같다.
+# - ``MATERIALIZED``는 작은 원천 목록에서 출발하게 하고, 이 짧은 조회가 worker를 띄우느라 약
+#   15 ms를 더 쓰는 것을 막는다(CTE scan은 worker로 내려가지 않는다).
 def _video_repeat_ids_sql(code_col: str | None) -> str:
     if code_col is not None and not code_col.isidentifier():
         raise ValueError("invalid cluster code column")
     area = f"AND v.{code_col} IS NOT NULL" if code_col else ""
     return f"""
+WITH video_sources AS MATERIALIZED (
+    SELECT feature_id, provider FROM feature.feature_primary_sources
+    WHERE COALESCE(provider, '') = 'kor-travel-concierge-youtube'
+)
 SELECT feature_id FROM (
     SELECT feature_id, row_number() OVER (
-        PARTITION BY name, category, road, lon, lat ORDER BY feature_id
+        PARTITION BY name COLLATE "C", category COLLATE "C", road COLLATE "C", lon, lat
+        ORDER BY feature_id
     ) AS position
-    FROM ({_VIDEO_PLACES_SQL}
+    FROM ({_video_places_sql("video_sources")}
           AND v.coord OPERATOR(x_extension.&&) {_bbox_envelope_sql()}
           {area}
           {_source_selection_sql("v")}) AS video_place
@@ -1711,7 +1742,7 @@ async def public_place_videos(
     """지도 대표와 같은 공개 영상 후보에서 동영상별 근거를 모은다."""
     result = await session.execute(
         text(f"""
-        WITH videos AS NOT MATERIALIZED ({_VIDEO_PLACES_SQL})
+        WITH videos AS NOT MATERIALIZED ({_video_places_sql()})
         SELECT p.facility_info ->> 'youtube_video_id' AS video_id,
                p.facility_info ->> 'youtube_video_title' AS title,
                p.facility_info ->> 'youtube_channel_title' AS channel,
@@ -1741,7 +1772,7 @@ async def public_place_videos(
 
 
 def _bbox_attribute_filter_sql(
-    feature_alias: str, *, code_col: str | None = None, places: bool = True
+    feature_alias: str, *, places: bool = True
 ) -> str:
     """kind/category/provider/장소 속성/선택자 공통 필터 (items 경량/geometry + cluster 공유).
 
@@ -1751,23 +1782,23 @@ def _bbox_attribute_filter_sql(
     ``place_attribute_filter_sql``(ADR-121)이다. 선택자(``match``/``exclude``) 조각은
     ``_feature_match_filter_sql``(ADR-134)이고, 옛 ``:kinds``/``:categories`` 줄은 옛 파라미터가
     사라질 때까지 남는다(한 요청에 둘을 섞지 않는다 — API가 422로 막는다).
+
+    ``places``면 겹치는 영상 장소를 뺀다. ``:video_repeat_ids``는 호출부가 ``_video_repeat_ids``로
+    먼저 구해 넘긴다. custom plan에서는 배열이 상수라 해시로 찾는다.
     """
     if not feature_alias.isidentifier():
         raise ValueError("feature alias must be a SQL identifier")
-    dedup = ""
-    if places:
-        dedup = f"""
-  AND ({feature_alias}.kind <> 'place' OR {feature_alias}.feature_id NOT IN (
-    {_video_repeat_ids_sql(code_col)}
-  ))
-"""
+    repeats = (
+        f"\n  AND {feature_alias}.feature_id <> ALL(CAST(:video_repeat_ids AS uuid[]))"
+        if places
+        else ""
+    )
     return f"""
   AND (CAST(:kinds AS text[]) IS NULL OR {feature_alias}.kind = ANY(CAST(:kinds AS text[])))
   AND (
     CAST(:categories AS text[]) IS NULL
     OR {feature_alias}.category = ANY(CAST(:categories AS text[]))
-  ){_feature_match_filter_sql(feature_alias)}{_discovery_filter_sql(feature_alias)}
-{dedup}
+  ){_feature_match_filter_sql(feature_alias)}{_discovery_filter_sql(feature_alias)}{repeats}
 {_source_selection_sql(feature_alias)}
 """
 
@@ -1857,23 +1888,35 @@ price_summaries AS (
 )
 """
 
+# 목록은 id를 좁은 표 ``feature_cluster_points``에서 먼저 고르고(``picked``), 넓은 ``features``는
+# 고른 행만 PK로 읽는다. 종전에는 화면 안 후보 전부(서울 zoom 14에서 4만 행, 1.8만 블록)를 넓은
+# 표에서 읽은 뒤 2,000행만 남겼다. 좁은 표의 ``public``·``coord``·``kind``·``category``는 DB
+# trigger가 같은 transaction에서 맞추므로 후보 집합과 순서는 같다(T-READ-10 후속, 아래 주석).
+_BBOX_PICKED_CTE: Final[str] = f"""picked AS MATERIALIZED (
+    SELECT cluster_point.feature_id
+    FROM feature.feature_cluster_points AS cluster_point
+    WHERE cluster_point.public
+      AND {_bbox_candidate_predicate_sql("cluster_point")}
+    {_bbox_attribute_filter_sql("cluster_point")}
+      AND (
+        CAST(:cursor_feature_id AS uuid) IS NULL
+        OR cluster_point.feature_id > CAST(:cursor_feature_id AS uuid)
+      )
+    {public_active_notice_filter_sql("cluster_point")}
+    ORDER BY cluster_point.feature_id ASC
+    LIMIT :limit
+)"""
+
 _FEATURES_IN_BBOX_SQL: Final[str] = f"""
-WITH candidates AS MATERIALIZED (
+WITH {_BBOX_PICKED_CTE},
+candidates AS MATERIALIZED (
     SELECT
         f.feature_id, CAST(f.feature_uuid AS text) AS feature_uuid,
         f.kind, f.name, f.category,
         x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat,
         f.marker_icon, f.marker_color
     FROM feature.public_features AS f
-    WHERE {_bbox_candidate_predicate_sql("f")}
-    {_bbox_attribute_filter_sql("f")}
-      AND (
-        CAST(:cursor_feature_id AS uuid) IS NULL
-        OR f.feature_id > CAST(:cursor_feature_id AS uuid)
-      )
-    {_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
-    ORDER BY f.feature_id ASC
-    LIMIT :limit
+    JOIN picked ON picked.feature_id = f.feature_id
 ),
 {_CURRENT_MAP_SUMMARY_CTES}
 SELECT
@@ -1889,7 +1932,8 @@ ORDER BY candidate.feature_id ASC
 """
 
 _FEATURES_IN_BBOX_WITH_GEOMETRY_SQL: Final[str] = f"""
-WITH candidates AS MATERIALIZED (
+WITH {_BBOX_PICKED_CTE},
+candidates AS MATERIALIZED (
     SELECT
         f.feature_id, CAST(f.feature_uuid AS text) AS feature_uuid,
         f.kind, f.name, f.category,
@@ -1912,15 +1956,7 @@ WITH candidates AS MATERIALIZED (
           ELSE NULL
         END AS area_square_meters
     FROM feature.public_features AS f
-    WHERE {_bbox_candidate_predicate_sql("f")}
-    {_bbox_attribute_filter_sql("f")}
-      AND (
-        CAST(:cursor_feature_id AS uuid) IS NULL
-        OR f.feature_id > CAST(:cursor_feature_id AS uuid)
-      )
-    {_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
-    ORDER BY f.feature_id ASC
-    LIMIT :limit
+    JOIN picked ON picked.feature_id = f.feature_id
 ),
 {_CURRENT_MAP_SUMMARY_CTES}
 SELECT
@@ -1988,7 +2024,9 @@ ORDER BY candidate.feature_id ASC
 # worker로 내려가지 못한다. fragment의 두 조건은 모두 ``kind <> 'notice' OR …``라 notice가 아닌
 # 행에서는 항상 참이다. (1) notice가 아닌 point + bbox 안에 완전히 든 route/area — 좁은 표에서
 # ``Gather → Partial HashAggregate``. (2) bbox를 가로지르는 route/area — 실제 geometry로 교차·교차
-# 부분 위의 점을 계산한다(MATERIALIZED, 한 번씩). (3) notice point — 종전처럼 공개 view와 fragment.
+# 부분 위의 점을 계산한다(MATERIALIZED, 한 번씩). (3) notice point — 좁은 표의 notice
+# 색인(483)으로 찾고, 공개 view와 fragment로 거른다. 좌표 있는 공개 notice는 보통 0건이라 색인이
+# 비어 있다. 종전에는 ``features``의 좌표 색인과 kind 색인을 전국만큼 읽고 0행을 냈다.
 # 각 몫을 지역별 (개수, 좌표 있는 개수, 경도 합, 위도 합)으로 묶어 합친다. 후보 집합은 종전과 같고
 # (notice/route/area/그 밖이 서로소, 공개 3축 곱 = 공개 view 술어), 평균은 float 합의 순서만 다르다.
 # point 후보의 ``coord && bbox``는 종전과 같은 연산자다(float4 bbox 판정을 바꾸지 않는다).
@@ -2019,7 +2057,7 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
       AND cluster_point.{code_col} IS NOT NULL
       AND cluster_point.coord IS NOT NULL
       AND cluster_point.coord OPERATOR(x_extension.&&) {env}
-{_bbox_attribute_filter_sql("cluster_point", code_col=code_col)}"""
+{_bbox_attribute_filter_sql("cluster_point")}"""
     notice_rows = f"""
   SELECT
       f.{code_col},
@@ -2028,11 +2066,13 @@ def _cluster_bbox_sql(code_col: str, *, include_geometry_arm: bool = True) -> st
       count(*),
       sum(x_extension.ST_X(f.coord)),
       sum(x_extension.ST_Y(f.coord))
-  FROM feature.public_features AS f
-  WHERE f.{code_col} IS NOT NULL
-    AND f.coord IS NOT NULL
-    AND f.coord OPERATOR(x_extension.&&) {env}
-    AND f.kind = 'notice'
+  FROM feature.feature_cluster_points AS notice_point
+  JOIN feature.public_features AS f ON f.feature_id = notice_point.feature_id
+  WHERE notice_point.public
+    AND notice_point.kind = 'notice'
+    AND notice_point.coord IS NOT NULL
+    AND notice_point.coord OPERATOR(x_extension.&&) {env}
+    AND f.{code_col} IS NOT NULL
 {_bbox_attribute_filter_sql("f", places=False)}{_PUBLIC_ACTIVE_NOTICE_FILTER_SQL}
   GROUP BY f.{code_col}"""
     final = """
@@ -2143,18 +2183,25 @@ _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT: Final[dict[str, str]] = {
 _GEOMETRY_FEATURE_KINDS: Final[frozenset[str]] = frozenset({"route", "area"})
 
 
+def _effective_kinds(
+    legacy_kinds: Sequence[str] | None,
+    feature_match: FeatureMatch | None,
+) -> Sequence[str] | frozenset[str] | None:
+    """요청이 고른 kind. 옛 ``kinds``가 있으면 그것, 없으면 ``match`` 선택자의 kind 집합이다.
+
+    ``None``은 제한 없음이다. ``exclude``는 넓히지 않는다(ADR-134 §3.5).
+    """
+    if legacy_kinds is None and feature_match is not None:
+        return feature_match.effective_kinds
+    return legacy_kinds
+
+
 def _cluster_needs_geometry_arm(
     legacy_kinds: Sequence[str] | None,
     feature_match: FeatureMatch | None,
 ) -> bool:
-    """cluster SQL에 geometry 갈래를 실을지(#1455, ADR-134 §3.5).
-
-    실효 kind는 옛 ``kinds``가 있으면 그것이고, 없으면 ``match`` 선택자의 kind 집합이다
-    (``exclude``는 넓히지 않는다). 실효 kind가 제한 없음이거나 route·area를 포함할 때만 싣는다.
-    """
-    effective: Sequence[str] | frozenset[str] | None = legacy_kinds
-    if effective is None and feature_match is not None:
-        effective = feature_match.effective_kinds
+    """cluster SQL에 geometry 갈래를 실을지(#1455): kind 제한이 없거나 route·area를 고를 때."""
+    effective = _effective_kinds(legacy_kinds, feature_match)
     return effective is None or not _GEOMETRY_FEATURE_KINDS.isdisjoint(effective)
 
 # T-READ-10 — 집계는 bbox 안 후보 행(전국이면 약 40만)을 행정코드로 묶어 20개 안팎의 묶음을
@@ -2189,10 +2236,60 @@ _CLUSTER_HASH_AGGREGATE_ON_SQL: Final[str] = (
     "set_config('enable_sort', 'off', true), "
     "set_config('plan_cache_mode', 'force_custom_plan', true)"
 )
+#: 목록 조회용. 정렬은 그대로 두고 ``plan_cache_mode``만 바꾼다. generic plan은 bbox 크기도
+#: ``:video_repeat_ids``도 몰라서, 배열을 행마다 처음부터 훑는 계획이 될 수 있다.
+_BBOX_CUSTOM_PLAN_ON_SQL: Final[str] = (
+    "SELECT current_setting('enable_sort') AS prior_enable_sort, "
+    "current_setting('plan_cache_mode') AS prior_plan_cache_mode, "
+    "set_config('plan_cache_mode', 'force_custom_plan', true)"
+)
 _CLUSTER_HASH_AGGREGATE_OFF_SQL: Final[str] = (
     "SELECT set_config('enable_sort', CAST(:prior_enable_sort AS text), true), "
     "set_config('plan_cache_mode', CAST(:prior_plan_cache_mode AS text), true)"
 )
+
+
+_VIDEO_REPEAT_IDS_SQL_BY_CODE_COL: Final[dict[str | None, str]] = {
+    code_col: _video_repeat_ids_sql(code_col) for code_col in (None, *_CLUSTER_CODE_COL.values())
+}
+_VIDEO_REPEAT_ID_BINDS: Final[tuple[str, ...]] = (
+    "min_lon", "min_lat", "max_lon", "max_lat", "providers", "attributes",
+)
+
+
+async def _bbox_rows(
+    session: AsyncSession,
+    sql: str,
+    params: dict[str, Any],
+    *,
+    plan_sql: str,
+    code_col: str | None,
+    kinds: Sequence[str] | frozenset[str] | None,
+) -> list[dict[str, Any]]:
+    """bbox 목록·묶음 조회 한 번. 계획 설정을 켜고, 겹치는 영상 장소를 구한 뒤, 본 조회를 한다.
+
+    ``kinds``에 장소가 없으면 뺄 영상 장소도 없으므로 그 조회를 건너뛴다. 설정은 transaction
+    안에서만 살고 끝나면 되돌린다(실패하면 되돌리지 않는 까닭은
+    ``_CLUSTER_HASH_AGGREGATE_ON_SQL`` 위 주석).
+    """
+    prior = (await session.execute(text(plan_sql))).one()
+    repeat_ids: list[Any] = []
+    if kinds is None or "place" in kinds:
+        repeats = await session.execute(
+            text(_VIDEO_REPEAT_IDS_SQL_BY_CODE_COL[code_col]),
+            {name: params[name] for name in _VIDEO_REPEAT_ID_BINDS},
+        )
+        repeat_ids = list(repeats.scalars().all())
+    result = await session.execute(text(sql), {**params, "video_repeat_ids": repeat_ids})
+    rows = [dict(row) for row in result.mappings().all()]
+    await session.execute(
+        text(_CLUSTER_HASH_AGGREGATE_OFF_SQL),
+        {
+            "prior_enable_sort": prior.prior_enable_sort,
+            "prior_plan_cache_mode": prior.prior_plan_cache_mode,
+        },
+    )
+    return rows
 
 
 async def cluster_features_in_bbox(
@@ -2235,34 +2332,24 @@ async def cluster_features_in_bbox(
         if _cluster_needs_geometry_arm(normalized_kinds, feature_match)
         else _CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT
     )
-    prior = (await session.execute(text(_CLUSTER_HASH_AGGREGATE_ON_SQL))).one()
-    rows = (
-        (
-            await session.execute(
-                text(sql_by_unit[cluster_unit]),
-                {
-                    "min_lon": min_lon,
-                    "min_lat": min_lat,
-                    "max_lon": max_lon,
-                    "max_lat": max_lat,
-                    "kinds": normalized_kinds,
-                    "categories": _normalized_filter(categories),
-                    "providers": _normalized_filter(providers),
-                    "attributes": _normalized_attributes(attributes),
-                    **feature_match_binds(feature_match),
-                    "limit": limit,
-                },
-            )
-        )
-        .mappings()
-        .all()
-    )
-    await session.execute(
-        text(_CLUSTER_HASH_AGGREGATE_OFF_SQL),
+    rows = await _bbox_rows(
+        session,
+        sql_by_unit[cluster_unit],
         {
-            "prior_enable_sort": prior.prior_enable_sort,
-            "prior_plan_cache_mode": prior.prior_plan_cache_mode,
+            "min_lon": min_lon,
+            "min_lat": min_lat,
+            "max_lon": max_lon,
+            "max_lat": max_lat,
+            "kinds": normalized_kinds,
+            "categories": _normalized_filter(categories),
+            "providers": _normalized_filter(providers),
+            "attributes": _normalized_attributes(attributes),
+            **feature_match_binds(feature_match),
+            "limit": limit,
         },
+        plan_sql=_CLUSTER_HASH_AGGREGATE_ON_SQL,
+        code_col=_CLUSTER_CODE_COL[cluster_unit],
+        kinds=_effective_kinds(normalized_kinds, feature_match),
     )
     return [
         {
@@ -8711,8 +8798,9 @@ async def features_in_bbox(
     ``attribute_codes``를 싣는다. ``feature_match``는 선택자 ``match``(OR)·``exclude``(우선)
     필터다(ADR-134) — cluster rollup과 같은 조각이다. ``GET /features`` 목록은 넘기지 않는다.
     """
-    result = await session.execute(
-        text(_FEATURES_IN_BBOX_WITH_GEOMETRY_SQL if include_geometry else _FEATURES_IN_BBOX_SQL),
+    return await _bbox_rows(
+        session,
+        _FEATURES_IN_BBOX_WITH_GEOMETRY_SQL if include_geometry else _FEATURES_IN_BBOX_SQL,
         {
             "min_lon": min_lon,
             "min_lat": min_lat,
@@ -8727,9 +8815,10 @@ async def features_in_bbox(
             "attributes": _normalized_attributes(attributes),
             **feature_match_binds(feature_match),
         },
+        plan_sql=_BBOX_CUSTOM_PLAN_ON_SQL,
+        code_col=None,
+        kinds=_effective_kinds(kinds, feature_match),
     )
-    rows = result.mappings().all()
-    return [dict(r) for r in rows]
 
 
 _FEATURES_CONTAINED_IN_AREA_SQL: Final[str] = f"""

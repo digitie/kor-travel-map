@@ -470,6 +470,7 @@ async def test_cluster_point_only_kinds_skip_geometry_candidates(
                 "providers": None,
                 "attributes": None,
                 **feature_match_binds(),
+                "video_repeat_ids": [],
                 "limit": 2001,
             },
         )

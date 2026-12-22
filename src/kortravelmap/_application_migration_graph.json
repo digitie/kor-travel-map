@@ -477,6 +477,12 @@
         "481_travel_content"
       ],
       "revision": "482_retire_transport_operations"
+    },
+    {
+      "down_revision": [
+        "482_retire_transport_operations"
+      ],
+      "revision": "483_cluster_notice_points"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

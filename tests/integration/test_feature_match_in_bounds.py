@@ -314,6 +314,7 @@ _ITEM_PARAMS: dict[str, Any] = {
     "cursor_feature_id": None,
     "limit": 501,
     "price_stale_hide_days": None,
+    "video_repeat_ids": [],
 }
 _CLUSTER_PARAMS: dict[str, Any] = {
     **_BBOX,
@@ -321,6 +322,7 @@ _CLUSTER_PARAMS: dict[str, Any] = {
     "providers": None,
     "attributes": None,
     "limit": 501,
+    "video_repeat_ids": [],
 }
 
 

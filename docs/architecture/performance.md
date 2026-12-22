@@ -132,6 +132,18 @@ feature/cluster는 겹침 계산 전에 식별자로 제거한다.
 유지한다. padding 밖으로 이동하면 새 bbox를 요청하므로 화면 밖의 stale marker만 남는
 오류는 허용하지 않는다.
 
+#### 2.4.1 지금의 지도 조회 SQL (2026-12-22, alembic 483)
+
+위 두 예시는 원리를 보이는 옛 모양이다. 실제 SQL은 `feature_repo`의 `features_in_bbox`와 `cluster_features_in_bbox`이고, 다음 규칙을 지킨다.
+
+- **후보는 좁은 표에서 고른다.** `feature_cluster_points`(88 MB)에서 id만 고르고, 넓은 `features`(468 MB)는 고른 행만 PK로 읽는다.
+- **영상에만 나온 중복 장소의 id는 따로 먼저 조회한다.** 한 문장 안에 두면 병렬 계획을 쓰지 못한다. 찾은 id는 배열로 넘기고, 두 문장은 같은 transaction에서 돈다.
+- **그 조회의 묶음 기준은 `COLLATE "C"`로 비교한다.** 같은 값끼리 모으기만 하므로 언어별 정렬이 필요 없다. 기본 정렬 규칙은 1,538행에 80 ms를 썼다.
+- **좌표 색인은 공지와 그 밖으로 나뉘어 있고, SQL의 조건도 똑같이 나눈다.** 합쳐 쓰면 두 색인을 함께 쓰지 못해 전체를 훑는다. 공지 색인(483)이 없으면 목록 조회가 오히려 느려진다.
+- **두 조회 모두 값에 맞춘 계획을 쓴다**(`plan_cache_mode=force_custom_plan`, 그 transaction 안에서만).
+
+`tests/integration/test_bbox_read_equivalence.py`가 고치기 전 SQL과 결과(항목, 개수, 순서)를 견준다.
+
 ### 2.5 LINESTRING/POLYGON 교차
 
 ```sql

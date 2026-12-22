@@ -301,6 +301,7 @@ async def _assert_same(session: AsyncSession, *, label: str) -> int:
                     "providers": None,
                     "attributes": None,
                     **feature_match_binds(feature_match),
+                    "video_repeat_ids": [],
                     "limit": 2000,
                 }
                 legacy = _normalized(
@@ -434,6 +435,7 @@ async def test_cluster_planner_setting_switches_to_hash_aggregate(
                 "providers": None,
                 "attributes": None,
                 **feature_match_binds(),
+                "video_repeat_ids": [],
                 "limit": 2000,
             },
         )
@@ -532,6 +534,7 @@ async def test_cluster_reused_prepared_statement_stays_custom_plan(
         "providers": None,
         "attributes": None,
         **feature_match_binds(),
+        "video_repeat_ids": [],
         "limit": 2000,
     }
     order = compiled.positiontup or []
