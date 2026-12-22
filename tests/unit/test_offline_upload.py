@@ -703,8 +703,28 @@ _GEO_AMBIGUOUS: dict[str, Any] = {
 # 읍·면이나 리가 빠진 지번. geo는 ``fallback="api"``여도 외부에 묻지 않고 이렇게 답한다.
 _GEO_NOT_FOUND: dict[str, Any] = {"status": "NOT_FOUND", "ambiguous": False, "candidates": []}
 
+# 번지 없이 리 이름만 적힌 주소. 전국의 같은 이름이 모두 0.98이고 모호하다는 표시가 없다.
+_GEO_SAME_NAME: dict[str, Any] = {
+    "status": "OK",
+    "ambiguous": False,
+    "candidates": [
+        {
+            "confidence": 0.98,
+            "match_kind": "region",
+            "address": {"full": full, "legal_dong_code": code},
+            "region": {"sig_cd": code[:5], "bjd_cd": code},
+        }
+        for full, code in (
+            ("충청북도 음성군 삼성면 용대리", "4377034021"),
+            ("충청북도 충주시 앙성면 용대리", "4313031021"),
+        )
+    ],
+}
+
 _no_geo_answer = pytest.mark.parametrize(
-    "geo_answer", [_GEO_AMBIGUOUS, _GEO_NOT_FOUND], ids=["ambiguous", "not_found"]
+    "geo_answer",
+    [_GEO_AMBIGUOUS, _GEO_NOT_FOUND, _GEO_SAME_NAME],
+    ids=["ambiguous", "not_found", "same_name"],
 )
 _GEO_MAPPING = {
     "name": "name",

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from kortravelmap.core.exceptions import GeoRequestError
@@ -19,6 +20,7 @@ from kortravelmap.infra.integrity_violation_repo import (
     DataIntegrityViolationStateConflict,
 )
 from kortravelmap.infra.ops_repo import OpsIntegrityIssue, OpsIntegrityIssuePage
+from pydantic import SecretStr
 
 from kortravelmap.api.app import create_app
 from kortravelmap.api.db import get_read_snapshot_session, get_session
@@ -489,6 +491,69 @@ def test_patch_retry_reverse_geocode_returns_candidate(
     assert body["data"]["issue"]["status"] == "open"
     assert body["data"]["geocode_candidate"]["legal_dong_code"] == "1156010100"
     assert session.begin_count == 1
+
+
+def _geocode_answer(confidence: float, *codes: str) -> dict[str, Any]:
+    return {
+        "status": "OK",
+        "ambiguous": False,
+        "candidates": [
+            {
+                "confidence": confidence,
+                "match_kind": "road",
+                "point": {"lon": 126.92, "lat": 37.52},
+                "address": {"full": "서울특별시 영등포구 여의공원로 120", "legal_dong_code": code},
+                "region": {"sig_cd": code[:5], "bjd_cd": code},
+            }
+            for code in codes
+        ],
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (_geocode_answer(1.0, "1156010100"), "1156010100"),
+        (_geocode_answer(0.5, "1156010100"), None),
+        (_geocode_answer(0.98, "4377034021", "4313031021"), None),
+        ({**_geocode_answer(0.7, "1156010100"), "ambiguous": True}, None),
+    ],
+    ids=["exact", "low_confidence", "same_name", "ambiguous"],
+)
+def test_patch_retry_geocode_returns_only_a_settled_candidate(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: dict[str, Any],
+    code: str | None,
+) -> None:
+    """geo가 하나로 정하지 못한 답이면 후보가 빈다. geo는 가짜 응답이다."""
+
+    async def _get(_session: Any, _key: str) -> DataIntegrityViolation:
+        return _violation()
+
+    async def _feature(_session: Any, _feature_id: str) -> FeatureAddressSnapshot:
+        return _snapshot()
+
+    def _client(*, target: str, **kwargs: Any) -> httpx.AsyncClient:
+        transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=answer))
+        return httpx.AsyncClient(transport=transport, **kwargs)
+
+    monkeypatch.setattr(router_mod, "get_data_integrity_violation", _get)
+    monkeypatch.setattr(router_mod, "get_feature_address_snapshot", _feature)
+    monkeypatch.setattr(router_mod, "_geocode_query", lambda *_args: "여의공원로 120")
+    monkeypatch.setattr(router_mod, "outbound_async_client", _client)
+    monkeypatch.setattr(router_mod, "_kor_travel_geo_base_url", lambda: "http://geo.test")
+    monkeypatch.setattr(router_mod, "_kor_travel_geo_api_key", lambda: SecretStr("test-key"))
+
+    response = client.patch(
+        f"/v1/admin/issues/{_VIOLATION_KEY}",
+        json={"action": "retry_geocode"},
+    )
+
+    assert response.status_code == 200
+    candidate = response.json()["data"]["geocode_candidate"]
+    assert (candidate["legal_dong_code"] if candidate else None) == code
 
 
 @pytest.mark.unit
