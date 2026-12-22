@@ -25,7 +25,8 @@
 #     **이 스크립트가 green이어도 mocked e2e는 검증되지 않았다.**
 #
 # **여기서 재현 불가한 것**(로컬 하네스의 한계 — 반드시 인지하고 있어야 한다):
-#   - Python 3.11/3.12 매트릭스: 컨테이너는 3.13 하나다.
+#   - Python 버전: CI와 운영 이미지는 3.12다. `KTM_BATTERY_IMAGE`도 3.12여야 하며, 다르면
+#     첫 게이트가 실패한다.
 #   - **작업본 바이트 ≠ 커밋 바이트**: 이 스크립트는 워크트리를 tar로 복사한다. CI는
 #     git checkout이다. `.gitattributes`가 `* text=auto eol=lf`라 git은 LF로 저장하는데
 #     Windows에서 파일을 재생성하면 작업본에 CRLF가 남고, 그 상태로 바이트 해시를
@@ -247,6 +248,9 @@ run_gate "task 원장 삭제 게이트" host_py 'python -X utf8 "$COMMON_ROOT/to
 run_gate "alembic 규약" host_py 'python -X utf8 "$COMMON_ROOT/tools/alembic_lint.py" --root . --require-path-literals'
 run_gate "운영 정보 가림" host_py 'python -X utf8 "$COMMON_ROOT/tools/check_prod_redaction.py" --root . --patterns .prod-redaction-patterns --scope docs --all'
 
+echo "===== Python 버전"
+run_gate "컨테이너가 CI와 같은 Python 3.12" py 'python -c "import sys; print(sys.version); sys.exit(sys.version_info[:2] != (3, 12))"'
+
 echo "===== lint.yml"
 # provider 핀이 provider 기본 브랜치에 머지된 커밋인지 — GitHub 공개 저장소의 커밋 그래프를 받는다.
 run_gate "provider 핀 머지 여부" host_py 'python scripts/check_provider_pins_merged.py'
@@ -319,7 +323,6 @@ run_gate "선언한 이미지가 모두 산출됐다" docker_images_count
 echo
 if [ ${#FAILED[@]} -eq 0 ]; then
   echo "미러링한 CI 차단 스텝을 모두 통과했다."
-  echo "주의: Python 3.11/3.12 매트릭스는 로컬에서 재현하지 않는다(컨테이너는 3.13)."
   exit 0
 fi
 echo "실패한 게이트 ${#FAILED[@]}개:"

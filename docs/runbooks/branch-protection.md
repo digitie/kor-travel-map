@@ -56,9 +56,7 @@ T-203 이후 모든 PR에서 항상 생성되는 required check는 다음이다.
 
 ```text
 lint
-pytest (Python 3.11)
 pytest (Python 3.12)
-pytest (Python 3.13)
 pytest integration (PostGIS, pg18)
 pytest fixture replay
 openapi-drift
@@ -66,7 +64,10 @@ type-check + next build (Node 20)
 admin mocked e2e
 ```
 
-`pytest (Python X)` check 이름은 branch protection 호환을 위해 유지하지만, 실제
+2026-12-22부터 Python은 운영 이미지와 같은 3.12 하나다. 종전의 `pytest (Python 3.11)`과
+`pytest (Python 3.13)`은 더 이상 생성되지 않으므로 required에 남기지 않는다.
+
+`pytest (Python 3.12)` check 이름은 branch protection 호환을 위해 유지하지만, 실제
 내용은 unit/lint/admin/dagster unit test다. PostGIS 통합 테스트와 fixture replay는
 별도 check로 분리한다.
 
@@ -79,7 +80,7 @@ digest(PostgreSQL 18 + PostGIS 3.6, glibc)다. 2026-10-28에 PG16 `alpine`·`gli
 
 2026-12-17부터 `pytest integration (PostGIS, pg18)`은 시험을 직접 돌리는 job이 아니라
 **판정 job**(`ci.yml`의 `integration-gate`)이 낸다. 시험은 `pytest integration run (PostGIS, pg18)`
-job이 unit을 기다리지 않고 돌리고, 판정 job이 그 결과와 unit 3.13 + integration coverage 합산
+job이 unit을 기다리지 않고 돌리고, 판정 job이 그 결과와 unit + integration coverage 합산
 (`fail_under`)을 본다. 문서·`changelog.d/`·admin frontend만 바꾼 PR은 run job을 건너뛰지만
 (`scripts/ci_integration_scope.py`) 판정 job은 그때도 성공으로 check를 낸다 — workflow 단위
 path filter가 아니라 job 안의 판정이라 required check가 사라지지 않는다. required로 넣는 이름은
