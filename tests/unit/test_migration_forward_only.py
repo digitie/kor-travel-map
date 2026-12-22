@@ -79,6 +79,7 @@ FORWARD_ONLY_REVISIONS = (
     "480_ops_action_resolution",
     "481_travel_content",
     "482_retire_transport_operations",
+    "483_cluster_notice_points",
 )
 
 

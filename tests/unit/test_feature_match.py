@@ -423,13 +423,14 @@ def test_fragment_is_shared_by_every_in_bounds_statement() -> None:
             assert feature_repo._feature_match_filter_sql(alias) in sql, name
         assert "ST_Transform" not in feature_repo._feature_match_filter_sql("f")
     # cluster 전 kind 판: point·clipped·inside·notice 네 갈래, point-only 판: point·notice 두 갈래.
-    assert feature_repo._CLUSTER_BBOX_SQL_BY_UNIT["sido"].count(":whole_kinds AS text[]))") == 4
-    assert (
-        feature_repo._CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT["sido"].count(
-            ":whole_kinds AS text[]))"
-        )
-        == 2
-    )
+    # 목록: 점·공지·경로/구역 세 갈래.
+    for sql, arms in (
+        (feature_repo._CLUSTER_BBOX_SQL_BY_UNIT["sido"], 4),
+        (feature_repo._CLUSTER_BBOX_POINT_ONLY_SQL_BY_UNIT["sido"], 2),
+        (feature_repo._FEATURES_IN_BBOX_SQL, 3),
+        (feature_repo._FEATURES_IN_BBOX_WITH_GEOMETRY_SQL, 3),
+    ):
+        assert len(re.findall(r"\w\.kind = ANY \(CAST\(:whole_kinds AS text\[\]\)\)", sql)) == arms
 
 
 # ─── cluster 갈래 판정(§3.5) ──────────────────────────────────────────────────

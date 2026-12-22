@@ -5,6 +5,9 @@ DB 없이 argparse 구성과 ``_format_status`` 출력 포맷을 검증한다.
 
 from __future__ import annotations
 
+from typing import Any
+
+import httpx
 import pytest
 
 from kortravelmap.cli.main import (
@@ -14,8 +17,11 @@ from kortravelmap.cli.main import (
     _format_incremental_result,
     _format_merge_outcome,
     _format_status,
+    _geocoders_for,
     build_parser,
 )
+from kortravelmap.dto import Address
+from kortravelmap.infra import outbound_http
 from kortravelmap.infra.feature_repo import FeatureLoadResult
 from kortravelmap.infra.jobs_repo import ImportJob
 from kortravelmap.infra.merge_repo import MergeOutcome
@@ -417,3 +423,39 @@ def test_parser_reconcile_abandon() -> None:
         parser.parse_args(["reconcile-abandon", "run-1"])
     with pytest.raises(SystemExit):
         parser.parse_args(["reconcile-abandon", "run-1", "--dagster-status", "BOGUS"])
+
+
+@pytest.mark.parametrize(("confidence", "kept"), [(0.59, False), (0.65, True)])
+async def test_geocoder_url_resolver_uses_the_code_floor(
+    monkeypatch: pytest.MonkeyPatch, confidence: float, kept: bool
+) -> None:
+    """``--geocoder-url``로 만든 주소 조회가 신뢰도 하한을 낮추지 않는다."""
+
+    def _answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/dataset/version"):
+            return httpx.Response(404, json={})
+        return httpx.Response(
+            200,
+            json={
+                "status": "OK",
+                "candidates": [
+                    {
+                        "confidence": confidence,
+                        "match_kind": "parcel",
+                        "address": {"full": "여의도동 2", "legal_dong_code": "1156011000"},
+                    }
+                ],
+            },
+        )
+
+    def _client(*, target: str, **kwargs: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(_answer), **kwargs)
+
+    monkeypatch.setattr(outbound_http, "outbound_async_client", _client)
+    monkeypatch.setenv("KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY", "test-key")
+
+    async with _geocoders_for("http://kor-travel-geo.test") as (_reverse, resolver):
+        assert resolver is not None
+        resolved = await resolver(Address(legal="서울특별시 영등포구 여의도동 2"))
+
+    assert (resolved is not None) is kept
