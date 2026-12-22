@@ -37,10 +37,14 @@ const config: NextConfig = {
   // `next start` with the full workspace dependency tree.
   output: "standalone",
   outputFileTracingRoot: workspaceRoot,
-  // 이미지 최적화를 쓰지 않으므로 변환 경로와 sharp를 이미지에서 뺀다. 린트와 타입 도구도 담지 않는다.
+  // next/image의 최적화를 쓰지 않는다. 최적화 주소와 CPU별 sharp를 함께 뺀다.
   images: { unoptimized: true },
-  outputFileTracingExcludes: {
-    "*": ["**/node_modules/@img/**", "**/node_modules/sharp/**", "**/node_modules/typescript/**", "**/node_modules/eslint/**"],
+  outputFileTracingExcludes: { "*": ["**/node_modules/sharp/**/*", "**/node_modules/@img/**/*"] },
+  // Manager의 ui-password 명령이 이미지 안에서 이 모듈을 불러온다. npm workspace라 저장소 루트에 설치된다.
+  outputFileTracingIncludes: {
+    "/*": ["package.json", "dist/admin-password.js", "dist/admin-password-rotation.js"].map(
+      (file) => `../../../node_modules/@kor-travel/ui/${file}`,
+    ),
   },
 
   // monorepo workspace의 @kor-travel-map/map-marker-react (ADR-029, ADR-043 — private:

@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from kortravelcommon.dagster import RecoveryPolicy
 from kortravelcommon.dagster_jobs import JobFactory
@@ -80,7 +80,6 @@ FEATURE_UPDATE_RUN_MODE_TAG: Final[str] = "kor_travel_map.feature_update_run_mod
 FEATURE_UPDATE_SCOPE_TYPE_TAG: Final[str] = "kor_travel_map.feature_update_scope_type"
 
 _MISSING: Final = object()
-_T = TypeVar("_T")
 
 
 @op(
@@ -250,7 +249,7 @@ FEATURE_UPDATE_SENSORS: Final = [
 """feature update request queue 관련 sensor 목록."""
 
 
-def _run_async(awaitable: Awaitable[_T]) -> _T:
+def _run_async[T](awaitable: Awaitable[T]) -> T:
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -258,7 +257,7 @@ def _run_async(awaitable: Awaitable[_T]) -> _T:
     raise RuntimeError("Dagster sensor 평가는 running event loop 밖에서 호출해야 함.")
 
 
-async def _await_value(awaitable: Awaitable[_T]) -> _T:
+async def _await_value[T](awaitable: Awaitable[T]) -> T:
     return await awaitable
 
 
@@ -470,7 +469,7 @@ def _max_retries_for_stage(stage: str | None) -> int:
     return FEATURE_UPDATE_MAX_RETRIES
 
 
-async def _with_db_retries(call: Callable[[], Awaitable[_T]]) -> _T:
+async def _with_db_retries[T](call: Callable[[], Awaitable[T]]) -> T:
     """재발행·종결 기록을 일시 DB 실패에 한해 짧게 몇 번 더 시도한다(2·5초 뒤).
 
     그 기록도 lock 경합이나 연결 회복 중에 실패할 수 있다 — 한 번에 포기하면 request가

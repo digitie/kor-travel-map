@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias
+from typing import Literal
 
-PipelineCancellationStatus: TypeAlias = Literal[
+PipelineCancellationStatus = Literal[
     "in_progress",
     "retryable",
     "completed",
     "failed",
 ]
-PipelineCancellationResult: TypeAlias = Literal[
+PipelineCancellationResult = Literal[
     "pending",
     "cancelled",
     "already_terminal",
     "cancel_failed",
 ]
-PipelineCancellationRootKind: TypeAlias = Literal["import_job", "update_request"]
+PipelineCancellationRootKind = Literal["import_job", "update_request"]
 
 PIPELINE_CANCELLATION_STATUS_VALUES: tuple[PipelineCancellationStatus, ...] = (
     "in_progress",

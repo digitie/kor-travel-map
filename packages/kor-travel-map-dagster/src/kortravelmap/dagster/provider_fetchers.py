@@ -35,7 +35,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import httpx
 from kortravelmap.infra.outbound_http import (
@@ -146,9 +146,6 @@ class ProviderCredentialMissing(RuntimeError):
     """provider live fetch에 필요한 credential이 설정되지 않았을 때."""
 
 
-_T = TypeVar("_T")
-
-
 def provider_call_retry_budget(
     settings: KorTravelMapSettings,
     *,
@@ -167,13 +164,13 @@ def provider_call_retry_budget(
     return _provider_retry_budget(settings, expected_calls=expected_calls)
 
 
-def provider_call_with_retry(
-    call: Callable[[], Awaitable[_T]],
+def provider_call_with_retry[T](
+    call: Callable[[], Awaitable[T]],
     *,
     label: str,
     budget: upstream_retry.RetryBudget,
     count_retries: bool = False,
-) -> Awaitable[_T]:
+) -> Awaitable[T]:
     """provider public client 호출 **하나**를 호출 단위 재시도 경계 안에서 await한다.
 
     호출 지점 정책이지 adapter가 아니다(ADR-006) — client를 감싸지 않고, 이미 부르던
@@ -192,7 +189,7 @@ def provider_call_with_retry(
 
     attempts = 0
 
-    async def _counted() -> _T:
+    async def _counted() -> T:
         nonlocal attempts
         attempts += 1
         if attempts > 1:
@@ -671,7 +668,6 @@ async def _iter_krheritage_details(
         )
 
 
-
 def fetch_mois_license_records(
     settings: KorTravelMapSettings,
     *,
@@ -1125,7 +1121,6 @@ async def fetch_standard_tourist_attractions(
 
 class StandardFileSnapshotIncomplete(RuntimeError):
     """공개 파일 snapshot이 선언 건수와 다르다 — 은퇴 적재 전에 멈춘다."""
-
 
 
 async def _iter_datagokr_standard_file(service: Any, *, label: str) -> AsyncIterator[Any]:
@@ -2026,8 +2021,6 @@ def _visitkorea_service_key(settings: KorTravelMapSettings, what: str) -> str:
             "필요하다."
         )
     return secret.get_secret_value()
-
-
 
 
 async def fetch_visitkorea_tourist_attractions(

@@ -12,7 +12,7 @@ import json
 import unicodedata
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_EVEN, Decimal, DecimalException, InvalidOperation
-from typing import Final, Literal, TypeAlias
+from typing import Final, Literal
 
 from kortravelmap.core.sync_scope import MAX_EXTERNAL_SYSTEM_NAME_LENGTH
 
@@ -107,7 +107,7 @@ class DeletedCacheTargetSourceV1:
             raise ValueError("deleted source의 version/state가 canonical 값이 아닙니다.")
 
 
-CacheTargetSourceV1: TypeAlias = ActiveCacheTargetSourceV1 | DeletedCacheTargetSourceV1
+CacheTargetSourceV1 = ActiveCacheTargetSourceV1 | DeletedCacheTargetSourceV1
 
 
 @dataclass(frozen=True, slots=True)
