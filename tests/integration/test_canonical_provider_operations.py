@@ -23,6 +23,7 @@ import json
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -68,6 +69,10 @@ from kortravelmap.core.feature_operation import (
     FeatureOperationInvariantConflict,
     ProviderDatasetOperationMembership,
     TriggerKind,
+)
+from kortravelmap.infra.curation_repo import (
+    CurationServiceCollectionSnapshot,
+    get_curation_service_collection_snapshot,
 )
 from kortravelmap.infra.feature_operation_repo import (
     append_dagster_feature_attempt_event as _append_dagster_feature_attempt_event,
@@ -3542,3 +3547,126 @@ async def test_replay_run_finishes_its_membership_without_a_curation_seal(
             await _delete_committed_feature_tree(migrated_engine, root_id=root_id)
         async with AsyncSession(migrated_engine) as cleanup, cleanup.begin():
             await truncate_committed_test_rows(cleanup, _REPLAY_TRUNCATE_SQL)
+
+
+# -- 찾아가는 양조장 수집은 서비스 역할로 완료 판정까지 지난다(2026-12-22 운영 권한 오류) --------
+
+
+async def test_visiting_brewery_run_completes_with_the_service_role(
+    migrated_engine: AsyncEngine,
+) -> None:
+    """실제 자산 함수부터 완료 정리까지 서비스 역할로 두 번 돈다.
+
+    운영에서는 명단 적재가 조회 전용 컬렉션을 고치다 멈췄다. 적재 함수만 따로 부르면 그 뒤의
+    봉인과 완료 판정이 같은 역할로 지나가는지 알 수 없어 전체 경로를 여기서 확인한다.
+    """
+    from kortravelmap.dagster.assets import run_feature_place_datagokr_visiting_breweries
+
+    from kortravelmap.dto import Address, Coordinate
+    from tests.integration._db_cleanup import truncate_committed_test_rows
+
+    operation_key = "feature_place_datagokr_visiting_breweries_job"
+
+    class _Geocoder:
+        async def __call__(self, _coord: Coordinate) -> Address:
+            return Address(
+                bjd_code="1144012000", sigungu_code="11440", sido_code="11", admin="서교동"
+            )
+
+        async def geocode_address(self, _address: Any) -> Coordinate:
+            return Coordinate(lon=Decimal("126.9221"), lat=Decimal("37.5571"))
+
+    def _rows(*names: str) -> list[SimpleNamespace]:
+        return [
+            SimpleNamespace(
+                raw={
+                    "상호명": name,
+                    "주소": f"서울특별시 마포구 동교로 {number}",
+                    "홈페이지": "",
+                    "주종": "탁주",
+                    "양조장상시방문가능여부": "Y",
+                    "양조장예약방문가능여부": "N",
+                    "양조장선정유효기간년도": "2026",
+                }
+            )
+            for number, name in enumerate(names, start=1)
+        ]
+
+    parent_sql = text(
+        "SELECT collection_id, row_revision, updated_at FROM feature.curation_collections "
+        "WHERE collection_key = 'visiting-breweries'"
+    )
+    client = AsyncKorTravelMapClient(migrated_engine)
+    async with AsyncSession(migrated_engine) as seed:
+        memberships = await memberships_for_operation(seed, operation_key=operation_key)
+        parent = (await seed.execute(parent_sql)).one()
+
+    async def _run(
+        names: tuple[str, ...], fetched_at: datetime
+    ) -> CurationServiceCollectionSnapshot:
+        probe = _DelegatingOperationClient(client)
+        run_id = f"run-brewery-{uuid4()}"
+        guard = _tracking_guard(
+            probe, operation_key=operation_key, memberships=memberships, run_id=run_id
+        )
+        context = _tracking_context(guard, retry_number=0)
+        context.resources.datagokr_visiting_breweries = _rows(*names)
+        context.resources.reverse_geocoder = _Geocoder()
+        context.resources.fetched_at = fetched_at
+        context.log = SimpleNamespace(info=lambda *_a, **_k: None, warning=lambda *_a, **_k: None)
+        context.add_output_metadata = lambda *_a, **_k: None
+        try:
+            await run_tracked_feature_asset(context, run_feature_place_datagokr_visiting_breweries)
+        finally:
+            root_ids.extend(item.operation.root_job_id for item in probe.ensure_mutations[:1])
+        record = _tracking_record(
+            operation_key=operation_key,
+            run_id=run_id,
+            status=DagsterRunStatus.SUCCESS,
+            created_at=datetime(2026, 7, 16, 1, tzinfo=UTC),
+            started_at=datetime(2026, 7, 16, 1, 0, 1, tzinfo=UTC),
+            finished_at=datetime.now(UTC) + timedelta(seconds=1),
+            trigger_kind="manual",
+        )
+        log = _PeriodicLog()
+        _completed, failed = await sweep_succeeded_feature_operations(
+            _PeriodicDagsterInstance([record]), client, log
+        )
+        assert (failed, log.errors) == ([], [])
+        async with AsyncSession(migrated_engine) as session:
+            status = await session.scalar(
+                text("SELECT status FROM ops.import_jobs WHERE job_id = CAST(:id AS uuid)"),
+                {"id": root_ids[-1]},
+            )
+            assert status == "done"
+            snapshot = await get_curation_service_collection_snapshot(
+                session, collection_id=str(parent.collection_id)
+            )
+            assert snapshot is not None
+            # 부모는 수집 역할이 고칠 수 없는 행이다. 공개 버전만 항목을 따라 오른다.
+            assert (await session.execute(parent_sql)).one() == parent
+            return snapshot
+
+    root_ids: list[str] = []
+    try:
+        first = await _run(("가상 양조장", "가상 주조"), datetime(2026, 12, 1, tzinfo=UTC))
+        assert {item.item_title for item in first.items} == {"가상 양조장", "가상 주조"}
+        assert first.row_revision > parent.row_revision
+        second = await _run(("가상 양조장",), datetime(2026, 12, 2, tzinfo=UTC))
+        assert [item.item_title for item in second.items] == ["가상 양조장"]
+        assert second.row_revision > first.row_revision
+    finally:
+        # 봉인 영수증이 작업 행을 참조하므로 영수증을 먼저 비운다.
+        async with AsyncSession(migrated_engine) as cleanup, cleanup.begin():
+            await truncate_committed_test_rows(
+                cleanup,
+                _REPLAY_TRUNCATE_SQL.replace(
+                    "TRUNCATE ",
+                    "TRUNCATE ops.curation_provider_root_receipts, "
+                    "ops.curation_provider_snapshot_receipts, "
+                    "ops.curation_source_observation_receipts, ",
+                    1,
+                ),
+            )
+        for root_id in root_ids:
+            await _delete_committed_feature_tree(migrated_engine, root_id=root_id)
