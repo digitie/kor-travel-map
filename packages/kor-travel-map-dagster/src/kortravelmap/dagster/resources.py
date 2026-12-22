@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import threading
@@ -96,6 +97,7 @@ from .provider_fetchers import (
     fetch_visitkorea_festivals,
     fetch_visitkorea_tourist_attractions,
 )
+from .reverse_geocode_cache import ValkeyReverseGeocodeCache
 from .source_replay import (
     SOURCE_MODE_CONFIG_SCHEMA,
     SOURCE_MODE_REPLAY,
@@ -1243,6 +1245,28 @@ def offline_upload_store_resource(_context: InitResourceContext) -> S3ObjectStor
     return build_offline_upload_store_from_settings(KorTravelMapSettings())
 
 
+def _reverse_geocode_cache(
+    settings: KorTravelMapSettings, client: KorTravelGeoRestClient, stats: GeoCallStats
+) -> ValkeyReverseGeocodeCache | None:
+    """설정이 켜져 있고 접속 주소가 있을 때만 주소 조회 캐시를 만든다. 만들지 못해도 적재는 돈다."""
+    if not settings.reverse_geocode_cache_enabled:
+        return None
+    if settings.cache_valkey_url is None:
+        _LOGGER.warning(
+            "주소 조회 캐시가 켜져 있지만 KOR_TRAVEL_MAP_CACHE_VALKEY_URL이 없다. 캐시 없이 돈다."
+        )
+        return None
+    try:
+        return ValkeyReverseGeocodeCache.from_url(
+            settings.cache_valkey_url.get_secret_value(),
+            current_dataset=lambda: fetch_current_dataset(client, logger=_LOGGER),
+            stats=stats,
+        )
+    except (ValueError, ImportError) as error:
+        _LOGGER.warning("주소 조회 캐시를 만들지 못했다(%s). 캐시 없이 돈다.", type(error).__name__)
+        return None
+
+
 @resource(
     description=(
         "KorTravelMapSettings.kor_travel_geo_base_url 기반 kor-travel-geo reverse_geocoder. "
@@ -1273,6 +1297,7 @@ def reverse_geocoder_resource(_context: InitResourceContext) -> Iterator[Any]:
     # 켜져 있어서 좌표 하나가 왕복 1회일 수도 2회일 수도 있는데, 그 비율이 오늘
     # 어디에도 기록되지 않는다. 계수는 아무것도 바꾸지 않고 세기만 한다.
     stats = GeoCallStats()
+    cache: ValkeyReverseGeocodeCache | None = None
     try:
         client = KorTravelGeoRestClient(
             http,
@@ -1281,11 +1306,16 @@ def reverse_geocoder_resource(_context: InitResourceContext) -> Iterator[Any]:
             # 적재는 수 시간 돈다 — 과부하 geo의 504 한 번이 run을 끝내지 않게 한다.
             transient_attempts=GEO_LOAD_TRANSIENT_ATTEMPTS,
         )
+        cache = _reverse_geocode_cache(settings, client, stats)
         yield kor_travel_geo_reverse_geocoder(
             client,
             region_fallback_radius_km=0.1,
+            cache=cache,
         )
     finally:
+        if cache is not None:
+            with contextlib.suppress(Exception):
+                _run_async_resource_teardown(cache.aclose())
         # **`add_output_metadata`가 아니라 로그로 낸다.** 실패한 step은 output을 내지
         # 못하므로(`feature_operation_tracking._log_spend_on_failure`가 같은 이유를
         # 적어 두었다), metadata로만 내면 **정확히 증거가 가장 필요한 run에서 수가

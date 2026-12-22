@@ -574,6 +574,11 @@ async def load_mois_license_records_chunked(
     # 같은 snapshot을 다시 돌린 run은 이 시각보다 이미 새로 관측된 행을 다시 쓰지 않는다.
     # marker가 없으면(로컬·테스트) run 시각을 쓴다 — 매 run 재관측하지만 틀리지는 않다.
     observed_at = snapshot_at or fetched_at
+    # MOIS는 빈 답의 비율과 "좋은 좌표" 확인으로 geo 장애를 가리고, 찾을 수 없는 좌표에 표식을
+    # 남긴다. 캐시가 대신 답하면 장애 때의 빈 답이 표식으로 굳을 수 있어 언제나 geo에 묻는다.
+    without_cache = getattr(reverse_geocoder, "without_cache", None)
+    if without_cache is not None:
+        reverse_geocoder = cast("ReverseGeocoder", without_cache())
     prefetcher = (
         PrefetchingReverseGeocoder(reverse_geocoder, concurrency=plan.geocode_concurrency)
         if reverse_geocoder is not None
