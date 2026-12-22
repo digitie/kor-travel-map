@@ -2446,3 +2446,39 @@ n150 읽기 전용 같은 SQL 비교에서 고친 순위의 1위는 각각 03060
 - [ ] 로컬 prod 규모(61만 Feature)에서 위 네 문장의 개선 전/후 p50·p95와 추가 색인의 쓰기 비용과 채택 여부을 PR에 적는다.
 - [ ] 배포 뒤 n150 delta 창(1시간 이상)에서 관리자 시도 집계의 call당 실행 시간이 200 ms 미만이고, 이름 정렬 목록의 call당
   최대가 2 s 미만이다.
+
+## T-DOCS-MOVED
+
+조사는 아직 하지 않았다. 아래는 2026-12-22에 파일 이름과 머리말만 보고 뽑은 **시작 목록**이며 삭제 판정이 아니다.
+
+| 시작 목록 | 머리말에 적힌 상태 |
+|---|---|
+| `docs/etl/`의 `airkorea-feature-etl.md`, `kma-weather-etl.md`, `kma-load-removal.md`, `weather-feature-normalization.md`, `weather-forecast-incremental-ingest.md` | 제거 또는 퇴역 |
+| `docs/etl/`의 `kor-travel-transport-export-etl.md`, `krairport-feature-etl.md`, `krex-rest-area-feature-etl.md`, `opinet-place-price-etl.md`, `rest-area-food-etl.md`, `rest-area-fuel-link.md`, `transport-reference-places-etl.md` | ADR-138 이후 과거 기록 |
+| `docs/architecture/`의 `weather-functionality-removal.md`, `weather-transport-valkey-state.md`, `transport-separation-plan.md`, `geo-transport-odroid-host-move.md` | 설계 이력 |
+| `docs/runbooks/weather-forecast-guard.md`, `docs/reports/`의 공항·휴게소·교통 증거 보고서 | 확인 필요 |
+
+- [ ] 이름에 드러나지 않는 문서도 찾는다. `external-apis.md`, `data-model.md`, `rest-api.md`, `upstream-quota.md`, `notice-feature-etl.md`, `docker-app.md`처럼 일부만 해당하는 문서가 있다.
+- [ ] 문서마다 삭제, 축소, 유지 중 하나와 이유를 표로 남긴다. 같은 내용이 weather·transport 저장소에 있는지 확인하고, 없으면 먼저 옮긴다.
+- [ ] ADR은 지우지 않는다. 다른 문서가 세부 설계의 정본이라고 가리키는 경우(ADR-104·105·106·114 등) 남길 결정과 이유를 ADR로 옮긴 뒤 지운다.
+- [ ] `khoa-beach-info-etl.md`는 이름과 달리 지금도 쓰는 해수욕장 수집 문서다. 지우지 않는다.
+- [ ] 유지되는 교통 장소와 `transport_ref`, 과거 가격 조회의 설명은 현재 동작 문서에 남긴다.
+- [ ] 지운 문서를 가리키는 링크와 코드 주석(`src/kortravelmap/dto/weather.py`, `contracts/vnext/openapi-diff-v1.json` 등)을 고치고 링크 검사와 문서 시험을 통과한다.
+- [ ] 닫을 때 ADR-137·138의 운영 반영이 끝났음을 확인한 근거를 적는다.
+
+## T-FOREST-SOURCE
+
+- [ ] forest 내보내기로 만든 결과와 Map의 직접 수집 결과를 개수, `feature_id`, 좌표, 도형, 이름, 출처로 비교한다. id가 하나라도 다르면 바꾸지 않는다.
+- [ ] 코스 계산, 국립공원 우선 규칙, 100대 명산 묶음의 결과가 전과 같다.
+- [ ] 같은 제공자를 두 곳에서 부르는 비교 기간을 정하고, 끝나면 Map의 스케줄을 끈다.
+- [ ] "이 장소를 덮는 국립공원·보호지역" 응답이 전과 같다.
+- [ ] 되돌리는 방법을 확인한다.
+
+## T-FOREST-RETIRE
+
+- [ ] PinVi의 저장된 장소, 검색, 지도, 상세가 Map의 숲·산 feature 없이 동작하는 것을 운영에서 확인한다.
+- [ ] concierge, MCP, 큐레이션, 중복 정리가 숲·산 feature를 쓰지 않는다. 산림청 항목을 지웠을 때 관광공사·인허가 항목이 중복으로 나타나지 않는다.
+- [ ] 국립공원 경계 계산을 맡을 곳이 정해지고 옮겨졌다.
+- [ ] 수집기, 데이터셋 등록, 스케줄, 데이터, 관리 화면, 시험을 지우고 백업에서 되돌릴 수 있음을 확인한다.
+- [ ] forest로 옮긴 문서를 지운다. 대상은 `docs/etl/`의 `forest-feature-etl.md`, `hiking-course-etl.md`, `knps-feature-etl.md`, `docs/runbooks/knps-shelters-reimport.md`, `docs/execplan/knps-shelters-source-gap.md`와 여러 문서에 흩어진 산림청·국립공원 부분이다. forest에 같은 내용이 있는지 먼저 확인한다.
+- [ ] Map이 숲·산을 더 맡지 않는다는 새 결정 기록을 남긴다. ADR-135의 "Map은 목록과 조인 키" 규칙에서 숲·산을 빼는 내용이다.
