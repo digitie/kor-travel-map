@@ -20,3 +20,5 @@
   빠뜨린 파일은 없다. 이 40건에 지금 규칙을 적용하면 통합 시험은 3건, mocked e2e는 13건에서 건너뛴다.
 - base가 main이 아닌 PR은 범위를 줄이지 않는다. base를 바꿔도 CI가 다시 돌지 않아, 다른 branch와 비교해 건너뛴
   결과가 main으로 옮긴 뒤에도 성공으로 남기 때문이다.
+- push로 도는 CI는 main만 남겼다. `integration/t-vn`은 이제 없는 branch다. push가 낸 `gate`도 같은 커밋을 head로 하는
+  PR의 필수 검사로 쓰이는데, 그 실행은 PR에서만 도는 검사를 하지 않는다.

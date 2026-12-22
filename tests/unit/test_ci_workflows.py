@@ -625,3 +625,14 @@ def test_old_required_check_names_report_the_same_verdict_until_the_switch() -> 
         assert row["job"] in bridge["needs"]
         # 건너뜀을 인정하는 이름은 mocked e2e뿐이다.
         assert row.get("skippable") == ("mocked-e2e: e2e" if row["job"] == "mocked-e2e" else None)
+
+
+@pytest.mark.unit
+def test_push_runs_only_on_main() -> None:
+    """다른 branch의 push가 낸 `gate`는 PR에서만 도는 검사 없이 필수 검사를 통과시킨다."""
+
+    for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        triggers = workflow.get(True) or workflow.get("on") or {}
+        if "push" in triggers:
+            assert triggers["push"] == {"branches": ["main"]}, path.name
