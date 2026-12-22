@@ -17,6 +17,7 @@ from kortravelmap.core.exceptions import GeoRequestError
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.dto.geo_dataset import DatasetRef, GeoApplied
 from kortravelmap.geocoding import (
+    GEO_PROBE_REFERENCE,
     GeoCallStats,
     KorTravelGeoRestClient,
     ObservedReverseGeocoder,
@@ -41,6 +42,7 @@ DATA = "dd1-" + "b" * 32
 OTHER = "dd1-" + "c" * 32
 POINT = Coordinate(lon=Decimal("126.9240001"), lat=Decimal("37.526"))
 _LOGGER = logging.getLogger("test-reverse-geocode-cache")
+REFERENCE = (float(GEO_PROBE_REFERENCE.lon), float(GEO_PROBE_REFERENCE.lat))
 OPTIONS = ReverseGeocodeOptions(region_fallback_radius_km=0.1)
 
 
@@ -393,6 +395,21 @@ async def test_empty_answers_behind_the_cache_are_checked_against_a_known_coordi
     assert asked == (49 if outage else 120)
     checks = geo.reverse.count((float(POINT.lon), float(POINT.lat))) - 1
     assert checks == (1 if outage else 2)
+    # 기준 좌표는 답을 아는 좌표가 비었을 때만 묻는다.
+    assert geo.reverse.count(REFERENCE) == (1 if outage else 0)
+
+
+async def test_one_coordinate_that_became_empty_is_not_an_outage() -> None:
+    """geo가 바뀌어 저장된 좌표만 빈 답이 되면, 기준 좌표가 답하므로 적재를 계속한다."""
+    geo, store = _Geo(), _Store()
+    await _Run(geo, store).geocoder.observe(POINT)
+    run = _Run(geo, store)
+    await run.geocoder.observe(POINT)  # 캐시가 답했다
+    geo.empty, geo.known = True, {REFERENCE}
+    await run.geocoder.observe(Coordinate(lon=Decimal("127"), lat=Decimal("37")))
+    before = len(geo.reverse)
+    await etl._confirm_geo_behind_cache(run.stats)
+    assert geo.reverse[before:] == [(float(POINT.lon), float(POINT.lat)), REFERENCE]
 
 
 @pytest.mark.parametrize("outage", [True, False])
@@ -419,7 +436,8 @@ async def test_few_or_early_empty_answers_are_confirmed_before_writing(
     before = len(geo.reverse)
     with pytest.raises(GeoRequestError) if outage else contextlib.nullcontext():
         await etl._confirm_geo_behind_cache(run.stats)
-    assert geo.reverse[before:] == [(float(POINT.lon), float(POINT.lat))]
+    known = (float(POINT.lon), float(POINT.lat))
+    assert geo.reverse[before:] == ([known, REFERENCE] if outage else [known])
     if not outage:
         await etl._confirm_geo_behind_cache(run.stats)  # 확인한 빈 답은 다시 묻지 않는다
         assert len(geo.reverse) == before + 1
@@ -548,9 +566,11 @@ async def test_the_stored_value_of_a_known_answer_does_not_change() -> None:
     않으면 새 코드가 옛 규칙으로 만든 답을 최대 30일 동안 쓴다.
     """
 
-    def candidate(kind: str, distance: float, **address: str) -> dict[str, Any]:
+    def candidate(
+        kind: str, distance: float, confidence: float = 0.9, **address: str
+    ) -> dict[str, Any]:
         return {
-            "confidence": 0.9,
+            "confidence": confidence,
             "match_kind": kind,
             "address": {"full": "전체 주소", **address},
             "point": {"lon": 126.924, "lat": 37.526},
@@ -565,10 +585,36 @@ async def test_the_stored_value_of_a_known_answer_does_not_change() -> None:
             },
         }
 
+    doubtful = Coordinate(lon=POINT.lon, lat=Decimal("37.527"))
+
     def answer(request: httpx.Request) -> httpx.Response:
         current = {"version_token": VERSION, "data_token": DATA}
         if request.url.path == "/v2/dataset/version":
             return httpx.Response(200, json={"status": "OK", "available": True, "current": current})
+        if json.loads(request.content)["lat"] == float(doubtful.lat):
+            # 신뢰도가 낮은 가까운 후보와, 신뢰도가 높은 먼 후보.
+            candidates = [
+                candidate(
+                    "road",
+                    900.0,
+                    1.0,
+                    road_address="서울특별시 영등포구 국제금융로 10",
+                    postal_code="07326",
+                    legal_dong_code="1156011000",
+                    road_name_code="115603118001",
+                ),
+                candidate(
+                    "parcel",
+                    40.0,
+                    0.2,
+                    parcel_address="서울특별시 영등포구 여의도동 23",
+                    postal_code="07325",
+                    legal_dong_code="1156010100",
+                ),
+            ]
+            return httpx.Response(
+                200, json={"status": "OK", "candidates": candidates, "dataset": current}
+            )
         candidates = [
             candidate(
                 "road",
@@ -609,6 +655,28 @@ async def test_the_stored_value_of_a_known_answer_does_not_change() -> None:
             "road_name_code": None,
             "road_address_management_no": None,
             "zipcode": "07320",
+            "sido_name": "서울특별시",
+            "sigungu_name": "영등포구",
+        },
+        "sigungu_names": ["영등포구"],
+    }
+
+    store = _Store()
+    await _Run(cast("_Geo", answer), store).geocoder.observe(doubtful)
+    [value] = store.values.values()
+    assert json.loads(value) == {
+        # 신뢰도와 거리로 후보를 버리지 않는다. 대표는 가장 가까운 후보, 도로명은 먼 후보다.
+        "address": {
+            "road": "서울특별시 영등포구 국제금융로 10",
+            "legal": "서울특별시 영등포구 여의도동 23",
+            "admin": "여의동",
+            "bjd_code": "1156010100",
+            "admin_dong_code": None,
+            "sigungu_code": "11560",
+            "sido_code": "11",
+            "road_name_code": None,
+            "road_address_management_no": None,
+            "zipcode": "07325",
             "sido_name": "서울특별시",
             "sigungu_name": "영등포구",
         },

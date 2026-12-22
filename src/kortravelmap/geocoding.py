@@ -1890,6 +1890,11 @@ class KorTravelGeoRestClient:
 #: 빈 답 비율을 판정하는 최소 표본(Dagster ``GEOCODE_RATIO_MIN_SAMPLE``)과 같은 수다.
 _EMPTY_ANSWERS_PER_CHECK: Final[int] = 50
 
+#: geo가 살아 있는지 물어보는 고정 기준 좌표(서울시청, 내륙). 이 run에서 답을 아는 좌표와 함께 쓴다.
+GEO_PROBE_REFERENCE: Final[Coordinate] = Coordinate(
+    lon=Decimal("126.9779692"), lat=Decimal("37.5662952")
+)
+
 
 class _KorTravelGeoObservedReverseGeocoder:
     def __init__(
@@ -1957,7 +1962,9 @@ class _KorTravelGeoObservedReverseGeocoder:
         """캐시가 답한 좌표가 섞인 run의 빈 답이 geo 장애 때문이 아닌지 확인한다.
 
         캐시가 답을 채우면 run 전체의 빈 답 비율이 낮아져, geo가 빈 답만 내는 장애가 가려진다.
-        그래서 답을 아는 좌표를 geo에 직접 묻는다. 그 좌표도 비면 장애로 보고 run을 멈춘다. 빈 답
+        그래서 답을 아는 좌표를 geo에 직접 묻는다. 그 좌표가 비면 ``GEO_PROBE_REFERENCE``도 묻고, 둘
+        다 비면 장애로 보고 run을 멈춘다. 저장된 답은 옛 geo 코드의 것일 수 있다. geo가 바뀌어 그
+        좌표 하나만 빈 답이 된 것을 장애로 보면 다시 실행해도 같은 곳에서 멈춘다. 빈 답
         ``_EMPTY_ANSWERS_PER_CHECK``건마다, 그리고 적재 wrapper가 쓰기 직전에 한 번 부른다. 빈 답이
         먼저 오고 캐시의 답이 나중에 오거나 빈 답이 적은 run은 쓰기 직전의 확인이 잡는다. 캐시가
         답한 적이 없는 run은 전과 똑같이 비율로만 본다.
@@ -1965,12 +1972,14 @@ class _KorTravelGeoObservedReverseGeocoder:
         if self._known_good is None or not self._unconfirmed_empty:
             return
         self._unconfirmed_empty = 0
-        observation, _ = await self._observe(self._known_good)
-        if observation.address is None or observation.address.bjd_code is None:
-            raise GeoRequestError(
-                "kor-travel-geo가 전에 답한 좌표에도 빈 답을 낸다. 장애로 보고 멈춘다.",
-                upstream_unavailable=True,
-            )
+        for coord in (self._known_good, GEO_PROBE_REFERENCE):
+            observation, _ = await self._observe(coord)
+            if observation.address is not None and observation.address.bjd_code is not None:
+                return
+        raise GeoRequestError(
+            "kor-travel-geo가 전에 답한 좌표와 기준 좌표에 모두 빈 답을 낸다. 장애로 보고 멈춘다.",
+            upstream_unavailable=True,
+        )
 
     async def _observe(
         self, coord: Coordinate

@@ -172,6 +172,9 @@ class _KnpsGeometry:
 
 
 class _ReverseGeocoder:
+    def without_cache(self) -> _ReverseGeocoder:
+        return self
+
     async def __call__(self, coord: Coordinate) -> Address:
         lon = float(coord.lon)
         lat = float(coord.lat)
