@@ -88,13 +88,21 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
         "python scripts/ci_integration_scope.py scope"
     )
     integration = jobs["integration"]
-    assert integration["name"] == "pytest integration run (PostGIS, ${{ matrix.lane }})"
+    assert integration["name"] == (
+        "pytest integration run (PostGIS, ${{ matrix.lane }}, ${{ matrix.shard }}/2)"
+    )
     assert integration["needs"] == "changes"
     assert integration["if"] == "needs.changes.outputs.integration == 'true'"
     # lane은 공용 instance digest다(ADR-118). digest의 정본은 `_postgis_image.py`다 —
     # 워크플로가 그 값과 갈리면 CI가 prod major·collation이 아닌 이미지를 시험한다.
     assert integration["strategy"]["fail-fast"] is False
-    assert integration["strategy"]["matrix"] == {"include": _POSTGIS_LANES}
+    # lane이 하나일 때만 include가 두 조각 모두에 붙는다. 늘리면 lane × shard를 모두 적어야 한다.
+    shards = _shard_count(integration)
+    assert integration["strategy"]["matrix"]["include"] == _POSTGIS_LANES
+    assert len(_POSTGIS_LANES) == 1
+    integration_plan = _steps_by_name(integration)["이 조각의 시험 고르기"]["run"]
+    assert "--suite tests/integration " in integration_plan
+    assert f"--shard ${{{{ matrix.shard }}}} --shards {shards}" in integration_plan
     assert integration["env"] == {POSTGIS_IMAGE_ENV: "${{ matrix.image }}"}
     integration_steps = _steps_by_name(integration)
     integration_test = integration_steps[
@@ -111,13 +119,13 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     assert "--timeout=600 --timeout-method=thread" in integration_test
     assert 0 < int(integration["timeout-minutes"]) <= 120
     assert integration_steps["Preserve integration coverage data"]["run"] == (
-        "mv .coverage coverage-integration"
+        'mv .coverage "$RUNNER_TEMP/shard-record/coverage-integration"'
     )
-    integration_upload = integration_steps["Upload integration coverage data"]
+    integration_upload = integration_steps["Upload integration shard record"]
     assert integration_upload["with"]["name"] == (
-        "coverage-integration-data-${{ matrix.lane }}"
+        "shard-integration-${{ matrix.lane }}-${{ matrix.shard }}"
     )
-    assert integration_upload["with"]["path"] == "coverage-integration"
+    assert integration_upload["with"]["path"] == "${{ runner.temp }}/shard-record"
 
     # required check `pytest integration (PostGIS, pg18)`은 판정 job이 낸다. 실행이 통과했거나
     # 범위 판정이 건너뛰라고 했을 때만 통과하고, 실행했다면 unit + integration coverage를
@@ -135,16 +143,25 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
         '"${{ needs.integration.result }}" "${{ needs.changes.outputs.integration }}"'
     )
     assert "if" not in gate_steps["Integration run verdict"]
-    downloads = {
-        step["with"]["name"]
+    downloads = [
+        step["with"].get("name") or step["with"]["pattern"]
         for step in gate["steps"]
         if str(step.get("uses", "")).startswith("actions/download-artifact")
-    }
-    assert downloads == {upload["with"]["name"], integration_upload["with"]["name"]}
+    ]
+    assert downloads == [upload["with"]["name"], "shard-integration-${{ matrix.lane }}-*"]
+    # 실행했다면 조각의 합 확인을 건너뛸 수 없다.
+    union = gate_steps["통합 시험 조각의 합이 전체와 같은지"]
+    assert union["if"] == "needs.integration.result == 'success'"
+    assert f"verify --records .shards --shards {shards} " in union["run"]
     combine = gate_steps["Combine unit + integration coverage (fail_under)"]
     assert combine["if"] == "needs.integration.result == 'success'"
     assert combine["run"].splitlines() == [
-        "python -m coverage combine coverage-unit coverage-integration",
+        "python -m coverage combine coverage-unit \\",
+        *(
+            f"  .shards/shard-integration-${{{{ matrix.lane }}}}-{shard}/coverage-integration"
+            + (" \\" if shard < shards else "")
+            for shard in range(1, shards + 1)
+        ),
         "python -m coverage report --show-missing",
         "python -m coverage xml",
     ]
@@ -163,7 +180,7 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
         for step in job["steps"]
         if str(step.get("uses", "")).startswith("actions/upload-artifact")
     ]
-    assert len(uploads) == 2
+    assert len(uploads) == 3
     assert all(step["with"].get("if-no-files-found") != "error" for step in uploads)
 
     fixture = jobs["fixture-replay"]
@@ -315,7 +332,11 @@ def test_every_workflow_that_runs_integration_covers_every_lane() -> None:
                 continue
             where = f"{path.name}:{job_id}"
             seen.append(where)
-            assert job.get("strategy", {}).get("matrix") == {"include": _POSTGIS_LANES}, where
+            matrix = dict(job.get("strategy", {}).get("matrix", {}))
+            # 나눠 돌면 조각의 합을 판정 job이 확인한다(ci.yml). 수동 workflow는 나누지 않는다.
+            if where == "ci.yml:integration":
+                matrix.pop("shard")
+            assert matrix == {"include": _POSTGIS_LANES}, where
             assert job.get("strategy", {}).get("fail-fast") is False, where
             assert job.get("env", {}).get(POSTGIS_IMAGE_ENV) == "${{ matrix.image }}", where
     # 검사가 무엇을 봤는지의 하한 — 탐지가 비면 이 검사는 아무것도 증명하지 못한다.

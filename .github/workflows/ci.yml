@@ -324,7 +324,9 @@ jobs:
     #
     # 이 job은 시험만 돌린다 — unit을 기다리지 않는다. required check 이름과 coverage 합산
     # 판정은 아래 `integration-gate`가 낸다.
-    name: pytest integration run (PostGIS, ${{ matrix.lane }})
+    #
+    # 파일 단위로 나눠 두 runner에서 돈다(2026-12-23). 조각마다 PostGIS 컨테이너가 따로다.
+    name: pytest integration run (PostGIS, ${{ matrix.lane }}, ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
@@ -334,6 +336,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        shard: [1, 2]
+        # shard와 키가 겹치지 않아 두 조각 모두에 붙는다. lane을 더할 때는 lane × shard를 모두 적는다.
         include:
           - lane: pg18
             image: postgis/postgis@sha256:4a43e3c3e5d55b9208240fc71db543b79c638766280c625a425bd0a2390989c4
@@ -370,6 +374,21 @@ jobs:
         run: |
           pip install -c docker/constraints-dagster.txt "python-krmount-api @ git+https://github.com/digitie/python-krmount-api.git@942ff346bb3f5f1bdc816255749d927bb9fb4804"
 
+      - name: common 시험 조각 도구
+        uses: actions/checkout@v4
+        with:
+          repository: digitie/kor-travel-common
+          ref: 18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+          path: .kt-common
+          sparse-checkout: tools/shard_tests.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: 이 조각의 시험 고르기
+        run: |
+          python scripts/ci_test_shards.py --suite tests/integration \
+            --durations .github/test-durations/integration.json --shard ${{ matrix.shard }} --shards 2
+
       - name: Run integration tests (testcontainers PostGIS via Docker)
         # Docker는 ubuntu-latest runner에서 자동 제공.
         # 통합 테스트는 conftest의 pg_container fixture가 PostGIS 컨테이너 자동 부팅.
@@ -390,25 +409,25 @@ jobs:
         run: |
           pytest tests/integration -q \
             --timeout=600 --timeout-method=thread \
-            --cov=src/kortravelmap --cov-report=term \
+            --cov=src/kortravelmap --cov-report= \
             --cov-fail-under=0
 
       - name: Preserve integration coverage data
-        run: mv .coverage coverage-integration
+        run: mv .coverage "$RUNNER_TEMP/shard-record/coverage-integration"
 
-      - name: Upload integration coverage data
+      - name: Upload integration shard record
         uses: actions/upload-artifact@v4
         with:
           # leg마다 이름이 달라야 한다 — upload-artifact@v4는 같은 이름의 두 번째
-          # 업로드를 거부한다.
-          name: coverage-integration-data-${{ matrix.lane }}
-          path: coverage-integration
+          # 업로드를 거부한다. 파일이 없으면 판정 job의 조각 확인이 실패한다.
+          name: shard-integration-${{ matrix.lane }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-record
           if-no-files-found: ignore
           retention-days: 7
 
   integration-gate:
     # required check `pytest integration (PostGIS, pg18)`의 정본. 통합 실행이 통과했거나
-    # (`changes`가 건너뛰라고 했을 때만) 건너뛰었는지 보고, 실행했다면 unit과 통합의
+    # (`changes`가 건너뛰라고 했을 때만) 건너뛰었는지 보고, 실행했다면 조각의 합과 unit·통합의
     # coverage 원시 데이터를 합산해 pyproject `fail_under`(ADR-032)를 판정한다. 종전에는
     # integration이 unit을 `needs`로 기다려 이 합산을 pytest `--cov-append`로 했다.
     name: pytest integration (PostGIS, ${{ matrix.lane }})
@@ -451,18 +470,36 @@ jobs:
         with:
           name: coverage-unit-data
 
-      - name: Download integration coverage data
+      - name: common 시험 조각 도구
+        if: needs.integration.result == 'success'
+        uses: actions/checkout@v4
+        with:
+          repository: digitie/kor-travel-common
+          ref: 18a6e4db26429b5b8e4cbc184fea5b1b4f1b8ccd
+          path: .kt-common
+          sparse-checkout: tools/shard_tests.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download integration shard records
         if: needs.integration.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          name: coverage-integration-data-${{ matrix.lane }}
+          pattern: shard-integration-${{ matrix.lane }}-*
+          path: .shards
+
+      - name: 통합 시험 조각의 합이 전체와 같은지
+        if: needs.integration.result == 'success'
+        run: python .kt-common/tools/shard_tests.py verify --records .shards --shards 2 --durations-out integration-durations.json
 
       - name: Combine unit + integration coverage (fail_under)
         # 두 job은 같은 checkout 경로에서 돌아 원시 데이터의 파일 경로가 같다.
         # `coverage report`가 pyproject `fail_under`를 판정한다(미달 시 exit 2).
         if: needs.integration.result == 'success'
         run: |
-          python -m coverage combine coverage-unit coverage-integration
+          python -m coverage combine coverage-unit \
+            .shards/shard-integration-${{ matrix.lane }}-1/coverage-integration \
+            .shards/shard-integration-${{ matrix.lane }}-2/coverage-integration
           python -m coverage report --show-missing
           python -m coverage xml
 
@@ -475,6 +512,15 @@ jobs:
           name: coverage-xml-${{ matrix.lane }}
           path: coverage.xml
           if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload integration test durations
+        # `.github/test-durations/integration.json`을 갱신할 때 쓴다.
+        if: needs.integration.result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: durations-integration-${{ matrix.lane }}
+          path: integration-durations.json
           retention-days: 7
 
   fixture-replay:
