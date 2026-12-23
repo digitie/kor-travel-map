@@ -180,7 +180,11 @@ async def test_cli_import_mois_incremental_requires_cursor(
     assert rc == 2  # _EXIT_INVALID — cursor 누락
 
 
-_CLOSED_NDJSON = '{"service_slug":"general_restaurants","mng_no":"cli-1"}\n'
+# 싣지 않는 업종의 행은 기관 코드가 비어 있어도 폐업 처리를 막지 않는다.
+_CLOSED_NDJSON = (
+    '{"service_slug":"general_restaurants","mng_no":"cli-1"}\n'
+    '{"service_slug":"billiard_halls","mng_no":"cli-skip"}\n'
+)
 
 
 async def _active_feature_count(engine: AsyncEngine) -> int:

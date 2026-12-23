@@ -468,6 +468,10 @@ async def test_changed_authority_codes_hold_only_the_affected_rows(
         "golf_courses::2::C", "golf_courses::3::A", "ski_resorts::3::B"
     }  # fmt: skip
     metadata = {key: getattr(value, "value", value) for key, value in caught.value.metadata.items()}
+    # 실패로 끝나도 적재 결과가 모두 남는다.
+    assert metadata["mois_load_outcome"] == "complete"
+    assert metadata["mois_load_records_converted"] == 3
+    assert metadata["mois_geo_sido_conflicts"] == 0
     assert metadata["mois_authority_rows_held"] == 2
     assert metadata["mois_authority_rows_superseded"] == 1
     assert metadata["mois_rows_without_authority"] == {"golf_courses": 1}

@@ -204,9 +204,10 @@ LOSS_GUARD_MIN_SAMPLE: Final[int] = 200
 """
 
 LOSS_GUARD_DROP_RATIO: Final[float] = 0.5
+"""업종 누적 **데이터 무효** drop 비율 상한(종전 ``_DATASET_LOSS_DROP_RATIO``와 같은 값)."""
+
 NO_AUTHORITY_ROWS_ALLOWED: Final[int] = 10
 """기관 코드가 빈 행을 업종마다 이만큼(또는 1%)까지는 건너뛰고 성공으로 끝낸다."""
-"""업종 누적 **데이터 무효** drop 비율 상한(종전 ``_DATASET_LOSS_DROP_RATIO``와 같은 값)."""
 
 GEO_OUTAGE_MIN_LOOKUPS: Final[int] = 20
 """geo 장애 판정을 시작하는 최근 조회 수."""
@@ -634,8 +635,11 @@ class _SkippedRows:
             "mois_rows_without_authority": dict(self.without_authority),
         }
 
-    def failure(self) -> Failure:
-        """끝까지 적재한 뒤, 사람이 볼 것이 남았다고 알리는 실패. 다시 돌려도 결과가 같다."""
+    def failure(self, metadata: Mapping[str, object]) -> Failure:
+        """끝까지 적재한 뒤, 사람이 볼 것이 남았다고 알리는 실패. 다시 돌려도 결과가 같다.
+
+        실패한 step의 output metadata는 남지 않으므로 run 결과(``metadata``)를 실패에 싣는다.
+        """
         reasons: list[str] = []
         if self.found:
             counts = ", ".join(
@@ -656,7 +660,7 @@ class _SkippedRows:
                 + " ".join(reasons)
                 + " (docs/runbooks/mois-authority-identity.md)"
             ),
-            metadata=cast(Any, self.as_metadata()),
+            metadata=cast(Any, metadata),
             allow_retries=False,
         )
 
@@ -1141,7 +1145,7 @@ async def load_mois_license_records_chunked(
         )
     if outcome.complete and skipped.needs_operator:
         # 결과 tag가 이미 complete라 이어 달리기 sensor는 이 run을 잇지 않는다.
-        raise skipped.failure()
+        raise skipped.failure(metadata)
     if outcome.geocode_degraded_slugs and outcome.complete and outcome.full_coverage:
         previous = _degraded_full_run_since_last_complete(context)
         previous_degraded = (
