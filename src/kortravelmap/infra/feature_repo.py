@@ -82,6 +82,7 @@ from kortravelmap.category import (
     SEARCH_NAME_SUFFIX_TIER1_CODES,
     SEARCH_NAMED_DESTINATION_EXACT_GROUP,
 )
+from kortravelmap.core.address_region import is_north_korea_address
 from kortravelmap.core.events import has_required_event_details
 from kortravelmap.core.exceptions import (
     FeatureSearchCursorInvalidError,
@@ -5517,6 +5518,46 @@ async def _needs_coordinate_backfill(
     return bool(stored_is_null)
 
 
+_PROVIDER_BASE_HAS_COORD_SQL: Final[str] = """
+SELECT EXISTS (
+    SELECT 1 FROM feature.feature_base_field_values
+    WHERE feature_id = CAST(:feature_id AS uuid) AND field_path = 'core.coord'
+      AND source_entity_key = :source_entity_key AND value_geometry IS NOT NULL
+)
+"""
+
+
+async def _needs_coordinate_withdrawal(
+    session: AsyncSession, bundle: FeatureBundle, *, feature_id: str, source_entity_key: str
+) -> bool:
+    """북한 주소로 잘못 찾은 좌표를 같은 원본의 기존 행에서 걷어야 하는가.
+
+    원천 좌표가 없는 북한 소재 국가유산은 한때 주소로 찾은 남한의 점을 받았다. 이제 변환이 좌표를
+    내지 않지만, 원본이 같으면 본문을 다시 쓰지 않아 옛 점이 남는다. 이번 변환에 좌표가 없다는
+    것만으로는 걷지 않는다. geo가 잠시 답하지 못한 남한 장소도 그렇게 보인다.
+
+    이 원천이 적은 값(base)만 본다. 사람이 고친 좌표는 base가 아니라서 그대로 남고, 한 번 걷으면
+    다시 쓰지 않는다.
+    """
+    raw = bundle.source_record.raw_data
+    location = raw.get("location_text")
+    if (
+        (bundle.source_record.provider, bundle.source_record.dataset_key)
+        != ("python-krheritage-api", "krheritage_heritage_features")
+        or bundle.feature.coord is not None
+        or not _source_lacks_coordinate(raw)
+        or not isinstance(location, str)
+        or not is_north_korea_address(location)
+    ):
+        return False
+    return bool(
+        await session.scalar(
+            text(_PROVIDER_BASE_HAS_COORD_SQL),
+            {"feature_id": feature_id, "source_entity_key": source_entity_key},
+        )
+    )
+
+
 _EVENT_DETAILS_QUARANTINE_HOLD_SQL: Final[str] = """
 WITH entry AS (
     SELECT t.transition_id, t.transition_kind, t.reason_code, t.provider_dataset_id,
@@ -5929,11 +5970,20 @@ async def load_bundle(
             and target_id is not None
             and await is_stale(session, target_id, token)
         )
-    coord_backfill = (
+    # 같은 원본이어도 좌표를 새로 채우거나(결측 보정) 잘못 찾은 좌표를 걷으려고 본문을 다시 쓴다.
+    coord_repair = (
         not record_state.became_current
         and not feature_missing
         and resolved_feature_id is not None
-        and await _needs_coordinate_backfill(session, bundle, feature_id=resolved_feature_id)
+        and (
+            await _needs_coordinate_backfill(session, bundle, feature_id=resolved_feature_id)
+            or await _needs_coordinate_withdrawal(
+                session,
+                bundle,
+                feature_id=resolved_feature_id,
+                source_entity_key=record_state.source_entity_key,
+            )
+        )
         # 옛 artifact replay는 현재 원본이 아니다 — 그 본문을 쓰지 않는다(재투영과 같은 조건).
         and await _source_record_is_current_head(session, record_state)
     )
@@ -5941,7 +5991,7 @@ async def load_bundle(
     new_geo_values = address_column_values(new_address)
     stored: StoredGeoColumns | None = None
     guarded = False
-    if target_id is not None and (record_state.became_current or stale or coord_backfill):
+    if target_id is not None and (record_state.became_current or stale or coord_repair):
         stored = (
             prefetched[1]
             if prefetched is not None
@@ -5958,7 +6008,7 @@ async def load_bundle(
     # 기존 Feature 갱신 patch의 결과. 이 원천이 대표가 아니면 관측이 보조 관측으로 간다(ADR-133).
     patch_outcome: _ProviderPatchOutcome | None = None
 
-    if record_state.became_current or feature_missing or coord_backfill:
+    if record_state.became_current or feature_missing or coord_repair:
         feature_to_write = bundle.feature
         if guarded and stored is not None and "address" not in stored.overridden_columns():
             # 빈 답 가드: payload가 바뀐 행도 주소 열만은 저장값을 지킨다(나머지 필드는 패치).
