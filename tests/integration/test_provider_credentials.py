@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import traceback
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
 import httpx
 import pytest
-from kortravelcommon.secrets import SecretCipher, SecretDecryptError
+from kortravelcommon.provider_keys import AsyncProviderKeys, ProviderKeyUnavailable
+from kortravelcommon.secrets import SecretCipher
+from kortravelcommon.testing.provider_keys import PROVIDER_KEY_CASES, run_provider_key_case
 from kortravelmap.api import db as api_db
 from kortravelmap.api.admin_roles import ADMIN_ROLES_HEADER
 from kortravelmap.api.app import create_app
@@ -19,12 +19,7 @@ from kortravelmap.api.settings import ApiSettings
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
 from kortravelmap.infra import provider_credentials as credentials
 from kortravelmap.settings import CREDENTIAL_KEY_ENV, KorTravelMapSettings
@@ -52,7 +47,7 @@ async def client(
     monkeypatch.setenv(
         "KOR_TRAVEL_MAP_PG_DSN", api_runtime_engine.url.render_as_string(hide_password=False)
     )
-    credentials.credential_cache.clear()
+    credentials.reset_provider_keys()
     app = create_app(
         ApiSettings(
             admin_proxy_secret=SecretStr(_PROXY_SECRET),
@@ -66,7 +61,7 @@ async def client(
         ) as http:
             yield http
     finally:
-        credentials.credential_cache.clear()
+        credentials.reset_provider_keys()
         async with migrated_engine.begin() as connection:
             await connection.execute(text("DELETE FROM ops.provider_credentials"))
             await connection.execute(text("DELETE FROM ops.provider_credential_events"))
@@ -81,13 +76,13 @@ def _headers(role: str) -> dict[str, str]:
 
 
 async def _save(client: httpx.AsyncClient, value: str) -> httpx.Response:
-    return await client.patch(_PATH, json={"provider_credentials": {_NAME: value}})
+    return await client.patch(_PATH, json={"provider_keys": {_NAME: value}})
 
 
 def _item(response: httpx.Response) -> dict[str, Any]:
     assert response.status_code == 200, response.text
-    items = response.json()["data"]["provider_credentials"]
-    return next(item for item in items if item["name"] == _NAME)
+    items = response.json()["data"]["provider_keys"]
+    return next(item for item in items if item["key"] == _NAME)
 
 
 def _used() -> str | None:
@@ -125,7 +120,7 @@ async def test_save_use_replace_and_clear(
     assert _item(await _save(client, " "))["source"] == "db"
     assert _used() == _SECOND
 
-    response = await client.patch(_PATH, json={"clear_provider_credentials": [_NAME]})
+    response = await client.patch(_PATH, json={"provider_keys": {_NAME: None}})
     bodies.append(response.text)
     assert _item(response)["source"] == "env"
     assert _used() == _ENV_VALUE
@@ -167,10 +162,10 @@ async def test_missing_or_wrong_encryption_key(
 
     monkeypatch.setenv(CREDENTIAL_KEY_ENV, SecretCipher.generate_key())
     assert _item(await client.get(_PATH))["status"]["error"] == "SECRET_DECRYPT_FAILED"
-    with pytest.raises(credentials.ProviderCredentialUnreadable):
+    with pytest.raises(ProviderKeyUnavailable):
         _used()
     # 삭제하고 다시 저장하면 이어서 쓸 수 있다.
-    cleared = await client.patch(_PATH, json={"clear_provider_credentials": [_NAME]})
+    cleared = await client.patch(_PATH, json={"provider_keys": {_NAME: None}})
     assert _item(cleared)["source"] == "env"
     assert (await _save(client, _SECOND)).status_code == 200
     assert _used() == _SECOND
@@ -179,18 +174,18 @@ async def test_missing_or_wrong_encryption_key(
 async def test_only_admin_can_write_and_bad_input_is_not_echoed(
     client: httpx.AsyncClient, migrated_engine: AsyncEngine
 ) -> None:
-    body = {"provider_credentials": {_NAME: _FIRST}}
+    body = {"provider_keys": {_NAME: _FIRST}}
     for role in ("viewer", "operator"):
         assert (await client.patch(_PATH, json=body, headers=_headers(role))).status_code == 403
         assert (await client.get(_PATH, headers=_headers(role))).status_code == 200
     anonymous = {ADMIN_PROXY_SECRET_HEADER: "wrong"}
     assert (await client.patch(_PATH, json=body, headers=anonymous)).status_code in {401, 403}
     for bad in (
-        {"provider_credentials": {_NAME: f"{_FIRST} {_SECOND}"}},
-        {"provider_credentials": {_FIRST: _SECOND}},
-        {"provider_credentials": {_FIRST: {"value": _SECOND}}},
-        {"provider_credentials": [_FIRST]},
-        {"clear_provider_credentials": [_FIRST]},
+        {"provider_keys": {_NAME: f"{_FIRST} {_SECOND}"}},
+        {"provider_keys": {_FIRST: _SECOND}},
+        {"provider_keys": {_FIRST: {"value": _SECOND}}},
+        {"provider_keys": [_FIRST]},
+        {"provider_keys": {_FIRST: None}},
         {_FIRST: _SECOND},
     ):
         response = await client.patch(_PATH, json=bad)
@@ -202,110 +197,17 @@ async def test_only_admin_can_write_and_bad_input_is_not_echoed(
     assert count == 0
 
 
-async def test_crossed_updates_do_not_deadlock(
+async def test_busy_store_asks_to_retry(
     api_runtime_engine: AsyncEngine, client: httpx.AsyncClient
 ) -> None:
-    """저장과 삭제가 서로 엇갈린 두 요청도 같은 순서로 잠근다."""
-    other = "seoul_open_data_api_key"
-    body = {"provider_credentials": {_NAME: _FIRST, other: _FIRST}}
-    assert (await client.patch(_PATH, json=body)).status_code == 200
-    for _ in range(10):
-        responses = await asyncio.gather(
-            client.patch(
-                _PATH,
-                json={
-                    "provider_credentials": {_NAME: _SECOND},
-                    "clear_provider_credentials": [other],
-                },
-            ),
-            client.patch(
-                _PATH,
-                json={
-                    "provider_credentials": {other: _SECOND},
-                    "clear_provider_credentials": [_NAME],
-                },
-            ),
-        )
-        assert [response.status_code for response in responses] == [200, 200]
-
-
-async def test_write_failure_hides_the_ciphertext(
-    client: httpx.AsyncClient, migrated_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
-) -> None:
-    """PostgreSQL은 제약을 어긴 행 전체를 오류 문구에 적는다. 로그와 응답에는 종류만 남는다."""
-    async with migrated_engine.begin() as connection:
-        await connection.execute(
-            text(
-                "ALTER TABLE ops.provider_credentials "
-                "ADD CONSTRAINT ck_test_reject CHECK (name = 'none') NOT VALID"
-            )
-        )
-    try:
-        with pytest.raises(credentials.ProviderCredentialWriteError) as caught:
-            await _save(client, _FIRST)
-        exposed = "".join(traceback.format_exception(caught.value)) + caplog.text
-        assert "sqlstate=23514" in exposed
-        for secret in (_FIRST, "gAAAA", "Failing row"):
-            assert secret not in exposed
-    finally:
-        async with migrated_engine.begin() as connection:
-            await connection.execute(
-                text("ALTER TABLE ops.provider_credentials DROP CONSTRAINT ck_test_reject")
-            )
-
-
-async def test_lock_timeout_asks_to_retry(
-    api_runtime_engine: AsyncEngine, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
     assert (await _save(client, _FIRST)).status_code == 200
-    impatient = create_async_engine(
-        api_runtime_engine.url, connect_args={"server_settings": {"lock_timeout": "200ms"}}
-    )
-    monkeypatch.setattr(api_db, "_get_engine", lambda: impatient)
-    try:
-        async with AsyncSession(api_runtime_engine) as holder:
-            await holder.execute(text("SELECT 1 FROM ops.provider_credentials FOR UPDATE"))
-            response = await _save(client, _SECOND)
-    finally:
-        await impatient.dispose()
+    async with AsyncSession(api_runtime_engine) as holder:
+        await holder.execute(text("LOCK TABLE ops.provider_credentials IN EXCLUSIVE MODE"))
+        response = await _save(client, _SECOND)
     assert response.status_code == 503, response.text
-    assert response.json()["code"] == "LOCK_TIMEOUT"
+    assert response.json()["code"] == "PROVIDER_KEYS_BUSY"
     assert response.headers["Retry-After"] == "5"
     assert _used() == _FIRST
-
-
-async def test_rotate_reseals_with_the_first_key(
-    api_runtime_engine: AsyncEngine, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    old = KorTravelMapSettings(_env_file=None).credential_encryption_key
-    assert old is not None
-    assert (await _save(client, _FIRST)).status_code == 200
-    new = SecretCipher.generate_key()
-    sessions = async_sessionmaker(api_runtime_engine)
-    with pytest.raises(SecretDecryptError):
-        async with sessions.begin() as session:
-            await credentials.rotate_provider_credentials(
-                session, SecretCipher([new]), actor="test"
-            )
-    monkeypatch.setenv(CREDENTIAL_KEY_ENV, f"{new},{old.get_secret_value()}")
-    assert await credentials._rotate_main() == 1
-    monkeypatch.setenv(CREDENTIAL_KEY_ENV, new)
-    assert _used() == _FIRST
-
-
-async def test_api_process_reads_the_stored_key(
-    api_runtime_engine: AsyncEngine, client: httpx.AsyncClient
-) -> None:
-    sessions = async_sessionmaker(api_runtime_engine)
-    settings = KorTravelMapSettings(_env_file=None, place_research_api_key=None)
-    name = "place_research_api_key"
-    snapshot = await credentials.credential_cache.load(sessions, settings)
-    assert snapshot.resolve(settings, name) is None
-    response = await client.patch(_PATH, json={"provider_credentials": {name: _FIRST}})
-    assert response.status_code == 200, response.text
-    secret = (await credentials.credential_cache.load(sessions, settings)).resolve(settings, name)
-    assert secret is not None
-    assert secret.get_secret_value() == _FIRST
 
 
 async def test_runtime_role_cannot_rewrite_the_change_log(
@@ -319,3 +221,40 @@ async def test_runtime_role_cannot_rewrite_the_change_log(
         async with AsyncSession(api_runtime_engine) as session:
             with pytest.raises(DBAPIError, match="permission denied"):
                 await session.execute(text(statement))
+
+
+@pytest.mark.parametrize("case", PROVIDER_KEY_CASES, ids=lambda case: case.__name__)
+def test_shared_contract(case: Any, api_runtime_engine: AsyncEngine) -> None:
+    """공용 저장소의 계약을 Map의 표, 변경 기록, API 역할로 돌린다."""
+    url = api_runtime_engine.url
+
+    def make(encryption_key: str | None, environment: Mapping[str, str]) -> AsyncProviderKeys:
+        settings = KorTravelMapSettings(
+            _env_file=None,
+            credential_encryption_key=SecretStr(encryption_key) if encryption_key else None,
+            **{
+                item.name: SecretStr(environment[item.name]) if item.name in environment else None
+                for item in credentials.PROVIDER_CREDENTIALS
+            },
+        )
+        return credentials.api_provider_keys(create_async_engine(url), settings)
+
+    async def audit_count() -> int:
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as connection:
+                return int(
+                    await connection.scalar(
+                        text("SELECT count(*) FROM ops.provider_credential_events")
+                    )
+                    or 0
+                )
+        finally:
+            await engine.dispose()
+
+    try:
+        run_provider_key_case(
+            case, make, names=(_NAME, "seoul_open_data_api_key"), audit_count=audit_count
+        )
+    finally:
+        credentials.reset_provider_keys()

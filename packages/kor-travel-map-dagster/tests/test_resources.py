@@ -16,6 +16,7 @@ import psycopg
 import pytest
 from dagster import build_init_resource_context
 from kortravelmap.geocoding import GeoCallStats
+from kortravelcommon.provider_keys import ProviderKeys, ProviderKeyUnavailable
 from kortravelmap.infra import provider_credentials
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import SecretStr
@@ -539,12 +540,12 @@ def test_unread_credential_store_stops_the_fetch(
 ) -> None:
     """DB에 붙지 못하거나 표가 없으면 환경 변수의 키로 대신하지 않고 멈춘다."""
 
-    def fail(_dsn: str) -> list[tuple[str, str]]:
+    def fail(_keys: ProviderKeys) -> dict[str, object]:
         raise error
 
     monkeypatch.setenv("KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY", "super-secret-value")
-    monkeypatch.setattr(provider_credentials, "_read_rows_sync", fail)
-    with pytest.raises(provider_credentials.ProviderCredentialsUnavailable):
+    monkeypatch.setattr(ProviderKeys, "_read", fail)
+    with pytest.raises(ProviderKeyUnavailable):
         provider_credentials.effective_credential(KorTravelMapSettings(), "data_go_kr_service_key")
 
 

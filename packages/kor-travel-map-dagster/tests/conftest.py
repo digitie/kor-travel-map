@@ -6,6 +6,7 @@ import os
 from collections.abc import Iterator
 
 import pytest
+from kortravelcommon.provider_keys import ProviderKeys
 from kortravelmap.infra import provider_credentials
 
 # ADR-090 이후 ``KorTravelMapSettings.pg_dsn``에는 기본값이 없다 — 운영 process는
@@ -30,7 +31,7 @@ def empty_credential_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     위 placeholder 주소에는 붙을 수 없어 DB에서 행을 읽는 함수만 바꾼다. 저장한 키가 있거나 읽지
     못하는 경우는 그 시험이 이 함수를 다시 바꾼다.
     """
-    monkeypatch.setattr(provider_credentials, "_read_rows_sync", lambda _dsn: [])
-    provider_credentials.credential_cache.clear()
+    monkeypatch.setattr(ProviderKeys, "_read", lambda _keys: {})
+    provider_credentials.reset_provider_keys()
     yield
-    provider_credentials.credential_cache.clear()
+    provider_credentials.reset_provider_keys()
