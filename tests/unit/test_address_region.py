@@ -9,6 +9,7 @@ from kortravelmap.core.address_region import (
     is_north_korea_address,
     sido_conflicts,
 )
+from kortravelmap.core.venue_match import current_sido_name
 
 pytestmark = pytest.mark.unit
 
@@ -97,3 +98,25 @@ def test_sido_is_read_from_the_first_word(text: str | None, family: str | None) 
 )
 def test_sido_conflict(asked: str | None, answered: str | None, conflict: bool) -> None:
     assert sido_conflicts(asked, answered) is conflict
+
+
+#: 원천들이 시도를 적는 말(옛 이름·지금 이름·줄임말). ``광주``만 경기도 광주시와 헷갈려 뺀다.
+_SIDO_SPELLINGS = (
+    "서울특별시", "서울시", "서울", "부산직할시", "부산광역시", "부산시", "부산",
+    "대구직할시", "대구광역시", "대구시", "대구", "인천직할시", "인천광역시", "인천시", "인천",
+    "광주직할시", "광주광역시", "대전직할시", "대전광역시", "대전시", "대전",
+    "울산광역시", "울산시", "울산", "세종특별자치시", "세종시", "세종", "경기도", "경기",
+    "강원도", "강원특별자치도", "강원", "충청북도", "충북", "충청남도", "충남",
+    "전라북도", "전북특별자치도", "전북", "전라남도", "전남광주통합특별시", "전남",
+    "경상북도", "경북", "경상남도", "경남", "제주도", "제주특별자치도", "제주",
+)  # fmt: skip
+
+
+@pytest.mark.parametrize("spelling", _SIDO_SPELLINGS)
+def test_every_sido_spelling_agrees_with_its_current_name(spelling: str) -> None:
+    """이름만 바뀐 시도 때문에 인허가·표준데이터의 맞는 좌표를 버리지 않는다."""
+    address = f"{spelling} 가나다로 1"
+    assert address_sido_family(address) is not None
+    assert not is_north_korea_address(address)
+    assert not sido_conflicts(address, current_sido_name(spelling))
+    assert not sido_conflicts(address, spelling)
