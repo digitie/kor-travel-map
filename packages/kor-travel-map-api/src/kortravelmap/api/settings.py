@@ -303,7 +303,7 @@ class CacheTargetServicePrincipalSetting(BaseModel):
             raise ValueError("cache target service scopes must be unique")
         unknown = set(value) - _CACHE_TARGET_SERVICE_SCOPES
         if unknown:
-            raise ValueError("unknown cache target service scopes: " + ", ".join(sorted(unknown)))
+            raise ValueError("cache target service scopes contain an unknown scope")
         if frozenset(value) not in _CACHE_TARGET_SERVICE_SCOPES_ROLE:
             raise ValueError("cache target service scopes must match one exact role profile")
         return value

@@ -37,11 +37,20 @@ Map은 키를 헤더로만 받는다. 그래서 화면에는 서버에서 쓰는
 API가 시작하지 않는다. 오류에는 환경 변수 이름과 사유만 나온다. 해시로 넣는 키(`…_TOKEN_SHA256`)는 원문을 알 수 없어 형식만
 본다.
 
-배포하기 전에 값을 보이지 않고 확인한다.
+**배포할 때 키를 먼저 확인하고 migration은 그 뒤에 한다.** migration을 끝낸 다음 API가 시작하지 않으면, 이전 이미지로 돌아갈 때
+DB도 내려야 한다.
 
-```bash
-python -m kortravelcommon.service_tokens KOR_TRAVEL_MAP_API_SERVICE_TOKEN KOR_TRAVEL_MAP_API_OPS_READ_TOKEN
-```
+1. 지금 앱을 멈추기 전에, 새 API 이미지에 운영 설정을 그대로 주고 아래 명령만 돌린다. DB에는 접속하지 않고 값도 출력하지 않는다.
+
+   ```bash
+   python -m kortravelmap.api.settings_check
+   ```
+
+2. 문제가 나오면 `환경 변수 이름: 사유`를 보고 설정을 고친 뒤 다시 돌린다. `too_short`는 32자보다 짧은 값, `example_value`는
+   예시로 보이는 값, `bad_characters`는 헤더에 실을 수 없는 글자가 있는 값이다.
+3. `API runtime settings are valid`가 나오면 앱을 멈추고 migration으로 간다.
+
+API 컨테이너도 시작할 때 migration보다 먼저 같은 확인을 한다.
 
 ### 멈추지 않고 바꾸기
 
@@ -58,7 +67,7 @@ python -m kortravelcommon.service_tokens KOR_TRAVEL_MAP_API_SERVICE_TOKEN KOR_TR
 ## 되돌리기
 
 옛 이미지는 만료와 한도를 모른다. 그런 조건을 정한 사용 중인 키가 있으면 `alembic downgrade 488_common_admin_tables`가 아무것도
-바꾸지 않고 멈춘다. 그 키를 폐기하거나 조건을 비운 뒤 다시 내린다. 내리면 사용량 기록은 지워지고 키는 남는다. 명령을 실행하는
+바꾸지 않고 멈춘다. 이전 이미지로 돌아갈 때는 486까지 내리며 이때도 여기서 멈춘다. 그 키를 폐기하거나 조건을 비운 뒤 다시 내린다. 내리면 사용량 기록은 지워지고 키는 남는다. 명령을 실행하는
 방법은 [provider-credentials.md](provider-credentials.md) §이전 이미지로 되돌리기와 같다.
 
 `KOR_TRAVEL_MAP_API_PUBLIC_API_KEY_CACHE_TTL_S`는 없앴다. 설정에 남아 있으면 배포할 때 지운다.

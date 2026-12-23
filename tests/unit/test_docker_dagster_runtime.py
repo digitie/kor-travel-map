@@ -3050,7 +3050,7 @@ def test_api_entrypoint_settings_credential_preflight_precedes_migration() -> No
     raw_rejection = entrypoint.index(
         "raw manual Feature create token must not enter API container"
     )
-    settings_preflight = entrypoint.index("API runtime settings credential preflight failed")
+    settings_preflight = entrypoint.index("kortravelmap.api.settings_check || exit 1")
     credential_unset = entrypoint.index(
         "unset \\\n  KOR_TRAVEL_MAP_API_ADMIN_FEATURE_CREATE_TOKEN_SHA256"
     )
@@ -3104,7 +3104,7 @@ def test_api_entrypoint_exposes_manual_create_settings_only_to_app_runtime(
         "  shift 2\n"
         f"  exec '{alembic_stub}' \"$@\"\n"
         "fi\n"
-        'if [ "${1:-}" = "-" ]; then\n'
+        'if [ "${1:-}" = "-m" ] && [ "${2:-}" = "kortravelmap.api.settings_check" ]; then\n'
         "  label=settings-preflight\n"
         "  cat >/dev/null\n"
         'elif [ "${1:-}" = "-m" ] '
@@ -3672,7 +3672,7 @@ def test_api_entrypoint_keeps_the_single_dsn_but_strips_the_schema_owner_switch(
         '  if [ "${3:-}" = "heads" ]; then echo "300 (head)"; fi\n'
         "  exit 0\n"
         "fi\n"
-        'if [ "${1:-}" = "-" ]; then\n'
+        'if [ "${1:-}" = "-m" ] && [ "${2:-}" = "kortravelmap.api.settings_check" ]; then\n'
         "  label=settings-preflight\n"
         "  cat >/dev/null\n"
         'elif [ "${1:-}" = "-m" ] && [ "${2:-}" = "uvicorn" ]; then\n'
