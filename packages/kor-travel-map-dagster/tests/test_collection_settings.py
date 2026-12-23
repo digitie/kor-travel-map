@@ -142,6 +142,10 @@ def _loaded(crons: dict[str, str], status: DefaultScheduleStatus) -> dict[str, R
     return {schedule.name: schedule for schedule in repository.get_schedules()}
 
 
+# Dagster가 정의를 직렬화하면서 스스로 읽는 옛 속성이다.
+@pytest.mark.filterwarnings(
+    "ignore:Property `ScheduleDefinition.environment_vars` is deprecated:DeprecationWarning"
+)
 @pytest.mark.parametrize("stored", ["RUNNING", "STOPPED"])
 def test_stored_status_survives_a_cron_change(stored: str) -> None:
     """꺼 둔 일정은 주기를 바꾸고 정의를 다시 읽어도 꺼져 있고, 켜 둔 일정은 켜져 있다."""

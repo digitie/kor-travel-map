@@ -194,7 +194,7 @@ async def test_change_and_restore_keep_stopped_schedules_stopped(screen: _Screen
 
     saved = await screen.save(_CHANGED, 0)
     assert saved.status_code == 200, saved.text
-    assert saved.json()["data"]["result"] == "succeeded"
+    assert saved.json()["data"]["result"] == "accepted"
     changed = (await screen.items())[_PLACE]
     assert (changed["current"]["cron"], changed["revision"]) == (_CHANGED, 1)
     assert (changed["applied"], changed["enabled"]) == (True, False)
@@ -229,7 +229,7 @@ async def test_locked_too_often_and_stale_changes_are_refused(screen: _Screen) -
     wrong = await screen.save("99 2 11 * *", 0)
     assert wrong.json()["code"] == "PARAM_INVALID_CRON"
     stale = await screen.save(_CHANGED, 4)
-    assert (stale.status_code, stale.json()["code"]) == (409, "SCHEDULE_REVISION_CONFLICT")
+    assert (stale.status_code, stale.json()["code"]) == (409, "REVISION_CONFLICT")
     assert await read_schedule_settings(screen.engine) == {}
     assert screen.dagster.reloads == 0
 
