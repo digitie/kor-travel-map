@@ -224,10 +224,10 @@ NATIONALLY_UNIQUE_MNG_NO_SLUGS: Final[frozenset[str]] = frozenset(
 )
 """관리번호가 전국에서 고유한 업종. 식별값에 기관 코드를 넣지 않는다.
 
-2026-12-23 전국 파일을 세어 확인했다. 관리번호에 발급 기관이나 전국 일련번호가 들어 있다. **내용을 보고
-정하지 않고 업종으로 고정한다.** 기관 코드는 행정구역 개편으로 바뀌는데, 번호 안의 발급 기관은 옛 값
-그대로라 둘을 견주는 규칙은 개편 때마다 식별값을 바꾼다. 여기 없는 업종은 모두 기관 코드를 넣는다. 새
-업종을 승격할 때 빠뜨려도 장소가 합쳐지지 않는 쪽이다.
+2026-12-23 전국 파일을 세어 확인했다. 관리번호에 발급 기관이나 전국 일련번호가 들어 있다. **내용을
+보고 정하지 않고 업종으로 고정한다.** 기관 코드는 행정구역 개편으로 바뀌는데, 번호 안의 발급 기관은
+옛 값 그대로라 둘을 견주는 규칙은 개편 때마다 식별값을 바꾼다. 여기 없는 업종은 모두 기관 코드를
+넣는다. 새 업종을 승격할 때 빠뜨려도 장소가 합쳐지지 않는 쪽이다.
 """
 
 AUTHORITY_KEYED_SERVICE_SLUGS: Final[frozenset[str]] = (
@@ -743,9 +743,9 @@ def resolve_license_place_kind(slug: str) -> str:
 def license_source_entity_id(record: MoisLicensePlaceRecord) -> str:
     """MOIS 인허가 record의 ``source_entity_id``(자연키).
 
-    관리번호가 전국에서 고유한 업종(:data:`NATIONALLY_UNIQUE_MNG_NO_SLUGS`)은 ``{slug}::{mng_no}``,
-    나머지는 ``{slug}::{기관 코드}::{mng_no}``다. 뒤 업종에서 기관 코드가 비면 ``ValueError``다. 기관 없이
-    만들면 다른 기관의 장소와 합쳐진다.
+    관리번호가 전국에서 고유한 업종(:data:`NATIONALLY_UNIQUE_MNG_NO_SLUGS`)은
+    ``{slug}::{mng_no}``, 나머지는 ``{slug}::{기관 코드}::{mng_no}``다. 뒤 업종에서 기관 코드가
+    비면 ``ValueError``다. 기관 없이 만들면 다른 기관의 장소와 합쳐진다.
 
     Step C 폐업/취소가 변환 없이 폐업 record → feature 매칭 키를 뽑을 때 사용
     (bulk 적재 시와 동일 공식, ADR-009 — ``|`` 금지 ``::``).

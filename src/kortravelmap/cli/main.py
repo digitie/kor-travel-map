@@ -824,7 +824,7 @@ async def _cmd_mois_authority_changes(args: argparse.Namespace) -> int:
             )
             return _EXIT_INVALID
         pairs.append(AuthorityChange(old_id, new_id))
-    if not Path(args.source_db).is_file():
+    if not await asyncio.to_thread(Path(args.source_db).is_file):
         print("mois-authority-changes: 소스 DB 파일이 없습니다.", file=sys.stderr)
         return _EXIT_INVALID
 

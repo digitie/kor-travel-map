@@ -234,7 +234,7 @@ _ORDINARY_SCHEMA_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
 
 #: 기본값보다 좁힌 ``provider_sync`` 표.
 _PROVIDER_SYNC_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
-    # 486: 원천 식별값을 옮긴 기록. schema 소유자의 함수만 쓰고, 되돌릴 때 이 기록을 거꾸로 따라간다.
+    # 486: 원천 식별값을 옮긴 기록. schema 소유자의 함수만 쓰고, 되돌릴 때 거꾸로 따라간다.
     "source_identity_moves": ("SELECT",),
 }
 

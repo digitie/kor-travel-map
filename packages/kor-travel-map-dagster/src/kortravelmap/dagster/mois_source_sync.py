@@ -247,15 +247,14 @@ def _checkpoint_sqlite_wal(engine: Engine) -> None:
 def _discard_outdated_source_db(mois: Any, engine: Engine, db_path: str) -> None:
     """관리번호만으로 행을 구분하던 옛 소스 DB면 marker와 함께 지운다.
 
-    옛 파일은 기관끼리 덮여 행이 빠져 있고, 옛 행을 남기면 새 행과 함께 두 번 적재된다. 원천 파일을
-    다시 받으면 되는 값이라 옮기지 않고 버린다. marker를 먼저 지워, 다 받기 전에는 적재가 이 DB를 쓰지
-    못하게 한다.
+    옛 파일은 기관끼리 덮여 행이 이미 빠져 있다. 원천 파일을 다시 받으면 되는 값이라 옮기지 않고
+    버린다. marker를 먼저 지워, 다 받기 전에는 적재가 이 DB를 쓰지 못하게 한다.
     """
     if not mois.sqlite_storage_is_outdated(engine):
         return
     engine.dispose()
     _LOGGER.warning(
-        "MOIS 소스 DB가 관리번호만으로 행을 구분하던 옛 형식이다 — 지우고 전 업종을 다시 받는다(%s).",
+        "MOIS 소스 DB가 관리번호만으로 행을 구분하던 옛 형식이다 — 지우고 다시 받는다(%s).",
         db_path,
     )
     _sync_marker_path(db_path).unlink(missing_ok=True)

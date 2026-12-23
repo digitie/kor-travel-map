@@ -49,7 +49,7 @@ class _Record:
     lat: float | None = 37.566
     category: str | None = None
     title: str | None = None
-    opn_authority_code: str | None = None
+    opn_authority_code: str | None = "3000000"
     status_code: str | None = "01"
     status_name: str | None = "영업/정상"
     detail_status_code: str | None = None

@@ -29,6 +29,7 @@ from kortravelmap.infra.feature_repo import (
     FeatureLoadResult,
     ProviderEntityReobservationConflict,
 )
+from kortravelmap.infra.mois_authority_changes import AuthorityChange, AuthorityChanges
 from kortravelmap.providers.mois import (
     MOIS_SLUG_LOAD_ORDER,
     PROMOTED_SERVICE_SLUGS,
@@ -73,7 +74,7 @@ class _Record:
     place_name: str | None = "테스트 사업장"
     category: str | None = None
     title: str | None = None
-    opn_authority_code: str | None = None
+    opn_authority_code: str | None = "3000000"
     status_code: str | None = "01"
     status_name: str | None = "영업/정상"
     detail_status_code: str | None = None
@@ -424,6 +425,47 @@ def test_chunks_never_span_a_service_slug() -> None:
 def test_chunk_size_must_be_positive() -> None:
     with pytest.raises(ValueError, match="positive"):
         list(iter_slug_chunks([], 0))
+
+
+# -- 기관 코드 개편 ------------------------------------------------------------
+
+
+async def test_changed_authority_codes_stop_the_run_before_the_first_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """그대로 적재하면 같은 장소가 둘이 된다. 사람이 옮길 때까지 시작하지 않는다."""
+    found = AuthorityChanges(
+        changes=(AuthorityChange("golf_courses::1::A", "golf_courses::2::A"),),
+        ambiguous=("ski_resorts::1::B",),
+    )
+    asked: list[dict[str, Any]] = []
+
+    async def _find(_self: Any, **kwargs: Any) -> AuthorityChanges:
+        asked.append(kwargs)
+        return found
+
+    monkeypatch.setattr(_FakeClient, "find_mois_authority_changes", _find, raising=False)
+    plan = replace(
+        _plan(), service_slugs=("golf_courses", "ski_resorts"), source_db_path="/x/mois.db"
+    )
+    geocoder = _Geocoder()
+    with pytest.raises(Failure, match="golf_courses 1, ski_resorts 1") as caught:
+        await _run(_snapshot(per_slug=2), _FakeDb(), geocoder=geocoder, plan=plan)
+    assert caught.value.allow_retries is False
+    assert asked == [
+        {
+            "source_db_path": "/x/mois.db",
+            "service_slugs": ("golf_courses", "ski_resorts"),
+            "dataset_key": "mois_license_features_bulk",
+        }
+    ]
+
+    # 관리번호가 전국에서 고유한 업종만 고른 run은 묻지 않는다.
+    await _run(
+        _snapshot(per_slug=2), _FakeDb(), geocoder=geocoder,
+        plan=replace(_plan(), source_db_path="/x/mois.db"),
+    )
+    assert len(asked) == 1
 
 
 # -- 크래시 → 재개 --------------------------------------------------------------
