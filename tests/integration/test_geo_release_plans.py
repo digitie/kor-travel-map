@@ -254,14 +254,21 @@ async def test_items_follow_the_db_operations_and_the_core_policy(
     for item in items:
         by_op.setdefault(item.operation_key, []).append(item)
 
-    # KNPS — job 하나에 dataset 다섯, 항목도 다섯이고 run_config가 dataset마다 다르다.
+    # KNPS — job 하나에 dataset 다섯, 항목도 다섯이고 run_config가 dataset마다 다르다. forest로
+    # 옮기는 자료는 갱신 정책이 꺼져 있어(485) skipped(disabled)이고 문화자원만 남는다.
+    running = {"knps_cultural_resources", "knps_hazard_zones", "knps_linear_facilities",
+               "knps_park_boundaries"}
     for operation_key, resources in (
         (_KNPS_POINTS, ("knps_point_dataset_key", "knps_point_records")),
         (_KNPS_GEOMETRY, ("knps_geometry_dataset_key", "knps_geometry_records")),
     ):
         knps = by_op[operation_key]
         assert len(knps) == 5
-        assert all(item.state == "pending" for item in knps)
+        for item in knps:
+            on = item.datasets[0].dataset_key in running
+            assert (item.state, item.state_reason) == (
+                ("pending", None) if on else ("skipped", "disabled")
+            ), item.datasets
         assert {
             json_key
             for item in knps
@@ -640,6 +647,42 @@ def test_launch_gate_tolerates_malformed_run_config() -> None:
 
 
 # -- 센서 전이(T-GR-05) --------------------------------------------------------------------------
+
+
+async def test_a_policy_turned_off_after_planning_stops_the_item(
+    migrated_session: AsyncSession,
+) -> None:
+    """계획을 만든 뒤 끈 자료도 내지 않는다. 여러 자료를 싣는 항목은 모두 꺼졌을 때만이다."""
+    plan = await _baseline_then(migrated_session, REF_B)
+    item = next(i for i in plan.items if i.operation_key == "feature_place_mcst_culture_job")
+    ids = list(item.provider_dataset_ids)
+    assert len(ids) > 1
+
+    async def turn_off(dataset_ids: list[int]) -> None:
+        await migrated_session.execute(
+            text(
+                "INSERT INTO ops.provider_refresh_policies "
+                "(provider_dataset_id, source_kind, enabled) "
+                "SELECT provider_dataset_id, source_kind, false "
+                "FROM provider_sync.provider_datasets WHERE provider_dataset_id = ANY(:ids)"
+            ),
+            {"ids": dataset_ids},
+        )
+
+    async def request(attempt: int) -> bool:
+        return await geo_release_repo.mark_item_requested(
+            migrated_session, plan.plan_id, item.position, attempt_seq=attempt, run_key=f"k{attempt}"
+        )
+
+    await turn_off(ids[:1])
+    assert await request(1)
+    assert await geo_release_repo.requeue_item(migrated_session, plan.plan_id, item.position) == 2
+    await turn_off(ids[1:])
+    assert not await request(2)
+    after = await geo_release_repo.get_geo_release_plan(migrated_session, plan.plan_id)
+    assert after is not None
+    closed = next(i for i in after.items if i.position == item.position)
+    assert (closed.state, closed.state_reason) == ("skipped", "disabled")
 
 
 async def test_sensor_transitions_request_settle_and_requeue(

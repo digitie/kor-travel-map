@@ -285,10 +285,13 @@ def launch_blocked_reason(
 #: ADR-109 결정 5.3의 표기와 다르다, acceptance §T-GR-04 구현 메모).
 _CANDIDATE_OPERATIONS_SQL: Final = text(
     """
-SELECT operation.operation_key, dataset.provider_dataset_id, dataset.provider, dataset.dataset_key
+SELECT operation.operation_key, dataset.provider_dataset_id, dataset.provider, dataset.dataset_key,
+       COALESCE(policy.enabled, true) AS policy_enabled
   FROM provider_sync.provider_dataset_operations AS operation
   JOIN provider_sync.provider_datasets AS dataset
     ON dataset.provider_dataset_id = operation.provider_dataset_id
+  LEFT JOIN ops.provider_refresh_policies AS policy
+    ON policy.provider_dataset_id = dataset.provider_dataset_id
  WHERE operation.operation_kind = 'refresh'
    AND operation.is_enabled
    AND dataset.is_active
@@ -359,7 +362,8 @@ async def build_release_items(
 ) -> list[GeoReleaseItemSpec]:
     """현재 DB의 실행 가능한 operation·dataset으로 항목 후보를 만든다 — 순서까지 정한 목록.
 
-    ``(operation_key, run_config)``가 같은 dataset은 한 항목(run 1개)으로 묶는다.
+    ``(operation_key, run_config)``가 같은 dataset은 한 항목(run 1개)으로 묶는다. 묶은 dataset의 갱신
+    정책이 모두 꺼져 있으면 그 항목은 ``skipped(disabled)``다.
     """
     rows = (await session.execute(_CANDIDATE_OPERATIONS_SQL)).mappings().all()
     pending_ids = [
@@ -379,6 +383,7 @@ async def build_release_items(
             )
         ).mappings()
         stale = {int(row["provider_dataset_id"]): int(row["stale"]) for row in stale_rows}
+    policy_enabled = {int(row["provider_dataset_id"]): bool(row["policy_enabled"]) for row in rows}
     grouped: dict[tuple[str, str | None], list[tuple[GeoReleaseDataset, dict[str, Any] | None]]]
     grouped = defaultdict(list)
     for row in rows:
@@ -400,6 +405,10 @@ async def build_release_items(
     for (operation_key, _), members in grouped.items():
         state, reason = _classify(operation_key)
         datasets = tuple(sorted((m[0] for m in members), key=lambda d: d.provider_dataset_id))
+        if state == "pending" and not any(
+            policy_enabled[d.provider_dataset_id] for d in datasets
+        ):
+            state, reason = "skipped", "disabled"
         specs.append(
             GeoReleaseItemSpec(
                 operation_key=operation_key,
@@ -849,14 +858,38 @@ RETURNING attempt_seq
 )
 
 
+#: 계획을 만든 뒤 정책을 끈 항목. dataset이 모두 꺼졌을 때만 건너뛴다.
+_SKIP_POLICY_DISABLED_SQL: Final = text(
+    """
+UPDATE ops.kor_travel_geo_release_items AS item
+   SET state = 'skipped', state_reason = 'disabled', updated_at = now()
+ WHERE item.plan_id = :plan_id AND item."position" = :position AND item.state = 'pending'
+   AND NOT EXISTS (
+       SELECT 1
+         FROM unnest(item.provider_dataset_ids) AS member(provider_dataset_id)
+         LEFT JOIN ops.provider_refresh_policies AS policy
+           ON policy.provider_dataset_id = member.provider_dataset_id
+        WHERE COALESCE(policy.enabled, true)
+   )
+RETURNING item.plan_id
+"""
+)
+
+
 async def mark_item_requested(
     session: AsyncSession, plan_id: int, position: int, *, attempt_seq: int, run_key: str
 ) -> bool:
     """대기 항목을 ``requested``로 — 센서가 RunRequest를 내기 직전. 계획은 ``running``이 된다.
 
     ``attempt_seq``가 다르거나 이미 대기가 아니면 False(다른 tick이 먼저 냈다 — 내지 않는다).
+    그 사이 갱신 정책이 모두 꺼졌으면 항목을 ``skipped(disabled)``로 닫고 False다.
     """
     await session.execute(_PLAN_LOCK_SQL)
+    skipped = await session.execute(
+        _SKIP_POLICY_DISABLED_SQL, {"plan_id": plan_id, "position": position}
+    )
+    if skipped.first() is not None:
+        return False
     marked = (
         await session.execute(
             _MARK_REQUESTED_SQL,

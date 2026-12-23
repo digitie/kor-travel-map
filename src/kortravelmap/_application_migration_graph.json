@@ -489,6 +489,12 @@
         "483_cluster_notice_points"
       ],
       "revision": "484_provider_credentials"
+    },
+    {
+      "down_revision": [
+        "484_provider_credentials"
+      ],
+      "revision": "485_forest_overlap_pause"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

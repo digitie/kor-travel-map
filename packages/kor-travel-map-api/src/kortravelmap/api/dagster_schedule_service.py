@@ -16,6 +16,7 @@ from kortravelmap.core.feature_operation import (
     DATASET_CONFIGURED_OPERATION_RESOURCES,
     EXECUTION_SCOPES_TAG,
 )
+from kortravelmap.infra.provider_refresh_policy_repo import list_operation_refresh_states
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +36,7 @@ from kortravelmap.api.response import make_meta
 from kortravelmap.api.settings import ApiSettings
 
 __all__ = [
+    "DagsterSchedulePolicyDisabled",
     "DagsterScheduleValidationError",
     "DagsterScheduleStorageUnavailable",
     "DagsterScheduleIdempotencyConflict",
@@ -52,6 +54,7 @@ __all__ = [
     "resolve_schedule_active_claim",
     "run_schedule_now",
     "schedule_overrides",
+    "schedule_policy_disabled",
     "upsert_schedule_override",
     "update_schedule",
 ]
@@ -67,6 +70,10 @@ _ADMIN_MANUAL_TRIGGER_TAG: Final = "kor_travel_map.admin_manual_trigger"
 
 class DagsterScheduleValidationError(ValueError):
     """운영자 schedule 입력이 실행 전에 거부되었음을 나타낸다."""
+
+
+class DagsterSchedulePolicyDisabled(DagsterScheduleValidationError):
+    """schedule이 싣는 자료의 갱신 정책이 모두 꺼져 있어 시작하거나 실행하지 않는다."""
 
 
 class DagsterScheduleStorageUnavailable(RuntimeError):
@@ -302,6 +309,40 @@ def _single_declared_dataset_key(execution_scopes_tag: str | None) -> str | None
     if not isinstance(dataset_key, str) or not dataset_key or dataset_key != dataset_key.strip():
         return None
     return dataset_key
+
+
+def schedule_policy_disabled(
+    states: dict[str, dict[str, bool]],
+    *,
+    job_name: str | None,
+    execution_scopes_tag: str | None,
+) -> bool:
+    """schedule이 싣는 자료의 갱신 정책이 모두 꺼졌는지.
+
+    job 하나를 자료별 schedule이 나눠 쓰면(KNPS) schedule tag가 선언한 자료만 본다. 여러 자료를
+    한 번에 싣는 job은 하나라도 켜져 있으면 돌린다.
+    """
+    members = states.get(job_name or "", {})
+    dataset_key = _single_declared_dataset_key(execution_scopes_tag)
+    if dataset_key in members:
+        return not members[dataset_key]
+    return bool(members) and not any(members.values())
+
+
+async def _require_policy_enabled(session: AsyncSession, schedule: DagsterSchedule) -> None:
+    try:
+        states = await list_operation_refresh_states(session)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        raise DagsterScheduleStorageUnavailable("갱신 정책을 조회할 수 없습니다.") from exc
+    if schedule_policy_disabled(
+        states,
+        job_name=schedule.pipeline_name,
+        execution_scopes_tag=schedule._execution_scopes_tag,
+    ):
+        raise DagsterSchedulePolicyDisabled(
+            "이 스케줄이 수집하는 데이터셋의 갱신 정책이 꺼져 있습니다."
+        )
 
 
 def _cron_part_is_valid(part: str, *, min_value: int, max_value: int) -> bool:
@@ -1790,6 +1831,7 @@ async def mutate_schedule_state(
     selector = _schedule_selector(schedule, urls)
     variables: dict[str, object]
     if command == "start":
+        await _require_policy_enabled(session, schedule)
         query = _DAGSTER_START_SCHEDULE_MUTATION
         variables = {"selector": selector}
         result_key = "startSchedule"
@@ -1972,6 +2014,7 @@ async def run_schedule_now(
             ),
             started_at=started_at,
         )
+    await _require_policy_enabled(session, schedule)
     reason = body.reason if body else None
     run_config, operation_tags = _admin_feature_operation_launch(
         schedule.pipeline_name, schedule._execution_scopes_tag

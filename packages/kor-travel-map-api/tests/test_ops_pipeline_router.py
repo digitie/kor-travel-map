@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -318,6 +320,11 @@ def client(session: _FakeSession, monkeypatch: pytest.MonkeyPatch) -> TestClient
         "schedule_overrides",
         _empty_schedule_overrides,
     )
+
+    async def _no_refresh_states(_session: Any) -> dict[str, dict[str, bool]]:
+        return {}
+
+    monkeypatch.setattr(dagster_schedule, "list_operation_refresh_states", _no_refresh_states)
     monkeypatch.setattr(
         dagster_schedule,
         "execute_audited_schedule_command",
@@ -3098,6 +3105,58 @@ def test_schedule_command_start_mutates_state(
     assert data["schedule_status"] == "RUNNING"
     assert session.schedule_audit_events[0]["actor"] == "local-dev"
     assert session.schedule_audit_events[0]["reason"] == "운영 재개"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["start", "run"])
+def test_schedule_of_a_paused_dataset_neither_starts_nor_runs(
+    command: str, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """갱신 정책이 꺼진 자료의 일정은 Dagster에 아무것도 보내지 않고 막는다."""
+
+    async def _states(_session: Any) -> dict[str, dict[str, bool]]:
+        return {"feature_place_krforest_arboretums_job": {"krforest_arboretums": False}}
+
+    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY
+        return _SCHEDULES_GRAPHQL_PAYLOAD
+
+    monkeypatch.setattr(dagster_schedule, "list_operation_refresh_states", _states)
+    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
+
+    response = client.post(
+        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        json={"command": command, "reason": "수집 확인"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "POLICY_DISABLED"
+
+
+@pytest.mark.unit
+def test_policy_check_reads_only_the_dataset_the_schedule_declares() -> None:
+    """KNPS는 job 하나를 자료별 일정이 나눠 쓴다. 형제 자료의 정책이 섞이지 않아야 한다."""
+
+    job = "feature_place_knps_points_job"
+    states = {
+        job: {"knps_shelters": False, "knps_cultural_resources": True},
+        "all_off_job": {"a": False, "b": False},
+    }
+
+    def disabled(job_name: str | None, dataset_key: str | None = None) -> bool:
+        tag = json.dumps([{"dataset_key": dataset_key}]) if dataset_key else None
+        return dagster_schedule.schedule_policy_disabled(
+            states, job_name=job_name, execution_scopes_tag=tag
+        )
+
+    assert disabled(job, "knps_shelters")
+    assert not disabled(job, "knps_cultural_resources")
+    # 자료를 고르지 않는 실행은 하나라도 켜져 있으면 막지 않는다.
+    assert not disabled(job)
+    assert disabled("all_off_job")
+    # 정책 대상이 아닌 job과 job이 없는 일정은 막지 않는다.
+    assert not disabled("consistency_job")
+    assert not disabled(None)
 
 
 @pytest.mark.unit

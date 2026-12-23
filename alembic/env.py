@@ -62,7 +62,7 @@ target_metadata = metadata
 
 _USE_SCHEMA_OWNER_ROLE_ENV = "KOR_TRAVEL_MAP_ALEMBIC_USE_SCHEMA_OWNER_ROLE"
 _BASELINE_REVISION = "400"
-# 여기까지는 내릴 수 있다. 이 revision 위에는 자기 표만 지우는 revision만 둔다.
+# 여기까지는 내릴 수 있다. 이 revision 위에는 자기가 만든 표와 색인만 지우는 revision만 둔다.
 _DOWNGRADE_FLOOR = "483_cluster_notice_points"
 
 

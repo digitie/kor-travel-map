@@ -142,6 +142,13 @@ def client(data: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Iterator[Te
 
     app.state.ops_schedule_overrides = overrides
     app.state.ops_schedule_overrides_loader = load_overrides
+    refresh_states: dict[str, dict[str, bool]] = {}
+
+    async def load_refresh_states() -> dict[str, dict[str, bool]]:
+        return refresh_states
+
+    app.state.ops_refresh_states = refresh_states
+    app.state.ops_refresh_states_loader = load_refresh_states
     with TestClient(app) as test:
         yield test
         assert test.portal
@@ -215,6 +222,30 @@ def test_schedule_and_sensor_actions(client: TestClient, data: dict[str, Any]) -
     assert not first["allowed_actions"]
     assert not second["allowed_actions"]
     assert sensor["allowed_actions"]
+
+
+def test_schedule_of_a_paused_dataset_offers_no_start_or_run(
+    client: TestClient, data: dict[str, Any]
+) -> None:
+    assert isinstance(client.app, FastAPI)
+    schedule = data["repositoryOrError"]["schedules"][0]
+    schedule["scheduleState"]["status"] = "STOPPED"
+    schedule["tags"] = [
+        {"key": "kor_travel_map.execution_scopes", "value": '[{"dataset_key": "paused"}]'}
+    ]
+    states = client.app.state.ops_refresh_states
+    states["sync"] = {"paused": False, "running": True}
+
+    def reasons() -> dict[str, str | None]:
+        reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
+        return {a.action: a.disabled_reason for a in reply.data.items[0].allowed_actions}
+
+    assert {k: v for k, v in reasons().items() if v == "POLICY_DISABLED"}.keys() == {
+        "schedule.start",
+        "job.launch",
+    }
+    states["sync"]["paused"] = True
+    assert "POLICY_DISABLED" not in reasons().values()
 
 
 @pytest.mark.parametrize(

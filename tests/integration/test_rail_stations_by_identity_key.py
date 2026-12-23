@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import text
 
-from kortravelmap.infra.feature_repo import rail_stations_by_identity_key
+from kortravelmap.infra.feature_repo import (
+    _RAIL_STATIONS_BY_IDENTITY_KEY_SQL,
+    rail_stations_by_identity_key,
+)
 from tests.integration._subtype_seed import seed_feature_subtype
 
 if TYPE_CHECKING:
@@ -107,3 +111,49 @@ async def test_finds_public_stations_for_many_keys_in_one_query(
     }
     assert len(rows) == 3
     assert all((row["lon"], row["lat"]) == pytest.approx((126.97, 37.55)) for row in rows)
+
+
+async def test_reads_only_the_stations_of_the_keys(migrated_session: AsyncSession) -> None:
+    """역이 많아도 키로 바로 찾는다. 역 전체를 읽던 때는 버퍼가 역 수에 비례했다."""
+    await migrated_session.execute(
+        text(
+            """
+            WITH station AS (
+                INSERT INTO feature.features (
+                    feature_id, kind, name, category, coord,
+                    lifecycle_state, publication_state, quality_state
+                )
+                SELECT gen_random_uuid(), 'place', '역 ' || n, '06030200',
+                       x_extension.ST_SetSRID(x_extension.ST_MakePoint(127, 37), 4326),
+                       'active', 'published', 'valid'
+                  FROM generate_series(1, 1500) AS n
+                RETURNING feature_id, name
+            )
+            INSERT INTO feature.feature_places (feature_id, kind, place_kind, facility_info)
+            SELECT feature_id, 'place', 'rail_station',
+                   jsonb_build_object('transport_ref', jsonb_build_object('lines',
+                       jsonb_build_array(jsonb_build_object('identity_key', name || '|1'),
+                                         jsonb_build_object('identity_key', name || '|2'))))
+              FROM station
+            """
+        )
+    )
+    keys = [f"역 {n}|{line}" for n in range(1, 11) for line in (1, 2)]
+    # 통계가 있을 때와 없을 때(올린 직후) 모두 색인을 쓴다.
+    for statement in (None, "ANALYZE feature.feature_places", "ANALYZE feature.features"):
+        if statement is not None:
+            await migrated_session.execute(text(statement))
+        raw = (
+            await migrated_session.execute(
+                text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + _RAIL_STATIONS_BY_IDENTITY_KEY_SQL),
+                {"identity_keys": keys},
+            )
+        ).scalar_one()
+        [plan] = json.loads(raw) if isinstance(raw, str) else raw
+        assert "idx_feature_places_transport_lines" in json.dumps(plan), plan
+        buffers = plan["Plan"]["Shared Hit Blocks"] + plan["Plan"]["Shared Read Blocks"]
+        assert buffers < 600, (statement, buffers, plan)
+    rows = await rail_stations_by_identity_key(migrated_session, identity_keys=keys)
+    assert {row["identity_key"]: row["name"] for row in rows} == {
+        key: key.split("|")[0] for key in keys
+    }

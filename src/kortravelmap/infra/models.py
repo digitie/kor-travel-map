@@ -1603,6 +1603,12 @@ class FeaturePlaceRow(_FeatureSubtypeBase):
             "feature_id",
             postgresql_where=text("business_hours IS NOT NULL"),
         ),
+        Index(
+            "idx_feature_places_transport_lines",
+            text("(facility_info #> '{transport_ref,lines}'::text[]) jsonb_path_ops"),
+            postgresql_using="gin",
+            postgresql_where=text("(facility_info #> '{transport_ref,lines}'::text[]) IS NOT NULL"),
+        ),
     )
 
     place_kind: Mapped[str] = mapped_column(String, nullable=False)
