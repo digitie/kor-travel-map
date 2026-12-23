@@ -316,7 +316,7 @@ MOIS는 replay 목록에서 빠진다.
   않으려고 기존 `replay_not_launchable_before_t_gr_08`을 재사용한다. 운영자가 MOIS job을 수동 실행하고(스탬프 없는
   payload-bjd 행은 그 run이 reverse 없이 `not_called`로 찍는다, 결정 4) 끝나면 그 항목을 `skip`한다.
 - **MOIS fetch의 쿼터.** 소스 DB가 TTL(`KOR_TRAVEL_MAP_MOIS_SOURCE_SYNC_TTL_HOURS`) 안이면 쿼터 0이지만, TTL이
-  지나면 증분 Phase A sync가 `apis.data.go.kr`를 부른다 — 운영 권고 TTL ≥168h(`mois-license-feature-etl.md`
+  지나면 증분 Phase A sync가 `apis.data.go.kr`를 부른다 — 수동 실행 때 run_config `source_max_age_hours: 192`를 준다(`mois-license-feature-etl.md`
   §13.3).
 - **MOIS replay 결정(소유자 위임, 2026-10-16).** 당분간 fetch(수동) 유지. (1) `raw_data`에 record 전 필드 저장은
   기각 — payload hash가 전 행에서 바뀌어 한 번 전량 `became_current`가 된다. (2) "로컬 SQLite를 Phase A 내려받기

@@ -53,6 +53,7 @@ from kortravelmap.providers.mois import (
     DATASET_KEY_BULK,
     DATASET_KEY_CLOSED,
     DATASET_KEY_HISTORY,
+    PROMOTED_SERVICE_SLUGS,
     PROVIDER_NAME,
     license_records_to_bundles,
     license_source_entity_id,
@@ -523,9 +524,12 @@ async def close_mois_license_features(
     ``source_entity_id``(``license_source_entity_id``)를 뽑아, **이미 적재된 feature**
     (보통 Step A bulk의 ``target_dataset_key``)를 lifecycle ``retired``와 publication
     ``suppressed``로 전이한다 (ADR-017 — place는 무기한 유지). feature를 새로 만들지 않는다.
-    매칭 안 되는 record(미적재/EXCLUDED)는 무시. commit은 호출자 책임.
+    매칭 안 되는 record(미적재/EXCLUDED)는 무시. commit은 호출자 책임. 싣지 않는 업종은 식별값을
+    만들지 않는다 — 기관 코드가 비어 있어도 폐업 처리가 멈추면 안 된다.
     """
-    entity_ids = {license_source_entity_id(r) for r in records}
+    entity_ids = {
+        license_source_entity_id(r) for r in records if r.service_slug in PROMOTED_SERVICE_SLUGS
+    }
     return await retire_features_by_source_entity_ids(
         session,
         provider=PROVIDER_NAME,

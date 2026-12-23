@@ -33,12 +33,13 @@ resource는 호출자가 꺼내 넘긴다.
 
 import math
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any, Final, cast
+from typing import Any, Final, Self, cast
 
 from kortravelcommon.dagster_deadline import run_start_or_now
 from kortravelmap.client import AddressValidationFinding, AsyncKorTravelMapClient
@@ -56,11 +57,13 @@ from kortravelmap.infra.feature_repo import (
     FeatureLoadResult,
     ProviderEntityReobservationConflict,
 )
+from kortravelmap.mois_authority_changes import AuthorityChanges
 from kortravelmap.providers.mois import (
     AUTHORITY_KEYED_SERVICE_SLUGS,
     PROMOTED_SERVICE_SLUGS,
     PROVIDER_NAME,
     ShadowedLicenseRecord,
+    license_has_source_identity,
     license_needs_forward_geocode,
     license_record_is_promotable,
     license_record_payload_hash,
@@ -203,6 +206,9 @@ LOSS_GUARD_MIN_SAMPLE: Final[int] = 200
 LOSS_GUARD_DROP_RATIO: Final[float] = 0.5
 """업종 누적 **데이터 무효** drop 비율 상한(종전 ``_DATASET_LOSS_DROP_RATIO``와 같은 값)."""
 
+NO_AUTHORITY_ROWS_ALLOWED: Final[int] = 10
+"""기관 코드가 빈 행을 업종마다 이만큼(또는 1%)까지는 건너뛰고 성공으로 끝낸다."""
+
 GEO_OUTAGE_MIN_LOOKUPS: Final[int] = 20
 """geo 장애 판정을 시작하는 최근 조회 수."""
 
@@ -234,6 +240,8 @@ class MoisLoadPlan:
     run_budget_seconds: int
     geocode_degraded_ratio: float = 0.05
     """업종(관측 200행 이상)·run의 역지오코딩 빈 답 비율 상한. 넘으면 run은 degraded다."""
+    source_max_age_hours: int | None = None
+    """원천 DB를 다시 받지 않고 쓰는 최대 나이. 없으면 settings의 TTL이다."""
 
 
 _MIN_RUN_BUDGET_SECONDS: Final[int] = 60
@@ -245,14 +253,18 @@ def resolve_mois_load_plan(
     service_slugs: Iterable[str] = (),
     *,
     run_budget_seconds: int | None = None,
+    source_max_age_hours: int | None = None,
 ) -> MoisLoadPlan:
     """run_config의 업종 선택을 검증해 plan으로 만든다. 빈 선택은 전 업종이다.
 
     PROMOTED 밖의 이름은 조용히 버리지 않고 거부한다 — 오타 하나가 "0건 적재 성공"이 되면
     검증 run이 아무것도 검증하지 않은 채 초록이 된다. ``run_budget_seconds``는 검증 run이
     상한 정지·이어 달리기를 작은 업종으로 시험할 수 있게 하는 run 단위 override다(settings와
-    같은 범위).
+    같은 범위). ``source_max_age_hours``는 며칠 걸리는 적재가 날마다 전국 파일을 다시 받지 않게
+    한다. 이어 달리는 run은 run_config를 물려받는다.
     """
+    if source_max_age_hours is not None and not 1 <= source_max_age_hours <= 336:
+        raise ValueError(f"MOIS 원천 DB의 최대 나이는 1~336시간이다: {source_max_age_hours}")
     budget = (
         settings.mois_load_run_budget_seconds
         if run_budget_seconds is None
@@ -279,6 +291,7 @@ def resolve_mois_load_plan(
         geocode_concurrency=settings.mois_geocode_concurrency,
         run_budget_seconds=budget,
         geocode_degraded_ratio=settings.mois_geocode_degraded_ratio,
+        source_max_age_hours=source_max_age_hours,
     )
 
 
@@ -344,6 +357,10 @@ class MoisChunkedLoadOutcome:
     """가려졌지만 이긴 쪽 Feature가 지도에 없어 그대로 적재한 행(다음 run이 다시 판정한다)."""
     geo_unavailable: bool = False
     """geo가 답하지 못해 ``stopped_in_slug``의 chunk를 commit하지 않고 멈췄다."""
+    geo_sido_conflicts: int = 0
+    """답의 시도가 주소의 시도와 달라 버린 주소 수(그 행은 점 없이 적재됐다)."""
+    skipped: "_SkippedRows" = field(default_factory=lambda: _SkippedRows())
+    """장소를 구분하는 데 문제가 있어 적재하지 않은 행."""
 
     @property
     def outcome(self) -> str:
@@ -363,6 +380,7 @@ class MoisChunkedLoadOutcome:
             and self.full_coverage
             and self.records_seen > 0
             and not self.geocode_degraded_slugs
+            and not self.skipped.needs_operator
         )
 
     def as_metadata(self) -> dict[str, object]:
@@ -391,6 +409,8 @@ class MoisChunkedLoadOutcome:
             "mois_forward_geocode_misses": self.forward_geocode_misses,
             "mois_records_shadowed_loaded": self.records_shadowed_loaded,
             "mois_geo_unavailable": self.geo_unavailable,
+            "mois_geo_sido_conflicts": self.geo_sido_conflicts,
+            **self.skipped.as_metadata(),
         }
 
 
@@ -536,40 +556,113 @@ def effective_run_budget_seconds(plan_budget: int, run_max_runtime: int | None) 
     return max(0, min(plan_budget, run_max_runtime - RUN_FINAL_MARGIN_SECONDS))
 
 
-async def _raise_if_authority_changed(
-    client: AsyncKorTravelMapClient, plan: MoisLoadPlan, *, dataset_key: str
-) -> None:
-    """기관 코드가 바뀐 장소가 있으면 적재를 시작하지 않고 실패한다.
+@dataclass
+class _SkippedRows:
+    """장소를 구분하는 데 문제가 있어 적재하지 않은 행. 나머지는 그대로 적재한다.
 
     식별값에 기관 코드가 든 업종에서 행정구역이 개편되면 같은 장소가 새 기관 코드로 나온다.
-    그대로 적재하면 장소가 둘이 되고, 저장된 여행이 가리키는 옛 번호는 갱신되지 않는다. 사람이
-    확인하고 옮긴 뒤 다시 돌린다. 재시도해도 결과가 같으므로 step 재시도는 하지 않는다.
+    그대로 적재하면 장소가 둘이 되고, 저장된 여행이 가리키는 옛 번호는 갱신되지 않는다. 그런 행은
+    사람이 확인하고 옮길 때까지 보류한다.
     """
-    if plan.source_db_path is None or not AUTHORITY_KEYED_SERVICE_SLUGS.intersection(
-        plan.service_slugs
-    ):
-        return
-    found = await client.find_mois_authority_changes(
-        source_db_path=plan.source_db_path,
-        service_slugs=plan.service_slugs,
-        dataset_key=dataset_key,
-    )
-    if not found:
-        return
-    counts = ", ".join(f"{slug} {count}" for slug, count in found.counts_by_slug().items())
-    raise Failure(
-        description=(
-            f"기관 코드가 바뀐 인허가 장소가 있어 적재를 시작하지 않았다: {counts}. "
-            "`ktmctl mois-authority-changes`로 확인하고 옮긴 뒤 다시 돌린다"
-            "(docs/runbooks/mois-authority-identity.md)."
-        ),
-        metadata={
-            "mois_authority_changed": len(found.changes),
-            "mois_authority_ambiguous": len(found.ambiguous),
-            "mois_authority_changed_by_slug": counts,
-        },
-        allow_retries=False,
-    )
+
+    found: AuthorityChanges = field(default_factory=AuthorityChanges)
+    held: int = 0
+    superseded: int = 0
+    seen: Counter[str] = field(default_factory=Counter)
+    without_authority: Counter[str] = field(default_factory=Counter)
+    """업종별, 기관 코드가 비어 다른 기관의 장소와 구분할 수 없는 행 수."""
+
+    @classmethod
+    async def find(
+        cls, client: AsyncKorTravelMapClient, plan: MoisLoadPlan, *, dataset_key: str
+    ) -> Self:
+        if plan.source_db_path is None or not AUTHORITY_KEYED_SERVICE_SLUGS.intersection(
+            plan.service_slugs
+        ):
+            return cls()
+        return cls(
+            found=await client.find_mois_authority_changes(
+                source_db_path=plan.source_db_path,
+                service_slugs=plan.service_slugs,
+                dataset_key=dataset_key,
+            )
+        )
+
+    def keep(self, records: Iterable[Any]) -> Iterator[Any]:
+        """적재할 record만 낸다."""
+        held = self.found.held
+        for item in records:
+            record = item.record if isinstance(item, ShadowedLicenseRecord) else item
+            self.seen[record.service_slug] += 1
+            if not license_has_source_identity(record):
+                self.without_authority[record.service_slug] += 1
+            elif (entity_id := license_source_entity_id(record)) in held:
+                self.held += 1
+            elif entity_id in self.found.superseded:
+                self.superseded += 1
+            else:
+                yield item
+
+    @property
+    def slugs_without_authority(self) -> tuple[str, ...]:
+        """기관 코드가 빈 행이 허용치를 넘은 업종. 평소 0건이라 조금만 많아도 원천 문제로 본다."""
+        return tuple(
+            sorted(
+                slug
+                for slug, count in self.without_authority.items()
+                if count > max(NO_AUTHORITY_ROWS_ALLOWED, self.seen[slug] // 100)
+                or count >= self.seen[slug] * LOSS_GUARD_DROP_RATIO
+            )
+        )
+
+    @property
+    def needs_operator(self) -> bool:
+        return bool(self.found or self.slugs_without_authority)
+
+    def as_metadata(self) -> dict[str, object]:
+        pairs = (*self.found.changes, *self.found.ambiguous)
+        return {
+            "mois_authority_changed": len(self.found.changes),
+            "mois_authority_ambiguous": len({p.old_entity_id for p in self.found.ambiguous}),
+            "mois_authority_changed_by_slug": self.found.counts_by_slug(),
+            "mois_authority_pairs": [
+                f"{pair.old_entity_id} -> {pair.new_entity_id}"
+                for pair in pairs[:FEATURE_ID_METADATA_LIMIT]
+            ],
+            "mois_authority_missing_from_source": len(self.found.missing),
+            "mois_authority_rows_held": self.held,
+            "mois_authority_rows_superseded": self.superseded,
+            "mois_rows_without_authority": dict(self.without_authority),
+        }
+
+    def failure(self, metadata: Mapping[str, object]) -> Failure:
+        """끝까지 적재한 뒤, 사람이 볼 것이 남았다고 알리는 실패. 다시 돌려도 결과가 같다.
+
+        실패한 step의 output metadata는 남지 않으므로 run 결과(``metadata``)를 실패에 싣는다.
+        """
+        reasons: list[str] = []
+        if self.found:
+            counts = ", ".join(
+                f"{slug} {count}" for slug, count in self.found.counts_by_slug().items()
+            )
+            reasons.append(
+                f"기관 코드가 바뀐 인허가 장소가 있다({counts}). 새 행 {self.held}개를 보류했다. "
+                "`ktmctl mois-authority-changes`로 확인하고 옮긴 뒤 다시 돌린다."
+            )
+        if self.slugs_without_authority:
+            reasons.append(
+                f"기관 코드가 빈 행이 많은 업종이 있다({', '.join(self.slugs_without_authority)}). "
+                "원천 파일의 칸이 바뀌었는지 본다."
+            )
+        return Failure(
+            description=(
+                "나머지 인허가 장소는 모두 적재했다. "
+                + " ".join(reasons)
+                + " (docs/runbooks/mois-authority-identity.md)"
+            ),
+            metadata=cast(Any, metadata),
+            allow_retries=False,
+        )
 
 
 async def load_mois_license_records_chunked(
@@ -606,7 +699,7 @@ async def load_mois_license_records_chunked(
     """
     from .mois_source_sync import read_mois_source_synced_at  # schedules→assets 순환 회피
 
-    await _raise_if_authority_changed(client, plan, dataset_key=dataset_key)
+    skipped = await _SkippedRows.find(client, plan, dataset_key=dataset_key)
     snapshot_at = read_mois_source_synced_at(plan.source_db_path)
     # 같은 snapshot을 다시 돌린 run은 이 시각보다 이미 새로 관측된 행을 다시 쓰지 않는다.
     # marker가 없으면(로컬·테스트) run 시각을 쓴다 — 매 run 재관측하지만 틀리지는 않다.
@@ -835,7 +928,7 @@ async def load_mois_license_records_chunked(
     complete = True
     geo_stop: _GeoUnavailable | None = None
 
-    for chunk in iter_slug_chunks(records, MOIS_LOAD_CHUNK_SIZE):
+    for chunk in iter_slug_chunks(skipped.keep(records), MOIS_LOAD_CHUNK_SIZE):
         slug = str(chunk[0].service_slug)
         if slug != current_slug:
             if current_slug is not None:
@@ -993,6 +1086,8 @@ async def load_mois_license_records_chunked(
         forward_geocode_misses=run_forward_misses,
         records_shadowed_loaded=run_shadowed_loaded,
         geo_unavailable=geo_stop is not None,
+        geo_sido_conflicts=getattr(getattr(reverse_geocoder, "stats", None), "sido_conflicts", 0),
+        skipped=skipped,
     )
 
     if outcome.authoritative:
@@ -1044,6 +1139,13 @@ async def load_mois_license_records_chunked(
             metadata=cast(Any, {**geo_stop.metadata, **outcome.as_metadata()}),
             allow_retries=False,
         )
+    if skipped.without_authority:
+        context.log.warning(
+            "기관 코드가 비어 적재하지 않은 인허가 행: %s", dict(skipped.without_authority)
+        )
+    if outcome.complete and skipped.needs_operator:
+        # 결과 tag가 이미 complete라 이어 달리기 sensor는 이 run을 잇지 않는다.
+        raise skipped.failure(metadata)
     if outcome.geocode_degraded_slugs and outcome.complete and outcome.full_coverage:
         previous = _degraded_full_run_since_last_complete(context)
         previous_degraded = (

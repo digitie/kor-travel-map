@@ -10,11 +10,15 @@ Revises: 485_forest_overlap_pause
 무엇을 하는가.
 
 1. ``provider_sync.source_identity_moves``(옛 값 → 새 값 기록)와 이 표를 쓰는 함수
-   ``provider_sync.move_source_entity_identities``를 만든다.
+   ``provider_sync.move_source_entity_identities``를 만든다. 번호와 이름이 같지만 다른 업체라고
+   사람이 확인한 짝을 남길 ``provider_sync.source_identity_distinctions``도 만든다.
 2. 이미 적재된 35개 업종의 원천 항목마다 **지금 행에 저장된 기관 코드**를 읽어 새 식별값으로 옮긴다.
    이름이나 주소로 추정하지 않는다. ``feature_id``, 장소의 값과 상태, 사람이 고친 값, payload hash는
-   바뀌지 않으므로 다음 적재가 이 행을 다시 변환하지 않는다.
-3. 주소 검증 표식의 식별값과 중복 방지 키도 함께 옮긴다. 열린 채로 남는 표식이 없게 한다.
+   바뀌지 않으므로 다음 적재가 이 행을 다시 변환하지 않는다. 원천 행의 ``source_record_key``도 옛
+   식별값으로 만든 것을 그대로 쓴다. 적재는 새로 계산한 key가 아니라 저장된 key를 따라간다.
+3. 열려 있는 주소 검증 표식의 식별값과 중복 방지 키를 함께 옮긴다. 다음 적재가 새 식별값으로 그 표식을
+   찾아 닫을 수 있다. 표식 안의 원천 행 key는 옛 값이라, 역지오코딩 불가 표식이 있던 행은 한 번 다시
+   조회한다.
 
 추가 전용 이력(``feature_state_transitions``, 추천 세대 관측과 전이)은 옛 key를 그대로 둔다. 그때의
 사실을 적은 것이고 외래 키가 없다.
@@ -87,6 +91,22 @@ _SLUGS: Final[tuple[str, ...]] = (
     "traditional_temples",
     "yacht_marinas",
 )
+
+_CREATE_DISTINCTIONS_SQL: Final[str] = """
+CREATE TABLE provider_sync.source_identity_distinctions (
+    provider_dataset_id bigint NOT NULL,
+    source_entity_type text NOT NULL,
+    source_entity_id text NOT NULL,
+    other_source_entity_id text NOT NULL,
+    decided_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT pk_source_identity_distinctions PRIMARY KEY (
+        provider_dataset_id, source_entity_type, source_entity_id, other_source_entity_id),
+    CONSTRAINT fk_source_identity_distinctions_dataset FOREIGN KEY (provider_dataset_id)
+        REFERENCES provider_sync.provider_datasets (provider_dataset_id) ON DELETE RESTRICT,
+    CONSTRAINT ck_source_identity_distinctions_different
+        CHECK (source_entity_id <> other_source_entity_id)
+)
+"""
 
 _CREATE_TABLE_SQL: Final[str] = """
 CREATE TABLE provider_sync.source_identity_moves (
@@ -531,6 +551,7 @@ _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
     "SET ROLE " + _SCHEMA_OWNER,
     _PREFLIGHT_JOBS_SQL,
     _CREATE_TABLE_SQL,
+    _CREATE_DISTINCTIONS_SQL,
     _CREATE_FUNCTION_SQL,
     _REVOKE_SQL,
     _MOVE_SQL,
@@ -544,6 +565,7 @@ _DOWNGRADE_STATEMENTS: Final[tuple[str, ...]] = (
     _REVERT_SQL,
     "DROP FUNCTION provider_sync.move_source_entity_identities(bigint, text, text[], text[], text)",
     "DROP TABLE provider_sync.source_identity_moves",
+    "DROP TABLE provider_sync.source_identity_distinctions",
     "SET ROLE " + _SCHEMA_OWNER,
 )
 

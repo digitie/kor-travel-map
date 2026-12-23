@@ -58,6 +58,14 @@ def test_matching_tokens_record_signal_and_token() -> None:
     assert log.warnings == []
 
 
+def test_answers_dropped_for_another_sido_are_reported() -> None:
+    stats = GeoCallStats()
+    stats.record("geocode", failed=False)
+    stats.sido_conflicts += 1
+    metadata = geo_run_metadata(_REVERSE, CURRENT, stats, log=_ListLog())  # type: ignore[arg-type]
+    assert metadata["geo_sido_conflicts"] == 1
+
+
 def test_observed_other_token_is_mismatch_with_one_warning() -> None:
     stats = GeoCallStats()
     stats.observe_dataset(CURRENT)

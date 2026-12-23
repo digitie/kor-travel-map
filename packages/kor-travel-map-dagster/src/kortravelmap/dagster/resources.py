@@ -602,6 +602,16 @@ _MOIS_LICENSE_RECORDS_SPEC: ProviderRecordResourceSpec = next(
                 "달리기를 작게 시험할 때 쓴다."
             ),
         ),
+        "source_max_age_hours": DagsterField(
+            Int,
+            default_value=0,
+            is_required=False,
+            description=(
+                "원천 DB를 다시 받지 않고 쓰는 최대 나이(시간, 1~336). 0이면 settings "
+                "(KOR_TRAVEL_MAP_MOIS_SOURCE_SYNC_TTL_HOURS). 며칠 걸리는 적재에만 늘린다. "
+                "이어 달리는 run이 같은 값을 쓴다."
+            ),
+        ),
     },
     description=(
         "MOIS 재개형 적재 plan — run_config의 업종 선택 + settings의 지오코딩 동시성·run "
@@ -615,6 +625,7 @@ def mois_load_plan_resource(context: InitResourceContext) -> MoisLoadPlan:
         KorTravelMapSettings(),
         cast(list[str], context.resource_config.get("service_slugs") or []),
         run_budget_seconds=budget or None,
+        source_max_age_hours=int(context.resource_config.get("source_max_age_hours") or 0) or None,
     )
 
 
@@ -648,7 +659,7 @@ def mois_license_records_resource(context: InitResourceContext) -> Iterable[Any]
             _provider_guard_message(_MOIS_LICENSE_RECORDS_SPEC, has_required_settings=False)
         )
     plan = cast(MoisLoadPlan, context.resources.mois_load_plan)
-    ensure_mois_source_db_fresh(settings)
+    ensure_mois_source_db_fresh(settings, ttl_hours=plan.source_max_age_hours)
     records = fetch_mois_license_records(settings, service_slugs=plan.service_slugs)
     if isinstance(records, Iterator):
         return _ProviderRecordIterable(records)

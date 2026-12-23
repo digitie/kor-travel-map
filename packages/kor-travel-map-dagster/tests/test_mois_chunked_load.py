@@ -430,13 +430,14 @@ def test_chunk_size_must_be_positive() -> None:
 # -- 기관 코드 개편 ------------------------------------------------------------
 
 
-async def test_changed_authority_codes_stop_the_run_before_the_first_write(
+async def test_changed_authority_codes_hold_only_the_affected_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """그대로 적재하면 같은 장소가 둘이 된다. 사람이 옮길 때까지 시작하지 않는다."""
+    """그대로 적재하면 같은 장소가 둘이 된다. 그 행만 보류하고 나머지는 끝까지 적재한다."""
     found = AuthorityChanges(
         changes=(AuthorityChange("golf_courses::1::A", "golf_courses::2::A"),),
-        ambiguous=("ski_resorts::1::B",),
+        ambiguous=(AuthorityChange("ski_resorts::1::B", "ski_resorts::2::B"),),
+        superseded=frozenset({"golf_courses::1::C"}),
     )
     asked: list[dict[str, Any]] = []
 
@@ -449,9 +450,32 @@ async def test_changed_authority_codes_stop_the_run_before_the_first_write(
         _plan(), service_slugs=("golf_courses", "ski_resorts"), source_db_path="/x/mois.db"
     )
     geocoder = _Geocoder()
+    golf, ski = _Record("golf_courses", "A"), _Record("ski_resorts", "B")
+    records = [
+        replace(golf, opn_authority_code="2"),
+        replace(golf, opn_authority_code="1", mng_no="C"),
+        replace(golf, opn_authority_code="2", mng_no="C"),
+        replace(golf, opn_authority_code=" ", mng_no="D"),
+        replace(golf, opn_authority_code="3"),
+        replace(ski, opn_authority_code="2"),
+        replace(ski, opn_authority_code="3"),
+    ]
+    db = _FakeDb()
     with pytest.raises(Failure, match="golf_courses 1, ski_resorts 1") as caught:
-        await _run(_snapshot(per_slug=2), _FakeDb(), geocoder=geocoder, plan=plan)
+        await _run(records, db, geocoder=geocoder, plan=plan)
     assert caught.value.allow_retries is False
+    assert set(db.current) == {
+        "golf_courses::2::C", "golf_courses::3::A", "ski_resorts::3::B"
+    }  # fmt: skip
+    metadata = {key: getattr(value, "value", value) for key, value in caught.value.metadata.items()}
+    # 실패로 끝나도 적재 결과가 모두 남는다.
+    assert metadata["mois_load_outcome"] == "complete"
+    assert metadata["mois_load_records_converted"] == 3
+    assert metadata["mois_geo_sido_conflicts"] == 0
+    assert metadata["mois_authority_rows_held"] == 2
+    assert metadata["mois_authority_rows_superseded"] == 1
+    assert metadata["mois_rows_without_authority"] == {"golf_courses": 1}
+    assert "ski_resorts::1::B -> ski_resorts::2::B" in metadata["mois_authority_pairs"]
     assert asked == [
         {
             "source_db_path": "/x/mois.db",
@@ -466,6 +490,23 @@ async def test_changed_authority_codes_stop_the_run_before_the_first_write(
         plan=replace(_plan(), source_db_path="/x/mois.db"),
     )
     assert len(asked) == 1
+
+    # 옮길 것이 없으면 기관 코드가 빈 행 몇 개는 건너뛰고 성공한다. 많으면 알린다.
+    found = AuthorityChanges()
+    nameless = replace(golf, opn_authority_code=None)
+    outcome = await _run([nameless, *records[1:3]], _FakeDb(), geocoder=geocoder, plan=plan)
+    assert outcome.as_metadata()["mois_rows_without_authority"] == {"golf_courses": 1}
+    with pytest.raises(Failure, match="기관 코드가 빈 행이 많은 업종"):
+        await _run([nameless, records[1]], _FakeDb(), geocoder=geocoder, plan=plan)
+    named = [replace(golf, opn_authority_code="1", mng_no=f"N{index}") for index in range(30)]
+    for count in (10, 11):
+        nameless_rows = [replace(nameless, mng_no=f"X{index}") for index in range(count)]
+        run = _run([*nameless_rows, *named], _FakeDb(), geocoder=geocoder, plan=plan)
+        if count == 10:
+            assert (await run).complete
+            continue
+        with pytest.raises(Failure, match="golf_courses"):
+            await run
 
 
 # -- 크래시 → 재개 --------------------------------------------------------------

@@ -2906,6 +2906,14 @@
           ],
           "members": []
         },
+        "mois.exceptions.MoisRowCountDropError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": [
+            "retryable"
+          ]
+        },
         "mois.exceptions.MoisSchemaDriftError": {
           "external_bases": [
             "Exception"
@@ -3296,7 +3304,7 @@
         }
       },
       "package": "mois",
-      "pinned_sha": "c4a9db96125df5e7393acdf42538f0bc64342924"
+      "pinned_sha": "07f1cab0e4f7dba54e336b45f94899e4ebdcaaa9"
     },
     "python-visitkorea-api": {
       "classes": {

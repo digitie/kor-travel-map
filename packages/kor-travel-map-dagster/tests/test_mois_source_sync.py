@@ -7,7 +7,8 @@ import json
 import sqlite3
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from contextlib import closing
+from datetime import UTC, datetime, timedelta, timezone
 from types import ModuleType
 from typing import Any, cast
 
@@ -21,6 +22,7 @@ from kortravelmap.providers.mois import (
 )
 from kortravelmap.settings import KorTravelMapSettings
 
+from kortravelmap.dagster import mois_source_sync
 from kortravelmap.dagster.mois_source_sync import (
     MoisSourceSyncSummary,
     ensure_mois_source_db_fresh,
@@ -80,6 +82,7 @@ def _install_fake_mois(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         batch_size: int = 1000,
         sync_kind: str = "localdata_full",
         commit: bool = False,
+        max_shrink_ratio: float | None = None,
     ) -> _FakeSyncResult:
         # 실물은 이 session에 **`await session.run_sync(...)`를 부른다**
         # (`python-mois-api/src/mois/db.py:732`). 대역이 session을 받기만 하고
@@ -97,6 +100,8 @@ def _install_fake_mois(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             "org_code": org_code,
             "batch_size": batch_size,
             "commit": commit,
+            "sync_kind": sync_kind,
+            "max_shrink_ratio": max_shrink_ratio,
         }
         calls["sync"] = call
         calls["sync_calls"].append(call)
@@ -728,3 +733,84 @@ def test_op_tags_failed_slugs_when_the_threshold_stops_the_sync(
             {MOIS_SOURCE_SYNC_FAILED_SLUGS_TAG: "a:_MoisSchemaDriftError,b:_MoisSchemaDriftError"},
         )
     ]
+
+
+def _write_sync_log(db_file: Any, slugs: Any, *, at: datetime, status: str = "success") -> None:
+    """provider가 남기는 업종별 기록. 시각은 시간대 없는 한국 시각이다."""
+    with closing(sqlite3.connect(db_file)) as connection, connection:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS mois_batch_sync_log (service_slug TEXT, sync_kind TEXT,"
+            " status TEXT, last_success_at TEXT, PRIMARY KEY (service_slug, sync_kind))"
+        )
+        connection.executemany(
+            "INSERT OR REPLACE INTO mois_batch_sync_log VALUES (?, 'localdata_full', ?, ?)",
+            [(slug, status, at.strftime("%Y-%m-%d %H:%M:%S.%f")) for slug in slugs],
+        )
+
+
+@pytest.mark.parametrize(
+    ("others", "hours_ago", "completed"),
+    [("success", 3, True), ("failed", 3, False), ("success", 30, False)],
+)
+def test_op_completes_the_full_coverage_by_syncing_only_the_failed_slug(
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    others: str,
+    hours_ago: int,
+    completed: bool,
+) -> None:
+    calls = _install_fake_mois(monkeypatch)
+    db_file = tmp_path / "retry.sqlite"
+    monkeypatch.setenv("KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH", str(db_file))
+    failed, *rest = sorted(PROMOTED_SERVICE_SLUGS)
+    now = datetime.now(timezone(timedelta(hours=9))).replace(tzinfo=None)
+    first = now - timedelta(hours=hours_ago)
+    _write_sync_log(db_file, rest, at=first, status=others)
+    _write_sync_log(db_file, [failed], at=now)
+    context = build_op_context(
+        config={
+            "service_slugs": [failed], "org_code": None, "batch_size": 1000, "max_shrink_ratio": 1.0
+        }  # fmt: skip
+    )
+    monkeypatch.setattr(context.instance, "add_run_tags", lambda *_args: None)
+
+    metadata = mois_localdata_source_sync_op(context)
+
+    assert calls["sync"]["max_shrink_ratio"] == 1.0
+    synced_at = read_mois_source_synced_at(str(db_file))
+    if completed:
+        assert metadata["coverage"] == MOIS_SOURCE_SYNC_FULL_COVERAGE
+        # 가장 먼저 받은 업종의 시각이다.
+        assert synced_at == first.replace(tzinfo=timezone(timedelta(hours=9)))
+    else:
+        assert metadata["coverage"] == "partial"
+        assert synced_at is None
+
+
+def test_a_shrunk_file_is_accepted_only_for_named_slugs(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _install_fake_mois(monkeypatch)
+    monkeypatch.setenv("KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH", str(tmp_path / "shrunk.sqlite"))
+    context = build_op_context(config={"max_shrink_ratio": 1.0})
+    with pytest.raises(Failure, match="service_slugs"):
+        mois_localdata_source_sync_op(context)
+    with pytest.raises(ValueError, match="업종을 지정했을 때만"):
+        sync_mois_source_db(
+            KorTravelMapSettings(mois_source_db_path=str(tmp_path / "shrunk.sqlite")),
+            max_shrink_ratio=1.0,
+        )
+    assert calls["sync_calls"] == []
+    # 정기 일정은 설정 없이 돌아 이 값을 쓰지 못한다.
+    assert mois_source_sync.MOIS_SOURCE_SYNC_SCHEDULES[0].job_name == "mois_localdata_source_sync"
+
+
+def test_a_single_authority_sync_does_not_count_as_a_nationwide_one(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _install_fake_mois(monkeypatch)
+    settings = KorTravelMapSettings(mois_source_db_path=str(tmp_path / "org.sqlite"))
+    sync_mois_source_db(settings, service_slugs=["golf_courses"], org_code="6110000")
+    assert calls["sync"]["sync_kind"] == "localdata_org"
+    sync_mois_source_db(settings, service_slugs=["golf_courses"])
+    assert calls["sync"]["sync_kind"] == "localdata_full"

@@ -56,10 +56,11 @@ MOIS는 replay가 없다(원본 `raw_data`가 record 1:1이 아니다 — ADR-10
 시점에 전국 Phase A sync와 50만 행 변환·snapshot 은퇴가 예정 없이 돈다. 그래서:
 
 1. 계획에 MOIS 항목(`feature_place_mois_licenses_job`)이 "수동 실행 후 skip 필요"로 남는다. 그동안 계획은 `running`이다.
-2. 운영자가 정한 시각에 MOIS job을 run_config 없이 수동 실행한다(Map API "지금 실행" 또는 Dagster launch). 예산을 넘기면
+2. 운영자가 정한 시각에 MOIS job을 Dagster launchpad에서 수동 실행한다. run_config에
+   `resources.mois_load_plan.config.source_max_age_hours: 192`를 준다. Map의 "지금 실행"은 run_config를 비우므로 쓰지 않는다. 예산을 넘기면
    이어 달리기 센서가 잇는다(§3-5). 스탬프 없는 payload-bjd 행은 이 run이 reverse 없이 `not_called`로 찍는다.
-3. **쿼터 주의**: MOIS fetch는 소스 DB가 TTL(`KOR_TRAVEL_MAP_MOIS_SOURCE_SYNC_TTL_HOURS`) 안이면 data.go.kr을 부르지 않지만
-   TTL이 지나면 증분 Phase A sync가 `apis.data.go.kr`를 부른다 — TTL ≥168h 권고([`mois-license-feature-etl.md`](../etl/mois-license-feature-etl.md) §13.3).
+3. **쿼터 주의**: MOIS fetch는 소스 DB가 정한 기한(기본 24시간) 안이면 원천을 부르지 않지만, 지나면 전국 파일을
+   처음부터 다시 받는다(2.5~3.3시간). 그래서 위 2번에서 기한을 192시간으로 늘린다([`mois-license-feature-etl.md`](../etl/mois-license-feature-etl.md) §13.3).
 4. 마지막 run이 `complete`면 화면에서 MOIS 항목을 **건너뛰기**한다 — 그래야 계획이 완료 판정으로 간다. 건너뛴 dataset은
    커버리지 분모에서 빠지고 `skip 제외`로 보인다(MOIS 스탬프 자체는 수동 run이 이미 찍었다).
 

@@ -236,6 +236,8 @@ _ORDINARY_SCHEMA_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
 _PROVIDER_SYNC_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     # 486: 원천 식별값을 옮긴 기록. schema 소유자의 함수만 쓰고, 되돌릴 때 거꾸로 따라간다.
     "source_identity_moves": ("SELECT",),
+    # 486: 같은 번호와 이름이지만 다른 업체라고 사람이 확인한 짝. ktmctl이 소유자 역할로 쓴다.
+    "source_identity_distinctions": ("SELECT",),
 }
 
 # `ops.feature_overrides` can keep a provider-retired Feature from being

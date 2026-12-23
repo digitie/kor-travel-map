@@ -1053,12 +1053,13 @@ def geo_run_metadata(
             current_dataset.data_token if current_dataset is not None else None,
             observed,
         )
-    # 저장값 재사용(ADR-116)과 캐시 계수 — run 누적이다(같은 resource 계수를 가리킨다).
+    # 저장값 재사용(ADR-116), 캐시, 시도가 달라 버린 답의 계수다.
+    # run 누적이다(같은 resource 계수를 가리킨다).
     reuse = (
         {
             name: value
             for name, value in geo_stats.as_metadata().items()
-            if name.startswith(("geo_reuse_", "geo_cache_"))
+            if name.startswith(("geo_reuse_", "geo_cache_", "geo_sido_"))
         }
         if geo_stats is not None
         else {}
