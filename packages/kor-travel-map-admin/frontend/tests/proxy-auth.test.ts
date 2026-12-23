@@ -8,7 +8,7 @@ vi.mock("../src/lib/auth", async (original) => ({
   verifyAdminRequest,
 }));
 
-import { config, proxy } from "../proxy";
+import { config, proxy } from "../src/proxy";
 
 const ORIGIN = "http://127.0.0.1:12705";
 const EXTENSIONS = ["ico", "png", "jpg", "jpeg", "svg", "webp", "gif", "css", "js", "map"];

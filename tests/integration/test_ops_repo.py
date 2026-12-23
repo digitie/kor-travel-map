@@ -679,7 +679,9 @@ async def test_event_audit_filters_use_bounded_natural_plans(
                 "limit": str(page),
             }
             names = list(dict.fromkeys(re.findall(r"(?<!:):(\w+)", sql)))
-            prepared = re.sub(r"(?<!:):(\w+)", lambda m: f"${names.index(m[1]) + 1}", sql)
+            prepared = sql
+            for position, name in enumerate(names, start=1):
+                prepared = re.sub(rf"(?<!:):{name}\b", f"${position}", prepared)
             call = f"EXECUTE event_audit({', '.join(values[name] for name in names)})"
             # 운영의 asyncpg는 준비된 문장을 다시 쓴다. PostgreSQL이 고를 수 있는 두 계획을 다 본다.
             # EXPLAIN에 값을 직접 묶으면 generic plan은 시험되지 않는다.
