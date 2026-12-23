@@ -718,7 +718,7 @@ def test_mois_localdata_sync_retries_only_the_failing_slug(
             self.service_slugs = slugs
             self.sync_kind = "localdata_full"
             self.scanned_count = self.upserted_count = self.open_count = 1
-            self.closed_count = self.unknown_status_count = 0
+            self.closed_count = self.unknown_status_count = self.removed_count = 0
 
     async def _sync(session: Any, client: Any, *, service_slugs: Any, **_kw: Any) -> _Result:
         await session.run_sync(lambda _s: None)
@@ -737,6 +737,7 @@ def test_mois_localdata_sync_retries_only_the_failing_slug(
 
     module = ModuleType("mois")
     module.__dict__["create_sqlite_schema"] = lambda engine, **_kw: True
+    module.__dict__["sqlite_storage_is_outdated"] = lambda _engine: False
     module.__dict__["LocalDataFileClient"] = _FileClient
     module.__dict__["sync_localdata_source_db"] = _sync
     monkeypatch.setitem(sys.modules, "mois", module)

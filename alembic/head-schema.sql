@@ -16404,8 +16404,10 @@ BEGIN
      WHERE moved.batch_id = v_batch AND head.source_entity_key = moved.new_source_entity_key;
 
     -- 미뤄 둔 head 완결성 검사를 지금 끝내야 trigger를 다시 켤 수 있다.
-    SET CONSTRAINTS ALL IMMEDIATE;
-    SET CONSTRAINTS ALL DEFERRED;
+    SET CONSTRAINTS provider_sync.trg_source_records_head_completeness,
+        provider_sync.trg_source_entity_heads_completeness IMMEDIATE;
+    SET CONSTRAINTS provider_sync.trg_source_records_head_completeness,
+        provider_sync.trg_source_entity_heads_completeness DEFERRED;
     DROP INDEX feature.tmp_feature_price_values_identity_move;
     DROP INDEX ops.tmp_feature_overrides_identity_move;
     DROP INDEX ops.tmp_manual_provider_dedup_cases_identity_move;

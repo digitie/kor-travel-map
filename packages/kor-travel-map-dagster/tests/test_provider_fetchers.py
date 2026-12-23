@@ -614,11 +614,13 @@ def test_mois_fetch_marks_lodging_rows_shadowed_by_an_unselected_earlier_slug(
                 ),
                 mois_db.PlaceMaster(
                     service_slug="tourist_accommodations", mng_no="T-1",
+                    opn_authority_code="3210000",
                     place_name="JW메리어트호텔 서울", is_open=True, subtype_name="관광숙박업",
                     culture_sports_business_type_name="관광숙박업", road_address=road,
                 ),
                 mois_db.PlaceMaster(
                     service_slug="tourist_accommodations", mng_no="T-2",
+                    opn_authority_code="3210000",
                     place_name="다른호텔", is_open=True, subtype_name="관광숙박업",
                     culture_sports_business_type_name="관광숙박업", road_address=road,
                 ),
