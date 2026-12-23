@@ -1,5 +1,13 @@
 # tasks-done.md — 완료/아카이브 task 이력
 
+## 2026-12-23 — 숲·산 자료를 forest로 넘기며 대상이 없어진 할 일을 닫음
+
+완료가 아니라 **Map에서는 하지 않음**이다. 자료를 kor-travel-forest가 싣는다(ADR-139). 해제 조건 원문은 git 이력에 있다.
+
+- [x] T-FOREST-SOURCE — **하지 않음.** forest 내보내기로 바꾸지 않고 Map에서 지운다. PinVi가 forest를 직접 읽는다.
+- [x] T-HIKE-COURSE · T-HIKE-WITHDRAWAL-VERIFY · T-HIKE-SOURCE-SHRINK · T-HIKE-EMPTY-RUNBOOK · T-HIKE-SOURCES — **하지 않음.** 등산 코스 계산과 수집이 없어졌다.
+- [x] T-KNPS-TRAIL-GEOM · T-KNPS-DATA-GAPS — **하지 않음.** 탐방로와 대피소 수집이 없어졌다.
+
 ## 2026-12-23 — 역 키 색인과 시험 DB planner 설정
 
 - [x] T-RAIL-KEY-INDEX — **역 키로 바로 찾는 색인을 만들었다(485).** 역 1,500곳에서 키 20개를 찾을 때 역 전체를 읽지 않는 것을 실행 계획과 버퍼 수로 시험한다.

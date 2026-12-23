@@ -64,7 +64,6 @@ find . -type f \\( -name '.env*' -o -name '*.yml' -o -name '*.yaml' \\
 |------|--------------|--------|------|
 | `VISITKOREA_SERVICE_KEY` | python-visitkorea-api | data.go.kr (TourAPI) | URL-encoded |
 | `KRHERITAGE_API_KEY` | python-krheritage-api | 국가유산청 OpenAPI | |
-| `KRFOREST_API_KEY` | python-krforest-api | 산림청 | |
 | ~~`KNPS_SERVICE_KEY`~~ | ~~python-knps-api~~ | — | **사용 안 함**. ADR-028 amendment + knps-api PR#4 (keyless). §3.8.1 참조 |
 | ~~`KREX_API_KEY`~~ | ~~python-krex-api~~ | — | **Map은 사용 안 함**(ADR-138) |
 | `KHOA_API_KEY` | python-khoa-api | 국립해양조사원 | 해수욕장/해양지수 |
@@ -146,11 +145,6 @@ Map은 두 원천을 부르지 않는다(ADR-138). 키 발급과 호출 한도�
 ### 3.7 AirKorea — 해당 없음
 
 Map은 AirKorea를 호출하지 않는다(ADR-105). 별도 키를 설정하지 않는다.
-
-### 3.8 산림청 (krforest)
-
-1. data.go.kr "산림청" 검색 — 여러 dataset (휴양림, 산사태 등)
-2. `KRFOREST_API_KEY` 환경변수
 
 ### 3.8.1 국립공원공단 (KNPS, `python-knps-api`) — **keyless (auth 불필요)**
 

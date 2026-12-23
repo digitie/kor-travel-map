@@ -205,8 +205,6 @@ storage, 고아 run 자동 회수(`run_monitoring`)를 함께 설정한다. 재�
    worker가 없는 장기 `STARTED`/`STARTING`도 종료 상태로 정리한다. 현재 실행 중인 정상 run은
    생성 시각과 worker 존재를 확인하기 전 임의로 종료하지 않는다.
 3. daemon을 다시 시작한 뒤 queue와 in-progress 수가 설정 상한 아래인지 확인한다.
-4. 최신성이 중요한 산사태 예보 notice job을 한 번 명시적으로 실행하고, 해제된 발령이 종료됐는지 DB와 UI
-   양쪽에서 확인한다.
 
 운영 host별 명령·접속값과 실제 취소 스크립트는 tracked 문서에 넣지 않고
 `docs/deploy-runbook.local.md`를 따른다.

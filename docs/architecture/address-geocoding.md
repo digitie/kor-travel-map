@@ -239,7 +239,7 @@ admin `/admin/integrity` 페이지에 노출.
 
 > ⚠ 아래는 **개념 예시**다. `providers/visitkorea.py`에 `festival_to_bundles`는
 > **존재하지 않는다** — 그 모듈은 reverse를 호출하지 않고 `FeatureBundle`도 만들지 않는
-> enrichment-only 경로다(§8.1). 실제 구현 참고는 `providers/krforest.py`의
+> enrichment-only 경로다(§8.1). 실제 구현 참고는 `providers/datagokr_file_data.py`의
 > `_resolve_address`나 `providers/mois.py`를 보라.
 
 ```python
@@ -336,7 +336,6 @@ await load_feature_rows(
 | MOIS | EPSG:5174 → WGS84 변환 | 조건부 — `legal_dong_code`가 **없을 때만** 호출(아래 §8.1) |
 | KHOA beach | lat/lon (WGS84) | 권장 — sidoNm/gugunNm 한글 |
 | krheritage | longitude/latitude (WGS84, GIS에서) | 권장 |
-| krforest | 위경도 (WGS84) | 권장 |
 | standard_data | 위경도 (WGS84, 표준데이터별) | 권장 |
 | 전화번호 보강 | (좌표 안 다룸) | 적용 X |
 
@@ -352,8 +351,6 @@ await load_feature_rows(
 | provider | dual 성립 | 근거 |
 |---|---|---|
 | kor_travel_concierge | **가능** — 실측 1,372/1,477(92%) | payload 코드가 있어도 reverse를 무조건 호출 |
-| krforest arboretums | **가능** — 205건 전량 claim 보유 | `_resolve_address`의 reverse 조건에 payload 코드가 없음 |
-| krforest recreation_forests | 불가(claim 축 부재) | payload에 행정코드 필드 자체가 없음(제공기관코드뿐) |
 | MOIS | **구조적으로 불가** | 아래 참조 |
 | VisitKorea | 불가(obs 축·운반체 부재) | reverse를 호출하지 않고 `FeatureBundle`을 만들지 않는 enrichment-only |
 

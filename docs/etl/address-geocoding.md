@@ -27,16 +27,15 @@ geo 호출면은 `KorTravelGeoRestClient`(`src/kortravelmap/geocoding.py:1175`)�
 `ReverseGeocoder = Callable[[Coordinate], Awaitable[Address | None]]`(`geocoding.py:201`)만 받는다.
 
 **변환 함수 단위 인벤토리**(`src/kortravelmap/providers/`). "항상"은 좌표가 있고 콜러블이 주입됐으면 payload
-변경과 무관하게 부른다는 뜻이다. `address_resolver=`를 **받는 모듈은 7개**(mois·standard_data·
-datagokr_file_data·krforest·krheritage·visitkorea·visitkorea_attractions)다. 교통 변환기(opinet·krex·krairport)는 ADR-138로 지웠다.
+변경과 무관하게 부른다는 뜻이다. `address_resolver=`를 **받는 모듈은 6개**(mois·standard_data·
+datagokr_file_data·krheritage·visitkorea·visitkorea_attractions)다. 교통 변환기(opinet·krex·krairport)는 ADR-138로 지웠다.
 
 | 변환 함수 | reverse | `address_resolver`(`/v2/geocode`) | geo에서 취하는 것 |
 |---|---|---|---|
 | MOIS `license_record_to_bundle`(`mois.py:685`; 공개 `license_records_to_bundles` `:827`) | payload `legal_dong_code` **없을 때만**(`:716-720`) | 그래도 bjd 없으면(`:721-730`) | `_build_address`(`:576`)가 코드 + `admin/admin_dong_code/sido_name/sigungu_name`; geo None이면 전부 None. 호출 여부는 `AdminEvidence.reverse_attempted`(`:817`, `dto/admin_evidence.py:102`) |
 | concierge `_item_to_bundle`(`kor_travel_concierge.py:235`, `:275`) → `_address`(`:523-556`) | 항상 | 받지 않음 | payload `legal_dong_code` 우선(시군구·시도는 bjd에서 유도); geo는 bjd 없을 때의 bjd + `admin/admin_dong_code/road_name_code/zipcode/sido_name/sigungu_name`. `raw_payload_hash`는 producer `payload_hash` 채택(`:278-290`) |
-| knps(`knps.py:284-285`, `:302`) · krforest `_forest_route_to_bundle`(`krforest.py:486`, `:504`, `:541`) | 항상 | 받지 않음 | reverse가 돌려준 `Address` **그대로** |
+| knps(`knps.py:284-285`, `:302`) | 항상 | 받지 않음 | reverse가 돌려준 `Address` **그대로** |
 | krheritage `_heritage_item_to_bundle`(`krheritage.py:527-589`)·event(`:757-778`) | 항상 | 받음·**사용**(reverse None/빈 bjd → `Address(legal=소재지)`, `:585-586`, `:774-775`) | `_merge_address`(`:483`) — geo `Address` 그대로 + `legal` 빈칸만 원문 |
-| krforest `_resolve_address`(`krforest.py:291-338`; 휴양림 `:661`·수목원 `:710`) | 항상 | 받음·**사용**(`:314-315`) | 코드 + `admin/admin_dong_code/road_name_code/zipcode/sido_name/sigungu_name`; `road`는 원문 |
 | datagokr_file_data `_resolve_address`(`datagokr_file_data.py:391-420`) | 항상 | 받음·**사용**(`:401-402`) | 위와 같은 집합; `road`는 원문 |
 | standard_data `_item_to_bundle`(`standard_data.py:263-310`)·`:574-587` | 항상 | 받음·**사용**(`:296-297`, `:586-587`) | 위와 같은 집합; `road/legal`은 원문 |
 | visitkorea `_festival_to_bundle`(`visitkorea.py`) · visitkorea_attractions `_attraction_to_bundle`(`visitkorea_attractions.py`) | 항상 | 받음·**사용**(reverse None/빈 bjd → 원문 주소) | 코드 + `admin/admin_dong_code/road_name_code/zipcode/sido_name/sigungu_name`; `road/legal`은 원문, 없으면 geo |
@@ -50,7 +49,7 @@ datagokr_file_data·krforest·krheritage·visitkorea·visitkorea_attractions)다
 좌표로 평소처럼 reverse를 부른다. 그래서 스탬프는 ③(`called`)이고 `geo_applied.geocode`는 그대로 False다(코드를 받는
 `address_resolver`와 다르다). Dagster는 `reverse_geocoder` resource의 `geocode_address`를 run마다 한 번
 `cached_address_geocoder`로 감싸 넘긴다(`assets._address_geocoder` — 저장값 재사용의 여러 pass가 geo를 다시 부르지
-않는다). `raw_data`는 원천 그대로다(좌표 없음). 행정구역까지만 있는 국가유산 행사·MCST 클래스·산사태 예보는 좌표가
+않는다). `raw_data`는 원천 그대로다(좌표 없음). 행정구역까지만 있는 국가유산 행사·MCST 클래스는 좌표가
 없는 채로 남고 검색에서 빠진다(`feature_repo` 검색의 좌표·geometry 술어).
 
 **호출자 인벤토리** — `geo_applied`(§2)는 여기서 유도된다.

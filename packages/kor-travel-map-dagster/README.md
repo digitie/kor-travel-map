@@ -74,13 +74,7 @@ provider record resource:
 - `krheritage_items`
 - `krheritage_events`
 - `mois_license_records`
-- `knps_point_records`
-- `knps_geometry_records`
-- `krforest_recreation_forests`
-- `krforest_arboretums`
-- `krforest_mountain_trails`
-- `krforest_dulle_trails`
-- `krforest_landslide_forecast_issues`
+- `knps_cultural_resources`
 - `standard_museums`
 - `standard_tourist_attractions`
 - `standard_parking_lots`
@@ -107,13 +101,7 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | `krheritage_items` | `python-krheritage-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `krheritage_events` | `python-krheritage-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
 | `mois_license_records` | `python-mois-api` | `KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH` | 없음 |
-| `knps_point_records` | `python-knps-api` | 없음 | 없음 |
-| `knps_geometry_records` | `python-knps-api` | 없음 | 없음 |
-| `krforest_recreation_forests` | `python-datagokr-api`(신원은 `python-krforest-api`) | — (포털 공개 파일 15013111, 서비스키 불필요) | — |
-| `krforest_arboretums` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
-| `krforest_mountain_trails` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
-| `krforest_dulle_trails` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
-| `krforest_landslide_forecast_issues` | `python-krforest-api` | `KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY` | `DATA_GO_KR_SERVICE_KEY` |
+| `knps_cultural_resources` | `python-knps-api` | 없음 | 없음 |
 | `standard_museums` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
 | `standard_tourist_attractions` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
 | `standard_parking_lots` | `python-datagokr-api` | — (포털 공개 파일, 서비스키 불필요) | — |
@@ -137,15 +125,10 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `25 2 7 * *` |
 | `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `5 4 * * 3` |
 | `feature_place_mois_licenses_monthly_schedule` | `feature_place_mois_licenses_job` | `20 10 18 * *` |
-| `feature_place_knps_points_monthly_schedule` | `feature_place_knps_points_job` | `45 3 3 * *` |
-| `feature_geometry_knps_records_monthly_schedule` | `feature_geometry_knps_records_job` | `15 4 3 * *` |
-| `feature_{place_knps_points,geometry_knps_records}_<dataset>_monthly_schedule` | 같은 KNPS job | 기본 cron + 2분 간격 (#1450) |
+| `feature_place_knps_points_cultural_resources_monthly_schedule` | `feature_place_knps_points_job` | `49 3 3 * *` |
 | `feature_place_kor_travel_concierge_youtube_monthly_schedule` | `feature_place_kor_travel_concierge_youtube_job` | `40 3 3 * *` |
-| `feature_route_krforest_mountain_trails_monthly_schedule` | `feature_route_krforest_mountain_trails_job` | `0 2 1 * *` |
-| `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `15 2 1 * *` |
-| `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | 5~10월 `20 * * 5-10 *`, 나머지 달 `20 1,5,9,13,17,21 * 1-4,11,12 *` |
 
-숲·산 일정은 forest 이관이 끝날 때까지 멈춰 둔다. 대상과 다시 켜는 방법은 `docs/runbooks/common-dagster.md` §숲·산 자료 수집 정지에 있다.
+숲·산 자료는 kor-travel-forest가 싣는다(ADR-139).
 
 ## Run 큐 우선순위 (`dagster/priority`)
 
@@ -156,7 +139,7 @@ n150 공용 Dagster instance(Map·PinVi·concierge)의 run 큐는 instance 전�
 
 | 값 | 뜻 | Map job |
 |---|---|---|
-| 5 | 하루 미만 주기의 정기 수집 | `feature_notice_krforest_landslide_forecast_issues_job`(하루 6회) |
+| 5 | 하루 미만 주기의 정기 수집 | 지금은 없음 |
 | 0 | 하루 이상 주기·backfill·전체 재적재·정리·유지보수·검증·큐·수동 | 나머지 전부(매일·매주·매월 feature 적재, 매시 GC·6시간 file scan 같은 정리, 큐 worker, offline upload, 탐침) |
 
 - 표는 `kortravelmap.dagster.run_priority.JOB_RUN_PRIORITIES` 하나다. 값은 **job 정의 tag에만** 달려
@@ -164,8 +147,7 @@ n150 공용 Dagster instance(Map·PinVi·concierge)의 run 큐는 instance 전�
   schedule·sensor `RunRequest`와 schedule tag는 이 key를 싣지 않는다(같은 key를 덮지 않는다 — 시험이 막는다).
   표에 없는 job은 code location 로드에서 실패한다.
 - 정기 job을 사람이 띄워도(launchpad·"지금 실행"·재실행) job 값을 그대로 받는다. 규칙의 "수동 일괄 실행 = 0"은
-  수동으로만 도는 일괄 job(offline upload·batch gate 등)이다. geo 릴리스 재지오코딩 sensor가 띄우는 산사태
-  notice run도 job 값(5)을 받는다. UI에서 asset을 직접 materialize하는 암묵 `__ASSET_JOB` run은 tag가 없어 0이다.
+  수동으로만 도는 일괄 job(offline upload·batch gate 등)이다. geo 릴리스 재지오코딩 sensor가 띄우는 run도 job 값을 받는다. UI에서 asset을 직접 materialize하는 암묵 `__ASSET_JOB` run은 tag가 없어 0이다.
 - 우선순위는 대기 중인 run끼리의 dequeue 순서만 바꾼다. 이미 도는 run을 밀어내지 않고, pool·tag 상한에 막힌 run은
   그대로 기다린다.
 - 분류는 schedule의 **코드 기본 cron**으로 한다. cron override는 값을 바꾸지 않는다 — 주기를 바꾸면 표도 바꾼다.

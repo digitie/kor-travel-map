@@ -97,8 +97,7 @@
 ### 3. 범위·우선순위·처리량 — 원천 안내를 덮지 않는 보조, 내부 테스트 기본값
 
 - 대상은 **관광 소개 원천이 대표(primary)인 공개 place**다: TourAPI 관광지(`visitkorea_tourist_attractions`),
-  국가유산(`krheritage_heritage_features`), 휴양림·수목원(`krforest_recreation_forests`·`krforest_arboretums`),
-  박물관·미술관(`datagokr_museums`), 표준데이터 관광지(`datagokr_tourist_attractions`), 해수욕장
+  국가유산(`krheritage_heritage_features`), 박물관·미술관(`datagokr_museums`), 표준데이터 관광지(`datagokr_tourist_attractions`), 해수욕장
   (`khoa_beaches`). MOIS 인허가·주차장·교통 등은 넣지 않는다(체인점·동명 업소 오매칭 위험이 크고 소개 가치가 낮다).
 - 한 run이 **새로 판정**하는 장소 수는 예산(`KOR_TRAVEL_MAP_WIKIPEDIA_RUN_PLACE_BUDGET`)이다. 순서:
   ① 입력 지문(이름·좌표·국가유산 키)이 바뀐 장소 — 공개 중인 판정이 남의 것일 수 있다(M-4, 최우선) →

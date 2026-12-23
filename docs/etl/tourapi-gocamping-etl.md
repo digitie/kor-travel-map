@@ -64,7 +64,7 @@
 - job `feature_place_tourapi_gocamping_job`, schedule `feature_place_tourapi_gocamping_weekly_schedule`(월 05:15 KST,
   `STOPPED`로 생김 — ADR-133 배포 뒤 첫 수동 run을 확인하고 켠다). dataset 카탈로그는 migration `tourapi_gocamping_dataset`
   revision(번호는 머지 순서로 정해진다).
-- dedup 쌍(`dagster/maintenance.py`): 고캠핑 ↔ MOIS·MCST·KNPS 캠핑장(0306)·TourAPI 관광지 캠핑장. master는 원천
-  우선순위(MOIS 야영장업 50 > KNPS 45 > TourAPI 30 > MCST 20). 범주는 **0306 단위**로 비교한다
-  (`core.scoring.DEDUP_CATEGORY_FAMILIES` — 고캠핑 `03060000`과 MOIS·KNPS `03060100`이 같은 범주), 같은 범주라 이름만
+- dedup 쌍(`dagster/maintenance.py`): 고캠핑 ↔ MOIS·MCST 캠핑장(0306)·TourAPI 관광지 캠핑장. master는 원천
+  우선순위(MOIS 야영장업 50 > TourAPI 30 > MCST 20). 범주는 **0306 단위**로 비교한다
+  (`core.scoring.DEDUP_CATEGORY_FAMILIES` — 고캠핑 `03060000`과 MOIS `03060100`이 같은 범주), 같은 범주라 이름만
   같아도 0.65가 되므로 반경 300 m(`max_distance_m`)로 끊는다(TourAPI 레포츠 캠핑장 쌍도 같다).

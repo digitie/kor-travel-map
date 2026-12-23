@@ -19,7 +19,7 @@ geo 활성화(새 data_token)
                            → 활성 cache target의 same_sigungu 링크 재동기화 → done
 ```
 
-- 항목 1행 = run 1개다(MCST는 dataset 13개가 run 1개, KNPS는 dataset마다 run_config가 달라 항목 5개).
+- 항목 1행 = run 1개다(MCST는 dataset 13개가 run 1개).
 - 쿼터 민감 9개 operation(datagokr 축제·standard_data 4종·fileData 4종)은 `source_mode=replay` — provider를 다시 부르지
   않고 저장된 원본으로 다시 변환한다. 자동 적재를 끈 넷은 계획에서 `skipped(disabled)`다.
 - 갱신 정책이 꺼진 자료도 `skipped(disabled)`다. 한 항목이 여러 자료를 실으면 모두 꺼졌을 때만 건너뛴다. 계획을 만든 뒤에

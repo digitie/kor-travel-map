@@ -1,6 +1,6 @@
 # ADR — Architecture Decision Records
 
-`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-139.**
+`kor-travel-map`의 아키텍처 결정 기록. 파일당 1개(`NNN-<slug>.md`)로 둔다. **다음 후보 = ADR-140.**
 
 ## 규약 — ADR에 쓰는 것과 쓰지 않는 것
 
@@ -142,6 +142,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-136](136-rest-area-identity-and-fuel-link.md) | 휴게소 정체는 transport와 같은 `name::route::direction`이고, 휴게소 유가는 한국도로공사 표준 코드로 잇는다 | accepted | [rest-area-fuel-link.md](../etl/rest-area-fuel-link.md) |
 | [ADR-137](137-map-retires-weather-relay.md) | Map Weather 중계·상태 적재 종료 | accepted | — |
 | [ADR-138](138-map-retires-transport.md) | Map 교통 중계·적재 종료와 장소 보존 | accepted | — |
+| [ADR-139](139-map-retires-forest-data.md) | 숲·산 자료의 수집과 저장 종료 | accepted | — |
 
 ## 번호 색인(이관·개발 규칙·삭제)
 
@@ -221,7 +222,7 @@ ADR 목록에 없는 번호다. ADR 기준(중요한 설계 결정)에 들지 �
 | ADR-122 | weather 예보는 `since` 증분을 지금 Valkey 세대에 병합하고, 하루 한 번 전량으로 다시 맞춘다 | [weather-forecast-incremental-ingest.md](../etl/weather-forecast-incremental-ingest.md) | proposed, 2026-11-10 |
 | ADR-124 | 프론트 workspace는 정확한 Node(최신 LTS)와 npm 한 버전으로 고정한다. 지금 값은 `.nvmrc`와 `package.json`에 있다 | [frontend-workspace-node-npm-pin.md](../architecture/frontend-workspace-node-npm-pin.md) | accepted, 2026-11-17 |
 | ADR-127 | 휴게소 먹거리는 transport가 모은 한국도로공사 데이터를 Valkey 상태로 내고, 휴게소 연결·주유소 짝은 Map 규칙이 정한다 | [rest-area-food-etl.md](../etl/rest-area-food-etl.md) | accepted, 2026-11-27 |
-| ADR-128 | 등산로는 원천 구간이 아니라 구간을 이은 "등산 코스"를 Feature로 싣는다 | [hiking-course-etl.md](../etl/hiking-course-etl.md) | proposed, 2026-11-27 |
+| ADR-128 | 등산로는 원천 구간이 아니라 구간을 이은 "등산 코스"를 Feature로 싣는다 | [hiking-course-etl.md](../etl/hiking-course-etl.md) | superseded (ADR-139) |
 | ADR-129 | 해양수산부 해수욕장 원천은 이미 붙어 있다: 버리던 안내를 typed 방문 안내로 싣고, 표시 이름만 바로잡는다 | [mof-beach-visitor-info.md](../etl/mof-beach-visitor-info.md) | proposed, 2026-11-29 |
 | ADR-130 | TourAPI 부가 서비스 3종(관광사진·고캠핑·두루누비)을 원천으로 붙인다 | [tourapi-extra-services.md](../etl/tourapi-extra-services.md) | proposed, 2026-11-29 |
 | ADR-131 | 위키백과 소개는 원천 방문 안내를 덮지 않는 "보조 안내"로, 장소↔문서 매칭은 fail-closed 규칙으로 싣는다 | [wikipedia-visitor-supplement-etl.md](../etl/wikipedia-visitor-supplement-etl.md) | proposed(내부 테스트 단계), 2026-11-29 |

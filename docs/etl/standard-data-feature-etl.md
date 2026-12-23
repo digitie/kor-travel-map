@@ -256,8 +256,7 @@ schedule을 지웠고 migration 449가 operation을 끄고 dataset을 비활성�
 - dedup: `maintenance.DEFAULT_DEDUP_SCOPE_PAIRS`에 MOIS 대규모점포(`05050000`·`05030000` — 업태
   '시장'인 대규모점포도 백화점 기본값으로 적재된다)와 관광지 표준데이터 pair. 범주가 달라 점수 상한
   0.80 → manual_review만 생긴다.
-- 은퇴: 1,400건 안팎이라 snapshot을 한 번에 받아 `retire_absent_from_snapshot=True`로 적재한다
-  (krforest와 같은 경로) — 다음 적재에 없는 시장은 은퇴한다. **0행 snapshot은 실패시킨다**(datagokr는
+- 은퇴: 1,400건 안팎이라 snapshot을 한 번에 받아 `retire_absent_from_snapshot=True`로 적재한다 — 다음 적재에 없는 시장은 은퇴한다. **0행 snapshot은 실패시킨다**(datagokr는
   resultCode 03을 빈 페이지로 주므로 "못 받았음"이 "없음"으로 읽혀 전부 은퇴할 수 있다). replay run은
   은퇴·봉인·sync 성공 기록을 하지 않는다.
 - schedule `feature_place_standard_traditional_markets_monthly_schedule`(`10 3 5 * *`, 기본 STOPPED).

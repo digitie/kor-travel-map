@@ -37,10 +37,6 @@ tests/fixtures/
   khoa/
     oceans_beach_info_donghae.json
     oceans_beach_info_no_image.json
-  krforest/
-    recreation_forest_typical.json
-    trail_with_linestring.json
-    mountain_weather_typical.json
   krex/
     rest_area_with_fuel_and_weather.json
     traffic_notice_road_closure.json

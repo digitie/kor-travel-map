@@ -1,26 +1,19 @@
 # notice-feature-etl.md — 통합 notice ETL
 
-공지는 `Feature(kind=notice)` + `NoticeDetail`로 적재한다. **지금 적재하는 원천은 산림청 산사태 예보 하나다.**
+공지는 `Feature(kind=notice)` + `NoticeDetail`로 적재한다. **지금 이 kind로 적재하는 원천은 없다.** 새 공지 원천을 붙일 때 쓸 공용 정의만 남긴다.
 
 > 기상특보(KMA)는 [ADR-105](../adr/105-map-drops-weather-functionality.md)로, 교통 돌발(KREX)은
 > [ADR-114](../adr/114-weather-transport-state-in-memory-db.md) 결정 7과 [ADR-138](../adr/138-map-retires-transport.md)로 걷었다. 두 원천의 필드 매핑, 수집
 > 방법, 주기는 kor-travel-weather와 kor-travel-transport가 맡으므로 2026-12-22에 이 문서에서 지웠다(원문은 git 이력). 두 원천을 위해 만든
 > `notice_type`, 마커, lifecycle 규칙은 공용 정의라 남긴다. 교통 돌발 Feature는 퇴역 상태로 저장되어 있다.
+> 산사태 예보는 [ADR-139](../adr/139-map-retires-forest-data.md)에 따라 kor-travel-forest가 싣는다.
 
 ## 1. 문서 정보
 
 | 항목 | 값 |
 |------|----|
-| provider | `python-krforest-api` |
-| dataset_key | `krforest_landslide_forecast_issues` |
 | Feature.kind | `notice` |
 | 상세 테이블 | `feature_notices` |
-| 코드 entrypoint | `kortravelmap.providers.krforest_safety` |
-
-## 2. 갱신 주기
-
-산사태가 잦은 5~10월은 매시(`20 * * 5-10 *`), 나머지 달은 하루 6회(`20 1,5,9,13,17,21 * 1-4,11,12 *`)다. 해양 지수·관측값을 임의 문턱으로 notice로 만들지
-않는다.
 
 ## 2.5 카테고리 매핑
 
@@ -117,24 +110,6 @@ payload = {"provider_grade": "Level3"}
 
 ## 5. dataset별 매핑
 
-### 5.3 krforest_landslide_forecast_issues _(C05D 구현됨)_
-
-authoritative source는 공공데이터포털 `15074798`
-`forecastIssueService/forecastIssueList` 하나다. 산불위험지수는 WeatherValue,
-산불·산사태 통계는 이력, 사방댐·취약지는 시설/영역 데이터이므로 notice에 섞지 않는다.
-
-| 공식 원문 필드 | 목표 typed 필드 | NoticeDetail 매핑 |
-|----------------|-----------------|------------------|
-| `frcstIssuKindNm` | `issue_kind` | `notice_type=landslide_warning`, 원문 종류는 payload |
-| `ocrnFrcstIssuInsttNm` | `issuing_agency` | `source_agency`와 영향 행정구역 단서 |
-| `frcstIssuStts` | `issue_status` | 발령은 present, 해제는 absent event |
-| `frstFrcstIssuDt` | `issued_at` | `valid_start_time` 또는 lifecycle event 시각 |
-
-`python-krforest-api@f9254e6`은 이 endpoint를 `RawRecord`로만 노출한다. C05D에서
-typed model과 시각 정밀도·기관/종류 기반 사건 identity를 먼저 고정하고, 같은 계보의
-발령·해제를 `event` lifecycle로 처리한다. 좌표를 추정하지 않고 공식 기관/행정구역
-필드가 제공하는 scope만 보존한다.
-
 ### 5.4 사건 단위 identity + 라이프사이클 (#632)
 
 notice feature의 정체성은 **발표/스냅샷이 아니라 사건**이다 — 발표 단위 키가
@@ -205,16 +180,6 @@ snapshot은 거부한다. 같은 시각·같은 fingerprint는 멱등 재적용�
 `present`가 실제로 바뀔 때만 갱신한다. bundle 적재, 상태 동기화, 중복 정리, 종료·재개를 한 transaction에서 실행하므로 부분 반영은 없다.
 지금 이 mode로 적재하는 원천은 없다.
 
-## 6. 핵심 함수
-
-```python
-# providers/krforest_safety.py
-def landslide_forecast_issues_to_bundles(
-    items: Iterable[LandslideForecastIssueItem], *, fetched_at: datetime
-) -> list[FeatureBundle]:
-    ...
-```
-
 ## 7. 마커 스타일
 
 | notice_type | maki icon | color |
@@ -232,14 +197,6 @@ def landslide_forecast_issues_to_bundles(
 
 `notice_marker_style(notice_type, severity)` helper 제공.
 
-## 8. Dagster
-
-| asset | dataset_key | cron | group |
-|-------|-------------|------|-------|
-| `feature_notice_krforest_landslide_forecast_issues` | `krforest_landslide_forecast_issues` | 5~10월 `20 * * 5-10 *`, 나머지 달 `20 1,5,9,13,17,21 * 1-4,11,12 *` | `features_notice` |
-
-ConcurrencyConfig: provider별 `max_concurrent=1`.
-
 ## 9. 보관 정책
 
 `docs/architecture/data-model.md` §7 + ADR-017:
@@ -252,11 +209,6 @@ ConcurrencyConfig: provider별 `max_concurrent=1`.
 
 ## 10. 검증
 
-### fixture
-
-- C05D: `krforest_landslide_issued.json`, `krforest_landslide_released.json`,
-  `krforest_landslide_same_lineage_reissued.json`
-
 ### 통합 테스트
 
 - `normalize_notice_type` 한/영 alias 전수 검증
@@ -266,5 +218,4 @@ ConcurrencyConfig: provider별 `max_concurrent=1`.
 
 ## 11. 후속
 
-- 산사태 발령의 공식 행정구역 코드/geometry source가 제공될 때만 위치·영역을 보강한다.
 - 알림 자동 전송 (PinVi trip POI가 영향 지역과 겹치면 사용자에게 push).

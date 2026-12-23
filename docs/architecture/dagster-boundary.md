@@ -108,13 +108,7 @@ Dagster asset으로 연결한다. provider API 호출은 resource가 record iter
 | `feature_place_krheritage_items` | `krheritage_items` | `krheritage_heritage_features` | `features_place` |
 | `feature_event_krheritage_events` | `krheritage_events` | `krheritage_event_list` | `features_event` |
 | `feature_place_mois_licenses` | `mois_license_records` | `mois_license_features_bulk` 기본 | `features_place` |
-| `feature_place_knps_points` | `knps_point_records` | `knps_point_dataset_key` resource | `features_place` |
-| `feature_geometry_knps_records` | `knps_geometry_records` | `knps_geometry_dataset_key` resource | `features_geometry` |
-| `feature_place_krforest_recreation_forests` | `krforest_recreation_forests` | `krforest_recreation_forests` | `features_place` |
-| `feature_place_krforest_arboretums` | `krforest_arboretums` | `krforest_arboretums` | `features_place` |
-| `feature_route_krforest_mountain_trails` | `krforest_mountain_trails` | `krforest_mountain_trails` | `features_route` |
-| `feature_route_krforest_dulle_trails` | `krforest_dulle_trails` | `krforest_dulle_trails` | `features_route` |
-| `feature_notice_krforest_landslide_forecast_issues` | `krforest_landslide_forecast_issues` | `krforest_landslide_forecast_issues` | `features_notice` |
+| `feature_place_knps_points` | `knps_cultural_resources` | `knps_cultural_resources` | `features_place` |
 | `feature_place_standard_museums` | `standard_museums` | `datagokr_museums` | `features_place` |
 | `feature_place_standard_tourist_attractions` | `standard_tourist_attractions` | `datagokr_tourist_attractions` | `features_place` |
 | `feature_place_standard_parking_lots` | `standard_parking_lots` | `datagokr_parking_lots` | `features_place` |
@@ -267,10 +261,6 @@ kor-travel-map Dagster의 asset/job 이름 **명명 가이드라인**이다. 실
 | `feature_place_krheritage_items` | `krheritage_heritage_features` | `features_place` |
 | `feature_area_krheritage_gis_spca` (forward-looking) | `krheritage_gis_spca` | `features_area` |
 | `feature_event_krheritage_events` | `krheritage_event_list` | `features_event` |
-| `feature_place_krforest_recreation_forests` | `krforest_recreation_forests` | `features_place` |
-| `feature_route_krforest_mountain_trails` | `krforest_mountain_trails` | `features_route` |
-| `feature_route_krforest_dulle_trails` | `krforest_dulle_trails` | `features_route` |
-| `feature_notice_krforest_landslide_forecast_issues` (C05D) | `krforest_landslide_forecast_issues` | `features_notice` |
 | `feature_dedup_review` | (운영) | `features_quality` |
 | `feature_consistency_reports` | (운영, T-201) | `features_quality` |
 
@@ -545,16 +535,10 @@ standalone·격리 live 환경에서 daemon을 띄우면 기본 RUNNING schedule
 | schedule | asset job | cron | 비고 |
 |----------|-----------|------|------|
 | `feature_event_visitkorea_festivals_daily_schedule` | `feature_event_visitkorea_festivals_job` | `35 4 * * *` | TourAPI 축제·행사 매일(유일한 축제 원천, 2026-11-10 — 표준데이터 축제·보강 job 퇴역) |
-| `feature_route_krforest_mountain_trails_monthly_schedule` | `feature_route_krforest_mountain_trails_job` | `25 4 4 * *` | 산림청 등산로 월 1회(C05A) (수집 정지, [common-dagster](../runbooks/common-dagster.md#숲산-자료-수집-정지)) |
-| `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `35 4 4 * *` | 산림청 둘레길 월 1회(C05A) (수집 정지, [common-dagster](../runbooks/common-dagster.md#숲산-자료-수집-정지)) |
-| `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | 5~10월 `20 * * 5-10 *`, 나머지 달 `20 1,5,9,13,17,21 * 1-4,11,12 *` | 산림청 산사태 예보발령·해제(C05D). 5~10월 매시, 나머지 달 4시간마다 |
 | `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `25 2 7 * *` | 국가유산 item 월 1회 |
 | `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `5 4 * * 3` | 국가유산 행사 주 1회(수). 이름은 그대로 둔다 |
 | `feature_place_mois_licenses_monthly_schedule` | `feature_place_mois_licenses_job` | `20 10 18 * *` | MOIS 재개형 적재 월 1회 시작(활성 run과 합침, ADR-108) |
-| `feature_place_knps_points_monthly_schedule` | `feature_place_knps_points_job` | `45 3 3 * *` | KNPS point 월 1회(노브 dataset) |
-| `feature_place_knps_points_<dataset>_monthly_schedule` | `feature_place_knps_points_job` | `47~53 3 3 * *` | 나머지 KNPS point dataset마다 1개(registry 유도, #1450) |
-| `feature_geometry_knps_records_monthly_schedule` | `feature_geometry_knps_records_job` | `15 4 3 * *` | KNPS geometry 월 1회(노브 dataset) |
-| `feature_geometry_knps_records_<dataset>_monthly_schedule` | `feature_geometry_knps_records_job` | `17~19 4 3 * *` | 나머지 적재 대상 KNPS geometry dataset마다 1개(위험지역·선형시설 제외, #1450) |
+| `feature_place_knps_points_cultural_resources_monthly_schedule` | `feature_place_knps_points_job` | `49 3 3 * *` | 국립공원 문화자원 월 1회 |
 | `feature_place_kor_travel_concierge_youtube_monthly_schedule` | `feature_place_kor_travel_concierge_youtube_job` | `40 3 3 * *` | kor-travel-concierge YouTube 후보 월 1회 |
 | `feature_place_mcst_culture_monthly_schedule` | `feature_place_mcst_culture_job` | `25 2 8 * *` | MCST 문화 파일데이터 13종 월 1회 |
 | `mois_localdata_source_sync_weekly_schedule` | `mois_localdata_source_sync` | `10 22 * * 0` | MOIS LOCALDATA source DB sync 주 1회 |
@@ -753,9 +737,7 @@ schedule을 막지 않는다.
 포함, 소유는 run의 code location origin 또는 `kortravelcommon/project=map` tag) 새 `RunRequest`를 만들지 않는다. skip
 사유는 공용 기본 문구이고 막은 run id·상태는 싣지 않는다(공용 공백). 따라서 주기보다 실행이 길어도 scheduled run
 backlog가 늘지 않는다. dequeue되지 않는 QUEUED run 하나가 시계를 영원히 막지 않도록, cron 최소 간격 세 배(하한
-30분)보다 오래 QUEUED인 run만 남으면 한 번 더 띄운다(공용 `queued_stale_after_seconds`). 예외는 run_config만 바꿔 같은 job을 나눠 쓰는 KNPS dataset schedule
-(`SHARED_JOB_FEATURE_LOAD_SCHEDULES`) — job 단위로 합치면 2분 뒤 dataset tick이 앞 run에 합쳐져 그 달 적재가 빠지므로
-합치지 않는다. 조회와 run 생성 사이의 경합까지 원자적으로 막는 장치는 아니며, 그 경우에도 DB advisory lock이 실제
+30분)보다 오래 QUEUED인 run만 남으면 한 번 더 띄운다(공용 `queued_stale_after_seconds`). 조회와 run 생성 사이의 경합까지 원자적으로 막는 장치는 아니며, 그 경우에도 DB advisory lock이 실제
 동시 실행과 적용 순서 역전을 막는다.
 
 로컬 `npm run admin:stack`은 사전 준비된 loopback `kor_travel_map_dagster` DB의 dedicated
