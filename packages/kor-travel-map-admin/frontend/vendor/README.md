@@ -1,4 +1,4 @@
-# Common UI 1.10.0 후보
+# Common UI 1.10.0 · Python 1.12.0
 
 - 제작 커밋 921bb02bf8ca8affde867f4aa4f0e4ead1f6c512
 - Common 카탈로그·CI 정책 #325 a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
