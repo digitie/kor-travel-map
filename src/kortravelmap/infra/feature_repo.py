@@ -2750,12 +2750,10 @@ if not _SEARCH_DEDUP_DEMOTED_PROVIDER.replace("-", "").isalnum():  # pragma: no 
 #:
 #: ``EXISTS (…)``가 아니라 상관 스칼라 부분질의 ``(SELECT true … LIMIT 1) IS NOT NULL``로 쓴다.
 #: Postgres는 식 안의 ``EXISTS``를 ``ANY``로 바꿔 hashed SubPlan 대안을 함께 만들고 비용으로
-#: 고른다. prod(n150, 2026-11-21)에서 source_links/source_entities autoanalyze 뒤 planner가
-#: hashed 쪽으로 뒤집혀 **질의마다 MCST primary 88,526행 전부로 해시를 지었다**(~176 ms,
-#: "부산 맛집" 382→575 ms p50). 무리가 둘 이상인 행만 확인하면 되므로 행 수는 작다 — planner가
-#: MCST 집합을 해시하면 안 된다. ``LIMIT``이 붙은 스칼라 부분질의는 hashed SubPlan이 될 수 없어
-#: 행마다 ``source_links`` 인덱스로 한 번 찍는다(읽기 전용 실측: 부산 585→383 ms 같은 51행,
-#: 서울 맛집 144→157 ms). 결과는 ``EXISTS``와 같다
+#: 고른다. 통계가 갱신되면 planner가 hashed 쪽으로 뒤집혀 **질의마다 MCST primary 전부로 해시를
+#: 지었다**. 무리가 둘 이상인 행만 확인하면 되므로 행 수는 작다 — planner가 MCST 집합을 해시하면
+#: 안 된다. ``LIMIT``이 붙은 스칼라 부분질의는 hashed SubPlan이 될 수 없어 행마다
+#: ``source_links`` 인덱스로 한 번 찍는다. 결과는 ``EXISTS``와 같다
 #: (``tests/integration/test_feature_search_dedup.py``).
 _SEARCH_DEDUP_DEMOTED_PRIMARY_SQL: Final[str] = f"""(
                     SELECT true
@@ -2781,15 +2779,15 @@ _SEARCH_DEDUP_DEMOTED_PRIMARY_SQL: Final[str] = f"""(
 # ``idx_features_sigungu``)에 있고 이름이 나머지 검색어를 품는 행(``ILIKE :rem_like`` — 공백을
 # 지운 나머지 검색어, trigram GIN이 받는 술어라 3글자 이상이면 BitmapAnd가 된다), 그리고 나머지가
 # 분류 이름이면(``region_categories=True``) 그 분류(``:rem_categories``)인 행. 후보 술어에 정규화
-# 비교 키(``_search_compact_sql``)를 쓰지 않는 이유: 서울 전역(13만 행)처럼 넓은 지역에서 행마다
-# NFC·translate를 돌리면 초 단위가 된다(prod 2026-11-09 실측). 비교 키는 후보에만 쓴다.
+# 비교 키(``_search_compact_sql``)를 쓰지 않는 이유: 넓은 지역에서는 지역의 모든 행에 NFC·translate를
+# 돌리게 된다. 비교 키는 후보에만 쓴다.
 # 순위 맨 앞 자리에 지역 일치(``_SEARCH_RANK_REGION_WEIGHT``)를 둔다. 지역 검색이 아닌 질의는
 # 이 팔·자리 없이 종전 SQL 그대로다(계획도 같다).
 #
 # 이름 팔(``region_name``)은 셋 중 하나다. ``"ilike"``: 나머지가 3글자 이상 — trigram GIN이 받는다.
-# ``"strpos"``: 2글자 이하 — trigram은 3글자 단위라 ``ILIKE '%카페%'``는 GIN에서 거를 trigram이 없어
-# 공개 행 전부를 recheck한다(prod 2026-11-09 "서울 카페" 33만 행 recheck, 1.7초). ``strpos``는 GIN이
-# 받지 않아 그 팔은 ``idx_features_sigungu``로만 읽힌다. ``None``: 2글자 이하인데 지역이 넓다
+# ``"strpos"``: 2글자 이하 — trigram은 3글자 단위라 2글자 ``ILIKE``는 GIN에서 거를 trigram이 없어
+# 공개 행 전부를 recheck한다. ``strpos``는 GIN이 받지 않아 그 팔은 ``idx_features_sigungu``로만
+# 읽힌다. ``None``: 2글자 이하인데 지역이 넓다
 # (``_SEARCH_REGION_SCAN_MAX_ROWS`` 초과). 분류 팔도 같은 상한을 따른다(``_search_region_arms``).
 def _feature_search_score_cte(
     *,
@@ -3302,9 +3300,8 @@ _FEATURE_SEARCH_REGION_SQL: Final[dict[_SearchRegionKey, tuple[str, str]]] = {
 }
 
 #: 지역을 훑는 팔(2글자 이하 이름 팔·분류 팔)을 두는 상한(지역 공개 행 수). 넘으면 두 팔을 빼고
-#: trigram 팔(3글자 이상이면 지역 ILIKE 팔도)이 찾은 후보 안에서만 지역 순위를 준다. prod
-#: 2026-11-09(jit off, warm): "서울 맛집"(13.6만 행 지역, 음식점 분류 팔) 5~6초, "경기 관광"
-#: (3.7만 행) 1.3초, "부산 맛집"(1.1만 행) 0.16초, "대구 막창"(0.8만 행) 0.04초.
+#: trigram 팔(3글자 이상이면 지역 ILIKE 팔도)이 찾은 후보 안에서만 지역 순위를 준다. 이 팔의
+#: 비용은 지역의 공개 행 수에 비례해, 상한이 없으면 큰 시도를 붙인 분류 검색이 가장 비싸다.
 _SEARCH_REGION_SCAN_MAX_ROWS: Final[int] = 30_000
 
 #: 지역 공개 행 수 — ``idx_features_sigungu`` index-only count.
@@ -9644,8 +9641,8 @@ async def search_features(
         q_compact = search_alias_key(contract.q)
         bracket_like = search_bracket_like_pattern(contract.q)
         # 검색 SQL은 식이 많아(순위 CASE·정규식·창 함수) 추정 비용이 ``jit_above_cost``를 넘는다.
-        # 후보는 수천 행이라 JIT가 벌 것이 없는데 컴파일(최적화·방출)이 실행 시간의 대부분이었다 —
-        # prod 2026-11-12 "부산 맛집" 7.6 s 중 JIT 7.2 s. 이 transaction에서만 끈다.
+        # 후보 수에 견줘 식이 많아, 켜 두면 컴파일(최적화·방출)이 실행 시간의 대부분을 차지한다.
+        # 이 transaction에서만 끈다.
         search_timeout_ms = public_read_statement_timeout_ms(session)
         if search_timeout_ms is None:
             await session.execute(text("SET LOCAL pg_trgm.similarity_threshold = 0.2"))
