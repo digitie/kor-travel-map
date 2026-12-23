@@ -38,6 +38,22 @@ def test_north_korea_addresses(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
+        "강원 통천군 고저읍 총석리 1",
+        "강원도 통천군 1",
+        "기타 전국강원도 원산시 1",
+        "강원도 이천군 1",
+        "경기 개성시 만월동 1",
+        "경기도 장단군 진서면 1",
+        "북한 강원도 고성군 온정리 1",
+    ],
+)
+def test_northern_counties_of_a_shared_province(text: str) -> None:
+    assert is_north_korea_address(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         None,
         "",
         "기타 전국",
@@ -49,6 +65,12 @@ def test_north_korea_addresses(text: str) -> None:
         "함남길 12",
         "강원특별자치도 고성군 현내면 1",
         "경기도 개풍군 1",
+        "강원특별자치도 철원군 김화읍 1",
+        "강원도 고성군 1",
+        "경기도 이천시 1",
+        "경기도 파주시 장단면 1",
+        "북한산로 1",
+        "서울특별시 은평구 북한산로 1",
         "부산광역시 강서구 1",
     ],
 )

@@ -513,7 +513,7 @@ def license_records_to_bundles(
   안에서만 고유하다.
 - 일반음식점, 휴게음식점, 제과점, 숙박업, 농어촌민박, 대규모점포, 목욕장업: `{업종}::{관리번호}`.
 
-업종이 바뀌면 다른 feature로 본다. 기관 코드가 바뀐 장소는 적재 전에 찾아 멈춘다
+업종이 바뀌면 다른 feature로 본다. 기관 코드가 바뀐 장소의 새 행은 옮길 때까지 보류한다
 ([절차](../runbooks/mois-authority-identity.md)). 구분자는 **`::`** — `make_feature_id` /
 `make_source_record_key`는 구성요소 내부 `|`를 금지(ValueError)하므로 `kma`의
 `alert_id::region_code` 패턴과 동일하게 맞춘다 (Sprint 4a 구현 시 확정). MOIS

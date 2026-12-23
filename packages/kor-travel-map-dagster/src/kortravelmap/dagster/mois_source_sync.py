@@ -27,11 +27,12 @@ import json
 import logging
 import os
 import pathlib
+import sqlite3
 import tempfile
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, Final, cast
 
 from kortravelcommon.backoff import backoff_seconds
@@ -59,6 +60,7 @@ from dagster import (
     Array,
     Failure,
     Field,
+    Float,
     Int,
     Noneable,
     OpExecutionContext,
@@ -268,6 +270,7 @@ def sync_mois_source_db(
     service_slugs: Iterable[str] | None = None,
     org_code: str | None = None,
     batch_size: int = 1000,
+    max_shrink_ratio: float | None = None,
     dagster_run_id: str | None = None,
 ) -> MoisSourceSyncSummary:
     """LOCALDATA 인허가 파일을 받아 MOIS 소스 SQLite DB에 적재한다(Phase A).
@@ -293,6 +296,8 @@ def sync_mois_source_db(
     전에 성공한 업종은 이미 영속돼 있다. upsert는 idempotent이고 op는 재시도 정책을 갖는다.
     한 업종에서 읽은 행 수와 저장된 고유 행 수가 다르면(같은 기관 코드·관리번호가 두 번 나옴)
     provider가 ``MoisDuplicateRowError``로 알리고, 그 업종은 실패 업종이 되어 run이 실패로 끝난다.
+    전국 파일의 행 수가 직전보다 크게 줄면 잘린 파일로 보고 ``MoisRowCountDropError``로 같은 길을
+    간다. 정말 줄어든 것을 확인한 업종만 ``service_slugs``와 ``max_shrink_ratio``로 받아들인다.
     관리번호만으로 행을 구분하던 옛 형식의 DB는 지우고 새로 만든다.
 
     provider sync 결과 count는 슬러그별로 합산해
@@ -319,6 +324,14 @@ def sync_mois_source_db(
         # 명시적 빈 목록은 fail-fast — provider도 동일 메시지로 거부한다. op 경로는
         # 빈 설정을 None→PROMOTED로 collapse하므로 여기 도달하지 않는다.
         raise ValueError("service_slugs must contain at least one slug")
+    if max_shrink_ratio is not None and service_slugs is None:
+        raise ValueError("max_shrink_ratio는 업종을 지정했을 때만 쓴다")
+    options: dict[str, Any] = {}
+    if max_shrink_ratio is not None:
+        options["max_shrink_ratio"] = max_shrink_ratio
+    if org_code is not None:
+        # 기관 하나만 받은 것이 전국을 받은 기록을 덮지 않게 한다(marker 판정의 입력이다).
+        options["sync_kind"] = "localdata_org"
 
     # provider record loader/file client/schema 함수는 ADR-044 로컬 체크아웃이며 hard
     # dependency가 아니므로(부재 가능), provider_fetchers와 동일하게 호출 시점에
@@ -390,6 +403,7 @@ def sync_mois_source_db(
                             org_code=org_code,
                             batch_size=batch_size,
                             commit=True,
+                            **options,
                         )
                     finally:
                         await session.close()
@@ -537,6 +551,38 @@ def _write_sync_marker(
     finally:
         with contextlib.suppress(OSError):
             temporary.unlink(missing_ok=True)
+
+
+def _write_marker_if_all_slugs_are_fresh(db_path: str, ttl_hours: float) -> bool:
+    """일부 업종만 받은 뒤, 전 업종이 유효 시간 안에 전국 파일을 받았으면 marker를 쓴다.
+
+    전국 sync에서 업종 하나가 실패했을 때 그 업종만 다시 받아 완성하는 길이다. marker 시각은 가장
+    먼저 받은 업종의 시각이다. 그보다 새것이라고 하지 않는다.
+    """
+    try:
+        with contextlib.closing(sqlite3.connect(db_path)) as connection:
+            succeeded = {
+                str(slug): datetime.fromisoformat(str(at))
+                for slug, at in connection.execute(
+                    "SELECT service_slug, last_success_at FROM mois_batch_sync_log"
+                    " WHERE sync_kind = 'localdata_full' AND status = 'success'"
+                )
+            }
+    except (sqlite3.Error, ValueError):
+        return False
+    if not succeeded.keys() >= PROMOTED_SERVICE_SLUGS:
+        return False
+    # provider는 한국 시각을 적고, SQLite에는 시간대가 남지 않는다.
+    oldest = min(
+        at if at.tzinfo is not None else at.replace(tzinfo=timezone(timedelta(hours=9)))
+        for slug, at in succeeded.items()
+        if slug in PROMOTED_SERVICE_SLUGS
+    )
+    if datetime.now(UTC) - oldest >= timedelta(hours=ttl_hours):
+        return False
+    if not _source_db_is_fresh(db_path, ttl_hours):
+        _write_sync_marker(db_path, synced_at=oldest)
+    return True
 
 
 def read_mois_source_synced_at(db_path: str | None) -> datetime | None:
@@ -729,6 +775,14 @@ _MOIS_SOURCE_SYNC_CONFIG_SCHEMA: Final[dict[str, object]] = {
         default_value=1000,
         description="소스 DB upsert batch 크기.",
     ),
+    "max_shrink_ratio": Field(
+        Noneable(Float),
+        default_value=None,
+        description=(
+            "전국 파일이 직전보다 이 비율까지 줄어도 받아들인다(1이면 언제나). 정말 줄어든 것을 "
+            "확인한 업종을 service_slugs로 지정했을 때만 쓴다."
+        ),
+    ),
 }
 
 
@@ -787,6 +841,12 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
     org_code_value = config.get("org_code")
     org_code = str(org_code_value) if org_code_value else None
     batch_size = int(cast("int", config.get("batch_size") or 1000))
+    max_shrink_ratio = cast("float | None", config.get("max_shrink_ratio"))
+    if max_shrink_ratio is not None and service_slugs is None:
+        raise Failure(
+            description="max_shrink_ratio는 service_slugs로 업종을 지정했을 때만 쓴다.",
+            allow_retries=False,
+        )
 
     db_path = settings.mois_source_db_path
     if db_path is None:
@@ -815,6 +875,7 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
                     service_slugs=service_slugs,
                     org_code=org_code,
                     batch_size=batch_size,
+                    max_shrink_ratio=max_shrink_ratio,
                     dagster_run_id=context.run_id,
                 )
             except Exception as exc:
@@ -869,6 +930,11 @@ def mois_localdata_source_sync_op(context: OpExecutionContext) -> dict[str, obje
             # Phase-B resource/feature-update runner도 같은 marker를 freshness 정본으로
             # 읽는다. full sync 성공과 marker 교체가 분리되면 바로 전국 sync를 재실행한다.
             _write_sync_marker(summary.db_path)
+        elif org_code is None:
+            # 앞 run에서 실패한 업종만 다시 받아 전 업종이 채워졌으면 그것도 full coverage다.
+            full_coverage = _write_marker_if_all_slugs_are_fresh(
+                summary.db_path, settings.mois_source_sync_ttl_hours
+            )
     finally:
         _release_sync_lock(fd, lock)
     metadata = summary.as_metadata()

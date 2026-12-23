@@ -2440,7 +2440,7 @@ def test_stats_count_why_an_address_was_not_settled(
     assert {name: metadata[f"geo_discarded_{name}"] for name in expected} == expected
     assert (
         f"정하지 못한 주소 모호함={expected['ambiguous']}"
-        f" 신뢰도 미달={expected['low_confidence']} 없음={expected['not_found']}"
+        f" 신뢰도 미달={expected['low_confidence']} 없음={expected['not_found']} 시도 다름=0"
     ) in stats.summary()
 
 

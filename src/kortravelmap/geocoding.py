@@ -1043,6 +1043,7 @@ def geocode_response_to_coordinate(
     *,
     min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
     query: str | None = None,
+    on_sido_conflict: Callable[[], None] | None = None,
 ) -> Coordinate | None:
     """kor-travel-geo ``POST /v2/geocode`` 응답 → ``Coordinate`` (WGS84).
 
@@ -1051,7 +1052,8 @@ def geocode_response_to_coordinate(
     confidence 최댓값 candidate의 ``point.lon/lat``을 좌표로 옮긴다. 최댓값이 같은 후보들의
     행정구역이 갈리면 ``None``이다. 이전
     pre-ADR-062 응답(``point.x/y``)은 REST 파서에서만 호환 fallback으로 받는다.
-    물은 주소를 ``query``로 주면, 고른 답의 시도가 주소에 적힌 시도와 다를 때도 ``None``이다.
+    물은 주소를 ``query``로 주면, 고른 답의 시도가 주소에 적힌 시도와 다를 때도 ``None``이고
+    ``on_sido_conflict``를 부른다.
     """
     if response.status != _STATUS_OK or not response.candidates or _is_ambiguous(response):
         return None
@@ -1064,6 +1066,8 @@ def geocode_response_to_coordinate(
     if best is None or best.point is None:
         return None
     if sido_conflicts(query, best.region.sido if best.region else None):
+        if on_sido_conflict is not None:
+            on_sido_conflict()
         return None
     point = best.point
     try:
@@ -1543,6 +1547,9 @@ class GeoCallStats:
     한 주소를 도로명과 지번으로 두 번 물어도 한 번 센다. 임시 저장된 답을 다시 쓴 행은 세지 않는다.
     """
 
+    sido_conflicts: int = 0
+    """주소로 좌표를 찾았지만 답의 시도가 주소의 시도와 달라 버린 **주소** 수."""
+
     def record(self, endpoint: str, *, failed: bool) -> None:
         self.calls[endpoint] += 1
         if failed:
@@ -1586,6 +1593,7 @@ class GeoCallStats:
             metadata.update(
                 {f"geo_discarded_{name}": count for name, count in self.discard_counts().items()}
             )
+            metadata["geo_sido_conflicts"] = self.sido_conflicts
         if self.reuse:
             metadata.update({f"geo_reuse_{name}": self.reuse[name] for name in _REUSE_KEYS})
         if self.cache:
@@ -1620,7 +1628,9 @@ class GeoCallStats:
         )
         discarded = (
             " · 정하지 못한 주소 모호함={ambiguous} 신뢰도 미달={low_confidence}"
-            " 없음={not_found}".format(**self.discard_counts())
+            " 없음={not_found} 시도 다름={sido}".format(
+                **self.discard_counts(), sido=self.sido_conflicts
+            )
             if self.calls["geocode"]
             else ""
         )
@@ -2201,13 +2211,24 @@ class _KorTravelGeoObservedReverseGeocoder:
             queries.append((address.road, "road"))
         if address.legal and _text_has_location_number(address.legal):
             queries.append((address.legal, "parcel"))
+        conflicted = False
+
+        def note_conflict() -> None:
+            nonlocal conflicted
+            conflicted = True
+
         for query, addr_type in queries:
             response = await self._client.geocode(query, type_=addr_type)
             coord = geocode_response_to_coordinate(
-                response, min_confidence=ADDRESS_PIN_MIN_CONFIDENCE, query=query
+                response,
+                min_confidence=ADDRESS_PIN_MIN_CONFIDENCE,
+                query=query,
+                on_sido_conflict=note_conflict,
             )
             if coord is not None:
                 return coord
+        if conflicted and self.stats is not None:
+            self.stats.sido_conflicts += 1
         return None
 
 

@@ -11,11 +11,13 @@
 
 ## 반영 순서
 
-1. 인허가 적재 일정과 이어 달리기 sensor를 멈추고, 대기 중이거나 도는 인허가 run이 0인 것을 확인한다. 하나라도 있으면
-   486은 아무것도 바꾸지 않고 실패한다.
-2. 앱을 멈춘 상태에서 새 이미지로 migration을 돌린다. 약 1만 곳을 옮기는 데 개발 PC에서 1분이 안 걸렸다. 그동안 원천과
+1. 인허가 적재 일정(`feature_place_mois_licenses_monthly_schedule`)과 이어 달리기 sensor를 멈춘다.
+   **적재를 시작할 때까지 끈 채로 두고 reset하지 않는다.** reset하면 코드 기본값(켜짐)으로 돌아가 다음 정기 시각에
+   적재가 먼저 시작된다.
+2. 아래 "486이 멈추는 경우"를 조회한다. `옮길 행`을 뺀 나머지가 모두 0이어야 한다.
+3. 앱을 멈춘 상태에서 새 이미지로 migration을 돌린다. 약 8천 곳을 옮기는 데 개발 PC에서 1분이 안 걸렸다. 그동안 원천과
    장소 표의 쓰기가 기다린다. 잠금을 5초 안에 못 얻으면 모두 되돌아가므로 원인을 치우고 다시 돌린다.
-3. 옮긴 수와 남은 수를 본다. 둘째 조회는 0이어야 한다.
+4. 옮긴 수와 남은 수를 본다. 첫 조회는 2번의 `옮길 행`과 같고, 둘째는 0이어야 한다.
 
    ```sql
    SELECT reason, count(*) FROM provider_sync.source_identity_moves GROUP BY reason;
@@ -27,23 +29,160 @@
     WHERE entity.source_entity_key IS NULL;
    ```
 
-4. **원본을 다시 받는다.** `mois_localdata_source_sync`를 한 번 따로 돌린다. 옛 형식의 원본 DB 파일은 이 작업이 스스로
-   지우고 전 업종을 새로 받는다(약 2시간). 손으로 지우지 않아도 된다. 다 받기 전에 시작한 적재 run은 옛 파일을 쓰지 않고
-   실패하거나 스스로 다시 받는다.
-5. 원본의 수를 본다. 업종마다 `mois_batch_sync_log`의 마지막 `fetched_count`와 `mois_place_master`의 행 수가 같아야 한다.
-   같은 기관 코드와 관리번호가 두 번 나오면 그 업종은 실패하고 run도 실패로 끝난다.
-6. 적재를 시작한다. 빠졌던 다른 기관의 장소가 이때 새로 생긴다. 이미 있던 장소는 내용이 같으면 다시 처리하지 않는다.
+5. **원본을 다시 받는다.** `mois_localdata_source_sync`를 적재와 따로 한 번 돌린다. 2.5~3.3시간 걸리고 원본 DB 파일이
+   약 17GB까지 커질 수 있으니 빈 공간을 먼저 본다. 적재 run이 스스로 원본을 받게 두면 4시간 한도를 거의 다 쓴다. 옛 형식의
+   원본 DB 파일은 이 작업이 지우고 전 업종을 새로 받는다. 손으로 지우지 않아도 된다. 다 받기 전에 시작한 적재 run은 옛
+   파일을 쓰지 않는다.
+6. 아래 "원본의 행 수 확인"을 한다.
+7. 기관 코드가 바뀐 장소가 있는지 `ktmctl mois-authority-changes`로 본다("기관 코드가 바뀌었을 때"). 있으면 적재 전에 옮긴다.
+   그 뒤 적재를 시작한다. 빠졌던 다른 기관의 장소가 이때 새로 생긴다. 이미 있던 장소는 내용이 같으면 다시 처리하지 않는다.
+8. 적재 run이 `STARTED`가 되면 적재 일정과 이어 달리기 sensor를 `start`로 켠다. reset은 쓰지 않는다.
 
-**2027년 1월 4일 적재와의 관계.** 배포와 4번은 그 전에 끝낸다. 1월 4일 새벽의 정기 원본 갱신이 한 번 더 받고, 원본이
-하루를 넘으면 적재 run이 시작할 때 스스로 다시 받는다. 둘 다 새 버전으로 받아야 한다. 5번은 적재 직전에 다시 본다.
-1월 1일자로 행정구역이 바뀌면 적재가 시작에서 멈출 수 있다. 그때는 아래 "기관 코드가 바뀌었을 때"를 따른다.
+**2027년 1월 4일(월) 적재와의 관계.** 배포와 5번은 그 전에 끝낸다. 1월 2일 정기 적재는 1번에서 끈 일정이라 돌지 않는다.
+1월 4일 04:00에는 정기 원본 갱신이 한 번 더 돈다. **그것이 끝난 뒤** 6번과 7번을 다시 하고 적재를 시작한다. 1월 1일자로
+행정구역이 바뀌었다면 7번에서 드러난다.
+
+### 486이 멈추는 경우
+
+486은 아래 넷 가운데 하나라도 있으면 아무것도 바꾸지 않고 실패한다. 앱을 멈추기 전에 읽기 전용으로 미리 본다. Dagster run이
+0이어도 작업 표에 `queued`나 `running` 행이 남아 있을 수 있다.
+
+<!-- preflight-486: 통합 시험이 이 조회를 그대로 실행한다 -->
+```sql
+WITH target AS MATERIALIZED (
+    SELECT entity.provider_dataset_id AS dataset_id,
+           entity.source_entity_id AS old_id,
+           coalesce(btrim(record.raw_data ->> 'opn_authority_code'), '') AS authority
+      FROM provider_sync.provider_datasets AS dataset
+      JOIN provider_sync.source_entities AS entity USING (provider_dataset_id)
+      LEFT JOIN provider_sync.source_entity_heads AS head USING (source_entity_key)
+      LEFT JOIN provider_sync.source_records AS record
+        ON record.source_record_key = head.current_source_record_key
+     WHERE dataset.provider = 'python-mois-api'
+       AND entity.source_entity_type = 'license_place'
+       AND split_part(entity.source_entity_id, '::', 3) = ''
+       AND split_part(entity.source_entity_id, '::', 1) NOT IN (
+           'bakeries', 'general_restaurants', 'large_scale_retail_stores', 'lodgings',
+           'public_baths', 'rest_cafes', 'rural_homestays')
+), moved AS MATERIALIZED (
+    SELECT dataset_id, old_id,
+           split_part(old_id, '::', 1) || '::' || authority || '::' || split_part(old_id, '::', 2)
+               AS new_id
+      FROM target
+), unfinished AS (
+    SELECT job.job_id
+      FROM ops.import_jobs AS job
+      JOIN ops.import_job_datasets AS member USING (job_id)
+      JOIN provider_sync.provider_datasets AS dataset USING (provider_dataset_id)
+     WHERE job.status IN ('queued', 'running') AND dataset.provider = 'python-mois-api'
+    UNION
+    SELECT job.job_id
+      FROM ops.feature_update_request_datasets AS member
+      JOIN ops.feature_update_requests AS request USING (request_id)
+      JOIN ops.import_jobs AS job ON job.job_id = request.job_id
+      JOIN provider_sync.provider_datasets AS dataset
+        ON dataset.provider_dataset_id = member.provider_dataset_id
+     WHERE job.status IN ('queued', 'running') AND dataset.provider = 'python-mois-api'
+)
+SELECT '1 옮길 행' AS item, count(*) FROM target
+UNION ALL
+SELECT '2 끝나지 않은 인허가 작업', count(*) FROM unfinished
+UNION ALL
+SELECT '3 기관 코드가 비었거나 형식이 다른 행', count(*)
+  FROM target WHERE authority !~ '^[0-9A-Za-z]+$'
+UNION ALL
+SELECT '4 새 식별값을 이미 쓰는 행', count(*)
+  FROM moved
+ WHERE EXISTS (
+           SELECT 1 FROM provider_sync.source_entities AS taken
+            WHERE taken.provider_dataset_id = moved.dataset_id
+              AND taken.source_entity_type = 'license_place'
+              AND taken.source_entity_id = moved.new_id)
+    OR EXISTS (
+           SELECT 1 FROM provider_sync.provider_feature_identities AS claim
+            WHERE claim.provider_dataset_id = moved.dataset_id
+              AND claim.natural_key = moved.new_id)
+UNION ALL
+SELECT '5 원천 항목이 없는 식별값', count(*)
+  FROM provider_sync.provider_feature_identities AS claim
+  JOIN provider_sync.provider_datasets AS dataset USING (provider_dataset_id)
+ WHERE dataset.provider = 'python-mois-api'
+   AND split_part(claim.natural_key, '::', 3) = ''
+   AND split_part(claim.natural_key, '::', 1) NOT IN (
+       'bakeries', 'general_restaurants', 'large_scale_retail_stores', 'lodgings',
+       'public_baths', 'rest_cafes', 'rural_homestays')
+   AND NOT EXISTS (
+       SELECT 1 FROM target
+        WHERE target.dataset_id = claim.provider_dataset_id AND target.old_id = claim.natural_key)
+ ORDER BY 1;
+```
+
+### 원본의 행 수 확인
+
+원본 갱신은 받은 전국 파일의 행 수가 직전보다 1%(최소 2행) 넘게 줄면 그 업종을 실패로 끝내고 직전 행을 남긴다. **새 형식으로
+처음 받을 때는 견줄 직전 행이 없어, 잘린 파일도 성공으로 끝난다.** 그래서 적재 전에 2026년 12월 23일 파일의 행 수와 직접
+견준다. 원본 SQLite DB를 읽기 전용(`?mode=ro`)으로 열어 돌린다.
+
+<!-- baseline-20261223: 단위 시험이 이 조회를 그대로 실행한다 -->
+```sql
+WITH baseline(service_slug, expected) AS (VALUES
+    ('amusement_facilities_other', 7352), ('auto_campgrounds', 985), ('bakeries', 71608),
+    ('city_tour_businesses', 116), ('comprehensive_amusement_facilities', 82),
+    ('comprehensive_resorts', 42), ('comprehensive_sports_facilities', 619),
+    ('foreigner_city_homestays', 16005), ('foreigners_entertainment_restaurants', 678),
+    ('general_amusement_facilities', 1843), ('general_campgrounds', 4957),
+    ('general_restaurants', 2317514), ('golf_courses', 655), ('hanok_experience', 3275),
+    ('horse_riding', 293), ('ice_rinks', 251), ('international_convention_facilities', 21),
+    ('international_convention_planners', 2680), ('large_scale_retail_stores', 4209),
+    ('lodgings', 59225), ('movie_theaters', 5251), ('museums_and_art_galleries', 1270),
+    ('performance_halls', 2847), ('public_baths', 17946), ('registered_sports_facilities', 5),
+    ('rest_cafes', 657209), ('rural_homestays', 56274), ('ski_resorts', 23), ('sledding', 526),
+    ('special_resorts', 217), ('swimming_pools', 1909), ('tourism_businesses', 2676),
+    ('tourist_accommodations', 4639), ('tourist_cruises', 96),
+    ('tourist_entertainment_restaurants', 23), ('tourist_pensions', 1703),
+    ('tourist_performance_halls', 29), ('tourist_railways', 26), ('tourist_restaurants', 536),
+    ('tourist_theater_entertainment', 186), ('traditional_temples', 1907), ('yacht_marinas', 32)
+)
+SELECT baseline.service_slug, baseline.expected, log.status, log.fetched_count,
+       (SELECT count(*) FROM mois_place_master AS place
+         WHERE place.service_slug = baseline.service_slug) AS stored
+  FROM baseline
+  LEFT JOIN mois_batch_sync_log AS log
+    ON log.service_slug = baseline.service_slug AND log.sync_kind = 'localdata_full'
+ WHERE log.status IS NOT 'success'
+    OR log.fetched_count IS NOT stored
+    OR log.fetched_count < baseline.expected - max(2, baseline.expected / 100)
+    OR log.fetched_count > baseline.expected + max(20, baseline.expected / 20)
+ ORDER BY baseline.service_slug;
+```
+
+한 줄도 나오지 않아야 한다. 받은 수가 기준보다 1%(최소 2행) 넘게 적거나 5%(최소 20행) 넘게 많은 업종, 실패한 업종, 받은 수와
+저장한 수가 다른 업종이 나온다. **나오면 적재를 시작하지 않는다.** 그 업종만 다시 받아 본다.
+
+### 업종 하나가 실패했을 때
+
+원본 갱신은 실패한 업종의 직전 행을 두고 나머지를 받은 뒤 실패로 끝난다. 이때는 완료 표식이 없어, 그대로 적재를 시작하면 원본을
+처음부터 다시 받는다. 실패한 업종만 지정해 `mois_localdata_source_sync`를 한 번 더 돌린다. 42개 업종이 모두 24시간
+(`KOR_TRAVEL_MAP_MOIS_SOURCE_SYNC_TTL_HOURS`) 안에 성공했으면 이때 완료 표식이 써지고 적재가 그 원본을 쓴다.
+
+```yaml
+ops:
+  sync_mois_localdata_source_db:
+    config:
+      service_slugs: ["golf_courses"]
+```
+
+`MoisRowCountDropError`는 파일이 직전보다 크게 줄었다는 뜻이다. 다시 받아도 같으면 원천 사이트에서 그 업종의 전체 수를
+확인한다. 정말 줄어든 것이면 `max_shrink_ratio: 1.0`을 더해 받아들인다. 이 값은 업종을 지정했을 때만 쓸 수 있고 정기 일정은
+쓰지 않는다.
 
 ## 되돌리기
 
 DB 백업은 필요 없다. 486은 옛 값과 새 값을 `provider_sync.source_identity_moves`에 남기고, 내릴 때 이 기록을 거꾸로
 따라간다.
 
-1. 인허가 적재 일정, 이어 달리기 sensor, 원본 갱신 일정을 멈추고 도는 run과 대기 중인 run이 0인 것을 확인한다.
+1. 인허가 적재 일정, 이어 달리기 sensor, 원본 갱신 일정, **국가유산 수집 일정**을 멈추고 도는 run과 대기 중인 run이 0인
+   것을 확인한다.
 2. Dagster code-server와 API를 멈춘다. **지금(486) API 이미지로** 아래를 실행한다. 실행 방법은
    [provider-credentials.md](provider-credentials.md) §이전 이미지로 되돌리기와 같고 목적지만 다르다.
 
@@ -53,6 +192,12 @@ DB 백업은 필요 없다. 486은 옛 값과 새 값을 `provider_sync.source_i
 
 3. 원본 DB 파일과 `-wal`, `-shm`, `.synced` 파일을 지운다. 옛 라이브러리는 새 형식의 파일을 쓰지 못한다.
 4. 이전 이미지로 올린다. **인허가 적재는 멈춘 채로 둔다.** 옛 코드로 적재하면 다른 기관의 장소가 다시 덮인다.
+
+- **국가유산 수집도 멈춘 채로 둔다.** 486과 함께 나간 코드가 북한 국가유산의 잘못된 좌표를 막는다. 이전 이미지로 수집하면 걷은
+  좌표가 남한의 엉뚱한 곳에 다시 찍힌다.
+- **옮긴 원천 항목이 지워졌으면 내릴 수 없다.** 기록에 있는 항목이 하나라도 없으면 아무것도 바꾸지 않고 실패한다. 지금은 인허가
+  원천 항목을 지우는 작업이 없다. 위 4번의 둘째 조회가 0이면 내릴 수 있다.
+- 다른 업체라고 확인해 둔 짝(`source_identity_distinctions`)은 내릴 때 지워진다. 다시 올린 뒤에는 새로 기록한다.
 
 어디까지 돌아가는지는 새 버전으로 적재를 시작했는지에 달렸다.
 
@@ -66,11 +211,27 @@ DB 백업은 필요 없다. 486은 옛 값과 새 값을 `provider_sync.source_i
 
 ## 기관 코드가 바뀌었을 때
 
-행정구역이나 담당 부서가 개편되면 같은 장소가 새 기관 코드로 나온다. 적재는 시작하기 전에 이것을 찾아
-"기관 코드가 바뀐 인허가 장소가 있어 적재를 시작하지 않았다"로 실패하고 업종과 수를 남긴다. 판정은 이렇다: 적재된 식별값이
-전국 파일에 더는 없고, 같은 업종, 관리번호, 이름의 행이 다른 기관 코드로 있다.
+행정구역이나 담당 부서가 개편되면 같은 장소가 새 기관 코드로 나온다. 그대로 적재하면 장소가 둘이 된다. 같은 업종, 관리번호,
+이름인데 기관만 다른 행이 있으면 이렇게 본다.
 
-1. 인허가 run과 원본 갱신이 돌지 않는 것을 확인한다.
+| 적재된 옛 기관의 행 | 같은 장소로 보는 조건 | 결과 |
+|---|---|---|
+| 파일에 없음 | 인허가일자가 같다 | 옮길 장소 |
+| 파일에 없음 | 인허가일자가 다르거나 비었고, 주소가 같거나 일자가 비었다 | 직접 정해야 하는 장소 |
+| 파일에 폐업으로 남음 | 새 행이 영업 중이고 인허가일자가 같다 | 옮길 장소 |
+| 파일에 영업 중으로 남음 | 인허가일자와 시군구 아래 주소가 같고, 새 행이 나중에 수정됐다 | 옮길 장소 |
+
+관리번호와 이름만으로는 잇지 않는다. 이름이 흔한 사찰은 여러 기관에서 같은 번호를 쓴다. 두 행이 모두 파일에 있고 옛 기관의 행이
+적재된 적이 없으면, 옛 기관의 행으로는 장소를 만들지 않는다.
+
+적재는 멈추지 않는다. 옮기거나 정해야 하는 **새 행만 보류**하고 나머지를 끝까지 적재한 뒤, run을 실패로 끝내며 업종별 수와 짝을
+남긴다. 그 run은 전체를 확인한 것으로 기록되지 않는다. 옮긴 뒤 적재를 다시 돌리면 보류한 행만 처리한다.
+
+기관 코드가 비어 있는 행도 그 행만 건너뛰고 수를 남긴다. 업종의 절반 이상이 비면 run을 실패로 끝낸다. `ktmctl import mois`는
+기관 코드가 바뀐 장소가 있으면 시작하지 않는다. bulk는 파일에 없는 장소를 내리기 때문에 기관 코드가 빈 행이 있어도 시작하지 않는다.
+
+1. **모든 적재와 원본 갱신이 멈춘 것을 확인한다.** 옮기는 동안 모든 원천이 함께 쓰는 표를 잠근다. 다른 적재가 돌면 5초 안에
+   잠금을 못 얻어 실패하거나, 그 적재가 기다린다.
 2. Dagster code-server 컨테이너에서 목록을 본다. 읽기만 한다.
 
    ```bash
@@ -78,9 +239,14 @@ DB 백업은 필요 없다. 486은 옛 값과 새 값을 `provider_sync.source_i
    ```
 
    한 줄에 옛 식별값과 새 식별값이 나온다. 옛 기관 코드에서 새 기관 코드로 바뀐 것이 실제 개편과 맞는지 본다.
-3. 짝을 정하지 못한 장소는 "직접 정해야 함"으로 나온다. 이름과 주소를 보고 고른 뒤 다음 명령에 `--pair 옛값=새값`을 더한다.
+3. "직접 정해야 함"으로 나온 짝은 이름과 주소를 보고 정한다. 같은 장소면 다음 명령에 `--pair 옛값=새값`을, 다른 업체면
+   `--distinct 옛값=새값`을 더한다. 자동으로 찾은 짝이 틀렸을 때도 `--distinct`를 쓴다. 기록해 두면 다음부터 묻지 않는다.
 4. 같은 명령에 `--apply`를 붙여 옮긴다. 장소 번호는 바뀌지 않고, 옮긴 기록이 남아 되돌릴 수 있다.
 5. 2번을 다시 돌려 0곳인 것을 확인하고 적재를 다시 시작한다.
 
-이름까지 함께 바뀐 장소는 찾지 못한다. 그런 장소는 새 장소로 들어오고 옛 장소가 갱신되지 않은 채 남는다. 개편이 있었다면
-그 기관의 옛 코드로 남은 장소를 따로 확인하고, 짝이 있으면 적재 전에 `--pair`로 옮긴다.
+**기관과 상호가 함께 바뀐 장소는 찾지 못한다.** 그런 장소는 새 장소로 들어오고 옛 장소가 갱신되지 않은 채 남는다. 한 번
+들어온 뒤에는 `--pair`로 옮길 수 없다. 새 식별값을 이미 새 장소가 쓰기 때문이다. 그래서 개편이 있었다면 **적재 전에**
+2번 목록에서 "파일에 없음"으로 나온 장소를 확인하고, 짝이 있으면 `--pair`로 옮긴다.
+
+군위군이 대구로 옮겨 간 뒤에도 골프장 3곳은 경북과 대구의 행이 모두 영업 중으로 남아 있다(2026-12-23). 위 규칙으로 대구의 행만
+쓴다. 이미 경북의 행으로 적재된 곳은 2번 목록에 나온다.

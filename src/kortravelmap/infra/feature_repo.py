@@ -4625,11 +4625,11 @@ def _make_source_entity_key(
 
 
 def _source_link_params(
-    link: SourceLink, *, feature_id: str | None = None
+    link: SourceLink, *, feature_id: str | None = None, source_record_key: str | None = None
 ) -> dict[str, Any]:
     return {
         "feature_id": feature_id if feature_id is not None else link.feature_id,
-        "source_record_key": link.source_record_key,
+        "source_record_key": source_record_key or link.source_record_key,
         "source_role": link.source_role.value,
         "match_method": link.match_method,
         "confidence": link.confidence,
@@ -5088,7 +5088,11 @@ async def _feature_load_state(
 
 
 async def upsert_source_link(
-    session: AsyncSession, link: SourceLink, *, feature_id: str | None = None
+    session: AsyncSession,
+    link: SourceLink,
+    *,
+    feature_id: str | None = None,
+    source_record_key: str | None = None,
 ) -> bool:
     """``provider_sync.source_links`` upsert. 신규 INSERT면 ``True``, 갱신이면 ``False``.
 
@@ -5100,11 +5104,14 @@ async def upsert_source_link(
 
     enrichment·리뷰 승인 경로는 이미 DB에서 읽은 정본 uuid를 DTO에 담아 오므로
     override 없이 부른다 — 그래서 기본값이 DTO 값이다.
+
+    ``source_record_key``는 원천 행을 쓴 쪽이 DB에서 받은 key다. 식별값을 옮긴 원천(486)의 행은
+    옛 식별값으로 만든 key를 그대로 쓰므로 DTO가 새로 계산한 key와 다를 수 있다.
     """
     await lock_feature_curation_write(session)
     result = await session.execute(
         text(_UPSERT_SOURCE_LINK_SQL),
-        _source_link_params(link, feature_id=feature_id),
+        _source_link_params(link, feature_id=feature_id, source_record_key=source_record_key),
     )
     # 같은 연결이면 ON CONFLICT ... WHERE가 갱신을 건너뛰어 행이 없다 — 삽입이 아니다.
     return bool(result.scalar_one_or_none())
@@ -5986,7 +5993,10 @@ async def load_bundle(
     if not feature_missing:
         assert resolved_feature_id is not None  # exists=True면 claim이 풀렸다.
         link_inserted = await upsert_source_link(
-            session, bundle.source_link, feature_id=resolved_feature_id
+            session,
+            bundle.source_link,
+            feature_id=resolved_feature_id,
+            source_record_key=record_state.source_record_key,
         )
 
     # -- geo 재해석(ADR-109 결정 3·4) -------------------------------------------------
@@ -6128,7 +6138,10 @@ async def load_bundle(
                 "identity claim이 없다 — wrapper가 claim을 남기지 않았다."
             )
         link_inserted = await upsert_source_link(
-            session, bundle.source_link, feature_id=resolved_feature_id
+            session,
+            bundle.source_link,
+            feature_id=resolved_feature_id,
+            source_record_key=record_state.source_record_key,
         )
     if feature_inserted:
         # Create procedure는 core identity/state를, subtype FK는 typed detail 행을

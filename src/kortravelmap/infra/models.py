@@ -128,6 +128,7 @@ __all__ = [
     "ProviderDatasetOperationScopeRow",
     "SourceEntityRow",
     "SourceEntityHeadRow",
+    "SourceIdentityDistinctionRow",
     "SourceIdentityMoveRow",
     "NoticeLifecycleScopeRow",
     "NoticeLineageStateRow",
@@ -3219,6 +3220,40 @@ class NoticeLineageStateRow(Base):
     present: Mapped[bool] = mapped_column(Boolean, nullable=False)
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SourceIdentityDistinctionRow(Base):
+    """관리번호와 이름이 같지만 다른 업체라고 사람이 확인한 원천 식별값의 짝(migration 486)."""
+
+    __tablename__ = "source_identity_distinctions"
+    __table_args__ = (
+        PrimaryKeyConstraint(
+            "provider_dataset_id",
+            "source_entity_type",
+            "source_entity_id",
+            "other_source_entity_id",
+            name=conv("pk_source_identity_distinctions"),
+        ),
+        ForeignKeyConstraint(
+            ["provider_dataset_id"],
+            ["provider_sync.provider_datasets.provider_dataset_id"],
+            name=conv("fk_source_identity_distinctions_dataset"),
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "source_entity_id <> other_source_entity_id",
+            name=conv("ck_source_identity_distinctions_different"),
+        ),
+        {"schema": "provider_sync"},
+    )
+
+    provider_dataset_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_entity_type: Mapped[str] = mapped_column(Text, nullable=False)
+    source_entity_id: Mapped[str] = mapped_column(Text, nullable=False)
+    other_source_entity_id: Mapped[str] = mapped_column(Text, nullable=False)
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
 
 
 class SourceIdentityMoveRow(Base):

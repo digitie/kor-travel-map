@@ -409,7 +409,10 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
 
     credential_tables = {"ops.provider_credentials", "ops.provider_credential_events"}
     head_tables = await tables()
-    move_tables = {"provider_sync.source_identity_moves"}
+    move_tables = {
+        "provider_sync.source_identity_distinctions",
+        "provider_sync.source_identity_moves",
+    }
     assert credential_tables | move_tables <= head_tables
     with alembic_schema_owner_role():
         for target in ("-1", "482_retire_transport_operations"):

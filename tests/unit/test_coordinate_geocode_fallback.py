@@ -17,6 +17,7 @@ import pytest
 
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.geocoding import (
+    GeoCallStats,
     address_has_location_number,
     cached_address_geocoder,
     geocode_missing_coordinate,
@@ -245,8 +246,13 @@ async def test_heritage_place_in_north_korea_is_not_geocoded() -> None:
 async def test_geocoded_point_must_be_in_the_sido_of_the_address(
     answered: str | None, used: bool
 ) -> None:
+    stats = GeoCallStats()
+
     class _Client(_GeoClient):
+        _stats = stats
+
         async def geocode(self, query: str, *, type_: str = "road", fallback: str = "none") -> Any:
+            stats.record("geocode", failed=False)
             candidate = SimpleNamespace(
                 confidence=1.0,
                 point=SimpleNamespace(lon=126.9, lat=37.5),
@@ -257,6 +263,9 @@ async def test_geocoded_point_must_be_in_the_sido_of_the_address(
 
     geocoder = kor_travel_geo_reverse_geocoder(_Client())  # type: ignore[arg-type]
     coord = await geocoder.geocode_address(  # type: ignore[attr-defined]
-        Address(legal="경북 경주시 진현동 15")
+        Address(road="경북 경주시 불국로 1", legal="경북 경주시 진현동 15")
     )
     assert (coord is not None) is used
+    # 도로명과 지번을 모두 버려도 주소 하나로 센다.
+    assert stats.as_metadata()["geo_sido_conflicts"] == (0 if used else 1)
+    assert f"시도 다름={0 if used else 1}" in stats.summary()

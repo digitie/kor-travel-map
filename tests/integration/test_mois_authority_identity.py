@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
-from dataclasses import replace
-from datetime import UTC, datetime
+from dataclasses import asdict, replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from alembic import command
 from kortravelmap.cli.main import build_parser
 from kortravelmap.core.ids import make_integrity_finding_key
+from kortravelmap.dto import Address, Coordinate
+from kortravelmap.dto.geo_dataset import DatasetRef, GeoApplied, GeoLoadContext
 from kortravelmap.infra.feature_repo import find_unchanged_active_source_entities, load_bundles
 from kortravelmap.mois_authority_changes import (
     AuthorityChange,
@@ -42,7 +45,14 @@ __all__ = ["application_300_config"]
 pytestmark = pytest.mark.integration
 
 _BEFORE = "485_forest_overlap_pause"
-_GOLF = _Record("golf_courses", "A-1", place_name="가나 골프장", opn_authority_code="3000000")
+_GOLF = _Record(
+    "golf_courses",
+    "A-1",
+    place_name="가나 골프장",
+    opn_authority_code="3000000",
+    license_date=date(2001, 2, 3),
+    road_address="경상북도 가나군 다라면 마바로 1",
+)
 _YACHT = _Record("yacht_marinas", "A-1", place_name="다라 마리나", opn_authority_code="3010000")
 _BAKERY = _Record("bakeries", "3000000-101", place_name="마바 빵집", opn_authority_code="3000000")
 _LOADED = [_GOLF, _YACHT, _BAKERY]
@@ -112,12 +122,26 @@ async def _rows(dsn: str, sql: str, **params: Any) -> list[tuple[Any, ...]]:
         return [tuple(row) for row in await session.execute(text(sql), params)]
 
 
-async def _load(dsn: str, records: list[_Record]) -> None:
+async def _somewhere(_coordinate: Coordinate) -> Address:
+    return Address(bjd_code="1111010100", sigungu_code="11110", sido_code="11")
+
+
+async def _load(
+    dsn: str, records: list[_Record], *, at: int = 23, geo_token: str | None = None
+) -> None:
+    geo = GeoLoadContext(
+        geo_applied=GeoApplied(reverse=True, geocode=False),
+        current_dataset=DatasetRef(version_token="dv1-" + "a" * 32, data_token=geo_token),
+        observed_data_tokens=frozenset(),
+    )
     async with _session(dsn) as session:
         bundles = await mois.license_records_to_bundles(
-            records, fetched_at=datetime(2026, 12, 23, tzinfo=UTC), dataset_key=DATASET_KEY_BULK
+            records,
+            fetched_at=datetime(2026, 12, at, tzinfo=UTC),
+            dataset_key=DATASET_KEY_BULK,
+            reverse_geocoder=_somewhere if geo_token else None,
         )
-        await load_bundles(session, bundles)
+        await load_bundles(session, bundles, geo=geo if geo_token else None)
 
 
 async def _places(dsn: str) -> dict[str, str]:
@@ -172,7 +196,7 @@ async def _guards(dsn: str) -> list[tuple[Any, ...]]:
         UNION ALL
         SELECT schemaname, indexname, '' FROM pg_indexes
          WHERE schemaname IN ('feature', 'ops', 'provider_sync')
-           AND tablename <> 'source_identity_moves'
+           AND tablename NOT IN ('source_identity_moves', 'source_identity_distinctions')
         ORDER BY 1, 2, 3
         """,
     )
@@ -204,6 +228,21 @@ async def _load_with_old_identities(
     with monkeypatch.context() as patch:
         patch.setattr(mois, "NATIONALLY_UNIQUE_MNG_NO_SLUGS", mois.PROMOTED_SERVICE_SLUGS)
         await _load(dsn, records)
+
+
+async def _preflight(dsn: str) -> list[int]:
+    """런북의 "486이 멈추는 경우" 조회를 그대로 돌린다."""
+    runbook = Path(__file__).parents[2] / "docs/runbooks/mois-authority-identity.md"
+    after_marker = runbook.read_text(encoding="utf-8").split("<!-- preflight-486:", 1)[1]
+    sql = after_marker.split("```sql", 1)[1].split("```", 1)[0]
+    engine = create_async_engine(dsn)
+    try:
+        async with engine.connect() as connection:
+            await connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            result = await connection.exec_driver_sql(sql)
+            return [int(count) for _item, count in result.all()]
+    finally:
+        await engine.dispose()
 
 
 def _finding_key(entity_id: str) -> str:
@@ -257,9 +296,11 @@ async def test_upgrade_keeps_every_place_and_downgrade_brings_the_old_identity_b
         )
     contents = await _contents(dsn)
     guards = await _guards(dsn)
+    assert await _preflight(dsn) == [2, 0, 0, 0, 0]
 
     await _migrate(command.upgrade, config, "head")
 
+    assert await _preflight(dsn) == [0, 0, 0, 0, 0]
     golf_id = "golf_courses::3000000::A-1"
     moved = {
         golf_id: old_places["golf_courses::A-1"],
@@ -328,6 +369,7 @@ async def test_upgrade_stops_without_changes_when_the_move_is_not_safe(
         assert await _rows(dsn, "SELECT version_num FROM public.alembic_version") == [(_BEFORE,)]
 
     # 기관 코드가 없는 행
+    assert await _preflight(dsn) == [2, 0, 1, 0, 0]
     await refused("1 license rows have no authority code")
 
     # 옛 코드로 되돌린 동안 다시 적재해, 새 식별값을 이미 다른 장소가 쓰고 있다.
@@ -336,19 +378,79 @@ async def test_upgrade_stops_without_changes_when_the_move_is_not_safe(
         await _load(dsn, [_YACHT])
     await _load(dsn, [_GOLF])
     before = (await _places(dsn), await _contents(dsn), await _guards(dsn))
+    assert await _preflight(dsn) == [2, 0, 0, 1, 0]
     await refused("target source identity is already in use")
+
+    # 원천 항목 없이 남은 식별값과 끝나지 않은 작업
+    async with _session(dsn) as session:
+        await session.execute(text("SET LOCAL session_replication_role = replica"))
+        await session.execute(
+            text(
+                "UPDATE provider_sync.source_entities SET source_entity_id = 'golf_courses::1::A-1'"
+                " WHERE source_entity_id = 'golf_courses::A-1'"
+            )
+        )
+    async with _session(dsn) as session:
+        await session.execute(
+            text(
+                """
+                WITH job AS (
+                    INSERT INTO ops.import_jobs (kind, status) VALUES ('mois', 'queued')
+                    RETURNING job_id
+                )
+                INSERT INTO ops.import_job_datasets (job_id, provider_dataset_id)
+                SELECT job.job_id, dataset.provider_dataset_id
+                  FROM job, provider_sync.provider_datasets AS dataset
+                 WHERE dataset.provider = :provider AND dataset.dataset_key = :dataset_key
+                """
+            ),
+            {"provider": PROVIDER_NAME, "dataset_key": DATASET_KEY_BULK},
+        )
+    assert await _preflight(dsn) == [1, 1, 0, 0, 1]
+    before = (await _places(dsn), await _contents(dsn), await _guards(dsn))
+    await refused("unfinished MOIS license job")
+
+
+async def test_moved_places_can_be_loaded_again_with_the_same_content(
+    application_300_config: tuple[Config, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """옮긴 행의 원천 key는 옛 식별값으로 만든 것이다. 적재는 새로 계산한 key를 쓰면 안 된다."""
+    config, dsn = application_300_config
+    golf = replace(_GOLF, lon=128.5, lat=36.1)
+    await _load_with_old_identities(config, dsn, [golf], monkeypatch)
+    await _migrate(command.upgrade, config, "head")
+    before = await _places(dsn)
+    assert set(before) == {"golf_courses::3000000::A-1"}
+
+    # 내용은 그대로이고 geo 자료만 새로 바뀌었다.
+    await _load(dsn, [golf], at=24, geo_token="dd1-" + "1" * 32)
+    # 내용이 바뀌었다가 옮기기 전의 내용으로 돌아왔다.
+    await _load(dsn, [replace(golf, telno="000-0000")], at=25)
+    await _load(dsn, [golf], at=26)
+
+    assert await _places(dsn) == before
+    assert await _rows(dsn, "SELECT count(*) FROM provider_sync.source_records") == [(2,)]
 
 
 def _source_db(path: Path, rows: list[_Record]) -> Path:
     path.unlink(missing_ok=True)
+    columns = (
+        "service_slug", "opn_authority_code", "mng_no", "place_name", "license_date",
+        "road_address", "lot_address", "is_open", "source_modified_at",
+    )  # fmt: skip
     with closing(sqlite3.connect(path)) as connection, connection:
-        connection.execute(
-            "CREATE TABLE mois_place_master ("
-            "service_slug TEXT, opn_authority_code TEXT, mng_no TEXT, place_name TEXT)"
-        )
+        connection.execute(f"CREATE TABLE mois_place_master ({', '.join(columns)})")
         connection.executemany(
-            "INSERT INTO mois_place_master VALUES (?, ?, ?, ?)",
-            [(r.service_slug, r.opn_authority_code, r.mng_no, r.place_name) for r in rows],
+            f"INSERT INTO mois_place_master VALUES ({', '.join('?' * len(columns))})",
+            [
+                (
+                    r.service_slug, r.opn_authority_code or "", r.mng_no, r.place_name,
+                    r.license_date.isoformat() if r.license_date else None,
+                    r.road_address, r.lot_address, r.is_open, None,
+                )  # fmt: skip
+                for r in rows
+            ],
         )
     return path
 
@@ -382,18 +484,28 @@ async def test_a_reorganized_authority_is_found_and_moved_without_a_new_place(
             # 후보가 둘이면 스스로 고르지 않는다.
             replace(twin, opn_authority_code="3980000"),
             replace(twin, opn_authority_code="3990000"),
+            # 기관 코드가 빈 행은 견줄 수 없다.
+            replace(_GOLF, opn_authority_code=None),
         ],
     )
     keys = list(read_license_row_keys(source, mois.PROMOTED_SERVICE_SLUGS))
     assert LicenseRowKey("yacht_marinas", "3010000", "A-1", "다라 마리나") in keys
     assert "bakeries" not in {key.service_slug for key in keys}
+    assert all(key.authority_code for key in keys)
     async with _session(dsn) as session:
         found = await find_authority_changes(session, keys)
         assert not await find_authority_changes(session, [])
     assert found == AuthorityChanges(
         changes=(AuthorityChange("golf_courses::3000000::A-1", "golf_courses::3990000::A-1"),),
-        ambiguous=("golf_courses::3000000::A-3",),
+        ambiguous=(
+            AuthorityChange("golf_courses::3000000::A-3", "golf_courses::3980000::A-3"),
+            AuthorityChange("golf_courses::3000000::A-3", "golf_courses::3990000::A-3"),
+        ),
+        superseded=frozenset({"golf_courses::3980000::A-3"}),
     )
+    assert found.held == {
+        "golf_courses::3990000::A-1", "golf_courses::3980000::A-3", "golf_courses::3990000::A-3"
+    }  # fmt: skip
     assert found.counts_by_slug() == {"golf_courses": 2}
 
     # 기본은 읽기만 한다.
@@ -407,8 +519,14 @@ async def test_a_reorganized_authority_is_found_and_moved_without_a_new_place(
     assert await _cli(dsn, str(tmp_path / "none.sqlite")) == 2
     assert await _places(dsn) == before
 
-    pair = "golf_courses::3000000::A-3=golf_courses::3980000::A-3"
-    assert await _cli(dsn, str(source), "--pair", pair, "--apply") == 0
+    # 다른 업체라고 확인한 짝은 기록하기 전에는 다음에 또 묻는다.
+    apart = "golf_courses::3000000::A-3=golf_courses::3990000::A-3"
+    assert await _cli(dsn, str(source), "--distinct", apart) == 0
+    assert "직접 정해야 함" not in capsys.readouterr().out
+    async with _session(dsn) as session:
+        assert await find_authority_changes(session, keys) == found
+
+    assert await _cli(dsn, str(source), "--distinct", apart, "--apply") == 0
     after = dict(before)
     after["golf_courses::3990000::A-1"] = after.pop("golf_courses::3000000::A-1")
     after["golf_courses::3980000::A-3"] = after.pop("golf_courses::3000000::A-3")
@@ -421,6 +539,55 @@ async def test_a_reorganized_authority_is_found_and_moved_without_a_new_place(
     await _load(dsn, [renumbered])
     assert await _places(dsn) == after
 
+    # 확인해 둔 짝은 옮긴 뒤의 식별값으로도 남는다.
+    assert await _rows(
+        dsn,
+        "SELECT source_entity_id, other_source_entity_id "
+        "FROM provider_sync.source_identity_distinctions",
+        " ORDER BY 1",
+    ) == [
+        ("golf_courses::3000000::A-3", "golf_courses::3990000::A-3"),
+        ("golf_courses::3980000::A-3", "golf_courses::3990000::A-3"),
+    ]
+
     # 486을 내리면 기관 이동도 함께 되돌아간다.
     await _migrate(command.downgrade, config, _BEFORE)
+    assert await _places(dsn) == before
+
+
+def _snapshot_file(path: Path, records: list[_Record]) -> str:
+    lines = [json.dumps(asdict(record), ensure_ascii=False, default=str) for record in records]
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return str(path)
+
+
+async def _import(dsn: str, *arguments: str) -> int:
+    args = build_parser().parse_args(["--dsn", dsn, "import", "mois", *arguments])
+    return int(await args.func(args))
+
+
+async def test_import_does_not_start_while_an_authority_change_is_open(
+    application_300_config: tuple[Config, str],  # noqa: F811
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _config, dsn = application_300_config
+    path = tmp_path / "snapshot.ndjson"
+    assert await _import(dsn, _snapshot_file(path, _LOADED)) == 0
+    before = await _places(dsn)
+    moved = replace(_GOLF, opn_authority_code="3990000")
+    nameless = replace(_GOLF, mng_no="A-9", opn_authority_code=" ")
+
+    capsys.readouterr()
+    assert await _import(dsn, _snapshot_file(path, [moved, _YACHT, _BAKERY])) == 2
+    assert "golf_courses::3000000::A-1\tgolf_courses::3990000::A-1" in capsys.readouterr().out
+    # bulk는 파일에 없는 장소를 내린다. 구분하지 못한 행이 있으면 시작하지 않는다.
+    assert await _import(dsn, _snapshot_file(path, [*_LOADED, nameless])) == 2
+    assert await _places(dsn) == before
+
+    # 증분은 그 행만 건너뛴다.
+    changed = replace(_YACHT, telno="000-0000")
+    arguments = ("--mode", "incremental", "--cursor", "20261224")
+    assert await _import(dsn, _snapshot_file(path, [changed, nameless]), *arguments) == 0
+    assert "빈 행 1개" in capsys.readouterr().err
     assert await _places(dsn) == before

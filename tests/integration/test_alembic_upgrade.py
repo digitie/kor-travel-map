@@ -1232,6 +1232,7 @@ async def test_alembic_creates_source_tables(
         "provider_sync_state",
         "source_entities",
         "source_entity_heads",
+        "source_identity_distinctions",
         "source_identity_moves",
         "source_links",
         "source_records",

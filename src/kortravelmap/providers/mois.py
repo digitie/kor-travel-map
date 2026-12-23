@@ -101,6 +101,7 @@ __all__ = [
     "license_records_to_bundles",
     "resolve_license_category",
     "resolve_license_place_kind",
+    "license_has_source_identity",
     "license_source_entity_id",
     "license_record_payload_hash",
     "license_reverse_geocode_coordinate",
@@ -740,6 +741,13 @@ def resolve_license_place_kind(slug: str) -> str:
     return PROMOTED_PLACE_KIND_BY_SLUG.get(slug, _LICENSE_ENTITY_TYPE)
 
 
+def license_has_source_identity(record: MoisLicensePlaceRecord) -> bool:
+    """장소를 구분할 수 있는 행인가. 기관 코드가 필요한 업종인데 비어 있으면 거짓이다."""
+    return record.service_slug in NATIONALLY_UNIQUE_MNG_NO_SLUGS or bool(
+        (record.opn_authority_code or "").strip()
+    )
+
+
 def license_source_entity_id(record: MoisLicensePlaceRecord) -> str:
     """MOIS 인허가 record의 ``source_entity_id``(자연키).
 
@@ -998,7 +1006,7 @@ def _shadow_entry(record: MoisLicensePlaceRecord) -> _ShadowEntry | None:
     facility = slug in IN_BUILDING_FACILITY_SLUGS
     if slug not in LICENSE_DEDUP_FAMILY and not facility:
         return None
-    if not license_record_is_promotable(record):
+    if not license_record_is_promotable(record) or not license_has_source_identity(record):
         return None
     category = _record_category(record) or ""
     if not facility and not category.startswith("03"):

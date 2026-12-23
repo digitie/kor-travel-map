@@ -21338,6 +21338,22 @@ CREATE TABLE provider_sync.provider_sync_state (
 ALTER TABLE provider_sync.provider_sync_state OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: source_identity_distinctions; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE provider_sync.source_identity_distinctions (
+    provider_dataset_id bigint NOT NULL,
+    source_entity_type text NOT NULL,
+    source_entity_id text NOT NULL,
+    other_source_entity_id text NOT NULL,
+    decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_source_identity_distinctions_different CHECK ((source_entity_id <> other_source_entity_id))
+);
+
+
+ALTER TABLE provider_sync.source_identity_distinctions OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: source_identity_moves; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -23331,6 +23347,14 @@ ALTER TABLE ONLY provider_sync.provider_sync_state
 
 ALTER TABLE ONLY provider_sync.source_entity_heads
     ADD CONSTRAINT pk_source_entity_heads PRIMARY KEY (source_entity_key);
+
+
+--
+-- Name: source_identity_distinctions pk_source_identity_distinctions; Type: CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY provider_sync.source_identity_distinctions
+    ADD CONSTRAINT pk_source_identity_distinctions PRIMARY KEY (provider_dataset_id, source_entity_type, source_entity_id, other_source_entity_id);
 
 
 --
@@ -28437,6 +28461,14 @@ ALTER TABLE ONLY provider_sync.source_entity_heads
 
 ALTER TABLE ONLY provider_sync.source_entity_heads
     ADD CONSTRAINT fk_source_entity_heads_record FOREIGN KEY (source_entity_key, current_source_record_key) REFERENCES provider_sync.source_records(source_entity_key, source_record_key) ON DELETE RESTRICT;
+
+
+--
+-- Name: source_identity_distinctions fk_source_identity_distinctions_dataset; Type: FK CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY provider_sync.source_identity_distinctions
+    ADD CONSTRAINT fk_source_identity_distinctions_dataset FOREIGN KEY (provider_dataset_id) REFERENCES provider_sync.provider_datasets(provider_dataset_id) ON DELETE RESTRICT;
 
 
 --
