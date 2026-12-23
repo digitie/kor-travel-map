@@ -8,6 +8,8 @@ Sprint 4 §2.8 CLI. read-only ``status`` + mutate ``import``(MOIS Step A bulk �
 - ``ktmctl status`` — 운영 현황 카운트 출력 (read-only, mutex 없음).
 - ``ktmctl consistency-report`` — ADR-033 F1~F9 정합성 dry-run Markdown/JSON
   리포트 출력 (read-only 기본, mutex 없음).
+- ``ktmctl mois-authority-changes <source-db> [--apply]`` — 행정구역 개편 등으로 기관 코드가 바뀐
+  인허가 장소를 찾고, ``--apply``면 장소 번호를 지킨 채 식별값을 옮긴다.
 - ``ktmctl reconcile-abandon <dagster-run-id> --dagster-status <STATUS|missing>`` — reconcile
   sensor가 넘기지 못하는 run을 운영자가 넘긴다(ADR-112 결정 4, ``failure="operator"``). 무엇을
   할지는 DB 상태가 정한다. 같은 run의 ensure·reconcile과는 DB lineage advisory lock이 직렬화하므로
@@ -70,6 +72,13 @@ from kortravelmap.infra.db import make_async_engine
 from kortravelmap.infra.merge_repo import MergeError
 from kortravelmap.infra.status_repo import dedup_fp_stats
 from kortravelmap.mois import DEFAULT_BATCH_SIZE as MOIS_DEFAULT_BATCH_SIZE
+from kortravelmap.mois_authority_changes import (
+    AuthorityChange,
+    apply_authority_changes,
+    find_authority_changes,
+    read_license_row_keys,
+)
+from kortravelmap.providers.mois import AUTHORITY_KEYED_SERVICE_SLUGS
 from kortravelmap.providers.mois import DATASET_KEY_BULK as MOIS_DATASET_KEY_BULK
 from kortravelmap.providers.mois import DATASET_KEY_HISTORY as MOIS_DATASET_KEY_HISTORY
 from kortravelmap.settings import KorTravelMapSettings
@@ -292,6 +301,33 @@ def build_parser() -> argparse.ArgumentParser:
         help="병합 사유(선택). history.reason + 큐 decision_reason 기록.",
     )
     merge_p.set_defaults(func=_cmd_dedup_merge)
+
+    authority_p = sub.add_parser(
+        "mois-authority-changes",
+        help=(
+            "기관 코드가 바뀐 인허가 장소를 찾는다(read-only). --apply면 장소 번호를 지킨 채 "
+            "식별값을 새 기관 코드로 옮긴다."
+        ),
+    )
+    authority_p.add_argument(
+        "source_db", help="다 받은 MOIS 소스 SQLite 파일(KOR_TRAVEL_MAP_MOIS_SOURCE_DB_PATH)."
+    )
+    authority_p.add_argument(
+        "--pair",
+        action="append",
+        default=[],
+        metavar="OLD=NEW",
+        help=(
+            "자동으로 짝을 정하지 못한 장소를 직접 지정한다(반복 가능). "
+            "예: golf_courses::3000000::A1=golf_courses::3010000::A1"
+        ),
+    )
+    authority_p.add_argument(
+        "--apply",
+        action="store_true",
+        help="찾은 것과 --pair로 준 것을 옮긴다. 인허가 적재가 돌지 않을 때만 쓴다.",
+    )
+    authority_p.set_defaults(func=_cmd_mois_authority_changes)
 
     abandon_p = sub.add_parser(
         "reconcile-abandon",
@@ -767,6 +803,63 @@ _ABANDON_DAGSTER_STATUSES = (
     "FAILURE",
     "CANCELED",
 )
+
+
+async def _cmd_mois_authority_changes(args: argparse.Namespace) -> int:
+    pairs: list[AuthorityChange] = []
+    for raw in args.pair:
+        old_id, separator, new_id = str(raw).partition("=")
+        old_parts, new_parts = old_id.split("::"), new_id.split("::")
+        if (
+            not separator
+            or len(old_parts) != 3
+            or len(new_parts) != 3
+            or not all((*old_parts, *new_parts))
+            or (old_parts[0], old_parts[2]) != (new_parts[0], new_parts[2])
+        ):
+            print(
+                "mois-authority-changes: --pair는 같은 업종·관리번호의 "
+                "업종::옛기관::번호=업종::새기관::번호여야 합니다.",
+                file=sys.stderr,
+            )
+            return _EXIT_INVALID
+        pairs.append(AuthorityChange(old_id, new_id))
+    if not await asyncio.to_thread(Path(args.source_db).is_file):
+        print("mois-authority-changes: 소스 DB 파일이 없습니다.", file=sys.stderr)
+        return _EXIT_INVALID
+
+    rows = list(read_license_row_keys(args.source_db, AUTHORITY_KEYED_SERVICE_SLUGS))
+    unknown = {pair.new_entity_id for pair in pairs} - {row.entity_id for row in rows}
+    if unknown:
+        print(
+            f"mois-authority-changes: 원천 파일에 없는 새 식별값입니다: {sorted(unknown)}",
+            file=sys.stderr,
+        )
+        return _EXIT_INVALID
+    engine = make_async_engine(_resolve_dsn(args))
+    try:
+        async with AsyncSession(engine) as session, session.begin():
+            found = await find_authority_changes(session, rows)
+            paired = {pair.old_entity_id for pair in pairs}
+            changes = [
+                *(change for change in found.changes if change.old_entity_id not in paired),
+                *pairs,
+            ]
+            for change in changes:
+                print(f"{change.old_entity_id}\t{change.new_entity_id}")
+            for entity_id in found.ambiguous:
+                if entity_id not in paired:
+                    print(f"{entity_id}\t(직접 정해야 함: --pair)")
+            unresolved = len(set(found.ambiguous) - paired)
+            moved = await apply_authority_changes(session, changes) if args.apply else 0
+    finally:
+        await engine.dispose()
+    print(
+        f"기관 코드가 바뀐 장소 {len(changes)}곳, 직접 정해야 하는 장소 {unresolved}곳, "
+        f"옮긴 장소 {moved}곳",
+        file=sys.stderr,
+    )
+    return 0
 
 
 async def _cmd_reconcile_abandon(args: argparse.Namespace) -> int:

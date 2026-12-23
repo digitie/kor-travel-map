@@ -407,6 +407,11 @@ from kortravelmap.mois import (
     run_mois_license_incremental_job,
     sync_mois_license_features_bulk,
 )
+from kortravelmap.mois_authority_changes import (
+    AuthorityChanges,
+    find_authority_changes,
+    read_license_row_keys,
+)
 from kortravelmap.offline_upload import (
     OfflineUploadColumnMapping,
     OfflineUploadLoadResult,
@@ -1661,6 +1666,20 @@ class AsyncKorTravelMapClient:
                 payload_hashes=payload_hashes,
                 current_data_token=current_data_token,
             )
+
+    async def find_mois_authority_changes(
+        self,
+        *,
+        source_db_path: str,
+        service_slugs: Sequence[str],
+        dataset_key: str = MOIS_DATASET_KEY_BULK,
+    ) -> AuthorityChanges:
+        """적재된 인허가 장소 가운데 기관 코드가 바뀐 것 — 읽기 전용."""
+        rows = await asyncio.to_thread(
+            lambda: list(read_license_row_keys(source_db_path, service_slugs))
+        )
+        async with self._session_factory() as session, session.begin():
+            return await find_authority_changes(session, rows, dataset_key=dataset_key)
 
     async def find_active_primary_source_entities(
         self,

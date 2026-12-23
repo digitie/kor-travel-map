@@ -12,9 +12,11 @@
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -24,8 +26,10 @@ from kortravelmap.cli.records import MoisLicenseJsonRecord
 from kortravelmap.dto import Address, Coordinate, FeatureKind, SourceRole
 from kortravelmap.geocoding import KorTravelGeoRestClient, kor_travel_geo_address_resolver
 from kortravelmap.providers.mois import (
+    AUTHORITY_KEYED_SERVICE_SLUGS,
     EXCLUDED_SERVICE_SLUGS,
     MOIS_MARKER_COLOR,
+    NATIONALLY_UNIQUE_MNG_NO_SLUGS,
     PROMOTED_CATEGORY_BY_SLUG,
     PROMOTED_PLACE_KIND_BY_SLUG,
     PROMOTED_SERVICE_SLUGS,
@@ -33,6 +37,7 @@ from kortravelmap.providers.mois import (
     _facility_info,
     _raw_data,
     license_records_to_bundles,
+    license_source_entity_id,
     resolve_license_category,
     resolve_license_place_kind,
 )
@@ -51,7 +56,7 @@ class _Record:
     place_name: str | None = "테스트 사업장"
     category: str | None = None
     title: str | None = None
-    opn_authority_code: str | None = None
+    opn_authority_code: str | None = "3000000"
     status_code: str | None = "01"
     status_name: str | None = "영업/정상"
     detail_status_code: str | None = None
@@ -352,6 +357,33 @@ async def test_address_resolver_fills_bjd_without_legal_code_or_coord() -> None:
     assert bundle.feature.address.sigungu_code == "11140"
     assert bundle.feature.address.sido_code == "11"
     assert bundle.feature.feature_id.startswith("f_1114010100_p_")
+
+
+def test_only_authority_scoped_slugs_carry_the_authority_code() -> None:
+    """이미 적재한 음식점·숙박 23만 행의 식별값은 바뀌지 않아야 한다."""
+    for slug in PROMOTED_SERVICE_SLUGS:
+        entity_id = license_source_entity_id(
+            _Record(service_slug=slug, mng_no="A-1", opn_authority_code=" 3000000 ")
+        )
+        expected = (
+            f"{slug}::A-1" if slug in NATIONALLY_UNIQUE_MNG_NO_SLUGS else f"{slug}::3000000::A-1"
+        )
+        assert entity_id == expected
+    assert len(AUTHORITY_KEYED_SERVICE_SLUGS) == 35
+    with pytest.raises(ValueError, match="기관 코드"):
+        license_source_entity_id(
+            _Record(service_slug="golf_courses", mng_no="A-1", opn_authority_code=" ")
+        )
+
+
+def test_migration_486_moves_exactly_the_authority_keyed_slugs() -> None:
+    path = Path(__file__).resolve().parents[2] / "alembic/versions/486_mois_authority_identity.py"
+    spec = importlib.util.spec_from_file_location("_mois_authority_identity", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert set(module._SLUGS) == AUTHORITY_KEYED_SERVICE_SLUGS
 
 
 async def test_opn_authority_code_not_used_as_bjd() -> None:
@@ -800,11 +832,12 @@ async def test_tourism_business_lodging_is_lodging_and_travel_agency_is_not_prom
     assert not license_record_is_promotable(agency)
     bundles = await _bundles([hotel, agency, facility])
     by_id = {b.source_record.source_entity_id: b for b in bundles}
-    assert set(by_id) == {"tourism_businesses::TB-1", "tourism_businesses::TB-3"}
-    assert by_id["tourism_businesses::TB-1"].feature.category == "03010100"
-    assert by_id["tourism_businesses::TB-1"].feature.detail.place_kind == "lodging_tourist_hotel"
-    assert by_id["tourism_businesses::TB-3"].feature.category == "01000000"
-    assert by_id["tourism_businesses::TB-3"].feature.detail.place_kind == "tourism_business_office"
+    hotel_id, facility_id = (f"tourism_businesses::3000000::TB-{number}" for number in (1, 3))
+    assert set(by_id) == {hotel_id, facility_id}
+    assert by_id[hotel_id].feature.category == "03010100"
+    assert by_id[hotel_id].feature.detail.place_kind == "lodging_tourist_hotel"
+    assert by_id[facility_id].feature.category == "01000000"
+    assert by_id[facility_id].feature.detail.place_kind == "tourism_business_office"
 
 
 # -- 표시 이름 (docs §6.4) --------------------------------------------------------

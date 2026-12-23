@@ -159,6 +159,7 @@ rollback 조건은 ADR-075와 [`../deploy.md`](../deploy.md)를 따른다.
 |--------|----|---------------|
 | `source_entities` | `source_entity_key` | **legacy(0087 이전)** UNIQUE(provider,dataset_key,type,id), current pointer. T-VN-33 최종형은 provider_dataset_id FK와 head 분리 |
 | `source_records` | `source_record_key` | **legacy(0087 이전)** denormalized pair/raw-derived row. T-VN-33 최종형은 entity FK 아래 immutable payload/hash |
+| `source_identity_moves` | `move_id` | 원천 식별값을 옮긴 기록(486): 묶음, 옛 값과 새 값, 이유. `move_source_entity_identities()`만 쓰고 486을 내릴 때 거꾸로 따라간다 |
 | `source_links` | `(feature_id, source_entity_key)` | T-VN-33 최종형은 source_role만 primary 정본으로 사용 |
 | `provider_sync_state` | `(provider_dataset_id, sync_scope)` | T-VN-33 target: dataset FK, status/cursor/last success/next run |
 

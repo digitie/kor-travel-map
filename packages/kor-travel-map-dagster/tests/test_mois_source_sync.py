@@ -25,6 +25,7 @@ from kortravelmap.dagster.mois_source_sync import (
     MoisSourceSyncSummary,
     ensure_mois_source_db_fresh,
     mois_localdata_source_sync_op,
+    read_mois_source_synced_at,
     sync_mois_source_db,
 )
 from kortravelmap.dagster.provider_fetchers import ProviderCredentialMissing
@@ -44,6 +45,7 @@ class _FakeSyncResult:
         self.open_count = 6
         self.closed_count = 2
         self.unknown_status_count = 0
+        self.removed_count = 1
 
 
 class _FakeFileClient:
@@ -102,6 +104,7 @@ def _install_fake_mois(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     module = ModuleType("mois")
     module.__dict__["create_sqlite_schema"] = _create_sqlite_schema
+    module.__dict__["sqlite_storage_is_outdated"] = lambda _engine: False
     module.__dict__["LocalDataFileClient"] = _FakeFileClient
     module.__dict__["sync_localdata_source_db"] = _sync_localdata_source_db
     monkeypatch.setitem(sys.modules, "mois", module)
@@ -117,7 +120,9 @@ def test_sync_raises_when_db_path_unset() -> None:
 
 def test_full_coverage_version_is_derived_from_current_promoted_slug_set() -> None:
     expected_digest = hashlib.sha256(
-        "\n".join(sorted(PROMOTED_SERVICE_SLUGS)).encode("utf-8")
+        "\n".join(
+            (*sorted(PROMOTED_SERVICE_SLUGS), "row-key:service_slug,opn_authority_code,mng_no")
+        ).encode("utf-8")
     ).hexdigest()
 
     assert (f"promoted-national-sha256:{expected_digest}") == MOIS_SOURCE_SYNC_FULL_COVERAGE
@@ -389,6 +394,48 @@ def _write_marker(db_file: Any, *, hours_ago: float = 0.0) -> None:
     )
 
 
+def test_outdated_source_db_is_dropped_with_its_marker_before_the_download(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """관리번호만으로 구분하던 옛 파일은 지우고 다시 받는다. 중간에 실패해도 쓰지 않는다."""
+    db_file = tmp_path / "mois.sqlite"
+    leftovers = [db_file.parent / f"mois.sqlite{suffix}" for suffix in ("", "-wal", "-shm")]
+    for path in leftovers:
+        path.write_bytes(b"")
+    _write_marker(db_file, hours_ago=1.0)
+    _install_fake_mois(monkeypatch)
+    fake = cast(Any, sys.modules["mois"])
+    monkeypatch.setattr(fake, "sqlite_storage_is_outdated", lambda _engine: True)
+    seen: list[bool] = []
+
+    def _create(_engine: Any) -> bool:
+        seen.extend(path.exists() for path in leftovers)
+        raise RuntimeError("중간 실패")
+
+    monkeypatch.setattr(fake, "create_sqlite_schema", _create)
+    with pytest.raises(RuntimeError, match="중간 실패"):
+        sync_mois_source_db(KorTravelMapSettings(mois_source_db_path=str(db_file)))
+    assert seen == [False, False, False]
+    assert read_mois_source_synced_at(str(db_file)) is None
+
+
+def test_ensure_fails_while_another_run_builds_the_first_source_db(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """다른 run이 받는 중이면 직전 자료로 진행한다. 쓸 만한 직전 자료가 없으면 실패한다."""
+    db_file = tmp_path / "mois.sqlite"
+    db_file.write_bytes(_SQLITE_HEADER)
+    (tmp_path / "mois.sqlite.lock").write_text("", encoding="utf-8")
+    settings = KorTravelMapSettings(mois_source_db_path=str(db_file), mois_source_sync_ttl_hours=24)
+    calls = _stub_sync(monkeypatch)
+    with pytest.raises(RuntimeError, match="다른 run이 처음부터 받는 중"):
+        ensure_mois_source_db_fresh(settings)
+
+    _write_marker(db_file, hours_ago=48.0)
+    assert ensure_mois_source_db_fresh(settings) is None
+    assert calls["n"] == 0
+
+
 def test_ensure_skips_sync_when_db_fresh(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     db_file = tmp_path / "mois.sqlite"
     db_file.write_bytes(_SQLITE_HEADER)
@@ -512,6 +559,7 @@ def _install_failing_mois(
     module = ModuleType("mois")
     module.__dict__["MoisError"] = _MoisError
     module.__dict__["create_sqlite_schema"] = lambda engine, **_kw: True
+    module.__dict__["sqlite_storage_is_outdated"] = lambda _engine: False
     module.__dict__["LocalDataFileClient"] = _FakeFileClient
     module.__dict__["sync_localdata_source_db"] = _sync
     monkeypatch.setitem(sys.modules, "mois", module)

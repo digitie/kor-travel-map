@@ -5,7 +5,7 @@
 되감았으며, 재시도는 처음부터 다시 했다. 이 모듈은 그 셋을 함께 고친다.
 
 **재개 키는 원천 내용 자체다.** 새 상태표·cursor를 두지 않는다. chunk마다 각 record의
-``source_entity_id``(``{slug}::{mng_no}``)와 ``raw_payload_hash``를 지오코딩 **전에** 계산해
+``source_entity_id``(``license_source_entity_id``)와 ``raw_payload_hash``를 지오코딩 **전에** 계산해
 DB에 묻는다 — "이미 같은 payload로 적재돼 있고 primary feature가 active인가". 그런 record는
 다시 적재해도 관측 시각 말고는 바뀌지 않으므로(``load_bundle``이 ``became_current=False``로
 끝나는 조건) 변환·지오코딩을 건너뛰고 관측만 전진시킨다. 나머지만 변환·적재한다. 두 일은
@@ -57,6 +57,7 @@ from kortravelmap.infra.feature_repo import (
     ProviderEntityReobservationConflict,
 )
 from kortravelmap.providers.mois import (
+    AUTHORITY_KEYED_SERVICE_SLUGS,
     PROMOTED_SERVICE_SLUGS,
     PROVIDER_NAME,
     ShadowedLicenseRecord,
@@ -170,7 +171,7 @@ UNRESOLVABLE_MARKER_TYPE: Final[str] = "mois_reverse_geocode_unresolvable"
 """역지오코딩 불가 표식의 finding 종류(``ops.data_integrity_violations.violation_type``).
 
 geo가 건강한데(chunk가 장애 판정 없이 commit됨) 빈 답을 받은 행을
-``(slug::mng_no 의 dedupe key, payload.source_record_key)``로 남긴다. ``source_record_key``가
+``(source_entity_id의 dedupe key, payload.source_record_key)``로 남긴다. ``source_record_key``가
 payload hash에서 파생되므로 payload가 바뀌면 표식이 저절로 맞지 않는다(ADR-108 §3a-3).
 """
 
@@ -535,6 +536,42 @@ def effective_run_budget_seconds(plan_budget: int, run_max_runtime: int | None) 
     return max(0, min(plan_budget, run_max_runtime - RUN_FINAL_MARGIN_SECONDS))
 
 
+async def _raise_if_authority_changed(
+    client: AsyncKorTravelMapClient, plan: MoisLoadPlan, *, dataset_key: str
+) -> None:
+    """기관 코드가 바뀐 장소가 있으면 적재를 시작하지 않고 실패한다.
+
+    식별값에 기관 코드가 든 업종에서 행정구역이 개편되면 같은 장소가 새 기관 코드로 나온다.
+    그대로 적재하면 장소가 둘이 되고, 저장된 여행이 가리키는 옛 번호는 갱신되지 않는다. 사람이
+    확인하고 옮긴 뒤 다시 돌린다. 재시도해도 결과가 같으므로 step 재시도는 하지 않는다.
+    """
+    if plan.source_db_path is None or not AUTHORITY_KEYED_SERVICE_SLUGS.intersection(
+        plan.service_slugs
+    ):
+        return
+    found = await client.find_mois_authority_changes(
+        source_db_path=plan.source_db_path,
+        service_slugs=plan.service_slugs,
+        dataset_key=dataset_key,
+    )
+    if not found:
+        return
+    counts = ", ".join(f"{slug} {count}" for slug, count in found.counts_by_slug().items())
+    raise Failure(
+        description=(
+            f"기관 코드가 바뀐 인허가 장소가 있어 적재를 시작하지 않았다: {counts}. "
+            "`ktmctl mois-authority-changes`로 확인하고 옮긴 뒤 다시 돌린다"
+            "(docs/runbooks/mois-authority-identity.md)."
+        ),
+        metadata={
+            "mois_authority_changed": len(found.changes),
+            "mois_authority_ambiguous": len(found.ambiguous),
+            "mois_authority_changed_by_slug": counts,
+        },
+        allow_retries=False,
+    )
+
+
 async def load_mois_license_records_chunked(
     *,
     context: AssetExecutionContext,
@@ -569,6 +606,7 @@ async def load_mois_license_records_chunked(
     """
     from .mois_source_sync import read_mois_source_synced_at  # schedules→assets 순환 회피
 
+    await _raise_if_authority_changed(client, plan, dataset_key=dataset_key)
     snapshot_at = read_mois_source_synced_at(plan.source_db_path)
     # 같은 snapshot을 다시 돌린 run은 이 시각보다 이미 새로 관측된 행을 다시 쓰지 않는다.
     # marker가 없으면(로컬·테스트) run 시각을 쓴다 — 매 run 재관측하지만 틀리지는 않다.

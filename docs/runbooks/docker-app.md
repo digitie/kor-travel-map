@@ -708,7 +708,8 @@ docker compose down -v
 `npm run docker:restore`, staging restore, hot-swap, PITR, dump import, volume 교체,
 `alembic downgrade`와 수동 version-table 편집은 현재 배포물의 지원 경로가 아니다. retire된
 HTTP restore URI는 인증 뒤 `410 RESTORE_UNSUPPORTED`, retire된 shell entrypoint는 exit code
-`2`로 끝난다. 예외로 `484 → 483`은 내릴 수 있다([provider-credentials](provider-credentials.md)).
+`2`로 끝난다. 예외로 `486 → 485`([mois-authority-identity](mois-authority-identity.md)), `485 → 484`, `484 → 483`
+([provider-credentials](provider-credentials.md))은 내릴 수 있다.
 기존 `0236 → 300` in-place 전환은 지원하지 않으며, 이전 revision 복구도
 release 경로가 아니다.
 

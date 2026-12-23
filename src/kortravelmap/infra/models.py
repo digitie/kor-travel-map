@@ -128,6 +128,7 @@ __all__ = [
     "ProviderDatasetOperationScopeRow",
     "SourceEntityRow",
     "SourceEntityHeadRow",
+    "SourceIdentityMoveRow",
     "NoticeLifecycleScopeRow",
     "NoticeLineageStateRow",
     "SourceRecordRow",
@@ -3218,6 +3219,48 @@ class NoticeLineageStateRow(Base):
     present: Mapped[bool] = mapped_column(Boolean, nullable=False)
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SourceIdentityMoveRow(Base):
+    """원천 식별값을 옮긴 기록(migration 486). 되돌릴 때 거꾸로 따라간다."""
+
+    __tablename__ = "source_identity_moves"
+    __table_args__ = (
+        PrimaryKeyConstraint("move_id", name=conv("pk_source_identity_moves")),
+        UniqueConstraint(
+            "batch_id",
+            "old_source_entity_key",
+            name=conv("uq_source_identity_moves_batch_old"),
+        ),
+        ForeignKeyConstraint(
+            ["provider_dataset_id"],
+            ["provider_sync.provider_datasets.provider_dataset_id"],
+            name=conv("fk_source_identity_moves_dataset"),
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "old_source_entity_id <> new_source_entity_id",
+            name=conv("ck_source_identity_moves_changed"),
+        ),
+        CheckConstraint(
+            "reason IN ('add_authority', 'authority_changed')",
+            name=conv("ck_source_identity_moves_reason"),
+        ),
+        {"schema": "provider_sync"},
+    )
+
+    move_id: Mapped[int] = mapped_column(BigInteger, Identity(always=True))
+    batch_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    provider_dataset_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_entity_type: Mapped[str] = mapped_column(Text, nullable=False)
+    old_source_entity_id: Mapped[str] = mapped_column(Text, nullable=False)
+    new_source_entity_id: Mapped[str] = mapped_column(Text, nullable=False)
+    old_source_entity_key: Mapped[str] = mapped_column(Text, nullable=False)
+    new_source_entity_key: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    moved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
 
 
 class SourceRecordRow(Base):

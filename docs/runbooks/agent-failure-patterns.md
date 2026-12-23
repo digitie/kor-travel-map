@@ -123,7 +123,7 @@
 ### C1 — 자연키에 `|` 사용 → make_feature_id 거부
 
 - **증상**: `make_feature_id`/`make_source_record_key`가 `|` 포함 성분을 거부.
-- **회피**: 자연키 구분자는 **`::`**(ADR-009). 예: `{slug}::{mng_no}`,
+- **회피**: 자연키 구분자는 **`::`**(ADR-009). 예: `{slug}::{기관 코드}::{mng_no}`,
   `{alert_id}::{region}`. provider 라이브 테스트의 합성 키도 `::`.
 
 ### C2 — raw SQL에서 스키마 미한정
