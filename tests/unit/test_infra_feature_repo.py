@@ -1588,6 +1588,25 @@ def test_named_destination_exact_group_sql_is_derived_from_the_prefix_table() ->
         feature_repo._search_destination_exact_group_sql("category); DROP TABLE x; --")
 
 
+def test_search_dedup_partitions_compare_bytes_and_name_keys_are_fenced() -> None:
+    """접기 창은 모두 바이트로 나누고, 비교 키를 만드는 세 단계는 울타리로 한 번만 계산한다.
+
+    둘 중 하나가 빠져도 결과는 같아 통합 시험이 잡지 못하고 검색만 느려진다.
+    """
+
+    statements = [
+        feature_repo._FEATURE_SEARCH_BY_SCORE_SQL,
+        feature_repo._FEATURE_SEARCH_SCORE_COUNT_SQL,
+        *(sql for pair in feature_repo._FEATURE_SEARCH_REGION_SQL.values() for sql in pair),
+    ]
+    for sql in statements:
+        assert sql.count("PARTITION BY dedup_key") == 6
+        assert sql.count('PARTITION BY dedup_key COLLATE "C"') == 6
+        for stage, following in (("compacted", "hits"), ("hits", "ranked"), ("ranked", "scored")):
+            body = sql.split(f"\n{stage} AS (", 1)[1].split(f"\n{following} AS (", 1)[0]
+            assert body.endswith("\n    OFFSET 0\n),"), stage
+
+
 def test_search_whitespace_set_is_python_isspace_and_matches_migration_436() -> None:
     """검색 비교 키의 공백 집합이 세 곳(repo SQL·Python 키·436 CHECK·model)에서 같다."""
 

@@ -977,6 +977,9 @@ PostGIS/testcontainers baseline으로 고정했다. 로컬 live DB 확인 결과
   436부터 별칭 이름(`name = :alias_name`)이 같은 GIN의 `=`(pg_trgm 1.6 strategy 11)로
   BitmapOr 팔을 하나 더 만들고, q와 함께 온 bbox는 술어가 아니라 정렬식(순위 가중)이다
   (2026-11-02 prod 실측: "고씨동굴" 별칭 포함 35ms, "카페" 1,494 후보 43ms).
+  같은 이름 접기는 `PARTITION BY dedup_key COLLATE "C"`로 나눈다. 키가 같은지만 보므로 언어별 정렬이 필요 없고,
+  glibc의 한글 비교는 후보가 많으면 검색 시간의 큰 부분이 된다. `compacted`·`hits`·`ranked` 끝의 `OFFSET 0`은 비교 키 식을
+  행마다 한 번만 계산하게 하는 울타리다. `tests/integration/test_feature_search_plan_equivalence.py`가 결과가 같은지 지킨다.
 - dedup/enrichment review list: cursor tie-breaker를 `review_id::text`가 아니라 UUID
   그대로 비교하고, queue 후보를 materialize한 뒤 feature/source 정보를 붙인다.
 - enrichment review list: 단일 `status + provider` 필터는 scalar equality SQL로 분리해
