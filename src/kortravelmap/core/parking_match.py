@@ -71,6 +71,8 @@ _LOT: Final = re.compile(
     r"(?:번지|호)?(?:(?=외|일원|일대)|(?![0-9a-z가-힣]|\s*-\s*\d))"
 )
 """번지나 건물번호. 바로 뒤에 글자가 붙은 수("2동", "3가", "12번길", "3층")는 아니다."""
+_ROAD_GAP: Final = re.compile(r"(?<=[로길])\s+(?=\d+[가-힣]{0,2}길)")
+"""도로 이름 하나를 띄어 쓴 자리("하늘로 12번길"). "하늘로 12"의 수는 건물번호다."""
 _DISTRICT: Final = re.compile(r"[가-힣]+(?:시|군|구)(?=\s)")
 _NOT_DISTRICT: Final = ("특별시", "광역시", "특별자치시")
 
@@ -84,7 +86,7 @@ def _lots(address: str) -> Iterable[tuple[str, str]]:
 
     행정동과 법정동 이름이 섞여 있어 지번은 번호만 견준다.
     """
-    for found in _LOT.finditer(address):
+    for found in _LOT.finditer(_ROAD_GAP.sub("", address)):
         unit, lot = found["unit"], re.sub(r"\s", "", found["lot"])
         if lot.strip("산0-"):
             yield (unit if unit.endswith(("로", "길")) else "", lot)
