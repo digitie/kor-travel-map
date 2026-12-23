@@ -2,16 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 name: 공통 프론트엔드 정책
 on:
-  pull_request:
-  push:
-    branches: [main]
+  # PR과 push 모두 ci.yml이 부르고 gate가 결과를 모은다. 취소도 ci.yml이 맡는다.
+  workflow_call:
   workflow_dispatch:
+
 permissions:
   contents: read
-# PR은 같은 PR의 새 push가 이전 run을 취소한다. main push는 취소하지 않는다.
-concurrency:
-  group: common-frontend-policy-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   common-policy:
     uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1

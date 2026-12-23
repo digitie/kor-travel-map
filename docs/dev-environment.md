@@ -395,13 +395,12 @@ sudo 권한은 실행 직전 `sudo -n true`로 다시 확인한다. 접속 자�
 #### 8.1.2 mocked e2e 전체 suite — CI job `admin mocked e2e`와 로컬 재현
 
 mocked(route-intercepted) e2e(`playwright.config.ts`, `e2e/**` 중 `live/` 제외)는 2026-12-18부터
-CI가 **실행**한다(`frontend.yml`). 그 전에는 `e2e:list` 로드 검사만 돌아 spec이 화면 변경을 따라가지
+CI가 **실행**한다(`mocked-e2e.yml`). 그 전에는 `e2e:list` 로드 검사만 돌아 spec이 화면 변경을 따라가지
 못한 채 묵었다(#1686에서 327개 중 92개 실패 정리).
 
-- **job 셋**(ci.yml integration 판정과 같은 모양): `mocked e2e 범위 판정`
-  (`scripts/ci_mocked_e2e_scope.py scope`) → `admin mocked e2e run`(관련 경로가 바뀐 PR과 모든
-  push에서만) → **`admin mocked e2e`**(판정 job, 언제나 check를 낸다 — 건너뛴 PR에서도 성공으로
-  보고하므로 required check로 넣어도 사라지지 않는다). 관련 경로는 admin frontend 전체·
+- **순서**: `ci.yml`의 `changes`(`scripts/ci_mocked_e2e_scope.py scope`) → `admin mocked e2e run`
+  (관련 경로가 바뀐 PR과 모든 push에서만) → `gate`(건너뛴 이유까지 확인). 필수 검사가 `gate`로 바뀔
+  때까지 옛 이름 `admin mocked e2e`도 같은 판정으로 나온다. 관련 경로는 admin frontend 전체·
   `map-marker-react`·`openapi.json`·루트 npm 입력·frontend 이미지 빌드 입력·이 실행 스크립트다
   (목록 정본은 스크립트, 누락은 `tests/unit/test_ci_mocked_e2e_scope.py`가 Dockerfile COPY에서
   거꾸로 잡는다).

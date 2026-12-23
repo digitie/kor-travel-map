@@ -10,16 +10,8 @@ name: frontend
 # 실제 toolchain 계약과 실행은 Node 26.15.1이다(루트 `.nvmrc`, ADR-124).
 
 on:
-  push:
-    branches: [main, integration/t-vn]
-  pull_request:
-    branches: [main, integration/t-vn]
-
-concurrency:
-  # PR은 같은 PR의 새 push가 이전 run을 취소한다(runner 대기열의 큰 몫이 대체된 run이었다).
-  # main·integration push는 취소하지 않는다 — 머지마다 main 판정이 남아야 한다.
-  group: frontend-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # PR과 push 모두 ci.yml이 부르고 gate가 결과를 모은다. 취소도 ci.yml이 맡는다.
+  workflow_call:
 
 jobs:
   build:
@@ -116,85 +108,3 @@ jobs:
           NEXT_PUBLIC_KOR_TRAVEL_MAP_DAGSTER_URL: http://127.0.0.1:12302
           NEXT_PUBLIC_KOR_TRAVEL_GEO_BASE_URL: http://127.0.0.1:12201
         run: npx --yes npm@12.2.3 -w packages/kor-travel-map-admin/frontend run build
-
-  # ── admin mocked e2e ────────────────────────────────────────────────────────────
-  # mocked(route-intercepted) Playwright e2e 전체 suite. 종전에는 위 `e2e:list`(로드 검사)만
-  # 돌아 spec이 화면 변경을 따라가지 못한 채 묵었다(#1686에서 327개 중 92개 실패를 정리).
-  # 판정은 저장소 checkpoint runner(checkpoint D)가 한다 — exact HEAD frontend 이미지 빌드,
-  # 내부망 read-only 컨테이너, 외부 HTTP/WS deny proxy, `e2e/mocked-failure-manifest.json`
-  # 대조(새 실패·새 flaky·새 skip·stale known failure·인벤토리 불일치 = 실패).
-  # 실행 환경은 `scripts/ci-mocked-e2e.sh`가 고정한다(Playwright 공식 이미지, exact Node).
-  # 로컬 재현도 같은 스크립트다(docs/dev-environment.md §8.1.2).
-  #
-  # 세 job은 ci.yml의 integration 판정과 같은 모양이다 — workflow 단위 path filter를 쓰면
-  # check가 사라지므로, 범위 판정(`mocked-e2e-scope`) → 실행(`mocked-e2e`, 관련 경로가 바뀐
-  # PR과 push에서만) → 판정(`mocked-e2e-gate`, 언제나 check `admin mocked e2e`를 낸다).
-  mocked-e2e-scope:
-    name: mocked e2e 범위 판정
-    runs-on: ubuntu-latest
-    outputs:
-      e2e: ${{ steps.scope.outputs.e2e }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # PR 머지 커밋의 첫 부모(base tip)와의 diff만 본다.
-          fetch-depth: 2
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: mocked e2e 범위 판정
-        id: scope
-        run: python scripts/ci_mocked_e2e_scope.py scope
-
-  mocked-e2e:
-    name: admin mocked e2e run
-    needs: mocked-e2e-scope
-    if: needs.mocked-e2e-scope.outputs.e2e == 'true'
-    runs-on: ubuntu-24.04
-    # 실측 job 6.5분(suite 3.4분). step timeout을 job보다 짧게 둬, 멈춘 실행도 job이 살아남아
-    # 아래 실패 증거 업로드가 돈다(job timeout은 이후 step을 돌리지 않는다).
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: npm cache (컨테이너 안 npm ci가 쓴다)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.npm
-          key: mocked-e2e-npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            mocked-e2e-npm-${{ runner.os }}-
-
-      - name: admin mocked e2e (checkpoint D, Playwright 공식 이미지)
-        env:
-          MOCKED_E2E_ARTIFACT_DIR: ${{ runner.temp }}/mocked-e2e-artifacts
-          MOCKED_E2E_WORKERS: "4"
-        timeout-minutes: 22
-        run: bash scripts/ci-mocked-e2e.sh
-
-      - name: 실패 증거 업로드(HTML report·trace·mocked-failure-report.json)
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: admin-mocked-e2e-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/mocked-e2e-artifacts
-          if-no-files-found: warn
-          retention-days: 14
-
-  mocked-e2e-gate:
-    # check `admin mocked e2e`의 정본. 실행 job이 통과했거나, 범위 판정이 건너뛰라고 했을
-    # 때만 건너뛰었는지 본다. 실행 job이 실패하거나 건너뛰어도 판정은 낸다(취소된 run 제외).
-    name: admin mocked e2e
-    needs: [mocked-e2e-scope, mocked-e2e]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # runner 이미지의 python3로 충분하다(표준 라이브러리만 쓴다) — 건너뛴 PR에서도 도는 job이라 가볍게 둔다.
-      - name: mocked e2e verdict
-        run: python3 scripts/ci_mocked_e2e_scope.py verdict "${{ needs.mocked-e2e.result }}" "${{ needs.mocked-e2e-scope.outputs.e2e }}"

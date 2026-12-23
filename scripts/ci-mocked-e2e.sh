@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # admin frontend mocked(route-intercepted) Playwright e2e 전체 suite를 CI와 **같은 방식으로** 돈다.
 #
-# CI(`.github/workflows/frontend.yml`의 `mocked-e2e` job)와 로컬 재현이 이 스크립트 하나를 쓴다.
+# CI(`.github/workflows/mocked-e2e.yml`의 `mocked-e2e` job)와 로컬 재현이 이 스크립트 하나를 쓴다.
 # 실제 판정은 저장소 checkpoint runner(`e2e/run-mocked-checkpoint.mjs`, checkpoint `D`)가 한다:
 #   - exact HEAD를 `git archive`해 `docker/frontend.Dockerfile`로 frontend 이미지를 빌드하고,
 #     `--internal` 네트워크의 read-only 컨테이너로 띄운 뒤 build-info revision·source digest를 대조한다.

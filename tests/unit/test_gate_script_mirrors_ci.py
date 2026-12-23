@@ -76,12 +76,25 @@ _EXEMPT: dict[str, str] = {
         "읽히지 않아 같은 전제를 만들 수 없다. 로컬 재현은 Linux clean clone에서 같은 스크립트를 "
         "직접 부른다(docs/dev-environment.md §8.1.2)."
     ),
-    "python -m coverage ": (
-        "unit과 integration job의 coverage 원시 데이터를 합산해 pyproject `fail_under`를 "
-        "판정한다(ci.yml integration-gate). 로컬은 두 suite를 따로 돌아 합산 입력이 없다 — "
-        "`mv `와 같은 job 간 전달이고, 임계 값은 "
-        "test_documented_integration_coverage_threshold_matches_pyproject가 고정한다."
+    "python scripts/ci_test_shards.py ": (
+        "ci.yml이 한 suite를 여러 runner로 나눌 때 이 조각이 돌 파일을 고른다. "
+        "로컬은 나누지 않고 같은 pytest 명령으로 전체를 돈다. "
+        "규칙은 tests/unit/test_ci_test_shards.py가 고정한다."
     ),
+    "python .kt-common/tools/shard_tests.py verify ": (
+        "위 조각들의 합이 전체 시험 목록과 같은지 본다. 로컬은 나누지 않아 합칠 것이 없다."
+    ),
+    "python -m coverage combine ": (
+        "job이 나눠 잰 coverage 원시 데이터를 합친다. 로컬은 나누지 않아 합칠 것이 없다 — "
+        "`mv `와 같은 job 간 전달이다. 합친 뒤의 임계는 면제가 아니다(아래 두 항목)."
+    ),
+    "python -m coverage report --show-missing": (
+        "unit과 integration을 합산해 pyproject `fail_under`를 판정한다(ci.yml integration-gate). "
+        "로컬은 두 suite를 따로 돌아 합산 입력이 없다. 임계 값은 "
+        "test_documented_integration_coverage_threshold_matches_pyproject가 고정한다. "
+        "`report --fail-under=N`은 면제하지 않는다 — 같은 임계가 로컬 pytest에 있어야 한다."
+    ),
+    "python -m coverage xml": "분석용 산출물을 만들 뿐이고 아무것도 판정하지 않는다.",
 }
 
 
@@ -140,7 +153,10 @@ def _step_commands(lines: list[str], begin: int, stop: int) -> list[str]:
     for entry in block:
         # 로컬 composite action은 임의의 명령을 돌린다 — `run:`만 보면 안 보인다.
         local_action = re.match(r"^\s*(?:- )?uses:\s*(\./[\w./-]+)\s*$", entry)
-        if local_action is not None:
+        # 재사용 workflow는 action이 아니다. `_blocking_workflows`가 그 파일의 명령을 따로 읽는다.
+        if local_action is not None and not local_action.group(1).startswith(
+            "./.github/workflows/"
+        ):
             commands.append(f"uses {local_action.group(1)}")
     for offset, entry in enumerate(block):
         run = re.match(r"^(\s*)(?:- )?run: (.*)$", entry)
@@ -358,6 +374,10 @@ def _identifying_fragments(command: str) -> list[str] | None:
         if gate is not None and gate.group(1) != "0":
             fragments.append(f"--cov-fail-under={gate.group(1)}")
         return fragments
+    if command.startswith("python -m coverage report"):
+        # 나눠 돈 suite의 임계는 합산에서 판정한다. 로컬은 같은 임계를 pytest에 직접 건다.
+        gate = re.search(r"--fail-under=(\d+)", command)
+        return [f"--cov-fail-under={gate.group(1)}"] if gate is not None else None
     if command.startswith("ruff check"):
         # 경로를 전부 요구한다. `ruff check` 하나만 보면 로컬이 7경로 중 1개로
         # 좁혀도 통과한다(적대 리뷰 7라운드 변이 N3).

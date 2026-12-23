@@ -19,16 +19,8 @@ name: docker-images
 # 기존 unit job(20분)과 병렬로 돌아 전체 대기시간을 늘리지 않는다.
 
 on:
-  push:
-    branches: [main, integration/t-vn]
-  pull_request:
-    branches: [main, integration/t-vn]
-
-concurrency:
-  # PR은 같은 PR의 새 push가 이전 run을 취소한다(runner 대기열의 큰 몫이 대체된 run이었다).
-  # main·integration push는 취소하지 않는다 — 머지마다 main 판정이 남아야 한다.
-  group: docker-images-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # PR과 push 모두 ci.yml이 부르고 gate가 결과를 모은다. 취소도 ci.yml이 맡는다.
+  workflow_call:
 
 permissions:
   contents: read
