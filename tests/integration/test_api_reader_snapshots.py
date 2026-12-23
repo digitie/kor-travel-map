@@ -261,7 +261,8 @@ async def test_cold_public_key_auth_and_snapshot_share_one_connection_pool(
 
     async with AsyncSession(migrated_engine) as writer, writer.begin():
         key = await issue_public_api_key(
-            writer, PUBLIC_API_KEY_TABLES, label="reader-pool", created_by="local-test"
+            writer, PUBLIC_API_KEY_TABLES, label="reader-pool", created_by="local-test",
+            per_minute=None, per_day=None,
         )
     # 연결 하나로 키 목록과 snapshot을 차례로 읽는지 본다. 요청이 연결 둘을 쥐면 둘째 checkout이
     # 끝내 기다리다 실패한다. 직렬로 도는 요청 셋이 느린 runner에서 0.25초 대기를 넘겨

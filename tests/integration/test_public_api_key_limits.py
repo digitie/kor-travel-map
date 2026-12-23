@@ -72,7 +72,8 @@ async def test_issued_keys_keep_working_and_conditions_block_the_way_back(
         assert refused.value.reason == "invalid"
         async with engine.begin() as writer:
             limited = await issue_public_api_key(
-                writer, PUBLIC_API_KEY_TABLES, label="한도", created_by="admin", per_day=1
+                writer, PUBLIC_API_KEY_TABLES, label="한도", created_by="admin",
+                per_minute=None, per_day=1,
             )
         assert await keys.refresh()
         keys.authenticate(limited.value)

@@ -145,6 +145,9 @@ def _app(engine: AsyncEngine, dagster: _Dagster, *, editable: bool) -> Any:
     settings = ApiSettings(
         admin_proxy_secret=SecretStr(_SECRET), public_api_key_required=False, vworld_api_key=None,
         ops_read_token=SecretStr(_OPS_TOKEN),
+        # 셋은 함께 있어야 한다. 이 시험은 읽기 키만 쓴다.
+        ops_cancel_token=SecretStr("ops-cancel-token-for-tests-only-0000"),
+        ops_fixture_token=SecretStr("ops-fixture-token-for-tests-only-000"),
         dagster_repository_location_name=_LOCATION, dagster_repository_name=_REPOSITORY,
     )
     app = create_app(settings)

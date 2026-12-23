@@ -134,6 +134,22 @@ _UNMAPPED_TABLE_COLUMNS: dict[
         ("txid", "bigint", True),
         ("requeue_count", "smallint", True),
     },
+    # 489: 접근 키의 한도 계산과 날짜별 사용량(common 접근 키).
+    ("ops", "public_api_keys_counters"): {
+        ("key_id", "uuid", True),
+        ("last_used_at", "timestamp with time zone", True),
+        ("day", "date", True),
+        ("day_count", "bigint", True),
+        ("minute", "timestamp with time zone", True),
+        ("minute_count", "integer", True),
+    },
+    ("ops", "public_api_keys_usage"): {
+        ("key_id", "uuid", True),
+        ("day", "date", True),
+        ("operation", "text", True),
+        ("requests", "bigint", True),
+        ("limited", "bigint", True),
+    },
     ("ops", "ops_live_ticket_claim"): {
         ("nonce_sha256", "bytea", True),
         ("expires_at", "timestamp with time zone", True),
@@ -492,6 +508,12 @@ _UNMAPPED_TABLE_CONSTRAINTS: dict[tuple[str, str], set[tuple[str, str]]] = {
     ("ops", "ops_event_txmark"): {
         ("ops_event_txmark_pkey", "p"),
     },
+    ("ops", "public_api_keys_counters"): {
+        ("public_api_keys_counters_pkey", "p"),
+    },
+    ("ops", "public_api_keys_usage"): {
+        ("public_api_keys_usage_pkey", "p"),
+    },
     ("ops", "ops_live_ticket_claim"): {
         ("ops_live_ticket_claim_pkey", "p"),
     },
@@ -725,6 +747,13 @@ _UNMAPPED_TABLE_INDEXES: dict[tuple[str, str], set[str]] = {
     },
     ("ops", "ops_event_txmark"): {
         "ops_event_txmark_pkey",
+    },
+    ("ops", "public_api_keys_counters"): {
+        "public_api_keys_counters_pkey",
+    },
+    ("ops", "public_api_keys_usage"): {
+        "public_api_keys_usage_pkey",
+        "public_api_keys_usage_day_idx",
     },
     ("ops", "ops_live_ticket_claim"): {
         "ops_live_ticket_claim_pkey",
