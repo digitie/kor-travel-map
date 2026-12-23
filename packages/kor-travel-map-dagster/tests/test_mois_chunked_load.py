@@ -29,7 +29,7 @@ from kortravelmap.infra.feature_repo import (
     FeatureLoadResult,
     ProviderEntityReobservationConflict,
 )
-from kortravelmap.infra.mois_authority_changes import AuthorityChange, AuthorityChanges
+from kortravelmap.mois_authority_changes import AuthorityChange, AuthorityChanges
 from kortravelmap.providers.mois import (
     MOIS_SLUG_LOAD_ORDER,
     PROMOTED_SERVICE_SLUGS,

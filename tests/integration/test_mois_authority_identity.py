@@ -24,7 +24,7 @@ from alembic import command
 from kortravelmap.cli.main import build_parser
 from kortravelmap.core.ids import make_integrity_finding_key
 from kortravelmap.infra.feature_repo import find_unchanged_active_source_entities, load_bundles
-from kortravelmap.infra.mois_authority_changes import (
+from kortravelmap.mois_authority_changes import (
     AuthorityChange,
     AuthorityChanges,
     LicenseRowKey,

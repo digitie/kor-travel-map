@@ -318,11 +318,6 @@ from kortravelmap.infra.integrity_violation_repo import (
 from kortravelmap.infra.jobs_repo import ImportJobDatasetTarget, ImportJobEvent
 from kortravelmap.infra.lock_wait import armed_lock_wait_expired
 from kortravelmap.infra.merge_repo import MergeOutcome, merge_from_review
-from kortravelmap.infra.mois_authority_changes import (
-    AuthorityChanges,
-    find_authority_changes,
-    read_license_row_keys,
-)
 from kortravelmap.infra.place_gallery_repo import (
     PlaceGalleryRefreshResult,
     refresh_place_gallery_images,
@@ -412,6 +407,11 @@ from kortravelmap.mois import (
     run_mois_license_closed_job,
     run_mois_license_incremental_job,
     sync_mois_license_features_bulk,
+)
+from kortravelmap.mois_authority_changes import (
+    AuthorityChanges,
+    find_authority_changes,
+    read_license_row_keys,
 )
 from kortravelmap.offline_upload import (
     OfflineUploadColumnMapping,

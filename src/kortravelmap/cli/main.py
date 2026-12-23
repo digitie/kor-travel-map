@@ -70,14 +70,14 @@ from kortravelmap.infra.consistency import (
 )
 from kortravelmap.infra.db import make_async_engine
 from kortravelmap.infra.merge_repo import MergeError
-from kortravelmap.infra.mois_authority_changes import (
+from kortravelmap.infra.status_repo import dedup_fp_stats
+from kortravelmap.mois import DEFAULT_BATCH_SIZE as MOIS_DEFAULT_BATCH_SIZE
+from kortravelmap.mois_authority_changes import (
     AuthorityChange,
     apply_authority_changes,
     find_authority_changes,
     read_license_row_keys,
 )
-from kortravelmap.infra.status_repo import dedup_fp_stats
-from kortravelmap.mois import DEFAULT_BATCH_SIZE as MOIS_DEFAULT_BATCH_SIZE
 from kortravelmap.providers.mois import AUTHORITY_KEYED_SERVICE_SLUGS
 from kortravelmap.providers.mois import DATASET_KEY_BULK as MOIS_DATASET_KEY_BULK
 from kortravelmap.providers.mois import DATASET_KEY_HISTORY as MOIS_DATASET_KEY_HISTORY
