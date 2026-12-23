@@ -19,7 +19,12 @@ from kortravelmap.api.settings import ApiSettings
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from kortravelmap.infra import provider_credentials as credentials
 from kortravelmap.settings import CREDENTIAL_KEY_ENV, KorTravelMapSettings
@@ -247,6 +252,26 @@ async def test_write_failure_hides_the_ciphertext(
             await connection.execute(
                 text("ALTER TABLE ops.provider_credentials DROP CONSTRAINT ck_test_reject")
             )
+
+
+async def test_lock_timeout_asks_to_retry(
+    api_runtime_engine: AsyncEngine, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert (await _save(client, _FIRST)).status_code == 200
+    impatient = create_async_engine(
+        api_runtime_engine.url, connect_args={"server_settings": {"lock_timeout": "200ms"}}
+    )
+    monkeypatch.setattr(api_db, "_get_engine", lambda: impatient)
+    try:
+        async with AsyncSession(api_runtime_engine) as holder:
+            await holder.execute(text("SELECT 1 FROM ops.provider_credentials FOR UPDATE"))
+            response = await _save(client, _SECOND)
+    finally:
+        await impatient.dispose()
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "LOCK_TIMEOUT"
+    assert response.headers["Retry-After"] == "5"
+    assert _used() == _FIRST
 
 
 async def test_rotate_reseals_with_the_first_key(

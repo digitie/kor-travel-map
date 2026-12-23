@@ -12,9 +12,11 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import httpx
+import psycopg
 import pytest
 from dagster import build_init_resource_context
 from kortravelmap.geocoding import GeoCallStats
+from kortravelmap.infra import provider_credentials
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import SecretStr
 
@@ -587,6 +589,21 @@ def test_provider_record_guard_message_hides_secret(
     assert "DATA_GO_KR_SERVICE_KEY" in message
     assert "super-secret-value" not in message
     assert "provider public client wiring PR" in message
+
+
+@pytest.mark.parametrize("error", [psycopg.OperationalError, psycopg.errors.UndefinedTable])
+def test_unread_credential_store_stops_the_fetch(
+    monkeypatch: pytest.MonkeyPatch, error: type[psycopg.Error]
+) -> None:
+    """DB에 붙지 못하거나 표가 없으면 환경 변수의 키로 대신하지 않고 멈춘다."""
+
+    def fail(_dsn: str) -> list[tuple[str, str]]:
+        raise error
+
+    monkeypatch.setenv("KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY", "super-secret-value")
+    monkeypatch.setattr(provider_credentials, "_read_rows_sync", fail)
+    with pytest.raises(provider_credentials.ProviderCredentialsUnavailable):
+        provider_credentials.effective_credential(KorTravelMapSettings(), "data_go_kr_service_key")
 
 
 def test_run_application_name_uses_the_first_eight_run_id_chars() -> None:

@@ -49,17 +49,28 @@
 
 1번을 건너뛰면 아직 옛 설정인 프로세스가 새 키로 암호화한 값을 읽지 못한다.
 
+## 배포 순서
+
+1. 484를 적용한다. 떠 있는 이전 code-server는 그대로 돌고 도는 run도 이어진다. 484는 표 둘을 더하고 배포 기록
+   표의 CHECK에 484를 넣을 뿐이다.
+2. 새 API로 바꾸고 정상인지 본다. API는 시작할 때 이미지와 DB의 schema head가 같은지 본다. 그래서 새 API는
+   484 전에 뜨지 않고, 이전 API는 484 뒤에 다시 시작하면 뜨지 않는다.
+3. 새 code-server로 바꾼다. code-server는 `KOR_TRAVEL_MAP_RUNTIME_DB_PREFLIGHT_REQUIRED`가 켜져 있을 때만
+   schema head를 보므로, API가 정상이 된 뒤에 띄우는 순서를 지킨다.
+
 ## 이전 이미지로 되돌리기
 
-484 이전 이미지는 schema head가 다르면 시작하지 않는다.
+484 이전 API는 DB가 484이면 시작하지 않는다.
 
 1. 관리 화면에서 저장한 키의 **이름**을 적어 둔다. 내리면 값도 기록도 남지 않는다.
-2. API와 Dagster를 멈춘다.
-3. **새 API 이미지로** 아래를 실행한다. 네트워크와 DSN은 migration one-shot과 같게 준다.
+2. 새 run이 시작되지 않게 하고 실행 중인 run이 0인 것을 본 뒤 Dagster code-server를 멈춘다. 그다음 API를
+   멈춘다. 표가 없는 동안 새 Dagster가 돌면 이 키를 쓰는 수집은 환경 변수로 대신하지 않고 실패한다.
+3. **새 API 이미지로** 아래를 실행한다. 네트워크와 DSN은 migration one-shot과 같게 준다. 운영 `.env`를 통째로
+   넘기지 말고, `KOR_TRAVEL_MAP_PG_DSN` 한 줄만 담은 권한 600 임시 파일을 만들어 쓰고 끝나면 지운다.
 4. 이전 이미지를 띄운다.
 
 ```bash
-docker run --rm --network <DB 네트워크> --env-file <migration one-shot의 env 파일> \
+docker run --rm --network <DB 네트워크> --env-file <DSN만 담은 임시 파일> \
   -e KOR_TRAVEL_MAP_ALEMBIC_USE_SCHEMA_OWNER_ROLE=true \
   --entrypoint /bin/sh <새 API 이미지> \
   -c 'exec /usr/local/bin/python -I -m alembic downgrade 483_cluster_notice_points'

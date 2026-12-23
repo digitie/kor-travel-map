@@ -422,6 +422,10 @@ def normalize_provider_credential_update(
 class ProviderCredentialWriteError(RuntimeError):
     """저장한 키를 쓰지 못했다. DB 오류의 종류만 담는다."""
 
+    def __init__(self, error: str, sqlstate: str | None) -> None:
+        self.sqlstate = sqlstate
+        super().__init__(f"외부 서비스 키를 DB에 쓰지 못했다({error}, sqlstate={sqlstate}).")
+
 
 async def _write(session: AsyncSession, sql: str, params: Mapping[str, str | None]) -> str | None:
     """한 문장을 실행하고 첫 값을 돌려준다.
@@ -434,8 +438,8 @@ async def _write(session: AsyncSession, sql: str, params: Mapping[str, str | Non
         return result
     except DBAPIError as exc:
         sqlstate = getattr(exc.orig, "sqlstate", None)
-        failure = f"{type(exc.orig or exc).__name__}, sqlstate={sqlstate}"
-    raise ProviderCredentialWriteError(f"외부 서비스 키를 DB에 쓰지 못했다({failure}).")
+        failure = ProviderCredentialWriteError(type(exc.orig or exc).__name__, sqlstate)
+    raise failure
 
 
 async def _record(session: AsyncSession, name: str, action: str, actor: str | None) -> None:

@@ -112,7 +112,8 @@ export function ProviderCredentialSection({ canEdit, requireCurrentAdmin, sessio
 
   return (
     <>
-      <div className={HIDE_COMMON_BADGE}>
+      {/* 입력을 고치면 공용 안내와 함께 앞의 거절 이유도 지운다. */}
+      <div className={HIDE_COMMON_BADGE} onInput={() => setRejection(null)}>
         <SecretSettingsForm
           canEdit={editable}
           description="입력한 키만 바꿉니다. 공백 없이 8~1024자로 넣습니다. 저장한 값은 환경 변수보다 먼저 쓰고 30초 안에 반영됩니다."
@@ -131,7 +132,10 @@ export function ProviderCredentialSection({ canEdit, requireCurrentAdmin, sessio
       {canEdit ? (
         <StoredCredentials
           items={current.provider_credentials.filter((item) => item.source === "db")}
-          onClear={(name) => update({ clear_provider_credentials: [name] })}
+          onClear={async (name) => {
+            setRejection(null);
+            await update({ clear_provider_credentials: [name] });
+          }}
         />
       ) : null}
     </>

@@ -2068,6 +2068,16 @@ ADR-128 운영 반영:
 - [ ] 공공데이터포털 키가 없거나 읽을 수 없어도 `datagokr_seoul_bookstores`가 돈다(`datagokr_file_data_records` resource).
 - [ ] 같은 resource를 쓰는 나머지 dataset은 공공데이터포털 키가 없으면 전처럼 멈춘다.
 
+## T-RAIL-KEY-INDEX
+
+- [ ] 역 키 조회가 역 전체를 읽지 않는 것을 실행 계획의 버퍼 수로 확인했다.
+- [ ] 색인 migration을 넣고 결과가 전과 같은지 시험했다.
+
+## T-TEST-PG-PLANNER
+
+- [ ] `tests/integration/_disposable_pg.py`의 서버 명령에 `random_page_cost=1.1`을 넣었다.
+- [ ] 성능 gate의 실행 계획 단언을 다시 확인했고 통합 시험이 모두 통과했다.
+
 ## T-KNPS-TRAIL-GEOM
 
 - [x] 결함 8구간 원인 판정(2026-12-04): **원천 결함 + 파서 가정**. 원천 `국립공원관리번호`가 4자리 공원사무소(1001~2101)

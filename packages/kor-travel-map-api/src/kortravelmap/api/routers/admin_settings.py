@@ -16,6 +16,7 @@ from kortravelmap.infra.provider_credentials import (
     CREDENTIAL_KEY_ENV,
     InvalidProviderCredentialUpdate,
     ProviderCredentialStatus,
+    ProviderCredentialWriteError,
     credential_cache,
     credential_cipher,
     normalize_provider_credential_update,
@@ -177,6 +178,19 @@ async def patch_admin_settings(
                 "message": f"암호화 키({CREDENTIAL_KEY_ENV})가 없어 키를 저장할 수 없습니다.",
                 "details": {},
             },
+        ) from None
+    except ProviderCredentialWriteError as exc:
+        if exc.sqlstate != "55P03":
+            raise
+        # 앱 전체의 lock_timeout 처리(503, 다시 시도)와 같은 답이다. 문구만 이 화면에 맞춘다.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "LOCK_TIMEOUT",
+                "message": "다른 요청이 같은 키를 바꾸는 중입니다. 잠시 뒤 다시 시도하세요.",
+                "details": {},
+            },
+            headers={"Retry-After": "5"},
         ) from None
     await session.commit()
     # 이 프로세스는 바로, 다른 프로세스는 정해진 간격 안에 새 값을 읽는다.

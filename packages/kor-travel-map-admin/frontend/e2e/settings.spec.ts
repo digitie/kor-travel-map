@@ -265,6 +265,12 @@ test.describe("/admin/settings", () => {
     await page.getByRole("button", { name: "서울 열린데이터광장 인증키 저장한 값 삭제" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "삭제", exact: true }).click();
     await expect(form.locator('[data-state="error"]')).toHaveCount(0);
+    await expect(page.getByText(reason)).toHaveCount(0);
+    state.fail = { code: "INVALID_PROVIDER_CREDENTIAL", detail: reason, status: 422 };
+    await form.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(page.getByText(reason)).toBeVisible();
+    await input.fill("fake-first-value-2222");
+    await expect(page.getByText(reason)).toHaveCount(0);
     await expect(form.locator('input[name="seoul_open_data_api_key"]')).toBeEnabled();
   });
 
