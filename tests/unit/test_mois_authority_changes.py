@@ -86,13 +86,23 @@ def test_a_distinct_pair_is_not_asked_again() -> None:
     assert _match([_NEW], [_OLD], apart) == AuthorityChanges()
 
 
-def test_a_place_gone_from_the_file_is_matched_by_the_license_date() -> None:
-    moved_away = replace(_NEW, lot_address="대구광역시 사아구 자차동 9")
-    assert _match([moved_away], [_OLD]) == AuthorityChanges(changes=(_MOVED,))
-    # 파일에 폐업으로 남은 옛 행도 같다. 새 행이 영업 중일 때만 본다.
-    closed = replace(_OLD, is_open=False)
-    assert _match([closed, moved_away], [_OLD]) == AuthorityChanges(changes=(_MOVED,))
-    assert _match([closed, replace(moved_away, is_open=False)], [_OLD]) == AuthorityChanges()
+@pytest.mark.parametrize("closed", [[], [replace(_OLD, is_open=False)]])
+def test_a_place_that_left_its_authority_moves_only_at_the_same_address(
+    closed: list[LicenseRowKey],
+) -> None:
+    """옛 행이 파일에서 사라졌든 폐업으로 남았든 같다."""
+    assert _match([*closed, _NEW], [_OLD]) == AuthorityChanges(changes=(_MOVED,))
+    # 주소가 다르면 다른 도시의 업체일 수 있다. 저장된 여행의 장소가 바뀌므로 사람이 정한다.
+    for lot_address in ("대구광역시 사아구 자차동 9", ""):
+        elsewhere = replace(_NEW, lot_address=lot_address)
+        found = _match([*closed, elsewhere], [_OLD])
+        assert found == AuthorityChanges(ambiguous=(_MOVED,))
+        assert found.places == {_OLD.entity_id: _OLD, elsewhere.entity_id: elsewhere}
+
+
+def test_a_closed_place_is_not_moved_to_another_closed_row() -> None:
+    rows = [replace(_OLD, is_open=False), replace(_NEW, is_open=False)]
+    assert _match(rows, [_OLD]) == AuthorityChanges()
 
 
 def test_a_place_gone_from_the_file_is_asked_when_the_date_cannot_tell() -> None:

@@ -391,20 +391,26 @@ async def test_upgrade_stops_without_changes_when_the_move_is_not_safe(
             )
         )
     async with _session(dsn) as session:
+        # 이 DB의 dataset은 꺼져 있어 보통 연결로는 작업에 붙일 수 없다.
+        await session.execute(text("SET LOCAL session_replication_role = replica"))
+        job_id = await session.scalar(
+            text(
+                "INSERT INTO ops.import_jobs (job_id, root_id, root_kind, kind, status)"
+                " SELECT id, id, 'import_job', 'mois', 'queued' FROM gen_random_uuid() AS id"
+                " RETURNING job_id"
+            )
+        )
         await session.execute(
             text(
                 """
-                WITH job AS (
-                    INSERT INTO ops.import_jobs (kind, status) VALUES ('mois', 'queued')
-                    RETURNING job_id
-                )
-                INSERT INTO ops.import_job_datasets (job_id, provider_dataset_id)
-                SELECT job.job_id, dataset.provider_dataset_id
-                  FROM job, provider_sync.provider_datasets AS dataset
-                 WHERE dataset.provider = :provider AND dataset.dataset_key = :dataset_key
+                INSERT INTO ops.import_job_datasets
+                    (job_id, provider_dataset_id, sync_scope, operation_key)
+                SELECT CAST(:job_id AS uuid), provider_dataset_id, 'a', 'b'
+                  FROM provider_sync.provider_datasets
+                 WHERE provider = :provider AND dataset_key = :dataset_key
                 """
             ),
-            {"provider": PROVIDER_NAME, "dataset_key": DATASET_KEY_BULK},
+            {"job_id": job_id, "provider": PROVIDER_NAME, "dataset_key": DATASET_KEY_BULK},
         )
     assert await _preflight(dsn) == [1, 1, 0, 0, 1]
     before = (await _places(dsn), await _contents(dsn), await _guards(dsn))
@@ -510,10 +516,15 @@ async def test_a_reorganized_authority_is_found_and_moved_without_a_new_place(
 
     # 기본은 읽기만 한다.
     assert await _cli(dsn, str(source)) == 0
-    assert "golf_courses::3000000::A-1\tgolf_courses::3990000::A-1" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "golf_courses::3000000::A-1\tgolf_courses::3990000::A-1\t가나골프장\t" in printed
+    assert printed.count(str(_GOLF.road_address)) == 7
     assert await _places(dsn) == before
     for pair in ("golf_courses::3000000::A-3", "golf_courses::3000000::A-3=golf_courses::1::A-9"):
         assert await _cli(dsn, str(source), "--pair", pair, "--apply") == 2
+    # 옛 식별값을 잘못 적으면 기록하지 않는다.
+    typo = "golf_courses::3000009::A-3=golf_courses::3990000::A-3"
+    assert await _cli(dsn, str(source), "--distinct", typo, "--apply") == 2
     missing = "golf_courses::3000000::A-3=golf_courses::3970000::A-3"
     assert await _cli(dsn, str(source), "--pair", missing, "--apply") == 2
     assert await _cli(dsn, str(tmp_path / "none.sqlite")) == 2
@@ -543,8 +554,7 @@ async def test_a_reorganized_authority_is_found_and_moved_without_a_new_place(
     assert await _rows(
         dsn,
         "SELECT source_entity_id, other_source_entity_id "
-        "FROM provider_sync.source_identity_distinctions",
-        " ORDER BY 1",
+        "FROM provider_sync.source_identity_distinctions ORDER BY 1",
     ) == [
         ("golf_courses::3000000::A-3", "golf_courses::3990000::A-3"),
         ("golf_courses::3980000::A-3", "golf_courses::3990000::A-3"),

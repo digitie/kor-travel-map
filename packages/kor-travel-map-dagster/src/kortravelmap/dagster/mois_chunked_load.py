@@ -204,6 +204,8 @@ LOSS_GUARD_MIN_SAMPLE: Final[int] = 200
 """
 
 LOSS_GUARD_DROP_RATIO: Final[float] = 0.5
+NO_AUTHORITY_ROWS_ALLOWED: Final[int] = 10
+"""기관 코드가 빈 행을 업종마다 이만큼(또는 1%)까지는 건너뛰고 성공으로 끝낸다."""
 """업종 누적 **데이터 무효** drop 비율 상한(종전 ``_DATASET_LOSS_DROP_RATIO``와 같은 값)."""
 
 GEO_OUTAGE_MIN_LOOKUPS: Final[int] = 20
@@ -237,6 +239,8 @@ class MoisLoadPlan:
     run_budget_seconds: int
     geocode_degraded_ratio: float = 0.05
     """업종(관측 200행 이상)·run의 역지오코딩 빈 답 비율 상한. 넘으면 run은 degraded다."""
+    source_max_age_hours: int | None = None
+    """원천 DB를 다시 받지 않고 쓰는 최대 나이. 없으면 settings의 TTL이다."""
 
 
 _MIN_RUN_BUDGET_SECONDS: Final[int] = 60
@@ -248,14 +252,18 @@ def resolve_mois_load_plan(
     service_slugs: Iterable[str] = (),
     *,
     run_budget_seconds: int | None = None,
+    source_max_age_hours: int | None = None,
 ) -> MoisLoadPlan:
     """run_config의 업종 선택을 검증해 plan으로 만든다. 빈 선택은 전 업종이다.
 
     PROMOTED 밖의 이름은 조용히 버리지 않고 거부한다 — 오타 하나가 "0건 적재 성공"이 되면
     검증 run이 아무것도 검증하지 않은 채 초록이 된다. ``run_budget_seconds``는 검증 run이
     상한 정지·이어 달리기를 작은 업종으로 시험할 수 있게 하는 run 단위 override다(settings와
-    같은 범위).
+    같은 범위). ``source_max_age_hours``는 며칠 걸리는 적재가 날마다 전국 파일을 다시 받지 않게
+    한다. 이어 달리는 run은 run_config를 물려받는다.
     """
+    if source_max_age_hours is not None and not 1 <= source_max_age_hours <= 336:
+        raise ValueError(f"MOIS 원천 DB의 최대 나이는 1~336시간이다: {source_max_age_hours}")
     budget = (
         settings.mois_load_run_budget_seconds
         if run_budget_seconds is None
@@ -282,6 +290,7 @@ def resolve_mois_load_plan(
         geocode_concurrency=settings.mois_geocode_concurrency,
         run_budget_seconds=budget,
         geocode_degraded_ratio=settings.mois_geocode_degraded_ratio,
+        source_max_age_hours=source_max_age_hours,
     )
 
 
@@ -595,12 +604,13 @@ class _SkippedRows:
 
     @property
     def slugs_without_authority(self) -> tuple[str, ...]:
-        """행의 절반 이상에 기관 코드가 없는 업종. 원천의 칸이 바뀐 것으로 본다."""
+        """기관 코드가 빈 행이 허용치를 넘은 업종. 평소 0건이라 조금만 많아도 원천 문제로 본다."""
         return tuple(
             sorted(
                 slug
                 for slug, count in self.without_authority.items()
-                if count >= self.seen[slug] * LOSS_GUARD_DROP_RATIO
+                if count > max(NO_AUTHORITY_ROWS_ALLOWED, self.seen[slug] // 100)
+                or count >= self.seen[slug] * LOSS_GUARD_DROP_RATIO
             )
         )
 
@@ -637,7 +647,7 @@ class _SkippedRows:
             )
         if self.slugs_without_authority:
             reasons.append(
-                f"기관 코드가 대부분 빈 업종이 있다({', '.join(self.slugs_without_authority)}). "
+                f"기관 코드가 빈 행이 많은 업종이 있다({', '.join(self.slugs_without_authority)}). "
                 "원천 파일의 칸이 바뀌었는지 본다."
             )
         return Failure(

@@ -8,20 +8,19 @@
 
 같은 장소로 보는 기준. 같은 업종, 관리번호, 이름인데 기관만 다른 행이 있고
 
-- 적재된 옛 행이 전국 파일에 없거나 폐업이면: 인허가일자가 같다.
-- 두 행이 모두 영업 중이면: 인허가일자와 주소(시도·시군구를 뺀 나머지)가 같다. 나중에 수정된 행을
-  지금 기관으로 본다.
+- 적재된 옛 행이 전국 파일에 없거나 폐업이면: 인허가일자와 주소(시도·시군구를 뺀 나머지)가 같다.
+- 두 행이 모두 영업 중이면: 인허가일자와 주소가 같다. 나중에 수정된 행을 지금 기관으로 본다.
 
-관리번호와 이름만으로는 부족하다. 이름이 흔한 사찰은 여러 기관에서 같은 번호를 쓴다. 옛 행이 파일에
-없는데 인허가일자로 가릴 수 없으면 ``ambiguous``로 알린다. 짝이 없는 것은 원천에서 사라진 장소라
-옮기지 않고 목록(``missing``)으로만 낸다.
+관리번호와 이름만으로는 부족하다. 이름이 흔한 사찰은 여러 기관에서 같은 번호를 쓴다. 인허가일자만
+같고 주소가 다르거나, 옛 행이 파일에 없는데 일자로 가릴 수 없으면 ``ambiguous``로 알린다. 짝이 없는
+것은 원천에서 사라진 장소라 옮기지 않고 목록(``missing``)으로만 낸다.
 """
 
 from __future__ import annotations
 
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass, field
 from itertools import permutations
@@ -46,6 +45,7 @@ __all__ = [
     "LicenseRowKey",
     "apply_authority_changes",
     "find_authority_changes",
+    "missing_entity_ids",
     "read_license_row_keys",
     "record_distinct_places",
 ]
@@ -105,6 +105,8 @@ class AuthorityChanges:
     """같은 장소가 새 기관으로 옮겨 간 뒤에도 파일에 남은 옛 기관의 행. 적재된 적이 없다."""
     missing: tuple[LicenseRowKey, ...] = field(default=(), compare=False)
     """적재됐지만 파일에 없고 짝도 찾지 못한 장소. 원천에서 사라졌거나 이름까지 바뀐 곳이다."""
+    places: Mapping[str, LicenseRowKey] = field(default_factory=dict, compare=False)
+    """짝에 나온 식별값의 이름과 주소. 옛 식별값은 적재된 내용, 새 식별값은 파일의 내용이다."""
 
     def __bool__(self) -> bool:
         return bool(self.changes or self.ambiguous)
@@ -237,6 +239,7 @@ async def find_authority_changes(
     ambiguous: list[AuthorityChange] = []
     superseded: set[str] = set()
     missing: list[LicenseRowKey] = []
+    places: dict[str, LicenseRowKey] = {}
     for slug, slug_rows in sorted(by_slug.items()):
         loaded: dict[str, LicenseRowKey] = {}
         for item in await session.execute(_LOADED_SQL, {**scope, "slug": slug}):
@@ -255,8 +258,9 @@ async def find_authority_changes(
         ambiguous.extend(found.ambiguous)
         superseded |= found.superseded
         missing.extend(found.missing)
+        places.update(found.places)
     return AuthorityChanges(
-        tuple(changes), tuple(ambiguous), frozenset(superseded), tuple(missing)
+        tuple(changes), tuple(ambiguous), frozenset(superseded), tuple(missing), places
     )
 
 
@@ -309,11 +313,15 @@ def _match_slug(
                 continue
             if in_file is not None and not new.is_open:
                 continue
-            if stored.license_date and stored.license_date == new.license_date:
+            same_date = bool(stored.license_date) and stored.license_date == new.license_date
+            same_address = _same_address(stored, new)
+            if same_date and same_address:
                 moved_to[old_id].append(new.entity_id)
-            elif in_file is None and (
-                not stored.license_date or not new.license_date or _same_address(stored, new)
+            elif same_date or (
+                in_file is None
+                and (not stored.license_date or not new.license_date or same_address)
             ):
+                # 일자만 같고 주소가 다르면 다른 도시의 업체일 수 있다. 스스로 옮기지 않는다.
                 unsure[old_id].append(new.entity_id)
 
     moved_to = {
@@ -336,10 +344,43 @@ def _match_slug(
         for old_id, stored in loaded.items()
         if old_id not in current and old_id not in moved_to and old_id not in unsure
     )
-    return AuthorityChanges(tuple(changes), tuple(ambiguous), frozenset(superseded), missing)
+    places = {pair.old_entity_id: loaded[pair.old_entity_id] for pair in (*changes, *ambiguous)}
+    places |= {pair.new_entity_id: current[pair.new_entity_id] for pair in (*changes, *ambiguous)}
+    return AuthorityChanges(
+        tuple(changes), tuple(ambiguous), frozenset(superseded), missing, places
+    )
 
 
 _OWNER_ROLE_SQL: Final = text("SET LOCAL ROLE ktm_feature_schema_owner")
+
+
+async def missing_entity_ids(
+    session: AsyncSession, entity_ids: Collection[str], *, dataset_key: str = DATASET_KEY_BULK
+) -> list[str]:
+    """적재된 적이 없는 식별값. 사람이 적은 옛 식별값의 오타를 가린다."""
+    rows = await session.execute(
+        text(
+            """
+SELECT wanted.id
+  FROM unnest(CAST(:ids AS text[])) AS wanted(id)
+ WHERE NOT EXISTS (
+           SELECT 1
+             FROM provider_sync.source_entities AS entity
+             JOIN provider_sync.provider_datasets AS dataset USING (provider_dataset_id)
+            WHERE dataset.provider = :provider AND dataset.dataset_key = :dataset_key
+              AND entity.source_entity_type = :entity_type
+              AND entity.source_entity_id = wanted.id)
+ ORDER BY wanted.id
+"""
+        ),
+        {
+            "ids": sorted(set(entity_ids)),
+            "provider": PROVIDER_NAME,
+            "dataset_key": dataset_key,
+            "entity_type": _ENTITY_TYPE,
+        },
+    )
+    return [str(row[0]) for row in rows]
 
 
 async def record_distinct_places(

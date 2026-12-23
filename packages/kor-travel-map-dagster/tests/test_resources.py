@@ -487,9 +487,9 @@ def test_mois_license_records_resource_syncs_source_db_before_fetch(
     calls: list[tuple[object, ...]] = []
     sentinel = [object()]
 
-    def _fake_sync(settings: KorTravelMapSettings, **_kwargs: object) -> None:
+    def _fake_sync(settings: KorTravelMapSettings, *, ttl_hours: float | None) -> None:
         # freshness 게이트(ensure_mois_source_db_fresh)가 read 전에 호출됨을 검증.
-        calls.append(("sync", settings.mois_source_db_path))
+        calls.append(("sync", settings.mois_source_db_path, ttl_hours))
 
     def _fake_fetch(
         settings: KorTravelMapSettings, *, service_slugs: tuple[str, ...] | None = None
@@ -506,14 +506,14 @@ def test_mois_license_records_resource_syncs_source_db_before_fetch(
     context = _guarded_init_resource_context()
     # ADR-108: 업종 선택은 plan resource에서 오고 SQLite 질의까지 내려간다.
     context.resources.mois_load_plan = resources.resolve_mois_load_plan(
-        KorTravelMapSettings(), ["bakeries"]
+        KorTravelMapSettings(), ["bakeries"], source_max_age_hours=192
     )
 
     result = resource_fn(context)
 
     assert result is sentinel
     assert calls == [
-        ("sync", str(db_path)),
+        ("sync", str(db_path), 192),
         ("fetch", str(db_path), ("bakeries",)),
     ]
 
@@ -540,6 +540,13 @@ def test_mois_load_plan_resource_reads_the_slug_selection_from_run_config() -> N
     assert short.run_budget_seconds == 120
     with pytest.raises(ValueError, match="60~19800"):
         resource_fn(_guarded_init_resource_context(config={"run_budget_seconds": 30}))
+
+    # 며칠 걸리는 적재만 원천을 오래 쓴다. 주지 않으면 settings의 TTL이다.
+    assert everything.source_max_age_hours is None
+    long = resource_fn(_guarded_init_resource_context(config={"source_max_age_hours": 192}))
+    assert long.source_max_age_hours == 192
+    with pytest.raises(ValueError, match="1~336"):
+        resource_fn(_guarded_init_resource_context(config={"source_max_age_hours": 337}))
 
 
 def test_provider_record_resource_env_mapping() -> None:

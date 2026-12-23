@@ -487,13 +487,22 @@ async def test_changed_authority_codes_hold_only_the_affected_rows(
     )
     assert len(asked) == 1
 
-    # 옮길 것이 없으면 기관 코드가 빈 행 하나는 건너뛰고 성공한다. 대부분이 비면 알린다.
+    # 옮길 것이 없으면 기관 코드가 빈 행 몇 개는 건너뛰고 성공한다. 많으면 알린다.
     found = AuthorityChanges()
     nameless = replace(golf, opn_authority_code=None)
     outcome = await _run([nameless, *records[1:3]], _FakeDb(), geocoder=geocoder, plan=plan)
     assert outcome.as_metadata()["mois_rows_without_authority"] == {"golf_courses": 1}
-    with pytest.raises(Failure, match="기관 코드가 대부분 빈 업종"):
+    with pytest.raises(Failure, match="기관 코드가 빈 행이 많은 업종"):
         await _run([nameless, records[1]], _FakeDb(), geocoder=geocoder, plan=plan)
+    named = [replace(golf, opn_authority_code="1", mng_no=f"N{index}") for index in range(30)]
+    for count in (10, 11):
+        nameless_rows = [replace(nameless, mng_no=f"X{index}") for index in range(count)]
+        run = _run([*nameless_rows, *named], _FakeDb(), geocoder=geocoder, plan=plan)
+        if count == 10:
+            assert (await run).complete
+            continue
+        with pytest.raises(Failure, match="golf_courses"):
+            await run
 
 
 # -- 크래시 → 재개 --------------------------------------------------------------

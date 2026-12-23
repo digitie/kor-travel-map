@@ -79,11 +79,13 @@ from kortravelmap.mois_authority_changes import (
     LicenseRowKey,
     apply_authority_changes,
     find_authority_changes,
+    missing_entity_ids,
     read_license_row_keys,
     record_distinct_places,
 )
 from kortravelmap.providers.mois import (
     AUTHORITY_KEYED_SERVICE_SLUGS,
+    PROMOTED_SERVICE_SLUGS,
     license_has_source_identity,
     license_source_entity_id,
 )
@@ -845,10 +847,20 @@ def _authority_pair(raw: str) -> AuthorityChange:
 
 
 def _print_authority_changes(found: AuthorityChanges) -> None:
+    def show(pair: AuthorityChange, *note: str) -> None:
+        old, new = (found.places.get(i) for i in (pair.old_entity_id, pair.new_entity_id))
+        named = new or old
+        name = named.place_name if named else "-"
+        addresses = [
+            (place.road_address or place.lot_address or "-") if place else "-"
+            for place in (old, new)
+        ]
+        print("\t".join((pair.old_entity_id, pair.new_entity_id, name, *addresses, *note)))
+
     for change in found.changes:
-        print(f"{change.old_entity_id}\t{change.new_entity_id}")
+        show(change)
     for pair in found.ambiguous:
-        print(f"{pair.old_entity_id}\t{pair.new_entity_id}\t(직접 정해야 함: --pair, --distinct)")
+        show(pair, "(직접 정해야 함: --pair, --distinct)")
 
 
 async def _screen_mois_records(
@@ -862,6 +874,8 @@ async def _screen_mois_records(
     unidentified = 0
     keys: list[LicenseRowKey] = []
     for record in iter_mois_license_records(records_path):
+        if record.service_slug not in PROMOTED_SERVICE_SLUGS:
+            continue  # 싣지 않는 업종이다. 적재가 걸러 낸다.
         if not license_has_source_identity(record):
             unidentified += 1
         elif mode != "closed" and record.service_slug in AUTHORITY_KEYED_SERVICE_SLUGS:
@@ -890,8 +904,11 @@ async def _screen_mois_records(
     return (
         record
         for record in iter_mois_license_records(records_path)
-        if license_has_source_identity(record)
-        and license_source_entity_id(record) not in superseded
+        if record.service_slug not in PROMOTED_SERVICE_SLUGS
+        or (
+            license_has_source_identity(record)
+            and license_source_entity_id(record) not in superseded
+        )
     )
 
 
@@ -923,6 +940,15 @@ async def _cmd_mois_authority_changes(args: argparse.Namespace) -> int:
     engine = make_async_engine(_resolve_dsn(args))
     try:
         async with AsyncSession(engine) as session, session.begin():
+            not_loaded = await missing_entity_ids(
+                session, [pair.old_entity_id for pair in distinct]
+            )
+            if not_loaded:
+                print(
+                    f"mois-authority-changes: 적재된 적이 없는 옛 식별값입니다: {not_loaded}",
+                    file=sys.stderr,
+                )
+                return _EXIT_INVALID
             found = await find_authority_changes(session, rows, distinct=distinct)
             paired = {pair.old_entity_id for pair in pairs}
             missing = [place for place in found.missing if place.entity_id not in paired]
@@ -932,10 +958,16 @@ async def _cmd_mois_authority_changes(args: argparse.Namespace) -> int:
                     *pairs,
                 ),
                 ambiguous=tuple(p for p in found.ambiguous if p.old_entity_id not in paired),
+                places={
+                    **{row.entity_id: row for row in rows},
+                    **{place.entity_id: place for place in found.missing},
+                    **found.places,
+                },
             )
             _print_authority_changes(found)
             for place in missing:
-                print(f"{place.entity_id}\t-\t(파일에 없음: {place.place_name})")
+                address = place.road_address or place.lot_address or "-"
+                print(f"{place.entity_id}\t-\t{place.place_name}\t{address}\t-\t(파일에 없음)")
             moved = 0
             if args.apply:
                 await record_distinct_places(session, distinct)
