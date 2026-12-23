@@ -185,7 +185,7 @@ async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCal
 test.describe("/admin/settings", () => {
   test("관리자는 키를 만들고 폐기하며 포커스는 결과 안내에 남는다", async ({ page }) => {
     await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
-    const state = { keys: [KEY], authEventCalls: 0 };
+    const state: Parameters<typeof mockSettings>[1] = { keys: [KEY], authEventCalls: 0 };
     await mockSettings(page, state);
     await page.goto("/admin/settings");
 
