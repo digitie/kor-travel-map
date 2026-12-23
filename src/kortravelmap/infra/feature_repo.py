@@ -2779,8 +2779,8 @@ _SEARCH_DEDUP_DEMOTED_PRIMARY_SQL: Final[str] = f"""(
 # ``idx_features_sigungu``)에 있고 이름이 나머지 검색어를 품는 행(``ILIKE :rem_like`` — 공백을
 # 지운 나머지 검색어, trigram GIN이 받는 술어라 3글자 이상이면 BitmapAnd가 된다), 그리고 나머지가
 # 분류 이름이면(``region_categories=True``) 그 분류(``:rem_categories``)인 행. 후보 술어에 정규화
-# 비교 키(``_search_compact_sql``)를 쓰지 않는 이유: 넓은 지역에서는 지역의 모든 행에 NFC·translate를
-# 돌리게 된다. 비교 키는 후보에만 쓴다.
+# 비교 키(``_search_compact_sql``)를 쓰지 않는 이유: 넓은 지역에서는 지역의 모든 행에
+# NFC·translate를 돌리게 된다. 비교 키는 후보에만 쓴다.
 # 순위 맨 앞 자리에 지역 일치(``_SEARCH_RANK_REGION_WEIGHT``)를 둔다. 지역 검색이 아닌 질의는
 # 이 팔·자리 없이 종전 SQL 그대로다(계획도 같다).
 #
