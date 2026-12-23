@@ -18,8 +18,8 @@ Revises: 484_provider_credentials
 장소만 담는 부분 색인이라 작다. ``CREATE INDEX``는 ``feature_places``에 ``SHARE``를 잡는다. 읽기는 막지
 않고 쓰기만 commit까지 기다린다. 운영 migration은 앱을 멈춘 뒤 돌린다.
 
-되돌리기. ``alembic downgrade 483_cluster_notice_points``가 이 revision과 484를 함께 내린다. 색인만
-지우고 **정책은 다시 켜지 않는다.** 이관이 끝나면 이 자료를 Map에서 지울 예정이라, 이전 이미지로 돌아가도
+되돌리기. ``alembic downgrade 484_provider_credentials``가 이 revision만 내린다. 색인만 지우고
+**정책은 다시 켜지 않는다.** 이관이 끝나면 이 자료를 Map에서 지울 예정이라, 이전 이미지로 돌아가도
 수집은 멈춰 있어야 한다. 다시 수집하려면 운영 화면에서 자료마다 정책을 켠다.
 receipt head CHECK는 485를 허용한 채로 둔다(484와 같은 까닭).
 """

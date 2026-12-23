@@ -22,6 +22,8 @@ geo 활성화(새 data_token)
 - 항목 1행 = run 1개다(MCST는 dataset 13개가 run 1개, KNPS는 dataset마다 run_config가 달라 항목 5개).
 - 쿼터 민감 9개 operation(datagokr 축제·standard_data 4종·fileData 4종)은 `source_mode=replay` — provider를 다시 부르지
   않고 저장된 원본으로 다시 변환한다. 자동 적재를 끈 넷은 계획에서 `skipped(disabled)`다.
+- 갱신 정책이 꺼진 자료도 `skipped(disabled)`다. 한 항목이 여러 자료를 실으면 모두 꺼졌을 때만 건너뛴다. 계획을 만든 뒤에
+  끄면 그 항목을 낼 차례에 건너뛴다. 그래서 수집을 멈춘 숲·산 자료의 장소는 새 geo 자료로 다시 지오코딩되지 않는다.
 - **MOIS는 센서가 내지 않는다**(아래 §4). 항목 사유가 `replay_not_launchable_before_t_gr_08`로 보이지만(OpenAPI enum 불변을
   위해 재사용한 값) 화면은 "수동 실행 후 skip 필요"로 보인다.
 - 화면: admin UI `/admin/ops/geo-releases`(현재 토큰·계획·커버리지·항목·건너뛰기·다시 계획·지금 감지). API는

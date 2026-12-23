@@ -271,6 +271,7 @@ membership을 batch로 붙여 fan-out이 page 경계를 바꾸지 않게 한다.
 | 인덱스 | 컬럼 | 비고 |
 |--------|------|------|
 | `idx_feature_places_opening_hours` | (feature_id) | partial `business_hours IS NOT NULL` |
+| `idx_feature_places_transport_lines` | GIN((facility_info #> '{transport_ref,lines}') jsonb_path_ops) | partial, 노선이 있는 장소만. 역 키로 역을 찾는다(485) |
 | `idx_feature_events_period` | (starts_on, ends_on) | 공개 festival 범위·keyset·정렬이 `starts_on` 선두를 요구 |
 | `idx_feature_events_opening_hours` | (feature_id) | partial `opening_hours IS NOT NULL` |
 | `idx_feature_notices_validity` | (valid_end_time, valid_start_time) | typed `timestamptz` 유효기간 필터 |

@@ -545,8 +545,8 @@ standalone·격리 live 환경에서 daemon을 띄우면 기본 RUNNING schedule
 | schedule | asset job | cron | 비고 |
 |----------|-----------|------|------|
 | `feature_event_visitkorea_festivals_daily_schedule` | `feature_event_visitkorea_festivals_job` | `35 4 * * *` | TourAPI 축제·행사 매일(유일한 축제 원천, 2026-11-10 — 표준데이터 축제·보강 job 퇴역) |
-| `feature_route_krforest_mountain_trails_monthly_schedule` | `feature_route_krforest_mountain_trails_job` | `25 4 4 * *` | 산림청 등산로 월 1회(C05A) |
-| `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `35 4 4 * *` | 산림청 둘레길 월 1회(C05A) |
+| `feature_route_krforest_mountain_trails_monthly_schedule` | `feature_route_krforest_mountain_trails_job` | `25 4 4 * *` | 산림청 등산로 월 1회(C05A) (수집 정지, [common-dagster](../runbooks/common-dagster.md#숲산-자료-수집-정지)) |
+| `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `35 4 4 * *` | 산림청 둘레길 월 1회(C05A) (수집 정지, [common-dagster](../runbooks/common-dagster.md#숲산-자료-수집-정지)) |
 | `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | `20 1,5,9,13,17,21 * * *` | 산림청 산사태 예보발령·해제 하루 6회(C05D) |
 | `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `15 2 2 * *` | 국가유산 item 월 1회 |
 | `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `25 3 2 * *` | 국가유산 행사 월 1회 |

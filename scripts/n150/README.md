@@ -218,6 +218,7 @@ PinVi·concierge에는 손대지 않는다. Map 전체를 멈추고 모든 Map r
 
 - Map schedule의 기본 상태는 `packages/kor-travel-map-dagster/src/kortravelmap/dagster/schedule_defaults.py`의
   `RUNNING_BY_DEFAULT_SCHEDULES`가 정한다. Weather 7개, 교통 11개, 숲·산 10개를 뺀 기본 RUNNING은 21개다.
+  숲·산 일정은 forest 이관이 끝날 때까지 `start`하지 않는다(`docs/runbooks/common-dagster.md` §숲·산 자료 수집 정지).
   코드 기본값과 실제 저장 상태를 각각 대조한다.
 - **저장된 instigator 행은 drift다.** Dagster의 `start`/`stop`은 코드 기본값을 덮는 행을 남기고 배포를 넘어 살아남는다.
   계속 돌려야 하는 것은 그 행이 아니라 `RUNNING_BY_DEFAULT_SCHEDULES`에 이름을 넣어(PR) 정한다. 일부러 둔 예외

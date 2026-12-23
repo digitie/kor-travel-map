@@ -51,8 +51,12 @@ class _Modern(_Legacy):
 
 
 def test_command_turns_off_every_durability_knob() -> None:
-    for knob in ("fsync=off", "synchronous_commit=off", "full_page_writes=off", "max_wal_size=", "random_page_cost=1.1"):
+    for knob in ("fsync=off", "synchronous_commit=off", "full_page_writes=off", "max_wal_size="):
         assert f"-c {knob}" in NONDURABLE_COMMAND
+
+
+def test_command_uses_the_planner_cost_of_production() -> None:
+    assert "-c random_page_cost=1.1" in NONDURABLE_COMMAND
 
 
 def test_legacy_shape_gets_command_and_tmpfs_kwarg_without_losing_others() -> None:

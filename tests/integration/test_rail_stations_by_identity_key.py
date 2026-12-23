@@ -140,14 +140,12 @@ async def test_reads_only_the_stations_of_the_keys(migrated_session: AsyncSessio
     )
     keys = [f"역 {n}|{line}" for n in range(1, 11) for line in (1, 2)]
     # 통계가 있을 때와 없을 때(올린 직후) 모두 색인을 쓴다.
+    explain = text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + _RAIL_STATIONS_BY_IDENTITY_KEY_SQL)
     for statement in (None, "ANALYZE feature.feature_places", "ANALYZE feature.features"):
         if statement is not None:
             await migrated_session.execute(text(statement))
         raw = (
-            await migrated_session.execute(
-                text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + _RAIL_STATIONS_BY_IDENTITY_KEY_SQL),
-                {"identity_keys": keys},
-            )
+            await migrated_session.execute(explain, {"identity_keys": keys})
         ).scalar_one()
         [plan] = json.loads(raw) if isinstance(raw, str) else raw
         assert "idx_feature_places_transport_lines" in json.dumps(plan), plan

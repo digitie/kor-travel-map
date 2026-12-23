@@ -32,6 +32,9 @@ pytestmark = pytest.mark.filterwarnings(
     ".*:dagster_shared.utils.warnings.BetaWarning"
 )
 
+#: forest로 옮기지 않아 계속 도는 자료. 나머지는 이관이 끝날 때까지 멈춘다(485).
+_STILL_COLLECTED = frozenset({"knps_cultural_resources", "knps_park_boundaries"})
+
 _FAMILIES = (
     pytest.param(
         "feature_place_knps_points_job",
@@ -96,7 +99,11 @@ def test_every_registered_knps_dataset_has_exactly_one_schedule(
         assert schedule.tags["kor_travel_map.operation_key"] == job_name
         assert schedule.tags["kor_travel_map.trigger_kind"] == "schedule"
         assert schedule.execution_timezone == KST_TIMEZONE
-        assert schedule.default_status == DefaultScheduleStatus.RUNNING
+        assert schedule.default_status == (
+            DefaultScheduleStatus.RUNNING
+            if dataset_key in _STILL_COLLECTED
+            else DefaultScheduleStatus.STOPPED
+        )
 
     assert set(covered) == dataset_keys
 

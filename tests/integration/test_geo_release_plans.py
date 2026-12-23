@@ -671,7 +671,7 @@ async def test_a_policy_turned_off_after_planning_stops_the_item(
 
     async def request(attempt: int) -> bool:
         return await geo_release_repo.mark_item_requested(
-            migrated_session, plan.plan_id, item.position, attempt_seq=attempt, run_key=f"k{attempt}"
+            migrated_session, plan.plan_id, item.position, attempt_seq=attempt, run_key="k"
         )
 
     await turn_off(ids[:1])

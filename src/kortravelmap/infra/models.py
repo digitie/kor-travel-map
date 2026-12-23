@@ -65,6 +65,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    literal_column,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSTZRANGE, UUID
@@ -1605,8 +1606,9 @@ class FeaturePlaceRow(_FeatureSubtypeBase):
         ),
         Index(
             "idx_feature_places_transport_lines",
-            text("(facility_info #> '{transport_ref,lines}'::text[]) jsonb_path_ops"),
+            literal_column("(facility_info #> '{transport_ref,lines}'::text[])").label("lines"),
             postgresql_using="gin",
+            postgresql_ops={"lines": "jsonb_path_ops"},
             postgresql_where=text("(facility_info #> '{transport_ref,lines}'::text[]) IS NOT NULL"),
         ),
     )

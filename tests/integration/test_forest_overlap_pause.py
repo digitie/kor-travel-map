@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -10,11 +13,12 @@ import pytest
 from sqlalchemy import text
 
 from kortravelmap.infra import feature_repo
+from kortravelmap.infra.feature_identity import resolve_feature_identity
 from kortravelmap.infra.provider_refresh_policy_repo import (
     list_all_provider_refresh_policies,
     list_operation_refresh_states,
 )
-from tests.integration.test_feature_update_executor import _load_seed, _require_stored_feature_id
+from kortravelmap.providers.knps import knps_point_records_to_bundles
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +43,15 @@ _ID = (
     "(SELECT provider_dataset_id FROM provider_sync.provider_datasets "
     "WHERE dataset_key = :dataset_key)"
 )
+
+
+@dataclass(frozen=True)
+class _Record:
+    source_id: str
+    name: str | None
+    longitude: Decimal | None
+    latitude: Decimal | None
+    raw: dict[str, Any]
 
 
 def _pause_sql() -> str:
@@ -88,16 +101,20 @@ async def test_running_the_pause_again_changes_nothing(migrated_session: AsyncSe
 
 async def test_places_of_a_paused_dataset_stay_visible(migrated_session: AsyncSession) -> None:
     """정책은 수집만 정한다. 지도, 묶음, 검색, 주변, 상세와 서비스 batch의 응답이 같아야 한다."""
-    bundle = await _load_seed(migrated_session, "PAUSED")
-    feature_id = await _require_stored_feature_id(migrated_session, bundle.feature.feature_id)
-    await migrated_session.execute(
-        text(
-            "UPDATE provider_sync.source_entities SET provider_dataset_id = "
-            f"{_ID} WHERE source_entity_key IN (SELECT source_entity_key "
-            "FROM provider_sync.source_links WHERE feature_id = CAST(:feature_id AS uuid))"
-        ),
-        {"dataset_key": "knps_shelters", "feature_id": feature_id},
+    record = _Record(
+        "shp:paused-shelter",
+        "수집정지시험대피소",
+        Decimal("126.9780"),
+        Decimal("37.5665"),
+        {"순번": "1", "시설물": "수집정지시험대피소"},
     )
+    [bundle] = await knps_point_records_to_bundles(
+        [record], dataset_key="knps_shelters", fetched_at=datetime(2026, 12, 23, tzinfo=UTC)
+    )
+    await feature_repo.load_bundles(migrated_session, [bundle])
+    identity = await resolve_feature_identity(migrated_session, bundle.feature.feature_id)
+    assert identity is not None
+    feature_id = identity.feature_id
     box: dict[str, Any] = {"min_lon": 126.9, "min_lat": 37.5, "max_lon": 127.1, "max_lat": 37.6}
 
     async def responses() -> dict[str, Any]:

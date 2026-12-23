@@ -362,7 +362,7 @@ async def build_release_items(
 ) -> list[GeoReleaseItemSpec]:
     """현재 DB의 실행 가능한 operation·dataset으로 항목 후보를 만든다 — 순서까지 정한 목록.
 
-    ``(operation_key, run_config)``가 같은 dataset은 한 항목(run 1개)으로 묶는다. 묶은 dataset의 갱신
+    ``(operation_key, run_config)``가 같은 dataset은 한 항목(run 1개)으로 묶는다. 묶은 dataset의
     정책이 모두 꺼져 있으면 그 항목은 ``skipped(disabled)``다.
     """
     rows = (await session.execute(_CANDIDATE_OPERATIONS_SQL)).mappings().all()

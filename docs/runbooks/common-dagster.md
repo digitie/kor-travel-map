@@ -29,3 +29,29 @@ standalone Compose는 `python -I -m kortravelcommon.dagster_health <port>`로 pr
 ## 공용 daemon의 workspace 갱신 주기
 
 Common #44의 `KOR_TRAVEL_DAGSTER_WORKSPACE_RELOAD_SECONDS`(`60`|`180`)는 `kor-travel-dagster-daemon run`(`kortravelcommon.daemon_pool`)에만 적용된다(위 가이드 §20). Map code-server·API는 이 모듈을 쓰지 않고, standalone Compose의 `dagster-daemon`은 일반 `dagster-daemon run -w`라 대상이 아니다. 운영 공용 daemon의 env는 Manager가 소유하므로 이 저장소는 값을 넣지 않는다(미설정이면 SDK 원 동작). `180`을 켜면 Map code location 교체의 자동 반영이 최대 약 120초 늦어질 수 있다. 배포 직후 즉시 반영이 필요하면 기존처럼 location reload를 한다.
+
+## 숲·산 자료 수집 정지
+
+소유자 결정(2026-12-23): forest 이관이 끝날 때까지 forest와 겹치는 자료를 Map이 수집하지 않는다. 장소는 지우거나
+숨기지 않으므로 지도, 검색, 상세에 그대로 나온다.
+
+| 제공자 | 멈춘 자료 |
+|---|---|
+| `python-knps-api` | `knps_visitor_centers`, `knps_campgrounds`, `knps_restrooms`, `knps_shelters`, `knps_geosites`, `knps_trails`, `knps_protected_areas` |
+| `python-krforest-api` | `krforest_arboretums`, `krforest_recreation_forests`, `krforest_welfare`, `krforest_dulle_trails`, `krforest_mountain_trails` |
+
+국립공원 문화자원(`knps_cultural_resources`)과 산사태 예보(`krforest_landslide_forecast_issues`)는 계속 수집한다.
+산사태 예보는 forest가 수집을 시작할 때까지 Map이 맡는다.
+
+**막는 방법은 갱신 정책이다.** 마이그레이션 485가 12개의 정책을 끈다. 정책이 꺼지면 갱신 요청과 주변 장소 갱신이
+건너뛰어지고, 관리 화면에서 일정을 시작하거나 "지금 실행"할 수 없으며, geo 릴리스 계획에서 빠진다. 일정의 코드
+기본값도 정지다.
+
+**Dagster 화면에서는 실행하지 않는다.** Dagster에서 job이나 asset을 직접 실행하거나 일정을 켜는 것은 정책을 거치지
+않아 막지 못한다. 위 12개 자료에는 쓰지 않는다. `feature_place_knps_points_job`은 문화자원과 job을 함께 쓰므로 자료를
+고르지 않고 실행하지 않는다.
+
+**다시 수집해야 할 때**는 소유자 승인을 받고 관리 화면의 데이터셋 정책에서 자료를 켠 뒤 일정을 시작한다.
+
+**485를 내려도 정책은 꺼진 채로 둔다.** 이관이 끝나면 이 자료를 Map에서 지울 예정이라, 이전 이미지로 돌아가도 수집은
+멈춰 있어야 한다. 484 이전 코드에서는 관리 화면의 일정 시작과 "지금 실행"이 정책을 보지 않으므로 누르지 않는다.

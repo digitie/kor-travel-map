@@ -379,10 +379,10 @@ async def test_downgrade_is_rejected_without_mutation(
 
 
 @pytest.mark.asyncio
-async def test_downgrade_to_the_floor_drops_only_the_credential_tables(
+async def test_downgrade_to_an_older_image_keeps_the_pause(
     application_300_config: tuple[Config, str],
 ) -> None:
-    """이전 이미지로 되돌릴 때 484와 485를 내리고, 다시 올릴 수 있다. 끈 정책은 켜지지 않는다."""
+    """이전 이미지로 되돌리려고 내렸다가 다시 올릴 수 있다. 끈 정책은 켜지지 않는다."""
     config, admin_dsn = application_300_config
 
     async def tables() -> set[str]:
@@ -420,6 +420,11 @@ async def test_downgrade_to_the_floor_drops_only_the_credential_tables(
                     target,
                 )
         assert await _raw_version(admin_dsn) == (_HEAD,)
+        # 485만 내리면 저장한 키가 남는다. 484 이미지로 돌아갈 때 쓴다.
+        await asyncio.to_thread(command.downgrade, config, "484_provider_credentials")
+        assert await _raw_version(admin_dsn) == ("484_provider_credentials",)
+        assert await tables() == head_tables
+        assert await paused() == 12
         await asyncio.to_thread(command.downgrade, config, "483_cluster_notice_points")
         assert await _raw_version(admin_dsn) == ("483_cluster_notice_points",)
         assert head_tables - await tables() == credential_tables

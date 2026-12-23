@@ -54,6 +54,25 @@ test.describe("admin shell (공통 AdminShell 0.2.3)", () => {
     await page.route(CAPABILITIES, fullMenuAccess);
   });
 
+  // 메뉴에 있는 주소 아래의 없는 주소는 셸이 현재 메뉴를 표시한다. 서버와 브라우저가 같게 그려야 한다.
+  for (const path of ["/admin/features/none/none", "/none"]) {
+    test(`없는 주소 ${path}는 오류 없이 404 화면을 보인다`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      const response = await page.goto(path, { waitUntil: "load" });
+      expect(response?.status()).toBe(404);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(
+        "페이지를 찾을 수 없습니다",
+      );
+      await expect(page.getByRole("link", { name: "운영 홈" }).last()).toBeVisible();
+      // React가 붙은 뒤에 본다. hydration 오류는 그때 난다.
+      await page.waitForFunction(() =>
+        Object.keys(document.querySelector("main") ?? {}).some((key) => key.startsWith("__reactFiber")),
+      );
+      expect(errors).toEqual([]);
+    });
+  }
+
   for (const viewport of [
     { name: "desktop", ...DESKTOP },
     { name: "mobile", ...MOBILE },

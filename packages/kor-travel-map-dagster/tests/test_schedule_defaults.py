@@ -94,7 +94,9 @@ def test_forest_handover_schedules_stay_stopped() -> None:
     by_name = {schedule.name: schedule for schedule in defs.schedules}
     for name in sorted(FOREST_HANDOVER):
         assert by_name[name].default_status == DefaultScheduleStatus.STOPPED, name
-    running = {name for name in RUNNING_BY_DEFAULT_SCHEDULES if "krforest" in name or "knps" in name}
+    running = {
+        name for name in RUNNING_BY_DEFAULT_SCHEDULES if "krforest" in name or "knps" in name
+    }
     assert running == {
         "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
         "feature_place_knps_points_cultural_resources_monthly_schedule",
