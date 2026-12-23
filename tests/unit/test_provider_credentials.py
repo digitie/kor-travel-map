@@ -88,6 +88,16 @@ def test_stored_value_wins_and_missing_row_uses_the_environment(
     assert len(calls) == 2
 
 
+def test_process_opens_only_the_keys_it_uses(monkeypatch: pytest.MonkeyPatch) -> None:
+    key = SecretCipher.generate_key()
+    token = SecretCipher([key]).encrypt(_STORED)
+    _rows(monkeypatch, [(_DATA, token), ("place_research_api_key", token)])
+    settings = _settings(credential_encryption_key=SecretStr(key))
+    assert set(credentials.credential_cache.load_sync(settings).values) == {_DATA}
+    with pytest.raises(KeyError):
+        credentials.effective_credential(settings, "place_research_api_key")
+
+
 def test_new_value_is_read_after_the_interval(monkeypatch: pytest.MonkeyPatch) -> None:
     key = SecretCipher.generate_key()
     now = 1_000.0

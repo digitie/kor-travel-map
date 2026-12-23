@@ -8,12 +8,21 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from kortravelcommon.secrets import SecretCipher
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from kortravelmap.infra import place_research_repo as repo
 from kortravelmap.infra.manual_feature_purge_repo import PURGE_OPERATION, purge_manual_feature
+from kortravelmap.infra.provider_credentials import (
+    credential_cache,
+    credential_cipher,
+    update_provider_credentials,
+)
 from kortravelmap.place_research.models import DownloadedPhoto, ResearchOutput, ResearchResult
+from kortravelmap.place_research.worker import run_once
+from kortravelmap.settings import KorTravelMapSettings
 from tests.integration._subtype_seed import seed_feature_subtype
 
 pytestmark = pytest.mark.integration
@@ -381,11 +390,6 @@ async def test_concurrent_submission_and_skip_locked(
 async def test_worker_does_not_claim_without_key_and_releases_connection(
     committed_place: UUID, api_runtime_engine: AsyncEngine, migrated_engine: AsyncEngine
 ) -> None:
-    from pydantic import SecretStr
-
-    from kortravelmap.place_research.worker import run_once
-    from kortravelmap.settings import KorTravelMapSettings
-
     fid = committed_place
     sessions = async_sessionmaker(api_runtime_engine)
     cfg = KorTravelMapSettings.model_construct(place_research_api_key=None)
@@ -439,6 +443,53 @@ async def test_worker_does_not_claim_without_key_and_releases_connection(
         assert row["error_code"] == "RESEARCH_FAILED"
         assert row["result"] == {"description": "조사 결과"}
         assert len(row["photos"]) == 1
+
+
+async def test_worker_uses_the_key_saved_on_the_admin_screen(
+    committed_place: UUID, api_runtime_engine: AsyncEngine, migrated_engine: AsyncEngine
+) -> None:
+    fid = committed_place
+    sessions = async_sessionmaker(api_runtime_engine)
+    settings = KorTravelMapSettings(
+        _env_file=None,
+        credential_encryption_key=SecretStr(SecretCipher.generate_key()),
+        place_research_api_key=SecretStr("env-test-value"),
+    )
+    other_key = settings.model_copy(
+        update={"credential_encryption_key": SecretStr(SecretCipher.generate_key())}
+    )
+    used: list[str] = []
+
+    async def provider(_place: dict[str, Any], given: KorTravelMapSettings) -> ResearchOutput:
+        assert given.place_research_api_key is not None
+        used.append(given.place_research_api_key.get_secret_value())
+        return _output("one")
+
+    credential_cache.clear()
+    try:
+        async with sessions.begin() as s:
+            await repo.submit(s, fid)
+            await update_provider_credentials(
+                s,
+                cipher=credential_cipher(settings),
+                writes={"place_research_api_key": "stored-test-value"},
+                clear=(),
+                actor="test",
+            )
+        # 저장한 키를 읽을 수 없으면 환경 변수의 키로 대신하지 않고 작업도 가져가지 않는다.
+        assert not await run_once(sessions, other_key, provider)
+        async with sessions.begin() as s:
+            row = await repo.detail(s, fid)
+            assert row is not None
+            assert row["status"] == "queued"
+        assert used == []
+        assert await run_once(sessions, settings, provider)
+        assert used == ["stored-test-value"]
+    finally:
+        credential_cache.clear()
+        async with migrated_engine.begin() as connection:
+            await connection.execute(text("DELETE FROM ops.provider_credentials"))
+            await connection.execute(text("DELETE FROM ops.provider_credential_events"))
 
 
 async def test_source_change_and_expired_last_attempt(migrated_session: AsyncSession) -> None:

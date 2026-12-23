@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import traceback
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -195,6 +197,58 @@ async def test_only_admin_can_write_and_bad_input_is_not_echoed(
     assert count == 0
 
 
+async def test_crossed_updates_do_not_deadlock(
+    api_runtime_engine: AsyncEngine, client: httpx.AsyncClient
+) -> None:
+    """저장과 삭제가 서로 엇갈린 두 요청도 같은 순서로 잠근다."""
+    other = "seoul_open_data_api_key"
+    body = {"provider_credentials": {_NAME: _FIRST, other: _FIRST}}
+    assert (await client.patch(_PATH, json=body)).status_code == 200
+    for _ in range(10):
+        responses = await asyncio.gather(
+            client.patch(
+                _PATH,
+                json={
+                    "provider_credentials": {_NAME: _SECOND},
+                    "clear_provider_credentials": [other],
+                },
+            ),
+            client.patch(
+                _PATH,
+                json={
+                    "provider_credentials": {other: _SECOND},
+                    "clear_provider_credentials": [_NAME],
+                },
+            ),
+        )
+        assert [response.status_code for response in responses] == [200, 200]
+
+
+async def test_write_failure_hides_the_ciphertext(
+    client: httpx.AsyncClient, migrated_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
+) -> None:
+    """PostgreSQL은 제약을 어긴 행 전체를 오류 문구에 적는다. 로그와 응답에는 종류만 남는다."""
+    async with migrated_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "ALTER TABLE ops.provider_credentials "
+                "ADD CONSTRAINT ck_test_reject CHECK (name = 'none') NOT VALID"
+            )
+        )
+    try:
+        with pytest.raises(credentials.ProviderCredentialWriteError) as caught:
+            await _save(client, _FIRST)
+        exposed = "".join(traceback.format_exception(caught.value)) + caplog.text
+        assert "sqlstate=23514" in exposed
+        for secret in (_FIRST, "gAAAA", "Failing row"):
+            assert secret not in exposed
+    finally:
+        async with migrated_engine.begin() as connection:
+            await connection.execute(
+                text("ALTER TABLE ops.provider_credentials DROP CONSTRAINT ck_test_reject")
+            )
+
+
 async def test_rotate_reseals_with_the_first_key(
     api_runtime_engine: AsyncEngine, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -214,7 +268,7 @@ async def test_rotate_reseals_with_the_first_key(
     assert _used() == _FIRST
 
 
-async def test_research_worker_uses_the_stored_key(
+async def test_api_process_reads_the_stored_key(
     api_runtime_engine: AsyncEngine, client: httpx.AsyncClient
 ) -> None:
     sessions = async_sessionmaker(api_runtime_engine)

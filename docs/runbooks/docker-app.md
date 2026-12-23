@@ -51,9 +51,11 @@ hash, session secret이 없으면 Compose 해석 단계에서
 실패한다.
 
 `scripts/load-env.sh`와 `docker-compose.yml`은 기존 provider repo에서 쓰던 키 이름을
-Dagster/provider 실행용 환경변수로 매핑한다. REST API backend는 provider credential을
-받지 않으며 dataset preview는 fixture-only다. Compose의 API service도 root `.env`를
-`env_file`로 읽지 않아 provider secret을 process environment에 보유하지 않는다.
+Dagster/provider 실행용 환경변수로 매핑한다. REST API backend는 이 환경 변수를 받지 않으며
+dataset preview는 fixture-only다. Compose의 API service도 root `.env`를 `env_file`로 읽지 않는다.
+API는 관리 화면에서 저장한 키를 암호화하려고 `KOR_TRAVEL_MAP_CREDENTIAL_ENCRYPTION_KEY`를 받는다.
+저장한 키 중 메모리에 풀어 두는 것은 자기가 쓰는 장소 조사 키뿐이다. 수집용 키는 상태를 보일 때 읽을 수 있는지만
+확인한다([provider-credentials](provider-credentials.md)).
 기존 설치를 갱신할 때는 BFF 공유 secret만 root `.env`에 두고 나머지
 `KOR_TRAVEL_MAP_API_*` auth/route/backup 값을 API 전용 파일로 옮긴 다음 기동한다.
 CORS/metrics도 API 전용 파일이 정본이며 root

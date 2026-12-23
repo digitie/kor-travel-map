@@ -73,7 +73,7 @@ _PIN_RE = re.compile(
     r"(?P<repo>[a-z0-9-]+)\.git@(?P<sha>[0-9a-f]{40})\""
 )
 _COMMON_PIN_RE = re.compile(
-    r'\s*"kor-travel-common\[feature\] @ git\+https://github\.com/digitie/kor-travel-common@'
+    r'\s*"kor-travel-common\[feature,secrets\] @ git\+https://github\.com/digitie/kor-travel-common@'
     r'[0-9a-f]{40}#subdirectory=packages/py/kor-travel-common"\s*,?\s*'
 )
 

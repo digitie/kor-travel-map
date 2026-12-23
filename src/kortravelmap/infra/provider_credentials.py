@@ -39,6 +39,7 @@ from kortravelcommon.secrets import (
 from kortravelcommon.settings import SecretStatus
 from pydantic import SecretStr
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from kortravelmap.settings import CREDENTIAL_KEY_ENV
 
@@ -58,6 +59,7 @@ __all__ = [
     "ProviderCredentialCache",
     "ProviderCredentialStatus",
     "ProviderCredentialUnreadable",
+    "ProviderCredentialWriteError",
     "ProviderCredentialsUnavailable",
     "credential_cache",
     "credential_cipher",
@@ -79,6 +81,7 @@ _SYNC_CONNECT_TIMEOUT_SECONDS: Final = 5
 _SYNC_STATEMENT_TIMEOUT_MS: Final = 5_000
 
 CredentialSource = Literal["db", "env", "none"]
+CredentialConsumer = Literal["api", "dagster"]
 _UnreadableCode = Literal["SECRET_KEY_MISSING", "SECRET_DECRYPT_FAILED"]
 
 
@@ -89,7 +92,7 @@ class ProviderCredential:
     name: str
     label: str
     #: 이 키를 쓰는 프로세스. Dagster만 쓰는 키의 환경 설정은 API 프로세스에서 보이지 않는다.
-    consumer: Literal["api", "dagster"]
+    consumer: CredentialConsumer
 
     @property
     def env_var(self) -> str:
@@ -102,9 +105,8 @@ PROVIDER_CREDENTIALS: Final[tuple[ProviderCredential, ...]] = (
     ProviderCredential("seoul_open_data_api_key", "서울 열린데이터광장 인증키", "dagster"),
     ProviderCredential("place_research_api_key", "장소 조사용 OpenAI API 키", "api"),
 )
-PROVIDER_CREDENTIAL_NAMES: Final[frozenset[str]] = frozenset(
-    credential.name for credential in PROVIDER_CREDENTIALS
-)
+_LABELS: Final[Mapping[str, str]] = {item.name: item.label for item in PROVIDER_CREDENTIALS}
+PROVIDER_CREDENTIAL_NAMES: Final[frozenset[str]] = frozenset(_LABELS)
 
 
 class ProviderCredentialsUnavailable(RuntimeError):
@@ -172,13 +174,19 @@ def _open(token: str, cipher: SecretCipher | None) -> tuple[str | None, _Unreada
         return None, SECRET_DECRYPT_FAILED
 
 
+def _names(consumer: CredentialConsumer) -> frozenset[str]:
+    return frozenset(item.name for item in PROVIDER_CREDENTIALS if item.consumer == consumer)
+
+
 def _snapshot(
-    rows: Iterable[tuple[str, str]], cipher: SecretCipher | None
+    rows: Iterable[tuple[str, str]], cipher: SecretCipher | None, consumer: CredentialConsumer
 ) -> CredentialSnapshot:
+    """이 프로세스가 쓰는 키만 푼다."""
+    names = _names(consumer)
     values: dict[str, str] = {}
     unreadable: dict[str, str] = {}
     for name, token in rows:
-        if name not in PROVIDER_CREDENTIAL_NAMES:
+        if name not in names:
             continue
         value, code = _open(token, cipher)
         if value:
@@ -211,8 +219,8 @@ def _read_rows_sync(dsn: str) -> list[tuple[str, str]]:
 class ProviderCredentialCache:
     """프로세스마다 하나 두는 저장값 사본.
 
-    ``source``(DB 주소와 암호화 key)가 바뀌면 다시 읽는다. 읽기 실패는 마지막 값을 쓰고, 한 번도
-    읽지 못했으면 :class:`ProviderCredentialsUnavailable`이다.
+    ``source``(DB 주소, 암호화 key, 쓰는 프로세스)가 바뀌면 다시 읽는다. 읽기 실패는 마지막 값을
+    쓰고, 한 번도 읽지 못했으면 :class:`ProviderCredentialsUnavailable`이다.
     """
 
     def __init__(self) -> None:
@@ -270,11 +278,11 @@ class ProviderCredentialCache:
             return self._snapshot
 
     def load_sync(self, settings: KorTravelMapSettings) -> CredentialSnapshot:
-        """Dagster용. DB 주소가 없으면(단위 시험·개발) 저장값이 없는 것으로 본다."""
+        """Dagster용. Dagster가 쓰는 키만 푼다. DB 주소가 없으면 저장값이 없는 것으로 본다."""
         dsn = settings.pg_dsn
         if dsn is None:
             return CredentialSnapshot()
-        source = _source_id(settings)
+        source = _source_id(settings, "dagster")
         cached = self._fresh(source)
         if cached is not None:
             return cached
@@ -283,13 +291,14 @@ class ProviderCredentialCache:
             rows = _read_rows_sync(dsn.get_secret_value())
         except (OSError, psycopg.Error) as exc:
             return self._failed(source, exc)
-        return self._store(source, _snapshot(rows, credential_cipher(settings)), generation)
+        snapshot = _snapshot(rows, credential_cipher(settings), "dagster")
+        return self._store(source, snapshot, generation)
 
     async def load(
         self, sessions: async_sessionmaker[AsyncSession], settings: KorTravelMapSettings
     ) -> CredentialSnapshot:
-        """API 프로세스용."""
-        source = _source_id(settings)
+        """API 프로세스용. API가 쓰는 키만 푼다."""
+        source = _source_id(settings, "api")
         cached = self._fresh(source)
         if cached is not None:
             return cached
@@ -302,16 +311,18 @@ class ProviderCredentialCache:
                 ]
         except Exception as exc:
             return self._failed(source, exc)
-        return self._store(source, _snapshot(rows, credential_cipher(settings)), generation)
+        snapshot = _snapshot(rows, credential_cipher(settings), "api")
+        return self._store(source, snapshot, generation)
 
 
-def _source_id(settings: KorTravelMapSettings) -> int:
+def _source_id(settings: KorTravelMapSettings, consumer: CredentialConsumer) -> int:
     dsn = settings.pg_dsn
     key = settings.credential_encryption_key
     return hash(
         (
             dsn.get_secret_value() if dsn is not None else None,
             key.get_secret_value() if key is not None else None,
+            consumer,
         )
     )
 
@@ -321,8 +332,8 @@ credential_cache: Final = ProviderCredentialCache()
 
 
 def effective_credential(settings: KorTravelMapSettings, name: str) -> SecretStr | None:
-    """외부 호출 직전에 쓸 키(동기). 저장값이 환경 설정의 값보다 우선한다."""
-    if name not in PROVIDER_CREDENTIAL_NAMES:
+    """Dagster가 외부 호출 직전에 쓸 키. 저장값이 환경 설정의 값보다 우선한다."""
+    if name not in _names("dagster"):
         raise KeyError(name)
     return credential_cache.load_sync(settings).resolve(settings, name)
 
@@ -400,7 +411,7 @@ def normalize_provider_credential_update(
             continue
         if not _VALUE.fullmatch(value):
             raise InvalidProviderCredentialUpdate(
-                f"{name}: 키는 공백 없는 ASCII 8~1024자여야 합니다."
+                f"{_LABELS[name]}: 공백 없는 영문·숫자·기호 8~1024자로 입력하세요."
             )
         writes[name] = value
     if set(writes) & set(clear_names):
@@ -408,12 +419,30 @@ def normalize_provider_credential_update(
     return writes, clear_names
 
 
+class ProviderCredentialWriteError(RuntimeError):
+    """저장한 키를 쓰지 못했다. DB 오류의 종류만 담는다."""
+
+
+async def _write(session: AsyncSession, sql: str, params: Mapping[str, str | None]) -> str | None:
+    """한 문장을 실행하고 첫 값을 돌려준다.
+
+    DB 오류 원문에는 실패한 행과 SQL 인자(암호문)가 있어 종류만 남긴다. middleware가 예외의
+    ``__context__``까지 로그에 적으므로 ``from None``으로는 부족하다. ``except`` 밖에서 새로 던진다.
+    """
+    try:
+        result: str | None = (await session.execute(text(sql), params)).scalar()
+        return result
+    except DBAPIError as exc:
+        sqlstate = getattr(exc.orig, "sqlstate", None)
+        failure = f"{type(exc.orig or exc).__name__}, sqlstate={sqlstate}"
+    raise ProviderCredentialWriteError(f"외부 서비스 키를 DB에 쓰지 못했다({failure}).")
+
+
 async def _record(session: AsyncSession, name: str, action: str, actor: str | None) -> None:
-    await session.execute(
-        text(
-            "INSERT INTO ops.provider_credential_events (name, action, actor) "
-            "VALUES (:name, :action, :actor)"
-        ),
+    await _write(
+        session,
+        "INSERT INTO ops.provider_credential_events (name, action, actor) "
+        "VALUES (:name, :action, :actor) RETURNING name",
         {"name": name, "action": action, "actor": actor},
     )
 
@@ -433,30 +462,33 @@ async def update_provider_credentials(
     """
     if writes and cipher is None:
         raise SecretKeyMissing(CREDENTIAL_KEY_ENV)
-    for name, value in sorted(writes.items()):
+    # 겹친 요청이 서로를 기다리지 않게 저장과 삭제를 합쳐 이름순으로 잠근다.
+    for name in sorted({*writes, *clear}):
+        if name not in writes:
+            deleted = await _write(
+                session,
+                "DELETE FROM ops.provider_credentials WHERE name = :name RETURNING name",
+                {"name": name},
+            )
+            if deleted is not None:
+                await _record(session, name, "clear", actor)
+            continue
         assert cipher is not None
-        await session.execute(
-            text(
-                "INSERT INTO ops.provider_credentials (name, ciphertext, hint, updated_by) "
-                "VALUES (:name, :ciphertext, :hint, :actor) "
-                "ON CONFLICT (name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, "
-                "hint = EXCLUDED.hint, updated_at = now(), updated_by = EXCLUDED.updated_by"
-            ),
+        await _write(
+            session,
+            "INSERT INTO ops.provider_credentials (name, ciphertext, hint, updated_by) "
+            "VALUES (:name, :ciphertext, :hint, :actor) "
+            "ON CONFLICT (name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, "
+            "hint = EXCLUDED.hint, updated_at = now(), updated_by = EXCLUDED.updated_by "
+            "RETURNING name",
             {
                 "name": name,
-                "ciphertext": cipher.encrypt(value),
-                "hint": SecretStatus.from_value(value).hint,
+                "ciphertext": cipher.encrypt(writes[name]),
+                "hint": SecretStatus.from_value(writes[name]).hint,
                 "actor": actor,
             },
         )
         await _record(session, name, "set", actor)
-    for name in sorted(clear):
-        deleted = await session.execute(
-            text("DELETE FROM ops.provider_credentials WHERE name = :name RETURNING name"),
-            {"name": name},
-        )
-        if deleted.first() is not None:
-            await _record(session, name, "clear", actor)
 
 
 async def rotate_provider_credentials(
@@ -473,8 +505,10 @@ async def rotate_provider_credentials(
     ).all()
     rotated = [(str(name), cipher.rotate(str(token))) for name, token in rows]
     for name, token in rotated:
-        await session.execute(
-            text("UPDATE ops.provider_credentials SET ciphertext = :token WHERE name = :name"),
+        await _write(
+            session,
+            "UPDATE ops.provider_credentials SET ciphertext = :token WHERE name = :name "
+            "RETURNING name",
             {"name": name, "token": token},
         )
         await _record(session, name, "rotate", actor)

@@ -1375,6 +1375,7 @@ _ACTIVE_RUN_STATUSES: Final[tuple[DagsterRunStatus, ...]] = (
     DagsterRunStatus.STARTING,
     DagsterRunStatus.STARTED,
     DagsterRunStatus.CANCELING,
+    DagsterRunStatus.SUSPENDED,
 )
 
 _CONTINUATION_TAGS: Final[dict[str, str]] = {

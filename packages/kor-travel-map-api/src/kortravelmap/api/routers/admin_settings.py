@@ -69,6 +69,9 @@ class AdminProviderCredentialRecord(BaseModel):
     updated_by: str | None = None
 
 
+INVALID_PROVIDER_CREDENTIAL = "INVALID_PROVIDER_CREDENTIAL"
+
+
 class AdminSettingsData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -154,7 +157,9 @@ async def patch_admin_settings(
         )
     except InvalidProviderCredentialUpdate as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            # 화면이 이 code의 문구를 그대로 보여 준다. 문구에는 입력한 값이 없다.
+            detail={"code": INVALID_PROVIDER_CREDENTIAL, "message": str(exc), "details": {}},
         ) from None
     try:
         await update_provider_credentials(
@@ -169,7 +174,7 @@ async def patch_admin_settings(
             status_code=SECRET_KEY_MISSING_STATUS,
             detail={
                 "code": SECRET_KEY_MISSING,
-                "message": f"암호화 key({CREDENTIAL_KEY_ENV})가 없어 키를 저장할 수 없습니다.",
+                "message": f"암호화 키({CREDENTIAL_KEY_ENV})가 없어 키를 저장할 수 없습니다.",
                 "details": {},
             },
         ) from None

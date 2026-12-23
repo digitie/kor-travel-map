@@ -2,7 +2,7 @@
 
 공유 Dagster plane(stage 0)의 전제는 "host(webserver/daemon) 버전 >= code-server
 버전"이다(Dagster 호환 정책). 2026-09-29까지 Map 이미지는 lockfile 없이
-`pip install ".[providers]"`로 설치했다 — `dagster>=1.9,<2`는 하한일 뿐이라 실제
+`pip install ".[providers]"`로 설치했다 — `dagster>=1.13.35,<2`는 하한일 뿐이라 실제
 버전은 빌드한 날 PyPI가 준 것이었다. 한 번의 무심한 재빌드가 code-server를 공유
 host보다 높은 dagster로 올릴 수 있었다.
 

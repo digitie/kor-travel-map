@@ -60,7 +60,12 @@ const CREDENTIALS = () => [
   }),
 ];
 
-type CredentialState = { writable: boolean; items: Credential[]; bodies: unknown[]; fail?: boolean };
+type CredentialState = {
+  writable: boolean;
+  items: Credential[];
+  bodies: unknown[];
+  fail?: { code: string; detail: string; status: number };
+};
 
 /** 키 상태를 서버처럼 바꾼다. 값은 응답에 싣지 않는다. `mockSettings` 뒤에 건다. */
 async function mockCredentials(page: Page, state: CredentialState) {
@@ -73,7 +78,7 @@ async function mockCredentials(page: Page, state: CredentialState) {
       };
       state.bodies.push(body);
       if (state.fail) {
-        await json(route, { code: "INTERNAL_ERROR", status: 500 }, 500);
+        await json(route, state.fail, state.fail.status);
         return;
       }
       state.items = state.items.map((item) => {
@@ -191,7 +196,10 @@ test.describe("/admin/settings", () => {
       const form = page.locator('[data-slot="secret-settings-form"]');
       const input = form.locator('input[name="data_go_kr_service_key"]');
       const save = form.getByRole("button", { name: "저장", exact: true });
-      await expect(form.getByText("저장한 값 없음 · 수집 서버의 환경 변수 KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY를 씁니다")).toBeVisible();
+      await expect(form.getByText("수집 서버의 환경 변수 KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY를 씁니다")).toBeVisible();
+      // API가 환경 변수를 볼 수 없는 키는 없는 것처럼 보이지 않게 저장 여부만 알린다.
+      await expect(form.getByText("저장 안 함")).toHaveCount(2);
+      for (const badge of await form.getByText("미설정").all()) await expect(badge).toBeHidden();
       await expect(input).toHaveAttribute("type", "password");
       for (const value of ["fake-first-value-1111", "fake-second-value-2222"]) {
         await input.fill(value);
@@ -199,6 +207,7 @@ test.describe("/admin/settings", () => {
         await expect(form.getByText("저장했습니다.")).toBeVisible();
         await expect(input).toHaveValue("");
         await expect(form.getByText("관리 화면에서 저장한 값").first()).toBeVisible();
+        await expect(form.getByText("저장 안 함")).toHaveCount(1);
         await expect(form).toContainText(value.slice(-4));
         expect(state.bodies.at(-1)).toEqual({ provider_credentials: { data_go_kr_service_key: value } });
         expect(await page.content()).not.toContain(value);
@@ -212,7 +221,9 @@ test.describe("/admin/settings", () => {
       expect(state.bodies).toHaveLength(2);
       await page.getByRole("button", { name: "공공데이터포털 서비스 키 저장한 값 삭제" }).click();
       await dialog.getByRole("button", { name: "삭제", exact: true }).click();
-      await expect(page.getByText("공공데이터포털 서비스 키의 저장한 값을 삭제했습니다.")).toBeVisible();
+      const cleared = page.getByText("공공데이터포털 서비스 키의 저장한 값을 삭제했습니다.");
+      await expect(cleared).toBeVisible();
+      await expect(cleared).toBeFocused();
       expect(state.bodies.at(-1)).toEqual({ clear_provider_credentials: ["data_go_kr_service_key"] });
       await expect(form.getByText("관리 화면에서 저장한 값")).toHaveCount(0);
     });
@@ -223,7 +234,11 @@ test.describe("/admin/settings", () => {
     await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
     const items = CREDENTIALS();
     items[1] = { ...items[1], source: "db", status: { configured: true, hint: "9999", error: "SECRET_DECRYPT_FAILED" } };
-    const state: CredentialState = { writable: true, items, bodies: [], fail: true };
+    const reason = "공공데이터포털 서비스 키: 공백 없는 영문·숫자·기호 8~1024자로 입력하세요.";
+    const state: CredentialState = {
+      writable: true, items, bodies: [],
+      fail: { code: "INVALID_PROVIDER_CREDENTIAL", detail: reason, status: 422 },
+    };
     await mockCredentials(page, state);
     await page.goto("/admin/settings/credentials");
 
@@ -232,12 +247,21 @@ test.describe("/admin/settings", () => {
     await input.fill("fake-first-value-1111");
     await form.getByRole("button", { name: "저장", exact: true }).click();
     await expect(form.getByText("저장하지 못했습니다. 다시 시도해 주세요.")).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: reason })).toBeVisible();
     await expect(input).toHaveValue("fake-first-value-1111");
+    // 서버가 이유를 주지 않은 실패에는 앞의 이유를 남기지 않는다.
+    state.fail = { code: "INTERNAL_ERROR", detail: "내부 오류", status: 500 };
+    await form.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(page.getByText(reason)).toHaveCount(0);
+    await expect(page.getByText("내부 오류")).toHaveCount(0);
+    state.fail = { code: "INVALID_PROVIDER_CREDENTIAL", detail: reason, status: 422 };
+    await form.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(page.getByText(reason)).toBeVisible();
 
     await expect(form.locator('[data-slot="secret-field"][data-state="error"]')).toHaveCount(1);
     await expect(form.locator('input[name="seoul_open_data_api_key"]')).toBeDisabled();
     await page.screenshot({ path: testInfo.outputPath("provider-credentials-error.png"), fullPage: true });
-    state.fail = false;
+    state.fail = undefined;
     await page.getByRole("button", { name: "서울 열린데이터광장 인증키 저장한 값 삭제" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "삭제", exact: true }).click();
     await expect(form.locator('[data-state="error"]')).toHaveCount(0);
@@ -250,7 +274,7 @@ test.describe("/admin/settings", () => {
     await mockCredentials(page, { writable: false, items: CREDENTIALS(), bodies: [] });
     await page.goto("/admin/settings/credentials");
     const form = page.locator('[data-slot="secret-settings-form"]');
-    await expect(form).toContainText("암호화 key(KOR_TRAVEL_MAP_CREDENTIAL_ENCRYPTION_KEY)가 없어");
+    await expect(form).toContainText("암호화 키(KOR_TRAVEL_MAP_CREDENTIAL_ENCRYPTION_KEY)가 없어");
     await expect(form.locator("input")).toHaveCount(0);
 
     const viewer = await page.context().newPage();

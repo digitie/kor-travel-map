@@ -71,10 +71,12 @@ enabled로 둔다. 현재 자동 에이전트 PR에서는 blocker가 아니므�
 
 ### 예전 이름에서 옮기는 순서
 
-1. `gate`를 더한 PR을 병합한다. 그 PR부터 `gate`와 예전 이름이 함께 나온다.
-2. 관리자가 필수 검사에 `gate`를 넣고 예전 이름을 모두 뺀다.
-3. `ci.yml`의 `required-names` job과 `scripts/ci_mocked_e2e_scope.py`의 `verdict`를 지운다. 2보다 먼저
-   지우면 모든 PR이 막힌다. 열려 있던 PR은 병합 뒤 새 push가 있어야 `gate`가 생긴다.
+1. `gate`를 더한 PR의 최종 head에서 예전 이름과 `gate`가 모두 통과하는지 본다.
+2. 병합하기 전에 관리자가 필수 검사에 `gate`를 더한다.
+3. PR을 병합한다.
+4. 관리자가 필수 검사에서 예전 이름을 모두 뺀다.
+5. 다음 PR에서 `ci.yml`의 `required-names` job과 `scripts/ci_mocked_e2e_scope.py`의 `verdict`를 지운다. 4보다
+   먼저 지우면 모든 PR이 막힌다. 열려 있던 PR은 병합 뒤 새 push가 있어야 `gate`가 생긴다.
 
 ## 5. Merge 정책
 
