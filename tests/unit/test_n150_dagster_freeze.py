@@ -142,6 +142,7 @@ class _FakeDagster:
             "sensor_type": sensor_type,
             "default": "RUNNING" if name in _DEFAULT_RUNNING else "STOPPED",
             "stored": True,
+            "cron": "15 2 2 * *" if kind == "schedule" else None,
         }
 
     def status(self, kind: str, name: str, location: str = _MAP) -> str:
@@ -193,7 +194,7 @@ class _FakeDagster:
             }
             state = {"selectorId": entry["selector"], "status": entry["status"]}
             if kind == "schedule":
-                schedules.append({**common, "scheduleState": state})
+                schedules.append({**common, "cronSchedule": entry["cron"], "scheduleState": state})
             else:
                 sensors.append({**common, "sensorType": entry["sensor_type"], "sensorState": state})
         return {
@@ -884,6 +885,49 @@ def test_after_default_flip_unfreeze_resets_everything_but_the_campaign_sensor(
         "code_default=STOPPED (이번에 start로 되살림)"
         " — 계속 이 상태여야 하면 코드 기본값으로 옮긴다"
     ]
+
+
+def test_unfreeze_of_a_schedule_with_a_new_cron_starts_before_reset(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """cron이 바뀐 schedule만 start 뒤 reset한다. 멈춰 둔 schedule은 cron이 바뀌어도 그대로다."""
+
+    fake = _FakeDagster()
+    moved, held, same = _RUNNING_SCHEDULES[:3]
+    fake.state[(_MAP, "schedule", held)]["status"] = "STOPPED"  # 운영자가 멈췄다
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 0
+    for name in (moved, held, same):
+        fake.state[(_MAP, "schedule", name)]["default"] = "RUNNING"
+    for name in (moved, held):
+        fake.state[(_MAP, "schedule", name)]["cron"] = "25 2 7 * *"
+    fake.calls.clear()
+    capsys.readouterr()
+
+    assert _unfreeze(fake, snapshot, dry_run=True) == 0
+    assert f"would start+reset (cron이 바뀜) schedule:{moved}" in capsys.readouterr().out
+    assert _unfreeze(fake, snapshot) == 0
+    touched = [call for call in fake.calls if call.endswith((f":{moved}", f":{held}", f":{same}"))]
+    assert touched == [f"start:{moved}", f"reset:{moved}", f"reset:{same}"]
+    assert fake.state[(_MAP, "schedule", moved)]["stored"] is False
+    assert fake.status("schedule", moved) == "RUNNING"
+    assert fake.status("schedule", held) == "STOPPED"
+
+
+def test_unfreeze_of_a_snapshot_without_crons_resets_as_before(tmp_path: Path) -> None:
+    fake = _FakeDagster()
+    name = _RUNNING_SCHEDULES[0]
+    snapshot = tmp_path / "freeze.json"
+    assert _freeze(fake, snapshot) == 0
+    document = json.loads(snapshot.read_text(encoding="utf-8"))
+    for entry in document["instigators"]:
+        del entry["cron"]
+    snapshot.write_text(json.dumps(document), encoding="utf-8")
+    fake.state[(_MAP, "schedule", name)].update(default="RUNNING", cron="25 2 7 * *")
+    fake.calls.clear()
+
+    assert _unfreeze(fake, snapshot) == 0
+    assert [call for call in fake.calls if call.endswith(f":{name}")] == [f"reset:{name}"]
 
 
 def test_status_lists_overrides_against_the_code_default(
