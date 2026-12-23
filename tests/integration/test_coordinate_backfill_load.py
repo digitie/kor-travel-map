@@ -256,7 +256,7 @@ async def _found(session: AsyncSession) -> set[str]:
     page = await feature_repo.search_features(
         session, q="걷기시험 고분군", cursor_signing_key=b"k" * 32
     )
-    return {str(row["feature_id"]) for row in page.items}
+    return {str(row.feature_id) for row in page.items}
 
 
 async def test_same_payload_reload_withdraws_a_north_korea_heritage_point_once(
@@ -296,19 +296,20 @@ async def test_withdrawal_keeps_a_coordinate_set_by_an_operator(
     await feature_repo.load_bundles(session, [placed])
     identity = await feature_identity.resolve_feature_identity(session, placed.feature.feature_id)
     assert identity is not None
+    # 고친 값의 행만 심는다. 적재는 고친 필드를 건드리지 않으므로 지금 점이 그대로 남아야 한다.
     await session.execute(
         text(
             "INSERT INTO ops.feature_overrides (feature_id, field_path, value_geometry, status)"
             " VALUES (CAST(:id AS uuid), 'core.coord',"
-            " x_extension.ST_SetSRID(x_extension.ST_MakePoint(128.75, 37.65), 4326), 'active')"
+            " x_extension.ST_SetSRID(x_extension.ST_MakePoint(128.717, 37.677), 4326), 'active')"
         ),
         {"id": identity.feature_id},
     )
 
     await feature_repo.load_bundles(session, [unplaced])
     after = await _stored(session, placed)
-    # 사람이 정한 점이 남고(override), 원천이 적은 남한 주소 코드는 걷힌다.
-    assert (after["lon"], after["lat"]) == pytest.approx((128.75, 37.65))
+    # 사람이 정한 점이 남고, 원천이 적은 남한 주소 코드는 걷힌다.
+    assert (after["lon"], after["lat"]) == pytest.approx((128.717, 37.677))
     assert after["sigungu_code"] is None
     again = await feature_repo.load_bundles(session, [unplaced])
     assert again.features_updated == 0
