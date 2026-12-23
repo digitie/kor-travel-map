@@ -604,9 +604,11 @@ async def test_event_audit_filters_use_bounded_natural_plans(
 ) -> None:
     """전체, ``job_id``, ``level`` 조회는 이력이 길어도 한 쪽만큼만 읽는다.
 
-    커서 앞에 남은 행이 한 쪽 분량뿐이면 색인을 걷는 길과 모아서 정렬하는 길의 비용이 비슷해, 통계
-    표본에 따라 계획이 갈린다. 그래서 12,000건을 시간순으로 섞고 커서를 가운데 둔다. 대상 job과
-    level은 스무 건에 하나라 어느 조건이든 커서 앞뒤로 한 쪽보다 훨씬 많이 남는다.
+    자료가 적으면 조건 색인을 걷는 길과 시간 색인을 걸으며 거르는 길의 비용이 비슷해, 통계 표본에
+    따라 계획이 갈린다. 그래서 job 60개의 기록 24,000건을 시간순으로 섞고 커서를 가운데 둔다. job
+    수를 늘리는 이유는 값을 모르는 계획이 "job 하나는 전체의 1/(job 수)"로 어림하기 때문이다. 글도
+    실제처럼 길게 넣는다. 짧으면 한 쪽에 많이 담겨 거르는 길이 싸 보인다.
+    level은 다섯 가지를 다 쓰고, 찾는 ``critical``은 서른 건에 하나다.
     """
 
     members = [
@@ -619,11 +621,13 @@ async def test_event_audit_filters_use_bounded_natural_plans(
     ]
     jobs = [
         await start_provider_dataset_import_job(
-            migrated_session, kind=f"event_audit_plan_fixture_{n}", dataset_membership=member
+            migrated_session,
+            kind=f"event_audit_plan_fixture_{n}",
+            dataset_membership=members[n % len(members)],
         )
-        for n, member in enumerate(members)
+        for n in range(60)
     ]
-    start, rows, page = datetime(2026, 7, 1, tzinfo=_KST), 12_000, 51
+    start, rows, page = datetime(2026, 7, 1, tzinfo=_KST), 24_000, 51
     await migrated_session.execute(
         text(
             """
@@ -634,12 +638,12 @@ async def test_event_audit_filters_use_bounded_natural_plans(
               ('81000000-0000-4000-8000-' || lpad(seed.n::text, 12, '0'))::uuid,
               CAST((CAST(:job_ids AS text[]))[seed.owner] AS uuid),
               CAST((CAST(:member_ids AS text[]))[seed.owner] AS uuid),
-              CASE seed.owner WHEN 1 THEN 'info' ELSE 'warning' END,
-              'plan fixture',
+              CASE WHEN seed.n % 30 = 0 THEN 'critical'
+                   ELSE (ARRAY['debug', 'info', 'warning', 'error'])[1 + seed.n % 4] END,
+              repeat('작업 기록 ', 25),
               CAST(:start AS timestamptz) + seed.n * INTERVAL '1 second'
             FROM (
-              SELECT n, CASE WHEN n % 20 = 0 THEN 1 ELSE 2 + n % 2 END AS owner
-              FROM generate_series(1, :rows) AS n
+              SELECT n, 1 + (n / 7 + n) % 60 AS owner FROM generate_series(1, :rows) AS n
             ) AS seed
             """
         ),
@@ -658,7 +662,7 @@ async def test_event_audit_filters_use_bounded_natural_plans(
     cases = (
         (None, None, "idx_import_job_events_time"),
         (jobs[0].job_id, None, "idx_import_job_events_job_time"),
-        (None, "info", "idx_import_job_events_level_time"),
+        (None, "critical", "idx_import_job_events_level_time"),
     )
     connection = await migrated_session.connection()
     for cursor_at in (None, start + timedelta(seconds=rows // 2)):
@@ -683,20 +687,17 @@ async def test_event_audit_filters_use_bounded_natural_plans(
             for position, name in enumerate(names, start=1):
                 prepared = re.sub(rf"(?<!:):{name}\b", f"${position}", prepared)
             call = f"EXECUTE event_audit({', '.join(values[name] for name in names)})"
-            # 운영의 asyncpg는 준비된 문장을 다시 쓴다. PostgreSQL이 고를 수 있는 두 계획을 다 본다.
-            # EXPLAIN에 값을 직접 묶으면 generic plan은 시험되지 않는다.
-            for mode in ("force_custom_plan", "force_generic_plan"):
-                await connection.exec_driver_sql(f"SET LOCAL plan_cache_mode = {mode}")
-                await connection.exec_driver_sql(f"PREPARE event_audit AS {prepared}")
+            # 운영의 asyncpg는 준비된 문장을 다시 쓴다. PostgreSQL은 처음 다섯 번을 값에 맞춘
+            # 계획으로 돌린 뒤, 값을 모르는 계획이 더 싸면 그것으로 바꾼다. 바뀐 뒤까지 확인한다.
+            await connection.exec_driver_sql(f"PREPARE event_audit AS {prepared}")
+            for _ in range(8):
                 plan = (
                     await connection.exec_driver_sql(
                         f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {call}"
                     )
                 ).scalar_one()
-                await connection.exec_driver_sql("DEALLOCATE event_audit")
-                _assert_walks_only_the_audit_index(
-                    plan, expected_index=expected_index, rows=page
-                )
+                _assert_walks_only_the_audit_index(plan, expected_index=expected_index, rows=page)
+            await connection.exec_driver_sql("DEALLOCATE event_audit")
 
 
 async def test_ops_consistency_reports_latest_and_list(
