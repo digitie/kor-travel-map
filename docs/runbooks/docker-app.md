@@ -287,7 +287,7 @@ PY
 
 ADR-105 배포(2026-10)를 예로 적는다. 교통 일정을 지운 ADR-138도 같은 순서를 정했다.
 
-ADR-105는 `current_weather_summary_refresh_minutely_schedule`을 코드에서 지웠다. Dagster는 schedule이 코드에서 사라져도 **instigator state 행을 지우지 않는다.**
+ADR-105는 `current_weather_summary_refresh_minutely_schedule`을 코드에서 지웠다. Dagster는 schedule이 코드에서 사라져도 **instigator state 행을 바로 지우지 않는다**(1.13.35는 마지막으로 살핀 때부터 12시간 뒤 지운다).
 RUNNING인 채로 pair를 교체하면, 공유 plane metadata DB(`dagster_shared`)의 `instigators`에
 **origin을 로드할 수 없는 RUNNING schedule**이 남는다. 그 schedule은 run을 띄우지 못한다(job이
 없다). 대신 Dagster UI의 unloadable 목록에 계속 보이고, 같은 이름이 나중에 코드로 돌아오면
