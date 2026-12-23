@@ -2959,6 +2959,9 @@ filtered AS (
       AND {place_attribute_filter_sql("name_candidates")}
 ),
 compacted AS (
+    -- 이 CTE와 hits·ranked 끝의 ``OFFSET 0``은 계획 울타리다. 없으면 planner가 세 단계를 펴서
+    -- 비교 키 식(NFC·translate·정규식)을 열을 읽는 자리마다 다시 계산한다. 행을 저장하지 않고
+    -- 행마다 한 번만 계산한다(결과는 같다).
     -- 비교 키는 보이는 이름(주차장 표시 이름 포함)에서 만든다. tail은 첫 공백까지(지역명 —
     -- "안동 도산서원")를 뗀 나머지다. 공백이 없으면 이름 전체다.
     SELECT
@@ -2976,6 +2979,7 @@ compacted AS (
         {_search_bracket_latin_sql("name")} AS compact_bracket_name,
         {_search_category_group_sql("category")} AS category_search_group
     FROM filtered
+    OFFSET 0
 ),
 hits AS (
     -- 실효 검색 그룹(검색 전용): 관광·미분류로 저장됐어도 이름 끝말이 숙박·식음·지점이면 그 그룹.
@@ -2998,6 +3002,7 @@ hits AS (
           ELSE 0
         END AS search_group{region_hit_column}
     FROM compacted
+    OFFSET 0
 ),
 ranked AS (
     -- 이름 일치: 이름이 검색어와 같거나, 첫 낱말(지역명 — "안동 도산서원")을 뗀 나머지가
@@ -3038,6 +3043,7 @@ ranked AS (
     -- 검색 인지도(P6): 후보와 해시 결합한다(후보마다 PK 탐색을 두지 않는다).
     LEFT JOIN feature.feature_search_prominence AS prominence
       ON prominence.feature_id = hits.feature_id
+    OFFSET 0
 ),
 scored AS (
     SELECT
@@ -3116,6 +3122,9 @@ scored AS (
 -- 접어도 그 무리의 자리는 내려가지 않는다. 다른 도시의 같은 이름은 다른 무리다. 접기 키가 있는
 -- 행만 좁은 열로 창 함수를 돌리고(행 쌍 반조인은 후보 수의 제곱이었다), 숨길 행은 feature_id
 -- 해시 반조인으로 뺀다.
+-- 묶음은 ``COLLATE "C"``로 나눈다. 접기 키는 같은지만 보므로(결정적 collation의 같음은 바이트
+-- 같음) DB 기본 collation으로 정렬할 이유가 없고, glibc의 한글 비교는 훨씬 느리다. 화면에 보이는
+-- 순서는 이 정렬과 무관하게 ``(search_rank, -score, feature_id)``가 정한다.
 dedup_clusters AS (
     SELECT
         feature_id,
@@ -3125,21 +3134,23 @@ dedup_clusters AS (
         score,
         coord_5179,
         x_extension.ST_ClusterDBSCAN(coord_5179, {_SEARCH_DEDUP_RADIUS_M}, 1)
-          OVER (PARTITION BY dedup_key) AS dbscan_cluster,
+          OVER (PARTITION BY dedup_key COLLATE "C") AS dbscan_cluster,
         -- 공항(``_SEARCH_DEDUP_EXTRA_PREFIXES``)은 부지가 넓다 — 같은 이름 촬영지 행이 2 km 넘게
         -- 떨어진다(prod 인천 2,209 m·제주 613 m). 같은 이름의 공항 행이 있으면 그 공항
         -- ``_SEARCH_DEDUP_AIRPORT_RADIUS_M`` 안의 행을 한 무리로 본다.
         max(CASE WHEN left(category, 4) IN ({_SEARCH_DEDUP_EXTRA_PREFIXES_SQL})
-                 THEN x_extension.ST_X(coord_5179) END) OVER (PARTITION BY dedup_key) AS airport_x,
+                 THEN x_extension.ST_X(coord_5179) END)
+          OVER (PARTITION BY dedup_key COLLATE "C") AS airport_x,
         max(CASE WHEN left(category, 4) IN ({_SEARCH_DEDUP_EXTRA_PREFIXES_SQL})
-                 THEN x_extension.ST_Y(coord_5179) END) OVER (PARTITION BY dedup_key) AS airport_y
+                 THEN x_extension.ST_Y(coord_5179) END)
+          OVER (PARTITION BY dedup_key COLLATE "C") AS airport_y
     FROM scored
     WHERE dedup_key IS NOT NULL
 ),
 dedup_sized AS (
     SELECT
         clustered.*,
-        count(*) OVER (PARTITION BY dedup_key, dedup_cluster) AS dedup_size
+        count(*) OVER (PARTITION BY dedup_key COLLATE "C", dedup_cluster) AS dedup_size
     FROM (
         SELECT
             feature_id, dedup_key, category, search_rank, score,
@@ -3169,7 +3180,7 @@ dedup_ordered AS (
         min(search_rank) OVER cluster AS cluster_rank,
         max(score) OVER cluster AS cluster_score,
         row_number() OVER (
-            PARTITION BY dedup_key, dedup_cluster
+            PARTITION BY dedup_key COLLATE "C", dedup_cluster
             ORDER BY
                 CASE
                   WHEN dedup_size > 1 AND {_SEARCH_DEDUP_DEMOTED_PRIMARY_SQL} THEN 1
@@ -3178,7 +3189,7 @@ dedup_ordered AS (
                 search_rank ASC, score DESC, feature_id ASC
         ) AS dedup_position
     FROM dedup_sized
-    WINDOW cluster AS (PARTITION BY dedup_key, dedup_cluster)
+    WINDOW cluster AS (PARTITION BY dedup_key COLLATE "C", dedup_cluster)
 ),
 candidates AS (
     SELECT
