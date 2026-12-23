@@ -49,6 +49,7 @@ from .feature_operation_tracking import (
     declared_execution_scopes,
     resolve_run_execution_manifest,
 )
+from .refresh_policy_gate import POLICY_SKIP_MESSAGE, policy_skipped
 from .run_failure_detail import run_failure_detail
 from .run_scope import MapRunScopeMismatch, map_runs_filter, require_map_code_location
 
@@ -1718,6 +1719,9 @@ def _terminal_error(
             value = failure_detail.get(key)
             if value:
                 error[key] = value
+    if policy_skipped(run):
+        error["failure_reason"] = "refresh_policy_disabled"
+        error["error"] = POLICY_SKIP_MESSAGE
     return error
 
 

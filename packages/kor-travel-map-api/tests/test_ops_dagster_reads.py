@@ -236,16 +236,20 @@ def test_schedule_of_a_paused_dataset_offers_no_start_or_run(
     states = client.app.state.ops_refresh_states
     states["sync"] = {"paused": False, "running": True}
 
-    def reasons() -> dict[str, str | None]:
+    def blocked() -> tuple[set[str], str]:
         reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
-        return {a.action: a.disabled_reason for a in reply.data.items[0].allowed_actions}
+        item = reply.data.items[0]
+        return {
+            a.action for a in item.allowed_actions if a.disabled_reason == "POLICY_DISABLED"
+        }, item.note or ""
 
-    assert {k: v for k, v in reasons().items() if v == "POLICY_DISABLED"}.keys() == {
-        "schedule.start",
-        "job.launch",
-    }
+    actions, note = blocked()
+    assert actions == {"schedule.start", "job.launch"}
+    assert "갱신 정책이 꺼진 자료라" in note
     states["sync"]["paused"] = True
-    assert "POLICY_DISABLED" not in reasons().values()
+    actions, note = blocked()
+    assert not actions
+    assert "갱신 정책" not in note
 
 
 @pytest.mark.parametrize(

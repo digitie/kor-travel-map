@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { connection } from "next/server";
 
 import { AdminShell } from "@/components/admin-shell";
 
 export const metadata: Metadata = { title: "페이지를 찾을 수 없습니다 - kor-travel-map" };
 
 /**
- * 없는 주소. 요청 때 그린다. 빌드 때 미리 그리면 셸이 실제 주소를 몰라 현재 메뉴 없이 그려지고,
- * 브라우저가 그린 화면과 달라 hydration 오류가 난다.
+ * 없는 주소의 화면. `[...missing]`이 요청 때 부른다.
+ *
+ * 여기서 `connection()`을 부르지 않는다. Next가 이 화면을 모든 경로에 넣으므로 정적 화면이 모두 요청 때
+ * 그려진다(`scripts/check-static-pages.mjs`가 막는다).
  */
-export default async function NotFound() {
-  await connection();
+export default function NotFound() {
   return (
     <AdminShell title="페이지를 찾을 수 없습니다">
       <p className="text-sm text-text-secondary">

@@ -33,7 +33,7 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 #: forest로 옮기지 않아 계속 도는 자료. 나머지는 이관이 끝날 때까지 멈춘다(485).
-_STILL_COLLECTED = frozenset({"knps_cultural_resources", "knps_park_boundaries"})
+_STILL_COLLECTED = frozenset({"knps_cultural_resources"})
 
 _FAMILIES = (
     pytest.param(

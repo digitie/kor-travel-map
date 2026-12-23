@@ -131,6 +131,10 @@ _CALLS: dict[str, tuple[str, Callable[[AsyncKorTravelMapClient], Awaitable[Any]]
         "repo_resolve_feature_operation_memberships",
         lambda c: c.resolve_feature_operation_memberships(operation_key="k"),
     ),
+    "refresh_states": (
+        "repo_list_operation_refresh_states",
+        lambda c: c.list_operation_refresh_states(),
+    ),
     "resolve_dataset_membership": (
         "repo_resolve_operation_dataset_member",
         lambda c: c.resolve_feature_operation_dataset_membership(

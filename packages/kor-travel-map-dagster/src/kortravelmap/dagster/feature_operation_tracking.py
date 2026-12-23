@@ -46,6 +46,7 @@ from .quota_exhaustion import (
     raise_terminal_if_provider_schema_drift,
     raise_terminal_if_quota_exhausted,
 )
+from .refresh_policy_gate import disabled_datasets, run_operation_groups, skip_run
 from .run_deadline import run_deadline
 from .stall_watchdog import stall_watchdog
 from .upstream_requests import (
@@ -481,6 +482,19 @@ async def _guard_from_context_async(
     tags = cast(Mapping[str, object], run.tags)
     operation_key = _operation_key(tags)
     trigger_kind = _trigger_kind(tags)
+    declared = declared_execution_scopes(tags, boundary="resource_init")
+    # 정책 판정은 여기에만 둔다. 상태를 정리하는 sensor도 쓰는 `resolve_run_execution_manifest`에
+    # 두면 이미 끝난 run을 원장에 반영하지 못한다.
+    groups = run_operation_groups(run, operation_key)
+    if groups:
+        disabled = disabled_datasets(
+            run,
+            await client.list_operation_refresh_states(),
+            groups=groups,
+            declared=[scope.dataset_key for scope in declared or ()],
+        )
+        if disabled:
+            skip_run(context.instance, run, disabled)
     if operation_key is None or trigger_kind is None:
         return FeatureOperationExecutionGuard(
             client=client,
@@ -490,7 +504,6 @@ async def _guard_from_context_async(
             dagster_run_id=run.run_id,
             trigger_kind=None,
         )
-    declared = declared_execution_scopes(tags, boundary="resource_init")
     memberships = await resolve_run_execution_manifest(
         client,
         operation_key=operation_key,

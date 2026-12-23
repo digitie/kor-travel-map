@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -74,6 +75,43 @@ async def test_only_the_forest_datasets_are_paused(migrated_session: AsyncSessio
     assert points["knps_cultural_resources"]
     assert not points["knps_shelters"]
     assert all(states["feature_notice_krforest_landslide_forecast_issues_job"].values())
+
+
+async def test_only_other_datasets_run_even_if_every_schedule_is_left_on(
+    migrated_session: AsyncSession,
+) -> None:
+    """저장된 상태 때문에 일정이 켜져 있어도 head의 정책으로는 12개만 시작에서 멈춘다."""
+    from kortravelmap.dagster.refresh_policy_gate import disabled_datasets, run_operation_groups
+    from kortravelmap.dagster.schedules import (
+        FEATURE_LOAD_SCHEDULE_SPECS,
+        KNPS_DATASET_SCHEDULE_SPECS,
+    )
+
+    states = await list_operation_refresh_states(migrated_session)
+    stopped: set[str] = set()
+    ran: set[str] = set()
+    for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS):
+        run = SimpleNamespace(
+            job_name=spec.job_name, run_config=spec.run_config, asset_selection=None
+        )
+        disabled = disabled_datasets(
+            run,
+            states,
+            groups=run_operation_groups(run, None),
+            declared=[scope.dataset_key for scope in spec.execution_scopes],
+        )
+        stopped.update(disabled)
+        if not disabled:
+            ran.add(spec.schedule_name)
+    assert stopped == PAUSED
+    assert {
+        "feature_notice_krforest_landslide_forecast_issues_job",
+        "feature_place_knps_points_job",
+    } <= {
+        spec.job_name
+        for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS)
+        if spec.schedule_name in ran
+    }
 
 
 async def test_running_the_pause_again_changes_nothing(migrated_session: AsyncSession) -> None:

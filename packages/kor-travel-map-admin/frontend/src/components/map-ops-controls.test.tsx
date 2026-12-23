@@ -140,6 +140,23 @@ it("도메인 취소 제한을 보존하고 허용된 스케줄·센서만 표�
   expect(commands).not.toHaveBeenCalled();
 });
 
+it("화면을 연 뒤 정책이 꺼져 409로 막히면 목록을 다시 읽어 한국어 안내를 보인다", async () => {
+  const { config, commands } = setup(<MapScheduleBoard />, ["schedule.start"]);
+  const note = "갱신 정책이 꺼진 자료라 시작하거나 바로 실행할 수 없습니다.";
+  commands.mockImplementation(async () => {
+    config.schedules = [{
+      ...schedule, src_ver: "two", cron: "0 5 1 * *", note,
+      allowed_actions: [{ action: "schedule.start", tier: 1, disabled_reason: "POLICY_DISABLED" }],
+    } as typeof schedule];
+    return Response.json({ result: "blocked", code: "POLICY_DISABLED" }, { status: 409 });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "스케줄 켜기" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /켜기|실행|확인/ }));
+  await screen.findByText(note);
+  expect(screen.getByRole("button", { name: "스케줄 켜기" }).hasAttribute("disabled")).toBe(true);
+  expect(commands).toHaveBeenCalledTimes(1);
+});
+
 it.each(["session", "revision", "actions"])("전송 직전 %s 권한 회수 시 동작 요청 없이 화면을 폐기한다", async field => {
   const { config, commands } = setup(<MapFailures signature={signature} />);
   const button = await screen.findByRole("button", { name: "확인 처리" });

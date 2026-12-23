@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -49,6 +50,7 @@ from tests.integration._owned_pg import (
 from tests.integration._owned_pg import (
     scalar_engines as scalar_engines,
 )
+from tests.integration._refresh_policy import refresh_policies_enabled
 from tests.integration.test_canonical_provider_operations import (
     _resource_init_context,
     _tracking_context,
@@ -59,7 +61,17 @@ from tests.integration.test_heritage_collector_tracking import (
 )
 from tests.integration.test_hiking_course_load import _Trail, _trail
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("trail_policies_enabled")]
+
+
+@pytest.fixture
+async def trail_policies_enabled(scalar_engines) -> AsyncIterator[None]:
+    """485가 끈 등산로 정책을 켠다."""
+    admin, _runtime = scalar_engines
+    async with refresh_policies_enabled(admin, ["krforest_mountain_trails", "knps_trails"]):
+        yield
+
+
 _AT = datetime(2026, 11, 28, 9, tzinfo=ZoneInfo("Asia/Seoul"))
 _OPERATION = "feature_route_krforest_mountain_trails_job"
 _KNPS_OPERATION = "feature_geometry_knps_records_job"

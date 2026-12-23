@@ -757,8 +757,8 @@ async def _schedule_command(
                 command_id=UUID(ctx.action_id),
                 operation=operation,
             )
-        except dagster_schedule_service.DagsterSchedulePolicyDisabled:
-            return _blocked("POLICY_DISABLED")
+        except dagster_schedule_service.DagsterSchedulePolicyDisabled as exc:
+            return _blocked("POLICY_DISABLED", {"message": str(exc)})
         except dagster_schedule_service.DagsterScheduleValidationError:
             # 저장 전 판정(cron 형식·스케줄 없음) — 효과가 없었다.
             return _rejected("PARAM_INVALID_CRON" if command == "update" else "SCHEDULE_INVALID")

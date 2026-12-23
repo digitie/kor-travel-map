@@ -72,6 +72,12 @@ class DagsterScheduleValidationError(ValueError):
     """운영자 schedule 입력이 실행 전에 거부되었음을 나타낸다."""
 
 
+POLICY_DISABLED_MESSAGE: Final = (
+    "갱신 정책이 꺼진 자료라 시작하거나 바로 실행할 수 없습니다. "
+    "데이터셋 화면에서 정책을 확인하세요."
+)
+
+
 class DagsterSchedulePolicyDisabled(DagsterScheduleValidationError):
     """schedule이 싣는 자료의 갱신 정책이 모두 꺼져 있어 시작하거나 실행하지 않는다."""
 
@@ -340,9 +346,7 @@ async def _require_policy_enabled(session: AsyncSession, schedule: DagsterSchedu
         job_name=schedule.pipeline_name,
         execution_scopes_tag=schedule._execution_scopes_tag,
     ):
-        raise DagsterSchedulePolicyDisabled(
-            "이 스케줄이 수집하는 데이터셋의 갱신 정책이 꺼져 있습니다."
-        )
+        raise DagsterSchedulePolicyDisabled(POLICY_DISABLED_MESSAGE)
 
 
 def _cron_part_is_valid(part: str, *, min_value: int, max_value: int) -> bool:

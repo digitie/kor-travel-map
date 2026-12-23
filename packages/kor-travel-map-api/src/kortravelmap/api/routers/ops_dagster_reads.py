@@ -317,17 +317,22 @@ def _schedule(
             override_cron = overrides.get(row["name"])
             override_effective = None if override_cron is None else override_cron == cron
         job = row.get("pipelineName")
+        policy_disabled = dagster_schedule_service.schedule_policy_disabled(
+            refresh_states,
+            job_name=job,
+            execution_scopes_tag=dagster_graphql.definition_tag(row, EXECUTION_SCOPES_TAG),
+        )
+        if policy_disabled:
+            # 공용 화면은 막힌 이유를 코드로만 보인다. 행의 안내로 뜻을 함께 보인다.
+            policy_note = dagster_schedule_service.POLICY_DISABLED_MESSAGE
+            note = f"{policy_note} {note}" if note else policy_note
         allowed = ops_actions.schedule_allowed_actions(
             status=status,
             default_status=default,
             principal=principal,
             override_cron=override_cron,
             current_cron=cron,
-            policy_disabled=dagster_schedule_service.schedule_policy_disabled(
-                refresh_states,
-                job_name=job,
-                execution_scopes_tag=dagster_graphql.definition_tag(row, EXECUTION_SCOPES_TAG),
-            ),
+            policy_disabled=policy_disabled,
         )
         if overrides is None:
             # override 저장소를 못 읽었다 — 저장·해제 판정을 하지 않는다.

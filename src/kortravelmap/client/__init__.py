@@ -327,6 +327,9 @@ from kortravelmap.infra.price_repo import (
     load_price_values as repo_load_price_values,
 )
 from kortravelmap.infra.provider_field_candidates import arm_provider_field_shadow
+from kortravelmap.infra.provider_refresh_policy_repo import (
+    list_operation_refresh_states as repo_list_operation_refresh_states,
+)
 from kortravelmap.infra.search_prominence_repo import (
     SearchProminenceRefreshResult,
     refresh_search_prominence,
@@ -1526,6 +1529,12 @@ class AsyncKorTravelMapClient:
                 session,
                 operation_key=operation_key,
             )
+
+    async def list_operation_refresh_states(self) -> dict[str, dict[str, bool]]:
+        """operation key → 자료 → 갱신 정책이 켜져 있는지."""
+        async with self._session_factory() as session, session.begin():
+            await apply_transaction_limits(session)
+            return await repo_list_operation_refresh_states(session)
 
     async def resolve_frozen_feature_operation_datasets(
         self,

@@ -84,7 +84,9 @@ export function useMapControls(access: MapAccess, refresh: () => void) {
       checkStatus: id => adapter().checkStatus(id),
       resolve: (id, body) => adapter().resolve(id, body),
       onResult: ({ result }) => {
-        if (!lifetime.current?.signal.aborted && (result === "accepted" || result === "unchanged")) refreshRef.current();
+        // 막혔으면 화면이 오래된 것이다. 다시 읽으면 행이 막힌 이유를 안내한다.
+        const reread = result === "accepted" || result === "unchanged" || result === "blocked";
+        if (reread && !lifetime.current?.signal.aborted) refreshRef.current();
       },
     };
   }, [access]);

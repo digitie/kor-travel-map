@@ -224,6 +224,9 @@ PinVi·concierge에는 손대지 않는다. Map 전체를 멈추고 모든 Map r
   계속 돌려야 하는 것은 그 행이 아니라 `RUNNING_BY_DEFAULT_SCHEDULES`에 이름을 넣어(PR) 정한다. 일부러 둔 예외
   (예: MOIS 캠페인 동안 켠 `feature_place_mois_licenses_continuation_sensor`)만 행으로 남긴다. `status`의 `override`
   줄이 그 목록이다 — 예외가 아니면 코드로 옮기거나 `reset`한다.
+- **484 이하 이미지로 되돌린 뒤에는 숲·산 일정을 `reset`하지 않는다.** 옛 코드의 기본값은 RUNNING이라 저장된 정지가
+  `override`로 보이지만, 지우면 수집이 시작된다. 되돌리기 전에 정지 행이 있는지와 `kor_travel_geo_release_sensor`가
+  정지인지 확인한다(`docs/runbooks/common-dagster.md` §숲·산 자료 수집 정지).
 - **회전 freeze의 되돌리기는 `reset`이다.** `unfreeze`는 지금 코드 기본값이 RUNNING인 것을 `reset`하고(저장 행이 남지
   않는다), 코드 기본값이 STOPPED인데 스냅샷이 RUNNING으로 적은 것만 `start`한다(예외 보존, `override` 줄). 기본값은
   스냅샷이 아니라 **회전 뒤 지금 정의**에서 읽는다 — 회전이 기본값을 바꾼 정의를 실었으면 그 값으로 수렴한다.
