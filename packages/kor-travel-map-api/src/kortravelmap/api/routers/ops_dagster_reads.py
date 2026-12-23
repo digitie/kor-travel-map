@@ -305,7 +305,7 @@ def _schedule(
     ):
         raise _error()
     status, default = state["status"], row["defaultStatus"]
-    cron = row.get("cronSchedule")
+    cron = dagster_graphql.cron_text(row.get("cronSchedule"))
     default_cron: str | None = None
     override_cron: str | None = None
     override_effective: bool | None = None

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Sequence
 from functools import lru_cache
 from typing import Final
 
@@ -104,7 +105,10 @@ def load_schedule_cron_overrides() -> dict[str, str]:
         return {}
 
 
-def cron_for_schedule(schedule_name: str, default_cron: str) -> str:
-    """Return DB override cron if present, otherwise the code default."""
+def cron_for_schedule(
+    schedule_name: str, default_cron: str | Sequence[str]
+) -> str | list[str]:
+    """저장된 override가 있으면 그 cron 하나, 없으면 코드 기본값(여럿일 수 있다)."""
 
-    return load_schedule_cron_overrides().get(schedule_name, default_cron)
+    code_default = default_cron if isinstance(default_cron, str) else list(default_cron)
+    return load_schedule_cron_overrides().get(schedule_name, code_default)

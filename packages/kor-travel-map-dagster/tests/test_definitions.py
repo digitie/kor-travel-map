@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -22,7 +22,7 @@ from dagster._core.remote_origin import (
     RemoteJobOrigin,
     RemoteRepositoryOrigin,
 )
-from dagster._utils.schedules import cron_string_iterator
+from dagster._utils.schedules import cron_string_iterator, schedule_execution_time_iterator
 from kortravelcommon.dagster import PROJECT_TAG
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_DATASETS
 from kortravelmap.providers.knps import PROVIDER_NAME as KNPS_PROVIDER_NAME
@@ -304,7 +304,10 @@ def test_feature_load_schedules_registered_with_kst_cron() -> None:
         schedule = defs.resolve_schedule_def(schedule_name)
         job = defs.resolve_job_def(spec.job_name)
         assert schedule.name == schedule_name
-        assert schedule.cron_schedule == spec.cron_schedule
+        expected_cron = spec.cron_schedule
+        assert schedule.cron_schedule == (
+            expected_cron if isinstance(expected_cron, str) else list(expected_cron)
+        )
         assert schedule.execution_timezone == KST_TIMEZONE
         assert schedule.default_status == default_schedule_status(schedule_name)
         assert schedule.job_name == spec.job_name
@@ -516,8 +519,8 @@ def test_a_long_queued_run_alone_does_not_block_forever() -> None:
         "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
     )
     job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
-    # 하루 6회(4시간 간격) → 12시간.
-    assert queued_stale_after_seconds(schedule.cron_schedule) == 3 * 4 * 3600
+    # 가장 잦은 달(5~10월)이 매시 → 3시간.
+    assert queued_stale_after_seconds(schedule.cron_schedule) == 3 * 3600
     assert queued_stale_after_seconds("*/10 * * * *") == QUEUED_STALE_FLOOR_SECONDS
 
     with DagsterInstance.local_temp() as instance:
@@ -693,13 +696,15 @@ def _global_run_timeout_seconds() -> int:
     return timeout
 
 
-def _minimum_firing_interval_seconds(cron_schedule: str) -> float:
+def _minimum_firing_interval_seconds(cron_schedule: str | tuple[str, ...]) -> float:
     """이 cron이 두 발화 사이에 두는 **최소** 간격.
 
     `0 1,5,9 * * *`처럼 불균등한 cron이 있으므로 평균이나 첫 간격이 아니라 최소를
     본다. 계산은 Dagster 자신의 cron 엔진으로 한다 — scheduler가 실제로 쓰는 것과
-    갈라질 수 없다.
+    갈라질 수 없다. cron이 여럿이면 가장 잦은 것으로 본다.
     """
+    if not isinstance(cron_schedule, str):
+        return min(_minimum_firing_interval_seconds(cron) for cron in cron_schedule)
     start = datetime(2026, 1, 1, tzinfo=ZoneInfo(KST_TIMEZONE))
     iterator = cron_string_iterator(start.timestamp(), cron_schedule, KST_TIMEZONE)
     fires = [next(iterator) for _ in range(9)]
@@ -812,10 +817,35 @@ def test_datagokr_file_data_schedules_cover_all_curated_datasets() -> None:
         }
 
 
+def test_landslide_schedule_is_hourly_in_season_and_every_four_hours_otherwise() -> None:
+    """5~10월은 매시, 나머지 달은 4시간마다다. 달이 바뀔 때 비거나 겹치지 않는다."""
+    schedule = defs.resolve_schedule_def(
+        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+    )
+    zone = ZoneInfo(KST_TIMEZONE)
+    start = datetime(2027, 1, 1, tzinfo=zone)
+    end = datetime(2028, 1, 1, tzinfo=zone)
+    fires: list[datetime] = []
+    for tick in schedule_execution_time_iterator(
+        start.timestamp(), schedule.cron_schedule, KST_TIMEZONE
+    ):
+        if tick >= end:
+            break
+        fires.append(tick)
+
+    assert len(fires) == len(set(fires))
+    assert {tick.minute for tick in fires} == {20}
+    for month in range(1, 13):
+        hours = {tick.hour for tick in fires if tick.month == month}
+        assert hours == (set(range(24)) if 5 <= month <= 10 else {1, 5, 9, 13, 17, 21}), month
+    gaps = [later - earlier for earlier, later in zip(fires[:-1], fires[1:], strict=True)]
+    assert max(gaps) == timedelta(hours=4)
+
+
 def test_mois_localdata_source_sync_schedule_registered() -> None:
     schedule = defs.resolve_schedule_def("mois_localdata_source_sync_weekly_schedule")
     assert schedule.name == "mois_localdata_source_sync_weekly_schedule"
-    assert schedule.cron_schedule == "0 4 * * 1"
+    assert schedule.cron_schedule == "10 22 * * 0"
     assert schedule.execution_timezone == KST_TIMEZONE
     assert schedule.default_status == DefaultScheduleStatus.RUNNING
     assert schedule.job_name == "mois_localdata_source_sync"

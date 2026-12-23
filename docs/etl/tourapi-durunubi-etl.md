@@ -8,8 +8,7 @@
 - dataset: `python-visitkorea-api` / `tourapi_durunubi_courses` (migration `tourapi_durunubi_dataset` revision — 번호는
   머지 순서로 정해진다).
 - job/asset: `feature_route_tourapi_durunubi_courses_job` / `feature_route_tourapi_durunubi_courses`(pool `GEO_HEAVY_POOL`),
-  schedule `feature_route_tourapi_durunubi_courses_monthly_schedule`(매월 6일 05:35 KST — 04:45는 관광지 매일 적재와 겹쳐
-  비켰다, 기본 STOPPED), run 상한 1시간(`hard_runtime_seconds` — pool 안 적재라 freshness 상한과 다른 칸).
+  schedule `feature_route_tourapi_durunubi_courses_monthly_schedule`(매월 19일 03:10 KST, 기본 STOPPED), run 상한 1시간(`hard_runtime_seconds` — pool 안 적재라 freshness 상한과 다른 칸).
 
 ## 흐름
 

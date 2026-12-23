@@ -134,16 +134,16 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | schedule | job | cron |
 |----------|-----|------|
 | `feature_event_visitkorea_festivals_daily_schedule` | `feature_event_visitkorea_festivals_job` | `35 4 * * *` |
-| `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `15 2 2 * *` |
-| `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `25 3 2 * *` |
-| `feature_place_mois_licenses_monthly_schedule` | `feature_place_mois_licenses_job` | `35 4 2 * *` |
+| `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `25 2 7 * *` |
+| `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `5 4 * * 3` |
+| `feature_place_mois_licenses_monthly_schedule` | `feature_place_mois_licenses_job` | `20 10 18 * *` |
 | `feature_place_knps_points_monthly_schedule` | `feature_place_knps_points_job` | `45 3 3 * *` |
 | `feature_geometry_knps_records_monthly_schedule` | `feature_geometry_knps_records_job` | `15 4 3 * *` |
 | `feature_{place_knps_points,geometry_knps_records}_<dataset>_monthly_schedule` | 같은 KNPS job | 기본 cron + 2분 간격 (#1450) |
 | `feature_place_kor_travel_concierge_youtube_monthly_schedule` | `feature_place_kor_travel_concierge_youtube_job` | `40 3 3 * *` |
 | `feature_route_krforest_mountain_trails_monthly_schedule` | `feature_route_krforest_mountain_trails_job` | `0 2 1 * *` |
 | `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `15 2 1 * *` |
-| `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | `20 1,5,9,13,17,21 * * *` |
+| `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | 5~10월 `20 * * 5-10 *`, 나머지 달 `20 1,5,9,13,17,21 * 1-4,11,12 *` |
 
 숲·산 일정은 forest 이관이 끝날 때까지 멈춰 둔다. 대상과 다시 켜는 방법은 `docs/runbooks/common-dagster.md` §숲·산 자료 수집 정지에 있다.
 

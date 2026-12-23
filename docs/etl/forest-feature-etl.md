@@ -251,7 +251,7 @@ await upsert_weather_values(session, values)
 | `feature_route_krforest_dulle_trails` | `krforest_dulle_trails` | `35 4 4 * *` (월 1회) | `features_route` |
 | `feature_weather_krforest_mountain_weather` _(C05B)_ | `krforest_mountain_weather` | 하루 6회 (`0 1,5,9,13,17,21 * * *`) | `features_weather` |
 | `feature_weather_krforest_wildfire_risk_forecast` _(C05C)_ | `krforest_wildfire_risk_forecast` | 하루 6회 (`10 1,5,9,13,17,21 * * *`) | `features_weather` |
-| `feature_notice_krforest_landslide_forecast_issues` _(C05D)_ | `krforest_landslide_forecast_issues` | 하루 6회 (`20 1,5,9,13,17,21 * * *`) | `features_notice` |
+| `feature_notice_krforest_landslide_forecast_issues` _(C05D)_ | `krforest_landslide_forecast_issues` | 5~10월 `20 * * 5-10 *`, 나머지 달 `20 1,5,9,13,17,21 * 1-4,11,12 *` | `features_notice` |
 
 ConcurrencyConfig: `krforest_api: max_concurrent=1`.
 

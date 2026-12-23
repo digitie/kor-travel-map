@@ -23,7 +23,7 @@ QUEUED인 run만 남았으면 공용 ``queued_stale_after_seconds`` 규칙대로
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from itertools import islice, pairwise
 from typing import Any, Final
 
@@ -65,25 +65,30 @@ _CRON_PROBE_START: Final[float] = 1_800_000_000.0
 _CRON_PROBE_FIRES: Final[int] = 64
 
 
-def queued_stale_after_seconds(cron_schedule: str) -> float:
+def queued_stale_after_seconds(cron_schedule: str | Sequence[str]) -> float:
     """cron 최소 발화 간격의 ``QUEUED_STALE_PERIODS``배, 하한 ``QUEUED_STALE_FLOOR_SECONDS``.
+
+    cron이 여럿이면 그중 가장 잦은 것으로 잰다.
 
     측정은 code location 로드 시점이다. 운영 UI가 저장한 override가 범위 검사만 통과하고 실제로는
     발화하지 않는 cron(예: ``0 0 31 4 *``)이면 측정이 실패한다 — 그 schedule 하나 때문에 location
     전체가 로드되지 않게 하한으로 물러난다(Dagster는 그런 cron도 정의로 받고 발화하지 않을 뿐이다).
     """
     try:
-        fires = list(
-            islice(
-                cron_string_iterator(
-                    start_timestamp=_CRON_PROBE_START,
-                    cron_string=cron_schedule,
-                    execution_timezone=KST_TIMEZONE,
-                ),
-                _CRON_PROBE_FIRES,
+        shortest = min(
+            (later - earlier).total_seconds()
+            for cron in ([cron_schedule] if isinstance(cron_schedule, str) else cron_schedule)
+            for earlier, later in pairwise(
+                islice(
+                    cron_string_iterator(
+                        start_timestamp=_CRON_PROBE_START,
+                        cron_string=cron,
+                        execution_timezone=KST_TIMEZONE,
+                    ),
+                    _CRON_PROBE_FIRES,
+                )
             )
         )
-        shortest = min((later - earlier).total_seconds() for earlier, later in pairwise(fires))
     except Exception:  # noqa: BLE001 — 측정 실패가 location 로드를 막지 않게(위 docstring)
         _LOGGER.warning(
             "cron 간격을 잴 수 없어 멈춘 QUEUED 상한을 하한으로 둡니다: %r", cron_schedule
@@ -107,7 +112,7 @@ def map_schedule(
     *,
     name: str,
     job: Any,
-    default_cron: str,
+    default_cron: str | Sequence[str],
     coalesce: bool = True,
     **kwargs: Any,
 ) -> ScheduleDefinition:

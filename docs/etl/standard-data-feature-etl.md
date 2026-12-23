@@ -260,7 +260,7 @@ schedule을 지웠고 migration 449가 operation을 끄고 dataset을 비활성�
   (krforest와 같은 경로) — 다음 적재에 없는 시장은 은퇴한다. **0행 snapshot은 실패시킨다**(datagokr는
   resultCode 03을 빈 페이지로 주므로 "못 받았음"이 "없음"으로 읽혀 전부 은퇴할 수 있다). replay run은
   은퇴·봉인·sync 성공 기록을 하지 않는다.
-- schedule `feature_place_standard_traditional_markets_monthly_schedule`(`40 5 5 * *`, 기본 STOPPED).
+- schedule `feature_place_standard_traditional_markets_monthly_schedule`(`10 3 5 * *`, 기본 STOPPED).
 
 ## 8. EtlJobSpec
 
@@ -397,7 +397,7 @@ Open API `tn_pubr_public_cty_park_info_api`는 운영 키 활용신청이 없어
 - dedup: TourAPI 관광지(`01050200`만)·관광지 표준데이터와 반경 300 m `score_or_same_name` 쌍, 그리고 **같은
   dataset 안** 이름이 같고 50 m 안인 sibling(적재 대상에서 49쌍). 병합 뒤 base는 ADR-133 대표(먼저 붙은
   TourAPI)가 쓰고 `park_se` 등 표준데이터 값은 보조 관측이다.
-- schedule `feature_place_standard_city_parks_monthly_schedule`(`50 5 5 * *`, 기본 STOPPED).
+- schedule `feature_place_standard_city_parks_monthly_schedule`(`10 3 14 * *`, 기본 STOPPED).
 - kill switch `KOR_TRAVEL_MAP_STANDARD_CITY_PARKS_ENABLED`(기본 true) — false면 원천을 받기 전에 재시도 없이 실패.
   은퇴 가드 상한 `KOR_TRAVEL_MAP_STANDARD_RETIRE_MAX_ABSENT_RATIO`(기본 0.10, 1.0 = 가드 끔).
 
@@ -421,5 +421,5 @@ Open API `tn_pubr_public_cty_park_info_api`는 운영 키 활용신청이 없어
   도시공원과 같다 — 한 기관 파일(예: 한국어촌어항공단 150)이 병합에서 빠지면 멈춘다.
 - dedup: TourAPI 관광지·관광지 표준데이터와 반경 300 m `score_or_same_name` 쌍, 같은 dataset 안 이름이 같고
   50 m 안인 sibling(실측 0쌍).
-- schedule `feature_place_standard_rural_experience_villages_monthly_schedule`(`55 5 5 * *`, 기본 STOPPED).
+- schedule `feature_place_standard_rural_experience_villages_monthly_schedule`(`30 3 14 * *`, 기본 STOPPED).
 - kill switch `KOR_TRAVEL_MAP_STANDARD_RURAL_EXPERIENCE_VILLAGES_ENABLED`(기본 true), 은퇴 가드 상한은 위와 같다.

@@ -61,4 +61,4 @@ Dagster GraphQL은 n150 `127.0.0.1:11002`(공용 webserver, host network)다.
 3. 완료 기준: `full_coverage=true`·`outcome=complete`·`geocode_degraded` 없음인 run 하나. 그 run이 curation seal과
    provider sync 성공을 남긴다(봉인). degraded면 다음 run이 빈 답 행만 다시 조회하고, 연속 두 번이면 붉게 끝난다 —
    geo 해당 지역 layer를 확인한다.
-4. 봉인 뒤 월간 schedule(`feature_place_mois_licenses_monthly_schedule`, 매월 2일 04:35)이 바뀐 행만 갱신한다.
+4. 봉인 뒤 월간 schedule(`feature_place_mois_licenses_monthly_schedule`, 매월 18일 10:20)이 바뀐 행만 갱신한다.

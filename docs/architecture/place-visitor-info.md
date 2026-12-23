@@ -76,7 +76,7 @@
        지운다. provider `HeritageDetail.images` 기본값이 빈 tuple이라 "받았는데 비었다"와 "받지 않았다"를 값으로 가를 수
        없어 raw 기록 여부를 이 설정에 묶었다 — 그래야 대표 이미지만 있고 목록이 빈 장소도 켤 때 hash가 바뀌어 채워지고,
        끌 때 지워진다. 라이브러리 변환 함수의 기본값은 끔이다(`include_unverified_images=False`).
-     - **반영 시점.** 국가유산 적재는 **월 1회**(`feature_place_krheritage_items_monthly_schedule`, `15 2 2 * *`)다. 켜기
+     - **반영 시점.** 국가유산 적재는 **월 1회**(`feature_place_krheritage_items_monthly_schedule`, `25 2 7 * *`)다. 켜기
        (첫 채움)와 끄기의 저장값 정리는 다음 정기 run까지 기다리지 않으려면 `feature_place_krheritage_items_job`을 수동으로
        돌린다. 공개 응답의 감춤(①)은 api 재기동만으로 즉시다.
      - **이미지 호출 실패.** 상세처럼 재시도 경계·upstream 계수를 지나지만, 재시도까지 실패하면 **경고를 남기고 그 장소만

@@ -19,7 +19,7 @@
 
 ## 2. 갱신 주기
 
-하루 6회(`20 1,5,9,13,17,21 * * *`)다. 산사태 발령·해제가 예보 갱신 주기를 따른다. 해양 지수·관측값을 임의 문턱으로 notice로 만들지
+산사태가 잦은 5~10월은 매시(`20 * * 5-10 *`), 나머지 달은 하루 6회(`20 1,5,9,13,17,21 * 1-4,11,12 *`)다. 해양 지수·관측값을 임의 문턱으로 notice로 만들지
 않는다.
 
 ## 2.5 카테고리 매핑
@@ -236,7 +236,7 @@ def landslide_forecast_issues_to_bundles(
 
 | asset | dataset_key | cron | group |
 |-------|-------------|------|-------|
-| `feature_notice_krforest_landslide_forecast_issues` | `krforest_landslide_forecast_issues` | `20 1,5,9,13,17,21 * * *` | `features_notice` |
+| `feature_notice_krforest_landslide_forecast_issues` | `krforest_landslide_forecast_issues` | 5~10월 `20 * * 5-10 *`, 나머지 달 `20 1,5,9,13,17,21 * 1-4,11,12 *` | `features_notice` |
 
 ConcurrencyConfig: provider별 `max_concurrent=1`.
 

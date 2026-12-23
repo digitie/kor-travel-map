@@ -547,17 +547,17 @@ standalone·격리 live 환경에서 daemon을 띄우면 기본 RUNNING schedule
 | `feature_event_visitkorea_festivals_daily_schedule` | `feature_event_visitkorea_festivals_job` | `35 4 * * *` | TourAPI 축제·행사 매일(유일한 축제 원천, 2026-11-10 — 표준데이터 축제·보강 job 퇴역) |
 | `feature_route_krforest_mountain_trails_monthly_schedule` | `feature_route_krforest_mountain_trails_job` | `25 4 4 * *` | 산림청 등산로 월 1회(C05A) (수집 정지, [common-dagster](../runbooks/common-dagster.md#숲산-자료-수집-정지)) |
 | `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `35 4 4 * *` | 산림청 둘레길 월 1회(C05A) (수집 정지, [common-dagster](../runbooks/common-dagster.md#숲산-자료-수집-정지)) |
-| `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | `20 1,5,9,13,17,21 * * *` | 산림청 산사태 예보발령·해제 하루 6회(C05D) |
-| `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `15 2 2 * *` | 국가유산 item 월 1회 |
-| `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `25 3 2 * *` | 국가유산 행사 월 1회 |
-| `feature_place_mois_licenses_monthly_schedule` | `feature_place_mois_licenses_job` | `35 4 2 * *` | MOIS 재개형 적재 월 1회 시작(활성 run과 합침, ADR-108) |
+| `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | 5~10월 `20 * * 5-10 *`, 나머지 달 `20 1,5,9,13,17,21 * 1-4,11,12 *` | 산림청 산사태 예보발령·해제(C05D). 5~10월 매시, 나머지 달 4시간마다 |
+| `feature_place_krheritage_items_monthly_schedule` | `feature_place_krheritage_items_job` | `25 2 7 * *` | 국가유산 item 월 1회 |
+| `feature_event_krheritage_events_monthly_schedule` | `feature_event_krheritage_events_job` | `5 4 * * 3` | 국가유산 행사 주 1회(수). 이름은 그대로 둔다 |
+| `feature_place_mois_licenses_monthly_schedule` | `feature_place_mois_licenses_job` | `20 10 18 * *` | MOIS 재개형 적재 월 1회 시작(활성 run과 합침, ADR-108) |
 | `feature_place_knps_points_monthly_schedule` | `feature_place_knps_points_job` | `45 3 3 * *` | KNPS point 월 1회(노브 dataset) |
 | `feature_place_knps_points_<dataset>_monthly_schedule` | `feature_place_knps_points_job` | `47~53 3 3 * *` | 나머지 KNPS point dataset마다 1개(registry 유도, #1450) |
 | `feature_geometry_knps_records_monthly_schedule` | `feature_geometry_knps_records_job` | `15 4 3 * *` | KNPS geometry 월 1회(노브 dataset) |
 | `feature_geometry_knps_records_<dataset>_monthly_schedule` | `feature_geometry_knps_records_job` | `17~19 4 3 * *` | 나머지 적재 대상 KNPS geometry dataset마다 1개(위험지역·선형시설 제외, #1450) |
 | `feature_place_kor_travel_concierge_youtube_monthly_schedule` | `feature_place_kor_travel_concierge_youtube_job` | `40 3 3 * *` | kor-travel-concierge YouTube 후보 월 1회 |
-| `feature_place_mcst_culture_monthly_schedule` | `feature_place_mcst_culture_job` | `30 4 3 * *` | MCST 문화 파일데이터 13종 월 1회 |
-| `mois_localdata_source_sync_weekly_schedule` | `mois_localdata_source_sync` | `0 4 * * 1` | MOIS LOCALDATA source DB sync 주 1회 |
+| `feature_place_mcst_culture_monthly_schedule` | `feature_place_mcst_culture_job` | `25 2 8 * *` | MCST 문화 파일데이터 13종 월 1회 |
+| `mois_localdata_source_sync_weekly_schedule` | `mois_localdata_source_sync` | `10 22 * * 0` | MOIS LOCALDATA source DB sync 주 1회 |
 | `consistency_dedup_refresh_daily_schedule` | `consistency_dedup_refresh` | `45 5 * * *` | F1~F10 consistency report(첫 step) + DB 기준 dedup 후보 refresh + 다시 내보내지 않은 pending 후보 재채점(2026-11-30, data-model §9.2) |
 
 MOIS 적재 run은 시간 상한(기본 4시간)에서 멈추고 `kor_travel_map.mois_load.outcome=budget_exhausted`를

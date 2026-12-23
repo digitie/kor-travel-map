@@ -574,7 +574,7 @@ bulk insert가 30k 파라미터 초과 가능 → `psycopg.copy_*` 자동 분기
 |------------------|-------------|------|---------------|------|
 | `mois_source_db_full` | (Step A, mois-api 자체 책임) | A | `0 2 * * 1` (주 1회 월) | — |
 | `mois_source_db_incremental` | (Step A 옵션) | A | `0 3 * * *` (일 1회) | mois_source_db_full |
-| `feature_place_mois_licenses` | `mois_license_features_bulk` | B | `0 4 * * 1` (월 04:00) | mois_source_db_full |
+| `feature_place_mois_licenses` | `mois_license_features_bulk` | B | `20 10 18 * *` (매월 18일 10:20) | mois_source_db_full |
 | `feature_place_mois_licenses_incremental` | `mois_license_features_history` | C | `0 5 * * *` (일 05:00) | mois_source_db_incremental |
 | `feature_place_mois_licenses_closed_purge` | `mois_license_features_closed` | B/C 부속 | `0 6 * * 1` | feature_place_mois_licenses |
 

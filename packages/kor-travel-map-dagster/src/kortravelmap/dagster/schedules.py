@@ -80,7 +80,8 @@ class FeatureLoadScheduleSpec:
     asset: AssetsDefinition
     job_name: str
     schedule_name: str
-    cron_schedule: str
+    cron_schedule: str | tuple[str, ...]
+    """코드 기본 cron. 달마다 주기가 다르면 겹치지 않는 cron 여럿을 둔다."""
     description: str
     run_config: Mapping[str, Any] | None = None
     max_runtime_seconds: int | None = None
@@ -101,13 +102,23 @@ class FeatureLoadScheduleSpec:
     """
 
 
+LANDSLIDE_FORECAST_CRONS: Final[tuple[str, str]] = (
+    "20 * * 5-10 *",
+    "20 1,5,9,13,17,21 * 1-4,11,12 *",
+)
+"""산사태 예보 적재 시각. 두 cron의 달은 겹치지 않고 열두 달을 채운다."""
+
+
 _DATAGOKR_FILEDATA_MONTHLY_CRONS: Final[tuple[str, ...]] = (
-    "52 4 4 * *",
+    "20 3 9 * *",
     "53 4 4 * *",
     "54 4 4 * *",
     "56 4 4 * *",
 )
-"""curated fileData 4개 dataset을 매월 4일 새벽에 순차 적재한다."""
+"""curated fileData 4개 dataset의 월간 시각.
+
+첫 번째(서울 책방)만 돈다. 나머지 셋은 정의가 없다(:data:`DISABLED_FEATURE_LOAD_SCHEDULES`).
+"""
 
 
 def _datagokr_file_data_run_config(dataset_key: str) -> dict[str, Any]:
@@ -225,21 +236,21 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_krheritage_items,
         job_name="feature_place_krheritage_items_job",
         schedule_name="feature_place_krheritage_items_monthly_schedule",
-        cron_schedule="15 2 2 * *",
+        cron_schedule="25 2 7 * *",
         description="국가유산 item place/area Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_event_krheritage_events,
         job_name="feature_event_krheritage_events_job",
         schedule_name="feature_event_krheritage_events_monthly_schedule",
-        cron_schedule="25 3 2 * *",
-        description="국가유산 행사 event Feature 월 1회 적재.",
+        cron_schedule="5 4 * * 3",
+        description="국가유산 행사 event Feature 주 1회(수) 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_mois_licenses,
         job_name="feature_place_mois_licenses_job",
         schedule_name="feature_place_mois_licenses_monthly_schedule",
-        cron_schedule="35 4 2 * *",
+        cron_schedule="20 10 18 * *",
         description=(
             "MOIS 인허가 place Feature 월 1회 재개형 적재 시작(ADR-108). run 하나는 시간 "
             "상한까지만 가고, 나머지는 feature_place_mois_licenses_continuation_sensor가 잇는다."
@@ -345,10 +356,10 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_route_tourapi_durunubi_courses,
         job_name="feature_route_tourapi_durunubi_courses_job",
         schedule_name="feature_route_tourapi_durunubi_courses_monthly_schedule",
-        # 코스 175건·길 목록 2호출 + GPX 175파일(ADR-130). 원천 갱신이 드물어 월 1회. 04:45는
-        # 관광지 매일 적재와 같은 분이라 05:35로 비킨다(2026-11-30 리뷰). GPX 175파일(파일당
-        # 60초 상한, 동시 2)이 길게 늘어져도 pool을 반나절 쥐지 않게 run 상한 1시간.
-        cron_schedule="35 5 6 * *",
+        # 코스 175건·길 목록 2호출 + GPX 175파일(ADR-130). 원천 갱신이 드물어 월 1회. 매일
+        # 04:20~07:00에 도는 작업과 월초 묶음을 피한다. GPX 175파일(파일당 60초 상한, 동시 2)이
+        # 길게 늘어져도 pool을 반나절 쥐지 않게 run 상한 1시간.
+        cron_schedule="10 3 19 * *",
         hard_runtime_seconds=3_600,
         description="두루누비 걷기·자전거 코스 route Feature 월 1회 적재(ADR-130).",
     ),
@@ -356,36 +367,38 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_notice_krforest_landslide_forecast_issues,
         job_name="feature_notice_krforest_landslide_forecast_issues_job",
         schedule_name="feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
-        cron_schedule="20 1,5,9,13,17,21 * * *",
-        description="산림청 산사태 예보발령·해제 notice 하루 6회 적재(C05D).",
+        # 산사태가 잦은 5~10월은 매시, 나머지 달은 4시간마다. schedule을 둘로 나누면
+        # 4시간짜리가 여름 반년을 쉬어, cron 최대 간격으로 창을 잡는 정체 감시에서 빠진다.
+        cron_schedule=LANDSLIDE_FORECAST_CRONS,
+        description="산림청 산사태 예보발령·해제 notice 적재(C05D). 5~10월 매시, 그 밖 4시간마다.",
         max_runtime_seconds=_FRESHNESS_RUN_MAX_RUNTIME_SECONDS,
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_museums,
         job_name="feature_place_standard_museums_job",
         schedule_name="feature_place_standard_museums_monthly_schedule",
-        cron_schedule="25 4 4 * *",
+        cron_schedule="10 3 4 * *",
         description="전국박물관미술관표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_tourist_attractions,
         job_name="feature_place_standard_tourist_attractions_job",
         schedule_name="feature_place_standard_tourist_attractions_monthly_schedule",
-        cron_schedule="35 4 4 * *",
+        cron_schedule="25 3 4 * *",
         description="전국관광지표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_parking_lots,
         job_name="feature_place_standard_parking_lots_job",
         schedule_name="feature_place_standard_parking_lots_monthly_schedule",
-        cron_schedule="45 4 4 * *",
+        cron_schedule="10 3 6 * *",
         description="전국주차장표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_special_streets,
         job_name="feature_place_standard_special_streets_job",
         schedule_name="feature_place_standard_special_streets_monthly_schedule",
-        cron_schedule="50 4 4 * *",
+        cron_schedule="10 3 9 * *",
         description="전국지역특화거리표준데이터 place anchor Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -393,7 +406,7 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         job_name="feature_place_standard_traditional_markets_job",
         schedule_name="feature_place_standard_traditional_markets_monthly_schedule",
         # 원천은 연간 갱신이지만 기관별 등록분이 매월 초 전국 단위로 병합된다.
-        cron_schedule="40 5 5 * *",
+        cron_schedule="10 3 5 * *",
         description="전국전통시장표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -401,7 +414,7 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         job_name="feature_place_standard_city_parks_job",
         schedule_name="feature_place_standard_city_parks_monthly_schedule",
         # 원천 갱신주기는 연간이지만 기관별 등록분이 매월 초 전국 단위로 병합된다(ADR-132).
-        cron_schedule="50 5 5 * *",
+        cron_schedule="10 3 14 * *",
         description="전국도시공원정보표준데이터 공원 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -409,7 +422,7 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         job_name="feature_place_standard_rural_experience_villages_job",
         schedule_name="feature_place_standard_rural_experience_villages_monthly_schedule",
         # 원천 갱신주기는 반기지만 포털이 매월 초 병합한다 — 월 1회면 반기 갱신을 한 달 안에 받는다.
-        cron_schedule="55 5 5 * *",
+        cron_schedule="30 3 14 * *",
         description="전국농어촌체험휴양마을표준데이터 체험마을 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -435,7 +448,7 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_khoa_beaches,
         job_name="feature_place_khoa_beaches_job",
         schedule_name="feature_place_khoa_beaches_monthly_schedule",
-        cron_schedule="55 4 4 * *",
+        cron_schedule="30 3 9 * *",
         description="해양수산부 해수욕장정보 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -459,7 +472,7 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_mcst_culture,
         job_name="feature_place_mcst_culture_job",
         schedule_name="feature_place_mcst_culture_monthly_schedule",
-        cron_schedule="30 4 3 * *",
+        cron_schedule="25 2 8 * *",
         description="MCST 파일데이터 CSV 등록 dataset place Feature 월 1회 적재(slug별 분리 적재).",
     ),
 )
@@ -498,8 +511,10 @@ _KNPS_DATASET_SCHEDULE_STEP_MINUTES: Final[int] = 2
 """같은 KNPS job의 dataset schedule 사이 간격(분). GEO_HEAVY pool에서 차례로 돈다."""
 
 
-def _shift_cron_minute(cron_schedule: str, minutes: int) -> str:
+def _shift_cron_minute(cron_schedule: str | tuple[str, ...], minutes: int) -> str:
     """``M H dom mon dow`` cron의 분만 민다. 시를 넘기면 거부한다(조용히 겹치지 않게)."""
+    if not isinstance(cron_schedule, str):
+        raise ValueError(f"cron이 여럿인 schedule은 밀지 않는다: {cron_schedule!r}")
     minute, *rest = cron_schedule.split()
     shifted = int(minute) + minutes
     if shifted > 59:

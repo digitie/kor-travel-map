@@ -332,6 +332,25 @@ def test_schedule_cron_override_projection(client: TestClient) -> None:
     assert {s.name: s.status for s in reply.meta.sources}["map_db"] == "unavailable"
 
 
+def test_schedule_with_seasonal_crons_reads_as_one_line(
+    client: TestClient, data: dict[str, Any]
+) -> None:
+    """cron이 여럿인 schedule — 한 줄로 보이고, 그 글은 cron 입력란의 기본값이 되지 않는다."""
+    name = "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+    row = data["repositoryOrError"]["schedules"][0]
+    row["name"] = name
+    row["cronSchedule"] = "['20 * * 5-10 *', '20 1,5,9,13,17,21 * 1-4,11,12 *']"
+    text = "20 * * 5-10 * / 20 1,5,9,13,17,21 * 1-4,11,12 *"
+
+    item = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content).data.items[0]
+    assert (item.cron, item.default_cron) == (text, text)
+    assert item.note is not None
+    assert "5~10월은 매시 20분" in item.note
+    set_cron = {a.action: a for a in item.allowed_actions}["schedule.set_cron"]
+    assert set_cron.params is not None
+    assert set_cron.params[0].default is None
+
+
 def test_step_projection_preserves_attempts_and_rejects_unknown() -> None:
     row = {"stepKey": "load", "status": "IN_PROGRESS", "attempts": [{}, {}]}
     step = reads._step(row)

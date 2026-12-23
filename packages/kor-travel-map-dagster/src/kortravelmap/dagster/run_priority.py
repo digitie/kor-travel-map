@@ -65,12 +65,12 @@ RUN_PRIORITY_VALUES: Final[frozenset[int]] = frozenset(
 
 JOB_RUN_PRIORITIES: Final[Mapping[str, int]] = MappingProxyType({
     # ── feature 적재(PG) ─────────────────────────────────────────────────
-    "feature_notice_krforest_landslide_forecast_issues_job": HOURLY_PRIORITY,  # 하루 6회
+    "feature_notice_krforest_landslide_forecast_issues_job": HOURLY_PRIORITY,  # 여름 매시
     "feature_event_visitkorea_festivals_job": BATCH_PRIORITY,  # 매일
     "feature_place_visitkorea_tourist_attractions_job": BATCH_PRIORITY,  # 매일
     "feature_place_tourapi_gocamping_job": BATCH_PRIORITY,  # 매주
     "feature_place_krheritage_items_job": BATCH_PRIORITY,  # 매월
-    "feature_event_krheritage_events_job": BATCH_PRIORITY,  # 매월
+    "feature_event_krheritage_events_job": BATCH_PRIORITY,  # 매주
     "feature_place_mois_licenses_job": BATCH_PRIORITY,  # 매월 + 이어 달리기
     "feature_place_knps_points_job": BATCH_PRIORITY,  # 매월(dataset별)
     "feature_geometry_knps_records_job": BATCH_PRIORITY,  # 매월(dataset별)

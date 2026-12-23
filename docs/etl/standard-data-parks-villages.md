@@ -164,7 +164,7 @@
    - 0행 snapshot·변환 0건은 종전대로 은퇴 전에 실패. replay(ADR-109)는 원천을 관측하지 않은 run이라 가드·
      은퇴·봉인·sync 성공 기록을 하지 않는다.
 9. **Dagster** — asset `feature_place_standard_city_parks`·`feature_place_standard_rural_experience_villages`,
-   job `…_job`, 월 1회 schedule(`50 5 5 * *`·`55 5 5 * *`, 원천은 연간·반기지만 포털이 매월 초 기관 등록분을
+   job `…_job`, 월 1회 schedule(`10 3 14 * *`·`30 3 14 * *`, 원천은 연간·반기지만 포털이 매월 초 기관 등록분을
    병합한다), 기본 `STOPPED`(켜는 것은 소유자). replay golden 포함. migration **`464_park_village_datasets`**
    (`down_revision = 463_place_wikipedia_matches`)가 dataset·refresh/preview operation·scope를 카탈로그에
    넣는다(ADR-088).

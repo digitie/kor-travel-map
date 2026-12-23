@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
@@ -43,6 +44,8 @@ __all__ = [
     "as_dict",
     "candidate_graphql_url",
     "candidate_internal_graphql_url",
+    "CRON_SEPARATOR",
+    "cron_text",
     "dagster_urls",
     "default_cron_for_schedule",
     "graphql_error_message",
@@ -62,12 +65,17 @@ JsonDict = dict[str, Any]
 _ALLOWED_DAGSTER_SCHEMES = {"http", "https"}
 _MAX_EVENT_CURSOR_LENGTH = 2048
 
+CRON_SEPARATOR = " / "
+"""cron이 여럿인 schedule을 한 줄로 적을 때의 구분. 실행할 수 있는 cron 식이 아니다."""
+
+_LANDSLIDE_SCHEDULE = "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+
 _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "consistency_dedup_refresh_daily_schedule": "45 5 * * *",
-    "mois_localdata_source_sync_weekly_schedule": "0 4 * * 1",
-    "feature_place_krheritage_items_monthly_schedule": "15 2 2 * *",
-    "feature_event_krheritage_events_monthly_schedule": "25 3 2 * *",
-    "feature_place_mois_licenses_monthly_schedule": "35 4 2 * *",
+    "mois_localdata_source_sync_weekly_schedule": "10 22 * * 0",
+    "feature_place_krheritage_items_monthly_schedule": "25 2 7 * *",
+    "feature_event_krheritage_events_monthly_schedule": "5 4 * * 3",
+    "feature_place_mois_licenses_monthly_schedule": "20 10 18 * *",
     "feature_place_knps_points_monthly_schedule": "45 3 3 * *",
     "feature_geometry_knps_records_monthly_schedule": "15 4 3 * *",
     "feature_place_krforest_recreation_forests_monthly_schedule": "5 4 4 * *",
@@ -80,29 +88,30 @@ _DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
     "feature_route_krmount_courses_monthly_schedule": "15 3 16 * *",
     "feature_route_krforest_mountain_trails_monthly_schedule": "25 4 4 * *",
     "feature_route_krforest_dulle_trails_monthly_schedule": "35 4 4 * *",
-    "feature_route_tourapi_durunubi_courses_monthly_schedule": "45 4 6 * *",
-    "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule": (
-        "20 1,5,9,13,17,21 * * *"
+    "feature_route_tourapi_durunubi_courses_monthly_schedule": "10 3 19 * *",
+    _LANDSLIDE_SCHEDULE: CRON_SEPARATOR.join(
+        ("20 * * 5-10 *", "20 1,5,9,13,17,21 * 1-4,11,12 *")
     ),
-    "feature_place_standard_museums_monthly_schedule": "25 4 4 * *",
-    "feature_place_standard_tourist_attractions_monthly_schedule": "35 4 4 * *",
-    "feature_place_standard_parking_lots_monthly_schedule": "45 4 4 * *",
-    "feature_place_standard_special_streets_monthly_schedule": "50 4 4 * *",
-    "feature_place_standard_traditional_markets_monthly_schedule": "40 5 5 * *",
-    "feature_place_standard_city_parks_monthly_schedule": "50 5 5 * *",
-    "feature_place_standard_rural_experience_villages_monthly_schedule": "55 5 5 * *",
+    "feature_place_standard_museums_monthly_schedule": "10 3 4 * *",
+    "feature_place_standard_tourist_attractions_monthly_schedule": "25 3 4 * *",
+    "feature_place_standard_parking_lots_monthly_schedule": "10 3 6 * *",
+    "feature_place_standard_special_streets_monthly_schedule": "10 3 9 * *",
+    "feature_place_standard_traditional_markets_monthly_schedule": "10 3 5 * *",
+    "feature_place_standard_city_parks_monthly_schedule": "10 3 14 * *",
+    "feature_place_standard_rural_experience_villages_monthly_schedule": "30 3 14 * *",
     "feature_place_visitkorea_tourist_attractions_daily_schedule": "45 4 * * *",
     "feature_place_tourapi_gocamping_weekly_schedule": "15 5 * * 1",
-    "feature_place_datagokr_seoul_bookstores_monthly_schedule": "52 4 4 * *",
+    "feature_place_datagokr_seoul_bookstores_monthly_schedule": "20 3 9 * *",
     "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_monthly_schedule": "53 4 4 * *",
     "feature_place_datagokr_ansan_world_restaurants_monthly_schedule": "54 4 4 * *",
     "feature_place_datagokr_jeju_local_restaurants_monthly_schedule": "56 4 4 * *",
-    "feature_place_khoa_beaches_monthly_schedule": "55 4 4 * *",
+    "feature_place_khoa_beaches_monthly_schedule": "30 3 9 * *",
     "feature_place_kor_travel_concierge_youtube_monthly_schedule": "40 3 3 * *",
     "feature_event_visitkorea_festivals_daily_schedule": "35 4 * * *",
-    "feature_place_mcst_culture_monthly_schedule": "30 4 3 * *",
+    "feature_place_mcst_culture_monthly_schedule": "25 2 8 * *",
     # ADR-131 — 위키백과 보조 안내(dagster `WIKIPEDIA_SCHEDULES`와 같은 값, 기본 STOPPED).
-    "place_wikipedia_supplements_monthly_schedule": "10 3 6 * *",
+    "place_wikipedia_supplements_monthly_schedule": "10 3 20 * *",
+    "tourapi_photo_gallery_images_weekly_schedule": "10 3 * * 2",
 }
 
 _FILE_DOWNLOAD_SCHEDULE_HINTS = {
@@ -431,6 +440,11 @@ def _schedule_note(schedule_name: str, default_cron: str | None) -> str | None:
     이것이 저장소가 고른 기본값이라는 사실 — 나머지는 실측 표를 가리킨다.
     """
 
+    if schedule_name == _LANDSLIDE_SCHEDULE:
+        return (
+            "5~10월은 매시 20분, 나머지 달은 4시간마다 20분에 실행합니다. "
+            "cron을 직접 저장하면 이 구분 없이 저장한 cron 하나로만 실행합니다."
+        )
     lowered = schedule_name.lower()
     if any(token in lowered for token in _FILE_DOWNLOAD_SCHEDULE_HINTS):
         return "파일 다운로드 계열 기본 주기는 월 1회입니다."
@@ -445,6 +459,22 @@ def _schedule_note(schedule_name: str, default_cron: str | None) -> str | None:
 def schedule_note(schedule_name: str, default_cron: str | None) -> str | None:
     """공용 스케줄 행 ``note``(parity G5)에 싣는 같은 한 줄."""
     return _schedule_note(schedule_name, default_cron)
+
+
+def cron_text(value: object) -> str | None:
+    """GraphQL ``cronSchedule``을 화면과 비교에 쓰는 한 줄로 만든다.
+
+    cron이 여럿인 schedule은 Dagster가 Python 목록의 문자열(``"['20 * * 5-10 *', …]"``)로 준다.
+    ``CRON_SEPARATOR``로 이어 :data:`_DEFAULT_SCHEDULE_CRONS`와 같은 모양으로 맞춘다.
+    """
+    text = optional_string(value)
+    if text is None or not text.startswith("["):
+        return text
+    try:
+        crons = ast.literal_eval(text)
+    except (SyntaxError, ValueError):
+        return text
+    return CRON_SEPARATOR.join(str(cron) for cron in crons)
 
 
 def default_cron_for_schedule(schedule_name: str, current_cron: str | None) -> str | None:
@@ -462,7 +492,7 @@ def _parse_schedules(
         entry = as_dict(raw)
         state = as_dict(entry.get("scheduleState"))
         name = _string(entry.get("name"), "unknown_schedule")
-        cron_schedule = optional_string(entry.get("cronSchedule"))
+        cron_schedule = cron_text(entry.get("cronSchedule"))
         default_cron = default_cron_for_schedule(name, cron_schedule)
         pipeline_name = optional_string(entry.get("pipelineName"))
         override_cron = overrides.get(name)

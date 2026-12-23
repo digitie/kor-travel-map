@@ -874,7 +874,7 @@ def mois_localdata_source_sync_job() -> None:
     mois_localdata_source_sync_op()
 
 
-MOIS_SOURCE_SYNC_CRON: Final[str] = "0 4 * * 1"
+MOIS_SOURCE_SYNC_CRON: Final[str] = "10 22 * * 0"
 """원천 파일 DB 갱신 코드 기본 cron(주 1회). 큐 우선순위 분류(``run_priority``)도 이 값을 본다."""
 
 MOIS_SOURCE_SYNC_SCHEDULES: Final = [
@@ -884,7 +884,7 @@ MOIS_SOURCE_SYNC_SCHEDULES: Final = [
         default_cron=MOIS_SOURCE_SYNC_CRON,
         tags=MOIS_SOURCE_SYNC_JOB_TAGS,
         description=(
-            "MOIS LOCALDATA 소스 DB를 주 1회(월 04:00 KST) 갱신한다."
+            "MOIS LOCALDATA 소스 DB를 주 1회(일 22:10 KST) 갱신한다."
         ),
     )
 ]
