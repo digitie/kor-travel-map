@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { AdminSettingsClient } from "./settings-client";
 
-const create = vi.fn();
+const create = vi.hoisted(() => vi.fn());
 const refetch = vi.fn();
 const panel = vi.hoisted(() => vi.fn<(props: {
   onIssue: (args: object) => Promise<unknown>;

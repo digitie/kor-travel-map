@@ -287,7 +287,9 @@ describe("admin domain idempotency consumers", () => {
       },
       {
         name: "public API key revoke",
-        run: () => revokePublicApiKey("public-key-1"),
+        run: async () => {
+          await revokePublicApiKey("public-key-1");
+        },
       },
     ];
 

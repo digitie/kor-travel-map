@@ -98,7 +98,7 @@ def _settings(*, rotating: bool = False, **overrides: Any) -> ApiSettings:
                 "next_token_sha256": (
                     _sha(_token(_CACHE_TARGET, following=True)) if rotating else None
                 ),
-                "scopes": ["cache-target:read"],
+                "scopes": ["cache-target:recovery", "cache-target:recovery-replay"],
                 "external_systems": ["pinvi"],
             }
         ],

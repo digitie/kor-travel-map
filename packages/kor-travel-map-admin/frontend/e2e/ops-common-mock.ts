@@ -40,6 +40,8 @@ export type OpsMockState = {
   pipelineEvents: (query: URLSearchParams) => JsonReply;
   requestActions: () => JsonReply;
   schedules: () => JsonReply;
+  /** `GET /v1/ops/collections*`(수집 주기). `path`는 `/v1/ops/collections` 뒤의 나머지. */
+  collections: (path: string, query: URLSearchParams) => JsonReply;
   history: (query: URLSearchParams) => JsonReply;
   datasets: () => JsonReply;
   datasetDetail: (key: string) => JsonReply;
@@ -270,6 +272,7 @@ export async function installOpsMock(page: Page, overrides: Partial<OpsMockState
     pipelineEvents: () => ok({ items: [] }, { page: { page_size: 50, next_cursor: null } }),
     requestActions: () => ok({ items: [] }),
     schedules: () => ok({ items: [scheduleItem()] }),
+    collections: () => problem(404, "NOT_FOUND", { title: "not mocked" }),
     history: () => pageOf([], null, 20),
     datasets: () => ok({ items: [datasetItem()] }),
     datasetDetail: (key) => ok(datasetDetail(datasetItem({ dataset_key: key }))),
@@ -319,6 +322,9 @@ export async function installOpsMock(page: Page, overrides: Partial<OpsMockState
     const detailMatch = /^\/v1\/ops\/work-items\/([^/]+)\/([^/]+)$/.exec(path);
     if (detailMatch) return reply(route, state.workItemDetail(detailMatch[1] ?? "", decodeURIComponent(detailMatch[2] ?? "")));
     if (path === "/v1/ops/dagster/schedules") return reply(route, state.schedules());
+    if (method === "GET" && /^\/v1\/ops\/collections(\/|$)/.test(path)) {
+      return reply(route, state.collections(path.slice("/v1/ops/collections".length), url.searchParams));
+    }
     if (path === "/v1/ops/freshness/datasets") return reply(route, state.datasets());
     const datasetMatch = /^\/v1\/ops\/freshness\/datasets\/(.+)$/.exec(path);
     if (datasetMatch) return reply(route, state.datasetDetail(decodeURIComponent(datasetMatch[1] ?? "")));

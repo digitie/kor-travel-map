@@ -435,6 +435,7 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "API 호출", href: "/ops/logs?tab=api" },
   { label: "로그·요청 타임라인", href: "/ops/logs" },
   // [지도 데이터]
+  { label: "수집 주기", href: "/ops/collections" },
   { label: "파이프라인", href: "/ops/pipeline" },
   { label: "오프라인 업로드", href: "/admin/offline-uploads" },
   { label: "POI 캐시 대상", href: "/admin/poi-cache-targets" },
