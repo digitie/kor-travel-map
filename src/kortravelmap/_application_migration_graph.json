@@ -513,6 +513,12 @@
         "487_retire_forest_datasets"
       ],
       "revision": "488_common_admin_tables"
+    },
+    {
+      "down_revision": [
+        "488_common_admin_tables"
+      ],
+      "revision": "489_public_api_key_limits"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

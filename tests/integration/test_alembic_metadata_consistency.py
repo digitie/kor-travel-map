@@ -106,7 +106,8 @@ async def _assert_mapped_check_definitions_match(url: str) -> None:
         port=parts.port,
         database=(parts.path or "/postgres").lstrip("/"),
     )
-    dialect = postgresql.dialect()
+    # 실행할 문장이 아니라 글자를 비교한다. 기본 paramstyle은 `%`를 두 번 적는다.
+    dialect = postgresql.dialect(paramstyle="named")
     quote = dialect.identifier_preparer.quote
     mismatches: list[str] = []
 
