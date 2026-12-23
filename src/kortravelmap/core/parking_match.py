@@ -10,7 +10,7 @@
 1. 기관·번호·이름이 같고 1km 안
 2. 기관·이름이 같고 300m 안 — 번호를 다시 매긴 경우
 3. 번호·이름이 같고 1km 안 — 기관 코드가 바뀌었거나, 저장된 기관 코드가 없거나, 합쳐 둔 두 행 중
-   한쪽이 사라진 경우
+   한쪽이 사라진 경우. 두 기관이 다르고 지번이나 도로명이 분명히 다르면 100m 안에서만 잇는다
 4. 기관·번호와 이름 속 숫자가 같고 100m 안 — 이름이 조금 바뀐 경우("제5"와 "제6"은 다른 곳)
 
 어느 단계든 번지까지 적힌 주소가 같으면 거리와 상관없이 인정한다. 후보가 여럿이면 서로에게 가장
@@ -18,7 +18,12 @@
 — 그 행은 적재하지 않고 저장된 장소도 그대로 둔다.
 
 남은 행 가운데 번호와 이름이 같고 기관이 다르며 1km 안(또는 같은 주소)인 것은 같은 시설을 두 기관이
-올린 것으로 보고 합친다. 결과는 입력 순서와 상관없다.
+올린 것으로 보고 합친다. 주소가 분명히 다르면 100m 안에서만 합친다 — 같은 시설도 기관마다 옆
+지번으로 적는다. 결과는 입력 순서와 상관없다.
+
+번지는 동·리·가·읍·면이나 도로 이름 바로 뒤에 오는 수다. "하늘2동", "하늘로3가", "12번길"처럼 이름에
+든 수는 번지가 아니다. 주소가 분명히 다르다는 것은 지번끼리 또는 도로명끼리 견줘 다르거나, 시군구가
+다른 것이다. 견줄 것이 없으면 다르다고 보지 않는다.
 """
 
 from __future__ import annotations
@@ -47,6 +52,8 @@ __all__ = [
 SAME_PLACE_M: Final = 1000.0
 RENUMBERED_M: Final = 300.0
 RENAMED_M: Final = 100.0
+NEXT_LOT_M: Final = 100.0
+"""이름과 번호가 같고 이만큼 가까우면 지번이 달라도 같은 시설로 본다."""
 TIE_MARGIN_M: Final = 10.0
 """가장 가까운 후보와 다음 후보의 거리 차이가 이보다 작으면 고르지 않는다."""
 
@@ -58,10 +65,33 @@ _GUARD_BASELINE_MIN: Final = 20
 
 _NOT_WORD: Final = re.compile(r"[^0-9a-z가-힣]")
 _NOT_ADDRESS: Final = re.compile(r"[^0-9a-z가-힣\-]")
+_LOT: Final = re.compile(
+    r"(?P<unit>[0-9a-z가-힣]*(?:동|리|읍|면|로|길|\d가))\s*(?:지하\s*)?"
+    r"(?P<lot>산?\s*\d+(?:\s*-\s*\d+)?)"
+    r"(?:번지|호)?(?:(?=외|일원|일대)|(?![0-9a-z가-힣]|\s*-\s*\d))"
+)
+"""번지나 건물번호. 바로 뒤에 글자가 붙은 수("2동", "3가", "12번길", "3층")는 아니다."""
+_DISTRICT: Final = re.compile(r"[가-힣]+(?:시|군|구)(?=\s)")
+_NOT_DISTRICT: Final = ("특별시", "광역시", "특별자치시")
+
+
+def _plain(value: str | None) -> str:
+    return unicodedata.normalize("NFKC", value or "").lower()
+
+
+def _lots(address: str) -> Iterable[tuple[str, str]]:
+    """``(도로 이름, 건물번호)``와 ``("", 지번)``.
+
+    행정동과 법정동 이름이 섞여 있어 지번은 번호만 견준다.
+    """
+    for found in _LOT.finditer(address):
+        unit, lot = found["unit"], re.sub(r"\s", "", found["lot"])
+        if lot.strip("산0-"):
+            yield (unit if unit.endswith(("로", "길")) else "", lot)
 
 
 def _letters(value: str | None, drop: re.Pattern[str]) -> str:
-    return drop.sub("", unicodedata.normalize("NFKC", value or "").lower())
+    return drop.sub("", _plain(value))
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +105,10 @@ class ParkingFacts:
     addresses: frozenset[str]
     """번지까지 적힌 주소만 든다 — 동 이름까지만 같아서는 같은 곳이라는 근거가 못 된다."""
     coord: Coordinate | None
+    lots: frozenset[tuple[str, str]]
+    """주소에서 뽑은 지번과 도로명 건물번호. 두 주소가 다른지 볼 때 쓴다."""
+    districts: frozenset[str]
+    """주소의 시군구 이름."""
     content: str
     """파일 행의 원문 정렬 JSON. 순서와 상관없이 같은 행을 고르는 마지막 기준이다."""
 
@@ -89,13 +123,21 @@ class ParkingFacts:
         coord: Coordinate | None,
         content: str = "",
     ) -> ParkingFacts:
-        cleaned = (_letters(address, _NOT_ADDRESS) for address in addresses)
+        plain = [_plain(address) for address in addresses]
+        lots = {address: frozenset(_lots(address)) for address in plain}
         return cls(
             institution=(institution or "").strip(),
             number=(number or "").strip(),
             name=_letters(name, _NOT_WORD) or (name or "").strip(),
-            addresses=frozenset(value for value in cleaned if any(map(str.isdigit, value))),
+            addresses=frozenset(_letters(a, _NOT_ADDRESS) for a in plain if lots[a]),
             coord=coord,
+            lots=frozenset[tuple[str, str]]().union(*lots.values()),
+            districts=frozenset(
+                name
+                for address in plain
+                for name in _DISTRICT.findall(address)
+                if not name.endswith(_NOT_DISTRICT)
+            ),
             content=content,
         )
 
@@ -162,6 +204,23 @@ def _exact_cost(a: ParkingFacts, b: ParkingFacts) -> float | None:
     return _cost(a, b, SAME_PLACE_M)
 
 
+def _lots_differ(a: ParkingFacts, b: ParkingFacts) -> bool:
+    """지번끼리, 도로명끼리 견줄 것이 있고 같은 것이 하나도 없는가."""
+    if a.addresses & b.addresses or a.lots & b.lots:
+        return False
+    kinds = {bool(road) for road, _ in a.lots} & {bool(road) for road, _ in b.lots}
+    return bool(kinds)
+
+
+def _institution_cost(a: ParkingFacts, b: ParkingFacts) -> float | None:
+    """번호와 이름만 같은 짝. 이웃 기관의 다른 시설이면 ``None``이다."""
+    cost = _cost(a, b, SAME_PLACE_M)
+    if cost is None or cost <= NEXT_LOT_M:
+        return cost
+    two_institutions = a.institution and b.institution and a.institution != b.institution
+    return None if two_institutions and _lots_differ(a, b) else cost
+
+
 def _digits(name: str) -> tuple[str, ...]:
     return tuple(re.findall(r"\d+", name))
 
@@ -188,7 +247,7 @@ _STEPS: Final = (
     _Step(
         "matched_institution",
         lambda f: (f.number, f.name) if f.number or not f.institution else None,
-        lambda a, b: _cost(a, b, SAME_PLACE_M),
+        _institution_cost,
     ),
     _Step(
         "matched_renamed",
@@ -250,7 +309,11 @@ def _pair(
 
 def _same_facility(a: ParkingFacts, b: ParkingFacts) -> bool:
     """두 기관이 같은 번호와 이름으로 올린 한 시설인가."""
-    return a.institution != b.institution and _cost(a, b, SAME_PLACE_M) is not None
+    if a.institution == b.institution or (cost := _institution_cost(a, b)) is None:
+        return False
+    if cost <= NEXT_LOT_M or a.addresses & b.addresses or not (a.districts and b.districts):
+        return True
+    return a.districts <= b.districts or b.districts <= a.districts
 
 
 def _new_id(facts: ParkingFacts, taken: set[str]) -> str | None:
