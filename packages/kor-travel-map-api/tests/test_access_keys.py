@@ -334,7 +334,7 @@ def test_next_key_needs_a_current_one_and_must_not_belong_to_another_scope() -> 
     assert len(service.sha256) == 1
 
 
-@pytest.mark.parametrize("value", ["short", "change-me-change-me-change-me-change-me"])
+@pytest.mark.parametrize("value", ["tiny-one", "change-me-change-me-change-me-change-me"])
 def test_production_refuses_unusable_server_keys(value: str) -> None:
     with pytest.raises(ValidationError) as refused:
         _settings(service_token_next=value)
