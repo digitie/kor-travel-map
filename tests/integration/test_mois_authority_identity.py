@@ -191,7 +191,7 @@ async def _child_keys(dsn: str) -> set[tuple[str, str]]:
     return {(str(name), str(entity_id)) for name, entity_id in rows}
 
 
-async def _migrate(config: Config, action: Any, target: str) -> None:
+async def _migrate(action: Any, config: Config, target: str) -> None:
     with alembic_schema_owner_role():
         await asyncio.to_thread(action, config, target)
 
@@ -200,7 +200,7 @@ async def _load_with_old_identities(
     config: Config, dsn: str, records: list[_Record], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """485로 내린 뒤 기관 코드가 없던 때의 식별값으로 적재한다."""
-    await _migrate(config, command.downgrade, _BEFORE)
+    await _migrate(command.downgrade, config, _BEFORE)
     with monkeypatch.context() as patch:
         patch.setattr(mois, "NATIONALLY_UNIQUE_MNG_NO_SLUGS", mois.PROMOTED_SERVICE_SLUGS)
         await _load(dsn, records)
@@ -258,7 +258,7 @@ async def test_upgrade_keeps_every_place_and_downgrade_brings_the_old_identity_b
     contents = await _contents(dsn)
     guards = await _guards(dsn)
 
-    await _migrate(config, command.upgrade, "head")
+    await _migrate(command.upgrade, config, "head")
 
     golf_id = "golf_courses::3000000::A-1"
     moved = {
@@ -302,12 +302,12 @@ async def test_upgrade_keeps_every_place_and_downgrade_brings_the_old_identity_b
 
     # 적재를 시작한 뒤 내려도 옮긴 장소는 번호와 갱신된 내용을 지킨다. 새 장소는 남는다.
     contents = await _contents(dsn)
-    await _migrate(config, command.downgrade, _BEFORE)
+    await _migrate(command.downgrade, config, _BEFORE)
     assert await _places(dsn) == {**old_places, "golf_courses::3020000::A-1": new_place}
     assert await _contents(dsn) == contents
     assert await _guards(dsn) == guards
 
-    await _migrate(config, command.upgrade, "head")
+    await _migrate(command.upgrade, config, "head")
     assert await _places(dsn) == {**moved, "golf_courses::3020000::A-1": new_place}
     assert await _contents(dsn) == contents
 
@@ -323,7 +323,7 @@ async def test_upgrade_stops_without_changes_when_the_move_is_not_safe(
 
     async def refused(message: str) -> None:
         with pytest.raises(Exception, match=message):
-            await _migrate(config, command.upgrade, "head")
+            await _migrate(command.upgrade, config, "head")
         assert (await _places(dsn), await _contents(dsn), await _guards(dsn)) == before
         assert await _rows(dsn, "SELECT version_num FROM public.alembic_version") == [(_BEFORE,)]
 
@@ -422,5 +422,5 @@ async def test_a_reorganized_authority_is_found_and_moved_without_a_new_place(
     assert await _places(dsn) == after
 
     # 486을 내리면 기관 이동도 함께 되돌아간다.
-    await _migrate(config, command.downgrade, _BEFORE)
+    await _migrate(command.downgrade, config, _BEFORE)
     assert await _places(dsn) == before
