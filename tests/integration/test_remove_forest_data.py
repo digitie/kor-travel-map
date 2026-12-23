@@ -1,10 +1,14 @@
-"""숲·산 자료 삭제 도구(`scripts/remove_forest_data.py`): 나눠서 지우고, 남길 것은 그대로다."""
+"""``scripts/remove_forest_data.py``로 숲·산 자료를 지우고 마이그레이션 487까지 올린다.
+
+숲·산 변환 코드는 이미 없다. 남은 자료의 변환 결과에 옛 자료 이름을 붙여 486 DB에 싣는다.
+"""
 
 from __future__ import annotations
 
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -13,17 +17,27 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kortravelmap.core.ids import make_source_record_key
+from kortravelmap.dto import FeatureKind, NoticeDetail, RouteDetail
 from kortravelmap.infra import feature_repo
-from kortravelmap.providers.knps import knps_point_records_to_bundles
-from kortravelmap.providers.krforest import mountain_trail_courses_to_bundles
-from kortravelmap.providers.krforest_safety import landslide_forecast_issues_to_bundles
+from kortravelmap.infra.db import make_async_engine, normalize_async_dsn
+from kortravelmap.providers.knps import cultural_resources_to_bundles
 from tests.integration._application_300_bootstrap import _TEST_MIGRATOR_PASSWORD
-from tests.integration.test_hiking_course_load import _trail
+from tests.integration.test_retire_forest_datasets import (
+    _AFTER,
+    _upgrade,
+    _version,
+    db_at_486,  # noqa: F401  # fixture
+)
 
 if TYPE_CHECKING:
+    from alembic.config import Config
     from sqlalchemy.ext.asyncio import AsyncEngine
+
+    from kortravelmap.dto import FeatureBundle
 
 pytestmark = pytest.mark.integration
 
@@ -41,14 +55,19 @@ class _Point:
     raw: dict[str, Any]
 
 
-@dataclass(frozen=True)
-class _Issue:
-    status: str
-    issued_at: datetime
-    issue_kind_code: str = "1"
-    issue_kind_name: str = "산사태주의보"
-    issuing_institution: str = "강원특별자치도"
-    raw: dict[str, Any] = field(default_factory=dict)
+@pytest.fixture
+async def forest_engine(
+    pg_container: Any,
+    db_at_486: tuple[Config, Any],  # noqa: F811
+) -> AsyncIterator[AsyncEngine]:
+    """486까지만 올린 DB의 engine."""
+    database = await db_at_486[1].fetchval("SELECT current_database()")
+    url = make_url(normalize_async_dsn(pg_container.get_connection_url())).set(database=database)
+    engine = make_async_engine(url.render_as_string(hide_password=False))
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
 
 
 def _tool(engine: AsyncEngine, *args: str) -> tuple[int, str]:
@@ -69,13 +88,64 @@ def _tool(engine: AsyncEngine, *args: str) -> tuple[int, str]:
     return done.returncode, done.stdout
 
 
-async def _points(dataset: str, *names: str) -> list[Any]:
+async def _points(*names: str) -> list[FeatureBundle]:
     lon, lat = Decimal("126.978"), Decimal("37.5665")
     records = [
-        _Point(f"shp:{dataset}:{name}", name, lon + number, lat, {"시설물": name})
+        _Point(f"shp:{name}", name, lon + number, lat, {"시설물": name})
         for number, name in enumerate(names)
     ]
-    return await knps_point_records_to_bundles(records, dataset_key=dataset, fetched_at=AT)
+    return await cultural_resources_to_bundles(records, fetched_at=AT)
+
+
+async def _forest(provider: str, dataset: str, kind: FeatureKind, *names: str) -> list[Any]:
+    """문화자원 변환 결과를 옛 숲·산 자료의 장소, 길, 예보로 바꾼다."""
+    changed = []
+    for number, bundle in enumerate(await _points(*names)):
+        record = bundle.source_record
+        key = make_source_record_key(
+            provider=provider,
+            dataset_key=dataset,
+            source_entity_type=record.source_entity_type,
+            source_entity_id=record.source_entity_id,
+            raw_payload_hash=record.raw_payload_hash,
+        )
+        fields: dict[str, Any] = {"kind": kind}
+        feature_id = bundle.feature.feature_id
+        if kind is FeatureKind.ROUTE:
+            fields["geom"] = f"LINESTRING({127 + number} 37.5, {127.01 + number} 37.5)"
+            fields["detail"] = RouteDetail(
+                feature_id=feature_id,
+                route_type="hiking",
+                geometry_source="probe",
+                geometry_status="provided",
+            )
+        elif kind is FeatureKind.NOTICE:
+            fields["coord"] = None
+            fields["detail"] = NoticeDetail(
+                feature_id=feature_id,
+                notice_type="landslide",
+                severity=2,
+                valid_start_time=AT,
+                source_agency="강원특별자치도",
+            )
+        changed.append(
+            bundle.model_copy(
+                update={
+                    "feature": bundle.feature.model_copy(update=fields),
+                    "source_record": record.model_copy(
+                        update={
+                            "provider": provider,
+                            "dataset_key": dataset,
+                            "source_record_key": key,
+                        }
+                    ),
+                    "source_link": bundle.source_link.model_copy(
+                        update={"source_record_key": key}
+                    ),
+                }
+            )
+        )
+    return changed
 
 
 async def _row_counts(engine: AsyncEngine) -> dict[str, int]:
@@ -117,18 +187,18 @@ async def _references(engine: AsyncEngine, gone: list[str]) -> dict[str, int]:
 
 async def _seed_forest(session: AsyncSession) -> tuple[list[Any], Any]:
     """지울 자료와, 남는 장소에 함께 묶인 중복 후보·명단."""
-    trails = [
-        _trail(n, [(127 + n / 10, 37.5), (127.01 + n / 10, 37.5)], segment_name=f"{n}구간")
-        for n in range(3)
-    ]
-    issues = [
-        _Issue("발령", AT - timedelta(hours=3)),
-        _Issue("해제", AT - timedelta(hours=30)),
-    ]
     for bundles in (
-        await _points("knps_shelters", "대피소 하나", "대피소 둘"),
-        await mountain_trail_courses_to_bundles(trails, fetched_at=AT),
-        landslide_forecast_issues_to_bundles(issues, fetched_at=AT),
+        await _forest(
+            "python-knps-api", "knps_shelters", FeatureKind.PLACE, "대피소 하나", "대피소 둘"
+        ),
+        await _forest(
+            "python-krforest-api", "krforest_mountain_trails", FeatureKind.ROUTE,
+            "코스 하나", "코스 둘", "코스 셋",
+        ),
+        await _forest(
+            "python-krforest-api", "krforest_landslide_forecast_issues", FeatureKind.NOTICE,
+            "예보 하나", "예보 둘",
+        ),
     ):
         await feature_repo.load_bundles(session, bundles)
     places = (await session.execute(text("SELECT name, feature_id FROM feature.features"))).all()
@@ -169,48 +239,53 @@ async def _seed_forest(session: AsyncSession) -> tuple[list[Any], Any]:
     return [place for place in places if not place.name.startswith("남는")], collection
 
 
-async def test_forest_data_is_removed_in_batches_and_the_rest_stays(
-    migrated_engine: AsyncEngine,
+async def test_forest_data_is_removed_in_batches_before_487(
+    db_at_486: tuple[Config, Any],  # noqa: F811
+    forest_engine: AsyncEngine,
 ) -> None:
-    async with AsyncSession(migrated_engine) as session, session.begin():
-        kept = await _points("knps_cultural_resources", "남는 암자", "남는 탑")
+    async with AsyncSession(forest_engine) as session, session.begin():
+        kept = await _points("남는 암자", "남는 탑")
         await feature_repo.load_bundles(session, kept)
-    before = await _row_counts(migrated_engine)
-    async with AsyncSession(migrated_engine) as session, session.begin():
+    before = await _row_counts(forest_engine)
+    async with AsyncSession(forest_engine) as session, session.begin():
         places, collection = await _seed_forest(session)
     assert len(places) == TOTAL
 
-    code, output = _tool(migrated_engine, "count")
+    config, connection = db_at_486
+    with pytest.raises(Exception, match="purge them first"):
+        await _upgrade(config)
+
+    code, output = _tool(forest_engine, "count")
     assert code == 0, output
     assert f"모두\t{TOTAL}\n" in output
     assert "막는 기록\t없음" in output
 
-    code, output = _tool(migrated_engine, "delete", "--expect", str(TOTAL))
+    code, output = _tool(forest_engine, "delete", "--expect", str(TOTAL))
     assert code == 1
     assert "prepare를 먼저 실행한다" in output
-    code, output = _tool(migrated_engine, "prepare")
+    code, output = _tool(forest_engine, "prepare")
     assert code == 0, output
-    code, output = _tool(migrated_engine, "delete", "--expect", str(TOTAL + 1))
+    code, output = _tool(forest_engine, "delete", "--expect", str(TOTAL + 1))
     assert code == 1
     assert f"대상이 {TOTAL}곳이다" in output
 
     batches = ("--batch", "2", "--pause", "0")
     code, output = _tool(
-        migrated_engine, "delete", "--expect", str(TOTAL), "--limit", "3", *batches
+        forest_engine, "delete", "--expect", str(TOTAL), "--limit", "3", *batches
     )
     assert code == 0, output
     assert f"모두\t{TOTAL - 3}\n" in output
-    code, output = _tool(migrated_engine, "delete", "--expect", str(TOTAL - 3), *batches)
+    code, output = _tool(forest_engine, "delete", "--expect", str(TOTAL - 3), *batches)
     assert code == 0, output
-    code, output = _tool(migrated_engine, "finish")
+    code, output = _tool(forest_engine, "finish")
     assert code == 0, output
 
-    assert await _row_counts(migrated_engine) == before
+    assert await _row_counts(forest_engine) == before
     # 상태가 바뀐 이력은 더하기만 하는 기록이라 남긴다.
-    assert await _references(migrated_engine, [str(place.feature_id) for place in places]) == {
+    assert await _references(forest_engine, [str(place.feature_id) for place in places]) == {
         "feature.feature_state_transitions.feature_id": TOTAL
     }
-    async with AsyncSession(migrated_engine) as session:
+    async with AsyncSession(forest_engine) as session:
         gone, stays = (
             await session.execute(
                 text(
@@ -226,12 +301,19 @@ async def test_forest_data_is_removed_in_batches_and_the_rest_stays(
         indexes = "SELECT count(*) FROM pg_class WHERE relname LIKE 'tmp_base_field_values%'"
         assert await session.scalar(text(indexes)) == 0
 
+    await _upgrade(config)
+    assert await _version(connection) == _AFTER
+    assert await _row_counts(forest_engine) == before
+
 
 async def test_a_place_with_an_operator_edit_stops_the_deletion(
-    migrated_engine: AsyncEngine,
+    forest_engine: AsyncEngine,
 ) -> None:
-    async with AsyncSession(migrated_engine) as session, session.begin():
-        await feature_repo.load_bundles(session, await _points("knps_shelters", "고친 대피소"))
+    async with AsyncSession(forest_engine) as session, session.begin():
+        shelters = await _forest(
+            "python-knps-api", "knps_shelters", FeatureKind.PLACE, "고친 대피소"
+        )
+        await feature_repo.load_bundles(session, shelters)
         place = await session.scalar(
             text("SELECT feature_id FROM feature.features WHERE name = '고친 대피소'")
         )
@@ -243,17 +325,17 @@ async def test_a_place_with_an_operator_edit_stops_the_deletion(
             {"place": place},
         )
     try:
-        assert _tool(migrated_engine, "prepare")[0] == 0
-        code, output = _tool(migrated_engine, "delete", "--expect", "1")
+        assert _tool(forest_engine, "prepare")[0] == 0
+        code, output = _tool(forest_engine, "delete", "--expect", "1")
         assert code == 1
         assert "운영자가 고친 값 1" in output
-        assert "모두\t1\n" in _tool(migrated_engine, "count")[1]
+        assert "모두\t1\n" in _tool(forest_engine, "count")[1]
     finally:
-        async with AsyncSession(migrated_engine) as session, session.begin():
+        async with AsyncSession(forest_engine) as session, session.begin():
             await session.execute(
                 text("DELETE FROM ops.feature_overrides WHERE feature_id = :place"),
                 {"place": place},
             )
-        code, output = _tool(migrated_engine, "delete", "--expect", "1", "--pause", "0")
+        code, output = _tool(forest_engine, "delete", "--expect", "1", "--pause", "0")
         assert code == 0, output
-        assert _tool(migrated_engine, "finish")[0] == 0
+        assert _tool(forest_engine, "finish")[0] == 0

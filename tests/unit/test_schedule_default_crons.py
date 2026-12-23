@@ -26,4 +26,4 @@ def test_api_default_cron_table_matches_the_dagster_code() -> None:
             continue
         assert table == schedule.cron_schedule, schedule.name
         compared += 1
-    assert compared > 30
+    assert compared > 20
