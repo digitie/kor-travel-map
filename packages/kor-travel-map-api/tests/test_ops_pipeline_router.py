@@ -96,7 +96,6 @@ _PIPELINE_PATHS = [
     "/v1/ops/pipeline/dagster-runs/{run_id}",
     "/v1/ops/pipeline/prechecks/mois-source-sync",
     "/v1/ops/pipeline/schedules",
-    "/v1/ops/pipeline/schedules/{schedule_name}",
     "/v1/ops/pipeline/schedules/{schedule_name}/commands",
     "/v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve",
     "/v1/ops/pipeline/requests",
@@ -136,6 +135,9 @@ class _FakeSession:
 
     def begin_nested(self) -> _FakeBegin:
         return _FakeBegin()
+
+    async def rollback(self) -> None:
+        return None
 
 
 @pytest.fixture
@@ -927,20 +929,14 @@ def test_pipeline_routes_mounted_in_openapi(client: TestClient) -> None:
     assert set(resolution_schema["required"]) == {"resolution", "reason"}
     resolution_result_schema = spec["components"]["schemas"]["DagsterScheduleClaimResolution"]
     assert "replayed" in resolution_result_schema["required"]
-    schedule_patch = spec["paths"]["/v1/ops/pipeline/schedules/{schedule_name}"]["patch"]
+    schedule_command = spec["paths"]["/v1/ops/pipeline/schedules/{schedule_name}/commands"]["post"]
     assert any(
         parameter.get("name") == "Idempotency-Key" and parameter.get("required") is True
-        for parameter in schedule_patch["parameters"]
+        for parameter in schedule_command["parameters"]
     )
-    for method, path in (
-        ("patch", "/v1/ops/pipeline/schedules/{schedule_name}"),
-        ("post", "/v1/ops/pipeline/schedules/{schedule_name}/commands"),
-    ):
-        responses = spec["paths"][path][method]["responses"]
-        assert {"409", "422", "500", "502", "503"} <= set(responses)
-        for code in ("409", "422", "500", "502", "503"):
-            schema = responses[code]["content"]["application/problem+json"]["schema"]
-            assert schema["$ref"].endswith("/ProblemDetail")
+    for code in ("409", "422", "500", "502", "503"):
+        schema = schedule_command["responses"][code]["content"]["application/problem+json"]
+        assert schema["schema"]["$ref"].endswith("/ProblemDetail")
     resolution_operation = spec["paths"][
         "/v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve"
     ]["post"]
@@ -1153,8 +1149,8 @@ def test_exact_import_job_cancel_uses_server_actor_and_cancel_token(
             _OPS_CANCEL_TOKEN,
         ),
         (
-            "patch",
-            "/v1/ops/pipeline/schedules/example",
+            "post",
+            "/v1/ops/pipeline/schedules/example/commands",
             "ops:cancel",
             _OPS_CANCEL_TOKEN,
         ),

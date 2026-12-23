@@ -117,7 +117,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # Map #1707 — 교통 중계 종료, 사용자 식별자 설명 정정과 소비자 전환 대기.
     # 2026-12-23 Map #1723 — 파일 검증 결과의 주소 이유별 건수, full-admin만 재고정(pending 유지).
     "openapi-diff-v1.json": (
-        "35414c6660bf9bca872adfe3a367539c86bf1ffd574c4ab9081a77488d79b901"
+        "fdf66d9c5ead39c88dad158d3f0195e51695973be927f223292ea1cb39498928"
     ),
     # 2026-08-27 T-VN-M02/M05 — pending receipt가 새 full-admin artifact와
     # PinVi의 provenance UUID 결박 선행 조건을 함께 서술한다.
@@ -163,7 +163,7 @@ ARTIFACT_SHA256: Final[dict[str, str]] = {
     # Map #1707 — 교통 중계 종료, 사용자 식별자 설명 정정과 소비자 전환 대기.
     # 2026-12-23 Map #1723 — 파일 검증 결과의 주소 이유별 건수로 full-admin 지문 갱신(pending 유지).
     "consumer-rollout-v1.json": (
-        "1ff7da6c504e1c17da1fc25bd042fdaa1d11cda0e9712556e2eed1dea34b56c8"
+        "d5647da1015c159fffaa3d6ea230031491adb3ffad67466ee778d41a5c4f7b36"
     ),
     "tvn40-live-acceptance-v1.json": (
         "b1e8ffdf05fe0b07b274f521305f1f8b4af0daed16d44c4a0b847ddf81402d0e"

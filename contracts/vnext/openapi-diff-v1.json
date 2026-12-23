@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "b03b0ef616bc217a37f063974e69037af81a39234beab55e5313bb3332cca769"
+      "sha256": "3e755a436e22b958bf43f112fb61f6dde2a44f8c45859b05a69cd43a8f81789d"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -386,6 +386,11 @@
       "date": "2026-12-23",
       "task": "Map #1720, 외부 서비스 API 키 관리",
       "change": "`GET`·`PATCH /v1/admin/settings`와 스키마 5개를 admin에 더했다. user와 service는 그대로다."
+    },
+    {
+      "date": "2026-12-23",
+      "task": "Map #1728, 수집 화면과 접근 키",
+      "change": "admin만 바뀌었다. `/v1/ops/collections` 조회 5개와 접근 키의 `PATCH`·사용량 조회를 더했다. 주기를 바꾸던 `PATCH /v1/ops/pipeline/schedules/{schedule_name}`은 없앴고, 주기는 수집 화면의 동작으로만 바꾼다. 외부 서비스 키와 접근 키의 요청·응답 스키마를 공용 모양으로 바꿨다."
     }
   ],
   "surfaces": {

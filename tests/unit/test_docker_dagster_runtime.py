@@ -542,6 +542,14 @@ def test_docker_compose_isolates_provider_credentials_from_api() -> None:
         # 원문 token은 어떤 Map runtime에도 전달하지 않는다.
         "KOR_TRAVEL_MAP_API_PINVI_CURATION_SNAPSHOT_TOKEN_SHA256",
         "KOR_TRAVEL_MAP_API_PINVI_CURATION_CUTOVER_MAPPING_TOKEN_SHA256",
+        # 키를 바꾸는 동안에만 두는 다음 키. 비어 있으면 쓰지 않는다.
+        "KOR_TRAVEL_MAP_API_SERVICE_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_OPS_READ_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_OPS_CANCEL_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_OPS_FIXTURE_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_OPS_LOGS_TOKEN_NEXT",
+        "KOR_TRAVEL_MAP_API_PINVI_CURATION_SNAPSHOT_TOKEN_SHA256_NEXT",
+        "KOR_TRAVEL_MAP_API_PINVI_CURATION_CUTOVER_MAPPING_TOKEN_SHA256_NEXT",
         # ADR-100: DB DSN은 `KOR_TRAVEL_MAP_API_` 접두어를 잃고
         # `KOR_TRAVEL_MAP_PG_DSN`이 됐으므로 이 접두어 집합에서 빠진다.
         # `:?` hard-require 형상은

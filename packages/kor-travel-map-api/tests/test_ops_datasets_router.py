@@ -332,6 +332,11 @@ def _empty_detail() -> OpsDatasetDetailData:
     )
 
 
+async def _no_schedule_settings(_session: object) -> dict[str, object]:
+    """화면에서 바꾼 주기가 없다."""
+    return {}
+
+
 @pytest.mark.unit
 def test_ops_datasets_openapi_exposes_hardened_contract(client: TestClient) -> None:
     spec = client.get("/openapi.json").json()
@@ -1311,6 +1316,7 @@ async def test_grid_calculates_freshness_and_keeps_time_meanings_separate(
     monkeypatch.setattr(service, "list_dataset_execution_snapshots", _snapshots)
     monkeypatch.setattr(service, "load_dataset_schedule_index", _schedules)
     monkeypatch.setattr(service, "list_provider_dataset_catalog", _catalog)
+    monkeypatch.setattr(service, "read_session_schedule_settings", _no_schedule_settings)
 
     data = await load_datasets_grid(
         cast(Any, object()),
@@ -1469,6 +1475,7 @@ async def test_grid_projects_active_execution_by_exact_sync_scope(
     monkeypatch.setattr(service, "list_dataset_execution_snapshots", _snapshots)
     monkeypatch.setattr(service, "load_dataset_schedule_index", _schedules)
     monkeypatch.setattr(service, "list_provider_dataset_catalog", _catalog)
+    monkeypatch.setattr(service, "read_session_schedule_settings", _no_schedule_settings)
 
     data = await load_datasets_grid(
         cast(Any, object()),
@@ -1612,6 +1619,7 @@ async def test_detail_materializes_all_catalog_target_scopes(
     monkeypatch.setattr(service, "count_open_integrity_issues_by_dataset", _empty)
     monkeypatch.setattr(service, "load_dataset_schedule_index", _schedules)
     monkeypatch.setattr(service, "list_provider_dataset_catalog", _catalog)
+    monkeypatch.setattr(service, "read_session_schedule_settings", _no_schedule_settings)
 
     detail = await load_dataset_detail(
         cast(Any, object()),
@@ -1744,6 +1752,7 @@ async def test_grid_keeps_invalid_scope_orphan_as_dataset_wide_placeholder(
     monkeypatch.setattr(service, "list_dataset_execution_snapshots", _snapshots)
     monkeypatch.setattr(service, "load_dataset_schedule_index", _schedules)
     monkeypatch.setattr(service, "list_provider_dataset_catalog", _catalog)
+    monkeypatch.setattr(service, "read_session_schedule_settings", _no_schedule_settings)
 
     data = await load_datasets_grid(
         cast(Any, object()),

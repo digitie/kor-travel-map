@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,6 @@ from uuid import uuid4
 
 from alembic.config import Config
 
-from alembic import command
 from kortravelmap.infra.db import normalize_async_dsn
 from tests.integration._application_300_bootstrap import (
     alembic_schema_owner_role,
@@ -49,9 +48,12 @@ async def _admin_execute(url: str, statement: str) -> None:
 
 @asynccontextmanager
 async def database_at_revision(
-    pg_container: object, revision: str
+    pg_container: object, upgrade: Callable[[Config], None]
 ) -> AsyncIterator[tuple[Config, Any, str]]:
-    """새 DB를 ``revision``까지만 올린다. (Config, superuser 연결, 그 DSN)."""
+    """새 DB에 ``upgrade``만 적용한다. (Config, superuser 연결, 그 DSN).
+
+    어느 revision까지 올리는지는 부르는 쪽에 상수로 적는다(squash 경계 검사가 읽는다).
+    """
     raw_dsn = pg_container.get_connection_url()  # type: ignore[attr-defined]
     database = f"revision_{uuid4().hex}"
     await _admin_execute(raw_dsn, f'CREATE DATABASE "{database}"')
@@ -64,7 +66,7 @@ async def database_at_revision(
             await bootstrapped_application_300_migrator_dsn(normalize_async_dsn(superuser_dsn)),
         )
         with alembic_schema_owner_role():
-            await asyncio.to_thread(command.upgrade, config, revision)
+            await asyncio.to_thread(upgrade, config)
         connection = await _connect(superuser_dsn)
         try:
             yield config, connection, superuser_dsn

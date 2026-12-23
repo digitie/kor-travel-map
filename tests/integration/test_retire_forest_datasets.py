@@ -44,7 +44,10 @@ _FOREST_PROVIDERS: Final = "('python-knps-api', 'python-krforest-api', 'python-k
 
 @pytest.fixture
 async def db_at_486(pg_container: object) -> AsyncIterator[tuple[Config, Any]]:
-    async with database_at_revision(pg_container, _BEFORE) as (config, connection, _dsn):
+    def upgrade(config: Config) -> None:
+        command.upgrade(config, _BEFORE)
+
+    async with database_at_revision(pg_container, upgrade) as (config, connection, _dsn):
         yield config, connection
 
 

@@ -33,7 +33,10 @@ _REVOKED: Final = "revoked-before-the-migration-0002"
 
 @pytest.fixture
 async def db_at_488(pg_container: object) -> AsyncIterator[tuple[Config, Any, str]]:
-    async with database_at_revision(pg_container, _BEFORE) as opened:
+    def upgrade(config: Config) -> None:
+        command.upgrade(config, _BEFORE)
+
+    async with database_at_revision(pg_container, upgrade) as opened:
         yield opened
 
 
