@@ -28,6 +28,10 @@ Map 루트와 관리자 frontend의 `engines.node`는 범위(`^22.22.2 || ^24.15
 - **Node 27 alpha 또는 Current 줄**: 운영 핀으로 쓰지 않는다. 기각.
 - **범위 선언 유지(미채택)**: Map이 옛 guard에 묶여 Common main 정책이 바뀌는 날마다 당일 재vendor한다. 기각.
 
+## 개정
+
+- 2026-12-23: 값은 공용 기준을 따라 Node 26.15.1과 npm 12.2.3이다. 정본은 그대로 루트 `.nvmrc`와 `packageManager`다.
+
 ## 결과
 
 - WSL 개발 환경은 `nvm install && nvm use`로 `.nvmrc`를 따른다. Node 26.13.1이 아닌 Node로 `npm ci`하면 `engine-strict`로 거절된다(의도).

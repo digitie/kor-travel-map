@@ -77,6 +77,8 @@ ADMIN_ROLE_OVERRIDES: Final[Mapping[tuple[str, str], str]] = {
     ("POST", "/v1/admin/api-checks/{check_id}"): ADMIN,
     ("POST", "/v1/admin/public-api-keys"): ADMIN,
     ("POST", "/v1/admin/public-api-keys/{public_api_key_id}/revoke"): ADMIN,
+    # 외부 서비스 API 키의 저장과 삭제.
+    ("PATCH", "/v1/admin/settings"): ADMIN,
     # 로그인 기록은 사용자명·IP·user agent를 담는다.
     ("GET", "/v1/admin/auth-events"): ADMIN,
     # 로그인·로그아웃 기록 쓰기는 BFF의 인증 경계(세션 확인 전)가 남긴다.

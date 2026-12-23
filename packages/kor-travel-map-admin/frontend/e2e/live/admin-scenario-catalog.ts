@@ -353,8 +353,9 @@ export const ADMIN_SURFACES: readonly AdminSurface[] = [
     id: "settings",
     route: "/admin/settings",
     readyHeading: "설정",
-    readApis: ["/v1/admin/public-api-keys", "/v1/admin/auth-events"],
+    readApis: ["/v1/admin/settings", "/v1/admin/public-api-keys", "/v1/admin/auth-events"],
     writeApis: [
+      writeApi("PATCH", "/v1/admin/settings"),
       writeApi("POST", "/v1/admin/public-api-keys"),
       writeApi("POST", "/v1/admin/public-api-keys/{public_api_key_id}/revoke"),
       writeApi("POST", "/v1/admin/auth-events"),

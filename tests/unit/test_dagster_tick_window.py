@@ -7,9 +7,10 @@ storage에서 읽는다. 공유 ``dagster_shared``의 ``job_ticks``가 커지자
 
 네 가지를 본다.
 
-1. 효과: 각 문서를 이 location을 in-process로 실은 Dagster에 **실제로 실행**해 storage
-   ``get_ticks``가 받는 ``after``를 기록한다. 창이 빠지면 ``after=None``이 되거나(statuses 경로)
-   batch 경로로 빠져 ``get_ticks``가 아예 불리지 않으므로 둘 다 빨갛다.
+1. 효과: 각 문서를 이 location을 in-process로 실은 Dagster에 **실제로 실행**해 storage의
+   tick 조회(``get_tick_summaries``, 1.13.24까지는 ``get_ticks``)가 받는 ``after``를 기록한다.
+   창이 빠지면 ``after=None``이 되거나(statuses 경로) batch 경로로 빠져 조회가 아예 불리지
+   않으므로 둘 다 빨갛다.
 2. 창의 **비용 상한** — storage 비용은 창 안의 tick 수에 비례하므로, 배포되는 Definitions의
    가장 조밀한 schedule(최단 cron 간격)·sensor(최소 간격)가 창 안에 남길 tick 수가
    ``MAX_TICKS_IN_WINDOW`` 이하여야 한다. 더 조밀한 instigator를 더하면 여기서 빨갛고, 창을
@@ -113,7 +114,7 @@ _DOCUMENTS: dict[str, tuple[str, dict[str, Any], bool, bool]] = {
 
 @pytest.fixture(scope="module")
 def dagster_process() -> Iterator[tuple[Any, list[float | None]]]:
-    """Map code location을 in-process로 실은 Dagster와 ``get_ticks``의 ``after`` 기록."""
+    """Map code location을 in-process로 실은 Dagster와 tick 조회의 ``after`` 기록."""
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -127,23 +128,31 @@ def dagster_process() -> Iterator[tuple[Any, list[float | None]]]:
     with instance_for_test() as instance:
         storage = instance.schedule_storage
         assert storage is not None
-        real_get_ticks: Callable[..., Any] = storage.get_ticks
 
-        def recording_get_ticks(
-            origin_id: str,
-            selector_id: str,
-            before: float | None = None,
-            after: float | None = None,
-            limit: int | None = None,
-            statuses: Any = None,
-        ) -> Any:
-            seen_after.append(after)
-            return real_get_ticks(
-                origin_id, selector_id, before=before, after=after, limit=limit, statuses=statuses
-            )
+        def recording(read: Callable[..., Any]) -> Callable[..., Any]:
+            def call(
+                origin_id: str,
+                selector_id: str,
+                before: float | None = None,
+                after: float | None = None,
+                limit: int | None = None,
+                statuses: Any = None,
+            ) -> Any:
+                seen_after.append(after)
+                return read(
+                    origin_id,
+                    selector_id,
+                    before=before,
+                    after=after,
+                    limit=limit,
+                    statuses=statuses,
+                )
+
+            return call
 
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(storage, "get_ticks", recording_get_ticks)
+            for name in ("get_ticks", "get_tick_summaries"):
+                patch.setattr(storage, name, recording(getattr(storage, name)))
             origin = InProcessCodeLocationOrigin(
                 LoadableTargetOrigin(module_name=_LOCATION), location_name=_LOCATION
             )
@@ -193,7 +202,7 @@ def test_every_tick_selection_reaches_storage_with_its_own_window(
         dagster_graphql.SCHEDULE_TICK_WINDOW_SECONDS != dagster_graphql.SENSOR_TICK_WINDOW_SECONDS
     )
     assert Counter(seen_after) == expected, (
-        f"{name}: storage `get_ticks`가 받은 after {Counter(seen_after)} != 기대 {expected} "
+        f"{name}: storage tick 조회가 받은 after {Counter(seen_after)} != 기대 {expected} "
         "(None은 창 없음, 건수 부족은 batch 경로로 빠진 것)"
     )
 

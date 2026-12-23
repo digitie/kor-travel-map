@@ -2511,7 +2511,6 @@ async def test_import_retargets_stable_component_without_losing_operator_state(
                 )
             )
         )
-        .tuples()
         .all()
     )
     item_ids = dict(identities)
@@ -2655,7 +2654,6 @@ async def test_import_adopts_migrated_legacy_components_without_losing_state(
                 {"collection_id": collection_id},
             )
         )
-        .tuples()
         .all()
     )
     original_ids = dict(original)
@@ -2865,7 +2863,6 @@ async def test_import_adopts_archived_legacy_identity_without_resurrection(
                 {"collection_id": collection_id},
             )
         )
-        .tuples()
         .one()
     )
     assert audit == (1, "archive-operator")

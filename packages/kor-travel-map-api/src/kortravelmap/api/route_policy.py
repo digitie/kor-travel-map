@@ -195,6 +195,7 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/features/nearby": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/nearby/by-target": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/containing-areas": RoutePolicy.PUBLIC_KEYED,
+    "/v1/features/rail-stations": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/search": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/{feature_id}": RoutePolicy.PUBLIC_KEYED,
     "/v1/features/{feature_id}/contained-features": RoutePolicy.PUBLIC_KEYED,
@@ -333,6 +334,7 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/admin/poi-cache-targets/{external_system}/{target_key}": (RoutePolicy.OPERATOR),
     "/v1/admin/public-api-keys": RoutePolicy.OPERATOR,
     "/v1/admin/public-api-keys/{public_api_key_id}/revoke": RoutePolicy.OPERATOR,
+    "/v1/admin/settings": RoutePolicy.OPERATOR,
     # Retired restore URI도 router 조립 뒤 policy matrix의 인증 검사를 받아야 한다.
     # OpenAPI에는 숨기지만, 인증된 operator에게만 compatibility 410을 반환한다.
     "/v1/admin/restore/{backup_id}": RoutePolicy.OPERATOR,

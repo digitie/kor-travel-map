@@ -1,21 +1,16 @@
 name: Prometheus alerts
 
 on:
-  pull_request:
-  push:
-    branches: [main]
-
-concurrency:
-  group: prometheus-rules-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # PR과 push 모두 ci.yml이 부르고 gate가 결과를 모은다. 취소도 ci.yml이 맡는다.
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   alerts:
-    uses: digitie/kor-travel-common/.github/workflows/prometheus-rules-check.yml@8e98114307f909668340200973a3b80cead90969
+    uses: digitie/kor-travel-common/.github/workflows/prometheus-rules-check.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
     with:
       name: map-alerts
-      common-ref: 8e98114307f909668340200973a3b80cead90969
+      common-ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
       config: deploy/prometheus/lint.toml

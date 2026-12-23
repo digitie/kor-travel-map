@@ -188,8 +188,8 @@
 
 ### 6. 공개 client — Wikipedia-API 직접 사용, 라이브러리 밖 두 호출은 최소 직접 호출, 원천 오류는 지우지 않는다
 
-- 위키백과 `geosearch`·`extracts`는 PyPI **Wikipedia-API 0.16.0**(MIT, import `wikipediaapi`)의 `AsyncWikipedia`를
-  그대로 쓴다(ADR-006 — 감싸는 클래스 없음). 라이브러리가 `httpx==0.28.1`·`tenacity==9.1.4`·`click==8.5.0`을 정확히
+- 위키백과 `geosearch`·`extracts`는 PyPI **Wikipedia-API 0.17.0**(MIT, import `wikipediaapi`)의 `AsyncWikipedia`를
+  그대로 쓴다(ADR-006 — 감싸는 클래스 없음). 라이브러리가 `httpx==0.29.0`·`tenacity==9.2.1`·`click==8.5.1`을 정확히
   요구하므로 그 셋을 `docker/constraints-dagster.txt`에도 적어 CI와 이미지가 같은 판을 설치하게 한다. `py.typed`가
   없어 mypy override(`ignore_missing_imports`)를 둔다.
 - Wikidata `wbgetentities`와 MediaWiki 판 상태(`prop=info|revisions`, 50개씩 묶음·판 시각)는 라이브러리 범위 밖이다.
@@ -235,7 +235,7 @@ Martin Majlis`, 2026-12-02 기준 저장소 활동 중·보관 아님)을 wheel 
 함께 쓰고, 응답 hook은 client마다 따로 둔다(아래). **비공개 속성 하나는 쓴다** — 라이브러리에 닫기 API가 없어 `finally`에서 안쪽
 httpx client `wiki._client`를 닫는다(없으면 건너뛴다). 라이브러리 판을 올릴 때 이 속성을 다시 확인한다.
 **비동기**: 라이브러리가 `httpx.AsyncClient` 위의 `AsyncWikipedia`를 주므로 스레드로 돌리지 않는다. 동시성은 1(직렬)이고
-간격·`Retry-After`·느린 응답 뒤 5초는 위 그대로다. 의존 핀은 그대로다(`Wikipedia-API==0.16.0` —
+간격·`Retry-After`·느린 응답 뒤 5초는 위 그대로다. 의존 핀은 그대로다(`Wikipedia-API==0.17.0` —
 `packages/kor-travel-map-dagster/pyproject.toml`·`docker/constraints-dagster.txt`, Python lock 파일은 저장소에 없고 constraints가
 그 역할이다).
 

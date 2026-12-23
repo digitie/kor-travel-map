@@ -276,7 +276,7 @@ kor-travel-map 내부 도메인(`feature`), provider 추적(`provider_sync`), �
 | ADR-004 | ORM은 매핑만, 쿼리는 raw SQL `text()` |
 | ADR-005 | 네트워크 인증을 1차 경계로 두고 API key/service token/admin proxy 방어를 병행 |
 | ADR-006 | provider adapter/wrapper 신규 생성 금지 |
-| ADR-007 | Postgres + PostGIS + SQLAlchemy 2 async + GeoAlchemy2 + GeoPandas 채택 |
+| ADR-007 | Postgres + PostGIS + SQLAlchemy 2 async + GeoAlchemy2 채택 (GeoPandas는 2026-12-22 개정으로 제외) |
 | ADR-008 | PostGIS extension은 `x_extension` schema 격리 |
 | ADR-009 | `feature_id` 결정적 생성 (`make_feature_id`) |
 | ADR-010 | weather: `forecast_style` + `timeline_bucket` 분리 (정의만 유지 — 기능은 ADR-105로 제거) |

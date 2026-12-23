@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # admin frontend mocked(route-intercepted) Playwright e2e 전체 suite를 CI와 **같은 방식으로** 돈다.
 #
-# CI(`.github/workflows/frontend.yml`의 `mocked-e2e` job)와 로컬 재현이 이 스크립트 하나를 쓴다.
+# CI(`.github/workflows/mocked-e2e.yml`의 `mocked-e2e` job)와 로컬 재현이 이 스크립트 하나를 쓴다.
 # 실제 판정은 저장소 checkpoint runner(`e2e/run-mocked-checkpoint.mjs`, checkpoint `D`)가 한다:
 #   - exact HEAD를 `git archive`해 `docker/frontend.Dockerfile`로 frontend 이미지를 빌드하고,
 #     `--internal` 네트워크의 read-only 컨테이너로 띄운 뒤 build-info revision·source digest를 대조한다.
@@ -27,10 +27,10 @@
 set -euo pipefail
 umask 022
 
-readonly PLAYWRIGHT_VERSION="1.65.0"
-readonly PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v1.65.0-noble@sha256:6e3fb709361521eb27161606e6da6d2674e5e89fa16516cb37d6fdd91372273d"
-readonly NODE_IMAGE="node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5"
-readonly NODE_VERSION="v26.13.1"
+readonly PLAYWRIGHT_VERSION="1.66.1"
+readonly PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199"
+readonly NODE_IMAGE="node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e"
+readonly NODE_VERSION="v26.15.1"
 readonly FRONTEND="packages/kor-travel-map-admin/frontend"
 
 die() {
@@ -45,10 +45,14 @@ cd "$repo_root"
 # 더 나쁘게는 다른 판 브라우저로 "통과"한다. 선언(package.json)과 설치(lock) 둘 다 대조한다.
 declared="$(sed -n 's/^ *"@playwright\/test": "\([^"]*\)".*/\1/p' "$FRONTEND/package.json")"
 locked_version() {
-  # admin frontend가 실제로 resolve하는 사본(workspace 중첩 node_modules)의 lock 판.
-  awk -v key="\"$FRONTEND/node_modules/$1\": {" '
-    index($0, key) { hit = 1; next }
-    hit && /"version":/ { gsub(/[",]/, "", $2); print $2; exit }' package-lock.json
+  # Node가 찾는 순서대로 본다. npm은 같은 판이 하나면 루트에, 여러 판이면 frontend 아래에 둔다.
+  local dir found
+  for dir in "$FRONTEND/node_modules" node_modules; do
+    found="$(awk -v key="    \"$dir/$1\": {" '
+      $0 == key { hit = 1; next }
+      hit && /"version":/ { gsub(/[",]/, "", $2); print $2; exit }' package-lock.json)"
+    [[ -z "$found" ]] || { echo "$found"; return; }
+  done
 }
 [[ "$declared" == "$PLAYWRIGHT_VERSION" ]] ||
   die "@playwright/test 선언($declared)이 이미지 판($PLAYWRIGHT_VERSION)과 다르다"
@@ -138,7 +142,7 @@ docker run --rm --init --network host \
   bash -euo pipefail -c '
     [[ "$(node --version)" == "$NODE_VERSION" ]] || { echo "node $(node --version) != $NODE_VERSION" >&2; exit 2; }
     git config --global --add safe.directory /repo
-    npx --yes npm@12.0.1 ci --workspaces --include=optional --no-audit --no-fund
+    npx --yes npm@12.2.3 ci --workspaces --include=optional --no-audit --no-fund
     cd packages/kor-travel-map-admin/frontend
     exec node e2e/run-mocked-checkpoint.mjs D --workers="$WORKERS"
   ' || status=$?

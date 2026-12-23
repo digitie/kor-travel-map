@@ -737,7 +737,7 @@ def test_sqlalchemy_interrupted_invalidation_can_terminate_captured_native(monke
             assert proxy.dbapi_connection is None
             assert engine.pool.checkedout() == 0
         else:
-            # constraints의2.0.54: 취소 직전의 정확 원 handle/proxy가 여전히 붙어 있다.
+            # SQLAlchemy 2.0.54까지: 취소 직전의 정확 원 handle/proxy가 여전히 붙어 있다.
             assert proxy.driver_connection is native
             assert proxy.dbapi_connection is native
             assert engine.pool.checkedout() == 1

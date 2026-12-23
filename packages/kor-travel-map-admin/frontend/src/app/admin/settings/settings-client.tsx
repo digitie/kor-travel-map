@@ -10,6 +10,7 @@ import {
   toAuthEventRow,
   toPublicApiKeyRow,
   useAdminAuthEvents,
+  useAdminSettings,
   useCreatePublicApiKeyMutation,
   useMapAdminRoles,
   usePublicApiKeys,
@@ -19,6 +20,8 @@ import { subscribeMapOps } from "@/api/map-ops";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { Button } from "@/components/ui/button";
+
+import { ProviderCredentialSection } from "./provider-credential-section";
 
 function useSettingsAccess() {
   const { identity, roles } = useMapAdminRoles();
@@ -40,8 +43,8 @@ function useSettingsAccess() {
 function settingsDescription(audit: boolean, isAdmin: boolean) {
   if (audit) return "관리 화면 로그인·로그아웃 기록";
   return isAdmin
-    ? "관리자 비밀번호와 VWorld 호환 공개 API 키를 관리합니다."
-    : "VWorld 호환 공개 API 키 상태를 확인합니다.";
+    ? "외부 서비스 키, 관리자 비밀번호, VWorld 호환 공개 API 키를 관리합니다."
+    : "외부 서비스 키와 VWorld 호환 공개 API 키 상태를 확인합니다.";
 }
 
 /**
@@ -52,22 +55,20 @@ function settingsDescription(audit: boolean, isAdmin: boolean) {
 export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
   const { identity, guard, sessionKey, isAdmin } = useSettingsAccess();
   const apiKeys = usePublicApiKeys(view === "audit" ? null : sessionKey);
+  const settings = useAdminSettings(view === "audit" ? null : sessionKey);
   const authEvents = useAdminAuthEvents(view !== "credentials" && isAdmin ? sessionKey : null);
-  const createKey = useCreatePublicApiKeyMutation();
-  const revokeKey = useRevokePublicApiKeyMutation();
-  const keyRows = useMemo(
-    () => (apiKeys.data?.data.items ?? []).map(toPublicApiKeyRow),
-    [apiKeys.data],
-  );
   function requireCurrentAdmin() {
     if (!isAdmin || !guard.isCurrent()) throw new Error("관리자 세션을 다시 확인하세요.");
   }
   const refresh = () => {
     if (!sessionKey) void identity.refetch();
-    else if (view !== "audit") void apiKeys.refetch();
+    else if (view !== "audit") {
+      void apiKeys.refetch();
+      void settings.refetch();
+    }
     if (view !== "credentials" && isAdmin) void authEvents.refetch();
   };
-  const refreshing = apiKeys.isFetching || authEvents.isFetching;
+  const refreshing = apiKeys.isFetching || settings.isFetching || authEvents.isFetching;
 
   return (
     <AdminShell
@@ -86,6 +87,15 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
       }
     >
       <SettingsWorkspace sections={{
+        providers: view !== "audit" && sessionKey && (
+          <ProviderCredentialSection
+            key={sessionKey}
+            canEdit={isAdmin}
+            requireCurrentAdmin={requireCurrentAdmin}
+            sessionKey={sessionKey}
+            settings={settings}
+          />
+        ),
         credentials: view !== "audit" && (
           <>
             {isAdmin ? (
@@ -93,30 +103,11 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
                 <AdminPasswordSection sessionKey={sessionKey} />
               </div>
             ) : null}
-            {/* 생성 버튼 문구 "랜덤 생성"은 공용 기본값이다 — live e2e(settings-write)가 이 문구를 누른다. */}
-            <PublicApiKeyPanel
+            <PublicApiKeySection
               key={sessionKey}
+              apiKeys={apiKeys}
               canEdit={isAdmin}
-              error={apiKeys.isError ? true : undefined}
-              keys={keyRows}
-              labelPlaceholder="예: production-service"
-              loading={apiKeys.isLoading}
-              onCreate={async ({ label }) => {
-                requireCurrentAdmin();
-                const result = await createKey.mutateAsync({ label: label || null });
-                requireCurrentAdmin();
-                await apiKeys.refetch();
-                requireCurrentAdmin();
-                return { key: result.data.key };
-              }}
-              onRetry={() => void apiKeys.refetch()}
-              onRevoke={async (id) => {
-                requireCurrentAdmin();
-                await revokeKey.mutateAsync(id);
-                requireCurrentAdmin();
-                // 목록을 새로 받은 뒤에 끝내야 폐기 버튼이 사라진 다음 결과 안내로 포커스가 옮겨진다.
-                await apiKeys.refetch();
-              }}
+              requireCurrentAdmin={requireCurrentAdmin}
             />
           </>
         ),
@@ -125,13 +116,64 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
         ),
       }}>
         {view !== "credentials" && !isAdmin ? (
-          <SettingsBoundary sessionKey={sessionKey}
-            state={identity.isPending ? "loading" : "denied"}
-            loadingMessage="로그인 기록을 불러오는 중입니다."
-            deniedMessage={identity.isError ? "관리 권한을 확인하지 못했습니다." : "로그인 기록은 관리자만 볼 수 있습니다."} />
+          <AuditUnavailable identity={identity} sessionKey={sessionKey} />
         ) : null}
       </SettingsWorkspace>
     </AdminShell>
+  );
+}
+
+function PublicApiKeySection({ apiKeys, canEdit, requireCurrentAdmin }: {
+  apiKeys: ReturnType<typeof usePublicApiKeys>;
+  canEdit: boolean;
+  requireCurrentAdmin: () => void;
+}) {
+  const createKey = useCreatePublicApiKeyMutation();
+  const revokeKey = useRevokePublicApiKeyMutation();
+  const keyRows = useMemo(
+    () => (apiKeys.data?.data.items ?? []).map(toPublicApiKeyRow),
+    [apiKeys.data],
+  );
+
+  // 생성 버튼 문구 "랜덤 생성"은 공용 기본값이다 — live e2e(settings-write)가 이 문구를 누른다.
+  return (
+    <PublicApiKeyPanel
+      canEdit={canEdit}
+      error={apiKeys.isError ? true : undefined}
+      keys={keyRows}
+      labelPlaceholder="예: production-service"
+      loading={apiKeys.isLoading}
+      onCreate={async ({ label }) => {
+        requireCurrentAdmin();
+        const result = await createKey.mutateAsync({ label: label || null });
+        requireCurrentAdmin();
+        await apiKeys.refetch();
+        requireCurrentAdmin();
+        return { key: result.data.key };
+      }}
+      onRetry={() => void apiKeys.refetch()}
+      onRevoke={async (id) => {
+        requireCurrentAdmin();
+        await revokeKey.mutateAsync(id);
+        requireCurrentAdmin();
+        // 목록을 새로 받은 뒤에 끝내야 폐기 버튼이 사라진 다음 결과 안내로 포커스가 옮겨진다.
+        await apiKeys.refetch();
+      }}
+    />
+  );
+}
+
+function AuditUnavailable({ identity, sessionKey }: {
+  identity: ReturnType<typeof useSettingsAccess>["identity"];
+  sessionKey: string | null;
+}) {
+  return (
+    <SettingsBoundary
+      sessionKey={sessionKey}
+      state={identity.isPending ? "loading" : "denied"}
+      loadingMessage="로그인 기록을 불러오는 중입니다."
+      deniedMessage={identity.isError ? "관리 권한을 확인하지 못했습니다." : "로그인 기록은 관리자만 볼 수 있습니다."}
+    />
   );
 }
 

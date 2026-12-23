@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+
+import pytest
+from kortravelmap.infra import provider_credentials
 
 # ADR-090 이후 ``KorTravelMapSettings.pg_dsn``에는 기본값이 없다 — 운영 process는
 # 전용 runtime login DSN을 주입받아야 하고, 없으면 fail-closed다. 그 규칙은 옳지만
@@ -18,3 +22,15 @@ os.environ.setdefault(
     "postgresql+asyncpg://placeholder:placeholder@127.0.0.1:1/placeholder",
 )
 
+
+@pytest.fixture(autouse=True)
+def empty_credential_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """관리 화면에서 저장한 키가 없는 DB. 키를 고르는 코드는 그대로 지나 환경 변수의 값을 쓴다.
+
+    위 placeholder 주소에는 붙을 수 없어 DB에서 행을 읽는 함수만 바꾼다. 저장한 키가 있거나 읽지
+    못하는 경우는 그 시험이 이 함수를 다시 바꾼다.
+    """
+    monkeypatch.setattr(provider_credentials, "_read_rows_sync", lambda _dsn: [])
+    provider_credentials.credential_cache.clear()
+    yield
+    provider_credentials.credential_cache.clear()

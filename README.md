@@ -70,7 +70,7 @@ ln -sfn /mnt/f/dev/kor-travel-map/data data
 
 # 메인 라이브러리 설치
 uv venv
-uv pip install -e ".[dev,geo,providers]"
+uv pip install -e ".[dev,providers]"
 
 # PostgreSQL + PostGIS — workstation 기본 topology는 host network다.
 docker compose -f docker-compose.yml -f docker-compose.host.yml up -d postgres
@@ -104,14 +104,14 @@ Admin frontend는 WSL Node/npm으로 실행한다. Windows Node/npm은 사용하
 
 ```bash
 cd /mnt/f/dev/kor-travel-map-codex
-source ~/.nvm/nvm.sh && nvm install && nvm use   # 루트 .nvmrc(26.13.1)
+source ~/.nvm/nvm.sh && nvm install && nvm use   # 루트 .nvmrc(26.15.1)
 which node npm              # /home/.../.nvm/... 경로여야 함
-npx --yes npm@12.0.1 ci --workspaces --include=optional
-npx --yes npm@12.0.1 run verify:npm-tree
+npx --yes npm@12.2.3 ci --workspaces --include=optional
+npx --yes npm@12.2.3 run verify:npm-tree
 cp packages/kor-travel-map-admin/frontend/.env.example \
   packages/kor-travel-map-admin/frontend/.env.local
 # .env.local에 NEXT_PUBLIC_VWORLD_API_KEY 설정
-npx --yes npm@12.0.1 -w packages/kor-travel-map-admin/frontend run dev
+npx --yes npm@12.2.3 -w packages/kor-travel-map-admin/frontend run dev
 ```
 
 Playwright e2e는 n150 Linux 환경에서 우선 실행한다. n150에서 실행할 수 없을 때만

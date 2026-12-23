@@ -602,6 +602,7 @@ _RUN_STATUSES = frozenset(
         "QUEUED",
         "STARTING",
         "STARTED",
+        "SUSPENDED",
         "CANCELING",
         "SUCCESS",
         "FAILURE",
@@ -609,6 +610,8 @@ _RUN_STATUSES = frozenset(
         "MANAGED",
     }
 )
+# host 1.13.35부터 SUSPENDED가 있지만 아직 아무도 쓰지 않는다. 조회 조건에 넣으면
+# 옛 host로 되돌렸을 때 조회 전체가 거절되므로 응답에서만 받는다.
 ACTIVE_RUN_STATUSES = ["NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING"]
 ACTIVE_RUN_LIMIT = 1000
 

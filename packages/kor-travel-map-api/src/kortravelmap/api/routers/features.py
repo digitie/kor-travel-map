@@ -940,6 +940,42 @@ class ContainingAreasResponse(BaseModel):
     meta: Meta
 
 
+class RailStationPlace(BaseModel):
+    """transport 역 키 하나에 대응하는 공개 역 장소."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    identity_key: str = Field(
+        description="요청한 transport 역 키(`transport_ref.lines[].identity_key`)"
+    )
+    feature_id: str
+    name: str
+    lon: float | None
+    lat: float | None
+
+
+class RailStationPlacesData(BaseModel):
+    """``GET /features/rail-stations`` data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[RailStationPlace] = Field(
+        description=(
+            "공개 장소를 찾은 키만 담는다. 없는 키는 빠진다. "
+            "같은 역의 여러 노선 키는 같은 feature_id다."
+        )
+    )
+
+
+class RailStationPlacesResponse(BaseModel):
+    """``GET /features/rail-stations`` 응답."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    data: RailStationPlacesData
+    meta: Meta
+
+
 class NearbyTargetSummary(BaseModel):
     """주변 조회 기준 public target summary."""
 
@@ -1930,6 +1966,41 @@ _ContainingLimitQuery = Annotated[
 
 def _containing_area_items(rows: Sequence[dict[str, Any]]) -> list[ContainingAreaSummary]:
     return [ContainingAreaSummary(**uuid_substituted_row(row)) for row in rows]
+
+
+@router.get(
+    "/rail-stations",
+    response_model=RailStationPlacesResponse,
+    summary="transport 역 키로 공개 역 장소 찾기",
+    responses={422: {"description": "키가 없거나 20개를 넘거나 400자를 넘음"}},
+)
+async def list_rail_stations_by_identity_key(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_public_read_session)],
+    identity_key: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=400)]],
+        Query(min_length=1, max_length=20, description="transport 역 키 반복(1~20개)."),
+    ],
+) -> RailStationPlacesResponse:
+    started_at = perf_counter()
+    if any("\x00" in key for key in identity_key):
+        raise HTTPException(status_code=422, detail="잘못된 역 키입니다.")
+    rows = await feature_repo.rail_stations_by_identity_key(session, identity_keys=identity_key)
+    return RailStationPlacesResponse(
+        data=RailStationPlacesData(
+            items=[
+                RailStationPlace(
+                    identity_key=row["identity_key"],
+                    feature_id=response_feature_id(row),
+                    name=row["name"],
+                    lon=row["lon"],
+                    lat=row["lat"],
+                )
+                for row in rows
+            ]
+        ),
+        meta=make_meta(request, started_at=started_at),
+    )
 
 
 @router.get(

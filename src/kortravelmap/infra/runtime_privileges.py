@@ -324,6 +324,9 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     # relation remains write-free for API/Dagster; the maintenance HTTP scope
     # is enforced above the database role boundary.
     "curation_cutover_identity_mappings": ("SELECT",),
+    # 484: 관리 화면에서 저장한 외부 서비스 키(암호문)와 변경 기록. 기록은 더하기만 한다.
+    "provider_credentials": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+    "provider_credential_events": ("SELECT", "INSERT"),
     # ADR-109 결정 5(migration 408): 센서와 운영 API가 계획을 만들고(INSERT) 항목·상태를
     # 전이한다(UPDATE). 계획 이력은 지우지 않는다 — 옛 계획은 `superseded`로 남는다.
     "kor_travel_geo_release_items": ("SELECT", "INSERT", "UPDATE"),

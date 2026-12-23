@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS deps
+FROM --platform=$BUILDPLATFORM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 
 ENV PUPPETEER_SKIP_DOWNLOAD=1 \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
@@ -12,14 +12,12 @@ COPY packages/map-marker-react/package.json ./packages/map-marker-react/package.
 COPY packages/kor-travel-map-admin/frontend/package.json ./packages/kor-travel-map-admin/frontend/package.json
 COPY packages/kor-travel-map-admin/frontend/vendor ./packages/kor-travel-map-admin/frontend/vendor
 COPY packages/kor-travel-map-user-client/package.json ./packages/kor-travel-map-user-client/package.json
-COPY scripts/verify-next-sharp.mjs ./scripts/verify-next-sharp.mjs
 COPY scripts/verify-npm-tree.mjs ./scripts/verify-npm-tree.mjs
 
-RUN npx --yes npm@12.0.1 ci --workspaces --engine-strict \
-    && npx --yes npm@12.0.1 run verify:npm-tree \
-    && npx --yes npm@12.0.1 run verify:next-sharp
+RUN npx --yes npm@12.2.3 ci --workspaces --engine-strict \
+    && npx --yes npm@12.2.3 run verify:npm-tree
 
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
+FROM --platform=$BUILDPLATFORM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS builder
 
 ENV PUPPETEER_SKIP_DOWNLOAD=1 \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
@@ -40,7 +38,6 @@ COPY .dockerignore ./.dockerignore
 COPY docker/frontend.Dockerfile ./docker/frontend.Dockerfile
 COPY scripts/frontend-build-inputs.mjs ./scripts/frontend-build-inputs.mjs
 COPY scripts/frontend-source-digest.mjs ./scripts/frontend-source-digest.mjs
-COPY scripts/verify-next-sharp.mjs ./scripts/verify-next-sharp.mjs
 COPY scripts/verify-npm-tree.mjs ./scripts/verify-npm-tree.mjs
 
 ARG NEXT_PUBLIC_KOR_TRAVEL_MAP_API=http://127.0.0.1:12701
@@ -60,9 +57,9 @@ ENV NEXT_PUBLIC_KOR_TRAVEL_MAP_API=$NEXT_PUBLIC_KOR_TRAVEL_MAP_API \
 RUN node scripts/frontend-source-digest.mjs \
     --write packages/kor-travel-map-admin/frontend/src/generated/frontend-build-info.ts
 
-RUN npx --yes npm@12.0.1 -w packages/kor-travel-map-admin/frontend run build
+RUN npx --yes npm@12.2.3 -w packages/kor-travel-map-admin/frontend run build
 
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runner
 
 ARG KOR_TRAVEL_MAP_GIT_COMMIT=development
 

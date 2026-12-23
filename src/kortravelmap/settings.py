@@ -26,10 +26,14 @@ from importlib import metadata
 from typing import Final, Literal
 from urllib.parse import urlsplit
 
+from kortravelcommon.secrets import SecretCipher, SecretKeyInvalid, credential_key_env_name
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogFormat = Literal["json", "console"]
+
+#: 저장한 외부 서비스 키를 암호화하는 key의 환경 변수(``KOR_TRAVEL_MAP_CREDENTIAL_ENCRYPTION_KEY``).
+CREDENTIAL_KEY_ENV: Final[str] = credential_key_env_name("KOR_TRAVEL_MAP_")
 
 # ``backup_last_success_warn_hours``의 기본값 — 숫자의 정본은 여기 하나다.
 # ``infra.consistency``(F9)가 자기 kwarg 기본값으로 이 값을 초 환산해 읽는다. 코드
@@ -986,6 +990,30 @@ class KorTravelMapSettings(BaseSettings):
             "``KOR_TRAVEL_MAP_WIKIPEDIA_USER_AGENT``."
         ),
     )
+
+    # ── 관리 화면에서 저장한 외부 서비스 키 ─────────────────────────────────
+    credential_encryption_key: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        description=(
+            "관리 화면에서 저장한 외부 서비스 API 키를 암호화하는 Fernet key 목록(쉼표 구분). 첫 "
+            "key로 암호화하고 모든 key로 복호화한다. 비어 있으면 저장만 막히고 환경 설정의 키는 "
+            "그대로 쓴다. 형식이 틀리면 기동을 막는다. env "
+            "``KOR_TRAVEL_MAP_CREDENTIAL_ENCRYPTION_KEY``."
+        ),
+    )
+
+    @field_validator("credential_encryption_key")
+    @classmethod
+    def _credential_encryption_key_is_valid(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            try:
+                SecretCipher.from_value(
+                    value.get_secret_value(), required=False, env_name=CREDENTIAL_KEY_ENV
+                )
+            except SecretKeyInvalid as exc:
+                raise ValueError(str(exc)) from None
+        return value
 
     # ── 로깅 ─────────────────────────────────────────────────────────────
     log_level: str = Field(

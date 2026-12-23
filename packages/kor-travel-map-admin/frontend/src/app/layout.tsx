@@ -16,6 +16,8 @@ import type { Metadata } from "next";
 import { Geist_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { BackDismissRoot } from "@kor-travel/ui/back-dismiss";
+
 import { AdminShellFrame } from "@/components/admin-shell";
 import { ConfirmDialogProvider } from "@/components/confirm-dialog";
 import { Toaster } from "@/components/ui/sonner";
@@ -44,6 +46,7 @@ export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="ko" className={cn("font-sans", geistMono.variable)}>
       <body>
+        <BackDismissRoot />
         <AppQueryClientProvider>
           <ConfirmDialogProvider>
             <AdminShellFrame>{children}</AdminShellFrame>

@@ -102,7 +102,7 @@ setup_geo_live() {
   GEO_BASE="http://127.0.0.1:12599"
   echo "geo live: n150 터널로 실제 실행(키 길이 ${#GEO_KEY})"
 }
-NPM="npx --yes npm@12.0.1"
+NPM="npx --yes npm@12.2.3"
 ADMIN="packages/kor-travel-map-admin/frontend"
 FAILED=()
 
@@ -288,8 +288,7 @@ fi
 
 echo "===== frontend.yml"
 run_gate "audit:high"              repo "$NPM run audit:high"
-# 2026-11-18 한시 완화(GHSA-fc5q-39xc-vjpf, docs/dev-environment.md §10.6) — CI와 같은 스텝.
-run_gate "audit:dev:known"         repo "$NPM run audit:dev:known"
+run_gate "audit:dev"               repo "$NPM run audit:dev"
 run_gate "verify:npm-tree"         repo "$NPM run verify:npm-tree"
 run_gate "admin common dependencies" repo "$NPM -w $ADMIN run check:dependencies"
 run_gate "verify:frontend-eslint"  repo "$NPM run verify:frontend-eslint"
@@ -301,7 +300,6 @@ run_gate "verify:react-doctor-config" repo "$NPM run verify:react-doctor-config"
 # 그래서 네이티브 fs로 복사해 돌린다 — 안 그러면 이 게이트가 로컬에서 늘 red라
 # 사람이 무시하게 되고, 그러면 게이트가 없는 것과 같다.
 run_gate "admin react-doctor" doctor_on_native_fs
-run_gate "verify:next-sharp"       repo "$NPM run verify:next-sharp"
 # vitest도 NTFS 마운트에서 느리다(react-doctor와 같은 이유). 네이티브 fs 사본에서 돌린다.
 run_gate "admin vitest" vitest_on_native_fs
 # Playwright spec·reporter 로드 검사(실행 없음, 서비스·브라우저 불필요). frontend.yml과 같은 명령.
@@ -321,6 +319,7 @@ run_gate "admin next build" repo   "NEXT_PUBLIC_KOR_TRAVEL_MAP_API=http://127.0.
 echo "===== docker-images.yml"
 run_gate "production Dockerfiles build" docker_images_build
 run_gate "선언한 이미지가 모두 산출됐다" docker_images_count
+run_gate "관리 웹 이미지에 실행 파일만 있다" repo "bash scripts/check-frontend-image.sh"
 
 echo
 if [ ${#FAILED[@]} -eq 0 ]; then

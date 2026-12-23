@@ -77,6 +77,8 @@ alembic current
 # downgrade/stamp-back/DB restore는 지원하지 않는다. revision의 `downgrade()`는
 # 거부하고, `alembic/env.py`가 그보다 먼저 `alembic downgrade`를 거절한다. 실패는
 # 새 forward revision으로만 처리한다.
+# 예외는 하나다. 자기 표만 지우는 484는 이전 이미지로 되돌릴 때 내릴 수 있다
+# (`alembic downgrade 483_cluster_notice_points`, docs/runbooks/provider-credentials.md).
 ```
 
 `alembic/env.py`는 async DSN 정규화, migration connection 수명의

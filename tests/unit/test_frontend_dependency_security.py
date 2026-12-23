@@ -5,8 +5,6 @@ from __future__ import annotations
 import copy
 import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -37,9 +35,10 @@ def _assert_managed_artifact_overrides(
 ) -> dict[str, str]:
     """허용한 공통 산출물만 direct file/override/모든 lock copy와 일치해야 한다."""
     expected = {
-        "source-map-js": "1.2.2",
+        "source-map-js": "1.3.0",
+        "typescript": "6.0.3",
         "next": root["overrides"]["next"],
-        "@redocly/openapi-core": "1.34.22",
+        "@redocly/openapi-core": "1.34.25",
     }
     runtime = {"@next/env": frontend["dependencies"]["next"]}
     managed = {
@@ -86,10 +85,10 @@ def test_frontend_security_versions_and_overrides_are_locked() -> None:
     eslint_config = (FRONTEND / "eslint.config.mjs").read_text(encoding="utf-8")
 
     expected_engines = {
-        "node": "26.13.1",
-        "npm": "12.0.1",
+        "node": "26.15.1",
+        "npm": "12.2.3",
     }
-    assert root_package["packageManager"] == "npm@12.0.1"
+    assert root_package["packageManager"] == "npm@12.2.3"
     assert root_package["engines"] == expected_engines
     # 정확 Node의 정본은 루트 .nvmrc다(ADR-124). 선언·CI·이미지가 그 한 값을 따른다.
     assert (ROOT / ".nvmrc").read_text(encoding="utf-8") == expected_engines["node"] + "\n"
@@ -121,40 +120,27 @@ def test_frontend_security_versions_and_overrides_are_locked() -> None:
     assert root_package["dependencies"] == expected_runtime
     # 배포 의존성 게이트와 dev 포함 전체 트리 게이트를 둘 다 막는 단계로 둔다.
     # dev 전체 게이트는 `@redocly/openapi-core` 1.x 미패치 동안 `|| true`로 열어 뒀다.
-    # 1.34.22 보안 패치를 소비한 뒤로는 열어 둘 이유가 없다(docs/dev-environment.md §10.6).
+    # 1.34.22부터 있는 보안 패치를 소비한 뒤로는 열어 둘 이유가 없다(docs/dev-environment.md §10.6).
     # 새 dev advisory가 생기면 CI가 빨개지는 것이 의도다.
     assert root_package["scripts"]["audit:high"] == (
-        "npx --yes npm@12.0.1 audit --audit-level=high --omit=dev"
+        "npx --yes npm@12.2.3 audit --audit-level=high --omit=dev"
     )
     assert root_package["scripts"]["audit:dev"] == (
-        "npx --yes npm@12.0.1 audit --audit-level=high"
+        "npx --yes npm@12.2.3 audit --audit-level=high"
     )
     assert not any(
         "|| true" in command
         for name, command in root_package["scripts"].items()
         if name.startswith("audit:")
     )
-    # 2026-11-18 한시 예외(docs/dev-environment.md §10.6): CI의 dev 포함 스텝은
-    # `audit:dev:known`으로 돈다. 그 예외는 advisory 하나(GHSA-fc5q-39xc-vjpf, picomatch
-    # ReDoS, 패치 없음, dev 도구 전용)에만 묶인다. 목록이 늘거나 이 단언을 지우는 것은
-    # 같은 절에 원인·범위·다시 조일 조건을 적은 리뷰를 거친다. 패치된 picomatch를
-    # 소비하면 스텝을 `audit:dev`로 되돌리고 이 예외 블록 전체를 지운다.
-    assert root_package["scripts"]["audit:dev:known"] == (
-        "node scripts/audit-dev-known-advisories.mjs"
-    )
-    assert _known_dev_advisories() == {"GHSA-fc5q-39xc-vjpf"}
     assert root_package["allowScripts"] == {
         "esbuild@0.28.2": True,
-        "unrs-resolver@1.12.2": True,
     }
     assert root_package["scripts"]["verify:npm-tree"] == (
         "node scripts/verify-npm-tree.mjs"
     )
     assert root_package["scripts"]["verify:frontend-eslint"] == (
         "node scripts/verify-frontend-eslint-config.mjs"
-    )
-    assert root_package["scripts"]["verify:next-sharp"] == (
-        "node scripts/verify-next-sharp.mjs"
     )
     assert root_package["overrides"]["next"] == {
         "postcss": declared_postcss, "sharp": declared_sharp
@@ -198,21 +184,14 @@ def test_frontend_security_versions_and_overrides_are_locked() -> None:
     assert lock_packages[FRONTEND.relative_to(ROOT).as_posix()]["engines"] == (
         expected_engines
     )
-    for package_name, version in (
-        ("esbuild", "0.28.2"),
-        ("unrs-resolver", "1.12.2"),
-    ):
-        package = installed(package_name)
-        assert package["version"] == version
-        assert package["hasInstallScript"] is True
+    esbuild = installed("esbuild")
+    assert esbuild["version"] == "0.28.2"
+    assert esbuild["hasInstallScript"] is True
 
 
 @pytest.mark.unit
 def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     root_package = _json(ROOT / "package.json")
-    sharp_smoke = (ROOT / "scripts" / "verify-next-sharp.mjs").read_text(
-        encoding="utf-8"
-    )
     npm_tree_verifier = (ROOT / "scripts" / "verify-npm-tree.mjs").read_text(
         encoding="utf-8"
     )
@@ -232,23 +211,6 @@ def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     npmrc = (ROOT / ".npmrc").read_text(encoding="utf-8").splitlines()
 
     assert "postinstall" not in root_package["scripts"]
-    # ABI 스모크는 **숫자를 박지 않는다.** 기대값을 매니페스트에서 파생해야
-    # 보안 권고 하나가 세 자리를 흔들지 않는다. 그래서 여기서 재는 것은 "무슨
-    # 숫자인가"가 아니라 "숫자를 박지 않았는가 · 설치된 트리를 실제로 읽는가 ·
-    # 최적화를 한 번 돌리는가" 셋이다.
-    assert not re.search(r'const\s+expected\w*Version\s*=\s*"\d', sharp_smoke), (
-        "verify-next-sharp.mjs가 버전을 리터럴로 다시 박았다 — 기대값은 "
-        "매니페스트(frontend dependencies.next · root overrides.next.sharp)에서 "
-        "파생해야 한다."
-    )
-    assert "overrides?.next?.sharp" in sharp_smoke
-    assert (
-        "packages/kor-travel-map-admin/frontend/package.json" in sharp_smoke
-    ), "ABI 스모크가 프론트 매니페스트를 읽지 않는다 — 기대 Next 버전의 출처가 없다"
-    assert 'installedVersion("next")' in sharp_smoke
-    assert 'require("sharp").versions.sharp' in sharp_smoke
-    assert "optimizeImage" in sharp_smoke
-    assert 'contentType: "image/webp"' in sharp_smoke
     assert "const expectedProblems = [" not in npm_tree_verifier
     assert "tree.problems ?? []" in npm_tree_verifier
     assert "tree.problems ?? [],\n  []," in npm_tree_verifier
@@ -258,38 +220,30 @@ def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     assert 'severity(`react-x/${duplicateRule}`)' in eslint_verifier
     assert 'severity("react-x/no-missing-key")' in eslint_verifier
 
-    sharp_copy = (
-        "COPY scripts/verify-next-sharp.mjs ./scripts/verify-next-sharp.mjs"
-    )
     tree_copy = "COPY scripts/verify-npm-tree.mjs ./scripts/verify-npm-tree.mjs"
     npmrc_copy = "COPY .npmrc ./"
-    install_token = "npx --yes npm@12.0.1 ci --workspaces"
-    tree_token = "npx --yes npm@12.0.1 run verify:npm-tree"
-    verify_token = "npx --yes npm@12.0.1 run verify:next-sharp"
+    install_token = "npx --yes npm@12.2.3 ci --workspaces"
+    tree_token = "npx --yes npm@12.2.3 run verify:npm-tree"
     for dockerfile in dockerfiles.values():
         assert npmrc_copy in dockerfile
-        assert sharp_copy in dockerfile
         assert tree_copy in dockerfile
         assert install_token in dockerfile
         assert tree_token in dockerfile
-        assert verify_token in dockerfile
         assert dockerfile.index(npmrc_copy) < dockerfile.index(install_token)
-        assert dockerfile.index(sharp_copy) < dockerfile.index(install_token)
         assert dockerfile.index(tree_copy) < dockerfile.index(install_token)
         assert dockerfile.index(install_token) < dockerfile.index(tree_token)
-        assert dockerfile.index(tree_token) < dockerfile.index(verify_token)
     # 공통 guard 도구 규칙(node-dockerfiles, T-417): 생산 이미지의 npm ci는
     # 명시 --engine-strict를 요구하고 미지원 옵션(--include=optional 등)을 거부한다.
     assert (
-        "npx --yes npm@12.0.1 ci --workspaces --engine-strict \\\n"
+        "npx --yes npm@12.2.3 ci --workspaces --engine-strict \\\n"
         in dockerfiles["frontend.Dockerfile"]
     )
 
-    assert 'node-version: "26.13.1"' in workflow
+    assert 'node-version: "26.15.1"' in workflow
     # live e2e 실행 이미지도 engine-strict 설치 전에 같은 정확 Node를 PATH 앞에 둔다.
     c7 = dockerfiles["c7-playwright.Dockerfile"]
     exact_node = re.search(
-        r"^FROM (node:26\.13\.1-trixie-slim@sha256:[0-9a-f]{64}) AS exact-node$",
+        r"^FROM (node:26\.15\.1-trixie-slim@sha256:[0-9a-f]{64}) AS exact-node$",
         c7,
         re.MULTILINE,
     )
@@ -305,8 +259,7 @@ def test_vendor_contracts_are_fail_closed_in_every_npm_docker_context() -> None:
     assert c7.index(copy_node) < c7.index(install_token)
     assert install_token in workflow
     assert tree_token in workflow
-    assert "npx --yes npm@12.0.1 run verify:frontend-eslint" in workflow
-    assert verify_token in workflow
+    assert "npx --yes npm@12.2.3 run verify:frontend-eslint" in workflow
     assert npmrc == ["engine-strict=true", "strict-allow-scripts=true"]
     playwright_version = _json(FRONTEND / "package.json")["devDependencies"]["@playwright/test"]
     base = re.search(r"^FROM (\S+)$", dockerfiles["c7-playwright.Dockerfile"], re.MULTILINE)
@@ -350,55 +303,6 @@ def test_frontend_owns_every_named_shadcn_css_token_it_uses() -> None:
         "no-scrollbar",
     ):
         assert removed_token not in source
-
-
-def _known_dev_advisories() -> set[str]:
-    source = (ROOT / "scripts" / "audit-dev-known-advisories.mjs").read_text(
-        encoding="utf-8"
-    )
-    block = re.search(
-        r"KNOWN_DEV_ONLY_ADVISORIES = \{(.*?)\n\};", source, re.DOTALL
-    )
-    assert block is not None, "완화 목록을 찾지 못했다"
-    return set(re.findall(r'"(GHSA-[0-9a-z-]+)":', block.group(1)))
-
-
-def _run_known_dev_gate(tmp_path: Path, report: dict[str, Any]) -> int:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node가 없다")
-    target = tmp_path / "audit.json"
-    target.write_text(json.dumps(report), encoding="utf-8")
-    return subprocess.run(
-        [node, str(ROOT / "scripts" / "audit-dev-known-advisories.mjs"), "--input", str(target)],
-        check=False,
-        capture_output=True,
-    ).returncode
-
-
-def _advisory(ghsa: str, severity: str) -> dict[str, Any]:
-    return {"source": 1, "url": f"https://github.com/advisories/{ghsa}", "severity": severity}
-
-
-@pytest.mark.unit
-def test_known_dev_gate_passes_only_the_listed_advisory(tmp_path: Path) -> None:
-    known = {
-        "vulnerabilities": {
-            "picomatch": {"via": [_advisory("GHSA-fc5q-39xc-vjpf", "high")]},
-            "vite": {"via": ["picomatch"]},
-            "minimatch": {"via": [_advisory("GHSA-g3hv-75wg-m249", "moderate")]},
-        }
-    }
-    assert _run_known_dev_gate(tmp_path, known) == 0
-    # 일부러 빨갛게: 목록 밖 high·critical advisory는 지금도 막는다.
-    for severity in ("high", "critical"):
-        other = copy.deepcopy(known)
-        other["vulnerabilities"]["vite"]["via"].append(
-            _advisory("GHSA-aaaa-bbbb-cccc", severity)
-        )
-        assert _run_known_dev_gate(tmp_path, other) == 1
-    # 읽을 수 없는 결과(npm 오류)는 통과가 아니다.
-    assert _run_known_dev_gate(tmp_path, {"error": {"code": "ENOAUDIT"}}) == 1
 
 
 def _managed_fixture() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:

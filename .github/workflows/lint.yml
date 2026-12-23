@@ -4,16 +4,8 @@ name: lint
 # (의존 계층 + 외부 의존 forbidden 계약). 모두 빠른 단일 job.
 
 on:
-  push:
-    branches: [main, integration/t-vn]
-  pull_request:
-    branches: [main, integration/t-vn]
-
-concurrency:
-  # PR은 같은 PR의 새 push가 이전 run을 취소한다(runner 대기열의 큰 몫이 대체된 run이었다).
-  # main·integration push는 취소하지 않는다 — 머지마다 main 판정이 남아야 한다.
-  group: lint-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # PR과 push 모두 ci.yml이 부르고 gate가 결과를 모은다. 취소도 ci.yml이 맡는다.
+  workflow_call:
 
 jobs:
   lint:
@@ -21,10 +13,10 @@ jobs:
     steps:
       # 원장·조각·alembic·운영 정보 가림 검사는 common 재사용 workflow(`common-repo-tooling.yml`)로
       # 옮겼다 — 이 job은 base diff가 필요 없어 기본 얕은 checkout을 쓴다.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip

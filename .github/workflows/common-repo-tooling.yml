@@ -10,16 +10,9 @@ name: 공통 저장소 도구
 # 대체한다. `uses:@<SHA>`와 `common-ref`는 같은 40자 commit이어야 한다 — 올릴 때 네 곳을 함께 바꾼다.
 
 on:
-  push:
-    branches: [main, integration/t-vn]
-  pull_request:
-    branches: [main, integration/t-vn]
+  # PR과 push 모두 ci.yml이 부르고 gate가 결과를 모은다. 취소도 ci.yml이 맡는다.
+  workflow_call:
   workflow_dispatch:
-
-concurrency:
-  # PR은 같은 PR의 새 push가 이전 run을 취소한다. main·integration push는 취소하지 않는다.
-  group: common-repo-tooling-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -27,37 +20,37 @@ permissions:
 jobs:
   fragments:
     # journal·CHANGELOG 조각 형식(check)과 PR diff 규칙(policy) — docs/tasks-rule.md §9, docs/fragments.toml.
-    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@8e98114307f909668340200973a3b80cead90969
+    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
     with:
       name: fragments
-      common-ref: 8e98114307f909668340200973a3b80cead90969
+      common-ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
       config: docs/fragments.toml
 
   task-ledger:
     # 원장 마커·malformed 체크박스(lint)와 조용한 삭제 차단(deletions) — docs/tasks-rule.md §8, docs/task-ledger.toml.
     # 선례: 6d671ef1 평면화가 해제 조건을 지운 다음 날 완료 처리가 일어났다.
-    uses: digitie/kor-travel-common/.github/workflows/task-ledger-check.yml@8e98114307f909668340200973a3b80cead90969
+    uses: digitie/kor-travel-common/.github/workflows/task-ledger-check.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
     with:
       name: task ledger
-      common-ref: 8e98114307f909668340200973a3b80cead90969
+      common-ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
       config: docs/task-ledger.toml
 
   alembic:
     # revision id 폭(alembic_version.version_num 32자)·중복·없는 down_revision과 alembic 경로 리터럴 — alembic-lint.toml.
-    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@8e98114307f909668340200973a3b80cead90969
+    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
     with:
       name: alembic
-      common-ref: 8e98114307f909668340200973a3b80cead90969
+      common-ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
       config: alembic-lint.toml
       require-path-literals: true
 
   redaction:
     # 커밋된 문서에 운영 도메인·사설 주소가 새지 않게 한다(#508) — .prod-redaction-patterns.
     # 종전 도구는 docs/만 보았으므로 scope: docs로 시작한다. 전체 트리 전환은 기존 위반을 정리한 뒤 별도 PR.
-    uses: digitie/kor-travel-common/.github/workflows/redaction-check.yml@8e98114307f909668340200973a3b80cead90969
+    uses: digitie/kor-travel-common/.github/workflows/redaction-check.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
     with:
       name: redaction
-      common-ref: 8e98114307f909668340200973a3b80cead90969
+      common-ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
       patterns-file: .prod-redaction-patterns
       scope: docs
       changed-only: false

@@ -483,6 +483,12 @@
         "482_retire_transport_operations"
       ],
       "revision": "483_cluster_notice_points"
+    },
+    {
+      "down_revision": [
+        "483_cluster_notice_points"
+      ],
+      "revision": "484_provider_credentials"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

@@ -20,7 +20,7 @@ readonly SAFE_UPDATE_OPERATION="__no_approved_operation__"
 # 자격증명 파일은 executor 안의 이 경로에 read-only로만 보인다(env에는 경로만 싣는다).
 readonly DAGSTER_BASIC_AUTH_CONTAINER_PATH="/run/secrets/c7-dagster-basic-auth"
 readonly FIXED_STATE_ROOT="/var/lib/kor-travel-map/c7-prod-live-e2e"
-readonly PLAYWRIGHT_BASE_IMAGE="mcr.microsoft.com/playwright:v1.65.0-noble@sha256:6e3fb709361521eb27161606e6da6d2674e5e89fa16516cb37d6fdd91372273d"
+readonly PLAYWRIGHT_BASE_IMAGE="mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199"
 STATE_ROOT=""
 EVIDENCE_ROOT=""
 EVIDENCE_RUN_DIR=""

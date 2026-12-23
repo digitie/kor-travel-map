@@ -36,20 +36,20 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     jobs = workflow["jobs"]
 
     unit = jobs["unit"]
-    # required check 이름이다. 버전 반복은 없다 — 모든 단계가 조건 없이 돈다.
-    assert unit["name"] == "pytest (Python 3.12)"
+    # 버전 반복은 없다 — 모든 단계가 조건 없이 돈다. required check 이름은 `unit-gate`가 낸다.
+    assert unit["name"] == "pytest unit run (main · dagster)"
     assert "strategy" not in unit
     assert all("if" not in step for step in unit["steps"])
     unit_steps = _steps_by_name(unit)
-    node_setup = unit_steps["Set up Node 26.13.1"]
-    assert node_setup["uses"] == "actions/setup-node@v4"
+    node_setup = unit_steps["Set up Node 26.15.1"]
+    assert node_setup["uses"] == "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
     assert node_setup["with"] == {
-        "node-version": "26.13.1",
+        "node-version": "26.15.1",
         "cache": "npm",
         "cache-dependency-path": "package-lock.json",
     }
     assert unit_steps["Install Next env parser for unit tests"]["run"] == (
-        "npx --yes npm@12.0.1 ci --workspaces=false --omit=dev "
+        "npx --yes npm@12.2.3 ci --workspaces=false --omit=dev "
         "--ignore-scripts --no-audit --no-fund"
     )
     main_test = unit_steps["Run unit + lint tests"]["run"]
@@ -58,10 +58,11 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     assert "--cov-report=xml" in main_test
     assert "--cov-fail-under=0" in main_test
 
-    api_test = unit_steps["Run kor-travel-map-api unit tests"]
+    assert "Run kor-travel-map-api unit tests" not in unit_steps
+    api_test = _steps_by_name(jobs["api"])["Run kor-travel-map-api unit tests"]
     assert api_test["env"]["COVERAGE_FILE"] == ".coverage.api"
+    assert "pytest packages/kor-travel-map-api/tests/ -q" in api_test["run"]
     assert "--cov=packages/kor-travel-map-api/src/kortravelmap/api" in api_test["run"]
-    assert "--cov-fail-under=70" in api_test["run"]
     dagster_test = unit_steps["Run kor-travel-map-dagster unit tests"]
     assert dagster_test["env"]["COVERAGE_FILE"] == ".coverage.dagster"
     assert (
@@ -82,18 +83,27 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
 
     # 통합 시험 실행 job은 unit을 기다리지 않는다 — 범위 판정(`changes`)만 기다린다.
     changes = jobs["changes"]
-    assert changes["outputs"] == {"integration": "${{ steps.scope.outputs.integration }}"}
+    assert changes["outputs"]["integration"] == "${{ steps.scope.outputs.integration }}"
     assert _steps_by_name(changes)["통합 시험 범위 판정"]["run"] == (
         "python scripts/ci_integration_scope.py scope"
     )
     integration = jobs["integration"]
-    assert integration["name"] == "pytest integration run (PostGIS, ${{ matrix.lane }})"
+    assert integration["name"] == (
+        "pytest integration run (PostGIS, ${{ matrix.lane }}, ${{ matrix.shard }}/2)"
+    )
     assert integration["needs"] == "changes"
     assert integration["if"] == "needs.changes.outputs.integration == 'true'"
     # lane은 공용 instance digest다(ADR-118). digest의 정본은 `_postgis_image.py`다 —
     # 워크플로가 그 값과 갈리면 CI가 prod major·collation이 아닌 이미지를 시험한다.
     assert integration["strategy"]["fail-fast"] is False
-    assert integration["strategy"]["matrix"] == {"include": _POSTGIS_LANES}
+    # lane이 하나일 때만 include가 두 조각 모두에 붙는다. 늘리면 lane × shard를 모두 적어야 한다.
+    shards = _shard_count(integration)
+    assert integration["strategy"]["matrix"]["include"] == _POSTGIS_LANES
+    assert len(_POSTGIS_LANES) == 1
+    integration_plan = _steps_by_name(integration)["이 조각의 시험 고르기"]["run"]
+    # 파일들이 DB 하나를 이어서 쓴다. 순서를 섞으면 앞 파일이 남긴 행이 다른 시험을 깨뜨린다.
+    assert "--suite tests/integration --keep-order " in integration_plan
+    assert f"--shard ${{{{ matrix.shard }}}} --shards {shards}" in integration_plan
     assert integration["env"] == {POSTGIS_IMAGE_ENV: "${{ matrix.image }}"}
     integration_steps = _steps_by_name(integration)
     integration_test = integration_steps[
@@ -110,13 +120,13 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     assert "--timeout=600 --timeout-method=thread" in integration_test
     assert 0 < int(integration["timeout-minutes"]) <= 120
     assert integration_steps["Preserve integration coverage data"]["run"] == (
-        "mv .coverage coverage-integration"
+        'mv .coverage "$RUNNER_TEMP/shard-record/coverage-integration"'
     )
-    integration_upload = integration_steps["Upload integration coverage data"]
+    integration_upload = integration_steps["Upload integration shard record"]
     assert integration_upload["with"]["name"] == (
-        "coverage-integration-data-${{ matrix.lane }}"
+        "shard-integration-${{ matrix.lane }}-${{ matrix.shard }}"
     )
-    assert integration_upload["with"]["path"] == "coverage-integration"
+    assert integration_upload["with"]["path"] == "${{ runner.temp }}/shard-record"
 
     # required check `pytest integration (PostGIS, pg18)`은 판정 job이 낸다. 실행이 통과했거나
     # 범위 판정이 건너뛰라고 했을 때만 통과하고, 실행했다면 unit + integration coverage를
@@ -134,16 +144,25 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
         '"${{ needs.integration.result }}" "${{ needs.changes.outputs.integration }}"'
     )
     assert "if" not in gate_steps["Integration run verdict"]
-    downloads = {
-        step["with"]["name"]
+    downloads = [
+        step["with"].get("name") or step["with"]["pattern"]
         for step in gate["steps"]
         if str(step.get("uses", "")).startswith("actions/download-artifact")
-    }
-    assert downloads == {upload["with"]["name"], integration_upload["with"]["name"]}
+    ]
+    assert downloads == [upload["with"]["name"], "shard-integration-${{ matrix.lane }}-*"]
+    # 실행했다면 조각의 합 확인을 건너뛸 수 없다.
+    union = gate_steps["통합 시험 조각의 합이 전체와 같은지"]
+    assert union["if"] == "needs.integration.result == 'success'"
+    assert f"verify --records .shards --shards {shards} " in union["run"]
     combine = gate_steps["Combine unit + integration coverage (fail_under)"]
     assert combine["if"] == "needs.integration.result == 'success'"
     assert combine["run"].splitlines() == [
-        "python -m coverage combine coverage-unit coverage-integration",
+        "python -m coverage combine coverage-unit \\",
+        *(
+            f"  .shards/shard-integration-${{{{ matrix.lane }}}}-{shard}/coverage-integration"
+            + (" \\" if shard < shards else "")
+            for shard in range(1, shards + 1)
+        ),
         "python -m coverage report --show-missing",
         "python -m coverage xml",
     ]
@@ -162,7 +181,7 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
         for step in job["steps"]
         if str(step.get("uses", "")).startswith("actions/upload-artifact")
     ]
-    assert len(uploads) == 2
+    assert len(uploads) == 3
     assert all(step["with"].get("if-no-files-found") != "error" for step in uploads)
 
     fixture = jobs["fixture-replay"]
@@ -170,6 +189,79 @@ def test_ci_workflow_splits_unit_integration_and_fixture_replay_jobs() -> None:
     fixture_run = _steps_by_name(fixture)["Run fixture replay tests"]["run"]
     assert "[ -d tests/fixtures ]" in fixture_run
     assert "pytest tests/fixtures -q --no-cov" in fixture_run
+
+
+_COMMON_REPOSITORY = "digitie/kor-travel-common"
+
+
+def _shard_count(job: dict[str, Any]) -> int:
+    shards = job["strategy"]["matrix"]["shard"]
+    assert shards == list(range(1, len(shards) + 1))
+    return len(shards)
+
+
+@pytest.mark.unit
+def test_api_tests_are_split_without_losing_tests_or_the_coverage_gate() -> None:
+    """API 시험을 나눠도 같은 설치에서 같은 시험을 모두 돌고, 70% 판정은 합산에서 한다."""
+
+    jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
+    api, unit, gate = jobs["api"], jobs["unit"], jobs["unit-gate"]
+    shards = _shard_count(api)
+    assert api["strategy"]["fail-fast"] is False
+    # 조각 job은 무엇도 기다리지 않고, 조건도 없다.
+    assert not {"needs", "if"} & set(api)
+    assert all("if" not in step for step in api["steps"])
+
+    # 설치가 unit과 갈리면 importorskip 시험이 조용히 빠진다. node는 unit 전용이다.
+    def installs(job: dict[str, Any], before: str) -> list[dict[str, Any]]:
+        steps = job["steps"]
+        stop = [step.get("name") for step in steps].index(before)
+        node_only = {"Set up Node 26.15.1", "Install Next env parser for unit tests"}
+        return [step for step in steps[:stop] if step.get("name") not in node_only]
+
+    assert installs(api, "common 시험 조각 도구") == installs(unit, "Run unit + lint tests")
+
+    api_steps = _steps_by_name(api)
+    plan = api_steps["이 조각의 시험 고르기"]["run"]
+    assert "--suite packages/kor-travel-map-api/tests " in plan
+    assert f"--shard ${{{{ matrix.shard }}}} --shards {shards}" in plan
+    assert api_steps["Upload API shard record"]["with"]["name"] == "shard-api-${{ matrix.shard }}"
+
+    # required check `pytest (Python 3.12)`은 판정 job이 낸다. unit이나 api가 실패·취소·건너뜀이면
+    # 첫 단계가 막고, 조각의 합과 coverage는 그다음에 본다.
+    assert gate["name"] == "pytest (Python 3.12)"
+    assert gate["needs"] == ["unit", "api"]
+    assert gate["if"] == "${{ !cancelled() }}"
+    assert all("if" not in step for step in gate["steps"])
+    gate_steps = _steps_by_name(gate)
+    verdict = gate_steps["unit · api 결과 판정"]
+    assert verdict["uses"].startswith(f"{_COMMON_REPOSITORY}/.github/actions/gate@")
+    assert verdict["with"] == {"needs": "${{ toJSON(needs) }}"}
+    verify = gate_steps["API 조각의 합이 전체와 같은지"]["run"]
+    assert f"verify --records .shards --shards {shards} " in verify
+    combine = gate_steps["Combine API coverage (fail_under 70)"]
+    assert combine["env"] == api_steps["Run kor-travel-map-api unit tests"]["env"]
+    for shard in range(1, shards + 1):
+        assert f".shards/shard-api-{shard}/coverage-api" in combine["run"]
+    assert "python -m coverage report --fail-under=70" in combine["run"]
+    # 로컬은 나누지 않고 전체를 같은 임계로 돈다.
+    local = _read("scripts/verify-all-gates.sh")
+    assert re.search(r"pytest packages/kor-travel-map-api/tests/ .*--cov-fail-under=70", local)
+
+
+@pytest.mark.unit
+def test_shard_tools_and_gate_use_one_pinned_common_commit() -> None:
+    """조각을 정하는 판과 합을 확인하는 판이 다르면 확인이 의미를 잃는다."""
+
+    refs: set[str] = set()
+    for job in yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"].values():
+        for step in job.get("steps", []):
+            if step.get("with", {}).get("repository") == _COMMON_REPOSITORY:
+                refs.add(step["with"]["ref"])
+            if str(step.get("uses", "")).startswith(f"{_COMMON_REPOSITORY}/"):
+                refs.add(step["uses"].rsplit("@", 1)[1])
+    assert len(refs) == 1
+    assert re.fullmatch(r"[0-9a-f]{40}", refs.pop())
 
 
 #: CI·정적 검사·운영 이미지가 함께 쓰는 Python. 올릴 때 이 값과 아래가 읽는 파일을 같이 바꾼다.
@@ -241,7 +333,11 @@ def test_every_workflow_that_runs_integration_covers_every_lane() -> None:
                 continue
             where = f"{path.name}:{job_id}"
             seen.append(where)
-            assert job.get("strategy", {}).get("matrix") == {"include": _POSTGIS_LANES}, where
+            matrix = dict(job.get("strategy", {}).get("matrix", {}))
+            # 나눠 돌면 조각의 합을 판정 job이 확인한다(ci.yml). 수동 workflow는 나누지 않는다.
+            if where == "ci.yml:integration":
+                matrix.pop("shard")
+            assert matrix == {"include": _POSTGIS_LANES}, where
             assert job.get("strategy", {}).get("fail-fast") is False, where
             assert job.get("env", {}).get(POSTGIS_IMAGE_ENV) == "${{ matrix.image }}", where
     # 검사가 무엇을 봤는지의 하한 — 탐지가 비면 이 검사는 아무것도 증명하지 못한다.
@@ -257,24 +353,6 @@ def test_openapi_and_frontend_workflows_create_checks_for_every_pr() -> None:
     assert "paths:" not in frontend
     assert "openapi-drift:" in openapi
     assert "name: type-check + next build (Node 20)" in frontend
-
-
-@pytest.mark.unit
-def test_branch_protection_runbook_tracks_t203_required_checks() -> None:
-    runbook = _read("docs/runbooks/branch-protection.md")
-
-    for check_name in [
-        "lint",
-        "pytest (Python 3.12)",
-        "pytest integration (PostGIS, pg18)",
-        "pytest fixture replay",
-        "openapi-drift",
-        "type-check + next build (Node 20)",
-        "admin mocked e2e",
-    ]:
-        assert check_name in runbook
-
-    assert "path filter를 제거" in runbook
 
 
 #: CI unit job에서 provider 라이브러리 핀을 설치하는 단계. replay golden(datagokr·visitkorea)과
@@ -398,7 +476,7 @@ def test_repo_tooling_runs_through_pinned_common_workflows() -> None:
 
     workflow = yaml.safe_load(_read(".github/workflows/common-repo-tooling.yml"))
     triggers = workflow.get("on") or workflow.get(True)
-    assert {"push", "pull_request"} <= set(triggers)
+    assert set(triggers) == {"workflow_call", "workflow_dispatch"}
     jobs = workflow["jobs"]
     assert set(jobs) == set(_COMMON_TOOLING_JOBS)
     shas: set[str] = set()
@@ -444,7 +522,8 @@ def test_blocking_workflows_cancel_superseded_pr_runs_but_never_main_pushes() ->
     """runner 대기열의 큰 몫은 같은 PR의 대체된 run이었다(2026-12-17).
 
     PR run은 같은 PR의 새 push가 취소하고, push(main·integration) run은 취소하지 않는다 —
-    머지마다 main 판정이 남아야 한다. group은 workflow마다 다르고 PR 번호(없으면 ref)로 묶는다.
+    머지마다 main 판정이 남아야 한다. PR 번호(없으면 ref)로 묶는다. PR에서 도는 workflow는
+    ci.yml 하나다. 불리는 workflow에 group을 두면 부른 쪽과 겹쳐 서로 취소할 수 있다.
     """
 
     groups: set[str] = set()
@@ -452,6 +531,8 @@ def test_blocking_workflows_cancel_superseded_pr_runs_but_never_main_pushes() ->
         workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
         triggers = workflow.get(True) or workflow.get("on") or {}
         if "pull_request" not in triggers:
+            assert "push" not in triggers, path.name
+            assert "concurrency" not in workflow, path.name
             continue
         concurrency = workflow.get("concurrency")
         assert isinstance(concurrency, dict), path.name
@@ -461,4 +542,79 @@ def test_blocking_workflows_cancel_superseded_pr_runs_but_never_main_pushes() ->
         group = concurrency["group"]
         assert "${{ github.event.pull_request.number || github.ref }}" in group, path.name
         groups.add(group)
-    assert len(groups) >= 6
+    assert len(groups) == 1
+
+
+@pytest.mark.unit
+def test_one_gate_waits_for_every_job_and_hides_no_skip() -> None:
+    """필수 검사 `gate`가 모든 job을 기다리고, 건너뜀은 범위 판정이 정한 둘만 인정한다."""
+
+    jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
+    gate = jobs["gate"]
+    assert not {"name", "strategy"} & set(gate)
+    assert set(gate["needs"]) == set(jobs) - {"gate"}
+    assert gate["if"] == "${{ !cancelled() }}"
+    [step] = gate["steps"]
+    assert step["with"]["needs"] == "${{ toJSON(needs) }}"
+    skippable = dict(line.split(": ") for line in step["with"]["skippable"].splitlines())
+    assert skippable == {"integration": "integration", "mocked-e2e": "e2e"}
+    # 실행 조건이 있는 job은 그 둘과, 늘 결과를 내는 판정 job뿐이다.
+    conditional = {name for name, job in jobs.items() if "if" in job}
+    assert conditional == {
+        *skippable,
+        "unit-gate",
+        "integration-gate",
+        "required-names",
+        "gate",
+    }
+    for name, output in skippable.items():
+        assert jobs[name]["if"] == f"needs.changes.outputs.{output} == 'true'"
+
+    # PR에서 도는 workflow는 모두 ci.yml이 부른다. 불린 workflow의 조건은 gate에 보이지 않는다.
+    called = {job["uses"].rsplit("/", 1)[1] for job in jobs.values() if "uses" in job}
+    others = {path.name for path in (ROOT / ".github/workflows").glob("*.yml")}
+    assert called == others - {"ci.yml", "postgis-only.yml"}
+    for name in called:
+        for job_id, job in yaml.safe_load(_read(f".github/workflows/{name}"))["jobs"].items():
+            assert "if" not in job, f"{name}:{job_id}"
+
+
+@pytest.mark.unit
+def test_old_required_check_names_report_the_same_verdict_until_the_switch() -> None:
+    """저장소 설정이 `gate`로 바뀔 때까지 옛 필수 검사 이름이 사라지면 모든 PR이 막힌다."""
+
+    jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
+    bridge = jobs["required-names"]
+    assert bridge["if"] == "${{ !cancelled() }}"
+    entries = {row["check"]: row for row in bridge["strategy"]["matrix"]["include"]}
+    lane = _POSTGIS_LANES[0]["lane"]
+    names = {
+        *entries,
+        jobs["unit-gate"]["name"],
+        jobs["integration-gate"]["name"].replace("${{ matrix.lane }}", lane),
+        jobs["fixture-replay"]["name"],
+    }
+    assert names == {
+        "lint",
+        "pytest (Python 3.12)",
+        "pytest integration (PostGIS, pg18)",
+        "pytest fixture replay",
+        "openapi-drift",
+        "type-check + next build (Node 20)",
+        "admin mocked e2e",
+    }
+    for row in entries.values():
+        assert row["job"] in bridge["needs"]
+        # 건너뜀을 인정하는 이름은 mocked e2e뿐이다.
+        assert row.get("skippable") == ("mocked-e2e: e2e" if row["job"] == "mocked-e2e" else None)
+
+
+@pytest.mark.unit
+def test_push_runs_only_on_main() -> None:
+    """다른 branch의 push가 낸 `gate`는 PR에서만 도는 검사 없이 필수 검사를 통과시킨다."""
+
+    for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        triggers = workflow.get(True) or workflow.get("on") or {}
+        if "push" in triggers:
+            assert triggers["push"] == {"branches": ["main"]}, path.name

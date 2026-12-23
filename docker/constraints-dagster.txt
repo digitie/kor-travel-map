@@ -10,7 +10,7 @@
 # 버전으로 초록이 되지 않는다.
 #
 # 왜 정확해야 하나: Dagster의 호환 정책은 "host(webserver/daemon) 버전 >= user code
-# (code-server) 버전"이다. 공유 host 뒤에서 code-server만 1.13.25로 재빌드되면 정책
+# (code-server) 버전"이다. 공유 host 뒤에서 code-server만 더 높은 판으로 재빌드되면 정책
 # 밖이다. 올릴 때는 **host 먼저, code-server 나중** — 이 파일은 Manager의 공유 host
 # 이미지가 먼저 올라간 뒤에만 바꾼다.
 #
@@ -23,39 +23,50 @@
 # 선언 범위 안에 드는지(범위 밖 핀은 설치 시점에야 해소 실패로 드러난다).
 #
 # SQLAlchemy는 공유 plane에서 통일하지 않는다(code-server 안에만 머물고 gRPC 경계를
-# 넘지 않는다). Map은 `<2.1`(mypy --strict var-annotated 26건) 선언 그대로 2.0.x다.
-# alembic은 저장소 선언(`>=1.19.1,<1.20`)이 정본이라 여기 두지 않는다.
+# 넘지 않는다). Map은 공용 기준과 같은 2.1.x를 쓴다.
+# alembic은 저장소 선언(`>=1.20.1,<1.21`)이 정본이라 여기 두지 않는다.
 
 # Dagster family — 공유 host와 같은 버전이어야 한다.
-dagster==1.13.24
-dagster-webserver==1.13.24
-dagster-graphql==1.13.24
-dagster-pipes==1.13.24
-dagster-shared==1.13.24
-dagster-postgres==0.29.24
+dagster==1.13.35
+dagster-webserver==1.13.35
+dagster-graphql==1.13.35
+dagster-pipes==1.13.35
+dagster-shared==1.13.35
+dagster-postgres==0.29.35
 
 # gRPC — code-server ↔ host 경계.
-grpcio==1.84.0
-grpcio-health-checking==1.81.1
-protobuf==6.33.6
+grpcio==1.86.1
+grpcio-health-checking==1.86.1
+protobuf==7.37.1
 
 # 주요 라이브러리.
-pydantic==2.13.5
-pydantic-core==2.46.5
-pydantic-settings==2.15.0
-sqlalchemy==2.0.54
-psycopg==3.3.6
-psycopg-binary==3.3.6
-psycopg-pool==3.3.3
+pydantic==2.14.4
+pydantic-core==2.50.5
+pydantic-settings==2.16.4
+sqlalchemy==2.1.10
+# SQLAlchemy 2.1은 비동기용 greenlet을 기본으로 설치하지 않는다.
+greenlet==3.5.6
+psycopg==3.3.10
+psycopg-binary==3.3.10
+psycopg-pool==3.3.4
 psycopg2-binary==2.9.13
-asyncpg==0.31.0
+asyncpg==0.32.0
+# 저장한 외부 서비스 키의 암호화(공용 SecretCipher).
+cryptography==51.0.1
+# API 웹 계층. 선언이 범위뿐이라 여기서 묶지 않으면 재빌드마다 OpenAPI와 응답이 달라질 수 있다.
+fastapi==0.168.4
+starlette==1.11.2
+uvicorn==0.58.0
+opentelemetry-api==1.46.2
+# starlette 1.x의 TestClient가 쓴다(시험 전용).
+httpx2==2.18.1
 # 위키백과 공개 client — ADR-131(Map Dagster만 쓴다). 이 판은 httpx·tenacity·click을 정확히(==)
 # 요구한다 — 그 셋을 여기에도 적어 CI와 이미지가 같은 버전을 설치하게 한다(라이브러리를 올릴 때
 # 그 셋도 함께 옮긴다. click은 Dagster CLI도 쓰므로 Dagster 범위 안인지 함께 본다).
-wikipedia-api==0.16.0
-httpx==0.28.1
-tenacity==9.1.4
-click==8.5.0
+wikipedia-api==0.17.0
+httpx==0.29.0
+tenacity==9.2.1
+click==8.5.1
 # 서울 열린데이터광장 client `seoulgokr`(providers extra)의 XML 파서 — 라이브러리 선언은
 # `>=0.7,<1.0`이다. 인증 실패가 `json` 요청에도 XML로 오므로 실제 경로에서 쓰인다.
 defusedxml==0.7.1

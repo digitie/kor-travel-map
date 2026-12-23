@@ -277,7 +277,7 @@ async def test_admin_feature_provider_sort_key_matches_the_displayed_primary_sou
                 ),
                 {"ids": [first, second]},
             )
-        ).tuples().all()
+        ).all()
     )
 
     by_id = {

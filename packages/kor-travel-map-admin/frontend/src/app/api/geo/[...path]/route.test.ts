@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { sessionStatus } = vi.hoisted(() => ({ sessionStatus: { value: "valid" } }));
 vi.mock("@/lib/auth", () => ({
+  requestHasSameOrigin: (request: Request) => request.headers.get("origin") !== "https://other.example.test",
   verifyAdminRequest: () => Promise.resolve({ status: sessionStatus.value }),
 }));
 
@@ -23,16 +24,14 @@ describe("geo BFF session boundary", () => {
     sessionStatus.value = status;
     vi.stubEnv("KOR_TRAVEL_GEO_API_KEY", VALID_GEO_API_KEY);
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const { GET, POST } = await import("./route");
+    const { POST } = await import("./route");
 
-    for (const [handler, method] of [[GET, "GET"], [POST, "POST"]] as const) {
-      const response = await handler(
-        new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test", { method }),
-        { params: Promise.resolve({ path: ["v2", "geocode"] }) },
-      );
-      expect(response.status).toBe(expected);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-    }
+    const response = await POST(
+      new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test", { method: "POST" }),
+      { params: Promise.resolve({ path: ["v2", "geocode"] }) },
+    );
+    expect(response.status).toBe(expected);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
@@ -44,10 +43,10 @@ describe("geo BFF credential boundary", () => {
     vi.stubEnv("NEXT_PUBLIC_KOR_TRAVEL_GEO_API_KEY", "public-geo-key");
     vi.stubEnv("NEXT_PUBLIC_VWORLD_API_KEY", "vworld-provider-key");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const { GET } = await import("./route");
+    const { POST } = await import("./route");
 
-    const response = await GET(
-      new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test"),
+    const response = await POST(
+      new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test", { method: "POST" }),
       { params: Promise.resolve({ path: ["v2", "geocode"] }) },
     );
 
@@ -67,10 +66,10 @@ describe("geo BFF credential boundary", () => {
     async (apiKey) => {
       vi.stubEnv("KOR_TRAVEL_GEO_API_KEY", apiKey);
       const fetchSpy = vi.spyOn(globalThis, "fetch");
-      const { GET } = await import("./route");
+      const { POST } = await import("./route");
 
-      const response = await GET(
-        new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test"),
+      const response = await POST(
+        new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test", { method: "POST" }),
         { params: Promise.resolve({ path: ["v2", "geocode"] }) },
       );
 
@@ -89,10 +88,10 @@ describe("geo BFF credential boundary", () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response("{}", { status: 200 }));
-    const { GET } = await import("./route");
+    const { POST } = await import("./route");
 
-    const response = await GET(
-      new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test"),
+    const response = await POST(
+      new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test", { method: "POST" }),
       { params: Promise.resolve({ path: ["v2", "geocode"] }) },
     );
 
@@ -111,11 +110,12 @@ describe("geo BFF credential boundary", () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response("{}", { status: 200 }));
-    const { GET } = await import("./route");
+    const { POST } = await import("./route");
 
-    const response = await GET(
+    const response = await POST(
       new NextRequest(
         "http://127.0.0.1:12705/api/geo/v2/geocode?q=test&key=browser-key",
+        { method: "POST" },
       ),
       { params: Promise.resolve({ path: ["v2", "geocode"] }) },
     );
@@ -127,22 +127,43 @@ describe("geo BFF credential boundary", () => {
     expect(headers.get("X-KTG-API-Key")).toBe(VALID_GEO_API_KEY);
   });
 
-  it.each([".", ".."])(
-    "rejects traversal segment %s before forwarding the Geo credential",
-    async (segment) => {
-      vi.stubEnv("KOR_TRAVEL_GEO_API_KEY", VALID_GEO_API_KEY);
-      const fetchSpy = vi.spyOn(globalThis, "fetch");
-      const { GET } = await import("./route");
+  it.each([
+    ["v2"], ["v2", "geocode", "extra"], ["v2", "GEOCODE"], ["v2", ""], ["v2", "..", "admin"],
+    ["v2/geocode/..", "admin"], ["v1", "geocode"], ["v2", "geocode?x=1"],
+  ])("중계 경로를 확인한다 (%s/%s/%s)", async (...path) => {
+    vi.stubEnv("KOR_TRAVEL_GEO_API_KEY", VALID_GEO_API_KEY);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { POST } = await import("./route");
 
-      const response = await GET(
-        new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode?q=test"),
-        { params: Promise.resolve({ path: ["v2", segment, "admin"] }) },
-      );
+    const response = await POST(
+      new NextRequest("http://127.0.0.1:12705/api/geo/v2/geocode", { method: "POST" }),
+      { params: Promise.resolve({ path: path.filter((segment) => segment !== undefined) }) },
+    );
 
-      expect(response.status).toBe(403);
-      expect(fetchSpy).not.toHaveBeenCalled();
-    },
-  );
+    expect(response.status).toBe(403);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("중계 요청을 확인한다", async () => {
+    vi.stubEnv("KOR_TRAVEL_GEO_API_KEY", VALID_GEO_API_KEY);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      new NextRequest("http://127.0.0.1:12705/api/geo/v2/search", {
+        method: "POST",
+        headers: { origin: "https://other.example.test" },
+      }),
+      { params: Promise.resolve({ path: ["v2", "search"] }) },
+    );
+
+    expect(response.status).toBe(403);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("route가 내보내는 메서드를 고정한다", async () => {
+    expect(Object.keys(await import("./route"))).toEqual(["POST"]);
+  });
 
   it.each([
     [401, { error: { code: "E0401" } }],

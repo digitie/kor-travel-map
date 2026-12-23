@@ -225,7 +225,7 @@ def validate_db_backup_ref(role: str, backup_id: str) -> tuple[str, str]:
     return role, backup_id
 
 
-def _root_error(exc: OSError) -> DbBackupRootError:
+def _root_error(exc: OSError | _engine.BackupError) -> DbBackupRootError:
     return DbBackupRootError(f"DB 백업 root를 읽을 수 없습니다: {type(exc).__name__}")
 
 
@@ -234,13 +234,11 @@ def list_db_backups(root: Path) -> tuple[_engine.BackupRecord, ...]:
 
     목록은 manifest만 읽는다(덤프 sha256 재계산 없음). root가 없으면 빈 목록이다.
     """
-    if not root.is_dir():
-        return ()
     records: list[_engine.BackupRecord] = []
     try:
         for role in MAP_DB_BACKUP_ROLES:
             records.extend(_engine.list_backups(root, role))
-    except OSError as exc:
+    except (OSError, _engine.BackupError) as exc:
         raise _root_error(exc) from exc
     records.sort(key=lambda record: (record.backup_id, record.role), reverse=True)
     return tuple(records)

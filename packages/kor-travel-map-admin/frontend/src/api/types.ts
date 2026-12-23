@@ -1494,6 +1494,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admin Settings
+         * @description 외부 서비스 API 키의 상태. 값은 반환하지 않는다.
+         */
+        get: operations["get_admin_settings_v1_admin_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Admin Settings
+         * @description 외부 서비스 API 키를 저장·교체·삭제하고 새 상태를 돌려준다.
+         */
+        patch: operations["patch_admin_settings_v1_admin_settings_patch"];
+        trace?: never;
+    };
     "/v1/admin/theme-attach-decisions": {
         parameters: {
             query?: never;
@@ -1785,6 +1809,23 @@ export interface paths {
         };
         /** 외부 POI/cache target key 기준 주변 feature 목록 */
         get: operations["list_features_nearby_by_target_v1_features_nearby_by_target_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/features/rail-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** transport 역 키로 공개 역 장소 찾기 */
+        get: operations["list_rail_stations_by_identity_key_v1_features_rail_stations_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5455,6 +5496,83 @@ export interface components {
             data: components["schemas"]["AdminManualFeatureProvenanceData"];
             meta: components["schemas"]["Meta"];
         };
+        /**
+         * AdminProviderCredentialRecord
+         * @description 외부 서비스 API 키 하나의 상태.
+         */
+        AdminProviderCredentialRecord: {
+            /**
+             * Consumer
+             * @description 이 키를 쓰는 프로세스
+             * @enum {string}
+             */
+            consumer: "api" | "dagster";
+            /** Env Var */
+            env_var: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @description 지금 쓰는 값의 출처. `db`는 관리 화면에서 저장한 값, `env`는 환경 설정의 값이다. `none`은 저장한 값이 없고 API 프로세스의 환경 설정에도 없다는 뜻이다. `consumer`가 `dagster`면 수집 프로세스의 환경 설정에는 있을 수 있다.
+             * @enum {string}
+             */
+            source: "db" | "env" | "none";
+            status: components["schemas"]["AdminSecretStatus"];
+            /** Updated At */
+            updated_at?: string | null;
+            /** Updated By */
+            updated_by?: string | null;
+        };
+        /**
+         * AdminSecretStatus
+         * @description 저장된 비밀값의 상태. 값은 담지 않는다.
+         */
+        AdminSecretStatus: {
+            /** Configured */
+            configured: boolean;
+            /**
+             * Error
+             * @description 저장한 값을 읽을 수 없는 이유. 이때 환경 설정의 값으로 대신하지 않는다.
+             */
+            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
+            /**
+             * Hint
+             * @description 끝 네 글자
+             */
+            hint?: string | null;
+        };
+        /** AdminSettingsData */
+        AdminSettingsData: {
+            /** Provider Credentials */
+            provider_credentials: components["schemas"]["AdminProviderCredentialRecord"][];
+            /**
+             * Writable
+             * @description 암호화 key가 있어 새 값을 저장할 수 있는가
+             */
+            writable: boolean;
+        };
+        /** AdminSettingsResponse */
+        AdminSettingsResponse: {
+            data: components["schemas"]["AdminSettingsData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** AdminSettingsUpdateRequest */
+        AdminSettingsUpdateRequest: {
+            /**
+             * Clear Provider Credentials
+             * @description 저장한 값을 삭제할 키 이름. 삭제하면 환경 설정의 값을 쓴다.
+             */
+            clear_provider_credentials?: string[];
+            /**
+             * Provider Credentials
+             * @description 저장할 키(이름 → 값). 빈 값은 지금 값을 그대로 둔다.
+             */
+            provider_credentials?: {
+                [key: string]: string | null;
+            };
+        };
         /** AdminThemeCandidatePageData */
         AdminThemeCandidatePageData: {
             /** Items */
@@ -5981,6 +6099,7 @@ export interface components {
         Body_create_offline_upload_request_v1_admin_offline_uploads_post: {
             /**
              * File
+             * Format: binary
              * @description JSON/JSONL FeatureBundle 또는 CSV/TSV tabular 파일
              */
             file: string;
@@ -5993,6 +6112,7 @@ export interface components {
         Body_preview_admin_curation_import_v1_admin_curations_imports_preview_post: {
             /**
              * File
+             * Format: binary
              * @description UTF-8 CSV 파일
              */
             file: string;
@@ -16710,6 +16830,44 @@ export interface components {
             station_number?: string | null;
         };
         /**
+         * RailStationPlace
+         * @description transport 역 키 하나에 대응하는 공개 역 장소.
+         */
+        RailStationPlace: {
+            /** Feature Id */
+            feature_id: string;
+            /**
+             * Identity Key
+             * @description 요청한 transport 역 키(`transport_ref.lines[].identity_key`)
+             */
+            identity_key: string;
+            /** Lat */
+            lat: number | null;
+            /** Lon */
+            lon: number | null;
+            /** Name */
+            name: string;
+        };
+        /**
+         * RailStationPlacesData
+         * @description ``GET /features/rail-stations`` data.
+         */
+        RailStationPlacesData: {
+            /**
+             * Items
+             * @description 공개 장소를 찾은 키만 담는다. 없는 키는 빠진다. 같은 역의 여러 노선 키는 같은 feature_id다.
+             */
+            items: components["schemas"]["RailStationPlace"][];
+        };
+        /**
+         * RailStationPlacesResponse
+         * @description ``GET /features/rail-stations`` 응답.
+         */
+        RailStationPlacesResponse: {
+            data: components["schemas"]["RailStationPlacesData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /**
          * RailStationTransportRef
          * @description 철도역(06030300 기차역·06030200 지하철역) — 역 Feature 하나에 묶인 노선 전부.
          */
@@ -23336,6 +23494,77 @@ export interface operations {
             };
         };
     };
+    get_admin_settings_v1_admin_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSettingsResponse"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    patch_admin_settings_v1_admin_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     list_theme_attach_decisions_v1_admin_theme_attach_decisions_get: {
         parameters: {
             query?: {
@@ -24196,6 +24425,47 @@ export interface operations {
                 };
             };
             /** @description cursor/sort/radius 오류 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_rail_stations_by_identity_key_v1_features_rail_stations_get: {
+        parameters: {
+            query: {
+                /** @description transport 역 키 반복(1~20개). */
+                identity_key: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RailStationPlacesResponse"];
+                };
+            };
+            /** @description 키가 없거나 20개를 넘거나 400자를 넘음 */
             422: {
                 headers: {
                     [name: string]: unknown;

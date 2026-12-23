@@ -9005,6 +9005,44 @@ async def areas_containing_point(
     return [dict(row) for row in rows]
 
 
+#: transport 역 키(``transport_ref.lines[].identity_key``)로 찾는 공개 역. 역(지하철역·기차역)은
+#: 약 1,300곳이라 분류 색인(``idx_features_kind_category``)으로 좁힌 뒤 노선을 펴서 비교한다.
+#: 새 색인은 두지 않는다.
+_RAIL_STATIONS_BY_IDENTITY_KEY_SQL: Final[str] = """
+SELECT DISTINCT ON (line.identity_key)
+    line.identity_key,
+    f.feature_id,
+    CAST(f.feature_uuid AS text) AS feature_uuid,
+    f.name,
+    x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat
+FROM feature.public_features AS f
+JOIN feature.feature_places AS p ON p.feature_id = f.feature_id
+-- 배열만 펴고 객체인 원소만 읽는다. 모양이 다른 행 하나가 조회 전체를 실패시키지 않는다.
+CROSS JOIN LATERAL (
+    SELECT element ->> 'identity_key' AS identity_key
+    FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(p.facility_info #> '{transport_ref,lines}') = 'array'
+             THEN p.facility_info #> '{transport_ref,lines}' END
+    ) AS element
+) AS line
+WHERE f.kind = 'place'
+  AND f.category IN ('06030200', '06030300')
+  AND line.identity_key = ANY(CAST(:identity_keys AS text[]))
+ORDER BY line.identity_key, f.feature_id
+"""
+
+
+async def rail_stations_by_identity_key(
+    session: AsyncSession, *, identity_keys: Sequence[str]
+) -> list[dict[str, Any]]:
+    """transport 역 키마다 그 역의 공개 장소. 공개 장소가 없는 키는 결과에 없다."""
+    rows = await session.execute(
+        text(_RAIL_STATIONS_BY_IDENTITY_KEY_SQL),
+        {"identity_keys": list(identity_keys)},
+    )
+    return [dict(row) for row in rows.mappings()]
+
+
 def _bbox_cursor_feature_id(cursor: str | None) -> str | None:
     if cursor is None:
         return None

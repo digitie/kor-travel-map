@@ -31,6 +31,7 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[2]
 _WORKFLOW = _ROOT / ".github" / "workflows" / "docker-images.yml"
+_CI = _ROOT / ".github" / "workflows" / "ci.yml"
 _BUILDX = _ROOT / "scripts" / "docker-buildx.sh"
 _DOCKER_DIR = _ROOT / "docker"
 
@@ -61,8 +62,10 @@ def test_ci_actually_builds_images() -> None:
     """워크플로가 존재하고 PR에서 돈다."""
     document = _workflow()
     triggers = document.get(True) or document.get("on")
-    assert "pull_request" in triggers, triggers
-    assert "push" in triggers
+    assert "workflow_call" in triggers, triggers
+    ci = yaml.safe_load(_CI.read_text(encoding="utf-8"))
+    assert {"pull_request", "push"} <= set(ci[True])
+    assert ci["jobs"]["docker-images"]["uses"] == "./.github/workflows/docker-images.yml"
 
 
 def test_the_build_goes_through_the_repository_script() -> None:
@@ -90,9 +93,13 @@ def test_the_workflow_has_no_path_filter() -> None:
     (AGENTS.md DO NOT 15). 필터가 없으면 파생할 것도 뒤처질 것도 없다.
     """
     triggers = _workflow().get(True) or _workflow().get("on")
+    assert set(triggers) == {"workflow_call"}
+    ci = yaml.safe_load(_CI.read_text(encoding="utf-8"))
     for event in ("push", "pull_request"):
-        assert "paths" not in triggers[event], event
-        assert "paths-ignore" not in triggers[event], event
+        assert "paths" not in ci[True][event], event
+        assert "paths-ignore" not in ci[True][event], event
+    # 부르는 쪽에도 조건이 없다.
+    assert ci["jobs"]["docker-images"] == {"uses": "./.github/workflows/docker-images.yml"}
 
 
 def test_every_production_dockerfile_is_built() -> None:

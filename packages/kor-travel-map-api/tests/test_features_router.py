@@ -1374,6 +1374,55 @@ def test_feature_containing_areas_uses_feature_coord_and_excludes_self(
 
 
 @pytest.mark.unit
+def test_rail_stations_returns_found_keys_and_limits_input(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kortravelmap.api.routers import features as features_mod
+
+    known, unknown = "서울교통공사|4호선|426|서울역", "없는공사|1호선|1|없는역"
+    asked: list[list[str]] = []
+
+    async def _find(_session: Any, *, identity_keys: list[str]) -> list[dict[str, Any]]:
+        asked.append(identity_keys)
+        return [
+            {
+                "identity_key": known,
+                "feature_id": "place1",
+                "feature_uuid": _expected_uuid("place1"),
+                "name": "서울역",
+                "lon": 126.97,
+                "lat": 37.55,
+            }
+        ]
+
+    monkeypatch.setattr(features_mod.feature_repo, "rail_stations_by_identity_key", _find)
+    _override_sessions(client)
+    try:
+        path = "/v1/features/rail-stations"
+        r = client.get(path, params=[("identity_key", known), ("identity_key", unknown)])
+        assert r.status_code == 200, r.text
+        assert r.json()["data"] == {
+            "items": [
+                {
+                    "identity_key": known,
+                    "feature_id": _expected_uuid("place1"),
+                    "name": "서울역",
+                    "lon": 126.97,
+                    "lat": 37.55,
+                }
+            ]
+        }
+        assert asked == [[known, unknown]]
+        for bad in ([], [("identity_key", "")], [("identity_key", "k" * 401)],
+                    [("identity_key", known), ("identity_key", "a\x00b")],
+                    [("identity_key", str(n)) for n in range(21)]):
+            assert client.get(path, params=bad).status_code == 422
+        assert len(asked) == 1
+    finally:
+        client.app.dependency_overrides.clear()
+
+
+@pytest.mark.unit
 def test_feature_containing_areas_returns_empty_for_feature_without_coord(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

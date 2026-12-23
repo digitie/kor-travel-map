@@ -207,12 +207,11 @@ cd /mnt/f/dev
 git clone https://github.com/digitie/kor-travel-map.git
 cd kor-travel-map
 
-# 2) 시스템 의존성 셋업 (GeoPandas/loaders용)
+# 2) 시스템 의존성 셋업
 sudo apt update
 sudo apt install -y \
   build-essential \
   libpq-dev \
-  libgdal-dev gdal-bin \
   libgeos-dev libproj-dev libspatialindex-dev \
   python3-dev
 
@@ -220,10 +219,7 @@ sudo apt install -y \
 curl -LsSf https://astral.sh/uv/install.sh | sh
 uv venv --python 3.12
 source .venv/bin/activate
-uv pip install -e ".[dev,api,geo,providers]"
-
-# 시스템 GDAL과 Python GDAL 버전 매치
-uv pip install "gdal==$(gdal-config --version)"
+uv pip install -e ".[dev,api,providers]"
 
 # .env
 cp .env.example .env
@@ -382,7 +378,7 @@ scripts/build-c7-playwright-image.sh
 ```
 
 base는
-`mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea`
+`mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199`
 로 고정한다. 최종 C7은 임의 `docker run`이나 host `npm` 명령으로 실행하지 않고
 build도 ignored/untracked file이 들어갈 수 없는 exact Git archive script로만 수행한다.
 [`run-c7-prod-live-e2e.sh`](../scripts/run-c7-prod-live-e2e.sh)는 핀된 SHA의 평범한 `git archive`
@@ -399,13 +395,12 @@ sudo 권한은 실행 직전 `sudo -n true`로 다시 확인한다. 접속 자�
 #### 8.1.2 mocked e2e 전체 suite — CI job `admin mocked e2e`와 로컬 재현
 
 mocked(route-intercepted) e2e(`playwright.config.ts`, `e2e/**` 중 `live/` 제외)는 2026-12-18부터
-CI가 **실행**한다(`frontend.yml`). 그 전에는 `e2e:list` 로드 검사만 돌아 spec이 화면 변경을 따라가지
+CI가 **실행**한다(`mocked-e2e.yml`). 그 전에는 `e2e:list` 로드 검사만 돌아 spec이 화면 변경을 따라가지
 못한 채 묵었다(#1686에서 327개 중 92개 실패 정리).
 
-- **job 셋**(ci.yml integration 판정과 같은 모양): `mocked e2e 범위 판정`
-  (`scripts/ci_mocked_e2e_scope.py scope`) → `admin mocked e2e run`(관련 경로가 바뀐 PR과 모든
-  push에서만) → **`admin mocked e2e`**(판정 job, 언제나 check를 낸다 — 건너뛴 PR에서도 성공으로
-  보고하므로 required check로 넣어도 사라지지 않는다). 관련 경로는 admin frontend 전체·
+- **순서**: `ci.yml`의 `changes`(`scripts/ci_mocked_e2e_scope.py scope`) → `admin mocked e2e run`
+  (관련 경로가 바뀐 PR과 모든 push에서만) → `gate`(건너뛴 이유까지 확인). 필수 검사가 `gate`로 바뀔
+  때까지 옛 이름 `admin mocked e2e`도 같은 판정으로 나온다. 관련 경로는 admin frontend 전체·
   `map-marker-react`·`openapi.json`·루트 npm 입력·frontend 이미지 빌드 입력·이 실행 스크립트다
   (목록 정본은 스크립트, 누락은 `tests/unit/test_ci_mocked_e2e_scope.py`가 Dockerfile COPY에서
   거꾸로 잡는다).
@@ -456,9 +451,8 @@ MOCKED_E2E_ARTIFACT_DIR=$HOME/ktm-mocked-artifacts bash scripts/ci-mocked-e2e.sh
    `~/.nvm/nvm.sh`를 source하고 WSL Node를 활성화한다.
 2. Linux optional dependency 확인:
    ```bash
-   npx --yes npm@12.0.1 ci --workspaces --include=optional
-   npx --yes npm@12.0.1 run verify:npm-tree
-   npx --yes npm@12.0.1 run verify:next-sharp
+   npx --yes npm@12.2.3 ci --workspaces --include=optional
+   npx --yes npm@12.2.3 run verify:npm-tree
    ```
 3. Next lockfile 권한 에러가 있으면 `.next`를 지운다:
    ```bash
@@ -554,14 +548,6 @@ newgrp docker
 `/mnt/f/...`은 9p 프로토콜이라 random IO가 매우 느리다. 대용량 SHP는 NTFS에
 두되, 처리 중간 cache는 ext4 `/tmp`로.
 
-### 10.5 GeoPandas + GDAL 버전 불일치
-
-```bash
-gdal-config --version           # 시스템 GDAL
-uv pip show gdal                # Python GDAL
-# 두 버전이 다르면 segfault. uv pip install "gdal==$(gdal-config --version)"
-```
-
 ## 10.6 npm 취약점 게이트가 dev 의존성에서 막힐 때
 
 CI는 두 단계를 **둘 다 막는다**(2026-10-27부터).
@@ -572,7 +558,7 @@ CI는 두 단계를 **둘 다 막는다**(2026-10-27부터).
 dev 포함 게이트는 2026-08-07부터 `|| true`로 비차단이었다. 당시 `@redocly/openapi-core` 1.34.x가
 [GHSA-5p4m-2wfm-xmqj](https://github.com/advisories/GHSA-5p4m-2wfm-xmqj)(`js-yaml` quadratic CPU,
 CVE-2026-59870)에 걸렸고, 1.x 패치가 없었으며 2.x override는 `openapi-typescript`의 타입 생성을
-깼다. 그 뒤 보안 패치된 1.34.22가 나왔고, 루트 `overrides`가 그것으로 고정한다
+깼다. 그 뒤 보안 패치된 1.34.22가 나왔고, 루트 `overrides`가 패치된 판(지금은 1.34.25)으로 고정한다
 ([2026-10-24 정합](npm-security-alignment-2026-10-24.md)). 전체 트리 audit이 0건이 되어 비차단으로 둘
 이유가 없어졌다.
 
@@ -583,25 +569,8 @@ CVE-2026-59870)에 걸렸고, 1.x 패치가 없었으며 2.x override는 `openap
    `audit:dev`만 한시적으로 완화한다. 테스트(`tests/unit/test_frontend_dependency_security.py`)가
    `audit:*` 스크립트의 `|| true`를 거부하므로 완화는 그 단언과 함께 리뷰를 받는다.
 
-### 현재 한시 완화 — GHSA-fc5q-39xc-vjpf (2026-11-18부터)
-
-- **원인**: [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)(picomatch ReDoS,
-  high)의 영향 범위가 2026-11-17T15:56Z에 `<= 4.0.7`로 넓어졌다. 4.0.7이 최신 릴리스라 패치가 없다.
-  그 시각부터 main과 모든 PR에서 dev 포함 단계가 빨갰다(위 2번에 해당).
-- **범위**: picomatch는 dev 도구로만 트리에 들어온다 — `vite`·`vitest`·`tinyglobby`(`fdir`)·
-  `@next/eslint-plugin-next`(`fast-glob`→`micromatch`)·`@typescript-eslint/typescript-estree`.
-  `npm audit --json`(2026-11-18)의 high 이상 근원 advisory는 이것 하나다(그 밖은 `minimatch`
-  GHSA-g3hv-75wg-m249 moderate — 문턱 아래). 배포 의존성 게이트 `audit:high`는 0건이고 **그대로 막는다**.
-- **방식**: `audit:dev`·`audit:high` 스크립트는 바꾸지 않았다(`|| true` 없음). CI 스텝
-  `npm high 취약점 gate (dev 포함)`과 `scripts/verify-all-gates.sh`만 `npm run audit:dev:known`
-  (`scripts/audit-dev-known-advisories.mjs`)으로 돈다. 같은 `npm audit --audit-level=high`를 `--json`으로
-  돌려 high·critical **근원 advisory**가 모두 완화 목록(지금은 이 하나)에 있을 때만 통과하고, 다른
-  advisory가 하나라도 high 이상이면 지금도 빨갛다. audit 결과를 읽지 못해도 실패다.
-  `tests/unit/test_frontend_dependency_security.py`가 목록이 정확히 이 advisory 하나인지와, 목록 밖
-  high·critical을 막는지(일부러 빨갛게 만든 입력)를 확인한다.
-- **다시 조일 조건**: 패치된 picomatch 릴리스가 나와 lockfile·`overrides`로 소비되면, 두 자리(CI 스텝·
-  `verify-all-gates.sh`)를 `npm run audit:dev`로 되돌리고 `audit:dev:known`·검사 스크립트·테스트의 예외
-  블록을 지운다. advisory가 철회돼도 같다.
+2026-11-18부터 GHSA-fc5q-39xc-vjpf(picomatch) 하나만 눈감아 주던 예외는 2026-12-23에 없앴다. dev 포함 전체 트리의
+audit이 0건이다.
 
 ## 10.7 geo live 테스트가 "public API key 거부"로 실패할 때
 
@@ -679,9 +648,9 @@ wsl -e bash -lc 'cd /mnt/f/dev/<worktree>/packages/kor-travel-map-admin/frontend
 `tests/unit/test_vnext_contract_artifacts.py`의 아티팩트 핀도 함께 갱신해야 한다.
 **핀 파일은 LF로 써야 한다** — CRLF로 쓰면 git 정규화 후 CI가 다른 sha를 본다.
 
-## 10.9 WSL의 node는 루트 `.nvmrc`(26.13.1)와 같아야 한다
+## 10.9 WSL의 node는 루트 `.nvmrc`(26.15.1)와 같아야 한다
 
-2026-11-17부터 저장소 `package.json`의 `engines.node`는 정확 `26.13.1`이고 정본은 루트 `.nvmrc`다(종전 ADR-124 — 결정 기록은
+2026-11-17부터 저장소 `package.json`의 `engines.node`는 정확 `26.15.1`이고 정본은 루트 `.nvmrc`다(종전 ADR-124 — 결정 기록은
 [architecture/frontend-workspace-node-npm-pin.md](architecture/frontend-workspace-node-npm-pin.md), 핀 규칙의 현행 정본은 이 절).
 `.npmrc`가 `engine-strict=true`라 다른 Node로는 `npm ci`가 거절된다. `nvm install && nvm use`로 맞춘다.
 값을 바꿀 때 같은 값으로 함께 바꾸는 자리(결정 기록의 결정 1·3·4): 루트 `.nvmrc`, 루트·관리자 frontend `engines.node`,
@@ -699,7 +668,7 @@ wsl -e bash -lc 'cd /tmp   && curl -fsSL -o node.tar.xz https://nodejs.org/dist/
 ```
 
 프론트 게이트를 돌리기 전에 `node --version`이 `.nvmrc`와 같은지 확인한다. 다른 Node에서
-"통과"한 프론트 결과는 CI(Node 26.13.1)와 다를 수 있다. 위 설치 예시의 버전도 `.nvmrc` 값으로 바꿔 쓴다.
+"통과"한 프론트 결과는 CI(Node 26.15.1)와 다를 수 있다. 위 설치 예시의 버전도 `.nvmrc` 값으로 바꿔 쓴다.
 
 ## 11. 운영 환경 정보 (참고)
 

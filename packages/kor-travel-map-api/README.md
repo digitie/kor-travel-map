@@ -36,7 +36,7 @@
 cd ~/dev/kor-travel-map
 
 # 메인 라이브러리 + 디버그 UI 둘 다 editable install
-uv pip install -e ".[dev,geo,providers]"
+uv pip install -e ".[dev,providers]"
 uv pip install -e packages/kor-travel-map-api
 
 # scoped API env와 root 공유 infra env를 검증한 뒤 전체 local stack 실행
@@ -55,14 +55,14 @@ Frontend 서버는 **항상 WSL 셸에서 실행**한다. Windows 호스트는 P
 
 ```bash
 # 저장소 루트의 Linux/WSL 셸에서
-source ~/.nvm/nvm.sh && nvm install && nvm use   # 루트 .nvmrc(26.13.1)
+source ~/.nvm/nvm.sh && nvm install && nvm use   # 루트 .nvmrc(26.15.1)
 which node npm              # /home/.../.nvm/... 등 Linux 경로여야 함 (/mnt/c/... 금지)
-npx --yes npm@12.0.1 ci --workspaces --include=optional
-npx --yes npm@12.0.1 run verify:npm-tree
+npx --yes npm@12.2.3 ci --workspaces --include=optional
+npx --yes npm@12.2.3 run verify:npm-tree
 cp packages/kor-travel-map-admin/frontend/.env.example \
   packages/kor-travel-map-admin/frontend/.env.local
 $EDITOR packages/kor-travel-map-admin/frontend/.env.local
-npx --yes npm@12.0.1 -w packages/kor-travel-map-admin/frontend run dev
+npx --yes npm@12.2.3 -w packages/kor-travel-map-admin/frontend run dev
 ```
 
 `node`/`npm`이 `/mnt/c/Program Files/nodejs/...`를 가리키면 Windows Node가 섞인

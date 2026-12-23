@@ -77,7 +77,7 @@ function watchHistory(active: () => { pending: boolean } | null) {
     } else if (key === pair.to) {
       // 왕복 두 이벤트가 라우터에 도달하면 폼과 진행 중인 저장 상태가 사라진다.
       event.stopImmediatePropagation();
-      void nav.traverseTo(pair.from).finished.catch(() => {
+      void nav.traverseTo(pair.from).finished?.catch(() => {
         if (recovery === pair) recovery = null;
       });
     }

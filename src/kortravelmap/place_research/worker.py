@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from kortravelmap.infra import place_research_repo as repo
+from kortravelmap.infra.provider_credentials import ProviderCredentialUnreadable, credential_cache
 from kortravelmap.place_research.models import ResearchOutput
 from kortravelmap.providers.tourapi_photo_gallery import gallery_place_image
 from kortravelmap.settings import KorTravelMapSettings
@@ -24,9 +25,16 @@ Provider = Callable[[dict[str, Any], KorTravelMapSettings], Awaitable[ResearchOu
 async def run_once(
     sessions: async_sessionmaker[AsyncSession], settings: KorTravelMapSettings, provider: Provider
 ) -> bool:
-    key = settings.place_research_api_key
+    credentials = await credential_cache.load(sessions, settings)
+    try:
+        key = credentials.resolve(settings, "place_research_api_key")
+    except ProviderCredentialUnreadable:
+        # 관리 화면에 오류로 보인다. 키를 다시 저장하면 이어서 처리한다.
+        return False
     if key is None or not key.get_secret_value().strip():
         return False
+    if key is not settings.place_research_api_key:
+        settings = settings.model_copy(update={"place_research_api_key": key})
     async with sessions.begin() as session:
         job = await repo.claim(
             session,
@@ -78,7 +86,8 @@ async def _loop(engine: AsyncEngine, settings: KorTravelMapSettings, provider: P
 async def research_worker(
     settings: KorTravelMapSettings, enabled: bool, get_engine: Callable[[], Awaitable[AsyncEngine]]
 ) -> AsyncIterator[None]:
-    if not enabled or settings.place_research_api_key is None:
+    # 키는 관리 화면에서 나중에 저장할 수 있으므로 지금 없어도 시작한다.
+    if not enabled:
         yield
         return
     from kortravelmap.place_research.research import research_place

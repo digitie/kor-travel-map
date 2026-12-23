@@ -51,9 +51,11 @@ hash, session secret이 없으면 Compose 해석 단계에서
 실패한다.
 
 `scripts/load-env.sh`와 `docker-compose.yml`은 기존 provider repo에서 쓰던 키 이름을
-Dagster/provider 실행용 환경변수로 매핑한다. REST API backend는 provider credential을
-받지 않으며 dataset preview는 fixture-only다. Compose의 API service도 root `.env`를
-`env_file`로 읽지 않아 provider secret을 process environment에 보유하지 않는다.
+Dagster/provider 실행용 환경변수로 매핑한다. REST API backend는 이 환경 변수를 받지 않으며
+dataset preview는 fixture-only다. Compose의 API service도 root `.env`를 `env_file`로 읽지 않는다.
+API는 관리 화면에서 저장한 키를 암호화하려고 `KOR_TRAVEL_MAP_CREDENTIAL_ENCRYPTION_KEY`를 받는다.
+저장한 키 중 메모리에 풀어 두는 것은 자기가 쓰는 장소 조사 키뿐이다. 수집용 키는 상태를 보일 때 읽을 수 있는지만
+확인한다([provider-credentials](provider-credentials.md)).
 기존 설치를 갱신할 때는 BFF 공유 secret만 root `.env`에 두고 나머지
 `KOR_TRAVEL_MAP_API_*` auth/route/backup 값을 API 전용 파일로 옮긴 다음 기동한다.
 CORS/metrics도 API 전용 파일이 정본이며 root
@@ -476,18 +478,17 @@ npm run docker:build
 ```
 
 frontend 이미지는 루트 `package-lock.json`을 build context에 포함하고
-exact npm 12.0.1의 `npm ci --workspaces --engine-strict`로 의존성을 설치한다. install 전에
-.npmrc를 먼저 복사하고 자체 보안 패치를 포함한 Redocly 1.34.22를 설치한다.
+exact npm 12.2.3의 `npm ci --workspaces --engine-strict`로 의존성을 설치한다. install 전에
+.npmrc를 먼저 복사하고 자체 보안 패치를 포함한 Redocly 1.34.25를 설치한다.
 이전 minimatch override와 postinstall 보정 스크립트는 제거했다. dependency install script는 검토한
-`esbuild@0.28.1`과 `unrs-resolver@1.12.2`만 허용하고 새 package/version은
+`esbuild@0.28.2`만 허용하고 새 package/version은
 `strict-allow-scripts`로 거부한다. `--ignore-scripts` 결과는 배포 검증으로 인정하지 않는다.
-install 직후 `scripts/verify-next-sharp.mjs`가 Next image optimizer의 실제 SVG→WebP 변환으로
-Sharp ABI를 확인한다. `scripts/verify-npm-tree.mjs`는 `npm ls --all --json`의 종료코드와
+이미지 최적화는 쓰지 않아 껐다. install 직후 `scripts/verify-npm-tree.mjs`는 `npm ls --all --json`의 종료코드와
 `problems` 0개를 모두 검사한다.
-C7 Playwright image도 의존성 트리·이미지 변환 검증 script와 같은 lockfile을 사용하며 browser/client Playwright
-1.64.1을 맞춘다. `package.json` 또는 workspace `package.json`을 바꾼 PR은 Linux에서 npm
-12.0.1 지원 Node(`^22.22.2 || ^24.15.0 || >=26.0.0`)와 exact npm 12.0.1로 clean install,
-audit high, tree-integrity verifier, optimizer smoke, lockfile 갱신과 frontend/C7 Docker 빌드를
+C7 Playwright image도 의존성 트리 검증 script와 같은 lockfile을 사용하며 browser/client Playwright
+1.66.1을 맞춘다. `package.json` 또는 workspace `package.json`을 바꾼 PR은 Linux에서 npm
+12.2.3 지원 Node(`^22.22.2 || ^24.15.0 || >=26.0.0`)와 exact npm 12.2.3로 clean install,
+audit high, tree-integrity verifier, lockfile 갱신과 frontend/C7 Docker 빌드를
 함께 검증한다.
 
 runtime 이미지는 root로 실행하지 않는다. `api`와 `dagster` 이미지는 builder stage에서
@@ -497,7 +498,7 @@ Next.js `.next/standalone` 산출물만 runner stage로 복사하고 Node 공식
 회귀 테스트를 함께 갱신한다.
 
 `docker/frontend.Dockerfile`은 공통 프론트엔드 정책 guard의 `node-dockerfiles` 입력이다(Common T-417).
-guard는 모든 `FROM node`의 정확 버전·digest, stage마다 `npx --yes npm@12.0.1` 같은 npm 명시 선택,
+guard는 모든 `FROM node`의 정확 버전·digest, stage마다 `npx --yes npm@12.2.3` 같은 npm 명시 선택,
 `npm ci`의 명시 `--engine-strict`를 정적으로 검사하고, RUN의 실행 파일을 npm·npx·node·mkdir·chown·echo·printf·rm
 (또는 `sh /절대경로.sh`)로 한정한다. 그래서 이 파일에는 `apt-get`·`useradd` 같은 RUN을 두지 않는다
 (lock에 git 의존성이 없어 git 설치가 필요 없고, Node가 CA 묶음을 내장한다).
@@ -709,7 +710,8 @@ docker compose down -v
 `npm run docker:restore`, staging restore, hot-swap, PITR, dump import, volume 교체,
 `alembic downgrade`와 수동 version-table 편집은 현재 배포물의 지원 경로가 아니다. retire된
 HTTP restore URI는 인증 뒤 `410 RESTORE_UNSUPPORTED`, retire된 shell entrypoint는 exit code
-`2`로 끝난다. 기존 `0236 → 300` in-place 전환은 지원하지 않으며, 이전 revision 복구도
+`2`로 끝난다. 예외로 `484 → 483`은 내릴 수 있다([provider-credentials](provider-credentials.md)).
+기존 `0236 → 300` in-place 전환은 지원하지 않으며, 이전 revision 복구도
 release 경로가 아니다.
 
 ### 8.1 vNext production cutover gate

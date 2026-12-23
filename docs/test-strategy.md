@@ -771,21 +771,27 @@ backfill은 row `ctid`도 바꾸지 않아야 한다. 같은 `collected_at`에�
 
 정본은 `.github/workflows/ci.yml`이다. PR에서는 다음 순서와 gate를 강제한다.
 
-1. unit job이 운영 이미지와 같은 Python 3.12로 메인 unit/lint 테스트를 실행한다. 부분 측정치에는
+1. unit job이 운영 이미지와 같은 Python 3.12로 메인 unit/lint와 Dagster 테스트를 실행한다. 부분 측정치에는
    `fail_under=0`을 적용하고 원시 coverage를 artifact로 보존한다.
-2. 같은 job에서 API 70%, Dagster 80% coverage를 메인 파일과 분리해 독립 판정한다.
-   세 suite 모두 pytest-xdist `-n auto --dist loadfile`로 파일 단위 병렬 실행한다 —
+2. API 테스트는 `api` job 둘이 나눠 돈다. API 70%(`unit-gate`가 합산), Dagster 80% coverage를
+   메인 파일과 분리해 독립 판정한다. 세 suite 모두 pytest-xdist `-n auto --dist loadfile`로 파일 단위 병렬 실행한다 —
    한 파일 안의 시험 순서·module fixture는 단일 프로세스와 같다. 전역 상태를 파일 사이로
    넘기는 시험은 이 분배에서 깨지므로 쓰지 않는다.
-3. PostGIS integration 실행 job(`pytest integration run (PostGIS, pg18)`)은 unit을 기다리지
-   않고 돌며 자기 원시 coverage를 보존한다(이 run 몫에는 `fail_under=0`). 판정 job
+3. PostGIS integration 실행 job 둘(`pytest integration run (PostGIS, pg18, 1/2)` 등)은 unit을 기다리지
+   않고 나눠 돌며 자기 원시 coverage를 보존한다(이 run 몫에는 `fail_under=0`). 판정 job
    (`pytest integration (PostGIS, pg18)`, required)이 unit과 integration 원시 데이터를
    합산해 메인 전체 `fail_under=80`을 판정한다.
 4. 문서·`changelog.d/`·admin frontend만 바꾼 PR은 integration 실행을 건너뛴다
    (`scripts/ci_integration_scope.py`, 판정은 `tests/unit/test_ci_integration_scope.py`가 고정).
    판정 job은 그때도 결과를 내며, 건너뛸 근거가 없는데 실행이 없으면 실패한다.
 5. fixture replay는 별도 job으로 실행한다. lint, OpenAPI drift, frontend build/type gate는
-   각 전용 workflow가 모든 PR에서 실행한다.
+   각 전용 workflow를 `ci.yml`이 모든 PR에서 부른다.
+6. 나눈 시험은 `scripts/ci_test_shards.py`가 파일 단위로 고른다. integration은 파일들이 DB 하나를
+   이어서 쓰므로 수집 순서를 지키며 앞뒤로 자른다. 판정 job은 조각에서 실제로 돈
+   시험의 합이 전체 수집 목록과 같은지 확인한다. 빠지거나 두 번 돈 시험이 있으면 실패한다.
+   조각이 고르지 않다는 경고가 나오면 artifact `durations-*`로 `.github/test-durations/`를 갱신한다.
+7. `gate`가 모든 job의 결과를 모은다. 필수 검사는 이것 하나로 옮긴다
+   (`docs/runbooks/branch-protection.md` §4).
 
 combined `coverage.xml`은 integration 실행이 통과했을 때 판정 job이 분석 artifact로 보존한다.
 slow/live 외부 서비스 검증은 정규 PR gate와 분리한다.

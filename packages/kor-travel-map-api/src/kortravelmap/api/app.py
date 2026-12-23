@@ -105,6 +105,7 @@ from kortravelmap.api.routers import (
     admin_issues_router,
     admin_manual_provider_dedup_cases_router,
     admin_restore_router,
+    admin_settings_router,
     admin_theme_attach_router,
     ai_research,
     categories_router,
@@ -1432,6 +1433,11 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         )
         application.include_router(
             admin_auth_router,
+            prefix="/v1",
+            dependencies=admin_dependencies,
+        )
+        application.include_router(
+            admin_settings_router,
             prefix="/v1",
             dependencies=admin_dependencies,
         )

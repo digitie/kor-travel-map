@@ -40,7 +40,7 @@ worktree 배치·`codegraph init/sync`·MCP 등록·수정 전 영향도 평가 
 ## 2. 빠른 시작
 
 부트스트랩 절차 정본 → `README.md` §빠른 시작. 최소 흐름: WSL `/mnt/f/dev/...`
-에서 `uv venv && uv pip install -e ".[dev,geo,providers]"` → `docker compose up
+에서 `uv venv && uv pip install -e ".[dev,providers]"` → `docker compose up
 -d postgres` (`postgis/postgis:18-3.6`, ADR-118) → **`docker compose run --rm db-role-bootstrap`**
 → `alembic upgrade head` → `pytest -q`. bootstrap은 squash(`0200`) 이후 필수다 —
 baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다.
@@ -82,7 +82,7 @@ baseline은 role/schema/extension을 만들지 않고 전제로 검증만 한다
     `coord_5179`(meter) 기준**. (구 ADR-012 → 본 §4 룰로 통합.)
 12. **SQLAlchemy bulk `insert().values(rows)` 파라미터 폭주 금지** — PostgreSQL
     프로토콜은 한 쿼리당 최대 65,535개 파라미터. row × column이 ~30,000 이상이면
-    `psycopg.copy_*` 또는 `gdal.VectorTranslate(... PG_USE_COPY=YES)`로 전환.
+    `psycopg.copy_*`로 전환.
     안전 마진은 한도의 절반(30k) 권장.
 13. **작업 큐 상태를 in-memory만 신뢰 금지** — 적재 작업은 `import_jobs` 테이블
     영속화(ADR-011). lifespan startup 복구는 heartbeat가 끊긴 `running` 잔존 행만
