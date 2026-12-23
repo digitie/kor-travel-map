@@ -105,7 +105,7 @@ describe("admin nav 라벨 = 페이지 제목 (SSR·hydration 제목 일치)", (
     20_000,
   );
 
-  it("검사 대상은 nav 30개 전부다", () => {
-    expect(NAV_ITEMS).toHaveLength(30);
+  it("검사 대상은 nav 31개 전부다", () => {
+    expect(NAV_ITEMS).toHaveLength(31);
   });
 });

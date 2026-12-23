@@ -35,7 +35,9 @@ function Content({ view }: { view: OpsCollectionsView }) {
 /** 수집 주기, 부하, 수집 설명. 주기를 바꾸는 규칙과 화면은 공용 코드가 정한다. */
 export function CollectionsClient({ view }: { view: OpsCollectionsView }) {
   return (
-    <AdminShell title="수집 주기">
+    <AdminShell
+      title="수집 주기"
+    >
       <MapControlSession>
         <Content view={view} />
       </MapControlSession>

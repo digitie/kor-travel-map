@@ -11,7 +11,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -69,7 +68,7 @@ describe("이전 버전이 발급한 세션", () => {
 
   it("다시 로그인하지 않아도 되고, 계정이나 브라우저가 다르면 거절한다", async () => {
     const userAgent = "legacy-browser/1.0";
-    const iat = 1_800_000_000;
+    const iat = Math.floor(Date.now() / 1000) - 60;
     const payload = Buffer.from(
       JSON.stringify({
         aud: "kor-travel-map-admin",
@@ -84,7 +83,6 @@ describe("이전 버전이 발급한 세션", () => {
     const cookie = `${payload}.${await hmac(payload)}`;
     const status = async (agent: string) =>
       (await adminSession.verify(cookie, new Headers({ "user-agent": agent }))).status;
-    vi.useFakeTimers({ now: (iat + 60) * 1000, toFake: ["Date"] });
 
     expect(await status(userAgent)).toBe("valid");
     expect(await status("other-browser")).toBe("invalid");
