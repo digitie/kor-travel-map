@@ -1028,8 +1028,8 @@ async def parking_lots_to_bundles(
 ) -> list[FeatureBundle]:
     """전국주차장표준데이터 items → ``list[FeatureBundle]`` (place, category 06010000).
 
-    ``entity_ids``는 ``items``와 같은 순서의 식별값이다. 관리번호는 기관끼리 겹치고 다시 매겨지기도 해서
-    적재는 :func:`kortravelmap.core.parking_match.match_parking_lots`가 정한 값을 준다. 없으면
+    ``entity_ids``는 ``items``와 같은 순서의 식별값이다. 관리번호는 기관끼리 겹치고
+    다시 매겨지기도 해서 적재는 :func:`kortravelmap.core.parking_match.match_parking_lots`가 정한 값을 준다. 없으면
     ``prkplce_no``(그것도 없으면 ``name::road``)를 쓴다 — 저장된 장소를 모르는 미리보기용이다.
     원천 좌표가 없는 row는 ``address_geocoder``로 주소 좌표를 찾는다(#1459 §4 — 운영 735건).
     """

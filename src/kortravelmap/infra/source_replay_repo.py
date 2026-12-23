@@ -124,8 +124,8 @@ async def read_current_source_records(
     """``provider_dataset_id``의 current 원본을 ``source_entity_key`` 다음부터 ``limit``건 읽는다.
 
     빈 목록이면 끝이다. 다음 페이지는 마지막 행의 ``source_entity_key``를
-    ``after_source_entity_key``로 넘긴다. ``active_only=False``는 내려간 장소의 원본도 읽는다 — 파일의
-    행이 이미 있는 장소인지 가릴 때만 쓴다. 빼고 견주면 숨긴 장소가 새 장소로 다시 생긴다.
+    ``after_source_entity_key``로 넘긴다. ``active_only=False``는 내려간 장소의 원본도 읽는다 —
+    파일의 행이 이미 있는 장소인지 가릴 때만 쓴다. 빼고 견주면 숨긴 장소가 새 장소로 다시 생긴다.
     """
     if limit <= 0:
         raise ValueError("limit must be positive")

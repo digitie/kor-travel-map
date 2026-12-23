@@ -31,7 +31,9 @@ def _row(
     content: str = "",
 ) -> ParkingFacts:
     """``north``는 기준점에서 북쪽으로 몇 m인지다. ``None``이면 좌표가 없다."""
-    coord = None if north is None else Coordinate(lon=Decimal("127"), lat=Decimal("37") + north * _M)
+    coord = None
+    if north is not None:
+        coord = Coordinate(lon=Decimal("127"), lat=Decimal("37") + north * _M)
     return ParkingFacts.of(
         institution=institution,
         number=number,
@@ -241,7 +243,7 @@ def test_too_many_new_places_stop_the_load() -> None:
     stored = _stored(*((str(index), row) for index, row in enumerate(rows)))
     assert match_parking_lots(stored, rows + _many(5, start=100)).refusal() is None
     refusal = match_parking_lots(stored, rows + _many(6, start=100)).refusal()
-    assert refusal is not None and "새 장소가 6곳" in refusal
+    assert "새 장소가 6곳" in (refusal or "")
 
 
 def test_a_sudden_drop_in_matches_stops_the_load() -> None:
@@ -249,9 +251,10 @@ def test_a_sudden_drop_in_matches_stops_the_load() -> None:
     stored = _stored(*((str(index), row) for index, row in enumerate(rows)))
     assert match_parking_lots(stored, rows[5:]).refusal() is None
     refusal = match_parking_lots(stored, rows[6:]).refusal()
-    assert refusal is not None and "6곳이 짝을 잃어" in refusal
+    assert "6곳이 짝을 잃어" in (refusal or "")
     # 전부터 파일에 없던 장소는 세지 않는다.
-    old = _stored(*((f"old{index}", row) for index, row in enumerate(_many(50, start=500))), recent=False)
+    gone = enumerate(_many(50, start=500))
+    old = _stored(*((f"old{index}", row) for index, row in gone), recent=False)
     assert match_parking_lots([*stored, *old], rows).refusal() is None
 
 

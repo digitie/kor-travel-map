@@ -146,7 +146,7 @@ async def test_a_changed_source_stops_before_loading_unless_the_run_is_tagged(
     assert failure.value.allow_retries is False
     assert "3곳이 짝을 잃어" in str(failure.value.description)
     await run(client, lots[3:], {assets.PARKING_MATCH_OVERRIDE_TAG: "true"})
-    assert run.loaded is not None and len(run.loaded) == 27
+    assert len(run.loaded or {}) == 27
 
     # 전부터 파일에 없던 장소는 직전 적재에서 본 것이 아니다.
     client.records = [
