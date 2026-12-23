@@ -2,7 +2,8 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { LoginForm } from "@/components/login-form";
-import { SESSION_COOKIE_NAME, adminSession, sanitizeLocalPath } from "@/lib/auth";
+import { adminSession, sanitizeLocalPath } from "@/lib/auth";
+import { SESSION_COOKIE_NAME } from "@/lib/session-cookie";
 
 export default async function LoginPage({
   searchParams,

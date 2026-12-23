@@ -689,6 +689,7 @@ def test_docker_compose_isolates_provider_credentials_from_api() -> None:
         "KOR_TRAVEL_MAP_ADMIN_SESSION_ROLES",
         "KOR_TRAVEL_MAP_UI_ADMIN_PASSWORD_HASH",
         "KOR_TRAVEL_MAP_UI_SESSION_SECRET",
+        "KOR_TRAVEL_MAP_UI_TRUSTED_PROXY_HOPS",
         "KOR_TRAVEL_MAP_UI_TRUST_PROXY_HEADERS",
         "KOR_TRAVEL_MAP_UI_PUBLIC_ORIGINS",
     } <= set(frontend_environment)
