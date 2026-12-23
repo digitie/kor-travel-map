@@ -73,7 +73,7 @@ def test_valid_settings_pass(capsys: pytest.CaptureFixture[str]) -> None:
         *((f"{_API}{field.upper()}", _SHORT, "") for field in _ROTATING_TOKENS),
         *((f"{_API}{field.upper()}", _LEAK, "") for field in _ROTATING_DIGESTS),
         (f"{_API}SERVICE_TOKEN", _SHORT, "too_short"),
-        (f"{_API}SERVICE_TOKEN", "change-me-to-32-random-characters", "example_value"),
+        (f"{_API}SERVICE_TOKEN", "change-me-32-random-characters-value", "example_value"),
         ("KOR_TRAVEL_MAP_ADMIN_PROXY_SECRET", _SHORT, "at least 32"),
         (f"{_API}CURSOR_SIGNING_SECRET", _SHORT, "at least 32"),
         (f"{_API}METRICS_TOKEN", f"{_LEAK} with space", ""),
