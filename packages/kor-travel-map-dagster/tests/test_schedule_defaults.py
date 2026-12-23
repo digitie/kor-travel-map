@@ -38,6 +38,25 @@ PENDING_FIRST_LOAD = frozenset(
 )
 
 
+#: forest로 옮기는 숲·산 자료의 schedule. 이관이 끝날 때까지 돌리지 않는다.
+FOREST_HANDOVER = frozenset(
+    {
+        "feature_geometry_knps_records_monthly_schedule",
+        "feature_geometry_knps_records_protected_areas_monthly_schedule",
+        "feature_place_knps_geosites_monthly_schedule",
+        "feature_place_knps_points_campgrounds_monthly_schedule",
+        "feature_place_knps_points_monthly_schedule",
+        "feature_place_knps_points_restrooms_monthly_schedule",
+        "feature_place_knps_points_shelters_monthly_schedule",
+        "feature_place_krforest_arboretums_monthly_schedule",
+        "feature_place_krforest_recreation_forests_monthly_schedule",
+        "feature_place_krforest_welfare_monthly_schedule",
+        "feature_route_krforest_dulle_trails_monthly_schedule",
+        "feature_route_krforest_mountain_trails_monthly_schedule",
+    }
+)
+
+
 def test_running_by_default_names_are_real_schedules() -> None:
     registered = {schedule.name for schedule in defs.schedules}
     missing = sorted(RUNNING_BY_DEFAULT_SCHEDULES - registered)
@@ -50,9 +69,9 @@ def test_every_schedule_default_comes_from_the_list() -> None:
 
 
 def test_prod_audit_counts() -> None:
-    """감사된 49개에서 Weather 7개 및 교통 11개를 퇴역했다."""
+    """감사된 49개에서 Weather 7개, 교통 11개, 숲·산 10개를 뺐다."""
 
-    assert len(RUNNING_BY_DEFAULT_SCHEDULES) == 31
+    assert len(RUNNING_BY_DEFAULT_SCHEDULES) == 21
     running = {
         schedule.name
         for schedule in defs.schedules
@@ -67,6 +86,21 @@ def test_pending_and_disabled_schedules_stay_stopped() -> None:
     by_name = {schedule.name: schedule for schedule in defs.schedules}
     for name in sorted(PENDING_FIRST_LOAD):
         assert by_name[name].default_status == DefaultScheduleStatus.STOPPED, name
+
+
+def test_forest_handover_schedules_stay_stopped() -> None:
+    """Map에 남는 산사태 예보와 국립공원 문화자원만 계속 돈다."""
+
+    by_name = {schedule.name: schedule for schedule in defs.schedules}
+    for name in sorted(FOREST_HANDOVER):
+        assert by_name[name].default_status == DefaultScheduleStatus.STOPPED, name
+    running = {
+        name for name in RUNNING_BY_DEFAULT_SCHEDULES if "krforest" in name or "knps" in name
+    }
+    assert running == {
+        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
+        "feature_place_knps_points_cultural_resources_monthly_schedule",
+    }
 
 
 def test_helper_defaults_unknown_names_to_stopped() -> None:

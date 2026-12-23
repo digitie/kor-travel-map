@@ -124,6 +124,7 @@ from tests.integration._membership_seed import (
     membership_for_dataset,
     memberships_for_operation,
 )
+from tests.integration._refresh_policy import refresh_policies_enabled
 from tests.integration.conftest import as_dagster_runtime
 
 pytestmark = pytest.mark.integration
@@ -355,6 +356,14 @@ def _schedule_spec(job_name: str) -> FeatureLoadScheduleSpec:
         if spec.job_name == job_name:
             return spec
     raise AssertionError(f"feature-load schedule spec이 없다: {job_name!r}")
+
+
+@pytest.fixture
+async def knps_points_enabled(migrated_engine: AsyncEngine) -> AsyncIterator[None]:
+    """KNPS point 기본 schedule이 싣는 자료의 정책을 켠다(485가 껐다)."""
+    scope = _schedule_spec("feature_place_knps_points_job").execution_scopes[0]
+    async with refresh_policies_enabled(migrated_engine, [scope.dataset_key]):
+        yield
 
 
 def _resource_init_context(
@@ -3006,6 +3015,7 @@ async def test_guard_rejects_run_whose_live_manifest_tag_moved(
     assert not probe.ensure_mutations, "거부해야 할 run이 operation을 전진시켰다"
 
 
+@pytest.mark.usefixtures("knps_points_enabled")
 async def test_multi_dataset_operation_run_freezes_only_its_declared_dataset(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3092,6 +3102,7 @@ async def test_multi_dataset_operation_run_freezes_only_its_declared_dataset(
     assert root_status == "running"
 
 
+@pytest.mark.usefixtures("knps_points_enabled")
 async def test_asset_sync_state_accepts_a_narrowed_manifest_but_not_a_foreign_dataset(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3196,6 +3207,7 @@ async def _operation_disabled_in_catalog(
             )
 
 
+@pytest.mark.usefixtures("knps_points_enabled")
 async def test_catalog_drift_after_freezing_stops_the_sync_state_write(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3261,6 +3273,7 @@ async def test_catalog_drift_after_freezing_stops_the_sync_state_write(
     assert await _resolve() == guard.memberships[0]
 
 
+@pytest.mark.usefixtures("knps_points_enabled")
 async def test_manual_job_launch_inherits_the_manifest_from_definition_tags(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3328,6 +3341,7 @@ async def test_manual_job_launch_inherits_the_manifest_from_definition_tags(
     ]
 
 
+@pytest.mark.usefixtures("knps_points_enabled")
 async def test_declaration_absent_from_the_catalog_is_rejected_at_resource_init(
     migrated_engine: AsyncEngine,
 ) -> None:
@@ -3371,6 +3385,7 @@ async def test_declaration_absent_from_the_catalog_is_rejected_at_resource_init(
     assert root_id is None, "거부해야 할 run이 추적 root를 만들었다"
 
 
+@pytest.mark.usefixtures("knps_points_enabled")
 async def test_reconcile_sensor_uses_the_same_manifest_as_the_run(
     migrated_engine: AsyncEngine,
 ) -> None:

@@ -1,5 +1,8 @@
 # knps-feature-etl.md — KNPS feature 적재 계약
 
+> **수집 정지(2026-12-23 소유자 결정).** forest 이관이 끝날 때까지 탐방안내소, 야영장, 화장실, 대피소, 지질명소, 탐방로, 보호지역을 Map이 수집하지 않는다.
+> 저장된 장소는 그대로 나온다. 대상과 운영 방법은 [common-dagster.md](../runbooks/common-dagster.md) §숲·산 자료 수집 정지에 있다.
+
 본 문서는 `python-knps-api`가 제공하는 14건 **file dataset**을 본 라이브러리의
 `Feature` / `AreaDetail` / `RouteDetail` / `WeatherValue`로 정규화하는 ETL
 계약이다. ADR-027 (forest 카테고리/notice_type 확장) + **ADR-028 (`python-knps-api`

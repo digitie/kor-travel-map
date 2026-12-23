@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from kortravelmap.infra.curation_repo import (
     _GET_COLLECTION_ID_BY_KEY_SQL,  # noqa: PLC2701 - concurrency regression
     _LIST_FEATURE_ITEMS_SQL,  # noqa: PLC2701 - EXPLAIN 대상
+    _LIST_GROUP_KEYS_SQL,  # noqa: PLC2701 - EXPLAIN 대상
     _RESOLVE_FEATURES_BATCH_SQL,  # noqa: PLC2701 - EXPLAIN 대상
     _UPSERT_COLLECTION_SQL,  # noqa: PLC2701 - concurrency regression
     CurationImportResult,
@@ -548,6 +549,143 @@ async def test_same_feature_returns_every_edition_and_subcourse_membership(
         ),
     )
     assert hidden_matches == {1: (), 2: ()}
+
+
+async def test_group_search_applies_every_condition_to_the_same_item(
+    migrated_session: AsyncSession,
+) -> None:
+    """검색어는 장소 이름, 모음 제목, 테마 이름 가운데 하나에 맞으면 된다.
+
+    제목과 테마 이름은 공개 여부와 다른 조건을 모두 통과한 항목의 것만 본다.
+    """
+
+    theme_id, source_id = await _seed_foundations(migrated_session)
+    await migrated_session.execute(
+        text(
+            """
+            INSERT INTO feature.features (feature_id, kind, name, category, coord, address)
+            SELECT CAST(:other_id AS uuid), kind, '두 번째 장소', category, coord, address
+            FROM feature.features WHERE feature_id = CAST(:feature_id AS uuid)
+            """
+        ),
+        {"feature_id": _FEATURE_ID, "other_id": _FEATURE_IMPORT_A},
+    )
+    for key, title, visibility, feature_ids in (
+        ("2023", "봄 나들이", "public", (_FEATURE_ID, _FEATURE_IMPORT_A)),
+        ("2025", "가을 산책", "public", (_FEATURE_ID,)),
+        ("2027", "다음 초안", "admin_only", (_FEATURE_ID,)),
+    ):
+        collection = await create_curation_collection(
+            migrated_session,
+            collection_key=f"group-search:{key}",
+            theme_id=theme_id,
+            source_id=source_id,
+            title=title,
+            edition_key=key,
+            status="published",
+            visibility=visibility,
+        )
+        for feature_id in feature_ids:
+            await add_curation_item(
+                migrated_session,
+                collection_id=collection.collection_id,
+                feature_id=feature_id,
+                external_item_id=f"{key}:{feature_id}",
+                status="included",
+            )
+
+    both = [_FEATURE_ID, _FEATURE_IMPORT_A]
+    for query, filters, expected in (
+        ("겹치는", {}, [_FEATURE_ID]),
+        ("봄 나들이", {}, both),
+        ("한국관광", {}, both),
+        ("없는 이름", {}, []),
+        ("겹치는", {"edition_key": "2025"}, [_FEATURE_ID]),
+        ("가을 산책", {"edition_key": "2025"}, [_FEATURE_ID]),
+        ("가을 산책", {"edition_key": "2023"}, []),
+        ("다음 초안", {}, []),
+        ("다음 초안", {"public_only": False}, [_FEATURE_ID]),
+    ):
+        groups, cursor = await list_feature_curation_groups(migrated_session, q=query, **filters)
+        assert [group.feature_id for group in groups] == expected, (query, filters)
+        assert cursor is None
+
+    first, cursor = await list_feature_curation_groups(migrated_session, page_size=1)
+    assert cursor is not None
+    second, last_cursor = await list_feature_curation_groups(
+        migrated_session, page_size=1, cursor=cursor
+    )
+    assert [group.feature_id for group in (*first, *second)] == both
+    assert last_cursor is None
+
+
+async def test_group_search_plan_reads_only_curated_features(
+    migrated_session: AsyncSession,
+) -> None:
+    """이름 검색은 큐레이션 항목의 장소만 읽고 전체 장소를 훑지 않는다."""
+
+    theme_id, source_id = await _seed_foundations(migrated_session)
+    collection = await create_curation_collection(
+        migrated_session,
+        collection_key="group-search-plan",
+        theme_id=theme_id,
+        source_id=source_id,
+        title="검색 계획 확인",
+        status="published",
+        visibility="public",
+    )
+    await add_curation_item(
+        migrated_session,
+        collection_id=collection.collection_id,
+        feature_id=_FEATURE_ID,
+        external_item_id="plan-item",
+        status="included",
+    )
+    await migrated_session.execute(
+        text(
+            """
+            INSERT INTO feature.features (feature_id, kind, name, category)
+            SELECT
+                CAST(CAST(:uuid_prefix AS text) || lpad(g::text, 12, '0') AS uuid),
+                'place', '큐레이션 밖 장소 ' || g::text, '01070100'
+            FROM generate_series(1, 5000) AS g
+            """
+        ),
+        {"uuid_prefix": _FEATURE_PERF_UUID_PREFIX},
+    )
+    for table in ("features", "curation_items", "curation_collections", "curated_themes"):
+        await migrated_session.execute(text(f"ANALYZE feature.{table}"))
+    plan = (
+        await migrated_session.execute(
+            text("EXPLAIN (FORMAT JSON) " + _LIST_GROUP_KEYS_SQL),
+            {
+                "public_only": True,
+                "theme_slug": None,
+                "edition_key": None,
+                "provider_dataset_id": None,
+                "q": "%없는 이름%",
+                "bbox_enabled": False,
+                "min_lon": None,
+                "min_lat": None,
+                "max_lon": None,
+                "max_lat": None,
+                "cursor_feature_id": None,
+                "limit": 101,
+            },
+        )
+    ).scalar_one()[0]["Plan"]
+
+    def feature_scans(node: object) -> list[dict[str, object]]:
+        if not isinstance(node, dict):
+            return []
+        found = [node] if node.get("Relation Name") == "features" else []
+        for child in node.get("Plans", []):
+            found.extend(feature_scans(child))
+        return found
+
+    scans = feature_scans(plan)
+    assert scans, plan
+    assert all("Index Cond" in scan for scan in scans), scans
 
 
 async def test_public_collection_excludes_unlinked_included_item_everywhere(

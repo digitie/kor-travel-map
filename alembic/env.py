@@ -62,12 +62,12 @@ target_metadata = metadata
 
 _USE_SCHEMA_OWNER_ROLE_ENV = "KOR_TRAVEL_MAP_ALEMBIC_USE_SCHEMA_OWNER_ROLE"
 _BASELINE_REVISION = "400"
-# 여기까지는 내릴 수 있다. 이 revision 위에는 자기 표만 지우는 revision만 둔다.
-_DOWNGRADE_FLOOR = "483_cluster_notice_points"
+# 이전 이미지로 되돌릴 때 내릴 수 있는 목적지. 483 위에는 자기가 만든 표와 색인만 지우는 revision만 둔다.
+_DOWNGRADE_TARGETS = frozenset({"483_cluster_notice_points", "484_provider_credentials"})
 
 
 def _refuse_downgrade() -> None:
-    """`alembic downgrade`를 해석 전에 거부한다. 목적지가 `_DOWNGRADE_FLOOR`일 때만 허용한다.
+    """`alembic downgrade`를 해석 전에 거부한다. 목적지가 `_DOWNGRADE_TARGETS`일 때만 허용한다.
 
     목적지는 이름으로 적는다. `-1`처럼 지금 위치에 따라 달라지는 표기와 `base`는 거부한다.
 
@@ -81,7 +81,7 @@ def _refuse_downgrade() -> None:
 
     migration_fn = context.get_context().opts.get("fn")
     if getattr(migration_fn, "__name__", None) == "downgrade":
-        if context.get_revision_argument() == _DOWNGRADE_FLOOR:
+        if context.get_revision_argument() in _DOWNGRADE_TARGETS:
             return
         raise RuntimeError(
             f"{_BASELINE_REVISION}_schema_baseline is forward-only; application "

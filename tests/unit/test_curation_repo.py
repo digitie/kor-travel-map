@@ -396,6 +396,12 @@ def test_public_projection_excludes_archived_parent_catalog() -> None:
     assert all("source_id IS NULL" in statement for statement in public_sql)
 
 
+def test_group_list_selects_curation_items_before_features() -> None:
+    sql = repo._LIST_GROUP_KEYS_SQL
+    assert sql.index("FROM feature.curation_items") < sql.index("feature.public_features")
+    assert "WITH matched AS MATERIALIZED" in sql
+
+
 async def test_get_item_found_and_missing() -> None:
     found = _FakeSession(_FakeResult(rows=[_item_row()]))
     item = await repo.get_curation_item(

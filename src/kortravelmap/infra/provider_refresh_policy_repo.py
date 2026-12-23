@@ -26,6 +26,7 @@ __all__ = [
     "ProviderRefreshPolicySourceKindImmutable",
     "get_provider_refresh_policy",
     "list_all_provider_refresh_policies",
+    "list_operation_refresh_states",
     "list_provider_refresh_policies",
     "upsert_provider_refresh_policy",
 ]
@@ -251,6 +252,20 @@ ORDER BY policy.provider_dataset_id
 """
 
 
+#: 갱신 operation마다 어느 자료를 싣고 그 자료의 정책이 켜져 있는지. 정책 행이 없으면 켜짐이다.
+_OPERATION_REFRESH_STATES_SQL: Final[str] = """
+SELECT operation.operation_key, dataset.dataset_key, COALESCE(policy.enabled, true) AS enabled
+  FROM provider_sync.provider_dataset_operations AS operation
+  JOIN provider_sync.provider_datasets AS dataset
+    ON dataset.provider_dataset_id = operation.provider_dataset_id
+  LEFT JOIN ops.provider_refresh_policies AS policy
+    ON policy.provider_dataset_id = operation.provider_dataset_id
+ WHERE operation.operation_kind = 'refresh'
+   AND operation.is_enabled
+   AND dataset.is_active
+"""
+
+
 async def upsert_provider_refresh_policy(
     session: AsyncSession,
     *,
@@ -391,3 +406,11 @@ async def list_all_provider_refresh_policies(
     """datasets grid 조립용으로 정책을 silent limit 없이 전량 반환한다."""
     rows = (await session.execute(text(_LIST_ALL_SQL))).all()
     return tuple(_row_to_policy(row) for row in rows)
+
+
+async def list_operation_refresh_states(session: AsyncSession) -> dict[str, dict[str, bool]]:
+    """``operation_key``(= Dagster job 이름) → 자료 → 갱신 정책이 켜져 있는지."""
+    states: dict[str, dict[str, bool]] = {}
+    for row in await session.execute(text(_OPERATION_REFRESH_STATES_SQL)):
+        states.setdefault(str(row.operation_key), {})[str(row.dataset_key)] = bool(row.enabled)
+    return states

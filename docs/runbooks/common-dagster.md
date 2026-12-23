@@ -29,3 +29,48 @@ standalone Compose는 `python -I -m kortravelcommon.dagster_health <port>`로 pr
 ## 공용 daemon의 workspace 갱신 주기
 
 Common #44의 `KOR_TRAVEL_DAGSTER_WORKSPACE_RELOAD_SECONDS`(`60`|`180`)는 `kor-travel-dagster-daemon run`(`kortravelcommon.daemon_pool`)에만 적용된다(위 가이드 §20). Map code-server·API는 이 모듈을 쓰지 않고, standalone Compose의 `dagster-daemon`은 일반 `dagster-daemon run -w`라 대상이 아니다. 운영 공용 daemon의 env는 Manager가 소유하므로 이 저장소는 값을 넣지 않는다(미설정이면 SDK 원 동작). `180`을 켜면 Map code location 교체의 자동 반영이 최대 약 120초 늦어질 수 있다. 배포 직후 즉시 반영이 필요하면 기존처럼 location reload를 한다.
+
+## 숲·산 자료 수집 정지
+
+소유자 결정(2026-12-23): forest 이관이 끝날 때까지 forest와 겹치는 자료를 Map이 수집하지 않는다. 장소는 지우거나
+숨기지 않으므로 지도, 검색, 상세에 그대로 나온다.
+
+| 제공자 | 멈춘 자료 |
+|---|---|
+| `python-knps-api` | `knps_visitor_centers`, `knps_campgrounds`, `knps_restrooms`, `knps_shelters`, `knps_geosites`, `knps_trails`, `knps_protected_areas` |
+| `python-krforest-api` | `krforest_arboretums`, `krforest_recreation_forests`, `krforest_welfare`, `krforest_dulle_trails`, `krforest_mountain_trails` |
+
+국립공원 문화자원(`knps_cultural_resources`)과 산사태 예보(`krforest_landslide_forecast_issues`)는 계속 수집한다.
+산사태 예보는 forest가 수집을 시작할 때까지 Map이 맡는다.
+
+**막는 방법은 갱신 정책이다.** 마이그레이션 485가 12개의 정책을 끈다. 정책이 꺼지면 갱신 요청과 주변 장소 갱신이
+건너뛰어지고, 관리 화면에서 일정을 시작하거나 "지금 실행"할 수 없으며, geo 릴리스 계획에서 빠진다. 일정의 코드
+기본값도 정지다.
+
+**Dagster에서 시작한 실행도 시작에서 멈춘다.** 직접 실행, 재실행, backfill, 켜진 채 저장된 일정은 모두 적재 전에
+정책을 본다. 꺼져 있으면 run이 "갱신 정책이 꺼져 건너뜀" 기록을 남기고 재시도 없이 CANCELED로 끝난다. 실패가 아니므로
+경보를 보내지 않는다. 여러 자료를 한꺼번에 싣는 asset은 모두 꺼졌을 때만 멈춘다. asset을 여럿 고르거나 하나도 고르지
+않은(전체) 실행은 그중 한 asset만 막혀도 전체가 멈춘다. 기록에 나온 자료를 빼고 다시 실행한다.
+`feature_place_knps_points_job`은 문화자원과 job을 함께 쓴다. `knps_point_dataset_key`와 `knps_point_records`에 같은 자료를
+골라야 한다. 비운 쪽은 기본값인 탐방안내소로 보고, 둘 중 하나라도 꺼진 자료면 멈춘다.
+
+**다시 수집해야 할 때**는 소유자 승인을 받고 관리 화면의 데이터셋 정책에서 자료를 켠 뒤 일정을 시작한다.
+
+**485를 내려도 정책은 꺼진 채로 둔다.** 이관이 끝나면 이 자료를 Map에서 지울 예정이라, 이전 이미지로 돌아가도 수집은
+멈춰 있어야 한다.
+
+**485는 앱을 멈춘 상태에서 적용한다.** 올릴 때와 내릴 때 모두 도는 run과 대기 중인 run이 0인 것을 먼저 확인한다. 색인을
+만들 때 장소에 쓰는 다른 작업이 열려 있으면 5초 뒤 실패하고 모두 되돌아간다. 그 작업이 끝난 뒤 다시 적용한다.
+
+**484 이하 이미지로 되돌릴 때**는 옛 코드의 기본값이 이 일정 10개를 켜고, 옛 코드는 일정과 실행에서 정책을 보지 않는다.
+다음을 지킨다.
+
+1. 되돌리기 전에 숲·산 일정 12개가 모두 정지이고, 그 상태가 저장된 행으로 남아 있는지 확인한다. 12개는 위 표의 자료를 싣는
+   일정이다. Dagster GraphQL에서 일정의 `canReset`이 `true`이면 행이 있다. 485 코드에서는 기본값이 이미 정지라 `stop`만으로는
+   행이 생기지 않고, 행이 없으면 옛 코드의 기본값으로 켜진다. 행이 없는 일정은 Dagster에서 `start`한 뒤 바로 `stop`해
+   행을 만들고 `canReset`을 다시 본다. 켜진 사이에 돌지 않도록 다음 실행 시각이 가깝지 않은지 먼저 확인한다. 관리 화면의
+   시작은 정책 때문에 막히므로 Dagster 화면에서 한다.
+2. `kor_travel_geo_release_sensor`가 정지인지 확인한다. 옛 코드의 geo 릴리스 계획에는 이 자료가 들어간다.
+3. 도는 run과 대기 중인 run이 모두 0인지 확인한다. 대기 중인 run은 되돌린 뒤 옛 코드로 돌아 정책을 보지 않는다.
+4. **되돌린 뒤 이 일정들은 `reset`하지 않는다.** 옛 코드에서는 저장된 정지가 `override`로 보이지만 지우면 켜진다.
+5. 이 자료의 run을 다시 실행하거나 backfill하지 않고, 관리 화면의 일정 시작과 "지금 실행"도 누르지 않는다.

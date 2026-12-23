@@ -217,12 +217,16 @@ PinVi·concierge에는 손대지 않는다. Map 전체를 멈추고 모든 Map r
 ### 코드 기본값이 정본 — 회전은 `reset`으로 되돌린다 (2026-12-04)
 
 - Map schedule의 기본 상태는 `packages/kor-travel-map-dagster/src/kortravelmap/dagster/schedule_defaults.py`의
-  `RUNNING_BY_DEFAULT_SCHEDULES`가 정한다. Weather 7개와 교통 11개를 제외한 기본 RUNNING은 31개다.
+  `RUNNING_BY_DEFAULT_SCHEDULES`가 정한다. Weather 7개, 교통 11개, 숲·산 10개를 뺀 기본 RUNNING은 21개다.
+  숲·산 일정은 forest 이관이 끝날 때까지 `start`하지 않는다(`docs/runbooks/common-dagster.md` §숲·산 자료 수집 정지).
   코드 기본값과 실제 저장 상태를 각각 대조한다.
 - **저장된 instigator 행은 drift다.** Dagster의 `start`/`stop`은 코드 기본값을 덮는 행을 남기고 배포를 넘어 살아남는다.
   계속 돌려야 하는 것은 그 행이 아니라 `RUNNING_BY_DEFAULT_SCHEDULES`에 이름을 넣어(PR) 정한다. 일부러 둔 예외
   (예: MOIS 캠페인 동안 켠 `feature_place_mois_licenses_continuation_sensor`)만 행으로 남긴다. `status`의 `override`
   줄이 그 목록이다 — 예외가 아니면 코드로 옮기거나 `reset`한다.
+- **484 이하 이미지로 되돌린 뒤에는 숲·산 일정을 `reset`하지 않는다.** 옛 코드의 기본값은 RUNNING이라 저장된 정지가
+  `override`로 보이지만, 지우면 수집이 시작된다. 되돌리기 전에 정지 행이 있는지와 `kor_travel_geo_release_sensor`가
+  정지인지 확인한다(`docs/runbooks/common-dagster.md` §숲·산 자료 수집 정지).
 - **회전 freeze의 되돌리기는 `reset`이다.** `unfreeze`는 지금 코드 기본값이 RUNNING인 것을 `reset`하고(저장 행이 남지
   않는다), 코드 기본값이 STOPPED인데 스냅샷이 RUNNING으로 적은 것만 `start`한다(예외 보존, `override` 줄). 기본값은
   스냅샷이 아니라 **회전 뒤 지금 정의**에서 읽는다 — 회전이 기본값을 바꾼 정의를 실었으면 그 값으로 수렴한다.
@@ -238,9 +242,9 @@ PinVi·concierge에는 손대지 않는다. Map 전체를 멈추고 모든 Map r
   `unfreeze`가 (지금 기본 RUNNING이므로) `reset`해 저장 행 없이 코드 기본값으로 수렴한다.
 - **비운영 스택 gate**: `KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES=stopped`이면 모든 schedule의 코드 기본값이 STOPPED다
   (`code`·빈 값 = 목록대로, 그 밖의 값은 로드 실패). `scripts/run-admin-stack.sh`는 이것을 기본 `stopped`로 둔다 — 새 dev
-  인스턴스(저장 행 없음)의 daemon이 31개를 바로 돌려 공유 data.go.kr·TourAPI 키 할당량을 태우지 않게. dev에서 prod처럼
+  인스턴스(저장 행 없음)의 daemon이 21개를 바로 돌려 공유 data.go.kr·TourAPI 키 할당량을 태우지 않게. dev에서 prod처럼
   돌리려면 root env에 `KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES=code`. **prod code-server(Manager compose)에는 두지
-  않는다** — 두면 회전 `unfreeze`가 31개를 `start`(override)로만 되살린다. 저장소 `docker-compose*.yml` standalone 스택은
+  않는다** — 두면 회전 `unfreeze`가 21개를 `start`(override)로만 되살린다. 저장소 `docker-compose*.yml` standalone 스택은
   넘기지 않으므로(목록대로 돈다) 키를 공유하는 standalone·격리 live 환경은 그 env에 직접 `stopped`를 둔다.
 
   ```bash

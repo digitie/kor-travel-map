@@ -363,7 +363,7 @@ async def evaluate_geo_release_tick(
     if not await client.mark_geo_release_item_requested(
         plan.plan_id, item.position, attempt_seq=item.attempt_seq, run_key=run_key
     ):
-        return SkipReason(f"항목 {item.position}이 이미 다른 tick에서 요청됐다")
+        return SkipReason(f"항목 {item.position}은 다른 tick이 냈거나 갱신 정책이 꺼졌다")
     return RunRequest(
         job_name=item.operation_key,
         run_key=run_key,

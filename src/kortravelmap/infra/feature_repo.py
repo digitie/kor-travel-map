@@ -9005,30 +9005,25 @@ async def areas_containing_point(
     return [dict(row) for row in rows]
 
 
-#: transport 역 키(``transport_ref.lines[].identity_key``)로 찾는 공개 역. 역(지하철역·기차역)은
-#: 약 1,300곳이라 분류 색인(``idx_features_kind_category``)으로 좁힌 뒤 노선을 펴서 비교한다.
-#: 새 색인은 두지 않는다.
+#: transport 역 키(``transport_ref.lines[].identity_key``)로 찾는 공개 역. 키마다
+#: ``idx_feature_places_transport_lines``(485)로 그 노선을 가진 장소만 읽는다. ``@>``는 배열 안의
+#: 객체만 맞춘다. 모양이 다른 행은 걸리지 않는다.
 _RAIL_STATIONS_BY_IDENTITY_KEY_SQL: Final[str] = """
-SELECT DISTINCT ON (line.identity_key)
-    line.identity_key,
+SELECT DISTINCT ON (wanted.identity_key)
+    wanted.identity_key,
     f.feature_id,
     CAST(f.feature_uuid AS text) AS feature_uuid,
     f.name,
     x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat
-FROM feature.public_features AS f
-JOIN feature.feature_places AS p ON p.feature_id = f.feature_id
--- 배열만 펴고 객체인 원소만 읽는다. 모양이 다른 행 하나가 조회 전체를 실패시키지 않는다.
-CROSS JOIN LATERAL (
-    SELECT element ->> 'identity_key' AS identity_key
-    FROM jsonb_array_elements(
-        CASE WHEN jsonb_typeof(p.facility_info #> '{transport_ref,lines}') = 'array'
-             THEN p.facility_info #> '{transport_ref,lines}' END
-    ) AS element
-) AS line
+FROM unnest(CAST(:identity_keys AS text[])) AS wanted(identity_key)
+JOIN feature.feature_places AS p
+  ON p.facility_info #> '{transport_ref,lines}'
+     @> jsonb_build_array(jsonb_build_object('identity_key', wanted.identity_key))
+ AND p.facility_info #> '{transport_ref,lines}' IS NOT NULL
+JOIN feature.public_features AS f ON f.feature_id = p.feature_id
 WHERE f.kind = 'place'
   AND f.category IN ('06030200', '06030300')
-  AND line.identity_key = ANY(CAST(:identity_keys AS text[]))
-ORDER BY line.identity_key, f.feature_id
+ORDER BY wanted.identity_key, f.feature_id
 """
 
 

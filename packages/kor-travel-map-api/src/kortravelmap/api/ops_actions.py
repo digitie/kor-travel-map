@@ -441,8 +441,11 @@ def schedule_allowed_actions(
     principal: ActionPrincipal,
     override_cron: str | None = None,
     current_cron: str | None = None,
+    policy_disabled: bool = False,
 ) -> list[OpsAllowedAction]:
     """스케줄(§4.8a)의 ``allowed_actions``.
+
+    싣는 자료의 갱신 정책이 모두 꺼졌으면(``policy_disabled``) 시작과 실행을 막는다.
 
     cron override(parity G5): ``schedule.set_cron``(params ``cron``)·``schedule.clear_cron``(저장된
     override가 있을 때만). ``job.launch``는 Map 스케줄 행에서 **schedule 대상**으로 보낸다 — 그
@@ -458,9 +461,10 @@ def schedule_allowed_actions(
         })
         for item in _allowed("schedule.set_cron", principal, None)
     ]
+    refresh_disabled = "POLICY_DISABLED" if policy_disabled else None
     return [
         *_allowed("schedule.start", principal,
-                 "ALREADY_RUNNING" if status == "RUNNING" else None),
+                 "ALREADY_RUNNING" if status == "RUNNING" else refresh_disabled),
         *_allowed("schedule.stop", principal,
                  "ALREADY_STOPPED" if status == "STOPPED" else None),
         *_allowed(
@@ -475,7 +479,7 @@ def schedule_allowed_actions(
             principal,
             None if override_cron is not None else "NO_CRON_OVERRIDE",
         ),
-        *_allowed("job.launch", principal, None),
+        *_allowed("job.launch", principal, refresh_disabled),
     ]
 
 
@@ -753,6 +757,8 @@ async def _schedule_command(
                 command_id=UUID(ctx.action_id),
                 operation=operation,
             )
+        except dagster_schedule_service.DagsterSchedulePolicyDisabled as exc:
+            return _blocked("POLICY_DISABLED", {"message": str(exc)})
         except dagster_schedule_service.DagsterScheduleValidationError:
             # 저장 전 판정(cron 형식·스케줄 없음) — 효과가 없었다.
             return _rejected("PARAM_INVALID_CRON" if command == "update" else "SCHEDULE_INVALID")

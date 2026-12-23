@@ -13,12 +13,13 @@ RUNNING 행)를 정본으로 삼았다 — 그래서 ``reset``(저장 행 삭제
 저장된 행은 drift다: 운영자가 일부러 바꾼 예외(override)만 남기고, 회전은 ``reset``으로 코드
 기본값에 수렴한다(``scripts/n150/dagster-freeze.py`` unfreeze).
 
-이전 감사 목록에서 일별 요약·Weather 및 교통 적재 일정을 제외한 기본 RUNNING은 31개다. 대조는
-``tests/test_schedule_defaults.py``.
+이전 감사 목록에서 일별 요약·Weather·교통 적재와 forest로 옮기는 숲·산 적재 일정을 제외한 기본
+RUNNING은 21개다. 대조는 ``tests/test_schedule_defaults.py``.
 
 **여기 없는 것**: sensor(기본값은 각 정의가 갖는다 — MOIS continuation sensor는 캠페인 동안만 켜는
 기본 STOPPED), prod에서 아직 켜지 않은
 schedule(도시공원·농촌체험마을·고캠핑·두루누비·위키백과·사진 갤러리 — 첫 적재 확인 대기),
+forest 이관이 끝날 때까지 멈춘 숲·산 schedule 12개(갱신 정책도 꺼져 있다, migration 485),
 ``DISABLED_FEATURE_LOAD_SCHEDULES``(정의 자체가 없다).
 
 **비운영 스택 gate**: ``KOR_TRAVEL_MAP_DAGSTER_DEFAULT_SCHEDULES``가 ``stopped``이면 목록과 상관없이
@@ -51,19 +52,11 @@ RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
         # (그중 6개는 2026-11-24 소유자 결정, 감사 §4 #11)
         "feature_event_krheritage_events_monthly_schedule",
         "feature_event_visitkorea_festivals_daily_schedule",
-        "feature_geometry_knps_records_monthly_schedule",
-        "feature_geometry_knps_records_protected_areas_monthly_schedule",
         "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
         "feature_place_datagokr_seoul_bookstores_monthly_schedule",
         "feature_place_khoa_beaches_monthly_schedule",
-        "feature_place_knps_points_campgrounds_monthly_schedule",
         "feature_place_knps_points_cultural_resources_monthly_schedule",
-        "feature_place_knps_points_monthly_schedule",
-        "feature_place_knps_points_restrooms_monthly_schedule",
-        "feature_place_knps_points_shelters_monthly_schedule",
         "feature_place_kor_travel_concierge_youtube_monthly_schedule",
-        "feature_place_krforest_arboretums_monthly_schedule",
-        "feature_place_krforest_recreation_forests_monthly_schedule",
         "feature_place_krheritage_items_monthly_schedule",
         "feature_place_mcst_culture_monthly_schedule",
         "feature_place_mois_licenses_monthly_schedule",
@@ -73,8 +66,6 @@ RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
         "feature_place_standard_tourist_attractions_monthly_schedule",
         "feature_place_standard_traditional_markets_monthly_schedule",
         "feature_place_visitkorea_tourist_attractions_daily_schedule",
-        "feature_route_krforest_dulle_trails_monthly_schedule",
-        "feature_route_krforest_mountain_trails_monthly_schedule",
         # maintenance·운영 보조
         "cache_target_snapshot_gc_hourly_schedule",
         "consistency_dedup_refresh_daily_schedule",

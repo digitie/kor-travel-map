@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -209,7 +210,7 @@ it("로그아웃 뒤 도착한 메뉴 권한과 상세 응답은 다음 화면�
   vi.mocked(readMapAccess).mockReturnValueOnce(menu.promise);
   vi.mocked(getJson).mockReturnValueOnce(detail.promise);
   function Menu() {
-    return useMenuCapabilities().includes("logs") ? <a href="/ops/logs">권한 확인</a> : null;
+    return useMenuCapabilities().includes("logs") ? <Link href="/ops/logs">권한 확인</Link> : null;
   }
   render(<><MapMenuSession><Menu /></MapMenuSession><LogsLayout><LogRequestPage /></LogsLayout></>);
   await waitFor(() => expect(getJson).toHaveBeenCalledOnce());

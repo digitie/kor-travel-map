@@ -352,10 +352,10 @@ def _identifying_fragments(command: str) -> list[str] | None:
                 fragments.append(token)
             position += 1
         return fragments
-    # `.sh`도 본다. 종전에는 `.py`만 봐서 CI가 셸 스크립트를 게이트로 돌리면
+    # `.sh`와 `.mjs`도 본다. 종전에는 `.py`만 봐서 CI가 셸 스크립트를 게이트로 돌리면
     # 감사기가 그 형태를 **식별하지 못했다** — 그러면 면제표로 밀어 넣는 것 외에
     # 길이 없었고, 면제는 곧 사각이다(docker-images.yml에서 실제로 밟았다).
-    script_call = re.search(r"(scripts/[\w./-]+\.(?:py|sh))", command)
+    script_call = re.search(r"(scripts/[\w./-]+\.(?:py|sh|mjs))", command)
     if script_call is not None:
         return [script_call.group(1)]
     if command.startswith("pytest "):

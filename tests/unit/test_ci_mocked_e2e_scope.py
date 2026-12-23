@@ -1,4 +1,4 @@
-"""``scripts/ci_mocked_e2e_scope.py`` — mocked e2e 건너뛰기 판정과 결과 판정을 고정한다.
+"""``scripts/ci_mocked_e2e_scope.py`` — mocked e2e 건너뛰기 판정을 고정한다.
 
 이 판정은 "e2e가 읽는 경로" 목록이라, 목록이 입력 하나를 빠뜨리면 그 입력의 회귀가
 e2e 없이 머지된다. 그래서 목록을 손으로 적은 사례만이 아니라 **실제 입력**(frontend
@@ -126,27 +126,7 @@ def test_only_pull_requests_into_main_may_skip(monkeypatch: pytest.MonkeyPatch) 
     assert scope.scope("pull_request", "") is True
 
 
-@pytest.mark.parametrize(
-    ("run_result", "needed", "passes"),
-    [
-        ("success", "true", True),
-        ("success", "false", True),
-        ("skipped", "false", True),
-        # scope가 "돌아야 한다"고 했는데 건너뛰었다.
-        ("skipped", "true", False),
-        # scope job이 실패해 출력이 비었다 — 건너뛸 근거가 없다.
-        ("skipped", "", False),
-        ("failure", "true", False),
-        ("cancelled", "true", False),
-        ("failure", "false", False),
-    ],
-)
-def test_verdict(run_result: str, needed: str, passes: bool) -> None:
-    assert scope.verdict(run_result, needed) is passes
-    assert scope.main(["verdict", run_result, needed]) == (0 if passes else 1)
-
-
-def test_ci_workflow_wires_scope_run_and_verdict() -> None:
+def test_ci_workflow_wires_scope_and_run() -> None:
     """실행은 scope가 true일 때만 돌고, 건너뛴 이유는 gate가 확인한다."""
 
     workflows = _ROOT / ".github" / "workflows"

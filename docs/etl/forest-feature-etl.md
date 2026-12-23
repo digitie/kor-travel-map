@@ -1,5 +1,8 @@
 # forest-feature-etl.md — 산림청 + 국립공원공단(KNPS) ETL
 
+> **수집 정지(2026-12-23 소유자 결정).** forest 이관이 끝날 때까지 산림청 휴양림, 수목원, 산림복지시설, 둘레길, 등산로를 Map이 수집하지 않는다.
+> 저장된 장소는 그대로 나온다. 대상과 운영 방법은 [common-dagster.md](../runbooks/common-dagster.md) §숲·산 자료 수집 정지에 있다.
+
 > **부분 제거(2026-10-01, ADR-105).** 산림청 **산악기상**(`krforest_mountain_weather`)과 **산불위험예보**
 > (`krforest_wildfire_risk_forecast`)는 weather-kind 출처라 Map에서 지워졌다(`providers/krforest_safety.py`의
 > 해당 변환·Dagster asset 삭제, `feature_weather_values`는 migration `402`가 DROP). 아래 §7 산악기상 매핑과

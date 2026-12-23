@@ -55,6 +55,9 @@ class _Client:
         self.calls.append(("memberships", kwargs))
         return self.memberships
 
+    async def list_operation_refresh_states(self) -> dict[str, dict[str, bool]]:
+        return {}
+
 
 class _Instance:
     def __init__(self, run: Any) -> None:
@@ -81,6 +84,8 @@ def _run(*, tagged: bool = True) -> Any:
     return SimpleNamespace(
         run_id="run-41",
         job_name="feature_place_mcst_culture_job",
+        run_config={},
+        asset_selection=None,
         tags=tags,
         status=SimpleNamespace(value="STARTED"),
     )
@@ -575,7 +580,7 @@ def test_declaration_outside_the_executable_set_is_rejected() -> None:
     assert excinfo.value.reason == "execution_scope_not_executable"
 
 
-def test_untagged_run_remains_panel_only_without_database_lookup() -> None:
+def test_untagged_run_remains_panel_only() -> None:
     client = _Client()
     run = _run(tagged=False)
     context = SimpleNamespace(

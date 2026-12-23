@@ -469,10 +469,12 @@ def build_provider_record_guard_resource(
         )
     )
     def _resource(context: InitResourceContext) -> object:
-        ensure_feature_operation_guard_for_provider(
+        guard = ensure_feature_operation_guard_for_provider(
             context,
             boundary=spec.resource_key,
         )
+        if guard.disabled_datasets:
+            return ()  # 정책이 꺼진 run은 asset 본문 시작에서 멈춘다. 원천은 부르지 않는다.
         settings = KorTravelMapSettings()
         has_required_settings = _has_required_settings(settings, spec)
         raise RuntimeError(
@@ -532,10 +534,12 @@ def build_provider_record_live_resource(
     def _resource(
         context: InitResourceContext,
     ) -> Iterable[Any] | AsyncIterator[Any] | ReplayRecordStream:
-        ensure_feature_operation_guard_for_provider(
+        guard = ensure_feature_operation_guard_for_provider(
             context,
             boundary=spec.resource_key,
         )
+        if guard.disabled_datasets:
+            return ()  # 정책이 꺼진 run은 asset 본문 시작에서 멈춘다. 원천은 부르지 않는다.
         if replay is not None and source_mode(context.resource_config) == SOURCE_MODE_REPLAY:
             return ReplayRecordStream(
                 cast(AsyncKorTravelMapClient, context.resources.kor_travel_map_client),
@@ -603,10 +607,12 @@ def _build_knps_record_resource(
         ),
     )
     def _resource(context: InitResourceContext) -> Iterable[Any] | AsyncIterator[Any]:
-        ensure_feature_operation_guard_for_provider(
+        guard = ensure_feature_operation_guard_for_provider(
             context,
             boundary=spec.resource_key,
         )
+        if guard.disabled_datasets:
+            return ()  # 정책이 꺼진 run은 asset 본문 시작에서 멈춘다. 원천은 부르지 않는다.
         settings = KorTravelMapSettings()
         configured = context.resource_config.get("dataset_key")
         dataset_key = str(configured or getattr(settings, setting_name))
@@ -774,10 +780,12 @@ def mois_license_records_resource(context: InitResourceContext) -> Iterable[Any]
     경우에만 sync한다(``ensure_mois_source_db_fresh``). 업종 선택은 SQLite 질의까지
     내려간다 — 검증 run이 전국 행을 읽고 버리지 않게.
     """
-    ensure_feature_operation_guard_for_provider(
+    guard = ensure_feature_operation_guard_for_provider(
         context,
         boundary=_MOIS_LICENSE_RECORDS_SPEC.resource_key,
     )
+    if guard.disabled_datasets:
+        return ()  # 정책이 꺼진 run은 asset 본문 시작에서 멈춘다. 원천은 부르지 않는다.
     settings = KorTravelMapSettings()
     if settings.mois_source_db_path is None:
         raise RuntimeError(
@@ -1044,10 +1052,12 @@ _DATAGOKR_FILE_DATA_SPEC: ProviderRecordResourceSpec = next(
 def _datagokr_file_data_records_resource(
     context: InitResourceContext,
 ) -> Iterable[Any] | AsyncIterator[Any] | ReplayRecordStream:
-    ensure_feature_operation_guard_for_provider(
+    guard = ensure_feature_operation_guard_for_provider(
         context,
         boundary="datagokr_file_data_records",
     )
+    if guard.disabled_datasets:
+        return ()  # 정책이 꺼진 run은 asset 본문 시작에서 멈춘다. 원천은 부르지 않는다.
     settings = KorTravelMapSettings()
     if source_mode(context.resource_config) == SOURCE_MODE_REPLAY:
         return ReplayRecordStream(

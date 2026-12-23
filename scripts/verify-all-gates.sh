@@ -315,6 +315,7 @@ run_gate "admin type-check (app+e2e)" repo "$NPM -w $ADMIN run type-check"
 # 호출은 없고 임의 값이면 된다 — 안 넘기면 prerender가 "required in production"으로
 # 죽어 코드 결함처럼 보인다.
 run_gate "admin next build" repo   "NEXT_PUBLIC_KOR_TRAVEL_MAP_API=http://127.0.0.1:8087    NEXT_PUBLIC_KOR_TRAVEL_MAP_DAGSTER_URL=http://127.0.0.1:12302    NEXT_PUBLIC_KOR_TRAVEL_GEO_BASE_URL=http://127.0.0.1:12201    $NPM -w $ADMIN run build"
+run_gate "admin 정적 화면 유지" repo "node scripts/check-static-pages.mjs $ADMIN/.next"
 
 echo "===== docker-images.yml"
 run_gate "production Dockerfiles build" docker_images_build

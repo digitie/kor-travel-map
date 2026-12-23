@@ -108,3 +108,6 @@ jobs:
           NEXT_PUBLIC_KOR_TRAVEL_MAP_DAGSTER_URL: http://127.0.0.1:12302
           NEXT_PUBLIC_KOR_TRAVEL_GEO_BASE_URL: http://127.0.0.1:12201
         run: npx --yes npm@12.2.3 -w packages/kor-travel-map-admin/frontend run build
+
+      - name: 정적 화면이 요청 때 그리는 화면으로 바뀌지 않았는지 확인
+        run: node scripts/check-static-pages.mjs packages/kor-travel-map-admin/frontend/.next

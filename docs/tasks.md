@@ -270,14 +270,6 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   서울 열린데이터광장 키만 쓰는데도 공용 resource가 공공데이터포털 키를 먼저 확인한다.
 
-- [ ] T-RAIL-KEY-INDEX — **역 키로 바로 찾는 색인**
-
-  역 키 조회는 역 전체를 읽은 뒤 고른다. 색인을 두면 오래 쓰지 않은 뒤의 첫 조회도 빨라진다. migration이 필요하다.
-
-- [ ] T-TEST-PG-PLANNER — **통합 시험 DB의 planner 설정을 운영과 맞춘다**
-
-  시험 DB는 `random_page_cost`가 기본값 4라 운영(1.1)과 다른 실행 계획을 고를 수 있다.
-
 - [ ] T-KNPS-TRAIL-GEOM — **KNPS 탐방로 geometry 결함 8구간 원인 규명**
 
   원인 판정(2026-12-04): 원천 관리번호가 4자리 공원사무소에서 유효숫자 두 자리로 뭉개져 1,277구간이 12개 선으로
@@ -455,7 +447,7 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
 - [ ] T-FOREST-SOURCE — **숲·산 직접 수집을 forest 내보내기로 바꾼다**
 
-  계획: kor-travel-forest `docs/plans/forest-data-migration.md`(병합 전, [forest PR #2](https://github.com/digitie/kor-travel-forest/pull/2)에만 있다). 선행: forest가 n150에서 내보내기를 제공한다. `feature_id`와 내용이 같은지 전부 비교한 뒤 Map의 산림청·국립공원·숲길 수집을 멈춘다.
+  계획: kor-travel-forest `docs/plans/forest-data-migration.md`(병합 전, [forest PR #2](https://github.com/digitie/kor-travel-forest/pull/2)에만 있다). 선행: forest가 n150에서 내보내기를 제공한다. `feature_id`와 내용이 같은지 전부 비교한 뒤 forest 내보내기로 바꾼다. 겹치는 자료 12개의 수집은 2026-12-23에 먼저 멈췄다(`runbooks/common-dagster.md`).
 
 - [ ] T-FOREST-RETIRE — **숲·산 항목과 그 문서를 Map에서 지운다**
 

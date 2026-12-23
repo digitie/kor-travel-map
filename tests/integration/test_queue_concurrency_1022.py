@@ -78,6 +78,7 @@ from tests.integration._application_300_bootstrap import (
     _TEST_RUNTIME_PASSWORD,
     upgrade_head_with_application_300_bootstrap,
 )
+from tests.integration._refresh_policy import refresh_policies_enabled
 from tests.integration._tourapi_festival import (
     FESTIVAL_DATASET_KEY,
     FESTIVAL_PROVIDER,
@@ -113,6 +114,15 @@ _KNPS_GEOMETRY: Final = (
     "knps_linear_facilities",
     "knps_park_boundaries",
     "knps_hazard_zones",
+    "knps_protected_areas",
+)
+#: 485가 정책을 끈 자료. 켜지 않으면 요청이 적재하지 않고 바로 끝나 경합을 재현하지 못한다.
+_PAUSED_DATASETS: Final = (
+    _LONG_DATASET,
+    "knps_visitor_centers",
+    "knps_restrooms",
+    "knps_campgrounds",
+    "knps_shelters",
     "knps_protected_areas",
 )
 _POLYGON: Final = "POLYGON((126.98 37.65, 126.99 37.65, 126.99 37.66, 126.98 37.66, 126.98 37.65))"
@@ -214,7 +224,8 @@ async def queue_db(pg_container: object) -> AsyncIterator[tuple[AsyncEngine, Asy
             pool_size=40,
             server_settings={"statement_timeout": "600000", "lock_timeout": _LOCK_TIMEOUT_MS},
         )
-        yield superuser, runtime
+        async with refresh_policies_enabled(superuser, _PAUSED_DATASETS):
+            yield superuser, runtime
     finally:
         if runtime is not None:
             await runtime.dispose()

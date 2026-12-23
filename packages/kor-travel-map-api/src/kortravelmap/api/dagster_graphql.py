@@ -494,12 +494,12 @@ def _parse_schedules(
             ),
             recent_ticks=_parse_ticks(state.get("ticks")),
         )
-        schedule._execution_scopes_tag = _definition_tag(entry, EXECUTION_SCOPES_TAG)
+        schedule._execution_scopes_tag = definition_tag(entry, EXECUTION_SCOPES_TAG)
         schedules.append(schedule)
     return schedules
 
 
-def _definition_tag(entry: JsonDict, key: str) -> str | None:
+def definition_tag(entry: JsonDict, key: str) -> str | None:
     """GraphQL ``tags { key value }`` 목록에서 한 key의 값을 꺼낸다(없으면 None)."""
     raw_tags = entry.get("tags")
     if not isinstance(raw_tags, list):

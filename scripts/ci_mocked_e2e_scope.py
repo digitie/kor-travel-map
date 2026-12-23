@@ -1,10 +1,10 @@
-"""CI admin mocked e2e job을 이 PR에서 돌릴지 판정하고, 그 결과를 잇는다.
+"""CI admin mocked e2e job을 이 PR에서 돌릴지 판정한다.
 
 admin frontend mocked Playwright e2e 전체 suite(``scripts/ci-mocked-e2e.sh``)는 frontend
 이미지 빌드와 브라우저 실행이 들어가 화면 검사에서 가장 비싼 job이다. 그 suite가
 읽는 것을 하나도 바꾸지 않은 PR(백엔드·문서만 바꾼 PR)에서는 돌리지 않는다.
 
-두 하위 명령:
+하위 명령은 ``scope`` 하나다. 건너뛴 이유는 ``ci.yml``의 ``gate``가 확인한다.
 
 ``scope``
     ``pull_request``에서만 변경 경로를 본다. 머지 커밋(``refs/pull/N/merge``)의 첫 부모는
@@ -13,12 +13,6 @@ admin frontend mocked Playwright e2e 전체 suite(``scripts/ci-mocked-e2e.sh``)�
     나와, frontend 밖으로 파일을 옮긴 PR이 e2e를 건너뛴다.
     경로 **하나라도** 아래 관련 목록에 들면 ``e2e=true``다. push·판정 실패·빈 목록은
     언제나 ``true``(fail-open — 시험을 더 도는 쪽으로만 틀린다).
-
-``verdict``
-    지금은 ``ci.yml``의 ``gate``가 같은 규칙으로 판정하므로 부르는 곳이 없다. ``ci.yml``의
-    ``required-names``를 지울 때 함께 지운다. 실행 job이 ``success``이거나,
-    ``skipped``이면서 ``scope``가 ``false``라고 말했을 때만 통과다. ``scope`` 자체가
-    실패해 출력이 비면 실패다(fail-closed).
 
 ``ci_integration_scope.py``와 방향이 반대다 — 그쪽은 "통합 시험이 읽지 않는 경로"의 허용
 목록이고, 이쪽은 "mocked e2e가 읽는 경로"의 목록이다. e2e가 읽는 표면이 훨씬 좁고 잘
@@ -111,12 +105,6 @@ def scope(event_name: str, base_ref: str) -> bool:
     return needed
 
 
-def verdict(run_result: str, needed: str) -> bool:
-    if run_result == "success":
-        return True
-    return run_result == "skipped" and needed == "false"
-
-
 def main(argv: Sequence[str]) -> int:
     if len(argv) >= 1 and argv[0] == "scope":
         run_suite = scope(
@@ -130,17 +118,7 @@ def main(argv: Sequence[str]) -> int:
         else:
             print(line, end="")
         return 0
-    if len(argv) == 3 and argv[0] == "verdict":
-        run_result, needed = argv[1], argv[2]
-        if verdict(run_result, needed):
-            print(f"mocked e2e 실행 job={run_result}, 판정 e2e={needed or '(없음)'} — 통과")
-            return 0
-        print(
-            f"::error::mocked e2e 실행 job={run_result}, 판정 e2e={needed or '(없음)'} — "
-            "mocked e2e가 통과하지 않았거나 건너뛸 근거가 없다"
-        )
-        return 1
-    print("usage: ci_mocked_e2e_scope.py scope | verdict <run-result> <needed>", file=sys.stderr)
+    print("usage: ci_mocked_e2e_scope.py scope", file=sys.stderr)
     return 2
 
 

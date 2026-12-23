@@ -145,6 +145,8 @@ credential이 없거나 아직 guard로 남은 resource는 운영 실행 전에
 | `feature_route_krforest_dulle_trails_monthly_schedule` | `feature_route_krforest_dulle_trails_job` | `15 2 1 * *` |
 | `feature_notice_krforest_landslide_forecast_issues_six_daily_schedule` | `feature_notice_krforest_landslide_forecast_issues_job` | `20 1,5,9,13,17,21 * * *` |
 
+숲·산 일정은 forest 이관이 끝날 때까지 멈춰 둔다. 대상과 다시 켜는 방법은 `docs/runbooks/common-dagster.md` §숲·산 자료 수집 정지에 있다.
+
 ## Run 큐 우선순위 (`dagster/priority`)
 
 n150 공용 Dagster instance(Map·PinVi·concierge)의 run 큐는 instance 전체에서 `dagster/priority`

@@ -111,7 +111,7 @@ def test_real_run_failure_event_carries_the_step_failure() -> None:
 
 
 def test_operation_root_terminal_error_carries_the_cause() -> None:
-    run = SimpleNamespace(run_id="run-9", status=DagsterRunStatus.FAILURE)
+    run = SimpleNamespace(run_id="run-9", tags={}, status=DagsterRunStatus.FAILURE)
     bare = _terminal_error(run)  # type: ignore[arg-type]
     assert bare == {"kind": "dagster_run_terminal", "run_id": "run-9", "status": "FAILURE"}
 
@@ -127,5 +127,5 @@ def test_operation_root_terminal_error_carries_the_cause() -> None:
         "error_type": "E",
         "error": "boom",
     }
-    cancelled = SimpleNamespace(run_id="run-9", status=DagsterRunStatus.CANCELED)
+    cancelled = SimpleNamespace(run_id="run-9", tags={}, status=DagsterRunStatus.CANCELED)
     assert "error" not in (_terminal_error(cancelled, {"error": "x"}) or {})  # type: ignore[arg-type]

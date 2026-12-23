@@ -55,6 +55,10 @@ def test_command_turns_off_every_durability_knob() -> None:
         assert f"-c {knob}" in NONDURABLE_COMMAND
 
 
+def test_command_uses_the_planner_cost_of_production() -> None:
+    assert "-c random_page_cost=1.1" in NONDURABLE_COMMAND
+
+
 def test_legacy_shape_gets_command_and_tmpfs_kwarg_without_losing_others() -> None:
     container = make_nondurable(_Legacy(), size="1g")
     assert container.command == NONDURABLE_COMMAND

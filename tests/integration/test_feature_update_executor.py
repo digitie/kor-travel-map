@@ -61,6 +61,7 @@ from kortravelmap.infra.provider_refresh_policy_repo import (
 from kortravelmap.infra.scope_repo import ScopeResolution
 from kortravelmap.settings import KorTravelMapSettings
 from tests.integration._db_cleanup import truncate_committed_test_rows
+from tests.integration._refresh_policy import refresh_policies_preserved
 from tests.integration._tourapi_festival import (
     FESTIVAL_DATASET_KEY,
     FESTIVAL_PROVIDER,
@@ -211,10 +212,11 @@ def _provider_dataset_scope(membership: ImportJobDatasetTarget) -> dict[str, Any
 async def _cleanup_committed_execution_rows(
     migrated_engine: AsyncEngine,
 ) -> AsyncIterator[None]:
-    """phase commit 테스트가 남긴 행을 테스트마다 제거한다."""
-    yield
-    async with AsyncSession(migrated_engine) as session, session.begin():
-        await truncate_committed_test_rows(session, _TRUNCATE_SQL)
+    """phase commit 테스트가 남긴 행을 테스트마다 제거한다. 갱신 정책은 원래 행을 되살린다."""
+    async with refresh_policies_preserved(migrated_engine):
+        yield
+        async with AsyncSession(migrated_engine) as session, session.begin():
+            await truncate_committed_test_rows(session, _TRUNCATE_SQL)
 
 
 @pytest.fixture
