@@ -12,7 +12,7 @@ feature로 승격하는 ETL의 Step B 좁은 가이드다. 폐업/취소/제외 
 > 기준(A=bulk / B=incremental / C=closed / D=detail)으로 **전 단계 구현 완료**.
 > - 변환 코어: `providers/mois.py` — `MoisLicensePlaceRecord` Protocol +
 >   `license_records_to_bundles`(async, PROMOTED 42 매핑 + EXCLUDED skip) +
->   `license_source_entity_id`(자연키 `{slug}::{mng_no}`).
+>   `license_source_entity_id`(자연키 `{slug}::{기관 코드}::{mng_no}`, 7개 업종은 `{slug}::{mng_no}`).
 > - Step A bulk: `mois.sync_mois_license_features_bulk` / `run_mois_license_bulk_job`
 >   (advisory lock + `ops.import_jobs` + snapshot soft-delete).
 > - Step B incremental: `mois.run_mois_license_incremental_job` (prune 없음 +
@@ -108,7 +108,8 @@ service slug → `PlaceDetail.place_kind` + category:
 
 - 원본 좌표: EPSG:5174 → WGS84 변환 (`python-mois-api`가 처리).
 - 주소: `admin_address` (지번) + `road_address` (도로명) → `kortravelmap.dto.Address`.
-- `mng_no` (관리번호 25자): `source_entity_id`.
+- `mng_no`(관리번호)와 `opn_authority_code`(개방자치단체코드): `source_entity_id`를 만든다. 35개 업종은 관리번호가 기관
+  안에서만 고유하다.
 - **`sigun_code` (관할기관)는 법정동코드 아님** — raw/payload만.
 - reverse geocoder **필수** — 정확한 `legal_dong_code` 확정 위해.
 
@@ -259,7 +260,7 @@ async def run_mois_weekly_update(
 | 항목 | 값 |
 |------|----|
 | commit 단위 | 업종 하나 안의 최대 500행 chunk(`MOIS_LOAD_CHUNK_SIZE`) |
-| 재개 키 | `source_entity_id`(`{slug}::{mng_no}`) + `raw_payload_hash` — 이미 같은 payload로 적재돼 있고 primary feature가 active면 변환·지오코딩 없이 재관측만 |
+| 재개 키 | `source_entity_id` + `raw_payload_hash` — 이미 같은 payload로 적재돼 있고 primary feature가 active면 변환·지오코딩 없이 재관측만 |
 | 지오코딩 | chunk 좌표를 중복 없이 모아 bounded 동시 선조회(`KOR_TRAVEL_MAP_MOIS_GEOCODE_CONCURRENCY`, 기본 2), run 수명 LRU 5만 좌표. 원천 `legal_dong_code`가 있는 행은 조회하지 않는다 |
 | run 크기 | `KOR_TRAVEL_MAP_MOIS_LOAD_RUN_BUDGET_SECONDS`(기본 14,400초)까지만 새 chunk 시작 → 정상 종료 + run tag `kor_travel_map.mois_load.outcome=budget_exhausted` |
 | 이어 달리기 | `feature_place_mois_licenses_continuation_sensor`(기본 **STOPPED**) — 마지막 run이 성공·`budget_exhausted`면 같은 run_config로 다음 run. 실패 run은 잇지 않는다 — 예외는 geo 정지(`outcome=geo_unavailable`) run: 끝난 지 30분 뒤 잇고, 같은 자리(`records_seen`)에서 연속 6회 멈추면 사람 차례(`mois-resumable-chunked-load.md` §3) |

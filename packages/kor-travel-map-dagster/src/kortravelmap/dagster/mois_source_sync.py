@@ -113,6 +113,8 @@ class MoisSourceSyncSummary:
     open_count: int
     closed_count: int
     unknown_status_count: int
+    removed_count: int = 0
+    """전국 파일에서 사라져 소스 DB에서 지운 행 수(기관 코드 개편 등)."""
     failed_slugs: tuple[tuple[str, str], ...] = ()
     """실패한 업종 ``(slug, 예외 타입 이름)`` — 허용 한도 안이라 op을 실패시키지 않은 것."""
 
@@ -129,6 +131,7 @@ class MoisSourceSyncSummary:
             "open_count": self.open_count,
             "closed_count": self.closed_count,
             "unknown_status_count": self.unknown_status_count,
+            "removed_count": self.removed_count,
         }
 
 
@@ -241,6 +244,25 @@ def _checkpoint_sqlite_wal(engine: Engine) -> None:
         )
 
 
+def _discard_outdated_source_db(mois: Any, engine: Engine, db_path: str) -> None:
+    """관리번호만으로 행을 구분하던 옛 소스 DB면 marker와 함께 지운다.
+
+    옛 파일은 기관끼리 덮여 행이 빠져 있고, 옛 행을 남기면 새 행과 함께 두 번 적재된다. 원천 파일을
+    다시 받으면 되는 값이라 옮기지 않고 버린다. marker를 먼저 지워, 다 받기 전에는 적재가 이 DB를 쓰지
+    못하게 한다.
+    """
+    if not mois.sqlite_storage_is_outdated(engine):
+        return
+    engine.dispose()
+    _LOGGER.warning(
+        "MOIS 소스 DB가 관리번호만으로 행을 구분하던 옛 형식이다 — 지우고 전 업종을 다시 받는다(%s).",
+        db_path,
+    )
+    _sync_marker_path(db_path).unlink(missing_ok=True)
+    for suffix in ("-wal", "-shm", ""):
+        pathlib.Path(f"{db_path}{suffix}").unlink(missing_ok=True)
+
+
 def sync_mois_source_db(
     settings: KorTravelMapSettings,
     *,
@@ -270,6 +292,10 @@ def sync_mois_source_db(
     전국 full coverage marker는 쓰이지 않는다. 실패가 :func:`mois_slug_failure_limit`(전체의
     절반 이상)에 닿으면 남은 업종을 받지 않고 :class:`MoisSourceSyncSlugFailures`를 올린다 — 그
     전에 성공한 업종은 이미 영속돼 있다. upsert는 idempotent이고 op는 재시도 정책을 갖는다.
+    한 업종에서 읽은 행 수와 저장된 고유 행 수가 다르면(같은 기관 코드·관리번호가 두 번 나옴)
+    provider가 ``MoisDuplicateRowError``로 알리고, 그 업종은 실패 업종이 되어 run이 실패로 끝난다.
+    관리번호만으로 행을 구분하던 옛 형식의 DB는 지우고 새로 만든다.
+
     provider sync 결과 count는 슬러그별로 합산해
     ``MoisSourceSyncSummary``로 반환한다. engine/session/client는 ``finally``에서 정리한다.
 
@@ -307,6 +333,7 @@ def sync_mois_source_db(
     open_count = 0
     closed_count = 0
     unknown_status_count = 0
+    removed_count = 0
     sync_kind = "localdata_full"
     sync_kinds: set[str] = set()
     synced_slugs: list[str] = []
@@ -417,6 +444,7 @@ def sync_mois_source_db(
         return results
 
     try:
+        _discard_outdated_source_db(mois, engine, str(db_path))
         mois.create_sqlite_schema(engine)
         for result in asyncio.run(_sync_all_slugs()):
             synced_slugs.extend(str(item) for item in result.service_slugs)
@@ -426,6 +454,7 @@ def sync_mois_source_db(
             open_count += int(result.open_count)
             closed_count += int(result.closed_count)
             unknown_status_count += int(result.unknown_status_count)
+            removed_count += int(result.removed_count)
     finally:
         _checkpoint_sqlite_wal(engine)
         engine.dispose()
@@ -444,6 +473,7 @@ def sync_mois_source_db(
         open_count=open_count,
         closed_count=closed_count,
         unknown_status_count=unknown_status_count,
+        removed_count=removed_count,
         failed_slugs=tuple(failed),
     )
     # 파일 registry hook (H8) — sync 성공 기록. 내부에서 실패 무해화된다.
@@ -615,7 +645,8 @@ def ensure_mois_source_db_fresh(
     ``settings.mois_source_sync_ttl_hours`` = 24h)면 sync를 **생략**하고 ``None``을
     반환한다. 그렇지 않으면 ``<db>.lock``을 잡고(동시 worker run은 1개만 sync) 다시 한 번
     freshness를 확인한 뒤 ``sync_mois_source_db``를 호출하고 ``<db>.synced`` 마커를
-    갱신한다. 락을 못 잡으면(다른 run이 sync 중) sync를 생략하고 기존 DB로 진행한다.
+    갱신한다. 락을 못 잡으면(다른 run이 sync 중) sync를 생략하고 기존 DB로 진행한다. 단 지금 규칙의
+    전국 sync를 마친 적이 없으면(marker 없음) 덜 채워진 DB를 읽게 되므로 실패한다.
 
     sync가 업종 하나라도 실패하면(격리된 provider·일시 오류) :class:`MoisSourceSyncSlugFailures`로
     실패한다 — 이 경로의 호출자는 summary를 보지 않으므로 부분 성공을 성공으로 넘기지 않는다.
@@ -637,6 +668,10 @@ def ensure_mois_source_db_fresh(
     lock = _sync_lock_path(db_path)
     fd = _acquire_sync_lock(lock)
     if fd is None:
+        if read_mois_source_synced_at(db_path) is None:
+            raise RuntimeError(
+                "MOIS 소스 DB를 다른 run이 처음부터 받는 중이다 — 끝난 뒤 다시 시도한다."
+            )
         _LOGGER.info(
             "MOIS 소스 sync를 다른 run이 진행 중 — 이번 read는 sync를 생략한다(%s).",
             db_path,

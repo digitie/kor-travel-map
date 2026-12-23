@@ -271,7 +271,7 @@ async def retire_mois_license_features_absent_from_snapshot(
     Parameters
     ----------
     snapshot_source_entity_ids
-        이번 snapshot에 적재된 ``source_entity_id``(= ``f"{slug}::{mng_no}"``) 집합.
+        이번 snapshot에 적재된 ``source_entity_id``(``license_source_entity_id``) 집합.
         비어 있으면 해당 dataset의 모든 active mois license feature가 retired 전이된다.
     dataset_key
         대상 dataset (기본 ``mois_license_features_bulk``).
@@ -520,7 +520,7 @@ async def close_mois_license_features(
     """폐업/취소된 인허가 record에 대응하는 feature를 retired 전이한다.
 
     ``records``는 provider가 ``closed``/``cancelled``로 통지한 인허가다. 각 record의
-    ``source_entity_id``(``{slug}::{mng_no}``)를 뽑아, **이미 적재된 feature**
+    ``source_entity_id``(``license_source_entity_id``)를 뽑아, **이미 적재된 feature**
     (보통 Step A bulk의 ``target_dataset_key``)를 lifecycle ``retired``와 publication
     ``suppressed``로 전이한다 (ADR-017 — place는 무기한 유지). feature를 새로 만들지 않는다.
     매칭 안 되는 record(미적재/EXCLUDED)는 무시. commit은 호출자 책임.

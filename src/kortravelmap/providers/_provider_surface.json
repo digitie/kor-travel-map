@@ -3266,7 +3266,9 @@
           "external_bases": [],
           "members": [
             "closed_count",
+            "duplicate_count",
             "open_count",
+            "removed_count",
             "scanned_count",
             "service_slugs",
             "sync_kind",
@@ -3322,6 +3324,7 @@
             "healthcare_worker_count",
             "hospital_room_count",
             "is_open",
+            "last_sync_id",
             "lat",
             "legal_dong_code",
             "license_cancelled_date",
@@ -3488,6 +3491,14 @@
           ],
           "members": []
         },
+        "mois.exceptions.MoisDuplicateRowError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": [
+            "retryable"
+          ]
+        },
         "mois.exceptions.MoisError": {
           "external_bases": [
             "Exception"
@@ -3527,6 +3538,14 @@
           ],
           "members": []
         },
+        "mois.exceptions.MoisStorageFormatError": {
+          "external_bases": [
+            "Exception"
+          ],
+          "members": [
+            "retryable"
+          ]
+        },
         "mois.files.LocalDataFileClient": {
           "external_bases": [],
           "members": [
@@ -3538,6 +3557,20 @@
             "iter_file",
             "load",
             "load_file"
+          ]
+        },
+        "mois.files._BoundedBinaryReader": {
+          "external_bases": [],
+          "members": [
+            "close",
+            "closed",
+            "flush",
+            "read",
+            "readable",
+            "seek",
+            "seekable",
+            "tell",
+            "writable"
           ]
         },
         "mois.geocoding.AddressGeocoder": {
@@ -3875,7 +3908,7 @@
         }
       },
       "package": "mois",
-      "pinned_sha": "5bbb9dcb4971e3248ce60ff2e47a74da01782988"
+      "pinned_sha": "c4a9db96125df5e7393acdf42538f0bc64342924"
     },
     "python-visitkorea-api": {
       "classes": {

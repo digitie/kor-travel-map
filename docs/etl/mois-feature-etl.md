@@ -507,10 +507,14 @@ def license_records_to_bundles(
                                         reverse_geocoder=reverse_geocoder)
 ```
 
-`source_entity_id`: `record.mng_no` (25자 관리번호).
+`source_entity_id`와 `source_natural_key`는 같은 값이고 `license_source_entity_id`가 만든다.
 
-`source_natural_key`: `f"{record.service_slug}::{record.mng_no}"` (slug 변경 시
-다른 feature로 인식되도록). 구분자는 **`::`** — `make_feature_id` /
+- 35개 업종(`AUTHORITY_KEYED_SERVICE_SLUGS`): `{업종}::{개방자치단체코드}::{관리번호}`. 이 업종은 관리번호가 기관
+  안에서만 고유하다.
+- 일반음식점, 휴게음식점, 제과점, 숙박업, 농어촌민박, 대규모점포, 목욕장업: `{업종}::{관리번호}`.
+
+업종이 바뀌면 다른 feature로 본다. 기관 코드가 바뀐 장소는 적재 전에 찾아 멈춘다
+([절차](../runbooks/mois-authority-identity.md)). 구분자는 **`::`** — `make_feature_id` /
 `make_source_record_key`는 구성요소 내부 `|`를 금지(ValueError)하므로 `kma`의
 `alert_id::region_code` 패턴과 동일하게 맞춘다 (Sprint 4a 구현 시 확정). MOIS
 mng_no는 `|`를 포함하지 않는다.
