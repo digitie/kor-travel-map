@@ -498,6 +498,23 @@ async def test_same_feature_returns_every_edition_and_subcourse_membership(
     assert groups[0].feature_id == _FEATURE_ID
     assert len(groups[0].curations) == 3
 
+    # 검색어는 장소 이름, 모음 제목, 테마 이름 가운데 하나에 맞으면 된다. 모음 제목은
+    # 같은 항목의 다른 조건도 함께 만족해야 한다.
+    for query, edition_key, expected in (
+        ("겹치는", None, 1),
+        ("2025~2026", None, 1),
+        ("한국관광 100선", None, 1),
+        ("없는 이름", None, 0),
+        ("겹치는", "2023-2024", 1),
+        ("2025~2026", "2025-2026", 1),
+        ("2025~2026", "2023-2024", 0),
+    ):
+        searched, _ = await list_feature_curation_groups(
+            migrated_session, public_only=True, q=query, edition_key=edition_key
+        )
+        assert len(searched) == expected, (query, edition_key)
+        assert all(len(found.curations) == 3 for found in searched)
+
     # 여기서 재던 것은 "운영자가 feature를 **감췄을 때**" 큐레이션 공개면이 어떻게
     # 되는가다. 0095 backfill에서 `status='hidden'`은 (active, suppressed, valid)로
     # 갈린다 — 삭제(retired)가 아니라 **살아 있으나 게시되지 않은** 상태다. 그래서
