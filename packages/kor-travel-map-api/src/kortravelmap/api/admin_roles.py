@@ -73,9 +73,10 @@ _MAX_HEADER_LENGTH: Final[int] = 128
 
 #: method 기본 등급과 다른 route. 키는 ``(METHOD, FastAPI route.path)``다.
 ADMIN_ROLE_OVERRIDES: Final[Mapping[tuple[str, str], str]] = {
-    # 공개 API 키 발급·폐기는 관리자 전용 쓰기다.
+    # 공개 API 키 발급·바꾸기·폐기는 관리자 전용 쓰기다.
     ("POST", "/v1/admin/api-checks/{check_id}"): ADMIN,
     ("POST", "/v1/admin/public-api-keys"): ADMIN,
+    ("PATCH", "/v1/admin/public-api-keys/{public_api_key_id}"): ADMIN,
     ("POST", "/v1/admin/public-api-keys/{public_api_key_id}/revoke"): ADMIN,
     # 외부 서비스 API 키의 저장과 삭제.
     ("PATCH", "/v1/admin/settings"): ADMIN,

@@ -4,9 +4,11 @@ ADR-045 D-1 defense-in-depth (ADR-005 amendment): 운영 인증의 **1차 책임
 계층**(reverse proxy / Cloudflare Tunnel SSO + IP allowlist)이고, 본 모듈은 그 위에
 얇은 앱 레벨 방어를 더한다(네트워크를 무조건 신뢰하지 않기 위함).
 
+- 서버끼리 쓰는 키는 공용 ``kortravelcommon.service_tokens``가 확인한다. 키마다 지금 키와 다음 키를
+  함께 받고, 권한은 키에 붙는다(:func:`~kortravelmap.api.settings.inbound_service_keys`). 메서드와
+  경로 결박, 응답 코드는 이 모듈이 정한다.
 - ``require_service_token`` — ``settings.service_token`` 설정 시 외부 surface에서
-  ``X-Kor-Travel-Map-Service-Token`` 헤더를 **상수시간** 비교로 검증. 미설정이면 통과
-  (intranet/dev 하위호환).
+  ``X-Kor-Travel-Map-Service-Token`` 헤더를 검증. 미설정이면 통과(intranet/dev 하위호환).
 - ``require_ops_operator`` — canonical datasets/pipeline과 ops 관측 read에 trusted
   frontend BFF, read-only principal 또는 exact import-job cancel principal만 허용.
 - ``require_admin_destructive_enabled`` — 파괴적 ``/admin`` 작업 kill-switch(관리자 역할 필요).
@@ -22,19 +24,25 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
 from kortravelcommon.auth import constant_time_equal, peer_in_networks
-from kortravelcommon.web.metrics_auth import MIN_METRICS_TOKEN_LENGTH, matches_metrics_bearer
-from kortravelmap.infra.public_api_keys import (
-    cached_active_public_api_key_hashes,
-    public_api_key_matches,
+from kortravelcommon.callers import Caller
+from kortravelcommon.external_keys.runtime import ApiKeyRejected, PublicApiKeys
+from kortravelcommon.service_tokens import (
+    ServiceKey,
+    ServiceTokenRejected,
+    ServiceTokenUsage,
+    match_service_token,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
+from kortravelcommon.web.callers import note_caller
+from kortravelcommon.web.external_keys import check_public_api_key, public_api_key_rejection
+from kortravelcommon.web.metrics_auth import MIN_METRICS_TOKEN_LENGTH, matches_metrics_bearer
 
 from kortravelmap.api.admin_roles import (
     ADMIN,
@@ -43,9 +51,12 @@ from kortravelmap.api.admin_roles import (
     required_route_role,
     resolve_request_roles,
 )
-from kortravelmap.api.db import get_public_api_key_session, get_session
 from kortravelmap.api.response import ProblemDetail
-from kortravelmap.api.settings import CacheTargetServiceScope, inbound_credentials
+from kortravelmap.api.settings import (
+    CacheTargetServiceScope,
+    cache_target_service_keys,
+    inbound_service_keys,
+)
 
 if TYPE_CHECKING:
     from kortravelmap.api.settings import ApiSettings
@@ -264,6 +275,33 @@ def _settings(request: Request) -> ApiSettings:
     return request.app.state.settings  # type: ignore[no-any-return]
 
 
+def _keys_for(settings: ApiSettings, *scopes: str) -> tuple[ServiceKey, ...]:
+    return tuple(key for key in inbound_service_keys(settings) if key.name in scopes)
+
+
+def _match(
+    request: Request, keys: Iterable[ServiceKey], header: str, *, scope: str | None = None
+) -> Caller:
+    """같은 이름의 헤더를 모두 넘긴다. 둘 이상이면 값이 맞아도 통과하지 못한다."""
+    return match_service_token(keys, request.headers.getlist(header), scope=scope)
+
+
+def _usage(request: Request) -> ServiceTokenUsage | None:
+    return getattr(request.app.state, "service_token_usage", None)
+
+
+def _accept(request: Request, caller: Caller) -> None:
+    """통과한 키의 이름을 요청 기록에 남기고 지금 키와 다음 키 가운데 무엇이 쓰였는지 센다."""
+    note_caller(request, caller)
+    if (usage := _usage(request)) is not None:
+        usage.accepted(caller)
+
+
+def _reject(request: Request, rejected: ServiceTokenRejected) -> None:
+    if (usage := _usage(request)) is not None:
+        usage.rejected(rejected.reason)
+
+
 def _route_path(request: Request) -> str | None:
     """요청에 맞은 route의 전체 경로 template(``/v1/admin/public-api-keys/{id}/revoke`` 형식).
 
@@ -479,6 +517,9 @@ def _ops_auth_error(status_code: int, code: str, message: str) -> HTTPException:
     )
 
 
+_OPS_SCOPE_MISMATCH = "token에 결박된 scope, method와 exact path가 일치하지 않습니다."
+
+
 def _ops_principal_is_enabled(settings: ApiSettings) -> bool:
     return (
         settings.ops_read_token is not None
@@ -518,7 +559,7 @@ def require_ops_operator(
         str | None,
         Security(_admin_proxy_secret_scheme),
     ] = None,
-    token: Annotated[str | None, Security(_ops_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_ops_token_scheme)] = None,
     scope: Annotated[
         str | None,
         Header(
@@ -551,58 +592,56 @@ def require_ops_operator(
                 actor=frontend.actor, scopes=OPS_ADMIN_SCOPES, roles=frontend.roles
             )
 
-    if token is None or token == "":
+    caller = _match_ops_key(request, ("ops:read", "ops:cancel", "ops:logs"), scope)
+    bound = {
+        "ops:read": request.method == "GET",
+        "ops:cancel": _is_exact_import_job_cancel(request),
+        "ops:logs": _is_ops_logs_path(request),
+    }
+    if not bound[caller.name]:
         raise _ops_auth_error(
-            status.HTTP_401_UNAUTHORIZED,
-            "OPS_TOKEN_REQUIRED",
-            f"{OPS_TOKEN_HEADER} 헤더가 필요합니다.",
+            status.HTTP_403_FORBIDDEN, "OPS_SCOPE_FORBIDDEN", _OPS_SCOPE_MISMATCH
         )
+    _accept(request, caller)
+    return OpsOperatorContext(actor=caller.actor, scopes=caller.scopes, roles=frozenset())
 
-    read_expected = settings.ops_read_token
-    cancel_expected = settings.ops_cancel_token
-    read_matches = read_expected is not None and constant_time_equal(
-        token, read_expected.get_secret_value()
-    )
-    cancel_matches = cancel_expected is not None and constant_time_equal(
-        token, cancel_expected.get_secret_value()
-    )
-    logs_expected = settings.ops_logs_token
-    logs_matches = logs_expected is not None and constant_time_equal(
-        token, logs_expected.get_secret_value()
-    )
-    if not read_matches and not cancel_matches and not logs_matches:
+
+def _match_ops_key(request: Request, scopes: tuple[str, ...], scope: str | None) -> Caller:
+    """키가 맞는지 먼저 보고, 그다음 요청이 적은 권한이 그 키의 권한인지 본다."""
+
+    keys = _keys_for(_settings(request), *scopes)
+    try:
+        _match(request, keys, OPS_TOKEN_HEADER)
+        if scope is None or scope.strip() == "":
+            raise _ops_auth_error(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "OPS_SCOPE_REQUIRED",
+                f"{OPS_SCOPE_HEADER} 헤더가 필요합니다.",
+            )
+        if scope not in scopes:
+            raise _ops_auth_error(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "OPS_SCOPE_INVALID",
+                f"{OPS_SCOPE_HEADER} 헤더가 유효하지 않습니다.",
+            )
+        return _match(request, keys, OPS_TOKEN_HEADER, scope=scope)
+    except ServiceTokenRejected as rejected:
+        _reject(request, rejected)
+        if not any(request.headers.getlist(OPS_TOKEN_HEADER)):
+            raise _ops_auth_error(
+                status.HTTP_401_UNAUTHORIZED,
+                "OPS_TOKEN_REQUIRED",
+                f"{OPS_TOKEN_HEADER} 헤더가 필요합니다.",
+            ) from None
+        if rejected.reason == "scope":
+            raise _ops_auth_error(
+                status.HTTP_403_FORBIDDEN, "OPS_SCOPE_FORBIDDEN", _OPS_SCOPE_MISMATCH
+            ) from None
         raise _ops_auth_error(
             status.HTTP_403_FORBIDDEN,
             "OPS_TOKEN_INVALID",
             f"{OPS_TOKEN_HEADER} 헤더가 유효하지 않습니다.",
-        )
-
-    if scope is None or scope.strip() == "":
-        raise _ops_auth_error(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "OPS_SCOPE_REQUIRED",
-            f"{OPS_SCOPE_HEADER} 헤더가 필요합니다.",
-        )
-    if scope not in {"ops:read", "ops:cancel", "ops:logs"}:
-        raise _ops_auth_error(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "OPS_SCOPE_INVALID",
-            f"{OPS_SCOPE_HEADER} 헤더가 유효하지 않습니다.",
-        )
-
-    read_allowed = scope == "ops:read" and read_matches and request.method == "GET"
-    cancel_allowed = (
-        scope == "ops:cancel" and cancel_matches and _is_exact_import_job_cancel(request)
-    )
-    logs_allowed = scope == "ops:logs" and logs_matches and _is_ops_logs_path(request)
-    if not read_allowed and not cancel_allowed and not logs_allowed:
-        raise _ops_auth_error(
-            status.HTTP_403_FORBIDDEN,
-            "OPS_SCOPE_FORBIDDEN",
-            "token에 결박된 scope, method와 exact path가 일치하지 않습니다.",
-        )
-    _note_actor(request, OPS_ACTOR)
-    return OpsOperatorContext(actor=OPS_ACTOR, scopes=frozenset({scope}), roles=frozenset())
+        ) from None
 
 
 def require_ops_scope(required: str) -> Callable[..., OpsOperatorContext]:
@@ -627,12 +666,9 @@ def require_ops_scope(required: str) -> Callable[..., OpsOperatorContext]:
     return dependency
 
 
-def _sha256_hex(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-#: 요청 ID를 믿을 수 있는 서비스 자격 증명 scope(설계 §9.1 — 서비스 호출자). 브라우저에 공개되는
-#: VWorld 키·metrics·서명 키는 호출자 신원이 아니므로 뺀다.
+_OPS_TOKEN_SCOPES: frozenset[str] = frozenset({"ops:read", "ops:cancel", "ops:fixture", "ops:logs"})
+#: 요청 ID를 믿는 근거로 쓰지 않는 자격 증명(설계 §9.1). 브라우저에 공개되는 VWorld 키·metrics·서명
+#: 키는 호출자 신원이 아니다.
 _UNTRUSTED_CREDENTIAL_SCOPES: frozenset[str] = frozenset(
     {
         "admin:bff",
@@ -653,25 +689,19 @@ def build_request_id_trust(settings: ApiSettings) -> Callable[[Request], bool]:
     믿는 peer는 셋이다 — admin BFF(허용 CIDR + proxy secret + actor,
     ``resolve_admin_proxy_context``와 같은 판정), ops service token(read/cancel/fixture/logs),
     서비스 token(``X-Kor-Travel-Map-Service-Token``: 공용 service token·cache-target·PinVi
-    scoped digest). 브라우저 직접 요청은 서버가 발급한다. digest 집합은 앱 조립 때 한 번
+    scoped digest). 브라우저 직접 요청은 서버가 발급한다. 키 목록은 앱 조립 때 한 번
     만든다(settings는 불변).
     """
 
-    service_digests = frozenset(
-        credential.sha256
-        for credential in inbound_credentials(settings)
-        if credential.scope not in _UNTRUSTED_CREDENTIAL_SCOPES
-        and not credential.scope.startswith("ops:")
-    )
-    ops_digests = frozenset(
-        _sha256_hex(secret.get_secret_value())
-        for secret in (
-            settings.ops_read_token,
-            settings.ops_cancel_token,
-            settings.ops_fixture_token,
-            settings.ops_logs_token,
-        )
-        if secret is not None
+    keys = inbound_service_keys(settings)
+    ops_keys = tuple(key for key in keys if key.name in _OPS_TOKEN_SCOPES)
+    service_keys = (
+        *cache_target_service_keys(settings),
+        *(
+            key
+            for key in keys
+            if key.name not in _UNTRUSTED_CREDENTIAL_SCOPES and not key.name.startswith("ops:")
+        ),
     )
 
     def trusted(request: Request) -> bool:
@@ -681,23 +711,21 @@ def build_request_id_trust(settings: ApiSettings) -> Callable[[Request], bool]:
         elif not settings.is_production and not _ops_principal_is_enabled(settings):
             # 비밀 없는 local-dev(BFF secret 없음)는 종전처럼 수신 값을 쓴다.
             return True
-        ops_token = (request.headers.get(OPS_TOKEN_HEADER) or "").strip()
-        if ops_token and any(
-            constant_time_equal(_sha256_hex(ops_token), digest) for digest in ops_digests
+        for accepted, header in (
+            (ops_keys, OPS_TOKEN_HEADER),
+            (service_keys, SERVICE_TOKEN_HEADER),
         ):
-            return True
-        service_token = (request.headers.get(SERVICE_TOKEN_HEADER) or "").strip()
-        return bool(service_token) and any(
-            constant_time_equal(_sha256_hex(service_token), digest)
-            for digest in service_digests
-        )
+            with suppress(ServiceTokenRejected):
+                _match(request, accepted, header)
+                return True
+        return False
 
     return trusted
 
 
 def require_ops_fixture_principal(
     request: Request,
-    token: Annotated[str | None, Security(_ops_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_ops_token_scheme)] = None,
     scope: Annotated[
         str | None,
         Header(
@@ -711,68 +739,38 @@ def require_ops_fixture_principal(
 ) -> OpsFixtureContext:
     """Docker Manager fixture token의 scope/method/exact-path 결박을 검증한다."""
 
-    settings = _settings(request)
-    if token is None or token == "":
-        raise _ops_auth_error(
-            status.HTTP_401_UNAUTHORIZED,
-            "OPS_TOKEN_REQUIRED",
-            f"{OPS_TOKEN_HEADER} 헤더가 필요합니다.",
-        )
-    expected = settings.ops_fixture_token
-    if expected is None or not constant_time_equal(token, expected.get_secret_value()):
-        raise _ops_auth_error(
-            status.HTTP_403_FORBIDDEN,
-            "OPS_TOKEN_INVALID",
-            f"{OPS_TOKEN_HEADER} 헤더가 유효하지 않습니다.",
-        )
-    if scope is None or scope.strip() == "":
-        raise _ops_auth_error(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "OPS_SCOPE_REQUIRED",
-            f"{OPS_SCOPE_HEADER} 헤더가 필요합니다.",
-        )
-    if scope != "ops:fixture":
-        raise _ops_auth_error(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "OPS_SCOPE_INVALID",
-            f"{OPS_SCOPE_HEADER} 헤더가 유효하지 않습니다.",
-        )
+    caller = _match_ops_key(request, ("ops:fixture",), scope)
     if not _is_exact_c6c_fixture_path(request):
         raise _ops_auth_error(
-            status.HTTP_403_FORBIDDEN,
-            "OPS_SCOPE_FORBIDDEN",
-            "token에 결박된 scope, method와 exact path가 일치하지 않습니다.",
+            status.HTTP_403_FORBIDDEN, "OPS_SCOPE_FORBIDDEN", _OPS_SCOPE_MISMATCH
         )
-    return OpsFixtureContext(actor=OPS_FIXTURE_ACTOR)
+    _accept(request, caller)
+    return OpsFixtureContext(actor=caller.actor)
 
 
-def service_token_matches(request: Request, token: str | None = None) -> bool:
-    """설정된 service token과 요청 헤더/명시 token이 상수시간으로 일치하는지 반환."""
+def service_token_matches(request: Request) -> bool:
+    """설정된 service token(지금 키나 다음 키)과 요청 헤더가 일치하는지 반환."""
 
-    settings = _settings(request)
-    expected = settings.service_token
-    if expected is None:
+    try:
+        caller = _match(request, _keys_for(_settings(request), "service"), SERVICE_TOKEN_HEADER)
+    except ServiceTokenRejected:
         return False
-    headers = getattr(request, "headers", {})
-    header_value = headers.get(SERVICE_TOKEN_HEADER) if hasattr(headers, "get") else None
-    provided = token or header_value or ""
-    return constant_time_equal(provided, expected.get_secret_value())
+    _accept(request, caller)
+    return True
 
 
 async def require_service_token(
     request: Request,
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
 ) -> None:
-    """``service_token`` 설정 시 ``X-Kor-Travel-Map-Service-Token``을 상수시간 검증한다.
+    """``service_token`` 설정 시 ``X-Kor-Travel-Map-Service-Token``을 검증한다.
 
     미설정(None)이면 강제하지 않는다(intranet/dev 기본, ADR-005 하위호환). 운영에서
     토큰을 주입하면 외부 surface는 일치 헤더 없이는 401.
     """
-    settings = _settings(request)
-    expected = settings.service_token
-    if expected is None:
+    if not _keys_for(_settings(request), "service"):
         return
-    if not service_token_matches(request, token):
+    if not service_token_matches(request):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"유효한 {SERVICE_TOKEN_HEADER} 헤더가 필요합니다.",
@@ -792,7 +790,7 @@ def _token_digest(value: str) -> str:
 
 async def require_cache_target_service_principal(
     request: Request,
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
     asserted_consumer_id: Annotated[
         str | None,
         Header(
@@ -807,34 +805,34 @@ async def require_cache_target_service_principal(
 ) -> CacheTargetServicePrincipalContext:
     """cache-target 전용 ServiceToken principal을 서버 측 registry로 해석한다."""
 
-    if token is None or token == "":
-        raise _cache_target_auth_error(
-            status.HTTP_401_UNAUTHORIZED,
-            "CACHE_TARGET_SERVICE_TOKEN_REQUIRED",
-            f"{SERVICE_TOKEN_HEADER} 헤더가 필요합니다.",
-        )
     settings = _settings(request)
-    digest = _token_digest(token)
-    principal = next(
-        (
-            entry
-            for entry in settings.cache_target_service_principals
-            if constant_time_equal(entry.token_sha256, digest)
-        ),
-        None,
-    )
-    if principal is None:
+    try:
+        caller = _match(request, cache_target_service_keys(settings), SERVICE_TOKEN_HEADER)
+    except ServiceTokenRejected as rejected:
+        _reject(request, rejected)
+        if not any(request.headers.getlist(SERVICE_TOKEN_HEADER)):
+            raise _cache_target_auth_error(
+                status.HTTP_401_UNAUTHORIZED,
+                "CACHE_TARGET_SERVICE_TOKEN_REQUIRED",
+                f"{SERVICE_TOKEN_HEADER} 헤더가 필요합니다.",
+            ) from None
         raise _cache_target_auth_error(
             status.HTTP_401_UNAUTHORIZED,
             "CACHE_TARGET_SERVICE_TOKEN_INVALID",
             f"{SERVICE_TOKEN_HEADER} 헤더가 유효하지 않습니다.",
-        )
+        ) from None
+    principal = next(
+        entry
+        for entry in settings.cache_target_service_principals
+        if entry.principal_id == caller.name
+    )
     if asserted_consumer_id is not None and asserted_consumer_id != principal.consumer_id:
         raise _cache_target_auth_error(
             status.HTTP_403_FORBIDDEN,
             "CACHE_TARGET_CONSUMER_FORBIDDEN",
             f"{CACHE_TARGET_CONSUMER_HEADER}가 token principal과 일치하지 않습니다.",
         )
+    _accept(request, caller)
     return CacheTargetServicePrincipalContext(
         principal_id=principal.principal_id,
         consumer_id=principal.consumer_id,
@@ -843,265 +841,178 @@ async def require_cache_target_service_principal(
     )
 
 
-async def _require_scoped_service_principal(
-    request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
-    *,
-    expected_digest: str | None,
-    scope: str,
-    principal_id: str,
-    error_prefix: str,
+def _known_other_principal(request: Request, settings: ApiSettings) -> bool:
+    """ServiceToken 없이 왔지만 다른 자리의 유효한 자격 증명이 있는가(401이 아니라 403)."""
+
+    if (
+        settings.admin_proxy_secret is not None
+        and resolve_admin_proxy_context(request, settings) is not None
+    ):
+        return True
+    ops_keys = _keys_for(settings, "ops:read", "ops:cancel", "ops:fixture")
+    with suppress(ServiceTokenRejected):
+        _match(request, ops_keys, OPS_TOKEN_HEADER)
+        return True
+    keys = _public_api_keys(request)
+    if keys is not None and keys.recognizes(
+        (request.headers.get(PUBLIC_API_KEY_HEADER) or "").strip()
+    ):
+        return True
+    scheme, _, credential = (request.headers.get("Authorization") or "").partition(" ")
+    return (
+        settings.metrics_token is not None
+        and scheme.casefold() == "bearer"
+        and constant_time_equal(
+            credential.strip().encode("utf-8"),
+            settings.metrics_token.get_secret_value().encode("utf-8"),
+        )
+    )
+
+
+def _require_scoped_service_principal(
+    request: Request, *, scope: str, error_prefix: str
 ) -> CurationSnapshotServicePrincipalContext:
-    """scope가 고정된 service token을 정확한 one-scope principal로 해석한다."""
+    """scope가 고정된 service token을 정확한 one-scope principal로 해석한다.
 
-    if token is None or token == "":
-        settings = _settings(request)
-        known_other_principal = False
-        if settings.admin_proxy_secret is not None:
-            known_other_principal = resolve_admin_proxy_context(request, settings) is not None
+    다른 권한의 키도 모두 함께 비교한다. 유효하지만 권한이 다른 키는 403이고 모르는 키는 401이다.
+    """
 
-        supplied_ops_token = (request.headers.get(OPS_TOKEN_HEADER) or "").strip()
-        if supplied_ops_token:
-            supplied_ops_digest = _token_digest(supplied_ops_token)
-            known_other_principal = known_other_principal or any(
-                other_secret is not None
-                and constant_time_equal(
-                    supplied_ops_digest,
-                    _token_digest(other_secret.get_secret_value()),
-                )
-                for other_secret in (
-                    settings.ops_read_token,
-                    settings.ops_cancel_token,
-                    settings.ops_fixture_token,
-                )
-            )
-
-        supplied_public_key = (request.headers.get(PUBLIC_API_KEY_HEADER) or "").strip()
-        if supplied_public_key:
-            active_hashes = await cached_active_public_api_key_hashes(
-                session,
-                ttl_seconds=settings.public_api_key_cache_ttl_s,
-            )
-            known_other_principal = known_other_principal or public_api_key_matches(
-                supplied_public_key, active_hashes
-            )
-
-        supplied_authorization = request.headers.get("Authorization") or ""
-        scheme, _, credential = supplied_authorization.partition(" ")
-        if settings.metrics_token is not None and scheme.casefold() == "bearer":
-            known_other_principal = known_other_principal or constant_time_equal(
-                credential.strip().encode("utf-8"),
-                settings.metrics_token.get_secret_value().encode("utf-8"),
-            )
-
-        if known_other_principal:
+    settings = _settings(request)
+    keys = (*inbound_service_keys(settings), *cache_target_service_keys(settings))
+    try:
+        caller = _match(request, keys, SERVICE_TOKEN_HEADER, scope=scope)
+    except ServiceTokenRejected as rejected:
+        _reject(request, rejected)
+        if not any(request.headers.getlist(SERVICE_TOKEN_HEADER)):
+            if _known_other_principal(request, settings):
+                raise _cache_target_auth_error(
+                    status.HTTP_403_FORBIDDEN,
+                    f"{error_prefix}_SERVICE_SCOPE_FORBIDDEN",
+                    f"요청 principal은 {scope} 인증 경계가 아닙니다.",
+                ) from None
+            raise _cache_target_auth_error(
+                status.HTTP_401_UNAUTHORIZED,
+                f"{error_prefix}_SERVICE_TOKEN_REQUIRED",
+                f"{SERVICE_TOKEN_HEADER} 헤더가 필요합니다.",
+            ) from None
+        if rejected.reason == "scope":
             raise _cache_target_auth_error(
                 status.HTTP_403_FORBIDDEN,
                 f"{error_prefix}_SERVICE_SCOPE_FORBIDDEN",
-                f"요청 principal은 {scope} 인증 경계가 아닙니다.",
-            )
+                f"ServiceToken principal에 {scope} scope가 없습니다.",
+            ) from None
         raise _cache_target_auth_error(
             status.HTTP_401_UNAUTHORIZED,
-            f"{error_prefix}_SERVICE_TOKEN_REQUIRED",
-            f"{SERVICE_TOKEN_HEADER} 헤더가 필요합니다.",
-        )
-    settings = _settings(request)
-    digest = _token_digest(token)
-    if expected_digest is not None and constant_time_equal(digest, expected_digest):
-        return CurationSnapshotServicePrincipalContext(
-            principal_id=principal_id,
-            scopes=frozenset({scope}),
-        )
-
-    # 403과 401의 경계는 기동 distinctness 검증과 같은 단일 목록이다. 목록에 있는 다른
-    # scope의 유효 자격 증명이면 "권한 없음"이고, 어디에도 없으면 "인증 실패"다.
-    known_other_scope = any(
-        constant_time_equal(digest, credential.sha256)
-        for credential in inbound_credentials(settings)
-        if credential.scope != scope
-    )
-    if known_other_scope:
-        raise _cache_target_auth_error(
-            status.HTTP_403_FORBIDDEN,
-            f"{error_prefix}_SERVICE_SCOPE_FORBIDDEN",
-            f"ServiceToken principal에 {scope} scope가 없습니다.",
-        )
-    raise _cache_target_auth_error(
-        status.HTTP_401_UNAUTHORIZED,
-        f"{error_prefix}_SERVICE_TOKEN_INVALID",
-        f"{SERVICE_TOKEN_HEADER} 헤더가 유효하지 않습니다.",
-    )
+            f"{error_prefix}_SERVICE_TOKEN_INVALID",
+            f"{SERVICE_TOKEN_HEADER} 헤더가 유효하지 않습니다.",
+        ) from None
+    _accept(request, caller)
+    return CurationSnapshotServicePrincipalContext(principal_id=caller.actor, scopes=caller.scopes)
 
 
 async def require_pinvi_ai_research_service_principal(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
 ) -> CurationSnapshotServicePrincipalContext:
     """PinVi의 장소 조사 요청만 허용하는 독립 principal을 확인한다."""
 
-    if len(request.headers.getlist(SERVICE_TOKEN_HEADER)) > 1:
-        raise HTTPException(status_code=401, detail="서비스 토큰 헤더는 하나만 허용합니다.")
-    return await _require_scoped_service_principal(
-        request,
-        session,
-        token,
-        expected_digest=_settings(request).pinvi_ai_research_token_sha256,
-        scope="pinvi:ai-research:submit",
-        principal_id="service:pinvi:ai-research:submit",
-        error_prefix="PINVI_AI_RESEARCH",
+    return _require_scoped_service_principal(
+        request, scope="pinvi:ai-research:submit", error_prefix="PINVI_AI_RESEARCH"
     )
 
 
 async def require_pinvi_admin_features_read_service_principal(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
 ) -> CurationSnapshotServicePrincipalContext:
     """PinVi의 두 admin Feature GET만 허용하는 독립 principal을 확인한다."""
 
-    return await _require_scoped_service_principal(
-        request,
-        session,
-        token,
-        expected_digest=_settings(request).pinvi_admin_features_read_token_sha256,
-        scope="pinvi:admin-features:read",
-        principal_id="service:pinvi:admin-features:read",
-        error_prefix="PINVI_ADMIN_FEATURES_READ",
+    return _require_scoped_service_principal(
+        request, scope="pinvi:admin-features:read", error_prefix="PINVI_ADMIN_FEATURES_READ"
     )
 
 
 async def require_curation_snapshot_service_principal(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
 ) -> CurationSnapshotServicePrincipalContext:
     """PinVi snapshot token digest를 exact principal/scope로 fail-closed 해석한다."""
 
-    settings = _settings(request)
-    return await _require_scoped_service_principal(
-        request,
-        session,
-        token,
-        expected_digest=settings.pinvi_curation_snapshot_token_sha256,
-        scope="pinvi:curation-snapshot:read",
-        principal_id="service:pinvi",
-        error_prefix="CURATION_SNAPSHOT",
+    return _require_scoped_service_principal(
+        request, scope="pinvi:curation-snapshot:read", error_prefix="CURATION_SNAPSHOT"
     )
 
 
 async def require_curation_cutover_service_principal(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
 ) -> CurationSnapshotServicePrincipalContext:
     """T-VN-40C mapping export의 maintenance-only PinVi principal을 확인한다."""
 
-    settings = _settings(request)
-    return await _require_scoped_service_principal(
-        request,
-        session,
-        token,
-        expected_digest=settings.pinvi_curation_cutover_mapping_token_sha256,
-        scope="pinvi:curation-cutover:read",
-        principal_id="service:pinvi:curation-cutover",
-        error_prefix="CURATION_CUTOVER",
+    return _require_scoped_service_principal(
+        request, scope="pinvi:curation-cutover:read", error_prefix="CURATION_CUTOVER"
     )
 
 
 async def require_feature_request_service_principal(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
 ) -> FeatureRequestServiceContext:
     """M04 request-submit token을 generic service token과 분리해 검증한다."""
 
-    settings = _settings(request)
-    expected = settings.feature_request_token_sha256
-    if expected is None:
+    if _settings(request).feature_request_token_sha256 is None:
         raise _cache_target_auth_error(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "FEATURE_REQUEST_QUEUE_UNAVAILABLE",
             "Feature 요청 큐가 아직 활성화되지 않았습니다.",
         )
-    context = await _require_scoped_service_principal(
-        request,
-        session,
-        token,
-        expected_digest=expected,
-        scope="feature-request:submit",
-        principal_id="service:feature-request",
-        error_prefix="FEATURE_REQUEST",
+    context = _require_scoped_service_principal(
+        request, scope="feature-request:submit", error_prefix="FEATURE_REQUEST"
     )
     return FeatureRequestServiceContext(
-        actor="service:feature-request",
-        principal_id=context.principal_id,
+        actor=context.principal_id, principal_id=context.principal_id
     )
 
 
-async def _require_feature_reference_reconciliation_service_principal(
-    request: Request,
-    session: AsyncSession,
-    token: str | None,
-    *,
-    expected_digest: str | None,
-    scope: str,
+def _require_feature_reference_reconciliation_service_principal(
+    request: Request, *, scope: str
 ) -> FeatureReferenceReconciliationServiceContext:
     """M05 read/ack token을 동일한 server-owned consumer principal로 해석한다."""
 
-    if expected_digest is None:
+    # read와 ACK digest는 늘 함께 설정된다(``_validate_reconciliation_tokens_paired``).
+    if _settings(request).feature_reference_reconciliation_read_token_sha256 is None:
         raise _cache_target_auth_error(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "FEATURE_REFERENCE_RECONCILIATION_UNAVAILABLE",
             "Feature 참조 reconciliation 전달 경계가 아직 활성화되지 않았습니다.",
         )
-    context = await _require_scoped_service_principal(
-        request,
-        session,
-        token,
-        expected_digest=expected_digest,
-        scope=scope,
-        principal_id="service:feature-reference-reconciliation",
-        error_prefix="FEATURE_REFERENCE_RECONCILIATION",
+    context = _require_scoped_service_principal(
+        request, scope=scope, error_prefix="FEATURE_REFERENCE_RECONCILIATION"
     )
     return FeatureReferenceReconciliationServiceContext(
-        actor="service:feature-reference-reconciliation",
-        principal_id=context.principal_id,
+        actor=context.principal_id, principal_id=context.principal_id
     )
 
 
 async def require_feature_reference_reconciliation_read_service_principal(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
 ) -> FeatureReferenceReconciliationServiceContext:
     """M05 event lease/read scope를 exact token digest로 검증한다."""
 
-    settings = _settings(request)
-    return await _require_feature_reference_reconciliation_service_principal(
-        request,
-        session,
-        token,
-        expected_digest=settings.feature_reference_reconciliation_read_token_sha256,
-        scope="feature-reference-reconciliation:read",
+    return _require_feature_reference_reconciliation_service_principal(
+        request, scope="feature-reference-reconciliation:read"
     )
 
 
 async def require_feature_reference_reconciliation_ack_service_principal(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    token: Annotated[str | None, Security(_service_token_scheme)] = None,
+    _token: Annotated[str | None, Security(_service_token_scheme)] = None,
 ) -> FeatureReferenceReconciliationServiceContext:
     """M05 event ACK scope를 exact token digest로 검증한다."""
 
-    settings = _settings(request)
-    return await _require_feature_reference_reconciliation_service_principal(
-        request,
-        session,
-        token,
-        expected_digest=settings.feature_reference_reconciliation_ack_token_sha256,
-        scope="feature-reference-reconciliation:ack",
+    return _require_feature_reference_reconciliation_service_principal(
+        request, scope="feature-reference-reconciliation:ack"
     )
 
 
@@ -1127,15 +1038,34 @@ def require_cache_target_service_scope(
         )
 
 
-async def require_public_api_key(
-    request: Request,
-    session: Annotated[AsyncSession, Depends(get_public_api_key_session)],
-) -> None:
+def _public_api_keys(request: Request) -> PublicApiKeys | None:
+    """lifespan이 띄운 공개 키 저장소. DB 없이 뜬 앱에는 없다."""
+
+    return getattr(request.app.state, "public_api_keys", None)
+
+
+def _public_key_error(rejected: ApiKeyRejected) -> HTTPException:
+    """공용 응답(상태, 코드, ``Retry-After``)을 Map의 오류 본문 모양으로."""
+
+    problem = public_api_key_rejection(rejected)
+    return HTTPException(
+        status_code=problem.status_code,
+        detail={
+            "code": getattr(problem, "code", None),
+            "message": problem.detail,
+            "details": {},
+        },
+        headers=problem.headers,
+    )
+
+
+async def require_public_api_key(request: Request) -> None:
     """public REST surface용 Map 전용 API key를 검증한다.
 
     ADR-066/T-VN-H01 — key는 X-Kor-Travel-Map-Api-Key 헤더로만 받는다. 이전의
     ?key= 쿼리 파라미터는 access log와 Referer 헤더로 새어 나갈 수 있어 제거됐다
     (breaking change). trusted admin proxy 또는 service token 요청은 검증을 우회한다.
+    만료, 호출 한도, 사용량은 공용 저장소가 본다. 요청은 DB를 기다리지 않는다.
     """
 
     settings = _settings(request)
@@ -1148,24 +1078,13 @@ async def require_public_api_key(
         return
     if service_token_matches(request):
         return
-    key = (request.headers.get(PUBLIC_API_KEY_HEADER) or "").strip()
-    if not key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"유효한 {PUBLIC_API_KEY_HEADER} 헤더가 필요합니다.",
-        )
-    # 인증의 RC 조회를 종료한 뒤 업무 reader가 별도 RR snapshot을 시작한다.
-    # 전용 dependency이므로 다른 handler의 이미 시작된 transaction을 닫지 않는다.
-    async with session:
-        active_hashes = await cached_active_public_api_key_hashes(
-            session,
-            ttl_seconds=settings.public_api_key_cache_ttl_s,
-        )
-    if not active_hashes or not public_api_key_matches(key, active_hashes):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Map 공개 API 키가 유효하지 않습니다.",
-        )
+    keys = _public_api_keys(request)
+    try:
+        if keys is None:
+            raise ApiKeyRejected("unavailable", retry_after=5)
+        check_public_api_key(request, keys, header=PUBLIC_API_KEY_HEADER)
+    except ApiKeyRejected as rejected:
+        raise _public_key_error(rejected) from None
 
 
 def require_metrics_token(request: Request) -> None:

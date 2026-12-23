@@ -973,6 +973,7 @@ OPS_RECORD_RETENTION: Final[tuple[tuple[str, str, timedelta], ...]] = (
     ("ops.ops_request_log", "at", timedelta(days=7)),
     ("ops.ops_call_log", "started_at", timedelta(days=30)),
     ("ops.ops_action", "created_at", timedelta(days=400)),
+    ("ops.public_api_keys_usage", "day", timedelta(days=90)),
 )
 #: 표 하나의 삭제 예산(초). 넘기면 남은 행은 다음 날 run이 지운다.
 OPS_RECORD_PURGE_BUDGET_SECONDS: Final[float] = 300.0
@@ -1014,8 +1015,8 @@ async def _delete_old_loads(engine: Any) -> int:
 async def purge_ops_records_op(context: OpExecutionContext) -> dict[str, object]:
     """보존 기간이 지난 운영 로그·요청·호출·동작 감사 행을 지운다(공용 운영 콘솔 §11).
 
-    ``ops_log`` 14일·``ops_request_log`` 7일·``ops_call_log`` 30일·``ops_action`` 400일. 수집 부하
-    기록은 common이 정한 기간과 개수만 남긴다. 정비 역할
+    ``ops_log`` 14일·``ops_request_log`` 7일·``ops_call_log`` 30일·``ops_action`` 400일·공개 키
+    사용량 90일. 수집 부하 기록은 common이 정한 기간과 개수만 남긴다. 정비 역할
     (``ktm_feature_service``)의 DELETE다. 어느 표든 실패하면 다른 표를 다 지운 뒤 op를 실패시킨다.
     """
     client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))

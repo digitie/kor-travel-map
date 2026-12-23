@@ -19,7 +19,7 @@ from kortravelmap.api.settings import (
     _INBOUND_DIGEST_CREDENTIALS,
     _INBOUND_RAW_CREDENTIALS,
     ApiSettings,
-    inbound_credentials,
+    _inbound_credential_inventory,
 )
 
 ADMIN_PROXY_SECRET = "admin-proxy-secret-000000000000000000000000"
@@ -501,7 +501,8 @@ def test_each_slot_alone_is_accepted_and_listed() -> None:
 
     for name, slot in _CREDENTIAL_SLOTS:
         settings = _settings_sharing_one_credential(slot)
-        assert name in {credential.name for credential in inbound_credentials(settings)}, slot
+        credentials, _problems = _inbound_credential_inventory(settings)
+        assert name in {credential.name for credential in credentials}, slot
 
 
 @pytest.mark.unit

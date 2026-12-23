@@ -333,7 +333,9 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/admin/poi-cache-targets": RoutePolicy.OPERATOR,
     "/v1/admin/poi-cache-targets/{external_system}/{target_key}": (RoutePolicy.OPERATOR),
     "/v1/admin/public-api-keys": RoutePolicy.OPERATOR,
+    "/v1/admin/public-api-keys/{public_api_key_id}": RoutePolicy.OPERATOR,
     "/v1/admin/public-api-keys/{public_api_key_id}/revoke": RoutePolicy.OPERATOR,
+    "/v1/admin/public-api-keys/{public_api_key_id}/usage": RoutePolicy.OPERATOR,
     "/v1/admin/settings": RoutePolicy.OPERATOR,
     # Retired restore URI도 router 조립 뒤 policy matrix의 인증 검사를 받아야 한다.
     # OpenAPI에는 숨기지만, 인증된 operator에게만 compatibility 410을 반환한다.

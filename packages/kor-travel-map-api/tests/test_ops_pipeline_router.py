@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -51,6 +50,7 @@ from kortravelmap.providers.mois import (
     MOIS_SOURCE_SYNC_FULL_COVERAGE,
 )
 from kortravelmap.providers.mois import PROVIDER_NAME as MOIS_PROVIDER_NAME
+from sqlalchemy.exc import SQLAlchemyError
 
 from kortravelmap.api import dagster_graphql as dagster_mod
 from kortravelmap.api import dagster_query_service as dagster_query

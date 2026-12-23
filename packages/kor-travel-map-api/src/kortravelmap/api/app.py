@@ -30,6 +30,8 @@ import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from kortravelcommon.external_keys.runtime import PublicApiKeys
+from kortravelcommon.service_tokens import ServiceTokenUsage
 from kortravelcommon.validation import safe_validation_errors
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError, GeoRequestError
 from kortravelmap.infra import (
@@ -75,6 +77,7 @@ from kortravelmap.api.domain_command_service import (
 )
 from kortravelmap.api.ops_telemetry import OpsTelemetry, install_request_id_middleware
 from kortravelmap.api.prometheus import PrometheusMetrics, route_template
+from kortravelmap.api.public_keys import PUBLIC_API_KEY_TABLES
 from kortravelmap.api.request_timing import (
     RequestDbTiming,
     bind_request_db_timing,
@@ -147,11 +150,16 @@ from kortravelmap.api.routers.ops_live import (
     build_ops_live_router,
     build_ops_resource_reader,
 )
-from kortravelmap.api.settings import ApiSettings
+from kortravelmap.api.settings import (
+    ApiSettings,
+    cache_target_service_keys,
+    inbound_service_keys,
+)
 
 __all__ = ["app", "create_app"]
 
 _logger = logging.getLogger(__name__)
+_METRIC_PREFIX = "kor_travel_map"
 
 
 _ERROR_CODE_BY_STATUS: dict[int, str] = {
@@ -939,6 +947,19 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
                 expected_login="ktm_feature_service",
             )
         await telemetry.start()
+        public_keys: PublicApiKeys | None = None
+        if core_settings.pg_dsn is not None:
+            # DB를 읽지 못해도 앱은 뜬다. 그동안 외부 키로 온 요청만 503이다.
+            public_keys = PublicApiKeys(
+                await get_engine(),
+                PUBLIC_API_KEY_TABLES,
+                server_keys=(
+                    *inbound_service_keys(settings),
+                    *cache_target_service_keys(settings),
+                ),
+            )
+            application.state.public_api_keys = public_keys
+            await public_keys.start()
         await _verify_kor_travel_geo_credentials(core_settings)
         bridge_runtime = None
         if settings.ops_bridge_enabled:
@@ -963,6 +984,8 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         finally:
             if bridge_runtime is not None:
                 await bridge_runtime.close()
+            if public_keys is not None:
+                await public_keys.stop()
             await telemetry.stop()
             live_hub = getattr(application.state, "ops_live_hub", None)
             if live_hub is not None:
@@ -1006,6 +1029,15 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     telemetry = OpsTelemetry(settings)
     application.state.ops_telemetry = telemetry
     application.add_middleware(DagsterHttpClientMiddleware)
+    # 키를 바꿀 때 옛 키를 꺼도 되는지 이 지표로 본다.
+    service_token_usage = ServiceTokenUsage(
+        _METRIC_PREFIX,
+        [
+            key.name
+            for key in (*inbound_service_keys(settings), *cache_target_service_keys(settings))
+        ],
+    )
+    application.state.service_token_usage = service_token_usage
 
     prometheus_metrics: PrometheusMetrics | None = None
     if settings.prometheus_metrics_enabled:
@@ -1017,6 +1049,12 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         configure_prometheus_metrics(prometheus_metrics)
         prometheus_metrics.bind_db_pool_status(pool_status)
         prometheus_metrics.bind_ops_telemetry_drops(telemetry.dropped)
+
+        def public_key_exposition() -> bytes:
+            keys = getattr(application.state, "public_api_keys", None)
+            return b"" if keys is None else bytes(keys.exposition(_METRIC_PREFIX))
+
+        prometheus_metrics.bind_exposition(service_token_usage.exposition, public_key_exposition)
         endpoint_metrics = prometheus_metrics
 
         # ADR-066 결정 4 (T-VN-02) — `/metrics`는 scrape identity(management

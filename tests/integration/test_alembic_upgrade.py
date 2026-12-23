@@ -85,6 +85,11 @@ _UNMAPPED_TABLE_COLUMNS: dict[
         ("created_by", "text", False),
         ("revoked_at", "timestamp with time zone", False),
         ("revoked_by", "text", False),
+        ("scopes", "text[]", True),
+        ("expires_at", "timestamp with time zone", False),
+        ("per_minute", "integer", False),
+        ("per_day", "integer", False),
+        ("sites", "text[]", False),
     },
     ("ops", "admin_auth_events"): {
         ("auth_event_id", "uuid", True),
@@ -455,6 +460,8 @@ _UNMAPPED_TABLE_CONSTRAINTS: dict[tuple[str, str], set[tuple[str, str]]] = {
         ("public_api_keys_label_check", "c"),
         ("public_api_keys_state_check", "c"),
         ("public_api_keys_check", "c"),
+        ("ck_public_api_keys_scopes", "c"),
+        ("ck_public_api_keys_limits", "c"),
     },
     ("ops", "admin_auth_events"): {
         ("admin_auth_events_pkey", "p"),

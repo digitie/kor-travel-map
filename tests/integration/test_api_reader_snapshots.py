@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -252,18 +253,17 @@ async def test_cold_public_key_auth_and_snapshot_share_one_connection_pool(
     monkeypatch: pytest.MonkeyPatch,
     concurrent_requests: int,
 ) -> None:
+    from kortravelcommon.external_keys.runtime import PublicApiKeys
+    from kortravelcommon.external_keys.store import issue_public_api_key
     from kortravelmap.api.auth import PUBLIC_API_KEY_HEADER
+    from kortravelmap.api.public_keys import PUBLIC_API_KEY_TABLES
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    from kortravelmap.infra.public_api_keys import (
-        create_public_api_key,
-        invalidate_public_api_key_cache,
-    )
-
     async with AsyncSession(migrated_engine) as writer, writer.begin():
-        key = await create_public_api_key(writer, label="reader-pool", created_by="local-test")
-    invalidate_public_api_key_cache()
-    # 연결 하나로 auth와 snapshot을 차례로 쓰는지 본다. 요청이 연결 둘을 쥐면 둘째 checkout이
+        key = await issue_public_api_key(
+            writer, PUBLIC_API_KEY_TABLES, label="reader-pool", created_by="local-test"
+        )
+    # 연결 하나로 키 목록과 snapshot을 차례로 읽는지 본다. 요청이 연결 둘을 쥐면 둘째 checkout이
     # 끝내 기다리다 실패한다. 직렬로 도는 요청 셋이 느린 runner에서 0.25초 대기를 넘겨
     # 오탐이 났으므로 대기를 5초로 둔다(교착은 여전히 5초 뒤 실패로 드러난다).
     bounded = create_async_engine(
@@ -271,33 +271,47 @@ async def test_cold_public_key_auth_and_snapshot_share_one_connection_pool(
     )
     monkeypatch.setattr(api_db, "_get_engine", lambda: bounded)
     app = create_app(ApiSettings(public_api_key_required=True, vworld_api_key=None))
+    keys = PublicApiKeys(bounded, PUBLIC_API_KEY_TABLES)
+    app.state.public_api_keys = keys
+    assert await keys.refresh()
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app, raise_app_exceptions=False), base_url="http://test"
         ) as client:
             responses = await asyncio.gather(
                 *(
-                    client.get(f"/v1/features/{_FIRST}", headers={PUBLIC_API_KEY_HEADER: key.key})
+                    client.get(f"/v1/features/{_FIRST}", headers={PUBLIC_API_KEY_HEADER: key.value})
                     for _ in range(concurrent_requests)
                 )
             )
             assert all(response.status_code == 200 for response in responses)
             assert all(response.json()["data"]["name"] == "old" for response in responses)
             assert bounded.pool.checkedout() == 0
-            invalidate_public_api_key_cache()
             rejected = await client.get(
                 f"/v1/features/{_FIRST}", headers={PUBLIC_API_KEY_HEADER: "invalid-local-key"}
             )
             assert rejected.status_code == 401
+        # 요청은 호출 수를 메모리에만 세고 DB에는 모아서 쓴다.
+        assert await keys.flush()
         assert bounded.pool.checkedout() == 0
+        async with migrated_engine.connect() as connection:
+            counted = await connection.scalar(
+                text("SELECT sum(requests) FROM ops.public_api_keys_usage WHERE key_id = :id"),
+                {"id": UUID(key.record.id)},
+            )
+        assert counted == concurrent_requests
     finally:
         await bounded.dispose()
-        invalidate_public_api_key_cache()
         async with migrated_engine.begin() as connection:
-            await connection.execute(
-                text("DELETE FROM ops.public_api_keys WHERE public_api_key_id=CAST(:id AS uuid)"),
-                {"id": key.item.public_api_key_id},
-            )
+            for table, column in (
+                ("public_api_keys_usage", "key_id"),
+                ("public_api_keys_counters", "key_id"),
+                ("public_api_keys", "public_api_key_id"),
+            ):
+                await connection.execute(
+                    text(f"DELETE FROM ops.{table} WHERE {column} = :id"),
+                    {"id": UUID(key.record.id)},
+                )
 
 
 @pytest.mark.parametrize("snapshot", [False, True], ids=["rc-counterexample", "repeatable-read"])

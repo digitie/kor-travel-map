@@ -477,6 +477,11 @@ _COMMAND_REGISTRY: Final[dict[OperationKey, CommandPolicy]] = {
         "POST",
         "/v1/admin/public-api-keys/{public_api_key_id}/revoke",
     ): _domain("admin.public-api-key.revoke", _DESTRUCTIVE_RESULT),
+    ("PATCH", "/v1/admin/public-api-keys/{public_api_key_id}"): _domain(
+        "admin.public-api-key.update",
+        _MUTATION_RESULT,
+        fingerprint_version=2,
+    ),
     ("POST", "/v1/admin/public-api-keys"): _non_retryable(
         "key 원문은 최초 응답에서만 노출하며 terminal ledger에 secret을 저장하지 않음"
     ),

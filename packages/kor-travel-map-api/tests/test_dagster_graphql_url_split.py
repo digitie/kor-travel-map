@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 from kortravelmap.infra.pipeline_repo import PipelineStatusCounts
 
 from kortravelmap.api import dagster_graphql as dagster_mod
-from kortravelmap.api import dagster_schedule_service
 from kortravelmap.api.app import create_app
 from kortravelmap.api.dagster_graphql import DagsterUrlConfigurationError, dagster_urls
 from kortravelmap.api.db import get_session

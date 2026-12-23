@@ -425,11 +425,19 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
                 )
         assert await _raw_version(admin_dsn) == (_HEAD,)
         assert await paused() == 0
+        # 489를 내리면 공개 키의 사용량 표 두 개만 사라진다.
+        await asyncio.to_thread(command.downgrade, config, "488_common_admin_tables")
+        assert await _raw_version(admin_dsn) == ("488_common_admin_tables",)
+        with_common = await tables()
+        assert head_tables - with_common == {
+            "ops.public_api_keys_counters",
+            "ops.public_api_keys_usage",
+        }
         # 488을 내리면 부하 표만 사라지고 주기 표가 옛 이름으로 돌아온다.
         await asyncio.to_thread(command.downgrade, config, "487_retire_forest_datasets")
         assert await _raw_version(admin_dsn) == ("487_retire_forest_datasets",)
         before_common = await tables()
-        assert head_tables - before_common == {
+        assert with_common - before_common == {
             "ops.collection_run_load",
             "ops.collection_run_load_watch",
             "ops.dagster_schedule_settings",

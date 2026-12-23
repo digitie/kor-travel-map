@@ -71,6 +71,7 @@ _DOWNGRADE_TARGETS = frozenset(
         "485_forest_overlap_pause",
         "486_mois_authority_identity",
         "487_retire_forest_datasets",
+        "488_common_admin_tables",
     }
 )
 

@@ -328,6 +328,9 @@ _OPS_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "poi_cache_targets": _ORDINARY_OPS,
     "provider_refresh_policies": _ORDINARY_OPS,
     "public_api_keys": _ORDINARY_OPS,
+    # 489: 공개 키의 호출 수. API가 모아서 쓰고 정리 작업이 오래된 사용량을 지운다.
+    "public_api_keys_counters": _ORDINARY_OPS,
+    "public_api_keys_usage": _ORDINARY_OPS,
     "tvn36_legacy_freeze_preflight_manifest": _ORDINARY_OPS,
     # ── 아래는 좁힌 결정(심사 완료) ──
     # T-VN-40C service export is the only runtime reader.  The immutable

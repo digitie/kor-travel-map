@@ -188,6 +188,7 @@ class PrometheusMetrics:
         )
         self.db_pool_overflow.set_function(lambda: self._db_pool_status_value(1))
         self._ops_dropped_source: Callable[[], Mapping[str, int]] | None = None
+        self._expositions: tuple[Callable[[], bytes], ...] = ()
         self.ops_records_dropped = Gauge(
             "kor_travel_map_ops_records_dropped",
             "Ops telemetry records dropped by the loss-tolerant sinks since process start "
@@ -295,6 +296,10 @@ class PrometheusMetrics:
         """운영 텔레메트리 싱크별 버린 수를 scrape 때 ``source``에서 읽는다."""
         self._ops_dropped_source = source
 
+    def bind_exposition(self, *sources: Callable[[], bytes]) -> None:
+        """공용 모듈이 직접 만드는 노출 텍스트를 registry 뒤에 붙인다."""
+        self._expositions = sources
+
     def _ops_dropped_value(self, sink: str) -> float:
         source = self._ops_dropped_source
         if source is None:
@@ -303,7 +308,9 @@ class PrometheusMetrics:
 
     def response(self) -> Response:
         """Return the current registry in Prometheus exposition format."""
-        return metrics_response(self.registry)
+        response = metrics_response(self.registry)
+        body = b"".join([bytes(response.body), *(source() for source in self._expositions)])
+        return Response(body, media_type=response.media_type)
 
 
 def _set_request_metric_labels(

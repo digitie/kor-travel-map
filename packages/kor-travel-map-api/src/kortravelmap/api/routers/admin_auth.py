@@ -6,25 +6,39 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from time import perf_counter
-from typing import Annotated, Literal
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from kortravelcommon.admin_checks import CheckRegistry, Status
 from kortravelcommon.admin_checks import CheckResult as CommonCheckResult
+from kortravelcommon.external_keys.api import (
+    PublicApiKeyIssue,
+    PublicApiKeyIssued,
+    PublicApiKeyItem,
+    PublicApiKeyUpdate,
+    PublicApiKeyUsageItem,
+    issued_item,
+    key_item,
+    usage_items,
+)
+from kortravelcommon.external_keys.store import (
+    KST,
+    PublicApiKeyNotEditable,
+    issue_public_api_key,
+    list_public_api_keys,
+    public_api_key_usage,
+    revoke_public_api_key,
+    update_public_api_key,
+)
 from kortravelmap.infra.auth_event_repo import (
     AdminAuthEventOutcome,
     AdminAuthEventRow,
     AdminAuthEventType,
     list_admin_auth_events,
     record_admin_auth_event,
-)
-from kortravelmap.infra.public_api_keys import (
-    PublicApiKeyRow,
-    create_public_api_key,
-    list_public_api_keys,
-    revoke_public_api_key,
 )
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -37,6 +51,7 @@ from kortravelmap.api.domain_command_service import (
     commit_domain_command_transaction,
     idempotent_domain_command,
 )
+from kortravelmap.api.public_keys import PUBLIC_API_KEY_TABLES
 from kortravelmap.api.response import Meta, make_meta
 
 __all__ = ["router"]
@@ -107,9 +122,6 @@ class AdminAuthEventListResponse(BaseModel):
     meta: Meta
 
 
-PublicApiKeyState = Literal["active", "revoked"]
-
-
 class AdminIdentityData(BaseModel):
     """공용 ``AdminIdentity``가 rail 하단에 보여 줄 현재 actor와 실효 역할(낮은 권한부터)."""
 
@@ -126,49 +138,18 @@ class AdminIdentityResponse(BaseModel):
     meta: Meta
 
 
-class PublicApiKeyRecord(BaseModel):
-    """저장된 public API key 메타데이터. 원문 key는 포함하지 않는다."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    public_api_key_id: str
-    key_hint: str = Field(min_length=6, max_length=12)
-    state: PublicApiKeyState
-    created_at: datetime
-    label: str | None = None
-    created_by: str | None = None
-    revoked_at: datetime | None = None
-    revoked_by: str | None = None
-
-
-class PublicApiKeyCreateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    label: str | None = Field(default=None, min_length=1, max_length=80)
-
-
-class PublicApiKeyCreateData(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    key: str = Field(
-        min_length=32,
-        max_length=32,
-        pattern=r"^[0-9A-Za-z]{32}$",
-        description="생성 직후 한 번만 반환되는 VWorld 형식 public API key",
-    )
-    item: PublicApiKeyRecord
-
-
 class PublicApiKeyListData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    items: list[PublicApiKeyRecord]
+    items: list[PublicApiKeyItem]
 
 
-class PublicApiKeyCreateResponse(BaseModel):
+class PublicApiKeyIssuedResponse(BaseModel):
+    """원문은 이 응답에 한 번만 나온다."""
+
     model_config = ConfigDict(extra="forbid")
 
-    data: PublicApiKeyCreateData
+    data: PublicApiKeyIssued
     meta: Meta
 
 
@@ -182,8 +163,44 @@ class PublicApiKeyListResponse(BaseModel):
 class PublicApiKeyResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    data: PublicApiKeyRecord
+    data: PublicApiKeyItem
     meta: Meta
+
+
+class PublicApiKeyUsageData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[PublicApiKeyUsageItem]
+
+
+class PublicApiKeyUsageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    data: PublicApiKeyUsageData
+    meta: Meta
+
+
+#: 화면이 그리는 날 수(한국 날짜).
+_USAGE_DAYS = 30
+
+
+async def _refresh_public_api_keys(request: Request) -> AsyncIterator[None]:
+    """commit이 끝난 뒤, 응답을 보내기 전에 키 목록을 다시 읽는다. 실패한 요청은 지나친다."""
+
+    yield
+    keys = getattr(request.app.state, "public_api_keys", None)
+    if keys is not None:
+        await keys.refresh()
+
+
+_refresh_after_commit = Depends(_refresh_public_api_keys, scope="function")
+
+
+def _key_not_found(public_api_key_id: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"active public API key not found: {public_api_key_id}",
+    )
 
 
 def _auth_record(row: AdminAuthEventRow) -> AdminAuthEventRecord:
@@ -199,19 +216,6 @@ def _auth_record(row: AdminAuthEventRow) -> AdminAuthEventRecord:
         user_agent=row.user_agent,
         request_id=row.request_id,
         created_at=row.created_at,
-    )
-
-
-def _key_record(row: PublicApiKeyRow) -> PublicApiKeyRecord:
-    return PublicApiKeyRecord(
-        public_api_key_id=row.public_api_key_id,
-        key_hint=row.key_hint,
-        state=row.state,
-        created_at=row.created_at,
-        label=row.label,
-        created_by=row.created_by,
-        revoked_at=row.revoked_at,
-        revoked_by=row.revoked_by,
     )
 
 
@@ -278,37 +282,84 @@ async def get_public_api_keys(
     """저장된 public API key 목록. 원문 key는 반환하지 않는다."""
 
     started_at = perf_counter()
-    items = await list_public_api_keys(session, limit=page_size)
+    items = await list_public_api_keys(session, PUBLIC_API_KEY_TABLES, limit=page_size)
     return PublicApiKeyListResponse(
-        data=PublicApiKeyListData(items=[_key_record(item) for item in items]),
+        data=PublicApiKeyListData(items=[key_item(item) for item in items]),
         meta=make_meta(started_at=started_at, page_size=page_size),
     )
 
 
-@router.post("/public-api-keys", response_model=PublicApiKeyCreateResponse)
+@router.post(
+    "/public-api-keys",
+    response_model=PublicApiKeyIssuedResponse,
+    dependencies=[_refresh_after_commit],
+)
 async def post_public_api_key(
-    body: PublicApiKeyCreateRequest,
+    body: PublicApiKeyIssue,
+    response: Response,
     context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
     session: Annotated[AsyncSession, Depends(get_session)],
-) -> PublicApiKeyCreateResponse:
-    """새 public API key를 생성한다. key 원문은 이 응답에서만 노출한다."""
+) -> PublicApiKeyIssuedResponse:
+    """새 public API key를 발급한다. key 원문은 이 응답에서만 노출한다."""
 
     started_at = perf_counter()
-    result = await create_public_api_key(
-        session,
-        label=body.label,
-        created_by=context.actor,
-    )
+    try:
+        issued = await issue_public_api_key(
+            session,
+            PUBLIC_API_KEY_TABLES,
+            label=body.label,
+            created_by=context.actor,
+            per_minute=body.per_minute,
+            per_day=body.per_day,
+            scopes=body.scopes,
+            expires_at=body.expires_at,
+            sites=body.sites,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     await session.commit()
-    return PublicApiKeyCreateResponse(
-        data=PublicApiKeyCreateData(key=result.key, item=_key_record(result.item)),
-        meta=make_meta(started_at=started_at),
+    response.headers["Cache-Control"] = "no-store"
+    return PublicApiKeyIssuedResponse(
+        data=issued_item(issued), meta=make_meta(started_at=started_at)
+    )
+
+
+@router.patch(
+    "/public-api-keys/{public_api_key_id}",
+    response_model=PublicApiKeyResponse,
+    dependencies=[_refresh_after_commit],
+)
+@idempotent_domain_command("admin.public-api-key.update")
+async def patch_public_api_key(
+    public_api_key_id: str,
+    body: PublicApiKeyUpdate,
+    context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PublicApiKeyResponse:
+    """발급한 key의 한도, 만료일, 허용한 사이트를 바꾼다. 보낸 항목만 바뀐다."""
+
+    del context
+    started_at = perf_counter()
+    try:
+        change = await update_public_api_key(
+            session, PUBLIC_API_KEY_TABLES, public_api_key_id, body.changes
+        )
+    except PublicApiKeyNotEditable as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if change is None:
+        raise _key_not_found(public_api_key_id)
+    await commit_domain_command_transaction(session)
+    return PublicApiKeyResponse(
+        data=key_item(change.after), meta=make_meta(started_at=started_at)
     )
 
 
 @router.post(
     "/public-api-keys/{public_api_key_id}/revoke",
     response_model=PublicApiKeyResponse,
+    dependencies=[_refresh_after_commit],
 )
 @idempotent_domain_command("admin.public-api-key.revoke")
 async def post_revoke_public_api_key(
@@ -316,23 +367,35 @@ async def post_revoke_public_api_key(
     context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PublicApiKeyResponse:
-    """active public API key를 폐기한다."""
+    """active public API key를 폐기한다. 만료된 key도 폐기할 수 있다."""
 
     started_at = perf_counter()
     item = await revoke_public_api_key(
-        session,
-        public_api_key_id,
-        revoked_by=context.actor,
+        session, PUBLIC_API_KEY_TABLES, public_api_key_id, revoked_by=context.actor
     )
     if item is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"active public API key not found: {public_api_key_id}",
-        )
+        raise _key_not_found(public_api_key_id)
     await commit_domain_command_transaction(session)
-    return PublicApiKeyResponse(
-        data=_key_record(item),
-        meta=make_meta(started_at=started_at),
+    return PublicApiKeyResponse(data=key_item(item), meta=make_meta(started_at=started_at))
+
+
+@router.get(
+    "/public-api-keys/{public_api_key_id}/usage", response_model=PublicApiKeyUsageResponse
+)
+async def get_public_api_key_usage(
+    public_api_key_id: str,
+    _context: Annotated[AdminProxyContext, Depends(require_admin_frontend)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PublicApiKeyUsageResponse:
+    """key 하나의 최근 30일(한국 날짜) 경로별 호출 수."""
+
+    started_at = perf_counter()
+    since = datetime.now(UTC).astimezone(KST).date() - timedelta(days=_USAGE_DAYS - 1)
+    rows = await public_api_key_usage(
+        session, PUBLIC_API_KEY_TABLES, since=since, key_id=public_api_key_id
+    )
+    return PublicApiKeyUsageResponse(
+        data=PublicApiKeyUsageData(items=usage_items(rows)), meta=make_meta(started_at=started_at)
     )
 
 

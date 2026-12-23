@@ -11,9 +11,11 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _public_key_fakes import use_public_api_keys
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
+from starlette.requests import Request
 
 from kortravelmap.api.app import create_app
 from kortravelmap.api.auth import (
@@ -35,7 +37,7 @@ from kortravelmap.api.auth import (
     require_service_token,
     resolve_admin_proxy_context,
 )
-from kortravelmap.api.db import get_public_api_key_session, get_session
+from kortravelmap.api.db import get_session
 from kortravelmap.api.provider_catalog import (
     ProviderDatasetCatalogEntry,
     ProviderDatasetOperation,
@@ -78,8 +80,26 @@ def _api_settings(**overrides: Any) -> ApiSettings:
     return ApiSettings(**values)
 
 
-def _request(settings: ApiSettings) -> Any:
-    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings)))
+def _request(
+    settings: ApiSettings,
+    headers: dict[str, str] | None = None,
+    **scope: Any,
+) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "query_string": b"",
+            "client": ("198.51.100.10", 50000),
+            "headers": [
+                (name.lower().encode("ascii"), value.encode("latin-1"))
+                for name, value in (headers or {}).items()
+            ],
+            "app": SimpleNamespace(state=SimpleNamespace(settings=settings)),
+            **scope,
+        }
+    )
 
 
 def _json_body_request(settings: ApiSettings, payload: dict[str, Any]) -> Any:
@@ -103,17 +123,16 @@ def _ops_request(
     route_path: str = "/v1/ops/datasets",
     request_path: str | None = None,
     kind: str | None = None,
-) -> Any:
-    return SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(settings=settings)),
-        client=SimpleNamespace(host=peer),
-        headers=headers or {},
+    token: str | None = None,
+) -> Request:
+    return _request(
+        settings,
+        {**(headers or {}), **({} if token is None else {OPS_TOKEN_HEADER: token})},
         method=method,
+        client=(peer, 50000),
+        path=request_path or route_path,
         path_params={} if kind is None else {"kind": kind},
-        scope={
-            "path": request_path or route_path,
-            "route": SimpleNamespace(path=route_path),
-        },
+        route=SimpleNamespace(path=route_path),
     )
 
 
@@ -383,18 +402,31 @@ def test_ops_principal_validation_errors_hide_raw_secret_inputs(
 async def test_service_token_unset_allows_any() -> None:
     settings = _api_settings(service_token=None)
     # 미설정이면 헤더 유무와 무관하게 통과(raise 없음).
-    await require_service_token(_request(settings), token=None)
-    await require_service_token(_request(settings), token="anything")
+    await require_service_token(_request(settings))
+    await require_service_token(_request(settings, {SERVICE_TOKEN_HEADER: "anything"}))
 
 
 @pytest.mark.unit
 async def test_service_token_set_requires_match() -> None:
     settings = _api_settings(service_token=SecretStr("s3cr3t"))
-    await require_service_token(_request(settings), token="s3cr3t")  # 일치 → OK
-    for bad in (None, "", "wrong"):
+    await require_service_token(_request(settings, {SERVICE_TOKEN_HEADER: "s3cr3t"}))
+    for bad in ({}, {SERVICE_TOKEN_HEADER: ""}, {SERVICE_TOKEN_HEADER: "wrong"}):
         with pytest.raises(HTTPException) as exc:
-            await require_service_token(_request(settings), token=bad)
+            await require_service_token(_request(settings, bad))
         assert exc.value.status_code == 401
+
+
+@pytest.mark.unit
+async def test_service_token_accepts_current_and_next_while_rotating() -> None:
+    settings = _api_settings(
+        service_token=SecretStr("old-token"), service_token_next=SecretStr("new-token")
+    )
+    for token in ("old-token", "new-token"):
+        await require_service_token(_request(settings, {SERVICE_TOKEN_HEADER: token}))
+    done = _api_settings(service_token=SecretStr("new-token"))
+    with pytest.raises(HTTPException) as exc:
+        await require_service_token(_request(done, {SERVICE_TOKEN_HEADER: "old-token"}))
+    assert exc.value.status_code == 401
 
 
 @pytest.mark.unit
@@ -584,17 +616,15 @@ def test_ops_operator_uses_constant_time_token_and_server_actor(
     request = _ops_request(
         settings,
         headers={ADMIN_ACTOR_HEADER: "spoofed"},
-    )
-    context = require_ops_operator(
-        request,
         token=OPS_READ_TOKEN,
-        scope="ops:read",
     )
+    context = require_ops_operator(request, scope="ops:read")
     assert context.actor == OPS_ACTOR
-    assert compared == [
-        (OPS_READ_TOKEN, OPS_READ_TOKEN),
-        (OPS_READ_TOKEN, OPS_CANCEL_TOKEN),
-    ]
+    # 맞는 키를 찾아도 멈추지 않고 모든 키와 비교한다. 키를 볼 때와 권한을 볼 때 한 번씩이다.
+    presented, cancel = (
+        hashlib.sha256(token.encode()).hexdigest() for token in (OPS_READ_TOKEN, OPS_CANCEL_TOKEN)
+    )
+    assert compared == [(presented, presented), (presented, cancel)] * 2
 
 
 @pytest.mark.unit
@@ -627,12 +657,9 @@ def test_ops_cancel_token_is_bound_to_exact_import_job_cancel_route() -> None:
             "/v1/ops/pipeline/executions/import_job/11111111-1111-1111-1111-111111111111/cancel"
         ),
         kind="import_job",
-    )
-    context = require_ops_operator(
-        exact_cancel,
         token=OPS_CANCEL_TOKEN,
-        scope="ops:cancel",
     )
+    context = require_ops_operator(exact_cancel, scope="ops:cancel")
     assert context.actor == OPS_ACTOR
 
     update_request_cancel = _ops_request(
@@ -643,13 +670,10 @@ def test_ops_cancel_token_is_bound_to_exact_import_job_cancel_route() -> None:
             "/v1/ops/pipeline/executions/update_request/11111111-1111-1111-1111-111111111111/cancel"
         ),
         kind="update_request",
+        token=OPS_CANCEL_TOKEN,
     )
     with pytest.raises(HTTPException) as exc:
-        require_ops_operator(
-            update_request_cancel,
-            token=OPS_CANCEL_TOKEN,
-            scope="ops:cancel",
-        )
+        require_ops_operator(update_request_cancel, scope="ops:cancel")
     assert exc.value.status_code == 403
     assert exc.value.detail["code"] == "OPS_SCOPE_FORBIDDEN"
 
@@ -669,8 +693,7 @@ def test_ops_fixture_token_is_bound_to_exact_fixture_routes() -> None:
         ("POST", f"{fixture_path}/finalize"),
     ):
         context = require_ops_fixture_principal(
-            _ops_request(settings, method=method, request_path=path),
-            token=OPS_FIXTURE_TOKEN,
+            _ops_request(settings, method=method, request_path=path, token=OPS_FIXTURE_TOKEN),
             scope="ops:fixture",
         )
         assert context.actor == OPS_FIXTURE_ACTOR
@@ -691,8 +714,7 @@ def test_ops_fixture_token_is_bound_to_exact_fixture_routes() -> None:
     ):
         with pytest.raises(HTTPException) as exc:
             require_ops_fixture_principal(
-                _ops_request(settings, method=method, request_path=path),
-                token=token,
+                _ops_request(settings, method=method, request_path=path, token=token),
                 scope=scope,
             )
         assert exc.value.status_code == expected_status
@@ -727,11 +749,7 @@ def test_ops_operator_rejects_missing_invalid_or_excess_scope(
         ops_read_token=SecretStr(OPS_READ_TOKEN),
     )
     with pytest.raises(HTTPException) as exc:
-        require_ops_operator(
-            _ops_request(settings, method=method),
-            token=token,
-            scope=scope,
-        )
+        require_ops_operator(_ops_request(settings, method=method, token=token), scope=scope)
     assert exc.value.status_code == expected_status
     assert exc.value.detail["code"] == expected_code
 
@@ -777,7 +795,6 @@ def _client(settings: ApiSettings) -> TestClient:
         yield _FakeSession()
 
     app.dependency_overrides[get_session] = _fake_session
-    app.dependency_overrides[get_public_api_key_session] = _fake_session
     return TestClient(app, client=("127.0.0.1", 50000))
 
 
@@ -1335,6 +1352,7 @@ def test_public_api_key_required_rejects_vworld_fallback_without_active_key() ->
             vworld_api_key=SecretStr("vw-test-key"),
         )
     )
+    use_public_api_keys(client.app)
     assert (
         client.get(
             "/v1/categories",
@@ -1355,25 +1373,15 @@ def test_public_api_key_required_rejects_vworld_fallback_without_active_key() ->
 
 
 @pytest.mark.unit
-def test_public_api_key_required_accepts_only_active_map_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kortravelmap.infra.public_api_keys import hash_public_api_key
-
-    from kortravelmap.api import auth as auth_module
-
+def test_public_api_key_required_accepts_only_active_map_key() -> None:
     map_key = "map-public-api-key-000000000001"
-    monkeypatch.setattr(
-        auth_module,
-        "cached_active_public_api_key_hashes",
-        AsyncMock(return_value=frozenset({hash_public_api_key(map_key)})),
-    )
     client = _client(
         _api_settings(
             public_api_key_required=True,
             vworld_api_key=SecretStr("vworld-provider-key"),
         )
     )
+    use_public_api_keys(client.app, map_key)
 
     assert (
         client.get(

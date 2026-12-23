@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from kortravelmap.infra.public_api_keys import PublicApiKeyCreateResult, PublicApiKeyRow
+from kortravelcommon.external_keys.store import IssuedKey, PublicApiKeyRecord
 from pydantic import SecretStr
 
 from kortravelmap.api.admin_roles import (
@@ -31,7 +31,7 @@ from kortravelmap.api.auth import (
     ADMIN_PROXY_SECRET_HEADER,
     require_admin_destructive_enabled,
 )
-from kortravelmap.api.db import get_public_api_key_session, get_session
+from kortravelmap.api.db import get_session
 from kortravelmap.api.ops_actions import ACTION_SPECS, ActionPrincipal, role_problem
 from kortravelmap.api.route_policy import RoutePolicyError, assert_route_policy_wiring
 from kortravelmap.api.settings import ApiSettings
@@ -66,21 +66,33 @@ def _client(monkeypatch: pytest.MonkeyPatch, **overrides: Any) -> TestClient:
     from kortravelmap.api.routers import admin_auth
 
     now = datetime(2026, 12, 17, tzinfo=UTC)
-    row = PublicApiKeyRow(
-        public_api_key_id="pak_1", key_hint="abcdef", state="active", created_at=now
+    row = PublicApiKeyRecord(
+        id="pak_1",
+        label="시험",
+        key_hint="abcdef",
+        state="active",
+        scopes=("public:read",),
+        created_at=now,
+        created_by="admin",
+        expires_at=None,
+        revoked_at=None,
+        revoked_by=None,
+        per_minute=None,
+        per_day=None,
+        sites=None,
     )
 
-    async def _list_keys(*_args: object, **_kwargs: object) -> list[PublicApiKeyRow]:
+    async def _list_keys(*_args: object, **_kwargs: object) -> list[PublicApiKeyRecord]:
         return [row]
 
-    async def _create_key(*_args: object, **_kwargs: object) -> PublicApiKeyCreateResult:
-        return PublicApiKeyCreateResult(key="A" * 32, item=row)
+    async def _create_key(*_args: object, **_kwargs: object) -> IssuedKey:
+        return IssuedKey("A" * 32, row)
 
     async def _list_events(*_args: object, **_kwargs: object) -> list[Any]:
         return []
 
     monkeypatch.setattr(admin_auth, "list_public_api_keys", _list_keys)
-    monkeypatch.setattr(admin_auth, "create_public_api_key", _create_key)
+    monkeypatch.setattr(admin_auth, "issue_public_api_key", _create_key)
     monkeypatch.setattr(admin_auth, "list_admin_auth_events", _list_events)
 
     app = create_app(_settings(**overrides))
@@ -89,7 +101,6 @@ def _client(monkeypatch: pytest.MonkeyPatch, **overrides: Any) -> TestClient:
         yield _FakeSession()
 
     app.dependency_overrides[get_session] = _session
-    app.dependency_overrides[get_public_api_key_session] = _session
     return TestClient(app, client=("127.0.0.1", 50000))
 
 
@@ -123,7 +134,9 @@ def test_header_and_env_names_follow_common_contract() -> None:
         ("DELETE", "/v1/admin/files/{file_id}", "operator"),
         ("POST", "/v1/admin/public-api-keys", "admin"),
         ("post", "/v1/admin/public-api-keys/{public_api_key_id}/revoke", "admin"),
+        ("PATCH", "/v1/admin/public-api-keys/{public_api_key_id}", "admin"),
         ("GET", "/v1/admin/public-api-keys", "viewer"),
+        ("GET", "/v1/admin/public-api-keys/{public_api_key_id}/usage", "viewer"),
         ("GET", "/v1/admin/auth-events", "admin"),
         ("POST", "/v1/admin/auth-events", "viewer"),
         ("GET", "/v1/admin/settings", "viewer"),
@@ -242,12 +255,18 @@ def test_public_api_key_write_and_auth_event_read_need_admin(
 ) -> None:
     client = _client(monkeypatch)
     assert client.get("/v1/admin/public-api-keys", headers=_bff("viewer")).status_code == 200
+    issue = {"label": "시험"}
     for roles in ("viewer", "operator"):
-        denied = client.post("/v1/admin/public-api-keys", json={}, headers=_bff(roles))
+        denied = client.post("/v1/admin/public-api-keys", json=issue, headers=_bff(roles))
         assert denied.status_code == 403
+        edited = client.patch(
+            "/v1/admin/public-api-keys/pak_1", json={"per_day": 10}, headers=_bff(roles)
+        )
+        assert edited.status_code == 403
         assert client.get("/v1/admin/auth-events", headers=_bff(roles)).status_code == 403
-    created = client.post("/v1/admin/public-api-keys", json={}, headers=_bff("admin"))
-    assert created.status_code == 200
+    created = client.post("/v1/admin/public-api-keys", json=issue, headers=_bff("admin"))
+    assert created.status_code == 200, created.text
+    assert created.headers["cache-control"] == "no-store"
     assert client.get("/v1/admin/auth-events", headers=_bff("admin")).status_code == 200
 
 
