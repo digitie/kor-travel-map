@@ -1,6 +1,6 @@
 """관리 화면에서 바꾸는 외부 서비스 키의 이름과 연결. 값은 모두 시험용이다.
 
-저장과 읽기의 규칙은 공용 계약 시험이 실제 DB로 본다(``tests/integration/test_provider_credentials.py``).
+저장과 읽기의 규칙은 공용 계약 시험이 실제 DB로 본다(``tests/integration``의 같은 이름 파일).
 """
 
 from __future__ import annotations

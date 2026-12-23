@@ -507,6 +507,12 @@
         "486_mois_authority_identity"
       ],
       "revision": "487_retire_forest_datasets"
+    },
+    {
+      "down_revision": [
+        "487_retire_forest_datasets"
+      ],
+      "revision": "488_common_admin_tables"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

@@ -15,8 +15,8 @@ import httpx
 import psycopg
 import pytest
 from dagster import build_init_resource_context
-from kortravelmap.geocoding import GeoCallStats
 from kortravelcommon.provider_keys import ProviderKeys, ProviderKeyUnavailable
+from kortravelmap.geocoding import GeoCallStats
 from kortravelmap.infra import provider_credentials
 from kortravelmap.settings import KorTravelMapSettings
 from pydantic import SecretStr

@@ -4,24 +4,17 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from pathlib import Path
 from typing import Any, Final
-from urllib.parse import urlsplit, urlunsplit
-from uuid import uuid4
 
 import pytest
 from alembic.config import Config
 
 from alembic import command
-from kortravelmap.infra.db import normalize_async_dsn
-from tests.integration._application_300_bootstrap import (
-    alembic_schema_owner_role,
-    bootstrapped_application_300_migrator_dsn,
-)
+from tests.integration._application_300_bootstrap import alembic_schema_owner_role
+from tests.integration._revision_db import database_at_revision
 
 pytestmark = pytest.mark.integration
 
-_ROOT: Final = Path(__file__).resolve().parents[2]
 _BEFORE: Final = "486_mois_authority_identity"
 _AFTER: Final = "487_retire_forest_datasets"
 
@@ -49,54 +42,10 @@ _POINTS_JOB: Final = "feature_place_knps_points_job"
 _FOREST_PROVIDERS: Final = "('python-knps-api', 'python-krforest-api', 'python-krmount-api')"
 
 
-def _with_database(url: str, database: str) -> str:
-    return urlunsplit(urlsplit(url)._replace(path=f"/{database}"))
-
-
-async def _connect(url: str) -> Any:
-    import asyncpg
-
-    parts = urlsplit(url)
-    return await asyncpg.connect(
-        user=parts.username,
-        password=parts.password,
-        host=parts.hostname,
-        port=parts.port,
-        database=(parts.path or "/postgres").lstrip("/"),
-    )
-
-
-async def _admin_execute(url: str, statement: str) -> None:
-    connection = await _connect(url)
-    try:
-        await connection.execute(statement)
-    finally:
-        await connection.close()
-
-
 @pytest.fixture
 async def db_at_486(pg_container: object) -> AsyncIterator[tuple[Config, Any]]:
-    """fresh DB를 486까지만 올린다. (Config, superuser 연결)."""
-    raw_dsn = pg_container.get_connection_url()  # type: ignore[attr-defined]
-    database = f"forest_retire_{uuid4().hex}"
-    await _admin_execute(raw_dsn, f'CREATE DATABASE "{database}"')
-    superuser_dsn = _with_database(raw_dsn, database)
-    config = Config(str(_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(_ROOT / "alembic"))
-    try:
-        config.set_main_option(
-            "sqlalchemy.url",
-            await bootstrapped_application_300_migrator_dsn(normalize_async_dsn(superuser_dsn)),
-        )
-        with alembic_schema_owner_role():
-            await asyncio.to_thread(command.upgrade, config, _BEFORE)
-        connection = await _connect(superuser_dsn)
-        try:
-            yield config, connection
-        finally:
-            await connection.close()
-    finally:
-        await _admin_execute(raw_dsn, f'DROP DATABASE "{database}" WITH (FORCE)')
+    async with database_at_revision(pg_container, _BEFORE) as (config, connection, _dsn):
+        yield config, connection
 
 
 async def _upgrade(config: Config) -> None:
