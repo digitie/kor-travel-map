@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from kortravelmap.infra.curation_repo import (
     _GET_COLLECTION_ID_BY_KEY_SQL,  # noqa: PLC2701 - concurrency regression
     _LIST_FEATURE_ITEMS_SQL,  # noqa: PLC2701 - EXPLAIN 대상
+    _LIST_GROUP_KEYS_SQL,  # noqa: PLC2701 - EXPLAIN 대상
     _RESOLVE_FEATURES_BATCH_SQL,  # noqa: PLC2701 - EXPLAIN 대상
     _UPSERT_COLLECTION_SQL,  # noqa: PLC2701 - concurrency regression
     CurationImportResult,
@@ -616,6 +617,75 @@ async def test_group_search_applies_every_condition_to_the_same_item(
     )
     assert [group.feature_id for group in (*first, *second)] == both
     assert last_cursor is None
+
+
+async def test_group_search_plan_reads_only_curated_features(
+    migrated_session: AsyncSession,
+) -> None:
+    """이름 검색은 큐레이션 항목의 장소만 읽고 전체 장소를 훑지 않는다."""
+
+    theme_id, source_id = await _seed_foundations(migrated_session)
+    collection = await create_curation_collection(
+        migrated_session,
+        collection_key="group-search-plan",
+        theme_id=theme_id,
+        source_id=source_id,
+        title="검색 계획 확인",
+        status="published",
+        visibility="public",
+    )
+    await add_curation_item(
+        migrated_session,
+        collection_id=collection.collection_id,
+        feature_id=_FEATURE_ID,
+        external_item_id="plan-item",
+        status="included",
+    )
+    await migrated_session.execute(
+        text(
+            """
+            INSERT INTO feature.features (feature_id, kind, name, category)
+            SELECT
+                CAST(CAST(:uuid_prefix AS text) || lpad(g::text, 12, '0') AS uuid),
+                'place', '큐레이션 밖 장소 ' || g::text, '01070100'
+            FROM generate_series(1, 5000) AS g
+            """
+        ),
+        {"uuid_prefix": _FEATURE_PERF_UUID_PREFIX},
+    )
+    for table in ("features", "curation_items", "curation_collections", "curated_themes"):
+        await migrated_session.execute(text(f"ANALYZE feature.{table}"))
+    plan = (
+        await migrated_session.execute(
+            text("EXPLAIN (FORMAT JSON) " + _LIST_GROUP_KEYS_SQL),
+            {
+                "public_only": True,
+                "theme_slug": None,
+                "edition_key": None,
+                "provider_dataset_id": None,
+                "q": "%없는 이름%",
+                "bbox_enabled": False,
+                "min_lon": None,
+                "min_lat": None,
+                "max_lon": None,
+                "max_lat": None,
+                "cursor_feature_id": None,
+                "limit": 101,
+            },
+        )
+    ).scalar_one()[0]["Plan"]
+
+    def feature_scans(node: object) -> list[dict[str, object]]:
+        if not isinstance(node, dict):
+            return []
+        found = [node] if node.get("Relation Name") == "features" else []
+        for child in node.get("Plans", []):
+            found.extend(feature_scans(child))
+        return found
+
+    scans = feature_scans(plan)
+    assert scans, plan
+    assert all("Index Cond" in scan for scan in scans), scans
 
 
 async def test_public_collection_excludes_unlinked_included_item_everywhere(
