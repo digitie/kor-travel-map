@@ -143,6 +143,8 @@ class FeatureOperationExecutionGuard:
     dagster_run_id: str
     trigger_kind: TriggerKind | None
     declared_scopes: tuple[DeclaredExecutionScope, ...] | None = None
+    disabled_datasets: tuple[str, ...] = ()
+    """갱신 정책이 꺼져 이 run을 멈추게 하는 자료. 있으면 원천도 원장도 건드리지 않는다."""
 
     async def ensure(self) -> DagsterFeatureOperationMutation | None:
         """frozen member snapshot으로 authoritative lifecycle을 전진한다."""
@@ -421,9 +423,13 @@ async def ensure_authoritative_feature_operation_guard(
     *,
     boundary: str,
 ) -> FeatureOperationExecutionGuard:
-    """I/O 직전 실제 Dagster run tag가 frozen operation key와 같은지 확인한다."""
+    """I/O 직전 실제 Dagster run tag가 frozen operation key와 같은지 확인한다.
+
+    정책으로 멈출 run은 확인 없이 돌려준다. 원천을 읽는 resource는 ``disabled_datasets``를 보고
+    빈 값을 주고, asset 본문은 :func:`_start_tracked_asset`에서 멈춘다.
+    """
     guard = require_feature_operation_guard(context, boundary=boundary)
-    if guard.operation_key is None:
+    if guard.operation_key is None or guard.disabled_datasets:
         return guard
     run_id = _context_run_id(context)
     if run_id is None:
@@ -494,7 +500,16 @@ async def _guard_from_context_async(
             declared=[scope.dataset_key for scope in declared or ()],
         )
         if disabled:
-            skip_run(context.instance, run, disabled)
+            # 여기서 던지면 재시도된다(refresh_policy_gate 모듈 설명). 본문 시작에서 멈춘다.
+            return FeatureOperationExecutionGuard(
+                client=client,
+                instance=context.instance,
+                operation_key=None,
+                memberships=(),
+                dagster_run_id=run.run_id,
+                trigger_kind=None,
+                disabled_datasets=disabled,
+            )
     if operation_key is None or trigger_kind is None:
         return FeatureOperationExecutionGuard(
             client=client,
@@ -534,6 +549,14 @@ def feature_operation_guard_resource(
     guard = context.event_loop.run_until_complete(_guard_from_context_async(context))
     if guard.operation_key is not None:
         context.event_loop.run_until_complete(guard.ensure())
+    return guard
+
+
+async def _start_tracked_asset(context: Any) -> FeatureOperationExecutionGuard:
+    """적재 asset 본문의 첫 단계. 갱신 정책이 꺼진 run은 적재 전에 여기서 끝난다."""
+    guard = await ensure_authoritative_feature_operation_guard(context, boundary="public_wrapper")
+    if guard.disabled_datasets:
+        skip_run(guard.instance, guard.dagster_run_id, guard.disabled_datasets)
     return guard
 
 
@@ -655,10 +678,7 @@ async def run_tracked_feature_asset[T](
             sharing_run_retry_budget(),
             feature_load_run_scope(feature_load_scope_for_run(context)),
         ):
-            guard = await ensure_authoritative_feature_operation_guard(
-                context,
-                boundary="public_wrapper",
-            )
+            guard = await _start_tracked_asset(context)
             if guard.operation_key is None:
                 try:
                     return await run(context)
@@ -702,10 +722,7 @@ async def ensure_tracked_multi_member_asset(
     context: Any,
 ) -> FeatureOperationExecutionGuard | None:
     """multi-member asset의 last ensure를 수행한다."""
-    guard = await ensure_authoritative_feature_operation_guard(
-        context,
-        boundary="public_wrapper",
-    )
+    guard = await _start_tracked_asset(context)
     return guard if guard.operation_key is not None else None
 
 
