@@ -5,7 +5,7 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "e94734413cac505c5c8004d963b7734e565f3153cf4785e6ca00d8cbcabd6f25"
+      "sha256": "b03b0ef616bc217a37f063974e69037af81a39234beab55e5313bb3332cca769"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
@@ -381,6 +381,11 @@
       "date": "2026-12-23",
       "task": "Map #1725, 역 키로 역 장소 찾기",
       "change": "공개 `GET /v1/features/rail-stations`와 `RailStationPlacesResponse`·`RailStationPlacesData`·`RailStationPlace` 스키마를 user·admin에 더했다. service는 그대로다."
+    },
+    {
+      "date": "2026-12-23",
+      "task": "Map #1720, 외부 서비스 API 키 관리",
+      "change": "`GET`·`PATCH /v1/admin/settings`와 스키마 5개를 admin에 더했다. user와 service는 그대로다."
     }
   ],
   "surfaces": {

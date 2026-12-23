@@ -15,6 +15,7 @@ Codex / Google Antigravity 가 **같은 파일을 공유**한다 — 내용은 �
 |------|------|
 | [agent-workflow.md](./agent-workflow.md) | 표준 1-PR 작업 흐름 (worktree → 브랜치 → Linux/WSL 편집·검증 → PR → CI green → 머지 → 동기화) + 갱신 필수 문서 |
 | [agent-failure-patterns.md](./agent-failure-patterns.md) | 본 repo에서 반복된 **실패 패턴**과 회피·복구법 (CI/로컬 괴리, 자연키, upstream drift, 테스트 격리 등) |
+| [provider-credentials.md](./provider-credentials.md) | 관리 화면에서 저장하는 외부 서비스 API 키 — 대상, 우선순위, 암호화 key 보관·교체, 484 되돌리기 |
 | [branch-protection.md](./branch-protection.md) | GitHub `main` branch protection 운영자 설정. PR 필수, required checks, force-push 차단 |
 | [docker-app.md](./docker-app.md) | 독립 Docker app 기동/중지/스모크. 고정 포트: API 12701, admin UI 12705, Dagster 12702 |
 | [c7-prod-live-e2e.md](./c7-prod-live-e2e.md) | C6c 뒤 n150 production 파괴적 C7 live E2E의 image/schema/job attestation, 실행, evidence, `BLOCKED.json` 복구 |

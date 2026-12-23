@@ -34,6 +34,68 @@ async function json(route: Route, body: unknown, status = 200, delayMs = 0) {
   await route.fulfill({ status, json: body });
 }
 
+type Credential = {
+  name: string;
+  label: string;
+  env_var: string;
+  consumer: "api" | "dagster";
+  source: "db" | "env" | "none";
+  status: { configured: boolean; hint: string | null; error: string | null };
+  updated_at: string | null;
+  updated_by: string | null;
+};
+
+function credential(name: string, label: string, consumer: "api" | "dagster", overrides: Partial<Credential> = {}): Credential {
+  return {
+    name, label, consumer, env_var: `KOR_TRAVEL_MAP_${name.toUpperCase()}`, source: "none",
+    status: { configured: false, hint: null, error: null }, updated_at: null, updated_by: null, ...overrides,
+  };
+}
+
+const CREDENTIALS = () => [
+  credential("data_go_kr_service_key", "공공데이터포털 서비스 키", "dagster"),
+  credential("seoul_open_data_api_key", "서울 열린데이터광장 인증키", "dagster"),
+  credential("place_research_api_key", "장소 조사용 OpenAI API 키", "api", {
+    source: "env", status: { configured: true, hint: "0000", error: null },
+  }),
+];
+
+type CredentialState = { writable: boolean; items: Credential[]; bodies: unknown[]; fail?: boolean };
+
+/** 키 상태를 서버처럼 바꾼다. 값은 응답에 싣지 않는다. `mockSettings` 뒤에 건다. */
+async function mockCredentials(page: Page, state: CredentialState) {
+  await page.route("**/api/proxy/v1/admin/settings", async (route) => {
+    const request = route.request();
+    if (request.method() === "PATCH") {
+      const body = request.postDataJSON() as {
+        provider_credentials?: Record<string, string>;
+        clear_provider_credentials?: string[];
+      };
+      state.bodies.push(body);
+      if (state.fail) {
+        await json(route, { code: "INTERNAL_ERROR", status: 500 }, 500);
+        return;
+      }
+      state.items = state.items.map((item) => {
+        const value = body.provider_credentials?.[item.name];
+        if (value) {
+          return {
+            ...item, source: "db", status: { configured: true, hint: value.slice(-4), error: null },
+            updated_at: "2026-12-23T01:00:00+00:00", updated_by: "e2e-admin",
+          };
+        }
+        return body.clear_provider_credentials?.includes(item.name)
+          ? credential(item.name, item.label, item.consumer)
+          : item;
+      });
+    }
+    await json(route, {
+      data: { writable: state.writable, provider_credentials: state.items },
+      meta: { duration_ms: 1, request_id: "e2e-credentials" },
+    });
+  });
+}
+
 async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCalls: number; keyCalls?: number }) {
   await page.route("**/api/proxy/**", async (route) => {
     const request = route.request();
@@ -76,6 +138,10 @@ async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCal
       await json(route, { data: state.keys[0], meta });
       return;
     }
+    if (request.method() === "GET" && path === "/v1/admin/settings") {
+      await json(route, { data: { writable: true, provider_credentials: CREDENTIALS() }, meta });
+      return;
+    }
     await route.fulfill({ status: 503, json: { detail: "unmocked" } });
   });
   await page.route(CAPABILITIES, fullMenuAccess);
@@ -111,6 +177,93 @@ test.describe("/admin/settings", () => {
     }));
     expect(focused.body).toBe(false);
     expect(focused.slot).toBe("settings-notice");
+  });
+
+  for (const width of [390, 1280]) {
+    test(`외부 서비스 키를 저장·교체·삭제하고 값은 화면에 남기지 않는다(${width}px)`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+      await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
+      const state: CredentialState = { writable: true, items: CREDENTIALS(), bodies: [] };
+      await mockCredentials(page, state);
+      await page.goto("/admin/settings/credentials");
+
+      const form = page.locator('[data-slot="secret-settings-form"]');
+      const input = form.locator('input[name="data_go_kr_service_key"]');
+      const save = form.getByRole("button", { name: "저장", exact: true });
+      await expect(form.getByText("저장한 값 없음 · 수집 서버의 환경 변수 KOR_TRAVEL_MAP_DATA_GO_KR_SERVICE_KEY를 씁니다")).toBeVisible();
+      await expect(input).toHaveAttribute("type", "password");
+      for (const value of ["fake-first-value-1111", "fake-second-value-2222"]) {
+        await input.fill(value);
+        await save.click();
+        await expect(form.getByText("저장했습니다.")).toBeVisible();
+        await expect(input).toHaveValue("");
+        await expect(form.getByText("관리 화면에서 저장한 값").first()).toBeVisible();
+        await expect(form).toContainText(value.slice(-4));
+        expect(state.bodies.at(-1)).toEqual({ provider_credentials: { data_go_kr_service_key: value } });
+        expect(await page.content()).not.toContain(value);
+      }
+      await page.screenshot({ path: testInfo.outputPath(`provider-credentials-${width}.png`), fullPage: true });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      await page.getByRole("button", { name: "공공데이터포털 서비스 키 저장한 값 삭제" }).click();
+      const dialog = page.getByRole("alertdialog");
+      await dialog.getByRole("button", { name: "취소" }).click();
+      expect(state.bodies).toHaveLength(2);
+      await page.getByRole("button", { name: "공공데이터포털 서비스 키 저장한 값 삭제" }).click();
+      await dialog.getByRole("button", { name: "삭제", exact: true }).click();
+      await expect(page.getByText("공공데이터포털 서비스 키의 저장한 값을 삭제했습니다.")).toBeVisible();
+      expect(state.bodies.at(-1)).toEqual({ clear_provider_credentials: ["data_go_kr_service_key"] });
+      await expect(form.getByText("관리 화면에서 저장한 값")).toHaveCount(0);
+    });
+  }
+
+  test("외부 서비스 키 저장이 실패하면 입력을 남기고 읽을 수 없는 키는 삭제만 할 수 있다", async ({ page }, testInfo) => {
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+    await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
+    const items = CREDENTIALS();
+    items[1] = { ...items[1], source: "db", status: { configured: true, hint: "9999", error: "SECRET_DECRYPT_FAILED" } };
+    const state: CredentialState = { writable: true, items, bodies: [], fail: true };
+    await mockCredentials(page, state);
+    await page.goto("/admin/settings/credentials");
+
+    const form = page.locator('[data-slot="secret-settings-form"]');
+    const input = form.locator('input[name="data_go_kr_service_key"]');
+    await input.fill("fake-first-value-1111");
+    await form.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(form.getByText("저장하지 못했습니다. 다시 시도해 주세요.")).toBeVisible();
+    await expect(input).toHaveValue("fake-first-value-1111");
+
+    await expect(form.locator('[data-slot="secret-field"][data-state="error"]')).toHaveCount(1);
+    await expect(form.locator('input[name="seoul_open_data_api_key"]')).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath("provider-credentials-error.png"), fullPage: true });
+    state.fail = false;
+    await page.getByRole("button", { name: "서울 열린데이터광장 인증키 저장한 값 삭제" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "삭제", exact: true }).click();
+    await expect(form.locator('[data-state="error"]')).toHaveCount(0);
+    await expect(form.locator('input[name="seoul_open_data_api_key"]')).toBeEnabled();
+  });
+
+  test("암호화 key가 없거나 조회자면 외부 서비스 키를 바꿀 수 없다", async ({ page }) => {
+    await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+    await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
+    await mockCredentials(page, { writable: false, items: CREDENTIALS(), bodies: [] });
+    await page.goto("/admin/settings/credentials");
+    const form = page.locator('[data-slot="secret-settings-form"]');
+    await expect(form).toContainText("암호화 key(KOR_TRAVEL_MAP_CREDENTIAL_ENCRYPTION_KEY)가 없어");
+    await expect(form.locator("input")).toHaveCount(0);
+
+    const viewer = await page.context().newPage();
+    await installInertOpsLiveWebSocket(viewer, { mockCapabilities: true, identityRoles: ["viewer"] });
+    await mockSettings(viewer, { keys: [KEY], authEventCalls: 0 });
+    const items = CREDENTIALS();
+    items[0] = { ...items[0], source: "db", status: { configured: true, hint: "1111", error: null } };
+    await mockCredentials(viewer, { writable: true, items, bodies: [] });
+    await viewer.goto("/admin/settings/credentials");
+    const readOnly = viewer.locator('[data-slot="secret-settings-form"]');
+    await expect(readOnly).toContainText("관리자만 변경할 수 있습니다.");
+    await expect(readOnly.locator("input")).toHaveCount(0);
+    await expect(viewer.getByRole("button", { name: /저장한 값 삭제/ })).toHaveCount(0);
   });
 
   test("조회자는 키를 쓰지 못하고 로그인 기록을 요청하지 않는다", async ({ page }) => {

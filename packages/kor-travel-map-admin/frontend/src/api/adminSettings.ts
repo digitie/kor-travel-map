@@ -1,11 +1,12 @@
 import type { AdminBaselineRole } from "@kor-travel/ui/admin-identity";
 import { useAdminRoles } from "@kor-travel/ui/admin-roles-notice";
-import type { AuthEventRow, PublicApiKeyRow } from "@kor-travel/ui/settings";
+import type { AuthEventRow, PublicApiKeyRow, SecretStatus } from "@kor-travel/ui/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   domainCommandSlot,
   getJson,
+  patchJson,
   pathWithQuery,
   postJson,
   withDomainIdempotencySubmission,
@@ -35,6 +36,28 @@ export type PublicApiKeyCreateResponse = {
     item: PublicApiKeyRecord;
   };
   meta: Record<string, unknown>;
+};
+
+/** 외부 서비스 API 키 하나의 상태(`GET·PATCH /v1/admin/settings`). 값은 오지 않는다. */
+export type ProviderCredentialRecord = {
+  name: string;
+  label: string;
+  env_var: string;
+  consumer: "api" | "dagster";
+  source: "db" | "env" | "none";
+  status: SecretStatus;
+  updated_at?: string | null;
+  updated_by?: string | null;
+};
+
+export type AdminSettingsResponse = {
+  data: { writable: boolean; provider_credentials: ProviderCredentialRecord[] };
+  meta: Record<string, unknown>;
+};
+
+export type AdminSettingsUpdate = {
+  provider_credentials?: Record<string, string>;
+  clear_provider_credentials?: string[];
 };
 
 export type AdminAuthEventRecord = {
@@ -141,6 +164,21 @@ export function usePublicApiKeys(sessionKey: string | null) {
       ),
     staleTime: 0,
   });
+}
+
+export function useAdminSettings(sessionKey: string | null) {
+  return useQuery<AdminSettingsResponse, Error>({
+    queryKey: ["admin-settings", "provider-credentials", sessionKey],
+    enabled: sessionKey !== null,
+    gcTime: 0,
+    queryFn: ({ signal }) => getJson<AdminSettingsResponse>("/v1/admin/settings", { signal }),
+    staleTime: 0,
+  });
+}
+
+/** 저장·교체·삭제. 입력한 값이 mutation 캐시에 남지 않도록 훅 대신 함수로 부른다. */
+export function updateAdminSettings(body: AdminSettingsUpdate) {
+  return patchJson<AdminSettingsResponse>("/v1/admin/settings", body);
 }
 
 /** 로그인 기록은 관리자만 읽는다 — 관리자가 아닌 세션은 `enabled=false`로 요청하지 않는다. */

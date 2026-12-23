@@ -480,6 +480,9 @@ _COMMAND_REGISTRY: Final[dict[OperationKey, CommandPolicy]] = {
     ("POST", "/v1/admin/public-api-keys"): _non_retryable(
         "key 원문은 최초 응답에서만 노출하며 terminal ledger에 secret을 저장하지 않음"
     ),
+    ("PATCH", "/v1/admin/settings"): _resource(
+        "이름별 최종 값을 쓰므로 재시도해도 결과가 같고, 비밀값을 terminal ledger에 남기지 않음"
+    ),
     (
         "PUT",
         "/v1/admin/poi-cache-targets/{external_system}/{target_key}",

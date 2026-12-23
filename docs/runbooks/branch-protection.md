@@ -94,13 +94,15 @@ gh pr view <PR_NUMBER> --repo digitie/kor-travel-map \
   --json mergeStateStatus,statusCheckRollup,reviewDecision
 ```
 
-branch protection API 조회:
+필수 검사 조회(이 저장소는 ruleset을 쓴다):
 
 ```bash
-gh api repos/digitie/kor-travel-map/branches/main/protection
+gh api repos/digitie/kor-travel-map/rulesets --jq '.[] | [.id, .name, .enforcement] | @tsv'
+gh api repos/digitie/kor-travel-map/rulesets/<ID> \
+  --jq '.rules[] | select(.type == "required_status_checks").parameters.required_status_checks[].context'
 ```
 
-`required_status_checks.contexts`에 `gate`가 들어 있어야 한다. 문서만 바꾼 PR에서도 `gate`가 나오는지
+두 번째 명령의 결과가 `gate` 하나여야 한다. 문서만 바꾼 PR에서도 `gate`가 나오는지
 `gh pr checks`로 확인한다.
 
 ## 7. 운영 체크리스트

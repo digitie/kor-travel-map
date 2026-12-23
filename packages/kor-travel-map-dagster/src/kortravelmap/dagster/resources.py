@@ -33,6 +33,10 @@ from kortravelmap.infra.file_store import (
     create_s3_client,
 )
 from kortravelmap.infra.outbound_http import GEO_CALL_TARGET, outbound_async_client
+from kortravelmap.infra.provider_credentials import (
+    PROVIDER_CREDENTIAL_NAMES,
+    effective_credential,
+)
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_PROVIDER_NAME
 from kortravelmap.providers.knps import (
     KNPS_GEOMETRY_DATASET_KEYS,
@@ -412,6 +416,21 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
 """Feature load asset provider record resource별 env/package 매핑."""
 
 
+def _has_required_settings(
+    settings: KorTravelMapSettings, spec: ProviderRecordResourceSpec
+) -> bool:
+    """필요한 설정이 모두 있는가. 외부 서비스 키는 관리 화면에서 저장한 값도 본다."""
+    return all(
+        (
+            effective_credential(settings, name)
+            if name in PROVIDER_CREDENTIAL_NAMES
+            else getattr(settings, name)
+        )
+        is not None
+        for name in spec.setting_names
+    )
+
+
 def _provider_guard_message(
     spec: ProviderRecordResourceSpec,
     *,
@@ -455,9 +474,7 @@ def build_provider_record_guard_resource(
             boundary=spec.resource_key,
         )
         settings = KorTravelMapSettings()
-        has_required_settings = all(
-            getattr(settings, setting_name) is not None for setting_name in spec.setting_names
-        )
+        has_required_settings = _has_required_settings(settings, spec)
         raise RuntimeError(
             _provider_guard_message(spec, has_required_settings=has_required_settings)
         )
@@ -527,9 +544,7 @@ def build_provider_record_live_resource(
                 from_raw=REPLAY_FROM_RAW[spec.resource_key],
             )
         settings = KorTravelMapSettings()
-        has_required_settings = all(
-            getattr(settings, setting_name) is not None for setting_name in spec.setting_names
-        )
+        has_required_settings = _has_required_settings(settings, spec)
         if not has_required_settings:
             raise RuntimeError(
                 _provider_guard_message(spec, has_required_settings=False)
@@ -1041,10 +1056,7 @@ def _datagokr_file_data_records_resource(
             dataset_key=_datagokr_file_data_dataset_key(context, settings),
             from_raw=REPLAY_FROM_RAW["datagokr_file_data_records"],
         )
-    has_required_settings = all(
-        getattr(settings, setting_name) is not None
-        for setting_name in _DATAGOKR_FILE_DATA_SPEC.setting_names
-    )
+    has_required_settings = _has_required_settings(settings, _DATAGOKR_FILE_DATA_SPEC)
     if not has_required_settings:
         raise RuntimeError(
             _provider_guard_message(

@@ -28,9 +28,11 @@ it("관리자 비밀번호는 관리자 자격 증명 화면에서만 보인다"
 
 it("권한이 확인된 구역만 이동 대상으로 넘기고 조회자에게는 감사 제한을 알린다", () => {
   expect(renderSettings(["admin"]).match(/data-section="[^"]+"/g)).toEqual([
-    'data-section="credentials"', 'data-section="audit"',
+    'data-section="providers"', 'data-section="credentials"', 'data-section="audit"',
   ]);
   const viewer = renderSettings(["viewer"]);
-  expect(viewer.match(/data-section="[^"]+"/g)).toEqual(['data-section="credentials"']);
+  expect(viewer.match(/data-section="[^"]+"/g)).toEqual([
+    'data-section="providers"', 'data-section="credentials"',
+  ]);
   expect(viewer).toContain("로그인 기록은 관리자만 볼 수 있습니다.");
 });

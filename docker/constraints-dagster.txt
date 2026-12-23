@@ -51,6 +51,8 @@ psycopg-binary==3.3.10
 psycopg-pool==3.3.4
 psycopg2-binary==2.9.13
 asyncpg==0.32.0
+# 저장한 외부 서비스 키의 암호화(공용 SecretCipher).
+cryptography==51.0.1
 # API 웹 계층. 선언이 범위뿐이라 여기서 묶지 않으면 재빌드마다 OpenAPI와 응답이 달라질 수 있다.
 fastapi==0.168.4
 starlette==1.11.2

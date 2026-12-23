@@ -52,6 +52,7 @@ from kortravelmap.infra.outbound_http import (
     outbound_async_client,
     outbound_provider_transport,
 )
+from kortravelmap.infra.provider_credentials import effective_credential
 from kortravelmap.providers.tourapi_durunubi import DurunubiCourseRecord
 from kortravelmap.providers.visitkorea import festival_window_start
 from kortravelmap.providers.visitkorea_attractions import (
@@ -315,7 +316,7 @@ async def fetch_krheritage_events(
 ) -> AsyncIterator[Any]:
     """국가유산 행사(event) record를 krheritage public client로 stream한다.
 
-    ``settings.data_go_kr_service_key``에서 service key를 읽어
+    ``data_go_kr_service_key``(관리 화면에서 저장한 값이 먼저다)를 읽어
     ``HeritageClient(api_key=...)``를 열고 rolling window의 달마다
     ``client.event.by_month(...)``를 불러 record(``HeritageEvent``,
     ``KrHeritageEvent`` Protocol 충족)를 lazily yield 한다.
@@ -329,7 +330,7 @@ async def fetch_krheritage_events(
     않는다 — "한도의 몇 %를 쓰는가"에 대답하려면 창을 Map이 소유해야 한다
     (2026-09-13 적대 리뷰 2차: 종전 면제 사유 "알 수 없다"가 사실과 달랐다).
     """
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
         raise ProviderCredentialMissing(
             "krheritage events live fetch에는 "
@@ -943,7 +944,7 @@ async def fetch_krforest_arboretums(
     충족)를 yield한다. SHP 파싱은 provider의 ``geo`` extra가 필요할 수 있다(배포
     환경 의존, 실 fetch 검증은 T-212e). file 다운로드도 data.go.kr key를 쓴다.
     """
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
         raise ProviderCredentialMissing(
             "krforest arboretums live fetch에는 "
@@ -974,7 +975,7 @@ async def fetch_krforest_mountain_trails(
 ) -> AsyncIterator[Any]:
     """산림청 등산로 SHP route feature를 `ForestSpatialFeature`로 stream한다."""
 
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
         raise ProviderCredentialMissing(
             "krforest mountain trails live fetch에는 "
@@ -1006,7 +1007,7 @@ async def fetch_krforest_dulle_trails(
 ) -> AsyncIterator[Any]:
     """산림청 둘레길 SHP route feature를 `ForestSpatialFeature`로 stream한다."""
 
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
         raise ProviderCredentialMissing(
             "krforest dulle trails live fetch에는 "
@@ -1038,7 +1039,7 @@ async def fetch_krforest_landslide_forecast_issues(
 ) -> AsyncIterator[Any]:
     """산사태 예보발령·해제 typed row를 페이지 단위로 stream한다(C05D)."""
 
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
         raise ProviderCredentialMissing(
             "krforest landslide forecast live fetch에는 "
@@ -1377,7 +1378,7 @@ async def fetch_seoul_open_data_bookstores(
     :mod:`kortravelmap.providers.datagokr_file_data` dialect가 한다 — feature 신원이
     바뀌지 않는다.
     """
-    secret = settings.seoul_open_data_api_key
+    secret = effective_credential(settings, "seoul_open_data_api_key")
     if secret is None:
         raise ProviderCredentialMissing(
             "서울 책방 live fetch에는 KOR_TRAVEL_MAP_SEOUL_OPEN_DATA_API_KEY "
@@ -1474,7 +1475,7 @@ async def fetch_datagokr_file_data_records(
             yield row
         return
 
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
         raise ProviderCredentialMissing(
             "data.go.kr fileData live fetch에는 "
@@ -1654,7 +1655,7 @@ async def fetch_khoa_beaches(
 ) -> AsyncIterator[Any]:
     """해양수산부 해수욕장정보 record를 khoa public client로 stream한다.
 
-    ``settings.data_go_kr_service_key``로 ``KhoaClient(api_key=...)``를 열고
+    ``data_go_kr_service_key``로 ``KhoaClient(api_key=...)``를 열고
     시도별(``OCEANS_BEACH_INFO_DEFAULT_SIDO_NAMES``) ``aoceans_beach_info(sido,
     page_no=N)``을 페이지네이션하며 record(``OceanBeachInfo``, krtour
     ``OceanBeachInfoItem`` Protocol 충족)를 yield한다.
@@ -1674,7 +1675,7 @@ async def fetch_khoa_beaches(
     rate limiter와 httpx 세션은 인스턴스 1회 생성분을 공유했다 — loop-bound 객체를
     throwaway 루프들 사이에서 교차 사용하는 구조였다. async 전환이 그것을 없앤다.
     """
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
         raise ProviderCredentialMissing(
             "khoa beaches live fetch에는 "
@@ -2013,7 +2014,7 @@ class VisitKoreaAttractionSnapshotIncomplete(RuntimeError):
 
 
 def _visitkorea_service_key(settings: KorTravelMapSettings, what: str) -> str:
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if secret is None:
         raise ProviderCredentialMissing(
             f"visitkorea {what} live fetch에는 "
@@ -2874,7 +2875,7 @@ async def fetch_krmount_points(settings: KorTravelMapSettings) -> AsyncIterator[
     if len(set(numbers)) != len(numbers) or not set(numbers).issubset(OPEN_APIS):
         raise ValueError("KOMOUNT: 중복 또는 미등록 숲길 지점 자료 번호")
 
-    secret = settings.data_go_kr_service_key
+    secret = effective_credential(settings, "data_go_kr_service_key")
     if not secret:
         raise ProviderCredentialMissing("KOMOUNT service key required")
     async with MountClient(

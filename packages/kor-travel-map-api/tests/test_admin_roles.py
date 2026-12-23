@@ -126,6 +126,8 @@ def test_header_and_env_names_follow_common_contract() -> None:
         ("GET", "/v1/admin/public-api-keys", "viewer"),
         ("GET", "/v1/admin/auth-events", "admin"),
         ("POST", "/v1/admin/auth-events", "viewer"),
+        ("GET", "/v1/admin/settings", "viewer"),
+        ("PATCH", "/v1/admin/settings", "admin"),
         ("POST", None, "operator"),
     ],
 )

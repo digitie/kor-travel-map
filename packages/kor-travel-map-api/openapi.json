@@ -4868,6 +4868,197 @@
         "title": "AdminManualFeatureProvenanceResponse",
         "type": "object"
       },
+      "AdminProviderCredentialRecord": {
+        "additionalProperties": false,
+        "description": "외부 서비스 API 키 하나의 상태.",
+        "properties": {
+          "consumer": {
+            "description": "이 키를 쓰는 프로세스",
+            "enum": [
+              "api",
+              "dagster"
+            ],
+            "title": "Consumer",
+            "type": "string"
+          },
+          "env_var": {
+            "title": "Env Var",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "description": "지금 쓰는 값의 출처. `db`는 관리 화면에서 저장한 값, `env`는 환경 설정의 값이다. `none`은 저장한 값이 없고 API 프로세스의 환경 설정에도 없다는 뜻이다. `consumer`가 `dagster`면 수집 프로세스의 환경 설정에는 있을 수 있다.",
+            "enum": [
+              "db",
+              "env",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AdminSecretStatus"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "env_var",
+          "consumer",
+          "source",
+          "status"
+        ],
+        "title": "AdminProviderCredentialRecord",
+        "type": "object"
+      },
+      "AdminSecretStatus": {
+        "additionalProperties": false,
+        "description": "저장된 비밀값의 상태. 값은 담지 않는다.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "SECRET_KEY_MISSING",
+                  "SECRET_DECRYPT_FAILED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "저장한 값을 읽을 수 없는 이유. 이때 환경 설정의 값으로 대신하지 않는다.",
+            "title": "Error"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "maxLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "끝 네 글자",
+            "title": "Hint"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "AdminSecretStatus",
+        "type": "object"
+      },
+      "AdminSettingsData": {
+        "additionalProperties": false,
+        "properties": {
+          "provider_credentials": {
+            "items": {
+              "$ref": "#/components/schemas/AdminProviderCredentialRecord"
+            },
+            "title": "Provider Credentials",
+            "type": "array"
+          },
+          "writable": {
+            "description": "암호화 key가 있어 새 값을 저장할 수 있는가",
+            "title": "Writable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "writable",
+          "provider_credentials"
+        ],
+        "title": "AdminSettingsData",
+        "type": "object"
+      },
+      "AdminSettingsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AdminSettingsData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "AdminSettingsResponse",
+        "type": "object"
+      },
+      "AdminSettingsUpdateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "clear_provider_credentials": {
+            "description": "저장한 값을 삭제할 키 이름. 삭제하면 환경 설정의 값을 쓴다.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Clear Provider Credentials",
+            "type": "array"
+          },
+          "provider_credentials": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "password",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "저장할 키(이름 → 값). 빈 값은 지금 값을 그대로 둔다.",
+            "maxProperties": 20,
+            "title": "Provider Credentials",
+            "type": "object"
+          }
+        },
+        "title": "AdminSettingsUpdateRequest",
+        "type": "object"
+      },
       "AdminThemeCandidatePageData": {
         "additionalProperties": false,
         "properties": {
@@ -48270,6 +48461,98 @@
         "summary": "Post Revoke Public Api Key",
         "tags": [
           "admin-auth"
+        ]
+      }
+    },
+    "/v1/admin/settings": {
+      "get": {
+        "description": "외부 서비스 API 키의 상태. 값은 반환하지 않는다.",
+        "operationId": "get_admin_settings_v1_admin_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          }
+        ],
+        "summary": "Get Admin Settings",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "patch": {
+        "description": "외부 서비스 API 키를 저장·교체·삭제하고 새 상태를 돌려준다.",
+        "operationId": "patch_admin_settings_v1_admin_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSettingsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "RFC7807 `application/problem+json` 에러 본문. 모든 4xx/5xx는 중앙 예외 핸들러가 동일 형식(`code`/`request_id` 확장 멤버 포함)으로 반환한다 (docs/architecture/rest-api.md §1.5)."
+          }
+        },
+        "security": [
+          {
+            "AdminBFF": []
+          }
+        ],
+        "summary": "Patch Admin Settings",
+        "tags": [
+          "admin-settings"
         ]
       }
     },

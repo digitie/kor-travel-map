@@ -10,6 +10,7 @@ import {
   toAuthEventRow,
   toPublicApiKeyRow,
   useAdminAuthEvents,
+  useAdminSettings,
   useCreatePublicApiKeyMutation,
   useMapAdminRoles,
   usePublicApiKeys,
@@ -19,6 +20,8 @@ import { subscribeMapOps } from "@/api/map-ops";
 import { AdminShell } from "@/components/admin-shell";
 import { ShellActionLabel } from "@/components/shell-action-label";
 import { Button } from "@/components/ui/button";
+
+import { ProviderCredentialSection } from "./provider-credential-section";
 
 function useSettingsAccess() {
   const { identity, roles } = useMapAdminRoles();
@@ -40,8 +43,8 @@ function useSettingsAccess() {
 function settingsDescription(audit: boolean, isAdmin: boolean) {
   if (audit) return "관리 화면 로그인·로그아웃 기록";
   return isAdmin
-    ? "관리자 비밀번호와 VWorld 호환 공개 API 키를 관리합니다."
-    : "VWorld 호환 공개 API 키 상태를 확인합니다.";
+    ? "외부 서비스 키, 관리자 비밀번호, VWorld 호환 공개 API 키를 관리합니다."
+    : "외부 서비스 키와 VWorld 호환 공개 API 키 상태를 확인합니다.";
 }
 
 /**
@@ -52,6 +55,7 @@ function settingsDescription(audit: boolean, isAdmin: boolean) {
 export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
   const { identity, guard, sessionKey, isAdmin } = useSettingsAccess();
   const apiKeys = usePublicApiKeys(view === "audit" ? null : sessionKey);
+  const settings = useAdminSettings(view === "audit" ? null : sessionKey);
   const authEvents = useAdminAuthEvents(view !== "credentials" && isAdmin ? sessionKey : null);
   const createKey = useCreatePublicApiKeyMutation();
   const revokeKey = useRevokePublicApiKeyMutation();
@@ -64,10 +68,13 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
   }
   const refresh = () => {
     if (!sessionKey) void identity.refetch();
-    else if (view !== "audit") void apiKeys.refetch();
+    else if (view !== "audit") {
+      void apiKeys.refetch();
+      void settings.refetch();
+    }
     if (view !== "credentials" && isAdmin) void authEvents.refetch();
   };
-  const refreshing = apiKeys.isFetching || authEvents.isFetching;
+  const refreshing = apiKeys.isFetching || settings.isFetching || authEvents.isFetching;
 
   return (
     <AdminShell
@@ -86,6 +93,15 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
       }
     >
       <SettingsWorkspace sections={{
+        providers: view !== "audit" && sessionKey && (
+          <ProviderCredentialSection
+            key={sessionKey}
+            canEdit={isAdmin}
+            requireCurrentAdmin={requireCurrentAdmin}
+            sessionKey={sessionKey}
+            settings={settings}
+          />
+        ),
         credentials: view !== "audit" && (
           <>
             {isAdmin ? (

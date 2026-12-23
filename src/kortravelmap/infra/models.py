@@ -2213,6 +2213,60 @@ class PlaceGalleryImageRow(Base):
     )
 
 
+class ProviderCredentialRow(Base):
+    """관리 화면에서 저장한 외부 서비스 API 키(migration 484). 값은 암호문만 둔다."""
+
+    __tablename__ = "provider_credentials"
+    __table_args__ = (
+        PrimaryKeyConstraint("name", name=conv("pk_provider_credentials")),
+        CheckConstraint(
+            "name ~ '^[a-z][a-z0-9_]{0,62}$'", name=conv("ck_provider_credentials_name")
+        ),
+        CheckConstraint(
+            "char_length(ciphertext) BETWEEN 1 AND 8192",
+            name=conv("ck_provider_credentials_ciphertext"),
+        ),
+        CheckConstraint(
+            "hint IS NULL OR char_length(hint) BETWEEN 1 AND 4",
+            name=conv("ck_provider_credentials_hint"),
+        ),
+        {"schema": "ops"},
+    )
+
+    name: Mapped[str] = mapped_column(Text)
+    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    hint: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    updated_by: Mapped[str | None] = mapped_column(Text)
+
+
+class ProviderCredentialEventRow(Base):
+    """외부 서비스 API 키를 바꾼 기록(migration 484). 이름과 동작만 남긴다."""
+
+    __tablename__ = "provider_credential_events"
+    __table_args__ = (
+        PrimaryKeyConstraint("event_id", name=conv("pk_provider_credential_events")),
+        CheckConstraint(
+            "action IN ('set', 'clear', 'rotate')",
+            name=conv("ck_provider_credential_events_action"),
+        ),
+        Index("ix_provider_credential_events_occurred", text("occurred_at DESC")),
+        {"schema": "ops"},
+    )
+
+    event_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), server_default=text("gen_random_uuid()")
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    actor: Mapped[str | None] = mapped_column(Text)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class PlaceAiResearchRow(Base):
     """Pinvi가 요청한 장소별 조사 상태와 결과(migration 479)."""
 

@@ -48,7 +48,8 @@ Map은 `KOR_TRAVEL_MAP_API_PINVI_AI_RESEARCH_TOKEN_SHA256`에 설정한 소문�
 
 이행 `479_place_ai_research`와 런타임 권한 조정을 마친 뒤 API 프로세스에서
 `KOR_TRAVEL_MAP_API_AI_RESEARCH_WORKER_ENABLED=true`와 `KOR_TRAVEL_MAP_PLACE_RESEARCH_API_KEY`를
-함께 설정한다. 기본값은 실행 중지다. 키가 비어 있으면 선점하거나 시도 횟수를 올리지 않는다.
+함께 설정한다. 키는 관리 화면에서 저장해도 된다([운영 절차](../runbooks/provider-credentials.md)). 기본값은 실행
+중지다. 키가 없거나 읽을 수 없으면 선점하거나 시도 횟수를 올리지 않는다.
 
 1. `feature.place_ai_research`의 요청 행이 작업 큐다. 프로세스마다 한 건씩
    `FOR UPDATE SKIP LOCKED`로 선점해 `queued`에서 `running`으로 전환한다.
