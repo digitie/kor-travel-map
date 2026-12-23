@@ -364,7 +364,6 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     "/v1/ops/pipeline/requests/preview": RoutePolicy.OPERATOR,
     "/v1/ops/pipeline/requests/{request_id}/run-now": RoutePolicy.OPERATOR,
     "/v1/ops/pipeline/schedules": RoutePolicy.OPERATOR,
-    "/v1/ops/pipeline/schedules/{schedule_name}": RoutePolicy.OPERATOR,
     "/v1/ops/pipeline/schedules/{schedule_name}/claims/{command_id}/resolve": (
         RoutePolicy.OPERATOR
     ),

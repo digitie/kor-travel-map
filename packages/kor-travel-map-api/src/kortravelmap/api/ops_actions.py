@@ -36,7 +36,7 @@
   ``unchanged``).
 - ``job.launch``(2, job·schedule) — job은 허용 목록(``KOR_TRAVEL_MAP_API_OPS_LAUNCHABLE_JOBS``)만,
   기본 설정. schedule은 그 schedule의 job을 schedule 설정으로 1회(종전 ``run`` 명령).
-- ``schedule.start``·``schedule.stop``(1)·``schedule.reset``(2, 운영 상태 → 코드 기본 상태) —
+- ``schedule.start``·``schedule.stop``(1) —
   종전 감사 schedule 서비스(claim fencing) 경유.
 - ``sensor.start``·``sensor.stop``(1).
 - ``failure.ack``(0, ``params.memo`` 가림·500자)·``failure.mute``(2, ``params.hours`` 기본 24·
@@ -195,7 +195,6 @@ ACTION_SPECS: Final[Mapping[str, ActionSpec]] = {
         _spec("job.launch", "job", "schedule", asynchronous=True),
         _spec("schedule.start", "schedule"),
         _spec("schedule.stop", "schedule"),
-        _spec("schedule.reset", "schedule"),
         _spec("schedule.set_cron", "schedule"),
         _spec("schedule.clear_cron", "schedule"),
         _spec("sensor.start", "sensor"),
@@ -418,14 +417,13 @@ def failure_allowed_actions(
 def schedule_allowed_actions(
     *,
     status: str | None,
-    default_status: str | None,
     principal: ActionPrincipal,
     policy_disabled: bool = False,
 ) -> list[OpsAllowedAction]:
     """스케줄(§4.8a)의 ``allowed_actions``.
 
-    싣는 자료의 갱신 정책이 모두 꺼졌으면(``policy_disabled``) 시작과 실행을 막는다. 기본 상태로
-    되돌리기는 기본 상태가 꺼짐일 때만 둔다. 켜짐이면 시작과 같다.
+    싣는 자료의 갱신 정책이 모두 꺼졌으면(``policy_disabled``) 시작과 실행을 막는다. 저장된 상태를
+    지우는 ``schedule.reset``은 두지 않는다. 일부러 꺼 둔 일정이 코드 기본값으로 다시 켜진다.
 
     주기는 이 행이 아니라 수집 화면에서 바꾼다. 지금 주기와 변경 번호를 함께 보내야 저장된다.
     ``job.launch``는 **schedule 대상**으로 보낸다. 그 스케줄의 실행 설정과 execution scope
@@ -437,13 +435,6 @@ def schedule_allowed_actions(
                  "ALREADY_RUNNING" if status == "RUNNING" else refresh_disabled),
         *_allowed("schedule.stop", principal,
                  "ALREADY_STOPPED" if status == "STOPPED" else None),
-        *_allowed(
-            "schedule.reset",
-            principal,
-            "NOT_OVERRIDDEN" if status is None or default_status is None or status == default_status
-            else None if default_status == "STOPPED"
-            else refresh_disabled,
-        ),
         *_allowed("job.launch", principal, refresh_disabled),
     ]
 
@@ -653,7 +644,7 @@ async def _schedule_command(
     ctx: ActionContext,
     spec: ActionSpec,
     req: OpsActionRequest,
-    command: Literal["start", "stop", "reset", "run"],
+    command: Literal["start", "stop", "run"],
 ) -> HandlerResult:
     """종전 감사 schedule 서비스(claim fencing·감사 이벤트) 경유. ``command_id`` = ``action_id``."""
     schedule_name = req.target.id
@@ -765,7 +756,7 @@ async def _schedule_state(
     ctx: ActionContext, spec: ActionSpec, req: OpsActionRequest
 ) -> HandlerResult:
     command = req.action.split(".", 1)[1]
-    assert command in ("start", "stop", "reset")
+    assert command in ("start", "stop")
     return await _schedule_command(ctx, spec, req, command)  # type: ignore[arg-type]
 
 
@@ -941,7 +932,6 @@ HANDLERS: Final[Mapping[str, Handler]] = {
     "job.launch": _job_launch,
     "schedule.start": _schedule_state,
     "schedule.stop": _schedule_state,
-    "schedule.reset": _schedule_state,
     "schedule.set_cron": _collection_cron,
     "schedule.clear_cron": _collection_cron,
     "sensor.start": _sensor_toggle,
@@ -982,11 +972,10 @@ def _dagster_request(req: OpsActionRequest) -> OpsActionRequest:
     return req.model_copy(update={"target": target})
 
 
-#: Map이 자체 처리기로 실행하는 Dagster 동작. common py 1.7.0은 ``job.launch``(대상 job)와
-#: ``schedule.reset``을 ``DAGSTER_TARGETS``에 더했지만, Map은 스케줄 행의 ``job.launch``(대상
-#: schedule → 감사 schedule 서비스)와 ``schedule.reset``을 자기 처리기로 유지한다. 그래서 이 둘은
+#: Map이 자체 처리기로 실행하는 Dagster 동작. common의 ``job.launch``는 대상이 job이지만 Map은
+#: 스케줄 행에서 부르므로 대상이 schedule이고 감사 schedule 서비스를 지난다. 그래서 이것은
 #: common 검사(대상 종류가 하나로 고정됨)를 거치지 않는다.
-_MAP_OWNED_DAGSTER_ACTIONS: Final[frozenset[str]] = frozenset({"job.launch", "schedule.reset"})
+_MAP_OWNED_DAGSTER_ACTIONS: Final[frozenset[str]] = frozenset({"job.launch"})
 
 
 def validate_request(spec: ActionSpec, req: OpsActionRequest) -> str | None:

@@ -19,6 +19,7 @@ Map이 쥔다.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import perf_counter
@@ -42,6 +43,7 @@ from kortravelmap.api.auth import OpsOperatorContext, require_ops_scope
 from kortravelmap.api.db import get_read_snapshot_session
 from kortravelmap.api.response import request_id
 from kortravelmap.api.routers import ops_dagster_reads
+from kortravelmap.api.routers.ops_actions import get_ops_action_service
 from kortravelmap.api.routers.ops_dagster_reads import MapReadPrincipal
 
 __all__ = [
@@ -337,12 +339,34 @@ def _request_actions_router() -> APIRouter:
     return router
 
 
+def _collection_reader(name: str) -> Callable[[OpsReadQuery], Awaitable[OpsReadResult]]:
+    """수집 화면은 앱마다 하나라 요청이 올 때 찾는다."""
+
+    async def read(query: OpsReadQuery) -> OpsReadResult:
+        principal: MapReadPrincipal = query.principal
+        service = await get_ops_action_service(principal.request)
+        if service.collections is None:
+            raise OpsReadError(503, "COLLECTIONS_UNAVAILABLE")
+        result: OpsReadResult = await getattr(service.collections.console, name)(query)
+        return result
+
+    return read
+
+
 def build_map_read_routers() -> APIRouter:
     """``/ops`` 접두 아래에 붙이는 공용 읽기 경로 묶음."""
     router = APIRouter(tags=["ops-read"])
     router.include_router(
         build_ops_read_router(
-            OpsReaders(run=ops_dagster_reads.read_run, schedules=ops_dagster_reads.read_schedules),
+            OpsReaders(
+                run=ops_dagster_reads.read_run,
+                schedules=ops_dagster_reads.read_schedules,
+                collections=_collection_reader("read_list"),
+                collection=_collection_reader("read_detail"),
+                collection_timeline=_collection_reader("read_timeline"),
+                collection_live=_collection_reader("read_live"),
+                collection_preview=_collection_reader("read_preview"),
+            ),
             authenticate=ops_dagster_reads.read_principal,
             request_id=request_id,
         )

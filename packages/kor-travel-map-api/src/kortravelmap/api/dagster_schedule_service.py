@@ -1,6 +1,7 @@
-"""Dagster schedule의 시작, 정지, 되돌리기, 바로 실행과 그 감사 기록.
+"""Dagster schedule의 시작, 정지, 바로 실행과 그 감사 기록.
 
-주기를 바꾸는 일은 수집 화면(:mod:`kortravelmap.api.ops_collections`)이 한다.
+주기를 바꾸는 일은 수집 화면(:mod:`kortravelmap.api.ops_collections`)이 한다. 저장된 켜짐·꺼짐을
+지우는 되돌리기(``resetSchedule``)는 두지 않는다. 일부러 꺼 둔 일정이 코드 기본값으로 다시 켜진다.
 """
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ __all__ = [
     "run_schedule_now",
 ]
 
-ScheduleCommand = Literal["start", "stop", "reset", "run"]
+ScheduleCommand = Literal["start", "stop", "run"]
 ScheduleMutationGuard = Callable[[], Awaitable[None]]
 AuditedScheduleOperation = Callable[
     [ScheduleMutationGuard], Awaitable[DagsterScheduleCommandResponse]
@@ -189,20 +190,6 @@ mutation KorTravelMapStopSchedule(
     scheduleOriginId: $originId,
     scheduleSelectorId: $selectorId
   ) {
-    __typename
-    ... on ScheduleStateResult {
-      scheduleState { id selectorId status repositoryName repositoryLocationName }
-    }
-    ... on ScheduleNotFoundError { message }
-    ... on UnauthorizedError { message }
-    ... on PythonError { message stack className }
-  }
-}
-"""
-
-_DAGSTER_RESET_SCHEDULE_MUTATION = """
-mutation KorTravelMapResetSchedule($selector: ScheduleSelector!) {
-  resetSchedule(scheduleSelector: $selector) {
     __typename
     ... on ScheduleStateResult {
       scheduleState { id selectorId status repositoryName repositoryLocationName }
@@ -1276,7 +1263,7 @@ async def mutate_schedule_state(
     client: httpx.AsyncClient,
     session: AsyncSession,
     schedule_name: str,
-    command: Literal["start", "stop", "reset"],
+    command: Literal["start", "stop"],
     mutation_guard: ScheduleMutationGuard,
 ) -> DagsterScheduleCommandResponse:
     """스케줄의 실행 상태를 변경한다."""
@@ -1330,13 +1317,6 @@ async def mutate_schedule_state(
         query = _DAGSTER_START_SCHEDULE_MUTATION
         variables = {"selector": selector}
         result_key = "startSchedule"
-    elif command == "reset":
-        # 되돌린 상태가 켜짐이면 시작과 같다. 기본 상태를 모를 때도 막는다.
-        if schedule.default_status != "STOPPED":
-            await _require_policy_enabled(session, schedule)
-        query = _DAGSTER_RESET_SCHEDULE_MUTATION
-        variables = {"selector": selector}
-        result_key = "resetSchedule"
     else:
         state_id = schedule.state_id
         origin_id = _schedule_origin_id(state_id)

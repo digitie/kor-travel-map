@@ -59,6 +59,7 @@ __all__ = [
     "MAP_LIVE_TOPICS",
     "build_ops_live_hub",
     "build_ops_live_router",
+    "build_ops_resource_reader",
     "ops_live_principal",
 ]
 
@@ -190,24 +191,29 @@ _RESOURCE_TARGETS = (
 )
 
 
-def build_ops_live_router(hub: LiveHub, settings: ApiSettings) -> APIRouter:
-    """``{ops}`` 접두(``/v1/ops``) 아래에 붙인다."""
-    router = build_live_router(hub, authenticate=ops_live_principal, issue_tickets=False)
-
+def build_ops_resource_reader(hub: LiveHub, settings: ApiSettings) -> ResourceReader:
+    """서버와 컨테이너의 부하를 읽는다. 프로세스마다 하나만 만든다."""
     try:
         dagster = dagster_urls(settings).graphql_url.removesuffix("/graphql")
     except DagsterUrlConfigurationError:
         dagster = ""
+    return ResourceReader(
+        lambda: hub.engine,
+        prometheus_url=settings.ops_prometheus_url.strip(),
+        dagster_url=dagster,
+        container_targets=_RESOURCE_TARGETS,
+        shared_network_targets=_RESOURCE_TARGETS,
+        psi_unsupported_hosts=("odroid",),
+    )
+
+
+def build_ops_live_router(hub: LiveHub, resources: ResourceReader) -> APIRouter:
+    """``{ops}`` 접두(``/v1/ops``) 아래에 붙인다."""
+    router = build_live_router(hub, authenticate=ops_live_principal, issue_tickets=False)
+
     router.include_router(
         build_resource_router(
-            ResourceReader(
-                lambda: hub.engine,
-                prometheus_url=settings.ops_prometheus_url.strip(),
-                dagster_url=dagster,
-                container_targets=_RESOURCE_TARGETS,
-                shared_network_targets=_RESOURCE_TARGETS,
-                psi_unsupported_hosts=("odroid",),
-            ),
+            resources,
             authenticate=ops_live_principal,
             request_id=response_request_id,
         )

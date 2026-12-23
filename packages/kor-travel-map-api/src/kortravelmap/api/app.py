@@ -142,7 +142,11 @@ from kortravelmap.api.routers.admin_features import (
 )
 from kortravelmap.api.routers.ops_actions import router as ops_actions_router
 from kortravelmap.api.routers.ops_failures import router as ops_failures_router
-from kortravelmap.api.routers.ops_live import build_ops_live_hub, build_ops_live_router
+from kortravelmap.api.routers.ops_live import (
+    build_ops_live_hub,
+    build_ops_live_router,
+    build_ops_resource_reader,
+)
 from kortravelmap.api.settings import ApiSettings
 
 __all__ = ["app", "create_app"]
@@ -874,13 +878,17 @@ async def _start_ops_bridge(
     application.state.ops_dagster_graphql = graphql
     dsn = core_settings.pg_dsn
     try:
-        return await start_ops_bridge(
+        runtime = await start_ops_bridge(
             settings=settings,
             engine=await get_engine(),
             graphql=graphql,
+            client=client,
             dsn=dsn.get_secret_value() if hasattr(dsn, "get_secret_value") else str(dsn),
             hub=getattr(application.state, "ops_live_hub", None),
+            resources=getattr(application.state, "ops_resource_reader", None),
         )
+        application.state.map_collections = runtime.collections
+        return runtime
     except BaseException:
         # 브리지를 못 띄우면 lifespan의 finally가 돌지 않는다 — 여기서 만든 client를 닫는다.
         await client.aclose()
@@ -1561,7 +1569,12 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         # common py 0.1.0.dev9부터 운영 계약 모델이 모두 `Ops*`라 Map `PageMeta`·`Problem`과
         # schema 이름이 겹치지 않는다 — capabilities·polling 대체를 OpenAPI에 그대로 싣는다
         # (WS는 OpenAPI 밖, common 계약 설계 §5가 정본).
-        application.include_router(build_ops_live_router(ops_live_hub, settings), prefix="/v1/ops")
+        # 부하 읽기는 화면과 수집 기록이 함께 쓴다.
+        resources = build_ops_resource_reader(ops_live_hub, settings)
+        application.state.ops_resource_reader = resources
+        application.include_router(
+            build_ops_live_router(ops_live_hub, resources), prefix="/v1/ops"
+        )
         application.include_router(
             ops_failures_router,
             prefix="/v1/ops",

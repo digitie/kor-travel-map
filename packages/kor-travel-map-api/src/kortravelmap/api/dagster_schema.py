@@ -261,7 +261,7 @@ class DagsterRunDetailResponse(BaseModel):
 
 
 class DagsterScheduleCommandRequest(BaseModel):
-    """Schedule start/stop/reset/run-now 명령 body."""
+    """Schedule start/stop/run-now 명령 body."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -278,7 +278,7 @@ class DagsterScheduleCommandData(BaseModel):
     graphql_url: str
     checked_at: datetime
     schedule_name: str
-    command: Literal["start", "stop", "reset", "run"]
+    command: Literal["start", "stop", "run"]
     cron_schedule: str | None = None
     schedule_status: str | None = None
     run_id: str | None = None

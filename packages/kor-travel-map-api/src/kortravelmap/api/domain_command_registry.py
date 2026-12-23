@@ -539,13 +539,6 @@ _COMMAND_REGISTRY: Final[dict[OperationKey, CommandPolicy]] = {
         "ops.feature_update_request_idempotency가 actor/key/body/result를 소유",
     ),
     (
-        "PATCH",
-        "/v1/ops/pipeline/schedules/{schedule_name}",
-    ): _specialized(
-        "dagster-schedule.patch",
-        "schedule command request/result/claim event ledger가 외부 Dagster mutation을 소유",
-    ),
-    (
         "POST",
         "/v1/ops/pipeline/schedules/{schedule_name}/commands",
     ): _specialized(

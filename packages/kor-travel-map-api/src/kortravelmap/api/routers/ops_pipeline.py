@@ -156,7 +156,7 @@ pipeline = APIRouter(
 ExecutionKind = Literal["import_job", "update_request"]
 ExecutionState = OperationState
 JobEventLevel = Literal["debug", "info", "warning", "error", "critical"]
-PipelineScheduleCommand = Literal["run", "start", "stop", "reset"]
+PipelineScheduleCommand = Literal["run", "start", "stop"]
 PipelineScheduleClaimResolution = Literal["confirmed_applied", "confirmed_not_applied"]
 
 _EXECUTIONS_URL_PREFIX = "/v1/ops/pipeline/executions"
@@ -1894,7 +1894,6 @@ _LEGACY_COMMAND_ACTIONS: dict[str, str] = {
     "run": "job.launch",
     "start": "schedule.start",
     "stop": "schedule.stop",
-    "reset": "schedule.reset",
 }
 
 
@@ -1963,14 +1962,14 @@ def _legacy_schedule_response(result: ActionHttpResult, started_at: float) -> Re
 @pipeline.post(
     "/schedules/{schedule_name}/commands",
     response_model=PipelineScheduleCommandResponse,
-    summary="스케줄 명령 실행 — {command: run|start|stop|reset} (운영 동작 facade)",
+    summary="스케줄 명령 실행 — {command: run|start|stop} (운영 동작 facade)",
     description=(
         "run은 스케줄이 가리키는 job을 현재 설정으로 1회 즉시 실행하고, "
-        "start/stop은 스케줄 상태를 전환하며, reset은 코드 기본 상태로 되돌린다. "
+        "start/stop은 스케줄 상태를 전환한다. "
         "이 경로는 공용 운영 동작 `POST /v1/ops/actions`와 같은 쓰기 경로(common ActionStore — "
         "같은 멱등 규칙·같은 감사 `ops_action`)를 지난다: run → `job.launch`(target schedule), "
-        "start/stop → `schedule.start`/`schedule.stop`, reset → `schedule.reset`. 그래서 tier "
-        "확인도 같다 — `reset`·`run`은 사유 5자 이상이 필요하다(없으면 422 `REASON_REQUIRED`)."
+        "start/stop → `schedule.start`/`schedule.stop`. 그래서 tier "
+        "확인도 같다 — `run`은 사유 5자 이상이 필요하다(없으면 422 `REASON_REQUIRED`)."
     ),
     responses=SCHEDULE_WRITE_ERROR_RESPONSES,
 )

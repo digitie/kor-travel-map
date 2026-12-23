@@ -324,7 +324,6 @@ def _schedule(
             note = dagster_schedule_service.POLICY_DISABLED_MESSAGE
         allowed = ops_actions.schedule_allowed_actions(
             status=status,
-            default_status=default,
             principal=principal,
             policy_disabled=policy_disabled,
         )

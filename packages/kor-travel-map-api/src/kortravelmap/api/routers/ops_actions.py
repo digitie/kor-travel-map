@@ -43,6 +43,7 @@ from kortravelmap.api.ops_actions import (
     OpsActionStatusRecord,
 )
 from kortravelmap.api.ops_bridge import MAP_LEDGER
+from kortravelmap.api.ops_collections import MapCollections, build_map_collections
 from kortravelmap.api.ops_dagster import MapDagsterGraphQL
 from kortravelmap.api.response import request_id as response_request_id
 from kortravelmap.api.settings import ApiSettings
@@ -153,12 +154,26 @@ async def get_ops_action_service(request: Request) -> OpsActionService:
     if not isinstance(graphql, MapDagsterGraphQL):
         graphql = build_map_graphql(settings, client)
         request.app.state.ops_dagster_graphql = graphql
+    store = ActionStore(engine, MAP_LEDGER, fingerprint_key=fingerprint_key(settings))
+    collections = getattr(request.app.state, "map_collections", None)
+    if not isinstance(collections, MapCollections):
+        # 저장한 주기를 다시 확인할 브리지가 없는 프로세스는 보기만 한다.
+        collections = build_map_collections(
+            settings=settings,
+            engine=engine,
+            graphql=graphql,
+            client=client,
+            audit=store,
+            resources=getattr(request.app.state, "ops_resource_reader", None),
+            editable=False,
+        )
     service = OpsActionService(
-        store=ActionStore(engine, MAP_LEDGER, fingerprint_key=fingerprint_key(settings)),
+        store=store,
         engine=engine,
         graphql=graphql,
         settings=settings,
         http_client=client,
+        collections=collections,
     )
     request.app.state.ops_action_service = service
     return service
