@@ -45,7 +45,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -69,6 +69,7 @@ from kortravelmap.core.ids import (
     make_payload_hash,
     make_source_record_key,
 )
+from kortravelmap.core.parking_match import ParkingFacts
 from kortravelmap.core.providers import normalize_provider_name
 from kortravelmap.core.scoring import haversine_meters
 from kortravelmap.core.venue_match import sido_family
@@ -110,6 +111,8 @@ __all__ = [
     "city_park_natural_key",
     "city_parks_to_bundles",
     "museums_to_bundles",
+    "parking_facts",
+    "parking_item_facts",
     "parking_lots_to_bundles",
     "rural_experience_village_natural_key",
     "rural_experience_villages_to_bundles",
@@ -925,21 +928,7 @@ class PublicParkingLotItem(Protocol):
     raw: Any
 
 
-async def _parking_to_bundle(
-    item: PublicParkingLotItem,
-    *,
-    fetched_at: datetime,
-    reverse_geocoder: ReverseGeocoder | None,
-    address_resolver: AddressResolver | None,
-    address_geocoder: AddressGeocoder | None = None,
-) -> FeatureBundle:
-    name = item.prkplce_nm or ""
-    road_text = normalize_korean_text(item.rdnmadr)
-    legal_text = normalize_korean_text(item.lnmadr)
-    # 번호가 없을 때 ``instt_code``(제공 기관 코드)로 대신하지 않는다 — 시설마다 다르지 않다.
-    natural_key = item.prkplce_no or "::".join(
-        [normalize_korean_text(name) or name, road_text or ""]
-    )
+def _parking_raw_data(item: PublicParkingLotItem) -> dict[str, Any]:
     raw_data: dict[str, Any] = {
         "prkplce_no": item.prkplce_no,
         "prkplce_nm": item.prkplce_nm,
@@ -963,6 +952,43 @@ async def _parking_to_bundle(
     for key in _PARKING_HOURS_RAW_KEYS:
         if raw_data[key] is None:
             del raw_data[key]
+    return raw_data
+
+
+def parking_facts(raw_data: Mapping[str, Any]) -> ParkingFacts:
+    """저장된 ``raw_data``에서 대조에 쓰는 값을 만든다."""
+    return ParkingFacts.of(
+        institution=raw_data.get("instt_code"),
+        number=raw_data.get("prkplce_no"),
+        name=raw_data.get("prkplce_nm"),
+        addresses=(raw_data.get("rdnmadr"), raw_data.get("lnmadr")),
+        coord=_coordinate_or_none(raw_data.get("longitude"), raw_data.get("latitude")),
+        content=json.dumps(raw_data, sort_keys=True, ensure_ascii=False),
+    )
+
+
+def parking_item_facts(item: PublicParkingLotItem) -> ParkingFacts:
+    """파일의 한 행에서 대조에 쓰는 값을 만든다 — 저장된 원본과 같은 길을 지난다."""
+    return parking_facts(_parking_raw_data(item))
+
+
+async def _parking_to_bundle(
+    item: PublicParkingLotItem,
+    *,
+    fetched_at: datetime,
+    reverse_geocoder: ReverseGeocoder | None,
+    address_resolver: AddressResolver | None,
+    address_geocoder: AddressGeocoder | None = None,
+    entity_id: str | None = None,
+) -> FeatureBundle:
+    name = item.prkplce_nm or ""
+    road_text = normalize_korean_text(item.rdnmadr)
+    legal_text = normalize_korean_text(item.lnmadr)
+    # 번호가 없을 때 ``instt_code``(제공 기관 코드)로 대신하지 않는다 — 시설마다 다르지 않다.
+    natural_key = entity_id or item.prkplce_no or "::".join(
+        [normalize_korean_text(name) or name, road_text or ""]
+    )
+    raw_data = _parking_raw_data(item)
     return await _standard_place_to_bundle(
         name=name,
         natural_key=natural_key,
@@ -998,14 +1024,19 @@ async def parking_lots_to_bundles(
     reverse_geocoder: ReverseGeocoder | None = None,
     address_resolver: AddressResolver | None = None,
     address_geocoder: AddressGeocoder | None = None,
+    entity_ids: Sequence[str] | None = None,
 ) -> list[FeatureBundle]:
     """전국주차장표준데이터 items → ``list[FeatureBundle]`` (place, category 06010000).
 
-    안정키 ``prkplce_no``(없으면 ``name::road`` 파생 — 기관 코드 ``instt_code``는 쓰지 않는다).
+    ``entity_ids``는 ``items``와 같은 순서의 식별값이다. 관리번호는 기관끼리 겹치고 다시 매겨지기도 해서
+    적재는 :func:`kortravelmap.core.parking_match.match_parking_lots`가 정한 값을 준다. 없으면
+    ``prkplce_no``(그것도 없으면 ``name::road``)를 쓴다 — 저장된 장소를 모르는 미리보기용이다.
     원천 좌표가 없는 row는 ``address_geocoder``로 주소 좌표를 찾는다(#1459 §4 — 운영 735건).
     """
     geocoder = cached_reverse_geocoder(reverse_geocoder) if reverse_geocoder is not None else None
     resolver = cached_address_resolver(address_resolver) if address_resolver is not None else None
+    rows = list(items)
+    pairs = zip(rows, [None] * len(rows) if entity_ids is None else entity_ids, strict=True)
     return [
         await _parking_to_bundle(
             item,
@@ -1013,8 +1044,9 @@ async def parking_lots_to_bundles(
             reverse_geocoder=geocoder,
             address_resolver=resolver,
             address_geocoder=address_geocoder,
+            entity_id=entity_id,
         )
-        for item in items
+        for item, entity_id in pairs
     ]
 
 

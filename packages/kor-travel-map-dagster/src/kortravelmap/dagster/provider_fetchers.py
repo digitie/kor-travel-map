@@ -1528,8 +1528,8 @@ async def fetch_standard_parking_lots(
     Open API(``tn_pubr_prkplce_info_api``)는 운영 키가 활용신청되지 않아 403
     (``SERVICE_KEY_IS_NOT_REGISTERED_ERROR``)이다 — 마지막 성공 2026-11-03. 포털 공개
     파일은 키를 받지 않는다(2026-11-10 실측 18,994행). 행은 같은 ``PublicParkingLot``
-    모델이고 자연키 ``prkplce_no``도 같은 값이라 feature identity가 바뀌지 않는다(prod
-    17,986 entity 중 17,875가 파일에 있다).
+    모델이다. ``prkplce_no``가 같은 행이 여럿이라(기관마다 같은 번호를 쓴다) 거르지 않고 모두
+    내준다 — 어느 장소인지는 적재가 저장된 장소와 대조해 정한다(``core.parking_match``).
     """
     # 키가 필요 없다 — settings는 재시도 예산(비율·하한)에만 쓴다.
     datagokr = cast(Any, importlib.import_module("datagokr"))
@@ -1544,7 +1544,7 @@ async def fetch_standard_parking_lots(
             await client.aclose()
         finally:
             await aclose_outbound_transport(provider_transport)
-    for record in _one_row_per_parking_number(records):
+    for record in records:
         yield record
 
 
@@ -1561,34 +1561,9 @@ def _in_canonical_order(records: Sequence[Any]) -> list[Any]:
     자연키 ``이름::도로명``이 같은 행이 박물관 26·관광지 18개 키에 있고 내용이 다르다
     (2026-11-10 실측). 적재는 같은 키를 나중 행으로 덮으므로 파일 순서가 바뀌면 남는 행이
     바뀐다 — 순서를 원문으로 고정하면 같은 행이 남는다. 키는 변환이 만들므로 여기서 거르지
-    않는다(주차장은 번호가 원천 필드라 거른다).
+    않는다.
     """
     return sorted(records, key=_canonical_raw)
-
-
-def _one_row_per_parking_number(records: Sequence[Any]) -> list[Any]:
-    """같은 ``prkplce_no``의 행 중 하나만 남긴다 — 파일 순서와 무관하게 같은 행을.
-
-    공개 파일의 ``PRKPLCE_NO``는 18,994행 중 17,878개만 고유하고 같은 번호의 행 내용이 다르다
-    (2026-11-10 실측 1,030개 번호). 적재는 같은 번호를 한 entity로 덮으므로 남는 행이 순서에
-    달리면 run마다 내용이 뒤집힐 수 있다. 원문(``raw``)을 정렬 JSON으로 만든 값이 가장 작은 행을
-    고른다. 번호 없는 행은 그대로 둔다(변환이 이름·주소로 키를 만든다). 순서는 처음 나온 자리.
-    """
-    chosen: dict[str, tuple[str, int]] = {}
-    for index, record in enumerate(records):
-        number = getattr(record, "prkplce_no", None)
-        if not number:
-            continue
-        digest = _canonical_raw(record)
-        kept = chosen.get(number)
-        if kept is None or digest < kept[0]:
-            chosen[number] = (digest, index)
-    keep = {index for _, index in chosen.values()}
-    return [
-        record
-        for index, record in enumerate(records)
-        if not getattr(record, "prkplce_no", None) or index in keep
-    ]
 
 
 #: TourAPI 축제 목록 한 페이지 행 수. ``searchFestival2``는 1,000행 페이지를 준다 — 수집 창
