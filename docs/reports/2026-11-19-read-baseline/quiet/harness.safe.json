@@ -52,18 +52,6 @@
       "top_node": "Limit"
     },
     {
-      "name": "상용 검색어 search",
-      "matched_rows": 1448,
-      "returned_rows": 51,
-      "minimum_returned_rows": 1,
-      "p50_ms": 130.68,
-      "p95_ms": 152.07,
-      "max_ms": 166.01,
-      "shared_read_blocks_p95": 0,
-      "response_bytes": 17122,
-      "top_node": "Limit"
-    },
-    {
       "name": "200건 batch",
       "matched_rows": 200,
       "returned_rows": 200,
@@ -74,30 +62,6 @@
       "shared_read_blocks_p95": 0,
       "response_bytes": 282261,
       "top_node": "Nested Loop"
-    },
-    {
-      "name": "지역 검색(좁은 지역) 부산 맛집",
-      "matched_rows": 2188,
-      "returned_rows": 51,
-      "minimum_returned_rows": 0,
-      "p50_ms": 382.54,
-      "p95_ms": 407.67,
-      "max_ms": 413.34,
-      "shared_read_blocks_p95": 0,
-      "response_bytes": 18310,
-      "top_node": "Limit"
-    },
-    {
-      "name": "지역 검색(넓은 지역) 서울 맛집",
-      "matched_rows": 810,
-      "returned_rows": 51,
-      "minimum_returned_rows": 0,
-      "p50_ms": 143.94,
-      "p95_ms": 158.51,
-      "max_ms": 161.44,
-      "shared_read_blocks_p95": 0,
-      "response_bytes": 17772,
-      "top_node": "Limit"
     },
     {
       "name": "수도권 시군구 집계(zoom 10)",
@@ -162,144 +126,7 @@
   ],
   "public_feature_rows": 419526,
   "batch_candidate_rows": 409294,
-  "region_search": [
-    {
-      "name": "지역 검색(좁은 지역) 부산 맛집",
-      "q": "부산 맛집",
-      "region_resolved": true,
-      "region_code_count": 16,
-      "arms": {
-        "name_mode": "strpos",
-        "categories": true,
-        "token_mode": null
-      },
-      "preprocessing": [
-        {
-          "name": "지역 검색(좁은 지역) 부산 맛집 전처리: 별칭 조회",
-          "matched_rows": 0,
-          "returned_rows": 0,
-          "minimum_returned_rows": 0,
-          "p50_ms": 0.03,
-          "p95_ms": 0.03,
-          "max_ms": 0.03,
-          "shared_read_blocks_p95": 0,
-          "response_bytes": 0,
-          "top_node": "Index Scan"
-        },
-        {
-          "name": "지역 검색(좁은 지역) 부산 맛집 전처리: 지역 표본",
-          "matched_rows": 2284,
-          "returned_rows": 2284,
-          "minimum_returned_rows": 0,
-          "p50_ms": 8.03,
-          "p95_ms": 9.5,
-          "max_ms": 9.82,
-          "shared_read_blocks_p95": 0,
-          "response_bytes": 187480,
-          "top_node": "Nested Loop"
-        },
-        {
-          "name": "지역 검색(좁은 지역) 부산 맛집 전처리: 지역 행 수",
-          "matched_rows": 1,
-          "returned_rows": 1,
-          "minimum_returned_rows": 1,
-          "p50_ms": 1.47,
-          "p95_ms": 1.51,
-          "max_ms": 1.6,
-          "shared_read_blocks_p95": 0,
-          "response_bytes": 21,
-          "top_node": "Aggregate"
-        }
-      ],
-      "preprocessing_p50_sum_ms": 9.53,
-      "name_normalization": {
-        "same_row_counts": false,
-        "full_p50_ms": 382.54,
-        "constant_variant_p50_ms": 239.63,
-        "share": 0.3736,
-        "constant_variant": {
-          "name": "지역 검색(좁은 지역) 부산 맛집 (정규화 식 상수화 변형)",
-          "matched_rows": 2193,
-          "returned_rows": 51,
-          "minimum_returned_rows": 0,
-          "p50_ms": 239.63,
-          "p95_ms": 269.94,
-          "max_ms": 295.14,
-          "shared_read_blocks_p95": 0,
-          "response_bytes": 18310,
-          "top_node": "Limit"
-        }
-      }
-    },
-    {
-      "name": "지역 검색(넓은 지역) 서울 맛집",
-      "q": "서울 맛집",
-      "region_resolved": true,
-      "region_code_count": 25,
-      "arms": {
-        "name_mode": null,
-        "categories": false,
-        "token_mode": null
-      },
-      "preprocessing": [
-        {
-          "name": "지역 검색(넓은 지역) 서울 맛집 전처리: 별칭 조회",
-          "matched_rows": 0,
-          "returned_rows": 0,
-          "minimum_returned_rows": 0,
-          "p50_ms": 0.02,
-          "p95_ms": 0.03,
-          "max_ms": 0.03,
-          "shared_read_blocks_p95": 0,
-          "response_bytes": 0,
-          "top_node": "Index Scan"
-        },
-        {
-          "name": "지역 검색(넓은 지역) 서울 맛집 전처리: 지역 표본",
-          "matched_rows": 2284,
-          "returned_rows": 2284,
-          "minimum_returned_rows": 0,
-          "p50_ms": 9.17,
-          "p95_ms": 10.35,
-          "max_ms": 10.98,
-          "shared_read_blocks_p95": 0,
-          "response_bytes": 187480,
-          "top_node": "Nested Loop"
-        },
-        {
-          "name": "지역 검색(넓은 지역) 서울 맛집 전처리: 지역 행 수",
-          "matched_rows": 1,
-          "returned_rows": 1,
-          "minimum_returned_rows": 1,
-          "p50_ms": 14.59,
-          "p95_ms": 16.93,
-          "max_ms": 17.08,
-          "shared_read_blocks_p95": 0,
-          "response_bytes": 22,
-          "top_node": "Aggregate"
-        }
-      ],
-      "preprocessing_p50_sum_ms": 23.78,
-      "name_normalization": {
-        "same_row_counts": false,
-        "full_p50_ms": 143.94,
-        "constant_variant_p50_ms": 63.85,
-        "share": 0.5564,
-        "constant_variant": {
-          "name": "지역 검색(넓은 지역) 서울 맛집 (정규화 식 상수화 변형)",
-          "matched_rows": 811,
-          "returned_rows": 51,
-          "minimum_returned_rows": 0,
-          "p50_ms": 63.85,
-          "p95_ms": 75.58,
-          "max_ms": 81.88,
-          "shared_read_blocks_p95": 0,
-          "response_bytes": 17772,
-          "top_node": "Limit"
-        }
-      }
-    }
-  ],
+  "region_search": [],
   "server_settings": {
     "jit": "off",
     "statement_timeout": "30000"

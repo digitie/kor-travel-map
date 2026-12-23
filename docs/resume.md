@@ -561,10 +561,10 @@
 
 ## 2026-11-21 — T-READ-11 검색 MCST 판정 hashed SubPlan 회귀 수정(배포 대기)
 
-- "부산 맛집" p50 382 → 575 ms 회귀의 원인은 autoanalyze 뒤 `dedup_ordered`의 `EXISTS`가 hashed SubPlan(MCST primary
-  88,526행 해시, ~176 ms)으로 뒤집힌 것. 상관 스칼라 부분질의 `(SELECT true … LIMIT 1) IS NOT NULL`로 바꿨다(읽기 전용
-  실측 585 → 383 ms, 같은 51행; 서울 맛집 144 → 157 ms). OpenAPI·migration 없음.
-- 다음: 소유자의 다음 Map 회전에 싣고 harness로 "부산 맛집" p50을 다시 잰다(T-READ-06 목표 229.5 ms는 그와 별개).
+- 지역 검색이 느려진 원인은 autoanalyze 뒤 `dedup_ordered`의 `EXISTS`가 hashed SubPlan으로 뒤집혀 MCST primary 전부로
+  해시를 지은 것. 상관 스칼라 부분질의 `(SELECT true … LIMIT 1) IS NOT NULL`로 바꿨다(결과 행은 같다).
+  OpenAPI·migration 없음.
+- 다음: 소유자의 다음 Map 회전에 싣고 harness로 좁은 지역 검색을 다시 잰다(T-READ-06 목표는 그와 별개).
 
 ## 2026-11-19 — 관리자 프런트 공통 AdminShell(ui 0.2.3) 채택
 
@@ -600,8 +600,8 @@
 
 - 운영 t1118e에서 조용한 창·적재 중 기준선을 쟀다([보고서](reports/2026-11-19-read-baseline.md)). `T-READ-01`·`02`·`05`(채택 안
   함)를 닫았다. 판정은 두 창에서 같았다.
-- 진행 중(소유자 승인, 다른 에이전트 병렬): `T-READ-06`(이름 정규화 37%·56% → 사전 계산 키, 부산 맛집 p50 382.5 ms가
-  229.5 ms 이하로), `T-READ-09`(100 km nearby p50 5.2초 > 마감 4.5초), `T-READ-10`(전국 sido 전 kind 집계 p50 1.23초).
+- 진행 중(소유자 승인, 다른 에이전트 병렬): `T-READ-06`(이름 정규화 → 사전 계산 키, 좁은 지역 검색을 기준선보다 40%
+  이상 줄인다), `T-READ-09`(100 km nearby p50 5.2초 > 마감 4.5초), `T-READ-10`(전국 sido 전 kind 집계 p50 1.23초).
 - 남은 것: `T-READ-07` 첫 색인 스냅샷(14일 뒤 둘째), `T-READ-08` ③(적재 24시간 뒤 all-visible).
 
 ## 2026-11-18 — 운영 회전 t1118e(Map `8e90e56e` + PinVi `0a1d90c7`)

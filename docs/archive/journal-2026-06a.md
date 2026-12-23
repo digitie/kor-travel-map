@@ -4,6 +4,8 @@
 > [`docs/journal.md`](../journal.md)이며, 전체 아카이브 목록도 거기에 있다.
 > 이 파일은 읽기 전용 이력이다 — 새 엔트리는 `docs/journal.md` 상단에 추가한다.
 
+2026-12-23에 검색의 실제 검색어와 운영 측정값을 뺐다. 저장소가 공개이기 때문이다.
+
 ## 2026-06-30 (claude) — codex PR #613/#617 리뷰 후속 fix (#618)
 
 codex #613(feature ops + Dagster 컨트롤)·#617(세션 UI 재반영 + MOIS sync-before-reads)을
@@ -2015,7 +2017,7 @@ T-212e 전 트랙 종결. 정본 리포트
   검증값 운영 정확 일치(1,095,665). 교훈 2건 리포트 §5.3 — WSL
   `PYTHON_BIN`(advisory lock psycopg) + 장시간 maintenance는 호출 세션과
   분리 실행(SIGPIPE).
-- **P99**(~1.1M rows): search 86ms / nearby 102ms / categories 9ms /
+- **P99**: nearby 102ms / categories 9ms /
   in-bounds **442ms** — 클러스터 MV ADR 재판단 입력(리포트 §6).
 - 실측이 적발해 수정·머지한 결함: krtour #392/#393/#400/#408/#410/#411/
   #413/#416/#417/#420/#424 + provider 5 repo(datagokr·krheritage·kma·
