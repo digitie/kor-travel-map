@@ -189,7 +189,7 @@
 ### 6. 공개 client — Wikipedia-API 직접 사용, 라이브러리 밖 두 호출은 최소 직접 호출, 원천 오류는 지우지 않는다
 
 - 위키백과 `geosearch`·`extracts`는 PyPI **Wikipedia-API 0.17.0**(MIT, import `wikipediaapi`)의 `AsyncWikipedia`를
-  그대로 쓴다(ADR-006 — 감싸는 클래스 없음). 라이브러리가 `httpx==0.28.1`·`tenacity==9.1.4`·`click==8.5.0`을 정확히
+  그대로 쓴다(ADR-006 — 감싸는 클래스 없음). 라이브러리가 `httpx==0.29.0`·`tenacity==9.2.1`·`click==8.5.1`을 정확히
   요구하므로 그 셋을 `docker/constraints-dagster.txt`에도 적어 CI와 이미지가 같은 판을 설치하게 한다. `py.typed`가
   없어 mypy override(`ignore_missing_imports`)를 둔다.
 - Wikidata `wbgetentities`와 MediaWiki 판 상태(`prop=info|revisions`, 50개씩 묶음·판 시각)는 라이브러리 범위 밖이다.

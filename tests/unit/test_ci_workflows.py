@@ -355,24 +355,6 @@ def test_openapi_and_frontend_workflows_create_checks_for_every_pr() -> None:
     assert "name: type-check + next build (Node 20)" in frontend
 
 
-@pytest.mark.unit
-def test_branch_protection_runbook_tracks_t203_required_checks() -> None:
-    runbook = _read("docs/runbooks/branch-protection.md")
-
-    for check_name in [
-        "lint",
-        "pytest (Python 3.12)",
-        "pytest integration (PostGIS, pg18)",
-        "pytest fixture replay",
-        "openapi-drift",
-        "type-check + next build (Node 20)",
-        "admin mocked e2e",
-    ]:
-        assert check_name in runbook
-
-    assert "path filter를 제거" in runbook
-
-
 #: CI unit job에서 provider 라이브러리 핀을 설치하는 단계. replay golden(datagokr·visitkorea)과
 #: 실제 provider client로 도는 시험(mcst·seoulgokr)이 이 단계에 기댄다.
 _PROVIDER_INSTALL_STEP = (

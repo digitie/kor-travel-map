@@ -548,7 +548,7 @@ ADR-045의 **독립 OpenAPI/admin 프로그램 표면** 제공이다. 메인 라
 개발에서는 별도로 `pip install -e packages/kor-travel-map-api` +
 frontend workspace는 npm 12.2.3이 지원하는 Node
 `^22.22.2 || ^24.15.0 || >=26.0.0`과 exact npm 12.2.3의 clean install 뒤
-`npm run build`로 실행한다. Redocly patch postinstall과 Next/Sharp optimizer smoke를
+`npm run build`로 실행한다. Redocly patch postinstall을
 우회하는 `--ignore-scripts` 결과는 검증으로 인정하지 않는다.
 
 이 분리는 ADR-020에 박혀 있고, `import-linter` 계약(`pyproject.toml`)이 메인

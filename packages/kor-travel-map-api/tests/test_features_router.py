@@ -1414,6 +1414,7 @@ def test_rail_stations_returns_found_keys_and_limits_input(
         }
         assert asked == [[known, unknown]]
         for bad in ([], [("identity_key", "")], [("identity_key", "k" * 401)],
+                    [("identity_key", known), ("identity_key", "a\x00b")],
                     [("identity_key", str(n)) for n in range(21)]):
             assert client.get(path, params=bad).status_code == 422
         assert len(asked) == 1

@@ -85,7 +85,7 @@ ADR의 목적은 미래의 나나 동료가 코드를 봤을 때 **왜 이런 �
 | [ADR-002](002-dependency-layer-enforcement-async-only.md) | 의존 계층 강제 + async-only API | accepted | — |
 | [ADR-004](004-orm-mapping-only-raw-sql-text.md) | ORM은 매핑만, 쿼리는 raw SQL `text()` | accepted | — |
 | [ADR-005](005-debug-rest-api-no-auth-internal-only.md) | 디버그 REST API는 인증 없음, 내부망 전용 | superseded by ADR-066 | [adr-005-debug-rest-api-no-auth-internal-only.md](../archive/adr-005-debug-rest-api-no-auth-internal-only.md) |
-| [ADR-007](007-dependency-stack-postgres-postgis-sqlalchemy.md) | 의존 스택 — Postgres + PostGIS + SQLAlchemy 2 async + GeoAlchemy2 + GeoPandas | accepted | — |
+| [ADR-007](007-dependency-stack-postgres-postgis-sqlalchemy.md) | 의존 스택 — Postgres + PostGIS + SQLAlchemy 2 async + GeoAlchemy2 (GeoPandas는 2026-12-22 개정으로 제외) | accepted | — |
 | [ADR-008](008-postgis-extension-x-extension-schema.md) | PostGIS extension은 `x_extension` schema에 격리 | accepted | — |
 | [ADR-009](009-deterministic-feature-id.md) | `feature_id` 결정적 생성 (`make_feature_id`) | superseded by ADR-068 | — |
 | [ADR-011](011-import-jobs-advisory-lock-skip-locked.md) | 작업 큐는 `import_jobs` 영속화 + advisory lock + SKIP LOCKED | accepted | [import-jobs-queue.md](../architecture/import-jobs-queue.md) |
@@ -219,7 +219,7 @@ ADR 목록에 없는 번호다. ADR 기준(중요한 설계 결정)에 들지 �
 | ADR-119 | 미확정 Feature 명령 조정과 필드 존재를 보존하는 지문 | [feature-command-reconciliation.md](../architecture/feature-command-reconciliation.md) | proposed, 2026-11-05 |
 | ADR-120 | transport 기준정보(휴게소·철도역·항구·공항)는 검색되는 Map place로 둔다 | [transport-reference-places-etl.md](../etl/transport-reference-places-etl.md) | accepted(2026-12-01 소유자 확정), 2026-11-09 |
 | ADR-122 | weather 예보는 `since` 증분을 지금 Valkey 세대에 병합하고, 하루 한 번 전량으로 다시 맞춘다 | [weather-forecast-incremental-ingest.md](../etl/weather-forecast-incremental-ingest.md) | proposed, 2026-11-10 |
-| ADR-124 | 프론트 workspace는 정확한 Node 26.13.1(최신 LTS)과 npm 12.0.1로 고정한다 | [frontend-workspace-node-npm-pin.md](../architecture/frontend-workspace-node-npm-pin.md) | accepted, 2026-11-17 |
+| ADR-124 | 프론트 workspace는 정확한 Node(최신 LTS)와 npm 한 버전으로 고정한다. 지금 값은 `.nvmrc`와 `package.json`에 있다 | [frontend-workspace-node-npm-pin.md](../architecture/frontend-workspace-node-npm-pin.md) | accepted, 2026-11-17 |
 | ADR-127 | 휴게소 먹거리는 transport가 모은 한국도로공사 데이터를 Valkey 상태로 내고, 휴게소 연결·주유소 짝은 Map 규칙이 정한다 | [rest-area-food-etl.md](../etl/rest-area-food-etl.md) | accepted, 2026-11-27 |
 | ADR-128 | 등산로는 원천 구간이 아니라 구간을 이은 "등산 코스"를 Feature로 싣는다 | [hiking-course-etl.md](../etl/hiking-course-etl.md) | proposed, 2026-11-27 |
 | ADR-129 | 해양수산부 해수욕장 원천은 이미 붙어 있다: 버리던 안내를 typed 방문 안내로 싣고, 표시 이름만 바로잡는다 | [mof-beach-visitor-info.md](../etl/mof-beach-visitor-info.md) | proposed, 2026-11-29 |

@@ -9017,8 +9017,14 @@ SELECT DISTINCT ON (line.identity_key)
     x_extension.ST_X(f.coord) AS lon, x_extension.ST_Y(f.coord) AS lat
 FROM feature.public_features AS f
 JOIN feature.feature_places AS p ON p.feature_id = f.feature_id
-CROSS JOIN LATERAL jsonb_to_recordset(p.facility_info #> '{transport_ref,lines}')
-    AS line(identity_key text)
+-- 배열만 펴고 객체인 원소만 읽는다. 모양이 다른 행 하나가 조회 전체를 실패시키지 않는다.
+CROSS JOIN LATERAL (
+    SELECT element ->> 'identity_key' AS identity_key
+    FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(p.facility_info #> '{transport_ref,lines}') = 'array'
+             THEN p.facility_info #> '{transport_ref,lines}' END
+    ) AS element
+) AS line
 WHERE f.kind = 'place'
   AND f.category IN ('06030200', '06030300')
   AND line.identity_key = ANY(CAST(:identity_keys AS text[]))

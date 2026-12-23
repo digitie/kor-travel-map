@@ -215,8 +215,8 @@ run_*_job/dedup/status), provider 변환기 9종, debug-ui `create_app` + 라우
     schedule storage로 생성하는 경로를 제거한다. `schedule_storage`/`run_storage`/
     `event_log_storage`는 모두 PostgreSQL `kor_travel_map_dagster`를 사용하고, webserver와
     daemon은 같은 Dagster instance config를 공유해야 한다.
-- **T-209c** Dockerfile 3종(api/frontend/dagster) 또는 멀티스테이지. GDAL/PostGIS
-  client lib 포함(WSL libgdal 3.8.4 정합).
+- **T-209c** Dockerfile 3종(api/frontend/dagster) 또는 멀티스테이지. GDAL은
+  넣지 않는다(ADR-007 2026-12-22 개정).
 - **T-209d** `docs/runbooks/`에 `docker-app.md`(standalone 기동/스모크) +
   `deploy.md` 추가(PinVi runbooks 컨벤션 참고).
 - **T-209e** backup/restore를 **독립 kor_travel_map + kor_travel_map_dagster + RustFS**

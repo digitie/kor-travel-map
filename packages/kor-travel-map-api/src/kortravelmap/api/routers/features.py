@@ -1983,6 +1983,8 @@ async def list_rail_stations_by_identity_key(
     ],
 ) -> RailStationPlacesResponse:
     started_at = perf_counter()
+    if any("\x00" in key for key in identity_key):
+        raise HTTPException(status_code=422, detail="잘못된 역 키입니다.")
     rows = await feature_repo.rail_stations_by_identity_key(session, identity_keys=identity_key)
     return RailStationPlacesResponse(
         data=RailStationPlacesData(
