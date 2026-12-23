@@ -2192,7 +2192,8 @@ class _KorTravelGeoObservedReverseGeocoder:
 
         건물번호·지번 낱말이 있는 쪽만 묻는다(번호 없는 도로명은 도로 대표점이다). 도로명을 먼저,
         지번을 다음에 묻는다 — 같은 문자열이어도 두 형식으로 묻는다(국가유산 소재지는 도로명일 수도
-        지번일 수도 있다). 답의 시도가 주소의 시도와 다르면 버린다. 둘 다 못 찾으면 None. 외부 API fallback은 쓰지 않는다
+        지번일 수도 있다). 답의 시도가 주소의 시도와 다르면 버린다. 둘 다 못 찾으면 None.
+        외부 API fallback은 쓰지 않는다
         (``fallback="none"`` — ``kor_travel_geo_address_resolver``와 같다).
         """
         queries: list[tuple[str, Literal["road", "parcel"]]] = []

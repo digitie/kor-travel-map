@@ -60,8 +60,9 @@ def is_north_korea_address(text: str | None) -> bool:
 
 
 def address_sido_family(text: str | None) -> str | None:
-    """주소 첫 낱말의 시도 계열(:func:`~kortravelmap.core.venue_match.sido_family`). 모르면 ``None``.
+    """주소 첫 낱말의 시도 계열(:func:`~kortravelmap.core.venue_match.sido_family`).
 
+    모르면 ``None``이다.
     ``광주``와 ``광주시``는 경기도 광주시일 수 있어 읽지 않는다.
     """
     words = _body(text).split(maxsplit=1)
