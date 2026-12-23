@@ -74,6 +74,7 @@ from kortravelmap.core.address import (
     normalize_bjd_code,
     normalize_korean_text,
 )
+from kortravelmap.core.address_region import is_north_korea_address, sido_conflicts
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError, GeoRequestError
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.dto.geo_dataset import DatasetRef
@@ -613,11 +614,14 @@ async def geocode_missing_coordinate(
     """원천 좌표가 없을 때 주소로 좌표를 찾는다(#1459 §4) — 적재 시점 fallback.
 
     원천 좌표가 있으면 그대로 돌려준다(덮어쓰지 않는다). ``address_geocoder``가 없거나 주소가
-    점으로 찍을 만큼 구체적이지 않으면(``address_has_location_number``) None이다.
+    점으로 찍을 만큼 구체적이지 않으면(``address_has_location_number``) None이다. 북한 주소도
+    묻지 않는다. 정지오코더가 남한의 이름이 비슷한 곳을 답한다.
     """
     if coord is not None or address_geocoder is None:
         return coord
     if not address_has_location_number(address):
+        return None
+    if is_north_korea_address(address.road) or is_north_korea_address(address.legal):
         return None
     return await address_geocoder(address)
 
@@ -1038,6 +1042,7 @@ def geocode_response_to_coordinate(
     response: KorTravelGeocodeV2Response,
     *,
     min_confidence: float = ADDRESS_CODE_MIN_CONFIDENCE,
+    query: str | None = None,
 ) -> Coordinate | None:
     """kor-travel-geo ``POST /v2/geocode`` 응답 → ``Coordinate`` (WGS84).
 
@@ -1046,6 +1051,7 @@ def geocode_response_to_coordinate(
     confidence 최댓값 candidate의 ``point.lon/lat``을 좌표로 옮긴다. 최댓값이 같은 후보들의
     행정구역이 갈리면 ``None``이다. 이전
     pre-ADR-062 응답(``point.x/y``)은 REST 파서에서만 호환 fallback으로 받는다.
+    물은 주소를 ``query``로 주면, 고른 답의 시도가 주소에 적힌 시도와 다를 때도 ``None``이다.
     """
     if response.status != _STATUS_OK or not response.candidates or _is_ambiguous(response):
         return None
@@ -1056,6 +1062,8 @@ def geocode_response_to_coordinate(
     ]
     best = _best_geocode_candidate(usable)
     if best is None or best.point is None:
+        return None
+    if sido_conflicts(query, best.region.sido if best.region else None):
         return None
     point = best.point
     try:
@@ -2184,7 +2192,7 @@ class _KorTravelGeoObservedReverseGeocoder:
 
         건물번호·지번 낱말이 있는 쪽만 묻는다(번호 없는 도로명은 도로 대표점이다). 도로명을 먼저,
         지번을 다음에 묻는다 — 같은 문자열이어도 두 형식으로 묻는다(국가유산 소재지는 도로명일 수도
-        지번일 수도 있다). 둘 다 못 찾으면 None. 외부 API fallback은 쓰지 않는다
+        지번일 수도 있다). 답의 시도가 주소의 시도와 다르면 버린다. 둘 다 못 찾으면 None. 외부 API fallback은 쓰지 않는다
         (``fallback="none"`` — ``kor_travel_geo_address_resolver``와 같다).
         """
         queries: list[tuple[str, Literal["road", "parcel"]]] = []
@@ -2195,7 +2203,7 @@ class _KorTravelGeoObservedReverseGeocoder:
         for query, addr_type in queries:
             response = await self._client.geocode(query, type_=addr_type)
             coord = geocode_response_to_coordinate(
-                response, min_confidence=ADDRESS_PIN_MIN_CONFIDENCE
+                response, min_confidence=ADDRESS_PIN_MIN_CONFIDENCE, query=query
             )
             if coord is not None:
                 return coord

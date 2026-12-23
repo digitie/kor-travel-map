@@ -222,3 +222,41 @@ async def test_geo_reverse_geocoder_rejects_coarse_geocode_answers() -> None:
         Address(road="서울 어딘가로 1")
     )
     assert coord is None
+
+
+async def test_heritage_place_in_north_korea_is_not_geocoded() -> None:
+    geocoder, reverse = _Geocoder(), _Reverse()
+    [bundle] = await heritage_items_to_bundles(
+        [_heritage(region="기타 전국", location_text="기타 전국평남 평양시 경상리 13-1")],
+        fetched_at=_FETCHED,
+        address_geocoder=geocoder,
+        reverse_geocoder=reverse,
+    )
+    assert bundle.feature.coord is None
+    assert bundle.feature.address.bjd_code is None
+    assert bundle.feature.address.legal == "기타 전국평남 평양시 경상리 13-1"
+    assert geocoder.calls == []
+    assert reverse.calls == []
+
+
+@pytest.mark.parametrize(
+    ("answered", "used"), [("경상북도", True), ("서울특별시", False), (None, True)]
+)
+async def test_geocoded_point_must_be_in_the_sido_of_the_address(
+    answered: str | None, used: bool
+) -> None:
+    class _Client(_GeoClient):
+        async def geocode(self, query: str, *, type_: str = "road", fallback: str = "none") -> Any:
+            candidate = SimpleNamespace(
+                confidence=1.0,
+                point=SimpleNamespace(lon=126.9, lat=37.5),
+                address=None,
+                region=SimpleNamespace(sido=answered, sig_cd=None, bjd_cd=None),
+            )
+            return SimpleNamespace(status="OK", candidates=(candidate,))
+
+    geocoder = kor_travel_geo_reverse_geocoder(_Client())  # type: ignore[arg-type]
+    coord = await geocoder.geocode_address(  # type: ignore[attr-defined]
+        Address(legal="경북 경주시 진현동 15")
+    )
+    assert (coord is not None) is used
