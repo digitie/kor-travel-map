@@ -26,7 +26,9 @@ export async function authenticateAdmin(
     return;
   }
 
-  await page.goto("/login");
+  // 로그인하지 않은 화면 요청은 로그인 화면으로 간다. 검사 파일을 빌드가 찾지 못하면 여기서 드러난다.
+  await page.goto("/ops/pipeline");
+  await expect(page).toHaveURL((url) => url.pathname === "/login");
   const loginStatus = await page.evaluate(
     async ({ password, username }) => {
       const response = await fetch("/api/auth/login", {
