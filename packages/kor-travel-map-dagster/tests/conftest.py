@@ -16,7 +16,7 @@ from kortravelmap.infra import provider_credentials
 #
 # 도달 불가 주소를 쓴다 — 실수로라도 실 DB에 붙지 않는다. ``setdefault``라 명시적으로
 # DSN을 준 실행(통합 테스트 등)은 그대로 우선한다. DSN **부재** 자체를 검증하는
-# 테스트는 루트 ``tests/``에 있어 이 conftest의 영향을 받지 않는다.
+# 테스트는 루트 ``tests/``에 있고, 함께 돌려도 되도록 이 변수를 스스로 지운다.
 os.environ.setdefault(
     "KOR_TRAVEL_MAP_PG_DSN",
     "postgresql+asyncpg://placeholder:placeholder@127.0.0.1:1/placeholder",

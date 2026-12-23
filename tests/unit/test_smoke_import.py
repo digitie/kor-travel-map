@@ -33,8 +33,10 @@ def test_kor_travel_map_subpackages_importable() -> None:
 
 
 @pytest.mark.unit
-def test_settings_default_values() -> None:
+def test_settings_default_values(monkeypatch: pytest.MonkeyPatch) -> None:
     """DB DSN fallback 없이도 DB 비의존 설정은 읽을 수 있다."""
+    # API와 Dagster 시험의 conftest가 같은 프로세스에 접속 주소를 심어 두었을 수 있다.
+    monkeypatch.delenv("KOR_TRAVEL_MAP_PG_DSN", raising=False)
     from kortravelmap.settings import KorTravelMapSettings
 
     settings = KorTravelMapSettings()

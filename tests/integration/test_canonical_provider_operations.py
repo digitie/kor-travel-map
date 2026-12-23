@@ -3071,7 +3071,7 @@ async def test_multi_dataset_operation_run_freezes_only_its_declared_dataset(
     assert EXECUTION_SCOPES_TAG in tags, "schedule이 실행 manifest를 선언하지 않았다"
 
     async with AsyncSession(migrated_engine) as setup:
-        executable = await memberships_for_operation(
+        executable = await list_feature_operation_memberships(
             setup, operation_key="feature_place_knps_points_job"
         )
         declared = await membership_for_dataset(
@@ -3157,7 +3157,7 @@ async def test_asset_sync_state_accepts_a_narrowed_manifest_but_not_a_foreign_da
     declared_key = spec.execution_scopes[0].dataset_key
 
     async with AsyncSession(migrated_engine) as setup:
-        executable = await memberships_for_operation(
+        executable = await list_feature_operation_memberships(
             setup, operation_key="feature_place_knps_points_job"
         )
         declared = await membership_for_dataset(
@@ -3330,7 +3330,7 @@ async def test_manual_job_launch_inherits_the_manifest_from_definition_tags(
     assert _TRIGGER_KIND_TAG not in tags
 
     async with AsyncSession(migrated_engine) as setup:
-        executable = await memberships_for_operation(
+        executable = await list_feature_operation_memberships(
             setup, operation_key="feature_place_knps_points_job"
         )
         declared = await membership_for_dataset(

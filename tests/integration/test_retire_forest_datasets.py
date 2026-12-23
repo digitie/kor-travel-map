@@ -233,6 +233,34 @@ async def _leftovers(connection: Any, dataset_id: int) -> dict[str, int]:
     }
 
 
+async def _leave_collection_traces(connection: Any) -> dict[str, Any]:
+    """수집을 하던 DB처럼 모든 자료에 상태와 실행 기록을 남긴다. 자료별 끝난 작업 번호를 준다."""
+    ids = await _ids(connection)
+    history = {}
+    for dataset_key in (*sorted(RETIRED), "knps_cultural_resources"):
+        await _insert_leftovers(
+            connection, ids[dataset_key], await _member(connection, dataset_key)
+        )
+        for status in ("failed", "done"):
+            history[dataset_key] = await _insert_job(connection, dataset_key, status=status)
+    # 485가 멈춘 자료처럼 정책이 꺼진 행도 섞는다.
+    await connection.execute(
+        "UPDATE ops.provider_refresh_policies SET enabled = false WHERE provider_dataset_id = $1",
+        ids["knps_shelters"],
+    )
+    return history
+
+
+async def _member_jobs(connection: Any, history: dict[str, Any]) -> set[tuple[str, Any]]:
+    rows = await connection.fetch(
+        "SELECT dataset.dataset_key, member.job_id FROM ops.import_job_datasets AS member "
+        "JOIN provider_sync.provider_datasets AS dataset USING (provider_dataset_id) "
+        "WHERE member.job_id = ANY($1::uuid[])",
+        list(history.values()),
+    )
+    return {(row[0], row[1]) for row in rows}
+
+
 async def test_only_the_forest_datasets_are_switched_off(db_at_486: tuple[Config, Any]) -> None:
     config, connection = db_at_486
     ids = await _ids(connection)
@@ -243,15 +271,10 @@ async def test_only_the_forest_datasets_are_switched_off(db_at_486: tuple[Config
         [ids[key] for key in RETIRED],
     )
 
-    landslide = ids["krforest_landslide_forecast_issues"]
     cultural = ids["knps_cultural_resources"]
-    for dataset_key in ("krforest_landslide_forecast_issues", "knps_cultural_resources"):
-        await _insert_leftovers(
-            connection, ids[dataset_key], await _member(connection, dataset_key)
-        )
+    history = await _leave_collection_traces(connection)
     before = await _registry(connection)
     assert all(before[key][:2] == (True, True) for key in RETIRED if before[key][0])
-    history = await _insert_job(connection, "krforest_landslide_forecast_issues", status="done")
 
     plan_id = await connection.fetchval(
         "INSERT INTO ops.kor_travel_geo_releases (geo_data_token, geo_version_token, state) "
@@ -289,12 +312,11 @@ async def test_only_the_forest_datasets_are_switched_off(db_at_486: tuple[Config
         "WHERE NOT dataset.provider_dataset_id = ANY($1::bigint[]) ORDER BY 1",
         [ids[key] for key in RETIRED],
     )
-    assert set((await _leftovers(connection, landslide)).values()) == {0}
+    for key in RETIRED:
+        assert set((await _leftovers(connection, ids[key])).values()) == {0}, key
     assert set((await _leftovers(connection, cultural)).values()) == {1}
     # 수집 이력은 남는다.
-    assert await connection.fetchval(
-        "SELECT provider_dataset_id FROM ops.import_job_datasets WHERE job_id = $1", history
-    ) == landslide
+    assert await _member_jobs(connection, history) == set(history.items())
 
     rows = await connection.fetch(
         "SELECT state, state_reason, run_config IS NULL AS cleared "
@@ -320,6 +342,7 @@ async def test_only_the_forest_datasets_are_switched_off(db_at_486: tuple[Config
 
 async def test_going_back_leaves_collection_stopped(db_at_486: tuple[Config, Any]) -> None:
     config, connection = db_at_486
+    history = await _leave_collection_traces(connection)
     before = await _registry(connection)
     await _upgrade(config)
     await _downgrade(config)
@@ -327,8 +350,17 @@ async def test_going_back_leaves_collection_stopped(db_at_486: tuple[Config, Any
     registry = await _registry(connection)
     assert {key: registry[key] for key in RETIRED} == dict.fromkeys(RETIRED, (True, True, False))
     assert registry["knps_cultural_resources"] == before["knps_cultural_resources"]
+    # 되돌린 동안 다시 생긴 상태가 있어도 한 번 더 올릴 수 있다.
+    ids = await _ids(connection)
+    for dataset_key in ("knps_shelters", "krforest_landslide_forecast_issues"):
+        await _insert_leftovers(
+            connection, ids[dataset_key], await _member(connection, dataset_key)
+        )
     await _upgrade(config)
-    assert (await _registry(connection))["knps_shelters"] == (False, False, None)
+    registry = await _registry(connection)
+    assert {key: registry[key] for key in RETIRED} == dict.fromkeys(RETIRED, (False, False, None))
+    assert registry["knps_cultural_resources"] == before["knps_cultural_resources"]
+    assert await _member_jobs(connection, history) == set(history.items())
 
 
 async def _leave_source(connection: Any) -> None:
