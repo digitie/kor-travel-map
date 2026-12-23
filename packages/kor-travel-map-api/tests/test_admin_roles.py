@@ -255,7 +255,7 @@ def test_public_api_key_write_and_auth_event_read_need_admin(
 ) -> None:
     client = _client(monkeypatch)
     assert client.get("/v1/admin/public-api-keys", headers=_bff("viewer")).status_code == 200
-    issue = {"label": "시험"}
+    issue = {"label": "시험", "per_minute": None, "per_day": None}
     for roles in ("viewer", "operator"):
         denied = client.post("/v1/admin/public-api-keys", json=issue, headers=_bff(roles))
         assert denied.status_code == 403

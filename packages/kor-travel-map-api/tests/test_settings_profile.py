@@ -18,6 +18,9 @@ from kortravelmap.api.app import create_app
 from kortravelmap.api.settings import (
     _INBOUND_DIGEST_CREDENTIALS,
     _INBOUND_RAW_CREDENTIALS,
+    _NEXT_FIELD,
+    _ROTATING_DIGESTS,
+    _ROTATING_TOKENS,
     ApiSettings,
     _inbound_credential_inventory,
 )
@@ -508,17 +511,20 @@ def test_each_slot_alone_is_accepted_and_listed() -> None:
 @pytest.mark.unit
 def test_inbound_credential_list_covers_every_credential_setting() -> None:
     """자격 증명 설정을 새로 만들면 단일 목록에도 넣어야 한다. 빠지면 distinctness와 403 판정
-    양쪽에서 조용히 빠진다."""
+    양쪽에서 조용히 빠진다. 다음 키는 지금 키의 이름에 접미사를 붙인 것만 있다."""
 
+    following = {
+        name + _NEXT_FIELD for name in (*_ROTATING_TOKENS, *_ROTATING_DIGESTS)
+    }
     credential_fields = {
         name
         for name, field in ApiSettings.model_fields.items()
         if "SecretStr" in str(field.annotation)
-        or name.endswith("_sha256")
+        or name.endswith(("_sha256", f"_sha256{_NEXT_FIELD}"))
         or name == "cache_target_service_principals"
     }
     listed = {field for _name, field in _CREDENTIAL_SLOTS}
-    assert credential_fields == listed
+    assert credential_fields == listed | following
     assert len(_CREDENTIAL_SLOTS) == 23
     scopes = [entry[-1] for entry in (*_INBOUND_RAW_CREDENTIALS, *_INBOUND_DIGEST_CREDENTIALS)]
     assert len(scopes) == len(set(scopes))
