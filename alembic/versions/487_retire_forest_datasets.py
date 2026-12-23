@@ -17,10 +17,10 @@ Revises: 486_mois_authority_identity
 
 무엇을 하는가.
 
-1. 작업과 자료의 등록을 끈다. **행은 지우지 않는다.** 수집 이력(``import_job_datasets``,
+1. 갱신 정책, 동기화 상태, 주소 검증 표식과 관측 범위, 공지 범위를 지운다. 작업이나 자료를 끈
+   뒤에는 trigger가 이 표들의 쓰기를 막으므로 끄기 전에 지운다.
+2. 작업과 자료의 등록을 끈다. **행은 지우지 않는다.** 수집 이력(``import_job_datasets``,
    ``feature_update_request_datasets``)이 외래 키로 가리킨다(402와 같은 까닭).
-2. 갱신 정책, 동기화 상태, 주소 검증 표식과 관측 범위, 공지 범위를 지운다. 자료를 끈 뒤에는
-   trigger가 이 표들의 쓰기를 막으므로 끄기 전에 지운다.
 3. 아직 시작하지 않은 geo 재적재 계획에서 대상 자료만 담은 항목을 ``skipped``로 바꾼다. 문화자원
    항목은 자료를 고르는 실행 설정이 없어졌으므로 그 설정만 비운다.
 4. 빈 100대 명산 명단과 그 주제, 원천, 규칙을 지운다.
@@ -284,12 +284,12 @@ _UPGRADE_STATEMENTS: Final[tuple[str, ...]] = (
     _LOCK_WRITE_PROTOCOL_SQL,
     _LOCK_MEMBER_TABLES_SQL,
     _PREFLIGHT_SQL,
-    _DISABLE_OPERATIONS_SQL,
     _delete_sql("ops.provider_refresh_policies"),
     _delete_sql("provider_sync.provider_sync_state"),
     _delete_sql("ops.data_integrity_violations"),
     _delete_sql("ops.integrity_observation_scopes"),
     _delete_sql("provider_sync.notice_lifecycle_scopes"),
+    _DISABLE_OPERATIONS_SQL,
     _SKIP_GEO_ITEMS_SQL,
     _CLEAR_CULTURAL_RUN_CONFIG_SQL,
     *_DELETE_COLLECTION_SQL,

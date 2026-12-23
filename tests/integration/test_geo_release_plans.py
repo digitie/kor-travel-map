@@ -263,10 +263,11 @@ async def test_items_follow_the_db_operations_and_the_core_policy(
 
     # 공공데이터 파일은 asset 하나를 자료별 job이 나눠 쓴다. 항목마다 자기 자료를 고른다.
     [books] = by_op[_BOOKSTORES]
+    config = {"dataset_key": "datagokr_seoul_bookstores"}
     assert books.run_config == {
         "resources": {
-            key: {"config": {"dataset_key": "datagokr_seoul_bookstores"}}
-            for key in ("datagokr_file_data_dataset_key", "datagokr_file_data_records")
+            "datagokr_file_data_dataset_key": {"config": config},
+            "datagokr_file_data_records": {"config": {**config, "source_mode": "replay"}},
         }
     }
 

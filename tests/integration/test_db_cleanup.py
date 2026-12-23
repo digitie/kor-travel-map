@@ -139,24 +139,24 @@ async def test_cleanup_preserves_migrated_travel_collections(
         """
         SELECT collection_key, collection_id, theme_id, source_id
         FROM feature.curation_collections
-        WHERE collection_key IN ('forest-top-100', 'visiting-breweries', 'cleanup-probe')
+        WHERE collection_key IN ('visiting-breweries', 'cleanup-probe')
           AND status = 'published' AND visibility = 'public'
         ORDER BY collection_key
         """
     )
     before = (await session.execute(catalog)).all()
-    assert [row.collection_key for row in before] == ["forest-top-100", "visiting-breweries"]
+    assert [row.collection_key for row in before] == ["visiting-breweries"]
     await session.execute(
         text(
             """
             INSERT INTO feature.curation_collections
                 (collection_key, theme_id, source_id, title, status, visibility)
             SELECT 'cleanup-probe', theme_id, source_id, title, status, visibility
-            FROM feature.curation_collections WHERE collection_key = 'forest-top-100'
+            FROM feature.curation_collections WHERE collection_key = 'visiting-breweries'
             """
         )
     )
-    assert len((await session.execute(catalog)).all()) == 3
+    assert len((await session.execute(catalog)).all()) == 2
 
     await truncate_committed_test_rows(
         session, "TRUNCATE feature.features RESTART IDENTITY CASCADE"

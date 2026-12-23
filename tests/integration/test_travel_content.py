@@ -45,10 +45,10 @@ async def travel_runtime(dagster_runtime_engine: AsyncEngine) -> AsyncIterator[A
         )
         parents = text("""
             SELECT collection_key, row_revision, updated_at, xmin FROM feature.curation_collections
-            WHERE collection_key IN ('forest-top-100','visiting-breweries') ORDER BY collection_key
+            WHERE collection_key = 'visiting-breweries'
         """)
         before = (await session.execute(parents)).all()
-        assert len(before) == 2
+        assert len(before) == 1
         yield session
         assert (await session.execute(parents)).all() == before
 

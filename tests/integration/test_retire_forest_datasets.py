@@ -179,6 +179,14 @@ async def _insert_job(connection: Any, dataset_key: str, *, status: str) -> Any:
 async def _insert_leftovers(connection: Any, dataset_id: int, member: Any) -> None:
     """장소를 지운 뒤에도 자료 단위로 남는 행."""
     await connection.execute(
+        "INSERT INTO ops.provider_refresh_policies "
+        "(provider_dataset_id, source_kind, targeted_policy, enabled) "
+        "SELECT provider_dataset_id, source_kind, 'allow_targeted', true "
+        "FROM provider_sync.provider_datasets WHERE provider_dataset_id = $1 "
+        "ON CONFLICT (provider_dataset_id) DO UPDATE SET enabled = true",
+        dataset_id,
+    )
+    await connection.execute(
         "INSERT INTO provider_sync.provider_sync_state "
         "(provider_dataset_id, sync_scope, operation_key) VALUES ($1, $2, $3)",
         *member,
@@ -229,13 +237,11 @@ async def test_only_the_forest_datasets_are_switched_off(db_at_486: tuple[Config
     config, connection = db_at_486
     ids = await _ids(connection)
     assert set(ids) >= RETIRED
-    before = await _registry(connection)
     others_before = await connection.fetch(
         "SELECT * FROM provider_sync.provider_datasets AS dataset "
         "WHERE NOT dataset.provider_dataset_id = ANY($1::bigint[]) ORDER BY 1",
         [ids[key] for key in RETIRED],
     )
-    assert all(before[key][:2] == (True, True) for key in RETIRED if before[key][0])
 
     landslide = ids["krforest_landslide_forecast_issues"]
     cultural = ids["knps_cultural_resources"]
@@ -243,6 +249,8 @@ async def test_only_the_forest_datasets_are_switched_off(db_at_486: tuple[Config
         await _insert_leftovers(
             connection, ids[dataset_key], await _member(connection, dataset_key)
         )
+    before = await _registry(connection)
+    assert all(before[key][:2] == (True, True) for key in RETIRED if before[key][0])
     history = await _insert_job(connection, "krforest_landslide_forecast_issues", status="done")
 
     plan_id = await connection.fetchval(
@@ -312,12 +320,13 @@ async def test_only_the_forest_datasets_are_switched_off(db_at_486: tuple[Config
 
 async def test_going_back_leaves_collection_stopped(db_at_486: tuple[Config, Any]) -> None:
     config, connection = db_at_486
+    before = await _registry(connection)
     await _upgrade(config)
     await _downgrade(config)
     assert await _version(connection) == _BEFORE
     registry = await _registry(connection)
     assert {key: registry[key] for key in RETIRED} == dict.fromkeys(RETIRED, (True, True, False))
-    assert registry["knps_cultural_resources"] == (True, True, True)
+    assert registry["knps_cultural_resources"] == before["knps_cultural_resources"]
     await _upgrade(config)
     assert (await _registry(connection))["knps_shelters"] == (False, False, None)
 

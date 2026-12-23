@@ -57,9 +57,9 @@ from kortravelmap.dagster.feature_operation_tracking import (
     run_tracked_feature_asset,
 )
 from kortravelmap.dagster.schedules import (
-    FEATURE_LOAD_JOBS,
     FEATURE_LOAD_SCHEDULE_SPECS,
     FeatureLoadScheduleSpec,
+    _feature_load_job,
     _feature_load_schedule_tags,
 )
 from sqlalchemy import text
@@ -346,8 +346,7 @@ def _tracking_guard(
 
 def _job_definition_tags(spec: FeatureLoadScheduleSpec) -> Mapping[str, str]:
     """공용 팩토리로 만든 실제 job에서 수동 실행이 상속하는 태그를 읽는다."""
-    (job,) = (item for item in FEATURE_LOAD_JOBS if item.name == spec.job_name)
-    return job.tags
+    return _feature_load_job(spec).tags
 
 
 def _schedule_spec(job_name: str) -> FeatureLoadScheduleSpec:
@@ -3210,32 +3209,32 @@ async def _operation_disabled_in_catalog(
 
     ``provider_dataset_operations.is_enabled``는 canonical resolver 2종
     (``_OPERATION_MEMBERSHIPS_SQL`` / ``_OPERATION_DATASET_MEMBERSHIP_SQL``)의 술어에
-    직접 들어간다 — 즉 이 한 줄이 카탈로그 drift의 실제 채널이다. 진입 시 전부
-    enabled임을 확인하고 나갈 때 그대로 되돌린다(단정 실패로 빠져나가도 복구된다).
+    직접 들어간다 — 즉 이 한 줄이 카탈로그 drift의 실제 채널이다. 켜져 있던 행만 끄고
+    나갈 때 그 행만 되돌린다(단정 실패로 빠져나가도 복구된다). 487이 끈 행은 건드리지 않는다.
     """
-    disable = text(
-        "UPDATE provider_sync.provider_dataset_operations SET is_enabled = :value "
-        "WHERE operation_key = :operation_key AND operation_kind = 'refresh'"
-    )
     async with AsyncSession(engine) as setup, setup.begin():
-        already_disabled = await setup.scalar(
-            text(
-                "SELECT count(*) FROM provider_sync.provider_dataset_operations "
-                "WHERE operation_key = :operation_key AND operation_kind = 'refresh' "
-                "AND NOT is_enabled"
-            ),
-            {"operation_key": operation_key},
-        )
-        assert already_disabled == 0, (
-            f"시드 전제가 깨졌다: {operation_key!r}에 이미 disabled refresh operation이 있다"
-        )
-        await setup.execute(disable, {"value": False, "operation_key": operation_key})
+        disabled = (
+            await setup.scalars(
+                text(
+                    "UPDATE provider_sync.provider_dataset_operations SET is_enabled = false "
+                    "WHERE operation_key = :operation_key AND operation_kind = 'refresh' "
+                    "AND is_enabled RETURNING provider_dataset_id"
+                ),
+                {"operation_key": operation_key},
+            )
+        ).all()
+        assert disabled, f"시드 전제가 깨졌다: {operation_key!r}에 켜진 refresh operation이 없다"
     try:
         yield
     finally:
         async with AsyncSession(engine) as cleanup, cleanup.begin():
             await cleanup.execute(
-                disable, {"value": True, "operation_key": operation_key}
+                text(
+                    "UPDATE provider_sync.provider_dataset_operations SET is_enabled = true "
+                    "WHERE operation_key = :operation_key AND operation_kind = 'refresh' "
+                    "AND provider_dataset_id = ANY(:dataset_ids)"
+                ),
+                {"operation_key": operation_key, "dataset_ids": disabled},
             )
 
 
