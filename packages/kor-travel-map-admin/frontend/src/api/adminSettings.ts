@@ -1,6 +1,6 @@
 import type { AdminBaselineRole } from "@kor-travel/ui/admin-identity";
 import { useAdminRoles } from "@kor-travel/ui/admin-roles-notice";
-import type { AuthEventRow, PublicApiKeyRow, SecretStatus } from "@kor-travel/ui/settings";
+import type { AuthEventRow, ProviderKeyItem, PublicApiKeyRow } from "@kor-travel/ui/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -38,27 +38,14 @@ export type PublicApiKeyCreateResponse = {
   meta: Record<string, unknown>;
 };
 
-/** 외부 서비스 API 키 하나의 상태(`GET·PATCH /v1/admin/settings`). 값은 오지 않는다. */
-export type ProviderCredentialRecord = {
-  name: string;
-  label: string;
-  env_var: string;
-  consumer: "api" | "dagster";
-  source: "db" | "env" | "none";
-  status: SecretStatus;
-  updated_at?: string | null;
-  updated_by?: string | null;
-};
-
+/** 외부 서비스 API 키의 상태(`GET·PATCH /v1/admin/settings`). 값은 오지 않는다. */
 export type AdminSettingsResponse = {
-  data: { writable: boolean; provider_credentials: ProviderCredentialRecord[] };
+  data: { writable: boolean; provider_keys: ProviderKeyItem[] };
   meta: Record<string, unknown>;
 };
 
-export type AdminSettingsUpdate = {
-  provider_credentials?: Record<string, string>;
-  clear_provider_credentials?: string[];
-};
+/** null은 저장한 값을 지운다. */
+export type AdminSettingsUpdate = { provider_keys: Record<string, string | null> };
 
 export type AdminAuthEventRecord = {
   auth_event_id: string;
@@ -168,7 +155,7 @@ export function usePublicApiKeys(sessionKey: string | null) {
 
 export function useAdminSettings(sessionKey: string | null) {
   return useQuery<AdminSettingsResponse, Error>({
-    queryKey: ["admin-settings", "provider-credentials", sessionKey],
+    queryKey: ["admin-settings", "provider-keys", sessionKey],
     enabled: sessionKey !== null,
     gcTime: 0,
     queryFn: ({ signal }) => getJson<AdminSettingsResponse>("/v1/admin/settings", { signal }),

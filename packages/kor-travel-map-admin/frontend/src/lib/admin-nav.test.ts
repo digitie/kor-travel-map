@@ -30,6 +30,7 @@ describe("admin nav 정본", () => {
     ["/admin/features/new", "Feature 관리"],
     ["/admin/features/dedup-reviews", "Feature 관리"],
     ["/ops/pipeline", "지도 데이터"],
+    ["/ops/collections/feature_event_kma_schedule", "지도 데이터"],
     ["/admin/ops/geo-releases", "지도 데이터"],
     ["/ops/logs", "모니터링"],
     ["/admin/settings", "시스템"],
@@ -68,6 +69,7 @@ describe("admin nav 정본", () => {
       { href: "/ops/resources", label: "자원·실시간 지표" },
     ]);
     expect(ADMIN_NAV_GROUPS.find(g => g.group === "지도 데이터")?.items).toEqual([
+      { href: "/ops/collections", label: "수집 주기" },
       { href: "/ops/pipeline", label: "파이프라인" },
       { href: "/admin/offline-uploads", label: "오프라인 업로드" },
       { href: "/admin/poi-cache-targets", label: "POI 캐시 대상" },
@@ -82,7 +84,7 @@ describe("admin nav 정본", () => {
       group.items.map((item) => item.href),
     );
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs).toHaveLength(30);
+    expect(hrefs).toHaveLength(31);
   });
 });
 

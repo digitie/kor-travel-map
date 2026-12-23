@@ -116,7 +116,7 @@ async function mockOps(page: Page, seen: string[], options: MockOptions = {}) {
             status: "RUNNING", default_status: "STOPPED", cron: "0 1 * * *", timezone: "Asia/Seoul",
             flags: { override: true, overdue: false }, holds: [], last_tick: null, next_tick_at: null,
             src_ver: "x", default_cron: "0 1 * * *", override_cron: null, override_effective: null,
-            allowed_actions: [{ action: "schedule.set_cron", tier: 2, params: [{ name: "cron", label: "cron 식", kind: "cron", required: true }] }],
+            allowed_actions: [{ action: "schedule.stop", tier: 1 }],
           }],
         },
         meta: META,
@@ -210,24 +210,6 @@ test.describe("공용 운영 화면 쓰기 배선", () => {
     await expect(detail.getByRole("heading", { level: 2 })).toBeVisible();
     await expect(detail.getByRole("button", { name: "지금 실행" })).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "작업 취소" })).toHaveCount(0);
-  });
-
-  test("스케줄 cron 변경은 매개변수 명세 입력을 schedule.set_cron params로 보낸다", async ({ page }) => {
-    const posts: NonNullable<MockOptions["posts"]> = [];
-    await mockOps(page, seen, { posts });
-    await page.goto("/ops/pipeline?tab=schedules&schedule=daily");
-    const row = page.locator('[data-schedule-key="schedule:daily"]');
-    await row.getByRole("button", { name: "cron 변경" }).click();
-    const dialog = page.getByRole("alertdialog");
-    await dialog.getByLabel("cron 식").fill("0 2 * * *");
-    await dialog.getByLabel(/사유/).fill("e2e cron 변경 사유");
-    await dialog.locator('button[data-slot="alert-dialog-action"]').click();
-    await expect.poll(() => posts.length).toBe(1);
-    expect(posts[0].body).toMatchObject({
-      action: "schedule.set_cron",
-      target: { kind: "schedule", id: "daily" },
-      params: { cron: "0 2 * * *" },
-    });
   });
 
   test("동작 이력의 결과 미상 행은 운영자 확정 본문(resolution·reason)만 resolve로 보낸다", async ({ page }) => {

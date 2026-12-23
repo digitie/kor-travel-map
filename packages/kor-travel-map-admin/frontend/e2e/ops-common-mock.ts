@@ -17,7 +17,7 @@ export const META = { request_id: "e2e-ops", duration_ms: 1, generated_at: GENER
 
 export const ALL_ACTIONS = [
   "request.create", "request.cancel", "request.dispatch",
-  "schedule.start", "schedule.stop", "schedule.reset", "schedule.set_cron", "schedule.clear_cron", "job.launch",
+  "schedule.start", "schedule.stop", "schedule.set_cron", "schedule.clear_cron", "job.launch",
   "sensor.start", "sensor.stop",
   "dataset.refresh", "dataset.policy_update", "x.map.dataset_preview",
 ];
@@ -179,10 +179,6 @@ export function scheduleItem(overrides: Record<string, unknown> = {}): Record<st
     allowed_actions: [
       { action: "schedule.stop", tier: 1, dry_run: false },
       { action: "job.launch", tier: 1, dry_run: false },
-      {
-        action: "schedule.set_cron", tier: 2, dry_run: false,
-        params: [{ name: "cron", label: "cron 식", kind: "cron", required: true }],
-      },
     ],
     ...overrides,
   };
