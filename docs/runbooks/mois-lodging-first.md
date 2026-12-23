@@ -53,7 +53,9 @@ Dagster GraphQL은 n150 `127.0.0.1:11002`(공용 webserver, host network)다.
 ## 4. 이어 달리기 사슬을 봉인까지
 
 1. 12-02의 `15de3f57`은 #1615 전 코드로 실패해 `geo_unavailable` tag가 없다 — **배포 뒤에도 sensor가 스스로 잇지 않는다.**
-   멈춘 사슬은 수동으로 한 번 다시 띄운다 — 빈 run_config(전 업종)로 `feature_place_mois_licenses_job`. 재개 키가 원천
+   멈춘 사슬은 수동으로 한 번 다시 띄운다 — 전 업종으로 `feature_place_mois_licenses_job`을 Dagster launchpad에서 띄우고, run_config에는
+   `resources.mois_load_plan.config.source_max_age_hours: 192`만 준다([이유](mois-authority-identity.md) §적재 동안 원본을 다시 받지 않게 하기).
+   재개 키가 원천
    내용이라 commit된 chunk는 건너뛰고 끊긴 자리부터 이어 간다. #1615 배포 뒤에는 geo 일시 장애로 멈춘 run(tag
    `kor_travel_map.mois_load.outcome=geo_unavailable`)을 sensor가 30분 뒤 스스로 잇는다(같은 자리에서 연속 6회 멈추면 다시 사람 차례).
 2. run마다 tag를 본다: `outcome`(`budget_exhausted`/`complete`/`geo_unavailable`), `records_converted`, `geocode_degraded`,

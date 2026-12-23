@@ -82,6 +82,7 @@ from kortravelmap.category import (
     SEARCH_NAME_SUFFIX_TIER1_CODES,
     SEARCH_NAMED_DESTINATION_EXACT_GROUP,
 )
+from kortravelmap.core.address_region import is_north_korea_address
 from kortravelmap.core.events import has_required_event_details
 from kortravelmap.core.exceptions import (
     FeatureSearchCursorInvalidError,
@@ -4624,11 +4625,11 @@ def _make_source_entity_key(
 
 
 def _source_link_params(
-    link: SourceLink, *, feature_id: str | None = None
+    link: SourceLink, *, feature_id: str | None = None, source_record_key: str | None = None
 ) -> dict[str, Any]:
     return {
         "feature_id": feature_id if feature_id is not None else link.feature_id,
-        "source_record_key": link.source_record_key,
+        "source_record_key": source_record_key or link.source_record_key,
         "source_role": link.source_role.value,
         "match_method": link.match_method,
         "confidence": link.confidence,
@@ -5087,7 +5088,11 @@ async def _feature_load_state(
 
 
 async def upsert_source_link(
-    session: AsyncSession, link: SourceLink, *, feature_id: str | None = None
+    session: AsyncSession,
+    link: SourceLink,
+    *,
+    feature_id: str | None = None,
+    source_record_key: str | None = None,
 ) -> bool:
     """``provider_sync.source_links`` upsert. 신규 INSERT면 ``True``, 갱신이면 ``False``.
 
@@ -5099,11 +5104,14 @@ async def upsert_source_link(
 
     enrichment·리뷰 승인 경로는 이미 DB에서 읽은 정본 uuid를 DTO에 담아 오므로
     override 없이 부른다 — 그래서 기본값이 DTO 값이다.
+
+    ``source_record_key``는 원천 행을 쓴 쪽이 DB에서 받은 key다. 식별값을 옮긴 원천(486)의 행은
+    옛 식별값으로 만든 key를 그대로 쓰므로 DTO가 새로 계산한 key와 다를 수 있다.
     """
     await lock_feature_curation_write(session)
     result = await session.execute(
         text(_UPSERT_SOURCE_LINK_SQL),
-        _source_link_params(link, feature_id=feature_id),
+        _source_link_params(link, feature_id=feature_id, source_record_key=source_record_key),
     )
     # 같은 연결이면 ON CONFLICT ... WHERE가 갱신을 건너뛰어 행이 없다 — 삽입이 아니다.
     return bool(result.scalar_one_or_none())
@@ -5571,6 +5579,46 @@ async def _needs_coordinate_backfill(
     return bool(stored_is_null)
 
 
+_PROVIDER_BASE_HAS_COORD_SQL: Final[str] = """
+SELECT EXISTS (
+    SELECT 1 FROM feature.feature_base_field_values
+    WHERE feature_id = CAST(:feature_id AS uuid) AND field_path = 'core.coord'
+      AND source_entity_key = :source_entity_key AND value_geometry IS NOT NULL
+)
+"""
+
+
+async def _needs_coordinate_withdrawal(
+    session: AsyncSession, bundle: FeatureBundle, *, feature_id: str, source_entity_key: str
+) -> bool:
+    """북한 주소로 잘못 찾은 좌표를 같은 원본의 기존 행에서 걷어야 하는가.
+
+    원천 좌표가 없는 북한 소재 국가유산은 한때 주소로 찾은 남한의 점을 받았다. 이제 변환이 좌표를
+    내지 않지만, 원본이 같으면 본문을 다시 쓰지 않아 옛 점이 남는다. 이번 변환에 좌표가 없다는
+    것만으로는 걷지 않는다. geo가 잠시 답하지 못한 남한 장소도 그렇게 보인다.
+
+    이 원천이 적은 값(base)만 본다. 사람이 고친 좌표는 base가 아니라서 그대로 남고, 한 번 걷으면
+    다시 쓰지 않는다.
+    """
+    raw = bundle.source_record.raw_data
+    location = raw.get("location_text")
+    if (
+        (bundle.source_record.provider, bundle.source_record.dataset_key)
+        != ("python-krheritage-api", "krheritage_heritage_features")
+        or bundle.feature.coord is not None
+        or not _source_lacks_coordinate(raw)
+        or not isinstance(location, str)
+        or not is_north_korea_address(location)
+    ):
+        return False
+    return bool(
+        await session.scalar(
+            text(_PROVIDER_BASE_HAS_COORD_SQL),
+            {"feature_id": feature_id, "source_entity_key": source_entity_key},
+        )
+    )
+
+
 _EVENT_DETAILS_QUARANTINE_HOLD_SQL: Final[str] = """
 WITH entry AS (
     SELECT t.transition_id, t.transition_kind, t.reason_code, t.provider_dataset_id,
@@ -5945,7 +5993,10 @@ async def load_bundle(
     if not feature_missing:
         assert resolved_feature_id is not None  # exists=True면 claim이 풀렸다.
         link_inserted = await upsert_source_link(
-            session, bundle.source_link, feature_id=resolved_feature_id
+            session,
+            bundle.source_link,
+            feature_id=resolved_feature_id,
+            source_record_key=record_state.source_record_key,
         )
 
     # -- geo 재해석(ADR-109 결정 3·4) -------------------------------------------------
@@ -5983,11 +6034,20 @@ async def load_bundle(
             and target_id is not None
             and await is_stale(session, target_id, token)
         )
-    coord_backfill = (
+    # 같은 원본이어도 좌표를 새로 채우거나(결측 보정) 잘못 찾은 좌표를 걷으려고 본문을 다시 쓴다.
+    coord_repair = (
         not record_state.became_current
         and not feature_missing
         and resolved_feature_id is not None
-        and await _needs_coordinate_backfill(session, bundle, feature_id=resolved_feature_id)
+        and (
+            await _needs_coordinate_backfill(session, bundle, feature_id=resolved_feature_id)
+            or await _needs_coordinate_withdrawal(
+                session,
+                bundle,
+                feature_id=resolved_feature_id,
+                source_entity_key=record_state.source_entity_key,
+            )
+        )
         # 옛 artifact replay는 현재 원본이 아니다 — 그 본문을 쓰지 않는다(재투영과 같은 조건).
         and await _source_record_is_current_head(session, record_state)
     )
@@ -5995,7 +6055,7 @@ async def load_bundle(
     new_geo_values = address_column_values(new_address)
     stored: StoredGeoColumns | None = None
     guarded = False
-    if target_id is not None and (record_state.became_current or stale or coord_backfill):
+    if target_id is not None and (record_state.became_current or stale or coord_repair):
         stored = (
             prefetched[1]
             if prefetched is not None
@@ -6012,7 +6072,7 @@ async def load_bundle(
     # 기존 Feature 갱신 patch의 결과. 이 원천이 대표가 아니면 관측이 보조 관측으로 간다(ADR-133).
     patch_outcome: _ProviderPatchOutcome | None = None
 
-    if record_state.became_current or feature_missing or coord_backfill:
+    if record_state.became_current or feature_missing or coord_repair:
         feature_to_write = bundle.feature
         if guarded and stored is not None and "address" not in stored.overridden_columns():
             # 빈 답 가드: payload가 바뀐 행도 주소 열만은 저장값을 지킨다(나머지 필드는 패치).
@@ -6078,7 +6138,10 @@ async def load_bundle(
                 "identity claim이 없다 — wrapper가 claim을 남기지 않았다."
             )
         link_inserted = await upsert_source_link(
-            session, bundle.source_link, feature_id=resolved_feature_id
+            session,
+            bundle.source_link,
+            feature_id=resolved_feature_id,
+            source_record_key=record_state.source_record_key,
         )
     if feature_inserted:
         # Create procedure는 core identity/state를, subtype FK는 typed detail 행을

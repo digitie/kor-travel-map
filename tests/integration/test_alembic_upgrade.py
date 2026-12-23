@@ -1232,6 +1232,8 @@ async def test_alembic_creates_source_tables(
         "provider_sync_state",
         "source_entities",
         "source_entity_heads",
+        "source_identity_distinctions",
+        "source_identity_moves",
         "source_links",
         "source_records",
         # ADR-121(446): apply 모드 MCST 적재의 행별 붙임 판정.

@@ -101,6 +101,7 @@ __all__ = [
     "license_records_to_bundles",
     "resolve_license_category",
     "resolve_license_place_kind",
+    "license_has_source_identity",
     "license_source_entity_id",
     "license_record_payload_hash",
     "license_reverse_geocode_coordinate",
@@ -110,6 +111,8 @@ __all__ = [
     "DATASET_KEY_CLOSED",
     "DATASET_KEY_DETAIL",
     "PROMOTED_SERVICE_SLUGS",
+    "NATIONALLY_UNIQUE_MNG_NO_SLUGS",
+    "AUTHORITY_KEYED_SERVICE_SLUGS",
     "EXCLUDED_SERVICE_SLUGS",
     "PROMOTED_CATEGORY_BY_SLUG",
     "PROMOTED_PLACE_KIND_BY_SLUG",
@@ -209,11 +212,45 @@ PROMOTED_SERVICE_SLUGS: Final[frozenset[str]] = frozenset(
 )
 """feature로 승격하는 42 업종 슬러그 (docs §4.1). 모두 mois.catalog 195건 일치."""
 
+NATIONALLY_UNIQUE_MNG_NO_SLUGS: Final[frozenset[str]] = frozenset(
+    {
+        "bakeries",
+        "general_restaurants",
+        "large_scale_retail_stores",
+        "lodgings",
+        "public_baths",
+        "rest_cafes",
+        "rural_homestays",
+    }
+)
+"""관리번호가 전국에서 고유한 업종. 식별값에 기관 코드를 넣지 않는다.
+
+2026-12-23 전국 파일을 세어 확인했다. 관리번호에 발급 기관이나 전국 일련번호가 들어 있다. **내용을
+보고 정하지 않고 업종으로 고정한다.** 기관 코드는 행정구역 개편으로 바뀌는데, 번호 안의 발급 기관은
+옛 값 그대로라 둘을 견주는 규칙은 개편 때마다 식별값을 바꾼다. 여기 없는 업종은 모두 기관 코드를
+넣는다. 새 업종을 승격할 때 빠뜨려도 장소가 합쳐지지 않는 쪽이다.
+"""
+
+AUTHORITY_KEYED_SERVICE_SLUGS: Final[frozenset[str]] = (
+    PROMOTED_SERVICE_SLUGS - NATIONALLY_UNIQUE_MNG_NO_SLUGS
+)
+"""관리번호가 기관(개방자치단체) 안에서만 고유해 식별값에 기관 코드를 넣는 업종(35개).
+
+등록체육시설업은 5행뿐이라 지금은 겹치지 않지만 번호 형식이 겹치는 골프장업과 같아 여기에 든다.
+"""
+
+_SOURCE_ROW_KEY_RULE: Final[str] = "row-key:service_slug,opn_authority_code,mng_no"
+
 MOIS_SOURCE_SYNC_FULL_COVERAGE: Final[str] = (
     "promoted-national-sha256:"
-    + hashlib.sha256("\n".join(sorted(PROMOTED_SERVICE_SLUGS)).encode("utf-8")).hexdigest()
+    + hashlib.sha256(
+        "\n".join((*sorted(PROMOTED_SERVICE_SLUGS), _SOURCE_ROW_KEY_RULE)).encode("utf-8")
+    ).hexdigest()
 )
-"""현재 PROMOTED 전체 업종·전국 동기화를 증명하는 content-addressed coverage 값."""
+"""현재 PROMOTED 전체 업종·전국 동기화를 증명하는 content-addressed coverage 값.
+
+소스 DB의 행 구분 규칙도 섞는다. 관리번호만으로 구분하던 때의 marker는 낡은 것으로 보아 다시 받는다.
+"""
 
 EXCLUDED_SERVICE_SLUGS: Final[frozenset[str]] = frozenset(
     {
@@ -704,13 +741,33 @@ def resolve_license_place_kind(slug: str) -> str:
     return PROMOTED_PLACE_KIND_BY_SLUG.get(slug, _LICENSE_ENTITY_TYPE)
 
 
+def license_has_source_identity(record: MoisLicensePlaceRecord) -> bool:
+    """장소를 구분할 수 있는 행인가. 기관 코드가 필요한 업종인데 비어 있으면 거짓이다."""
+    return record.service_slug in NATIONALLY_UNIQUE_MNG_NO_SLUGS or bool(
+        (record.opn_authority_code or "").strip()
+    )
+
+
 def license_source_entity_id(record: MoisLicensePlaceRecord) -> str:
-    """MOIS 인허가 record의 ``source_entity_id`` (자연키 ``{slug}::{mng_no}``).
+    """MOIS 인허가 record의 ``source_entity_id``(자연키).
+
+    관리번호가 전국에서 고유한 업종(:data:`NATIONALLY_UNIQUE_MNG_NO_SLUGS`)은
+    ``{slug}::{mng_no}``, 나머지는 ``{slug}::{기관 코드}::{mng_no}``다. 뒤 업종에서 기관 코드가
+    비면 ``ValueError``다. 기관 없이 만들면 다른 기관의 장소와 합쳐진다.
 
     Step C 폐업/취소가 변환 없이 폐업 record → feature 매칭 키를 뽑을 때 사용
     (bulk 적재 시와 동일 공식, ADR-009 — ``|`` 금지 ``::``).
     """
-    return f"{record.service_slug}{_NATURAL_KEY_SEP}{record.mng_no or ''}"
+    parts = [record.service_slug, record.mng_no or ""]
+    if record.service_slug not in NATIONALLY_UNIQUE_MNG_NO_SLUGS:
+        authority = (record.opn_authority_code or "").strip()
+        if not authority:
+            raise ValueError(
+                f"{record.service_slug} 인허가 행에 기관 코드(opn_authority_code)가 없다 — "
+                "관리번호만으로는 장소를 구분할 수 없다."
+            )
+        parts.insert(1, authority)
+    return _NATURAL_KEY_SEP.join(parts)
 
 
 def license_record_payload_hash(record: MoisLicensePlaceRecord) -> str:
@@ -949,7 +1006,7 @@ def _shadow_entry(record: MoisLicensePlaceRecord) -> _ShadowEntry | None:
     facility = slug in IN_BUILDING_FACILITY_SLUGS
     if slug not in LICENSE_DEDUP_FAMILY and not facility:
         return None
-    if not license_record_is_promotable(record):
+    if not license_record_is_promotable(record) or not license_has_source_identity(record):
         return None
     category = _record_category(record) or ""
     if not facility and not category.startswith("03"):

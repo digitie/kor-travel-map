@@ -12,7 +12,7 @@ feature로 승격하는 ETL의 Step B 좁은 가이드다. 폐업/취소/제외 
 > 기준(A=bulk / B=incremental / C=closed / D=detail)으로 **전 단계 구현 완료**.
 > - 변환 코어: `providers/mois.py` — `MoisLicensePlaceRecord` Protocol +
 >   `license_records_to_bundles`(async, PROMOTED 42 매핑 + EXCLUDED skip) +
->   `license_source_entity_id`(자연키 `{slug}::{mng_no}`).
+>   `license_source_entity_id`(자연키 `{slug}::{기관 코드}::{mng_no}`, 7개 업종은 `{slug}::{mng_no}`).
 > - Step A bulk: `mois.sync_mois_license_features_bulk` / `run_mois_license_bulk_job`
 >   (advisory lock + `ops.import_jobs` + snapshot soft-delete).
 > - Step B incremental: `mois.run_mois_license_incremental_job` (prune 없음 +
@@ -108,7 +108,8 @@ service slug → `PlaceDetail.place_kind` + category:
 
 - 원본 좌표: EPSG:5174 → WGS84 변환 (`python-mois-api`가 처리).
 - 주소: `admin_address` (지번) + `road_address` (도로명) → `kortravelmap.dto.Address`.
-- `mng_no` (관리번호 25자): `source_entity_id`.
+- `mng_no`(관리번호)와 `opn_authority_code`(개방자치단체코드): `source_entity_id`를 만든다. 35개 업종은 관리번호가 기관
+  안에서만 고유하다.
 - **`sigun_code` (관할기관)는 법정동코드 아님** — raw/payload만.
 - reverse geocoder **필수** — 정확한 `legal_dong_code` 확정 위해.
 
@@ -259,7 +260,7 @@ async def run_mois_weekly_update(
 | 항목 | 값 |
 |------|----|
 | commit 단위 | 업종 하나 안의 최대 500행 chunk(`MOIS_LOAD_CHUNK_SIZE`) |
-| 재개 키 | `source_entity_id`(`{slug}::{mng_no}`) + `raw_payload_hash` — 이미 같은 payload로 적재돼 있고 primary feature가 active면 변환·지오코딩 없이 재관측만 |
+| 재개 키 | `source_entity_id` + `raw_payload_hash` — 이미 같은 payload로 적재돼 있고 primary feature가 active면 변환·지오코딩 없이 재관측만 |
 | 지오코딩 | chunk 좌표를 중복 없이 모아 bounded 동시 선조회(`KOR_TRAVEL_MAP_MOIS_GEOCODE_CONCURRENCY`, 기본 2), run 수명 LRU 5만 좌표. 원천 `legal_dong_code`가 있는 행은 조회하지 않는다 |
 | run 크기 | `KOR_TRAVEL_MAP_MOIS_LOAD_RUN_BUDGET_SECONDS`(기본 14,400초)까지만 새 chunk 시작 → 정상 종료 + run tag `kor_travel_map.mois_load.outcome=budget_exhausted` |
 | 이어 달리기 | `feature_place_mois_licenses_continuation_sensor`(기본 **STOPPED**) — 마지막 run이 성공·`budget_exhausted`면 같은 run_config로 다음 run. 실패 run은 잇지 않는다 — 예외는 geo 정지(`outcome=geo_unavailable`) run: 끝난 지 30분 뒤 잇고, 같은 자리(`records_seen`)에서 연속 6회 멈추면 사람 차례(`mois-resumable-chunked-load.md` §3) |
@@ -340,10 +341,10 @@ run 로그에 `MOIS 업종 <slug> 완료`가 남는다.
 
 ### 13.3 전체 적재
 
-1. `KOR_TRAVEL_MAP_MOIS_SOURCE_SYNC_TTL_HOURS`를 168 이상으로 둔다(운영 env) — 캠페인 중 run이
-   Phase A를 다시 받지 않게(주간 sync job이 갱신한다). 소유자 결정 사항이다(ADR-108 열린 결정 2).
+1. 원천을 오래 쓸 기한을 run_config로 준다 — `resources.mois_load_plan.config.source_max_age_hours: 192`. 캠페인 중 run이
+   Phase A를 다시 받지 않게 한다(주간 sync job이 갱신한다). 이어 달리는 run이 물려받는다.
 2. `feature_place_mois_licenses_continuation_sensor`를 켠다.
-3. run_config 없이 `feature_place_mois_licenses_job`을 한 번 띄운다(Map API "지금 실행" 가능).
+3. 그 run_config로 `feature_place_mois_licenses_job`을 한 번 띄운다(Map API "지금 실행"은 run_config를 비우므로 쓰지 않는다).
    이후 run은 sensor가 잇는다. 마지막 run이 `complete`(전 업종)면 봉인·sync 성공이 남는다.
 4. 실패 run이 나오면 sensor는 멈춘다. 원인을 본 뒤 같은 job을 다시 띄우면 이어서 적재한다.
 
@@ -351,7 +352,7 @@ run 로그에 `MOIS 업종 <slug> 완료`가 남는다.
 > run_config 없이 들어가지만 **센서는 내지 않는다**(`SENSOR_MANUAL_OPERATION_KEYS`, #1333 리뷰) — 전국 Phase A·
 > 50만 행 변환·snapshot 은퇴를 예정 밖에 돌리지 않으려는 것이다. 운영자가 이 job을 수동 실행하고 끝나면 계획
 > 항목을 `skip`한다. fetch는 소스 DB가 TTL 안이면 쿼터를 쓰지 않지만 TTL이 지나면 증분 Phase A sync가
-> `apis.data.go.kr`를 부른다 — 위 §13.3의 TTL ≥168 권고를 따른다. `source_mode=replay`는 MOIS에 **없다** —
+> `apis.data.go.kr`를 부른다 — 위 §13.3의 `source_max_age_hours`를 준다. `source_mode=replay`는 MOIS에 **없다** —
 > `source_records.raw_data`가 record 필드 24개(우편번호·건물관리번호·업종별 시설)를 남기지 않아 golden이
 > 실패했다(T-GR-08, ADR-109 결정 7 결과). 제외는 `not_called` **스탬프**가 있는 행뿐 — 스탬프 없는 payload-bjd
 > 행은 변환되어 스탬프를 받는다. unchanged 판정에 "스탬프 토큰 == 현재

@@ -282,7 +282,7 @@ compose는 그 디렉터리에 named volume을 붙인다(새 named volume은 이
 1. 이어 달리기 sensor를 켜는 시점 — 검증 run 뒤 첫 전체 적재 때. (2026-12-01 운영에서 RUNNING —
    전체 사슬 진행 중. 배포 절차는 [`mois-lodging-first.md`](../runbooks/mois-lodging-first.md).)
 2. Phase B freshness TTL(`KOR_TRAVEL_MAP_MOIS_SOURCE_SYNC_TTL_HOURS`, 기본 24h). 캠페인 중
-   run이 Phase A를 다시 받지 않게 운영 값으로 168h 이상을 권한다(주간 sync job이 갱신한다).
+   run이 Phase A를 다시 받지 않게 run_config `source_max_age_hours`로 그 적재에만 늘린다(2026-12-23).
 3. snapshot에서 사라진(폐업) MOIS feature retire — 지금도 하지 않는다. 완료 run에 붙일지.
 4. 큐로 오던 MOIS 요청은 지금 409(접수)·`failed`(cache target)로 드러난다. 이를 전용 job launch로
    자동 전환할지.

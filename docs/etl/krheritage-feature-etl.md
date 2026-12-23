@@ -120,6 +120,7 @@ def _classify_heritage_kind(item) -> FeatureKind:
 ## 6. 좌표·주소
 
 - 좌표: `longitude`/`latitude` (WGS84). `gis_spca`/`gis_3070426`에서 보강.
+  북한에 있는 유산은 원천 좌표가 없고, 주소로도 찾지 않아 좌표 없이 적재한다(`address-geocoding.md` §1).
 - 주소: `location_text` 또는 GIS `properties.address`.
 - reverse geocoder 권장 — 정확한 `legal_dong_code` 보강.
 - event 좌표(#1468 D): 원천에 좌표·번지 주소가 없다. (1) 장소 문자열을 조각으로 나눠(`,`·`/`·" 및 "·

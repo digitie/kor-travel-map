@@ -16261,6 +16261,175 @@ CREATE FUNCTION provider_sync.lock_feature_update_request_member_scopes(target_r
 ALTER FUNCTION provider_sync.lock_feature_update_request_member_scopes(target_request_id uuid) OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: move_source_entity_identities(bigint, text, text[], text[], text); Type: FUNCTION; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+CREATE FUNCTION provider_sync.move_source_entity_identities(p_provider_dataset_id bigint, p_source_entity_type text, p_old_ids text[], p_new_ids text[], p_reason text) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    v_batch uuid := gen_random_uuid();
+    v_count integer := cardinality(p_old_ids);
+    v_moved integer;
+    v_prefix text;
+BEGIN
+    IF v_count IS DISTINCT FROM cardinality(p_new_ids) THEN
+        RAISE EXCEPTION 'identity move needs one new id per old id' USING ERRCODE = '22023';
+    END IF;
+    IF v_count IS NULL OR v_count = 0 THEN
+        RETURN 0;
+    END IF;
+    SELECT provider || '|' || dataset_key || '|' || p_source_entity_type || '|'
+      INTO STRICT v_prefix
+      FROM provider_sync.provider_datasets
+     WHERE provider_dataset_id = p_provider_dataset_id;
+
+    -- 먼저 쓰기를 막아, 아래 확인과 이동 사이에 새 행이 끼어들지 못하게 한다.
+    ALTER TABLE provider_sync.source_entities DISABLE TRIGGER trg_source_entities_identity_and_seen_at;
+    ALTER TABLE provider_sync.source_records DISABLE TRIGGER trg_source_records_immutable;
+    ALTER TABLE provider_sync.source_entity_heads DISABLE TRIGGER trg_source_entity_heads_active_dataset_write;
+    ALTER TABLE provider_sync.source_links DISABLE TRIGGER trg_source_links_active_dataset_write;
+    ALTER TABLE provider_sync.source_links DISABLE TRIGGER trg_source_links_primary_source_update;
+    ALTER TABLE feature.feature_primary_sources DISABLE TRIGGER trg_feature_primary_sources_queue_reprojection;
+    ALTER TABLE feature.feature_base_field_values DISABLE TRIGGER trg_feature_base_field_values_validate;
+    ALTER TABLE feature.theme_feature_candidates DISABLE TRIGGER trg_theme_feature_candidates_merge_target;
+    ALTER TABLE ops.enrichment_review_queue DISABLE TRIGGER trg_enrichment_review_queue_active_dataset_write;
+    ALTER TABLE ops.feature_overrides DISABLE TRIGGER trg_feature_overrides_validate;
+    ALTER TABLE ops.manual_provider_dedup_cases DISABLE TRIGGER trg_manual_provider_dedup_cases_append_only;
+    CREATE INDEX tmp_feature_price_values_identity_move ON feature.feature_price_values (source_entity_key);
+    CREATE INDEX tmp_feature_overrides_identity_move ON ops.feature_overrides (source_entity_key);
+    CREATE INDEX tmp_manual_provider_dedup_cases_identity_move ON ops.manual_provider_dedup_cases (source_entity_key);
+    LOCK TABLE provider_sync.provider_feature_identities IN SHARE ROW EXCLUSIVE MODE;
+
+    INSERT INTO provider_sync.source_identity_moves (
+        batch_id, provider_dataset_id, source_entity_type, old_source_entity_id,
+        new_source_entity_id, old_source_entity_key, new_source_entity_key, reason
+    )
+    SELECT v_batch, p_provider_dataset_id, p_source_entity_type, pair.old_id, pair.new_id,
+           entity.source_entity_key,
+           'se_' || encode(sha256(convert_to(v_prefix || pair.new_id, 'UTF8')), 'hex'), p_reason
+      FROM unnest(p_old_ids, p_new_ids) AS pair(old_id, new_id)
+      JOIN provider_sync.source_entities AS entity
+        ON entity.provider_dataset_id = p_provider_dataset_id
+       AND entity.source_entity_type = p_source_entity_type
+       AND entity.source_entity_id = pair.old_id;
+    GET DIAGNOSTICS v_moved = ROW_COUNT;
+    IF v_moved <> v_count THEN
+        RAISE EXCEPTION '% of % source identities do not exist', v_count - v_moved, v_count
+            USING ERRCODE = '23503', CONSTRAINT = 'ck_source_identity_moves_source';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM unnest(p_new_ids) AS target(new_id) GROUP BY new_id HAVING count(*) > 1
+    ) OR EXISTS (
+        SELECT 1
+          FROM unnest(p_new_ids) AS target(new_id)
+          JOIN provider_sync.source_entities AS entity
+            ON entity.provider_dataset_id = p_provider_dataset_id
+           AND entity.source_entity_type = p_source_entity_type
+           AND entity.source_entity_id = target.new_id
+    ) OR EXISTS (
+        SELECT 1
+          FROM unnest(p_new_ids) AS target(new_id)
+          JOIN provider_sync.provider_feature_identities AS claim
+            ON claim.provider_dataset_id = p_provider_dataset_id
+           AND claim.natural_key = target.new_id
+    ) THEN
+        RAISE EXCEPTION 'target source identity is already in use'
+            USING ERRCODE = '23505', CONSTRAINT = 'ck_source_identity_moves_target';
+    END IF;
+    ANALYZE provider_sync.source_identity_moves;
+
+    -- 외래 키는 문장이 끝날 때 검사하므로 부모와 자식을 한 문장에서 함께 옮긴다.
+    WITH moved AS MATERIALIZED (
+        SELECT old_source_entity_key AS old_key, new_source_entity_key AS new_key,
+               old_source_entity_id AS old_id, new_source_entity_id AS new_id
+          FROM provider_sync.source_identity_moves WHERE batch_id = v_batch
+    ), entities AS (
+        UPDATE provider_sync.source_entities AS t
+           SET source_entity_key = moved.new_key, source_entity_id = moved.new_id
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), records AS (
+        UPDATE provider_sync.source_records AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), heads AS (
+        UPDATE provider_sync.source_entity_heads AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), links AS (
+        UPDATE provider_sync.source_links AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), claims AS (
+        UPDATE provider_sync.provider_feature_identities AS t SET natural_key = moved.new_id
+          FROM moved
+         WHERE t.provider_dataset_id = p_provider_dataset_id AND t.natural_key = moved.old_id
+    ), primary_sources AS (
+        UPDATE feature.feature_primary_sources AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), base_values AS (
+        UPDATE feature.feature_base_field_values AS t SET source_entity_key = moved.new_key
+          FROM moved
+         WHERE t.provider_dataset_id = p_provider_dataset_id
+           AND t.source_entity_key = moved.old_key
+    ), shadows AS (
+        UPDATE feature.provider_field_shadow_candidates AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), candidates AS (
+        UPDATE feature.theme_feature_candidates AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), reviews AS (
+        UPDATE ops.enrichment_review_queue AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), overrides AS (
+        UPDATE ops.feature_overrides AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    ), manual_cases AS (
+        UPDATE ops.manual_provider_dedup_cases AS t SET source_entity_key = moved.new_key
+          FROM moved WHERE t.source_entity_key = moved.old_key
+    )
+    UPDATE ops.data_integrity_violations AS t
+       SET payload = t.payload || jsonb_build_object(
+               'source_entity_id', moved.new_id,
+               'dedupe_key', 'av2_' || encode(sha256(convert_to(
+                   v_prefix || moved.new_id || '|' || t.violation_type, 'UTF8')), 'hex'))
+      FROM moved
+     WHERE t.provider_dataset_id = p_provider_dataset_id
+       AND t.status IN ('open', 'acknowledged')
+       AND t.payload ->> 'dedupe_key' = 'av2_' || encode(sha256(convert_to(
+               v_prefix || moved.old_id || '|' || t.violation_type, 'UTF8')), 'hex');
+
+    -- 계보 key는 trigger가 새 원천 항목을 읽어 다시 계산한다.
+    UPDATE provider_sync.source_entity_heads AS head
+       SET lineage_key = moved.new_source_entity_id
+      FROM provider_sync.source_identity_moves AS moved
+     WHERE moved.batch_id = v_batch AND head.source_entity_key = moved.new_source_entity_key;
+
+    -- 미뤄 둔 head 완결성 검사를 지금 끝내야 trigger를 다시 켤 수 있다.
+    SET CONSTRAINTS provider_sync.trg_source_records_head_completeness,
+        provider_sync.trg_source_entity_heads_completeness IMMEDIATE;
+    SET CONSTRAINTS provider_sync.trg_source_records_head_completeness,
+        provider_sync.trg_source_entity_heads_completeness DEFERRED;
+    DROP INDEX feature.tmp_feature_price_values_identity_move;
+    DROP INDEX ops.tmp_feature_overrides_identity_move;
+    DROP INDEX ops.tmp_manual_provider_dedup_cases_identity_move;
+    ALTER TABLE provider_sync.source_entities ENABLE TRIGGER trg_source_entities_identity_and_seen_at;
+    ALTER TABLE provider_sync.source_records ENABLE TRIGGER trg_source_records_immutable;
+    ALTER TABLE provider_sync.source_entity_heads ENABLE TRIGGER trg_source_entity_heads_active_dataset_write;
+    ALTER TABLE provider_sync.source_links ENABLE TRIGGER trg_source_links_active_dataset_write;
+    ALTER TABLE provider_sync.source_links ENABLE ALWAYS TRIGGER trg_source_links_primary_source_update;
+    ALTER TABLE feature.feature_primary_sources ENABLE ALWAYS TRIGGER trg_feature_primary_sources_queue_reprojection;
+    ALTER TABLE feature.feature_base_field_values ENABLE TRIGGER trg_feature_base_field_values_validate;
+    ALTER TABLE feature.theme_feature_candidates ENABLE TRIGGER trg_theme_feature_candidates_merge_target;
+    ALTER TABLE ops.enrichment_review_queue ENABLE TRIGGER trg_enrichment_review_queue_active_dataset_write;
+    ALTER TABLE ops.feature_overrides ENABLE TRIGGER trg_feature_overrides_validate;
+    ALTER TABLE ops.manual_provider_dedup_cases ENABLE TRIGGER trg_manual_provider_dedup_cases_append_only;
+    RETURN v_moved;
+END;
+$$;
+
+
+ALTER FUNCTION provider_sync.move_source_entity_identities(p_provider_dataset_id bigint, p_source_entity_type text, p_old_ids text[], p_new_ids text[], p_reason text) OWNER TO ktm_feature_schema_owner;
+
+--
 -- Name: source_entity_heads; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -18484,7 +18653,7 @@ CREATE TABLE ops.application_schema_operation_receipts (
     CONSTRAINT ck_application_schema_operation_receipts_database_owner CHECK ((database_owner = 'ktm_feature_schema_owner'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_fence CHECK ((writer_fence_receipt_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_generation CHECK ((journal_generation > 0)),
-    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text, '480_ops_action_resolution'::text, '481_travel_content'::text, '482_retire_transport_operations'::text, '483_cluster_notice_points'::text, '484_provider_credentials'::text, '485_forest_overlap_pause'::text]))),
+    CONSTRAINT ck_application_schema_operation_receipts_head CHECK ((destination_head = ANY (ARRAY['300'::text, '301_m03_import_children'::text, '302_m03_child_issuance'::text, '303_m05_payload_hash_domain'::text, '304_m05_detector_manuals'::text, '305_m05_relitigation_fence'::text, '306_m02_manual_feature_purge'::text, '307_m02_truncate_fence'::text, '308_t39_provider_identities'::text, '309_t39_feature_id_rekey'::text, '310_seoul_source_move'::text, '311_seal_member_digest'::text, '312_route_geometry_sidecar'::text, '313_single_service_role'::text, '400'::text, '401_retire_map_kma_refresh'::text, '402_remove_map_weather_data'::text, '403_drop_kma_notice_lineage'::text, '404_transport_provider_identity'::text, '405_mois_freshness_sla'::text, '406_feature_write_gate'::text, '407_feature_geocode_stamps'::text, '408_kor_travel_geo_releases'::text, '409_geo_release_item_reasons'::text, '410_provider_field_shadow'::text, '411_scoped_feature_write_kernel'::text, '412_provider_scalar_projection'::text, '413_legacy_sql_protocol_entry'::text, '414_manual_dedup_protocol'::text, '415_state_lifecycle_protocol'::text, '416_field_override_protocol'::text, '417_protocol_ex_reentry'::text, '418_creation_protocol'::text, '419_retire_pg_transport_values'::text, '420_exclusive_provider_refresh'::text, '421_stamp_writer_boundary'::text, '422_heritage_evidence_reader'::text, '423_exclusive_context_select'::text, '424_tracking_protocol_prefix'::text, '425_provider_base_update_first'::text, '426_provider_patch_protocol'::text, '427_transport_airport_reader'::text, '428_bounded_curation_capture'::text, '429_strict_sh_data_guards'::text, '430_provider_snapshot_recovery'::text, '431_transport_rest_reader'::text, '432_rest_snapshot_atomic'::text, '433_snapshot_ready_plan_reset'::text, '434_protocol_entry_narrowing'::text, '435_retire_sh_snapshot_path'::text, '436_feature_search_aliases'::text, '437_feature_command_fingerprints'::text, '438_transport_reference_places'::text, '439_traditional_market_dataset'::text, '441_tourapi_attraction_dataset'::text, '442_mois_brand_search_aliases'::text, '444_trip_search_aliases'::text, '446_mcst_place_attributes'::text, '447_admin_search_trgm_indexes'::text, '448_mcst_theme_transition'::text, '449_tourapi_festivals_primary'::text, '450_incheon_airport_search_alias'::text, '451_feature_search_prominence'::text, '452_lotte_hotel_search_alias'::text, '453_features_autovacuum'::text, '454_route_cluster_markers'::text, '455_feature_cluster_points'::text, '456_feature_update_retry'::text, '457_event_clock_slots'::text, '458_live_topic_commit_bump'::text, '459_feature_primary_sources'::text, '460_visitor_info_provider_owned'::text, '461_source_entity_withdrawal'::text, '462_representative_base_writes'::text, '463_place_wikipedia_matches'::text, '464_park_village_datasets'::text, '465_place_gallery_images'::text, '466_tourapi_gocamping_dataset'::text, '467_tourapi_durunubi_dataset'::text, '468_dedup_review_rescore'::text, '469_drop_features_updated_keyset'::text, '470_writer_drain_restore_origin'::text, '471_category_rep_priority'::text, '472_dedup_proximity_rule'::text, '473_theme_attach_watermark'::text, '474_hot_provider_writes'::text, '475_ops_event_ledger'::text, '476_ops_failure_signatures'::text, '477_ops_telemetry_logs'::text, '478_lotte_hotel_brand_alias'::text, '479_place_ai_research'::text, '480_ops_action_resolution'::text, '481_travel_content'::text, '482_retire_transport_operations'::text, '483_cluster_notice_points'::text, '484_provider_credentials'::text, '485_forest_overlap_pause'::text, '486_mois_authority_identity'::text]))),
     CONSTRAINT ck_application_schema_operation_receipts_journal CHECK ((journal_sha256 ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_commit CHECK ((map_candidate_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT ck_application_schema_operation_receipts_map_image CHECK ((map_candidate_image_id ~ '^sha256:[0-9a-f]{64}$'::text)),
@@ -21169,6 +21338,58 @@ CREATE TABLE provider_sync.provider_sync_state (
 ALTER TABLE provider_sync.provider_sync_state OWNER TO ktm_feature_schema_owner;
 
 --
+-- Name: source_identity_distinctions; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE provider_sync.source_identity_distinctions (
+    provider_dataset_id bigint NOT NULL,
+    source_entity_type text NOT NULL,
+    source_entity_id text NOT NULL,
+    other_source_entity_id text NOT NULL,
+    decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_source_identity_distinctions_different CHECK ((source_entity_id <> other_source_entity_id))
+);
+
+
+ALTER TABLE provider_sync.source_identity_distinctions OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: source_identity_moves; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+CREATE TABLE provider_sync.source_identity_moves (
+    move_id bigint NOT NULL,
+    batch_id uuid NOT NULL,
+    provider_dataset_id bigint NOT NULL,
+    source_entity_type text NOT NULL,
+    old_source_entity_id text NOT NULL,
+    new_source_entity_id text NOT NULL,
+    old_source_entity_key text NOT NULL,
+    new_source_entity_key text NOT NULL,
+    reason text NOT NULL,
+    moved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_source_identity_moves_changed CHECK ((old_source_entity_id <> new_source_entity_id)),
+    CONSTRAINT ck_source_identity_moves_reason CHECK ((reason = ANY (ARRAY['add_authority'::text, 'authority_changed'::text])))
+);
+
+
+ALTER TABLE provider_sync.source_identity_moves OWNER TO ktm_feature_schema_owner;
+
+--
+-- Name: source_identity_moves_move_id_seq; Type: SEQUENCE; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE provider_sync.source_identity_moves ALTER COLUMN move_id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME provider_sync.source_identity_moves_move_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: source_records; Type: TABLE; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -23129,6 +23350,22 @@ ALTER TABLE ONLY provider_sync.source_entity_heads
 
 
 --
+-- Name: source_identity_distinctions pk_source_identity_distinctions; Type: CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY provider_sync.source_identity_distinctions
+    ADD CONSTRAINT pk_source_identity_distinctions PRIMARY KEY (provider_dataset_id, source_entity_type, source_entity_id, other_source_entity_id);
+
+
+--
+-- Name: source_identity_moves pk_source_identity_moves; Type: CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY provider_sync.source_identity_moves
+    ADD CONSTRAINT pk_source_identity_moves PRIMARY KEY (move_id);
+
+
+--
 -- Name: source_links pk_source_links; Type: CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -23206,6 +23443,14 @@ ALTER TABLE ONLY provider_sync.source_entities
 
 ALTER TABLE ONLY provider_sync.source_entities
     ADD CONSTRAINT uq_source_entities_provider_identity UNIQUE (provider_dataset_id, source_entity_type, source_entity_id);
+
+
+--
+-- Name: source_identity_moves uq_source_identity_moves_batch_old; Type: CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY provider_sync.source_identity_moves
+    ADD CONSTRAINT uq_source_identity_moves_batch_old UNIQUE (batch_id, old_source_entity_key);
 
 
 --
@@ -28219,6 +28464,22 @@ ALTER TABLE ONLY provider_sync.source_entity_heads
 
 
 --
+-- Name: source_identity_distinctions fk_source_identity_distinctions_dataset; Type: FK CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY provider_sync.source_identity_distinctions
+    ADD CONSTRAINT fk_source_identity_distinctions_dataset FOREIGN KEY (provider_dataset_id) REFERENCES provider_sync.provider_datasets(provider_dataset_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: source_identity_moves fk_source_identity_moves_dataset; Type: FK CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+ALTER TABLE ONLY provider_sync.source_identity_moves
+    ADD CONSTRAINT fk_source_identity_moves_dataset FOREIGN KEY (provider_dataset_id) REFERENCES provider_sync.provider_datasets(provider_dataset_id) ON DELETE RESTRICT;
+
+
+--
 -- Name: source_links fk_source_links_feature_id_features; Type: FK CONSTRAINT; Schema: provider_sync; Owner: ktm_feature_schema_owner
 --
 
@@ -29326,6 +29587,13 @@ GRANT ALL ON FUNCTION ops.transition_provider_cancellation_job_command(p_cancell
 
 REVOKE ALL ON PROCEDURE ops.transition_provider_feature_operation_terminal_command(IN p_root_job_id uuid, IN p_target_status text, IN p_dagster_terminal_status text, IN p_stage text, IN p_error_message text, IN p_started_at timestamp with time zone, IN p_finished_at timestamp with time zone, IN p_update_members boolean, OUT o_changed boolean) FROM PUBLIC;
 GRANT ALL ON PROCEDURE ops.transition_provider_feature_operation_terminal_command(IN p_root_job_id uuid, IN p_target_status text, IN p_dagster_terminal_status text, IN p_stage text, IN p_error_message text, IN p_started_at timestamp with time zone, IN p_finished_at timestamp with time zone, IN p_update_members boolean, OUT o_changed boolean) TO ktm_curation_provider_executor;
+
+
+--
+-- Name: FUNCTION move_source_entity_identities(p_provider_dataset_id bigint, p_source_entity_type text, p_old_ids text[], p_new_ids text[], p_reason text); Type: ACL; Schema: provider_sync; Owner: ktm_feature_schema_owner
+--
+
+REVOKE ALL ON FUNCTION provider_sync.move_source_entity_identities(p_provider_dataset_id bigint, p_source_entity_type text, p_old_ids text[], p_new_ids text[], p_reason text) FROM PUBLIC;
 
 
 --

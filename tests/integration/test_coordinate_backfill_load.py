@@ -1,4 +1,6 @@
-"""같은 원본의 기존 행 보정 — 좌표 결측 backfill·concierge 해수욕장 재투영(#1459 §4·§6).
+"""같은 원본의 기존 행 보정(#1459 §4·§6).
+
+좌표 결측 backfill, 잘못 찾은 좌표 걷기, concierge 해수욕장 재투영을 본다.
 
 원본(payload)이 같으면 ``became_current``가 거짓이라 적재가 Feature 본문을 다시 쓰지 않는다. 그래서
 정지오코딩 fallback 이전에 좌표 없이 적재된 주차장·국가유산 행, 그리고 근거 없는 해수욕장
@@ -14,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -27,6 +30,7 @@ from kortravelmap.providers.kor_travel_concierge import (
     KOR_TRAVEL_CONCIERGE_YOUTUBE_CATEGORY_FALLBACK,
     kor_travel_concierge_items_to_bundles,
 )
+from kortravelmap.providers.krheritage import heritage_items_to_bundles
 from kortravelmap.providers.standard_data import parking_lots_to_bundles
 
 if TYPE_CHECKING:
@@ -207,3 +211,116 @@ async def test_same_payload_reload_reprojects_an_unsupported_beach_category(
     assert (
         await _stored(migrated_session, bundle)
     )["category"] == KOR_TRAVEL_CONCIERGE_YOUTUBE_CATEGORY_FALLBACK
+
+
+def _heritage(location_text: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        key=SimpleNamespace(
+            ccba_kdcd="13", ccba_asno="0009990000000", ccba_ctcd="ZZ", natural_key="13-999-ZZ"
+        ),
+        name_ko="걷기시험 고분군",
+        category="사적",
+        region="기타 전국",
+        sigungu=None,
+        longitude="0.0",
+        latitude="0.0",
+        location_text=location_text,
+        designated_at="19340101",
+        owner=None,
+        image_url=None,
+    )
+
+
+async def _placed_and_unplaced(location_text: str) -> tuple[FeatureBundle, FeatureBundle]:
+    """같은 원본의 (주소로 점을 찍은 변환, 좌표가 없는 지금 변환)."""
+    [unplaced] = await heritage_items_to_bundles([_heritage(location_text)], fetched_at=_FETCHED)
+    assert unplaced.feature.coord is None
+    address = await _reverse(_POINT)
+    assert address is not None
+    placed = unplaced.model_copy(
+        update={
+            "feature": unplaced.feature.model_copy(update={"coord": _POINT, "address": address})
+        }
+    )
+    return placed, unplaced
+
+
+async def _on_map(session: AsyncSession) -> set[str]:
+    rows = await feature_repo.features_in_bbox(
+        session, min_lon=128.7, min_lat=37.6, max_lon=128.8, max_lat=37.7
+    )
+    return {str(row["feature_id"]) for row in rows}
+
+
+async def _found(session: AsyncSession) -> set[str]:
+    page = await feature_repo.search_features(
+        session, q="걷기시험 고분군", cursor_signing_key=b"k" * 32
+    )
+    return {str(row.feature_id) for row in page.items}
+
+
+async def test_same_payload_reload_withdraws_a_north_korea_heritage_point_once(
+    migrated_session: AsyncSession,
+) -> None:
+    session = migrated_session
+    placed, unplaced = await _placed_and_unplaced("기타 전국평남 강서군 수산면 운남리 252")
+    await feature_repo.load_bundles(session, [placed])
+    identity = await feature_identity.resolve_feature_identity(session, placed.feature.feature_id)
+    assert identity is not None
+    feature_id = str(identity.feature_id)
+    assert feature_id in await _on_map(session)
+    assert feature_id in await _found(session)
+
+    result = await feature_repo.load_bundles(session, [unplaced])
+    assert (result.features_inserted, result.features_updated) == (0, 1)
+    after = await _stored(session, placed)
+    assert (after["lon"], after["lat"], after["sigungu_code"]) == (None, None, None)
+    # 장소 번호는 그대로이고 상세는 열린다. 지도와 이름 검색에는 나오지 않는다.
+    detail = await feature_repo.get_public_feature_row(session, feature_id)
+    assert detail is not None
+    assert detail["name"] == "걷기시험 고분군"
+    assert detail["lon"] is None
+    assert feature_id not in await _on_map(session)
+    assert feature_id not in await _found(session)
+
+    again = await feature_repo.load_bundles(session, [unplaced])
+    assert again.features_updated == 0
+    assert (await _stored(session, placed))["row_revision"] == after["row_revision"]
+
+
+async def test_withdrawal_keeps_a_coordinate_set_by_an_operator(
+    migrated_session: AsyncSession,
+) -> None:
+    session = migrated_session
+    placed, unplaced = await _placed_and_unplaced("기타 전국황해도 서흥군 용평면 답동 산21")
+    await feature_repo.load_bundles(session, [placed])
+    identity = await feature_identity.resolve_feature_identity(session, placed.feature.feature_id)
+    assert identity is not None
+    # 고친 값의 행만 심는다. 적재는 고친 필드를 건드리지 않으므로 지금 점이 그대로 남아야 한다.
+    await session.execute(
+        text(
+            "INSERT INTO ops.feature_overrides (feature_id, field_path, value_geometry, status)"
+            " VALUES (CAST(:id AS uuid), 'core.coord',"
+            " x_extension.ST_SetSRID(x_extension.ST_MakePoint(128.717, 37.677), 4326), 'active')"
+        ),
+        {"id": identity.feature_id},
+    )
+
+    await feature_repo.load_bundles(session, [unplaced])
+    after = await _stored(session, placed)
+    # 사람이 정한 점이 남고, 원천이 적은 남한 주소 코드는 걷힌다.
+    assert (after["lon"], after["lat"]) == pytest.approx((128.717, 37.677))
+    assert after["sigungu_code"] is None
+    again = await feature_repo.load_bundles(session, [unplaced])
+    assert again.features_updated == 0
+
+
+async def test_reload_without_an_answer_keeps_the_point_of_a_south_korea_heritage(
+    migrated_session: AsyncSession,
+) -> None:
+    placed, unplaced = await _placed_and_unplaced("강원특별자치도 평창군 대관령면 횡계리 661")
+    await feature_repo.load_bundles(migrated_session, [placed])
+    result = await feature_repo.load_bundles(migrated_session, [unplaced])
+    assert result.features_updated == 0
+    after = await _stored(migrated_session, placed)
+    assert (after["lon"], after["lat"]) == pytest.approx((128.7170, 37.6770))

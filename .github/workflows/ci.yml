@@ -148,7 +148,7 @@ jobs:
           pip install -c docker/constraints-dagster.txt "python-khoa-api @ git+https://github.com/digitie/python-khoa-api.git@54ab5011393e283ba1b585aa2be51de6464329ca"
           pip install -c docker/constraints-dagster.txt "python-krforest-api @ git+https://github.com/digitie/python-krforest-api.git@d88a87b76b7530db91698eed15042163dd540367"
           pip install -c docker/constraints-dagster.txt "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@eec65893d6fa8ddfb43793c72e42720ec885b0e3"
-          pip install -c docker/constraints-dagster.txt "python-mois-api @ git+https://github.com/digitie/python-mois-api.git@5bbb9dcb4971e3248ce60ff2e47a74da01782988"
+          pip install -c docker/constraints-dagster.txt "python-mois-api @ git+https://github.com/digitie/python-mois-api.git@07f1cab0e4f7dba54e336b45f94899e4ebdcaaa9"
 
       - name: Run kor-travel-map-dagster unit tests
         env:

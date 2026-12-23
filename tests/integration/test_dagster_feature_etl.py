@@ -113,7 +113,7 @@ class _MoisRecord:
     place_name: str | None = "덕수궁 전통찻집"
     category: str | None = None
     title: str | None = None
-    opn_authority_code: str | None = None
+    opn_authority_code: str | None = "3000000"
     status_code: str | None = "01"
     status_name: str | None = "영업/정상"
     detail_status_code: str | None = None

@@ -232,6 +232,14 @@ _ORDINARY_SCHEMA_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
     "provider_sync": ("SELECT", "INSERT", "UPDATE", "DELETE"),
 }
 
+#: 기본값보다 좁힌 ``provider_sync`` 표.
+_PROVIDER_SYNC_TABLE_PRIVILEGES: Mapping[str, tuple[str, ...]] = {
+    # 486: 원천 식별값을 옮긴 기록. schema 소유자의 함수만 쓰고, 되돌릴 때 거꾸로 따라간다.
+    "source_identity_moves": ("SELECT",),
+    # 486: 같은 번호와 이름이지만 다른 업체라고 사람이 확인한 짝. ktmctl이 소유자 역할로 쓴다.
+    "source_identity_distinctions": ("SELECT",),
+}
+
 # `ops.feature_overrides` can keep a provider-retired Feature from being
 # reactivated.  It is not ordinary ops data: runtime must only observe it
 # directly.  A typed state-owner procedure owns author/revoke mutation so a
@@ -1338,7 +1346,9 @@ def _runtime_relation_grants(
             if not privileges:
                 continue
         else:
-            privileges = _ORDINARY_SCHEMA_PRIVILEGES[schema]
+            privileges = _PROVIDER_SYNC_TABLE_PRIVILEGES.get(
+                relation, _ORDINARY_SCHEMA_PRIVILEGES[schema]
+            )
             if not privileges:
                 continue
         grants.append(_grant_sql(schema=schema, relation=relation, privileges=privileges))

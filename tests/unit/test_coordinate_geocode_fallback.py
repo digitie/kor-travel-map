@@ -17,6 +17,7 @@ import pytest
 
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.geocoding import (
+    GeoCallStats,
     address_has_location_number,
     cached_address_geocoder,
     geocode_missing_coordinate,
@@ -222,3 +223,49 @@ async def test_geo_reverse_geocoder_rejects_coarse_geocode_answers() -> None:
         Address(road="서울 어딘가로 1")
     )
     assert coord is None
+
+
+async def test_heritage_place_in_north_korea_is_not_geocoded() -> None:
+    geocoder, reverse = _Geocoder(), _Reverse()
+    [bundle] = await heritage_items_to_bundles(
+        [_heritage(region="기타 전국", location_text="기타 전국평남 평양시 경상리 13-1")],
+        fetched_at=_FETCHED,
+        address_geocoder=geocoder,
+        reverse_geocoder=reverse,
+    )
+    assert bundle.feature.coord is None
+    assert bundle.feature.address.bjd_code is None
+    assert bundle.feature.address.legal == "기타 전국평남 평양시 경상리 13-1"
+    assert geocoder.calls == []
+    assert reverse.calls == []
+
+
+@pytest.mark.parametrize(
+    ("answered", "used"), [("경상북도", True), ("서울특별시", False), (None, True)]
+)
+async def test_geocoded_point_must_be_in_the_sido_of_the_address(
+    answered: str | None, used: bool
+) -> None:
+    stats = GeoCallStats()
+
+    class _Client(_GeoClient):
+        _stats = stats
+
+        async def geocode(self, query: str, *, type_: str = "road", fallback: str = "none") -> Any:
+            stats.record("geocode", failed=False)
+            candidate = SimpleNamespace(
+                confidence=1.0,
+                point=SimpleNamespace(lon=126.9, lat=37.5),
+                address=None,
+                region=SimpleNamespace(sido=answered, sig_cd=None, bjd_cd=None),
+            )
+            return SimpleNamespace(status="OK", candidates=(candidate,))
+
+    geocoder = kor_travel_geo_reverse_geocoder(_Client())  # type: ignore[arg-type]
+    coord = await geocoder.geocode_address(  # type: ignore[attr-defined]
+        Address(road="경북 경주시 불국로 1", legal="경북 경주시 진현동 15")
+    )
+    assert (coord is not None) is used
+    # 도로명과 지번을 모두 버려도 주소 하나로 센다.
+    assert stats.as_metadata()["geo_sido_conflicts"] == (0 if used else 1)
+    assert f"시도 다름={0 if used else 1}" in stats.summary()

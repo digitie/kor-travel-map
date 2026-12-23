@@ -409,7 +409,11 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
 
     credential_tables = {"ops.provider_credentials", "ops.provider_credential_events"}
     head_tables = await tables()
-    assert credential_tables <= head_tables
+    move_tables = {
+        "provider_sync.source_identity_distinctions",
+        "provider_sync.source_identity_moves",
+    }
+    assert credential_tables | move_tables <= head_tables
     with alembic_schema_owner_role():
         for target in ("-1", "482_retire_transport_operations"):
             with pytest.raises(RuntimeError, match="400_schema_baseline is forward-only"):
@@ -420,14 +424,17 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
                     target,
                 )
         assert await _raw_version(admin_dsn) == (_HEAD,)
-        # 485만 내리면 저장한 키가 남는다. 484 이미지로 돌아갈 때 쓴다.
+        await asyncio.to_thread(command.downgrade, config, "485_forest_overlap_pause")
+        assert await _raw_version(admin_dsn) == ("485_forest_overlap_pause",)
+        assert head_tables - await tables() == move_tables
+        # 484까지만 내리면 저장한 키가 남는다. 484 이미지로 돌아갈 때 쓴다.
         await asyncio.to_thread(command.downgrade, config, "484_provider_credentials")
         assert await _raw_version(admin_dsn) == ("484_provider_credentials",)
-        assert await tables() == head_tables
+        assert head_tables - await tables() == move_tables
         assert await paused() == 12
         await asyncio.to_thread(command.downgrade, config, "483_cluster_notice_points")
         assert await _raw_version(admin_dsn) == ("483_cluster_notice_points",)
-        assert head_tables - await tables() == credential_tables
+        assert head_tables - await tables() == credential_tables | move_tables
         assert await paused() == 12
         await asyncio.to_thread(command.upgrade, config, "head")
     assert await _raw_version(admin_dsn) == (_HEAD,)
