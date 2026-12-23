@@ -63,9 +63,14 @@ target_metadata = metadata
 _USE_SCHEMA_OWNER_ROLE_ENV = "KOR_TRAVEL_MAP_ALEMBIC_USE_SCHEMA_OWNER_ROLE"
 _BASELINE_REVISION = "400"
 # 이전 이미지로 되돌릴 때 내릴 수 있는 목적지. 483 위에는 자기가 만든 표와 색인을 지우거나, 자기가 바꾼
-# 값을 기록대로 되돌리는(486) revision만 둔다.
+# 값을 기록대로 되돌리거나(486), 끈 등록을 다시 켜는(487) revision만 둔다.
 _DOWNGRADE_TARGETS = frozenset(
-    {"483_cluster_notice_points", "484_provider_credentials", "485_forest_overlap_pause"}
+    {
+        "483_cluster_notice_points",
+        "484_provider_credentials",
+        "485_forest_overlap_pause",
+        "486_mois_authority_identity",
+    }
 )
 
 

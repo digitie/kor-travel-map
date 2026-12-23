@@ -501,6 +501,12 @@
         "485_forest_overlap_pause"
       ],
       "revision": "486_mois_authority_identity"
+    },
+    {
+      "down_revision": [
+        "486_mois_authority_identity"
+      ],
+      "revision": "487_retire_forest_datasets"
     }
   ],
   "schema": "kor-travel-map.application-migration-graph.v1"

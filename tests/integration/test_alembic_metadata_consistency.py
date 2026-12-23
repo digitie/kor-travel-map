@@ -421,6 +421,12 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
                     target,
                 )
         assert await _raw_version(admin_dsn) == (_HEAD,)
+        assert await paused() == 0
+        # 487을 내리면 숲·산 자료 18개의 정책이 꺼진 채로 돌아온다.
+        await asyncio.to_thread(command.downgrade, config, "486_mois_authority_identity")
+        assert await _raw_version(admin_dsn) == ("486_mois_authority_identity",)
+        assert await tables() == head_tables
+        assert await paused() == 18
         await asyncio.to_thread(command.downgrade, config, "485_forest_overlap_pause")
         assert await _raw_version(admin_dsn) == ("485_forest_overlap_pause",)
         assert head_tables - await tables() == move_tables
@@ -428,12 +434,12 @@ async def test_downgrade_to_an_older_image_keeps_the_pause(
         await asyncio.to_thread(command.downgrade, config, "484_provider_credentials")
         assert await _raw_version(admin_dsn) == ("484_provider_credentials",)
         assert head_tables - await tables() == move_tables
-        assert await paused() == 12
+        assert await paused() == 18
         await asyncio.to_thread(command.downgrade, config, "483_cluster_notice_points")
         assert await _raw_version(admin_dsn) == ("483_cluster_notice_points",)
         assert head_tables - await tables() == credential_tables | move_tables
-        assert await paused() == 12
+        assert await paused() == 18
         await asyncio.to_thread(command.upgrade, config, "head")
     assert await _raw_version(admin_dsn) == (_HEAD,)
     assert await tables() == head_tables
-    assert await paused() == 12
+    assert await paused() == 0
