@@ -1215,6 +1215,8 @@ test.describe("/features map interactions", () => {
         expect(rect?.height).toBeCloseTo(30, 1);
       }
       await page.keyboard.press("Escape");
+      // 닫힌 창은 사라지는 동작이 끝난 뒤 포커스를 여는 버튼에 돌려준다. 그 전에 도움말을 열면 곧바로 닫힌다.
+      await expect(page.getByRole("button", { name: "추가 필터", exact: true })).toBeFocused();
       await page.getByRole("button", { name: "도움말: Feature 지도" }).click();
       await expect(page.locator('[data-slot="popover-content"][data-state="open"]')).toContainText("추가 필터에서");
       await page.keyboard.press("Escape");
