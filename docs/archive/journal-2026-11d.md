@@ -2,6 +2,8 @@
 
 [현행 기록](../journal.md)에서 docs/tasks-rule.md §8에 따라 완전한 절을 원문 그대로 분리했다. 읽기 전용 이력이다. 상대 링크만 `docs/archive/` 기준으로 다시 맞췄다.
 
+2026-12-23에 검색의 실제 검색어와 운영 측정값을 뺐다. 저장소가 공개이기 때문이다.
+
 ## 2026-11-21 — 관리자 프런트 소수정 셋: drawer e2e flake·모바일 44px 터치 표적·파이프라인 비활성 사유
 
 - `admin-shell.spec.ts` "mobile: 메뉴 버튼이 좌측 drawer를…"의 간헐 실패는 drawer `slide-in-from-left` 도중 `boundingBox().x`를
@@ -37,8 +39,8 @@
   sido point-only 108 → **953**(6~8회 1,519·953·620, 강제 custom 114), sido 전 kind 222 → **654**(강제 172) — 고친 대상.
   items in-bounds(같은 `_FEATURES_IN_BBOX_SQL`)는 6번째부터 generic(Nested Loop, `idx_features_coord_gist`)을 고르지만
   갈린다 — 서울 zoom 14 500건은 172 → 83(generic이 더 빠름), 서울 밀집 200건은 52 → 79(6번째 1회 536). 같은 prepared
-  statement를 두 화면이 나눠 쓰므로 강제하면 한쪽이 손해라 **고치지 않았다**. 100 km nearby(14/12/11)·카페(146/172/149)·
-  부산 맛집(407/429/423)·서울 맛집(166/166/166)은 generic을 한 번도 고르지 않았다(custom 비용이 더 낮다).
+  statement를 두 화면이 나눠 쓰므로 강제하면 한쪽이 손해라 **고치지 않았다**. 100 km nearby(14/12/11)와 검색(흔한 낱말,
+  좁은 지역, 넓은 지역)은 generic을 한 번도 고르지 않았다(custom 비용이 더 낮다).
 - OpenAPI·migration 변화 없음. 배포하지 않았다(부모 통합 회전).
 
 ## 2026-11-21 — 관리자 프런트 ui 0.2.4(TabsTrigger focus 정본화)와 Map 탭 override 제거
@@ -53,15 +55,15 @@
   셋이고 ring 유틸·`transition-all`이 없음을 본다. Playwright `admin-shell.spec.ts` 탭 포커스 검사에 테두리 색 불변을 더했다.
 - Map admin OpenAPI 변경 없음. 배포하지 않았다(부모 통합 회전).
 
-## 2026-11-21 — T-READ-11 검색 접기 대표 판정이 hashed SubPlan으로 뒤집힌 회귀("부산 맛집" 382→575 ms)
+## 2026-11-21 — T-READ-11 검색 접기 대표 판정이 hashed SubPlan으로 뒤집힌 회귀
 
-- 증상: n150 prod "부산 맛집" 서버 p50이 기준선(T-READ-01) 382 ms에서 575 ms로 올랐다. 코드 변경이 아니라 계획 변경이다.
+- 증상: 좁은 지역 검색이 기준선(T-READ-01)보다 느려졌다. 코드 변경이 아니라 계획 변경이다.
 - 원인(읽기 전용 EXPLAIN ANALYZE): `dedup_ordered`의 MCST 판정 `EXISTS (…)`를 Postgres가 `ANY`로 바꿔 hashed SubPlan
   대안을 함께 만들고, `source_links`/`source_entities` autoanalyze 뒤 hashed 쪽을 골랐다 — 질의마다 MCST primary
-  88,526행 전부로 해시를 지었다(~176 ms). 실제로 판정이 필요한 행은 무리가 둘 이상인 소수다.
+  전부로 해시를 지었다. 실제로 판정이 필요한 행은 무리가 둘 이상인 소수다.
 - 고침: 판정을 상관 스칼라 부분질의 `(SELECT true … LIMIT 1) IS NOT NULL`(`_SEARCH_DEDUP_DEMOTED_PRIMARY_SQL`)로 —
-  LIMIT 스칼라 부분질의는 hashed SubPlan이 될 수 없어 행마다 `source_links` 인덱스로 찍는다. 읽기 전용 실측:
-  부산 맛집 585 → 383 ms(같은 51행), 서울 맛집 144 → 157 ms(+13, 수용). OpenAPI·migration 변화 없음.
+  LIMIT 스칼라 부분질의는 hashed SubPlan이 될 수 없어 행마다 `source_links` 인덱스로 찍는다. 읽기 전용 실측에서
+  좁은 지역 검색은 기준선으로 돌아왔고(결과 행은 같다), 넓은 지역 검색은 조금 느려졌다(수용). OpenAPI·migration 변화 없음.
 - 시험: 종전 `EXISTS`로 되돌린 SQL과 같은 행·같은 순서(통합), 판정 SubPlan이 hashed가 아님(계획 모양, 통합).
   함정: pg18 `EXPLAIN (FORMAT JSON)`의 `Subplan Name`에는 "hashed"가 없다 — hashed는 그 SubPlan을 참조하는 식에만
   `(hashed SubPlan N)`으로 찍힌다. 이름만 보던 첫 판은 종전 `EXISTS`에도 초록이었다(n150에서 빨개지게 해 보고 발견).

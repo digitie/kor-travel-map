@@ -85,54 +85,6 @@
       "response_bytes": 174638
     },
     {
-      "name": "검색 상용어 카페",
-      "path": "/v1/features/search",
-      "iterations": 30,
-      "statuses": {
-        "200": 30
-      },
-      "errors": {},
-      "psi_io_some_avg60_before": 1.1,
-      "psi_io_some_avg60_after": 0.99,
-      "wall_p50_ms": 163.1,
-      "wall_p95_ms": 209.4,
-      "server_p50_ms": 160.0,
-      "server_p95_ms": 206.0,
-      "response_bytes": 17389
-    },
-    {
-      "name": "지역 검색(좁은 지역) 부산 맛집",
-      "path": "/v1/features/search",
-      "iterations": 30,
-      "statuses": {
-        "200": 30
-      },
-      "errors": {},
-      "psi_io_some_avg60_before": 0.99,
-      "psi_io_some_avg60_after": 0.76,
-      "wall_p50_ms": 574.8,
-      "wall_p95_ms": 742.2,
-      "server_p50_ms": 570.0,
-      "server_p95_ms": 737.0,
-      "response_bytes": 18472
-    },
-    {
-      "name": "지역 검색(넓은 지역) 서울 맛집",
-      "path": "/v1/features/search",
-      "iterations": 30,
-      "statuses": {
-        "200": 30
-      },
-      "errors": {},
-      "psi_io_some_avg60_before": 0.76,
-      "psi_io_some_avg60_after": 0.66,
-      "wall_p50_ms": 223.1,
-      "wall_p95_ms": 342.5,
-      "server_p50_ms": 220.0,
-      "server_p95_ms": 339.0,
-      "response_bytes": 18089
-    },
-    {
       "name": "상세 1건",
       "path": "/v1/features/{feature_id}",
       "iterations": 30,

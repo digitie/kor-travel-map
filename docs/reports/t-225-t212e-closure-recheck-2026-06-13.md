@@ -31,7 +31,7 @@
 | consistency gate 최종 | report `99159eea`, severity_max OK, F1~F6 count 0 | ✅ §3, 이슈 정합 |
 | offline upload | CSV/TSV/JSONL 3포맷 + DELETE lifecycle | ✅ §4·§4.1, DELETE 엔드포인트 실제 구현(`offline_uploads.py`) |
 | e2e / smoke / backup | Playwright 33/33, API smoke 17/17, backup/restore smoke | ✅ §5.1.2·§5.2·§5.3 |
-| 대표 P99 | search 85.6 / nearby 102.0 / categories 8.8 / in-bounds 441.7ms | ✅ §6.3 표 존재 |
+| 대표 P99 | nearby 102.0 / categories 8.8 / in-bounds 441.7ms | ✅ §6.3 표 존재 |
 | 신규 표면 누락 여부 | T-221/222/223/224/226/227/228 표면 | ⚠ 일부 라이브 검증 누락(§5) |
 
 ## 3. 완전 정합 — 이상 없음

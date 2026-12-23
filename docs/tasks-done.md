@@ -118,8 +118,8 @@
   run을 harness 13 viewport·probe 9 case로 쟀다. [보고서](reports/2026-11-19-read-baseline.md), journal 2026-11-19.
 - [x] T-READ-02 — **요청·DB 지표와 느린 요청 로그.** 운영 `map-api` 로그에서 `slow_request` 줄(2026-11-18,
   `/v1/features/in-bounds` 6,996 ms)을 확인했다. journal 2026-11-19.
-- [x] T-READ-05 — **지역 검색 전처리를 작은 표 조회로 — 채택하지 않고 닫음.** 부산 맛집 전처리 2.5% < 5%(서울 맛집
-  16.5%·24 ms는 기록). [보고서](reports/2026-11-19-read-baseline.md) §5.1.
+- [x] T-READ-05 — **지역 검색 전처리를 작은 표 조회로 — 채택하지 않고 닫음.** 가장 느린 지역 검색에서 전처리 비중이 5%
+  문턱 아래다. [보고서](reports/2026-11-19-read-baseline.md) §5.1.
 
 ## 2026-11-09 — #1459 지역 검색·좌표 결측 fallback
 

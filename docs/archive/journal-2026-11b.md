@@ -2,6 +2,8 @@
 
 [현행 기록](../journal.md)에서 docs/tasks-rule.md §8에 따라 완전한 절을 원문 그대로 분리했다. 읽기 전용 이력이다. 상대 링크만 `docs/archive/` 기준으로 다시 맞췄다.
 
+2026-12-23에 검색의 실제 검색어와 운영 측정값을 뺐다. 저장소가 공개이기 때문이다.
+
 ## 2026-11-18 — 공통 guard 호출을 T-029 커밋으로(Common T-417)
 
 - `.github/workflows/common-frontend-policy.yml`의 호출 SHA와 `common-ref`를 `55a921b` → `0dec9543c8c8730ce7b05837f2fbe6c31d4ede65`(Common T-029 병합, 공통 Node 축 26.13.1)로 같이 올렸다. 새 guard는 정책 세 파일과 Node/npm 축을 이 ref에서 읽고, 도구 규칙(`check_node_toolchain`)을 더 돌린다.
@@ -50,7 +52,7 @@
   따로 잡는다.
 - `scripts/perf_tier2_release_harness.py`: 연결을 운영 API처럼 `jit=off` + `statement_timeout` 30초로
   (`HARNESS_SERVER_SETTINGS`), `--output <파일>`(`.safe.json`, DSN 없음, 사용한 연결 설정을 함께 적는다), viewport
-  6 → 13개(지역 검색 "부산 맛집"·"서울 맛집", 수도권 시군구 집계 zoom 10, 서울시청 읍면동 집계 zoom 12·13 — PinVi 기본
+  6 → 13개(지역 검색 좁은 지역·넓은 지역, 수도권 시군구 집계 zoom 10, 서울시청 읍면동 집계 zoom 12·13 — PinVi 기본
   kind·500건, 서울 개별 행 500건 zoom 14, 상세 1건). 지역 검색은 운영과 같은 `_resolve_search_region` →
   `_search_region_arms` → `_search_region_params` → `_search_score_sql`로 SQL과 인자를 만들고, 전처리 셋(별칭·지역
   표본·지역 행 수)을 따로 잰다. 이름 정규화 비중은 **빼고 잰다** — `compacted`·`hits`의 식을 원래 열·상수로 바꾼
@@ -231,11 +233,11 @@
 
 ## 2026-11-12 — 검색 순위 3단계(검색 인지도, alembic 451)
 
-- 1차 설계(이웃 300 m 안 이름 포함 행의 원천)는 prod 여주 846행에 59 s — 쌍마다 정규화. 같은 이름 해시 결합 + 국가유산 이름 낱말 해시 결합으로 바꿔 전체 34만 행 5.3 s(읽기 전용 실측). 분포: 0(MOIS 단독) 195,651 · 1 95,401 · 2~6 약 5만 · 7~9 94. 신륵사(여주) 6, (제천) 4.
+- 1차 설계(이웃 300 m 안 이름 포함 행의 원천)는 쌍마다 이름을 정규화해 너무 느렸다. 같은 이름 해시 결합 + 국가유산 이름 낱말 해시 결합으로 바꿨다. 원천이 많은 곳일수록 점수가 높고, MOIS 단독인 곳은 0이다.
 
 ## 2026-11-12 — 검색 순위 2단계(실효 그룹·중복 접기)
 
-- 상위 8개의 25%가 같은 장소 반복(MCST 4종·TourAPI·표준데이터). 첫 접기는 행 쌍 반조인(`OR NOT EXISTS`)이라 후보 제곱 — "강화 펜션" 44 s. 대표 거리 창 함수 → 적대 리뷰(휴게소 상·하행 접힘, 다른 도시 무리 미접힘) 뒤 키별 DBSCAN 무리 + feature_id 해시 반조인.
+- 상위 결과에 같은 장소가 반복됐다(MCST 4종·TourAPI·표준데이터). 첫 접기는 행 쌍 반조인(`OR NOT EXISTS`)이라 비용이 후보 수의 제곱이었다. 대표 거리 창 함수 → 적대 리뷰(휴게소 상·하행 접힘, 다른 도시 무리 미접힘) 뒤 키별 DBSCAN 무리 + feature_id 해시 반조인.
 
 ## 2026-11-12 — C11 정본과 FocusScope fix2 채택
 

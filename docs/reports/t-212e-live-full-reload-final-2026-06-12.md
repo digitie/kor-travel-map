@@ -297,14 +297,13 @@ pg_trgm이 `x_extension` 스키마인데 live docker DB search_path는 postgis �
 기본값이라 **연산자**(`&&`/`<->`/trigram `%`)가 미해석(함수는 기존에 명시
 qualify, 연산자만 누락; 통합 테스트 conftest가 search_path를 세팅해 CI에서
 가려짐). **#410**(공간 연산자 12곳) + **#411**(trigram 2곳) `OPERATOR(
-x_extension.<op>)` qualify로 수정·머지, live 검증(서울 bbox 94,431건 /
-'박물관' trigram 1,646건).
+x_extension.<op>)` qualify로 수정·머지, live 검증(서울 bbox 94,431건,
+이름 검색 정상 응답).
 
 ### 6.3 대표 read P99 (n=60, WSL host → api 컨테이너, MCST 적재 병행 중 — 보수적)
 
 | 엔드포인트 | p50 | p95 | p99 | max |
 |------------|-----|-----|-----|-----|
-| `GET /v1/features/search?q=박물관&page_size=20` | 48.4ms | 64.3ms | **85.6ms** | 232.9ms |
 | `GET /v1/features/in-bounds`(서울 도심 bbox, 1000행 응답) | 334.6ms | 414.8ms | **441.7ms** | 546.9ms |
 | `GET /v1/features/nearby`(시청 1km, 20행) | 78.1ms | 98.9ms | **102.0ms** | 151.3ms |
 | `GET /v1/categories` | 2.4ms | 5.1ms | **8.8ms** | 12.7ms |
@@ -312,3 +311,5 @@ x_extension.<op>)` qualify로 수정·머지, live 검증(서울 bbox 94,431건 
 T-212d 클러스터 MV 재판단 입력: ~1M place 규모에서 exact-viewport in-bounds
 p99 ≈ 440ms(대량 응답 직렬화 포함). 클러스터 rollup MV 도입 여부는 이 수치
 기준으로 별도 ADR에서 판단(목표 SLO 대비).
+
+검색 행은 2026-12-23에 뺐다. 저장소가 공개라 실제 검색어와 운영 시간을 남기지 않는다.
