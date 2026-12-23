@@ -225,7 +225,8 @@ test.describe("/admin/settings", () => {
       await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
       await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
       await page.goto("/admin/settings/credentials");
-      await expect(keyRow(page)).toContainText("제한 없음 (예전 키)");
+      await expect(keyRow(page)).toContainText("헤더 (예전 키)");
+      await expect(keyRow(page)).toContainText("한도 없음");
       await page.screenshot({ path: testInfo.outputPath(`external-keys-${width}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await keyRow(page).getByRole("button", { name: "운영 연동 키 사용량" }).click();
