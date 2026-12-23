@@ -9,7 +9,7 @@
 - [x] T-HIKE-WITHDRAWAL-VERIFY — **하지 않음.** 철회한 등산 코스가 되살아나지 않는지 볼 대상이 없어졌다. 코스의 수집과 저장이 forest로 넘어갔다.
 - [x] T-HIKE-SOURCE-SHRINK — **하지 않음.** 등산로 원천이 갑자기 줄었을 때 막는 장치도 수집 코드와 함께 지웠다. 원천을 받는 일은 forest가 한다.
 - [x] T-HIKE-EMPTY-RUNBOOK — **하지 않음.** 빈 등산로 원천을 복구하는 절차를 쓸 수집이 없어졌다. 필요한 절차는 forest 저장소가 정한다.
-- [x] T-HIKE-SOURCES — **하지 않음.** Map은 등산 코스 원천을 더 받지 않는다. 다른 코스 원천 검토는 forest 할 일로 옮겼다.
+- [x] T-HIKE-SOURCES — **하지 않음.** Map은 등산 코스 원천을 더 받지 않는다. 다른 코스 원천 검토는 forest 할 일 `FOREST-COURSE-SOURCES`로 옮겼다.
 - [x] T-KNPS-TRAIL-GEOM — **하지 않음.** 국립공원 탐방로의 선 정보를 고칠 대상이 없어졌다. 탐방로 수집을 지웠고 forest가 받는다.
 - [x] T-KNPS-DATA-GAPS — **하지 않음.** 국립공원 대피소와 시설 자료의 빈 곳을 채울 대상이 없어졌다. 시설 수집을 지웠고 forest가 받는다.
 
