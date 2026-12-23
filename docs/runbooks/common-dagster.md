@@ -50,7 +50,17 @@ Common #44의 `KOR_TRAVEL_DAGSTER_WORKSPACE_RELOAD_SECONDS`(`60`|`180`)는 `kor-
 
 1. 숲·산 장소와 원천 기록을 먼저 지운다.
 2. 앱을 멈추고 도는 run과 대기 중인 run이 0인지 확인한다.
-3. 487을 적용한다. 남은 자료나 끝나지 않은 숲·산 작업이 있으면 오류를 내고 모두 되돌아간다.
+3. 487을 적용한다. 남은 자료나 끝나지 않은 숲·산 작업이 있으면 오류를 내고 모두 되돌아간다. 막히면 아래로 남은 것을 본다.
+
+   ```sql
+   SELECT dataset.dataset_key, count(entity.*) AS source_rows
+     FROM provider_sync.provider_datasets AS dataset
+     LEFT JOIN provider_sync.source_entities AS entity USING (provider_dataset_id)
+    WHERE dataset.provider IN ('python-krforest-api', 'python-krmount-api', 'python-knps-api')
+      AND dataset.dataset_key <> 'knps_cultural_resources'
+    GROUP BY 1 HAVING count(entity.*) > 0;
+   ```
+
 4. API와 Dagster를 같은 버전으로 올린다.
 
 되돌릴 때는 앱을 멈추고 486으로 내린 뒤 이전 이미지를 띄운다. 갱신 정책은 꺼진 채로 만들어지므로 숲·산 수집은 시작되지 않는다.
