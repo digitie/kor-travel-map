@@ -89,6 +89,15 @@ _ERROR_TREE: Final[str] = _error_tree()
 #: 설치된 dagster-graphql 스키마로 모두 검증한다.
 MAP_OPERATIONS: Final[Mapping[str, str]] = {
     "KtOpsBridgeRunScope": COMMON_OPERATIONS["KtOpsBridgeRunScope"],
+    # 일정마다 싣는 job과 자료. 수집 화면이 갱신 정책을 볼 때 쓴다.
+    "KtOpsScheduleTargets": """
+query KtOpsScheduleTargets($repositorySelector: RepositorySelector!) {
+  repositoryOrError(repositorySelector: $repositorySelector) {
+    __typename
+    ... on Repository { schedules { name pipelineName tags { key value } } }
+  }
+}
+""",
     # common 브리지 operation의 확장 — common이 읽는 field는 그대로, tags만 더한다.
     "KtOpsRunsUpdatedSince": """
 query KtOpsRunsUpdatedSince($filter: RunsFilter!, $cursor: String, $limit: Int!) {
@@ -508,6 +517,27 @@ class MapDagsterGraphQL:
             return payload
 
         return call
+
+    async def common_graphql(self, document: str, variables: dict[str, object]) -> dict[str, Any]:
+        """공용 수집 화면이 주는 문서를 보내고 ``data``를 돌려준다. 문서는 공용 코드만 만든다."""
+        payload = await self._post(document, variables, None)
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict) or payload.get("errors"):
+            raise DagsterUnavailable("GRAPHQL_ERROR")
+        return data
+
+    async def schedule_targets(self) -> list[dict[str, Any]]:
+        """Map 일정마다 ``name``, ``pipelineName``, ``tags``."""
+        data = await self.execute(
+            "KtOpsScheduleTargets",
+            {"repositorySelector": {
+                "repositoryName": self.repository, "repositoryLocationName": self.location,
+            }},
+        )
+        repository = data.get("repositoryOrError") or {}
+        if repository.get("__typename") != "Repository":
+            raise DagsterUnavailable("REPOSITORY_UNAVAILABLE")
+        return list(repository["schedules"])
 
     # 멱등 실행 ----------------------------------------------------------------
     async def find_runs_by_tag(self, key: str, value: str) -> list[dict[str, Any]]:

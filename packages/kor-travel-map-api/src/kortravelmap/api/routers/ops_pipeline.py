@@ -90,7 +90,6 @@ from kortravelmap.api.dagster_schema import (
     DagsterScheduleClaimResolution,
     DagsterScheduleCommandData,
     DagsterScheduleCommandResponse,
-    DagsterScheduleOverrideRequest,
     DagsterSensor,
     DagsterSummaryResponse,
 )
@@ -496,7 +495,7 @@ class PipelineJobPrecheckResponse(BaseModel):
 
 
 class PipelineSchedulesData(BaseModel):
-    """``GET /ops/pipeline/schedules`` data — override 병합 + sensor 상태."""
+    """``GET /ops/pipeline/schedules`` data — schedule + sensor 상태."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -518,19 +517,6 @@ class PipelineSchedulesResponse(BaseModel):
     meta: Meta
 
 
-class PipelineScheduleUpdateRequest(BaseModel):
-    """``PATCH /ops/pipeline/schedules/{name}`` body.
-
-    ``cron_schedule``는 필수 키다 — 문자열이면 override 저장,
-    **명시적 ``null``이면 override 삭제**(구 ``default`` 명령 대체, ADR-064 §6-5).
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    cron_schedule: CronString | None
-    reason: str | None = Field(default=None, max_length=500)
-
-
 class PipelineScheduleCommandRequest(BaseModel):
     """``POST /ops/pipeline/schedules/{name}/commands`` body — 4종 enum."""
 
@@ -541,7 +527,7 @@ class PipelineScheduleCommandRequest(BaseModel):
 
 
 class PipelineScheduleCommandData(BaseModel):
-    """schedule write(PATCH/commands) 결과."""
+    """schedule 명령 결과."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -550,16 +536,11 @@ class PipelineScheduleCommandData(BaseModel):
     graphql_url: str
     checked_at: datetime
     schedule_name: str
-    command: Literal["update", "clear_override", "run", "start", "stop", "reset"]
+    command: PipelineScheduleCommand
     cron_schedule: str | None = None
-    default_cron_schedule: str | None = None
-    override_cron_schedule: str | None = None
-    effective_cron_schedule: str | None
     schedule_status: str | None = None
     run_id: str | None = None
     run_status: str | None = None
-    save_status: Literal["not_applicable", "saved", "cleared"]
-    reload_status: Literal["not_requested", "succeeded", "failed"]
     effective_status: Literal["confirmed", "pending_verification", "mismatch", "unknown"]
     outcome_certainty: Literal["confirmed", "uncertain"] = "confirmed"
     audit_command_id: UUID | None = None
@@ -1032,18 +1013,6 @@ def _update_request_record(row: FeatureUpdateRequest) -> FeatureUpdateRequestRec
     )
 
 
-_COMMAND_NAME_MAP: dict[
-    str, Literal["update", "clear_override", "run", "start", "stop", "reset"]
-] = {
-    "update": "update",
-    "default": "clear_override",
-    "run": "run",
-    "start": "start",
-    "stop": "stop",
-    "reset": "reset",
-}
-
-
 def _pipeline_command_data(
     data: DagsterScheduleCommandData,
 ) -> PipelineScheduleCommandData:
@@ -1053,16 +1022,11 @@ def _pipeline_command_data(
         graphql_url=data.graphql_url,
         checked_at=data.checked_at,
         schedule_name=data.schedule_name,
-        command=_COMMAND_NAME_MAP[data.command],
+        command=data.command,
         cron_schedule=data.cron_schedule,
-        default_cron_schedule=data.default_cron_schedule,
-        override_cron_schedule=data.override_cron_schedule,
-        effective_cron_schedule=data.effective_cron_schedule,
         schedule_status=data.schedule_status,
         run_id=data.run_id,
         run_status=data.run_status,
-        save_status=data.save_status,
-        reload_status=data.reload_status,
         effective_status=data.effective_status,
         outcome_certainty=data.outcome_certainty,
         audit_command_id=data.audit_command_id,
@@ -1627,7 +1591,6 @@ async def get_pipeline_dagster_summary(request: Request) -> DagsterSummaryRespon
     return await dagster_query_service.get_summary(
         settings=settings,
         client=_http_client_from_request(request, settings),
-        overrides={},
         page_size=30,
     )
 
@@ -1849,7 +1812,7 @@ async def get_pipeline_dagster_run_detail(
 @pipeline.get(
     "/schedules",
     response_model=PipelineSchedulesResponse,
-    summary="스케줄 목록 (override 병합) + sensor 상태",
+    summary="스케줄 목록 + sensor 상태",
 )
 async def list_pipeline_schedules(
     request: Request,
@@ -1872,10 +1835,6 @@ async def list_pipeline_schedules(
             meta=make_meta(started_at=started_at),
         )
     client = _http_client_from_request(request, settings)
-    try:
-        overrides = await dagster_schedule_service.schedule_overrides(session)
-    except dagster_schedule_service.DagsterScheduleStorageUnavailable as exc:
-        raise schedule_storage_http_exception(exc) from exc
     try:
         payload = await dagster_graphql.post_graphql(
             client=client,
@@ -1914,7 +1873,6 @@ async def list_pipeline_schedules(
         dagster_graphql.repository_connection(
             dagster_graphql.as_dict(data.get("repositoryOrError"))
         ),
-        overrides=overrides,
     )
     schedules = [schedule for repository in repositories for schedule in repository.schedules]
     sensors = [sensor for repository in repositories for sensor in repository.sensors]
@@ -1928,76 +1886,6 @@ async def list_pipeline_schedules(
             sensors=sensors,
             errors=errors,
         ),
-        meta=make_meta(started_at=started_at),
-    )
-
-
-@pipeline.patch(
-    "/schedules/{schedule_name}",
-    response_model=PipelineScheduleCommandResponse,
-    summary="스케줄 cron 수정 (null = override 삭제)",
-    description=(
-        "`cron_schedule`이 문자열이면 override를 저장하고, 명시적 `null`이면 "
-        "override를 삭제해 코드 기본값으로 되돌린다(구 `default` 명령 대체). "
-        "override는 code location reload 이후 반영되므로 지연이 있을 수 있다."
-    ),
-    responses=SCHEDULE_WRITE_ERROR_RESPONSES,
-)
-async def patch_pipeline_schedule(
-    request: Request,
-    schedule_name: str,
-    body: PipelineScheduleUpdateRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    context: Annotated[OpsOperatorContext, Depends(require_ops_operator)],
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
-) -> PipelineScheduleCommandResponse:
-    started_at = perf_counter()
-    settings = _settings_from_request(request)
-    client = _http_client_from_request(request, settings)
-    if body.cron_schedule is None:
-        response = await _execute_audited_schedule_command(
-            session,
-            schedule_name=schedule_name,
-            command="default",
-            actor=context.actor,
-            reason=body.reason,
-            request_details={"target": "code_default"},
-            command_id=idempotency_key,
-            operation=lambda mutation_guard: dagster_schedule_service.reset_schedule_default(
-                settings=settings,
-                client=client,
-                session=session,
-                schedule_name=schedule_name,
-                mutation_guard=mutation_guard,
-            ),
-        )
-    else:
-        try:
-            response = await _execute_audited_schedule_command(
-                session,
-                schedule_name=schedule_name,
-                command="update",
-                actor=context.actor,
-                reason=body.reason,
-                request_details={"cron_schedule": body.cron_schedule},
-                command_id=idempotency_key,
-                operation=lambda mutation_guard: dagster_schedule_service.update_schedule(
-                    settings=settings,
-                    client=client,
-                    session=session,
-                    schedule_name=schedule_name,
-                    body=DagsterScheduleOverrideRequest(
-                        cron_schedule=body.cron_schedule,
-                        reason=body.reason,
-                    ),
-                    actor=context.actor,
-                    mutation_guard=mutation_guard,
-                ),
-            )
-        except dagster_schedule_service.DagsterScheduleValidationError as exc:
-            raise schedule_validation_http_exception(exc) from exc
-    return PipelineScheduleCommandResponse(
-        data=_pipeline_command_data_or_raise(response.data),
         meta=make_meta(started_at=started_at),
     )
 

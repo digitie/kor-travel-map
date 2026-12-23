@@ -44,7 +44,6 @@ __all__ = [
     "candidate_graphql_url",
     "candidate_internal_graphql_url",
     "dagster_urls",
-    "default_cron_for_schedule",
     "graphql_error_message",
     "optional_string",
     "parse_repositories",
@@ -54,53 +53,12 @@ __all__ = [
     "repository_connection",
     "repository_guard_error",
     "run_repository_origin",
-    "schedule_note",
     "tick_window_variables",
 ]
 
 JsonDict = dict[str, Any]
 _ALLOWED_DAGSTER_SCHEMES = {"http", "https"}
 _MAX_EVENT_CURSOR_LENGTH = 2048
-
-_DEFAULT_SCHEDULE_CRONS: dict[str, str] = {
-    "consistency_dedup_refresh_daily_schedule": "45 5 * * *",
-    "mois_localdata_source_sync_weekly_schedule": "10 22 * * 0",
-    "feature_place_krheritage_items_monthly_schedule": "25 2 7 * *",
-    "feature_event_krheritage_events_monthly_schedule": "5 4 * * 3",
-    "feature_place_mois_licenses_monthly_schedule": "20 10 18 * *",
-    "feature_place_datagokr_river_museums_monthly_schedule": "15 3 12 * *",
-    "feature_place_datagokr_visiting_breweries_monthly_schedule": "15 3 13 * *",
-    "feature_place_knps_points_cultural_resources_monthly_schedule": "49 3 3 * *",
-    "feature_route_tourapi_durunubi_courses_monthly_schedule": "10 3 19 * *",
-    "feature_place_standard_museums_monthly_schedule": "10 3 4 * *",
-    "feature_place_standard_tourist_attractions_monthly_schedule": "25 3 4 * *",
-    "feature_place_standard_parking_lots_monthly_schedule": "10 3 6 * *",
-    "feature_place_standard_special_streets_monthly_schedule": "10 3 9 * *",
-    "feature_place_standard_traditional_markets_monthly_schedule": "10 3 5 * *",
-    "feature_place_standard_city_parks_monthly_schedule": "10 3 14 * *",
-    "feature_place_standard_rural_experience_villages_monthly_schedule": "30 3 14 * *",
-    "feature_place_visitkorea_tourist_attractions_daily_schedule": "45 4 * * *",
-    "feature_place_tourapi_gocamping_weekly_schedule": "15 5 * * 1",
-    "feature_place_datagokr_seoul_bookstores_monthly_schedule": "20 3 9 * *",
-    "feature_place_datagokr_gyeonggi_muslim_friendly_restaurants_monthly_schedule": "53 4 4 * *",
-    "feature_place_datagokr_ansan_world_restaurants_monthly_schedule": "54 4 4 * *",
-    "feature_place_datagokr_jeju_local_restaurants_monthly_schedule": "56 4 4 * *",
-    "feature_place_khoa_beaches_monthly_schedule": "30 3 9 * *",
-    "feature_place_kor_travel_concierge_youtube_monthly_schedule": "40 3 3 * *",
-    "feature_event_visitkorea_festivals_daily_schedule": "35 4 * * *",
-    "feature_place_mcst_culture_monthly_schedule": "25 2 8 * *",
-    # ADR-131 — 위키백과 보조 안내(dagster `WIKIPEDIA_SCHEDULES`와 같은 값, 기본 STOPPED).
-    "place_wikipedia_supplements_monthly_schedule": "10 3 20 * *",
-    "tourapi_photo_gallery_images_weekly_schedule": "10 3 * * 2",
-}
-
-_FILE_DOWNLOAD_SCHEDULE_HINTS = {
-    "datagokr_filedata",
-    "file_data",
-    "localdata",
-    "mcst_file",
-}
-
 
 #: Dagster가 **모든** run에 생성 시점에 다는 tag(`dagster/_core/storage/dagster_run.py`).
 #: 값은 ``<repository>@<location>``이다. 공유 webserver에서 run 조회를 이 저장소의
@@ -133,8 +91,8 @@ REPOSITORY_RUN_TAG_KEY = ".dagster/repository"
 #: 1시간 넘게 tick이 없는 sensor도 그렇다(멈춘 것과 아직 안 돈 것이 응답에서 구분되지 않는다).
 #: 관리자 UI는 RUNNING인데 빈 목록이면 "창 안 tick 없음"으로 표시한다(값은
 #: ``packages/kor-travel-map-admin/frontend/src/lib/dagster-tick-window.ts``, 같은 테스트가 대조).
-#: 운영자 cron override(``load_schedule_cron_overrides``)는 정의에 없으므로 테스트가 보지 못한다 —
-#: override 간격이 창보다 길면 같은 빈 목록이고, ``*/10``보다 조밀하면 비용이 그만큼 커진다.
+#: 화면에서 저장한 주기는 정의에 없으므로 테스트가 보지 못한다 —
+#: 그 간격이 창보다 길면 같은 빈 목록이고, ``*/10``보다 조밀하면 비용이 그만큼 커진다.
 SCHEDULE_TICK_WINDOW_SECONDS = 2 * 24 * 60 * 60
 SENSOR_TICK_WINDOW_SECONDS = 60 * 60
 #: 위 창 안에 instigator 하나가 남길 수 있는 tick 수의 상한(테스트가 정의에 대조한다).
@@ -402,72 +360,20 @@ def _parse_ticks(raw_ticks: object) -> list[DagsterInstigationTick]:
     return ticks
 
 
-# 운영자 cron override 분 필드 ``*/N`` 최소 step(분). 정당한 10분 주기(KREX 교통공지)는
-# 허용하되 그보다 잦은 고빈도는 막는다(#613 가드 + #617 KREX 10분 스케줄 reconcile).
-
-
-def _schedule_note(schedule_name: str, default_cron: str | None) -> str | None:
-    """운영자가 cron을 바꾸기 전에 읽는 한 줄.
-
-    2026-09-13까지 이 함수는 모든 schedule에 대해 "provider rate limit의 약 90%
-    이하를 목표로 한 기본값"이라고 답했다. **그 90%는 계산된 적이 없다.** 분모(각
-    오퍼레이션의 일일 트래픽)를 이 저장소가 갖고 있지 않았고, 분자(주기당 요청 수)도
-    지표로 나오지 않는다. 32개 schedule 중 31개가 같은 문자열을 받았다 — 즉 그것은
-    schedule에 대한 진술이 아니라 상수였다.
-
-    지금은 분모만 실측돼 있다(``docs/etl/upstream-quota.md``, 오퍼레이션당 500~10,000).
-    분자가 없으므로 **비율을 말할 수 없다.** 그래서 여기서는 아는 것만 말하고 —
-    이것이 저장소가 고른 기본값이라는 사실 — 나머지는 실측 표를 가리킨다.
-    """
-
-    lowered = schedule_name.lower()
-    if any(token in lowered for token in _FILE_DOWNLOAD_SCHEDULE_HINTS):
-        return "파일 다운로드 계열 기본 주기는 월 1회입니다."
-    cadence = "시간 단위 " if default_cron and default_cron.endswith(" * * * *") else ""
-    return (
-        f"이 저장소가 고른 {cadence}기본값입니다. "
-        "upstream 일일 한도 대비 소비량은 schedule마다 다릅니다 — "
-        "실측 한도는 docs/etl/upstream-quota.md에 있습니다."
-    )
-
-
-def schedule_note(schedule_name: str, default_cron: str | None) -> str | None:
-    """공용 스케줄 행 ``note``(parity G5)에 싣는 같은 한 줄."""
-    return _schedule_note(schedule_name, default_cron)
-
-
-def default_cron_for_schedule(schedule_name: str, current_cron: str | None) -> str | None:
-    return _DEFAULT_SCHEDULE_CRONS.get(schedule_name, current_cron)
-
-
-def _parse_schedules(
-    raw_schedules: list[object],
-    *,
-    overrides: dict[str, str] | None = None,
-) -> list[DagsterSchedule]:
+def _parse_schedules(raw_schedules: list[object]) -> list[DagsterSchedule]:
     schedules: list[DagsterSchedule] = []
-    overrides = overrides or {}
     for raw in raw_schedules:
         entry = as_dict(raw)
         state = as_dict(entry.get("scheduleState"))
         name = _string(entry.get("name"), "unknown_schedule")
         cron_schedule = optional_string(entry.get("cronSchedule"))
-        default_cron = default_cron_for_schedule(name, cron_schedule)
         pipeline_name = optional_string(entry.get("pipelineName"))
-        override_cron = overrides.get(name)
         schedule = DagsterSchedule(
             name=name,
             description=optional_string(entry.get("description")),
             pipeline_name=pipeline_name,
             mode=optional_string(entry.get("mode")),
             cron_schedule=cron_schedule,
-            default_cron_schedule=default_cron,
-            override_cron_schedule=override_cron,
-            effective_cron_schedule=cron_schedule,
-            override_saved=override_cron is not None,
-            override_effective=(
-                None if override_cron is None else override_cron == cron_schedule
-            ),
             execution_timezone=optional_string(entry.get("executionTimezone")),
             default_status=optional_string(entry.get("defaultStatus")),
             can_reset=bool(entry.get("canReset")),
@@ -476,7 +382,6 @@ def _parse_schedules(
             selector_id=optional_string(state.get("selectorId")),
             repository_name=optional_string(state.get("repositoryName")),
             repository_location_name=optional_string(state.get("repositoryLocationName")),
-            schedule_note=_schedule_note(name, default_cron),
             can_run_now=pipeline_name is not None,
             disabled_reason=(
                 None if pipeline_name is not None else "schedule job 이름이 없습니다."
@@ -553,11 +458,7 @@ def repository_connection(raw_repository: JsonDict) -> JsonDict:
     return raw_repository
 
 
-def parse_repositories(
-    raw_connection: JsonDict,
-    *,
-    overrides: dict[str, str] | None = None,
-) -> tuple[list[DagsterRepository], list[str]]:
+def parse_repositories(raw_connection: JsonDict) -> tuple[list[DagsterRepository], list[str]]:
     errors: list[str] = []
     if raw_connection.get("__typename") != "RepositoryConnection":
         message = optional_string(raw_connection.get("message")) or "Dagster repository 조회 실패"
@@ -573,10 +474,7 @@ def parse_repositories(
                 name=_string(entry.get("name"), "__repository__"),
                 location_name=_string(location.get("name"), "unknown_location"),
                 jobs=_parse_jobs(_list(entry.get("pipelines"))),
-                schedules=_parse_schedules(
-                    _list(entry.get("schedules")),
-                    overrides=overrides,
-                ),
+                schedules=_parse_schedules(_list(entry.get("schedules"))),
                 sensors=_parse_sensors(_list(entry.get("sensors"))),
                 asset_count=len(assets),
                 asset_groups=_parse_asset_groups(assets),
