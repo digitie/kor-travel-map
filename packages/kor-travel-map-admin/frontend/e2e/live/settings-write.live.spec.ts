@@ -7,9 +7,9 @@ type BrowserFetchResult<T> = {
 };
 
 type PublicApiKeyRecord = {
-  public_api_key_id: string;
+  id: string;
   key_hint: string;
-  state: "active" | "revoked";
+  status: "active" | "expired" | "revoked";
   label?: string | null;
 };
 
@@ -20,7 +20,7 @@ type PublicApiKeyListResponse = {
 type PublicApiKeyCreateResponse = {
   data: {
     item: PublicApiKeyRecord;
-    key: string;
+    api_key: string;
   };
 };
 
@@ -81,7 +81,7 @@ async function expectSettingsReady(page: Page): Promise<void> {
     page.getByRole("heading", { level: 1, name: "설정" }),
   ).toBeVisible(T);
   await expect(
-    page.getByRole("heading", { level: 2, name: "공개 API 키" }),
+    page.getByRole("heading", { level: 2, name: "외부에 발급한 키" }),
   ).toBeVisible(T);
   await expect(
     page.getByRole("heading", { level: 2, name: "로그인 기록" }),
@@ -118,8 +118,8 @@ async function revokeActivePublicApiKeysByLabel(
 ): Promise<void> {
   const items = await listPublicApiKeys(page);
   for (const item of items) {
-    if (item.label === label && item.state === "active") {
-      await revokePublicApiKey(page, item.public_api_key_id);
+    if (item.label === label && item.status !== "revoked") {
+      await revokePublicApiKey(page, item.id);
     }
   }
 }
@@ -129,9 +129,9 @@ test.describe("/admin/settings live write", () => {
     await page.goto("/admin/settings");
     await expectSettingsReady(page);
     // 공용 구역은 행이 없으면 표 대신 빈 안내를 그린다 — 두 구역이 로딩·오류가 아닌 상태인지만 본다.
-    const keyPanel = page.locator('[data-slot="public-api-key-panel"]');
+    const keyPanel = page.locator('[data-slot="external-keys"]');
     await expect(
-      keyPanel.locator('[data-slot="public-api-key-row"], [data-slot="public-api-key-empty"]').first(),
+      keyPanel.getByRole("button", { name: /키 사용량$/ }).or(keyPanel.getByText("발급한 키가 없습니다.")).first(),
     ).toBeVisible(T);
     await expect(page.locator('[data-slot="auth-event-table"]')).toHaveAttribute(
       "data-state",
@@ -156,7 +156,7 @@ test.describe("/admin/settings live write", () => {
     await page.goto("/admin/settings");
     await expectSettingsReady(page);
     await page.addStyleTag({
-      content: "code { visibility: hidden !important; }",
+      content: '[data-slot="external-key-value"] { visibility: hidden !important; }',
     });
 
     try {
@@ -168,24 +168,33 @@ test.describe("/admin/settings live write", () => {
           ),
         { timeout: FLOW_TIMEOUT },
       );
-      await page.getByPlaceholder("예: production-service").fill(label);
-      await page.getByRole("button", { name: "랜덤 생성" }).click();
+      await page.getByRole("button", { name: "키 발급", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "키 발급" });
+      await dialog.getByLabel("이름").fill(label);
+      await dialog.getByRole("button", { name: "발급", exact: true }).click();
       const createResponse = await createResponsePromise;
       expect(createResponse.status()).toBe(200);
       const created =
         (await createResponse.json()) as PublicApiKeyCreateResponse;
-      createdId = created.data.item.public_api_key_id;
+      createdId = created.data.item.id;
       expect(created.data.item.label).toBe(label);
-      expect(created.data.item.state).toBe("active");
+      expect(created.data.item.status).toBe("active");
       expect(created.data.item.key_hint.length).toBeGreaterThanOrEqual(6);
 
-      await expect(page.getByText(label)).toBeVisible(T);
+      const issued = page.getByRole("dialog", { name: "키를 발급했습니다" });
+      await issued.getByRole("button", { name: "닫기" }).last().click();
+      await expect(issued).toHaveCount(0);
       let items = await listPublicApiKeys(page);
-      expect(items.some((item) => item.public_api_key_id === createdId)).toBe(
+      expect(items.some((item) => item.id === createdId)).toBe(
         true,
       );
 
-      const row = page.locator('[data-slot="public-api-key-row"]', { hasText: label });
+      const row = page
+        .locator('[data-slot="external-keys"]')
+        .locator("tr, li")
+        .filter({ hasText: label })
+        .filter({ visible: true });
+      await expect(row).toContainText("헤더", T);
       const revokeResponsePromise = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -195,14 +204,14 @@ test.describe("/admin/settings live write", () => {
         { timeout: FLOW_TIMEOUT },
       );
       // 공용 패널은 폐기 전에 확인창을 띄운다.
-      await row.getByRole("button", { name: "폐기" }).click();
+      await row.getByRole("button", { name: `${label} 키 폐기` }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "폐기", exact: true }).click();
       const revokeResponse = await revokeResponsePromise;
       expect(revokeResponse.status()).toBe(200);
-      await expect(row).toHaveAttribute("data-state", "revoked", T);
+      await expect(row).toContainText("폐기됨", T);
       // 폐기 버튼이 사라진 뒤에도 포커스가 body로 빠지지 않고 결과 안내에 남아야 한다(목록 새로 받기가
       // 300ms보다 늦어도 — 어댑터가 목록을 다시 받은 뒤에 폐기를 끝낸다).
-      await expect(page.getByText("공개 API 키를 폐기했습니다.")).toBeVisible(T);
+      await expect(page.getByText(`‘${label}’ 키를 폐기했습니다.`)).toBeVisible(T);
       await page.waitForTimeout(500);
       expect(
         await page.evaluate(
@@ -214,9 +223,8 @@ test.describe("/admin/settings live write", () => {
 
       items = await listPublicApiKeys(page);
       expect(
-        items.find((item) => item.public_api_key_id === createdId)?.state,
+        items.find((item) => item.id === createdId)?.status,
       ).toBe("revoked");
-      await expect(row).toContainText("폐기됨", T);
     } finally {
       if (createdId) {
         await revokePublicApiKey(page, createdId);

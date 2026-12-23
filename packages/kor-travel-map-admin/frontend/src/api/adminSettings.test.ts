@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { readAdminIdentity, toAuthEventRow, toPublicApiKeyRow } from "./adminSettings";
+import { changePublicApiKey, issuePublicApiKey, readAdminIdentity, readPublicApiKeyUsage, toAuthEventRow } from "./adminSettings";
 
 describe("설정 화면 어댑터", () => {
   it("감사 이벤트를 공용 AuthEventRow로 바꾸고 denied·failed는 실패로 본다", () => {
@@ -29,25 +29,29 @@ describe("설정 화면 어댑터", () => {
     expect(success.outcome).toBe("success");
     expect(success.client).toBeNull();
   });
+});
 
-  it("공개 API 키를 공용 PublicApiKeyRow로 바꾼다", () => {
-    expect(
-      toPublicApiKeyRow({
-        public_api_key_id: "pak_1",
-        key_hint: "abcdef",
-        state: "revoked",
-        created_at: "2026-12-17T00:00:00+00:00",
-        revoked_at: "2026-12-17T01:00:00+00:00",
-      }),
-    ).toEqual({
-      id: "pak_1",
-      label: null,
-      keyHint: "abcdef",
-      state: "revoked",
-      createdAt: "2026-12-17T00:00:00+00:00",
-      revokedAt: "2026-12-17T01:00:00+00:00",
-    });
-  });
+it("키 발급·바꾸기·사용량은 봉투를 벗기고 바뀐 항목만 보낸다", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const answer = (data: unknown) => fetcher.mockResolvedValueOnce(Response.json({ data, meta: {} }));
+  try {
+    answer({ api_key: "fixture", item: { id: "k1" } });
+    const input = { label: "시험", scopes: ["public:read"], sites: [], expires_at: null, per_minute: 60, per_day: null };
+    await expect(issuePublicApiKey(input)).resolves.toEqual({ api_key: "fixture", item: { id: "k1" } });
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual(input);
+    answer({ id: "k1" });
+    await changePublicApiKey("k1", { per_day: null });
+    const [url, init] = fetcher.mock.calls[1];
+    expect(url).toContain("/v1/admin/public-api-keys/k1");
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(init.body)).toEqual({ per_day: null });
+    expect(init.headers["Idempotency-Key"]).toBeTruthy();
+    answer({ items: [{ day: "2026-12-23", operation: "/v1/features", requests: 3, limited: 0 }] });
+    await expect(readPublicApiKeyUsage("k1", new AbortController().signal)).resolves.toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("identity는 최상위 null과 비JSON 성공을 HTTP·전송 실패와 구분한다", async () => {

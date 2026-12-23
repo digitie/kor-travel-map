@@ -2,19 +2,21 @@
 // Hallmark · genre: editorial-utilitarian · macrostructure: Rail-Workbench · design-system: design.md · designed-as-app
 
 import { hasAdminRole } from "@kor-travel/ui/admin-identity";
-import { AdminPasswordSection, SettingsWorkspace, AuthEventSection, PublicApiKeyPanel, SettingsBoundary, useSettingsSessionGuard } from "@kor-travel/ui/settings";
+import { ExternalKeysScreen } from "@kor-travel/ui/public-api-keys";
+import { AdminPasswordSection, SettingsWorkspace, AuthEventSection, SettingsBoundary, useSettingsSessionGuard } from "@kor-travel/ui/settings";
 import { RefreshCwIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
+  changePublicApiKey,
+  issuePublicApiKey,
+  readPublicApiKeyUsage,
+  revokePublicApiKey,
   toAuthEventRow,
-  toPublicApiKeyRow,
   useAdminAuthEvents,
   useAdminSettings,
-  useCreatePublicApiKeyMutation,
   useMapAdminRoles,
   usePublicApiKeys,
-  useRevokePublicApiKeyMutation,
 } from "@/api/adminSettings";
 import { subscribeMapOps } from "@/api/map-ops";
 import { AdminShell } from "@/components/admin-shell";
@@ -22,6 +24,9 @@ import { ShellActionLabel } from "@/components/shell-action-label";
 import { Button } from "@/components/ui/button";
 
 import { ProviderCredentialSection } from "./provider-credential-section";
+
+/** Map은 키를 헤더로만 받는다. */
+const SERVER_ONLY = ["server"] as const;
 
 function useSettingsAccess() {
   const { identity, roles } = useMapAdminRoles();
@@ -37,28 +42,31 @@ function useSettingsAccess() {
   });
   const sessionKey = checking || guard.expired ? null : readyKey;
   const isAdmin = !!sessionKey && hasAdminRole(roles, "admin");
-  return { identity, guard, sessionKey, isAdmin };
+  // 세션이 없는데 확인도 끝났으면 권한을 확인하지 못한 것이다.
+  const unavailable = sessionKey === null && !checking && !identity.isFetching;
+  return { identity, guard, sessionKey, isAdmin, unavailable };
 }
 
 function settingsDescription(audit: boolean, isAdmin: boolean) {
   if (audit) return "관리 화면 로그인·로그아웃 기록";
   return isAdmin
-    ? "외부 서비스 키, 관리자 비밀번호, VWorld 호환 공개 API 키를 관리합니다."
-    : "외부 서비스 키와 VWorld 호환 공개 API 키 상태를 확인합니다.";
+    ? "외부 서비스 키, 관리자 비밀번호, 외부에 발급한 키를 관리합니다."
+    : "외부 서비스 키와 외부에 발급한 키의 상태를 확인합니다.";
 }
 
 /**
- * 설정 화면 — 공용 `@kor-travel/ui/settings` 구역(공개 API 키·로그인 기록)에 Map 응답 봉투·멱등 키
- * 어댑터를 주입한다. 쓰기 권한은 `GET /v1/admin/me`의 역할(관리자)로 판단하고, API도 같은 등급으로
+ * 설정 화면 — 공용 구역(외부에 발급한 키·로그인 기록)에 Map 응답 봉투·멱등 키 어댑터를 주입한다.
+ * 쓰기 권한은 `GET /v1/admin/me`의 역할(관리자)로 판단하고, API도 같은 등급으로
  * 다시 막는다(키 발급·폐기와 로그인 기록 열람은 관리자 전용).
  */
 export function AdminSettingsClient({ title, view }: { title: string; view?: "audit" | "credentials" }) {
-  const { identity, guard, sessionKey, isAdmin } = useSettingsAccess();
+  const { identity, guard, sessionKey, isAdmin, unavailable } = useSettingsAccess();
   const apiKeys = usePublicApiKeys(view === "audit" ? null : sessionKey);
   const settings = useAdminSettings(view === "audit" ? null : sessionKey);
   const authEvents = useAdminAuthEvents(view !== "credentials" && isAdmin ? sessionKey : null);
+  const isCurrentAdmin = () => isAdmin && guard.isCurrent();
   function requireCurrentAdmin() {
-    if (!isAdmin || !guard.isCurrent()) throw new Error("관리자 세션을 다시 확인하세요.");
+    if (!isCurrentAdmin()) throw new Error("관리자 세션을 다시 확인하세요.");
   }
   const refresh = () => {
     if (!sessionKey) void identity.refetch();
@@ -107,7 +115,10 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
               key={sessionKey}
               apiKeys={apiKeys}
               canEdit={isAdmin}
+              isCurrentAdmin={isCurrentAdmin}
               requireCurrentAdmin={requireCurrentAdmin}
+              unavailable={unavailable}
+              onRetry={refresh}
             />
           </>
         ),
@@ -123,42 +134,35 @@ export function AdminSettingsClient({ title, view }: { title: string; view?: "au
   );
 }
 
-function PublicApiKeySection({ apiKeys, canEdit, requireCurrentAdmin }: {
+function PublicApiKeySection({ apiKeys, canEdit, isCurrentAdmin, requireCurrentAdmin, unavailable, onRetry }: {
   apiKeys: ReturnType<typeof usePublicApiKeys>;
   canEdit: boolean;
+  isCurrentAdmin: () => boolean;
   requireCurrentAdmin: () => void;
+  unavailable: boolean;
+  onRetry: () => void;
 }) {
-  const createKey = useCreatePublicApiKeyMutation();
-  const revokeKey = useRevokePublicApiKeyMutation();
-  const keyRows = useMemo(
-    () => (apiKeys.data?.data.items ?? []).map(toPublicApiKeyRow),
-    [apiKeys.data],
-  );
-
-  // 생성 버튼 문구 "랜덤 생성"은 공용 기본값이다 — live e2e(settings-write)가 이 문구를 누른다.
+  // 요청하는 동안 세션이 바뀌었으면 결과(발급한 키의 원문)를 화면에 넘기지 않는다.
+  async function asAdmin<T>(request: () => Promise<T>) {
+    requireCurrentAdmin();
+    const result = await request();
+    requireCurrentAdmin();
+    return result;
+  }
+  const failed = unavailable || apiKeys.isError;
   return (
-    <PublicApiKeyPanel
+    <ExternalKeysScreen
       canEdit={canEdit}
-      error={apiKeys.isError ? true : undefined}
-      keys={keyRows}
-      labelPlaceholder="예: production-service"
-      loading={apiKeys.isLoading}
-      onCreate={async ({ label }) => {
-        requireCurrentAdmin();
-        const result = await createKey.mutateAsync({ label: label || null });
-        requireCurrentAdmin();
-        await apiKeys.refetch();
-        requireCurrentAdmin();
-        return { key: result.data.key };
-      }}
-      onRetry={() => void apiKeys.refetch()}
-      onRevoke={async (id) => {
-        requireCurrentAdmin();
-        await revokeKey.mutateAsync(id);
-        requireCurrentAdmin();
-        // 목록을 새로 받은 뒤에 끝내야 폐기 버튼이 사라진 다음 결과 안내로 포커스가 옮겨진다.
-        await apiKeys.refetch();
-      }}
+      error={failed ? "발급한 키의 목록을 불러오지 못했습니다." : null}
+      keys={apiKeys.data?.data.items}
+      loading={!failed && !apiKeys.data}
+      places={SERVER_ONLY}
+      loadUsage={readPublicApiKeyUsage}
+      onChange={(id, changes) => asAdmin(() => changePublicApiKey(id, changes))}
+      onIssue={(input) => asAdmin(() => issuePublicApiKey(input))}
+      onRefresh={() => (isCurrentAdmin() ? apiKeys.refetch() : undefined)}
+      onRetry={onRetry}
+      onRevoke={(id) => asAdmin(() => revokePublicApiKey(id))}
     />
   );
 }

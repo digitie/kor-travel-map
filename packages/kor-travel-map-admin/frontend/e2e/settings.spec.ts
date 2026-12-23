@@ -5,29 +5,48 @@ import { CAPABILITIES, fullMenuAccess } from "./menu-access";
 import { installInertOpsLiveWebSocket } from "./ws-isolation";
 
 /**
- * `/admin/settings` — 공용 `PublicApiKeyPanel`·`AuthEventTable` 채택(mocked).
+ * `/admin/settings` — 공용 `ExternalKeysScreen`·`AuthEventTable` 채택(mocked).
  * - 폐기는 확인창을 거치고, 목록 새로 받기가 300ms보다 늦어도 포커스가 body로 빠지지 않는다.
  * - 관리자가 아닌 세션은 키를 만들거나 폐기할 수 없고 로그인 기록을 요청하지 않는다.
  * - `/v1/admin/me`의 `roles`가 없거나 틀리면(AC-17) 화면이 던지지 않고 최소 권한 + 다시 시도 안내로 남는다.
  */
 
 type KeyRecord = {
-  public_api_key_id: string;
-  key_hint: string;
-  state: "active" | "revoked";
-  created_at: string;
+  id: string;
   label: string | null;
+  key_hint: string;
+  status: "active" | "expired" | "revoked";
+  scopes: string[];
+  created_at: string;
+  created_by: string | null;
+  expires_at: string | null;
   revoked_at: string | null;
+  revoked_by: string | null;
+  per_minute: number | null;
+  per_day: number | null;
+  sites: string[] | null;
+  last_used_at: string | null;
+  today_requests: number;
+  today_limited: number;
 };
 
 const KEY: KeyRecord = {
-  public_api_key_id: "pak_e2e_1",
-  key_hint: "abc123",
-  state: "active",
-  created_at: "2026-12-17T01:00:00+00:00",
-  label: "운영 연동",
-  revoked_at: null,
+  id: "pak_e2e_1", label: "운영 연동", key_hint: "abc123", status: "active", scopes: ["public:read"],
+  created_at: "2026-12-17T01:00:00+00:00", created_by: "e2e-admin", expires_at: null, revoked_at: null, revoked_by: null,
+  per_minute: null, per_day: null, sites: null, last_used_at: null, today_requests: 12, today_limited: 0,
 };
+const ISSUED_VALUE = "K".repeat(32);
+
+/** 화면 폭에 따라 표나 목록 가운데 하나만 보인다. */
+const keyRow = (page: Page, label = "운영 연동") =>
+  page.locator('[data-slot="external-keys"]').locator("tr, li").filter({ hasText: label }).filter({ visible: true });
+
+async function issueKey(page: Page, label = "새 키") {
+  await page.getByRole("button", { name: "키 발급", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "키 발급" });
+  await dialog.getByLabel("이름").fill(label);
+  await dialog.getByRole("button", { name: "발급", exact: true }).click();
+}
 
 async function json(route: Route, body: unknown, status = 200, delayMs = 0) {
   if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -96,7 +115,7 @@ async function mockCredentials(page: Page, state: CredentialState) {
   });
 }
 
-async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCalls: number; keyCalls?: number }) {
+async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCalls: number; keyCalls?: number; changes?: unknown[] }) {
   await page.route("**/api/proxy/**", async (route) => {
     const request = route.request();
     const path = bffApiPath(request.url());
@@ -104,7 +123,7 @@ async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCal
     if (request.method() === "GET" && path === "/v1/admin/public-api-keys") {
       state.keyCalls = (state.keyCalls ?? 0) + 1;
       // 폐기 뒤 목록 새로 받기를 공용 패널의 포커스 보정 시간(300ms)보다 늦게 끝낸다.
-      const revoked = state.keys.some((key) => key.state === "revoked");
+      const revoked = state.keys.some((key) => key.status === "revoked");
       await json(route, { data: { items: state.keys }, meta }, 200, revoked ? 900 : 0);
       return;
     }
@@ -123,16 +142,32 @@ async function mockSettings(page: Page, state: { keys: KeyRecord[]; authEventCal
       return;
     }
     if (request.method() === "POST" && path === "/v1/admin/public-api-keys") {
-      const created: KeyRecord = { ...KEY, public_api_key_id: "pak_e2e_2", label: "새 키" };
+      // 앱끼리 쓰는 키는 관리자가 한도를 비운다. 서버에 보낸 값이 그대로 저장된다.
+      const created: KeyRecord = { ...KEY, ...request.postDataJSON(), id: "pak_e2e_2", today_requests: 0 };
       state.keys = [...state.keys, created];
-      await json(route, { data: { key: "K".repeat(32), item: created }, meta });
+      await json(route, { data: { api_key: ISSUED_VALUE, item: created }, meta });
       return;
     }
-    if (request.method() === "POST" && path === `/v1/admin/public-api-keys/${KEY.public_api_key_id}/revoke`) {
+    if (request.method() === "PATCH" && path === `/v1/admin/public-api-keys/${KEY.id}`) {
+      expect(request.headers()["idempotency-key"]).toBeTruthy();
+      const changes = request.postDataJSON() as Partial<KeyRecord>;
+      state.changes = [...(state.changes ?? []), changes];
+      state.keys = state.keys.map((key) => (key.id === KEY.id ? { ...key, ...changes } : key));
+      await json(route, { data: state.keys[0], meta });
+      return;
+    }
+    if (request.method() === "GET" && path === `/v1/admin/public-api-keys/${KEY.id}/usage`) {
+      const day = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+      await json(route, {
+        data: { items: [{ key_id: KEY.id, day, operation: "/v1/features", requests: 12, limited: 0 }] }, meta,
+      });
+      return;
+    }
+    if (request.method() === "POST" && path === `/v1/admin/public-api-keys/${KEY.id}/revoke`) {
       expect(request.headers()["idempotency-key"]).toBeTruthy();
       state.keys = state.keys.map((key) =>
-        key.public_api_key_id === KEY.public_api_key_id
-          ? { ...key, state: "revoked", revoked_at: "2026-12-17T03:00:00+00:00" }
+        key.id === KEY.id
+          ? { ...key, status: "revoked", revoked_at: "2026-12-17T03:00:00+00:00" }
           : key,
       );
       await json(route, { data: state.keys[0], meta });
@@ -154,30 +189,54 @@ test.describe("/admin/settings", () => {
     await mockSettings(page, state);
     await page.goto("/admin/settings");
 
-    await expect(page.getByRole("heading", { level: 2, name: "공개 API 키" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "외부에 발급한 키" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "로그인 기록" })).toBeVisible();
     // 감사 outcome `denied`는 공용 행의 실패로 표시한다.
     const eventRow = page.locator('[data-slot="auth-event-row"]', { hasText: "e2e-denied-reason" });
     await expect(eventRow).toHaveAttribute("data-outcome", "failure");
 
-    await page.getByPlaceholder("예: production-service").fill("새 키");
-    await page.getByRole("button", { name: "랜덤 생성" }).click();
-    await expect(page.locator('[data-slot="public-api-key-value"]')).toHaveText("K".repeat(32));
+    await issueKey(page);
+    const issued = page.getByRole("dialog", { name: "키를 발급했습니다" });
+    await expect(issued.locator('[data-slot="external-key-value"]')).toHaveText(ISSUED_VALUE);
+    await issued.getByRole("button", { name: "닫기" }).last().click();
+    await expect(page.getByText(ISSUED_VALUE)).toHaveCount(0);
+    await expect(keyRow(page, "새 키")).toContainText("헤더");
 
-    const row = page.locator('[data-slot="public-api-key-row"]', { hasText: "운영 연동" });
-    await row.getByRole("button", { name: "폐기" }).click();
+    const row = keyRow(page);
+    await row.getByRole("button", { name: "운영 연동 키 바꾸기" }).click();
+    const change = page.getByRole("dialog", { name: "‘운영 연동’ 키 바꾸기" });
+    await change.getByLabel("하루 한도(회)").fill("5,000");
+    await change.getByRole("button", { name: "저장" }).click();
+    await expect(row).toContainText("12 / 5,000회");
+    expect(state.changes).toEqual([{ per_day: 5000 }]);
+
+    await row.getByRole("button", { name: "운영 연동 키 폐기" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "폐기", exact: true }).click();
-    await expect(row).toHaveAttribute("data-state", "revoked");
     await expect(row).toContainText("폐기됨");
-    await expect(page.getByText("공개 API 키를 폐기했습니다.")).toBeVisible();
-    await page.waitForTimeout(500);
-    const focused = await page.evaluate(() => ({
-      body: document.activeElement === document.body,
-      slot: document.activeElement?.getAttribute("data-slot") ?? null,
-    }));
-    expect(focused.body).toBe(false);
-    expect(focused.slot).toBe("settings-notice");
+    const notice = page.getByText("‘운영 연동’ 키를 폐기했습니다.");
+    await expect(notice).toBeVisible();
+    await page.waitForTimeout(1_200);
+    await expect(notice).toBeFocused();
   });
+
+  for (const width of [390, 1280]) {
+    test(`키마다 최근 사용량을 본다(${width}px)`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
+      await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
+      await page.goto("/admin/settings/credentials");
+      await expect(keyRow(page)).toContainText("제한 없음 (예전 키)");
+      await page.screenshot({ path: testInfo.outputPath(`external-keys-${width}.png`), fullPage: true });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await keyRow(page).getByRole("button", { name: "운영 연동 키 사용량" }).click();
+      const screen = page.locator('[data-slot="external-keys"]');
+      await expect(screen).toContainText("/v1/features");
+      await page.screenshot({ path: testInfo.outputPath(`external-key-usage-${width}.png`), fullPage: true });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await screen.getByRole("button", { name: "목록으로" }).click();
+      await expect(keyRow(page)).toBeVisible();
+    });
+  }
 
   for (const width of [390, 1280]) {
     test(`외부 서비스 키를 저장·교체·삭제하고 값은 화면에 남기지 않는다(${width}px)`, async ({ page }, testInfo) => {
@@ -298,9 +357,9 @@ test.describe("/admin/settings", () => {
     await page.goto("/admin/settings");
 
     await expect(page.getByTestId("map-admin-identity")).toContainText("조회자");
-    await expect(page.locator('[data-slot="public-api-key-row"]')).toHaveCount(1);
-    await expect(page.getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
-    await expect(page.locator('[data-slot="public-api-key-revoke"]')).toHaveCount(0);
+    await expect(keyRow(page)).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "키 발급" })).toHaveCount(0);
+    await expect(keyRow(page).getByRole("button", { name: /바꾸기|폐기/ })).toHaveCount(0);
     await expect(page.getByText("로그인 기록은 관리자만 볼 수 있습니다.")).toBeVisible();
     expect(state.authEventCalls).toBe(0);
   });
@@ -316,7 +375,8 @@ test.describe("/admin/settings", () => {
     });
     await page.goto("/admin/settings");
     await expect(page.getByText("관리 권한을 확인하지 못했습니다.", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
+    await expect(page.getByText("발급한 키의 목록을 불러오지 못했습니다.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "키 발급" })).toHaveCount(0);
     expect([state.keyCalls, state.authEventCalls]).toEqual([0, 0]);
     restored = true;
     await page.getByRole("button", { name: "새로고침", exact: true }).first().click();
@@ -329,9 +389,9 @@ test.describe("/admin/settings", () => {
     const state = { keys: [KEY], authEventCalls: 0 };
     await mockSettings(page, state);
     await page.goto("/admin/settings");
-    await page.getByRole("button", { name: "랜덤 생성" }).click();
-    const value = page.locator('[data-slot="public-api-key-value"]');
-    await expect(value).toHaveText("K".repeat(32));
+    await issueKey(page);
+    const value = page.locator('[data-slot="external-key-value"]');
+    await expect(value).toHaveText(ISSUED_VALUE);
     const before = state.authEventCalls;
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "ktm:admin-logout" })));
     await expect(value).toHaveCount(0);
@@ -355,25 +415,25 @@ test.describe("/admin/settings", () => {
       await route.fallback();
     });
     await page.goto("/admin/settings");
-    await page.getByRole("button", { name: "랜덤 생성" }).click();
+    await issueKey(page);
     await expect.poll(() => started).toBe(true);
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "ktm:admin-logout" })));
     await page.getByRole("button", { name: "세션 다시 확인" }).click();
-    await expect(page.getByRole("button", { name: "랜덤 생성" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "키 발급", exact: true })).toBeEnabled();
     const late = page.waitForResponse(r => r.request().method() === "POST" && bffApiPath(r.url()) === "/v1/admin/public-api-keys");
     finish();
     await late;
-    await expect(page.locator('[data-slot="public-api-key-value"]')).toHaveCount(0);
+    await expect(page.locator('[data-slot="external-key-value"]')).toHaveCount(0);
   });
 
   test("창 복귀 시 인증 결과를 기다리는 동안 이전 키와 조작을 즉시 숨긴다", async ({ page }) => {
     await installInertOpsLiveWebSocket(page, { mockCapabilities: true });
     await mockSettings(page, { keys: [KEY], authEventCalls: 0 });
     await page.goto("/admin/settings");
-    const issue = page.getByRole("button", { name: "랜덤 생성" });
-    await issue.click();
-    const value = page.locator('[data-slot="public-api-key-value"]');
-    await expect(value).toHaveText("K".repeat(32));
+    const issue = page.getByRole("button", { name: "키 발급", exact: true });
+    await issueKey(page);
+    const value = page.locator('[data-slot="external-key-value"]');
+    await expect(value).toHaveText(ISSUED_VALUE);
     let reject!: () => void;
     const delayed = new Promise<void>((done) => { reject = done; });
     await page.route("**/api/auth/session", async route => {
@@ -406,13 +466,13 @@ test.describe("/admin/settings", () => {
       });
       await page.goto("/admin/settings");
 
-      await expect(page.getByRole("heading", { level: 2, name: "공개 API 키" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "외부에 발급한 키" })).toBeVisible();
       await expect(page.getByTestId("map-admin-identity")).toContainText("권한 확인 불가");
       const notice = page.getByTestId("map-admin-roles-notice");
       await expect(notice).toBeVisible();
       await expect(notice).toHaveAttribute("role", "alert");
-      await expect(page.getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
-      await expect(page.locator('[data-slot="public-api-key-revoke"]')).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "키 발급" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /키 (바꾸기|폐기)$/ })).toHaveCount(0);
       expect(state.authEventCalls).toBe(0);
 
       const before = identityCalls;
