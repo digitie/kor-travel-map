@@ -1292,9 +1292,62 @@ ORDER BY i.feature_id, c.edition_key DESC, c.title, i.sort_order,
 # ``feature.public_features`` projection이 정본이다(T-VN-04, F-1). 과거의
 # 과거 core visibility 술어 재구현은 공개되지 않아야 할 행을 노출했다.
 # ``:public_only``는 collection/item 상태 필터에만 관여한다.
+# 큐레이션 항목을 먼저 고른 뒤 장소를 붙인다. 장소에서 시작하면 이름 검색이 전체
+# 장소를 훑는다. ``text_matched``는 다른 조건을 모두 통과한 항목만 보고 정한다.
 _LIST_GROUP_KEYS_SQL: Final[str] = f"""
-SELECT f.feature_id
-FROM feature.public_features AS f
+WITH matched AS MATERIALIZED (
+    SELECT
+        matched_item.feature_id,
+        bool_or(
+            matched_collection.title ILIKE CAST(:q AS text)
+            OR matched_theme.theme_name ILIKE CAST(:q AS text)
+        ) AS text_matched
+    FROM feature.curation_items AS matched_item
+    JOIN feature.curation_collections AS matched_collection
+      ON matched_collection.collection_id = matched_item.collection_id
+    JOIN feature.curated_themes AS matched_theme
+      ON matched_theme.theme_id = matched_collection.theme_id
+    LEFT JOIN feature.curated_sources AS matched_source
+      ON matched_source.source_id = matched_collection.source_id
+    WHERE matched_item.archived_at IS NULL
+      AND matched_item.source_present
+      AND matched_collection.archived_at IS NULL
+      AND (
+          NOT CAST(:public_only AS boolean)
+          OR (
+              matched_item.status = 'included'
+              AND matched_collection.status = 'published'
+              AND matched_collection.visibility = 'public'
+              AND matched_theme.visibility = 'public'
+              AND matched_theme.archived_at IS NULL
+              AND (
+                  matched_collection.source_id IS NULL
+                  OR matched_source.archived_at IS NULL
+              )
+              AND {_trusted_link_sql("matched_item")}
+          )
+      )
+      AND (
+          CAST(:theme_slug AS text) IS NULL
+          OR matched_theme.theme_slug = CAST(:theme_slug AS text)
+      )
+      AND (
+          CAST(:edition_key AS text) IS NULL
+          OR matched_collection.edition_key = CAST(:edition_key AS text)
+      )
+      AND (
+          CAST(:provider_dataset_id AS bigint) IS NULL
+          OR matched_source.provider_dataset_id = CAST(:provider_dataset_id AS bigint)
+      )
+      AND (
+          CAST(:cursor_feature_id AS uuid) IS NULL
+          OR matched_item.feature_id > CAST(:cursor_feature_id AS uuid)
+      )
+    GROUP BY matched_item.feature_id
+)
+SELECT matched.feature_id
+FROM matched
+JOIN feature.public_features AS f ON f.feature_id = matched.feature_id
 WHERE (
       NOT CAST(:bbox_enabled AS boolean)
       OR (
@@ -1304,59 +1357,13 @@ WHERE (
           )
       )
   )
-  AND EXISTS (
-      SELECT 1
-      FROM feature.curation_items AS matched_item
-      JOIN feature.curation_collections AS matched_collection
-        ON matched_collection.collection_id = matched_item.collection_id
-      JOIN feature.curated_themes AS matched_theme
-        ON matched_theme.theme_id = matched_collection.theme_id
-      LEFT JOIN feature.curated_sources AS matched_source
-        ON matched_source.source_id = matched_collection.source_id
-      WHERE matched_item.feature_id = f.feature_id
-        AND matched_item.archived_at IS NULL
-        AND matched_item.source_present
-        AND matched_collection.archived_at IS NULL
-        AND (
-            NOT CAST(:public_only AS boolean)
-            OR (
-                matched_item.status = 'included'
-                AND matched_collection.status = 'published'
-                AND matched_collection.visibility = 'public'
-                AND matched_theme.visibility = 'public'
-                AND matched_theme.archived_at IS NULL
-                AND (
-                    matched_collection.source_id IS NULL
-                    OR matched_source.archived_at IS NULL
-                )
-                AND {_trusted_link_sql("matched_item")}
-            )
-        )
-        AND (
-            CAST(:theme_slug AS text) IS NULL
-            OR matched_theme.theme_slug = CAST(:theme_slug AS text)
-        )
-        AND (
-            CAST(:edition_key AS text) IS NULL
-            OR matched_collection.edition_key = CAST(:edition_key AS text)
-        )
-        AND (
-            CAST(:provider_dataset_id AS bigint) IS NULL
-            OR matched_source.provider_dataset_id = CAST(:provider_dataset_id AS bigint)
-        )
-        AND (
-            CAST(:q AS text) IS NULL
-            OR f.name ILIKE CAST(:q AS text)
-            OR matched_collection.title ILIKE CAST(:q AS text)
-            OR matched_theme.theme_name ILIKE CAST(:q AS text)
-        )
-  )
   AND (
-      CAST(:cursor_feature_id AS uuid) IS NULL
-      OR f.feature_id > CAST(:cursor_feature_id AS uuid)
+      CAST(:q AS text) IS NULL
+      OR matched.text_matched
+      OR f.name ILIKE CAST(:q AS text)
   )
   {public_active_notice_filter_sql("f")}
-ORDER BY f.feature_id
+ORDER BY matched.feature_id
 LIMIT :limit
 """
 
