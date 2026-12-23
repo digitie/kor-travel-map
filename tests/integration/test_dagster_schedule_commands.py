@@ -1,11 +1,7 @@
-"""ops.dagster_schedule_overrides 읽기/쓰기 경로 + 0037 마이그레이션 계약 회귀(#613).
+"""일정 명령(시작·정지·바로 실행)의 감사 기록과 중복 방지를 실제 DB로 확인한다(#613).
 
-공용 schedule service의 raw ``text()`` SQL이 0037 테이블
-스키마(컬럼명·ON CONFLICT 타겟·스키마 한정자)와 일치하는지 실제 DB로 검증한다 — 오타가
-나면 CI에서 잡힌다(이전엔 n150 live e2e뿐이라 CI 미검출).
-
-라우터 함수는 내부에서 ``session.commit()``하므로 rollback 격리용 ``migrated_session``
-대신 ``migrated_engine``에 직접 autobegin 세션을 열고, finally에서 정리한다.
+서비스가 안에서 ``session.commit()``하므로 rollback 격리용 ``migrated_session`` 대신
+``migrated_engine``에 직접 세션을 연다.
 """
 
 from __future__ import annotations
@@ -25,11 +21,8 @@ from kortravelmap.api.dagster_schedule_service import (
     DagsterScheduleStorageUnavailable,
     DagsterScheduleUncertainOutcome,
     append_schedule_audit_event,
-    delete_schedule_override,
     execute_audited_schedule_command,
     resolve_schedule_active_claim,
-    schedule_overrides,
-    upsert_schedule_override,
 )
 from kortravelmap.api.dagster_schema import (
     DagsterScheduleClaimResolution,
@@ -55,28 +48,12 @@ def _command_response() -> DagsterScheduleCommandResponse:
             checked_at=datetime.now(UTC),
             schedule_name=_NAME,
             command="start",
-            effective_cron_schedule="0 4 * * *",
+            cron_schedule="0 4 * * *",
             schedule_status="RUNNING",
-            save_status="not_applicable",
-            reload_status="not_requested",
             effective_status="confirmed",
         ),
         meta=make_meta(started_at=perf_counter()),
     )
-
-
-async def _row(session: AsyncSession, name: str) -> object | None:
-    result = await session.execute(
-        text(
-            """
-            SELECT cron_schedule, updated_by, reason, updated_at
-            FROM ops.dagster_schedule_overrides
-            WHERE schedule_name = :name
-            """
-        ),
-        {"name": name},
-    )
-    return result.one_or_none()
 
 
 async def _seed_active_schedule_claim(
@@ -167,58 +144,6 @@ async def _wait_for_lock_waiter(
             return
         await asyncio.sleep(0.01)
     raise AssertionError(f"backend {backend_pid}가 row lock 대기 상태가 되지 않았습니다.")
-
-
-async def test_schedule_override_upsert_read_conflict_delete(
-    migrated_engine: AsyncEngine,
-) -> None:
-    async with AsyncSession(migrated_engine, expire_on_commit=False) as session:
-        try:
-            # INSERT
-            await upsert_schedule_override(
-                session,
-                schedule_name=_NAME,
-                cron_schedule="5 4 * * *",
-                actor="op-1",
-                reason="initial",
-            )
-            assert (await schedule_overrides(session)).get(_NAME) == "5 4 * * *"
-            first = await _row(session, _NAME)
-            assert first is not None
-            assert (first.cron_schedule, first.updated_by, first.reason) == (
-                "5 4 * * *",
-                "op-1",
-                "initial",
-            )
-
-            # ON CONFLICT (schedule_name) DO UPDATE → cron/updated_by/reason/updated_at 갱신
-            await upsert_schedule_override(
-                session,
-                schedule_name=_NAME,
-                cron_schedule="15 6 * * *",
-                actor="op-2",
-                reason="changed",
-            )
-            assert (await schedule_overrides(session)).get(_NAME) == "15 6 * * *"
-            second = await _row(session, _NAME)
-            assert second is not None
-            assert (second.cron_schedule, second.updated_by, second.reason) == (
-                "15 6 * * *",
-                "op-2",
-                "changed",
-            )
-            assert second.updated_at >= first.updated_at
-
-            # DELETE
-            await delete_schedule_override(session, schedule_name=_NAME)
-            assert _NAME not in await schedule_overrides(session)
-            assert await _row(session, _NAME) is None
-        finally:
-            await session.execute(
-                text("DELETE FROM ops.dagster_schedule_overrides WHERE schedule_name = :name"),
-                {"name": _NAME},
-            )
-            await session.commit()
 
 
 async def test_schedule_audit_events_are_append_only_and_correlated(

@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from kortravelmap.infra.application_schema_head import application_schema_head
 
@@ -953,9 +954,9 @@ def make_async_engine(
 
 
 def make_sync_engine(dsn: str | SecretStr, *, statement_seconds: int | None = None) -> Engine:
-    """연결 하나짜리 동기 엔진(psycopg). 이벤트 루프 밖에서 짧게 읽고 쓰는 자리에만 쓴다.
+    """동기 엔진(psycopg). 이벤트 루프 밖에서 가끔 짧게 읽고 쓰는 자리에만 쓴다.
 
-    업무 쿼리는 :func:`make_async_engine`을 쓴다. 연결이 안 되면 5초 뒤에 실패하고 오류에 값을
+    쓸 때만 연결하고 바로 닫는다. 수집 프로세스마다 놀고 있는 연결을 남기지 않으려는 것이다. 업무 쿼리는 :func:`make_async_engine`을 쓴다. 연결이 안 되면 5초 뒤에 실패하고 오류에 값을
     싣지 않는다.
     """
     url = make_url(dsn if isinstance(dsn, str) else dsn.get_secret_value())
@@ -966,9 +967,7 @@ def make_sync_engine(dsn: str | SecretStr, *, statement_seconds: int | None = No
     )
     return create_engine(
         url.set(drivername="postgresql+psycopg"),
-        pool_size=1,
-        max_overflow=0,
-        pool_pre_ping=True,
+        poolclass=NullPool,
         connect_args={"connect_timeout": 5, **options},
         hide_parameters=True,
     )

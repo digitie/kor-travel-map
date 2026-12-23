@@ -43,6 +43,7 @@ from kortravelmap.infra.provider_refresh_policy_repo import (
 from kortravelmap.infra.sync_state_repo import SyncState
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kortravelmap.api.ops_collections import read_session_schedule_settings
 from kortravelmap.api.ops_dataset_preview import (
     PREVIEW_DEFAULT_MAX_ITEMS,
     PREVIEW_MAX_ITEMS_LIMIT,
@@ -436,6 +437,7 @@ def _issue_summary(
 def _freshness(
     state: SyncState | None,
     policy: ProviderRefreshPolicy | None,
+    schedule: DatasetScheduleState | None = None,
     *,
     now: datetime,
 ) -> OpsDatasetFreshness:
@@ -443,7 +445,13 @@ def _freshness(
     success = state.last_success_at if state is not None else None
     minutes = policy.stale_after_minutes if enabled and policy is not None else None
     sla = minutes * 60 if minutes is not None else None
-    due = success + timedelta(seconds=sla) if success is not None and sla is not None else None
+    since = success
+    if schedule is not None and schedule.slower > 1:
+        # 화면에서 주기를 늘린 만큼 기준도 늘린다. 바꾼 직후의 빈 시간은 바꾼 때부터 센다.
+        sla = int(sla * schedule.slower) if sla is not None else None
+        if since is not None and schedule.slower_since is not None:
+            since = max(since, schedule.slower_since)
+    due = since + timedelta(seconds=sla) if since is not None and sla is not None else None
     # Map은 마지막 성공이 없으면 never_run, 성공했어도 명시적인 SLA가 없으면 unknown이다.
     # 예정 시각 자체를 비교해 큰 SLA에서도 마이크로초 경계를 반올림하지 않는다.
     def aware(value: datetime | None) -> datetime | None:
@@ -708,6 +716,11 @@ def _grid_row(
     now: datetime,
 ) -> OpsDatasetGridRow:
     canonical = entry is not None
+    # 이 행이 지목한 operation의 schedule만 본다. dataset의 모든 operation을 넘기면 멈춘
+    # operation 행이 형제의 RUNNING/next tick을 자기 것으로 보고한다 — ``OpsDatasetGridRow``
+    # docstring이 금지한 바로 그 모양이다. None인 catalog 전용 행은 refresh operation이 없어야
+    # 나오므로 빈 튜플이 정확하다.
+    schedule = schedules.for_operation_keys((operation_key,) if operation_key is not None else ())
     return OpsDatasetGridRow(
         provider_dataset_id=provider_dataset_id,
         provider=provider,
@@ -720,17 +733,8 @@ def _grid_row(
         last_failure_at=state.last_failure_at if state is not None else None,
         consecutive_failures=(state.consecutive_failures if state is not None else 0),
         eligible_after=state.next_run_after if state is not None else None,
-        freshness=_freshness(state, policy, now=now),
-        schedule=_schedule_summary(
-            # 이 행이 지목한 operation의 schedule만 본다. dataset의 모든 operation을
-            # 넘기면 멈춘 operation 행이 형제의 RUNNING/next tick을 자기 것으로
-            # 보고한다 — ``OpsDatasetGridRow`` docstring이 금지한 바로 그 모양이다.
-            # None인 catalog 전용 행은 refresh operation이 없어야 나오므로 빈 튜플이
-            # 정확하다.
-            schedules.for_operation_keys(
-                (operation_key,) if operation_key is not None else ()
-            )
-        ),
+        freshness=_freshness(state, policy, schedule, now=now),
+        schedule=_schedule_summary(schedule),
         latest_execution=_execution_record(latest_execution),
         active_execution=_execution_record(active_execution),
         catalog_state="canonical" if canonical else "orphan",
@@ -770,6 +774,7 @@ async def load_datasets_grid(
         settings=settings,
         client=dagster_client,
     )
+    schedules = schedules.with_settings(await read_session_schedule_settings(session))
     states = await sync_state_repo.list_all_sync_states(session)
     policies = await list_all_provider_refresh_policies(session)
     issue_counts = await count_open_integrity_issues_by_dataset(session)
@@ -946,6 +951,7 @@ def _scope_state(
     *,
     sync_scope: str,
     operation_key: str | None,
+    schedule: DatasetScheduleState,
     now: datetime,
 ) -> OpsDatasetScopeState:
     return OpsDatasetScopeState(
@@ -957,7 +963,7 @@ def _scope_state(
         last_failure_at=state.last_failure_at,
         consecutive_failures=state.consecutive_failures,
         eligible_after=state.next_run_after,
-        freshness=_freshness(state, policy, now=now),
+        freshness=_freshness(state, policy, schedule, now=now),
     )
 
 
@@ -1001,6 +1007,7 @@ async def load_dataset_detail(
         settings=settings,
         client=dagster_client,
     )
+    schedules = schedules.with_settings(await read_session_schedule_settings(session))
     entry = next(
         (
             item
@@ -1064,6 +1071,7 @@ async def load_dataset_detail(
                 policy,
                 sync_scope=sync_scope,
                 operation_key=operation_key,
+                schedule=schedules.for_operation_keys((operation_key,)),
                 now=reference,
             )
             if operation_key is not None

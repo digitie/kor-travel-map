@@ -43,6 +43,7 @@ __all__ = [
     "MapCollections",
     "build_map_collections",
     "read_schedule_settings",
+    "read_session_schedule_settings",
 ]
 
 HOST: Final = "n150"
@@ -67,6 +68,12 @@ async def read_schedule_settings(engine: AsyncEngine) -> dict[str, ScheduleSetti
     """화면에서 저장한 주기."""
     async with engine.connect() as conn:
         return await conn.run_sync(lambda sync: read_settings(sync, dagster_schedule_settings))
+
+
+async def read_session_schedule_settings(session: AsyncSession) -> dict[str, ScheduleSetting]:
+    """이미 연 transaction에서 읽는다."""
+    conn = await session.connection()
+    return await conn.run_sync(lambda sync: read_settings(sync, dagster_schedule_settings))
 
 
 async def _policy_blocks(engine: AsyncEngine, graphql: MapDagsterGraphQL) -> dict[str, str]:

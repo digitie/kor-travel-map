@@ -188,12 +188,6 @@ async def _noop_release(*_args: Any, **_kwargs: Any) -> None:
 @pytest.mark.parametrize(
     ("body", "code"),
     [
-        ({"action": "schedule.set_cron", "target": {"kind": "schedule", "id": "daily"},
-          "reason": "주기 조정 필요", "params": {"cron": "*/5 * * * *"}}, "PARAM_INVALID_CRON"),
-        ({"action": "schedule.set_cron", "target": {"kind": "schedule", "id": "daily"},
-          "params": {"cron": "*/30 * * * *"}}, "REASON_REQUIRED"),
-        ({"action": "schedule.clear_cron", "target": {"kind": "schedule", "id": "daily"},
-          "reason": "기본값 복귀", "params": {"cron": "0 1 * * *"}}, "PARAM_INVALID"),
         ({"action": "x.map.dataset_preview", "target": {"kind": "dataset", "id": WIDE},
           "params": {"max_items": 5}}, "DRY_RUN_REQUIRED"),
         ({"action": "x.map.dataset_preview", "target": {"kind": "dataset", "id": WIDE},

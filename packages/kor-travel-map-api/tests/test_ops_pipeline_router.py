@@ -192,9 +192,6 @@ def client(session: _FakeSession, monkeypatch: pytest.MonkeyPatch) -> TestClient
             created_at=_NOW,
         )
 
-    async def _empty_schedule_overrides(_session: Any) -> dict[str, str]:
-        return {}
-
     async def _preview_provider_dataset(
         _session: Any,
         *,
@@ -315,11 +312,6 @@ def client(session: _FakeSession, monkeypatch: pytest.MonkeyPatch) -> TestClient
         _record_idempotency,
     )
     monkeypatch.setattr(pipeline_mod, "get_pipeline_execution", _canonical_root)
-    monkeypatch.setattr(
-        dagster_schedule,
-        "schedule_overrides",
-        _empty_schedule_overrides,
-    )
 
     async def _no_refresh_states(_session: Any) -> dict[str, dict[str, bool]]:
         return {}
@@ -902,30 +894,22 @@ def test_pipeline_routes_mounted_in_openapi(client: TestClient) -> None:
         "operation_key",
         "dagster_run_status",
     } <= set(import_job_schema["required"])
-    # commands body는 4종 enum이다.
     command_schema = spec["components"]["schemas"]["PipelineScheduleCommandRequest"]
     assert command_schema["properties"]["command"]["enum"] == [
         "run",
         "start",
         "stop",
-        "reset",
     ]
     assert set(command_schema["properties"]) == {"command", "reason"}
-    update_schema = spec["components"]["schemas"]["PipelineScheduleUpdateRequest"]
-    assert set(update_schema["properties"]) == {"cron_schedule", "reason"}
+    # 주기는 수집 화면에서만 바꾼다.
+    assert "/v1/ops/pipeline/schedules/{schedule_name}" not in spec["paths"]
     schedule_schema = spec["components"]["schemas"]["DagsterSchedule"]
     assert {
-        "effective_cron_schedule",
-        "override_saved",
-        "override_effective",
         "can_run_now",
         "disabled_reason",
     } <= set(schedule_schema["required"])
     command_result_schema = spec["components"]["schemas"]["PipelineScheduleCommandData"]
     assert {
-        "effective_cron_schedule",
-        "save_status",
-        "reload_status",
         "effective_status",
         "audit_status",
     } <= set(command_result_schema["required"])
@@ -2619,7 +2603,7 @@ def test_mois_source_sync_precheck_transport_failure_is_problem_503(
 
 
 @pytest.mark.unit
-def test_schedules_merges_overrides_and_returns_sensors(
+def test_schedules_return_the_loaded_cron_and_sensors(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(dagster_mod, "time", lambda: 1_000_000_000.0)
@@ -2633,11 +2617,7 @@ def test_schedules_merges_overrides_and_returns_sensors(
         }
         return _SCHEDULES_GRAPHQL_PAYLOAD
 
-    async def _overrides(_session: Any) -> dict[str, str]:
-        return {"feature_place_khoa_beaches_monthly_schedule": "40 * * * *"}
-
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-    monkeypatch.setattr(dagster_schedule, "schedule_overrides", _overrides)
 
     response = client.get("/v1/ops/pipeline/schedules")
 
@@ -2646,11 +2626,7 @@ def test_schedules_merges_overrides_and_returns_sensors(
     assert data["status"] == "ok"
     schedule = data["schedules"][0]
     assert schedule["name"] == "feature_place_khoa_beaches_monthly_schedule"
-    assert schedule["override_cron_schedule"] == "40 * * * *"
-    assert schedule["default_cron_schedule"] == "30 3 9 * *"
-    assert schedule["effective_cron_schedule"] == "30 3 9 * *"
-    assert schedule["override_saved"] is True
-    assert schedule["override_effective"] is False
+    assert schedule["cron_schedule"] == "30 3 9 * *"
     assert schedule["can_run_now"] is True
     assert schedule["disabled_reason"] is None
     assert {sensor["name"] for sensor in data["sensors"]} == {
@@ -2660,389 +2636,26 @@ def test_schedules_merges_overrides_and_returns_sensors(
 
 
 @pytest.mark.unit
-def test_patch_schedule_upserts_override(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    session: _FakeSession,
-) -> None:
-    upserts: list[dict[str, Any]] = []
-
-    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
-        if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
-            return _SCHEDULES_GRAPHQL_PAYLOAD
-        assert kwargs["query"] == dagster_schedule._DAGSTER_RELOAD_LOCATION_MUTATION
-        return {
-            "data": {
-                "reloadRepositoryLocation": {
-                    "__typename": "WorkspaceLocationEntry",
-                    "id": "loc-1",
-                    "name": "kortravelmap.dagster.definitions",
-                    "loadStatus": "LOADED",
-                    "locationOrLoadError": {
-                        "__typename": "RepositoryLocation",
-                        "name": "kortravelmap.dagster.definitions",
-                    },
-                }
-            }
-        }
-
-    async def _upsert(_session: Any, **kwargs: Any) -> None:
-        upserts.append(kwargs)
-
-    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-    monkeypatch.setattr(dagster_schedule, "upsert_schedule_override", _upsert)
-
-    response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
-        json={
-            "cron_schedule": "40 * * * *",
-            "reason": "휴가철 증차",
-        },
-    )
-
-    assert response.status_code == 200
-    data = response.json()["data"]
-    assert data["status"] == "ok"
-    assert data["command"] == "update"
-    assert data["cron_schedule"] == "40 * * * *"
-    assert data["save_status"] == "saved"
-    assert data["reload_status"] == "succeeded"
-    assert data["effective_status"] == "pending_verification"
-    assert upserts == [
-        {
-            "schedule_name": "feature_place_khoa_beaches_monthly_schedule",
-            "cron_schedule": "40 * * * *",
-            "actor": "local-dev",
-            "reason": "휴가철 증차",
-        }
-    ]
-    assert session.schedule_audit_events == [
-        {
-            "schedule_name": "feature_place_khoa_beaches_monthly_schedule",
-            "command": "update",
-            "actor": "local-dev",
-            "reason": "휴가철 증차",
-            "phase": "requested",
-            "details": {"cron_schedule": "40 * * * *"},
-        },
-        {
-            "schedule_name": "feature_place_khoa_beaches_monthly_schedule",
-            "command": "update",
-            "actor": "local-dev",
-            "reason": "휴가철 증차",
-            "phase": "succeeded",
-        },
-    ]
-
-
-@pytest.mark.unit
-def test_patch_schedule_null_cron_clears_override(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    session: _FakeSession,
-) -> None:
-    deletes: list[str] = []
-
-    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
-        if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
-            return _SCHEDULES_GRAPHQL_PAYLOAD
-        return {
-            "data": {
-                "reloadRepositoryLocation": {
-                    "__typename": "WorkspaceLocationEntry",
-                    "id": "loc-1",
-                    "name": "kortravelmap.dagster.definitions",
-                    "loadStatus": "LOADED",
-                    "locationOrLoadError": {
-                        "__typename": "RepositoryLocation",
-                        "name": "kortravelmap.dagster.definitions",
-                    },
-                }
-            }
-        }
-
-    async def _delete(_session: Any, *, schedule_name: str) -> None:
-        deletes.append(schedule_name)
-
-    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-    monkeypatch.setattr(dagster_schedule, "delete_schedule_override", _delete)
-
-    response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
-        json={
-            "cron_schedule": None,
-            "reason": "기본 주기 복귀",
-        },
-    )
-
-    assert response.status_code == 200
-    data = response.json()["data"]
-    assert data["status"] == "ok"
-    assert data["command"] == "clear_override"
-    assert deletes == ["feature_place_khoa_beaches_monthly_schedule"]
-    assert data["save_status"] == "cleared"
-    assert session.schedule_audit_events[-1] == {
-        "schedule_name": "feature_place_khoa_beaches_monthly_schedule",
-        "command": "default",
-        "actor": "local-dev",
-        "reason": "기본 주기 복귀",
-        "phase": "succeeded",
-    }
-
-
-@pytest.mark.unit
-def test_patch_schedule_clear_override_failure_uses_canonical_command_name(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
-        if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
-            return _SCHEDULES_GRAPHQL_PAYLOAD
-        assert kwargs["query"] == dagster_schedule._DAGSTER_RELOAD_LOCATION_MUTATION
-        return {
-            "data": {
-                "reloadRepositoryLocation": {
-                    "__typename": "PythonError",
-                    "message": "reload failed",
-                    "stack": ["trace"],
-                    "className": "DagsterReloadError",
-                }
-            }
-        }
-
-    async def _delete(_session: Any, *, schedule_name: str) -> None:
-        assert schedule_name == "feature_place_khoa_beaches_monthly_schedule"
-
-    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-    monkeypatch.setattr(dagster_schedule, "delete_schedule_override", _delete)
-
-    response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
-        json={"cron_schedule": None, "reason": "clear partial"},
-    )
-
-    assert response.status_code == 502
-    problem = response.json()
-    assert problem["code"] == "DAGSTER_SCHEDULE_COMMAND_FAILED"
-    assert problem["details"]["command"] == "clear_override"
-    assert problem["details"]["save_status"] == "cleared"
-    assert problem["details"]["reload_status"] == "failed"
-
-
-@pytest.mark.unit
-def test_patch_schedule_rejects_high_frequency_cron(
+def test_policy_read_failure_stops_before_the_dagster_mutation(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def _fake_post_graphql(**_kwargs: Any) -> dict[str, Any]:
+    async def _broken(_session: Any) -> dict[str, dict[str, bool]]:
+        raise SQLAlchemyError("db unavailable")
+
+    async def _read_only(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY
         return _SCHEDULES_GRAPHQL_PAYLOAD
 
-    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-
-    response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
-        json={"cron_schedule": "*/5 * * * *"},
-    )
-
-    assert response.status_code == 422
-    assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json()["code"] == "INVALID_SCHEDULE_COMMAND"
-
-
-@pytest.mark.unit
-def test_patch_schedule_rejects_client_owned_actor(client: TestClient) -> None:
-    response = client.patch(
-        "/v1/ops/pipeline/schedules/some_schedule",
-        json={"cron_schedule": "0 * * * *", "operator": "spoofed"},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-@pytest.mark.unit
-def test_schedule_storage_failure_stops_before_remote_mutation(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    graphql_calls = 0
-
-    async def _storage_unavailable(_session: Any) -> dict[str, str]:
-        raise dagster_schedule.DagsterScheduleStorageUnavailable("db unavailable")
-
-    async def _unexpected_graphql(**_kwargs: Any) -> dict[str, Any]:
-        nonlocal graphql_calls
-        graphql_calls += 1
-        raise AssertionError("storage failure 뒤 remote mutation을 호출하면 안 됩니다.")
-
-    monkeypatch.setattr(dagster_schedule, "schedule_overrides", _storage_unavailable)
-    monkeypatch.setattr(dagster_mod, "post_graphql", _unexpected_graphql)
+    monkeypatch.setattr(dagster_schedule, "list_operation_refresh_states", _broken)
+    monkeypatch.setattr(dagster_mod, "post_graphql", _read_only)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/some_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "start"},
     )
 
     assert response.status_code == 503
     assert response.json()["code"] == "DAGSTER_SCHEDULE_STORAGE_UNAVAILABLE"
-    assert graphql_calls == 0
-
-
-@pytest.mark.unit
-def test_patch_schedule_reload_transport_failure_reports_saved_partial_result(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
-        if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
-            return _SCHEDULES_GRAPHQL_PAYLOAD
-        assert kwargs["query"] == dagster_schedule._DAGSTER_RELOAD_LOCATION_MUTATION
-        raise httpx.ConnectError("dagster reload transport down")
-
-    async def _upsert(_session: Any, **_kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-    monkeypatch.setattr(dagster_schedule, "upsert_schedule_override", _upsert)
-
-    response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
-        json={"cron_schedule": "40 * * * *", "reason": "partial result"},
-    )
-
-    assert response.status_code == 503
-    problem = response.json()
-    assert problem["code"] == "DAGSTER_SCHEDULE_UNAVAILABLE"
-    assert problem["details"]["save_status"] == "saved"
-    assert problem["details"]["reload_status"] == "failed"
-    assert problem["details"]["effective_status"] == "mismatch"
-
-
-@pytest.mark.unit
-def test_patch_schedule_reload_location_load_error_is_problem_502(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
-        if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
-            return _SCHEDULES_GRAPHQL_PAYLOAD
-        assert kwargs["query"] == dagster_schedule._DAGSTER_RELOAD_LOCATION_MUTATION
-        return {
-            "data": {
-                "reloadRepositoryLocation": {
-                    "__typename": "WorkspaceLocationEntry",
-                    "id": "loc-1",
-                    "name": "kortravelmap.dagster.definitions",
-                    "loadStatus": "LOADED",
-                    "locationOrLoadError": {
-                        "__typename": "PythonError",
-                        "message": "schedule override DB unavailable",
-                        "stack": ["trace"],
-                        "className": "DagsterUserCodeLoadError",
-                    },
-                }
-            }
-        }
-
-    async def _upsert(_session: Any, **_kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-    monkeypatch.setattr(dagster_schedule, "upsert_schedule_override", _upsert)
-
-    response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
-        json={"cron_schedule": "40 * * * *", "reason": "load failure"},
-    )
-
-    assert response.status_code == 502
-    problem = response.json()
-    assert problem["code"] == "DAGSTER_SCHEDULE_COMMAND_FAILED"
-    assert problem["details"]["save_status"] == "saved"
-    assert problem["details"]["reload_status"] == "failed"
-    assert problem["details"]["outcome_certainty"] == "confirmed"
-    assert "DagsterUserCodeLoadError" in problem["detail"]
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    "reload_result",
-    [
-        None,
-        [],
-        {},
-        {"__typename": ""},
-        {"__typename": "FutureReloadResult"},
-        {
-            "__typename": "WorkspaceLocationEntry",
-            "locationOrLoadError": {
-                "__typename": "RepositoryLocation",
-                "name": "kortravelmap.dagster.definitions",
-            },
-        },
-        {
-            "__typename": "WorkspaceLocationEntry",
-            "loadStatus": "   ",
-            "locationOrLoadError": {
-                "__typename": "RepositoryLocation",
-                "name": "kortravelmap.dagster.definitions",
-            },
-        },
-        {
-            "__typename": "WorkspaceLocationEntry",
-            "loadStatus": "LOADED",
-            "locationOrLoadError": None,
-        },
-        {
-            "__typename": "WorkspaceLocationEntry",
-            "loadStatus": "LOADED",
-            "locationOrLoadError": {"__typename": "FutureLocation"},
-        },
-        {
-            "__typename": "WorkspaceLocationEntry",
-            "loadStatus": "LOADED",
-            "locationOrLoadError": {
-                "__typename": "RepositoryLocation",
-                "name": " ",
-            },
-        },
-    ],
-    ids=[
-        "null-union",
-        "non-object-union",
-        "empty-union",
-        "blank-typename",
-        "unknown-union",
-        "missing-load-status",
-        "blank-load-status",
-        "null-location",
-        "unknown-location",
-        "blank-location-name",
-    ],
-)
-def test_patch_schedule_unknown_reload_shape_is_uncertain(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    reload_result: object,
-) -> None:
-    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
-        if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
-            return _SCHEDULES_GRAPHQL_PAYLOAD
-        assert kwargs["query"] == dagster_schedule._DAGSTER_RELOAD_LOCATION_MUTATION
-        return {"data": {"reloadRepositoryLocation": reload_result}}
-
-    async def _upsert(_session: Any, **_kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-    monkeypatch.setattr(dagster_schedule, "upsert_schedule_override", _upsert)
-
-    response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
-        json={"cron_schedule": "40 * * * *", "reason": "reload shape"},
-    )
-
-    assert response.status_code == 502
-    assert response.json()["details"]["outcome_certainty"] == "uncertain"
 
 
 @pytest.mark.unit
@@ -3131,61 +2744,6 @@ def test_schedule_of_a_paused_dataset_neither_starts_nor_runs(
 
     assert response.status_code == 409
     assert response.json()["code"] == "POLICY_DISABLED"
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    ("default_status", "allowed"), [("RUNNING", False), (None, False), ("STOPPED", True)]
-)
-def test_reset_of_a_paused_dataset_only_turns_it_off(
-    default_status: str | None,
-    allowed: bool,
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """기본 상태가 켜짐인 일정을 되돌리면 꺼 둔 수집이 다시 시작된다."""
-
-    schedules = copy.deepcopy(_SCHEDULES_GRAPHQL_PAYLOAD)
-    schedules["data"]["repositoryOrError"]["schedules"][0]["defaultStatus"] = default_status
-    sent: list[str] = []
-
-    async def _states(_session: Any) -> dict[str, dict[str, bool]]:
-        return {"feature_place_khoa_beaches_job": {"khoa_beaches": False}}
-
-    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
-        if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
-            return schedules
-        sent.append(kwargs["query"])
-        return {
-            "data": {
-                "resetSchedule": {
-                    "__typename": "ScheduleStateResult",
-                    "scheduleState": {
-                        "id": "state-1::selector",
-                        "selectorId": "sel-1",
-                        "status": "STOPPED",
-                        "repositoryName": "__repository__",
-                        "repositoryLocationName": "kortravelmap.dagster.definitions",
-                    },
-                }
-            }
-        }
-
-    monkeypatch.setattr(dagster_schedule, "list_operation_refresh_states", _states)
-    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
-
-    response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
-        json={"command": "reset", "reason": "기본 상태로"},
-    )
-
-    if allowed:
-        assert response.status_code == 200, response.text
-        assert sent == [dagster_schedule._DAGSTER_RESET_SCHEDULE_MUTATION]
-    else:
-        assert response.status_code == 409
-        assert response.json()["code"] == "POLICY_DISABLED"
-        assert not sent
 
 
 @pytest.mark.unit

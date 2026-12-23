@@ -86,7 +86,8 @@ def _item(response: httpx.Response) -> dict[str, Any]:
 
 
 def _used() -> str | None:
-    """Dagster 작업이 외부 호출 직전에 읽는 값."""
+    """새로 뜬 수집 프로세스가 외부 호출 직전에 읽는 값. 떠 있던 프로세스는 30초 안에 바뀐다."""
+    credentials.reset_provider_keys()
     secret = credentials.effective_credential(KorTravelMapSettings(_env_file=None), _NAME)
     return secret.get_secret_value() if secret is not None else None
 

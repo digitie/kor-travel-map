@@ -6,11 +6,15 @@ provider/dataset pair를 Dagster tag·Python registry에 중복 보관하지 않
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import httpx
+from kortravelcommon.cron_period import cron_period
+from kortravelcommon.schedule_settings import ScheduleSetting
+from kortravelmap.core.dagster_collections import DEFAULT_SCHEDULE_CRONS
 from kortravelmap.providers.feature_operation_registry import (
     feature_operation_handler_keys,
     resolve_feature_operation_handler,
@@ -57,6 +61,10 @@ class DatasetScheduleState:
     schedule_names: tuple[str, ...]
     active_schedule_names: tuple[str, ...]
     next_scheduled_at: datetime | None
+    #: 화면에서 주기를 늘렸으면 기본 주기의 몇 배인가. 줄였거나 그대로면 1이다.
+    slower: float = 1.0
+    #: 그 주기로 돌기 시작한 시각.
+    slower_since: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +74,19 @@ class DatasetScheduleIndex:
     source_status: ScheduleSourceStatus
     errors: tuple[str, ...]
     by_operation_key: dict[str, DatasetScheduleState]
+
+    def with_settings(self, settings: Mapping[str, ScheduleSetting]) -> DatasetScheduleIndex:
+        """화면에서 늘린 주기를 더한다. 신선도 기준이 늘린 주기보다 먼저 지나지 않게 한다."""
+        slowed = {name: _slower(name, setting) for name, setting in settings.items()}
+        by_operation_key = {}
+        for key, state in self.by_operation_key.items():
+            ratio, since = max(
+                (slowed.get(name, _NOT_SLOWER) for name in state.schedule_names),
+                key=lambda item: item[0],
+                default=_NOT_SLOWER,
+            )
+            by_operation_key[key] = replace(state, slower=ratio, slower_since=since)
+        return replace(self, by_operation_key=by_operation_key)
 
     def for_operation_keys(
         self,
@@ -77,6 +98,7 @@ class DatasetScheduleIndex:
             if key in self.by_operation_key
         )
         if mapped:
+            slowest = max(mapped, key=lambda item: item.slower)
             names = tuple(sorted({name for item in mapped for name in item.schedule_names}))
             active_names = tuple(
                 sorted({name for item in mapped for name in item.active_schedule_names})
@@ -98,6 +120,8 @@ class DatasetScheduleIndex:
                 schedule_names=names,
                 active_schedule_names=active_names,
                 next_scheduled_at=min(next_ticks) if next_ticks else None,
+                slower=slowest.slower,
+                slower_since=slowest.slower_since,
             )
         if self.source_status == "ok":
             return DatasetScheduleState(
@@ -114,6 +138,18 @@ class DatasetScheduleIndex:
             active_schedule_names=(),
             next_scheduled_at=None,
         )
+
+
+_NOT_SLOWER: Final[tuple[float, datetime | None]] = (1.0, None)
+
+
+def _slower(name: str, setting: ScheduleSetting) -> tuple[float, datetime | None]:
+    default = cron_period(DEFAULT_SCHEDULE_CRONS.get(name))
+    applied = cron_period(setting.applied_cron)
+    if default is None or applied is None:
+        return _NOT_SLOWER
+    ratio = applied.max_gap_seconds / default.max_gap_seconds
+    return (ratio, setting.applied_at) if ratio > 1 else _NOT_SLOWER
 
 
 def _dict(value: object) -> dict[str, Any]:

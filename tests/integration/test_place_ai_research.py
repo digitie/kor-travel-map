@@ -391,7 +391,7 @@ async def test_worker_does_not_claim_without_key_and_releases_connection(
     cfg = KorTravelMapSettings.model_construct(place_research_api_key=None)
 
     async def provider(place: dict[str, Any], settings: KorTravelMapSettings) -> ResearchOutput:
-        assert settings is cfg
+        assert settings.place_research_api_key == SecretStr("test-only")
         assert place["feature_id"] == str(fid)
         assert set(place) == {
             "feature_id",

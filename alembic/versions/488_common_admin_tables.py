@@ -38,6 +38,11 @@ _SCHEMA_OWNER: Final[str] = "ktm_feature_schema_owner"
 
 _CREDENTIALS_UP: Final[tuple[str, ...]] = (
     "ALTER TABLE ops.provider_credentials RENAME COLUMN name TO key",
+    # PostgreSQL 18은 NOT NULL에도 이름을 붙인다.
+    """
+    ALTER TABLE ops.provider_credentials
+        RENAME CONSTRAINT provider_credentials_name_not_null TO provider_credentials_key_not_null
+    """,
     """
     ALTER TABLE ops.provider_credentials
         DROP CONSTRAINT ck_provider_credentials_name,
@@ -61,6 +66,10 @@ _CREDENTIALS_DOWN: Final[tuple[str, ...]] = (
         ALTER COLUMN updated_by TYPE text
     """,
     "ALTER TABLE ops.provider_credentials RENAME COLUMN key TO name",
+    """
+    ALTER TABLE ops.provider_credentials
+        RENAME CONSTRAINT provider_credentials_key_not_null TO provider_credentials_name_not_null
+    """,
     """
     ALTER TABLE ops.provider_credentials
         ADD CONSTRAINT ck_provider_credentials_name CHECK (name ~ '^[a-z][a-z0-9_]{0,62}$'),

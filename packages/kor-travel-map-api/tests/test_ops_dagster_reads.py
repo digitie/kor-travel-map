@@ -135,13 +135,7 @@ def client(data: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Iterator[Te
         return httpx.Response(200, json={"data": data})
 
     app.state.ops_dagster_client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-    overrides: dict[str, str] = {}
 
-    async def load_overrides() -> dict[str, str]:
-        return overrides
-
-    app.state.ops_schedule_overrides = overrides
-    app.state.ops_schedule_overrides_loader = load_overrides
     refresh_states: dict[str, dict[str, bool]] = {}
 
     async def load_refresh_states() -> dict[str, dict[str, bool]]:
@@ -195,18 +189,8 @@ def test_schedule_and_sensor_actions(client: TestClient, data: dict[str, Any]) -
     assert {a.action: a.disabled_reason for a in daily.allowed_actions} == {
         "schedule.start": "ALREADY_RUNNING",
         "schedule.stop": None,
-        "schedule.reset": None,
-        "schedule.set_cron": None,
-        "schedule.clear_cron": "NO_CRON_OVERRIDE",
         "job.launch": None,
     }
-    [set_cron] = [a for a in daily.allowed_actions if a.action == "schedule.set_cron"]
-    assert set_cron.params is not None
-    assert set_cron.params[0].kind == "cron"
-    assert set_cron.params[0].default == "0 1 * * *"
-    assert (daily.default_cron, daily.override_cron, daily.override_effective) == (
-        "0 1 * * *", None, None,
-    )
     assert (geo.kind, geo.code_location, geo.repository, geo.job_key) == (
         "sensor",
         "map",
@@ -246,12 +230,9 @@ def test_schedule_of_a_paused_dataset_offers_no_start_or_run(
     actions, note = blocked()
     assert actions == {"schedule.start", "job.launch"}
     assert "갱신 정책이 꺼진 자료라" in note
-    # 코드 기본 상태가 켜짐이면 되돌리기도 시작이다. 꺼짐이면 되돌려도 꺼진 채라 막지 않는다.
-    schedule["defaultStatus"] = "RUNNING"
-    assert blocked()[0] == {"schedule.start", "schedule.reset", "job.launch"}
-    schedule["defaultStatus"], schedule["scheduleState"]["status"] = "STOPPED", "RUNNING"
+    schedule["scheduleState"]["status"] = "RUNNING"
     assert blocked()[0] == {"job.launch"}
-    schedule["defaultStatus"], schedule["scheduleState"]["status"] = "RUNNING", "STOPPED"
+    schedule["scheduleState"]["status"] = "STOPPED"
     states["sync"]["paused"] = True
     actions, note = blocked()
     assert not actions
@@ -311,31 +292,20 @@ def test_foreign_or_malformed(client: TestClient, data: dict[str, Any]) -> None:
     assert client.get("/v1/ops/dagster/run-details/" + RUN).status_code == 404
 
 
-def test_schedule_cron_override_projection(client: TestClient) -> None:
-    """parity G5 — 저장된 override·실제 반영 여부·해제 가능, 저장소 불통이면 판정 불가."""
-    assert isinstance(client.app, FastAPI)
-    client.app.state.ops_schedule_overrides["daily"] = "*/30 * * * *"
-    reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
-    daily = reply.data.items[0]
-    assert (daily.override_cron, daily.override_effective) == ("*/30 * * * *", False)
-    actions = {a.action: a for a in daily.allowed_actions}
-    assert actions["schedule.clear_cron"].disabled_reason is None
-    assert actions["schedule.set_cron"].params is not None
-    assert actions["schedule.set_cron"].params[0].default == "*/30 * * * *"
-    assert reply.meta.sources is not None
-    assert {s.name: s.status for s in reply.meta.sources}["map_db"] == "ok"
+def test_changed_cron_is_shown_with_the_code_default(
+    client: TestClient, data: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """수집 화면에서 바꿔 이미 도는 주기는 코드 기본값과 함께 보인다."""
+    monkeypatch.setattr(reads, "DEFAULT_SCHEDULE_CRONS", {"daily": "0 1 * * *"})
 
-    async def broken() -> dict[str, str]:
-        raise RuntimeError("db down")
+    def daily() -> tuple[str | None, str | None, bool | None]:
+        reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
+        item = reply.data.items[0]
+        return item.default_cron, item.override_cron, item.override_effective
 
-    client.app.state.ops_schedule_overrides_loader = broken
-    reply = OpsEnvelope[OpsScheduleList].model_validate_json(client.get(BOARD).content)
-    daily = reply.data.items[0]
-    assert daily.override_effective is None
-    actions = {a.action: a.disabled_reason for a in daily.allowed_actions}
-    assert actions["schedule.set_cron"] == "OVERRIDE_STORE_UNAVAILABLE"
-    assert reply.meta.sources is not None
-    assert {s.name: s.status for s in reply.meta.sources}["map_db"] == "unavailable"
+    assert daily() == ("0 1 * * *", None, None)
+    data["repositoryOrError"]["schedules"][0]["cronSchedule"] = "0 3 * * *"
+    assert daily() == ("0 1 * * *", "0 3 * * *", True)
 
 
 def test_step_projection_preserves_attempts_and_rejects_unknown() -> None:

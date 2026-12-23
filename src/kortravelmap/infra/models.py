@@ -9251,6 +9251,14 @@ dagster_schedule_settings = schedule_settings_table(Base.metadata, schema="ops")
 collection_load_table_pair = collection_load_tables(Base.metadata, schema="ops")
 """수집 실행마다 쓴 자원과, 실시간 화면을 보는 중인지(migration 488)."""
 
+for _table in (dagster_schedule_settings, *collection_load_table_pair):
+    # 공용 선언의 CHECK 이름은 표 이름으로 시작한다. 위 규칙이 표 이름을 한 번 더 붙이면 63자에서
+    # 잘리므로 migration의 이름으로 고정한다.
+    for _check in _table.constraints:
+        if isinstance(_check, CheckConstraint):
+            _rule = str(_check.name).rsplit(f"{_table.name}_", 1)[-1].removesuffix("_check")
+            _check.name = conv(f"ck_{_table.name}_{_rule}")
+
 
 class FeatureMergeHistoryRow(Base):
     """``ops.feature_merge_history`` row mapping — dedup 병합 이력 (ADR-016).
