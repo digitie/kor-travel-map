@@ -43,11 +43,15 @@ DB도 내려야 한다.
 1. 지금 앱을 멈추기 전에, 새 API 이미지에 운영 설정을 그대로 주고 아래 명령만 돌린다. DB에는 접속하지 않고 값도 출력하지 않는다.
 
    ```bash
-   python -m kortravelmap.api.settings_check
+   docker run --rm --network none --env-file <운영 설정 파일> \
+     --entrypoint /usr/local/bin/python <새 API 이미지> -I -m kortravelmap.api.settings_check
    ```
 
+   `--entrypoint`를 빼면 이미지의 기본 entrypoint가 인자를 무시하고 서버를 띄운다.
+
 2. 문제가 나오면 `환경 변수 이름: 사유`를 보고 설정을 고친 뒤 다시 돌린다. `too_short`는 32자보다 짧은 값, `example_value`는
-   예시로 보이는 값, `bad_characters`는 헤더에 실을 수 없는 글자가 있는 값이다.
+   예시로 보이는 값, `bad_characters`는 헤더에 실을 수 없는 글자가 있는 값이다. 여러 설정을 함께
+   본 오류는 사유만 나올 수 있다.
 3. `API runtime settings are valid`가 나오면 앱을 멈추고 migration으로 간다.
 
 API 컨테이너도 시작할 때 migration보다 먼저 같은 확인을 한다.

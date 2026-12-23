@@ -1,7 +1,7 @@
 """API 설정을 읽어 보고, 문제가 있으면 환경 변수 이름과 사유만 알린다. 값은 내지 않는다.
 
-``docker/api-entrypoint.sh``가 migration보다 먼저 돌린다. 배포하기 전에는 새 이미지에서
-같은 설정으로 ``python -m kortravelmap.api.settings_check``를 돌려 미리 본다.
+``docker/api-entrypoint.sh``가 migration보다 먼저 돌린다. 배포하기 전에 새 이미지로 미리
+보는 명령은 ``docs/runbooks/access-keys.md``에 있다.
 """
 
 from __future__ import annotations

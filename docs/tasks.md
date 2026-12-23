@@ -425,9 +425,9 @@ T-MAP-02는 설계 §13의 MGR → (TRN/WEA/GEO) → MAP 사슬과 달리 코드
 
   이 적재는 사라진 장소를 숨기지 않아 옛 내용으로 남는다. 해제 조건은 acceptance.
 
-- [ ] T-PLACE-ATTRIBUTE-FILTER — **장소 속성 필터가 크게 느려질 수 있는 문제**
+- [ ] T-PLACE-ATTRIBUTE-FILTER — **장소 속성 필터의 조회 방식 개선**
 
-  속성이 붙은 장소가 아주 많고 `work_mem`이 작으면 후보마다 속성 목록을 처음부터 훑는다. 지금은 느리지 않아 미뤘다. 느려지는 조건과 고치는 방법, 해제 조건은 acceptance.
+  속성이 붙은 장소를 고르는 하위 조회를 정렬한 배열의 이분 탐색으로 바꾼다. 고치는 방법과 해제 조건은 acceptance.
 
 **숲·산 이전(2026-12-22 소유자)** — 옮겨 간 weather·transport 문서 정리(`T-DOCS-MOVED`)는 `tasks-done.md`로 옮겼다. 전체 순서는 kor-travel-forest의 이전 계획이 정본이다.
 

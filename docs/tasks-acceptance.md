@@ -2561,12 +2561,9 @@ operation이 모두 꺼져 있다. PinVi API에는 두 원천의 주소가 설�
 
 ## T-PLACE-ATTRIBUTE-FILTER
 
-`place_attribute_filter_sql`은 `feature_id IN (하위 조회)`다. PostgreSQL은 하위 조회 결과의 추정 크기가 `work_mem` × `hash_mem_multiplier` 안에 들 때만 해시로 비교한다. 넘으면 후보마다 결과를 처음부터 훑어, 시간이 후보 수 × 속성이 붙은 장소 수로 늘어난다. 속성이 붙은 장소가 크게 늘거나, `work_mem`을 줄이거나, 통계가 없어 추정이 크게 틀리면 그렇게 된다.
+`place_attribute_filter_sql`의 하위 조회를 바꾼다. id를 정렬한 배열로 문장마다 한 번 만들고 `width_bucket`으로 이분 탐색한다. 영상 중복 장소를 빼는 `_not_video_repeat_sql`이 이미 이 방식이다. migration은 필요 없다. 실행해 보지는 않았다.
 
-고치는 방법: 하위 조회의 id를 정렬한 배열로 문장마다 한 번 만들고 `width_bucket`으로 이분 탐색한다. 영상 중복 장소를 빼는 `_not_video_repeat_sql`이 이미 이 방식이다. migration은 필요 없다. 실행해 보지는 않았다.
-
-- [ ] 속성을 새로 많이 싣거나 `work_mem`을 줄이기 전에, 실행 계획에서 이 하위 조회가 hashed SubPlan인지 본다. 아니면 고친다.
-- [ ] 고칠 때 작은 `work_mem`(예: `SET LOCAL work_mem = '64kB'`)으로 느린 계획을 재현하고, 고친 뒤에는 나오지 않는 것을 시험으로 남긴다.
+- [ ] 실행 계획이 `work_mem` 크기에 따라 바뀌지 않는 것을 시험으로 남긴다.
 - [ ] 같은 식을 쓰는 조회의 결과와 순서가 그대로다: 지도 목록, 묶음, 가까운 장소(거리순·이름순), 이름 검색, 관리자 지도·묶음·목록.
 - [ ] 그 조회들이 속성 필터가 있을 때와 없을 때 모두 느려지지 않는다. 묶음 조회의 병렬 집계가 그대로인지 함께 본다.
 
