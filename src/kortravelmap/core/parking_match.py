@@ -14,8 +14,8 @@
 4. 기관·번호와 이름 속 숫자가 같고 100m 안 — 이름이 조금 바뀐 경우("제5"와 "제6"은 다른 곳)
 
 어느 단계든 번지까지 적힌 주소가 같으면 거리와 상관없이 인정한다. 후보가 여럿이면 서로에게 가장
-가까운 짝을 고른다. 다음 후보와의 차이가 :data:`TIE_MARGIN_M`보다 작으면 고르지 않고 **보류**한다 — 그 행은
-적재하지 않고 저장된 장소도 그대로 둔다.
+가까운 짝을 고른다. 다음 후보와의 차이가 :data:`TIE_MARGIN_M`보다 작으면 고르지 않고 **보류**한다
+— 그 행은 적재하지 않고 저장된 장소도 그대로 둔다.
 
 남은 행 가운데 번호와 이름이 같고 기관이 다르며 1km 안(또는 같은 주소)인 것은 같은 시설을 두 기관이
 올린 것으로 보고 합친다. 결과는 입력 순서와 상관없다.
@@ -76,7 +76,7 @@ class ParkingFacts:
     """번지까지 적힌 주소만 든다 — 동 이름까지만 같아서는 같은 곳이라는 근거가 못 된다."""
     coord: Coordinate | None
     content: str
-    """원문의 정렬 JSON. 순서와 상관없이 같은 행을 고르는 마지막 기준이다."""
+    """파일 행의 원문 정렬 JSON. 순서와 상관없이 같은 행을 고르는 마지막 기준이다."""
 
     @classmethod
     def of(
@@ -87,7 +87,7 @@ class ParkingFacts:
         name: str | None,
         addresses: Iterable[str | None],
         coord: Coordinate | None,
-        content: str,
+        content: str = "",
     ) -> ParkingFacts:
         cleaned = (_letters(address, _NOT_ADDRESS) for address in addresses)
         return cls(
