@@ -498,23 +498,6 @@ async def test_same_feature_returns_every_edition_and_subcourse_membership(
     assert groups[0].feature_id == _FEATURE_ID
     assert len(groups[0].curations) == 3
 
-    # 검색어는 장소 이름, 모음 제목, 테마 이름 가운데 하나에 맞으면 된다. 모음 제목은
-    # 같은 항목의 다른 조건도 함께 만족해야 한다.
-    for query, edition_key, expected in (
-        ("겹치는", None, 1),
-        ("2025~2026", None, 1),
-        ("한국관광 100선", None, 1),
-        ("없는 이름", None, 0),
-        ("겹치는", "2023-2024", 1),
-        ("2025~2026", "2025-2026", 1),
-        ("2025~2026", "2023-2024", 0),
-    ):
-        searched, _ = await list_feature_curation_groups(
-            migrated_session, public_only=True, q=query, edition_key=edition_key
-        )
-        assert len(searched) == expected, (query, edition_key)
-        assert all(len(found.curations) == 3 for found in searched)
-
     # 여기서 재던 것은 "운영자가 feature를 **감췄을 때**" 큐레이션 공개면이 어떻게
     # 되는가다. 0095 backfill에서 `status='hidden'`은 (active, suppressed, valid)로
     # 갈린다 — 삭제(retired)가 아니라 **살아 있으나 게시되지 않은** 상태다. 그래서
@@ -565,6 +548,74 @@ async def test_same_feature_returns_every_edition_and_subcourse_membership(
         ),
     )
     assert hidden_matches == {1: (), 2: ()}
+
+
+async def test_group_search_applies_every_condition_to_the_same_item(
+    migrated_session: AsyncSession,
+) -> None:
+    """검색어는 장소 이름, 모음 제목, 테마 이름 가운데 하나에 맞으면 된다.
+
+    제목과 테마 이름은 공개 여부와 다른 조건을 모두 통과한 항목의 것만 본다.
+    """
+
+    theme_id, source_id = await _seed_foundations(migrated_session)
+    await migrated_session.execute(
+        text(
+            """
+            INSERT INTO feature.features (feature_id, kind, name, category, coord, address)
+            SELECT CAST(:other_id AS uuid), kind, '두 번째 장소', category, coord, address
+            FROM feature.features WHERE feature_id = CAST(:feature_id AS uuid)
+            """
+        ),
+        {"feature_id": _FEATURE_ID, "other_id": _FEATURE_IMPORT_A},
+    )
+    for key, title, visibility, feature_ids in (
+        ("2023", "봄 나들이", "public", (_FEATURE_ID, _FEATURE_IMPORT_A)),
+        ("2025", "가을 산책", "public", (_FEATURE_ID,)),
+        ("2027", "다음 초안", "admin_only", (_FEATURE_ID,)),
+    ):
+        collection = await create_curation_collection(
+            migrated_session,
+            collection_key=f"group-search:{key}",
+            theme_id=theme_id,
+            source_id=source_id,
+            title=title,
+            edition_key=key,
+            status="published",
+            visibility=visibility,
+        )
+        for feature_id in feature_ids:
+            await add_curation_item(
+                migrated_session,
+                collection_id=collection.collection_id,
+                feature_id=feature_id,
+                external_item_id=f"{key}:{feature_id}",
+                status="included",
+            )
+
+    both = [_FEATURE_ID, _FEATURE_IMPORT_A]
+    for query, filters, expected in (
+        ("겹치는", {}, [_FEATURE_ID]),
+        ("봄 나들이", {}, both),
+        ("한국관광", {}, both),
+        ("없는 이름", {}, []),
+        ("겹치는", {"edition_key": "2025"}, [_FEATURE_ID]),
+        ("가을 산책", {"edition_key": "2025"}, [_FEATURE_ID]),
+        ("가을 산책", {"edition_key": "2023"}, []),
+        ("다음 초안", {}, []),
+        ("다음 초안", {"public_only": False}, [_FEATURE_ID]),
+    ):
+        groups, cursor = await list_feature_curation_groups(migrated_session, q=query, **filters)
+        assert [group.feature_id for group in groups] == expected, (query, filters)
+        assert cursor is None
+
+    first, cursor = await list_feature_curation_groups(migrated_session, page_size=1)
+    assert cursor is not None
+    second, last_cursor = await list_feature_curation_groups(
+        migrated_session, page_size=1, cursor=cursor
+    )
+    assert [group.feature_id for group in (*first, *second)] == both
+    assert last_cursor is None
 
 
 async def test_public_collection_excludes_unlinked_included_item_everywhere(
