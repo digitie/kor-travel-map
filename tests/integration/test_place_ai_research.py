@@ -423,10 +423,12 @@ async def test_worker_does_not_claim_without_key_and_releases_connection(
 
     async with sessions.begin() as s:
         ticket = await repo.submit(s, fid)
+    keys = api_provider_keys(api_runtime_engine, cfg)
     assert not await run_once(sessions, cfg, provider, keys)
     async with sessions.begin() as s:
         assert await repo.submit(s, fid) == ticket
     cfg = cfg.model_copy(update={"place_research_api_key": SecretStr("test-only")})
+    keys = api_provider_keys(api_runtime_engine, cfg)
     async with asyncio.timeout(5):
         assert await run_once(sessions, cfg, provider, keys)
     async with sessions.begin() as s:
