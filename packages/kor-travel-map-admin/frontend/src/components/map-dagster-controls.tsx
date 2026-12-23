@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  RunDetail, ScheduleBoard, useOpsQuery, type OpsRunDetail, type OpsScheduleItem, type OpsScheduleList,
+  OPS_COLLECTIONS_LABEL, RunDetail, ScheduleBoard, useOpsQuery, type OpsRunDetail, type OpsScheduleItem, type OpsScheduleList,
 } from "@kor-travel/ui/ops";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -85,7 +85,7 @@ function Board({ access, selectedKey, onSelect }: { access: MapAccess } & BoardS
     <section aria-label="스케줄·센서 조회" className="space-y-2">
       <p className="text-sm text-muted-foreground">
         마지막 tick이 비어 있을 때(—) · 스케줄 {SCHEDULE_TICK_WINDOW_LABEL} · 센서 {SENSOR_TICK_WINDOW_LABEL}
-        {" · "}주기는 <Link className="underline" href={MAP_COLLECTIONS_HREF}>수집 주기</Link>에서 바꿉니다.
+        {" · "}주기는 <Link className="underline" href={MAP_COLLECTIONS_HREF}>{OPS_COLLECTIONS_LABEL}</Link>에서 바꿉니다.
       </p>
       <ScheduleBoard
         {...controls} items={board.data?.items ?? null} meta={board.data?.meta}

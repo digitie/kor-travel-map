@@ -563,7 +563,7 @@ Dagster `default_status`는 **저장된 인스턴스 상태가 없을 때만** �
 `reset`은 API와 화면에 없다. 일부러 꺼 둔 일정이 다시 켜질 수 있어서다.
 
 수집 목록의 정본은 `src/kortravelmap/core/dagster_collections.py`다. 일정 이름, 기본 주기, 수집 설명, 바꿀 수 있는 범위를
-여기서 정하고 Dagster 정의와 관리 화면이 함께 읽는다. 주기는 관리 화면의 **수집 주기**에서 바꾸고 `ops.dagster_schedule_settings`에
+여기서 정하고 Dagster 정의와 관리 화면이 함께 읽는다. 주기는 관리 화면의 **수집 일정**에서 바꾸고 `ops.dagster_schedule_settings`에
 남는다. 바꾼 주기는 켜짐과 꺼짐에 영향을 주지 않는다.
 
 purge job/schedule은 현재 구현되어 있지 않다. RustFS/offline-upload 원본은 ADR-045

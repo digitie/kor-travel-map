@@ -23,13 +23,12 @@ export const MAP_OPS_ROUTES = {
 
 // 권한 확인 뒤에만 노출하는 운영 화면과 상세 링크.
 export const MAP_FAILURES_HREF = "/ops/failures";
-/** 수집 주기를 보고 바꾸는 화면. 켜고 끄기와 즉시 실행은 스케줄 탭에서 한다. */
+/** 수집 일정과 주기를 보고 바꾸는 화면(공용 이름 `OPS_COLLECTIONS_LABEL`). 켜고 끄기와 즉시 실행은 스케줄 탭에서 한다. */
 export const MAP_COLLECTIONS_HREF = "/ops/collections";
 export const mapRunHref = (id: string) => MAP_OPS_ROUTES.dagster + "?run=" + encodeURIComponent(id);
 export const mapFailureHref = (id: string) => MAP_FAILURES_HREF + "?signature=" + encodeURIComponent(id);
 
 const extensions = [
-  { href: MAP_COLLECTIONS_HREF, label: "수집 주기" },
   { href: "/ops/pipeline", label: "파이프라인" },
   { href: "/admin/offline-uploads", label: "오프라인 업로드" },
   { href: "/admin/poi-cache-targets", label: "POI 캐시 대상" },
@@ -40,6 +39,7 @@ const extensions = [
 
 type OpsHref =
   | (typeof MAP_OPS_ROUTES)[keyof typeof MAP_OPS_ROUTES]
+  | typeof MAP_COLLECTIONS_HREF
   | (typeof extensions)[number]["href"];
 
 /** 앱 전용 링크 그룹(공용 id `ops-extensions`)의 표시 이름(ui 1.6.1 `extensionsLabel`, consumers §11). */
@@ -48,6 +48,7 @@ export const MAP_EXTENSIONS_LABEL = "지도 데이터";
 const opsGroups = opsMenuGroups({
   capabilities: ["overview", "dagster", "datasets", "resources", "calls", "logs"],
   routes: MAP_OPS_ROUTES,
+  collections: MAP_COLLECTIONS_HREF,
   extensions: extensions.map((item) => ({ ...item, id: item.href })),
   extensionsLabel: MAP_EXTENSIONS_LABEL,
 });
@@ -121,6 +122,7 @@ export function mapAdminMenu(
   const ops = opsMenuGroups({
     capabilities,
     routes: MAP_OPS_ROUTES,
+    collections: capabilities.includes("dagster") ? MAP_COLLECTIONS_HREF : undefined,
     extensions: extensions.map((item) => ({ ...item, id: item.href })),
     extensionsLabel: MAP_EXTENSIONS_LABEL,
   }).map((group) => ({

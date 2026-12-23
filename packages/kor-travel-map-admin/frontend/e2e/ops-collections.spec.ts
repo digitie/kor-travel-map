@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type OpsMockState, installOpsMock, ok, outcome, problem } from "./ops-common-mock";
 
 /**
- * `/ops/collections`(수집 주기) — 공용 `OpsCollectionsScreen` 위의 Map 배선을 route-mocked로 잠근다.
+ * `/ops/collections`(수집 일정) — 공용 `OpsCollectionsScreen` 위의 Map 배선을 route-mocked로 잠근다.
  *
  * 보는 것은 경로·메뉴·권한·저장 요청의 모양과, 켜고 끄는 동작이 이 화면에 없다는 것이다. 겹침 계산과
  * 편집 창의 세부 동작은 common UI 시험이 정본이다.
@@ -23,7 +23,7 @@ function collection(overrides: Record<string, unknown> = {}): Record<string, unk
     current: view(NOW_CRON, "0시부터 4시간마다, 10분"), default: view(NOW_CRON, "0시부터 4시간마다, 10분"),
     recommended: { ...view(NOW_CRON, "0시부터 4시간마다, 10분"), reason: "겹치지 않습니다.", decided_by_owner: false },
     matches_recommended: true, enabled: true, seasonal: false, cadence: null,
-    next_run_at: at("12:10"), next_run_may_skip: false, crowded_runs: 0,
+    next_run_at: at("12:10"), next_run_may_skip: false, crowded_runs: 0, crowd: null, recent_together: 2,
     last_run: { run_id: "run-1", started_at: at("08:10"), seconds: 90, status: "SUCCESS" }, last_load: null,
     edit: { editable: ["interval", "time"], locked_reason: null, min_interval_seconds: 3600, max_interval_seconds: 86400 },
     allowed_actions: [{ action: "schedule.set_cron", tier: 1, disabled_reason: null, confirm: "reason", required_role: "admin" }],
@@ -41,7 +41,7 @@ const row = {
   typical_seconds: 90, long_seconds: 180, next_run_at: at("12:10"), runs: [{ start: at("08:10"), may_skip: false }],
 };
 const timeline = {
-  start: at("00:00"), end: "2026-12-23T00:00:00+09:00", now: at("11:38"), crowd_limit: 2, missing: [], rows: [row], counts: [],
+  start: at("00:00"), end: "2026-12-23T00:00:00+09:00", now: at("11:38"), crowd_limit: 2, recent_max: 2, missing: [], rows: [row], counts: [],
 };
 
 function answer(path: string, query: URLSearchParams) {
@@ -76,13 +76,13 @@ const install = (page: Page, overrides: Partial<OpsMockState> = {}) =>
 const changeButton = (page: Page) =>
   page.getByRole("button", { name: "기상특보 주기 바꾸기" }).filter({ visible: true });
 
-test.describe("/ops/collections — 수집 주기", () => {
+test.describe("/ops/collections — 수집 일정", () => {
   for (const width of [390, 1280]) {
     test(`목록과 하루 시간표를 보이고 가로로 넘치지 않는다(${width}px)`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await install(page);
       await page.goto(URL_);
-      await expect(page.getByRole("heading", { level: 1, name: "수집 주기" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "수집 일정" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "수집 2개" })).toBeVisible();
       await expect(changeButton(page)).toBeVisible();
       await expect(page.getByText("소유자가 정한 주기").filter({ visible: true })).toBeVisible();

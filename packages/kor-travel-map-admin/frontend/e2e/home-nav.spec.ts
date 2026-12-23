@@ -429,13 +429,13 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "운영 개요", href: "/ops" },
   { label: "Dagster 카탈로그", href: "/ops/dagster" },
   { label: "스케줄·센서", href: "/ops/pipeline?tab=schedules" },
+  { label: "수집 일정", href: "/ops/collections" },
   { label: "데이터셋 신선도", href: "/ops/datasets" },
   { label: "자원·실시간 지표", href: "/ops/resources" },
   // [모니터링]
   { label: "API 호출", href: "/ops/logs?tab=api" },
   { label: "로그·요청 타임라인", href: "/ops/logs" },
   // [지도 데이터]
-  { label: "수집 주기", href: "/ops/collections" },
   { label: "파이프라인", href: "/ops/pipeline" },
   { label: "오프라인 업로드", href: "/admin/offline-uploads" },
   { label: "POI 캐시 대상", href: "/admin/poi-cache-targets" },

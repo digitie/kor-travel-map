@@ -40,7 +40,7 @@ export type OpsMockState = {
   pipelineEvents: (query: URLSearchParams) => JsonReply;
   requestActions: () => JsonReply;
   schedules: () => JsonReply;
-  /** `GET /v1/ops/collections*`(수집 주기). `path`는 `/v1/ops/collections` 뒤의 나머지. */
+  /** `GET /v1/ops/collections*`(수집 일정). `path`는 `/v1/ops/collections` 뒤의 나머지. */
   collections: (path: string, query: URLSearchParams) => JsonReply;
   history: (query: URLSearchParams) => JsonReply;
   datasets: () => JsonReply;

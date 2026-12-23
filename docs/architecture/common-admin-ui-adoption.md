@@ -147,8 +147,8 @@ Back/Forward·programmatic history. 데이터셋은 그리드·검색·상태·�
 | 로그인 | 로그인·로그아웃 경로, 세션 쿠키, 시도 제한, 로그인 검사(`src/proxy.ts`) | 환경 변수 이름, 감사 기록 전송 |
 | 외부 서비스 키 | 표 선언, 암호화 저장, 교체 명령, 설정 화면 | 키 목록과 쓰는 프로세스, 변경 기록 표 |
 | 외부에 발급한 키와 서버 키 | 저장, 확인, 한도, 사용량, `ExternalKeysScreen` | 권한 이름, 헤더 이름, 오류 코드, 경로 등급 |
-| 수집 주기 | `OpsCollectionsScreen`, 겹침 계산, 저장과 반영 | 수집 목록(`dagster_collections.py`), Dagster 연결 |
+| 수집 일정 | `OpsCollectionsScreen`, 겹침 계산, 저장과 반영 | 수집 목록(`dagster_collections.py`), Dagster 연결 |
 
-- `ScheduleBoard`(스케줄·센서)에서는 켜기, 끄기, 바로 실행만 한다. 주기는 **수집 주기** 화면에서만 바꾼다.
+- `ScheduleBoard`(스케줄·센서)에서는 켜기, 끄기, 바로 실행만 한다. 주기는 **수집 일정** 화면에서만 바꾼다.
 - `schedule.reset` 동작과 cron을 바꾸던 옛 `PATCH` 경로를 없앴다. 꺼 둔 일정이 코드 기본값으로 켜지는 길을 두지 않는다.
 - 옛 화면만 보던 live e2e `ops-c7-schedule-write`를 지웠다.
