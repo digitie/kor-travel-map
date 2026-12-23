@@ -387,7 +387,8 @@ async def test_rule_view_pushes_the_feature_filter_into_the_link_scan(
         return found
 
     (link_scan,) = [n for n in nodes(plan) if n.get("Relation Name") == "source_links"]
-    pushed = f"{link_scan.get('Index Cond', '')} {link_scan.get('Filter', '')}"
+    # 통계에 따라 색인, 비트맵, 표 읽기 중 하나가 된다. 조건이 적히는 칸만 다르다.
+    pushed = " ".join(str(link_scan.get(k, "")) for k in ("Index Cond", "Recheck Cond", "Filter"))
     assert "feature_id = ANY" in pushed, plan
 
 
