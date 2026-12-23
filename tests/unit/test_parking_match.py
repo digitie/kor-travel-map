@@ -105,6 +105,34 @@ def test_a_shared_address_counts_only_with_a_lot_number() -> None:
     assert match_parking_lots(stored, [vague]).counts["new"] == 1
 
 
+@pytest.mark.parametrize(
+    ("address", "exact"),
+    [
+        ("가상시 하늘2동", False),
+        ("가상시 하늘로3가", False),
+        ("가상시 가온읍 샛별1리", False),
+        ("가상시 하늘로12번길", False),
+        ("가상시 하늘동 3층", False),
+        ("가상시 제3지구", False),
+        ("가상시 하늘2동 0", False),
+        ("가상시 하늘2동 12", True),
+        ("가상시하늘2동12-3", True),
+        ("가상시 하늘로3가 12-3번지", True),
+        ("가상시 가온읍 샛별1리 산 12-3", True),
+        ("가상시 가온읍 샛별1리 산12-3", True),
+        ("가상시 하늘로12번길 5", True),
+        ("가상시 하늘로 지하 12 (하늘2동)", True),
+        ("가상시 하늘2동 12-3 3층", True),
+        ("가상시 하늘2동 12-3번지외 2필지", True),
+    ],
+)
+def test_a_number_inside_a_place_name_is_not_a_lot_number(address: str, exact: bool) -> None:
+    """번지까지 같으면 멀어도 같은 곳이다. 동 이름까지만 같으면 거리 제한을 지킨다."""
+    stored = _stored(("n1", _row("A", "1", "공영", address=address)))
+    match = match_parking_lots(stored, [_row("A", "9", "공영", north=2000, address=address)])
+    assert (match.entity_ids == ("n1",)) is exact
+
+
 def test_the_nearest_candidate_wins_and_a_close_call_is_held() -> None:
     stored = _stored(("n1", _row("A", "1", "공영")), ("n2", _row("A", "2", "공영", north=250)))
     rows = [_row("A", "8", "공영", north=20), _row("A", "9", "공영", north=240)]
@@ -128,6 +156,61 @@ def test_two_institutions_reporting_one_facility_make_one_place() -> None:
     # 기관 코드가 작은 쪽을 남긴다. 멀거나 이름이 다르면 합치지 않는다.
     assert match.entity_ids == (None, "A::1::가람", "C::1::가람", "D::1::나루")
     assert match.counts["merged"] == 1
+
+
+_ADDRESS_PAIRS = pytest.mark.parametrize(
+    ("ours", "theirs", "same"),
+    [
+        ("가상시 하늘동 12-3", "나라시 바다동 45", False),
+        ("가상시 하늘동 12-3", "가상시 하늘동 12-4", False),
+        ("가상시 하늘동 12", "가상시 하늘동 산12", False),
+        ("가상시 하늘길 1", "가상시 바다길 1", False),
+        ("가상시 하늘길 1", "가상시 하늘길 2", False),
+        # 견줄 것이 없으면 다르다고 보지 않는다.
+        ("가상시 하늘동 12-3", "가상시 하늘길 7", True),
+        ("가상시 하늘동 12-3", "가상시 하늘동", True),
+        ("가상시 하늘동 12-3", None, True),
+        # 같은 곳을 다르게 적었다.
+        ("가상시 하늘2동 12-3", "가상도 가상시 하늘이동 12-3번지", True),
+    ],
+)
+
+
+@_ADDRESS_PAIRS
+def test_reports_with_plainly_different_addresses_are_two_places(
+    ours: str, theirs: str | None, same: bool
+) -> None:
+    rows = [_row("A", "1", "공영", address=ours), _row("B", "1", "공영", north=900, address=theirs)]
+    match = match_parking_lots([], rows)
+    assert (match.counts["merged"], match.counts["new"]) == ((1, 1) if same else (0, 2))
+
+
+@_ADDRESS_PAIRS
+def test_a_neighbour_does_not_inherit_a_place_with_a_different_address(
+    ours: str, theirs: str | None, same: bool
+) -> None:
+    stored = _stored(("n1", _row("A", "1", "공영", address=ours)))
+    match = match_parking_lots(stored, [_row("B", "1", "공영", north=900, address=theirs)])
+    assert (match.entity_ids == ("n1",)) is same
+
+
+@pytest.mark.parametrize(("north", "same"), [(0, True), (99, True), (110, False)])
+def test_the_next_lot_is_the_same_facility_only_when_close(north: int, same: bool) -> None:
+    ours = _row("A", "1", "공영", address="가상시 하늘동 12-3")
+    theirs = _row("B", "1", "공영", north=north, address="가상시 하늘동 12-4")
+    assert match_parking_lots([], [ours, theirs]).counts["merged"] == same
+    # 한 기관의 행만 남아도 저장된 장소를 잇는다.
+    assert (match_parking_lots(_stored(("n1", ours)), [theirs]).entity_ids == ("n1",)) is same
+
+
+def test_reports_from_different_districts_are_two_places() -> None:
+    rows = [
+        _row("A", "1", "공영", address="가상도 가상시 하늘구 하늘동"),
+        _row("B", "1", "공영", north=900, address="가상도 나라시 바다동"),
+        _row("C", "1", "공영", north=300, address="가상시 하늘동"),
+    ]
+    match = match_parking_lots([], rows)
+    assert (match.counts["merged"], match.counts["new"]) == (1, 2)
 
 
 def test_an_exact_duplicate_from_one_institution_is_loaded_once() -> None:
