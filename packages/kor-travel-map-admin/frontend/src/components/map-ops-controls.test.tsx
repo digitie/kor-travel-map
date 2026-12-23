@@ -143,11 +143,12 @@ it("도메인 취소 제한을 보존하고 허용된 스케줄·센서만 표�
 it("화면을 연 뒤 정책이 꺼져 409로 막히면 목록을 다시 읽어 한국어 안내를 보인다", async () => {
   const { config, commands } = setup(<MapScheduleBoard />, ["schedule.start"]);
   const note = "갱신 정책이 꺼진 자료라 시작하거나 바로 실행할 수 없습니다.";
+  const paused = {
+    ...schedule, src_ver: "two", cron: "0 5 1 * *", note,
+    allowed_actions: [{ action: "schedule.start", tier: 1, disabled_reason: "POLICY_DISABLED" }],
+  };
   commands.mockImplementation(async () => {
-    config.schedules = [{
-      ...schedule, src_ver: "two", cron: "0 5 1 * *", note,
-      allowed_actions: [{ action: "schedule.start", tier: 1, disabled_reason: "POLICY_DISABLED" }],
-    } as typeof schedule];
+    config.schedules = [paused];
     return Response.json({ result: "blocked", code: "POLICY_DISABLED" }, { status: 409 });
   });
   fireEvent.click(await screen.findByRole("button", { name: "스케줄 켜기" }));
