@@ -1,7 +1,7 @@
 ## 2026-12-18 — 공용화 2단계 채택(PR #1685, common py 1.8.1·ui 1.6.1 정식 고정)
 
 - 운영 화면 parity·관리 세션/BFF·AC-17 roles fail-closed·백업 표·지도 표시 불가 채택. 이 PR의 새 migration 없음(480은 main).
-- 다음: live e2e `ops-c7-schedule-write`·`ops-c7-update-request-write`·`ops-c7-read-auth`를 새 화면으로 다시 쓴 뒤 옛 쓰기 route 삭제.
+- 다음: live e2e `ops-c7-update-request-write`·`ops-c7-read-auth`를 새 화면으로 다시 쓴 뒤 옛 쓰기 route 삭제.
 
 ## 2026-12-13 — 공용 운영 콘솔 P1(T-OPS-CONSOLE)
 

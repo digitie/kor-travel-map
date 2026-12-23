@@ -32,6 +32,10 @@
 > invalidation 시나리오가 만드는 POI target 하나의 소유·복원 journal이다. 아래 §2.4, §4의
 > KMA·sensor 서술은 이 날짜 이전 기록이다.
 
+> **2026-12-23 — schedule-write 퇴역.** 수집 주기는 `/ops/collections`에서만 바꾸고 `reset`은 없앴다.
+> 그래서 `ops-c7-schedule-write`와 `schedule.json` journal, `E2E_C7_SCHEDULE`, `E2E_DAGSTER_WRITE`를 지웠다.
+> 아래의 schedule 서술은 이 날짜 이전 기록이다. 감사기는 남아 있는 옛 `schedule.json`을 계속 센다.
+
 > **2026-10-02 — 공항 operation이 kor-travel-transport로 옮겨졌다(ADR-106).** 아래 두 단락의
 > `krairport` 이름은 이전 기록이다. 지금 이름은 dataset `kor-travel-transport` / `transport_airports`,
 > operation `feature_place_transport_airports_job`, schedule
@@ -316,12 +320,11 @@ runner는 아래 순서를 지킨다.
 
 | 키 | 값 | 비고 |
 |---|---|---|
-| `E2E_C7_SCHEDULE` | `feature_place_transport_airports_monthly_schedule` | schedule-write allowlist(ADR-106 이름) |
 | `E2E_C7_UPDATE_REQUEST_WRITE` | `1` | **2026-10-02 신규.** 기준 5의 실제 prod 쓰기 opt-in |
 | `E2E_C7_UPDATE_REQUEST_OPERATION` | `feature_place_transport_airports_job` | **2026-10-02 신규.** 러너 allowlist와 정확히 같아야 한다(ADR-106 이름). transport가 떠 있고 Map token이 맞아야 GREEN |
 | `E2E_DAGSTER_URL` · `E2E_C7_EXPECTED_DAGSTER_ORIGIN_SHA256` | 공개 GraphQL URL과 그 sha256 | `scripts/n150/README.md` |
 | `E2E_DAGSTER_BASIC_AUTH_FILE` | `/root/.d2-dagster-basic-auth` | **2026-10-02 다시 받음.** 공유 plane gateway일 때만, root `0600` `user:password` 한 줄 |
-| `E2E_LIVE_ALLOW_PROD` · `E2E_ADMIN_WRITE` · `E2E_C7_READ_AUTH_WRITE` · `E2E_DAGSTER_WRITE` | `1` | 기존 opt-in |
+| `E2E_LIVE_ALLOW_PROD` · `E2E_ADMIN_WRITE` · `E2E_C7_READ_AUTH_WRITE` | `1` | 기존 opt-in |
 
 `E2E_C7_REQUEST_STATE_FILE`은 러너가 runtime 디렉터리 안 `journals/requests.json`으로 정해
 executor에 넘긴다 — env 파일에 두지 않는다.
