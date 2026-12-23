@@ -24,8 +24,6 @@ _PROVIDERS_DIR = Path(providers_pkg.__file__).parent
 # 같이 고쳐야 한다 — 그래서 여기에 이유를 적어 둔다.
 _NOT_IN_TABLE = {
     "feature_operation_registry",  # operation key -> Dagster handler registry (T-VN-33)
-    "knps_name_translations",  # knps가 쓰는 이름 대역표
-    "_route_course",  # krforest·knps 공용 등산 코스 bundle 조립(ADR-128)
     "_source_models",  # Protocol <-> provider 실모델 결박 선언표 (적합성 게이트 입력)
 }
 

@@ -64,7 +64,7 @@ def _plan(plan_id: int = 7, *, state: str = "planned") -> geo_release_repo.GeoRe
                     geo_release_repo.GeoReleaseDataset(
                         provider_dataset_id=54,
                         provider="python-knps-api",
-                        dataset_key="knps_visitor_centers",
+                        dataset_key="knps_cultural_resources",
                     ),
                 ),
                 run_config={"resources": {}},
@@ -170,7 +170,7 @@ def test_detect_calls_the_single_plan_function(
     data = response.json()["data"]
     assert data["outcome"] == "created"
     item = data["plan"]["items"][0]
-    assert item["datasets"][0]["dataset_key"] == "knps_visitor_centers"
+    assert item["datasets"][0]["dataset_key"] == "knps_cultural_resources"
     assert item["launch_blocked_reason"] is None
     assert data["current"]["reference_months"] == {"juso": "202609"}
     assert calls == [_CURRENT]

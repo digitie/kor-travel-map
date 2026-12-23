@@ -342,5 +342,5 @@ def test_schedule_catalog_has_no_weather_defaults() -> None:
     assert not any(name.startswith("weather_state_") for name in defaults)
     assert not any("transport_" in name for name in defaults)
     assert dagster_graphql.default_cron_for_schedule(
-        "feature_place_krforest_arboretums_monthly_schedule", None
-    ) == "15 4 4 * *"
+        "feature_place_khoa_beaches_monthly_schedule", None
+    ) == "30 3 9 * *"

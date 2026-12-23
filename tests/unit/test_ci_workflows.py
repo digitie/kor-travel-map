@@ -363,10 +363,10 @@ _PROVIDER_INSTALL_STEP = (
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("dist", ["python-datagokr-api", "python-krmount-api"])
-def test_travel_content_providers_installed_before_unit_tests(dist: str) -> None:
+def test_travel_content_provider_installed_before_unit_tests() -> None:
     """T-GR-08 replay golden은 provider 실모델이 있어야 돈다 — CI dagster job이 pyproject와 **같은
     핀**으로 설치한다(핀을 올리고 CI를 잊으면 golden이 옛 모델로 돈다)."""
+    dist = "python-datagokr-api"
     pin = re.compile(rf"{dist} @ git\+https://github\.com/digitie/{dist}\.git@[0-9a-f]{{40}}")
     name = "Install pinned travel content providers"
     pyproject = pin.findall(_read("pyproject.toml"))
@@ -377,13 +377,6 @@ def test_travel_content_providers_installed_before_unit_tests(dist: str) -> None
     assert pin.findall(by_name[name]["run"]) == pyproject
     assert steps.index(name) < steps.index("Run unit + lint tests")
     assert steps.index(name) < steps.index("Run kor-travel-map-dagster unit tests")
-    if dist == "python-krmount-api":
-        integration = _steps_by_name(workflow["jobs"]["integration"])
-        install = "Install pinned mountain provider"
-        assert pin.findall(integration[install]["run"]) == pyproject
-        assert list(integration).index(install) < list(integration).index(
-            "Run integration tests (testcontainers PostGIS via Docker)"
-        )
 
 
 @pytest.mark.unit
@@ -435,7 +428,7 @@ def test_lint_job_refuses_provider_pins_not_merged_upstream() -> None:
     "dist",
     [
         "python-khoa-api",
-        "python-krforest-api",
+        "python-knps-api",
         "python-krheritage-api",
         "python-mois-api",
     ],

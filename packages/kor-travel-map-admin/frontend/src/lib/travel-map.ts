@@ -4,14 +4,6 @@ type TravelFilter = Pick<AdminFeaturesInBoundsParams, "geometrySource" | "datase
 
 export const travelOptions: Record<string, TravelFilter> = {
   "두루누비": { geometrySource: "tourapi_durunubi_gpx", datasetId: "15101974" },
-  "산림청 등산로 (SHP)": { geometrySource: "krforest" },
-  "등산·트레킹지원센터 (GPX)": { geometrySource: "krmount_gpx" },
-  "100대 명산": { geometrySource: "krmount_gpx", datasetId: "15098177" },
-  "국가숲길": { geometrySource: "krmount_gpx", datasetId: "15108080" },
-  "전국 주요 봉우리": { geometrySource: "krmount_gpx", datasetId: "15108086" },
-  "9정맥": { geometrySource: "krmount_gpx", datasetId: "15098181" },
-  "백두대간": { geometrySource: "krmount_gpx", datasetId: "15098180" },
-  "오감만족 숲길": { geometrySource: "krmount_gpx", datasetId: "15098179" },
   "휴게소": { travelPlace: "service_area" },
   "졸음쉼터": { travelPlace: "rest_area" },
   "으뜸촌": { travelPlace: "eutteum" },

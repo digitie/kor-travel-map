@@ -108,7 +108,7 @@ DedupMatch = Literal["score", "same_name", "score_or_same_name", "score_or_proxi
 - ``score`` — ADR-016 점수가 ``THRESHOLD_MANUAL`` 이상인 쌍(기존 동작).
 - ``same_name`` — 이름 키(:func:`place_name_keys` — 정규화 이름, 그리고 Feature 자기 주소의
   시도·시군구 이름 접두를 뗀 이름)가 하나라도 같은 쌍만. 점수와 무관하게 최소 ``manual_review``로
-  올린다(예: 같은 이름의 휴양림·수목원 — 범주가 달라 점수 상한이 0.80이고 28 m 밖이면 0.65에
+  올린다(예: 같은 이름의 공원·수목원 — 범주가 달라 점수 상한이 0.80이고 28 m 밖이면 0.65에
   못 미친다). 이 규칙은 큐에 올릴 뿐 점수(``score_pair``)를 바꾸지 않는다 — 접두를 떼서 같아진
   쌍이 자동 병합 밴드로 가지 않고, 기존 큐 점수·F7 회귀 감시도 그대로다.
 - ``score_or_same_name`` — 둘 중 하나라도 맞으면.

@@ -10,11 +10,6 @@ run의 code location으로 거른다). Map이 얹는 것은 두 가지다.
 - **cron override**: ``schedule_overrides.cron_for_schedule(name, default_cron)`` — 운영 UI가
   저장한 cron을 code location 로드 시점에 읽는다.
 
-**합치기 예외**: 공용 합치기는 job 이름 단위다. 여러 schedule이 run_config만 바꿔 같은 job을
-돌리면(KNPS dataset별 schedule — 같은 job, 2분 간격, GEO_HEAVY pool에서 차례로 돈다) 앞 dataset
-run이 대기·실행 중일 때 뒤 dataset tick이 합쳐져 그 달 적재가 빠진다. 그런 schedule만
-``coalesce=False``로 합치기 없이 만든다(공용에 dataset 단위 합치기 키가 생기면 옮긴다).
-
 **멈춘 QUEUED 상한**: 합치기는 dequeue되지 않는 QUEUED run 하나가 이후 tick을 영원히 막을 수 있다
 (run monitoring은 STARTING·STARTED만 회수한다). 그래서 cron 최소 간격의 세 배(하한 30분)보다 오래
 QUEUED인 run만 남았으면 공용 ``queued_stale_after_seconds`` 규칙대로 한 번 더 띄운다.
@@ -23,7 +18,7 @@ QUEUED인 run만 남았으면 공용 ``queued_stale_after_seconds`` 규칙대로
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from itertools import islice, pairwise
 from typing import Any, Final
 
@@ -65,30 +60,25 @@ _CRON_PROBE_START: Final[float] = 1_800_000_000.0
 _CRON_PROBE_FIRES: Final[int] = 64
 
 
-def queued_stale_after_seconds(cron_schedule: str | Sequence[str]) -> float:
+def queued_stale_after_seconds(cron_schedule: str) -> float:
     """cron 최소 발화 간격의 ``QUEUED_STALE_PERIODS``배, 하한 ``QUEUED_STALE_FLOOR_SECONDS``.
-
-    cron이 여럿이면 그중 가장 잦은 것으로 잰다.
 
     측정은 code location 로드 시점이다. 운영 UI가 저장한 override가 범위 검사만 통과하고 실제로는
     발화하지 않는 cron(예: ``0 0 31 4 *``)이면 측정이 실패한다 — 그 schedule 하나 때문에 location
     전체가 로드되지 않게 하한으로 물러난다(Dagster는 그런 cron도 정의로 받고 발화하지 않을 뿐이다).
     """
     try:
-        shortest = min(
-            (later - earlier).total_seconds()
-            for cron in ([cron_schedule] if isinstance(cron_schedule, str) else cron_schedule)
-            for earlier, later in pairwise(
-                islice(
-                    cron_string_iterator(
-                        start_timestamp=_CRON_PROBE_START,
-                        cron_string=cron,
-                        execution_timezone=KST_TIMEZONE,
-                    ),
-                    _CRON_PROBE_FIRES,
-                )
+        fires = list(
+            islice(
+                cron_string_iterator(
+                    start_timestamp=_CRON_PROBE_START,
+                    cron_string=cron_schedule,
+                    execution_timezone=KST_TIMEZONE,
+                ),
+                _CRON_PROBE_FIRES,
             )
         )
+        shortest = min((later - earlier).total_seconds() for earlier, later in pairwise(fires))
     except Exception:  # noqa: BLE001 — 측정 실패가 location 로드를 막지 않게(위 docstring)
         _LOGGER.warning(
             "cron 간격을 잴 수 없어 멈춘 QUEUED 상한을 하한으로 둡니다: %r", cron_schedule
@@ -112,27 +102,16 @@ def map_schedule(
     *,
     name: str,
     job: Any,
-    default_cron: str | Sequence[str],
-    coalesce: bool = True,
+    default_cron: str,
     **kwargs: Any,
 ) -> ScheduleDefinition:
     """Map schedule 1개. cron override·코드 기본 상태·KST·합치기를 한 곳에서 정한다.
 
-    ``coalesce=False``는 같은 job을 run_config만 바꿔 여러 schedule이 돌리는 경우에만 쓴다
-    (모듈 docstring). ``kwargs``는 ``ScheduleDefinition``에 그대로 간다(tags·run_config·
+    ``kwargs``는 ``ScheduleDefinition``에 그대로 간다(tags·run_config·
     description 등).
     """
     cron_schedule = cron_for_schedule(name, default_cron)
     default_status = default_schedule_status(name)
-    if not coalesce:
-        return ScheduleDefinition(
-            name=name,
-            job=job,
-            cron_schedule=cron_schedule,
-            execution_timezone=KST_TIMEZONE,
-            default_status=default_status,
-            **kwargs,
-        )
     return _FACTORIES[default_status](
         name=name,
         job=job,

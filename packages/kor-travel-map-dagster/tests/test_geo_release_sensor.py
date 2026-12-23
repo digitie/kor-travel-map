@@ -39,12 +39,12 @@ from kortravelmap.dagster.schedules import FEATURE_LOAD_SCHEDULE_SPECS
 _TOKEN = "dd1-" + "2" * 32
 _CURRENT = DatasetRef(version_token="dv1-" + "b" * 32, data_token=_TOKEN)
 _NOW = datetime(2026, 10, 16, 12, 0, tzinfo=UTC)
-_KNPS = "feature_place_knps_points_job"
+_BOOKS = "feature_place_datagokr_seoul_bookstores_job"
 _MCST = "feature_place_mcst_culture_job"
-_KNPS_CONFIG = {
+_BOOKS_CONFIG = {
     "resources": {
-        "knps_point_dataset_key": {"config": {"dataset_key": "knps_restrooms"}},
-        "knps_point_records": {"config": {"dataset_key": "knps_restrooms"}},
+        "datagokr_file_data_dataset_key": {"config": {"dataset_key": "datagokr_seoul_bookstores"}},
+        "datagokr_file_data_records": {"config": {"dataset_key": "datagokr_seoul_bookstores"}},
     }
 }
 _MOIS_CONFIG: dict[str, Any] | None = None  # MOIS는 replay가 없다(T-GR-08) — 센서가 내지 않는다
@@ -246,7 +246,7 @@ def test_no_current_token_never_plans(value: DatasetRef | None, needle: str) -> 
 @pytest.mark.parametrize("kind", ["baseline_recorded", "baseline", "already_complete"])
 def test_no_plan_outcomes_launch_nothing(kind: str) -> None:
     """빈 상태 + 첫 토큰 → 기준선(계획 0·RunRequest 0), 재빌드·끝난 토큰도 0 — 판정은 공용 함수."""
-    client = _FakeClient(kind, items={1: _item(1, _KNPS, run_config=_KNPS_CONFIG)})
+    client = _FakeClient(kind, items={1: _item(1, _BOOKS, run_config=_BOOKS_CONFIG)})
     geo = _Geo()
     result = _tick(client, geo=geo)
     assert isinstance(result, SkipReason)
@@ -264,7 +264,7 @@ def test_created_plan_launches_the_first_launchable_item_with_release_tags() -> 
         items={
             1: _item(1, _UNLISTED, run_config=_UNLISTED_REPLAY),  # replay — 게이트에 막힘
             2: _item(2, _MCST, datasets=13),
-            3: _item(3, _KNPS, run_config=_KNPS_CONFIG),
+            3: _item(3, _BOOKS, run_config=_BOOKS_CONFIG),
         },
     )
     result = _tick(client)
@@ -281,11 +281,11 @@ def test_created_plan_launches_the_first_launchable_item_with_release_tags() -> 
     assert client.items[1].state == "pending"
 
 
-def test_knps_run_carries_its_dataset_run_config() -> None:
-    client = _FakeClient("created", items={1: _item(1, _KNPS, run_config=_KNPS_CONFIG)})
+def test_run_carries_its_dataset_run_config() -> None:
+    client = _FakeClient("created", items={1: _item(1, _BOOKS, run_config=_BOOKS_CONFIG)})
     result = _tick(client)
     assert isinstance(result, RunRequest)
-    assert result.run_config == _KNPS_CONFIG
+    assert result.run_config == _BOOKS_CONFIG
 
 
 def test_only_blocked_items_left_reports_the_reason() -> None:
@@ -319,7 +319,7 @@ def test_one_run_in_flight_at_a_time() -> None:
         "existing",
         items={
             1: _item(1, _MCST, state="requested", run_key=key, requested_at=_NOW),
-            2: _item(2, _KNPS, run_config=_KNPS_CONFIG),
+            2: _item(2, _BOOKS, run_config=_BOOKS_CONFIG),
         },
     )
     result = _tick(client, _Runs(by_key={key: _Run(DagsterRunStatus.STARTED)}))
@@ -328,8 +328,8 @@ def test_one_run_in_flight_at_a_time() -> None:
 
 
 def test_a_running_job_of_the_same_operation_blocks_the_launch() -> None:
-    client = _FakeClient("existing", items={1: _item(1, _KNPS, run_config=_KNPS_CONFIG)})
-    result = _tick(client, _Runs(busy={_KNPS: "manual-run"}))
+    client = _FakeClient("existing", items={1: _item(1, _BOOKS, run_config=_BOOKS_CONFIG)})
+    result = _tick(client, _Runs(busy={_BOOKS: "manual-run"}))
     assert isinstance(result, SkipReason)
     assert client.items[1].state == "pending"
 
@@ -343,13 +343,13 @@ def test_success_settles_done_and_the_next_item_launches() -> None:
         "existing",
         items={
             1: _item(1, _MCST, state="requested", run_key=key, requested_at=_NOW),
-            2: _item(2, _KNPS, run_config=_KNPS_CONFIG),
+            2: _item(2, _BOOKS, run_config=_BOOKS_CONFIG),
         },
     )
     result = _tick(client, _Runs(by_key={key: _Run(DagsterRunStatus.SUCCESS)}))
     assert client.items[1].state == "done"
     assert isinstance(result, RunRequest)
-    assert result.job_name == _KNPS
+    assert result.job_name == _BOOKS
 
 
 def test_a_failed_run_is_retried_once_then_fails() -> None:
@@ -374,7 +374,7 @@ def test_a_request_without_a_run_for_three_ticks_is_run_not_launched() -> None:
         "existing",
         items={
             1: _item(1, _MCST, state="requested", run_key="k1", requested_at=old),
-            2: _item(2, _KNPS, state="requested", run_key="k2", requested_at=recent),
+            2: _item(2, _BOOKS, state="requested", run_key="k2", requested_at=recent),
         },
     )
     _tick(client)
@@ -522,11 +522,11 @@ def test_instance_lookups_use_the_release_tags() -> None:
         _add_run(
             instance,
             run_id="release-1",
-            job_name=_KNPS,
+            job_name=_BOOKS,
             status=DagsterRunStatus.STARTED,
             tags={
-                "kor_travel_map.operation_key": _KNPS,
-                gs.GEO_RELEASE_RUN_KEY_TAG: "geo_release/x/1/knps/1/1",
+                "kor_travel_map.operation_key": _BOOKS,
+                gs.GEO_RELEASE_RUN_KEY_TAG: "geo_release/x/1/books/1/1",
                 gs.GEO_RELEASE_PLAN_ID_TAG: "7",
             },
         )
@@ -546,11 +546,11 @@ def test_instance_lookups_use_the_release_tags() -> None:
         )
         runs = gs._InstanceRuns(instance)  # noqa: SLF001
 
-        found = runs.run_for_key("geo_release/x/1/knps/1/1")
+        found = runs.run_for_key("geo_release/x/1/books/1/1")
         assert found is not None
         assert found.run_id == "release-1"
-        assert runs.run_for_key("geo_release/x/1/knps/1/2") is None
-        assert runs.active_run_for(_KNPS) == "release-1"
+        assert runs.run_for_key("geo_release/x/1/books/1/2") is None
+        assert runs.active_run_for(_BOOKS) == "release-1"
         assert runs.active_run_for(_MCST) is None  # 끝난 run은 활성이 아니다
         assert runs.active_queue_worker() == "worker-1"
 

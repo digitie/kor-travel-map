@@ -6,8 +6,7 @@
   오퍼레이션을 부르지 않는다.
 - ADR-105: Map은 ``weather`` kind feature를 **어떤 원천에서도** 적재하지 않고(KMA·
   에어코리아·KREX 휴게소 기상·산림청 산악기상·산불위험예보), **날씨 출처 notice**(KMA
-  특보)도 적재하지 않는다. 날씨 출처가 아닌 notice(KREX 교통공지·산림청 산사태 예보)는
-  남는다 — 마지막 검사가 그쪽을 양성으로 결박한다.
+  특보)도 적재하지 않는다.
 
 이 검사는 **이름이 아니라 정체성과 효과**에 결박한다. job 이름을 나열하지 않는다.
 
@@ -44,8 +43,7 @@
 - ``test_map_runtime_source_cannot_reach_weather_only_providers``: main의
   ``provider_fetchers.py``가 ``importlib.import_module("airkorea")``를,
   ``kma_weather.py``가 ``kma``를 import한다.
-- ``test_the_catalog_still_names_weather_operations``·
-  ``test_kept_notice_loaders_are_still_launchable``: 항진명제 방지·양성 검사라 main에서도
+- ``test_the_catalog_still_names_weather_operations``: 항진명제 방지 검사라 main에서도
   초록이다. 대신 유도를 비우면(예: ``_WEATHER_KIND``를 다른 값으로) 빨개지는지로 확인한다.
 """
 
@@ -237,40 +235,6 @@ def _weather_dataset_identities() -> set[tuple[str, str]]:
     }
 
 
-def _pg_retired_transport_datasets() -> frozenset[tuple[str, str]]:
-    """ADR-114 결정 7(migration 419)이 PG 적재를 퇴역한 시드 dataset.
-
-    417의 정체성 규칙(provider ``kor-travel-transport`` + ``produces`` price·notice)을
-    시드(rev 300)의 옛 정체성으로 번역한다 — 404 대응표에서 새 kind가 price·notice인
-    것. 현재 상태는 Valkey가 든다.
-    """
-    import importlib.util
-
-    path = _REPO_ROOT / "alembic" / "versions" / "404_transport_provider_identity.py"
-    spec = importlib.util.spec_from_file_location("_migration_404_kinds", path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return frozenset(
-        (old_provider, old_dataset)
-        for old_provider, old_dataset, _new, _label, kind, _job in module.DATASET_MOVES
-        if kind in {"price", "notice"}
-    )
-
-
-def _kept_notice_dataset_ids() -> set[int]:
-    """날씨 출처가 아닌 notice dataset — ADR-105가 남기는 쪽(ADR-114로 퇴역한 transport 제외)."""
-    retired = _pg_retired_transport_datasets()
-    return {
-        dataset_id
-        for dataset_id, dataset in _catalog_datasets().items()
-        if _NOTICE_KIND in dataset.produces
-        and not dataset.is_weather
-        and (dataset.provider, dataset.dataset_key) not in retired
-    }
-
-
 def _weather_only_providers() -> frozenset[str]:
     """카탈로그상 dataset이 **전부** 날씨인 provider. client를 부를 이유가 남지 않는다."""
     by_provider: dict[str, list[bool]] = {}
@@ -383,12 +347,12 @@ def test_no_dagster_asset_is_bound_to_weather() -> None:
         for spec in PROVIDER_RECORD_RESOURCE_SPECS
         if (spec.provider_package, spec.dataset_key) in identities
     }
-    # 항진명제 방지: resource spec 결박 축이 실제로 dataset을 맞추는지 본다 — 남은
-    # notice dataset의 spec은 찾아져야 한다.
-    datasets = _catalog_datasets()
+    # 항진명제 방지: resource spec 결박 축이 실제로 dataset을 맞추는지 본다 — 날씨가 아닌
+    # dataset의 spec은 찾아져야 한다.
     kept_identities = {
-        (datasets[dataset_id].provider, datasets[dataset_id].dataset_key)
-        for dataset_id in _kept_notice_dataset_ids()
+        (dataset.provider, dataset.dataset_key)
+        for dataset in _catalog_datasets().values()
+        if not dataset.is_weather
     }
     assert any(
         (spec.provider_package, spec.dataset_key) in kept_identities
@@ -555,54 +519,6 @@ def test_map_runtime_source_cannot_reach_weather_only_providers() -> None:
     assert not offenders, f"Map 런타임 소스가 날씨 전용 provider를 부를 수 있다: {offenders}"
 
 
-def test_kept_notice_loaders_are_still_launchable() -> None:
-    """양성: 날씨 출처가 아닌 notice 적재는 **남아 있어야** 한다(ADR-105 결정 2).
-
-    날씨를 지우다 notice 공용 경로를 함께 지우면 위의 음성 검사는 전부 초록이다 —
-    "아무것도 없다"는 "날씨가 없다"를 만족한다. 그래서 남겨야 할 쪽을 카탈로그에서
-    유도해 Definitions job · handler binding · 큐 runner spec 세 경계에서 결박한다.
-    하한은 시드가 보여 주는 수다(2026-10-01: KREX 교통공지 · 산림청 산사태 예보 —
-    2026-10-24부터 교통공지는 ADR-114 결정 7로 퇴역).
-    """
-
-    kept_ids = _kept_notice_dataset_ids()
-    # 2026-10-24 2 → 1: KREX 교통 돌발은 ADR-114 결정 7로 퇴역했다(산림청 산사태 예보가 남는다).
-    assert len(kept_ids) >= 1, f"남는 notice dataset을 덜 찾았다: {sorted(kept_ids)}"
-    kept_keys = _operation_keys_for(kept_ids)
-    assert len(kept_keys) >= len(kept_ids), (
-        f"남는 notice dataset에 적재 operation이 결박돼 있지 않다: {sorted(kept_keys)}"
-    )
-    assert not kept_keys & _weather_operation_keys(), "남는 notice와 날씨가 operation을 공유한다"
-
-    job_operation_keys: set[str] = set()
-    for job in defs.resolve_all_job_defs():
-        job_operation_keys.add(job.name)
-        tagged = job.tags.get(_OPERATION_KEY_TAG)
-        if tagged is not None:
-            job_operation_keys.add(tagged)
-    runner = FeatureUpdateAssetRunner(
-        common_resources={},
-        log=None,
-        settings_factory=lambda: pytest.fail("spec 조회만 한다 — settings를 만들 이유가 없다"),
-    )
-    datasets = _catalog_datasets()
-    providers = {datasets[dataset_id].provider for dataset_id in kept_ids}
-    missing: list[str] = []
-    for operation_key in sorted(kept_keys):
-        if operation_key not in job_operation_keys:
-            missing.append(f"{operation_key}: Definitions job 없음")
-        if operation_key not in feature_operation_handler_keys():
-            missing.append(f"{operation_key}: handler binding 없음")
-            continue
-        binding = resolve_feature_operation_handler(operation_key)
-        spec = runner._spec_for_scope(  # noqa: SLF001 - 큐 runner 실행 경계 결박
-            _provider_dataset_scope(operation_key, sorted(providers)[0])
-        )
-        if spec.asset_key not in binding.asset_keys:
-            missing.append(f"{operation_key}: runner asset {spec.asset_key} ≠ {binding.asset_keys}")
-    assert not missing, f"날씨가 아닌 notice 적재가 사라졌다: {missing}"
-
-
 def test_state_ingest_has_no_weather_jobs_timers_or_credentials() -> None:
     """Valkey 적재는 PG 카탈로그 operation이 아니어서 실제 실행 정의도 대조한다."""
     repository = defs.get_repository_def()
@@ -610,7 +526,7 @@ def test_state_ingest_has_no_weather_jobs_timers_or_credentials() -> None:
     schedules = {schedule.name for schedule in repository.schedule_defs}
     targets = {schedule.job_name for schedule in repository.schedule_defs}
     sensors = {sensor.name for sensor in repository.sensor_defs}
-    assert "feature_notice_krforest_landslide_forecast_issues_job" in jobs & targets
+    assert "feature_place_knps_points_job" in jobs & targets
     retired_jobs = ("weather_state_", "transport_state_", "feature_place_transport_")
     assert not any(
         name.startswith(retired_jobs) for name in jobs | schedules | targets | sensors

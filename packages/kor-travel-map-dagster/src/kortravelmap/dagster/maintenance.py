@@ -240,7 +240,6 @@ _TOURAPI_ATTRACTIONS: Final[Mapping[str, object]] = {
 #: 0.80이 상한이라 어차피 자동 병합되지 않는다).
 _TOURAPI_HERITAGE: Final = _category_codes("0107")
 _TOURAPI_NATURE: Final = _category_codes("0102")
-_TOURAPI_FOREST: Final = sorted({*_category_codes("0103"), *_category_codes("0303")})
 #: MCST 파일데이터 중 관광지와 겹칠 수 있는 범주(관광·문화시설·국가유산·자연명소·테마파크).
 #: 음식점·숙박 슬러그는 뺀다.
 _TOURAPI_MCST_OVERLAP: Final = sorted(
@@ -283,9 +282,9 @@ def _gocamping_pair(right: Mapping[str, object]) -> Mapping[str, object]:
     """고캠핑(ADR-130 결정 12) ↔ 같은 캠핑장 범주(0306)를 싣는 원천.
 
     고캠핑은 전부 0306이라 왼쪽은 dataset만으로 좁힌다(3천여 건). 범주는 0306 단위로 비교한다
-    (``core.scoring.DEDUP_CATEGORY_FAMILIES`` — 고캠핑 ``03060000``과 MOIS·KNPS ``03060100``이
+    (``core.scoring.DEDUP_CATEGORY_FAMILIES`` — 고캠핑 ``03060000``과 MOIS ``03060100``이
     같은 범주다). 같은 범주 쌍은 이름만 같아도 거리와 무관하게 0.65가 되어 전국 동명 캠핑장이 쌍이
-    되므로 반경(:data:`_PLACE_RADIUS_M`)으로 끊는다(MOIS ↔ KNPS 야영장 쌍과 같은 실측 근거).
+    되므로 반경(:data:`_PLACE_RADIUS_M`)으로 끊는다.
     """
     return {
         "left": {**_TOURAPI_GOCAMPING, "limit": _TOURAPI_SCOPE_LIMIT},
@@ -323,10 +322,10 @@ _VISITING_BREWERIES: Final[Mapping[str, object]] = {
 
 #: 2026-11-10 원천 겹침 조사(#1468 C)에서 규칙이 없던 쌍. 모두 **검토 큐에 올릴 뿐**이고
 #: 병합은 관리자가 한다. master 자동 선정은 원천 우선순위(``core.scoring.SOURCE_PRIORITY``·
-#: ``DATASET_SOURCE_PRIORITY``)가 정한다 — 휴양림 > 수목원, KNPS 탐방로 > 산림청 등산로.
+#: ``DATASET_SOURCE_PRIORITY``)가 정한다.
 #: 괄호 안 수는 2026-11-10 prod 기준 예상 후보 수다.
 #:
-#: MCST가 낀 쌍(캠핑장 MOIS·KNPS↔MCST, 세계음식↔MOIS, 박물관 표준데이터↔MCST)은 여기 두지
+#: MCST가 낀 쌍(캠핑장 MOIS↔MCST, 세계음식↔MOIS, 박물관 표준데이터↔MCST)은 여기 두지
 #: 않는다 — ADR-121이 MCST 테마 목록을 기존 Feature의 속성으로 붙이는 attach 엔진으로
 #: 처리한다(#1468 A). 예외는 촬영지(media_famous_places) ↔ 국가유산 쌍 하나다 — 아래 주석.
 _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
@@ -353,38 +352,6 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         "max_distance_m": 1000,
         "match": "same_name",
     },
-    # 캠핑장(0306): MOIS 야영장업 ↔ KNPS 국립공원 야영장(1). 같은 범주라 이름만 같으면 거리와
-    # 무관하게 0.65가 되므로 반경으로 끊고, 이름이 같은데 점수가 모자란 쌍도 올린다.
-    {
-        "left": {
-            "provider": "python-mois-api",
-            "categories": _category_codes("0306"),
-            "limit": _SCOPE_LIMIT,
-        },
-        "right": {
-            "provider": "python-knps-api",
-            "dataset_key": "knps_campgrounds",
-            "limit": _SCOPE_LIMIT,
-        },
-        "max_distance_m": _PLACE_RADIUS_M,
-        "match": "score_or_same_name",
-    },
-    # 같은 이름의 자연휴양림 ↔ 수목원(산림청 안)(115). 범주가 달라 점수 상한이 0.80이고 28 m
-    # 밖이면 0.65에 못 미친다 — 이름이 같을 때만 올린다. 휴양림이 master(dataset 보정).
-    {
-        "left": {
-            "provider": "python-krforest-api",
-            "dataset_key": "krforest_recreation_forests",
-            "limit": _SCOPE_LIMIT,
-        },
-        "right": {
-            "provider": "python-krforest-api",
-            "dataset_key": "krforest_arboretums",
-            "limit": _SCOPE_LIMIT,
-        },
-        "max_distance_m": 1000,
-        "match": "same_name",
-    },
     # TourAPI 축제(유일한 축제 원천, 449) ↔ 국가유산 행사(#1473). 2026-11-10 실측: 같은 기간·
     # 51~325 m의 "OO 국가유산야행" ↔ "OO 국가유산 야행" 4쌍(정선·함안·담양). 행사장 표기가 달라
     # 회차 비교가 unknown이라 자동 병합 없이 검토 큐에 오른다. master는 국가유산청(45 > 30).
@@ -403,20 +370,6 @@ _SOURCE_OVERLAP_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         },
         "max_distance_m": 1000,
         "match": "score_or_same_name",
-    },
-    # 국립공원 안 산림청 등산로 ↔ KNPS 탐방로 — 선형 겹침. 등산로 길이의 절반 이상이 탐방로
-    # 30 m 버퍼 안이면 가장 많이 겹치는 탐방로와 짝이 된다. KNPS가 master(dataset 보정).
-    # (374 — 그중 298이 겹침 0.9 이상. prod SQL 18 s.)
-    {
-        "left": {
-            "provider": "python-krforest-api",
-            "dataset_key": "krforest_mountain_trails",
-            "limit": _SCOPE_LIMIT,
-        },
-        "right": {"provider": "python-knps-api", "dataset_key": "knps_trails"},
-        "match": "route_overlap",
-        "buffer_m": 30,
-        "min_overlap_ratio": 0.5,
     },
     # 도시공원 표준데이터(ADR-132, 적재 6천 — 어린이·소·묘지공원 제외) ↔ TourAPI 관광지
     # 공원(01050200, "VE03 도시공원" 등). 큰 공원(호수공원·근린공원)이 양쪽에 있다. 오른쪽이
@@ -524,21 +477,6 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         "left": {"provider": "python-knps-api"},
         "right": {"provider": "python-krheritage-api"},
     },
-    # 자연휴양림(krforest, category 03030000) ↔ MOIS 관광숙박/리조트(ADR-034 8단계 —
-    # 휴양림은 콘도/관광숙박과 중복 가능). MOIS side는 관련 LODGING 카테고리로 좁혀
-    # 대규모 MOIS 전체 비교를 피한다. 수목원(arboretum)은 MOIS PROMOTED 슬러그에 식물원/
-    # 수목원이 없어 dedup 후보가 없으므로 pair를 추가하지 않는다.
-    # 병합 시 휴양림이 master다(dataset 보정 55 > MOIS 50, 소유자 결정 2026-11-10).
-    {
-        "left": {
-            "provider": "python-krforest-api",
-            "dataset_key": "krforest_recreation_forests",
-        },
-        "right": {
-            "provider": "python-mois-api",
-            "categories": ["03010100", "03020100", "03020200"],
-        },
-    },
     # 박물관/미술관(data.go.kr-standard) ↔ MOIS museums_and_art_galleries(ADR-034 9단계).
     # MOIS museums_and_art_galleries는 category 01040000(문화시설)으로 적재되므로 그 한
     # 카테고리로 좁힌다. standard 박물관/미술관은 01040000/01040100/01040200 모두 가능.
@@ -593,7 +531,6 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
     # 임계값(0.85) 이상 — 이름·거리·범주가 모두 강할 때만이고, 나머지는 manual_review다.
     _tourapi_pair(_TOURAPI_HERITAGE, {"provider": "python-krheritage-api"}),
     _tourapi_pair(_TOURAPI_NATURE, {"provider": "python-knps-api"}),
-    _tourapi_pair(_TOURAPI_FOREST, {"provider": "python-krforest-api"}),
     # 해수욕장(ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP): 해양수산부와 TourAPI가 같은 해수욕장을
     # 다른 이름으로 싣는다("경포해수욕장" ↔ "경포해변" — 이름 점수로 문턱 밑). 점수 규칙은 종전처럼
     # 전수 비교(탐색 반경 없음 — 긴 해변은 대표점이 0.5~1.8 km 갈린다)이고, 그에 더해 같은 범주·근접
@@ -623,7 +560,7 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         _TOURAPI_MOIS_OVERLAP,
         {"provider": "python-mois-api", "categories": _TOURAPI_MOIS_OVERLAP},
     ),
-    # 레포츠(28)의 골프장·캠핑장 ↔ 같은 범주를 적재하는 MOIS·MCST·KNPS(국립공원 야영장).
+    # 레포츠(28)의 골프장·캠핑장 ↔ 같은 범주를 적재하는 MOIS·MCST.
     # 체육시설(01080400)은 MOIS 쪽 수가 너무 많아(같은 범주 쌍은 가지치기되지 않는다) 보지 않는다.
     _tourapi_pair(_TOURAPI_GOLF, {"provider": "python-mois-api", "categories": _TOURAPI_GOLF}),
     _tourapi_pair(_TOURAPI_GOLF, {"provider": "python-mcst-api", "categories": _TOURAPI_GOLF}),
@@ -643,19 +580,11 @@ DEFAULT_DEDUP_SCOPE_PAIRS: Final[tuple[Mapping[str, object], ...]] = (
         ),
         "max_distance_m": _PLACE_RADIUS_M,
     },
-    {
-        **_tourapi_pair(
-            _TOURAPI_CAMPGROUND,
-            {"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND},
-        ),
-        "max_distance_m": _PLACE_RADIUS_M,
-    },
-    # 고캠핑 캠핑장(ADR-130 결정 12) ↔ 야영장업 인허가(MOIS)·MCST 레저 캠핑·KNPS 야영장·TourAPI
-    # 레포츠 캠핑장. master는 원천 우선순위대로(MOIS 50 > KNPS 45 > TourAPI 30 > MCST 20) — 고캠핑은
+    # 고캠핑 캠핑장(ADR-130 결정 12) ↔ 야영장업 인허가(MOIS)·MCST 레저 캠핑·TourAPI
+    # 레포츠 캠핑장. master는 원천 우선순위대로(MOIS 50 > TourAPI 30 > MCST 20) — 고캠핑은
     # provider 기본(30)이라 야영장업 인허가 원장이 이긴다. 범주는 0306 단위, 반경 300 m로 끊는다.
     _gocamping_pair({"provider": "python-mois-api", "categories": _TOURAPI_CAMPGROUND}),
     _gocamping_pair({"provider": "python-mcst-api", "categories": _TOURAPI_CAMPGROUND}),
-    _gocamping_pair({"provider": "python-knps-api", "categories": _TOURAPI_CAMPGROUND}),
     _gocamping_pair({**_TOURAPI_ATTRACTIONS, "categories": _TOURAPI_CAMPGROUND}),
     # 문체부 파일데이터(MCST)가 관광 일반(01000000)으로 싣는 호텔·리조트 ↔ MOIS 숙박 인허가
     # (2026-11-09 감사: "JW 메리어트 호텔 서울"·"켄싱턴호텔 설악"이 MCST 01000000으로 따로 있다).

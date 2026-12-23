@@ -22,12 +22,11 @@ from pydantic import SecretStr
 from kortravelmap.dagster import provider_fetchers, upstream_retry
 from kortravelmap.dagster.provider_fetchers import (
     fetch_kor_travel_concierge_youtube_features,
-    fetch_krforest_landslide_forecast_issues,
-    fetch_krforest_recreation_forests,
     fetch_krheritage_events,
     fetch_krheritage_items,
     fetch_mcst_culture_records,
     fetch_standard_special_streets,
+    fetch_visitkorea_festivals,
     provider_call_retry_budget,
 )
 from kortravelmap.dagster.quota_exhaustion import quota_exhaustion_cause
@@ -124,7 +123,7 @@ def test_transient_classification(exc: Exception, expected: bool) -> None:
 
 
 def test_lib_failure_kind_beats_its_http_200_status() -> None:
-    """visitkorea·krforest는 결과 코드 오류에도 ``status_code=200``을 싣는다 — 200은 판정에서
+    """visitkorea는 결과 코드 오류에도 ``status_code=200``을 싣는다 — 200은 판정에서
     빠진다."""
 
     server = _provider_error("visitkorea.exceptions", "TourApiServerError")(
@@ -138,10 +137,10 @@ def test_lib_failure_kind_beats_its_http_200_status() -> None:
 
 
 def test_rate_limit_without_http_status_is_the_daily_quota_not_a_throttle() -> None:
-    quota = _provider_error("krforest.exceptions", "ForestRateLimitError")(
+    quota = _provider_error("mcst.exceptions", "McstRateLimitError")(
         "22", failure_kind="rate_limit", result_code="22"
     )
-    throttle = _provider_error("krforest.exceptions", "ForestRateLimitError")(
+    throttle = _provider_error("mcst.exceptions", "McstRateLimitError")(
         "HTTP 429", failure_kind="rate_limit", status_code=429
     )
     assert is_transient_upstream_failure(quota) is False
@@ -388,32 +387,41 @@ async def test_paginated_retries_are_counted_in_the_request_numerator(
     )
 
     calls: list[int] = []
-
-    async def _endpoint(*, page_no: int, num_of_rows: int) -> _ForestPage:
-        calls.append(page_no)
-        if len(calls) == 1:
-            raise httpx.ConnectError("x")
-        return _ForestPage(["a", "b"], 2)
+    size = 1000
 
     class _Client:
         def __init__(self, **_kwargs: Any) -> None:
-            self.safety = SimpleNamespace(landslide_forecast_issues=_endpoint)
+            return None
+
+        async def search_festival(
+            self, _start: Any, *, page_no: int, num_of_rows: int, **_kwargs: Any
+        ) -> Any:
+            assert num_of_rows == size
+            calls.append(page_no)
+            if calls == [1, 2]:
+                raise httpx.ConnectError("x")
+            ids = range(size) if page_no == 1 else range(size, size + 2)
+            return SimpleNamespace(
+                items=[SimpleNamespace(content_id=str(number)) for number in ids],
+                total_count=size + 2,
+                raw={"totalCount": size + 2, "pageNo": page_no},
+            )
 
         async def aclose(self) -> None:
             return None
 
-    module = ModuleType("krforest")
-    module.__dict__["ForestClient"] = _Client
-    module.__dict__["ForestNoDataError"] = type("ForestNoDataError", (Exception,), {})
-    monkeypatch.setitem(sys.modules, "krforest", module)
+    module = ModuleType("visitkorea")
+    module.__dict__["KrTourApiClient"] = _Client
+    monkeypatch.setitem(sys.modules, "visitkorea", module)
 
     with counting_upstream_requests():
-        records = await _collect(fetch_krforest_landslide_forecast_issues(_settings()))
+        records = await _collect(fetch_visitkorea_festivals(_settings()))
         observed = observed_upstream_requests()
 
-    assert records == ["a", "b"]
-    assert calls == [1, 1]
-    assert observed == 2  # 페이지 1(페이지네이터) + 재시도 1(호출 지점)
+    assert len({record.content_id for record in records}) == len(records) == size + 2
+    assert calls == [1, 2, 2]  # 실패한 페이지만 다시 부른다
+    assert observed == 3  # 페이지 2(페이지네이터) + 재시도 1(호출 지점)
+    assert len(sleeps) == 1
 
 
 # ---------------------------------------------------------------- fetcher 적용처
@@ -557,53 +565,10 @@ async def test_krheritage_items_retries_a_single_detail(
     assert len(sleeps) == 1
 
 
-class _ForestPage:
-    def __init__(self, items: list[object], total: int) -> None:
-        self.items = items
-        self.total_count = total
-
-
-async def test_krforest_retries_one_page_of_a_paged_dataset(
-    monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
-) -> None:
-    server_error = _provider_error("krforest.exceptions", "ForestServerError")(
-        "HTTP 502", status_code=502, failure_kind="server"
-    )
-    calls: list[int] = []
-
-    async def _endpoint(*, page_no: int, num_of_rows: int) -> _ForestPage:
-        calls.append(page_no)
-        if calls == [1, 2]:
-            raise server_error
-        rows = [f"r{page_no}-{i}" for i in range(num_of_rows)] if page_no <= 2 else []
-        return _ForestPage(rows[:2] if page_no == 2 else rows, num_of_rows + 2)
-
-    class _Client:
-        def __init__(self, **_kwargs: Any) -> None:
-            self.safety = SimpleNamespace(landslide_forecast_issues=_endpoint)
-
-        async def aclose(self) -> None:
-            return None
-
-    module = ModuleType("krforest")
-    module.__dict__["ForestClient"] = _Client
-    module.__dict__["ForestNoDataError"] = type("ForestNoDataError", (Exception,), {})
-    monkeypatch.setitem(sys.modules, "krforest", module)
-
-    records = await _collect(fetch_krforest_landslide_forecast_issues(_settings()))
-
-    assert calls == [1, 2, 2]
-    assert len(records) == 1002
-    assert len(set(records)) == 1002
-    assert len(sleeps) == 1
-
-
 @pytest.mark.parametrize(
     ("fetch", "attr"),
     [
         (fetch_standard_special_streets, "special_street"),
-        # 휴양림도 같은 공개 파일 경로·같은 재시도 단위(파일 하나)다(2026-12-02).
-        (fetch_krforest_recreation_forests, "recreation_forest"),
     ],
 )
 async def test_standard_file_is_reread_whole_without_duplicate_rows(

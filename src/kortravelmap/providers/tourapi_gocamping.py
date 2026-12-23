@@ -69,7 +69,7 @@ DATASET_KEY_TOURAPI_GOCAMPING: Final[str] = "tourapi_gocamping"
 """dataset 카탈로그 키(migration ``tourapi_gocamping_dataset`` revision과 같은 값)."""
 GOCAMPING_ENTITY_TYPE: Final[str] = "gocamping_site"
 GOCAMPING_PLACE_KIND: Final[str] = "campground"
-#: KNPS 야영장(``knps_campgrounds``)과 같은 색 — 같은 캠핑장 범주다.
+#: 캠핑장 색.
 GOCAMPING_MARKER_COLOR: Final[str] = "P-06"
 GOCAMPING_ATTRIBUTION: Final[str] = "한국관광공사 고캠핑"
 _DEFAULT_ICON: Final[str] = "campsite"

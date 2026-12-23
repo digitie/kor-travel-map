@@ -174,7 +174,7 @@ def test_each_feature_built_beside_make_feature_id_carries_the_same_key() -> Non
                         f"{_relative(path)}:{node.lineno} {node.name}(): "
                         f"자연키가 다르다 — 계산={wanted} 실음={carried}"
                     )
-    assert checked >= 20, f"검사한 쌍이 {checked}개뿐이다 — 탐지기가 대상을 못 보고 있다"
+    assert checked >= 15, f"검사한 쌍이 {checked}개뿐이다 — 탐지기가 대상을 못 보고 있다"
     assert problems == [], "\n".join(problems)
 
 

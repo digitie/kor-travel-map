@@ -24,7 +24,6 @@ def test_api_default_cron_table_matches_the_dagster_code() -> None:
         table = dagster_graphql.default_cron_for_schedule(schedule.name, None)
         if table is None:
             continue
-        # GraphQL은 cron 목록을 ``str(list)``로 준다. 화면이 읽는 길 그대로 견준다.
-        assert table == dagster_graphql.cron_text(str(schedule.cron_schedule)), schedule.name
+        assert table == schedule.cron_schedule, schedule.name
         compared += 1
     assert compared > 30

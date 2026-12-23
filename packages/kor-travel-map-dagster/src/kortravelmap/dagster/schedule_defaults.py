@@ -52,7 +52,6 @@ RUNNING_BY_DEFAULT_SCHEDULES: Final[frozenset[str]] = frozenset(
         # (그중 6개는 2026-11-24 소유자 결정, 감사 §4 #11)
         "feature_event_krheritage_events_monthly_schedule",
         "feature_event_visitkorea_festivals_daily_schedule",
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
         "feature_place_datagokr_seoul_bookstores_monthly_schedule",
         "feature_place_khoa_beaches_monthly_schedule",
         "feature_place_knps_points_cultural_resources_monthly_schedule",

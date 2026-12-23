@@ -1,6 +1,6 @@
 """저장값 재사용 변환(ADR-116) — payload·좌표·토큰이 그대로인 행은 geo를 부르지 않는다.
 
-실제 provider 변환기(KNPS 탐방지원센터 — 좌표 하나에 reverse 한 번, 답을 그대로 주소로 쓴다)에 세는
+실제 provider 변환기(KNPS 문화자원 — 좌표 하나에 reverse 한 번, 답을 그대로 주소로 쓴다)에 세는
 역지오코더를 꽂는다. DB 조회(``lookup``)는 대역이다 — 그 SQL 술어는 통합
 검사(``tests/integration/test_geo_reuse_load_path.py``)가 본다.
 """
@@ -16,7 +16,7 @@ import pytest
 from kortravelmap.dto import Address, Coordinate
 from kortravelmap.geocoding import GeoCallStats, ReverseGeocoder
 from kortravelmap.infra.feature_geocode_load import address_column_values
-from kortravelmap.providers.knps import knps_point_records_to_bundles
+from kortravelmap.providers.knps import cultural_resources_to_bundles
 
 from kortravelmap.dagster.geo_reuse import transform_reusing_stored_geo
 
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 from datetime import UTC, datetime
 
 _FETCHED = datetime(2026, 10, 23, tzinfo=UTC)
-_DATASET = "knps_visitor_centers"
+_DATASET = "knps_cultural_resources"
 
 
 @dataclass(frozen=True)
@@ -77,9 +77,8 @@ def _transform(points: Sequence[_Point], calls: list[int] | None = None) -> Any:
     async def run(geocoder: ReverseGeocoder) -> list[FeatureBundle]:
         if calls is not None:
             calls.append(1)
-        return await knps_point_records_to_bundles(
+        return await cultural_resources_to_bundles(
             points,  # type: ignore[arg-type]
-            dataset_key=_DATASET,
             fetched_at=_FETCHED,
             reverse_geocoder=geocoder,
         )
@@ -370,9 +369,8 @@ async def test_asset_helper_reuses_only_with_a_current_token(token: str | None) 
 
     bundles = await assets._transform_reusing_geo(  # noqa: SLF001
         context,  # type: ignore[arg-type]
-        knps_point_records_to_bundles,
+        cultural_resources_to_bundles,
         points,
-        dataset_key=_DATASET,
         fetched_at=_FETCHED,
         reverse_geocoder=live,
     )
@@ -543,9 +541,8 @@ async def test_a_fully_reused_transform_still_observes_a_mid_run_release() -> No
 
     await assets._transform_reusing_geo(  # noqa: SLF001
         context,  # type: ignore[arg-type]
-        knps_point_records_to_bundles,
+        cultural_resources_to_bundles,
         points,
-        dataset_key=_DATASET,
         fetched_at=_FETCHED,
         reverse_geocoder=live,
     )

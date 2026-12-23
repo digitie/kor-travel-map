@@ -16,7 +16,7 @@ describe("provider-direct notice marker glyphs", () => {
   // 모르는 이름은 첫 글자 배지("R", "W")로 떨어진다 — 그 배지가 아니라 글리프여야 한다.
   it.each([
     ["roadblock", "🚧", "R"], // providers.krex TRAFFIC_NOTICE_MARKER_ICON
-    ["warning", "⚠", "W"], // providers.krforest_safety LANDSLIDE_FORECAST_MARKER_ICON
+    ["warning", "⚠", "W"], // 산사태 예보 등 경고
   ])("%s는 글리프 %s로 표시하고 첫 글자 배지 %s로 떨어지지 않는다", (name, glyph, badge) => {
     expect(KNOWN_MAKI_NAMES).toContain(name);
     expect(getMakiGlyph(name)).toBe(glyph);

@@ -115,15 +115,9 @@ jobs:
         run: |
           pip install -c docker/constraints-dagster.txt -e packages/kor-travel-map-dagster
 
-      - name: Install pinned KNPS geometry provider (contract regression)
-        # 실제 public client의 중첩 SHP 계약을 검사한다. providers 전체나 별도 SHA를
-        # 다시 선언하지 않고 pyproject의 단일 pin + geo extra를 설치한다.
-        run: pip install -c docker/constraints-dagster.txt "$(python scripts/knps_provider_requirement.py)"
-
       - name: Install pinned travel content providers
         run: |
           pip install -c docker/constraints-dagster.txt "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e"
-          pip install -c docker/constraints-dagster.txt "python-krmount-api @ git+https://github.com/digitie/python-krmount-api.git@942ff346bb3f5f1bdc816255749d927bb9fb4804"
 
       - name: Run unit + lint tests
         run: |
@@ -135,7 +129,7 @@ jobs:
         # T-GR-08: replay golden·provider HTTP 0회 테스트(`test_source_replay.py`)는 provider 실모델이
         # 있어야 돈다. `providers` extra 전체가 아니라 시험이 쓰는 것만(전부 public repo). 핀은 pyproject와 같아야
         # 한다 — tests/unit/test_ci_workflows.py가 고정한다.
-        # datagokr·krmount는 여행 콘텐츠 단위 시험 전에 설치한다.
+        # datagokr는 여행 콘텐츠 단위 시험 전에 설치한다.
         run: |
           # 실제 MCST 기본 factory와 native 승인형 다운로드를 MockTransport로 검사한다.
           pip install -c docker/constraints-dagster.txt "python-mcst-api @ git+https://github.com/digitie/python-mcst-api.git@d3a6021ffcc42ec200de46f5f627dffe82e3f427"
@@ -146,7 +140,7 @@ jobs:
           # 나머지 provider도 prod 이미지(`.[providers]`)와 같은 핀으로 — 그 lib의 형식 변경 감지(drift
           # guard)를 Map 시험이 실제 client로 지나가게 한다(2026-12-03 일괄 상향).
           pip install -c docker/constraints-dagster.txt "python-khoa-api @ git+https://github.com/digitie/python-khoa-api.git@54ab5011393e283ba1b585aa2be51de6464329ca"
-          pip install -c docker/constraints-dagster.txt "python-krforest-api @ git+https://github.com/digitie/python-krforest-api.git@d88a87b76b7530db91698eed15042163dd540367"
+          pip install -c docker/constraints-dagster.txt "python-knps-api @ git+https://github.com/digitie/python-knps-api.git@ec44def1d31f947e577fed569c582537dc3eae4b"
           pip install -c docker/constraints-dagster.txt "python-krheritage-api @ git+https://github.com/digitie/python-krheritage-api.git@eec65893d6fa8ddfb43793c72e42720ec885b0e3"
           pip install -c docker/constraints-dagster.txt "python-mois-api @ git+https://github.com/digitie/python-mois-api.git@5bbb9dcb4971e3248ce60ff2e47a74da01782988"
 
@@ -216,15 +210,9 @@ jobs:
         run: |
           pip install -c docker/constraints-dagster.txt -e packages/kor-travel-map-dagster
 
-      - name: Install pinned KNPS geometry provider (contract regression)
-        # 실제 public client의 중첩 SHP 계약을 검사한다. providers 전체나 별도 SHA를
-        # 다시 선언하지 않고 pyproject의 단일 pin + geo extra를 설치한다.
-        run: pip install -c docker/constraints-dagster.txt "$(python scripts/knps_provider_requirement.py)"
-
       - name: Install pinned travel content providers
         run: |
           pip install -c docker/constraints-dagster.txt "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api.git@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e"
-          pip install -c docker/constraints-dagster.txt "python-krmount-api @ git+https://github.com/digitie/python-krmount-api.git@942ff346bb3f5f1bdc816255749d927bb9fb4804"
 
       - name: common 시험 조각 도구
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -381,10 +369,6 @@ jobs:
       - name: Install kor-travel-map-dagster (editable)
         run: |
           pip install -c docker/constraints-dagster.txt -e packages/kor-travel-map-dagster
-
-      - name: Install pinned mountain provider
-        run: |
-          pip install -c docker/constraints-dagster.txt "python-krmount-api @ git+https://github.com/digitie/python-krmount-api.git@942ff346bb3f5f1bdc816255749d927bb9fb4804"
 
       - name: common 시험 조각 도구
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

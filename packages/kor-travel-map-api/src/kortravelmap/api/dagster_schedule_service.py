@@ -279,7 +279,7 @@ def _admin_feature_operation_launch(
     """수동 schedule launch의 run_config와 tag.
 
     기본은 generic audit tag만 붙이고 run_config는 비운다 — job 정의의 config·tag가
-    정본이다. 예외는 dataset을 run_config로 고르는 operation(KNPS)의 schedule이다: job
+    정본이다. 예외는 dataset을 run_config로 고르는 operation의 schedule이다: job
     하나를 dataset별 schedule 여럿이 나눠 쓰므로(#1450) job 기본값으로 띄우면 다른
     dataset이 돈다. 그 schedule이 실행 manifest tag로 dataset **하나**를 선언했으면 같은
     dataset의 run_config와 tag를 싣는다. membership 해석은 여전히 실행 뒤 DB
@@ -325,7 +325,7 @@ def schedule_policy_disabled(
 ) -> bool:
     """schedule이 싣는 자료의 갱신 정책이 모두 꺼졌는지.
 
-    job 하나를 자료별 schedule이 나눠 쓰면(KNPS) schedule tag가 선언한 자료만 본다. 여러 자료를
+    job 하나를 자료별 schedule이 나눠 쓰면 schedule tag가 선언한 자료만 본다. 여러 자료를
     한 번에 싣는 job은 하나라도 켜져 있으면 돌린다.
     """
     members = states.get(job_name or "", {})

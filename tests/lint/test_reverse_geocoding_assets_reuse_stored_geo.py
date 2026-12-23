@@ -33,9 +33,6 @@ _ALLOWED: Final[dict[str, str]] = {
     ),
     "load_mois_license_records_chunked": "ADR-108 MOIS 재개형 chunk 적재(자기 선조회)",
     "load_offline_upload_op": "사람이 올린 일회성 파일 — 이전 적재가 없다",
-    "_resolve_knps_national_park_anchors": (
-        "변환이 아니라 국립공원 행(23)의 대표점 후보 탐색 — 고른 점은 변환이 재사용 경로로 묻는다"
-    ),
 }
 
 
@@ -81,7 +78,7 @@ def test_every_reverse_geocoding_transform_goes_through_the_reuse_helper() -> No
         f"`{_HELPER}(context, transform, records, …)`로 감쌀 것: {offenders}"
     )
     # 항진명제 방지 — helper 호출이 사라지면 위 검사는 아무것도 보지 않는다.
-    assert seen_helper_calls >= 18, seen_helper_calls
+    assert seen_helper_calls >= 17, seen_helper_calls
 
 
 def test_the_allowlist_still_names_real_run_functions() -> None:

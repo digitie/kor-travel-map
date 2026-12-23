@@ -338,10 +338,6 @@ class KorTravelMapSettings(BaseSettings):
             "resource가 참조한다."
         ),
     )
-    krmount_point_dataset_ids: str = Field(
-        default="15097947,15098010",
-        description="활용 승인을 받은 KOMOUNT 숲길 지점 자료 번호 목록(쉼표 구분, 최대 17개).",
-    )
     seoul_open_data_api_key: SecretStr | None = Field(
         default=None,
         description=(
@@ -806,20 +802,6 @@ class KorTravelMapSettings(BaseSettings):
             "컨테이너에 bind-mount한 호스트 경로를 스캔 대상에 추가하는 운영자 "
             "탈출구(기본 스캔은 backup_root/mois_source/S3 버킷만). env "
             "``KOR_TRAVEL_MAP_FILE_REGISTRY_EXTRA_ROOTS``."
-        ),
-    )
-    knps_point_dataset_key: str = Field(
-        default="knps_visitor_centers",
-        description=(
-            "KNPS point feature-load asset이 적재할 file dataset key "
-            "(``knps.file_datasets()`` 카탈로그 key). fetcher와 asset의 "
-            "``knps_point_dataset_key`` resource가 같은 값을 쓰도록 한다."
-        ),
-    )
-    knps_geometry_dataset_key: str = Field(
-        default="knps_trails",
-        description=(
-            "KNPS geometry(route/area) feature-load asset이 적재할 file dataset key."
         ),
     )
     datagokr_file_data_dataset_key: str = Field(

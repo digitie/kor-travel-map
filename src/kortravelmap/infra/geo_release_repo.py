@@ -10,8 +10,8 @@ kor-travel-geo가 새 데이터셋(새 ``data_token``)을 서빙하면 geo 유�
 - :func:`build_release_items` — 항목 입력은 DB 정본(``provider_dataset_operations`` ⋈ 활성
   dataset)이고, job·geo 의존·자동 적재 꺼짐은 core 상수(``core/feature_operation.py``)로 판정한다.
   **항목 1행 = run 1개**다 — ``(operation_key, run_config)``가 같은 dataset은 한 항목에
-  묶인다(MCST는 dataset 13개가 run 1개, KNPS는 dataset마다 run_config가 달라 항목 5개).
-- :func:`run_config_for_dataset` — dataset을 고르는 run_config(KNPS·datagokr fileData)와 쿼터 민감
+  묶인다(MCST는 dataset 13개가 run 1개).
+- :func:`run_config_for_dataset` — dataset을 고르는 run_config(datagokr fileData)와 쿼터 민감
   dataset의 replay 지시.
 - :func:`skip_item`·:func:`replan`·:func:`complete_plan` — 운영자 skip, 다시 계획, 완료 판정(잔여
   1회 sweep → 링크 재동기화 → ``done``).
@@ -236,8 +236,8 @@ class GeoReleaseCompletion:
 def run_config_for_dataset(operation_key: str, dataset_key: str) -> dict[str, Any] | None:
     """그 dataset을 다시 적재하는 Dagster run_config. 필요 없으면 None(job 기본값).
 
-    - dataset을 run_config로 고르는 operation(KNPS 2개·datagokr fileData)은 resource마다
-      ``{"config": {"dataset_key": …}}`` — ``knps_schedule_binding``과 같은 꼴이다.
+    - dataset을 run_config로 고르는 operation(datagokr fileData)은 resource마다
+      ``{"config": {"dataset_key": …}}``.
     - 쿼터 민감 operation은 records resource에 ``source_mode=replay``(ADR-109 결정 7, resource
       구현은 T-GR-08 ``dagster/source_replay.py``). MOIS는 replay가 아니다
       (``REPLAY_RECORDS_RESOURCES``).

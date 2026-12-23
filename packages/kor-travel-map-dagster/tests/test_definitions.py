@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -22,11 +23,9 @@ from dagster._core.remote_origin import (
     RemoteJobOrigin,
     RemoteRepositoryOrigin,
 )
-from dagster._utils.schedules import cron_string_iterator, schedule_execution_time_iterator
+from dagster._utils.schedules import cron_string_iterator
 from kortravelcommon.dagster import PROJECT_TAG
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_DATASETS
-from kortravelmap.providers.knps import PROVIDER_NAME as KNPS_PROVIDER_NAME
-from kortravelmap.settings import KorTravelMapSettings
 
 from kortravelmap.dagster.assets import FEATURE_LOAD_ASSETS, FEATURE_LOAD_RETRY_POLICY
 from kortravelmap.dagster.definitions import defs
@@ -44,15 +43,12 @@ from kortravelmap.dagster.schedule_factory import (
     queued_stale_after_seconds,
 )
 from kortravelmap.dagster.schedules import (
-    _KNPS_GEOMETRY_SCHEDULE,
-    _KNPS_POINT_SCHEDULE,
     DISABLED_FEATURE_LOAD_SCHEDULES,
     FEATURE_LOAD_SCHEDULE_SPECS,
     FEATURE_LOAD_SCHEDULES,
-    KNPS_DATASET_SCHEDULE_SPECS,
     KST_TIMEZONE,
-    SHARED_JOB_FEATURE_LOAD_SCHEDULES,
-    knps_schedule_binding,
+    _feature_load_job,
+    _feature_load_schedule_tags,
 )
 
 pytestmark = pytest.mark.filterwarnings(
@@ -70,11 +66,6 @@ def test_feature_load_asset_keys_registered() -> None:
         "feature_event_krheritage_events",
         "feature_place_mois_licenses",
         "feature_place_knps_points",
-        "feature_geometry_knps_records",
-        "feature_place_krforest_recreation_forests",
-        "feature_place_krforest_arboretums",
-        "feature_route_krforest_mountain_trails",
-        "feature_route_krforest_dulle_trails",
         "feature_place_standard_museums",
         "feature_place_standard_tourist_attractions",
         "feature_place_standard_parking_lots",
@@ -86,7 +77,6 @@ def test_feature_load_asset_keys_registered() -> None:
         "feature_place_datagokr_file_data",
         "feature_place_khoa_beaches",
         "feature_place_kor_travel_concierge_youtube",
-        "feature_notice_krforest_landslide_forecast_issues",
         "feature_place_mcst_culture",
         "feature_event_visitkorea_festivals",
     } <= asset_keys
@@ -218,22 +208,12 @@ def test_offline_upload_load_default_resources_registered() -> None:
 
 # T-RV-04b: provider별 live fetcher가 연결된 resource key. 나머지는 guard.
 _LIVE_PROVIDER_RESOURCE_KEYS = {
-    "krforest_welfare",
-    "knps_geosites",
     "datagokr_river_museums",
     "datagokr_visiting_breweries",
-    "krmount_points",
-    "krmount_courses",
     "krheritage_items",
     "krheritage_events",
     "mois_license_records",
-    "knps_point_records",
-    "knps_geometry_records",
-    "krforest_recreation_forests",
-    "krforest_arboretums",
-    "krforest_mountain_trails",
-    "krforest_dulle_trails",
-    "krforest_landslide_forecast_issues",
+    "knps_cultural_resources",
     "standard_museums",
     "standard_tourist_attractions",
     "standard_parking_lots",
@@ -281,7 +261,7 @@ def test_feature_load_schedules_registered_with_kst_cron() -> None:
     # **명시적으로 확인**한다 — 목록이 조용히 늘면 이 단언이 먼저 빨개져야 한다.
     expected = {
         spec.schedule_name: spec
-        for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS)
+        for spec in FEATURE_LOAD_SCHEDULE_SPECS
         if spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
     }
     disabled = {
@@ -339,9 +319,9 @@ def test_coalescing_schedule_skips_while_a_run_is_non_terminal() -> None:
     있었고, MANAGED는 Map이 쓰지 않는 외부 관리 run이다.
     """
     schedule = defs.resolve_schedule_def(
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+        "feature_event_visitkorea_festivals_daily_schedule"
     )
-    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+    job = defs.resolve_job_def("feature_event_visitkorea_festivals_job")
 
     with DagsterInstance.local_temp() as instance:
         for run_status in (
@@ -372,9 +352,9 @@ def test_coalescing_ignores_other_tenant_run() -> None:
     """
 
     schedule = defs.resolve_schedule_def(
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+        "feature_event_visitkorea_festivals_daily_schedule"
     )
-    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+    job = defs.resolve_job_def("feature_event_visitkorea_festivals_job")
 
     with DagsterInstance.local_temp() as instance:
         instance.create_run_for_job(
@@ -392,9 +372,9 @@ def test_coalescing_ignores_other_tenant_run() -> None:
 
 def test_coalescing_ignores_untagged_run() -> None:
     schedule = defs.resolve_schedule_def(
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+        "feature_event_visitkorea_festivals_daily_schedule"
     )
-    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+    job = defs.resolve_job_def("feature_event_visitkorea_festivals_job")
 
     with DagsterInstance.local_temp() as instance:
         instance.create_run_for_job(
@@ -409,52 +389,14 @@ def test_coalescing_ignores_untagged_run() -> None:
     assert len(tick.run_requests) == 1
 
 
-def test_shared_job_schedules_are_exactly_the_knps_dataset_families() -> None:
-    """job 단위 합치기를 빼는 것은 run_config만 바꿔 같은 job을 나눠 쓰는 schedule뿐이다."""
-    knps_jobs = {spec.job_name for spec in KNPS_DATASET_SCHEDULE_SPECS}
-    expected = {
-        spec.schedule_name
-        for spec in (*FEATURE_LOAD_SCHEDULE_SPECS, *KNPS_DATASET_SCHEDULE_SPECS)
-        if spec.job_name in knps_jobs and spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
-    }
-    assert expected == SHARED_JOB_FEATURE_LOAD_SCHEDULES
-    assert expected
-
-
-def test_knps_dataset_schedule_is_not_coalesced_by_a_sibling_dataset_run() -> None:
-    """같은 job의 앞 dataset run이 돌고 있어도 뒤 dataset tick은 run을 낸다(월 적재 누락 방지)."""
-    sibling = next(
-        spec for spec in KNPS_DATASET_SCHEDULE_SPECS
-        if spec.schedule_name not in DISABLED_FEATURE_LOAD_SCHEDULES
-    )
-    schedule = defs.resolve_schedule_def(sibling.schedule_name)
-    job = defs.resolve_job_def(sibling.job_name)
-
-    with DagsterInstance.local_temp() as instance:
-        instance.create_run_for_job(
-            job,
-            status=DagsterRunStatus.STARTED,
-            tags={"kor_travel_map.operation_key": job.name},
-            remote_job_origin=_remote_origin(job.name),
-        )
-        with build_schedule_context(instance=instance) as context:
-            tick = schedule.evaluate_tick(context)
-
-    assert tick.skip_message is None
-    assert len(tick.run_requests) == 1
-    assert tick.run_requests[0].run_config == dict(sibling.run_config or {})
-
-
-def test_every_other_map_schedule_coalesces() -> None:
-    """공유 job 예외 밖의 모든 schedule은 run 없이는 run을 내고, 같은 job run이 돌면 합친다.
+def test_every_map_schedule_coalesces() -> None:
+    """모든 schedule은 run 없이는 run을 내고, 같은 job run이 돌면 합친다.
 
     대조(run 없음 → 요청 1건)가 있어야 다른 이유로 skip하는 schedule이 이 검사를 공허하게
     통과하지 못한다.
     """
     seen = 0
     for schedule in defs.get_repository_def().schedule_defs:
-        if schedule.name in SHARED_JOB_FEATURE_LOAD_SCHEDULES:
-            continue
         job = defs.resolve_job_def(schedule.job_name)
         with DagsterInstance.local_temp() as instance:
             with build_schedule_context(instance=instance) as context:
@@ -475,9 +417,9 @@ def test_every_other_map_schedule_coalesces() -> None:
 def test_not_started_and_managed_runs_do_not_block_the_tick() -> None:
     """공용 ``ACTIVE_STATUSES`` 밖 — launch 전에 남은 NOT_STARTED는 tick을 영원히 막으면 안 된다."""
     schedule = defs.resolve_schedule_def(
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+        "feature_event_visitkorea_festivals_daily_schedule"
     )
-    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+    job = defs.resolve_job_def("feature_event_visitkorea_festivals_job")
 
     with DagsterInstance.local_temp() as instance:
         for run_status in (DagsterRunStatus.NOT_STARTED, DagsterRunStatus.MANAGED):
@@ -494,9 +436,9 @@ def test_not_started_and_managed_runs_do_not_block_the_tick() -> None:
 def test_origin_less_run_with_the_map_project_tag_blocks_the_tick() -> None:
     """remote origin이 없는 run은 공용 ``kortravelcommon/project=map`` tag로 Map 소유를 판정한다."""
     schedule = defs.resolve_schedule_def(
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+        "feature_event_visitkorea_festivals_daily_schedule"
     )
-    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+    job = defs.resolve_job_def("feature_event_visitkorea_festivals_job")
 
     with DagsterInstance.local_temp() as instance:
         instance.create_run_for_job(
@@ -516,11 +458,11 @@ def test_a_never_firing_cron_override_falls_back_to_the_floor() -> None:
 def test_a_long_queued_run_alone_does_not_block_forever() -> None:
     """멈춘 QUEUED run 하나만 남으면 cron 최소 간격 세 배(하한 30분) 뒤 한 번 더 띄운다."""
     schedule = defs.resolve_schedule_def(
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+        "feature_event_visitkorea_festivals_daily_schedule"
     )
-    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
-    # 가장 잦은 달(5~10월)이 매시 → 3시간.
-    assert queued_stale_after_seconds(schedule.cron_schedule) == 3 * 3600
+    job = defs.resolve_job_def("feature_event_visitkorea_festivals_job")
+    # 매일 → 3일.
+    assert queued_stale_after_seconds(schedule.cron_schedule) == 3 * 86400
     assert queued_stale_after_seconds("*/10 * * * *") == QUEUED_STALE_FLOOR_SECONDS
 
     with DagsterInstance.local_temp() as instance:
@@ -529,7 +471,7 @@ def test_a_long_queued_run_alone_does_not_block_forever() -> None:
         )
         with build_schedule_context(instance=instance) as context:
             fresh = schedule.evaluate_tick(context)
-        later = time.time() + 13 * 3600
+        later = time.time() + 4 * 86400
         with (
             patch("kortravelcommon.dagster.wall_clock", return_value=later),
             build_schedule_context(instance=instance) as context,
@@ -542,9 +484,9 @@ def test_a_long_queued_run_alone_does_not_block_forever() -> None:
 
 def test_coalescing_schedule_requests_run_without_non_terminal_run() -> None:
     schedule = defs.resolve_schedule_def(
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
+        "feature_event_visitkorea_festivals_daily_schedule"
     )
-    job = defs.resolve_job_def("feature_notice_krforest_landslide_forecast_issues_job")
+    job = defs.resolve_job_def("feature_event_visitkorea_festivals_job")
 
     with DagsterInstance.local_temp() as instance:
         with build_schedule_context(instance=instance) as context:
@@ -578,36 +520,18 @@ def test_job_definition_tags_carry_the_execution_manifest_declaration() -> None:
     launch(admin UI "지금 실행" → GraphQL)의 run tag는 job 정의 tag에서 온다. 선언이
     정의 tag에 없으면 그 run만 manifest가 operation 전체로 넓어져, guard가 실행하지도
     않을 member까지 running으로 만든다.
-
-    그래서 여기서는 helper가 아니라 **빌드된 job 정의 객체**(``defs.resolve_job_def``)
-    의 tag를 본다 — helper만 보면 ``define_asset_job(tags=...)`` 연결이 끊겨도 통과한다.
+    지금은 선언하는 spec이 없어 만든 spec으로 본다.
     """
-    declaring = [spec for spec in FEATURE_LOAD_SCHEDULE_SPECS if spec.execution_scopes]
-    # 선언하는 spec이 하나도 없으면 아래 루프가 공회전한다 — 전제를 단언으로 박는다.
-    assert {spec.job_name for spec in declaring} == {
-        "feature_place_knps_points_job",
-        "feature_geometry_knps_records_job",
-    }
-    for spec in declaring:
-        job_tags = defs.resolve_job_def(spec.job_name).tags
-        if spec.schedule_name in DISABLED_FEATURE_LOAD_SCHEDULES:
-            # 시계를 껐어도 **능력은 남는다** — 수동 launch가 여전히 manifest를
-            # 필요로 하므로 job 정의 tag는 그대로 검사한다. schedule 정의는 없다.
-            assert EXECUTION_SCOPES_TAG in job_tags
-            assert (
-                declared_execution_scopes(job_tags, boundary="test")
-                == spec.execution_scopes
-            )
-            continue
-        schedule_tags = defs.resolve_schedule_def(spec.schedule_name).tags
-        assert EXECUTION_SCOPES_TAG in job_tags, (
-            f"{spec.job_name} 정의 tag에 실행 manifest 선언이 없다 — "
-            "수동 launch가 operation 전체를 manifest로 잡는다"
-        )
-        assert job_tags[EXECUTION_SCOPES_TAG] == schedule_tags[EXECUTION_SCOPES_TAG]
-        assert (
-            declared_execution_scopes(job_tags, boundary="test") == spec.execution_scopes
-        )
+    scopes = (
+        DeclaredExecutionScope(
+            provider="python-datagokr-api",
+            dataset_key="datagokr_seoul_bookstores",
+            sync_scope="dataset_wide",
+        ),
+    )
+    spec = replace(FEATURE_LOAD_SCHEDULE_SPECS[0], execution_scopes=scopes)
+    for tags in (_feature_load_job(spec).tags, _feature_load_schedule_tags(spec)):
+        assert declared_execution_scopes(tags or {}, boundary="test") == scopes
 
 
 def test_specs_without_declaration_leave_the_manifest_tag_off() -> None:
@@ -626,60 +550,6 @@ def test_specs_without_declaration_leave_the_manifest_tag_off() -> None:
         assert EXECUTION_SCOPES_TAG not in defs.resolve_schedule_def(spec.schedule_name).tags
 
 
-def test_knps_schedule_binding_follows_the_operator_dataset_key_setting(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``KOR_TRAVEL_MAP_KNPS_*_DATASET_KEY`` 노브가 살아 있고, 한 값만 낳는다.
-
-    schedule이 run_config로 dataset을 고정하면서 이 노브는 죽을 수 있었다 —
-    ``knps_*_dataset_key``·``knps_*_records`` resource가 둘 다 run_config를 먼저
-    보기 때문이다. 그래서 run_config와 실행 manifest 선언을 같은 읽기에서 만든다.
-    이 테스트는 노브를 눌렀을 때 (1) run_config가 따라오고 (2) 선언이 **같은**
-    dataset을 가리키는지를 함께 본다.
-    """
-    monkeypatch.setenv("KOR_TRAVEL_MAP_KNPS_POINT_DATASET_KEY", "knps_campgrounds")
-
-    binding = knps_schedule_binding(
-        setting_name="knps_point_dataset_key",
-        dataset_key_resource="knps_point_dataset_key",
-        records_resource="knps_point_records",
-    )
-
-    assert binding.dataset_key == "knps_campgrounds"
-    assert binding.run_config == {
-        "resources": {
-            "knps_point_dataset_key": {"config": {"dataset_key": "knps_campgrounds"}},
-            "knps_point_records": {"config": {"dataset_key": "knps_campgrounds"}},
-        }
-    }
-    assert binding.execution_scopes == (
-        DeclaredExecutionScope(
-            provider=KNPS_PROVIDER_NAME,
-            dataset_key="knps_campgrounds",
-            sync_scope="dataset_wide",
-        ),
-    )
-
-
-def test_knps_schedule_specs_use_the_settings_dataset_key() -> None:
-    """schedule이 쓰는 KNPS dataset key는 settings 값과 **같은 객체에서** 나온다.
-
-    예전에는 ``schedules``에 상수 사본이 있어 ``settings`` 기본값과 갈라질 수 있었다.
-    지금은 사본이 없다는 것을 여기서 못 박는다.
-    """
-    settings = KorTravelMapSettings()
-    assert _KNPS_POINT_SCHEDULE.dataset_key == settings.knps_point_dataset_key
-    assert _KNPS_GEOMETRY_SCHEDULE.dataset_key == settings.knps_geometry_dataset_key
-
-    specs = {spec.job_name: spec for spec in FEATURE_LOAD_SCHEDULE_SPECS}
-    point = specs["feature_place_knps_points_job"]
-    geometry = specs["feature_geometry_knps_records_job"]
-    assert point.run_config == _KNPS_POINT_SCHEDULE.run_config
-    assert point.execution_scopes == _KNPS_POINT_SCHEDULE.execution_scopes
-    assert geometry.run_config == _KNPS_GEOMETRY_SCHEDULE.run_config
-    assert geometry.execution_scopes == _KNPS_GEOMETRY_SCHEDULE.execution_scopes
-
-
 def _global_run_timeout_seconds() -> int:
     """배에 실리는 `docker/dagster.yaml`의 run 전체 상한.
 
@@ -696,15 +566,13 @@ def _global_run_timeout_seconds() -> int:
     return timeout
 
 
-def _minimum_firing_interval_seconds(cron_schedule: str | tuple[str, ...]) -> float:
+def _minimum_firing_interval_seconds(cron_schedule: str) -> float:
     """이 cron이 두 발화 사이에 두는 **최소** 간격.
 
     `0 1,5,9 * * *`처럼 불균등한 cron이 있으므로 평균이나 첫 간격이 아니라 최소를
     본다. 계산은 Dagster 자신의 cron 엔진으로 한다 — scheduler가 실제로 쓰는 것과
-    갈라질 수 없다. cron이 여럿이면 가장 잦은 것으로 본다.
+    갈라질 수 없다.
     """
-    if not isinstance(cron_schedule, str):
-        return min(_minimum_firing_interval_seconds(cron) for cron in cron_schedule)
     start = datetime(2026, 1, 1, tzinfo=ZoneInfo(KST_TIMEZONE))
     iterator = cron_string_iterator(start.timestamp(), cron_schedule, KST_TIMEZONE)
     fires = [next(iterator) for _ in range(9)]
@@ -715,7 +583,7 @@ def _minimum_firing_interval_seconds(cron_schedule: str | tuple[str, ...]) -> fl
 
 
 def test_every_schedule_firing_faster_than_its_own_recovery_bound_is_protected() -> None:
-    """자기 회수 상한보다 빨리 발화하는 schedule은 합치기와 자체 상한을 갖는다.
+    """자기 회수 상한보다 빨리 발화하는 schedule은 자체 상한을 갖는다.
 
     이 검사는 리터럴 목록이었다 — job 이름 세 개를 손으로 적고 그 tag가 "7200"인지
     확인했다. 그것은 **적어 둔 셋만** 재고, 같은 조건의 네 번째 job은 보지 않는다.
@@ -727,10 +595,9 @@ def test_every_schedule_firing_faster_than_its_own_recovery_bound_is_protected()
     그래서 요구를 **유도**한다: 발화 간격이 전역 회수 상한보다 짧으면
     (= 다음 run이 뜰 때 이전 run이 아직 회수되지 않을 수 있으면)
 
-      - 합치기(공유 job 예외가 아님) — 미종료 run이 있으면 tick을 생략한다
       - `max_runtime_seconds` — 전역보다 이른 자체 상한
 
-    둘을 모두 요구한다. 세 출처(cron 문자열 · 전역 상한 · spec의 두 필드)를 엮으므로
+    을 요구한다(합치기는 모든 schedule이 한다). 두 출처(cron 문자열 · 전역 상한)를 엮으므로
     어느 쪽이 움직여도 빨개진다. 시간별 schedule을 새로 추가하고 보호를 잊으면
     추가되는 순간 빨갛다.
     """
@@ -743,12 +610,9 @@ def test_every_schedule_firing_faster_than_its_own_recovery_bound_is_protected()
         if interval >= global_timeout:
             # 다음 발화 전에 전역 상한이 이미 run을 회수한다.
             continue
-        coalesces = spec.schedule_name not in SHARED_JOB_FEATURE_LOAD_SCHEDULES
-        if not coalesces or spec.max_runtime_seconds is None:
+        if spec.max_runtime_seconds is None:
             unprotected.append(
-                f"{spec.job_name}(간격 {interval:.0f}s < 전역 {global_timeout}s, "
-                f"coalesce={coalesces}, "
-                f"max_runtime={spec.max_runtime_seconds})"
+                f"{spec.job_name}(간격 {interval:.0f}s < 전역 {global_timeout}s)"
             )
             continue
         assert spec.max_runtime_seconds <= global_timeout, spec.job_name
@@ -765,7 +629,7 @@ def test_every_schedule_firing_faster_than_its_own_recovery_bound_is_protected()
         assert schedule.tags[MAX_RUNTIME_SECONDS_TAG] == expected, spec.schedule_name
 
     assert not unprotected, (
-        "자기 회수 상한보다 빨리 발화하는데 합치기·자체 상한이 없는 schedule: "
+        "자기 회수 상한보다 빨리 발화하는데 자체 상한이 없는 schedule: "
         + " · ".join(unprotected)
         + ". 멈춘 run이 회수되기 전에 다음 run이 떠서 같은 job이 큐 슬롯을 여러 개 "
         "먹는다."
@@ -778,8 +642,7 @@ def test_datagokr_file_data_schedules_cover_all_curated_datasets() -> None:
         run_config = spec.run_config
         if run_config is None:
             continue
-        # run_config를 가진 spec이 datagokr뿐이라고 가정하지 않는다 — KNPS schedule도
-        # 실행 dataset을 run_config로 고정한다.
+        # run_config를 가진 spec이 datagokr뿐이라고 가정하지 않는다.
         datagokr_config = run_config["resources"].get("datagokr_file_data_dataset_key")
         if datagokr_config is None:
             continue
@@ -815,31 +678,6 @@ def test_datagokr_file_data_schedules_cover_all_curated_datasets() -> None:
                 },
             }
         }
-
-
-def test_landslide_schedule_is_hourly_in_season_and_every_four_hours_otherwise() -> None:
-    """5~10월은 매시, 나머지 달은 4시간마다다. 달이 바뀔 때 비거나 겹치지 않는다."""
-    schedule = defs.resolve_schedule_def(
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule"
-    )
-    zone = ZoneInfo(KST_TIMEZONE)
-    start = datetime(2027, 1, 1, tzinfo=zone)
-    end = datetime(2028, 1, 1, tzinfo=zone)
-    fires: list[datetime] = []
-    for tick in schedule_execution_time_iterator(
-        start.timestamp(), schedule.cron_schedule, KST_TIMEZONE
-    ):
-        if tick >= end:
-            break
-        fires.append(tick)
-
-    assert len(fires) == len(set(fires))
-    assert {tick.minute for tick in fires} == {20}
-    for month in range(1, 13):
-        hours = {tick.hour for tick in fires if tick.month == month}
-        assert hours == (set(range(24)) if 5 <= month <= 10 else {1, 5, 9, 13, 17, 21}), month
-    gaps = [later - earlier for earlier, later in zip(fires[:-1], fires[1:], strict=True)]
-    assert max(gaps) == timedelta(hours=4)
 
 
 def test_mois_localdata_source_sync_schedule_registered() -> None:

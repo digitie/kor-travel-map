@@ -1,4 +1,4 @@
-"""KNPS 보호지역의 바다 centroid 역지오 실패가 run 전체를 죽이지 않는다(#1450).
+"""바다에 걸친 구역의 centroid 역지오 실패가 run 전체를 죽이지 않는다(#1450).
 
 운영 1회 적재(2026-11-06)에서 해상 보호구역 134건이 ``reverse_geocode_failed``로 strict 검증에
 걸려 1,516행 전부가 롤백됐다. dataset spec이 ``drop``을 고르면 그 행만 세어 버리고 나머지를
@@ -57,13 +57,13 @@ def test_drop_dataset_uses_the_loss_bound_for_the_empty_answer_guard() -> None:
     assert ratio == 0.5
     assert _dataset_empty_reverse_ratio("strict") is None
     _raise_if_empty_answers_exceeded(
-        reverse, _stats(calls=450, empty=49), dataset_key="knps_protected_areas", ratio=ratio
+        reverse, _stats(calls=450, empty=49), dataset_key="sea_areas", ratio=ratio
     )
     with pytest.raises(Failure):
         _raise_if_empty_answers_exceeded(
-            reverse, _stats(calls=450, empty=49), dataset_key="knps_protected_areas"
+            reverse, _stats(calls=450, empty=49), dataset_key="sea_areas"
         )
     with pytest.raises(Failure):
         _raise_if_empty_answers_exceeded(
-            reverse, _stats(calls=450, empty=300), dataset_key="knps_protected_areas", ratio=ratio
+            reverse, _stats(calls=450, empty=300), dataset_key="sea_areas", ratio=ratio
         )

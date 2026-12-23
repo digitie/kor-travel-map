@@ -63,7 +63,7 @@ async def test_consistency_dedup_refresh_client_updates_queue_and_report(
         label="dagster-knps-temple",
         source_record_key="sr-knps-temple",
         provider="knps",
-        dataset_key="knps_visitor_centers",
+        dataset_key="knps_cultural_resources",
         name="불국사",
     )
     await _seed_feature_with_source(
@@ -78,7 +78,7 @@ async def test_consistency_dedup_refresh_client_updates_queue_and_report(
     dedup = await map_client.refresh_dedup_candidates_for_scope_pair(
         DedupRefreshScope(
             provider="knps",
-            dataset_key="knps_visitor_centers",
+            dataset_key="knps_cultural_resources",
             categories=(_TEMPLE_CAT,),
             limit=20,
         ),
@@ -134,7 +134,7 @@ async def test_dedup_refresh_compares_without_holding_a_connection_and_drops_sta
         label="stale-knps-temple",
         source_record_key="sr-stale-knps-temple",
         provider="knps",
-        dataset_key="knps_visitor_centers",
+        dataset_key="knps_cultural_resources",
         name="불국사",
     )
     await _seed_feature_with_source(
@@ -174,7 +174,7 @@ async def test_dedup_refresh_compares_without_holding_a_connection_and_drops_sta
     monkeypatch.setattr(client_mod, "list_dedup_eligible_feature_ids", _hide_then_check)
 
     dedup = await map_client.refresh_dedup_candidates_for_scope_pair(
-        DedupRefreshScope(provider="knps", dataset_key="knps_visitor_centers", limit=20),
+        DedupRefreshScope(provider="knps", dataset_key="knps_cultural_resources", limit=20),
         DedupRefreshScope(
             provider="krheritage", dataset_key="krheritage_heritage_features", limit=20
         ),
@@ -558,7 +558,7 @@ async def test_refresh_then_rescore_reapplies_each_rows_admission_rule(
         label="rescore-knps-temple",
         source_record_key="sr-rescore-knps-temple",
         provider="knps",
-        dataset_key="knps_visitor_centers",
+        dataset_key="knps_cultural_resources",
         name="불국사",
     )
     await _seed_feature_with_source(
@@ -573,7 +573,7 @@ async def test_refresh_then_rescore_reapplies_each_rows_admission_rule(
     scored_before = await map_client.current_database_time()
 
     refresh = await map_client.refresh_dedup_candidates_for_scope_pair(
-        DedupRefreshScope(provider="knps", dataset_key="knps_visitor_centers", limit=20),
+        DedupRefreshScope(provider="knps", dataset_key="knps_cultural_resources", limit=20),
         DedupRefreshScope(
             provider="krheritage", dataset_key="krheritage_heritage_features", limit=20
         ),

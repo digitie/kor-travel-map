@@ -35,7 +35,6 @@ _ENTRY_POINTS: dict[str, frozenset[str]] = {
     "datagokr": frozenset({"DataGoKrClient"}),
     "khoa": frozenset({"KhoaClient", "AsyncKhoaClient"}),
     "knps": frozenset({"KnpsClient"}),
-    "krforest": frozenset({"ForestClient"}),
     "krheritage": frozenset({"HeritageClient"}),
     "mcst": frozenset({"FileDataClient", "McstClient", "CultureOpenApiClient"}),
     "mois": frozenset({"LocalDataFileClient", "MoisClient"}),
@@ -46,9 +45,9 @@ _FACTORY = "outbound_provider_transport"
 _CLOSER = "aclose_outbound_transport"
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
-#: 2026-12-12 기준 생성 지점 수(fetcher 28 — client+hub 한 쌍 포함 — + MOIS sync 1 + GPX 1 = 30).
+#: 2026-12-23 기준 생성 지점 수(숲·산 원천을 뺀 뒤 24).
 #: 검사가 아무것도 못 보고 초록이 되지 않게 하한으로 둔다.
-_MIN_SITES = 30
+_MIN_SITES = 24
 
 
 def _entry_call(node: ast.AST) -> str | None:

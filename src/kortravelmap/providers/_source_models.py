@@ -31,13 +31,6 @@ PROVIDER_MODEL_BINDINGS: Final[Mapping[str, str]] = {
     "datagokr_file_data.DataGoKrFileDataRecord": "datagokr.models.PublicFileDataRecord",
     "khoa.OceanBeachInfoItem": "khoa.models.OceanBeachInfo",
     "knps.KnpsPointRecord": "knps.models.KnpsPlaceRecord",
-    "knps.KnpsGeometryRecord": "knps.models.KnpsGeoRecord",
-    "knps.KnpsCsvRow": "knps.models.CsvPreviewRow",
-    "knps.KnpsCsvPreview": "knps.models.CsvPreview",
-    "krforest.RecreationForestItem": "datagokr.models.PublicRecreationForest",
-    "krforest.ForestSpatialItem": "krforest.models.ForestSpatialPoint",
-    "krforest.ForestTrailItem": "krforest.models.ForestSpatialFeature",
-    "krforest_safety.LandslideForecastIssueItem": "krforest.models.LandslideForecastIssue",
     "krheritage.KrHeritageItemKey": "krheritage.models.heritage.HeritageKey",
     "krheritage.KrHeritageItem": "krheritage.models.heritage.HeritageDetail",
     "krheritage.KrHeritageEvent": "krheritage.models.event.HeritageEvent",
@@ -67,6 +60,6 @@ PROTOCOLS_WITHOUT_PROVIDER_MODEL: Final[Mapping[str, str]] = {
 }
 """provider 실모델과 결박되지 않는 Protocol과 그 사유.
 
-(옛 kma 전부 — raw dict 기반 row — 와 airkorea·krex 휴게소 기상·krforest 산악기상/
+(옛 kma 전부 — raw dict 기반 row — 와 airkorea·krex 휴게소 기상·산악기상/
 산불위험 Protocol은 ADR-105로 weather 기능과 함께 제거했다.)
 """

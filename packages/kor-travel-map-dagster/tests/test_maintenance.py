@@ -297,7 +297,7 @@ def test_consistency_dedup_refresh_job_executes_configured_scopes() -> None:
                             {
                                 "left": {
                                     "provider": "knps",
-                                    "dataset_key": "knps_visitor_centers",
+                                    "dataset_key": "knps_cultural_resources",
                                     "categories": ["01070100"],
                                 },
                                 "right": {
@@ -418,19 +418,14 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
     # 기본 cross-provider pair: KNPS 문화시설/사찰 ↔ 국가유산(canonical provider name).
     assert client.pairs[0][0].provider == "python-knps-api"
     assert client.pairs[0][1].provider == "python-krheritage-api"
-    # 자연휴양림 ↔ MOIS 관광숙박/리조트(category 좁힘).
-    assert client.pairs[1][0].provider == "python-krforest-api"
-    assert client.pairs[1][0].dataset_key == "krforest_recreation_forests"
-    assert client.pairs[1][1].provider == "python-mois-api"
-    assert client.pairs[1][1].categories == ("03010100", "03020100", "03020200")
     # 박물관/미술관 ↔ MOIS museums_and_art_galleries(01040000).
-    assert client.pairs[2][0].provider == "data.go.kr-standard"
-    assert client.pairs[2][0].dataset_key == "datagokr_museums"
-    assert client.pairs[2][1].provider == "python-mois-api"
-    assert client.pairs[2][1].categories == ("01040000",)
+    assert client.pairs[1][0].provider == "data.go.kr-standard"
+    assert client.pairs[1][0].dataset_key == "datagokr_museums"
+    assert client.pairs[1][1].provider == "python-mois-api"
+    assert client.pairs[1][1].categories == ("01040000",)
     # 관광지 ↔ MOIS 관광사업체(01000000).
-    assert client.pairs[3][0].dataset_key == "datagokr_tourist_attractions"
-    assert client.pairs[3][1].categories == ("01000000",)
+    assert client.pairs[2][0].dataset_key == "datagokr_tourist_attractions"
+    assert client.pairs[2][1].categories == ("01000000",)
     # 전통시장 쌍은 위치가 아니라 내용으로 찾는다(다른 PR이 pair를 더해도 깨지지 않게, #1459).
     market_pairs = {
         (right.provider, right.dataset_key, right.categories)
@@ -442,7 +437,7 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
         ("python-mois-api", None, ("05050000", "05030000")),
         ("data.go.kr-standard", "datagokr_tourist_attractions", ()),
     }
-    # TourAPI 관광지·문화시설·레포츠(#1459) — 기존 원천과 13쌍으로 비교한다. 양쪽 상한 40,000은
+    # TourAPI 관광지·문화시설·레포츠(#1459) — 기존 원천과 11쌍으로 비교한다. 양쪽 상한 40,000은
     # 1만 9천 건 전체를 덮는다(기본 5,000이면 최근 갱신분만 비교된다).
     tourapi = [
         (left, right)
@@ -453,7 +448,7 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
     assert tourapi
     assert {left.limit for left, _right in tourapi} == {40000}
     assert {right.limit for _left, right in tourapi} == {40000}
-    # (오른쪽 provider, dataset, 왼쪽 범주 접두사 집합) — 쌍 하나하나를 고정한다(13쌍).
+    # (오른쪽 provider, dataset, 왼쪽 범주 접두사 집합) — 쌍 하나하나를 고정한다(11쌍).
 
     def _prefixes(categories: tuple[str, ...]) -> frozenset[str]:
         return frozenset(code[:4] for code in categories)
@@ -462,17 +457,15 @@ def test_refresh_dedup_uses_default_scopes_when_config_empty() -> None:
         (right.provider, right.dataset_key or "", sorted(_prefixes(left.categories)))
         for left, right in tourapi
     )
-    assert len(tourapi) == 13
+    assert len(tourapi) == 11
     expected = [
         ("python-krheritage-api", "", ["0107"]),
         ("python-knps-api", "", ["0102"]),
-        ("python-krforest-api", "", ["0103", "0303"]),
         ("python-khoa-api", "", ["0105"]),
         ("python-mois-api", "", ["0108"]),  # 골프장
         ("python-mcst-api", "", ["0108"]),  # 골프장
         ("python-mois-api", "", ["0306"]),
         ("python-mcst-api", "", ["0306"]),
-        ("python-knps-api", "", ["0306"]),
         ("data.go.kr-standard", "datagokr_museums", ["0100", "0101", "0104", "0105", "0107"]),
         ("python-mcst-api", "", ["0100", "0101", "0104", "0105", "0107"]),
         ("python-mois-api", "", ["0100", "0101", "0104", "0107", "0108"]),
@@ -1294,23 +1287,6 @@ def _default_pair_calls() -> tuple[_Client, dict[_PairKey, dict[str, object]]]:
 @pytest.mark.parametrize(
     ("key", "radius", "match"),
     [
-        # 캠핑장: MOIS ↔ KNPS 국립공원 야영장.
-        (
-            ("python-mois-api", None, "python-knps-api", "knps_campgrounds"),
-            300.0,
-            "score_or_same_name",
-        ),
-        # 같은 이름의 휴양림 ↔ 수목원.
-        (
-            (
-                "python-krforest-api",
-                "krforest_recreation_forests",
-                "python-krforest-api",
-                "krforest_arboretums",
-            ),
-            1000.0,
-            "same_name",
-        ),
         # MCST 촬영지 ↔ 국가유산(T-DEDUP-MEDIA-HERITAGE: 도산서원 316 m·소수서원 32 m).
         (
             (
@@ -1398,15 +1374,6 @@ def test_default_pairs_include_1468_source_overlap_rules(
 
 
 
-def test_default_mois_knps_camping_pair_scopes_campground_codes() -> None:
-    _client, by_key = _default_pair_calls()
-    call = by_key[("python-mois-api", None, "python-knps-api", "knps_campgrounds")]
-    left = cast(DedupRefreshScope, call["left"])
-    assert left.categories
-    assert all(code.startswith("0306") for code in left.categories)
-    assert {"03060000", "03060100", "03060200"} <= set(left.categories)
-
-
 def test_default_pairs_compare_tourapi_festivals_with_heritage_events() -> None:
     # 2026-11-10 실측: TourAPI "담양 국가유산야행" ↔ 국가유산 행사 "담양 국가유산 야행" 같은 기간·
     # 325 m(정선·함안도 같다). 축제가 TourAPI 단독 원천이 되면서 두 event 원천이 겹친다.
@@ -1468,8 +1435,8 @@ def test_every_campground_pair_is_radius_blocked() -> None:
     # 쌍이 된다.
     _client, by_key = _default_pair_calls()
     campground = {key: call for key, call in by_key.items() if _campground_family_pair(call)}
-    # TourAPI 레포츠 캠핑장 3 + 고캠핑 4(MOIS ↔ KNPS 야영장은 위 반경 시험이 본다).
-    assert len(campground) == 7
+    # TourAPI 레포츠 캠핑장 2 + 고캠핑 3.
+    assert len(campground) == 5
     assert all(call.get("max_distance_m") == 300.0 for call in campground.values()), campground
 
 
@@ -1487,21 +1454,8 @@ def test_existing_pairs_keep_their_call_shape() -> None:
     # 2026-12-04 16 → 17: TourAPI 해수욕장 ↔ 해양수산부에 score_or_proximity — 탐색 반경 없음,
     # 근접 반경은 규칙 상수 PROXIMITY_RADIUS_M 600 m(ADR-129 결정 4 후속, T-BEACH-MERGE-OWNERSHIP).
     # 2026-12-22: 찾아가는 양조장 ↔ TourAPI 관광지·체험마을 두 쌍(300 m).
-    assert sum(1 for options in client.pair_options if options) == 18
-
-
-def test_default_trail_rule_uses_route_overlap_with_knps_authoritative() -> None:
-    client, _by_key = _default_pair_calls()
-    [(left, right, buffer_m, min_ratio)] = client.route_overlaps
-    assert (left.provider, left.dataset_key) == (
-        "python-krforest-api",
-        "krforest_mountain_trails",
-    )
-    assert (right.provider, right.dataset_key) == ("python-knps-api", "knps_trails")
-    assert buffer_m == 30.0
-    assert min_ratio == 0.5
-    # 왼쪽 상한이 국립공원 안 등산로(약 5천 건)를 덮는다.
-    assert left.limit >= 10_000
+    # 2026-12-23: 숲·산 이관으로 KNPS 야영장·산림청이 낀 네 쌍을 뺐다.
+    assert sum(1 for options in client.pair_options if options) == 14
 
 
 def test_configured_pair_dispatches_match_radius_and_route_overlap() -> None:

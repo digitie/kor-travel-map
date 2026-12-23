@@ -55,26 +55,14 @@ _RUNNING_SCHEDULES = (
     "consistency_dedup_refresh_daily_schedule",
     "feature_event_krheritage_events_monthly_schedule",
     "feature_event_visitkorea_festivals_daily_schedule",
-    "feature_geometry_knps_records_monthly_schedule",
-    "feature_geometry_knps_records_park_boundaries_monthly_schedule",
-    "feature_geometry_knps_records_protected_areas_monthly_schedule",
-    "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
     "feature_place_datagokr_seoul_bookstores_monthly_schedule",
     "feature_place_khoa_beaches_monthly_schedule",
-    "feature_place_knps_points_campgrounds_monthly_schedule",
     "feature_place_knps_points_cultural_resources_monthly_schedule",
-    "feature_place_knps_points_monthly_schedule",
-    "feature_place_knps_points_restrooms_monthly_schedule",
-    "feature_place_knps_points_shelters_monthly_schedule",
-    "feature_place_krforest_arboretums_monthly_schedule",
-    "feature_place_krforest_recreation_forests_monthly_schedule",
     "feature_place_mcst_culture_monthly_schedule",
     "feature_place_mois_licenses_monthly_schedule",
     "feature_place_standard_museums_monthly_schedule",
     "feature_place_standard_parking_lots_monthly_schedule",
     "feature_place_standard_tourist_attractions_monthly_schedule",
-    "feature_route_krforest_dulle_trails_monthly_schedule",
-    "feature_route_krforest_mountain_trails_monthly_schedule",
     "managed_file_scan_six_hourly_schedule",
     "manual_provider_dedup_detection_daily_schedule",
     "mois_localdata_source_sync_weekly_schedule",
@@ -406,7 +394,7 @@ def test_freeze_stops_every_map_instigator_and_unfreeze_restores_the_exact_snaps
     document = json.loads(snapshot.read_text(encoding="utf-8"))
     assert document["format"] == "ktm-dagster-freeze/v1"
     assert document["location"] == _MAP
-    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 44
+    assert document["count"] == len(_RUNNING_SCHEDULES) + len(_SENSORS) == 32
     recorded = {(e["kind"], e["name"]): e["status"] for e in document["instigators"]}
     assert recorded == before
 

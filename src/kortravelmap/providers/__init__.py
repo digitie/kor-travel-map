@@ -12,15 +12,13 @@ gateway 신규 생성 금지 (ADR-006).
 |------|--------------------|------|
 | ``datagokr_file_data`` | python-datagokr-api | data.go.kr fileData curated |
 | ``khoa`` | python-khoa-api | 해수욕장 place |
-| ``knps`` | python-knps-api | 국립공원 file dataset |
+| ``knps`` | python-knps-api | 국립공원 문화자원 place |
 | ``kor_travel_concierge`` | kor-travel-concierge | YouTube 장소 후보 |
-| ``krforest`` | python-krforest-api | 휴양림·수목원·등산로·둘레길 |
-| ``krforest_safety`` | python-krforest-api | 산사태 예보 notice |
 | ``krheritage`` | python-krheritage-api | 국가유산 place/area/event |
 | ``mcst`` | python-mcst-api | 문체부 파일데이터 CSV |
 | ``mois`` | python-mois-api | 인허가 LOCALDATA lifecycle |
 | ``standard_data`` | data.go.kr 표준데이터 | 표준데이터 5종 |
-| ``travel_content`` | krmount·knps·krforest·datagokr | 숲길·관광 장소 |
+| ``travel_content`` | python-datagokr-api | 강문화관·찾아가는 양조장 place |
 | ``tourapi_durunubi`` | python-visitkorea-api | TourAPI 두루누비 걷기·자전거 코스 route(ADR-130) |
 | ``tourapi_gocamping`` | python-visitkorea-api | TourAPI 고캠핑 캠핑장 place(ADR-130) |
 | ``tourapi_photo_gallery`` | python-visitkorea-api | 관광사진 보조 이미지(ADR-130) |
@@ -31,16 +29,14 @@ gateway 신규 생성 금지 (ADR-006).
 **표에 없는 모듈** — 변환 모듈이 아니라서 위 표에 넣지 않는다:
 
 - ``feature_operation_registry`` — DB operation key → Dagster handler 결박 registry (T-VN-33)
-- ``knps_name_translations`` — ``knps``가 쓰는 이름 대역표
-- ``_route_course`` — ``krforest``·``knps``가 함께 쓰는 등산 코스 bundle 조립(ADR-128)
 - ``_source_models`` — 위 변환 모듈들의 ``Protocol``이 어느 provider 실모델과 결박되는지
   선언하는 표. ``tests/lint/test_provider_protocol_conformance.py``가 이 선언과
   ``_provider_surface.json``(핀된 SHA의 provider 표면)을 대조한다.
 
-ADR-034의 9단계 **계획 순서**와 krforest dataset의 정본은
-``docs/architecture/provider-contract.md``다. C05A route와 C05D 산사태 notice 변환은
-이 namespace에서 구현한다. weather kind 변환(KMA·AirKorea·휴게소 기상·산악기상·
-산불위험)은 ADR-105로 제거했다 — 날씨 정본은 kor-travel-weather다.
+ADR-034의 9단계 **계획 순서**의 정본은 ``docs/architecture/provider-contract.md``다.
+숲·산 자료(산림청·숲길·국립공원 시설과 탐방로)는 kor-travel-forest가 맡는다. weather kind
+변환(KMA·AirKorea·휴게소 기상·산악기상·산불위험)은 ADR-105로 제거했다 — 날씨 정본은
+kor-travel-weather다.
 
 ADR 참조
 --------
@@ -70,17 +66,12 @@ from kortravelmap.providers.khoa import (
     beaches_to_bundles,
 )
 from kortravelmap.providers.knps import (
-    KNPS_GEOMETRY_DATASETS,
-    KNPS_PLACE_DATASETS,
-    KnpsGeometryRecord,
-    KnpsPointRecord,
-    knps_geometry_records_to_bundles,
-    knps_point_records_to_bundles,
-    knps_trail_courses_to_bundles,
-    resolve_cultural_resource_category,
+    PROVIDER_NAME as KNPS_PROVIDER_NAME,
 )
 from kortravelmap.providers.knps import (
-    PROVIDER_NAME as KNPS_PROVIDER_NAME,
+    KnpsPointRecord,
+    cultural_resources_to_bundles,
+    resolve_cultural_resource_category,
 )
 from kortravelmap.providers.kor_travel_concierge import (
     DATASET_KEY_YOUTUBE_PLACE_CANDIDATES,
@@ -89,36 +80,6 @@ from kortravelmap.providers.kor_travel_concierge import (
     KOR_TRAVEL_CONCIERGE_YOUTUBE_CATEGORY_FALLBACK,
     KorTravelConciergeFeatureItem,
     kor_travel_concierge_items_to_bundles,
-)
-from kortravelmap.providers.krforest import (
-    ARBORETUM_CATEGORY,
-    DATASET_KEY_ARBORETUMS,
-    DATASET_KEY_DULLE_TRAILS,
-    DATASET_KEY_MOUNTAIN_TRAILS,
-    DATASET_KEY_RECREATION_FORESTS,
-    FOREST_ROUTE_CATEGORY,
-    FOREST_ROUTE_MARKER_COLOR,
-    KRFOREST_MARKER_COLOR,
-    KRFOREST_PROVIDER_NAME,
-    RECREATION_FOREST_CATEGORY,
-    ForestSpatialItem,
-    ForestTrailItem,
-    RecreationForestItem,
-    arboretums_to_bundles,
-    dulle_trails_to_bundles,
-    forest_trails_to_bundles,
-    mountain_trail_courses_to_bundles,
-    mountain_trails_to_bundles,
-    recreation_forests_to_bundles,
-)
-from kortravelmap.providers.krforest_safety import (
-    LANDSLIDE_FORECAST_DATASET_KEY,
-    LANDSLIDE_FORECAST_MARKER_COLOR,
-    LANDSLIDE_FORECAST_MARKER_ICON,
-    LANDSLIDE_FORECAST_SOURCE_ENTITY_TYPE,
-    LandslideForecastIssueItem,
-    landslide_active_lineage_keys,
-    landslide_forecast_issues_to_bundles,
 )
 from kortravelmap.providers.krheritage import (
     DATASET_KEY_EVENT as KRHERITAGE_DATASET_KEY_EVENT,
@@ -308,34 +269,6 @@ __all__ = [
     "DATASET_KEY_VISITKOREA_ATTRACTIONS",
     "DATASET_KEY_TOURAPI_GOCAMPING",
     "gocamping_sites_to_bundles",
-    # krforest (T-RV-53, ADR-034 8단계 — 휴양림/수목원, MOIS-sibling)
-    "RecreationForestItem",
-    "ForestSpatialItem",
-    "ForestTrailItem",
-    "recreation_forests_to_bundles",
-    "arboretums_to_bundles",
-    "forest_trails_to_bundles",
-    "mountain_trail_courses_to_bundles",
-    "mountain_trails_to_bundles",
-    "dulle_trails_to_bundles",
-    "DATASET_KEY_RECREATION_FORESTS",
-    "DATASET_KEY_ARBORETUMS",
-    "DATASET_KEY_MOUNTAIN_TRAILS",
-    "DATASET_KEY_DULLE_TRAILS",
-    "RECREATION_FOREST_CATEGORY",
-    "ARBORETUM_CATEGORY",
-    "FOREST_ROUTE_CATEGORY",
-    "FOREST_ROUTE_MARKER_COLOR",
-    "KRFOREST_MARKER_COLOR",
-    "KRFOREST_PROVIDER_NAME",
-    # krforest safety (C05D — 산사태 예보 notice; 산악기상·산불위험은 ADR-105로 제거)
-    "LandslideForecastIssueItem",
-    "landslide_forecast_issues_to_bundles",
-    "landslide_active_lineage_keys",
-    "LANDSLIDE_FORECAST_DATASET_KEY",
-    "LANDSLIDE_FORECAST_SOURCE_ENTITY_TYPE",
-    "LANDSLIDE_FORECAST_MARKER_ICON",
-    "LANDSLIDE_FORECAST_MARKER_COLOR",
     "MCST_EXCLUDED_FILE_DATASETS",
     "MCST_FILE_DATASETS",
     "MCST_MARKER_COLOR",
@@ -361,13 +294,8 @@ __all__ = [
     "MOIS_MARKER_COLOR",
     # knps (Sprint 3 — 국립공원공단, ADR-028/034 ⑤)
     "KnpsPointRecord",
-    "KnpsGeometryRecord",
-    "knps_point_records_to_bundles",
-    "knps_geometry_records_to_bundles",
-    "knps_trail_courses_to_bundles",
+    "cultural_resources_to_bundles",
     "resolve_cultural_resource_category",
-    "KNPS_PLACE_DATASETS",
-    "KNPS_GEOMETRY_DATASETS",
     "KNPS_PROVIDER_NAME",
     # krheritage (Sprint 3 — 국가유산청, ADR-024/034 ⑥)
     "KrHeritageItem",

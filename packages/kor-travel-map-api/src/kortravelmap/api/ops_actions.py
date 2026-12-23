@@ -111,7 +111,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kortravelmap.api import dagster_schedule_service
 from kortravelmap.api.admin_roles import ADMIN, ALL_ROLES, OPERATOR
 from kortravelmap.api.auth import OPS_ACTOR
-from kortravelmap.api.dagster_graphql import CRON_SEPARATOR
 from kortravelmap.api.ops_failures import emit_signature_event
 
 if TYPE_CHECKING:
@@ -453,9 +452,6 @@ def schedule_allowed_actions(
     스케줄의 실행 설정·execution scope manifest로 1회 실행하는 종전 run-now라서다(공용
     ``target`` 재정의로 job에 보내면 schedule 실행 설정을 잃는다).
     """
-    # cron이 여럿인 schedule은 한 줄로 이은 글이라 입력란의 기본값(저장할 수 있는 cron)이 못 된다.
-    if current_cron is not None and CRON_SEPARATOR in current_cron:
-        current_cron = None
     set_cron = [
         item.model_copy(update={
             "params": [

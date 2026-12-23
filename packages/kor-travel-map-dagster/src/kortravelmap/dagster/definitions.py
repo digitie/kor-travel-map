@@ -9,12 +9,8 @@ from kortravelmap.settings import KorTravelMapSettings
 
 from dagster import (
     Definitions,
-    InitResourceContext,
     ResourceDefinition,
     resource,
-)
-from dagster import (
-    Field as DagsterField,
 )
 
 from .assets import FEATURE_LOAD_ASSETS
@@ -72,22 +68,10 @@ REQUIRED_RESOURCE_KEYS: Final[tuple[str, ...]] = (
     "mois_license_records",
     "mois_dataset_key",
     "mois_load_plan",
-    "knps_point_records",
-    "knps_point_dataset_key",
-    "knps_geometry_records",
-    "knps_geometry_dataset_key",
-    "krforest_recreation_forests",
-    "krforest_arboretums",
-    "krforest_welfare",
-    "knps_geosites",
+    "knps_cultural_resources",
     "datagokr_river_museums",
     "datagokr_visiting_breweries",
-    "krmount_points",
-    "krmount_courses",
-    "krforest_mountain_trails",
-    "krforest_dulle_trails",
     "tourapi_durunubi_courses",
-    "krforest_landslide_forecast_issues",
     "standard_museums",
     "standard_tourist_attractions",
     "standard_parking_lots",
@@ -116,12 +100,8 @@ DEFAULT_RESOURCE_VALUES: Final[dict[str, object]] = {
 }
 """운영 definitions가 교체하지 않아도 안전한 기본 resource 값."""
 
-# KNPS dataset key는 ``KorTravelMapSettings``에서 읽어 fetcher(``fetch_knps_*_records``)와
-# asset의 ``knps_*_dataset_key`` resource가 같은 dataset을 보게 한다(불일치 방지).
 # strict_address는 주소/좌표 검증 모드(strict/drop/off, #376)를 settings에서 읽는다.
 SETTINGS_VALUE_RESOURCES: Final[dict[str, str]] = {
-    "knps_point_dataset_key": "knps_point_dataset_key",
-    "knps_geometry_dataset_key": "knps_geometry_dataset_key",
     "provider_upstream_retry_budget_minimum": "provider_upstream_retry_budget_minimum",
     "provider_upstream_retry_budget_percent": "provider_upstream_retry_budget_percent",
     "strict_address": "dagster_address_validation",
@@ -163,31 +143,6 @@ def _value_resource(key: str, value: object) -> ResourceDefinition:
 
 
 def _settings_value_resource(key: str, attr: str) -> ResourceDefinition:
-    if attr in {"knps_point_dataset_key", "knps_geometry_dataset_key"}:
-
-        @resource(
-            config_schema={
-                "dataset_key": DagsterField(
-                    str,
-                    default_value="",
-                    is_required=False,
-                    description=(
-                        "operation registry가 launch 시 고정한 KNPS dataset key. "
-                        "비어 있으면 settings 값을 사용한다."
-                    ),
-                )
-            },
-            description=(
-                f"{key} resource 값을 run snapshot 또는 "
-                f"KorTravelMapSettings.{attr}에서 읽는다."
-            ),
-        )
-        def _knps_resource(context: InitResourceContext) -> object:
-            configured = context.resource_config.get("dataset_key")
-            return configured or getattr(KorTravelMapSettings(), attr)
-
-        return _knps_resource
-
     @resource(description=f"{key} resource 값을 ``KorTravelMapSettings.{attr}``에서 읽는다.")
     def _resource() -> object:
         return getattr(KorTravelMapSettings(), attr)

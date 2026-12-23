@@ -53,40 +53,16 @@ def _handler(job_name: str, asset_key: str) -> FeatureOperationHandlerBinding:
 
 
 _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
-    _handler("feature_place_krforest_welfare_job", "feature_place_krforest_welfare"),
-    _handler("feature_place_knps_geosites_job", "feature_place_knps_geosites"),
     _handler("feature_place_datagokr_river_museums_job", "feature_place_datagokr_river_museums"),
     _handler(
         "feature_place_datagokr_visiting_breweries_job", "feature_place_datagokr_visiting_breweries"
     ),
-    _handler("feature_place_krmount_points_job", "feature_place_krmount_points"),
-    _handler("feature_route_krmount_courses_job", "feature_route_krmount_courses"),
     _handler("feature_place_krheritage_items_job", "feature_place_krheritage_items"),
     _handler("feature_event_krheritage_events_job", "feature_event_krheritage_events"),
     _handler("feature_place_mois_licenses_job", "feature_place_mois_licenses"),
     _handler(
-        "feature_place_krforest_recreation_forests_job",
-        "feature_place_krforest_recreation_forests",
-    ),
-    _handler(
-        "feature_place_krforest_arboretums_job",
-        "feature_place_krforest_arboretums",
-    ),
-    _handler(
-        "feature_route_krforest_mountain_trails_job",
-        "feature_route_krforest_mountain_trails",
-    ),
-    _handler(
-        "feature_route_krforest_dulle_trails_job",
-        "feature_route_krforest_dulle_trails",
-    ),
-    _handler(
         "feature_route_tourapi_durunubi_courses_job",
         "feature_route_tourapi_durunubi_courses",
-    ),
-    _handler(
-        "feature_notice_krforest_landslide_forecast_issues_job",
-        "feature_notice_krforest_landslide_forecast_issues",
     ),
     _handler("feature_place_standard_museums_job", "feature_place_standard_museums"),
     _handler(
@@ -141,7 +117,6 @@ _HANDLER_BINDINGS: Final[tuple[FeatureOperationHandlerBinding, ...]] = (
         "feature_place_datagokr_file_data",
     ),
     _handler("feature_place_knps_points_job", "feature_place_knps_points"),
-    _handler("feature_geometry_knps_records_job", "feature_geometry_knps_records"),
     _handler("feature_place_mcst_culture_job", "feature_place_mcst_culture"),
 )
 

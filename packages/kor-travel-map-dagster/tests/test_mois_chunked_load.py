@@ -666,11 +666,6 @@ def test_plan_selection_is_a_subset_and_unknown_names_are_rejected() -> None:
 
 def test_run_sizing_defaults_stay_under_the_run_cap() -> None:
     """기본 상한이 run 상한(6시간)보다 충분히 작고, 동시성은 보수적이다."""
-    from kortravelmap.dagster.schedules import (
-        FEATURE_LOAD_SCHEDULE_SPECS,
-        SHARED_JOB_FEATURE_LOAD_SCHEDULES,
-    )
-
     settings = KorTravelMapSettings()
     assert settings.mois_geocode_concurrency == 2
     assert settings.mois_load_run_budget_seconds == 14_400
@@ -680,10 +675,6 @@ def test_run_sizing_defaults_stay_under_the_run_cap() -> None:
     field_info = KorTravelMapSettings.model_fields["mois_load_run_budget_seconds"]
     le = next(m.le for m in field_info.metadata if hasattr(m, "le"))
     assert le < run_cap, "상한을 run cap 이상으로 올릴 수 있으면 마지막 chunk가 run을 넘긴다"
-
-    spec = next(s for s in FEATURE_LOAD_SCHEDULE_SPECS if s.job_name == chunked.MOIS_LOAD_JOB_NAME)
-    # 이어 달리기 run 중 월간 tick은 합친다(공용 schedule_factory 합치기).
-    assert spec.schedule_name not in SHARED_JOB_FEATURE_LOAD_SCHEDULES
 
 
 def test_the_asset_retries_once_and_declares_the_plan() -> None:

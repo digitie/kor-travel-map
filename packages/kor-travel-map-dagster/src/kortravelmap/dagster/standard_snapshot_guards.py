@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from dagster import Failure
@@ -77,9 +77,6 @@ class RetirementCheck:
     max_absent_ratio: float
     missing_groups: tuple[str, ...] = ()
     group_previous: Mapping[str, int] | None = None
-    explained_absent: tuple[str, ...] = ()
-    """이번 snapshot에 없지만 호출자가 이유를 아는 직전 활성 entity(키 규칙 변경·의도한 거름).
-    ``absent``에 세지 않는다 — 그래도 적재는 이들을 은퇴시킨다."""
 
     @property
     def absent_ratio(self) -> float:
@@ -103,8 +100,6 @@ class RetirementCheck:
             "retire_guard_max_absent_ratio": self.max_absent_ratio,
             "retire_guard_missing_institutions": list(self.missing_groups),
             "retire_guard_disabled": self.disabled,
-            "retire_guard_explained_absent": len(self.explained_absent),
-            "retire_guard_explained_absent_ids": list(self.explained_absent[:40]),
         }
 
 
@@ -189,17 +184,12 @@ async def guard_snapshot_retirement(
     max_absent_ratio: float,
     label: str,
     env_name: str,
-    explains_absent: Callable[[str, Collection[str]], bool] | None = None,
     group_of: Callable[[Mapping[str, Any]], str | None] = standard_institution_of,
     min_group_active: int = RETIRE_GROUP_MIN_ACTIVE,
 ) -> RetirementCheck:
     """DB의 직전 활성 원본을 읽어 :func:`check_snapshot_retirement` → 안전하지 않으면 멈춘다.
 
     읽지 못하면(client에 ``read_current_source_records``가 없음) 은퇴 판단 근거가 없으므로 멈춘다.
-
-    ``explains_absent(직전 entity id, 이번 snapshot id 집합)``가 참인 부재는 원천 결손이 아니라
-    호출자가 아는 변화(자연키 규칙 변경·의도한 거름)라 부재 비율에서 뺀다 — metadata에 따로 남고,
-    적재는 그대로 은퇴시킨다. 설명하지 못한 부재만 가드가 센다.
 
     ``group_of``는 "통째로 빠지면 원천 결손"으로 볼 묶음(기본 제공기관)이다 — 해양수산부 해수욕장은
     시도별로 페이지를 돌므로 시도(:func:`khoa_beach_sido_of`)다. ``min_group_active``는 통째 부재를
@@ -225,20 +215,9 @@ async def guard_snapshot_retirement(
         if getattr(record, "withdrawn_at", None) is None
     }
     snapshot_ids = {str(bundle.source_record.source_entity_id) for bundle in bundles}
-    explained = (
-        tuple(
-            sorted(
-                entity_id
-                for entity_id in previous
-                if entity_id not in snapshot_ids and explains_absent(entity_id, snapshot_ids)
-            )
-        )
-        if explains_absent is not None
-        else ()
-    )
     check = check_snapshot_retirement(
         previous,
-        snapshot_ids | set(explained),
+        snapshot_ids,
         [
             group
             for bundle in bundles
@@ -247,8 +226,6 @@ async def guard_snapshot_retirement(
         max_absent_ratio=max_absent_ratio,
         min_group_active=min_group_active,
     )
-    if explained:
-        check = replace(check, explained_absent=explained)
     refuse_unsafe_retirement(check, label=label, env_name=env_name)
     return check
 

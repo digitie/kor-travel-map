@@ -38,25 +38,6 @@ PENDING_FIRST_LOAD = frozenset(
 )
 
 
-#: forest로 옮기는 숲·산 자료의 schedule. 이관이 끝날 때까지 돌리지 않는다.
-FOREST_HANDOVER = frozenset(
-    {
-        "feature_geometry_knps_records_monthly_schedule",
-        "feature_geometry_knps_records_protected_areas_monthly_schedule",
-        "feature_place_knps_geosites_monthly_schedule",
-        "feature_place_knps_points_campgrounds_monthly_schedule",
-        "feature_place_knps_points_monthly_schedule",
-        "feature_place_knps_points_restrooms_monthly_schedule",
-        "feature_place_knps_points_shelters_monthly_schedule",
-        "feature_place_krforest_arboretums_monthly_schedule",
-        "feature_place_krforest_recreation_forests_monthly_schedule",
-        "feature_place_krforest_welfare_monthly_schedule",
-        "feature_route_krforest_dulle_trails_monthly_schedule",
-        "feature_route_krforest_mountain_trails_monthly_schedule",
-    }
-)
-
-
 def test_running_by_default_names_are_real_schedules() -> None:
     registered = {schedule.name for schedule in defs.schedules}
     missing = sorted(RUNNING_BY_DEFAULT_SCHEDULES - registered)
@@ -69,9 +50,9 @@ def test_every_schedule_default_comes_from_the_list() -> None:
 
 
 def test_prod_audit_counts() -> None:
-    """감사된 49개에서 Weather 7개, 교통 11개, 숲·산 10개를 뺐다."""
+    """감사된 49개에서 Weather 7개, 교통 11개, 숲·산 11개를 뺐다."""
 
-    assert len(RUNNING_BY_DEFAULT_SCHEDULES) == 21
+    assert len(RUNNING_BY_DEFAULT_SCHEDULES) == 20
     running = {
         schedule.name
         for schedule in defs.schedules
@@ -88,19 +69,22 @@ def test_pending_and_disabled_schedules_stay_stopped() -> None:
         assert by_name[name].default_status == DefaultScheduleStatus.STOPPED, name
 
 
-def test_forest_handover_schedules_stay_stopped() -> None:
-    """Map에 남는 산사태 예보와 국립공원 문화자원만 계속 돈다."""
+def test_cultural_resources_keep_their_stored_schedule_name() -> None:
+    """Dagster에 저장된 켜짐 상태와 cron override가 이 이름에 묶여 있다.
 
-    by_name = {schedule.name: schedule for schedule in defs.schedules}
-    for name in sorted(FOREST_HANDOVER):
-        assert by_name[name].default_status == DefaultScheduleStatus.STOPPED, name
-    running = {
-        name for name in RUNNING_BY_DEFAULT_SCHEDULES if "krforest" in name or "knps" in name
-    }
-    assert running == {
-        "feature_notice_krforest_landslide_forecast_issues_six_daily_schedule",
-        "feature_place_knps_points_cultural_resources_monthly_schedule",
-    }
+    같은 job의 옛 기본 일정(``feature_place_knps_points_monthly_schedule``)은 꺼진 채 저장돼
+    있어, 그 이름을 다시 쓰면 문화자원 수집이 조용히 멈춘다.
+    """
+    [schedule] = [s for s in defs.schedules if s.job_name == "feature_place_knps_points_job"]
+    assert schedule.name == "feature_place_knps_points_cultural_resources_monthly_schedule"
+    assert schedule.cron_schedule == "49 3 3 * *"
+    assert schedule.default_status == DefaultScheduleStatus.RUNNING
+
+
+def test_forest_collections_are_gone() -> None:
+    """숲·산 자료는 kor-travel-forest가 수집한다."""
+    names = {s.name for s in defs.schedules} | {s.job_name for s in defs.schedules}
+    assert not {n for n in names if any(k in n for k in ("krforest", "krmount", "geosites"))}
 
 
 def test_helper_defaults_unknown_names_to_stopped() -> None:

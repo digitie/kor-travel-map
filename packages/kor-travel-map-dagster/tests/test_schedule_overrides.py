@@ -67,10 +67,6 @@ def test_cron_for_schedule_prefers_db_override(monkeypatch: pytest.MonkeyPatch) 
     assert schedule_overrides.cron_for_schedule("sched_a", "0 0 * * *") == "5 4 * * *"
     # override가 없으면 코드 기본값으로 fallback한다.
     assert schedule_overrides.cron_for_schedule("sched_b", "0 0 * * *") == "0 0 * * *"
-    # 기본 cron이 여럿이어도 override 하나가 통째로 덮는다.
-    seasonal = ("20 * * 5-10 *", "20 1 * 1-4,11,12 *")
-    assert schedule_overrides.cron_for_schedule("sched_a", seasonal) == "5 4 * * *"
-    assert schedule_overrides.cron_for_schedule("sched_b", seasonal) == list(seasonal)
 
 
 def test_load_schedule_cron_overrides_fails_closed_when_required(

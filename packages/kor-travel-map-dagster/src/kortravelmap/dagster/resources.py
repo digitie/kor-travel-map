@@ -38,10 +38,6 @@ from kortravelmap.infra.provider_credentials import (
     effective_credential,
 )
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_PROVIDER_NAME
-from kortravelmap.providers.knps import (
-    KNPS_GEOMETRY_DATASET_KEYS,
-    KNPS_POINT_DATASET_KEYS,
-)
 from kortravelmap.providers.standard_data import (
     DATASET_KEY_CITY_PARKS,
     DATASET_KEY_MUSEUMS,
@@ -73,20 +69,10 @@ from .provider_fetchers import (
     fetch_datagokr_river_museums,
     fetch_datagokr_visiting_breweries,
     fetch_khoa_beaches,
-    fetch_knps_geometry_records,
-    fetch_knps_geosites,
-    fetch_knps_point_records,
+    fetch_knps_cultural_resources,
     fetch_kor_travel_concierge_youtube_features,
-    fetch_krforest_arboretums,
-    fetch_krforest_dulle_trails,
-    fetch_krforest_landslide_forecast_issues,
-    fetch_krforest_mountain_trails,
-    fetch_krforest_recreation_forests,
-    fetch_krforest_welfare,
     fetch_krheritage_events,
     fetch_krheritage_items,
-    fetch_krmount_courses,
-    fetch_krmount_points,
     fetch_mcst_culture_records,
     fetch_mois_license_records,
     fetch_standard_city_parks,
@@ -195,46 +181,10 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         note="MOIS는 LOCALDATA file download/source DB refresh 후 PlaceRecord stream이 필요하다.",
     ),
     ProviderRecordResourceSpec(
-        resource_key="knps_point_records",
+        resource_key="knps_cultural_resources",
         provider_package="python-knps-api",
-        dataset_key="knps_visitor_centers",
-        note="KNPS는 keyless file dataset이며 parser/typed record resource wiring이 필요하다.",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="knps_geometry_records",
-        provider_package="python-knps-api",
-        dataset_key="knps_trails",
-        note="KNPS geometry는 SHP/CSV parser가 WGS84 WKT typed record를 제공해야 한다.",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="krforest_recreation_forests",
-        # provider·dataset은 카탈로그 신원이라 그대로 둔다 — 원천 호출은 python-datagokr-api다.
-        provider_package="python-krforest-api",
-        dataset_key="krforest_recreation_forests",
-        note=(
-            "전국휴양림표준데이터(15013111) 포털 공개 파일(python-datagokr-api) — 서비스키 불필요. "
-            "Open API tn_pubr_public_rcrfrst_api는 운영 키 403."
-        ),
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="krforest_arboretums",
-        provider_package="python-krforest-api",
-        dataset_key="krforest_arboretums",
-        setting_names=("data_go_kr_service_key",),
-        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
-        note="수목원은 SHP file 다운로드/파싱(provider geo extra 필요할 수 있음).",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="krforest_welfare",
-        provider_package="python-krforest-api",
-        dataset_key="krforest_welfare",
-        note="산림복지진흥원 소속기관",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="knps_geosites",
-        provider_package="python-knps-api",
-        dataset_key="knps_geosites",
-        note="국가지질공원 지질명소",
+        dataset_key="knps_cultural_resources",
+        note="국립공원 문화자원 공개 파일 — 키가 필요 없다.",
     ),
     ProviderRecordResourceSpec(
         resource_key="datagokr_river_museums",
@@ -247,44 +197,6 @@ PROVIDER_RECORD_RESOURCE_SPECS: tuple[ProviderRecordResourceSpec, ...] = (
         provider_package="python-datagokr-api",
         dataset_key="datagokr_visiting_breweries",
         note="찾아가는 양조장",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="krmount_points",
-        provider_package="python-krmount-api",
-        dataset_key="krmount_points",
-        setting_names=("data_go_kr_service_key",),
-        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
-        note="숲길 POI",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="krmount_courses",
-        provider_package="python-krmount-api",
-        dataset_key="krmount_courses",
-        note="숲길 GPX 코스",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="krforest_mountain_trails",
-        provider_package="python-krforest-api",
-        dataset_key="krforest_mountain_trails",
-        setting_names=("data_go_kr_service_key",),
-        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
-        note="PBD0000041 중첩 SHP aggregate를 route geometry로 파싱한다.",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="krforest_dulle_trails",
-        provider_package="python-krforest-api",
-        dataset_key="krforest_dulle_trails",
-        setting_names=("data_go_kr_service_key",),
-        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
-        note="PBD0000031 SHP aggregate를 route geometry로 파싱한다.",
-    ),
-    ProviderRecordResourceSpec(
-        resource_key="krforest_landslide_forecast_issues",
-        provider_package="python-krforest-api",
-        dataset_key="krforest_landslide_forecast_issues",
-        setting_names=("data_go_kr_service_key",),
-        source_env_names=("DATA_GO_KR_SERVICE_KEY",),
-        note="산사태 예보발령·해제 notice snapshot을 6회/일 적재한다.",
     ),
     ProviderRecordResourceSpec(
         resource_key="standard_museums",
@@ -573,62 +485,6 @@ _DATAGOKR_FILE_DATA_CONFIG_SCHEMA = {
     )
 }
 
-_KNPS_DATASET_CONFIG_SCHEMA = {
-    "dataset_key": DagsterField(
-        str,
-        default_value="",
-        is_required=False,
-        description=(
-            "operation registry가 launch 시 고정한 KNPS dataset key. "
-            "비어 있으면 settings 값을 사용한다."
-        ),
-    )
-}
-
-
-def _build_knps_record_resource(
-    spec: ProviderRecordResourceSpec,
-    fetch: Callable[[KorTravelMapSettings], Iterable[Any] | AsyncIterator[Any]],
-    *,
-    setting_name: str,
-    allowed_dataset_keys: frozenset[str],
-) -> ResourceDefinition:
-    """registry가 고정한 KNPS dataset snapshot으로 fetcher를 실행한다."""
-
-    @resource(
-        required_resource_keys={
-            "feature_operation_guard",
-            "kor_travel_map_client",
-        },
-        config_schema=_KNPS_DATASET_CONFIG_SCHEMA,
-        description=(
-            f"{spec.resource_key} provider record live fetcher "
-            f"({spec.provider_package}, launch-time dataset snapshot)."
-        ),
-    )
-    def _resource(context: InitResourceContext) -> Iterable[Any] | AsyncIterator[Any]:
-        guard = ensure_feature_operation_guard_for_provider(
-            context,
-            boundary=spec.resource_key,
-        )
-        if guard.disabled_datasets:
-            return ()  # 정책이 꺼진 run은 asset 본문 시작에서 멈춘다. 원천은 부르지 않는다.
-        settings = KorTravelMapSettings()
-        configured = context.resource_config.get("dataset_key")
-        dataset_key = str(configured or getattr(settings, setting_name))
-        if dataset_key not in allowed_dataset_keys:
-            raise RuntimeError(
-                f"KNPS operation registry에 없는 dataset snapshot: {dataset_key!r}"
-            )
-        resolved_settings = settings.model_copy(update={setting_name: dataset_key})
-        records = fetch(resolved_settings)
-        if isinstance(records, Iterator):
-            return _ProviderRecordIterable(records)
-        return records
-
-    return _resource
-
-
 def _datagokr_file_data_dataset_key(
     context: InitResourceContext, settings: KorTravelMapSettings
 ) -> str:
@@ -707,7 +563,7 @@ _KRHERITAGE_ITEMS_SPEC: ProviderRecordResourceSpec = next(
 """krheritage 국가유산 본체 spec 참조 (live resource override용, #380).
 
 khs.go.kr search/detail은 keyless라 spec.setting_names가 비어 있어 live guard
-활성 판정(all(...) over empty)은 항상 True — knps file dataset과 동일 패턴.
+활성 판정(all(...) over empty)은 항상 True (키 없는 공개 파일).
 """
 
 PROVIDER_RECORD_RESOURCE_DEFINITIONS["krheritage_items"] = (
@@ -801,69 +657,15 @@ def mois_license_records_resource(context: InitResourceContext) -> Iterable[Any]
 
 PROVIDER_RECORD_RESOURCE_DEFINITIONS["mois_license_records"] = mois_license_records_resource
 
-_KNPS_POINT_RECORDS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "knps_point_records"
-)
-_KNPS_GEOMETRY_RECORDS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "knps_geometry_records"
-)
-# KNPS file dataset은 keyless(공개) — spec.setting_names가 비어 있어 live guard
-# 활성 판정(all(...) over empty)은 항상 True. provider(python-knps-api>=0.2)가
-# 헤더 정규화 typed record(KnpsPlaceRecord/KnpsGeoRecord)를 노출하므로 krtour는
-# best-guess 컬럼 매핑 없이 그대로 소비한다.
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["knps_point_records"] = (
-    _build_knps_record_resource(
-        _KNPS_POINT_RECORDS_SPEC,
-        fetch_knps_point_records,
-        setting_name="knps_point_dataset_key",
-        allowed_dataset_keys=KNPS_POINT_DATASET_KEYS,
-    )
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["knps_geometry_records"] = (
-    _build_knps_record_resource(
-        _KNPS_GEOMETRY_RECORDS_SPEC,
-        fetch_knps_geometry_records,
-        setting_name="knps_geometry_dataset_key",
-        allowed_dataset_keys=KNPS_GEOMETRY_DATASET_KEYS,
-    )
-)
-
-_KRFOREST_RECREATION_FORESTS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "krforest_recreation_forests"
-)
-_KRFOREST_ARBORETUMS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "krforest_arboretums"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["krforest_recreation_forests"] = (
+PROVIDER_RECORD_RESOURCE_DEFINITIONS["knps_cultural_resources"] = (
     build_provider_record_live_resource(
-        _KRFOREST_RECREATION_FORESTS_SPEC,
-        fetch_krforest_recreation_forests,
+        next(
+            spec
+            for spec in PROVIDER_RECORD_RESOURCE_SPECS
+            if spec.resource_key == "knps_cultural_resources"
+        ),
+        fetch_knps_cultural_resources,
     )
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["krforest_arboretums"] = (
-    build_provider_record_live_resource(
-        _KRFOREST_ARBORETUMS_SPEC,
-        fetch_krforest_arboretums,
-    )
-)
-
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["krforest_welfare"] = build_provider_record_live_resource(
-    next(
-        spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "krforest_welfare"
-    ),
-    fetch_krforest_welfare,
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["knps_geosites"] = build_provider_record_live_resource(
-    next(spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "knps_geosites"),
-    fetch_knps_geosites,
 )
 PROVIDER_RECORD_RESOURCE_DEFINITIONS["datagokr_river_museums"] = (
     build_provider_record_live_resource(
@@ -885,50 +687,6 @@ PROVIDER_RECORD_RESOURCE_DEFINITIONS["datagokr_visiting_breweries"] = (
         fetch_datagokr_visiting_breweries,
     )
 )
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["krmount_points"] = build_provider_record_live_resource(
-    next(spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "krmount_points"),
-    fetch_krmount_points,
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["krmount_courses"] = build_provider_record_live_resource(
-    next(spec for spec in PROVIDER_RECORD_RESOURCE_SPECS if spec.resource_key == "krmount_courses"),
-    fetch_krmount_courses,
-)
-_KRFOREST_MOUNTAIN_TRAILS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "krforest_mountain_trails"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["krforest_mountain_trails"] = (
-    build_provider_record_live_resource(
-        _KRFOREST_MOUNTAIN_TRAILS_SPEC,
-        fetch_krforest_mountain_trails,
-    )
-)
-
-_KRFOREST_DULLE_TRAILS_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "krforest_dulle_trails"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["krforest_dulle_trails"] = (
-    build_provider_record_live_resource(
-        _KRFOREST_DULLE_TRAILS_SPEC,
-        fetch_krforest_dulle_trails,
-    )
-)
-
-_KRFOREST_LANDSLIDE_FORECAST_SPEC: ProviderRecordResourceSpec = next(
-    spec
-    for spec in PROVIDER_RECORD_RESOURCE_SPECS
-    if spec.resource_key == "krforest_landslide_forecast_issues"
-)
-PROVIDER_RECORD_RESOURCE_DEFINITIONS["krforest_landslide_forecast_issues"] = (
-    build_provider_record_live_resource(
-        _KRFOREST_LANDSLIDE_FORECAST_SPEC,
-        fetch_krforest_landslide_forecast_issues,
-    )
-)
-
 _STANDARD_MUSEUMS_SPEC: ProviderRecordResourceSpec = next(
     spec
     for spec in PROVIDER_RECORD_RESOURCE_SPECS
@@ -1165,7 +923,7 @@ _MCST_CULTURE_RECORDS_SPEC: ProviderRecordResourceSpec = next(
 """MCST 파일데이터 spec 참조 (live resource override용, #395).
 
 CSV 파일 다운로드는 keyless라 spec.setting_names가 비어 있어 live guard
-활성 판정(all(...) over empty)은 항상 True — knps/krheritage items와 동일 패턴.
+활성 판정(all(...) over empty)은 항상 True — krheritage items와 동일 패턴.
 """
 
 PROVIDER_RECORD_RESOURCE_DEFINITIONS["mcst_culture_records"] = (

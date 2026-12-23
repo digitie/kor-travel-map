@@ -720,9 +720,9 @@ _SCHEDULES_GRAPHQL_PAYLOAD: dict[str, Any] = {
             "location": {"name": "kortravelmap.dagster.definitions"},
             "schedules": [
                 {
-                    "name": ("feature_place_krforest_arboretums_monthly_schedule"),
-                    "cronSchedule": "15 4 4 * *",
-                    "pipelineName": "feature_place_krforest_arboretums_job",
+                    "name": ("feature_place_khoa_beaches_monthly_schedule"),
+                    "cronSchedule": "30 3 9 * *",
+                    "pipelineName": "feature_place_khoa_beaches_job",
                     "mode": "default",
                     "executionTimezone": "Asia/Seoul",
                     "defaultStatus": "RUNNING",
@@ -790,7 +790,7 @@ _RUNS_GRAPHQL_PAYLOAD: dict[str, Any] = {
                 {
                     "runId": "run-1",
                     "repositoryOrigin": _MAP_RUN_ORIGIN,
-                    "jobName": "feature_place_krforest_arboretums_job",
+                    "jobName": "feature_place_khoa_beaches_job",
                     "status": "FAILURE",
                     "startTime": 1.0,
                     "endTime": 2.0,
@@ -800,7 +800,7 @@ _RUNS_GRAPHQL_PAYLOAD: dict[str, Any] = {
                 {
                     "runId": "run-2",
                     "repositoryOrigin": _MAP_RUN_ORIGIN,
-                    "jobName": "feature_place_krforest_arboretums_job",
+                    "jobName": "feature_place_khoa_beaches_job",
                     "status": "SUCCESS",
                     "startTime": 3.0,
                     "endTime": 4.0,
@@ -2633,7 +2633,7 @@ def test_schedules_merges_overrides_and_returns_sensors(
         return _SCHEDULES_GRAPHQL_PAYLOAD
 
     async def _overrides(_session: Any) -> dict[str, str]:
-        return {"feature_place_krforest_arboretums_monthly_schedule": "40 * * * *"}
+        return {"feature_place_khoa_beaches_monthly_schedule": "40 * * * *"}
 
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
     monkeypatch.setattr(dagster_schedule, "schedule_overrides", _overrides)
@@ -2644,10 +2644,10 @@ def test_schedules_merges_overrides_and_returns_sensors(
     data = response.json()["data"]
     assert data["status"] == "ok"
     schedule = data["schedules"][0]
-    assert schedule["name"] == "feature_place_krforest_arboretums_monthly_schedule"
+    assert schedule["name"] == "feature_place_khoa_beaches_monthly_schedule"
     assert schedule["override_cron_schedule"] == "40 * * * *"
-    assert schedule["default_cron_schedule"] == "15 4 4 * *"
-    assert schedule["effective_cron_schedule"] == "15 4 4 * *"
+    assert schedule["default_cron_schedule"] == "30 3 9 * *"
+    assert schedule["effective_cron_schedule"] == "30 3 9 * *"
     assert schedule["override_saved"] is True
     assert schedule["override_effective"] is False
     assert schedule["can_run_now"] is True
@@ -2692,7 +2692,7 @@ def test_patch_schedule_upserts_override(
     monkeypatch.setattr(dagster_schedule, "upsert_schedule_override", _upsert)
 
     response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
         json={
             "cron_schedule": "40 * * * *",
             "reason": "휴가철 증차",
@@ -2709,7 +2709,7 @@ def test_patch_schedule_upserts_override(
     assert data["effective_status"] == "pending_verification"
     assert upserts == [
         {
-            "schedule_name": "feature_place_krforest_arboretums_monthly_schedule",
+            "schedule_name": "feature_place_khoa_beaches_monthly_schedule",
             "cron_schedule": "40 * * * *",
             "actor": "local-dev",
             "reason": "휴가철 증차",
@@ -2717,7 +2717,7 @@ def test_patch_schedule_upserts_override(
     ]
     assert session.schedule_audit_events == [
         {
-            "schedule_name": "feature_place_krforest_arboretums_monthly_schedule",
+            "schedule_name": "feature_place_khoa_beaches_monthly_schedule",
             "command": "update",
             "actor": "local-dev",
             "reason": "휴가철 증차",
@@ -2725,7 +2725,7 @@ def test_patch_schedule_upserts_override(
             "details": {"cron_schedule": "40 * * * *"},
         },
         {
-            "schedule_name": "feature_place_krforest_arboretums_monthly_schedule",
+            "schedule_name": "feature_place_khoa_beaches_monthly_schedule",
             "command": "update",
             "actor": "local-dev",
             "reason": "휴가철 증차",
@@ -2767,7 +2767,7 @@ def test_patch_schedule_null_cron_clears_override(
     monkeypatch.setattr(dagster_schedule, "delete_schedule_override", _delete)
 
     response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
         json={
             "cron_schedule": None,
             "reason": "기본 주기 복귀",
@@ -2778,10 +2778,10 @@ def test_patch_schedule_null_cron_clears_override(
     data = response.json()["data"]
     assert data["status"] == "ok"
     assert data["command"] == "clear_override"
-    assert deletes == ["feature_place_krforest_arboretums_monthly_schedule"]
+    assert deletes == ["feature_place_khoa_beaches_monthly_schedule"]
     assert data["save_status"] == "cleared"
     assert session.schedule_audit_events[-1] == {
-        "schedule_name": "feature_place_krforest_arboretums_monthly_schedule",
+        "schedule_name": "feature_place_khoa_beaches_monthly_schedule",
         "command": "default",
         "actor": "local-dev",
         "reason": "기본 주기 복귀",
@@ -2810,13 +2810,13 @@ def test_patch_schedule_clear_override_failure_uses_canonical_command_name(
         }
 
     async def _delete(_session: Any, *, schedule_name: str) -> None:
-        assert schedule_name == "feature_place_krforest_arboretums_monthly_schedule"
+        assert schedule_name == "feature_place_khoa_beaches_monthly_schedule"
 
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
     monkeypatch.setattr(dagster_schedule, "delete_schedule_override", _delete)
 
     response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
         json={"cron_schedule": None, "reason": "clear partial"},
     )
 
@@ -2838,7 +2838,7 @@ def test_patch_schedule_rejects_high_frequency_cron(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
         json={"cron_schedule": "*/5 * * * *"},
     )
 
@@ -2904,7 +2904,7 @@ def test_patch_schedule_reload_transport_failure_reports_saved_partial_result(
     monkeypatch.setattr(dagster_schedule, "upsert_schedule_override", _upsert)
 
     response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
         json={"cron_schedule": "40 * * * *", "reason": "partial result"},
     )
 
@@ -2949,7 +2949,7 @@ def test_patch_schedule_reload_location_load_error_is_problem_502(
     monkeypatch.setattr(dagster_schedule, "upsert_schedule_override", _upsert)
 
     response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
         json={"cron_schedule": "40 * * * *", "reason": "load failure"},
     )
 
@@ -3036,7 +3036,7 @@ def test_patch_schedule_unknown_reload_shape_is_uncertain(
     monkeypatch.setattr(dagster_schedule, "upsert_schedule_override", _upsert)
 
     response = client.patch(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule",
         json={"cron_schedule": "40 * * * *", "reason": "reload shape"},
     )
 
@@ -3093,7 +3093,7 @@ def test_schedule_command_start_mutates_state(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "start", "reason": "운영 재개"},
     )
 
@@ -3114,7 +3114,7 @@ def test_schedule_of_a_paused_dataset_neither_starts_nor_runs(
     """갱신 정책이 꺼진 자료의 일정은 Dagster에 아무것도 보내지 않고 막는다."""
 
     async def _states(_session: Any) -> dict[str, dict[str, bool]]:
-        return {"feature_place_krforest_arboretums_job": {"krforest_arboretums": False}}
+        return {"feature_place_khoa_beaches_job": {"khoa_beaches": False}}
 
     async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
         assert kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY
@@ -3124,7 +3124,7 @@ def test_schedule_of_a_paused_dataset_neither_starts_nor_runs(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": command, "reason": "수집 확인"},
     )
 
@@ -3134,11 +3134,11 @@ def test_schedule_of_a_paused_dataset_neither_starts_nor_runs(
 
 @pytest.mark.unit
 def test_policy_check_reads_only_the_dataset_the_schedule_declares() -> None:
-    """KNPS는 job 하나를 자료별 일정이 나눠 쓴다. 형제 자료의 정책이 섞이지 않아야 한다."""
+    """자료 여럿이 나눠 쓰는 job에서 형제 자료의 정책이 섞이지 않아야 한다."""
 
-    job = "feature_place_knps_points_job"
+    job = "shared_job"
     states = {
-        job: {"knps_shelters": False, "knps_cultural_resources": True},
+        job: {"off_dataset": False, "on_dataset": True},
         "all_off_job": {"a": False, "b": False},
     }
 
@@ -3148,8 +3148,8 @@ def test_policy_check_reads_only_the_dataset_the_schedule_declares() -> None:
             states, job_name=job_name, execution_scopes_tag=tag
         )
 
-    assert disabled(job, "knps_shelters")
-    assert not disabled(job, "knps_cultural_resources")
+    assert disabled(job, "off_dataset")
+    assert not disabled(job, "on_dataset")
     # 자료를 고르지 않는 실행은 하나라도 켜져 있으면 막지 않는다.
     assert not disabled(job)
     assert disabled("all_off_job")
@@ -3179,7 +3179,7 @@ def test_schedule_graphql_error_is_problem_502(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "start", "reason": "재개"},
     )
 
@@ -3225,7 +3225,7 @@ def test_schedule_mutation_response_loss_is_marked_uncertain(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "start"},
     )
 
@@ -3379,7 +3379,7 @@ def test_schedule_mutation_rejects_malformed_success_as_uncertain(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "start"},
     )
 
@@ -3431,7 +3431,7 @@ def test_schedule_mutation_unknown_union_is_uncertain(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "start"},
     )
 
@@ -3460,7 +3460,7 @@ def test_schedule_run_rejects_success_without_run_id_as_uncertain(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "run", "reason": "운영 수동 재실행"},
     )
 
@@ -3509,7 +3509,7 @@ def test_schedule_run_unknown_union_is_uncertain(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "run", "reason": "운영 수동 재실행"},
     )
 
@@ -3535,7 +3535,7 @@ def test_schedule_command_run_launches_job(
                     "run": {
                         "runId": "run-99",
                         "status": "QUEUED",
-                        "jobName": "feature_place_krforest_arboretums_job",
+                        "jobName": "feature_place_khoa_beaches_job",
                         "startTime": None,
                         "endTime": None,
                         "updateTime": None,
@@ -3548,7 +3548,7 @@ def test_schedule_command_run_launches_job(
     monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
 
     response = client.post(
-        "/v1/ops/pipeline/schedules/feature_place_krforest_arboretums_monthly_schedule/commands",
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
         json={"command": "run", "reason": "운영 수동 재적재"},
     )
 
@@ -3574,13 +3574,9 @@ def test_schedule_command_knps_manual_launch_persists_resolved_config_and_tags(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    schedule_name = "feature_place_knps_points_monthly_schedule"
+    schedule_name = "feature_place_knps_points_cultural_resources_monthly_schedule"
     job_name = "feature_place_knps_points_job"
     launches: list[dict[str, Any]] = []
-    monkeypatch.setenv(
-        "KOR_TRAVEL_MAP_KNPS_POINT_DATASET_KEY",
-        "knps_restrooms",
-    )
 
     async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
         if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
@@ -3618,16 +3614,15 @@ def test_schedule_command_knps_manual_launch_persists_resolved_config_and_tags(
 
 
 @pytest.mark.unit
-def test_schedule_command_knps_dataset_schedule_runs_its_own_dataset(
+def test_schedule_command_shared_job_runs_the_schedules_own_dataset(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """KNPS job 하나를 dataset별 schedule이 나눠 쓴다(#1450) — "지금 실행"은 그 schedule의
-    dataset을 돌려야 한다. job 기본값으로 띄우면 운영자 노브의 dataset이 대신 돈다."""
-    schedule_name = "feature_geometry_knps_records_hazard_zones_monthly_schedule"
-    job_name = "feature_geometry_knps_records_job"
+    """job의 기본 자료와 다른 자료를 일정이 선언하면 "지금 실행"도 그 자료를 돌려야 한다(#1450)."""
+    schedule_name = "feature_place_datagokr_seoul_bookstores_monthly_schedule"
+    job_name = "feature_place_datagokr_seoul_bookstores_job"
     scopes = (
-        '[{"provider":"python-knps-api","dataset_key":"knps_hazard_zones",'
+        '[{"provider":"python-datagokr-api","dataset_key":"datagokr_jeju_local_restaurants",'
         '"sync_scope":"dataset_wide"}]'
     )
     launches: list[dict[str, Any]] = []
@@ -3646,7 +3641,7 @@ def test_schedule_command_knps_dataset_schedule_runs_its_own_dataset(
             "data": {
                 "launchRun": {
                     "__typename": "LaunchRunSuccess",
-                    "run": {"runId": "run-knps-hazard", "status": "QUEUED"},
+                    "run": {"runId": "run-own-dataset", "status": "QUEUED"},
                 }
             }
         }
@@ -3664,8 +3659,8 @@ def test_schedule_command_knps_dataset_schedule_runs_its_own_dataset(
     execution_params = launches[0]["executionParams"]
     assert execution_params["runConfigData"] == {
         "resources": {
-            "knps_geometry_dataset_key": {"config": {"dataset_key": "knps_hazard_zones"}},
-            "knps_geometry_records": {"config": {"dataset_key": "knps_hazard_zones"}},
+            key: {"config": {"dataset_key": "datagokr_jeju_local_restaurants"}}
+            for key in ("datagokr_file_data_dataset_key", "datagokr_file_data_records")
         }
     }
     tags = {tag["key"]: tag["value"] for tag in execution_params["executionMetadata"]["tags"]}
@@ -3680,14 +3675,15 @@ def test_schedule_command_knps_dataset_schedule_runs_its_own_dataset(
         None,
         "not json",
         "[]",
-        '[{"dataset_key":"knps_trails"},{"dataset_key":"knps_hazard_zones"}]',
+        '[{"dataset_key":"datagokr_seoul_bookstores"},'
+        '{"dataset_key":"datagokr_jeju_local_restaurants"}]',
         '[{"dataset_key":""}]',
     ],
 )
 def test_admin_launch_ignores_unusable_execution_scope_declarations(scopes: str | None) -> None:
     """선언이 없거나 하나가 아니면 job 정의가 정본이다 — 추측해서 dataset을 고르지 않는다."""
     run_config, tags = dagster_schedule._admin_feature_operation_launch(
-        "feature_geometry_knps_records_job", scopes
+        "feature_place_datagokr_seoul_bookstores_job", scopes
     )
     assert run_config == {}
     assert tags == {"kor_travel_map.admin_manual_trigger": "admin-ui"}

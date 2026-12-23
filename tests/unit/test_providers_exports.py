@@ -12,12 +12,9 @@ pytestmark = pytest.mark.unit
 def test_providers_reexports_knps_krheritage() -> None:
     expected = {
         # knps
-        "knps_point_records_to_bundles",
-        "knps_geometry_records_to_bundles",
+        "cultural_resources_to_bundles",
         "resolve_cultural_resource_category",
         "KNPS_PROVIDER_NAME",
-        "KNPS_PLACE_DATASETS",
-        "KNPS_GEOMETRY_DATASETS",
         # krheritage
         "heritage_items_to_bundles",
         "heritage_events_to_bundles",

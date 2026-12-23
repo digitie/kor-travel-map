@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from kortravelmap.client import AsyncKorTravelMapClient
     from kortravelmap.core.snapshot_shrink import SnapshotShrinkGuard
     from kortravelmap.dto import FeatureBundle
-    from kortravelmap.infra.feature_repo import FeatureLoadResult, SupersededSourceEntities
+    from kortravelmap.infra.feature_repo import FeatureLoadResult
 
     from dagster import AssetExecutionContext
 
@@ -230,7 +230,7 @@ def _normalize_address_validation_mode(value: bool | str) -> str:
 #:
 #: 왜 하한이 필요한가. drop 모드는 error가 난 row만 빼고 나머지를 적재한다. 그 설계는
 #: "대부분 멀쩡한데 몇 개가 나쁘다"를 전제로 하는데, 전제가 깨진 것을 **아무도 세지
-#: 않았다.** 2026-09-19 prod 실측: `krforest_landslide_forecast_issues`가 상류에서
+#: 않았다.** 2026-09-19 prod 실측: 알림 자료 하나가 상류에서
 #: 10,467건을 받아 **10,467건 전부**를 `missing_address`로 버렸고, notice feature는
 #: 0건이 됐는데 job은 SUCCESS로 끝났다. error-severity 위반 10,467건이
 #: `ops.data_integrity_violations`에 `open`으로 쌓여 있었지만 아무도 읽지 않았다.
@@ -238,8 +238,8 @@ def _normalize_address_validation_mode(value: bool | str) -> str:
 #:
 #: **이 값은 측정값이 아니라 의미의 경계다.** 버린 것이 남긴 것보다 많으면 그 실행은
 #: 데이터셋을 적재한 것이 아니다. 다만 측정과 얼마나 떨어져 있는지는 적어 둔다 —
-#: 같은 날 실측에서 landslide를 뺀 모든 dataset의 error-severity 탈락률은 **0%**였고,
-#: landslide도 주소 단서를 살리면 1.5%(위치 단서가 정말 없는 156/10,562)다.
+#: 같은 날 실측에서 그 자료를 뺀 모든 dataset의 error-severity 탈락률은 **0%**였고,
+#: 그 자료도 주소 단서를 살리면 1.5%(위치 단서가 정말 없는 156/10,562)다.
 #: 즉 이 하한은 정상값의 33배 위에 있다.
 _DATASET_LOSS_DROP_RATIO: Final[float] = 0.5
 
@@ -348,7 +348,6 @@ async def load_feature_bundles_for_dagster(
     authoritative_snapshot_complete: bool = False,
     source_entity_type: str | None = None,
     retire_absent_from_snapshot: bool = False,
-    superseded: SupersededSourceEntities | None = None,
     retained_source_entity_ids: Collection[str] = (),
     absent_retire_guard: SnapshotShrinkGuard | None = None,
     chunk_size: int = FEATURE_LOAD_CHUNK_SIZE,
@@ -381,11 +380,6 @@ async def load_feature_bundles_for_dagster(
     """
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
-    if superseded is not None and not (
-        authoritative_snapshot_complete and retire_absent_from_snapshot and load_all is None
-    ):
-        # 대신하는 단위의 은퇴는 snapshot 적재·seal과 한 transaction이어야만 뜻이 있다(ADR-128).
-        raise ValueError("superseded는 authoritative snapshot 부재 은퇴 적재에서만 쓴다")
     if (retained_source_entity_ids or absent_retire_guard is not None) and not (
         authoritative_snapshot_complete and retire_absent_from_snapshot and load_all is None
     ):
@@ -502,13 +496,6 @@ async def load_feature_bundles_for_dagster(
                 | frozenset(retained_source_entity_ids),
                 absent_retire_guard=absent_retire_guard,
                 geo=geo_load,
-                # 같은 transaction에서 seal 전에 은퇴시킨다 — 따로 commit하면 seal이 어긋난다.
-                # drop으로 싣지 못한 코스의 구간은 대신할 코스가 없으니 빼고 넘긴다(ADR-128).
-                superseded=(
-                    None
-                    if superseded is None
-                    else superseded.without(dropped_source_entity_ids)
-                ),
             )
         else:
             load = await client.load_feature_bundles(

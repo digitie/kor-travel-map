@@ -15,7 +15,6 @@ from kortravelmap.infra.feature_update_executor import (
     ProviderDatasetRefreshScope,
 )
 from kortravelmap.providers.feature_operation_registry import feature_operation_handler_keys
-from kortravelmap.providers.knps import PROVIDER_NAME as KNPS_PROVIDER_NAME
 from kortravelmap.providers.mois import DATASET_KEY_BULK
 from kortravelmap.providers.mois import PROVIDER_NAME as MOIS_PROVIDER_NAME
 from kortravelmap.settings import KorTravelMapSettings
@@ -60,7 +59,7 @@ def _scope(
     dataset_key: str = "places",
     scope_type: str = "provider_dataset",
     sync_scope: str | None = "dataset_wide",
-    operation_key: str = "feature_place_krforest_arboretums_job",
+    operation_key: str = "feature_place_khoa_beaches_job",
 ) -> ProviderDatasetRefreshScope:
     request_scope: dict[str, object]
     if scope_type == "provider_dataset":
@@ -131,10 +130,10 @@ async def test_feature_update_asset_runner_dispatches_asset_spec() -> None:
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=_resources,
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -144,17 +143,17 @@ async def test_feature_update_asset_runner_dispatches_asset_spec() -> None:
     assert called == [
         {
             "records": ("a", "b"),
-            "asset_key": "feature_place_krforest_arboretums",
+            "asset_key": "feature_place_khoa_beaches",
             "membership": ProviderDatasetOperationMembership(
                 provider_dataset_id=1,
                 sync_scope="dataset_wide",
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
             ),
         }
     ]
     assert result.provider == "demo"
     assert result.dataset_key == "places"
-    assert result.operation_key == "feature_place_krforest_arboretums_job"
+    assert result.operation_key == "feature_place_khoa_beaches_job"
     assert result.loaded_feature_ids == ("feature-1", "feature-2")
     assert result.loaded_count == 2
     assert result.metadata is not None
@@ -187,10 +186,10 @@ async def test_feature_update_asset_runner_direct_raw_path_has_zero_tracking() -
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_raw,
                 resources=lambda _settings, _scope: RunnerResources({}),
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -251,10 +250,10 @@ async def test_feature_update_asset_runner_closes_resources_when_bind_fails(
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=_resources,
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -300,10 +299,10 @@ async def test_feature_update_asset_runner_keeps_unbound_evidence_client(
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=lambda _settings, _scope: RunnerResources({}),
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -329,10 +328,10 @@ async def test_feature_update_asset_runner_types_resource_initialization_failure
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=_resources,
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -356,10 +355,10 @@ async def test_generic_run_failure_uses_effective_external_system_scope() -> Non
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=lambda _settings, _scope: RunnerResources({}),
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -368,10 +367,10 @@ async def test_generic_run_failure_uses_effective_external_system_scope() -> Non
         await runner(
             cast(Any, object()),
             _scope(
-                provider="python-krforest-api",
-                dataset_key="krforest_arboretums",
+                provider="python-khoa-api",
+                dataset_key="khoa_beaches",
                 sync_scope="external_system:tripmate",
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
             ),
         )
 
@@ -386,7 +385,7 @@ async def test_feature_update_asset_runner_preserves_typed_failure_when_teardown
     failure = ProviderDatasetRefreshFailure(
         provider_dataset_id=1,
         sync_scope="dataset_wide",
-        operation_key="feature_place_krforest_arboretums_job",
+        operation_key="feature_place_khoa_beaches_job",
         message="provider failed",
     )
 
@@ -402,10 +401,10 @@ async def test_feature_update_asset_runner_preserves_typed_failure_when_teardown
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=lambda _settings, _scope: RunnerResources({}, (_teardown,)),
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -433,10 +432,10 @@ async def test_feature_update_asset_runner_types_teardown_failure_after_success(
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=lambda _settings, _scope: RunnerResources({}, (_teardown,)),
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -472,10 +471,10 @@ async def test_feature_update_asset_runner_runs_targeted_dataset_requests() -> N
     called: list[str] = []
 
     async def _run(context: object) -> _FakeAssetResult:
-        called.extend(cast(Any, cast(Any, context).resources).krforest_arboretums)
+        called.extend(cast(Any, cast(Any, context).resources).khoa_beaches)
         return _FakeAssetResult(
-            provider="python-krforest-api",
-            dataset_key="krforest_arboretums",
+            provider="python-khoa-api",
+            dataset_key="khoa_beaches",
             feature_ids=("station-1",),
         )
 
@@ -485,12 +484,12 @@ async def test_feature_update_asset_runner_runs_targeted_dataset_requests() -> N
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=lambda _s, _scope: RunnerResources(
-                    {"krforest_arboretums": ("fetched",)}
+                    {"khoa_beaches": ("fetched",)}
                 ),
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -498,10 +497,10 @@ async def test_feature_update_asset_runner_runs_targeted_dataset_requests() -> N
     result = await runner(
         object(),
         _scope(
-            provider="python-krforest-api",
-            dataset_key="krforest_arboretums",
+            provider="python-khoa-api",
+            dataset_key="khoa_beaches",
             scope_type="center_radius",
-            operation_key="feature_place_krforest_arboretums_job",
+            operation_key="feature_place_khoa_beaches_job",
         ),
     )
 
@@ -516,8 +515,8 @@ async def test_feature_update_asset_runner_allows_opinet_provider_wide_refresh()
         context_any = cast(Any, context)
         called.extend(cast(Any, context_any.resources).arboretum_records)
         return _FakeAssetResult(
-            provider="python-krforest-api",
-            dataset_key="krforest_arboretums",
+            provider="python-khoa-api",
+            dataset_key="khoa_beaches",
             feature_ids=("station-1",),
         )
 
@@ -533,10 +532,10 @@ async def test_feature_update_asset_runner_allows_opinet_provider_wide_refresh()
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_run,
                 resources=_resources,
-                asset_key="feature_place_krforest_arboretums",
+                asset_key="feature_place_khoa_beaches",
             ),
         ),
     )
@@ -544,8 +543,8 @@ async def test_feature_update_asset_runner_allows_opinet_provider_wide_refresh()
     result = await runner(
         object(),
         _scope(
-            provider="python-krforest-api",
-            dataset_key="krforest_arboretums",
+            provider="python-khoa-api",
+            dataset_key="khoa_beaches",
         ),
     )
 
@@ -667,59 +666,6 @@ def test_mois_runner_resources_sync_source_db_before_fetch(
     assert calls == [("sync", str(db_path)), ("fetch", str(db_path))]
 
 
-@pytest.mark.parametrize(
-    ("factory_name", "fetch_name", "settings_attr", "records_key", "dataset_key"),
-    [
-        (
-            "_knps_point_resources",
-            "fetch_knps_point_records",
-            "knps_point_dataset_key",
-            "knps_point_records",
-            "knps_restrooms",
-        ),
-        (
-            "_knps_geometry_resources",
-            "fetch_knps_geometry_records",
-            "knps_geometry_dataset_key",
-            "knps_geometry_records",
-            "knps_hazard_zones",
-        ),
-    ],
-)
-def test_knps_direct_runner_freezes_same_non_default_dataset_for_fetch_and_asset(
-    factory_name: str,
-    fetch_name: str,
-    settings_attr: str,
-    records_key: str,
-    dataset_key: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = KorTravelMapSettings(
-        knps_point_dataset_key="knps_visitor_centers",
-        knps_geometry_dataset_key="knps_trails",
-    )
-    fetched_settings: list[KorTravelMapSettings] = []
-    records = [object()]
-
-    def _fetch(actual_settings: KorTravelMapSettings) -> list[object]:
-        fetched_settings.append(actual_settings)
-        return records
-
-    monkeypatch.setattr(runner_mod, fetch_name, _fetch)
-    factory = cast(Any, getattr(runner_mod, factory_name))
-
-    resources = factory(
-        settings,
-        _scope(provider=KNPS_PROVIDER_NAME, dataset_key=dataset_key),
-    )
-
-    assert resources.values[records_key] is records
-    assert resources.values[settings_attr] == dataset_key
-    assert len(fetched_settings) == 1
-    assert getattr(fetched_settings[0], settings_attr) == dataset_key
-    assert getattr(settings, settings_attr) != dataset_key
-
-
 def test_default_runner_uses_each_datagokr_file_operation_key() -> None:
     runner = FeatureUpdateAssetRunner(
         common_resources={
@@ -783,14 +729,14 @@ def test_runner_rejects_two_specs_claiming_the_same_operation_key() -> None:
     """
     duplicated = tuple(
         FeatureUpdateRunnerSpec(
-            operation_key="feature_place_krforest_arboretums_job",
+            operation_key="feature_place_khoa_beaches_job",
             run=_unused_run,
             resources=_empty_resources,
             asset_key=asset_key,
         )
         for asset_key in (
-            "feature_place_krforest_arboretums",
-            "feature_place_krforest_recreation_forests",
+            "feature_place_khoa_beaches",
+            "feature_place_standard_museums",
         )
     )
 
@@ -826,17 +772,17 @@ async def test_runner_rejects_a_spec_whose_asset_key_is_not_the_handler_asset() 
         settings_factory=lambda: cast(KorTravelMapSettings, object()),
         specs=(
             FeatureUpdateRunnerSpec(
-                operation_key="feature_place_krforest_arboretums_job",
+                operation_key="feature_place_khoa_beaches_job",
                 run=_unused_run,
                 resources=_empty_resources,
                 # 실재하는 asset이지만 이 operation의 handler asset은 아니다.
-                asset_key="feature_place_krforest_recreation_forests",
+                asset_key="feature_place_standard_museums",
             ),
         ),
     )
 
     with pytest.raises(RuntimeError, match="asset_key가 canonical operation handler와 다름"):
-        await runner(object(), _scope(operation_key="feature_place_krforest_arboretums_job"))
+        await runner(object(), _scope(operation_key="feature_place_khoa_beaches_job"))
 
 
 def test_mcst_runner_rejects_a_member_that_maps_to_no_registered_slug(

@@ -43,7 +43,7 @@ jobs:
           import tomllib
           from pathlib import Path
           providers = tomllib.loads(Path("pyproject.toml").read_text())["project"]["optional-dependencies"]["providers"]
-          for name in ("python-datagokr-api", "python-krforest-api", "python-knps-api[geo]", "python-krmount-api"):
+          for name in ("python-datagokr-api", "python-knps-api"):
               requirement, = [entry for entry in providers if entry.startswith(name + " @ ")]
               print(requirement)
           PYTHON
