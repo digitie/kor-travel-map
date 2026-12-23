@@ -5,11 +5,11 @@
   "baseline": {
     "admin": {
       "file": "packages/kor-travel-map-api/openapi.json",
-      "sha256": "f41a708599126b913b1d972848dfa14bbf2d7ba43387b26365defc60db0562d9"
+      "sha256": "e94734413cac505c5c8004d963b7734e565f3153cf4785e6ca00d8cbcabd6f25"
     },
     "user": {
       "file": "packages/kor-travel-map-api/openapi.user.json",
-      "sha256": "381c85f6e68d24423b02d35342d5d436f3d6daecd1e86a8dc4988969bacc9551"
+      "sha256": "5ced0387e864387de68879ab7526caf45f5274ed8ad249d059f6dbdec808c1c0"
     },
     "service": {
       "file": "packages/kor-travel-map-api/openapi.service.json",
@@ -376,12 +376,17 @@
       "date": "2026-12-23",
       "task": "Map #1720",
       "change": "FastAPI·Pydantic 갱신으로 요청 스키마 표기만 바뀌었다. admin은 업로드 파일 필드에 `format: binary`가 붙었고, admin·service는 cache target의 lat·lon·radius_km에서 겹치던 문자열 선택지를 하나로 합쳤다. 받는 값과 응답은 같다."
+    },
+    {
+      "date": "2026-12-23",
+      "task": "Map #1725, 역 키로 역 장소 찾기",
+      "change": "공개 `GET /v1/features/rail-stations`와 `RailStationPlacesResponse`·`RailStationPlacesData`·`RailStationPlace` 스키마를 user·admin에 더했다. service는 그대로다."
     }
   ],
   "surfaces": {
     "user": {
       "counts": {
-        "added": 3,
+        "added": 4,
         "removed": 15,
         "renamed": 2,
         "enum_changes": 11,
@@ -404,6 +409,11 @@
         {
           "target_operation": "GET /v1/features/{feature_id}/containing-areas",
           "basis": "feature 대표점을 덮는 공개 area — PinVi 장소 상세의 '○○국립공원 안'(public-keyed)",
+          "applied": true
+        },
+        {
+          "target_operation": "GET /v1/features/rail-stations",
+          "basis": "transport 역 키로 공개 역 장소 찾기 — PinVi의 앞뒤 역 이동(public-keyed)",
           "applied": true
         }
       ],
