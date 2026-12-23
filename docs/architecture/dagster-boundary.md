@@ -559,7 +559,12 @@ provider 적재와 달리 `feature_update_request_queue_sensor`가 이 job을 �
 Dagster `default_status`는 **저장된 인스턴스 상태가 없을 때만** 적용된다. UI/API에서 한 번이라도
 멈춘 적이 있으면 배포 뒤에도 멈춰 있으므로, 배포 뒤 상태를 보고 필요하면 start한다(admin UI
 `POST /v1/ops/pipeline/schedules/consistency_dedup_refresh_daily_schedule/commands`
-`{command: start}`, `Idempotency-Key` 필수). 끄는 것도 같은 경로(`stop`)다.
+`{command: start}`, `Idempotency-Key` 필수). 끄는 것도 같은 경로(`stop`)다. 저장된 상태를 지우고 코드 기본값으로 되돌리는
+`reset`은 API와 화면에 없다. 일부러 꺼 둔 일정이 다시 켜질 수 있어서다.
+
+수집 목록의 정본은 `src/kortravelmap/core/dagster_collections.py`다. 일정 이름, 기본 주기, 수집 설명, 바꿀 수 있는 범위를
+여기서 정하고 Dagster 정의와 관리 화면이 함께 읽는다. 주기는 관리 화면의 **수집 주기**에서 바꾸고 `ops.dagster_schedule_settings`에
+남는다. 바꾼 주기는 켜짐과 꺼짐에 영향을 주지 않는다.
 
 purge job/schedule은 현재 구현되어 있지 않다. RustFS/offline-upload 원본은 ADR-045
 D-14 기준 만료 없이 보존하므로, TTL·삭제 정책과 실제 job이 함께 구현되기 전까지
