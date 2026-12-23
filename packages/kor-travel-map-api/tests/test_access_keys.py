@@ -27,6 +27,7 @@ from kortravelmap.api.db import get_session
 from kortravelmap.api.route_policy import RoutePolicy, build_route_policy_matrix
 from kortravelmap.api.routers import admin_auth
 from kortravelmap.api.settings import (
+    _CACHE_TARGET_SERVICE_ROLE_SCOPES,
     _NEXT_FIELD,
     _ROTATING_DIGESTS,
     _ROTATING_TOKENS,
@@ -92,15 +93,18 @@ def _settings(*, rotating: bool = False, **overrides: Any) -> ApiSettings:
         "vworld_api_key": None,
         _CACHE_TARGET: [
             {
-                "principal_id": "pinvi-reader",
+                "principal_id": f"pinvi-{role}",
                 "consumer_id": "pinvi",
-                "token_sha256": _sha(_token(_CACHE_TARGET)),
+                "token_sha256": _sha(_token(_CACHE_TARGET + suffix)),
                 "next_token_sha256": (
-                    _sha(_token(_CACHE_TARGET, following=True)) if rotating else None
+                    _sha(_token(_CACHE_TARGET + suffix, following=True)) if rotating else None
                 ),
-                "scopes": ["cache-target:recovery", "cache-target:recovery-replay"],
+                "scopes": sorted(scopes),
                 "external_systems": ["pinvi"],
             }
+            # 역할 네 개가 모두 있어야 기동한다. 시험에는 consumer의 키를 쓴다.
+            for role, scopes in _CACHE_TARGET_SERVICE_ROLE_SCOPES.items()
+            for suffix in ["" if role == "consumer" else f"-{role}"]
         ],
     }
     for field in _ROTATING_TOKENS:
@@ -281,7 +285,7 @@ async def test_cache_target_binding_follows_the_principal(following: bool) -> No
     context = await auth.require_cache_target_service_principal(
         _request(app, (auth.SERVICE_TOKEN_HEADER, _token(_CACHE_TARGET, following=following)))
     )
-    assert (context.principal_id, context.consumer_id) == ("pinvi-reader", "pinvi")
+    assert (context.principal_id, context.consumer_id) == ("pinvi-consumer", "pinvi")
     assert context.external_systems == {"pinvi"}
 
 
