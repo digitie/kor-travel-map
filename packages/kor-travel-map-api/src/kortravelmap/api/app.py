@@ -33,6 +33,7 @@ from fastapi.exceptions import RequestValidationError
 from kortravelcommon.external_keys.runtime import PublicApiKeys
 from kortravelcommon.service_tokens import ServiceTokenUsage
 from kortravelcommon.validation import safe_validation_errors
+from kortravelcommon.web.access_log import install_access_log_redaction
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError, GeoRequestError
 from kortravelmap.infra import (
     CacheTargetStreamConflict,
@@ -929,6 +930,8 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     # ``model_construct``/``model_copy(update=...)``처럼 Pydantic 검증을 우회한
     # settings가 주입되더라도 production app 조립 전에 같은 불변식을 다시 확인한다.
     settings.assert_production_ready()
+    # Map은 주소로 키를 받지 않지만, 잘못 붙여 보낸 키가 로그에 남지 않게 한다.
+    install_access_log_redaction()
     # flag 해석은 settings의 resolved 속성이 정본이다 — production fail-closed
     # 검증(ADR-066 T-VN-01)이 mount 규칙과 같은 해석을 공유해야 하기 때문.
     admin_routes_enabled = settings.resolved_admin_routes_enabled

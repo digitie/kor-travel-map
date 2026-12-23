@@ -5,6 +5,7 @@ Dagster GraphQL 경로는 이 모듈 하나다.
 
 - **프로세스 수명 client 하나**: ``httpx.AsyncClient``를 앱 lifespan에서 한 번 만들고(keep-alive)
   모든 호출을 common ``bounded_request``(응답 4 MiB·전체 deadline 10초·redirect 금지)로 보낸다.
+  수집 화면의 호출만 30초다(코드 위치를 다시 읽는 데 오래 걸린다).
   종전 Map 경로(요청마다 client 생성)는 운영 콘솔에서 쓰지 않는다.
 - **명명 operation만**: 문서는 서버 상수다(``KtOps*``). 런타임에 조립하지 않는다. common 브리지가
   보내는 ``KtOpsRunsUpdatedSince``·``KtOpsRunEvents``는 같은 이름의 **확장 문서**로 보낸다 —
@@ -64,6 +65,8 @@ IDEMPOTENT_REQUEST_TAG: Final[str] = "kortravel/idempotent-request"
 
 _MAX_RESPONSE_BYTES: Final[int] = 4 * 1024 * 1024
 _TOTAL_TIMEOUT_SECONDS: Final[float] = 10.0
+#: 수집 화면의 호출. 주기를 저장하면 코드 위치를 다시 읽을 때까지 기다린다.
+_COLLECTION_TIMEOUT_SECONDS: Final[float] = 30.0
 _CACHE_SIZE: Final[int] = 4096
 #: 실패 run 상세의 쪽 크기·주기별 상한(500 × 200 = 이벤트 10만). common 브리지 page_limit와
 #: 같은 500 — 실패 이벤트의 원인 사슬(stack 포함)이 실려도 응답 상한 4 MiB 안에 들게.
@@ -418,10 +421,15 @@ class MapDagsterGraphQL:
         name: str | None,
         *,
         accept_client_errors: bool = False,
+        wait_seconds: float | None = None,
     ) -> Any:
         body: dict[str, Any] = {"query": document, "variables": dict(variables)}
         if name is not None:
             body["operationName"] = name
+        # client에 정한 시간은 응답이 오지 않는 동안에도 걸리므로 전체 시간과 함께 늘린다.
+        longer: dict[str, Any] = (
+            {} if wait_seconds is None else {"timeout": httpx.Timeout(wait_seconds, connect=5.0)}
+        )
         try:
             response = await bounded_request(
                 self._client,
@@ -429,7 +437,8 @@ class MapDagsterGraphQL:
                 self._url,
                 json=body,
                 max_response_bytes=_MAX_RESPONSE_BYTES,
-                total_timeout_seconds=_TOTAL_TIMEOUT_SECONDS,
+                total_timeout_seconds=wait_seconds or _TOTAL_TIMEOUT_SECONDS,
+                **longer,
             )
         except httpx.HTTPError as exc:
             raise DagsterUnavailable(type(exc).__name__) from exc
@@ -519,12 +528,16 @@ class MapDagsterGraphQL:
         return call
 
     async def common_graphql(self, document: str, variables: dict[str, object]) -> dict[str, Any]:
-        """공용 수집 화면이 주는 문서를 보내고 ``data``를 돌려준다. 문서는 공용 코드만 만든다."""
-        payload = await self._post(document, variables, None)
-        data = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(data, dict) or payload.get("errors"):
-            raise DagsterUnavailable("GRAPHQL_ERROR")
-        return data
+        """공용 수집 화면이 주는 문서를 보내고 응답 본문을 그대로 돌려준다.
+
+        문서는 공용 코드만 만들고, 일부만 성공한 응답도 공용 코드가 가려낸다.
+        """
+        payload = await self._post(
+            document, variables, None, wait_seconds=_COLLECTION_TIMEOUT_SECONDS
+        )
+        if not isinstance(payload, dict):
+            raise DagsterUnavailable("BAD_JSON")
+        return payload
 
     async def schedule_targets(self) -> list[dict[str, Any]]:
         """Map 일정마다 ``name``, ``pipelineName``, ``tags``."""
