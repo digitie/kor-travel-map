@@ -1751,6 +1751,32 @@ class AsyncKorTravelMapClient:
             expected = await repo_count_active_source_entities(
                 session, provider_dataset_id=provider_dataset_id
             )
+        return (
+            await self._read_source_record_pages(
+                provider_dataset_id, batch_size=batch_size, active_only=True
+            ),
+            expected,
+        )
+
+    async def read_all_current_source_records(
+        self, *, provider: str, dataset_key: str, batch_size: int = 1000
+    ) -> list[CurrentSourceRecord]:
+        """내려간 장소까지 dataset의 current 원본 전부(읽기 전용).
+
+        파일의 행을 저장된 장소와 대조할 때 쓴다(공영주차장). 읽는 방식은
+        :meth:`read_current_source_records`와 같다.
+        """
+        async with self._session_factory() as session, session.begin():
+            provider_dataset_id = await resolve_active_provider_dataset_id(
+                session, provider=normalize_provider_name(provider), dataset_key=dataset_key
+            )
+        return await self._read_source_record_pages(
+            provider_dataset_id, batch_size=batch_size, active_only=False
+        )
+
+    async def _read_source_record_pages(
+        self, provider_dataset_id: int, *, batch_size: int, active_only: bool
+    ) -> list[CurrentSourceRecord]:
         records: list[CurrentSourceRecord] = []
         after = ""
         while True:
@@ -1760,10 +1786,11 @@ class AsyncKorTravelMapClient:
                     provider_dataset_id=provider_dataset_id,
                     after_source_entity_key=after,
                     limit=batch_size,
+                    active_only=active_only,
                 )
             records.extend(page)
             if len(page) < batch_size:
-                return records, expected
+                return records
             after = page[-1].source_entity_key
 
     async def read_detail_priority_scores(

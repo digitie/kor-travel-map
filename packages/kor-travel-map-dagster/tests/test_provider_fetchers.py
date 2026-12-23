@@ -1293,23 +1293,14 @@ def test_standard_museum_tourist_files_yield_in_canonical_order(
     assert outputs[0] == outputs[1] == ["a", "b", "c"]
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-def test_standard_parking_file_duplicate_numbers_pick_one_row_deterministically(
-    monkeypatch: pytest.MonkeyPatch, reverse: bool
-) -> None:
-    # 공개 파일의 PRKPLCE_NO는 18,994행 중 17,878개만 고유하고 같은 번호의 행 내용이 다르다
-    # (2026-11-10 실측 1,030개 번호). 적재는 같은 번호를 한 entity로 덮으므로 어느 행이 남는지가
-    # 파일 순서에 달리면 안 된다 — 순서와 무관하게 같은 행 하나만 내준다. 번호 없는 행은 그대로다.
+def test_standard_parking_file_yields_every_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 관리번호는 기관끼리 겹친다. 여기서 번호로 거르면 다른 기관의 주차장이 사라진다.
     from types import SimpleNamespace
 
     rows = [
         SimpleNamespace(prkplce_no="100-1-000001", raw={"PRKPLCE_NM": "B"}),
-        SimpleNamespace(prkplce_no="100-1-000002", raw={"PRKPLCE_NM": "only"}),
         SimpleNamespace(prkplce_no="100-1-000001", raw={"PRKPLCE_NM": "A"}),
-        SimpleNamespace(prkplce_no=None, raw={"PRKPLCE_NM": "no number"}),
     ]
-    if reverse:
-        rows.reverse()
     fake = _install_fake_datagokr(monkeypatch)
     original_init = fake.__init__
 
@@ -1318,13 +1309,8 @@ def test_standard_parking_file_duplicate_numbers_pick_one_row_deterministically(
         self.parking = _FakeStandardFileService(list(rows))
 
     monkeypatch.setattr(fake, "__init__", _init)
-
-    records = asyncio.run(
-        _acollect(fetch_standard_parking_lots(KorTravelMapSettings(data_go_kr_service_key=None)))
-    )
-
-    names = sorted(r.raw["PRKPLCE_NM"] for r in records)
-    assert names == ["A", "no number", "only"]
+    settings = KorTravelMapSettings(data_go_kr_service_key=None)
+    assert asyncio.run(_acollect(fetch_standard_parking_lots(settings))) == rows
 
 
 @pytest.mark.parametrize(

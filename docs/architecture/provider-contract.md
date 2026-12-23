@@ -121,7 +121,7 @@ system
 | `knps_cultural_resources` | python-knps-api | 국립공원 문화자원 (place, RESOURCE_TYPE 분기) |
 | `standard_tourism_roads` | data.go.kr-standard | 관광길 표준데이터 |
 | `datagokr_museums` | data.go.kr-standard | 전국박물관미술관정보표준데이터(15017323) 포털 공개 파일(서비스키 불필요, 2026-11-10). 자연키 `이름::도로명` |
-| `datagokr_parking_lots` | data.go.kr-standard | 전국주차장정보표준데이터(15012896) 포털 공개 파일(서비스키 불필요, 2026-11-10). 자연키 `prkplce_no` |
+| `datagokr_parking_lots` | data.go.kr-standard | 전국주차장정보표준데이터(15012896) 포털 공개 파일(서비스키 불필요, 2026-11-10). 식별값은 저장된 장소와 대조해 정한다(`core/parking_match.py`) |
 | `datagokr_tourist_attractions` | data.go.kr-standard | 전국관광지정보표준데이터(15021141) 포털 공개 파일(서비스키 불필요, 2026-11-10). 자연키 `이름::도로명` |
 | ~~`datagokr_cultural_festivals`~~ | data.go.kr-standard | 문화축제 표준 — **퇴역 2026-11-10**(migration 449) |
 | `place_phone_enrichment` | kakao-local-api / naver-search-api / google-places-api-new | 전화번호 보강 |

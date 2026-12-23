@@ -4,7 +4,7 @@ geo만 바뀐 릴리스에서 쿼터 민감 dataset을 provider HTTP로 다시 �
 ``source_records.raw_data``를 읽어 같은 record 모델·같은 변환기로 다시 적재한다. 이 모듈은 그
 읽기만 갖는다 — record 모델 복원과 적재는 호출자(Dagster records resource·asset)다.
 
-읽는 집합은 **primary link의 Feature가 ``active``인 entity**뿐이다. ``feature_repo``의
+replay가 읽는 집합은 **primary link의 Feature가 ``active``인 entity**뿐이다. ``feature_repo``의
 unchanged CTE(``_UNCHANGED_ACTIVE_ENTITIES_CTE``)와 같은 술어다. provider에서 사라져 retired된
 entity를 읽으면 적재가 그 Feature를 되살린다 — 그래서 읽지 않는다.
 
@@ -77,8 +77,7 @@ _COUNT_ACTIVE_SOURCE_ENTITIES_SQL: Final = text(
     + _ACTIVE_PRIMARY_EXISTS
 )
 
-_CURRENT_SOURCE_RECORDS_SQL: Final = text(
-    """
+_CURRENT_SOURCE_RECORDS_SQL: Final = """
     SELECT
         entity.source_entity_key,
         entity.source_entity_type,
@@ -95,13 +94,15 @@ _CURRENT_SOURCE_RECORDS_SQL: Final = text(
       ON record.source_record_key = head.current_source_record_key
     WHERE entity.provider_dataset_id = :provider_dataset_id
       AND entity.source_entity_key > :after_source_entity_key
-      AND"""
-    + _ACTIVE_PRIMARY_EXISTS
-    + """
+      {active}
     ORDER BY entity.source_entity_key
     LIMIT :limit
-    """
+"""
+
+_CURRENT_ACTIVE_RECORDS_SQL: Final = text(
+    _CURRENT_SOURCE_RECORDS_SQL.format(active="AND" + _ACTIVE_PRIMARY_EXISTS)
 )
+_CURRENT_ALL_RECORDS_SQL: Final = text(_CURRENT_SOURCE_RECORDS_SQL.format(active=""))
 
 
 def _raw_mapping(value: object) -> dict[str, Any]:
@@ -118,17 +119,19 @@ async def read_current_source_records(
     provider_dataset_id: int,
     after_source_entity_key: str = "",
     limit: int = 1000,
+    active_only: bool = True,
 ) -> list[CurrentSourceRecord]:
     """``provider_dataset_id``의 current 원본을 ``source_entity_key`` 다음부터 ``limit``건 읽는다.
 
     빈 목록이면 끝이다. 다음 페이지는 마지막 행의 ``source_entity_key``를
-    ``after_source_entity_key``로 넘긴다.
+    ``after_source_entity_key``로 넘긴다. ``active_only=False``는 내려간 장소의 원본도 읽는다 —
+    파일의 행이 이미 있는 장소인지 가릴 때만 쓴다. 빼고 견주면 숨긴 장소가 새 장소로 다시 생긴다.
     """
     if limit <= 0:
         raise ValueError("limit must be positive")
     rows = (
         await session.execute(
-            _CURRENT_SOURCE_RECORDS_SQL,
+            _CURRENT_ACTIVE_RECORDS_SQL if active_only else _CURRENT_ALL_RECORDS_SQL,
             {
                 "provider_dataset_id": provider_dataset_id,
                 "after_source_entity_key": after_source_entity_key,
