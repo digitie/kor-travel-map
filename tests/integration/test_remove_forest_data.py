@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -43,6 +45,7 @@ pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[2]
 AT = datetime(2026, 12, 23, 12, tzinfo=timezone(timedelta(hours=9)))
+ARCHIVED_AT = AT - timedelta(days=30)
 TOTAL = 7  # 대피소 2, 등산 코스 3, 산사태 예보 2
 
 
@@ -227,14 +230,23 @@ async def _seed_forest(session: AsyncSession) -> tuple[list[Any], Any]:
         ),
         {"key": key, "theme": theme},
     )
-    for number, place in enumerate((shelter, kept)):
+    archived = (ids["대피소 둘"], "archived", ARCHIVED_AT)
+    for number, (place, status, archived_at) in enumerate(
+        ((shelter, "included", None), (kept, "included", None), archived)
+    ):
         await session.execute(
             text(
                 "INSERT INTO feature.curation_items"
-                " (collection_id, feature_id, external_item_id, place_name)"
-                " VALUES (:collection, :place, :number, '항목')"
+                " (collection_id, feature_id, external_item_id, place_name, status, archived_at)"
+                " VALUES (:collection, :place, :number, '항목', :status, :archived_at)"
             ),
-            {"collection": collection, "place": place, "number": str(number)},
+            {
+                "collection": collection,
+                "place": place,
+                "number": str(number),
+                "status": status,
+                "archived_at": archived_at,
+            },
         )
     return [place for place in places if not place.name.startswith("남는")], collection
 
@@ -259,6 +271,9 @@ async def test_forest_data_is_removed_in_batches_before_487(
     assert code == 0, output
     assert f"모두\t{TOTAL}\n" in output
     assert "막는 기록\t없음" in output
+    assert "자료\t18/18\n" in output
+    assert "보관할 항목\t2\tforest-" in output
+    assert "남길 문화자원\t2\t원천 기록 2\n" in output
 
     code, output = _tool(forest_engine, "delete", "--expect", str(TOTAL))
     assert code == 1
@@ -286,18 +301,24 @@ async def test_forest_data_is_removed_in_batches_before_487(
         "feature.feature_state_transitions.feature_id": TOTAL
     }
     async with AsyncSession(forest_engine) as session:
-        gone, stays = (
+        gone, stays, old = (
             await session.execute(
                 text(
-                    "SELECT feature_id, status FROM feature.curation_items"
+                    "SELECT feature_id, status, row_revision, archived_at"
+                    "  FROM feature.curation_items"
                     " WHERE collection_id = :collection ORDER BY external_item_id"
                 ),
                 {"collection": collection},
             )
         ).all()
-        assert tuple(gone) == (None, "archived")
+        assert tuple(gone)[:3] == (None, "archived", 2)
+        assert gone.archived_at is not None
+        # 이미 보관한 항목은 보관한 때를 지킨다.
+        assert tuple(old) == (None, "archived", 2, ARCHIVED_AT)
         assert stays.feature_id is not None
-        assert stays.status != "archived"
+        assert (stays.status, stays.row_revision) == ("included", 1)
+        revision = "SELECT row_revision FROM feature.curation_collections WHERE collection_id = :c"
+        assert await session.scalar(text(revision), {"c": collection}) in (2, 3)  # 묶음 하나나 둘
         indexes = "SELECT count(*) FROM pg_class WHERE relname LIKE 'tmp_base_field_values%'"
         assert await session.scalar(text(indexes)) == 0
 
@@ -339,3 +360,133 @@ async def test_a_place_with_an_operator_edit_stops_the_deletion(
         code, output = _tool(forest_engine, "delete", "--expect", "1", "--pause", "0")
         assert code == 0, output
         assert _tool(forest_engine, "finish")[0] == 0
+
+
+async def _waiting(engine: AsyncEngine) -> None:
+    """도구가 시작할 때의 확인을 지나 잠금을 기다릴 때까지."""
+    waits = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE application_name = 'remove-forest-data' AND wait_event_type = 'Lock'"
+    )
+    until = time.monotonic() + 60
+    async with engine.connect() as connection:
+        reader = await connection.execution_options(isolation_level="AUTOCOMMIT")
+        while not await reader.scalar(waits):
+            assert time.monotonic() < until, "도구가 잠금을 기다리지 않는다"
+            await asyncio.sleep(0.05)
+
+
+#: 도는 동안 생기는 기록. (이유, 넣는 문장, 없애는 문장)
+_LATE = {
+    "override": (
+        "운영자가 고친 값",
+        "INSERT INTO ops.feature_overrides (feature_id, field_path, override_value, status)"
+        " VALUES (:target, 'core.name', '\"새 이름\"', 'active')",
+        "DELETE FROM ops.feature_overrides WHERE feature_id = :target",
+    ),
+    "merge": (
+        "합친 기록",
+        "INSERT INTO ops.feature_merge_history (master_feature_id, loser_feature_id)"
+        " VALUES (:kept, :target)",
+        "DELETE FROM ops.feature_merge_history WHERE loser_feature_id = :target",
+    ),
+    "other_source": (
+        "다른 자료도 쓰는 장소",
+        "INSERT INTO provider_sync.source_links"
+        " (feature_id, source_entity_key, source_role, match_method, confidence)"
+        " VALUES (:target, :kept_entity, 'enrichment', 'manual', 100)",
+        "DELETE FROM provider_sync.source_links"
+        " WHERE feature_id = :target AND source_entity_key = :kept_entity",
+    ),
+    "secondary": (
+        "이 자료를 보조로 쓰는 장소",
+        "INSERT INTO provider_sync.source_links"
+        " (feature_id, source_entity_key, source_role, match_method, confidence)"
+        " VALUES (:kept, :target_entity, 'enrichment', 'manual', 100)",
+        "DELETE FROM provider_sync.source_links"
+        " WHERE feature_id = :kept AND source_entity_key = :target_entity",
+    ),
+    "parent": (
+        "아래에 다른 장소가 있는 장소",
+        "UPDATE feature.features SET parent_feature_id = :target WHERE feature_id = :kept",
+        "UPDATE feature.features SET parent_feature_id = NULL WHERE feature_id = :kept",
+    ),
+}
+
+
+@pytest.mark.parametrize("late", _LATE)
+async def test_a_record_made_while_deleting_stops_that_batch(
+    forest_engine: AsyncEngine, late: str
+) -> None:
+    """시작할 때는 보이지 않던 기록이 잠금을 기다리는 사이에 끝나도 지우지 않는다."""
+    reason, add, remove = _LATE[late]
+    async with AsyncSession(forest_engine) as session, session.begin():
+        await feature_repo.load_bundles(session, await _points("남는 암자"))
+        shelters = await _forest(
+            "python-knps-api", "knps_shelters", FeatureKind.PLACE, "대피소 하나", "대피소 둘"
+        )
+        await feature_repo.load_bundles(session, shelters)
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT f.name, f.feature_id, l.source_entity_key FROM feature.features f"
+                    " JOIN provider_sync.source_links l USING (feature_id)"
+                    " ORDER BY l.source_entity_key"
+                )
+            )
+        ).all()
+    kept = next(row for row in rows if row.name == "남는 암자")
+    target = [row for row in rows if row != kept][-1]  # 두 번째 묶음에서 만난다
+    values = {
+        "kept": kept.feature_id,
+        "kept_entity": kept.source_entity_key,
+        "target": target.feature_id,
+        "target_entity": target.source_entity_key,
+    }
+    assert _tool(forest_engine, "prepare")[0] == 0
+    batches = ("--batch", "1", "--pause", "0")
+
+    async with AsyncSession(forest_engine) as session:
+        # 이 문장이 쓰는 값만 넘긴다.
+        await session.execute(text(add), {k: v for k, v in values.items() if f":{k}" in add})
+        running = asyncio.create_task(
+            asyncio.to_thread(_tool, forest_engine, "delete", "--expect", "2", *batches)
+        )
+        try:
+            await _waiting(forest_engine)
+        finally:
+            await session.commit()
+            code, output = await running
+    assert code == 1, output
+    assert f"{reason} 1" in output.splitlines()[-1]
+    assert "도는 동안" in output
+
+    async with AsyncSession(forest_engine) as session, session.begin():
+        left = (await session.execute(text("SELECT name FROM feature.features"))).scalars().all()
+        assert sorted(left) == sorted(("남는 암자", target.name))
+        gone = await session.execute(
+            text(remove), {k: v for k, v in values.items() if f":{k}" in remove}
+        )
+        assert gone.rowcount == 1
+    code, output = _tool(forest_engine, "delete", "--expect", "1", *batches)
+    assert code == 0, output
+    assert _tool(forest_engine, "finish")[0] == 0
+
+
+async def test_what_would_stop_487_stops_the_deletion_first(forest_engine: AsyncEngine) -> None:
+    async with AsyncSession(forest_engine) as session, session.begin():
+        shelters = await _forest("python-knps-api", "knps_shelters", FeatureKind.PLACE, "대피소")
+        await feature_repo.load_bundles(session, shelters)
+        added = await session.execute(
+            text(
+                "INSERT INTO feature.curation_items (collection_id, external_item_id, place_name)"
+                " SELECT collection_id, '1', '산' FROM feature.curation_collections"
+                "  WHERE collection_key = 'forest-top-100'"
+            )
+        )
+        assert added.rowcount == 1
+    assert _tool(forest_engine, "prepare")[0] == 0
+    code, output = _tool(forest_engine, "delete", "--expect", "1")
+    assert code == 1
+    assert "100대 명산 명단의 항목 1" in output
+    assert "모두\t1\n" in _tool(forest_engine, "count")[1]
