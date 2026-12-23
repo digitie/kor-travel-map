@@ -1840,6 +1840,9 @@ async def mutate_schedule_state(
         variables = {"selector": selector}
         result_key = "startSchedule"
     elif command == "reset":
+        # 되돌린 상태가 켜짐이면 시작과 같다. 기본 상태를 모를 때도 막는다.
+        if schedule.default_status != "STOPPED":
+            await _require_policy_enabled(session, schedule)
         query = _DAGSTER_RESET_SCHEDULE_MUTATION
         variables = {"selector": selector}
         result_key = "resetSchedule"

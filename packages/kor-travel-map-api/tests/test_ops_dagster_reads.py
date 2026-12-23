@@ -246,6 +246,12 @@ def test_schedule_of_a_paused_dataset_offers_no_start_or_run(
     actions, note = blocked()
     assert actions == {"schedule.start", "job.launch"}
     assert "갱신 정책이 꺼진 자료라" in note
+    # 코드 기본 상태가 켜짐이면 되돌리기도 시작이다. 꺼짐이면 되돌려도 꺼진 채라 막지 않는다.
+    schedule["defaultStatus"] = "RUNNING"
+    assert blocked()[0] == {"schedule.start", "schedule.reset", "job.launch"}
+    schedule["defaultStatus"], schedule["scheduleState"]["status"] = "STOPPED", "RUNNING"
+    assert blocked()[0] == {"job.launch"}
+    schedule["defaultStatus"], schedule["scheduleState"]["status"] = "RUNNING", "STOPPED"
     states["sync"]["paused"] = True
     actions, note = blocked()
     assert not actions

@@ -631,7 +631,7 @@ CREATE TABLE provider_sync.source_entities (
 - 적재, 부재 은퇴, seal 기대값 기록은 한 transaction이다. 나누면 seal이 은퇴 전 값을 기대해 완료 단계에서 실패하고, 옛 장소와 새
   장소가 함께 공개되는 때가 생긴다.
 - 은퇴는 1,000건 묶음으로 같은 상태 전이 procedure를 부른다. 묶음에서 경합이 나면 그 묶음만 한 건씩 한다.
-- 원천이 0건이면 은퇴하기 전에 멈춘다. 비율만 보는 급감 검사는 0건을 놓칠 수 있다.
+- 원천이 0건이거나 크게 줄면 은퇴 전에 멈출지는 수집 작업마다 정한다. 비율만 보는 검사는 작은 자료의 0건을 놓치므로 따로 본다.
 
 `current_source_record_key`는 아래 `(source_entity_key, source_record_key)` 복합
 외래키를 통해 반드시 같은 entity의 record만 가리킨다. 두 테이블의 상호 참조는

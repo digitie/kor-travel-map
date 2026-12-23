@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -3130,6 +3131,61 @@ def test_schedule_of_a_paused_dataset_neither_starts_nor_runs(
 
     assert response.status_code == 409
     assert response.json()["code"] == "POLICY_DISABLED"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("default_status", "allowed"), [("RUNNING", False), (None, False), ("STOPPED", True)]
+)
+def test_reset_of_a_paused_dataset_only_turns_it_off(
+    default_status: str | None,
+    allowed: bool,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """기본 상태가 켜짐인 일정을 되돌리면 꺼 둔 수집이 다시 시작된다."""
+
+    schedules = copy.deepcopy(_SCHEDULES_GRAPHQL_PAYLOAD)
+    schedules["data"]["repositoryOrError"]["schedules"][0]["defaultStatus"] = default_status
+    sent: list[str] = []
+
+    async def _states(_session: Any) -> dict[str, dict[str, bool]]:
+        return {"feature_place_khoa_beaches_job": {"khoa_beaches": False}}
+
+    async def _fake_post_graphql(**kwargs: Any) -> dict[str, Any]:
+        if kwargs["query"] == dagster_schedule._DAGSTER_SCHEDULES_QUERY:
+            return schedules
+        sent.append(kwargs["query"])
+        return {
+            "data": {
+                "resetSchedule": {
+                    "__typename": "ScheduleStateResult",
+                    "scheduleState": {
+                        "id": "state-1::selector",
+                        "selectorId": "sel-1",
+                        "status": "STOPPED",
+                        "repositoryName": "__repository__",
+                        "repositoryLocationName": "kortravelmap.dagster.definitions",
+                    },
+                }
+            }
+        }
+
+    monkeypatch.setattr(dagster_schedule, "list_operation_refresh_states", _states)
+    monkeypatch.setattr(dagster_mod, "post_graphql", _fake_post_graphql)
+
+    response = client.post(
+        "/v1/ops/pipeline/schedules/feature_place_khoa_beaches_monthly_schedule/commands",
+        json={"command": "reset", "reason": "기본 상태로"},
+    )
+
+    if allowed:
+        assert response.status_code == 200, response.text
+        assert sent == [dagster_schedule._DAGSTER_RESET_SCHEDULE_MUTATION]
+    else:
+        assert response.status_code == 409
+        assert response.json()["code"] == "POLICY_DISABLED"
+        assert not sent
 
 
 @pytest.mark.unit

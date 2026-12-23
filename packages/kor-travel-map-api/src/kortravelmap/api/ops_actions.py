@@ -445,7 +445,8 @@ def schedule_allowed_actions(
 ) -> list[OpsAllowedAction]:
     """스케줄(§4.8a)의 ``allowed_actions``.
 
-    싣는 자료의 갱신 정책이 모두 꺼졌으면(``policy_disabled``) 시작과 실행을 막는다.
+    싣는 자료의 갱신 정책이 모두 꺼졌으면(``policy_disabled``) 시작과 실행을 막는다. 기본 상태로
+    되돌리기는 기본 상태가 꺼짐일 때만 둔다. 켜짐이면 시작과 같다.
 
     cron override(parity G5): ``schedule.set_cron``(params ``cron``)·``schedule.clear_cron``(저장된
     override가 있을 때만). ``job.launch``는 Map 스케줄 행에서 **schedule 대상**으로 보낸다 — 그
@@ -470,8 +471,9 @@ def schedule_allowed_actions(
         *_allowed(
             "schedule.reset",
             principal,
-            None if status is not None and default_status is not None and status != default_status
-            else "NOT_OVERRIDDEN",
+            "NOT_OVERRIDDEN" if status is None or default_status is None or status == default_status
+            else None if default_status == "STOPPED"
+            else refresh_disabled,
         ),
         *set_cron,
         *_allowed(
