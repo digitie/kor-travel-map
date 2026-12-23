@@ -75,7 +75,6 @@ from kortravelmap.api.dagster_http import (
     schedule_idempotency_http_exception,
     schedule_storage_http_exception,
     schedule_uncertain_outcome_http_exception,
-    schedule_validation_http_exception,
 )
 from kortravelmap.api.dagster_http import (
     http_client_from_request as _http_client_from_request,

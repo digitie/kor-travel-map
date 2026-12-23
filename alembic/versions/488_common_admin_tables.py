@@ -15,9 +15,9 @@ Revises: 487_retire_forest_datasets
    남아 있지 않으므로 ``base_cron``에는 저장된 cron을 넣는다.
 3. ``ops.collection_run_load``, ``ops.collection_run_load_watch``: 수집 실행마다 쓴 자원을 둔다.
 
-되돌리기. ``alembic downgrade 487_retire_forest_datasets``가 두 표를 옛 모양으로 되돌린다. 저장한 키와
-주기는 그대로 돌아가고 부하 기록만 사라진다. 옛 이미지와 새 이미지는 서로의 표를 읽지 못하므로 함께
-띄우지 않는다. receipt head CHECK는 488을 허용한 채로 둔다.
+되돌리기. ``alembic downgrade 487_retire_forest_datasets``가 두 표를 옛 모양으로 되돌린다. 저장한
+키와 주기는 그대로 돌아가고 부하 기록만 사라진다. 옛 이미지와 새 이미지는 서로의 표를 읽지 못하므로
+함께 띄우지 않는다. receipt head CHECK는 488을 허용한 채로 둔다.
 """
 
 from __future__ import annotations

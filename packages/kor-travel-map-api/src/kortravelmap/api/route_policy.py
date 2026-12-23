@@ -380,6 +380,11 @@ ROUTE_POLICIES: dict[str, RoutePolicy] = {
     # ``/freshness`` 아래에 둔다(PinVi 이관 뒤 합친다).
     "/v1/ops/dagster/runs/{run_id}": RoutePolicy.OPERATOR,
     "/v1/ops/dagster/schedules": RoutePolicy.OPERATOR,
+    "/v1/ops/collections": RoutePolicy.OPERATOR,
+    "/v1/ops/collections/timeline": RoutePolicy.OPERATOR,
+    "/v1/ops/collections/live": RoutePolicy.OPERATOR,
+    "/v1/ops/collections/{schedule}": RoutePolicy.OPERATOR,
+    "/v1/ops/collections/{schedule}/preview": RoutePolicy.OPERATOR,
     "/v1/ops/work-items": RoutePolicy.OPERATOR,
     "/v1/ops/work-items/{kind}/{item_id}": RoutePolicy.OPERATOR,
     "/v1/ops/work-items/{kind}/{item_id}/events": RoutePolicy.OPERATOR,
