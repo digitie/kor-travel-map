@@ -582,7 +582,7 @@ def _run(statements: tuple[str, ...]) -> None:
             )
         ).all()
     }
-    for name, cap in (("lock_timeout", 5000), ("statement_timeout", 600000)):
+    for name, cap in (("lock_timeout", 5000), ("statement_timeout", 2400000)):
         prior = int(settings[name])
         bind.execute(
             text("SELECT set_config(:name,:value,true)"),

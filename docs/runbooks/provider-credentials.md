@@ -51,25 +51,39 @@
 
 1번을 건너뛰면 아직 옛 설정인 프로세스가 새 키로 암호화한 값을 읽지 못한다.
 
-## 배포 순서
+## DB 이전을 먼저 하기
 
-1. 484를 적용한다. 떠 있는 이전 code-server는 그대로 돌고 도는 run도 이어진다. 484는 표 둘을 더하고 배포 기록
-   표의 CHECK에 484를 넣을 뿐이다.
-2. 새 API로 바꾸고 정상인지 본다. API는 시작할 때 이미지와 DB의 schema head가 같은지 본다. 그래서 새 API는
-   484 전에 뜨지 않고, 이전 API는 484 뒤에 다시 시작하면 뜨지 않는다.
-3. 새 code-server로 바꾼다. code-server는 `KOR_TRAVEL_MAP_RUNTIME_DB_PREFLIGHT_REQUIRED`가 켜져 있을 때만
-   schema head를 보므로, API가 정상이 된 뒤에 띄우는 순서를 지킨다.
+**DB 이전은 앱을 재구축하기 전에 별도 컨테이너로 먼저 한다.** 운영 API는 시작할 때 DB를 올리지 않는다. 이미지와 DB의 schema
+head가 다르면 멈춘다. 이전이 끝나지 않았거나 실패했을 때 앱이 재시작을 되풀이하지 않게, 결과를 본 뒤 앱을 띄운다.
+
+1. 앱을 멈추기 전에 서버 키를 확인한다([access-keys.md](access-keys.md) §서버 키).
+2. 도는 run과 대기 중인 run이 0인 것을 보고 Dagster와 API를 멈춘다.
+3. **새 API 이미지로** 아래를 실행한다. `KOR_TRAVEL_MAP_PG_DSN` 한 줄만 담은 권한 600 임시 파일을 쓰고 끝나면 지운다.
+   운영 `.env`를 통째로 넘기지 않는다. 오래 걸릴 수 있으니 접속이 끊겨도 계속 돌게 띄우고, 도중에 멈추지 않는다.
+
+   ```bash
+   docker run --name map-db-upgrade --network <DB 네트워크> --env-file <DSN만 담은 임시 파일> \
+     -e KOR_TRAVEL_MAP_ALEMBIC_USE_SCHEMA_OWNER_ROLE=true \
+     --entrypoint /bin/sh <새 API 이미지> \
+     -ec '/usr/local/bin/python -I -m alembic upgrade head
+          /usr/local/bin/python -I -m kortravelmap.infra.runtime_privileges'
+   ```
+
+   둘째 명령은 새 표의 권한을 맞춘다. 빼면 앱이 새 표를 읽지 못한다.
+4. 종료 코드가 0이고 DB의 `alembic_version`이 새 head인 것을 본 뒤 앱을 재구축한다. `alembic`은 한
+   트랜잭션이라 실패하면 모두 되돌아가고, 이때는 이전 이미지를 그대로 다시 띄울 수 있다. 둘째 명령만 실패했으면 그것만 다시
+   돌린다.
 
 ## 이전 이미지로 되돌리기
 
 API는 이미지와 DB의 schema head가 다르면 시작하지 않는다. 어디까지 내릴지는 돌아갈 이미지로 정한다.
 
-- **486 이미지로 돌아갈 때:** 목적지는 `486_mois_authority_identity`다. 487, 488, 489는 한 번에 나가므로 그 사이의
-  이미지는 없다. 저장한 키와 바꾼 수집 주기는 옛 표의 모양으로 돌아가고 인허가 식별값은 그대로다. 수집 부하 기록과 외부에 발급한
-  키의 사용량만 사라진다. 만료나 한도를 정한 외부 키가 있으면 멈춘다([access-keys.md](access-keys.md) §되돌리기). 숲·산
-  자료의 등록이 다시 켜지지만 갱신 정책은 꺼진 채로 만들어진다. 1번은 필요 없다. 아래로 더 내릴 때도 여기를 지난다.
-- **485 이미지로 돌아갈 때:** 목적지는 `485_forest_overlap_pause`다. 저장한 키는 남는다. 인허가 식별값이 함께 돌아가므로
-  [mois-authority-identity.md](mois-authority-identity.md) §되돌리기를 먼저 읽는다. 484 이하로 내릴 때도 같다.
+- **485 이미지로 돌아갈 때:** 목적지는 `485_forest_overlap_pause`다. **486부터 489까지는 한 번에 나가므로 그 배포를 되돌릴 때의
+  목적지가 이것이다.** 저장한 키와 바꾼 수집 주기는 옛 표의 모양으로 돌아간다. 수집 부하 기록과 외부에 발급한 키의 사용량은
+  사라진다. 만료나 한도를 정한 외부 키가 있으면 멈춘다([access-keys.md](access-keys.md) §되돌리기). 숲·산 자료의 등록이 다시
+  켜지지만 갱신 정책은 꺼진 채로 만들어진다. 인허가 식별값이 함께 돌아가므로
+  [mois-authority-identity.md](mois-authority-identity.md) §되돌리기를 먼저 읽는다. 아래 1번은 필요 없다. 484 이하로 내릴 때도
+  여기를 지난다.
 - **484 이미지로 돌아갈 때:** 아래 명령의 목적지를 `484_provider_credentials`로 바꾼다. 485의 색인만 지워지고
   저장한 키는 남으므로 1번은 필요 없다.
 - **그보다 이전 이미지로 돌아갈 때:** 아래 그대로 483까지 내린다. 저장한 키가 지워진다.
@@ -84,7 +98,9 @@ API는 이미지와 DB의 schema head가 다르면 시작하지 않는다. 어�
    멈춘다. 표가 없는 동안 새 Dagster가 돌면 이 키를 쓰는 수집은 환경 변수로 대신하지 않고 실패한다.
 3. **새 API 이미지로** 아래를 실행한다. 네트워크와 DSN은 migration one-shot과 같게 준다. 운영 `.env`를 통째로
    넘기지 말고, `KOR_TRAVEL_MAP_PG_DSN` 한 줄만 담은 권한 600 임시 파일을 만들어 쓰고 끝나면 지운다.
-4. 이전 이미지를 띄운다.
+4. 이전 API 이미지로 `kortravelmap.infra.runtime_privileges`를 실행한다. 내리면서 다시 만든 표의 권한을 맞춘다. 명령은 위
+   "DB 이전을 먼저 하기" 3번에서 `alembic` 줄만 뺀 것이다.
+5. 이전 이미지를 띄운다.
 
 ```bash
 docker run --rm --network <DB 네트워크> --env-file <DSN만 담은 임시 파일> \

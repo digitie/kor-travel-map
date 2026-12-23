@@ -40,11 +40,12 @@ API가 시작하지 않는다. 오류에는 환경 변수 이름과 사유만 �
 **배포할 때 키를 먼저 확인하고 migration은 그 뒤에 한다.** migration을 끝낸 다음 API가 시작하지 않으면, 이전 이미지로 돌아갈 때
 DB도 내려야 한다.
 
-1. 지금 앱을 멈추기 전에, 새 API 이미지에 운영 설정을 그대로 주고 아래 명령만 돌린다. DB에는 접속하지 않고 값도 출력하지 않는다.
+1. 지금 앱을 멈추기 전에, compose의 API 이미지를 새 이미지로 지정하고 아래 명령만 돌린다. DB에는 접속하지 않고 값도 출력하지
+   않는다. 설정 파일을 `docker run --env-file`로 바로 주지 않는다. compose가 더하는 값이 빠지고 따옴표도 다르게 읽는다.
 
    ```bash
-   docker run --rm --network none --env-file <운영 설정 파일> \
-     --entrypoint /usr/local/bin/python <새 API 이미지> -I -m kortravelmap.api.settings_check
+   docker compose run --rm --no-deps \
+     --entrypoint /usr/local/bin/python <API 서비스> -I -m kortravelmap.api.settings_check
    ```
 
    `--entrypoint`를 빼면 이미지의 기본 entrypoint가 인자를 무시하고 서버를 띄운다.
@@ -52,9 +53,10 @@ DB도 내려야 한다.
 2. 문제가 나오면 `환경 변수 이름: 사유`를 보고 설정을 고친 뒤 다시 돌린다. `too_short`는 32자보다 짧은 값, `example_value`는
    예시로 보이는 값, `bad_characters`는 헤더에 실을 수 없는 글자가 있는 값이다. 여러 설정을 함께
    본 오류는 사유만 나올 수 있다.
-3. `API runtime settings are valid`가 나오면 앱을 멈추고 migration으로 간다.
+3. `API runtime settings are valid`가 나오면 앱을 멈추고 DB를 옮긴다([provider-credentials.md](provider-credentials.md) §DB 이전을
+   먼저 하기).
 
-API 컨테이너도 시작할 때 migration보다 먼저 같은 확인을 한다.
+API 컨테이너도 시작할 때 같은 확인을 한다.
 
 ### 멈추지 않고 바꾸기
 
@@ -71,7 +73,7 @@ API 컨테이너도 시작할 때 migration보다 먼저 같은 확인을 한다
 ## 되돌리기
 
 옛 이미지는 만료와 한도를 모른다. 그런 조건을 정한 사용 중인 키가 있으면 `alembic downgrade 488_common_admin_tables`가 아무것도
-바꾸지 않고 멈춘다. 이전 이미지로 돌아갈 때는 486까지 내리며 이때도 여기서 멈춘다. 그 키를 폐기하거나 조건을 비운 뒤 다시 내린다. 내리면 사용량 기록은 지워지고 키는 남는다. 명령을 실행하는
+바꾸지 않고 멈춘다. 이전 이미지로 돌아갈 때는 485까지 내리며 이때도 여기서 멈춘다. 그 키를 폐기하거나 조건을 비운 뒤 다시 내린다. 내리면 사용량 기록은 지워지고 키는 남는다. 명령을 실행하는
 방법은 [provider-credentials.md](provider-credentials.md) §이전 이미지로 되돌리기와 같다.
 
 `KOR_TRAVEL_MAP_API_PUBLIC_API_KEY_CACHE_TTL_S`는 없앴다. 설정에 남아 있으면 배포할 때 지운다.
