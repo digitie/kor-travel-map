@@ -1134,14 +1134,18 @@ class ApiSettings(BaseSettings):
         return value
 
     @field_validator(
-        "ops_alert_telegram_bot_token", "ops_alert_telegram_chat_id", "ops_app_name",
+        "ops_live_ticket_secret",
+        "ops_alert_telegram_bot_token",
+        "ops_alert_telegram_chat_id",
+        "ops_app_name",
         mode="before",
     )
     @classmethod
     def _blank_ops_console_env_is_unset(cls, value: object, info: ValidationInfo) -> object:
         """Manager ``ops_console`` 블록의 ``${KT_OPS_…:-}``가 넣는 빈 값은 미설정이다.
 
-        비밀이 없는 배포는 경보가 꺼질 뿐(``disabled``) 기동은 막지 않는다. 앱 이름은 기본값.
+        비밀이 없는 배포는 경보가 꺼지고(``disabled``) 실시간 채널이 ticket을 모두 거절할 뿐,
+        기동은 막지 않는다. 앱 이름은 기본값.
         """
         raw = value.get_secret_value() if isinstance(value, SecretStr) else value
         if isinstance(raw, str) and raw.strip() == "":
