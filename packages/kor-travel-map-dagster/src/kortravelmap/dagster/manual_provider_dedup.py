@@ -164,7 +164,6 @@ MANUAL_PROVIDER_DEDUP_SCHEDULES: Final[list[ScheduleDefinition]] = [
     map_schedule(
         name="manual_provider_dedup_detection_daily_schedule",
         job=manual_provider_dedup_detection_job,
-        default_cron="20 4 * * *",
         tags=MANUAL_PROVIDER_DEDUP_JOB_TAGS,
         description="manual/provider dedup 후보 탐지를 매일 04:20 KST에 실행한다.",
     )

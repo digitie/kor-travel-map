@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Final, cast
 
+from kortravelcommon.collection_sampler import start_collection_sampler
 from kortravelcommon.dagster_runtime import RETRY_WAIT_EXECUTOR
+from kortravelmap.infra.models import collection_load_table_pair
 from kortravelmap.settings import KorTravelMapSettings
 
 from dagster import (
@@ -15,6 +17,7 @@ from dagster import (
 
 from .assets import FEATURE_LOAD_ASSETS
 from .batch_dag import BATCH_DAG_JOBS
+from .collection_settings import collection_engine
 from .feature_operation_completion import FEATURE_OPERATION_COMPLETION_JOBS
 from .feature_operation_sensors import FEATURE_OPERATION_TRACKING_SENSORS
 from .feature_update_runner import feature_update_runner_resource
@@ -44,7 +47,6 @@ from .resources import (
     reverse_geocoder_resource,
 )
 from .run_heartbeat import RUN_HEARTBEAT_JOBS
-from .schedule_overrides import load_schedule_cron_overrides
 from .schedules import FEATURE_LOAD_JOBS, FEATURE_LOAD_SCHEDULES
 from .sensors import FEATURE_UPDATE_JOBS, FEATURE_UPDATE_SENSORS
 from .tourapi_photo_gallery import (
@@ -152,6 +154,8 @@ def _settings_value_resource(key: str, attr: str) -> ResourceDefinition:
 
 # 공용 운영 콘솔 호출 로그(§9.4) — production profile에서만 ``ops.ops_call_log`` 싱크를 단다.
 install_dagster_call_logging()
+# 수집 화면의 부하 기록. code server에서만 자식 실행을 잰다.
+start_collection_sampler(collection_engine, collection_load_table_pair)
 
 defs = Definitions(
     # 기본 executor는 재시도 대기(``RetryPolicy(delay=...)``)가 있는 job용이다 — 적재 asset·
@@ -214,10 +218,4 @@ defs = Definitions(
         + tuple(DEFAULT_RESOURCE_DEFINITIONS)
     },
 )
-
-# schedule override는 위 FEATURE_LOAD_SCHEDULES 빌드에서 한 번 읽혀 cron에 baked된다.
-# 같은 프로세스에서 이후 다시 읽을 때 stale 캐시가 남지 않게 비운다(#613) — daemon은
-# code location reload(새 프로세스)로 최신 override를 반영하므로 webserver reload만으로는
-# 즉시 적용되지 않는다.
-load_schedule_cron_overrides.cache_clear()
 """``dagster dev -m kortravelmap.dagster.definitions`` 진입점."""

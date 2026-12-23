@@ -32,7 +32,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import text
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -45,6 +45,7 @@ from kortravelmap.infra.application_schema_head import application_schema_head
 
 if TYPE_CHECKING:
     from pydantic import SecretStr
+    from sqlalchemy import Engine
     from sqlalchemy.pool import Pool
 
     from kortravelmap.settings import KorTravelMapSettings
@@ -53,6 +54,7 @@ __all__ = [
     "RuntimeDbPrivilegeBoundaryError",
     "assert_runtime_db_privilege_boundary",
     "make_async_engine",
+    "make_sync_engine",
     "make_async_session_factory",
     "make_connection_session_factory",
     "normalize_async_dsn",
@@ -947,6 +949,28 @@ def make_async_engine(
             {"server_settings": dict(server_settings)} if server_settings is not None else {}
         ),
         **pool_options,
+    )
+
+
+def make_sync_engine(dsn: str | SecretStr, *, statement_seconds: int | None = None) -> Engine:
+    """연결 하나짜리 동기 엔진(psycopg). 이벤트 루프 밖에서 짧게 읽고 쓰는 자리에만 쓴다.
+
+    업무 쿼리는 :func:`make_async_engine`을 쓴다. 연결이 안 되면 5초 뒤에 실패하고 오류에 값을
+    싣지 않는다.
+    """
+    url = make_url(dsn if isinstance(dsn, str) else dsn.get_secret_value())
+    options = (
+        {}
+        if statement_seconds is None
+        else {"options": f"-c statement_timeout={statement_seconds * 1000}"}
+    )
+    return create_engine(
+        url.set(drivername="postgresql+psycopg"),
+        pool_size=1,
+        max_overflow=0,
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": 5, **options},
+        hide_parameters=True,
     )
 
 

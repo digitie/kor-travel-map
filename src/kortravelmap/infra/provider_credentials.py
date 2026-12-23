@@ -24,8 +24,9 @@ from kortravelcommon.provider_keys import (
 )
 from kortravelcommon.secrets import SecretCipher
 from pydantic import SecretStr
-from sqlalchemy import create_engine, insert
+from sqlalchemy import insert
 
+from kortravelmap.infra.db import make_async_engine, make_sync_engine
 from kortravelmap.infra.models import ProviderCredentialEventRow, provider_credentials
 from kortravelmap.settings import CREDENTIAL_KEY_ENV
 
@@ -128,13 +129,7 @@ def _dagster_keys(
         item.name: value for item, value in zip(_DAGSTER_KEYS, environment, strict=True)
     }
     return ProviderKeys(
-        create_engine(
-            _psycopg_url(dsn.get_secret_value()),
-            pool_size=1,
-            pool_pre_ping=True,
-            connect_args={"connect_timeout": 5},
-            hide_parameters=True,
-        ),
+        make_sync_engine(dsn),
         provider_credentials,
         [ProviderKey(item.name, item.label, item.env_var) for item in _DAGSTER_KEYS],
         environment=by_name.__getitem__,
@@ -143,13 +138,6 @@ def _dagster_keys(
         # 수집 프로세스는 키를 바꾸지 않는다.
         audit=None,
     )
-
-
-def _psycopg_url(dsn: str) -> str:
-    for prefix in ("postgresql+asyncpg://", "postgresql://"):
-        if dsn.startswith(prefix):
-            return f"postgresql+psycopg://{dsn[len(prefix) :]}"
-    return dsn
 
 
 def api_provider_keys(engine: AsyncEngine, settings: KorTravelMapSettings) -> AsyncProviderKeys:
@@ -187,7 +175,6 @@ def reset_provider_keys() -> None:
 def _main() -> int:
     from kortravelcommon.provider_keys.cli import main
 
-    from kortravelmap.infra.db import make_async_engine
     from kortravelmap.settings import KorTravelMapSettings
 
     settings = KorTravelMapSettings()

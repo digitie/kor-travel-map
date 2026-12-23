@@ -15,6 +15,8 @@ import httpx
 from kortravelmap.core.feature_operation import (
     DATASET_CONFIGURED_OPERATION_RESOURCES,
     EXECUTION_SCOPES_TAG,
+    schedule_policy_disabled,
+    single_declared_dataset_key,
 )
 from kortravelmap.infra.provider_refresh_policy_repo import list_operation_refresh_states
 from sqlalchemy import text
@@ -54,7 +56,6 @@ __all__ = [
     "resolve_schedule_active_claim",
     "run_schedule_now",
     "schedule_overrides",
-    "schedule_policy_disabled",
     "upsert_schedule_override",
     "update_schedule",
 ]
@@ -289,7 +290,7 @@ def _admin_feature_operation_launch(
         raise ValueError("Dagster job_name must be a trimmed non-empty string")
     tags = {_ADMIN_MANUAL_TRIGGER_TAG: "admin-ui"}
     resources = DATASET_CONFIGURED_OPERATION_RESOURCES.get(job_name)
-    dataset_key = _single_declared_dataset_key(execution_scopes_tag)
+    dataset_key = single_declared_dataset_key(execution_scopes_tag)
     if not resources or dataset_key is None or execution_scopes_tag is None:
         return {}, tags
     tags[EXECUTION_SCOPES_TAG] = execution_scopes_tag
@@ -299,40 +300,6 @@ def _admin_feature_operation_launch(
         }
     }
     return run_config, tags
-
-
-def _single_declared_dataset_key(execution_scopes_tag: str | None) -> str | None:
-    """실행 manifest tag가 dataset 정확히 하나를 선언하면 그 key, 아니면 None."""
-    if execution_scopes_tag is None:
-        return None
-    try:
-        scopes = json.loads(execution_scopes_tag)
-    except ValueError:
-        return None
-    if not isinstance(scopes, list) or len(scopes) != 1 or not isinstance(scopes[0], dict):
-        return None
-    dataset_key = scopes[0].get("dataset_key")
-    if not isinstance(dataset_key, str) or not dataset_key or dataset_key != dataset_key.strip():
-        return None
-    return dataset_key
-
-
-def schedule_policy_disabled(
-    states: dict[str, dict[str, bool]],
-    *,
-    job_name: str | None,
-    execution_scopes_tag: str | None,
-) -> bool:
-    """schedule이 싣는 자료의 갱신 정책이 모두 꺼졌는지.
-
-    job 하나를 자료별 schedule이 나눠 쓰면 schedule tag가 선언한 자료만 본다. 여러 자료를
-    한 번에 싣는 job은 하나라도 켜져 있으면 돌린다.
-    """
-    members = states.get(job_name or "", {})
-    dataset_key = _single_declared_dataset_key(execution_scopes_tag)
-    if dataset_key in members:
-        return not members[dataset_key]
-    return bool(members) and not any(members.values())
 
 
 async def _require_policy_enabled(session: AsyncSession, schedule: DagsterSchedule) -> None:

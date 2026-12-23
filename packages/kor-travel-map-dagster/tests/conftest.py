@@ -35,3 +35,11 @@ def empty_credential_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     provider_credentials.reset_provider_keys()
     yield
     provider_credentials.reset_provider_keys()
+
+
+@pytest.fixture(autouse=True)
+def every_refresh_policy_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """일정 평가가 DB의 갱신 정책을 읽지 않게 한다. 정책 검사는 전용 시험이 본다."""
+    from kortravelmap.dagster.collection_settings import SCHEDULE_SETTINGS
+
+    monkeypatch.setattr(SCHEDULE_SETTINGS, "collection_block", None)

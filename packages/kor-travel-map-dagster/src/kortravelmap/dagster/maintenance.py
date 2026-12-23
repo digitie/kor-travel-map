@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from kortravelcommon.collection_load import delete_old_loads
 from kortravelcommon.ops.purge import purge_older_than
 from kortravelmap.category import PlaceCategoryCode
 from kortravelmap.client import (
@@ -19,6 +20,7 @@ from kortravelmap.infra.dedup_refresh_repo import (
     DEDUP_REFRESH_DEFAULT_LIMIT,
     DedupRefreshScope,
 )
+from kortravelmap.infra.models import collection_load_table_pair
 
 from dagster import (
     MAX_RUNTIME_SECONDS_TAG,
@@ -988,7 +990,20 @@ async def _purge_ops_records(engine: Any) -> dict[str, object]:
             )
         except Exception as exc:  # noqa: BLE001 - 다른 표 삭제는 계속한다
             errors[table] = type(exc).__name__
+    loads = collection_load_table_pair[0].fullname
+    try:
+        purged[loads] = 0
+        while deleted := await _delete_old_loads(engine):
+            purged[loads] += deleted
+    except Exception as exc:  # noqa: BLE001 - 위와 같다
+        errors[loads] = type(exc).__name__
     return {"purged": purged, "errors": errors}
+
+
+async def _delete_old_loads(engine: Any) -> int:
+    async with engine.begin() as connection:
+        deleted: int = await connection.run_sync(delete_old_loads, collection_load_table_pair)
+    return deleted
 
 
 @op(
@@ -999,7 +1014,8 @@ async def _purge_ops_records(engine: Any) -> dict[str, object]:
 async def purge_ops_records_op(context: OpExecutionContext) -> dict[str, object]:
     """보존 기간이 지난 운영 로그·요청·호출·동작 감사 행을 지운다(공용 운영 콘솔 §11).
 
-    ``ops_log`` 14일·``ops_request_log`` 7일·``ops_call_log`` 30일·``ops_action`` 400일. 정비 역할
+    ``ops_log`` 14일·``ops_request_log`` 7일·``ops_call_log`` 30일·``ops_action`` 400일. 수집 부하
+    기록은 common이 정한 기간과 개수만 남긴다. 정비 역할
     (``ktm_feature_service``)의 DELETE다. 어느 표든 실패하면 다른 표를 다 지운 뒤 op를 실패시킨다.
     """
     client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
@@ -1402,7 +1418,6 @@ CONSISTENCY_DEDUP_REFRESH_SCHEDULES: Final = [
     map_schedule(
         name="consistency_dedup_refresh_daily_schedule",
         job=consistency_dedup_refresh_job,
-        default_cron="45 5 * * *",
         # #1468: 기본 RUNNING. 이 job은 provider 적재가 아니라 큐(`feature_update_request_queue_
         # sensor`)가 대신 돌려 주지 않는다 — 이 시계가 꺼져 있으면 dedup 후보는 아무도 갱신하지
         # 않는다(2026-11 prod: 큐 367건이 11-06 이후 그대로). 기본값은 저장된 인스턴스 상태가
@@ -1421,7 +1436,6 @@ CACHE_TARGET_SNAPSHOT_GC_SCHEDULES: Final = [
     map_schedule(
         name="cache_target_snapshot_gc_hourly_schedule",
         job=cache_target_snapshot_gc_job,
-        default_cron="15 * * * *",
         tags=CACHE_TARGET_SNAPSHOT_GC_JOB_TAGS,
         description=(
             "만료 cache-target snapshot backlog를 매시 15분에 최대 200만 item 용량으로 "

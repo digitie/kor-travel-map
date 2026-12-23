@@ -1052,7 +1052,6 @@ WIKIPEDIA_SCHEDULES: Final = (
     map_schedule(
         name=PLACE_WIKIPEDIA_SCHEDULE_NAME,
         job=place_wikipedia_supplements_job,
-        default_cron="10 3 20 * *",
         # 기본 STOPPED — 내부 테스트 단계는 소량 수동 실행만 하고, 표본 감사가 끝난 뒤에 켠다
         # (ADR-131 §7).
         tags={**PLACE_WIKIPEDIA_JOB_TAGS, MAX_RUNTIME_SECONDS_TAG: str(_MAX_RUNTIME_SECONDS)},

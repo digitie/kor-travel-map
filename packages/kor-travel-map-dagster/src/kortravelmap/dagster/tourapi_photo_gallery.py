@@ -159,7 +159,6 @@ TOURAPI_PHOTO_GALLERY_SCHEDULES: Final = [
     map_schedule(
         name=_SCHEDULE_NAME,
         job=_JOB,
-        default_cron="10 3 * * 2",
         # 다른 provider 적재처럼 배포만으로 돌지 않는다 — 운영자가 켠다.
         tags=_JOB_TAGS,
         description="TourAPI 관광사진 장소 이미지 보강 주 1회(화 03:10 KST). 기본 STOPPED.",

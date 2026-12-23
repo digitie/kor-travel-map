@@ -59,7 +59,6 @@ class FeatureLoadScheduleSpec:
     asset: AssetsDefinition
     job_name: str
     schedule_name: str
-    cron_schedule: str
     description: str
     run_config: Mapping[str, Any] | None = None
     max_runtime_seconds: int | None = None
@@ -78,18 +77,6 @@ class FeatureLoadScheduleSpec:
     만들고, terminal reconcile이 그 미완료 member 때문에 operation을
     ``tracking_invariant`` 실패로 떨어뜨린다.
     """
-
-
-_DATAGOKR_FILEDATA_MONTHLY_CRONS: Final[tuple[str, ...]] = (
-    "20 3 9 * *",
-    "53 4 4 * *",
-    "54 4 4 * *",
-    "56 4 4 * *",
-)
-"""curated fileData 4개 dataset의 월간 시각.
-
-첫 번째(서울 책방)만 돈다. 나머지 셋은 정의가 없다(:data:`DISABLED_FEATURE_LOAD_SCHEDULES`).
-"""
 
 
 def _datagokr_file_data_run_config(dataset_key: str) -> dict[str, Any]:
@@ -111,17 +98,12 @@ def _datagokr_file_data_schedule_specs() -> tuple[FeatureLoadScheduleSpec, ...]:
             asset=feature_place_datagokr_file_data,
             job_name=f"feature_place_{dataset_key}_job",
             schedule_name=f"feature_place_{dataset_key}_monthly_schedule",
-            cron_schedule=cron_schedule,
             description=(
                 f"data.go.kr curated fileData {dataset.label} place Feature 월 1회 적재."
             ),
             run_config=_datagokr_file_data_run_config(dataset_key),
         )
-        for cron_schedule, (dataset_key, dataset) in zip(
-            _DATAGOKR_FILEDATA_MONTHLY_CRONS,
-            DATAGOKR_FILEDATA_DATASETS.items(),
-            strict=True,
-        )
+        for dataset_key, dataset in DATAGOKR_FILEDATA_DATASETS.items()
     )
 
 
@@ -130,21 +112,18 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_krheritage_items,
         job_name="feature_place_krheritage_items_job",
         schedule_name="feature_place_krheritage_items_monthly_schedule",
-        cron_schedule="25 2 7 * *",
         description="국가유산 item place/area Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_event_krheritage_events,
         job_name="feature_event_krheritage_events_job",
         schedule_name="feature_event_krheritage_events_monthly_schedule",
-        cron_schedule="5 4 * * 3",
         description="국가유산 행사 event Feature 주 1회(수) 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_mois_licenses,
         job_name="feature_place_mois_licenses_job",
         schedule_name="feature_place_mois_licenses_monthly_schedule",
-        cron_schedule="20 10 18 * *",
         description=(
             "MOIS 인허가 place Feature 월 1회 재개형 적재 시작(ADR-108). run 하나는 시간 "
             "상한까지만 가고, 나머지는 feature_place_mois_licenses_continuation_sensor가 잇는다."
@@ -156,34 +135,29 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
     FeatureLoadScheduleSpec(
         asset=feature_place_knps_points,
         job_name="feature_place_knps_points_job",
-        # 이름은 국립공원 자료를 여럿 싣던 때의 것이다. Dagster에 저장된 상태와 cron override가
+        # 이름은 국립공원 자료를 여럿 싣던 때의 것이다. Dagster에 저장된 상태와 바꾼 주기가
         # 이름에 묶여 있어, 바꾸면 켜 둔 수집이 조용히 멈춘다.
         schedule_name="feature_place_knps_points_cultural_resources_monthly_schedule",
-        cron_schedule="49 3 3 * *",
         description="국립공원 문화자원 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_datagokr_river_museums,
         job_name="feature_place_datagokr_river_museums_job",
         schedule_name="feature_place_datagokr_river_museums_monthly_schedule",
-        cron_schedule="15 3 12 * *",
         description="강문화관 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_datagokr_visiting_breweries,
         job_name="feature_place_datagokr_visiting_breweries_job",
         schedule_name="feature_place_datagokr_visiting_breweries_monthly_schedule",
-        cron_schedule="15 3 13 * *",
         description="찾아가는 양조장 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_route_tourapi_durunubi_courses,
         job_name="feature_route_tourapi_durunubi_courses_job",
         schedule_name="feature_route_tourapi_durunubi_courses_monthly_schedule",
-        # 코스 175건·길 목록 2호출 + GPX 175파일(ADR-130). 원천 갱신이 드물어 월 1회. 매일
-        # 04:20~07:00에 도는 작업과 월초 묶음을 피한다. GPX 175파일(파일당 60초 상한, 동시 2)이
-        # 길게 늘어져도 pool을 반나절 쥐지 않게 run 상한 1시간.
-        cron_schedule="10 3 19 * *",
+        # GPX 175파일(파일당 60초 상한, 동시 2)이 길게 늘어져도 pool을 반나절 쥐지 않게 run 상한
+        # 1시간(ADR-130).
         hard_runtime_seconds=3_600,
         description="두루누비 걷기·자전거 코스 route Feature 월 1회 적재(ADR-130).",
     ),
@@ -191,52 +165,42 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_standard_museums,
         job_name="feature_place_standard_museums_job",
         schedule_name="feature_place_standard_museums_monthly_schedule",
-        cron_schedule="10 3 4 * *",
         description="전국박물관미술관표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_tourist_attractions,
         job_name="feature_place_standard_tourist_attractions_job",
         schedule_name="feature_place_standard_tourist_attractions_monthly_schedule",
-        cron_schedule="25 3 4 * *",
         description="전국관광지표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_parking_lots,
         job_name="feature_place_standard_parking_lots_job",
         schedule_name="feature_place_standard_parking_lots_monthly_schedule",
-        cron_schedule="10 3 6 * *",
         description="전국주차장표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_special_streets,
         job_name="feature_place_standard_special_streets_job",
         schedule_name="feature_place_standard_special_streets_monthly_schedule",
-        cron_schedule="10 3 9 * *",
         description="전국지역특화거리표준데이터 place anchor Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_traditional_markets,
         job_name="feature_place_standard_traditional_markets_job",
         schedule_name="feature_place_standard_traditional_markets_monthly_schedule",
-        # 원천은 연간 갱신이지만 기관별 등록분이 매월 초 전국 단위로 병합된다.
-        cron_schedule="10 3 5 * *",
         description="전국전통시장표준데이터 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_city_parks,
         job_name="feature_place_standard_city_parks_job",
         schedule_name="feature_place_standard_city_parks_monthly_schedule",
-        # 원천 갱신주기는 연간이지만 기관별 등록분이 매월 초 전국 단위로 병합된다(ADR-132).
-        cron_schedule="10 3 14 * *",
         description="전국도시공원정보표준데이터 공원 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_standard_rural_experience_villages,
         job_name="feature_place_standard_rural_experience_villages_job",
         schedule_name="feature_place_standard_rural_experience_villages_monthly_schedule",
-        # 원천 갱신주기는 반기지만 포털이 매월 초 병합한다 — 월 1회면 반기 갱신을 한 달 안에 받는다.
-        cron_schedule="30 3 14 * *",
         description="전국농어촌체험휴양마을표준데이터 체험마을 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -246,15 +210,12 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         # 목록은 매일 바뀌고(수정·신규), 상세는 `detailCommon2` run 예산 850건과
         # 상세 op(소개·이미지·무장애)별 하루 900건씩 채운다(#1459·ADR-126,
         # KST 날짜 장부로 건별 예약).
-        cron_schedule="45 4 * * *",
         description="TourAPI 관광지·문화시설·레포츠(12·14·28) place Feature 매일 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_tourapi_gocamping,
         job_name="feature_place_tourapi_gocamping_job",
         schedule_name="feature_place_tourapi_gocamping_weekly_schedule",
-        # 캠핑장 목록은 천천히 바뀐다 — 주 1회(월 05:15 KST). 목록 4호출(ADR-130 결정 10).
-        cron_schedule="15 5 * * 1",
         description="TourAPI 고캠핑 캠핑장 place Feature 주 1회 적재(ADR-130).",
     ),
     *_datagokr_file_data_schedule_specs(),
@@ -262,14 +223,12 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_khoa_beaches,
         job_name="feature_place_khoa_beaches_job",
         schedule_name="feature_place_khoa_beaches_monthly_schedule",
-        cron_schedule="30 3 9 * *",
         description="해양수산부 해수욕장정보 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
         asset=feature_place_kor_travel_concierge_youtube,
         job_name="feature_place_kor_travel_concierge_youtube_job",
         schedule_name="feature_place_kor_travel_concierge_youtube_monthly_schedule",
-        cron_schedule="40 3 3 * *",
         description="kor-travel-concierge YouTube 장소 후보 place Feature 월 1회 적재.",
     ),
     FeatureLoadScheduleSpec(
@@ -278,7 +237,6 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         schedule_name="feature_event_visitkorea_festivals_daily_schedule",
         # 유일한 축제 원천(2026-11-10). 축제는 시기에 민감해 매일 받는다. 같은 ``detailCommon2``
         # 한도는 run 예산(관광지 850 + 축제 50)과 하루 900 장부가 지킨다 — 실행 순서와는 무관하다.
-        cron_schedule="35 4 * * *",
         description="TourAPI 축제·공연·행사(15) event Feature 매일 적재.",
     ),
     # MCST 파일데이터 (T-220 재배선, #395) — 저빈도 시설 데이터, 월 1회.
@@ -286,7 +244,6 @@ FEATURE_LOAD_SCHEDULE_SPECS: Final[tuple[FeatureLoadScheduleSpec, ...]] = (
         asset=feature_place_mcst_culture,
         job_name="feature_place_mcst_culture_job",
         schedule_name="feature_place_mcst_culture_monthly_schedule",
-        cron_schedule="25 2 8 * *",
         description="MCST 파일데이터 CSV 등록 dataset place Feature 월 1회 적재(slug별 분리 적재).",
     ),
 )
@@ -449,7 +406,6 @@ FEATURE_LOAD_SCHEDULES: Final = [
     map_schedule(
         name=spec.schedule_name,
         job=_FEATURE_LOAD_JOBS_BY_NAME[spec.job_name],
-        default_cron=spec.cron_schedule,
         run_config=_resolved_run_config(spec),
         tags=_feature_load_schedule_tags(spec),
         description=spec.description,

@@ -25,6 +25,7 @@ from dagster._core.remote_origin import (
 )
 from dagster._utils.schedules import cron_string_iterator
 from kortravelcommon.dagster import PROJECT_TAG
+from kortravelmap.core.dagster_collections import DEFAULT_SCHEDULE_CRONS
 from kortravelmap.providers.datagokr_file_data import DATAGOKR_FILEDATA_DATASETS
 
 from kortravelmap.dagster.assets import FEATURE_LOAD_ASSETS, FEATURE_LOAD_RETRY_POLICY
@@ -284,10 +285,7 @@ def test_feature_load_schedules_registered_with_kst_cron() -> None:
         schedule = defs.resolve_schedule_def(schedule_name)
         job = defs.resolve_job_def(spec.job_name)
         assert schedule.name == schedule_name
-        expected_cron = spec.cron_schedule
-        assert schedule.cron_schedule == (
-            expected_cron if isinstance(expected_cron, str) else list(expected_cron)
-        )
+        assert schedule.cron_schedule == DEFAULT_SCHEDULE_CRONS[schedule_name]
         assert schedule.execution_timezone == KST_TIMEZONE
         assert schedule.default_status == default_schedule_status(schedule_name)
         assert schedule.job_name == spec.job_name
@@ -606,7 +604,9 @@ def test_every_schedule_firing_faster_than_its_own_recovery_bound_is_protected()
 
     unprotected: list[str] = []
     for spec in FEATURE_LOAD_SCHEDULE_SPECS:
-        interval = _minimum_firing_interval_seconds(spec.cron_schedule)
+        if spec.schedule_name in DISABLED_FEATURE_LOAD_SCHEDULES:
+            continue
+        interval = _minimum_firing_interval_seconds(DEFAULT_SCHEDULE_CRONS[spec.schedule_name])
         if interval >= global_timeout:
             # 다음 발화 전에 전역 상한이 이미 run을 회수한다.
             continue

@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterat
 from dataclasses import dataclass
 from typing import Any, cast
 
+from kortravelcommon.collection_sampler import mark_current_run
 from kortravelmap.client import AsyncKorTravelMapClient
 from kortravelmap.core.exceptions import GeoAuthNotConfiguredError
 from kortravelmap.dto.geo_dataset import DatasetRef
@@ -1228,6 +1229,8 @@ def kor_travel_map_client_resource(
     settings = KorTravelMapSettings()
     run_id = getattr(context, "run_id", None)
     run_id = run_id if isinstance(run_id, str) and run_id else None
+    if run_id is not None and context.run is not None:
+        mark_current_run(run_id, context.run.job_name)
     engine = make_async_engine(
         require_pg_dsn(settings),
         pool_size=1,

@@ -64,7 +64,7 @@ async def test_stored_key_and_crons_survive_both_ways(
     )
     await connection.execute(
         "INSERT INTO ops.dagster_schedule_overrides (schedule_name, cron_schedule, updated_by) "
-        "VALUES ('a_schedule', '10 3 4 * *', 'admin'), ('b_schedule', '*/30 * * * *', NULL)"
+        "VALUES ('a_schedule', '10 3 4 * *', 'admin'), ('b_schedule', '0 5 * * *', NULL)"
     )
     keys, crons = await connection.fetch(_KEYS_SQL), await connection.fetch(_CRONS_SQL)
 
@@ -94,7 +94,7 @@ async def test_stored_key_and_crons_survive_both_ways(
     )
     assert [tuple(item) for item in settings] == [
         ("a_schedule", "10 3 4 * *", "10 3 4 * *", 1, None, "admin", crons[0]["updated_at"]),
-        ("b_schedule", "*/30 * * * *", "*/30 * * * *", 1, None, "migration", crons[1]["updated_at"]),
+        ("b_schedule", "0 5 * * *", "0 5 * * *", 1, None, "migration", crons[1]["updated_at"]),
     ]
     # 기본값으로 되돌린 일정은 옛 표로 돌아가지 않는다.
     await connection.execute(
