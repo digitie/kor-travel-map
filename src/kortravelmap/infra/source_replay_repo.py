@@ -77,7 +77,7 @@ _COUNT_ACTIVE_SOURCE_ENTITIES_SQL: Final = text(
     + _ACTIVE_PRIMARY_EXISTS
 )
 
-_CURRENT_SOURCE_RECORDS_SQL: Final = """
+_CURRENT_RECORDS_PAGE: Final = """
     SELECT
         entity.source_entity_key,
         entity.source_entity_type,
@@ -94,15 +94,16 @@ _CURRENT_SOURCE_RECORDS_SQL: Final = """
       ON record.source_record_key = head.current_source_record_key
     WHERE entity.provider_dataset_id = :provider_dataset_id
       AND entity.source_entity_key > :after_source_entity_key
-      {active}
+"""
+_PAGE_ORDER: Final = """
     ORDER BY entity.source_entity_key
     LIMIT :limit
 """
 
 _CURRENT_ACTIVE_RECORDS_SQL: Final = text(
-    _CURRENT_SOURCE_RECORDS_SQL.format(active="AND" + _ACTIVE_PRIMARY_EXISTS)
+    _CURRENT_RECORDS_PAGE + "AND" + _ACTIVE_PRIMARY_EXISTS + _PAGE_ORDER
 )
-_CURRENT_ALL_RECORDS_SQL: Final = text(_CURRENT_SOURCE_RECORDS_SQL.format(active=""))
+_CURRENT_ALL_RECORDS_SQL: Final = text(_CURRENT_RECORDS_PAGE + _PAGE_ORDER)
 
 
 def _raw_mapping(value: object) -> dict[str, Any]:
