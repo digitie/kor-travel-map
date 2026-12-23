@@ -12,7 +12,17 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from dagster import DagsterInstance, build_schedule_context
+from dagster import (
+    DagsterInstance,
+    DefaultScheduleStatus,
+    Definitions,
+    ScheduleDefinition,
+    build_schedule_context,
+    job,
+)
+from dagster._core.remote_representation.external import RemoteRepository, RemoteSchedule
+from dagster._core.remote_representation.external_data import RepositorySnap
+from dagster._core.remote_representation.handle import RepositoryHandle
 from kortravelcommon.collection_spec import INTERNAL, check_collections, locked_reason
 from kortravelcommon.dagster_schedule_settings import load_schedule_settings
 from kortravelcommon.schedule_settings import ScheduleSetting
@@ -108,6 +118,53 @@ def test_policy_stops_the_collection_but_not_the_cleanup(
     _policy(monkeypatch, states)
     assert _runs(_PLACE) == place
     assert _runs(_CLEANUP) == 1
+
+
+def _loaded(crons: dict[str, str], status: DefaultScheduleStatus) -> dict[str, RemoteSchedule]:
+    """이 주기로 코드 위치를 읽었을 때 daemon과 화면이 보는 일정."""
+
+    @job
+    def collect() -> None:
+        pass
+
+    definitions = Definitions(
+        jobs=[collect],
+        schedules=[
+            ScheduleDefinition(name=name, cron_schedule=cron, job=collect, default_status=status)
+            for name, cron in crons.items()
+        ],
+    )
+    repository = RemoteRepository(
+        RepositorySnap.from_def(definitions.get_repository_def()),
+        RepositoryHandle.for_test(location_name="map", repository_name="__repository__"),
+        auto_materialize_use_sensors=True,
+    )
+    return {schedule.name: schedule for schedule in repository.get_schedules()}
+
+
+@pytest.mark.parametrize("stored", ["RUNNING", "STOPPED"])
+def test_stored_status_survives_a_cron_change(stored: str) -> None:
+    """꺼 둔 일정은 주기를 바꾸고 정의를 다시 읽어도 꺼져 있고, 켜 둔 일정은 켜져 있다."""
+    opposite = (
+        DefaultScheduleStatus.STOPPED if stored == "RUNNING" else DefaultScheduleStatus.RUNNING
+    )
+    before = _loaded(DEFAULT_SCHEDULE_CRONS, opposite)
+    after = _loaded(dict.fromkeys(DEFAULT_SCHEDULE_CRONS, "7 5 9 * *"), opposite)
+    with DagsterInstance.local_temp() as instance:
+        for schedule in before.values():
+            if stored == "RUNNING":
+                instance.start_schedule(schedule)
+            else:
+                instance.stop_schedule(
+                    schedule.get_remote_origin_id(), schedule.selector_id, schedule
+                )
+        for name, schedule in after.items():
+            assert schedule.cron_schedule == "7 5 9 * *" != before[name].cron_schedule
+            kept = instance.get_instigator_state(
+                schedule.get_remote_origin_id(), schedule.selector_id
+            )
+            assert kept is not None, name
+            assert schedule.get_current_instigator_state(kept).status.value == stored, name
 
 
 def test_definitions_load_without_the_database() -> None:
