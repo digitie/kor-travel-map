@@ -119,10 +119,11 @@ export function mapAdminMenu(
   const link = ({ href, label }: { href: AdminNavHref; label: string }) => ({
     id: href, href, label, icon: icon(href),
   });
+  const collections = capabilities.includes("dagster") ? MAP_COLLECTIONS_HREF : undefined;
   const ops = opsMenuGroups({
     capabilities,
     routes: MAP_OPS_ROUTES,
-    collections: capabilities.includes("dagster") ? MAP_COLLECTIONS_HREF : undefined,
+    collections,
     extensions: extensions.map((item) => ({ ...item, id: item.href })),
     extensionsLabel: MAP_EXTENSIONS_LABEL,
   }).map((group) => ({
