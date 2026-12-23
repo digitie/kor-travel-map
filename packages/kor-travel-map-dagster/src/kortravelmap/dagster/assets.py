@@ -17,6 +17,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, Self, TypedDict, cast
 
 from kortravelmap.core.feature_operation import ProviderDatasetOperationMembership
+from kortravelmap.core.parking_match import StoredParking, match_parking_lots
 from kortravelmap.core.snapshot_shrink import (
     DEFAULT_SNAPSHOT_SHRINK_GUARD,
     SnapshotShrinkGuard,
@@ -108,6 +109,8 @@ from kortravelmap.providers.standard_data import (
     StandardRowSelection,
     city_parks_to_bundles,
     museums_to_bundles,
+    parking_facts,
+    parking_item_facts,
     parking_lots_to_bundles,
     rural_experience_villages_to_bundles,
     select_city_park_rows,
@@ -182,6 +185,7 @@ from .provider_fetchers import (
 )
 from .quota_exhaustion import quota_exhaustion_cause
 from .source_replay import (
+    ReplayRecordStream,
     apply_replay_provenance,
     ensure_replay_complete,
     is_replay,
@@ -917,24 +921,94 @@ async def feature_place_standard_tourist_attractions(
     )
 
 
+#: 운영자가 원천 변화를 확인한 run 한 번만 주차장 대조의 상한을 넘기는 run tag — 값 ``true``.
+PARKING_MATCH_OVERRIDE_TAG: Final = "kor_travel_map.allow_parking_match_change"
+
+
+async def _parking_rows(
+    context: AssetExecutionContext, source: object
+) -> list[tuple[Any, str]]:
+    """적재할 주차장 행과 그 식별값(``core.parking_match``).
+
+    replay는 저장된 원본을 다시 변환할 뿐이라 저장된 식별값을 그대로 쓴다. fetch는 파일의 모든 행을
+    저장된 장소와 대조한다 — 적재 transaction을 열기 전에 다 읽는다.
+    """
+    records = [
+        record
+        async for batch in _record_batches(context, "standard_parking_lots", batch_size=1000)
+        for record in batch
+    ]
+    if isinstance(source, ReplayRecordStream):
+        return list(zip(records, source.entity_ids, strict=True))
+
+    client = cast("AsyncKorTravelMapClient", _resource_object(context, "kor_travel_map_client"))
+    current = await client.read_all_current_source_records(
+        provider=STANDARD_DATA_PROVIDER_NAME, dataset_key=DATASET_KEY_PARKING_LOTS
+    )
+    # 한 번의 적재는 관측 시각이 같다. 하루는 여유다 — 월 1회 자료라 앞선 적재와 섞이지 않는다.
+    since = max((row.observed_at for row in current), default=None)
+    match = match_parking_lots(
+        [
+            StoredParking(
+                entity_id=row.source_entity_id,
+                facts=parking_facts(row.raw_data),
+                recent=since is not None and since - row.observed_at < timedelta(days=1),
+            )
+            for row in current
+        ],
+        [parking_item_facts(record) for record in records],
+    )
+    metadata: dict[str, Any] = {
+        f"parking_{label}": count for label, count in match.counts.items()
+    }
+    if match.held_entity_ids:
+        metadata["parking_held_entity_ids"] = list(match.held_entity_ids[:20])
+        context.log.warning(
+            f"주차장 {match.counts['held']}행은 저장된 어느 장소인지 정하지 못해 싣지 않는다. "
+            f"저장된 장소는 그대로 둔다(예: {', '.join(match.held_entity_ids[:3])})"
+        )
+    if (refusal := match.refusal()) is not None:
+        metadata["override_tag"] = PARKING_MATCH_OVERRIDE_TAG
+        if not _run_tag_is_true(context, PARKING_MATCH_OVERRIDE_TAG):
+            raise Failure(
+                description=(
+                    f"주차장을 하나도 싣지 않았다: {refusal}. 원천이 정말 바뀌었으면 run tag "
+                    f"{PARKING_MATCH_OVERRIDE_TAG}=true로 한 번만 넘긴다"
+                ),
+                metadata=metadata,
+                allow_retries=False,
+            )
+        context.log.warning(f"run tag로 주차장 상한을 넘긴다: {refusal}")
+    context.log.info(f"주차장 대조: {dict(match.counts)}")
+    _add_output_metadata(context, metadata)
+    return [
+        (record, entity_id)
+        for record, entity_id in zip(records, match.entity_ids, strict=True)
+        if entity_id is not None
+    ]
+
+
 async def run_feature_place_standard_parking_lots(
     context: AssetExecutionContext,
 ) -> DagsterFeatureLoadResult:
     """전국주차장표준데이터 record를 place Feature로 적재한다(ADR-034 보조)."""
     source = await _resource_value(context, "standard_parking_lots")
     await prefetch_replay(source)
+    rows = await _parking_rows(context, source)
     fetched_at = await _fetched_at(context)
     # batch마다 새로 만들지 않는다 — 같은 주소를 다시 묻지 않게 run 동안 한 캐시(#1459 §4).
     address_geocoder = _address_geocoder(context)
 
     async def _bundle_batches() -> AsyncIterator[Sequence[Any]]:
-        async for records in _record_batches(context, "standard_parking_lots", batch_size=100):
+        for start in range(0, len(rows), 100):
+            batch = rows[start : start + 100]
             yield apply_replay_provenance(
                 source,
                 await _transform_reusing_geo(
                     context,
                     parking_lots_to_bundles,
-                    records,
+                    [record for record, _ in batch],
+                    entity_ids=[entity_id for _, entity_id in batch],
                     fetched_at=fetched_at,
                     reverse_geocoder=_reverse_geocoder(context),
                     address_geocoder=address_geocoder,
@@ -1278,8 +1352,8 @@ SNAPSHOT_SHRINK_OVERRIDE_TAG: Final = "kor_travel_map.allow_snapshot_shrink"
 _TERMINAL_AUTH_HTTP_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
 
 
-def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
-    """이 run에 :data:`SNAPSHOT_SHRINK_OVERRIDE_TAG` = ``true``가 붙어 있는가.
+def _run_tag_is_true(context: AssetExecutionContext, tag: str) -> bool:
+    """이 run에 ``tag`` = ``true``가 붙어 있는가.
 
     큐 runner의 직접 context에는 run이 없다 — 늘 ``False``다.
     """
@@ -1289,7 +1363,12 @@ def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
         return False
     if not isinstance(tags, Mapping):
         return False
-    return str(tags.get(SNAPSHOT_SHRINK_OVERRIDE_TAG, "")).strip().lower() == "true"
+    return str(tags.get(tag, "")).strip().lower() == "true"
+
+
+def snapshot_shrink_override(context: AssetExecutionContext) -> bool:
+    """이 run에 :data:`SNAPSHOT_SHRINK_OVERRIDE_TAG` = ``true``가 붙어 있는가."""
+    return _run_tag_is_true(context, SNAPSHOT_SHRINK_OVERRIDE_TAG)
 
 
 def tourapi_extra_snapshot_guard(context: AssetExecutionContext) -> SnapshotShrinkGuard | None:
