@@ -12,12 +12,12 @@
 
 ## 반영 순서
 
-1. **주차장 일정을 끈다.** Dagster 화면에서 `feature_place_standard_parking_lots_monthly_schedule`을 stop한다. 매월
-   4일 04:45에 돈다. 옛 코드로 적재하면 장소의 내용이 또 다른 시설로 바뀔 수 있다. reset은 쓰지 않는다. 코드 기본값이 켜짐이다.
+1. **주차장 일정을 끈다.** Dagster 화면에서 `feature_place_standard_parking_lots_monthly_schedule`을 stop한다. 배포
+   전에는 매월 4일 04:45에 돈다. 옛 코드로 적재하면 장소의 내용이 또 다른 시설로 바뀔 수 있다. reset은 쓰지 않는다. 코드 기본값이 켜짐이다.
 2. 배포 직전에 아래 "저장된 여행 세기"를 한다. 0이면 다음으로 간다.
 3. 배포한다.
 4. **주차장 적재를 직접 한 번 돌린다.** `feature_place_standard_parking_lots_job`을 launchpad에서 시작한다. 정기 적재에
-   맡기면 다음 달 4일까지 결과를 볼 수 없다.
+   맡기면 다음 달 6일까지 결과를 볼 수 없다.
 5. 아래 "적재 결과 보기"를 한다.
 6. 첫 적재 결과가 맞으면 일정을 start로 다시 켠다. reset은 쓰지 않는다. 끈 채로 두면 주차장이 더는 갱신되지 않는다.
 

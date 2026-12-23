@@ -88,6 +88,13 @@ step 시작으로 재면 resource init의 Phase A sync(약 24분)와 step 재시
 `RUN_FINAL_MARGIN_SECONDS`, 마지막 chunk·봉인 질의·sync 기록 여유). settings 최대값 19,800초는 이
 job의 run 상한 21,600초 - 30분이고, 둘이 갈라지면 테스트가 빨개진다.
 
+**배포로 적재를 멈췄으면 직접 다시 시작한다.** 손으로 취소한 run은 sensor가 잇지 않는다. 다음 순서로 잇는다.
+
+1. 취소하기 전에 그 run의 run_config를 적어 둔다.
+2. sensor를 `stop`하고 run을 취소한다. 도는 run이 0인 것을 보고 배포한다.
+3. 배포가 끝나면 같은 run_config로 `feature_place_mois_licenses_job`을 직접 한 번 시작한다. 이미 넣은 행은 건너뛰고 이어서 넣는다.
+4. 그 run이 `STARTED`가 되면 sensor를 `start`한다. 시간 상한으로 끝난 run은 그때부터 sensor가 잇는다.
+
 **이어 달리기 방어**: sensor는 미종료 MOIS run이 하나라도 있으면 띄우지 않고(schedule tick과의 경합),
 마지막 run이 새 행을 0건 적재하고 상한에 닿았으면(tag `kor_travel_map.mois_load.records_converted=0`)
 멈춘다 — 같은 자리에서 영원히 멈추는 고리를 막는다. 단 그 run이 **상한의 절반 이상을 받고 시작했을

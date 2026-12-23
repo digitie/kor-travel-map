@@ -48,10 +48,17 @@ Common #44의 `KOR_TRAVEL_DAGSTER_WORKSPACE_RELOAD_SECONDS`(`60`|`180`)는 `kor-
 
 적용 순서는 다음과 같다.
 
-1. 코드에서 없어지는 숲·산 일정 15개가 모두 멈춰 있는지 보고, 켜진 것은 멈춘다. 산사태 예보(`feature_notice_krforest_landslide_forecast_issues_six_daily_schedule`)는 코드 기본값이 켜짐이다. 켜 둔 채 `freeze`하면 교체 뒤 `unfreeze`가 사라진 일정으로 보고 실패한다. `--accept-missing`은 이름을 가리지 않으므로 쓰지 않는다.
-2. 숲·산 장소와 원천 기록을 지운다. 일정을 멈추기 전에 지우면 다음 수집이 다시 채운다.
-3. 앱을 멈추고 도는 run과 대기 중인 run이 0인지 확인한다.
-4. 487을 적용한다. 남은 자료나 끝나지 않은 숲·산 작업이 있으면 오류를 내고 모두 되돌아간다. 막히면 아래로 남은 것을 본다.
+1. 서버의 `dagster-freeze.py`를 배포할 판으로 바꾼다. 옛 판으로 찍은 스냅샷에는 cron이 없어, cron이 바뀐 일정이 되살릴 때 한꺼번에 돈다.
+2. 저장된 수집 주기를 본다. **저장된 주기는 코드의 새 기본값을 이긴다.** 아래에 행이 있으면 계속 쓸지, 지우고 새 기본값을 쓸지 정한다.
+
+   ```sql
+   SELECT schedule_name, cron_schedule FROM ops.dagster_schedule_overrides ORDER BY schedule_name;
+   ```
+
+3. 코드에서 없어지는 숲·산 일정 15개가 모두 멈춰 있는지 보고, 켜진 것은 멈춘다. **모두 멈춘 것을 확인한 뒤에 `freeze`한다.** 산사태 예보(`feature_notice_krforest_landslide_forecast_issues_six_daily_schedule`)는 코드 기본값이 켜짐이다. 켜 둔 채 `freeze`하면 교체 뒤 `unfreeze`가 사라진 일정으로 보고 실패한다. `--accept-missing`은 이름을 가리지 않으므로 쓰지 않는다.
+4. 숲·산 장소와 원천 기록을 지운다. 일정을 멈추기 전에 지우면 다음 수집이 다시 채운다.
+5. `freeze`하고 앱을 멈춘 뒤 도는 run과 대기 중인 run이 0인지 확인한다.
+6. 487을 적용한다. 남은 자료나 끝나지 않은 숲·산 작업이 있으면 오류를 내고 모두 되돌아간다. 막히면 아래로 남은 것을 본다.
 
    ```sql
    SELECT dataset.dataset_key, count(entity.*) AS source_rows
@@ -62,7 +69,7 @@ Common #44의 `KOR_TRAVEL_DAGSTER_WORKSPACE_RELOAD_SECONDS`(`60`|`180`)는 `kor-
     GROUP BY 1 HAVING count(entity.*) > 0;
    ```
 
-5. API와 Dagster를 같은 버전으로 올린다.
+7. API와 Dagster를 같은 버전으로 올린다.
 
 되돌릴 때는 앱을 멈추고 486으로 내린 뒤 이전 이미지를 띄운다. 갱신 정책은 꺼진 채로 만들어지므로 숲·산 수집은 시작되지 않는다.
 Dagster 1.13.35는 코드에서 사라진 일정의 저장된 상태를 지운다. 스케줄러가 그 일정을 마지막으로 살핀 때부터 12시간이 지나면 지우므로, 오래전에 멈춘 일정의 상태는 교체 직후 없어진다. 상태가 없어진 뒤에 되돌리면 산사태 예보 일정만 켜진 채 돌아오니 바로 멈춘다. 나머지 14개는 멈춘 채 돌아온다.
